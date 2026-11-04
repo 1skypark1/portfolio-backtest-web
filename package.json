@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "test:py": ".venv/bin/python -m pytest -q",
     "test:tools": "node --test tools/*.test.mjs",
-    "check": "npm run typecheck && npm test && npm run test:py && npm run test:tools",
+    "test:rust": "cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked --workspace",
+    "check": "npm run typecheck && npm test && npm run test:rust && npm run test:py && npm run test:tools",
     "check:data": ".venv/bin/python scripts/validate_data.py && .venv/bin/python scripts/verify_engine.py && tsx scripts/run_engine_cases.ts && .venv/bin/python scripts/verify_engine.py --compare",
     "lint-free": "echo \"no linter configured\""
   },

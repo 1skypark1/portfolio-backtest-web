@@ -4,6 +4,7 @@
       "Read(~/.config/gh/**)",
       "Read(~/.ssh/**)",
       "Bash(*update_data*--accept-restatement*)",
+      "Bash(*update_data*--init-baseline*)",
       "Bash(*git clean*)"
     ]
   },

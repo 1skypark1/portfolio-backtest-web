@@ -16,16 +16,19 @@
 - `data/` 아래 파일 삭제
 - 공개 배포, 저장소 공개 전환
 - 일간 시계열과 원본(`data/raw`, `data/normalized`, `public/data`)의 커밋이나 외부 전송
+- 계좌·장부 데이터(잔고, 주문, 체결, 장부 DB)의 커밋이나 외부 전송
 - 결제, 새 계정
 - 전역 설정과 다른 프로젝트 변경
 
-**소유자만 실행:** `--accept-restatement`. 에이전트는 검사 결과와 근거를 정리해 주고, 소유자가 터미널에서 직접 실행한다. `.claude/settings.json`의 deny는 실수를 막는 장치이지 경계가 아니다. 다른 경로로 같은 효과를 내는 것(함수 직접 호출 포함)도 금지다.
+소유자 tailnet 기기로의 전달(Tailscale Serve)은 외부 전송으로 보지 않는다. Funnel은 공개 경로이므로 쓰지 않는다.
+
+**소유자만 실행:** `--accept-restatement`, `--init-baseline`, 실주문, 키 등록, 주문 무장. 에이전트는 검사 결과와 근거를 정리해 주고, 소유자가 터미널에서 직접 실행한다. `.claude/settings.json`의 deny는 실수를 막는 장치이지 경계가 아니다. 다른 경로로 같은 효과를 내는 것(함수 직접 호출 포함)도 금지다.
 
 force push와 이력 재작성은 금지한다. 관련 없는 작업과 검증된 결과를 보존한다.
 
 ## 게이트
 
-- `npm run check`: 타입 검사, vitest, pytest, 도구 테스트. 모든 변경에 실행하고 건너뛴 테스트 수를 보고한다.
+- `npm run check`: 타입 검사, vitest, cargo(fmt, clippy, test), pytest, 도구 테스트. 모든 변경에 실행하고 건너뛴 테스트 수를 보고한다.
 - `npm run check:data`: 실제 데이터 검증과 엔진 대조. 데이터·엔진 변경에 실행한다. 데이터가 5거래일 넘게 밀리면 `calendar.fresh`로 실패하므로 먼저 `--incremental`을 돌린다.
 - 워크트리에는 `.venv`, `node_modules`, 실제 데이터가 없다. 설치해도 실제 데이터 테스트를 조용히 건너뛰어 `check`가 통과하므로, 워크트리 결과는 데이터·엔진 변경의 근거가 되지 못한다.
 - `update_data.py`와 `check:data`는 원본 체크아웃에서만 돌린다. 워크트리에서 업데이트하면 기준선 없는 별도 데이터가 만들어진다.

@@ -13,17 +13,19 @@ data/state/update_state.json  종목별 마지막 갱신 상태. 원본 캐시�
 data/reports/*.json           검증·중첩구간 오차 리포트. 실행마다 바뀌는 생성물, gitignore
 data/verification/*.json      발행사 공시 수익률·회계연도 분배금, 엔진 대조 케이스(git 추적). 검증 입력(§7). 단 engine_output_*.json은 생성물, gitignore
 pipeline/                     Python 패키지(sources/, normalize, proxies, build_frontend, validation)
-scripts/update_data.py        --full | --incremental (기본 incremental), --accept-restatement(§7)
+scripts/update_data.py        --full | --incremental (기본 incremental), --accept-restatement, --init-baseline(§7)
 scripts/validate_data.py      검증. 실패 시 exit 1
 scripts/verify_engine.py      Python 독립 계산기 ↔ TS 엔진 대조(지표·금액·기간 수익률·상관계수·신뢰도). 대조 입력 `engine_cases.json`의 `mutations`는 데이터셋 사본을 양쪽이 같게 고쳐 잘못된 데이터 거절까지 대조한다
 public/data/manifest.json, dataset.json  프런트엔드 데이터. 로컬 모드 전용(§6)
-src/engine/                   순수 TS 엔진. DOM/React 의존 금지
+src/engine/                   순수 TS 엔진. DOM/React 의존 금지. M2에서 crates/pbl-engine과 pbl-wasm으로 옮기고 제거한다
 src/                          React 앱
+crates/                       Rust 워크스페이스(최상위 Cargo.toml). 지금은 pbl-core 뼈대뿐이고, 크레이트 배치는 로드맵 "Rust 배치"를 따른다
 tests/                        pytest
-e2e/                          Playwright
+e2e/                          Playwright(playwright.config.ts의 testDir). 아직 스펙 없음
 ```
 
 Python: `.venv` (`/opt/homebrew/bin/python3.12 -m venv .venv`). 의존성은 `requirements.txt`.
+Rust: 버전은 `rust-toolchain.toml`에 고정한다. 의존성 정책은 `deny.toml`이고 CI에서 검사한다. CI에서는 주문 기능을 빌드하지 않는다.
 쓰기는 원자적으로(임시 파일 → `os.replace`). 업데이트 실패 시 기존 `data/normalized`, `public/data` 유지.
 업데이트는 `data/.update.lock`으로 한 번에 하나만 돈다(죽은 프로세스의 잠금은 넘겨받는다). 중단(Ctrl-C, SIGTERM 포함)되면 승격 중이던 파일을 모두 되돌리고, 필수 파일이 빠진 스테이지는 승격하지 않는다. SIGKILL처럼 프로세스가 스스로 되돌릴 수 없으면 `data/.promote_journal.json`이 남고, 다음 실행이 스테이지를 지우기 전에 이 일지로 모든 파일을 복구한다. 일지가 남아 있는 동안 `validate_data.py`는 실패한다(`artifacts.no_interrupted_promote`).
 
