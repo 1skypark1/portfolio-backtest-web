@@ -1047,3 +1047,44 @@ def test_compare_reports_a_different_failure_reason():
     other = {"c": {"status": "failure", "code": "invalid_options", "reason": "start is after end"}}
     assert ve.compare_results(ts, same) == []
     assert len(ve.compare_results(ts, other)) == 1
+
+
+# ---- the ledger audit: a money bug in the loop must stop the run, not produce numbers
+
+
+LEDGER_DATES = ["2020-01-02", "2020-01-31", "2020-02-03", "2020-02-28", "2020-03-02"]
+
+
+def ledger_run(**overrides):
+    data = dataset(LEDGER_DATES, {"A": [0.10, -0.05, 0.08, -0.02], "B": [-0.02, 0.06, 0.01, 0.03]})
+    settings = {"rebalance": MONTHLY, "feeBps": 100, "slippageBps": 20, "taxRatePct": 22, "monthlyContributionUsd": 30}
+    return run(data, {"A": 60, "B": 40}, **{**settings, **overrides})
+
+
+def test_ledger_audit_is_quiet_on_correct_arithmetic():
+    assert ledger_run()["status"] == "ok"
+
+
+@pytest.mark.parametrize("bug", ["cost_lost", "tax_unreported", "money_created"])
+def test_ledger_audit_stops_a_loop_that_loses_or_invents_money(monkeypatch, bug):
+    real = ve.solve_rebalance
+
+    def broken(*args):
+        post, cost, tax = real(*args)
+        if bug == "cost_lost":  # the holdings pay a cost the books never record
+            return post, cost * 0.5, tax
+        if bug == "tax_unreported":
+            return post, cost, tax * 0.5
+        return [value * 1.001 for value in post], cost, tax  # trades that create value
+
+    monkeypatch.setattr(ve, "solve_rebalance", broken)
+    with pytest.raises(ve.LedgerMismatch):
+        ledger_run()
+
+
+def test_run_cases_reports_a_ledger_mismatch_as_its_own_status(monkeypatch):
+    real = ve.solve_rebalance
+    monkeypatch.setattr(ve, "solve_rebalance", lambda *a: (lambda r: (r[0], r[1] * 0.5, r[2]))(real(*a)))
+    data = dataset(LEDGER_DATES, {"A": [0.10, -0.05, 0.08, -0.02], "B": [-0.02, 0.06, 0.01, 0.03]})
+    case = {"id": "c", "portfolio": portfolio(A=60, B=40), "options": options(LEDGER_DATES[0], LEDGER_DATES[-1], rebalance=MONTHLY, feeBps=100, taxRatePct=22)}
+    assert ve.run_cases(data, [case])["c"]["status"] == "ledger_mismatch"

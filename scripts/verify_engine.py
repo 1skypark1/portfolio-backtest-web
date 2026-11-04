@@ -41,6 +41,10 @@ RELATIVE_TOLERANCE = 1e-9
 # Keeps a true zero and floating-point noise such as 1e-17 from failing a purely relative test.
 ABSOLUTE_FLOOR = 1e-12
 
+# The daily loop is audited by a second accounting that shares none of its arithmetic (see `LedgerMismatch`). A money
+# residual beyond this share of the day's capital, or a daily return off by this much, is a bug in the loop.
+LEDGER_TOLERANCE = 1e-9
+
 # A sample deviation at or under this share of the largest value is rounding: the series is constant.
 CONSTANT_SERIES_RATIO = 1e-13
 # Largest |ln(1+rate)| searched. Past about 700, 1+rate is below the smallest float anyway and the rate prints as -1.
@@ -449,6 +453,20 @@ FAILURE_CODES = (
 )
 
 
+class LedgerMismatch(Exception):
+    """The daily loop disagrees with its own books. Raised instead of reporting numbers that cannot all be right.
+
+    Two checks, each built from different quantities than the loop's running totals, so a shared misreading of the
+    contract cannot hide in both:
+    1. Value conservation. Close = previous close, revalued position by position from the previous close's snapshot,
+       plus the contribution, minus every cost and tax paid that day. A trade only moves value, so a rebalance that
+       loses or invents money, or a cost reported differently from what left the holdings, breaks it.
+    2. Return from the equity path. 1+R = (V/V_prev)·Close/(V+F) with V = Close − F + K, using only the closing
+       values, the contribution F and the cost K. It must equal the return the loop accumulated from market P&L.
+    The contract's final identity (section 4, 해석 확정 1) closes the run in `run_backtest`.
+    """
+
+
 def failure(reason: str, code: str) -> dict[str, Any]:
     assert code in FAILURE_CODES, code
     return {"status": "failure", "code": code, "reason": reason}
@@ -578,6 +596,10 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
         rf_today = risk_free[i]
         day_cost = 0.0
 
+        prev_holdings = list(holdings)
+        prev_cash = cash
+        prev_total = value_before
+
         # ① returns
         for k in range(len(assets)):
             move = asset_returns[k][i] * fx_ratio + (fx_ratio - 1)
@@ -673,14 +695,32 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
 
         # ⑤ record.
         # Costs are measured on the money they come out of, flow included: 1+R = (1+market)·(V+flow−cost)/(V+flow).
+        close = sum(holdings) + cash
+        revalued = prev_total + sum(
+            prev_holdings[k] * (asset_returns[k][i] * fx_ratio + (fx_ratio - 1)) for k in range(len(assets))
+        ) + prev_cash * (fx_ratio - 1)
+        expected_close = revalued + contribution - day_cost
+        scale = max(1.0, abs(prev_total), abs(close), contribution)
+        if abs(close - expected_close) > LEDGER_TOLERANCE * scale:
+            raise LedgerMismatch(f"{dates[i]}: closing equity {close!r}, books say {expected_close!r}")
         if i > funded:
             market = market_pnl / value_before
             drag = (1 + market) * day_cost / (value_before_flow + contribution) if day_cost > 0 else 0.0
             nominal_returns.append(market - drag)
             nominal_excess.append(market_excess / value_before - drag)
+            before_flow = close - contribution + day_cost
+            from_path = (before_flow / prev_total) * (close / (before_flow + contribution)) - 1
+            # V is the small difference of big numbers when the flow dwarfs the portfolio, so allow for the digits
+            # that subtraction loses (about 1e-15 of the magnitudes per unit of V).
+            lost_digits = 1e-15 * (abs(close) + contribution + day_cost) / abs(before_flow) if before_flow else math.inf
+            if abs(from_path - nominal_returns[-1]) > LEDGER_TOLERANCE + lost_digits:
+                raise LedgerMismatch(f"{dates[i]}: daily return {nominal_returns[-1]!r}, equity path says {from_path!r}")
         value_before = sum(holdings) + cash
 
     final_value = value_before * deflator(last)
+    identity = invested - total_cost - total_tax + sum(pnl) + cash_pnl
+    if abs(final_value - identity) > LEDGER_TOLERANCE * max(1.0, abs(invested), abs(final_value)):
+        raise LedgerMismatch(f"final value {final_value!r}, invested - cost - tax + contributions says {identity!r}")
 
     # fxApplied is in the ledger already. Real terms deflate both sides of the excess return, so inflation does not
     # count as a shortfall against the T-bill. Under fxApplied the T-bill stays a rate, as the KRW rate's stand-in:
@@ -1108,10 +1148,13 @@ def run_cases(dataset: dict, cases: list[dict]) -> dict[str, Any]:
     valid = dataset_error(dataset) is None
     results: dict[str, Any] = {}
     for case in cases:
-        if case.get("mutations"):
-            result = run_backtest(with_mutations(dataset, case["mutations"]), case["portfolio"], case["options"])
-        else:
-            result = run_backtest(dataset, case["portfolio"], case["options"], validated=valid)
+        try:
+            if case.get("mutations"):
+                result = run_backtest(with_mutations(dataset, case["mutations"]), case["portfolio"], case["options"])
+            else:
+                result = run_backtest(dataset, case["portfolio"], case["options"], validated=valid)
+        except LedgerMismatch as error:
+            result = {"status": "ledger_mismatch", "reason": str(error)}
         results[case["id"]] = sanitize(result)
     return results
 
