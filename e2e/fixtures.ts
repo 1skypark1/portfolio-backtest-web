@@ -1,0 +1,20 @@
+// Specs import `test` from here instead of '@playwright/test': every page then gets the synthetic dataset at the URL
+// the app already asks for (`/data/dataset.json`, `/data/manifest.json`, docs/CONTRACT.md §6), so no app code changes
+// and the real data in public/data (if any) is never served to a test.
+
+import { test as base, expect } from '@playwright/test'
+
+declare const process: { env: Record<string, string | undefined> }
+
+export { expect }
+
+export const test = base.extend({
+  page: async ({ page }, use) => {
+    const dir = process.env.PBL_E2E_FIXTURE_DIR
+    if (!dir) throw new Error('PBL_E2E_FIXTURE_DIR is not set: e2e/global-setup.mjs did not run.')
+    for (const file of ['dataset.json', 'manifest.json']) {
+      await page.route(`**/data/${file}`, (route) => route.fulfill({ path: `${dir}/${file}`, contentType: 'application/json' }))
+    }
+    await use(page)
+  },
+})

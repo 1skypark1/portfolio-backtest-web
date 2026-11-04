@@ -1,8 +1,9 @@
 // Layout assertions of docs/design/README.md "M4 브리프에 넘길 항목" 1 and 2: no horizontal overflow at the named widths,
 // the first chart inside the first screen, 44px touch targets on a phone, navigation by width, and signed colours.
-// Needs the real dataset in public/data (gitignored); without it every test is skipped, not passed.
+// Runs on the synthetic fixture of e2e/fixtures (served by e2e/fixtures.ts), so it needs no real data.
 
-import { expect, test, type Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
+import { expect, test } from './fixtures'
 
 const VIEWPORTS = [
   { name: 'phone 390', width: 390, height: 844 },
