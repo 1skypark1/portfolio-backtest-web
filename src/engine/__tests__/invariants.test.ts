@@ -399,6 +399,8 @@ interface Case {
 interface ExpectedFailure {
   invariant: string
   caseId: string
+  /** The violation message up to its first ': ' (the whole message when there is none). A new violation of the same pair with another label is not covered. */
+  label: string
   /** Why this is believed to be an engine bug (or a spec problem), with evidence. */
   note: string
 }
@@ -615,6 +617,12 @@ function generateSuite(): Suite {
   push('D08', { A: 50, B: 50 }, base(d08, { fxMode: 'fxApplied', start: at(d08, 43), end: at(d08, gapEnd), taxRatePct: 22, rebalance: { kind: 'interval', months: 1 } }), null)
   push('D08', { A: 50, B: 50 }, base(d08, { fxMode: 'fxApplied', start: at(d08, 42), end: at(d08, gapEnd) }), 'null_gap')
 
+  // ---- explicit cases: cash held back from reinvestment under a moving exchange rate (INV-07 replays it; appended last so the ids above do not move)
+  push('D05', { U1: 40, U2: 30, U4: 30 }, base(d05, { reinvestDistributions: false, fxMode: 'fxApplied', monthlyContributionUsd: 400, feeBps: 10 }), null)
+  push('D05', { U2: 50, U4: 50 }, base(d05, { reinvestDistributions: false, fxMode: 'fxApplied', initialUsd: 5000, slippageBps: 5 }), null)
+  push('D05', { U1: 60, U4: 40 }, base(d05, { reinvestDistributions: false, fxMode: 'fxApplied', initialUsd: 0, monthlyContributionUsd: 600, feeBps: 5 }), null)
+  push('D06', { H1: 50, H2: 50 }, base(d06, { reinvestDistributions: false, fxMode: 'fxApplied', taxRatePct: 22 }), null)
+
   return {
     schemaVersion: 1,
     generator: { prng: 'mulberry32', seed: SEED, normal: '(u1+u2+u3+u4-2)*1.7320508075688772' },
@@ -650,16 +658,26 @@ const suite = JSON.parse(readFileSync(CASES_URL, 'utf8')) as Suite
 /** The max normalised error seen per invariant, to pick tolerances from evidence. Printed by the summary test. */
 const maxErrors = new Map<string, number>()
 
+/** One failed check. `label` is the message up to its first ': ', which is what an expected failure names. */
+interface Violation {
+  label: string
+  text: string
+}
+
 class Reporter {
-  readonly messages: string[] = []
+  readonly items: Violation[] = []
   constructor(readonly invariant: string) {}
+  private fail(text: string): void {
+    const at = text.indexOf(': ')
+    this.items.push({ label: at < 0 ? text : text.slice(0, at), text })
+  }
   near(label: string, actual: number, expected: number, tol: number): void {
     const err = Math.abs(actual - expected) / Math.max(1, Math.abs(actual), Math.abs(expected))
-    if (!(err <= tol)) this.messages.push(`${label}: actual ${actual}, expected ${expected} (err ${err.toExponential(2)} > ${tol})`)
+    if (!(err <= tol)) this.fail(`${label}: actual ${actual}, expected ${expected} (err ${err.toExponential(2)} > ${tol})`)
     else maxErrors.set(this.invariant, Math.max(maxErrors.get(this.invariant) ?? 0, err))
   }
   that(condition: boolean, label: string, detail = ''): void {
-    if (!condition) this.messages.push(detail ? `${label}: ${detail}` : label)
+    if (!condition) this.fail(detail ? `${label}: ${detail}` : label)
   }
   absent(label: string, value: number, tol: number): void {
     this.near(label, value, 0, tol)
@@ -734,6 +752,45 @@ const monthNumber = (date: string): number => Number(date.slice(5, 7))
 const monthIndex = (date: string): number => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1
 const dayNumber = (date: string): number => Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10))) / 86400000
 
+/**
+ * INV-24 reorders only the order of the keys, so every number should be the same up to the order of summation.
+ * Per-asset values (weights, trades, correlations, contributions) use REORDER_ASSET_TOL; everything else REORDER_TOL.
+ */
+const REORDER_TOL = 1e-12
+const REORDER_ASSET_TOL = 1e-10
+/** Largest differences INV-24 saw between a run and its reversed twin, printed by the summary. */
+const reorderSeen = { asset: 0, rest: 0 }
+const PER_ASSET_KEYS: ReadonlySet<string> = new Set(['weights', 'targetWeights', 'contributionUsd', 'preWeights', 'postWeights', 'trades', 'matrix'])
+
+/** `result` as plain data with every per-asset column in the order of `ids` and the reliability segments sorted by (asset id, first used day). */
+function alignedTo(result: BacktestResult, ids: string[]): Record<string, unknown> {
+  const k = result.assetIds.length
+  const column = ids.map((id) => result.assetIds.indexOf(id))
+  const reorder = <T>(x: readonly T[]): T[] => column.map((c) => x[c]!)
+  const copy = plain(result) as Record<string, unknown>
+  copy.assetIds = ids
+  copy.targetWeights = reorder(result.targetWeights)
+  const weights: number[] = []
+  for (let d = 0; d < result.dates.length; d++) for (const c of column) weights.push(result.weights[d * k + c]!)
+  copy.weights = weights
+  copy.rebalances = result.rebalances.map((ev) => ({ ...plain(ev) as Record<string, unknown>, preWeights: reorder(ev.preWeights), postWeights: reorder(ev.postWeights), trades: reorder(ev.trades) }))
+  const corrColumn = ids.map((id) => result.correlation.assetIds.indexOf(id))
+  copy.correlation = { ...result.correlation, assetIds: ids, matrix: corrColumn.map((i) => corrColumn.map((j) => result.correlation.matrix[i]?.[j] ?? null)) }
+  const segments = [...result.reliability.segments].sort((x, y) => (x.assetId < y.assetId ? -1 : x.assetId > y.assetId ? 1 : x.usedStart < y.usedStart ? -1 : x.usedStart > y.usedStart ? 1 : 0))
+  copy.reliability = { ...plain(result.reliability) as Record<string, unknown>, segments: plain(segments) }
+  return copy
+}
+
+function perAssetPart(x: Record<string, unknown>): Record<string, unknown> {
+  return {
+    targetWeights: x.targetWeights,
+    weights: x.weights,
+    contributionUsd: x.contributionUsd,
+    matrix: (x.correlation as { matrix: unknown }).matrix,
+    events: (x.rebalances as Record<string, unknown>[]).map((ev) => ({ preWeights: ev.preWeights, postWeights: ev.postWeights, trades: ev.trades })),
+  }
+}
+
 /** Row d (>= 1) receives a contribution: the first trading day of a month, after the start date. */
 function isFlowRow(ctx: Ctx, d: number): boolean {
   return d >= 1 && ctx.c.options.monthlyContributionUsd > 0 && monthOf(ctx.res!.dates[d]!) !== monthOf(ctx.res!.dates[d - 1]!)
@@ -767,6 +824,92 @@ function distributionsInRange(ctx: Ctx): boolean {
   return false
 }
 
+/**
+ * Rows at which INV-22 cuts the future: 60% of the range, and the day before the first, the middle and the last event
+ * (so the event is the one decided on the cut close). Without events only the first.
+ */
+function futureCutRows(ctx: Ctx): number[] {
+  const rows = new Set<number>([Math.floor(0.6 * (ctx.n - 1))])
+  for (const ev of eventsToProbe(ctx)) rows.add(ctx.rowOf.get(ev.date)! - 1)
+  return [...rows]
+}
+
+/**
+ * Rows at which INV-23 ends the run: 60% of the range, and the day of the first, the middle and the last event, so that an
+ * event on the last day of a shorter run must still happen (whether it does is known from the dataset calendar, not from the run's end).
+ */
+function truncCutRows(ctx: Ctx): number[] {
+  const rows = new Set<number>([Math.floor(0.6 * (ctx.n - 1))])
+  for (const ev of eventsToProbe(ctx)) rows.add(ctx.rowOf.get(ev.date)!)
+  return [...rows]
+}
+
+function eventsToProbe(ctx: Ctx): RebalanceEvent[] {
+  const events = ctx.res?.rebalances ?? []
+  if (events.length === 0) return []
+  return [...new Set([0, Math.floor((events.length - 1) / 2), events.length - 1])].map((index) => events[index]!)
+}
+
+const lastTradingDayOfMonth = (ds: Dataset, i: number): boolean => i < ds.dates.length - 1 && monthOf(ds.dates[i + 1]!) !== monthOf(ds.dates[i]!)
+const firstTradingDayOfMonth = (ds: Dataset, i: number): boolean => i > 0 && monthOf(ds.dates[i - 1]!) !== monthOf(ds.dates[i]!)
+
+/**
+ * Rows d in 1..n-1 on which a calendar or interval rule is allowed to trade: the last trading day of a period month,
+ * judged on the dataset calendar (not on the run's end). INV-04 checks that every event is on such a row; INV-30 checks
+ * that every such row ends on the target weights, event or not.
+ */
+function scheduledRows(ctx: Ctx): number[] {
+  const rule = ctx.rule
+  if (!ctx.res || (rule.kind !== 'calendar' && rule.kind !== 'interval')) return []
+  const rows: number[] = []
+  for (let d = 1; d < ctx.n; d++) {
+    const i = ctx.s + d
+    if (!lastTradingDayOfMonth(ctx.ds, i)) continue
+    const date = ctx.ds.dates[i]!
+    if (rule.kind === 'calendar') {
+      const step = { monthly: 1, quarterly: 3, semiannual: 6, annual: 12 }[rule.period]
+      if (monthNumber(date) % step === 0) rows.push(d)
+    } else if ((monthIndex(date) - monthIndex(ctx.res.start)) % rule.months === 0) rows.push(d)
+  }
+  return rows
+}
+
+/** Rows d in 1..n-1 on which a composite rule restores everything: the first trading day of January or July. */
+function restoreRows(ctx: Ctx): number[] {
+  if (!ctx.res || ctx.rule.kind !== 'composite') return []
+  const rows: number[] = []
+  for (let d = 1; d < ctx.n; d++) {
+    const i = ctx.s + d
+    const month = monthNumber(ctx.ds.dates[i]!)
+    if (firstTradingDayOfMonth(ctx.ds, i) && (month === 1 || month === 7)) rows.push(d)
+  }
+  return rows
+}
+
+/** Rows d in 1..n-1 whose close a band or composite rule judges: every row for band, the last trading day of each month for composite. */
+function decisionRows(ctx: Ctx): number[] {
+  if (!ctx.res || (ctx.rule.kind !== 'band' && ctx.rule.kind !== 'composite')) return []
+  const rows: number[] = []
+  for (let d = 1; d < ctx.n; d++) if (ctx.rule.kind === 'band' || lastTradingDayOfMonth(ctx.ds, ctx.s + d)) rows.push(d)
+  return rows
+}
+
+/** The asset indices whose closing weight on row d is more than the band away from the target (INV-05's set B). */
+function breachedAt(ctx: Ctx, d: number): number[] {
+  const rule = ctx.rule
+  if (rule.kind !== 'band' && rule.kind !== 'composite') return []
+  const r = ctx.res!
+  const band = rule.bandPct / 100
+  const out: number[] = []
+  for (let a = 0; a < ctx.k; a++) if (Math.abs(r.weights[d * ctx.k + a]! - r.targetWeights[a]!) > band) out.push(a)
+  return out
+}
+
+/** Decision rows that must be followed by an event on the next row: breached at the close and the next row is inside the run. */
+function requiredEventRows(ctx: Ctx): number[] {
+  return decisionRows(ctx).filter((d) => d + 1 < ctx.n && breachedAt(ctx, d).length > 0)
+}
+
 const FIXED_SCHEDULE = new Set(['none', 'calendar', 'interval'])
 const isFixedSchedule = (ctx: Ctx): boolean => FIXED_SCHEDULE.has(ctx.rule.kind)
 
@@ -780,12 +923,13 @@ function plain(value: unknown): unknown {
 }
 
 /** Lists differences between two plain values; numbers within `tol` (relative to max(1,|a|,|b|)) are equal. */
-function diffValues(a: unknown, b: unknown, tol: number, path: string, out: string[], skip: ReadonlySet<string>): void {
+function diffValues(a: unknown, b: unknown, tol: number, path: string, out: string[], skip: ReadonlySet<string>, seen?: { max: number }): void {
   if (out.length >= 5) return
   if (typeof a === 'number' && typeof b === 'number') {
     if (a === b) return
     const err = Math.abs(a - b) / Math.max(1, Math.abs(a), Math.abs(b))
     if (!(err <= tol)) out.push(`${path}: ${a} vs ${b} (err ${err.toExponential(2)})`)
+    else if (seen) seen.max = Math.max(seen.max, err)
     return
   }
   if (Array.isArray(a) && Array.isArray(b)) {
@@ -793,14 +937,14 @@ function diffValues(a: unknown, b: unknown, tol: number, path: string, out: stri
       out.push(`${path}: length ${a.length} vs ${b.length}`)
       return
     }
-    for (let i = 0; i < a.length && out.length < 5; i++) diffValues(a[i], b[i], tol, `${path}[${i}]`, out, skip)
+    for (let i = 0; i < a.length && out.length < 5; i++) diffValues(a[i], b[i], tol, `${path}[${i}]`, out, skip, seen)
     return
   }
   if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) {
     const keys = new Set([...Object.keys(a), ...Object.keys(b)])
     for (const key of keys) {
       if (skip.has(key)) continue
-      diffValues((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key], tol, `${path}.${key}`, out, skip)
+      diffValues((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key], tol, `${path}.${key}`, out, skip, seen)
     }
     return
   }
@@ -813,8 +957,10 @@ function sameResults(rep: Reporter, label: string, a: BacktestOutcome, b: Backte
     return
   }
   const out: string[] = []
-  diffValues(plain(a), plain(b), tol, label, out, new Set(skip))
+  const seen = { max: 0 }
+  diffValues(plain(a), plain(b), tol, label, out, new Set(skip), seen)
   for (const line of out) rep.that(false, line)
+  maxErrors.set(rep.invariant, Math.max(maxErrors.get(rep.invariant) ?? 0, seen.max))
 }
 
 /** Everything in `result` as plain data with the money fields divided by `divisor`. Used by the scale invariant. */
@@ -831,8 +977,13 @@ function scaled(result: BacktestResult, divisor: number): Record<string, unknown
   return copy
 }
 
-/** A prefix check that must be exact: the same arithmetic ran on the same inputs. */
-function prefixDiffs(rep: Reporter, base: BacktestResult, other: BacktestResult, cutRow: number, cutIndex: number, ds: Dataset): void {
+/**
+ * A prefix check that must be exact: the same arithmetic ran on the same inputs.
+ * `future`: an event on the day after the cut must also exist, with the same date, trigger and decision date, because it was
+ * decided on the cut close (its amounts use the next day's values and are not compared).
+ * `trunc`: the shorter run ends at the cut, so only events up to the cut can be compared (it has none after the cut).
+ */
+function prefixDiffs(rep: Reporter, kind: 'future' | 'trunc', base: BacktestResult, other: BacktestResult, cutRow: number, cutIndex: number, ds: Dataset): void {
   const k = base.assetIds.length
   const take = (x: Float64Array, width = 1): number[] => Array.from(x.subarray(0, (cutRow + 1) * width))
   const fields: [string, number[], number[]][] = [
@@ -850,6 +1001,10 @@ function prefixDiffs(rep: Reporter, base: BacktestResult, other: BacktestResult,
   const a = JSON.stringify(known(base))
   const b = JSON.stringify(known(other))
   rep.that(a === b, 'prefix rebalance events up to the cut')
+  if (kind === 'trunc') {
+    rep.that(other.rebalances.every((ev) => ev.dateIndex <= cutIndex), 'a truncated run has no event after its end')
+    return
+  }
   const next = (r: BacktestResult): string[][] => r.rebalances.filter((ev) => ev.dateIndex === cutIndex + 1).map((ev) => [ev.date, ev.trigger, String(ev.decisionDate)])
   rep.that(JSON.stringify(next(base)) === JSON.stringify(next(other)), `events on ${ds.dates[cutIndex + 1]} (decided on the cut close)`)
 }
@@ -876,6 +1031,8 @@ function variant(ctx: Ctx, rep: Reporter, label: string, patch: Partial<Backtest
 }
 
 const TOL = 1e-9
+/** A row that ends on target weights without a trade is within the engine's 1e-10 no-trade threshold: |weight - target| <= 1e-10. */
+const SCHEDULE_TOL = 2e-10
 
 const INVARIANTS: Invariant[] = [
   {
@@ -1039,43 +1196,55 @@ const INVARIANTS: Invariant[] = [
   },
   {
     id: 'INV-07',
-    title: 'buy-and-hold oracle: with rule none, fx none and not real, the value path and per-asset P&L equal a direct replay',
-    applies: (ctx) => ctx.res !== null && ctx.rule.kind === 'none' && ctx.c.options.fxMode === 'none' && !ctx.c.options.real,
+    title: 'buy-and-hold oracle: with rule none and not real (fx none or applied), the value path, per-asset P&L and the P&L on uninvested cash equal a direct replay',
+    applies: (ctx) => ctx.res !== null && ctx.rule.kind === 'none' && !ctx.c.options.real,
     check: (ctx, rep) => {
       const r = ctx.res!
       const k = ctx.k
       const o = ctx.c.options
+      const fxOn = o.fxMode === 'fxApplied'
+      const fx = ctx.ds.fx.usdkrw
       const target = r.targetWeights
       const h = target.map((t) => (t * o.initialUsd) / (1 + ctx.rate))
       let cash = 0
+      let cashPnl = 0
       let invested = o.initialUsd
       const pnl = new Array<number>(k).fill(0)
       rep.near('value[0]', r.value[0]!, o.initialUsd / (1 + ctx.rate), TOL)
       for (let d = 1; d < ctx.n; d++) {
         const i = ctx.s + d
+        // Under fxApplied every position and the cash held back from reinvestment move with the exchange rate.
+        const rho = fxOn ? fx[i]! / fx[i - 1]! : 1
         for (let a = 0; a < k; a++) {
           const ret = ctx.ds.assets[r.assetIds[a]!]!.returns[i]!
-          const gain = h[a]! * ret
+          const gain = h[a]! * (ret * rho + (rho - 1))
           pnl[a] = pnl[a]! + gain
           h[a] = h[a]! + gain
-          const y = heldYield(ctx, r.assetIds[a]!, i)
-          if (!o.reinvestDistributions && y !== 0) {
+        }
+        const cashGain = cash * (rho - 1)
+        cashPnl += cashGain
+        cash += cashGain
+        if (!o.reinvestDistributions) {
+          for (let a = 0; a < k; a++) {
+            const y = heldYield(ctx, r.assetIds[a]!, i)
+            if (y === 0) continue
             const paid = (h[a]! * y) / (1 + y)
             h[a] = h[a]! - paid
             cash += paid
           }
         }
         if (isFlowRow(ctx, d)) {
-          const net = o.monthlyContributionUsd / (1 + ctx.rate)
+          const flow = flowDisplay(ctx, d)
+          const net = flow / (1 + ctx.rate)
           for (let a = 0; a < k; a++) h[a] = h[a]! + target[a]! * net
-          invested += o.monthlyContributionUsd
+          invested += flow
         }
         rep.near(`value[${d}]`, r.value[d]!, h.reduce((s, x) => s + x, 0) + cash, TOL)
       }
       rep.near('invested', r.invested, invested, TOL)
       rep.near('totalCost', r.totalCost, (ctx.rate / (1 + ctx.rate)) * invested, TOL)
       rep.absent('totalTax', r.totalTax, 1e-12)
-      rep.absent('contributionCash', r.contributionCash, 1e-9)
+      rep.near('contributionCash', r.contributionCash, cashPnl, TOL)
       for (let a = 0; a < k; a++) rep.near(`contributionUsd ${r.assetIds[a]}`, r.contributionUsd[r.assetIds[a]!]!, pnl[a]!, TOL)
     },
   },
@@ -1191,8 +1360,10 @@ const INVARIANTS: Invariant[] = [
       const big = variant(ctx, rep, 'x7', { initialUsd: o.initialUsd * K, monthlyContributionUsd: o.monthlyContributionUsd * K })
       if (!big) return
       const out: string[] = []
-      diffValues(scaled(ctx.res!, 1), scaled(big, K), 1e-10, 'result', out, new Set(['warnings']))
+      const seen = { max: 0 }
+      diffValues(scaled(ctx.res!, 1), scaled(big, K), 1e-10, 'result', out, new Set(['warnings']), seen)
       for (const line of out) rep.that(false, line)
+      maxErrors.set(rep.invariant, Math.max(maxErrors.get(rep.invariant) ?? 0, seen.max))
     },
   },
   {
@@ -1307,41 +1478,46 @@ const INVARIANTS: Invariant[] = [
   },
   {
     id: 'INV-22',
-    title: 'future rewrite: changing returns, distributions, rf, fx and later-month CPI after day cut leaves every row up to cut, and the events decided on the cut close, unchanged',
+    title: 'future rewrite: changing returns, distributions, rf, fx and later-month CPI after a cut leaves every row up to the cut, and the events decided on the cut close, unchanged (cuts: 60% of the range, and the day before an event)',
     applies: (ctx) => ctx.res !== null && ctx.n >= 4,
     check: (ctx, rep) => {
-      const r = ctx.res!
-      const cutRow = Math.floor(0.6 * (ctx.n - 1))
-      const cutIndex = ctx.s + cutRow
-      const copy = structuredClone(ctx.ds)
-      for (const asset of Object.values(copy.assets)) {
-        for (let i = cutIndex + 1; i < copy.dates.length; i++) if (asset.returns[i] !== null) asset.returns[i] = -0.5 * asset.returns[i]! + 0.001
-        asset.distributions.y = asset.distributions.y.map((y, j) => (asset.distributions.i[j]! > cutIndex ? y * 0.5 : y))
+      for (const cutRow of futureCutRows(ctx)) {
+        const cutIndex = ctx.s + cutRow
+        const copy = structuredClone(ctx.ds)
+        for (const asset of Object.values(copy.assets)) {
+          for (let i = cutIndex + 1; i < copy.dates.length; i++) if (asset.returns[i] !== null) asset.returns[i] = -0.5 * asset.returns[i]! + 0.001
+          asset.distributions.y = asset.distributions.y.map((y, j) => (asset.distributions.i[j]! > cutIndex ? y * 0.5 : y))
+        }
+        for (let i = cutIndex + 1; i < copy.dates.length; i++) {
+          if (copy.riskFree.returns[i] !== null) copy.riskFree.returns[i] = copy.riskFree.returns[i]! * 3 + 0.0001
+          if (copy.fx.usdkrw[i] !== null) copy.fx.usdkrw[i] = copy.fx.usdkrw[i]! * 1.25
+        }
+        const cutMonth = monthOf(copy.dates[cutIndex]!)
+        copy.cpi.values = copy.cpi.values.map((v, j) => (copy.cpi.months[j]! > cutMonth ? v * 1.5 : v))
+        const out = run(copy, ctx.c.portfolio, ctx.c.options)
+        if (out.status !== 'ok') {
+          rep.that(false, `rewritten dataset after row ${cutRow} still runs`, `${out.reason}: ${out.message}`)
+          continue
+        }
+        const sub = new Reporter(rep.invariant)
+        prefixDiffs(sub, 'future', ctx.res!, out, cutRow, cutIndex, ctx.ds)
+        for (const item of sub.items) rep.that(false, `cut row ${cutRow} ${item.text}`)
       }
-      for (let i = cutIndex + 1; i < copy.dates.length; i++) {
-        if (copy.riskFree.returns[i] !== null) copy.riskFree.returns[i] = copy.riskFree.returns[i]! * 3 + 0.0001
-        if (copy.fx.usdkrw[i] !== null) copy.fx.usdkrw[i] = copy.fx.usdkrw[i]! * 1.25
-      }
-      const cutMonth = monthOf(copy.dates[cutIndex]!)
-      copy.cpi.values = copy.cpi.values.map((v, j) => (copy.cpi.months[j]! > cutMonth ? v * 1.5 : v))
-      const out = run(copy, ctx.c.portfolio, ctx.c.options)
-      if (out.status !== 'ok') {
-        rep.that(false, 'rewritten dataset still runs', `${out.reason}: ${out.message}`)
-        return
-      }
-      prefixDiffs(rep, r, out, cutRow, cutIndex, ctx.ds)
     },
   },
   {
     id: 'INV-23',
-    title: 'end truncation: ending the run at day cut gives the same rows and events as the longer run up to cut',
+    title: 'end truncation: ending the run at a day (60% of the range, and the day of an event) gives the same rows and the same events up to that day as the longer run',
     applies: (ctx) => ctx.res !== null && ctx.n >= 4,
     check: (ctx, rep) => {
       const r = ctx.res!
-      const cutRow = Math.floor(0.6 * (ctx.n - 1))
-      const cutIndex = ctx.s + cutRow
-      const short = variant(ctx, rep, 'truncated', { end: r.dates[cutRow]! }, ['empty_range', 'no_actual_data'])
-      if (short) prefixDiffs(rep, r, short, cutRow, cutIndex, ctx.ds)
+      for (const cutRow of truncCutRows(ctx)) {
+        const short = variant(ctx, rep, `truncated at row ${cutRow}`, { end: r.dates[cutRow]! }, ['empty_range', 'no_actual_data'])
+        if (!short) continue
+        const sub = new Reporter(rep.invariant)
+        prefixDiffs(sub, 'trunc', r, short, cutRow, ctx.s + cutRow, ctx.ds)
+        for (const item of sub.items) rep.that(false, `cut row ${cutRow} ${item.text}`)
+      }
     },
   },
   {
@@ -1350,10 +1526,10 @@ const INVARIANTS: Invariant[] = [
     applies: okOnly,
     check: (ctx, rep) => {
       const r = ctx.res!
-      const k = ctx.k
       const entries = Object.entries(ctx.c.portfolio.weights)
       const reversed: Portfolio = { ...ctx.c.portfolio, weights: Object.fromEntries([...entries].reverse()) }
-      const spare = Object.keys(ctx.ds.assets).find((id) => !(id in ctx.c.portfolio.weights))
+      // The first dataset asset (by code-unit order of its id) that the portfolio does not hold; none when it holds them all.
+      const spare = Object.keys(ctx.ds.assets).filter((id) => !(id in ctx.c.portfolio.weights)).sort()[0]
       const padded: Portfolio = { ...ctx.c.portfolio, weights: { ...(spare ? { [spare]: 0 } : {}), ...ctx.c.portfolio.weights } }
       const a = run(ctx.ds, reversed, ctx.c.options)
       const b = run(ctx.ds, padded, ctx.c.options)
@@ -1361,27 +1537,21 @@ const INVARIANTS: Invariant[] = [
         rep.that(false, 'reordered portfolios still run')
         return
       }
-      sameResults(rep, 'zero-weight padded vs base', r, b, 1e-12)
-      // The reversed run holds the same assets in another order: compare column by column.
-      const column = r.assetIds.map((id) => a.assetIds.indexOf(id))
-      const reorder = (x: number[]): number[] => column.map((c) => x[c]!)
-      const skip = ['assetIds', 'targetWeights', 'weights', 'contributionUsd', 'rebalances', 'correlation', 'reliability', 'warnings']
+      sameResults(rep, 'zero-weight padded vs base', r, b, REORDER_TOL)
+      // The reversed run holds the same assets in another order: put its columns in the order of the base run, then compare.
+      const sameSet = r.assetIds.length === a.assetIds.length && r.assetIds.every((id) => a.assetIds.includes(id))
+      rep.that(sameSet, 'same asset set')
+      if (!sameSet) return
+      const left = alignedTo(r, r.assetIds)
+      const right = alignedTo(a, r.assetIds)
       const out: string[] = []
-      diffValues(plain({ ...r, assetIds: 0, targetWeights: 0, weights: 0, contributionUsd: 0, rebalances: 0, correlation: 0, reliability: 0 }), plain({ ...a, assetIds: 0, targetWeights: 0, weights: 0, contributionUsd: 0, rebalances: 0, correlation: 0, reliability: 0 }), 1e-12, 'reversed', out, new Set(skip))
+      const seenAsset = { max: 0 }
+      const seenRest = { max: 0 }
+      diffValues(perAssetPart(left), perAssetPart(right), REORDER_ASSET_TOL, 'reversed per-asset', out, new Set(), seenAsset)
+      diffValues(left, right, REORDER_TOL, 'reversed', out, PER_ASSET_KEYS, seenRest)
       for (const line of out) rep.that(false, line)
-      rep.that(r.assetIds.length === a.assetIds.length && column.every((c) => c >= 0), 'same asset set')
-      for (let d = 0; d < ctx.n; d++) for (let j = 0; j < k; j++) rep.near(`weights row ${d} ${r.assetIds[j]}`, r.weights[d * k + j]!, a.weights[d * k + column[j]!]!, 1e-12)
-      for (const id of r.assetIds) rep.near(`contributionUsd ${id}`, r.contributionUsd[id]!, a.contributionUsd[id]!, 1e-12)
-      rep.that(r.rebalances.length === a.rebalances.length, 'same number of events')
-      r.rebalances.forEach((ev, j) => {
-        const other = a.rebalances[j]
-        if (!other) return
-        rep.that(ev.date === other.date && ev.trigger === other.trigger, `event ${j} date and trigger`)
-        const pairs: [string, number[], number[]][] = [['preWeights', ev.preWeights, reorder(other.preWeights)], ['postWeights', ev.postWeights, reorder(other.postWeights)], ['trades', ev.trades, reorder(other.trades)]]
-        for (const [name, x, y] of pairs) x.forEach((v, a2) => rep.near(`event ${ev.date} ${name}[${a2}]`, v, y[a2]!, 1e-10))
-        rep.near(`event ${ev.date} cost`, ev.cost, other.cost, 1e-12)
-        rep.near(`event ${ev.date} tax`, ev.tax, other.tax, 1e-12)
-      })
+      reorderSeen.asset = Math.max(reorderSeen.asset, seenAsset.max)
+      reorderSeen.rest = Math.max(reorderSeen.rest, seenRest.max)
     },
   },
   {
@@ -1490,6 +1660,50 @@ const INVARIANTS: Invariant[] = [
       }
     },
   },
+  {
+    id: 'INV-30',
+    title: 'calendar and interval rules are complete: every row they may trade on ends on the target weights, with or without an event',
+    applies: (ctx) => ctx.res !== null && (ctx.rule.kind === 'calendar' || ctx.rule.kind === 'interval'),
+    check: (ctx, rep) => {
+      const r = ctx.res!
+      for (const d of scheduledRows(ctx)) {
+        for (let a = 0; a < ctx.k; a++) rep.near(`scheduled row ${r.dates[d]} weight ${r.assetIds[a]}`, r.weights[d * ctx.k + a]!, r.targetWeights[a]!, SCHEDULE_TOL)
+        rep.near(`scheduled row ${r.dates[d]} cash weight`, r.cashWeight[d]!, 0, SCHEDULE_TOL)
+      }
+    },
+  },
+  {
+    id: 'INV-31',
+    title: 'band and composite rules are complete: an event only after a breached close, a breached close always followed by an event, composite restore days end on target',
+    applies: (ctx) => ctx.res !== null && (ctx.rule.kind === 'band' || ctx.rule.kind === 'composite'),
+    check: (ctx, rep) => {
+      const r = ctx.res!
+      const decisions = new Set(decisionRows(ctx))
+      const eventAt = new Map(r.rebalances.map((ev) => [ctx.rowOf.get(ev.date)!, ev]))
+      for (const ev of r.rebalances) {
+        const row = ctx.rowOf.get(ev.date)!
+        const at = `event ${ev.date}`
+        if (ev.decisionDate !== null) {
+          const d = ctx.rowOf.get(ev.decisionDate)
+          rep.that(d !== undefined && d === row - 1 && decisions.has(d) && breachedAt(ctx, d).length > 0, `${at} follows a breached decision close`, `decision ${ev.decisionDate}`)
+        } else {
+          // Only a restore day that no breach was waiting for has no decision date.
+          const previous = row - 1
+          rep.that(ev.trigger === 'composite_restore', `${at} without a decision date is a composite restore`, ev.trigger)
+          rep.that(!(decisions.has(previous) && breachedAt(ctx, previous).length > 0), `${at} a breach was waiting but the event has no decision date`)
+        }
+      }
+      for (const d of requiredEventRows(ctx)) {
+        const ev = eventAt.get(d + 1)
+        const triggers = ctx.rule.kind === 'band' ? ['band'] : ['composite_band', 'composite_restore']
+        rep.that(ev !== undefined && triggers.includes(ev.trigger) && ev.decisionDate === r.dates[d], `breached close ${r.dates[d]} is followed by an event on ${r.dates[d + 1]}`, ev ? `${ev.trigger}, decision ${String(ev.decisionDate)}` : 'no event')
+      }
+      for (const d of restoreRows(ctx)) {
+        for (let a = 0; a < ctx.k; a++) rep.near(`restore row ${r.dates[d]} weight ${r.assetIds[a]}`, r.weights[d * ctx.k + a]!, r.targetWeights[a]!, SCHEDULE_TOL)
+        rep.near(`restore row ${r.dates[d]} cash weight`, r.cashWeight[d]!, 0, SCHEDULE_TOL)
+      }
+    },
+  },
 ]
 
 /* ============================================================== runner */
@@ -1497,11 +1711,15 @@ const INVARIANTS: Invariant[] = [
 interface Found {
   invariant: string
   caseId: string
+  label: string
   message: string
 }
 
 const found: Found[] = []
 const applied = new Map<string, number>()
+/** Expected failures that a violation was found for, and violations that no expected failure names. Checked by the summary test. */
+const matchedExpected = new Set<string>()
+let unexpectedTotal = 0
 
 function runInvariant(inv: Invariant): Found[] {
   const out: Found[] = []
@@ -1513,16 +1731,30 @@ function runInvariant(inv: Invariant): Found[] {
     try {
       inv.check(ctx, rep)
     } catch (error) {
-      rep.messages.push(`threw ${String(error)}`)
+      rep.items.push({ label: 'threw', text: `threw ${String(error)}` })
     }
-    for (const message of rep.messages.slice(0, 4)) out.push({ invariant: inv.id, caseId: ctx.c.id, message })
+    for (const item of rep.items) out.push({ invariant: inv.id, caseId: ctx.c.id, label: item.label, message: item.text })
   }
   applied.set(inv.id, count)
   return out
 }
 
-function expectedFor(inv: string): ExpectedFailure[] {
-  return suite.expectedFailures.filter((x) => x.invariant === inv)
+const expectedKey = (x: { invariant: string; caseId: string; label: string }): string => JSON.stringify([x.invariant, x.caseId, x.label])
+
+/** Problems with an expected-failure list itself: a typo in an invariant id or case id would otherwise hide nothing and be noticed by nobody. */
+function badExpectedFailures(list: readonly ExpectedFailure[], invariantIds: ReadonlySet<string>, caseIds: ReadonlySet<string>): string[] {
+  const problems: string[] = []
+  const seen = new Set<string>()
+  for (const x of list) {
+    if (!invariantIds.has(x.invariant)) problems.push(`unknown invariant ${x.invariant}`)
+    if (!caseIds.has(x.caseId)) problems.push(`unknown case ${x.caseId}`)
+    if (typeof x.label !== 'string' || x.label.length === 0) problems.push(`${x.invariant} [${x.caseId}] has no label`)
+    if (typeof x.note !== 'string' || x.note.length === 0) problems.push(`${x.invariant} [${x.caseId}] has no note`)
+    const key = expectedKey(x)
+    if (seen.has(key)) problems.push(`duplicate ${x.invariant} [${x.caseId}] ${x.label}`)
+    seen.add(key)
+  }
+  return problems
 }
 
 describe('invariants: cases.json is what the generator makes', () => {
@@ -1533,6 +1765,21 @@ describe('invariants: cases.json is what the generator makes', () => {
     expect(new Set(suite.cases.map((c) => c.id)).size).toBe(suite.cases.length)
     for (const c of suite.cases) expect(suite.datasets[c.dataset], c.id).toBeDefined()
   })
+  it('expectedFailures name real invariants and cases, a label and a note, and are unique', () => {
+    const invariantIds = new Set(INVARIANTS.map((inv) => inv.id))
+    const caseIds = new Set(suite.cases.map((c) => c.id))
+    expect(badExpectedFailures(suite.expectedFailures, invariantIds, caseIds)).toEqual([])
+  })
+  it('the expected-failure check does flag a typo (it is not vacuous)', () => {
+    const invariantIds = new Set(INVARIANTS.map((inv) => inv.id))
+    const caseIds = new Set(suite.cases.map((c) => c.id))
+    const real = { invariant: 'INV-01', caseId: suite.cases[0]!.id, label: 'finalValue', note: 'x' }
+    expect(badExpectedFailures([real], invariantIds, caseIds)).toEqual([])
+    expect(badExpectedFailures([{ ...real, invariant: 'INV-99' }], invariantIds, caseIds)).toHaveLength(1)
+    expect(badExpectedFailures([{ ...real, caseId: 'c999-D01' }], invariantIds, caseIds)).toHaveLength(1)
+    expect(badExpectedFailures([{ ...real, label: '' }], invariantIds, caseIds)).toHaveLength(1)
+    expect(badExpectedFailures([real, real], invariantIds, caseIds)).toHaveLength(1)
+  })
 })
 
 describe('invariants: money accounting', () => {
@@ -1540,22 +1787,24 @@ describe('invariants: money accounting', () => {
     it(`${inv.id} ${inv.title}`, () => {
       const violations = runInvariant(inv)
       found.push(...violations)
-      const allowed = new Set(expectedFor(inv.id).map((x) => x.caseId))
-      const unexpected = violations.filter((v) => !allowed.has(v.caseId))
-      const seen = new Set(violations.map((v) => v.caseId))
-      const missing = [...allowed].filter((id) => !seen.has(id))
+      const entries = suite.expectedFailures.filter((x) => x.invariant === inv.id)
+      const covered = (v: Found): boolean => entries.some((x) => x.caseId === v.caseId && x.label === v.label)
+      const unexpected = violations.filter((v) => !covered(v))
+      const missing = entries.filter((x) => !violations.some((v) => v.caseId === x.caseId && v.label === x.label))
+      for (const x of entries) if (!missing.includes(x)) matchedExpected.add(expectedKey(x))
+      unexpectedTotal += unexpected.length
       const report = unexpected.slice(0, 30).map((v) => `${v.invariant} [${v.caseId}] ${v.message}`)
       expect(report, `${unexpected.length} violation(s) not in expectedFailures`).toEqual([])
-      expect(missing, 'expectedFailures that no longer fail: remove them').toEqual([])
+      expect(missing.map((x) => `${x.invariant} [${x.caseId}] ${x.label}`), 'expectedFailures that no longer fail: remove them').toEqual([])
     })
   }
 })
 
 describe('invariants: coverage (the suite must not pass by never applying)', () => {
   const need: Record<string, number> = {
-    'INV-01': 80, 'INV-02': 80, 'INV-03': 40, 'INV-04': 80, 'INV-05': 40, 'INV-06': 80, 'INV-07': 8, 'INV-08': 60, 'INV-09': 80,
+    'INV-01': 80, 'INV-02': 80, 'INV-03': 40, 'INV-04': 80, 'INV-05': 40, 'INV-06': 80, 'INV-07': 15, 'INV-08': 60, 'INV-09': 80,
     'INV-10': 80, 'INV-11': 10, 'INV-12': 30, 'INV-13': 60, 'INV-14': 80, 'INV-15': 15, 'INV-16': 10, 'INV-17': 20, 'INV-18': 5,
-    'INV-19': 8, 'INV-20': 8, 'INV-21': 30, 'INV-22': 80, 'INV-23': 80, 'INV-24': 80, 'INV-25': 100, 'INV-26': 100, 'INV-27': 100, 'INV-28': 3, 'INV-29': 25,
+    'INV-19': 8, 'INV-20': 8, 'INV-21': 30, 'INV-22': 80, 'INV-23': 80, 'INV-24': 80, 'INV-25': 100, 'INV-26': 100, 'INV-27': 100, 'INV-28': 3, 'INV-29': 25, 'INV-30': 40, 'INV-31': 40,
   }
   it('every invariant applies to enough cases', () => {
     const counts = Object.fromEntries(INVARIANTS.map((inv) => [inv.id, contexts.filter((ctx) => inv.applies(ctx)).length]))
@@ -1577,6 +1826,25 @@ describe('invariants: coverage (the suite must not pass by never applying)', () 
       realWarnings: count((r) => r.warnings.some((w) => w.code === 'cpi_missing_month')),
       failures: contexts.length - results.length,
     }
+    const sum = (f: (c: Ctx) => number): number => contexts.reduce((a, c) => a + f(c), 0)
+    const completeness = {
+      scheduledRows: sum((c) => scheduledRows(c).length),
+      breachedDecisionRows: sum((c) => requiredEventRows(c).length),
+      quietDecisionRows: sum((c) => decisionRows(c).filter((d) => d + 1 < c.n && breachedAt(c, d).length === 0).length),
+      restoreRows: sum((c) => restoreRows(c).length),
+      casesWithBreach: contexts.filter((c) => requiredEventRows(c).length > 0).length,
+      probedEvents: sum((c) => (c.res && c.n >= 4 ? eventsToProbe(c).length : 0)),
+      probedBandCases: contexts.filter((c) => c.res && c.n >= 4 && eventsToProbe(c).some((ev) => ev.decisionDate !== null)).length,
+      fxCashReplayCases: contexts.filter((c) => c.res && c.rule.kind === 'none' && !c.c.options.real && c.c.options.fxMode === 'fxApplied' && !c.c.options.reinvestDistributions && Array.from(c.res.cashWeight).some((w) => w !== 0)).length,
+    }
+    expect(completeness.scheduledRows).toBeGreaterThanOrEqual(400)
+    expect(completeness.breachedDecisionRows).toBeGreaterThanOrEqual(200)
+    expect(completeness.quietDecisionRows).toBeGreaterThanOrEqual(5000)
+    expect(completeness.restoreRows).toBeGreaterThanOrEqual(30)
+    expect(completeness.casesWithBreach).toBeGreaterThanOrEqual(25)
+    expect(completeness.probedEvents).toBeGreaterThanOrEqual(200)
+    expect(completeness.probedBandCases).toBeGreaterThanOrEqual(25)
+    expect(completeness.fxCashReplayCases).toBeGreaterThanOrEqual(4)
     expect(stats.withEvents).toBeGreaterThanOrEqual(60)
     expect(stats.withCost).toBeGreaterThanOrEqual(50)
     expect(stats.withTax).toBeGreaterThanOrEqual(25)
@@ -1593,10 +1861,12 @@ describe('invariants: coverage (the suite must not pass by never applying)', () 
 describe('invariants: summary', () => {
   it('prints the applicability, the largest tolerance use and the expected failures', () => {
     const lines = INVARIANTS.map((inv) => `${inv.id} cases=${applied.get(inv.id) ?? '?'} maxErr=${(maxErrors.get(inv.id) ?? 0).toExponential(1)}`)
-    console.info(`${suite.cases.length} cases, ${INVARIANTS.length} invariants\n${lines.join('\n')}`)
+    console.info(`${suite.cases.length} cases, ${INVARIANTS.length} invariants\n${lines.join('\n')}\nINV-24 reversed: per-asset max ${reorderSeen.asset.toExponential(1)}, other max ${reorderSeen.rest.toExponential(1)}`)
     if (suite.expectedFailures.length > 0) {
-      console.warn(`EXPECTED FAILURES (${suite.expectedFailures.length}):\n${suite.expectedFailures.map((x) => `${x.invariant} [${x.caseId}] ${x.note}`).join('\n')}`)
+      console.warn(`EXPECTED FAILURES (${suite.expectedFailures.length}):\n${suite.expectedFailures.map((x) => `${x.invariant} [${x.caseId}] ${x.label}: ${x.note}`).join('\n')}`)
     }
-    expect(found.length >= suite.expectedFailures.length).toBe(true)
+    // Exactly the listed violations were found: every one of them, and nothing else.
+    expect(unexpectedTotal).toBe(0)
+    expect(matchedExpected.size).toBe(suite.expectedFailures.length)
   })
 })
