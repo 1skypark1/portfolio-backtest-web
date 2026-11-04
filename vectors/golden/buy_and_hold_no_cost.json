@@ -56,6 +56,7 @@
   },
   "expected": {
     "status": "ok",
+    "warnings": [],
     "start": "2023-01-30",
     "end": "2023-02-06",
     "assetIds": ["A", "B"],

@@ -49,6 +49,7 @@
   },
   "expected": {
     "status": "ok",
+    "warnings": [],
     "tradeCount": 2,
     "invested": 1600,
     "totalCost": 1.7587906399558528,

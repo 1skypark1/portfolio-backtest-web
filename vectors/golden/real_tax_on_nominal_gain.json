@@ -48,6 +48,7 @@
   },
   "expected": {
     "status": "ok",
+    "warnings": [],
     "tradeCount": 1,
     "totalCost": 0,
     "totalTax": 1.5408320493066257,

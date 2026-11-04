@@ -22,7 +22,9 @@
 | `options` | `BacktestOptions` 전체(§4) |
 | `expected` | 아래 "기대값 비교" 규칙으로 검증할 필드와 값 |
 | `tolerance` | (선택) 필드별 허용오차 |
-| `expectedFailure` | (선택) `true`면 손계산과 엔진의 알려진 불일치(아래 표). 지금은 없다 |
+| `expectedFailure` | (선택) 손계산과 엔진의 알려진 불일치. 어긋나는 경로의 문자열 배열(`["metrics.cagr"]`). 불리언이 아니다. 규칙은 "기대값 비교"의 마지막 항목, 사유는 "불일치" 표. 지금은 없다 |
+
+필드 이름과 열거값(`trigger`, `dateIndex`, `decisionDate`, `warnings[].code`, `reason`, `mddRecoveryDays` 등)은 [`src/engine/types.ts`](../../src/engine/types.ts)를 따른다. CONTRACT §4는 결과 스키마를 `types.ts` 참조로만 둔다. Rust 엔진은 이 이름을 JSON 키로 그대로 내야 한다.
 
 실행은 `runBacktest(dataset, portfolio, options)`이고 `compareBacktests`는 쓰지 않는다. 한 실행에 대한 입출력만 고정한다.
 
@@ -34,12 +36,14 @@
 - **`status`.** 항상 적는다. `failure`이면 `reason`을 정확히 같아야 한다(문자열 일치). `message`와 `gaps`는 비교하지 않는다(`message`는 한국어 표시 문구).
 - **배열.** 길이가 같아야 하고 원소를 순서대로 비교한다. 객체 원소는 위와 같이 부분집합이다. 시계열(`value`, `twr`, `dailyReturns`, `drawdown`, `cashWeight`)은 평범한 숫자 배열이다. `weights`는 일자 우선 평면 배열이다(`weights[d * assetIds.length + a]`).
 - **문자열·불리언·`null`.** 정확히 같아야 한다(날짜 `YYYY-MM-DD` 포함). `null`은 `null`만 허용한다(`undefined`나 0이 아니다).
-- **`warnings`.** `[{ "code": "zero_capital_days" }]`처럼 `code`만 적는다. 목록 길이가 같아야 하므로 적은 케이스는 경고 전체를 고정한다.
+- **`warnings`.** `[{ "code": "zero_capital_days" }]`처럼 `code`만 적는다. 목록 길이가 같아야 하므로 적은 케이스는 경고 전체를 고정한다. `"warnings": []`는 경고가 하나도 없어야 한다는 뜻이다(불필요한 경고를 잡는다). 경고가 정당하게 나오는 케이스에는 적지 않았다.
 - **숫자.** `|실제 − 기대| ≤ tol · max(1, |기대|)`. 1 이상의 값은 상대오차, 1 미만은 절대오차다. 기본 `tol = 1e-9`. 기대값이 0이어도 정확히 0일 필요가 없다. 실제 값은 유한해야 한다.
 - **`tolerance`.** `{ "default": 1e-9, "metrics.cagr": 1e-8, "rebalances.cost": 1e-12 }`처럼 경로로 지정한다. 경로는 점과 `[i]`로 쓴다(`rebalances[0].cost`). 찾는 순서는 ① 정확한 경로 ② 인덱스를 뺀 경로(`rebalances.cost`) ③ `default` ④ 1e-9다. 지금 케이스는 모두 기본값이다.
-- **`expectedFailure: true`.** 손계산과 엔진이 어긋난다고 확인된 케이스다. 러너는 이 케이스를 실행해 불일치를 `console.warn`으로 따로 보고하고 테스트는 통과시킨다. 반대로 어긋남이 사라져 일치해 버리면 플래그를 지우라고 실패한다.
+- **`expectedFailure`.** 손계산과 엔진이 어긋난다고 확인된 케이스다. 값은 어긋나는 경로의 배열이다(`["metrics.cagr"]`, `["rebalances[0].cost", "finalValue"]`). 경로는 `tolerance`와 같은 문법이고, 한 불일치의 경로는 실패한 가장 안쪽 비교의 경로다. 숫자·문자열·불리언·`null` 값은 그 값의 경로(`value[2]`, `metrics.mddPeakDate`), 배열 길이가 다르거나 배열이 아니면 그 배열의 경로, 결과에 키가 없으면 그 키의 경로(`rebalances[0].tax`), `status`가 다르면 `status`다. 러너는 케이스를 끝까지 비교해 불일치 경로의 집합을 모은다(개수 제한 없음). **그 집합이 목록과 정확히 같을 때만 통과한다.** 목록에 없는 경로가 어긋나면 실패한다(문서화된 불일치에 가려진 회귀). 목록에 있는데 일치해 버린 경로가 있으면 실패한다(그 경로를 목록에서 지운다). 목록이 비었거나 불리언이면 형식 오류다. 통과한 케이스의 불일치는 `console.warn`으로 따로 보고한다. 플래그가 없는 케이스는 불일치가 하나라도 있으면 실패한다. Rust 러너도 같은 규칙을 따른다. 현재 플래그가 있는 케이스가 없어서 규칙은 `golden.test.ts`의 합성 케이스(목록과 일치, 목록 밖 불일치, 불일치 소멸)로 시험한다.
 
 돈 필드의 단위는 CONTRACT 해석 확정 1을 따른다(`fxApplied`면 시작일 환율의 달러, `real`이면 시작일 물가 기준, 각 금액은 발생일의 환율·CPI로 환산).
+
+**돈 항등식 필드.** `fxMode = none`이고 `real = false`인 성공 케이스는 `invested`, `contributionUsd`, `contributionCash`를 `expected`에 적는다(`finalValue = invested − totalCost − totalTax + Σ contributionUsd + contributionCash`). `contributionUsd[a]`는 자산 a의 시장 손익의 합, 곧 전일 종가 보유 × 그날 수익률의 합이다. 비용과 세금은 자산 손익에 넣지 않고 `totalCost`·`totalTax`에만 있다. 재투자 ON의 분배금은 총수익률 안에 들어 있다. `contributionCash`는 현금 보유가 없으면 0이다. 값은 `derivation`의 한 줄로 유도했다. `fxApplied`·`real` 케이스는 자산별 값이 단위 환산에 걸려 있어 일부만 고정했다(아래 "다루지 않는 영역").
 
 ## 케이스 목록
 
@@ -74,11 +78,11 @@
 | `fail_invalid_options_nothing_invested` | 초기금·납입 모두 0 | 빈 포트폴리오가 결과를 냄 |
 | `fail_invalid_options_negative_amount` | 음수 초기금 | 음수 금액이 통과 |
 | `fail_invalid_dataset_return_below_minus_one` | 수익률 < −1 | 불가능한 수익률이 통과 |
-| `fail_invalid_dataset_dates_not_ascending` | 날짜 순서 | 정렬 안 된 달력이 통과(이진 탐색 전제) |
+| `fail_invalid_dataset_dates_not_ascending` | 날짜 순서(어느 검사가 걸렸는지는 구별되지 않는다, 아래 "한계") | 정렬 안 된 달력이 통과(이진 탐색 전제) |
 | `fail_empty_range_single_trading_day` | 거래일 하나 | 수익률 없는 구간이 결과를 냄(해석 확정 11) |
-| `fail_no_actual_data_actual_from_null` | actualOnly, `actualFrom` null | 실제 이력이 없는 자산이 대체 수익률로 계산됨 |
+| `fail_no_actual_data_actual_from_null` | actualOnly, `actualFrom` null(세그먼트는 전 구간 SYNTHETIC) | 실제 이력이 없는 자산이 대체 수익률로 계산됨 |
 | `fail_total_loss_all_assets` | 평가액 0(해석 확정 10) | 0/0 수익률 뒤로 계산을 이어 가거나 마지막 날이라고 통과 |
-| `fail_non_finite_result_cagr_overflow` | 1일 +900%의 CAGR | 부분 결과 또는 Infinity를 돌려줌 |
+| `fail_non_finite_result_cagr_overflow` | 달력일 2일에 twrEnd 48.85의 CAGR(10^308.43)만 넘침. 일간수익률 2개라 변동성·Sharpe는 유한하고, MWR(10^308.22)은 간신히 표현된다 | 부분 결과 또는 Infinity를 돌려줌 |
 
 실패 케이스는 `reason` 정확 일치만 본다.
 
@@ -86,9 +90,11 @@
 
 손계산(CONTRACT에서 유도)과 엔진 출력이 어긋난 케이스. 엔진은 고치지 않고 여기에 적는다.
 
-| 케이스 id | 손계산 값 | 엔진 값 | 어느 쪽이 CONTRACT와 맞는가 |
-|---|---|---|---|
-| 없음 | | | |
+| 케이스 id | 어긋나는 경로(`expectedFailure`) | 손계산 값 | 엔진 값 | 어느 쪽이 CONTRACT와 맞는가 |
+|---|---|---|---|---|
+| 없음 | | | | |
+
+케이스를 표시하는 방법: `expectedFailure`에 어긋나는 경로를 모두 적고(목록과 실제 불일치 집합이 같아야 통과), 이 표에 경로마다 한 줄씩 값과 근거를 적는다. 어긋남이 없어지면 목록(과 표의 줄)을 지운다. 문서화하지 않은 경로가 어긋나면 실패하므로, 새 회귀는 이 표로 숨길 수 없다.
 
 2026-11-04 현재 32개 케이스 전부 TS 엔진과 허용오차 안에서 일치한다. `expectedFailure`로 표시된 케이스는 없다. 일치한다는 것은 엔진이 CONTRACT 문장을 이 독립 계산기와 같게 읽는다는 뜻이지 CONTRACT 문장이 옳다는 뜻은 아니다(아래 "한계").
 
@@ -123,12 +129,39 @@
   4. `real`에서 자산별 `contributionUsd` 분배(합계는 항등식으로 정해진다). real 케이스 중 자산별 손익을 고정한 것은 단일 자산 `real_money_deflated_at_event_date`뿐이다.
   5. `composite_restore` 이벤트의 `decisionDate`(월말 판정과 겹친 경우). 기대값에 적지 않았다.
   6. 초기금 0에서 첫 납입 전의 `twr`·`weights` 값. `twr` 시계열은 고정하지 않았고 `dailyReturns`는 첫 납입일까지 0이다(타입 주석과 해석 확정 7).
-- 덮지 않은 것: `compareBacktests`, Rolling, 상관계수 행렬, 신뢰도 구간 분할(actualOnly 케이스의 `byLevel`만), 월간 이외의 달력 주기와 interval(`src/engine/__tests__/calendar.test.ts`에 손계산이 있다), 실제 휴장일 달력과 `start_adjusted`/`end_adjusted`, `null_gap`·`cpi_unavailable`·`invalid_weights`·`unknown_asset`·`invalid_rule` 실패(`modes.test.ts`, `regressions.test.ts`가 덮는다), MWR(XIRR)의 납입이 있는 경우(근을 정확 산술로 풀지 않았다. 납입 없는 두 케이스의 닫힌 형태만).
+- 덮지 않은 것은 아래 "다루지 않는 영역"에 모았다.
+- `fail_invalid_dataset_dates_not_ascending`은 `reason`이 `invalid_dataset`인지만 본다. 어느 검사가 걸렸는지는 이 벡터로 구별되지 않는다. 날짜 순서가 틀리면 세그먼트가 거래일을 빈틈·겹침 없이 덮는다는 검사(날짜 위치를 이진 탐색으로 찾는다)도 함께 위반될 수 있어서, 다른 데이터셋 검사가 걸리지 않는 입력을 구현에 독립적으로 만들 수 없었다. 날짜 순서 검사를 지워도 세그먼트 검사가 같은 `reason`을 낼 수 있다. 이 검사만 따로 지키는 시험은 이 저장소에 아직 없다.
 - 합성 데이터라 날짜가 드문드문하다. 월말 판정은 데이터셋의 날짜로 한다.
+
+## 해석이 갈릴 수 있는 곳
+
+독립 감사(CONTRACT 문장만으로 17개 케이스의 274개 수치를 다시 계산, 전부 일치)가 찾은 곳이다. CONTRACT 문장이 둘 이상으로 읽히는데 이 벡터는 한쪽으로 읽은 값을 고정했다. TS 엔진과 이 벡터는 같은 쪽으로 읽는다. Rust 엔진이 다르게 읽으면 여기서 어긋나므로, 어긋나면 엔진을 맞추기 전에 CONTRACT 문장부터 확정한다. 이 절은 기록일 뿐 CONTRACT는 고치지 않았다.
+
+1. **`mddRecoveryDays`의 단위.** `buy_and_hold_no_cost`는 저점부터 회복일까지의 달력일(3)을 기대한다. CONTRACT는 "회복 일수"라고만 쓰고 달력일인지 거래일인지 정하지 않았다.
+2. **신뢰도의 시작일 포함 여부.** `actual_only_starts_at_latest_actual_from`은 분석 구간을 수익률이 쓰인 날(시작일 다음 거래일부터)로 세어 비율 1을 기대한다. 시작일을 포함해 세면 B의 시작일은 대체 구간이라 비율이 달라진다. CONTRACT는 "분석 구간에서 자산별 등급 일수"라고만 쓴다(초기금 0은 해석 확정 7이 다음 거래일부터로 정했다).
+3. **밴드의 실행일 재판정과 전/후 비중.** 판정일 t에 이탈이면 실행일 t+1의 비중이 밴드 안으로 돌아왔어도 실행하는 것으로 읽었다(`band_full_decide_t_execute_t1`). CONTRACT의 "실행일 비중으로 다시 계산한다"가 체결액만 다시 구한다는 뜻인지, 이탈 여부도 다시 따지는지 불분명하다. 이벤트의 `preWeights`가 실행일 ①②③ 단계 뒤(④ 직전) 비중이라는 것도 같은 읽기다.
+4. **partial에 거래비용이 있을 때 `V′`.** partial의 비이탈 자산 몫은 `V′`에 의존하는데(차액을 비이탈 자산의 평가액 비례로 나눈다) 비용·세금이 있을 때 그 몫을 `V`로 나누는지 `V′`로 나누는지 CONTRACT가 말하지 않는다. partial·composite 케이스는 모두 비용·세금 0이다.
+5. **재투자 OFF 현금 편입의 거래비용.** 리밸런싱이 현금을 자산으로 옮길 때 그 체결액에 비용을 매기는지, `turnover`에 현금 매수가 들어가는지 정하지 않았다. `distribution_reinvest_off_cash_swept`는 비용 0이다(`derivation`에도 적었다).
+6. **시작일의 분배 처리.** 시작일 종가의 분배 `y`(수익률은 시작일 다음 거래일부터 쓴다)를 시작일에 처리하는지 무시하는지 CONTRACT가 정하지 않았다. 어떤 케이스도 시작일에 분배를 두지 않았다.
+7. **시작일이 월말 마지막 거래일일 때의 달력 리밸런싱.** 시작일이 그 달의 마지막 거래일이면 시작일 매수와 같은 날이라 리밸런싱이 없다고 읽었다(`identity_all_flows_combined`의 01-31). CONTRACT는 "해당 기간의 마지막 거래일 종가에 실행"이라고만 쓴다.
+
+## 다루지 않는 영역
+
+이 벡터가 고정하지 않은 것이다. "일부러 피한 모호한 곳"(위 한계)은 규칙이 정해지면 케이스를 더할 자리이고, 아래는 아직 케이스를 쓰지 않은 영역이다.
+
+- **비용·세금 조합.** partial과 composite 케이스에 거래비용·세금이 있는 경우(위 4번). 밴드 판정 분모에 재투자 OFF 현금이 들어가는 경우(해석 확정 11).
+- **fxApplied·real과의 조합.** 시작일 매수 비용 × fxApplied/real. 납입 비용 × fxApplied. 재투자 OFF × fxApplied/real. rf ≠ 0 × fxApplied/real(rf ≠ 0인 케이스는 `buy_and_hold_no_cost`뿐이고 fxMode none). `fxApplied`·`real` 케이스의 돈 항등식 필드는 일부만 고정했다.
+- **분배.** 음수 분배(T-bill 음수 금리, §3).
+- **전액 손실.** 납입일의 `total_loss`(해석 확정 10, 같은 날 납입이 있어도 실패해야 한다).
+- **달력.** 분기·반기·연간·interval 리밸런싱(`calendar.test.ts`에 손계산이 있다). 실제 휴장일 달력과 `start_adjusted`·`end_adjusted`·`start_before_data`·`end_after_data` 등 경고.
+- **CPI.** 최신월 이후 이월, 중간에 빠진 달(2025-10), `cpi_unavailable`.
+- **지표.** 부분 기간(첫 기간의 표시), `longestLosingMonths`, Rolling, 상관계수 행렬, MWR(XIRR)의 납입이 있는 경우(근을 정확 산술로 풀지 않았다. 납입 없는 두 케이스의 닫힌 형태만).
+- **신뢰도.** 한 등급이 아닌 혼합 등급과 세그먼트 목록(`actualOnly` 케이스는 한 등급 100%의 `byLevel`만).
+- **그 밖.** `compareBacktests`. `null_gap`·`invalid_weights`·`unknown_asset`·`invalid_rule` 실패(`modes.test.ts`, `regressions.test.ts`가 덮는다).
 
 ## 케이스 추가
 
 1. `dataset`·`portfolio`·`options`를 쓴다. 날짜는 평일, 며칠짜리로 줄인다.
-2. 값을 손으로(또는 정확 산술 스크립트로) CONTRACT에서 유도하고, 단계를 `derivation`에 적는다. 엔진 출력을 보고 쓰지 않는다.
+2. 값을 손으로(또는 정확 산술 스크립트로) CONTRACT에서 유도하고, 단계를 `derivation`에 적는다. 엔진 출력을 보고 쓰지 않는다. `derivation`만으로 `expected`의 모든 값을 재현할 수 있어야 한다(적지 않은 입력이나 가정이 필요하면 안 된다). 새로 넣은 값마다 근거를 한 줄 둔다.
 3. `expected`에 검증할 필드만 적는다(모호한 필드는 적지 않는다).
-4. 엔진과 어긋나면 엔진을 고치지 않고 `expectedFailure: true`를 달고 위 "불일치" 표에 근거를 적는다.
+4. 엔진과 어긋나면 엔진을 고치지 않고 `expectedFailure`에 어긋나는 경로를 모두 적고(`["metrics.cagr"]`) 위 "불일치" 표에 근거를 적는다. 목록 밖의 경로가 어긋나면 케이스가 실패한다.
