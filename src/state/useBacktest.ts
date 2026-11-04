@@ -1,31 +1,21 @@
-// Recalculates on every edit without blocking typing: the store updates at once, the engine runs on the deferred copy.
+// Recalculates on every edit without blocking typing: the store updates at once and the comparison runs in the engine
+// worker (src/engine-client). The last result stays on screen, marked stale, until the next one arrives.
 // When an edit leaves every portfolio with a bad weight sum, the last good result stays on screen, dimmed, so a slider
 // can be dragged through 99% and 101% without the chart disappearing (docs/ui-review-2026-11.md INT-03).
 
-import { useDeferredValue, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { getEngineClient } from '../engine-client'
 import type { Dataset } from '../engine/types'
-import { canHold, structureOf, type LastGood } from './hold'
-import { runComparison, type ComparisonRun } from './runComparison'
+import { BacktestSession } from './backtestSession'
+import { buildView, type BacktestView } from './backtestView'
 import type { PortfolioDraft, Settings } from './types'
 
-export interface BacktestView extends ComparisonRun {
-  /** True while the numbers on screen are for an older edit. */
-  isStale: boolean
-  /** True when the results are the last good ones, kept because every portfolio now fails on its weights. */
-  held: boolean
-}
+export type { BacktestView } from './backtestView'
 
 export function useBacktest(dataset: Dataset, portfolios: readonly PortfolioDraft[], settings: Settings): BacktestView {
-  const inputs = useMemo(() => ({ portfolios, settings }), [portfolios, settings])
-  const deferred = useDeferredValue(inputs)
-  const run = useMemo(() => runComparison(dataset, deferred.portfolios, deferred.settings), [dataset, deferred])
-  // The run is kept with what it was computed from; see hold.ts for when it may stay on screen.
-  const [last, setLast] = useState<LastGood | null>(null)
-  if (run.results.length > 0 && last?.run !== run) setLast({ run, settings: deferred.settings, structure: structureOf(deferred.portfolios) })
-  const isStale = deferred !== inputs
-  const hold = canHold(last, deferred.portfolios, deferred.settings, run)
-  return useMemo(() => {
-    if (hold && last) return { ...last.run, failures: run.failures, isStale: true, held: true }
-    return { ...run, isStale, held: false }
-  }, [run, last, hold, isStale])
+  const [session] = useState(() => new BacktestSession(getEngineClient()))
+  const inputs = useMemo(() => ({ dataset, portfolios, settings }), [dataset, portfolios, settings])
+  useEffect(() => session.submit(inputs), [session, inputs])
+  const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot)
+  return useMemo(() => buildView(snapshot, inputs), [snapshot, inputs])
 }

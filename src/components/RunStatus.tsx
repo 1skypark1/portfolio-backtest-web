@@ -41,10 +41,18 @@ export function RunStatus({ showNotice = true }: { showNotice?: boolean }) {
   const { view } = useRun()
   const { state } = useStore()
   const notice = showNotice ? state.notice : null
-  if (!notice && view.failures.length === 0 && view.warnings.length === 0) return null
+  if (!notice && !view.error && view.failures.length === 0 && view.warnings.length === 0) return null
   return (
     <div className="run-status" data-testid="run-status" aria-live="polite">
       {notice ? <NoticeRow /> : null}
+      {view.error ? (
+        <div className="run-status__row run-status__row--critical" data-testid="run-error">
+          <StatusIcon kind="critical" />
+          <p>
+            <strong>계산하지 못했습니다.</strong> {view.error} 화면의 숫자는 이전 결과입니다. 설정을 바꾸면 다시 계산합니다.
+          </p>
+        </div>
+      ) : null}
       {view.failures.map((failure) => (
         <div key={failure.portfolioId} className="run-status__row run-status__row--critical" data-testid="run-failure" data-reason={failure.reason}>
           <StatusIcon kind="critical" />

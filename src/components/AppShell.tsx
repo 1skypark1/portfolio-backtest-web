@@ -32,6 +32,15 @@ export function AppShell({ data }: { data: LoadedData }) {
   const appWidth = useAppWidth(appRef)
   const current = TABS.find((t) => t.id === tab)!
 
+  // Only until the first run returns. After that the last result stays up while the next one computes.
+  if (view.status === 'loading') {
+    return (
+      <div className="splash" role="status" data-testid="computing">
+        계산하는 중입니다.
+      </div>
+    )
+  }
+
   return (
     <RunContext.Provider value={run}>
       <div className="app" ref={appRef} data-testid="app">

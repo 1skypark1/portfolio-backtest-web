@@ -1,0 +1,186 @@
+// Main-thread side of the engine. One request is in flight at a time and, per channel, at most one waits behind it, so
+// dragging a slider never queues up a backlog in the worker: the waiting request is replaced by every newer one.
+// The `main` channel is the screen's run and goes first; other channels (a "what if" preview) wait their turn.
+//   - A replaced request resolves as `stale`, and so does a response older than one already applied on its channel.
+//   - The dataset goes over once per worker (a structured clone; the frozen original on this side is left alone).
+//   - A failed run rejects with a Korean message. A worker that dies or stalls is replaced on the next request.
+//   - A worker that cannot start at all (blocked, or a page opened where module workers do not load) makes the client
+//     run the same host on this thread from then on. `mode` says which one is in use.
+
+import type { Dataset } from '../engine/types'
+import type { PortfolioDraft, Settings } from '../state/types'
+import type { FromWorker, RunOutcome, Transport, TransportFactory } from './types'
+
+export interface ClientOptions {
+  /** Where requests go. */
+  transport: TransportFactory
+  /** Used when `transport` cannot start. Leave out to report the failure instead. */
+  fallback?: TransportFactory
+  /** A run that takes longer than this is abandoned and its worker replaced. */
+  timeoutMs?: number
+  /** What `transport` is, for `mode`. Defaults to a worker. */
+  mode?: 'worker' | 'in-process'
+}
+
+export const MAIN_CHANNEL = 'main'
+
+interface Request {
+  id: number
+  channel: string
+  dataset: Dataset
+  drafts: PortfolioDraft[]
+  settings: Settings
+  resolve(outcome: RunOutcome): void
+  reject(error: Error): void
+}
+
+export const DEFAULT_TIMEOUT_MS = 30_000
+
+export class EngineClient {
+  private transport: Transport | null = null
+  private started = false
+  private active: TransportFactory
+  private loaded: Dataset | null = null
+  private nextId = 0
+  private readonly applied = new Map<string, number>()
+  private inflight: Request | null = null
+  private readonly waiting = new Map<string, Request>()
+  private timer: ReturnType<typeof setTimeout> | null = null
+  private readonly timeoutMs: number
+  /** Which transport is serving requests now. */
+  mode: 'worker' | 'in-process'
+
+  constructor(private readonly options: ClientOptions) {
+    this.active = options.transport
+    this.mode = options.mode ?? 'worker'
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  }
+
+  run(dataset: Dataset, drafts: readonly PortfolioDraft[], settings: Settings, channel: string = MAIN_CHANNEL): Promise<RunOutcome> {
+    return new Promise((resolve, reject) => {
+      this.waiting.get(channel)?.resolve({ status: 'stale' })
+      this.waiting.set(channel, { id: ++this.nextId, channel, dataset, drafts: [...drafts], settings, resolve, reject })
+      this.pump()
+    })
+  }
+
+  private takeWaiting(): Request | null {
+    const next = this.waiting.get(MAIN_CHANNEL) ?? this.waiting.values().next().value ?? null
+    if (next) this.waiting.delete(next.channel)
+    return next
+  }
+
+  dispose(): void {
+    this.drop('계산 엔진을 종료했습니다.')
+  }
+
+  private pump(): void {
+    if (this.inflight) return
+    const request = this.takeWaiting()
+    if (!request) return
+    this.inflight = request
+    try {
+      const transport = this.ensureTransport()
+      if (this.loaded !== request.dataset) {
+        transport.post({ type: 'load', dataset: request.dataset })
+        this.loaded = request.dataset
+      }
+      transport.post({ type: 'run', id: request.id, drafts: request.drafts, settings: request.settings })
+      this.arm()
+    } catch (error) {
+      this.fail(`계산 엔진을 시작하지 못했습니다: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  private ensureTransport(): Transport {
+    if (this.transport) return this.transport
+    this.started = false
+    const handlers = { message: (message: FromWorker) => this.onMessage(message), fatal: (reason: string) => this.onFatal(reason) }
+    try {
+      this.transport = this.active(handlers)
+    } catch (error) {
+      // `new Worker` itself refused (a blocked or sandboxed page).
+      if (!this.options.fallback || this.mode !== 'worker') throw error
+      this.active = this.options.fallback
+      this.mode = 'in-process'
+      this.transport = this.active(handlers)
+    }
+    return this.transport
+  }
+
+  private onMessage(message: FromWorker): void {
+    this.started = true
+    if (message.type === 'ready') return
+    const request = this.inflight
+    if (!request || request.id !== message.id) return
+    this.disarm()
+    this.inflight = null
+    if (message.type === 'error') request.reject(new Error(message.message))
+    else if (message.id < (this.applied.get(request.channel) ?? 0)) request.resolve({ status: 'stale' })
+    else {
+      this.applied.set(request.channel, message.id)
+      request.resolve({ status: 'ok', run: message.run })
+    }
+    this.pump()
+  }
+
+  private onFatal(reason: string): void {
+    const neverStarted = !this.started && this.mode === 'worker'
+    const fallback = this.options.fallback
+    if (neverStarted && fallback) {
+      // The worker could not start. Same host, this thread; the request that was waiting on it goes again.
+      this.discardTransport()
+      this.active = fallback
+      this.mode = 'in-process'
+      const retry = this.inflight
+      this.inflight = null
+      if (retry) {
+        if (this.waiting.has(retry.channel)) retry.resolve({ status: 'stale' })
+        else this.waiting.set(retry.channel, retry)
+      }
+      this.pump()
+      return
+    }
+    this.fail(reason)
+  }
+
+  /** The in-flight request fails, the worker is thrown away, and the next request starts a fresh one. */
+  private fail(reason: string): void {
+    const request = this.inflight
+    this.inflight = null
+    this.discardTransport()
+    request?.reject(new Error(reason))
+    this.pump()
+  }
+
+  private drop(reason: string): void {
+    this.discardTransport()
+    const { inflight } = this
+    const waiting = [...this.waiting.values()]
+    this.inflight = null
+    this.waiting.clear()
+    inflight?.reject(new Error(reason))
+    for (const request of waiting) request.reject(new Error(reason))
+  }
+
+  private discardTransport(): void {
+    this.disarm()
+    this.transport?.terminate()
+    this.transport = null
+    this.loaded = null
+  }
+
+  private arm(): void {
+    this.disarm()
+    const request = this.inflight
+    if (!request || this.timeoutMs <= 0) return
+    this.timer = setTimeout(() => {
+      if (this.inflight === request) this.fail(`계산이 ${Math.round(this.timeoutMs / 1000)}초가 지나도 끝나지 않아 중단했습니다. 다시 시도하면 계산 엔진을 새로 시작합니다.`)
+    }, this.timeoutMs)
+  }
+
+  private disarm(): void {
+    if (this.timer !== null) clearTimeout(this.timer)
+    this.timer = null
+  }
+}

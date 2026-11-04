@@ -1,0 +1,157 @@
+import { describe, expect, it } from 'vitest'
+import { makeDataset } from '../engine/__tests__/helpers'
+import { prepareDataset } from '../engine/prepare'
+import type { BacktestOptions, CompareResult, Dataset, Portfolio } from '../engine/types'
+import { DEFAULT_SETTINGS } from '../state/defaults'
+import type { PortfolioDraft, Settings } from '../state/types'
+import { createHost } from './host'
+import { collectTransferables } from './transfer'
+import { createTsEngine } from './tsEngine'
+import type { EngineApi, FromWorker } from './types'
+
+const dates = ['2020-01-02', '2020-01-03', '2020-01-06']
+const dataset = makeDataset({ dates, assets: { A: [null, 0.1, 0] } })
+const drafts: PortfolioDraft[] = [{ id: 'p', name: 'p', nameIsAuto: false, colorSlot: 0, assets: [{ id: 'A', weight: 100 }] }]
+const settings: Settings = { ...DEFAULT_SETTINGS, periodPreset: 'all', rebalance: { kind: 'none' }, inputCurrency: 'USD', displayCurrency: 'USD', initialAmount: 1000 }
+
+interface Captured {
+  replies: { message: FromWorker; transfer: Transferable[] }[]
+  reply(message: FromWorker, transfer: Transferable[]): void
+}
+
+function capture(): Captured {
+  const replies: Captured['replies'] = []
+  return { replies, reply: (message, transfer) => void replies.push({ message, transfer }) }
+}
+
+describe('the engine host', () => {
+  it('answers a run with the whole comparison, results transferable', async () => {
+    const out = capture()
+    const host = createHost(createTsEngine(), out.reply)
+    await host({ type: 'load', dataset })
+    await host({ type: 'run', id: 7, drafts, settings })
+    const [only] = out.replies
+    expect(only!.message).toMatchObject({ type: 'result', id: 7 })
+    if (only!.message.type !== 'result') return
+    expect(only!.message.run.results[0]!.finalValue).toBeCloseTo(1100, 9)
+    expect(only!.message.run.conversion.initialUsd).toBe(1000)
+    // value, twr, drawdown, dailyReturns, weights and cashWeight, each on its own buffer.
+    expect(only!.transfer).toHaveLength(6)
+  })
+
+  it('moves the arrays for real: the receiver gets the values, the sender gives them up', async () => {
+    const out = capture()
+    const host = createHost(createTsEngine(), out.reply)
+    await host({ type: 'load', dataset })
+    await host({ type: 'run', id: 1, drafts, settings })
+    const { message, transfer } = out.replies[0]!
+    if (message.type !== 'result') throw new Error('expected a result')
+    const original = message.run.results[0]!.value
+    const expected = [...original]
+    const received = structuredClone(message, { transfer }) as typeof message
+    expect(original.length).toBe(0)
+    expect([...received.run.results[0]!.value]).toEqual(expected)
+    expect(received.run.results[0]!.value).toBeInstanceOf(Float64Array)
+  })
+
+  it('does not transfer when the engine does not say its results are its own', async () => {
+    const out = capture()
+    const inner = createTsEngine()
+    const engine: EngineApi = { load: (d) => inner.load(d), compare: (p, o) => inner.compare(p, o) }
+    const host = createHost(engine, out.reply)
+    await host({ type: 'load', dataset })
+    await host({ type: 'run', id: 1, drafts, settings })
+    expect(out.replies[0]!.transfer).toEqual([])
+  })
+
+  it('handles requests in arrival order even when load is slow', async () => {
+    const out = capture()
+    const inner = createTsEngine()
+    const engine: EngineApi = {
+      load: async (d) => {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        inner.load(d)
+      },
+      compare: (p: Portfolio[], o: BacktestOptions): CompareResult | Promise<CompareResult> => inner.compare(p, o),
+    }
+    const host = createHost(engine, out.reply)
+    void host({ type: 'load', dataset })
+    await host({ type: 'run', id: 1, drafts, settings })
+    expect(out.replies[0]!.message).toMatchObject({ type: 'result', id: 1 })
+  })
+
+  it('reports a run that throws, in Korean, and keeps serving', async () => {
+    const out = capture()
+    let calls = 0
+    const inner = createTsEngine()
+    const engine: EngineApi = {
+      load: (d) => inner.load(d),
+      compare: (p, o) => {
+        if (++calls === 1) throw new Error('boom')
+        return inner.compare(p, o)
+      },
+    }
+    const host = createHost(engine, out.reply)
+    await host({ type: 'load', dataset })
+    await host({ type: 'run', id: 1, drafts, settings })
+    await host({ type: 'run', id: 2, drafts, settings })
+    expect(out.replies[0]!.message).toMatchObject({ type: 'error', id: 1 })
+    expect((out.replies[0]!.message as { message: string }).message).toContain('boom')
+    expect(out.replies[1]!.message).toMatchObject({ type: 'result', id: 2 })
+  })
+
+  it('refuses a run before any dataset arrived, and says why when the load failed', async () => {
+    const out = capture()
+    const host = createHost(createTsEngine(), out.reply)
+    await host({ type: 'run', id: 1, drafts, settings })
+    expect(out.replies[0]!.message).toMatchObject({ type: 'error', id: 1 })
+
+    const broken: EngineApi = {
+      load: () => {
+        throw new Error('bad wasm')
+      },
+      compare: () => {
+        throw new Error('unreachable')
+      },
+    }
+    const out2 = capture()
+    const host2 = createHost(broken, out2.reply)
+    await host2({ type: 'load', dataset: {} as Dataset })
+    await host2({ type: 'run', id: 1, drafts, settings })
+    expect((out2.replies[0]!.message as { message: string }).message).toContain('bad wasm')
+  })
+
+  it('reads a copy of the frozen dataset the app holds', async () => {
+    const out = capture()
+    const host = createHost(createTsEngine(), out.reply)
+    // The app's dataset is frozen once the engine has seen it. A structured clone is the worker's own, plain copy.
+    const frozen = makeDataset({ dates, assets: { A: [null, 0.1, 0] } })
+    prepareDataset(frozen)
+    expect(Object.isFrozen(frozen.dates)).toBe(true)
+    const copy = structuredClone(frozen)
+    expect(Object.isFrozen(copy.dates)).toBe(false)
+    await host({ type: 'load', dataset: copy })
+    await host({ type: 'run', id: 1, drafts, settings })
+    expect(out.replies[0]!.message.type).toBe('result')
+  })
+})
+
+describe('collecting transferables', () => {
+  it('takes whole buffers, once, and leaves views and shared buffers to be copied', () => {
+    const whole = new Float64Array(4)
+    const shared = new Float64Array(8)
+    const view = shared.subarray(0, 4)
+    const twice = new Float64Array(2)
+    const found = collectTransferables({ a: whole, nested: [{ b: view }], c: twice, d: twice, e: new Int32Array(0) })
+    expect(found).toContain(whole.buffer)
+    expect(found).not.toContain(shared.buffer)
+    expect(found).not.toContain(twice.buffer)
+    expect(found).toHaveLength(2)
+  })
+
+  it('survives a cycle', () => {
+    const node: Record<string, unknown> = { values: new Float64Array(1) }
+    node.self = node
+    expect(collectTransferables(node)).toHaveLength(1)
+  })
+})

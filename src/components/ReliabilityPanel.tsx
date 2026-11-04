@@ -4,7 +4,7 @@
 //   <ReliabilityPanel />    the full section, mounted above the charts.
 //   <ReliabilitySummary />  actual-data share, a bar and the one-click actual-only button. Mount it next to the KPI cards.
 
-import { useDeferredValue, useMemo, useRef, type ReactNode } from 'react'
+import { useMemo, useRef, type ReactNode } from 'react'
 import { DATA_LEVELS, type BacktestResult, type DataLevel } from '../engine/types'
 import type { AssetMeta, Manifest, OverlapReport } from '../data/types'
 import { MISSING, pct, plain, ratio, sharePct, signedPct } from '../lib/format'
@@ -32,9 +32,9 @@ import {
 } from '../lib/reliability'
 import { ruleLabel, ruleTiming } from '../lib/rules'
 import { buildOptions } from '../state/currency'
-import { runComparison } from '../state/runComparison'
 import { resolvePeriod } from '../state/period'
 import { useStore } from '../state/store'
+import { useComparisonRun } from '../state/useComparisonRun'
 import { StatusIcon } from './controls'
 import { useRun } from './RunContext'
 import '../styles/reliability.css'
@@ -103,17 +103,13 @@ export function ReliabilitySummary() {
   const { settings } = state
   const actualOnly = settings.dataMode === 'actualOnly'
 
-  // What switching would do, computed before the click so the button can say where the start moves to. It runs on the
-  // same deferred inputs as the screen, and only when there is something to switch away from.
-  const inputs = useMemo(() => ({ portfolios: state.portfolios, settings }), [state.portfolios, settings])
-  const deferred = useDeferredValue(inputs)
+  // What switching would do, computed before the click so the button can say where the start moves to. It runs in the
+  // engine worker after the main run, and only when there is something to switch away from.
   // The switch applies to the whole comparison, so any compared portfolio with replaced data makes it available.
   const anyReplaced = view.results.some((r) => replacedShare(r) > 0)
   const needsPreview = !actualOnly && anyReplaced
-  const preview = useMemo(
-    () => (needsPreview ? runComparison(data.dataset, deferred.portfolios, { ...deferred.settings, dataMode: 'actualOnly' }) : null),
-    [needsPreview, data.dataset, deferred],
-  )
+  const previewSettings = useMemo(() => (needsPreview ? { ...settings, dataMode: 'actualOnly' as const } : null), [needsPreview, settings])
+  const preview = useComparisonRun(data.dataset, state.portfolios, previewSettings)
 
   const switchTo = (dataMode: 'extended' | 'actualOnly'): void => dispatch({ type: 'setSettings', patch: { dataMode } })
   const requestedStart = resolvePeriod(settings, data.dataset.dates).start
@@ -205,6 +201,18 @@ export function ReliabilityLine({ onEvidence }: { onEvidence(): void }) {
   const { view } = useRun()
   const active = useActiveResult()
   const problems = view.failures.length
+
+  // The engine itself failed: say so here, where the eye already is, and keep whatever was on screen before.
+  if (view.error) {
+    return (
+      <div className="trust trust--bad" data-testid="reliability-line" data-error="true" role="alert">
+        <StatusIcon kind="critical" />
+        <p className="trust__text">
+          <b>계산하지 못했습니다.</b> {view.error}
+        </p>
+      </div>
+    )
+  }
 
   if (!active) {
     return (
