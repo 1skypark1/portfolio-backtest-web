@@ -33,3 +33,22 @@
 | M-O6 | optional | `docs/progress.md`가 M2 이전 상태다 | 병합 전에 덮어쓴다 |
 
 감사가 확인하지 못한 것: 원본 체크아웃의 `check`·`check:data`, 입력 지연 수치, Worker의 실제 브라우저 동작, 장시간 반복 실행 시 wasm 메모리, CI 변경, `cargo deny`. rolling·drawdown·weights 시계열은 대조 프로토콜에 없어 길이와 마지막 값만 wasm과 native를 비교했다.
+
+## 마일스톤 검토: UI·빌드·CI·테스트·기록 (Opus high, 범위 `0d78bb3..9b2d9d6`)
+
+직접 돌린 것: `check`의 타입 검사·vitest 538·cargo 통과(실데이터 하니스는 건너뜀), pytest 497(30 건너뜀), 도구 6, 실데이터 vitest 576(2 건너뜀), e2e 32, 빌드 결과물 프로브. 워커 차단은 in-process로 정상 대체됐다.
+
+| # | 등급 | 지적 | 처리 |
+|---|---|---|---|
+| B1 | **차단** | 첫 화면을 splash로 바꾸면서 `useAppWidth`가 ResizeObserver를 붙이지 못한다(`AppShell.tsx:36-42`, `shell/useAppWidth.ts:10-20`). 800px로 열고 1440px로 넓히면 결과 패널이 마운트되지 않고, 반대로 줄이면 탭이어야 할 패널이 남는다. 새로 고침 전까지 복구되지 않는다. 기존 e2e는 뷰포트를 먼저 정하고 열어서 못 잡는다 | 미처리. appRef div가 항상 마운트되게 하고, "로드 뒤 뷰포트 변경" e2e를 더한다 |
+| S1 | should-fix | TS 기록 대조가 `check`에 있다(M-S1과 같다) | 미처리 |
+| S2 | should-fix | `verify_engine.py --compare`의 기본값이 죽은 TS 출력이다 | 미처리. 기본값을 `engine_output_rust.json`·`rust`로 |
+| S3 | should-fix | wasm을 못 불러오면 "데이터 파일을 믿을 수 없다"고 안내해 멀쩡한 데이터를 다시 만들게 유도한다(`datasetCheck.ts:27-33`, `loadData.ts:104`) | 미처리. 엔진 로드 실패를 별도 상태로 분리한다 |
+| S4 | should-fix | `validateDataset`이 try 밖이고 호출부가 거절을 처리하지 않는다. 트랩이 나면 "데이터를 읽는 중" 화면이 영원히 남는다(`App.tsx:21`, `MissingDataScreen.tsx:14`) | 미처리 |
+| S5 | should-fix | wasm 트랩 뒤 워커가 교체되지 않는데 화면은 "설정을 바꾸면 다시 계산합니다"라고 안내한다(`wasmEngine.ts:64-75`, `RunStatus.tsx:52`). 클라이언트가 load 성공 여부를 모르고 `loaded`를 표시하는 문제(M-O3)도 같다 | 미처리 |
+| S6 | should-fix | `tools/build-wasm.mjs:20`이 `<root>/target`을 하드코딩해, `CARGO_TARGET_DIR`을 쓰면 옛 wasm으로 조용히 글루를 만들 수 있다 | 미처리. `cargo metadata`의 `target_directory`를 쓴다 |
+| S7 | should-fix | `PBL_E2E_PORT`가 없으면 `reuseExistingServer: true`라 다른 워크트리의 옛 preview로 통과할 수 있다(`playwright.config.ts`) | 미처리 |
+| S8 | should-fix | 기록이 지금과 다르다: progress, ROADMAP(252건, `simulate.ts:285`), 입력 지연 수치가 저장소에 없음, `invariants.md`, CONTRACT §4 API 블록, `crates/pbl-engine/README.md:55` | 소유자 병합 전에 갱신 |
+| O1~O7 | optional | CI의 taiki-e 도구 이름과 20분 제한은 실제 CI 실행으로만 확인된다. build-wasm 스탬프가 `pbl_wasm.js`만 본다. wasm-opt 경로는 한 번도 실행되지 않았다. `resultCount`는 미사용이고 pbl-engine의 공개 표면이 넓다. 첫 실행 실패 때 "이전 결과" 문구. `runComparison.test.ts:168`이 `PBL_REAL_DATA_DIR`을 따르지 않는다. `7bfbdbf` 단독으로는 `npm test`가 깨진다(이력 재작성 금지로 기록만) | 일부 처리, 나머지는 기록 |
+
+검토가 확인하지 못한 것: CI 실제 실행, `cargo deny`, 새 클론의 `npm ci`, WebKit(iPad)에서 module worker와 wasm 실행, `check:data`, `perf:e2e` 수치.
