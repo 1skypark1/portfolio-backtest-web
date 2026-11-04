@@ -18,12 +18,11 @@ docs/ROADMAP.md의 M0를 진행해줘. AGENTS.md, docs/progress.md, docs/ROADMAP
 | 조각 | 범위 | 위치와 담당 |
 |---|---|---|
 | 규칙·Rust·CI | `AGENTS.md` 권한, `CONTRACT.md` §1, `process.md`(F4, F5 반영), `rust-toolchain.toml`, 최상위 `Cargo.toml`, `crates/pbl-core` 뼈대, `.gitignore`의 `target/`, `package.json`의 `check`, `.github/workflows/ci.yml`(현재 Rust 단계 없음) | 지휘 세션 또는 Sonnet high |
-| 기준선 | `pipeline/validation.py:1087-1095`의 조용한 재생성 두 곳 제거, 명시 플래그(제안 `--init-baseline`, 소유자 전용으로 `AGENTS.md`와 `.claude/settings.json` deny에 추가), `scripts/update_data.py`, 첫 빌드를 만드는 테스트(`tests/conftest.py`의 `run_update` 호출 경로), `CONTRACT.md` §7, 암호화 백업·복원 스크립트 | Sonnet high, 워크트리. 병합과 `check:data`는 원본 체크아웃, 검토는 `data-auditor` |
+| 기준선 | `pipeline/validation.py:1087-1095`의 조용한 재생성 두 곳 제거, 명시 플래그(제안 `--init-baseline`, 소유자 전용으로 `AGENTS.md`와 `.claude/settings.json` deny에 추가), `scripts/update_data.py`, 첫 빌드를 만드는 테스트(`tests/conftest.py`의 `run_update` 호출 경로), `CONTRACT.md` §7 | Sonnet high, 워크트리. 병합과 `check:data`는 원본 체크아웃, 검토는 `data-auditor` |
 | D | 레퍼런스 보드, 화면 구조, 시안 2안. `docs/design/`에만 쓴다 | Opus high, 같은 체크아웃 |
 
 - Rust는 설치되어 있지 않다(`cargo`, `rustc` 없음). 표준 설치는 셸 프로필에 PATH를 더한다.
-- 외장 디스크는 지금 연결되어 있지 않다. `age`도 없다. macOS 기본 `hdiutil`의 AES-256 이미지로 시작할 수 있고, 암호와 복원 리허설은 소유자가 터미널에서 직접 입력한다.
-- Refero와 Page Flows 상세는 소유자 로그인이 필요하다. 로그인 전에는 공개 페이지까지만 근거로 쓴다.
+- 디자인 레퍼런스는 공개 페이지만 쓴다. Refero와 Page Flows의 로그인 뒤 상세는 보지 않고, 소유자에게 로그인을 요청하지 않는다.
 
 ## 목표
 
@@ -44,6 +43,7 @@ docs/ROADMAP.md의 M0를 진행해줘. AGENTS.md, docs/progress.md, docs/ROADMAP
 | 외부 보기 | Sites 없이 Tailscale만 | 계좌 정보와 일간 시계열이 소유자 기기 밖의 호스팅에 저장되지 않는다. 실험실까지 폰에서 쓸 수 있다 |
 | 실행 장비 | 이 Mac | 키가 집 밖으로 나가지 않는다. IP가 바뀌면 주문이 멈추고 소유자가 다시 등록한다 |
 | 재작성 범위 | 실계좌와 엔진만 Rust | Python 파이프라인과 React UI는 유지한다. 전면 재작성은 하지 않는다 |
+| 백업과 레퍼런스 | 외장 디스크 백업 없음, 레퍼런스는 공개 페이지만 | 기준선과 장부는 이 Mac이 유일한 사본으로 남는다. 소유자가 이 위험을 알고 정했다 |
 | M0 승인 | rustup 설치와 `AGENTS.md` 권한 변경 승인 | 다른 승인 항목(Tailscale 계정, 키 등록 등)은 각 단계에서 소유자가 직접 처리한다 |
 
 ## 조사로 확정된 제약
@@ -61,7 +61,7 @@ docs/ROADMAP.md의 M0를 진행해줘. AGENTS.md, docs/progress.md, docs/ROADMAP
 | Tailscale | Serve는 tailnet 전용, Funnel은 공개 | Serve만 쓰고 Funnel은 금지한다 |
 | Tailscale HTTPS | 켜면 장비 이름과 tailnet 이름이 공개 인증서 로그에 남는다 | 이름에 개인정보나 계좌 정보를 넣지 않는다 |
 | iOS 웹앱 | 푸시는 홈 화면 앱(16.4 이상)에서 동작, Safari와 쿠키·저장소가 분리 | 홈 화면 앱 기준으로 패스키와 세션을 실측한다 |
-| 레퍼런스 | Screenlane은 Page Flows로 이동, Refero·Page Flows 상세는 로그인 필요 | 소유자 로그인 뒤 레퍼런스 보드 작성 |
+| 레퍼런스 | Screenlane은 Page Flows로 이동, Refero·Page Flows 상세는 로그인 필요 | 소유자 결정으로 공개 페이지만 참고해 레퍼런스 보드 작성 |
 
 ChatGPT Sites는 소유자 결정으로 제외했다. 약관 §2.5(e)가 금융 거래를 시작·실행·지원하는 사이트를 금지하므로 승인을 둘 수 없었고, §2.3(b)의 콘텐츠 권리 보증은 CONTRACT §6의 데이터 권리 미확인과 맞지 않았다.
 
@@ -98,7 +98,7 @@ ChatGPT Sites는 소유자 결정으로 제외했다. 약관 §2.5(e)가 금융 
 6. **실제 체결은 백테스트와 다르다.** 엔진은 종가 체결을 가정한다. LOC가 가장 가깝지만, 매도와 매수를 모두 LOC로 내면 매도 대금으로 매수하는 순서를 보장할 수 없다. 달러가 충분한 계획만 같은 날 처리하고, 부족하면 매도 대금을 쓸 수 있을 때까지 나눠 실행한다. 실제 체결가와 가정의 차이를 기록해 비용 가정을 보정한다. → M6, M7
 7. **키와 에이전트가 같은 Mac에 있게 된다.** 이 Mac에서 에이전트가 돈다. 키는 별도 macOS 사용자의 Keychain에 두어 개발 계정에서 읽거나 주문할 수 없게 한다. → M6
 8. **QLD는 주문이 거부될 수 있다.** 레버리지 ETF는 사전 요건이 없으면 `prerequisite-required`로 거부된다. 매도만 체결되고 매수가 막히는 사고를 막기 위해, 앱에서 수동 매수가 한 번 성공한 종목만 자동 주문 허용 목록에 넣는다. → M7
-9. **기록이 이 Mac에만 있다.** 기준선을 잃으면 업데이트가 조용히 새 기준선을 쓴다(`pipeline/validation.py:1087`). 계좌 장부까지 생기기 전에 암호화 백업과 복원 리허설을 먼저 한다. → M0
+9. **기록이 이 Mac에만 있다.** 기준선을 잃으면 업데이트가 조용히 새 기준선을 쓴다(`pipeline/validation.py:1087`). 외장 디스크 백업은 과하다는 소유자 결정으로 하지 않는다. 대신 기준선이 없으면 조용히 넘어가지 않고 실패하게 한다. → M0
 10. **하락장의 충동 변경을 막는다.** 목표 비중 변경에 대기 시간(제안 72시간)을 둔다. 장기투자 규칙을 지키기 위한 장치이며 소유자가 끌 수 있다. → M6
 
 ## 구조
@@ -119,7 +119,7 @@ Python 파이프라인 → dataset.json → pbl-wasm(브라우저 Worker에서 �
 
 | # | 범위 | 완료 조건 | 구현 / 검토 |
 |---|---|---|---|
-| M0 | 웹앱 세션 착지 확인, 기준선 백업과 소실 시 실패 전환, AGENTS 권한, CONTRACT 선행 개정, Rust 도구와 CI | 복원 리허설 성공, 기준선 없으면 명시 플래그 없이 실패, `check`에 cargo 포함 | Sonnet high / Fable high |
+| M0 | 기준선 소실 시 실패 전환, AGENTS 권한, CONTRACT 선행 개정, Rust 도구와 CI | 기준선 없으면 명시 플래그 없이 실패, `check`에 cargo 포함 | Sonnet high / Fable high |
 | D | 레퍼런스 보드, 화면 구조, 시안 2안 | 소유자가 한 안을 선택, M4 브리프에 반영 | Opus high / 소유자 |
 | M1 | 언어 독립 테스트 벡터: 손계산 골든, 불변식, 실패 이유 대조 | 일부러 넣은 돈 회계 버그를 새 테스트가 잡음, 기존 252건의 탐지 여부 기록, 두 게이트 통과 | Sonnet high / Fable high |
 | M2 | `pbl-engine`을 계약에서 새로 작성, `pbl-wasm`과 Worker로 UI 교체, TS 엔진 제거 | 252건과 M1 벡터 차이 0, `check:data` 통과, 입력 지연 실측, 기존 완료 흐름 E2E 통과 | 구현 Sonnet high / Fable high |
@@ -149,7 +149,7 @@ Python 파이프라인 → dataset.json → pbl-wasm(브라우저 Worker에서 �
 | 알림 내용 유출 | 푸시에는 금액 없이 "검토할 계획이 있습니다"만 | 푸시 내용 필드 화이트리스트 테스트 |
 | 키 노출 | 별도 macOS 사용자, Keychain, 태그 빌드, 무장 파일 | 개발 계정에서 키 읽기와 주문 실패 |
 | 토큰 충돌 | 전역 잠금, 401이면 정지 후 대사 | 동시 실행에서 발급 1회 |
-| 장부 훼손 | 추가 전용 해시 체인, 브로커 우선, 불일치 시 차단 | 변조 탐지, 복원 리허설 |
+| 장부 훼손 | 추가 전용 해시 체인, 브로커 우선, 불일치 시 차단 | 변조 탐지 |
 | 오래된 데이터 | 시세 경과 시간, 장 캘린더, 미체결 주문 확인 | 휴장일과 지연 시세 픽스처 |
 
 **에이전트 경계:** 에이전트는 실주문을 호출하지 않고 키를 다루지 않으며 소유자 대신 로그인하지 않는다. 실거래 파일럿과 키 등록은 소유자가 직접 실행한다. CI에서는 주문 기능을 빌드하지 않는다.
@@ -169,7 +169,7 @@ v1에서 뺀 것: 주문 정정, 소수·금액 주문, 세금 로트별 대사.
 
 현재는 768–1180에서 1단으로 접히기만 한다. iPad Split View 때문에 컨테이너 쿼리를 쓰고, 터치 대상 44px, 호버 대신 탭 툴팁, safe-area를 지킨다. 레이아웃 단언 검증 폭은 390, 820, 1180, 1440과 Split View다. E2E 경로 불일치(`e2e/`와 `tests/e2e`)를 정리해 CI에 넣는다.
 
-공개 페이지에서 읽은 패턴(시각 세부는 로그인 후 레퍼런스 보드에서 확인):
+공개 페이지에서 읽은 패턴:
 
 - 첫 화면은 큰 숫자 하나와 차트(Wealthfront)
 - 리밸런스 검토는 현재 → 변경 후 목록과 비용 분해(Composer), 변화 표시와 승인·거절(Copilot Money)
@@ -192,10 +192,8 @@ v1에서 뺀 것: 주문 정정, 소수·금액 주문, 세금 로트별 대사.
 - 토스증권 WTS에서 Open API 신청, 키 발급, 허용 IP 등록(M5)
 - Tailscale 가입, Mac·iPhone·iPad 설치(M5)
 - Mac에 별도 macOS 사용자 생성, 정전 후 자동 시작 켜기(M6)
-- Refero·Page Flows 로그인 또는 Refero MCP 연결(D)
 - 세금 처리를 세무사나 국세청 안내로 확인(M3 전)
 - 키 등록과 실거래 파일럿(M6, M7)
-- 백업용 외장 디스크 준비(M0)
 - QLD를 쓴다면 토스 앱의 사전 절차(M7 전)
 
 ## 아직 모르는 것
