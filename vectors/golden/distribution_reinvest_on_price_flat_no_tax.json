@@ -7,7 +7,8 @@
     "02-01: A 500, B 500, 원가 각 500.",
     "02-02: A 500·1.02 = 510. 재투자된 분배금 D = V·y/(1+y) = 510·0.02/1.02 = 10. 재투자는 그 금액만큼의 매수이므로 원가에 더한다: 원가 A = 500 + 10 = 510 = 보유 510. B 500.",
     "02-28(2월의 마지막 거래일): V = 1010, 목표 505 / 505. A를 5 매도: 이익률 1 − 510/510 = 0 → 세금 0. (원가에 더하지 않으면 5·(10/510)·0.2 = 0.0196이 과세되고 재투자 OFF에서는 과세되지 않아 같은 투자가 다르게 과세된다.)",
-    "체결 A −5, B +5, 세금 0, finalValue = 1010 = invested + 분배 포함 총수익. 항등식: finalValue = invested − totalCost − totalTax + Σ contributionUsd + contributionCash → 1000 − 0 − 0 + 10 + 0 = 1010"
+    "체결 A −5, B +5, 세금 0, finalValue = 1010 = invested + 분배 포함 총수익. 항등식: finalValue = invested − totalCost − totalTax + Σ contributionUsd + contributionCash → 1000 − 0 − 0 + 10 + 0 = 1010",
+    "contributionCash = 0: 재투자 ON이므로 현금이 없다."
   ],
   "dataset": {
     "schemaVersion": 1,
@@ -69,6 +70,7 @@
         "decisionDate": null
       }
     ],
-    "contributionUsd": {"A": 10.0, "B": 0.0}
+    "contributionUsd": {"A": 10.0, "B": 0.0},
+    "contributionCash": 0
   }
 }

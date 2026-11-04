@@ -7,7 +7,8 @@
     "02-02: A 500·1.10 = 550, 재투자된 분배금 D = 550·0.02/1.02 = 550/51 = ≈10.78431373. 원가 A = 500 + D = ≈510.7843137. B 500.",
     "02-28: V = 1050, 목표 0.5·V′. A 이익률 g = 1 − 원가/보유 = 1 − ≈510.7843137/550 = ≈0.07130124777(= 40/561). 세금(V′) = 0.2·g·(550 − 0.5V′).",
     "V′ = 1050 − 0.2·(40/561)·(550 − 0.5V′) → V′ = ≈1049.640934. 매도 A ≈25.17953321, 세금 ≈0.3590664273. 분배금 몫은 과세되지 않고 가격 상승분만 과세된다.",
-    "항등식: finalValue = invested − totalCost − totalTax + Σ contributionUsd + contributionCash → 1000 − 0 − ≈0.3590664273 + 50 + 0 = ≈1049.640934"
+    "항등식: finalValue = invested − totalCost − totalTax + Σ contributionUsd + contributionCash → 1000 − 0 − ≈0.3590664273 + 50 + 0 = ≈1049.640934",
+    "contributionCash = 0: 재투자 ON이므로 현금이 없다."
   ],
   "dataset": {
     "schemaVersion": 1,
@@ -69,6 +70,7 @@
         "decisionDate": null
       }
     ],
-    "contributionUsd": {"A": 50.0, "B": 0.0}
+    "contributionUsd": {"A": 50.0, "B": 0.0},
+    "contributionCash": 0
   }
 }
