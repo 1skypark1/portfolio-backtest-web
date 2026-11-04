@@ -167,3 +167,13 @@ test('the chart does not move when a portfolio is picked (INT-09)', async ({ pag
   expect(after!.y).toBe(before!.y)
   expect(after!.height).toBe(before!.height)
 })
+
+test('a weight sum off 100% keeps the last result on screen, dimmed (INT-03)', async ({ page }) => {
+  await open(page)
+  const cagrBefore = await page.getByTestId('kpi-cagr').innerText()
+  await page.locator('input[data-testid="weight-input"]').first().fill('70')
+  await page.keyboard.press('Tab')
+  await expect(page.getByTestId('reliability-line')).toHaveAttribute('data-held', 'true')
+  await expect(page.getByTestId('display-charts').locator('canvas').first()).toBeVisible()
+  expect(await page.getByTestId('kpi-cagr').innerText()).toBe(cagrBefore)
+})

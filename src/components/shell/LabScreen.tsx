@@ -3,7 +3,7 @@
 //   phone and tablet: display on top, keys, one scrolling panel; "결과" folds the charts away to give the numbers room.
 //   from 1024: the panels in a left column, the display and the results on the right.
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { LoadedData } from '../../data/loadData'
 import { useStore } from '../../state/store'
 import { Dashboard, DisplayCharts, SeriesLegend } from '../Dashboard'
@@ -59,16 +59,22 @@ export function LabScreen({ data, appWidth, onOpenSettings }: Props) {
   const editing: PanelId = sideBySide && panel === 'res' ? 'comp' : panel
   const showResults = sideBySide || panel === 'res'
 
+  // The trust line's "근거" opens the results where they are not always shown, then scrolls to the evidence once mounted.
+  const [wantEvidence, setWantEvidence] = useState(false)
   const showEvidence = (): void => {
     if (!sideBySide) setPanel('res')
-    // The panel is mounted by the time the next frame runs.
-    requestAnimationFrame(() => {
-      const target = document.getElementById('reliability')
-      if (!target) return
-      target.scrollIntoView({ block: 'start' })
-      document.getElementById('reliability-title')?.focus({ preventScroll: true })
-    })
+    setWantEvidence(true)
   }
+  useEffect(() => {
+    if (!wantEvidence) return
+    setWantEvidence(false)
+    const scroller = resultsRef.current
+    const target = document.getElementById('reliability')
+    if (!scroller || !target) return
+    // Scroll the results pane itself: scrollIntoView would also move the pinned frame around it.
+    scroller.scrollTo({ top: target.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 8 })
+    document.getElementById('reliability-title')?.focus({ preventScroll: true })
+  }, [wantEvidence])
 
   return (
     <div className="lab" data-panel={editing} data-folded={!sideBySide && panel === 'res'} data-stale={view.isStale} data-testid="lab">
@@ -138,9 +144,9 @@ export function LabScreen({ data, appWidth, onOpenSettings }: Props) {
         <div className="lab-results" id="panel-res" ref={resultsRef} role={sideBySide ? undefined : 'tabpanel'} aria-labelledby={sideBySide ? undefined : 'key-res'} data-testid="results">
           <div className="lab-results__in">
             <RunStatus showNotice={!sideBySide} />
+            <DcaSummary />
             <ReliabilitySummary />
             <KpiCards />
-            <DcaSummary />
             <ReliabilityPanel />
             <h2 className="section-title lab-results__more">더 자세히</h2>
             <Dashboard />

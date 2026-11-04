@@ -14,6 +14,8 @@
   max-width: 1616px;
   margin: 0 auto;
   overflow: hidden;
+  /* Clip, unlike hidden, is not a scroll container: nothing can scroll the frame itself. */
+  overflow: clip;
   background: var(--plate);
   /* Absolutely positioned helpers (visually hidden inputs) would otherwise resolve against the page and stretch it. */
   position: relative;
@@ -200,6 +202,8 @@
 
 .settings {
   width: min(420px, calc(100% - 32px));
+  /* Tailwind's reset zeroes the dialog's auto margins, which is what centres it. */
+  margin: auto;
   padding: 0;
   background: var(--panel);
   color: var(--ink);
