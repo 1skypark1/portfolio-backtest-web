@@ -638,13 +638,13 @@
 
 /* ------------------------------------------------------------------ narrow screens */
 
-@media (max-width: 860px) {
+@container pane (max-width: 860px) {
   .facts {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
-@media (max-width: 720px) {
+@container pane (max-width: 640px) {
   .timeline__row {
     grid-template-columns: minmax(0, 1fr);
   }

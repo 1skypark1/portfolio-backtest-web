@@ -25,7 +25,7 @@ interface TooltipPoint {
   color: string
 }
 
-export const GrowthChart = memo(function GrowthChart({ results, visibleResults, onSelectPortfolio, colorOf, money, dataset, manifest, theme }: ChartProps) {
+export const GrowthChart = memo(function GrowthChart({ results, visibleResults, onSelectPortfolio, colorOf, money, dataset, manifest, theme, compact }: ChartProps) {
   const narrow = useMediaQuery(NARROW_QUERY)
   const touch = useMediaQuery(COARSE_POINTER_QUERY)
   const [chosen, setChosen] = useState<Scale | null>(null)
@@ -61,8 +61,8 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
 
     return {
       ...base,
-      grid: { left: 8, right: endLabels ? 76 : 16, top: 36, bottom: 34, containLabel: true },
-      legend: seriesLegend(names, theme),
+      grid: { left: 8, right: endLabels ? 76 : 16, top: compact ? 10 : 36, bottom: compact ? 22 : 34, containLabel: true },
+      legend: compact ? { show: false } : seriesLegend(names, theme),
       tooltip: {
         ...(base.tooltip as object),
         trigger: 'axis',
@@ -96,7 +96,9 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
         axisLabel: { ...valueAxisStyle(theme).axisLabel, formatter: (v: number) => compactAmount(v, money.currency), ...(log ? { customValues: log.ticks } : {}) },
         ...(log ? { axisTick: { show: false, customValues: log.ticks } } : {}),
       },
-      dataZoom: zoomControls(theme).map((z) => ({ ...z, ...(range ?? FULL_RANGE) })),
+      dataZoom: zoomControls(theme)
+        .filter((z) => !compact || z.type === 'inside')
+        .map((z) => ({ ...z, ...(range ?? FULL_RANGE) })),
       series: [
         {
           id: 'data-zones',
@@ -135,7 +137,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
     }
     // `zoom.version` and `zoom.settled` are the signals to re-read the zoom position.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleResults, names, zones, zonesByName, scale, narrow, colorOf, money, theme, zoom.version, zoom.settled])
+  }, [visibleResults, names, zones, zonesByName, scale, narrow, compact, colorOf, money, theme, zoom.version, zoom.settled])
 
   const onEvents = useMemo(
     () => ({
@@ -161,11 +163,12 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
   }, [visibleResults, names, zones, money])
 
   const emptyMessage =
-    results.length === 0 ? '계산에 성공한 포트폴리오가 없습니다. 위의 계산 안내를 확인하세요.' : '모든 포트폴리오가 숨겨져 있습니다. 포트폴리오 카드의 색 점을 눌러 다시 켜세요.'
+    results.length === 0 ? '계산에 성공한 포트폴리오가 없습니다. 화면 위쪽의 신뢰도 줄에서 사유를 확인하세요.' : '모든 포트폴리오가 숨겨져 있습니다. 포트폴리오 카드의 색 점을 눌러 다시 켜세요.'
 
   return (
     <ChartFrame
       wide
+      compact={compact}
       title="누적 자산 성장"
       explanation={
         <>
@@ -178,7 +181,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
       }
       option={option}
       emptyMessage={emptyMessage}
-      height={narrow ? 340 : 400}
+      height={compact ? undefined : narrow ? 340 : 400}
       controls={
         <>
           <Segmented<Scale>

@@ -151,7 +151,7 @@ export function ZoneNote({ zones, scope, nameOf, theme }: ZoneNoteProps) {
             <li key={row.start} style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
               <span
                 aria-hidden="true"
-                style={{ position: 'relative', flex: 'none', width: 12, height: 12, marginTop: 2, alignSelf: 'flex-start', borderRadius: 2, border: `1px solid ${theme.axisLine}`, overflow: 'hidden' }}
+                style={{ position: 'relative', flex: 'none', width: 22, height: 8, marginTop: 6, alignSelf: 'flex-start', border: `1px solid ${theme.axisLine}`, overflow: 'hidden' }}
               >
                 <span style={{ position: 'absolute', inset: 0, background: theme.neutral, opacity: ZONE_OPACITY[row.level] }} />
               </span>

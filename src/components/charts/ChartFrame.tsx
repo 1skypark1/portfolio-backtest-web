@@ -31,12 +31,14 @@ export interface ChartFrameProps {
   onEvents?: EChartEvents
   /** Full-width in the dashboard grid. */
   wide?: boolean
+  /** For the pinned display: the explanation, table, export and footer fold into one disclosure under the canvas. */
+  compact?: boolean
   /** Base of the PNG filename. Defaults to the title. */
   exportName?: string
   testId?: string
 }
 
-export function ChartFrame({ title, explanation, option, emptyMessage, height = 320, controls, footer, table, onEvents, wide, exportName, testId }: ChartFrameProps) {
+export function ChartFrame({ title, explanation, option, emptyMessage, height = 320, controls, footer, table, onEvents, wide, compact, exportName, testId }: ChartFrameProps) {
   const instance = useRef<EChartInstance | null>(null)
   const [showTable, setShowTable] = useState(false)
   const onReady = useCallback((next: EChartInstance | null) => {
@@ -50,23 +52,31 @@ export function ChartFrame({ title, explanation, option, emptyMessage, height = 
     downloadDataUrl(chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: background }), `${safeFilename(exportName ?? title)}.png`)
   }
 
+  const tools = (
+    <>
+      {table ? (
+        <button type="button" className="btn btn--quiet" aria-pressed={showTable} onClick={() => setShowTable((v) => !v)}>
+          {showTable ? '그래프로 보기' : '표로 보기'}
+        </button>
+      ) : null}
+      <button type="button" className="btn btn--quiet" onClick={exportPng} disabled={!option || showTable}>
+        PNG 저장
+      </button>
+    </>
+  )
+
   return (
-    <section className={wide ? 'plate chart-frame chart-frame--wide' : 'plate chart-frame'} data-testid={testId} aria-label={title}>
+    <section className={compact ? 'chart-frame chart-frame--compact' : wide ? 'plate chart-frame chart-frame--wide' : 'plate chart-frame'} data-testid={testId} aria-label={title}>
       <header className="chart-frame__head">
         <h3 className="chart-frame__title">{title}</h3>
-        <div className="chart-frame__tools">
-          {controls}
-          {table ? (
-            <button type="button" className="btn btn--quiet" aria-pressed={showTable} onClick={() => setShowTable((v) => !v)}>
-              {showTable ? '그래프로 보기' : '표로 보기'}
-            </button>
-          ) : null}
-          <button type="button" className="btn btn--quiet" onClick={exportPng} disabled={!option || showTable}>
-            PNG 저장
-          </button>
-        </div>
+        {compact ? null : (
+          <div className="chart-frame__tools">
+            {controls}
+            {tools}
+          </div>
+        )}
       </header>
-      <p className="chart-frame__note">{explanation}</p>
+      {compact ? null : <p className="chart-frame__note">{explanation}</p>}
       {showTable && table ? (
         <div className="scroll-x chart-frame__table" tabIndex={0} role="region" aria-label={`${title} 표`}>
           <table className="data-table">
@@ -89,17 +99,29 @@ export function ChartFrame({ title, explanation, option, emptyMessage, height = 
           </table>
         </div>
       ) : option ? (
-        <div className="chart-frame__canvas" style={{ height }}>
+        <div className="chart-frame__canvas" style={compact ? undefined : { height }}>
           <Suspense fallback={<div className="chart-frame__loading">그래프 도구를 불러오는 중입니다.</div>}>
             <EChart option={option} onEvents={onEvents} onReady={onReady} ariaLabel={`${title} 그래프`} />
           </Suspense>
         </div>
       ) : (
-        <div className="chart-frame__empty" style={{ minHeight: Math.min(height, 200) }}>
+        <div className="chart-frame__empty" style={compact ? undefined : { minHeight: Math.min(height, 200) }}>
           {emptyMessage ?? '표시할 데이터가 없습니다.'}
         </div>
       )}
-      {footer ? <div className="chart-frame__footer">{footer}</div> : null}
+      {compact ? (
+        <details className="chart-frame__more">
+          <summary>기간 · 눈금 · 읽는 법 · 표 · 내보내기</summary>
+          <div className="chart-frame__tools">
+            {controls}
+            {tools}
+          </div>
+          <p className="chart-frame__note">{explanation}</p>
+          {footer ? <div className="chart-frame__footer">{footer}</div> : null}
+        </details>
+      ) : footer ? (
+        <div className="chart-frame__footer">{footer}</div>
+      ) : null}
     </section>
   )
 }

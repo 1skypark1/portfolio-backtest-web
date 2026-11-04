@@ -3,12 +3,13 @@
 
 import { useId, useMemo, useRef, useState } from 'react'
 import type { AssetMeta } from '../data/types'
+import { aliasesOf, normalizeSearch } from '../lib/assetAliases'
 import { assetColorVar } from '../lib/palette'
 
 export function assetMatches(meta: AssetMeta, query: string): boolean {
-  const needle = query.trim().toLowerCase()
-  if (needle === '') return true
-  return [meta.id, meta.ticker, meta.nameKo, meta.displayName, meta.index, meta.productType].some((text) => text.toLowerCase().includes(needle))
+  const needle = normalizeSearch(query)
+  if (needle === '') return query.trim() === ''
+  return [meta.id, meta.ticker, meta.nameKo, meta.displayName, meta.index, meta.productType, ...aliasesOf(meta.id)].some((text) => normalizeSearch(text).includes(needle))
 }
 
 interface AssetSearchProps {

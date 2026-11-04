@@ -146,7 +146,7 @@ export function ReliabilitySummary() {
   const allActual = replaced === 0
   const activeNonEtf = nonEtfAssets(active.assetIds, data.manifest.assets)
   const comparedNonEtf = [...new Set(view.results.flatMap((r) => nonEtfAssets(r.assetIds, data.manifest.assets)))]
-  const nonEtfHint = comparedNonEtf.length > 0 ? ` ${comparedNonEtf.join(', ')}은(는) ETF가 아닌 상품의 실제 실적입니다.` : ''
+  const nonEtfHint = comparedNonEtf.length > 0 ? ` ETF가 아닌 상품의 실제 실적: ${comparedNonEtf.join(', ')}.` : ''
 
   let previewHint: ReactNode = null
   let canSwitch = true
@@ -169,7 +169,7 @@ export function ReliabilitySummary() {
           <span>
             {view.results.length > 1 ? `${active.portfolioName}: ` : null}실제 데이터 <strong data-testid="actual-share">{sharePct(actual)}</strong>
             {allActual ? ', 분석 구간 전체가 실제 상품 실적입니다.' : `, 대체·합성 등 ${sharePct(replaced)}`}
-            {activeNonEtf.length > 0 ? ` ${activeNonEtf.join(', ')}은(는) ETF가 아닙니다.` : null}
+            {activeNonEtf.length > 0 ? ` ETF가 아닌 상품: ${activeNonEtf.join(', ')}.` : null}
             {allActual && anyReplaced ? ' 비교 중인 다른 포트폴리오에는 대체·합성 구간이 있습니다.' : null}
           </span>
         </p>
@@ -197,6 +197,47 @@ export function ReliabilitySummary() {
         </p>
       </div>
     </section>
+  )
+}
+
+/** The one line above the pinned chart. It says how much of the picture is real, and what is wrong when nothing can be drawn. */
+export function ReliabilityLine({ onEvidence }: { onEvidence(): void }) {
+  const { view } = useRun()
+  const active = useActiveResult()
+  const problems = view.failures.length
+
+  if (!active) {
+    return (
+      <div className="trust trust--bad" data-testid="reliability-line" role="status">
+        <StatusIcon kind="warning" />
+        <p className="trust__text">
+          <b>결과가 없습니다.</b> {view.failures[0]?.message ?? '구성에서 비중과 기간을 확인하세요.'}
+        </p>
+      </div>
+    )
+  }
+  const actual = actualShare(active)
+  const replaced = replacedShare(active)
+  return (
+    <div className="trust" data-testid="reliability-line" data-held={view.held} role="status">
+      <StatusIcon kind={replaced === 0 ? 'good' : 'warning'} />
+      <p className="trust__text">
+        {view.held ? (
+          <>
+            <b>마지막 결과를 흐리게 표시 중.</b> {view.failures[0]?.message ?? '비중 합이 100%가 아닙니다.'}
+          </>
+        ) : (
+          <>
+            <b data-testid="trust-share">실제 데이터 {sharePct(actual, 0)}</b>
+            {replaced === 0 ? ', 전 구간이 실제 상품 실적' : `, 대체·합성 ${sharePct(replaced, 0)}`}
+            {problems > 0 ? ` · 제외 ${problems}개` : ''}
+          </>
+        )}
+      </p>
+      <button type="button" className="trust__more" onClick={onEvidence}>
+        근거
+      </button>
+    </div>
   )
 }
 

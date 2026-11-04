@@ -13,7 +13,7 @@ import type { ChartProps } from './types'
 import { ReplacedNote, useReplacedSummary } from './zoneControls'
 
 /** Above this many dots, names beside them would collide, so identity moves to the legend, tooltip and footer. */
-const MAX_LABELLED = 4
+const MAX_LABELLED = 8
 
 export const RiskReturnChart = memo(function RiskReturnChart({ results, visibleResults, activeResult, onSelectPortfolio, colorOf, dataset, manifest, theme }: ChartProps) {
   const replaced = useReplacedSummary(visibleResults, dataset, manifest)
@@ -133,7 +133,7 @@ export const RiskReturnChart = memo(function RiskReturnChart({ results, visibleR
 
   const emptyMessage =
     results.length === 0
-      ? '계산에 성공한 포트폴리오가 없습니다. 위의 실행 상태에서 제외된 사유를 확인하세요.'
+      ? '계산에 성공한 포트폴리오가 없습니다. 결과 패널 맨 위의 안내에서 제외된 사유를 확인하세요.'
       : visibleResults.length === 0
         ? '모든 포트폴리오를 숨겼습니다. 포트폴리오 카드의 색 점을 눌러 다시 켜세요.'
         : '변동성을 계산할 수 없어 점을 찍지 못했습니다. 일간 수익률이 2일 미만이면 변동성이 정의되지 않습니다.'

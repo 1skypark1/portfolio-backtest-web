@@ -73,6 +73,7 @@ export function OptionsPanel() {
         <NumberField label="초기 투자금" value={settings.initialAmount} max={MAX_AMOUNT} grouped suffix={settings.inputCurrency === 'KRW' ? '원' : '달러'} onCommit={(initialAmount) => set({ initialAmount })} testId="initial-amount" />
         <NumberField label="월 납입금" value={settings.monthlyAmount} max={MAX_AMOUNT} grouped suffix={settings.inputCurrency === 'KRW' ? '원' : '달러'} onCommit={(monthlyAmount) => set({ monthlyAmount })} testId="monthly-amount" />
       </div>
+      {settings.monthlyAmount <= 0 ? <p className="note">월 납입금을 넣으면 투자원금, 평가액, TWR, MWR을 나눠 보여 주는 적립식 요약이 결과 맨 위에 생깁니다.</p> : null}
       <p className="note amount-hint">
         {compactAmount(settings.initialAmount, settings.inputCurrency)}
         {settings.monthlyAmount > 0 ? `, 매월 ${compactAmount(settings.monthlyAmount, settings.inputCurrency)}` : ', 납입 없음'}

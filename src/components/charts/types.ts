@@ -21,4 +21,6 @@ export interface ChartProps {
   dataset: Dataset
   manifest: Manifest
   theme: ChartTheme
+  /** The pinned display draws a short chart: no in-chart legend (the page has one) and no zoom slider. */
+  compact?: boolean
 }
