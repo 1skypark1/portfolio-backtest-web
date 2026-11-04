@@ -1,0 +1,19 @@
+{
+  "name": "m5-probe",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Owner-run M5 measurement kit: read-only Toss probe and an iPhone device check. Not part of the app.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "toss-read": "node toss-read/cli.mjs",
+    "device-check": "node device-check/server.mjs"
+  },
+  "dependencies": {
+    "@simplewebauthn/server": "14.0.3",
+    "web-push": "3.6.7"
+  }
+}
