@@ -13,18 +13,14 @@ export class GuardError extends Error {
 // Only this method is ever allowed.
 export const ALLOWED_METHOD = 'GET';
 
-// Words that mark order-writing, money-movement or auth paths. They are matched against
-// whole path SEGMENTS, never against substrings, so read-only paths such as
-// "buying-power", "sellable-quantity", "exchange-rate" and the plural "orders"
-// (GET lists orders; the method is pinned to GET anyway) stay usable.
-//
-// A segment is blocked when (case-insensitive):
-//   - the whole segment, with separators removed, is in BLOCKED_SEGMENTS, or
-//   - any word inside it (split on "-", "_", ".", digits-to-letters and camelCase) is in
-//     BLOCKED_WORDS. "place-order", "placeOrder" and "orders-cancel" are caught this way.
-// "exchange" directly followed by "rate(s)" is exempt (see RATE_WORDS).
-export const BLOCKED_WORDS = new Set([
-  'order', // singular: the plural "orders" is the read-only listing
+// Parts that mark order-writing, money-movement, account-change or auth paths.
+// Each path segment is lower-cased and stripped of every separator ("-", "_", ".", case),
+// then searched for these parts as SUBSTRINGS. That catches run-together and decorated forms:
+// "placeorder", "ORDERCANCEL", "currencyexchange", "oauth2token", "v1cancel", "withdrawals",
+// "cancellation", "modifications". Stems are used on purpose ("modif", "regist", "conver").
+// False positives are accepted (the probe is a measurement tool); false negatives are not.
+export const BLOCKED_PARTS = [
+  'order', // also blocks "reorder", "conditional-orders"; the read-only names below are exempt
   'place',
   'create',
   'new',
@@ -34,10 +30,23 @@ export const BLOCKED_WORDS = new Set([
   'approve',
   'send',
   'cancel',
-  'modify',
+  'modif', // modify, modification
   'amend',
   'replace',
-  'reorder',
+  'delete',
+  'remove',
+  'update',
+  'updat',
+  'upsert',
+  'regist', // register, registration
+  'subscri', // subscribe, subscription
+  'apply',
+  'applic', // application
+  'conver', // convert, conversion
+  'reissue',
+  'issue',
+  'remit',
+  'liquidat',
   'buy',
   'sell',
   'trade',
@@ -47,33 +56,43 @@ export const BLOCKED_WORDS = new Set([
   'withdraw',
   'deposit',
   'pay',
-  'payment',
-  'payments',
-  'token',
-  'tokens',
   'oauth',
-  'oauth2',
-  'auth',
-  'authorize',
-  'authorization',
+  'token',
+  'auth', // auth, authorize, authorization
   'login',
   'logout',
+  'signin',
+  'signup',
+  'session',
   'revoke',
+  'refresh',
+  'grant',
   'key',
-  'keys',
   'secret',
-  'secrets',
   'password',
+  'passwd',
   'credential',
-  'credentials',
+];
+
+// Read-only segments that contain a blocked part. They are exempt ONLY on an exact match
+// of the whole segment (case and separators ignored); "orders" is allowed but
+// "orders-cancel" or "conditional-orders" are not. These are the read paths listed in
+// docs/m5/research.md 1.7: GET orders (list), orderbook, trades, buying-power,
+// sellable-quantity and exchange-rate.
+export const READ_SEGMENTS = new Set([
+  'orders',
+  'orderbook',
+  'trades',
+  'buyingpower',
+  'sellablequantity',
+  'exchangerate',
+  'exchangerates',
 ]);
 
-// Whole-segment matches after removing separators (catches "oauth2", "apikey", "clientsecret").
-export const BLOCKED_SEGMENTS = new Set(['oauth', 'oauth2', 'token', 'tokens', 'apikey', 'apikeys', 'clientsecret', 'accesstoken']);
-
-// "exchange" alone is a currency-exchange (money movement) word, but the quote "exchange-rate"
-// is read-only: the word is skipped when it is directly followed by "rate" or "rates".
-const RATE_WORDS = new Set(['rate', 'rates']);
+// In an identifier label (endpoint id, OpenAPI operationId, e.g. "get-order", "getBuyingPower")
+// these read-only phrases are removed before the same substring search, so labels of the
+// allowed read paths pass while "place-order" or "cancelOrder" do not.
+const READ_LABEL_PHRASES = ['buyingpower', 'sellablequantity', 'exchangerates', 'exchangerate', 'orderbook', 'orders', 'trades', 'order'];
 
 // Only these host suffixes can receive the access token. The docs host is
 // openapi.tossinvest.com; the real API host is unverified, so anything else stops the
@@ -101,41 +120,42 @@ const FORBIDDEN_HEADER_EXACT = new Set([
   'x-http-method',
   'x-http-method-override',
   'x-method-override',
+  'x-host',
+  'via',
+  'max-forwards',
 ]);
 
 const SEGMENT = /^[A-Za-z0-9_.~-]{1,64}$/;
 const PARAM_NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
 
-function wordsOf(segment) {
-  return segment
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter(Boolean);
+const squash = (text) => String(text).toLowerCase().replace(/[^a-z0-9]/g, '');
+const firstPart = (squashed) => BLOCKED_PARTS.find((w) => squashed.includes(w)) ?? null;
+
+/** Return the blocked part found in one URL path segment, or null. */
+export function blockedWordInSegment(segment) {
+  const squashed = squash(segment);
+  if (READ_SEGMENTS.has(squashed)) return null;
+  return firstPart(squashed);
 }
 
-/** Return the blocked word found in one path segment or identifier, or null. */
-export function blockedWordInSegment(segment, { label = false } = {}) {
-  const squashed = String(segment).toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (BLOCKED_SEGMENTS.has(squashed)) return squashed;
-  const words = wordsOf(String(segment));
-  for (const [i, w] of words.entries()) {
-    if (w === 'exchange' && RATE_WORDS.has(words[i + 1])) continue;
-    // In a label (endpoint id, operationId) the noun "order" is harmless ("get-order"); in a URL path it is not.
-    if (label && w === 'order') continue;
-    if (BLOCKED_WORDS.has(w)) return w;
-    const bare = w.replace(/\d+$/, '');
-    if (bare && BLOCKED_WORDS.has(bare)) return bare;
-  }
-  return null;
+/** Same search for an identifier label; the read-only phrases are removed first. */
+export function blockedWordInLabel(label) {
+  let squashed = squash(label);
+  if (squashed.includes('reorder')) return 'reorder';
+  // A space breaks the join, so removing a phrase cannot create a new blocked part.
+  for (const phrase of READ_LABEL_PHRASES) squashed = squashed.split(phrase).join(' ');
+  return firstPart(squashed);
 }
 
-/** Check a path (split on "/") or a single identifier. Path parameter placeholders are skipped. */
+/**
+ * Check a URL path (split on "/") or a single parameter name. Path parameter placeholders
+ * such as {orderId} are values, not segments, and are skipped.
+ */
 export function blockedWordIn(text, { label = false } = {}) {
+  if (label) return blockedWordInLabel(text);
   for (const seg of String(text).split('/')) {
     if (!seg || /^\{[^{}]*\}$/.test(seg)) continue;
-    const w = blockedWordInSegment(seg, { label });
+    const w = blockedWordInSegment(seg);
     if (w) return w;
   }
   return null;
@@ -153,6 +173,8 @@ export function validateHeaderName(name, { isAuth = false, authHeader = null } =
     n.startsWith('proxy-') ||
     n.startsWith('sec-') ||
     n.startsWith('x-forwarded-') ||
+    n.startsWith('x-original-') ||
+    n.startsWith('x-rewrite-') ||
     /method|override/.test(n);
   // The credential header itself may be "Authorization"; nothing else on the forbidden list.
   if (forbidden && !(isAuth && n === 'authorization')) {

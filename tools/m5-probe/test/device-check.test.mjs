@@ -367,3 +367,21 @@ test('a ts.net host name inside stored events is masked in the summary', async (
   assert.match(text, /host\.<tailnet>\.ts\.net/);
   await t.close();
 });
+
+test('a stored subscription that is not on a known push service is dropped before any send', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'm5dc-'));
+  const file = join(dir, '.state', 'state.json');
+  const a = await boot({ app: { stateFile: file } });
+  await a.call('POST', '/api/push/subscribe', { body: { subscription: SUB } });
+  // Simulate a state file written by an older version that accepted any https endpoint.
+  a.app.state.data.subscription.endpoint = 'https://evil.example/collect';
+  a.app.state.save();
+  await a.close();
+  const b = await boot({ app: { stateFile: file } });
+  assert.equal((await b.call('GET', '/api/summary')).json.subscribed, true);
+  const r = await b.call('POST', '/api/push/test', { body: {} });
+  assert.equal(r.status, 400);
+  assert.equal(b.sent.length, 0, 'sendNotification must not be reached');
+  assert.equal((await b.call('GET', '/api/summary')).json.subscribed, false);
+  await b.close();
+});

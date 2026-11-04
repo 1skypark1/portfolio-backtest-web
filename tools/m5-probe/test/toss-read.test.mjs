@@ -129,6 +129,39 @@ test('order-writing, money-movement and auth path segments cannot enter the allo
     '/v1/apiKey',
     '/v1/login',
     '/v1/accounts/{accountId}/sell',
+    // run-together and decorated forms
+    '/placeorder',
+    '/ORDERCANCEL',
+    '/currencyexchange',
+    '/oauth2token',
+    '/refreshtoken',
+    '/accesstokens',
+    '/v1cancel',
+    // plural and noun forms
+    '/withdrawals',
+    '/deposits',
+    '/transfers',
+    '/cancels',
+    '/api/v1/orders/{id}/cancellation',
+    '/api/v1/orders/{id}/modification',
+    '/api/v1/orders/{id}/modifications',
+    '/api/v1/orders/{id}/amendments',
+    // verbs that were missing from the first list
+    '/api/v1/accounts/delete',
+    '/api/v1/accounts/update',
+    '/api/v1/accounts/register',
+    '/api/v1/accounts/convert',
+    '/api/v1/accounts/reissue',
+    '/api/v1/accounts/remit',
+    '/api/v1/accounts/liquidate',
+    '/api/v1/accounts/subscribe',
+    '/api/v1/accounts/apply',
+    // a read-only name does not exempt anything but its exact self
+    '/api/v1/orders-cancel',
+    '/api/v1/conditional-orders',
+    '/api/v1/orders/cancel-all',
+    '/api/v1/exchange-rate-convert',
+    '/api/v1/buying-power/update',
   ];
   for (const path of bad) {
     assert.throws(() => validateEndpoint({ id: 'x', path }), GuardError, path);
@@ -152,6 +185,14 @@ test('read-only paths that merely contain a write word as a substring are allowe
     ['orderbook', '/api/v1/orderbook'],
     ['holdings', '/api/v1/holdings'],
     ['accounts', '/api/v1/accounts'],
+    ['prices', '/api/v1/prices'],
+    ['trades', '/api/v1/trades'],
+    ['commissions', '/api/v1/commissions'],
+    ['candles', '/api/v1/candles'],
+    ['stocks', '/api/v1/stocks/{symbol}/warnings'],
+    ['market-calendar-kr', '/api/v1/market-calendar/KR'],
+    ['sellable-quantity-2', '/api/v1/Sellable-Quantity'],
+    ['exchange-rates', '/api/v1/exchange_rates'],
     ['price-limits', '/api/v1/price-limits'],
     ['market-calendar-us', '/api/v1/market-calendar/US'],
   ];
@@ -193,6 +234,12 @@ test('headers that could change the method, host or credentials are refused in t
     'Proxy-Authorization',
     'X-Forwarded-Host',
     'Accept',
+    'X-Original-Method',
+    'X-Original-URL',
+    'X-Rewrite-URL',
+    'X-Host',
+    'Via',
+    'Max-Forwards',
   ];
   for (const name of names) {
     assert.throws(() => parseConfig(rawConfig({ extraHeaders: { [name]: 'FAKE_HEADER_ENV' } })), GuardError, name);
@@ -480,9 +527,17 @@ test('--reveal rejects other fields, several fields and a missing name; the save
   }
   assert.deepEqual(revealField('{"quantity":5}', 'quantity'), { values: [], withheld: 0 });
   assert.deepEqual(revealField('not json', 'accountSeq'), { values: [], withheld: 0 });
-  const { io, outDir } = harness(() => json(200, { accountSeq: 3 }));
+  // A distinctive value: it appears on screen (the opt-in) but never in the saved summary.
+  const { io, outDir, lines } = harness(() => json(200, { accountSeq: 987, nested: { accountSeq: 654 } }));
   await withConfigFile((p) => main(['call', 'clock', '--save', '--reveal', 'accountSeq', '--config', p], io));
-  for (const f of readdirSync(outDir)) assert.ok(!/revealed/.test(readFileSync(join(outDir, f), 'utf8')));
+  assert.match(lines.join('\n'), /revealed accountSeq: 987, 654/);
+  const saved = readdirSync(outDir);
+  assert.ok(saved.length >= 1);
+  for (const f of saved) {
+    const content = readFileSync(join(outDir, f), 'utf8');
+    assert.ok(!content.includes('987') && !content.includes('654'), `${f} holds a revealed value`);
+    assert.match(content, /accountSeq/); // the field name is still recorded
+  }
 });
 
 test('run-all waits at least 1.1 s between calls (ACCOUNT group allows 1 request per second)', async () => {

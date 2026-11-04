@@ -280,6 +280,12 @@ export function createApp({ origin, stateFile = null, sendNotification = webpush
     }
     if (path === '/api/push/test') {
       if (!d.subscription) return send(400, { ok: false, error: 'no subscription' });
+      // The stored subscription may predate the host check (an older state file): check again before any send.
+      if (!isAllowedPushEndpoint(d.subscription.endpoint)) {
+        d.subscription = null;
+        state.event('push-send', false, ctxOf(body.context), { error: 'endpoint-not-allowed' });
+        return send(400, { ok: false, error: 'stored subscription is not on a known push service; subscribe again' });
+      }
       const id = b64u(randomBytes(9));
       // Fixed payload; the request body is ignored on purpose.
       const payload = JSON.stringify({ title: PUSH_TITLE, body: PUSH_BODY, id });
