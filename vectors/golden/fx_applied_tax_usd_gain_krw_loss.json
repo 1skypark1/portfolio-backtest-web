@@ -1,0 +1,73 @@
+{
+  "id": "fx_applied_tax_usd_gain_krw_loss",
+  "description": "달러 차익이 있어도 원화 손실이면 세금 0(해석 확정 4의 반대 방향).",
+  "tags": ["fx", "tax"],
+  "derivation": [
+    "달러 차익이 있어도 원화로 손실이면 과세하지 않는다(해석 확정 4). A는 달러 +10%, 환율 1000→800(−20%): 원화 수익 1.10·0.8 − 1 = −12%. B는 달러 0%, 원화 −20%. 세율 20%, 비용 0.",
+    "02-02: A 500·1.10·0.8 = 440, B 500·1.0·0.8 = 400. V = 840.",
+    "02-28: 목표 420 / 420. A 20 매도 — 원화 원가 500 > 보유 440이므로 손실 매도, 세금 0. B 20 매수. V′ = 840(비용·세금 0). (달러 기준이면 A 원가 500은 달러 550 보유에 대한 이익 매도가 되어 세금이 붙는다.)",
+    "finalValue = 840, totalTax = 0. 항등식: finalValue = invested − totalCost − totalTax + Σ contributionUsd + contributionCash → 1000 − 0 − 0 − 160 + 0 = 840"
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-02-01", "2023-02-02", "2023-02-28", "2023-03-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.1, 0.0, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-03-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-02-01"
+      },
+      "B": {
+        "returns": [null, 0.0, 0.0, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-03-01", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-02-01"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 800, 800, 800], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-02"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {"id": "p", "name": "p", "weights": {"A": 50, "B": 50}},
+  "options": {
+    "start": "2023-02-01",
+    "end": "2023-03-01",
+    "dataMode": "extended",
+    "initialUsd": 1000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "calendar", "period": "monthly"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 20,
+    "fxMode": "fxApplied",
+    "real": false
+  },
+  "expected": {
+    "status": "ok",
+    "tradeCount": 1,
+    "totalTax": 0,
+    "totalCost": 0,
+    "invested": 1000,
+    "finalValue": 840,
+    "rebalances": [
+      {
+        "date": "2023-02-28",
+        "dateIndex": 2,
+        "preWeights": [0.5238095238095238, 0.47619047619047616],
+        "postWeights": [0.5, 0.5],
+        "trades": [-20.0, 20.0],
+        "turnover": 40.0,
+        "cost": 0.0,
+        "tax": 0.0,
+        "preValue": 840.0,
+        "postValue": 840.0,
+        "trigger": "calendar",
+        "decisionDate": null
+      }
+    ],
+    "contributionUsd": {"A": -60.0, "B": -100.0}
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "id": "band_full_decide_t_execute_t1",
+  "description": "밴드(full): t 종가 판정, t+1 종가 실행. 실행일 비중으로 체결액을 계산하고 판정일과 실행일의 날짜를 이벤트에 남긴다. 밴드 안에 있는 날은 판정하지 않는다.",
+  "tags": ["rebalance-band"],
+  "derivation": [
+    "밴드(full): 거래일 t 종가로 판정하고 t+1 종가에 실행한다. bandPct = 4(%p), 판정 조건은 |w − 목표| > 4%p. 비용·세금 0, A 50 / B 50, 초기금 1000.",
+    "02-01 시작일 매수: 500 / 500.",
+    "02-02: A +20% → 600 / 500, V = 1100, A 비중 600/1100 = ≈0.5454545455 → 이탈 ≈0.04545454545 = 4.545%p > 4%p. 판정은 02-02 종가에서 한다. 이날은 실행하지 않는다(미래정보 금지).",
+    "02-03: B +10% → 600 / 550, V = 1150. 실행일 비중 600/1150 = ≈0.5217391304은 단독으로는 이탈 2.17%p로 밴드 안이지만 02-02의 판정이 우선해 실행한다. full → 목표 575 / 575. 체결 A −25, B +25, 회전액 50. 비용 0이므로 V′ = 1150.",
+    "02-06: A −10% → 517.5 / 575, A 비중 ≈0.4736842105, 이탈 2.63%p < 4%p → 판정 없음. 02-07 수익률 0. 이벤트는 02-03 하나, tradeCount = 1. finalValue = 1092.5."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-02-01", "2023-02-02", "2023-02-03", "2023-02-06", "2023-02-07"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.2, 0.0, -0.1, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-02-07", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-02-01"
+      },
+      "B": {
+        "returns": [null, 0.0, 0.1, 0.0, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-02-07", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-02-01"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-02"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {"id": "p", "name": "p", "weights": {"A": 50, "B": 50}},
+  "options": {
+    "start": "2023-02-01",
+    "end": "2023-02-07",
+    "dataMode": "extended",
+    "initialUsd": 1000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "band", "bandPct": 4, "policy": "full"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+  },
+  "expected": {
+    "status": "ok",
+    "tradeCount": 1,
+    "totalCost": 0,
+    "totalTax": 0,
+    "finalValue": 1092.5,
+    "rebalances": [
+      {
+        "date": "2023-02-03",
+        "dateIndex": 2,
+        "preWeights": [0.5217391304347826, 0.4782608695652174],
+        "postWeights": [0.5, 0.5],
+        "trades": [-25.0, 25.0],
+        "turnover": 50.0,
+        "cost": 0.0,
+        "tax": 0.0,
+        "preValue": 1150.0,
+        "postValue": 1150.0,
+        "trigger": "band",
+        "decisionDate": "2023-02-02"
+      }
+    ],
+    "value": [1000.0, 1100.0, 1150.0, 1092.5, 1092.5],
+    "weights": [0.5, 0.5, 0.5454545454545454, 0.45454545454545453, 0.5, 0.5, 0.47368421052631576, 0.5263157894736842, 0.47368421052631576, 0.5263157894736842]
+  }
+}

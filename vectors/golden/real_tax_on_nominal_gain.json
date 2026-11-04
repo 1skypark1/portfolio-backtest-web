@@ -1,0 +1,73 @@
+{
+  "id": "real_tax_on_nominal_gain",
+  "description": "real: 세금은 명목 차익에 붙고 표시만 발생일 CPI로 환산한다(해석 확정 4).",
+  "tags": ["real", "tax"],
+  "derivation": [
+    "real에서 세금은 명목 차익에 붙고 표시만 발생일 CPI로 환산한다(해석 확정 4). CPI: 1월 100, 2월 110, 3월 121. 세율 20%, 비용 0, A 50 / B 50, 초기금 1000, 월간 리밸런싱.",
+    "명목 경로: 01-31 500 / 500. 02-01: A +20% → 600 / 500, V = 1100. 02-28: 명목 이익률 1 − 500/600 = 1/6, 세금(V′) = 0.2·(600 − 0.5V′)/6.",
+    "명목 V′ = 1100 − 0.2·(600 − 0.5V′)/6 → V′(1 − 1/60) = 1080 → V′ = 1080·60/59 = ≈1098.305085. 명목 세금 = 1100 − V′ = ≈1.694915254.",
+    "표시: 02-28의 CPI는 110이므로 세금 = 명목 세금·100/110 = ≈1.540832049, 이벤트 평가액 preValue = 1100·100/110 = 1000, postValue = ≈998.459168. 실질 이익률로 세금을 계산했다면 A의 실질 원가 500 vs 실질 평가액 600·100/110 = 545.45로 이익이 더 작아 세금이 달라진다.",
+    "03-01(CPI 121): 수익률 0. finalValue = V′·100/121 = ≈907.6901527. totalTax = ≈1.540832049(표시 단위). 항등식: finalValue = invested − totalCost − totalTax + Σ contributionUsd + contributionCash → 1000 − 0 − ≈1.540832049 − ≈90.76901527 + 0 = ≈907.6901527"
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-31", "2023-02-01", "2023-02-28", "2023-03-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.2, 0.0, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-31", "end": "2023-03-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-31"
+      },
+      "B": {
+        "returns": [null, 0.0, 0.0, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-31", "end": "2023-03-01", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-01-31"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01", "2023-02", "2023-03"], "values": [100, 110, 121], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {"id": "p", "name": "p", "weights": {"A": 50, "B": 50}},
+  "options": {
+    "start": "2023-01-31",
+    "end": "2023-03-01",
+    "dataMode": "extended",
+    "initialUsd": 1000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "calendar", "period": "monthly"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 20,
+    "fxMode": "none",
+    "real": true
+  },
+  "expected": {
+    "status": "ok",
+    "tradeCount": 1,
+    "totalCost": 0,
+    "totalTax": 1.5408320493066257,
+    "invested": 1000,
+    "finalValue": 907.6901526824486,
+    "rebalances": [
+      {
+        "date": "2023-02-28",
+        "dateIndex": 2,
+        "preWeights": [0.5454545454545454, 0.45454545454545453],
+        "postWeights": [0.5, 0.5],
+        "trades": [-46.22496147919877, 44.68412942989214],
+        "turnover": 90.9090909090909,
+        "cost": 0.0,
+        "tax": 1.5408320493066257,
+        "preValue": 1000.0,
+        "postValue": 998.4591679506934,
+        "trigger": "calendar",
+        "decisionDate": null
+      }
+    ]
+  }
+}
