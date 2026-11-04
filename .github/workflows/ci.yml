@@ -1,4 +1,4 @@
-# Verification only: install, check and the public build. No secrets, no deployment, no data collection.
+# Verification only: secret scan, install, check, dependency policy and the public build. No secrets, no deployment, no data collection.
 # CI has no real data, so it proves the synthetic-data tests only; `npm run check:data` stays local (docs/progress.md).
 # Order features never build here: no step passes --all-features or --features (docs/ROADMAP.md, "에이전트 경계").
 name: ci
@@ -44,6 +44,7 @@ jobs:
       - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 # v2.90.0
         with:
           tool: cargo-deny@0.20.2
+          fallback: none
       - name: Install
         run: |
           npm ci
