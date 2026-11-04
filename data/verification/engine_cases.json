@@ -5629,6 +5629,1876 @@
     "fxMode": "fxApplied",
     "real": true
    }
+  },
+  {
+   "id": "dca_cost_small_initial",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2010-01-04",
+    "end": "2020-12-31",
+    "dataMode": "extended",
+    "initialUsd": 100,
+    "monthlyContributionUsd": 5000,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 20,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "dca_cost_tiny_initial",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2010-01-04",
+    "end": "2020-12-31",
+    "dataMode": "extended",
+    "initialUsd": 10,
+    "monthlyContributionUsd": 5000,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 20,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "dca_cost_large_initial",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2010-01-04",
+    "end": "2020-12-31",
+    "dataMode": "extended",
+    "initialUsd": 1000000,
+    "monthlyContributionUsd": 5000,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 20,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "dca_cost_one_dollar_initial",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2021-01-04",
+    "end": "2023-12-29",
+    "dataMode": "extended",
+    "initialUsd": 1,
+    "monthlyContributionUsd": 1000,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 30,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "dca_cost_one_cent_initial",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2021-01-04",
+    "end": "2023-12-29",
+    "dataMode": "extended",
+    "initialUsd": 0.01,
+    "monthlyContributionUsd": 1000,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 30,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "dca_cost_same_day_restore_and_tax",
+   "portfolio": {
+    "id": "qld55",
+    "name": "qld55",
+    "weights": {
+     "QLD": 55,
+     "SCHD": 25,
+     "SGOV": 10,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2020-12-31",
+    "dataMode": "extended",
+    "initialUsd": 50,
+    "monthlyContributionUsd": 2000,
+    "rebalance": {
+     "kind": "composite",
+     "bandPct": 3,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 25,
+    "slippageBps": 5,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "dca_cost_monthly_band_reinvest_off",
+   "portfolio": {
+    "id": "qqqm50",
+    "name": "qqqm50",
+    "weights": {
+     "QQQM": 50,
+     "SCHD": 25,
+     "SGOV": 15,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2020-12-31",
+    "dataMode": "extended",
+    "initialUsd": 20,
+    "monthlyContributionUsd": 3000,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 3,
+     "policy": "partial"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 50,
+    "slippageBps": 0,
+    "taxRatePct": 15.4,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "dca_cost_fx_real",
+   "portfolio": {
+    "id": "voo55",
+    "name": "voo55",
+    "weights": {
+     "VOO": 55,
+     "SCHD": 25,
+     "SGOV": 10,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2020-12-31",
+    "dataMode": "extended",
+    "initialUsd": 5,
+    "monthlyContributionUsd": 1000,
+    "rebalance": {
+     "kind": "calendar",
+     "period": "quarterly"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 30,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "fxApplied",
+    "real": true
+   }
+  },
+  {
+   "id": "dca_cost_zero_initial_huge_fee",
+   "portfolio": {
+    "id": "dca_cost_zero_initial_huge_fee",
+    "name": "dca_cost_zero_initial_huge_fee",
+    "weights": {
+     "QQQ": 20,
+     "GLD": 20,
+     "SCHD": 20,
+     "SGOV": 20,
+     "QLD": 20
+    }
+   },
+   "options": {
+    "start": "2008-01-15",
+    "end": "2010-12-31",
+    "dataMode": "extended",
+    "initialUsd": 0,
+    "monthlyContributionUsd": 300,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 2,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 9000,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "sgov_synthetic_sharpe_undefined",
+   "portfolio": {
+    "id": "sgov_synthetic_sharpe_undefined",
+    "name": "sgov_synthetic_sharpe_undefined",
+    "weights": {
+     "SGOV": 100
+    }
+   },
+   "options": {
+    "start": "2000-01-03",
+    "end": "2020-05-29",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "sgov_synthetic_sharpe_undefined_2010",
+   "portfolio": {
+    "id": "sgov_synthetic_sharpe_undefined_2010",
+    "name": "sgov_synthetic_sharpe_undefined_2010",
+    "weights": {
+     "SGOV": 100
+    }
+   },
+   "options": {
+    "start": "2010-01-04",
+    "end": "2020-05-29",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "sgov_synthetic_sharpe_undefined_2018",
+   "portfolio": {
+    "id": "sgov_synthetic_sharpe_undefined_2018",
+    "name": "sgov_synthetic_sharpe_undefined_2018",
+    "weights": {
+     "SGOV": 100
+    }
+   },
+   "options": {
+    "start": "2018-01-02",
+    "end": "2020-05-29",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "sgov_synthetic_sharpe_undefined_real",
+   "portfolio": {
+    "id": "sgov_synthetic_sharpe_undefined_real",
+    "name": "sgov_synthetic_sharpe_undefined_real",
+    "weights": {
+     "SGOV": 100
+    }
+   },
+   "options": {
+    "start": "2000-01-03",
+    "end": "2020-05-29",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": true
+   }
+  },
+  {
+   "id": "sgov_synthetic_sharpe_undefined_dca",
+   "portfolio": {
+    "id": "sgov_synthetic_sharpe_undefined_dca",
+    "name": "sgov_synthetic_sharpe_undefined_dca",
+    "weights": {
+     "SGOV": 100
+    }
+   },
+   "options": {
+    "start": "2010-01-04",
+    "end": "2020-05-29",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 100,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "sgov_synthetic_sharpe_real_signal_reinvest_off",
+   "portfolio": {
+    "id": "sgov_synthetic_sharpe_real_signal_reinvest_off",
+    "name": "sgov_synthetic_sharpe_real_signal_reinvest_off",
+    "weights": {
+     "SGOV": 100
+    }
+   },
+   "options": {
+    "start": "2000-01-03",
+    "end": "2020-05-29",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "sgov_synthetic_sharpe_real_signal_fx",
+   "portfolio": {
+    "id": "sgov_synthetic_sharpe_real_signal_fx",
+    "name": "sgov_synthetic_sharpe_real_signal_fx",
+    "weights": {
+     "SGOV": 100
+    }
+   },
+   "options": {
+    "start": "2000-01-03",
+    "end": "2020-05-29",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "fxApplied",
+    "real": false
+   }
+  },
+  {
+   "id": "sgov_synthetic_sharpe_real_signal_contribution_cost",
+   "portfolio": {
+    "id": "sgov_synthetic_sharpe_real_signal_contribution_cost",
+    "name": "sgov_synthetic_sharpe_real_signal_contribution_cost",
+    "weights": {
+     "SGOV": 100
+    }
+   },
+   "options": {
+    "start": "2010-01-04",
+    "end": "2020-05-29",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 100,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 10,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "sgov_band_cash_in_the_denominator",
+   "portfolio": {
+    "id": "sgov_band_cash_in_the_denominator",
+    "name": "sgov_band_cash_in_the_denominator",
+    "weights": {
+     "SGOV": 100
+    }
+   },
+   "options": {
+    "start": "2000-01-03",
+    "end": "2020-05-29",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 5,
+     "policy": "full"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "zero_initial_correlation_unfunded_month",
+   "portfolio": {
+    "id": "zero_initial_correlation_unfunded_month",
+    "name": "zero_initial_correlation_unfunded_month",
+    "weights": {
+     "SPY": 50,
+     "GLD": 50
+    }
+   },
+   "options": {
+    "start": "2005-01-03",
+    "end": "2006-12-29",
+    "dataMode": "extended",
+    "initialUsd": 0,
+    "monthlyContributionUsd": 100,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "zero_initial_correlation_equivalent_run",
+   "portfolio": {
+    "id": "zero_initial_correlation_equivalent_run",
+    "name": "zero_initial_correlation_equivalent_run",
+    "weights": {
+     "SPY": 50,
+     "GLD": 50
+    }
+   },
+   "options": {
+    "start": "2005-02-01",
+    "end": "2006-12-29",
+    "dataMode": "extended",
+    "initialUsd": 100,
+    "monthlyContributionUsd": 100,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "zero_initial_correlation_short",
+   "portfolio": {
+    "id": "zero_initial_correlation_short",
+    "name": "zero_initial_correlation_short",
+    "weights": {
+     "SPY": 50,
+     "GLD": 50
+    }
+   },
+   "options": {
+    "start": "2004-11-18",
+    "end": "2005-03-31",
+    "dataMode": "extended",
+    "initialUsd": 0,
+    "monthlyContributionUsd": 100,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "zero_initial_reliability_skips_official_index",
+   "portfolio": {
+    "id": "zero_initial_reliability_skips_official_index",
+    "name": "zero_initial_reliability_skips_official_index",
+    "weights": {
+     "GLD": 100
+    }
+   },
+   "options": {
+    "start": "2004-11-01",
+    "end": "2004-12-31",
+    "dataMode": "extended",
+    "initialUsd": 0,
+    "monthlyContributionUsd": 100,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "zero_initial_reliability_skips_synthetic",
+   "portfolio": {
+    "id": "zero_initial_reliability_skips_synthetic",
+    "name": "zero_initial_reliability_skips_synthetic",
+    "weights": {
+     "QLD": 50,
+     "SGOV": 50
+    }
+   },
+   "options": {
+    "start": "2020-05-15",
+    "end": "2021-05-14",
+    "dataMode": "extended",
+    "initialUsd": 0,
+    "monthlyContributionUsd": 100,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "zero_initial_three_assets_proxy",
+   "portfolio": {
+    "id": "zero_initial_three_assets_proxy",
+    "name": "zero_initial_three_assets_proxy",
+    "weights": {
+     "VOO": 50,
+     "SGOV": 30,
+     "GLDM": 20
+    }
+   },
+   "options": {
+    "start": "2010-08-16",
+    "end": "2010-11-30",
+    "dataMode": "extended",
+    "initialUsd": 0,
+    "monthlyContributionUsd": 1000,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "zero_initial_starts_on_month_end",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2005-01-31",
+    "end": "2005-06-30",
+    "dataMode": "extended",
+    "initialUsd": 0,
+    "monthlyContributionUsd": 100,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "xirr_one_session_qqq",
+   "portfolio": {
+    "id": "qqq",
+    "name": "qqq",
+    "weights": {
+     "QQQ": 100
+    }
+   },
+   "options": {
+    "start": "2000-01-03",
+    "end": "2000-01-04",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "xirr_nine_days_qld",
+   "portfolio": {
+    "id": "xirr_nine_days_qld",
+    "name": "xirr_nine_days_qld",
+    "weights": {
+     "QLD": 100
+    }
+   },
+   "options": {
+    "start": "2008-10-01",
+    "end": "2008-10-10",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "xirr_two_weeks_qld",
+   "portfolio": {
+    "id": "xirr_two_weeks_qld",
+    "name": "xirr_two_weeks_qld",
+    "weights": {
+     "QLD": 100
+    }
+   },
+   "options": {
+    "start": "2000-03-31",
+    "end": "2000-04-14",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "xirr_one_session_spy_crash",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2020-03-13",
+    "end": "2020-03-16",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "xirr_one_session_spy_rebound",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2020-03-16",
+    "end": "2020-03-17",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "xirr_one_session_with_costs",
+   "portfolio": {
+    "id": "qqqm50",
+    "name": "qqqm50",
+    "weights": {
+     "QQQM": 50,
+     "SCHD": 25,
+     "SGOV": 15,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2008-11-19",
+    "end": "2008-11-20",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 50,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "options_impossible_dates",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2021-02-30",
+    "end": "2021-13-45",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "options_impossible_start",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2021-02-30",
+    "end": "2021-12-31",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "options_impossible_end",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2021-01-04",
+    "end": "2021-06-31",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "options_leap_day_exists",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2020-02-29",
+    "end": "2020-12-31",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "options_leap_day_missing",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2021-02-29",
+    "end": "2021-12-31",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "edge_outside_data_both_ends",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "1990-01-01",
+    "end": "2099-12-31",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "dataset_cpi_null",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2020-01-02",
+    "end": "2025-01-02",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": true
+   },
+   "mutations": [
+    {
+     "path": [
+      "cpi",
+      "values",
+      293
+     ],
+     "value": null
+    }
+   ]
+  },
+  {
+   "id": "dataset_cpi_zero",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2020-01-02",
+    "end": "2025-01-02",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": true
+   },
+   "mutations": [
+    {
+     "path": [
+      "cpi",
+      "values",
+      293
+     ],
+     "value": 0
+    }
+   ]
+  },
+  {
+   "id": "dataset_cpi_short",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2026-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": true
+   },
+   "mutations": [
+    {
+     "path": [
+      "cpi",
+      "values",
+      319
+     ],
+     "delete": true
+    }
+   ]
+  },
+  {
+   "id": "dataset_fx_zero",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2010-01-04",
+    "end": "2020-12-31",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "fxApplied",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "fx",
+      "usdkrw",
+      3000
+     ],
+     "value": 0
+    }
+   ]
+  },
+  {
+   "id": "dataset_distribution_null",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "SPY",
+      "distributions",
+      "y",
+      50
+     ],
+     "value": null
+    }
+   ]
+  },
+  {
+   "id": "dataset_distribution_minus_one",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "SPY",
+      "distributions",
+      "y",
+      50
+     ],
+     "value": -1
+    }
+   ]
+  },
+  {
+   "id": "dataset_return_below_minus_one",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "SPY",
+      "returns",
+      3000
+     ],
+     "value": -1.5
+    }
+   ]
+  },
+  {
+   "id": "dataset_unheld_asset_is_still_checked",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "QQQ",
+      "returns",
+      3000
+     ],
+     "value": -1.5
+    }
+   ]
+  },
+  {
+   "id": "dataset_duplicate_date",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "dates",
+      3000
+     ],
+     "value": "2011-12-02"
+    }
+   ]
+  },
+  {
+   "id": "dataset_impossible_date",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "dates",
+      3000
+     ],
+     "value": "2011-02-30"
+    }
+   ]
+  },
+  {
+   "id": "dataset_missing_risk_free",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "riskFree"
+     ],
+     "delete": true
+    }
+   ]
+  },
+  {
+   "id": "dataset_missing_distributions",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "SPY",
+      "distributions"
+     ],
+     "delete": true
+    }
+   ]
+  },
+  {
+   "id": "dataset_missing_assets",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets"
+     ],
+     "delete": true
+    }
+   ]
+  },
+  {
+   "id": "dataset_actual_from_missing",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "actualOnly",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "SPY",
+      "actualFrom"
+     ],
+     "delete": true
+    }
+   ]
+  },
+  {
+   "id": "dataset_schema_version",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "schemaVersion"
+     ],
+     "value": 2
+    }
+   ]
+  },
+  {
+   "id": "dataset_segment_stops_early",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "SPY",
+      "segments",
+      0,
+      "end"
+     ],
+     "value": "2005-01-03"
+    }
+   ]
+  },
+  {
+   "id": "dataset_segment_unknown_level",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "SPY",
+      "segments",
+      0,
+      "level"
+     ],
+     "value": "GUESS"
+    }
+   ]
+  },
+  {
+   "id": "wipeout_one_asset_of_two",
+   "portfolio": {
+    "id": "wipeout_one_asset_of_two",
+    "name": "wipeout_one_asset_of_two",
+    "weights": {
+     "SPY": 50,
+     "GLD": 50
+    }
+   },
+   "options": {
+    "start": "2008-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "SPY",
+      "returns",
+      5000
+     ],
+     "value": -1
+    }
+   ]
+  },
+  {
+   "id": "wipeout_one_asset_rebalanced_with_costs",
+   "portfolio": {
+    "id": "wipeout_one_asset_rebalanced_with_costs",
+    "name": "wipeout_one_asset_rebalanced_with_costs",
+    "weights": {
+     "SPY": 50,
+     "GLD": 50
+    }
+   },
+   "options": {
+    "start": "2008-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 100,
+    "rebalance": {
+     "kind": "composite",
+     "bandPct": 5,
+     "policy": "partial"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 10,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "SPY",
+      "returns",
+      5000
+     ],
+     "value": -1
+    }
+   ]
+  },
+  {
+   "id": "wipeout_whole_portfolio",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2008-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "SPY",
+      "returns",
+      5000
+     ],
+     "value": -1
+    }
+   ]
+  },
+  {
+   "id": "wipeout_whole_portfolio_with_contributions",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2008-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 100,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "SPY",
+      "returns",
+      5000
+     ],
+     "value": -1
+    }
+   ]
+  },
+  {
+   "id": "wipeout_on_the_last_session",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2008-01-02",
+    "end": "2019-11-15",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "SPY",
+      "returns",
+      5000
+     ],
+     "value": -1
+    }
+   ]
+  },
+  {
+   "id": "wipeout_before_the_window",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2019-12-02",
+    "end": "2020-12-31",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "SPY",
+      "returns",
+      5000
+     ],
+     "value": -1
+    }
+   ]
+  },
+  {
+   "id": "wipeout_zero_initial_before_funding",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2019-11-04",
+    "end": "2020-06-30",
+    "dataMode": "extended",
+    "initialUsd": 0,
+    "monthlyContributionUsd": 100,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "SPY",
+      "returns",
+      5000
+     ],
+     "value": -1
+    }
+   ]
   }
  ]
 }

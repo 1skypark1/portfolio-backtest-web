@@ -199,7 +199,7 @@ export interface Metrics {
   /** `null` like `sharpe`, and when there is no downside. */
   sortino: number | null
   calmar: number | null
-  /** XIRR over the external cash flows, actual/365. `null` when the rate is too large to represent. */
+  /** XIRR over the external cash flows, actual/365. `null` when no root exists or the rate is too large to represent. */
   mwr: number | null
   twrEnd: number
   longestLosingMonths: number

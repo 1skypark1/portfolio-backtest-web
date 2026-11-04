@@ -6,7 +6,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { runBacktest, type BacktestOptions, type BacktestOutcome, type Dataset, type PeriodReturn, type Portfolio } from '../src/engine/index'
+import { runBacktest, type BacktestOptions, type BacktestOutcome, type BacktestResult, type Dataset, type PeriodReturn, type Portfolio } from '../src/engine/index'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -19,6 +19,38 @@ function periodRecord(rows: PeriodReturn[]): Record<string, number> {
   const out: Record<string, number> = {}
   for (const row of rows) out[row.period] = row.return
   return out
+}
+
+/** The correlation matrix as `a|b` keys, so it compares like any other map. */
+function correlationRecord(outcome: BacktestResult): Record<string, number | null> {
+  const { assetIds, matrix } = outcome.correlation
+  const out: Record<string, number | null> = {}
+  assetIds.forEach((a, row) => {
+    assetIds.forEach((b, column) => {
+      out[`${a}|${b}`] = matrix[row]![column]!
+    })
+  })
+  return out
+}
+
+interface Mutation {
+  path: (string | number)[]
+  value?: unknown
+  delete?: boolean
+}
+
+/** A deep copy with each mutation applied. The input may be frozen; the copy is not. */
+function withMutations(dataset: Dataset, mutations: Mutation[]): Dataset {
+  const copy = structuredClone(dataset)
+  for (const mutation of mutations) {
+    let node = copy as unknown as Record<string | number, unknown>
+    for (const key of mutation.path.slice(0, -1)) node = node[key] as Record<string | number, unknown>
+    const last = mutation.path[mutation.path.length - 1]!
+    if (!mutation.delete) node[last] = mutation.value
+    else if (Array.isArray(node)) node.splice(last as number, 1)
+    else delete node[last]
+  }
+  return copy
 }
 
 function toProtocol(outcome: BacktestOutcome): Record<string, unknown> {
@@ -51,6 +83,9 @@ function toProtocol(outcome: BacktestOutcome): Record<string, unknown> {
     longestLosingMonths: m.longestLosingMonths,
     contributionUsd: outcome.contributionUsd,
     contributionCash: outcome.contributionCash,
+    correlationMonths: outcome.correlation.months,
+    correlation: correlationRecord(outcome),
+    reliabilityByLevel: outcome.reliability.byLevel,
   }
 }
 
@@ -64,13 +99,13 @@ function main(): void {
   }
   const dataset = JSON.parse(readFileSync(dataPath, 'utf8')) as Dataset
   const { cases } = JSON.parse(readFileSync(casesPath, 'utf8')) as {
-    cases: { id: string; portfolio: Portfolio; options: BacktestOptions }[]
+    cases: { id: string; portfolio: Portfolio; options: BacktestOptions; mutations?: Mutation[] }[]
   }
 
   const results: Record<string, unknown> = {}
   let ok = 0
-  for (const { id, portfolio, options } of cases) {
-    const outcome = runBacktest(dataset, portfolio, options)
+  for (const { id, portfolio, options, mutations } of cases) {
+    const outcome = runBacktest(mutations ? withMutations(dataset, mutations) : dataset, portfolio, options)
     if (outcome.status === 'ok') ok++
     results[id] = toProtocol(outcome)
   }

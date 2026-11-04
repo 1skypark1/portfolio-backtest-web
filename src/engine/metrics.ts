@@ -92,7 +92,8 @@ const XIRR_LOG_LIMIT = 2 ** 24
  * XIRR on actual/365 for flows ordered by day. Solved in l = ln(1+rate), where the bracket has no lower wall: a
  * real short loss annualises to rates like 1 - 1e-12, and l stays an ordinary number there. Returns null when no
  * sign change brackets a root, or when the rate is too large to represent.
- * The usual investor pattern (payments, then one final value) has exactly one root and always brackets it.
+ * Payments then one final value have one root, unless a payment on the last day outweighs the final value: then
+ * the flows net to negative on every date and no rate can zero them.
  */
 export function xirr(dayNumbers: ArrayLike<number>, amounts: ArrayLike<number>): number | null {
   const count = dayNumbers.length

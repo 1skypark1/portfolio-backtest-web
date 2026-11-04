@@ -55,8 +55,8 @@ describe('contributions, TWR and MWR', () => {
     const r = ok(runBacktest(dataset, portfolio({ A: 100 }), options({ initialUsd: 1001, monthlyContributionUsd: 100.1, feeBps: 10 })))
     // 1001 buys 1000. 1100 + 100.1 / 1.001 = 1200.
     expectClose(r.value[2]!, 1200, 1e-9)
-    // TWR takes the contribution's cost as a drag: (1200 - 100.1) / 1100.
-    expectClose(r.dailyReturns[2]!, (1200 - 100.1) / 1100 - 1, 1e-12)
+    // TWR takes the contribution's cost out of the 1100 + 100.1 it applies to, of which 1200 is left.
+    expectClose(r.dailyReturns[2]!, 1200 / 1200.1 - 1, 1e-12)
     // Costs: 1 + 0.1 + 0.1.
     expectClose(r.totalCost, 1.2, 1e-9)
   })
@@ -113,6 +113,8 @@ describe('zero initial capital', () => {
     expectClose(zero.metrics.mdd, later.metrics.mdd, 1e-12)
     expectClose(zero.metrics.mwr!, later.metrics.mwr!, 1e-9)
     expect(zero.tradeCount).toBe(later.tradeCount)
+    expect(zero.correlation).toEqual(later.correlation)
+    expect(zero.reliability).toEqual(later.reliability)
   })
 
   it('refuses a window with no session after the first contribution', () => {

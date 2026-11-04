@@ -15,10 +15,12 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import copy
 import datetime as dt
 import json
 import math
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -39,9 +41,16 @@ RELATIVE_TOLERANCE = 1e-9
 # Keeps a true zero and floating-point noise such as 1e-17 from failing a purely relative test.
 ABSOLUTE_FLOOR = 1e-12
 
-EXACT_FIELDS = ("status", "start", "end", "mddTroughDate", "mddPeakDate", "mddRecoveryDate", "tradeCount", "longestLosingMonths")
+# A sample deviation at or under this share of the largest value is rounding: the series is constant.
+CONSTANT_SERIES_RATIO = 1e-13
+# Largest |ln(1+rate)| searched. Past about 700, 1+rate is below the smallest float anyway and the rate prints as -1.
+XIRR_LOG_LIMIT = 2.0 ** 24
+
+DATA_LEVELS = ("ACTUAL_ETF", "OFFICIAL_INDEX", "BACKTESTED_INDEX", "PROXY_ASSET", "SYNTHETIC")
+
+EXACT_FIELDS = ("status", "start", "end", "mddTroughDate", "mddPeakDate", "mddRecoveryDate", "tradeCount", "longestLosingMonths", "correlationMonths")
 VALUE_FIELDS = ("finalValue", "twrEnd", "cagr", "volatility", "mdd", "sharpe", "sortino", "calmar", "totalCost", "totalTax", "mwr", "invested", "contributionCash")
-MAP_FIELDS = ("annualReturns", "monthlyReturns", "contributionUsd")
+MAP_FIELDS = ("annualReturns", "monthlyReturns", "contributionUsd", "correlation", "reliabilityByLevel")
 
 
 # ---------------------------------------------------------------- calendar
@@ -84,6 +93,106 @@ def resolve_window(dataset: dict, assets: list[str], options: dict) -> tuple[int
     if first >= len(dates) or last < 0:
         return None
     return first, last
+
+
+# ---------------------------------------------------------------- dataset checks
+
+
+def is_calendar_date(value: Any) -> bool:
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return False
+    try:
+        dt.date(int(value[:4]), int(value[5:7]), int(value[8:10]))
+    except ValueError:
+        return False
+    return True
+
+
+def is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def segments_error(asset: str, segments: Any, dates: list[str]) -> str | None:
+    """Section 2: segments cover every session once, with no gap and no overlap."""
+    if not isinstance(segments, list) or not segments:
+        return f"{asset}: no segments"
+    covered = 0
+    for segment in segments:
+        if not is_calendar_date(segment.get("start")) or not is_calendar_date(segment.get("end")) or segment["start"] > segment["end"]:
+            return f"{asset}: bad segment dates {segment.get('start')!r}..{segment.get('end')!r}"
+        if segment.get("level") not in DATA_LEVELS:
+            return f"{asset}: unknown segment level {segment.get('level')!r}"
+        first = bisect.bisect_left(dates, segment["start"])
+        last = bisect.bisect_right(dates, segment["end"]) - 1
+        if first > last or first != covered:
+            return f"{asset}: segment {segment['start']}..{segment['end']} leaves a gap or overlaps"
+        covered = last + 1
+    if covered != len(dates):
+        return f"{asset}: segments stop before the last session"
+    return None
+
+
+def asset_error(asset: str, record: Any, dates: list[str]) -> str | None:
+    if not isinstance(record, dict):
+        return f"{asset}: not an object"
+    returns = record.get("returns")
+    if not isinstance(returns, list) or len(returns) != len(dates):
+        return f"{asset}: returns do not line up with dates"
+    if any(value is not None and not (is_number(value) and value >= -1) for value in returns):
+        return f"{asset}: a return is neither null nor at least -1"
+    distributions = record.get("distributions")
+    if not isinstance(distributions, dict) or not isinstance(distributions.get("i"), list) or not isinstance(distributions.get("y"), list):
+        return f"{asset}: no distributions"
+    index, yields = distributions["i"], distributions["y"]
+    if len(index) != len(yields):
+        return f"{asset}: distributions i and y differ in length"
+    if any(not isinstance(i, int) or not 0 <= i < len(dates) for i in index) or any(a >= b for a, b in zip(index, index[1:])):
+        return f"{asset}: distribution indices out of range or not ascending"
+    # y/(1+y) is the cash a distribution pays, so y must stay above -1. Null is not zero.
+    if any(not (is_number(y) and y > -1) for y in yields):
+        return f"{asset}: a distribution yield is not a number above -1"
+    if "actualFrom" not in record or not (record["actualFrom"] is None or is_calendar_date(record["actualFrom"])):
+        return f"{asset}: actualFrom is neither a date nor null"
+    return segments_error(asset, record.get("segments"), dates)
+
+
+def dataset_error(dataset: Any) -> str | None:
+    """Why the dataset cannot be used, or None. Section 4: every value the arithmetic reads is checked before it runs."""
+    if not isinstance(dataset, dict):
+        return "not an object"
+    if dataset.get("schemaVersion") != 1:
+        return f"schemaVersion {dataset.get('schemaVersion')!r}"
+    dates = dataset.get("dates")
+    if not isinstance(dates, list) or not dates:
+        return "no dates"
+    if any(not is_calendar_date(date) for date in dates) or any(a >= b for a, b in zip(dates, dates[1:])):
+        return "dates are not valid, strictly ascending days"
+    assets = dataset.get("assets")
+    if not isinstance(assets, dict):
+        return "no assets"
+    for asset, record in assets.items():
+        error = asset_error(asset, record, dates)
+        if error:
+            return error
+    risk_free = (dataset.get("riskFree") or {}).get("returns")
+    if not isinstance(risk_free, list) or len(risk_free) != len(dates):
+        return "riskFree does not line up with dates"
+    if any(value is not None and not (is_number(value) and value >= -1) for value in risk_free):
+        return "a riskFree return is neither null nor at least -1"
+    fx = (dataset.get("fx") or {}).get("usdkrw")
+    if not isinstance(fx, list) or len(fx) != len(dates):
+        return "fx does not line up with dates"
+    if any(value is not None and not (is_number(value) and value > 0) for value in fx):
+        return "an exchange rate is neither null nor positive"
+    cpi = dataset.get("cpi") or {}
+    months, values = cpi.get("months"), cpi.get("values")
+    if not isinstance(months, list) or not isinstance(values, list) or len(months) != len(values):
+        return "cpi months and values do not line up"
+    if any(not (isinstance(month, str) and re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month)) for month in months) or any(a >= b for a, b in zip(months, months[1:])):
+        return "cpi months are not valid, strictly ascending months"
+    if any(not (is_number(value) and value > 0) for value in values):
+        return "a cpi value is not positive"
+    return None
 
 
 # ---------------------------------------------------------------- trades
@@ -179,31 +288,36 @@ def cpi_level(cpi: dict, date: str) -> float | None:
 
 
 def xirr(flows: list[tuple[str, float]]) -> float | None:
-    """Excel convention: years are days/365. Bisection on ln(1+rate), where the root is unique for these flows."""
+    """Excel convention: years are days/365. Bisection on ln(1+rate), where the root is unique for these flows
+    and where a short loss annualising to 1 − 1e-12 is an ordinary number. None only with no sign change (a payment
+    on the last day can outweigh the final value), or when the rate is too large to represent."""
     first_date = flows[0][0]
     points = [(days_between(first_date, date) / 365.0, amount) for date, amount in flows]
     if not any(amount > 0 for _, amount in points) or not any(amount < 0 for _, amount in points):
         return None
+    horizon = max(years for years, _ in points)
 
     def npv(x: float) -> float:
-        return sum(amount * math.exp(-x * years) for years, amount in points)
+        # Below zero the terms grow with their date. Scaling by exp(x·horizon) keeps each exponent at or under 0.
+        shift = horizon if x < 0 else 0.0
+        return sum(amount * math.exp(-x * (years - shift)) for years, amount in points)
 
+    low, high = -1.0, 1.0
+    while npv(low) <= 0 and low > -XIRR_LOG_LIMIT:
+        low *= 2
+    while npv(high) >= 0 and high < XIRR_LOG_LIMIT:
+        high *= 2
+    if npv(low) <= 0 or npv(high) >= 0:
+        return None
+    for _ in range(300):
+        middle = (low + high) / 2
+        if middle in (low, high):
+            break
+        if npv(middle) > 0:
+            low = middle
+        else:
+            high = middle
     try:
-        low, high = -1.0, 1.0
-        while npv(low) <= 0 and low > -1e4:
-            low *= 2
-        while npv(high) >= 0 and high < 1e4:
-            high *= 2
-        if npv(low) < 0 or npv(high) > 0:
-            return None
-        for _ in range(300):
-            middle = (low + high) / 2
-            if middle in (low, high):
-                break
-            if npv(middle) > 0:
-                low = middle
-            else:
-                high = middle
         return math.expm1((low + high) / 2)
     except OverflowError:
         return None
@@ -268,6 +382,49 @@ def drawdown_stats(dates: list[str], index: np.ndarray, first: int) -> dict[str,
     }
 
 
+def monthly_correlation(dates: list[str], first: int, last: int, weights_by_asset: dict[str, list[float]], factors: dict[int, float]) -> tuple[int, dict[str, float | None]]:
+    """Pearson over per-asset monthly returns, compounded in display terms, from the first session holding capital."""
+    assets = list(weights_by_asset)
+    series: dict[str, list[float]] = {asset: [] for asset in assets}
+    position = first + 1
+    while position <= last:
+        month = dates[position][:7]
+        growth = {asset: 1.0 for asset in assets}
+        while position <= last and dates[position][:7] == month:
+            for asset in assets:
+                growth[asset] *= (1 + weights_by_asset[asset][position]) * factors[position]
+            position += 1
+        for asset in assets:
+            series[asset].append(growth[asset] - 1)
+    months = len(next(iter(series.values())))
+
+    def co_moment(a: list[float], b: list[float]) -> float:
+        mean_a, mean_b = sum(a) / len(a), sum(b) / len(b)
+        return sum((x - mean_a) * (y - mean_b) for x, y in zip(a, b))
+
+    matrix: dict[str, float | None] = {}
+    for a in assets:
+        for b in assets:
+            variance_a, variance_b = co_moment(series[a], series[a]), co_moment(series[b], series[b])
+            if months < 2 or variance_a == 0 or variance_b == 0:
+                matrix[f"{a}|{b}"] = None
+            else:
+                matrix[f"{a}|{b}"] = 1.0 if a == b else co_moment(series[a], series[b]) / math.sqrt(variance_a * variance_b)
+    return months, matrix
+
+
+def reliability_by_level(dataset: dict, assets: list[str], weights: list[float], first: int, last: int) -> dict[str, float]:
+    """Asset level days × target weight, over the sessions a return is applied to held capital."""
+    dates = dataset["dates"]
+    shares = {level: 0.0 for level in DATA_LEVELS}
+    total = last - first
+    for asset, weight in zip(assets, weights):
+        for segment in dataset["assets"][asset]["segments"]:
+            days = sum(1 for i in range(first + 1, last + 1) if segment["start"] <= dates[i] <= segment["end"])
+            shares[segment["level"]] += days / total * weight
+    return shares
+
+
 def failure(reason: str) -> dict[str, Any]:
     return {"status": "failure", "reason": reason}
 
@@ -275,7 +432,14 @@ def failure(reason: str) -> dict[str, Any]:
 # ---------------------------------------------------------------- backtest
 
 
-def run_backtest(dataset: dict, portfolio: dict, options: dict) -> dict[str, Any]:
+def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bool = False) -> dict[str, Any]:
+    """`validated` skips the dataset check for a caller that has already made it on this object."""
+    if not validated:
+        error = dataset_error(dataset)
+        if error:
+            return failure(f"invalid dataset: {error}")
+    if not is_calendar_date(options["start"]) or not is_calendar_date(options["end"]):
+        return failure("impossible date")
     dates: list[str] = dataset["dates"]
     weight_map = {asset: float(weight) for asset, weight in portfolio["weights"].items() if float(weight) != 0}
     if not weight_map:
@@ -372,22 +536,29 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict) -> dict[str, Any
 
     value_before = opening_value
     nominal_returns: list[float] = []  # sessions after `funded`
+    nominal_excess: list[float] = []  # the same sessions, against the T-bill
 
     for i in range(first + 1, last + 1):
         fx_ratio = fx[i] / fx[i - 1] if use_fx else 1.0
         d_now, d_prev = deflator(i), deflator(i - 1)
-        # Money P&L of the day. Its ratio to yesterday's value is the daily return. Value/value − 1 would keep
-        # only about eight digits of a T-bill's 1e-6 and leave noise in the Sharpe of such a portfolio.
-        day_pnl = 0.0
+        # The market's money P&L, and the same against the T-bill position by position, so a position returning
+        # exactly rf adds an exact zero. Value/value − 1 would keep only about eight digits of a T-bill's 1e-6.
+        market_pnl = 0.0
+        market_excess = 0.0
+        rf_today = risk_free[i]
+        day_cost = 0.0
 
         # ① returns
         for k in range(len(assets)):
-            gain = holdings[k] * (asset_returns[k][i] * fx_ratio + (fx_ratio - 1))
-            day_pnl += gain
+            move = asset_returns[k][i] * fx_ratio + (fx_ratio - 1)
+            gain = holdings[k] * move
+            market_pnl += gain
+            market_excess += holdings[k] * (move - rf_today)
             pnl[k] += gain * d_now + holdings[k] * (d_now - d_prev)
             holdings[k] += gain
         cash_gain = cash * (fx_ratio - 1)
-        day_pnl += cash_gain
+        market_pnl += cash_gain
+        market_excess += cash * ((fx_ratio - 1) - rf_today)
         cash_pnl += cash_gain * d_now + cash * (d_now - d_prev)
         cash += cash_gain
 
@@ -404,7 +575,13 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict) -> dict[str, Any
                 holdings[k] -= paid
                 cash += paid
 
+        # Section 4: nothing left means no later return can be defined, and a contribution would only hide the loss.
+        value_before_flow = sum(holdings) + cash
+        if i > funded and value_before_flow <= 0:
+            return failure("total loss")
+
         # ③ contribution, bought at target weights. C = N + c·N, so the invested net N is C/(1+c).
+        contribution = 0.0
         if monthly > 0 and is_first_session_of_month(dates, i):
             # A fixed USD amount, which costs more in home currency when the rate has risen.
             contribution = monthly * fx[i] / fx[first] if use_fx else monthly
@@ -413,7 +590,7 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict) -> dict[str, Any
                 holdings[k] += weights[k] * net
                 basis[k] += weights[k] * net
             # The contribution is the external flow; its trading cost stays in the return.
-            day_pnl -= contribution - net
+            day_cost += contribution - net
             total_cost += (contribution - net) * d_now
             invested += contribution * d_now
             flows.append((i, contribution * d_now))
@@ -452,7 +629,7 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict) -> dict[str, Any
                         basis[k] += post[k] - holdings[k]
                 holdings = post
                 cash = 0.0
-                day_pnl -= cost + tax
+                day_cost += cost + tax
                 total_cost += cost * d_now
                 total_tax += tax * d_now
 
@@ -465,8 +642,12 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict) -> dict[str, Any
                 pending_set = True
 
         # ⑤ record.
+        # Costs are measured on the money they come out of, flow included: 1+R = (1+market)·(V+flow−cost)/(V+flow).
         if i > funded:
-            nominal_returns.append(day_pnl / value_before)
+            market = market_pnl / value_before
+            drag = (1 + market) * day_cost / (value_before_flow + contribution) if day_cost > 0 else 0.0
+            nominal_returns.append(market - drag)
+            nominal_excess.append(market_excess / value_before - drag)
         value_before = sum(holdings) + cash
 
     final_value = value_before * deflator(last)
@@ -478,8 +659,7 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict) -> dict[str, Any
     real_factors = np.array([deflator(i) / deflator(i - 1) for i in sessions], dtype=float)
     nominal = np.array(nominal_returns, dtype=float)
     returns = (1 + nominal) * real_factors - 1 if use_real else nominal
-    rf = np.array([risk_free[i] for i in sessions], dtype=float)
-    excess = (nominal - rf) * real_factors
+    excess = np.array(nominal_excess, dtype=float) * real_factors
 
     # READING: the opening cost is a loss to the investor, not a cash flow, so it is in the index and in TWR, while
     # it is no daily return. With no later flows twrEnd = finalValue/initial. The index is 1/(1+c) at `funded`.
@@ -487,7 +667,10 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict) -> dict[str, Any
     twr_end = float(index[-1])
 
     calendar_days = days_between(dates[funded], dates[last])
-    cagr = twr_end ** (365.25 / calendar_days) - 1
+    try:
+        cagr = twr_end ** (365.25 / calendar_days) - 1
+    except OverflowError:
+        return failure("non-finite result")
 
     count = len(returns)
     volatility: float | None = None
@@ -497,11 +680,12 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict) -> dict[str, Any
         volatility = float(np.std(returns, ddof=1)) * math.sqrt(252)
         excess_std = float(np.std(excess, ddof=1))
         annual_excess = float(np.mean(excess)) * 252
-        if excess_std > 0:
+        # A constant excess return has no risk to divide by; at zero excess the ratio is 0/0.
+        if excess_std > CONSTANT_SERIES_RATIO * float(np.max(np.abs(excess))):
             sharpe = annual_excess / (excess_std * math.sqrt(252))
-        downside = math.sqrt(float(np.sum(np.minimum(excess, 0.0) ** 2)) / (count - 1))
-        if downside > 0:
-            sortino = annual_excess / (downside * math.sqrt(252))
+            downside = math.sqrt(float(np.sum(np.minimum(excess, 0.0) ** 2)) / (count - 1))
+            if downside > 0:
+                sortino = annual_excess / (downside * math.sqrt(252))
 
     drawdown = drawdown_stats(dates, index, funded)
     calmar = cagr / abs(drawdown["mdd"]) if drawdown["mdd"] < 0 else None
@@ -513,6 +697,18 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict) -> dict[str, Any
     xirr_flows = [(dates[i], -amount) for i, amount in flows]
     xirr_flows.append((dates[last], final_value))
     mwr = xirr(xirr_flows)
+
+    # Display terms, as in the statistics above: the rate under fxApplied, the deflator under real.
+    display_factor = {
+        i: (fx[i] / fx[i - 1] if use_fx else 1.0) * (deflator(i) / deflator(i - 1)) for i in sessions
+    }
+    correlation_months, correlation = monthly_correlation(
+        dates, funded, last, dict(zip(assets, asset_returns)), display_factor,
+    )
+
+    scalars = [final_value, twr_end, cagr, volatility, sharpe, sortino, calmar, mwr, total_cost, total_tax, cash_pnl, *pnl, *annual.values(), *monthly_returns.values()]
+    if any(value is not None and not math.isfinite(value) for value in scalars):
+        return failure("non-finite result")
 
     return {
         "status": "ok",
@@ -536,6 +732,9 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict) -> dict[str, Any
         "longestLosingMonths": longest_losing_run(monthly_returns),
         "contributionUsd": dict(zip(assets, pnl)),
         "contributionCash": cash_pnl,
+        "correlationMonths": correlation_months,
+        "correlation": correlation,
+        "reliabilityByLevel": reliability_by_level(dataset, assets, weights, funded, last),
     }
 
 
@@ -603,12 +802,16 @@ def build_cases() -> list[dict]:
         }
         portfolio_rule = overrides.pop("portfolioRebalance", None)
         custom_weights = overrides.pop("weights", None)
+        mutations = overrides.pop("mutations", None)
         options.update(overrides)
         label = case_id if custom_weights else preset
         portfolio: dict[str, Any] = {"id": label, "name": label, "weights": custom_weights or PRESETS[preset]}
         if portfolio_rule is not None:
             portfolio["rebalance"] = portfolio_rule
-        cases.append({"id": case_id, "portfolio": portfolio, "options": options})
+        case: dict[str, Any] = {"id": case_id, "portfolio": portfolio, "options": options}
+        if mutations:
+            case["mutations"] = mutations
+        cases.append(case)
 
     # Every preset across the long windows.
     for preset in PRESETS:
@@ -740,6 +943,91 @@ def build_cases() -> list[dict]:
     add("edge_everything_full_window", "qld55", rule=COMPOSITE_PARTIAL, monthlyContributionUsd=300, feeBps=10, slippageBps=5,
         taxRatePct=22, reinvestDistributions=False, fxMode="fxApplied", real=True)
 
+    # A contribution far larger than the portfolio: its cost is measured on the money it comes out of, flow included.
+    # Each of these once drove the index negative or moved TWR with the size of the initial capital.
+    long_dca = ("2010-01-04", "2020-12-31")
+    add("dca_cost_small_initial", "spy", long_dca, initialUsd=100, monthlyContributionUsd=5000, feeBps=20)
+    add("dca_cost_tiny_initial", "spy", long_dca, initialUsd=10, monthlyContributionUsd=5000, feeBps=20)
+    add("dca_cost_large_initial", "spy", long_dca, initialUsd=1000000, monthlyContributionUsd=5000, feeBps=20)
+    add("dca_cost_one_dollar_initial", "spy", ("2021-01-04", "2023-12-29"), initialUsd=1, monthlyContributionUsd=1000, feeBps=30)
+    add("dca_cost_one_cent_initial", "spy", ("2021-01-04", "2023-12-29"), initialUsd=0.01, monthlyContributionUsd=1000, feeBps=30)
+    add("dca_cost_same_day_restore_and_tax", "qld55", ("2015-01-02", "2020-12-31"), COMPOSITE3_FULL, initialUsd=50, monthlyContributionUsd=2000, feeBps=25, slippageBps=5, taxRatePct=22)
+    add("dca_cost_monthly_band_reinvest_off", "qqqm50", ("2015-01-02", "2020-12-31"), BAND3_PARTIAL, initialUsd=20, monthlyContributionUsd=3000, feeBps=50, taxRatePct=15.4, reinvestDistributions=False)
+    add("dca_cost_fx_real", "voo55", ("2015-01-02", "2020-12-31"), QUARTERLY, initialUsd=5, monthlyContributionUsd=1000, feeBps=30, fxMode="fxApplied", real=True)
+    add("dca_cost_zero_initial_huge_fee", "qld40", ("2008-01-15", "2010-12-31"), {"kind": "band", "bandPct": 2, "policy": "full"},
+        initialUsd=0, monthlyContributionUsd=300, feeBps=9000, weights={"QQQ": 20, "GLD": 20, "SCHD": 20, "SGOV": 20, "QLD": 20})
+
+    # The synthetic SGOV returns exactly rf before it lists, so excess is exactly zero and Sharpe has no meaning.
+    # With reinvestment off, FX, or costs the excess is real, and these must stay numbers.
+    sgov = {"SGOV": 100}
+    add("sgov_synthetic_sharpe_undefined", "qqqm50", ("2000-01-03", "2020-05-29"), weights=sgov)
+    add("sgov_synthetic_sharpe_undefined_2010", "qqqm50", ("2010-01-04", "2020-05-29"), weights=sgov)
+    add("sgov_synthetic_sharpe_undefined_2018", "qqqm50", ("2018-01-02", "2020-05-29"), weights=sgov)
+    add("sgov_synthetic_sharpe_undefined_real", "qqqm50", ("2000-01-03", "2020-05-29"), weights=sgov, real=True)
+    add("sgov_synthetic_sharpe_undefined_dca", "qqqm50", ("2010-01-04", "2020-05-29"), weights=sgov, monthlyContributionUsd=100)
+    add("sgov_synthetic_sharpe_real_signal_reinvest_off", "qqqm50", ("2000-01-03", "2020-05-29"), weights=sgov, reinvestDistributions=False)
+    add("sgov_synthetic_sharpe_real_signal_fx", "qqqm50", ("2000-01-03", "2020-05-29"), weights=sgov, fxMode="fxApplied")
+    add("sgov_synthetic_sharpe_real_signal_contribution_cost", "qqqm50", ("2010-01-04", "2020-05-29"), weights=sgov, monthlyContributionUsd=100, feeBps=10)
+    add("sgov_band_cash_in_the_denominator", "qqqm50", ("2000-01-03", "2020-05-29"), BAND5_FULL, weights=sgov, reinvestDistributions=False)
+
+    # Zero initial capital: correlation and reliability start with the money, as everything else does.
+    two = {"SPY": 50, "GLD": 50}
+    add("zero_initial_correlation_unfunded_month", "qqqm50", ("2005-01-03", "2006-12-29"), weights=two, initialUsd=0, monthlyContributionUsd=100)
+    add("zero_initial_correlation_equivalent_run", "qqqm50", ("2005-02-01", "2006-12-29"), weights=two, initialUsd=100, monthlyContributionUsd=100)
+    add("zero_initial_correlation_short", "qqqm50", ("2004-11-18", "2005-03-31"), weights=two, initialUsd=0, monthlyContributionUsd=100)
+    add("zero_initial_reliability_skips_official_index", "qqqm50", ("2004-11-01", "2004-12-31"), weights={"GLD": 100}, initialUsd=0, monthlyContributionUsd=100)
+    add("zero_initial_reliability_skips_synthetic", "qqqm50", ("2020-05-15", "2021-05-14"), weights={"QLD": 50, "SGOV": 50}, initialUsd=0, monthlyContributionUsd=100)
+    add("zero_initial_three_assets_proxy", "qqqm50", ("2010-08-16", "2010-11-30"), weights={"VOO": 50, "SGOV": 30, "GLDM": 20}, initialUsd=0, monthlyContributionUsd=1000)
+    add("zero_initial_starts_on_month_end", "spy", ("2005-01-31", "2005-06-30"), initialUsd=0, monthlyContributionUsd=100)
+
+    # Short losing ranges annualise to rates just above −1, which still have an exact root.
+    add("xirr_one_session_qqq", "qqq", ("2000-01-03", "2000-01-04"))
+    add("xirr_nine_days_qld", "qqqm50", ("2008-10-01", "2008-10-10"), weights={"QLD": 100})
+    add("xirr_two_weeks_qld", "qqqm50", ("2000-03-31", "2000-04-14"), weights={"QLD": 100})
+    add("xirr_one_session_spy_crash", "spy", ("2020-03-13", "2020-03-16"))
+    add("xirr_one_session_spy_rebound", "spy", ("2020-03-16", "2020-03-17"))
+    add("xirr_one_session_with_costs", "qqqm50", ("2008-11-19", "2008-11-20"), feeBps=50)
+
+    # Dates.
+    add("options_impossible_dates", "spy", ("2021-02-30", "2021-13-45"))
+    add("options_impossible_start", "spy", ("2021-02-30", "2021-12-31"))
+    add("options_impossible_end", "spy", ("2021-01-04", "2021-06-31"))
+    add("options_leap_day_exists", "spy", ("2020-02-29", "2020-12-31"))
+    add("options_leap_day_missing", "spy", ("2021-02-29", "2021-12-31"))
+    add("edge_outside_data_both_ends", "spy", ("1990-01-01", "2099-12-31"))
+
+    # A dataset the engine has to refuse. `mutations` edit a copy of the dataset, the same way on both sides.
+    def edit(*path: Any, **change: Any) -> list[dict]:
+        return [{"path": list(path), **change}]
+
+    add("dataset_cpi_null", "spy", ("2020-01-02", "2025-01-02"), real=True, mutations=edit("cpi", "values", 293, value=None))
+    add("dataset_cpi_zero", "spy", ("2020-01-02", "2025-01-02"), real=True, mutations=edit("cpi", "values", 293, value=0))
+    add("dataset_cpi_short", "spy", ("2026-01-02", LAST_DATE), real=True, mutations=edit("cpi", "values", 319, delete=True))
+    add("dataset_fx_zero", "spy", ("2010-01-04", "2020-12-31"), fxMode="fxApplied", mutations=edit("fx", "usdkrw", 3000, value=0))
+    add("dataset_distribution_null", "spy", "s2015", reinvestDistributions=False, mutations=edit("assets", "SPY", "distributions", "y", 50, value=None))
+    add("dataset_distribution_minus_one", "spy", "s2015", mutations=edit("assets", "SPY", "distributions", "y", 50, value=-1))
+    add("dataset_return_below_minus_one", "spy", "s2015", mutations=edit("assets", "SPY", "returns", 3000, value=-1.5))
+    add("dataset_unheld_asset_is_still_checked", "spy", "s2015", mutations=edit("assets", "QQQ", "returns", 3000, value=-1.5))
+    add("dataset_duplicate_date", "spy", "s2015", mutations=edit("dates", 3000, value="2011-12-02"))
+    add("dataset_impossible_date", "spy", "s2015", mutations=edit("dates", 3000, value="2011-02-30"))
+    add("dataset_missing_risk_free", "spy", "s2015", mutations=edit("riskFree", delete=True))
+    add("dataset_missing_distributions", "spy", "s2015", mutations=edit("assets", "SPY", "distributions", delete=True))
+    add("dataset_missing_assets", "spy", "s2015", mutations=edit("assets", delete=True))
+    add("dataset_actual_from_missing", "spy", "s2015", dataMode="actualOnly", mutations=edit("assets", "SPY", "actualFrom", delete=True))
+    add("dataset_schema_version", "spy", "s2015", mutations=edit("schemaVersion", value=2))
+    add("dataset_segment_stops_early", "spy", "s2015", mutations=edit("assets", "SPY", "segments", 0, "end", value="2005-01-03"))
+    add("dataset_segment_unknown_level", "spy", "s2015", mutations=edit("assets", "SPY", "segments", 0, "level", value="GUESS"))
+
+    # A −100% day. One asset of two survives it; a portfolio left with nothing has no later return to report.
+    wipe_spy = edit("assets", "SPY", "returns", 5000, value=-1)
+    add("wipeout_one_asset_of_two", "spy", "s2008", weights=two, mutations=wipe_spy)
+    add("wipeout_one_asset_rebalanced_with_costs", "spy", "s2008", COMPOSITE_PARTIAL, weights=two, monthlyContributionUsd=100, feeBps=10, taxRatePct=22, mutations=wipe_spy)
+    add("wipeout_whole_portfolio", "spy", "s2008", mutations=wipe_spy)
+    add("wipeout_whole_portfolio_with_contributions", "spy", "s2008", monthlyContributionUsd=100, mutations=wipe_spy)
+    add("wipeout_on_the_last_session", "spy", ("2008-01-02", "2019-11-15"), mutations=wipe_spy)
+    add("wipeout_before_the_window", "spy", ("2019-12-02", "2020-12-31"), mutations=wipe_spy)
+    add("wipeout_zero_initial_before_funding", "spy", ("2019-11-04", "2020-06-30"), initialUsd=0, monthlyContributionUsd=100, mutations=wipe_spy)
+
     return cases
 
 
@@ -771,8 +1059,31 @@ def sanitize(value: Any) -> Any:
     return value
 
 
+def with_mutations(dataset: dict, mutations: list[dict]) -> dict:
+    """A deep copy with each `{path, value}` set, or each `{path, delete: true}` removed."""
+    copied = copy.deepcopy(dataset)
+    for mutation in mutations:
+        node: Any = copied
+        for key in mutation["path"][:-1]:
+            node = node[key]
+        last = mutation["path"][-1]
+        if mutation.get("delete"):
+            del node[last]
+        else:
+            node[last] = mutation["value"]
+    return copied
+
+
 def run_cases(dataset: dict, cases: list[dict]) -> dict[str, Any]:
-    return {case["id"]: sanitize(run_backtest(dataset, case["portfolio"], case["options"])) for case in cases}
+    valid = dataset_error(dataset) is None
+    results: dict[str, Any] = {}
+    for case in cases:
+        if case.get("mutations"):
+            result = run_backtest(with_mutations(dataset, case["mutations"]), case["portfolio"], case["options"])
+        else:
+            result = run_backtest(dataset, case["portfolio"], case["options"], validated=valid)
+        results[case["id"]] = sanitize(result)
+    return results
 
 
 # ---------------------------------------------------------------- comparison
