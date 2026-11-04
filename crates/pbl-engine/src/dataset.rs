@@ -263,7 +263,7 @@ fn unreadable<T>(
     reading_error: &str,
 ) -> Result<T, DatasetError> {
     if let Some(version) = loose.and_then(|v| v.get("schemaVersion"))
-        && version.as_u64() != Some(1)
+        && version.as_f64() != Some(1.0)
     {
         let shown = match version {
             serde_json::Value::String(s) => s.clone(),
@@ -558,6 +558,144 @@ mod tests {
         let mut no_rf = base();
         no_rf.as_object_mut().expect("object").remove("riskFree");
         assert!(PreparedDataset::from_value(&no_rf).is_err());
+    }
+
+    fn without(path: &[&str]) -> serde_json::Value {
+        let mut doc = base();
+        let (last, walk) = path.split_last().expect("path");
+        let mut node = &mut doc;
+        for key in walk {
+            node = match (key.parse::<usize>(), node.is_array()) {
+                (Ok(i), true) => &mut node[i],
+                _ => &mut node[*key],
+            };
+        }
+        node.as_object_mut().expect("object").remove(*last);
+        doc
+    }
+
+    /// Display metadata is optional (CONTRACT section 4, "필수 필드"): leaving it out never fails a valid dataset.
+    #[test]
+    fn omitted_display_metadata_is_accepted() {
+        let omissions: [&[&str]; 9] = [
+            &["generatedAt"],
+            &["riskFree", "sourceId"],
+            &["riskFree", "sourceLabel"],
+            &["fx", "sourceLabel"],
+            &["cpi", "sourceLabel"],
+            &["cpi", "seasonallyAdjusted"],
+            &["assets", "A", "segments", "0", "sourceId"],
+            &["assets", "A", "segments", "0", "sourceLabel"],
+            &["assets", "A", "segments", "0", "note"],
+        ];
+        for path in omissions {
+            let doc = without(path);
+            // The key may be absent from `base()` already (`note`); the point is that the dataset prepares either way.
+            let prepared = PreparedDataset::from_value(&doc);
+            assert!(prepared.is_ok(), "{path:?} may be omitted: {prepared:?}");
+            let text = serde_json::to_string(&doc).expect("json");
+            assert!(PreparedDataset::from_json_str(&text).is_ok(), "{path:?}");
+        }
+        // staleDays only ever appears on a segment; leaving it out is the usual case and a number is kept.
+        let mut with_stale = base();
+        with_stale["assets"]["A"]["segments"][0]["staleDays"] = json!(3);
+        assert!(PreparedDataset::from_value(&with_stale).is_ok());
+        // Everything optional gone at once.
+        let mut bare = base();
+        bare.as_object_mut().expect("object").remove("generatedAt");
+        bare["riskFree"] = json!({ "returns": [null, 0, 0] });
+        bare["fx"] = json!({ "usdkrw": [1000, null, 1010] });
+        bare["cpi"] = json!({ "months": ["2023-01"], "values": [100] });
+        bare["assets"]["A"]["segments"] =
+            json!([{ "start": "2023-02-01", "end": "2023-02-03", "level": "ACTUAL_ETF" }]);
+        assert!(PreparedDataset::from_value(&bare).is_ok());
+    }
+
+    /// A wrong type in a metadata field is not a reason to refuse numbers that are valid.
+    #[test]
+    fn mistyped_display_metadata_is_accepted() {
+        let mistyped: [(&[&str], serde_json::Value); 11] = [
+            (&["generatedAt"], json!(20231101)),
+            (&["generatedAt"], json!(null)),
+            (&["riskFree", "sourceId"], json!(7)),
+            (&["riskFree", "sourceLabel"], json!({ "a": 1 })),
+            (&["fx", "sourceLabel"], json!(["x"])),
+            (&["cpi", "sourceLabel"], json!(false)),
+            (&["cpi", "seasonallyAdjusted"], json!("yes")),
+            (&["cpi", "seasonallyAdjusted"], json!(null)),
+            (&["assets", "A", "segments", "0", "sourceId"], json!(1)),
+            (&["assets", "A", "segments", "0", "note"], json!(5)),
+            (
+                &["assets", "A", "segments", "0", "staleDays"],
+                json!("many"),
+            ),
+        ];
+        for (path, value) in mistyped {
+            let doc = edit(path, value.clone());
+            let prepared = PreparedDataset::from_value(&doc);
+            assert!(prepared.is_ok(), "{path:?} = {value}: {prepared:?}");
+            let text = serde_json::to_string(&doc).expect("json");
+            assert!(
+                PreparedDataset::from_json_str(&text).is_ok(),
+                "{path:?} = {value}"
+            );
+        }
+    }
+
+    /// What is required stays required: the numbers, the segment level and the segment dates.
+    #[test]
+    fn required_fields_are_still_required() {
+        let required: [&[&str]; 11] = [
+            &["dates"],
+            &["assets"],
+            &["riskFree", "returns"],
+            &["fx", "usdkrw"],
+            &["cpi", "months"],
+            &["cpi", "values"],
+            &["assets", "A", "returns"],
+            &["assets", "A", "distributions"],
+            &["assets", "A", "segments"],
+            &["assets", "A", "segments", "0", "level"],
+            &["assets", "A", "segments", "0", "start"],
+        ];
+        for path in required {
+            assert!(
+                PreparedDataset::from_value(&without(path)).is_err(),
+                "{path:?} is required"
+            );
+        }
+        assert!(PreparedDataset::from_value(&without(&["schemaVersion"])).is_err());
+        assert!(
+            PreparedDataset::from_value(&without(&["assets", "A", "segments", "0", "end"]))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn schema_version_one_point_zero_is_one() {
+        let text = serde_json::to_string(&base())
+            .expect("json")
+            .replace("\"schemaVersion\":1,", "\"schemaVersion\":1.0,");
+        assert!(text.contains("\"schemaVersion\":1.0,"), "{text}");
+        assert!(PreparedDataset::from_json_str(&text).is_ok(), "text form");
+        let value: serde_json::Value = serde_json::from_str(&text).expect("json");
+        assert!(PreparedDataset::from_value(&value).is_ok(), "value form");
+        for other in [
+            json!(2),
+            json!(0),
+            json!(1.5),
+            json!("1"),
+            json!(true),
+            json!(null),
+            json!(-1),
+        ] {
+            let doc = edit(&["schemaVersion"], other.clone());
+            let error = PreparedDataset::from_value(&doc).expect_err("refused");
+            assert!(
+                error.message.contains("지원하지 않는 schemaVersion"),
+                "{other}: {error}"
+            );
+        }
     }
 
     #[test]

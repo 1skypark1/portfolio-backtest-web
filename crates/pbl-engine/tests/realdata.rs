@@ -197,12 +197,14 @@ fn compare_results(rust: &Value, ts: &Value) -> Vec<String> {
     let (Some(rust), Some(ts)) = (rust["results"].as_object(), ts["results"].as_object()) else {
         return vec![String::from("an output file has no `results` object")];
     };
-    for id in rust
-        .keys()
-        .chain(ts.keys().filter(|k| !rust.contains_key(*k)))
-    {
+    // The TypeScript output is a fixed record of the 276 cases it was generated for. Cases added to the matrix later
+    // exist only on the Rust and Python sides (`verify_engine.py --compare` covers them); every case the record has must
+    // still be in the Rust output.
+    for id in ts.keys().filter(|k| !rust.contains_key(*k)) {
+        out.push(format!("{id}: missing from the Rust output"));
+    }
+    for id in rust.keys().filter(|k| ts.contains_key(*k)) {
         let (Some(a), Some(b)) = (rust.get(id), ts.get(id)) else {
-            out.push(format!("{id}: missing from one output"));
             continue;
         };
         if a["status"] != b["status"] {
@@ -292,7 +294,7 @@ fn reconcile_with_ts() -> Check {
     };
     let _ = fs::remove_file(&out);
     let differences = compare_results(&rust, &ts);
-    let count = rust["results"].as_object().map_or(0, serde_json::Map::len);
+    let count = ts["results"].as_object().map_or(0, serde_json::Map::len);
     if differences.is_empty() {
         Check::Pass(format!(
             "{count} reconciliation cases agree with the TypeScript output ({})",

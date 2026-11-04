@@ -1,7 +1,7 @@
 # 돈 회계 불변식 스위트 (M1)
 
 손으로 계산한 정답 없이 **돈 회계 버그를 잡는** 테스트 벡터다. 정답 숫자 대신 결과 안의 항등식, 입력을 바꿨을 때의 대칭성, 단순한 재생 오라클을 쓴다. 손계산 골든은 `vectors/golden/`(다른 세션), Python 독립 계산기 대조는 `scripts/verify_engine.py`가 맡는다.
-M2에서 `crates/pbl-engine`을 새로 쓸 때 같은 파일을 읽어 TS 엔진과 같은 불변식을 확인한다.
+M2의 `crates/pbl-engine`이 같은 파일을 읽어 불변식을 확인한다(러너 `crates/pbl-engine/tests/invariants.rs`). 아래의 TS 러너와 생성기는 M1 시점의 기록이다. TS 엔진은 M2에서 제거했고 `cases.json`은 고정 파일이며 생성기는 git 이력(`e0916e3`까지)에만 있다.
 
 | 파일 | 내용 |
 |---|---|

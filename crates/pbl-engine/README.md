@@ -35,7 +35,7 @@ let compared = compare_backtests(&prepared, &portfolios, &options); // CompareRe
 시계열은 `Vec<f64>`로 두고 `BacktestResult::value()`, `twr()`, `drawdown()`, `daily_returns()`, `weights()`(일자 우선 평면 배열), `cash_weight()`로 슬라이스를 꺼낸다. `crates/pbl-wasm`은 이 슬라이스를 `Float64Array`로 JSON 없이 넘기고, 나머지는 `BacktestResult::meta()`(날짜와 여섯 시계열을 뺀 직렬화)로 JSON에 싣는다. `serde_json::to_value(&outcome)`는 TS 엔진이 내던 모양과 같다(실패·성공 모두 `status`로 구분).
 
 `Portfolio::weights`의 키 순서가 모든 자산별 배열의 순서를 정한다. JSON에서 읽을 때 `OrderedMap`이 순서를 지킨다.
-`BacktestOptions`의 금액·비용 숫자와 `Portfolio::weights`의 값은 JSON `null`을 `NaN`으로 읽는다(`JSON.stringify`가 NaN·무한대를 `null`로 쓰므로, 요청이 파싱 오류가 되지 않고 `invalid_options`·`invalid_weights`로 돌아오게 한다). `PreparedDataset::from_json_str`/`from_value`는 틀린 `schemaVersion`을 필드 누락보다 먼저 알린다.
+`BacktestOptions`의 금액·비용 숫자와 `Portfolio::weights`의 값은 JSON `null`을 `NaN`으로 읽는다(`JSON.stringify`가 NaN·무한대를 `null`로 쓰므로, 요청이 파싱 오류가 되지 않고 `invalid_options`·`invalid_weights`로 돌아오게 한다). `PreparedDataset::from_json_str`/`from_value`는 틀린 `schemaVersion`을 필드 누락보다 먼저 알린다. `schemaVersion`은 숫자 1이면 `1.0`으로 써도 된다. `generatedAt`, `sourceId`, `sourceLabel`, `seasonallyAdjusted`, `note`, `staleDays`는 표시용 메타데이터라 없거나 형식이 달라도 숫자가 유효한 데이터셋을 거절하지 않는다(계약의 필수 필드 목록을 따른다). 세그먼트의 `level`·`start`·`end`는 그대로 필수다.
 `RebalanceRule`의 `period`·`policy`와 옵션의 `data_mode`·`fx_mode`는 문자열이다. 알 수 없는 값이 파싱 오류가 되지 않고 `invalid_rule`·`invalid_options`로 돌아오게 하려는 것이다.
 
 ## 실행
@@ -66,8 +66,8 @@ cargo run --release --locked -p pbl-engine --bin run_cases -- \
 (이 워크트리에서, 2026-11-05)
 
 - 골든 32개: 차이 0(`expectedFailure` 사용 없음). 불변식 31개 × 152건: 위반 0, 관측 최대 오차는 `INV-03` 2.1e-11, `INV-14` 2.4e-12, `INV-24` 2.9e-12, 나머지 1e-13 아래. coverage 하한(적용 케이스 수, 일정 허용일 540, 이탈 판정 291 등)은 `vectors/invariants/README.md`의 수치와 같다.
-- 대조 276건: 실제 데이터셋을 읽기 전용으로 써서 확인했다(원본 체크아웃의 `public/data/dataset.json`). Rust 출력은 TS 출력과 `verify_engine.py --compare`의 필드 규칙에서 차이 0, 파이썬 독립 계산기와도 차이 0. 공식 근거는 원본 체크아웃에서 `check:data`와 함께 다시 만든다.
-- 전체 구간 4종목 한 번(2000-01-03~2026-11-03, 6,750거래일, 분기 리밸런싱 107건, 세금 22%, 월 납입): release 중앙값 1.5ms, debug 7ms. 케이스 276건 전체가 0.4초다.
+- 대조 288건(처음 276건에 메타데이터·`schemaVersion` 변형 12건을 더했다): 실제 데이터셋을 읽기 전용으로 써서 확인했다(원본 체크아웃의 `public/data/dataset.json`). Rust 출력은 파이썬 독립 계산기와 `verify_engine.py --compare`의 필드 규칙에서 차이 0. 고정된 TS 출력은 처음 276건만 갖고 있어 그 276건에서 차이 0이다(`tests/realdata.rs`는 TS 기록에 있는 케이스만 비교한다). 공식 근거는 원본 체크아웃에서 `check:data`와 함께 다시 만든다.
+- 전체 구간 4종목 한 번(2000-01-03~2026-11-03, 6,750거래일, 분기 리밸런싱 107건, 세금 22%, 월 납입): release 중앙값 1.5ms, debug 7ms. 케이스 전체(처음 276건 기준)가 0.4초다.
 
 ## TS consulted for
 
@@ -100,7 +100,7 @@ cargo run --release --locked -p pbl-engine --bin run_cases -- \
 | 해석 확정 1 `real`의 자산별 `contributionUsd` | 자산 손익은 보유 평가액이 물가 때문에 줄어든 몫을 포함한 표시 단위 변화(`h·((1+수익률)·d_t − d_{t−1})`)다. 그래야 항등식 INV-01이 `real`에서도 성립한다. 현금 손익도 같다 |
 | 해석 확정 3 `fxApplied`의 분배 원가 | 분배 `y`는 자산 비율이라 환율로 바꾸지 않는다. 원가·이익은 엔진 단위(원화 기준)로 쌓는다 |
 | §4 이벤트의 `preValue` | 같은 날 납입이 있으면 납입 뒤의 평가액이다(순서 ①②③④) |
-| XIRR의 하한 | 근이 탐색 하한(`l = −2²⁴`)보다 아래이면 −1을 돌려준다. 파이썬 계산기는 그 경우 null이다(실제로 나올 수 없는 값이다) |
+| XIRR의 −1 | 탐색 하한(`l = −2²⁴`)에는 닿을 수 없다. −1은 하한이 아니라 `exp_m1`에서 나온다: 근 `l = ln(1 + 수익률)`이 약 −700보다 아래이면 `1 + 수익률`이 double의 최솟값 아래로 내려가 `exp_m1(l)`이 −1이 된다. Rust, 파이썬 계산기, 옛 TS 엔진이 같은 값을 낸다 |
 
 ## 알려진 한계
 

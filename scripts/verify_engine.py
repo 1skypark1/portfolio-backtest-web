@@ -229,7 +229,9 @@ def dataset_error(dataset: Any) -> str | None:
     """Why the dataset cannot be used, or None. Section 4: every value the arithmetic reads is checked before it runs."""
     if not isinstance(dataset, dict):
         return "not an object"
-    if dataset.get("schemaVersion") != 1:
+    # `=== 1` in the contract: 1.0 is the number 1, but Python's True == 1 is not a version.
+    version = dataset.get("schemaVersion")
+    if isinstance(version, bool) or version != 1:
         return f"schemaVersion {dataset.get('schemaVersion')!r}"
     dates = dataset.get("dates")
     if not isinstance(dates, list) or not dates:
@@ -1149,6 +1151,31 @@ def build_cases() -> list[dict]:
     add("dataset_schema_version", "spy", "s2015", mutations=edit("schemaVersion", value=2))
     add("dataset_segment_stops_early", "spy", "s2015", mutations=edit("assets", "SPY", "segments", 0, "end", value="2005-01-03"))
     add("dataset_segment_unknown_level", "spy", "s2015", mutations=edit("assets", "SPY", "segments", 0, "level", value="GUESS"))
+
+    # Display metadata is optional (section 4, "필수 필드"): a dataset without it, or with it mistyped, still runs, and
+    # `schemaVersion` is the number 1 however it is written. Both implementations must classify each the same way.
+    add("dataset_missing_generated_at", "spy", "s2015", mutations=edit("generatedAt", delete=True))
+    add("dataset_missing_source_label", "spy", "s2015",
+        mutations=edit("riskFree", "sourceLabel", delete=True) + edit("fx", "sourceLabel", delete=True)
+        + edit("cpi", "sourceLabel", delete=True) + edit("assets", "SPY", "segments", 0, "sourceLabel", delete=True))
+    add("dataset_missing_source_id", "spy", "s2015",
+        mutations=edit("riskFree", "sourceId", delete=True) + edit("assets", "SPY", "segments", 0, "sourceId", delete=True))
+    add("dataset_missing_seasonally_adjusted", "spy", "s2015", real=True, mutations=edit("cpi", "seasonallyAdjusted", delete=True))
+    add("dataset_missing_all_metadata", "spy", "s2015", real=True,
+        mutations=edit("generatedAt", delete=True) + edit("riskFree", "sourceId", delete=True) + edit("riskFree", "sourceLabel", delete=True)
+        + edit("fx", "sourceLabel", delete=True) + edit("cpi", "sourceLabel", delete=True) + edit("cpi", "seasonallyAdjusted", delete=True)
+        + edit("assets", "SPY", "segments", 0, "sourceId", delete=True) + edit("assets", "SPY", "segments", 0, "sourceLabel", delete=True))
+    add("dataset_mistyped_metadata", "spy", "s2015", real=True,
+        mutations=edit("generatedAt", value=20231101) + edit("riskFree", "sourceId", value=7) + edit("fx", "sourceLabel", value=["x"])
+        + edit("cpi", "sourceLabel", value=False) + edit("cpi", "seasonallyAdjusted", value="yes")
+        + edit("assets", "SPY", "segments", 0, "sourceLabel", value={"a": 1}) + edit("assets", "SPY", "segments", 0, "note", value=5)
+        + edit("assets", "SPY", "segments", 0, "staleDays", value="many"))
+    add("dataset_schema_version_1_0", "spy", "s2015", mutations=edit("schemaVersion", value=1.0))
+    add("dataset_schema_version_text", "spy", "s2015", mutations=edit("schemaVersion", value="1"))
+    add("dataset_schema_version_true", "spy", "s2015", mutations=edit("schemaVersion", value=True))
+    add("dataset_schema_version_missing", "spy", "s2015", mutations=edit("schemaVersion", delete=True))
+    add("dataset_segment_missing_level", "spy", "s2015", mutations=edit("assets", "SPY", "segments", 0, "level", delete=True))
+    add("dataset_segment_missing_end", "spy", "s2015", mutations=edit("assets", "SPY", "segments", 0, "end", delete=True))
 
     # The other failure classes, one request per class, and requests with two faults to pin the order the checks run in
     # (dataset, options, weights, rule, window, then the data inside it).

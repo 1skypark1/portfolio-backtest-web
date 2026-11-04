@@ -5,6 +5,16 @@
 //! Inputs are deliberately lenient where the contract wants a *reason* instead of a parse error: a data mode, fx mode,
 //! rebalance period or band policy that is not one of the known strings reaches the engine as a string and comes back
 //! as `invalid_options` / `invalid_rule`.
+//!
+//! JSON `null` in a lenient `f64` field (see `lenient_f64` and `lenient_weights`) is read as `NaN`, because
+//! `JSON.stringify` writes `NaN` and `Infinity` as `null`. Every such field must therefore be covered by an
+//! `is_finite` check before its value is used; the option and weight tests in `engine.rs` and the null cases of
+//! `each_malformed_part_is_refused` in `dataset.rs` pin this down. The dataset arrays do not use it: a null there is
+//! `Option::None` and becomes `NaN` only inside `PreparedDataset`, behind the `null_gap` check.
+//!
+//! Display metadata of a dataset (`generatedAt`, `sourceId`, `sourceLabel`, `seasonallyAdjusted`, `note`, `staleDays`)
+//! is optional and lenient: a missing or mistyped value reads as `None` and never fails a numerically valid dataset
+//! (CONTRACT section 4, "필수 필드").
 
 use std::fmt;
 
@@ -110,6 +120,30 @@ fn lenient_weights<'de, D: Deserializer<'de>>(
     ))
 }
 
+/// Optional display metadata: a value of the wrong type reads as `None` instead of failing the whole dataset.
+fn lenient_meta<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let loose = serde_json::Value::deserialize(deserializer)?;
+    Ok(T::deserialize(loose).ok())
+}
+
+/// `schemaVersion` as the contract writes it, `=== 1`: JSON `1` and `1.0` are the same number. Any other number is
+/// kept as given (so the message can name it) and a value that is not a number is a parse error, which
+/// `PreparedDataset` reports as an unsupported schema version first.
+fn schema_version<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
+    let number = f64::deserialize(deserializer)?;
+    if number == 1.0 {
+        Ok(1)
+    } else if number.is_finite() && number >= 0.0 && number.fract() == 0.0 && number < 1.0e15 {
+        Ok(number as u64)
+    } else {
+        Err(serde::de::Error::custom("unsupported schemaVersion"))
+    }
+}
+
 /* ------------------------------------------------------------------ dataset (section 3) */
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -149,11 +183,29 @@ pub struct Segment {
     pub start: String,
     pub end: String,
     pub level: DataLevel,
-    pub source_id: String,
-    pub source_label: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "lenient_meta",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub source_id: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "lenient_meta",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub source_label: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "lenient_meta",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub note: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "lenient_meta",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub stale_days: Option<serde_json::Number>,
 }
 
@@ -189,15 +241,30 @@ pub struct AssetSeries {
 #[serde(rename_all = "camelCase")]
 pub struct RiskFree {
     pub returns: Vec<Option<f64>>,
-    pub source_id: String,
-    pub source_label: String,
+    #[serde(
+        default,
+        deserialize_with = "lenient_meta",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub source_id: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "lenient_meta",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub source_label: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Fx {
     pub usdkrw: Vec<Option<f64>>,
-    pub source_label: String,
+    #[serde(
+        default,
+        deserialize_with = "lenient_meta",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub source_label: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -205,15 +272,31 @@ pub struct Fx {
 pub struct Cpi {
     pub months: Vec<String>,
     pub values: Vec<f64>,
-    pub source_label: String,
-    pub seasonally_adjusted: bool,
+    #[serde(
+        default,
+        deserialize_with = "lenient_meta",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub source_label: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "lenient_meta",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub seasonally_adjusted: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Dataset {
+    #[serde(deserialize_with = "schema_version")]
     pub schema_version: u64,
-    pub generated_at: String,
+    #[serde(
+        default,
+        deserialize_with = "lenient_meta",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub generated_at: Option<String>,
     pub dates: Vec<String>,
     pub assets: OrderedMap<AssetSeries>,
     pub risk_free: RiskFree,

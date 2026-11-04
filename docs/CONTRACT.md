@@ -15,13 +15,16 @@ data/verification/*.json      발행사 공시 수익률·회계연도 분배금
 pipeline/                     Python 패키지(sources/, normalize, proxies, build_frontend, validation)
 scripts/update_data.py        --full | --incremental (기본 incremental), --accept-restatement, --init-baseline(§7)
 scripts/validate_data.py      검증. 실패 시 exit 1
-scripts/verify_engine.py      Python 독립 계산기 ↔ TS 엔진 대조(지표·금액·기간 수익률·상관계수·신뢰도). 대조 입력 `engine_cases.json`의 `mutations`는 데이터셋 사본을 양쪽이 같게 고쳐 잘못된 데이터 거절까지 대조한다
+scripts/verify_engine.py      Python 독립 계산기 ↔ Rust 엔진 대조(`pbl-engine`의 `run_cases`)(지표·금액·기간 수익률·상관계수·신뢰도). 대조 입력 `engine_cases.json`의 `mutations`는 데이터셋 사본을 양쪽이 같게 고쳐 잘못된 데이터 거절까지 대조한다
 public/data/manifest.json, dataset.json  프런트엔드 데이터. 로컬 모드 전용(§6)
-src/engine/                   순수 TS 엔진. DOM/React 의존 금지. M2에서 이 계약을 기준으로 crates/pbl-engine과 pbl-wasm을 새로 작성하고 제거한다
+crates/pbl-engine/            Rust 엔진(계약 §2~§4). DOM·JS 의존 금지. `run_cases` 바이너리는 대조 케이스를 돌려 `data/verification/engine_output_rust.json`을 쓴다
+crates/pbl-wasm/              wasm-bindgen 래퍼. `npm run build:wasm`이 gitignore된 `src/wasm/pkg`를 만든다
+src/engine/types.ts           엔진과 UI가 공유하는 결과 타입(엔진 코드는 없다)
+src/engine-client/            UI와 엔진 사이의 이음새(Worker, `EngineApi`, wasm 어댑터)
 src/                          React 앱
-crates/                       Rust 워크스페이스(최상위 Cargo.toml). 지금은 pbl-core 뼈대뿐이고, 크레이트 배치는 로드맵 "Rust 배치"를 따른다
+crates/                       Rust 워크스페이스(최상위 Cargo.toml). `pbl-core`(뼈대), `pbl-engine`, `pbl-wasm`이 있고, 크레이트 배치는 로드맵 "Rust 배치"를 따른다
 tests/                        pytest
-e2e/                          Playwright(playwright.config.ts의 testDir). 아직 스펙 없음
+e2e/                          Playwright(playwright.config.ts의 testDir). 합성 픽스처로 완료 흐름과 레이아웃 스펙을 돌린다. 입력 지연 실측은 `npm run perf:e2e`
 ```
 
 Python: `.venv` (`/opt/homebrew/bin/python3.12 -m venv .venv`). 의존성은 `requirements.txt`.
@@ -137,7 +140,7 @@ interface OverlapReport { assetId: string; proxyLabel: string; start: string; en
 
 주식 수 기준: 정정 `amount`와 공시 회계연도 합계는 절대 주당 금액이고 Yahoo 값은 항상 오늘의 주식 수 기준이다. 그래서 금액은 기준일(레지스트리 최상위 `sharesAsOf`, 항목별 `sharesAsOf`로 덮어씀. 공시 파일은 최상위 `sharesAsOf`)의 주식 수로 적고, 그 뒤 분할은 원본의 분할 이벤트로 환산한다. 새 분할이 생겨도 레지스트리와 공시 파일을 고칠 필요가 없다.
 
-## 4. 엔진 API (`src/engine/index.ts`)
+## 4. 엔진 API (`crates/pbl-engine`, 타입은 `src/engine/types.ts`)
 
 ```ts
 type RebalanceRule =
@@ -224,7 +227,7 @@ KRW 표시의 `fxMode='none'`은 시작일 환율로 고정한 환산이다(달�
 - `fx.usdkrw`: 길이가 `dates`와 같고 값은 null 또는 양수.
 - `cpi`: `months`와 `values` 길이가 같고, `months`는 겹침 없는 오름차순의 실제 달, `values`는 양의 유한수.
 
-통과한 데이터셋은 불변이다. 엔진은 검사 결과와 형식 변환을 객체별로 캐시하므로 통과한 객체를 재귀적으로 동결한다(`Object.freeze`). 제자리 수정은 조용히 무시되는 대신 `TypeError`를 던진다. 값을 바꾸려면 `structuredClone`한 새 객체를 넘긴다. 검사에서 실패한 객체는 동결하지 않고 다음 호출에서 다시 검사한다.
+통과한 데이터셋은 불변이다. 엔진(Rust `PreparedDataset`)은 검사한 값의 사본을 쥔다. 그래서 페이지는 검사를 통과한 객체를 재귀적으로 동결해(`Object.freeze`, `src/data/datasetCheck.ts`) 제자리 수정이 조용히 무시되는 대신 `TypeError`를 던지게 한다. 값을 바꾸려면 `structuredClone`한 새 객체를 넘긴다. 검사에서 실패한 객체는 동결하지 않는다.
 
 ### 금지
 

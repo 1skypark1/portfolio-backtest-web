@@ -1,11 +1,11 @@
 # 손계산 골든 벡터
 
-언어에 독립적인 엔진 테스트 벡터다. TS 엔진(`src/engine`)이 지금 이 파일들을 통과하고, M2의 Rust 엔진(`crates/pbl-engine`)도 같은 JSON을 읽어 같은 값을 내야 한다. 기준은 [CONTRACT §2·§4](../../docs/CONTRACT.md)다.
+언어에 독립적인 엔진 테스트 벡터다. M2의 Rust 엔진(`crates/pbl-engine`)이 이 파일들을 통과한다. M1 시점에는 TS 엔진이 같은 파일을 통과했고 그 엔진은 M2에서 제거했다. 기준은 [CONTRACT §2·§4](../../docs/CONTRACT.md)다.
 
 - 기대값은 엔진 출력을 복사한 것이 아니다. CONTRACT의 규칙(계산 규칙, 해석 확정 1–11, 지표)에서 따로 유도했다. 모든 값은 Python `fractions.Fraction`으로 정확 산술한 독립 계산기(엔진 코드를 읽지 않고 CONTRACT 문장만으로 작성, 저장소에 넣지 않음)와 손계산 `derivation`의 두 경로로 맞췄다. 계산기의 한계는 아래 "한계"에 적었다.
 - 데이터는 며칠짜리 합성뿐이다. `data/`, `public/data`는 쓰지 않았다.
 - 한 케이스는 한 가지 돈 회계 효과를 격리한다(맨 끝의 `identity_all_flows_combined`만 일부러 겹쳤다).
-- 러너: [`src/engine/__tests__/golden.test.ts`](../../src/engine/__tests__/golden.test.ts). `npx vitest run src/engine/__tests__/golden.test.ts`. 새 케이스는 이 디렉터리에 파일을 하나 더하면 자동으로 돈다.
+- 러너: [`crates/pbl-engine/tests/golden.rs`](../../crates/pbl-engine/tests/golden.rs). `cargo test -p pbl-engine --test golden`. 새 케이스는 이 디렉터리에 파일을 하나 더하면 자동으로 돈다.
 
 ## 파일 형식
 

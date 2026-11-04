@@ -343,6 +343,18 @@ pub fn compute_metrics(input: &MetricsInput, drawdown: &Drawdown) -> Metrics {
     }
 }
 
+/// The Pearson coefficient from a co-moment and the two variance sums. Tiny returns can underflow the product of the
+/// variances to 0 (or a huge one overflow it); a coefficient that cannot be formed is undefined (`None`), never NaN or
+/// infinite.
+fn coefficient(co_moment: f64, variance_a: f64, variance_b: f64) -> Option<f64> {
+    let product = variance_a * variance_b;
+    if !(product > 0.0 && product.is_finite()) {
+        return None;
+    }
+    let value = co_moment / product.sqrt();
+    value.is_finite().then_some(value)
+}
+
 /// Pearson correlation of per-asset monthly returns over the sessions `first + 1 ..= last`. Each asset's day compounds
 /// `(1 + r) * factor` (`factor` carries the FX ratio and the CPI deflation of that day), so correlations are in the
 /// terms the result is shown in. Partial first and last months count as observations.
@@ -392,7 +404,7 @@ pub fn compute_correlation(
             } else if a == b {
                 Some(1.0)
             } else {
-                Some(co_moment(a, b) / (variances[a] * variances[b]).sqrt())
+                coefficient(co_moment(a, b), variances[a], variances[b])
             };
         }
     }
@@ -448,6 +460,31 @@ pub fn compute_reliability(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_coefficient_that_cannot_be_formed_is_none() {
+        // Returns of 1e-160 scale: each variance sum is about 1e-320 (subnormal) and their product underflows to 0.
+        let x = [1.0e-160, -1.0e-160, 2.0e-160, -2.0e-160];
+        let y = [2.0e-160, -1.0e-160, 1.0e-160, -2.0e-160];
+        let co = |a: &[f64], b: &[f64]| -> f64 {
+            let (ma, mb) = (a.iter().sum::<f64>() / 4.0, b.iter().sum::<f64>() / 4.0);
+            a.iter().zip(b).map(|(p, q)| (p - ma) * (q - mb)).sum()
+        };
+        let (vx, vy) = (co(&x, &x), co(&y, &y));
+        assert!(
+            vx > 0.0 && vy > 0.0,
+            "the variances themselves are not zero"
+        );
+        assert_eq!(vx * vy, 0.0, "but their product underflows");
+        assert_eq!(coefficient(co(&x, &y), vx, vy), None);
+        // A product that overflows, and a plain zero variance, are undefined too.
+        assert_eq!(coefficient(1.0, 1.0e200, 1.0e200), None);
+        assert_eq!(coefficient(0.0, 0.0, 1.0), None);
+        assert_eq!(coefficient(f64::NAN, 1.0, 1.0), None);
+        // An ordinary pair still gives its coefficient.
+        let value = coefficient(1.0, 1.0, 4.0).expect("defined");
+        assert!((value - 0.5).abs() < 1e-15, "{value}");
+    }
 
     #[test]
     fn sample_statistics() {

@@ -8,7 +8,7 @@
 - 버그 46개의 치환 목록은 [vectors/invariants/README.md](../vectors/invariants/README.md)의 부록이다. M01–M40은 불변식 세션이, M41–M46은 독립 검토에서 나온 구멍을 확인하려고 넣었다. 지휘 세션이 같은 부록을 스크립트로 다시 적용해 아래 대조·골든·불변식 열을 직접 확인했다.
 - 열의 뜻:
   - **기존 vitest**: 골든·불변식을 뺀 기존 `src/engine` 테스트(불변식 세션이 측정, 실제 데이터 테스트 제외). M41–M46 값은 같은 방법으로 쟀다.
-  - **기존 대조 276건**: `tsx scripts/run_engine_cases.ts`가 낸 TS 결과를 독립 Python 계산기(`scripts/verify_engine.py`) 결과와 비교(`--compare`). 차이가 난 케이스 수.
+  - **기존 대조 276건**: (M2에서 삭제된) `tsx scripts/run_engine_cases.ts`가 낸 TS 결과를 독립 Python 계산기(`scripts/verify_engine.py`) 결과와 비교(`--compare`). 차이가 난 케이스 수.
   - **골든**: `src/engine/__tests__/golden.test.ts`(손계산 벡터 32개).
   - **불변식**: `src/engine/__tests__/invariants.test.ts`(불변식 31개, 괄호는 실패한 번호).
 
