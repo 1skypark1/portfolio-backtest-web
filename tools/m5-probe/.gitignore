@@ -1,0 +1,5 @@
+node_modules/
+# Owner-local files: never commit. The probe writes only value-free summaries to out/.
+out/
+toss-read/config.local.json
+device-check/.state/

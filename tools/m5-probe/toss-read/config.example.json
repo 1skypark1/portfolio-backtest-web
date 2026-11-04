@@ -1,0 +1,7 @@
+{
+  "baseUrl": "",
+  "auth": { "header": "Authorization", "scheme": "Bearer" },
+  "extraHeaders": {},
+  "params": {},
+  "endpoints": []
+}
