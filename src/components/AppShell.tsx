@@ -30,7 +30,13 @@ export function AppShell({ data }: { data: LoadedData }) {
       <div className="app" ref={appRef} data-testid="app">
         <div className="shell">
           <Nav tab={tab} onSelect={setTab} onOpenSettings={() => setSettingsOpen(true)} />
-          <main className="view">{current.locked ? <LockedScreen tab={current} /> : <LabScreen data={data} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />}</main>
+          <main className="view">
+            {/* The lab stays mounted behind a locked tab, so coming back finds the panel, chart and zoom as they were. */}
+            <div className="view__pane" hidden={current.locked}>
+              <LabScreen data={data} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />
+            </div>
+            {current.locked ? <LockedScreen tab={current} /> : null}
+          </main>
         </div>
         <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} data={data} />
       </div>

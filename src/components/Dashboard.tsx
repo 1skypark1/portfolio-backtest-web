@@ -2,7 +2,8 @@
 // the charts sit under "more detail" in the results panel. All of them read one run, so the charts agree.
 // Numbers keep showing while a newer run computes.
 
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
+import { useAppWidth } from './shell/useAppWidth'
 import { useStore } from '../state/store'
 import { useTheme, type ChartTheme } from '../lib/theme'
 import { AnnualChart } from './charts/AnnualChart'
@@ -16,6 +17,9 @@ import type { ChartProps } from './charts/types'
 import { WeightsChart } from './charts/WeightsChart'
 import { useRun } from './RunContext'
 import { seriesColorVar } from '../lib/palette'
+
+/** The display container is 640 wide when this box, which has the page gutters inside it, is about 592. */
+const SIDE_BY_SIDE_PX = 592
 
 /** The one legend of the page: it hides and shows portfolios. Two or more portfolios only. */
 export function SeriesLegend() {
@@ -63,14 +67,21 @@ function useChartProps(theme: ChartTheme, compact: boolean): ChartProps {
 export function DisplayCharts({ kind }: { kind: 'growth' | 'drawdown' }) {
   const { displayTheme } = useTheme()
   const props = useChartProps(displayTheme, true)
+  const host = useRef<HTMLDivElement>(null)
+  // Both charts side by side from a 640px display (shell.css); below that only the chosen one is mounted.
+  const both = useAppWidth(host) >= SIDE_BY_SIDE_PX
   return (
-    <div className="display-charts" data-kind={kind} data-testid="display-charts">
-      <div className="display-charts__cell display-charts__cell--growth">
-        <GrowthChart {...props} />
-      </div>
-      <div className="display-charts__cell display-charts__cell--drawdown">
-        <DrawdownChart {...props} />
-      </div>
+    <div className="display-charts" data-kind={kind} data-testid="display-charts" ref={host}>
+      {both || kind === 'growth' ? (
+        <div className="display-charts__cell display-charts__cell--growth">
+          <GrowthChart {...props} />
+        </div>
+      ) : null}
+      {both || kind === 'drawdown' ? (
+        <div className="display-charts__cell display-charts__cell--drawdown">
+          <DrawdownChart {...props} />
+        </div>
+      ) : null}
     </div>
   )
 }

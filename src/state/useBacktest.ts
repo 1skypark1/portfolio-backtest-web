@@ -18,8 +18,10 @@ export function useBacktest(dataset: Dataset, portfolios: readonly PortfolioDraf
   const inputs = useMemo(() => ({ portfolios, settings }), [portfolios, settings])
   const deferred = useDeferredValue(inputs)
   const run = useMemo(() => runComparison(dataset, deferred.portfolios, deferred.settings), [dataset, deferred])
-  const [lastGood, setLastGood] = useState<ComparisonRun | null>(null)
-  if (run.results.length > 0 && lastGood !== run) setLastGood(run)
+  // The run is kept with the settings it used: a held result is only honest while nothing but the weights has changed.
+  const [last, setLast] = useState<{ run: ComparisonRun; settings: Settings } | null>(null)
+  if (run.results.length > 0 && last?.run !== run) setLast({ run, settings: deferred.settings })
+  const lastGood = last && last.settings === deferred.settings ? last.run : null
   const isStale = deferred !== inputs
   const hold = run.results.length === 0 && lastGood !== null && run.failures.length > 0 && run.failures.every((f) => f.reason === 'invalid_weights')
   return useMemo(() => {

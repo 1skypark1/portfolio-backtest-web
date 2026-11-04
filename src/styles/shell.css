@@ -877,3 +877,7 @@ b {
   background: var(--control);
   border-color: var(--rule-strong);
 }
+
+.view__pane {
+  height: 100%;
+}

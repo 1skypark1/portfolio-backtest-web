@@ -177,3 +177,22 @@ test('a weight sum off 100% keeps the last result on screen, dimmed (INT-03)', a
   await expect(page.getByTestId('display-charts').locator('canvas').first()).toBeVisible()
   expect(await page.getByTestId('kpi-cagr').innerText()).toBe(cagrBefore)
 })
+
+test('a held result is dropped once another setting changes', async ({ page }) => {
+  await open(page)
+  await page.locator('input[data-testid="weight-input"]').first().fill('70')
+  await page.keyboard.press('Tab')
+  await expect(page.getByTestId('reliability-line')).toHaveAttribute('data-held', 'true')
+  await page.locator('.panelbar [data-p="cond"]').click()
+  await page.locator('input[data-testid="monthly-amount"]').fill('100000')
+  await page.keyboard.press('Tab')
+  await expect(page.getByTestId('reliability-line')).not.toHaveAttribute('data-held', 'true')
+})
+
+test('the lab keeps its panel when a locked tab is visited', async ({ page }) => {
+  await open(page)
+  await page.locator('.panelbar [data-p="cond"]').click()
+  await page.getByTestId('tab-home').click()
+  await page.getByTestId('tab-lab').click()
+  await expect(page.locator('.panelbar [data-p="cond"]')).toHaveAttribute('aria-selected', 'true')
+})
