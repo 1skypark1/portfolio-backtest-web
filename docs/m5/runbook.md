@@ -22,7 +22,7 @@ M5는 소유자가 직접 실행하는 마일스톤이다([ROADMAP](../ROADMAP.m
 | **미확인** | 원문을 읽지 못했고 근거가 없다. 추측하지 않고 "소유자가 실측해 `results.md`에 적을 항목"으로 둔다. |
 | 소유자 확인 | 화면 경로나 명령 형식처럼 직접 보고 맞춰야 하는 것. 원문과 다르면 원문이 옳다. |
 
-따라서 각 단계 시작 전에 해당 공식 문서(ROADMAP "출처")를 직접 열어 이 문서와 어긋나지 않는지 본다. 어긋나면 공식 문서를 따르고, 어긋난 내용을 `results.md`의 "문서와 다른 점"에 적는다. `docs/m5/research.md`가 있으면 같은 질문에 대한 별도 조사 결과이니 함께 읽되, 이 런북은 그 내용을 전제하지 않는다.
+따라서 각 단계 시작 전에 해당 공식 문서(ROADMAP "출처")를 직접 열어 이 문서와 어긋나지 않는지 본다. 어긋나면 공식 문서를 따르고, 어긋난 내용을 `results.md`의 "문서와 다른 점"에 적는다. 이 런북은 별도 조사 `docs/m5/research.md`(요약 도구를 거쳐 공개 문서를 읽은 결과)가 확인한 것을 반영한다: 토큰 엔드포인트와 요청 형식, 인증 헤더, 계좌 헤더 `X-Tossinvest-Account`, 설정 > Open API 메뉴 경로, `tailscale serve --bg` 형식. 요약 도구를 거친 내용이라 해당 단계에서 소유자가 원문과 한 번 대조한다. 대조 결과가 다르면 원문이 옳고, 차이를 `results.md`의 "문서와 다른 점"에 적는다.
 
 ### 단계 형식
 
@@ -60,19 +60,20 @@ M5는 소유자가 직접 실행하는 마일스톤이다([ROADMAP](../ROADMAP.m
 
   `v20` 이상이어야 한다(도구의 `engines`). 아니면 정지한다.
 
-  `claude/m5-kit`이 `main`에 병합되기 전이므로 브랜치를 직접 쓴다. 저장소 위치는 소유자 환경에 맞춘다.
+  키트는 실제 데이터가 필요 없다. **원본 체크아웃의 브랜치를 바꾸지 않는다.** 그곳에서 도는 에이전트 세션과 `update_data.py`·`check:data`가 옛 코드로 돌게 된다. 별도 워크트리에서 쓴다. 저장소 위치는 소유자 환경에 맞춘다.
 
   ```bash
   cd <저장소 위치>
-  git fetch origin claude/m5-kit
-  git switch claude/m5-kit
-  ```
-
-  ```bash
-  cd tools/m5-probe
+  git fetch origin
+  git worktree add ../pbl-m5-kit origin/claude/m5-kit
+  cd ../pbl-m5-kit/tools/m5-probe
   npm ci
   npm test
   ```
+
+  `claude/m5-kit`이 `main`에 병합된 뒤에는 워크트리 없이 `main`을 최신으로 받은 체크아웃의 `tools/m5-probe`에서 바로 실행해도 된다(`git worktree add` 줄을 빼고 `cd <저장소 위치>/tools/m5-probe`부터). 워크트리의 `out/`과 `toss-read/config.local.json`은 워크트리 안에 남으므로 정리 단계(10단계)에서 결과를 `results.md`에 옮긴 뒤에 지운다.
+
+  `tools/m5-probe`의 테스트는 루트 `npm run check`에 들어가지 않는다. 이 폴더에서 `npm test`로 따로 돌린다.
 
   zsh(macOS 기본)에서 이 터미널의 명령이 기록에 남는 것을 줄인다. 비밀 값은 이후 단계에서 `read -rs`로만 넣으므로 기록에 남지 않지만, 습관으로 켜 둔다.
 
@@ -80,11 +81,11 @@ M5는 소유자가 직접 실행하는 마일스톤이다([ROADMAP](../ROADMAP.m
   setopt HIST_IGNORE_SPACE
   ```
 
-- **성공 기준:** `npm test`가 실패 0으로 끝난다(작성 시점 31건 통과).
+- **성공 기준:** `npm test`가 실패 0, 건너뜀 0으로 끝난다(작성 시점 42건 통과).
 - **정지 조건:** Node 20 미만, `npm ci` 실패, 테스트 실패. 실패를 고치려고 도구를 직접 고치지 않는다. 출력(비밀 없음)만 에이전트에게 전해 수정을 맡긴다.
 - **기록할 것:** Node 버전, 통과한 테스트 수.
 
-> 이후 모든 `npm run ...` 명령은 `tools/m5-probe/`에서 실행한다.
+> 이후 모든 `npm run ...` 명령은 위 워크트리(또는 병합 후 `main`)의 `tools/m5-probe/`에서 실행한다. `npm run -s`의 `-s`는 npm 배너를 없애 출력만 남긴다(파일로 리다이렉트할 때 필요).
 > 프로브를 실행하는 셸에서는 `set -x`, `NODE_DEBUG`, `env`, `printenv`, `echo $TOSS_...`를 쓰지 않는다. 값이 화면에 찍힌다.
 
 ---
@@ -92,7 +93,7 @@ M5는 소유자가 직접 실행하는 마일스톤이다([ROADMAP](../ROADMAP.m
 ## 1. 토스 Open API 신청과 키 발급
 
 - **할 일:** 토스증권 WTS에서 Open API를 신청하고, 승인되면 키(클라이언트 ID 등)를 발급받는다(ROADMAP "소유자가 직접 할 일").
-- **화면 경로:** **미확인.** 정확한 메뉴 이름과 위치는 [Open API 개요](https://openapi.tossinvest.com/openapi-docs/overview.md)의 신청 절차 설명과 [FAQ](https://openapi.tossinvest.com/openapi-docs/faq.md)를 직접 읽고 따른다. 실제 화면에서 본 경로를 `results.md`에 적는다.
+- **화면 경로:** 개요 문서(`research.md` 1.1)에 따르면 WTS의 **설정 > Open API**에서 `client_id`와 `client_secret`을 발급한다. 자격 조건·심사 절차는 문서에 없다(**미확인**). [Open API 개요](https://openapi.tossinvest.com/openapi-docs/overview.md)와 [FAQ](https://openapi.tossinvest.com/openapi-docs/faq.md)를 직접 읽고, 실제 화면에서 본 경로를 `results.md`에 적는다.
 - **도중에 확인할 것:**
   - 개인 계정으로 신청할 수 있는가, 별도 자격이나 약관 동의가 있는가(ROADMAP "아직 모르는 것": 개인 신청 자격과 승인 절차).
   - 승인에 걸리는 시간.
@@ -109,23 +110,18 @@ M5는 소유자가 직접 실행하는 마일스톤이다([ROADMAP](../ROADMAP.m
 
 - **할 일:** 이 Mac 회선의 공인 IP를 토스 허용 IP로 등록한다. 허용 IP 등록은 필수이고 고정 IP가 필요하다(확인됨).
 - **먼저:** Tailscale 출구 노드를 쓰고 있지 않은지 확인한다. 쓰고 있으면 보이는 IP가 달라진다(확인됨: 이 Mac은 출구 노드를 쓰지 않는다). VPN 앱도 끈다.
-- **명령:** 공인 IP를 확인한다. 이 명령은 제3자 서비스(ipify)에 이 Mac의 IP를 노출한다. 싫으면 공유기 관리 화면의 WAN 주소를 본다.
+- **명령:** 공인 IP를 확인한다. 이 명령은 제3자 서비스(ipify)에 이 Mac의 IP를 노출한다. 싫으면 공유기 관리 화면의 WAN 주소를 본다. 값은 **화면에서 눈으로만** 본다. 붙여넣기, 스크린샷, 파일 저장을 하지 않는다.
 
   ```bash
   curl -4 -s https://api.ipify.org; echo
   ```
 
-  IP 값은 `results.md`에 쓰지 않는다. 나중에 바뀌었는지만 비교하려고 짧은 지문을 남긴다.
-
-  ```bash
-  curl -4 -s https://api.ipify.org | shasum | cut -c1-8
-  ```
-
-- **화면 경로:** 허용 IP 등록 메뉴는 **미확인.** 개요·FAQ의 설명을 따른다.
-- **도중에 확인할 것(전부 미확인):** 등록 가능한 IP 개수, IP 변경 절차와 반영까지 걸리는 시간, 가정용 유동 IP를 받아 주는지, IP 대역(CIDR) 등록이 되는지.
+  **IP 값도, IP의 해시나 짧은 지문도 저장소에 쓰지 않는다.** 키 없는 해시는 IPv4 주소 공간(약 43억 개)을 전부 해시해 보면 원래 IP를 되살릴 수 있어서, 지문을 `results.md`에 적으면 "허용 IP를 저장소에 쓰지 않는다"는 규칙을 우회하게 된다. 나중에 바뀌었는지 보려면 이 IP를 비밀번호 관리자의 항목(메모)에 보관해 두고, 다시 확인할 때 화면의 값과 눈으로 비교한다. `results.md`에는 "같음/다름"만 적는다.
+- **화면 경로:** 개요 문서(`research.md` 1.2)에 따르면 **설정 > Open API** 화면 아래쪽의 **허용 IP 관리**에서 등록하고, 미등록 IP의 호출은 403이다(토큰 발급 요청이 미등록 IP에서 오면 OAuth2 `access_denied`로 거절된다는 문구도 있다). 실제 화면과 다르면 화면을 따르고 `results.md`에 적는다.
+- **도중에 확인할 것(전부 미확인):** 등록 가능한 IP 개수, IP 변경 절차와 반영까지 걸리는 시간(즉시인지), 변경에 본인 인증이 필요한지, 가정용 유동 IP를 받아 주는지, IP 대역(CIDR) 등록이 되는지.
 - **성공 기준:** 등록이 저장되고, 4단계에서 호출이 `403 ip-not-allowed` 없이 통과한다.
-- **정지 조건:** 등록이 거절되거나 고정 IP가 아니라는 이유로 막힌다. 4단계에서 `403 ip-not-allowed`가 나오면 **그 자리에서 정지**한다. 재시도하지 않는다. 등록한 IP와 지금 IP(위 지문)가 같은지만 확인하고 기록한다.
-- **기록할 것:** 등록 개수 한도, 변경 절차·소요 시간, 위 지문(8자), 등록 날짜.
+- **정지 조건:** 등록이 거절되거나 고정 IP가 아니라는 이유로 막힌다. 4단계에서 `403 ip-not-allowed`가 나오면 **그 자리에서 정지**한다. 재시도하지 않는다. 비밀번호 관리자에 보관한 IP와 지금 IP가 같은지만 눈으로 확인하고 "같음/다름"을 기록한다.
+- **기록할 것:** 등록 개수 한도, 변경 절차·소요 시간, 등록 날짜. IP 값과 그 해시·지문은 적지 않는다.
 
 ---
 
@@ -140,15 +136,15 @@ OpenAPI 명세를 소유자가 직접 내려받아, 오프라인으로 후보를
 ```bash
 mkdir -p out
 curl -fsS -o out/openapi.json https://openapi.tossinvest.com/openapi-docs/latest/openapi.json
-npm run toss-read -- from-spec out/openapi.json > out/candidates.json
+npm run -s toss-read -- from-spec out/openapi.json > out/candidates.json
 ```
 
-`out/candidates.json`은 공개 명세에서 뽑은 경로 목록이라 비밀이 없다. 열어서 확인한다.
+`out/candidates.json`은 공개 명세에서 뽑은 경로 목록이라 비밀이 없다(`-s`가 없으면 npm 배너가 첫 줄에 섞여 JSON이 깨진다). 열어서 확인한다.
 
 - `servers`: API 기준 URL 후보. 없으면 개요 문서에서 찾는다(**미확인**).
 - `endpoints`: GET 엔드포인트 중 가드를 통과한 후보. 잔고·보유·시세 계열만 고른다.
-- `excluded`: 주문 등으로 제외된 경로. 제외가 맞는지 눈으로 본다. 필요한 읽기 경로가 이름 때문에 제외되었다면(예: 주문 가능 금액 조회) M5에서는 건너뛰고 `results.md`에 적는다.
-- `pathParams`, `headerHints`: 경로 변수와 필요한 헤더 후보(계좌 식별 헤더 등. 값은 **미확인**).
+- `excluded`: 주문 생성·정정·취소, 인증, 자금 이동 계열의 세그먼트(`cancel`, `modify`, `place`, `oauth2`, `token`, `transfer` 등)가 들어 있어 제외된 경로. 제외가 맞는지 눈으로 본다. 차단은 경로 **세그먼트 단위**라서 `orders`(목록 조회), `buying-power`, `sellable-quantity`, `exchange-rate`는 제외되지 않는다. 필요한 읽기 경로가 제외되었다면 M5에서는 건너뛰고 `results.md`에 적는다.
+- `pathParams`, `headerHints`: 경로 변수와 필요한 헤더 후보. 계좌·주문·자산 계열은 `X-Tossinvest-Account` 헤더(계좌 순번)가 필요하다(없으면 `account-header-required`. `research.md` 1.7). 값은 아래 3-3에서 얻는다.
 
 설정 파일을 만든다. `config.local.json`은 `.gitignore`에 들어 있다.
 
@@ -160,44 +156,84 @@ cp toss-read/config.example.json toss-read/config.local.json
 
 | 필드 | 채울 것 |
 |---|---|
-| `baseUrl` | `servers`나 개요 문서의 https 주소. 호스트가 `tossinvest.com`이거나 그 하위 도메인이 아니면 프로브가 거부한다(토큰을 엉뚱한 곳에 보내지 않기 위해). 실제 API 호스트가 다르면 정지하고 에이전트에게 가드 수정 검토를 맡긴다. |
-| `auth` | 인증 헤더 이름과 스킴. 기본값 `Authorization` + `Bearer`는 **미확인**이다. 개요 문서의 인증 헤더 형식과 다르면 바꾼다. |
-| `extraHeaders` | `{ "헤더이름": "환경변수이름" }`. 계좌 식별 헤더 등이 필요하다고 명세에 있을 때만. |
-| `params` | `{ "경로변수이름": "환경변수이름" }`. 예: 경로에 `{accountId}`가 있으면 `{"accountId": "TOSS_ACCOUNT_ID"}`. 계좌 식별자 같은 값은 출력에 나오지 않는다. |
+| `baseUrl` | `servers`나 개요 문서의 https 주소. 호스트가 `tossinvest.com`이거나 그 하위 도메인이 아니면 프로브가 거부한다(토큰을 엉뚱한 곳에 보내지 않기 위해). 주소에 경로가 있으면 그 경로에도 같은 세그먼트 차단이 적용된다. 실제 API 호스트가 다르면 정지하고 에이전트에게 가드 수정 검토를 맡긴다. |
+| `auth` | 인증 헤더 이름과 스킴. 기본값 `Authorization` + `Bearer`가 개요 문서와 같다(`Authorization: Bearer {access_token}`). 다르면 바꾼다. |
+| `extraHeaders` | `{ "헤더이름": "환경변수이름" }`. 계좌 식별 헤더는 `{ "X-Tossinvest-Account": "TOSS_ACCOUNT_SEQ" }`. 메서드 재정의(`X-HTTP-Method-Override` 등), `Host`, `Authorization`, `Content-*`, `Cookie`, `Accept` 같은 헤더 이름은 프로브가 거부한다. |
+| `params` | `{ "경로변수이름": "환경변수이름" }`. 예: 경로에 `{orderId}`가 있으면 `{"orderId": "TOSS_ORDER_ID"}`. 값은 출력에 나오지 않는다. |
 | `endpoints` | `candidates.json`에서 고른 항목을 복사한다. |
 
 ```bash
-npm run toss-read -- list
-npm run toss-read -- run-all --dry-run
+npm run -s toss-read -- list
+npm run -s toss-read -- run-all --dry-run
 ```
 
 `--dry-run`은 요청을 보내지 않고, 가드를 통과한 경로 목록만 보여 준다.
 
 ### 3-2. 토큰 준비
 
-- **토큰 발급 방식과 요청 형식은 미확인.** 개요 문서의 인증 절차를 직접 읽고 따른다. 발급하는 순간 이전 토큰은 무효가 된다는 점을 다시 확인한다.
-- 요청에 클라이언트 시크릿이 들어간다면 명령행 인자로 넘기지 않는다. 셸 기록과 프로세스 목록에 남는다. 표준입력이나 환경변수로 전달하는 방법을 쓴다.
-- 받은 액세스 토큰은 화면에 출력하지 말고 셸 변수에 바로 담는다. `read -rs`는 입력이 화면과 셸 기록에 남지 않는다. 입력 프롬프트가 뜨면 붙여넣고 Enter를 누른다.
+> **경고: 토큰 발급은 세션당 한 번만 한다. 재발급하면 이전 토큰이 즉시 무효가 된다**(클라이언트당 유효 토큰 1개, 무효가 된 토큰은 `token-revoked`). 나중에 게이트웨이(M6)가 같은 클라이언트의 토큰을 쓰게 되면 그 토큰과 충돌한다. 아래 명령을 두 번 실행하지 않는다. 실패했을 때는 재시도 전에 원인(IP 등록, 입력 오타)부터 본다.
+
+- **발급 방식(개요 문서 기준, 소유자가 원문과 대조):** OAuth2 client credentials. `POST https://openapi.tossinvest.com/oauth2/token`, 본문은 `application/x-www-form-urlencoded`(JSON이 아님)이고 필드는 `grant_type=client_credentials`, `client_id`, `client_secret`이다. 응답 JSON의 `access_token`을 `Authorization: Bearer {access_token}`으로 쓴다. 응답의 만료 시간 필드 이름(`expires_in` 등)은 문서에서 확인하지 못했다(**미확인**). 호스트·경로·필드 이름이 다르면 [개요](https://openapi.tossinvest.com/openapi-docs/overview.md)와 `latest/openapi.json`을 따르고 차이를 `results.md`에 적는다. 토큰 발급 경로는 프로브 가드가 막는 경로(`oauth2`, `token`)라서 프로브로 부르지 않고, 아래 틀로 소유자가 직접 한다.
+- **비밀이 새지 않는 틀.** 시크릿을 `curl -d client_secret=...`처럼 명령행에 쓰면 `ps`에 보이고 셸 기록에 남는다. 응답을 그대로 두면 토큰이 터미널에 찍힌다. 아래는 (1) 시크릿을 `read -rs`로 받고 (2) curl 설정을 **표준입력**으로 넘겨 명령행에 비밀이 없게 하고 (3) 응답을 화면에 내지 않고 `access_token`만 변수에 담고 (4) 끝나면 시크릿 변수를 지운다. 새 터미널 창에서(에이전트가 돌지 않는 창), zsh로 한다.
 
   ```bash
-  read -rs "TOSS_ACCESS_TOKEN?액세스 토큰: "; export TOSS_ACCESS_TOKEN
+  setopt HIST_IGNORE_SPACE
+  read -r  "TOSS_CLIENT_ID?클라이언트 ID: "
+  read -rs "TOSS_CLIENT_SECRET?클라이언트 시크릿: "; echo
   ```
 
-  `params`·`extraHeaders`에서 정한 환경변수도 같은 방식으로 넣는다(변수 이름을 맞춘다).
+  입력에 `"`, `\`, 공백이 있으면 아래 틀이 맞지 않는다. 그런 값이면 정지하고(이스케이프 규칙이 다르다) 원문의 예시를 따른다.
 
   ```bash
-  read -rs "TOSS_ACCOUNT_ID?계좌 식별자: "; export TOSS_ACCOUNT_ID
+  if [[ $TOSS_CLIENT_ID =~ ^[A-Za-z0-9._~+/=:-]+$ && $TOSS_CLIENT_SECRET =~ ^[A-Za-z0-9._~+/=:-]+$ ]]; then
+    TOSS_ACCESS_TOKEN=$(
+      {
+        printf 'data-urlencode = "grant_type=client_credentials"\n'
+        printf 'data-urlencode = "client_id=%s"\n' "$TOSS_CLIENT_ID"
+        printf 'data-urlencode = "client_secret=%s"\n' "$TOSS_CLIENT_SECRET"
+      } | curl -sS --proto '=https' --max-time 20 -K - https://openapi.tossinvest.com/oauth2/token |
+        node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j;try{j=JSON.parse(s)}catch{console.error("response is not JSON");process.exit(1)}if(typeof j.access_token==="string"&&j.access_token){process.stdout.write(j.access_token)}else{const e=typeof j.error==="string"&&/^[a-z_-]{3,40}$/.test(j.error)?j.error:"none";console.error("no access_token; error code: "+e);process.exit(1)}})'
+    )
+  else
+    echo "입력에 예상 밖의 문자가 있다. 중단." >&2
+  fi
+  unset TOSS_CLIENT_ID TOSS_CLIENT_SECRET
+  [[ -n $TOSS_ACCESS_TOKEN ]] && export TOSS_ACCESS_TOKEN && echo "토큰 변수 설정됨(길이 ${#TOSS_ACCESS_TOKEN})"
   ```
 
-- **도중에 확인할 것(미확인):** 토큰 유효 시간, 만료 때 갱신 방식.
+  `printf`는 셸 내장이라 값이 프로세스 목록에 나오지 않고, curl은 설정을 `-K -`(표준입력)로 읽는다. 응답은 `node`가 받아 `access_token`만 표준출력으로 내고 변수에 들어간다. 실패하면 오류 코드(`access_denied` 등 짧은 코드 한 단어)만 화면에 나온다. 응답 본문은 화면에 나오지 않는다. 발급이 `access_denied`이면 2단계의 허용 IP 등록이 안 됐거나 IP가 다른 것이다. **그 자리에서 정지**하고 재시도하지 않는다.
+- 토큰 변수를 쓰는 셸에서는 `echo $TOSS_ACCESS_TOKEN`, `env`, `set -x`를 쓰지 않는다. 같은 터미널 창을 계속 쓰고, 끝나면 창을 닫는다.
+- **도중에 확인할 것(미확인):** 토큰 유효 시간(응답에 만료 필드가 있는지), 만료 때 갱신 방식.
 - **성공 기준:** 다음이 이 형식으로 출력된다. 값은 나오지 않고 `set`/`NOT SET`만 나온다.
 
   ```bash
-  npm run toss-read -- check
+  npm run -s toss-read -- check
   ```
 
-- **정지 조건:** 발급이 실패한다, 발급 응답에서 `403 ip-not-allowed`가 나온다(2단계로 돌아가 멈춤), 토큰을 다른 곳에 이미 쓰고 있다는 사실이 떠오른다(재발급 전에 멈춤).
-- **기록할 것:** 발급 방식(화면 또는 API), 토큰 유효 시간, 만료 때 동작. 토큰 값은 적지 않는다.
+- **정지 조건:** 발급이 실패한다, 발급 응답이 `access_denied`이거나 403이다(2단계로 돌아가 멈춤), 토큰을 다른 곳에 이미 쓰고 있다는 사실이 떠오른다(재발급 전에 멈춤).
+- **기록할 것:** 발급 방식(화면 또는 API), 요청 형식(form/JSON)이 위 설명과 같았는가, 토큰 유효 시간, 만료 때 동작. 토큰 값은 적지 않는다.
+
+### 3-3. 계좌 순번 얻기
+
+계좌·보유·주문 계열 호출은 `X-Tossinvest-Account` 헤더에 **계좌 순번**(`/api/v1/accounts` 응답의 `accountSeq`)이 필요하다. 순번은 작은 정수이고 계좌번호가 아니다. 프로브는 값을 출력하지 않으므로, 이 순번만 보이는 옵트인 `--reveal`을 쓴다.
+
+- `--reveal <필드이름>`은 이름이 `Seq`로 끝나는 필드 하나만 받는다(예: `accountSeq`). 값이 **3자리 이하 정수**일 때만 출력하고, 그 밖의 값(긴 숫자, 문자열, 소수, 음수)과 다른 필드는 가린 채 "N개 가려짐"만 알려 준다. `--save`한 요약에는 값이 들어가지 않는다.
+- 계좌 목록 호출은 계좌 헤더 없이 된다. `config.local.json`에서 `accounts` 계열 엔드포인트 id를 확인한 뒤(`list`):
+
+  ```bash
+  npm run -s toss-read -- call <accounts-엔드포인트-id> --reveal accountSeq
+  ```
+
+  출력의 `revealed accountSeq: 1, 2`처럼 나온 순번 중 쓸 계좌의 것을 고른다. 계좌 목록 그룹은 초당 1회 제한이라(`research.md` 1.7) 연속 호출하지 않는다.
+- 순번을 셸에 넣는다.
+
+  ```bash
+  read -r "TOSS_ACCOUNT_SEQ?계좌 순번: "; export TOSS_ACCOUNT_SEQ
+  ```
+
+  `config.local.json`의 `extraHeaders`가 `{ "X-Tossinvest-Account": "TOSS_ACCOUNT_SEQ" }`이어야 한다.
+- 대안: WTS 화면에서 계좌 순번을 직접 확인할 수 있으면 그 값을 쓴다. 화면 위치는 **미확인**이다. 화면에서 못 찾으면 위 `--reveal` 방법을 쓴다. 계좌번호 전체는 어떤 경우에도 입력하거나 출력하지 않는다.
+- 순번이 설정되지 않은 채 `run-all`을 하면 계좌 헤더가 필요한 엔드포인트는 4xx(`account-header-required`)로 나온다. 순번을 넣은 뒤에 `run-all`을 한다.
 
 ---
 
@@ -207,29 +243,29 @@ npm run toss-read -- run-all --dry-run
 - **명령:**
 
   ```bash
-  npm run toss-read -- run-all --save
+  npm run -s toss-read -- run-all --save
   ```
 
   쿼리가 필요한 엔드포인트(예: 종목 시세)는 `run-all`에서 빠지므로 하나씩 호출한다. 쿼리 이름은 설정에 선언된 것만 받는다.
 
   ```bash
-  npm run toss-read -- call <엔드포인트-id> --query <이름>=<값> --save
+  npm run -s toss-read -- call <엔드포인트-id> --query <이름>=<값> --save
   ```
 
-  `--save`는 `out/`에 **값 없는 요약**(필드 이름, 배열 개수, 문자열 길이)만 저장한다. `out/`은 `.gitignore`에 있다.
+  `--save`는 `out/`에 **값 없는 요약**(필드 이름, 배열 개수, 문자열 길이)만 저장한다. `out/`은 `.gitignore`에 있다. 응답 본문은 1MB까지만 읽는다. 더 큰 응답은 잘려서 JSON으로 읽히지 않고 `non-json(len …)`으로 나온다(종목 전체 목록 같은 큰 응답에서 나올 수 있다. 오류가 아니다).
 
 - **성공 기준:**
   - 잔고를 읽는 호출 하나 이상이 `200 (ok)`이고, 출력의 `shape`에 필드 이름이 보인다. 이것이 M5 완료 조건의 "잔고 조회 성공"이다.
-  - 출력에 금액·토큰·계좌 식별자가 한 글자도 없다. 있으면 그 자체가 결함이니 정지하고 출력을 지운 뒤 에이전트에게 **출력이 아닌 설명**으로 알린다.
+  - 출력에 금액·토큰·계좌 식별자가 한 글자도 없다(3-3의 `--reveal` 한 줄은 예외로, 3자리 이하 순번만 나온다). 있으면 그 자체가 결함이니 정지하고 출력을 지운 뒤 에이전트에게 **출력이 아닌 설명**으로 알린다.
 - **정지 조건(프로브가 자동으로도 멈춘다, 종료 코드 3):**
-  - `403`: 특히 `ip-not-allowed`. 즉시 정지하고 재시도하지 않는다. 2단계의 등록 IP와 지금 IP를 비교한다.
-  - `401`: 토큰이 없거나 만료되었거나 무효다. 자동 재시도 금지. 다른 곳이 같은 클라이언트의 토큰을 재발급했을 수 있다. 재발급은 마지막 수단.
-  - `429`: 기다렸다가 나중에 다시 한다. 얼마나 기다려야 하는지는 **미확인**이니 기록한다.
+  - `403`: 특히 `ip-not-allowed`. 즉시 정지하고 재시도하지 않는다. 비밀번호 관리자에 보관한 등록 IP와 지금 IP를 눈으로 비교한다.
+  - `401`: 토큰이 없거나 만료되었거나 무효다(`token-revoked`이면 다른 곳이 재발급한 것). 자동 재시도 금지. 다른 곳이 같은 클라이언트의 토큰을 재발급했을 수 있다. 재발급은 마지막 수단.
+  - `429`: 기다렸다가 나중에 다시 한다. 429 응답에는 `Retry-After` 헤더가 온다고 문서에 있으나 프로브는 헤더를 출력하지 않으므로 얼마나 기다려야 하는지는 **미확인**이니 기록한다. `run-all`은 호출 사이에 1.1초를 둔다(계좌 그룹이 초당 1회).
   - 리다이렉트, 5xx: 정지.
   - 네트워크 오류(종료 코드 4): 연결을 확인한다. URL은 오류 출력에 나오지 않는다.
 - **기록할 것:**
   - 엔드포인트별 상태 코드와 `shape`의 **필드 이름 목록**(값 없음).
-  - 오류 응답의 `error code`가 어떤 형식으로 오는지(출력의 `error code:` 줄. 오류 형식은 **미확인**이라 "none found"일 수 있다).
+  - 오류 응답의 `error code`가 어떤 형식으로 오는지(출력의 `error code:` 줄. 오류 형식은 **미확인**이라 "none found"일 수 있다). 종목 코드를 키로 쓰는 맵(`{"AAPL": …}`)의 키는 `<key#n>`으로 가려지므로 `shape`에서 키 이름을 못 읽는다.
   - 시세가 실시간인지 지연인지, 응답 시간: **미확인.** 필드 이름과 호출 시각으로 판단할 수 있는 만큼만 적는다.
   - ROADMAP "아직 모르는 것"의 토스 항목 중 읽기만으로 답할 수 있는 것: 대상 ETF가 시세 조회에서 읽히는가(주문 가능 여부는 아님).
   - `clientOrderId`로 주문 조회가 되는지, 매도 대금 재사용 시점, LOC 접수 마감, 미국 확장 시간 주문은 M5에서 **주문 없이는 답할 수 없다.** 공식 문서 문구만 인용해 "문서에서 확인 / 문서에 없음"으로 적고, 실측은 M6·M7로 미룬다.
@@ -240,7 +276,7 @@ npm run toss-read -- run-all --dry-run
 
 - **할 일:** Tailscale을 이 Mac에 설치하고 이 Mac을 tailnet에 넣는다. 외부 접근은 **Serve만** 쓰고 **Funnel은 쓰지 않는다**(확인됨: Serve는 tailnet 전용, Funnel은 공개). 앱 전체를 폰에서 보려는 계획이라 이 설정이 M6의 기반이다.
 - **계정과 요금:** Tailscale 가입은 새 계정이라 소유자가 직접 한다. 결제가 필요하다고 나오면 에이전트에게 맡기지 말고 소유자가 판단한다.
-- **이름 정하기(HTTPS를 켜기 전에):** HTTPS를 켜면 장비 이름과 tailnet 이름이 공개 인증서 로그에 남는다(확인됨). 한번 남으면 지울 수 없다.
+- **이름 정하기(인증서를 발급하기 전에):** 인증서를 발급할 때(`tailscale cert`를 실행하거나 Serve가 인증서를 받을 때) 그 기기의 전체 도메인 이름이 공개 인증서 투명성(CT) 로그에 올라간다(`research.md` 2.3). 인증서를 받지 않은 기기는 나오지 않는다. 한번 올라간 이름은 지울 수 없다.
   - 장비 이름과 tailnet 이름에 이름·성·계좌·증권사·집 주소·직장·실명이 들어가면 안 된다. 예: `host-a`.
   - 이름을 바꾸는 화면 경로와 tailnet 이름을 바꿀 수 있는지: **미확인.** 관리 콘솔의 장비 목록과 DNS 설정을 소유자가 직접 확인한다.
   - 이 단계는 인증서를 발급(HTTPS 켜기, 7단계의 Serve)하기 **전에** 끝낸다.
@@ -291,7 +327,7 @@ npm run toss-read -- run-all --dry-run
 
   출력에 `loopback only`가 나오고 주소가 `127.0.0.1:8787`이어야 한다. 다른 포트가 필요하면 `PORT`를 쓴다. 호스트(바인딩 주소)를 바꾸는 설정은 의도적으로 없다.
 
-  터미널 B에서 Serve를 연다. **아래 형식은 문서를 읽지 못한 상태에서의 기억이다.** `tailscale serve --help`의 현재 형식과 다르면 help를 따른다. 조건은 세 가지다: 대상이 `127.0.0.1`의 HTTP 포트(8787), 백그라운드 유지, tailnet 전용 HTTPS(기본 443).
+  터미널 B에서 Serve를 연다. Tailscale CLI 문서(`research.md` 2.2)에 따르면 `tailscale serve --bg <포트>`가 로컬 서비스를 프록시하고, 프록시 대상은 `http://127.0.0.1`만 지원하며, `--bg`는 재부팅이나 `tailscale down/up` 뒤에도 유지된다. `serve`는 tailnet 안에서만 공유하고 인터넷 공개는 `funnel`이다. CLI 버전에 따라 형식이 다를 수 있으므로 `tailscale serve --help`와 다르면 help를 따르고 차이를 `results.md`에 적는다. 조건은 세 가지다: 대상이 `127.0.0.1`의 HTTP 포트(8787), 백그라운드 유지, tailnet 전용 HTTPS(기본 443). 이 단계에서 Serve가 인증서를 받으므로(5단계 이름 확인이 끝났는지 다시 본다) 장비 이름이 CT 로그에 올라간다.
 
   ```bash
   tailscale serve --bg 8787
@@ -348,7 +384,7 @@ c는 패스키가 iCloud 키체인에 들어 있어 컨텍스트와 무관하게
 
 - **성공 기준(M5 완료 조건):** 홈 화면 앱에서 패스키 등록과 인증이 성공했다(g).
 - **정지 조건:** 홈 화면 앱에서 패스키 프롬프트가 뜨지 않거나 반복 실패한다. 오류 이름과 재현 조건을 기록하고 멈춘다. 푸시(9단계)는 독립이라 계속 해도 된다. 안 되면 ROADMAP의 대체안(Safari 승인 화면)을 쓸지는 소유자와 설계 검토가 정한다. 이 단계에서 우회하지 않는다.
-- **기록할 것:** 위 표의 모든 칸, 하단 "요약 만들기"의 출력(주소·키·식별자 전체가 없으므로 붙여넣어도 되지만 읽어서 확인한다).
+- **기록할 것:** 위 표의 모든 칸, 하단 "요약 만들기"의 출력. 요약은 패스키 ID를 앞 4자만 보이게 가리고, 푸시 구독 주소와 키는 담지 않으며, 검증 오류는 `origin-mismatch` 같은 분류 코드만 담는다. 이름에 `.ts.net` 호스트가 섞여 있으면 `host.<tailnet>.ts.net`으로 바뀌어 나온다. 그래도 "관찰 상황" 라벨은 직접 입력한 문구라서, 붙여넣기 전에 읽어서 장비 이름·tailnet 이름·IP가 없는지 확인한다.
 
 ---
 
@@ -377,7 +413,7 @@ c는 패스키가 iCloud 키체인에 들어 있어 컨텍스트와 무관하게
 - **성공 기준(M5 완료 조건):** 홈 화면 앱 구독 상태에서 푸시를 받았고 배너가 보였다. 문구가 정확히 `검토할 계획이 있습니다`이며 금액이 없다. 알림을 누르면 홈 화면 앱이 열린다.
 - **정지 조건:** 권한 허용 뒤에도 구독이 실패한다. 푸시 서비스가 `403`이나 `410`을 준다(화면에 상태 코드가 나온다). 기록하고 멈춘다. 푸시가 반복해서 오지 않는 상황이 있으면 그 상황을 기록한다. 안정성이 부족하면 M7의 승인 알림 설계에 반영해야 하므로 우회하지 않는다.
 - **기록할 것:** 상황별 성공 횟수/시도 횟수, 서비스 워커 수신 지연의 대략적인 범위, 배너 노출 여부, 알림 탭 동작, 문구 정확성. 하루 뒤 같은 구독으로 한 번 더 보낸 결과(구독이 살아 있는가). 푸시 서비스 오류 코드가 있으면 그 번호.
-- **알아 둘 것:** 푸시 서비스에 보내는 VAPID 제목(subject)은 기본값이 서버 주소(`DEVICE_CHECK_ORIGIN`)이다. 이메일을 쓰려면 `VAPID_SUBJECT`로 지정할 수 있지만 개인 정보가 푸시 서비스에 가므로 기본값을 권한다.
+- **알아 둘 것:** 서버는 푸시 구독 주소를 Apple(`*.push.apple.com`), FCM(`fcm.googleapis.com`), Mozilla(`updates.push.services.mozilla.com`) 호스트에 한해서만 받는다. iPhone 홈 화면 앱의 구독은 `web.push.apple.com` 계열이어야 하며, 다른 호스트라 거절되면 "bad subscription"이 나오니 호스트 부분만 기록한다. 푸시 서비스에 보내는 VAPID 제목(subject)은 기본값이 서버 주소(`DEVICE_CHECK_ORIGIN`)이다. 이메일을 쓰려면 `VAPID_SUBJECT`로 지정할 수 있지만 개인 정보가 푸시 서비스에 가므로 기본값을 권한다.
 
 ---
 
@@ -398,25 +434,34 @@ c는 패스키가 iCloud 키체인에 들어 있어 컨텍스트와 무관하게
      rm -rf device-check/.state out
      ```
 
+     워크트리로 받았다면 `results.md`에 필요한 것을 옮긴 뒤 워크트리를 치운다(원본 체크아웃의 브랜치는 건드리지 않는다).
+
+     ```bash
+     cd <저장소 위치>
+     git worktree remove ../pbl-m5-kit
+     ```
+
+     (`config.local.json`처럼 git이 무시하는 파일만 남았다면 그냥 지워진다. 추적 대상이 아닌 파일 때문에 거부되면 내용을 확인하고 `--force`를 붙인다.)
+
      `data/` 아래 파일은 지우지 않는다(`out/`과 `.state/`는 `data/` 밖이다).
   4. iPhone: 홈 화면의 Device Check 앱을 삭제하고, 이 실험용 패스키를 지운다(설정 앱의 암호 항목에서. 경로는 **소유자 확인**).
   5. 프로브를 쓴 터미널 창을 닫는다(환경변수가 사라진다).
   6. 토큰: 프로브용으로 발급한 토큰은 쓸 곳이 없으니 폐기하거나 그대로 둔다. M6에서 서비스가 쓸 토큰은 그때 새로 발급한다. 이 경우 지금 토큰은 무효가 된다는 점을 기억한다.
-- **가정 회선 IP 안정성(미확인):** 1주일 동안 하루 한 번, 2단계의 지문 명령을 실행해 처음 지문과 같은지 적는다. IP 값은 적지 않는다. 공유기 재부팅, 정전 복구 뒤에도 한 번 본다.
+- **가정 회선 IP 안정성(미확인):** 1주일 동안 하루 한 번 아래 명령으로 IP를 화면에 띄우고, 비밀번호 관리자에 보관한 등록 IP와 눈으로 비교해 "같음/다름"만 적는다. IP 값과 해시·지문은 적지 않는다. 공유기 재부팅, 정전 복구 뒤에도 한 번 본다.
 
   ```bash
-  curl -4 -s https://api.ipify.org | shasum | cut -c1-8
+  curl -4 -s https://api.ipify.org; echo
   ```
 
 - **성공 기준:** Serve·Funnel이 모두 비어 있고, 실험 데이터가 없다.
 - **정지 조건:** 정리 명령이 오류를 낸다 → 오류를 읽고 남은 것을 확인한다. 남은 Serve 항목이 있으면 공개 여부와 상관없이 지운다.
-- **기록할 것:** 정리 완료 날짜, IP 지문이 바뀐 날(있다면), 바뀌었을 때 토스 허용 IP를 다시 등록한 절차와 시간.
+- **기록할 것:** 정리 완료 날짜, IP가 바뀐 날(있다면. 값은 적지 않는다), 바뀌었을 때 토스 허용 IP를 다시 등록한 절차와 시간.
 
 ---
 
 ## 부록 A. `results.md` 양식
 
-아래를 `docs/m5/results.md`로 복사해 채운다. 빈 칸은 빈 채로 두지 말고 "측정 안 함"과 이유를 적는다. 키·토큰·금액·IP·계좌 식별자·실제 장비 이름과 tailnet 이름·푸시 구독 주소는 쓰지 않는다. 장비 이름은 `host-a.<tailnet>.ts.net`처럼 가린다. 값이 아닌 필드 이름, 상태 코드, 횟수, 시간만 쓴다.
+아래를 `docs/m5/results.md`로 복사해 채운다. 빈 칸은 빈 채로 두지 말고 "측정 안 함"과 이유를 적는다. 키·토큰·금액·IP(해시나 지문 포함)·계좌 식별자·실제 장비 이름과 tailnet 이름·푸시 구독 주소는 쓰지 않는다. 장비 이름은 `host-a.<tailnet>.ts.net`처럼 가린다. 값이 아닌 필드 이름, 상태 코드, 횟수, 시간만 쓴다.
 
 ````markdown
 # M5 결과
@@ -449,14 +494,14 @@ c는 패스키가 iCloud 키체인에 들어 있어 컨텍스트와 무관하게
 ### 2. 허용 IP
 - 등록 개수 한도:
 - 변경 절차와 반영 시간:
-- 등록 날짜 / IP 지문(8자):
+- 등록 날짜 / 등록한 IP와 현재 IP가 같은가(같음/다름만. IP 값·해시·지문은 쓰지 않는다):
 - 화면 경로:
 
 ### 3. 프로브 설정
 - 기준 URL의 호스트(도메인 부분만):
 - 인증 헤더 형식이 기본값(`Authorization: Bearer`)과 같았는가:
-- 추가 헤더·경로 변수가 필요했는가(이름만):
-- 토큰 발급 방식 / 유효 시간 / 만료 때 동작:
+- 추가 헤더·경로 변수가 필요했는가(이름만. 계좌 순번 헤더 `X-Tossinvest-Account`가 필요했는가):
+- 토큰 발급 방식 / 요청 형식이 문서 설명(form)과 같았는가 / 유효 시간 / 만료 때 동작:
 - 가드가 이름 때문에 제외한 읽기 경로(필요했던 것):
 
 ### 4. 읽기 호출
@@ -510,7 +555,7 @@ c는 패스키가 iCloud 키체인에 들어 있어 컨텍스트와 무관하게
 
 ### 10. 정리와 IP 안정성
 - 정리 완료일:
-- 일별 IP 지문 비교(같음/다름), 바뀐 날:
+- 일별 IP 비교(같음/다름. 값은 쓰지 않는다), 바뀐 날:
 
 ## 아직 모르는 것의 답
 
@@ -550,20 +595,22 @@ c는 패스키가 iCloud 키체인에 들어 있어 컨텍스트와 무관하게
 | `from-spec <파일>` | 내려받은 OpenAPI 파일에서 허용 후보를 뽑는다 | 없음 |
 | `check` | 설정과 환경변수 설정 여부를 본다(`set`/`NOT SET`만 출력) | 없음 |
 | `list` | 허용 목록을 보여 준다 | 없음 |
-| `call <id> [--query 이름=값] [--save] [--dry-run]` | 허용 엔드포인트 하나를 GET으로 호출 | GET 1회 |
-| `run-all [--save] [--dry-run]` | 쿼리가 필요 없는 허용 엔드포인트를 순서대로 호출 | GET 여러 회, 호출 사이 0.5초 |
+| `call <id> [--query 이름=값] [--save] [--dry-run] [--reveal accountSeq]` | 허용 엔드포인트 하나를 GET으로 호출 | GET 1회 |
+| `run-all [--save] [--dry-run] [--reveal accountSeq]` | 쿼리가 필요 없는 허용 엔드포인트를 순서대로 호출 | GET 여러 회, 호출 사이 1.1초 |
 
-실행은 `npm run toss-read -- <명령>`이다. 종료 코드: 0 성공, 2 설정·사용법 오류, 3 정지(401·403·429·리다이렉트·5xx 또는 비정상 4xx), 4 네트워크 오류.
+실행은 `npm run -s toss-read -- <명령>`이다. 종료 코드: 0 성공, 2 설정·사용법 오류, 3 정지(401·403·429·리다이렉트·5xx 또는 비정상 4xx), 4 네트워크 오류.
 
 코드로 강제하는 것(전부 `test/toss-read.test.mjs`에 테스트가 있다):
 
 - GET이 아닌 메서드는 가드가 던진다. `fetch`를 부르는 곳은 `http.mjs` 한 곳이고, 그 앞에 가드가 있다(소스 점검 테스트).
 - 허용 목록에 없는 경로, 경로 이탈(`..`, `//`, `%`, `?`), 선언되지 않은 쿼리는 거부한다.
-- 경로나 ID나 쿼리 이름에 `order`, `trade`, `cancel`, `exchange`, `transfer`, `withdraw`, `token`, `auth`, `key` 등이 들어 있으면 허용 목록에 넣을 수 없다. 읽기 전용이라도 주문 조회 경로는 M5에서 쓰지 않는다.
+- 경로 **세그먼트 단위**로 쓰기·인증·자금 이동 단어를 차단한다(대소문자 무시, `-`·`_`·camelCase로 나눈 단어 기준): `oauth2`, `token`, `auth`, `login`, `key`, `secret`, `place`, `create`, `new`, `submit`, `cancel`, `modify`, `amend`, `replace`, `buy`, `sell`, `trade`, `exchange`(바로 뒤에 `rate`가 오면 제외), `transfer`, `withdraw`, `deposit`, `payment` 등과 단수 `order`. 그래서 `orders`(복수, 목록 조회), `buying-power`, `sellable-quantity`, `exchange-rate`는 허용된다. 어차피 메서드가 GET으로 고정이라 `orders`로 주문이 만들어지지는 않는다. 같은 검사가 엔드포인트 id(단수 `order`는 제외)·쿼리 이름·`baseUrl`의 경로에도 적용된다.
+- `extraHeaders`와 `auth.header`로 `X-HTTP-Method-Override`류, `Host`, `Authorization`(자격 증명 헤더 자체는 예외), `Content-*`, `Cookie`, `Accept`, `X-Forwarded-*` 등을 덮어쓸 수 없다(설정 로드와 전송 직전 두 번 검사).
 - 토큰은 `tossinvest.com`(또는 하위 도메인)의 https 주소에만 보낸다. 리다이렉트는 따라가지 않는다.
 - 401·403·429·리다이렉트·5xx는 재시도 없이 멈추고, `run-all`은 남은 엔드포인트를 호출하지 않는다.
 - 자격 증명은 옵션으로 받지 않는다(`--token` 등은 거부). 토큰은 `TOSS_ACCESS_TOKEN`에서만 읽는다.
-- 출력·오류·저장 파일에서 토큰과 설정된 환경변수 값은 `[REDACTED]`로 바뀐다. 응답은 필드 이름·개수·문자열 길이·JSON 타입만 남기고 금액·텍스트·식별자는 복사하지 않는다. 계정 번호처럼 보이는 키 이름은 `<key#n>`으로 가린다.
+- 출력·오류·저장 파일에서 토큰과 설정된 환경변수 값은 `[REDACTED]`로 바뀐다. 응답은 필드 이름·개수·문자열 길이·JSON 타입만 남기고 금액·텍스트·식별자는 복사하지 않는다. 계정 번호처럼 보이는 키 이름과 종목 코드처럼 보이는 키(대문자 1~8자·숫자 조합, 예: `AAPL`, `QLD`)는 `<key#n>`으로 가린다. 유일한 값 출력은 `--reveal`이다: 이름이 `Seq`로 끝나는 필드 하나(`accountSeq`)에서 3자리 이하 정수만 보여 주고 나머지는 개수만 알린다(`--save`한 요약에는 넣지 않는다).
+- 응답 본문은 1MB까지만 읽는다. 더 크면 `non-json(len …)`으로 보고한다.
 - 오류에서는 상태 코드와 `code`/`error` 계열 필드의 짧은 코드 문자열만 보여 주고 메시지 본문은 보여 주지 않는다. 네트워크 오류에는 URL이 나오지 않는다.
 
 한계: 필드 이름이 민감한 정보일 가능성(드묾)은 막지 못한다. `--save`한 요약도 붙이기 전에 읽는다. 응답 오류 형식과 필드 이름은 **미확인**이라 코드가 추정한 `code`·`error`·`errorCode`·`type` 키를 못 찾을 수 있다.
@@ -579,7 +626,7 @@ c는 패스키가 iCloud 키체인에 들어 있어 컨텍스트와 무관하게
 
 M6의 실제 서버는 Rust이므로 이 의존성은 M6로 이어지지 않는다. 여기서 얻는 것은 **iOS에서 패스키와 푸시가 동작하는지**라는 사실이다.
 
-테스트(`npm test`)는 소프트웨어 인증기로 패스키 등록·인증 전체를 검증하고, 푸시 페이로드가 고정 문구뿐이며 금액이 들어갈 수 없는지, 127.0.0.1 외에는 바인딩하지 않는지, 외부 출처 쓰기가 거부되는지를 본다. 또 헤드리스 Chromium과 가상 인증기로 실제 페이지(`app.js`)의 패스키 등록·인증·세션 확인이 통과하는 것을 작성 시점에 한 번 확인했다(이 확인은 저장소 테스트에 포함되지 않는다). iOS에서의 동작은 코드로 검증할 수 없어 측정으로 남겼다.
+테스트(`npm test`, 이 폴더에서 따로 돌린다)는 소프트웨어 인증기로 패스키 등록·인증 전체를 검증하고, 푸시 페이로드가 고정 문구뿐이며 금액이 들어갈 수 없는지, 127.0.0.1 외에는 바인딩하지 않는지, 외부 출처 쓰기가 거부되는지를 본다. 또 헤드리스 Chromium과 가상 인증기로 실제 페이지(`app.js`)의 패스키 등록·인증·세션 확인이 통과하는 것을 작성 시점에 한 번 확인했다(이 확인은 저장소 테스트에 포함되지 않는다). iOS에서의 동작은 코드로 검증할 수 없어 측정으로 남겼다.
 
 ## 부록 D. 미확인 목록
 
@@ -587,16 +634,15 @@ M6의 실제 서버는 Rust이므로 이 의존성은 M6로 이어지지 않는�
 
 **토스 Open API**
 - 신청 화면 경로, 개인 신청 자격과 승인 절차, 승인 시간
-- 허용 IP 등록 화면 경로, 개수 한도, 변경 절차, 반영 시간, CIDR 가능 여부
-- 토큰 발급 방식(화면/API), 요청 형식, 유효 시간, 갱신
-- 인증 헤더 형식(기본값 `Authorization: Bearer`는 가정), 계좌 식별 헤더 필요 여부
+- 허용 IP 등록 화면 경로의 실제 모습(설정 > Open API > 허용 IP 관리로 문서에 있음), 개수 한도, 변경 절차, 반영 시간, CIDR 가능 여부
+- 토큰 유효 시간과 갱신(발급 방식·요청 형식·인증 헤더 `Bearer`·계좌 헤더 `X-Tossinvest-Account`는 개요 문서 요약으로 확인했고, 소유자가 원문과 대조한다)
 - API 기준 URL, 읽기 엔드포인트 목록과 응답 필드, 오류 응답 형식, 속도 제한
 - 모의 환경 유무
 - 시세가 실시간인지 지연인지
 - `clientOrderId`로 주문 조회, 매도 대금 재사용 시점, LOC 접수 마감, 미국 확장 시간 주문, 대상 ETF의 거래 가능 여부(주문 없이는 실측 불가. 문서 문구만 인용)
 
 **Tailscale**
-- Mac 설치판과 CLI 위치, `tailscale serve` 현재 형식, 정리·해제 명령, `tailscale funnel status` 존재 여부
+- Mac 설치판과 CLI 위치, 설치된 버전에서의 `tailscale serve` 형식(문서는 `--bg <포트>`), 정리·해제 명령, `tailscale funnel status` 존재 여부
 - MagicDNS와 HTTPS를 켜는 화면 경로, 장비·tailnet 이름 변경 방법
 - 개인 요금제에 Serve와 HTTPS가 포함되는지
 - Serve가 백엔드에 전달하는 Host 헤더(`device-check`는 이 값이 `DEVICE_CHECK_ORIGIN`의 호스트와 같다고 가정하고 아니면 421을 낸다)
