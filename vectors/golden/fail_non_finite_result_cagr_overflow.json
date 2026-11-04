@@ -1,28 +1,35 @@
 {
   "id": "fail_non_finite_result_cagr_overflow",
-  "description": "1일 +900%의 CAGR은 10^365.25가 되어 double로 표현되지 않으므로 non_finite_result(§4).",
+  "description": "달력일 2일에 twrEnd 48.85의 CAGR은 48.85^(365.25/2) ≈ 10^308.43이 되어 double로 표현되지 않으므로 non_finite_result(§4). 일간수익률이 2개라 변동성·Sharpe가 유한하고, MWR(지수 365/2)은 ≈ 10^308.22로 아슬아슬하게 표현되어 CAGR 넘침이 유일한 실패 원인이다.",
   "tags": ["metrics", "failure"],
-  "derivation": ["거래일 2일(달력일 1일)에 A +900%: twrEnd = 10, CAGR = 10^(365.25/1) − 1 ≈ 1e365로 double 범위(≈1.8e308)를 넘는다. 부분 결과 대신 non_finite_result로 실패한다."],
+  "derivation": [
+    "거래일 3일(02-01, 02-02, 02-03), A의 수익률 [null, +4785%(47.85), 0%]. 일간수익률은 [47.85, 0] 두 개다(시작일은 수익률 없음).",
+    "twrEnd = (1+47.85)·(1+0) = 48.85. 달력일 = 02-01 → 02-03 = 2일. CAGR = 48.85^(365.25/2) − 1 = 48.85^182.625 − 1. log10(48.85) ≈ 1.688854이므로 48.85^182.625 ≈ 10^308.429이다. double 최댓값은 ≈ 1.797e308 = 10^308.2547이므로 넘쳐서 Infinity다.",
+    "같은 값으로 MWR(납입 없음, 실제일수/365) = 48.85^(365/2) − 1 = 48.85^182.5 − 1 ≈ 10^308.218 ≈ 1.65e308이다. 최댓값 10^308.2547보다 작아 표현된다. 그래서 MWR은 null도 Infinity도 아닌 유한수이고 CAGR만 넘친다. (twrEnd 10은 10^182.625 ≈ 4.2e182라 넘치지 않고, 달력일 2일에서 CAGR만 넘치려면 twrEnd가 ≈48.8~48.9 구간에 있어야 한다. 이 구간을 일부러 골랐다.)",
+    "일간수익률이 2개이므로 변동성 = std([47.85, 0])·√252 = (47.85/√2)·√252 ≈ 537.1은 유한하고 Sharpe(rf 0)도 정의된다. 이전의 거래일 2일 케이스는 수익률이 1개라 이 값들이 정의되지 않아 CAGR 넘침만 격리하지 못했다.",
+    "MDD = 0(지수 1 → 48.85 → 48.85), 하방 편차 0이므로 Calmar·Sortino는 정의되지 않아 null이다(§4: 통계량의 null은 실패가 아니다).",
+    "그러므로 유한하지 않은 값은 CAGR뿐이다. 부분 결과 대신 non_finite_result로 실패한다."
+  ],
   "dataset": {
     "schemaVersion": 1,
     "generatedAt": "golden-vector",
-    "dates": ["2023-02-01", "2023-02-02"],
+    "dates": ["2023-02-01", "2023-02-02", "2023-02-03"],
     "assets": {
       "A": {
-        "returns": [null, 9.0],
+        "returns": [null, 47.85, 0.0],
         "distributions": {"i": [], "y": []},
-        "segments": [{"start": "2023-02-01", "end": "2023-02-02", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "segments": [{"start": "2023-02-01", "end": "2023-02-03", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
         "actualFrom": "2023-02-01"
       }
     },
-    "riskFree": {"returns": [null, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
-    "fx": {"usdkrw": [1000, 1000], "sourceLabel": "fx"},
+    "riskFree": {"returns": [null, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000], "sourceLabel": "fx"},
     "cpi": {"months": ["2023-02"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
   },
   "portfolio": {"id": "p", "name": "p", "weights": {"A": 100}},
   "options": {
     "start": "2023-02-01",
-    "end": "2023-02-02",
+    "end": "2023-02-03",
     "dataMode": "extended",
     "initialUsd": 1000,
     "monthlyContributionUsd": 0,

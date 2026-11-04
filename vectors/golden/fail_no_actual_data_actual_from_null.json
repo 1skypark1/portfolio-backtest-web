@@ -2,7 +2,7 @@
   "id": "fail_no_actual_data_actual_from_null",
   "description": "actualOnly에서 actualFrom이 null인 자산(실제 이력이 없음)은 no_actual_data.",
   "tags": ["mode", "failure"],
-  "derivation": ["A.actualFrom = null이면 종료일까지 실제 수익률이 없다. dataMode = actualOnly에서는 이 포트폴리오를 no_actual_data로 거절한다(단일 실행도 같다)."],
+  "derivation": ["A.actualFrom = null이면 종료일까지 실제 수익률이 없다(§2: 전 구간이 대체 수익률이므로 세그먼트 등급도 SYNTHETIC이다). dataMode = actualOnly에서는 이 포트폴리오를 no_actual_data로 거절한다(단일 실행도 같다)."],
   "dataset": {
     "schemaVersion": 1,
     "generatedAt": "golden-vector",
@@ -11,7 +11,7 @@
       "A": {
         "returns": [null, 0.01, 0.01],
         "distributions": {"i": [], "y": []},
-        "segments": [{"start": "2023-02-01", "end": "2023-02-03", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "segments": [{"start": "2023-02-01", "end": "2023-02-03", "level": "SYNTHETIC", "sourceId": "golden:A", "sourceLabel": "A"}],
         "actualFrom": null
       }
     },
