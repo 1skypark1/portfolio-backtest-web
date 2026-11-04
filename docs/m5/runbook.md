@@ -14,15 +14,17 @@ M5는 소유자가 직접 실행하는 마일스톤이다([ROADMAP](../ROADMAP.m
 
 ### 이 문서의 근거 수준
 
-작성 세션의 네트워크 정책이 `openapi.tossinvest.com`과 `tailscale.com`을 막아, 토스 Open API 문서와 Tailscale 문서를 **원문으로 읽지 못했다**(DNS 해석 실패와 프록시 403). 그래서 다음처럼 구분한다.
+이 문서의 첫 작성 세션은 네트워크 정책이 `openapi.tossinvest.com`과 `tailscale.com`을 막아, 토스 Open API 문서와 Tailscale 문서를 **원문으로 읽지 못했다**(DNS 해석 실패와 프록시 403). 이후 별도 조사(`docs/m5/research.md`)와, 아래 표의 "개요 요약" 항목을 위한 구현 세션의 조회가 일부를 요약 도구로 확인했다. 그래서 다음처럼 구분한다.
 
 | 표기 | 뜻 |
 |---|---|
 | (확인됨) | 저장소 ROADMAP의 조사 기록이 근거다. 이 세션에서 원문을 다시 대조하지는 못했다. |
+| (research) | `docs/m5/research.md`가 요약 도구를 거쳐 공개 문서에서 확인한 것: WTS 설정 > Open API 메뉴와 허용 IP 관리, `POST /oauth2/token`(OAuth2 client credentials, Bearer), 계좌 헤더 `X-Tossinvest-Account`, `tailscale serve --bg <포트>` 형식과 127.0.0.1 대상. 요약 도구를 거쳤으므로 해당 단계에서 원문과 한 번 대조한다. |
+| (개요 요약) | 2026-11-04 구현 세션이 토스 개요 문서(`overview.md`)를 요약 도구로 조회해 얻은, **`research.md`에는 없는** 내용: 토큰 요청 본문이 `application/x-www-form-urlencoded`이고 필드가 `grant_type=client_credentials`·`client_id`·`client_secret`이라는 것, 응답의 `access_token` 필드, 토큰 호스트가 `openapi.tossinvest.com`이라는 서술, 미등록 IP의 토큰 발급이 OAuth2 `access_denied`로 거절된다는 문구, 무효가 된 토큰이 `token-revoked`를 낸다는 문구. **소유자의 원문 대조가 필수**이고, 확정값으로 쓰지 않는다. |
 | **미확인** | 원문을 읽지 못했고 근거가 없다. 추측하지 않고 "소유자가 실측해 `results.md`에 적을 항목"으로 둔다. |
 | 소유자 확인 | 화면 경로나 명령 형식처럼 직접 보고 맞춰야 하는 것. 원문과 다르면 원문이 옳다. |
 
-따라서 각 단계 시작 전에 해당 공식 문서(ROADMAP "출처")를 직접 열어 이 문서와 어긋나지 않는지 본다. 어긋나면 공식 문서를 따르고, 어긋난 내용을 `results.md`의 "문서와 다른 점"에 적는다. 이 런북은 별도 조사 `docs/m5/research.md`(요약 도구를 거쳐 공개 문서를 읽은 결과)가 확인한 것을 반영한다: 토큰 엔드포인트와 요청 형식, 인증 헤더, 계좌 헤더 `X-Tossinvest-Account`, 설정 > Open API 메뉴 경로, `tailscale serve --bg` 형식. 요약 도구를 거친 내용이라 해당 단계에서 소유자가 원문과 한 번 대조한다. 대조 결과가 다르면 원문이 옳고, 차이를 `results.md`의 "문서와 다른 점"에 적는다.
+따라서 각 단계 시작 전에 해당 공식 문서(ROADMAP "출처")를 직접 열어 이 문서와 어긋나지 않는지 본다. 어긋나면 공식 문서를 따르고, 어긋난 내용을 `results.md`의 "문서와 다른 점"에 적는다. (research)·(개요 요약) 표기는 요약 도구를 거친 내용이라 해당 단계에서 소유자가 원문과 한 번 대조한다. 대조 결과가 다르면 원문이 옳다.
 
 ### 단계 형식
 
@@ -71,7 +73,7 @@ M5는 소유자가 직접 실행하는 마일스톤이다([ROADMAP](../ROADMAP.m
   npm test
   ```
 
-  `claude/m5-kit`이 `main`에 병합된 뒤에는 워크트리 없이 `main`을 최신으로 받은 체크아웃의 `tools/m5-probe`에서 바로 실행해도 된다(`git worktree add` 줄을 빼고 `cd <저장소 위치>/tools/m5-probe`부터). 워크트리의 `out/`과 `toss-read/config.local.json`은 워크트리 안에 남으므로 정리 단계(10단계)에서 결과를 `results.md`에 옮긴 뒤에 지운다.
+  `claude/m5-kit`이 `main`에 병합된 뒤에는 워크트리 없이 `main`을 최신으로 받은 체크아웃의 `tools/m5-probe`에서 바로 실행해도 된다(`git worktree add` 줄을 빼고 `cd <저장소 위치>/tools/m5-probe`부터). 워크트리의 `out/`과 `toss-read/config.local.json`은 워크트리 안에 남는다. **`results.md`는 워크트리 안이 아니라 원본 체크아웃의 `docs/m5/results.md`(또는 별도 `claude/*` 브랜치)에 쓴다.** 워크트리를 치울 때 안에 둔 기록이 사라지지 않게 하기 위해서다.
 
   `tools/m5-probe`의 테스트는 루트 `npm run check`에 들어가지 않는다. 이 폴더에서 `npm test`로 따로 돌린다.
 
@@ -117,7 +119,7 @@ M5는 소유자가 직접 실행하는 마일스톤이다([ROADMAP](../ROADMAP.m
   ```
 
   **IP 값도, IP의 해시나 짧은 지문도 저장소에 쓰지 않는다.** 키 없는 해시는 IPv4 주소 공간(약 43억 개)을 전부 해시해 보면 원래 IP를 되살릴 수 있어서, 지문을 `results.md`에 적으면 "허용 IP를 저장소에 쓰지 않는다"는 규칙을 우회하게 된다. 나중에 바뀌었는지 보려면 이 IP를 비밀번호 관리자의 항목(메모)에 보관해 두고, 다시 확인할 때 화면의 값과 눈으로 비교한다. `results.md`에는 "같음/다름"만 적는다.
-- **화면 경로:** 개요 문서(`research.md` 1.2)에 따르면 **설정 > Open API** 화면 아래쪽의 **허용 IP 관리**에서 등록하고, 미등록 IP의 호출은 403이다(토큰 발급 요청이 미등록 IP에서 오면 OAuth2 `access_denied`로 거절된다는 문구도 있다). 실제 화면과 다르면 화면을 따르고 `results.md`에 적는다.
+- **화면 경로:** 개요 문서(`research.md` 1.2)에 따르면 **설정 > Open API** 화면 아래쪽의 **허용 IP 관리**에서 등록하고, 미등록 IP의 호출은 403이다(토큰 발급 요청이 미등록 IP에서 오면 OAuth2 `access_denied`로 거절된다는 문구도 있다. **개요 요약**: `research.md`에 없으니 원문 대조). 실제 화면과 다르면 화면을 따르고 `results.md`에 적는다.
 - **도중에 확인할 것(전부 미확인):** 등록 가능한 IP 개수, IP 변경 절차와 반영까지 걸리는 시간(즉시인지), 변경에 본인 인증이 필요한지, 가정용 유동 IP를 받아 주는지, IP 대역(CIDR) 등록이 되는지.
 - **성공 기준:** 등록이 저장되고, 4단계에서 호출이 `403 ip-not-allowed` 없이 통과한다.
 - **정지 조건:** 등록이 거절되거나 고정 IP가 아니라는 이유로 막힌다. 4단계에서 `403 ip-not-allowed`가 나오면 **그 자리에서 정지**한다. 재시도하지 않는다. 비밀번호 관리자에 보관한 IP와 지금 IP가 같은지만 눈으로 확인하고 "같음/다름"을 기록한다.
@@ -171,38 +173,45 @@ npm run -s toss-read -- run-all --dry-run
 
 ### 3-2. 토큰 준비
 
-> **경고: 토큰 발급은 세션당 한 번만 한다. 재발급하면 이전 토큰이 즉시 무효가 된다**(클라이언트당 유효 토큰 1개, 무효가 된 토큰은 `token-revoked`). 나중에 게이트웨이(M6)가 같은 클라이언트의 토큰을 쓰게 되면 그 토큰과 충돌한다. 아래 명령을 두 번 실행하지 않는다. 실패했을 때는 재시도 전에 원인(IP 등록, 입력 오타)부터 본다.
+> **경고: 토큰 발급은 세션당 한 번만 한다. 재발급하면 이전 토큰이 즉시 무효가 된다**(클라이언트당 유효 토큰 1개. ROADMAP 확인됨). 나중에 게이트웨이(M6)가 같은 클라이언트의 토큰을 쓰게 되면 그 토큰과 충돌한다. 아래 명령을 두 번 실행하지 않는다. 실패했을 때는 재시도 전에 원인(IP 등록, 입력 오타)부터 본다.
 
-- **발급 방식(개요 문서 기준, 소유자가 원문과 대조):** OAuth2 client credentials. `POST https://openapi.tossinvest.com/oauth2/token`, 본문은 `application/x-www-form-urlencoded`(JSON이 아님)이고 필드는 `grant_type=client_credentials`, `client_id`, `client_secret`이다. 응답 JSON의 `access_token`을 `Authorization: Bearer {access_token}`으로 쓴다. 응답의 만료 시간 필드 이름(`expires_in` 등)은 문서에서 확인하지 못했다(**미확인**). 호스트·경로·필드 이름이 다르면 [개요](https://openapi.tossinvest.com/openapi-docs/overview.md)와 `latest/openapi.json`을 따르고 차이를 `results.md`에 적는다. 토큰 발급 경로는 프로브 가드가 막는 경로(`oauth2`, `token`)라서 프로브로 부르지 않고, 아래 틀로 소유자가 직접 한다.
-- **비밀이 새지 않는 틀.** 시크릿을 `curl -d client_secret=...`처럼 명령행에 쓰면 `ps`에 보이고 셸 기록에 남는다. 응답을 그대로 두면 토큰이 터미널에 찍힌다. 아래는 (1) 시크릿을 `read -rs`로 받고 (2) curl 설정을 **표준입력**으로 넘겨 명령행에 비밀이 없게 하고 (3) 응답을 화면에 내지 않고 `access_token`만 변수에 담고 (4) 끝나면 시크릿 변수를 지운다. 새 터미널 창에서(에이전트가 돌지 않는 창), zsh로 한다.
+- **발급 방식:** OAuth2 client credentials, `POST …/oauth2/token`, 인증은 Bearer다(**research**: `research.md` 1.7). 아래는 **개요 요약** 표기 내용이며 `research.md`에는 없고 **소유자의 원문 대조가 필수**다. 토큰 요청 본문은 `application/x-www-form-urlencoded`(JSON이 아님)이고 필드는 `grant_type=client_credentials`, `client_id`, `client_secret`이다. 응답 JSON의 `access_token`을 `Authorization: Bearer {access_token}`으로 쓴다. 응답의 만료 시간 필드 이름(`expires_in` 등)은 확인하지 못했다(**미확인**). **토큰 호스트는 확정값이 아니다.** 요약에는 `openapi.tossinvest.com`이라고 나오지만, [개요](https://openapi.tossinvest.com/openapi-docs/overview.md)와 `latest/openapi.json`의 `servers`에서 실제 주소를 소유자가 확인해 아래 틀에 `TOSS_TOKEN_URL`로 넣는다. 형식·필드·호스트가 다르면 원문을 따르고 차이를 `results.md`에 적는다. 토큰 발급 경로는 프로브 가드가 막는 경로(`oauth2`, `token`)라서 프로브로 부르지 않고, 아래 틀로 소유자가 직접 한다.
+- **비밀이 새지 않는 틀.** 시크릿을 `curl -d client_secret=...`처럼 명령행에 쓰면 `ps`에 보이고 셸 기록에 남는다. 응답을 그대로 두면 토큰이 터미널에 찍힌다. 아래는 (1) 셸 추적을 끄고 클라이언트 ID와 시크릿을 `read -rs`로 받고 (2) curl 설정을 **표준입력**으로 넘겨 명령행에 비밀이 없게 하고 (curl은 첫 인자 `-q`로 `~/.curlrc`를 읽지 않게 한다. 그 파일의 `location`·`trace` 같은 설정이 시크릿을 다른 곳으로 보내거나 덤프할 수 있다) (3) 응답을 화면에 내지 않고 `access_token`만 변수에 담고 (4) 끝나면 시크릿 변수를 지운다. 새 터미널 창에서(에이전트가 돌지 않는 창), zsh로 한다.
+
+  > **토큰을 쓰는 동안(발급부터 `unset TOSS_ACCESS_TOKEN`까지):** 환경변수는 이 셸의 자식 프로세스가 모두 상속하고, 이 Mac에서는 에이전트가 같은 사용자로 돈다. **이 Mac의 에이전트 세션(Claude Code 등)을 모두 멈춘 뒤에** 시작하고 끝날 때까지 켜지 않는다. 7단계(device-check)는 토큰이 없는 **다른 터미널 창**에서 한다. 4단계 호출이 끝나면 바로 `unset TOSS_ACCESS_TOKEN TOSS_ACCOUNT_SEQ`를 하고 창을 닫는다.
 
   ```bash
+  unsetopt XTRACE VERBOSE
   setopt HIST_IGNORE_SPACE
-  read -r  "TOSS_CLIENT_ID?클라이언트 ID: "
+  read -rs "TOSS_CLIENT_ID?클라이언트 ID: "; echo
   read -rs "TOSS_CLIENT_SECRET?클라이언트 시크릿: "; echo
+  read -r  "TOSS_TOKEN_URL?토큰 URL(원문 servers의 주소 + /oauth2/token): "
   ```
 
-  입력에 `"`, `\`, 공백이 있으면 아래 틀이 맞지 않는다. 그런 값이면 정지하고(이스케이프 규칙이 다르다) 원문의 예시를 따른다.
+  입력에 `"`, `\`, 공백이 있으면 아래 틀이 맞지 않는다. 그런 값이면 정지하고(이스케이프 규칙이 다르다) 원문의 예시를 따른다. 토큰 URL은 `https://…tossinvest.com/oauth2/token` 형태가 아니면 틀이 보내지 않는다(시크릿을 엉뚱한 곳에 보내지 않기 위해).
+
+  > **경고(바로 아래 명령): 토큰 발급은 세션당 한 번만 한다. 재발급하면 이전 토큰이 즉시 무효가 된다.** 두 번 실행하지 않는다.
 
   ```bash
-  if [[ $TOSS_CLIENT_ID =~ ^[A-Za-z0-9._~+/=:-]+$ && $TOSS_CLIENT_SECRET =~ ^[A-Za-z0-9._~+/=:-]+$ ]]; then
+  if [[ $TOSS_CLIENT_ID =~ ^[A-Za-z0-9._~+/=:-]+$ && $TOSS_CLIENT_SECRET =~ ^[A-Za-z0-9._~+/=:-]+$ \
+        && $TOSS_TOKEN_URL =~ ^https://([a-z0-9-]+[.])*tossinvest[.]com/[a-z0-9/_-]*oauth2/token$ ]]; then
     TOSS_ACCESS_TOKEN=$(
       {
         printf 'data-urlencode = "grant_type=client_credentials"\n'
         printf 'data-urlencode = "client_id=%s"\n' "$TOSS_CLIENT_ID"
         printf 'data-urlencode = "client_secret=%s"\n' "$TOSS_CLIENT_SECRET"
-      } | curl -sS --proto '=https' --max-time 20 -K - https://openapi.tossinvest.com/oauth2/token |
+      } | curl -q -sS --proto '=https' --max-time 20 -K - "$TOSS_TOKEN_URL" |
         node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j;try{j=JSON.parse(s)}catch{console.error("response is not JSON");process.exit(1)}if(typeof j.access_token==="string"&&j.access_token){process.stdout.write(j.access_token)}else{const e=typeof j.error==="string"&&/^[a-z_-]{3,40}$/.test(j.error)?j.error:"none";console.error("no access_token; error code: "+e);process.exit(1)}})'
     )
   else
-    echo "입력에 예상 밖의 문자가 있다. 중단." >&2
+    echo "입력에 예상 밖의 문자가 있거나 토큰 URL 형식이 다르다. 중단." >&2
   fi
-  unset TOSS_CLIENT_ID TOSS_CLIENT_SECRET
+  unset TOSS_CLIENT_ID TOSS_CLIENT_SECRET TOSS_TOKEN_URL
   [[ -n $TOSS_ACCESS_TOKEN ]] && export TOSS_ACCESS_TOKEN && echo "토큰 변수 설정됨(길이 ${#TOSS_ACCESS_TOKEN})"
   ```
 
-  `printf`는 셸 내장이라 값이 프로세스 목록에 나오지 않고, curl은 설정을 `-K -`(표준입력)로 읽는다. 응답은 `node`가 받아 `access_token`만 표준출력으로 내고 변수에 들어간다. 실패하면 오류 코드(`access_denied` 등 짧은 코드 한 단어)만 화면에 나온다. 응답 본문은 화면에 나오지 않는다. 발급이 `access_denied`이면 2단계의 허용 IP 등록이 안 됐거나 IP가 다른 것이다. **그 자리에서 정지**하고 재시도하지 않는다.
-- 토큰 변수를 쓰는 셸에서는 `echo $TOSS_ACCESS_TOKEN`, `env`, `set -x`를 쓰지 않는다. 같은 터미널 창을 계속 쓰고, 끝나면 창을 닫는다.
+  `printf`는 셸 내장이라 값이 프로세스 목록에 나오지 않고, curl은 설정을 `-K -`(표준입력)로 읽는다. 응답은 `node`가 받아 `access_token`만 표준출력으로 내고 변수에 들어간다. 실패하면 오류 코드(`access_denied` 등 짧은 코드 한 단어)만 화면에 나온다. 응답 본문은 화면에 나오지 않는다. 문서의 서술대로라면 `access_denied`는 허용 IP 등록이 안 됐거나 IP가 다르다는 뜻이다(**개요 요약**). 이 경우 **그 자리에서 정지**하고 재시도하지 않는다.
+- 토큰 변수를 쓰는 셸에서는 `echo $TOSS_ACCESS_TOKEN`, `env`, `set -x`를 쓰지 않는다. 같은 터미널 창을 계속 쓰고, 끝나면 `unset TOSS_ACCESS_TOKEN`을 하고 창을 닫는다.
 - **도중에 확인할 것(미확인):** 토큰 유효 시간(응답에 만료 필드가 있는지), 만료 때 갱신 방식.
 - **성공 기준:** 다음이 이 형식으로 출력된다. 값은 나오지 않고 `set`/`NOT SET`만 나온다.
 
@@ -217,14 +226,14 @@ npm run -s toss-read -- run-all --dry-run
 
 계좌·보유·주문 계열 호출은 `X-Tossinvest-Account` 헤더에 **계좌 순번**(`/api/v1/accounts` 응답의 `accountSeq`)이 필요하다. 순번은 작은 정수이고 계좌번호가 아니다. 프로브는 값을 출력하지 않으므로, 이 순번만 보이는 옵트인 `--reveal`을 쓴다.
 
-- `--reveal <필드이름>`은 이름이 `Seq`로 끝나는 필드 하나만 받는다(예: `accountSeq`). 값이 **3자리 이하 정수**일 때만 출력하고, 그 밖의 값(긴 숫자, 문자열, 소수, 음수)과 다른 필드는 가린 채 "N개 가려짐"만 알려 준다. `--save`한 요약에는 값이 들어가지 않는다.
-- 계좌 목록 호출은 계좌 헤더 없이 된다. `config.local.json`에서 `accounts` 계열 엔드포인트 id를 확인한 뒤(`list`):
+- `--reveal <필드이름>`은 이름이 `Seq`로 끝나는 필드 하나만 받는다(예: `accountSeq`). 값이 **3자리 이하 정수**(JSON 숫자, 또는 숫자 1~3자리로만 된 문자열)일 때만 출력한다. 즉 `"7"` 같은 숫자 1~3자리 문자열은 그대로 보인다. 그 밖의 값(4자리 이상 숫자, 숫자가 아닌 문자열, 소수, 음수)과 다른 필드는 가린 채 "N withheld"만 알려 준다. `--save`한 요약에는 값이 들어가지 않는다.
+- 계좌 목록 호출이 계좌 헤더 없이 된다는 것은 추론이다(**미확인**. `research.md` 1.7은 계좌·주문·자산 계열이 이 헤더를 요구한다고만 적었다). `config.local.json`에서 `accounts` 계열 엔드포인트 id를 확인한 뒤(`list`):
 
   ```bash
   npm run -s toss-read -- call <accounts-엔드포인트-id> --reveal accountSeq
   ```
 
-  출력의 `revealed accountSeq: 1, 2`처럼 나온 순번 중 쓸 계좌의 것을 고른다. 계좌 목록 그룹은 초당 1회 제한이라(`research.md` 1.7) 연속 호출하지 않는다.
+  `account-header-required`가 나오면 **정지**한다(재시도하지 않고, 아래의 WTS 화면 대안으로 순번을 확인한다). 출력의 `revealed accountSeq: 1, 2`처럼 나온 순번 중 쓸 계좌의 것을 고른다. 계좌 목록 그룹은 초당 1회 제한이라(`research.md` 1.7) 연속 호출하지 않는다.
 - 순번을 셸에 넣는다.
 
   ```bash
@@ -259,10 +268,11 @@ npm run -s toss-read -- run-all --dry-run
   - 출력에 금액·토큰·계좌 식별자가 한 글자도 없다(3-3의 `--reveal` 한 줄은 예외로, 3자리 이하 순번만 나온다). 있으면 그 자체가 결함이니 정지하고 출력을 지운 뒤 에이전트에게 **출력이 아닌 설명**으로 알린다.
 - **정지 조건(프로브가 자동으로도 멈춘다, 종료 코드 3):**
   - `403`: 특히 `ip-not-allowed`. 즉시 정지하고 재시도하지 않는다. 비밀번호 관리자에 보관한 등록 IP와 지금 IP를 눈으로 비교한다.
-  - `401`: 토큰이 없거나 만료되었거나 무효다(`token-revoked`이면 다른 곳이 재발급한 것). 자동 재시도 금지. 다른 곳이 같은 클라이언트의 토큰을 재발급했을 수 있다. 재발급은 마지막 수단.
+  - `401`: 토큰이 없거나 만료되었거나 무효다(`token-revoked`이면 다른 곳이 재발급한 것. 이 코드명은 **개요 요약**이라 원문 대조). 자동 재시도 금지. 다른 곳이 같은 클라이언트의 토큰을 재발급했을 수 있다. 재발급은 마지막 수단.
   - `429`: 기다렸다가 나중에 다시 한다. 429 응답에는 `Retry-After` 헤더가 온다고 문서에 있으나 프로브는 헤더를 출력하지 않으므로 얼마나 기다려야 하는지는 **미확인**이니 기록한다. `run-all`은 호출 사이에 1.1초를 둔다(계좌 그룹이 초당 1회).
   - 리다이렉트, 5xx: 정지.
   - 네트워크 오류(종료 코드 4): 연결을 확인한다. URL은 오류 출력에 나오지 않는다.
+- **끝나면:** 같은 창에서 `unset TOSS_ACCESS_TOKEN TOSS_ACCOUNT_SEQ`를 하고 창을 닫는다. 그 뒤에야 이 Mac의 에이전트 세션을 다시 켜도 된다.
 - **기록할 것:**
   - 엔드포인트별 상태 코드와 `shape`의 **필드 이름 목록**(값 없음).
   - 오류 응답의 `error code`가 어떤 형식으로 오는지(출력의 `error code:` 줄. 오류 형식은 **미확인**이라 "none found"일 수 있다). 종목 코드를 키로 쓰는 맵(`{"AAPL": …}`)의 키는 `<key#n>`으로 가려지므로 `shape`에서 키 이름을 못 읽는다.
@@ -314,6 +324,8 @@ npm run -s toss-read -- run-all --dry-run
 ---
 
 ## 7. device-check 서버와 Serve
+
+> **토큰이 없는 터미널 창에서 한다.** 3~4단계에서 `TOSS_ACCESS_TOKEN`을 export한 셸에서 서버를 띄우면 서버(와 자식 프로세스)가 토큰을 상속한다. 토큰 창은 4단계 뒤에 `unset TOSS_ACCESS_TOKEN TOSS_ACCOUNT_SEQ`를 하고 닫은 다음, 새 창에서 7단계를 시작한다.
 
 `tools/m5-probe/device-check/`는 127.0.0.1에만 바인딩하는 실험용 서버다. 계좌 데이터가 없다. 패스키 등록·인증, 홈 화면 앱 감지, 푸시 구독과 테스트 푸시를 측정하고, 푸시 문구는 코드에 고정된 `검토할 계획이 있습니다`뿐이다(금액 없음. 테스트로 확인).
 
@@ -434,14 +446,18 @@ c는 패스키가 iCloud 키체인에 들어 있어 컨텍스트와 무관하게
      rm -rf device-check/.state out
      ```
 
-     워크트리로 받았다면 `results.md`에 필요한 것을 옮긴 뒤 워크트리를 치운다(원본 체크아웃의 브랜치는 건드리지 않는다).
+     워크트리로 받았다면, 필요한 기록이 원본 체크아웃의 `docs/m5/results.md`(또는 별도 `claude/*` 브랜치)에 옮겨졌는지 먼저 확인한 뒤 워크트리를 치운다(원본 체크아웃의 브랜치는 건드리지 않는다). 남은 파일을 눈으로 확인한다.
 
      ```bash
      cd <저장소 위치>
-     git worktree remove ../pbl-m5-kit
+     git -C ../pbl-m5-kit status --short --ignored
      ```
 
-     (`config.local.json`처럼 git이 무시하는 파일만 남았다면 그냥 지워진다. 추적 대상이 아닌 파일 때문에 거부되면 내용을 확인하고 `--force`를 붙인다.)
+     남은 것이 `node_modules/`, `out/`(이미 지운 상태면 없음), `config.local.json`처럼 버려도 되는 것뿐이면 치운다. 출력에 처음 보는 파일이 있으면 내용을 확인하고 필요한 것을 옮긴 뒤에 치운다. `--force`는 쓰지 않는다(다른 방법으로 지울 수 없다고 나오면 멈추고 남은 파일을 확인한다).
+
+     ```bash
+     git worktree remove ../pbl-m5-kit
+     ```
 
      `data/` 아래 파일은 지우지 않는다(`out/`과 `.state/`는 `data/` 밖이다).
   4. iPhone: 홈 화면의 Device Check 앱을 삭제하고, 이 실험용 패스키를 지운다(설정 앱의 암호 항목에서. 경로는 **소유자 확인**).
@@ -461,7 +477,7 @@ c는 패스키가 iCloud 키체인에 들어 있어 컨텍스트와 무관하게
 
 ## 부록 A. `results.md` 양식
 
-아래를 `docs/m5/results.md`로 복사해 채운다. 빈 칸은 빈 채로 두지 말고 "측정 안 함"과 이유를 적는다. 키·토큰·금액·IP(해시나 지문 포함)·계좌 식별자·실제 장비 이름과 tailnet 이름·푸시 구독 주소는 쓰지 않는다. 장비 이름은 `host-a.<tailnet>.ts.net`처럼 가린다. 값이 아닌 필드 이름, 상태 코드, 횟수, 시간만 쓴다.
+아래를 원본 체크아웃(또는 별도 `claude/*` 브랜치)의 `docs/m5/results.md`로 복사해 채운다. 워크트리 안에서 채우지 않는다. 빈 칸은 빈 채로 두지 말고 "측정 안 함"과 이유를 적는다. 키·토큰·금액·IP(해시나 지문 포함)·계좌 식별자·실제 장비 이름과 tailnet 이름·푸시 구독 주소는 쓰지 않는다. 장비 이름은 `host-a.<tailnet>.ts.net`처럼 가린다. 값이 아닌 필드 이름, 상태 코드, 횟수, 시간만 쓴다.
 
 ````markdown
 # M5 결과
