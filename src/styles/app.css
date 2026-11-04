@@ -55,44 +55,7 @@ code {
   color: var(--ink-2);
 }
 
-/* ------------------------------------------------------------------ frame */
-
-.app {
-  max-width: var(--content-max);
-  margin: 0 auto;
-  padding: var(--space-4) var(--gutter) var(--space-7);
-}
-
-.masthead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3) var(--space-5);
-  padding-bottom: var(--space-4);
-}
-
-.masthead__id {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-5);
-  min-width: 0;
-}
-
-.masthead__title {
-  margin: 0;
-  font-size: var(--text-xl);
-  font-weight: 650;
-  letter-spacing: -0.02em;
-}
-
-.masthead__switches {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-3);
-  min-width: 0;
-}
+/* ------------------------------------------------------------------ frame: see shell.css */
 
 .freshness {
   display: flex;
@@ -119,43 +82,7 @@ code {
   font-variant-numeric: tabular-nums;
 }
 
-/* The console keeps the conditions beside the cards they change, so an edit and its effect stay in one view. */
-.console {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 372px;
-  gap: var(--space-4);
-  align-items: start;
-}
-
-.console__rack,
-.console__results {
-  grid-column: 1;
-  min-width: 0;
-}
-
-.console__results {
-  display: grid;
-  gap: var(--space-4);
-  transition: opacity 120ms linear;
-}
-
-.console__rail {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  display: grid;
-  gap: var(--space-4);
-  min-width: 0;
-}
-
-.console__wide {
-  grid-column: 1 / -1;
-  display: grid;
-  gap: var(--space-4);
-  min-width: 0;
-}
-
-[data-stale="true"] .chart-grid,
-.console__results[data-stale="true"] {
+[data-stale="true"] .chart-grid {
   opacity: 0.72;
 }
 
@@ -1204,49 +1131,12 @@ code {
   font-variant-numeric: tabular-nums;
 }
 
-.readouts {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  margin: 0;
-  background: var(--well);
-  border-radius: var(--radius-well);
-  box-shadow: var(--well-shade);
-}
 
-.readout {
-  display: grid;
-  align-content: start;
-  gap: 1px;
-  padding: var(--space-3);
-  min-width: 0;
-  border-left: 1px solid var(--rule);
-}
 
-.readout:first-child {
-  border-left: 0;
-}
 
-.readout dt {
-  font-size: var(--text-sm);
-  color: var(--ink-2);
-}
 
-.readout dd {
-  margin: 0;
-}
 
-.readout__value {
-  font-size: var(--text-xl);
-  line-height: 1.25;
-  font-weight: 620;
-  letter-spacing: -0.015em;
-}
 
-.readout__detail {
-  font-size: var(--text-xs);
-  color: var(--ink-3);
-  font-variant-numeric: tabular-nums;
-}
 
 .scroll-x {
   max-width: 100%;
@@ -1558,67 +1448,13 @@ code {
 
 /* ------------------------------------------------------------------ narrower screens */
 
-@media (max-width: 1180px) {
-  .console {
-    grid-template-columns: minmax(0, 1fr);
-  }
+/* The panels and the results are containers, so a column that is narrow on a wide screen gets the narrow layout. */
+@container pane (max-width: 560px) {
 
-  .console__rack,
-  .console__results,
-  .console__rail,
-  .console__wide {
-    grid-column: 1;
-    grid-row: auto;
-  }
 
-  .console__rail {
-    grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
-    align-items: start;
-  }
 
-  .readouts {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 
-  .readout:nth-child(4) {
-    border-left: 0;
-  }
 
-  .readout:nth-child(n + 4) {
-    border-top: 1px solid var(--rule);
-  }
-}
-
-@media (max-width: 860px) {
-  .chart-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 720px) {
-  .masthead__title {
-    font-size: var(--text-lg);
-  }
-
-  .readouts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .readout {
-    padding: var(--space-2) var(--space-3);
-  }
-
-  .readout:nth-child(4) {
-    border-left: 1px solid var(--rule);
-  }
-
-  .readout:nth-child(odd) {
-    border-left: 0;
-  }
-
-  .readout:nth-child(n + 3) {
-    border-top: 1px solid var(--rule);
-  }
 
   .card__head {
     grid-template-columns: auto minmax(0, 1fr);
@@ -1673,8 +1509,7 @@ code {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .chart-grid,
-  .console__results {
+  .chart-grid {
     transition: none;
   }
 }

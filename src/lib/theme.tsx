@@ -51,8 +51,8 @@ export interface ChartTheme {
   neutral: string
 }
 
-function readChartTheme(mode: ResolvedTheme): ChartTheme {
-  const style = getComputedStyle(document.documentElement)
+function readChartTheme(mode: ResolvedTheme, surface?: Element): ChartTheme {
+  const style = getComputedStyle(surface ?? document.documentElement)
   const token = (name: string): string => style.getPropertyValue(name).trim()
   return {
     mode,
@@ -71,11 +71,26 @@ function readChartTheme(mode: ResolvedTheme): ChartTheme {
   }
 }
 
+/** The always-dark display reads the same tokens through a probe that carries the dark surface attribute. */
+function readDisplayTheme(): ChartTheme {
+  const probe = document.createElement('div')
+  probe.setAttribute('data-surface', 'dark')
+  probe.hidden = true
+  document.documentElement.appendChild(probe)
+  try {
+    return readChartTheme('dark', probe)
+  } finally {
+    probe.remove()
+  }
+}
+
 interface ThemeValue {
   preference: ThemePreference
   setPreference(preference: ThemePreference): void
   resolved: ResolvedTheme
   chartTheme: ChartTheme
+  /** Chart colours for the dark display, which does not follow the light or dark choice. */
+  displayTheme: ChartTheme
 }
 
 const ThemeContext = createContext<ThemeValue | null>(null)
@@ -107,7 +122,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const resolved = preference === 'system' ? system : preference
-  const value = useMemo(() => ({ preference, setPreference, resolved, chartTheme: readChartTheme(resolved) }), [preference, setPreference, resolved])
+  const value = useMemo(
+    () => ({ preference, setPreference, resolved, chartTheme: readChartTheme(resolved), displayTheme: readDisplayTheme() }),
+    [preference, setPreference, resolved],
+  )
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
 }
 

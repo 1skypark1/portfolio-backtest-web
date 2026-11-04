@@ -41,6 +41,15 @@ export function sharePct(value: number | null | undefined, digits = 1): string {
   return pct(value, digits)
 }
 
+/** Which side of zero a value is on, for the up (red) and down (blue) colours. A value that rounds to zero is flat. */
+export type Tone = 'up' | 'down' | 'flat'
+
+export function tone(value: number | null | undefined, digits = 2): Tone {
+  if (value === null || value === undefined || !Number.isFinite(value)) return 'flat'
+  const rounded = Math.round(value * 100 * 10 ** digits)
+  return rounded > 0 ? 'up' : rounded < 0 ? 'down' : 'flat'
+}
+
 export function ratio(value: number | null | undefined, digits = 2): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return MISSING
   return signed(value, fixed(value, digits))

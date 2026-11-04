@@ -12,14 +12,8 @@ export function DcaSummary() {
   if (results.length === 0) return null
   const slotOf = new Map(state.portfolios.map((p) => [p.id, p.colorSlot]))
 
-  if (conversion.monthlyAmount <= 0) {
-    return (
-      <section className="plate panel panel--slim" data-testid="dca-summary" data-mode="lump">
-        <h2 className="panel__title">적립식 요약</h2>
-        <p className="note">월 납입금이 없어 투자원금은 초기금 그대로입니다. 납입금을 넣으면 투자원금, 평가액, TWR, MWR을 나눠 보여 줍니다.</p>
-      </section>
-    )
-  }
+  // Without contributions the invested amount is the initial amount, so there is nothing to separate (V10).
+  if (conversion.monthlyAmount <= 0) return null
   return (
     <section className="plate panel" aria-labelledby="dca-title" data-testid="dca-summary" data-mode="dca">
       <h2 className="panel__title" id="dca-title">

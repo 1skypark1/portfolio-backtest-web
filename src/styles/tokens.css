@@ -36,6 +36,10 @@
   --radius-control: 5px;
 
   --gutter: 24px;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
   --content-max: 1440px;
 
   --plate: #e7eaed;
@@ -75,9 +79,14 @@
   --asset-sgov: #e87ba4;
   --asset-other: #8c969d;
 
-  --diverging-negative: #d03b3b;
+  /* Korean convention: up is red, down is blue. A sign is always written next to the colour. */
+  --up: #b3261e;
+  --down: #1a56b0;
+  --flat: #454f57;
+
+  --diverging-negative: #1a56b0;
   --diverging-mid: #eceef0;
-  --diverging-positive: #2a78d6;
+  --diverging-positive: #b3261e;
 
   --status-good: #0b7a0b;
   --status-warning: #8f6200;
@@ -92,7 +101,8 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) {
+  :root:where(:not([data-theme="light"])),
+  [data-surface="dark"] {
     color-scheme: dark;
 
     --plate: #13171a;
@@ -132,9 +142,13 @@
     --asset-sgov: #d55181;
     --asset-other: #6b757c;
 
-    --diverging-negative: #e66767;
+    --up: #ff8a7c;
+    --down: #7db8ff;
+    --flat: #bcc4ca;
+
+    --diverging-negative: #7db8ff;
     --diverging-mid: #2b3136;
-    --diverging-positive: #3987e5;
+    --diverging-positive: #ff8a7c;
 
     --status-good: #34c134;
     --status-warning: #f0b43a;
@@ -149,7 +163,8 @@
   }
 }
 
-:root[data-theme="dark"] {
+:root[data-theme="dark"],
+[data-surface="dark"] {
   color-scheme: dark;
 
   --plate: #13171a;
@@ -189,9 +204,13 @@
   --asset-sgov: #d55181;
   --asset-other: #6b757c;
 
-  --diverging-negative: #e66767;
+  --up: #ff8a7c;
+  --down: #7db8ff;
+  --flat: #bcc4ca;
+
+  --diverging-negative: #7db8ff;
   --diverging-mid: #2b3136;
-  --diverging-positive: #3987e5;
+  --diverging-positive: #ff8a7c;
 
   --status-good: #34c134;
   --status-warning: #f0b43a;
@@ -203,6 +222,14 @@
   --grid-line: #2a3035;
   --axis-line: #3d454b;
   --axis-text: #98a2a9;
+}
+
+/* The display and its chart wells stay dark in both themes, so the charts need one validated palette. */
+[data-surface="dark"] {
+  --panel: #14181b;
+  --well: #0f1315;
+  background: var(--panel);
+  color: var(--ink);
 }
 
 @media (max-width: 720px) {

@@ -1,8 +1,10 @@
-// The chart wall. Everything here reads one run, so all charts agree. Numbers keep showing while a newer run computes.
+// Everything that draws from one run. The pinned display shows growth and drawdown on the dark surface; the rest of
+// the charts sit under "more detail" in the results panel. All of them read one run, so the charts agree.
+// Numbers keep showing while a newer run computes.
 
 import { useCallback, useMemo } from 'react'
 import { useStore } from '../state/store'
-import { useTheme } from '../lib/theme'
+import { useTheme, type ChartTheme } from '../lib/theme'
 import { AnnualChart } from './charts/AnnualChart'
 import { CorrelationHeatmap } from './charts/CorrelationHeatmap'
 import { DrawdownChart } from './charts/DrawdownChart'
@@ -15,7 +17,8 @@ import { WeightsChart } from './charts/WeightsChart'
 import { useRun } from './RunContext'
 import { seriesColorVar } from '../lib/palette'
 
-function SeriesLegend() {
+/** The one legend of the page: it hides and shows portfolios. Two or more portfolios only. */
+export function SeriesLegend() {
   const { state, dispatch } = useStore()
   const { view } = useRun()
   if (view.results.length < 2) return null
@@ -37,10 +40,9 @@ function SeriesLegend() {
   )
 }
 
-export function Dashboard() {
+function useChartProps(theme: ChartTheme, compact: boolean): ChartProps {
   const { state, dispatch } = useStore()
   const { view, money, data } = useRun()
-  const { chartTheme } = useTheme()
   const { results } = view
 
   const hidden = state.ui.hiddenPortfolioIds
@@ -48,24 +50,43 @@ export function Dashboard() {
   const activeId = state.ui.activePortfolioId
   const activeResult = useMemo(() => results.find((r) => r.portfolioId === activeId) ?? results[0] ?? null, [results, activeId])
   const slots = useMemo(() => new Map(state.portfolios.map((p) => [p.id, p.colorSlot])), [state.portfolios])
-  const colorOf = useCallback((portfolioId: string) => chartTheme.series[slots.get(portfolioId) ?? 0]!, [chartTheme, slots])
+  const colorOf = useCallback((portfolioId: string) => theme.series[slots.get(portfolioId) ?? 0]!, [theme, slots])
   const onSelectPortfolio = useCallback((id: string) => dispatch({ type: 'setActive', id }), [dispatch])
 
-  const props = useMemo<ChartProps>(
-    () => ({ results, visibleResults, activeResult, onSelectPortfolio, colorOf, money, dataset: data.dataset, manifest: data.manifest, theme: chartTheme }),
-    [results, visibleResults, activeResult, onSelectPortfolio, colorOf, money, data, chartTheme],
+  return useMemo<ChartProps>(
+    () => ({ results, visibleResults, activeResult, onSelectPortfolio, colorOf, money, dataset: data.dataset, manifest: data.manifest, theme, compact }),
+    [results, visibleResults, activeResult, onSelectPortfolio, colorOf, money, data, theme, compact],
   )
+}
 
+/** The pinned charts. `kind` picks which one a narrow display shows; a wide display shows both. */
+export function DisplayCharts({ kind }: { kind: 'growth' | 'drawdown' }) {
+  const { displayTheme } = useTheme()
+  const props = useChartProps(displayTheme, true)
   return (
-    <section className="dashboard" aria-label="그래프" data-stale={view.isStale} data-testid="dashboard">
-      <SeriesLegend />
-      <div className="chart-grid">
+    <div className="display-charts" data-kind={kind} data-testid="display-charts">
+      <div className="display-charts__cell display-charts__cell--growth">
         <GrowthChart {...props} />
+      </div>
+      <div className="display-charts__cell display-charts__cell--drawdown">
         <DrawdownChart {...props} />
-        <RiskReturnChart {...props} />
+      </div>
+    </div>
+  )
+}
+
+/** The charts under "more detail": a two-column wall that does not leave holes (V2). */
+export function Dashboard() {
+  const { view } = useRun()
+  const { chartTheme } = useTheme()
+  const props = useChartProps(chartTheme, false)
+  return (
+    <section className="dashboard" aria-label="더 자세한 그래프" data-stale={view.isStale} data-testid="dashboard">
+      <div className="chart-grid">
         <AnnualChart {...props} />
-        <MonthlyHeatmap {...props} />
+        <RiskReturnChart {...props} />
         <CorrelationHeatmap {...props} />
+        <MonthlyHeatmap {...props} />
         <WeightsChart {...props} />
         <RollingChart {...props} />
       </div>

@@ -200,6 +200,47 @@ export function ReliabilitySummary() {
   )
 }
 
+/** The one line above the pinned chart. It says how much of the picture is real, and what is wrong when nothing can be drawn. */
+export function ReliabilityLine({ onEvidence }: { onEvidence(): void }) {
+  const { view } = useRun()
+  const active = useActiveResult()
+  const problems = view.failures.length
+
+  if (!active) {
+    return (
+      <div className="trust trust--bad" data-testid="reliability-line" role="status">
+        <StatusIcon kind="warning" />
+        <p className="trust__text">
+          <b>결과가 없습니다.</b> {view.failures[0]?.message ?? '구성에서 비중과 기간을 확인하세요.'}
+        </p>
+      </div>
+    )
+  }
+  const actual = actualShare(active)
+  const replaced = replacedShare(active)
+  return (
+    <div className="trust" data-testid="reliability-line" data-held={view.held}>
+      <StatusIcon kind={replaced === 0 ? 'good' : 'warning'} />
+      <p className="trust__text">
+        {view.held ? (
+          <>
+            <b>마지막 결과를 흐리게 표시 중.</b> {view.failures[0]?.message ?? '비중 합이 100%가 아닙니다.'}
+          </>
+        ) : (
+          <>
+            <b data-testid="trust-share">실제 데이터 {sharePct(actual, 0)}</b>
+            {replaced === 0 ? ', 전 구간이 실제 상품 실적' : `, 대체·합성 ${sharePct(replaced, 0)}`}
+            {problems > 0 ? ` · 제외 ${problems}개` : ''}
+          </>
+        )}
+      </p>
+      <button type="button" className="trust__more" onClick={onEvidence}>
+        근거
+      </button>
+    </div>
+  )
+}
+
 /* ------------------------------------------------------------------ the full panel */
 
 function Facts({ rows }: { rows: readonly { label: string; value: ReactNode }[] }) {

@@ -1,0 +1,731 @@
+/*
+ * App frame and the lab layout (mock A, docs/design/README.md). Everything is decided by the width of the app
+ * container, not the viewport, so an iPad Split View window picks its layout by its own width:
+ *   < 768        bottom tabs, one column
+ *   768 - 1023   icon rail, one column, charts side by side when the display is 640 or wider
+ *   1024 - 1439  icon rail, two columns (panels | display and results)
+ *   >= 1440      labelled sidebar, content capped
+ * These widths are repeated in useAppWidth.ts; change both.
+ */
+
+.app {
+  container: app / inline-size;
+  height: 100dvh;
+  max-width: 1616px;
+  margin: 0 auto;
+  overflow: hidden;
+  background: var(--plate);
+  /* Absolutely positioned helpers (visually hidden inputs) would otherwise resolve against the page and stretch it. */
+  position: relative;
+}
+
+.shell {
+  height: 100%;
+  display: grid;
+  grid-template: "view" minmax(0, 1fr) "nav" auto / minmax(0, 1fr);
+}
+
+.view {
+  grid-area: view;
+  min-width: 0;
+  min-height: 0;
+}
+
+.tone-up {
+  color: var(--up);
+}
+
+.tone-down {
+  color: var(--down);
+}
+
+.tone-flat {
+  color: var(--flat);
+}
+
+/* ------------------------------------------------------------------ navigation */
+
+.nav {
+  grid-area: nav;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: var(--panel);
+  border-top: 1px solid var(--rule);
+  padding: 0 var(--safe-r) var(--safe-b) var(--safe-l);
+}
+
+.nav__brand,
+.nav__foot {
+  display: none;
+}
+
+.nav__list,
+.nav__item {
+  display: contents;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tab {
+  width: 100%;
+  min-height: 56px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  background: none;
+  border: 0;
+  font-size: var(--text-xs);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.tab[data-locked="true"] {
+  color: var(--ink-3);
+}
+
+.tab[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.glyph {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tab[aria-current="page"] .glyph {
+  stroke-width: 2.2;
+}
+
+@container app (min-width: 768px) {
+  .shell {
+    grid-template: "nav view" minmax(0, 1fr) / 76px minmax(0, 1fr);
+  }
+
+  .nav {
+    display: flex;
+    flex-direction: column;
+    border-top: 0;
+    border-right: 1px solid var(--rule);
+    padding: calc(10px + var(--safe-t)) 0 calc(10px + var(--safe-b)) var(--safe-l);
+  }
+
+  .nav__list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .nav__item {
+    display: block;
+  }
+
+  .tab {
+    min-height: 60px;
+  }
+
+  .nav__foot {
+    display: block;
+    margin-top: auto;
+  }
+
+  .display__gear {
+    display: none;
+  }
+}
+
+@container app (min-width: 1440px) {
+  .shell {
+    grid-template-columns: 224px minmax(0, 1fr);
+  }
+
+  .nav {
+    padding: calc(16px + var(--safe-t)) 12px calc(16px + var(--safe-b)) calc(12px + var(--safe-l));
+  }
+
+  .nav__brand {
+    display: block;
+    margin: 0;
+    padding: 4px 12px 20px;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+
+  .tab {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 12px;
+    min-height: 48px;
+    padding: 0 12px;
+    border-radius: 7px;
+    font-size: 15px;
+  }
+
+  .tab[aria-current="page"] {
+    background: var(--ink);
+    color: var(--inverse-ink);
+  }
+}
+
+.locked {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: var(--space-5) calc(var(--gutter) + var(--safe-r)) var(--space-5) calc(var(--gutter) + var(--safe-l));
+  text-align: center;
+}
+
+.locked__title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-xl);
+  font-weight: 650;
+}
+
+.locked__text {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+/* ------------------------------------------------------------------ settings dialog */
+
+.settings {
+  width: min(420px, calc(100% - 32px));
+  padding: 0;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-plate);
+}
+
+.settings::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.settings__in {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.settings__title {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+
+.settings__data {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.settings__close {
+  justify-self: end;
+}
+
+/* ------------------------------------------------------------------ the lab */
+
+.lab {
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template: "display" auto "bar" auto "body" minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.lab > .display {
+  grid-area: display;
+}
+
+.panelbar {
+  grid-area: bar;
+  display: flex;
+  gap: var(--space-1);
+  padding: 6px calc(var(--gutter) + var(--safe-r)) 6px calc(var(--gutter) + var(--safe-l));
+  border-bottom: 1px solid var(--rule);
+  background: var(--plate);
+}
+
+.key {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 var(--space-1);
+  background: var(--control);
+  border: 1px solid var(--rule-strong);
+  border-bottom-width: 2px;
+  border-radius: 7px;
+  font-weight: 520;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.key:active {
+  background: var(--hover);
+}
+
+.key[aria-selected="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--inverse-ink);
+  font-weight: 650;
+}
+
+.key:disabled {
+  background: none;
+  border-style: dashed;
+  color: var(--ink-3);
+  cursor: default;
+}
+
+.panels,
+.lab-results {
+  grid-area: body;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.panels {
+  container: pane / inline-size;
+  padding: var(--space-3) calc(var(--gutter) + var(--safe-r)) var(--space-6) calc(var(--gutter) + var(--safe-l));
+}
+
+.panel-pane:not([hidden]) {
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
+}
+
+.lab-results {
+  container: pane / inline-size;
+  padding: var(--space-3) calc(var(--gutter) + var(--safe-r)) var(--space-6) calc(var(--gutter) + var(--safe-l));
+}
+
+.lab-results__in {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.lab-results__more {
+  margin: var(--space-2) 0 calc(var(--space-2) * -1);
+}
+
+.lab[data-folded="true"] .display__charts {
+  display: none;
+}
+
+.lab[data-stale="true"] .lab-results__in {
+  opacity: 0.72;
+}
+
+.panel-pane .rack__grid {
+  min-width: 0;
+}
+
+/* Conditions in one column on a phone; two columns once the pane has room. */
+@container app (min-width: 768px) {
+  .panel-pane--cond:not([hidden]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+  }
+
+  .panel-pane--cond > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@container app (min-width: 1024px) {
+  .lab {
+    grid-template: "bar display" auto "body display" auto "body rest" minmax(0, 1fr) / 372px minmax(0, 1fr);
+  }
+
+  .panelbar {
+    padding-right: var(--space-3);
+    padding-left: calc(var(--space-3) + var(--safe-l));
+    border-right: 1px solid var(--rule);
+  }
+
+  .panelbar [data-p="res"] {
+    display: none;
+  }
+
+  .panels {
+    grid-area: body;
+    padding: var(--space-3);
+    border-right: 1px solid var(--rule);
+  }
+
+  .lab-results {
+    grid-area: rest;
+  }
+
+  .panel-pane--cond:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container app (min-width: 1440px) {
+  .lab {
+    grid-template-columns: 400px minmax(0, 1fr);
+  }
+}
+
+/* A landscape phone has no height to pin anything: let the whole lab scroll. */
+@media (max-height: 560px) {
+  .lab {
+    display: block;
+    overflow-y: auto;
+  }
+
+  .panels,
+  .lab-results {
+    overflow: visible;
+  }
+}
+
+/* ------------------------------------------------------------------ the display */
+
+.display {
+  container: display / inline-size;
+  min-width: 0;
+  padding-top: var(--safe-t);
+  border-bottom: 1px solid var(--rule);
+}
+
+.display__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: 0 calc(var(--gutter) + var(--safe-r)) 0 calc(var(--gutter) + var(--safe-l));
+}
+
+.display__bar .freshness {
+  min-width: 0;
+  align-items: center;
+  color: var(--ink-2);
+}
+
+.display__bar .freshness .status-icon {
+  margin-top: 0;
+}
+
+.display__bar .freshness p {
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.display__bar .freshness__detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.display__gear {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -4px -10px -4px 0;
+  display: grid;
+  place-items: center;
+  background: none;
+  border: 0;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.display[data-surface] .display__fixed[data-stale="true"] .read__cells,
+.display__charts[data-stale="true"] .display-charts {
+  opacity: 0.6;
+}
+
+.read {
+  padding: 2px calc(var(--gutter) + var(--safe-r)) 6px calc(var(--gutter) + var(--safe-l));
+}
+
+.read__who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 2px;
+  min-width: 0;
+  font-size: var(--text-xs);
+  color: var(--ink-2);
+}
+
+.read__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.read__period {
+  flex: none;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.read__cells {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 var(--space-3);
+  margin: 0;
+}
+
+.read__cell {
+  min-width: 0;
+}
+
+.read__cell--extra,
+.read__detail {
+  display: none;
+}
+
+.read__label {
+  font-size: var(--text-xs);
+  line-height: 16px;
+  color: var(--ink-2);
+}
+
+.read__value {
+  margin: 0;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 550;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.read__detail {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 16px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.read__none {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.trust {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 48px;
+  padding: 0 calc(var(--gutter) + var(--safe-r)) 0 calc(var(--gutter) + var(--safe-l));
+  border-top: 1px solid var(--rule);
+  font-size: var(--text-xs);
+  line-height: 16px;
+  color: var(--ink-2);
+}
+
+.trust .status-icon {
+  margin-top: 0;
+}
+
+.trust__text {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.trust b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.trust__more {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 var(--space-1);
+  background: none;
+  border: 0;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.display__chartbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 48px;
+  padding: 0 calc(var(--gutter) + var(--safe-r)) 0 calc(var(--gutter) + var(--safe-l));
+  border-top: 1px solid var(--rule);
+}
+
+.display__chartbar .series-legend {
+  min-width: 0;
+  justify-content: flex-end;
+}
+
+.display-charts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  padding: 0 calc(var(--gutter) + var(--safe-r)) var(--space-1) calc(var(--gutter) + var(--safe-l));
+  --plot-h: clamp(140px, 20svh, 200px);
+}
+
+.display-charts__cell {
+  min-width: 0;
+}
+
+.display-charts[data-kind="growth"] .display-charts__cell--drawdown,
+.display-charts[data-kind="drawdown"] .display-charts__cell--growth {
+  display: none;
+}
+
+.chart-frame--compact {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+
+/* One chart at a time on a phone, and the switch above it already names it. */
+.chart-frame--compact .chart-frame__head {
+  display: none;
+}
+
+.chart-frame--compact .chart-frame__title {
+  font-size: var(--text-sm);
+}
+
+.chart-frame--compact .chart-frame__canvas {
+  height: var(--plot-h);
+  min-width: 0;
+}
+
+.chart-frame--compact .chart-frame__empty {
+  min-height: var(--plot-h);
+}
+
+.chart-frame--compact .chart-frame__table {
+  max-height: var(--plot-h);
+  overflow: auto;
+}
+
+.chart-frame__more summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: var(--text-xs);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.chart-frame__more[open] {
+  max-height: 40svh;
+  overflow-y: auto;
+  padding-bottom: var(--space-2);
+}
+
+.chart-frame__more[open] > * + * {
+  margin-top: var(--space-2);
+}
+
+@container display (min-width: 640px) {
+  .read {
+    padding-top: var(--space-1);
+  }
+
+  .read__cells {
+    grid-template-columns: repeat(6, auto);
+    justify-content: space-between;
+    gap: 0 var(--space-4);
+  }
+
+  .read__cell--extra,
+  .read__detail {
+    display: block;
+  }
+
+  .display-charts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .display-charts[data-kind] .display-charts__cell {
+    display: block;
+  }
+
+  .chart-frame--compact .chart-frame__head {
+    display: flex;
+    min-height: 24px;
+  }
+
+  .display__chartbar [data-testid="chart-switch"] {
+    display: none;
+  }
+
+  .display__chartbar {
+    min-height: 0;
+    justify-content: flex-start;
+    padding-top: var(--space-1);
+  }
+}
+
+@container app (min-width: 768px) {
+  .display-charts {
+    --plot-h: clamp(210px, 30svh, 380px);
+  }
+}
+
+@container app (min-width: 1024px) {
+  .display-charts {
+    --plot-h: clamp(220px, 30svh, 300px);
+  }
+
+  .read__value {
+    font-size: 26px;
+    line-height: 32px;
+  }
+}
+
+@container app (min-width: 1440px) {
+  .display-charts {
+    --plot-h: 330px;
+  }
+
+  .read__value {
+    font-size: 30px;
+    line-height: 36px;
+  }
+}
+
+/* ------------------------------------------------------------------ detail charts */
+
+.dashboard {
+  container: wall / inline-size;
+}
+
+@container wall (max-width: 719px) {
+  .chart-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

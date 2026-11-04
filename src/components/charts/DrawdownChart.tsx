@@ -19,7 +19,7 @@ interface TooltipPoint {
   color: string
 }
 
-export const DrawdownChart = memo(function DrawdownChart({ results, visibleResults, activeResult, onSelectPortfolio, colorOf, dataset, manifest, theme }: ChartProps) {
+export const DrawdownChart = memo(function DrawdownChart({ results, visibleResults, activeResult, onSelectPortfolio, colorOf, dataset, manifest, theme, compact }: ChartProps) {
   const narrow = useMediaQuery(NARROW_QUERY)
   const dates = results[0]?.dates ?? []
   const zoom = useChartZoom(dates)
@@ -47,8 +47,8 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
 
     return {
       ...base,
-      grid: { left: 8, right: 16, top: 36, bottom: 34, containLabel: true },
-      legend: seriesLegend(names, theme),
+      grid: { left: 8, right: 16, top: compact ? 10 : 36, bottom: compact ? 22 : 34, containLabel: true },
+      legend: compact ? { show: false } : seriesLegend(names, theme),
       tooltip: {
         ...(base.tooltip as object),
         trigger: 'axis',
@@ -81,7 +81,9 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
         ...valueAxisStyle(theme),
         axisLabel: { ...valueAxisStyle(theme).axisLabel, formatter: (v: number) => pct(v, 0) },
       },
-      dataZoom: zoomControls(theme).map((z) => ({ ...z, ...(range ?? FULL_RANGE) })),
+      dataZoom: zoomControls(theme)
+        .filter((z) => !compact || z.type === 'inside')
+        .map((z) => ({ ...z, ...(range ?? FULL_RANGE) })),
       series: [
         {
           id: 'data-zones',
@@ -144,7 +146,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
     }
     // `zoom.version` and `zoom.settled` are the signals to re-read the zoom position.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleResults, activeResult, names, zones, zonesByName, narrow, colorOf, theme, zoom.version, zoom.settled])
+  }, [visibleResults, activeResult, names, zones, zonesByName, narrow, compact, colorOf, theme, zoom.version, zoom.settled])
 
   const onEvents = useMemo(
     () => ({
@@ -178,11 +180,12 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
   return (
     <ChartFrame
       wide
-      title="Drawdown"
+      compact={compact}
+      title="낙폭(Drawdown)"
       explanation="직전 고점 대비 얼마나 내려와 있는지입니다. 0%는 고점, 낮을수록 깊은 하락이고, 점은 각 포트폴리오의 가장 깊은 지점입니다. 아래 기간 버튼은 확대만 하며, 값은 그래프와 표의 계산 결과 그대로입니다."
       option={option}
       emptyMessage={emptyMessage}
-      height={narrow ? 320 : 360}
+      height={compact ? undefined : narrow ? 320 : 360}
       controls={<PeriodShortcuts zoom={zoom} />}
       footer={visibleResults.length > 0 ? <ZoneNote zones={zones} scope={zoneScope(names)} nameOf={nameOfAsset} theme={theme} /> : undefined}
       table={table}
