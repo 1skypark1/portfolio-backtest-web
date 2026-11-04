@@ -617,7 +617,7 @@ LOSS_DATES = ["2020-01-02", "2020-01-31", "2020-02-03", "2020-02-28", "2020-03-0
 )
 def test_total_loss_is_refused(returns, kwargs):
     result = run(dataset(LOSS_DATES, {"A": returns}), {"A": 100}, **kwargs)
-    assert result == {"status": "failure", "reason": "total loss"}
+    assert result == {"status": "failure", "code": "total_loss", "reason": "total loss"}
 
 
 def test_total_loss_counts_negative_cash():
@@ -1019,3 +1019,31 @@ def test_compare_command_exit_codes(tmp_path, capsys):
     assert ve.main(["--compare", "--ts-output", str(ts_path), "--output", str(py_path)]) == 1
     assert "c.cagr" in capsys.readouterr().out
     assert ve.main(["--compare", "--ts-output", str(tmp_path / "absent.json"), "--output", str(py_path)]) == 1
+
+
+# ---- failure classes: two failures with different reasons must not compare equal
+
+
+def test_failures_carry_the_class_the_engine_reports():
+    d = dataset(["2020-01-02", "2020-01-03", "2020-01-06"], {"A": [0.01, 0.01]}, actual_from={"A": None})
+    port = {"id": "p", "name": "p", "weights": {"A": 100}}
+    ok = options("2020-01-02", "2020-01-06")
+    cases = {
+        "inverted": (d, port, options("2020-01-06", "2020-01-02"), "invalid_options"),
+        "single_session": (d, port, options("2020-01-02", "2020-01-02"), "empty_range"),
+        "no_actual": (d, port, options("2020-01-02", "2020-01-06", dataMode="actualOnly"), "no_actual_data"),
+        "unknown_asset": (d, {**port, "weights": {"B": 100}}, ok, "unknown_asset"),
+        "weights": (d, {**port, "weights": {"A": 90}}, ok, "invalid_weights"),
+        "rule": (d, {**port, "rebalance": {"kind": "interval", "months": 0}}, ok, "invalid_rule"),
+    }
+    for name, (data, portfolio, opts, code) in cases.items():
+        result = ve.run_backtest(data, portfolio, opts)
+        assert (result["status"], result["code"]) == ("failure", code), name
+
+
+def test_compare_reports_a_different_failure_reason():
+    ts = {"c": {"status": "failure", "reason": "empty_range", "message": "", "gaps": []}}
+    same = {"c": {"status": "failure", "code": "empty_range", "reason": "window holds fewer than two sessions"}}
+    other = {"c": {"status": "failure", "code": "invalid_options", "reason": "start is after end"}}
+    assert ve.compare_results(ts, same) == []
+    assert len(ve.compare_results(ts, other)) == 1

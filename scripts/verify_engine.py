@@ -95,6 +95,22 @@ def resolve_window(dataset: dict, assets: list[str], options: dict) -> tuple[int
     return first, last
 
 
+def actual_history_error(dataset: dict, assets: list[str], options: dict) -> str | None:
+    """actualOnly needs every asset to have a real return inside the window: `actualFrom` is set and the session after
+    it is not past the end date (CONTRACT section 4, 'actualOnly')."""
+    if options["dataMode"] != "actualOnly":
+        return None
+    dates = dataset["dates"]
+    end = bisect.bisect_right(dates, options["end"])
+    for asset in assets:
+        actual_from = dataset["assets"][asset]["actualFrom"]
+        if actual_from is None:
+            return f"{asset} has no actual history"
+        if bisect.bisect_left(dates, actual_from) + 1 >= end:
+            return f"{asset} has no actual return before {options['end']}"
+    return None
+
+
 # ---------------------------------------------------------------- dataset checks
 
 
@@ -425,8 +441,17 @@ def reliability_by_level(dataset: dict, assets: list[str], weights: list[float],
     return shares
 
 
-def failure(reason: str) -> dict[str, Any]:
-    return {"status": "failure", "reason": reason}
+# The failure classes both implementations report (FailureReason in src/engine/types.ts). `code` is what the comparison
+# checks; `reason` is free text for the reader.
+FAILURE_CODES = (
+    "invalid_dataset", "invalid_options", "invalid_weights", "unknown_asset", "invalid_rule", "empty_range",
+    "no_actual_data", "null_gap", "cpi_unavailable", "total_loss", "non_finite_result",
+)
+
+
+def failure(reason: str, code: str) -> dict[str, Any]:
+    assert code in FAILURE_CODES, code
+    return {"status": "failure", "code": code, "reason": reason}
 
 
 # ---------------------------------------------------------------- backtest
@@ -437,35 +462,40 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
     if not validated:
         error = dataset_error(dataset)
         if error:
-            return failure(f"invalid dataset: {error}")
+            return failure(f"invalid dataset: {error}", "invalid_dataset")
     if not is_calendar_date(options["start"]) or not is_calendar_date(options["end"]):
-        return failure("impossible date")
+        return failure("impossible date", "invalid_options")
+    if options["start"] > options["end"]:
+        return failure("start is after end", "invalid_options")
     dates: list[str] = dataset["dates"]
     weight_map = {asset: float(weight) for asset, weight in portfolio["weights"].items() if float(weight) != 0}
     if not weight_map:
-        return failure("empty portfolio")
+        return failure("empty portfolio", "invalid_weights")
     unknown = [asset for asset in weight_map if asset not in dataset["assets"]]
     if unknown:
-        return failure(f"unknown assets {unknown}")
+        return failure(f"unknown assets {unknown}", "unknown_asset")
     if any(weight < 0 for weight in weight_map.values()):
-        return failure("negative weight")
+        return failure("negative weight", "invalid_weights")
     if abs(sum(weight_map.values()) - 100) > 1e-9:
-        return failure("weights do not sum to 100")
+        return failure("weights do not sum to 100", "invalid_weights")
     assets = list(weight_map)
     weights = [weight_map[asset] / 100 for asset in assets]
 
     if options["initialUsd"] < 0 or options["monthlyContributionUsd"] < 0:
-        return failure("negative amount")
+        return failure("negative amount", "invalid_options")
     if options["initialUsd"] == 0 and options["monthlyContributionUsd"] == 0:
-        return failure("nothing invested")
+        return failure("nothing invested", "invalid_options")
 
+    missing_actual = actual_history_error(dataset, assets, options)
+    if missing_actual:
+        return failure(missing_actual, "no_actual_data")
     window = resolve_window(dataset, assets, options)
     if window is None:
-        return failure("window holds no sessions")
+        return failure("window holds no sessions", "empty_range")
     first, last = window
     if first >= last:
         # READING: a single session has no return at all, so there is nothing to report.
-        return failure("window holds fewer than two sessions")
+        return failure("window holds fewer than two sessions", "empty_range")
 
     use_fx = options["fxMode"] == "fxApplied"
     use_real = bool(options["real"])
@@ -474,14 +504,14 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
     asset_returns = [dataset["assets"][asset]["returns"] for asset in assets]
     for i in range(first + 1, last + 1):
         if risk_free[i] is None or any(series[i] is None for series in asset_returns):
-            return failure(f"null return on {dates[i]}")
+            return failure(f"null return on {dates[i]}", "null_gap")
     if use_fx and any(fx[i] is None for i in range(first, last + 1)):
-        return failure("null exchange rate in window")
+        return failure("null exchange rate in window", "null_gap")
 
     # READING: Portfolio.rebalance, when present, overrides BacktestOptions.rebalance.
     rule = portfolio.get("rebalance") or options["rebalance"]
     if rule["kind"] == "interval" and int(rule["months"]) < 1:
-        return failure("interval months must be at least 1")
+        return failure("interval months must be at least 1", "invalid_rule")
     anchor_month = month_number(dates[first])
 
     # With no initial capital there is no return until money arrives, and the first contribution is the opening
@@ -490,7 +520,7 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
     if options["initialUsd"] == 0:
         funded = next((i for i in range(first + 1, last + 1) if is_first_session_of_month(dates, i)), last)
         if funded >= last:
-            return failure("no session after the first contribution")
+            return failure("no session after the first contribution", "empty_range")
 
     distributions = []
     for asset in assets:
@@ -511,7 +541,7 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
         for i in range(first, last + 1):
             level = cpi_level(dataset["cpi"], dates[i])
             if level is None:
-                return failure("no CPI at or before window start")
+                return failure("no CPI at or before window start", "cpi_unavailable")
             cpi_levels[i] = level
 
     def deflator(i: int) -> float:
@@ -578,7 +608,7 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
         # Section 4: nothing left means no later return can be defined, and a contribution would only hide the loss.
         value_before_flow = sum(holdings) + cash
         if i > funded and value_before_flow <= 0:
-            return failure("total loss")
+            return failure("total loss", "total_loss")
 
         # ③ contribution, bought at target weights. C = N + c·N, so the invested net N is C/(1+c).
         contribution = 0.0
@@ -612,7 +642,7 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
                 execute = True
                 breached = None  # unconditional full restore wins when both land on one day: one trade
         elif kind != "none":
-            return failure(f"unknown rebalance kind {kind}")
+            return failure(f"unknown rebalance kind {kind}", "invalid_rule")
 
         if execute:
             value_now = sum(holdings) + cash
@@ -670,7 +700,7 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
     try:
         cagr = twr_end ** (365.25 / calendar_days) - 1
     except OverflowError:
-        return failure("non-finite result")
+        return failure("non-finite result", "non_finite_result")
 
     count = len(returns)
     volatility: float | None = None
@@ -708,7 +738,7 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
 
     scalars = [final_value, twr_end, cagr, volatility, sharpe, sortino, calmar, mwr, total_cost, total_tax, cash_pnl, *pnl, *annual.values(), *monthly_returns.values()]
     if any(value is not None and not math.isfinite(value) for value in scalars):
-        return failure("non-finite result")
+        return failure("non-finite result", "non_finite_result")
 
     return {
         "status": "ok",
@@ -1116,6 +1146,8 @@ def compare_results(ts_results: dict, py_results: dict) -> list[str]:
             differences.append(f"{case_id}.status: ts={ts_case.get('status')!r} py={py_case.get('status')!r} (py reason: {py_case.get('reason')!r})")
             continue
         if py_case.get("status") == "failure":
+            if ts_case.get("reason") != py_case.get("code"):
+                differences.append(f"{case_id}.reason: ts={ts_case.get('reason')!r} py={py_case.get('code')!r} ({py_case.get('reason')})")
             continue
         for field in EXACT_FIELDS:
             if ts_case.get(field) != py_case.get(field):
