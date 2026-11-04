@@ -127,8 +127,8 @@ export const MonthlyHeatmap = memo(function MonthlyHeatmap({ results, activeResu
       title="월간 수익률"
       explanation={
         <>
-          세로는 연도, 가로는 1월부터 12월입니다. 칸의 숫자는 그달 수익률(%)이고, 파랑은 수익, 빨강은 손실, 회색은 0에 가깝다는 뜻입니다.
-          {activeResult ? <> 지금은 <strong>{activeResult.portfolioName}</strong>을(를) 보여 줍니다.</> : null}
+          세로는 연도, 가로는 1월부터 12월입니다. 칸의 숫자는 그달 수익률(%)이고, 빨강은 수익, 파랑은 손실, 회색은 0에 가깝다는 뜻입니다.
+          {activeResult ? <> 지금 보여 주는 포트폴리오: <strong>{activeResult.portfolioName}</strong></> : null}
         </>
       }
       option={option}

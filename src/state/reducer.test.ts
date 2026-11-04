@@ -144,3 +144,25 @@ describe('import', () => {
     expect(undone.notice).toBeNull()
   })
 })
+
+describe('my presets', () => {
+  it('tells the reader a preset was saved', () => {
+    const state = defaultState()
+    const saved = reducer(state, { type: 'savePreset', id: state.portfolios[0]!.id, presetId: 'c1' })
+    expect(saved.customPresets).toHaveLength(1)
+    expect(saved.notice?.message).toContain('저장했습니다')
+  })
+
+  it('replaces a preset of the same name instead of listing it twice', () => {
+    const state = defaultState()
+    const id = state.portfolios[0]!.id
+    const first = reducer(state, { type: 'savePreset', id, presetId: 'c1' })
+    const edited = reducer(first, { type: 'setWeight', id, assetId: 'QQQM', weight: 40 })
+    const renamed = reducer(edited, { type: 'renamePortfolio', id, name: first.customPresets[0]!.name })
+    const second = reducer(renamed, { type: 'savePreset', id, presetId: 'c2' })
+    expect(second.customPresets).toHaveLength(1)
+    expect(second.customPresets[0]!.id).toBe('c1')
+    expect(second.customPresets[0]!.assets.find((a) => a.id === 'QQQM')!.weight).not.toBe(50)
+    expect(second.notice?.message).toContain('덮어썼습니다')
+  })
+})

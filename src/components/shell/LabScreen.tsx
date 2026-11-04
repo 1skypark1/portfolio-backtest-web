@@ -15,7 +15,7 @@ import { PeriodControls } from '../PeriodControls'
 import { PortfolioEditor } from '../PortfolioEditor'
 import { RebalanceControls } from '../RebalanceControls'
 import { ReliabilityLine, ReliabilityPanel, ReliabilitySummary } from '../ReliabilityPanel'
-import { RunStatus } from '../RunStatus'
+import { NoticeBar, RunStatus } from '../RunStatus'
 import { useRun } from '../RunContext'
 import { Segmented } from '../controls'
 import { DisplayReadouts } from './DisplayReadouts'
@@ -114,6 +114,7 @@ export function LabScreen({ data, appWidth, onOpenSettings }: Props) {
       </div>
 
       <div className="panels">
+        <NoticeBar />
         <div className="panel-pane panel-pane--comp" role="tabpanel" id="panel-comp" aria-labelledby="key-comp" hidden={editing !== 'comp'}>
           <PortfolioEditor />
         </div>
@@ -136,7 +137,7 @@ export function LabScreen({ data, appWidth, onOpenSettings }: Props) {
       {showResults ? (
         <div className="lab-results" id="panel-res" ref={resultsRef} role={sideBySide ? undefined : 'tabpanel'} aria-labelledby={sideBySide ? undefined : 'key-res'} data-testid="results">
           <div className="lab-results__in">
-            <RunStatus />
+            <RunStatus showNotice={!sideBySide} />
             <ReliabilitySummary />
             <KpiCards />
             <DcaSummary />

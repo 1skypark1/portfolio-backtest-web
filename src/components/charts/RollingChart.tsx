@@ -69,7 +69,7 @@ export const RollingChart = memo(function RollingChart({ results, visibleResults
           return tooltipRows(`${utcToDate(head.axisValue)} 기준 직전 ${windowName} ${METRIC_LABEL[metric]}`, rows, theme)
         },
       },
-      xAxis: { type: 'time', ...timeAxisStyle(theme) },
+      xAxis: { type: 'time', ...timeAxisStyle(theme), axisLabel: { ...timeAxisStyle(theme).axisLabel, formatter: { year: '{yyyy}', month: '{yyyy}.{MM}', day: '{MM}.{dd}' } }, },
       yAxis: { type: 'value', ...axis, axisLabel: { ...axis.axisLabel, formatter: (v: number) => pct(v, 0) } },
       series: withData.map((r, index) => ({
         id: r.portfolioId,
@@ -103,12 +103,12 @@ export const RollingChart = memo(function RollingChart({ results, visibleResults
   const windowDays = first ? rollingOf(first, span).window : 0
 
   let emptyMessage = '표시할 데이터가 없습니다.'
-  if (results.length === 0) emptyMessage = '계산에 성공한 포트폴리오가 없습니다. 위의 실행 상태에서 제외된 사유를 확인하세요.'
+  if (results.length === 0) emptyMessage = '계산에 성공한 포트폴리오가 없습니다. 결과 패널 맨 위의 안내에서 제외된 사유를 확인하세요.'
   else if (visibleResults.length === 0) emptyMessage = '모든 포트폴리오를 숨겼습니다. 포트폴리오 카드의 색 점을 눌러 다시 켜세요.'
   else if (availability.withData.length === 0 && first) {
     // The range is shorter than the window, so no month-end has a full window behind it.
     const parts = [
-      `${WINDOW_LABEL[span]} Rolling은 직전 ${windowDays.toLocaleString('en-US')}거래일(약 ${windowYears(windowDays)}년)이 있어야 첫 점이 생깁니다. 지금 구간은 ${first.dates.length.toLocaleString('en-US')}거래일(약 ${rangeYears(first.start, first.end)}년)이라 그릴 수 없습니다.`,
+      `${WINDOW_LABEL[span]} 이동 구간은 직전 ${windowDays.toLocaleString('en-US')}거래일(약 ${windowYears(windowDays)}년)이 있어야 첫 점이 생깁니다. 지금 구간은 ${first.dates.length.toLocaleString('en-US')}거래일(약 ${rangeYears(first.start, first.end)}년)이라 그릴 수 없습니다.`,
     ]
     if (otherHasData) parts.push(`${WINDOW_LABEL[otherWindow]} 보기로 바꾸면 볼 수 있습니다.`)
     parts.push(actualOnly ? "'실제 ETF 데이터만' 보기라 구간이 짧습니다. 확장 데이터로 바꾸거나 시작일을 앞당기세요." : '시작일을 앞당겨 구간을 늘려 보세요.')
@@ -136,7 +136,7 @@ export const RollingChart = memo(function RollingChart({ results, visibleResults
   return (
     <ChartFrame
       wide
-      title="Rolling 수익률과 변동성"
+      title="이동 수익률과 변동성"
       explanation={`각 점은 그 달 말까지 직전 ${WINDOW_LABEL[span]} 동안의 ${METRIC_LABEL[metric]}입니다. 선이 크게 오르내릴수록 언제 시작했느냐에 따라 결과가 크게 달라집니다.`}
       option={option}
       emptyMessage={emptyMessage}

@@ -163,7 +163,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
   }, [visibleResults, names, zones, money])
 
   const emptyMessage =
-    results.length === 0 ? '계산에 성공한 포트폴리오가 없습니다. 위의 계산 안내를 확인하세요.' : '모든 포트폴리오가 숨겨져 있습니다. 포트폴리오 카드의 색 점을 눌러 다시 켜세요.'
+    results.length === 0 ? '계산에 성공한 포트폴리오가 없습니다. 화면 위쪽의 신뢰도 줄에서 사유를 확인하세요.' : '모든 포트폴리오가 숨겨져 있습니다. 포트폴리오 카드의 색 점을 눌러 다시 켜세요.'
 
   return (
     <ChartFrame

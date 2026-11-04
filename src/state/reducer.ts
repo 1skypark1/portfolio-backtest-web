@@ -137,7 +137,12 @@ export function reducer(state: AppState, action: Action): AppState {
       const source = state.portfolios.find((p) => p.id === action.id)
       if (!source) return state
       const preset = { id: action.presetId, name: source.name, assets: source.assets.map((a) => ({ ...a })), ...(source.rebalance ? { rebalance: source.rebalance } : {}) }
-      return { ...state, customPresets: [...state.customPresets, preset] }
+      // The same name replaces the saved preset, which is how a preset is edited: load it, change it, save it again (INT-07).
+      const key = source.name.trim().toLowerCase()
+      const existing = state.customPresets.find((p) => p.name.trim().toLowerCase() === key)
+      const customPresets = existing ? state.customPresets.map((p) => (p === existing ? { ...preset, id: existing.id } : p)) : [...state.customPresets, preset]
+      const message = existing ? `내 프리셋 「${source.name}」을 새 구성으로 덮어썼습니다.` : `내 프리셋 「${source.name}」으로 저장했습니다. 프리셋 목록의 내 프리셋에서 불러올 수 있습니다.`
+      return { ...state, customPresets, notice: { kind: 'info', message, canUndo: false } }
     }
     case 'deletePreset':
       return { ...state, customPresets: state.customPresets.filter((p) => p.id !== action.presetId) }

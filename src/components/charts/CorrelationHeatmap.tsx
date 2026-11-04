@@ -10,6 +10,7 @@ import { Segmented } from '../controls'
 import { ChartNote, DivergingLegend, PortfolioPicker, periodNotes, useElementWidth, WidthProbe } from './HeatmapParts'
 import { coefficientText, correlationView, divergingFill, readableText, unionAssetIds, type CorrelationCell } from './heatmapMath'
 import type { ChartProps } from './types'
+import type { ChartTheme } from '../../lib/theme'
 
 type Scope = 'portfolio' | 'union'
 
@@ -35,6 +36,11 @@ interface CellDatum {
   cell: CorrelationCell
   itemStyle: { color: string }
   label: { color: string }
+}
+
+/** A correlation is not a gain or a loss, so it gets one ramp of intensity and never the up (red) and down (blue) colours. */
+function correlationScale(theme: ChartTheme): ChartTheme['diverging'] {
+  return { negative: theme.gridLine, mid: theme.axisLine, positive: theme.textSecondary }
 }
 
 export const CorrelationHeatmap = memo(function CorrelationHeatmap({ results, visibleResults, activeResult, onSelectPortfolio, manifest, theme }: ChartProps) {
@@ -84,7 +90,7 @@ export const CorrelationHeatmap = memo(function CorrelationHeatmap({ results, vi
           })
           return
         }
-        const fill = divergingFill(cell.value, 1, theme.diverging)
+        const fill = divergingFill(cell.value, 1, correlationScale(theme))
         data.push({ value: [j, i, cell.value], text: coefficientText(cell.value, digits), row: rowLabel, col: colLabel, cell, itemStyle: { color: fill }, label: { color: readableText(fill, ink[0], ink[1]) } })
       })
     })
@@ -127,7 +133,7 @@ export const CorrelationHeatmap = memo(function CorrelationHeatmap({ results, vi
         axisLabel: { color: theme.axisText, fontSize: 11, interval: 0 },
       },
       // A heatmap only draws with a visualMap. It is hidden; each cell's colour is also set explicitly (itemStyle).
-      visualMap: { show: false, type: 'continuous', min: -1, max: 1, dimension: 2, inRange: { color: [theme.diverging.negative, theme.diverging.mid, theme.diverging.positive] }, outOfRange: { color: [theme.gridLine] } },
+      visualMap: { show: false, type: 'continuous', min: -1, max: 1, dimension: 2, inRange: { color: [correlationScale(theme).negative, correlationScale(theme).mid, correlationScale(theme).positive] }, outOfRange: { color: [theme.gridLine] } },
       series: [
         {
           id: 'correlation',
@@ -185,7 +191,7 @@ export const CorrelationHeatmap = memo(function CorrelationHeatmap({ results, vi
       footer={
         <div style={{ display: 'grid', gap: 8 }}>
           <WidthProbe probe={probe} />
-          {option ? <DivergingLegend theme={theme} left="−1 반대로" middle="0 무관" right="+1 같이" /> : null}
+          {option ? <DivergingLegend theme={{ ...theme, diverging: correlationScale(theme) }} left="−1 반대로" middle="0 무관" right="+1 같이" /> : null}
           {option && monthsText ? (
             <ChartNote>
               관측 {monthsText}의 월간 수익률 기준입니다.

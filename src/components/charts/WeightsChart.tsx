@@ -15,7 +15,8 @@ import { ChartNote, PortfolioPicker, periodNotes, useElementWidth, WidthProbe } 
 import { CASH_ID, eventKeepIndices, MANY_MARKERS, nearestEventIndex, eventsTouchCash, latestEvents, markerStyle, TICK_PCT, triggerLabel, weightColumns, yearEndIndices } from './weightsModel'
 import type { ChartProps } from './types'
 
-const MAX_POINTS = 1600
+/** About a point every two weeks over 25 years: daily price noise would draw a ragged edge on every band (V17). */
+const MAX_POINTS = 480
 /** Axis labels and padding around the plot, used only to estimate the plot width from the frame width. */
 const PLOT_MARGIN_PX = 56
 /** Rows in the event table before "show all". */
@@ -116,7 +117,8 @@ export const WeightsChart = memo(function WeightsChart({ results, activeResult, 
   const colorOf = (id: string): string => (id === CASH_ID ? theme.neutral : theme.assetColor(id))
 
   const option = useMemo<EChartsOption | null>(() => {
-    if (!activeResult || columns.length === 0 || activeResult.dates.length < 2) return null
+    // One asset is a flat 100% block with nothing to read.
+    if (!activeResult || columns.length <= 1 || activeResult.dates.length < 2) return null
     const events = activeResult.rebalances
     const eventMs = events.map((e) => dateToUtc(e.date))
     // A hover within about two pixels of a rebalance shows that rebalance, whichever day the pointer snapped to.
@@ -170,7 +172,7 @@ export const WeightsChart = memo(function WeightsChart({ results, activeResult, 
           return `${html}<div style="margin-top:6px;padding-top:6px;border-top:1px solid ${theme.gridLine};font-size:12px;line-height:1.4;color:${theme.textSecondary};font-variant-numeric:tabular-nums">${detail}</div>`
         },
       },
-      xAxis: { type: 'time', ...timeAxisStyle(theme) },
+      xAxis: { type: 'time', ...timeAxisStyle(theme), axisLabel: { ...timeAxisStyle(theme).axisLabel, formatter: { year: '{yyyy}', month: '{yyyy}.{MM}', day: '{MM}.{dd}' } }, },
       yAxis: {
         type: 'value',
         min: 0,
@@ -222,11 +224,11 @@ export const WeightsChart = memo(function WeightsChart({ results, activeResult, 
       explanation={
         <>
           시간에 따라 실제로 들고 있는 비중입니다. 가격이 오르내리면 비중이 목표에서 벗어나고, 리밸런싱을 하면 목표로 되돌아옵니다.
-          {activeResult ? <> 지금은 <strong>{activeResult.portfolioName}</strong>을(를) 보여 줍니다.</> : null}
+          {activeResult ? <> 지금 보여 주는 포트폴리오: <strong>{activeResult.portfolioName}</strong></> : null}
         </>
       }
       option={option}
-      emptyMessage={activeResult ? '비중을 그릴 수 있는 기간이 아닙니다. 기간을 늘려 보세요.' : '계산에 성공한 포트폴리오가 없어 그릴 수 없습니다. 위쪽 안내에서 원인을 확인하세요.'}
+      emptyMessage={activeResult ? (columns.length === 1 ? '종목이 하나뿐이라 비중이 늘 100%입니다. 그릴 내용이 없습니다.' : '비중을 그릴 수 있는 기간이 아닙니다. 기간을 늘려 보세요.') : '계산에 성공한 포트폴리오가 없어 그릴 수 없습니다. 실행 상태 안내에서 원인을 확인하세요.'}
       height={320}
       controls={<PortfolioPicker results={results} activeId={activeResult?.portfolioId ?? null} onSelect={onSelectPortfolio} />}
       table={table}

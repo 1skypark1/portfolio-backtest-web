@@ -729,3 +729,147 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.run-status--sticky {
+  position: sticky;
+  top: calc(var(--space-3) * -1);
+  z-index: 2;
+  margin-bottom: var(--space-3);
+}
+
+/* ------------------------------------------------------------------ touch targets and finish */
+
+/* 44px for anything pressed on a phone-width app or a touch screen; a mouse on a wide screen keeps the compact size. */
+.shell {
+  --touch: 32px;
+}
+
+@container app (max-width: 767px) {
+  .shell {
+    --touch: 44px;
+  }
+}
+
+@media (pointer: coarse) {
+  .shell {
+    --touch: 44px;
+  }
+}
+
+.btn,
+.select,
+.field__box {
+  min-height: var(--touch);
+}
+
+.btn--quiet {
+  min-height: var(--touch);
+  border-color: var(--rule);
+  color: var(--ink);
+}
+
+.icon-btn {
+  width: max(28px, var(--touch));
+  height: max(28px, var(--touch));
+}
+
+.segmented__item span {
+  display: flex;
+  align-items: center;
+  min-height: calc(var(--touch) - 8px);
+}
+
+.switch {
+  min-height: var(--touch);
+}
+
+.series-legend__item,
+.series-toggle,
+.col-select,
+.rel__pick {
+  min-height: var(--touch);
+}
+
+.series-toggle {
+  min-width: var(--touch);
+  justify-content: center;
+}
+
+/* The weight scale: the track and ticks sit on the middle of whatever height the touch size gives it. */
+.scale {
+  --h: max(28px, var(--touch));
+  height: var(--h);
+  background-size:
+    calc((100% - var(--thumb)) * var(--frac)) 6px,
+    calc(100% - var(--thumb)) 6px,
+    calc((100% - var(--thumb)) / 10) 4px;
+  background-position:
+    calc(var(--thumb) / 2) calc(var(--h) / 2 - 6px),
+    calc(var(--thumb) / 2) calc(var(--h) / 2 - 6px),
+    calc(var(--thumb) / 2) calc(var(--h) / 2 + 3px);
+}
+
+.scale__input::-webkit-slider-thumb {
+  height: calc(var(--h) - 2px);
+}
+
+.scale__input::-moz-range-thumb {
+  height: calc(var(--h) - 2px);
+}
+
+/* Inputs read as inputs: lighter than the plate, with a real edge (V16). */
+.field__box {
+  background: var(--control);
+  border-color: var(--rule-strong);
+}
+
+.card__actions .btn--danger {
+  margin-left: auto;
+  color: var(--ink-2);
+  border-style: dashed;
+}
+
+strong,
+b {
+  font-weight: 620;
+}
+
+.note,
+.chart-frame__note,
+.panel p {
+  text-wrap: pretty;
+}
+
+.segmented {
+  flex-wrap: wrap;
+}
+
+.segmented__item span {
+  white-space: nowrap;
+}
+
+.btn {
+  min-width: var(--touch);
+}
+
+.asset-row__select,
+.card__name-input,
+.asset-search__input,
+.card__actions .select {
+  min-height: var(--touch);
+}
+
+/* A control that is only an edge-less word reads as text, so it gets the same edge an input has (V16). */
+.asset-row__select,
+.card__name-input {
+  border-color: var(--rule);
+}
+
+.card__actions .select {
+  border-color: var(--rule-strong);
+}
+
+.asset-search__input {
+  background: var(--control);
+  border-color: var(--rule-strong);
+}

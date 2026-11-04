@@ -175,13 +175,13 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
   }, [visibleResults, names])
 
   const emptyMessage =
-    results.length === 0 ? '계산에 성공한 포트폴리오가 없습니다. 위의 계산 안내를 확인하세요.' : '모든 포트폴리오가 숨겨져 있습니다. 포트폴리오 카드의 색 점을 눌러 다시 켜세요.'
+    results.length === 0 ? '계산에 성공한 포트폴리오가 없습니다. 화면 위쪽의 신뢰도 줄에서 사유를 확인하세요.' : '모든 포트폴리오가 숨겨져 있습니다. 포트폴리오 카드의 색 점을 눌러 다시 켜세요.'
 
   return (
     <ChartFrame
       wide
       compact={compact}
-      title="낙폭(Drawdown)"
+      title="낙폭"
       explanation="직전 고점 대비 얼마나 내려와 있는지입니다. 0%는 고점, 낮을수록 깊은 하락이고, 점은 각 포트폴리오의 가장 깊은 지점입니다. 아래 기간 버튼은 확대만 하며, 값은 그래프와 표의 계산 결과 그대로입니다."
       option={option}
       emptyMessage={emptyMessage}

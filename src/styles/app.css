@@ -2,6 +2,9 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  /* No double-tap zoom delay on controls, and no rubber-band of the whole page in the home-screen app. */
+  touch-action: manipulation;
+  overscroll-behavior: none;
 }
 
 body {
@@ -14,6 +17,8 @@ body {
   word-break: keep-all;
   overflow-wrap: anywhere;
   -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums lining-nums;
+  -webkit-tap-highlight-color: transparent;
 }
 
 button,

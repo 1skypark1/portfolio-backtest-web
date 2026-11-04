@@ -199,7 +199,7 @@ const PortfolioCard = memo(function PortfolioCard({ portfolio, active, hidden, c
         <button type="button" className="btn btn--quiet" disabled={!canDuplicate} data-testid="duplicate-portfolio" onClick={() => dispatch({ type: 'duplicatePortfolio', id, newId: newId('p') })}>
           복제
         </button>
-        <button type="button" className="btn btn--quiet" data-testid="delete-portfolio" onClick={() => dispatch({ type: 'removePortfolio', id })}>
+        <button type="button" className="btn btn--quiet btn--danger" data-testid="delete-portfolio" onClick={() => dispatch({ type: 'removePortfolio', id })}>
           삭제
         </button>
       </footer>
@@ -261,6 +261,7 @@ export function PortfolioEditor() {
       {customPresets.length > 0 ? (
         <details className="my-presets">
           <summary>내 프리셋 {customPresets.length}개</summary>
+          <p className="note">고쳐서 같은 이름으로 다시 저장하면 덮어씁니다.</p>
           <ul>
             {customPresets.map((preset) => (
               <li key={preset.id}>
