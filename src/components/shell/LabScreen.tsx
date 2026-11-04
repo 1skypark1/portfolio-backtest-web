@@ -88,7 +88,7 @@ export function LabScreen({ data, appWidth, onOpenSettings }: Props) {
   }
 
   return (
-    <div className="lab" data-panel={editing} data-folded={!sideBySide && panel === 'res'} data-stale={view.isStale} data-testid="lab">
+    <div className="lab" data-panel={editing} data-folded={!sideBySide && panel === 'res'} data-stale={view.isStale} data-engine-mode={view.mode} data-runs={view.runs} data-round-trip-ms={view.roundTripMs ?? undefined} data-engine-ms={view.roundTripMs === null ? undefined : view.elapsedMs} data-testid="lab">
       <h1 className="visually-hidden">실험실</h1>
       <section className="display" data-surface="dark" aria-label="결과 화면부" data-testid="display">
         <div className="display__bar">

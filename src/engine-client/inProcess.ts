@@ -1,11 +1,13 @@
-// The fallback transport: the same host on the calling thread. Used where there is no Worker (vitest, tests) and when
-// the worker cannot start. Replies arrive asynchronously, like a worker's, and nothing is copied.
+// The fallback transport: the same host, with its own wasm engine, on the calling thread. Used where there is no Worker
+// (vitest, tests) and when the worker cannot start (a blocked or sandboxed page): the engine then runs on the page's own
+// thread and the screen can stutter while it computes, but it works. Replies arrive asynchronously, like a worker's,
+// and nothing is copied.
 
 import { createHost } from './host'
-import { createTsEngine } from './tsEngine'
+import { createWasmEngine } from './wasmEngine'
 import type { EngineApi, TransportFactory } from './types'
 
-export function inProcessTransport(createEngine: () => EngineApi = createTsEngine): TransportFactory {
+export function inProcessTransport(createEngine: () => EngineApi = createWasmEngine): TransportFactory {
   return (handlers) => {
     let alive = true
     const host = createHost(createEngine(), (message) => {

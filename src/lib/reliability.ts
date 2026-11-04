@@ -2,9 +2,8 @@
 // sensitivity runs and the one-line description of the conditions. No React and no DOM, so all of it is testable.
 // Every number comes from a BacktestResult, the manifest or the settings. Nothing is typed in here.
 
-import { runBacktest } from '../engine/index'
-import { dayNumberOf } from '../engine/prepare'
-import { DATA_LEVELS, type BacktestOptions, type BacktestResult, type DataLevel, type Dataset, type Portfolio, type Segment } from '../engine/types'
+import { dayNumberOf } from './dates'
+import { DATA_LEVELS, type BacktestOptions, type BacktestResult, type CompareResult, type DataLevel, type Portfolio, type Segment } from '../engine/types'
 import { fxRate, fullAmount } from './format'
 import { toEnginePortfolio, type Conversion } from '../state/currency'
 import type { PortfolioDraft, Settings } from '../state/types'
@@ -181,37 +180,55 @@ function sameWeights(a: Readonly<Record<string, number>>, b: Readonly<Record<str
 }
 
 /**
- * Runs each SCHD-holding portfolio twice with the SCHD weight on SCHD and on SCHD_ALT_DVY, over the period of the
- * shown run. A variant that matches the portfolio as it stands reuses the shown result instead of running again.
+ * Runs raw comparisons of one portfolio each through the engine, in order (EngineClient.compare for the app, a direct
+ * engine call in tests). `null` when the answer was superseded by a newer request.
  */
-export function computeSensitivity(
-  dataset: Dataset,
+export type CompareJobs = (jobs: { portfolios: Portfolio[]; options: BacktestOptions }[]) => Promise<CompareResult[] | null>
+
+/**
+ * Runs each SCHD-holding portfolio twice with the SCHD weight on SCHD and on SCHD_ALT_DVY, over the period of the
+ * shown run, all in one engine round trip. A variant that matches the portfolio as it stands reuses the shown result
+ * instead of running again. A single-portfolio comparison gives the numbers of a single run (CONTRACT §4), so the
+ * variants are as the former one-portfolio runs were. `null` when the engine answer was superseded.
+ */
+export async function computeSensitivity(
+  compare: CompareJobs,
   drafts: readonly PortfolioDraft[],
   results: readonly BacktestResult[],
   options: BacktestOptions,
-): SensitivityRow[] {
+): Promise<SensitivityRow[] | null> {
   const byId = new Map(drafts.map((d) => [d.id, d]))
-  const rows: SensitivityRow[] = []
+  const jobs: { portfolios: Portfolio[]; options: BacktestOptions }[] = []
+  const plan: { result: BacktestResult; schd: number | SensitivityVariant; alt: number | SensitivityVariant }[] = []
   for (const result of results) {
     const draft = byId.get(result.portfolioId)
     if (!draft) continue
     const base: Portfolio = toEnginePortfolio(draft)
     if (!holdsDividendProxy(base.weights)) continue
-    const variant = (assetId: DividendProxyId): SensitivityVariant => {
+    // A number is the index of the job whose answer fills the variant.
+    const variant = (assetId: DividendProxyId): number | SensitivityVariant => {
       const weights = withDividendProxy(base.weights, assetId)
       if (sameWeights(weights, base.weights)) return { assetId, result, failure: null }
-      const outcome = runBacktest(dataset, { ...base, weights }, options)
-      return outcome.status === 'ok' ? { assetId, result: outcome, failure: null } : { assetId, result: null, failure: outcome.message }
+      jobs.push({ portfolios: [{ ...base, weights }], options })
+      return jobs.length - 1
     }
-    rows.push({
-      portfolioId: result.portfolioId,
-      name: result.portfolioName,
-      schd: variant('SCHD'),
-      alt: variant('SCHD_ALT_DVY'),
-      proxyDays: replacedDays(result, DIVIDEND_PROXY_IDS),
-    })
+    plan.push({ result, schd: variant('SCHD'), alt: variant('SCHD_ALT_DVY') })
   }
-  return rows
+  const answers = jobs.length > 0 ? await compare(jobs) : []
+  if (answers === null) return null
+  const fill = (assetId: DividendProxyId, slot: number | SensitivityVariant): SensitivityVariant => {
+    if (typeof slot !== 'number') return slot
+    const answer = answers[slot]?.results[0] ?? null
+    if (answer) return { assetId, result: answer, failure: null }
+    return { assetId, result: null, failure: answers[slot]?.failures[0]?.message ?? '엔진이 결과를 돌려주지 않았습니다.' }
+  }
+  return plan.map(({ result, schd, alt }) => ({
+    portfolioId: result.portfolioId,
+    name: result.portfolioName,
+    schd: fill('SCHD', schd),
+    alt: fill('SCHD_ALT_DVY', alt),
+    proxyDays: replacedDays(result, DIVIDEND_PROXY_IDS),
+  }))
 }
 
 /** Held products that are not ETFs. The real-data modes count them as real history, so the screen has to say so. */

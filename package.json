@@ -4,18 +4,20 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "dev": "npm run build:wasm && vite",
+    "build:wasm": "node tools/build-wasm.mjs",
+    "build": "npm run build:wasm && tsc --noEmit && vite build",
     "build:public": "npm run build && rm -rf dist/data",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "npm run build:wasm && vitest run",
     "test:e2e": "playwright test",
-    "typecheck": "tsc --noEmit",
+    "perf:e2e": "PBL_PERF=1 playwright test e2e/perf.spec.ts",
+    "typecheck": "npm run build:wasm && tsc --noEmit",
     "test:py": ".venv/bin/python -m pytest -q",
     "test:tools": "node --test tools/*.test.mjs",
     "test:rust": "cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked --workspace",
     "check": "npm run typecheck && npm test && npm run test:rust && npm run test:py && npm run test:tools",
-    "check:data": ".venv/bin/python scripts/validate_data.py && .venv/bin/python scripts/verify_engine.py && tsx scripts/run_engine_cases.ts && .venv/bin/python scripts/verify_engine.py --compare",
+    "check:data": ".venv/bin/python scripts/validate_data.py && .venv/bin/python scripts/verify_engine.py && cargo run --release --locked -p pbl-engine --bin run_cases && .venv/bin/python scripts/verify_engine.py --compare --engine-output data/verification/engine_output_rust.json --engine-label rust",
     "lint-free": "echo \"no linter configured\""
   },
   "dependencies": {
@@ -31,7 +33,6 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.2.1",
     "tailwindcss": "^4.3.4",
-    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.3.5",
     "vitest": "^5.1.0"

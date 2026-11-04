@@ -4,15 +4,17 @@
 //   <ReliabilityPanel />    the full section, mounted above the charts.
 //   <ReliabilitySummary />  actual-data share, a bar and the one-click actual-only button. Mount it next to the KPI cards.
 
-import { useMemo, useRef, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { DATA_LEVELS, type BacktestResult, type DataLevel } from '../engine/types'
 import type { AssetMeta, Manifest, OverlapReport } from '../data/types'
+import { getEngineClient } from '../engine-client'
 import { MISSING, pct, plain, ratio, sharePct, signedPct } from '../lib/format'
 import {
   LEVEL_INFO,
   actualShare,
   buildTimelines,
   computeSensitivity,
+  type CompareJobs,
   conditionRows,
   costText,
   fxBasisText,
@@ -583,18 +585,37 @@ function ComparedNotices({ active, results, manifest }: { active: BacktestResult
 
 /* ------------------------------------------------------------------ SCHD vs SCHD_ALT_DVY, run live */
 
-/** The sensitivity runs only when the screen is settled, and the last settled rows stay up while a newer edit computes. */
+/** The engine channel of the sensitivity runs: behind the screen's own run and the preview. */
+const SENSITIVITY_CHANNEL = 'sensitivity'
+
+/**
+ * The sensitivity runs in the engine worker once the screen is settled; the last settled rows stay up while a newer
+ * edit computes, and an answer for inputs that have since changed is dropped.
+ */
 function useSensitivity(): SensitivityRow[] {
   const { state } = useStore()
   const { view, data } = useRun()
-  const fresh = useMemo(() => {
-    if (view.isStale) return null
+  const [rows, setRows] = useState<SensitivityRow[]>([])
+  useEffect(() => {
+    if (view.isStale) return
+    let current = true
     const options = { ...buildOptions(data.dataset, state.settings, view.conversion), start: view.start, end: view.end }
-    return computeSensitivity(data.dataset, state.portfolios, view.results, options)
+    const compare: CompareJobs = async (jobs) => {
+      const outcome = await getEngineClient().compare(data.dataset, jobs, SENSITIVITY_CHANNEL)
+      return outcome.status === 'ok' ? outcome.results : null
+    }
+    computeSensitivity(compare, state.portfolios, view.results, options).then(
+      (next) => {
+        if (current && next) setRows(next)
+      },
+      // A hint is allowed to be missing; the main run reports real engine failures.
+      () => undefined,
+    )
+    return () => {
+      current = false
+    }
   }, [view, data.dataset, state.portfolios, state.settings])
-  const kept = useRef<SensitivityRow[]>([])
-  if (fresh) kept.current = fresh
-  return fresh ?? kept.current
+  return rows
 }
 
 function Sensitivity({ activeId }: { activeId: string }) {

@@ -256,6 +256,26 @@ fn build_cpi(months: &[String], values: &[f64], month_index: &[i64]) -> Prepared
     out
 }
 
+/// The refusal for a document the typed form cannot read. A wrong `schemaVersion` is named first: a file from another
+/// schema usually lacks fields too, and the version is the useful part of the message.
+fn unreadable<T>(
+    loose: Option<&serde_json::Value>,
+    reading_error: &str,
+) -> Result<T, DatasetError> {
+    if let Some(version) = loose.and_then(|v| v.get("schemaVersion"))
+        && version.as_u64() != Some(1)
+    {
+        let shown = match version {
+            serde_json::Value::String(s) => s.clone(),
+            other => other.to_string(),
+        };
+        return err(format!("지원하지 않는 schemaVersion입니다: {shown}"));
+    }
+    err(format!(
+        "데이터셋 형식이 올바르지 않습니다: {reading_error}"
+    ))
+}
+
 impl PreparedDataset {
     /// Validates a typed dataset (every check of CONTRACT section 4 "데이터셋 검사", on every asset and series, held or not).
     pub fn from_dataset(dataset: &Dataset) -> Result<Self, DatasetError> {
@@ -354,7 +374,7 @@ impl PreparedDataset {
     pub fn from_value(value: &serde_json::Value) -> Result<Self, DatasetError> {
         match Dataset::deserialize_from(value) {
             Ok(dataset) => PreparedDataset::from_dataset(&dataset),
-            Err(error) => err(format!("데이터셋 형식이 올바르지 않습니다: {error}")),
+            Err(error) => unreadable(Some(value), &error.to_string()),
         }
     }
 
@@ -362,7 +382,10 @@ impl PreparedDataset {
     pub fn from_json_str(text: &str) -> Result<Self, DatasetError> {
         match serde_json::from_str::<Dataset>(text) {
             Ok(dataset) => PreparedDataset::from_dataset(&dataset),
-            Err(error) => err(format!("데이터셋 형식이 올바르지 않습니다: {error}")),
+            Err(error) => {
+                let loose = serde_json::from_str::<serde_json::Value>(text).ok();
+                unreadable(loose.as_ref(), &error.to_string())
+            }
         }
     }
 
@@ -568,5 +591,38 @@ mod tests {
         );
         assert_eq!(cpi.values[4], 102.0);
         assert!(cpi.values[0].is_nan());
+    }
+
+    #[test]
+    fn a_wrong_schema_version_is_named_even_when_other_fields_are_missing() {
+        for text in [r#"{"schemaVersion":2}"#, r#"{"schemaVersion":"x"}"#] {
+            let error = PreparedDataset::from_json_str(text).expect_err("refused");
+            assert!(
+                error.message.contains("지원하지 않는 schemaVersion"),
+                "{error}"
+            );
+            let value: serde_json::Value = serde_json::from_str(text).expect("json");
+            let error = PreparedDataset::from_value(&value).expect_err("refused");
+            assert!(
+                error.message.contains("지원하지 않는 schemaVersion"),
+                "{error}"
+            );
+        }
+        let error = PreparedDataset::from_json_str("null").expect_err("refused");
+        assert!(
+            error
+                .message
+                .starts_with("데이터셋 형식이 올바르지 않습니다"),
+            "{error}"
+        );
+        let error = PreparedDataset::from_json_str("[]").expect_err("refused");
+        assert!(
+            error
+                .message
+                .starts_with("데이터셋 형식이 올바르지 않습니다"),
+            "{error}"
+        );
+        let truncated = PreparedDataset::from_json_str(r#"{"schemaVersion":1,"dates":["#);
+        assert!(truncated.is_err());
     }
 }

@@ -1,53 +1,66 @@
 # engine-client: 엔진 경계
 
-UI는 백테스트 엔진을 이 폴더의 `EngineApi`로만 부른다. M2에서 TS 엔진(`src/engine/*`)을 Rust/WASM 엔진으로 바꿀 때 어댑터 하나만 바꾸도록 만든 이음새다. 결과 타입의 집은 계속 `src/engine/types.ts`이다(TS 엔진을 지워도 이 파일과 UI가 import하는 것은 남긴다).
+UI는 백테스트 엔진을 이 폴더의 `EngineApi`로만 부른다. 엔진은 Rust(`crates/pbl-engine`)를 `crates/pbl-wasm`이 감싼 WASM이고, 어댑터는 `wasmEngine.ts` 하나다. 결과 타입의 집은 `src/engine/types.ts`이다(TS 엔진은 M2에서 지웠고 이 파일만 남았다).
 
 ## 구성
 
 | 파일 | 역할 |
 |---|---|
-| `types.ts` | `EngineApi`, 메시지 프로토콜(`ToWorker`/`FromWorker`), `Transport` |
-| `tsEngine.ts` | 지금의 어댑터. `compareBacktests`를 감싼다 |
-| `host.ts` | 엔진 쪽 코드. 데이터셋을 들고 있다가 `run` 요청 하나를 `runComparison` 전체(환산, 예측 빗나감 재실행, 실패 이름 붙이기)로 답한다. `Worker`를 모른다 |
+| `types.ts` | `EngineApi`, 메시지 프로토콜(`ToWorker`/`FromWorker`), `Transport`, `CompareJob`, `RunOutcome`/`CompareOutcome` |
+| `wasm.ts` | wasm 모듈 초기화(`loadWasm()`, 스레드당 한 번). 브라우저와 Worker는 Vite가 번들한 `.wasm`을 받고, vitest는 `src/test-support/wasmSetup.ts`가 바이트로 먼저 올려 둔다 |
+| `wasmEngine.ts` | `EngineApi` 어댑터. 데이터셋을 JSON 문자열로 한 번 올리고, 비교 한 번을 메타데이터 JSON과 여섯 시계열 `Float64Array`로 받아 `CompareResult`로 조립한다 |
+| `host.ts` | 엔진 쪽 코드. 데이터셋을 들고 있다가 `run` 요청 하나를 `runComparison` 전체(환산, 예측 빗나감 재실행, 실패 이름 붙이기)로, `compare` 요청을 날 비교 여러 건으로 답한다. `Worker`를 모른다 |
 | `worker.ts` | Worker 진입점. `host`를 postMessage에 연결한다. 엔진을 고르는 줄은 여기 한 곳이다 |
 | `workerTransport.ts` | `new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })` |
-| `inProcess.ts` | 같은 `host`를 호출 스레드에서 돌리는 전송. vitest(Worker 없음)와 워커를 못 띄우는 환경의 대체 |
+| `inProcess.ts` | 같은 `host`를 호출 스레드에서 돌리는 전송(wasm 엔진도 그 스레드에서 돈다). vitest(Worker 없음)와 워커를 못 띄우는 환경의 대체 |
 | `client.ts` | 메인 스레드 쪽. 번호 붙은 요청, 오래된 응답 버리기, 오류 노출, 시간 초과 |
 | `transfer.ts` | 결과의 `Float64Array` 버퍼를 복사 없이 넘길 목록을 만든다 |
 | `index.ts` | 앱이 쓰는 공유 클라이언트(`getEngineClient`) |
+| `scenarios/` | 손으로 계산한 시나리오 테스트(밴드, 달력, 비용, 현금흐름, 선행 편향, 지표, 모드, 회귀, 실제 데이터). TS 엔진 때 쓰던 것을 엔진 호출만 wasm으로 바꿔 그대로 돌린다(`src/test-support/engine.ts`). 실제 배포물(wasm)과 JSON·시계열 경계까지 함께 검증한다 |
 
-UI 쪽은 `src/state/backtestSession.ts`(React 밖 상태), `backtestView.ts`(화면이 읽는 `BacktestView`), `useBacktest.ts`(얇은 훅), `useComparisonRun.ts`(신뢰도 패널의 "전환하면 어떻게 되나" 미리보기, 낮은 우선순위 채널)이다.
+UI 쪽은 `src/state/backtestSession.ts`(React 밖 상태), `backtestView.ts`(화면이 읽는 `BacktestView`), `useBacktest.ts`(얇은 훅), `useComparisonRun.ts`(신뢰도 패널의 "전환하면 어떻게 되나" 미리보기, 낮은 우선순위 채널), 신뢰도 패널의 SCHD 민감도(`lib/reliability.ts`의 `computeSensitivity`, 채널 `sensitivity`)이다.
+
+## wasm 경계
+
+```
+데이터셋     JSON 문자열 1회. Engine.load가 PreparedDataset으로 검사하고 쥔다. 실패하면 invalid_dataset 한국어 메시지로 던진다
+              -> wasmEngine은 그 메시지를 기억하고, 이후 compare는 모든 포트폴리오를 invalid_dataset 실패로 답한다(TS 엔진과 같은 동작)
+비교          portfolios JSON + options JSON -> Comparison(Rust 쪽에 남음)
+              Comparison.meta()       JSON: start, end, dates(한 번만), results(시계열 뺀 메타), failures, warnings
+              Comparison.series(i, k) value, twr, drawdown, dailyReturns, weights, cashWeight를 Float64Array로 복사해 줌
+              Comparison.free()       wasmEngine이 읽고 나서 바로 해제
+```
+
+- 시계열은 wasm 메모리의 뷰가 아니다. wasm-bindgen이 `Vec<f64>`를 JS가 소유한 새 `Float64Array`로 복사해 주므로 `transferResults: true`이고, 워커는 결과를 postMessage로 넘길 때 버퍼를 옮긴다(복사 없음). 결과를 옮긴 뒤에도 다음 계산은 멀쩡하다(`wasmEngine.test.ts`).
+- `dates` 배열은 한 비교의 결과들이 같은 배열을 공유한다(structured clone도 공유를 지킨다).
+- NaN·무한대는 JSON에서 `null`이 되고, 엔진은 그것을 `invalid_options`·`invalid_weights`로 거절한다. 옵션 모양이 틀리면(날짜 자리에 숫자 등) 예외가 아니라 `invalid_options` 실패다. 포트폴리오 목록을 읽지 못할 때만 예외다.
+- 데이터셋 검사는 한 곳이다: Rust의 `PreparedDataset`. 페이지는 `src/data/datasetCheck.ts`의 `datasetShapeError`(비동기)로 같은 검사를 불러, 통과한 데이터셋을 깊은 동결한다. 워커는 값의 사본을 쥐고 있으므로, 동결하지 않으면 객체를 고쳐도 엔진이 조용히 옛 값으로 계산하기 때문이다. 이 검사는 메인 스레드에서도 wasm을 한 번 올리며(데이터가 도착한 뒤에만, 공개 빌드의 "데이터 없음" 화면에서는 올리지 않는다), 그 선형 메모리는 페이지가 닫힐 때까지 남는다.
+- 날짜 도우미(`lowerBound`, `upperBound`, `dayNumberOf`)는 wasm이 아니라 `src/lib/dates.ts`의 작은 TS이다. 화면 쪽 기간·환산 논리가 동기로 쓰고, 값은 `dates.test.ts`가 고정한다. 엔진은 Rust `calendar.rs`의 자기 사본을 쓴다.
 
 ## 메시지 프로토콜
 
 ```
 메인 -> 워커  { type: 'load', dataset }                       워커당 한 번(데이터셋 객체가 바뀔 때만 다시)
               { type: 'run', id, drafts, settings }          요청 번호 id
+              { type: 'compare', id, jobs }                  날 비교 여러 건(통화 환산·기간 논리 없음)
 워커 -> 메인  { type: 'ready' }                                스크립트가 떴다는 신호
               { type: 'result', id, run: ComparisonRun }
-              { type: 'error', id, message }                  그 run만 실패. 워커는 계속 쓴다
+              { type: 'compared', id, results: CompareResult[] }   jobs와 같은 순서
+              { type: 'error', id, message }                  그 요청만 실패. 워커는 계속 쓴다
 ```
 
-- 데이터셋은 메인 스레드에서 동결돼 있다. structured clone은 동결 객체를 받아 동결되지 않은 사본을 만들므로 그대로 postMessage한다.
-- 워커는 요청을 도착 순서대로 하나씩 처리한다(`load`가 비동기여도 그 뒤의 `run`은 기다린다).
+- 데이터셋은 메인 스레드에서 동결돼 있다. structured clone은 동결 객체를 받아 동결되지 않은 사본을 만들므로 그대로 postMessage한다. 워커는 그것을 JSON으로 바꿔 wasm에 올린다.
+- 워커는 요청을 도착 순서대로 하나씩 처리한다(`load`가 비동기여도 그 뒤의 `run`은 기다린다. wasm 초기화는 `load`에서 한다).
 - 클라이언트는 한 번에 하나만 보내고 채널당 하나만 대기시킨다. 슬라이더를 끄는 동안 워커에 요청이 쌓이지 않고, 대기 중에 밀려난 요청은 `{ status: 'stale' }`로 끝난다. 이미 적용한 것보다 오래된 응답도 `stale`이다.
-- 채널: `main`(화면의 계산)이 먼저, 나머지(`preview`)는 그 뒤.
+- 채널: `main`(화면의 계산)이 먼저, 나머지(`preview`, `sensitivity`)는 그 뒤.
+- `compare`는 SCHD 민감도처럼 화면이 직접 옵션(시작·종료일 포함)을 정하는 곳이 쓴다. 한 요청에 여러 건을 담아 왕복 한 번에 끝낸다. 한 건짜리 비교는 단일 실행과 같은 값이다(`crates/pbl-engine/tests/single_equals_run.rs`가 152+32건으로 확인).
 - 워커가 죽거나(`onerror`, `onmessageerror`) `timeoutMs`(기본 30초) 안에 답이 없으면 그 요청은 거절되고 워커를 새로 띄운다(다음 요청에서 데이터셋을 다시 보낸다). 화면은 이전 결과를 흐리게 두고 신뢰도 줄과 실행 상태에 `view.error`를 보인다.
-- 워커 스크립트가 한 번도 응답하기 전에 실패하거나 `new Worker`가 던지면(막힌 환경, 모듈 워커를 못 읽는 페이지) 클라이언트는 `inProcess` 전송으로 바꾸고 같은 요청을 다시 보낸다. `client.mode`와 `view.mode`가 어느 쪽인지 알려준다. 이미 돌던 워커의 충돌은 숨기지 않는다.
+- wasm이 트랩(`unreachable`, 메모리 부족)으로 죽으면 그 인스턴스는 다시 쓰지 않고 "계산 엔진이 비정상 종료했습니다" 오류를 낸다. 엔진은 입력 때문에 패닉하지 않는다는 계약이라 이 길은 닿지 않아야 한다.
+- 워커 스크립트가 한 번도 응답하기 전에 실패하거나 `new Worker`가 던지면(막힌 환경, 모듈 워커를 못 읽는 페이지) 클라이언트는 `inProcess` 전송으로 바꾸고 같은 요청을 다시 보낸다. 그 경우 wasm 엔진은 페이지 스레드에서 돌아 계산 중 화면이 끊길 수 있지만 동작한다. `client.mode`와 `view.mode`가 어느 쪽인지 알려주고, 실험실 화면의 `data-engine-mode`와 e2e(`flow.spec.ts`)가 `worker`임을 확인한다. 이미 돌던 워커의 충돌은 숨기지 않는다.
 
-## 결과의 Float64Array
+## 빌드와 테스트
 
-`EngineApi.transferResults`가 true인 엔진만 결과 배열의 ArrayBuffer를 transfer한다(`transfer.ts`는 한 배열이 버퍼 전체를 덮고 다른 배열과 공유하지 않는 버퍼만 고른다). 기본값은 복사다.
-
-## WASM 어댑터를 붙이는 법
-
-1. `pbl-wasm` 위에 `EngineApi`를 구현하는 `wasmEngine.ts`를 만든다. `load(dataset)`는 데이터셋을 WASM 쪽에 한 번 올리고(JSON이든 컬럼 배열이든), `compare(portfolios, options)`는 `CompareResult`(`src/engine/types.ts`의 `BacktestResult`, `BacktestFailure`, `BacktestWarning`)를 돌려준다. 비동기(WASM 초기화 `await`)여도 된다.
-2. `worker.ts`의 `createTsEngine()`를 그 어댑터로 바꾼다. 메인 스레드와 UI는 그대로다.
-3. 결과의 `Float64Array`는 WASM 메모리의 뷰가 아니라 JS가 소유한 복사본으로 돌려준다. 그러면 `transferResults: true`로 둘 수 있다. WASM 메모리의 버퍼를 transfer하면 그 메모리가 분리돼 다음 계산이 깨지므로, 소유 여부가 불확실하면 필드를 비워 복사하게 한다.
-4. `inProcess.ts`의 기본 엔진(`createTsEngine`)은 TS 엔진 제거 때 같이 바꾼다. 워커를 못 띄우는 환경의 대체가 WASM을 메인 스레드에서 돌릴지, 오류로 보일지는 그때 정한다.
-5. 테스트: `host.test.ts`, `client.test.ts`는 엔진에 묶이지 않는다. `runComparison.test.ts`는 어댑터를 바꿔 끼워 같은 기대값으로 돌린다.
-
-## 이 이음새 밖에 남은 TS 엔진 호출
-
-- `src/lib/reliability.ts`의 `computeSensitivity`가 `runBacktest`를 메인 스레드에서 동기로 부른다(SCHD 대체지표 민감도). WASM 교체 전에 `EngineApi.compare` 경유(비동기)로 옮겨야 한다.
-- `src/engine/prepare.ts`의 `lowerBound`/`upperBound`/`dayNumberOf`/`datasetShapeError`를 `state/currency.ts`, `state/period.ts`, `data/loadData.ts`, `lib/reliability.ts`가 import한다. TS 엔진을 지우기 전에 날짜 도우미와 데이터셋 검사를 옮길 곳을 정해야 한다.
+- `npm run build:wasm`(`tools/build-wasm.mjs`)이 `src/wasm/pkg/`(gitignore)를 만든다. `dev`, `build`, `typecheck`, `test`가 먼저 실행한다. wasm-bindgen CLI는 정확히 0.2.130이어야 한다(README, `crates/pbl-wasm/Cargo.toml`).
+- vitest는 `src/test-support/wasmSetup.ts`(setup file)가 wasm을 바이트로 올린다. 테스트용 동기 엔진은 `src/test-support/engine.ts`(`runBacktest`, `compareBacktests`)이고, 한 건 실행은 한 건짜리 비교로 돌린다.
+- `host.test.ts`, `client.test.ts`는 엔진에 묶이지 않는다. `runComparison.test.ts`는 어댑터를 바꿔 끼워 같은 기대값으로 돌린다. `wasmEngine.test.ts`는 어댑터의 결과 모양, 버퍼 소유, 옮긴 뒤의 재사용, 실패 처리를 본다.
+- 입력 지연 실측은 `npm run perf:e2e`(`e2e/perf.spec.ts`)다.

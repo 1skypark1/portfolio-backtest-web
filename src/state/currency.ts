@@ -9,7 +9,7 @@
 // The monthly contribution is a fixed dollar amount in the engine (§4 해석 확정 1), so an amount typed in won is fixed at
 // the start rate and then varies in won under fxApplied. The screen says so.
 
-import { lowerBound, upperBound } from '../engine/prepare'
+import { lowerBound, upperBound } from '../lib/dates'
 import type { BacktestOptions, Dataset, Portfolio } from '../engine/types'
 import { resolvePeriod } from './period'
 import type { Currency, PortfolioDraft, Settings } from './types'

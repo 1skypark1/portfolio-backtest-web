@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { runBacktest, solvePostTradeValue } from '../index'
-import { expectClose, hasRealData, loadRealDataset, makeDataset, ok, options, portfolio } from './helpers'
+import { runBacktest } from '../../test-support/engine'
+import { expectClose, hasRealData, loadRealDataset, makeDataset, ok, options, portfolio } from '../../test-support/fixtures'
 
 const dates = ['2021-01-29', '2021-02-26', '2021-03-31']
 
@@ -134,47 +134,6 @@ describe('tax', () => {
     const r = ok(runBacktest(d, portfolio({ A: 100 }), options({ taxRatePct: 50 })))
     expect(r.totalTax).toBe(0)
     expectClose(r.finalValue, 225, 1e-9)
-  })
-})
-
-describe('fixed-point solver', () => {
-  function residual(x: number, v: number, h: number[], a: number[], g: number[], c: number, t: number): number {
-    let sum = v - x
-    h.forEach((held, i) => {
-      const trade = a[i]! * x - held
-      sum -= c * Math.abs(trade)
-      if (trade < 0) sum -= t * -trade * g[i]!
-    })
-    return sum
-  }
-
-  it('satisfies the equation exactly across seeded random states', () => {
-    let seed = 12345
-    const rand = () => {
-      seed = (seed * 1664525 + 1013904223) % 4294967296
-      return seed / 4294967296
-    }
-    for (let run = 0; run < 2000; run++) {
-      const k = 1 + Math.floor(rand() * 10)
-      const h = Array.from({ length: k }, () => rand() * 1000)
-      const raw = Array.from({ length: k }, () => rand())
-      const sum = raw.reduce((x, y) => x + y, 0)
-      const a = raw.map((x) => x / sum)
-      const g = Array.from({ length: k }, () => (rand() < 0.5 ? 0 : rand() * 0.9))
-      const cash = rand() < 0.3 ? rand() * 100 : 0
-      const v = h.reduce((x, y) => x + y, 0) + cash
-      const c = rand() * 0.02
-      const t = rand() * 0.5
-      const x = solvePostTradeValue(v, Float64Array.from(h), Float64Array.from(a), Float64Array.from(g), c, t, k, new Float64Array(k))
-      expect(Math.abs(residual(x, v, h, a, g, c, t))).toBeLessThan(1e-9)
-      expect(x).toBeLessThanOrEqual(v + 1e-9)
-      expect(x).toBeGreaterThan(0)
-    }
-  })
-
-  it('returns V unchanged with no cost and no tax', () => {
-    const x = solvePostTradeValue(123.456, Float64Array.of(100, 23.456), Float64Array.of(0.5, 0.5), Float64Array.of(0, 0), 0, 0, 2, new Float64Array(2))
-    expect(x).toBe(123.456)
   })
 })
 

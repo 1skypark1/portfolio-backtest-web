@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { runBacktest, xirr } from '../index'
-import { expectClose, failed, hasRealData, last, loadRealDataset, makeDataset, ok, options, portfolio } from './helpers'
+import { runBacktest } from '../../test-support/engine'
+import { expectClose, failed, hasRealData, last, loadRealDataset, makeDataset, ok, options, portfolio } from '../../test-support/fixtures'
 
 describe('contributions, TWR and MWR', () => {
   const dates = ['2021-01-04', '2021-01-29', '2021-02-01', '2021-02-26', '2021-03-01', '2021-03-31']
@@ -120,27 +120,6 @@ describe('zero initial capital', () => {
   it('refuses a window with no session after the first contribution', () => {
     expect(failed(runBacktest(dataset, portfolio({ A: 100 }), { ...dca, end: '2021-02-01' })).reason).toBe('empty_range')
     expect(failed(runBacktest(dataset, portfolio({ A: 100 }), { ...dca, end: '2021-01-29' })).reason).toBe('empty_range')
-  })
-})
-
-describe('xirr', () => {
-  it('solves a known two-flow case', () => {
-    // -100 now, +110 in 365 days is exactly 10%.
-    expectClose(xirr([0, 365], [-100, 110])!, 0.1, 1e-12)
-  })
-
-  it('solves a large fall', () => {
-    expectClose(xirr([0, 365], [-100, 1])!, -0.99, 1e-10)
-  })
-
-  it('solves a large gain', () => {
-    expectClose(xirr([0, 365], [-1, 1000])!, 999, 1e-7)
-  })
-
-  it('returns null without a sign change', () => {
-    expect(xirr([0, 365], [100, 110])).toBeNull()
-    expect(xirr([0, 365], [-100, -110])).toBeNull()
-    expect(xirr([0, 0], [-100, 110])).toBeNull()
   })
 })
 

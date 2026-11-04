@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { runBacktest, type BacktestOptions, type BacktestResult, type Dataset, type RebalanceEvent, type RebalanceRule } from '../index'
-import { expectClose, makeDataset, ok, options, portfolio } from './helpers'
+import { runBacktest } from '../../test-support/engine'
+import type { BacktestOptions, BacktestResult, Dataset, RebalanceEvent, RebalanceRule } from '../../engine/types'
+import { expectClose, makeDataset, ok, options, portfolio } from '../../test-support/fixtures'
 
 // Decisions may read only what is known at that close. Each rule runs on a fixture, then again with everything after
 // a cut rewritten (returns, distributions, exchange rate, risk-free rate, CPI). What happened by the cut must not move.

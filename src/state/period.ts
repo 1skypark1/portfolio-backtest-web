@@ -1,6 +1,6 @@
 // Period presets on the dataset calendar. Dates stay strings, as in the engine.
 
-import { lowerBound } from '../engine/prepare'
+import { lowerBound } from '../lib/dates'
 import type { PeriodPreset, Settings } from './types'
 
 export const PERIOD_PRESETS: readonly { id: PeriodPreset; label: string }[] = [

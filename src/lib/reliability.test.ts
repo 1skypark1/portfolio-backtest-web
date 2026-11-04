@@ -1,9 +1,9 @@
 // The reliability helpers, on small hand-built datasets whose shares and gaps can be worked out by hand.
 
 import { describe, expect, it } from 'vitest'
-import { hasRealData, loadRealDataset, makeDataset, options, ok, portfolio } from '../engine/__tests__/helpers'
-import { runBacktest } from '../engine/index'
-import type { BacktestResult, Dataset, Segment } from '../engine/types'
+import { compareBacktests, runBacktest } from '../test-support/engine'
+import { hasRealData, loadRealDataset, makeDataset, options, ok, portfolio } from '../test-support/fixtures'
+import type { BacktestOptions, BacktestResult, Dataset, Portfolio, Segment } from '../engine/types'
 import { DEFAULT_SETTINGS } from '../state/defaults'
 import { buildConversion } from '../state/currency'
 import type { PortfolioDraft } from '../state/types'
@@ -11,6 +11,7 @@ import {
   actualShare,
   buildTimelines,
   computeSensitivity,
+  type CompareJobs,
   conditionRows,
   costText,
   fxBasisText,
@@ -55,6 +56,12 @@ const dataset: Dataset = makeDataset({
     BIL: { returns: [null, 0, 0, 0, 0, 0, 0, 0], segments: [seg(dates[0]!, dates[7]!, 'SYNTHETIC', 'synthetic:qld_test')] },
   },
 })
+
+/** What the app does through the engine client: one comparison per job, here on the test engine. */
+const compareOn =
+  (ds: Dataset): CompareJobs =>
+  async (jobs) =>
+    jobs.map((job: { portfolios: Portfolio[]; options: BacktestOptions }) => compareBacktests(ds, job.portfolios, job.options))
 
 const run = (weights: Record<string, number>): BacktestResult => ok(runBacktest(dataset, portfolio(weights), options()))
 
@@ -151,11 +158,11 @@ describe('SCHD family swap', () => {
     assets: Object.entries(assets).map(([asset, weight]) => ({ id: asset, weight })),
   })
 
-  it('runs both variants and the gap is the proxy difference', () => {
+  it('runs both variants and the gap is the proxy difference', async () => {
     const drafts = [draft('p', { SCHD: 100 }), draft('other', { BIL: 100 })]
     const opts = options({ rebalance: { kind: 'none' } })
     const results = drafts.map((d) => ok(runBacktest(dataset, { id: d.id, name: d.name, weights: Object.fromEntries(d.assets.map((a) => [a.id, a.weight])) }, opts)))
-    const rows = computeSensitivity(dataset, drafts, results, opts)
+    const rows = (await computeSensitivity(compareOn(dataset), drafts, results, opts))!
     expect(rows.map((r) => r.portfolioId)).toEqual(['p'])
     const row = rows[0]!
     // The SCHD side is the run already on screen, so it is reused, not rerun.
@@ -167,25 +174,25 @@ describe('SCHD family swap', () => {
     expect(gap(row.schd.result!.finalValue, row.alt.result!.finalValue)).toBeLessThan(0)
   })
 
-  it('swaps the other way when the portfolio holds the alternative', () => {
+  it('swaps the other way when the portfolio holds the alternative', async () => {
     const drafts = [draft('alt', { SCHD_ALT_DVY: 50, BIL: 50 })]
     const opts = options()
     const results = [ok(runBacktest(dataset, { id: 'alt', name: 'alt', weights: { SCHD_ALT_DVY: 50, BIL: 50 } }, opts))]
-    const row = computeSensitivity(dataset, drafts, results, opts)[0]!
+    const row = (await computeSensitivity(compareOn(dataset), drafts, results, opts))![0]!
     expect(row.alt.result).toBe(results[0])
     expect(row.schd.result!.finalValue).toBeCloseTo(50 * 1.01 ** 3 + 50, 9)
   })
 
-  it('shows no difference when the period holds only real SCHD', () => {
+  it('shows no difference when the period holds only real SCHD', async () => {
     const drafts = [draft('p', { SCHD: 100 })]
     const opts = options({ start: '2020-01-08' })
     const results = [ok(runBacktest(dataset, { id: 'p', name: 'p', weights: { SCHD: 100 } }, opts))]
-    const row = computeSensitivity(dataset, drafts, results, opts)[0]!
+    const row = (await computeSensitivity(compareOn(dataset), drafts, results, opts))![0]!
     expect(row.proxyDays).toBe(0)
     expect(row.schd.result!.finalValue).toBeCloseTo(row.alt.result!.finalValue, 12)
   })
 
-  it('names the engine message when a variant cannot run, instead of dropping the row', () => {
+  it('names the engine message when a variant cannot run, instead of dropping the row', async () => {
     // actualOnly refuses a variant whose asset has no real history before the end.
     const noReal = makeDataset({
       dates,
@@ -197,9 +204,45 @@ describe('SCHD family swap', () => {
     const drafts = [draft('p', { SCHD: 100 })]
     const opts = options({ dataMode: 'actualOnly' })
     const results = [ok(runBacktest(noReal, { id: 'p', name: 'p', weights: { SCHD: 100 } }, opts))]
-    const row = computeSensitivity(noReal, drafts, results, opts)[0]!
+    const row = (await computeSensitivity(compareOn(noReal), drafts, results, opts))![0]!
     expect(row.alt.result).toBeNull()
     expect(row.alt.failure).toMatch(/실제/)
+  })
+
+  it('answers every variant in one engine call, and reuses the shown result for a variant that is the portfolio itself', async () => {
+    const drafts = [draft('a', { SCHD: 100 }), draft('b', { SCHD_ALT_DVY: 100 })]
+    const opts = options()
+    const results = drafts.map((d) => ok(runBacktest(dataset, { id: d.id, name: d.name, weights: Object.fromEntries(d.assets.map((a) => [a.id, a.weight])) }, opts)))
+    let calls = 0
+    let jobCount = 0
+    const counted: CompareJobs = async (jobs) => {
+      calls += 1
+      jobCount = jobs.length
+      return compareOn(dataset)(jobs)
+    }
+    await computeSensitivity(counted, drafts, results, opts)
+    expect(calls).toBe(1)
+    // Each portfolio needs only the variant that is not already on screen.
+    expect(jobCount).toBe(2)
+    calls = 0
+    await computeSensitivity(counted, [draft('x', { BIL: 100 })], [run({ BIL: 100 })], opts)
+    expect(calls).toBe(0)
+  })
+
+  it('gives null when the engine answer was superseded', async () => {
+    const drafts = [draft('p', { SCHD: 100 })]
+    const results = [run({ SCHD: 100 })]
+    expect(await computeSensitivity(async () => null, drafts, results, options())).toBeNull()
+  })
+
+  it('a variant equals the single run of the same portfolio, which is what the screen showed before', async () => {
+    const drafts = [draft('p', { SCHD: 60, BIL: 40 })]
+    const opts = options({ feeBps: 5, taxRatePct: 22, monthlyContributionUsd: 10, rebalance: { kind: 'calendar', period: 'monthly' } })
+    const results = [ok(runBacktest(dataset, { id: 'p', name: 'p', weights: { SCHD: 60, BIL: 40 } }, opts))]
+    const row = (await computeSensitivity(compareOn(dataset), drafts, results, opts))![0]!
+    // `withDividendProxy` puts the swapped family weight after the others, and that order is the column order.
+    const single = ok(runBacktest(dataset, { id: 'p', name: 'p', weights: { BIL: 40, SCHD_ALT_DVY: 60 } }, opts))
+    expect(row.alt.result).toEqual(single)
   })
 })
 
@@ -278,13 +321,13 @@ describe('assumption ordering', () => {
 })
 
 describe.skipIf(!hasRealData)('on the real dataset', () => {
-  it('the SCHD sensitivity differs only through the replaced history', () => {
+  it('the SCHD sensitivity differs only through the replaced history', async () => {
     const real = loadRealDataset()
     const opts = options({ start: '2000-01-03', end: '2099-12-31' })
     const weights = { SCHD: 50, SGOV: 50 }
     const result = ok(runBacktest(real, portfolio(weights), opts))
     const draft: PortfolioDraft = { id: 'p', name: 'p', nameIsAuto: false, colorSlot: 0, assets: Object.entries(weights).map(([id, weight]) => ({ id, weight })) }
-    const row = computeSensitivity(real, [draft], [result], opts)[0]!
+    const row = (await computeSensitivity(compareOn(real), [draft], [result], opts))![0]!
     expect(row.proxyDays).toBeGreaterThan(0)
     expect(row.schd.result!.metrics.cagr).not.toBe(row.alt.result!.metrics.cagr)
     // From the first real SCHD day on, the two series are identical.

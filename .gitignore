@@ -24,3 +24,5 @@ data/verification/engine_output_*.json
 .claude/worktrees/
 .env*
 target/
+src/wasm/pkg/
+.vitest/

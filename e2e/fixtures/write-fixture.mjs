@@ -1,5 +1,5 @@
 // Writes the synthetic dataset.json and manifest.json (see make-fixture.ts). Plain JS so it needs no Node typings.
-//   npx tsx e2e/fixtures/write-fixture.mjs [outDir]
+//   node e2e/fixtures/write-fixture.mjs [outDir]
 
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'

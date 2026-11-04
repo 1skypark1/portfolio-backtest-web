@@ -2,3 +2,5 @@
 channel = "1.99.1"
 profile = "minimal"
 components = ["clippy", "rustfmt"]
+# The browser engine (crates/pbl-wasm) builds for this target; `npm run build:wasm`.
+targets = ["wasm32-unknown-unknown"]

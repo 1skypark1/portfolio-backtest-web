@@ -1,5 +1,5 @@
-// The engine seam. Everything the app needs from a backtest engine goes through this interface, so replacing the
-// TypeScript engine with the Rust/WASM one is one adapter. Result types stay in src/engine/types.ts.
+// The engine seam. Everything the app needs from a backtest engine goes through this interface (the Rust/WASM engine is
+// the one adapter, wasmEngine.ts). The shared result types live in src/engine/types.ts.
 
 import type { BacktestOptions, CompareResult, Dataset, Portfolio } from '../engine/types'
 import type { ComparisonRun } from '../state/runComparison'
@@ -18,14 +18,23 @@ export interface EngineApi {
 
 /* ------------------------------------------------------------------ message protocol (client <-> worker) */
 
+/** One engine comparison with explicit options, as the screen's own run is not: no currency conversion, no period logic. */
+export interface CompareJob {
+  portfolios: Portfolio[]
+  options: BacktestOptions
+}
+
 export type ToWorker =
   | { type: 'load'; dataset: Dataset }
   | { type: 'run'; id: number; drafts: PortfolioDraft[]; settings: Settings }
+  /** Several raw comparisons in one round trip, answered in order (the SCHD sensitivity). */
+  | { type: 'compare'; id: number; jobs: CompareJob[] }
 
 export type FromWorker =
   /** The worker script ran and is listening. */
   | { type: 'ready' }
   | { type: 'result'; id: number; run: ComparisonRun }
+  | { type: 'compared'; id: number; results: CompareResult[] }
   /** A run that threw. The worker stays usable. `message` is ready to show. */
   | { type: 'error'; id: number; message: string }
 
@@ -47,3 +56,5 @@ export type RunOutcome =
   | { status: 'ok'; run: ComparisonRun }
   /** A newer request replaced this one, or a newer result was already applied. Nothing to show. */
   | { status: 'stale' }
+
+export type CompareOutcome = { status: 'ok'; results: CompareResult[] } | { status: 'stale' }

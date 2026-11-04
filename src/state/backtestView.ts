@@ -15,6 +15,8 @@ export interface BacktestView extends ComparisonRun {
   error: string | null
   /** Message in to results applied for the run on screen, in milliseconds. `elapsedMs` is the part spent in the engine. */
   roundTripMs: number | null
+  /** Results applied so far; changes with every applied run, so a test or a measurement can tell one run from the next. */
+  runs: number
   /** Where the engine runs: its own worker, or this thread. */
   mode: 'worker' | 'in-process'
 }
@@ -29,7 +31,7 @@ function emptyRun(current: RunInputs): ComparisonRun {
 }
 
 export function buildView(snapshot: SessionSnapshot, current: RunInputs): BacktestView {
-  const meta = { error: snapshot.error, roundTripMs: snapshot.roundTripMs, mode: snapshot.mode }
+  const meta = { error: snapshot.error, roundTripMs: snapshot.roundTripMs, runs: snapshot.runs, mode: snapshot.mode }
   const { applied, last, held } = snapshot
   if (!applied) return { ...emptyRun(current), isStale: true, held: false, status: snapshot.error ? 'error' : 'loading', ...meta }
   const status = snapshot.error ? 'error' : 'ready'

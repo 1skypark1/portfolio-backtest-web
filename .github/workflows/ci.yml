@@ -1,5 +1,6 @@
 # Verification only: secret scan, install, check, dependency policy and the public build. No secrets, no deployment, no data collection.
 # CI has no real data, so it proves the synthetic-data tests only (including the Playwright specs, which serve a generated fixture); `npm run check:data` stays local (docs/progress.md).
+# The input-latency measurement (`npm run perf:e2e`) is not run here: timings on a shared runner prove nothing.
 # Order features never build here: no step passes --all-features or --features (docs/ROADMAP.md, "에이전트 경계").
 name: ci
 
@@ -41,15 +42,21 @@ jobs:
           cache: pip
       - name: Install Rust (version from rust-toolchain.toml)
         run: rustup toolchain install
+      # wasm-bindgen-cli is the prebuilt, hash-pinned binary of this action's manifest (tool `wasm-bindgen`, 0.2.130, linux x86_64).
+      # Its version must equal the `wasm-bindgen = "=0.2.130"` pin in crates/pbl-wasm/Cargo.toml: `npm run build:wasm` checks it.
       - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 # v2.90.0
         with:
-          tool: cargo-deny@0.20.2
+          tool: cargo-deny@0.20.2,wasm-bindgen-cli@0.2.130
           fallback: none
       - name: Install
         run: |
           npm ci
           python -m venv .venv
           .venv/bin/pip install -r requirements.txt
+      # The browser engine: cargo build --target wasm32-unknown-unknown (the target comes from rust-toolchain.toml) + wasm-bindgen.
+      # typecheck, vitest and the e2e build run it again and find it up to date.
+      - name: Build the wasm engine
+        run: npm run build:wasm
       - name: Check (typecheck, vitest, cargo, pytest, tools)
         run: npm run check
       # Browser flow on the synthetic fixture (e2e/fixtures): no real data, no secrets. Kept out of `npm run check` so

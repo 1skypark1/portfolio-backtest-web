@@ -2,15 +2,15 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { makeDataset } from '../engine/__tests__/helpers'
+import { makeDataset } from '../test-support/fixtures'
 import type { Dataset } from '../engine/types'
 import { DEFAULT_SETTINGS } from './defaults'
-import { createTsEngine } from '../engine-client/tsEngine'
+import { createWasmEngine } from '../engine-client/wasmEngine'
 import { runComparison as runWith, type ComparisonRun } from './runComparison'
 import type { PortfolioDraft, Settings } from './types'
 
-const engine = createTsEngine()
-// The pure core takes the engine; every test here runs it on the TypeScript engine, as the worker does today.
+const engine = createWasmEngine()
+// The pure core takes the engine; every test here runs it on the Rust engine through wasm, as the worker does.
 async function runComparison(ds: Dataset, drafts: readonly PortfolioDraft[], s: Settings): Promise<ComparisonRun> {
   await engine.load(ds)
   return runWith(engine, ds, drafts, s)
@@ -74,7 +74,7 @@ describe('amounts', () => {
 
 describe('a missed start prediction', () => {
   it('runs again on the real start, so the amounts never use the wrong day\'s rate', async () => {
-    const inner = createTsEngine()
+    const inner = createWasmEngine()
     const options: number[] = []
     let calls = 0
     // The first answer claims a later start than predicted (2020-01-06, rate 1100), as if the engine had moved it.

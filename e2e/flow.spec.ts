@@ -40,6 +40,11 @@ test('the 13-step completion flow', async ({ page }) => {
     await page.goto('/')
     await expect(page.getByTestId('missing-data')).toHaveCount(0)
     await settled(page)
+    // The Rust engine runs in its own Worker: the in-process fallback is for pages that cannot start one, and a run that
+    // quietly landed there would block the screen while it computes.
+    await expect(page.getByTestId('lab')).toHaveAttribute('data-engine-mode', 'worker')
+    await expect(page.getByTestId('lab')).toHaveAttribute('data-round-trip-ms', /^\d+(\.\d+)?$/)
+    await expect(page.getByTestId('lab')).not.toHaveAttribute('data-runs', '0')
   })
 
   await test.step('2-3. the default portfolio is QQQM 50, SCHD 25, SGOV 15, GLDM 10', async () => {
@@ -119,6 +124,9 @@ test('the 13-step completion flow', async ({ page }) => {
     await expect(page.getByTestId('notice-leverage')).toContainText('QLD')
     await expect(page.getByTestId('reliability-summary').getByTestId('actual-share')).not.toHaveText('100%')
     await expect(page.getByTestId('level-bar').first()).toBeVisible()
+    // The SCHD sensitivity is computed in the engine worker after the main run, so its rows arrive on their own.
+    await expect(page.getByTestId('sensitivity-row').first()).toBeAttached()
+    await expect(page.getByTestId('sensitivity-table')).toContainText('SCHD')
   })
 
   await test.step('12. switch to real-ETF-only data', async () => {

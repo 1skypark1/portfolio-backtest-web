@@ -25,6 +25,8 @@ export interface SessionSnapshot {
   error: string | null
   /** Message in to result applied, in milliseconds, for the latest applied run. */
   roundTripMs: number | null
+  /** How many results have been applied so far: 0 until the first run returns, then up by one per applied run. */
+  runs: number
   mode: 'worker' | 'in-process'
 }
 
@@ -34,7 +36,7 @@ export class BacktestSession {
   private submitted: RunInputs | null = null
 
   constructor(private readonly client: EngineClient) {
-    this.snapshot = { applied: null, last: null, held: false, error: null, roundTripMs: null, mode: client.mode }
+    this.snapshot = { applied: null, last: null, held: false, error: null, roundTripMs: null, runs: 0, mode: client.mode }
   }
 
   getSnapshot = (): SessionSnapshot => this.snapshot
@@ -67,7 +69,7 @@ export class BacktestSession {
     const held = canHold(previous.last, inputs.portfolios, inputs.settings, run)
     const last: LastGood | null =
       run.results.length > 0 ? { run, settings: inputs.settings, structure: structureOf(inputs.portfolios) } : previous.last
-    this.set({ applied: { inputs, run }, last, held, error: null, roundTripMs, mode: this.client.mode })
+    this.set({ applied: { inputs, run }, last, held, error: null, roundTripMs, runs: previous.runs + 1, mode: this.client.mode })
   }
 
   private set(next: SessionSnapshot): void {

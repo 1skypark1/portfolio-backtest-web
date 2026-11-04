@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { computeDrawdown, runBacktest } from '../index'
-import { expectClose, hasRealData, last, loadRealDataset, makeDataset, ok, options, portfolio } from './helpers'
+import { runBacktest } from '../../test-support/engine'
+import { expectClose, hasRealData, last, loadRealDataset, makeDataset, ok, options, portfolio } from '../../test-support/fixtures'
 
 function sampleStd(xs: number[]): number {
   const mean = xs.reduce((a, b) => a + b, 0) / xs.length
@@ -76,12 +76,6 @@ describe('drawdown', () => {
     const r = ok(runBacktest(makeDataset({ dates: ['2021-01-04', '2021-01-05', '2021-01-06'], assets: { A: [null, 0.1, 0.1] } }), portfolio({ A: 100 }), options()))
     expect(r.metrics.mdd).toBe(0)
     expect(r.metrics.calmar).toBeNull()
-  })
-
-  it('computes on a raw series', () => {
-    const dd = computeDrawdown(Float64Array.of(1, 2, 1, 2, 3))
-    expect(dd.mdd).toBe(-0.5)
-    expect([dd.peak, dd.trough, dd.recovery]).toEqual([1, 2, 3])
   })
 
   it.skipIf(!hasRealData)('daily MDD is deeper than the MDD of year-end closes', () => {

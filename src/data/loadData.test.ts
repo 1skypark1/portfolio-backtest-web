@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { makeDataset } from '../engine/__tests__/helpers'
+import { makeDataset } from '../test-support/fixtures'
 import { dataBaseUrl, loadData, loadLocalFiles, manifestError, pairError, parseData } from './loadData'
 import type { Manifest } from './types'
 
@@ -84,10 +84,32 @@ describe('loadData', () => {
 })
 
 describe('validation', () => {
-  it('refuses a dataset the engine would refuse', () => {
-    expect('problems' in parseData({ schemaVersion: 2 }, manifest())).toBe(true)
-    expect('problems' in parseData(null, manifest())).toBe(true)
-    expect('problems' in parseData([], manifest())).toBe(true)
+  it('refuses a dataset the engine would refuse, with the engine\'s own message', async () => {
+    const wrongVersion = await parseData({ schemaVersion: 2 }, manifest())
+    expect(wrongVersion).toEqual({ problems: [expect.stringContaining('지원하지 않는 schemaVersion입니다: 2')] })
+    expect('problems' in (await parseData(null, manifest()))).toBe(true)
+    expect('problems' in (await parseData([], manifest()))).toBe(true)
+    const badDate = dataset()
+    badDate.dates = ['2020-01-02', '2020-02-30', '2020-03-02']
+    expect(await parseData(badDate, manifest())).toEqual({ problems: [expect.stringContaining('dates[1]가 올바른 날짜가 아닙니다')] })
+    const ragged = dataset()
+    ragged.assets.A!.returns.pop()
+    expect(await parseData(ragged, manifest())).toEqual({ problems: [expect.stringContaining('A returns 길이')] })
+  })
+
+  it('freezes a dataset that passed, so an in-place edit throws instead of being ignored by the engine', async () => {
+    const good = dataset()
+    const parsed = await parseData(good, manifest())
+    expect('data' in parsed).toBe(true)
+    expect(Object.isFrozen(good)).toBe(true)
+    expect(Object.isFrozen(good.assets.A!.returns)).toBe(true)
+    expect(() => {
+      good.dates[0] = '1999-01-01'
+    }).toThrow()
+    const bad = dataset()
+    bad.dates = []
+    await parseData(bad, manifest())
+    expect(Object.isFrozen(bad)).toBe(false)
   })
 
   it('refuses a manifest with missing fields', () => {

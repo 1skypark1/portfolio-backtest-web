@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { makeDataset } from '../engine/__tests__/helpers'
-import { prepareDataset } from '../engine/prepare'
+import { datasetShapeError } from '../data/datasetCheck'
+import { makeDataset } from '../test-support/fixtures'
 import type { BacktestOptions, CompareResult, Dataset, Portfolio } from '../engine/types'
 import { DEFAULT_SETTINGS } from '../state/defaults'
 import type { PortfolioDraft, Settings } from '../state/types'
 import { createHost } from './host'
 import { collectTransferables } from './transfer'
-import { createTsEngine } from './tsEngine'
+import { createWasmEngine } from './wasmEngine'
 import type { EngineApi, FromWorker } from './types'
 
 const dates = ['2020-01-02', '2020-01-03', '2020-01-06']
@@ -27,7 +27,7 @@ function capture(): Captured {
 describe('the engine host', () => {
   it('answers a run with the whole comparison, results transferable', async () => {
     const out = capture()
-    const host = createHost(createTsEngine(), out.reply)
+    const host = createHost(createWasmEngine(), out.reply)
     await host({ type: 'load', dataset })
     await host({ type: 'run', id: 7, drafts, settings })
     const [only] = out.replies
@@ -41,7 +41,7 @@ describe('the engine host', () => {
 
   it('moves the arrays for real: the receiver gets the values, the sender gives them up', async () => {
     const out = capture()
-    const host = createHost(createTsEngine(), out.reply)
+    const host = createHost(createWasmEngine(), out.reply)
     await host({ type: 'load', dataset })
     await host({ type: 'run', id: 1, drafts, settings })
     const { message, transfer } = out.replies[0]!
@@ -56,7 +56,7 @@ describe('the engine host', () => {
 
   it('does not transfer when the engine does not say its results are its own', async () => {
     const out = capture()
-    const inner = createTsEngine()
+    const inner = createWasmEngine()
     const engine: EngineApi = { load: (d) => inner.load(d), compare: (p, o) => inner.compare(p, o) }
     const host = createHost(engine, out.reply)
     await host({ type: 'load', dataset })
@@ -64,9 +64,24 @@ describe('the engine host', () => {
     expect(out.replies[0]!.transfer).toEqual([])
   })
 
+  it('answers raw comparison jobs in order, results transferable', async () => {
+    const out = capture()
+    const host = createHost(createWasmEngine(), out.reply)
+    await host({ type: 'load', dataset })
+    const opts = { start: '2020-01-02', end: '2020-01-06', dataMode: 'extended', initialUsd: 100, monthlyContributionUsd: 0, rebalance: { kind: 'none' }, reinvestDistributions: true, feeBps: 0, slippageBps: 0, taxRatePct: 0, fxMode: 'none', real: false } satisfies BacktestOptions
+    const job = (id: string): { portfolios: Portfolio[]; options: BacktestOptions } => ({ portfolios: [{ id, name: id, weights: { A: 100 } }], options: opts })
+    await host({ type: 'compare', id: 4, jobs: [job('first'), job('second')] })
+    const [only] = out.replies
+    expect(only!.message).toMatchObject({ type: 'compared', id: 4 })
+    if (only!.message.type !== 'compared') return
+    expect(only!.message.results.map((r) => r.results[0]!.portfolioId)).toEqual(['first', 'second'])
+    expect(only!.message.results[0]!.results[0]!.finalValue).toBeCloseTo(110, 9)
+    expect(only!.transfer).toHaveLength(12)
+  })
+
   it('handles requests in arrival order even when load is slow', async () => {
     const out = capture()
-    const inner = createTsEngine()
+    const inner = createWasmEngine()
     const engine: EngineApi = {
       load: async (d) => {
         await new Promise((resolve) => setTimeout(resolve, 20))
@@ -83,7 +98,7 @@ describe('the engine host', () => {
   it('reports a run that throws, in Korean, and keeps serving', async () => {
     const out = capture()
     let calls = 0
-    const inner = createTsEngine()
+    const inner = createWasmEngine()
     const engine: EngineApi = {
       load: (d) => inner.load(d),
       compare: (p, o) => {
@@ -102,7 +117,7 @@ describe('the engine host', () => {
 
   it('refuses a run before any dataset arrived, and says why when the load failed', async () => {
     const out = capture()
-    const host = createHost(createTsEngine(), out.reply)
+    const host = createHost(createWasmEngine(), out.reply)
     await host({ type: 'run', id: 1, drafts, settings })
     expect(out.replies[0]!.message).toMatchObject({ type: 'error', id: 1 })
 
@@ -123,10 +138,10 @@ describe('the engine host', () => {
 
   it('reads a copy of the frozen dataset the app holds', async () => {
     const out = capture()
-    const host = createHost(createTsEngine(), out.reply)
+    const host = createHost(createWasmEngine(), out.reply)
     // The app's dataset is frozen once the engine has seen it. A structured clone is the worker's own, plain copy.
     const frozen = makeDataset({ dates, assets: { A: [null, 0.1, 0] } })
-    prepareDataset(frozen)
+    expect(await datasetShapeError(frozen)).toBeNull()
     expect(Object.isFrozen(frozen.dates)).toBe(true)
     const copy = structuredClone(frozen)
     expect(Object.isFrozen(copy.dates)).toBe(false)

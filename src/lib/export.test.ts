@@ -1,8 +1,8 @@
 // CSV text rules and the three file builders, checked on a small hand-built run.
 
 import { describe, expect, it } from 'vitest'
-import { makeDataset, ok, options, portfolio } from '../engine/__tests__/helpers'
-import { runBacktest } from '../engine/index'
+import { runBacktest } from '../test-support/engine'
+import { makeDataset, ok, options, portfolio } from '../test-support/fixtures'
 import type { BacktestResult, Segment } from '../engine/types'
 import {
   CSV_BOM,

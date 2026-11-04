@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { makeDataset } from '../engine/__tests__/helpers'
+import { makeDataset } from '../test-support/fixtures'
 import type { ComparisonRun } from '../state/runComparison'
 import type { PortfolioDraft, Settings } from '../state/types'
 import { DEFAULT_SETTINGS } from '../state/defaults'
@@ -67,6 +67,43 @@ describe('requests', () => {
     host.reply({ type: 'result', id: 1, run: run('busy') })
     const runs = host.transports[0]!.posted.filter((m) => m.type === 'run') as { id: number; drafts: PortfolioDraft[] }[]
     expect(runs.map((m) => m.drafts[0]!.id)).toEqual(['busy', 'main'])
+  })
+})
+
+describe('raw comparison requests', () => {
+  const job = { portfolios: [{ id: 'p', name: 'p', weights: { A: 100 } }], options: {} as never }
+  const answer = (tag: string) => [{ start: tag, end: tag, results: [], failures: [], warnings: [] }]
+
+  it('goes out as one message, answers with every job in order, and shares the dataset load', async () => {
+    const host = fakeHost()
+    const client = new EngineClient({ transport: host.factory })
+    const asked = client.compare(dataset, [job, job], 'sensitivity')
+    expect(host.transports[0]!.posted.map((m) => m.type)).toEqual(['load', 'compare'])
+    expect(host.transports[0]!.posted[1]).toMatchObject({ type: 'compare', id: 1, jobs: [job, job] })
+    host.reply({ type: 'compared', id: 1, results: answer('x') })
+    await expect(asked).resolves.toEqual({ status: 'ok', results: answer('x') })
+  })
+
+  it('waits behind the screen run, and a newer request on its channel replaces it', async () => {
+    const host = fakeHost()
+    const client = new EngineClient({ transport: host.factory })
+    const main = client.run(dataset, [draft('a')], settings)
+    const first = client.compare(dataset, [job], 'sensitivity')
+    const second = client.compare(dataset, [job], 'sensitivity')
+    await expect(first).resolves.toEqual({ status: 'stale' })
+    host.reply({ type: 'result', id: 1, run: run('main') })
+    await main
+    expect(host.transports[0]!.posted.map((m) => m.type)).toEqual(['load', 'run', 'compare'])
+    host.reply({ type: 'compared', id: 3, results: answer('second') })
+    await expect(second).resolves.toMatchObject({ status: 'ok' })
+  })
+
+  it('rejects a reply of the wrong kind instead of leaving the request hanging', async () => {
+    const host = fakeHost()
+    const client = new EngineClient({ transport: host.factory })
+    const asked = client.compare(dataset, [job], 'sensitivity')
+    host.reply({ type: 'result', id: 1, run: run('wrong') })
+    await expect(asked).rejects.toThrow('다른 종류의 응답')
   })
 })
 

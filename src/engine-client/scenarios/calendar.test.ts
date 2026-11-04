@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { runBacktest, type RebalanceRule } from '../index'
-import { expectClose, last, makeDataset, ok, options, portfolio } from './helpers'
+import { runBacktest } from '../../test-support/engine'
+import type { RebalanceRule } from '../../engine/types'
+import { expectClose, last, makeDataset, ok, options, portfolio } from '../../test-support/fixtures'
 
 // One trading day per month, so each date is both the first and the last of its month.
 // A gains 10% every month, B stays flat, and the target is 50/50 from $100.

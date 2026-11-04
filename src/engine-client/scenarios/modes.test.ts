@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { compareBacktests, runBacktest } from '../index'
-import { expectClose, failed, hasRealData, last, loadRealDataset, makeDataset, ok, options, portfolio } from './helpers'
+import { compareBacktests, runBacktest } from '../../test-support/engine'
+import { expectClose, failed, hasRealData, last, loadRealDataset, makeDataset, ok, options, portfolio } from '../../test-support/fixtures'
 
 const dates = ['2021-01-04', '2021-01-05', '2021-01-06', '2021-01-07', '2021-01-08', '2021-01-11']
 

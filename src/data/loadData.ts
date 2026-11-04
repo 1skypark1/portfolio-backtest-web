@@ -1,7 +1,7 @@
 // Loads dataset.json and manifest.json. The public build ships without data (docs/CONTRACT.md §6), so a missing file
 // is an expected state with its own screen rather than an error.
 
-import { datasetShapeError } from '../engine/prepare'
+import { datasetShapeError } from './datasetCheck'
 import type { Dataset } from '../engine/types'
 import type { Manifest } from './types'
 
@@ -57,10 +57,10 @@ export function pairError(dataset: Dataset, manifest: Manifest): string | null {
   return null
 }
 
-/** Shape-checks both documents and pairs them, or returns every problem found. */
-export function parseData(datasetValue: unknown, manifestValue: unknown): { data: { dataset: Dataset; manifest: Manifest } } | { problems: string[] } {
+/** Shape-checks both documents (the dataset by the engine, which freezes it when it passes) and pairs them, or returns every problem found. */
+export async function parseData(datasetValue: unknown, manifestValue: unknown): Promise<{ data: { dataset: Dataset; manifest: Manifest } } | { problems: string[] }> {
   const problems: string[] = []
-  const datasetProblem = datasetShapeError(datasetValue as Dataset)
+  const datasetProblem = await datasetShapeError(datasetValue)
   if (datasetProblem) problems.push(`dataset.json: ${datasetProblem}`)
   const manifestProblem = manifestError(manifestValue)
   if (manifestProblem) problems.push(manifestProblem)
@@ -100,7 +100,7 @@ export async function loadData(baseUrl = dataBaseUrl(), fetcher: typeof fetch = 
   if ('problem' in dataset) problems.push(dataset.problem)
   if ('problem' in manifest) problems.push(manifest.problem)
   if (!('value' in dataset) || !('value' in manifest)) return { status: 'missing', baseUrl, problems, invalid: ('corrupt' in dataset && dataset.corrupt === true) || ('corrupt' in manifest && manifest.corrupt === true) }
-  const parsed = parseData(dataset.value, manifest.value)
+  const parsed = await parseData(dataset.value, manifest.value)
   if ('problems' in parsed) return { status: 'missing', baseUrl, problems: parsed.problems, invalid: true }
   return { status: 'ready', data: { ...parsed.data, origin: 'served' } }
 }
@@ -124,7 +124,7 @@ export async function loadLocalFiles(files: readonly File[]): Promise<{ data: Lo
   if ('problem' in datasetValue) problems.push(datasetValue.problem)
   if ('problem' in manifestValue) problems.push(manifestValue.problem)
   if (!('value' in datasetValue) || !('value' in manifestValue)) return { problems }
-  const parsed = parseData(datasetValue.value, manifestValue.value)
+  const parsed = await parseData(datasetValue.value, manifestValue.value)
   if ('problems' in parsed) return parsed
   return { data: { ...parsed.data, origin: 'local-file' } }
 }

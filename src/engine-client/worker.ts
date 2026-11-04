@@ -1,11 +1,11 @@
 // Web Worker entry. All the logic is in host.ts; this only wires it to postMessage.
 
 import { createHost } from './host'
-import { createTsEngine } from './tsEngine'
+import { createWasmEngine } from './wasmEngine'
 import type { FromWorker, ToWorker } from './types'
 
-// The one line to change when the WASM engine replaces the TypeScript one.
-const engine = createTsEngine()
+// The Rust engine (crates/pbl-wasm); it initialises the wasm module on `load`.
+const engine = createWasmEngine()
 
 const scope = self as unknown as {
   postMessage(message: FromWorker, transfer: Transferable[]): void

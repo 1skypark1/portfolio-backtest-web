@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { compareBacktests, runBacktest, type BacktestOptions, type Dataset, type Portfolio } from '../index'
-import { expectClose, hasRealData, last, loadPublishedPct, loadRealDataset, ok, options, portfolio } from './helpers'
+import { compareBacktests, runBacktest } from '../../test-support/engine'
+import type { BacktestOptions, Dataset, Portfolio } from '../../engine/types'
+import { expectClose, hasRealData, last, loadPublishedPct, loadRealDataset, ok, options, portfolio } from '../../test-support/fixtures'
 
 /** Independent calculation straight from the dataset: compounding only, sharing no engine code. */
 function independentSpy(data: Dataset, assetId: string, start: string, end: string) {

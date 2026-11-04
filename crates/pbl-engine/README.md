@@ -1,6 +1,6 @@
 # pbl-engine
 
-백테스트 엔진의 Rust 구현이다. [docs/CONTRACT.md](../../docs/CONTRACT.md) §2~§4(해석 확정 1~11 포함)에서 새로 작성했고, `src/engine/*.ts`를 옮겨 적은 것이 아니다. M2에서 `pbl-wasm`이 이 크레이트를 감싸고, 그 뒤 TS 엔진을 제거한다([ROADMAP](../../docs/ROADMAP.md)).
+백테스트 엔진의 Rust 구현이다. [docs/CONTRACT.md](../../docs/CONTRACT.md) §2~§4(해석 확정 1~11 포함)에서 새로 작성했고, TS 엔진을 옮겨 적은 것이 아니다. `crates/pbl-wasm`이 이 크레이트를 감싸 브라우저 Worker에서 돌리고, TS 엔진(`src/engine/*.ts`)은 M2에서 제거했다([ROADMAP](../../docs/ROADMAP.md)).
 
 - 의존성: `serde`(derive), `serde_json`(`preserve_order`, `float_roundtrip`)뿐이다. `unsafe` 금지(`#![forbid(unsafe_code)]`), 입력이 틀려도 패닉하지 않고 실패(`BacktestFailure`)를 돌려준다. 시계·시간대·`Date`는 쓰지 않는다(날짜는 문자열과 UTC 일수).
 - 결과에 `NaN`·무한대가 나오면 부분 결과 대신 `non_finite_result`로 실패한다. `null`을 0으로 바꾸지 않는다(내부에서는 `NaN`으로 표시하고, 분석 구간에 있으면 계산 전에 `null_gap`으로 거절한다).
@@ -16,10 +16,13 @@
 | `src/rebalance.rs` | 비용과 세금을 방정식 안에서 푼 거래 후 평가액, 밴드 `partial`의 거래 후 비중 |
 | `src/metrics.rs` | CAGR, 변동성, MDD, Sharpe·Sortino·Calmar, XIRR, 기간 수익률, Rolling, 상관계수, 신뢰도 |
 | `src/engine.rs` | `run_backtest`, `compare_backtests`, 옵션·비중·규칙·구간·null·CPI 검사와 실패 사유 |
-| `src/bin/run_cases.rs` | 대조 케이스 실행기. `scripts/run_engine_cases.ts`와 같은 명령줄·출력 |
+| `src/bin/run_cases.rs` | 대조 케이스 실행기(`npm run check:data`가 release로 돌린다). 제거한 `scripts/run_engine_cases.ts`와 같은 명령줄·출력 |
 | `tests/golden.rs` | 손계산 골든 벡터 32개와 `expectedFailure` 규칙 |
 | `tests/invariants.rs` | 불변식 31개 × 케이스 152건과 coverage |
 | `tests/realdata.rs` | 실제 데이터 검사. 데이터가 없으면 건너뛰었다고 크게 출력한다 |
+| `tests/internals.rs` | TS 엔진 시절 `xirr`, `computeDrawdown`, `solvePostTradeValue` 테스트를 옮긴 것(무작위 상태 2000건, XIRR 4000건 포함) |
+| `tests/result_meta.rs` | `BacktestResult::meta()`가 날짜·여섯 시계열을 뺀 나머지와 키 순서까지 같은지, null 숫자(NaN) 읽기 |
+| `tests/single_equals_run.rs` | 한 건짜리 `compare_backtests`가 `run_backtest`와 완전히 같은지(불변식 케이스 152건과 골든 벡터) |
 
 ### API
 
@@ -29,21 +32,22 @@ let outcome = run_backtest(&prepared, &portfolio, &options);       // BacktestOu
 let compared = compare_backtests(&prepared, &portfolios, &options); // CompareResult
 ```
 
-시계열은 `Vec<f64>`로 두고 `BacktestResult::value()`, `twr()`, `drawdown()`, `daily_returns()`, `weights()`(일자 우선 평면 배열), `cash_weight()`로 슬라이스를 꺼낸다. wasm 층은 이 슬라이스를 `Float64Array`로 JSON 없이 넘기면 된다. `serde_json::to_value(&outcome)`는 TS 엔진이 내던 모양과 같다(실패·성공 모두 `status`로 구분).
+시계열은 `Vec<f64>`로 두고 `BacktestResult::value()`, `twr()`, `drawdown()`, `daily_returns()`, `weights()`(일자 우선 평면 배열), `cash_weight()`로 슬라이스를 꺼낸다. `crates/pbl-wasm`은 이 슬라이스를 `Float64Array`로 JSON 없이 넘기고, 나머지는 `BacktestResult::meta()`(날짜와 여섯 시계열을 뺀 직렬화)로 JSON에 싣는다. `serde_json::to_value(&outcome)`는 TS 엔진이 내던 모양과 같다(실패·성공 모두 `status`로 구분).
 
 `Portfolio::weights`의 키 순서가 모든 자산별 배열의 순서를 정한다. JSON에서 읽을 때 `OrderedMap`이 순서를 지킨다.
+`BacktestOptions`의 금액·비용 숫자와 `Portfolio::weights`의 값은 JSON `null`을 `NaN`으로 읽는다(`JSON.stringify`가 NaN·무한대를 `null`로 쓰므로, 요청이 파싱 오류가 되지 않고 `invalid_options`·`invalid_weights`로 돌아오게 한다). `PreparedDataset::from_json_str`/`from_value`는 틀린 `schemaVersion`을 필드 누락보다 먼저 알린다.
 `RebalanceRule`의 `period`·`policy`와 옵션의 `data_mode`·`fx_mode`는 문자열이다. 알 수 없는 값이 파싱 오류가 되지 않고 `invalid_rule`·`invalid_options`로 돌아오게 하려는 것이다.
 
 ## 실행
 
 ```bash
 . "$HOME/.cargo/env"
-cargo test --locked -p pbl-engine                    # 단위 29, 골든 9, 불변식 36, 실제 데이터 1(바이너리 하니스)
+cargo test --locked -p pbl-engine                    # 단위 30, 골든 9, 불변식 36, internals 8, result_meta 2, single_equals_run 2, 실제 데이터 1(바이너리 하니스)
 cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 ```
 
-대조 케이스 실행(원본 체크아웃에서만 실제 데이터가 있다):
+대조 케이스 실행(원본 체크아웃에서만 실제 데이터가 있다. `npm run check:data`가 첫 줄과 마지막 줄을 한 번에 돌린다):
 
 ```bash
 cargo run --release --locked -p pbl-engine --bin run_cases -- \
@@ -66,6 +70,8 @@ cargo run --release --locked -p pbl-engine --bin run_cases -- \
 - 전체 구간 4종목 한 번(2000-01-03~2026-11-03, 6,750거래일, 분기 리밸런싱 107건, 세금 22%, 월 납입): release 중앙값 1.5ms, debug 7ms. 케이스 276건 전체가 0.4초다.
 
 ## TS consulted for
+
+(여기 적힌 TS 파일은 M2에서 지웠다. git 이력에 있다.)
 
 계약만으로 정해지지 않아 `src/engine/*.ts`를 읽은 곳이다. 아래에 없는 파일·함수(`simulate.ts`, `rebalance.ts`, `computeMetrics`, `computeCorrelation`, `computeReliability`)는 읽지 않았다.
 
@@ -100,5 +106,6 @@ cargo run --release --locked -p pbl-engine --bin run_cases -- \
 
 - `cargo deny`는 이 환경에 설치되어 있지 않아 돌리지 못했다. `cargo metadata`로 본 라이선스는 전부 MIT·Apache-2.0·BSL-1.0 OR Apache-2.0(ryu)·Unlicense OR MIT(memchr)·`(MIT OR Apache-2.0) AND Unicode-3.0`(unicode-ident)이고 와일드카드 의존은 없다. CI에서 확인이 필요하다.
 - `PeriodReturn.partial`과 Rolling은 독립 계산기와 대조되지 않는다(`verify_engine.py` 프로토콜에 없다). 불변식도 자기 자신과의 일관성과 유한성만 본다.
-- `pbl-wasm`, Worker 연동, UI 교체, TS 엔진 제거는 이 크레이트의 범위가 아니다. 날짜는 `Vec<String>`으로 나간다(typed array 접근자는 숫자 시계열만).
+- Worker 연동과 UI는 `crates/pbl-wasm`과 `src/engine-client`의 일이다. 날짜는 `Vec<String>`으로 나가 메타 JSON에 실린다(typed array 접근자는 숫자 시계열만).
+- `tests/realdata.rs`의 TS 출력 대조는 `data/verification/engine_output_ts.json`이 있을 때만 돈다. TS 엔진과 `scripts/run_engine_cases.ts`를 지웠으므로 그 파일은 더 만들 수 없는 고정된 기록이다.
 - 실제 데이터 대조는 워크트리에서 읽기 전용 확인만 했다. 완료 근거는 원본 체크아웃의 `check`, `check:data`와 새 컨텍스트 검토가 필요하다.

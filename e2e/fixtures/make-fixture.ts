@@ -1,7 +1,7 @@
 // Deterministic synthetic dataset.json + manifest.json for the E2E specs (docs/CONTRACT.md §3, schemaVersion 1).
 // The numbers are made up from a seeded PRNG: the real data is never needed, so CI can run with none.
 // Pure on purpose (no Node imports, so `npm run typecheck` covers it). `write-fixture.mjs` puts the two files on disk:
-// Playwright does it in globalSetup, or run `npx tsx e2e/fixtures/write-fixture.mjs [outDir]` by hand.
+// Playwright does it in globalSetup, or run `node e2e/fixtures/write-fixture.mjs [outDir]` by hand.
 
 type Level = 'ACTUAL_ETF' | 'OFFICIAL_INDEX' | 'BACKTESTED_INDEX' | 'PROXY_ASSET' | 'SYNTHETIC'
 interface Segment { start: string; end: string; level: Level; sourceId: string; sourceLabel: string; note?: string }

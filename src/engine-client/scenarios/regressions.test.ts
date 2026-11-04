@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { compareBacktests, runBacktest, xirr, type Dataset } from '../index'
-import { expectClose, failed, hasRealData, last, loadRealDataset, makeDataset, ok, options, portfolio } from './helpers'
+import { compareBacktests, runBacktest } from '../../test-support/engine'
+import type { Dataset } from '../../engine/types'
+import { expectClose, failed, hasRealData, last, loadRealDataset, makeDataset, ok, options, portfolio } from '../../test-support/fixtures'
 
 describe('contribution cost is measured on the money it comes out of', () => {
   const dates = ['2021-01-29', '2021-02-01', '2021-02-02']
@@ -217,58 +218,7 @@ describe('an overflowing statistic', () => {
   })
 })
 
-describe('xirr has no lower wall', () => {
-  it('solves a two-flow loss exactly, in log terms, however short', () => {
-    // -100 now, 90 in a day: 1+r = 0.9^365, about 2e-17, which is below what a double near -1 can hold.
-    expect(xirr([0, 1], [-100, 90])).toBe(-1)
-    expect(xirr([0, 1], [-100, 1e-290])).toBe(-1)
-    // Above that floor the exact answer is what comes back: -11% over 3 days, 1+r = 0.89^(365/3).
-    expectClose(xirr([0, 3], [-100, 89])!, Math.expm1((Math.log(0.89) * 365) / 3), 1e-15)
-    // -0.1% in a day, 1+r = 0.999^365.
-    expectClose(xirr([0, 1], [-100, 99.9])!, Math.expm1(Math.log(0.999) * 365), 1e-14)
-  })
-
-  it('handles flows spread over decades against an enormous loss, with no overflow to NaN', () => {
-    const rate = xirr([0, 10000, 20000], [-100, -100, 1e-5])!
-    expect(rate).toBeGreaterThan(-1)
-    expect(rate).toBeLessThan(-0.1)
-    const npv = -100 - 100 * (1 + rate) ** (-10000 / 365) + 1e-5 * (1 + rate) ** (-20000 / 365)
-    expect(Math.abs(npv) / (100 * (1 + rate) ** (-10000 / 365))).toBeLessThan(1e-8)
-  })
-
-  it('does not overflow to Inf - Inf on the way to a root far below zero', () => {
-    // The last flow dominates at |l| * 27.4 = ln(1e302), so l is about -25.4. A plain NPV at l = -32 is -Inf + Inf.
-    const l = -Math.log(1e302) / (10000 / 365)
-    expectClose(xirr([0, 10000, 20000], [-100, -100, 1e-300])!, Math.expm1(l), 1e-15)
-  })
-
-  it('finds the root of every conventional flow set it is given', () => {
-    let state = 12345
-    const random = () => (state = (state * 1664525 + 1013904223) >>> 0) / 4294967296
-    for (let round = 0; round < 4000; round++) {
-      const count = 2 + Math.floor(random() * 8)
-      const days = [0]
-      const amounts = [-(10 ** (random() * 10 - 3))]
-      for (let j = 1; j < count; j++) {
-        days.push(days[j - 1]! + 1 + Math.floor(random() * 400))
-        amounts.push(-(10 ** (random() * 10 - 3)))
-      }
-      // A loss of any size, down to nearly nothing back. Half the runs also try a gain, kept small enough to represent.
-      const paid = -amounts.slice(0, -1).reduce((a, b) => a + b, 0)
-      amounts[count - 1] = round % 2 === 0 ? paid * 10 ** (-random() * 200) : paid * (1 + random())
-      if (round % 2 === 1) days[count - 1] = days[count - 2]! + 400
-      const rate = xirr(days, amounts)
-      expect(rate, `${days} ${amounts}`).not.toBeNull()
-      expect(rate).toBeGreaterThanOrEqual(-1)
-    }
-  })
-
-  it('returns null with no sign change, and when the rate cannot be represented', () => {
-    expect(xirr([0, 1], [-100, -1])).toBeNull()
-    expect(xirr([0, 0], [-100, 110])).toBeNull()
-    expect(xirr([0, 1], [-1, 1e300])).toBeNull()
-  })
-
+describe('xirr on real losses', () => {
   it.skipIf(!hasRealData)('reports a rate on short real losses, equal to the exact answer', () => {
     const real = loadRealDataset()
     for (const [id, start, end] of [['QQQ', '2000-01-03', '2000-01-04'], ['QLD', '2008-10-01', '2008-10-10'], ['QLD', '2000-03-31', '2000-04-14'], ['SPY', '2020-03-13', '2020-03-16']] as const) {
@@ -344,12 +294,16 @@ describe('dataset checks', () => {
     'cpi month impossible': (d) => { d.cpi.months[1] = '2021-13' },
   }
 
+  // The dataset crosses to the engine as JSON, where NaN and undefined are null, the legal "no data". They are still
+  // refused, as a gap in the range (the engine never computes with a missing return). A dataset read from a file cannot
+  // hold either.
+  const AS_NULL = new Set(['return NaN', 'return undefined'])
   for (const [name, edit] of Object.entries(CASES)) {
     it(`refuses: ${name}`, () => {
       const d = good() as unknown as Record<string, unknown>
       edit(d)
       const outcome = runBacktest(d as unknown as Dataset, portfolio({ A: 100 }), options())
-      expect(failed(outcome).reason).toBe('invalid_dataset')
+      expect(failed(outcome).reason).toBe(AS_NULL.has(name) ? 'null_gap' : 'invalid_dataset')
     })
   }
 
@@ -389,30 +343,16 @@ describe('dataset checks', () => {
   })
 })
 
-describe('an in-place edit of a used dataset', () => {
+describe('a dataset object after a run', () => {
   const build = () => makeDataset({ dates: ['2021-01-04', '2021-01-05'], assets: { A: [null, 0.01] } })
 
-  it('throws instead of being ignored by the cached view', () => {
+  // The engine holds its own copy of the checked values, so a later edit of the object cannot reach it. Freezing is the
+  // page's job (src/data/datasetCheck.ts, tested in src/data/loadData.test.ts); what is pinned here is the copy.
+  it('is not seen again: an edit after the first run does not change the engine\'s numbers', () => {
     const d = build()
-    ok(runBacktest(d, portfolio({ A: 100 }), options()))
-    expect(() => { d.assets.A!.returns[1] = 0.5 }).toThrow(TypeError)
-    expect(() => { d.assets.A!.segments[0]!.level = 'SYNTHETIC' }).toThrow(TypeError)
-    expect(() => { d.cpi.values[0] = 1 }).toThrow(TypeError)
-    expect(() => { d.dates.push('2021-01-06') }).toThrow(TypeError)
-  })
-
-  it('freezes even a run that the options refused, since the dataset passed', () => {
-    const d = build()
-    failed(runBacktest(d, portfolio({ A: 100 }), options({ initialUsd: -1 })))
-    expect(() => { d.assets.A!.returns[1] = 0.5 }).toThrow(TypeError)
-  })
-
-  it('leaves a dataset that failed editable, and checks it again', () => {
-    const d = build()
-    d.fx.usdkrw[1] = 0
-    failed(runBacktest(d, portfolio({ A: 100 }), options()))
-    d.fx.usdkrw[1] = 1000
-    ok(runBacktest(d, portfolio({ A: 100 }), options()))
+    const first = ok(runBacktest(d, portfolio({ A: 100 }), options()))
+    d.assets.A!.returns[1] = 0.5
+    expect(last(ok(runBacktest(d, portfolio({ A: 100 }), options())).value)).toBe(last(first.value))
   })
 
   it('gives an ordinary copy from structuredClone', () => {

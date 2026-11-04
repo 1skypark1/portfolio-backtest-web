@@ -3,7 +3,7 @@
 // It knows nothing about Worker, so the same host serves the real worker and the in-process fallback.
 
 import { runComparison } from '../state/runComparison'
-import type { Dataset } from '../engine/types'
+import type { CompareResult, Dataset } from '../engine/types'
 import { collectTransferables } from './transfer'
 import type { EngineApi, FromWorker, ToWorker } from './types'
 
@@ -29,6 +29,12 @@ export function createHost(engine: EngineApi, reply: Reply): (message: ToWorker)
     }
     try {
       if (!dataset) throw new Error(loadError ?? '데이터셋이 엔진에 올라가 있지 않습니다.')
+      if (message.type === 'compare') {
+        const results: CompareResult[] = []
+        for (const job of message.jobs) results.push(await engine.compare(job.portfolios, job.options))
+        reply({ type: 'compared', id: message.id, results }, engine.transferResults ? collectTransferables(results) : [])
+        return
+      }
       const run = await runComparison(engine, dataset, message.drafts, message.settings)
       reply({ type: 'result', id: message.id, run }, engine.transferResults ? collectTransferables(run.results) : [])
     } catch (error) {

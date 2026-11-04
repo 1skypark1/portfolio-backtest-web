@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { expect } from 'vitest'
 
-import type { BacktestFailure, BacktestOptions, BacktestOutcome, BacktestResult, Dataset, Portfolio, Segment } from '../index'
+import type { BacktestFailure, BacktestOptions, BacktestOutcome, BacktestResult, Dataset, Portfolio, Segment } from '../engine/types'
 
 export interface FixtureAsset {
   returns: (number | null)[]
@@ -93,8 +93,11 @@ export function expectClose(actual: number, expected: number, tolerance = 1e-9):
   expect(Math.abs(actual - expected), `${actual} vs ${expected}`).toBeLessThanOrEqual(tolerance)
 }
 
-const DATASET_URL = new URL('../../../public/data/dataset.json', import.meta.url).pathname
-const PUBLISHED_URL = new URL('../../../data/verification/published_returns.json', import.meta.url).pathname
+declare const process: { env: Record<string, string | undefined> }
+
+/** `PBL_REAL_DATA_DIR` points the real-data suites at another checkout's public/data (read only). */
+const DATASET_URL = process.env.PBL_REAL_DATA_DIR ? `${process.env.PBL_REAL_DATA_DIR}/dataset.json` : new URL('../../public/data/dataset.json', import.meta.url).pathname
+const PUBLISHED_URL = new URL('../../data/verification/published_returns.json', import.meta.url).pathname
 
 /** `public/data` is gitignored, so real-data suites skip where it has not been generated. */
 export const hasRealData = existsSync(DATASET_URL)

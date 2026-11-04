@@ -9,7 +9,7 @@
 
 import type { Dataset } from '../engine/types'
 import type { PortfolioDraft, Settings } from '../state/types'
-import type { FromWorker, RunOutcome, Transport, TransportFactory } from './types'
+import type { CompareJob, CompareOutcome, FromWorker, RunOutcome, Transport, TransportFactory } from './types'
 
 export interface ClientOptions {
   /** Where requests go. */
@@ -24,15 +24,16 @@ export interface ClientOptions {
 
 export const MAIN_CHANNEL = 'main'
 
-interface Request {
+interface RequestBase {
   id: number
   channel: string
   dataset: Dataset
-  drafts: PortfolioDraft[]
-  settings: Settings
-  resolve(outcome: RunOutcome): void
   reject(error: Error): void
 }
+
+type Request =
+  | (RequestBase & { kind: 'run'; drafts: PortfolioDraft[]; settings: Settings; resolve(outcome: RunOutcome): void })
+  | (RequestBase & { kind: 'compare'; jobs: CompareJob[]; resolve(outcome: CompareOutcome): void })
 
 export const DEFAULT_TIMEOUT_MS = 30_000
 
@@ -59,7 +60,19 @@ export class EngineClient {
   run(dataset: Dataset, drafts: readonly PortfolioDraft[], settings: Settings, channel: string = MAIN_CHANNEL): Promise<RunOutcome> {
     return new Promise((resolve, reject) => {
       this.waiting.get(channel)?.resolve({ status: 'stale' })
-      this.waiting.set(channel, { id: ++this.nextId, channel, dataset, drafts: [...drafts], settings, resolve, reject })
+      this.waiting.set(channel, { kind: 'run', id: ++this.nextId, channel, dataset, drafts: [...drafts], settings, resolve, reject })
+      this.pump()
+    })
+  }
+
+  /**
+   * Raw comparisons, one answer per job in order, on their own channel. The same replacement rule applies: a newer
+   * request on the channel resolves this one as `stale`.
+   */
+  compare(dataset: Dataset, jobs: readonly CompareJob[], channel: string): Promise<CompareOutcome> {
+    return new Promise((resolve, reject) => {
+      this.waiting.get(channel)?.resolve({ status: 'stale' })
+      this.waiting.set(channel, { kind: 'compare', id: ++this.nextId, channel, dataset, jobs: [...jobs], resolve, reject })
       this.pump()
     })
   }
@@ -85,7 +98,11 @@ export class EngineClient {
         transport.post({ type: 'load', dataset: request.dataset })
         this.loaded = request.dataset
       }
-      transport.post({ type: 'run', id: request.id, drafts: request.drafts, settings: request.settings })
+      transport.post(
+        request.kind === 'run'
+          ? { type: 'run', id: request.id, drafts: request.drafts, settings: request.settings }
+          : { type: 'compare', id: request.id, jobs: request.jobs },
+      )
       this.arm()
     } catch (error) {
       this.fail(`계산 엔진을 시작하지 못했습니다: ${error instanceof Error ? error.message : String(error)}`)
@@ -119,7 +136,9 @@ export class EngineClient {
     else if (message.id < (this.applied.get(request.channel) ?? 0)) request.resolve({ status: 'stale' })
     else {
       this.applied.set(request.channel, message.id)
-      request.resolve({ status: 'ok', run: message.run })
+      if (request.kind === 'run' && message.type === 'result') request.resolve({ status: 'ok', run: message.run })
+      else if (request.kind === 'compare' && message.type === 'compared') request.resolve({ status: 'ok', results: message.results })
+      else request.reject(new Error('계산 워커가 요청과 다른 종류의 응답을 보냈습니다.'))
     }
     this.pump()
   }

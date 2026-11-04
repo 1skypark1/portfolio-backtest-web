@@ -87,6 +87,29 @@ impl<'de, V: Deserialize<'de>> Deserialize<'de> for OrderedMap<V> {
     }
 }
 
+/* ------------------------------------------------------------------ lenient numbers */
+
+/// A number that may arrive as JSON `null`. `JSON.stringify` writes `NaN` and `Infinity` as `null`, so the wasm layer
+/// reads `null` back as `NaN`: the engine then refuses it with `invalid_options` / `invalid_weights` instead of the
+/// request failing to parse.
+fn lenient_f64<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+    Ok(Option::<f64>::deserialize(deserializer)?.unwrap_or(f64::NAN))
+}
+
+/// `weights` with the same `null` -> `NaN` reading as [`lenient_f64`].
+fn lenient_weights<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<OrderedMap<f64>, D::Error> {
+    let loose = OrderedMap::<Option<f64>>::deserialize(deserializer)?;
+    Ok(OrderedMap(
+        loose
+            .0
+            .into_iter()
+            .map(|(key, value)| (key, value.unwrap_or(f64::NAN)))
+            .collect(),
+    ))
+}
+
 /* ------------------------------------------------------------------ dataset (section 3) */
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -334,6 +357,7 @@ pub struct Portfolio {
     pub id: String,
     pub name: String,
     /// Percent weights by asset id, summing to 100. Zero-weight entries are ignored.
+    #[serde(deserialize_with = "lenient_weights")]
     pub weights: OrderedMap<f64>,
     /// Overrides `BacktestOptions::rebalance` for this portfolio when present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -347,12 +371,17 @@ pub struct BacktestOptions {
     pub end: String,
     /// `extended` or `actualOnly`.
     pub data_mode: String,
+    #[serde(deserialize_with = "lenient_f64")]
     pub initial_usd: f64,
+    #[serde(deserialize_with = "lenient_f64")]
     pub monthly_contribution_usd: f64,
     pub rebalance: RebalanceRule,
     pub reinvest_distributions: bool,
+    #[serde(deserialize_with = "lenient_f64")]
     pub fee_bps: f64,
+    #[serde(deserialize_with = "lenient_f64")]
     pub slippage_bps: f64,
+    #[serde(deserialize_with = "lenient_f64")]
     pub tax_rate_pct: f64,
     /// `none` or `fxApplied`.
     pub fx_mode: String,
@@ -661,6 +690,68 @@ impl BacktestResult {
     }
     pub fn cash_weight(&self) -> &[f64] {
         &self.cash_weight
+    }
+}
+
+/// Everything in a [`BacktestResult`] except the `dates` and the six per-day series. The wasm layer serialises this
+/// as JSON and hands the series over as typed arrays, so a long run never goes through JSON text. Field names and
+/// order match `BacktestResult`; `tests/result_meta.rs` fails when the two drift apart.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResultMeta<'a> {
+    pub status: OkStatus,
+    pub portfolio_id: &'a str,
+    pub portfolio_name: &'a str,
+    pub start: &'a str,
+    pub end: &'a str,
+    pub rebalance_rule: &'a RebalanceRule,
+    pub asset_ids: &'a [String],
+    pub target_weights: &'a [f64],
+    pub rebalances: &'a [RebalanceEvent],
+    pub trade_count: usize,
+    pub total_cost: f64,
+    pub total_tax: f64,
+    pub invested: f64,
+    pub final_value: f64,
+    pub metrics: &'a Metrics,
+    pub annual_returns: &'a [PeriodReturn],
+    pub monthly_returns: &'a [PeriodReturn],
+    pub rolling: &'a Rolling,
+    pub contribution_usd: &'a OrderedMap<f64>,
+    pub contribution_cash: f64,
+    pub correlation: &'a CorrelationMatrix,
+    pub reliability: &'a Reliability,
+    pub warnings: &'a [BacktestWarning],
+}
+
+impl BacktestResult {
+    /// The result without `dates` and the per-day series (see [`ResultMeta`]).
+    pub fn meta(&self) -> ResultMeta<'_> {
+        ResultMeta {
+            status: self.status,
+            portfolio_id: &self.portfolio_id,
+            portfolio_name: &self.portfolio_name,
+            start: &self.start,
+            end: &self.end,
+            rebalance_rule: &self.rebalance_rule,
+            asset_ids: &self.asset_ids,
+            target_weights: &self.target_weights,
+            rebalances: &self.rebalances,
+            trade_count: self.trade_count,
+            total_cost: self.total_cost,
+            total_tax: self.total_tax,
+            invested: self.invested,
+            final_value: self.final_value,
+            metrics: &self.metrics,
+            annual_returns: &self.annual_returns,
+            monthly_returns: &self.monthly_returns,
+            rolling: &self.rolling,
+            contribution_usd: &self.contribution_usd,
+            contribution_cash: self.contribution_cash,
+            correlation: &self.correlation,
+            reliability: &self.reliability,
+            warnings: &self.warnings,
+        }
     }
 }
 
