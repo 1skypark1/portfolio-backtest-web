@@ -1,0 +1,144 @@
+{
+  "id": "calendar_zero_turnover_no_event",
+  "description": "비중이 목표에 있는 점검일은 이벤트도 비용도 아니다(해석 확정 8). 비용이 있어도 총비용은 시작일 매수 비용뿐.",
+  "tags": [
+    "cost",
+    "rebalance-calendar"
+  ],
+  "derivation": [
+    "체결액이 0인 점검은 이벤트가 아니다(해석 확정 8). 두 자산이 같은 수익률(+2%)이라 비중이 늘 목표 50/50이다. 월간 리밸런싱의 점검일은 01-31, 02-28이다.",
+    "c = 0.005. 시작일 매수: 1005/1.005 = 1000 → A = B = 500, 비용 5.",
+    "매일 양쪽이 1.02배이므로 점검일에도 h_i = w_i·V, 체결 Σ|w_i·V′ − h_i| = 0. 비용·세금 0, 이벤트 없음, tradeCount = 0. totalCost는 시작일 매수 비용 5뿐이다.",
+    "finalValue = 1000·1.02⁴ = 1082.43216.",
+    "돈 항등식: 순매수 1005/1.005 = 1000, A = B = 500. 네 거래일 모두 +2%이고 보유는 그대로(체결 0)이므로 A = B = 500·(1.02⁴ − 1) = 500·0.08243216 = 41.21608. 항등식: 1005 − 5 − 0 + 82.43216 + 0 = 1082.43216 = finalValue."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2023-01-30",
+      "2023-01-31",
+      "2023-02-01",
+      "2023-02-28",
+      "2023-03-01"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0.02,
+          0.02,
+          0.02,
+          0.02
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "segments": [
+          {
+            "start": "2023-01-30",
+            "end": "2023-03-01",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2023-01-30"
+      },
+      "B": {
+        "returns": [
+          null,
+          0.02,
+          0.02,
+          0.02,
+          0.02
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "segments": [
+          {
+            "start": "2023-01-30",
+            "end": "2023-03-01",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:B",
+            "sourceLabel": "B"
+          }
+        ],
+        "actualFrom": "2023-01-30"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "portfolio": {
+    "id": "p",
+    "name": "p",
+    "weights": {
+      "A": 50,
+      "B": 50
+    }
+  },
+  "options": {
+    "start": "2023-01-30",
+    "end": "2023-03-01",
+    "dataMode": "extended",
+    "initialUsd": 1005,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+      "kind": "calendar",
+      "period": "monthly"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 50,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+  },
+  "expected": {
+    "status": "ok",
+    "tradeCount": 0,
+    "rebalances": [],
+    "totalCost": 5,
+    "totalTax": 0,
+    "invested": 1005,
+    "contributionUsd": {
+      "A": 41.21608,
+      "B": 41.21608
+    },
+    "contributionCash": 0,
+    "finalValue": 1082.43216
+  }
+}

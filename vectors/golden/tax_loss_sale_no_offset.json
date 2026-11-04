@@ -1,0 +1,84 @@
+{
+  "id": "tax_loss_sale_no_offset",
+  "description": "손실 매도는 세금 0이고 같은 날 다른 자산의 이익과 상계하지 않는다. 이익 매도 하나만 과세되고 방정식 V′ = V − 세금(V′)이 닫힌 형태로 풀린다.",
+  "tags": ["tax", "rebalance-calendar"],
+  "derivation": [
+    "손실 매도의 세금은 0이고 자산 간 이익·손실을 상계하지 않는다. 세율 25%, 비용 0, A 30 / B 40 / C 30, 초기금 1000, 월간 리밸런싱.",
+    "시작일 매수: A 300, B 400, C 300(원가 동일).",
+    "01-31: A +10% → 330, B −5% → 380, C −50% → 150. V = 860. 목표는 V′ 기준 A 0.3V′, B 0.4V′, C 0.3V′.",
+    "A는 원가 300 < 보유 330이므로 이익 매도(이익률 1 − 300/330 = 1/11), B는 원가 400 > 보유 380이므로 손실 매도(세금 0), C는 매수. 세금(V′) = 0.25·(330 − 0.3V′)/11 (B 항은 0).",
+    "V′ = 860 − 0.25·(330 − 0.3V′)/11 → V′·(1 − 0.075/11) = 860 − 7.5 = 852.5 → V′ = 852.5·440/437 = ≈858.3524027.",
+    "매도: A ≈72.49427918(이익 ≈6.590389016), B ≈36.6590389(손실 ≈-1.9294231), 매수: C ≈107.5057208. 세금 = 0.25·≈6.590389016 = ≈1.647597254. 만약 상계했다면 0.25·(≈6.590389016 − ≈1.9294231)의 방식으로 세금이 ≈1.165241479으로 줄었을 것이다(계약 위반).",
+    "finalValue = V′ = ≈858.3524027, totalTax = ≈1.647597254.",
+    "돈 항등식: invested = 1000(납입 없음). 01-31 시장 손익은 A 300·0.10 = +30, B 400·(−0.05) = −20, C 300·(−0.5) = −150이고 02-01은 수익률 0이다. 세금은 자산 손익에 넣지 않는다. 항등식: 1000 − 0 − ≈1.647597254 + (30 − 20 − 150) + 0 = ≈858.3524027 = finalValue."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-30", "2023-01-31", "2023-02-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.1, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-30", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-30"
+      },
+      "B": {
+        "returns": [null, -0.05, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-30", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-01-30"
+      },
+      "C": {
+        "returns": [null, -0.5, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-30", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:C", "sourceLabel": "C"}],
+        "actualFrom": "2023-01-30"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {"id": "p", "name": "p", "weights": {"A": 30, "B": 40, "C": 30}},
+  "options": {
+    "start": "2023-01-30",
+    "end": "2023-02-01",
+    "dataMode": "extended",
+    "initialUsd": 1000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "calendar", "period": "monthly"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 25,
+    "fxMode": "none",
+    "real": false
+  },
+  "expected": {
+    "status": "ok",
+    "tradeCount": 1,
+    "totalTax": 1.6475972540045767,
+    "totalCost": 0,
+    "finalValue": 858.3524027459954,
+    "rebalances": [
+      {
+        "date": "2023-01-31",
+        "dateIndex": 1,
+        "preWeights": [0.38372093023255816, 0.4418604651162791, 0.1744186046511628],
+        "postWeights": [0.3, 0.4, 0.3],
+        "trades": [-72.49427917620137, -36.65903890160183, 107.50572082379863],
+        "turnover": 216.65903890160183,
+        "cost": 0.0,
+        "tax": 1.6475972540045767,
+        "preValue": 860.0,
+        "postValue": 858.3524027459954,
+        "trigger": "calendar",
+        "decisionDate": null
+      }
+    ],
+    "invested": 1000,
+    "contributionUsd": {"A": 30.0, "B": -20.0, "C": -150.0},
+    "contributionCash": 0
+  }
+}

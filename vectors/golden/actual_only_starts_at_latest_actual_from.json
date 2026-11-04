@@ -1,0 +1,64 @@
+{
+  "id": "actual_only_starts_at_latest_actual_from",
+  "description": "actualOnly: 시작일이 자산들의 actualFrom 최댓값으로 당겨지고, 그 전의 대체 수익률은 쓰지 않는다(분석 구간은 모두 실제 구간).",
+  "tags": ["mode", "splice"],
+  "derivation": [
+    "actualOnly: 시작일은 자산들의 actualFrom 중 가장 늦은 날(B: 02-03)로 당겨진다. 02-03은 B의 첫 실제 종가일이므로 그날 종가에 매수하고 첫 실제 수익률은 다음 거래일(02-06)부터 쓴다. B의 02-02·02-03 수익률(+30%)은 대체 수익률이라 쓰이지 않는다. A 50 / B 50, 초기금 1000.",
+    "02-03: A 500, B 500. 02-06: A +10% → 550, B −10% → 450 → V = 1000. 02-07: A 0 → 550, B +20% → 540 → V = 1090. 대체 구간의 수익률이 섞이면 B는 +30% 등으로 값이 크게 달라진다.",
+    "신뢰도: 분석 구간(02-06, 02-07)의 수익률일은 모두 실제 상품이므로 ACTUAL_ETF 비율 1.",
+    "돈 항등식: 시작일 02-03에 A 500, B 500. 02-06 A 500·0.1 = +50, B 500·(−0.1) = −50. 02-07 A 550·0 = 0, B 450·0.2 = +90. A = 50, B = −50 + 90 = 40. 항등식: 1000 − 0 − 0 + 90 + 0 = 1090 = finalValue."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-02-01", "2023-02-02", "2023-02-03", "2023-02-06", "2023-02-07"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.05, 0.05, 0.1, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-02-07", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-02-01"
+      },
+      "B": {
+        "returns": [null, 0.3, 0.3, -0.1, 0.2],
+        "distributions": {"i": [], "y": []},
+        "segments": [
+          {"start": "2023-02-01", "end": "2023-02-03", "level": "PROXY_ASSET", "sourceId": "golden:proxyB", "sourceLabel": "proxy B"},
+          {"start": "2023-02-06", "end": "2023-02-07", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}
+        ],
+        "actualFrom": "2023-02-03"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-02"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {"id": "p", "name": "p", "weights": {"A": 50, "B": 50}},
+  "options": {
+    "start": "2023-02-01",
+    "end": "2023-02-07",
+    "dataMode": "actualOnly",
+    "initialUsd": 1000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "none"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+  },
+  "expected": {
+    "status": "ok",
+    "start": "2023-02-03",
+    "end": "2023-02-07",
+    "dates": ["2023-02-03", "2023-02-06", "2023-02-07"],
+    "value": [1000, 1000, 1090],
+    "finalValue": 1090,
+    "invested": 1000,
+    "tradeCount": 0,
+    "reliability": {"byLevel": {"ACTUAL_ETF": 1, "OFFICIAL_INDEX": 0, "BACKTESTED_INDEX": 0, "PROXY_ASSET": 0, "SYNTHETIC": 0}},
+    "contributionUsd": {"A": 50.0, "B": 40.0},
+    "contributionCash": 0
+  }
+}
