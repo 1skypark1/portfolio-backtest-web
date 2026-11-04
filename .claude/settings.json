@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(~/.config/gh/**)",
+      "Read(~/.ssh/**)",
+      "Bash(*update_data*--accept-restatement*)",
+      "Bash(*git clean*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__ccd_session__start_session",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-model-effort.mjs\"",
+            "timeout": 10,
+            "statusMessage": "Checking the session's model and effort"
+          }
+        ]
+      }
+    ]
+  }
+}

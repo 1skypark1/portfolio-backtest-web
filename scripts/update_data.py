@@ -12,7 +12,8 @@ from pipeline.run import run_update  # noqa: E402
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    # No abbreviations: `--a` must not reach --accept-restatement past the permission rule that names the full flag.
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--full", action="store_true", help="모든 소스를 처음부터 다시 수집")
     group.add_argument("--incremental", action="store_true", help="마지막 완료 거래일까지 뒤에 추가 (기본값)")

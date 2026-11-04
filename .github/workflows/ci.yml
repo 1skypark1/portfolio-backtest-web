@@ -1,0 +1,42 @@
+# Verification only: install, check and the public build. No secrets, no deployment, no data collection.
+# CI has no real data, so it proves the synthetic-data tests only; `npm run check:data` stays local (docs/progress.md).
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          npm ci
+          python -m venv .venv
+          .venv/bin/pip install -r requirements.txt
+      - name: Check (typecheck, vitest, pytest, tools)
+        run: npm run check
+      - name: Public build
+        run: npm run build:public
