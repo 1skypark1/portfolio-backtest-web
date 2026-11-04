@@ -1,0 +1,289 @@
+# 돈 회계 불변식 명세
+
+`docs/CONTRACT.md` §4(계산 규칙, 해석 확정 1–11, 지표)에서 끌어낸 항등식과 대칭성이다. 구현 언어에 의존하지 않게 썼다. TS 러너는 `src/engine/__tests__/invariants.test.ts`이고, M2의 Rust 엔진은 같은 `cases.json`을 읽어 같은 식을 확인한다.
+데이터와 생성 방법은 [README](README.md)에 있다. 이 문서는 식, 적용 대상, 허용오차, 잡으려는 버그만 다룬다.
+
+목적은 하나다. **돈이 새거나 두 번 세어지거나 틀린 기준으로 청구되는 버그를, 손으로 계산한 숫자 없이도 잡는 것.** 그래서 값을 외우지 않고 결과 안의 관계(장부 항등식), 입력을 바꿨을 때의 관계(대칭성), 다른 경로로 낸 결과와의 관계(오라클)만 쓴다.
+
+## 표기
+
+| 기호 | 뜻 |
+|---|---|
+| `R` | 성공한 `runBacktest` 결과. 필드 이름은 `src/engine/types.ts`의 `BacktestResult`와 같다 |
+| `n`, `k` | `R.dates` 길이(행 수), `R.assetIds` 길이 |
+| `d` | 행 번호 0…n−1. 행 0이 결과 시작일 |
+| `s` | 결과 시작일의 `dataset.dates` 인덱스. 행 `d`의 데이터셋 인덱스는 `s+d` |
+| `I`, `C` | `options.initialUsd`, `options.monthlyContributionUsd` |
+| `c` | `(feeBps + slippageBps) / 10000` |
+| `t` | `taxRatePct / 100` |
+| `target` | `R.targetWeights` |
+| 규칙 | `portfolio.rebalance`가 있으면 그것, 없으면 `options.rebalance` |
+| 고정 일정 규칙 | `none`, `calendar`, `interval`. 실행일이 가격 경로에 의존하지 않는 규칙이다. `band`, `composite`는 제외 |
+| `y_a(i)` | 자산 `a`의 `distributions`에서 데이터셋 인덱스 `i`의 `y`. 없으면 0 |
+| `r_a(i)` | 자산 `a`의 `returns[i]` |
+| `eq(x, y, tol)` | `abs(x−y) / max(1, abs(x), abs(y)) ≤ tol` |
+
+**흐름일(flow row).** `d ≥ 1`이고 `C > 0`이며 `dates[d]`와 `dates[d−1]`의 달(`YYYY-MM`)이 다른 행. 시작일(행 0)은 흐름일이 아니다.
+**흐름 표시금액 `F_d`.** `fxMode = none`이면 `C`, `fxApplied`이면 `C · fx[s+d] / fx[s]`(`fx = dataset.fx.usdkrw`). `real`이면 정의하지 않으며, `F_d`를 쓰는 불변식은 `real`을 적용에서 뺀다.
+**첫 자금 행 `f`.** `I > 0`이면 0. `I = 0`이면 `value[d] > 0`인 첫 행(해석 확정 7).
+**사건.** `R.rebalances`의 한 항목. 사건의 행은 `R.dates`에서 `date`의 위치다.
+**허용오차.** 표시한 `tol`은 `eq`의 상대/절대 혼합 오차다. 아래 "관측 최대"는 원본 TS 엔진에서 모든 케이스를 돌려 얻은 값이고, 허용오차는 그보다 한참 크게 잡았다. 허용오차를 늘려서 위반을 통과시키지 않는다.
+**돈 허용오차 기본값.** `TOL = 1e-9`(계약의 "무비용이면 합계 보존 1e-9"와 같다).
+
+## 케이스 입력
+
+`cases.json`은 `datasets`(id → `Dataset`, 계약 §3 그대로)와 `cases`로 이뤄진다. 케이스 한 건은 다음과 같다.
+
+```
+{ "id": "c042-D02", "dataset": "D02",
+  "portfolio": { "id", "name", "weights", "rebalance"? },
+  "options": BacktestOptions 전체,
+  "expectFailure": null | "<FailureReason>",
+  "tags": ["rule:band-partial", "costs", ...] }
+```
+
+`expectFailure`가 null이면 성공해야 하고, 사유가 적혀 있으면 정확히 그 사유로 실패해야 한다(INV-27). `tags`는 사람이 읽는 표지이고 러너가 쓰지 않는다. 적용 여부는 항상 아래 식으로 판정한다.
+"성공 케이스"는 `expectFailure = null`인 케이스다. 불변식 표의 "적용"이 "성공"이면 이 집합 전체다.
+
+## 변형(variant)
+
+대칭성 불변식은 케이스를 다음과 같이 바꿔 한 번 더 돌린다. 바꾸지 않은 것은 원 케이스 그대로다.
+
+| 변형 | 바꾸는 것 |
+|---|---|
+| `scale` | `initialUsd × 7`, `monthlyContributionUsd × 7` |
+| `fee0` | `feeBps = 0`, `slippageBps = 0` |
+| `feeHigh` | `feeBps + 25` |
+| `feeOnly` / `slipOnly` | `(feeBps+slippageBps, 0)` / `(0, feeBps+slippageBps)` |
+| `tax0` / `taxHigh` | `taxRatePct = 0` / `taxRatePct + 10` |
+| `flipReinvest` | `reinvestDistributions`를 뒤집는다 |
+| `noDist` | 데이터셋의 모든 자산에서 `distributions = {i: [], y: []}` |
+| `flipMode` | `dataMode`를 `extended`↔`actualOnly`로 뒤집는다 |
+| `reversed` | `portfolio.weights`의 키 순서를 거꾸로 |
+| `padded` | 데이터셋에 있고 포트폴리오에 없는 자산 하나(키 사전순 첫 번째)를 비중 0으로 맨 앞에 추가. 그런 자산이 없으면 바꾸지 않는다 |
+| `ruleNone` | `portfolio.rebalance = {kind:'none'}` |
+
+**cut.** `cutRow = floor(0.6 · (n−1))`, `cutIndex = s + cutRow`. `n ≥ 4`인 케이스에만 쓴다.
+- `future`: 데이터셋 인덱스 `i > cutIndex`에서 모든 자산의 null이 아닌 `returns[i]`를 `−0.5·r + 0.001`로, `i > cutIndex`인 모든 분배 `y`를 `0.5·y`로, null이 아닌 `riskFree.returns[i]`를 `3·rf + 0.0001`로, null이 아닌 `fx.usdkrw[i]`를 `1.25·fx`로, `cutIndex`의 달(`YYYY-MM`)보다 뒤인 달의 `cpi.values`를 `1.5배`로 바꾼다. 날짜와 null 위치는 그대로다.
+- `trunc`: `options.end = R.dates[cutRow]`.
+- **접두 동일.** 원 결과 `R`과 변형 결과 `R'`가 행 0…cutRow의 `value`, `twr`, `dailyReturns`, `cashWeight`, `weights`(k열 모두)에서 비트까지 같고(허용오차 0), `dateIndex ≤ cutIndex`인 사건이 모든 필드에서 같으며, `dateIndex = cutIndex + 1`인 사건은 `date`, `trigger`, `decisionDate`가 같다(금액은 다음 날 값을 쓰므로 비교하지 않는다).
+
+변형이 실패하면 위반이다. 단 `trunc`는 `empty_range`, `no_actual_data`로 실패해도 건너뛴다(구간이 짧아서 생기는 정상 거절).
+
+---
+
+## 장부 항등식
+
+### INV-01 돈 항등식 (해석 확정 1)
+- **식:** `finalValue = invested − totalCost − totalTax + Σ_a contributionUsd[a] + contributionCash`
+- **적용:** 성공. 모든 `fxMode`, `real`, 재투자 ON/OFF.
+- **허용오차:** `eq`, `1e-9`. 관측 최대 4e-15.
+- **잡는 버그:** 비용·세금·납입·현금 손익이 평가액 경로와 장부 합계에서 갈라지는 모든 것. 납입 비용을 장부에만 올리고 평가액에서 안 빼기, 세금을 매도 대금에서 안 빼기, 재투자 OFF 분배금의 이중 계상, 전액 `real` 환산 누락, 비용 방정식 `V` 대 `V'`.
+
+### INV-02 비용·세금 합계
+- **식:** `totalCost = c/(1+c) · invested + Σ_events cost`, `totalTax = Σ_events tax`, `totalCost ≥ 0`, `totalTax ≥ 0`. `c = 0`이면 `abs(totalCost) ≤ 1e-12`, `t = 0`이면 `totalTax`가 정확히 0이다.
+- **근거:** 시작 매수 비용 `c·I/(1+c)`, 납입 비용 `c·F/(1+c)`(둘 다 표시 단위), 나머지는 사건에서만 나온다. 세금은 사건 밖에서 생기지 않는다.
+- **적용:** 성공.
+- **허용오차:** `eq`, `1e-9`. 관측 최대 9e-16.
+- **잡는 버그:** 슬리피지 이중 부과, 납입이나 시작 매수의 비용 누락, 비용을 총액 `F`에 매기기(`c·net` 대 `c·flow`), 표시 단위 환산 누락(`real`), 세금이 사건 없이 쌓이기.
+
+### INV-03 리밸런싱 사건 장부
+- **식(사건마다):**
+  1. `postValue = preValue − cost − tax`
+  2. `turnover = Σ_a abs(trades[a])`
+  3. `cost = c · turnover`
+  4. `Σ_a trades[a] = preCashWeight · preValue − cost − tax` (재투자 OFF의 현금이 매수에 쓰인다)
+  5. `0 ≤ tax ≤ t · Σ_{trades[a]<0} abs(trades[a])` (여유 `1e-10·max(1,preValue)`), `cost ≥ 0`, `t = 0`이면 `tax = 0`
+  6. `turnover > 1e-12 · preValue` (해석 확정 8: 체결 없는 점검은 사건이 아니다)
+  7. `c = 0`이고 `t = 0`이면 `eq(postValue, preValue, 1e-12)`
+  8. `Σ preWeights + preCashWeight = 1` (`1e-11`)
+- **적용:** 사건이 하나 이상인 성공 케이스.
+- **허용오차:** 1–4는 `TOL`. 관측 최대 2e-11.
+- **잡는 버그:** 비용 방정식을 `V'` 대신 `V`로 풀기, 세금을 방정식에서 빼기, 회전율에서 매도나 매수 한쪽만 세기, 손실 매도에 세금 환급, 거래비용을 한쪽에만 청구, 거래가 없는 점검을 사건으로 세기.
+
+### INV-04 일정과 사건 형식
+- **식:**
+  - `R.rebalanceRule`은 규칙(위 표)과 같고, `tradeCount = 길이(rebalances)`다. 규칙 `none`이면 사건이 없다.
+  - 사건 날짜는 `(시작일, 종료일]` 안에서 순증가하고, `dateIndex`는 `dataset.dates`의 위치다.
+  - `calendar`: `trigger = calendar`, `decisionDate = null`, 그 날이 달의 마지막 거래일(데이터셋의 다음 거래일이 다른 달이고 데이터 마지막 날이 아님)이며 달 번호(1–12)가 주기(월간 1, 분기 3, 반기 6, 연 12)의 배수다.
+  - `interval(m)`: `trigger = interval`, 달의 마지막 거래일, `(달 인덱스(날짜) − 달 인덱스(R.start)) mod m = 0`. 달 인덱스는 `연·12 + 월 − 1`.
+  - `band`: `trigger = band`, `decisionDate`는 데이터셋의 직전 거래일.
+  - `composite`: `composite_band`면 `decisionDate`가 직전 거래일이고 그 날이 달의 마지막 거래일(다른 달)이며, 그 날이 1·7월 첫 거래일이 아니다. 아니면 `composite_restore`이고 그 날은 1월 또는 7월의 첫 거래일(직전 거래일이 다른 달)이며 `decisionDate`는 null이거나 직전 거래일이다.
+- **적용:** 성공. **허용오차:** 정확히 일치.
+- **잡는 버그:** 분기·반기 달 집합 오류, interval 기준 월 오류, 데이터 마지막 날 실행(다음 거래일을 모르는 날), 밴드의 당일 실행(미래정보), 복원일 겹침 처리.
+
+### INV-05 거래 후 비중
+- **식(사건마다):**
+  1. `(preWeights[a]·preValue + trades[a]) / postValue = postWeights[a]` (`1e-10`). 보유가 `preWeights·preValue`, 체결이 `trades`이므로, 비용·세금을 낸 뒤 실제 보유 비중이 보고된 비중과 같다는 뜻이다.
+  2. `Σ postWeights = 1` (`1e-11`), `postCashWeight = 0`.
+  3. 사건 날짜 행의 `weights[d][a] = postWeights[a]` (`1e-10`), `cashWeight[d] = 0`. 거래 후 현금은 모두 편입된다.
+  4. 목표: `trigger`가 `calendar`, `interval`, `composite_restore`이거나 정책이 `full`이면 `postWeights = target` (`1e-10`).
+  5. 정책 `partial`인 `band`/`composite_band`: `decisionDate` 행의 `weights`에서 이탈 집합 `B = {a : abs(weights − target[a]) > bandPct/100}`를 구한다. `|B| = 0` 또는 `|B| = k`면 `postWeights = target`. 아니면 `a ∈ B`는 `target[a]`, 나머지는 `preWeights[a] / Σ_{b∉B} preWeights[b] · (1 − Σ_{b∈B} target[b])`. 비이탈 보유 합이 0이면 `target[a] / Σ_{b∉B} target[b]`를 쓴다.
+- **적용:** 사건이 하나 이상인 성공 케이스.
+- **허용오차:** `1e-10`. 관측 최대 2e-16.
+- **잡는 버그:** 비용 방정식의 `V'` 오류(체결은 맞는데 비중이 목표에서 벗어남), 재투자 OFF 현금이 편입되지 않아 이중으로 남는 것, 부분 복원에서 비이탈 자산 배분 오류, 복원일에 정책을 잘못 적용, 판정일을 하루 어긋나게 읽기.
+
+### INV-06 일별 비중과 평가액
+- **식(모든 행):** 자산 비중 ≥ −1e-12, `Σ_a weights[d][a] + cashWeight[d] = 1` (`1e-11`), `value[d]`는 유한하고 ≥ 0. 재투자 ON이면 `cashWeight[d] = 0`이 정확히 성립한다. (재투자 OFF에서 분배 `y`가 음수이면 현금 비중이 음수일 수 있으므로 현금 비중의 부호는 따지지 않는다.)
+- **적용:** 성공. **허용오차:** 위 식.
+- **잡는 버그:** 현금 이중 계상(재투자 ON인데 현금에도 쌓임), 비중 합 ≠ 1, 음의 평가액.
+
+### INV-07 매수 후 보유 오라클
+- **식:** 규칙 `none`, `fxMode = none`, `real = false`인 케이스를 직접 재생한다.
+  ```
+  h[a] = target[a] · I/(1+c);  cash = 0;  invested = I;  pnl[a] = 0;  value[0] = I/(1+c)
+  d = 1…n−1 (i = s+d):
+    각 a: gain = h[a]·r_a(i);  pnl[a] += gain;  h[a] += gain
+          재투자 OFF이고 y = y_a(i) ≠ 0이면  paid = h[a]·y/(1+y);  h[a] −= paid;  cash += paid
+    흐름일이면: net = C/(1+c);  h[a] += target[a]·net (모든 a);  invested += C
+    value[d] = Σ h[a] + cash
+  ```
+  결과가 `value[d]`, `invested`, `totalCost = c/(1+c)·invested`, `totalTax = 0`, `contributionCash = 0`, `contributionUsd[a] = pnl[a]`와 같다.
+- **적용:** 성공이고 규칙 `none`, `fxMode = none`, `real = false`.
+- **허용오차:** `TOL`(`totalTax`와 `contributionCash`는 `1e-12`, `1e-9`). 관측 최대 9e-16.
+- **잡는 버그:** 납입 비용·시작 비용 오류, 납입을 목표 비중 대신 한 자산에 몰기, 재투자 OFF 분배금 처리(방향·이중 계상), 흐름일 판정 오류, 수익률을 하루 어긋나게 읽기(미래정보).
+
+### INV-08 투입 원금
+- **식:** `invested = I + Σ_{흐름일 d} F_d`
+- **적용:** 성공이고 `real = false`. **허용오차:** `TOL`.
+- **잡는 버그:** 납입이 `invested`에 안 들어가거나 중복, 시작일 직후 납입, 환율 적용 시 납입일이 아닌 날의 환율 사용.
+
+### INV-09 일간 수익률 항등식 (해석 확정 9)
+- **식(첫 자금 행 이후, 행 `d > f`):** 비용·세금 합 `K_d = F_d·c/(1+c) + Σ_{그 날 사건}(cost + tax)`로 두고,
+  - 흐름일이 아니면 `dailyReturns[d] = value[d] / value[d−1] − 1` (모든 `fxMode`, `real` 포함).
+  - 흐름일이고 `real = false`이면 `Vpre = value[d] + K_d − F_d`로 두고 `dailyReturns[d] = (Vpre / value[d−1]) · (value[d] / (Vpre + F_d)) − 1`.
+  - `d ≤ f`인 행은 `dailyReturns[d] = 0`.
+- **적용:** 성공. 흐름일이면서 `real`인 행은 `F_d`가 정의되지 않아 건너뛴다.
+- **허용오차:** 절대 `1e-11`. 관측 최대 1.3e-15.
+- **잡는 버그:** 비용·세금이 TWR에 안 들어가거나 기준이 틀림(납입 비용을 전날 평가액으로 나누기), 흐름이 수익률로 새기, 리밸런싱 비용이 다음 날로 밀림, 첫 자금 전 행이 통계에 들어감.
+
+### INV-10 TWR 연쇄
+- **식:** `twr[0] = 1/(1+c)` (`1e-14`). `d ≤ f`이면 `twr[d] = twr[0]`, `d > f`이면 `twr[d] = twr[d−1]·(1 + dailyReturns[d])` (`1e-13`). `metrics.twrEnd`는 마지막 `twr`와 같다.
+- **적용:** 성공.
+- **잡는 버그:** 시작 매수 비용이 지수에 안 들어감(`twr[0] = 1`), 지수와 일간 수익률의 불일치.
+
+### INV-11 무현금흐름의 TWR (해석 확정 2)
+- **식:** `twrEnd = finalValue / I`
+- **적용:** 성공이고 `I > 0`, `C = 0`. **허용오차:** `TOL`. 관측 최대 3.5e-15.
+- **잡는 버그:** 비용·세금·리밸런싱이 평가액과 TWR 중 한쪽에만 반영, 시작 비용이 지수에서 빠짐, 분배금 재투자 처리 차이.
+
+### INV-12 MWR은 현금흐름 방정식의 근
+- **식:** `mwr`이 null이 아니고 `mwr > −0.999999`이면 `finalValue = Σ_j F_j · (1+mwr)^((끝날짜 − t_j)/365)`. 흐름은 `I`(시작일, `I > 0`일 때)와 흐름일의 `F_d`이고 날짜 차는 달력일 수다.
+- **적용:** 성공이고 `real = false`. **허용오차:** `eq`, `1e-9`. 관측 최대 1e-15.
+- **잡는 버그:** 납입일·금액 오류(INV-08과 별개로 XIRR에 넘기는 흐름), 시작일 흐름 누락, 일수 기준(365) 오류.
+
+### INV-13 지표 재계산
+- **식:** `cagr = twrEnd^(365.25/달력일) − 1`(달력일 = 끝날짜 − 시작 날짜), `volatility`는 `dailyReturns[1..]`의 표본표준편차 × √252(수익률이 둘보다 적으면 null), `drawdown[d] = twr[d]/max_{j≤d} twr[j] − 1`, `mdd = min drawdown`.
+- **적용:** 성공이고 `I > 0`(초기금 0은 통계 구간이 달라 제외).
+- **허용오차:** CAGR·변동성 `1e-9`, 낙폭 `1e-12`.
+- **잡는 버그:** TWR 지수에서 낙폭을 잘못 세기(시작 매수 후 지수에서 시작해야 함), CAGR 일수 기준.
+
+---
+
+## 대칭성
+
+### INV-14 규모 불변
+- **식:** 변형 `scale`(×7)의 결과 `R'`에 대해, 돈 필드(`value`, `finalValue`, `invested`, `totalCost`, `totalTax`, `contributionUsd`, `contributionCash`, 사건의 `trades`, `turnover`, `cost`, `tax`, `preValue`, `postValue`)를 7로 나눈 것이 `R`과 같고, 나머지 모든 필드(`twr`, `dailyReturns`, `weights`, `cashWeight`, `drawdown`, 지표, 기간 수익률, 사건 날짜·트리거·비중, `tradeCount`, Rolling, 상관, 신뢰도)는 그대로다. `warnings`는 제외.
+- **적용:** 성공. **허용오차:** `eq`, `1e-10`. 관측 최대 0(비트 동일)에 가깝다.
+- **잡는 버그:** 절대 금액에 의존하는 문턱(예: 거래 판정 `1e-10`을 상대가 아닌 절대로 쓰기), 초기금 크기에 따라 TWR이 움직이는 기준 오류(해석 확정 9), 최소 거래 단위 가정.
+
+### INV-15 수수료와 슬리피지는 서로 바꿔 쓸 수 있다
+- **식:** `slippageBps > 0`인 케이스에서 변형 `feeOnly`, `slipOnly`의 결과가 원 결과와 같다(전 필드, `1e-12`).
+- **적용:** 성공이고 `slippageBps > 0`. **허용오차:** `eq`, `1e-12`.
+- **잡는 버그:** 슬리피지 이중 부과, 슬리피지를 납입이나 시작 매수에만(혹은 빼고) 적용.
+
+### INV-16 비용 단조성
+- **식:** 고정 일정 규칙(`none`, `calendar`, `interval`)이고 `c > 0`이면, 변형 `fee0`, `feeHigh`와 원 결과에 대해 `finalValue(fee0) > finalValue > finalValue(feeHigh)`(엄격). 규칙 `none`이면 추가로 `finalValue·(1+c) = finalValue(fee0)`와 `finalValue(feeHigh)·(1+c+0.0025) = finalValue(fee0)`.
+- **근거:** 규칙 `none`에서는 매수 순액이 `금액/(1+c)`이고 이후는 선형이므로 정확히 성립한다. 고정 일정 규칙은 거래 날짜가 경로에 의존하지 않아 비용이 늘면 평가액이 준다. 밴드·복합은 경로가 비용에 따라 바뀌므로 제외한다.
+- **적용:** 성공이고 고정 일정 규칙이고 `c > 0`.
+- **허용오차:** 정확식 `TOL`, 부등식은 엄격.
+- **잡는 버그:** 비용이 조용히 0이 되는 경로(납입 비용 누락, 시작 매수 비용 누락), 비용 방향 오류, 비용이 평가액이 아닌 보고에만 반영.
+
+### INV-17 세금
+- **식:** 변형 `tax0`의 결과는 `totalTax = 0`이고 모든 사건의 `tax = 0`. 고정 일정 규칙이면 `finalValue(tax0) ≥ finalValue ≥ finalValue(taxHigh)`(여유 `1e-10·max(1,finalValue)`)이고 `totalTax(taxHigh) ≥ totalTax`. 그리고 원 결과에 세금이 실제로 나왔으면(`totalTax > 1e-9·max(1,finalValue)`) `finalValue(tax0) > finalValue`(엄격).
+- **적용:** 성공이고 `taxRatePct > 0`.
+- **잡는 버그:** 세금이 보고되지만 평가액에서 안 빠지는 경우(엄격 부등식이 잡는다), 세율이 반대로 작용, 세율 0에서 세금 발생.
+
+### INV-18 가격 이익이 없으면 세금도 없다 (해석 확정 3)
+- **식:** 보유 자산 모두가 구간의 모든 날 `(1 + r_a(i)) / (1 + y_a(i)) − 1 ≤ 1e-12`(분배를 뺀 가격 수익률이 양이 아님)이고 `fxMode = none`이면 `totalTax / max(1,invested) ≤ 1e-9`이고 사건마다 `tax / max(1,preValue) ≤ 1e-9`.
+- **근거:** 분배만으로 오른 자산이나 계속 내리는 자산은 평균단가 대비 이익이 없다. 재투자된 분배금은 원가에 더해야 한다(해석 확정 3).
+- **적용:** 성공이고 위 조건. 합성 데이터셋 D03(분배만 있는 자산), D07(계속 하락)이 이 조건을 채운다.
+- **허용오차:** `1e-9`.
+- **잡는 버그:** 재투자 분배금을 원가에 안 더해 분배금이 이익으로 과세, 리밸런싱 매수나 납입을 원가에 안 더하기, 손실 매도에 세금(또는 환급).
+
+### INV-19 분배가 없으면 재투자 ON/OFF는 같다
+- **식:** 보유 자산 모두가 `(시작일, 종료일]`에서 0이 아닌 `y`를 갖지 않으면, 변형 `flipReinvest`의 결과가 원 결과와 전 필드에서 같다.
+- **적용:** 성공이고 위 조건. **허용오차:** `1e-12`.
+- **잡는 버그:** 재투자 플래그가 분배 없이도 현금·원가·사건에 영향.
+
+### INV-20 재투자 ON, 세금 0이면 분배 기록은 결과에 영향이 없다
+- **식:** `reinvestDistributions = true`이고 `t = 0`이면 변형 `noDist`의 결과가 원 결과와 전 필드에서 같다. 분배는 수익률에 이미 들어 있고, 재투자 ON에서는 원가(과세)에만 쓰이기 때문이다.
+- **적용:** 성공이고 위 조건이고 구간에 분배가 있다. **허용오차:** `1e-12`.
+- **잡는 버그:** 재투자 ON에서 분배금이 평가액이나 현금에 한 번 더 더해지기.
+
+### INV-21 `extended` = `actualOnly` (실제 구간만 쓸 때)
+- **식:** 요청 시작일 이후 첫 거래일을 `s0`라 하자. 보유 자산 모두 `actualFrom ≠ null`이고 `actualFrom ≤ s0`이면, 변형 `flipMode`의 결과가 원 결과와 전 필드에서 같다(허용오차 0, `warnings` 포함). `dataMode = actualOnly`로 성공한 결과는 `R.start ≥ 보유 자산의 모든 actualFrom`이다.
+- **적용:** 성공. **허용오차:** 0.
+- **잡는 버그:** `actualOnly`가 실제 구간 안에서도 수익률이나 시작일을 바꿈, 공통 시작일 계산 오류.
+
+### INV-22 미래 수정 불변
+- **식:** 변형 `future`의 결과가 접두 동일(위 정의)이다.
+- **적용:** 성공이고 `n ≥ 4`. **허용오차:** 0(비트 동일).
+- **잡는 버그:** 미래정보 사용. 수익률, 분배, 무위험, 환율, CPI 어느 하나라도 컷 이후 값을 읽는 모든 경로, 밴드 판정이 실행일 값을 읽는 것.
+
+### INV-23 종료일 절단 불변
+- **식:** 변형 `trunc`의 결과가 접두 동일이다. 종료일을 앞당겨도 앞의 행과 사건은 그대로여야 한다(달력 리밸런싱의 "다음 거래일을 아는가"는 데이터셋 기준이고 분석 종료일과 무관).
+- **적용:** 성공이고 `n ≥ 4`. **허용오차:** 0.
+- **잡는 버그:** 종료일에 의존하는 실행 판정(종료일을 데이터 끝으로 착각), 구간 끝에서 계산한 값을 앞 행에 되돌려 쓰기, 정규화에 쓰는 마지막 값.
+
+### INV-24 자산 순서와 0% 자산
+- **식:** 변형 `reversed`, `padded`의 결과가 원 결과와 같다. `padded`는 전 필드 `1e-12`. `reversed`는 자산별로 대응시켜(`assetIds`로 열을 맞춤) `weights`, `contributionUsd`, 사건의 `preWeights`, `postWeights`, `trades`를 비교하고(`1e-10`) 나머지 스칼라·배열은 `1e-12`로 비교한다.
+- **적용:** 성공. **허용오차:** 위와 같다. 관측 최대 1.8e-12(합산 순서 차이).
+- **잡는 버그:** 인덱스 혼동(자산 배열 정렬 가정), 0% 자산이 거래·비용·밴드 판정에 들어가기.
+
+### INV-25 비교 실행 = 단일 실행
+- **식:** 포트폴리오 셋 `own`(케이스 포트폴리오, id를 `own`으로), `eq`(데이터셋 자산 id를 코드 단위 사전순으로 정렬한 앞 최대 3개, 비중 `100/개수`), `ov`(케이스 포트폴리오에 `rebalance = {band, 5, full}` 지정, id `ov`)를 `compareBacktests(dataset, [own, eq, ov], options)`로 돌린다. `results`에 있는 포트폴리오는 `runBacktest`를 `options.start := 비교 결과의 start`로 돌린 결과와 `warnings`를 뺀 전 필드에서 같다(허용오차 0). `failures`에 있는 포트폴리오는 같은 단일 실행이 같은 사유로 실패한다. 모든 포트폴리오가 `results` 또는 `failures` 한쪽에만 있다.
+- **적용:** 모든 케이스(실패 케이스 포함). **허용오차:** 0.
+- **잡는 버그:** 비교 경로의 공통 시작일·구간 처리 오류, 포트폴리오별 규칙 덮어쓰기 누락, 한 포트폴리오의 거절이 다른 숫자를 바꿈, 비교에서만 쓰는 캐시 오염.
+
+### INV-26 결정성
+- **식:** 같은 입력을 두 번(두 번째는 데이터셋 `structuredClone`, 포트폴리오·옵션 JSON 사본) 돌린 결과가 전 필드에서 비트까지 같다.
+- **적용:** 모든 케이스. **허용오차:** 0.
+- **잡는 버그:** 호출 사이에 남는 상태, 캐시 오염, 정렬 불안정, 객체 동결 부작용.
+
+### INV-27 결과 분류와 null
+- **식:** `expectFailure = null`이면 성공, 아니면 정확히 그 사유로 실패한다. 실패 결과는 `status`, `portfolioId`, `reason`, `message`, `gaps` 키만 갖고(숫자 결과 없음) `message`가 비어 있지 않으며 `gaps`가 비어 있지 않은 것은 `reason = null_gap`일 때뿐이다. 성공 결과는 구간 `(시작일, 종료일]`의 보유 자산·무위험 수익률에 null이 없고, `fxApplied`이면 `[시작일, 종료일]`의 환율에 null이 없으며, `finalValue`, `invested`, `totalCost`, `totalTax`, `contributionCash`가 유한하다.
+- **적용:** 모든 케이스. **허용오차:** 정확히 일치.
+- **잡는 버그:** null을 0으로 채워 계산(§2 금지), 구간 밖 null에 대한 과잉 거절, 실패에 부분 결과가 섞임, 거절 사유 혼동.
+
+### INV-28 자산 하나면 규칙은 영향이 없다
+- **식:** 양의 비중 자산이 하나인 케이스에서 규칙이 `none`이 아니면 사건이 없고 `tradeCount = 0`이며, 변형 `ruleNone`의 결과와 `rebalanceRule`을 뺀 전 필드에서 같다(`1e-12`).
+- **적용:** 성공이고 자산 하나이고 규칙이 `none`이 아니고, 재투자 ON이거나 구간에 분배가 없음(재투자 OFF의 현금은 리밸런싱이 편입하므로 제외).
+- **허용오차:** `1e-12`.
+- **잡는 버그:** 거래가 없는데 사건·비용·세금이 생김(거래 판정의 상대 문턱 오류), 자산 하나에서 비중 반올림으로 생긴 유령 거래.
+
+### INV-29 평균단가 세금 재생 (해석 확정 3, 4)
+- **식:** 사건의 보유와 체결을 결과에서 읽어 평균단가를 다시 쌓고, 사건마다 세금을 다시 계산한다.
+  ```
+  basis[a] = target[a] · I/(1+c)
+  d = 1…n−1 (i = s+d), 각 a:
+    y = y_a(i) ≠ 0이고 재투자 ON이면:  basis[a] += (weights[d−1][a]·value[d−1]·(1+r_a(i))) · y/(1+y)
+    흐름일이면:                         basis[a] += target[a] · C/(1+c)
+    그 날 사건이 있으면:  held = preWeights[a]·preValue
+        trades[a] < 0:  sold += −trades[a] · max(0, 1 − basis[a]/held);  basis[a] *= (held + trades[a]) / held
+        trades[a] ≥ 0:  basis[a] += trades[a]
+        (모든 a를 처리한 뒤)  tax_기대 = t · sold
+  ```
+  `event.tax = tax_기대`.
+- **적용:** 성공이고 `fxMode = none`, `real = false`, `t > 0`, 사건이 하나 이상. (환율 적용은 원화 원가 기준이라 이 재생이 달러 기준이 되어 제외, `real`은 표시 환산이라 제외.)
+- **허용오차:** `eq`, `1e-9`. 관측 최대 2e-14.
+- **잡는 버그:** 평균단가 갱신 오류(매도 뒤 원가 미조정, 매수·납입·재투자 분배가 원가에 안 들어감), 이익 비율 계산 오류, 이익이 아닌 매도액에 과세.
+
+---
+
+## 부록: 일부러 만들지 않은 불변식과 이유
+
+- **밴드·복합 규칙의 비용·세금 단조성.** 비용이 경로를 바꿔 실행일이 달라지므로 일반적으로 성립하지 않는다(INV-16, INV-17은 고정 일정 규칙에 한정).
+- **재투자 ON ≥ OFF.** 분배 `y`가 음수(T-bill 음수 금리)일 수 있고, 현금은 수익률 0이므로 부호가 갈린다.
+- **환율 적용·실질 환산 세금 재생.** 세금 기준 통화가 원화 원가(해석 확정 4)라 달러 결과만으로 재생할 수 없다. INV-01, INV-02, INV-03은 이 모드들에서도 돈의 흐름을 막는다.
+- **밴드 이탈 판정의 경계(`>`와 `≥`)**: 합성 수익률이 경계에 정확히 걸리지 않는다. 기존 `band.test.ts`의 손계산 케이스가 맡는다.
