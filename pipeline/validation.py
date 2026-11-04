@@ -443,7 +443,7 @@ def _peer_returns(check: dict, bundle: Bundle, layout: Layout) -> tuple[pd.Serie
         # A price series that is not itself a product (GC=F). Both sides step over the sessions the other is missing.
         entry = next((e for entries in bundle.used["series"].values() for e in entries if e["symbol"] == check["peer"]), None)
         if entry is None:
-            return False
+            return None
         level = read_raw(layout.raw_dir, entry["sourceKey"], entry["symbol"])[0].set_index("date")["value"]
         both = pd.DataFrame({"a": a["close"], "b": level}).dropna().sort_index()
         pair = both["a"].pct_change(), both["b"].pct_change()
@@ -1011,7 +1011,7 @@ def _first_choice_last(used: dict, registry: dict, series_id: str) -> str | None
     """How far the registry's first-choice source reaches in a build, or None if another source leads it."""
     primaries = [e for e in used["series"].get(series_id, []) if e["role"] == "primary"]
     if not primaries or primaries[0]["symbol"] != registry["series"][series_id]["sources"][0]["symbol"]:
-        return False
+        return None
     return primaries[0]["usedLast"]
 
 
@@ -1083,34 +1083,26 @@ def _baseline_gate(report: Report, previous: Layout, init_baseline: bool) -> boo
 
     The baseline is human-reviewed history that exists only on this machine. Losing it must stop the update, because a
     fresh one written from the stage would reset restatement protection with nobody noticing. Only --init-baseline, which
-    the owner decides to pass, may start one, and never over a complete baseline or over what is left of a lost one when
-    the previous build is gone too (nothing would remain to compare against).
+    the owner decides to pass, may start one, and never over a complete baseline. A lost previous build is no reason to
+    stop: it can be rebuilt, and the baseline is what it gets compared against.
     """
     name = "history.baseline_present"
-    returns_path = previous.normalized_dir / "returns.parquet"
+    has_previous = (previous.normalized_dir / "returns.parquet").exists()
     files = (previous.history_baseline_path, previous.history_baseline_cpi_path)
-    present = [path for path in files if path.exists()]
+    present = [path.name for path in files if path.exists()]
     missing = [path.name for path in files if not path.exists()]
-    has_previous = returns_path.exists()
-    owner = "새로 시작할지는 소유자가 정한다: 기준선은 사람이 검토한 이력이고 이 Mac에만 있어, 새로 쓰면 이력 보호가 처음부터 다시 시작된다"
-    if len(present) == len(files):
-        if not has_previous:
-            report.add(name, False, "이전 빌드의 returns.parquet이 없는데 기준선은 있음. 비교할 이전 빌드가 없어 업데이트를 멈추고 기준선은 그대로 둔다(--init-baseline도 기준선을 덮어쓰므로 쓰지 않는다). returns.parquet을 복구한다. 기준선을 포기하고 다시 시작할지는 소유자가 정하며, 그 경우 소유자가 기준선 파일을 직접 치운 뒤 --init-baseline으로 실행한다")
-            return False
+    if not missing:
         if init_baseline:
-            report.add(name, False, f"--init-baseline을 줬지만 기준선이 이미 있음({', '.join(path.name for path in files)}). 온전한 기준선은 이 경로로 바꾸지 않는다. 평소 업데이트는 플래그 없이 돌린다")
+            report.add(name, False, f"--init-baseline을 줬지만 기준선이 이미 있음({', '.join(present)}). 온전한 기준선은 이 경로로 바꾸지 않는다. 평소 업데이트에는 이 플래그를 붙이지 않는다")
             return False
-        report.add(name, True, "기준선 파일 2개 있음")
+        report.add(name, True, "기준선 파일 2개 있음" if has_previous else "기준선 파일 2개 있음. 이전 빌드의 returns.parquet이 없어 기준선과 비교해 다시 만든다")
         return True
-    if not has_previous and present:
-        report.add(name, False, f"이전 빌드의 returns.parquet이 없고 기준선도 일부만 남음(남은 파일 {[path.name for path in present]}). 남은 기준선을 덮어쓰지 않으려고 --init-baseline을 줘도 멈춘다. 남은 파일을 어떻게 할지는 소유자가 정한다")
-        return False
-    what = f"이전 빌드가 없고 기준선 {missing}도 없음" if not has_previous else f"기준선 {missing} 없음(이전 빌드는 있음)"
+    what = f"기준선 {missing} 없음" + ("(이전 빌드는 있음)" if has_previous else ", 이전 빌드의 returns.parquet도 없음")
     if not init_baseline:
-        report.add(name, False, f"{what}. 조용히 새 기준선을 쓰지 않고 업데이트를 멈추며 기존 데이터는 그대로 둔다. {owner}. 시작하기로 했다면 소유자가 --init-baseline으로 실행한다")
+        report.add(name, False, f"{what}. 조용히 새 기준선을 쓰지 않고 업데이트를 멈추며 기존 데이터는 그대로 둔다. 새로 시작할지는 소유자가 정한다: 기준선은 사람이 검토한 이력이고 이 Mac에만 있어, 새로 쓰면 그 부분의 이력 보호가 처음부터 다시 시작된다. 시작하기로 했다면 소유자가 --init-baseline으로 실행한다")
         return False
-    how = "스테이지의 값으로 새 기준선을 씀(비교 대상 없음)" if not has_previous else "이전 빌드의 확정값과 비교한 뒤 그 값으로 기준선을 다시 씀"
-    report.add(name, True, f"--init-baseline으로 승인됨: {what}. {how}" + (f". 남은 기준선 파일 {[path.name for path in present]}도 새로 씀" if present else ""))
+    how = "이전 빌드의 확정값과 비교한 뒤 없는 쪽을 그 값으로 씀" if has_previous else "없는 쪽을 스테이지의 값으로 씀(비교 대상 없음)"
+    report.add(name, True, f"--init-baseline으로 승인됨: {what}. {how}" + (f". 남은 파일 {present}의 값은 유지함" if present else ""))
     return True
 
 
@@ -1127,23 +1119,23 @@ def check_history(report: Report, previous: Layout, stage: Layout, registry: dic
         return
     fresh, fresh_cpi = _settled_values(stage, registry)
     old_path = previous.normalized_dir / "returns.parquet"
-    if not old_path.exists():
+    has_build, has_base, has_base_cpi = old_path.exists(), previous.history_baseline_path.exists(), previous.history_baseline_cpi_path.exists()
+    if not (has_build or has_base or has_base_cpi):
         report.add("history.returns_unchanged", True, "이전 빌드 없음, 비교 생략")
         _write_baseline(stage, fresh, fresh_cpi)
         return
-    if previous.history_baseline_path.exists() and previous.history_baseline_cpi_path.exists():
-        base = pd.read_parquet(previous.history_baseline_path).set_index("date")
-        base_cpi = pd.read_parquet(previous.history_baseline_cpi_path).set_index("month")["value"]
-    else:
-        base, base_cpi = _settled_values(previous, registry)
-    old = pd.read_parquet(old_path).set_index("date")
+    # A surviving baseline file keeps its reviewed values; only the missing side is derived (the gate required the flag).
+    derived = None if has_base and has_base_cpi else _settled_values(previous, registry) if has_build else (fresh, fresh_cpi)
+    base = pd.read_parquet(previous.history_baseline_path).set_index("date") if has_base else derived[0]
+    base_cpi = pd.read_parquet(previous.history_baseline_cpi_path).set_index("month")["value"] if has_base_cpi else derived[1]
+    old_dates = pd.Index(pd.read_parquet(old_path, columns=["date"])["date"]) if has_build else base.index
     new = pd.read_parquet(stage.normalized_dir / "returns.parquet").set_index("date")
     new = new.assign(riskFree=pd.read_parquet(stage.normalized_dir / "riskfree.parquet").set_index("date")["return"], fx=pd.read_parquet(stage.normalized_dir / "fx.parquet").set_index("date")["usdkrw"])
     new_cpi = pd.read_parquet(stage.normalized_dir / "cpi.parquet").set_index("month")["value"]
     suffix = " (--accept-restatement로 승인됨)" if accept else ""
     reviewed = registry.get("reviewedRestatements", {})
 
-    old_last, new_last = str(old.index[-1]), str(new.index[-1])
+    old_last, new_last = str(old_dates[-1]), str(new.index[-1])
     report.add("history.data_through", new_last >= old_last or accept, f"이전 {old_last}, 새 {new_last}{suffix if new_last < old_last else ''}")
 
     def compare(columns: list[str], tolerance: float, relative: bool = False) -> tuple[dict, dict]:
@@ -1166,19 +1158,24 @@ def check_history(report: Report, previous: Layout, stage: Layout, registry: dic
     changed, unresolved, acknowledged = _unreviewed_changes("cpi", base_cpi, new_cpi, HISTORY_CPI_TOLERANCE, True, reviewed)
     moved_cpi = {"cpi": (changed, unresolved)} if changed else {}
     report.add("history.cpi_unchanged", not unresolved or accept, _history_detail(moved_cpi, pd.DataFrame({"cpi": base_cpi}), pd.DataFrame({"cpi": new_cpi}), HISTORY_CPI_TOLERANCE, suffix if unresolved else ""))
-    old_month = str(pd.read_parquet(previous.normalized_dir / "cpi.parquet")["month"].iloc[-1])
+    old_cpi_path = previous.normalized_dir / "cpi.parquet"
+    old_month = str(pd.read_parquet(old_cpi_path)["month"].iloc[-1]) if old_cpi_path.exists() else str(base_cpi.index[-1])
     new_month = str(new_cpi.index[-1])
     report.add("history.cpi_through", new_month >= old_month or accept, f"최신월 이전 {old_month}, 새 {new_month}{suffix if new_month < old_month else ''}")
 
     _check_primary_sources(report, previous, stage, registry, accept, suffix)
 
-    old_dist = pd.read_parquet(previous.normalized_dir / "distributions.parquet")
-    new_dist = pd.read_parquet(stage.normalized_dir / "distributions.parquet")
-    common = old.index.intersection(new.index)
-    old_counts = old_dist[old_dist["date"].isin(common)].groupby("asset").size()
-    new_counts = new_dist[new_dist["date"].isin(common)].groupby("asset").size()
-    lost = {asset: (int(count), int(new_counts.get(asset, 0))) for asset, count in old_counts.items() if new_counts.get(asset, 0) < count}
-    report.add("history.distributions_not_lost", not lost or accept, f"겹치는 구간 분배 건수가 줄어든 자산(이전, 새) {lost or '없음'}{suffix if lost else ''}")
+    old_dist_path = previous.normalized_dir / "distributions.parquet"
+    if old_dist_path.exists():
+        old_dist = pd.read_parquet(old_dist_path)
+        new_dist = pd.read_parquet(stage.normalized_dir / "distributions.parquet")
+        common = old_dates.intersection(new.index)
+        old_counts = old_dist[old_dist["date"].isin(common)].groupby("asset").size()
+        new_counts = new_dist[new_dist["date"].isin(common)].groupby("asset").size()
+        lost = {asset: (int(count), int(new_counts.get(asset, 0))) for asset, count in old_counts.items() if new_counts.get(asset, 0) < count}
+        report.add("history.distributions_not_lost", not lost or accept, f"겹치는 구간 분배 건수가 줄어든 자산(이전, 새) {lost or '없음'}{suffix if lost else ''}")
+    else:
+        report.add("history.distributions_not_lost", True, "이전 분배 기록 없음")
 
     next_base = fresh.copy()
     shared = next_base.index.intersection(base.index)

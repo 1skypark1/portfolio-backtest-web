@@ -17,7 +17,7 @@ scripts/update_data.py        --full | --incremental (기본 incremental), --acc
 scripts/validate_data.py      검증. 실패 시 exit 1
 scripts/verify_engine.py      Python 독립 계산기 ↔ TS 엔진 대조(지표·금액·기간 수익률·상관계수·신뢰도). 대조 입력 `engine_cases.json`의 `mutations`는 데이터셋 사본을 양쪽이 같게 고쳐 잘못된 데이터 거절까지 대조한다
 public/data/manifest.json, dataset.json  프런트엔드 데이터. 로컬 모드 전용(§6)
-src/engine/                   순수 TS 엔진. DOM/React 의존 금지. M2에서 crates/pbl-engine과 pbl-wasm으로 옮기고 제거한다
+src/engine/                   순수 TS 엔진. DOM/React 의존 금지. M2에서 이 계약을 기준으로 crates/pbl-engine과 pbl-wasm을 새로 작성하고 제거한다
 src/                          React 앱
 crates/                       Rust 워크스페이스(최상위 Cargo.toml). 지금은 pbl-core 뼈대뿐이고, 크레이트 배치는 로드맵 "Rust 배치"를 따른다
 tests/                        pytest
@@ -282,7 +282,7 @@ Yahoo·LBMA 유래 데이터는 재배포 권리를 확인하지 못했다. `pub
 
 검토 방법은 둘이다. 날짜별로 승인하려면 레지스트리 `reviewedRestatements.<열>.<날짜> = { value, reason }`에 적는다. 열은 자산 id, `riskFree`, `fx`, `cpi`(날짜 자리에 `YYYY-MM`)이고, 그 값일 때만 통과하므로 같은 날이 또 바뀌면 다시 멈춘다. 실패한 검사의 detail이 넣을 항목을 보여 주고, 게시된 값이 정확히 0이었으면 게시본이 틀렸을 수 있다고 알린다. 전체를 승인하려면 `--accept-restatement`를 쓰며 검사 detail과 `last_run.json`에 남는다. 어느 쪽이든 승인된 값이 새 기준선이 된다.
 
-기준선 보존: 기준선은 사람이 검토한 이력이고 이 Mac에만 있으므로 잃으면 조용히 새로 쓰지 않고 `history.baseline_present`가 실패해 업데이트가 멈추며 기존 데이터는 그대로 남는다. 이전 빌드가 없을 때(첫 빌드), 기준선 파일이 하나 또는 둘 다 없을 때, `returns.parquet`만 없을 때가 모두 해당한다. 새 기준선은 소유자가 `--init-baseline`을 줄 때만 쓴다. 이전 빌드가 없으면 스테이지의 값으로 쓰고, 이전 빌드가 있으면 이전 빌드의 확정값과 평소처럼 비교한 뒤 그 값으로 다시 쓴다. 온전한 기준선(파일 둘)이 있으면 `--init-baseline`도 실패하므로 평소 업데이트에 붙일 수 없다. `returns.parquet`이 없으면 기준선이 남아 있는 한 플래그와 상관없이 실패하고 기준선 파일은 바이트 그대로 남는다(남은 기준선을 덮어쓰지 않는다. `returns.parquet`을 복구하거나, 포기하기로 했다면 소유자가 기준선 파일을 직접 치운 뒤 `--init-baseline`으로 실행한다). 플래그 사용은 검사 detail과 `last_run.json`의 `initBaseline`에 남고, 실패한 실행에도 남는다. `scripts/validate_data.py`는 기준선 파일이 없으면 `artifacts.history_baseline`으로 실패한다. 플래그의 기본값은 어디서나 False다.
+기준선 보존: 기준선은 사람이 검토한 이력이고 이 Mac에만 있으므로, 파일이 하나라도 없으면 조용히 새로 쓰지 않고 `history.baseline_present`가 실패해 업데이트가 멈추며 기존 데이터는 그대로 남는다. 첫 빌드도 여기에 해당한다. 없는 기준선은 소유자가 `--init-baseline`을 줄 때만 쓴다. 이전 빌드가 있으면 그 확정값과 평소처럼 비교한 뒤 그 값으로, 없으면 스테이지의 값으로 쓴다. 파일이 하나만 남았으면 남은 쪽의 값은 유지하고 없는 쪽만 만든다. 온전한 기준선(파일 둘)이 있으면 `--init-baseline`은 실패하므로 평소 업데이트에 붙일 수 없다. `returns.parquet` 등 이전 빌드만 잃었으면 플래그 없이 업데이트가 돈다. 다시 만들 수 있는 파일이기 때문이다. 이때 비교 기준은 기준선이고, `history.data_through`와 `history.cpi_through`는 기준선의 마지막 날·달과 비교하며, 이전 기록이 없는 `history.distributions_not_lost`와 `history.primary_sources`는 비교 없이 통과하고 그렇게 적는다. 플래그 사용은 검사 detail과 `last_run.json`의 `initBaseline`에 남고, 실패한 실행에도 남는다. `scripts/validate_data.py`는 기준선 파일이 없으면 `artifacts.history_baseline`으로 실패한다. 플래그의 기본값은 어디서나 False다.
 
 증분과 전체의 수렴: 전체 표만 주는 소스(FRED, H.10, 금 미러, iShares, 월간 금값)는 매 실행 전 구간을 비교해 교체한다. Yahoo는 평소 꼬리 구간(`tailWindowCalendarDays`)만 받고, `fullCompareEveryDays`(7일)마다 전체 이력을 받아 저장본과 대조한다. 차이가 있으면 그 시계열을 전체 교체하고 이력 보호를 거친다. 마지막 대조일과 감지된 정정은 `assumptions.historyRefresh`에 있다.
 

@@ -2,6 +2,7 @@
 import inspect
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 import pipeline
@@ -29,6 +30,34 @@ def update(layout, **kwargs):
 def rewrite_gld_history(market):
     frame = market.frames["GLD"]
     frame.loc[frame["date"].between("2012-01-02", "2012-12-31"), "close"] *= 1.01
+
+
+def baseline_bytes(layout):
+    return {path.name: path.read_bytes() for path in (layout.history_baseline_path, layout.history_baseline_cpi_path)}
+
+
+def nudge_returns_baseline(layout):
+    """Moves one reviewed value by less than the tolerance, so only a kept baseline still holds it afterwards."""
+    frame = pd.read_parquet(layout.history_baseline_path)
+    row = frame["GLD"].first_valid_index() + 5
+    frame.loc[row, "GLD"] += 1e-5
+    frame.to_parquet(layout.history_baseline_path)
+    return frame.loc[row, "date"], frame.loc[row, "GLD"]
+
+
+def returns_baseline_value(layout, nudged):
+    return pd.read_parquet(layout.history_baseline_path).set_index("date").loc[nudged[0], "GLD"]
+
+
+def nudge_cpi_baseline(layout):
+    frame = pd.read_parquet(layout.history_baseline_cpi_path)
+    frame.loc[5, "value"] *= 1 + 1e-4
+    frame.to_parquet(layout.history_baseline_cpi_path)
+    return frame.loc[5, "month"], frame.loc[5, "value"]
+
+
+def cpi_baseline_value(layout, nudged):
+    return pd.read_parquet(layout.history_baseline_cpi_path).set_index("month").loc[nudged[0], "value"]
 
 
 def test_tests_import_the_checkout_they_live_in():
@@ -116,27 +145,79 @@ def test_flag_with_a_complete_baseline_fails_instead_of_being_a_no_op(project):
     assert "이미 있" in detail and "--init-baseline" in detail
 
 
-@pytest.mark.parametrize("flag", [False, True])
-def test_lost_returns_with_the_baseline_present_leaves_the_baseline_byte_identical(project, flag):
-    baseline = {name: (project.normalized_dir / name).read_bytes() for name in ("history_baseline.parquet", "history_baseline_cpi.parquet")}
+def test_lost_returns_compares_against_the_baseline_and_keeps_its_values(project):
+    nudged = nudge_returns_baseline(project)
+    cpi = nudge_cpi_baseline(project)
     (project.normalized_dir / "returns.parquet").unlink()
-    before = protected(project)
-    assert update(project, init_baseline=flag) == 1
-    assert protected(project) == before
-    for name, content in baseline.items():
-        assert (project.normalized_dir / name).read_bytes() == content
-    detail = failed_checks(project)["history.baseline_present"]
-    assert "returns.parquet" in detail and "소유자" in detail
+    assert update(project) == 0
+    assert returns_baseline_value(project, nudged) == nudged[1]
+    assert cpi_baseline_value(project, cpi) == cpi[1]
+    manifest = read_json(project.public_data_dir / "manifest.json")
+    check = next(c for c in manifest["validation"]["checks"] if c["name"] == "history.baseline_present")
+    assert "returns.parquet" in check["detail"]
 
 
-def test_lost_returns_with_a_single_surviving_baseline_file_fails_even_with_the_flag(project):
+@pytest.mark.parametrize("mode", ["full", "incremental"])
+def test_losing_the_whole_previous_build_keeps_the_baseline_values(project, mode):
+    nudged = nudge_returns_baseline(project)
+    for path in project.normalized_dir.iterdir():
+        if not path.name.startswith("history_baseline"):
+            path.unlink()
+    assert run_update(mode, root=project.root, adapters=fake_adapters(FakeMarket()), now=NOW, log=quiet) == 0
+    assert returns_baseline_value(project, nudged) == nudged[1]
+    assert (project.normalized_dir / "returns.parquet").is_file()
+
+
+def test_lost_returns_still_catches_a_rewritten_past(project):
+    baseline = baseline_bytes(project)
     (project.normalized_dir / "returns.parquet").unlink()
-    (project.normalized_dir / "history_baseline_cpi.parquet").unlink()
-    survivor = (project.normalized_dir / "history_baseline.parquet").read_bytes()
+    market = FakeMarket()
+    rewrite_gld_history(market)
+    assert run_update("full", root=project.root, adapters=fake_adapters(market), now=NOW, log=quiet) == 1
+    assert "history.returns_unchanged" in failed_checks(project)
+    assert baseline_bytes(project) == baseline
+
+
+def test_lost_returns_still_catches_data_moving_backwards(project):
+    (project.normalized_dir / "returns.parquet").unlink()
+    market = FakeMarket(last_bar="2021-01-15")
+    assert run_update("full", root=project.root, adapters=fake_adapters(market), now=NOW, log=quiet) == 1
+    assert "history.data_through" in failed_checks(project)
+
+
+def test_flag_with_lost_returns_and_a_complete_baseline_fails_and_leaves_it_byte_identical(project):
+    baseline = baseline_bytes(project)
+    (project.normalized_dir / "returns.parquet").unlink()
     before = protected(project)
     assert update(project, init_baseline=True) == 1
     assert protected(project) == before
-    assert (project.normalized_dir / "history_baseline.parquet").read_bytes() == survivor
+    assert baseline_bytes(project) == baseline
+    assert "이미 있" in failed_checks(project)["history.baseline_present"]
+
+
+@pytest.mark.parametrize("returns_lost", [False, True])
+def test_a_surviving_returns_baseline_keeps_its_values_under_the_flag(project, returns_lost):
+    nudged = nudge_returns_baseline(project)
+    (project.normalized_dir / "history_baseline_cpi.parquet").unlink()
+    if returns_lost:
+        (project.normalized_dir / "returns.parquet").unlink()
+    before = protected(project)
+    assert update(project) == 1
+    assert protected(project) == before
+    assert update(project, init_baseline=True) == 0
+    assert returns_baseline_value(project, nudged) == nudged[1]
+    assert project.history_baseline_cpi_path.is_file()
+
+
+@pytest.mark.parametrize("returns_lost", [False, True])
+def test_a_surviving_cpi_baseline_keeps_its_values_under_the_flag(project, returns_lost):
+    cpi = nudge_cpi_baseline(project)
+    (project.normalized_dir / "history_baseline.parquet").unlink()
+    if returns_lost:
+        (project.normalized_dir / "returns.parquet").unlink()
+    assert update(project, init_baseline=True) == 0
+    assert cpi_baseline_value(project, cpi) == cpi[1]
+    assert project.history_baseline_path.is_file()
 
 
 def test_lost_returns_and_lost_baseline_without_the_flag_fails(project):

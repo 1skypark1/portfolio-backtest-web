@@ -1,5 +1,6 @@
 """Each check catches what it is for, and the source parsers read real response shapes."""
 import json
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -10,6 +11,9 @@ from pipeline.sources.fred import parse_fred_csv
 from pipeline.sources.other import parse_h10, parse_ishares_distributions
 from pipeline.sources.yahoo import parse_chart
 from pipeline.validation import (
+    Report,
+    _check_peers,
+    _first_choice_last,
     check_abnormal_prices,
     check_adj_vs_dividends,
     check_duplicates,
@@ -240,3 +244,17 @@ def test_ishares_parser():
     assert df["amount"].tolist() == [0.300547, 0.328581]
     with pytest.raises(SourceError):
         parse_ishares_distributions(b"<html>no table</html>")
+
+
+def test_a_peer_that_could_not_be_fetched_is_reported_not_a_crash():
+    series = pd.DataFrame({"date": ["2021-01-04", "2021-01-05"], "close": [1.0, 1.1], "tr_return": [None, 0.1]})
+    bundle = SimpleNamespace(raw={"GLD": series}, used={"series": {}}, registry={"peerChecks": [{"series": "GLD", "peer": "GC=F", "maxAbsResidual": 0.01}]})
+    report = Report()
+    _check_peers(report, bundle, None)
+    assert report.checks == [{"name": "peer.GLD_GC=F", "passed": True, "detail": "GC=F를 받지 못해 대조하지 못함"}]
+
+
+def test_first_choice_last_is_none_when_another_source_leads():
+    registry = {"series": {"CPI": {"sources": [{"symbol": "CPIAUCSL"}]}}}
+    used = {"series": {"CPI": [{"role": "primary", "symbol": "CUUR0000SA0", "usedLast": "2021-01"}]}}
+    assert _first_choice_last(used, registry, "CPI") is None
