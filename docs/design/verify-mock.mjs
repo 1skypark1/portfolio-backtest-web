@@ -2,8 +2,11 @@
 // Widths are the roadmap's four plus Split View. Exits 1 on any failure. M4 can reuse the checks against the real app.
 
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { build } from './build.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(resolve(here, '../../package.json'));
@@ -155,10 +158,51 @@ async function interact(page, opt, file) {
   return problems;
 }
 
+// The app's file preview opens a page as a data: URL with no neighbouring files, so each built page must stand alone.
+async function standalone(page) {
+  const problems = [];
+  const open = async (name) => {
+    const html = readFileSync(resolve(here, name));
+    await page.goto(`data:text/html;base64,${html.toString('base64')}`);
+    await page.waitForTimeout(400);
+  };
+  for (const name of ['option-a.html', 'option-b.html']) {
+    const errors = [];
+    const onError = (e) => errors.push(e.message);
+    page.on('pageerror', onError);
+    await open(name);
+    const state = await page.evaluate(() => ({ mock: typeof window.Mock, on: document.querySelectorAll('.is-on').length, charts: document.querySelectorAll('svg.mock-chart').length }));
+    if (state.mock !== 'object' || state.on !== 1 || state.charts < 1) problems.push(`${name} as data: URL: ${JSON.stringify(state)}`);
+    await page.click('.tab[data-tab="lab"]');
+    await page.waitForTimeout(100);
+    if (!(await page.evaluate(() => document.querySelector('[data-screen="lab"]').classList.contains('is-on')))) problems.push(`${name} as data: URL: tab switch failed`);
+    if (errors.length) problems.push(`${name} as data: URL: ${errors.join('; ')}`);
+    page.off('pageerror', onError);
+  }
+  await open('index.html');
+  const frames = async () => Promise.all(page.frames().slice(1).map((f) => f.evaluate(() => ({ on: document.querySelector('.is-on')?.dataset.screen, charts: document.querySelectorAll('svg.mock-chart').length, title: document.title }))));
+  let shown = await frames();
+  if (shown.length !== 4 || shown.some((f) => f.on !== 'lab' || f.charts < 1)) problems.push(`index frames: ${JSON.stringify(shown)}`);
+  await page.click('#opt button[data-v="b"]');
+  await page.click('#tab button[data-v="tab=rebalance&state=plan"]');
+  await page.waitForTimeout(500);
+  shown = await frames();
+  if (shown.length !== 4 || shown.some((f) => f.on !== 'rebalance' || !f.title.includes('B'))) problems.push(`index after switching: ${JSON.stringify(shown)}`);
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  if (over > 0) problems.push(`index overflows sideways by ${over}px`);
+  return problems;
+}
+
+const stale = Object.entries(build()).filter(([name, text]) => readFileSync(resolve(here, name), 'utf8') !== text).map(([name]) => name);
+
 const browser = await chromium.launch();
 let failures = 0;
 let checked = 0;
 const v1 = [];
+if (stale.length) {
+  failures += stale.length;
+  console.log(`FAIL out of date, run node docs/design/build.mjs: ${stale.join(', ')}`);
+}
 
 for (const scheme of ['light', 'dark']) {
   for (const [w, h, label] of WIDTHS) {
@@ -193,6 +237,13 @@ for (const scheme of ['light', 'dark']) {
       }
     }
     if (scheme === 'light') {
+      const alone = await standalone(page);
+      checked += 3;
+      if (alone.length) {
+        failures += alone.length;
+        console.log(`FAIL standalone ${label}(${w})`);
+        alone.forEach((p) => console.log(`  ${p}`));
+      }
       for (const opt of ['a', 'b']) {
         const file = pathToFileURL(resolve(here, `option-${opt}.html`)).href;
         const problems = await interact(page, opt, file);

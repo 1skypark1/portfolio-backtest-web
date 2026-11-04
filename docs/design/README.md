@@ -59,8 +59,8 @@
 
 | 파일 | 내용 |
 |---|---|
-| [`index.html`](index.html) | 네 폭 비교 |
-| [`option-a.html`](option-a.html), [`option-b.html`](option-b.html) | 시안. 주소 뒤 `#tab=lab&state=plan&theme=dark`로 화면을 고른다 |
-| [`mock-shared.js`](mock-shared.js) | 난수로 만든 가짜 숫자와 작은 SVG 차트. `data/`, `public/data`를 읽지 않는다 |
-| [`verify-mock.mjs`](verify-mock.mjs) | 저장소 루트에서 `node docs/design/verify-mock.mjs`. 폭과 상태 조합의 레이아웃을 점검한다 |
+| [`index.html`](index.html) | 네 폭 비교. 다른 파일 없이 열린다 |
+| [`option-a.html`](option-a.html), [`option-b.html`](option-b.html) | 시안. 다른 파일 없이 열린다. 브라우저에서는 주소 뒤 `#tab=lab&state=plan&theme=dark`로 화면을 고른다 |
+| [`src/`](src/) | 위 세 파일의 원본과 공용 [`mock-shared.js`](src/mock-shared.js). 난수로 만든 가짜 숫자와 작은 SVG 차트이며 `data/`, `public/data`를 읽지 않는다. 고치면 `node docs/design/build.mjs`로 다시 만든다 |
+| [`verify-mock.mjs`](verify-mock.mjs) | 저장소 루트에서 `node docs/design/verify-mock.mjs`. 폭과 상태 조합의 레이아웃, 조작, 앱 미리보기와 같은 `data:` 주소로 여는 경우를 점검한다 |
 | [`references.md`](references.md), [`screen-structure.md`](screen-structure.md) | 레퍼런스 보드, 화면 구조 |

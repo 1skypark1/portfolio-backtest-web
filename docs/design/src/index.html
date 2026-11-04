@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시안 비교</title>
+<style>
+:root { color-scheme: light dark; --bg: #eceeee; --ink: #15191c; --ink-2: #4c5459; --edge: #aab0b3; }
+@media (prefers-color-scheme: dark) { :root { --bg: #202426; --ink: #e8ecee; --ink-2: #aeb7bc; --edge: #4a5257; } }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink); font: 14px/1.5 -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; }
+h1 { font-size: 18px; margin: 0 0 2px; }
+p { margin: 0 0 12px; color: var(--ink-2); max-width: 70ch; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 16px; }
+.bar div { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+button { min-height: 44px; min-width: 44px; padding: 0 12px; border: 1px solid var(--edge); background: none; color: inherit; border-radius: 7px; cursor: pointer; font: inherit; }
+button[aria-pressed="true"] { background: var(--ink); color: var(--bg); font-weight: 650; }
+.frames { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+figure { margin: 0; }
+figcaption { font-size: 12px; color: var(--ink-2); margin-bottom: 4px; }
+.box { overflow: hidden; border: 1px solid var(--edge); }
+iframe { border: 0; display: block; transform-origin: 0 0; }
+</style>
+</head>
+<body>
+<h1>시안 비교</h1>
+<p>같은 화면을 로드맵의 네 폭에서 나란히 봅니다. 큰 폭은 축소해서 보여 주며, 각 틀 안에서 그대로 조작할 수 있습니다. 숫자는 모두 가짜 예시입니다. 설명은 README.md에 있습니다.</p>
+<div class="bar">
+  <div id="opt"><button type="button" data-v="a">A 계산기</button><button type="button" data-v="b">B 한 문장</button></div>
+  <div id="tab"><button type="button" data-v="tab=lab">실험실</button><button type="button" data-v="tab=home&state=calm">홈, 할 일 없음</button><button type="button" data-v="tab=home&state=plan">홈, 계획 있음</button><button type="button" data-v="tab=rebalance&state=plan">리밸런스</button><button type="button" data-v="tab=rebalance&state=dollar">달러 부족</button><button type="button" data-v="tab=rebalance&state=stop">정지</button><button type="button" data-v="tab=log">기록</button></div>
+  <div id="theme"><button type="button" data-v="light">라이트</button><button type="button" data-v="dark">다크</button></div>
+</div>
+<div class="frames" id="frames"></div>
+<script>
+(function () {
+  const PAGES = /*PAGES*/;
+  const S = { opt: 'a', tab: 'tab=lab', theme: 'light' };
+  const SIZES = [[390, 844, 'iPhone 390'], [820, 1180, 'iPad 세로 820'], [1180, 820, 'iPad 가로 1180'], [1440, 900, '모니터 1440']];
+  const frames = document.getElementById('frames');
+  const toScript = (text) => text.replace(/</g, '\\u003c');
+  function page(opt) {
+    const hash = `${S.tab}&theme=${S.theme}`;
+    return PAGES[opt].replace('<head>', `<head><script>window.MOCK_HASH=${toScript(JSON.stringify(hash))}<\/script>`);
+  }
+  // Scale only follows the available room, so resizing never reloads the frames.
+  function fit() {
+    const room = frames.clientWidth;
+    frames.querySelectorAll('figure').forEach((fig) => {
+      const w = Number(fig.dataset.w);
+      const h = Number(fig.dataset.h);
+      const share = room < 720 || w <= 390 ? room : (room - 16) / 2;
+      const scale = Math.min(w <= 390 ? 0.75 : 1, share / w);
+      fig.querySelector('figcaption').textContent = `${fig.dataset.label}, ${Math.round(scale * 100)}%로 축소`;
+      const box = fig.querySelector('.box');
+      box.style.width = `${Math.floor(w * scale)}px`;
+      box.style.height = `${Math.floor(h * scale)}px`;
+      fig.querySelector('iframe').style.transform = `scale(${scale})`;
+    });
+  }
+  function render() {
+    for (const k of ['opt', 'tab', 'theme']) {
+      document.querySelectorAll(`#${k} button`).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === S[k])));
+    }
+    const html = page(S.opt);
+    frames.replaceChildren(...SIZES.map(([w, h, label]) => {
+      const fig = document.createElement('figure');
+      fig.dataset.w = w;
+      fig.dataset.h = h;
+      fig.dataset.label = label;
+      fig.innerHTML = `<figcaption></figcaption><div class="box"><iframe title="${label}" width="${w}" height="${h}"></iframe></div>`;
+      fig.querySelector('iframe').srcdoc = html;
+      return fig;
+    }));
+    fit();
+  }
+  document.querySelectorAll('.bar button').forEach((b) => b.addEventListener('click', () => {
+    S[b.parentElement.id] = b.dataset.v;
+    render();
+  }));
+  new ResizeObserver(fit).observe(frames);
+  render();
+})();
+</script>
+</body>
+</html>

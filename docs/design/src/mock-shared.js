@@ -584,12 +584,19 @@ window.Mock = (function () {
 
   // ------------------------------------------------------------------ page plumbing shared by both mocks
 
+  // State lives in memory first. The app's file preview opens pages as data: URLs, and index.html loads them as
+  // srcdoc frames: there location.hash is empty and history.replaceState throws, and the page must still work.
+  let hashState = window.MOCK_HASH ?? location.hash.slice(1);
   function readHash() {
-    return Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+    return Object.fromEntries(new URLSearchParams(hashState));
   }
   function writeHash(patch) {
-    const next = Object.assign(readHash(), patch);
-    history.replaceState(null, '', `#${new URLSearchParams(next).toString()}`);
+    hashState = new URLSearchParams(Object.assign(readHash(), patch)).toString();
+    try {
+      history.replaceState(null, '', `#${hashState}`);
+    } catch (_) {
+      // The address bar just doesn't follow along.
+    }
   }
 
   // The theme lives on <html>, and the stored choice is only a convenience, so private windows still render.
