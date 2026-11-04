@@ -152,12 +152,12 @@ def test_c1_index_deviation_fails_on_a_day_nobody_reviewed(tmp_path):
     spy = market.frames["SPY"]
     adapters["yahoo_value"].values["^GSPC"] = spy[["date", "close"]].rename(columns={"close": "value"}).copy()
     spy.loc[spy["date"] == "2003-05-20", "close"] *= 1.05
-    assert run_update("full", root=tmp_path, adapters=adapters, now=NOW, log=quiet) == 1
+    assert run_update("full", root=tmp_path, adapters=adapters, now=NOW, log=quiet, init_baseline=True) == 1
     assert "2003-05-20" in failed_detail(layout, "xcheck.SPY.index_tracking")
 
     registry["series"]["SPY"]["indexCrossCheck"]["reviewedDeviations"] = {"2003-05-20": "검토함"}
     layout.registry_path.write_text(json.dumps(registry, ensure_ascii=False), encoding="utf-8")
-    assert run_update("full", root=tmp_path, adapters=adapters, now=NOW, log=quiet) == 0
+    assert run_update("full", root=tmp_path, adapters=adapters, now=NOW, log=quiet, init_baseline=True) == 0
 
 
 def test_c1_real_registry_lists_every_known_index_deviation():
@@ -227,7 +227,7 @@ def real_seed(tmp_path_factory):
     layout.registry_path.parent.mkdir(parents=True)
     shutil.copy2(REAL_ROOT.registry_path, layout.registry_path)
     shutil.copytree(REAL_ROOT.verification_dir, layout.verification_dir)
-    code = run_update("full", root=root, adapters=replay_adapters("2026-10-26"), now=SEED_NOW, log=quiet)
+    code = run_update("full", root=root, adapters=replay_adapters("2026-10-26"), now=SEED_NOW, log=quiet, init_baseline=True)
     assert code == 0, read_json(layout.reports_dir / "last_run.json")["failedChecks"]
     return layout
 
@@ -304,7 +304,7 @@ def test_m1_flat_new_bars_are_not_published(tmp_path):
     registry = fake_market_registry()
     registry["series"]["SPY"]["maxFlatCloseStreak"] = 3
     layout = new_project(tmp_path, registry)
-    assert run_update("full", root=tmp_path, adapters=fake_adapters(FakeMarket()), now=NOW, log=quiet) == 0
+    assert run_update("full", root=tmp_path, adapters=fake_adapters(FakeMarket()), now=NOW, log=quiet, init_baseline=True) == 0
     before = hash_tree(layout.normalized_dir, layout.public_data_dir)
     market = FakeMarket(last_bar="2021-02-08")
     frame = market.frames["SPY"]
@@ -504,7 +504,7 @@ def test_m4_fx_above_tolerance_but_inside_the_tail_replaces_freely(tmp_path):
     adapters["fred"].values["DEXKOUS"] = full[full["date"] <= "2021-01-20"].reset_index(drop=True)
     krw = adapters["yahoo_value"].values["KRW=X"]
     adapters["yahoo_value"].values["KRW=X"] = krw.assign(value=krw["value"] * 1.005)
-    assert run_update("full", root=tmp_path, adapters=adapters, now=NOW, log=quiet) == 0
+    assert run_update("full", root=tmp_path, adapters=adapters, now=NOW, log=quiet, init_baseline=True) == 0
     assert "KRW=X" in read_json(layout.public_data_dir / "dataset.json")["fx"]["sourceLabel"]
 
     caught_up = fake_adapters(FakeMarket(last_bar="2021-02-02"))
@@ -533,7 +533,7 @@ def test_m5_supplement_source_is_listed_on_the_asset_that_used_it(tmp_path):
     sgov = market.frames["SGOV"]
     last_ex = sgov.loc[(sgov["dividend"] > 0) & (sgov["date"] <= "2021-02-01"), "date"].max()
     sgov.loc[sgov["date"] == last_ex, "dividend"] = 0.0
-    assert run_update("full", root=tmp_path, adapters=adapters, now=NOW, log=quiet) == 0
+    assert run_update("full", root=tmp_path, adapters=adapters, now=NOW, log=quiet, init_baseline=True) == 0
     manifest = read_json(layout.public_data_dir / "manifest.json")
     assert "ishares:SGOV" in manifest["assets"]["SGOV"]["dataSources"]
     assert "ishares:SGOV" not in manifest["assets"]["SPY"]["dataSources"]
@@ -546,7 +546,7 @@ def test_m5_whole_series_on_a_fallback_is_reported(tmp_path):
     layout = new_project(tmp_path)
     market = FakeMarket()
     market.broken |= {"DTB3", "CPIAUCSL"}
-    assert run_update("full", root=tmp_path, adapters=fake_adapters(market), now=NOW, log=quiet) == 0
+    assert run_update("full", root=tmp_path, adapters=fake_adapters(market), now=NOW, log=quiet, init_baseline=True) == 0
     detail = next(c["detail"] for c in read_json(layout.public_data_dir / "manifest.json")["validation"]["checks"] if c["name"] == "sources.fallbacks")
     assert "TBILL3M" in detail and "CPI" in detail
 
@@ -687,7 +687,7 @@ def test_m8_unadjusted_split_fails_on_a_named_check_not_a_json_error(tmp_path):
     market = FakeMarket()
     frame = market.frames["QQQ"]
     frame.loc[frame["date"] >= "2003-05-20", "close"] /= 2
-    assert run_update("full", root=tmp_path, adapters=fake_adapters(market), now=NOW, log=quiet) == 1
+    assert run_update("full", root=tmp_path, adapters=fake_adapters(market), now=NOW, log=quiet, init_baseline=True) == 1
     record = read_json(layout.reports_dir / "last_run.json")
     assert "series.QQQ.return_threshold" in {c["name"] for c in record["failedChecks"]}
     assert "JSON" not in record["error"] and record["error"].startswith("UpdateFailed")

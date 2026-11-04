@@ -99,7 +99,7 @@ def test_superseded_add_does_not_double_count_when_yahoo_later_records_it(tmp_pa
     ex = spy.loc[(spy["dividend"] > 0) & (spy["date"] > "2015"), ["date", "dividend"]].iloc[0]
     registry["series"]["SPY"]["distributionCorrections"] = [{"action": "add", "date": ex["date"], "amount": float(ex["dividend"]), "source": "s", "basis": "b"}]
     layout = new_project(tmp_path, registry)
-    assert run_update("full", root=tmp_path, adapters=fake_adapters(market), now=NOW, log=quiet) == 0
+    assert run_update("full", root=tmp_path, adapters=fake_adapters(market), now=NOW, log=quiet, init_baseline=True) == 0
     used = read_json(layout.normalized_dir / "sources_used.json")
     assert used["correctionsApplied"]["SPY"][0]["status"] == "superseded"
 
@@ -121,7 +121,7 @@ def test_correction_flows_through_every_chain_that_uses_the_series(tmp_path):
     registry["series"]["VDIGX"]["distributionCadence"]["exceptions"] = {"2002": 5}
     registry["series"]["VDIGX"]["distributionCorrections"] = [{"action": "add", "date": "2002-12-26", "amount": 0.07, "source": "s", "basis": "b"}]
     layout = new_project(tmp_path, registry)
-    assert run_update("full", root=tmp_path, adapters=fake_adapters(market), now=NOW, log=quiet) == 0
+    assert run_update("full", root=tmp_path, adapters=fake_adapters(market), now=NOW, log=quiet, init_baseline=True) == 0
     dataset = read_json(layout.public_data_dir / "dataset.json")
     i = dataset["dates"].index("2002-12-26")
     frame = market.frames["VDIGX"].set_index("date")
@@ -270,7 +270,7 @@ def test_missing_mid_history_dividend_fails_a_real_run(tmp_path):
     spy = market.frames["SPY"]
     ex = spy.loc[(spy["dividend"] > 0) & (spy["date"] >= "2014-12-01"), "date"].iloc[0]
     spy.loc[spy["date"] == ex, "dividend"] = 0.0
-    assert run_update("full", root=tmp_path, adapters=fake_adapters(market), now=NOW, log=quiet) == 1
+    assert run_update("full", root=tmp_path, adapters=fake_adapters(market), now=NOW, log=quiet, init_baseline=True) == 1
     failed = {c["name"] for c in read_json(layout.reports_dir / "last_run.json")["failedChecks"]}
     assert {"series.SPY.distribution_cadence", "series.SPY.unrecorded_distribution"} <= failed
 
@@ -353,7 +353,7 @@ def strip_time(path: Path) -> dict:
 def test_two_full_runs_give_identical_returns(tmp_path):
     a, b = new_project(tmp_path / "a"), new_project(tmp_path / "b")
     for layout in (a, b):
-        assert run_update("full", root=layout.root, adapters=fake_adapters(FakeMarket()), now=NOW, log=quiet) == 0
+        assert run_update("full", root=layout.root, adapters=fake_adapters(FakeMarket()), now=NOW, log=quiet, init_baseline=True) == 0
     assert strip_time(a.public_data_dir / "dataset.json") == strip_time(b.public_data_dir / "dataset.json")
 
 
@@ -400,7 +400,7 @@ def test_negative_tbill_yield_passes_validation(tmp_path):
     adapters = fake_adapters(FakeMarket())
     dtb3 = adapters["fred"].values["DTB3"]
     dtb3.loc[(dtb3["date"] >= "2015-06-01") & (dtb3["date"] <= "2015-06-05"), "value"] = -0.01
-    assert run_update("full", root=tmp_path, adapters=adapters, now=NOW, log=quiet) == 0
+    assert run_update("full", root=tmp_path, adapters=adapters, now=NOW, log=quiet, init_baseline=True) == 0
     dataset = read_json(layout.public_data_dir / "dataset.json")
     assert min(dataset["assets"]["SGOV"]["distributions"]["y"]) < 0
 
@@ -681,7 +681,7 @@ def test_irx_fallback_may_carry_across_its_known_hole(tmp_path):
     hole = sorted(irx.loc[(irx["date"] >= "2020-03-17") & (irx["date"] <= "2020-03-25"), "date"])
     assert len(hole) == 7
     adapters["yahoo_value"].values["^IRX"] = irx[~irx["date"].isin(hole)].reset_index(drop=True)
-    assert run_update("full", root=tmp_path, adapters=adapters, now=NOW, log=quiet) == 0
+    assert run_update("full", root=tmp_path, adapters=adapters, now=NOW, log=quiet, init_baseline=True) == 0
     dataset = read_json(layout.public_data_dir / "dataset.json")
     assert dataset["riskFree"]["sourceId"] == "yahoo:^IRX"
     assert None not in dataset["riskFree"]["returns"][1:]
@@ -877,12 +877,12 @@ def test_late_start_asset_is_allowed_only_when_it_says_so(tmp_path):
     registry["assets"]["SCHD_NEW"] = copy.deepcopy(registry["assets"]["SCHD"])
     registry["assets"]["SCHD_NEW"]["chain"] = [{"kind": "series", "series": "SCHD", "level": "ACTUAL_ETF"}]
     layout = new_project(tmp_path / "a", registry)
-    assert run_update("full", root=layout.root, adapters=fake_adapters(FakeMarket()), now=NOW, log=quiet) == 1
+    assert run_update("full", root=layout.root, adapters=fake_adapters(FakeMarket()), now=NOW, log=quiet, init_baseline=True) == 1
     assert "asset.SCHD_NEW.coverage" in {c["name"] for c in read_json(layout.reports_dir / "last_run.json")["failedChecks"]}
 
     registry["assets"]["SCHD_NEW"]["dataFrom"] = registry["assets"]["SCHD_NEW"]["actualFrom"]
     layout = new_project(tmp_path / "b", registry)
-    assert run_update("full", root=layout.root, adapters=fake_adapters(FakeMarket()), now=NOW, log=quiet) == 0
+    assert run_update("full", root=layout.root, adapters=fake_adapters(FakeMarket()), now=NOW, log=quiet, init_baseline=True) == 0
     dataset = read_json(layout.public_data_dir / "dataset.json")
     returns = dataset["assets"]["SCHD_NEW"]["returns"]
     i = dataset["dates"].index("2011-10-20")

@@ -76,7 +76,7 @@ def test_incremental_equals_a_full_build(project, tmp_path):
     incremental = read_json(project.public_data_dir / "dataset.json")
 
     fresh = new_project(tmp_path / "fresh")
-    assert run_update("full", root=fresh.root, adapters=fake_adapters(FakeMarket(last_bar="2021-03-31")), now=later, log=quiet) == 0
+    assert run_update("full", root=fresh.root, adapters=fake_adapters(FakeMarket(last_bar="2021-03-31")), now=later, log=quiet, init_baseline=True) == 0
     full = read_json(fresh.public_data_dir / "dataset.json")
     assert incremental["dates"] == full["dates"]
     for asset_id in full["assets"]:
@@ -173,7 +173,7 @@ def test_yahoo_lag_is_filled_from_the_issuer_and_returns_are_right(tmp_path):
     last_ex = sgov.loc[(sgov["dividend"] > 0) & (sgov["date"] <= LAST), "date"].max()
     amount = float(sgov.loc[sgov["date"] == last_ex, "dividend"].iloc[0])
     sgov.loc[sgov["date"] == last_ex, "dividend"] = 0.0
-    assert run_update("full", root=tmp_path, adapters=adapters, now=NOW, log=quiet) == 0
+    assert run_update("full", root=tmp_path, adapters=adapters, now=NOW, log=quiet, init_baseline=True) == 0
     dataset = read_json(layout.public_data_dir / "dataset.json")
     i = dataset["dates"].index(last_ex)
     close = sgov.set_index("date")["close"]
@@ -192,7 +192,7 @@ def test_unfilled_yahoo_lag_fails_validation(tmp_path):
     last_ex = sgov.loc[(sgov["dividend"] > 0) & (sgov["date"] <= LAST), "date"].max()
     sgov.loc[sgov["date"] == last_ex, "dividend"] = 0.0
     adapters["ishares_distributions"].values["SGOV"] = adapters["ishares_distributions"].values["SGOV"].iloc[:0]
-    assert run_update("full", root=tmp_path, adapters=adapters, now=NOW, log=quiet) == 1
+    assert run_update("full", root=tmp_path, adapters=adapters, now=NOW, log=quiet, init_baseline=True) == 1
     failed = {c["name"] for c in read_json(layout.reports_dir / "last_run.json")["failedChecks"]}
     assert "series.SGOV.unrecorded_distribution" in failed
 
@@ -201,7 +201,7 @@ def test_full_run_during_a_session_also_drops_the_live_bar(tmp_path):
     layout = new_project(tmp_path)
     market = FakeMarket(last_bar="2021-02-02")
     during = dt.datetime(2021, 2, 2, 16, 0, tzinfo=UTC)
-    assert run_update("full", root=tmp_path, adapters=fake_adapters(market), now=during, log=quiet) == 0
+    assert run_update("full", root=tmp_path, adapters=fake_adapters(market), now=during, log=quiet, init_baseline=True) == 0
     assert read_json(layout.public_data_dir / "dataset.json")["dates"][-1] == "2021-02-01"
     assert str(read_raw(layout.raw_dir, "yahoo", "SPY")[0]["date"].max()) == "2021-02-01"
 
@@ -219,6 +219,6 @@ def test_rows_past_the_cutoff_from_a_source_that_ignores_the_range_are_dropped(t
         return result
 
     fred.fetch = unfiltered
-    assert run_update("full", root=tmp_path, adapters=adapters, now=NOW, log=quiet) == 0
+    assert run_update("full", root=tmp_path, adapters=adapters, now=NOW, log=quiet, init_baseline=True) == 0
     assert str(read_raw(layout.raw_dir, "fred", "DTB3")[0]["date"].max()) <= LAST
     assert str(read_raw(layout.raw_dir, "fred", "DEXKOUS")[0]["date"].max()) <= LAST

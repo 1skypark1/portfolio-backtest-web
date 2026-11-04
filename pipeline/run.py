@@ -336,23 +336,23 @@ def _sigterm_as_exit():
         signal.signal(signal.SIGTERM, previous)
 
 
-def run_update(mode: str = "incremental", root: Path | str | None = None, adapters: dict | None = None, now: dt.datetime | None = None, log=print, accept_restatement: bool = False) -> int:
+def run_update(mode: str = "incremental", root: Path | str | None = None, adapters: dict | None = None, now: dt.datetime | None = None, log=print, accept_restatement: bool = False, init_baseline: bool = False) -> int:
     from .config import PROJECT_ROOT
 
     layout = Layout(Path(root) if root else PROJECT_ROOT)
     try:
         with _sigterm_as_exit(), update_lock(layout):
-            return _run_locked(mode, layout, adapters, now, log, accept_restatement)
+            return _run_locked(mode, layout, adapters, now, log, accept_restatement, init_baseline)
     except UpdateLocked as exc:
         log(f"업데이트 시작하지 않음, 기존 데이터 그대로 둠. 원인: {exc}")
         return 1
 
 
-def _run_locked(mode: str, layout: Layout, adapters: dict | None, now: dt.datetime | None, log, accept_restatement: bool) -> int:
+def _run_locked(mode: str, layout: Layout, adapters: dict | None, now: dt.datetime | None, log, accept_restatement: bool, init_baseline: bool) -> int:
     started = now or dt.datetime.now(dt.timezone.utc)
     started_iso = started.astimezone(dt.timezone.utc).isoformat(timespec="seconds")
     run_id = "run-" + started.strftime("%Y%m%dT%H%M%S")
-    record = {"mode": mode, "status": "failed", "startedAt": started_iso, "finishedAt": None, "error": None, "cutoff": None, "attempts": [], "failedChecks": []}
+    record = {"mode": mode, "status": "failed", "startedAt": started_iso, "finishedAt": None, "error": None, "cutoff": None, "attempts": [], "failedChecks": [], "initBaseline": init_baseline}
     ctx = None
     report: Report | None = None
     try:
@@ -386,7 +386,7 @@ def _run_locked(mode: str, layout: Layout, adapters: dict | None, now: dt.dateti
         atomic_write_json(stage.reports_dir / "coverage.json", _coverage_report(bundle, assets))
 
         report, _ = validate_data(stage, registry, started, used)
-        check_history(report, layout, stage, registry, accept_restatement)
+        check_history(report, layout, stage, registry, accept_restatement, init_baseline)
         atomic_write_json(stage.reports_dir / "validation.json", report.to_dict())
         if not report.passed:
             raise UpdateFailed(f"검증 실패 {len(report.failures)}건")
