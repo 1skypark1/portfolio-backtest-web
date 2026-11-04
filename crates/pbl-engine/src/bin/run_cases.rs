@@ -1,0 +1,308 @@
+//! Runs the shared case matrix through the Rust engine for cross-checking against the independent calculator.
+//!
+//! Same command line and output protocol as `scripts/run_engine_cases.ts`:
+//!
+//! ```text
+//! cargo run --release --locked -p pbl-engine --bin run_cases -- [--cases <path>] [--out <path>] [--data <path>]
+//! ```
+//!
+//! Defaults are relative to the workspace root: `data/verification/engine_cases.json`,
+//! `data/verification/engine_output_rust.json`, `public/data/dataset.json`. The output is written atomically
+//! (temporary file, then rename) with full double precision.
+#![forbid(unsafe_code)]
+
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use pbl_engine::{
+    BacktestFailure, BacktestOptions, BacktestOutcome, BacktestResult, DatasetError, FailureReason,
+    PeriodReturn, Portfolio, PreparedDataset, run_backtest,
+};
+use serde_json::{Map, Value, json};
+
+fn workspace_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// `--name value` from the command line, or `fallback` under the workspace root.
+fn argument(name: &str, fallback: &str) -> PathBuf {
+    let flag = format!("--{name}");
+    let args: Vec<String> = env::args().collect();
+    match args.iter().position(|a| *a == flag) {
+        Some(at) if at + 1 < args.len() && !args[at + 1].is_empty() => PathBuf::from(&args[at + 1]),
+        _ => workspace_root().join(fallback),
+    }
+}
+
+fn period_record(rows: &[PeriodReturn]) -> Value {
+    let mut out = Map::new();
+    for row in rows {
+        out.insert(row.period.clone(), json!(row.ret));
+    }
+    Value::Object(out)
+}
+
+/// The correlation matrix as `a|b` keys, so it compares like any other map.
+fn correlation_record(result: &BacktestResult) -> Value {
+    let ids = &result.correlation.asset_ids;
+    let mut out = Map::new();
+    for (row, a) in ids.iter().enumerate() {
+        for (column, b) in ids.iter().enumerate() {
+            out.insert(
+                format!("{a}|{b}"),
+                json!(result.correlation.matrix[row][column]),
+            );
+        }
+    }
+    Value::Object(out)
+}
+
+fn to_protocol(outcome: &BacktestOutcome) -> Value {
+    match outcome {
+        BacktestOutcome::Failure(failure) => json!({
+            "status": "failure",
+            "reason": failure.reason.as_str(),
+            "message": failure.message,
+            "gaps": failure.gaps,
+        }),
+        BacktestOutcome::Ok(result) => {
+            let m = &result.metrics;
+            let mut by_level = Map::new();
+            for (level, share) in result.reliability.by_level.iter() {
+                by_level.insert(level.clone(), json!(share));
+            }
+            let mut contribution = Map::new();
+            for (id, pnl) in result.contribution_usd.iter() {
+                contribution.insert(id.clone(), json!(pnl));
+            }
+            json!({
+                "status": "ok",
+                "start": result.start,
+                "end": result.end,
+                "finalValue": result.final_value,
+                "twrEnd": m.twr_end,
+                "cagr": m.cagr,
+                "volatility": m.volatility,
+                "mdd": m.mdd,
+                "mddTroughDate": m.mdd_trough_date,
+                "mddPeakDate": m.mdd_peak_date,
+                "mddRecoveryDate": m.mdd_recovery_date,
+                "sharpe": m.sharpe,
+                "sortino": m.sortino,
+                "calmar": m.calmar,
+                "tradeCount": result.trade_count,
+                "totalCost": result.total_cost,
+                "totalTax": result.total_tax,
+                "annualReturns": period_record(&result.annual_returns),
+                "monthlyReturns": period_record(&result.monthly_returns),
+                "mwr": m.mwr,
+                "invested": result.invested,
+                "longestLosingMonths": m.longest_losing_months,
+                "contributionUsd": Value::Object(contribution),
+                "contributionCash": result.contribution_cash,
+                "correlationMonths": result.correlation.months,
+                "correlation": correlation_record(result),
+                "reliabilityByLevel": Value::Object(by_level),
+            })
+        }
+    }
+}
+
+/// Applies one `{path, value}` (set) or `{path, delete: true}` (remove) to a dataset copy, the way the TypeScript runner does.
+fn apply_mutation(root: &mut Value, mutation: &Value) -> Result<(), String> {
+    let path = mutation
+        .get("path")
+        .and_then(Value::as_array)
+        .filter(|p| !p.is_empty())
+        .ok_or("mutation without a path")?;
+    let (last, walk) = path.split_last().ok_or("mutation without a path")?;
+    let mut node = root;
+    for key in walk {
+        node = step(node, key)?;
+    }
+    let delete = mutation
+        .get("delete")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    match (node, last) {
+        (Value::Array(items), Value::Number(n)) => {
+            let at = n
+                .as_u64()
+                .ok_or("array index must be a non-negative integer")? as usize;
+            if delete {
+                if at >= items.len() {
+                    return Err(format!("cannot delete index {at}: out of range"));
+                }
+                items.remove(at);
+            } else if at < items.len() {
+                items[at] = mutation.get("value").cloned().unwrap_or(Value::Null);
+            } else if at == items.len() {
+                items.push(mutation.get("value").cloned().unwrap_or(Value::Null));
+            } else {
+                return Err(format!("cannot set index {at}: out of range"));
+            }
+        }
+        (Value::Object(fields), Value::String(key)) => {
+            if delete {
+                fields.remove(key);
+            } else {
+                fields.insert(
+                    key.clone(),
+                    mutation.get("value").cloned().unwrap_or(Value::Null),
+                );
+            }
+        }
+        _ => {
+            return Err(String::from(
+                "mutation path does not match the dataset shape",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn step<'a>(node: &'a mut Value, key: &Value) -> Result<&'a mut Value, String> {
+    match (node, key) {
+        (Value::Array(items), Value::Number(n)) => {
+            let at = n
+                .as_u64()
+                .ok_or("array index must be a non-negative integer")? as usize;
+            items
+                .get_mut(at)
+                .ok_or_else(|| format!("index {at} out of range"))
+        }
+        (Value::Object(fields), Value::String(name)) => {
+            fields.get_mut(name).ok_or_else(|| format!("no key {name}"))
+        }
+        _ => Err(String::from(
+            "mutation path does not match the dataset shape",
+        )),
+    }
+}
+
+fn run_case(
+    case: &Value,
+    base: &Value,
+    base_prepared: &Result<PreparedDataset, DatasetError>,
+) -> Result<BacktestOutcome, String> {
+    let portfolio_value = case.get("portfolio").cloned().unwrap_or(Value::Null);
+    let portfolio_id = portfolio_value
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let portfolio: Portfolio = match serde_json::from_value(portfolio_value) {
+        Ok(p) => p,
+        Err(error) => {
+            return Ok(BacktestOutcome::Failure(BacktestFailure::new(
+                &portfolio_id,
+                FailureReason::InvalidWeights,
+                format!("포트폴리오 형식이 올바르지 않습니다: {error}"),
+            )));
+        }
+    };
+    let options: BacktestOptions =
+        match serde_json::from_value(case.get("options").cloned().unwrap_or(Value::Null)) {
+            Ok(o) => o,
+            Err(error) => {
+                return Ok(BacktestOutcome::Failure(BacktestFailure::new(
+                    &portfolio.id,
+                    FailureReason::InvalidOptions,
+                    format!("옵션 형식이 올바르지 않습니다: {error}"),
+                )));
+            }
+        };
+    let mutated: Result<PreparedDataset, DatasetError>;
+    let prepared = match case.get("mutations").and_then(Value::as_array) {
+        Some(mutations) if !mutations.is_empty() => {
+            let mut copy = base.clone();
+            for mutation in mutations {
+                apply_mutation(&mut copy, mutation)?;
+            }
+            mutated = PreparedDataset::from_value(&copy);
+            &mutated
+        }
+        _ => base_prepared,
+    };
+    Ok(match prepared {
+        Ok(prepared) => run_backtest(prepared, &portfolio, &options),
+        Err(error) => BacktestOutcome::Failure(error.into_failure(&portfolio.id)),
+    })
+}
+
+fn run() -> Result<(), String> {
+    let cases_path = argument("cases", "data/verification/engine_cases.json");
+    let out_path = argument("out", "data/verification/engine_output_rust.json");
+    let data_path = argument("data", "public/data/dataset.json");
+    if !cases_path.exists() {
+        return Err(format!("case matrix not found: {}", cases_path.display()));
+    }
+    let data_text = fs::read_to_string(&data_path)
+        .map_err(|e| format!("cannot read {}: {e}", data_path.display()))?;
+    let base: Value = serde_json::from_str(&data_text)
+        .map_err(|e| format!("{} is not JSON: {e}", data_path.display()))?;
+    let base_prepared = PreparedDataset::from_value(&base);
+    let cases_text = fs::read_to_string(&cases_path)
+        .map_err(|e| format!("cannot read {}: {e}", cases_path.display()))?;
+    let cases_doc: Value = serde_json::from_str(&cases_text)
+        .map_err(|e| format!("{} is not JSON: {e}", cases_path.display()))?;
+    let cases = cases_doc
+        .get("cases")
+        .and_then(Value::as_array)
+        .ok_or("the case matrix has no `cases` list")?;
+
+    let mut results: Vec<(String, Value)> = Vec::with_capacity(cases.len());
+    let mut ok = 0usize;
+    for case in cases {
+        let id = case
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or("a case has no id")?
+            .to_string();
+        let outcome =
+            run_case(case, &base, &base_prepared).map_err(|e| format!("case {id}: {e}"))?;
+        if outcome.is_ok() {
+            ok += 1;
+        }
+        results.push((id, to_protocol(&outcome)));
+    }
+    let mut document = Map::new();
+    let mut by_id = Map::new();
+    for (id, value) in results {
+        by_id.insert(id, value);
+    }
+    document.insert(String::from("results"), Value::Object(by_id));
+    let mut text =
+        serde_json::to_string_pretty(&Value::Object(document)).map_err(|e| e.to_string())?;
+    text.push('\n');
+
+    let temp = PathBuf::from(format!("{}.tmp", out_path.display()));
+    fs::write(&temp, text).map_err(|e| format!("cannot write {}: {e}", temp.display()))?;
+    fs::rename(&temp, &out_path).map_err(|e| {
+        format!(
+            "cannot move {} to {}: {e}",
+            temp.display(),
+            out_path.display()
+        )
+    })?;
+    println!(
+        "{} cases, {} ok, {} failure. Wrote {}",
+        cases.len(),
+        ok,
+        cases.len() - ok,
+        out_path.display()
+    );
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("{message}");
+            ExitCode::FAILURE
+        }
+    }
+}

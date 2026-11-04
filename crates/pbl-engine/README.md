@@ -1,0 +1,104 @@
+# pbl-engine
+
+백테스트 엔진의 Rust 구현이다. [docs/CONTRACT.md](../../docs/CONTRACT.md) §2~§4(해석 확정 1~11 포함)에서 새로 작성했고, `src/engine/*.ts`를 옮겨 적은 것이 아니다. M2에서 `pbl-wasm`이 이 크레이트를 감싸고, 그 뒤 TS 엔진을 제거한다([ROADMAP](../../docs/ROADMAP.md)).
+
+- 의존성: `serde`(derive), `serde_json`(`preserve_order`, `float_roundtrip`)뿐이다. `unsafe` 금지(`#![forbid(unsafe_code)]`), 입력이 틀려도 패닉하지 않고 실패(`BacktestFailure`)를 돌려준다. 시계·시간대·`Date`는 쓰지 않는다(날짜는 문자열과 UTC 일수).
+- 결과에 `NaN`·무한대가 나오면 부분 결과 대신 `non_finite_result`로 실패한다. `null`을 0으로 바꾸지 않는다(내부에서는 `NaN`으로 표시하고, 분석 구간에 있으면 계산 전에 `null_gap`으로 거절한다).
+
+## 구성
+
+| 파일 | 역할 |
+|---|---|
+| `src/types.rs` | serde 타입. `camelCase` JSON 키는 `src/engine/types.ts`와 같다. `Dataset`, `Portfolio`, `BacktestOptions`, `RebalanceRule`, `BacktestResult`, `BacktestFailure`, `CompareResult`, 경고·실패 사유. 순서가 의미를 갖는 객체(`weights`, `contributionUsd`, `byLevel`)는 `OrderedMap` |
+| `src/dataset.rs` | `PreparedDataset`: CONTRACT "데이터셋 검사"를 한 번 하고 읽기 전용으로 둔다. 같은 인스턴스로 몇 번이든 실행·비교할 수 있다 |
+| `src/calendar.rs` | 날짜 문자열 검사, UTC 일수, 달 인덱스, 이진 탐색 |
+| `src/simulate.rs` | 일별 루프 ① 수익률 ② 분배 ③ 납입 ④ 리밸런싱 ⑤ 기록. 엔진 단위(명목, `fxApplied`는 시작일 환율 달러)로 돌리고 나갈 때 그날의 표시 계수(`cpi_시작/cpi_t`)를 곱한다 |
+| `src/rebalance.rs` | 비용과 세금을 방정식 안에서 푼 거래 후 평가액, 밴드 `partial`의 거래 후 비중 |
+| `src/metrics.rs` | CAGR, 변동성, MDD, Sharpe·Sortino·Calmar, XIRR, 기간 수익률, Rolling, 상관계수, 신뢰도 |
+| `src/engine.rs` | `run_backtest`, `compare_backtests`, 옵션·비중·규칙·구간·null·CPI 검사와 실패 사유 |
+| `src/bin/run_cases.rs` | 대조 케이스 실행기. `scripts/run_engine_cases.ts`와 같은 명령줄·출력 |
+| `tests/golden.rs` | 손계산 골든 벡터 32개와 `expectedFailure` 규칙 |
+| `tests/invariants.rs` | 불변식 31개 × 케이스 152건과 coverage |
+| `tests/realdata.rs` | 실제 데이터 검사. 데이터가 없으면 건너뛰었다고 크게 출력한다 |
+
+### API
+
+```rust
+let prepared = PreparedDataset::from_json_str(&text)?;            // 또는 from_value, from_dataset
+let outcome = run_backtest(&prepared, &portfolio, &options);       // BacktestOutcome::{Ok(Box<BacktestResult>), Failure}
+let compared = compare_backtests(&prepared, &portfolios, &options); // CompareResult
+```
+
+시계열은 `Vec<f64>`로 두고 `BacktestResult::value()`, `twr()`, `drawdown()`, `daily_returns()`, `weights()`(일자 우선 평면 배열), `cash_weight()`로 슬라이스를 꺼낸다. wasm 층은 이 슬라이스를 `Float64Array`로 JSON 없이 넘기면 된다. `serde_json::to_value(&outcome)`는 TS 엔진이 내던 모양과 같다(실패·성공 모두 `status`로 구분).
+
+`Portfolio::weights`의 키 순서가 모든 자산별 배열의 순서를 정한다. JSON에서 읽을 때 `OrderedMap`이 순서를 지킨다.
+`RebalanceRule`의 `period`·`policy`와 옵션의 `data_mode`·`fx_mode`는 문자열이다. 알 수 없는 값이 파싱 오류가 되지 않고 `invalid_rule`·`invalid_options`로 돌아오게 하려는 것이다.
+
+## 실행
+
+```bash
+. "$HOME/.cargo/env"
+cargo test --locked -p pbl-engine                    # 단위 29, 골든 9, 불변식 36, 실제 데이터 1(바이너리 하니스)
+cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+```
+
+대조 케이스 실행(원본 체크아웃에서만 실제 데이터가 있다):
+
+```bash
+cargo run --release --locked -p pbl-engine --bin run_cases -- \
+  [--cases data/verification/engine_cases.json] [--out data/verification/engine_output_rust.json] [--data public/data/dataset.json]
+# 같은 케이스의 파이썬 독립 계산기·TS 엔진 출력과 대조(옵션은 scripts/verify_engine.py 머리말):
+.venv/bin/python scripts/verify_engine.py --compare --engine-output data/verification/engine_output_rust.json --engine-label rust
+.venv/bin/python scripts/verify_engine.py --compare --engine-output data/verification/engine_output_rust.json --engine-label rust \
+  --output data/verification/engine_output_ts.json --reference-label ts --reference-engine
+```
+
+`tests/realdata.rs`는 `harness = false`라 `cargo test`가 stdout을 그대로 보여 준다. `public/data/dataset.json`이 없으면 `REAL-DATA TESTS SKIPPED: 4 of 4 checks did not run`을 큰 글씨로 찍고 0으로 끝난다(`PBL_REQUIRE_REAL_DATA=1`이면 실패). 데이터가 있고 `data/verification/engine_output_ts.json`도 있으면 `run_cases`를 돌려 TS 출력과 `verify_engine.py`와 같은 허용치(상대 1e-9, 절대 1e-12)로 대조한다. 경로는 `PBL_REAL_DATASET`, `PBL_REAL_TS_OUTPUT`으로 바꾼다.
+워크트리 결과는 데이터·엔진 변경의 근거가 되지 못한다(AGENTS.md 게이트). 근거는 원본 체크아웃에서 `check`와 `check:data`로 만든다.
+
+## 결과
+
+(이 워크트리에서, 2026-11-05)
+
+- 골든 32개: 차이 0(`expectedFailure` 사용 없음). 불변식 31개 × 152건: 위반 0, 관측 최대 오차는 `INV-03` 2.1e-11, `INV-14` 2.4e-12, `INV-24` 2.9e-12, 나머지 1e-13 아래. coverage 하한(적용 케이스 수, 일정 허용일 540, 이탈 판정 291 등)은 `vectors/invariants/README.md`의 수치와 같다.
+- 대조 276건: 실제 데이터셋을 읽기 전용으로 써서 확인했다(원본 체크아웃의 `public/data/dataset.json`). Rust 출력은 TS 출력과 `verify_engine.py --compare`의 필드 규칙에서 차이 0, 파이썬 독립 계산기와도 차이 0. 공식 근거는 원본 체크아웃에서 `check:data`와 함께 다시 만든다.
+- 전체 구간 4종목 한 번(2000-01-03~2026-11-03, 6,750거래일, 분기 리밸런싱 107건, 세금 22%, 월 납입): release 중앙값 1.5ms, debug 7ms. 케이스 276건 전체가 0.4초다.
+
+## TS consulted for
+
+계약만으로 정해지지 않아 `src/engine/*.ts`를 읽은 곳이다. 아래에 없는 파일·함수(`simulate.ts`, `rebalance.ts`, `computeMetrics`, `computeCorrelation`, `computeReliability`)는 읽지 않았다.
+
+| 파일 | 읽은 이유 |
+|---|---|
+| `src/engine/types.ts` | 결과·옵션의 필드 이름과 모양(JSON 키), 실패 사유와 경고 코드 목록 |
+| `src/engine/index.ts` 전체 | 한국어 `message` 문구, 실패 판정의 순서(데이터셋 → 옵션 → 비중·자산·규칙 → 구간 → null 구간 → 초기금 0의 빈 구간 → CPI → 루프의 전액 손실 → 유한성), 옵션·규칙 검사 항목, `compareBacktests`의 처리(비중 오류는 공통 시작일에서 빼고, `actualOnly`는 포트폴리오별로 거절, 경고 중복 제거), `non_finite_result`가 검사하는 필드 목록 |
+| `src/engine/prepare.ts` 전체 | 데이터셋 검사의 문구와 순서, CPI 달 분류(정확·빠진 달·최신월 이후·첫 달 이전)와 경고에 적는 달 |
+| `src/engine/metrics.ts`의 `computeDrawdown`, `xirr` 앞부분 | MDD 동률 처리(첫 고점·첫 저점)와 회복 기준(`>=`), XIRR의 탐색 상한과 지수 축소 방식 |
+| `src/engine/metrics.ts`의 `computePeriodReturns`, `computeRolling` | CONTRACT가 정하지 않은 `partial` 표시와 Rolling 표본 규칙(아래 "계약 모호함") |
+| `src/engine/__tests__/golden.test.ts`, `invariants.test.ts` | 러너 이식(지시 사항). `invariants.test.ts`는 `generateSuite()`를 이식하지 않았다 |
+| `scripts/run_engine_cases.ts` | 대조 출력 프로토콜(`toProtocol`)과 명령줄, 변형(mutation) 적용 방식 |
+
+계약 문장의 독립 진술로 `scripts/verify_engine.py`(파이썬 계산기)의 `period_returns`, `drawdown_stats`, `monthly_correlation`, `reliability_by_level`, `xirr`, `options_error`·`rule_error`·`actual_history_error`, 비교 함수도 읽었다. 이 파일은 `src/engine`을 보지 않고 쓴 것이다.
+
+## 계약 모호함과 정한 읽기
+
+| 곳 | 읽기 |
+|---|---|
+| §4 `partial` 정책의 거래 후 비중, 해석 확정 11 | 이탈 자산은 목표, 나머지는 실행일 비중에 비례(비중 기준, `V'`와 무관). 거래 후 평가액은 그 비중 벡터로 방정식을 풀어 구한다. 불변식 INV-05의 정의가 이 읽기를 고정한다(골든 README "해석이 갈릴 수 있는 곳" 4번과 같은 쟁점) |
+| §4 지표 `PeriodReturn.partial` | 정의가 없다. 첫 기간은 시작(첫 자금)일이 그 달·해 안에 있으면 부분, 마지막 기간은 데이터셋 달력으로 마지막 거래일이 아니면(데이터 끝 포함) 부분. TS 구현을 따랐다 |
+| §4 Rolling "월말 표본" | 창(756·1260일) 안의 수익률 수가 찰 때부터, 데이터셋 달력 기준 월의 마지막 거래일에서만 표본을 낸다. 구간 끝이 월말이 아니면 마지막 행은 표본이 아니다. TS 구현을 따랐다 |
+| §4 MDD | 동률이면 첫 고점·첫 저점의 날짜, 회복은 지수가 고점 이상으로 돌아온 첫 날. 낙폭이 없으면 고점과 저점이 첫 자금일이고 회복일은 null |
+| §4 Calmar, Sortino | `mdd = 0`이면 Calmar는 null, 하방이 없으면 Sortino는 null |
+| 해석 확정 7 초기금 0, 첫 납입 전 행 | 비중은 목표 비중으로 둔다(INV-06이 모든 행에서 비중 합 1을 요구한다). 평가액·수익률은 0, TWR은 평평하다 |
+| 해석 확정 1 `real`의 자산별 `contributionUsd` | 자산 손익은 보유 평가액이 물가 때문에 줄어든 몫을 포함한 표시 단위 변화(`h·((1+수익률)·d_t − d_{t−1})`)다. 그래야 항등식 INV-01이 `real`에서도 성립한다. 현금 손익도 같다 |
+| 해석 확정 3 `fxApplied`의 분배 원가 | 분배 `y`는 자산 비율이라 환율로 바꾸지 않는다. 원가·이익은 엔진 단위(원화 기준)로 쌓는다 |
+| §4 이벤트의 `preValue` | 같은 날 납입이 있으면 납입 뒤의 평가액이다(순서 ①②③④) |
+| XIRR의 하한 | 근이 탐색 하한(`l = −2²⁴`)보다 아래이면 −1을 돌려준다. 파이썬 계산기는 그 경우 null이다(실제로 나올 수 없는 값이다) |
+
+## 알려진 한계
+
+- `cargo deny`는 이 환경에 설치되어 있지 않아 돌리지 못했다. `cargo metadata`로 본 라이선스는 전부 MIT·Apache-2.0·BSL-1.0 OR Apache-2.0(ryu)·Unlicense OR MIT(memchr)·`(MIT OR Apache-2.0) AND Unicode-3.0`(unicode-ident)이고 와일드카드 의존은 없다. CI에서 확인이 필요하다.
+- `PeriodReturn.partial`과 Rolling은 독립 계산기와 대조되지 않는다(`verify_engine.py` 프로토콜에 없다). 불변식도 자기 자신과의 일관성과 유한성만 본다.
+- `pbl-wasm`, Worker 연동, UI 교체, TS 엔진 제거는 이 크레이트의 범위가 아니다. 날짜는 `Vec<String>`으로 나간다(typed array 접근자는 숫자 시계열만).
+- 실제 데이터 대조는 워크트리에서 읽기 전용 확인만 했다. 완료 근거는 원본 체크아웃의 `check`, `check:data`와 새 컨텍스트 검토가 필요하다.

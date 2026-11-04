@@ -1022,6 +1022,43 @@ def test_compare_command_exit_codes(tmp_path, capsys):
     assert ve.main(["--compare", "--ts-output", str(tmp_path / "absent.json"), "--output", str(py_path)]) == 1
 
 
+def test_compare_labels_name_the_two_sides():
+    differences = ve.compare_results({"c": _result(cagr=0.6)}, {"c": _result()}, engine_label="rust", reference_label="ts")
+    assert differences == ["c.cagr: rust=0.6 ts=0.5"]
+    assert ve.compare_results({}, {"c": _result()}, "rust", "ts") == ["c: missing from rust output"]
+    assert ve.compare_results({"c": _result()}, {}, "rust", "ts") == ["c: missing from ts output"]
+    # Defaults keep the old wording.
+    assert ve.compare_results({"c": _result(cagr=0.6)}, {"c": _result()}) == ["c.cagr: ts=0.6 py=0.5"]
+
+
+def test_compare_accepts_an_engine_output_on_both_sides():
+    """Rust against TypeScript: both name the failure class in `reason`, the reference calculator names it in `code`."""
+    rust = {"c": {"status": "failure", "reason": "empty_range", "message": "x", "gaps": []}}
+    typescript = {"c": {"status": "failure", "reason": "empty_range", "message": "y", "gaps": []}}
+    assert ve.compare_results(rust, typescript, "rust", "ts", reference_is_engine=True) == []
+    other = {"c": {"status": "failure", "reason": "null_gap", "message": "y", "gaps": []}}
+    assert ve.compare_results(rust, other, "rust", "ts", reference_is_engine=True) == ["c.reason: rust='empty_range' ts='null_gap' (null_gap)"]
+    # Without the flag the second file is the calculator's, whose class is `code`.
+    assert ve.compare_results(rust, typescript, "rust", "ts") != []
+
+
+def test_compare_command_labels_and_alias(tmp_path, capsys):
+    engine_path, reference_path = tmp_path / "rust.json", tmp_path / "ts.json"
+    reference_path.write_text(json.dumps({"results": {"c": _result()}}))
+    engine_path.write_text(json.dumps({"results": {"c": _result(cagr=0.6)}}))
+    args = ["--compare", "--engine-output", str(engine_path), "--output", str(reference_path), "--engine-label", "rust", "--reference-label", "ts", "--reference-engine"]
+    assert ve.main(args) == 1
+    assert "c.cagr: rust=0.6 ts=0.5" in capsys.readouterr().out
+    engine_path.write_text(json.dumps({"results": {"c": _result()}}))
+    assert ve.main(args) == 0
+    # A failure on both sides agrees through `reason` only with --reference-engine.
+    failure = {"status": "failure", "reason": "empty_range", "message": "x", "gaps": []}
+    engine_path.write_text(json.dumps({"results": {"c": failure}}))
+    reference_path.write_text(json.dumps({"results": {"c": failure}}))
+    assert ve.main(args) == 0
+    assert ve.main([a for a in args if a != "--reference-engine"]) == 1
+
+
 # ---- failure classes: two failures with different reasons must not compare equal
 
 

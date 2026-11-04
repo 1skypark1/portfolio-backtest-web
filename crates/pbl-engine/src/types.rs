@@ -1,0 +1,706 @@
+//! Serde types of the engine. Field names follow docs/CONTRACT.md section 3 (data) and section 4 (API); the JSON keys
+//! are the camelCase names the TypeScript engine used, so one JSON shape serves the UI, the vectors and the
+//! reconciliation protocol.
+//!
+//! Inputs are deliberately lenient where the contract wants a *reason* instead of a parse error: a data mode, fx mode,
+//! rebalance period or band policy that is not one of the known strings reaches the engine as a string and comes back
+//! as `invalid_options` / `invalid_rule`.
+
+use std::fmt;
+
+use serde::de::{MapAccess, Visitor};
+use serde::ser::SerializeMap;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+/* ------------------------------------------------------------------ ordered map */
+
+/// A JSON object that keeps its key order. The order of `Portfolio::weights` decides the order of every per-asset
+/// array in a result, so a sorted map would change numbers (summation order) and column order.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct OrderedMap<V>(pub Vec<(String, V)>);
+
+impl<V> OrderedMap<V> {
+    pub fn new() -> Self {
+        OrderedMap(Vec::new())
+    }
+
+    pub fn get(&self, key: &str) -> Option<&V> {
+        self.0.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+    }
+
+    pub fn contains_key(&self, key: &str) -> bool {
+        self.0.iter().any(|(k, _)| k == key)
+    }
+
+    /// Sets a key. An existing key keeps its position, like a JavaScript object.
+    pub fn insert(&mut self, key: String, value: V) {
+        match self.0.iter_mut().find(|(k, _)| *k == key) {
+            Some(slot) => slot.1 = value,
+            None => self.0.push((key, value)),
+        }
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &V)> {
+        self.0.iter().map(|(k, v)| (k, v))
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &String> {
+        self.0.iter().map(|(k, _)| k)
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl<V: Serialize> Serialize for OrderedMap<V> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for (key, value) in &self.0 {
+            map.serialize_entry(key, value)?;
+        }
+        map.end()
+    }
+}
+
+impl<'de, V: Deserialize<'de>> Deserialize<'de> for OrderedMap<V> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct MapVisitor<V>(std::marker::PhantomData<V>);
+        impl<'de, V: Deserialize<'de>> Visitor<'de> for MapVisitor<V> {
+            type Value = OrderedMap<V>;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("an object")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut access: A) -> Result<Self::Value, A::Error> {
+                let mut out = OrderedMap::new();
+                while let Some((key, value)) = access.next_entry::<String, V>()? {
+                    out.insert(key, value);
+                }
+                Ok(out)
+            }
+        }
+        deserializer.deserialize_map(MapVisitor(std::marker::PhantomData))
+    }
+}
+
+/* ------------------------------------------------------------------ dataset (section 3) */
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum DataLevel {
+    ActualEtf,
+    OfficialIndex,
+    BacktestedIndex,
+    ProxyAsset,
+    Synthetic,
+}
+
+/// The five reliability levels in the order of `Reliability::by_level`.
+pub const DATA_LEVELS: [DataLevel; 5] = [
+    DataLevel::ActualEtf,
+    DataLevel::OfficialIndex,
+    DataLevel::BacktestedIndex,
+    DataLevel::ProxyAsset,
+    DataLevel::Synthetic,
+];
+
+impl DataLevel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DataLevel::ActualEtf => "ACTUAL_ETF",
+            DataLevel::OfficialIndex => "OFFICIAL_INDEX",
+            DataLevel::BacktestedIndex => "BACKTESTED_INDEX",
+            DataLevel::ProxyAsset => "PROXY_ASSET",
+            DataLevel::Synthetic => "SYNTHETIC",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Segment {
+    pub start: String,
+    pub end: String,
+    pub level: DataLevel,
+    pub source_id: String,
+    pub source_label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale_days: Option<serde_json::Number>,
+}
+
+/// Sparse distribution yields: `y[j]` is the yield `D/close` on date index `i[j]`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Distributions {
+    /// Date indices. Integers; kept as numbers so that a non-integer index is reported as `invalid_dataset`.
+    pub i: Vec<f64>,
+    pub y: Vec<f64>,
+}
+
+fn required_option<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer)
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetSeries {
+    /// Same length as `dates`; `None` is a missing value and is never read as 0.
+    pub returns: Vec<Option<f64>>,
+    pub distributions: Distributions,
+    pub segments: Vec<Segment>,
+    /// The key must be present (a missing key is a malformed dataset); its value may be null.
+    #[serde(deserialize_with = "required_option")]
+    pub actual_from: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RiskFree {
+    pub returns: Vec<Option<f64>>,
+    pub source_id: String,
+    pub source_label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Fx {
+    pub usdkrw: Vec<Option<f64>>,
+    pub source_label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Cpi {
+    pub months: Vec<String>,
+    pub values: Vec<f64>,
+    pub source_label: String,
+    pub seasonally_adjusted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Dataset {
+    pub schema_version: u64,
+    pub generated_at: String,
+    pub dates: Vec<String>,
+    pub assets: OrderedMap<AssetSeries>,
+    pub risk_free: RiskFree,
+    pub fx: Fx,
+    pub cpi: Cpi,
+}
+
+/* ------------------------------------------------------------------ inputs (section 4) */
+
+pub const PERIODS: [&str; 4] = ["monthly", "quarterly", "semiannual", "annual"];
+
+/// A rebalance rule. `period` and `policy` are strings so that an unknown value reaches the engine and is refused with
+/// `invalid_rule`; `Unknown` carries a rule whose `kind` is not recognised (or missing).
+#[derive(Debug, Clone, PartialEq)]
+pub enum RebalanceRule {
+    None,
+    /// `period`: `monthly`, `quarterly`, `semiannual` or `annual`.
+    Calendar {
+        period: String,
+    },
+    Interval {
+        months: f64,
+    },
+    /// `policy`: `full` or `partial`.
+    Band {
+        band_pct: f64,
+        policy: String,
+    },
+    Composite {
+        band_pct: f64,
+        policy: String,
+    },
+    Unknown {
+        kind: String,
+    },
+}
+
+impl Serialize for RebalanceRule {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            RebalanceRule::None => {
+                let mut map = serializer.serialize_map(Some(1))?;
+                map.serialize_entry("kind", "none")?;
+                map.end()
+            }
+            RebalanceRule::Calendar { period } => {
+                let mut map = serializer.serialize_map(Some(2))?;
+                map.serialize_entry("kind", "calendar")?;
+                map.serialize_entry("period", period)?;
+                map.end()
+            }
+            RebalanceRule::Interval { months } => {
+                let mut map = serializer.serialize_map(Some(2))?;
+                map.serialize_entry("kind", "interval")?;
+                // Whole months print as integers like the TypeScript engine did.
+                if months.fract() == 0.0 && months.abs() < 9.0e15 {
+                    map.serialize_entry("months", &(*months as i64))?;
+                } else {
+                    map.serialize_entry("months", months)?;
+                }
+                map.end()
+            }
+            RebalanceRule::Band { band_pct, policy }
+            | RebalanceRule::Composite { band_pct, policy } => {
+                let kind = if matches!(self, RebalanceRule::Band { .. }) {
+                    "band"
+                } else {
+                    "composite"
+                };
+                let mut map = serializer.serialize_map(Some(3))?;
+                map.serialize_entry("kind", kind)?;
+                map.serialize_entry("bandPct", band_pct)?;
+                map.serialize_entry("policy", policy)?;
+                map.end()
+            }
+            RebalanceRule::Unknown { kind } => {
+                let mut map = serializer.serialize_map(Some(1))?;
+                map.serialize_entry("kind", kind)?;
+                map.end()
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for RebalanceRule {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(RebalanceRule::from_value(&value))
+    }
+}
+
+impl RebalanceRule {
+    /// Reads a rule from loose JSON. Anything that is not a well-formed known rule becomes `Unknown` or keeps its
+    /// malformed parameters (a NaN band width, a text period) for the engine to refuse.
+    pub fn from_value(value: &serde_json::Value) -> RebalanceRule {
+        let Some(object) = value.as_object() else {
+            return RebalanceRule::Unknown {
+                kind: String::from("(없음)"),
+            };
+        };
+        let text = |key: &str| match object.get(key) {
+            Some(serde_json::Value::String(s)) => s.clone(),
+            Some(other) => other.to_string(),
+            None => String::from("(없음)"),
+        };
+        let number = |key: &str| {
+            object
+                .get(key)
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or(f64::NAN)
+        };
+        match object.get("kind").and_then(serde_json::Value::as_str) {
+            Some("none") => RebalanceRule::None,
+            Some("calendar") => RebalanceRule::Calendar {
+                period: text("period"),
+            },
+            Some("interval") => RebalanceRule::Interval {
+                months: number("months"),
+            },
+            Some("band") => RebalanceRule::Band {
+                band_pct: number("bandPct"),
+                policy: text("policy"),
+            },
+            Some("composite") => RebalanceRule::Composite {
+                band_pct: number("bandPct"),
+                policy: text("policy"),
+            },
+            Some(other) => RebalanceRule::Unknown {
+                kind: other.to_string(),
+            },
+            None => RebalanceRule::Unknown {
+                kind: String::from("(없음)"),
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Portfolio {
+    pub id: String,
+    pub name: String,
+    /// Percent weights by asset id, summing to 100. Zero-weight entries are ignored.
+    pub weights: OrderedMap<f64>,
+    /// Overrides `BacktestOptions::rebalance` for this portfolio when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rebalance: Option<RebalanceRule>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BacktestOptions {
+    pub start: String,
+    pub end: String,
+    /// `extended` or `actualOnly`.
+    pub data_mode: String,
+    pub initial_usd: f64,
+    pub monthly_contribution_usd: f64,
+    pub rebalance: RebalanceRule,
+    pub reinvest_distributions: bool,
+    pub fee_bps: f64,
+    pub slippage_bps: f64,
+    pub tax_rate_pct: f64,
+    /// `none` or `fxApplied`.
+    pub fx_mode: String,
+    pub real: bool,
+}
+
+/* ------------------------------------------------------------------ failures */
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureReason {
+    InvalidDataset,
+    InvalidOptions,
+    InvalidWeights,
+    UnknownAsset,
+    InvalidRule,
+    EmptyRange,
+    NoActualData,
+    NullGap,
+    CpiUnavailable,
+    TotalLoss,
+    NonFiniteResult,
+}
+
+impl FailureReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FailureReason::InvalidDataset => "invalid_dataset",
+            FailureReason::InvalidOptions => "invalid_options",
+            FailureReason::InvalidWeights => "invalid_weights",
+            FailureReason::UnknownAsset => "unknown_asset",
+            FailureReason::InvalidRule => "invalid_rule",
+            FailureReason::EmptyRange => "empty_range",
+            FailureReason::NoActualData => "no_actual_data",
+            FailureReason::NullGap => "null_gap",
+            FailureReason::CpiUnavailable => "cpi_unavailable",
+            FailureReason::TotalLoss => "total_loss",
+            FailureReason::NonFiniteResult => "non_finite_result",
+        }
+    }
+}
+
+/// One contiguous run of null inside the analysis range, clipped to that range.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NullGap {
+    /// `asset`, `riskFree` or `fx`.
+    pub series: String,
+    /// Asset id, or `riskFree` / `usdkrw`.
+    pub id: String,
+    pub start: String,
+    pub end: String,
+    pub days: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FailureStatus {
+    Failure,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OkStatus {
+    Ok,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BacktestFailure {
+    pub status: FailureStatus,
+    pub portfolio_id: String,
+    pub reason: FailureReason,
+    /// Korean, ready to display.
+    pub message: String,
+    /// Non-empty only for `null_gap`.
+    pub gaps: Vec<NullGap>,
+}
+
+impl BacktestFailure {
+    pub fn new(portfolio_id: &str, reason: FailureReason, message: impl Into<String>) -> Self {
+        BacktestFailure {
+            status: FailureStatus::Failure,
+            portfolio_id: portfolio_id.to_string(),
+            reason,
+            message: message.into(),
+            gaps: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WarningCode {
+    StartAdjusted,
+    EndAdjusted,
+    StartBeforeData,
+    EndAfterData,
+    ActualOnlyStart,
+    CpiAfterLatest,
+    CpiMissingMonth,
+    ZeroCapitalDays,
+}
+
+impl WarningCode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            WarningCode::StartAdjusted => "start_adjusted",
+            WarningCode::EndAdjusted => "end_adjusted",
+            WarningCode::StartBeforeData => "start_before_data",
+            WarningCode::EndAfterData => "end_after_data",
+            WarningCode::ActualOnlyStart => "actual_only_start",
+            WarningCode::CpiAfterLatest => "cpi_after_latest",
+            WarningCode::CpiMissingMonth => "cpi_missing_month",
+            WarningCode::ZeroCapitalDays => "zero_capital_days",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BacktestWarning {
+    pub code: WarningCode,
+    /// Korean, ready to display.
+    pub message: String,
+}
+
+/* ------------------------------------------------------------------ results */
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RebalanceTrigger {
+    Calendar,
+    Interval,
+    Band,
+    /// composite: month-end band check executed the next trading day.
+    CompositeBand,
+    /// composite: unconditional full restore on the first trading day of January or July.
+    CompositeRestore,
+}
+
+/// One executed rebalance. Weights and trades are aligned with `BacktestResult::asset_ids`; money fields are in the
+/// result's display units.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RebalanceEvent {
+    pub date: String,
+    pub date_index: usize,
+    pub trigger: RebalanceTrigger,
+    /// Close used for the decision (band and composite_band). `None` for scheduled executions.
+    pub decision_date: Option<String>,
+    pub pre_weights: Vec<f64>,
+    pub pre_cash_weight: f64,
+    pub post_weights: Vec<f64>,
+    pub post_cash_weight: f64,
+    /// Signed execution amount per asset. Positive buys, negative sells.
+    pub trades: Vec<f64>,
+    /// Sum of absolute trades.
+    pub turnover: f64,
+    pub cost: f64,
+    pub tax: f64,
+    pub pre_value: f64,
+    pub post_value: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Metrics {
+    /// Calendar-day CAGR of the TWR index.
+    pub cagr: f64,
+    /// Annualised sample standard deviation; `None` with fewer than two daily returns.
+    pub volatility: Option<f64>,
+    /// Largest peak-to-trough fall of the daily TWR index, as a negative decimal (0 if none).
+    pub mdd: f64,
+    pub mdd_peak_date: String,
+    pub mdd_trough_date: String,
+    /// First date back at the peak; `None` when not yet recovered or when there was no drawdown.
+    pub mdd_recovery_date: Option<String>,
+    /// Calendar days from trough to recovery.
+    pub mdd_recovery_days: Option<i64>,
+    pub sharpe: Option<f64>,
+    pub sortino: Option<f64>,
+    pub calmar: Option<f64>,
+    /// XIRR over the external cash flows, actual/365.
+    pub mwr: Option<f64>,
+    pub twr_end: f64,
+    pub longest_losing_months: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PeriodReturn {
+    /// `YYYY` or `YYYY-MM`.
+    pub period: String,
+    #[serde(rename = "return")]
+    pub ret: f64,
+    /// True when the period does not cover a whole calendar period of returns.
+    pub partial: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RollingSeries {
+    /// Window length in trading days (756 or 1260).
+    pub window: usize,
+    /// Month-end sample dates.
+    pub dates: Vec<String>,
+    pub cagr: Vec<f64>,
+    pub volatility: Vec<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rolling {
+    pub three_year: RollingSeries,
+    pub five_year: RollingSeries,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CorrelationMatrix {
+    pub asset_ids: Vec<String>,
+    /// Number of monthly observations used.
+    pub months: usize,
+    /// `None` where a series has zero variance or there are fewer than two months.
+    pub matrix: Vec<Vec<Option<f64>>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReliabilitySegment {
+    #[serde(flatten)]
+    pub segment: Segment,
+    pub asset_id: String,
+    /// Return days of this segment inside the analysis range.
+    pub days: usize,
+    pub used_start: String,
+    pub used_end: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reliability {
+    /// Share of (asset level days x target weight), summing to 1. Keys are the five data levels.
+    pub by_level: OrderedMap<f64>,
+    pub segments: Vec<ReliabilitySegment>,
+}
+
+/// A completed backtest. Money is in the display units of CONTRACT section 4 (해석 확정 1): USD, or USD at the
+/// start-date FX rate with `fxApplied`, further deflated to start-date prices with `real`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BacktestResult {
+    pub status: OkStatus,
+    pub portfolio_id: String,
+    pub portfolio_name: String,
+    pub start: String,
+    pub end: String,
+    /// The rule actually used, after the per-portfolio override.
+    pub rebalance_rule: RebalanceRule,
+    /// Held assets, in the order every per-asset array uses.
+    pub asset_ids: Vec<String>,
+    pub target_weights: Vec<f64>,
+
+    pub dates: Vec<String>,
+    pub value: Vec<f64>,
+    /// TWR index; `twr[0] = 1/(1+c)`.
+    pub twr: Vec<f64>,
+    pub drawdown: Vec<f64>,
+    pub daily_returns: Vec<f64>,
+    /// Row-major daily end-of-day weights: `weights[d * asset_ids.len() + a]`.
+    pub weights: Vec<f64>,
+    pub cash_weight: Vec<f64>,
+
+    pub rebalances: Vec<RebalanceEvent>,
+    pub trade_count: usize,
+    pub total_cost: f64,
+    pub total_tax: f64,
+    pub invested: f64,
+    pub final_value: f64,
+
+    pub metrics: Metrics,
+    pub annual_returns: Vec<PeriodReturn>,
+    pub monthly_returns: Vec<PeriodReturn>,
+    pub rolling: Rolling,
+    pub contribution_usd: OrderedMap<f64>,
+    pub contribution_cash: f64,
+    pub correlation: CorrelationMatrix,
+    pub reliability: Reliability,
+    pub warnings: Vec<BacktestWarning>,
+}
+
+impl BacktestResult {
+    /// The series below are `Vec<f64>`; a wasm layer can hand these slices out as `Float64Array` without JSON.
+    pub fn value(&self) -> &[f64] {
+        &self.value
+    }
+    pub fn twr(&self) -> &[f64] {
+        &self.twr
+    }
+    pub fn drawdown(&self) -> &[f64] {
+        &self.drawdown
+    }
+    pub fn daily_returns(&self) -> &[f64] {
+        &self.daily_returns
+    }
+    /// Row-major, `dates.len() * asset_ids.len()` values.
+    pub fn weights(&self) -> &[f64] {
+        &self.weights
+    }
+    pub fn cash_weight(&self) -> &[f64] {
+        &self.cash_weight
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum BacktestOutcome {
+    Ok(Box<BacktestResult>),
+    Failure(BacktestFailure),
+}
+
+impl BacktestOutcome {
+    pub fn ok(&self) -> Option<&BacktestResult> {
+        match self {
+            BacktestOutcome::Ok(result) => Some(result),
+            BacktestOutcome::Failure(_) => None,
+        }
+    }
+
+    pub fn failure(&self) -> Option<&BacktestFailure> {
+        match self {
+            BacktestOutcome::Ok(_) => None,
+            BacktestOutcome::Failure(failure) => Some(failure),
+        }
+    }
+
+    pub fn is_ok(&self) -> bool {
+        matches!(self, BacktestOutcome::Ok(_))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompareResult {
+    /// The common start and end, or the requested dates when no common range exists.
+    pub start: String,
+    pub end: String,
+    /// Successful runs, in input order. All share `start`, `end` and `dates`.
+    pub results: Vec<BacktestResult>,
+    /// Refused portfolios, in input order. A refusal never affects the other portfolios' numbers.
+    pub failures: Vec<BacktestFailure>,
+    /// Warnings across the comparison, de-duplicated.
+    pub warnings: Vec<BacktestWarning>,
+}

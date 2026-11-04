@@ -8,6 +8,10 @@ that text. It deliberately imports nothing from `pipeline`.
     python scripts/verify_engine.py                 run the case matrix, write engine_output_py.json
     python scripts/verify_engine.py --write-cases   regenerate engine_cases.json from build_cases()
     python scripts/verify_engine.py --compare       diff engine_output_ts.json against engine_output_py.json; exit 1 on any difference
+    python scripts/verify_engine.py --compare --engine-output data/verification/engine_output_rust.json --engine-label rust
+                                                    the same diff for another engine's output (the Rust engine writes it with
+                                                    `cargo run --release -p pbl-engine --bin run_cases`). `--output <file> --reference-label ts --reference-engine`
+                                                    makes another engine's output the reference, e.g. Rust against the TypeScript output.
 
 Readings of the contract where the text leaves a choice are marked "READING:" below.
 """
@@ -1249,58 +1253,65 @@ def values_match(left: float, right: float) -> bool:
     return abs(left - right) <= max(RELATIVE_TOLERANCE * max(abs(left), abs(right)), ABSOLUTE_FLOOR)
 
 
-def compare_value(case_id: str, field: str, ts_value: Any, py_value: Any) -> list[str]:
+def compare_value(case_id: str, field: str, ts_value: Any, py_value: Any, engine_label: str = "ts", reference_label: str = "py") -> list[str]:
     if ts_value is None or py_value is None:
         if ts_value is None and py_value is None:
             return []
     elif isinstance(ts_value, (int, float)) and isinstance(py_value, (int, float)) and values_match(float(ts_value), float(py_value)):
         return []
-    return [f"{case_id}.{field}: ts={ts_value!r} py={py_value!r}"]
+    return [f"{case_id}.{field}: {engine_label}={ts_value!r} {reference_label}={py_value!r}"]
 
 
-def compare_results(ts_results: dict, py_results: dict) -> list[str]:
+def compare_results(ts_results: dict, py_results: dict, engine_label: str = "ts", reference_label: str = "py", reference_is_engine: bool = False) -> list[str]:
+    """Differences between an engine's output and the reference output. The labels only name the two sides in the messages.
+
+    A failure carries its class in `code` in the reference calculator's output and in `reason` in an engine's output.
+    `reference_is_engine` says the second file is an engine's output too (Rust against TypeScript), so its class is `reason`.
+    """
     differences: list[str] = []
     for case_id in sorted(set(ts_results) | set(py_results)):
         if case_id not in ts_results:
-            differences.append(f"{case_id}: missing from ts output")
+            differences.append(f"{case_id}: missing from {engine_label} output")
             continue
         if case_id not in py_results:
-            differences.append(f"{case_id}: missing from py output")
+            differences.append(f"{case_id}: missing from {reference_label} output")
             continue
         ts_case, py_case = ts_results[case_id], py_results[case_id]
         if ts_case.get("status") != py_case.get("status"):
-            differences.append(f"{case_id}.status: ts={ts_case.get('status')!r} py={py_case.get('status')!r} (py reason: {py_case.get('reason')!r})")
+            differences.append(f"{case_id}.status: {engine_label}={ts_case.get('status')!r} {reference_label}={py_case.get('status')!r} ({reference_label} reason: {py_case.get('reason')!r})")
             continue
         if py_case.get("status") == "failure":
-            if ts_case.get("reason") != py_case.get("code"):
-                differences.append(f"{case_id}.reason: ts={ts_case.get('reason')!r} py={py_case.get('code')!r} ({py_case.get('reason')})")
+            engine_class = ts_case.get("reason")
+            reference_class = py_case.get("reason") if reference_is_engine else py_case.get("code")
+            if engine_class != reference_class:
+                differences.append(f"{case_id}.reason: {engine_label}={engine_class!r} {reference_label}={reference_class!r} ({py_case.get('reason')})")
             continue
         for field in EXACT_FIELDS:
             if ts_case.get(field) != py_case.get(field):
-                differences.append(f"{case_id}.{field}: ts={ts_case.get(field)!r} py={py_case.get(field)!r}")
+                differences.append(f"{case_id}.{field}: {engine_label}={ts_case.get(field)!r} {reference_label}={py_case.get(field)!r}")
         for field in VALUE_FIELDS:
-            differences += compare_value(case_id, field, ts_case.get(field), py_case.get(field))
+            differences += compare_value(case_id, field, ts_case.get(field), py_case.get(field), engine_label, reference_label)
         for field in MAP_FIELDS:
             ts_map = ts_case.get(field) or {}
             py_map = py_case.get(field) or {}
             for key in sorted(set(ts_map) | set(py_map)):
                 if key not in ts_map:
-                    differences.append(f"{case_id}.{field}.{key}: missing from ts, py={py_map[key]!r}")
+                    differences.append(f"{case_id}.{field}.{key}: missing from {engine_label}, {reference_label}={py_map[key]!r}")
                 elif key not in py_map:
-                    differences.append(f"{case_id}.{field}.{key}: missing from py, ts={ts_map[key]!r}")
+                    differences.append(f"{case_id}.{field}.{key}: missing from {reference_label}, {engine_label}={ts_map[key]!r}")
                 else:
-                    differences += compare_value(case_id, f"{field}.{key}", ts_map[key], py_map[key])
+                    differences += compare_value(case_id, f"{field}.{key}", ts_map[key], py_map[key], engine_label, reference_label)
     return differences
 
 
-def compare_files(ts_path: Path, py_path: Path) -> int:
+def compare_files(ts_path: Path, py_path: Path, engine_label: str = "ts", reference_label: str = "py", reference_is_engine: bool = False) -> int:
     for path in (ts_path, py_path):
         if not path.exists():
             print(f"missing {path}")
             return 1
     ts_results = json.loads(ts_path.read_text(encoding="utf-8"))["results"]
     py_results = json.loads(py_path.read_text(encoding="utf-8"))["results"]
-    differences = compare_results(ts_results, py_results)
+    differences = compare_results(ts_results, py_results, engine_label, reference_label, reference_is_engine)
     for line in differences:
         print(line)
     cases_with_differences = {line.split(":")[0].split(".")[0] for line in differences}
@@ -1318,11 +1329,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dataset", type=Path, default=DATASET_PATH)
     parser.add_argument("--cases", type=Path, default=CASES_PATH)
     parser.add_argument("--output", type=Path, default=OUTPUT_PY_PATH)
-    parser.add_argument("--ts-output", type=Path, default=OUTPUT_TS_PATH)
+    parser.add_argument("--ts-output", "--engine-output", dest="ts_output", type=Path, default=OUTPUT_TS_PATH, help="the engine output to compare (default: the TypeScript engine's)")
+    parser.add_argument("--engine-label", default="ts", help="name of the --engine-output side in the messages, e.g. rust")
+    parser.add_argument("--reference-label", default="py", help="name of the --output side in the messages")
+    parser.add_argument("--reference-engine", action="store_true", help="the --output file is an engine's output (failure class in `reason`), not the calculator's")
     args = parser.parse_args(argv)
 
     if args.compare:
-        return compare_files(args.ts_output, args.output)
+        return compare_files(args.ts_output, args.output, args.engine_label, args.reference_label, args.reference_engine)
     if args.write_cases:
         cases = build_cases()
         write_json_atomic(args.cases, {"cases": cases})
