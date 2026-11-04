@@ -88,7 +88,7 @@ def test_exit_nonzero_with_nothing_published_on_first_run_failure(tmp_path):
     layout = new_project(tmp_path)
     market = FakeMarket()
     market.broken.add("SPY")
-    assert run_update("full", root=tmp_path, adapters=fake_adapters(market), now=NOW, log=quiet) == 1
+    assert run_update("full", root=tmp_path, adapters=fake_adapters(market), now=NOW, log=quiet, init_baseline=True) == 1
     assert not (layout.public_data_dir / "dataset.json").exists()
     assert not (layout.normalized_dir / "returns.parquet").exists()
 
@@ -97,7 +97,7 @@ def test_fred_outage_falls_back_and_says_so(tmp_path):
     layout = new_project(tmp_path)
     market = FakeMarket()
     market.broken |= {"DTB3", "DEXKOUS", "CPIAUCSL"}
-    assert run_update("full", root=tmp_path, adapters=fake_adapters(market), now=NOW, log=quiet) == 0
+    assert run_update("full", root=tmp_path, adapters=fake_adapters(market), now=NOW, log=quiet, init_baseline=True) == 0
     dataset = read_json(layout.public_data_dir / "dataset.json")
     manifest = read_json(layout.public_data_dir / "manifest.json")
     assert dataset["riskFree"]["sourceId"] == "yahoo:^IRX"
@@ -111,7 +111,7 @@ def test_gold_mirror_outage_falls_back_then_fails_validation(tmp_path):
     layout = new_project(tmp_path)
     market = FakeMarket()
     market.broken.add("lbma_gold_daily")
-    assert run_update("full", root=tmp_path, adapters=fake_adapters(market), now=NOW, log=quiet) == 1
+    assert run_update("full", root=tmp_path, adapters=fake_adapters(market), now=NOW, log=quiet, init_baseline=True) == 1
     failed = {c["name"]: c["detail"] for c in read_json(layout.reports_dir / "last_run.json")["failedChecks"]}
     assert "gold.source" in failed
     assert "asset.GLD.coverage" in failed  # pre-2000-08-30 stays null instead of being invented

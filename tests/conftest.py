@@ -206,7 +206,7 @@ def built(tmp_path_factory):
     root = tmp_path_factory.mktemp("built")
     layout = new_project(root)
     market = FakeMarket()
-    code = run_update("full", root=root, adapters=fake_adapters(market), now=NOW, log=lambda *_: None)
+    code = run_update("full", root=root, adapters=fake_adapters(market), now=NOW, log=lambda *_: None, init_baseline=True)
     assert code == 0, read_json(layout.reports_dir / "last_run.json")
     return layout
 

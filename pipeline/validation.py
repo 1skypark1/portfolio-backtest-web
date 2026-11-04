@@ -443,7 +443,7 @@ def _peer_returns(check: dict, bundle: Bundle, layout: Layout) -> tuple[pd.Serie
         # A price series that is not itself a product (GC=F). Both sides step over the sessions the other is missing.
         entry = next((e for entries in bundle.used["series"].values() for e in entries if e["symbol"] == check["peer"]), None)
         if entry is None:
-            return None
+            return False
         level = read_raw(layout.raw_dir, entry["sourceKey"], entry["symbol"])[0].set_index("date")["value"]
         both = pd.DataFrame({"a": a["close"], "b": level}).dropna().sort_index()
         pair = both["a"].pct_change(), both["b"].pct_change()
@@ -878,6 +878,9 @@ def validate_artifacts(layout: Layout, report: Report) -> None:
     """manifest.json and dataset.json against the contract schema and the normalized files."""
     journal = layout.promote_journal_path
     report.add("artifacts.no_interrupted_promote", not journal.exists(), f"{journal} 있음: 승격이 중단되어 파일이 섞여 있을 수 있다. 다음 업데이트가 먼저 복구한다" if journal.exists() else "중단된 승격 없음")
+    baseline_files = (layout.history_baseline_path, layout.history_baseline_cpi_path)
+    lost = [path.name for path in baseline_files if not path.is_file()]
+    report.add("artifacts.history_baseline", not lost, f"이력 기준선 파일 없음 {lost}: 다음 업데이트는 --init-baseline 없이는 멈춘다. 소유자가 새로 시작할지 정한다" if lost else "이력 기준선 파일 2개 있음")
     dataset_path, manifest_path = layout.public_data_dir / "dataset.json", layout.public_data_dir / "manifest.json"
     if not dataset_path.exists() or not manifest_path.exists():
         report.add("artifacts.exist", False, f"{dataset_path} 또는 {manifest_path} 없음")
@@ -1008,7 +1011,7 @@ def _first_choice_last(used: dict, registry: dict, series_id: str) -> str | None
     """How far the registry's first-choice source reaches in a build, or None if another source leads it."""
     primaries = [e for e in used["series"].get(series_id, []) if e["role"] == "primary"]
     if not primaries or primaries[0]["symbol"] != registry["series"][series_id]["sources"][0]["symbol"]:
-        return None
+        return False
     return primaries[0]["usedLast"]
 
 
@@ -1075,13 +1078,53 @@ def _history_detail(moved: dict[str, tuple[list[str], list[str]]], base: pd.Data
     return text
 
 
-def check_history(report: Report, previous: Layout, stage: Layout, registry: dict, accept: bool = False) -> None:
+def _baseline_gate(report: Report, previous: Layout, init_baseline: bool) -> bool:
+    """Records whether a baseline exists as a check, and returns whether the history check may go on.
+
+    The baseline is human-reviewed history that exists only on this machine. Losing it must stop the update, because a
+    fresh one written from the stage would reset restatement protection with nobody noticing. Only --init-baseline, which
+    the owner decides to pass, may start one, and never over a complete baseline or over what is left of a lost one when
+    the previous build is gone too (nothing would remain to compare against).
+    """
+    name = "history.baseline_present"
+    returns_path = previous.normalized_dir / "returns.parquet"
+    files = (previous.history_baseline_path, previous.history_baseline_cpi_path)
+    present = [path for path in files if path.exists()]
+    missing = [path.name for path in files if not path.exists()]
+    has_previous = returns_path.exists()
+    owner = "새로 시작할지는 소유자가 정한다: 기준선은 사람이 검토한 이력이고 이 Mac에만 있어, 새로 쓰면 이력 보호가 처음부터 다시 시작된다"
+    if len(present) == len(files):
+        if not has_previous:
+            report.add(name, False, "이전 빌드의 returns.parquet이 없는데 기준선은 있음. 비교할 이전 빌드가 없어 업데이트를 멈추고 기준선은 그대로 둔다(--init-baseline도 기준선을 덮어쓰므로 쓰지 않는다). returns.parquet을 복구한다. 기준선을 포기하고 다시 시작할지는 소유자가 정하며, 그 경우 소유자가 기준선 파일을 직접 치운 뒤 --init-baseline으로 실행한다")
+            return False
+        if init_baseline:
+            report.add(name, False, f"--init-baseline을 줬지만 기준선이 이미 있음({', '.join(path.name for path in files)}). 온전한 기준선은 이 경로로 바꾸지 않는다. 평소 업데이트는 플래그 없이 돌린다")
+            return False
+        report.add(name, True, "기준선 파일 2개 있음")
+        return True
+    if not has_previous and present:
+        report.add(name, False, f"이전 빌드의 returns.parquet이 없고 기준선도 일부만 남음(남은 파일 {[path.name for path in present]}). 남은 기준선을 덮어쓰지 않으려고 --init-baseline을 줘도 멈춘다. 남은 파일을 어떻게 할지는 소유자가 정한다")
+        return False
+    what = f"이전 빌드가 없고 기준선 {missing}도 없음" if not has_previous else f"기준선 {missing} 없음(이전 빌드는 있음)"
+    if not init_baseline:
+        report.add(name, False, f"{what}. 조용히 새 기준선을 쓰지 않고 업데이트를 멈추며 기존 데이터는 그대로 둔다. {owner}. 시작하기로 했다면 소유자가 --init-baseline으로 실행한다")
+        return False
+    how = "스테이지의 값으로 새 기준선을 씀(비교 대상 없음)" if not has_previous else "이전 빌드의 확정값과 비교한 뒤 그 값으로 기준선을 다시 씀"
+    report.add(name, True, f"--init-baseline으로 승인됨: {what}. {how}" + (f". 남은 기준선 파일 {[path.name for path in present]}도 새로 씀" if present else ""))
+    return True
+
+
+def check_history(report: Report, previous: Layout, stage: Layout, registry: dict, accept: bool = False, init_baseline: bool = False) -> None:
     """New series against what was reviewed. A source can rewrite the past while staying self-consistent, so nothing else sees it.
 
     Any change above tolerance needs a person: a registry entry for that date and value, or --accept-restatement. A pure
     split rescale leaves returns unchanged, so it never gets here. The reference is the accumulated baseline, not the
     last run, so changes under the tolerance cannot add up, and a later run cannot launder an earlier one.
+
+    A missing baseline stops here unless --init-baseline is given (see _baseline_gate).
     """
+    if not _baseline_gate(report, previous, init_baseline):
+        return
     fresh, fresh_cpi = _settled_values(stage, registry)
     old_path = previous.normalized_dir / "returns.parquet"
     if not old_path.exists():

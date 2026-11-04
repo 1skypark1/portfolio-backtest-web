@@ -7,11 +7,11 @@ import scripts.update_data as script
 @pytest.fixture
 def calls(monkeypatch):
     seen = []
-    monkeypatch.setattr(script, "run_update", lambda mode, accept_restatement: seen.append((mode, accept_restatement)) or 0)
+    monkeypatch.setattr(script, "run_update", lambda mode, accept_restatement, init_baseline: seen.append((mode, accept_restatement, init_baseline)) or 0)
     return seen
 
 
-@pytest.mark.parametrize("flag", ["--a", "--accept", "--accept-restate", "--f", "--i"])
+@pytest.mark.parametrize("flag", ["--a", "--accept", "--accept-restate", "--f", "--i", "--init", "--init-baseline-"])
 def test_abbreviated_flags_exit_with_an_error_and_run_nothing(flag, calls, monkeypatch, capsys):
     monkeypatch.setattr("sys.argv", ["update_data.py", flag])
     with pytest.raises(SystemExit) as raised:
@@ -24,11 +24,12 @@ def test_abbreviated_flags_exit_with_an_error_and_run_nothing(flag, calls, monke
 @pytest.mark.parametrize(
     ("argv", "expected"),
     [
-        ([], ("incremental", False)),
-        (["--incremental"], ("incremental", False)),
-        (["--full"], ("full", False)),
-        (["--accept-restatement"], ("incremental", True)),
-        (["--full", "--accept-restatement"], ("full", True)),
+        ([], ("incremental", False, False)),
+        (["--incremental"], ("incremental", False, False)),
+        (["--full"], ("full", False, False)),
+        (["--accept-restatement"], ("incremental", True, False)),
+        (["--full", "--accept-restatement"], ("full", True, False)),
+        (["--init-baseline"], ("incremental", False, True)),
     ],
 )
 def test_full_flags_still_work(argv, expected, calls, monkeypatch):

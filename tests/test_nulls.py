@@ -76,7 +76,7 @@ def test_a_real_gap_reaches_validation_as_null_and_fails_visibly(tmp_path):
     market = FakeMarket()
     frame = market.frames["SCHD"]
     market.frames["SCHD"] = frame[frame["date"] != "2015-03-16"].reset_index(drop=True)
-    code = run_update("full", root=tmp_path, adapters=fake_adapters(market), now=NOW, log=lambda *_: None)
+    code = run_update("full", root=tmp_path, adapters=fake_adapters(market), now=NOW, log=lambda *_: None, init_baseline=True)
     assert code == 1
     record = read_json(layout.reports_dir / "last_run.json")
     failed = {c["name"]: c["detail"] for c in record["failedChecks"]}
