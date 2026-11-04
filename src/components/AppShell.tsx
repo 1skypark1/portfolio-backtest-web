@@ -21,6 +21,13 @@ export function AppShell({ data }: { data: LoadedData }) {
   const run = useMemo(() => ({ view, money, data }), [view, money, data])
   const [tab, setTab] = useState<TabId>('lab')
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // Said aloud when a locked tab is chosen: the screen change alone tells a screen reader nothing.
+  const [announcement, setAnnouncement] = useState('')
+  const select = (next: TabId): void => {
+    setTab(next)
+    const info = TABS.find((t) => t.id === next)!
+    setAnnouncement(info.locked ? `${info.label}: 계좌를 연결한 뒤에 열립니다.` : '')
+  }
   const appRef = useRef<HTMLDivElement>(null)
   const appWidth = useAppWidth(appRef)
   const current = TABS.find((t) => t.id === tab)!
@@ -29,7 +36,7 @@ export function AppShell({ data }: { data: LoadedData }) {
     <RunContext.Provider value={run}>
       <div className="app" ref={appRef} data-testid="app">
         <div className="shell">
-          <Nav tab={tab} onSelect={setTab} onOpenSettings={() => setSettingsOpen(true)} />
+          <Nav tab={tab} onSelect={select} onOpenSettings={() => setSettingsOpen(true)} />
           <main className="view">
             {/* The lab stays mounted behind a locked tab, so coming back finds the panel, chart and zoom as they were. */}
             <div className="view__pane" hidden={current.locked}>
@@ -37,6 +44,9 @@ export function AppShell({ data }: { data: LoadedData }) {
             </div>
             {current.locked ? <LockedScreen tab={current} /> : null}
           </main>
+          <p className="visually-hidden" role="status">
+            {announcement}
+          </p>
         </div>
         <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} data={data} />
       </div>

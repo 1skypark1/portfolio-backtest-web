@@ -219,7 +219,7 @@ export function ReliabilityLine({ onEvidence }: { onEvidence(): void }) {
   const actual = actualShare(active)
   const replaced = replacedShare(active)
   return (
-    <div className="trust" data-testid="reliability-line" data-held={view.held}>
+    <div className="trust" data-testid="reliability-line" data-held={view.held} role="status">
       <StatusIcon kind={replaced === 0 ? 'good' : 'warning'} />
       <p className="trust__text">
         {view.held ? (

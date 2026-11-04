@@ -2,8 +2,8 @@
 // edited for a search convenience. A word here only helps find an asset; it never changes what an asset is.
 
 const ALIASES: Readonly<Record<string, readonly string[]>> = {
-  SPY: ['에스앤피', '에스앤피500', 'S&P', 'S&P500', '스탠다드앤푸어스', '스파이', '미국 대형주', '미국 전체'],
-  VOO: ['에스앤피', '에스앤피500', 'S&P', 'S&P500', '스탠다드앤푸어스', '뱅가드', '미국 대형주', '미국 전체'],
+  SPY: ['에스앤피', '에스앤피500', 'S&P', 'S&P500', '스탠다드앤푸어스', '스파이', '미국 대형주'],
+  VOO: ['에스앤피', '에스앤피500', 'S&P', 'S&P500', '스탠다드앤푸어스', '뱅가드', '미국 대형주'],
   QQQ: ['나스닥', '나스닥100', '큐큐큐', '인베스코', '미국 기술주'],
   QQQM: ['나스닥', '나스닥100', '큐큐큐엠', '인베스코', '미국 기술주'],
   QLD: ['나스닥', '나스닥100', '큐엘디', '레버리지', '2배', '울트라', '프로셰어즈'],
@@ -15,9 +15,9 @@ const ALIASES: Readonly<Record<string, readonly string[]>> = {
   SGOV: ['단기채', '단기국채', '국채', '미국채', '채권', '현금', '머니마켓', '티빌', 'T-bill', 'tbill', '초단기'],
 }
 
-/** Lower-case, and drop the spaces and marks people type or skip: "S&P 500", "s&p500" and "에스앤피 500" meet. */
+/** Lower-case, and drop the spaces and marks people type or skip: "S&P 500" and "s&p500" meet. */
 export function normalizeSearch(text: string): string {
-  return text.toLowerCase().replace(/[\s&\-_.,()/]+/g, '')
+  return text.toLowerCase().replace(/[\s\-_.,()/]+/g, '')
 }
 
 export function aliasesOf(assetId: string): readonly string[] {

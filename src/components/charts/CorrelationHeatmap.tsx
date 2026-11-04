@@ -34,13 +34,17 @@ interface CellDatum {
   row: string
   col: string
   cell: CorrelationCell
-  itemStyle: { color: string }
+  itemStyle: { color: string; borderColor?: string; borderType?: 'dashed' | 'dotted'; borderWidth?: number }
   label: { color: string }
 }
 
-/** A correlation is not a gain or a loss, so it gets one ramp of intensity and never the up (red) and down (blue) colours. */
+/**
+ * A correlation is not a gain or a loss, so it gets intensity and never the up (red) and down (blue) colours.
+ * Zero is the faintest cell and both poles are the strongest, so strength reads the same either side of zero. The sign
+ * is in the number, and a negative cell also wears a dashed edge. A cell with no value has the surface colour instead.
+ */
 function correlationScale(theme: ChartTheme): ChartTheme['diverging'] {
-  return { negative: theme.gridLine, mid: theme.axisLine, positive: theme.textSecondary }
+  return { negative: theme.textSecondary, mid: theme.gridLine, positive: theme.textSecondary }
 }
 
 export const CorrelationHeatmap = memo(function CorrelationHeatmap({ results, visibleResults, activeResult, onSelectPortfolio, manifest, theme }: ChartProps) {
@@ -85,13 +89,13 @@ export const CorrelationHeatmap = memo(function CorrelationHeatmap({ results, vi
             row: rowLabel,
             col: colLabel,
             cell,
-            itemStyle: { color: theme.gridLine },
+            itemStyle: { color: theme.surface, borderColor: theme.axisLine, borderType: 'dotted', borderWidth: 1 },
             label: { color: theme.textMuted },
           })
           return
         }
         const fill = divergingFill(cell.value, 1, correlationScale(theme))
-        data.push({ value: [j, i, cell.value], text: coefficientText(cell.value, digits), row: rowLabel, col: colLabel, cell, itemStyle: { color: fill }, label: { color: readableText(fill, ink[0], ink[1]) } })
+        data.push({ value: [j, i, cell.value], text: coefficientText(cell.value, digits), row: rowLabel, col: colLabel, cell, itemStyle: cell.value < 0 ? { color: fill, borderColor: theme.text, borderType: 'dashed', borderWidth: 1.5 } : { color: fill }, label: { color: readableText(fill, ink[0], ink[1]) } })
       })
     })
     return {
@@ -133,7 +137,7 @@ export const CorrelationHeatmap = memo(function CorrelationHeatmap({ results, vi
         axisLabel: { color: theme.axisText, fontSize: 11, interval: 0 },
       },
       // A heatmap only draws with a visualMap. It is hidden; each cell's colour is also set explicitly (itemStyle).
-      visualMap: { show: false, type: 'continuous', min: -1, max: 1, dimension: 2, inRange: { color: [correlationScale(theme).negative, correlationScale(theme).mid, correlationScale(theme).positive] }, outOfRange: { color: [theme.gridLine] } },
+      visualMap: { show: false, type: 'continuous', min: -1, max: 1, dimension: 2, inRange: { color: [correlationScale(theme).negative, correlationScale(theme).mid, correlationScale(theme).positive] }, outOfRange: { color: [theme.surface] } },
       series: [
         {
           id: 'correlation',
@@ -191,7 +195,7 @@ export const CorrelationHeatmap = memo(function CorrelationHeatmap({ results, vi
       footer={
         <div style={{ display: 'grid', gap: 8 }}>
           <WidthProbe probe={probe} />
-          {option ? <DivergingLegend theme={{ ...theme, diverging: correlationScale(theme) }} left="−1 반대로" middle="0 무관" right="+1 같이" /> : null}
+          {option ? <DivergingLegend theme={{ ...theme, diverging: correlationScale(theme) }} left="−1 반대로 (점선 테두리)" middle="0 무관" right="+1 같이" /> : null}
           {option && monthsText ? (
             <ChartNote>
               관측 {monthsText}의 월간 수익률 기준입니다.
@@ -199,7 +203,7 @@ export const CorrelationHeatmap = memo(function CorrelationHeatmap({ results, vi
             </ChartNote>
           ) : null}
           {option && effective === 'union' && view && view.apartPairs > 0 ? (
-            <ChartNote>회색 칸은 두 자산을 함께 담은 포트폴리오가 없어 계산하지 않은 조합입니다.</ChartNote>
+            <ChartNote>점선으로 둘러싼 빈 칸은 두 자산을 함께 담은 포트폴리오가 없어 계산하지 않은 조합입니다.</ChartNote>
           ) : null}
           {option && digits < 2 ? (
             <ChartNote>{showText ? '칸이 좁아 소수 첫째 자리까지만 보여 줍니다.' : '칸이 좁아 숫자를 숨겼습니다.'} 정확한 값은 칸에 마우스를 올리거나 표로 봅니다.</ChartNote>

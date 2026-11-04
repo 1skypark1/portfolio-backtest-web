@@ -76,8 +76,20 @@ export function LabScreen({ data, appWidth, onOpenSettings }: Props) {
     document.getElementById('reliability-title')?.focus({ preventScroll: true })
   }, [wantEvidence])
 
+  // Arrow keys move between the keys that are shown; Home and End jump to the ends.
+  const onPanelKey = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    const ids = PANEL_KEYS.map((k) => k.id).filter((id) => !(sideBySide && id === 'res'))
+    const at = ids.indexOf(editing)
+    const next = event.key === 'ArrowRight' ? ids[(at + 1) % ids.length] : event.key === 'ArrowLeft' ? ids[(at - 1 + ids.length) % ids.length] : event.key === 'Home' ? ids[0] : event.key === 'End' ? ids[ids.length - 1] : undefined
+    if (!next) return
+    event.preventDefault()
+    setPanel(next)
+    document.getElementById(`key-${next}`)?.focus()
+  }
+
   return (
     <div className="lab" data-panel={editing} data-folded={!sideBySide && panel === 'res'} data-stale={view.isStale} data-testid="lab">
+      <h1 className="visually-hidden">실험실</h1>
       <section className="display" data-surface="dark" aria-label="결과 화면부" data-testid="display">
         <div className="display__bar">
           <DataFreshness data={data} />
@@ -98,7 +110,7 @@ export function LabScreen({ data, appWidth, onOpenSettings }: Props) {
         </div>
       </section>
 
-      <div className="panelbar" role="tablist" aria-label="조작 패널" data-testid="panelbar">
+      <div className="panelbar" role="tablist" aria-label="조작 패널" data-testid="panelbar" onKeyDown={onPanelKey}>
         {PANEL_KEYS.map((key) => (
           <button
             key={key.id}
@@ -106,7 +118,8 @@ export function LabScreen({ data, appWidth, onOpenSettings }: Props) {
             role="tab"
             id={`key-${key.id}`}
             aria-selected={editing === key.id}
-            aria-controls={`panel-${key.id}`}
+            tabIndex={editing === key.id ? 0 : -1}
+            aria-controls={key.id === 'res' && !showResults ? undefined : `panel-${key.id}`}
             className="key"
             data-p={key.id}
             onClick={() => setPanel(key.id)}

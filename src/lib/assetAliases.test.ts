@@ -21,6 +21,7 @@ describe('asset search words', () => {
 
   it('does not match an unrelated asset', () => {
     expect(assetMatches(meta('GLDM', 'SPDR 골드 미니셰어즈'), '나스닥')).toBe(false)
+    expect(assetMatches(meta('GLDM', 'SPDR 골드 미니셰어즈'), 'S&P')).toBe(false)
     expect(aliasesOf('UNKNOWN')).toEqual([])
   })
 })

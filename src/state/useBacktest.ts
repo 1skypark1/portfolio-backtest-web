@@ -4,6 +4,7 @@
 
 import { useDeferredValue, useMemo, useState } from 'react'
 import type { Dataset } from '../engine/types'
+import { canHold, structureOf, type LastGood } from './hold'
 import { runComparison, type ComparisonRun } from './runComparison'
 import type { PortfolioDraft, Settings } from './types'
 
@@ -18,14 +19,13 @@ export function useBacktest(dataset: Dataset, portfolios: readonly PortfolioDraf
   const inputs = useMemo(() => ({ portfolios, settings }), [portfolios, settings])
   const deferred = useDeferredValue(inputs)
   const run = useMemo(() => runComparison(dataset, deferred.portfolios, deferred.settings), [dataset, deferred])
-  // The run is kept with the settings it used: a held result is only honest while nothing but the weights has changed.
-  const [last, setLast] = useState<{ run: ComparisonRun; settings: Settings } | null>(null)
-  if (run.results.length > 0 && last?.run !== run) setLast({ run, settings: deferred.settings })
-  const lastGood = last && last.settings === deferred.settings ? last.run : null
+  // The run is kept with what it was computed from; see hold.ts for when it may stay on screen.
+  const [last, setLast] = useState<LastGood | null>(null)
+  if (run.results.length > 0 && last?.run !== run) setLast({ run, settings: deferred.settings, structure: structureOf(deferred.portfolios) })
   const isStale = deferred !== inputs
-  const hold = run.results.length === 0 && lastGood !== null && run.failures.length > 0 && run.failures.every((f) => f.reason === 'invalid_weights')
+  const hold = canHold(last, deferred.portfolios, deferred.settings, run)
   return useMemo(() => {
-    if (hold && lastGood) return { ...lastGood, failures: run.failures, warnings: [], isStale: true, held: true }
+    if (hold && last) return { ...last.run, failures: run.failures, isStale: true, held: true }
     return { ...run, isStale, held: false }
-  }, [run, lastGood, hold, isStale])
+  }, [run, last, hold, isStale])
 }

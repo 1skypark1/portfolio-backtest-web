@@ -164,5 +164,9 @@ describe('my presets', () => {
     expect(second.customPresets[0]!.id).toBe('c1')
     expect(second.customPresets[0]!.assets.find((a) => a.id === 'QQQM')!.weight).not.toBe(50)
     expect(second.notice?.message).toContain('덮어썼습니다')
+    // ...and the overwrite can be undone.
+    expect(second.notice?.canUndo).toBe(true)
+    const undone = reducer(second, { type: 'undoImport' })
+    expect(undone.customPresets[0]!.assets.find((a) => a.id === 'QQQM')!.weight).toBe(50)
   })
 })

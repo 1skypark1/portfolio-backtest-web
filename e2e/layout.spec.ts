@@ -32,17 +32,19 @@ async function overflowOffenders(page: Page): Promise<string[]> {
     // A line cut with an ellipsis, or a text field longer than its box, says so on screen; that is not a sideways scroll.
     const isClippingBox = (el: Element): boolean => {
       const style = getComputedStyle(el)
-      if (el.id === 'root' || el.classList.contains('app')) return false
+      // A table wrapper scrolls on purpose; whether it fits its place is the drawn-past-the-edge check above.
+      if (el.id === 'root' || el.classList.contains('app') || el.classList.contains('scroll-x')) return false
       if (['INPUT', 'SELECT', 'TEXTAREA', 'CANVAS'].includes(el.tagName) || style.textOverflow === 'ellipsis') return false
       return style.overflowX !== 'visible'
     }
     const label = (el: Element): string => `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 40)}`
     for (const el of document.body.querySelectorAll('*')) {
-      if (el.closest('.scroll-x, .visually-hidden, dialog:not([open])')) continue
+      // Inside a table meant to scroll, or hidden on purpose. `.scroll-x` itself is checked: it must fit its parent.
+      if (el.parentElement?.closest('.scroll-x, .visually-hidden, dialog:not([open])') || el.closest('.visually-hidden, dialog:not([open])')) continue
       const rect = el.getBoundingClientRect()
       if (rect.width === 0 || rect.height === 0) continue
       if (getComputedStyle(el).position === 'fixed') continue
-      if (rect.right > limit) out.push(`${label(el)} drawn to ${Math.round(rect.right)}px`)
+      if (rect.right > limit || rect.left < -0.5) out.push(`${label(el)} drawn from ${Math.round(rect.left)}px to ${Math.round(rect.right)}px`)
       else if (isClippingBox(el) && el.scrollWidth > el.clientWidth + 1) {
         out.push(`${label(el)} scrolls sideways (${el.scrollWidth} > ${el.clientWidth})`)
       }
@@ -61,7 +63,47 @@ test('the overflow check itself sees a wide element and a clipped panel', async 
     document.querySelector('.panels')!.appendChild(wide)
   })
   expect((await overflowOffenders(page)).length).toBeGreaterThan(0)
+  // Drawn off the left edge.
+  await page.evaluate(() => {
+    const left = document.createElement('div')
+    left.style.cssText = 'position:relative;left:-60px;width:50px;height:10px'
+    document.querySelector('.panels')!.appendChild(left)
+  })
+  expect((await overflowOffenders(page)).some((line) => line.includes('from -'))).toBe(true)
 })
+
+test('the overflow check sees a box that clips its contents sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await open(page)
+  await page.evaluate(() => {
+    const box = document.createElement('div')
+    box.className = 'probe'
+    box.style.cssText = 'overflow:hidden;width:100px;height:10px'
+    box.innerHTML = '<div style="width:300px;height:5px"></div>'
+    document.querySelector('.panels')!.appendChild(box)
+  })
+  expect((await overflowOffenders(page)).some((line) => line.includes('scrolls sideways'))).toBe(true)
+})
+
+for (const width of [390, 820]) {
+  test(`has no overflow with two portfolios, the settings window and a locked tab at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 1180 })
+    await open(page)
+    await page.getByTestId('add-portfolio').selectOption({ index: 2 })
+    await page.waitForTimeout(400)
+    for (const key of ['comp', 'cond', 'res']) {
+      await page.locator(`.panelbar [data-p="${key}"]`).click()
+      await page.waitForTimeout(200)
+      expect(await overflowOffenders(page), `panel ${key}`).toEqual([])
+    }
+    await page.getByTestId(width === 390 ? 'open-settings-phone' : 'open-settings').click()
+    await expect(page.getByTestId('settings')).toBeVisible()
+    expect(await overflowOffenders(page), 'settings').toEqual([])
+    await page.keyboard.press('Escape')
+    await page.getByTestId('tab-home').click()
+    expect(await overflowOffenders(page), 'locked tab').toEqual([])
+  })
+}
 
 for (const vp of VIEWPORTS) {
   test.describe(vp.name, () => {
@@ -127,9 +169,14 @@ test.describe('touch targets on a phone', () => {
 
   test('every pressable thing in the shell is 44px', async ({ page }) => {
     await open(page)
+    // The results panel and the settings window are part of the shell too.
+    await page.locator('.panelbar [data-p="res"]').click()
+    await page.waitForTimeout(300)
+    await page.getByTestId('open-settings-phone').click()
+    await expect(page.getByTestId('settings')).toBeVisible()
     const small = await page.evaluate(() => {
       const out: string[] = []
-      for (const el of document.querySelectorAll('.nav button, .panelbar button, .display button, .display summary, .panel-pane button:not([disabled]), .panel-pane select, .panel-pane input:not([type="range"]):not([type="checkbox"]):not(.field__input)')) {
+      for (const el of document.querySelectorAll('.nav button, .panelbar button:not([disabled]), .display button, .display summary, .settings button, .lab-results button:not([disabled]), .lab-results summary, .lab-results select, .panel-pane button:not([disabled]), .panel-pane select, .panel-pane input:not([type="range"]):not([type="checkbox"]):not(.field__input)')) {
         const rect = el.getBoundingClientRect()
         if (rect.width === 0 || rect.height === 0) continue
         if (rect.height < 43.5 || rect.width < 43.5) out.push(`${el.tagName.toLowerCase()} "${(el.textContent ?? '').trim().slice(0, 16)}" ${Math.round(rect.width)}x${Math.round(rect.height)}`)
@@ -195,4 +242,35 @@ test('the lab keeps its panel when a locked tab is visited', async ({ page }) =>
   await page.getByTestId('tab-home').click()
   await page.getByTestId('tab-lab').click()
   await expect(page.locator('.panelbar [data-p="cond"]')).toHaveAttribute('aria-selected', 'true')
+})
+
+test('a held result is dropped when the portfolio that failed is deleted', async ({ page }) => {
+  await open(page)
+  await page.getByTestId('add-portfolio').selectOption({ index: 2 })
+  await expect(page.getByTestId('portfolio-card')).toHaveCount(2)
+  const cards = page.getByTestId('portfolio-card')
+  for (const index of [0, 1]) {
+    await cards.nth(index).locator('input[data-testid="weight-input"]').first().fill('70')
+    await page.keyboard.press('Tab')
+  }
+  await expect(page.getByTestId('reliability-line')).toHaveAttribute('data-held', 'true')
+  await cards.first().getByTestId('delete-portfolio').click()
+  await expect(page.getByTestId('portfolio-card')).toHaveCount(1)
+  await expect(page.getByTestId('reliability-line')).not.toHaveAttribute('data-held', 'true')
+})
+
+test('"신뢰도 자세히" scrolls the results pane and leaves the pinned frame alone', async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 1180 })
+  await open(page)
+  await page.locator('.panelbar [data-p="res"]').click()
+  await page.getByRole('button', { name: '신뢰도 자세히' }).click()
+  await page.waitForTimeout(300)
+  const scrolled = await page.evaluate(() => ({
+    app: document.querySelector('.app')!.scrollTop,
+    lab: document.querySelector('.lab')!.scrollTop,
+    view: document.querySelector('.view')!.scrollTop,
+    page: window.scrollY,
+    display: Math.round(document.querySelector('.display')!.getBoundingClientRect().top),
+  }))
+  expect(scrolled).toEqual({ app: 0, lab: 0, view: 0, page: 0, display: 0 })
 })

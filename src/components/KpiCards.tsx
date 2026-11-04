@@ -64,6 +64,16 @@ const METRIC_ROWS: readonly MetricRow[] = [
   { label: '리밸런싱 규칙', value: (r) => ruleLabel(r.rebalanceRule) },
 ]
 
+/** The colour follows the number as printed: an amount that rounds to zero is neutral, whatever its sign was. */
+function pnlTone(text: string, pnl: number): 'up' | 'down' | 'flat' {
+  if (!/[1-9]/.test(text)) return 'flat'
+  return pnl > 0 ? 'up' : 'down'
+}
+
+function signedMoney(text: string, pnl: number): string {
+  return pnl > 0 && /[1-9]/.test(text) ? `+${text}` : text
+}
+
 function ContributionTable({ result, money, tickerOf }: { result: BacktestResult; money: Money; tickerOf(assetId: string): string }) {
   const total = Object.values(result.contributionUsd).reduce((a, b) => a + b, 0) + result.contributionCash
   return (
@@ -87,7 +97,7 @@ function ContributionTable({ result, money, tickerOf }: { result: BacktestResult
               <tr key={id}>
                 <th scope="row">{tickerOf(id)}</th>
                 <td>{pct(result.targetWeights[index]!, 1)}</td>
-                <td className={pnl > 0 ? 'tone-up' : pnl < 0 ? 'tone-down' : 'tone-flat'}>{money.full(pnl)}</td>
+                <td className={`tone-${pnlTone(money.full(pnl), pnl)}`}>{signedMoney(money.full(pnl), pnl)}</td>
                 <td>{total === 0 ? MISSING : pct(pnl / total, 1)}</td>
               </tr>
             )
@@ -185,7 +195,7 @@ export function KpiCards() {
       </header>
       <h3 className="subsection-title">포트폴리오 비교</h3>
       <ComparisonTable results={results} failures={failures} drafts={state.portfolios} money={money} activeId={active.portfolioId} onSelect={(id) => dispatch({ type: 'setActive', id })} />
-      <ContributionTable result={active} money={money} tickerOf={(id) => data.manifest.assets[id]?.ticker ?? id} />
+      <ContributionTable result={active} money={money} tickerOf={(id) => { const meta = data.manifest.assets[id]; return meta && meta.ticker !== id ? meta.nameKo : (meta?.ticker ?? id) }} />
     </section>
   )
 }

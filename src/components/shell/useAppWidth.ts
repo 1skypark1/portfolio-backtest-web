@@ -1,4 +1,4 @@
-// The width of the app container, in px. The layout itself is pure CSS (container queries in shell.css); this exists
+// The width of the app container, in px (not rounded, so it agrees with the container queries at 1023.5). The layout itself is pure CSS (container queries in shell.css); this exists
 // only so components can skip mounting what a narrow layout never shows. The breakpoints must match shell.css.
 
 import { useEffect, useState, type RefObject } from 'react'
@@ -12,10 +12,10 @@ export function useAppWidth(ref: RefObject<HTMLElement | null>): number {
     if (!element) return
     const observer = new ResizeObserver((entries) => {
       const next = entries[0]?.contentRect.width
-      if (next !== undefined) setWidth(Math.round(next))
+      if (next !== undefined) setWidth(next)
     })
     observer.observe(element)
-    setWidth(Math.round(element.getBoundingClientRect().width))
+    setWidth(element.getBoundingClientRect().width)
     return () => observer.disconnect()
   }, [ref])
   return width
