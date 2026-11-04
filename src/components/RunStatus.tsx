@@ -4,6 +4,11 @@ import { useStore } from '../state/store'
 import { StatusIcon } from './controls'
 import { useRun } from './RunContext'
 
+/** What happens next after a failed run. Without an earlier result there is no "previous result" on screen to point at. */
+export function runErrorHint(hasPreviousResult: boolean): string {
+  return hasPreviousResult ? '화면의 숫자는 이전 결과입니다. 설정을 바꾸면 다시 계산합니다.' : '아직 보여 줄 결과가 없습니다. 설정을 바꾸면 다시 계산합니다.'
+}
+
 function NoticeRow() {
   const { state, dispatch } = useStore()
   const { notice } = state
@@ -49,7 +54,7 @@ export function RunStatus({ showNotice = true }: { showNotice?: boolean }) {
         <div className="run-status__row run-status__row--critical" data-testid="run-error">
           <StatusIcon kind="critical" />
           <p>
-            <strong>계산하지 못했습니다.</strong> {view.error} 화면의 숫자는 이전 결과입니다. 설정을 바꾸면 다시 계산합니다.
+            <strong>계산하지 못했습니다.</strong> {view.error} {runErrorHint(view.runs > 0)}
           </p>
         </div>
       ) : null}

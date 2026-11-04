@@ -25,6 +25,7 @@ import {
   proxySplit,
   replacedDays,
   replacedShare,
+  sourceIdOf,
   splitAssumptions,
   yearTicks,
   DIVIDEND_PROXY_IDS,
@@ -489,14 +490,14 @@ function DividendProxyNotice({ result, manifest, only }: { result: BacktestResul
 function SyntheticLeverageNotice({ result, manifest }: { result: BacktestResult; manifest: Manifest }) {
   const timelines = useMemo(() => buildTimelines(result), [result])
   const assumption = manifest.assumptions.qldSynthetic
-  const synthetic = timelines.filter((t) => t.segments.some((s) => s.sourceId.startsWith('synthetic:qld')))
+  const synthetic = timelines.filter((t) => t.segments.some((s) => sourceIdOf(s).startsWith('synthetic:qld')))
   if (synthetic.length === 0 || !assumption) return null
   const ids = synthetic.map((t) => t.assetId)
   const reports = manifest.overlapReports.filter((r) => ids.includes(r.assetId))
   const report = reports[0]
   // The sign is the measured one (actual minus synthetic): negative means the synthetic run was the better of the two.
   const optimistic = report ? report.annualizedReturnGapPct < 0 : null
-  const segments = synthetic.flatMap((t) => t.segments.filter((s) => s.sourceId.startsWith('synthetic:qld')))
+  const segments = synthetic.flatMap((t) => t.segments.filter((s) => sourceIdOf(s).startsWith('synthetic:qld')))
   const first = segments[0]!
   const last = segments[segments.length - 1]!
   return (
@@ -568,7 +569,7 @@ function ComparedNotices({ active, results, manifest }: { active: BacktestResult
       return { result, added }
     })
     .filter(({ added }) => added.length > 0)
-  const isSynthetic = (r: BacktestResult): boolean => r.reliability.segments.some((s) => s.sourceId.startsWith('synthetic:qld'))
+  const isSynthetic = (r: BacktestResult): boolean => r.reliability.segments.some((s) => sourceIdOf(s).startsWith('synthetic:qld'))
   const leverage = isSynthetic(active) ? undefined : results.find(isSynthetic)
   return (
     <div data-testid="compared-notices" style={{ display: 'contents' }}>
@@ -933,7 +934,7 @@ export function ReliabilityPanel() {
   const replaced = replacedShare(active)
   const hasProductNotice = nonEtfAssets(active.assetIds, manifest.assets).length > 0 || active.reliability.segments.some((s) => s.level === 'ACTUAL_ETF' && hasCaution(s.note))
   const leveraged = active.assetIds.filter((id) => manifest.assets[id]?.productType.includes('레버리지'))
-  const syntheticLeverage = active.reliability.segments.some((s) => s.sourceId.startsWith('synthetic:qld'))
+  const syntheticLeverage = active.reliability.segments.some((s) => sourceIdOf(s).startsWith('synthetic:qld'))
   const leverageText =
     leveraged.length === 0
       ? '레버리지 상품이 없습니다.'

@@ -3,7 +3,8 @@
 // The `main` channel is the screen's run and goes first; other channels (a "what if" preview) wait their turn.
 //   - A replaced request resolves as `stale`, and so does a response older than one already applied on its channel.
 //   - The dataset goes over once per worker (a structured clone; the frozen original on this side is left alone).
-//   - A failed run rejects with a Korean message. A worker that dies or stalls is replaced on the next request.
+//   - A failed run rejects with a Korean message. A worker that dies, stalls or reports a crashed engine is replaced on
+//     the next request; one whose dataset load failed is sent the dataset again.
 //   - A worker that cannot start at all (blocked, or a page opened where module workers do not load) makes the client
 //     run the same host on this thread from then on. `mode` says which one is in use.
 
@@ -132,8 +133,13 @@ export class EngineClient {
     if (!request || request.id !== message.id) return
     this.disarm()
     this.inflight = null
-    if (message.type === 'error') request.reject(new Error(message.message))
-    else if (message.id < (this.applied.get(request.channel) ?? 0)) request.resolve({ status: 'stale' })
+    if (message.type === 'error') {
+      // A worker whose engine crashed is replaced (this also forgets the dataset). One whose load failed keeps running
+      // but has no dataset, so the next request sends it again instead of repeating the same refusal forever.
+      if (message.fatal) this.discardTransport()
+      else if (message.datasetLost) this.loaded = null
+      request.reject(new Error(message.message))
+    } else if (message.id < (this.applied.get(request.channel) ?? 0)) request.resolve({ status: 'stale' })
     else {
       this.applied.set(request.channel, message.id)
       if (request.kind === 'run' && message.type === 'result') request.resolve({ status: 'ok', run: message.run })

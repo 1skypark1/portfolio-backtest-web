@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AppShell } from './components/AppShell'
 import { MissingDataScreen } from './components/MissingDataScreen'
+import { UnavailableScreen } from './components/UnavailableScreen'
 import { loadData, type LoadedData, type LoadResult } from './data/loadData'
 import { StoreProvider } from './state/store'
 
@@ -18,9 +19,12 @@ export default function App() {
 
   useEffect(() => {
     let current = true
-    void loadData().then((result) => {
-      if (current) setLoad(result)
-    })
+    // loadData does not reject, but the splash must never outlive a surprise: a rejection becomes a screen too.
+    void loadData()
+      .catch((error: unknown): LoadResult => ({ status: 'unavailable', kind: 'unexpected', message: `데이터를 여는 중에 예기치 않은 오류가 났습니다: ${error instanceof Error ? error.message : String(error)}` }))
+      .then((result) => {
+        if (current) setLoad(result)
+      })
     return () => {
       current = false
     }
@@ -33,6 +37,7 @@ export default function App() {
       </div>
     )
   }
+  if (load.status === 'unavailable') return <UnavailableScreen kind={load.kind} message={load.message} />
   if (load.status === 'missing') {
     return <MissingDataScreen baseUrl={load.baseUrl} problems={load.problems} invalid={load.invalid} onLoaded={(data) => setLoad({ status: 'ready', data })} />
   }

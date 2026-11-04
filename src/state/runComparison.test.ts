@@ -1,8 +1,7 @@
 // The currency rules, checked against the engine on hand-worked numbers and, when present, on the real dataset.
 
-import { existsSync, readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { makeDataset } from '../test-support/fixtures'
+import { hasRealData, loadRealDataset, makeDataset } from '../test-support/fixtures'
 import type { Dataset } from '../engine/types'
 import { DEFAULT_SETTINGS } from './defaults'
 import { createWasmEngine } from '../engine-client/wasmEngine'
@@ -165,12 +164,12 @@ describe('what cannot run is said out loud', () => {
   })
 })
 
-const REAL_DATASET = 'public/data/dataset.json'
-describe.skipIf(!existsSync(REAL_DATASET))('real dataset', () => {
+// Follows PBL_REAL_DATA_DIR like the other real-data suites.
+describe.skipIf(!hasRealData)('real dataset', () => {
   // A skipped suite still runs this body during collection, so the read must wait for beforeAll.
   let real: Dataset
   beforeAll(() => {
-    real = JSON.parse(readFileSync(REAL_DATASET, 'utf8')) as Dataset
+    real = loadRealDataset()
   })
   const mix = draft('p', { QQQM: 50, SCHD: 25, SGOV: 15, GLDM: 10 })
 

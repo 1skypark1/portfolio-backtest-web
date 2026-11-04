@@ -1059,6 +1059,20 @@ def test_compare_command_labels_and_alias(tmp_path, capsys):
     assert ve.main([a for a in args if a != "--reference-engine"]) == 1
 
 
+def test_compare_defaults_to_the_rust_output(tmp_path, monkeypatch, capsys):
+    rust_path, py_path = tmp_path / "engine_output_rust.json", tmp_path / "engine_output_py.json"
+    py_path.write_text(json.dumps({"results": {"c": _result()}}))
+    rust_path.write_text(json.dumps({"results": {"c": _result(cagr=0.6)}}))
+    monkeypatch.setattr(ve, "OUTPUT_RUST_PATH", rust_path)
+    # No TypeScript file exists anywhere here: the default must not look for one.
+    monkeypatch.setattr(ve, "OUTPUT_TS_PATH", tmp_path / "engine_output_ts.json")
+    assert ve.main(["--compare", "--output", str(py_path)]) == 1
+    assert "c.cagr: rust=0.6 py=0.5" in capsys.readouterr().out
+    rust_path.write_text(json.dumps({"results": {"c": _result()}}))
+    assert ve.main(["--compare", "--output", str(py_path)]) == 0
+    assert ve.OUTPUT_RUST_PATH.name == "engine_output_rust.json"
+
+
 # ---- failure classes: two failures with different reasons must not compare equal
 
 

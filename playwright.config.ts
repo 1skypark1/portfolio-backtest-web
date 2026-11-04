@@ -3,8 +3,13 @@ import { defineConfig } from '@playwright/test'
 // The project has no @types/node, so declare the one thing used here.
 declare const process: { env: Record<string, string | undefined> }
 
-// PBL_E2E_PORT lets a worktree run beside another preview server; a stale preview on the default port would otherwise be reused.
+// PBL_E2E_PORT lets a worktree run beside another preview server.
 const port = Number(process.env.PBL_E2E_PORT ?? 4173)
+
+// A preview server that is already listening on the port is NOT reused unless PBL_E2E_REUSE=1: it may serve the build of
+// another worktree or an older commit, and the specs would then pass or fail against code that is not in this checkout.
+// Set PBL_E2E_REUSE=1 only for a quick local loop against a server you started from this checkout yourself.
+const reuseExistingServer = process.env.PBL_E2E_REUSE === '1'
 
 // The latency measurement (e2e/perf.spec.ts, `npm run perf:e2e`) only runs when PBL_PERF is set; it is no pass/fail gate.
 const perf = Boolean(process.env.PBL_PERF)
@@ -15,5 +20,5 @@ export default defineConfig({
   // Writes the synthetic dataset the specs serve (e2e/fixtures.ts); the real data is never used.
   globalSetup: './e2e/global-setup.mjs',
   use: { baseURL: `http://localhost:${port}` },
-  webServer: { command: `npm run build && npm run preview -- --port ${port}`, port, reuseExistingServer: !process.env.CI && !process.env.PBL_E2E_PORT },
+  webServer: { command: `npm run build && npm run preview -- --port ${port}`, port, reuseExistingServer },
 })

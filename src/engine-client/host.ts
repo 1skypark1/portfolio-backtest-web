@@ -5,13 +5,14 @@
 import { runComparison } from '../state/runComparison'
 import type { CompareResult, Dataset } from '../engine/types'
 import { collectTransferables } from './transfer'
-import type { EngineApi, FromWorker, ToWorker } from './types'
+import { EngineCrashedError, type EngineApi, type FromWorker, type ToWorker } from './types'
 
 export type Reply = (message: FromWorker, transfer: Transferable[]) => void
 
 export function createHost(engine: EngineApi, reply: Reply): (message: ToWorker) => Promise<void> {
   let dataset: Dataset | null = null
-  let loadError: string | null = null
+  // Why the last `load` failed, and whether it took the engine instance down with it.
+  let loadFailure: { message: string; fatal: boolean } | null = null
   // Requests are handled strictly in arrival order, even when `load` or `compare` is asynchronous.
   let queue: Promise<void> = Promise.resolve()
 
@@ -20,15 +21,21 @@ export function createHost(engine: EngineApi, reply: Reply): (message: ToWorker)
       try {
         await engine.load(message.dataset)
         dataset = message.dataset
-        loadError = null
+        loadFailure = null
       } catch (error) {
         dataset = null
-        loadError = `데이터셋을 엔진에 올리지 못했습니다: ${describe(error)}`
+        loadFailure = error instanceof EngineCrashedError ? { message: error.message, fatal: true } : { message: `계산에 실패했습니다: 데이터셋을 엔진에 올리지 못했습니다: ${describe(error)}`, fatal: false }
       }
       return
     }
+    if (!dataset) {
+      // The load failed (or never came): tell the client its dataset is not here, so that it sends it again next time
+      // instead of treating it as delivered.
+      const failure = loadFailure ?? { message: '계산에 실패했습니다: 데이터셋이 엔진에 올라가 있지 않습니다.', fatal: false }
+      reply({ type: 'error', id: message.id, message: failure.message, datasetLost: true, ...(failure.fatal ? { fatal: true } : {}) }, [])
+      return
+    }
     try {
-      if (!dataset) throw new Error(loadError ?? '데이터셋이 엔진에 올라가 있지 않습니다.')
       if (message.type === 'compare') {
         const results: CompareResult[] = []
         for (const job of message.jobs) results.push(await engine.compare(job.portfolios, job.options))
@@ -38,6 +45,11 @@ export function createHost(engine: EngineApi, reply: Reply): (message: ToWorker)
       const run = await runComparison(engine, dataset, message.drafts, message.settings)
       reply({ type: 'result', id: message.id, run }, engine.transferResults ? collectTransferables(run.results) : [])
     } catch (error) {
+      if (error instanceof EngineCrashedError) {
+        // The instance is gone for good: the client replaces this worker rather than send more work to it.
+        reply({ type: 'error', id: message.id, message: error.message, fatal: true }, [])
+        return
+      }
       reply({ type: 'error', id: message.id, message: `계산에 실패했습니다: ${describe(error)}` }, [])
     }
   }

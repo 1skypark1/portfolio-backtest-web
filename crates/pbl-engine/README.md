@@ -52,13 +52,11 @@ cargo test --locked --workspace
 ```bash
 cargo run --release --locked -p pbl-engine --bin run_cases -- \
   [--cases data/verification/engine_cases.json] [--out data/verification/engine_output_rust.json] [--data public/data/dataset.json]
-# 같은 케이스의 파이썬 독립 계산기·TS 엔진 출력과 대조(옵션은 scripts/verify_engine.py 머리말):
-.venv/bin/python scripts/verify_engine.py --compare --engine-output data/verification/engine_output_rust.json --engine-label rust
-.venv/bin/python scripts/verify_engine.py --compare --engine-output data/verification/engine_output_rust.json --engine-label rust \
-  --output data/verification/engine_output_ts.json --reference-label ts --reference-engine
+# 같은 케이스의 파이썬 독립 계산기 출력과 대조(옵션은 scripts/verify_engine.py 머리말):
+.venv/bin/python scripts/verify_engine.py --compare   # 기본값이 engine_output_rust.json, 라벨 rust
 ```
 
-`tests/realdata.rs`는 `harness = false`라 `cargo test`가 stdout을 그대로 보여 준다. `public/data/dataset.json`이 없으면 `REAL-DATA TESTS SKIPPED: 4 of 4 checks did not run`을 큰 글씨로 찍고 0으로 끝난다(`PBL_REQUIRE_REAL_DATA=1`이면 실패). 데이터가 있고 `data/verification/engine_output_ts.json`도 있으면 `run_cases`를 돌려 TS 출력과 `verify_engine.py`와 같은 허용치(상대 1e-9, 절대 1e-12)로 대조한다. 경로는 `PBL_REAL_DATASET`, `PBL_REAL_TS_OUTPUT`으로 바꾼다.
+`tests/realdata.rs`는 `harness = false`라 `cargo test`가 stdout을 그대로 보여 준다. `public/data/dataset.json`이 없으면 `REAL-DATA TESTS SKIPPED`를 큰 글씨로 찍고 0으로 끝난다(`PBL_REQUIRE_REAL_DATA=1`이면 실패). 데이터가 있으면 전 구간 4자산 실행, 복합 밴드 실행, 빈 대조는 실패한다는 자기 점검을 돌린다. 동결된 TS 출력과의 대조는 `PBL_RECONCILE_TS=1`일 때만 돌고, 아니면 `NOT REQUESTED`를 찍는다(통과도 건너뜀도 아니다). 그 기록(`data/verification/engine_output_ts.json`)은 2026-11-05의 TS 엔진 출력이고 TS 엔진이 없어 다시 만들 수 없으므로, 재표명이나 케이스 id 변경 뒤에는 어긋날 수 있어 `check`에 넣지 않았다. 대조가 0건이면 실패한다. 상시 대조는 파이썬 독립 계산기(`verify_engine.py --compare`)다. 경로는 `PBL_REAL_DATASET`, `PBL_REAL_TS_OUTPUT`으로 바꾼다.
 워크트리 결과는 데이터·엔진 변경의 근거가 되지 못한다(AGENTS.md 게이트). 근거는 원본 체크아웃에서 `check`와 `check:data`로 만든다.
 
 ## 결과

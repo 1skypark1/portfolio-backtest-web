@@ -7,7 +7,7 @@ import type { PortfolioDraft, Settings } from '../state/types'
 import { createHost } from './host'
 import { collectTransferables } from './transfer'
 import { createWasmEngine } from './wasmEngine'
-import type { EngineApi, FromWorker } from './types'
+import { EngineCrashedError, type EngineApi, type FromWorker } from './types'
 
 const dates = ['2020-01-02', '2020-01-03', '2020-01-06']
 const dataset = makeDataset({ dates, assets: { A: [null, 0.1, 0] } })
@@ -168,5 +168,78 @@ describe('collecting transferables', () => {
     const node: Record<string, unknown> = { values: new Float64Array(1) }
     node.self = node
     expect(collectTransferables(node)).toHaveLength(1)
+  })
+})
+
+describe('the host when the engine goes wrong', () => {
+  const inner = () => createWasmEngine()
+
+  it('reports a crash as fatal, so the client replaces the worker', async () => {
+    const out = capture()
+    const real = inner()
+    let crash = false
+    const engine: EngineApi = {
+      load: (d) => real.load(d),
+      compare: (p, o) => {
+        if (crash) throw new EngineCrashedError('계산 엔진이 비정상 종료했습니다.')
+        return real.compare(p, o)
+      },
+    }
+    const host = createHost(engine, out.reply)
+    await host({ type: 'load', dataset })
+    crash = true
+    await host({ type: 'run', id: 3, drafts, settings })
+    expect(out.replies[0]!.message).toEqual({ type: 'error', id: 3, message: '계산 엔진이 비정상 종료했습니다.', fatal: true })
+    await host({ type: 'compare', id: 4, jobs: [] })
+    expect(out.replies[1]!.message).toMatchObject({ type: 'compared', id: 4 })
+  })
+
+  it('reports a crash during compare as fatal too', async () => {
+    const out = capture()
+    const engine: EngineApi = {
+      load: () => undefined,
+      compare: () => {
+        throw new EngineCrashedError('계산 엔진이 비정상 종료했습니다.')
+      },
+    }
+    const host = createHost(engine, out.reply)
+    await host({ type: 'load', dataset })
+    await host({ type: 'compare', id: 5, jobs: [{ portfolios: [], options: {} as BacktestOptions }] })
+    expect(out.replies[0]!.message).toMatchObject({ type: 'error', id: 5, fatal: true })
+  })
+
+  it('says the dataset was lost when its load failed, without calling the worker dead', async () => {
+    const out = capture()
+    const engine: EngineApi = {
+      load: () => {
+        throw new Error('wasm failed to start')
+      },
+      compare: () => {
+        throw new Error('unreachable')
+      },
+    }
+    const host = createHost(engine, out.reply)
+    await host({ type: 'load', dataset })
+    await host({ type: 'run', id: 8, drafts, settings })
+    const [only] = out.replies
+    expect(only!.message).toMatchObject({ type: 'error', id: 8, datasetLost: true })
+    expect(only!.message.type === 'error' && only!.message.message).toContain('wasm failed to start')
+    expect(only!.message.type === 'error' && only!.message.fatal).toBeUndefined()
+  })
+
+  it('treats a crash while loading as fatal', async () => {
+    const out = capture()
+    const engine: EngineApi = {
+      load: () => {
+        throw new EngineCrashedError('계산 엔진이 비정상 종료했습니다.')
+      },
+      compare: () => {
+        throw new Error('unreachable')
+      },
+    }
+    const host = createHost(engine, out.reply)
+    await host({ type: 'load', dataset })
+    await host({ type: 'run', id: 9, drafts, settings })
+    expect(out.replies[0]!.message).toMatchObject({ type: 'error', id: 9, fatal: true, datasetLost: true })
   })
 })

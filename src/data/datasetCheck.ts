@@ -5,8 +5,24 @@
 // A dataset that passes is deep-frozen. The engine worker holds its own copy of the values it checked, so an in-place
 // edit of this object would be silently ignored by every later run; frozen, the edit throws instead. To change values,
 // pass a new object (for example `structuredClone`). A dataset that fails stays editable.
+//
+// "The dataset is bad" (a string result) and "the engine could not check it" (an EngineUnavailableError) are different
+// outcomes: a wasm file that failed to load or a trap inside the checker says nothing about the data, so the page must
+// never tell the user their data file is corrupt in that case.
 
 import { loadWasm } from '../engine-client/wasm'
+
+/** The engine itself failed (the wasm module did not load, or the checker trapped), as opposed to the data being invalid. */
+export class EngineUnavailableError extends Error {
+  constructor(detail: string) {
+    super(`계산 엔진을 불러오지 못했습니다. 데이터 파일의 문제가 아닐 수 있습니다. 페이지를 새로 고쳐도 같으면 다른 브라우저로 열어 보세요. (${detail})`)
+    this.name = 'EngineUnavailableError'
+  }
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
 
 function deepFreeze(value: unknown): void {
   if (typeof value !== 'object' || value === null || Object.isFrozen(value)) return
@@ -14,7 +30,10 @@ function deepFreeze(value: unknown): void {
   for (const child of Object.values(value)) deepFreeze(child)
 }
 
-/** Why the engine cannot use this value as a dataset (Korean, ready to show), or null. */
+/**
+ * Why the engine cannot use this value as a dataset (Korean, ready to show), or null.
+ * Rejects with `EngineUnavailableError` when the engine could not do the check at all.
+ */
 export async function datasetShapeError(dataset: unknown): Promise<string | null> {
   let json: string | undefined
   try {
@@ -27,9 +46,15 @@ export async function datasetShapeError(dataset: unknown): Promise<string | null
   try {
     wasm = await loadWasm()
   } catch (error) {
-    return `계산 엔진을 불러오지 못해 데이터셋을 검사하지 못했습니다: ${error instanceof Error ? error.message : String(error)}`
+    throw new EngineUnavailableError(describe(error))
   }
-  const problem = wasm.validateDataset(json)
+  let problem: string | undefined
+  try {
+    problem = wasm.validateDataset(json)
+  } catch (error) {
+    // A trap (`unreachable`, out of memory) is the engine failing, not a verdict on the data.
+    throw new EngineUnavailableError(`데이터셋을 검사하던 중 엔진이 멈췄습니다: ${describe(error)}`)
+  }
   if (problem !== undefined) return problem
   deepFreeze(dataset)
   return null

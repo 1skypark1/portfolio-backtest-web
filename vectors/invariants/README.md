@@ -7,26 +7,20 @@ M2의 `crates/pbl-engine`이 같은 파일을 읽어 불변식을 확인한다(�
 |---|---|
 | `invariants.md` | 불변식 31개의 명세: 식, 적용 케이스, 허용오차, 잡으려는 버그. 언어 독립 |
 | `cases.json` | 합성 데이터셋 8개와 케이스 152건. **생성해서 저장한 파일**이다. Rust는 재생성하지 않고 이 파일을 읽는다 |
-| `src/engine/__tests__/invariants.test.ts` | TS 러너와 `cases.json` 생성기 |
+| `crates/pbl-engine/tests/invariants.rs` | Rust 러너. `cases.json`을 읽기만 한다(생성기는 M2에서 TS 엔진과 함께 제거했다) |
 
 실제 데이터(`data/`, `public/data`)는 쓰지 않는다. 모든 입력은 아래 PRNG로 만든 합성 값이다. 그래서 이 스위트는 워크트리와 데이터 없는 환경에서도 전부 돈다(`npm test`의 일부).
 
 ## 실행
 
 ```bash
-npx vitest run src/engine/__tests__/invariants.test.ts
+cargo test -p pbl-engine --test invariants
 ```
 
 실패하면 `INV-07 [c042-D02] value[17]: actual … expected …`처럼 불변식 번호, 케이스 id, 어디가 어긋났는지가 바로 나온다.
-마지막 `summary` 테스트는 불변식별 적용 케이스 수와 허용오차 사용량의 최댓값을 `--silent=false`로 보여 준다. 같은 테스트가 "기대한 위반만 정확히 났는가"(예기치 않은 위반 0, 기대 위반이 모두 확인됨)도 단언한다.
+마지막 `summary` 테스트는 불변식별 적용 케이스 수와 허용오차 사용량의 최댓값을 `cargo test -p pbl-engine --test invariants -- --nocapture`로 보여 준다. 같은 테스트가 "기대한 위반만 정확히 났는가"(예기치 않은 위반 0, 기대 위반이 모두 확인됨)도 단언한다.
 
-`cases.json`을 일부러 바꿀 때만 재생성한다.
-
-```bash
-UPDATE_INVARIANT_CASES=1 npx vitest run src/engine/__tests__/invariants.test.ts
-```
-
-생성기를 바꾸고 파일을 갱신하지 않으면 `cases.json is what the generator makes` 테스트가 바이트 비교로 실패한다. 생성기는 엔진을 한 번 돌려 "성공해야 할 무작위 케이스"만 남기므로 엔진 규칙이 바뀌면 케이스가 달라질 수 있다. 엔진이 바뀌어도 이 파일을 임의로 다시 만들지 말고, 바꾼 이유를 기록한다.
+`cases.json`은 고정 파일이다. M1의 생성기는 TS 엔진과 함께 제거했고 git 이력(`e0916e3`까지)에만 있다. 케이스를 바꿔야 하면 새 케이스를 파일에 더하고 이유를 기록한다.
 
 ## cases.json
 

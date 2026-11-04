@@ -5,6 +5,17 @@ import type { BacktestOptions, CompareResult, Dataset, Portfolio } from '../engi
 import type { ComparisonRun } from '../state/runComparison'
 import type { PortfolioDraft, Settings } from '../state/types'
 
+/**
+ * Thrown by an engine whose instance can no longer be trusted (a wasm trap). The host tells the client, which throws the
+ * whole worker away; the next request starts a fresh one.
+ */
+export class EngineCrashedError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'EngineCrashedError'
+  }
+}
+
 export interface EngineApi {
   /** Hands the dataset over once per engine instance. `compare` runs against the dataset loaded last. */
   load(dataset: Dataset): void | Promise<void>
@@ -35,8 +46,12 @@ export type FromWorker =
   | { type: 'ready' }
   | { type: 'result'; id: number; run: ComparisonRun }
   | { type: 'compared'; id: number; results: CompareResult[] }
-  /** A run that threw. The worker stays usable. `message` is ready to show. */
-  | { type: 'error'; id: number; message: string }
+  /**
+   * A run that threw. `message` is ready to show. Unless one of the flags says otherwise the worker stays usable.
+   * `fatal`: the engine instance crashed, so the client replaces the worker. `datasetLost`: the worker has no usable
+   * dataset (its load failed), so the client sends the dataset again with the next request.
+   */
+  | { type: 'error'; id: number; message: string; fatal?: boolean; datasetLost?: boolean }
 
 /** One way of talking to an engine host: a real Worker, or the in-process fallback. */
 export interface Transport {

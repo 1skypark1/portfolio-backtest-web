@@ -11,10 +11,18 @@ export function MissingDataScreen({ baseUrl, problems, invalid, onLoaded }: { ba
 
   const pick = async (files: readonly File[]): Promise<void> => {
     setBusy(true)
-    const result = await loadLocalFiles(files)
-    setBusy(false)
-    if ('problems' in result) setErrors(result.problems)
-    else onLoaded(result.data)
+    try {
+      const result = await loadLocalFiles(files)
+      if ('problems' in result) setErrors(result.problems)
+      // The engine failing says nothing about the files, so it is not worded as a problem with them.
+      else if ('engineError' in result) setErrors([result.engineError])
+      else onLoaded(result.data)
+    } catch (error) {
+      // loadLocalFiles does not reject; this keeps the button from staying busy if that ever changes.
+      setErrors([`파일을 여는 중에 예기치 않은 오류가 났습니다: ${error instanceof Error ? error.message : String(error)}`])
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (

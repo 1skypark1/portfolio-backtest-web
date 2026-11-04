@@ -1,7 +1,7 @@
 // Loads dataset.json and manifest.json. The public build ships without data (docs/CONTRACT.md §6), so a missing file
 // is an expected state with its own screen rather than an error.
 
-import { datasetShapeError } from './datasetCheck'
+import { datasetShapeError, EngineUnavailableError } from './datasetCheck'
 import type { Dataset } from '../engine/types'
 import type { Manifest } from './types'
 
@@ -12,8 +12,23 @@ export interface LoadedData {
   origin: 'served' | 'local-file'
 }
 
-/** `missing` also covers files that arrived but failed their checks: `invalid` tells the two apart. */
-export type LoadResult = { status: 'ready'; data: LoadedData } | { status: 'missing'; baseUrl: string; problems: string[]; invalid: boolean }
+/**
+ * `missing` also covers files that arrived but failed their checks: `invalid` tells the two apart.
+ * `unavailable` is neither: the files may be fine, but the engine could not check them (`kind: 'engine'`), or something
+ * unexpected broke while reading (`kind: 'unexpected'`). `message` is Korean, ready to show.
+ */
+export type LoadResult =
+  | { status: 'ready'; data: LoadedData }
+  | { status: 'missing'; baseUrl: string; problems: string[]; invalid: boolean }
+  | { status: 'unavailable'; kind: 'engine' | 'unexpected'; message: string }
+
+/** The result of reading data the user picked: the data, the problems found in it, or an engine failure that says nothing about it. */
+export type ParsedData = { data: { dataset: Dataset; manifest: Manifest } } | { problems: string[] } | { engineError: string }
+
+function unavailable(error: unknown): { status: 'unavailable'; kind: 'engine' | 'unexpected'; message: string } {
+  if (error instanceof EngineUnavailableError) return { status: 'unavailable', kind: 'engine', message: error.message }
+  return { status: 'unavailable', kind: 'unexpected', message: `데이터를 여는 중에 예기치 않은 오류가 났습니다: ${error instanceof Error ? error.message : String(error)}` }
+}
 
 export function dataBaseUrl(env: { VITE_DATA_BASE_URL?: string; BASE_URL?: string } = import.meta.env): string {
   const configured = env.VITE_DATA_BASE_URL?.trim()
@@ -58,9 +73,15 @@ export function pairError(dataset: Dataset, manifest: Manifest): string | null {
 }
 
 /** Shape-checks both documents (the dataset by the engine, which freezes it when it passes) and pairs them, or returns every problem found. */
-export async function parseData(datasetValue: unknown, manifestValue: unknown): Promise<{ data: { dataset: Dataset; manifest: Manifest } } | { problems: string[] }> {
+export async function parseData(datasetValue: unknown, manifestValue: unknown): Promise<ParsedData> {
   const problems: string[] = []
-  const datasetProblem = await datasetShapeError(datasetValue)
+  let datasetProblem: string | null
+  try {
+    datasetProblem = await datasetShapeError(datasetValue)
+  } catch (error) {
+    if (error instanceof EngineUnavailableError) return { engineError: error.message }
+    throw error
+  }
   if (datasetProblem) problems.push(`dataset.json: ${datasetProblem}`)
   const manifestProblem = manifestError(manifestValue)
   if (manifestProblem) problems.push(manifestProblem)
@@ -94,19 +115,37 @@ async function fetchJson(url: string, fetcher: typeof fetch): Promise<{ value: u
   }
 }
 
+/** Never rejects: whatever goes wrong comes back as a result the page can show, so the first screen cannot hang on its splash. */
 export async function loadData(baseUrl = dataBaseUrl(), fetcher: typeof fetch = fetch): Promise<LoadResult> {
+  try {
+    return await readServedData(baseUrl, fetcher)
+  } catch (error) {
+    return unavailable(error)
+  }
+}
+
+async function readServedData(baseUrl: string, fetcher: typeof fetch): Promise<LoadResult> {
   const [dataset, manifest] = await Promise.all([fetchJson(`${baseUrl}dataset.json`, fetcher), fetchJson(`${baseUrl}manifest.json`, fetcher)])
   const problems: string[] = []
   if ('problem' in dataset) problems.push(dataset.problem)
   if ('problem' in manifest) problems.push(manifest.problem)
   if (!('value' in dataset) || !('value' in manifest)) return { status: 'missing', baseUrl, problems, invalid: ('corrupt' in dataset && dataset.corrupt === true) || ('corrupt' in manifest && manifest.corrupt === true) }
   const parsed = await parseData(dataset.value, manifest.value)
+  if ('engineError' in parsed) return { status: 'unavailable', kind: 'engine', message: parsed.engineError }
   if ('problems' in parsed) return { status: 'missing', baseUrl, problems: parsed.problems, invalid: true }
   return { status: 'ready', data: { ...parsed.data, origin: 'served' } }
 }
 
-/** Reads the user's own files. They stay in this tab: nothing is uploaded or stored. */
-export async function loadLocalFiles(files: readonly File[]): Promise<{ data: LoadedData } | { problems: string[] }> {
+/** Reads the user's own files. They stay in this tab: nothing is uploaded or stored. Never rejects. */
+export async function loadLocalFiles(files: readonly File[]): Promise<{ data: LoadedData } | { problems: string[] } | { engineError: string }> {
+  try {
+    return await readLocalFiles(files)
+  } catch (error) {
+    return { engineError: unavailable(error).message }
+  }
+}
+
+async function readLocalFiles(files: readonly File[]): Promise<{ data: LoadedData } | { problems: string[] } | { engineError: string }> {
   const datasetFile = files.find((f) => f.name.toLowerCase().includes('dataset'))
   const manifestFile = files.find((f) => f.name.toLowerCase().includes('manifest'))
   const problems: string[] = []
@@ -125,6 +164,6 @@ export async function loadLocalFiles(files: readonly File[]): Promise<{ data: Lo
   if ('problem' in manifestValue) problems.push(manifestValue.problem)
   if (!('value' in datasetValue) || !('value' in manifestValue)) return { problems }
   const parsed = await parseData(datasetValue.value, manifestValue.value)
-  if ('problems' in parsed) return parsed
+  if ('problems' in parsed || 'engineError' in parsed) return parsed
   return { data: { ...parsed.data, origin: 'local-file' } }
 }

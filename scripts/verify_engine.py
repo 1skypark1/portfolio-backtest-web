@@ -7,11 +7,12 @@ that text. It deliberately imports nothing from `pipeline`.
 
     python scripts/verify_engine.py                 run the case matrix, write engine_output_py.json
     python scripts/verify_engine.py --write-cases   regenerate engine_cases.json from build_cases()
-    python scripts/verify_engine.py --compare       diff engine_output_ts.json against engine_output_py.json; exit 1 on any difference
-    python scripts/verify_engine.py --compare --engine-output data/verification/engine_output_rust.json --engine-label rust
-                                                    the same diff for another engine's output (the Rust engine writes it with
-                                                    `cargo run --release -p pbl-engine --bin run_cases`). `--output <file> --reference-label ts --reference-engine`
-                                                    makes another engine's output the reference, e.g. Rust against the TypeScript output.
+    python scripts/verify_engine.py --compare       diff engine_output_rust.json (label `rust`) against engine_output_py.json; exit 1 on any difference.
+                                                    The Rust engine writes its file with `cargo run --release -p pbl-engine --bin run_cases`.
+    python scripts/verify_engine.py --compare --engine-output <file> --engine-label <name>
+                                                    the same diff for another engine output. `--output <file> --reference-label <name> --reference-engine`
+                                                    makes an engine's output the reference instead of the calculator's. The old TypeScript output
+                                                    (data/verification/engine_output_ts.json) is a frozen record of 2026-11-05 and is no longer a default.
 
 Readings of the contract where the text leaves a choice are marked "READING:" below.
 """
@@ -36,6 +37,8 @@ ROOT = Path(__file__).resolve().parents[1]
 DATASET_PATH = ROOT / "public" / "data" / "dataset.json"
 CASES_PATH = ROOT / "data" / "verification" / "engine_cases.json"
 OUTPUT_PY_PATH = ROOT / "data" / "verification" / "engine_output_py.json"
+OUTPUT_RUST_PATH = ROOT / "data" / "verification" / "engine_output_rust.json"
+# The TypeScript engine is gone; its output is a frozen record (2026-11-05) that can still be named with --engine-output.
 OUTPUT_TS_PATH = ROOT / "data" / "verification" / "engine_output_ts.json"
 
 # A rebalance whose total traded notional is at or below this share of the portfolio moved nothing and is not a trade.
@@ -1351,13 +1354,13 @@ def compare_files(ts_path: Path, py_path: Path, engine_label: str = "ts", refere
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--compare", action="store_true", help="diff the TS output against the Python output")
+    parser.add_argument("--compare", action="store_true", help="diff the Rust engine output against the Python output")
     parser.add_argument("--write-cases", action="store_true", help="regenerate the case matrix")
     parser.add_argument("--dataset", type=Path, default=DATASET_PATH)
     parser.add_argument("--cases", type=Path, default=CASES_PATH)
     parser.add_argument("--output", type=Path, default=OUTPUT_PY_PATH)
-    parser.add_argument("--ts-output", "--engine-output", dest="ts_output", type=Path, default=OUTPUT_TS_PATH, help="the engine output to compare (default: the TypeScript engine's)")
-    parser.add_argument("--engine-label", default="ts", help="name of the --engine-output side in the messages, e.g. rust")
+    parser.add_argument("--ts-output", "--engine-output", dest="ts_output", type=Path, default=OUTPUT_RUST_PATH, help="the engine output to compare (default: the Rust engine's)")
+    parser.add_argument("--engine-label", default="rust", help="name of the --engine-output side in the messages, e.g. rust")
     parser.add_argument("--reference-label", default="py", help="name of the --output side in the messages")
     parser.add_argument("--reference-engine", action="store_true", help="the --output file is an engine's output (failure class in `reason`), not the calculator's")
     args = parser.parse_args(argv)

@@ -47,6 +47,19 @@ export function emptyShares(): Record<DataLevel, number> {
 
 /* ------------------------------------------------------------------ per-asset timeline */
 
+/** Shown where a segment has no `sourceLabel` (a user-made dataset may leave it out; the engine then omits it too). */
+export const UNKNOWN_SOURCE_LABEL = '출처 정보 없음'
+
+/** The segment's source id, or '' when it has none (so prefix checks and keys work without a guard). */
+export function sourceIdOf(segment: { sourceId?: string }): string {
+  return segment.sourceId ?? ''
+}
+
+/** The segment's source label, or the Korean fallback; never "undefined". */
+export function sourceLabelOf(segment: { sourceLabel?: string }): string {
+  return segment.sourceLabel?.trim() ? segment.sourceLabel : UNKNOWN_SOURCE_LABEL
+}
+
 /** A manifest or segment note that opens with a warning is flagged. The note itself is always shown as written. */
 export function hasCaution(note: string | undefined): boolean {
   return typeof note === 'string' && note.includes('주의')
@@ -91,8 +104,8 @@ export function buildTimelines(result: BacktestResult): AssetTimeline[] {
       totalDays += s.days
       return {
         level: s.level,
-        sourceId: s.sourceId,
-        sourceLabel: s.sourceLabel,
+        sourceId: sourceIdOf(s),
+        sourceLabel: sourceLabelOf(s),
         ...(s.note !== undefined ? { note: s.note } : {}),
         usedStart: s.usedStart,
         usedEnd: s.usedEnd,
@@ -248,15 +261,15 @@ export interface ProxySplit {
 /** Where the two SCHD series use the same stand-in and where the alternative departs, read from their segments. */
 export function proxySplit(schd: readonly Segment[], alt: readonly Segment[]): ProxySplit {
   const standIns = alt.filter((s) => s.level !== 'ACTUAL_ETF')
-  const shared = standIns.filter((s) => schd.some((t) => t.level !== 'ACTUAL_ETF' && t.sourceId === s.sourceId))
+  const shared = standIns.filter((s) => schd.some((t) => t.level !== 'ACTUAL_ETF' && s.sourceId !== undefined && t.sourceId === s.sourceId))
   const own = standIns.filter((s) => !shared.includes(s))
   const lastShared = shared[shared.length - 1]
   const firstOwn = own[0]
   return {
     sharedThrough: lastShared?.end ?? null,
-    sharedLabel: lastShared?.sourceLabel ?? null,
+    sharedLabel: lastShared ? sourceLabelOf(lastShared) : null,
     altFrom: firstOwn?.start ?? null,
-    altLabel: firstOwn?.sourceLabel ?? null,
+    altLabel: firstOwn ? sourceLabelOf(firstOwn) : null,
   }
 }
 
@@ -321,7 +334,7 @@ export interface AssumptionRelevance {
  */
 export function splitAssumptions(keys: readonly string[], results: readonly BacktestResult[], relevance: AssumptionRelevance): { used: string[]; other: string[] } {
   const sourceIds = new Set<string>()
-  for (const result of results) for (const s of result.reliability.segments) sourceIds.add(s.sourceId)
+  for (const result of results) for (const s of result.reliability.segments) sourceIds.add(sourceIdOf(s))
   const has = (prefix: string): boolean => [...sourceIds].some((id) => id.startsWith(prefix))
   const wanted = new Set<string>(['splice', 'totalReturn', 'tbill'])
   if (has('synthetic:qld')) wanted.add('qldSynthetic')

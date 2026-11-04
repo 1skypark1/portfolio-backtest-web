@@ -136,6 +136,44 @@ describe('failures are surfaced, never swallowed', () => {
     await expect(b).resolves.toMatchObject({ status: 'ok' })
   })
 
+  it('replaces the worker after the engine reports a crash, and sends the dataset to the new one', async () => {
+    const host = fakeHost()
+    const client = new EngineClient({ transport: host.factory })
+    const a = client.run(dataset, [draft('a')], settings)
+    host.reply({ type: 'error', id: 1, message: '계산 엔진이 비정상 종료했습니다.', fatal: true })
+    await expect(a).rejects.toThrow('비정상 종료')
+    expect(host.transports[0]!.terminated).toBe(true)
+    const b = client.run(dataset, [draft('b')], settings)
+    expect(host.transports).toHaveLength(2)
+    expect(host.transports[1]!.posted.map((m) => m.type)).toEqual(['load', 'run'])
+    host.reply({ type: 'result', id: 2, run: run('b') })
+    await expect(b).resolves.toMatchObject({ status: 'ok' })
+  })
+
+  it('sends the dataset again after a failed load instead of treating it as delivered', async () => {
+    const host = fakeHost()
+    const client = new EngineClient({ transport: host.factory })
+    const a = client.run(dataset, [draft('a')], settings)
+    host.reply({ type: 'error', id: 1, message: '계산에 실패했습니다: 데이터셋을 엔진에 올리지 못했습니다: x', datasetLost: true })
+    await expect(a).rejects.toThrow('올리지 못했습니다')
+    // Same worker (it is fine), but it holds no dataset.
+    expect(host.transports[0]!.terminated).toBe(false)
+    const b = client.run(dataset, [draft('b')], settings)
+    expect(host.transports[0]!.posted.map((m) => m.type)).toEqual(['load', 'run', 'load', 'run'])
+    host.reply({ type: 'result', id: 2, run: run('b') })
+    await expect(b).resolves.toMatchObject({ status: 'ok' })
+  })
+
+  it('keeps the dataset after an ordinary failed run', async () => {
+    const host = fakeHost()
+    const client = new EngineClient({ transport: host.factory })
+    const a = client.run(dataset, [draft('a')], settings)
+    host.reply({ type: 'error', id: 1, message: '계산에 실패했습니다: 테스트' })
+    await expect(a).rejects.toThrow()
+    void client.run(dataset, [draft('b')], settings)
+    expect(host.transports[0]!.posted.map((m) => m.type)).toEqual(['load', 'run', 'run'])
+  })
+
   it('gives up on a run that never answers and replaces the worker', async () => {
     vi.useFakeTimers()
     const host = fakeHost()

@@ -3,8 +3,15 @@
 //! reported on stdout, loudly, with a count of the checks that did not run, instead of passing silently.
 //!
 //! * `PBL_REQUIRE_REAL_DATA=1` turns a missing dataset into a failure.
-//! * With `data/verification/engine_output_ts.json` present, the case matrix is run through `run_cases` and compared to
-//!   the TypeScript engine's output with the tolerances of `scripts/verify_engine.py` (1e-9 relative, 1e-12 absolute).
+//! * The comparison with the frozen TypeScript output runs only when `PBL_RECONCILE_TS=1`; otherwise it prints
+//!   `NOT REQUESTED` (it is neither a pass nor a skip, so `PBL_REQUIRE_REAL_DATA=1` does not fail on it). It runs the
+//!   case matrix through `run_cases` and compares with `data/verification/engine_output_ts.json` using the tolerances of
+//!   `scripts/verify_engine.py` (1e-9 relative, 1e-12 absolute). It fails when it compared zero cases.
+//! * `data/verification/engine_output_ts.json` is a RECORD of the TypeScript engine's output, made on 2026-11-05 for the
+//!   276 cases of the matrix at that time. It cannot be regenerated: the TS engine and `scripts/run_engine_cases.ts` were
+//!   removed in M2. That is why this comparison is opt-in: a restatement of the data, or a change to a case id, would
+//!   break it and the only "fix" would be deleting a file under `data/` (an owner decision). The standing cross-check is
+//!   Rust against the independent Python calculator (`scripts/verify_engine.py --compare`, run by `npm run check:data`).
 //! * `PBL_REAL_DATASET` / `PBL_REAL_TS_OUTPUT` override the two paths (read-only use).
 
 use std::env;
@@ -22,6 +29,8 @@ use serde_json::Value;
 enum Check {
     Pass(String),
     Skip(String),
+    /// Switched off on purpose (an opt-in check that was not asked for). Printed, but not a skip and never a failure.
+    NotRequested(String),
     Fail(String),
 }
 
@@ -192,10 +201,20 @@ fn compare_value(case: &str, field: &str, a: &Value, b: &Value, out: &mut Vec<St
     }
 }
 
-fn compare_results(rust: &Value, ts: &Value) -> Vec<String> {
+/// What a comparison found: how many cases it actually compared, and every difference.
+struct Comparison {
+    compared: usize,
+    differences: Vec<String>,
+}
+
+fn compare_results(rust: &Value, ts: &Value) -> Comparison {
     let mut out = Vec::new();
+    let mut compared = 0;
     let (Some(rust), Some(ts)) = (rust["results"].as_object(), ts["results"].as_object()) else {
-        return vec![String::from("an output file has no `results` object")];
+        return Comparison {
+            compared,
+            differences: vec![String::from("an output file has no `results` object")],
+        };
     };
     // The TypeScript output is a fixed record of the 276 cases it was generated for. Cases added to the matrix later
     // exist only on the Rust and Python sides (`verify_engine.py --compare` covers them); every case the record has must
@@ -207,6 +226,7 @@ fn compare_results(rust: &Value, ts: &Value) -> Vec<String> {
         let (Some(a), Some(b)) = (rust.get(id), ts.get(id)) else {
             continue;
         };
+        compared += 1;
         if a["status"] != b["status"] {
             out.push(format!(
                 "{id}.status: rust={} ts={}",
@@ -246,14 +266,56 @@ fn compare_results(rust: &Value, ts: &Value) -> Vec<String> {
             }
         }
     }
-    out
+    Comparison {
+        compared,
+        differences: out,
+    }
+}
+
+/// An empty record must not read as agreement: a comparison of zero cases is a failure.
+fn empty_comparison_fails() -> Check {
+    let empty: Value = serde_json::json!({ "results": {} });
+    let some: Value =
+        serde_json::json!({ "results": { "x": { "status": "failure", "reason": "r" } } });
+    let none_compared = compare_results(&some, &empty);
+    // A record whose cases the Rust output lacks is reported as missing, and one with no cases compares nothing.
+    if none_compared.compared == 0 && verdict(&none_compared).is_err() {
+        Check::Pass(String::from(
+            "a comparison of zero cases fails instead of passing",
+        ))
+    } else {
+        Check::Fail(String::from("a comparison of zero cases did not fail"))
+    }
+}
+
+/// `Ok(count)` when every one of at least one case agrees.
+fn verdict(comparison: &Comparison) -> Result<usize, String> {
+    if comparison.compared == 0 && comparison.differences.is_empty() {
+        return Err(String::from(
+            "zero cases were compared (the record has no `results`, or none of its case ids is in the Rust output)",
+        ));
+    }
+    if comparison.differences.is_empty() {
+        return Ok(comparison.compared);
+    }
+    let shown = comparison.differences.len().min(20);
+    Err(format!(
+        "{} difference(s), first {shown}:\n    {}",
+        comparison.differences.len(),
+        comparison.differences[..shown].join("\n    ")
+    ))
 }
 
 fn reconcile_with_ts() -> Check {
+    if !env::var("PBL_RECONCILE_TS").is_ok_and(|v| v == "1") {
+        return Check::NotRequested(String::from(
+            "not requested (set PBL_RECONCILE_TS=1; the record is from 2026-11-05 and cannot be regenerated)",
+        ));
+    }
     let ts_path = ts_output_path();
     if !ts_path.exists() {
-        return Check::Skip(format!(
-            "no TypeScript output at {} (generate it with scripts/run_engine_cases.ts in the original checkout)",
+        return Check::Fail(format!(
+            "PBL_RECONCILE_TS=1 but there is no TypeScript record at {}. It is a record of 2026-11-05 that cannot be regenerated (the TS engine and scripts/run_engine_cases.ts were removed in M2); restore the file from the original checkout, or point PBL_REAL_TS_OUTPUT at a copy",
             ts_path.display()
         ));
     }
@@ -293,29 +355,24 @@ fn reconcile_with_ts() -> Check {
         (Err(e), _) | (_, Err(e)) => return Check::Fail(e),
     };
     let _ = fs::remove_file(&out);
-    let differences = compare_results(&rust, &ts);
-    let count = ts["results"].as_object().map_or(0, serde_json::Map::len);
-    if differences.is_empty() {
-        Check::Pass(format!(
-            "{count} reconciliation cases agree with the TypeScript output ({})",
+    let comparison = compare_results(&rust, &ts);
+    match verdict(&comparison) {
+        Ok(count) => Check::Pass(format!(
+            "{count} cases agree with the TypeScript record ({})",
             String::from_utf8_lossy(&run.stdout).trim()
-        ))
-    } else {
-        Check::Fail(format!(
-            "{} difference(s), first {}:\n    {}",
-            differences.len(),
-            differences.len().min(20),
-            differences[..differences.len().min(20)].join("\n    ")
-        ))
+        )),
+        Err(why) => Check::Fail(why),
     }
 }
 
 fn main() -> ExitCode {
     let path = dataset_path();
-    let total = 4;
+    let total = 5;
     if !path.exists() {
+        // The TypeScript reconciliation is opt-in, so four checks are the ones that should have run.
+        let required = total - 1;
         println!("============================================================");
-        println!("REAL-DATA TESTS SKIPPED: {total} of {total} checks did not run");
+        println!("REAL-DATA TESTS SKIPPED: {required} of {required} checks did not run");
         println!(
             "  {} does not exist (it is generated by the pipeline and exists only in the original checkout).",
             path.display()
@@ -349,9 +406,10 @@ fn main() -> ExitCode {
         ),
         ("full-range 4-asset run", full_range_run(&prepared)),
         ("composite band run", band_run(&prepared)),
-        ("reconcile with TypeScript output", reconcile_with_ts()),
+        ("empty comparison fails", empty_comparison_fails()),
+        ("reconcile with TypeScript record", reconcile_with_ts()),
     ];
-    let (mut passed, mut skipped, mut failed) = (0, 0, 0);
+    let (mut passed, mut skipped, mut not_requested, mut failed) = (0, 0, 0, 0);
     for (name, check) in checks.drain(..) {
         match check {
             Check::Pass(note) => {
@@ -362,13 +420,19 @@ fn main() -> ExitCode {
                 skipped += 1;
                 println!("SKIPPED {name}: {why}");
             }
+            Check::NotRequested(why) => {
+                not_requested += 1;
+                println!("NOT REQUESTED {name}: {why}");
+            }
             Check::Fail(why) => {
                 failed += 1;
                 println!("FAILED  {name}: {why}");
             }
         }
     }
-    println!("real-data checks: {passed} passed, {skipped} skipped, {failed} failed (of {total})");
+    println!(
+        "real-data checks: {passed} passed, {skipped} skipped, {not_requested} not requested, {failed} failed (of {total})"
+    );
     if skipped > 0 && env::var("PBL_REQUIRE_REAL_DATA").is_ok_and(|v| v == "1") {
         return ExitCode::FAILURE;
     }

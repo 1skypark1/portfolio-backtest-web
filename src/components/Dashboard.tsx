@@ -2,7 +2,7 @@
 // the charts sit under "more detail" in the results panel. All of them read one run, so the charts agree.
 // Numbers keep showing while a newer run computes.
 
-import { useCallback, useMemo, useRef } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useAppWidth } from './shell/useAppWidth'
 import { useStore } from '../state/store'
 import { useTheme, type ChartTheme } from '../lib/theme'
@@ -67,9 +67,9 @@ function useChartProps(theme: ChartTheme, compact: boolean): ChartProps {
 export function DisplayCharts({ kind }: { kind: 'growth' | 'drawdown' }) {
   const { displayTheme } = useTheme()
   const props = useChartProps(displayTheme, true)
-  const host = useRef<HTMLDivElement>(null)
   // Both charts side by side from a 640px display (shell.css); below that only the chosen one is mounted.
-  const both = useAppWidth(host) >= SIDE_BY_SIDE_PX
+  const [width, host] = useAppWidth<HTMLDivElement>()
+  const both = width >= SIDE_BY_SIDE_PX
   return (
     <div className="display-charts" data-kind={kind} data-testid="display-charts" ref={host}>
       {both || kind === 'growth' ? (

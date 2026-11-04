@@ -158,6 +158,9 @@ interface BacktestOptions {
   feeBps: number; slippageBps: number; taxRatePct: number;
   fxMode: 'none'|'fxApplied';  real: boolean;
 }
+// Rust: run_backtest(&PreparedDataset, &Portfolio, &BacktestOptions) -> BacktestOutcome
+//       compare_backtests(&PreparedDataset, &[Portfolio], &BacktestOptions) -> CompareResult
+// 브라우저: wasm `Engine.load(dataset_json)`, `Engine.compare(portfolios_json, options_json)`(src/engine-client)
 runBacktest(dataset, portfolio, options): BacktestResult | BacktestFailure
 compareBacktests(dataset, portfolios, options): { start: string; end: string; results; failures; warnings }
 ```

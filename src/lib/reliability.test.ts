@@ -22,7 +22,9 @@ import {
   proxySplit,
   replacedDays,
   replacedShare,
+  sourceLabelOf,
   splitAssumptions,
+  UNKNOWN_SOURCE_LABEL,
   withDividendProxy,
   yearTicks,
 } from './reliability'
@@ -110,6 +112,24 @@ describe('timelines', () => {
     expect(schd.segments.map((s) => s.caution)).toEqual([true, false])
     // The real segment starts on 2020-01-08, the fifth date: 4 calendar days after 2020-01-02 over a 12-day bar.
     expect(schd.segments[1]!.leftPct).toBeCloseTo((6 / 12) * 100, 9)
+  })
+
+  it('words a segment without a source in Korean instead of printing undefined', () => {
+    // A user-made dataset may leave `sourceId` and `sourceLabel` out; the engine then leaves them out of its segments too.
+    const dates = ['2020-01-02', '2020-01-03', '2020-01-06']
+    const data = makeDataset({ dates, assets: { A: { returns: [null, 0.01, 0.02], segments: [{ start: '2020-01-02', end: '2020-01-06', level: 'PROXY_ASSET' }] } } })
+    const result = ok(runBacktest(data, portfolio({ A: 100 }), options({ start: '2020-01-02', end: '2020-01-06' })))
+    expect(result.reliability.segments[0]!.sourceLabel).toBeUndefined()
+    const [timeline] = buildTimelines(result)
+    expect(timeline!.segments[0]!.sourceLabel).toBe(UNKNOWN_SOURCE_LABEL)
+    expect(timeline!.segments[0]!.sourceId).toBe('')
+    expect(JSON.stringify(timeline)).not.toContain('undefined')
+    expect(sourceLabelOf({})).toBe(UNKNOWN_SOURCE_LABEL)
+    expect(sourceLabelOf({ sourceLabel: '  ' })).toBe(UNKNOWN_SOURCE_LABEL)
+    expect(sourceLabelOf({ sourceLabel: 'FRED' })).toBe('FRED')
+    // And the stand-in split does not take two unlabelled segments for one shared source.
+    const unlabelled: Segment = { start: '2020-01-02', end: '2020-01-06', level: 'PROXY_ASSET' }
+    expect(proxySplit([unlabelled], [unlabelled]).sharedThrough).toBeNull()
   })
 
   it('recognises a caution note by its wording only', () => {

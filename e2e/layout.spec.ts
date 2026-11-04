@@ -165,6 +165,36 @@ test.describe('navigation by width', () => {
   })
 })
 
+test.describe('width changes after the page has loaded', () => {
+  // The app tracks its own width (ResizeObserver) to decide whether the results panel is always mounted (from 1024px)
+  // or only behind its tab. A window resized after load (iPad rotation, Split View, a desktop window) must follow.
+  test('the results panel follows the width when the viewport changes after load', async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 900 })
+    await open(page)
+    const results = page.getByTestId('results')
+    // Below 1024 the results sit behind their key and are not mounted until it is chosen.
+    await expect(results).toHaveCount(0)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(results).toBeVisible()
+    await page.setViewportSize({ width: 800, height: 900 })
+    await expect(results).toHaveCount(0)
+    await page.setViewportSize({ width: 1180, height: 820 })
+    await expect(results).toBeVisible()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(results).toHaveCount(0)
+    // The key for the results is shown again once they are not side by side.
+    await expect(page.locator('.panelbar [data-p="res"]')).toBeVisible()
+  })
+
+  test('a panel that was always shown goes behind its key when the window narrows after load', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await open(page)
+    await expect(page.getByTestId('results')).toBeVisible()
+    await page.setViewportSize({ width: 800, height: 900 })
+    await expect(page.getByTestId('results')).toHaveCount(0)
+  })
+})
+
 test.describe('touch targets on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
 

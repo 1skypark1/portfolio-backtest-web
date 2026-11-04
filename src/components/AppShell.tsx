@@ -1,7 +1,7 @@
 // Page frame: the navigation (bottom tabs, icon rail or sidebar by width) and the screen it selects. One run feeds
 // everything under it, so the display, the panels and the detail charts always agree.
 
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { LoadedData } from '../data/loadData'
 import { createMoney } from '../lib/format'
 import { useStore } from '../state/store'
@@ -28,36 +28,39 @@ export function AppShell({ data }: { data: LoadedData }) {
     const info = TABS.find((t) => t.id === next)!
     setAnnouncement(info.locked ? `${info.label}: 계좌를 연결한 뒤에 열립니다.` : '')
   }
-  const appRef = useRef<HTMLDivElement>(null)
-  const appWidth = useAppWidth(appRef)
+  const [appWidth, appRef] = useAppWidth<HTMLDivElement>()
   const current = TABS.find((t) => t.id === tab)!
 
-  // Only until the first run returns. After that the last result stays up while the next one computes.
-  if (view.status === 'loading') {
-    return (
-      <div className="splash" role="status" data-testid="computing">
-        계산하는 중입니다.
-      </div>
-    )
-  }
+  // One stable tree for the splash and the loaded page, so the element that carries the width observer is not replaced
+  // when the first run returns (useAppWidth would cope with a replacement too, but the layout should not remount).
+  // Only until the first run returns the splash shows. After that the last result stays up while the next one computes.
+  const loading = view.status === 'loading'
 
   return (
     <RunContext.Provider value={run}>
       <div className="app" ref={appRef} data-testid="app">
-        <div className="shell">
-          <Nav tab={tab} onSelect={select} onOpenSettings={() => setSettingsOpen(true)} />
-          <main className="view">
-            {/* The lab stays mounted behind a locked tab, so coming back finds the panel, chart and zoom as they were. */}
-            <div className="view__pane" hidden={current.locked}>
-              <LabScreen data={data} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />
+        {loading ? (
+          <div className="splash" role="status" data-testid="computing">
+            계산하는 중입니다.
+          </div>
+        ) : (
+          <>
+            <div className="shell">
+              <Nav tab={tab} onSelect={select} onOpenSettings={() => setSettingsOpen(true)} />
+              <main className="view">
+                {/* The lab stays mounted behind a locked tab, so coming back finds the panel, chart and zoom as they were. */}
+                <div className="view__pane" hidden={current.locked}>
+                  <LabScreen data={data} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />
+                </div>
+                {current.locked ? <LockedScreen tab={current} /> : null}
+              </main>
+              <p className="visually-hidden" role="status">
+                {announcement}
+              </p>
             </div>
-            {current.locked ? <LockedScreen tab={current} /> : null}
-          </main>
-          <p className="visually-hidden" role="status">
-            {announcement}
-          </p>
-        </div>
-        <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} data={data} />
+            <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} data={data} />
+          </>
+        )}
       </div>
     </RunContext.Provider>
   )

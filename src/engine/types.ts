@@ -16,8 +16,9 @@ export interface Segment {
   start: string
   end: string
   level: DataLevel
-  sourceId: string
-  sourceLabel: string
+  /** Display metadata: a dataset without it is still valid, and the engine leaves it out of the reliability segments. */
+  sourceId?: string
+  sourceLabel?: string
   note?: string
   staleDays?: number
 }

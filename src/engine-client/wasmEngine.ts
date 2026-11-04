@@ -7,7 +7,7 @@
 
 import type { BacktestFailure, BacktestOptions, BacktestResult, BacktestWarning, CompareResult, Dataset, Portfolio } from '../engine/types'
 import { loadWasm, type Wasm } from './wasm'
-import type { EngineApi } from './types'
+import { EngineCrashedError, type EngineApi } from './types'
 
 type SeriesKey = 'value' | 'twr' | 'drawdown' | 'dailyReturns' | 'weights' | 'cashWeight'
 type ResultMeta = Omit<BacktestResult, SeriesKey | 'dates'>
@@ -52,23 +52,24 @@ export function datasetFailure(message: string, portfolios: readonly Portfolio[]
   return { start: options.start, end: options.end, results: [], failures, warnings: [] }
 }
 
-const CRASHED = '계산 엔진이 비정상 종료했습니다. 페이지를 새로 고쳐 주세요.'
+const CRASHED = '계산 엔진이 비정상 종료했습니다. 다시 시도하면 계산 엔진을 새로 시작합니다.'
 
 export function createWasmEngine(): EngineApi {
   let wasm: Wasm | null = null
   let engine: InstanceType<Wasm['Engine']> | null = null
   let datasetError: string | null = null
-  // A trap (`unreachable`, out of memory) leaves the instance in an unknown state, so it is not reused.
+  // A trap (`unreachable`, out of memory) leaves the instance in an unknown state, so it is not reused: every call after
+  // it throws EngineCrashedError, which the host reports as fatal so that the client replaces the whole worker.
   let crashed = false
 
   const guard = <T>(work: () => T): T => {
-    if (crashed) throw new Error(CRASHED)
+    if (crashed) throw new EngineCrashedError(CRASHED)
     try {
       return work()
     } catch (error) {
       if (typeof WebAssembly !== 'undefined' && error instanceof WebAssembly.RuntimeError) {
         crashed = true
-        throw new Error(CRASHED)
+        throw new EngineCrashedError(CRASHED)
       }
       throw error
     }
