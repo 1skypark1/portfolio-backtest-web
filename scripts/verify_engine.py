@@ -1046,6 +1046,11 @@ def build_cases() -> list[dict]:
     add("edge_end_on_month_end_monthly_costs", "qld40", ("2015-06-15", "2016-06-30"), MONTHLY, feeBps=10)
     add("edge_end_day_before_month_end", "qld40", ("2015-06-15", "2016-06-29"), MONTHLY)
     add("edge_interval_starts_at_month_end", "qld40", ("2015-03-31", "2016-03-31"), INTERVAL2)
+    # An interval counts from the start month. Every other interval case starts in a January, where counting from the
+    # start month and counting from January are the same schedule (mutation M30 in docs/m1-mutation-results.md).
+    add("interval2_from_a_april_start", "qqqm50", ("2015-04-01", LAST_DATE), INTERVAL2, feeBps=10, taxRatePct=22)
+    add("interval5_from_an_august_start", "qqqm50", ("2016-08-01", LAST_DATE), INTERVAL5, feeBps=10, taxRatePct=22, monthlyContributionUsd=200)
+    add("interval3_from_a_november_start", "qld40", ("2018-11-01", "2024-12-31"), {"kind": "interval", "months": 3}, feeBps=5, slippageBps=5)
     add("edge_interval_12", "qld55", "s2008", {"kind": "interval", "months": 12})
     add("edge_interval_1_matches_monthly", "qld55", "s2008", {"kind": "interval", "months": 1})
     add("edge_start_holiday_end_holiday", "qld40", ("2016-07-04", "2017-12-25"), QUARTERLY)

@@ -5100,6 +5100,96 @@
    }
   },
   {
+   "id": "interval2_from_a_april_start",
+   "portfolio": {
+    "id": "qqqm50",
+    "name": "qqqm50",
+    "weights": {
+     "QQQM": 50,
+     "SCHD": 25,
+     "SGOV": 15,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-04-01",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "interval",
+     "months": 2
+    },
+    "reinvestDistributions": true,
+    "feeBps": 10,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "interval5_from_an_august_start",
+   "portfolio": {
+    "id": "qqqm50",
+    "name": "qqqm50",
+    "weights": {
+     "QQQM": 50,
+     "SCHD": 25,
+     "SGOV": 15,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2016-08-01",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 200,
+    "rebalance": {
+     "kind": "interval",
+     "months": 5
+    },
+    "reinvestDistributions": true,
+    "feeBps": 10,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "interval3_from_a_november_start",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2018-11-01",
+    "end": "2024-12-31",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "interval",
+     "months": 3
+    },
+    "reinvestDistributions": true,
+    "feeBps": 5,
+    "slippageBps": 5,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
    "id": "edge_interval_12",
    "portfolio": {
     "id": "qld55",
