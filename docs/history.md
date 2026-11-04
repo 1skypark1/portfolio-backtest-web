@@ -2,6 +2,10 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-04: D 산출물 (Claude Opus 5.5)
+
+- 레퍼런스 보드, 화면 구조, 시안 2안(A 계산기, B 한 문장)을 `docs/design/`에 커밋했다(`7b8b11a`). 레이아웃 점검 462개 상태가 통과했고 지휘 세션이 다시 돌려 확인했다. 실기기와 Safari는 확인하지 않았다. 소유자의 선택이 남았다.
+
 ## 2026-11-04: M0 완료 (Claude Opus 5.5, 구현 일부 Sonnet 5.5)
 
 - 소유자 승인으로 rustup을 설치했다(rustc 1.99.1, `~/.zshenv`와 `~/.profile`에 PATH 추가). Rust 워크스페이스 뼈대, `check`의 cargo, CI의 gitleaks·cargo-deny, `AGENTS.md` 권한, `CONTRACT.md` §1·§7, F4·F5 규칙을 넣었다.
