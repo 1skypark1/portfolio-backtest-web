@@ -2,6 +2,16 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-05: M2 완료, Rust 엔진과 wasm 교체 (Claude Sonnet 5.5 지휘, Sonnet 구현 서브에이전트 6, Fable·Opus 검토)
+
+- 한 일: `crates/pbl-engine`을 계약(§2~§4, 해석 확정 1–11)에서 새로 작성했다(TS 엔진은 필드 이름과 모호한 지점에서만 참고했고 목록이 `crates/pbl-engine/README.md`에 있다). `crates/pbl-wasm`이 이를 감싸고, UI는 Worker 뒤의 비동기 이음새(`src/engine-client`)로 엔진을 부른다. TS 엔진과 `scripts/run_engine_cases.ts`, 골든·불변식의 TS 러너를 제거했다. 손계산 시나리오 테스트 9개 파일은 `src/engine-client/scenarios`로 옮겨 출하되는 wasm 위에서 돌린다(지시는 삭제였지만 구현자가 보존을 택했고 근거가 타당해 받아들였다).
+- 근거(원본 체크아웃): `check` 통과(vitest 602·1 건너뜀, cargo, pytest 528, 도구 9), `check:data` 통과(대조 288건 Rust↔Python 차이 0, wasm↔native 4/4). 골든 32, 불변식 31×152건 위반 0. 입력 지연 실측은 [progress](progress.md). 합성 데이터 Playwright 34건(완료 흐름 INT-05 포함)은 CI의 별도 단계다.
+- 독립 검토 3건과 처리([지적 기록](m2-review-findings.md)): 엔진 감사(Fable high, 차단 0·should-fix 1·optional 5), 마일스톤 감사(Fable high, 차단 0·should-fix 2), 마일스톤 검토(Opus high, **차단 1**·should-fix 7)와 같은 검토자의 좁은 재확인(새 차단 0). 차단은 첫 화면 splash가 창 크기 감시를 끊어 폭을 바꾸면 결과 패널이 사라지던 UI 회귀였고, 수정 전 코드에서 실패하는 e2e 2건을 먼저 만든 뒤 고쳤다. 보류: 엔진 O1·O2, `distributions.i` 3.0(Python·계약과 함께 정할 일).
+- 계약 변경: 데이터셋 검사는 표시용 메타 필드(`generatedAt`, 출처 라벨, `seasonallyAdjusted`, `staleDays`)가 없어도 통과하고 `schemaVersion`은 1과 1.0을 받는다(Python과 맞췄다). 데이터셋 동결(`Object.freeze`)의 책임이 엔진에서 페이지로 옮겨졌다.
+- 마찰: F3 재발(서브에이전트가 스테이징한 삭제가 지휘 세션의 문서 커밋에 섞임), F11 신설(다른 워크트리의 옛 preview로 E2E가 통과). [마찰 기록](harness/friction-log.md).
+- 회고: 엔진 구현이 가장 길었다(약 25분, 서브에이전트 하나). 세 갈래(엔진, UI 이음새, E2E)를 먼저 나눠 병렬로 돌린 덕에 wasm 교체가 엔진을 기다리지 않고 준비됐다. 검토가 구현 대화 없이 UI 회귀를 브라우저에서 재현해 잡았다는 점이 가치가 컸고, 구현자의 자체 게이트와 e2e는 이를 못 잡았다(뷰포트를 먼저 정하고 열었기 때문). 모델: 구현 Sonnet(high 5, medium 1), 검토 Fable high 2, Opus high 1(재확인 포함).
+- 하지 않은 것: CI 첫 실행 확인(push 뒤), `cargo deny`(로컬에 없음), WebKit(iPad), Rust 엔진에 대한 변이 시험, M3·M4b.
+
 ## 2026-11-05: 소유자 위임 결정 (Claude Sonnet 5.5)
 
 - 소유자가 M6 설계 결정 D1~D12, M4a 미결 항목(팔레트, 슬라이더 비례 조정, 바꾸기 전 점선, 기본 테마), 세금 처리 방향을 "자율 결정, 필요하면 변경"으로 위임했다. 모두 [결정 기록](decisions.md)에 이유와 함께 적었다.

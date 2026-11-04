@@ -1,6 +1,6 @@
 # 실계좌 리밸런싱 로드맵
 
-상태: 확정(2026-11-04), M0, D, M1 완료(2026-11-05). M4a와 M5 키트 준비도 끝났다. 다음 구현은 M2이다.
+상태: 확정(2026-11-04), M0, D, M1, M2 완료(2026-11-05). M4a와 M5 키트 준비도 끝났다. 다음 구현은 M3·M4b다.
 
 ## 시작 순서
 
@@ -83,7 +83,7 @@ ChatGPT Sites는 소유자 결정으로 제외했다. 약관 §2.5(e)가 금융 
 | 계층 | 규모 | 결정 | 이유 |
 |---|---|---|---|
 | 실계좌 전체: `pbl-core`, `pbl-toss`, `pbl-gateway`, `pbl` | 신규 | Rust로 새로 작성 | 새 코드, 손실 민감, 단일 바이너리 |
-| 백테스트 엔진: `pbl-engine`, `pbl-wasm` | TS 1,971줄 | Rust로 새로 작성(M2) | 백테스트와 실계좌가 같은 규칙 코드를 쓴다. M3에서 어차피 크게 고친다. 252건 대조가 기준이 된다 |
+| 백테스트 엔진: `pbl-engine`, `pbl-wasm` | TS 1,971줄 | Rust로 새로 작성(M2) | 백테스트와 실계좌가 같은 규칙 코드를 쓴다. M3에서 어차피 크게 고친다. 대조 케이스(M2 뒤 288건)가 기준이다 |
 | 데이터 파이프라인 | Python 3,521줄, 테스트 4,094줄 | 유지 | 하루 한 번 도는 배치라 병목이 아니다. 여러 차례 감사를 다시 받아야 하고, 이력 기준선 백업도 아직 없다 |
 | UI | TS 9,795줄, CSS 2,596줄 | React 유지, 화면 구조는 새로 설계 | ECharts와 React 생태계를 버릴 이유가 없다. 근거 사례에도 없다 |
 
@@ -123,9 +123,9 @@ Python 파이프라인 → dataset.json → pbl-wasm(브라우저 Worker에서 �
 | M0 | 기준선 소실 시 실패 전환, AGENTS 권한, CONTRACT 선행 개정, Rust 도구와 CI | 기준선 없으면 명시 플래그 없이 실패, `check`에 cargo 포함 | Sonnet high / Fable high |
 | D | 레퍼런스 보드, 화면 구조, 시안 2안 | 소유자가 한 안을 선택, M4 브리프에 반영 | Opus high / 소유자 |
 | M1 (완료 2026-11-05) | 언어 독립 테스트 벡터: 손계산 골든, 불변식, 실패 이유 대조 | 일부러 넣은 돈 회계 버그를 새 테스트가 잡음, 기존 252건의 탐지 여부 기록, 두 게이트 통과 | Sonnet high / Fable high |
-| M2 | `pbl-engine`을 계약에서 새로 작성, `pbl-wasm`과 Worker로 UI 교체, TS 엔진 제거 | 252건과 M1 벡터 차이 0, `check:data` 통과, 입력 지연 실측, 기존 완료 흐름 E2E 통과 | 구현 Sonnet high / Fable high |
+| M2 (완료 2026-11-05) | `pbl-engine`을 계약에서 새로 작성, `pbl-wasm`과 Worker로 UI 교체, TS 엔진 제거 | 대조 288건(252건 + 늘어난 케이스)과 M1 벡터 차이 0, `check:data` 통과, 입력 지연 실측([progress](progress.md)), 기존 완료 흐름 E2E 통과 | 구현 Sonnet high / Fable high |
 | M3 | 종목별 상하한, 부족분 우선 납입, 한국 세제 옵션. Python 대조도 독립적으로 추가 | 기존 옵션 결과 불변, 새 규칙 대조 차이 0, 세금 "추정" 표시 | 설계 Opus xhigh, 구현 Sonnet high / Fable high |
-| M4 | 탐색, walk-forward, 내비게이션, 태블릿 레이아웃, 홈 화면 앱. **M4a(엔진과 무관한 절반: 내비게이션, 반응형, 홈 화면 앱, 레이아웃 지적)는 구현했고 병합 전이다. 탐색·walk-forward(M4b)는 M2 뒤** | 지정 폭에서 가로 넘침 0, 신뢰도와 `actualOnly` 병기, 탐색 시간 실측 기록 | Sonnet high / Opus high |
+| M4 | 탐색, walk-forward, 내비게이션, 태블릿 레이아웃, 홈 화면 앱. **M4a(엔진과 무관한 절반: 내비게이션, 반응형, 홈 화면 앱, 레이아웃 지적)는 구현·병합했다. 탐색·walk-forward(M4b)는 M2가 끝나 시작할 수 있다** | 지정 폭에서 가로 넘침 0, 신뢰도와 `actualOnly` 병기, 탐색 시간 실측 기록 | Sonnet high / Opus high |
 | M5 | 소유자 실행: 토스 신청·허용 IP·읽기 호출, Tailscale Serve, iPhone 패스키·푸시 실측 | 잔고 조회 성공, 폰에서 패스키 등록·인증과 푸시 수신 확인, 미확인 항목의 답 기록 | Sonnet medium / Opus high |
 | M6 | `pbl-core`, `pbl-toss`와 가짜 서버, `pbl-gateway`(읽기 전용), 장부, 알림, 섀도, 홈·리밸런스·기록 화면 | 섀도 2주 오류 0, 폰에서 앱 전체 확인, 앱에서 계획대로 수동 실행 2건 대사 일치 | Sonnet high / Opus high + Fable high |
 | M7 | 폰 승인과 자동 주문 | 장애 주입 전부 통과, 패스키 없는 승인 거부, 소유자 실행 소액 파일럿 대사 차이 0, `/security-review` 통과 | 설계 Opus xhigh, 구현 Sonnet high / Opus high + Fable high |
@@ -185,7 +185,7 @@ v1에서 뺀 것: 주문 정정, 소수·금액 주문, 세금 로트별 대사.
 
 - **AGENTS.md(M0 완료):** 실주문, 키, 무장, 대리 로그인을 에이전트가 하지 않는 일로 추가. 계좌·장부 데이터의 커밋과 외부 전송을 승인 항목에 추가. 소유자 tailnet 기기로의 전달은 외부 전송으로 보지 않는다고 명시. 게이트에 cargo 추가.
 - **CONTRACT.md(코드보다 먼저):** §1 `crates/`, 엔진 위치, E2E 경로는 M0에서 고쳤다. §4 밴드·납입·세금은 M3이나 M6 중 먼저 시작하는 쪽의 코드보다 먼저 고친다(`pbl-core`를 공유한다). 신규 §8 계획·승인·주문 상태·대사는 M6 코드보다 먼저 쓰며, M6 시작 때 Opus로 설계한다.
-- **CI:** 무비밀 유지. `rust-toolchain.toml`, cargo test·clippy·deny, 비밀 스캔은 M0에서 넣었다. 합성 픽스처 Playwright는 첫 스펙이 생기는 M2에서 넣는다.
+- **CI:** 무비밀 유지. `rust-toolchain.toml`, cargo test·clippy·deny, 비밀 스캔은 M0에서 넣었다. 합성 픽스처 Playwright는 M2에서 넣었다(34건). wasm 빌드 단계도 M2에서 넣었다.
 - **주문 기능 빌드 금지:** 지금은 CI 주석뿐이다. 크레이트 하나가 기능을 켜면 feature unification으로 `--workspace` 빌드에 함께 들어가므로, 주문 코드가 처음 생길 때 워크스페이스 분리나 `cargo tree -e features` 검사로 강제한다.
 - **WASM:** `wasm-bindgen` CLI를 직접 쓰고 단일 스레드 Worker로 시작한다. `wasm-pack`은 유지 상태가 불확실하고, `wasm-bindgen-rayon`은 nightly와 COOP/COEP가 필요하다.
 
