@@ -958,7 +958,8 @@ def test_case_matrix_covers_what_was_asked_and_matches_the_file():
     cases = ve.build_cases()
     ids = [case["id"] for case in cases]
     assert len(ids) == len(set(ids)) and len(ids) >= 45
-    assert all(abs(sum(case["portfolio"]["weights"].values()) - 100) < 1e-9 for case in cases)
+    refused_weights = {"weights_do_not_sum", "weights_negative", "weights_all_zero", "weights_negative_and_unknown_asset", "options_beat_weights"}
+    assert all(abs(sum(case["portfolio"]["weights"].values()) - 100) < 1e-9 for case in cases if case["id"] not in refused_weights)
     used_weights = [case["portfolio"]["weights"] for case in cases]
     assert all(preset in used_weights for preset in ve.PRESETS.values())
     rules = [json.dumps(case["options"]["rebalance"], sort_keys=True) for case in cases]
@@ -1088,3 +1089,92 @@ def test_run_cases_reports_a_ledger_mismatch_as_its_own_status(monkeypatch):
     data = dataset(LEDGER_DATES, {"A": [0.10, -0.05, 0.08, -0.02], "B": [-0.02, 0.06, 0.01, 0.03]})
     case = {"id": "c", "portfolio": portfolio(A=60, B=40), "options": options(LEDGER_DATES[0], LEDGER_DATES[-1], rebalance=MONTHLY, feeBps=100, taxRatePct=22)}
     assert ve.run_cases(data, [case])["c"]["status"] == "ledger_mismatch"
+
+
+# ---- the audit's sensitivity, its exit code, and the failure classes against the engine's own list
+
+
+def _module_with(old, new):
+    """The calculator with one line of its loop changed, to see which check notices."""
+    import types
+    source = ve.__file__ and open(ve.__file__, encoding="utf-8").read()
+    assert source.count(old) == 1, old
+    module = types.ModuleType("verify_engine_mutant")
+    module.__file__ = ve.__file__
+    exec(compile(source.replace(old, new), ve.__file__, "exec"), module.__dict__)
+    return module
+
+
+def _ledger_run_in(module, **overrides):
+    data = dataset(LEDGER_DATES, {"A": [0.10, -0.05, 0.08, -0.02], "B": [-0.02, 0.06, 0.01, 0.03]},
+                   cpi={"months": ["2020-01", "2020-02", "2020-03"], "values": [100.0, 110.0, 121.0]})
+    settings = {"rebalance": MONTHLY, "feeBps": 100, "slippageBps": 20, "taxRatePct": 22, "monthlyContributionUsd": 30}
+    return module.run_backtest(data, portfolio(A=60, B=40), options(LEDGER_DATES[0], LEDGER_DATES[-1], **{**settings, **overrides}))
+
+
+def test_return_check_fires_when_the_loop_charges_cost_on_the_wrong_base():
+    # The loop divides the day's cost by the previous value instead of the money it came out of (contract 9). Value
+    # conservation still holds, so only the return from the equity path can see it.
+    mutant = _module_with("drag = (1 + market) * day_cost / (value_before_flow + contribution) if day_cost > 0 else 0.0",
+                          "drag = (1 + market) * day_cost / value_before if day_cost > 0 else 0.0")
+    with pytest.raises(mutant.LedgerMismatch, match="daily return"):
+        _ledger_run_in(mutant)
+
+
+def test_final_identity_fires_when_the_totals_drift_in_real_terms():
+    # The invested total forgets to deflate a contribution; every day's books still balance.
+    mutant = _module_with("invested += contribution * d_now", "invested += contribution")
+    with pytest.raises(mutant.LedgerMismatch, match="final value"):
+        _ledger_run_in(mutant, real=True)
+    assert _ledger_run_in(ve, real=True)["status"] == "ok"
+
+
+def test_the_checks_reject_nan_instead_of_passing_it():
+    mutant = _module_with("holdings[k] += weights[k] * net", "holdings[k] += weights[k] * net * float('nan')")
+    with pytest.raises(mutant.LedgerMismatch):
+        _ledger_run_in(mutant)
+
+
+def test_command_line_run_fails_on_a_ledger_mismatch(monkeypatch, tmp_path, capsys):
+    real = ve.solve_rebalance
+    monkeypatch.setattr(ve, "solve_rebalance", lambda *a: (lambda r: (r[0], r[1] * 0.5, r[2]))(real(*a)))
+    data = dataset(LEDGER_DATES, {"A": [0.10, -0.05, 0.08, -0.02], "B": [-0.02, 0.06, 0.01, 0.03]})
+    case = {"id": "c", "portfolio": portfolio(A=60, B=40), "options": options(LEDGER_DATES[0], LEDGER_DATES[-1], rebalance=MONTHLY, feeBps=100, taxRatePct=22)}
+    (tmp_path / "data.json").write_text(json.dumps(data))
+    (tmp_path / "cases.json").write_text(json.dumps({"cases": [case]}))
+    code = ve.main(["--dataset", str(tmp_path / "data.json"), "--cases", str(tmp_path / "cases.json"), "--output", str(tmp_path / "out.json")])
+    assert code == 1
+    assert "LEDGER MISMATCH" in capsys.readouterr().out
+
+
+def test_failure_classes_are_the_engines_own_list():
+    import re
+    types_ts = (ve.ROOT / "src" / "engine" / "types.ts").read_text(encoding="utf-8")
+    block = re.search(r"export type FailureReason =((?:\s*\|\s*'[a-z_]+')+)", types_ts)
+    assert block, "FailureReason not found in types.ts"
+    assert set(re.findall(r"'([a-z_]+)'", block.group(1))) == set(ve.FAILURE_CODES)
+
+
+@pytest.mark.parametrize(
+    "weights, overrides, code",
+    [
+        ({"A": 90}, {}, "invalid_weights"),
+        ({"A": 110, "B": -10}, {}, "invalid_weights"),
+        ({"A": 0}, {}, "invalid_weights"),
+        ({"X": 100}, {}, "unknown_asset"),
+        ({"X": 110, "A": -10}, {}, "invalid_weights"),  # a bad weight is found before an unknown asset
+        ({"A": 90}, {"initialUsd": -1}, "invalid_options"),  # options come before weights
+        ({"A": 100}, {"feeBps": -50}, "invalid_options"),
+        ({"A": 100}, {"feeBps": 5000, "taxRatePct": 50}, "invalid_options"),
+        ({"A": 100}, {"dataMode": "bogus"}, "invalid_options"),
+        ({"A": 100}, {"fxMode": "bogus"}, "invalid_options"),
+        ({"A": 100}, {"rebalance": {"kind": "calendar", "period": "weekly"}}, "invalid_rule"),
+        ({"A": 100}, {"rebalance": {"kind": "interval", "months": 1.5}}, "invalid_rule"),
+        ({"A": 100}, {"rebalance": {"kind": "band", "bandPct": 3, "policy": "half"}}, "invalid_rule"),
+        ({"A": 100}, {"rebalance": {"kind": "weekly"}}, "invalid_rule"),
+    ],
+)
+def test_request_faults_are_classed_and_ordered_like_the_engine(weights, overrides, code):
+    data = dataset(["2020-01-02", "2020-01-03", "2020-01-06"], {"A": [0.01, 0.01], "B": [0.0, 0.0]})
+    result = run(data, weights, **overrides)
+    assert (result["status"], result["code"]) == ("failure", code)

@@ -99,6 +99,51 @@ def resolve_window(dataset: dict, assets: list[str], options: dict) -> tuple[int
     return first, last
 
 
+def options_error(options: dict) -> str | None:
+    """The option checks the engine makes before it looks at the portfolio (CONTRACT section 4), in the engine's order,
+    so a request with two faults reports the same class on both sides."""
+    if not is_calendar_date(options.get("start")) or not is_calendar_date(options.get("end")):
+        return "impossible date"
+    if options["start"] > options["end"]:
+        return "start is after end"
+
+    def non_negative(key: str) -> bool:
+        return is_number(options.get(key)) and options[key] >= 0
+
+    if not non_negative("initialUsd") or not non_negative("monthlyContributionUsd"):
+        return "negative or non-numeric amount"
+    if options["initialUsd"] == 0 and options["monthlyContributionUsd"] == 0:
+        return "nothing invested"
+    if not non_negative("feeBps") or not non_negative("slippageBps") or not non_negative("taxRatePct"):
+        return "cost or tax is negative or non-numeric"
+    if (options["feeBps"] + options["slippageBps"]) / 10000 + options["taxRatePct"] / 100 >= 1:
+        return "cost rate and tax rate reach 100%"
+    if options.get("dataMode") not in ("extended", "actualOnly"):
+        return f"unknown data mode {options.get('dataMode')!r}"
+    if options.get("fxMode") not in ("none", "fxApplied"):
+        return f"unknown fx mode {options.get('fxMode')!r}"
+    return None
+
+
+def rule_error(rule: Any) -> str | None:
+    if not isinstance(rule, dict):
+        return "no rebalance rule"
+    kind = rule.get("kind")
+    if kind == "none":
+        return None
+    if kind == "calendar":
+        return None if rule.get("period") in ("monthly", "quarterly", "semiannual", "annual") else f"unknown period {rule.get('period')!r}"
+    if kind == "interval":
+        months = rule.get("months")
+        whole = is_number(months) and float(months).is_integer()
+        return None if whole and months >= 1 else f"interval months must be a whole number of at least 1, got {months!r}"
+    if kind in ("band", "composite"):
+        if not is_number(rule.get("bandPct")) or rule["bandPct"] < 0:
+            return f"band width must be a non-negative number, got {rule.get('bandPct')!r}"
+        return None if rule.get("policy") in ("full", "partial") else f"unknown band policy {rule.get('policy')!r}"
+    return f"unknown rebalance kind {kind!r}"
+
+
 def actual_history_error(dataset: dict, assets: list[str], options: dict) -> str | None:
     """actualOnly needs every asset to have a real return inside the window: `actualFrom` is set and the session after
     it is not past the end date (CONTRACT section 4, 'actualOnly')."""
@@ -454,16 +499,24 @@ FAILURE_CODES = (
 
 
 class LedgerMismatch(Exception):
-    """The daily loop disagrees with its own books. Raised instead of reporting numbers that cannot all be right.
+    """The daily loop is inconsistent with its own books. Raised instead of reporting numbers that cannot all be right.
 
-    Two checks, each built from different quantities than the loop's running totals, so a shared misreading of the
-    contract cannot hide in both:
+    This audits the loop's internal consistency; it does not re-derive the contract. Three checks:
     1. Value conservation. Close = previous close, revalued position by position from the previous close's snapshot,
-       plus the contribution, minus every cost and tax paid that day. A trade only moves value, so a rebalance that
-       loses or invents money, or a cost reported differently from what left the holdings, breaks it.
-    2. Return from the equity path. 1+R = (V/V_prev)·Close/(V+F) with V = Close − F + K, using only the closing
-       values, the contribution F and the cost K. It must equal the return the loop accumulated from market P&L.
-    The contract's final identity (section 4, 해석 확정 1) closes the run in `run_backtest`.
+       plus the contribution, minus every cost and tax paid that day. A rebalance that loses or invents money, or a
+       cost taken from the holdings but recorded differently, breaks it. The revaluation formula is the loop's own,
+       so a shared misreading of how a return or an exchange rate compounds passes.
+    2. Return from the equity path. 1+R = (V/V_prev)·Close/(V+F) with V = Close − F + K, from closing values, the
+       contribution F and the cost K alone. After check 1 this is an algebraic restatement of contract 9, so it
+       catches a loop that implements the day's return differently (for example dividing K by V_prev), not a wrong
+       formula.
+    3. The final identity of contract section 4 (해석 확정 1): the running totals of invested, cost, tax and
+       contributions must add up to the final value, which catches accumulation drift, including the real-terms
+       deflation.
+    Not seen by any of them: the tax basis (any basis passes if the tax is deducted and recorded alike), the notional a
+    cost is charged on, whether a trade lands on the target weights, the dates of contributions and rebalances, the
+    distribution formula, the opening purchase, the excess return and T-bill handling, and anything both
+    implementations read the same wrong way. Those are for the golden vectors and the invariants.
     """
 
 
@@ -481,28 +534,30 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
         error = dataset_error(dataset)
         if error:
             return failure(f"invalid dataset: {error}", "invalid_dataset")
-    if not is_calendar_date(options["start"]) or not is_calendar_date(options["end"]):
-        return failure("impossible date", "invalid_options")
-    if options["start"] > options["end"]:
-        return failure("start is after end", "invalid_options")
+    error = options_error(options)
+    if error:
+        return failure(error, "invalid_options")
     dates: list[str] = dataset["dates"]
-    weight_map = {asset: float(weight) for asset, weight in portfolio["weights"].items() if float(weight) != 0}
+    weight_map: dict[str, float] = {}
+    for asset, weight in portfolio["weights"].items():
+        if not is_number(weight) or weight < 0:
+            return failure(f"{asset} weight {weight!r} is not a non-negative number", "invalid_weights")
+        if weight > 0:
+            weight_map[asset] = float(weight)
     if not weight_map:
         return failure("empty portfolio", "invalid_weights")
+    if abs(sum(weight_map.values()) - 100) > 1e-9:
+        return failure("weights do not sum to 100", "invalid_weights")
     unknown = [asset for asset in weight_map if asset not in dataset["assets"]]
     if unknown:
         return failure(f"unknown assets {unknown}", "unknown_asset")
-    if any(weight < 0 for weight in weight_map.values()):
-        return failure("negative weight", "invalid_weights")
-    if abs(sum(weight_map.values()) - 100) > 1e-9:
-        return failure("weights do not sum to 100", "invalid_weights")
+    # READING: Portfolio.rebalance, when present, overrides BacktestOptions.rebalance.
+    rule = portfolio.get("rebalance") or options["rebalance"]
+    error = rule_error(rule)
+    if error:
+        return failure(error, "invalid_rule")
     assets = list(weight_map)
     weights = [weight_map[asset] / 100 for asset in assets]
-
-    if options["initialUsd"] < 0 or options["monthlyContributionUsd"] < 0:
-        return failure("negative amount", "invalid_options")
-    if options["initialUsd"] == 0 and options["monthlyContributionUsd"] == 0:
-        return failure("nothing invested", "invalid_options")
 
     missing_actual = actual_history_error(dataset, assets, options)
     if missing_actual:
@@ -526,10 +581,6 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
     if use_fx and any(fx[i] is None for i in range(first, last + 1)):
         return failure("null exchange rate in window", "null_gap")
 
-    # READING: Portfolio.rebalance, when present, overrides BacktestOptions.rebalance.
-    rule = portfolio.get("rebalance") or options["rebalance"]
-    if rule["kind"] == "interval" and int(rule["months"]) < 1:
-        return failure("interval months must be at least 1", "invalid_rule")
     anchor_month = month_number(dates[first])
 
     # With no initial capital there is no return until money arrives, and the first contribution is the opening
@@ -701,7 +752,7 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
         ) + prev_cash * (fx_ratio - 1)
         expected_close = revalued + contribution - day_cost
         scale = max(1.0, abs(prev_total), abs(close), contribution)
-        if abs(close - expected_close) > LEDGER_TOLERANCE * scale:
+        if not abs(close - expected_close) <= LEDGER_TOLERANCE * scale:
             raise LedgerMismatch(f"{dates[i]}: closing equity {close!r}, books say {expected_close!r}")
         if i > funded:
             market = market_pnl / value_before
@@ -711,15 +762,17 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
             before_flow = close - contribution + day_cost
             from_path = (before_flow / prev_total) * (close / (before_flow + contribution)) - 1
             # V is the small difference of big numbers when the flow dwarfs the portfolio, so allow for the digits
-            # that subtraction loses (about 1e-15 of the magnitudes per unit of V).
+            # that subtraction loses (about 1e-15 of the magnitudes per unit of V). When V is below about 1e-6 of
+            # the flow the allowance outgrows the tolerance and this check says nothing for that day; the first check
+            # and the final identity still hold.
             lost_digits = 1e-15 * (abs(close) + contribution + day_cost) / abs(before_flow) if before_flow else math.inf
-            if abs(from_path - nominal_returns[-1]) > LEDGER_TOLERANCE + lost_digits:
+            if not abs(from_path - nominal_returns[-1]) <= LEDGER_TOLERANCE + lost_digits:
                 raise LedgerMismatch(f"{dates[i]}: daily return {nominal_returns[-1]!r}, equity path says {from_path!r}")
         value_before = sum(holdings) + cash
 
     final_value = value_before * deflator(last)
     identity = invested - total_cost - total_tax + sum(pnl) + cash_pnl
-    if abs(final_value - identity) > LEDGER_TOLERANCE * max(1.0, abs(invested), abs(final_value)):
+    if not abs(final_value - identity) <= LEDGER_TOLERANCE * max(1.0, abs(invested), abs(final_value)):
         raise LedgerMismatch(f"final value {final_value!r}, invested - cost - tax + contributions says {identity!r}")
 
     # fxApplied is in the ledger already. Real terms deflate both sides of the excess return, so inflation does not
@@ -1088,6 +1141,31 @@ def build_cases() -> list[dict]:
     add("dataset_segment_stops_early", "spy", "s2015", mutations=edit("assets", "SPY", "segments", 0, "end", value="2005-01-03"))
     add("dataset_segment_unknown_level", "spy", "s2015", mutations=edit("assets", "SPY", "segments", 0, "level", value="GUESS"))
 
+    # The other failure classes, one request per class, and requests with two faults to pin the order the checks run in
+    # (dataset, options, weights, rule, window, then the data inside it).
+    add("weights_do_not_sum", "spy", weights={"SPY": 90})
+    add("weights_negative", "spy", weights={"SPY": 110, "QQQ": -10})
+    add("weights_all_zero", "spy", weights={"SPY": 0})
+    add("weights_unknown_asset", "spy", weights={"NOPE": 100})
+    add("weights_negative_and_unknown_asset", "spy", weights={"NOPE": 110, "SPY": -10})
+    add("options_beat_weights", "spy", weights={"SPY": 90}, initialUsd=-1)
+    add("options_negative_fee", "spy", feeBps=-50)
+    add("options_costs_reach_100_percent", "spy", feeBps=5000, taxRatePct=50)
+    add("options_unknown_data_mode", "spy", dataMode="bogus")
+    add("options_unknown_fx_mode", "spy", fxMode="bogus")
+    add("rule_unknown_period", "spy", rule={"kind": "calendar", "period": "weekly"})
+    add("rule_interval_zero", "spy", rule={"kind": "interval", "months": 0})
+    add("rule_interval_fractional", "spy", rule={"kind": "interval", "months": 1.5})
+    add("rule_band_negative_width", "spy", rule={"kind": "band", "bandPct": -1, "policy": "full"})
+    add("rule_band_unknown_policy", "spy", rule={"kind": "composite", "bandPct": 5, "policy": "half"})
+    add("rule_unknown_kind", "spy", rule={"kind": "weekly"})
+    add("rule_beats_a_null_return", "spy", "s2015", rule={"kind": "interval", "months": 0}, mutations=edit("assets", "SPY", "returns", 5000, value=None))
+    add("options_beat_rule_on_an_inverted_window", "spy", ("2021-01-04", "2020-01-02"), rule={"kind": "interval", "months": 0})
+    add("null_gap_in_an_asset", "spy", "s2015", mutations=edit("assets", "SPY", "returns", 5000, value=None))
+    add("null_gap_in_the_exchange_rate", "spy", "s2015", fxMode="fxApplied", mutations=edit("fx", "usdkrw", 5000, value=None))
+    add("cpi_starts_after_the_window", "spy", "full", real=True,
+        mutations=edit("cpi", "months", 0, delete=True) * 12 + edit("cpi", "values", 0, delete=True) * 12)
+
     # A −100% day. One asset of two survives it; a portfolio left with nothing has no later return to report.
     wipe_spy = edit("assets", "SPY", "returns", 5000, value=-1)
     add("wipeout_one_asset_of_two", "spy", "s2008", weights=two, mutations=wipe_spy)
@@ -1250,8 +1328,15 @@ def main(argv: list[str] | None = None) -> int:
     cases = json.loads(args.cases.read_text(encoding="utf-8"))["cases"]
     results = run_cases(dataset, cases)
     write_json_atomic(args.output, {"results": results})
-    failed = [case_id for case_id, result in results.items() if result["status"] != "ok"]
-    print(f"wrote {len(results)} results to {args.output}; failures: {failed}")
+    refused = [case_id for case_id, result in results.items() if result["status"] == "failure"]
+    broken = [case_id for case_id, result in results.items() if result["status"] not in ("ok", "failure")]
+    print(f"wrote {len(results)} results to {args.output}; failures: {refused}")
+    if broken:
+        # The calculator disagrees with its own books. Say so apart from the expected refusals and stop the gate here.
+        print(f"LEDGER MISMATCH in {len(broken)} case(s): {broken}")
+        for case_id in broken:
+            print(f"  {case_id}: {results[case_id]['reason']}")
+        return 1
     return 0
 
 
