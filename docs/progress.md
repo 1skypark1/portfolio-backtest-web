@@ -16,7 +16,7 @@
 
 다음 구현은 **M2**(`pbl-engine`을 계약에서 새로 작성, `pbl-wasm`과 Worker로 UI 교체, TS 엔진 제거)이고 새 세션에서, 원본 체크아웃에서 시작한다. 완료 조건은 대조 276건과 M1 벡터(골든·불변식)의 차이 0, `check:data` 통과, 입력 지연 실측, 기존 완료 흐름 E2E다. 구현 Sonnet high, 검토 Fable high. M4a의 `src/state/useBacktest.ts`와 `hold.ts`가 M2가 바꿀 호출 경계 옆이라 충돌할 수 있다.
 
-소유자가 할 일: [M5 runbook](m5/runbook.md)대로 토스 신청·허용 IP·읽기 호출, Tailscale Serve, iPhone 패스키·푸시 실측(키와 토큰은 채팅·저장소에 붙이지 않는다). M6 시작 전 [설계 결정 D1~D12](m6/contract-8-draft.md), M3 전 세금 처리 확인, 기본 테마 결정(지금은 시스템 설정). 자세한 상황은 [야간 보고서](overnight-report.md).
+소유자가 할 일: [M5 runbook](m5/runbook.md)대로 토스 신청·허용 IP·읽기 호출, Tailscale Serve, iPhone 패스키·푸시 실측(키와 토큰은 채팅·저장소에 붙이지 않는다). M6 설계 결정 D1~D12, M4a 팔레트·슬라이더·점선·기본 테마, 세금 처리 방향은 소유자 위임으로 [결정 기록](decisions.md)에 확정했다(2026-11-05). 자세한 상황은 [야간 보고서](overnight-report.md).
 
 전면 재작성은 하지 않는다. 계약은 [CONTRACT.md](CONTRACT.md)를 따른다.
 
