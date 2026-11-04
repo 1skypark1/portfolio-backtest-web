@@ -1,0 +1,76 @@
+{
+  "id": "start_purchase_cost",
+  "description": "시작일 매수 비용(해석 확정 2): 순매수액 = 초기금/(1+c), 비용은 거래 횟수에 안 들어가고 TWR 지수 시작값 1/(1+c)에 들어간다. 일간수익률·변동성에는 비용이 없다.",
+  "tags": ["cost", "twr"],
+  "derivation": [
+    "시작일 매수 비용만 격리(해석 확정 2). 비용 비율 c = (10+5)/10000 = 0.0015, 초기금 1001.5 = 1000·1.0015이므로 순매수액은 정확히 1000이다. 리밸런싱 없음, 세금 0.",
+    "시작일 매수: 순매수 N = 1001.5/1.0015 = 1000, 비용 = 1001.5 − 1000 = 1.5. A = B = 500. value[0] = 1000, twr[0] = 1/1.0015 = ≈0.9985022466. 거래 횟수에는 세지 않는다(tradeCount = 0). totalCost = 1.5, invested = 1001.5(투자자가 낸 돈).",
+    "01-31: A +10%: 550, B 500 → V = 1050. 일간수익률은 시장 수익률만이다: 1050/1000 − 1 = 0.05(매수 비용이 들어가지 않는다). twr = twr[0]·1.05 = ≈1.048427359.",
+    "02-01: A −10%: 495 → V = 995. 일간수익률 995/1050 − 1 = ≈-0.05238095238. twrEnd = 995/1001.5 = ≈0.9935097354 = finalValue/initialUsd.",
+    "MDD: 고점은 01-31 지수 1050/1001.5, 저점은 02-01의 995/1001.5. MDD = 995/1050 − 1 = ≈-0.05238095238. 고점이 매수 직후 지수(twr[0])가 아니라 01-31이다. 회복 없음(null).",
+    "CAGR = twrEnd^(365.25/2) − 1 = ≈-0.6955193384. 변동성 = std(0.05, ≈-0.05238095238)·√252 = ≈1.14922334: 비용이 일간수익률에 들어가지 않으므로 변동성에도 없다.",
+    "MWR: 현금흐름 −1001.5(01-30), +995(02-01). (995/1001.5)^(365/2) − 1 = ≈-0.6952714124.",
+    "기간 수익률의 첫 기간 기준도 매수 후 지수다: 2023-01 = 1050/1000 − 1 = 0.05, 2023-02 = 995/1050 − 1. 두 값의 곱 = twrEnd·(1+c) = 0.995."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-30", "2023-01-31", "2023-02-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.1, -0.1],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-30", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-30"
+      },
+      "B": {
+        "returns": [null, 0.0, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-30", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-01-30"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {"id": "p", "name": "p", "weights": {"A": 50, "B": 50}},
+  "options": {
+    "start": "2023-01-30",
+    "end": "2023-02-01",
+    "dataMode": "extended",
+    "initialUsd": 1001.5,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "none"},
+    "reinvestDistributions": true,
+    "feeBps": 10,
+    "slippageBps": 5,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+  },
+  "expected": {
+    "status": "ok",
+    "value": [1000.0, 1050.0, 995.0],
+    "twr": [0.9985022466300549, 1.0484273589615576, 0.9935097353969047],
+    "dailyReturns": [0.0, 0.05, -0.05238095238095238],
+    "tradeCount": 0,
+    "rebalances": [],
+    "totalCost": 1.5,
+    "totalTax": 0,
+    "invested": 1001.5,
+    "finalValue": 995,
+    "metrics": {
+      "twrEnd": 0.9935097353969047,
+      "cagr": -0.6955193384214056,
+      "volatility": 1.1492233402234249,
+      "mdd": -0.05238095238095238,
+      "mddPeakDate": "2023-01-31",
+      "mddTroughDate": "2023-02-01",
+      "mddRecoveryDate": null,
+      "mddRecoveryDays": null,
+      "mwr": -0.6952714124326841
+    },
+    "monthlyReturns": [{"period": "2023-01", "return": 0.05}, {"period": "2023-02", "return": -0.05238095238095238}]
+  }
+}

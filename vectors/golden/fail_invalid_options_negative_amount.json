@@ -1,0 +1,38 @@
+{
+  "id": "fail_invalid_options_negative_amount",
+  "description": "음수 금액은 invalid_options.",
+  "tags": ["options", "failure"],
+  "derivation": ["initialUsd = −100은 음수 금액이므로 invalid_options."],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-02-01", "2023-02-02", "2023-02-03"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.01, 0.01],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-02-03", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-02-01"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-02"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {"id": "p", "name": "p", "weights": {"A": 100}},
+  "options": {
+    "start": "2023-02-01",
+    "end": "2023-02-03",
+    "dataMode": "extended",
+    "initialUsd": -100,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "none"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+  },
+  "expected": {"status": "failure", "reason": "invalid_options"}
+}

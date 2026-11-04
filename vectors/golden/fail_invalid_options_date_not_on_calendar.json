@@ -1,0 +1,38 @@
+{
+  "id": "fail_invalid_options_date_not_on_calendar",
+  "description": "달력에 없는 날(2023-02-30)은 invalid_options.",
+  "tags": ["options", "failure"],
+  "derivation": ["시작일 2023-02-30은 존재하지 않는 날짜다. 휴장일(다음 거래일로 조정)과 구분되어 invalid_options로 실패한다(§4 계산 규칙)."],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-02-01", "2023-02-02", "2023-02-03"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.01, 0.01],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-02-03", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-02-01"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-02"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {"id": "p", "name": "p", "weights": {"A": 100}},
+  "options": {
+    "start": "2023-02-30",
+    "end": "2023-02-03",
+    "dataMode": "extended",
+    "initialUsd": 100,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "none"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+  },
+  "expected": {"status": "failure", "reason": "invalid_options"}
+}

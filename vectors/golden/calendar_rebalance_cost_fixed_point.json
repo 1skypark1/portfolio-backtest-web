@@ -1,0 +1,82 @@
+{
+  "id": "calendar_rebalance_cost_fixed_point",
+  "description": "월간 달력 리밸런싱 + 수수료·슬리피지. 3자산(A 매도, B 매수, C 매도)의 방정식 V′ = V − c·Σ|w_iV′ − h_i| 를 닫힌 형태로 푼 값과 체결·비용·사후 비중.",
+  "tags": ["cost", "rebalance-calendar"],
+  "derivation": [
+    "달력 리밸런싱(월간)에 수수료+슬리피지. c = (8+12)/10000 = 0.002. 목표 A 50 / B 30 / C 20. 방정식 V′ = V − c·Σ|w_i·V′ − h_i| 를 정확히 푼다. 세금 0.",
+    "시작일 매수: 순매수 = 1002/1.002 = 1000 → A 500, B 300, C 200, 비용 2.",
+    "01-31(1월의 마지막 거래일, 데이터의 마지막 날이 아니다): A 500·1.2 = 600, B 300·0.9 = 270, C 200·1.3 = 260 → V = 1130. 같은 날 리밸런싱을 실행한다.",
+    "방향: V′ ≈ 1130이면 목표가 A 565, B 339, C 226이므로 A 매도, B 매수, C 매도. 따라서 Σ|w_i·V′ − h_i| = (600 − 0.5V′) + (0.3V′ − 270) + (260 − 0.2V′) = 590 − 0.4V′.",
+    "V′ = 1130 − 0.002·(590 − 0.4V′) → V′·(1 − 0.0008) = 1130 − 1.18 = 1128.82 → V′ = 1128.82/0.9992 = ≈1129.723779. 방향 가정 확인: 목표 A ≈564.8618895 < 600, B ≈338.9171337 > 270, C ≈225.9447558 < 260 ✓.",
+    "체결(w_i·V′ − h_i): A ≈-35.13811049, B ≈68.91713371, C ≈-34.0552442. 합 |·| = ≈138.1104884, 리밸런싱 비용 = 0.002·≈138.1104884 = ≈0.2762209768 = 1130 − V′ (세금 0이므로).",
+    "사후 비중은 정확히 목표 0.5 / 0.3 / 0.2(비용을 낸 뒤 놓인다). totalCost = 2 + ≈0.2762209768 = ≈2.276220977. 02-01 수익률 0이므로 finalValue = V′. tradeCount = 1(시작일 매수는 세지 않는다)."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-30", "2023-01-31", "2023-02-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.2, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-30", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-30"
+      },
+      "B": {
+        "returns": [null, -0.1, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-30", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-01-30"
+      },
+      "C": {
+        "returns": [null, 0.3, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-30", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:C", "sourceLabel": "C"}],
+        "actualFrom": "2023-01-30"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {"id": "p", "name": "p", "weights": {"A": 50, "B": 30, "C": 20}},
+  "options": {
+    "start": "2023-01-30",
+    "end": "2023-02-01",
+    "dataMode": "extended",
+    "initialUsd": 1002,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "calendar", "period": "monthly"},
+    "reinvestDistributions": true,
+    "feeBps": 8,
+    "slippageBps": 12,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+  },
+  "expected": {
+    "status": "ok",
+    "tradeCount": 1,
+    "totalCost": 2.276220976781425,
+    "totalTax": 0,
+    "invested": 1002,
+    "finalValue": 1129.7237790232186,
+    "rebalances": [
+      {
+        "date": "2023-01-31",
+        "dateIndex": 1,
+        "trigger": "calendar",
+        "decisionDate": null,
+        "preWeights": [0.5309734513274337, 0.23893805309734514, 0.23008849557522124],
+        "postWeights": [0.5, 0.3, 0.2],
+        "trades": [-35.138110488390716, 68.91713370696557, -34.05524419535629],
+        "turnover": 138.11048839071256,
+        "cost": 0.27622097678142515,
+        "tax": 0,
+        "preValue": 1130,
+        "postValue": 1129.7237790232186
+      }
+    ],
+    "value": [1000.0, 1129.7237790232186, 1129.7237790232186]
+  }
+}

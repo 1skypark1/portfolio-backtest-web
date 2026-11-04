@@ -1,0 +1,79 @@
+{
+  "id": "band_partial_proportional_remainder",
+  "description": "밴드(partial): 판정일(t)에 이탈 목록을 정하고 실행일(t+1) 비중으로 금액을 계산한다. 이탈 자산만 목표로, 나머지는 평가액 비례로 흡수한다.",
+  "tags": ["rebalance-band"],
+  "derivation": [
+    "밴드(partial): 이탈한 자산만 목표로 맞추고 차액은 이탈하지 않은 자산에 그 평가액 비례로 나눈다. bandPct = 5, A 40 / B 30 / C 30, 초기금 1000, 비용 0.",
+    "02-01: 400 / 300 / 300.",
+    "02-02: A +25% → 500 / 300 / 300, V = 1100. 비중 ≈0.4545454545 / ≈0.2727272727 / ≈0.2727272727. A의 이탈 = 0.4545 − 0.4 = 5.45%p > 5%p, B·C는 2.73%p로 밴드 안. 이탈 자산 = {A}를 02-02에서 정한다.",
+    "02-03: B +10% → 500 / 330 / 300, V = 1130. 실행일 비중으로 계산한다: A는 목표 0.4·1130 = 452(실행일에는 이탈 4.2%p여도 판정일의 이탈 목록 {A}를 쓴다). 나머지 1130 − 452 = 678을 B·C의 평가액 330 : 300에 비례해 나눈다: B = 678·330/630 = ≈355.1428571, C = 678·300/630 = ≈322.8571429.",
+    "체결: A −48, B +≈25.14285714, C +≈22.85714286. 사후 비중 0.4 / ≈0.3142857143 / ≈0.2857142857(full이면 0.4 / 0.3 / 0.3이어서 구분된다).",
+    "02-06: 수익률 0, 새 이탈 없음(B 1.43%p, C 1.43%p). tradeCount = 1."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-02-01", "2023-02-02", "2023-02-03", "2023-02-06"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.25, 0.0, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-02-06", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-02-01"
+      },
+      "B": {
+        "returns": [null, 0.0, 0.1, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-02-06", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-02-01"
+      },
+      "C": {
+        "returns": [null, 0.0, 0.0, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-02-06", "level": "ACTUAL_ETF", "sourceId": "golden:C", "sourceLabel": "C"}],
+        "actualFrom": "2023-02-01"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-02"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {"id": "p", "name": "p", "weights": {"A": 40, "B": 30, "C": 30}},
+  "options": {
+    "start": "2023-02-01",
+    "end": "2023-02-06",
+    "dataMode": "extended",
+    "initialUsd": 1000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "band", "bandPct": 5, "policy": "partial"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+  },
+  "expected": {
+    "status": "ok",
+    "tradeCount": 1,
+    "totalCost": 0,
+    "totalTax": 0,
+    "finalValue": 1130.0,
+    "rebalances": [
+      {
+        "date": "2023-02-03",
+        "dateIndex": 2,
+        "preWeights": [0.4424778761061947, 0.2920353982300885, 0.26548672566371684],
+        "postWeights": [0.4, 0.3142857142857143, 0.2857142857142857],
+        "trades": [-48.0, 25.142857142857142, 22.857142857142858],
+        "turnover": 96.0,
+        "cost": 0.0,
+        "tax": 0.0,
+        "preValue": 1130.0,
+        "postValue": 1130.0,
+        "trigger": "band",
+        "decisionDate": "2023-02-02"
+      }
+    ]
+  }
+}

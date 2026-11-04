@@ -1,0 +1,58 @@
+{
+  "id": "contribution_cost_daily_return",
+  "description": "월 납입의 비용: 순매수 = F/(1+c), 비용은 납입까지 포함한 금액 기준으로 그날 수익률에서 빠진다(해석 확정 9). 항등식과 invested.",
+  "tags": ["contribution", "cost", "twr"],
+  "derivation": [
+    "납입 비용과 일간수익률(해석 확정 9). 비용 c = 1%, 초기금 101, 월 납입 202, 단일 자산 A. 비용은 그 돈이 나간 금액에 대한 비율로 잰다: 1+R = (V/V_{t−1})·(V+F−K)/(V+F).",
+    "01-31 시작일 매수: 101/1.01 = 100 → A 100, 비용 1, twr[0] = 1/1.01 = ≈0.9900990099.",
+    "02-01(2월의 첫 거래일 → 납입): A +5% → V = 105. 납입 F = 202, 순매수 202/1.01 = 200, 비용 K = 2, A = 105 + 200 = 305. 1+R = (105/100)·(105 + 202 − 2)/(105 + 202) = 1.05·305/307 = ≈1.043159609 → R = ≈0.04315960912. (K를 전일 평가액 100으로 나누면 비용 2가 전일 평가액의 2%가 되어 R = 0.03으로 훨씬 낮다.)",
+    "02-02: A −10% → 274.5. R = −0.10. 02-03: 0. finalValue = 274.5. twrEnd = twr[0]·(1+R₁)·0.9 = ≈0.9295481665.",
+    "invested = 101 + 202 = 303, totalCost = 1 + 2 = 3, 시장 손익 = (105−100) + (274.5−305) = −25.5 → contributionUsd.A = −25.5. 항등식: finalValue = invested − totalCost − totalTax + Σ contributionUsd + contributionCash → 303 − 3 − 0 − 25.5 + 0 = 274.5"
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-31", "2023-02-01", "2023-02-02", "2023-02-03"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.05, -0.1, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-31", "end": "2023-02-03", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-31"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {"id": "p", "name": "p", "weights": {"A": 100}},
+  "options": {
+    "start": "2023-01-31",
+    "end": "2023-02-03",
+    "dataMode": "extended",
+    "initialUsd": 101,
+    "monthlyContributionUsd": 202,
+    "rebalance": {"kind": "none"},
+    "reinvestDistributions": true,
+    "feeBps": 100,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+  },
+  "expected": {
+    "status": "ok",
+    "tradeCount": 0,
+    "rebalances": [],
+    "invested": 303,
+    "totalCost": 3,
+    "totalTax": 0,
+    "finalValue": 274.5,
+    "value": [100.0, 305.0, 274.5, 274.5],
+    "dailyReturns": [0.0, 0.04315960912052117, -0.1, 0.0],
+    "twr": [0.9900990099009901, 1.0328312961589319, 0.9295481665430386, 0.9295481665430386],
+    "contributionUsd": {"A": -25.5},
+    "contributionCash": 0,
+    "metrics": {"twrEnd": 0.9295481665430386}
+  }
+}

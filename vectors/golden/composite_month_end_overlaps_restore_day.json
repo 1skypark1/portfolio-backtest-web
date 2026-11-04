@@ -1,0 +1,76 @@
+{
+  "id": "composite_month_end_overlaps_restore_day",
+  "description": "composite: 6월 말 판정의 실행일이 7월 첫 거래일 복원일과 겹치면 이벤트 1건, 정책이 partial이어도 전체 복원이 이긴다.",
+  "tags": ["rebalance-composite"],
+  "derivation": [
+    "composite 겹침: 월말 밴드 점검의 실행일이 7월 첫 거래일(무조건 전체 복원일)과 같은 날이면 1건이고 전체 복원이 이긴다. 밴드 정책은 partial로 두어 구별한다. bandPct = 5, A 40 / B 30 / C 30, 초기금 1000, 비용 0.",
+    "06-28: 400 / 300 / 300.",
+    "06-29: A +30% → 520 / 300 / 300(V = 1120). A 이탈 6.4%p지만 월말이 아니므로 판정하지 않는다.",
+    "06-30(6월의 마지막 거래일): B +10% → 520 / 330 / 300, V = 1150. 비중 ≈0.452173913 / ≈0.2869565217 / ≈0.2608695652. A 이탈 5.22%p > 5%p → 월말 판정이 걸린다(이탈 목록 {A}). 실행은 다음 거래일.",
+    "07-03(7월 첫 거래일, 수익률 0): 실행일이 1·7월 복원일과 겹친다. 전체 복원이 이기므로 목표 460 / 345 / 345로 맞춘다. 체결 A −60, B +15, C +45. (partial이었다면 A만 460으로 맞추고 B ≈361.4285714, C ≈328.5714286가 되어 다르다.)",
+    "tradeCount = 1, trigger = composite_restore. 07-05 수익률 0, finalValue = 1150."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-06-28", "2023-06-29", "2023-06-30", "2023-07-03", "2023-07-05"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.3, 0.0, 0.0, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-06-28", "end": "2023-07-05", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-06-28"
+      },
+      "B": {
+        "returns": [null, 0.0, 0.1, 0.0, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-06-28", "end": "2023-07-05", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-06-28"
+      },
+      "C": {
+        "returns": [null, 0.0, 0.0, 0.0, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-06-28", "end": "2023-07-05", "level": "ACTUAL_ETF", "sourceId": "golden:C", "sourceLabel": "C"}],
+        "actualFrom": "2023-06-28"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-06"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {"id": "p", "name": "p", "weights": {"A": 40, "B": 30, "C": 30}},
+  "options": {
+    "start": "2023-06-28",
+    "end": "2023-07-05",
+    "dataMode": "extended",
+    "initialUsd": 1000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "composite", "bandPct": 5, "policy": "partial"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+  },
+  "expected": {
+    "status": "ok",
+    "tradeCount": 1,
+    "totalCost": 0,
+    "totalTax": 0,
+    "finalValue": 1150,
+    "rebalances": [
+      {
+        "date": "2023-07-03",
+        "dateIndex": 3,
+        "trigger": "composite_restore",
+        "preWeights": [0.45217391304347826, 0.28695652173913044, 0.2608695652173913],
+        "postWeights": [0.4, 0.3, 0.3],
+        "trades": [-60.0, 15.0, 45.0],
+        "turnover": 120.0,
+        "preValue": 1150,
+        "postValue": 1150
+      }
+    ]
+  }
+}

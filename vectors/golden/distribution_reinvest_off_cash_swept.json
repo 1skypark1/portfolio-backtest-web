@@ -1,0 +1,76 @@
+{
+  "id": "distribution_reinvest_off_cash_swept",
+  "description": "재투자 OFF: 분배금은 현금(수익률 0, 합계에 포함)으로 쌓이고 리밸런싱에서 편입된다. 현금 비중, 원가 불변, 편입 후 세금.",
+  "tags": ["distribution", "tax"],
+  "derivation": [
+    "재투자 OFF. 위 재투자 ON 케이스와 데이터가 같고 reinvestDistributions만 다르다. 분배금은 수익률 0 현금으로 쌓이고 리밸런싱 때 편입된다. 합계에는 포함된다.",
+    "02-02: A 500·1.10 = 550. 분배금 D = 550·0.02/1.02 = ≈10.78431373이 A에서 현금으로 옮겨진다: A = ≈539.2156863, 현금 = ≈10.78431373, B 500. 합 1050. 원가는 그대로 A 500. 현금 비중 = ≈0.01027077498.",
+    "02-28: V = A + B + 현금 = 1050, 목표 0.5·V′. A 이익률 g = 1 − 500/≈539.2156863 = ≈0.07272727273. 현금은 편입되어 0이 된다(현금의 매수에는 비용이 있으나 여기서는 0).",
+    "V′ = 1050 − 0.2·g·(≈539.2156863 − 0.5V′) → V′ = ≈1049.791712. 매도 A ≈14.3198305, 매수 B ≈24.89585578, 세금 ≈0.2082884436. ON(가격 상승분만 과세)과 세금이 다른 것은 매도 대금이 다르기 때문이다(OFF는 분배금이 이미 현금으로 나갔다).",
+    "항등식: finalValue = invested − totalCost − totalTax + Σ contributionUsd + contributionCash → 1000 − 0 − ≈0.2082884436 + 50 + 0 = ≈1049.791712"
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-02-01", "2023-02-02", "2023-02-28", "2023-03-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.1, 0.0, 0.0],
+        "distributions": {"i": [1], "y": [0.02]},
+        "segments": [{"start": "2023-02-01", "end": "2023-03-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-02-01"
+      },
+      "B": {
+        "returns": [null, 0.0, 0.0, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-03-01", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-02-01"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-02"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {"id": "p", "name": "p", "weights": {"A": 50, "B": 50}},
+  "options": {
+    "start": "2023-02-01",
+    "end": "2023-03-01",
+    "dataMode": "extended",
+    "initialUsd": 1000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "calendar", "period": "monthly"},
+    "reinvestDistributions": false,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 20,
+    "fxMode": "none",
+    "real": false
+  },
+  "expected": {
+    "status": "ok",
+    "tradeCount": 1,
+    "totalTax": 0.20828844358256124,
+    "totalCost": 0,
+    "finalValue": 1049.7917115564173,
+    "invested": 1000,
+    "cashWeight": [0.0, 0.01027077497665733, 0.0, 0.0],
+    "rebalances": [
+      {
+        "date": "2023-02-28",
+        "dateIndex": 2,
+        "preWeights": [0.5135387488328664, 0.47619047619047616],
+        "postWeights": [0.5, 0.5],
+        "trades": [-14.319830496301085, 24.89585577820872],
+        "turnover": 39.21568627450981,
+        "cost": 0.0,
+        "tax": 0.20828844358256124,
+        "preValue": 1050.0,
+        "postValue": 1049.7917115564173,
+        "trigger": "calendar",
+        "decisionDate": null
+      }
+    ],
+    "contributionUsd": {"A": 50.0, "B": 0.0},
+    "contributionCash": 0
+  }
+}

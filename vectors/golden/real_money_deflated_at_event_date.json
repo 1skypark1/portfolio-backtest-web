@@ -1,0 +1,57 @@
+{
+  "id": "real_money_deflated_at_event_date",
+  "description": "real: 금액은 발생일의 CPI로 시작일 물가로 환산하고, 일간수익률은 (1+R)·cpi_{t−1}/cpi_t − 1이며 항등식이 성립한다(해석 확정 1).",
+  "tags": ["real", "contribution"],
+  "derivation": [
+    "real: 돈 필드는 시작일 물가(CPI 100) 기준이고 각 금액은 발생일의 CPI로 환산한다. 거래와 세금은 명목으로 일어난다. CPI: 1월 100, 2월 102, 3월 105. 단일 자산 A, 초기금 1000, 월 납입 100, 비용·세금 0.",
+    "명목: 01-31 1000. 02-01(2월 첫 거래일): A +10% → 1100, 납입 100 → 1200. 02-02: −5% → 1140. 03-01(3월 첫 거래일): +20% → 1368, 납입 100 → 1468.",
+    "표시(실질): value = 명목·cpi₀/cpi_t = 1000, 1200·100/102 = ≈1176.470588, 1140·100/102 = ≈1117.647059, 1468·100/105 = ≈1398.095238. finalValue = ≈1398.095238.",
+    "invested = 1000 + 100·100/102 + 100·100/105 = ≈1193.277311(납입은 발생일 CPI로 환산). 일간 실질 수익률 = (1+R_명목)·cpi_{t−1}/cpi_t − 1: 02-01 ≈0.07843137255, 02-02 -0.05(같은 달이므로 −5%), 03-01 ≈0.1657142857. twrEnd = 1.1·0.95·1.2·100/105 = ≈1.194285714.",
+    "contributionUsd.A(실질 일 손익 합) = (100/102)·1100 − 1000 + (100/102)·(1140 − 1200) + (100/105)·1368 − (100/102)·1140 = ≈204.8179272. 항등식: finalValue = invested − totalCost − totalTax + Σ contributionUsd + contributionCash → ≈1193.277311 − 0 − 0 + ≈204.8179272 + 0 = ≈1398.095238"
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-31", "2023-02-01", "2023-02-02", "2023-03-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.1, -0.05, 0.2],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-31", "end": "2023-03-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-31"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01", "2023-02", "2023-03"], "values": [100, 102, 105], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {"id": "p", "name": "p", "weights": {"A": 100}},
+  "options": {
+    "start": "2023-01-31",
+    "end": "2023-03-01",
+    "dataMode": "extended",
+    "initialUsd": 1000,
+    "monthlyContributionUsd": 100,
+    "rebalance": {"kind": "none"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": true
+  },
+  "expected": {
+    "status": "ok",
+    "tradeCount": 0,
+    "totalCost": 0,
+    "totalTax": 0,
+    "invested": 1193.2773109243697,
+    "finalValue": 1398.095238095238,
+    "value": [1000.0, 1176.4705882352941, 1117.6470588235295, 1398.095238095238],
+    "dailyReturns": [0.0, 0.0784313725490196, -0.05, 0.1657142857142857],
+    "twr": [1.0, 1.0784313725490196, 1.0245098039215685, 1.1942857142857144],
+    "contributionUsd": {"A": 204.81792717086836},
+    "contributionCash": 0,
+    "metrics": {"twrEnd": 1.1942857142857144}
+  }
+}

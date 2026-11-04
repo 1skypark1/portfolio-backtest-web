@@ -1,0 +1,56 @@
+{
+  "id": "fx_applied_money_units",
+  "description": "fxApplied: 돈 필드는 시작일 환율 기준 달러, 납입은 C·fx_t/fx_0, 지표는 원화 기준. 항등식이 이 단위에서 성립한다(해석 확정 1).",
+  "tags": ["fx", "contribution"],
+  "derivation": [
+    "fxApplied의 금액 단위(해석 확정 1). 돈 필드는 시작일 환율(1000)의 달러, 수익률과 지표는 원화 기준. 납입 C = 50은 달러 고정액이라 표시 단위로 C·fx_t/fx_시작일. 비용·세금 0, 단일 자산 A, 초기금 100.",
+    "일간 원화 수익률 = (1+r)·fx_t/fx_{t−1} − 1. 02-01: 1.10·1100/1000 = 1.21, 02-02: 1.00·1210/1100 = 1.10, 02-03: 0.90·1089/1210 = 0.81.",
+    "02-01: A 100·1.21 = 121. 납입일(2월 첫 거래일): 50·1100/1000 = 55 → A = 176. 02-02: 176·1.10 = 193.6. 02-03: 193.6·0.81 = 156.816.",
+    "finalValue = 156.816(여기에 시작일 환율 1000을 곱하면 156,816원). invested = 100 + 55 = 155. twrEnd = 1.21·1.10·0.81 = 1.07811(납입이 있어 finalValue/초기금과 다르다).",
+    "일 손익(표시 단위): 21(= 121−100), 17.6(= 193.6−176), −36.784(= 156.816−193.6) → contributionUsd.A = 1.816. 항등식: finalValue = invested − totalCost − totalTax + Σ contributionUsd + contributionCash → 155 − 0 − 0 + 1.816 + 0 = 156.816"
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-31", "2023-02-01", "2023-02-02", "2023-02-03"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.1, 0.0, -0.1],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-31", "end": "2023-02-03", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-31"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1100, 1210, 1089], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {"id": "p", "name": "p", "weights": {"A": 100}},
+  "options": {
+    "start": "2023-01-31",
+    "end": "2023-02-03",
+    "dataMode": "extended",
+    "initialUsd": 100,
+    "monthlyContributionUsd": 50,
+    "rebalance": {"kind": "none"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "fxApplied",
+    "real": false
+  },
+  "expected": {
+    "status": "ok",
+    "tradeCount": 0,
+    "totalCost": 0,
+    "totalTax": 0,
+    "invested": 155,
+    "finalValue": 156.816,
+    "value": [100.0, 176.0, 193.6, 156.816],
+    "dailyReturns": [0.0, 0.21, 0.1, -0.19],
+    "contributionUsd": {"A": 1.816},
+    "contributionCash": 0,
+    "metrics": {"twrEnd": 1.07811}
+  }
+}
