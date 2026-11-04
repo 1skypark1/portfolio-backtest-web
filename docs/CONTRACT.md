@@ -1,0 +1,264 @@
+# 구현 계약 (Pipeline ↔ Engine ↔ UI)
+
+세 계층이 공유하는 단일 기준 문서다. 필드를 바꾸려면 이 문서를 먼저 고친다.
+우선순위: 데이터 신뢰성 → 계산 정확성 → UI 완성도 → 부가 기능.
+
+## 1. 디렉터리
+
+```
+data/registry/assets.json     종목 레지스트리(데이터 기반, git 추적)
+data/raw/<source>/<id>.parquet + .meta.json   원본 캐시(수집일·URL·행수·해시). gitignore
+data/normalized/*.parquet     정규화·연결된 일간 수익률과 이력 기준선(history_baseline*, §7). gitignore
+data/state/update_state.json  종목별 마지막 갱신 상태. 원본 캐시와 짝이라 gitignore
+data/reports/*.json           검증·중첩구간 오차 리포트. 실행마다 바뀌는 생성물, gitignore
+data/verification/*.json      발행사 공시 수익률·회계연도 분배금, 엔진 대조 케이스(git 추적). 검증 입력(§7). 단 engine_output_*.json은 생성물, gitignore
+pipeline/                     Python 패키지(sources/, normalize, proxies, build_frontend, validation)
+scripts/update_data.py        --full | --incremental (기본 incremental), --accept-restatement(§7)
+scripts/validate_data.py      검증. 실패 시 exit 1
+scripts/verify_engine.py      Python 독립 계산기 ↔ TS 엔진 대조
+public/data/manifest.json, dataset.json  프런트엔드 데이터. 로컬 모드 전용(§6)
+src/engine/                   순수 TS 엔진. DOM/React 의존 금지
+src/                          React 앱
+tests/                        pytest
+e2e/                          Playwright
+```
+
+Python: `.venv` (`/opt/homebrew/bin/python3.12 -m venv .venv`). 의존성은 `requirements.txt`.
+쓰기는 원자적으로(임시 파일 → `os.replace`). 업데이트 실패 시 기존 `data/normalized`, `public/data` 유지.
+업데이트는 `data/.update.lock`으로 한 번에 하나만 돈다(죽은 프로세스의 잠금은 넘겨받는다). 중단(Ctrl-C, SIGTERM 포함)되면 승격 중이던 파일을 모두 되돌리고, 필수 파일이 빠진 스테이지는 승격하지 않는다. SIGKILL처럼 프로세스가 스스로 되돌릴 수 없으면 `data/.promote_journal.json`이 남고, 다음 실행이 스테이지를 지우기 전에 이 일지로 모든 파일을 복구한다. 일지가 남아 있는 동안 `validate_data.py`는 실패한다(`artifacts.no_interrupted_promote`).
+
+## 2. 수익률 규약
+
+- 달력: `dates` = NYSE 거래일(SPY 거래일) 오름차순, `YYYY-MM-DD`. 첫 날 2000-01-03.
+- `returns[i]` = `dates[i-1]` 종가 → `dates[i]` 종가 총수익률(소수, 0.01=1%). `returns[0]`은 항상 `null`.
+- `null` = 데이터 없음. 0으로 절대 채우지 않는다. 엔진은 분석 구간에 null이 있으면 결과를 만들지 않고 경고한다.
+- 실제 0% 수익률은 `0`으로 저장한다(null과 구분).
+- 수수료가 이미 반영된 실제 ETF 수익률에서 보수를 다시 차감하지 않는다.
+
+### 연결(splice) 규칙
+
+- 수익률 기준으로 잇는다. 가격 레벨을 잇지 않는다.
+- `actualFrom` = 실제 상품의 첫 종가일. 그 날의 수익률은 전일 종가가 없으므로 대체 수익률을 쓰고, `actualFrom` 다음 거래일부터 실제 수익률을 쓴다.
+- 세그먼트는 `dates` 전 구간을 빈틈·겹침 없이 덮는다(`start`/`end` 포함). 마지막 대체 세그먼트의 `end` = `actualFrom`, 실제 세그먼트의 `start` = `actualFrom` 다음 거래일.
+- 같은 시계열도 성격이 달라진 날에서 세그먼트를 나눠 공시할 수 있다(VDIGX 2002-12-06). 수익률은 그대로이고 신뢰도 표시의 세그먼트 목록에 따로 나온다.
+- 자산은 레지스트리 `dataFrom`을 둘 때만 그 이전을 null로 둘 수 있다(이력 없는 신규 자산용). 그 외 null은 검증 실패다.
+- 데이터 신뢰도: `ACTUAL_ETF | OFFICIAL_INDEX | BACKTESTED_INDEX | PROXY_ASSET | SYNTHETIC`.
+- 뮤추얼펀드 VDIGX 자체 실적은 `ACTUAL_ETF`로 저장하되 라벨은 "실제 상품 실적"이며 `note`에 펀드임을 적는다.
+
+### 종목별 연결
+
+| id | 실제 | 대체 |
+|---|---|---|
+| SPY | 2000~ 실제 | - |
+| VOO | 2010-09-09~ | SPY 수익률(PROXY_ASSET) |
+| QQQ | 2000~ 실제 | - |
+| QQQM | 2020-10-13~ | QQQ 수익률(PROXY_ASSET). 보수차 미보정, 중첩구간 괴리를 리포트 |
+| QLD | 2006-06-21~ | SYNTHETIC, 아래 식 |
+| SCHD | 2011-10-20~ | VDIGX(PROXY_ASSET). 공식 지수 공개 일간자료 미확보 시. 2002-12-06까지는 별도 세그먼트(아래 주의) |
+| SCHD_ALT_DVY | SCHD와 동일 | 2003-11-07~ DVY, 이전 VDIGX. 대체지표 민감도 비교용. 2002-12-06까지는 별도 세그먼트 |
+| VDIGX | 2000~ 실제(펀드). 2002-12-06까지 별도 세그먼트 | - |
+
+**VDIGX 2002-12-06 이전 (계약 결정):** 이 펀드는 2002-12-06까지 Vanguard Utilities Income Fund(유틸리티 80% 의무)였다. 수익률은 실제 값이므로 null로 두지 않고 2000년부터의 비교를 유지하되, 세그먼트를 나누고 `note`·`AssetMeta.note`에 유틸리티 섹터 실적임을 적는다. 배당 전략의 대체지표로 해석하면 안 되는 구간이다.
+| GLD | 2004-11-18~ | 금 현물 벤치마크 − 0.40%/252 |
+| GLDM | 2018-06-26~ | GLD 체인(실제 GLD는 PROXY_ASSET, 그 이전은 GLD와 동일 현물 세그먼트) |
+| SGOV | 2020-06-01~ | 3개월 T-bill 합성(SYNTHETIC), 비용 미차감 |
+
+합성 QLD: `r = 2·(r_QQQ + 0.20%/252) − 1·rf_t − 0.95%/252`. 일간 복리, `rf_t`는 §3 T-bill 일간 수익률.
+파라미터는 레지스트리에 두고 매니페스트에 그대로 노출한다. 중첩 구간(2006-06~)에서 추적오차·연도별 괴리를 측정해 리포트한다.
+파라미터를 중첩 구간에 맞춰 적합(fit)하지 않는다(미래정보 방지). 오차는 측정만 한다. 값은 `pipeline/config.py`에 고정되어 레지스트리에서 바뀌면 로드가 실패한다.
+측정된 방향은 매니페스트(`assets.QLD.note`, `assumptions.qldSynthetic.note`)에 중첩 리포트에서 계산해 적는다. 2026-11 현재 실제가 합성보다 21개 연도 모두 낮고 연 약 1.2%p 뒤지므로 2006년 이전 합성 구간은 낙관적일 가능성이 높다.
+
+### T-bill 합성(rf 겸용)
+
+FRED DTB3(할인율, %, act/360, 만기 91일 가정). `d`=전일까지 관측된 최신 값(당일 값 사용 금지), 
+`P = 1 − d·91/360`, `r_t = (1/P)^(Δ달력일/91) − 1`. DTB3 결측은 직전 관측값 이월(최대 5영업일), 초과 시 null.
+DTB3가 수집 실패하면 Yahoo ^IRX로 대체하고 매니페스트에 기록한다. ^IRX는 2020-03에 7거래일이 비어 있어 이 소스만 레지스트리 `maxCarrySessions`로 8거래일까지 이월한다. 0%는 실제 관측값으로 유지한다.
+이 값은 할인율의 이자 수익이며 금리 변동에 따른 가격 손익을 뺀 것이다. 같은 할인율로 계산한 만기 고정 보유 수익률과 금리가 크게 움직인 해에 약 1%p까지 벌어진다(합성−보유: 2001 −1.1, 2008 −0.8, 2022 +1.0). 공식은 유지하고 공시한다. 할인율이 음수이면(2015, 2020) `r_t`와 분배 `y`도 음수이며 엔진은 음수 `y`를 받아들여야 한다.
+
+### 금 현물
+
+런던 금 벤치마크(소스는 §5 조사 결과)를 NYSE 달력에 정렬한다. 해당 NYSE 거래일에 고시가 없으면 직전 고시값을 쓰며 그 날 벤치마크 수익률은 0, 세그먼트 수익률은 일간 보수 차감분(−0.40%/252)이다.
+이 경우 이월 일수를 세그먼트 `staleDays`에 기록하고(`returns[0]`은 null이므로 세지 않는다), 5영업일 초과 이월은 null. 런던 오후 고시 시점과 NYSE 종가의 시차를 문서화한다.
+
+### 환율·CPI
+
+- `fx.usdkrw[i]` = 원/달러. FRED DEXKOUS(뉴욕 정오), 실패 시 Fed H.10 hist(`releases/h10/hist/dat00_ko.txt`), 그 뒤로는 Yahoo KRW=X. 결측은 직전값 이월(최대 5영업일), 이후 null.
+- KRW=X 시차: 일간 변화가 DEXKOUS보다 약 한 거래일 늦다(일간 변화 상관, 기준의 하루 전 대 당일: 2011~2019 0.55 대 0.10, 2024~2026 0.75 대 0.07. 2022~2023은 당일이 조금 높고 2010년 이전은 당일이 맞다). 그래서 체인에 쓸 때는 행을 하루 앞당긴다(레지스트리 `dateShiftRows`, 원본 캐시는 Yahoo 날짜 그대로). 정렬해도 같은 값은 아니므로(2011-06 이후 SPY 원화 변동성 DEXKOUS 17.68%, 정렬 17.17%, 미정렬 20.52%) 대체 소스가 쓰이는 동안 `assumptions.fx`가 경고하고, 전 구간을 이 소스로 다시 만들려면 `--accept-restatement`가 필요하다(§7).
+- `cpi`: FRED CPIAUCSL 월간, 실패 시 BLS CUUR0000SA0(비계절조정이므로 매니페스트에 표시). 한 시계열 안에서 계절조정과 비계절조정 수준을 이어 붙이지 않는다. 저장본이 계절조정이고 FRED가 실패하면 CPI는 저장본 끝에서 멈추고(§4 최신월 규칙) BLS는 전 구간을 새로 만들 때만 쓴다. 전체 표를 주는 소스의 응답이 저장본보다 짧으면 저장본의 뒤쪽 행을 유지하고 `stale`로 표시한다. CPI 응답이 짧아져도 최신월이 앞당겨지지 않는다.
+- 2025-10 CPI는 발표되지 않았다(셧다운). 채우지 않고 달력에서 빠진 채 둔다.
+
+## 3. 데이터셋 스키마
+
+```ts
+type DataLevel = 'ACTUAL_ETF'|'OFFICIAL_INDEX'|'BACKTESTED_INDEX'|'PROXY_ASSET'|'SYNTHETIC';
+
+interface Segment { start: string; end: string; level: DataLevel; sourceId: string;
+  sourceLabel: string; note?: string; staleDays?: number; }
+
+interface AssetSeries {
+  returns: (number|null)[];            // dates와 같은 길이, 소수 8자리
+  distributions: { i: number[]; y: number[] }; // 희소: dates 인덱스 i의 분배 수익률 y = (1+총수익)/(1+가격수익) − 1. 재투자 OFF용
+  segments: Segment[];
+  actualFrom: string | null;
+}
+
+interface Dataset {
+  schemaVersion: 1; generatedAt: string; dates: string[];
+  assets: Record<string, AssetSeries>;
+  riskFree: { returns: (number|null)[]; sourceId: string; sourceLabel: string };
+  fx: { usdkrw: (number|null)[]; sourceLabel: string };
+  cpi: { months: string[]; values: number[]; sourceLabel: string; seasonallyAdjusted: boolean };
+}
+
+interface AssetMeta { id: string; ticker: string; nameKo: string; displayName: string; index: string;
+  productType: string; expenseRatioPct: number; inceptionDate: string; provider: string;
+  dataSources: string[]; note?: string; selectable: boolean; }
+
+interface Manifest {
+  schemaVersion: 1; generatedAt: string; dataThrough: string; firstDate: string;
+  dataMode: 'local';
+  assets: Record<string, AssetMeta>;
+  assumptions: Record<string, { label: string; value: string; note?: string }>; // QLD 식, T-bill 환산 등
+  overlapReports: OverlapReport[];
+  sources: { id: string; label: string; url: string; retrievedAt: string; license: string; rows: number; stale: boolean }[]; // stale: 이번 실행에서 받지 못했거나 응답이 저장본보다 짧아 저장본 사용. AssetMeta.dataSources의 id는 모두 여기에 있고, 분배금 보완 소스도 그 자산 구간에 실제로 쓰였으면 포함한다
+  validation: { passed: boolean; checkedAt: string; checks: { name: string; passed: boolean; detail: string }[] }; // 산출물 검사까지 포함한 전체 목록
+}
+
+interface OverlapReport { assetId: string; proxyLabel: string; start: string; end: string;
+  days: number; annualizedTrackingErrorPct: number; annualizedReturnGapPct: number;
+  correlation: number; byYear: { year: number; actualPct: number; proxyPct: number }[]; }
+```
+수익률 산출: 분할조정 close와 분배금 D로 `1+tr = (close_t + D_t)/close_{t−1}`, `1+pr = close_t/close_{t−1}`. 분배금은 분배락일 종가에 재투자한다(펀드 공시 수익률과 같은 형식). Yahoo adjclose의 `close_t/(close_{t−1}−D)` 형식은 쓰지 않고 교차검증(§7)에만 쓴다.
+`distributions` 산출: `y = (1+tr)/(1+pr) − 1 = D_t/close_t`. 재투자 OFF의 현금은 평가액 `V_t`(①단계 후)에서 `V_t·y/(1+y)`이다. T-bill 구간은 수익 전부를 분배로 본다. QLD 합성·금 구간은 분배 없음.
+
+분배 기록 정정: Yahoo 분배 기록이 발행사 공시와 다른 날은 레지스트리 시계열의 `distributionCorrections`에 `action`(`add`|`remove`), `date`, `amount`, `source`, `basis`로 적고 그 금액으로 계산한다. 원본 캐시는 Yahoo가 보낸 그대로 두고, 해당 세그먼트 `note`와 `assumptions.distributionCorrections`에 공개한다. 소스가 바뀌어 정정이 맞지 않으면(삭제 대상 금액 불일치, 근처에 다른 금액 기록) 검증이 실패한다. Yahoo가 같은 분배를 기록하면 `superseded`로 두 번 더하지 않는다.
+
+주식 수 기준: 정정 `amount`와 공시 회계연도 합계는 절대 주당 금액이고 Yahoo 값은 항상 오늘의 주식 수 기준이다. 그래서 금액은 기준일(레지스트리 최상위 `sharesAsOf`, 항목별 `sharesAsOf`로 덮어씀. 공시 파일은 최상위 `sharesAsOf`)의 주식 수로 적고, 그 뒤 분할은 원본의 분할 이벤트로 환산한다. 새 분할이 생겨도 레지스트리와 공시 파일을 고칠 필요가 없다.
+
+## 4. 엔진 API (`src/engine/index.ts`)
+
+```ts
+type RebalanceRule =
+  | { kind: 'none' }
+  | { kind: 'calendar'; period: 'monthly'|'quarterly'|'semiannual'|'annual' }
+  | { kind: 'interval'; months: number }                 // 사용자 지정 주기
+  | { kind: 'band'; bandPct: number; policy: 'full'|'partial' }        // 매 거래일 점검
+  | { kind: 'composite'; bandPct: number; policy: 'full'|'partial' };  // 월말 점검 + 1·7월 복원
+
+interface Portfolio { id: string; name: string; weights: Record<string, number>; rebalance?: RebalanceRule } // 합 100
+interface BacktestOptions {
+  start: string; end: string; dataMode: 'extended'|'actualOnly';
+  initialUsd: number; monthlyContributionUsd: number;
+  rebalance: RebalanceRule; reinvestDistributions: boolean;
+  feeBps: number; slippageBps: number; taxRatePct: number;
+  fxMode: 'none'|'fxApplied';  real: boolean;
+}
+runBacktest(dataset, portfolio, options): BacktestResult | BacktestFailure
+compareBacktests(dataset, portfolios, options): { start: string; end: string; results; failures; warnings }
+```
+
+### 계산 규칙
+
+- 시작일 종가에 초기금을 목표 비중으로 매수한다(거래비용 적용, 거래 횟수에 미포함). 첫 수익률은 시작일 다음 거래일에 적용. 매수 비용은 일간수익률이 아니지만 TWR 지수에는 들어간다(아래 해석 확정 2).
+- 시작·종료일이 휴장이면 시작은 다음 거래일, 종료는 직전 거래일로 맞춘다.
+- 비교군 전체가 같은 시작·종료일을 쓴다. `actualOnly`면 비교군 모든 자산의 `actualFrom` 최댓값과 요청 시작일 중 늦은 날을 공통 시작일로 쓴다.
+- 일별 순서: ① 자산별 평가액 × (1+r) ② 분배 처리 ③ 납입 ④ 리밸런싱 실행 ⑤ 평가액 기록.
+- 달력 리밸런싱: 해당 기간의 마지막 거래일 종가에 실행. 휴장일 달력은 사전에 알려진 정보다. 데이터 마지막 날은 다음 거래일을 알 수 없으므로 실행하지 않는다.
+  - quarterly=3·6·9·12월, semiannual=6·12월, annual=12월. interval=시작 월부터 N개월마다 그 달의 마지막 거래일.
+- 밴드: 거래일 t 종가로 판정하고 t+1 종가에 실행(미래정보 금지). 판정 조건은 `|w−target| > bandPct`(%p). 실행일 비중으로 다시 계산한다.
+  - `full`: 전체를 목표로 복원. `partial`: 이탈 자산만 목표로 맞추고 차액을 비이탈 자산에 그 평가액 비례로 배분.
+- composite: 매월 마지막 거래일 종가 판정 → 다음 거래일 실행, 그리고 1·7월 첫 거래일 종가에 무조건 전체 복원(같은 날 겹치면 1건).
+- 거래비용: 체결금액 × (feeBps+slippageBps)/10000을 실행일 종가에 차감. 사후 평가액 `V'`가 `V' = V − c·Σ|w_i V' − h_i| − 세금(V')`를 만족하도록 푼다. 세금도 같은 매도 대금에서 나가므로 방정식에 들어가고, 비용과 세금을 낸 뒤 비중이 정확히 목표에 놓인다. 무비용이면 합계 보존(허용오차 1e-9).
+- 세금(단순화): 매도 실현이익 × taxRate를 즉시 차감, 평균단가법, 공제 없음(자산 간 손익 상계 없음, 손실 매도는 세금 0). 분배금 자체에는 과세하지 않는다. 최종 청산세 없음. 화면에 단순화 모델임을 표시.
+- 재투자 OFF: 분배금은 수익률 0 현금으로 쌓고 리밸런싱 때 편입. 합계에는 포함.
+- 납입: 매월 첫 거래일 종가에 목표 비중으로 매수(시작일 제외). `TWR`은 현금흐름을 제외한 일간수익률 연결, `MWR`은 XIRR(실제일수/365). 납입액 C의 순매수액은 `C/(1+c)`이고 그 비용은 외부 현금흐름이 아니라 그날 수익률에서 빠진다.
+
+### 해석 확정 (엔진 ↔ 독립 계산기 대조)
+
+`scripts/verify_engine.py --compare`에서 두 구현이 갈라진 지점과 그때 정한 규칙이다. 양쪽이 이 문장을 따른다.
+
+1. **표시 단위.** 돈 필드(`finalValue`, `invested`, `totalCost`, `totalTax`, `contributionUsd`, `contributionCash`, 이벤트 금액)는 지표와 같은 기준이다. `fxApplied`면 시작일 환율의 달러(여기에 시작일 환율을 곱하면 그날의 원화), `real`이면 시작일 물가 기준이고 각 금액은 발생일의 환율·CPI로 환산한다. 납입 C는 달러 고정액이므로 `fxApplied`에서 `C·fx_t/fx_시작일`이다. 지표는 원화 기준인데 금액은 달러이면 `twrEnd`와 `finalValue/초기금`이 어긋나고, 항등식 `finalValue = invested − totalCost − totalTax + Σ contributionUsd + contributionCash`는 이 단위에서 성립한다. `contributionCash`는 `fxApplied`나 `real`에서 재투자 OFF 현금의 손익이다.
+2. **TWR 시작값.** 지수는 시작일 종가에 `1/(1+c)`이다. 매수 비용은 현금흐름이 아니라 투자자의 손실이므로(납입 비용과 같다), 이후 현금흐름이 없으면 `twrEnd = finalValue/초기금`이다. `CAGR`, `Calmar`도 이 값을 쓴다. 일간수익률이 아니므로 변동성·Sharpe에는 없고 MDD의 고점도 매수 후 지수에서 시작한다. 첫 기간 수익률의 기준도 매수 후 지수이므로(`첫 기간은 시작일 기준`) 기간 수익률의 곱은 `twrEnd·(1+c)`이다.
+3. **재투자 ON의 평균단가.** 재투자된 분배금은 그 금액만큼의 매수이므로 원가에 더한다(`y`가 음수면 줄어든다). 가격이 그대로인데 분배금만 받은 자산은 재투자 여부와 무관하게 매도 차익이 0이다. 더하지 않으면 분배금이 차익으로 과세되고 재투자 OFF에서는 과세되지 않아 같은 투자가 다르게 과세된다.
+4. **세금 기준 통화.** `fxApplied`의 원가와 차익은 원화 기준이다(달러 손익이 0이어도 환차익이 있으면 과세, 달러 차익이 있어도 원화 손실이면 비과세). 원화 투자자가 실현하는 차익이 그것이다. `real`은 표시만 디플레이트하므로 세금은 명목 차익에 붙는다.
+5. **Sharpe·Sortino의 무위험 수익률.** 초과수익 `r−rf`의 양쪽은 같은 기준이다. `real`은 T-bill도 디플레이트해 초과수익이 `(r_명목−rf)·cpi_{t−1}/cpi_t`이다. 인플레이션이 T-bill에 대한 부족분으로 잡히면 안 된다. `fxApplied`의 rf는 환산하지 않은 비율 그대로 쓴다. 데이터셋에 원화 무위험 금리가 없어 T-bill 금리를 대용으로 쓰는 것이고, 환산하면 투자자가 실제로 지는 환위험이 Sharpe에서 사라진다.
+6. **시작일만 든 기간.** 시작일이 그 달(해)의 마지막 거래일이면 그 기간에는 수익률이 없으므로 월간·연간 표에 넣지 않는다(0%로 만들지 않는다).
+7. **초기금 0(납입만).** 허용한다. 첫 납입 전에는 돈이 없어 수익률도 없으므로 그 거래일은 0%로 치지 않고 모든 통계에서 뺀다. 첫 납입이 시작일 매수 역할을 하므로 첫 납입일 다음 거래일부터의 일간수익률로 변동성·Sharpe·Sortino·MDD·기간 수익률·Rolling을, 첫 납입일부터의 달력일로 `CAGR`을 계산한다. 그 결과는 첫 납입일을 시작일, 납입액을 초기금으로 한 실행과 같다. 결과의 `start`와 `interval` 기준 월은 요청 구간 그대로이고 `zero_capital_days` 경고가 나온다. 구간에 첫 납입일 다음 거래일이 없으면 `empty_range`로 실패한다. 초기금과 납입이 모두 0이면 `invalid_options`.
+8. **거래 횟수(`tradeCount`).** 실제로 돈을 옮긴 리밸런싱 이벤트 수다. 시작일 매수·납입·자산별 체결 건수는 세지 않는다. 체결액 합계가 평가액의 1e-10 이하인 점검은 이벤트가 아니다(비용·세금 없음).
+9. **일간수익률 계산.** `V_t/V_{t−1} − 1`이 아니라 그날의 손익 합계(평가손익 − 납입 비용 − 체결 비용 − 세금)를 `V_{t−1}`로 나눈다. T-bill 일간수익률은 1e-6 수준이라 평가액 비로는 유효숫자가 8자리쯤 사라지고 T-bill 비중이 큰 포트폴리오의 Sharpe에 잡음이 남는다. 공식이 아니라 부동소수 계산 순서의 규칙이다.
+10. **그 밖의 확정.** `Portfolio.rebalance`가 있으면 `options.rebalance`보다 우선한다. interval은 시작 월을 첫 해당 월로 센다. 밴드 이탈 판정의 비중 분모에 재투자 OFF 현금을 포함한다. partial의 이탈 자산 목록은 판정일 t에 정하고 금액은 실행일 비중으로 계산한다. composite는 같은 날 겹치면 전체 복원이 이긴다. 거래일이 하나뿐인 구간은 수익률이 없어 `empty_range`로 실패한다.
+
+### 지표 (TWR 지수 기준)
+
+- CAGR: `(TWR_end)^(365.25/달력일수) − 1`(`TWR_end`는 해석 확정 2, 초기금 0의 달력일수는 7). 변동성: 일간 표본표준편차 × √252.
+- MDD: 일간 TWR 지수의 고점 대비. 저점일·고점일·회복일(미회복이면 null)과 회복 일수.
+- Sharpe: `mean(r−rf)·252 / (std(r−rf)·√252)`, 표본표준편차(rf의 기준은 해석 확정 5). Sortino: 분모 `sqrt(Σ min(r−rf,0)² /(n−1))·√252`. Calmar: `CAGR/|MDD|`.
+- 연간·월간 수익률: 해당 기간 마지막 거래일 지수 / 이전 기간 마지막 거래일 지수 − 1. 첫 기간은 시작일 기준(부분 기간 표시). 시작일만 든 기간은 없다(해석 확정 6).
+- 연속 손실: 월간 수익률 음수 최장 개월 수. 자산별 기여도: 일별 `w_{t-1}·r_t`를 연결 근사하지 않고 달러 손익 합으로 계산.
+- 상관계수: 선택 기간 월간 수익률(자산별 복리 집계) 피어슨.
+- Rolling: 3·5년(756/1260거래일) CAGR·변동성. 월말 표본.
+- 비중: 일별 실제 비중(차트는 다운샘플), 리밸런싱 이벤트에 전후 비중·체결·비용.
+- 신뢰도: 분석 구간에서 자산별 등급 일수 × 목표 비중 → 등급별 비율과 사용된 세그먼트 목록.
+
+`fxMode='fxApplied'`면 일간수익률을 `(1+r)·fx_t/fx_{t−1} − 1`로 변환해 모든 지표를 원화 기준으로 계산한다(돈 필드의 단위는 해석 확정 1, 세금은 4). `real`이면 CPI로 디플레이트(해당 월 값, 최신월 이후는 마지막값 + 경고, 중간에 값이 없는 달은 직전 달 값 + 경고. 2025-10 거래일에 해당). 보간하지 않는다.
+KRW 표시의 `fxMode='none'`은 시작일 환율로 고정한 환산이다(달러 수익률과 동일).
+
+### 금지
+
+엔진에서 null을 0으로 치환 금지. 하드코딩된 예시 숫자 금지. Date 객체 타임존 사용 금지(문자열/UTC 일수로 계산).
+
+## 5. 소스 접근성 (2026-11-04 실측)
+
+- Yahoo v8 chart API `query1.finance.yahoo.com/v8/finance/chart/{sym}?period1&period2&interval=1d&events=div,split`: 정상. 비공식, 재배포 불가.
+- FRED `fredgraph.csv?id=`: Python urllib + 브라우저 UA 정상, curl은 차단/지연. 재시도·타임아웃 필수.
+- 미 재무부 bill rates CSV: 정상(2002~). Fed H.10 hist txt: 정상(2011-06-10까지, 이후는 KRW=X). BLS v1 API: 키 없이 POST(JSON `seriesid`, `startyear`, `endyear`)로 요청당 10년. GET은 연도 인자를 무시하고 최근 3년만 준다(2026-11-04 실측).
+- stooq: JS 검증 페이지(우회 금지). LBMA JSON: 403(우회 금지). `^DJUSDIV`, `^XNDX`: Yahoo에 이력 없음.
+
+- 금 2000-01~2004-11 일간: `raw.githubusercontent.com/unbalancedparentheses/forex-centuries/HEAD/data/sources/lbma/lbma_gold_daily.csv`(LBMA PM fix 제3자 미러, `date,gold_pm_usd,...`). 다운로드 확인. 2000-01-03 행 없음(직전 1999-12-30). 미러의 DATA_CARD가 재배포 불가로 명시 → 로컬 빌드 시 수집만, 공개 배포 금지. `OFFICIAL_INDEX`로 분류하되 note에 "제3자 미러, 라이선스 미확보" 표시. 미러 실패 시 Yahoo GC=F(2000-08-30~, PROXY_ASSET)로 폴백하고 2000-08-29 이전은 null + 검증 실패 보고. GC=F·연간/월간 값과 교차검증한다.
+- 기타 시도 실패: Bundesbank WT5511, Nasdaq Data Link(봇 차단). `rundef/daily-gold-prices`는 날짜가 하루 어긋나 사용 금지.
+
+소스 어댑터는 공통 인터페이스로 만들고, 레지스트리에서 소스 우선순위를 지정한다. 봇 차단·CAPTCHA를 우회하지 않는다.
+
+## 6. 공개 배포 모드
+
+Yahoo·LBMA 유래 데이터는 재배포 권리를 확인하지 못했다. `public/data`는 gitignore. `npm run build`는 로컬용(데이터 포함),
+`npm run build:public`은 `dist/data`를 제거하고, 앱은 데이터가 없으면 안내 화면과 함께 사용자가 자신이 생성한 `dataset.json`·`manifest.json`을 불러오거나 `VITE_DATA_BASE_URL`로 지정하게 한다.
+
+저장소에는 일간 시계열과 원본(`data/raw`, `data/normalized`, `public/data`)을 올리지 않는다. 레지스트리·테스트·이 문서에 검토 근거로 적힌 소량의 수치(Yahoo 분배금 몇 건, 괴리 수치, 요약 통계)는 비공개 저장소에 둔다. 저장소를 공개로 바꾸기 전에 이 수치를 다시 점검한다.
+
+## 7. 검증과 이력 보호
+
+수익률을 틀리게 만들 수 있는 검사는 실패로 끝난다. 알려진 실제 예외는 레지스트리에 날짜별로 적어 검토 가능하게 둔다. `scripts/validate_data.py`와 업데이트가 같은 검사를 돌린다.
+
+- 분배 기록: 연간 건수(`distributionCadence`, 예외는 `exceptions`), 정기 분배 시작(`regularDistributionsFrom`) 이후 모든 내부 간격과 마지막 분배 경과일(`maxDistributionGapDays`, `maxInteriorGapDays`, 예외는 `distributionGapExceptions`), 20일 내 같은 금액, 회계연도 분배금 합계와 공시(`data/verification/filed_distributions.json`).
+- 수익률: 달력연도 성장률과 발행사 공시(`data/verification/published_returns.json`)의 비가 연 0.3%(QLD 0.35%) 이내, 공시 구간 누적이 0.5%(QLD 1%, SPY 0.75%) 이내. SPY는 UIT라 분배금을 지급일까지 현금으로 들어 누적 괴리가 크다. 두 파일이 없으면 실패한다. 공시 수치에는 그 해 첫 거래일이 들어가므로 2000년은 `returns[0]`이 null이어도 원본의 2000-01-03 수익률을 넣어 비교한다. 레지스트리 `publishedOverrides.<id>.exceptions`의 설명된 연도(QQQ 2000~2003, DVY 2007)는 상세에 차이를 적고 연 허용치와 누적에서 뺀다. 어떤 연도를 대조했고 못 했는지는 `assumptions.verificationCoverage`에 시계열별로 나온다.
+- 이상값: `maxAbsDailyReturn` 초과는 `reviewedLargeReturns`에 그 날짜가 있어야 통과하고, 되돌림도 양쪽 날이 검토되어야 통과한다. 같은 노출의 상품 쌍과 참조 시세(`peerChecks`: VOO/SPY, QQQM/QQQ, GLDM/GLD, GLD/GC=F, SCHD/DVY, DVY/SPY(~2011-10-20), VDIGX/0.85×SPY(2003~), QLD/2×QQQ)의 당일 잔차가 허용치를 넘고 `reviewed`에 없으면 실패한다. 발행사 수치가 없는 쌍은 `maxYearGrowthGap`으로 연간 성장률 차도 본다(`peer_year.*`). 새 봉에는 비교할 이력이 없으므로 이 검사와 지수 대조가 나쁜 틱을 잡는 관문이다.
+- 외부 대조 의무: `selectable` 자산이 쓰는 ETF 시계열은 `peerChecks`나 `indexCrossCheck`에 들어 있거나 `externalCheckWaiver`에 사유를 적어야 레지스트리가 로드된다(SGOV가 사유 기재).
+- 소스 정체: 같은 종가가 `maxFlatCloseStreak`(시계열 실측 최장 + 1, 예외는 `flatCloseExceptions`의 마지막 날)를 넘게 이어지면 실패한다. 실측 최장: SPY 1, VOO 1, QQQ 2, QQQM 1, QLD 1, SCHD 1, DVY 1, VDIGX 3, GLD 1, GLDM 2, SGOV 12.
+- 펀드 NAV 지연(보고만): VDIGX 수익률이 0인데 SPY가 움직인 날과 다음 날 따라잡은 듯한 날을 `xcheck.VDIGX.stale_nav`에 보고한다. 2025-05-07, 2025-06-24는 Nasdaq과 대조해 Yahoo 값이 한 세션 늦은 것을 확인했지만 다른 불일치 날에는 Yahoo가 더 잘 맞아서(2003~2025 0.2%p 넘게 다른 35행, 0.85×SPY 잔차 합 Yahoo 8.4, Nasdaq 26.5) 수익률은 덮어쓰지 않는다. 연간 수치는 그대로이고 일간 변동성·상관계수에만 영향이 있다.
+- 환율 시차: `xcheck.USDKRW.KRW=X.timing`은 최근 2년 일간 변화의 상관을 시차별로 잰다. 정렬한 뒤에도 다른 시차가 0.05 넘게 높으면 KRW=X가 실제 값을 공급할 때 실패하고, 쉬는 동안에는 측정값만 보고한다(쉬는 소스는 숫자를 틀리게 만들 수 없다).
+- adjclose 교차검증: 분배일의 adjclose 비가 Yahoo 형식과 맞는지, 분배 없는 날 adjclose와 close가 벌어지지 않는지. 정정·보완한 날은 제외한다.
+- 재계산: 모든 세그먼트(시계열·QLD 합성·금·T-bill)의 수익률과 분배 `y`, 금 세그먼트 `staleDays`를 입력에서 체인 코드와 별도로 다시 계산해 비교한다. `dataset.json`은 달력·세그먼트(`note`, `staleDays` 포함)·분배·무위험·환율·CPI·`actualFrom`·`generatedAt`까지 정규화 파일·레지스트리·매니페스트와 대조한다. `manifest.json`은 검증 기록을 뺀 전부(`assets`, `assumptions`, `sources`, `overlapReports`)를 정규화 파일과 `data/reports/overlap.json`, `index_tracking.json`에서 다시 만들어 비교하고, `dataSources`가 `sources`에 있는지 따로 본다.
+- 지수 대조: SPY/^GSPC, QQQ/^NDX 비율이 21일 중앙값에서 1.5% 넘게 벗어난 날이 `indexCrossCheck.reviewedDeviations`에 없으면 실패한다(`xcheck.*.index_tracking`). 알려진 날은 날짜별로 적혀 있고(SPY 4일, QQQ 21일) `AssetMeta.note`에 검사 결과에서 만들어 공시한다. 어느 값이 맞는지 확인하지 못했으며 더 나은 소스가 없으므로 수익률은 고치지 않는다.
+- 2000년대 초 종가 잡음: 지수 대비 일간 잔차는 되돌아오는 잡음이다(1차 자기상관 약 −0.5). 표준편차는 QQQ 2000년 131bp, 2001년 67bp, 2002년 56bp, 2003년 35bp, 2004년 26bp(2006년 8bp), SPY 2000년 53bp, 2001년 36bp, 2002년 30bp, 2003년 22bp, 2004년 18bp다. 그래서 SPY·VOO 대체 구간·QQQ의 2000~2004년 일간 변동성은 신뢰도가 낮고, 합성 QLD의 연간 수익률은 연말 종가 잡음이 2배로 커져 약 ±2%p 움직일 수 있다(같은 식을 ^NDX로 계산한 값과의 차이 2003년 +2.31%p, 2004년 −1.54%p, 2000-01-04~2006-06-21 누적은 −94.52% 대 −94.45%).
+
+이력 보호: 승격 전에 새 값을 누적 기준선(`data/normalized/history_baseline*.parquet`)과 비교한다. 기준선은 직전 실행이 아니라 사람이 검토한 값이므로 허용치 아래 변화가 쌓이거나 실행을 나눠도 빠져나가지 못한다. 허용치를 넘는 변화는 일수와 상관없이 실패하고 기존 데이터를 유지한다. 분할만 있으면 수익률이 그대로라 여기 걸리지 않는다.
+
+| 대상 | 검사 | 허용치 |
+|---|---|---|
+| 자산 수익률 | `history.returns_unchanged` | 절대 1e-4 |
+| 무위험 일간 수익률 | `history.riskfree_unchanged` | 절대 1e-8 (DTB3 1bp ≈ 하루 2.8e-7) |
+| 환율 | `history.fx_unchanged` | 상대 1e-4 |
+| CPI | `history.cpi_unchanged` | 상대 1e-3 (계절조정 재추정은 통과, 기준 변경은 실패) |
+| CPI 최신월 | `history.cpi_through` | 앞당겨지면 실패 |
+| `dataThrough` | `history.data_through` | 앞당겨지면 실패 |
+| 분배 건수 | `history.distributions_not_lost` | 줄면 실패 |
+| 주 소스 | `history.primary_sources` | 대체 소스로 옮겨 가거나 1순위 소스가 짧아지면 실패(1순위로 돌아가는 것과 뒤에 대체 꼬리가 붙는 것은 통과) |
+
+아직 확정되지 않은 값은 기준선에 넣지 않는다. 마지막 `historySettleSessions`(2) 거래일의 자산 수익률(펀드 NAV나 늦은 체결가가 올 수 있다), 1순위 소스 마지막 관측 뒤로 이월했거나 대체 소스에서 온 환율·무위험·CPI가 그렇다. 진짜 값이 오면 검토 없이 교체되고 그때 기준선에 들어간다.
+
+검토 방법은 둘이다. 날짜별로 승인하려면 레지스트리 `reviewedRestatements.<열>.<날짜> = { value, reason }`에 적는다. 열은 자산 id, `riskFree`, `fx`, `cpi`(날짜 자리에 `YYYY-MM`)이고, 그 값일 때만 통과하므로 같은 날이 또 바뀌면 다시 멈춘다. 실패한 검사의 detail이 넣을 항목을 보여 주고, 게시된 값이 정확히 0이었으면 게시본이 틀렸을 수 있다고 알린다. 전체를 승인하려면 `--accept-restatement`를 쓰며 검사 detail과 `last_run.json`에 남는다. 어느 쪽이든 승인된 값이 새 기준선이 된다.
+
+증분과 전체의 수렴: 전체 표만 주는 소스(FRED, H.10, 금 미러, iShares, 월간 금값)는 매 실행 전 구간을 비교해 교체한다. Yahoo는 평소 꼬리 구간(`tailWindowCalendarDays`)만 받고, `fullCompareEveryDays`(7일)마다 전체 이력을 받아 저장본과 대조한다. 차이가 있으면 그 시계열을 전체 교체하고 이력 보호를 거친다. 마지막 대조일과 감지된 정정은 `assumptions.historyRefresh`에 있다.
+
+재현성: 수익률이 close와 분배금에서 나오므로 같은 원본이면 `--full`을 반복해도 값이 같다. adjclose의 float32 잡음(최대 약 4e-6)은 수익률에 들어가지 않는다.

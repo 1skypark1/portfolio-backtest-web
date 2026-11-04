@@ -1,0 +1,695 @@
+"""Hand-calculated fixtures for the reference calculator. The arithmetic is in the comments, not in the calculator."""
+from __future__ import annotations
+
+import json
+import math
+import statistics
+
+import pytest
+
+from scripts import verify_engine as ve
+
+
+def dataset(dates, returns, rf=None, fx=None, cpi=None, distributions=None, actual_from=None):
+    """`returns` holds one list per asset, without the leading null of the first date."""
+    assets = {}
+    for asset, series in returns.items():
+        assert len(series) == len(dates) - 1
+        record = (distributions or {}).get(asset, {})
+        assets[asset] = {
+            "returns": [None, *series],
+            "distributions": {"i": list(record), "y": list(record.values())},
+            "segments": [],
+            "actualFrom": (actual_from or {}).get(asset, dates[0]),
+        }
+    return {
+        "dates": dates,
+        "assets": assets,
+        "riskFree": {"returns": [None, *(rf or [0.0] * (len(dates) - 1))]},
+        "fx": {"usdkrw": fx or [1000.0] * len(dates)},
+        "cpi": cpi or {"months": [dates[0][:7]], "values": [100.0]},
+    }
+
+
+def options(start, end, **overrides):
+    base = {
+        "start": start, "end": end, "dataMode": "extended", "initialUsd": 100, "monthlyContributionUsd": 0,
+        "rebalance": {"kind": "none"}, "reinvestDistributions": True, "feeBps": 0, "slippageBps": 0,
+        "taxRatePct": 0, "fxMode": "none", "real": False,
+    }
+    base.update(overrides)
+    return base
+
+
+def portfolio(**weights):
+    return {"id": "p", "name": "p", "weights": weights}
+
+
+def run(data, weights, **overrides):
+    dates = data["dates"]
+    start = overrides.pop("start", dates[0])
+    end = overrides.pop("end", dates[-1])
+    return ve.run_backtest(data, portfolio(**weights), options(start, end, **overrides))
+
+
+MONTHLY = {"kind": "calendar", "period": "monthly"}
+
+
+def test_buy_and_hold_values_and_dollar_contributions():
+    # 50/50 of 100. Day 1: A 55, B 50 = 105. Day 2: A 49.5, B 60 = 109.5.
+    data = dataset(["2020-01-02", "2020-01-03", "2020-01-06"], {"A": [0.1, -0.1], "B": [0.0, 0.2]})
+    result = run(data, {"A": 50, "B": 50})
+    assert result["finalValue"] == pytest.approx(109.5)
+    assert result["twrEnd"] == pytest.approx(1.095)
+    assert result["contributionUsd"]["A"] == pytest.approx(5 - 5.5)  # dollar P&L, not w·r chained
+    assert result["contributionUsd"]["B"] == pytest.approx(10)
+    assert result["tradeCount"] == 0
+    assert result["invested"] == 100
+
+
+def test_opening_cost_solves_the_equation_and_counts_against_twr():
+    # c = 1%. V' = 101 − 0.01·V' gives V' = 100, cost 1. Then +10%. 101 paid in, 110 left, no other flow: TWR is 110/101.
+    data = dataset(["2020-01-02", "2020-01-03"], {"A": [0.1]})
+    result = run(data, {"A": 100}, initialUsd=101, feeBps=60, slippageBps=40)
+    assert result["totalCost"] == pytest.approx(1)
+    assert result["finalValue"] == pytest.approx(110)
+    assert result["twrEnd"] == pytest.approx(110 / 101)
+    assert result["tradeCount"] == 0
+    # The cost is no daily return: the first period is measured from the start-date close, after the purchase.
+    assert result["annualReturns"]["2020"] == pytest.approx(0.1)
+    assert result["mdd"] == 0
+
+
+def test_contribution_on_first_session_only_and_twr_excludes_the_flow():
+    dates = ["2020-01-30", "2020-01-31", "2020-02-03", "2020-02-04"]
+    data = dataset(dates, {"A": [0.0, 0.0, 0.0]})
+    result = run(data, {"A": 100}, monthlyContributionUsd=10)
+    assert result["invested"] == 110
+    assert result["finalValue"] == pytest.approx(110)
+    assert result["twrEnd"] == pytest.approx(1)
+    assert result["mwr"] == pytest.approx(0, abs=1e-12)
+
+
+def test_contribution_cost_is_in_twr():
+    # Net bought N = 10/1.01. The February return is (100 + N − 10)/100 − 1.
+    dates = ["2020-01-31", "2020-02-03"]
+    data = dataset(dates, {"A": [0.0]})
+    result = run(data, {"A": 100}, initialUsd=101, monthlyContributionUsd=10, feeBps=100)
+    net = 10 / 1.01
+    assert result["finalValue"] == pytest.approx(100 + net)
+    assert result["totalCost"] == pytest.approx(1 + 10 - net)
+    assert result["twrEnd"] == pytest.approx((100 / 101) * (100 + net - 10) / 100)  # opening cost, then February's
+
+
+def test_start_date_gets_no_contribution():
+    data = dataset(["2020-02-03", "2020-02-04"], {"A": [0.0]})
+    assert run(data, {"A": 100}, monthlyContributionUsd=10)["invested"] == 100
+
+
+def test_rebalance_cost_equation():
+    # After the opening V' = 100. A 60, B 40. V' = 100 − 0.01(|V'/2 − 60| + |V'/2 − 40|).
+    # At V' = 99.8: 0.01(10.1 + 9.9) = 0.2. So V' = 99.8 exactly, cost 0.2.
+    dates = ["2020-01-30", "2020-01-31", "2020-02-03"]
+    data = dataset(dates, {"A": [0.2, 0.0], "B": [-0.2, 0.0]})
+    result = run(data, {"A": 50, "B": 50}, initialUsd=101, feeBps=100, rebalance=MONTHLY)
+    assert result["finalValue"] == pytest.approx(99.8)
+    assert result["totalCost"] == pytest.approx(1 + 0.2)
+    assert result["tradeCount"] == 1
+
+
+def test_no_cost_rebalance_preserves_the_total():
+    dates = ["2020-01-30", "2020-01-31", "2020-02-03"]
+    data = dataset(dates, {"A": [0.2, 0.1], "B": [-0.2, 0.0]})
+    result = run(data, {"A": 50, "B": 50}, rebalance=MONTHLY)
+    # 100 restored to 50/50 at January's end, then A +10%.
+    assert result["finalValue"] == pytest.approx(105, abs=1e-9)
+    assert result["totalCost"] == 0
+
+
+def test_tax_on_average_cost_gain_with_second_sale_using_reduced_basis():
+    # Basis 50/50. A 60, B 40. Sell s = 60 − V'/2 of A. Gain s·(1 − 50/60) = s/6, tax 20% of it = s/30.
+    # V' = 100 − (60 − V'/2)/30 = 98 + V'/60, so V' = 98·60/59 = 5880/59.
+    first_value = 5880 / 59
+    dates = ["2020-01-30", "2020-01-31", "2020-02-03", "2020-02-28", "2020-03-02"]
+    data = dataset(dates, {"A": [0.2, 0.0, 0.1, 0.0], "B": [-0.2, 0.0, 0.0, 0.0]})
+    result = run(data, {"A": 50, "B": 50}, taxRatePct=20, rebalance=MONTHLY)
+
+    # Second sale at the end of February. A's basis shrank by the fraction kept, A then rose 10%.
+    a_after = first_value / 2
+    a_basis = 50 * a_after / 60
+    a_now = a_after * 1.1
+    value = a_now + first_value / 2
+    gain_fraction = 1 - a_basis / a_now
+    # V'' = value − 0.2·f·(a_now − V''/2), solved for V''.
+    second_value = (value - 0.2 * gain_fraction * a_now) / (1 - 0.1 * gain_fraction)
+    assert result["finalValue"] == pytest.approx(second_value)
+    assert result["totalTax"] == pytest.approx(100 - first_value + value - second_value)
+    assert result["tradeCount"] == 2
+
+
+def test_sale_at_a_loss_pays_no_tax():
+    # A 50 → 25, B 50 → 45, V = 70, target 35 each. B is sold below its basis of 50.
+    dates = ["2020-01-30", "2020-01-31", "2020-02-03"]
+    data = dataset(dates, {"A": [-0.5, 0.0], "B": [-0.1, 0.0]})
+    result = run(data, {"A": 50, "B": 50}, taxRatePct=10, rebalance=MONTHLY)
+    assert result["tradeCount"] == 1
+    assert result["totalTax"] == 0
+    assert result["finalValue"] == pytest.approx(70)
+
+
+def test_loss_on_one_sale_does_not_offset_a_gain_on_another():
+    # Weights 40/40/10/10. A 40 → 4, B 40 → 50, C and D 10 → 9.5. V = 73. A is bought; B, C and D are sold.
+    # Only B has a gain: fraction 1 − 40/50 = 0.2. C and D sell below their basis and offset nothing.
+    # V' = 73 − 0.1·0.2·(50 − 0.4V') = 72 + 0.008V', so V' = 72/0.992.
+    dates = ["2020-01-30", "2020-01-31", "2020-02-03"]
+    data = dataset(dates, {"A": [-0.9, 0.0], "B": [0.25, 0.0], "C": [-0.05, 0.0], "D": [-0.05, 0.0]})
+    result = run(data, {"A": 40, "B": 40, "C": 10, "D": 10}, taxRatePct=10, rebalance=MONTHLY)
+    assert result["finalValue"] == pytest.approx(72 / 0.992)
+    assert result["totalTax"] == pytest.approx(73 - 72 / 0.992)
+
+
+def test_reinvested_distribution_raises_the_basis():
+    # A: 50 × 1.2 = 60, y = 0.1, paid 60·0.1/1.1. Basis 50 + paid. B stays 50.
+    # f = 1 − basis/60. V' = 110 − 0.2·f·(60 − V'/2), solved for V'.
+    dates = ["2020-01-30", "2020-01-31", "2020-02-03"]
+    data = dataset(dates, {"A": [0.2, 0.0], "B": [0.0, 0.0]}, distributions={"A": {1: 0.1}})
+    result = run(data, {"A": 50, "B": 50}, taxRatePct=20, rebalance=MONTHLY)
+    basis = 50 + 60 * 0.1 / 1.1
+    fraction = 1 - basis / 60
+    value = (110 - 0.2 * fraction * 60) / (1 - 0.1 * fraction)
+    assert result["finalValue"] == pytest.approx(value)
+
+
+def test_reinvest_off_moves_value_to_flat_cash_and_rebalance_sweeps_it():
+    # Day 1: 100 × 1.1 = 110, y = 0.1, cash 10, asset 100. Day 2 +10%: asset 110, total 120.
+    # Day 3 is month end; rebalance moves cash in: asset 120. Day 4 +10%: 132.
+    dates = ["2020-01-28", "2020-01-29", "2020-01-30", "2020-01-31", "2020-02-03"]
+    data = dataset(dates, {"A": [0.1, 0.1, 0.0, 0.1]}, distributions={"A": {1: 0.1}})
+    swept = run(data, {"A": 100}, reinvestDistributions=False, rebalance=MONTHLY)
+    assert swept["finalValue"] == pytest.approx(132)
+    assert swept["tradeCount"] == 1
+    # Without a rebalance the cash never returns: asset 110·1.1 = 121, plus 10.
+    held = run(data, {"A": 100}, reinvestDistributions=False)
+    assert held["finalValue"] == pytest.approx(131)
+    assert held["tradeCount"] == 0
+    # The dollar contribution still holds the whole total return.
+    assert held["contributionUsd"]["A"] == pytest.approx(10 + 10 + 0 + 11)
+    # Reinvesting changes nothing about value here, because the return is total.
+    assert run(data, {"A": 100})["finalValue"] == pytest.approx(133.1)
+
+
+def test_negative_distribution_is_accepted():
+    # y = −0.001 on 100: cash = 100·(−0.001)/0.999, asset rises by the same amount. The total stays 100.
+    data = dataset(["2020-01-02", "2020-01-03"], {"A": [0.0]}, distributions={"A": {1: -0.001}})
+    result = run(data, {"A": 100}, reinvestDistributions=False)
+    assert result["status"] == "ok"
+    assert result["finalValue"] == pytest.approx(100)
+
+
+def test_band_judges_at_t_and_executes_at_t_plus_one_on_that_days_weights():
+    # t: A 60, B 40, 10% off. t+1: A −10% gives 54/40 = 94, restored to 47/47. t+2: A +10% gives 98.7.
+    # Executing at t would restore 50/50 and end at 50·0.9·1.1 + 50 = 99.5.
+    dates = ["2020-01-06", "2020-01-07", "2020-01-08", "2020-01-09"]
+    data = dataset(dates, {"A": [0.2, -0.1, 0.1], "B": [-0.2, 0.0, 0.0]})
+    result = run(data, {"A": 50, "B": 50}, rebalance={"kind": "band", "bandPct": 5, "policy": "full"})
+    assert result["finalValue"] == pytest.approx(98.7)
+    assert result["tradeCount"] == 1
+
+
+def test_band_judged_on_last_window_session_never_executes():
+    dates = ["2020-01-06", "2020-01-07", "2020-01-08"]
+    data = dataset(dates, {"A": [0.2, 0.0], "B": [-0.2, 0.0]})
+    result = run(data, {"A": 50, "B": 50}, end="2020-01-07", rebalance={"kind": "band", "bandPct": 5, "policy": "full"})
+    assert result["tradeCount"] == 0
+    assert result["end"] == "2020-01-07"
+
+
+def test_band_needs_strictly_more_than_the_band():
+    # 54/46: 4%p off under a 5%p band. Nothing happens.
+    dates = ["2020-01-06", "2020-01-07", "2020-01-08"]
+    data = dataset(dates, {"A": [0.08, 0.0], "B": [-0.08, 0.0]})
+    result = run(data, {"A": 50, "B": 50}, rebalance={"kind": "band", "bandPct": 5, "policy": "full"})
+    assert result["tradeCount"] == 0
+
+
+def test_partial_band_restores_only_the_breached_asset_and_shares_the_difference_pro_rata():
+    # Weights 40/30/30, opening V' = 100 (initial 101 at 1%). A ×1.6 = 64, B ×1.1 = 33, C 30, V = 127.
+    # w = .504, .260, .236: only A is more than 8%p off.
+    # V' = 127 − 0.01·[(64 − .4V') + (.6V' − 63)] = 127 − 0.01·(1 + .2V'), so V' = 126.99/1.002.
+    dates = ["2020-01-06", "2020-01-07", "2020-01-08", "2020-01-09"]
+    data = dataset(dates, {"A": [0.6, 0.0, 0.0], "B": [0.1, 0.0, 0.1], "C": [0.0, 0.0, 0.0]})
+    result = run(data, {"A": 40, "B": 30, "C": 30}, initialUsd=101, feeBps=100, rebalance={"kind": "band", "bandPct": 8, "policy": "partial"})
+    value = 126.99 / 1.002
+    b_after = 33 * (0.6 * value) / 63
+    assert result["tradeCount"] == 1
+    assert result["finalValue"] == pytest.approx(value + 0.1 * b_after)
+    assert result["totalCost"] == pytest.approx(1 + 127 - value)
+
+
+def test_partial_sweeps_cash_into_the_unbreached_assets():
+    # Day 1: A 55, y = 0.1 pays 5 to cash, so A 50, B 50, cash 5, V = 105. w = .476, .476: inside the band.
+    # Day 2: A 60, V = 115. w_A = .522, w_B = .435: only B is more than 5%p off.
+    # Day 3 executes: B → 57.5. A, the only unbreached asset, takes all that is left: 57.5. Cash is gone.
+    # Day 4: A +10% adds 5.75.
+    dates = ["2020-01-06", "2020-01-07", "2020-01-08", "2020-01-09", "2020-01-10"]
+    data = dataset(dates, {"A": [0.1, 0.2, 0.0, 0.1], "B": [0.0, 0.0, 0.0, 0.0]}, distributions={"A": {1: 0.1}})
+    result = run(data, {"A": 50, "B": 50}, reinvestDistributions=False, rebalance={"kind": "band", "bandPct": 5, "policy": "partial"})
+    assert result["finalValue"] == pytest.approx(115 + 5.75)
+
+
+def test_partial_uses_breach_set_from_judgement_day_with_execution_day_amounts():
+    # Weights 40/30/30. t: A 65, B 30, C 30, w_A = .52 is 12%p off; B and C are 6%p off. Band 10.
+    # t+1: A −15% gives 55.25, V = 115.25, w_A = .479, back inside the band. The set judged at t still names A:
+    # A → 46.1, and B and C share the remaining 69.15 evenly. t+2: B +10%.
+    dates = ["2020-01-06", "2020-01-07", "2020-01-08", "2020-01-09"]
+    data = dataset(dates, {"A": [0.625, -0.15, 0.0], "B": [0.0, 0.0, 0.1], "C": [0.0, 0.0, 0.0]})
+    result = run(data, {"A": 40, "B": 30, "C": 30}, rebalance={"kind": "band", "bandPct": 10, "policy": "partial"})
+    value = 65 * 0.85 + 60
+    assert result["tradeCount"] == 1
+    assert result["finalValue"] == pytest.approx(value + 0.1 * (0.6 * value / 2))
+
+
+def test_composite_overlap_is_one_full_restore_and_ordinary_month_ends_are_partial():
+    dates = ["2019-12-30", "2019-12-31", "2020-01-02", "2020-01-03", "2020-01-31", "2020-02-03", "2020-02-04"]
+    data = dataset(dates, {
+        "A": [0.3, 0.0, 0.0, 0.3, 0.0, 0.0],
+        "B": [0.1, 0.0, 0.1, 0.0, 0.0, 0.1],
+        "C": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    })
+    result = run(data, {"A": 50, "B": 30, "C": 20}, rebalance={"kind": "composite", "bandPct": 5, "policy": "partial"})
+    # Dec 31: 65/33/20 = 118, A 5.08%p off. Jan 2 is both the execution and the restore: 59/35.4/23.6, full wins.
+    a, b, c = 59.0, 35.4, 23.6
+    b *= 1.1  # Jan 3
+    a *= 1.3  # Jan 31 gives A 76.7
+    total = a + b + c
+    assert abs(a / total - 0.5) > 0.05
+    # Feb 3 executes the January judgement partially: A to target, B and C share the rest pro rata.
+    a_after = 0.5 * total
+    b_after = b * (total - a_after) / (b + c)
+    assert result["tradeCount"] == 2
+    assert result["finalValue"] == pytest.approx(total + 0.1 * b_after)
+
+
+def test_composite_restores_in_july_without_a_breach_and_ignores_daily_breaches():
+    # June ends inside the band. July's first session restores anyway: 51 + 50 = 101 → 50.5 each. Then A +10%.
+    dates = ["2020-06-29", "2020-06-30", "2020-07-01", "2020-07-02"]
+    data = dataset(dates, {"A": [0.02, 0.0, 0.1], "B": [0.0, 0.0, 0.0]})
+    result = run(data, {"A": 50, "B": 50}, rebalance={"kind": "composite", "bandPct": 5, "policy": "full"})
+    assert result["tradeCount"] == 1
+    assert result["finalValue"] == pytest.approx(101 + 5.05)
+    # A mid-month breach is not judged at all: composite only looks at month ends.
+    dates = ["2020-08-03", "2020-08-04", "2020-08-05"]
+    data = dataset(dates, {"A": [0.5, 0.0], "B": [0.0, 0.0]})
+    result = run(data, {"A": 50, "B": 50}, rebalance={"kind": "composite", "bandPct": 5, "policy": "full"})
+    assert result["tradeCount"] == 0
+
+
+SIX_MONTHS = [
+    "2020-01-02", "2020-01-31", "2020-02-03", "2020-02-28", "2020-03-02", "2020-03-31", "2020-04-01", "2020-04-30",
+    "2020-05-01", "2020-05-29", "2020-06-01", "2020-06-30", "2020-07-01", "2020-07-31",
+]
+
+
+@pytest.mark.parametrize(
+    "rule, kwargs, expected",
+    [
+        (MONTHLY, {}, 6),  # Jan..Jun. Jul 31 is the last data row: no known next session, so not executed.
+        ({"kind": "calendar", "period": "quarterly"}, {}, 2),  # Mar, Jun
+        ({"kind": "calendar", "period": "semiannual"}, {}, 1),  # Jun
+        ({"kind": "calendar", "period": "annual"}, {}, 0),
+        ({"kind": "interval", "months": 2}, {}, 3),  # Jan (start month counts), Mar, May. Jul is the last row.
+        ({"kind": "interval", "months": 5}, {}, 2),  # Jan, Jun
+        ({"kind": "interval", "months": 2}, {"start": "2020-02-03"}, 3),  # Feb, Apr, Jun
+        (MONTHLY, {"end": "2020-03-31"}, 3),  # the window ends on a known month end, so it executes
+        (MONTHLY, {"end": "2020-03-30"}, 2),  # the end snaps back to Mar 2, so March's end is outside the window
+        (MONTHLY, {"start": "2020-01-31"}, 5),  # nothing executes on the start date
+    ],
+)
+def test_calendar_schedules(rule, kwargs, expected):
+    # A drifts every session, so every due date has something to trade.
+    data = dataset(SIX_MONTHS, {"A": [0.01] * (len(SIX_MONTHS) - 1), "B": [0.0] * (len(SIX_MONTHS) - 1)})
+    assert run(data, {"A": 50, "B": 50}, rebalance=rule, **kwargs)["tradeCount"] == expected
+
+
+def test_single_asset_rebalance_moves_nothing_and_is_not_a_trade():
+    data = dataset(SIX_MONTHS, {"A": [0.01] * (len(SIX_MONTHS) - 1)})
+    result = run(data, {"A": 100}, rebalance=MONTHLY, feeBps=50)
+    assert result["tradeCount"] == 0
+    assert result["totalCost"] == pytest.approx(100 - 100 / 1.005)
+
+
+def test_drawdown_metrics_and_period_returns():
+    # Index 1, 1.2, 0.9, 1.0, 1.3.
+    dates = ["2020-12-30", "2020-12-31", "2021-01-04", "2021-01-05", "2021-02-01"]
+    returns = [0.2, -0.25, 1 / 9, 0.3]
+    rf = [0.001] * 4
+    result = run(dataset(dates, {"A": returns}, rf=rf), {"A": 100})
+    assert result["mdd"] == pytest.approx(-0.25)
+    assert result["mddPeakDate"] == "2020-12-31"
+    assert result["mddTroughDate"] == "2021-01-04"
+    assert result["mddRecoveryDate"] == "2021-02-01"
+    assert result["twrEnd"] == pytest.approx(1.3)
+    # 2020-12-30 to 2021-02-01 is 33 calendar days.
+    cagr = 1.3 ** (365.25 / 33) - 1
+    assert result["cagr"] == pytest.approx(cagr)
+    assert result["volatility"] == pytest.approx(statistics.stdev(returns) * math.sqrt(252))
+    excess = [r - 0.001 for r in returns]
+    annual_excess = statistics.mean(excess) * 252
+    assert result["sharpe"] == pytest.approx(annual_excess / (statistics.stdev(excess) * math.sqrt(252)))
+    downside = math.sqrt(sum(min(x, 0) ** 2 for x in excess) / 3)
+    assert result["sortino"] == pytest.approx(annual_excess / (downside * math.sqrt(252)))
+    assert result["calmar"] == pytest.approx(cagr / 0.25)
+    assert result["annualReturns"] == pytest.approx({"2020": 0.2, "2021": 1.3 / 1.2 - 1})
+    assert result["monthlyReturns"] == pytest.approx({"2020-12": 0.2, "2021-01": 1 / 1.2 - 1, "2021-02": 0.3})
+    assert result["longestLosingMonths"] == 1
+
+
+def test_unrecovered_drawdown_and_longest_losing_run():
+    dates = ["2020-01-31", "2020-02-28", "2020-03-31", "2020-04-30", "2020-05-29"]
+    result = run(dataset(dates, {"A": [-0.1, -0.1, 0.05, -0.1]}), {"A": 100})
+    assert result["mddRecoveryDate"] is None
+    assert result["mddPeakDate"] == "2020-01-31"
+    assert result["mddTroughDate"] == "2020-05-29"
+    # The start date is the only session in January. It holds no return, so January is not listed at all.
+    assert "2020-01" not in result["monthlyReturns"]
+    assert "2020" in result["annualReturns"]
+    assert result["longestLosingMonths"] == 2
+
+
+def test_fx_applied_reports_money_at_the_start_rate_in_the_same_terms_as_the_metrics():
+    # A +10%, KRW weakens 10% on day 1. Index 1.21. 110 USD at 1100 is 121 000 KRW, or 121 at the start rate of 1000.
+    # 365 days apart for an easy XIRR.
+    dates = ["2021-01-04", "2021-01-05", "2022-01-04"]
+    data = dataset(dates, {"A": [0.1, 0.0]}, fx=[1000.0, 1100.0, 1100.0])
+    result = run(data, {"A": 100}, fxMode="fxApplied")
+    assert result["twrEnd"] == pytest.approx(1.21)
+    assert result["finalValue"] == pytest.approx(121)
+    assert result["contributionUsd"]["A"] == pytest.approx(21)
+    assert result["mwr"] == pytest.approx(0.21)
+    # fxMode none ignores the rate entirely.
+    assert run(data, {"A": 100})["twrEnd"] == pytest.approx(1.1)
+
+
+def test_real_deflates_by_month_and_carries_missing_and_latest_months():
+    # 100 in Jan, 110 in Feb, nothing in Mar (carry 110), 121 in Apr, nothing after (carry 121).
+    dates = ["2020-01-31", "2020-02-03", "2020-03-02", "2020-04-01", "2020-05-01"]
+    cpi = {"months": ["2020-01", "2020-02", "2020-04"], "values": [100.0, 110.0, 121.0]}
+    result = run(dataset(dates, {"A": [0.0] * 4}, cpi=cpi), {"A": 100}, real=True)
+    assert result["twrEnd"] == pytest.approx(100 / 121)
+    assert result["monthlyReturns"] == pytest.approx({
+        "2020-02": 100 / 110 - 1, "2020-03": 0.0, "2020-04": 110 / 121 - 1, "2020-05": 0.0,
+    }, abs=1e-12)
+    # Flat nominal money loses what the price level gained, in start-date prices.
+    assert result["finalValue"] == pytest.approx(100 * 100 / 121)
+    assert result["invested"] == 100
+    assert result["contributionUsd"]["A"] == pytest.approx(100 * (100 / 121 - 1))
+
+
+def test_fx_applied_contribution_costs_more_home_currency_when_the_rate_rises():
+    # 100 at 1000. Rate 1100 on Feb 1: the holding is worth 110 at the start rate and 10 USD buys 11 more.
+    # TWR is the rate move only.
+    dates = ["2021-01-29", "2021-02-01"]
+    data = dataset(dates, {"A": [0.0]}, fx=[1000.0, 1100.0])
+    result = run(data, {"A": 100}, fxMode="fxApplied", monthlyContributionUsd=10)
+    assert result["invested"] == pytest.approx(111)
+    assert result["finalValue"] == pytest.approx(121)
+    assert result["twrEnd"] == pytest.approx(1.1)
+
+
+def test_fx_applied_taxes_the_home_currency_gain():
+    # Rate +10% and A +10% on day 1. At the start rate A = 50·1.1·1.1 = 60.5, B = 55, V = 115.5.
+    # A's gain per unit sold is (60.5 − 50)/60.5, which holds the currency gain. Sold: 60.5 − x/2, and at 20%:
+    # x = 115.5 − 0.2·(10.5/60.5)·(60.5 − x/2) = 113.4 + 0.1·(10.5/60.5)·x.
+    dates = ["2021-01-04", "2021-01-29", "2021-02-26"]
+    data = dataset(dates, {"A": [0.1, 0.0], "B": [0.0, 0.0]}, fx=[1000.0, 1100.0, 1100.0])
+    result = run(data, {"A": 50, "B": 50}, fxMode="fxApplied", taxRatePct=20, rebalance=MONTHLY)
+    value = 113.4 / (1 - 0.1 * 10.5 / 60.5)
+    assert result["finalValue"] == pytest.approx(value)
+    assert result["totalTax"] == pytest.approx(115.5 - value)
+
+
+def test_currency_gain_with_nothing_to_sell_is_not_taxed():
+    # A and B flat in USD, rate +10%. A 55 and B 55, nothing to rebalance, so no sale and no tax on the unrealised gain.
+    dates = ["2021-01-04", "2021-01-29", "2021-02-26"]
+    data = dataset(dates, {"A": [0.0, 0.0], "B": [0.0, 0.0]}, fx=[1000.0, 1100.0, 1100.0])
+    result = run(data, {"A": 50, "B": 50}, fxMode="fxApplied", taxRatePct=20, rebalance=MONTHLY)
+    assert result["tradeCount"] == 0
+    assert result["totalTax"] == 0
+    assert result["finalValue"] == pytest.approx(110)
+
+
+def test_real_sharpe_compares_like_with_like():
+    # A +10% and rf +1% on each session. CPI 100, 110, 110, 110. Deflating both sides makes the excess
+    # (0.1 − 0.01)·cpi(t−1)/cpi(t): 0.09·100/110, 0.09, 0.09. Against the nominal rf the first would be 1.1·100/110 − 1.01 = −0.01.
+    dates = ["2020-01-31", "2020-02-03", "2020-02-04", "2020-02-05"]
+    cpi = {"months": ["2020-01", "2020-02"], "values": [100.0, 110.0]}
+    data = dataset(dates, {"A": [0.1, 0.1, 0.1]}, rf=[0.01, 0.01, 0.01], cpi=cpi)
+    result = run(data, {"A": 100}, real=True)
+    excess = [0.09 * 100 / 110, 0.09, 0.09]
+    assert result["sharpe"] == pytest.approx(statistics.mean(excess) * 252 / (statistics.stdev(excess) * math.sqrt(252)))
+    returns = [1.1 * 100 / 110 - 1, 0.1, 0.1]
+    assert result["volatility"] == pytest.approx(statistics.stdev(returns) * math.sqrt(252))
+
+
+def test_fx_applied_keeps_the_t_bill_as_a_rate():
+    # A flat in USD, rate +10% then −10%, rf 1%. Excess = 0.1 − 0.01, −0.1 − 0.01. The exchange-rate risk stays in.
+    dates = ["2021-01-04", "2021-01-05", "2021-01-06"]
+    data = dataset(dates, {"A": [0.0, 0.0]}, rf=[0.01, 0.01], fx=[1000.0, 1100.0, 990.0])
+    result = run(data, {"A": 100}, fxMode="fxApplied")
+    excess = [0.09, -0.11]
+    assert result["sharpe"] == pytest.approx(statistics.mean(excess) * 252 / (statistics.stdev(excess) * math.sqrt(252)))
+
+
+def test_cash_pnl_closes_the_ledger_under_fx():
+    # Day 1: A 100·1.1 = 110, y = 0.1 pays 10, so A 100, cash 10. Day 2: rate +10%: A 110, cash 11, total 121.
+    # P&L on A: 10 + 10. P&L on cash: 1. 100 + 20 + 1 = 121.
+    dates = ["2021-01-04", "2021-01-05", "2021-01-06"]
+    data = dataset(dates, {"A": [0.1, 0.0]}, fx=[1000.0, 1000.0, 1100.0], distributions={"A": {1: 0.1}})
+    result = run(data, {"A": 100}, fxMode="fxApplied", reinvestDistributions=False)
+    assert result["finalValue"] == pytest.approx(121)
+    assert result["contributionUsd"]["A"] == pytest.approx(20)
+    assert result["contributionCash"] == pytest.approx(1)
+
+
+ZERO_DATES = ["2021-01-04", "2021-01-29", "2021-02-01", "2021-02-26", "2021-03-01", "2021-03-31"]
+ZERO_RETURNS = [0.1, 0.0, -0.1, 0.0, 0.2]
+
+
+def test_zero_initial_starts_the_statistics_at_the_first_contribution():
+    # January's +10% finds no money and is no return. Feb 1 buys 100. −10% gives 90, Mar 1 adds 100 for 190, +20% gives 228.
+    data = dataset(ZERO_DATES, {"A": ZERO_RETURNS})
+    result = run(data, {"A": 100}, initialUsd=0, monthlyContributionUsd=100)
+    assert result["start"] == "2021-01-04"
+    assert result["finalValue"] == pytest.approx(228)
+    assert result["invested"] == 200
+    assert result["twrEnd"] == pytest.approx(0.9 * 1.2)
+    # Feb 1 to Mar 31 is 58 days. The sample is the three sessions after Feb 1.
+    assert result["cagr"] == pytest.approx((0.9 * 1.2) ** (365.25 / 58) - 1)
+    assert result["volatility"] == pytest.approx(statistics.stdev([-0.1, 0.0, 0.2]) * math.sqrt(252))
+    assert result["monthlyReturns"] == pytest.approx({"2021-02": -0.1, "2021-03": 0.2}, abs=1e-12)
+    assert result["mddPeakDate"] == "2021-02-01"
+    assert result["mddTroughDate"] == "2021-02-26"
+
+
+def test_zero_initial_matches_a_run_starting_on_the_first_contribution():
+    data = dataset(ZERO_DATES, {"A": ZERO_RETURNS, "B": [0.0, 0.0, 0.1, 0.0, -0.1]}, rf=[0.001] * 5)
+    rule = {"kind": "band", "bandPct": 1, "policy": "partial"}
+    common = {"monthlyContributionUsd": 100, "feeBps": 10, "taxRatePct": 20, "rebalance": rule}
+    zero = run(data, {"A": 60, "B": 40}, initialUsd=0, **common)
+    later = run(data, {"A": 60, "B": 40}, initialUsd=100, start="2021-02-01", **common)
+    for field in ve.VALUE_FIELDS + ve.MAP_FIELDS:
+        assert zero[field] == pytest.approx(later[field]), field
+    assert zero["tradeCount"] == later["tradeCount"]
+
+
+def test_reinvesting_or_not_leaves_the_tax_the_same_when_the_price_is_flat():
+    # A's price never moves: the 10% return on day 1 is all distribution. Reinvested, basis 50 + 5 against 55: no gain.
+    # Not reinvested, basis 50 against 50: no gain. Neither sale of A is taxed.
+    dates = ["2020-01-30", "2020-01-31", "2020-02-03"]
+    data = dataset(dates, {"A": [0.1, 0.0], "B": [0.0, 0.0]}, distributions={"A": {1: 0.1}})
+    for reinvest in (True, False):
+        result = run(data, {"A": 50, "B": 50}, taxRatePct=20, rebalance=MONTHLY, reinvestDistributions=reinvest)
+        assert result["totalTax"] == pytest.approx(0, abs=1e-12)
+        assert result["finalValue"] == pytest.approx(105)
+
+
+def test_daily_return_keeps_its_digits_on_a_tiny_return():
+    # Excess 0, 1e-6, 2e-6: mean 1e-6, sample deviation 1e-6, so Sharpe = √252 exactly.
+    # value/value − 1 carries an absolute error near 2e-16, about 1e-10 of these returns. The P&L form does not.
+    dates = ["2020-01-06", "2020-01-07", "2020-01-08", "2020-01-09"]
+    data = dataset(dates, {"A": [1e-6, 2e-6, 3e-6]}, rf=[1e-6, 1e-6, 1e-6])
+    result = run(data, {"A": 100}, initialUsd=10000)
+    assert result["sharpe"] == pytest.approx(math.sqrt(252), rel=1e-13)
+
+
+def test_a_due_rebalance_with_nothing_to_move_costs_nothing():
+    # Identical assets stay on target, so every monthly check finds nothing. Only the opening cost is paid.
+    data = dataset(SIX_MONTHS, {"A": [0.01] * 13, "B": [0.01] * 13})
+    result = run(data, {"A": 50, "B": 50}, rebalance=MONTHLY, initialUsd=101, feeBps=100)
+    assert result["tradeCount"] == 0
+    assert result["totalCost"] == pytest.approx(1)
+
+
+def test_xirr_known_answers():
+    assert ve.xirr([("2021-01-04", -100.0), ("2022-01-04", 110.0)]) == pytest.approx(0.1, abs=1e-12)
+    assert ve.xirr([("2021-01-04", -100.0), ("2022-01-04", 100.0)]) == pytest.approx(0.0, abs=1e-12)
+    # −100 now, −100 in a year, +231 in two years: 100·1.1² + 100·1.1 = 231.
+    assert ve.xirr([("2021-01-04", -100.0), ("2022-01-04", -100.0), ("2023-01-04", 231.0)]) == pytest.approx(0.1, abs=1e-12)
+    assert ve.xirr([("2021-01-04", -100.0), ("2022-01-04", -50.0)]) is None
+
+
+def test_mwr_with_a_contribution_uses_flow_dates():
+    # 100 at the start, 100 more on Feb 1, then +10% on the 200. Check that the rate zeroes the NPV of those dated flows.
+    dates = ["2021-01-29", "2021-02-01", "2021-02-26"]
+    data = dataset(dates, {"A": [0.0, 0.1]})
+    result = run(data, {"A": 100}, monthlyContributionUsd=100)
+    rate = result["mwr"]
+    years_first = ve.days_between(dates[0], dates[2]) / 365
+    years_second = ve.days_between(dates[1], dates[2]) / 365
+    npv = -100 * (1 + rate) ** years_first - 100 * (1 + rate) ** years_second + result["finalValue"]
+    assert result["finalValue"] == pytest.approx(220)
+    assert npv == pytest.approx(0, abs=1e-8)
+
+
+def test_window_snaps_to_sessions():
+    dates = ["2020-01-03", "2020-01-06", "2020-01-07", "2020-01-08"]
+    data = dataset(dates, {"A": [0.1, 0.1, 0.1]})
+    result = run(data, {"A": 100}, start="2020-01-04", end="2020-01-07")  # a Saturday start
+    assert (result["start"], result["end"]) == ("2020-01-06", "2020-01-07")
+    assert result["twrEnd"] == pytest.approx(1.1)
+
+
+def test_actual_only_takes_the_latest_actual_from_and_ignores_zero_weights():
+    dates = ["2020-01-06", "2020-01-07", "2020-01-08", "2020-01-09"]
+    data = dataset(dates, {"A": [0.5, 0.1, 0.1], "B": [0.5, 0.1, 0.1], "Z": [0.5, 0.5, 0.5]},
+                   actual_from={"A": "2020-01-06", "B": "2020-01-07", "Z": "2020-01-09"})
+    result = run(data, {"A": 50, "B": 50, "Z": 0}, dataMode="actualOnly")
+    assert result["start"] == "2020-01-07"
+    assert result["twrEnd"] == pytest.approx(1.21)
+    assert run(data, {"A": 50, "B": 50}, dataMode="actualOnly", start="2020-01-08")["start"] == "2020-01-08"
+    assert run(data, {"A": 50, "B": 50}, dataMode="actualOnly", end="2020-01-06")["status"] == "failure"
+
+
+def test_null_in_window_fails_but_null_on_or_before_start_does_not():
+    dates = ["2020-01-06", "2020-01-07", "2020-01-08", "2020-01-09"]
+    data = dataset(dates, {"A": [None, 0.1, 0.1]})
+    assert run(data, {"A": 100})["status"] == "failure"
+    assert run(data, {"A": 100}, start="2020-01-07")["status"] == "ok"
+    rf_data = dataset(dates, {"A": [0.1, 0.1, 0.1]}, rf=[0.0, None, 0.0])
+    assert run(rf_data, {"A": 100})["status"] == "failure"
+    fx_data = dataset(dates, {"A": [0.1, 0.1, 0.1]}, fx=[1000.0, None, 1000.0, 1000.0])
+    assert run(fx_data, {"A": 100}, fxMode="fxApplied")["status"] == "failure"
+    assert run(fx_data, {"A": 100})["status"] == "ok"
+
+
+@pytest.mark.parametrize(
+    "weights, kwargs",
+    [
+        ({"A": 60}, {}),  # does not sum to 100
+        ({"NOPE": 100}, {}),
+        ({"A": 100}, {"start": "2020-01-07", "end": "2020-01-07"}),  # one session
+        ({"A": 100}, {"start": "2020-01-11", "end": "2020-01-12"}),  # after the data
+        ({"A": 100}, {"start": "2020-01-08", "end": "2020-01-06"}),  # inverted
+        ({"A": 100}, {"initialUsd": 0, "monthlyContributionUsd": 100}),  # January only: never funded
+        ({"A": 100}, {"initialUsd": 0, "monthlyContributionUsd": 0}),
+    ],
+)
+def test_failures(weights, kwargs):
+    data = dataset(["2020-01-06", "2020-01-07", "2020-01-08"], {"A": [0.1, 0.1]})
+    assert run(data, weights, **kwargs)["status"] == "failure"
+
+
+def test_zero_initial_needs_a_session_after_the_first_contribution():
+    data = dataset(["2020-01-30", "2020-01-31", "2020-02-03", "2020-02-04"], {"A": [0.1, 0.1, 0.1]})
+    assert run(data, {"A": 100}, initialUsd=0, monthlyContributionUsd=100, end="2020-02-03")["status"] == "failure"
+    assert run(data, {"A": 100}, initialUsd=0, monthlyContributionUsd=100)["status"] == "ok"
+
+
+def test_two_sessions_have_no_sample_deviation():
+    result = run(dataset(["2020-01-06", "2020-01-07"], {"A": [0.1]}), {"A": 100})
+    assert result["status"] == "ok"
+    assert result["volatility"] is None and result["sharpe"] is None and result["sortino"] is None
+    assert result["mdd"] == 0 and result["calmar"] is None
+
+
+def test_portfolio_rule_overrides_the_option_rule():
+    dates = ["2020-01-30", "2020-01-31", "2020-02-03"]
+    data = dataset(dates, {"A": [0.2, 0.0], "B": [-0.2, 0.0]})
+    own_rule = {**portfolio(A=50, B=50), "rebalance": MONTHLY}
+    assert ve.run_backtest(data, own_rule, options(dates[0], dates[-1]))["tradeCount"] == 1
+    assert run(data, {"A": 50, "B": 50})["tradeCount"] == 0
+
+
+def test_ledger_identity_with_everything_on():
+    dates = SIX_MONTHS
+    n = len(dates) - 1
+    a = [0.03 if i % 3 else -0.02 for i in range(n)]
+    b = [-0.01 if i % 2 else 0.02 for i in range(n)]
+    data = dataset(dates, {"A": a, "B": b}, distributions={"A": {3: 0.01}, "B": {5: 0.02, 9: -0.001}})
+    for rule in (MONTHLY, {"kind": "band", "bandPct": 1, "policy": "partial"}, {"kind": "composite", "bandPct": 1, "policy": "full"}):
+        result = run(data, {"A": 60, "B": 40}, rebalance=rule, monthlyContributionUsd=10, feeBps=10, slippageBps=5, taxRatePct=22, reinvestDistributions=False)
+        accounted = result["invested"] - result["totalCost"] - result["totalTax"] + sum(result["contributionUsd"].values())
+        assert accounted == pytest.approx(result["finalValue"], abs=1e-9)
+
+
+def test_case_matrix_covers_what_was_asked_and_matches_the_file():
+    cases = ve.build_cases()
+    ids = [case["id"] for case in cases]
+    assert len(ids) == len(set(ids)) and len(ids) >= 45
+    assert all(abs(sum(case["portfolio"]["weights"].values()) - 100) < 1e-9 for case in cases)
+    used_weights = [case["portfolio"]["weights"] for case in cases]
+    assert all(preset in used_weights for preset in ve.PRESETS.values())
+    rules = [json.dumps(case["options"]["rebalance"], sort_keys=True) for case in cases]
+    assert all(json.dumps(rule, sort_keys=True) in rules for rule in ve.RULES.values())
+    assert any(case["options"]["dataMode"] == "actualOnly" and set(case["portfolio"]["weights"]) == {"QLD", "SCHD", "SGOV", "GLDM"} for case in cases)
+    assert json.loads(ve.CASES_PATH.read_text(encoding="utf-8"))["cases"] == cases
+
+
+def _result(**overrides):
+    base = {
+        "status": "ok", "start": "2020-01-02", "end": "2020-01-03", "finalValue": 110.0, "twrEnd": 1.1, "cagr": 0.5,
+        "volatility": 0.2, "mdd": -0.1, "mddTroughDate": "2020-01-03", "mddPeakDate": "2020-01-02", "mddRecoveryDate": None,
+        "sharpe": 1.0, "sortino": 1.5, "calmar": 5.0, "tradeCount": 3, "totalCost": 0.0, "totalTax": 0.0,
+        "annualReturns": {"2020": 0.1}, "monthlyReturns": {"2020-01": 0.1}, "mwr": 0.5, "invested": 100.0,
+        "longestLosingMonths": 0, "contributionUsd": {"SPY": 10.0},
+    }
+    base.update(overrides)
+    return base
+
+
+@pytest.mark.parametrize(
+    "overrides, fragment",
+    [
+        ({"finalValue": 110.001}, "c.finalValue"),
+        ({"tradeCount": 4}, "c.tradeCount"),
+        ({"mddPeakDate": "2020-01-03"}, "c.mddPeakDate"),
+        ({"mddRecoveryDate": "2020-01-03"}, "c.mddRecoveryDate"),
+        ({"mwr": None}, "c.mwr"),
+        ({"annualReturns": {"2020": 0.1, "2021": 0.2}}, "c.annualReturns.2021"),
+        ({"monthlyReturns": {"2020-01": 0.11}}, "c.monthlyReturns.2020-01"),
+        ({"contributionUsd": {"QQQ": 10.0}}, "c.contributionUsd"),
+        ({"status": "failure"}, "c.status"),
+    ],
+)
+def test_compare_reports_each_difference(overrides, fragment):
+    differences = ve.compare_results({"c": _result(**overrides)}, {"c": _result()})
+    assert differences and any(fragment in line for line in differences)
+
+
+def test_compare_tolerates_noise_only():
+    assert ve.compare_results({"c": _result(finalValue=110.0 * (1 + 5e-10))}, {"c": _result()}) == []
+    assert ve.compare_results({"c": _result(totalTax=1e-14)}, {"c": _result()}) == []
+    assert ve.compare_results({"c": _result(finalValue=110.0 * (1 + 2e-9))}, {"c": _result()}) != []
+    assert ve.compare_results({"x": {"status": "failure"}}, {"x": {"status": "failure", "reason": "r"}}) == []
+    assert ve.compare_results({}, {"c": _result()}) == ["c: missing from ts output"]
+
+
+def test_compare_command_exit_codes(tmp_path, capsys):
+    ts_path, py_path = tmp_path / "ts.json", tmp_path / "py.json"
+    py_path.write_text(json.dumps({"results": {"c": _result()}}))
+    ts_path.write_text(json.dumps({"results": {"c": _result()}}))
+    assert ve.main(["--compare", "--ts-output", str(ts_path), "--output", str(py_path)]) == 0
+    ts_path.write_text(json.dumps({"results": {"c": _result(cagr=0.6)}}))
+    assert ve.main(["--compare", "--ts-output", str(ts_path), "--output", str(py_path)]) == 1
+    assert "c.cagr" in capsys.readouterr().out
+    assert ve.main(["--compare", "--ts-output", str(tmp_path / "absent.json"), "--output", str(py_path)]) == 1

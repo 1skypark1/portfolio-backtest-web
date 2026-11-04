@@ -1,0 +1,460 @@
+{
+  "schemaVersion": 1,
+  "firstDate": "2000-01-03",
+  "fetchStart": "1999-11-01",
+  "tailWindowCalendarDays": 60,
+  "maxCarrySessions": 5,
+  "fullCompareEveryDays": 7,
+  "historySettleSessions": 2,
+  "sharesAsOf": "2026-11-04",
+  "verification": {
+    "yearGrowthGap": 0.003,
+    "cumulativeGrowthGap": 0.005,
+    "publishedOverrides": {
+      "QLD": { "yearGrowthGap": 0.0035, "cumulativeGrowthGap": 0.01 },
+      "SPY": { "cumulativeGrowthGap": 0.0075 },
+      "QQQ": { "exceptions": {
+        "2000": "데이터 +1.29%. 1999-12-31~2000-01-03 QQQ 종가 +3.69%가 첫 날 잡음으로 공시 NAV와 어긋난다. 2000년 QQQ 일간 잔차 표준편차 131bp(^NDX 대비)이며 더 나은 소스가 없어 원본 유지.",
+        "2001": "데이터 -0.84%. 연말 종가와 NAV 차이로 2001~2003 세 해 합계는 약 -0.05%로 상쇄된다. 2004년 이후는 연 0.15% 이내.",
+        "2002": "데이터 +0.47%. 2001 항목과 같은 연말 종가 차이.",
+        "2003": "데이터 +0.33%. 2001 항목과 같은 연말 종가 차이."
+      } },
+      "DVY": { "exceptions": { "2007": "데이터 -0.31%, 2008 +0.19%, 2009 +0.14%로 다음 해에 상쇄되는 연말 종가와 NAV 차이." } }
+    },
+    "note": "연간 공시 수익률과의 성장률 비 허용치. NAV와 종가의 연말 차이로 작은 괴리는 정상이고 다음 해에 상쇄된다. SPY는 UIT라 분배금을 지급일까지 현금으로 들고 있어 누적 +0.58%(16년, 연 0.04%)만큼 공시보다 높게 나온다."
+  },
+  "peerChecks": [
+    { "series": "VOO", "peer": "SPY", "maxAbsResidual": 0.02, "reviewed": {}, "maxYearGrowthGap": 0.005 },
+    { "series": "QQQM", "peer": "QQQ", "maxAbsResidual": 0.01, "reviewed": {}, "maxYearGrowthGap": 0.004 },
+    { "series": "GLDM", "peer": "GLD", "maxAbsResidual": 0.015, "reviewed": {}, "maxYearGrowthGap": 0.006 },
+    {
+      "series": "GLD", "peer": "GC=F", "maxAbsResidual": 0.04, "maxYearGrowthGap": 0.015,
+      "note": "GC=F는 13:30(뉴욕) 정산, GLD는 16:00 종가라 오후 뉴스가 있는 날 벌어지고 다음 날 되돌아온다. 실물 대조용이며 수익률 입력이 아니다.",
+      "reviewed": {
+        "2008-09-18": "2008-09 금융위기: 정산 후 움직임, 다음 날 되돌림", "2008-09-19": "2008-09-18의 되돌림",
+        "2008-10-10": "2008 금융위기 정산 시점 차이", "2008-11-13": "2008 금융위기 정산 시점 차이",
+        "2009-03-18": "FOMC 양적완화 발표가 정산 후", "2009-03-19": "2009-03-18의 되돌림",
+        "2013-09-18": "FOMC 테이퍼링 보류 발표가 정산 후", "2013-09-19": "2013-09-18의 되돌림"
+      }
+    },
+    {
+      "series": "SCHD", "peer": "DVY", "maxAbsResidual": 0.025,
+      "reviewed": { "2020-03-23": "2020-03 코로나 급변동, 다음 날 되돌림", "2020-03-24": "2020-03-23의 되돌림", "2020-04-09": "2020-04 코로나 반등 업종 차이" }
+    },
+    {
+      "series": "DVY", "peer": "SPY", "to": "2011-10-20", "maxAbsResidual": 0.05,
+      "note": "SCHD 설정 전 DVY 구간의 대조. 그 뒤는 SCHD/DVY가 맡는다.",
+      "reviewed": { "2008-10-10": "2008 금융위기 금융주 비중 차이", "2008-10-13": "2008 금융위기 반등 폭 차이" }
+    },
+    {
+      "series": "VDIGX", "peer": "SPY", "multiple": 0.85, "from": "2003-01-01", "maxAbsResidual": 0.025,
+      "note": "2002-12-06 전 유틸리티 펀드 시절은 시장과 따로 움직여 제외한다. 그 구간은 발행사 연간 공시와 이력 보호가 지킨다.",
+      "reviewed": { "2008-11-21": "2008 금융위기 반등 폭 차이", "2025-01-27": "2025-01-27 기술주 급락일, 펀드에 비중이 낮아 잔차 큼" }
+    },
+    { "series": "QLD", "peer": "QQQ", "multiple": 2, "maxAbsResidual": 0.03, "reviewed": { "2008-07-18": "2008 고변동 장세의 QLD 종가 괴리, 전후 며칠 내 상쇄. 원본 유지", "2008-09-29": "2008-09 금융위기 종가 괴리. 원본 유지", "2008-09-30": "2008-09 금융위기 종가 괴리. 원본 유지" } }
+  ],
+  "parameters": {
+    "qldSynthetic": {
+      "leverage": 2,
+      "underlying": "QQQ",
+      "underlyingSpreadPctPerYear": 0.20,
+      "financingMultiple": 1,
+      "expensePctPerYear": 0.95,
+      "tradingDaysPerYear": 252,
+      "note": "CONTRACT 2 고정값. 중첩 구간에 적합하지 않으며 QLD 현재 공시 보수(gross 0.96 / net 0.89)와 달라도 바꾸지 않는다."
+    },
+    "goldSpot": { "feePctPerYear": 0.40, "tradingDaysPerYear": 252 },
+    "tbill": { "maturityDays": 91, "dayCountBasis": 360 }
+  },
+  "series": {
+    "SPY": {
+      "kind": "etf",
+      "sources": [{ "adapter": "yahoo", "symbol": "SPY" }],
+      "indexCrossCheck": {
+        "adapter": "yahoo_value", "symbol": "^GSPC",
+        "reviewedDeviations": {
+          "2000-01-06": "2000년 종가 잡음, 며칠 내 되돌림. 원본 유지", "2000-09-21": "2000년 종가 잡음. 원본 유지",
+          "2000-12-08": "2000년 종가 잡음. 원본 유지", "2008-10-10": "2008 금융위기 종가 괴리, 2008-10-13에 되돌림. 원본 유지"
+        }
+      },
+      "maxFlatCloseStreak": 2,
+      "maxAbsDailyReturn": 0.10,
+      "reviewedLargeReturns": { "2008-10-13": "2008 금융위기 반등", "2008-10-28": "2008 금융위기 반등", "2020-03-16": "2020 코로나 급락", "2025-04-09": "2025 관세 유예 반등" },
+      "maxDistributionGapDays": 100,
+      "distributionCadence": { "steps": [{ "from": 2000, "perYear": 4 }], "exceptions": { "2004": 5 } }
+    },
+    "VOO": {
+      "kind": "etf",
+      "sources": [{ "adapter": "yahoo", "symbol": "VOO" }],
+      "maxFlatCloseStreak": 2,
+      "maxAbsDailyReturn": 0.10,
+      "reviewedLargeReturns": { "2020-03-16": "2020 코로나 급락" },
+      "maxDistributionGapDays": 100,
+      "distributionGapExceptions": { "2020-06-29": "실제 간격 111일. FY2020 공시 분배금 합계와 일치" },
+      "distributionCadence": { "steps": [{ "from": 2011, "perYear": 4 }] },
+      "distributionCorrections": [
+        {
+          "action": "add", "date": "2014-12-18", "amount": 1.026,
+          "source": "Vanguard Index Funds N-CSR FY2015 ETF Shares Financial Highlights: 2014 배당 $3.490, Yahoo 기록 0.779+0.809+0.876=$2.464",
+          "url": "https://www.sec.gov/Archives/edgar/data/36405/000093247116012795/indexfunds_final.htm",
+          "basis": "금액은 공시 합계의 차액으로 확정(다른 14개 연도는 Yahoo 합계가 공시와 일치). 분배락일은 공시에 없어 가격으로 추정: 2014-12-18 VOO−SPY 잔차 −0.65%, 전후 0.06% 이내."
+        }
+      ]
+    },
+    "QQQ": {
+      "kind": "etf",
+      "sources": [{ "adapter": "yahoo", "symbol": "QQQ" }],
+      "indexCrossCheck": {
+        "adapter": "yahoo_value", "symbol": "^NDX",
+        "reviewedDeviations": {"2000-01-06": "2000~2002 QQQ 종가 잡음, 며칠 내 되돌림. 원본 유지", "2000-01-07": "2000~2002 QQQ 종가 잡음, 며칠 내 되돌림. 원본 유지", "2000-01-19": "2000~2002 QQQ 종가 잡음, 며칠 내 되돌림. 원본 유지", "2000-03-14": "2000~2002 QQQ 종가 잡음, 며칠 내 되돌림. 원본 유지", "2000-04-17": "2000~2002 QQQ 종가 잡음, 며칠 내 되돌림. 원본 유지", "2000-05-10": "2000~2002 QQQ 종가 잡음, 며칠 내 되돌림. 원본 유지", "2000-08-08": "2000~2002 QQQ 종가 잡음, 며칠 내 되돌림. 원본 유지", "2000-09-21": "2000~2002 QQQ 종가 잡음, 며칠 내 되돌림. 원본 유지", "2000-09-28": "2000~2002 QQQ 종가 잡음, 며칠 내 되돌림. 원본 유지", "2000-10-10": "2000~2002 QQQ 종가 잡음, 며칠 내 되돌림. 원본 유지", "2000-10-24": "2000~2002 QQQ 종가 잡음, 며칠 내 되돌림. 원본 유지", "2000-11-29": "2000~2002 QQQ 종가 잡음, 며칠 내 되돌림. 원본 유지", "2000-12-04": "2000~2002 QQQ 종가 잡음, 며칠 내 되돌림. 원본 유지", "2000-12-07": "2000~2002 QQQ 종가 잡음, 며칠 내 되돌림. 원본 유지", "2000-12-08": "2000~2002 QQQ 종가 잡음, 며칠 내 되돌림. 원본 유지", "2001-01-11": "2000~2002 QQQ 종가 잡음, 며칠 내 되돌림. 원본 유지", "2001-04-16": "2000~2002 QQQ 종가 잡음, 며칠 내 되돌림. 원본 유지", "2001-06-28": "2000~2002 QQQ 종가 잡음, 며칠 내 되돌림. 원본 유지", "2002-06-18": "2000~2002 QQQ 종가 잡음, 며칠 내 되돌림. 원본 유지", "2002-09-18": "2000~2002 QQQ 종가 잡음, 며칠 내 되돌림. 원본 유지", "2008-09-29": "2008 금융위기 종가 괴리. 원본 유지"}
+      },
+      "maxFlatCloseStreak": 3,
+      "maxAbsDailyReturn": 0.12,
+      "reviewedLargeReturns": { "2000-01-07": "QQQ 종가와 NDX 괴리 큼(+12.37 vs +5.65). 원본 유지, 신뢰도 낮음 표시(CONTRACT 2)", "2001-01-03": "2001 연준 긴급 금리 인하", "2008-10-13": "2008 금융위기 반등", "2025-04-09": "2025 관세 유예 반등" },
+      "maxDistributionGapDays": 100,
+      "regularDistributionsFrom": "2005-12-16",
+      "distributionCadence": { "steps": [{ "from": 2006, "perYear": 4 }], "exceptions": { "2014": 5, "2023": 5 } },
+      "distributionCorrections": [
+        {
+          "action": "remove", "date": "2010-06-25", "amount": 0.089,
+          "source": "Invesco QQQ 485BPOS Financial Highlights FY2010 분배금 $0.33",
+          "url": "https://www.sec.gov/Archives/edgar/data/1067839/000110465913006545/a12-28280_1485bpos.htm",
+          "basis": "2010-06-18과 같은 금액이 7일 뒤 중복. 이 행을 빼면 FY2010 합계 0.325로 공시와 일치, 넣으면 0.414. QLD−2×QQQ 잔차도 가격 하락이 없었음을 보여 준다."
+        },
+        {
+          "action": "remove", "date": "2011-12-27", "amount": 0.049,
+          "source": "Invesco QQQ 485BPOS Financial Highlights FY2012 분배금 $0.62",
+          "url": "https://www.sec.gov/Archives/edgar/data/1067839/000110465913006545/a12-28280_1485bpos.htm",
+          "basis": "이 행을 빼면 FY2012 합계 0.617로 공시와 일치, 넣으면 0.666."
+        },
+        {
+          "action": "add", "date": "2020-09-21", "amount": 0.38824,
+          "source": "Nasdaq 배당 이력(분배락 2020-09-21, 기준 2020-09-22, 지급 2020-10-30, $0.38824), dividend.com 동일",
+          "url": "https://api.nasdaq.com/api/quote/QQQ/dividends?assetclass=etf",
+          "basis": "Invesco QQQ 485BPOS FY2020 분배금 $1.63, Yahoo 합계 1.245에 이 금액을 더하면 1.633으로 일치. Invesco 페이지는 자동 접근이 막혀 금액은 Nasdaq 기록을 쓰고 공시 합계로 대조했다."
+        }
+      ]
+    },
+    "QQQM": {
+      "kind": "etf",
+      "sources": [{ "adapter": "yahoo", "symbol": "QQQM" }],
+      "maxFlatCloseStreak": 2,
+      "maxAbsDailyReturn": 0.10,
+      "reviewedLargeReturns": { "2025-04-09": "2025 관세 유예 반등" },
+      "maxDistributionGapDays": 100,
+      "distributionCadence": { "steps": [{ "from": 2021, "perYear": 4 }] }
+    },
+    "QLD": {
+      "kind": "etf",
+      "sources": [{ "adapter": "yahoo", "symbol": "QLD" }],
+      "maxFlatCloseStreak": 2,
+      "maxAbsDailyReturn": 0.20,
+      "reviewedLargeReturns": { "2008-10-13": "2008 금융위기 반등", "2008-10-28": "2008 금융위기 반등", "2020-03-16": "2020 코로나 급락", "2025-04-09": "2025 관세 유예 반등" },
+      "maxDistributionGapDays": 100,
+      "regularDistributionsFrom": "2023-12-20",
+      "distributionCadence": { "steps": [{ "from": 2024, "perYear": 4 }] },
+      "distributionCorrections": [
+        {
+          "action": "remove", "date": "2023-09-20", "amount": 0.088,
+          "source": "ProShares Trust N-CSRS(2023-11-30 반기): Ultra QQQ 2023-06~11 분배금 없음. N-CSR FY2025: FY2024 분배금 $0.13",
+          "url": "https://www.sec.gov/Archives/edgar/data/1174610/000200004824000003/primary-document.htm",
+          "basis": "이 행을 빼면 FY2024 합계 (0.039+0.0275)×2=0.133으로 공시와 일치, 넣으면 0.309. 분배락 가격 하락도 없다. 2023년 괴리 +0.64%p의 원인."
+        }
+      ]
+    },
+    "SCHD": {
+      "kind": "etf",
+      "sources": [{ "adapter": "yahoo", "symbol": "SCHD" }],
+      "maxFlatCloseStreak": 2,
+      "maxAbsDailyReturn": 0.09,
+      "reviewedLargeReturns": { "2020-03-12": "2020 코로나 급락", "2020-03-16": "2020 코로나 급락" },
+      "maxDistributionGapDays": 110,
+      "distributionCadence": { "steps": [{ "from": 2012, "perYear": 4 }] }
+    },
+    "DVY": {
+      "kind": "etf",
+      "sources": [{ "adapter": "yahoo", "symbol": "DVY" }],
+      "maxFlatCloseStreak": 2,
+      "maxAbsDailyReturn": 0.09,
+      "reviewedLargeReturns": { "2008-10-09": "2008 금융위기 급락", "2008-10-28": "2008 금융위기 반등", "2008-12-01": "2008-12 NBER 침체 선언일 급락", "2020-03-12": "2020 코로나 급락", "2020-03-16": "2020 코로나 급락", "2020-03-24": "2020 부양책 반등" },
+      "maxDistributionGapDays": 115,
+      "distributionCadence": { "steps": [{ "from": 2004, "perYear": 4 }] },
+      "distributionSupplement": { "adapter": "ishares_distributions", "symbol": "DVY", "url": "https://www.ishares.com/us/products/239500/ishares-select-dividend-etf" }
+    },
+    "VDIGX": {
+      "kind": "etf",
+      "sources": [{ "adapter": "yahoo", "symbol": "VDIGX" }],
+      "maxFlatCloseStreak": 4,
+      "staleNavCheck": { "reference": "SPY", "minAbsMove": 0.004 },
+      "maxAbsDailyReturn": 0.09,
+      "reviewedLargeReturns": { "2008-10-13": "2008 금융위기 반등", "2008-10-28": "2008 금융위기 반등", "2020-03-16": "2020 코로나 급락", "2020-03-24": "2020 부양책 반등" },
+      "maxDistributionGapDays": 200,
+      "distributionCadence": { "steps": [{ "from": 2000, "perYear": 4 }, { "from": 2003, "perYear": 2 }, { "from": 2014, "perYear": 3 }] },
+      "distributionCorrections": [
+        {
+          "action": "add", "date": "2002-12-26", "amount": 0.07,
+          "source": "Vanguard Dividend Growth Fund N-30D(2003-01-31 회계연도): 배당 $.38, Yahoo 기록 0.09+0.11+0.11=$0.31",
+          "url": "https://www.sec.gov/Archives/edgar/data/734383/000093247103000380/0000932471-03-000380.txt",
+          "basis": "금액은 공시 차액으로 확정. 분배락일은 공시에 없어 추정: 2002-12-26 VDIGX −0.90% vs SPY +0.04%, 전년 분배락도 12-26. 추가하면 2002년 −23.18%, 공시 −23.16%."
+        }
+      ]
+    },
+    "GLD": { "kind": "etf", "sources": [{ "adapter": "yahoo", "symbol": "GLD" }], "maxFlatCloseStreak": 2, "maxAbsDailyReturn": 0.08, "reviewedLargeReturns": { "2008-09-17": "2008-09 금 급등", "2013-04-15": "2013-04 금 급락", "2026-01-30": "2026-01-30 금 급락" } },
+    "GLDM": { "kind": "etf", "sources": [{ "adapter": "yahoo", "symbol": "GLDM" }], "maxFlatCloseStreak": 3, "maxAbsDailyReturn": 0.08, "reviewedLargeReturns": { "2026-01-30": "2026-01-30 금 급락" } },
+    "SGOV": {
+      "kind": "etf",
+      "sources": [{ "adapter": "yahoo", "symbol": "SGOV" }],
+      "maxFlatCloseStreak": 14,
+      "externalCheckWaiver": "같은 노출의 일간 시세가 없다. 발행사 연간 공시 수익률(2021~)과 iShares 분배 공시, 일간 0.5% 상한으로 대조한다.",
+      "maxAbsDailyReturn": 0.005,
+      "maxDistributionGapDays": 40,
+      "maxInteriorGapDays": 50,
+      "distributionGapExceptions": { "2021-04-01": "2021-03 분배 없음(당시 수익률 거의 0)" },
+      "distributionCadence": { "steps": [{ "from": 2021, "perYear": 12 }], "exceptions": { "2021": 11 } },
+      "suspectUnrecordedDropPct": 0.15,
+      "distributionSupplement": { "adapter": "ishares_distributions", "symbol": "SGOV", "url": "https://www.ishares.com/us/products/314116/ishares-0-3-month-treasury-bond-etf" }
+    },
+    "TBILL3M": {
+      "kind": "rate",
+      "maxFreshSessions": 5,
+      "sources": [
+        { "adapter": "fred", "symbol": "DTB3" },
+        { "adapter": "yahoo_value", "symbol": "^IRX", "allowZero": true, "maxCarrySessions": 8 }
+      ],
+      "crossChecks": [{ "adapter": "yahoo_value", "symbol": "^IRX", "allowZero": true, "maxMeanAbsDiff": 0.10, "unit": "pp" }]
+    },
+    "GOLD": {
+      "kind": "price",
+      "requiredThrough": "2004-11-18",
+      "sources": [
+        { "adapter": "gold_mirror", "symbol": "lbma_gold_daily", "level": "OFFICIAL_INDEX" },
+        { "adapter": "yahoo_value", "symbol": "GC=F", "level": "PROXY_ASSET" }
+      ],
+      "crossChecks": [
+        { "adapter": "yahoo_value", "symbol": "GC=F", "role": "gold_daily" },
+        { "adapter": "monthly_gold_csv", "symbol": "datasets_gold_monthly", "role": "gold_monthly" }
+      ]
+    },
+    "USDKRW": {
+      "kind": "fx",
+      "maxFreshSessions": 5,
+      "sources": [
+        { "adapter": "fred", "symbol": "DEXKOUS" },
+        { "adapter": "fed_h10", "symbol": "dat00_ko" },
+        { "adapter": "yahoo_value", "symbol": "KRW=X", "dateShiftRows": 1 }
+      ],
+      "crossChecks": [{ "adapter": "yahoo_value", "symbol": "KRW=X", "dateShiftRows": 1, "timingCheck": true, "maxMeanAbsDiff": 1.0, "unit": "pct" }]
+    },
+    "CPI": {
+      "kind": "cpi",
+      "maxFreshCalendarDays": 80,
+      "sources": [
+        { "adapter": "fred", "symbol": "CPIAUCSL", "seasonallyAdjusted": true },
+        { "adapter": "bls", "symbol": "CUUR0000SA0", "seasonallyAdjusted": false }
+      ],
+      "explainedMissingMonths": {
+        "2025-10": "2025년 10월 미 연방정부 셧다운으로 BLS가 CPI를 수집·발표하지 못한 달. 채우지 않고 빠진 채로 둔다."
+      }
+    }
+  },
+  "assets": {
+    "SPY": {
+      "ticker": "SPY",
+      "nameKo": "SPDR S&P 500 ETF 트러스트",
+      "displayName": "SPDR S&P 500 ETF Trust",
+      "index": "S&P 500",
+      "productType": "ETF (UIT)",
+      "provider": "State Street",
+      "expenseRatioPct": 0.0945,
+      "expenseRatio": { "verified": true, "source": "https://www.ssga.com/us/en/intermediary/etfs/spdr-sp-500-etf-trust-spy", "checkedAt": "2026-11-04", "note": "gross 0.0945%, 2026-11-03 기준" },
+      "inceptionDate": "1993-01-22",
+      "actualFrom": "2000-01-03",
+      "selectable": true,
+      "note": "2000~2004년 Yahoo 종가는 ^GSPC 대비 하루씩 튀었다 되돌아오는 잡음이 커서(일간 잔차 표준편차 2000년 53bp, 2002년 30bp, 2004년 18bp, 2010년 이후 대개 10bp 안팎) 그 구간 일간 변동성의 신뢰도가 낮다. 2000년 연환산 변동성은 SPY 약 24.0%, ^GSPC 약 22.2%다. 되돌아오는 잡음이라 수준 오차는 아니며 원본을 고치지 않았다.",
+      "chain": [
+        { "kind": "series", "series": "SPY", "level": "ACTUAL_ETF" }
+      ]
+    },
+    "VOO": {
+      "ticker": "VOO",
+      "nameKo": "뱅가드 S&P 500 ETF",
+      "displayName": "Vanguard S&P 500 ETF",
+      "index": "S&P 500",
+      "productType": "ETF",
+      "provider": "Vanguard",
+      "expenseRatioPct": 0.03,
+      "expenseRatio": { "verified": true, "source": "https://personal1.vanguard.com/pub/Pdf/p968.pdf", "checkedAt": "2026-11-04", "note": "2026-04-28 투자설명서 Total Annual Fund Operating Expenses" },
+      "inceptionDate": "2010-09-07",
+      "actualFrom": "2010-09-09",
+      "selectable": true,
+      "note": "Yahoo 첫 종가는 2010-09-09로 설정일(2010-09-07)보다 늦다. 그 전 SPY 대체 구간에는 2000~2004년 SPY 종가 잡음이 그대로 들어 있어 일간 변동성의 신뢰도가 낮다.",
+      "chain": [
+        { "kind": "series", "series": "SPY", "level": "PROXY_ASSET", "end": "2010-09-09", "note": "SPY 수익률로 대체. 보수 차이 미보정. 2000~2004년 일간 변동성은 SPY 종가 잡음으로 신뢰도가 낮다." },
+        { "kind": "series", "series": "VOO", "level": "ACTUAL_ETF" }
+      ]
+    },
+    "QQQ": {
+      "ticker": "QQQ",
+      "nameKo": "인베스코 QQQ 트러스트",
+      "displayName": "Invesco QQQ Trust",
+      "index": "Nasdaq-100",
+      "productType": "ETF",
+      "provider": "Invesco",
+      "expenseRatioPct": 0.18,
+      "expenseRatio": { "verified": true, "source": "https://www.invesco.com/qqq-etf/en/home.html", "checkedAt": "2026-11-04" },
+      "inceptionDate": "1999-03-10",
+      "actualFrom": "2000-01-03",
+      "selectable": true,
+      "note": "2000~2004년 QQQ 종가는 ^NDX 대비 하루씩 튀었다 되돌아오는 잡음이 커서(일간 잔차 표준편차 2000년 131bp, 2001년 67bp, 2002년 56bp, 2003년 35bp, 2004년 26bp, 2006년 8bp) 그 구간 일간 변동성의 신뢰도가 낮다. 연간 수익률도 연말 종가에 따라 발행사 공시와 2000~2003년에 0.3~1.3%p 다르며 2004년 이후는 0.15%p 이내다. 더 나은 소스가 없어 원본을 고치지 않았다.",
+      "chain": [
+        { "kind": "series", "series": "QQQ", "level": "ACTUAL_ETF" }
+      ]
+    },
+    "QQQM": {
+      "ticker": "QQQM",
+      "nameKo": "인베스코 나스닥 100 ETF",
+      "displayName": "Invesco NASDAQ 100 ETF",
+      "index": "Nasdaq-100",
+      "productType": "ETF",
+      "provider": "Invesco",
+      "expenseRatioPct": 0.15,
+      "expenseRatio": { "verified": false, "source": null, "checkedAt": "2026-11-04", "note": "Invesco QQQM 페이지에서 수치를 확인하지 못함. 미검증 값." },
+      "inceptionDate": "2020-10-13",
+      "actualFrom": "2020-10-13",
+      "selectable": true,
+      "chain": [
+        { "kind": "series", "series": "QQQ", "level": "PROXY_ASSET", "end": "2020-10-13", "note": "QQQ 수익률로 대체. 보수 차이 미보정, 중첩구간 괴리를 리포트." },
+        { "kind": "series", "series": "QQQM", "level": "ACTUAL_ETF" }
+      ]
+    },
+    "QLD": {
+      "ticker": "QLD",
+      "nameKo": "프로셰어즈 울트라 QQQ",
+      "displayName": "ProShares Ultra QQQ",
+      "index": "Nasdaq-100 (일간 2배)",
+      "productType": "레버리지 ETF",
+      "provider": "ProShares",
+      "expenseRatioPct": 0.89,
+      "expenseRatio": { "verified": true, "source": "https://www.proshares.com/our-etfs/leveraged-and-inverse/qld", "checkedAt": "2026-11-04", "grossPct": 0.96, "note": "net 0.89% (2027-09-30까지 계약상 면제), gross 0.96%. 합성 구간 식의 0.95%와 별개." },
+      "inceptionDate": "2006-06-19",
+      "actualFrom": "2006-06-21",
+      "selectable": true,
+      "note": "Yahoo 첫 종가는 2006-06-21로 설정일(2006-06-19)보다 늦다. 2006-06-21 이전은 합성이다. 합성 구간의 연간 수익률은 QQQ 연말 종가 잡음이 2배로 커져 약 ±2%p 움직일 수 있다(같은 식을 ^NDX로 계산한 값과의 차이: 2003년 +2.31%p, 2004년 -1.54%p). 2000-01-04~2006-06-21 누적 차이는 작다(-94.52% 대 -94.45%).",
+      "chain": [
+        { "kind": "qld_synthetic", "level": "SYNTHETIC", "end": "2006-06-21", "note": "일간 복리 합성. 파라미터는 고정값이며 실제 QLD에 적합하지 않음. 중첩 구간에서 합성은 실제보다 높게 나왔으므로(방향은 매니페스트 참고) 이 구간 결과는 낙관적일 가능성이 높다. 2000~2004년 QQQ 종가는 ^NDX와 괴리가 커 일간 변동성의 신뢰도가 낮고, 연간 수익률도 연말 종가 잡음이 2배로 커져 약 ±2%p 움직일 수 있다." },
+        { "kind": "series", "series": "QLD", "level": "ACTUAL_ETF" }
+      ]
+    },
+    "SCHD": {
+      "ticker": "SCHD",
+      "nameKo": "슈왑 미국 배당주 ETF",
+      "displayName": "Schwab U.S. Dividend Equity ETF",
+      "index": "Dow Jones U.S. Dividend 100",
+      "productType": "ETF",
+      "provider": "Charles Schwab",
+      "expenseRatioPct": 0.06,
+      "expenseRatio": { "verified": false, "source": null, "checkedAt": "2026-11-04", "note": "schwabassetmanagement.com이 403을 반환해 확인하지 못함(우회하지 않음). 미검증 값." },
+      "inceptionDate": "2011-10-20",
+      "actualFrom": "2011-10-20",
+      "selectable": true,
+      "note": "SCHD 이전은 VDIGX 대체이며, 그중 2002-12-06까지는 유틸리티 섹터 펀드(Vanguard Utilities Income Fund) 실적이라 배당 전략과 성격이 다르다.",
+      "chain": [
+        { "kind": "series", "series": "VDIGX", "level": "PROXY_ASSET", "end": "2002-12-06", "note": "주의: 이 구간의 VDIGX는 Vanguard Utilities Income Fund였다(2002-12-06까지 유틸리티 80% 의무). 배당 전략 대체지표가 아니라 유틸리티 섹터 펀드 실적이다." },
+        { "kind": "series", "series": "VDIGX", "level": "PROXY_ASSET", "end": "2011-10-20", "note": "공식 지수 일간자료(^DJUSDIV) 미확보로 뮤추얼펀드 VDIGX로 대체. 지수·전략이 다르다." },
+        { "kind": "series", "series": "SCHD", "level": "ACTUAL_ETF" }
+      ]
+    },
+    "SCHD_ALT_DVY": {
+      "ticker": "SCHD",
+      "nameKo": "SCHD (DVY 대체지표 연결)",
+      "displayName": "SCHD with DVY pre-history",
+      "index": "Dow Jones U.S. Dividend 100 / Dow Jones U.S. Select Dividend",
+      "productType": "민감도 비교용 연결 시계열",
+      "provider": "Charles Schwab / BlackRock / Vanguard",
+      "expenseRatioPct": 0.06,
+      "expenseRatio": { "verified": false, "source": null, "checkedAt": "2026-11-04", "note": "SCHD와 동일 값, 미검증." },
+      "inceptionDate": "2011-10-20",
+      "actualFrom": "2011-10-20",
+      "selectable": true,
+      "note": "SCHD 이전 구간 대체지표의 민감도 비교용. 실제 구간은 SCHD와 동일. 2002-12-06까지의 VDIGX 구간은 유틸리티 섹터 펀드(Vanguard Utilities Income Fund) 실적이다.",
+      "chain": [
+        { "kind": "series", "series": "VDIGX", "level": "PROXY_ASSET", "end": "2002-12-06", "note": "주의: 이 구간의 VDIGX는 Vanguard Utilities Income Fund였다(2002-12-06까지 유틸리티 80% 의무). 배당 전략 대체지표가 아니라 유틸리티 섹터 펀드 실적이다." },
+        { "kind": "series", "series": "VDIGX", "level": "PROXY_ASSET", "end": "2003-11-07", "note": "DVY 설정 이전은 뮤추얼펀드 VDIGX로 대체." },
+        { "kind": "series", "series": "DVY", "level": "PROXY_ASSET", "end": "2011-10-20", "note": "DVY(Dow Jones U.S. Select Dividend) 수익률로 대체." },
+        { "kind": "series", "series": "SCHD", "level": "ACTUAL_ETF" }
+      ]
+    },
+    "VDIGX": {
+      "ticker": "VDIGX",
+      "nameKo": "뱅가드 배당성장 펀드",
+      "displayName": "Vanguard Dividend Growth Fund Investor Shares",
+      "index": "없음(액티브)",
+      "productType": "뮤추얼펀드",
+      "provider": "Vanguard",
+      "expenseRatioPct": 0.20,
+      "expenseRatio": { "verified": true, "source": "https://personal1.vanguard.com/pub/Pdf/p057.pdf", "checkedAt": "2026-11-04", "note": "2026-05-28 투자설명서 Total Annual Fund Operating Expenses" },
+      "inceptionDate": "1992-05-15",
+      "actualFrom": "2000-01-03",
+      "selectable": true,
+      "note": "뮤추얼펀드. 등급은 ACTUAL_ETF로 저장하되 '실제 상품 실적'으로 표시한다. Yahoo 분배 이벤트에 자본이득 분배가 합산되어 있다. 2002-12-06까지는 Vanguard Utilities Income Fund(유틸리티 80% 의무)였으므로 그 이전 수익률은 배당 성장 전략이 아니라 유틸리티 섹터 실적이다. Yahoo NAV는 한 세션 늦게 반영되는 날이 있다(예: 2025-05-07과 2025-06-24에 Yahoo는 전일과 같은 값, Nasdaq은 각각 +0.575%, +0.840%이며 다음 종가에서 다시 일치). 연간 수익률은 변하지 않고 일간 변동성과 상관계수에만 영향을 준다. 수상한 날은 xcheck.VDIGX.stale_nav에 보고하며, 전체 비교에서는 Yahoo가 더 잘 맞는 날이 많아 값을 덮어쓰지 않는다. SCHD의 VDIGX 대체 구간은 2011년에 끝난다.",
+      "chain": [
+        { "kind": "series", "series": "VDIGX", "level": "ACTUAL_ETF", "labelPrefix": "실제 상품 실적: ", "end": "2002-12-06", "note": "ETF가 아니라 뮤추얼펀드(NAV 기준). 등급 코드만 ACTUAL_ETF로 저장한다. 주의: 이 구간은 Vanguard Utilities Income Fund 시절의 유틸리티 섹터 실적이다." },
+        { "kind": "series", "series": "VDIGX", "level": "ACTUAL_ETF", "labelPrefix": "실제 상품 실적: ", "note": "ETF가 아니라 뮤추얼펀드(NAV 기준). 등급 코드만 ACTUAL_ETF로 저장한다." }
+      ]
+    },
+    "GLD": {
+      "ticker": "GLD",
+      "nameKo": "SPDR 골드 셰어즈",
+      "displayName": "SPDR Gold Shares",
+      "index": "LBMA Gold Price PM",
+      "productType": "상품 ETF (현물 금 신탁)",
+      "provider": "State Street",
+      "expenseRatioPct": 0.40,
+      "expenseRatio": { "verified": true, "source": "https://www.ssga.com/us/en/intermediary/etfs/spdr-gold-shares-gld", "checkedAt": "2026-11-04", "note": "gross 0.40%, 2026-11-03 기준" },
+      "inceptionDate": "2004-11-18",
+      "actualFrom": "2004-11-18",
+      "selectable": true,
+      "chain": [
+        { "kind": "gold_spot", "end": "2004-11-18", "note": "런던 금 오후 고시 − 0.40%/252. 제3자 미러, 라이선스 미확보. 런던 15:00 고시와 NYSE 16:00(뉴욕) 종가 사이 시차 있음." },
+        { "kind": "series", "series": "GLD", "level": "ACTUAL_ETF" }
+      ]
+    },
+    "GLDM": {
+      "ticker": "GLDM",
+      "nameKo": "SPDR 골드 미니셰어즈",
+      "displayName": "SPDR Gold MiniShares Trust",
+      "index": "LBMA Gold Price PM",
+      "productType": "상품 ETF (현물 금 신탁)",
+      "provider": "State Street",
+      "expenseRatioPct": 0.10,
+      "expenseRatio": { "verified": true, "source": "https://www.ssga.com/us/en/intermediary/etfs/spdr-gold-minishares-trust-gldm", "checkedAt": "2026-11-04", "note": "gross 0.10%, 2026-11-03 기준" },
+      "inceptionDate": "2018-06-25",
+      "actualFrom": "2018-06-26",
+      "selectable": true,
+      "note": "Yahoo 첫 종가는 2018-06-26으로 설정일(2018-06-25)보다 늦다.",
+      "chain": [
+        { "kind": "gold_spot", "end": "2004-11-18", "note": "GLD와 동일한 현물 세그먼트: 런던 금 오후 고시 − 0.40%/252. 제3자 미러, 라이선스 미확보." },
+        { "kind": "series", "series": "GLD", "level": "PROXY_ASSET", "end": "2018-06-26", "note": "실제 GLD 수익률로 대체. 보수 차이 미보정." },
+        { "kind": "series", "series": "GLDM", "level": "ACTUAL_ETF" }
+      ]
+    },
+    "SGOV": {
+      "ticker": "SGOV",
+      "nameKo": "iShares 0-3개월 미국 국채 ETF",
+      "displayName": "iShares 0-3 Month Treasury Bond ETF",
+      "index": "ICE 0-3 Month US Treasury Securities",
+      "productType": "ETF",
+      "provider": "BlackRock iShares",
+      "expenseRatioPct": 0.09,
+      "expenseRatio": { "verified": true, "source": "https://www.ishares.com/us/products/314116/ishares-0-3-month-treasury-bond-etf", "checkedAt": "2026-11-04", "note": "투자설명서 기준. gross/net 구분 없이 표시됨." },
+      "inceptionDate": "2020-05-26",
+      "actualFrom": "2020-06-01",
+      "selectable": true,
+      "note": "Yahoo 첫 종가는 2020-06-01로 설정일(2020-05-26)보다 늦다. 그 이전 T-bill 합성은 이자만 반영하므로 금리가 크게 움직인 해에 같은 할인율로 계산한 만기 고정 보유 수익률과 약 1%p까지 벌어진다(합성−보유: 2001 −1.1, 2008 −0.8, 2022 +1.0).",
+      "chain": [
+        { "kind": "tbill", "level": "SYNTHETIC", "end": "2020-06-01", "note": "3개월 T-bill 합성, 비용 미차감. 수익 전부를 분배로 본다. 이자 수익만 반영하고 금리 변동에 따른 가격 손익은 뺀 값이다. 할인율이 음수인 날은 수익률과 분배 y도 음수다." },
+        { "kind": "series", "series": "SGOV", "level": "ACTUAL_ETF" }
+      ]
+    }
+  }
+}
