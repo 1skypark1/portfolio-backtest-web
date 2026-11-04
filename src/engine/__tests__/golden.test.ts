@@ -104,6 +104,19 @@ function mismatches(vector: Vector): Mismatch[] {
   return out
 }
 
+const OPTION_KEYS: ReadonlySet<string> = new Set([
+  'start', 'end', 'dataMode', 'initialUsd', 'monthlyContributionUsd', 'rebalance', 'reinvestDistributions',
+  'feeBps', 'slippageBps', 'taxRatePct', 'fxMode', 'real',
+])
+
+/** Null when `expectedFailure` is a non-empty list of distinct, non-empty mismatch paths such as ["metrics.cagr"]. */
+function expectedFailureError(list: unknown): string | null {
+  if (!Array.isArray(list) || list.length === 0) return 'must be a non-empty list of mismatch paths such as ["metrics.cagr"], not a boolean or an empty list'
+  if (!list.every((path) => typeof path === 'string' && path.length > 0)) return 'every entry must be a non-empty string'
+  if (new Set(list).size !== list.length) return 'paths must be distinct'
+  return null
+}
+
 /**
  * Verdict for one vector. Without `expectedFailure` every mismatch is a failure. With it, the set of mismatching paths
  * must equal the listed set exactly: `unlisted` are mismatches the list does not document (a regression hidden behind a
@@ -141,9 +154,14 @@ describe('golden vectors', () => {
       if (vector.expected['status'] === 'failure') expect(typeof vector.expected['reason'], vector.id).toBe('string')
       expect(vector.derivation.length, `${vector.id} needs a derivation`).toBeGreaterThan(0)
       if (vector.expectedFailure !== undefined) {
-        const list = vector.expectedFailure as unknown
-        const wellFormed = Array.isArray(list) && list.length > 0 && list.every((path) => typeof path === 'string' && path.length > 0)
-        expect(wellFormed, `${vector.id}: expectedFailure must be a non-empty list of mismatch paths such as ["metrics.cagr"], not a boolean`).toBe(true)
+        expect(expectedFailureError(vector.expectedFailure), `${vector.id}: expectedFailure`).toBeNull()
+      }
+      const unknownOptions = Object.keys(vector.options).filter((key) => !OPTION_KEYS.has(key))
+      expect(unknownOptions, `${vector.id}: unknown keys in options (a typo here is never checked by anything)`).toEqual([])
+      if (vector.expected['status'] === 'ok' && vector.options.fxMode === 'none' && !vector.options.real) {
+        for (const key of ['invested', 'contributionUsd', 'contributionCash']) {
+          expect(vector.expected[key], `${vector.id}: expected.${key} (money identity)`).toBeDefined()
+        }
       }
     }
   })
@@ -206,6 +224,15 @@ describe('expectedFailure rule', () => {
   })
   const run = (vector: Vector) => judge(vector, mismatches(vector))
   const right = { status: 'ok', value: [100, 110, 121], finalValue: 121, metrics: { twrEnd: 1.21 } }
+
+  it('rejects a malformed expectedFailure: boolean, empty list, empty or non-string path, duplicate', () => {
+    expect(expectedFailureError(true)).not.toBeNull()
+    expect(expectedFailureError([])).not.toBeNull()
+    expect(expectedFailureError([''])).not.toBeNull()
+    expect(expectedFailureError([1])).not.toBeNull()
+    expect(expectedFailureError(['finalValue', 'finalValue'])).not.toBeNull()
+    expect(expectedFailureError(['finalValue', 'metrics.cagr'])).toBeNull()
+  })
 
   it('is unflagged: a correct case passes and a wrong one fails', () => {
     expect(run(synthetic(right)).ok).toBe(true)

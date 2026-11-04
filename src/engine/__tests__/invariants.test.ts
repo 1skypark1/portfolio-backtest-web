@@ -998,9 +998,9 @@ function prefixDiffs(rep: Reporter, kind: 'future' | 'trunc', base: BacktestResu
     rep.that(at < 0, `prefix ${name}`, `first difference at row ${at}: ${a[at]} vs ${b[at]}`)
   }
   const known = (r: BacktestResult): RebalanceEvent[] => r.rebalances.filter((ev) => ev.dateIndex <= cutIndex)
-  const a = JSON.stringify(known(base))
-  const b = JSON.stringify(known(other))
-  rep.that(a === b, 'prefix rebalance events up to the cut')
+  const eventDiffs: string[] = []
+  diffValues(known(base), known(other), 0, 'events', eventDiffs, new Set())
+  rep.that(eventDiffs.length === 0, 'prefix rebalance events up to the cut', eventDiffs[0])
   if (kind === 'trunc') {
     rep.that(other.rebalances.every((ev) => ev.dateIndex <= cutIndex), 'a truncated run has no event after its end')
     return
