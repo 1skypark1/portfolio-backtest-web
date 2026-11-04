@@ -5,17 +5,16 @@
 ## 어디까지 왔나
 
 - **파이프라인:** 완성, 여러 차례 감사 완료. 데이터는 2026-11-03까지 들어 있다.
-- **엔진:** 수정 중이다. 세션 "Portfolio Backtest Lab 웹앱"의 Phase 2 워크플로우가 같은 체크아웃에서 `src/engine`과 엔진 대조 도구를 고치고 있다.
-- **HEAD의 게이트는 실패한다.** 첫 커밋에 그 작업의 중간 상태가 들어갔다(F3). `src/engine/simulate.ts`는 새 수식인데 `scripts/verify_engine.py`와 `flows.test.ts`는 옛 수식이라, `npm run check`가 `flows.test.ts`의 "applies cost to contributions"에서 멈춘다. 대조 도구와 케이스의 수정본은 아직 커밋되지 않았다.
-- **UI:** `src/App.tsx`에 제목뿐인 뼈대다. 같은 세션이 Phase 3·4에서 만들 예정이다.
+- **엔진:** Phase 2까지 커밋했다(`b79c365`). `check`: vitest 299건, pytest 460건, 도구 4건 통과. `check:data`: 검증 314건 실패 0, 대조 252건 차이 0. Fable 감사에서 차단은 없었다.
+- **엔진의 남은 약점:** 대조 도구의 일일 루프가 TS 엔진의 전사에 가까워 돈 회계의 공통 버그는 대조로 잡지 못하고, 실패 케이스는 이유를 비교하지 않는다. 감사 지적을 웹앱 세션에 전달했고 아직 고치지 않았다.
+- **UI:** 세션 "Portfolio Backtest Lab 웹앱"이 같은 체크아웃에서 Phase 3·4로 만드는 중이다. 커밋된 `src/App.tsx`는 아직 제목뿐이다. 그 세션의 미커밋 파일은 같이 커밋하지 않는다(F3).
 - **하네스:** git과 게이트, 기록, 역할, 훅을 2026-11-04에 준비했다. 초기 준비가 끝난 것이고, 장기 개선이 입증된 것은 아니다.
-- **원격:** 아직 없다. 대상은 비공개 `1skypark1/portfolio-backtest-web`이고, CI는 한 번도 돌지 않았다.
+- **원격:** 비공개 `1skypark1/portfolio-backtest-web`, 브랜치 `main`.
 
 ## 다음 할 일
 
-1. 웹앱 세션의 Phase 2가 끝나면 그 변경을 커밋하고 `npm run check`, `npm run check:data`를 통과시킨다.
-2. 원격 저장소를 만들어 push하고 CI 통과를 확인한다.
-3. 웹앱 세션이 UI를 이어 간다. 계약은 [CONTRACT.md](CONTRACT.md) §3(데이터셋 스키마), §4(엔진 API), §6(공개 배포 모드)을 따른다.
+1. 새 세션 확인(`scout`, deny, 훅)을 끝내고 결과를 [F1](harness/friction-log.md)에 적는다. 아직 하지 않았다.
+2. 웹앱 세션이 UI를 이어 간다. 계약은 [CONTRACT.md](CONTRACT.md) §3(데이터셋 스키마), §4(엔진 API), §6(공개 배포 모드)을 따른다.
 
 ## 알고 있어야 할 한계
 
