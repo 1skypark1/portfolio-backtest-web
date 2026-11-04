@@ -1,9 +1,8 @@
 // The only module that calls fetch(). Every request goes through assertAllowed()
 // first, uses GET, never follows redirects (a redirect could carry the token to
 // another host) and is never retried.
-import { assertAllowed, ALLOWED_METHOD } from './guard.mjs';
+import { assertAllowed, validateHeaderName, ALLOWED_METHOD } from './guard.mjs';
 
-const HEADER_NAME = /^[A-Za-z][A-Za-z0-9-]{0,40}$/;
 const MAX_BODY = 1_000_000;
 
 export class NetworkError extends Error {
@@ -36,11 +35,11 @@ export const FATAL = new Set(['unauthorized', 'forbidden', 'rate-limited', 'redi
 export async function guardedGet({ fetchImpl = fetch, config, request, token, extraHeaders = {}, timeoutMs = 15000 }) {
   const target = assertAllowed({ method: ALLOWED_METHOD, ...request }, config.endpoints, config.baseUrl);
   const headerName = config.auth.header;
-  if (!HEADER_NAME.test(headerName)) throw new Error('auth.header is not a valid header name');
+  validateHeaderName(headerName, { isAuth: true });
   const headers = { Accept: 'application/json' };
   headers[headerName] = config.auth.scheme ? `${config.auth.scheme} ${token}` : token;
   for (const [name, value] of Object.entries(extraHeaders)) {
-    if (!HEADER_NAME.test(name)) throw new Error('extraHeaders has an invalid header name');
+    validateHeaderName(name, { authHeader: headerName });
     headers[name] = value;
   }
   let res;

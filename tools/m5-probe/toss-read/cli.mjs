@@ -4,8 +4,8 @@
 //   node toss-read/cli.mjs check
 //   node toss-read/cli.mjs list
 //   node toss-read/cli.mjs from-spec <openapi.json>
-//   node toss-read/cli.mjs call <endpoint-id> [--query name=value]... [--save] [--dry-run]
-//   node toss-read/cli.mjs run-all [--save] [--dry-run]
+//   node toss-read/cli.mjs call <endpoint-id> [--query name=value]... [--save] [--dry-run] [--reveal accountSeq]
+//   node toss-read/cli.mjs run-all [--save] [--dry-run] [--reveal accountSeq]
 //
 // The access token is read only from the TOSS_ACCESS_TOKEN environment variable.
 // It is never accepted as an argument, written to a file or printed.
@@ -15,13 +15,13 @@ import { dirname, join, resolve } from 'node:path';
 import { loadConfig, TOKEN_ENV } from './config.mjs';
 import { GuardError, assertAllowed } from './guard.mjs';
 import { guardedGet, FATAL, NetworkError } from './http.mjs';
-import { extractErrorCode, scrub, summarizeText } from './redact.mjs';
+import { extractErrorCode, revealField, scrub, summarizeText, validRevealName } from './redact.mjs';
 import { candidatesFromSpec } from './spec.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_CONFIG = join(HERE, 'config.local.json');
 const DEFAULT_OUT = join(HERE, '..', 'out');
-const GAP_MS = 500; // sequential calls with a pause; the rate limit is unverified
+const GAP_MS = 1100; // the ACCOUNT group allows 1 request per second (docs example); keep a margin
 
 const EXIT = { ok: 0, usage: 2, stopped: 3, network: 4 };
 
@@ -43,7 +43,7 @@ const STOP_HELP = {
 };
 
 function parseArgs(argv) {
-  const flags = { save: false, dryRun: false, query: {}, config: DEFAULT_CONFIG };
+  const flags = { save: false, dryRun: false, query: {}, config: DEFAULT_CONFIG, reveal: null };
   const positional = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -54,6 +54,13 @@ function parseArgs(argv) {
       const eq = kv.indexOf('=');
       if (eq < 1) throw new GuardError('--query expects name=value');
       flags.query[kv.slice(0, eq)] = kv.slice(eq + 1);
+    } else if (a === '--reveal') {
+      const name = argv[++i] ?? '';
+      if (flags.reveal !== null) throw new GuardError('--reveal takes exactly one field name');
+      if (!validRevealName(name)) {
+        throw new GuardError('--reveal accepts only a sequence-number field such as accountSeq (name ends in "Seq")');
+      }
+      flags.reveal = name;
     } else if (a === '--config') flags.config = resolve(argv[++i] ?? '');
     else if (a.startsWith('-')) throw new GuardError(`unknown option ${a} (credentials are never passed as options)`);
     else positional.push(a);
@@ -157,6 +164,11 @@ export async function main(argv, io = {}) {
       if (res.kind === 'ok') {
         const summary = summarizeText(res.text);
         out(`shape: ${JSON.stringify(summary.shape, null, 2)}`);
+        if (flags.reveal) {
+          // The one opt-in value output: short integers of a single named field only.
+          const r = revealField(res.text, flags.reveal);
+          out(`revealed ${flags.reveal}: ${r.values.length ? r.values.join(', ') : '(none)'}${r.withheld ? ` (${r.withheld} withheld: not a 1-3 digit integer)` : ''}`);
+        }
         if (flags.save) {
           mkdirSync(outDir, { recursive: true, mode: 0o700 });
           const stamp = now().toISOString().replace(/[:.]/g, '-');

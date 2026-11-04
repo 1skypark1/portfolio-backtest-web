@@ -8,8 +8,13 @@ const kebab = (s) =>
     .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
     .replace(/[^A-Za-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .toLowerCase()
-    .slice(0, 40);
+    .toLowerCase();
+
+// The guard accepts ids of 1 to 41 characters. Cut only after any prefix or suffix is
+// attached, so the final id always fits, and drop a dangling "-" left by the cut.
+const MAX_ID = 41;
+const fitId = (base, suffix = '') =>
+  `${base.slice(0, MAX_ID - suffix.length).replace(/-+$/, '')}${suffix}`;
 
 function resolveRef(spec, p) {
   if (p && typeof p.$ref === 'string' && p.$ref.startsWith('#/')) {
@@ -35,7 +40,7 @@ export function candidatesFromSpec(spec) {
     for (const m of ['post', 'put', 'patch', 'delete']) if (item[m]) nonGet += 1;
     const op = item.get;
     if (!op) continue;
-    if (blockedWordIn(path) || blockedWordIn(op.operationId ?? '')) {
+    if (blockedWordIn(path) || blockedWordIn(op.operationId ?? '', { label: true })) {
       excluded.push(path);
       continue;
     }
@@ -45,9 +50,10 @@ export function candidatesFromSpec(spec) {
     for (const p of params.filter((p) => p.in === 'header')) {
       headerHints.push({ path, name: p.name, required: p.required === true });
     }
-    let id = kebab(op.operationId || path) || 'endpoint';
-    if (!/^[a-z]/.test(id)) id = `e-${id}`;
-    for (let n = 2; usedIds.has(id); n++) id = `${id.replace(/-\d+$/, '')}-${n}`;
+    let base = kebab(op.operationId || path) || 'endpoint';
+    if (!/^[a-z]/.test(base)) base = `e-${base}`;
+    let id = fitId(base);
+    for (let n = 2; usedIds.has(id); n++) id = fitId(base, `-${n}`);
     usedIds.add(id);
     const entry = { id, path, query: query.map((p) => p.name) };
     if (query.some((p) => p.required === true)) entry.skipInRunAll = true;

@@ -6,7 +6,7 @@ import { readFileSync, statSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createApp, validateOrigin, PUSH_BODY, PUSH_FIELDS, BIND_HOST } from '../device-check/server.mjs';
+import { createApp, validateOrigin, isAllowedPushEndpoint, classifyVerifyError, PUSH_BODY, PUSH_FIELDS, BIND_HOST } from '../device-check/server.mjs';
 import { makeIconPng } from '../device-check/icon.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -237,7 +237,7 @@ test('registration and authentication fail for a wrong origin, wrong RP and unkn
   await t.close();
 });
 
-const SUB = { endpoint: 'https://push.example.invalid/abc-fake-endpoint', keys: { p256dh: 'p256dh-fake-0001', auth: 'auth-fake-0001' } };
+const SUB = { endpoint: 'https://web.push.apple.com/abc-fake-endpoint', keys: { p256dh: 'p256dh-fake-0001', auth: 'auth-fake-0001' } };
 
 test('push payload is a fixed whitelist with no amounts, whatever the request says', async () => {
   const t = await boot();
@@ -302,4 +302,68 @@ test('the state file is created owner-only and survives a restart', async () => 
   const b = await boot({ app: { stateFile: file } });
   assert.equal((await b.call('GET', '/api/summary')).json.subscribed, true);
   await b.close();
+});
+
+test('push subscriptions are accepted only for the known push services', async () => {
+  for (const ok of [
+    'https://web.push.apple.com/abc',
+    'https://api.sandbox.push.apple.com/abc',
+    'https://fcm.googleapis.com/fcm/send/abc',
+    'https://updates.push.services.mozilla.com/wpush/v2/abc',
+    'https://WEB.PUSH.APPLE.COM:443/abc',
+  ]) {
+    assert.equal(isAllowedPushEndpoint(ok), true, ok);
+  }
+  for (const bad of [
+    'http://web.push.apple.com/abc',
+    'https://push.apple.com.evil.example/abc',
+    'https://evil.example/push.apple.com',
+    'https://evilpush.apple.com.example/abc',
+    'https://web.push.apple.com@evil.example/abc',
+    'https://user:pw@web.push.apple.com/abc',
+    'https://web.push.apple.com:8443/abc',
+    'https://127.0.0.1/abc',
+    'https://localhost/abc',
+    'https://push.example.invalid/abc',
+    'https://notfcm.googleapis.com/abc',
+    'https://fcm.googleapis.com.evil.example/abc',
+    'https://apple.com/abc',
+    'not a url',
+    '',
+  ]) {
+    assert.equal(isAllowedPushEndpoint(bad), false, bad);
+  }
+  const t = await boot();
+  const post = (endpoint) => t.call('POST', '/api/push/subscribe', { body: { subscription: { ...SUB, endpoint } } });
+  assert.equal((await post('https://evil.example/x')).status, 400);
+  assert.equal((await t.call('GET', '/api/summary')).json.subscribed, false);
+  assert.equal((await post('https://fcm.googleapis.com/fcm/send/abc')).json.ok, true);
+  await t.close();
+});
+
+test('verification errors are stored and returned as classification codes only, never library text or host names', async () => {
+  const t = await boot();
+  const a = makeAuthenticator();
+  const r = await register(t, a, { origin: 'https://leak-check.example-tailnet.ts.net' });
+  assert.equal(r.json.ok, false);
+  assert.equal(r.json.error, 'origin-mismatch');
+  const r2 = await register(t, a, { rp: 'evil.example.com' });
+  assert.equal(r2.json.error, 'rp-id-mismatch');
+  const s = (await t.call('GET', '/api/summary')).json;
+  const text = JSON.stringify(s);
+  assert.ok(!text.includes('leak-check') && !text.includes('example-tailnet') && !text.includes('evil.example'));
+  assert.deepEqual(s.events.map((e) => e.error), ['origin-mismatch', 'rp-id-mismatch']);
+  for (const e of s.events) assert.match(e.error, /^[a-z-]{3,30}$/);
+  assert.equal(classifyVerifyError(new Error('Unexpected registration response challenge "x", expected "y"')), 'challenge-mismatch');
+  assert.equal(classifyVerifyError(new Error('anything host-a.tail1234.ts.net')), 'verification-failed');
+  await t.close();
+});
+
+test('a ts.net host name inside stored events is masked in the summary', async () => {
+  const t = await boot();
+  t.app.state.data.events.push({ t: 'x', type: 'old', ok: false, context: 'browser', error: 'bad origin https://host-a.tail1234.ts.net/x' });
+  const text = JSON.stringify((await t.call('GET', '/api/summary')).json);
+  assert.ok(!text.includes('host-a') && !text.includes('tail1234'));
+  assert.match(text, /host\.<tailnet>\.ts\.net/);
+  await t.close();
 });

@@ -8,9 +8,13 @@ const MAX_KEYS = 60;
 const SAFE_KEY = /^[A-Za-z][A-Za-z0-9_]{0,40}$/;
 
 // Keys can carry data (a map keyed by account number or ticker). Only plain
-// identifier-shaped keys without long digit runs are kept.
+// identifier-shaped keys without long digit runs are kept, and keys that look like
+// a ticker or stock code are masked: all upper-case letters/digits up to 8 characters
+// ("AAPL", "QLD", "BRK2") or a capitalised word followed by a digit ("Q3").
+// A masked currency key such as "USD" is the accepted cost.
+const TICKER_LIKE = /^(?:[A-Z][A-Z0-9]{0,7}|[A-Z][a-z]*\d.*)$/;
 function safeKey(key, index) {
-  if (SAFE_KEY.test(key) && !/\d{4,}/.test(key)) return key;
+  if (SAFE_KEY.test(key) && !/\d{4,}/.test(key) && !TICKER_LIKE.test(key)) return key;
   return `<key#${index}>`;
 }
 
@@ -67,6 +71,44 @@ function describeObjects(objects, depth) {
 /** Summarize a parsed JSON body into a value-free shape. */
 export function summarize(value) {
   return describe([value], 0);
+}
+
+const REVEAL_NAME = /^[a-z][A-Za-z0-9]{0,24}Seq$/;
+/** Only sequence-number style fields (for example "accountSeq") can be revealed. */
+export function validRevealName(name) {
+  return typeof name === 'string' && REVEAL_NAME.test(name);
+}
+
+/**
+ * Opt-in reveal of one field's values (the account sequence number that the account header
+ * needs). A value is returned only if it is a non-negative integer of at most 3 digits
+ * (a JSON number or a string of 1-3 digits). Anything else is counted, never shown.
+ * Other fields are never touched.
+ */
+export function revealField(text, name) {
+  if (!validRevealName(name)) return { values: [], withheld: 0 };
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { values: [], withheld: 0 };
+  }
+  const values = [];
+  let withheld = 0;
+  const walk = (v, depth) => {
+    if (depth > MAX_DEPTH || v === null || typeof v !== 'object') return;
+    for (const [k, val] of Object.entries(v)) {
+      if (k === name) {
+        const short =
+          (typeof val === 'number' && Number.isInteger(val) && val >= 0 && val <= 999) ||
+          (typeof val === 'string' && /^\d{1,3}$/.test(val));
+        if (short && values.length < 20) values.push(Number(val));
+        else withheld += 1;
+      } else walk(val, depth + 1);
+    }
+  };
+  walk(data, 0);
+  return { values, withheld };
 }
 
 /** Summarize raw response text; non-JSON bodies only report their length. */

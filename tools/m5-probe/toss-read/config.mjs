@@ -1,7 +1,7 @@
 // Config loading. The config holds only names (env var names, header names, paths),
 // never secret values; secret values come from the owner's shell environment.
 import { readFileSync } from 'node:fs';
-import { validateBaseUrl, validateEndpoint, GuardError } from './guard.mjs';
+import { validateBaseUrl, validateEndpoint, validateHeaderName, GuardError } from './guard.mjs';
 
 export const TOKEN_ENV = 'TOSS_ACCESS_TOKEN';
 const ENV_NAME = /^[A-Z][A-Z0-9_]{0,40}$/;
@@ -13,6 +13,7 @@ export function parseConfig(raw) {
   if (typeof auth.header !== 'string' || typeof auth.scheme !== 'string') {
     throw new GuardError('auth.header and auth.scheme must be strings');
   }
+  validateHeaderName(auth.header, { isAuth: true });
   const envMap = (obj, what) => {
     const out = {};
     for (const [k, v] of Object.entries(obj ?? {})) {
@@ -24,6 +25,7 @@ export function parseConfig(raw) {
     return out;
   };
   const extraHeaders = envMap(raw.extraHeaders, 'extraHeaders');
+  for (const name of Object.keys(extraHeaders)) validateHeaderName(name, { authHeader: auth.header });
   const params = envMap(raw.params, 'params');
   if (!Array.isArray(raw.endpoints) || raw.endpoints.length === 0) {
     throw new GuardError('config.endpoints is empty; build it with the from-spec command');

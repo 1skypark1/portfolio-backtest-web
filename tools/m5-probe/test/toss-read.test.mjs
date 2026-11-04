@@ -4,10 +4,10 @@ import { readFileSync, readdirSync, mkdtempSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertAllowed, validateEndpoint, validateBaseUrl, GuardError } from '../toss-read/guard.mjs';
+import { assertAllowed, validateEndpoint, validateBaseUrl, validateHeaderName, GuardError } from '../toss-read/guard.mjs';
 import { guardedGet } from '../toss-read/http.mjs';
 import { parseConfig } from '../toss-read/config.mjs';
-import { summarize } from '../toss-read/redact.mjs';
+import { summarize, revealField } from '../toss-read/redact.mjs';
 import { candidatesFromSpec } from '../toss-read/spec.mjs';
 import { main } from '../toss-read/cli.mjs';
 
@@ -103,27 +103,116 @@ test('paths outside the allow list are rejected before any request', async () =>
   assert.match(lines.join('\n'), /not in the allow list/);
 });
 
-test('order, money-movement and auth paths cannot enter the allow list', () => {
+test('order-writing, money-movement and auth path segments cannot enter the allow list', () => {
   const bad = [
-    '/v1/orders',
-    '/v1/accounts/{accountId}/orders',
-    '/v1/accounts/{accountId}/orders/{orderId}',
+    '/oauth2/token',
+    '/OAuth2/Token',
+    '/api/v1/oauth2/token',
+    '/api/v1/orders/{id}/cancel',
+    '/api/v1/orders/{orderId}/modify',
+    '/api/v1/orders/{orderId}/Cancel',
+    '/api/v1/orders/place',
+    '/api/v1/orders/create',
+    '/api/v1/orders/new',
+    '/api/v1/order',
     '/v1/place-order',
     '/v1/placeOrder',
+    '/v1/PlaceOrder',
     '/v1/trading/buy',
     '/v1/order-cancel',
-    '/v1/orders/{orderId}/modify',
     '/v1/exchange/rate',
-    '/oauth/token',
+    '/v1/exchange',
     '/v1/transfer',
     '/v1/withdraw',
+    '/v1/deposit',
     '/v1/api-keys',
+    '/v1/apiKey',
+    '/v1/login',
+    '/v1/accounts/{accountId}/sell',
   ];
   for (const path of bad) {
     assert.throws(() => validateEndpoint({ id: 'x', path }), GuardError, path);
   }
-  assert.throws(() => validateEndpoint({ id: 'order-list', path: '/v1/list' }), GuardError, 'id');
+  assert.throws(() => validateEndpoint({ id: 'cancel-order-list', path: '/v1/list' }), GuardError, 'id');
+  assert.throws(() => validateEndpoint({ id: 'place-order', path: '/v1/list' }), GuardError, 'id');
+  assert.throws(() => validateEndpoint({ id: 'x', path: '/v1/exchange-rate/exchange' }), GuardError, 'exchange after rate');
+  assert.throws(() => validateEndpoint({ id: 'x', path: '/v1/list', query: ['orderId'] }), GuardError, 'query');
   assert.doesNotThrow(() => validateEndpoint({ id: 'balance', path: '/v1/accounts/{accountId}/balance' }));
+});
+
+test('read-only paths that merely contain a write word as a substring are allowed', () => {
+  const ok = [
+    ['buying-power', '/api/v1/buying-power'],
+    ['sellable-quantity', '/api/v1/sellable-quantity'],
+    ['exchange-rate', '/api/v1/exchange-rate'],
+    ['get-exchange-rate', '/api/v1/Exchange-Rate'],
+    ['get-exchange-rate-quote', '/api/v1/exchangeRate'],
+    ['orders', '/api/v1/orders'],
+    ['order-detail', '/api/v1/orders/{orderId}'],
+    ['orderbook', '/api/v1/orderbook'],
+    ['holdings', '/api/v1/holdings'],
+    ['accounts', '/api/v1/accounts'],
+    ['price-limits', '/api/v1/price-limits'],
+    ['market-calendar-us', '/api/v1/market-calendar/US'],
+  ];
+  for (const [id, path] of ok) {
+    assert.doesNotThrow(() => validateEndpoint({ id, path: path }), path);
+  }
+  // Still GET only: listing orders does not make a write possible.
+  const c = parseConfig(rawConfig({ endpoints: [{ id: 'orders', path: '/api/v1/orders' }] }));
+  assert.throws(() => assertAllowed({ method: 'POST', endpointId: 'orders' }, c.endpoints, c.baseUrl), /not allowed/);
+  assert.equal(assertAllowed({ method: 'GET', endpointId: 'orders' }, c.endpoints, c.baseUrl).url, `${BASE}/api/v1/orders`);
+});
+
+test('the base URL path gets the same segment check, and cannot carry dot segments or escapes', () => {
+  for (const url of [
+    'https://api.tossinvest.com/oauth2/token',
+    'https://api.tossinvest.com/api/orders/cancel',
+    'https://api.tossinvest.com/v1/placeOrder',
+    'https://api.tossinvest.com/a/%2e%2e/b',
+    'https://api.tossinvest.com//x',
+  ]) {
+    assert.throws(() => validateBaseUrl(url), GuardError, url);
+  }
+  assert.equal(validateBaseUrl('https://api.tossinvest.com/api/'), 'https://api.tossinvest.com/api');
+  assert.equal(validateBaseUrl('https://api.tossinvest.com/api/v1/'), 'https://api.tossinvest.com/api/v1');
+});
+
+test('headers that could change the method, host or credentials are refused in the config and again before sending', async () => {
+  const names = [
+    'X-HTTP-Method-Override',
+    'x-http-method',
+    'X-Method-Override',
+    'Host',
+    'Authorization',
+    'authorization',
+    'Content-Type',
+    'Content-Length',
+    'Cookie',
+    'Transfer-Encoding',
+    'Proxy-Authorization',
+    'X-Forwarded-Host',
+    'Accept',
+  ];
+  for (const name of names) {
+    assert.throws(() => parseConfig(rawConfig({ extraHeaders: { [name]: 'FAKE_HEADER_ENV' } })), GuardError, name);
+    assert.throws(() => validateHeaderName(name, { authHeader: 'Authorization' }), GuardError, name);
+    const cfg = config();
+    await assert.rejects(
+      guardedGet({ fetchImpl: async () => json(200, {}), config: cfg, request: { endpointId: 'clock' }, token: TOKEN, extraHeaders: { [name]: 'x' } }),
+      GuardError,
+      `send ${name}`,
+    );
+  }
+  // A custom credential header cannot be overwritten through extraHeaders, in any letter case.
+  assert.throws(
+    () => parseConfig(rawConfig({ auth: { header: 'X-Api-Token', scheme: '' }, extraHeaders: { 'x-api-token': 'FAKE_HEADER_ENV' } })),
+    GuardError,
+  );
+  // The credential header itself may be Authorization, but not a method-changing header.
+  assert.doesNotThrow(() => parseConfig(rawConfig()));
+  assert.throws(() => parseConfig(rawConfig({ auth: { header: 'X-HTTP-Method-Override', scheme: '' } })), GuardError);
+  assert.doesNotThrow(() => parseConfig(rawConfig({ extraHeaders: { 'X-Tossinvest-Account': 'FAKE_HEADER_ENV' } })));
 });
 
 test('malformed paths, parameters and queries are refused', () => {
@@ -290,7 +379,7 @@ test('summaries contain shapes only', () => {
   assert.equal(s.byTicker._keys, 80);
 });
 
-test('from-spec lists GET endpoints and excludes order paths', () => {
+test('from-spec lists GET endpoints and excludes write-verb paths', () => {
   const spec = {
     servers: [{ url: 'https://api.tossinvest.com' }],
     paths: {
@@ -298,15 +387,110 @@ test('from-spec lists GET endpoints and excludes order paths', () => {
       '/v1/quotes': { get: { operationId: 'listQuotes', parameters: [{ in: 'query', name: 'symbol', required: true }] } },
       '/v1/orders': { get: { operationId: 'listOrders' }, post: { operationId: 'placeOrder' } },
       '/v1/orders/{orderId}': { delete: { operationId: 'cancelOrder' } },
+      '/v1/orders/{orderId}/cancel': { get: { operationId: 'cancelPreview' } },
+      '/v1/buying-power': { get: { operationId: 'getBuyingPower' } },
     },
   };
   const r = candidatesFromSpec(spec);
-  assert.deepEqual(r.endpoints.map((e) => e.id), ['get-balance', 'list-quotes']);
+  assert.deepEqual(r.endpoints.map((e) => e.id), ['get-balance', 'list-quotes', 'list-orders', 'get-buying-power']);
   assert.equal(r.endpoints[1].skipInRunAll, true);
-  assert.deepEqual(r.excluded, ['/v1/orders']);
+  assert.deepEqual(r.excluded, ['/v1/orders/{orderId}/cancel']);
   assert.equal(r.nonGetOperationsSkipped, 2);
   assert.deepEqual(r.pathParams, ['accountId']);
   for (const e of r.endpoints) assert.doesNotThrow(() => validateEndpoint(e));
+});
+
+test('from-spec ids stay within the guard limit after prefix and suffix, and stay unique', () => {
+  const long = 'getVeryLongOperationNameThatKeepsGoingAndGoingForeverAndEver';
+  const paths = {
+    '/v1/a': { get: { operationId: long } },
+    '/v1/b': { get: { operationId: `${long}X` } }, // same 41-char prefix: needs a suffix
+    '/v1/c': { get: { operationId: `${long}Y` } },
+    '/v1/d': { get: { operationId: '123456789012345678901234567890123456789012345678901234567890' } }, // digit start: prefix
+  };
+  const r = candidatesFromSpec({ paths });
+  assert.equal(r.endpoints.length, 4);
+  const ids = r.endpoints.map((e) => e.id);
+  assert.equal(new Set(ids).size, 4);
+  for (const id of ids) {
+    assert.ok(id.length <= 41, `${id} (${id.length})`);
+    assert.doesNotMatch(id, /-$/);
+  }
+  for (const e of r.endpoints) assert.doesNotThrow(() => validateEndpoint(e), e.id);
+  assert.match(ids[3], /^e-/);
+});
+
+test('ticker-like and account-like keys are masked in summaries', () => {
+  const s = summarize({
+    AAPL: { qty: 1 },
+    QLD: { qty: 2 },
+    BRK2: { qty: 3 },
+    Q3: 1,
+    '005930': { qty: 4 },
+    accountSeq: 1,
+    holdings: [],
+    marketValue: 1,
+  });
+  const text = JSON.stringify(s);
+  for (const v of ['AAPL', 'QLD', 'BRK2', 'Q3', '005930']) assert.ok(!text.includes(v), v);
+  assert.deepEqual(Object.keys(s).filter((k) => !k.startsWith('<key#')).sort(), ['accountSeq', 'holdings', 'marketValue']);
+  assert.equal(Object.keys(s).filter((k) => k.startsWith('<key#')).length, 5);
+});
+
+test('--reveal prints only short integers of the one named sequence field', async () => {
+  const body = {
+    accounts: [
+      { accountSeq: 1, accountNumber: 123, balance: 77, name: 'Alice' },
+      { accountSeq: 2, accountNumber: 456 },
+      { accountSeq: 1234 }, // 4 digits: withheld
+      { accountSeq: '12345678901' }, // long string: withheld
+      { accountSeq: 1.5 }, // not an integer: withheld
+      { accountSeq: -3 }, // negative: withheld
+      { accountSeq: '7' },
+    ],
+    cash: 999999,
+  };
+  const { lines, io } = harness(() => json(200, body));
+  assert.equal(await withConfigFile((p) => main(['call', 'clock', '--reveal', 'accountSeq', '--config', p], io)), 0);
+  const text = lines.join('\n');
+  assert.match(text, /revealed accountSeq: 1, 2, 7 \(4 withheld/);
+  for (const v of ['1234', '12345678901', '1.5', '-3', '999999', 'Alice', '456', '77']) {
+    // 'shape' lines print field names and types only; check no value leaked outside it
+    assert.ok(!text.replace(/revealed accountSeq: 1, 2, 7/, '').includes(`: ${v}`) && !new RegExp(`\\b${v.replace('.', '\\.')}\\b`).test(text.replace(/\(4 withheld[^)]*\)/, '')), v);
+  }
+  // Without the flag nothing is revealed.
+  const plain = harness(() => json(200, body));
+  await withConfigFile((p) => main(['call', 'clock', '--config', p], plain.io));
+  assert.doesNotMatch(plain.lines.join('\n'), /revealed/);
+});
+
+test('--reveal rejects other fields, several fields and a missing name; the saved summary never has revealed values', async () => {
+  for (const argv of [
+    ['--reveal', 'quantity'],
+    ['--reveal', 'accountNumber'],
+    ['--reveal', 'balance'],
+    ['--reveal'],
+    ['--reveal', 'accountSeq', '--reveal', 'otherSeq'],
+  ]) {
+    const { calls, io, lines } = harness(() => json(200, {}));
+    const code = await withConfigFile((p) => main(['call', 'clock', ...argv, '--config', p], io));
+    assert.equal(code, 2, argv.join(' '));
+    assert.equal(calls.length, 0, 'refused before any request');
+    assert.match(lines.join('\n'), /--reveal/);
+  }
+  assert.deepEqual(revealField('{"quantity":5}', 'quantity'), { values: [], withheld: 0 });
+  assert.deepEqual(revealField('not json', 'accountSeq'), { values: [], withheld: 0 });
+  const { io, outDir } = harness(() => json(200, { accountSeq: 3 }));
+  await withConfigFile((p) => main(['call', 'clock', '--save', '--reveal', 'accountSeq', '--config', p], io));
+  for (const f of readdirSync(outDir)) assert.ok(!/revealed/.test(readFileSync(join(outDir, f), 'utf8')));
+});
+
+test('run-all waits at least 1.1 s between calls (ACCOUNT group allows 1 request per second)', async () => {
+  const gaps = [];
+  const { io } = harness(() => json(200, {}));
+  io.sleep = async (ms) => gaps.push(ms);
+  await withConfigFile((p) => main(['run-all', '--config', p], io));
+  assert.ok(gaps.length >= 1 && gaps.every((g) => g >= 1100), String(gaps));
 });
 
 test('source lint: only http.mjs calls fetch, and non-GET method names live only in the guard (and the offline spec reader)', () => {

@@ -47,6 +47,40 @@ const STATIC = {
 };
 const ICON_SIZES = new Set([180, 192, 512]);
 
+// Push endpoints are accepted only on the browser vendors' push services. A subscription
+// pointing anywhere else would make this server POST to an arbitrary host.
+const PUSH_HOST_EXACT = new Set(['fcm.googleapis.com', 'updates.push.services.mozilla.com']);
+export function isAllowedPushEndpoint(endpoint) {
+  let u;
+  try {
+    u = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== 'https:' || u.username || u.password || (u.port && u.port !== '443')) return false;
+  const host = u.hostname.toLowerCase();
+  return PUSH_HOST_EXACT.has(host) || host.endsWith('.push.apple.com');
+}
+
+// Library error messages can echo origins and host names (a tailnet name among them), so only a
+// fixed classification code is stored or returned.
+export function classifyVerifyError(e) {
+  const m = String(e?.message ?? '');
+  if (/^Unexpected [a-z ]*response challenge/i.test(m)) return 'challenge-mismatch';
+  if (/^Unexpected [a-z ]*response (top )?origin|cross-origin/i.test(m)) return 'origin-mismatch';
+  if (/^Unexpected [a-z ]*response type|^Unexpected credential type/i.test(m)) return 'wrong-response-type';
+  if (/rp ?id/i.test(m)) return 'rp-id-mismatch';
+  if (/user verification/i.test(m)) return 'user-verification-failed';
+  if (/user (presence|not present)/i.test(m)) return 'user-not-present';
+  if (/counter/i.test(m)) return 'counter-too-low';
+  if (/signature/i.test(m)) return 'signature-invalid';
+  if (/not verified/i.test(m)) return 'not-verified';
+  return 'verification-failed';
+}
+
+// Defense in depth for old state files and typed labels: never show a ts.net host name in a summary.
+const scrubHosts = (v) => (typeof v === 'string' ? v.replace(/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.ts\.net/gi, 'host.<tailnet>.ts.net') : v);
+
 const b64u = (buf) => Buffer.from(buf).toString('base64url');
 const mask = (s) => `${String(s).slice(0, 4)}…`;
 
@@ -134,7 +168,7 @@ export function createApp({ origin, stateFile = null, sendNotification = webpush
           latencyMs: p.receivedAt ? Date.parse(p.receivedAt) - Date.parse(p.sentAt) : null,
           receivedContext: p.receivedContext ?? null,
         })),
-        events: d.events,
+        events: d.events.map((ev) => Object.fromEntries(Object.entries(ev).map(([k, v]) => [k, scrubHosts(v)]))),
       });
     }
     if (req.method !== 'POST') return send(405, { error: 'method' });
@@ -183,8 +217,9 @@ export function createApp({ origin, stateFile = null, sendNotification = webpush
         });
         return send(200, { ok: true });
       } catch (e) {
-        state.event('passkey-register', false, ctx, { error: String(e?.message ?? e).slice(0, 160) });
-        return send(400, { ok: false, error: String(e?.message ?? e).slice(0, 160) });
+        const error = classifyVerifyError(e);
+        state.event('passkey-register', false, ctx, { error });
+        return send(400, { ok: false, error });
       }
     }
     if (path === '/api/webauthn/auth/options') {
@@ -228,15 +263,16 @@ export function createApp({ origin, stateFile = null, sendNotification = webpush
           { 'set-cookie': `${SESSION_COOKIE}=${cookie}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${SESSION_MAX_AGE_S}` },
         );
       } catch (e) {
-        state.event('passkey-auth', false, ctx, { error: String(e?.message ?? e).slice(0, 160) });
-        return send(400, { ok: false, error: String(e?.message ?? e).slice(0, 160) });
+        const error = classifyVerifyError(e);
+        state.event('passkey-auth', false, ctx, { error });
+        return send(400, { ok: false, error });
       }
     }
 
     if (path === '/api/push/subscribe') {
       const s = body.subscription;
       const okShape =
-        s && typeof s.endpoint === 'string' && s.endpoint.startsWith('https://') && s.keys && typeof s.keys.p256dh === 'string' && typeof s.keys.auth === 'string';
+        s && typeof s.endpoint === 'string' && isAllowedPushEndpoint(s.endpoint) && s.keys && typeof s.keys.p256dh === 'string' && typeof s.keys.auth === 'string';
       if (!okShape) return send(400, { ok: false, error: 'bad subscription' });
       d.subscription = { endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth } };
       state.event('push-subscribe', true, ctxOf(body.context));
