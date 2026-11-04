@@ -22,6 +22,7 @@ export const ALLOWED_METHOD = 'GET';
 export const BLOCKED_PARTS = [
   'order', // also blocks "reorder", "conditional-orders"; the read-only names below are exempt
   'place',
+  'purchas', // purchase, purchases
   'create',
   'new',
   'submit',

@@ -139,6 +139,8 @@ test('order-writing, money-movement and auth path segments cannot enter the allo
     '/v1cancel',
     // plural and noun forms
     '/withdrawals',
+    '/purchase',
+    '/purchases',
     '/deposits',
     '/transfers',
     '/cancels',
