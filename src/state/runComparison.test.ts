@@ -1,7 +1,7 @@
 // The currency rules, checked against the engine on hand-worked numbers and, when present, on the real dataset.
 
 import { existsSync, readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { makeDataset } from '../engine/__tests__/helpers'
 import type { Dataset } from '../engine/types'
 import { DEFAULT_SETTINGS } from './defaults'
@@ -136,7 +136,11 @@ describe('what cannot run is said out loud', () => {
 
 const REAL_DATASET = 'public/data/dataset.json'
 describe.skipIf(!existsSync(REAL_DATASET))('real dataset', () => {
-  const real = JSON.parse(readFileSync(REAL_DATASET, 'utf8')) as Dataset
+  // A skipped suite still runs this body during collection, so the read must wait for beforeAll.
+  let real: Dataset
+  beforeAll(() => {
+    real = JSON.parse(readFileSync(REAL_DATASET, 'utf8')) as Dataset
+  })
   const mix = draft('p', { QQQM: 50, SCHD: 25, SGOV: 15, GLDM: 10 })
 
   it('keeps USD and KRW coherent through FX on every preset currency path', () => {
