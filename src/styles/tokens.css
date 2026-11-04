@@ -1,0 +1,212 @@
+/*
+ * Design tokens. Chrome is achromatic on purpose: every hue on screen belongs to data, so a colour always means
+ * a portfolio or an asset. The status colours are the one exception and always come with an icon and a label.
+ *
+ * Chart colours were checked with the dataviz validator against --panel in each theme:
+ *   portfolios: all 8 slots pass adjacent CVD (>= 8) and normal vision (>= 15) on both surfaces.
+ *   assets: the stacks the presets produce (equity, dividend, bills, gold) pass in both modes. Family siblings
+ *   (SPY/VOO, QQQ/QQQM/QLD, SCHD/alt/VDIGX, GLD/GLDM) are deliberately close, so identity also comes from the
+ *   ticker label and the 2px gap, never from colour alone.
+ * Light slots aqua, yellow and magenta are under 3:1 on the panel, which obliges visible labels or a table view.
+ */
+
+:root {
+  color-scheme: light;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Apple SD Gothic Neo", "Pretendard Variable", Pretendard,
+    "Noto Sans KR", "Malgun Gothic", "Segoe UI", system-ui, sans-serif;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.875rem;
+  --text-lg: 1.0625rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  --radius-plate: 10px;
+  --radius-well: 6px;
+  --radius-control: 5px;
+
+  --gutter: 24px;
+  --content-max: 1440px;
+
+  --plate: #e7eaed;
+  --panel: #f7f8f9;
+  --well: #edf0f2;
+  --ink: #12171b;
+  --ink-2: #454f57;
+  --ink-3: #636e76;
+  --rule: #d4d9dd;
+  --rule-strong: #aab2b8;
+  --tick: #8c969d;
+  --control: #ffffff;
+  --hover: rgba(18, 23, 27, 0.05);
+  --inverse-ink: #ffffff;
+  --well-shade: inset 0 1px 1px rgba(18, 23, 27, 0.07);
+  --plate-edge: 0 1px 0 rgba(255, 255, 255, 0.7) inset;
+
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --series-3: #1baf7a;
+  --series-4: #eda100;
+  --series-5: #e87ba4;
+  --series-6: #008300;
+  --series-7: #6250d6;
+  --series-8: #e34948;
+
+  --asset-spy: #2a78d6;
+  --asset-voo: #1c5cab;
+  --asset-qqq: #6250d6;
+  --asset-qqqm: #7a69e6;
+  --asset-qld: #4a3aa7;
+  --asset-schd: #008300;
+  --asset-schd-alt: #2f9e3f;
+  --asset-vdigx: #1baf7a;
+  --asset-gld: #b97d00;
+  --asset-gldm: #eda100;
+  --asset-sgov: #e87ba4;
+  --asset-other: #8c969d;
+
+  --diverging-negative: #d03b3b;
+  --diverging-mid: #eceef0;
+  --diverging-positive: #2a78d6;
+
+  --status-good: #0b7a0b;
+  --status-warning: #8f6200;
+  --status-critical: #c02f2f;
+  --status-good-wash: rgba(12, 163, 12, 0.1);
+  --status-warning-wash: rgba(250, 178, 25, 0.16);
+  --status-critical-wash: rgba(208, 59, 59, 0.1);
+
+  --grid-line: #e2e5e8;
+  --axis-line: #c3c9ce;
+  --axis-text: #636e76;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+
+    --plate: #13171a;
+    --panel: #1b2024;
+    --well: #14181b;
+    --ink: #eef1f3;
+    --ink-2: #bcc4ca;
+    --ink-3: #98a2a9;
+    --rule: #2e353a;
+    --rule-strong: #4a535a;
+    --tick: #6b757c;
+    --control: #242a2f;
+    --hover: rgba(238, 241, 243, 0.06);
+    --inverse-ink: #13171a;
+    --well-shade: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+    --plate-edge: 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+
+    --series-1: #3987e5;
+    --series-2: #d95926;
+    --series-3: #199e70;
+    --series-4: #c98500;
+    --series-5: #d55181;
+    --series-6: #008300;
+    --series-7: #9085e9;
+    --series-8: #e66767;
+
+    --asset-spy: #3987e5;
+    --asset-voo: #4a8ee3;
+    --asset-qqq: #9085e9;
+    --asset-qqqm: #7a6ee0;
+    --asset-qld: #6a5bd6;
+    --asset-schd: #008300;
+    --asset-schd-alt: #2a9a4a;
+    --asset-vdigx: #199e70;
+    --asset-gld: #a87000;
+    --asset-gldm: #c98500;
+    --asset-sgov: #d55181;
+    --asset-other: #6b757c;
+
+    --diverging-negative: #e66767;
+    --diverging-mid: #2b3136;
+    --diverging-positive: #3987e5;
+
+    --status-good: #34c134;
+    --status-warning: #f0b43a;
+    --status-critical: #ef7070;
+    --status-good-wash: rgba(12, 163, 12, 0.16);
+    --status-warning-wash: rgba(250, 178, 25, 0.13);
+    --status-critical-wash: rgba(208, 59, 59, 0.18);
+
+    --grid-line: #2a3035;
+    --axis-line: #3d454b;
+    --axis-text: #98a2a9;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --plate: #13171a;
+  --panel: #1b2024;
+  --well: #14181b;
+  --ink: #eef1f3;
+  --ink-2: #bcc4ca;
+  --ink-3: #98a2a9;
+  --rule: #2e353a;
+  --rule-strong: #4a535a;
+  --tick: #6b757c;
+  --control: #242a2f;
+  --hover: rgba(238, 241, 243, 0.06);
+  --inverse-ink: #13171a;
+  --well-shade: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+  --plate-edge: 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-4: #c98500;
+  --series-5: #d55181;
+  --series-6: #008300;
+  --series-7: #9085e9;
+  --series-8: #e66767;
+
+  --asset-spy: #3987e5;
+  --asset-voo: #4a8ee3;
+  --asset-qqq: #9085e9;
+  --asset-qqqm: #7a6ee0;
+  --asset-qld: #6a5bd6;
+  --asset-schd: #008300;
+  --asset-schd-alt: #2a9a4a;
+  --asset-vdigx: #199e70;
+  --asset-gld: #a87000;
+  --asset-gldm: #c98500;
+  --asset-sgov: #d55181;
+  --asset-other: #6b757c;
+
+  --diverging-negative: #e66767;
+  --diverging-mid: #2b3136;
+  --diverging-positive: #3987e5;
+
+  --status-good: #34c134;
+  --status-warning: #f0b43a;
+  --status-critical: #ef7070;
+  --status-good-wash: rgba(12, 163, 12, 0.16);
+  --status-warning-wash: rgba(250, 178, 25, 0.13);
+  --status-critical-wash: rgba(208, 59, 59, 0.18);
+
+  --grid-line: #2a3035;
+  --axis-line: #3d454b;
+  --axis-text: #98a2a9;
+}
+
+@media (max-width: 720px) {
+  :root {
+    --gutter: 16px;
+  }
+}

@@ -1,0 +1,105 @@
+// The frame every chart sits in: title, one-sentence explanation, PNG export, optional table view, responsive canvas.
+// Holds the previous drawing through recalculation (the dashboard dims it) rather than flashing a skeleton.
+
+import { lazy, Suspense, useCallback, useRef, useState, type ReactNode } from 'react'
+import type { EChartsOption } from 'echarts'
+import { downloadDataUrl, safeFilename } from '../../lib/export'
+import type { EChartEvents, EChartInstance } from './EChart'
+
+const EChart = lazy(() => import('./EChart'))
+
+/** The table twin of a chart. Colour-blind, print and screen-reader readers get the same numbers here. */
+export interface ChartTable {
+  columns: readonly string[]
+  rows: readonly (readonly string[])[]
+}
+
+export interface ChartFrameProps {
+  title: string
+  /** What the chart shows and how to read it, in plain Korean. */
+  explanation: ReactNode
+  /** The drawing. `null` shows `emptyMessage` in the same space. */
+  option: EChartsOption | null
+  emptyMessage?: string
+  /** Canvas height in px, including the axis band. */
+  height?: number
+  /** Chart-specific toggles, shown right of the title. */
+  controls?: ReactNode
+  /** Under the canvas, for a legend or a note. */
+  footer?: ReactNode
+  table?: ChartTable
+  onEvents?: EChartEvents
+  /** Full-width in the dashboard grid. */
+  wide?: boolean
+  /** Base of the PNG filename. Defaults to the title. */
+  exportName?: string
+  testId?: string
+}
+
+export function ChartFrame({ title, explanation, option, emptyMessage, height = 320, controls, footer, table, onEvents, wide, exportName, testId }: ChartFrameProps) {
+  const instance = useRef<EChartInstance | null>(null)
+  const [showTable, setShowTable] = useState(false)
+  const onReady = useCallback((next: EChartInstance | null) => {
+    instance.current = next
+  }, [])
+
+  const exportPng = (): void => {
+    const chart = instance.current
+    if (!chart) return
+    const background = getComputedStyle(document.documentElement).getPropertyValue('--panel').trim()
+    downloadDataUrl(chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: background }), `${safeFilename(exportName ?? title)}.png`)
+  }
+
+  return (
+    <section className={wide ? 'plate chart-frame chart-frame--wide' : 'plate chart-frame'} data-testid={testId} aria-label={title}>
+      <header className="chart-frame__head">
+        <h3 className="chart-frame__title">{title}</h3>
+        <div className="chart-frame__tools">
+          {controls}
+          {table ? (
+            <button type="button" className="btn btn--quiet" aria-pressed={showTable} onClick={() => setShowTable((v) => !v)}>
+              {showTable ? '그래프로 보기' : '표로 보기'}
+            </button>
+          ) : null}
+          <button type="button" className="btn btn--quiet" onClick={exportPng} disabled={!option || showTable}>
+            PNG 저장
+          </button>
+        </div>
+      </header>
+      <p className="chart-frame__note">{explanation}</p>
+      {showTable && table ? (
+        <div className="scroll-x chart-frame__table" tabIndex={0} role="region" aria-label={`${title} 표`}>
+          <table className="data-table">
+            <thead>
+              <tr>
+                {table.columns.map((column) => (
+                  <th key={column} scope="col">
+                    {column}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {table.rows.map((row, r) => (
+                <tr key={r}>
+                  {row.map((cell, c) => (c === 0 ? <th key={c} scope="row">{cell}</th> : <td key={c}>{cell}</td>))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : option ? (
+        <div className="chart-frame__canvas" style={{ height }}>
+          <Suspense fallback={<div className="chart-frame__loading">그래프 도구를 불러오는 중입니다.</div>}>
+            <EChart option={option} onEvents={onEvents} onReady={onReady} ariaLabel={`${title} 그래프`} />
+          </Suspense>
+        </div>
+      ) : (
+        <div className="chart-frame__empty" style={{ minHeight: Math.min(height, 200) }}>
+          {emptyMessage ?? '표시할 데이터가 없습니다.'}
+        </div>
+      )}
+      {footer ? <div className="chart-frame__footer">{footer}</div> : null}
+    </section>
+  )
+}

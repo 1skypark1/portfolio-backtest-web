@@ -1,0 +1,102 @@
+// Shared chart styling: thin marks, recessive axes, one hover readout. docs: dataviz skill mark specs.
+//
+// SECURITY: ECharts inserts tooltip formatter output as HTML, and portfolio names can come from a share link.
+// Anything that is not a number you formatted yourself goes through `escapeHtml`. `tooltipRows` already does.
+
+import type { EChartsOption } from 'echarts'
+import type { ChartTheme } from '../../lib/theme'
+
+/** Dates as UTC milliseconds, for `xAxis.type = 'time'` with the `useUTC` set in `baseOption`. */
+export function dateToUtc(date: string): number {
+  return Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)))
+}
+
+export function utcToDate(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10)
+}
+
+export function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+}
+
+export interface TooltipRow {
+  color: string
+  name: string
+  value: string
+}
+
+/** One readout: the value is the strong element, the series name is secondary, and the key is a short line. */
+export function tooltipRows(title: string, rows: readonly TooltipRow[], theme: ChartTheme): string {
+  const body = rows
+    .map(
+      (row) =>
+        `<div style="display:grid;grid-template-columns:12px auto minmax(0,1fr);gap:8px;align-items:center;margin-top:3px">` +
+        `<span style="display:block;width:12px;height:2px;border-radius:1px;background:${escapeHtml(row.color)}"></span>` +
+        `<span style="font-weight:600;color:${theme.text};font-variant-numeric:tabular-nums">${escapeHtml(row.value)}</span>` +
+        `<span style="color:${theme.textSecondary};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px">${escapeHtml(row.name)}</span>` +
+        `</div>`,
+    )
+    .join('')
+  return `<div style="font-size:12px;line-height:1.4"><div style="color:${theme.textMuted};font-variant-numeric:tabular-nums">${escapeHtml(title)}</div>${body}</div>`
+}
+
+export function baseOption(theme: ChartTheme): EChartsOption {
+  return {
+    useUTC: true,
+    animation: false,
+    backgroundColor: 'transparent',
+    textStyle: { fontFamily: theme.font, color: theme.textSecondary, fontSize: 12 },
+    grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
+    tooltip: {
+      confine: true,
+      backgroundColor: theme.surface,
+      borderColor: theme.axisLine,
+      borderWidth: 1,
+      padding: [8, 10],
+      textStyle: { color: theme.text, fontFamily: theme.font, fontSize: 12 },
+      extraCssText: 'box-shadow:0 4px 16px rgba(0,0,0,.14);border-radius:6px;',
+    },
+  }
+}
+
+export function valueAxisStyle(theme: ChartTheme) {
+  return {
+    axisLine: { show: false },
+    axisTick: { show: false },
+    axisLabel: { color: theme.axisText, fontSize: 11 },
+    splitLine: { show: true, lineStyle: { color: theme.gridLine, width: 1, type: 'solid' as const } },
+  }
+}
+
+export function timeAxisStyle(theme: ChartTheme) {
+  return {
+    axisLine: { show: true, lineStyle: { color: theme.axisLine, width: 1 } },
+    axisTick: { show: false },
+    axisLabel: { color: theme.axisText, fontSize: 11, hideOverlap: true },
+    splitLine: { show: false },
+  }
+}
+
+/** A crosshair that finds the x position. For line and area charts. */
+export function crosshair(theme: ChartTheme) {
+  return { type: 'line' as const, lineStyle: { color: theme.axisLine, width: 1, type: 'solid' as const }, label: { show: false } }
+}
+
+/** Zoom that leaves touch scrolling to the page: wheel with ctrl, plus a slider along the bottom. */
+export function zoomControls(theme: ChartTheme) {
+  return [
+    { type: 'inside' as const, zoomOnMouseWheel: 'ctrl' as const, moveOnMouseWheel: false, moveOnMouseMove: true, preventDefaultMouseMove: false },
+    {
+      type: 'slider' as const,
+      height: 18,
+      bottom: 4,
+      borderColor: theme.gridLine,
+      fillerColor: 'rgba(127,127,127,0.12)',
+      handleStyle: { color: theme.axisText, borderColor: theme.axisText },
+      moveHandleSize: 0,
+      showDetail: false,
+      showDataShadow: false,
+      textStyle: { color: theme.axisText },
+    },
+  ]
+}

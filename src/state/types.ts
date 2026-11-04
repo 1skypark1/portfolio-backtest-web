@@ -1,0 +1,107 @@
+// App state. Portfolios are drafts: they may hold invalid weights, which the engine refuses and the UI reports.
+
+import type { RebalanceRule } from '../engine/types'
+
+export type Currency = 'KRW' | 'USD'
+export type PeriodPreset = 'all' | 'from2000' | 'from2008' | 'from2015' | 'last10y' | 'last5y' | 'last3y' | 'last1y' | 'custom'
+
+/** The palette has eight validated slots and a ninth colour is never generated, so a comparison stops at eight. */
+export const MAX_PORTFOLIOS = 8
+
+export interface AssetWeight {
+  id: string
+  /** Percent, rounded to two decimals. */
+  weight: number
+}
+
+export interface PortfolioDraft {
+  id: string
+  name: string
+  /** The name follows the weights until the user types their own. */
+  nameIsAuto: boolean
+  /** Index into --series-1..8. Stays with the portfolio for life, so hiding or deleting another never repaints it. */
+  colorSlot: number
+  assets: AssetWeight[]
+  /** Unset means the common rule from Settings. */
+  rebalance?: RebalanceRule
+}
+
+export interface Settings {
+  periodPreset: PeriodPreset
+  customStart: string
+  customEnd: string
+  dataMode: 'extended' | 'actualOnly'
+  /** The currency the two amounts below are typed in. */
+  inputCurrency: Currency
+  initialAmount: number
+  monthlyAmount: number
+  displayCurrency: Currency
+  /** Wanted FX basis. Takes effect only with KRW display; see `effectiveFxApplied`. */
+  fxApplied: boolean
+  rebalance: RebalanceRule
+  reinvestDistributions: boolean
+  feeBps: number
+  slippageBps: number
+  taxRatePct: number
+  real: boolean
+}
+
+export interface CustomPreset {
+  id: string
+  name: string
+  assets: AssetWeight[]
+  rebalance?: RebalanceRule
+}
+
+/** What a share link or an exported JSON carries. */
+export interface AppConfig {
+  portfolios: PortfolioDraft[]
+  settings: Settings
+  customPresets: CustomPreset[]
+}
+
+export interface UiState {
+  activePortfolioId: string | null
+  hiddenPortfolioIds: string[]
+  collapsedPortfolioIds: string[]
+  /** The asset last edited per portfolio. "남은 비중 맞추기" leaves it alone. Not persisted. */
+  lastEditedAsset: Record<string, string>
+}
+
+export interface Notice {
+  kind: 'info' | 'error'
+  message: string
+  /** True when `previous` can be restored. */
+  canUndo: boolean
+}
+
+export interface AppState extends AppConfig {
+  ui: UiState
+  notice: Notice | null
+  previous: AppConfig | null
+}
+
+export type PresetDefinition = Pick<CustomPreset, 'name' | 'assets' | 'rebalance'>
+
+export type Action =
+  | { type: 'addPortfolio'; id: string; preset?: PresetDefinition }
+  | { type: 'duplicatePortfolio'; id: string; newId: string }
+  | { type: 'removePortfolio'; id: string }
+  | { type: 'renamePortfolio'; id: string; name: string }
+  | { type: 'restoreAutoName'; id: string }
+  | { type: 'setWeight'; id: string; assetId: string; weight: number }
+  | { type: 'addAsset'; id: string; assetId: string }
+  | { type: 'removeAsset'; id: string; assetId: string }
+  | { type: 'swapAsset'; id: string; assetId: string; nextAssetId: string }
+  | { type: 'fillRemainder'; id: string }
+  | { type: 'applyPreset'; id: string; preset: PresetDefinition }
+  | { type: 'setPortfolioRule'; id: string; rule: RebalanceRule | undefined }
+  | { type: 'setSettings'; patch: Partial<Settings> }
+  | { type: 'setActive'; id: string }
+  | { type: 'toggleHidden'; id: string }
+  | { type: 'toggleCollapsed'; id: string }
+  | { type: 'savePreset'; id: string; presetId: string }
+  | { type: 'deletePreset'; presetId: string }
+  | { type: 'importConfig'; config: AppConfig; message: string }
+  | { type: 'undoImport' }
+  | { type: 'setNotice'; notice: Notice | null }

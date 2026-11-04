@@ -1,0 +1,130 @@
+// Loads dataset.json and manifest.json. The public build ships without data (docs/CONTRACT.md §6), so a missing file
+// is an expected state with its own screen rather than an error.
+
+import { datasetShapeError } from '../engine/prepare'
+import type { Dataset } from '../engine/types'
+import type { Manifest } from './types'
+
+export interface LoadedData {
+  dataset: Dataset
+  manifest: Manifest
+  /** Where the data came from, for the freshness label. */
+  origin: 'served' | 'local-file'
+}
+
+/** `missing` also covers files that arrived but failed their checks: `invalid` tells the two apart. */
+export type LoadResult = { status: 'ready'; data: LoadedData } | { status: 'missing'; baseUrl: string; problems: string[]; invalid: boolean }
+
+export function dataBaseUrl(env: { VITE_DATA_BASE_URL?: string; BASE_URL?: string } = import.meta.env): string {
+  const configured = env.VITE_DATA_BASE_URL?.trim()
+  const base = configured ? configured : `${env.BASE_URL ?? '/'}data/`
+  return base.endsWith('/') ? base : `${base}/`
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** The checks the UI relies on. Korean message, or null when usable. */
+export function manifestError(value: unknown): string | null {
+  if (!isRecord(value)) return 'manifest.json이 JSON 객체가 아닙니다.'
+  if (value.schemaVersion !== 1) return `manifest.json의 schemaVersion이 1이 아닙니다: ${String(value.schemaVersion)}`
+  for (const field of ['generatedAt', 'dataThrough', 'firstDate'] as const) {
+    if (typeof value[field] !== 'string') return `manifest.json에 ${field}가 없습니다.`
+  }
+  if (!isRecord(value.assets)) return 'manifest.json에 assets가 없습니다.'
+  for (const [id, meta] of Object.entries(value.assets)) {
+    if (!isRecord(meta) || typeof meta.ticker !== 'string' || typeof meta.nameKo !== 'string') {
+      return `manifest.json의 자산 ${id}에 ticker나 nameKo가 없습니다.`
+    }
+  }
+  if (!isRecord(value.assumptions)) return 'manifest.json에 assumptions가 없습니다.'
+  if (!Array.isArray(value.overlapReports)) return 'manifest.json에 overlapReports가 없습니다.'
+  if (!Array.isArray(value.sources)) return 'manifest.json에 sources가 없습니다.'
+  if (!isRecord(value.validation) || typeof value.validation.passed !== 'boolean') return 'manifest.json에 validation이 없습니다.'
+  return null
+}
+
+/** The manifest has to describe the dataset it came with, or every label on the page would be about other numbers. */
+export function pairError(dataset: Dataset, manifest: Manifest): string | null {
+  const last = dataset.dates[dataset.dates.length - 1]
+  if (manifest.dataThrough !== last) {
+    return `dataset.json은 ${String(last)}까지인데 manifest.json은 ${manifest.dataThrough}까지입니다. 같은 실행에서 만든 두 파일을 쓰세요.`
+  }
+  for (const id of Object.keys(dataset.assets)) {
+    if (!manifest.assets[id]) return `dataset.json의 자산 ${id}가 manifest.json에 없습니다.`
+  }
+  return null
+}
+
+/** Shape-checks both documents and pairs them, or returns every problem found. */
+export function parseData(datasetValue: unknown, manifestValue: unknown): { data: { dataset: Dataset; manifest: Manifest } } | { problems: string[] } {
+  const problems: string[] = []
+  const datasetProblem = datasetShapeError(datasetValue as Dataset)
+  if (datasetProblem) problems.push(`dataset.json: ${datasetProblem}`)
+  const manifestProblem = manifestError(manifestValue)
+  if (manifestProblem) problems.push(manifestProblem)
+  if (problems.length > 0) return { problems }
+  const dataset = datasetValue as Dataset
+  const manifest = manifestValue as Manifest
+  const mismatch = pairError(dataset, manifest)
+  if (mismatch) return { problems: [mismatch] }
+  return { data: { dataset, manifest } }
+}
+
+async function fetchJson(url: string, fetcher: typeof fetch): Promise<{ value: unknown } | { problem: string; corrupt?: boolean }> {
+  let response: Response
+  try {
+    response = await fetcher(url)
+  } catch {
+    return { problem: `${url}에 연결하지 못했습니다.` }
+  }
+  if (!response.ok) return { problem: `${url}: 응답 코드 ${response.status}` }
+  let body: string
+  try {
+    body = await response.text()
+  } catch {
+    return { problem: `${url}를 받는 중에 연결이 끊겼습니다.` }
+  }
+  try {
+    return { value: JSON.parse(body) }
+  } catch {
+    // A static host often answers a missing path with its index.html and a 200. Anything else did arrive, and is broken.
+    return body.trimStart().startsWith('<') ? { problem: `${url}: JSON이 아닙니다.` } : { problem: `${url}: JSON으로 읽지 못했습니다. 파일이 잘렸거나 손상됐을 수 있습니다.`, corrupt: true }
+  }
+}
+
+export async function loadData(baseUrl = dataBaseUrl(), fetcher: typeof fetch = fetch): Promise<LoadResult> {
+  const [dataset, manifest] = await Promise.all([fetchJson(`${baseUrl}dataset.json`, fetcher), fetchJson(`${baseUrl}manifest.json`, fetcher)])
+  const problems: string[] = []
+  if ('problem' in dataset) problems.push(dataset.problem)
+  if ('problem' in manifest) problems.push(manifest.problem)
+  if (!('value' in dataset) || !('value' in manifest)) return { status: 'missing', baseUrl, problems, invalid: ('corrupt' in dataset && dataset.corrupt === true) || ('corrupt' in manifest && manifest.corrupt === true) }
+  const parsed = parseData(dataset.value, manifest.value)
+  if ('problems' in parsed) return { status: 'missing', baseUrl, problems: parsed.problems, invalid: true }
+  return { status: 'ready', data: { ...parsed.data, origin: 'served' } }
+}
+
+/** Reads the user's own files. They stay in this tab: nothing is uploaded or stored. */
+export async function loadLocalFiles(files: readonly File[]): Promise<{ data: LoadedData } | { problems: string[] }> {
+  const datasetFile = files.find((f) => f.name.toLowerCase().includes('dataset'))
+  const manifestFile = files.find((f) => f.name.toLowerCase().includes('manifest'))
+  const problems: string[] = []
+  if (!datasetFile) problems.push('파일 이름에 dataset이 들어간 JSON을 찾지 못했습니다.')
+  if (!manifestFile) problems.push('파일 이름에 manifest가 들어간 JSON을 찾지 못했습니다.')
+  if (!datasetFile || !manifestFile) return { problems }
+  const read = async (file: File): Promise<{ value: unknown } | { problem: string }> => {
+    try {
+      return { value: JSON.parse(await file.text()) }
+    } catch {
+      return { problem: `${file.name}: JSON으로 읽지 못했습니다.` }
+    }
+  }
+  const [datasetValue, manifestValue] = await Promise.all([read(datasetFile), read(manifestFile)])
+  if ('problem' in datasetValue) problems.push(datasetValue.problem)
+  if ('problem' in manifestValue) problems.push(manifestValue.problem)
+  if (!('value' in datasetValue) || !('value' in manifestValue)) return { problems }
+  const parsed = parseData(datasetValue.value, manifestValue.value)
+  if ('problems' in parsed) return parsed
+  return { data: { ...parsed.data, origin: 'local-file' } }
+}

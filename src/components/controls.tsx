@@ -1,0 +1,187 @@
+// Small form controls shared across panels. Native inputs underneath, so keyboard and screen readers work for free.
+
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+
+function parseNumber(text: string): number | null {
+  const cleaned = text.replace(/,/g, '').trim()
+  if (cleaned === '') return null
+  const value = Number(cleaned)
+  return Number.isFinite(value) ? value : null
+}
+
+export function groupedText(value: number): string {
+  const [whole, fraction] = String(value).split('.')
+  const grouped = whole!.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  return fraction ? `${grouped}.${fraction}` : grouped
+}
+
+interface NumberFieldProps {
+  value: number
+  onCommit(value: number): void
+  label: string
+  /** Hide the visible label: the row around it already says what this is. */
+  hideLabel?: boolean
+  min?: number
+  max?: number
+  decimals?: number
+  suffix?: string
+  /** Show thousands separators while not focused. */
+  grouped?: boolean
+  integer?: boolean
+  testId?: string
+  className?: string
+}
+
+/**
+ * Keeps what is typed as text and commits each valid value at once, so results follow the keystrokes. Text that does
+ * not parse or is out of range stays on screen with a message, and the last valid value keeps running until blur.
+ */
+export function NumberField({ value, onCommit, label, hideLabel, min = 0, max, decimals, suffix, grouped, integer, testId, className }: NumberFieldProps) {
+  const id = useId()
+  const display = (v: number): string => (grouped ? groupedText(v) : String(v))
+  const [text, setText] = useState(display(value))
+  const [focused, setFocused] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const input = useRef<HTMLInputElement>(null)
+  // Focus redraws the text without commas, which drops a selection made in the focus event, and the mouse button coming
+  // up moves the caret. Either would leave the next keystroke inside the old amount, so select after both.
+  const selectAll = useRef(false)
+
+  useEffect(() => {
+    if (!focused) setText(display(value))
+    // `display` only depends on `grouped`, which is listed.
+  }, [value, focused, grouped])
+
+  useLayoutEffect(() => {
+    if (focused && selectAll.current) input.current?.select()
+  }, [focused, text])
+
+  const check = (parsed: number | null): string | null => {
+    if (parsed === null) return '숫자를 입력하세요.'
+    if (parsed < min) return `${min} 이상이어야 합니다.`
+    if (max !== undefined && parsed > max) return `${max} 이하여야 합니다.`
+    if (integer && !Number.isInteger(parsed)) return '정수를 입력하세요.'
+    return null
+  }
+
+  const change = (next: string): void => {
+    setText(next)
+    const parsed = parseNumber(next)
+    const error = check(parsed)
+    setProblem(error)
+    if (!error && parsed !== null) onCommit(decimals === undefined ? parsed : Number(parsed.toFixed(decimals)))
+  }
+
+  return (
+    <div className={className ? `field ${className}` : 'field'}>
+      <label htmlFor={id} className={hideLabel ? 'visually-hidden' : 'field__label'}>
+        {label}
+      </label>
+      <div className={problem ? 'field__box field__box--bad' : 'field__box'}>
+        <input
+          ref={input}
+          id={id}
+          className="field__input"
+          type="text"
+          inputMode={decimals === 0 || integer ? 'numeric' : 'decimal'}
+          autoComplete="off"
+          value={text}
+          data-testid={testId}
+          aria-invalid={problem !== null}
+          onFocus={() => {
+            selectAll.current = true
+            setFocused(true)
+            if (grouped) setText(String(value))
+          }}
+          onMouseUp={(e) => {
+            if (!selectAll.current) return
+            selectAll.current = false
+            e.preventDefault()
+            e.currentTarget.select()
+          }}
+          onBlur={() => {
+            selectAll.current = false
+            setFocused(false)
+            setProblem(null)
+          }}
+          onChange={(e) => {
+            selectAll.current = false
+            change(e.currentTarget.value)
+          }}
+        />
+        {suffix ? <span className="field__suffix">{suffix}</span> : null}
+      </div>
+      {problem ? (
+        <p className="field__problem" role="alert">
+          {problem} 지금은 직전 값 {display(value)}으로 계산합니다.
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+interface SegmentedProps<T extends string> {
+  label: string
+  hideLabel?: boolean
+  value: T | null
+  options: readonly { id: T; label: string; disabled?: boolean }[]
+  onChange(value: T): void
+  wrap?: boolean
+  testId?: string
+}
+
+export function Segmented<T extends string>({ label, hideLabel, value, options, onChange, wrap, testId }: SegmentedProps<T>) {
+  const name = useId()
+  return (
+    <fieldset className="segmented-group" data-testid={testId}>
+      <legend className={hideLabel ? 'visually-hidden' : 'field__label'}>{label}</legend>
+      <div className={wrap ? 'segmented segmented--wrap' : 'segmented'}>
+        {options.map((option) => (
+          <label key={option.id} className={option.disabled ? 'segmented__item segmented__item--off' : 'segmented__item'}>
+            <input type="radio" name={name} checked={value === option.id} disabled={option.disabled} onChange={() => onChange(option.id)} />
+            <span>{option.label}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+interface SwitchProps {
+  label: string
+  checked: boolean
+  onChange(checked: boolean): void
+  disabled?: boolean
+  note?: ReactNode
+  testId?: string
+}
+
+export function Switch({ label, checked, onChange, disabled, note, testId }: SwitchProps) {
+  return (
+    <div className="switch-row">
+      <label className={disabled ? 'switch switch--off' : 'switch'}>
+        <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.currentTarget.checked)} data-testid={testId} />
+        <span className="switch__track" aria-hidden="true" />
+        <span className="switch__label">{label}</span>
+      </label>
+      {note ? <p className="note">{note}</p> : null}
+    </div>
+  )
+}
+
+export type StatusKind = 'good' | 'warning' | 'critical'
+
+const STATUS_ICON: Record<StatusKind, ReactNode> = {
+  good: <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />,
+  warning: <path d="M8 2.5l6 11H2l6-11zM8 6.5v3.5M8 11.6v.4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />,
+  critical: <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />,
+}
+
+/** A status colour never travels alone: always this icon, always words next to it. */
+export function StatusIcon({ kind }: { kind: StatusKind }) {
+  return (
+    <svg className={`status-icon status-icon--${kind}`} viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      {STATUS_ICON[kind]}
+    </svg>
+  )
+}

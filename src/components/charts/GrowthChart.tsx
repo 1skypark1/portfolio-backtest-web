@@ -1,0 +1,204 @@
+// Chart 1 of docs/SPEC_UI.md §대시보드: cumulative value of every visible portfolio from the same start.
+// Log/linear axis, zoom, an in-chart legend, a tooltip that lists every portfolio in the active currency, and shaded
+// zones that mark where any visible line stops being a real product return (see dataZones.ts).
+
+import { memo, useMemo, useState } from 'react'
+import type { EChartsOption } from 'echarts'
+import { compactAmount, fullAmount } from '../../lib/format'
+import { Segmented } from '../controls'
+import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle, zoomControls } from './chartBase'
+import { ChartFrame, type ChartTable } from './ChartFrame'
+import { chartIndices, computeDataZones, logAxisBounds, prefersLog, rangeToIndices, seriesLegend, uniqueNames, yearEndIndices, zoneAt, ZONE_LABEL, zoneMarks, zonesForRuns } from './dataZones'
+import { FULL_RANGE, zoneScope } from './chartZoneText'
+import type { ChartProps } from './types'
+import { COARSE_POINTER_QUERY, NARROW_QUERY, PeriodShortcuts, useChartZoom, useMediaQuery, ZoneNote } from './zoneControls'
+
+/** End-of-line value labels are drawn only for a few lines, on a wide screen, where they cannot collide. */
+const END_LABEL_MAX_SERIES = 4
+
+type Scale = 'log' | 'linear'
+
+interface TooltipPoint {
+  seriesName: string
+  seriesType: string
+  value: [number, number]
+  color: string
+}
+
+export const GrowthChart = memo(function GrowthChart({ results, visibleResults, onSelectPortfolio, colorOf, money, dataset, manifest, theme }: ChartProps) {
+  const narrow = useMediaQuery(NARROW_QUERY)
+  const touch = useMediaQuery(COARSE_POINTER_QUERY)
+  const [chosen, setChosen] = useState<Scale | null>(null)
+  const dates = results[0]?.dates ?? []
+  const zoom = useChartZoom(dates)
+
+  const automatic: Scale = useMemo(() => (prefersLog(visibleResults.map((r) => r.value)) ? 'log' : 'linear'), [visibleResults])
+  const scale: Scale = chosen ?? automatic
+
+  const names = useMemo(() => uniqueNames(visibleResults.map((r) => r.portfolioName)), [visibleResults])
+  const nameOfAsset = (assetId: string): string => manifest.assets[assetId]?.ticker ?? assetId
+
+  const zones = useMemo(() => zonesForRuns(visibleResults, (id) => dataset.assets[id]?.segments), [visibleResults, dataset])
+  // Each line's own level for the tooltip: one shared zone cannot say which of two lines is the synthetic one.
+  const zonesByName = useMemo(
+    () => new Map(visibleResults.map((r, k) => [names[k]!, computeDataZones(r.dates, r.assetIds, (id) => dataset.assets[id]?.segments)])),
+    [visibleResults, names, dataset],
+  )
+
+  const option = useMemo<EChartsOption | null>(() => {
+    const first = visibleResults[0]
+    if (!first) return null
+    const base = baseOption(theme)
+    // Fit a log axis and re-pick the plotted days from what the zoom shows (see chartIndices).
+    const view = rangeToIndices(first.dates, zoom.settled)
+    const indices = chartIndices(first.dates.length, visibleResults.map((r) => r.value), view)
+    const times = indices.map((i) => dateToUtc(first.dates[i]!))
+    const endLabels = !narrow && visibleResults.length <= END_LABEL_MAX_SERIES
+    const marks = zoneMarks(zones, first.dates.length, theme, { labels: !narrow, labelPosition: 'insideTop' })
+    const range = zoom.read()
+    // The axis does not refit a log scale to the zoom, and a fixed fit leaves a zoomed line flat.
+    const log = scale === 'log' ? logAxisBounds(visibleResults.map((r) => r.value.subarray(view.from, view.to + 1)), money.factor) : null
+
+    return {
+      ...base,
+      grid: { left: 8, right: endLabels ? 76 : 16, top: 36, bottom: 34, containLabel: true },
+      legend: seriesLegend(names, theme),
+      tooltip: {
+        ...(base.tooltip as object),
+        trigger: 'axis',
+        axisPointer: crosshair(theme),
+        formatter: (params: unknown) => {
+          const points = (params as TooltipPoint[]).filter((p) => p.seriesType === 'line' && p.value)
+          const head = points[0]
+          if (!head) return ''
+          const date = utcToDate(head.value[0])
+          const rows = points
+            .slice()
+            .sort((a, b) => b.value[1] - a.value[1])
+            .map((p) => {
+              const zone = zoneAt(zonesByName.get(p.seriesName) ?? [], date)
+              return { color: p.color, name: p.seriesName, value: `${fullAmount(p.value[1], money.currency)}${zone ? ` · ${ZONE_LABEL[zone.level]}` : ''}` }
+            })
+          return tooltipRows(date, rows, theme)
+        },
+      },
+      xAxis: {
+        type: 'time',
+        ...timeAxisStyle(theme),
+        axisLabel: { ...timeAxisStyle(theme).axisLabel, formatter: { year: '{yyyy}', month: '{yyyy}.{MM}', day: '{MM}.{dd}' } },
+      },
+      yAxis: {
+        type: log ? 'log' : 'value',
+        ...(log ? { logBase: 10, min: log.min, max: log.max } : {}),
+        // A linear axis refits itself to the zoom, and starts near the data instead of at zero.
+        ...(log ? {} : { scale: true }),
+        ...valueAxisStyle(theme),
+        axisLabel: { ...valueAxisStyle(theme).axisLabel, formatter: (v: number) => compactAmount(v, money.currency), ...(log ? { customValues: log.ticks } : {}) },
+        ...(log ? { axisTick: { show: false, customValues: log.ticks } } : {}),
+      },
+      dataZoom: zoomControls(theme).map((z) => ({ ...z, ...(range ?? FULL_RANGE) })),
+      series: [
+        {
+          id: 'data-zones',
+          name: '데이터 구간',
+          type: 'line',
+          data: [],
+          silent: true,
+          tooltip: { show: false },
+          ...marks,
+        },
+        ...visibleResults.map((r, k) => {
+          const color = colorOf(r.portfolioId)
+          return {
+            id: r.portfolioId,
+            name: names[k]!,
+            type: 'line' as const,
+            showSymbol: false,
+            lineStyle: { width: 2, color, cap: 'round' as const, join: 'round' as const },
+            itemStyle: { color },
+            endLabel: endLabels
+              ? {
+                  show: true,
+                  distance: 6,
+                  fontSize: 11,
+                  color: theme.textSecondary,
+                  fontFamily: theme.font,
+                  rich: { dot: { color, fontSize: 11 } },
+                  formatter: (p: { value: unknown }) => `{dot|●} ${compactAmount((p.value as [number, number])[1], money.currency)}`,
+                }
+              : { show: false },
+            labelLayout: { hideOverlap: true },
+            data: indices.map((i, j) => [times[j]!, money.toDisplay(r.value[i]!)]),
+          }
+        }),
+      ],
+    }
+    // `zoom.version` and `zoom.settled` are the signals to re-read the zoom position.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleResults, names, zones, zonesByName, scale, narrow, colorOf, money, theme, zoom.version, zoom.settled])
+
+  const onEvents = useMemo(
+    () => ({
+      ...zoom.onEvents,
+      click: (params: unknown): void => {
+        const hit = params as { seriesId?: string; seriesType?: string }
+        if (hit.seriesType === 'line' && hit.seriesId && hit.seriesId !== 'data-zones') onSelectPortfolio(hit.seriesId)
+      },
+    }),
+    [zoom.onEvents, onSelectPortfolio],
+  )
+
+  const table = useMemo<ChartTable | undefined>(() => {
+    const first = visibleResults[0]
+    if (!first) return undefined
+    return {
+      columns: ['날짜', ...names, '데이터 구간(표시 전체)'],
+      rows: yearEndIndices(first.dates).map((i) => {
+        const zone = zoneAt(zones, first.dates[i]!)
+        return [first.dates[i]!, ...visibleResults.map((r) => money.full(r.value[i]!)), zone ? ZONE_LABEL[zone.level] : '없음']
+      }),
+    }
+  }, [visibleResults, names, zones, money])
+
+  const emptyMessage =
+    results.length === 0 ? '계산에 성공한 포트폴리오가 없습니다. 위의 계산 안내를 확인하세요.' : '모든 포트폴리오가 숨겨져 있습니다. 포트폴리오 카드의 색 점을 눌러 다시 켜세요.'
+
+  return (
+    <ChartFrame
+      wide
+      title="누적 자산 성장"
+      explanation={
+        <>
+          같은 시작일·같은 초기금으로 시작했을 때 날짜별 평가액입니다. 납입금이 있으면 납입도 평가액에 들어갑니다.{' '}
+          {scale === 'log'
+            ? '로그 눈금이라 같은 비율의 변화는 어느 시기에나 같은 높이로 보입니다.'
+            : '선형 눈금이라 금액 차이가 그대로 높이 차이로 보입니다.'}{' '}
+          {touch ? '그래프를 끌면 구간을 옮기고, 아래 막대로 확대합니다.' : '그래프를 끌면 구간을 옮기고, Ctrl을 누른 채 휠을 돌리거나 아래 막대로 확대합니다.'}
+        </>
+      }
+      option={option}
+      emptyMessage={emptyMessage}
+      height={narrow ? 340 : 400}
+      controls={
+        <>
+          <Segmented<Scale>
+            label="세로 눈금"
+            hideLabel
+            value={scale}
+            options={[
+              { id: 'log', label: '로그' },
+              { id: 'linear', label: '선형' },
+            ]}
+            onChange={setChosen}
+          />
+          <PeriodShortcuts zoom={zoom} />
+        </>
+      }
+      footer={visibleResults.length > 0 ? <ZoneNote zones={zones} scope={zoneScope(names)} nameOf={nameOfAsset} theme={theme} /> : undefined}
+      table={table}
+      onEvents={onEvents}
+      exportName="누적 자산 성장"
+      testId="chart-growth"
+    />
+  )
+})
