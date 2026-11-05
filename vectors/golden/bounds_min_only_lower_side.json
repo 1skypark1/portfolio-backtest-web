@@ -1,0 +1,101 @@
+{
+  "id": "bounds_min_only_lower_side",
+  "description": "B에 minPct만 있다. 아래쪽은 minPct(35%)로 판정하고 위쪽은 여전히 band로 판정한다(한쪽 경계가 반대쪽 임계까지 대체하지 않는다). A 60/B 40, band 10. B −20%로 w_B 0.3478 < 0.35에서 판정(band만으로는 0.0522 < 0.10이라 아님), 복원 뒤 B +60%로 w_B − 0.4 = 0.116 > 0.10에서 band로 판정한다.",
+  "tags": ["m3-bounds", "rebalance-band"],
+  "derivation": [
+    "B에 minPct = 35만 있다. B의 아래쪽 임계는 0.35, 위쪽 임계는 경계가 없으므로 band(목표 0.4 + 0.10 = 0.50). A는 경계가 없어 양쪽 band(0.50~0.70). 비용·세금 0, 초기금 1000, 정책 full.",
+    "02-01 시작일 매수: A 600, B 400.",
+    "02-02: B −20% → B 320, A 600, V = 920. w_B = 320/920 = ≈0.347826087 < 0.35 → B 이탈(하한). w_A = ≈0.652173913은 0.70 이하라 A는 이탈이 아니다. (minPct가 없었다면 0.4 − w_B = ≈0.05217391304 < 0.10이라 판정이 없다.) 02-02 종가 판정.",
+    "02-03: 수익률 0. 실행일 비중으로 full 복원: A = 0.6·920 = 552, B = 0.4·920 = 368. 체결 A −48, B 48. 비용·세금 0.",
+    "02-06: B +60% → B 588.8, A 552, V = 1140.8. w_B = ≈0.5161290323, w_B − 0.4 = ≈0.1161290323 > 0.10 → B는 위쪽 band 이탈(maxPct가 없으므로 band로 판정한다). A도 아래쪽 band 이탈이다(0.6 − w_A = ≈0.1161290323 > 0.10). 02-06 종가 판정.",
+    "02-07: 수익률 0. full 복원: A = 684.48, B = 456.32. 체결 A 132.48, B −132.48. 사건 둘, tradeCount = 2, finalValue = 1140.8.",
+    "돈 항등식: B의 손익 = 400·(−0.2) + 368·0.6 = 140.8, A의 손익 0 → 1000 − 0 − 0 + 140.8 = 1140.8."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-02-01", "2023-02-02", "2023-02-03", "2023-02-06", "2023-02-07"],
+    "assets": {
+      "A": {
+        "returns": [null, 0, 0, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-02-07", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-02-01"
+      },
+      "B": {
+        "returns": [null, -0.2, 0, 0.6, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-02-07", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-02-01"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-02"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {
+    "id": "p",
+    "name": "p",
+    "weights": {"A": 60, "B": 40},
+    "bounds": {
+      "B": {"minPct": 35}
+    }
+  },
+  "options": {
+    "start": "2023-02-01",
+    "end": "2023-02-07",
+    "dataMode": "extended",
+    "initialUsd": 1000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "band", "bandPct": 10, "policy": "full"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+  },
+  "expected": {
+    "status": "ok",
+    "warnings": [],
+    "tradeCount": 2,
+    "totalCost": 0.0,
+    "totalTax": 0.0,
+    "invested": 1000.0,
+    "finalValue": 1140.8,
+    "contributionUsd": {"A": 0.0, "B": 140.8},
+    "contributionCash": 0.0,
+    "value": [1000.0, 920.0, 920.0, 1140.8, 1140.8],
+    "weights": [0.6, 0.4, 0.6521739130434783, 0.34782608695652173, 0.6, 0.4, 0.4838709677419355, 0.5161290322580645, 0.6, 0.4],
+    "rebalances": [
+      {
+        "date": "2023-02-03",
+        "dateIndex": 2,
+        "preWeights": [0.6521739130434783, 0.34782608695652173],
+        "postWeights": [0.6, 0.4],
+        "trades": [-48.0, 48.0],
+        "turnover": 96.0,
+        "cost": 0.0,
+        "tax": 0.0,
+        "preValue": 920.0,
+        "postValue": 920.0,
+        "trigger": "band",
+        "decisionDate": "2023-02-02"
+      },
+      {
+        "date": "2023-02-07",
+        "dateIndex": 4,
+        "preWeights": [0.4838709677419355, 0.5161290322580645],
+        "postWeights": [0.6, 0.4],
+        "trades": [132.48, -132.48],
+        "turnover": 264.96,
+        "cost": 0.0,
+        "tax": 0.0,
+        "preValue": 1140.8,
+        "postValue": 1140.8,
+        "trigger": "band",
+        "decisionDate": "2023-02-06"
+      }
+    ]
+  }
+}

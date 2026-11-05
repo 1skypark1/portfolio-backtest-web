@@ -1,0 +1,132 @@
+{
+  "id": "korea_tax_net_loss_year_no_carryforward",
+  "description": "순손실 해의 손실은 다음 해로 이월하지 않는다. 2022년 말 손실 매도(세금 0), 2023년 이익 매도는 공제 0에서 전액 과세된다. 월간 달력, 공제 0.",
+  "tags": ["m3-korea", "tax", "rebalance-calendar"],
+  "derivation": [
+    "월간 달력, 공제 0, 세율 22%, 비용 0, fx 1000. 초기금 10,000: A 5,000 / B 5,000(원가 각 5,000,000원).",
+    "12-30(2022년 12월 마지막 거래일, 시작일 12-29와 같은 해): A −10% → 4,500, B −50% → 2,500, V = 7,000. A를 S = 4,500 − 0.5V′ 판다(B는 사서 목표 3,500을 채운다). 단위당 이익 1000 − 5,000,000/4,500 = ≈−111.1111111원(손실). 세금 f(X+Δ) − f(X) = 0이므로(X = 0, 손실) V′ = V = 7,000. S = 1000, 실현 Δ = ≈−111111.1111원. 2022년 X = ≈−111111.1111(순손실), 세금 0.",
+    "01-03: 수익률 0. 01-31(1월 마지막 거래일): A +100% → 보유 A 3500 → 7000, B 3500, V = 10500. A 원가 = 5,000,000·(3500/4,500) = ≈3888888.889원, 단위당 이익 = 1000 − ≈3888888.889/7000 = ≈444.4444444원.",
+    "2023년 X는 0에서 시작한다(2022년의 순손실을 이월하지 않는다). 세금 = 0.22·Δ(공제 0): V′ = 10500 − 0.22·≈444.4444444·(7000 − 0.5V′)/1000 → V′ = ≈10320.09346. S = ≈1839.953271, 실현 Δ = ≈817757.0093원, taxKrw = ≈179906.5421원 = ≈179.9065421달러. 이월한다면 Δ에서 ≈111111.1111원이 줄어 세금이 달라진다.",
+    "byYear 2022: realized ≈−111111.1111, taxable 0, tax 0. byYear 2023: realized ≈817757.0093, taxable ≈817757.0093, tax ≈179906.5421. tradeCount = 2. 02-01 수익률 0.",
+    "돈 항등식: totalTax = ≈179.9065421달러. 손익: 12-30 A −500, B −2,500 → −3,000; 01-31 A 3500(=3,500·1.0). finalValue = 10,000 − 0 − ≈179.9065421 − 3,000 + 3500 = ≈10320.09346."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2022-12-29", "2022-12-30", "2023-01-03", "2023-01-31", "2023-02-01"],
+    "assets": {
+      "A": {
+        "returns": [null, -0.1, 0, 1.0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2022-12-29", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2022-12-29"
+      },
+      "B": {
+        "returns": [null, -0.5, 0, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2022-12-29", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2022-12-29"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2022-12"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {
+    "id": "p",
+    "name": "p",
+    "weights": {"A": 50, "B": 50}
+  },
+  "options": {
+    "start": "2022-12-29",
+    "end": "2023-02-01",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "calendar", "period": "monthly"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false,
+    "taxMode": "korea",
+    "taxDeductionKrw": 0
+  },
+  "expected": {
+    "status": "ok",
+    "warnings": [
+      {"code": "tax_is_estimate"}
+    ],
+    "tradeCount": 2,
+    "totalCost": 0.0,
+    "totalTax": 179.90654205607476,
+    "invested": 10000.0,
+    "finalValue": 10320.093457943925,
+    "contributionUsd": {"A": 3000.0, "B": -2500.0},
+    "contributionCash": 0.0,
+    "value": [10000.0, 7000.0, 7000.0, 10320.093457943925, 10320.093457943925],
+    "weights": [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+    "rebalances": [
+      {
+        "date": "2022-12-30",
+        "dateIndex": 1,
+        "preWeights": [0.6428571428571429, 0.35714285714285715],
+        "postWeights": [0.5, 0.5],
+        "trades": [-1000.0, 1000.0],
+        "turnover": 2000.0,
+        "cost": 0.0,
+        "tax": 0.0,
+        "preValue": 7000.0,
+        "postValue": 7000.0,
+        "trigger": "calendar",
+        "decisionDate": null,
+        "realizedGainKrw": -111111.11111111111,
+        "taxKrw": 0.0
+      },
+      {
+        "date": "2023-01-31",
+        "dateIndex": 3,
+        "preWeights": [0.6666666666666666, 0.3333333333333333],
+        "postWeights": [0.5, 0.5],
+        "trades": [-1839.9532710280373, 1660.0467289719627],
+        "turnover": 3500.0,
+        "cost": 0.0,
+        "tax": 179.90654205607476,
+        "preValue": 10500.0,
+        "postValue": 10320.093457943925,
+        "trigger": "calendar",
+        "decisionDate": null,
+        "realizedGainKrw": 817757.0093457944,
+        "taxKrw": 179906.54205607477
+      }
+    ],
+    "taxEstimate": {
+      "estimate": true,
+      "ratePct": 22.0,
+      "deductionKrw": 0.0,
+      "withholdingPct": 15.0,
+      "byYear": [
+        {
+          "year": 2022,
+          "realizedGainKrw": -111111.11111111111,
+          "taxableKrw": 0.0,
+          "taxKrw": 0.0,
+          "dividendKrw": 0.0,
+          "withholdingKrw": 0.0
+        },
+        {
+          "year": 2023,
+          "realizedGainKrw": 817757.0093457944,
+          "taxableKrw": 817757.0093457944,
+          "taxKrw": 179906.54205607477,
+          "dividendKrw": 0.0,
+          "withholdingKrw": 0.0
+        }
+      ],
+      "total": {"taxKrw": 179906.54205607477, "withholdingKrw": 0.0},
+      "unrealizedGainKrw": {"movingAverage": -206645.8982346833},
+      "basisClipped": false
+    }
+  }
+}

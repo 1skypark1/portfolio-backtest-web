@@ -1,6 +1,6 @@
 # 돈 회계 불변식 명세
 
-`docs/CONTRACT.md` §4(계산 규칙, 해석 확정 1–11, 지표)에서 끌어낸 항등식과 대칭성이다. 구현 언어에 의존하지 않게 썼다. 러너는 `crates/pbl-engine/tests/invariants.rs`이고 `cases.json`을 읽어 같은 식을 확인한다(M1 때는 TS 러너였고 M2에서 제거했다).
+`docs/CONTRACT.md` §4(계산 규칙, 해석 확정 1–11, 지표)에서 끌어낸 항등식과 대칭성이다. INV-32~43은 M3(종목별 상하한, 부족분 우선 납입, 한국 세제. "M3 타입", 해석 확정 12–17, 경계 사례, 호환)에서 끌어냈고, 기존 불변식 중 M3 모드에서 성립하지 않는 것은 각 항목의 "M3 적용"에 조건을 적었다. 구현 언어에 의존하지 않게 썼다. 러너는 `crates/pbl-engine/tests/invariants.rs`이고 `cases.json`을 읽어 같은 식을 확인한다(M1 때는 TS 러너였고 M2에서 제거했다).
 데이터와 생성 방법은 [README](README.md)에 있다. 이 문서는 식, 적용 대상, 허용오차, 잡으려는 버그만 다룬다.
 
 목적은 하나다. **돈이 새거나 두 번 세어지거나 틀린 기준으로 청구되는 버그를, 손으로 계산한 숫자 없이도 잡는 것.** 그래서 값을 외우지 않고 결과 안의 관계(장부 항등식), 입력을 바꿨을 때의 관계(대칭성), 다른 경로로 낸 결과와의 관계(오라클)만 쓴다.
@@ -22,6 +22,11 @@
 | `y_a(i)` | 자산 `a`의 `distributions`에서 데이터셋 인덱스 `i`의 `y`. 없으면 0 |
 | `r_a(i)` | 자산 `a`의 `returns[i]` |
 | `eq(x, y, tol)` | `abs(x−y) / max(1, abs(x), abs(y)) ≤ tol` |
+| `κ_i` | (M3) 엔진 단위 1이 몇 원인지(해석 확정 14.1). `fxMode = none`이면 `fx[i]`, `fxApplied`이면 `fx[s]`(상수) |
+| `move_a(i)` | (M3) 1단계의 움직임. `none`이면 `r_a(i)`, `fxApplied`이면 `(1+r_a(i))·fx[i]/fx[i−1] − 1` |
+| `h_a(d)` | (M3) 행 `d`의 ①②단계 뒤 자산 `a`의 보유(엔진 단위, `real`이 아닐 때). 이전 행에서 `weights[d−1][a]·value[d−1]·(1+move)`로 쌓고, 재투자 OFF이고 `y ≠ 0`이면 `/(1+y)` |
+| `f(X)` | (M3) `t · max(0, X − D)`, `D = taxDeductionKrw` |
+| `eq_s(x, y, tol, S)` | (M3) `abs(x−y) / max(S, abs(x), abs(y), 1) ≤ tol`. 큰 항의 차(원화 이익, 원가)처럼 반올림 오차가 결과가 아니라 항의 크기 `S`로 정해지는 값에 쓴다 |
 
 **흐름일(flow row).** `d ≥ 1`이고 `C > 0`이며 `dates[d]`와 `dates[d−1]`의 달(`YYYY-MM`)이 다른 행. 시작일(행 0)은 흐름일이 아니다.
 **흐름 표시금액 `F_d`.** `fxMode = none`이면 `C`, `fxApplied`이면 `C · fx[s+d] / fx[s]`(`fx = dataset.fx.usdkrw`). `real`이면 정의하지 않으며, `F_d`를 쓰는 불변식은 `real`을 적용에서 뺀다.
@@ -327,9 +332,102 @@ INV-04는 있는 사건이 허용된 날에 있는지만 본다. 허용된 날�
 
 ---
 
+---
+
+## M3: 기존 불변식의 적용 조건 변경
+
+위의 식과 허용오차는 그대로다. `korea`와 `shortfall`에서 성립하지 않거나 달라지는 것만 아래처럼 바꿨다(러너: `simple`은 `options.taxMode == "simple"`, `target`은 `contributionPolicy == "target"`).
+
+| 불변식 | 변경 |
+|---|---|
+| INV-02 | `totalTax ≥ 0`을 `simple`만. `korea`는 환율이 다른 날의 환급과 세금을 달러로 합치면 음수가 될 수 있다(해석 확정 15.6). 연도별 원화 세액의 부호는 INV-38이 본다 |
+| INV-03 | 5항(`0 ≤ tax ≤ t·…`)을 `simple`만. 나머지 항은 부호 있는 세금 그대로 |
+| INV-05 | 5항의 이탈 집합 `B(d)`를 쪽별 정의로 일반화: 위쪽은 `maxPct`가 있으면 `w > maxPct/100`, 없으면 `w − target > bandPct/100`. 아래쪽은 `minPct`가 있으면 `w < minPct/100`, 없으면 `target − w > bandPct/100`. 경계가 없으면 기존 식과 같다 |
+| INV-07 | `contributionPolicy = target`만(재생이 목표 비중으로 산다). 규칙 `none`에는 매도가 없어 `taxMode`와 무관 |
+| INV-14 | `korea`는 공제가 절대 금액이므로 변형 `scale`이 `taxDeductionKrw`도 ×7 한다. 원화 필드(사건의 `realizedGainKrw`·`taxKrw`, `taxEstimate`의 금액)도 7로 나눠 비교하되 큰 항의 차이므로 `1e-8`로 본다(나머지는 `1e-10`) |
+| INV-16 | `simple`만. `korea`의 비용 단조성은 증명하지 못했다. `shortfall`은 포함: 같은 일정에서 보유가 많은 쪽의 `μ`가 더 커서 `h' = max(h, μ·t)`의 대소가 유지되므로(자산별 우위가 보존된다) 납입이 대소 관계를 뒤집지 않는다 |
+| INV-17, INV-18 | `simple`만. `korea`의 환급과 원화 기준에서는 부호와 단조성이 다르다(`fxMode none`에서 달러 가격이 그대로여도 환율 차익이 과세된다) |
+| INV-20 | `simple`만. `korea`에서 `noDist`는 `dividendKrw`와 원가를 바꾼다 |
+| INV-22, INV-23 | 새 케이스에 그대로 적용한다. 사건의 `realizedGainKrw`·`taxKrw`는 접두 동일의 2항에 들어간다(사건 전체 비교). 추가로 `taxEstimate.byYear`는 컷이 든 해보다 **앞의 완결된 해** 행만 같음을 요구한다(허용오차 0). 컷이 든 해의 값은 달라진다 |
+| INV-24 | `bounds`는 id 키라 `reversed`의 영향을 받지 않는다. 원화 필드는 `1e-8`(INV-14와 같은 이유: 자산 합산 순서가 바뀐다) |
+| INV-25 | `ov`는 케이스의 `bounds`를 그대로 가져가고 규칙만 band로 바꾼다 |
+| INV-27 | 환율 null 조항에 `korea`를 더한다(`fxMode none`이어도 구간의 `fx.usdkrw`에 null이 있으면 `null_gap`). 성공 결과의 `taxEstimate` 숫자가 모두 유한하다(비유한 수는 null로 직렬화되므로 null이 없어야 한다) |
+| INV-28 | `bounds`가 있으면 `ruleNone` 변형에 `bounds_unused`가 더해지므로 `warnings`를 빼고 비교한다 |
+| INV-29 | `simple`이고 `target`일 때만(재생이 `target·C/(1+c)`를 더하고 `simple`의 세금을 읽는다). `korea`와 `shortfall`은 INV-40이 맡는다 |
+| INV-31 | 이탈 집합 `B(d)`를 INV-05의 쪽별 정의로. **3항을 고쳤다:** 판정 행 `d`에 이탈이 있고 `d+1 ≤ n−1`이면 행 `d+1`에 (`trigger`, `decisionDate`가 맞는) 사건이 있거나, **사건 없이 행 `d+1`의 비중이 거래 후 비중과 `2e-10` 안이고 현금 비중이 0**이다. 거래 후 비중은 `full`·복원 행이면 `target`, `partial`이면 `B(d)`의 자산은 `target`, 나머지는 행 `d+1`의 비중에 비례해 `1 − Σ_{B}target`을 나눈 값이다. `shortfall` 납입이 이탈을 없애는 날(해석 확정 12.6)의 정상 결과다. 한계에 "`partial` 뒤 비이탈 자산의 경계 이탈"을 더한다: 그 자산이 곧바로 이탈일 수 있고 이는 다음 판정의 몫이라 거래 후 모든 자산이 경계 안이라고 요구하지 않는다 |
+
+## M3: 새 불변식
+
+변형(variant)을 더한다: `explicit`(새 필드를 명시한 기본값으로: `contributionPolicy: target`, `taxMode: simple`, `taxDeductionKrw: 2500000`, `dividendWithholdingPct: 15`, `bounds: {}`), `noBounds`(`bounds` 제거), `bandBounds`(모든 보유 자산에 `minPct = max(0, target% − bandPct)`, `maxPct = min(100, target% + bandPct)`), `spread5`(같은 식에서 `bandPct` 대신 5), `shortfall`(`contributionPolicy = shortfall`), `simple`(`taxMode = simple`), `wh`(`dividendWithholdingPct`를 다른 값으로: 원래 0이면 27.5, 아니면 0).
+
+### INV-32 기본값 동치
+- **식:** 새 필드가 하나도 없는 케이스에서 변형 `explicit`의 결과가 원 결과와 전 필드에서 허용오차 0으로 같다. `simple`에서 `taxDeductionKrw`와 `dividendWithholdingPct`를 0으로 바꿔도 같다(`korea`만 효력).
+- **적용:** 새 필드(`bounds`, 네 옵션)가 없는 케이스(실패 케이스 포함). **허용오차:** 0.
+- **잡는 버그:** 기본값 경로가 필드가 없을 때와 다름, `simple`이 공제·원천징수율을 읽음, `bounds: {}`가 경고나 판정을 바꿈.
+
+### INV-33 경계로 쓴 밴드
+- **식:** 규칙이 `band`·`composite`일 때 변형 `bandBounds`의 결과가 변형 `noBounds`의 결과와 전 필드에서 허용오차 0으로 같다(범위 밖 값은 `invalid_bounds`이므로 자른다. 자른 쪽은 어차피 이탈할 수 없다). `noBounds` 결과의 판정 행에 `abs(abs(w−target) − bandPct/100) < 1e-12`인 자산이 있으면 그 케이스는 뺀다(`w < minPct/100`과 `target − w > band`가 마지막 비트에서 갈릴 수 있다).
+- **적용:** 성공이고 규칙이 `band` 또는 `composite`. **허용오차:** 0.
+- **잡는 버그:** 판정식의 쪽 선택 오류(위쪽 경계를 아래쪽에도 씀), 경계를 id가 아니라 인덱스로 조회, 경계가 있는 쪽을 `bandPct`로 계속 판정.
+
+### INV-34 효력 없는 경계
+- **식:** 규칙이 `none`·`calendar`·`interval`일 때 변형 `spread5`의 숫자 결과가 `noBounds`와 같고(허용오차 0, `warnings` 제외) `warnings`의 코드 목록이 `noBounds`의 것에 `bounds_unused` 하나가 더해진 것과 같다.
+- **적용:** 성공이고 규칙이 `none`, `calendar`, `interval`. **허용오차:** 0.
+- **잡는 버그:** 경계가 달력 규칙을 바꿈, 경고 누락·중복.
+
+### INV-35 납입은 매도하지 않고 합계가 맞다
+- **식:** `contributionPolicy = shortfall`, `real = false`, 그 행에 사건이 없는 흐름일 `d`에서 `Δ_a = weights[d][a]·value[d] − h_a(d)`가 `Δ_a ≥ −TOL·max(1, value[d])`이고 `Σ_a Δ_a = F_d/(1+c)`(`eq_s`, `TOL`, `S = max(1, value[d])`).
+- **적용:** 성공이고 `shortfall`이고 `real`이 아니고 위 조건의 행이 있다. **허용오차:** `TOL`.
+- **잡는 버그:** 납입에서 매도, 납입 비용을 이중으로 뺌(`N` 대신 `C`로 채움), 금액 누락.
+
+### INV-36 납입 수준 오라클
+- **식:** INV-35와 같은 행에서 `Δ_a`가 독립 구현(`[0, H+N]`에서의 이분법)이 구한 `max(0, μ·t_a − h_a(d))`와 같다(`Σ_a max(0, μ·t_a − h_a) = N = F_d/(1+c)`). 사지 않은 자산은 목표를 넘어 있을 수 있고, 산 자산(`Δ_a > 1e-9·value`)만 납입 뒤 `(h_a+Δ_a)/(Σh+N) ≤ t_a + 1e-9`이다(해석 확정 13.2a).
+- **적용:** INV-35와 같다. **허용오차:** `eq_s`, `TOL`.
+- **잡는 버그:** 수준 계산 오류, 부족분에 비례해 나눔, 현금을 분모에 넣음.
+
+### INV-37 부족분 우선은 할 일이 없으면 `target`과 같다
+- **식:** `contributionPolicy = target`인 케이스의 변형 `shortfall`: (a) `C = 0`이면 전 필드 허용오차 0으로 같다. (b) 자산이 하나이면 `1e-12`로 같다. (c) `I = 0`, `C > 0`이면 첫 자금 행 `f`까지의 `value`, `twr`, `dailyReturns`, `weights`가 `1e-12`로 같다(첫 납입은 `H = 0`이라 목표 비중 매수. 이후는 정책이 달라 같지 않다).
+- **적용:** 성공이고 `target`이고 `C = 0` 또는 자산 하나 또는 `I = 0`. **허용오차:** 위.
+- **잡는 버그:** 경계 사례 분기 오류(`H = 0`, 납입 0, 자산 하나).
+
+### INV-38 연간 세액
+- **식:** `korea` 결과에서 (1) `taxEstimate.ratePct = taxRatePct`, `deductionKrw = taxDeductionKrw`, `estimate = true`. (2) `byYear` 행의 `year`가 결과 시작 연도부터 종료 연도까지 빠짐없다. (3) 해마다 `realized = Σ(그 해 사건의 realizedGainKrw)`, `byYear.realizedGainKrw = realized`, `taxableKrw = max(0, realized − D)`, `byYear.taxKrw = f(realized)`, `Σ(그 해 사건의 taxKrw) = f(realized)`, `byYear.taxKrw ≥ 0`. (4) 해 안에서 사건 순서대로 `taxKrw = f(X+Δ) − f(X)`(`X` = 그 해 앞 사건들의 실현 합. 공제는 사건마다가 아니라 해마다 한 번). (5) `total.taxKrw = Σ byYear.taxKrw`. (6) FIFO 열이 있으면 `fifoTaxKrw = f(fifoRealizedGainKrw)`. (연도는 사건 날짜의 달력연도.)
+- **적용:** 성공이고 `korea`. **허용오차:** `eq_s`, `TOL`, `S = Σ|realized|`.
+- **잡는 버그:** 통산 누락(자산별·사건별 과세), 공제 중복, 연 초기화 누락, 손실 이월, 환급 하한 0, `byYear` 행 누락.
+
+### INV-39 `korea`와 `simple`의 차등
+- **식:** `fxApplied`, `real = false`, `D = 0`이고 INV-40의 재생에서 **모든 매도 자산의** 실현손익이 0 이상(사건 합이 아니라 자산별: `gain/max(1, 항 크기) ≥ −1e-9`)이며 원가 잘림이 없으면, 변형 `simple`의 결과와 `warnings`, `taxEstimate`, 사건의 `realizedGainKrw`·`taxKrw`를 뺀 전 필드가 `1e-9`로 같다.
+- **근거:** 해석 확정 15.5. `simple`은 자산별로 손실을 0으로 자르고 `korea`는 통산하므로 자산별 조건이 필요하다.
+- **적용:** 위 조건을 재생이 확인한 케이스. **허용오차:** `eq`, `1e-9`.
+- **잡는 버그:** 원화 환산 오류(`κ`), 방정식 일반화 오류.
+
+### INV-40 원화 이동평균 재생
+- **식:** `real = false`인 `korea` 결과에서 원가 `B_a`를 다시 쌓는다: `B_a = target_a·I/(1+c)·κ_s`; 행 `d`마다 재투자 ON이고 `y ≠ 0`이면 `paid = marked_a·y/(1+y)`(`marked_a` = ①단계 뒤 보유)로 `B_a += paid·κ_i`(0 아래는 0으로 자르고 `clipped`), 흐름일이면 `B_a += Δ_a·κ_i`(`target`은 `t_a·N`, `shortfall`은 INV-36의 오라클 `Δ_a`), 사건이 있으면 `held_a = preWeights[a]·preValue`로 `trade_a < 0`이면 `gain_a = S·κ_i − (S/held_a)·B_a`, `B_a *= (held_a+trade_a)/held_a`, 아니면 `B_a += trade_a·κ_i`. 그러면 사건의 `realizedGainKrw = Σ gain_a`, `taxKrw = f(X+Σ) − f(X)`(해마다 `X`), `tax = taxKrw/κ_i`, `taxEstimate.unrealizedGainKrw.movingAverage = Σ_a(h_a,끝·κ_끝 − B_a)`(자산만, 현금 제외)이다. `clipped`이면 `basisClipped`가 true이고, 재생이 잘리지 않았는데 true인 것은 FIFO 열이 있을 때만 허용한다(FIFO 로트가 따로 잘렸을 수 있다). 사건의 `real`이 아닌 금액은 모두 이 재생의 입력이다.
+- **적용:** 성공이고 `korea`이고 `real`이 아니다. **허용오차:** `eq_s`, `TOL`, `S` = 항의 크기(`S·κ + (S/held)·B` 합 등).
+- **잡는 버그:** 원가 갱신 오류(납입·재투자·리밸런싱 매수·매도 비율), 환율 날짜 오류(취득일 대신 양도일), `fxMode = none`에서 `κ = fx[s]`, 분배 재투자를 원가에서 누락, 미실현에 현금 포함.
+
+### INV-41 FIFO 보존과 단일 로트
+- **식:** `basisClipped = false`인 `korea` 결과에서 (1) FIFO 열(`byYear[].fifoRealizedGainKrw`·`fifoTaxKrw`, `unrealizedGainKrw.fifo`)이 있고 (2) `Σ realized + unrealized`가 두 방법에서 같다(`eq_s`, `TOL`). 사건이 하나이고 `C = 0`이고 분배 재투자가 없으면(재투자 OFF이거나 구간에 분배 없음) 모든 자산의 로트가 하나이므로 해마다 `fifoRealizedGainKrw = realizedGainKrw`, `fifoTaxKrw = taxKrw`이고 `fifo` 미실현 = 이동평균 미실현이다.
+- **적용:** 성공이고 `korea`이고 `basisClipped = false`. `basisClipped`는 결과 필드이므로 `real`에서도 적용 여부를 정할 수 있다. **허용오차:** `TOL`.
+- **잡는 버그:** 로트 소진, 분배 로트 누락, 가치 0 로트 처리, FIFO 값이 경로에 샘.
+
+### INV-42 추정은 경로를 바꾸지 않는다
+- **식:** `korea` 결과에서 (1) `taxEstimate.withholdingPct = dividendWithholdingPct`. (2) 해마다 `withholdingKrw = dividendKrw·pct/100`(`1e-12`), `dividendKrw ≥ 0`, `total.withholdingKrw = Σ`. (3) (`real`이 아니면) `dividendKrw`가 양수 분배의 합 `Σ_{y>0} paid·κ_i`와 같다(INV-40의 재생). (4) 변형 `wh`의 결과가 `withholdingPct`, `withholdingKrw`, `total.withholdingKrw`를 뺀 전 필드에서 허용오차 0으로 같다.
+- **적용:** 성공이고 `korea`. **허용오차:** 위.
+- **잡는 버그:** 추정이 경로에 샘, 음수 분배를 받은 돈으로 셈, 분배일이 아닌 환율 사용.
+
+### INV-43 방정식 잔차
+- **식:** `korea` 결과의 사건마다 `postValue = preValue − cost − tax`(부호 있는 세금, `TOL`), `real`이 아니면 `tax = taxKrw/κ_{dateIndex}`, `tax`와 `taxKrw`의 부호가 같고, 환급(`taxKrw < 0`)이면 `postValue > preValue − cost`. `real`은 그날 표시 계수를 결과만으로 알 수 없어 앞의 두 항과 부호만 본다.
+- **적용:** 성공이고 `korea`이고 사건이 있다. **허용오차:** `TOL`.
+- **잡는 버그:** 해 구간 오류(환급을 못 받는 `[0, total]`), 부호 오류, 세금을 방정식 밖에서 계산.
+
+---
+
 ## 부록: 일부러 만들지 않은 불변식과 이유
 
 - **밴드·복합 규칙의 비용·세금 단조성.** 비용이 경로를 바꿔 실행일이 달라지므로 일반적으로 성립하지 않는다(INV-16, INV-17은 고정 일정 규칙에 한정).
 - **재투자 ON ≥ OFF.** 분배 `y`가 음수(T-bill 음수 금리)일 수 있고, 현금은 수익률 0이므로 부호가 갈린다.
 - **환율 적용·실질 환산 세금 재생.** 세금 기준 통화가 원화 원가(해석 확정 4)라 달러 결과만으로 재생할 수 없다. INV-01, INV-02, INV-03은 이 모드들에서도 돈의 흐름을 막는다.
-- **밴드 이탈 판정의 경계(`>`와 `≥`)**: 합성 수익률이 경계에 정확히 걸리지 않는다. 기존 `band.test.ts`의 손계산 케이스가 맡는다.
+- **밴드 이탈 판정의 경계(`>`와 `≥`)**: 합성 수익률이 경계에 정확히 걸리지 않는다. 기존 `band.test.ts`의 손계산 케이스가 맡는다. M3의 경계(`w == maxPct/100`)도 같다. 목표에 정확히 붙인 경계(`minPct = maxPct = 목표`)는 전체 복원 직후 비중이 목표와 반올림 오차 하나 차이라 판정이 마지막 비트에 달려 있어 대칭성 불변식의 입력으로 쓰지 않는다(골든이 맡는다).
+- **(M3) `korea`의 공제·세율에 대한 `finalValue` 단조성.** 세금이 보유를 바꿔 다음 실현손익을 바꾸므로 환급이 있으면 증명할 수 없다. 관측값으로 믿지 않는다.
+- **(M3) `korea`·`shortfall`에서 `real`의 금액 재생.** 표시 금액이 그날 CPI로 환산되어 결과만으로 보유(엔진 단위)를 다시 쌓을 수 없다. INV-35·36은 `real`을 빼고, INV-40·43은 원화 필드와 부호만 본다.

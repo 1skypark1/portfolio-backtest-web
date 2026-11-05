@@ -141,6 +141,16 @@ async function runJobs(compare: Compare, jobs: { portfolio: Portfolio; options: 
   return out
 }
 
+/**
+ * Per-asset limits are absolute percents of one portfolio's weights (M3, 해석 확정 12.3), so a candidate with other
+ * weights could fall outside them and be refused with `invalid_bounds`. Exploration therefore runs without limits, the
+ * baseline of a walk-forward included, so that candidate and baseline are measured under the same rules (§4 호환 6).
+ */
+export function withoutBounds(portfolio: Portfolio): Portfolio {
+  const { bounds: _bounds, ...rest } = portfolio
+  return rest
+}
+
 /** A candidate carries the rebalancing rule of the portfolio it was derived from, or it would run under the common rule instead. */
 const portfolioOf = (c: Candidate, rebalance: RebalanceRule | undefined): Portfolio => ({ id: c.id, name: c.id, weights: c.weights, ...(rebalance ? { rebalance } : {}) })
 
@@ -368,6 +378,7 @@ export interface WalkResult {
 export async function walkForward(compare: Compare, params: WalkParams, isCancelled: () => boolean, onProgress: (p: Progress) => void, now: () => number = () => performance.now()): Promise<WalkResult> {
   const startedAt = now()
   const { candidates, options, objective } = params
+  const baseline = withoutBounds(params.baseline)
   const folds = planFolds(options.start, options.end, params.trainYears, params.testYears, params.dates)
   const total = folds.length * (candidates.length + 2)
   let done = 0
@@ -381,7 +392,7 @@ export async function walkForward(compare: Compare, params: WalkParams, isCancel
   for (const fold of folds) {
     const train = await runJobs(
       compare,
-      candidates.map((c) => ({ portfolio: portfolioOf(c, params.baseline.rebalance), options: { ...options, start: fold.trainStart, end: fold.trainEnd } })),
+      candidates.map((c) => ({ portfolio: portfolioOf(c, baseline.rebalance), options: { ...options, start: fold.trainStart, end: fold.trainEnd } })),
       isCancelled,
       tick,
     )
@@ -394,7 +405,7 @@ export async function walkForward(compare: Compare, params: WalkParams, isCancel
     const testOptions = { ...options, start: fold.testStart, end: fold.testEnd }
     const [chosenRun, baseRun] = await runJobs(
       compare,
-      [{ portfolio: chosen ? portfolioOf(chosen, params.baseline.rebalance) : params.baseline, options: testOptions }, { portfolio: params.baseline, options: testOptions }],
+      [{ portfolio: chosen ? portfolioOf(chosen, baseline.rebalance) : baseline, options: testOptions }, { portfolio: baseline, options: testOptions }],
       isCancelled,
       tick,
     )

@@ -3,12 +3,23 @@
 import { compactAmount, fullAmount, fxRate, plain } from '../lib/format'
 import { useStore } from '../state/store'
 import type { Currency } from '../state/types'
-import { NumberField, Segmented, Switch } from './controls'
+import type { ContributionPolicy, TaxMode } from '../state/types'
+import { NumberField, Segmented, SelectField, Switch } from './controls'
 import { useRun } from './RunContext'
 
 const CURRENCY_OPTIONS: readonly { id: Currency; label: string }[] = [
   { id: 'KRW', label: '원' },
   { id: 'USD', label: '달러' },
+]
+
+const CONTRIBUTION_OPTIONS: readonly { id: ContributionPolicy; label: string }[] = [
+  { id: 'target', label: '목표 비중대로 나눠 사기' },
+  { id: 'shortfall', label: '목표에 모자란 종목부터 사기' },
+]
+
+const TAX_MODE_OPTIONS: readonly { id: TaxMode; label: string }[] = [
+  { id: 'simple', label: '단순 모델(평균단가, 공제 없음)' },
+  { id: 'korea', label: '한국 세제(추정)' },
 ]
 
 /** A typing slip beyond this is refused with a message instead of running as a real amount. */
@@ -62,6 +73,7 @@ export function OptionsPanel() {
   const { settings } = state
   const set = (patch: Partial<typeof settings>): void => dispatch({ type: 'setSettings', patch })
   const usdDisplay = settings.displayCurrency === 'USD'
+  const korea = settings.taxMode === 'korea'
 
   return (
     <section className="plate panel" aria-labelledby="options-title" data-testid="options-panel">
@@ -91,19 +103,36 @@ export function OptionsPanel() {
         note={usdDisplay ? '달러 표시에는 환율 변동이 없습니다. 원화 표시로 바꾸면 켤 수 있습니다.' : null}
       />
       <ConversionReadout />
+      <SelectField label="월 납입 방식" value={settings.contributionPolicy} options={CONTRIBUTION_OPTIONS} onChange={(contributionPolicy) => set({ contributionPolicy })} testId="contribution-policy" />
+      {settings.contributionPolicy === 'shortfall' ? (
+        <p className="note" data-testid="contribution-note">
+          월 납입금으로 목표 비중에 가장 모자란 종목부터 사서 매도 없이 목표에 다가갑니다. 이미 목표를 넘은 종목은 사지 않을 뿐 팔지 않습니다. {settings.monthlyAmount <= 0 ? '월 납입금이 0이면 달라지는 것이 없습니다.' : ''}
+        </p>
+      ) : null}
 
       <div className="panel__rule" />
 
       <Switch label="분배금 재투자" checked={settings.reinvestDistributions} onChange={(reinvestDistributions) => set({ reinvestDistributions })} testId="reinvest" note={settings.reinvestDistributions ? null : '분배금은 수익률 0인 현금으로 쌓였다가 리밸런싱 때 편입됩니다.'} />
       <Switch label="실질 수익률(물가 차감)" checked={settings.real} onChange={(real) => set({ real })} testId="real" note={settings.real ? '미국 CPI로 시작일 물가 기준으로 환산합니다. 원화 표시에서도 물가는 미국 기준입니다.' : null} />
+      <SelectField label="세금 방식" value={settings.taxMode} options={TAX_MODE_OPTIONS} onChange={(mode) => dispatch({ type: 'setTaxMode', mode })} testId="tax-mode" />
       <div className="field-trio">
         <NumberField label="수수료" value={settings.feeBps} max={5000} decimals={2} suffix="bp" onCommit={(feeBps) => set({ feeBps })} testId="fee-bps" />
         <NumberField label="슬리피지" value={settings.slippageBps} max={5000} decimals={2} suffix="bp" onCommit={(slippageBps) => set({ slippageBps })} testId="slippage-bps" />
-        <NumberField label="세율" value={settings.taxRatePct} max={99} decimals={2} suffix="%" onCommit={(taxRatePct) => set({ taxRatePct })} testId="tax-rate" />
+        <NumberField label={korea ? '양도세율' : '세율'} value={settings.taxRatePct} max={99} decimals={2} suffix="%" onCommit={(taxRatePct) => set({ taxRatePct })} testId="tax-rate" />
       </div>
+      {korea ? (
+        <div className="field-pair" data-testid="korea-fields">
+          <NumberField label="연 기본공제" value={settings.taxDeductionKrw} max={MAX_AMOUNT} grouped suffix="원" onCommit={(taxDeductionKrw) => set({ taxDeductionKrw })} testId="tax-deduction" />
+          <NumberField label="분배금 원천징수" value={settings.dividendWithholdingPct} max={99.99} decimals={2} suffix="%" onCommit={(dividendWithholdingPct) => set({ dividendWithholdingPct })} testId="dividend-withholding" />
+        </div>
+      ) : null}
       <p className="note">
         {settings.feeBps + settings.slippageBps > 0 ? `거래금액의 ${plain((settings.feeBps + settings.slippageBps) / 100, 2)}%를 비용으로 뺍니다. ` : '거래비용 0으로 계산합니다. '}
-        {settings.taxRatePct > 0 ? '세금은 단순화 모델입니다. 매도 차익에 평균단가로 즉시 과세하고, 공제와 손익 상계, 최종 청산세는 없습니다.' : '세금은 제외했습니다. 세율을 넣으면 매도 차익에만 매기는 단순화 모델로 계산합니다.'}
+        {korea
+          ? `한국 세제는 추정입니다. 매도 차익을 원화 이동평균 원가와 거래일 환율로 재고, 한 해 안에서 종목을 통산해 공제 ${plain(settings.taxDeductionKrw)}원을 뺀 뒤 ${plain(settings.taxRatePct, 2)}%를 매기며, 양도일에 냅니다. 손실 매도는 같은 해 이미 낸 세금을 돌려받는 것으로 계산합니다. 분배금 원천징수는 표시용 추정이라 평가액에 넣지 않습니다. 환율이 빈 구간은 계산하지 못합니다. 세무 자문이 아닙니다.`
+          : settings.taxRatePct > 0
+            ? '세금은 단순화 모델입니다. 매도 차익에 평균단가로 즉시 과세하고, 공제와 손익 상계, 최종 청산세는 없습니다.'
+            : '세금은 제외했습니다. 세율을 넣으면 매도 차익에만 매기는 단순화 모델로 계산합니다.'}
       </p>
     </section>
   )

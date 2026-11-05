@@ -1,0 +1,87 @@
+{
+  "id": "bounds_unused_warning_on_calendar",
+  "description": "달력 규칙에 bounds가 있으면 효력이 없고 bounds_unused 경고만 더해진다. 숫자는 bounds가 없는 같은 실행과 같다.",
+  "tags": ["m3-bounds", "rebalance-calendar"],
+  "derivation": [
+    "bounds는 밴드·복합의 이탈 판정에만 쓴다. 달력(monthly)에서는 효력이 없고 경고 bounds_unused가 붙는다(실패가 아니다). 비용·세금 0, 초기금 1000, A 60 / B 40.",
+    "01-30 시작일 매수: A 600, B 400.",
+    "01-31: A +10% → A 660, B 400, V = 1060. 이 달의 마지막 거래일(다음 거래일 02-01은 다른 달)이므로 달력 규칙이 종가에 전체 복원한다. w_A = ≈0.6226415094은 bounds 55~65% 밖이지만 달력 실행에 상관없다. 목표: A = 0.6·1060 = 636, B = 424. 체결 A −24, B 24, 회전액 48.",
+    "02-01: 수익률 0. 사건 하나(trigger calendar, decisionDate null), finalValue = 1060. bounds가 없는 같은 실행과 숫자가 같고 경고 하나(bounds_unused)만 다르다.",
+    "돈 항등식: A의 손익 600·0.1 = 60, B 0 → 1000 − 0 − 0 + 60 + 0 = 1060."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-30", "2023-01-31", "2023-02-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.1, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-30", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-30"
+      },
+      "B": {
+        "returns": [null, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-30", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-01-30"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {
+    "id": "p",
+    "name": "p",
+    "weights": {"A": 60, "B": 40},
+    "bounds": {
+      "A": {"minPct": 55, "maxPct": 65}
+    }
+  },
+  "options": {
+    "start": "2023-01-30",
+    "end": "2023-02-01",
+    "dataMode": "extended",
+    "initialUsd": 1000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "calendar", "period": "monthly"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+  },
+  "expected": {
+    "status": "ok",
+    "warnings": [
+      {"code": "bounds_unused"}
+    ],
+    "tradeCount": 1,
+    "totalCost": 0.0,
+    "totalTax": 0.0,
+    "invested": 1000.0,
+    "finalValue": 1060.0,
+    "contributionUsd": {"A": 60.0, "B": 0.0},
+    "contributionCash": 0.0,
+    "value": [1000.0, 1060.0, 1060.0],
+    "weights": [0.6, 0.4, 0.6, 0.4, 0.6, 0.4],
+    "rebalances": [
+      {
+        "date": "2023-01-31",
+        "dateIndex": 1,
+        "preWeights": [0.6226415094339622, 0.37735849056603776],
+        "postWeights": [0.6, 0.4],
+        "trades": [-24.0, 24.0],
+        "turnover": 48.0,
+        "cost": 0.0,
+        "tax": 0.0,
+        "preValue": 1060.0,
+        "postValue": 1060.0,
+        "trigger": "calendar",
+        "decisionDate": null
+      }
+    ]
+  }
+}

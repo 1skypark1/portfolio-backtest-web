@@ -1,6 +1,6 @@
 // App state. Portfolios are drafts: they may hold invalid weights, which the engine refuses and the UI reports.
 
-import type { RebalanceRule } from '../engine/types'
+import type { Bounds, RebalanceRule } from '../engine/types'
 
 export type Currency = 'KRW' | 'USD'
 export type PeriodPreset = 'all' | 'from2000' | 'from2008' | 'from2015' | 'last10y' | 'last5y' | 'last3y' | 'last1y' | 'custom'
@@ -24,7 +24,15 @@ export interface PortfolioDraft {
   assets: AssetWeight[]
   /** Unset means the common rule from Settings. */
   rebalance?: RebalanceRule
+  /**
+   * Per-asset weight limits in absolute percent of the portfolio (M3, Q3). Keyed by asset id; an entry holds at least one
+   * side. Only `band` and `composite` use them. Absent means no limits.
+   */
+  bounds?: Record<string, Bounds>
 }
+
+export type ContributionPolicy = 'target' | 'shortfall'
+export type TaxMode = 'simple' | 'korea'
 
 export interface Settings {
   periodPreset: PeriodPreset
@@ -42,8 +50,19 @@ export interface Settings {
   reinvestDistributions: boolean
   feeBps: number
   slippageBps: number
+  /** The rate the engine receives: the simple-model rate, or with `korea` the transfer tax rate (22 by default). */
   taxRatePct: number
   real: boolean
+  /** Where a monthly contribution goes (M3). The default `target` keeps every earlier number. */
+  contributionPolicy: ContributionPolicy
+  /** `simple` is the earlier model; `korea` is an estimate (M3). */
+  taxMode: TaxMode
+  /** The simple-mode rate kept while `korea` is on, so switching back restores it. */
+  simpleTaxRatePct: number
+  /** `korea` only. Annual deduction in won. */
+  taxDeductionKrw: number
+  /** `korea` only. Dividend withholding estimate in percent; it never moves the path. */
+  dividendWithholdingPct: number
 }
 
 export interface CustomPreset {
@@ -96,6 +115,8 @@ export type Action =
   | { type: 'fillRemainder'; id: string }
   | { type: 'applyPreset'; id: string; preset: PresetDefinition }
   | { type: 'setPortfolioRule'; id: string; rule: RebalanceRule | undefined }
+  | { type: 'setBound'; id: string; assetId: string; side: keyof Bounds; value: number | undefined }
+  | { type: 'setTaxMode'; mode: TaxMode }
   | { type: 'setSettings'; patch: Partial<Settings> }
   | { type: 'setActive'; id: string }
   | { type: 'toggleHidden'; id: string }

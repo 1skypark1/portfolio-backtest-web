@@ -61,6 +61,7 @@ fn four_asset_portfolio() -> Portfolio {
             (String::from("GLDM"), 10.0),
         ]),
         rebalance: None,
+        bounds: None,
     }
 }
 
@@ -78,6 +79,10 @@ fn options(rule: RebalanceRule) -> BacktestOptions {
         tax_rate_pct: 0.0,
         fx_mode: String::from("none"),
         real: false,
+        contribution_policy: String::from("target"),
+        tax_mode: String::from("simple"),
+        tax_deduction_krw: 2_500_000.0,
+        dividend_withholding_pct: 15.0,
     }
 }
 

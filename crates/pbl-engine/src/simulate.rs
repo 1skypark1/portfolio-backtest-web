@@ -8,9 +8,18 @@
 //! (해석 확정 4) and `fxApplied` taxes the won-denominated gain.
 
 use crate::calendar::month_number;
+use crate::contribution::shortfall_purchases;
 use crate::dataset::{PreparedAsset, PreparedDataset};
 use crate::rebalance::{TRADE_EPSILON, post_trade_weights, solve_post_trade_value};
+use crate::tax_korea::{KoreaOutcome, KoreaParams, KoreaState, year_of};
 use crate::types::{RebalanceEvent, RebalanceTrigger};
+
+/// One asset's weight limits in percent of the portfolio, already validated (`None` is no limit on that side).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct AssetBounds {
+    pub min_pct: Option<f64>,
+    pub max_pct: Option<f64>,
+}
 
 /// A validated rebalance rule in the form the loop uses.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -45,6 +54,10 @@ pub struct SimParams {
     pub tax_rate: f64,
     pub reinvest: bool,
     pub fx_applied: bool,
+    /// `contributionPolicy = shortfall`: contributions fill the assets furthest below target.
+    pub shortfall: bool,
+    /// `taxMode = korea`: tax and cost basis in nominal won (interpretations 14 and 15). `None` is the simple model.
+    pub korea: Option<KoreaParams>,
 }
 
 pub struct SimInput<'a> {
@@ -52,6 +65,8 @@ pub struct SimInput<'a> {
     pub assets: &'a [&'a PreparedAsset],
     /// Target weights as decimals, summing to 1.
     pub target: &'a [f64],
+    /// Limits aligned with `target`. They change only the band decision (`band` and `composite`).
+    pub bounds: &'a [AssetBounds],
     pub start: usize,
     pub end: usize,
     pub params: SimParams,
@@ -81,6 +96,8 @@ pub struct Simulation {
     pub total_loss_row: Option<usize>,
     /// External cash flows in display units: (day number, amount), the initial purchase first.
     pub flows: Vec<(i64, f64)>,
+    /// `korea` only: yearly totals, unrealised gain, and the trade record the FIFO reference columns read.
+    pub korea: Option<KoreaOutcome>,
 }
 
 /// First row with capital. With initial capital it is the start row; with none, the first trading day of a month after
@@ -120,6 +137,7 @@ pub fn simulate(input: &SimInput) -> Simulation {
         prepared,
         assets,
         target,
+        bounds,
         start: s,
         end: e,
         params,
@@ -133,6 +151,8 @@ pub fn simulate(input: &SimInput) -> Simulation {
         tax_rate,
         reinvest,
         fx_applied,
+        shortfall,
+        korea: korea_params,
     } = params;
     let n = e - s + 1;
     let k = target.len();
@@ -144,6 +164,10 @@ pub fn simulate(input: &SimInput) -> Simulation {
     let display = |i: usize| deflator.map_or(1.0, |d| d[i]);
 
     let funded = first_funded_row(prepared, s, e, initial);
+    let mut korea =
+        korea_params.map(|p| KoreaState::new(k, year_of(&dates[s]), year_of(&dates[e]), p));
+    // Won per engine unit: the day's rate, or with `fxApplied` (engine unit = dollars at the start rate) the start rate.
+    let kappa = |i: usize| if fx_applied { fx[s] } else { fx[i] };
 
     let mut sim = Simulation {
         value: vec![0.0; n],
@@ -161,6 +185,7 @@ pub fn simulate(input: &SimInput) -> Simulation {
         funded_row: funded,
         total_loss_row: None,
         flows: Vec::new(),
+        korea: None,
     };
 
     let mut holdings = vec![0.0; k];
@@ -184,6 +209,13 @@ pub fn simulate(input: &SimInput) -> Simulation {
         for (a, held) in holdings.iter().enumerate() {
             sim.weights[a] = held / total;
         }
+        if let Some(kr) = korea.as_mut() {
+            kr.begin_day(0, kappa(s), k);
+            for (a, held) in holdings.iter().enumerate() {
+                kr.basis[a] = held * kappa(s);
+            }
+            kr.today().contribution.copy_from_slice(&holdings);
+        }
     } else {
         sim.weights[..k].copy_from_slice(target);
     }
@@ -203,6 +235,14 @@ pub fn simulate(input: &SimInput) -> Simulation {
             continue;
         }
 
+        let year_i = if korea.is_some() {
+            year_of(&dates[i])
+        } else {
+            0
+        };
+        if let Some(kr) = korea.as_mut() {
+            kr.begin_day(d, kappa(i), k);
+        }
         let mut market = 0.0;
         let mut excess_sum = 0.0;
         let mut fx_ratio = 1.0;
@@ -222,6 +262,9 @@ pub fn simulate(input: &SimInput) -> Simulation {
                 } else {
                     r
                 };
+                if let Some(kr) = korea.as_mut() {
+                    kr.today().movement[a] = movement;
+                }
                 let held = holdings[a];
                 let gain = held * movement;
                 market += gain;
@@ -248,6 +291,9 @@ pub fn simulate(input: &SimInput) -> Simulation {
                 let y = assets[a].yields[i];
                 if y != 0.0 {
                     let paid = holdings[a] * y / (1.0 + y);
+                    if let Some(kr) = korea.as_mut() {
+                        kr.distribute(a, year_i, y, paid, kappa(i), reinvest);
+                    }
                     if reinvest {
                         basis[a] += paid;
                     } else {
@@ -272,9 +318,20 @@ pub fn simulate(input: &SimInput) -> Simulation {
                 contribution
             };
             let net = flow_gross / (1.0 + c);
+            let buys: Vec<f64> = if shortfall {
+                shortfall_purchases(&holdings, target, net)
+            } else {
+                target.iter().map(|t| t * net).collect()
+            };
             for a in 0..k {
-                holdings[a] += target[a] * net;
-                basis[a] += target[a] * net;
+                holdings[a] += buys[a];
+                basis[a] += buys[a];
+            }
+            if let Some(kr) = korea.as_mut() {
+                for (a, buy) in buys.iter().enumerate() {
+                    kr.basis[a] += buy * kappa(i);
+                }
+                kr.today().contribution.copy_from_slice(&buys);
             }
             day_cost += c * net;
             sim.invested += flow_gross * day;
@@ -298,6 +355,7 @@ pub fn simulate(input: &SimInput) -> Simulation {
                 total,
                 c,
                 tax_rate,
+                korea.as_mut().map(|kr| (kr, year_i, kappa(i))),
             )
         {
             day_cost += cost + tax;
@@ -335,8 +393,13 @@ pub fn simulate(input: &SimInput) -> Simulation {
         previous_total = total;
 
         // Decisions made on this close are executed on the next one.
-        pending = decide(&rule, prepared, i, &holdings, total, target);
+        pending = decide(&rule, prepared, i, &holdings, total, target, bounds);
     }
+    sim.korea = korea.map(|kr| {
+        let rate_end = kappa(e);
+        let unrealized = (0..k).map(|a| holdings[a] * rate_end - kr.basis[a]).sum();
+        kr.finish(unrealized)
+    });
     sim
 }
 
@@ -414,6 +477,7 @@ fn decide(
     holdings: &[f64],
     total: f64,
     target: &[f64],
+    bounds: &[AssetBounds],
 ) -> Option<Pending> {
     let band = match *rule {
         Rule::Band { band, .. } => band,
@@ -421,8 +485,21 @@ fn decide(
         _ => return None,
     };
     // The weight denominator is `total`, which holds the reinvest-off cash too (해석 확정 11).
+    // A side with a limit uses it (strictly); a side without keeps the band around the target, which together are
+    // exactly `|w - target| > band` when there are no limits (interpretation 12).
     let breached: Vec<bool> = (0..target.len())
-        .map(|a| (holdings[a] / total - target[a]).abs() > band)
+        .map(|a| {
+            let w = holdings[a] / total;
+            let above = match bounds[a].max_pct {
+                Some(max) => w > max / 100.0,
+                None => w - target[a] > band,
+            };
+            let below = match bounds[a].min_pct {
+                Some(min) => w < min / 100.0,
+                None => target[a] - w > band,
+            };
+            above || below
+        })
         .collect();
     if breached.iter().any(|b| *b) {
         Some(Pending { index: i, breached })
@@ -446,6 +523,7 @@ fn execute(
     total: f64,
     cost_rate: f64,
     tax_rate: f64,
+    mut korea: Option<(&mut KoreaState, i32, f64)>,
 ) -> Option<(RebalanceEvent, f64, f64)> {
     let k = target.len();
     let pre_weights: Vec<f64> = holdings.iter().map(|h| h / total).collect();
@@ -466,39 +544,55 @@ fn execute(
         return None;
     }
 
-    let gain_ratio: Vec<f64> = (0..k)
-        .map(|a| {
-            if holdings[a] > 0.0 {
-                (1.0 - basis[a] / holdings[a]).max(0.0)
-            } else {
-                0.0
-            }
-        })
-        .collect();
-    let value = solve_post_trade_value(
-        total,
-        holdings,
-        &post_weights,
-        &gain_ratio,
-        cost_rate,
-        tax_rate,
-    );
-
-    let trades: Vec<f64> = (0..k)
-        .map(|a| post_weights[a] * value - holdings[a])
-        .collect();
-    let turnover: f64 = trades.iter().map(|t| t.abs()).sum();
-    let cost = cost_rate * turnover;
-    let sold: f64 = (0..k)
-        .map(|a| {
-            if trades[a] < 0.0 {
-                -trades[a] * gain_ratio[a]
-            } else {
-                0.0
-            }
-        })
-        .sum();
-    let tax = tax_rate * sold;
+    let (trades, turnover, cost, tax, krw) = if let Some((kr, year, kappa)) = korea.as_mut() {
+        kr.enter_year(*year);
+        let value = kr.solve(total, holdings, &post_weights, cost_rate, *kappa);
+        let trades: Vec<f64> = (0..k)
+            .map(|a| post_weights[a] * value - holdings[a])
+            .collect();
+        let turnover: f64 = trades.iter().map(|t| t.abs()).sum();
+        let (gain, tax_krw) = kr.book_event(*year, holdings, &post_weights, value, *kappa);
+        (
+            trades,
+            turnover,
+            cost_rate * turnover,
+            tax_krw / *kappa,
+            Some((gain, tax_krw)),
+        )
+    } else {
+        let gain_ratio: Vec<f64> = (0..k)
+            .map(|a| {
+                if holdings[a] > 0.0 {
+                    (1.0 - basis[a] / holdings[a]).max(0.0)
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let value = solve_post_trade_value(
+            total,
+            holdings,
+            &post_weights,
+            &gain_ratio,
+            cost_rate,
+            tax_rate,
+        );
+        let trades: Vec<f64> = (0..k)
+            .map(|a| post_weights[a] * value - holdings[a])
+            .collect();
+        let turnover: f64 = trades.iter().map(|t| t.abs()).sum();
+        let cost = cost_rate * turnover;
+        let sold: f64 = (0..k)
+            .map(|a| {
+                if trades[a] < 0.0 {
+                    -trades[a] * gain_ratio[a]
+                } else {
+                    0.0
+                }
+            })
+            .sum();
+        (trades, turnover, cost, tax_rate * sold, None)
+    };
     let post_value = total - cost - tax;
 
     let pre_cash_weight = *cash / total;
@@ -509,6 +603,14 @@ fn execute(
             basis[a] *= next / held;
         } else {
             basis[a] += trades[a];
+        }
+        if let Some((kr, _, kappa)) = korea.as_mut() {
+            if trades[a] < 0.0 {
+                kr.basis[a] *= next / held;
+            } else {
+                kr.basis[a] += trades[a] * *kappa;
+            }
+            kr.today().trade[a] = trades[a];
         }
         holdings[a] = next;
     }
@@ -529,6 +631,8 @@ fn execute(
         tax: tax * day,
         pre_value: total * day,
         post_value: post_value * day,
+        realized_gain_krw: krw.map(|(gain, _)| gain),
+        tax_krw: krw.map(|(_, tax_krw)| tax_krw),
     };
     Some((event, cost, tax))
 }

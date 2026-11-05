@@ -3,8 +3,12 @@
 //! Same command line and output protocol as `scripts/run_engine_cases.ts`:
 //!
 //! ```text
-//! cargo run --release --locked -p pbl-engine --bin run_cases -- [--cases <path>] [--out <path>] [--data <path>]
+//! cargo run --release --locked -p pbl-engine --bin run_cases -- [--cases <path>] [--out <path>] [--data <path>] [--full]
 //! ```
+//!
+//! `--full` writes every outcome as the engine serialises it (`serde_json::to_value`: daily series, events, warnings)
+//! instead of the reduced protocol, to `engine_output_rust_full.json` unless `--out` says otherwise. It is the
+//! evidence that a change left existing results identical (docs/m3/contract-4-draft.md section 6, item 2).
 //!
 //! Defaults are relative to the workspace root: `data/verification/engine_cases.json`,
 //! `data/verification/engine_output_rust.json`, `public/data/dataset.json`. The output is written atomically
@@ -36,6 +40,11 @@ fn argument(name: &str, fallback: &str) -> PathBuf {
     }
 }
 
+fn has_flag(name: &str) -> bool {
+    let flag = format!("--{name}");
+    env::args().any(|a| a == flag)
+}
+
 fn period_record(rows: &[PeriodReturn]) -> Value {
     let mut out = Map::new();
     for row in rows {
@@ -59,7 +68,54 @@ fn correlation_record(result: &BacktestResult) -> Value {
     Value::Object(out)
 }
 
-fn to_protocol(outcome: &BacktestOutcome) -> Value {
+/// True for a case that exercises an M3 rule (bounds, contribution policy, tax mode). Only those cases carry the
+/// extended record, so the protocol of the 288 older cases stays as it was.
+fn uses_m3_fields(case: &Value) -> bool {
+    let option_keys = [
+        "contributionPolicy",
+        "taxMode",
+        "taxDeductionKrw",
+        "dividendWithholdingPct",
+    ];
+    case.get("options")
+        .and_then(Value::as_object)
+        .is_some_and(|o| option_keys.iter().any(|k| o.contains_key(*k)))
+        || case
+            .get("portfolio")
+            .and_then(|p| p.get("bounds"))
+            .is_some()
+}
+
+/// The extra record of an M3 case: executed events, the tax estimate and the warning codes (a set, so order and
+/// wording are not compared).
+fn extended_record(result: &BacktestResult) -> Value {
+    let events: Vec<Value> = result
+        .rebalances
+        .iter()
+        .map(|e| {
+            json!({
+                "date": e.date,
+                "trigger": e.trigger,
+                "decisionDate": e.decision_date,
+                "trades": e.trades,
+                "cost": e.cost,
+                "tax": e.tax,
+                "realizedGainKrw": e.realized_gain_krw,
+                "taxKrw": e.tax_krw,
+            })
+        })
+        .collect();
+    let mut codes: Vec<&str> = result.warnings.iter().map(|w| w.code.as_str()).collect();
+    codes.sort_unstable();
+    codes.dedup();
+    json!({
+        "rebalances": events,
+        "taxEstimate": result.tax_estimate,
+        "warningCodes": codes,
+    })
+}
+
+fn to_protocol(outcome: &BacktestOutcome, extended: bool) -> Value {
     match outcome {
         BacktestOutcome::Failure(failure) => json!({
             "status": "failure",
@@ -77,7 +133,7 @@ fn to_protocol(outcome: &BacktestOutcome) -> Value {
             for (id, pnl) in result.contribution_usd.iter() {
                 contribution.insert(id.clone(), json!(pnl));
             }
-            json!({
+            let mut record = json!({
                 "status": "ok",
                 "start": result.start,
                 "end": result.end,
@@ -105,7 +161,14 @@ fn to_protocol(outcome: &BacktestOutcome) -> Value {
                 "correlationMonths": result.correlation.months,
                 "correlation": correlation_record(result),
                 "reliabilityByLevel": Value::Object(by_level),
-            })
+            });
+            if extended
+                && let (Value::Object(base), Value::Object(more)) =
+                    (&mut record, extended_record(result))
+            {
+                base.extend(more);
+            }
+            record
         }
     }
 }
@@ -234,7 +297,15 @@ fn run_case(
 
 fn run() -> Result<(), String> {
     let cases_path = argument("cases", "data/verification/engine_cases.json");
-    let out_path = argument("out", "data/verification/engine_output_rust.json");
+    let full = has_flag("full");
+    let out_path = argument(
+        "out",
+        if full {
+            "data/verification/engine_output_rust_full.json"
+        } else {
+            "data/verification/engine_output_rust.json"
+        },
+    );
     let data_path = argument("data", "public/data/dataset.json");
     if !cases_path.exists() {
         return Err(format!("case matrix not found: {}", cases_path.display()));
@@ -266,7 +337,12 @@ fn run() -> Result<(), String> {
         if outcome.is_ok() {
             ok += 1;
         }
-        results.push((id, to_protocol(&outcome)));
+        let record = if full {
+            serde_json::to_value(&outcome).map_err(|e| format!("case {id}: {e}"))?
+        } else {
+            to_protocol(&outcome, uses_m3_fields(case))
+        };
+        results.push((id, record));
     }
     let mut document = Map::new();
     let mut by_id = Map::new();

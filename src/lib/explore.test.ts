@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { BacktestOptions, Dataset, Portfolio } from '../engine/types'
 import { compareBacktests } from '../test-support/engine'
 import { makeDataset, options as baseOptions } from '../test-support/fixtures'
-import { afterSyntheticStart, buildCandidates, candidateCount, Cancelled, commonActualStart, compositions, explore, holdoutProblem, objectiveValue, planFolds, rankShift, ranks, walkForward, CHUNK, type Candidate, type Compare, type ExploreParams } from './explore'
+import { afterSyntheticStart, buildCandidates, candidateCount, Cancelled, commonActualStart, compositions, explore, holdoutProblem, objectiveValue, planFolds, rankShift, ranks, walkForward, withoutBounds, CHUNK, type Candidate, type Compare, type ExploreParams } from './explore'
 
 // Weekdays from 2010-01-04 through 2017-12-29. A grows steadily; B swings harder and, before 2013, is a stand-in.
 function weekdays(): string[] {
@@ -227,5 +227,33 @@ describe('walk-forward', () => {
     expect(result.folds).toEqual([])
     expect(result.chosenChained).toBeNull()
     expect(result.compared).toBe(0)
+  })
+})
+
+describe('exploration ignores per-asset limits (§4 호환 6)', () => {
+  const built = buildCandidates({ A: 50, B: 50 }, ['A', 'B'], 25)
+  if (!('candidates' in built)) throw new Error('expected candidates')
+  const band = { kind: 'band', bandPct: 5, policy: 'full' } as const
+  const limited: Portfolio = { id: 'base', name: 'base', weights: { A: 50, B: 50 }, rebalance: band, bounds: { A: { minPct: 45, maxPct: 55 } } }
+
+  it('drops only the limits', () => {
+    expect(withoutBounds(limited)).toEqual({ id: 'base', name: 'base', weights: { A: 50, B: 50 }, rebalance: band })
+    expect('bounds' in withoutBounds(limited)).toBe(false)
+    expect(withoutBounds({ id: 'x', name: 'x', weights: { A: 100 } })).toEqual({ id: 'x', name: 'x', weights: { A: 100 } })
+  })
+
+  it('never hands the engine a portfolio with limits, and measures the baseline without them', async () => {
+    const seen: Portfolio[] = []
+    const spy: Compare = async (jobs) => {
+      for (const j of jobs) seen.push(...j.portfolios)
+      return compare(jobs)
+    }
+    const walk = await walkForward(spy, { candidates: built.candidates, baseline: limited, options: { ...options, rebalance: band }, objective: 'cagr', trainYears: 3, testYears: 1 }, () => false, () => undefined)
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.every((p) => p.bounds === undefined)).toBe(true)
+    // The baseline's test growth is the unbounded portfolio's, not the limited one's.
+    const first = walk.folds[0]!
+    const plain = compareBacktests(dataset, [withoutBounds(limited)], { ...options, rebalance: band, start: first.fold.testStart, end: first.fold.testEnd }).results[0]!
+    expect(first.baselineGrowth).toBe(plain.metrics.twrEnd)
   })
 })

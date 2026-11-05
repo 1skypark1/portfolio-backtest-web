@@ -73,7 +73,7 @@ function RebalanceTable({ result, labels, money }: EventTableProps) {
               ))}
               {cash ? <th scope="col" style={stickyHead}>{CASH_LABEL}<br /><span className="data-table__hint">이전 → 이후</span></th> : null}
               <th scope="col" style={stickyHead}>거래액</th>
-              <th scope="col" style={stickyHead}>비용{result.totalTax > 0 ? ' · 세금' : ''}</th>
+              <th scope="col" style={stickyHead}>비용{result.totalTax !== 0 || result.taxEstimate ? ' · 세금' : ''}</th>
             </tr>
           </thead>
           <tbody>
@@ -94,7 +94,7 @@ function RebalanceTable({ result, labels, money }: EventTableProps) {
                 <td>{money.full(event.turnover)}</td>
                 <td>
                   {costText(money, event.cost)}
-                  {result.totalTax > 0 ? ` · ${costText(money, event.tax)}` : ''}
+                  {result.totalTax !== 0 || result.taxEstimate ? ` · ${costText(money, event.tax)}` : ''}
                 </td>
               </tr>
             ))}
@@ -166,7 +166,7 @@ export const WeightsChart = memo(function WeightsChart({ results, activeResult, 
             event.decisionDate ? `판단일 ${event.decisionDate}` : null,
             `거래액 ${money.full(event.turnover)}`,
             `비용 ${costText(money, event.cost)}`,
-            event.tax > 0 ? `세금 ${costText(money, event.tax)}` : null,
+            event.tax !== 0 ? `${event.tax < 0 ? '세금 환급' : '세금'} ${costText(money, event.tax)}` : null,
           ].filter((x): x is string => x !== null)
           const detail = parts.map((t) => `<div>${escapeHtml(t)}</div>`).join('')
           return `${html}<div style="margin-top:6px;padding-top:6px;border-top:1px solid ${theme.gridLine};font-size:12px;line-height:1.4;color:${theme.textSecondary};font-variant-numeric:tabular-nums">${detail}</div>`
