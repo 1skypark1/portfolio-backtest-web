@@ -125,7 +125,103 @@ fn options_error(options: &BacktestOptions) -> Option<String> {
     if options.fx_mode != "none" && options.fx_mode != "fxApplied" {
         return Some(format!("알 수 없는 환율 모드: {}", options.fx_mode));
     }
+    // Shape of the M3 options is checked whatever `taxMode` is, so the refusal never depends on another option.
+    if options.contribution_policy != "target" && options.contribution_policy != "shortfall" {
+        return Some(format!(
+            "알 수 없는 납입 정책: {}",
+            options.contribution_policy
+        ));
+    }
+    if options.tax_mode != "simple" && options.tax_mode != "korea" {
+        return Some(format!("알 수 없는 세금 모드: {}", options.tax_mode));
+    }
+    if !non_negative_finite(options.tax_deduction_krw) {
+        return Some(String::from("연간 공제액은 0 이상의 숫자여야 합니다."));
+    }
+    if !(options.dividend_withholding_pct.is_finite()
+        && (0.0..100.0).contains(&options.dividend_withholding_pct))
+    {
+        return Some(String::from(
+            "분배금 원천징수율은 0 이상 100 미만의 숫자여야 합니다.",
+        ));
+    }
+    // Rules that are in the contract but not built yet are refused, never run as something else (docs/m3/README.md).
+    // Each M3 step deletes its own refusal.
+    if options.contribution_policy == "shortfall" {
+        return Some(String::from(
+            "부족분 우선 납입(shortfall)은 아직 구현되지 않았습니다.",
+        ));
+    }
+    if options.tax_mode == "korea" {
+        return Some(String::from("한국 세제(korea)는 아직 구현되지 않았습니다."));
+    }
     None
+}
+
+/// One asset's bounds in percent, as validated by [`bounds_error`].
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct AssetBounds {
+    pub min_pct: Option<f64>,
+    pub max_pct: Option<f64>,
+}
+
+const BOUNDS_TOLERANCE: f64 = 1e-9;
+
+/// Validates `Portfolio::bounds` against the held assets and their target percentages (CONTRACT section 4,
+/// interpretation 12.3). Returns the bounds aligned with `asset_ids`; an absent or empty `bounds` is all `None`.
+fn parse_bounds(
+    bounds: &Option<serde_json::Value>,
+    asset_ids: &[String],
+    target_pct: &[f64],
+) -> Result<Vec<AssetBounds>, String> {
+    let mut out = vec![AssetBounds::default(); asset_ids.len()];
+    let Some(value) = bounds else {
+        return Ok(out);
+    };
+    let Some(object) = value.as_object() else {
+        return Err(String::from("상하한은 자산별 객체여야 합니다."));
+    };
+    for (id, entry) in object {
+        let Some(at) = asset_ids.iter().position(|a| a == id) else {
+            return Err(format!(
+                "상하한의 키는 비중이 0보다 큰 보유 자산이어야 합니다: {id}"
+            ));
+        };
+        let Some(fields) = entry.as_object() else {
+            return Err(format!("{id} 상하한은 객체여야 합니다."));
+        };
+        let read = |key: &str| -> Result<Option<f64>, String> {
+            match fields.get(key) {
+                None => Ok(None),
+                Some(v) => match v.as_f64() {
+                    Some(x) if x.is_finite() => Ok(Some(x)),
+                    _ => Err(format!("{id}의 {key}가 올바른 숫자가 아닙니다.")),
+                },
+            }
+        };
+        let min = read("minPct")?;
+        let max = read("maxPct")?;
+        let target = target_pct[at];
+        if let Some(min) = min
+            && !(min >= 0.0 && min <= target + BOUNDS_TOLERANCE)
+        {
+            return Err(format!(
+                "{id}의 minPct({min})는 0 이상이고 목표 비중({target}) 이하여야 합니다."
+            ));
+        }
+        if let Some(max) = max
+            && !(max <= 100.0 && max >= target - BOUNDS_TOLERANCE)
+        {
+            return Err(format!(
+                "{id}의 maxPct({max})는 100 이하이고 목표 비중({target}) 이상이어야 합니다."
+            ));
+        }
+        out[at] = AssetBounds {
+            min_pct: min,
+            max_pct: max,
+        };
+    }
+    Ok(out)
 }
 
 /// A portfolio resolved against the dataset: held assets in weight-key order, decimal targets, the rule in force.
@@ -194,6 +290,19 @@ fn resolve_portfolio<'a>(
         .unwrap_or_else(|| options.rebalance.clone());
     let parsed_rule = parse_rule(&rule)
         .map_err(|message| failure(&portfolio.id, FailureReason::InvalidRule, message))?;
+    let target_pct: Vec<f64> = percents.iter().map(|w| w / sum * 100.0).collect();
+    let bounds = parse_bounds(&portfolio.bounds, &asset_ids, &target_pct)
+        .map_err(|message| failure(&portfolio.id, FailureReason::InvalidBounds, message))?;
+    if bounds
+        .iter()
+        .any(|b| b.min_pct.is_some() || b.max_pct.is_some())
+    {
+        return Err(failure(
+            &portfolio.id,
+            FailureReason::InvalidBounds,
+            "종목별 상하한은 아직 구현되지 않았습니다.",
+        ));
+    }
     Ok(Held {
         id: &portfolio.id,
         name: &portfolio.name,
@@ -734,6 +843,7 @@ fn run_resolved(
         correlation,
         reliability,
         warnings,
+        tax_estimate: None,
     }))
 }
 
@@ -976,6 +1086,95 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn m3_options_are_checked_and_unbuilt_rules_are_refused() {
+        let prepared = two_assets();
+        let p = portfolio(json!({ "A": 100 }));
+        for (name, patch) in [
+            ("policy text", json!({ "contributionPolicy": "bogus" })),
+            ("policy null", json!({ "contributionPolicy": null })),
+            ("tax mode text", json!({ "taxMode": "bogus" })),
+            ("tax mode null", json!({ "taxMode": null })),
+            ("deduction negative", json!({ "taxDeductionKrw": -1 })),
+            ("deduction null", json!({ "taxDeductionKrw": null })),
+            ("withholding 100", json!({ "dividendWithholdingPct": 100 })),
+            (
+                "withholding negative",
+                json!({ "dividendWithholdingPct": -1 }),
+            ),
+            (
+                "withholding null",
+                json!({ "dividendWithholdingPct": null }),
+            ),
+            // Not built yet: refused, never run as something else.
+            ("shortfall", json!({ "contributionPolicy": "shortfall" })),
+            ("korea", json!({ "taxMode": "korea" })),
+        ] {
+            assert_eq!(
+                reason(&run_backtest(&prepared, &p, &options(patch))),
+                "invalid_options",
+                "{name}"
+            );
+        }
+        // The explicit defaults are the absent fields.
+        let plain = run_backtest(&prepared, &p, &options(json!({})));
+        let explicit = run_backtest(
+            &prepared,
+            &p,
+            &options(json!({
+                "contributionPolicy": "target", "taxMode": "simple",
+                "taxDeductionKrw": 2_500_000, "dividendWithholdingPct": 15
+            })),
+        );
+        assert!(plain.is_ok());
+        assert_eq!(plain, explicit);
+    }
+
+    #[test]
+    fn bounds_are_checked_after_the_rule_and_unbuilt_bounds_are_refused() {
+        let prepared = two_assets();
+        let o = options(json!({}));
+        let with = |bounds: Value| {
+            let mut p = portfolio(json!({ "A": 60, "B": 40 }));
+            p.bounds = Some(bounds);
+            reason(&run_backtest(&prepared, &p, &o))
+        };
+        // Empty bounds, and entries without a side, are valid and have no effect.
+        assert_eq!(with(json!({})), "ok");
+        assert_eq!(with(json!({ "A": {} })), "ok");
+        for (name, bounds) in [
+            ("null", json!(null)),
+            ("array", json!([])),
+            ("entry not an object", json!({ "A": 5 })),
+            ("min null", json!({ "A": { "minPct": null } })),
+            ("min text", json!({ "A": { "minPct": "10" } })),
+            ("unknown asset", json!({ "ZZ": { "maxPct": 90 } })),
+            ("target above max", json!({ "A": { "maxPct": 55 } })),
+            ("target below min", json!({ "B": { "minPct": 45 } })),
+            ("max above 100", json!({ "A": { "maxPct": 101 } })),
+            ("min negative", json!({ "A": { "minPct": -1 } })),
+            // Valid, but not built yet.
+            ("valid max", json!({ "A": { "maxPct": 65 } })),
+            (
+                "target on the edge",
+                json!({ "A": { "minPct": 60, "maxPct": 60 } }),
+            ),
+        ] {
+            assert_eq!(with(bounds), "invalid_bounds", "{name}");
+        }
+        // A zero-weight asset cannot carry bounds; an invalid rule is reported before the bounds.
+        let mut zero = portfolio(json!({ "A": 100, "B": 0 }));
+        zero.bounds = Some(json!({ "B": { "maxPct": 10 } }));
+        assert_eq!(
+            reason(&run_backtest(&prepared, &zero, &o)),
+            "invalid_bounds"
+        );
+        let mut both = portfolio(json!({ "A": 100 }));
+        both.bounds = Some(json!({ "ZZ": {} }));
+        both.rebalance = Some(RebalanceRule::from_value(&json!({ "kind": "weekly" })));
+        assert_eq!(reason(&run_backtest(&prepared, &both, &o)), "invalid_rule");
     }
 
     #[test]

@@ -1826,6 +1826,7 @@ fn inv25(ctx: &Ctx, rep: &mut Reporter) {
                 .collect(),
         ),
         rebalance: None,
+        bounds: None,
     };
     let mut over = ctx.case.portfolio.clone();
     over.id = String::from("ov");

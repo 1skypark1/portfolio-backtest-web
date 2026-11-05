@@ -68,7 +68,54 @@ fn correlation_record(result: &BacktestResult) -> Value {
     Value::Object(out)
 }
 
-fn to_protocol(outcome: &BacktestOutcome) -> Value {
+/// True for a case that exercises an M3 rule (bounds, contribution policy, tax mode). Only those cases carry the
+/// extended record, so the protocol of the 288 older cases stays as it was.
+fn uses_m3_fields(case: &Value) -> bool {
+    let option_keys = [
+        "contributionPolicy",
+        "taxMode",
+        "taxDeductionKrw",
+        "dividendWithholdingPct",
+    ];
+    case.get("options")
+        .and_then(Value::as_object)
+        .is_some_and(|o| option_keys.iter().any(|k| o.contains_key(*k)))
+        || case
+            .get("portfolio")
+            .and_then(|p| p.get("bounds"))
+            .is_some()
+}
+
+/// The extra record of an M3 case: executed events, the tax estimate and the warning codes (a set, so order and
+/// wording are not compared).
+fn extended_record(result: &BacktestResult) -> Value {
+    let events: Vec<Value> = result
+        .rebalances
+        .iter()
+        .map(|e| {
+            json!({
+                "date": e.date,
+                "trigger": e.trigger,
+                "decisionDate": e.decision_date,
+                "trades": e.trades,
+                "cost": e.cost,
+                "tax": e.tax,
+                "realizedGainKrw": e.realized_gain_krw,
+                "taxKrw": e.tax_krw,
+            })
+        })
+        .collect();
+    let mut codes: Vec<&str> = result.warnings.iter().map(|w| w.code.as_str()).collect();
+    codes.sort_unstable();
+    codes.dedup();
+    json!({
+        "rebalances": events,
+        "taxEstimate": result.tax_estimate,
+        "warningCodes": codes,
+    })
+}
+
+fn to_protocol(outcome: &BacktestOutcome, extended: bool) -> Value {
     match outcome {
         BacktestOutcome::Failure(failure) => json!({
             "status": "failure",
@@ -86,7 +133,7 @@ fn to_protocol(outcome: &BacktestOutcome) -> Value {
             for (id, pnl) in result.contribution_usd.iter() {
                 contribution.insert(id.clone(), json!(pnl));
             }
-            json!({
+            let mut record = json!({
                 "status": "ok",
                 "start": result.start,
                 "end": result.end,
@@ -114,7 +161,14 @@ fn to_protocol(outcome: &BacktestOutcome) -> Value {
                 "correlationMonths": result.correlation.months,
                 "correlation": correlation_record(result),
                 "reliabilityByLevel": Value::Object(by_level),
-            })
+            });
+            if extended
+                && let (Value::Object(base), Value::Object(more)) =
+                    (&mut record, extended_record(result))
+            {
+                base.extend(more);
+            }
+            record
         }
     }
 }
@@ -286,7 +340,7 @@ fn run() -> Result<(), String> {
         let record = if full {
             serde_json::to_value(&outcome).map_err(|e| format!("case {id}: {e}"))?
         } else {
-            to_protocol(&outcome)
+            to_protocol(&outcome, uses_m3_fields(case))
         };
         results.push((id, record));
     }

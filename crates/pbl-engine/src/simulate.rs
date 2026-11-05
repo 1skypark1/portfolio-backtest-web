@@ -529,6 +529,8 @@ fn execute(
         tax: tax * day,
         pre_value: total * day,
         post_value: post_value * day,
+        realized_gain_krw: None,
+        tax_krw: None,
     };
     Some((event, cost, tax))
 }

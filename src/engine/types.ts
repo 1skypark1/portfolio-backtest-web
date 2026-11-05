@@ -54,6 +54,12 @@ export type RebalanceRule =
   | { kind: 'band'; bandPct: number; policy: BandPolicy }
   | { kind: 'composite'; bandPct: number; policy: BandPolicy }
 
+/** Per-asset weight limits in percent of the portfolio (§4 해석 확정 12). A missing side keeps the `bandPct` threshold. */
+export interface Bounds {
+  minPct?: number
+  maxPct?: number
+}
+
 export interface Portfolio {
   id: string
   name: string
@@ -61,6 +67,11 @@ export interface Portfolio {
   weights: Record<string, number>
   /** Overrides `options.rebalance` for this portfolio when set. */
   rebalance?: RebalanceRule
+  /**
+   * Per-asset limits. Keys must be held assets and `0 <= minPct <= target% <= maxPct <= 100`, else `invalid_bounds`.
+   * Only `band` and `composite` use them (others warn `bounds_unused`). Absent is not `null`: `null` is refused.
+   */
+  bounds?: Record<string, Bounds>
 }
 
 export interface BacktestOptions {
@@ -76,6 +87,14 @@ export interface BacktestOptions {
   taxRatePct: number
   fxMode: 'none' | 'fxApplied'
   real: boolean
+  /** Where a monthly contribution goes. Absent is `target`. `shortfall` fills the assets furthest below target first. */
+  contributionPolicy?: 'target' | 'shortfall'
+  /** Absent is `simple`. `korea` is an estimate (§4 해석 확정 14~17). `taxRatePct` is then the transfer tax rate (usually 22). */
+  taxMode?: 'simple' | 'korea'
+  /** `korea` only. Annual deduction in KRW. Absent is 2,500,000. */
+  taxDeductionKrw?: number
+  /** `korea` estimate only, in percent, `[0, 100)`. Absent is 15. Never moves the path. */
+  dividendWithholdingPct?: number
 }
 
 /* ------------------------------------------------------------------ failures */
@@ -88,6 +107,8 @@ export interface BacktestOptions {
  * - `invalid_weights`  empty, negative, non-finite, or not summing to 100
  * - `unknown_asset`    a weighted asset id is not in the dataset
  * - `invalid_rule`     malformed rebalance rule
+ * - `invalid_bounds`   `bounds` of the wrong shape, a key that is not a held asset, a non-finite limit, or a target
+ *                      weight outside its limits
  * - `empty_range`      fewer than two trading days once start and end are adjusted, or with zero initial
  *                      capital, no trading day after the first contribution
  * - `no_actual_data`   actualOnly with an asset that has no actual return on or before the end
@@ -102,6 +123,7 @@ export type FailureReason =
   | 'invalid_weights'
   | 'unknown_asset'
   | 'invalid_rule'
+  | 'invalid_bounds'
   | 'empty_range'
   | 'no_actual_data'
   | 'null_gap'
@@ -140,6 +162,10 @@ export type WarningCode =
   | 'cpi_after_latest'
   | 'cpi_missing_month'
   | 'zero_capital_days'
+  /** `bounds` were given but the rule does not use them (anything but `band` and `composite`). */
+  | 'bounds_unused'
+  /** `taxMode = 'korea'`: the tax numbers are an estimate. */
+  | 'tax_is_estimate'
 
 export interface BacktestWarning {
   code: WarningCode
@@ -180,6 +206,35 @@ export interface RebalanceEvent {
   tax: number
   preValue: number
   postValue: number
+  /** `korea` only. Realised gain of this event in nominal KRW, signed. */
+  realizedGainKrw?: number
+  /** `korea` only. Tax of this event in nominal KRW. Negative for a refund. */
+  taxKrw?: number
+}
+
+/** `korea` tax estimate. The screen must show it as an estimate (§4 해석 확정 14~17). */
+export interface TaxEstimate {
+  estimate: true
+  ratePct: number
+  deductionKrw: number
+  withholdingPct: number
+  /** Every calendar year from the start year to the end year, ascending. */
+  byYear: {
+    year: number
+    realizedGainKrw: number
+    taxableKrw: number
+    taxKrw: number
+    /** First-in-first-out reference values. Absent, never 0, until they are computed. */
+    fifoRealizedGainKrw?: number
+    fifoTaxKrw?: number
+    dividendKrw: number
+    /** An estimate only: the path does not include it. */
+    withholdingKrw: number
+  }[]
+  total: { taxKrw: number; fifoTaxKrw?: number; withholdingKrw: number }
+  unrealizedGainKrw: { movingAverage: number; fifo?: number }
+  /** A negative distribution clipped a cost basis at zero. */
+  basisClipped: boolean
 }
 
 export interface Metrics {
@@ -303,6 +358,8 @@ export interface BacktestResult {
   correlation: CorrelationMatrix
   reliability: Reliability
   warnings: BacktestWarning[]
+  /** `taxMode = 'korea'` only. */
+  taxEstimate?: TaxEstimate
 }
 
 export type BacktestOutcome = BacktestResult | BacktestFailure
