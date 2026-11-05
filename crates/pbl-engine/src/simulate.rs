@@ -8,6 +8,7 @@
 //! (해석 확정 4) and `fxApplied` taxes the won-denominated gain.
 
 use crate::calendar::month_number;
+use crate::contribution::shortfall_purchases;
 use crate::dataset::{PreparedAsset, PreparedDataset};
 use crate::rebalance::{TRADE_EPSILON, post_trade_weights, solve_post_trade_value};
 use crate::types::{RebalanceEvent, RebalanceTrigger};
@@ -52,6 +53,8 @@ pub struct SimParams {
     pub tax_rate: f64,
     pub reinvest: bool,
     pub fx_applied: bool,
+    /// `contributionPolicy = shortfall`: contributions fill the assets furthest below target.
+    pub shortfall: bool,
 }
 
 pub struct SimInput<'a> {
@@ -143,6 +146,7 @@ pub fn simulate(input: &SimInput) -> Simulation {
         tax_rate,
         reinvest,
         fx_applied,
+        shortfall,
     } = params;
     let n = e - s + 1;
     let k = target.len();
@@ -282,9 +286,17 @@ pub fn simulate(input: &SimInput) -> Simulation {
                 contribution
             };
             let net = flow_gross / (1.0 + c);
-            for a in 0..k {
-                holdings[a] += target[a] * net;
-                basis[a] += target[a] * net;
+            if shortfall {
+                let buys = shortfall_purchases(&holdings, target, net);
+                for a in 0..k {
+                    holdings[a] += buys[a];
+                    basis[a] += buys[a];
+                }
+            } else {
+                for a in 0..k {
+                    holdings[a] += target[a] * net;
+                    basis[a] += target[a] * net;
+                }
             }
             day_cost += c * net;
             sim.invested += flow_gross * day;

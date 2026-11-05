@@ -149,11 +149,6 @@ fn options_error(options: &BacktestOptions) -> Option<String> {
     }
     // Rules that are in the contract but not built yet are refused, never run as something else (docs/m3/README.md).
     // Each M3 step deletes its own refusal.
-    if options.contribution_policy == "shortfall" {
-        return Some(String::from(
-            "부족분 우선 납입(shortfall)은 아직 구현되지 않았습니다.",
-        ));
-    }
     if options.tax_mode == "korea" {
         return Some(String::from("한국 세제(korea)는 아직 구현되지 않았습니다."));
     }
@@ -635,6 +630,7 @@ fn run_resolved(
         tax_rate: options.tax_rate_pct / 100.0,
         reinvest: options.reinvest_distributions,
         fx_applied,
+        shortfall: options.contribution_policy == "shortfall",
     };
     let sim: Simulation = simulate(&SimInput {
         prepared,
@@ -1112,7 +1108,6 @@ mod tests {
                 json!({ "dividendWithholdingPct": null }),
             ),
             // Not built yet: refused, never run as something else.
-            ("shortfall", json!({ "contributionPolicy": "shortfall" })),
             ("korea", json!({ "taxMode": "korea" })),
         ] {
             assert_eq!(

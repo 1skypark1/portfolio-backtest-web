@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 pub mod calendar;
+pub mod contribution;
 pub mod dataset;
 pub mod engine;
 pub mod metrics;
