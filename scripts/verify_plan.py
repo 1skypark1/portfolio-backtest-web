@@ -15,7 +15,7 @@ Two operations
 
 Money and prices are decimal strings, quantities integers, weights integer bp. No float is used.
 
-READING: marks places where the contract leaves a choice. They are listed in docs/m6 hand-over notes to the conductor.
+READING: marks places where the contract leaves a choice. The full list is in the S6 hand-over note to the conductor.
 """
 from __future__ import annotations
 
@@ -77,6 +77,8 @@ def gates(case: dict) -> list[str]:
     out: set[str] = set()
     if snap["session"]["state"] != "OPEN":
         out.add("MARKET_CLOSED")
+    # READING: ages are measured against config.now (the check time), not snapshot.takenAt.
+    # READING: UNKNOWN orders are modeled as state.halted (UNKNOWN_ORDER is a halt); M7 may need its own input.
     # P3: cutoff = close - leadMin. READING: the plan needs now strictly before cutoff.
     cutoff = ts(snap["session"]["closeAt"]) - timedelta(minutes=cfg["leadMin"])
     if not now < cutoff:
@@ -102,6 +104,7 @@ def gates(case: dict) -> list[str]:
         out.add("RECONCILE_STALE")
     if st.get("halted"):
         out.add("OWNER_HALT")
+    # READING: several block codes are listed in BLOCK_ORDER order; no vector combines two, compare as a set to be safe.
     return [c for c in BLOCK_ORDER if c in out]
 
 
@@ -147,6 +150,7 @@ def size_legs(case: dict, variant: str) -> tuple[list[dict], Decimal, bool, Deci
     sellable = {h["symbol"]: h["sellableQty"] for h in snap["holdings"]}
     assets = sorted(case["target"]["assets"], key=lambda a: a["symbol"])
     syms = [a["symbol"] for a in assets]
+    # READING: the sizing base is the quote value of target-symbol holdings only (cash excluded), as for P10 weights.
     total = sum((qty.get(s, 0) * px[s] for s in syms), Decimal(0))
     diff = {a["symbol"]: total * a["weightBp"] / 10000 - qty.get(a["symbol"], 0) * px[a["symbol"]] for a in assets}
 
@@ -240,6 +244,8 @@ def invariants(case: dict, legs: list[dict], funded: bool) -> tuple[list[str], b
         s = a["symbol"]
         if a["lowerBp"] <= wb[s] <= a["upperBp"] and not (a["lowerBp"] <= wa[s] <= a["upperBp"]):
             bad.add("f")
+    # READING: P10(f) "in range" uses quote weights (P4 names prevClose only for the band decision).
+    # READING: the (g) notional is the sum of estNotionalUsd over buys and sells.
     caps = cfg.get("caps") or {}
     over = False  # (g) display only in M6; READING: a cap equal to the value is allowed
     if "maxLegs" in caps and len(legs) > caps["maxLegs"]:
@@ -407,12 +413,15 @@ def build_cases() -> list[dict]:
         for q in g["snapshot"]["quotes"]:
             q["quoteAt"] = "2026-03-10T19:29:30.000Z"
         g["state"]["reconcileAt"] = "2026-03-10T19:25:00.000Z"
+        g["snapshot"]["takenAt"] = "2026-03-10T19:29:40.000Z"
+        g["snapshot"]["parts"] = {"holdings": "2026-03-10T19:29:36.000Z", "cash": "2026-03-10T19:29:38.000Z",
+                                  "quotes": "2026-03-10T19:29:40.000Z"}
     gate("block_past_cutoff", late, ["PAST_CUTOFF"],
          "cutoff = 20:00Z - 60min = 19:00Z; now 19:30Z is later. Quote and reconcile times are moved to stay fresh.")
     gate("block_stale_quote_61s", lambda g: g["config"].update(now="2026-03-10T17:00:31.000Z"), ["STALE_QUOTE"],
          "quoteAt 16:59:30, now 17:00:31 -> age 61s > 60. Reconcile age 331s is fresh.")
     gate("pass_quote_age_exactly_60s", lambda g: g["config"].update(now="2026-03-10T17:00:30.000Z"), [],
-         "READING: age exactly 60s is inside maxQuoteAgeSec. Reconcile age 570s <= 600. Spread/other fields as base.")
+         "READING: age exactly 60s is inside maxQuoteAgeSec. Reconcile age 330s <= 600. Spread/other fields as base.")
     cases[-1]["expected"] = dict(cases[0]["expected"])
     gate("block_null_quote_time", lambda g: g["snapshot"]["quotes"][1].update(quoteAt=None), ["STALE_QUOTE"],
          "A null quoteAt cannot prove freshness (A13).")
@@ -429,6 +438,84 @@ def build_cases() -> list[dict]:
     gate("block_reconcile_601s", lambda g: g["state"].update(reconcileAt="2026-03-10T16:49:59.000Z"),
          ["RECONCILE_STALE"], "Reconcile 601s before now (> 600).")
     gate("block_owner_halt", lambda g: g["state"].update(halted=True), ["OWNER_HALT"], "Halted.")
+
+
+    gate("block_reconcile_not_ok", lambda g: g["state"].update(reconcileOk=False), ["RECONCILE_STALE"],
+         "READING: a not-OK reconcile is reported as RECONCILE_STALE (the contract names only the age code for P2).")
+
+    # P4: band decision on prevClose, sizes on the live quote ---------------------------------------------------
+    c = base_case("band_uses_prevclose_not_quote")
+    c["snapshot"]["holdings"] = [{"symbol": "AAA", "qty": 60, "sellableQty": 60},
+                                 {"symbol": "BBB", "qty": 50, "sellableQty": 50},
+                                 {"symbol": "CCC", "qty": 10, "sellableQty": 10}]
+    c["snapshot"]["quotes"][0]["priceUsd"] = "120.00"
+    add(c, {"blocked": [], "triggered": False},
+        "prevClose (100/50/200) weights 5714/2381/1905 bp are all in range. Quote 120 would give AAA 7200/11700 = 6154 bp "
+        "(a breach), but the band test uses prevClose, so no plan.")
+
+    c = base_case("band_breach_on_prevclose_sizes_on_quote")
+    c["snapshot"]["prevClose"][0]["closeUsd"] = "120.00"
+    add(c, {"blocked": [], "triggered": True, "variant": "full", "funded": True, "shortUsd": "0.00",
+            "legs": GOOD_LEGS, "invariantViolations": [], "capExceeded": False},
+        "prevClose value 7200+1500+2000 = 10700, AAA 6729 bp > 6000: breach. Sizes use the quote (same legs as full_funded).")
+
+    # P8 ticks and P6 reserve ---------------------------------------------------------------------------------
+    def tick_case(name, bp, reserve):
+        t = base_case(name)
+        t["target"]["assets"] = [{"symbol": "XXX", "weightBp": 5000, "lowerBp": 4000, "upperBp": 6000},
+                                 {"symbol": "YYY", "weightBp": 5000, "lowerBp": 4000, "upperBp": 6000}]
+        t["snapshot"]["holdings"] = [{"symbol": "XXX", "qty": 120, "sellableQty": 120},
+                                     {"symbol": "YYY", "qty": 40, "sellableQty": 40}]
+        t["snapshot"]["quotes"] = [{"symbol": "XXX", "priceUsd": "33.33", "quoteAt": "2026-03-10T16:59:30.000Z"},
+                                   {"symbol": "YYY", "priceUsd": "24.50", "quoteAt": "2026-03-10T16:59:30.000Z"}]
+        t["snapshot"]["prevClose"] = [{"symbol": "XXX", "closeUsd": "33.33"}, {"symbol": "YYY", "closeUsd": "24.50"}]
+        t["snapshot"]["cash"]["usdBuyingPower"] = bp
+        t["config"]["feeReserveUsd"] = reserve
+        return t
+
+    # V = 120*33.33 + 40*24.50 = 3999.60 + 980.00 = 4979.60, each target 2489.80. XXX diff -1509.80 -> floor(45.30)=45
+    # (45*33.33 = 1499.85); sell limit floorTick(33.33*0.99 = 32.9967) = 32.99 (nearest would give 33.00), notional 1484.55.
+    # YYY diff +1509.80, limit ceilTick(24.50*1.01 = 24.745) = 24.75 (half-even would give 24.74); floor(1509.80/24.75)
+    # = 61 (1509.75), remaining 0.05, 24.75 < 0.10 false -> 61. need = 1509.75.
+    tick_legs = [leg(1, "XXX", "SELL", 45, "32.99", "33.33"), leg(2, "YYY", "BUY", 61, "24.75", "24.50")]
+    add(tick_case("tick_rounding_funded_with_reserve", "1600.00", "20.00"),
+        {"blocked": [], "triggered": True, "variant": "full", "funded": True, "shortUsd": "0.00", "legs": tick_legs,
+         "invariantViolations": [], "capExceeded": False},
+        "See the comment above this case. P6 = 1600.00 - 20.00 = 1580.00 >= 1509.75. After at quote: XXX 75*33.33 = 2499.75, "
+        "YYY 101*24.50 = 2474.50, total 4974.25, weights .50254/.49746: deviation falls. Both symbols were out of range "
+        "before, so (f) cannot fire.")
+    add(tick_case("reserve_flips_funded", "1520.00", "20.00"),
+        {"blocked": [], "triggered": True, "variant": "full", "funded": False, "shortUsd": "9.75", "legs": tick_legs,
+         "invariantViolations": [], "capExceeded": False},
+        "P6 = 1520.00 - 20.00 = 1500.00 < 1509.75: funded=false, shortUsd 9.75. Without the reserve it would be funded.")
+
+    # P7 step 2 order: buysOnly, prices 10.00 (limit 10.10), FFF 20.50 -------------------------------------------
+    def order_case(name, bp, reason):
+        t = base_case(name)
+        t["reason"], t["variant"] = reason, "buysOnly"
+        t["target"]["assets"] = [{"symbol": "DDD", "weightBp": 4000, "lowerBp": 3000, "upperBp": 5000},
+                                 {"symbol": "EEE", "weightBp": 4000, "lowerBp": 3000, "upperBp": 5000},
+                                 {"symbol": "FFF", "weightBp": 2000, "lowerBp": 1000, "upperBp": 3000}]
+        t["snapshot"]["quotes"] = [{"symbol": s, "priceUsd": p, "quoteAt": "2026-03-10T16:59:30.000Z"}
+                                   for s, p in (("DDD", "10.00"), ("EEE", "10.00"), ("FFF", "20.50"))]
+        t["snapshot"]["prevClose"] = [{"symbol": s, "closeUsd": p} for s, p in
+                                      (("DDD", "10.00"), ("EEE", "10.00"), ("FFF", "20.50"))]
+        t["snapshot"]["cash"]["usdBuyingPower"] = bp
+        return t
+
+    t = order_case("buys_only_step2_largest_shortfall_first", "122.00", "contribution")
+    t["snapshot"]["holdings"] = [{"symbol": "DDD", "qty": 10, "sellableQty": 10},
+                                 {"symbol": "EEE", "qty": 11, "sellableQty": 11},
+                                 {"symbol": "FFF", "qty": 10, "sellableQty": 10}]
+    # V = 100 + 110 + 205 = 415; targets 166/166/83; diffs DDD +66, EEE +56, FFF -122 (no sell in buysOnly).
+    # Step 1: DDD floor(66/10.10)=6 (60.60, remaining 5.40), EEE floor(56/10.10)=5 (50.50, remaining 5.50). Used 111.10 of 122.00,
+    # left 10.90 = one share. Both candidates reduce deviation (10.10 < 10.8 and < 11.0); the larger shortfall EEE (5.50) wins
+    # over DDD (5.40, earlier symbol) -> EEE 6. Total 121.20 <= 122.00.
+    add(t, {"blocked": [], "triggered": True, "variant": "buysOnly", "funded": True, "shortUsd": "0.00",
+            "legs": [leg(1, "DDD", "BUY", 6, "10.10", "10.00"), leg(2, "EEE", "BUY", 6, "10.10", "10.00")],
+            "invariantViolations": [], "capExceeded": False},
+        "See the comment above this case. After: DDD 160, EEE 170, FFF 205, total 535; deviation 0.3663 < before 0.5879; "
+        "every symbol was out of range before.")
 
     # P10 check cases -------------------------------------------------------------------------------------------
     def chk(name, legs, funded, expected, why, mutate=None):

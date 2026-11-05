@@ -2,6 +2,12 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-05: M6 S6 독립 계획 검증기 (Claude Sonnet 5.5 high)
+
+- 한 일: `scripts/verify_plan.py`(표준 라이브러리, `decimal`)를 계약 §8.5 문장만으로 썼다(`pbl-account`·`pbl-core`는 보지 않았다). 벡터 `data/verification/plan_cases.json` 35건은 합성 값이고 기대값은 손으로 계산했다(각 케이스의 `why`). P2 막음 11건, P4 밴드(prevClose 판정·시세 크기), P5 매도 한도, P7 단계 1·2(부족 금액 큰 순), P8 호가 올림·내림, P6 예비, P9 변형, P10 a~g를 어기는 케이스를 담았다. 형식: 입력은 케이스 객체, 출력은 `blocked`·`triggered`·`variant`·`funded`·`shortUsd`·`legs`·`invariantViolations`·`capExceeded`(`check` 연산은 뒤의 둘만).
+- 계약이 정하지 않아 읽기로 고른 곳은 스크립트의 `READING:`에 있다. S2와 대조하기 전에 지휘 세션이 확정해야 한다.
+- 검토: `data-auditor` Fable high가 손계산 29건이 맞다고 확인했고, 차단은 없었다. P4 prevClose, P8 틱, P6 예비, P7 순서, 대사 not-OK 벡터 부족 지적을 케이스 6건으로 반영했다.
+
 ## 2026-11-05: M6 S0b 크레이트 뼈대와 의존성 (Claude Sonnet 5.5 high)
 
 - 한 일: 워크스페이스 의존성 표(`Cargo.toml`)와 크레이트 7개의 뼈대(`Cargo.toml`과 빈 진입점)를 만들었다. 의존 방향은 초안 3절대로이고 `pbl-toss`와 `pbl-toss-fake`는 서로를 쓰지 않는다. `.gitignore`에 장부 패턴, 새 `.gitleaks.toml`(기본 규칙 확장과 규칙 5개, 면제 없음), `crates/pbl-gateway/api/examples/`의 합성 예시 JSON 9개를 더했다. `ci.yml`에는 `native-tls`의 OpenSSL용 `pkg-config`·`libssl-dev` 설치 단계를 더했다(러너에 이미 있을 수 있어 확인용 보험이다).
