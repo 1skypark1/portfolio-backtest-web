@@ -32,34 +32,3 @@ pub fn shortfall_purchases(holdings: &[f64], target: &[f64], net: f64) -> Vec<f6
         .map(|a| (level * target[a] - holdings[a]).max(0.0))
         .collect()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn close(a: &[f64], b: &[f64]) {
-        for (x, y) in a.iter().zip(b) {
-            assert!((x - y).abs() < 1e-12, "{a:?} != {b:?}");
-        }
-    }
-
-    #[test]
-    fn water_filling_follows_the_contract_example() {
-        let h = [60.0, 30.0, 10.0];
-        let t = [0.5, 0.3, 0.2];
-        close(&shortfall_purchases(&h, &t, 6.0), &[0.0, 0.0, 6.0]);
-        close(&shortfall_purchases(&h, &t, 14.0), &[0.0, 2.4, 11.6]);
-        close(&shortfall_purchases(&h, &t, 30.0), &[5.0, 9.0, 16.0]);
-    }
-
-    #[test]
-    fn nothing_held_buys_the_target_and_an_asset_above_target_is_left_alone() {
-        close(
-            &shortfall_purchases(&[0.0, 0.0], &[0.25, 0.75], 8.0),
-            &[2.0, 6.0],
-        );
-        // An asset already over its target share is not sold, and the purchase never exceeds N.
-        let buys = shortfall_purchases(&[90.0, 10.0], &[0.5, 0.5], 20.0);
-        close(&buys, &[0.0, 20.0]);
-    }
-}

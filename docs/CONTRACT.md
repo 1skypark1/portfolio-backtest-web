@@ -22,7 +22,7 @@ crates/pbl-wasm/              wasm-bindgen 래퍼. `npm run build:wasm`이 gitig
 src/engine/types.ts           엔진과 UI가 공유하는 결과 타입(엔진 코드는 없다)
 src/engine-client/            UI와 엔진 사이의 이음새(Worker, `EngineApi`, wasm 어댑터)
 src/                          React 앱
-crates/                       Rust 워크스페이스(최상위 Cargo.toml). `pbl-core`(뼈대), `pbl-engine`, `pbl-wasm`이 있고, 크레이트 배치는 로드맵 "Rust 배치"를 따른다
+crates/                       Rust 워크스페이스(최상위 Cargo.toml). `pbl-core`(백테스트와 실계좌가 함께 쓰는 §4 규칙: 밴드 판정, 날짜 규칙, 거래 후 비중과 목표 금액 차이, 부족분 납입), `pbl-engine`, `pbl-wasm`이 있고, 크레이트 배치는 로드맵 "Rust 배치"를 따른다
 tests/                        pytest
 e2e/                          Playwright(playwright.config.ts의 testDir). 합성 픽스처로 완료 흐름과 레이아웃 스펙을 돌린다. 입력 지연 실측은 `npm run perf:e2e`
 ```
