@@ -10,7 +10,8 @@
 - 독립 검토: M3-0 검토 지적 10건(위 항목), 3a~3d의 Workflow 검토(Opus high `reviewer`·Fable high `data-auditor`, 지적마다 반박 2명; 차단 없음, 시험 부족과 유한성 검사 누락을 고침), 최종 `reviewer`(Opus high): 차단 없음. 고친 것: Python이 0·100 경계에 허용오차를 쓰던 것(계약은 정확 비교), 리밸런싱 표 머리의 세금 열 조건, 낡은 기록, 계약 문장 보강(재투자 OFF의 원가, 잘림의 엄격한 부등호, `fxApplied` 납입 환산). 남긴 것(선택): 환급을 음수 세금으로만 보여 주는 카드(KpiCards), 내보내기에 상하한 미포함, 프리셋 저장이 상하한을 버림, 사용자 지정 korea 세율 미기억.
 - korea 탐색 시간(실제 데이터, 이 Mac, Chromium headless, `PBL_PERF=1`): 후보 286개 격자 simple 1.1초·korea 4.4초, walk-forward 6,048회 simple 1.3초·korea 3.4초.
 - Workflow 도구(소유자가 브리프로 사용을 지시): 동작했다. 에이전트 22개, 오류 0, 최종 결과 요약 한 건은 반환이 비었다. 관점 4개 병렬 후 지적마다 반박 검증으로 구성했고 확정 8건 모두 선택·시험 보강 수준이었다.
-- 실행하지 않은 것: WebKit·iPad, `check`·`check:data`(원본 체크아웃에서 병합 전에 돌린다), 세법의 정확성.
+- 병합: 원본 체크아웃에서 `main` 기준 임시 브랜치에 병합해 `check`와 `check:data`를 통과한 뒤 `main`에 빨리감기 병합하고 push했다(`1bb9aaf`). 최종 `data-auditor`(Fable high)는 새 시나리오 12개를 정확 산술로 다시 계산해 일치를 확인했고 차단 지적이 없었다.
+- 실행하지 않은 것: WebKit·iPad, 세법의 정확성.
 
 ## 2026-11-05: M3 구현 시작, 엔진 코드 3a~3d (Claude Sonnet 5.5, medium effort로 열림 → F12)
 
