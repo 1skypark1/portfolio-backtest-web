@@ -16,10 +16,11 @@ use crate::metrics::{
 use crate::simulate::{
     AssetBounds, Rule, SimInput, SimParams, Simulation, first_funded_row, simulate,
 };
+use crate::tax_korea::{KoreaOutcome, KoreaParams};
 use crate::types::{
     BacktestFailure, BacktestOptions, BacktestOutcome, BacktestResult, BacktestWarning,
     CompareResult, FailureReason, NullGap, OkStatus, OrderedMap, PERIODS, Portfolio, RebalanceRule,
-    Rolling, WarningCode,
+    Rolling, TaxEstimate, TaxTotal, TaxYear, UnrealizedGain, WarningCode,
 };
 
 const WEIGHT_SUM_TOLERANCE: f64 = 1e-9;
@@ -146,11 +147,6 @@ fn options_error(options: &BacktestOptions) -> Option<String> {
         return Some(String::from(
             "분배금 원천징수율은 0 이상 100 미만의 숫자여야 합니다.",
         ));
-    }
-    // Rules that are in the contract but not built yet are refused, never run as something else (docs/m3/README.md).
-    // Each M3 step deletes its own refusal.
-    if options.tax_mode == "korea" {
-        return Some(String::from("한국 세제(korea)는 아직 구현되지 않았습니다."));
     }
     None
 }
@@ -440,6 +436,7 @@ fn find_null_gaps(
     prepared: &PreparedDataset,
     held: &Held,
     fx_applied: bool,
+    korea: bool,
     s: usize,
     e: usize,
 ) -> Vec<NullGap> {
@@ -465,7 +462,8 @@ fn find_null_gaps(
         "riskFree",
         &mut gaps,
     );
-    if fx_applied {
+    // `korea` converts every purchase and sale to won on its own day, so it needs the rate whatever `fxMode` is.
+    if fx_applied || korea {
         collect_gaps(dates, prepared.fx(), s, e, "fx", "usdkrw", &mut gaps);
     }
     gaps
@@ -552,6 +550,44 @@ fn build_deflator(
     Ok((deflator, warnings))
 }
 
+/// The `korea` estimate of a finished loop (interpretation 15). The FIFO reference columns are not filled here.
+fn build_tax_estimate(outcome: &KoreaOutcome, options: &BacktestOptions) -> TaxEstimate {
+    let pct = options.dividend_withholding_pct / 100.0;
+    let by_year: Vec<TaxYear> = outcome
+        .years
+        .iter()
+        .enumerate()
+        .map(|(at, row)| TaxYear {
+            year: outcome.start_year + at as i32,
+            realized_gain_krw: row.realized_krw,
+            taxable_krw: (row.realized_krw - options.tax_deduction_krw).max(0.0),
+            tax_krw: row.tax_krw,
+            fifo_realized_gain_krw: None,
+            fifo_tax_krw: None,
+            dividend_krw: row.dividend_krw,
+            withholding_krw: row.dividend_krw * pct,
+        })
+        .collect();
+    let total = TaxTotal {
+        tax_krw: by_year.iter().map(|y| y.tax_krw).sum(),
+        fifo_tax_krw: None,
+        withholding_krw: by_year.iter().map(|y| y.withholding_krw).sum(),
+    };
+    TaxEstimate {
+        estimate: true,
+        rate_pct: options.tax_rate_pct,
+        deduction_krw: options.tax_deduction_krw,
+        withholding_pct: options.dividend_withholding_pct,
+        by_year,
+        total,
+        unrealized_gain_krw: UnrealizedGain {
+            moving_average: outcome.unrealized_moving_average_krw,
+            fifo: None,
+        },
+        basis_clipped: outcome.basis_clipped,
+    }
+}
+
 fn first_non_finite(fields: &[(&str, &[f64])], optional: &[(&str, Option<f64>)]) -> Option<String> {
     for (name, values) in fields {
         if values.iter().any(|v| !v.is_finite()) {
@@ -579,7 +615,14 @@ fn run_resolved(
         BacktestOutcome::Failure(failure(held.id, reason, message))
     };
 
-    let gaps = find_null_gaps(prepared, held, fx_applied, s, e);
+    let gaps = find_null_gaps(
+        prepared,
+        held,
+        fx_applied,
+        options.tax_mode == "korea",
+        s,
+        e,
+    );
     if !gaps.is_empty() {
         let mut refused = failure(held.id, FailureReason::NullGap, gap_message(&gaps));
         refused.gaps = gaps;
@@ -631,6 +674,11 @@ fn run_resolved(
         reinvest: options.reinvest_distributions,
         fx_applied,
         shortfall: options.contribution_policy == "shortfall",
+        korea: (options.tax_mode == "korea").then_some(KoreaParams {
+            rate: options.tax_rate_pct / 100.0,
+            deduction_krw: options.tax_deduction_krw,
+            withholding_pct: options.dividend_withholding_pct,
+        }),
     };
     let sim: Simulation = simulate(&SimInput {
         prepared,
@@ -736,6 +784,44 @@ fn run_resolved(
             .chain(ev.trades.iter().copied())
         })
         .collect();
+    let tax_estimate = sim
+        .korea
+        .as_ref()
+        .map(|outcome| build_tax_estimate(outcome, options));
+    if tax_estimate.is_some() {
+        warnings.push(warning(
+            WarningCode::TaxIsEstimate,
+            String::from(
+                "한국 세제 계산은 추정입니다. 이동평균 원가와 거래일 환율 기준이며 세무 자문이 아닙니다.",
+            ),
+        ));
+    }
+    let estimate_numbers: Vec<f64> = tax_estimate
+        .iter()
+        .flat_map(|t| {
+            t.by_year
+                .iter()
+                .flat_map(|y| {
+                    [
+                        y.realized_gain_krw,
+                        y.taxable_krw,
+                        y.tax_krw,
+                        y.dividend_krw,
+                        y.withholding_krw,
+                    ]
+                })
+                .chain([
+                    t.total.tax_krw,
+                    t.total.withholding_krw,
+                    t.unrealized_gain_krw.moving_average,
+                ])
+        })
+        .chain(
+            sim.events
+                .iter()
+                .flat_map(|ev| ev.realized_gain_krw.into_iter().chain(ev.tax_krw)),
+        )
+        .collect();
     let scalars = [
         final_value,
         sim.invested,
@@ -766,6 +852,7 @@ fn run_resolved(
             ("cashWeight", &sim.cash_weight),
             ("drawdown", &drawdown.drawdown),
             ("rebalances", &event_numbers),
+            ("taxEstimate", &estimate_numbers),
         ],
         &[
             ("volatility", metrics.volatility),
@@ -842,7 +929,7 @@ fn run_resolved(
         correlation,
         reliability,
         warnings,
-        tax_estimate: None,
+        tax_estimate,
     }))
 }
 
@@ -1107,8 +1194,6 @@ mod tests {
                 "withholding null",
                 json!({ "dividendWithholdingPct": null }),
             ),
-            // Not built yet: refused, never run as something else.
-            ("korea", json!({ "taxMode": "korea" })),
         ] {
             assert_eq!(
                 reason(&run_backtest(&prepared, &p, &options(patch))),
@@ -1516,6 +1601,124 @@ mod tests {
             .warnings
             .extend(ignored.ok().expect("ok").warnings.clone());
         assert_eq!(ignored, expected);
+    }
+
+    #[test]
+    fn korea_tax_follows_the_contract_examples() {
+        // Contract example korea_tax_single_sale_deduction: 24,000 -> A 24,000 (basis 12,000), B 6,000 on 2023-01-31.
+        let prepared = dataset(
+            json!({
+                "A": asset(json!([null, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")),
+                "B": asset(json!([null, -0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")),
+            }),
+            plain_cpi(),
+        );
+        let p = portfolio(json!({ "A": 50, "B": 50 }));
+        let base = json!({
+            "initialUsd": 24000, "end": "2023-01-31", "taxRatePct": 22,
+            "rebalance": { "kind": "calendar", "period": "monthly" },
+        });
+        let patch = |extra: Value| {
+            let mut v = base.clone();
+            for (key, value) in extra.as_object().expect("object") {
+                v[key] = value.clone();
+            }
+            options(v)
+        };
+        let out = run_backtest(&prepared, &p, &patch(json!({ "taxMode": "korea" })));
+        let r = out.ok().expect("ok");
+        let ev = &r.rebalances[0];
+        assert!(
+            (ev.post_value - 27_910.0 / 0.945).abs() < 1e-6,
+            "{}",
+            ev.post_value
+        );
+        assert!((ev.tax - 465.608_465_608).abs() < 1e-6, "{}", ev.tax);
+        assert!((ev.tax_krw.expect("krw") - 465_608.465_608).abs() < 1e-3);
+        assert!((ev.realized_gain_krw.expect("gain") - 4_616_402.116_402).abs() < 1e-3);
+        assert_eq!(r.total_tax, ev.tax);
+        let estimate = r.tax_estimate.as_ref().expect("estimate");
+        assert_eq!(estimate.by_year.len(), 1);
+        assert!((estimate.by_year[0].taxable_krw - 2_116_402.116_402).abs() < 1e-3);
+        assert!((estimate.by_year[0].tax_krw - estimate.total.tax_krw).abs() < 1e-9);
+        assert!(
+            r.warnings
+                .iter()
+                .any(|w| w.code.as_str() == "tax_is_estimate")
+        );
+        // The same sale in the simple model has no deduction: 1,047.62 USD of tax.
+        let simple = run_backtest(&prepared, &p, &patch(json!({})));
+        let sv = simple.ok().expect("ok");
+        assert!((sv.rebalances[0].tax - 1_047.619_047_619).abs() < 1e-6);
+        assert!(sv.tax_estimate.is_none());
+    }
+
+    #[test]
+    fn korea_refund_raises_the_post_trade_value_above_the_pre_trade_value() {
+        // Contract example korea_tax_refund_raises_post_value: gain on 01-31, a loss on 02-28 refunds part of it.
+        let prepared = dataset(
+            json!({
+                "A": asset(json!([null, 1.0, 0.0, 0.0, 0.0, 0.0, -0.6, 0.0]), json!("2023-01-30")),
+                "B": asset(json!([null, 0.0, 0.0, 0.0, 0.0, 0.0, -0.9, 0.0]), json!("2023-01-30")),
+            }),
+            plain_cpi(),
+        );
+        let p = portfolio(json!({ "A": 50, "B": 50 }));
+        let o = options(json!({
+            "initialUsd": 100000, "end": "2023-02-28", "taxRatePct": 22, "taxMode": "korea",
+            "taxDeductionKrw": 0, "rebalance": { "kind": "calendar", "period": "monthly" },
+        }));
+        let out = run_backtest(&prepared, &p, &o);
+        let r = out.ok().expect("ok");
+        assert_eq!(r.rebalances.len(), 2);
+        let first = &r.rebalances[0];
+        assert!(
+            (first.post_value - 147_089.947_089_9).abs() < 1e-4,
+            "{}",
+            first.post_value
+        );
+        assert!((first.tax - 2_910.052_910_05).abs() < 1e-5);
+        let second = &r.rebalances[1];
+        assert!((second.tax + 590.507_1).abs() < 1e-3, "{}", second.tax);
+        assert!(second.post_value > second.pre_value);
+        assert!(
+            (second.post_value - 37_362.993_9).abs() < 1e-3,
+            "{}",
+            second.post_value
+        );
+        let year = &r.tax_estimate.as_ref().expect("estimate").by_year[0];
+        assert!(
+            (year.tax_krw - 2_319_545.82).abs() < 1e-2,
+            "{}",
+            year.tax_krw
+        );
+        // finalValue = invested - totalCost - totalTax + contributions: refunds enter with their sign.
+        assert!(r.total_tax > 0.0);
+    }
+
+    #[test]
+    fn korea_needs_the_exchange_rate_even_with_fx_none() {
+        let value = json!({
+            "schemaVersion": 1, "generatedAt": "t", "dates": DATES,
+            "assets": { "A": asset(json!([null, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")) },
+            "riskFree": { "returns": [null, 0, 0, 0, 0, 0, 0, 0], "sourceId": "r", "sourceLabel": "rf" },
+            "fx": { "usdkrw": [1000, 1000, null, 1000, 1000, 1000, 1000, 1000], "sourceLabel": "fx" },
+            "cpi": plain_cpi(),
+        });
+        let prepared = PreparedDataset::from_value(&value).expect("valid");
+        let p = portfolio(json!({ "A": 100 }));
+        assert_eq!(
+            reason(&run_backtest(
+                &prepared,
+                &p,
+                &options(json!({ "taxMode": "korea" }))
+            )),
+            "null_gap"
+        );
+        assert_eq!(
+            reason(&run_backtest(&prepared, &p, &options(json!({})))),
+            "ok"
+        );
     }
 
     #[test]
