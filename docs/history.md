@@ -12,6 +12,15 @@
 - 회고: 첫 초안의 숫자 절반은 맞았지만 시나리오는 중간 상태만 계산한 것이어서 틀렸다. 검토가 지적한 차단 넷 모두 코드가 아니라 설계 문장에서 나왔으므로 구현 전에 잡은 비용이 작다. 모델: 설계 지휘 Sonnet 5.5(계약 초안 첫 판) → Opus 5.5, 검토 Opus high 2회.
 - 하지 않은 것: M3-0 이후 구현, `CONTRACT.md` 반영(소유자 승인 뒤).
 
+## 2026-11-05: M4b 구현, 탐색과 walk-forward (Claude Sonnet 5.5, Opus high 검토)
+
+- 한 일: 실험실의 "탐색" 키를 열었다(`src/components/ExplorePanel.tsx`, 계산은 `src/lib/explore.ts`). 고른 종목들의 비중 합을 격자로 나눠 후보마다 전체 기간·학습 구간·표본 외·합성 제외·실제 데이터만의 값과 순위, 낙폭 순위를 나란히 보여 주고 최고안은 짚지 않는다. 요약은 학습 1위의 뒤 구간 순위를 말한다. walk-forward는 학습 구간에서 고른 후보를 시험 구간에 이어 붙여 지금 구성과 비교한다. 엔진은 `src/engine-client`의 `compare`(채널 `explore`, 48건씩 묶음, 중단 가능)로만 부르고 `crates/`·CONTRACT는 바꾸지 않았다.
+- 근거(워크트리, 실제 데이터 없음): vitest 576 통과·42 건너뜀(실제 데이터·wasm↔native 비교 등), `tsc` 통과, cargo fmt·clippy·test 통과, 도구 9 통과, Playwright 43(탐색 12건 포함: 390·768·1024·1440 가로 넘침 0). **pytest는 워크트리에 `.venv`가 없어 돌리지 못했다**(Python은 건드리지 않았다). `check:data`는 엔진·데이터 변경이 없어 돌리지 않았다.
+- 탐색 시간(`npm run perf:e2e`의 `perf-explore`, 이 Mac, Chromium, 원본 체크아웃의 `public/data`를 읽기 전용으로): 후보 16개 × 5구간 80회 0.1초, 후보 286개(네 종목 10%p) × 5구간 1,430회 1.1초, walk-forward 후보 286개 × 21구간 6,048회 1.3초. 합성 픽스처(15년)는 더 빠르다.
+- 독립 검토(Opus high, 새 컨텍스트): 차단 4(구성별 리밸런싱 규칙 누락, 표본 외 요약의 정직성, 후보마다 다른 `actualOnly` 시작일, 합성 제외·낙폭 순위 열 누락), 권장 6, 선택 7. 모두 [지적 기록](m4b-review-findings.md)에 옮겨 처리했다. 남은 것은 그 파일 끝.
+- 마찰: 이번에 새로 적을 만한 것은 없다. 워크트리에 `.venv`가 없어 `npm run check`가 pytest에서 멈추는 점은 AGENTS.md가 이미 말한 한계다(결과를 단계별로 나눠 보고했다).
+- 하지 않은 것: 병합·push(원본 체크아웃에서 `check` 전체를 통과한 뒤), WebKit·실기기, 실제 데이터 순위 해석, 바꾸기 전 점선(결정 기록대로 만들지 않음).
+
 ## 2026-11-05: M2 완료, Rust 엔진과 wasm 교체 (Claude Sonnet 5.5 지휘, Sonnet 구현 서브에이전트 6, Fable·Opus 검토)
 
 - 한 일: `crates/pbl-engine`을 계약(§2~§4, 해석 확정 1–11)에서 새로 작성했다(TS 엔진은 필드 이름과 모호한 지점에서만 참고했고 목록이 `crates/pbl-engine/README.md`에 있다). `crates/pbl-wasm`이 이를 감싸고, UI는 Worker 뒤의 비동기 이음새(`src/engine-client`)로 엔진을 부른다. TS 엔진과 `scripts/run_engine_cases.ts`, 골든·불변식의 TS 러너를 제거했다. 손계산 시나리오 테스트 9개 파일은 `src/engine-client/scenarios`로 옮겨 출하되는 wasm 위에서 돌린다(지시는 삭제였지만 구현자가 보존을 택했고 근거가 타당해 받아들였다).
