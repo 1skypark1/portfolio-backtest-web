@@ -514,6 +514,9 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 - `snapshotHash` 전에 `quotes`, `prevClose`, `holdings`는 종목 코드 오름차순, `openOrders`는 `orderId` 오름차순으로 정렬한다.
 - `estFeeUsd`는 그 다리의 수수료 추정(P8)이고 µ 단위 값이다. 매도 다리에도 기록하고 `planHash`가 덮는 다리 필드에 든다.
 - `planHash`는 `pbl/plan/v1` 영역에서 A1이 덮는 필드만 해시한다. `ruleVersion`, `targetHash`, `snapshotHash`, `holdingsHash`, `reason`, `variant`, `legs`(다리 표의 필드 전부), `caps`, `cutoffAt`이다. `planId`와 `createdAt`은 넣지 않는다(P1). `funded`와 `shortUsd`는 해시에 넣는 입력에서 결정적으로 나오므로 넣지 않는다.
+- `ruleVersion`은 10진수 정수를 담은 문자열이고 지금은 `"1"`이다. 계산에 쓰지 않는 식별자다.
+- 관측 `session.state`는 `OPEN`·`CLOSED`·`PRE`·`POST` 중 하나다.
+- 계획 `caps`는 `{maxLegs?, maxNotionalUsd?}`다. 정하지 않은 상한은 필드를 빼고, 상한이 하나도 없으면 `{}`로 해시한다.
 
 | 객체 | 필드(요지) | 식별 |
 |---|---|---|
@@ -576,11 +579,12 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 - **P7. 매수 수량.**
   1. 종목마다 먼저 `floor(차이 / limitPrice)`주를 잡는다. 단계 1 필요액은 매수 다리 `estNotionalUsd`의 합 + 매수 다리 `estFeeUsd`의 합이다. 매도 대금은 넣지 않는다(P6). 매도 수수료는 브로커가 매도 대금에서 빼므로 P6에서 나가지 않고 여기에 넣지 않는다. `funded`는 이것으로 정한다(P9).
   2. `funded=true`일 때만 한다. 남은 돈(P6 − 같은 식의 지금까지 필요액)으로 한 번에 1주씩 더한다. 후보는 목표 대비 부족 금액이 가장 큰 종목이고, 동률이면 종목 코드 오름차순으로 고른다.
-  3. 그 1주가 해당 종목의 목표 이탈(`refPrice` 기준)을 줄이고, 더한 뒤의 필요액이 P6 이하일 때만 더한다. 1주를 더하면 그 다리의 `estNotionalUsd`를 새 수량 × 지정가로, `estFeeUsd`를 새 금액에 대한 `ceil`로 다시 계산한다. 1주분 수수료를 따로 더하지 않는다. 아니면 그 종목을 건너뛰고 다음으로 부족 금액이 큰 종목을 본다. 더할 수 있는 후보가 없으면 멈춘다.
+  3. 그 1주가 해당 종목의 목표 이탈(`refPrice` 기준)을 줄이고, 더한 뒤의 필요액이 P6 이하이며, 더한 뒤에도 P10(f)를 어기지 않을 때만 더한다. 1주를 더하면 그 다리의 `estNotionalUsd`를 새 수량 × 지정가로, `estFeeUsd`를 새 금액에 대한 `ceil`로 다시 계산한다. 1주분 수수료를 따로 더하지 않는다. 아니면 그 종목을 건너뛰고 다음으로 부족 금액이 큰 종목을 본다. 더할 수 있는 후보가 없으면 멈춘다.
 - **P8. 지정가.** 매수는 `ceilTick(ref × (1 + slipBp/10000))`, 매도는 `floorTick(ref × (1 − slipBp/10000))`이다. `slipBp` 기본값은 100이고 범위는 0~1000이다. 호가 단위는 0.01달러다(가정 A12).
+  - 매도 지정가가 0이 되는 종목은 매도 다리를 만들지 않는다.
   - 금액 추정 `estNotionalUsd`는 매수면 수량 × 매수 지정가(틱 위로 올림), 매도면 수량 × 매도 지정가(틱 아래로 내림)다.
   - 수수료 추정 `estFeeUsd`는 매수·매도 모든 다리에 붙어 계획에 기록되고, 다리마다 `ceil(estNotionalUsd × feeRatePpm / 10⁶)` µ다.
-  - `feeRatePpm`은 설정이 아니라 브로커 값이다. 관측의 `commissionRate`(`GET /commissions`의 미국 `commissionRate`, 10진수 문자열, 가정 A15)에서 `feeRatePpm = ceil(commissionRate × 10⁶)`로 만든다. 올림이 보수적이다. 값이 없거나 0 이상의 숫자가 아니면 계획을 내지 않고 `UNCLASSIFIED_RESPONSE`(읽기: 미룸과 기록)로 막는다. 맞는 막음 코드가 따로 없기 때문이다.
+  - `feeRatePpm`은 설정이 아니라 브로커 값이다. 관측의 `commissionRate`(`GET /commissions`의 미국 `commissionRate`, 10진수 문자열, 가정 A15)에서 `feeRatePpm = ceil(commissionRate × 10⁶)`로 만든다. 소수 자릿수에 제한이 없다(예: `0.0001001` → 101). 올림이 보수적이다. 값이 없거나 0 이상의 숫자가 아니면 계획을 내지 않고 `UNCLASSIFIED_RESPONSE`(읽기: 미룸과 기록)로 막는다. 맞는 막음 코드가 따로 없기 때문이다.
   - 설정 값은 `slipBp`와 `feeReserveUsd`뿐이다. `slipBp`가 0~1000의 정수가 아니거나 `feeReserveUsd`가 0 이상의 10진수가 아니면 설정 오류(`CONFIG_INVALID`)로 거부한다.
 - **P9. 계획 변형.**
   - `full`: 매수 한도를 풀고 계산한 계획이다. P7 단계 1 필요액이 P6 이하면 `funded=true`이고 `shortUsd`는 0이다.

@@ -24,6 +24,9 @@ S2(`crates/pbl-account`)와 S6(`scripts/verify_plan.py`)가 §8.5를 따로 구�
 | 9 | 목표 `rule`은 §4 `RebalanceRule`의 정수판(`none`, `calendar`, `interval{months, startMonth}`, `band`·`composite{bandBp, policy}`)이고 `lowerBp`·`upperBp`는 선택 | 해시 대상이고 모르는 필드를 거부하므로 모양이 계약에 있어야 한다. 실계좌에는 백테스트 시작 월이 없어 `interval`에 기준 월을 적는다 |
 | 10 | `contribution` 계획은 `band`·`calendar` 계획이 없고 P7 결과에 매수 다리가 하나 이상 있을 때 낸다 | 리밸런싱 계획이 같은 돈을 쓰므로 겹치지 않게 하고, 살 것이 없는 빈 계획과 알림을 내지 않는다 |
 | 11 | 목표 밖 보유는 T0에서 빼고 화면에 보인다. 계획을 막지 않고 사거나 팔지 않는다 | 소유자가 따로 산 종목을 자동으로 팔면 안 되고, 그것 때문에 리밸런싱이 멈춰도 안 된다 |
+| 12 | (2026-11-06 추가) P7 단계 3은 1주를 더하면 P10(f)를 어기는 후보도 건너뛴다 | 비대칭 상하한에서 목표 쪽으로 가는 1주가 상한을 넘을 수 있다. 막지 않으면 정상 입력이 `PLAN_INVARIANT` 정지가 된다(S2 재검토) |
+| 13 | (2026-11-06 추가) `ruleVersion`은 문자열 `"1"`. 관측 `session.state`는 `OPEN`·`CLOSED`·`PRE`·`POST`. `caps`는 `{maxLegs?, maxNotionalUsd?}`이고 없으면 `{}`. `commissionRate`는 소수 자릿수 제한 없이 받아 ppm으로 올림 | S6 벡터 대조에서 `ruleVersion` 타입만 갈렸다. 해시 대상이라 타입을 한 번에 못 박아야 하고, 벡터와 검증기가 이미 문자열이다. 나머지는 계약에 없던 모양을 벡터대로 적었다 |
+| 14 | (2026-11-06 추가) 매도 지정가가 0이 되는 종목은 매도 다리를 만들지 않는다. 관측 주문 이벤트(OrderObserved)에는 `clientOrderId`·`requestHash`가 없고 M7의 주문 의도 이벤트가 가진다 | 0달러 지정가 매도는 보낼 수 없다. M6에는 우리 주문이 없다 |
 
 **납입 기본값(소유자 결정, 2026-11-06):** 실계좌 비교 화면의 납입 계산은 `shortfall`이다. 백테스트 화면의 기본값 `target`(Q8)은 그대로 둔다. 화면 반영은 S11에서 한다.
 
