@@ -136,7 +136,11 @@ impl AuthState {
     }
 
     pub fn is_active(&self, id: &str) -> bool {
-        self.creds.lock().unwrap().iter().any(|c| c.id == id && !c.revoked)
+        self.creds
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.id == id && !c.revoked)
     }
 
     pub fn add_cred(&self, cred: StoredCred) {
@@ -196,9 +200,9 @@ impl AuthState {
     pub fn check(&self, token: &str, now_ms: i64, revoked_at: Option<i64>) -> Option<String> {
         let h = sha(token);
         let s = self.sessions.lock().unwrap();
-        let rec = s.iter().find(|r| {
-            hex_to_hash(&r.hash).is_some_and(|x| same(&x, &h))
-        })?;
+        let rec = s
+            .iter()
+            .find(|r| hex_to_hash(&r.hash).is_some_and(|x| same(&x, &h)))?;
         if rec.expires_ms <= now_ms || revoked_at.is_some_and(|r| rec.created_ms <= r) {
             return None;
         }
@@ -237,7 +241,9 @@ impl AuthState {
     pub fn take_step_up(&self, session_hash: &str, now_ms: i64) -> bool {
         let mut st = self.steps.lock().unwrap();
         let before = st.len();
-        let ok = st.iter().any(|(h, until)| h == session_hash && *until > now_ms);
+        let ok = st
+            .iter()
+            .any(|(h, until)| h == session_hash && *until > now_ms);
         st.retain(|(h, _)| h != session_hash);
         ok && st.len() < before
     }
@@ -326,11 +332,17 @@ mod tests {
     #[test]
     fn a_session_lives_its_days_and_dies_with_its_credential() {
         let a = state();
-        a.add_cred(StoredCred { id: "c1".into(), json: "{}".into() });
+        a.add_cred(StoredCred {
+            id: "c1".into(),
+            json: "{}".into(),
+        });
         let t = a.start_session("c1", 1_000, 7);
         assert!(a.check(&t, 1_001, None).is_some());
         assert!(a.check("not-the-token", 1_001, None).is_none());
-        assert!(a.check(&t, 1_000 + 7 * 86_400_000, None).is_none(), "expired at the end of day 7");
+        assert!(
+            a.check(&t, 1_000 + 7 * 86_400_000, None).is_none(),
+            "expired at the end of day 7"
+        );
         // revoked after it was made
         assert!(a.check(&t, 1_001, Some(1_000)).is_none());
         assert!(a.check(&t, 1_001, Some(999)).is_some());
@@ -343,7 +355,10 @@ mod tests {
     #[test]
     fn only_a_hash_is_stored() {
         let a = state();
-        a.add_cred(StoredCred { id: "c1".into(), json: "{}".into() });
+        a.add_cred(StoredCred {
+            id: "c1".into(),
+            json: "{}".into(),
+        });
         let t = a.start_session("c1", 0, 1);
         let text = std::fs::read_to_string(a.dir.join("sessions.json")).unwrap();
         assert!(!text.contains(&t));
@@ -369,7 +384,10 @@ mod tests {
         let (code, exp) = a.issue_enroll_code(0);
         assert_eq!(exp, ENROLL_CODE_MS);
         assert!(a.check_enroll_code(&code, 1));
-        assert!(!a.check_enroll_code(&code, ENROLL_CODE_MS), "gone at the ten-minute mark");
+        assert!(
+            !a.check_enroll_code(&code, ENROLL_CODE_MS),
+            "gone at the ten-minute mark"
+        );
         let (code, _) = a.issue_enroll_code(0);
         for _ in 0..5 {
             assert!(!a.check_enroll_code("wrong", 1));

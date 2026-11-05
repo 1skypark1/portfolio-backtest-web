@@ -29,7 +29,10 @@ pub fn check(broker: &Broker, symbol: Option<&str>, clock: &dyn GwClock) -> Shap
             if a.meta.date.is_none() {
                 r.diff("A17_NO_DATE_HEADER");
             }
-            a.value.iter().find(|x| x.account_type == pbl_toss::AccountType::Brokerage).map(|x| x.account_seq)
+            a.value
+                .iter()
+                .find(|x| x.account_type == pbl_toss::AccountType::Brokerage)
+                .map(|x| x.account_seq)
         }
         Err(_) => {
             r.diff("ACCOUNTS_UNREADABLE");
@@ -58,9 +61,15 @@ pub fn check(broker: &Broker, symbol: Option<&str>, clock: &dyn GwClock) -> Shap
     }
     match api.commissions(acct) {
         Ok(c) => {
-            let us = c.value.iter().find(|x| x.market_country == pbl_toss::MarketCountry::Us);
+            let us = c
+                .value
+                .iter()
+                .find(|x| x.market_country == pbl_toss::MarketCountry::Us);
             match us {
-                Some(u) if pbl_account::money::Rate::parse(&u.commission_rate).and_then(|x| x.ppm_ceil()).is_some() => {}
+                Some(u)
+                    if pbl_account::money::Rate::parse(&u.commission_rate)
+                        .and_then(|x| x.ppm_ceil())
+                        .is_some() => {}
                 _ => r.diff("A15_COMMISSION_RATE"),
             }
         }

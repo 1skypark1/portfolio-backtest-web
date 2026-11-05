@@ -5,8 +5,8 @@ use crate::engine::{CheckReport, Gateway};
 use crate::schedule::CheckKind;
 use pbl_account::code::Code;
 use pbl_account::event::{
-    Event, Halt, HaltBy, OrderAck, OrderObserved, PlanStateEvent, PositionAck, Resume, TargetProposed,
-    TargetRef,
+    Event, Halt, HaltBy, OrderAck, OrderObserved, PlanStateEvent, PositionAck, Resume,
+    TargetProposed, TargetRef,
 };
 use pbl_account::halt::{ResumeChecks, ResumeRefusal, resume_check};
 use pbl_account::order::{Origin, rebase};
@@ -94,7 +94,12 @@ impl Gateway {
             Millis(now.0 + i64::from(self.settings.target_wait_hours) * 3_600_000)
         };
         if let Some(p) = core.view.pending.clone() {
-            let _ = core.commit(now, &Event::TargetCanceled(TargetRef { target_hash: p.hash }));
+            let _ = core.commit(
+                now,
+                &Event::TargetCanceled(TargetRef {
+                    target_hash: p.hash,
+                }),
+            );
         }
         let fail = |_| Refusal {
             code: Some(Code::LedgerWriteFailed),
@@ -110,8 +115,11 @@ impl Gateway {
         )
         .map_err(fail)?;
         if first {
-            core.commit(now, &Event::TargetEffective(TargetRef { target_hash: hash }))
-                .map_err(fail)?;
+            core.commit(
+                now,
+                &Event::TargetEffective(TargetRef { target_hash: hash }),
+            )
+            .map_err(fail)?;
         }
         Ok(effective_at)
     }
@@ -123,12 +131,17 @@ impl Gateway {
         let Some(p) = core.view.pending.clone() else {
             return refuse(None, "nothing_pending");
         };
-        core.commit(now, &Event::TargetCanceled(TargetRef { target_hash: p.hash }))
-            .map(|_| ())
-            .map_err(|_| Refusal {
-                code: Some(Code::LedgerWriteFailed),
-                reason: "ledger_write_failed",
-            })
+        core.commit(
+            now,
+            &Event::TargetCanceled(TargetRef {
+                target_hash: p.hash,
+            }),
+        )
+        .map(|_| ())
+        .map_err(|_| Refusal {
+            code: Some(Code::LedgerWriteFailed),
+            reason: "ledger_write_failed",
+        })
     }
 
     /// R5: accept the latest observation as the new baseline.
@@ -244,7 +257,11 @@ impl Gateway {
 
     /// H4/H5: lift a halt. Refuses before it touches the broker when the request itself cannot pass; then makes the one read
     /// and the new reconcile the conditions ask for, and commits `RESUME` only if every condition holds.
-    pub fn resume(&self, codes: &[Code], confirm_single_issuer: bool) -> Result<CheckReport, Refusal> {
+    pub fn resume(
+        &self,
+        codes: &[Code],
+        confirm_single_issuer: bool,
+    ) -> Result<CheckReport, Refusal> {
         let now = self.clock.now();
         let all_true = ResumeChecks {
             chain_ok: true,
@@ -271,13 +288,27 @@ impl Gateway {
         }
         let report = self.run_check_inner(CheckKind::Owner, true);
         if report.skipped {
-            return refuse(report.codes.first().copied().or(report.halted_by_check.first().copied()), "read_failed");
+            return refuse(
+                report
+                    .codes
+                    .first()
+                    .copied()
+                    .or(report.halted_by_check.first().copied()),
+                "read_failed",
+            );
         }
         let mut core = self.core.lock().unwrap();
         let write_ok = {
-            let cfg = core.view.config.clone().unwrap_or_else(|| self.settings.plan_config());
-            core.commit(now, &Event::ConfigSet(pbl_account::event::ConfigSet { config: cfg }))
-                .is_ok()
+            let cfg = core
+                .view
+                .config
+                .clone()
+                .unwrap_or_else(|| self.settings.plan_config());
+            core.commit(
+                now,
+                &Event::ConfigSet(pbl_account::event::ConfigSet { config: cfg }),
+            )
+            .is_ok()
         };
         // a clock problem found by this read halts again and the report is "skipped" above; a ledger clock problem fails the write
         let checks = ResumeChecks {
@@ -306,17 +337,53 @@ impl Gateway {
 
 fn map_refusal(r: ResumeRefusal) -> Refusal {
     match r {
-        ResumeRefusal::NotHalted => Refusal { code: None, reason: "not_halted" },
-        ResumeRefusal::CodesMismatch { .. } => Refusal { code: None, reason: "codes_mismatch" },
-        ResumeRefusal::ChainNotVerified => Refusal { code: Some(Code::LedgerChainBroken), reason: "chain_not_verified" },
-        ResumeRefusal::ReconcileNotOk => Refusal { code: Some(Code::ReconcileMismatch), reason: "reconcile_not_ok" },
-        ResumeRefusal::UnknownOrders => Refusal { code: Some(Code::OrderUnknown), reason: "unknown_orders" },
-        ResumeRefusal::UnackedOrders(_) => Refusal { code: Some(Code::ReconcileMismatch), reason: "unacked_orders" },
-        ResumeRefusal::NeedsSingleIssuerConfirmation => Refusal { code: Some(Code::AuthInvalid), reason: "needs_single_issuer_confirmation" },
-        ResumeRefusal::NeedsSuccessfulRead => Refusal { code: Some(Code::IpNotAllowed), reason: "needs_successful_read" },
-        ResumeRefusal::NeedsWriteTest => Refusal { code: Some(Code::LedgerWriteFailed), reason: "needs_write_test" },
-        ResumeRefusal::NeedsClockCheck => Refusal { code: Some(Code::ClockSkew), reason: "needs_clock_check" },
-        ResumeRefusal::NotResumable(c) => Refusal { code: Some(c), reason: "not_resumable" },
-        ResumeRefusal::HaltWithoutOrderList(c) => Refusal { code: Some(c), reason: "halt_without_order_list" },
+        ResumeRefusal::NotHalted => Refusal {
+            code: None,
+            reason: "not_halted",
+        },
+        ResumeRefusal::CodesMismatch { .. } => Refusal {
+            code: None,
+            reason: "codes_mismatch",
+        },
+        ResumeRefusal::ChainNotVerified => Refusal {
+            code: Some(Code::LedgerChainBroken),
+            reason: "chain_not_verified",
+        },
+        ResumeRefusal::ReconcileNotOk => Refusal {
+            code: Some(Code::ReconcileMismatch),
+            reason: "reconcile_not_ok",
+        },
+        ResumeRefusal::UnknownOrders => Refusal {
+            code: Some(Code::OrderUnknown),
+            reason: "unknown_orders",
+        },
+        ResumeRefusal::UnackedOrders(_) => Refusal {
+            code: Some(Code::ReconcileMismatch),
+            reason: "unacked_orders",
+        },
+        ResumeRefusal::NeedsSingleIssuerConfirmation => Refusal {
+            code: Some(Code::AuthInvalid),
+            reason: "needs_single_issuer_confirmation",
+        },
+        ResumeRefusal::NeedsSuccessfulRead => Refusal {
+            code: Some(Code::IpNotAllowed),
+            reason: "needs_successful_read",
+        },
+        ResumeRefusal::NeedsWriteTest => Refusal {
+            code: Some(Code::LedgerWriteFailed),
+            reason: "needs_write_test",
+        },
+        ResumeRefusal::NeedsClockCheck => Refusal {
+            code: Some(Code::ClockSkew),
+            reason: "needs_clock_check",
+        },
+        ResumeRefusal::NotResumable(c) => Refusal {
+            code: Some(c),
+            reason: "not_resumable",
+        },
+        ResumeRefusal::HaltWithoutOrderList(c) => Refusal {
+            code: Some(c),
+            reason: "halt_without_order_list",
+        },
     }
 }

@@ -74,8 +74,9 @@ impl Core {
                 let at = pbl_ledger::parse_ts(&e.ts)
                     .map(Millis)
                     .ok_or_else(|| StartError::Event(format!("seq {} time", e.seq)))?;
-                let ev = Event::from_parts(&e.kind, e.v, &e.payload)
-                    .map_err(|err| StartError::Event(format!("seq {}: {}", e.seq, event_error_name(&err))))?;
+                let ev = Event::from_parts(&e.kind, e.v, &e.payload).map_err(|err| {
+                    StartError::Event(format!("seq {}: {}", e.seq, event_error_name(&err)))
+                })?;
                 view.apply(e.seq, at, &ev);
                 after = e.seq;
             }

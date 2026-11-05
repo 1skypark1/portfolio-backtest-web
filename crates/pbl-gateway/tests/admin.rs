@@ -56,10 +56,16 @@ impl Sock {
 async fn the_socket_is_private_and_a_live_one_is_not_taken_over() {
     use std::os::unix::fs::PermissionsExt;
     let s = start_admin(fixed()).await;
-    let mode = std::fs::metadata(s.w.h.dir.join("admin.sock")).unwrap().permissions().mode();
+    let mode = std::fs::metadata(s.w.h.dir.join("admin.sock"))
+        .unwrap()
+        .permissions()
+        .mode();
     assert_eq!(mode & 0o777, 0o600);
     // a second gateway on the same folder cannot bind over the live socket
-    assert_eq!(admin::bind(&s.w.h.dir).await.err(), Some(Code::ConfigInvalid));
+    assert_eq!(
+        admin::bind(&s.w.h.dir).await.err(),
+        Some(Code::ConfigInvalid)
+    );
     // an ordinary file at the path is never removed
     let dir = tempdir("sockfile");
     std::fs::write(dir.join("admin.sock"), "x").unwrap();
@@ -75,8 +81,14 @@ async fn the_socket_is_private_and_a_live_one_is_not_taken_over() {
 async fn malformed_and_oversize_requests_are_refused_without_effect() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let s = start_admin(fixed()).await;
-    for payload in [b"not json\n".to_vec(), br#"{"cmd":"nope"}"#.to_vec(), vec![b'x'; 70_000]] {
-        let mut c = tokio::net::UnixStream::connect(s.w.h.dir.join("admin.sock")).await.unwrap();
+    for payload in [
+        b"not json\n".to_vec(),
+        br#"{"cmd":"nope"}"#.to_vec(),
+        vec![b'x'; 70_000],
+    ] {
+        let mut c = tokio::net::UnixStream::connect(s.w.h.dir.join("admin.sock"))
+            .await
+            .unwrap();
         let mut p = payload;
         p.push(b'\n');
         let _ = c.write_all(&p).await;
@@ -96,20 +108,46 @@ async fn halt_status_and_the_resume_gate_over_the_socket() {
     s.w.h.gw.propose_target(target_3()).unwrap();
     s.w.h.past_first_reconcile_grace();
     s.w.h.check(CheckKind::Probe).await;
-    let Response::Status(st) = s.call(Request::Status { redacted: true }).await else { panic!() };
+    let Response::Status(st) = s.call(Request::Status { redacted: true }).await else {
+        panic!()
+    };
     assert!(!st.halted && st.chain_ok && st.reconcile_ok == Some(true) && st.pending_acks == 0);
 
     assert_eq!(s.call(Request::Halt {}).await, Response::Ok {});
-    let Response::Status(st) = s.call(Request::Status { redacted: true }).await else { panic!() };
+    let Response::Status(st) = s.call(Request::Status { redacted: true }).await else {
+        panic!()
+    };
     assert_eq!(st.halt_codes, vec![Code::OwnerHalt]);
     // codes must be exactly what accumulated
-    let r = s.call(Request::Resume { codes: vec![Code::ClockSkew], confirm_single_issuer: false }).await;
-    assert!(matches!(&r, Response::Refused { reason, .. } if reason == "codes_mismatch"), "{r:?}");
+    let r = s
+        .call(Request::Resume {
+            codes: vec![Code::ClockSkew],
+            confirm_single_issuer: false,
+        })
+        .await;
+    assert!(
+        matches!(&r, Response::Refused { reason, .. } if reason == "codes_mismatch"),
+        "{r:?}"
+    );
     assert!(s.w.h.halt_codes().contains(&Code::OwnerHalt));
-    let r = s.call(Request::Resume { codes: vec![Code::OwnerHalt], confirm_single_issuer: false }).await;
-    assert_eq!(r, Response::Ok {}, "the owner's own halt lifts after a clean reconcile");
+    let r = s
+        .call(Request::Resume {
+            codes: vec![Code::OwnerHalt],
+            confirm_single_issuer: false,
+        })
+        .await;
+    assert_eq!(
+        r,
+        Response::Ok {},
+        "the owner's own halt lifts after a clean reconcile"
+    );
     assert!(s.w.h.halt_codes().is_empty());
-    let r = s.call(Request::Resume { codes: vec![Code::OwnerHalt], confirm_single_issuer: false }).await;
+    let r = s
+        .call(Request::Resume {
+            codes: vec![Code::OwnerHalt],
+            confirm_single_issuer: false,
+        })
+        .await;
     assert!(matches!(&r, Response::Refused { reason, .. } if reason == "not_halted"));
     assert_eq!(s.w.h.ctl.post_order_count(), 0);
 }
@@ -121,33 +159,71 @@ async fn a_ledger_cannot_be_created_through_a_running_gateway() {
         let r = s.call(Request::LedgerInit { recover }).await;
         assert!(matches!(&r, Response::Refused { reason, .. } if reason == "gateway_running"));
     }
-    assert_eq!(s.call(Request::LedgerVerify {}).await, Response::Verified { diffs: 0 });
+    assert_eq!(
+        s.call(Request::LedgerVerify {}).await,
+        Response::Verified { diffs: 0 }
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn passkey_codes_revocation_and_session_revocation() {
     let s = start_admin(fixed()).await;
-    let Response::EnrollCode { code, expires_at } = s.call(Request::PasskeyEnrollCode {}).await else { panic!() };
+    let Response::EnrollCode { code, expires_at } = s.call(Request::PasskeyEnrollCode {}).await
+    else {
+        panic!()
+    };
     assert_eq!(expires_at.0, s.w.h.clock_ms() + 10 * 60_000);
     // the code enrolls over HTTP, once
-    let o = s.w.req("POST", "/api/v1/enroll/options", None, Some(&format!(r#"{{"code":"{}"}}"#, code.expose()))).await;
+    let o =
+        s.w.req(
+            "POST",
+            "/api/v1/enroll/options",
+            None,
+            Some(&format!(r#"{{"code":"{}"}}"#, code.expose())),
+        )
+        .await;
     assert_eq!(o.status, 200);
     let cookie = s.w.login().await;
-    let Response::PasskeyList { items } = s.call(Request::PasskeyList {}).await else { panic!() };
+    let Response::PasskeyList { items } = s.call(Request::PasskeyList {}).await else {
+        panic!()
+    };
     assert_eq!(items.len(), 1);
     assert!(!items[0].revoked);
     // revoking the credential ends its session and is on the chain
-    let r = s.call(Request::PasskeyRevoke { credential_id: "cred-1".into() }).await;
+    let r = s
+        .call(Request::PasskeyRevoke {
+            credential_id: "cred-1".into(),
+        })
+        .await;
     assert_eq!(r, Response::Ok {});
-    assert_eq!(s.w.req("GET", "/api/v1/status", Some(&cookie), None).await.status, 401);
+    assert_eq!(
+        s.w.req("GET", "/api/v1/status", Some(&cookie), None)
+            .await
+            .status,
+        401
+    );
     assert_eq!(s.w.h.count("PASSKEY_REVOKED"), 1);
-    assert!(matches!(s.call(Request::PasskeyRevoke { credential_id: "nope".into() }).await, Response::Refused { .. }));
+    assert!(matches!(
+        s.call(Request::PasskeyRevoke {
+            credential_id: "nope".into()
+        })
+        .await,
+        Response::Refused { .. }
+    ));
     // SessionsRevoke
-    s.w.app.auth.add_cred(pbl_gateway::authn::StoredCred { id: "cred-2".into(), json: "{}".into() });
+    s.w.app.auth.add_cred(pbl_gateway::authn::StoredCred {
+        id: "cred-2".into(),
+        json: "{}".into(),
+    });
     let t = s.w.app.auth.start_session("cred-2", s.w.h.clock_ms(), 7);
     s.w.h.advance(10);
     assert_eq!(s.call(Request::SessionsRevoke {}).await, Response::Ok {});
-    assert_eq!(s.w.req("GET", "/api/v1/status", Some(&t), None).await.status, 401);
+    assert_eq!(
+        s.w.req("GET", "/api/v1/status", Some(&t), None)
+            .await
+            .status,
+        401
+    );
     assert_eq!(s.w.h.count("SESSIONS_REVOKED"), 1);
 }
 
@@ -174,12 +250,23 @@ async fn redacted_answers_carry_codes_counts_and_times_only() {
     let mut sc = pbl_toss_fake::scenarios::f26_scenario(pbl_toss_fake::scenarios::F26Variant::Both);
     sc.clock = pbl_toss_fake::Clock::Fixed(T0);
     let mut sc2 = fixed();
-    sc2.orders = sc.orders.iter().map(|o| { let mut o = o.clone(); o.ordered_at_ms = T0 - 1_000; o }).collect();
+    sc2.orders = sc
+        .orders
+        .iter()
+        .map(|o| {
+            let mut o = o.clone();
+            o.ordered_at_ms = T0 - 1_000;
+            o
+        })
+        .collect();
     let s = start_admin(sc2).await;
     s.w.h.past_first_reconcile_grace();
     s.w.h.check(CheckKind::Regular).await;
     let mut text = String::new();
-    for req in [Request::Status { redacted: true }, Request::ShadowReport { redacted: true }] {
+    for req in [
+        Request::Status { redacted: true },
+        Request::ShadowReport { redacted: true },
+    ] {
         text.push_str(&serde_json::to_string(&s.call(req).await).unwrap());
     }
     let mut markers = s.w.h.ctl.canaries();
@@ -188,7 +275,9 @@ async fn redacted_answers_carry_codes_counts_and_times_only() {
         assert!(!text.contains(m.as_str()), "marker in a redacted answer");
     }
     // the ack listing is for the owner's terminal and does show ids
-    let Response::AckList { items } = s.call(Request::AckList {}).await else { panic!() };
+    let Response::AckList { items } = s.call(Request::AckList {}).await else {
+        panic!()
+    };
     assert!(!items.is_empty());
 }
 
@@ -196,11 +285,21 @@ async fn redacted_answers_carry_codes_counts_and_times_only() {
 async fn the_shape_check_counts_what_differs_from_the_contract() {
     let s = start_admin(fixed()).await;
     s.w.h.gw.propose_target(target_3()).unwrap();
-    assert_eq!(s.call(Request::TossShapeCheck {}).await, Response::Verified { diffs: 0 });
+    assert_eq!(
+        s.call(Request::TossShapeCheck {}).await,
+        Response::Verified { diffs: 0 }
+    );
     s.w.h.ctl.set_toggles(|t| t.a17_date_header = false);
-    s.w.h.ctl.set_toggles(|t| t.a13_timestamp = TimestampMode::Null);
-    let Response::Verified { diffs } = s.call(Request::TossShapeCheck {}).await else { panic!() };
-    assert!(diffs >= 2, "no Date header (A17) and a quote without time (A13): {diffs}");
+    s.w.h
+        .ctl
+        .set_toggles(|t| t.a13_timestamp = TimestampMode::Null);
+    let Response::Verified { diffs } = s.call(Request::TossShapeCheck {}).await else {
+        panic!()
+    };
+    assert!(
+        diffs >= 2,
+        "no Date header (A17) and a quote without time (A13): {diffs}"
+    );
     assert_eq!(s.w.h.ctl.post_order_count(), 0);
 }
 
@@ -216,7 +315,10 @@ async fn replay_reproduces_every_recorded_plan_hash_and_catches_a_wrong_one() {
         s.w.h.check(CheckKind::Regular).await;
         s.w.h.advance(30 * 60_000 - 1_000);
     }
-    assert_eq!(s.call(Request::ShadowVerify {}).await, Response::Verified { diffs: 0 });
+    assert_eq!(
+        s.call(Request::ShadowVerify {}).await,
+        Response::Verified { diffs: 0 }
+    );
     // a check that records a hash the planner does not reproduce is a difference
     {
         let mut core = s.w.h.gw.core.lock().unwrap();
@@ -231,7 +333,10 @@ async fn replay_reproduces_every_recorded_plan_hash_and_catches_a_wrong_one() {
         )
         .unwrap();
     }
-    assert_eq!(s.call(Request::ShadowVerify {}).await, Response::Verified { diffs: 1 });
+    assert_eq!(
+        s.call(Request::ShadowVerify {}).await,
+        Response::Verified { diffs: 1 }
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -242,7 +347,9 @@ async fn the_shadow_report_counts_days_errors_and_blocks() {
     let s = start_admin(sc).await;
     s.w.h.gw.propose_target(target_3()).unwrap();
     // before the first reconcile the period has not started
-    let Response::ShadowReport(r0) = s.call(Request::ShadowReport { redacted: true }).await else { panic!() };
+    let Response::ShadowReport(r0) = s.call(Request::ShadowReport { redacted: true }).await else {
+        panic!()
+    };
     assert_eq!(r0.checks_expected, 0);
     s.w.h.past_first_reconcile_grace();
     s.w.h.check(CheckKind::Regular).await; // Wednesday: the first reconcile, a plan
@@ -252,7 +359,9 @@ async fn the_shadow_report_counts_days_errors_and_blocks() {
     s.w.h.advance(day); // Friday: no check at all
     s.w.h.advance(3 * day); // Monday
     s.w.h.check(CheckKind::Regular).await;
-    let Response::ShadowReport(r) = s.call(Request::ShadowReport { redacted: true }).await else { panic!() };
+    let Response::ShadowReport(r) = s.call(Request::ShadowReport { redacted: true }).await else {
+        panic!()
+    };
     assert_eq!(r.checks_expected, 4, "{r:?}");
     assert_eq!(r.checks_done, 3);
     assert_eq!(r.errors, 1, "the missed Friday");
@@ -261,11 +370,15 @@ async fn the_shadow_report_counts_days_errors_and_blocks() {
     assert!(r.since.0 >= T0);
     // a halt other than the owner's inside the period is an error (D5); the owner's own is not
     s.call(Request::Halt {}).await;
-    let Response::ShadowReport(r2) = s.call(Request::ShadowReport { redacted: true }).await else { panic!() };
+    let Response::ShadowReport(r2) = s.call(Request::ShadowReport { redacted: true }).await else {
+        panic!()
+    };
     assert_eq!(r2.errors, 1);
     s.w.h.ctl.add_fault(pbl_toss_fake::Fault::ip_not_allowed());
     s.w.h.advance(30 * 60_000);
     s.w.h.check(CheckKind::Probe).await;
-    let Response::ShadowReport(r3) = s.call(Request::ShadowReport { redacted: true }).await else { panic!() };
+    let Response::ShadowReport(r3) = s.call(Request::ShadowReport { redacted: true }).await else {
+        panic!()
+    };
     assert_eq!(r3.errors, 2, "{r3:?}");
 }

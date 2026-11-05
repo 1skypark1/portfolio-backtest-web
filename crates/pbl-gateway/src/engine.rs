@@ -21,7 +21,7 @@ use pbl_account::event::{
 use pbl_account::halt::mismatch_halt;
 use pbl_account::ids;
 use pbl_account::money::Decimal;
-use pbl_account::order::{ListKind, Origin, observed_state};
+use pbl_account::order::{Origin, observed_state};
 use pbl_account::plan::{
     GateContext, Outcome, Plan, PlanError, PlanInput, Reason, check_invariants, make_plan,
 };
@@ -31,10 +31,9 @@ use pbl_account::reconcile::{
     first_reconcile, first_reconcile_due, plan_fully_matched, reconcile,
 };
 use pbl_account::snapshot::{Side, Snapshot};
-use pbl_account::target::Target;
 use pbl_account::time::{Millis, TradingDate};
 use pbl_notify::Kind as Notify;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, RwLock};
 
 /// What the owner's `--confirm-single-issuer` unlocks: one new token (H5).
@@ -54,7 +53,9 @@ impl TokenControl for TossTokenControl {
     }
 
     fn authenticate(&self) -> Result<(), ReadFail> {
-        self.0.authenticate().map_err(|e| crate::broker::classify(&e))
+        self.0
+            .authenticate()
+            .map_err(|e| crate::broker::classify(&e))
     }
 }
 
@@ -123,14 +124,22 @@ impl Gateway {
         *self.token.lock().unwrap() = token;
     }
 
-    pub fn window_inputs(&self, core: &Core, now: Millis) -> (Option<TradingDate>, Option<TradingDate>, TradingDate) {
+    pub fn window_inputs(
+        &self,
+        core: &Core,
+        now: Millis,
+    ) -> (Option<TradingDate>, Option<TradingDate>, TradingDate) {
         let creation = core
             .view
             .genesis
             .as_ref()
             .map(|g| g.creation_trading_date)
             .unwrap_or_else(|| nytime::ny_date(now));
-        let last = core.view.last_reconcile.as_ref().map(|r| nytime::ny_date(r.at));
+        let last = core
+            .view
+            .last_reconcile
+            .as_ref()
+            .map(|r| nytime::ny_date(r.at));
         let open_day = core
             .view
             .orders
@@ -166,12 +175,25 @@ impl Gateway {
 
     pub fn config(&self) -> Config {
         let core = self.core.lock().unwrap();
-        core.view.config.clone().unwrap_or_else(|| self.settings.plan_config())
+        core.view
+            .config
+            .clone()
+            .unwrap_or_else(|| self.settings.plan_config())
     }
 
     /// Queues a notification if N4 allows it, after recording the `NOTIFY_SENT` (the record comes first).
-    pub(crate) fn queue_notify(&self, core: &mut Core, out: &mut Vec<Notify>, kind: Notify, now: Millis) {
-        let last = core.view.notify_sent.get(kind.key()).map(|m| m.0.div_euclid(1000));
+    pub(crate) fn queue_notify(
+        &self,
+        core: &mut Core,
+        out: &mut Vec<Notify>,
+        kind: Notify,
+        now: Millis,
+    ) {
+        let last = core
+            .view
+            .notify_sent
+            .get(kind.key())
+            .map(|m| m.0.div_euclid(1000));
         if pbl_notify::may_send(last, now.0.div_euclid(1000)) {
             let ev = Event::NotifySent(NotifySent {
                 k: kind.key().to_string(),
@@ -200,7 +222,11 @@ impl Gateway {
     ) {
         crate::logline(&format!(
             "HALT {}",
-            codes.iter().map(|c| c.as_str()).collect::<Vec<_>>().join(",")
+            codes
+                .iter()
+                .map(|c| c.as_str())
+                .collect::<Vec<_>>()
+                .join(",")
         ));
         let ev = Event::Halt(Halt {
             codes,
@@ -254,7 +280,11 @@ impl Gateway {
                 .as_ref()
                 .map(|g| g.creation_trading_date)
                 .unwrap_or_else(|| nytime::ny_date(now));
-            let last = core.view.last_reconcile.as_ref().map(|r| nytime::ny_date(r.at));
+            let last = core
+                .view
+                .last_reconcile
+                .as_ref()
+                .map(|r| nytime::ny_date(r.at));
             let open_day = core
                 .view
                 .orders
@@ -282,7 +312,10 @@ impl Gateway {
             };
         };
 
-        let sched_note = |date: Option<TradingDate>, open: Option<Millis>, close: Option<Millis>, known: bool| {
+        let sched_note = |date: Option<TradingDate>,
+                          open: Option<Millis>,
+                          close: Option<Millis>,
+                          known: bool| {
             let mut s = self.sched.lock().unwrap();
             if known && let Some(d) = date {
                 s.learn(d, open, close);
@@ -396,7 +429,9 @@ impl Gateway {
         {
             let _ = core.commit(
                 now,
-                &Event::TargetEffective(TargetRef { target_hash: p.hash }),
+                &Event::TargetEffective(TargetRef {
+                    target_hash: p.hash,
+                }),
             );
         }
 
@@ -531,11 +566,15 @@ impl Gateway {
             snapshot_hash: hash.to_string(),
         });
 
-        let by_id: BTreeMap<&str, &BrokerOrder> =
-            lists.orders.iter().map(|b| (b.order_id.as_str(), b)).collect();
+        let by_id: BTreeMap<&str, &BrokerOrder> = lists
+            .orders
+            .iter()
+            .map(|b| (b.order_id.as_str(), b))
+            .collect();
         // legal moves of orders the ledger already holds
         for (id, tracked) in &out.order_check.updates {
-            let (Some(b), Some(rec)) = (by_id.get(id.as_str()), core.view.orders.get(id).cloned()) else {
+            let (Some(b), Some(rec)) = (by_id.get(id.as_str()), core.view.orders.get(id).cloned())
+            else {
                 continue;
             };
             self.commit_fill_if_new(core, &rec, b, &lists.fills, now);
@@ -554,7 +593,8 @@ impl Gateway {
                     let Some(b) = by_id.get(order_id.as_str()) else {
                         continue;
                     };
-                    let state = observed_state(&b.observed()).unwrap_or(pbl_account::order::OrderState::Accepted);
+                    let state = observed_state(&b.observed())
+                        .unwrap_or(pbl_account::order::OrderState::Accepted);
                     let ref_price = core
                         .view
                         .plans
@@ -579,11 +619,13 @@ impl Gateway {
                         }),
                     );
                 }
-                Classified::ManualDifferent { order_id, .. } | Classified::External { order_id } => {
+                Classified::ManualDifferent { order_id, .. }
+                | Classified::External { order_id } => {
                     let Some(b) = by_id.get(order_id.as_str()) else {
                         continue;
                     };
-                    let state = observed_state(&b.observed()).unwrap_or(pbl_account::order::OrderState::Accepted);
+                    let state = observed_state(&b.observed())
+                        .unwrap_or(pbl_account::order::OrderState::Accepted);
                     self.commit_fill(core, b, &lists.fills, None, now);
                     let _ = core.commit(
                         now,
@@ -674,7 +716,11 @@ impl Gateway {
     /// P13 and P11 after the reconcile: a plan whose every leg is matched to a finished order, with an OK reconcile, is done;
     /// a plan past its cutoff expires.
     fn settle_plans(&self, core: &mut Core, now: Millis, reconcile_ok: bool) {
-        let ids: Vec<String> = core.view.proposed_plans().map(|p| p.plan.plan_id.clone()).collect();
+        let ids: Vec<String> = core
+            .view
+            .proposed_plans()
+            .map(|p| p.plan.plan_id.clone())
+            .collect();
         for id in ids {
             let Some(rec) = core.view.plans.get(&id).cloned() else {
                 continue;
@@ -766,7 +812,12 @@ impl Gateway {
             )
         };
 
-        type Chosen = (Reason, Vec<Plan>, Vec<Code>, pbl_account::plan::InvariantContext);
+        type Chosen = (
+            Reason,
+            Vec<Plan>,
+            Vec<Code>,
+            pbl_account::plan::InvariantContext,
+        );
         enum Try {
             Plans(Chosen),
             Blocked(Vec<Code>),
@@ -775,7 +826,11 @@ impl Gateway {
         }
         let classify = |reason: Reason, r: Result<Outcome, PlanError>| -> Try {
             match r {
-                Ok(Outcome::Plans { plans, display, check }) => Try::Plans((reason, plans, display, check)),
+                Ok(Outcome::Plans {
+                    plans,
+                    display,
+                    check,
+                }) => Try::Plans((reason, plans, display, check)),
                 Ok(Outcome::Halted(c)) | Ok(Outcome::Blocked(c)) => Try::Blocked(c),
                 Ok(Outcome::NoAction) => Try::Nothing,
                 Err(e) => Try::Failed(e),
@@ -849,7 +904,9 @@ impl Gateway {
         let breached = breached_set(&target, snap);
         let today = snap.trading_date;
         let announce = match (reason, core.view.skip.as_ref()) {
-            (Reason::Contribution, Some(s)) => !(s.reason == Reason::Contribution && s.trading_date == today),
+            (Reason::Contribution, Some(s)) => {
+                !(s.reason == Reason::Contribution && s.trading_date == today)
+            }
             (_, skip) => should_announce(skip, reason, &breached, today),
         };
         if !announce {
@@ -869,7 +926,10 @@ impl Gateway {
         // an unchanged plan is not proposed again: the earlier one is still valid until its cutoff
         let same_legs = |a: &Plan, b: &Plan| -> bool {
             let key = |p: &Plan| -> Vec<(String, Side, u64)> {
-                p.legs.iter().map(|l| (l.symbol.clone(), l.side, l.qty)).collect()
+                p.legs
+                    .iter()
+                    .map(|l| (l.symbol.clone(), l.side, l.qty))
+                    .collect()
             };
             a.variant == b.variant && key(a) == key(b)
         };
@@ -898,7 +958,10 @@ impl Gateway {
         }
         for p in plans {
             if core
-                .commit(now, &Event::PlanProposed(Box::new(PlanProposed { plan: p.clone() })))
+                .commit(
+                    now,
+                    &Event::PlanProposed(Box::new(PlanProposed { plan: p.clone() })),
+                )
                 .is_ok()
             {
                 report.proposed.push(p.plan_id.clone());
@@ -963,6 +1026,3 @@ fn observed_event(
         leg_no: link.map(|l| l.1),
     })
 }
-
-#[allow(dead_code)]
-fn _unused(_: ListKind, _: BTreeSet<String>, _: Target) {}

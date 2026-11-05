@@ -186,10 +186,9 @@ impl LedgerView {
     }
 
     pub fn reconcile_mark(&self) -> Option<ReconcileMark> {
-        self.last_reconcile.as_ref().map(|r| ReconcileMark {
-            at: r.at,
-            ok: r.ok,
-        })
+        self.last_reconcile
+            .as_ref()
+            .map(|r| ReconcileMark { at: r.at, ok: r.ok })
     }
 
     pub fn effective_target(&self) -> Option<&Target> {
@@ -255,18 +254,28 @@ impl LedgerView {
                 if let Some(t) = self.targets.get(&r.target_hash) {
                     self.target = Some((r.target_hash.clone(), t.clone()));
                 }
-                if self.pending.as_ref().is_some_and(|p| p.hash == r.target_hash) {
+                if self
+                    .pending
+                    .as_ref()
+                    .is_some_and(|p| p.hash == r.target_hash)
+                {
                     self.pending = None;
                 }
             }
             Event::TargetCanceled(r) => {
-                if self.pending.as_ref().is_some_and(|p| p.hash == r.target_hash) {
+                if self
+                    .pending
+                    .as_ref()
+                    .is_some_and(|p| p.hash == r.target_hash)
+                {
                     self.pending = None;
                 }
             }
             Event::Snapshot(s) => {
-                self.day_closed
-                    .insert(s.snapshot.trading_date, s.snapshot.session.close_at.is_none());
+                self.day_closed.insert(
+                    s.snapshot.trading_date,
+                    s.snapshot.session.close_at.is_none(),
+                );
                 if let Some(total) = snapshot_total(&s.snapshot) {
                     self.curve.insert(s.snapshot.trading_date, total);
                 }
@@ -327,10 +336,7 @@ impl LedgerView {
             Event::OrderObserved(o) => {
                 self.order_fills.insert(o.order_id.clone(), o.filled_qty);
                 let prev_ordered = self.orders.get(&o.order_id).and_then(|r| r.ordered_at);
-                let recorded_at = self
-                    .orders
-                    .get(&o.order_id)
-                    .map_or(at, |r| r.recorded_at);
+                let recorded_at = self.orders.get(&o.order_id).map_or(at, |r| r.recorded_at);
                 self.orders.insert(
                     o.order_id.clone(),
                     OrderRec {

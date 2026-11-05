@@ -87,7 +87,10 @@ pub fn date_of_day(days: i64) -> TradingDate {
 /// `(year, month)` of a trading date.
 pub fn year_month(d: TradingDate) -> (i64, i64) {
     let s = d.to_string();
-    (s[0..4].parse().unwrap_or(1970), s[5..7].parse().unwrap_or(1))
+    (
+        s[0..4].parse().unwrap_or(1970),
+        s[5..7].parse().unwrap_or(1),
+    )
 }
 
 /// `YYYY-MM` to a month count on one scale (`year × 12 + month - 1`).
@@ -108,7 +111,9 @@ pub fn parse_rfc3339(s: &str) -> Option<Millis> {
     }
     let num = |a: usize, b: usize| -> Option<i64> {
         let t = s.get(a..b)?;
-        t.bytes().all(|c| c.is_ascii_digit()).then(|| t.parse().ok())?
+        t.bytes()
+            .all(|c| c.is_ascii_digit())
+            .then(|| t.parse().ok())?
     };
     let (y, mo, d) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
     let (h, mi, sec) = (num(11, 13)?, num(14, 16)?, num(17, 19)?);
@@ -164,7 +169,9 @@ pub fn parse_rfc3339(s: &str) -> Option<Millis> {
 
 /// Weekdays (Mon–Fri) strictly between two day numbers, inclusive of `from`, exclusive of `to`.
 pub fn weekdays_between(from: i64, to: i64) -> u32 {
-    (from..to).filter(|d| (1..=5).contains(&weekday(*d))).count() as u32
+    (from..to)
+        .filter(|d| (1..=5).contains(&weekday(*d)))
+        .count() as u32
 }
 
 #[cfg(test)]
@@ -178,30 +185,63 @@ mod tests {
     #[test]
     fn dst_boundaries_2026() {
         // 2026: DST starts Sunday March 8 and ends Sunday November 1.
-        assert_eq!(ny_offset_ms(ms("2026-03-08T06:59:59.000Z").0), -5 * 3_600_000);
-        assert_eq!(ny_offset_ms(ms("2026-03-08T07:00:00.000Z").0), -4 * 3_600_000);
-        assert_eq!(ny_offset_ms(ms("2026-11-01T05:59:59.000Z").0), -4 * 3_600_000);
-        assert_eq!(ny_offset_ms(ms("2026-11-01T06:00:00.000Z").0), -5 * 3_600_000);
+        assert_eq!(
+            ny_offset_ms(ms("2026-03-08T06:59:59.000Z").0),
+            -5 * 3_600_000
+        );
+        assert_eq!(
+            ny_offset_ms(ms("2026-03-08T07:00:00.000Z").0),
+            -4 * 3_600_000
+        );
+        assert_eq!(
+            ny_offset_ms(ms("2026-11-01T05:59:59.000Z").0),
+            -4 * 3_600_000
+        );
+        assert_eq!(
+            ny_offset_ms(ms("2026-11-01T06:00:00.000Z").0),
+            -5 * 3_600_000
+        );
     }
 
     #[test]
     fn ny_date_changes_at_local_midnight() {
-        assert_eq!(ny_date(ms("2026-11-05T03:59:59.000Z")).to_string(), "2026-11-04");
-        assert_eq!(ny_date(ms("2026-11-05T05:00:00.000Z")).to_string(), "2026-11-05");
+        assert_eq!(
+            ny_date(ms("2026-11-05T03:59:59.000Z")).to_string(),
+            "2026-11-04"
+        );
+        assert_eq!(
+            ny_date(ms("2026-11-05T05:00:00.000Z")).to_string(),
+            "2026-11-05"
+        );
         // summer: midnight is 04:00 UTC
-        assert_eq!(ny_date(ms("2026-07-01T03:59:59.000Z")).to_string(), "2026-06-30");
-        assert_eq!(ny_date(ms("2026-07-01T04:00:00.000Z")).to_string(), "2026-07-01");
+        assert_eq!(
+            ny_date(ms("2026-07-01T03:59:59.000Z")).to_string(),
+            "2026-06-30"
+        );
+        assert_eq!(
+            ny_date(ms("2026-07-01T04:00:00.000Z")).to_string(),
+            "2026-07-01"
+        );
     }
 
     #[test]
     fn kst_date_is_nine_hours_ahead() {
-        assert_eq!(kst_date_string(ms("2026-11-05T14:59:59.000Z")), "2026-11-05");
-        assert_eq!(kst_date_string(ms("2026-11-05T15:00:00.000Z")), "2026-11-06");
+        assert_eq!(
+            kst_date_string(ms("2026-11-05T14:59:59.000Z")),
+            "2026-11-05"
+        );
+        assert_eq!(
+            kst_date_string(ms("2026-11-05T15:00:00.000Z")),
+            "2026-11-06"
+        );
     }
 
     #[test]
     fn rfc3339_offsets_and_fractions() {
-        assert_eq!(ms("2026-11-05T23:30:00+09:00"), ms("2026-11-05T14:30:00.000Z"));
+        assert_eq!(
+            ms("2026-11-05T23:30:00+09:00"),
+            ms("2026-11-05T14:30:00.000Z")
+        );
         assert_eq!(ms("2026-11-05T14:30:00.5Z").0 % 1000, 500);
         assert_eq!(ms("2026-11-05T14:30:00.123456Z").0 % 1000, 123);
         assert!(parse_rfc3339("2026-02-30T00:00:00Z").is_none());

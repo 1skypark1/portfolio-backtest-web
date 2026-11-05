@@ -58,7 +58,10 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
 
 /// The script `security -i` reads to store one item. Values are hex, so nothing in them needs quoting; it goes to stdin.
 pub fn add_script(service: &str, account: &str, value: &[u8]) -> String {
-    format!("add-generic-password -U -s {service} -a {account} -w {}\n", hex(value))
+    format!(
+        "add-generic-password -U -s {service} -a {account} -w {}\n",
+        hex(value)
+    )
 }
 
 pub struct MacKeychain {
@@ -75,7 +78,14 @@ impl MacKeychain {
 
     fn find(&self, account: &str) -> Result<Option<Vec<u8>>, KeyError> {
         let out = Command::new("/usr/bin/security")
-            .args(["find-generic-password", "-s", &self.service, "-a", account, "-w"])
+            .args([
+                "find-generic-password",
+                "-s",
+                &self.service,
+                "-a",
+                account,
+                "-w",
+            ])
             .stdin(Stdio::null())
             .output()
             .map_err(|_| KeyError::Unavailable)?;
@@ -106,7 +116,11 @@ impl MacKeychain {
             .write_all(script.as_bytes())
             .map_err(|_| KeyError::Unavailable)?;
         let status = child.wait().map_err(|_| KeyError::Unavailable)?;
-        if status.success() { Ok(()) } else { Err(KeyError::Unavailable) }
+        if status.success() {
+            Ok(())
+        } else {
+            Err(KeyError::Unavailable)
+        }
     }
 }
 
@@ -115,7 +129,8 @@ impl KeyStore for MacKeychain {
         let Some(raw) = self.find("toss-credentials")? else {
             return Ok(None);
         };
-        let v: HashMap<String, String> = serde_json::from_slice(&raw).map_err(|_| KeyError::Malformed)?;
+        let v: HashMap<String, String> =
+            serde_json::from_slice(&raw).map_err(|_| KeyError::Malformed)?;
         match (v.get("id"), v.get("secret")) {
             (Some(i), Some(s)) => Ok(Some((i.clone(), s.clone()))),
             _ => Err(KeyError::Malformed),
@@ -123,7 +138,8 @@ impl KeyStore for MacKeychain {
     }
 
     fn save_toss(&self, id: &str, secret: &str) -> Result<(), KeyError> {
-        let body = serde_json::to_vec(&serde_json::json!({"id": id, "secret": secret})).map_err(|_| KeyError::Malformed)?;
+        let body = serde_json::to_vec(&serde_json::json!({"id": id, "secret": secret}))
+            .map_err(|_| KeyError::Malformed)?;
         self.add("toss-credentials", &body)
     }
 

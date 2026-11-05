@@ -151,7 +151,9 @@ impl SchedState {
         if regular < cutoff {
             // a failed attempt is tried again after a short wait, not a whole interval
             let when = match self.last_attempt {
-                Some(a) if self.last_regular.is_none_or(|l| a > l) && a.0 + RETRY_MS > regular.0 => {
+                Some(a)
+                    if self.last_regular.is_none_or(|l| a > l) && a.0 + RETRY_MS > regular.0 =>
+                {
                     Millis(a.0 + RETRY_MS)
                 }
                 _ => regular,
@@ -210,7 +212,10 @@ mod tests {
             due_reason(&band, &facts("2026-11-10", false, false)),
             Some(Reason::Band)
         );
-        assert_eq!(due_reason(&Rule::None {}, &facts("2026-11-30", true, true)), None);
+        assert_eq!(
+            due_reason(&Rule::None {}, &facts("2026-11-30", true, true)),
+            None
+        );
     }
 
     #[test]
@@ -225,9 +230,15 @@ mod tests {
             due_reason(&monthly, &facts("2026-11-30", false, true)),
             Some(Reason::Calendar)
         );
-        assert_eq!(due_reason(&monthly, &facts("2026-11-27", false, false)), None);
+        assert_eq!(
+            due_reason(&monthly, &facts("2026-11-27", false, false)),
+            None
+        );
         // November is not a quarter end, December is
-        assert_eq!(due_reason(&quarterly, &facts("2026-11-30", false, true)), None);
+        assert_eq!(
+            due_reason(&quarterly, &facts("2026-11-30", false, true)),
+            None
+        );
         assert_eq!(
             due_reason(&quarterly, &facts("2026-12-31", false, true)),
             Some(Reason::Calendar)
@@ -240,7 +251,10 @@ mod tests {
             months: 2,
             start_month: "2026-01".into(),
         };
-        assert_eq!(due_reason(&rule, &facts("2026-03-31", false, true)), Some(Reason::Calendar));
+        assert_eq!(
+            due_reason(&rule, &facts("2026-03-31", false, true)),
+            Some(Reason::Calendar)
+        );
         assert_eq!(due_reason(&rule, &facts("2026-02-27", false, true)), None);
         // before the start month nothing is due
         assert_eq!(due_reason(&rule, &facts("2025-11-28", false, true)), None);
@@ -252,11 +266,20 @@ mod tests {
             band_bp: 500,
             policy: Policy::Full,
         };
-        assert_eq!(due_reason(&rule, &facts("2026-02-02", true, false)), Some(Reason::Band));
+        assert_eq!(
+            due_reason(&rule, &facts("2026-02-02", true, false)),
+            Some(Reason::Band)
+        );
         assert_eq!(due_reason(&rule, &facts("2026-02-03", false, false)), None);
         // restore beats the band check on the same day
-        assert_eq!(due_reason(&rule, &facts("2026-01-02", true, false)), Some(Reason::Calendar));
-        assert_eq!(due_reason(&rule, &facts("2026-07-01", true, false)), Some(Reason::Calendar));
+        assert_eq!(
+            due_reason(&rule, &facts("2026-01-02", true, false)),
+            Some(Reason::Calendar)
+        );
+        assert_eq!(
+            due_reason(&rule, &facts("2026-07-01", true, false)),
+            Some(Reason::Calendar)
+        );
     }
 
     fn timing() -> Timing {
@@ -271,7 +294,11 @@ mod tests {
     fn state() -> SchedState {
         let mut s = SchedState::default();
         // 2026-11-05 (EST): regular session 14:30Z-21:00Z
-        s.learn(d("2026-11-05"), Some(t("2026-11-05T14:30:00.000Z")), Some(t("2026-11-05T21:00:00.000Z")));
+        s.learn(
+            d("2026-11-05"),
+            Some(t("2026-11-05T14:30:00.000Z")),
+            Some(t("2026-11-05T21:00:00.000Z")),
+        );
         s
     }
 
@@ -287,19 +314,34 @@ mod tests {
         let mut s = state();
         let tm = timing();
         let now = t("2026-11-05T14:35:00.000Z");
-        assert_eq!(s.next(now, &tm), (t("2026-11-05T14:40:00.000Z"), CheckKind::Regular));
-        s.record(CheckKind::Regular, t("2026-11-05T14:40:00.000Z"), Some(d("2026-11-05")));
+        assert_eq!(
+            s.next(now, &tm),
+            (t("2026-11-05T14:40:00.000Z"), CheckKind::Regular)
+        );
+        s.record(
+            CheckKind::Regular,
+            t("2026-11-05T14:40:00.000Z"),
+            Some(d("2026-11-05")),
+        );
         assert_eq!(
             s.next(t("2026-11-05T14:41:00.000Z"), &tm),
             (t("2026-11-05T15:10:00.000Z"), CheckKind::Regular)
         );
         // the last regular check before the cutoff (20:00Z), then the post-close look at 21:30Z
-        s.record(CheckKind::Regular, t("2026-11-05T19:40:00.000Z"), Some(d("2026-11-05")));
+        s.record(
+            CheckKind::Regular,
+            t("2026-11-05T19:40:00.000Z"),
+            Some(d("2026-11-05")),
+        );
         assert_eq!(
             s.next(t("2026-11-05T19:41:00.000Z"), &tm),
             (t("2026-11-05T21:30:00.000Z"), CheckKind::PostClose)
         );
-        s.record(CheckKind::PostClose, t("2026-11-05T21:30:00.000Z"), Some(d("2026-11-05")));
+        s.record(
+            CheckKind::PostClose,
+            t("2026-11-05T21:30:00.000Z"),
+            Some(d("2026-11-05")),
+        );
         let (at, kind) = s.next(t("2026-11-05T21:31:00.000Z"), &tm);
         assert_eq!(kind, CheckKind::Probe);
         // next probe: 00:30 New York on the 6th = 05:30Z

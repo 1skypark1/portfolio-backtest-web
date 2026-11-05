@@ -17,11 +17,12 @@ pub mod keys;
 pub mod nytime;
 pub mod ops;
 pub mod push;
+pub mod run;
 pub mod schedule;
 pub mod session;
-pub mod shape;
 pub mod settings;
 pub mod shadow;
+pub mod shape;
 pub mod view;
 
 /// One log line: a code or an event number, never account data (section 8.2).

@@ -78,7 +78,8 @@ impl Settings {
     }
 
     pub fn load(dir: &Path) -> Result<Settings, Code> {
-        let text = std::fs::read_to_string(dir.join("settings.json")).map_err(|_| Code::ConfigInvalid)?;
+        let text =
+            std::fs::read_to_string(dir.join("settings.json")).map_err(|_| Code::ConfigInvalid)?;
         let s: Settings = serde_json::from_str(&text).map_err(|_| Code::ConfigInvalid)?;
         s.validate()?;
         Ok(s)
@@ -139,7 +140,10 @@ mod tests {
     use super::*;
 
     fn base() -> Settings {
-        serde_json::from_str(r#"{"origin":"https://pbl.example.ts.net","rpId":"pbl.example.ts.net"}"#).unwrap()
+        serde_json::from_str(
+            r#"{"origin":"https://pbl.example.ts.net","rpId":"pbl.example.ts.net"}"#,
+        )
+        .unwrap()
     }
 
     #[test]
@@ -153,7 +157,13 @@ mod tests {
 
     #[test]
     fn a_bind_address_off_loopback_is_refused() {
-        for bind in ["0.0.0.0:8787", "192.168.0.5:8787", "[::]:8787", "100.64.0.1:80", "nonsense"] {
+        for bind in [
+            "0.0.0.0:8787",
+            "192.168.0.5:8787",
+            "[::]:8787",
+            "100.64.0.1:80",
+            "nonsense",
+        ] {
             let mut s = base();
             s.bind = bind.into();
             assert_eq!(s.validate(), Err(Code::ConfigInvalid), "{bind}");
@@ -165,14 +175,17 @@ mod tests {
 
     #[test]
     fn unknown_keys_and_bad_plan_values_are_refused() {
-        assert!(serde_json::from_str::<Settings>(
-            r#"{"origin":"https://a.b","rpId":"a.b","bnd":"0.0.0.0:1"}"#
-        )
-        .is_err());
+        assert!(
+            serde_json::from_str::<Settings>(
+                r#"{"origin":"https://a.b","rpId":"a.b","bnd":"0.0.0.0:1"}"#
+            )
+            .is_err()
+        );
         let mut s = base();
-        let mut plan = Config::default();
-        plan.slip_bp = 5000;
-        s.plan = Some(plan);
+        s.plan = Some(Config {
+            slip_bp: 5000,
+            ..Config::default()
+        });
         assert_eq!(s.validate(), Err(Code::ConfigInvalid));
     }
 
@@ -205,7 +218,10 @@ mod tests {
     pub(crate) fn tempdir(tag: &str) -> PathBuf {
         let mut b = [0u8; 8];
         getrandom::fill(&mut b).unwrap();
-        let p = std::env::temp_dir().join(format!("pbl-gw-{tag}-{}", b.iter().map(|x| format!("{x:02x}")).collect::<String>()));
+        let p = std::env::temp_dir().join(format!(
+            "pbl-gw-{tag}-{}",
+            b.iter().map(|x| format!("{x:02x}")).collect::<String>()
+        ));
         std::fs::create_dir_all(&p).unwrap();
         p.canonicalize().unwrap()
     }

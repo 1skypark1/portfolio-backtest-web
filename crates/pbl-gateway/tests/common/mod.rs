@@ -98,8 +98,10 @@ pub async fn start_with(scenario: Scenario, now_ms: i64, settings_text: &str) ->
     let push = Arc::new(RecordingPush::default());
     let gw = Arc::new(Gateway::new(core, settings, clock.clone(), push.clone()));
     gw.sync_config();
-    let cfg = pbl_toss::Config::new(&server.base_url(), HostPolicy::loopback_http_for_tests()).unwrap();
-    let creds = ClientCredentials::new(Secret::new(FAKE_CLIENT_ID), Secret::new(FAKE_CLIENT_SECRET));
+    let cfg =
+        pbl_toss::Config::new(&server.base_url(), HostPolicy::loopback_http_for_tests()).unwrap();
+    let creds =
+        ClientCredentials::new(Secret::new(FAKE_CLIENT_ID), Secret::new(FAKE_CLIENT_SECRET));
     let lock = TokenLock::acquire(&dir.join("token.lock")).unwrap();
     let client = Arc::new(TossClient::new(cfg, creds, lock, Arc::new(SystemClock::new())).unwrap());
     let api: Arc<dyn pbl_toss::ReadApi + Send + Sync> = client.clone();
@@ -138,7 +140,10 @@ impl Harness {
     }
 
     pub fn kinds(&self) -> Vec<String> {
-        self.events().iter().map(|(_, _, e)| e.kind().to_string()).collect()
+        self.events()
+            .iter()
+            .map(|(_, _, e)| e.kind().to_string())
+            .collect()
     }
 
     pub fn halt_codes(&self) -> Vec<Code> {
@@ -146,7 +151,10 @@ impl Harness {
     }
 
     pub fn count(&self, kind: &str) -> usize {
-        self.events().iter().filter(|(_, _, e)| e.kind() == kind).count()
+        self.events()
+            .iter()
+            .filter(|(_, _, e)| e.kind() == kind)
+            .count()
     }
 
     /// Past `listGraceSec` since the ledger was created, so the first reconcile may run (L8).
@@ -154,7 +162,6 @@ impl Harness {
         self.advance(121_000);
     }
 }
-
 
 // ---------------------------------------------------------------------------------------------------------------
 // HTTP side: the real router on a loopback port, reached with a raw HTTP/1.1 client
@@ -224,12 +231,23 @@ pub async fn start_web_with(scenario: Scenario, owner_login: Option<&str>) -> We
     tokio::spawn(async move {
         axum::serve(listener, router).await.unwrap();
     });
-    Web { h, app, addr, app_dir }
+    Web {
+        h,
+        app,
+        addr,
+        app_dir,
+    }
 }
 
 impl Web {
     /// A request with the right Host, Origin and marker unless `raw_headers` says otherwise.
-    pub async fn req(&self, method: &str, path: &str, cookie: Option<&str>, body: Option<&str>) -> Resp {
+    pub async fn req(
+        &self,
+        method: &str,
+        path: &str,
+        cookie: Option<&str>,
+        body: Option<&str>,
+    ) -> Resp {
         let mut headers = vec![("host", HOST.to_string())];
         if method != "GET" {
             headers.push(("origin", ORIGIN.to_string()));
@@ -241,10 +259,19 @@ impl Web {
         self.raw(method, path, &headers, body).await
     }
 
-    pub async fn raw(&self, method: &str, path: &str, headers: &[(&str, String)], body: Option<&str>) -> Resp {
+    pub async fn raw(
+        &self,
+        method: &str,
+        path: &str,
+        headers: &[(&str, String)],
+        body: Option<&str>,
+    ) -> Resp {
         let body = body.unwrap_or("");
         let mut s = TcpStream::connect(self.addr).await.unwrap();
-        let mut req = format!("{method} {path} HTTP/1.1\r\nconnection: close\r\ncontent-length: {}\r\n", body.len());
+        let mut req = format!(
+            "{method} {path} HTTP/1.1\r\nconnection: close\r\ncontent-length: {}\r\n",
+            body.len()
+        );
         if !body.is_empty() {
             req.push_str("content-type: application/json\r\n");
         }
@@ -256,27 +283,57 @@ impl Web {
         s.write_all(req.as_bytes()).await.unwrap();
         let mut raw = Vec::new();
         s.read_to_end(&mut raw).await.unwrap();
-        let split = raw.windows(4).position(|w| w == b"\r\n\r\n").expect("response head");
+        let split = raw
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .expect("response head");
         let head = String::from_utf8_lossy(&raw[..split]).to_string();
         let mut lines = head.split("\r\n");
-        let status: u16 = lines.next().unwrap().split(' ').nth(1).unwrap().parse().unwrap();
+        let status: u16 = lines
+            .next()
+            .unwrap()
+            .split(' ')
+            .nth(1)
+            .unwrap()
+            .parse()
+            .unwrap();
         let headers: Vec<(String, String)> = lines
-            .filter_map(|l| l.split_once(": ").map(|(k, v)| (k.to_string(), v.to_string())))
+            .filter_map(|l| {
+                l.split_once(": ")
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+            })
             .collect();
         let mut body = raw[split + 4..].to_vec();
-        if headers.iter().any(|(k, v)| k.eq_ignore_ascii_case("transfer-encoding") && v.contains("chunked")) {
+        if headers
+            .iter()
+            .any(|(k, v)| k.eq_ignore_ascii_case("transfer-encoding") && v.contains("chunked"))
+        {
             body = dechunk(&body);
         }
-        Resp { status, headers, body }
+        Resp {
+            status,
+            headers,
+            body,
+        }
     }
 
     /// Enrolls one fake credential and logs in; returns the session cookie value.
     pub async fn login(&self) -> String {
         if self.app.auth.active_creds().is_empty() {
             let (code, _) = self.app.auth.issue_enroll_code(self.h.clock_ms());
-            let o = self.req("POST", "/api/v1/enroll/options", None, Some(&format!("{{\"code\":\"{code}\"}}"))).await;
+            let o = self
+                .req(
+                    "POST",
+                    "/api/v1/enroll/options",
+                    None,
+                    Some(&format!("{{\"code\":\"{code}\"}}")),
+                )
+                .await;
             assert_eq!(o.status, 200, "{}", o.text());
-            let ch = o.json()["publicKey"]["challenge"].as_str().unwrap().to_string();
+            let ch = o.json()["publicKey"]["challenge"]
+                .as_str()
+                .unwrap()
+                .to_string();
             let v = self
                 .req("POST", "/api/v1/enroll/verify", None, Some(&format!("{{\"code\":\"{code}\",\"credential\":{{\"id\":\"cred-1\",\"challenge\":\"{ch}\"}}}}")))
                 .await;
@@ -288,22 +345,42 @@ impl Web {
     pub async fn login_with(&self, id: &str, uv: bool) -> Option<String> {
         let o = self.req("POST", "/api/v1/auth/options", None, None).await;
         assert_eq!(o.status, 200, "{}", o.text());
-        let ch = o.json()["publicKey"]["challenge"].as_str().unwrap().to_string();
-        let body = format!("{{\"credential\":{{\"id\":\"{id}\",\"uv\":{uv},\"challenge\":\"{ch}\"}}}}");
-        let v = self.req("POST", "/api/v1/auth/verify", None, Some(&body)).await;
+        let ch = o.json()["publicKey"]["challenge"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let body =
+            format!("{{\"credential\":{{\"id\":\"{id}\",\"uv\":{uv},\"challenge\":\"{ch}\"}}}}");
+        let v = self
+            .req("POST", "/api/v1/auth/verify", None, Some(&body))
+            .await;
         if v.status != 204 {
             return None;
         }
         let c = v.header("set-cookie").expect("cookie");
-        Some(c.strip_prefix("__Host-pbl=").unwrap().split(';').next().unwrap().to_string())
+        Some(
+            c.strip_prefix("__Host-pbl=")
+                .unwrap()
+                .split(';')
+                .next()
+                .unwrap()
+                .to_string(),
+        )
     }
 
     /// A fresh passkey signature on the session (T3).
     pub async fn step_up(&self, cookie: &str) {
         let o = self.req("POST", "/api/v1/auth/options", None, None).await;
-        let ch = o.json()["publicKey"]["challenge"].as_str().unwrap().to_string();
-        let body = format!("{{\"purpose\":\"target\",\"credential\":{{\"id\":\"cred-1\",\"uv\":true,\"challenge\":\"{ch}\"}}}}");
-        let v = self.req("POST", "/api/v1/auth/verify", Some(cookie), Some(&body)).await;
+        let ch = o.json()["publicKey"]["challenge"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let body = format!(
+            "{{\"purpose\":\"target\",\"credential\":{{\"id\":\"cred-1\",\"uv\":true,\"challenge\":\"{ch}\"}}}}"
+        );
+        let v = self
+            .req("POST", "/api/v1/auth/verify", Some(cookie), Some(&body))
+            .await;
         assert_eq!(v.status, 204, "{}", v.text());
     }
 }
@@ -319,8 +396,11 @@ fn dechunk(b: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < b.len() {
-        let Some(nl) = b[i..].windows(2).position(|w| w == b"\r\n") else { break };
-        let size = usize::from_str_radix(std::str::from_utf8(&b[i..i + nl]).unwrap().trim(), 16).unwrap_or(0);
+        let Some(nl) = b[i..].windows(2).position(|w| w == b"\r\n") else {
+            break;
+        };
+        let size = usize::from_str_radix(std::str::from_utf8(&b[i..i + nl]).unwrap().trim(), 16)
+            .unwrap_or(0);
         i += nl + 2;
         if size == 0 {
             break;

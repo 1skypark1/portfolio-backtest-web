@@ -1,0 +1,146 @@
+//! Starting the service (section 8.2): every refusal, and a clean start that opens nothing but loopback.
+//! No test here gives the service broker keys: with keys it would call the real broker host.
+
+mod common;
+
+use common::*;
+use pbl_account::code::Code;
+use pbl_gateway::clock::ManualGwClock;
+use pbl_gateway::keys::MemoryKeyStore;
+use pbl_gateway::run::{self, Options};
+use std::path::Path;
+use std::sync::Arc;
+
+fn opts(dir: &Path) -> Options {
+    Options {
+        dir: dir.to_path_buf(),
+        keys: Arc::new(MemoryKeyStore::default()),
+        clock: Arc::new(ManualGwClock::new(T0)),
+    }
+}
+
+fn write_settings(dir: &Path, bind: &str) {
+    std::fs::write(
+        dir.join("settings.json"),
+        format!(r#"{{"origin":"https://pbl.example.ts.net","rpId":"pbl.example.ts.net","bind":"{bind}"}}"#),
+    )
+    .unwrap();
+}
+
+fn ready(tag: &str) -> std::path::PathBuf {
+    let dir = tempdir(tag);
+    write_settings(&dir, "127.0.0.1:0");
+    create_ledger(&dir, T0);
+    dir
+}
+
+async fn refused(o: Options) -> Code {
+    match run::start(o).await {
+        Ok(r) => {
+            r.stop();
+            panic!("the service started");
+        }
+        Err(c) => c,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_missing_ledger_is_never_created() {
+    let dir = tempdir("noledger");
+    write_settings(&dir, "127.0.0.1:0");
+    assert_eq!(refused(opts(&dir)).await, Code::LedgerMissing);
+    assert!(
+        !dir.join("ledger.db").exists(),
+        "L8: the gateway does not create a ledger"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bad_settings_file_or_a_non_loopback_bind_refuses_to_start() {
+    let dir = ready("badbind");
+    for bind in ["0.0.0.0:8787", "192.168.1.9:8787", "[::]:8787"] {
+        write_settings(&dir, bind);
+        assert_eq!(refused(opts(&dir)).await, Code::ConfigInvalid, "{bind}");
+    }
+    std::fs::write(dir.join("settings.json"), "{ not json").unwrap();
+    assert_eq!(refused(opts(&dir)).await, Code::ConfigInvalid);
+    std::fs::remove_file(dir.join("settings.json")).unwrap();
+    assert_eq!(refused(opts(&dir)).await, Code::ConfigInvalid);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_open_to_others_or_inside_a_work_tree_refuses_to_start() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = ready("perm");
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(refused(opts(&dir)).await, Code::ConfigInvalid);
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o770)).unwrap();
+    assert_eq!(refused(opts(&dir)).await, Code::ConfigInvalid);
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+    let repo = tempdir("worktree");
+    std::fs::create_dir(repo.join(".git")).unwrap();
+    let inner = repo.join("pbl");
+    std::fs::create_dir(&inner).unwrap();
+    std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o700)).unwrap();
+    write_settings(&inner, "127.0.0.1:0");
+    create_ledger(&inner, T0);
+    assert_eq!(refused(opts(&inner)).await, Code::ConfigInvalid);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn f3_a_second_gateway_cannot_take_the_token_lock() {
+    let dir = ready("lock");
+    let first = run::start(opts(&dir)).await.expect("first start");
+    // the same folder, the same machine: the lock is held
+    assert_eq!(refused(opts(&dir)).await, Code::TokenLockHeld);
+    first.stop();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ledger_that_fails_its_anchor_does_not_start() {
+    let dir = ready("anchor");
+    std::fs::write(dir.join("ledger.anchor"), "pbl-ledger-anchor v1\n999 00\n").unwrap();
+    let c = refused(opts(&dir)).await;
+    assert!(
+        matches!(c, Code::LedgerAnchorMismatch | Code::LedgerChainBroken),
+        "{c:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clean_start_listens_on_loopback_and_serves_the_socket() {
+    let dir = ready("clean");
+    let running = run::start(opts(&dir)).await.expect("start");
+    assert!(running.http_addr.ip().is_loopback());
+    // the API wants a session; without keys no broker call is made and the first beat defers
+    let mut s = tokio::net::TcpStream::connect(running.http_addr)
+        .await
+        .unwrap();
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    s.write_all(
+        b"GET /api/v1/status HTTP/1.1\r\nhost: pbl.example.ts.net\r\nconnection: close\r\n\r\n",
+    )
+    .await
+    .unwrap();
+    let mut out = String::new();
+    s.read_to_string(&mut out).await.unwrap();
+    assert!(out.starts_with("HTTP/1.1 401"), "{out}");
+    let r = pbl_gateway::admin::call(
+        &dir,
+        &pbl_account::admin::Request::Status { redacted: true },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(r, pbl_account::admin::Response::Status(_)));
+    // the start-up probe without keys is a deferral, not a halt, and nothing was sent to a broker
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!running.gw.core.lock().unwrap().is_halted());
+    // the configured plan settings are on the chain before any plan uses them (P1)
+    assert_eq!(
+        running.gw.core.lock().unwrap().view.config,
+        Some(pbl_account::config::Config::default())
+    );
+    running.stop();
+}

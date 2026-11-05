@@ -8,7 +8,7 @@ use crate::engine::Gateway;
 use crate::http::App;
 use crate::shadow;
 use pbl_account::admin::{
-    AckItem, PasskeyItem, Request, Response, Secret, StatusRedacted, decode, encode, MAX_FRAME,
+    AckItem, MAX_FRAME, PasskeyItem, Request, Response, Secret, StatusRedacted, decode, encode,
 };
 use pbl_account::code::Code;
 use pbl_account::event::{CredentialRef, Event, HaltBy, SessionsRevoked};
@@ -62,7 +62,10 @@ pub fn status(gw: &Gateway) -> StatusRedacted {
         reconcile_ok: v.last_reconcile.as_ref().map(|r| r.ok),
         last_snapshot_at: v.last_snapshot.as_ref().map(|(_, _, at)| *at),
         pending_acks: v.halt.pending_acks().len() as u32,
-        live_orders: v.last_snapshot.as_ref().map_or(0, |(_, s, _)| s.open_orders.len() as u32),
+        live_orders: v
+            .last_snapshot
+            .as_ref()
+            .map_or(0, |(_, s, _)| s.open_orders.len() as u32),
     }
 }
 
@@ -184,7 +187,9 @@ impl Admin {
                 for n in &report.notes {
                     crate::logline(&format!("SHAPE {n}"));
                 }
-                Response::Verified { diffs: report.diffs }
+                Response::Verified {
+                    diffs: report.diffs,
+                }
             }
         }
     }
@@ -210,7 +215,8 @@ pub async fn bind(dir: &Path) -> Result<UnixListener, Code> {
         std::fs::remove_file(&path).map_err(|_| Code::ConfigInvalid)?;
     }
     let l = UnixListener::bind(&path).map_err(|_| Code::ConfigInvalid)?;
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).map_err(|_| Code::ConfigInvalid)?;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+        .map_err(|_| Code::ConfigInvalid)?;
     Ok(l)
 }
 
@@ -223,7 +229,11 @@ async fn serve_one(admin: Arc<Admin>, stream: UnixStream, owner_uid: u32) {
     let (rd, mut wr) = stream.into_split();
     let mut rd = BufReader::new(rd.take((MAX_FRAME + 1) as u64));
     let mut line = Vec::new();
-    let read = tokio::time::timeout(std::time::Duration::from_secs(10), rd.read_until(b'\n', &mut line)).await;
+    let read = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        rd.read_until(b'\n', &mut line),
+    )
+    .await;
     let reply = match read {
         Ok(Ok(n)) if n > 0 => match decode::<Request>(&line) {
             Ok(req) => {
@@ -244,7 +254,9 @@ async fn serve_one(admin: Arc<Admin>, stream: UnixStream, owner_uid: u32) {
 
 /// Accepts connections until the listener is dropped.
 pub async fn serve(admin: Arc<Admin>, listener: UnixListener, dir: PathBuf) {
-    let Some(owner) = folder_owner(&dir) else { return };
+    let Some(owner) = folder_owner(&dir) else {
+        return;
+    };
     loop {
         let Ok((stream, _)) = listener.accept().await else {
             return;

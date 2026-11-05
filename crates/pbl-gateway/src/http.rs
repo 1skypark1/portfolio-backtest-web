@@ -18,7 +18,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use pbl_account::code::Code;
-use pbl_account::event::{CredentialRef, Event, HaltBy, SessionsRevoked};
+use pbl_account::event::{CredentialRef, Event, HaltBy};
 use pbl_account::target::Target;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -70,7 +70,9 @@ fn header_str<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
 async fn guard(State(app): State<Arc<App>>, req: Request, next: Next) -> Response {
     let s = &app.gw.settings;
     let h = req.headers();
-    let host_ok = s.host().is_some_and(|want| header_str(h, "host") == Some(want.as_str()));
+    let host_ok = s
+        .host()
+        .is_some_and(|want| header_str(h, "host") == Some(want.as_str()));
     // W5: a Serve identity naming someone else is refused. The header can be forged locally, so its absence changes nothing
     // and its presence never grants anything.
     let owner_ok = match (&s.owner_login, header_str(h, "tailscale-user-login")) {
@@ -92,9 +94,15 @@ async fn guard(State(app): State<Arc<App>>, req: Request, next: Next) -> Respons
     };
     let hd = resp.headers_mut();
     hd.insert("content-security-policy", HeaderValue::from_static(CSP));
-    hd.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    hd.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
     hd.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
-    hd.insert("cross-origin-opener-policy", HeaderValue::from_static("same-origin"));
+    hd.insert(
+        "cross-origin-opener-policy",
+        HeaderValue::from_static("same-origin"),
+    );
     hd.insert("x-frame-options", HeaderValue::from_static("DENY"));
     if is_api {
         hd.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -116,7 +124,14 @@ struct Session {
 
 fn require_session(app: &App, h: &HeaderMap) -> Result<Session, ApiErr> {
     let now = app.gw.clock.now().0;
-    let revoked = app.gw.core.lock().unwrap().view.sessions_revoked_at.map(|m| m.0);
+    let revoked = app
+        .gw
+        .core
+        .lock()
+        .unwrap()
+        .view
+        .sessions_revoked_at
+        .map(|m| m.0);
     let token = cookie_token(h).ok_or_else(|| err(Code::SessionRequired))?;
     let hash = app
         .auth
@@ -219,7 +234,10 @@ async fn post_skip(
         Ok(()) => Ok(no_content()),
         Err(r) if r.reason == "unknown_plan" => Err(ApiErr(StatusCode::NOT_FOUND, "unknown_plan")),
         Err(r) if r.reason == "plan_not_open" => Err(ApiErr(StatusCode::CONFLICT, "plan_not_open")),
-        Err(_) => Err(ApiErr(StatusCode::INTERNAL_SERVER_ERROR, "LEDGER_WRITE_FAILED")),
+        Err(_) => Err(ApiErr(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "LEDGER_WRITE_FAILED",
+        )),
     }
 }
 
@@ -239,9 +257,14 @@ async fn post_target(
     }
     match app.gw.propose_target(target) {
         Ok(at) => Ok(json_ok(json!({"effectiveAt": at.to_string()}))),
-        Err(r) if r.reason == "target_unchanged" => Err(ApiErr(StatusCode::CONFLICT, "target_unchanged")),
+        Err(r) if r.reason == "target_unchanged" => {
+            Err(ApiErr(StatusCode::CONFLICT, "target_unchanged"))
+        }
         Err(r) if r.reason == "invalid_target" => Err(bad("invalid_target")),
-        Err(_) => Err(ApiErr(StatusCode::INTERNAL_SERVER_ERROR, "LEDGER_WRITE_FAILED")),
+        Err(_) => Err(ApiErr(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "LEDGER_WRITE_FAILED",
+        )),
     }
 }
 
@@ -249,8 +272,13 @@ async fn delete_pending(State(app): State<Arc<App>>, h: HeaderMap) -> Result<Res
     require_session(&app, &h)?;
     match app.gw.cancel_pending_target() {
         Ok(()) => Ok(no_content()),
-        Err(r) if r.reason == "nothing_pending" => Err(ApiErr(StatusCode::NOT_FOUND, "nothing_pending")),
-        Err(_) => Err(ApiErr(StatusCode::INTERNAL_SERVER_ERROR, "LEDGER_WRITE_FAILED")),
+        Err(r) if r.reason == "nothing_pending" => {
+            Err(ApiErr(StatusCode::NOT_FOUND, "nothing_pending"))
+        }
+        Err(_) => Err(ApiErr(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "LEDGER_WRITE_FAILED",
+        )),
     }
 }
 
@@ -322,9 +350,9 @@ async fn post_auth_verify(
     }
     match b.purpose.as_deref() {
         None | Some("login") => {
-            let token = app
-                .auth
-                .start_session(&ok.credential_id, now, app.gw.settings.session_days);
+            let token =
+                app.auth
+                    .start_session(&ok.credential_id, now, app.gw.settings.session_days);
             let mut resp = no_content();
             resp.headers_mut().insert(
                 header::SET_COOKIE,
@@ -346,7 +374,8 @@ async fn post_logout(State(app): State<Arc<App>>, h: HeaderMap) -> Result<Respon
     let session = require_session(&app, &h)?;
     app.auth.end_session(&session.hash);
     let mut resp = no_content();
-    resp.headers_mut().insert(header::SET_COOKIE, set_cookie("", 0));
+    resp.headers_mut()
+        .insert(header::SET_COOKIE, set_cookie("", 0));
     Ok(resp)
 }
 
@@ -363,7 +392,10 @@ struct EnrollVerifyBody {
     credential: Value,
 }
 
-async fn post_enroll_options(State(app): State<Arc<App>>, body: axum::body::Bytes) -> Result<Response, ApiErr> {
+async fn post_enroll_options(
+    State(app): State<Arc<App>>,
+    body: axum::body::Bytes,
+) -> Result<Response, ApiErr> {
     let now = app.gw.clock.now().0;
     let b: EnrollOptionsBody = serde_json::from_slice(&body).map_err(|_| bad("invalid_body"))?;
     if !app.auth.check_enroll_code(&b.code, now) {
@@ -376,7 +408,10 @@ async fn post_enroll_options(State(app): State<Arc<App>>, body: axum::body::Byte
         .map_err(|_| ApiErr(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL"))
 }
 
-async fn post_enroll_verify(State(app): State<Arc<App>>, body: axum::body::Bytes) -> Result<Response, ApiErr> {
+async fn post_enroll_verify(
+    State(app): State<Arc<App>>,
+    body: axum::body::Bytes,
+) -> Result<Response, ApiErr> {
     let now = app.gw.clock.now();
     let b: EnrollVerifyBody = serde_json::from_slice(&body).map_err(|_| bad("invalid_body"))?;
     if !app.auth.check_enroll_code(&b.code, now.0) {
@@ -478,8 +513,10 @@ async fn static_files(State(app): State<Arc<App>>, req: Request) -> Response {
     } else {
         Body::from(bytes)
     });
-    resp.headers_mut()
-        .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type(&file)));
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static(content_type(&file)),
+    );
     resp.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     resp
@@ -509,9 +546,6 @@ pub fn router(app: Arc<App>) -> Router {
         .layer(middleware::from_fn_with_state(app.clone(), guard))
         .with_state(app)
 }
-
-#[allow(dead_code)]
-fn _unused(_: SessionsRevoked) {}
 
 #[cfg(test)]
 mod tests {

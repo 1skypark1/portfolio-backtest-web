@@ -82,7 +82,9 @@ pub fn parse_http_date(s: &str) -> Option<Millis> {
     if nytime::civil_from_days(days) != (year, month, day) || h > 23 || m > 59 || sec > 60 {
         return None;
     }
-    Some(Millis(days * 86_400_000 + h * 3_600_000 + m * 60_000 + sec * 1000))
+    Some(Millis(
+        days * 86_400_000 + h * 3_600_000 + m * 60_000 + sec * 1000,
+    ))
 }
 
 /// Largest allowed difference between the broker's `Date` and this machine's clock (`CLOCK_SKEW`, assumption A17).
@@ -240,7 +242,11 @@ impl Broker {
     }
 
     /// The open list, as order rows.
-    fn open_orders(&self, acct: AccountSeq, skew: &mut SkewCheck) -> Result<Vec<pbl_toss::Order>, ReadFail> {
+    fn open_orders(
+        &self,
+        acct: AccountSeq,
+        skew: &mut SkewCheck,
+    ) -> Result<Vec<pbl_toss::Order>, ReadFail> {
         let page = skew.track(self.api.orders(acct, &OrdersQuery::open()))?;
         Ok(page.value.orders)
     }
@@ -324,7 +330,12 @@ impl Broker {
             if q == 0 {
                 continue;
             }
-            holdings.push((item.symbol.clone(), q, item.currency.clone(), item.average_purchase_price.clone()));
+            holdings.push((
+                item.symbol.clone(),
+                q,
+                item.currency.clone(),
+                item.average_purchase_price.clone(),
+            ));
         }
 
         // cash
@@ -348,7 +359,10 @@ impl Broker {
         // sellable per holding
         let mut snap_holdings = Vec::new();
         for (symbol, q, currency, avg) in &holdings {
-            let sellable = qty(&skew.track(self.api.sellable_quantity(acct, symbol))?.value.sellable_quantity)?;
+            let sellable = qty(&skew
+                .track(self.api.sellable_quantity(acct, symbol))?
+                .value
+                .sellable_quantity)?;
             snap_holdings.push(Holding {
                 symbol: symbol.clone(),
                 qty: *q,
@@ -412,7 +426,9 @@ impl Broker {
         stamp(&mut parts, "prevClose");
 
         // fx and commission
-        let fx = skew.track(self.api.exchange_rate("USD", "KRW", None))?.value;
+        let fx = skew
+            .track(self.api.exchange_rate("USD", "KRW", None))?
+            .value;
         let fx_usd_krw = dec(&fx.mid_rate)?;
         stamp(&mut parts, "fx");
         let commissions = skew.track(self.api.commissions(acct))?.value;
@@ -438,7 +454,8 @@ impl Broker {
             }
         }
         again_qty.sort();
-        let mut first_qty: Vec<(String, u64)> = holdings.iter().map(|h| (h.0.clone(), h.1)).collect();
+        let mut first_qty: Vec<(String, u64)> =
+            holdings.iter().map(|h| (h.0.clone(), h.1)).collect();
         first_qty.sort();
         let holdings_stable = again_qty == first_qty;
 

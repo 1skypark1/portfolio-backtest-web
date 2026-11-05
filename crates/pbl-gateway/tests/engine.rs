@@ -30,14 +30,26 @@ async fn a_new_ledger_waits_out_the_grace_then_reconciles_and_plans() {
     assert!(r.codes.is_empty(), "{:?}", r.codes);
     assert_eq!(h.count("RECONCILE"), 1);
     // QQQ is 24% of the target holdings against 30% +/- 5: the band plan is proposed
-    assert_eq!(r.proposed.len(), 1, "the $1000 of cash funds the whole restore");
+    assert_eq!(
+        r.proposed.len(),
+        1,
+        "the $1000 of cash funds the whole restore"
+    );
     let core = h.gw.core.lock().unwrap();
     let plans: Vec<_> = core.view.plans.values().collect();
     assert!(plans.iter().all(|p| p.state == PlanState::Proposed));
-    assert!(plans.iter().all(|p| p.plan.variant == Variant::Full && p.plan.reason == Reason::Band && p.plan.funded));
+    assert!(plans.iter().all(|p| p.plan.variant == Variant::Full
+        && p.plan.reason == Reason::Band
+        && p.plan.funded));
     // the snapshot behind them is on the chain and hashes to what the plan says
-    let snap = core.view.snapshot_by_hash(&plans[0].plan.snapshot_hash).unwrap();
-    assert_eq!(pbl_account::canon::hex(&snap.hash().unwrap()), plans[0].plan.snapshot_hash);
+    let snap = core
+        .view
+        .snapshot_by_hash(&plans[0].plan.snapshot_hash)
+        .unwrap();
+    assert_eq!(
+        pbl_account::canon::hex(&snap.hash().unwrap()),
+        plans[0].plan.snapshot_hash
+    );
     drop(core);
     assert_eq!(h.push.kinds(), vec![pbl_notify::Kind::PlanReady]);
     assert_eq!(h.ctl.post_order_count(), 0);
@@ -112,13 +124,28 @@ async fn without_cash_the_full_plan_is_unfunded_and_a_sells_only_plan_comes_with
     let r = h.check(CheckKind::Regular).await;
     assert_eq!(r.proposed.len(), 2, "{:?}", r.codes);
     let core = h.gw.core.lock().unwrap();
-    let full = core.view.plans.values().find(|p| p.plan.variant == Variant::Full).unwrap();
-    let sells = core.view.plans.values().find(|p| p.plan.variant == Variant::SellsOnly).unwrap();
+    let full = core
+        .view
+        .plans
+        .values()
+        .find(|p| p.plan.variant == Variant::Full)
+        .unwrap();
+    let sells = core
+        .view
+        .plans
+        .values()
+        .find(|p| p.plan.variant == Variant::SellsOnly)
+        .unwrap();
     assert!(!full.plan.funded);
     assert!(sells.plan.funded);
-    assert!(sells.plan.legs.iter().all(|l| l.side == pbl_account::snapshot::Side::Sell));
+    assert!(
+        sells
+            .plan
+            .legs
+            .iter()
+            .all(|l| l.side == pbl_account::snapshot::Side::Sell)
+    );
 }
-
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restart_sees_the_same_state_from_the_ledger() {
@@ -126,7 +153,8 @@ async fn a_restart_sees_the_same_state_from_the_ledger() {
     h.gw.propose_target(target_3()).unwrap();
     h.past_first_reconcile_grace();
     h.check(CheckKind::Regular).await;
-    h.gw.owner_halt(pbl_account::event::HaltBy::OwnerPhone).unwrap();
+    h.gw.owner_halt(pbl_account::event::HaltBy::OwnerPhone)
+        .unwrap();
     let (head, plans, baseline, target) = {
         let core = h.gw.core.lock().unwrap();
         (
@@ -157,7 +185,10 @@ async fn the_scheduler_probes_at_start_then_checks_through_the_window_and_once_a
     sc.token_ttl_sec = 100_000_000;
     // start at 14:20Z: ten minutes before the 14:30Z open
     let start_ms = T0 - 100 * 60_000;
-    let mut sc = Scenario { clock: pbl_toss_fake::Clock::Fixed(start_ms), ..sc };
+    let mut sc = Scenario {
+        clock: pbl_toss_fake::Clock::Fixed(start_ms),
+        ..sc
+    };
     sc = sc.with_calendar(pbl_toss_fake::CalendarRule::Standard);
     let h = start_at(sc, start_ms).await;
     h.gw.propose_target(target_3()).unwrap();
@@ -166,7 +197,9 @@ async fn the_scheduler_probes_at_start_then_checks_through_the_window_and_once_a
     let beats = (8 * 3600 + 10 * 60) / 15;
     for i in 0..beats {
         let gw = h.gw.clone();
-        let k = tokio::task::spawn_blocking(move || gw.tick()).await.unwrap();
+        let k = tokio::task::spawn_blocking(move || gw.tick())
+            .await
+            .unwrap();
         if let Some(k) = k {
             ran.push((i * 15, k));
         }
@@ -174,12 +207,26 @@ async fn the_scheduler_probes_at_start_then_checks_through_the_window_and_once_a
     }
     let kinds: Vec<_> = ran.iter().map(|(_, k)| *k).collect();
     assert_eq!(kinds[0], Probe, "the first look is the start-up probe");
-    let regular: Vec<_> = ran.iter().filter(|(_, k)| *k == Regular).map(|(t, _)| *t).collect();
+    let regular: Vec<_> = ran
+        .iter()
+        .filter(|(_, k)| *k == Regular)
+        .map(|(t, _)| *t)
+        .collect();
     // first at open + 10 min (14:40Z = 1200 s in), then every 30 minutes while before the cutoff (20:00Z)
     assert_eq!(regular[0], 1200);
-    assert!(regular.windows(2).all(|w| w[1] - w[0] >= 1800), "{regular:?}");
-    assert!(*regular.last().unwrap() < (20 * 3600 - 14 * 3600 - 20 * 60), "no planning check at or after the cutoff");
-    assert_eq!(kinds.iter().filter(|k| **k == PostClose).count(), 1, "one look after the close");
+    assert!(
+        regular.windows(2).all(|w| w[1] - w[0] >= 1800),
+        "{regular:?}"
+    );
+    assert!(
+        *regular.last().unwrap() < (20 * 3600 - 14 * 3600 - 20 * 60),
+        "no planning check at or after the cutoff"
+    );
+    assert_eq!(
+        kinds.iter().filter(|k| **k == PostClose).count(),
+        1,
+        "one look after the close"
+    );
     assert!(h.halt_codes().is_empty());
     assert_eq!(h.ctl.post_order_count(), 0);
 }

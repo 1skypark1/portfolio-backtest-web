@@ -20,7 +20,11 @@ use pbl_account::time::{Millis, TradingDate};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A day counts as checked when one check that day read the broker to the end: none of these codes.
-const INCOMPLETE: [Code; 3] = [Code::RateLimited, Code::BrokerUnavailable, Code::UnclassifiedResponse];
+const INCOMPLETE: [Code; 3] = [
+    Code::RateLimited,
+    Code::BrokerUnavailable,
+    Code::UnclassifiedResponse,
+];
 
 pub struct Replay {
     pub plans_checked: u32,
@@ -31,8 +35,12 @@ fn try_reasons(rule: &pbl_account::target::Rule) -> Vec<Reason> {
     use pbl_account::target::Rule;
     match rule {
         Rule::None {} => vec![Reason::Contribution],
-        Rule::Calendar { .. } | Rule::Interval { .. } => vec![Reason::Calendar, Reason::Contribution],
-        Rule::Band { .. } | Rule::Composite { .. } => vec![Reason::Band, Reason::Calendar, Reason::Contribution],
+        Rule::Calendar { .. } | Rule::Interval { .. } => {
+            vec![Reason::Calendar, Reason::Contribution]
+        }
+        Rule::Band { .. } | Rule::Composite { .. } => {
+            vec![Reason::Band, Reason::Calendar, Reason::Contribution]
+        }
     }
 }
 
@@ -86,30 +94,37 @@ pub fn replay(core: &Core) -> Result<Replay, Code> {
                     out.plans_checked += 1;
                     let snap_ok = view
                         .snapshot_by_hash(&p.plan.snapshot_hash)
-                        .is_some_and(|s| s.hash().is_ok_and(|h| canon::hex(&h) == p.plan.snapshot_hash));
-                    let target_ok = view
-                        .targets
-                        .get(&p.plan.target_hash)
-                        .is_some_and(|t| t.hash().is_ok_and(|h| canon::hex(&h) == p.plan.target_hash));
+                        .is_some_and(|s| {
+                            s.hash()
+                                .is_ok_and(|h| canon::hex(&h) == p.plan.snapshot_hash)
+                        });
+                    let target_ok = view.targets.get(&p.plan.target_hash).is_some_and(|t| {
+                        t.hash().is_ok_and(|h| canon::hex(&h) == p.plan.target_hash)
+                    });
                     if !p.plan.hash_matches() || !snap_ok || !target_ok {
                         out.diffs += 1;
                     }
                 }
                 Event::Check(c) if c.plan_hash.is_some() || c.forced_plan_hash.is_some() => {
                     out.plans_checked += 1;
-                    let snapshot_hash = view.last_snapshot.as_ref().map(|(h, _, _)| h.clone()).unwrap_or_default();
+                    let snapshot_hash = view
+                        .last_snapshot
+                        .as_ref()
+                        .map(|(h, _, _)| h.clone())
+                        .unwrap_or_default();
                     let mut ok = true;
                     if let Some(want) = &c.plan_hash {
                         let reasons = view
                             .effective_target()
                             .map(|t| try_reasons(&t.rule))
                             .unwrap_or_default();
-                        ok &= reasons
-                            .into_iter()
-                            .any(|r| hash_of(&view, r, &snapshot_hash).as_deref() == Some(want.as_str()));
+                        ok &= reasons.into_iter().any(|r| {
+                            hash_of(&view, r, &snapshot_hash).as_deref() == Some(want.as_str())
+                        });
                     }
                     if let Some(want) = &c.forced_plan_hash {
-                        ok &= hash_of(&view, Reason::Calendar, &snapshot_hash).as_deref() == Some(want.as_str());
+                        ok &= hash_of(&view, Reason::Calendar, &snapshot_hash).as_deref()
+                            == Some(want.as_str());
                     }
                     if !ok {
                         out.diffs += 1;
@@ -131,7 +146,10 @@ pub fn shadow_start(v: &LedgerView) -> Option<Millis> {
         return Some(first.at);
     }
     // the first reconcile stopped: counting starts at the first RESUME after it
-    v.resumes.iter().find(|(seq, _)| *seq > first.seq).map(|(_, at)| *at)
+    v.resumes
+        .iter()
+        .find(|(seq, _)| *seq > first.seq)
+        .map(|(_, at)| *at)
 }
 
 fn is_error_halt(codes: &[Code]) -> bool {

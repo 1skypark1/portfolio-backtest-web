@@ -119,11 +119,11 @@ async fn f5_an_early_close_moves_the_cutoff() {
     let (_, snap, _) = core.view.last_snapshot.clone().unwrap();
     // 13:00 New York (EST) is 18:00Z; the cutoff is an hour before
     let close = snap.session.close_at.unwrap();
-    assert_eq!(close, pbl_gateway::nytime::parse_rfc3339("2026-11-04T18:00:00.000Z").unwrap());
     assert_eq!(
-        snap.session.cutoff_at.unwrap().0,
-        close.0 - 60 * 60_000
+        close,
+        pbl_gateway::nytime::parse_rfc3339("2026-11-04T18:00:00.000Z").unwrap()
     );
+    assert_eq!(snap.session.cutoff_at.unwrap().0, close.0 - 60 * 60_000);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -167,8 +167,16 @@ async fn f7_holdings_that_change_while_reading_make_the_observation_unusable() {
     h.past_first_reconcile_grace();
     sc::f07_stage(&h.ctl);
     let r = h.check(CheckKind::Regular).await;
-    assert!(r.codes.contains(&Code::SnapshotInconsistent), "{:?}", r.codes);
-    assert_eq!(h.count("SNAPSHOT"), 0, "an observation that disagrees with itself is not recorded");
+    assert!(
+        r.codes.contains(&Code::SnapshotInconsistent),
+        "{:?}",
+        r.codes
+    );
+    assert_eq!(
+        h.count("SNAPSHOT"),
+        0,
+        "an observation that disagrees with itself is not recorded"
+    );
     assert_eq!(h.count("RECONCILE"), 0);
 }
 
@@ -195,7 +203,13 @@ async fn f8_a_manual_order_matching_a_leg_is_bound_and_the_plan_completes() {
     let plan = open_plan(&h);
     let leg = &plan.legs[0];
     let side = if leg.side == Side::Buy { "BUY" } else { "SELL" };
-    let id = sc::f08_inject_leg(&h.ctl, &leg.symbol, side, leg.qty as i64, &leg.limit_price_usd.to_string());
+    let id = sc::f08_inject_leg(
+        &h.ctl,
+        &leg.symbol,
+        side,
+        leg.qty as i64,
+        &leg.limit_price_usd.to_string(),
+    );
     h.advance(60_000);
     h.check(CheckKind::Probe).await;
     assert_eq!(h.count("MANUAL_MATCHED"), 1);
@@ -207,7 +221,12 @@ async fn f8_a_manual_order_matching_a_leg_is_bound_and_the_plan_completes() {
         assert_eq!(rec.state == PlanState::Done, plan.legs.len() == 1);
     }
     // the fill makes the holding move; the reconcile explains it from the order and stays OK
-    sc::f08_fill_and_close(&h.ctl, &id, leg.qty as i64, &leg.limit_price_usd.to_string());
+    sc::f08_fill_and_close(
+        &h.ctl,
+        &id,
+        leg.qty as i64,
+        &leg.limit_price_usd.to_string(),
+    );
     h.advance(60_000);
     let r = h.check(CheckKind::Probe).await;
     assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
@@ -215,7 +234,10 @@ async fn f8_a_manual_order_matching_a_leg_is_bound_and_the_plan_completes() {
     assert_eq!(h.count("FILL_OBSERVED"), 1);
     if plan.legs.len() == 1 {
         let core = h.gw.core.lock().unwrap();
-        assert_eq!(core.view.plans.get(&plan.plan_id).unwrap().state, PlanState::Done);
+        assert_eq!(
+            core.view.plans.get(&plan.plan_id).unwrap().state,
+            PlanState::Done
+        );
     }
     assert_eq!(h.ctl.post_order_count(), 0);
 }
@@ -232,7 +254,11 @@ async fn f9_an_order_that_matches_no_leg_is_external_and_the_plan_is_replaced() 
     assert_eq!(h.count("EXTERNAL_ORDER"), 1);
     assert!(h.halt_codes().is_empty(), "{:?}", h.halt_codes());
     // the live TLT order now sits in the plan's symbols, so the next plan is blocked and the old one stays proposed until its cutoff
-    assert!(r.codes.contains(&Code::OpenOrdersPresent), "{:?} {id}", r.codes);
+    assert!(
+        r.codes.contains(&Code::OpenOrdersPresent),
+        "{:?} {id}",
+        r.codes
+    );
     let _ = old;
 }
 
@@ -243,17 +269,29 @@ async fn f10_an_unexplained_position_change_blocks_plans_until_the_owner_acks() 
     h.advance(60_000);
     let r = h.check(CheckKind::Regular).await;
     assert_eq!(r.reconcile_ok, Some(false));
-    assert!(r.codes.contains(&Code::PositionUnexplained), "{:?}", r.codes);
+    assert!(
+        r.codes.contains(&Code::PositionUnexplained),
+        "{:?}",
+        r.codes
+    );
     assert!(h.halt_codes().is_empty(), "M6 blocks, it does not halt");
     // a later clean reconcile does not lift it: only the owner's ack does
     h.advance(30 * 60_000);
     let r = h.check(CheckKind::Regular).await;
-    assert!(r.codes.contains(&Code::PositionUnexplained), "{:?}", r.codes);
+    assert!(
+        r.codes.contains(&Code::PositionUnexplained),
+        "{:?}",
+        r.codes
+    );
     assert!(r.proposed.is_empty());
     h.gw.ack_position().unwrap();
     h.advance(30 * 60_000);
     let r = h.check(CheckKind::Regular).await;
-    assert!(!r.codes.contains(&Code::PositionUnexplained), "{:?}", r.codes);
+    assert!(
+        !r.codes.contains(&Code::PositionUnexplained),
+        "{:?}",
+        r.codes
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -329,7 +367,11 @@ async fn f26_a_rate_limited_first_read_does_not_count_as_the_first_reconcile() {
     h.past_first_reconcile_grace();
     let r = h.check(CheckKind::Probe).await;
     assert_eq!(r.codes, vec![Code::RateLimited]);
-    assert_eq!(h.count("RECONCILE"), 0, "a read that did not finish writes no RECONCILE (R9)");
+    assert_eq!(
+        h.count("RECONCILE"),
+        0,
+        "a read that did not finish writes no RECONCILE (R9)"
+    );
     let r = h.check(CheckKind::Probe).await;
     assert_eq!(r.reconcile_ok, Some(false));
     assert!(h.halt_codes().contains(&Code::UnknownOrder));
@@ -347,7 +389,10 @@ async fn f27_a_known_order_that_vanishes_halts_and_needs_its_own_ack() {
     // ack the first-reconcile target and resume
     let gw = h.gw.clone();
     let id2 = id.to_string();
-    tokio::task::spawn_blocking(move || gw.ack_order(&id2)).await.unwrap().unwrap();
+    tokio::task::spawn_blocking(move || gw.ack_order(&id2))
+        .await
+        .unwrap()
+        .unwrap();
     h.advance(60_000);
     let gw = h.gw.clone();
     let res = tokio::task::spawn_blocking(move || gw.resume(&[Code::UnknownOrder], false))
@@ -373,3 +418,51 @@ impl Harness {
 
 #[allow(dead_code)]
 fn unused(_: QuoteTime, _: TimestampMode) {}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn after_an_ip_block_the_client_stays_silent_and_resume_is_refused() {
+    let h = start(at_fixed(sc::f01_ip_not_allowed())).await;
+    h.check(CheckKind::Regular).await;
+    assert_eq!(h.halt_codes(), vec![Code::IpNotAllowed]);
+    // the owner re-registers the address at the broker; the client's latch still holds until the service restarts
+    h.ctl.clear_faults();
+    let before = h.ctl.requests().len();
+    let gw = h.gw.clone();
+    let r = tokio::task::spawn_blocking(move || gw.resume(&[Code::IpNotAllowed], false))
+        .await
+        .unwrap();
+    let refusal = r.unwrap_err();
+    assert_eq!(refusal.reason, "read_failed");
+    assert_eq!(refusal.code, Some(Code::IpNotAllowed));
+    assert_eq!(h.ctl.requests().len(), before, "no traffic while latched");
+    assert_eq!(h.halt_codes(), vec![Code::IpNotAllowed]);
+    assert_eq!(h.count("RESUME"), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ledger_clock_that_runs_backwards_halts_in_memory_and_is_written_when_it_recovers() {
+    let h = reconciled(fixed()).await;
+    let ok_time = h.clock_ms();
+    // the system clock jumps 10 s behind the last event (L6 allows 5 s)
+    h.clock.set(ok_time - 10_000);
+    h.check(CheckKind::Probe).await;
+    let core = h.gw.core.lock().unwrap();
+    assert!(
+        core.all_halt_codes().contains(&Code::ClockSkew),
+        "{:?}",
+        core.all_halt_codes()
+    );
+    assert!(
+        core.view.halt_codes().is_empty(),
+        "nothing could be written yet"
+    );
+    drop(core);
+    // the clock recovers: the next beat writes the halt, and it is then a halt like any other (H1)
+    h.clock.set(ok_time + 60_000);
+    let gw = h.gw.clone();
+    tokio::task::spawn_blocking(move || gw.tick())
+        .await
+        .unwrap();
+    assert_eq!(h.halt_codes(), vec![Code::ClockSkew]);
+    assert_eq!(h.count("HALT"), 1);
+}

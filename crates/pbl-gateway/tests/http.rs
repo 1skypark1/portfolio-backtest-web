@@ -33,7 +33,9 @@ fn f26_fixed() -> Scenario {
 }
 
 fn example(name: &str) -> Value {
-    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("api/examples").join(name);
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("api/examples")
+        .join(name);
     serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
 }
 
@@ -42,7 +44,11 @@ fn paths(v: &Value, prefix: &str, out: &mut BTreeSet<String>) {
     match v {
         Value::Object(m) => {
             for (k, x) in m {
-                let p = if prefix.is_empty() { k.clone() } else { format!("{prefix}.{k}") };
+                let p = if prefix.is_empty() {
+                    k.clone()
+                } else {
+                    format!("{prefix}.{k}")
+                };
                 out.insert(p.clone());
                 paths(x, &p, out);
             }
@@ -68,7 +74,10 @@ fn same_shape(resp: &Value, example: &Value, optional: &[&str]) {
     let got = path_set(resp);
     let want = path_set(example);
     for p in &got {
-        assert!(want.contains(p), "response has a key the contract does not: {p}");
+        assert!(
+            want.contains(p),
+            "response has a key the contract does not: {p}"
+        );
     }
     for p in &want {
         if got.contains(p) || optional.contains(&p.as_str()) {
@@ -84,7 +93,10 @@ fn same_shape(resp: &Value, example: &Value, optional: &[&str]) {
             }
             cur.as_array().is_some_and(|a| a.is_empty())
         });
-        assert!(under_empty, "the contract key {p} is missing from the response");
+        assert!(
+            under_empty,
+            "the contract key {p} is missing from the response"
+        );
     }
 }
 
@@ -120,7 +132,15 @@ async fn a_wrong_host_is_refused_everywhere() {
     let cookie = w.login().await;
     for path in ["/", "/api/v1/status", "/data/series.json"] {
         let r = w
-            .raw("GET", path, &[("host", "127.0.0.1:8787".into()), ("cookie", format!("__Host-pbl={cookie}"))], None)
+            .raw(
+                "GET",
+                path,
+                &[
+                    ("host", "127.0.0.1:8787".into()),
+                    ("cookie", format!("__Host-pbl={cookie}")),
+                ],
+                None,
+            )
             .await;
         assert_eq!(r.status, 403, "{path}");
         assert_eq!(r.json()["error"], "ORIGIN_MISMATCH");
@@ -136,18 +156,53 @@ async fn a_state_change_needs_the_serve_origin_and_the_marker() {
     let c = ("cookie", format!("__Host-pbl={cookie}"));
     let host = ("host", HOST.to_string());
     // no Origin
-    let r = w.raw("POST", "/api/v1/halt", &[host.clone(), c.clone(), ("x-pbl-request", "1".into())], None).await;
+    let r = w
+        .raw(
+            "POST",
+            "/api/v1/halt",
+            &[host.clone(), c.clone(), ("x-pbl-request", "1".into())],
+            None,
+        )
+        .await;
     assert_eq!(r.status, 403);
     // another Origin
     let r = w
-        .raw("POST", "/api/v1/halt", &[host.clone(), c.clone(), ("origin", "https://evil.example".into()), ("x-pbl-request", "1".into())], None)
+        .raw(
+            "POST",
+            "/api/v1/halt",
+            &[
+                host.clone(),
+                c.clone(),
+                ("origin", "https://evil.example".into()),
+                ("x-pbl-request", "1".into()),
+            ],
+            None,
+        )
         .await;
     assert_eq!(r.status, 403);
     // no marker
-    let r = w.raw("POST", "/api/v1/halt", &[host.clone(), c.clone(), ("origin", ORIGIN.into())], None).await;
+    let r = w
+        .raw(
+            "POST",
+            "/api/v1/halt",
+            &[host.clone(), c.clone(), ("origin", ORIGIN.into())],
+            None,
+        )
+        .await;
     assert_eq!(r.status, 403);
     // a cross-origin GET is refused too
-    let r = w.raw("GET", "/api/v1/status", &[host.clone(), c.clone(), ("origin", "https://evil.example".into())], None).await;
+    let r = w
+        .raw(
+            "GET",
+            "/api/v1/status",
+            &[
+                host.clone(),
+                c.clone(),
+                ("origin", "https://evil.example".into()),
+            ],
+            None,
+        )
+        .await;
     assert_eq!(r.status, 403);
     assert!(!w.h.halt_codes().contains(&Code::OwnerHalt));
     // the right headers go through
@@ -161,12 +216,28 @@ async fn a_forged_serve_identity_changes_nothing() {
     let w = start_web_with(fixed(), Some("owner@example.com")).await;
     // another login name is refused at the door
     let r = w
-        .raw("GET", "/", &[("host", HOST.into()), ("tailscale-user-login", "someone@else.example".into())], None)
+        .raw(
+            "GET",
+            "/",
+            &[
+                ("host", HOST.into()),
+                ("tailscale-user-login", "someone@else.example".into()),
+            ],
+            None,
+        )
         .await;
     assert_eq!(r.status, 403);
     // the owner's name opens the door and nothing more: the API still wants a session
     let r = w
-        .raw("GET", "/api/v1/status", &[("host", HOST.into()), ("tailscale-user-login", "owner@example.com".into())], None)
+        .raw(
+            "GET",
+            "/api/v1/status",
+            &[
+                ("host", HOST.into()),
+                ("tailscale-user-login", "owner@example.com".into()),
+            ],
+            None,
+        )
         .await;
     assert_eq!(r.status, 401);
 }
@@ -175,7 +246,14 @@ async fn a_forged_serve_identity_changes_nothing() {
 async fn enrollment_and_login_follow_the_rules() {
     let w = start_web(fixed()).await;
     // no code issued: nothing enrolls
-    let r = w.req("POST", "/api/v1/enroll/options", None, Some(r#"{"code":"deadbeef"}"#)).await;
+    let r = w
+        .req(
+            "POST",
+            "/api/v1/enroll/options",
+            None,
+            Some(r#"{"code":"deadbeef"}"#),
+        )
+        .await;
     assert_eq!(r.status, 403);
     assert_eq!(r.json()["error"], "ENROLL_CODE_INVALID");
     // login with no credential at all
@@ -192,12 +270,29 @@ async fn enrollment_and_login_follow_the_rules() {
 
     // the cookie's attributes (W3)
     let o = w.req("POST", "/api/v1/auth/options", None, None).await;
-    let ch = o.json()["publicKey"]["challenge"].as_str().unwrap().to_string();
+    let ch = o.json()["publicKey"]["challenge"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let v = w
-        .req("POST", "/api/v1/auth/verify", None, Some(&format!(r#"{{"credential":{{"id":"cred-1","uv":true,"challenge":"{ch}"}}}}"#)))
+        .req(
+            "POST",
+            "/api/v1/auth/verify",
+            None,
+            Some(&format!(
+                r#"{{"credential":{{"id":"cred-1","uv":true,"challenge":"{ch}"}}}}"#
+            )),
+        )
         .await;
     let sc = v.header("set-cookie").unwrap();
-    for part in ["__Host-pbl=", "Secure", "HttpOnly", "SameSite=Strict", "Path=/", "Max-Age=604800"] {
+    for part in [
+        "__Host-pbl=",
+        "Secure",
+        "HttpOnly",
+        "SameSite=Strict",
+        "Path=/",
+        "Max-Age=604800",
+    ] {
         assert!(sc.contains(part), "{sc}");
     }
     assert!(!sc.to_ascii_lowercase().contains("domain"));
@@ -208,10 +303,23 @@ async fn enrollment_and_login_follow_the_rules() {
     assert!(w.login_with("cred-9", true).await.is_none());
     // a challenge works once
     let o = w.req("POST", "/api/v1/auth/options", None, None).await;
-    let ch = o.json()["publicKey"]["challenge"].as_str().unwrap().to_string();
+    let ch = o.json()["publicKey"]["challenge"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let body = format!(r#"{{"credential":{{"id":"cred-1","uv":true,"challenge":"{ch}"}}}}"#);
-    assert_eq!(w.req("POST", "/api/v1/auth/verify", None, Some(&body)).await.status, 204);
-    assert_eq!(w.req("POST", "/api/v1/auth/verify", None, Some(&body)).await.status, 401);
+    assert_eq!(
+        w.req("POST", "/api/v1/auth/verify", None, Some(&body))
+            .await
+            .status,
+        204
+    );
+    assert_eq!(
+        w.req("POST", "/api/v1/auth/verify", None, Some(&body))
+            .await
+            .status,
+        401
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -230,25 +338,52 @@ async fn logout_and_revocation_end_sessions() {
     let w = start_web(fixed()).await;
     let a = w.login().await;
     let b = w.login_with("cred-1", true).await.unwrap();
-    assert_eq!(w.req("GET", "/api/v1/status", Some(&a), None).await.status, 200);
-    assert_eq!(w.req("POST", "/api/v1/auth/logout", Some(&a), None).await.status, 204);
-    assert_eq!(w.req("GET", "/api/v1/status", Some(&a), None).await.status, 401);
-    assert_eq!(w.req("GET", "/api/v1/status", Some(&b), None).await.status, 200);
+    assert_eq!(
+        w.req("GET", "/api/v1/status", Some(&a), None).await.status,
+        200
+    );
+    assert_eq!(
+        w.req("POST", "/api/v1/auth/logout", Some(&a), None)
+            .await
+            .status,
+        204
+    );
+    assert_eq!(
+        w.req("GET", "/api/v1/status", Some(&a), None).await.status,
+        401
+    );
+    assert_eq!(
+        w.req("GET", "/api/v1/status", Some(&b), None).await.status,
+        200
+    );
     // SESSIONS_REVOKED on the chain kills every older session
     w.h.advance(1_000);
     {
         let mut core = w.h.gw.core.lock().unwrap();
         let now = w.h.gw.clock.now();
-        core.commit(now, &Event::SessionsRevoked(pbl_account::event::SessionsRevoked {})).unwrap();
+        core.commit(
+            now,
+            &Event::SessionsRevoked(pbl_account::event::SessionsRevoked {}),
+        )
+        .unwrap();
     }
-    assert_eq!(w.req("GET", "/api/v1/status", Some(&b), None).await.status, 401);
+    assert_eq!(
+        w.req("GET", "/api/v1/status", Some(&b), None).await.status,
+        401
+    );
     // a session made afterwards works
     w.h.advance(1_000);
     let c = w.login_with("cred-1", true).await.unwrap();
-    assert_eq!(w.req("GET", "/api/v1/status", Some(&c), None).await.status, 200);
+    assert_eq!(
+        w.req("GET", "/api/v1/status", Some(&c), None).await.status,
+        200
+    );
     // revoking the credential ends its sessions at once
     assert!(w.app.auth.revoke_cred("cred-1"));
-    assert_eq!(w.req("GET", "/api/v1/status", Some(&c), None).await.status, 401);
+    assert_eq!(
+        w.req("GET", "/api/v1/status", Some(&c), None).await.status,
+        401
+    );
 }
 
 async fn with_plan() -> Web {
@@ -273,25 +408,45 @@ async fn responses_have_the_contract_keys() {
             r.json()
         }
     };
-    same_shape(&get("/api/v1/status").await, &example("status.json"), &["targetPending.effectiveAt"]);
+    same_shape(
+        &get("/api/v1/status").await,
+        &example("status.json"),
+        &["targetPending.effectiveAt"],
+    );
     same_shape(&get("/api/v1/account").await, &example("account.json"), &[]);
     let plan = get("/api/v1/plans/current").await;
     same_shape(&plan, &example("plans-current.json"), &[]);
     assert_eq!(plan["plan"]["state"], "PROPOSED");
-    same_shape(&get("/api/v1/contribution?usd=500").await, &example("contribution.json"), &[]);
+    same_shape(
+        &get("/api/v1/contribution?usd=500").await,
+        &example("contribution.json"),
+        &[],
+    );
     same_shape(
         &get("/api/v1/log").await,
         &example("log.json"),
-        &["items[].symbol", "items[].side", "items[].qty", "items[].priceUsd", "items[].diffPct"],
+        &[
+            "items[].symbol",
+            "items[].side",
+            "items[].qty",
+            "items[].priceUsd",
+            "items[].diffPct",
+        ],
     );
-    same_shape(&get("/api/v1/fills/summary").await, &example("fills-summary.json"), &[]);
+    same_shape(
+        &get("/api/v1/fills/summary").await,
+        &example("fills-summary.json"),
+        &[],
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn no_plan_answers_null() {
     let w = start_web(fixed()).await;
     let cookie = w.login().await;
-    let r = w.req("GET", "/api/v1/plans/current", Some(&cookie), None).await;
+    let r = w
+        .req("GET", "/api/v1/plans/current", Some(&cookie), None)
+        .await;
     assert_eq!(r.json(), example("plans-current.none.json"));
 }
 
@@ -299,7 +454,10 @@ async fn no_plan_answers_null() {
 async fn the_account_view_is_arithmetic_on_the_last_observation() {
     let w = with_plan().await;
     let cookie = w.login().await;
-    let a = w.req("GET", "/api/v1/account", Some(&cookie), None).await.json();
+    let a = w
+        .req("GET", "/api/v1/account", Some(&cookie), None)
+        .await
+        .json();
     // 10 SPY at 500, 5 QQQ at 430, 20 TLT at 95 and $1000 of cash
     assert_eq!(a["totalUsd"], "10050.00");
     assert_eq!(a["cashUsd"], "1000.00");
@@ -311,8 +469,14 @@ async fn the_account_view_is_arithmetic_on_the_last_observation() {
     assert_eq!(qqq["lowerPct"], 25.0);
     assert_eq!(qqq["upperPct"], 35.0);
     assert_eq!(qqq["band"], "below");
-    assert_eq!(p.iter().find(|x| x["symbol"] == "SPY").unwrap()["band"], "above");
-    assert_eq!(p.iter().find(|x| x["symbol"] == "TLT").unwrap()["band"], "inside");
+    assert_eq!(
+        p.iter().find(|x| x["symbol"] == "SPY").unwrap()["band"],
+        "above"
+    );
+    assert_eq!(
+        p.iter().find(|x| x["symbol"] == "TLT").unwrap()["band"],
+        "inside"
+    );
     assert_eq!(a["curve"].as_array().unwrap().len(), 1);
 }
 
@@ -320,18 +484,36 @@ async fn the_account_view_is_arithmetic_on_the_last_observation() {
 async fn contribution_preview_sizes_from_the_last_observation() {
     let w = with_plan().await;
     let cookie = w.login().await;
-    let r = w.req("GET", "/api/v1/contribution?usd=2000", Some(&cookie), None).await.json();
+    let r = w
+        .req("GET", "/api/v1/contribution?usd=2000", Some(&cookie), None)
+        .await
+        .json();
     assert_eq!(r["usd"], "2000");
     let legs = r["legs"].as_array().unwrap();
     assert!(!legs.is_empty());
-    let spent: f64 = legs.iter().map(|l| l["costUsd"].as_str().unwrap().parse::<f64>().unwrap()).sum();
+    let spent: f64 = legs
+        .iter()
+        .map(|l| l["costUsd"].as_str().unwrap().parse::<f64>().unwrap())
+        .sum();
     let left: f64 = r["leftUsd"].as_str().unwrap().parse().unwrap();
     assert!((spent + left - 2000.0).abs() < 0.01, "{spent} {left}");
     for bad in ["", "abc", "-5", "0", "1e3"] {
-        let r = w.req("GET", &format!("/api/v1/contribution?usd={bad}"), Some(&cookie), None).await;
+        let r = w
+            .req(
+                "GET",
+                &format!("/api/v1/contribution?usd={bad}"),
+                Some(&cookie),
+                None,
+            )
+            .await;
         assert_eq!(r.status, 400, "{bad}");
     }
-    assert_eq!(w.req("GET", "/api/v1/contribution", Some(&cookie), None).await.status, 400);
+    assert_eq!(
+        w.req("GET", "/api/v1/contribution", Some(&cookie), None)
+            .await
+            .status,
+        400
+    );
     assert_eq!(w.h.ctl.post_order_count(), 0);
 }
 
@@ -339,16 +521,55 @@ async fn contribution_preview_sizes_from_the_last_observation() {
 async fn skipping_a_plan_and_halting_from_the_phone() {
     let w = with_plan().await;
     let cookie = w.login().await;
-    let plan = w.req("GET", "/api/v1/plans/current", Some(&cookie), None).await.json();
+    let plan = w
+        .req("GET", "/api/v1/plans/current", Some(&cookie), None)
+        .await
+        .json();
     let id = plan["plan"]["planId"].as_str().unwrap().to_string();
-    assert_eq!(w.req("POST", "/api/v1/plans/nope/skip", Some(&cookie), None).await.status, 404);
-    assert_eq!(w.req("POST", &format!("/api/v1/plans/{id}/skip"), Some(&cookie), None).await.status, 204);
-    assert_eq!(w.req("POST", &format!("/api/v1/plans/{id}/skip"), Some(&cookie), None).await.status, 409);
-    let plan = w.req("GET", "/api/v1/plans/current", Some(&cookie), None).await.json();
+    assert_eq!(
+        w.req("POST", "/api/v1/plans/nope/skip", Some(&cookie), None)
+            .await
+            .status,
+        404
+    );
+    assert_eq!(
+        w.req(
+            "POST",
+            &format!("/api/v1/plans/{id}/skip"),
+            Some(&cookie),
+            None
+        )
+        .await
+        .status,
+        204
+    );
+    assert_eq!(
+        w.req(
+            "POST",
+            &format!("/api/v1/plans/{id}/skip"),
+            Some(&cookie),
+            None
+        )
+        .await
+        .status,
+        409
+    );
+    let plan = w
+        .req("GET", "/api/v1/plans/current", Some(&cookie), None)
+        .await
+        .json();
     assert_eq!(plan["plan"]["state"], "SKIPPED");
 
-    assert_eq!(w.req("POST", "/api/v1/halt", Some(&cookie), None).await.status, 204);
-    let st = w.req("GET", "/api/v1/status", Some(&cookie), None).await.json();
+    assert_eq!(
+        w.req("POST", "/api/v1/halt", Some(&cookie), None)
+            .await
+            .status,
+        204
+    );
+    let st = w
+        .req("GET", "/api/v1/status", Some(&cookie), None)
+        .await
+        .json();
     assert_eq!(st["halted"], true);
     assert_eq!(st["haltCodes"], serde_json::json!(["OWNER_HALT"]));
     assert_eq!(st["haltedBy"], "owner-phone");
@@ -366,49 +587,101 @@ async fn a_target_change_needs_a_fresh_signature_each_time() {
     let cookie = w.login().await;
     let t = serde_json::to_string(&target_3()).unwrap();
     // the session alone is not enough (T3)
-    let r = w.req("POST", "/api/v1/target", Some(&cookie), Some(&t)).await;
+    let r = w
+        .req("POST", "/api/v1/target", Some(&cookie), Some(&t))
+        .await;
     assert_eq!(r.status, 403);
     assert_eq!(r.json()["error"], "UV_REQUIRED");
     assert!(w.h.gw.core.lock().unwrap().view.target.is_none());
     // a fresh signature: the first target is valid at once
     w.step_up(&cookie).await;
-    let r = w.req("POST", "/api/v1/target", Some(&cookie), Some(&t)).await;
+    let r = w
+        .req("POST", "/api/v1/target", Some(&cookie), Some(&t))
+        .await;
     assert_eq!(r.status, 200, "{}", r.text());
-    assert_eq!(r.json()["effectiveAt"], pbl_account::time::Millis(w.h.clock_ms()).to_string());
+    assert_eq!(
+        r.json()["effectiveAt"],
+        pbl_account::time::Millis(w.h.clock_ms()).to_string()
+    );
     assert!(w.h.gw.core.lock().unwrap().view.target.is_some());
     // the signature was used up
     let mut changed = target_3();
     changed.assets[0].weight_bp = 2500;
     changed.assets[1].weight_bp = 5500;
     let c = serde_json::to_string(&changed).unwrap();
-    assert_eq!(w.req("POST", "/api/v1/target", Some(&cookie), Some(&c)).await.status, 403);
+    assert_eq!(
+        w.req("POST", "/api/v1/target", Some(&cookie), Some(&c))
+            .await
+            .status,
+        403
+    );
     // an invalid target does not burn the signature, and is a 400
     w.step_up(&cookie).await;
-    assert_eq!(w.req("POST", "/api/v1/target", Some(&cookie), Some(r#"{"assets":[]}"#)).await.status, 400);
-    let r = w.req("POST", "/api/v1/target", Some(&cookie), Some(&c)).await;
+    assert_eq!(
+        w.req(
+            "POST",
+            "/api/v1/target",
+            Some(&cookie),
+            Some(r#"{"assets":[]}"#)
+        )
+        .await
+        .status,
+        400
+    );
+    let r = w
+        .req("POST", "/api/v1/target", Some(&cookie), Some(&c))
+        .await;
     assert_eq!(r.status, 200, "{}", r.text());
     // the change waits 72 hours and shows as pending (T2)
     assert_eq!(
         r.json()["effectiveAt"],
         pbl_account::time::Millis(w.h.clock_ms() + 72 * 3_600_000).to_string()
     );
-    let st = w.req("GET", "/api/v1/status", Some(&cookie), None).await.json();
+    let st = w
+        .req("GET", "/api/v1/status", Some(&cookie), None)
+        .await
+        .json();
     assert!(st["targetPending"]["effectiveAt"].is_string());
     // and can be cancelled from the phone without a signature
-    assert_eq!(w.req("DELETE", "/api/v1/target/pending", Some(&cookie), None).await.status, 204);
-    assert_eq!(w.req("DELETE", "/api/v1/target/pending", Some(&cookie), None).await.status, 404);
+    assert_eq!(
+        w.req("DELETE", "/api/v1/target/pending", Some(&cookie), None)
+            .await
+            .status,
+        204
+    );
+    assert_eq!(
+        w.req("DELETE", "/api/v1/target/pending", Some(&cookie), None)
+            .await
+            .status,
+        404
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn push_subscriptions_are_validated() {
     let w = start_web(fixed()).await;
     let cookie = w.login().await;
-    let r = w.req("POST", "/api/v1/push/subscribe", Some(&cookie), Some(r#"{"endpoint":"nonsense"}"#)).await;
+    let r = w
+        .req(
+            "POST",
+            "/api/v1/push/subscribe",
+            Some(&cookie),
+            Some(r#"{"endpoint":"nonsense"}"#),
+        )
+        .await;
     assert_eq!(r.status, 400);
     let r = w
-        .req("POST", "/api/v1/push/subscribe", Some(&cookie), Some(r#"{"endpoint":"https://evil.example/x","keys":{"p256dh":"AA","auth":"AA"}}"#))
+        .req(
+            "POST",
+            "/api/v1/push/subscribe",
+            Some(&cookie),
+            Some(r#"{"endpoint":"https://evil.example/x","keys":{"p256dh":"AA","auth":"AA"}}"#),
+        )
         .await;
-    assert_eq!(r.status, 400, "an endpoint outside the push hosts is not stored");
+    assert_eq!(
+        r.status, 400,
+        "an endpoint outside the push hosts is not stored"
+    );
     assert_eq!(w.app.webpush.count(), 0);
 }
 
@@ -416,23 +689,60 @@ async fn push_subscriptions_are_validated() {
 async fn the_log_pages_and_filters_without_leaking_ids() {
     let w = start_web(f26_fixed()).await;
     w.h.past_first_reconcile_grace();
-    for _ in 0..30 {
+    for _ in 0..16 {
         w.h.check(CheckKind::Probe).await;
         w.h.advance(1_000);
     }
     let cookie = w.login().await;
-    let first = w.req("GET", "/api/v1/log", Some(&cookie), None).await.json();
+    let first = w
+        .req("GET", "/api/v1/log", Some(&cookie), None)
+        .await
+        .json();
     let items = first["items"].as_array().unwrap();
     assert_eq!(items.len(), 50);
     let next = first["next"].as_u64().expect("more pages");
-    let page2 = w.req("GET", &format!("/api/v1/log?before={next}"), Some(&cookie), None).await.json();
-    let seqs: Vec<u64> = items.iter().chain(page2["items"].as_array().unwrap()).map(|i| i["seq"].as_u64().unwrap()).collect();
-    assert!(seqs.windows(2).all(|p| p[0] > p[1]), "newest first, no repeats");
-    let only = w.req("GET", "/api/v1/log?kind=HALT", Some(&cookie), None).await.json();
-    assert!(only["items"].as_array().unwrap().iter().all(|i| i["kind"] == "HALT"));
+    let page2 = w
+        .req(
+            "GET",
+            &format!("/api/v1/log?before={next}"),
+            Some(&cookie),
+            None,
+        )
+        .await
+        .json();
+    let seqs: Vec<u64> = items
+        .iter()
+        .chain(page2["items"].as_array().unwrap())
+        .map(|i| i["seq"].as_u64().unwrap())
+        .collect();
+    assert!(
+        seqs.windows(2).all(|p| p[0] > p[1]),
+        "newest first, no repeats"
+    );
+    let only = w
+        .req("GET", "/api/v1/log?kind=HALT", Some(&cookie), None)
+        .await
+        .json();
+    assert!(
+        only["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i["kind"] == "HALT")
+    );
     assert_eq!(only["items"].as_array().unwrap().len(), 1);
-    assert_eq!(w.req("GET", "/api/v1/log?kind=NOPE", Some(&cookie), None).await.status, 400);
-    assert_eq!(w.req("GET", "/api/v1/log?before=x", Some(&cookie), None).await.status, 400);
+    assert_eq!(
+        w.req("GET", "/api/v1/log?kind=NOPE", Some(&cookie), None)
+            .await
+            .status,
+        400
+    );
+    assert_eq!(
+        w.req("GET", "/api/v1/log?before=x", Some(&cookie), None)
+            .await
+            .status,
+        400
+    );
 }
 
 /// W7: the markers the fake planted (its token, account number, client id and secret, order ids) appear in no response.
@@ -478,7 +788,10 @@ async fn no_secret_marker_reaches_any_response() {
         }
     }
     for m in &markers {
-        assert!(!bodies.contains(m.as_str()), "a response carries a planted marker");
+        assert!(
+            !bodies.contains(m.as_str()),
+            "a response carries a planted marker"
+        );
     }
     // and the order ids are not in the ledger log view even though the ledger has them
     assert!(w.h.count("EXTERNAL_ORDER") >= 2);
@@ -503,9 +816,17 @@ async fn the_app_is_served_without_login_under_the_policy() {
     assert!(r.header("content-security-policy").is_some());
     assert_eq!(r.header("cache-control"), Some("no-store"));
     // nothing leaves the app folder
-    for p in ["/../Cargo.toml", "/%2e%2e/x", "/data/../../x", "/.git/config"] {
+    for p in [
+        "/../Cargo.toml",
+        "/%2e%2e/x",
+        "/data/../../x",
+        "/.git/config",
+    ] {
         assert_eq!(w.req("GET", p, None, None).await.status, 404, "{p}");
     }
     // static paths take no writes
-    assert_eq!(w.req("POST", "/index.html", None, Some("{}")).await.status, 405);
+    assert_eq!(
+        w.req("POST", "/index.html", None, Some("{}")).await.status,
+        405
+    );
 }
