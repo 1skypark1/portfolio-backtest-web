@@ -73,9 +73,12 @@ fn a_limit_replaces_the_band_on_its_own_side_only() {
     assert!(is_breached(0.39, target, &min_only, band));
     assert!(is_breached(0.62, target, &min_only, band));
     assert!(!is_breached(0.55, target, &min_only, band));
+    // Standing on the lower limit is inside it too (0.4 is 40.0 / 100.0 bit for bit).
+    assert!(!is_breached(0.4, target, &min_only, band));
     // Both: only the limits count.
     let both = bounds(Some(20.0), Some(60.0));
     assert!(!is_breached(0.21, target, &both, band));
+    assert!(!is_breached(0.2, target, &both, band));
     assert!(!is_breached(0.6, target, &both, band));
     assert!(is_breached(0.61, target, &both, band));
     assert!(is_breached(0.19, target, &both, band));
@@ -183,6 +186,13 @@ fn a_gap_below_the_epsilon_moves_nothing() {
         &[0.5, 0.5]
     ));
     assert!(!moves_nothing(100.0, &[51.0, 49.0], &[0.5, 0.5]));
+    // Twice the threshold is a real move: the epsilon is 1e-10 of the total, not 1e-9 or 1e-8.
+    let twice = TRADE_EPSILON * 100.0;
+    assert!(!moves_nothing(
+        100.0,
+        &[50.0 + twice, 50.0 - twice],
+        &[0.5, 0.5]
+    ));
 }
 
 #[test]
@@ -207,6 +217,16 @@ fn partial_weights_set_the_breached_to_target_and_share_the_rest_by_held_weight(
     // Nothing held outside the breached set: fall back to the targets.
     let from_zero = post_trade_weights(&target, &[1.0, 0.0, 0.0], Some(&[true, false, false]));
     assert!((from_zero[1] - 0.3).abs() < 1e-15 && (from_zero[2] - 0.3).abs() < 1e-15);
+}
+
+#[test]
+fn partial_weights_with_cash_share_by_weight_of_the_whole_portfolio() {
+    // 20% of the portfolio is cash, so the asset weights sum to 0.8. The breached asset goes to 0.4, the other two
+    // share the remaining 0.6 in proportion to what they hold (0.4 and 0.2).
+    let target = [0.4, 0.3, 0.3];
+    let pre = [0.2, 0.4, 0.2];
+    let weights = post_trade_weights(&target, &pre, Some(&[true, false, false]));
+    close(&weights, &[0.4, 0.4, 0.2]);
 }
 
 // ---- shortfall contribution (section 4, "납입", interpretation 13) ----
@@ -242,8 +262,8 @@ fn shortfall_spends_exactly_the_net_amount_and_never_sells() {
 }
 
 #[test]
-fn shortfall_ties_are_broken_by_position_and_do_not_change_the_amounts() {
-    // Equal ratios: both fill together to the same level.
+fn shortfall_equal_ratios_fill_together() {
+    // Equal ratios: both fill together to the same level (the position tie-break only orders the sort).
     close(
         &shortfall_purchases(&[10.0, 10.0], &[0.5, 0.5], 10.0),
         &[5.0, 5.0],

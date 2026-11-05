@@ -32,8 +32,11 @@
 | 옮길지 | **옮긴다.** `pbl-engine`이 `pbl-core`를 쓰고 규칙은 한 곳에만 있다. 규칙이 두 곳에 있으면 백테스트와 실계좌가 어긋나는데, 어긋남은 섀도 14일이나 실주문 뒤에야 드러난다. M3이 이미 `main`에 있어 "M3이 M6 설계에 묶인다"는 반대 이유는 없어졌다 |
 | 옮긴 것 | 밴드 이탈 판정(`band`: 상하한과 `bandPct`, `AssetBounds`), 날짜 규칙 술어(`schedule`: calendar·interval·composite), 거래 후 비중과 목표 금액 차이(`target`: `post_trade_weights`, `trade_amounts`, `drift`, `moves_nothing`, `TRADE_EPSILON`), 부족분 우선 납입(`contribution`: `shortfall_purchases`) |
 | 남긴 것 | 비용·세금을 방정식 안에서 푸는 거래 후 평가액(`solve_post_trade_value`)과 한국 세제 상태(`tax_korea`, `tax_estimate`). 실계좌의 체결과 세금은 브로커 값이라 같은 식이 필요 없고, 섞으면 `pbl-core`가 백테스트 내부 상태에 묶인다 |
-| 형태 | 모두 숫자만 받는 순수 함수다. 달력 사실(월말인가, 몇 월인가)은 호출자가 자기 달력(데이터셋이나 브로커)에서 읽어 넘긴다. 외부 의존성 없음. 새 크레이트 없음 |
-| 동작 유지 | 식을 한 줄씩 그대로 옮겼다. `run_cases --full` 371건 출력이 시작 커밋(`0c4c636`)과 바이트까지 같다(sha256 `93a89fd0…3d7af5`). 이것이 부동소수점까지 같다는 증거다 |
+| 남긴 것(타이밍) | "t 종가 판정, t+1 종가 실행"의 흐름(`Pending`), 같은 날 composite 복원이 밴드 점검을 이기는 규칙, `full`/`partial` 선택, 납입일 판정(`months[i] != months[i-1]`)과 `target` 납입, 비중 분모에 현금을 넣는 `total` 만들기는 엔진의 일별 루프에 있다. 시점이 데이터셋 행에서 오기 때문이고, 실계좌의 시점은 §8이 정한다(S2). 호출자는 이 흐름을 자기 쪽에서 만들고 위의 순수 함수만 부른다 |
+| 남긴 것(식) | 거래액 `w·V' − h`는 방정식 풀이 안(`rebalance.rs`, `tax_korea.rs`)에도 손으로 쓰여 있다. 근 찾기 안에서 도는 정의라서 그대로 뒀다. `trade_amounts`의 식을 바꾸면 이 두 곳도 함께 본다 |
+| 형태 | 모두 숫자만 받는 순수 함수다. 달력 사실(월말인가, 몇 월인가)은 호출자가 자기 달력(데이터셋이나 브로커)에서 읽어 넘긴다. 외부 의존성 없음. 새 크레이트 없음. 전제는 검사하지 않고 문서에 적었다: 길이가 맞는 슬라이스, 양수 목표(0 비중 자산은 호출자가 먼저 뺀다), 0보다 큰 총액. 어기면 NaN이나 패닉이며 총액 0이면 `is_breached`는 조용히 거짓이다. 엔진은 입력 검사에서 이를 보장한다 |
+| Cargo | `pbl-engine/Cargo.toml`에 `pbl-core` 경로 의존성 한 줄과 그에 따른 `Cargo.lock` 한 줄. 엔진이 옮긴 규칙을 부르기 때문이고 외부 의존성은 늘지 않았다 |
+| 동작 유지 | 식을 한 줄씩 그대로 옮겼다. 시작 커밋 `0c4c636`과 옮긴 커밋을 같은 명령으로 돌린 `run_cases --full` 371건 출력이 바이트까지 같다: `cargo run --release --locked -p pbl-engine --bin run_cases -- --full --data <원본 체크아웃>/public/data/dataset.json --out <파일>`(데이터는 2026-11-03까지, 두 출력 sha256 모두 `93a89fd0375b22fa8beb6d31bc39779192a1ae4a79ea99118ff22cb1cb3d7af5`). 워크트리 결과이므로 근거의 전부가 아니다. 병합 전에 원본 체크아웃에서 `check`와 `check:data`를 다시 돈다 |
 | 계약 | `docs/CONTRACT.md` §4의 의미는 바꾸지 않았다. §1의 크레이트 설명만 "뼈대"에서 현재 내용으로 고쳤다 |
 | 규칙 소유 | M3이 끝났으므로 `pbl-core`를 고치는 세션은 S1을 하는 세션 하나다. 이후 규칙 변경은 `pbl-core`에서 하고 `check:data`를 통과한 뒤 병합한다 |
 

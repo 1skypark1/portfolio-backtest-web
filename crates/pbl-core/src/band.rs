@@ -9,6 +9,8 @@ pub struct AssetBounds {
 
 /// Whether an asset with weight `weight` (a share of the whole portfolio) is outside its band.
 ///
+/// Units: `weight`, `target` and `band` are fractions (`bandPct / 100`); `bounds` are percent, as in the contract.
+///
 /// A side with a limit uses it, strictly; a side without keeps the band around the target. With no limits the two
 /// inequalities together are exactly `|w - target| > band`, bit for bit. Touching a limit or the band is not a breach.
 pub fn is_breached(weight: f64, target: f64, bounds: &AssetBounds, band: f64) -> bool {

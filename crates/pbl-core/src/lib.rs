@@ -13,6 +13,11 @@
 //! The arithmetic is moved from `pbl-engine` as it was, expression by expression, so the engine's output does not
 //! change by a bit. Cost and tax are not here: the equation that solves the post-trade value with them (and the Korean
 //! tax state) belongs to the simulation, because a real account gets its fills and taxes from the broker.
+//!
+//! Preconditions the engine guarantees before it calls in, and a live-account caller must guarantee too (nothing here
+//! checks them, and a violation gives NaN or a panic, not an error): slices aligned in length (target, holdings, bounds,
+//! weights), every target positive (drop zero-weight assets first), and a portfolio total above zero. With a zero total
+//! `is_breached` is quietly false and `moves_nothing` quietly true.
 #![forbid(unsafe_code)]
 
 pub mod band;
