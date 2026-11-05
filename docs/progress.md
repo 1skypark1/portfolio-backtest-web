@@ -44,3 +44,5 @@ M6 설계 결정 D1~D12, M4a 팔레트·슬라이더·점선·기본 테마, 세
 - **주문 기능 빌드 금지는 아직 CI 주석뿐이다.** 주문 코드가 처음 생길 때 강제한다(로드맵 "선행 변경").
 - **Rust PATH:** rustup 설치 전에 시작한 셸에서는 `cargo`를 못 찾는다. `. "$HOME/.cargo/env"`로 잡는다.
 - **커밋이 GitHub 계정에 연결되지 않는다.** 자동 신원을 쓰기 때문이며, 다른 프로젝트와 같은 상태다.
+
+**M6 S4 완료(브랜치, 병합 시 갱신):** `pbl-toss` 읽기 클라이언트를 구현했다([이력](history.md)). 토큰 잠금·래치·벽시계 기한, 그룹별 속도 제한, 오류 분류, 비밀 가림, 호스트 허용 목록. S8은 `ReadApi`와 `TossClient::new(Config, ClientCredentials, TokenLock, Arc<dyn Clock>)`를 쓴다. 401·IP 차단 래치는 `auth_latched()`로 보고, 소유자가 재개할 때만 `reissue_after_auth_invalid`를 부른다. 실제 토스 호출로는 아직 검증하지 않았다.
