@@ -35,6 +35,22 @@
       "Bash(*cargo run*pbl*-- passkey revoke*)",
       "Bash(*cargo run*pbl*-- ledger init*)",
       "Bash(*cargo run*pbl*-- arm*)"
+    ],
+    "allow": [
+      "mcp__ccd_session__start_session",
+      "mcp__ccd_session__list_start_targets",
+      "mcp__ccd_session__dismiss_task",
+      "mcp__ccd_session__hand_off_to_session",
+      "mcp__ccd_session__mark_chapter",
+      "mcp__ccd_session_mgmt__get_session",
+      "mcp__ccd_session_mgmt__list_sessions",
+      "mcp__ccd_session_mgmt__list_events",
+      "mcp__ccd_session_mgmt__set_session_model",
+      "mcp__ccd_session_mgmt__set_session_effort",
+      "mcp__ccd_session_mgmt__set_session_title",
+      "mcp__ccd_session_mgmt__send_message",
+      "mcp__ccd_turn__update_plan",
+      "mcp__ccd_turn__wrap_up"
     ]
   },
   "hooks": {
