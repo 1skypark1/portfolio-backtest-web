@@ -8,6 +8,7 @@ description = "The gateway service: reconcile, plans, read API, sessions, admin 
 
 [dependencies]
 pbl-account = { path = "../pbl-account" }
+pbl-core = { path = "../pbl-core" }
 pbl-ledger = { path = "../pbl-ledger" }
 pbl-toss = { path = "../pbl-toss" }
 pbl-notify = { path = "../pbl-notify" }
