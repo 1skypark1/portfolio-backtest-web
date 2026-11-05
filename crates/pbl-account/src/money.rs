@@ -1,0 +1,197 @@
+//! Exact decimal amounts (section 8.3: money is a decimal string, never a float).
+
+use serde::de::{self, Deserializer};
+use serde::{Deserialize, Serialize, Serializer};
+use std::fmt;
+
+/// Fractional digits kept. A price or amount with more digits is refused, not rounded.
+pub const SCALE_DIGITS: u32 = 6;
+pub const SCALE: i128 = 1_000_000;
+/// Largest magnitude accepted (1e12 units). The plan arithmetic multiplies a few of these together in `i128`; the bound
+/// keeps every product below 2^127.
+pub const MAX_ABS: i128 = 1_000_000_000_000 * SCALE;
+
+/// A decimal number stored as a count of 1e-6. Serialises as a string such as `"12.50"`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct Decimal(i128);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DecimalError {
+    Syntax,
+    TooManyDigits,
+    OutOfRange,
+}
+
+impl fmt::Display for DecimalError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            DecimalError::Syntax => "not a decimal string",
+            DecimalError::TooManyDigits => "more than 6 fractional digits",
+            DecimalError::OutOfRange => "amount out of range",
+        })
+    }
+}
+
+impl Decimal {
+    pub const ZERO: Decimal = Decimal(0);
+
+    pub fn from_micros(m: i128) -> Result<Decimal, DecimalError> {
+        if m.abs() > MAX_ABS {
+            Err(DecimalError::OutOfRange)
+        } else {
+            Ok(Decimal(m))
+        }
+    }
+
+    pub fn micros(self) -> i128 {
+        self.0
+    }
+
+    /// Whole units, no fraction (`from_units(5)` is `5.00`).
+    pub fn from_units(u: i64) -> Decimal {
+        Decimal(i128::from(u) * SCALE)
+    }
+
+    pub fn parse(s: &str) -> Result<Decimal, DecimalError> {
+        let (neg, body) = match s.strip_prefix('-') {
+            Some(rest) => (true, rest),
+            None => (false, s),
+        };
+        let (int_part, frac_part) = match body.split_once('.') {
+            Some((i, f)) => (i, f),
+            None => (body, ""),
+        };
+        let digits = |t: &str| t.bytes().all(|b| b.is_ascii_digit());
+        if int_part.is_empty() || !digits(int_part) || !digits(frac_part) {
+            return Err(DecimalError::Syntax);
+        }
+        if body.contains('.') && frac_part.is_empty() {
+            return Err(DecimalError::Syntax);
+        }
+        if frac_part.len() > SCALE_DIGITS as usize {
+            return Err(DecimalError::TooManyDigits);
+        }
+        if int_part.len() > 13 {
+            return Err(DecimalError::OutOfRange);
+        }
+        let int_v: i128 = int_part.parse().map_err(|_| DecimalError::Syntax)?;
+        let mut frac_v: i128 = if frac_part.is_empty() {
+            0
+        } else {
+            frac_part.parse().map_err(|_| DecimalError::Syntax)?
+        };
+        for _ in frac_part.len()..SCALE_DIGITS as usize {
+            frac_v *= 10;
+        }
+        let m = int_v * SCALE + frac_v;
+        Decimal::from_micros(if neg { -m } else { m })
+    }
+
+    pub fn checked_add(self, o: Decimal) -> Option<Decimal> {
+        Decimal::from_micros(self.0.checked_add(o.0)?).ok()
+    }
+
+    pub fn checked_sub(self, o: Decimal) -> Option<Decimal> {
+        Decimal::from_micros(self.0.checked_sub(o.0)?).ok()
+    }
+
+    pub fn is_positive(self) -> bool {
+        self.0 > 0
+    }
+}
+
+/// `"12.50"`: at least two fractional digits, more only when the value needs them. `-0` never appears.
+impl fmt::Display for Decimal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let neg = self.0 < 0;
+        let abs = self.0.unsigned_abs();
+        let int = abs / SCALE as u128;
+        let frac = abs % SCALE as u128;
+        let mut fs = format!("{frac:06}");
+        while fs.len() > 2 && fs.ends_with('0') {
+            fs.pop();
+        }
+        write!(f, "{}{int}.{fs}", if neg { "-" } else { "" })
+    }
+}
+
+impl fmt::Debug for Decimal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Decimal({self})")
+    }
+}
+
+impl Serialize for Decimal {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for Decimal {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        Decimal::parse(&s).map_err(de::Error::custom)
+    }
+}
+
+/// Floor division for an `i128` pair with a positive divisor.
+pub fn div_floor(n: i128, d: i128) -> i128 {
+    debug_assert!(d > 0);
+    n.div_euclid(d)
+}
+
+/// Ceiling division with a positive divisor.
+pub fn div_ceil(n: i128, d: i128) -> i128 {
+    debug_assert!(d > 0);
+    -((-n).div_euclid(d))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_and_prints() {
+        assert_eq!(Decimal::parse("10").unwrap().micros(), 10_000_000);
+        assert_eq!(Decimal::parse("0.01").unwrap().to_string(), "0.01");
+        assert_eq!(Decimal::parse("12.5").unwrap().to_string(), "12.50");
+        assert_eq!(
+            Decimal::parse("12.123456").unwrap().to_string(),
+            "12.123456"
+        );
+        assert_eq!(Decimal::parse("-3.1").unwrap().to_string(), "-3.10");
+        assert_eq!(Decimal::parse("-0").unwrap().to_string(), "0.00");
+    }
+
+    #[test]
+    fn refuses_bad_input() {
+        for s in [
+            "", ".5", "5.", "1e3", "+1", "1,5", " 1", "--1", "1.2.3", "NaN",
+        ] {
+            assert_eq!(Decimal::parse(s), Err(DecimalError::Syntax), "{s:?}");
+        }
+        assert_eq!(
+            Decimal::parse("0.1234567"),
+            Err(DecimalError::TooManyDigits)
+        );
+        assert_eq!(
+            Decimal::parse("99999999999999"),
+            Err(DecimalError::OutOfRange)
+        );
+    }
+
+    #[test]
+    fn floor_and_ceil_handle_negatives() {
+        assert_eq!(div_floor(-7, 2), -4);
+        assert_eq!(div_ceil(-7, 2), -3);
+        assert_eq!(div_ceil(7, 2), 4);
+        assert_eq!(div_floor(7, 2), 3);
+    }
+
+    #[test]
+    fn serde_roundtrip_is_a_string() {
+        let v: Decimal = serde_json::from_str("\"9.5\"").unwrap();
+        assert_eq!(serde_json::to_string(&v).unwrap(), "\"9.50\"");
+        assert!(serde_json::from_str::<Decimal>("9.5").is_err());
+    }
+}

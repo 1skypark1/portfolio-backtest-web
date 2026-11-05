@@ -1,0 +1,472 @@
+//! Ledger event types (L10) and their conversion to and from `(kind, v, JCS payload)`.
+//!
+//! The ledger stores only those three parts and does not know the schema; this module is the schema. `from_parts`
+//! refuses a payload whose bytes are not the canonical JCS form of what they parse to, so a payload that was edited by
+//! hand (even with the chain rebuilt) does not read as valid.
+
+use crate::canon::{self, CanonError};
+use crate::code::Code;
+use crate::config::Config;
+use crate::money::Decimal;
+use crate::order::{OrderState, Origin};
+use crate::plan::Plan;
+use crate::plan_state::PlanState;
+use crate::snapshot::{Side, Snapshot};
+use crate::target::Target;
+use crate::time::{Millis, TradingDate};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+pub const CURRENT_VERSION: u16 = 1;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HaltBy {
+    OwnerPhone,
+    OwnerMac,
+    System,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PositionRow {
+    pub symbol: String,
+    pub delta_qty: i64,
+    /// Net fill quantity of every order seen in between (signed by side).
+    pub explained_qty: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Genesis {
+    pub recovered: bool,
+    /// The last New York trading day at or before the creation time (L8), computed by the caller from the calendar.
+    pub creation_trading_date: TradingDate,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TargetProposed {
+    pub target: Target,
+    pub target_hash: String,
+    pub effective_at: Millis,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TargetRef {
+    pub target_hash: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SnapshotEvent {
+    pub snapshot_hash: String,
+    pub snapshot: Snapshot,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReconcileEvent {
+    pub snapshot_hash: Option<String>,
+    pub ok: bool,
+    pub codes: Vec<Code>,
+    pub positions: Vec<PositionRow>,
+    pub cash_delta_usd: Decimal,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CheckEvent {
+    pub codes: Vec<Code>,
+    pub plan_hash: Option<String>,
+    /// The forced test plan of the shadow run (section 8.11): a full restore computed even without a breach.
+    pub forced_plan_hash: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlanProposed {
+    pub plan: Plan,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlanStateEvent {
+    pub plan_id: String,
+    pub state: PlanState,
+    pub code: Option<Code>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OrderObserved {
+    pub order_id: String,
+    pub origin: Origin,
+    pub symbol: String,
+    pub side: Side,
+    pub qty: u64,
+    pub filled_qty: u64,
+    pub state: OrderState,
+    pub plan_id: Option<String>,
+    pub leg_no: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FillObserved {
+    pub order_id: String,
+    pub filled_qty: u64,
+    pub avg_price_usd: Decimal,
+    pub diff_vs_ref_bp: Option<i64>,
+    pub diff_vs_close_bp: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ManualMatched {
+    pub order_id: String,
+    pub plan_id: String,
+    pub leg_no: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExternalOrder {
+    pub order_id: String,
+    pub symbol: String,
+    pub side: Side,
+    pub qty: u64,
+    pub filled_qty: u64,
+    pub state: OrderState,
+    pub ordered_at: Millis,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Halt {
+    pub codes: Vec<Code>,
+    pub by: HaltBy,
+    /// Orders that each need a per-order `ORDER_ACK` before a resume (L8, `RECONCILE_MISMATCH`).
+    pub order_ids: Option<Vec<String>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Resume {
+    pub codes: Vec<Code>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PositionAck {}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OrderAck {
+    pub order_id: String,
+    pub code: Code,
+    pub halt_seq: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CredentialRef {
+    pub credential_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SessionsRevoked {}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NotifySent {
+    pub k: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ErrorEvent {
+    pub code: Code,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConfigSet {
+    pub config: Config,
+}
+
+/// An event kind that exists from M7 on. Its payload is kept as parsed JSON until that stage defines it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reserved {
+    pub kind: String,
+    pub payload: serde_json::Value,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    Genesis(Genesis),
+    ConfigSet(ConfigSet),
+    TargetProposed(TargetProposed),
+    TargetEffective(TargetRef),
+    TargetCanceled(TargetRef),
+    Snapshot(Box<SnapshotEvent>),
+    Reconcile(ReconcileEvent),
+    Check(CheckEvent),
+    PlanProposed(Box<PlanProposed>),
+    PlanState(PlanStateEvent),
+    OrderObserved(OrderObserved),
+    FillObserved(FillObserved),
+    ManualMatched(ManualMatched),
+    ExternalOrder(ExternalOrder),
+    Halt(Halt),
+    Resume(Resume),
+    PositionAck(PositionAck),
+    OrderAck(OrderAck),
+    PasskeyEnrolled(CredentialRef),
+    PasskeyRevoked(CredentialRef),
+    SessionsRevoked(SessionsRevoked),
+    NotifySent(NotifySent),
+    Error(ErrorEvent),
+    Reserved(Reserved),
+}
+
+/// Kinds of M7, reserved so a ledger written later still reads (L10).
+pub const RESERVED_KINDS: [&str; 6] = [
+    "APPROVAL_CHALLENGE",
+    "APPROVAL_ACCEPTED",
+    "APPROVAL_REJECTED",
+    "ORDER_INTENDED",
+    "ORDER_RESPONSE",
+    "ORDER_RESOLVED",
+];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EventError {
+    UnknownKind(String),
+    UnsupportedVersion { kind: String, v: u16 },
+    Payload(String),
+    NotCanonical,
+    Canon(CanonError),
+}
+
+impl From<CanonError> for EventError {
+    fn from(e: CanonError) -> Self {
+        EventError::Canon(e)
+    }
+}
+
+fn parse<T: DeserializeOwned + Serialize>(bytes: &[u8]) -> Result<T, EventError> {
+    let v: T = serde_json::from_slice(bytes).map_err(|e| EventError::Payload(e.to_string()))?;
+    if canon::jcs(&v)? != bytes {
+        return Err(EventError::NotCanonical);
+    }
+    Ok(v)
+}
+
+macro_rules! kinds {
+    ($( $var:ident($ty:ty) = $name:literal ),* $(,)?) => {
+        impl Event {
+            pub fn kind(&self) -> &str {
+                match self { $( Event::$var(_) => $name, )* Event::Reserved(r) => &r.kind }
+            }
+            pub fn version(&self) -> u16 { CURRENT_VERSION }
+            /// `(kind, v, JCS payload)`.
+            pub fn to_parts(&self) -> Result<(String, u16, Vec<u8>), EventError> {
+                let bytes = match self {
+                    $( Event::$var(p) => canon::jcs(p)?, )*
+                    Event::Reserved(r) => canon::jcs(&r.payload)?,
+                };
+                Ok((self.kind().to_string(), self.version(), bytes))
+            }
+            pub fn from_parts(kind: &str, v: u16, payload: &[u8]) -> Result<Event, EventError> {
+                if v != CURRENT_VERSION {
+                    return Err(EventError::UnsupportedVersion { kind: kind.to_string(), v });
+                }
+                match kind {
+                    $( $name => Ok(Event::$var(parse::<$ty>(payload)?.into())), )*
+                    k if RESERVED_KINDS.contains(&k) => {
+                        let payload_v: serde_json::Value = parse(payload)?;
+                        Ok(Event::Reserved(Reserved { kind: k.to_string(), payload: payload_v }))
+                    }
+                    other => Err(EventError::UnknownKind(other.to_string())),
+                }
+            }
+            pub const KINDS: &'static [&'static str] = &[ $( $name, )* ];
+        }
+    };
+}
+
+kinds! {
+    Genesis(Genesis) = "GENESIS",
+    ConfigSet(ConfigSet) = "CONFIG_SET",
+    TargetProposed(TargetProposed) = "TARGET_PROPOSED",
+    TargetEffective(TargetRef) = "TARGET_EFFECTIVE",
+    TargetCanceled(TargetRef) = "TARGET_CANCELED",
+    Snapshot(SnapshotEvent) = "SNAPSHOT",
+    Reconcile(ReconcileEvent) = "RECONCILE",
+    Check(CheckEvent) = "CHECK",
+    PlanProposed(PlanProposed) = "PLAN_PROPOSED",
+    PlanState(PlanStateEvent) = "PLAN_STATE",
+    OrderObserved(OrderObserved) = "ORDER_OBSERVED",
+    FillObserved(FillObserved) = "FILL_OBSERVED",
+    ManualMatched(ManualMatched) = "MANUAL_MATCHED",
+    ExternalOrder(ExternalOrder) = "EXTERNAL_ORDER",
+    Halt(Halt) = "HALT",
+    Resume(Resume) = "RESUME",
+    PositionAck(PositionAck) = "POSITION_ACK",
+    OrderAck(OrderAck) = "ORDER_ACK",
+    PasskeyEnrolled(CredentialRef) = "PASSKEY_ENROLLED",
+    PasskeyRevoked(CredentialRef) = "PASSKEY_REVOKED",
+    SessionsRevoked(SessionsRevoked) = "SESSIONS_REVOKED",
+    NotifySent(NotifySent) = "NOTIFY_SENT",
+    Error(ErrorEvent) = "ERROR",
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn samples() -> Vec<Event> {
+        vec![
+            Event::Genesis(Genesis {
+                recovered: false,
+                creation_trading_date: TradingDate::parse("2000-01-03").unwrap(),
+            }),
+            Event::Halt(Halt {
+                codes: vec![Code::UnknownOrder],
+                by: HaltBy::System,
+                order_ids: Some(vec!["O1".into()]),
+            }),
+            Event::Resume(Resume {
+                codes: vec![Code::OwnerHalt],
+            }),
+            Event::PositionAck(PositionAck {}),
+            Event::OrderAck(OrderAck {
+                order_id: "O1".into(),
+                code: Code::UnknownOrder,
+                halt_seq: 7,
+            }),
+            Event::Reconcile(ReconcileEvent {
+                snapshot_hash: None,
+                ok: false,
+                codes: vec![Code::PositionUnexplained],
+                positions: vec![PositionRow {
+                    symbol: "AAA".into(),
+                    delta_qty: 3,
+                    explained_qty: 1,
+                }],
+                cash_delta_usd: Decimal::parse("-1.5").unwrap(),
+            }),
+            Event::NotifySent(NotifySent {
+                k: "attention".into(),
+            }),
+            Event::Error(ErrorEvent {
+                code: Code::LedgerWriteFailed,
+            }),
+            Event::PlanState(PlanStateEvent {
+                plan_id: "P".into(),
+                state: PlanState::Skipped,
+                code: None,
+            }),
+            Event::ConfigSet(ConfigSet {
+                config: Config::default(),
+            }),
+        ]
+    }
+
+    #[test]
+    fn every_sample_roundtrips_through_parts() {
+        for e in samples() {
+            let (k, v, bytes) = e.to_parts().unwrap();
+            assert_eq!(Event::from_parts(&k, v, &bytes), Ok(e.clone()), "{k}");
+            assert!(Event::KINDS.contains(&k.as_str()));
+        }
+    }
+
+    #[test]
+    fn halt_payload_is_exact_jcs() {
+        let e = Event::Halt(Halt {
+            codes: vec![Code::UnknownOrder],
+            by: HaltBy::OwnerMac,
+            order_ids: None,
+        });
+        let (_, _, bytes) = e.to_parts().unwrap();
+        assert_eq!(
+            String::from_utf8(bytes).unwrap(),
+            r#"{"by":"owner-mac","codes":["UNKNOWN_ORDER"],"orderIds":null}"#
+        );
+    }
+
+    #[test]
+    fn non_canonical_or_unknown_payloads_are_refused() {
+        let spaced = br#"{"codes": ["OWNER_HALT"]}"#;
+        assert_eq!(
+            Event::from_parts("RESUME", 1, spaced),
+            Err(EventError::NotCanonical)
+        );
+        assert!(matches!(
+            Event::from_parts("RESUME", 1, br#"{"codes":["NOPE"]}"#),
+            Err(EventError::Payload(_))
+        ));
+        assert!(matches!(
+            Event::from_parts("RESUME", 1, br#"{"codes":[],"extra":1}"#),
+            Err(EventError::Payload(_))
+        ));
+        assert_eq!(
+            Event::from_parts("RESUME", 2, b"{}"),
+            Err(EventError::UnsupportedVersion {
+                kind: "RESUME".into(),
+                v: 2
+            })
+        );
+        assert_eq!(
+            Event::from_parts("WHAT", 1, b"{}"),
+            Err(EventError::UnknownKind("WHAT".into()))
+        );
+    }
+
+    #[test]
+    fn reserved_m7_kinds_read_back() {
+        let e = Event::from_parts("ORDER_INTENDED", 1, br#"{"a":1}"#).unwrap();
+        assert!(matches!(e, Event::Reserved(_)));
+        assert_eq!(
+            e.to_parts().unwrap(),
+            ("ORDER_INTENDED".into(), 1, br#"{"a":1}"#.to_vec())
+        );
+    }
+
+    #[test]
+    fn all_l10_kinds_are_present() {
+        let m6: std::collections::BTreeSet<_> = Event::KINDS.iter().copied().collect();
+        for k in [
+            "GENESIS",
+            "CONFIG_SET",
+            "TARGET_PROPOSED",
+            "TARGET_EFFECTIVE",
+            "TARGET_CANCELED",
+            "SNAPSHOT",
+            "RECONCILE",
+            "CHECK",
+            "PLAN_PROPOSED",
+            "PLAN_STATE",
+            "ORDER_OBSERVED",
+            "FILL_OBSERVED",
+            "MANUAL_MATCHED",
+            "EXTERNAL_ORDER",
+            "HALT",
+            "RESUME",
+            "POSITION_ACK",
+            "ORDER_ACK",
+            "PASSKEY_ENROLLED",
+            "PASSKEY_REVOKED",
+            "SESSIONS_REVOKED",
+            "NOTIFY_SENT",
+            "ERROR",
+        ] {
+            assert!(m6.contains(k), "{k}");
+        }
+        assert_eq!(m6.len() + RESERVED_KINDS.len(), 29);
+    }
+}

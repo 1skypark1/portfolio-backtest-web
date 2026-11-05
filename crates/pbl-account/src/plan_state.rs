@@ -1,0 +1,288 @@
+//! Plan states (P11) and the skip memory (P12).
+
+use crate::code::Stage;
+use crate::plan::Reason;
+use crate::time::{Millis, TradingDate};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum PlanState {
+    Proposed,
+    Approved,
+    Executing,
+    Done,
+    Halted,
+    Skipped,
+    Expired,
+    Superseded,
+    Void,
+}
+
+impl PlanState {
+    pub fn is_terminal(self) -> bool {
+        matches!(
+            self,
+            PlanState::Done
+                | PlanState::Halted
+                | PlanState::Skipped
+                | PlanState::Expired
+                | PlanState::Superseded
+                | PlanState::Void
+        )
+    }
+
+    /// The states that only exist from M7.
+    pub fn stage(self) -> Stage {
+        match self {
+            PlanState::Approved | PlanState::Executing | PlanState::Halted | PlanState::Void => {
+                Stage::M7
+            }
+            _ => Stage::M6,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BadTransition {
+    pub from: PlanState,
+    pub to: PlanState,
+}
+
+/// Whether `from → to` is allowed in `stage`.
+///
+/// M6: `PROPOSED` ends in `DONE`, `SKIPPED`, `EXPIRED` or `SUPERSEDED`. M7 adds `PROPOSED → APPROVED → EXECUTING →
+/// DONE | HALTED`, `APPROVED → VOID`, and a plan that is approved but not sent can still expire (`cutoffAt`).
+pub fn allowed(from: PlanState, to: PlanState, stage: Stage) -> bool {
+    use PlanState::*;
+    let m6 = matches!(
+        (from, to),
+        (Proposed, Done | Skipped | Expired | Superseded)
+    );
+    let m7 = matches!(
+        (from, to),
+        (Proposed, Approved) | (Approved, Executing | Void | Expired) | (Executing, Done | Halted)
+    );
+    match stage {
+        Stage::M6 => m6,
+        Stage::M7 => m6 || m7,
+    }
+}
+
+pub fn transition(
+    from: PlanState,
+    to: PlanState,
+    stage: Stage,
+) -> Result<PlanState, BadTransition> {
+    if allowed(from, to, stage) {
+        Ok(to)
+    } else {
+        Err(BadTransition { from, to })
+    }
+}
+
+/// A `PROPOSED` (or approved) plan expires once `cutoffAt` has passed.
+pub fn expired_at(state: PlanState, cutoff_at: Millis, now: Millis) -> bool {
+    matches!(state, PlanState::Proposed | PlanState::Approved) && now >= cutoff_at
+}
+
+/// A plan as listed for the supersede rule.
+#[derive(Clone, Debug)]
+pub struct ListedPlan {
+    pub plan_id: String,
+    pub state: PlanState,
+    pub reason: Reason,
+}
+
+/// P11: a new plan supersedes the earlier `PROPOSED` plans of the same reason.
+pub fn superseded_by(new_reason: Reason, existing: &[ListedPlan]) -> Vec<String> {
+    existing
+        .iter()
+        .filter(|p| p.state == PlanState::Proposed && p.reason == new_reason)
+        .map(|p| p.plan_id.clone())
+        .collect()
+}
+
+/// What the owner skipped (P12).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SkipMemory {
+    pub reason: Reason,
+    /// The symbols outside their band when the plan was made.
+    pub breached: BTreeSet<String>,
+    pub trading_date: TradingDate,
+}
+
+/// P12: a plan with the same reason and the same set of breached symbols as a skipped one is not announced again and
+/// shows as "건너뜀". A changed set announces again; so does a calendar rebalance on a later day.
+pub fn should_announce(
+    skipped: Option<&SkipMemory>,
+    reason: Reason,
+    breached: &BTreeSet<String>,
+    today: TradingDate,
+) -> bool {
+    match skipped {
+        None => true,
+        Some(s) => {
+            if s.reason != reason || &s.breached != breached {
+                return true;
+            }
+            reason == Reason::Calendar && today != s.trading_date
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALL: [PlanState; 9] = [
+        PlanState::Proposed,
+        PlanState::Approved,
+        PlanState::Executing,
+        PlanState::Done,
+        PlanState::Halted,
+        PlanState::Skipped,
+        PlanState::Expired,
+        PlanState::Superseded,
+        PlanState::Void,
+    ];
+
+    #[test]
+    fn m6_graph() {
+        let ok: Vec<_> = ALL
+            .iter()
+            .filter(|t| allowed(PlanState::Proposed, **t, Stage::M6))
+            .collect();
+        assert_eq!(
+            ok,
+            [
+                &PlanState::Done,
+                &PlanState::Skipped,
+                &PlanState::Expired,
+                &PlanState::Superseded
+            ]
+        );
+        for from in ALL {
+            if from != PlanState::Proposed {
+                assert!(
+                    ALL.iter().all(|t| !allowed(from, *t, Stage::M6)),
+                    "{from:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn m7_adds_approval_path_and_terminal_states_stay_terminal() {
+        assert!(allowed(PlanState::Proposed, PlanState::Approved, Stage::M7));
+        assert!(allowed(
+            PlanState::Approved,
+            PlanState::Executing,
+            Stage::M7
+        ));
+        assert!(allowed(PlanState::Approved, PlanState::Void, Stage::M7));
+        assert!(allowed(PlanState::Executing, PlanState::Halted, Stage::M7));
+        assert!(!allowed(
+            PlanState::Proposed,
+            PlanState::Executing,
+            Stage::M7
+        ));
+        assert!(!allowed(
+            PlanState::Proposed,
+            PlanState::Approved,
+            Stage::M6
+        ));
+        for from in ALL.into_iter().filter(|s| s.is_terminal()) {
+            assert!(
+                ALL.iter().all(|t| !allowed(from, *t, Stage::M7)),
+                "{from:?}"
+            );
+        }
+        assert_eq!(
+            transition(PlanState::Done, PlanState::Proposed, Stage::M7),
+            Err(BadTransition {
+                from: PlanState::Done,
+                to: PlanState::Proposed
+            })
+        );
+    }
+
+    #[test]
+    fn cutoff_expires_open_plans_only() {
+        let c = Millis(1000);
+        assert!(!expired_at(PlanState::Proposed, c, Millis(999)));
+        assert!(expired_at(PlanState::Proposed, c, Millis(1000)));
+        assert!(!expired_at(PlanState::Skipped, c, Millis(5000)));
+    }
+
+    #[test]
+    fn supersedes_same_reason_only() {
+        let ps = vec![
+            ListedPlan {
+                plan_id: "A".into(),
+                state: PlanState::Proposed,
+                reason: Reason::Band,
+            },
+            ListedPlan {
+                plan_id: "B".into(),
+                state: PlanState::Proposed,
+                reason: Reason::Calendar,
+            },
+            ListedPlan {
+                plan_id: "C".into(),
+                state: PlanState::Skipped,
+                reason: Reason::Band,
+            },
+        ];
+        assert_eq!(superseded_by(Reason::Band, &ps), vec!["A".to_string()]);
+    }
+
+    #[test]
+    fn skip_memory_suppresses_repeats() {
+        let day1 = TradingDate::parse("2000-01-03").unwrap();
+        let day2 = TradingDate::parse("2000-01-04").unwrap();
+        let set = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>();
+        let skip = SkipMemory {
+            reason: Reason::Band,
+            breached: set(&["AAA"]),
+            trading_date: day1,
+        };
+        assert!(!should_announce(
+            Some(&skip),
+            Reason::Band,
+            &set(&["AAA"]),
+            day2
+        ));
+        assert!(should_announce(
+            Some(&skip),
+            Reason::Band,
+            &set(&["AAA", "BBB"]),
+            day2
+        ));
+        assert!(should_announce(
+            Some(&skip),
+            Reason::Calendar,
+            &set(&["AAA"]),
+            day2
+        ));
+        assert!(should_announce(None, Reason::Band, &set(&["AAA"]), day1));
+        let cal = SkipMemory {
+            reason: Reason::Calendar,
+            breached: set(&[]),
+            trading_date: day1,
+        };
+        assert!(!should_announce(
+            Some(&cal),
+            Reason::Calendar,
+            &set(&[]),
+            day1
+        ));
+        assert!(should_announce(
+            Some(&cal),
+            Reason::Calendar,
+            &set(&[]),
+            day2
+        ));
+    }
+}
