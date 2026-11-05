@@ -1,0 +1,419 @@
+//! The gateway's in-memory view of the ledger: every rule that says "computed from the ledger" (H1, P12, R5, L8, N4) reads
+//! this fold. It is rebuilt from the events at start and updated with each commit, so a restart sees the same state.
+
+use pbl_account::canon;
+use pbl_account::code::Code;
+use pbl_account::config::Config;
+use pbl_account::event::{Event, Genesis, ReconcileEvent};
+use pbl_account::halt::HaltState;
+use pbl_account::order::{OrderState, Origin, Tracked};
+use pbl_account::plan::{Plan, Reason, ReconcileMark};
+use pbl_account::plan_state::{PlanState, SkipMemory};
+use pbl_account::reconcile::Baseline;
+use pbl_account::snapshot::{Side, Snapshot};
+use pbl_account::target::Target;
+use pbl_account::time::{Millis, TradingDate};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Debug)]
+pub struct PlanRec {
+    pub plan: Plan,
+    pub state: PlanState,
+    pub trading_date: TradingDate,
+    pub proposed_seq: u64,
+    pub proposed_at: Millis,
+    /// The symbols outside their band when the plan was made (P12). Empty for rules without a band.
+    pub breached: BTreeSet<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct OrderRec {
+    pub order_id: String,
+    pub origin: Origin,
+    pub tracked: Tracked,
+    pub recorded_at: Millis,
+    pub symbol: String,
+    pub side: Side,
+    pub qty: u64,
+    pub ordered_at: Option<Millis>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ReconcileRec {
+    pub seq: u64,
+    pub at: Millis,
+    pub ok: bool,
+    pub codes: Vec<Code>,
+}
+
+#[derive(Clone, Debug)]
+pub struct CheckRec {
+    pub seq: u64,
+    pub at: Millis,
+    pub codes: Vec<Code>,
+    pub plan_hash: Option<String>,
+    pub forced_plan_hash: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct FillRec {
+    pub at: Millis,
+    pub diff_vs_ref_bp: Option<i64>,
+    pub diff_vs_close_bp: Option<i64>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ErrorRec {
+    pub seq: u64,
+    pub at: Millis,
+    pub code: Code,
+}
+
+#[derive(Clone, Debug)]
+pub struct PendingTarget {
+    pub target: Target,
+    pub hash: String,
+    pub proposed_at: Millis,
+    pub effective_at: Millis,
+}
+
+#[derive(Default)]
+pub struct LedgerView {
+    pub head_seq: u64,
+    pub created_at: Option<Millis>,
+    pub genesis: Option<Genesis>,
+    pub config: Option<Config>,
+    pub targets: BTreeMap<String, Target>,
+    pub target: Option<(String, Target)>,
+    pub pending: Option<PendingTarget>,
+    pub halt: HaltState,
+    pub plans: BTreeMap<String, PlanRec>,
+    pub skip: Option<SkipMemory>,
+    pub orders: BTreeMap<String, OrderRec>,
+    pub order_fills: BTreeMap<String, u64>,
+    pub external_ids: BTreeSet<String>,
+    pub matched_legs: BTreeSet<(String, u32)>,
+    pub matched_order_of: BTreeMap<(String, u32), String>,
+    /// Snapshots by hash that something may still refer to: the last few, plus every one a plan was made from.
+    recent: Vec<(String, Snapshot)>,
+    plan_snapshots: BTreeMap<String, Snapshot>,
+    pub last_snapshot: Option<(String, Snapshot, Millis)>,
+    pub baseline: Option<Baseline>,
+    pub last_reconcile: Option<ReconcileRec>,
+    pub has_reconcile: bool,
+    pub reconciles: Vec<ReconcileRec>,
+    pub checks: Vec<CheckRec>,
+    pub fills: Vec<FillRec>,
+    pub errors: Vec<ErrorRec>,
+    pub notify_sent: BTreeMap<String, Millis>,
+    pub credentials: BTreeMap<String, bool>,
+    pub sessions_revoked_at: Option<Millis>,
+    pub last_resume_at: Option<Millis>,
+    /// The `RESUME` ledger events since genesis, for the shadow clock.
+    pub resumes: Vec<(u64, Millis)>,
+}
+
+const RECENT_KEEP: usize = 8;
+
+/// The symbols outside their band at the previous close (P12, P4). Uses the same values and the same decision as the
+/// planner: target holdings at the previous close.
+pub fn breached_set(target: &Target, snap: &Snapshot) -> BTreeSet<String> {
+    let values: Vec<i128> = target
+        .assets
+        .iter()
+        .map(|a| {
+            let qty = snap.holding(&a.symbol).map_or(0, |h| h.qty);
+            let close = snap
+                .prev_close_of(&a.symbol)
+                .map_or(0, |p| p.close_usd.micros());
+            i128::from(qty) * close
+        })
+        .collect();
+    target
+        .breached(&values)
+        .iter()
+        .zip(&target.assets)
+        .filter(|(b, _)| **b)
+        .map(|(_, a)| a.symbol.clone())
+        .collect()
+}
+
+impl LedgerView {
+    pub fn snapshot_by_hash(&self, hash: &str) -> Option<&Snapshot> {
+        self.recent
+            .iter()
+            .rev()
+            .find(|(h, _)| h == hash)
+            .map(|(_, s)| s)
+            .or_else(|| self.plan_snapshots.get(hash))
+    }
+
+    pub fn plan_snapshot(&self, plan_id: &str) -> Option<&Snapshot> {
+        let rec = self.plans.get(plan_id)?;
+        self.snapshot_by_hash(&rec.plan.snapshot_hash)
+    }
+
+    pub fn halted(&self) -> bool {
+        self.halt.is_halted()
+    }
+
+    pub fn halt_codes(&self) -> Vec<Code> {
+        self.halt.codes()
+    }
+
+    pub fn reconcile_mark(&self) -> Option<ReconcileMark> {
+        self.last_reconcile.as_ref().map(|r| ReconcileMark {
+            at: r.at,
+            ok: r.ok,
+        })
+    }
+
+    pub fn effective_target(&self) -> Option<&Target> {
+        self.target.as_ref().map(|(_, t)| t)
+    }
+
+    pub fn proposed_plans(&self) -> impl Iterator<Item = &PlanRec> {
+        self.plans
+            .values()
+            .filter(|p| p.state == PlanState::Proposed)
+    }
+
+    /// Orders that are not final and that this ledger placed, observed or recorded (for `liveOrders`).
+    pub fn live_order_count(&self) -> usize {
+        self.orders
+            .values()
+            .filter(|o| !o.tracked.state.is_terminal())
+            .count()
+    }
+
+    pub fn first_ok_reconcile_after_start(&self) -> Option<&ReconcileRec> {
+        self.reconciles.iter().find(|r| r.ok)
+    }
+
+    /// Orders in `UNKNOWN` (M7 states); none exist in M6.
+    pub fn has_unknown_orders(&self) -> bool {
+        self.orders
+            .values()
+            .any(|o| o.tracked.state == OrderState::Unknown)
+    }
+
+    fn make_baseline(&self, snapshot: &Snapshot, at: Millis) -> Baseline {
+        Baseline {
+            at,
+            holdings: snapshot
+                .holdings
+                .iter()
+                .map(|h| (h.symbol.clone(), h.qty))
+                .collect(),
+            usd_cash: snapshot.cash.usd_buying_power,
+            order_fills: self.order_fills.clone(),
+        }
+    }
+
+    pub fn apply(&mut self, seq: u64, at: Millis, ev: &Event) {
+        self.head_seq = seq;
+        match ev {
+            Event::Genesis(g) => {
+                self.created_at = Some(at);
+                self.genesis = Some(g.clone());
+            }
+            Event::ConfigSet(c) => self.config = Some(c.config.clone()),
+            Event::TargetProposed(p) => {
+                self.targets.insert(p.target_hash.clone(), p.target.clone());
+                self.pending = Some(PendingTarget {
+                    target: p.target.clone(),
+                    hash: p.target_hash.clone(),
+                    proposed_at: at,
+                    effective_at: p.effective_at,
+                });
+            }
+            Event::TargetEffective(r) => {
+                if let Some(t) = self.targets.get(&r.target_hash) {
+                    self.target = Some((r.target_hash.clone(), t.clone()));
+                }
+                if self.pending.as_ref().is_some_and(|p| p.hash == r.target_hash) {
+                    self.pending = None;
+                }
+            }
+            Event::TargetCanceled(r) => {
+                if self.pending.as_ref().is_some_and(|p| p.hash == r.target_hash) {
+                    self.pending = None;
+                }
+            }
+            Event::Snapshot(s) => {
+                self.last_snapshot = Some((s.snapshot_hash.clone(), s.snapshot.clone(), at));
+                self.recent
+                    .push((s.snapshot_hash.clone(), s.snapshot.clone()));
+                if self.recent.len() > RECENT_KEEP {
+                    self.recent.remove(0);
+                }
+            }
+            Event::Reconcile(r) => self.apply_reconcile(seq, at, r),
+            Event::Check(c) => self.checks.push(CheckRec {
+                seq,
+                at,
+                codes: c.codes.clone(),
+                plan_hash: c.plan_hash.clone(),
+                forced_plan_hash: c.forced_plan_hash.clone(),
+            }),
+            Event::PlanProposed(p) => {
+                let plan = p.plan.clone();
+                let snap = self.snapshot_by_hash(&plan.snapshot_hash).cloned();
+                let breached = match (self.targets.get(&plan.target_hash), &snap) {
+                    (Some(t), Some(s)) => breached_set(t, s),
+                    _ => BTreeSet::new(),
+                };
+                let trading_date = snap
+                    .as_ref()
+                    .map(|s| s.trading_date)
+                    .unwrap_or_else(|| crate::nytime::ny_date(at));
+                if let Some(s) = snap {
+                    self.plan_snapshots.insert(plan.snapshot_hash.clone(), s);
+                }
+                self.plans.insert(
+                    plan.plan_id.clone(),
+                    PlanRec {
+                        plan,
+                        state: PlanState::Proposed,
+                        trading_date,
+                        proposed_seq: seq,
+                        proposed_at: at,
+                        breached,
+                    },
+                );
+            }
+            Event::PlanState(p) => {
+                if let Some(rec) = self.plans.get_mut(&p.plan_id) {
+                    rec.state = p.state;
+                    if p.state == PlanState::Skipped {
+                        self.skip = Some(SkipMemory {
+                            reason: rec.plan.reason,
+                            breached: rec.breached.clone(),
+                            trading_date: rec.trading_date,
+                        });
+                    }
+                }
+            }
+            Event::OrderObserved(o) => {
+                self.order_fills.insert(o.order_id.clone(), o.filled_qty);
+                let prev_ordered = self.orders.get(&o.order_id).and_then(|r| r.ordered_at);
+                let recorded_at = self
+                    .orders
+                    .get(&o.order_id)
+                    .map_or(at, |r| r.recorded_at);
+                self.orders.insert(
+                    o.order_id.clone(),
+                    OrderRec {
+                        order_id: o.order_id.clone(),
+                        origin: o.origin,
+                        tracked: Tracked {
+                            state: o.state,
+                            filled_qty: o.filled_qty,
+                        },
+                        recorded_at,
+                        symbol: o.symbol.clone(),
+                        side: o.side,
+                        qty: o.qty,
+                        ordered_at: prev_ordered,
+                    },
+                );
+            }
+            Event::FillObserved(f) => self.fills.push(FillRec {
+                at: f.observed_at,
+                diff_vs_ref_bp: f.diff_vs_ref_bp,
+                diff_vs_close_bp: f.diff_vs_close_bp,
+            }),
+            Event::ManualMatched(m) => {
+                self.matched_legs.insert((m.plan_id.clone(), m.leg_no));
+                self.matched_order_of
+                    .insert((m.plan_id.clone(), m.leg_no), m.order_id.clone());
+                if let Some(o) = self.orders.get_mut(&m.order_id) {
+                    o.origin = Origin::Manual;
+                }
+            }
+            Event::ExternalOrder(e) => {
+                self.external_ids.insert(e.order_id.clone());
+                self.order_fills.insert(e.order_id.clone(), e.filled_qty);
+                self.orders.insert(
+                    e.order_id.clone(),
+                    OrderRec {
+                        order_id: e.order_id.clone(),
+                        origin: Origin::External,
+                        tracked: Tracked {
+                            state: e.state,
+                            filled_qty: e.filled_qty,
+                        },
+                        recorded_at: at,
+                        symbol: e.symbol.clone(),
+                        side: e.side,
+                        qty: e.qty,
+                        ordered_at: Some(e.ordered_at),
+                    },
+                );
+            }
+            Event::Halt(_) | Event::OrderAck(_) => self.halt.apply(seq, at, ev),
+            Event::Resume(_) => {
+                self.halt.apply(seq, at, ev);
+                self.last_resume_at = Some(at);
+                self.resumes.push((seq, at));
+            }
+            Event::PositionAck(a) => {
+                self.halt.apply(seq, at, ev);
+                if let Some(h) = &a.snapshot_hash
+                    && let Some(s) = self.snapshot_by_hash(h).cloned()
+                {
+                    self.baseline = Some(self.make_baseline(&s, at));
+                }
+            }
+            Event::PasskeyEnrolled(c) => {
+                self.credentials.insert(c.credential_id.clone(), false);
+            }
+            Event::PasskeyRevoked(c) => {
+                self.credentials.insert(c.credential_id.clone(), true);
+            }
+            Event::SessionsRevoked(_) => self.sessions_revoked_at = Some(at),
+            Event::NotifySent(n) => {
+                self.notify_sent.insert(n.k.clone(), at);
+            }
+            Event::Error(e) => self.errors.push(ErrorRec {
+                seq,
+                at,
+                code: e.code,
+            }),
+            Event::Reserved(_) => {}
+        }
+    }
+
+    fn apply_reconcile(&mut self, seq: u64, at: Millis, r: &ReconcileEvent) {
+        self.halt.apply(seq, at, &Event::Reconcile(r.clone()));
+        let rec = ReconcileRec {
+            seq,
+            at,
+            ok: r.ok,
+            codes: r.codes.clone(),
+        };
+        self.has_reconcile = true;
+        // A reconcile that stopped at the first-reconcile rule (L8) saw the world but did not accept it as a baseline.
+        if let Some(s) = self.snapshot_by_hash(&r.snapshot_hash).cloned() {
+            self.baseline = Some(self.make_baseline(&s, at));
+        }
+        self.last_reconcile = Some(rec.clone());
+        self.reconciles.push(rec);
+    }
+
+    /// What `ok` + `at` of the latest reconcile mean for the status response.
+    pub fn last_reconcile_ok(&self) -> Option<bool> {
+        self.last_reconcile.as_ref().map(|r| r.ok)
+    }
+
+    /// The hash of the snapshot an event refers to, as a short prefix for logs.
+    pub fn short(hash: &str) -> String {
+        canon::parse_hex_hash(hash)
+            .map(|h| canon::prefix8(&h))
+            .unwrap_or_default()
+    }
+
+    pub fn reason_of(&self, plan_id: &str) -> Option<Reason> {
+        self.plans.get(plan_id).map(|p| p.plan.reason)
+    }
+}

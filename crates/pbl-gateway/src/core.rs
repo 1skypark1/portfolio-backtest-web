@@ -1,0 +1,208 @@
+//! The ledger plus its fold: the only place that writes events. Every commit goes through [`Core::commit`], which appends
+//! to the ledger (L3 durable) and only then updates the in-memory view, so the view never gets ahead of the chain.
+
+use crate::nytime;
+use crate::view::LedgerView;
+use pbl_account::code::Code;
+use pbl_account::event::{Event, EventError, Halt, HaltBy};
+use pbl_account::time::Millis;
+use pbl_ledger::{Ledger, LedgerError};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug)]
+pub enum StartError {
+    /// The ledger is missing, broken or locked; the code is the section 8.14 start-refusal or halt code.
+    Ledger(Code, String),
+    /// An event in the ledger does not parse. The ledger is not used.
+    Event(String),
+}
+
+impl StartError {
+    pub fn code(&self) -> Code {
+        match self {
+            StartError::Ledger(c, _) => *c,
+            StartError::Event(_) => Code::LedgerChainBroken,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum CommitError {
+    /// The write failed; the process is halted in memory with this code until it can be written (L3, L6).
+    Failed(Code),
+    Encode,
+}
+
+pub fn ledger_error_code(e: &LedgerError) -> Code {
+    match e {
+        LedgerError::Missing => Code::LedgerMissing,
+        LedgerError::AlreadyExists(_) | LedgerError::OpenFailed(_) => Code::ConfigInvalid,
+        LedgerError::ChainBroken(_) => Code::LedgerChainBroken,
+        LedgerError::AnchorMismatch(_) => Code::LedgerAnchorMismatch,
+        LedgerError::WriteFailed(_) | LedgerError::InvalidInput(_) => Code::LedgerWriteFailed,
+        LedgerError::ClockSkew { .. } => Code::ClockSkew,
+        LedgerError::Locked => Code::LedgerWriteFailed,
+    }
+}
+
+pub struct Core {
+    dir: PathBuf,
+    ledger: Ledger,
+    pub view: LedgerView,
+    /// Halt codes raised while the ledger could not take the event (write failure, clock skew). They count as a halt in
+    /// every gate until [`Core::flush_system_halts`] manages to commit them (H1 needs the ledger to remember).
+    memory_halts: BTreeSet<Code>,
+    anchor_lag: u64,
+}
+
+impl Core {
+    /// Opens an existing ledger (L8: never creates), verifies chain and anchor (L5) and folds every event.
+    pub fn open(dir: &Path) -> Result<Core, StartError> {
+        let (ledger, report) = Ledger::open(dir)
+            .map_err(|e| StartError::Ledger(ledger_error_code(&e), e.code().to_string()))?;
+        let mut view = LedgerView::default();
+        let mut after = 0u64;
+        loop {
+            let batch = ledger
+                .events_since(after, 500)
+                .map_err(|e| StartError::Ledger(ledger_error_code(&e), e.code().to_string()))?;
+            if batch.is_empty() {
+                break;
+            }
+            for e in &batch {
+                let at = pbl_ledger::parse_ts(&e.ts)
+                    .map(Millis)
+                    .ok_or_else(|| StartError::Event(format!("seq {} time", e.seq)))?;
+                let ev = Event::from_parts(&e.kind, e.v, &e.payload)
+                    .map_err(|err| StartError::Event(format!("seq {}: {}", e.seq, event_error_name(&err))))?;
+                view.apply(e.seq, at, &ev);
+                after = e.seq;
+            }
+        }
+        Ok(Core {
+            dir: dir.to_path_buf(),
+            ledger,
+            view,
+            memory_halts: BTreeSet::new(),
+            anchor_lag: report.anchor_lag,
+        })
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    pub fn anchor_lag(&self) -> u64 {
+        self.anchor_lag
+    }
+
+    pub fn tip(&self) -> (u64, pbl_ledger::Hash) {
+        self.ledger.tip()
+    }
+
+    pub fn verify_chain(&self) -> bool {
+        self.ledger.verify().is_ok()
+    }
+
+    /// Append one event. On `Err` nothing was recorded (or only the anchor failed, which the next start repairs) and the
+    /// error code is in [`Core::memory_halt_codes`].
+    pub fn commit(&mut self, now: Millis, ev: &Event) -> Result<u64, CommitError> {
+        let (kind, v, payload) = ev.to_parts().map_err(|_| CommitError::Encode)?;
+        match self.ledger.append(now.0, &kind, v, &payload) {
+            Ok(stored) => {
+                let at = pbl_ledger::parse_ts(&stored.ts).map(Millis).unwrap_or(now);
+                self.view.apply(stored.seq, at, ev);
+                Ok(stored.seq)
+            }
+            Err(e) => {
+                let code = ledger_error_code(&e);
+                self.memory_halts.insert(code);
+                Err(CommitError::Failed(code))
+            }
+        }
+    }
+
+    pub fn memory_halt_codes(&self) -> Vec<Code> {
+        self.memory_halts.iter().copied().collect()
+    }
+
+    /// Halt codes in force: those in the ledger (H1) and those that could not be written yet.
+    pub fn all_halt_codes(&self) -> Vec<Code> {
+        let mut v = self.view.halt_codes();
+        for c in &self.memory_halts {
+            if !v.contains(c) {
+                v.push(*c);
+            }
+        }
+        v
+    }
+
+    pub fn is_halted(&self) -> bool {
+        self.view.halted() || !self.memory_halts.is_empty()
+    }
+
+    /// Tries to write the halts that were raised while the ledger could not take them.
+    pub fn flush_system_halts(&mut self, now: Millis) {
+        let pending: Vec<Code> = self.memory_halts.iter().copied().collect();
+        if pending.is_empty() {
+            return;
+        }
+        let ev = Event::Halt(Halt {
+            codes: pending.clone(),
+            by: HaltBy::System,
+            order_ids: None,
+        });
+        let Ok((kind, v, payload)) = ev.to_parts() else {
+            return;
+        };
+        if let Ok(stored) = self.ledger.append(now.0, &kind, v, &payload) {
+            let at = pbl_ledger::parse_ts(&stored.ts).map(Millis).unwrap_or(now);
+            self.view.apply(stored.seq, at, &ev);
+            for c in pending {
+                self.memory_halts.remove(&c);
+            }
+        }
+    }
+
+    pub fn log_events(
+        &self,
+        after: u64,
+        limit: usize,
+    ) -> Result<Vec<(u64, Millis, Event)>, StartError> {
+        let batch = self
+            .ledger
+            .events_since(after, limit)
+            .map_err(|e| StartError::Ledger(ledger_error_code(&e), e.code().to_string()))?;
+        let mut out = Vec::with_capacity(batch.len());
+        for e in batch {
+            let at = pbl_ledger::parse_ts(&e.ts)
+                .map(Millis)
+                .ok_or_else(|| StartError::Event("time".into()))?;
+            let ev = Event::from_parts(&e.kind, e.v, &e.payload)
+                .map_err(|err| StartError::Event(event_error_name(&err).into()))?;
+            out.push((e.seq, at, ev));
+        }
+        Ok(out)
+    }
+
+    pub fn newest_events(&self, count: usize) -> Result<Vec<(u64, Millis, Event)>, StartError> {
+        let head = self.view.head_seq;
+        let from = head.saturating_sub(count as u64);
+        self.log_events(from, count)
+    }
+
+    pub fn ny_today(&self, now: Millis) -> pbl_account::time::TradingDate {
+        nytime::ny_date(now)
+    }
+}
+
+fn event_error_name(e: &EventError) -> &'static str {
+    match e {
+        EventError::UnknownKind(_) => "unknown kind",
+        EventError::UnsupportedVersion { .. } => "unsupported version",
+        EventError::Payload => "payload",
+        EventError::NotCanonical => "not canonical",
+        EventError::Canon(_) => "canon",
+    }
+}
