@@ -1,0 +1,51 @@
+{
+  "id": "fail_invalid_bounds_not_an_object",
+  "description": "bounds가 객체가 아니면 invalid_bounds.",
+  "tags": ["m3-bounds", "failure"],
+  "derivation": [
+    "bounds가 숫자 5다. 객체가 아닌 bounds는 invalid_bounds다. 기대 결과는 status failure, reason invalid_bounds."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-02-01", "2023-02-02", "2023-02-03"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.01, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-02-03", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-02-01"
+      },
+      "B": {
+        "returns": [null, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-02-03", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-02-01"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-02"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {
+    "id": "p",
+    "name": "p",
+    "weights": {"A": 60, "B": 40},
+    "bounds": 5
+  },
+  "options": {
+    "start": "2023-02-01",
+    "end": "2023-02-03",
+    "dataMode": "extended",
+    "initialUsd": 1000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "none"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+  },
+  "expected": {"status": "failure", "reason": "invalid_bounds"}
+}

@@ -1,0 +1,72 @@
+{
+  "id": "contribution_shortfall_with_cost",
+  "description": "비용이 있으면 N = C/(1+c)로 채우고 비용 c·N은 그날 수익률에서 뺀다. 수수료 100bp, 초기금 101(순매수 100), 납입 14.14(N = 14) → 보유 [60, 32.4, 21.6]. 총액 C로 채우면 틀린다.",
+  "tags": ["m3-shortfall"],
+  "derivation": [
+    "수수료 100bp(c = 0.01). 시작일 매수: 순매수 101/1.01 = 100을 A 50 / B 30 / C 20으로 사고 비용 1을 낸다. 02-01에 A +20%, C −50% → h = [60, 30, 10].",
+    "납입 14.14의 순매수액 N = 14.14/1.01 = 14, 비용 c·N = 0.14(그날 수익률에서 뺀다). 수준 채우기는 N = 14로 한다: μ = 108(water_fill 예제와 같다), buy = [0, 2.4, 11.6]. 총액 14.14로 채우면 μ가 달라져 다른 값이 나온다.",
+    "보유 [60, 32.4, 21.6], V = 114. invested = 101 + 14.14 = 115.14, totalCost = 1 + 0.14 = 1.14. 손익 A +10, C −10 → finalValue = 115.14 − 1.14 + 0 = 114."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-31", "2023-02-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.2],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-31", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-31"
+      },
+      "B": {
+        "returns": [null, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-31", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-01-31"
+      },
+      "C": {
+        "returns": [null, -0.5],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-31", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:C", "sourceLabel": "C"}],
+        "actualFrom": "2023-01-31"
+      }
+    },
+    "riskFree": {"returns": [null, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {
+    "id": "p",
+    "name": "p",
+    "weights": {"A": 50, "B": 30, "C": 20}
+  },
+  "options": {
+    "start": "2023-01-31",
+    "end": "2023-02-01",
+    "dataMode": "extended",
+    "initialUsd": 101,
+    "monthlyContributionUsd": 14.14,
+    "rebalance": {"kind": "none"},
+    "reinvestDistributions": true,
+    "feeBps": 100,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall"
+  },
+  "expected": {
+    "status": "ok",
+    "warnings": [],
+    "tradeCount": 0,
+    "totalCost": 1.14,
+    "totalTax": 0.0,
+    "invested": 115.14,
+    "finalValue": 114.0,
+    "contributionUsd": {"A": 10.0, "B": 0.0, "C": -10.0},
+    "contributionCash": 0.0,
+    "value": [100.0, 114.0],
+    "weights": [0.5, 0.3, 0.2, 0.5263157894736842, 0.28421052631578947, 0.18947368421052632],
+    "rebalances": []
+  }
+}
