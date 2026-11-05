@@ -511,14 +511,16 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 - `holdingsHash`는 `pbl/snapshot/v1` 영역에서 `[{symbol, qty}]`를 해시한다. 수량이 양수인 보유만 넣고(목표 밖 종목 포함), 종목 코드 오름차순이다.
 - 금액을 반올림하는 규칙(P8의 수수료 추정, P4의 목표 금액과 납입 크기)은 마이크로달러(µ, 10⁻⁶달러) 단위로 센다.
 - 금액·가격 10진수 문자열은 정준형으로 쓴다. 지수 표기와 `+`가 없고, 소수점 아래 끝 0이 없으며, 정수면 소수점이 없다. 0은 `"0"`이고 음수만 `-`를 붙인다. 해시 전에 이 형식으로 만든다.
+- `snapshotHash` 전에 `quotes`, `prevClose`, `holdings`는 종목 코드 오름차순, `openOrders`는 `orderId` 오름차순으로 정렬한다.
+- `estFeeUsd`는 그 다리의 수수료 추정(P8)이고 µ 단위 값이다. 매도 다리에도 기록하고 `planHash`가 덮는 다리 필드에 든다.
 - `planHash`는 `pbl/plan/v1` 영역에서 A1이 덮는 필드만 해시한다. `ruleVersion`, `targetHash`, `snapshotHash`, `holdingsHash`, `reason`, `variant`, `legs`(다리 표의 필드 전부), `caps`, `cutoffAt`이다. `planId`와 `createdAt`은 넣지 않는다(P1). `funded`와 `shortUsd`는 해시에 넣는 입력에서 결정적으로 나오므로 넣지 않는다.
 
 | 객체 | 필드(요지) | 식별 |
 |---|---|---|
 | 목표 Target | `assets[{symbol, weightBp, lowerBp?, upperBp?}]`, `rule`(아래), `cooldownHours` | `targetHash` |
-| 관측 Snapshot | `takenAt`, `tradingDate`, `session{state, closeAt, cutoffAt}`, `holdings[{symbol, qty, sellableQty, avgPriceUsd?}]`, `cash{usdBuyingPower, krwBuyingPower}`, `openOrders[]`, `quotes[{symbol, priceUsd, quoteAt?}]`, `prevClose[{symbol, closeUsd}]`, `fxUsdKrw`, `parts{이름: 읽은 시각}` | `snapshotHash`. `holdingsHash`는 종목과 수량만 덮는다 |
+| 관측 Snapshot | `takenAt`, `tradingDate`, `session{state, closeAt, cutoffAt}`, `holdings[{symbol, qty, sellableQty, avgPriceUsd?}]`, `cash{usdBuyingPower, krwBuyingPower}`, `openOrders[]`, `quotes[{symbol, priceUsd, quoteAt?}]`, `prevClose[{symbol, closeUsd}]`, `fxUsdKrw`, `commissionRate?`, `parts{이름: 읽은 시각}` | `snapshotHash`. `holdingsHash`는 종목과 수량만 덮는다 |
 | 계획 Plan | `ruleVersion`, `targetHash`, `snapshotHash`, `holdingsHash`, `reason`(`band`·`calendar`·`contribution`), `variant`(`full`·`sellsOnly`·`buysOnly`), `funded`, `shortUsd`, `legs[]`, `caps`, `cutoffAt`, `createdAt` | `planId`(ULID), `planHash` |
-| 다리 Leg | `legNo`, `symbol`, `side`(`BUY`·`SELL`), `qty`, `orderType`(`LIMIT`), `timeInForce`(`CLS`·`DAY`), `limitPriceUsd`, `refPriceUsd`, `refPriceAt`, `estNotionalUsd` | `(planId, legNo)` |
+| 다리 Leg | `legNo`, `symbol`, `side`(`BUY`·`SELL`), `qty`, `orderType`(`LIMIT`), `timeInForce`(`CLS`·`DAY`), `limitPriceUsd`, `refPriceUsd`, `refPriceAt`, `estNotionalUsd`, `estFeeUsd` | `(planId, legNo)` |
 | 승인 Approval (M7) | `planId`, `planHash`, `nonce`, `issuedAt`, `expiresAt`, `credentialId`, `uv`, 검증 결과 | `approvalId` |
 | 주문 Order | `origin`(`ours`·`manual`·`external`), `planId?`, `legNo?`, `clientOrderId?`, `requestHash?`, `orderId?`, `state`, `filledQty`, `avgFillPriceUsd?` | `clientOrderId` 또는 `orderId` |
 | 체결 Fill | `orderId`, `filledQty`, `avgPriceUsd`, `feeUsd?`, `settlementDate?`, `observedAt`, `diffVsRefBp?`, `diffVsCloseBp?` | `(orderId, observedAt)` |
@@ -559,26 +561,27 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 - **P3. 마감.** `cutoffAt`은 정규장 마감에서 `leadMin`(기본 60분)을 뺀 시각이다. 마감 시각은 브로커 장 캘린더 값을 쓰고, 조기 마감일도 그 값을 따른다(가정 A11·A19).
 - **P4. 판정과 크기.** 언제 하고 목표를 어디로 맞추는지는 §4가 정한다. 아래는 실계좌에서 §4와 다르거나 §4가 정하지 않은 곳이다.
   - **대상 종목.** 계획은 목표의 종목만 다룬다. 목표 밖 보유는 판정 분모와 T0에서 빼고 화면에 따로 보여 준다. 계획을 막지 않고, 계획이 사거나 팔지 않는다.
-  - **가격 기준.** 밴드 판정을 뺀 비중, 목표 대비 차이와 부족 금액, 이탈, "1주 금액"은 그 계획의 `refPrice`(계획을 만든 관측의 종목 시세, 다리의 `refPriceUsd`)로 잰다. 지정가(P8)는 P7 단계 1의 수량, 금액 추정, 충당 판정에만 쓴다.
+  - **가격 기준.** 밴드 판정을 뺀 비중, 목표 대비 차이와 부족 금액, 이탈, "1주 금액"은 그 계획의 `refPrice`(계획을 만든 관측의 종목 시세, 다리의 `refPriceUsd`)로 잰다. 지정가(P8)는 P7 단계 1의 수량, 금액 추정(`estNotionalUsd`, `estFeeUsd`), P7 단계 1~3과 P10(c)의 충당 판정에만 쓴다.
   - **밴드 판정.** 직전 거래일 종가(`prevClose`, 일봉을 `adjusted=false`로 읽는다, 가정 A21)로 계산한 비중으로 한다. 수량은 지금 시세로 다시 계산하고, 그날 종가에 체결되게 낸다. §4의 "t 종가 판정, t+1 종가 실행"과 같은 구조다.
   - **판정 분모.** 목표 종목 보유의 `prevClose` 평가액 합 `V`다. 현금은 넣지 않는다. §4 해석 확정 11(재투자 OFF 현금을 분모에 넣는다)에 대한 명시적 예외이고, 가정 A6이 확인된 뒤 M7 승인 전에 다시 본다.
   - **판정식.** 종목 a의 `prevClose` 평가액 `v_a`에 대해 위쪽 이탈은 `upperBp`가 있으면 `10000·v_a > upperBp·V`, 없으면 `10000·v_a − weightBp·V > bandBp·V`다. 아래쪽은 `lowerBp`가 있으면 `10000·v_a < lowerBp·V`, 없으면 `weightBp·V − 10000·v_a > bandBp·V`다. 정수·10진수로 정확히 비교하고 부동소수점을 쓰지 않는다. 경계에 정확히 닿으면 이탈이 아니다(§4와 같다). 백테스트의 f64 판정과는 정확히 경계인 값에서만 갈릴 수 있다([결정](decisions.md) M6 S1의 예외).
   - **크기 총액 T0.** 목표 종목 보유의 `refPrice` 평가액 합 + P6이다. `full`의 목표 금액은 `T0 × weightBp / 10000`을 µ 단위로 내린 값이다. P10 (e)·(f)는 모든 계획에서 이 T0를 분모로 쓴다. 현금(P6)을 편입하므로 크기는 §4 해석 확정 11과 같은 방향이다.
-  - **`partial`.** 목표 금액은 §4 `partial` 도착 금액이다. 이탈 종목은 `T0 × weightBp / 10000`, 나머지 종목은 `T0 − 이탈 종목 목표 금액 합`을 `refPrice` 평가액 비례로 나눈 금액이고, 모두 µ 단위로 내린다. 이탈하지 않은 종목의 평가액 합이 0이면 `partial`은 `full`과 같다.
+  - **`partial`.** 목표 금액은 §4 `partial` 도착 금액이다. 이탈 종목은 `T0 × weightBp / 10000`, 나머지 종목은 `T0 − 이탈 종목 목표 금액 합`을 `refPrice` 평가액 비례로 나눈 금액이다. 비례 배분은 정확한 유리수로 계산한 뒤 µ 단위로 내린다. 이탈하지 않은 종목의 평가액 합이 0이면 `partial`은 `full`과 같다.
   - **달력 규칙**은 해당 기간의 마지막 거래일에 지금 시세로 계산한다(`rule`의 점검일은 §8.3).
-  - **납입(`reason=contribution`).** 같은 점검에서 `band`·`calendar` 계획이 없고, 아래 크기로 계산한 P7 결과에 매수 다리가 하나 이상 있을 때 `buysOnly` 계획을 낸다. 크기는 §4 `shortfall`이다. `h_a`는 목표 종목의 `refPrice` 평가액, `C`는 P6, `N = floor(C / (1 + feeRatePpm/10⁶)) − 10µ × 목표 종목 수`(µ 단위 내림)다. 목표 금액은 수준 채우기의 `μ·t_a`(`t_a = weightBp/10000`)를 µ 단위로 내린 값이고, 그 차이(`buy_a`)를 P7에 쓴다. P10의 비중 분모는 다른 계획처럼 T0다. `GET /api/v1/contribution?usd=`는 `C` 자리에 그 금액을 넣어 같은 식으로 계산한다.
+  - **납입(`reason=contribution`).** 같은 점검에서 `band`·`calendar` 계획이 없고, 아래 크기로 계산한 P7 결과에 매수 다리가 하나 이상 있을 때 `buysOnly` 계획을 낸다. 크기는 §4 `shortfall`이다. `h_a`는 목표 종목의 `refPrice` 평가액, `C`는 P6, `N = floor(C / (1 + feeRatePpm/10⁶)) − 10µ × 목표 종목 수`(µ 단위 내림)다. `N ≤ 0`이면 납입 계획이 없다. 목표 금액은 수준 채우기의 `μ·t_a`(`t_a = weightBp/10000`)이고, `μ`와 `μ·t_a`는 정확한 유리수로 계산한 뒤 µ 단위로 내린다. 그 차이(`buy_a`)를 P7에 쓴다. P10의 비중 분모는 다른 계획처럼 T0다. `GET /api/v1/contribution?usd=`는 `C` 자리에 그 금액을 넣어 같은 식으로 계산한다.
   - **납입 정책(소유자 결정, 2026-11-06).** 실계좌 납입은 `shortfall`이다. 백테스트 화면의 기본값 `target`([결정](decisions.md) Q8)은 그대로 두고, 실계좌 비교 화면 반영은 S11에서 한다.
 - **P5. 매도 수량.** `floor(|차이| / refPrice)`로 정하고, 보유 수량과 매도 가능 수량 중 작은 쪽을 넘지 않는다.
 - **P6. 매수에 쓸 돈.** `P6 = max(0, cash.usdBuyingPower − feeReserveUsd)`다. `cash.usdBuyingPower`는 브로커 `cashBuyingPower`(USD, 가정 A15)다. 같은 계획의 매도 대금은 넣지 않는다. 같은 날 매도 대금을 다시 쓸 수 있다는 가정 A6이 확인되기 전까지 그렇다.
   - `feeReserveUsd`는 소유자가 계획에 쓰지 않고 남겨 둘 USD를 정하는 설정이고 기본값은 0이며 0 이상이다. 수수료가 아니다. 수수료는 P8의 추정으로 P7 단계 1, P10(c), 납입의 `N`에서 따로 세므로 여기서 다시 빼지 않는다.
 - **P7. 매수 수량.**
-  1. 종목마다 먼저 `floor(차이 / limitPrice)`주를 잡는다. 단계 1 필요액은 매수 다리 `estNotionalUsd`의 합 + 매수 다리의 수수료 추정 합이다. 매도 대금은 넣지 않는다(P6). 매도 수수료는 브로커가 매도 대금에서 빼므로 P6에서 나가지 않고 여기에 넣지 않는다. `funded`는 이것으로 정한다(P9).
+  1. 종목마다 먼저 `floor(차이 / limitPrice)`주를 잡는다. 단계 1 필요액은 매수 다리 `estNotionalUsd`의 합 + 매수 다리 `estFeeUsd`의 합이다. 매도 대금은 넣지 않는다(P6). 매도 수수료는 브로커가 매도 대금에서 빼므로 P6에서 나가지 않고 여기에 넣지 않는다. `funded`는 이것으로 정한다(P9).
   2. `funded=true`일 때만 한다. 남은 돈(P6 − 같은 식의 지금까지 필요액)으로 한 번에 1주씩 더한다. 후보는 목표 대비 부족 금액이 가장 큰 종목이고, 동률이면 종목 코드 오름차순으로 고른다.
-  3. 그 1주가 해당 종목의 목표 이탈을 줄이고 수수료 추정까지 남은 돈으로 낼 수 있을 때만 더한다. 아니면 그 종목을 건너뛰고 다음으로 부족 금액이 큰 종목을 본다. 더할 수 있는 후보가 없으면 멈춘다.
+  3. 그 1주가 해당 종목의 목표 이탈(`refPrice` 기준)을 줄이고, 더한 뒤의 필요액이 P6 이하일 때만 더한다. 1주를 더하면 그 다리의 `estNotionalUsd`를 새 수량 × 지정가로, `estFeeUsd`를 새 금액에 대한 `ceil`로 다시 계산한다. 1주분 수수료를 따로 더하지 않는다. 아니면 그 종목을 건너뛰고 다음으로 부족 금액이 큰 종목을 본다. 더할 수 있는 후보가 없으면 멈춘다.
 - **P8. 지정가.** 매수는 `ceilTick(ref × (1 + slipBp/10000))`, 매도는 `floorTick(ref × (1 − slipBp/10000))`이다. `slipBp` 기본값은 100이고 범위는 0~1000이다. 호가 단위는 0.01달러다(가정 A12).
   - 금액 추정 `estNotionalUsd`는 매수면 수량 × 매수 지정가(틱 위로 올림), 매도면 수량 × 매도 지정가(틱 아래로 내림)다.
-  - 수수료 추정은 매수·매도 모든 다리에 붙어 계획에 기록되고, 다리마다 `ceil(estNotionalUsd × feeRatePpm / 10⁶)` µ다. `feeRatePpm`은 브로커 수수료율(가정 A15)을 ppm으로 옮긴 0 이상의 정수다.
-  - `slipBp`, `feeRatePpm`, `feeReserveUsd`가 범위 밖이거나 정수가 아니면(`feeReserveUsd`는 0 이상의 10진수) 설정 오류(`CONFIG_INVALID`)로 거부한다.
+  - 수수료 추정 `estFeeUsd`는 매수·매도 모든 다리에 붙어 계획에 기록되고, 다리마다 `ceil(estNotionalUsd × feeRatePpm / 10⁶)` µ다.
+  - `feeRatePpm`은 설정이 아니라 브로커 값이다. 관측의 `commissionRate`(`GET /commissions`의 미국 `commissionRate`, 10진수 문자열, 가정 A15)에서 `feeRatePpm = ceil(commissionRate × 10⁶)`로 만든다. 올림이 보수적이다. 값이 없거나 0 이상의 숫자가 아니면 계획을 내지 않고 `UNCLASSIFIED_RESPONSE`(읽기: 미룸과 기록)로 막는다. 맞는 막음 코드가 따로 없기 때문이다.
+  - 설정 값은 `slipBp`와 `feeReserveUsd`뿐이다. `slipBp`가 0~1000의 정수가 아니거나 `feeReserveUsd`가 0 이상의 10진수가 아니면 설정 오류(`CONFIG_INVALID`)로 거부한다.
 - **P9. 계획 변형.**
   - `full`: 매수 한도를 풀고 계산한 계획이다. P7 단계 1 필요액이 P6 이하면 `funded=true`이고 `shortUsd`는 0이다.
   - 단계 1 필요액이 P6을 넘으면 `full`은 `funded=false`이고 단계 1 수량을 그대로 싣는다. `shortUsd`는 단계 1 필요액 − P6을 센트로 올린 값이다. 표시만 하고, 이때 승인할 수 있는 `sellsOnly` 계획(그 `full`의 매도 다리)을 따로 낸다.
@@ -589,7 +592,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 - **P10. 불변식.** 계획을 만든 직후 검사한다. 어기면 그 계획을 버리고 `PLAN_INVARIANT`로 정지한다. (c)는 `funded=true`인 계획에만 적용한다.
   - (a) 수량은 양의 정수다.
   - (b) 매도 수량은 보유 수량과 매도 가능 수량 중 작은 쪽 이하다.
-  - (c) 매수 다리 `estNotionalUsd`의 합 + 매수 다리의 수수료 추정 합이 P6 이하다(P7 단계 1 필요액과 같은 식, 매도 대금과 매도 수수료 제외).
+  - (c) 매수 다리 `estNotionalUsd`의 합 + 매수 다리 `estFeeUsd`의 합이 P6 이하다(P7 단계 1 필요액과 같은 식, 매도 대금과 매도 수수료 제외).
   - (d) 한 계획에서 같은 종목을 사고팔지 않는다.
   - (e) 실행 뒤 Σ|비중 − 목표|가 실행 전보다 크지 않다.
   - (f) 범위 안에 있던 종목을 범위 밖으로 밀지 않는다.
@@ -623,7 +626,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
   - `holdingsHash`와 목표 해시가 계획과 같다.
   - 각 시세가 refPrice의 ±`driftBp`(기본 50) 안이다.
   - P2와 P6이 지금도 맞다.
-  - 보내기 직전뿐 아니라 게이트웨이 시작 때와 매 점검마다 `APPROVED` 계획에 이 점검을 돌린다. 마감이 지난 계획은 여기서 `VOID`가 된다(P11).
+  - 보내기 직전뿐 아니라 게이트웨이 시작 때와 매 점검마다 `APPROVED` 계획에 이 점검을 돌린다. 마감이 지난 계획은 여기서 `VOID`가 된다(P11). (M7) 매 점검의 A5 정리와 보내기는 같은 잠금으로 직렬화한다.
 - **A6. 재사용 금지.** 쓴 nonce, 폐기된 자격 증명, 이미 `APPROVED`나 `EXECUTING`인 계획에 대한 승인은 거부한다.
 
 ### 8.7 주문 상태 기계
@@ -825,7 +828,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | `UNKNOWN_ORDER` | 정지 | L8(새 장부의 첫 대사에서 구별할 수 없는 주문) | 대상 전부 `pbl ack <orderId>` 뒤 resume | M6 |
 | `POSITION_UNEXPLAINED` | M6 막음, M7 정지 | R5 | `pbl ack --position` | M6 |
 | `PLAN_INVARIANT` | 정지 | P10 위반, 400 응답 | 수정본을 배포한 뒤 resume | M6 |
-| `UNCLASSIFIED_RESPONSE` | 읽기: 미룸과 기록, 주문: 정지 | 분류표에 없는 응답 | 분류표를 갱신 | M6·M7 |
+| `UNCLASSIFIED_RESPONSE` | 읽기: 미룸과 기록, 주문: 정지 | 분류표에 없는 응답, 쓸 수 없는 `commissionRate`(P8) | 분류표를 갱신 | M6·M7 |
 | `ORDER_UNKNOWN` | 정지 | O6, U1 | U2~U4로 해소한 뒤 resume | M7 |
 | `BUY_REJECTED` | 정지 | §8.8의 422 | 소유자가 환전이나 사전 절차를 마친 뒤 resume | M7 |
 | `PLAN_PARTIAL` | 정지 | 첫 다리 뒤 거절 | 대사 OK 뒤 resume | M7 |
@@ -837,7 +840,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | `RATE_LIMITED`, `BROKER_UNAVAILABLE` | 미룸 | 읽기의 429, 5xx, 시간 초과 | 자동. 점검 창을 넘기면 놓친 점검으로 기록한다 | M6 |
 | `SESSION_REQUIRED`, `UV_REQUIRED`, `ORIGIN_MISMATCH`, `CREDENTIAL_REVOKED`, `ENROLL_CODE_INVALID` | 거부 | W3~W5 | | M6 |
 | `APPROVAL_EXPIRED`, `APPROVAL_REPLAYED`, `PLAN_NOT_APPROVABLE` | 거부 | A3, A6 | | M7 |
-| `CONFIG_INVALID`, `LEDGER_MISSING`, `TOKEN_LOCK_HELD` | 시작 안 함 | §8.2, L8, P6·P8의 설정 범위 | 원인을 없앤다 | M6 |
+| `CONFIG_INVALID`, `LEDGER_MISSING`, `TOKEN_LOCK_HELD` | 시작 안 함 | §8.2, L8, `slipBp`·`feeReserveUsd` 범위(P6, P8) | 원인을 없앤다 | M6 |
 
 ### 8.15 위험 대응표 (로드맵 "주문 안전장치")
 
