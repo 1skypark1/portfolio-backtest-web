@@ -59,6 +59,8 @@ export interface Settings {
   taxMode: TaxMode
   /** The simple-mode rate kept while `korea` is on, so switching back restores it. */
   simpleTaxRatePct: number
+  /** The `korea` rate kept while `simple` is on, so switching back restores a custom rate. */
+  koreaTaxRatePct: number
   /** `korea` only. Annual deduction in won. */
   taxDeductionKrw: number
   /** `korea` only. Dividend withholding estimate in percent; it never moves the path. */
@@ -70,6 +72,8 @@ export interface CustomPreset {
   name: string
   assets: AssetWeight[]
   rebalance?: RebalanceRule
+  /** Per-asset limits, as on a portfolio. Absent in presets saved before they kept them. */
+  bounds?: Record<string, Bounds>
 }
 
 /** What a share link or an exported JSON carries. */
@@ -100,7 +104,7 @@ export interface AppState extends AppConfig {
   previous: AppConfig | null
 }
 
-export type PresetDefinition = Pick<CustomPreset, 'name' | 'assets' | 'rebalance'>
+export type PresetDefinition = Pick<CustomPreset, 'name' | 'assets' | 'rebalance' | 'bounds'>
 
 export type Action =
   | { type: 'addPortfolio'; id: string; preset?: PresetDefinition }

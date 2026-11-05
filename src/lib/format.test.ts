@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compactAmount, createMoney, fullAmount, pct, ratio, sharePct, signedPct } from './format'
+import { compactAmount, createMoney, fullAmount, pct, ratio, sharePct, signedPct, taxText } from './format'
 
 describe('format', () => {
   it('drops the sign when rounding leaves nothing but zeros', () => {
@@ -56,5 +56,20 @@ describe('format', () => {
     expect(money.toDisplay(5)).toBe(5000)
     expect(money.full(5)).toBe('₩5,000')
     expect(fullAmount(-1234.5, 'USD')).toBe('−$1,235')
+  })
+})
+
+describe('taxText', () => {
+  const krw = createMoney('KRW', 1)
+  it('words a net refund as a refund, not as a negative tax', () => {
+    expect(taxText(krw, -590_000)).toBe('환급 ₩590,000')
+  })
+  it('keeps a missing value missing instead of printing zero', () => {
+    expect(taxText(krw, Number.NaN)).toBe('없음')
+  })
+  it('prints a tax and zero as they are, and a refund that rounds to nothing as zero', () => {
+    expect(taxText(krw, 1_234_000)).toBe('₩1,234,000')
+    expect(taxText(krw, 0)).toBe('₩0')
+    expect(taxText(krw, -0.2)).toBe('₩0')
   })
 })

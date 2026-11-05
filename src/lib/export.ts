@@ -7,7 +7,7 @@
 //     empty cell. It is never written as 0.
 //   - Money is in the screen's display currency; rates are percent numbers with the unit in the header.
 
-import type { BacktestResult } from '../engine/types'
+import type { BacktestResult, Bounds } from '../engine/types'
 import { DATA_LEVELS } from '../engine/types'
 import { sharePct, type Money } from './format'
 import { levelLabel } from './reliability'
@@ -91,6 +91,8 @@ export function dataLevelDisclaimer(results: readonly BacktestResult[]): string 
 export interface ExportMeta {
   /** Conditions in words, as built by `conditionRows`. */
   conditions: string
+  /** Per-asset limits by portfolio id, as typed. The engine uses them under `band` and `composite` only. */
+  bounds?: Readonly<Record<string, Readonly<Record<string, Bounds>>>>
 }
 
 function preamble(results: readonly BacktestResult[], meta: ExportMeta): CsvValue[][] {
@@ -103,6 +105,20 @@ function extremeYear(result: BacktestResult, best: boolean): { period: string; v
   let chosen: BacktestResult['annualReturns'][number] | null = null
   for (const year of result.annualReturns) if (!chosen || (best ? year.return > chosen.return : year.return < chosen.return)) chosen = year
   return chosen ? { period: `${chosen.period}${chosen.partial ? ' (일부)' : ''}`, value: asPercent(chosen.return) } : { period: '', value: null }
+}
+
+/** `SPY 하 10 상 40 / QQQ 상 30` in percent of the portfolio, in the order of the holdings. Empty when none were set. */
+function limitsText(result: BacktestResult, meta: ExportMeta): string {
+  const own = meta.bounds?.[result.portfolioId]
+  // Only these rules use the limits; under any other the engine ignores them, so the file does not list them as in force.
+  if (!own || (result.rebalanceRule.kind !== 'band' && result.rebalanceRule.kind !== 'composite')) return ''
+  const parts: string[] = []
+  for (const id of result.assetIds) {
+    const b = own[id]
+    if (!b || (b.minPct === undefined && b.maxPct === undefined)) continue
+    parts.push(`${id}${b.minPct !== undefined ? ` 하 ${b.minPct}` : ''}${b.maxPct !== undefined ? ` 상 ${b.maxPct}` : ''}`)
+  }
+  return parts.join(' / ')
 }
 
 function holdings(result: BacktestResult): string {
@@ -122,7 +138,7 @@ export function uniqueNames(names: readonly string[]): string[] {
 export function buildResultsCsv(results: readonly BacktestResult[], money: Money, meta: ExportMeta): string {
   const currency = money.currency
   const header = [
-    '포트폴리오', '시작일', '종료일', '구성(%)', '리밸런싱 규칙', `투자원금(${currency})`, `최종 평가액(${currency})`, '누적수익률 TWR(%)', 'CAGR(%)', 'MWR(%)', '변동성(%)', 'MDD(%)',
+    '포트폴리오', '시작일', '종료일', '구성(%)', '종목별 상하한(%)', '리밸런싱 규칙', `투자원금(${currency})`, `최종 평가액(${currency})`, '누적수익률 TWR(%)', 'CAGR(%)', 'MWR(%)', '변동성(%)', 'MDD(%)',
     'MDD 고점일', 'MDD 저점일', 'MDD 회복일', 'MDD 회복 일수', '샤프', '소르티노', '칼마', '최고 연도', '최고 연도 수익률(%)', '최악 연도', '최악 연도 수익률(%)', '최장 연속 손실(개월)',
     '거래 횟수', `거래비용(${currency})`, `세금(${currency})`, '실제 상품 실적 비율(%)', '대체·합성 등 비율(%)', '데이터 수준',
   ]
@@ -133,7 +149,7 @@ export function buildResultsCsv(results: readonly BacktestResult[], money: Money
     const worst = extremeYear(r, false)
     const replaced = DATA_LEVELS.filter((l) => l !== 'ACTUAL_ETF').reduce((sum, l) => sum + (r.reliability.byLevel[l] ?? 0), 0)
     return [
-      names[i], r.start, r.end, holdings(r), ruleLabel(r.rebalanceRule), moneyCell(money, r.invested), moneyCell(money, r.finalValue), asPercent(m.twrEnd - 1), asPercent(m.cagr), asPercent(m.mwr), asPercent(m.volatility),
+      names[i], r.start, r.end, holdings(r), limitsText(r, meta), ruleLabel(r.rebalanceRule), moneyCell(money, r.invested), moneyCell(money, r.finalValue), asPercent(m.twrEnd - 1), asPercent(m.cagr), asPercent(m.mwr), asPercent(m.volatility),
       asPercent(m.mdd), m.mdd === 0 ? '' : m.mddPeakDate, m.mdd === 0 ? '' : m.mddTroughDate, m.mddRecoveryDate, m.mddRecoveryDays, round(m.sharpe, 4), round(m.sortino, 4), round(m.calmar, 4),
       best.period, best.value, worst.period, worst.value, m.longestLosingMonths, r.tradeCount, moneyCell(money, r.totalCost), moneyCell(money, r.totalTax),
       asPercent(r.reliability.byLevel.ACTUAL_ETF ?? 0, 2), asPercent(replaced, 2),

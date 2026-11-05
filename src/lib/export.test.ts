@@ -114,6 +114,32 @@ describe('data-level disclaimer', () => {
   })
 })
 
+describe('result CSV carries the per-asset limits', () => {
+  const band = { rebalance: { kind: 'band' as const, bandPct: 5, policy: 'full' as const } }
+  const a = result('A', { SCHD: 60, FLAT: 40 }, band)
+  const b = result('B', { SCHD: 100 })
+  const withBounds = { conditions: '표시 통화 달러', bounds: { A: { SCHD: { minPct: 50, maxPct: 70 }, FLAT: { maxPct: 45 } } } }
+  const rows = buildResultsCsv([a, b], money, withBounds).trimEnd().split('\r\n')
+  const header = rows[2]!.split(',')
+
+  it('adds a column of limits per portfolio, empty where none were set', () => {
+    const col = header.indexOf('종목별 상하한(%)')
+    expect(col).toBeGreaterThan(0)
+    const cellsA = rows[3]!.match(/"[^"]*"|[^,]+|(?<=,)(?=,)/g)!
+    expect(cellsA.join(',')).toContain('SCHD 하 50 상 70 / FLAT 상 45')
+    expect(rows[4]).not.toContain('하 ')
+  })
+
+  it('leaves the cell empty under a rule that ignores limits', () => {
+    const none = result('A', { SCHD: 60, FLAT: 40 })
+    expect(buildResultsCsv([none], money, withBounds)).not.toContain('SCHD 하 50')
+  })
+
+  it('keeps the column in the file even when no portfolio has limits', () => {
+    expect(buildResultsCsv([b], money, meta).split('\r\n')[2]).toContain('종목별 상하한(%)')
+  })
+})
+
 function parse(csv: string): string[][] {
   return csv.trimEnd().split('\r\n').map((line) => line.split(','))
 }

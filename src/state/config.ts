@@ -217,7 +217,7 @@ function parseSettings(value: unknown, errors: string[]): Settings {
     if (value.taxMode === 'simple' || value.taxMode === 'korea') out.taxMode = value.taxMode
     else errors.push('settings.taxMode는 simple이나 korea여야 합니다.')
   }
-  for (const field of ['simpleTaxRatePct', 'taxDeductionKrw'] as const) {
+  for (const field of ['simpleTaxRatePct', 'koreaTaxRatePct', 'taxDeductionKrw'] as const) {
     if (value[field] === undefined) continue
     if (isAmount(value[field])) out[field] = value[field]
     else errors.push(`settings.${field}는 0 이상의 숫자여야 합니다.`)
@@ -249,6 +249,8 @@ function parsePresets(value: unknown, errors: string[]): CustomPreset[] {
       if (rule) preset.rebalance = rule
       else errors.push(`${where}: 리밸런싱 규칙이 올바르지 않습니다.`)
     }
+    const bounds = parseBounds(entry.bounds, preset.assets, where, errors)
+    if (bounds) preset.bounds = bounds
     presets.push(preset)
   })
   return presets

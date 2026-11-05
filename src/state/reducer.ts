@@ -1,6 +1,6 @@
 // The single store's reducer. Pure: ids come in on the action because StrictMode runs reducers twice.
 
-import { autoName, KOREA_TAX_RATE_PCT, limitName } from './defaults'
+import { autoName, limitName } from './defaults'
 import { fillRemainder, roundWeight } from './weights'
 import { MAX_PORTFOLIOS } from './types'
 import type { Bounds } from '../engine/types'
@@ -12,9 +12,14 @@ function freeSlot(portfolios: readonly PortfolioDraft[]): number {
   return -1
 }
 
+function cloneBounds(bounds: Record<string, Bounds>): Record<string, Bounds> {
+  return Object.fromEntries(Object.entries(bounds).map(([id, b]) => [id, { ...b }]))
+}
+
 function draftFromPreset(id: string, colorSlot: number, preset: PresetDefinition): PortfolioDraft {
   const draft: PortfolioDraft = { id, name: preset.name, nameIsAuto: true, colorSlot, assets: preset.assets.map((a) => ({ ...a })) }
   if (preset.rebalance) draft.rebalance = preset.rebalance
+  if (preset.bounds) draft.bounds = cloneBounds(preset.bounds)
   return draft
 }
 
@@ -154,8 +159,8 @@ export function reducer(state: AppState, action: Action): AppState {
       // Entering korea parks the simple rate and starts from the transfer tax rate; leaving restores the parked one.
       const patch =
         action.mode === 'korea'
-          ? { taxMode: 'korea' as const, simpleTaxRatePct: settings.taxRatePct, taxRatePct: KOREA_TAX_RATE_PCT }
-          : { taxMode: 'simple' as const, taxRatePct: settings.simpleTaxRatePct }
+          ? { taxMode: 'korea' as const, simpleTaxRatePct: settings.taxRatePct, taxRatePct: settings.koreaTaxRatePct }
+          : { taxMode: 'simple' as const, koreaTaxRatePct: settings.taxRatePct, taxRatePct: settings.simpleTaxRatePct }
       return { ...state, settings: { ...settings, ...patch } }
     }
     case 'setSettings':
@@ -169,7 +174,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'savePreset': {
       const source = state.portfolios.find((p) => p.id === action.id)
       if (!source) return state
-      const preset = { id: action.presetId, name: source.name, assets: source.assets.map((a) => ({ ...a })), ...(source.rebalance ? { rebalance: source.rebalance } : {}) }
+      const preset = { id: action.presetId, name: source.name, assets: source.assets.map((a) => ({ ...a })), ...(source.rebalance ? { rebalance: source.rebalance } : {}), ...(source.bounds ? { bounds: cloneBounds(source.bounds) } : {}) }
       // The same name replaces the saved preset, which is how a preset is edited: load it, change it, save it again (INT-07).
       const key = source.name.trim().toLowerCase()
       const existing = state.customPresets.find((p) => p.name.trim().toLowerCase() === key)
