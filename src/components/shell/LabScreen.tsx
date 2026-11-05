@@ -15,6 +15,7 @@ import { OptionsPanel } from '../OptionsPanel'
 import { PeriodControls } from '../PeriodControls'
 import { PortfolioEditor } from '../PortfolioEditor'
 import { RebalanceControls } from '../RebalanceControls'
+import { TaxEstimatePanel } from '../TaxEstimatePanel'
 import { ReliabilityLine, ReliabilityPanel, ReliabilitySummary } from '../ReliabilityPanel'
 import { NoticeBar, RunStatus } from '../RunStatus'
 import { useRun } from '../RunContext'
@@ -162,6 +163,7 @@ export function LabScreen({ data, appWidth, onOpenSettings }: Props) {
             <DcaSummary />
             <ReliabilitySummary />
             <KpiCards />
+            <TaxEstimatePanel />
             <ReliabilityPanel />
             <h2 className="section-title lab-results__more">더 자세히</h2>
             <Dashboard />

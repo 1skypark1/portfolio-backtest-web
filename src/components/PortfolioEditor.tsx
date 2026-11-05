@@ -2,7 +2,9 @@
 
 import { memo, useId, useMemo } from 'react'
 import type { AssetMeta } from '../data/types'
+import { boundsHint, countBounds, targetPct } from '../lib/bounds'
 import { pct, signedPct, weightText } from '../lib/format'
+import { ruleHasBand, ruleLabel } from '../lib/rules'
 import { assetColorVar, seriesColorVar } from '../lib/palette'
 import { BUILTIN_PRESETS, newId } from '../state/defaults'
 import { useStore } from '../state/store'
@@ -62,6 +64,60 @@ function PresetSelect({ label, onPick, offerBlank, testId }: { label: string; on
         ) : null}
       </select>
     </div>
+  )
+}
+
+/**
+ * Optional min/max weight per asset, in absolute percent of the portfolio (Q3). They move the rebalance trigger of the
+ * `band` and `composite` rules only; under any other rule the engine ignores them and warns `bounds_unused`.
+ */
+function BoundsEditor({ portfolio, effectiveRule, tickerOf, dispatch }: { portfolio: PortfolioDraft; effectiveRule: RebalanceRule; tickerOf(assetId: string): string; dispatch(action: Action): void }) {
+  const { assets, bounds } = portfolio
+  const total = totalWeight(assets)
+  const count = countBounds(bounds)
+  const used = ruleHasBand(effectiveRule)
+  return (
+    <details className="bounds" data-testid="bounds-editor">
+      <summary>
+        종목별 상하한 (선택){count > 0 ? <span className="bounds__count"> · {count}개 설정</span> : null}
+      </summary>
+      <div className="bounds__body">
+        <p className="note">포트폴리오 안의 절대 비중(%)입니다. 비중이 이 범위를 벗어나면 목표 비중으로 되돌립니다. 비워 둔 쪽은 리밸런싱의 허용범위(±%p)를 씁니다.</p>
+        {!used ? (
+          <p className="note bounds__hint" role="status" data-testid="bounds-unused">
+            <StatusIcon kind="warning" />
+            <span>지금 리밸런싱 규칙({ruleLabel(effectiveRule)})은 상하한을 쓰지 않습니다. {count > 0 ? '입력한 상하한은 계산에 반영되지 않습니다. ' : ''}밴드나 복합 규칙을 고르면 적용됩니다.</span>
+          </p>
+        ) : null}
+        {assets.length === 0 ? <p className="note">종목을 추가하면 입력할 수 있습니다.</p> : null}
+        <ul className="bounds__rows">
+          {assets.map((asset) => {
+            const own = bounds?.[asset.id]
+            const hint = boundsHint(asset.weight, total, own)
+            const ticker = tickerOf(asset.id)
+            const set = (side: 'minPct' | 'maxPct') => ({
+              value: own?.[side] ?? null,
+              onCommit: (value: number) => dispatch({ type: 'setBound', id: portfolio.id, assetId: asset.id, side, value }),
+              onClear: () => dispatch({ type: 'setBound', id: portfolio.id, assetId: asset.id, side, value: undefined }),
+            })
+            return (
+              <li key={asset.id} className="bounds__row" data-testid="bounds-row" data-asset-id={asset.id}>
+                <span className="bounds__asset">
+                  {ticker} <small>목표 {weightText(targetPct(asset.weight, total))}%</small>
+                </span>
+                <NumberField label={`${ticker} 하한`} max={100} decimals={2} suffix="%" placeholder="하한" testId="bound-min" {...set('minPct')} />
+                <NumberField label={`${ticker} 상한`} max={100} decimals={2} suffix="%" placeholder="상한" testId="bound-max" {...set('maxPct')} />
+                {hint ? (
+                  <p className="field__problem bounds__problem" role="status" data-testid="bounds-hint">
+                    {hint}
+                  </p>
+                ) : null}
+              </li>
+            )
+          })}
+        </ul>
+      </div>
+    </details>
   )
 }
 
@@ -184,6 +240,7 @@ const PortfolioCard = memo(function PortfolioCard({ portfolio, active, hidden, c
           </div>
 
           <RuleEditor rule={portfolio.rebalance} inheritedRule={commonRule} label="이 포트폴리오의 리밸런싱" onChange={(rule) => dispatch({ type: 'setPortfolioRule', id, rule })} />
+          <BoundsEditor portfolio={portfolio} effectiveRule={portfolio.rebalance ?? commonRule} tickerOf={tickerOf} dispatch={dispatch} />
         </div>
       )}
 

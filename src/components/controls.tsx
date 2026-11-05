@@ -16,8 +16,12 @@ export function groupedText(value: number): string {
 }
 
 interface NumberFieldProps {
-  value: number
+  /** `null` is an empty field, which only a field with `onClear` allows. */
+  value: number | null
   onCommit(value: number): void
+  /** Makes the field optional: emptying it calls this instead of reporting a problem. */
+  onClear?(): void
+  placeholder?: string
   label: string
   /** Hide the visible label: the row around it already says what this is. */
   hideLabel?: boolean
@@ -36,9 +40,9 @@ interface NumberFieldProps {
  * Keeps what is typed as text and commits each valid value at once, so results follow the keystrokes. Text that does
  * not parse or is out of range stays on screen with a message, and the last valid value keeps running until blur.
  */
-export function NumberField({ value, onCommit, label, hideLabel, min = 0, max, decimals, suffix, grouped, integer, testId, className }: NumberFieldProps) {
+export function NumberField({ value, onCommit, onClear, placeholder, label, hideLabel, min = 0, max, decimals, suffix, grouped, integer, testId, className }: NumberFieldProps) {
   const id = useId()
-  const display = (v: number): string => (grouped ? groupedText(v) : String(v))
+  const display = (v: number | null): string => (v === null ? '' : grouped ? groupedText(v) : String(v))
   const [text, setText] = useState(display(value))
   const [focused, setFocused] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
@@ -67,6 +71,11 @@ export function NumberField({ value, onCommit, label, hideLabel, min = 0, max, d
   const change = (next: string): void => {
     setText(next)
     const parsed = parseNumber(next)
+    if (parsed === null && onClear && next.trim() === '') {
+      setProblem(null)
+      onClear()
+      return
+    }
     const error = check(parsed)
     setProblem(error)
     if (!error && parsed !== null) onCommit(decimals === undefined ? parsed : Number(parsed.toFixed(decimals)))
@@ -86,12 +95,13 @@ export function NumberField({ value, onCommit, label, hideLabel, min = 0, max, d
           inputMode={decimals === 0 || integer ? 'numeric' : 'decimal'}
           autoComplete="off"
           value={text}
+          placeholder={placeholder}
           data-testid={testId}
           aria-invalid={problem !== null}
           onFocus={() => {
             selectAll.current = true
             setFocused(true)
-            if (grouped) setText(String(value))
+            if (grouped && value !== null) setText(String(value))
           }}
           onMouseUp={(e) => {
             if (!selectAll.current) return
@@ -113,9 +123,36 @@ export function NumberField({ value, onCommit, label, hideLabel, min = 0, max, d
       </div>
       {problem ? (
         <p className="field__problem" role="alert">
-          {problem} 지금은 직전 값 {display(value)}으로 계산합니다.
+          {problem} 지금은 {value === null ? '값 없이' : `직전 값 ${display(value)}으로`} 계산합니다.
         </p>
       ) : null}
+    </div>
+  )
+}
+
+interface SelectFieldProps<T extends string> {
+  label: string
+  value: T
+  options: readonly { id: T; label: string }[]
+  onChange(value: T): void
+  testId?: string
+}
+
+/** A labelled native select for a setting with a few named choices. */
+export function SelectField<T extends string>({ label, value, options, onChange, testId }: SelectFieldProps<T>) {
+  const id = useId()
+  return (
+    <div className="field">
+      <label htmlFor={id} className="field__label">
+        {label}
+      </label>
+      <select id={id} className="select" value={value} data-testid={testId} onChange={(e) => onChange(e.currentTarget.value as T)}>
+        {options.map((option) => (
+          <option key={option.id} value={option.id}>
+            {option.label}
+          </option>
+        ))}
+      </select>
     </div>
   )
 }

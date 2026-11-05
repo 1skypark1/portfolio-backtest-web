@@ -28,6 +28,7 @@ import {
   type Progress,
   type WalkResult,
 } from '../lib/explore'
+import { countBounds } from '../lib/bounds'
 import { MISSING, pct, ratio, sharePct, weightText } from '../lib/format'
 import { buildOptions, toEnginePortfolio } from '../state/currency'
 import { useStore } from '../state/store'
@@ -314,6 +315,16 @@ export function ExplorePanel() {
       <p className="explore__lead">
         <strong>{active.name}</strong>에서 고른 종목의 비중만 바꿔 가며 같은 조건으로 다시 계산합니다. 최고안 하나를 내지 않고, 전체 기간·표본 외·실제 데이터만의 순위를 나란히 보여 줍니다.
       </p>
+      {countBounds(active.bounds) > 0 ? (
+        <p className="explore__note" data-testid="explore-bounds-note">
+          탐색은 종목별 상하한을 적용하지 않습니다. 후보도 지금 구성(walk-forward의 기준)도 상하한 없이, 허용범위(±%p)만으로 계산합니다.
+        </p>
+      ) : null}
+      {state.settings.taxMode === 'korea' ? (
+        <p className="explore__note" data-testid="explore-korea-note">
+          한국 세제 추정으로 계산합니다. 후보마다 연간 통산과 선입선출 참고 값을 함께 구하므로 시간이 더 걸립니다.
+        </p>
+      ) : null}
       <Segmented<Mode> label="탐색 방식" value={mode} options={MODES} onChange={setMode} testId="explore-mode" />
 
       <fieldset className="explore__assets">
