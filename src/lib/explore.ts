@@ -1,0 +1,355 @@
+// Exploration and walk-forward (ROADMAP "추가 포인트" 3). There is no "best portfolio" here: every candidate is shown with
+// its full-period, out-of-sample and actualOnly numbers side by side, and the ranks of each, so an optimum that only the
+// one history in hand supports is visible as one. The engine is reached only through an injected `compare`, so the
+// functions run against the Worker client in the app and the wasm engine directly in tests.
+
+import type { BacktestOptions, BacktestResult, CompareResult, Portfolio } from '../engine/types'
+import { yearsBefore } from '../state/period'
+
+export type Objective = 'cagr' | 'sharpe' | 'calmar' | 'mdd'
+
+export const OBJECTIVES: readonly { id: Objective; label: string }[] = [
+  { id: 'cagr', label: 'CAGR' },
+  { id: 'sharpe', label: '샤프' },
+  { id: 'calmar', label: '칼마' },
+  { id: 'mdd', label: 'MDD(얕을수록)' },
+]
+
+/** More than this many candidates and the grid is refused: the screen asks for a coarser step or fewer assets. */
+export const MAX_CANDIDATES = 400
+export const MAX_VARIED = 4
+/** Jobs per engine round trip. Small enough that a cancel is noticed, large enough that the trip does not dominate. */
+export const CHUNK = 48
+
+export type Compare = (jobs: { portfolios: Portfolio[]; options: BacktestOptions }[]) => Promise<CompareResult[] | null>
+
+/** Higher is better for every objective: the drawdown is a negative decimal, so a shallower one is larger. */
+export function objectiveValue(result: BacktestResult | null, objective: Objective): number | null {
+  if (!result) return null
+  const m = result.metrics
+  const value = objective === 'cagr' ? m.cagr : objective === 'sharpe' ? m.sharpe : objective === 'calmar' ? m.calmar : m.mdd
+  return value !== null && Number.isFinite(value) ? value : null
+}
+
+/* ------------------------------------------------------------------ candidates */
+
+/** Every way to split `pool` percent over `parts` assets in multiples of `step` (zero allowed). Count is C(pool/step+parts-1, parts-1). */
+export function compositions(pool: number, parts: number, step: number): number[][] {
+  const units = Math.round(pool / step)
+  const out: number[][] = []
+  const walk = (left: number, slot: number, acc: number[]): void => {
+    if (slot === parts - 1) {
+      out.push([...acc, left * step])
+      return
+    }
+    for (let u = 0; u <= left; u++) walk(left - u, slot + 1, [...acc, u * step])
+  }
+  walk(units, 0, [])
+  return out
+}
+
+export function candidateCount(pool: number, parts: number, step: number): number {
+  const units = Math.round(pool / step)
+  // C(units + parts - 1, parts - 1)
+  let n = 1
+  for (let i = 1; i <= parts - 1; i++) n = (n * (units + i)) / i
+  return Math.round(n)
+}
+
+export interface Candidate {
+  id: string
+  /** Percent by asset id, fixed holdings included. */
+  weights: Record<string, number>
+  /** Just the varied assets, for the label. */
+  varied: Record<string, number>
+}
+
+const round2 = (x: number): number => Math.round(x * 100) / 100
+
+export type GridProblem = 'too_few' | 'too_many_assets' | 'bad_step' | 'too_many_candidates' | 'no_pool'
+
+/**
+ * The varied assets share the percent they hold in `base` between them; everything else stays where it is. Returns a
+ * problem instead of candidates when the grid would be empty, meaningless or too big to run.
+ */
+export function buildCandidates(base: Readonly<Record<string, number>>, varied: readonly string[], step: number): { candidates: Candidate[] } | { problem: GridProblem } {
+  if (varied.length < 2) return { problem: 'too_few' }
+  if (varied.length > MAX_VARIED) return { problem: 'too_many_assets' }
+  if (!(step > 0)) return { problem: 'bad_step' }
+  const pool = round2(varied.reduce((sum, id) => sum + (base[id] ?? 0), 0))
+  if (pool <= 0) return { problem: 'no_pool' }
+  if (step > pool || Math.abs(pool / step - Math.round(pool / step)) > 1e-9) return { problem: 'bad_step' }
+  if (candidateCount(pool, varied.length, step) > MAX_CANDIDATES) return { problem: 'too_many_candidates' }
+  const fixed: Record<string, number> = {}
+  for (const [id, w] of Object.entries(base)) if (!varied.includes(id) && w > 0) fixed[id] = w
+  const candidates = compositions(pool, varied.length, step).map((parts, i): Candidate => {
+    const v: Record<string, number> = {}
+    const weights = { ...fixed }
+    varied.forEach((id, k) => {
+      v[id] = parts[k]!
+      if (parts[k]! > 0) weights[id] = parts[k]!
+    })
+    return { id: `c${i}`, weights, varied: v }
+  })
+  return { candidates }
+}
+
+export const GRID_PROBLEM_TEXT: Record<GridProblem, string> = {
+  too_few: '바꿔 볼 종목을 2개 이상 고르세요.',
+  too_many_assets: `바꿔 볼 종목은 ${MAX_VARIED}개까지입니다.`,
+  bad_step: '간격이 맞지 않습니다. 고른 종목 비중의 합이 간격의 배수여야 합니다.',
+  no_pool: '고른 종목의 비중이 0입니다.',
+  too_many_candidates: `후보가 ${MAX_CANDIDATES}개를 넘습니다. 간격을 키우거나 종목을 줄이세요.`,
+}
+
+/* ------------------------------------------------------------------ ranking */
+
+/** 1 is best. Equal values share the better rank; a missing value has no rank. */
+export function ranks(values: readonly (number | null)[]): (number | null)[] {
+  return values.map((v) => {
+    if (v === null) return null
+    let better = 0
+    for (const other of values) if (other !== null && other > v) better++
+    return better + 1
+  })
+}
+
+/* ------------------------------------------------------------------ running jobs */
+
+export interface Progress {
+  done: number
+  total: number
+}
+
+export class Cancelled extends Error {
+  constructor() {
+    super('cancelled')
+  }
+}
+
+/** Runs one-portfolio jobs in chunks. `null` entries are failures (the engine refused that window). Throws Cancelled. */
+async function runJobs(compare: Compare, jobs: { portfolio: Portfolio; options: BacktestOptions }[], isCancelled: () => boolean, tick: (n: number) => void): Promise<(BacktestResult | null)[]> {
+  const out: (BacktestResult | null)[] = []
+  for (let at = 0; at < jobs.length; at += CHUNK) {
+    if (isCancelled()) throw new Cancelled()
+    const slice = jobs.slice(at, at + CHUNK)
+    const answers = await compare(slice.map((j) => ({ portfolios: [j.portfolio], options: j.options })))
+    if (isCancelled() || answers === null) throw new Cancelled()
+    for (const a of answers) out.push(a.results[0] ?? null)
+    tick(slice.length)
+  }
+  return out
+}
+
+const portfolioOf = (c: Candidate): Portfolio => ({ id: c.id, name: c.id, weights: c.weights })
+
+/* ------------------------------------------------------------------ exploration */
+
+export interface ExploreParams {
+  candidates: readonly Candidate[]
+  /** The shown run's options with its start and end. */
+  options: BacktestOptions
+  objective: Objective
+  /** The last this many years are held out. */
+  holdoutYears: number
+}
+
+export interface ExploreRow {
+  candidate: Candidate
+  full: number | null
+  train: number | null
+  test: number | null
+  actual: number | null
+  fullRank: number | null
+  trainRank: number | null
+  testRank: number | null
+  actualRank: number | null
+  /** Share of the full-period weight-days that rest on real ETF history (0..1). */
+  actualShare: number | null
+  /** Full-period maximum drawdown (negative decimal), shown next to the objective. */
+  fullMdd: number | null
+}
+
+export interface ExploreResult {
+  rows: ExploreRow[]
+  splitDate: string
+  /** Start the actualOnly runs actually used (the common real stretch), or null when none of them ran. */
+  actualStart: string | null
+  elapsedMs: number
+  jobs: number
+}
+
+export function splitDateFor(options: Pick<BacktestOptions, 'start' | 'end'>, holdoutYears: number): string {
+  return yearsBefore(options.end, holdoutYears)
+}
+
+/** Real-history share of a result, from its reliability breakdown. */
+export function actualShareOf(result: BacktestResult | null): number | null {
+  return result ? result.reliability.byLevel.ACTUAL_ETF : null
+}
+
+export async function explore(compare: Compare, params: ExploreParams, isCancelled: () => boolean, onProgress: (p: Progress) => void, now: () => number = () => performance.now()): Promise<ExploreResult> {
+  const startedAt = now()
+  const { candidates, options, objective } = params
+  const split = splitDateFor(options, params.holdoutYears)
+  const windows: BacktestOptions[] = [
+    options,
+    { ...options, end: split },
+    { ...options, start: split },
+    { ...options, dataMode: 'actualOnly' },
+  ]
+  const jobs = candidates.flatMap((c) => windows.map((w) => ({ portfolio: portfolioOf(c), options: w })))
+  let done = 0
+  const answers = await runJobs(compare, jobs, isCancelled, (n) => {
+    done += n
+    onProgress({ done, total: jobs.length })
+  })
+  const at = (i: number, w: number): BacktestResult | null => answers[i * windows.length + w] ?? null
+  const full = candidates.map((_, i) => objectiveValue(at(i, 0), objective))
+  const train = candidates.map((_, i) => objectiveValue(at(i, 1), objective))
+  const test = candidates.map((_, i) => objectiveValue(at(i, 2), objective))
+  const actual = candidates.map((_, i) => objectiveValue(at(i, 3), objective))
+  const [rf, rt, ro, ra] = [ranks(full), ranks(train), ranks(test), ranks(actual)]
+  const rows = candidates.map(
+    (candidate, i): ExploreRow => ({
+      candidate,
+      full: full[i]!,
+      train: train[i]!,
+      test: test[i]!,
+      actual: actual[i]!,
+      fullRank: rf[i]!,
+      trainRank: rt[i]!,
+      testRank: ro[i]!,
+      actualRank: ra[i]!,
+      actualShare: actualShareOf(at(i, 0)),
+      fullMdd: at(i, 0)?.metrics.mdd ?? null,
+    }),
+  )
+  const firstActual = candidates.map((_, i) => at(i, 3)?.start ?? null).find((s) => s !== null) ?? null
+  return { rows, splitDate: split, actualStart: firstActual, elapsedMs: now() - startedAt, jobs: jobs.length }
+}
+
+/** How much a candidate's rank moves when only real history is kept. Positive means it ranks worse on real data. */
+export function rankShift(row: ExploreRow): number | null {
+  return row.fullRank === null || row.actualRank === null ? null : row.actualRank - row.fullRank
+}
+
+/* ------------------------------------------------------------------ walk-forward */
+
+export interface Fold {
+  trainStart: string
+  trainEnd: string
+  testStart: string
+  testEnd: string
+}
+
+/**
+ * Anchored to the start of the range: fold k trains on [start + k*test, start + k*test + train) and tests on the
+ * following `testYears`. The last fold must fit in the range, so a range shorter than train + test has none.
+ */
+export function planFolds(start: string, end: string, trainYears: number, testYears: number): Fold[] {
+  const folds: Fold[] = []
+  for (let k = 0; ; k++) {
+    const trainStart = yearsBefore(start, -k * testYears)
+    const trainEnd = yearsBefore(trainStart, -trainYears)
+    const testEnd = yearsBefore(trainEnd, -testYears)
+    if (testEnd > end) break
+    folds.push({ trainStart, trainEnd, testStart: trainEnd, testEnd })
+  }
+  return folds
+}
+
+export interface WalkParams {
+  candidates: readonly Candidate[]
+  /** What the user holds now; the yardstick for the chosen candidates. */
+  baseline: Portfolio
+  options: BacktestOptions
+  objective: Objective
+  trainYears: number
+  testYears: number
+}
+
+export interface FoldResult {
+  fold: Fold
+  /** Null when no candidate had a value for the training window. */
+  chosen: Candidate | null
+  trainValue: number | null
+  /** Test-window growth of the index (twrEnd), the chosen candidate's and the baseline's. */
+  chosenGrowth: number | null
+  baselineGrowth: number | null
+  chosenValue: number | null
+  baselineValue: number | null
+  /** Real-history share of the chosen candidate's test window. */
+  actualShare: number | null
+}
+
+export interface WalkResult {
+  folds: FoldResult[]
+  /** Chained growth over the folds that have both numbers. Null when no fold has. */
+  chosenChained: number | null
+  baselineChained: number | null
+  /** Folds in which the chosen beat the baseline, out of the folds with both. */
+  wins: number
+  compared: number
+  distinctPicks: number
+  elapsedMs: number
+  jobs: number
+}
+
+export async function walkForward(compare: Compare, params: WalkParams, isCancelled: () => boolean, onProgress: (p: Progress) => void, now: () => number = () => performance.now()): Promise<WalkResult> {
+  const startedAt = now()
+  const { candidates, options, objective } = params
+  const folds = planFolds(options.start, options.end, params.trainYears, params.testYears)
+  const total = folds.length * (candidates.length + 2)
+  let done = 0
+  let jobs = 0
+  const tick = (n: number): void => {
+    done += n
+    jobs += n
+    onProgress({ done, total })
+  }
+  const results: FoldResult[] = []
+  for (const fold of folds) {
+    const train = await runJobs(
+      compare,
+      candidates.map((c) => ({ portfolio: portfolioOf(c), options: { ...options, start: fold.trainStart, end: fold.trainEnd } })),
+      isCancelled,
+      tick,
+    )
+    const values = train.map((r) => objectiveValue(r, objective))
+    let best = -1
+    values.forEach((v, i) => {
+      if (v !== null && (best < 0 || v > values[best]!)) best = i
+    })
+    const chosen = best >= 0 ? candidates[best]! : null
+    const testOptions = { ...options, start: fold.testStart, end: fold.testEnd }
+    const [chosenRun, baseRun] = await runJobs(
+      compare,
+      [{ portfolio: chosen ? portfolioOf(chosen) : params.baseline, options: testOptions }, { portfolio: params.baseline, options: testOptions }],
+      isCancelled,
+      tick,
+    )
+    results.push({
+      fold,
+      chosen,
+      trainValue: best >= 0 ? values[best]! : null,
+      chosenGrowth: chosen && chosenRun ? chosenRun.metrics.twrEnd : null,
+      baselineGrowth: baseRun?.metrics.twrEnd ?? null,
+      chosenValue: chosen ? objectiveValue(chosenRun ?? null, objective) : null,
+      baselineValue: objectiveValue(baseRun ?? null, objective),
+      actualShare: chosen ? actualShareOf(chosenRun ?? null) : null,
+    })
+  }
+  const both = results.filter((r) => r.chosenGrowth !== null && r.baselineGrowth !== null)
+  const chain = (pick: (r: FoldResult) => number): number | null => (both.length === 0 ? null : both.reduce((p, r) => p * pick(r), 1))
+  return {
+    folds: results,
+    chosenChained: chain((r) => r.chosenGrowth!),
+    baselineChained: chain((r) => r.baselineGrowth!),
+    wins: both.filter((r) => r.chosenGrowth! > r.baselineGrowth!).length,
+    compared: both.length,
+    distinctPicks: new Set(results.flatMap((r) => (r.chosen ? [JSON.stringify(r.chosen.varied)] : []))).size,
+    elapsedMs: now() - startedAt,
+    jobs,
+  }
+}

@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { LoadedData } from '../../data/loadData'
 import { useStore } from '../../state/store'
 import { Dashboard, DisplayCharts, SeriesLegend } from '../Dashboard'
+import { ExplorePanel } from '../ExplorePanel'
 import { DcaSummary } from '../DcaSummary'
 import { ExportPanel } from '../ExportPanel'
 import { KpiCards } from '../KpiCards'
@@ -23,11 +24,12 @@ import { DataFreshness } from './DataFreshness'
 import { GearIcon } from './icons'
 import { BREAKPOINTS } from './useAppWidth'
 
-export type PanelId = 'comp' | 'cond' | 'res'
+export type PanelId = 'comp' | 'cond' | 'exp' | 'res'
 
 const PANEL_KEYS: readonly { id: PanelId; label: string }[] = [
   { id: 'comp', label: '구성' },
   { id: 'cond', label: '조건' },
+  { id: 'exp', label: '탐색' },
   { id: 'res', label: '결과' },
 ]
 
@@ -127,9 +129,6 @@ export function LabScreen({ data, appWidth, onOpenSettings }: Props) {
             {key.label}
           </button>
         ))}
-        <button type="button" className="key" disabled aria-disabled="true" title="탐색은 엔진 교체 뒤에 열립니다" data-p="exp">
-          탐색
-        </button>
       </div>
 
       <div className="panels">
@@ -150,6 +149,9 @@ export function LabScreen({ data, appWidth, onOpenSettings }: Props) {
           <PeriodControls />
           <RebalanceControls />
           <OptionsPanel />
+        </div>
+        <div className="panel-pane panel-pane--exp" role="tabpanel" id="panel-exp" aria-labelledby="key-exp" hidden={editing !== 'exp'}>
+          <ExplorePanel />
         </div>
       </div>
 

@@ -1,0 +1,138 @@
+/* 탐색 panel. Rows stack at any width: no horizontal scroll (docs/design/screen-structure.md, 표). */
+
+.explore {
+  min-width: 0;
+}
+
+.explore__lead,
+.explore__note,
+.explore__summary,
+.explore__meta {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.explore__summary {
+  color: var(--ink);
+  line-height: 1.5;
+}
+
+.explore__assets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.explore__assets legend {
+  width: 100%;
+  margin-bottom: var(--space-1);
+}
+
+.explore__check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 44px;
+}
+
+.explore__check input {
+  width: 20px;
+  height: 20px;
+}
+
+.explore__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.explore__actions .btn {
+  min-height: 44px;
+}
+
+.explore__progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.explore__progress progress {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.explore__error {
+  margin: 0;
+  color: var(--ink);
+  border-left: 3px solid var(--ink);
+  padding-left: var(--space-2);
+}
+
+.explore__result {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.explore__sort {
+  display: grid;
+  gap: 4px;
+}
+
+.explore__rows {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.explore__row {
+  display: grid;
+  gap: 4px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+  min-width: 0;
+}
+
+.explore__weights {
+  margin: 0;
+  font-weight: 620;
+  overflow-wrap: anywhere;
+}
+
+.explore__cells {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px var(--space-3);
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.explore__cells dt {
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.explore__cells dd {
+  margin: 0;
+}
+
+.explore__cells small {
+  color: var(--ink-3);
+}
+
+@container pane (min-width: 640px) {
+  .explore__cells {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
