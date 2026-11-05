@@ -2,6 +2,18 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-05: M6 S6 독립 계획 검증기 (Claude Sonnet 5.5 high)
+
+- 한 일: `scripts/verify_plan.py`(표준 라이브러리, `decimal`)를 계약 §8.5 문장만으로 썼다(`pbl-account`·`pbl-core`는 보지 않았다). 벡터 `data/verification/plan_cases.json` 35건은 합성 값이고 기대값은 손으로 계산했다(각 케이스의 `why`). P2 막음 11건, P4 밴드(prevClose 판정·시세 크기), P5 매도 한도, P7 단계 1·2(부족 금액 큰 순), P8 호가 올림·내림, P6 예비, P9 변형, P10 a~g를 어기는 케이스를 담았다. 형식: 입력은 케이스 객체, 출력은 `blocked`·`triggered`·`variant`·`funded`·`shortUsd`·`legs`·`invariantViolations`·`capExceeded`(`check` 연산은 뒤의 둘만).
+- 계약이 정하지 않아 읽기로 고른 곳은 스크립트의 `READING:`에 있다. S2와 대조하기 전에 지휘 세션이 확정해야 한다.
+- 검토: `data-auditor` Fable high가 손계산 29건이 맞다고 확인했고, 차단은 없었다. P4 prevClose, P8 틱, P6 예비, P7 순서, 대사 not-OK 벡터 부족 지적을 케이스 6건으로 반영했다.
+
+## 2026-11-05: M6 S7 알림 `pbl-notify` (Claude Sonnet 5.5 medium)
+
+- 한 일: N1~N6을 구현했다. `payload(Kind)`는 계좌 데이터를 받지 않고 고정 바이트만 돌려준다(표와 바이트 비교, 숫자 없음 검사). RFC 8291 암호화는 RFC 부록 A 시험 벡터와 바이트까지 같고 사용자 에이전트 쪽 복호화로 왕복도 본다. VAPID(RFC 8292)는 ES256 서명을 공개키로 검증한다. `Sender`는 HTTPS로 Apple(`web.push.apple.com`), FCM, Mozilla 푸시 호스트에만 보내고(사용자 정보, 포트, 접미사 속임수 거부), 리다이렉트와 프록시를 따르지 않으며, TLS는 `NativeTls`와 `PlatformVerifier`를 둘 다 설정한다. 시험은 로컬 스텁으로 한다. 실제 푸시 서비스로는 보내지 않았다.
+- 검토(Opus high): 차단 없음. 처리: TLS 설정 시험을 설정값 단언으로 강화, 리다이렉트 시험 추가, `.proxy(None)`, `encrypt_with` 길이 검사, 호스트 주석 정정, 기록 갱신. 하지 않은 것: N6 시험이 계약 문서를 읽지 않고 손으로 옮긴 리터럴과 비교한다, 중간 비밀 zeroize 없음, TTL 86400(M5는 120).
+- 계약 외 결정: Apple 호스트는 M5 탐침이 허용한 `*.push.apple.com`보다 좁게 `web.push.apple.com`만 허용한다(맞지 않으면 구독 등록이 거부되므로 닫힌 쪽으로 실패). 실제 구독 엔드포인트가 다른 호스트면 허용 목록을 고쳐야 한다.
+
 ## 2026-11-05: M6 S0b 크레이트 뼈대와 의존성 (Claude Sonnet 5.5 high)
 
 - 한 일: 워크스페이스 의존성 표(`Cargo.toml`)와 크레이트 7개의 뼈대(`Cargo.toml`과 빈 진입점)를 만들었다. 의존 방향은 초안 3절대로이고 `pbl-toss`와 `pbl-toss-fake`는 서로를 쓰지 않는다. `.gitignore`에 장부 패턴, 새 `.gitleaks.toml`(기본 규칙 확장과 규칙 5개, 면제 없음), `crates/pbl-gateway/api/examples/`의 합성 예시 JSON 9개를 더했다. `ci.yml`에는 `native-tls`의 OpenSSL용 `pkg-config`·`libssl-dev` 설치 단계를 더했다(러너에 이미 있을 수 있어 확인용 보험이다).
