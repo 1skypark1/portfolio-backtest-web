@@ -22,3 +22,15 @@ id = "pbl-bearer-token-literal"
 description = "Authorization header with a literal bearer token"
 regex = '''(?i)authorization["']?\s*[:=]\s*["']?bearer\s+[A-Za-z0-9._\-]{20,}'''
 keywords = ["bearer"]
+
+[[rules]]
+id = "pbl-toss-live-key"
+description = "Toss live API key format"
+regex = '''tsck_live_[A-Za-z0-9]{16,}'''
+keywords = ["tsck_live_"]
+
+[[rules]]
+id = "pbl-broker-secret-env-line"
+description = "Broker client secret in an unquoted env-file line"
+regex = '''(?im)^\s*(?:export\s+)?(?:TOSS|BROKER)[A-Z_]*SECRET\s*=\s*[A-Za-z0-9_\-+/=]{20,}\s*$'''
+keywords = ["secret"]

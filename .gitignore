@@ -28,7 +28,7 @@ src/wasm/pkg/
 .vitest/
 # Live-account ledger (docs/CONTRACT.md section 8.11): account data, never committed. The gateway keeps it outside the repo;
 # these patterns only guard against a stray copy (ledger.sqlite, its WAL files, the anchor, a retired ledger).
-ledger/
+/ledger/
 *.ledger
 *.ledger.*
 ledger.sqlite*

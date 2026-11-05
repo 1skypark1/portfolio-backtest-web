@@ -13,19 +13,22 @@ publish = false
 # pbl-engine and pbl-wasm keep their own pins and do not use this table.
 [workspace.dependencies]
 serde = { version = "1.0.228", features = ["derive"] }
-serde_json = { version = "1.0.145", default-features = false, features = ["std"] }
+serde_json = { version = "1.0.145", default-features = false, features = ["std", "preserve_order", "float_roundtrip"] }
 sha2 = "0.11.1"
 serde_json_canonicalizer = "0.4.1"
 rusqlite = { version = "0.41.1", features = ["bundled"] }
 # TLS: the OS library via native-tls (Security.framework on macOS, OpenSSL on the Linux CI runner). ureq's "rustls" feature pulls
 # webpki-roots (CDLA-Permissive-2.0) and "platform-verifier" pulls webpki-root-certs for android/wasm targets; neither is in
-# deny.toml, so the roots come from the OS. The caller selects TlsProvider::NativeTls in ureq's TlsConfig.
+# deny.toml, so the roots come from the OS. The caller must set both TlsProvider::NativeTls and RootCerts::PlatformVerifier in ureq's TlsConfig (the default
+# RootCerts::WebPki panics without the webpki feature).
 ureq = { version = "3.5.1", default-features = false, features = ["native-tls-no-default", "json"] }
 tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "io-util"] }
-axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio"] }
 aes-gcm = "0.11.1"
 hkdf = "0.13.0"
 p256 = { version = "0.14.0", features = ["ecdh", "ecdsa"] }
 base64 = "0.23.1"
+getrandom = "0.4"
+proptest = { version = "1", default-features = false, features = ["std"] }
 # webauthn-rs is not here on purpose: S8 adds it when it starts, after the owner approves MPL-2.0 and the then-current state of
 # RUSTSEC-2023-0071 (docs/decisions.md, "M6 S0b").

@@ -40,6 +40,9 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+      # pbl-toss and pbl-notify use ureq with native-tls, which builds openssl-sys on Linux (needs pkg-config and libssl-dev).
+      - name: System libraries for native-tls
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
       - name: Install Rust (version from rust-toolchain.toml)
         run: rustup toolchain install
       # wasm-bindgen-cli is the prebuilt, hash-pinned binary of this action's manifest (tool `wasm-bindgen`, 0.2.130, linux x86_64).

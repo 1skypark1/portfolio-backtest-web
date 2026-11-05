@@ -1,1 +1,1 @@
-{"items":[{"seq":1,"at":"2000-01-03T14:30:00Z","kind":"CHECK","code":"MARKET_CLOSED","symbol":"AAA","side":"BUY","qty":1,"priceUsd":10.0,"diffPct":0.0}],"next":null}
+{"items":[{"seq":1,"at":"2000-01-03T14:30:00.000Z","kind":"CHECK","code":"MARKET_CLOSED","symbol":"AAA","side":"BUY","qty":1,"priceUsd":"10.00","diffPct":0.0}],"next":null}

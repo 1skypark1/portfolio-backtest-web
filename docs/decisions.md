@@ -9,7 +9,7 @@
 - **Zlib 승인:** `deny.toml`의 `allow`에 `"Zlib"`만 더했다. `rusqlite` → `hashlink` → `hashbrown` → `foldhash`가 쓴다. 허용 라이선스이고 대안이 없다.
 - **`webauthn-rs` 보류:** 5개 크레이트가 MPL-2.0이고, `crypto-glue`가 필수로 끌어오는 `rsa`가 RUSTSEC-2023-0071(Marvin, 패치 없음)에 걸린다. 같은 서버 쪽 대안 `webauthn_rp`도 `rsa`를 필수로 가져 피할 수 없다. 그래서 S0b는 `webauthn-rs`를 최상위 `Cargo.toml`과 `pbl-gateway`에서 뺐다(`serde_with` 고정도 뺐다). MPL-2.0, `ignore`, `exceptions`는 넣지 않았다.
 - **S8의 일:** S8은 시작할 때 `webauthn-rs`를 추가하되, 그 시점의 RUSTSEC-2023-0071 상태(패치, 대체 크레이트)를 확인해 MPL-2.0과 함께 소유자 승인을 받는다. 그 전에는 `deny.toml`을 바꾸지 않는다.
-- **TLS:** `ureq`는 `native-tls-no-default`(macOS는 Security.framework, Linux는 OpenSSL)를 쓴다. `rustls`와 `platform-verifier` 기능은 CDLA-Permissive-2.0(`webpki-roots`, `webpki-root-certs`)을 끌어와 쓰지 않는다. 호출하는 쪽이 `TlsProvider::NativeTls`를 고른다.
+- **TLS:** `ureq`는 `native-tls-no-default`(macOS는 Security.framework, Linux는 OpenSSL)를 쓴다. `rustls`와 `platform-verifier` 기능은 CDLA-Permissive-2.0(`webpki-roots`, `webpki-root-certs`)을 끌어와 쓰지 않는다. 호출하는 쪽이 `TlsProvider::NativeTls`와 `RootCerts::PlatformVerifier`를 둘 다 고른다(기본값 `WebPki`는 패닉한다).
 
 ## M6 설계 결정 D1~D12
 
