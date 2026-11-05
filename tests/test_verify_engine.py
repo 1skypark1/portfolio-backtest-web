@@ -2026,8 +2026,8 @@ def test_the_m3_cases_are_appended_and_the_older_ones_are_untouched():
     ids = [case["id"] for case in cases]
     m3 = [case for case in cases if case["id"].startswith("m3_")]
     assert len(ids) == len(set(ids)) and 55 <= len(m3) <= 80
-    assert all(ids.index(case["id"]) >= len(cases) - len(m3) for case in m3)  # appended after the existing 288
-    assert len(cases) - len(m3) == 288
+    assert all(ids.index(case["id"]) >= len(cases) - len(m3) for case in m3)  # appended after the existing 294 (288 + the six of the M2 leftovers)
+    assert len(cases) - len(m3) == 294
     assert all(ve.uses_m3(case["portfolio"], case["options"]) for case in m3)
     assert not any(ve.uses_m3(case["portfolio"], case["options"]) for case in cases if not case["id"].startswith("m3_"))
     families = {"bounds": 0, "shortfall": 0, "korea": 0, "combo": 0, "fail": 0}
@@ -2106,3 +2106,74 @@ def test_bounds_zero_and_hundred_are_compared_exactly():
     assert ve.bounds_error({"bounds": {"A": {"minPct": -1e-10}}}, {"A": 50, "B": 50}) is not None
     assert ve.bounds_error({"bounds": {"A": {"maxPct": 100 + 1e-10}}}, {"A": 50, "B": 50}) is not None
     assert ve.bounds_error({"bounds": {"A": {"minPct": 0, "maxPct": 100}}}, {"A": 50, "B": 50}) is None
+
+
+DAYS = ["2024-01-30", "2024-01-31", "2024-02-01", "2024-02-02", "2024-02-29", "2024-03-01", "2024-03-04"]
+
+
+def test_period_partial_flags_follow_the_calendar_not_the_returns():
+    # Start inside January: January's base is the start day, so it is partial. February ends on 02-29 and 03-01 is in March,
+    # so the calendar confirms it. The year never ends inside the data, so 2024 is partial.
+    assert ve.period_partial_flags(DAYS, 0, 4, 7) == {"2024-01": True, "2024-02": False}
+    assert ve.period_partial_flags(DAYS, 0, 4, 4) == {"2024": True}
+    # Start on the last session of January: February's base is January's close, a whole period. Ending on the last row of the
+    # data (03-04) leaves March unconfirmed.
+    assert ve.period_partial_flags(DAYS, 1, 6, 7) == {"2024-02": False, "2024-03": True}
+    # Ending mid-month is partial; one period can be both first and last.
+    assert ve.period_partial_flags(DAYS, 0, 2, 7) == {"2024-01": True, "2024-02": True}
+    assert ve.period_partial_flags(DAYS, 2, 3, 7) == {"2024-02": True}
+
+
+def test_rolling_samples_month_ends_with_a_full_window_only():
+    import numpy as np
+    returns = np.array([0.1, 0.1, 0.0, 0.1, 0.0, 0.1])
+    index = np.concatenate(([1.0], np.cumprod(1 + returns)))
+    series = ve.rolling_series(DAYS, 0, 6, index, returns, 3)
+    # Month-ends: 01-31 (row 1, no full window), 02-29 (row 4). 03-04 is the last row of the data, not a month-end.
+    assert series["dates"] == ["2024-02-29"]
+    # Window = returns 2..4 after row 1; base index[1] on 01-31, 29 calendar days to 02-29.
+    assert series["cagr"][0] == pytest.approx((index[4] / index[1]) ** (365.25 / 29) - 1)
+    # Sample std of [0.1, 0.0, 0.1]: mean 1/15, squares 1/900 + 4/900 + 1/900 = 6/900, over n-1 = 2.
+    assert series["volatility"][0] == pytest.approx(math.sqrt(3 / 900) * math.sqrt(252))
+    assert ve.rolling_series(DAYS, 0, 6, index, returns, 7) == {"dates": [], "cagr": [], "volatility": []}
+
+
+def test_drawdown_ties_keep_the_first_trough_the_earliest_peak_and_count_a_touch_as_recovered():
+    import numpy as np
+    dates = [f"2024-01-{day:02d}" for day in range(1, 8)]
+    # Levels 1, 2, 1, 2, 1, 2, 3: the peak 2 appears at rows 1, 3 and 5; the drawdowns -50% at rows 2 and 4 are equal.
+    stats = ve.drawdown_stats(dates, np.array([1.0, 2.0, 1.0, 2.0, 1.0, 2.0, 3.0]), 0)
+    assert stats["mdd"] == -0.5
+    assert stats["mddPeakDate"] == "2024-01-02"      # the first row at the peak level, not the later equal ones
+    assert stats["mddTroughDate"] == "2024-01-03"    # the first of the equal depths
+    assert stats["mddRecoveryDate"] == "2024-01-04"  # reaching the peak level exactly is a recovery
+    # A deeper later drop with an equal-level peak replaces nothing until it is strictly deeper.
+    stats = ve.drawdown_stats(dates, np.array([1.0, 2.0, 1.0, 2.0, 0.5, 2.0, 2.0]), 0)
+    assert (stats["mddPeakDate"], stats["mddTroughDate"], stats["mddRecoveryDate"]) == ("2024-01-02", "2024-01-05", "2024-01-06")
+
+
+def test_costs_that_take_the_whole_value_at_a_rebalance_are_a_total_loss_on_that_day():
+    dates = ["2024-01-30", "2024-01-31", "2024-02-01", "2024-02-02", "2024-02-05"]
+    # A pays -99% on 01-31 with reinvestment off: A holds 50 + 4950 = 5000 against cash of -4950 (total still 100). The
+    # month-end restore at 50% fees costs 0.5 * |trades| (about 4950 sold) and leaves nothing.
+    data = dataset(dates, {"A": [0.0] * 4, "B": [0.0] * 4}, distributions={"A": {1: -0.99}})
+    portfolio = {"id": "p", "name": "p", "weights": {"A": 50, "B": 50}}
+    for end in (1, 2, 4):
+        run = options(dates[0], dates[end], reinvestDistributions=False, feeBps=5000, rebalance={"kind": "calendar", "period": "monthly"})
+        result = ve.run_backtest(data, portfolio, run)
+        assert (result["status"], result["code"]) == ("failure", "total_loss"), end
+
+
+def test_interval_months_stay_below_the_limit_and_distribution_indices_may_be_whole_floats():
+    dates = ["2024-01-30", "2024-01-31", "2024-02-01", "2024-02-02"]
+    data = dataset(dates, {"A": [0.0] * 3}, distributions={"A": {2: 0.01}})
+    portfolio = {"id": "p", "name": "p", "weights": {"A": 100}}
+    for months, ok in ((999_999_999, True), (1_000_000_000, False), (1.5, False), (0, False)):
+        result = ve.run_backtest(data, portfolio, options(dates[0], dates[-1], rebalance={"kind": "interval", "months": months}))
+        assert (result["status"] == "ok") == ok, months
+    data["assets"]["A"]["distributions"]["i"] = [2.0]
+    assert ve.run_backtest(data, portfolio, options(dates[0], dates[-1]))["status"] == "ok"
+    data["assets"]["A"]["distributions"]["i"] = [2.5]
+    assert ve.run_backtest(data, portfolio, options(dates[0], dates[-1]))["code"] == "invalid_dataset"
+    data["assets"]["A"]["distributions"]["i"] = [True]
+    assert ve.run_backtest(data, portfolio, options(dates[0], dates[-1]))["code"] == "invalid_dataset"

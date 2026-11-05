@@ -6,7 +6,7 @@ import { DEFAULT_SETTINGS } from '../state/defaults'
 import { EngineClient } from './client'
 import { inProcessTransport } from './inProcess'
 import { fakeHost } from './testing'
-import type { TransportFactory } from './types'
+import { EngineCrashedError, type EngineApi, type TransportFactory } from './types'
 
 const dates = ['2020-01-02', '2020-01-03', '2020-01-06']
 const dataset = makeDataset({ dates, assets: { A: [null, 0.1, 0] } })
@@ -244,5 +244,31 @@ describe('the in-process fallback', () => {
     host.transports[0]!.handlers.fatal('crash')
     await expect(second).rejects.toThrow('crash')
     expect(client.mode).toBe('worker')
+  })
+
+  it('refuses every later request after the in-process engine crashed, since its wasm module cannot be replaced', async () => {
+    const crashing: EngineApi = {
+      async load() {},
+      compare() {
+        throw new EngineCrashedError('trap')
+      },
+      transferResults: false,
+    }
+    const client = new EngineClient({ transport: inProcessTransport(() => crashing), mode: 'in-process' })
+    await expect(client.run(dataset, [draft('a')], settings)).rejects.toThrow()
+    await expect(client.run(dataset, [draft('b')], settings)).rejects.toThrow('새로 고쳐')
+  })
+
+  it('still replaces a crashed worker with a fresh one', async () => {
+    const host = fakeHost()
+    const client = new EngineClient({ transport: host.factory, fallback: inProcessTransport() })
+    const a = client.run(dataset, [draft('a')], settings)
+    host.reply({ type: 'ready' })
+    host.reply({ type: 'error', id: 1, message: '비정상 종료', fatal: true })
+    await expect(a).rejects.toThrow('비정상 종료')
+    const b = client.run(dataset, [draft('b')], settings)
+    expect(host.transports).toHaveLength(2)
+    host.reply({ type: 'result', id: 2, run: run('b') })
+    await expect(b).resolves.toMatchObject({ status: 'ok' })
   })
 })

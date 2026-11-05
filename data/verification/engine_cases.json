@@ -6896,6 +6896,162 @@
    ]
   },
   {
+   "id": "dataset_distribution_index_float_whole",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "SPY",
+      "distributions",
+      "i",
+      50
+     ],
+     "value": 3133.0
+    }
+   ]
+  },
+  {
+   "id": "dataset_distribution_index_float_fraction",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "SPY",
+      "distributions",
+      "i",
+      50
+     ],
+     "value": 3133.5
+    }
+   ]
+  },
+  {
+   "id": "after_rebalance_nothing_left_ends_on_the_day",
+   "portfolio": {
+    "id": "after_rebalance_nothing_left_ends_on_the_day",
+    "name": "after_rebalance_nothing_left_ends_on_the_day",
+    "weights": {
+     "VOO": 50,
+     "SCHD": 50
+    }
+   },
+   "options": {
+    "start": "2024-06-03",
+    "end": "2024-06-28",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "calendar",
+     "period": "monthly"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 5000,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "VOO",
+      "distributions",
+      "y",
+      98
+     ],
+     "value": -0.99
+    }
+   ]
+  },
+  {
+   "id": "after_rebalance_nothing_left_ends_later",
+   "portfolio": {
+    "id": "after_rebalance_nothing_left_ends_later",
+    "name": "after_rebalance_nothing_left_ends_later",
+    "weights": {
+     "VOO": 50,
+     "SCHD": 50
+    }
+   },
+   "options": {
+    "start": "2024-06-03",
+    "end": "2024-07-15",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "calendar",
+     "period": "monthly"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 5000,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "VOO",
+      "distributions",
+      "y",
+      98
+     ],
+     "value": -0.99
+    }
+   ]
+  },
+  {
    "id": "dataset_distribution_minus_one",
    "portfolio": {
     "id": "spy",
@@ -8231,6 +8387,60 @@
     "rebalance": {
      "kind": "interval",
      "months": 1.5
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "rule_interval_at_the_limit",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2000-01-03",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "interval",
+     "months": 1000000000
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "rule_interval_below_the_limit",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2000-01-03",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "interval",
+     "months": 999999999
     },
     "reinvestDistributions": true,
     "feeBps": 0,

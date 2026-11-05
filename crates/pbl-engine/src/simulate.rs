@@ -363,6 +363,11 @@ pub fn simulate(input: &SimInput) -> Simulation {
             sim.total_tax += event.tax;
             sim.events.push(event);
             total = holdings.iter().sum::<f64>() + cash;
+            // Costs and tax that take the whole value are a total loss on this day, whatever the end date (해석 확정 10).
+            if total <= 0.0 {
+                sim.total_loss_row = Some(d);
+                return sim;
+            }
         }
 
         // ⑤ record.

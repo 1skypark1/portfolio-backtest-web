@@ -22,7 +22,7 @@ use std::process::ExitCode;
 
 use pbl_engine::{
     BacktestFailure, BacktestOptions, BacktestOutcome, BacktestResult, DatasetError, FailureReason,
-    PeriodReturn, Portfolio, PreparedDataset, run_backtest,
+    PeriodReturn, Portfolio, PreparedDataset, RollingSeries, run_backtest,
 };
 use serde_json::{Map, Value, json};
 
@@ -51,6 +51,19 @@ fn period_record(rows: &[PeriodReturn]) -> Value {
         out.insert(row.period.clone(), json!(row.ret));
     }
     Value::Object(out)
+}
+
+/// Whether each listed period is partial, keyed like `period_record`.
+fn partial_record(rows: &[PeriodReturn]) -> Value {
+    let mut out = Map::new();
+    for row in rows {
+        out.insert(row.period.clone(), json!(row.partial));
+    }
+    Value::Object(out)
+}
+
+fn rolling_record(series: &RollingSeries) -> Value {
+    json!({ "dates": series.dates, "cagr": series.cagr, "volatility": series.volatility })
 }
 
 /// The correlation matrix as `a|b` keys, so it compares like any other map.
@@ -153,6 +166,14 @@ fn to_protocol(outcome: &BacktestOutcome, extended: bool) -> Value {
                 "totalTax": result.total_tax,
                 "annualReturns": period_record(&result.annual_returns),
                 "monthlyReturns": period_record(&result.monthly_returns),
+                "periodPartial": {
+                    "annualReturns": partial_record(&result.annual_returns),
+                    "monthlyReturns": partial_record(&result.monthly_returns),
+                },
+                "rolling": {
+                    "3y": rolling_record(&result.rolling.three_year),
+                    "5y": rolling_record(&result.rolling.five_year),
+                },
                 "mwr": m.mwr,
                 "invested": result.invested,
                 "longestLosingMonths": m.longest_losing_months,
