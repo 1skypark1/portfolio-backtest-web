@@ -167,15 +167,15 @@ fn proactive_refresh_before_expiry_and_failure_does_not_loop() {
 }
 
 #[test]
-fn expired_token_with_failing_refresh_errors_without_hammering() {
+fn nothing_is_issued_automatically_after_expiry() {
     let issued = Arc::new(AtomicUsize::new(0));
     let i2 = issued.clone();
     let stub = Stub::start(move |r| {
         if r.target.starts_with("/oauth2/token") {
-            if i2.fetch_add(1, Ordering::SeqCst) == 0 {
-                ok(&token_body(100))
-            } else {
-                Resp::json(500, "{}")
+            match i2.fetch_add(1, Ordering::SeqCst) {
+                0 => ok(&token_body(100)),
+                1 => Resp::json(500, "{}"),
+                _ => ok(&token_body(100)),
             }
         } else {
             ok(r#"{"result":[]}"#)
@@ -184,13 +184,144 @@ fn expired_token_with_failing_refresh_errors_without_hammering() {
     let (c, clk) = client(&stub, "expired");
     c.authenticate().unwrap();
     clk.advance(Duration::from_secs(200));
-    assert!(c.accounts().is_err());
-    assert_eq!(issued.load(Ordering::SeqCst), 2);
+    // Expired: reads fail locally, no POST (section 8.2: only a refresh *before* expiry is automatic).
     for _ in 0..5 {
-        assert!(c.accounts().is_err());
+        assert_eq!(
+            c.accounts().unwrap_err().class(),
+            ErrorClass::TokenUnavailable
+        );
+    }
+    assert_eq!(issued.load(Ordering::SeqCst), 1);
+    assert_eq!(stub.count("GET", ""), 0);
+    // The gateway decides: explicit authenticate. A failure is remembered, so a caller loop cannot hammer the endpoint.
+    assert!(c.authenticate().is_err());
+    for _ in 0..5 {
+        assert!(c.authenticate().is_err());
     }
     assert_eq!(issued.load(Ordering::SeqCst), 2);
-    assert_eq!(stub.count("GET", ""), 0);
+    clk.advance(Duration::from_secs(61));
+    c.authenticate().unwrap();
+    assert_eq!(issued.load(Ordering::SeqCst), 3);
+    c.accounts().unwrap();
+}
+
+#[test]
+fn machine_sleep_counts_towards_token_expiry() {
+    let stub = router(|r| {
+        r.target
+            .starts_with("/api/v1/accounts")
+            .then(|| ok(r#"{"result":[]}"#))
+    });
+    let (c, clk) = client(&stub, "suspend");
+    c.authenticate().unwrap(); // 86400 s
+    clk.suspend(Duration::from_secs(90_000)); // the monotonic clock did not move
+    assert_eq!(
+        c.accounts().unwrap_err().class(),
+        ErrorClass::TokenUnavailable
+    );
+    assert_eq!(
+        stub.count("GET", ""),
+        0,
+        "an expired token must not be sent"
+    );
+    assert!(!c.auth_latched());
+}
+
+#[test]
+fn a_401_from_a_refresh_race_retries_with_the_new_token_and_does_not_latch() {
+    let issued = Arc::new(AtomicUsize::new(0));
+    let i2 = issued.clone();
+    let stub = Stub::start(move |r| {
+        if r.target.starts_with("/oauth2/token") {
+            let n = i2.fetch_add(1, Ordering::SeqCst);
+            return ok(&format!(
+                r#"{{"access_token":"tok-{n}","token_type":"Bearer","expires_in":1000}}"#
+            ));
+        }
+        let auth = r.headers["authorization"].clone();
+        if r.target.starts_with("/api/v1/prices") && auth == "Bearer tok-0" {
+            // Slow response; by the time it ends, tok-0 has been replaced.
+            std::thread::sleep(Duration::from_millis(400));
+            return Resp::json(
+                401,
+                r#"{"error":{"requestId":"q","code":"invalid-token","message":""}}"#,
+            );
+        }
+        if auth == "Bearer tok-1" {
+            if r.target.starts_with("/api/v1/holdings") {
+                ok(r#"{"result":{"items":[]}}"#)
+            } else {
+                ok(r#"{"result":[]}"#)
+            }
+        } else {
+            Resp::json(
+                401,
+                r#"{"error":{"requestId":"q","code":"invalid-token","message":""}}"#,
+            )
+        }
+    });
+    let (c, clk) = client(&stub, "race");
+    let c = Arc::new(c);
+    c.authenticate().unwrap();
+    let c2 = c.clone();
+    let slow = std::thread::spawn(move || c2.prices(&["VOO"]).map(|r| r.value.len()));
+    std::thread::sleep(Duration::from_millis(100));
+    clk.advance(Duration::from_secs(800)); // past refresh_at
+    c.holdings(ACCT, None).unwrap();
+    let r = slow.join().unwrap();
+    assert!(r.is_ok(), "{r:?}");
+    assert!(!c.auth_latched());
+    assert_eq!(issued.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn unreadable_error_bodies_still_latch_and_penalize() {
+    // Not valid UTF-8.
+    let stub = router(|r| {
+        r.target
+            .starts_with("/api/v1/accounts")
+            .then(|| Resp::raw(401, &[0xff, 0xfe, 0xfd]))
+    });
+    let (c, _clk) = client(&stub, "badbody");
+    c.authenticate().unwrap();
+    assert_eq!(c.accounts().unwrap_err().class(), ErrorClass::AuthInvalid);
+    assert!(c.auth_latched());
+
+    let stub = router(|r| {
+        r.target
+            .starts_with("/api/v1/accounts")
+            .then(|| Resp::raw(429, &[0xff, 0xfe]).with_header("Retry-After", "3"))
+    });
+    let (c, clk) = client(&stub, "badbody429");
+    c.authenticate().unwrap();
+    assert_eq!(c.accounts().unwrap_err().class(), ErrorClass::RateLimited);
+    let _ = c.accounts();
+    assert!(clk.slept() >= Duration::from_secs(3));
+}
+
+#[test]
+fn reissue_only_recovers_a_token_latch() {
+    let stub = router(|r| {
+        r.target.starts_with("/api/v1/accounts").then(|| {
+            Resp::json(
+                403,
+                r#"{"error":{"requestId":"q","code":"ip-not-allowed","message":""}}"#,
+            )
+        })
+    });
+    let (c, _clk) = client(&stub, "reissue_ip");
+    c.authenticate().unwrap();
+    // Not latched: no-op, no new token.
+    c.reissue_after_auth_invalid(SingleIssuerConfirmed::owner_confirmed())
+        .unwrap();
+    assert_eq!(stub.count("POST", "/oauth2/token"), 1);
+    // IP latch: a new token does not help, so none is issued.
+    let _ = c.accounts();
+    let e = c
+        .reissue_after_auth_invalid(SingleIssuerConfirmed::owner_confirmed())
+        .unwrap_err();
+    assert_eq!(e.class(), ErrorClass::IpNotAllowed);
+    assert_eq!(stub.count("POST", "/oauth2/token"), 1);
 }
 
 #[test]
@@ -550,6 +681,7 @@ fn redirects_are_not_followed() {
             status: 302,
             headers: vec![("Location".into(), "http://127.0.0.1:1/steal".into())],
             body: String::new(),
+            raw: None,
         })
     });
     let (c, _clk) = client(&stub, "redir");

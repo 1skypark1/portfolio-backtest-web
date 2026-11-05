@@ -21,6 +21,8 @@ pub struct Resp {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: String,
+    /// When set, sent instead of `body` (for non-UTF-8 payloads).
+    pub raw: Option<Vec<u8>>,
 }
 
 impl Resp {
@@ -29,6 +31,15 @@ impl Resp {
             status,
             headers: vec![("Content-Type".into(), "application/json".into())],
             body: body.into(),
+            raw: None,
+        }
+    }
+    pub fn raw(status: u16, bytes: &[u8]) -> Resp {
+        Resp {
+            status,
+            headers: vec![],
+            body: String::new(),
+            raw: Some(bytes.to_vec()),
         }
     }
     pub fn with_header(mut self, k: &str, v: &str) -> Resp {
@@ -117,17 +128,22 @@ fn serve(mut conn: TcpStream, handler: &dyn Fn(&Req) -> Resp, log: &Mutex<Vec<Re
     };
     log.lock().unwrap().push(req.clone());
     let resp = handler(&req);
+    let payload: Vec<u8> = resp
+        .raw
+        .clone()
+        .unwrap_or_else(|| resp.body.clone().into_bytes());
     let mut out = format!(
         "HTTP/1.1 {} X\r\nContent-Length: {}\r\nConnection: close\r\n",
         resp.status,
-        resp.body.len()
+        payload.len()
     );
     for (k, v) in &resp.headers {
         out.push_str(&format!("{k}: {v}\r\n"));
     }
     out.push_str("\r\n");
-    out.push_str(&resp.body);
-    conn.write_all(out.as_bytes()).ok();
+    let mut bytes = out.into_bytes();
+    bytes.extend_from_slice(&payload);
+    conn.write_all(&bytes).ok();
 }
 
 pub const FAKE_CLIENT_ID: &str = "stub-client-id-0001";

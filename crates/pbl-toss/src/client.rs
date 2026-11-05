@@ -14,6 +14,8 @@ use crate::token::TokenLock;
 
 const SUCCESS_BODY_LIMIT: u64 = 8 * 1024 * 1024;
 const ERROR_BODY_LIMIT: u64 = 64 * 1024;
+/// A bogus huge `expires_in` must not mean "never refresh".
+const MAX_TOKEN_LIFETIME: Duration = Duration::from_secs(2 * 24 * 3600);
 
 /// Headers worth keeping from a response (docs/m6/toss-shape.md: `Date` and `X-RateLimit-*` are unverified until a real call).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -160,6 +162,8 @@ pub trait ReadApi {
 
 struct Token {
     secret: Secret,
+    /// Bumped on every issuance. A 401 on a request sent with an older generation is a refresh race, not a revoked token.
+    generation: u64,
     refresh_at: Duration,
     expires_at: Duration,
 }
@@ -172,6 +176,7 @@ struct TokenState {
     /// Set by a 401 / `ip-not-allowed` on a read or on issuance. While set, every call returns this error without traffic.
     latched: Option<ReadError>,
     issued: u32,
+    generation: u64,
 }
 
 pub struct TossClient {
@@ -255,10 +260,23 @@ impl TossClient {
         if let Some(e) = &st.latched {
             return Err(e.clone());
         }
-        if st.token.is_some() {
+        let now_wall = self.clock.wall();
+        if st.token.as_ref().is_some_and(|t| now_wall < t.expires_at) {
             return Ok(());
         }
+        if let Some(e) = self.recent_failure(&st) {
+            return Err(e);
+        }
         self.issue_locked(&mut st)
+    }
+
+    /// The last issuance failure, if it was less than `min_reissue_interval` ago (so a caller loop cannot hammer the endpoint).
+    fn recent_failure(&self, st: &TokenState) -> Option<ReadError> {
+        let now = self.clock.now();
+        let recent = st
+            .last_attempt
+            .is_some_and(|a| now.saturating_sub(a) < self.cfg.min_reissue_interval);
+        if recent { st.last_error.clone() } else { None }
     }
 
     /// Contract H5: after `AUTH_INVALID`, the owner resumes and the gateway obtains exactly one new token. This is the only way
@@ -268,9 +286,17 @@ impl TossClient {
         _confirm: SingleIssuerConfirmed,
     ) -> Result<(), ReadError> {
         let mut st = self.state.lock().unwrap();
-        st.latched = None;
-        st.token = None;
-        self.issue_locked(&mut st)
+        match st.latched.clone() {
+            // Nothing to recover from: do not issue (each issuance invalidates the previous token).
+            None => Ok(()),
+            // H5 covers AUTH_INVALID only; an IP block is fixed at Toss, not by a new token.
+            Some(e) if e.class() != ErrorClass::AuthInvalid => Err(e),
+            Some(_) => {
+                st.latched = None;
+                st.token = None;
+                self.issue_locked(&mut st)
+            }
+        }
     }
 
     fn issue_locked(&self, st: &mut TokenState) -> Result<(), ReadError> {
@@ -279,12 +305,15 @@ impl TossClient {
         let result = self.request_token();
         match result {
             Ok((secret, expires_in)) => {
-                let t = self.clock.now();
+                let t = self.clock.wall();
+                let expires_in = expires_in.min(MAX_TOKEN_LIFETIME);
+                st.generation += 1;
                 let refresh_in = expires_in
                     .saturating_sub(self.cfg.refresh_margin)
                     .max(expires_in / 2);
                 st.token = Some(Token {
                     secret,
+                    generation: st.generation,
                     refresh_at: t + refresh_in,
                     expires_at: t + expires_in,
                 });
@@ -352,33 +381,34 @@ impl TossClient {
     }
 
     /// The bearer token to use now. Refreshes ahead of expiry, at most once per `min_reissue_interval`, and never because of a 401.
-    fn bearer(&self) -> Result<Secret, ReadError> {
+    fn bearer(&self) -> Result<(Secret, u64), ReadError> {
         let mut st = self.state.lock().unwrap();
         if let Some(e) = &st.latched {
             return Err(e.clone());
         }
-        let now = self.clock.now();
-        let (secret, refresh_at, expires_at) = match &st.token {
+        let now_wall = self.clock.wall();
+        let (secret, generation, refresh_at, expires_at) = match &st.token {
             None => return Err(ReadError::TokenUnavailable),
-            Some(t) => (t.secret.clone(), t.refresh_at, t.expires_at),
+            Some(t) => (t.secret.clone(), t.generation, t.refresh_at, t.expires_at),
         };
-        if now < refresh_at {
-            return Ok(secret);
+        if now_wall < refresh_at {
+            return Ok((secret, generation));
         }
-        let expired = now >= expires_at;
+        if now_wall >= expires_at {
+            // Section 8.2: only a refresh *before* expiry is automatic. After that the gateway decides (`authenticate`).
+            return Err(st.last_error.clone().unwrap_or(ReadError::TokenUnavailable));
+        }
         let recently = st
             .last_attempt
-            .is_some_and(|a| now.saturating_sub(a) < self.cfg.min_reissue_interval);
+            .is_some_and(|a| self.clock.now().saturating_sub(a) < self.cfg.min_reissue_interval);
         if !recently && self.issue_locked(&mut st).is_ok() {
-            return Ok(st.token.as_ref().expect("just issued").secret.clone());
+            let t = st.token.as_ref().expect("just issued");
+            return Ok((t.secret.clone(), t.generation));
         }
         if let Some(e) = &st.latched {
             return Err(e.clone());
         }
-        if expired {
-            return Err(st.last_error.clone().unwrap_or(ReadError::TokenUnavailable));
-        }
-        Ok(secret)
+        Ok((secret, generation))
     }
 
     fn get<T: DeserializeOwned>(
@@ -388,8 +418,34 @@ impl TossClient {
         query: &[(&str, String)],
         account: Option<AccountSeq>,
     ) -> Result<Reply<T>, ReadError> {
-        let token = self.bearer()?;
-        self.limiter.acquire(group, self.cfg.max_rate_wait)?;
+        // A 401 on a request sent with an older token generation means a refresh happened while it was in flight (the new token
+        // invalidated the old one). That is our own race, not a revoked token: retry the GET once with the current token.
+        for attempt in 0..2 {
+            let (token, generation) = self.bearer()?;
+            self.limiter.acquire(group, self.cfg.max_rate_wait)?;
+            match self.get_once(group, path, query, account, &token) {
+                Err(e) if e.class() == ErrorClass::AuthInvalid => {
+                    let mut st = self.state.lock().unwrap();
+                    if st.generation != generation && attempt == 0 && st.latched.is_none() {
+                        continue;
+                    }
+                    st.latched = Some(e.clone());
+                    return Err(e);
+                }
+                other => return other,
+            }
+        }
+        unreachable!("the second attempt always returns")
+    }
+
+    fn get_once<T: DeserializeOwned>(
+        &self,
+        group: RateGroup,
+        path: &str,
+        query: &[(&str, String)],
+        account: Option<AccountSeq>,
+        token: &Secret,
+    ) -> Result<Reply<T>, ReadError> {
         let mut url = format!("{}{}", self.cfg.base, path);
         for (i, (k, v)) in query.iter().enumerate() {
             url.push(if i == 0 { '?' } else { '&' });
@@ -419,7 +475,7 @@ impl TossClient {
                 ErrorClass::RateLimited => self
                     .limiter
                     .penalize(group, retry_after.unwrap_or(Duration::from_secs(1))),
-                c if c.halts_reads() => self.state.lock().unwrap().latched = Some(e.clone()),
+                ErrorClass::IpNotAllowed => self.state.lock().unwrap().latched = Some(e.clone()),
                 _ => {}
             }
             return Err(e);
@@ -470,30 +526,41 @@ fn read_response(
     } else {
         ERROR_BODY_LIMIT
     };
+    let ok = (200..300).contains(&status);
     let mut body = resp.into_body();
-    let mut text = String::new();
-    body.as_reader()
-        .take(limit + 1)
-        .read_to_string(&mut text)
-        .map_err(|e| match e.kind() {
-            std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => ReadError::Transport {
-                kind: TransportKind::Timeout,
-            },
-            std::io::ErrorKind::InvalidData => ReadError::Decode {
-                request_id: meta.request_id.clone(),
-            },
-            _ => ReadError::Transport {
-                kind: TransportKind::Io,
-            },
-        })?;
-    if text.len() as u64 > limit {
-        if (200..300).contains(&status) {
+    let mut bytes = Vec::new();
+    let read = body.as_reader().take(limit + 1).read_to_end(&mut bytes);
+    if let Err(e) = read {
+        if ok {
+            return Err(match e.kind() {
+                std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => {
+                    ReadError::Transport {
+                        kind: TransportKind::Timeout,
+                    }
+                }
+                _ => ReadError::Transport {
+                    kind: TransportKind::Io,
+                },
+            });
+        }
+        // An unreadable error body must not hide the status: classify on status alone.
+        bytes.clear();
+    }
+    if bytes.len() as u64 > limit {
+        if ok {
             return Err(ReadError::Decode {
                 request_id: meta.request_id,
             });
         }
-        text.clear();
+        bytes.clear();
     }
+    let text = if ok {
+        String::from_utf8(bytes).map_err(|_| ReadError::Decode {
+            request_id: meta.request_id.clone(),
+        })?
+    } else {
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
     Ok((status, meta, text))
 }
 

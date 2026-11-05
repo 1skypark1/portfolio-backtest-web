@@ -94,7 +94,7 @@ impl Config {
         self.timeout = d;
         self
     }
-    /// Refresh the token this long before it expires (never later than half its lifetime).
+    /// Refresh the token this long before it expires (but not earlier than half its lifetime).
     pub fn refresh_margin(mut self, d: Duration) -> Config {
         self.refresh_margin = d;
         self

@@ -7,7 +7,20 @@ fn only_one_post_call_exists_and_no_other_write_verbs() {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         let text = std::fs::read_to_string(&path).unwrap();
-        for verb in [".put(", ".delete(", ".patch("] {
+        for verb in [
+            ".put(",
+            ".delete(",
+            ".patch(",
+            "ureq::post",
+            "ureq::put",
+            "ureq::delete",
+            "Method::POST",
+            "Method::PUT",
+            "Method::DELETE",
+            "Method::PATCH",
+            ".run(",
+            "send_json",
+        ] {
             assert!(!text.contains(verb), "{path:?} uses {verb}");
         }
         posts += text.matches(".post(").count();

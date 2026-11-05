@@ -6,6 +6,9 @@ pub trait Clock: Send + Sync {
     /// Monotonic time since an arbitrary origin.
     fn now(&self) -> Duration;
     fn sleep(&self, d: Duration);
+    /// Wall-clock time since the Unix epoch. Token deadlines use this, because Toss expires tokens on wall time and the
+    /// monotonic clock stops while the machine sleeps.
+    fn wall(&self) -> Duration;
     /// Seconds since 00:00 in KST (UTC+9), for the 09:00-09:10 KST peak limit.
     fn kst_second_of_day(&self) -> u32;
 }
@@ -35,6 +38,11 @@ impl Clock for SystemClock {
     fn sleep(&self, d: Duration) {
         std::thread::sleep(d);
     }
+    fn wall(&self) -> Duration {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or(Duration::ZERO)
+    }
     fn kst_second_of_day(&self) -> u32 {
         let secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -53,6 +61,7 @@ struct ManualState {
     now: Duration,
     slept: Duration,
     kst_start: u32,
+    wall_extra: Duration,
 }
 
 impl ManualClock {
@@ -65,11 +74,16 @@ impl ManualClock {
                 now: Duration::from_secs(1),
                 slept: Duration::ZERO,
                 kst_start: s,
+                wall_extra: Duration::ZERO,
             }),
         }
     }
     pub fn advance(&self, d: Duration) {
         self.inner.lock().unwrap().now += d;
+    }
+    /// Wall time passes but the monotonic clock does not: the machine slept.
+    pub fn suspend(&self, d: Duration) {
+        self.inner.lock().unwrap().wall_extra += d;
     }
     /// Total time spent in `sleep`.
     pub fn slept(&self) -> Duration {
@@ -91,6 +105,12 @@ impl Clock for ManualClock {
         let mut s = self.inner.lock().unwrap();
         s.now += d;
         s.slept += d;
+    }
+    fn wall(&self) -> Duration {
+        {
+            let s = self.inner.lock().unwrap();
+            Duration::from_secs(1_800_000_000) + s.now + s.wall_extra
+        }
     }
     fn kst_second_of_day(&self) -> u32 {
         let s = self.inner.lock().unwrap();
