@@ -18,6 +18,8 @@
 
 **M2 뒤에 남은 일(2026-11-05 처리):** CI의 새 단계와 `cargo deny`는 main 실행 41959552735에서 통과했다. 보류 지적 O1·O2·M-O1과 N1은 고쳤다([기록](m2-review-findings.md)). rolling, `PeriodReturn.partial`, MDD 동률은 독립 계산기를 더했고 대조에 들어갔다(해석 확정 18). 남은 것: 동결된 `engine_output_ts.json`(gitignore된 이 Mac의 사본)은 소유자가 지워도 된다고 정할 때까지 둔다. 지워도 되는 근거는 [이력](history.md)에 있다.
 
+**M6 S1 완료(2026-11-05):** 공유 규칙(밴드 이탈 판정, 날짜 규칙 술어, 거래 후 비중과 목표 금액 차이, 부족분 우선 납입)을 `crates/pbl-core`로 옮기고 `pbl-engine`이 쓴다([결정](decisions.md#m6-s1-공유-규칙을-pbl-core로-옮긴다-2026-11-05)). **예외:** M6 설계 문서의 "M5 완료" 선행 조건 앞에서 소유자가 S1만 앞당기기로 결정했다(2026-11-05). S0a·S0b와 S2 이후는 그대로 M5 뒤다. 동작은 그대로다: `run_cases --full` 371건이 시작 커밋과 바이트까지 같고, 원본 체크아웃 게이트 `check` vitest 663(건너뜀 1: wasm↔native, `check:data`가 돌린다)·cargo(core 16, 엔진 단위 46(3개가 core로 감), 골든 15, 불변식 56, internals 9, 실데이터 4/4)·pytest 697·도구 통과, `check:data` 대조 371건 Rust↔Python 차이 0, wasm↔native 4/4. 이후 규칙 변경은 `pbl-core`에서 한다.
+
 **M6 S0c 완료:** [토스 응답 형태 표](m6/toss-shape.md)와 [json](m6/toss-shape.json)을 명세 원문(v1.2.28)에서 뽑았다. 소유자 대조 체크리스트가 있고 [M5 runbook 4단계](m5/runbook.md)에서 링크한다. 설계에 영향: 주문 목록·상세에 `clientOrderId`가 없다(A1 거짓).
 
 소유자가 할 일: [M5 runbook](m5/runbook.md)대로 토스 신청·허용 IP·읽기 호출, Tailscale Serve, iPhone 패스키·푸시 실측(키와 토큰은 채팅·저장소에 붙이지 않는다). M6 설계 결정 D1~D12, M4a 팔레트·슬라이더·점선·기본 테마, 세금 처리 방향은 소유자 위임으로, M3 설계 질문은 소유자 답으로 [결정 기록](decisions.md)에 확정했다(2026-11-05). 자세한 상황은 [야간 보고서](overnight-report.md).

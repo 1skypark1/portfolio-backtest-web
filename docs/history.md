@@ -2,6 +2,16 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-05: M6 S1 공유 규칙을 pbl-core로 (Claude Sonnet 5.5 high, 독립 검토 Fable high·Opus high)
+
+- 예외 기록: M6 설계 문서의 "M5 완료" 선행 조건에 대해, 소유자가 M5 전에 S1만 앞당기기로 결정했다(2026-11-05). S1은 토스 응답에 기대지 않는다.
+- 결정: M3 문서가 미뤄 둔 "`pbl-core`로 옮길지"를 옮기는 쪽으로 정했다. 규칙이 두 곳에 있으면 백테스트와 실계좌가 어긋나고 섀도 14일이나 실주문 뒤에야 드러난다. 근거와 범위(옮긴 것, 엔진에 남긴 것)는 [결정 기록](decisions.md#m6-s1-공유-규칙을-pbl-core로-옮긴다-2026-11-05).
+- 한 일: 실패하는 테스트(`crates/pbl-core/tests/rules.rs`, 계약 문장과 손계산)를 먼저 쓰고, 밴드 판정(`band`), 날짜 규칙 술어(`schedule`), 거래 후 비중·목표 금액 차이(`target`), 부족분 납입(`contribution`)을 엔진에서 식 그대로 옮겼다. `pbl-engine`은 경로 의존성 한 줄(`Cargo.lock` 한 줄)로 이를 쓴다. 외부 의존성, `deny.toml`, §4 의미, §8은 건드리지 않았다.
+- 호환 증거: 시작 커밋 `0c4c636`과 옮긴 커밋의 `run_cases --full` 371건 출력이 바이트까지 같다(sha256 `93a89fd0375b22fa8beb6d31bc39779192a1ae4a79ea99118ff22cb1cb3d7af5`, 데이터 2026-11-03까지). 원본 체크아웃 게이트: `check`(vitest 663, 건너뜀 1: wasm↔native, cargo 전체, pytest 697, 도구) 통과, `check:data` 371건 차이 0, wasm↔native 4/4.
+- 검토: Fable high(`data-auditor`) 차단 0, 식 단위 비교로 "그대로 옮김" 확인, 시험 공백 1(하한 경계 정확 일치)·선택 1(`TRADE_EPSILON` 크기)을 시험으로 막았다. Opus high(`reviewer`) 차단 0, 권장 3(엔진에 남은 §4 타이밍 목록, `pbl-core` 전제 조건 문서화, 호환 증거 재현 명령)을 결정 기록과 `lib.rs`에 반영했다. 단위 불일치(`band`는 분수, `AssetBounds`는 %)는 문서에 적었다.
+- 한계: 전제(길이 일치, 양수 목표, 총액 > 0)는 검사하지 않고 문서로만 둔다. 실계좌 쪽 호출자(S2)가 지켜야 한다. 엔진의 일별 루프에 남은 타이밍 규칙(t 판정, t+1 실행, 같은 날 composite 복원 우선, 납입일 판정)은 `pbl-core`에 없다.
+- 마찰: 없음. 시험 단계에서 BSD `sed -i`가 실패해 `&&` 연쇄가 끊긴 것을 한 번 겪었고 다시 실행했다.
+
 ## 2026-11-05: M2 잔여 처리 (Claude Sonnet 5.5 high, 독립 검토 Fable high·Opus high)
 
 - 한 일: rolling, `PeriodReturn.partial`, MDD 동률의 독립 계산기를 `verify_engine.py`에 계약 문장만으로 새로 썼다(대조 프로토콜에 `periodPartial`, `rolling`). 첫 대조에서 차이 0(rolling 표본 70,504개). 해석이 갈린 곳은 없었고 계약에 없던 규칙을 해석 확정 18로 적었다. 보류 지적 O1(④ 뒤 평가액 0 이하는 종료일과 무관하게 `total_loss`), O2(interval 1e9 미만을 계약과 Python에 적용), M-O1(`3.0`을 Python도 받음)을 고쳤고 대조 케이스 6개를 더해 371건이 됐다. 옛 Rust가 새 케이스 `after_rebalance_nothing_left_ends_on_the_day`에서 갈리는 것을 확인했다. N1은 in-process 충돌을 최종으로 했다(`client.ts`).
