@@ -22,7 +22,7 @@ crates/pbl-wasm/              wasm-bindgen 래퍼. `npm run build:wasm`이 gitig
 src/engine/types.ts           엔진과 UI가 공유하는 결과 타입(엔진 코드는 없다)
 src/engine-client/            UI와 엔진 사이의 이음새(Worker, `EngineApi`, wasm 어댑터)
 src/                          React 앱
-crates/                       Rust 워크스페이스(최상위 Cargo.toml). `pbl-core`(백테스트와 실계좌가 함께 쓰는 §4 규칙: 밴드 판정, 날짜 규칙, 거래 후 비중과 목표 금액 차이, 부족분 납입), `pbl-engine`, `pbl-wasm`이 있고, 크레이트 배치는 로드맵 "Rust 배치"를 따른다
+crates/                       Rust 워크스페이스(최상위 Cargo.toml). `pbl-core`(백테스트와 실계좌가 함께 쓰는 §4 규칙: 밴드 판정, 날짜 규칙, 거래 후 비중과 목표 금액 차이, 부족분 납입), `pbl-engine`, `pbl-wasm`이 있다. 실계좌 쪽(§8)은 `pbl-account`(계좌 순수 논리), `pbl-ledger`(장부), `pbl-toss`(토스 읽기 클라이언트), `pbl-toss-fake`(시험용 가짜 서버), `pbl-notify`(알림), `pbl-gateway`(서비스), `pbl`(CLI)이고 M6 S0b에서 만든다. 크레이트 배치는 로드맵 "Rust 배치"를 따른다
 tests/                        pytest
 e2e/                          Playwright(playwright.config.ts의 testDir). 합성 픽스처로 완료 흐름과 레이아웃 스펙을 돌린다. 입력 지연 실측은 `npm run perf:e2e`
 ```
@@ -464,3 +464,386 @@ Yahoo·LBMA 유래 데이터는 재배포 권리를 확인하지 못했다. `pub
 증분과 전체의 수렴: 전체 표만 주는 소스(FRED, H.10, 금 미러, iShares, 월간 금값)는 매 실행 전 구간을 비교해 교체한다. Yahoo는 평소 꼬리 구간(`tailWindowCalendarDays`)만 받고, `fullCompareEveryDays`(7일)마다 전체 이력을 받아 저장본과 대조한다. 차이가 있으면 그 시계열을 전체 교체하고 이력 보호를 거친다. 마지막 대조일과 감지된 정정은 `assumptions.historyRefresh`에 있다.
 
 재현성: 수익률이 close와 분배금에서 나오므로 같은 원본이면 `--full`을 반복해도 값이 같다. adjclose의 float32 잡음(최대 약 4e-6)은 수익률에 들어가지 않는다.
+
+## 8. 계획·승인·주문 상태·대사
+
+실계좌 쪽 크레이트(`pbl-account`, `pbl-ledger`, `pbl-toss`, `pbl-notify`, `pbl-gateway`, `pbl`)가 따르는 계약이다. 언제 리밸런싱하고 목표를 어디로 맞추는지는 §4가 정한다. 이 절은 그 결과를 실제 계좌의 정수 주 주문으로 바꾸고, 기록하고, 브로커와 맞춰 보는 규칙을 정한다. 필드나 규칙을 바꾸려면 이 절을 먼저 고친다.
+
+토스 API에 관한 사실은 (가정 A#)로 표시하고, 각 가정이 지금 참인지 거짓인지 미확인인지는 §8.16에 모은다. 경로, 키, 열거값, 오류 코드의 기준은 [토스 응답 형태 표](m6/toss-shape.md)다. 가정이 틀린 것으로 드러나면 그 가정을 쓰는 규칙부터 고친다. `A#`은 §8.6의 승인 규칙 번호이기도 하므로, 가정을 가리킬 때는 "가정 A#"으로 적는다.
+
+**단계:** M6은 읽기 전용이다. 다음은 M7에서 구현한다.
+- 승인(§8.6)
+- 주문 전송과 그 상태(§8.7의 `INTENDED`·`UNKNOWN`·`ABSENT`)
+- 응답 분류(§8.8)
+
+M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(§8.11)은 M7 이벤트까지 지금 정해 두어, 형식을 옮기지 않고 이어 간다.
+
+### 8.1 원칙
+
+1. **브로커가 기준이다.** 잔고, 주문, 체결은 브로커가 준 값이 기준이다. 장부는 관측과 우리 의도를 기록할 뿐 브로커 값을 덮어쓰지 않는다.
+2. **모르면 보내지 않는다.** 결과를 모르는 주문은 `UNKNOWN`이고, 어떤 경우에도 자동으로 다시 보내지 않는다.
+3. **기록이 먼저다.** 밖으로 나가는 쓰기(주문, 알림)는 그 의도를 장부에 내구적으로 쓴 뒤에만 한다.
+4. **승인한 그대로 보낸다.** 승인은 계획 해시 하나에 묶인다. 계획이 바뀌면 승인은 무효이고, 승인 뒤에는 수량과 가격을 다시 계산하지 않는다.
+5. **계좌 데이터는 서비스 사용자 밖으로 나가지 않는다.** 예외는 소유자 tailnet 기기로의 전달뿐이다. 알림에는 계좌 데이터를 넣지 않는다.
+
+### 8.2 경계
+
+| 항목 | 규칙 |
+|---|---|
+| 프로세스 | `pbl-gateway` 하나가 별도 macOS 사용자(이하 서비스 사용자)로 돈다. 토큰 보유, 장부 쓰기, 토스 호출은 이 프로세스만 한다. 형태 점검 같은 CLI 도구도 관리 소켓을 거쳐 게이트웨이에 맡긴다. 토큰을 따로 받지 않는다 |
+| 토큰 잠금 | 게이트웨이는 시작할 때 서비스 사용자 폴더의 `token.lock`에 배타 잠금(flock)을 잡고, 끝날 때까지 놓지 않는다. 잠금을 못 잡으면 시작하지 않는다(`TOKEN_LOCK_HELD`). 토큰은 메모리에만 둔다. 만료 전에 미리 다시 받는 것만 허용하고, 401을 받으면 다시 받지 않는다(§8.10 H5) |
+| 저장 위치 | 장부, 앵커, 설정, 패스키 공개키, 세션 해시, 푸시 구독은 서비스 사용자 홈의 `Library/Application Support/pbl/`(권한 0700)에 둔다. 토스 키와 VAPID 개인키는 서비스 사용자의 Keychain에 둔다(가정 S1). 저장소, `data/`, 개발 계정 홈에는 두지 않는다 |
+| 시작 거부 | 다음 중 하나면 시작하지 않는다(`CONFIG_INVALID`). 저장 폴더가 git 작업 트리 안에 있다(상위에 `.git`). 그룹이나 기타 사용자에게 읽기·쓰기 권한이 있다. 바인드 주소가 루프백이 아니다 |
+| 네트워크 | HTTP는 `127.0.0.1`에만 연다. 외부 접근은 Tailscale Serve뿐이고 Funnel은 쓰지 않는다. 나가는 연결은 코드의 허용 목록에 있는 곳만 간다. 토스 API 호스트와 저장된 Web Push 구독의 엔드포인트다 |
+| 관리 | 다음 명령은 서비스 사용자가 소유한 Unix 소켓(권한 0600)으로만 받는다. HTTP 경로는 두지 않는다. 재개, 확인(ack), UNKNOWN 해소, 키 가져오기, 패스키 등록 코드 발급·폐기, 장부 초기화, 섀도 보고 |
+| 커밋 금지 | 장부, 관측, 계획, 실제 브로커 응답은 커밋하지 않는다(`AGENTS.md` 권한). 저장소에는 합성 픽스처만 둔다. 픽스처의 가짜 비밀은 실제 형식(`tsck_live_` 등)과 다르게 만들어, 비밀 스캔 면제가 필요 없게 한다 |
+| 로그 | 프로세스 로그에는 코드, 이벤트 번호, 해시 앞 8자만 쓴다. 금액, 수량, 종목, 토큰, 계좌 번호는 쓰지 않는다. 비밀을 담는 타입은 `Debug` 출력에서 값을 가린다 |
+| 진단 반출 | 서비스 사용자 밖으로 내보내는 진단은 `pbl status --redacted`와 `pbl shadow report --redacted`의 출력뿐이다. 코드, 개수, 시각, 해시 앞자리만 담는다 |
+| 배포 | 게이트웨이와 그것이 제공하는 앱 파일은 소유자가 태그를 받아 깨끗한 빌드로 서비스 사용자 영역에 설치한다. 개발 계정은 설치 경로에 쓸 수 없다 |
+
+### 8.3 공통 형식과 데이터 모델
+
+**형식**
+- 시각은 UTC RFC 3339 밀리초다. 거래일은 뉴욕 기준 `YYYY-MM-DD`다.
+- 금액과 가격은 10진수 문자열이고, 수량은 정수 주다. 목표 비중은 정수 bp이고 합이 10000이다. 화면에 내는 백분율만 소수다.
+- 해시 대상에는 부동소수점을 넣지 않는다. 정준 직렬화는 RFC 8785(JCS), 해시는 SHA-256이다. 객체마다 영역 문자열을 앞에 붙인다(`pbl/target/v1`, `pbl/snapshot/v1`, `pbl/plan/v1`, `pbl/approve/v1`, `pbl/ledger/v1`).
+
+| 객체 | 필드(요지) | 식별 |
+|---|---|---|
+| 목표 Target | `assets[{symbol, weightBp, lowerBp, upperBp}]`, `rule`(§4), `cooldownHours` | `targetHash` |
+| 관측 Snapshot | `takenAt`, `tradingDate`, `session{state, closeAt, cutoffAt}`, `holdings[{symbol, qty, sellableQty, avgPriceUsd?}]`, `cash{usdBuyingPower, krwBuyingPower}`, `openOrders[]`, `quotes[{symbol, priceUsd, quoteAt?}]`, `prevClose[{symbol, closeUsd}]`, `fxUsdKrw`, `parts{이름: 읽은 시각}` | `snapshotHash`. `holdingsHash`는 종목과 수량만 덮는다 |
+| 계획 Plan | `ruleVersion`, `targetHash`, `snapshotHash`, `holdingsHash`, `reason`(`band`·`calendar`·`contribution`), `variant`(`full`·`sellsOnly`·`buysOnly`), `funded`, `shortUsd`, `legs[]`, `caps`, `cutoffAt`, `createdAt` | `planId`(ULID), `planHash` |
+| 다리 Leg | `legNo`, `symbol`, `side`(`BUY`·`SELL`), `qty`, `orderType`(`LIMIT`), `timeInForce`(`CLS`·`DAY`), `limitPriceUsd`, `refPriceUsd`, `refPriceAt`, `estNotionalUsd` | `(planId, legNo)` |
+| 승인 Approval (M7) | `planId`, `planHash`, `nonce`, `issuedAt`, `expiresAt`, `credentialId`, `uv`, 검증 결과 | `approvalId` |
+| 주문 Order | `origin`(`ours`·`manual`·`external`), `planId?`, `legNo?`, `clientOrderId?`, `requestHash?`, `orderId?`, `state`, `filledQty`, `avgFillPriceUsd?` | `clientOrderId` 또는 `orderId` |
+| 체결 Fill | `orderId`, `filledQty`, `avgPriceUsd`, `feeUsd?`, `settlementDate?`, `observedAt`, `diffVsRefBp`, `diffVsCloseBp` | `(orderId, observedAt)` |
+| 대사 Reconcile | `snapshotId`, `ok`, `codes[]`, `positions[{symbol, deltaQty, explainedBy[]}]`, `cashDeltaUsd` | 이벤트 번호 |
+| 정지 Halt | `codes[]`, `by`(`owner-phone`·`owner-mac`·`system`) | 이벤트 번호 |
+
+`clientOrderId`는 `pbl1-`에 무작위 Crockford base32 26자를 붙인 31자다(가정 A3). 다리마다 하나이고 다시 쓰지 않는다. 계좌, 금액, 종목 정보를 담지 않는다. 이 값은 주문 생성 응답에만 돌아오고 주문 목록, 상세, 웹소켓에는 없다(가정 A1 거짓). 그래서 멱등 키와 장부 기록으로만 쓰고, 브로커 목록에서 우리 주문을 가려내는 데 쓰지 않는다. 우리 주문은 장부에 기록한 `orderId`로 안다.
+
+### 8.4 목표
+
+- **T1.** 유효한 목표는 하나다. 비중 합은 10000bp이고, 상하한은 §4의 종목별 규칙을 따른다.
+- **T2.** 목표를 바꾸면 `TARGET_PROPOSED`로 기록하고, 제안 시각에 대기 시간(기본 72시간)을 더한 때에 유효해진다. 대기는 Mac에서만 끌 수 있다. 첫 목표는 대기 없이 유효하다. 대기 중인 변경은 폰에서 취소할 수 있다(`TARGET_CANCELED`).
+- **T3.** 목표 변경 요청은 로그인 세션만으로 받지 않는다. 그 요청을 위한 새 패스키 서명(UV=1)이 있어야 한다.
+- **T4.** 계획은 지금 유효한 목표만 쓴다. 대기 중인 목표로는 계획을 만들지 않는다.
+
+### 8.5 계획
+
+- **P1. 결정적이다.** 계획은 목표, 관측, 설정, `ruleVersion`의 함수다. 입력이 같으면 `planHash`도 같다. `pbl shadow verify`와 독립 검증기가 이 성질을 이용한다.
+- **P2. 만들 수 있는 조건.** 아래를 모두 지켜야 계획을 만든다. 하나라도 어기면 해당 막음 코드를 기록하고 만들지 않는다.
+  - 정규장이 열린 거래일이고 지금이 `cutoffAt` 이전이다.
+  - 시세가 `maxQuoteAgeSec`(기본 60) 안에 갱신됐다. 시세 시각이 null이면 갱신을 증명할 수 없으므로 막는다(`STALE_QUOTE`, 가정 A13).
+  - 관측의 각 부분을 `maxSpreadSec`(기본 20) 안에 읽었고, 읽기 전후의 미체결 목록이 같다.
+  - 계획에 든 종목에 미체결 주문이 없다.
+  - 마지막 대사가 OK이고 `maxReconcileAgeSec`(기본 600) 안에 했다.
+  - UNKNOWN 주문이 없고 정지 상태가 아니다.
+- **P3. 마감.** `cutoffAt`은 정규장 마감에서 `leadMin`(기본 60분)을 뺀 시각이다. 마감 시각은 브로커 장 캘린더 값을 쓰고, 조기 마감일도 그 값을 따른다(가정 A11·A19).
+- **P4. 판정과 크기.** 언제 하고 목표를 어디로 맞추는지는 §4가 정한다.
+  - 밴드 판정은 직전 거래일 종가(`prevClose`, 일봉을 `adjusted=false`로 읽는다, 가정 A21)로 계산한 비중으로 한다. 수량은 지금 시세로 다시 계산하고, 그날 종가에 체결되게 낸다. §4의 "t 종가 판정, t+1 종가 실행"과 같은 구조다.
+  - 달력 규칙은 해당 기간의 마지막 거래일에 지금 시세로 계산한다.
+- **P5. 매도 수량.** `floor(|차이| / refPrice)`로 정하고, 보유 수량과 매도 가능 수량 중 작은 쪽을 넘지 않는다.
+- **P6. 매수에 쓸 돈.** 관측의 USD 매수 가능 금액에서 수수료 예비를 뺀 값이다. 같은 계획의 매도 대금은 넣지 않는다. 같은 날 매도 대금을 다시 쓸 수 있다는 가정 A6이 확인되기 전까지 그렇다.
+- **P7. 매수 수량.**
+  1. 종목마다 먼저 `floor(차이 / limitPrice)`주를 잡는다.
+  2. 남은 돈으로 한 번에 1주씩 더한다. 대상은 목표 대비 부족 금액이 가장 큰 종목이고, 동률이면 종목 코드 오름차순으로 고른다.
+  3. 그 1주가 해당 종목의 목표 이탈을 줄이고 돈이 남을 때만 더한다.
+- **P8. 지정가.** 매수는 `ceilTick(ref × (1 + slipBp/10000))`, 매도는 `floorTick(ref × (1 − slipBp/10000))`이다. `slipBp` 기본값은 100이고, 호가 단위는 0.01달러다(가정 A12). 매수 금액은 지정가로 계산한다.
+- **P9. 계획 변형.**
+  - `full`: 매수 한도를 풀고 계산한 계획이다. 필요한 돈이 P6 이하면 `funded=true`다.
+  - 필요한 돈이 P6을 넘으면 `full`은 `funded=false`와 부족 달러 `shortUsd`를 달고 표시만 한다. 이때 승인할 수 있는 `sellsOnly` 계획을 따로 낸다.
+  - 매수는 매도 대금을 쓸 수 있게 된 뒤 새 계획으로 낸다. 소유자가 환전하면 다음 점검에서 `full`을 다시 계산한다.
+  - 납입은 `buysOnly`다.
+- **P10. 불변식.** 계획을 만든 직후 검사한다. 어기면 그 계획을 버리고 `PLAN_INVARIANT`로 정지한다. (c)는 `funded=true`인 계획에만 적용한다.
+  - (a) 수량은 양의 정수다.
+  - (b) 매도 수량은 보유 수량과 매도 가능 수량 중 작은 쪽 이하다.
+  - (c) 매수 지정가 금액의 합과 수수료 추정의 합이 P6 이하다.
+  - (d) 한 계획에서 같은 종목을 사고팔지 않는다.
+  - (e) 실행 뒤 Σ|비중 − 목표|가 실행 전보다 크지 않다.
+  - (f) 범위 안에 있던 종목을 범위 밖으로 밀지 않는다.
+  - (g) 다리 수와 금액이 `caps` 안이다. M6에서는 넘으면 표시만 하고, M7에서는 막는다.
+  - (h) (M7) 허용 목록에 없는 종목이 없다.
+- **P11. 계획 상태.**
+  - M6: `PROPOSED`에서 `DONE`, `SKIPPED`, `EXPIRED`, `SUPERSEDED` 중 하나로 끝난다.
+  - M7: `PROPOSED`에서 `APPROVED`, `EXECUTING`을 거쳐 `DONE`이나 `HALTED`로 간다. `APPROVED`에서 `VOID`로도 갈 수 있다.
+  - 새 계획이 나오면 같은 이유의 이전 계획은 `SUPERSEDED`가 된다. `cutoffAt`이 지나면 `EXPIRED`가 된다.
+- **P12. 건너뛰기.** 소유자가 건너뛰면 계획은 `SKIPPED`다. 이유와 이탈 종목 집합이 같은 계획은 다시 알리지 않고 화면에 "건너뜀"으로 보인다. 이탈 종목 집합이 바뀌거나 달력 리밸런싱일이 오면 다시 알린다.
+- **P13. 수동 실행(M6).**
+  - 브로커 주문 목록에 장부에 `orderId`가 없는 주문이 있고, `PROPOSED` 계획의 다리와 종목, 방향, 수량이 같고, 그 계획의 거래일에 생겼으면 `MANUAL_MATCHED`로 묶는다. 수량이 다르면 `MANUAL_DIFFERENT`로 보여 준다.
+  - 모든 다리가 묶이고 체결 뒤 대사가 OK이면 계획은 `DONE`이다.
+  - 이 규칙은 토스 앱에서 낸 주문이 API 목록에 보인다는 가정 A10에 기댄다.
+
+### 8.6 승인 (M7에서 구현)
+
+- **A1. 승인 대상.** 승인은 `planHash` 하나에 대한 것이다. `planHash`는 목표 해시, 관측 해시, 보유 해시, 모든 다리, 상한, `cutoffAt`, `ruleVersion`을 덮는다. 다리 일부만 승인하지 않는다. "매도만" 승인은 별도 `sellsOnly` 계획을 승인하는 것이다. `funded=false` 계획은 승인할 수 없다.
+- **A2. 도전값.** `SHA-256("pbl/approve/v1" ‖ planHash ‖ nonce ‖ expiresAt)`이다. nonce는 32바이트 무작위 값이고 서버가 만든다. 한 번만 쓸 수 있다.
+- **A3. 유효 조건.** 아래를 모두 만족해야 한다. 동기화 패스키는 서명 횟수가 0일 수 있으므로 서명 횟수는 근거로 쓰지 않는다.
+  - 등록돼 있고 폐기되지 않은 자격 증명이다.
+  - UV=1이다.
+  - origin과 RP ID가 설정값과 같다.
+  - 지금이 `expiresAt` 이전이다. `expiresAt`은 발급 시각에 15분을 더한 값과 `cutoffAt` 중 이른 쪽이다.
+  - 계획이 `PROPOSED`다.
+- **A4. 세션만으로는 승인하지 않는다.** 승인마다 새 서명이 필요하다. 승인 화면이 보여 주는 내용은 서버가 `planId`로 다시 만든 것이다.
+- **A5. 보내기 직전 점검.** 새로 관측해서 아래를 모두 확인한다. 하나라도 어기면 계획은 `VOID`가 되고(`SNAPSHOT_DRIFT` 등), 새 계획과 새 승인이 필요하다. 승인된 수량과 지정가는 다시 계산하지 않는다.
+  - `holdingsHash`와 목표 해시가 계획과 같다.
+  - 각 시세가 refPrice의 ±`driftBp`(기본 50) 안이다.
+  - P2와 P6이 지금도 맞다.
+- **A6. 재사용 금지.** 쓴 nonce, 폐기된 자격 증명, 이미 `APPROVED`나 `EXECUTING`인 계획에 대한 승인은 거부한다.
+
+### 8.7 주문 상태 기계
+
+| 상태 | 뜻 | 끝 상태 |
+|---|---|---|
+| `INTENDED` | 보낼 의도를 내구 기록했다. 실제로 보냈는지는 모른다 | 아님 |
+| `ACCEPTED` | 브로커가 `orderId`를 주었다 | 아님 |
+| `PARTIAL` | 미체결로 남은 채 일부 체결됐다 | 아님 |
+| `UNKNOWN` | 접수됐는지 모른다 | 아님 |
+| `FILLED` | 전량 체결됐다 | 끝 |
+| `CLOSED_PARTIAL` | 일부 체결된 뒤 닫혔다(만료·취소) | 끝 |
+| `CLOSED_UNFILLED` | 체결 없이 닫혔다 | 끝 |
+| `REJECTED` | 확정 거절됐다(§8.8). 주문이 만들어지지 않았다 | 끝 |
+| `ABSENT` | `UNKNOWN`이었으나 만들어지지 않았다고 확정했다(U4) | 끝 |
+
+| 시작 | 사건 | 도착 | 조건과 부수 효과 |
+|---|---|---|---|
+| (없음) | 의도 기록 | `INTENDED` | A5를 통과했고 `ORDER_INTENDED`를 내구 커밋했다(O2) |
+| `INTENDED` | 접수 응답 | `ACCEPTED` | `orderId`를 기록한다(가정 A7) |
+| `INTENDED` | 확정 거절 | `REJECTED` | §8.8의 처리를 따른다 |
+| `INTENDED` | 그 밖의 모든 결과 | `UNKNOWN` | 시간 초과, 연결 끊김, 5xx, `request-in-progress`, 해석할 수 없는 응답, 시간 초과 뒤 늦게 온 응답 |
+| `INTENDED` | 재시작 때 응답 기록 없음 | `UNKNOWN` | 장부를 다시 읽을 때 정한다 |
+| `ACCEPTED` | 관측: 체결 수량 > 0이고 미체결 | `PARTIAL` | 가정 A8 |
+| `ACCEPTED`, `PARTIAL` | 관측: 체결 수량 = 수량 | `FILLED` | `FILL_OBSERVED`를 기록한다 |
+| `ACCEPTED`, `PARTIAL` | 관측: 닫힘, 0 < 체결 < 수량 | `CLOSED_PARTIAL` | 남은 수량은 다시 내지 않는다(O5) |
+| `ACCEPTED` | 관측: 닫힘, 체결 0 | `CLOSED_UNFILLED` | |
+| `UNKNOWN` | 대사에서 브로커 주문 하나와 맞음 | 관측한 상태 | U2와 U3 |
+| `UNKNOWN` | U4의 세 조건을 모두 충족 | `ABSENT` | 소유자가 Mac에서 확인한다 |
+| 끝이 아닌 상태 | 대사 모순 | (그대로) | `RECONCILE_MISMATCH`로 정지한다 |
+
+수동 주문과 외부 주문(`origin` ≠ `ours`)은 처음 관측될 때 `ACCEPTED` 이후의 관측 상태로 들어온다. `INTENDED`, `UNKNOWN`, `ABSENT`를 거치지 않는다.
+
+- **O1.** 다리 하나에 주문은 하나다. 한 다리의 `ORDER_INTENDED`는 장부에 한 번만 있을 수 있다.
+- **O2. 보내기 전에 기록한다.** `ORDER_INTENDED`(`clientOrderId`, 요청 본문 해시)를 내구 커밋(§8.11 L3)한 뒤에야 네트워크 호출을 시작한다.
+- **O3. 응답을 기록한 뒤 다음으로 간다.** 결과를 `ORDER_RESPONSE`로 커밋한 뒤에야 다음 다리를 보낸다.
+- **O4.** §8.8에서 "확정 거절"이 아닌 결과는 모두 `UNKNOWN`이다.
+- **O5. 자동 재전송은 없다.** 같은 `clientOrderId`로든 새 ID로든, 10분 멱등 창 안이든 밖이든 다시 보내지 않는다. 부분 체결의 남은 수량도 다시 보내지 않는다. 다시 주문하려면 새 계획과 새 승인이 필요하다.
+- **O6.** `UNKNOWN`이 하나라도 있으면 어떤 다리도 보내지 않는다(`ORDER_UNKNOWN`으로 정지).
+- **O7. 보내는 순서.** `full` 계획은 매수 다리를 먼저 보낸다. P6에 따라 매수는 이미 있는 달러로 충당된다. 매수가 하나라도 확정 거절되면 매도는 보내지 않고 정지한다. 매수를 모두 보낸 뒤 매도를 보낸다.
+- **O8.** 끝 상태에서 나가는 전이는 없다.
+- **O9.** 관측에 따른 전이는 한 방향으로만 간다. 체결 수량은 줄지 않고, 끝 상태는 되돌아가지 않는다. 어기면 `RECONCILE_MISMATCH`다.
+
+**UNKNOWN 해소 (M7)**
+- **U1.** `UNKNOWN`에 들어가면 그 계획은 `HALTED`가 되고, 정지 코드는 `ORDER_UNKNOWN`이며, 알림 `attention`을 보낸다.
+- **U2.** 읽기만으로 찾는다. `listGraceSec`(기본 120초)가 지난 뒤, 5분 뒤, 그 뒤로는 점검 때마다 해당 종목과 거래일의 OPEN·CLOSED 목록을 읽는다(`from`·`to`는 KST 주문일이므로 뉴욕 거래일을 덮게 읽는다, 가정 A9). 목록에 `clientOrderId`가 없으므로(가정 A1 거짓) 종목, 방향, 수량, 지정가, 유형, 시각 창으로만 맞춘다.
+- **U3.** 후보가 정확히 하나면 그 상태로 옮기고 `ORDER_RESOLVED{by}`를 기록한다. 둘 이상이면 `UNKNOWN`으로 두고 소유자가 Mac에서 정한다.
+- **U4.** 후보가 없으면 아래 셋을 모두 충족할 때까지 `UNKNOWN`으로 둔다. 셋이 모두 맞아야 `ABSENT`가 된다.
+  - (a) 그 주문이 살아 있을 수 있는 거래 세션이 끝났다.
+  - (b) 그 종목의 보유 수량이 보내기 직전 관측과 같다.
+  - (c) 소유자가 Mac에서 `pbl resolve <intent> --absent`를 실행했다.
+- **U5.** 해소는 읽기만으로 한다. 해소 과정에서 아무것도 보내지 않는다.
+
+### 8.8 응답 분류 (M7, 가정 A4·A5)
+
+여기서 "확정 거절"은 아래 표에 확정 거절로 적힌 결과만이다. 표에 없는 결과는 `UNKNOWN`이다. 코드는 오류 본문의 `error.code`다.
+
+| 결과 | 분류 | 주문 | 계획과 전역 |
+|---|---|---|---|
+| 2xx, `orderId` 있음 | 접수 | `ACCEPTED` | 다음 다리로 간다 |
+| 422 `insufficient-buying-power` | 확정 거절 | `REJECTED` | `BUY_REJECTED`로 정지하고 남은 다리를 보내지 않는다 |
+| 422 `prerequisite-required` | 확정 거절 | `REJECTED` | 위와 같다. 그 종목은 허용 목록에서 뺀다 |
+| 422 `order-hours-closed` | 확정 거절 | `REJECTED` | 첫 다리면 `PAST_CUTOFF`로 막는다. 아니면 `PLAN_PARTIAL`로 정지한다 |
+| 403 `ip-not-allowed` | 확정 거절(가정 A5) | `REJECTED` | `IP_NOT_ALLOWED`로 정지한다 |
+| 401 | 확정 거절(가정 A5) | `REJECTED` | `AUTH_INVALID`로 정지한다 |
+| 400, 요청 형식 오류 | 확정 거절 | `REJECTED` | 우리 버그이므로 `PLAN_INVARIANT`로 정지한다 |
+| 422 `idempotency-key-conflict` | 모름 | `UNKNOWN` | `IDEMPOTENCY_CONFLICT`로 정지한다 |
+| 409 `request-in-progress` | 모름 | `UNKNOWN` | U1을 따른다 |
+| 429 | 모름(가정 A5가 확인될 때까지) | `UNKNOWN` | U1을 따른다 |
+| 5xx, 시간 초과, 연결 끊김, 해석 불가, 늦게 온 응답 | 모름 | `UNKNOWN` | U1을 따른다 |
+| 표에 없는 4xx와 코드 | 모름 | `UNKNOWN` | `UNCLASSIFIED_RESPONSE`로 정지한다 |
+
+### 8.9 대사
+
+- **R1.** 브로커 값이 기준이다. 화면의 잔고, 주문, 체결은 마지막으로 관측한 브로커 값이다.
+- **R2. 시점.** 게이트웨이 시작 때, 정기 점검에서 계획을 만들기 전, (M7) 주문 응답마다, 장 마감 뒤 첫 점검(기본 마감 30분 뒤)에 한다.
+- **R3. 우리 주문.** 장부에서 `orderId`가 있는 주문은 모두 브로커 목록이나 상세에 있어야 하고, 상태가 O9를 지켜야 한다. 어기면 `RECONCILE_MISMATCH`다.
+- **R4. 장부에 없는 주문.** 목록에 `clientOrderId`가 없어(가정 A1 거짓) 장부에 없는 우리 주문을 브로커 목록에서 가려낼 수 없다. 그래서 이 점검은 하지 않는다. 장부에 `orderId`가 없는 주문은 P13에 맞으면 수동 주문으로, 아니면 `EXTERNAL_ORDER`로 기록한다. R5도 이런 주문을 잡지 못한다. 그 체결이 보유 변화를 설명하기 때문이다. 이런 주문이 생기는 경로는 장부 소실과 복구이고, L8이 막는다.
+- **R5. 보유 변화 설명.** 직전 대사 관측과 이번 관측 사이의 종목별 보유 변화는, 그 사이 관측된 모든 주문(우리, 수동, 외부)의 체결 수량 변화의 합과 같아야 한다. 차이가 남으면 `POSITION_UNEXPLAINED`다. 분할, 이체(가정 A16)와 주문 목록에 나오지 않는 주문(가정 A10)이 여기에 걸린다. 소유자가 Mac에서 `pbl ack`로 새 기준을 받아들일 때까지 계획을 만들지 않는다. M7에서는 정지한다.
+- **R6. 현금은 맞추지 않는다.** 보유 응답에 현금이 없고(가정 A15), 현금을 보여 주는 `buying-power`는 합계 하나뿐이라 배당, 환전, 입금, 미결제 대금을 나누어 볼 수 없다(가정 A6). `GET /transactions`에 이 유형들이 있지만 M6 읽기 범위 밖이다. 변화는 `cashDeltaUsd`로 기록만 한다. 계획은 언제나 새 관측의 매수 가능 금액을 쓴다.
+- **R7. 목록 반영 지연.** 주문이 생긴 뒤 `listGraceSec` 동안은 목록에 없어도 불일치로 보지 않는다(가정 A9).
+- **R8. 체결 기록.** 주문당 평균 1행을 `FILL_OBSERVED`로 기록한다. 계획의 refPrice와 그날 종가(브로커 일봉, 가정 A21) 대비 차이를 bp로 남긴다. 이 값이 기록 탭의 "체결과 시뮬레이션 가정"이다.
+- **R9.** 결과는 `RECONCILE{ok, codes}`로 남긴다. 계획(P2)과 재개(H4)에는 OK이고 신선한 대사가 필요하다.
+
+### 8.10 정지와 재개
+
+- **H1.** 정지 여부는 장부에서 계산한다. 마지막 `RESUME` 뒤에 `HALT`가 있으면 정지 상태이고, 재시작해도 유지된다.
+- **H2. 정지할 수 있는 쪽.**
+  - 시스템: §8.14의 정지 코드.
+  - 폰의 소유자: 로그인 세션이면 된다(`OWNER_HALT`).
+  - Mac의 소유자.
+- **H3. 정지 중 동작.**
+  - 승인할 계획을 내지 않는다. M6에서는 "정지 중, 참고용"으로만 보여 준다.
+  - 아무것도 보내지 않는다.
+  - 읽기와 대사는 계속한다. 단 `IP_NOT_ALLOWED`와 `AUTH_INVALID`일 때는 읽기도 멈춘다.
+  - 브로커에 이미 있는 주문을 자동으로 취소하지 않는다.
+- **H4. 재개.** Mac의 관리 소켓에서 `pbl resume --codes …`로만 한다. 폰과 HTTP에는 재개 경로가 없다.
+  - 조건: 체인과 앵커 검증이 OK, 새 대사가 OK, `UNKNOWN` 없음, 코드별 조건(§8.14) 충족.
+  - 재개하면 `RESUME{codes}`를 기록한다.
+- **H5.** `AUTH_INVALID`에서 재개할 때는 토큰을 한 번 다시 받는다. 다른 발급자가 없다는 소유자 확인(`--confirm-single-issuer`)이 필요하다.
+- **H6.** 정지할 때마다 알림 `attention`을 한 번 보낸다(N4의 빈도 제한 안에서).
+
+### 8.11 장부
+
+- **L1. 형식.** SQLite 파일 하나다. 이벤트 표는 `events(seq INTEGER PRIMARY KEY, ts TEXT, kind TEXT, v INTEGER, payload BLOB, prev BLOB, hash BLOB)`이고, `payload`는 JCS 바이트다.
+- **L2. 해시.** `hash = SHA-256("pbl/ledger/v1" ‖ 0x00 ‖ u64be(seq) ‖ ts ‖ 0x00 ‖ kind ‖ 0x00 ‖ u16be(v) ‖ payload ‖ prev)`다. 첫 이벤트 `GENESIS`의 `prev`는 0으로 채운 32바이트다. `seq`는 1부터 빈틈없이 붙는다.
+- **L3. 내구 커밋.** WAL, `synchronous=FULL`, macOS의 `fullfsync`와 `checkpoint_fullfsync`를 켠다. 커밋이 돌아온 뒤에만 그 이벤트가 기록된 것으로 본다. 쓰기에 실패하면 `LEDGER_WRITE_FAILED`로 정지한다.
+- **L4. 추가 전용.** 이벤트 표의 UPDATE와 DELETE는 트리거로 막는다. 계획과 주문의 현재 상태를 담는 투영 표는 장부에서 다시 만들 수 있는 캐시이고, 해시 체인에 들지 않는다. 시작할 때마다 다시 만든다.
+- **L5. 앵커.** 커밋할 때마다 `ledger.anchor`(seq, hash)를 임시 파일에 쓰고 이름을 바꾼 뒤 fullfsync로 갱신한다. 시작할 때 체인 전체를 검증하고, 앵커의 seq가 장부에 있으며 해시가 같은지 본다. 어긋나면 `LEDGER_CHAIN_BROKEN`이나 `LEDGER_ANCHOR_MISMATCH`로 정지한다.
+- **L6. 시각.** 이벤트 시각은 지금과 직전 이벤트 시각 중 늦은 쪽이다. 시스템 시계가 직전 시각보다 5초 넘게 이르면 `CLOCK_SKEW`로 정지한다.
+- **L7. 쓰는 프로세스는 게이트웨이 하나다.** SQLite 배타 잠금을 잡는다. CLI는 관리 소켓으로 요청하고, 게이트웨이가 멈춰 있을 때만 읽기 전용으로 검증한다.
+- **L8. 없으면 만들지 않는다.** 장부가 없으면 게이트웨이는 시작하지 않는다(`LEDGER_MISSING`). 새 장부는 소유자의 `pbl ledger init`으로만 만든다. §7의 기준선 규칙과 같다.
+  - 체인이 깨진 뒤에는 `pbl ledger init --recover`를 쓴다. 옛 장부는 지우지 않고 이름을 바꿔 읽기 전용으로 보관한다.
+  - 소실이나 복구 뒤 만든 장부는 `GENESIS.recovered=true`를 단다. 이 장부의 첫 대사에서 미체결 주문이 있거나 복구 당일(장부를 만든 시각이 속한 뉴욕 거래일)에 낸 주문이 있으면 우리 주문인지 구별할 수 없으므로(R4) 구별 없이 `UNKNOWN_ORDER`로 정지한다. 소유자가 `pbl ack`로 받아들인 뒤 재개한다.
+- **L9. 백업은 없다**(로드맵 소유자 결정). 장부를 잃으면 이력은 사라지고, 현재 상태는 브로커에서 다시 읽는다.
+- **L10. 이벤트 종류.** 예약한 것까지 포함한 목록이다.
+
+| 종류 | 단계 | 종류 | 단계 |
+|---|---|---|---|
+| `GENESIS`, `CONFIG_SET` | M6 | `HALT`, `RESUME`, `POSITION_ACK` | M6 |
+| `TARGET_PROPOSED`, `TARGET_EFFECTIVE`, `TARGET_CANCELED` | M6 | `PASSKEY_ENROLLED`, `PASSKEY_REVOKED`, `SESSIONS_REVOKED` | M6 |
+| `SNAPSHOT`, `RECONCILE`, `CHECK` | M6 | `NOTIFY_SENT`, `ERROR` | M6 |
+| `PLAN_PROPOSED`, `PLAN_STATE` | M6 | `APPROVAL_CHALLENGE`, `APPROVAL_ACCEPTED`, `APPROVAL_REJECTED` | M7 |
+| `ORDER_OBSERVED`, `FILL_OBSERVED`, `MANUAL_MATCHED`, `EXTERNAL_ORDER` | M6 | `ORDER_INTENDED`, `ORDER_RESPONSE`, `ORDER_RESOLVED` | M7 |
+
+`CHECK`는 정기 점검 하나의 결과다. 담는 것은 막음·미룸 코드, 계획 해시(있으면), 강제 시험 계획의 해시다. 강제 시험 계획은 이탈이 없어도 전체 복원을 계산한 것으로, 섀도가 계획 경로를 매일 거치게 하려고 둔다. 화면에는 보이지 않는다.
+
+### 8.12 읽기 API와 세션
+
+| 경로 | 인증 | 응답 키(이 목록 밖의 키는 없다) |
+|---|---|---|
+| `GET /api/v1/status` | 세션 | `mode`(`readOnly`·`armed`), `liveOrders`, `halted`, `haltCodes[]`, `haltedAt`, `haltedBy`, `lastSnapshotAt`, `quoteAgeSec`, `nextCheckAt`, `ledger{chainOk, headSeq, headHashPrefix, lastReconcileAt, reconcileOk}`, `targetPending{effectiveAt}` 또는 null |
+| `GET /api/v1/account` | 세션 | `asOf`, `stale`, `totalUsd`, `totalKrw`, `fxUsdKrw`, `cashUsd`, `cashKrw`, `positions[{symbol, qty, priceUsd, valueUsd, weightPct, targetPct, lowerPct, upperPct, band}]`, `curve[{date, totalUsd}]` |
+| `GET /api/v1/plans/current` | 세션 | `plan`: null 또는 `{planId, planHashPrefix, state, variant, funded, reason, createdAt, cutoffAt, legs[{legNo, symbol, side, qty, orderType, timeInForce, limitPriceUsd, estNotionalUsd, match}], totals{sellUsd, buyUsd, feeUsd, slippageUsd}, dollars{haveUsd, needUsd, shortUsd}, after[{symbol, weightPct}], alternatives[{variant, planId, funded}]}` |
+| `POST /api/v1/plans/{planId}/skip` | 세션 | 204 |
+| `GET /api/v1/contribution?usd=` | 세션 | `usd`, `asOf`, `legs[{symbol, qty, costUsd, weightAfterPct}]`, `leftUsd` |
+| `GET /api/v1/log?kind=&before=` | 세션 | `items[{seq, at, kind, code, symbol?, side?, qty?, priceUsd?, diffPct?}]`, `next` |
+| `GET /api/v1/fills/summary` | 세션 | `count`, `since`, `meanDiffPct`, `assumedSlipPct` |
+| `GET /api/v1/tax/estimate`(선택, §4 세금 옵션 뒤) | 세션 | `year`, `fifoKrw`, `movingAvgKrw`, `estimate: true` |
+| `POST /api/v1/halt` | 세션 | 204 |
+| `POST /api/v1/target`, `DELETE /api/v1/target/pending` | 세션 + UV / 세션 | `effectiveAt` / 204 |
+| `POST /api/v1/auth/options`, `/auth/verify`, `/auth/logout` | 없음 / 세션 | WebAuthn 표준 필드만 |
+| `POST /api/v1/enroll/options`, `/enroll/verify` | Mac에서 발급한 1회 코드(10분) | WebAuthn 등록 필드만 |
+| `POST /api/v1/push/subscribe` | 세션 | 204 |
+| (M7) `POST /api/v1/plans/{planId}/challenge`, `/approve` | 세션 + UV | `challenge`, `expiresAt` / `approvalId` |
+
+- **W1.** 응답은 표의 키만 갖는다. 브로커 응답을 그대로 넘기지 않고, 필드마다 새로 만든다.
+- **W2.** 어떤 응답에도 다음이 없다. 계좌 번호와 계좌 순번, client id와 secret, 토큰, `orderId`와 `clientOrderId` 전체, 장부 원문, 파일 경로, VAPID 개인키.
+- **W3. 세션.** 패스키 인증(UV=1) 뒤 `__Host-` 쿠키를 준다(Secure, HttpOnly, SameSite=Strict). 서버에는 토큰의 해시만 둔다. 유지 기간은 기본 7일이고, Mac에서 전부 폐기할 수 있다(`SESSIONS_REVOKED`).
+- **W4.** 상태를 바꾸는 요청은 `Origin`이 설정한 Serve 주소와 같고 `X-PBL-Request: 1` 헤더가 있어야 받는다. `Host`가 설정값이 아니면 모든 요청을 거부한다.
+- **W5.** Serve 식별 헤더의 로그인 이름이 설정한 소유자와 다르면 거부한다. 이 헤더는 로컬에서 위조할 수 있으므로 인증 근거로 쓰지 않는다(가정 S5).
+- **W6.** 앱 정적 파일과 실험실 데이터는 같은 origin에서 제공한다. 실험실은 로그인이 없어도 된다. CSP는 `default-src 'self'`, `connect-src 'self'`이고 외부 스크립트는 없다.
+- **W7. 시험.**
+  - 경로마다 JSON 키 집합이 `crates/pbl-gateway/api/examples/`의 예시와 같은지 본다.
+  - 가짜 서버가 심은 비밀 표식(가짜 토큰, 가짜 계좌 번호)이 어떤 응답 바이트에도 나오지 않는지 본다.
+
+### 8.13 알림
+
+- **N1.** 알림 본문은 종류 열거값 하나로만 만든다. 만드는 함수는 계좌 데이터를 인자로 받지 않는다.
+- **N2.** 허용 키는 `k`, `t`, `u` 셋뿐이다.
+
+| `k` | `t` | `u` |
+|---|---|---|
+| `plan_ready` | 검토할 계획이 있습니다 | `/#/rebalance` |
+| `attention` | 확인할 일이 있습니다 | `/#/home` |
+
+- **N3.** 금액, 수량, 종목, 코드, 시각, 개수를 넣지 않는다.
+- **N4.** 보내기 전에 `NOTIFY_SENT{k}`를 커밋한다. 같은 `k`는 6시간에 한 번까지만 보낸다.
+- **N5.** 본문은 Web Push 표준 암호화(RFC 8291)와 VAPID(RFC 8292)를 쓴다. 보내는 곳은 구독이 준 엔드포인트뿐이다.
+- **N6. 시험.** 모든 `k`의 직렬화가 위 표와 바이트 단위로 같은지 본다.
+
+### 8.14 오류·정지 코드
+
+종류는 넷이다.
+- **정지:** 전역이고 재시작에도 유지된다. 재개는 Mac에서만 한다.
+- **막음:** 이번 계획만 막는다. 다음 점검에서 다시 본다.
+- **미룸:** 일시적인 문제다. 읽기만 자동으로 다시 시도하고, 주문 전송은 다시 시도하지 않는다.
+- **거부:** 앱의 요청을 거절한다. 상태는 바뀌지 않는다.
+
+| 코드 | 종류 | 원인 | 풀리는 조건 | 단계 |
+|---|---|---|---|---|
+| `OWNER_HALT` | 정지 | 소유자가 폰이나 Mac에서 정지 | `pbl resume` | M6 |
+| `IP_NOT_ALLOWED` | 정지(읽기도 멈춤) | 403 `ip-not-allowed`(가정 A4) | 소유자가 IP를 다시 등록한 뒤 `pbl resume`. 재개 때 읽기가 한 번 성공해야 한다 | M6 |
+| `AUTH_INVALID` | 정지(읽기도 멈춤) | 만료 전 401 | `pbl resume --confirm-single-issuer`(H5) | M6 |
+| `CLOCK_SKEW` | 정지 | 브로커 `Date`와 30초 넘게 차이(가정 A17) 또는 L6 | 시계를 고친 뒤 resume | M6 |
+| `LEDGER_CHAIN_BROKEN`, `LEDGER_ANCHOR_MISMATCH` | 정지 | L5 | 소유자 조사 뒤 `pbl ledger init --recover` | M6 |
+| `LEDGER_WRITE_FAILED` | 정지 | L3 | 쓰기 시험이 성공한 뒤 resume | M6 |
+| `RECONCILE_MISMATCH` | 정지 | R3, O9 | `pbl ack` 뒤 resume | M6·M7 |
+| `UNKNOWN_ORDER` | 정지 | L8(복구 장부에서 구별할 수 없는 주문) | `pbl ack <order>` 뒤 resume | M6 |
+| `POSITION_UNEXPLAINED` | M6 막음, M7 정지 | R5 | `pbl ack` | M6 |
+| `PLAN_INVARIANT` | 정지 | P10 위반, 400 응답 | 수정본을 배포한 뒤 resume | M6 |
+| `UNCLASSIFIED_RESPONSE` | 읽기: 미룸과 기록, 주문: 정지 | 분류표에 없는 응답 | 분류표를 갱신 | M6·M7 |
+| `ORDER_UNKNOWN` | 정지 | O6, U1 | U2~U4로 해소한 뒤 resume | M7 |
+| `BUY_REJECTED` | 정지 | §8.8의 422 | 소유자가 환전이나 사전 절차를 마친 뒤 resume | M7 |
+| `PLAN_PARTIAL` | 정지 | 첫 다리 뒤 거절 | 대사 OK 뒤 resume | M7 |
+| `IDEMPOTENCY_CONFLICT` | 정지 | §8.8 | 해소하고 버그를 고친 뒤 | M7 |
+| `MARKET_CLOSED`, `PAST_CUTOFF`, `STALE_QUOTE`, `SNAPSHOT_INCONSISTENT`, `OPEN_ORDERS_PRESENT`, `RECONCILE_STALE` | 막음 | P2, P3 | 다음 점검 | M6 |
+| `TARGET_PENDING` | 표시만 | T2 | `effectiveAt` | M6 |
+| `CAP_EXCEEDED` | M6 표시, M7 막음 | P10(g) | | M6·M7 |
+| `NOT_ALLOWLISTED`, `SNAPSHOT_DRIFT` | 막음 | P10(h), A5 | 새 계획 | M7 |
+| `RATE_LIMITED`, `BROKER_UNAVAILABLE` | 미룸 | 읽기의 429, 5xx, 시간 초과 | 자동. 점검 창을 넘기면 놓친 점검으로 기록한다 | M6 |
+| `SESSION_REQUIRED`, `UV_REQUIRED`, `ORIGIN_MISMATCH`, `CREDENTIAL_REVOKED`, `ENROLL_CODE_INVALID` | 거부 | W3~W5 | | M6 |
+| `APPROVAL_EXPIRED`, `APPROVAL_REPLAYED`, `PLAN_NOT_APPROVABLE` | 거부 | A3, A6 | | M7 |
+| `CONFIG_INVALID`, `LEDGER_MISSING`, `TOKEN_LOCK_HELD` | 시작 안 함 | §8.2, L8 | 원인을 없앤다 | M6 |
+
+### 8.15 위험 대응표 (로드맵 "주문 안전장치")
+
+`F#`은 가짜 서버 시나리오 번호다([M6 설계](m6/contract-8-draft.md) 4절).
+
+| 위험 | 막는 규칙 | 시험 | 단계 |
+|---|---|---|---|
+| 중복 주문 | O1~O6, U1~U5, L3, L8 | 가짜 서버 F18~F20, F22, F23, F26. 다리마다 브로커 주문이 1건 이하이고 POST가 1회다 | M7(L3과 L8은 M6) |
+| 수량 오류 | P5~P10, A1·A3·A5, §8.3의 정수와 10진수 | P10 proptest, 손계산 골든, Python 독립 검증 차이 0, 분할일 픽스처(F10) | M6, M7 |
+| 매도만 체결 | P6, P9, O7, `BUY_REJECTED`, O5, 허용 목록 | F14, F15, F21. 매도 POST 0회, 재시도 0회 | M7 |
+| 폰 분실·탈취 | W3, A2~A4, A6, H2·H4(재개는 Mac에서만), `pbl passkey revoke`, Tailscale 기기 제거(소유자) | 폐기된 자격 증명, 쓴 도전값, 세션만으로 한 승인이 모두 거부된다 | M6(세션), M7 |
+| 원격 노출 | §8.2 네트워크, W4~W6 | 루프백이 아닌 바인드면 시작 거부, 잘못된 Host·Origin 거부. 소유자가 tailnet 밖 접속 실패와 `serve status`를 확인 | M6 |
+| 알림 내용 유출 | N1~N6 | 직렬화 바이트 비교 | M6 |
+| 키 노출 | §8.2 저장 위치·관리·로그, W2, (M7) 태그 빌드와 무장 | 비밀 표식 0회. 개발 계정에서 카나리 Keychain 항목과 관리 소켓에 접근하면 실패한다 | M6, M7 |
+| 토큰 충돌 | §8.2 토큰 잠금과 게이트웨이 단독 호출, H5 | F2, F3. 토큰 발급 1회 | M6 |
+| 장부 훼손 | L1~L8, R1 | 바이트 변조, 행 삭제, 끝 자르기, 옛 사본 복원, 쓰는 중 kill | M6 |
+| 오래된 데이터 | P2, P3, R7 | F5~F7. 휴장, 조기 마감, 지연 시세 픽스처 | M6 |
+| (추가) 같은 Mac의 에이전트 | §8.2(별도 사용자, 0700, 관리 소켓), W3 | 개발 계정에서 세션 없이 API를 부르면 401, 소켓 접근은 실패 | M6 |
+| (추가) 배포 경로 | §8.2 배포, W6의 CSP | 설치 스크립트가 태그와 깨끗한 작업 트리만 받는다 | M6 |
+| (추가) 장부 소실 | L8, L9 | 장부 없이는 시작을 거부한다. F26: 복구 장부의 첫 대사에서 구별할 수 없는 주문이 있으면 정지한다 | M6 |
+
+### 8.16 이 절이 기대는 가정
+
+토스 쪽 기준은 [토스 응답 형태 표](m6/toss-shape.md)(명세 v1.2.28 원문, 2026-11-05)와 [M5 결과](m5/results.md)다. 실제 응답은 M5의 읽기 호출 6건만 봤고, 오류 응답은 본 적이 없다. "문서"는 공개 문서에 적혀 있다는 뜻이고 실측이 아니다. 명세 버전이 바뀌면 형태 표를 다시 뽑고 이 표를 대조한다.
+
+| ID | 내용 | 상태 | 근거 | 쓰는 규칙 |
+|---|---|---|---|---|
+| A1 | `GET /orders` 목록 항목에 `clientOrderId`가 온다 | **거짓.** 목록, 상세, 웹소켓 어디에도 없고 생성 응답에만 있다 | 명세 `Order`, M5 실측(CLOSED 목록) | §8.3, P13, U2, R4, L8 |
+| A2 | `clientOrderId`로 조회하는 경로는 없다 | 참(문서) | 명세 경로 전수 | U2 |
+| A3 | `clientOrderId`는 36자 이하이고 영문, 숫자, `-`, `_`만 쓴다. 멱등 창은 10분이다 | 참(문서) | 명세 `OrderCreateRequest` | §8.3 |
+| A4 | 거절 코드 문자열과 HTTP 상태, 오류 본문에서 코드 필드의 위치 | 참(문서). 위치는 `error.code`다. 토큰 발급의 400, 401, 403만 OAuth2 형식(`error`, `error_description`)이고 403은 `access_denied`다. 토큰 발급 오류의 분류는 토스 읽기 클라이언트 단계(M6 S4)에서 정한다 | 명세, overview. 실제 오류 응답은 못 봤다 | §8.8, §8.14 |
+| A5 | 표에서 확정 거절로 둔 4xx는 주문을 만들지 않았다. 429는 처리 전에 거절한 것이다 | 미확인. 401, 403, 429가 주문을 만들지 않았다는 문구가 없다. 429는 `UNKNOWN`으로 두었고, 401과 403을 확정 거절로 둔 것은 M7 설계 때 다시 본다 | overview | §8.8 |
+| A6 | 매도 대금을 같은 날 다시 쓸 수 있는지, `buying-power`가 미결제 대금을 어떻게 다루는지 | 미확인. M7 파일럿에서만 알 수 있다 | M5 결과 | P6, P9, R6 |
+| A7 | 주문 생성 응답이 동기적으로 `orderId`를 준다 | 참(문서) | 명세 `createOrder` | §8.7 |
+| A8 | 주문 상태 열거값과 부분 체결 표현. 체결은 주문당 평균 1행이다 | 참(문서). 상태 10종은 형태 표에 있다. 부분 체결은 `PARTIAL_FILLED`와 `execution.filledQuantity`다. `PARTIAL_FILLED`는 OPEN과 CLOSED 목록 모두에 올 수 있으므로, 닫혔는지는 상태 값이 아니라 어느 목록에 있는지로 판단한다. `execution` 아래 실제 필드는 M5에서 보지 못했다 | 명세 `OrderStatus`, faq | §8.7, R8 |
+| A9 | 주문이 목록에 반영되기까지의 지연, 페이지 처리, `from`·`to` 범위 | 부분. OPEN은 전량을 주고 `limit`·`cursor`를 무시한다. CLOSED는 기본 20, 최대 100, `cursor`로 잇는다. `from`·`to`는 KST 주문일이고 없으면 계좌 개설 이후 전체다. 반영 지연은 미확인이다(M6 수동 주문으로 실측) | 명세, faq | R7, U2 |
+| A10 | 토스 앱에서 낸 주문이 Open API 주문 목록에 보인다 | 참(문서). 단 Open API가 지원하지 않는 호가 유형(시간외 종가 등)은 목록에 없다. 실측은 M6 첫 수동 주문에서 한다 | faq | P13, R5 |
+| A11 | 장 캘린더가 정규장 마감을 KST로 주고 조기 마감을 반영한다 | 부분. 세션 시각은 KST이고 휴장은 null이다. 조기 마감 반영은 미확인이다 | 명세 `market-calendar` | P3 |
+| A12 | 호가 단위 0.01달러이고, 정수 주 `LIMIT`+`CLS`를 받는다 | 부분(문서). 미국 지정가 1달러 이상은 소수 둘째 자리까지이고 초과분은 절삭한다. `CLS`는 미국 `LIMIT`만이다. 실제 접수는 M7 파일럿에서 본다 | 명세 `price`, `timeInForce` | P8 |
+| A13 | 시세 응답에 시세 시각이 있다 | 부분. `timestamp` 필드는 있고 M5에서도 봤지만 null일 수 있다(체결 미발생 등). null이면 P2에서 막는다 | 명세 `prices`, M5 실측 | P2 |
+| A14 | 토큰 응답에 `expires_in`이 있다. 다시 받으면 이전 토큰은 즉시 무효다 | 참(문서). 초 단위이고 예시는 86400이다. 실제 유효 시간과 만료 때 동작은 M5에서 재지 못했다(M6 S4) | 명세, 로드맵 제약 | §8.2, H5 |
+| A15 | 보유 응답의 수량, 평균 단가, 통화. USD 현금이 나오는 위치. 수수료율 형식 | 참. `holdings`에 현금이 없고 USD 현금은 `buying-power?currency=USD`의 `cashBuyingPower`뿐이다. 수수료율은 소수 비율이다(0.00015 = 0.015%) | 명세, M5 실측(수수료율은 명세만) | §8.3, P6, R6 |
+| A16 | 분할 같은 기업 행위가 보유에 반영되는 시점. 기업 행위 API는 없다 | 미확인 | 명세 전수 검색 | R5 |
+| A17 | 응답 헤더에 `Date`가 있다 | 미확인. 명세에 선언이 없고 M5 프로브는 헤더를 출력하지 않았다. M6 S4나 형태 점검에서 본다. 없으면 `CLOCK_SKEW`의 브로커 대조를 NTP 상태 점검으로 바꾼다 | 명세 헤더 선언 | `CLOCK_SKEW` |
+| A18 | 그룹별 속도 제한 값(초당) | 참(문서). ACCOUNT 1, ASSET 5, ORDER_HISTORY 5, ORDER_INFO 6(09:00~09:10 KST 3), MARKET_DATA 15, MARKET_DATA_CHART 20, MARKET_INFO 3, TRANSACTION 5, ORDER 10. 전체는 형태 표에 있다. 실제 헤더 값은 M6 S4에서 본다 | overview, M5 대조 5번 | 클라이언트의 속도 제한 |
+| A19 | LOC 접수 마감 시각 | 미확인. M7 파일럿에서만 알 수 있다 | M5 결과 | P3 |
+| A20 | `X-Tossinvest-Account` 계좌 순번이 바뀌지 않는다 | 미확인. 값은 `GET /accounts`의 정수 `accountSeq`다 | 명세 | 설정 |
+| A21 | 일봉(`candles` 1일)의 종가가 공식 종가다 | 참(문서, 미국). `adjusted` 기본값이 true이므로 `adjusted=false`를 명시한다. 미국 종목은 기준가가 직전 종가와 5% 넘게 차이 날 때만 조정하고, 제공 시작 이전 구간은 false여도 수정된 값뿐이다. 1일 `timestamp`는 현지 자정을 KST로 적은 값이다 | faq | P4, R8 |
+| S1 | 서비스 사용자의 Keychain을 백그라운드 서비스가 읽을 수 있다. launchd 종류에 따라 다르다 | 미확인. M6 설치 첫날 실측한다(결정 D3) | | §8.2 |
+| S2 | FileVault가 켜져 있으면 정전 뒤 재시동이 잠금 화면에서 멈춘다 | 미확인. 멈추는 것을 받아들인다(결정 D4) | | 섀도 정의 |
+| S3 | 홈 화면 앱에서 패스키 등록과 인증이 된다 | 참(실측). iOS 18.7(UA 값) 1대, 당일만이다. 하루 뒤는 재지 않았다 | M5 결과 8-g | W3, 승인 규칙 A3 |
+| S4 | 홈 화면 앱에서 Web Push를 받는다. 게이트웨이가 푸시 서비스 엔드포인트로 직접 보낸다 | 참(실측). 약 75초 동안 13건 중 13건을 받았다. 하루 뒤와 상황별 수치는 없다. 집중 모드에서는 소리 없이 오므로 알림은 소리에 기대지 않는다 | M5 결과 9 | N5 |
+| S5 | Serve 식별 헤더는 Serve를 거친 요청에만 붙는다. 로컬 프로세스는 127.0.0.1로 직접 와서 이 헤더를 위조할 수 있다 | 미확인(추론). M6에서 위조 헤더 시험을 한다 | M5 조사 | W5 |
+| S6 | Serve가 쓰는 인증서는 자동으로 갱신된다 | 미확인 | M5 조사 | 운영 |

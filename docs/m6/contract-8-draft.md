@@ -1,10 +1,10 @@
 # M6 설계 초안: CONTRACT §8과 구현 분할
 
-상태: **초안, 채택 전.** `planner`(Opus xhigh, 읽기 전용)가 2026-11-04 밤에 쓴 설계안을 그대로 옮겼다. `docs/CONTRACT.md`는 아직 바꾸지 않았다. D1~D12는 2026-11-05에 권장값으로 확정됐다([결정](../decisions.md)). M6을 시작할 때 M5 결과와 토스 명세 원문 대조를 거쳐 §8을 `CONTRACT.md`에 옮긴다.
+상태: **§8은 채택해 옮겼다(2026-11-05, M6 S0a).** 기준은 [`CONTRACT.md` §8](../CONTRACT.md)이고, 아래 1절은 옮기기 전 원본이라 M5와 S0c로 고친 내용이 없다(`pbl1-`로 가려내는 규칙, R6의 이유, 가정 상태 등). 규칙은 1절을 읽지 말고 계약을 읽는다. 2~6절의 범위, 구현 브리프, 가짜 서버 시나리오는 계속 쓴다. `planner`(Opus xhigh, 읽기 전용)가 2026-11-04 밤에 쓴 설계안이고, D1~D12는 2026-11-05에 권장값으로 확정됐다([결정](../decisions.md)).
 
 주의:
-- 이 문서는 `AGENTS.md`와 `.claude/settings.json`의 변경(소유자 전용 명령 추가, deny 추가)과 `deny.toml` 라이선스 확대를 제안한다. D10, D11은 권장값으로 결정됐지만 파일은 M6 S0a에서 바꾼다(지금은 아무것도 바꾸지 않았다).
-- 토스·macOS·Tailscale 사실은 저장소 기록과 일반 지식에서 왔고 §8.16의 가정(A·S)으로 표시돼 있다. 원문 대조 전에는 근거로 쓰지 않는다.
+- 이 문서는 `AGENTS.md`와 `.claude/settings.json`의 변경(소유자 전용 명령 추가, deny 추가)과 `deny.toml` 라이선스 확대를 제안한다. D10, D11은 권장값으로 결정됐다. D11(`AGENTS.md`, `.claude/settings.json`)은 M6 S0a에서 바꿨고, D10(`deny.toml`)은 S0b에서 바꾼다.
+- 토스·macOS·Tailscale 사실의 현재 상태는 `CONTRACT.md` §8.16에 있다. 이 문서의 가정 설명은 원문 대조 전에 썼다.
 - 초안이 로드맵에 제기한 이견(재전송 문구, 섀도 정의, M6의 패스키 필요, 토큰 재발급 문구, M6a/M6b 분할, 세금 추정의 완료 조건 제외)은 5절에 있다. 소유자 결정은 바꾸지 않았다.
 
 ---
@@ -463,7 +463,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | 단계 | 내용 | 쓰는 파일(작성자 하나) | 모델/effort | 선행 | 병렬 | 검토 |
 |---|---|---|---|---|---|---|
 | S0a | §8 기록, §1 크레이트 목록, 로드맵 Rust 배치 줄과 :58 문구, settings deny, 승인 뒤 `AGENTS.md` | `docs/CONTRACT.md`, `docs/ROADMAP.md`, `.claude/settings.json`, `AGENTS.md`, `docs/progress.md`, `docs/history.md` | 지휘 세션 | D1~D11 | S0b, S0c | reviewer Opus high |
-| S0b | 워크스페이스 의존성, 크레이트 뼈대 6개와 각자의 의존성 선언, `Cargo.lock`, 승인 뒤 `deny.toml`, `.gitignore`에 장부 패턴, gitleaks 규칙 추가(면제 아님), API 예시 JSON | 최상위 `Cargo.toml`, `Cargo.lock`, `deny.toml`, `.gitignore`, `.gitleaks.toml`, `.github/workflows/ci.yml`, `crates/{pbl-account,pbl-ledger,pbl-toss,pbl-toss-fake,pbl-notify,pbl-gateway,pbl}/Cargo.toml`과 빈 진입점, `crates/pbl-gateway/api/examples/*.json` | Sonnet high | S0a의 §8 | S0c | reviewer Opus high |
+| S0b | 워크스페이스 의존성, 크레이트 뼈대 7개와 각자의 의존성 선언, `Cargo.lock`, 승인 뒤 `deny.toml`, `.gitignore`에 장부 패턴, gitleaks 규칙 추가(면제 아님), API 예시 JSON | 최상위 `Cargo.toml`, `Cargo.lock`, `deny.toml`, `.gitignore`, `.gitleaks.toml`, `.github/workflows/ci.yml`, `crates/{pbl-account,pbl-ledger,pbl-toss,pbl-toss-fake,pbl-notify,pbl-gateway,pbl}/Cargo.toml`과 빈 진입점, `crates/pbl-gateway/api/examples/*.json` | Sonnet high | S0a의 §8 | S0c | reviewer Opus high |
 | S0c | 토스 응답 형태 표(경로, 헤더, 키 경로, 형식, 열거값, 오류 코드)와 소유자 대조 체크리스트 | `docs/m6/toss-shape.json`, `docs/m6/toss-shape.md` | Sonnet medium | 없음 | S0a, S0b | 소유자가 원문과 대조 |
 | S1 | 공유 규칙: §4 판정, 목표 금액 차이, 부족분 우선 납입 | `crates/pbl-core/**` | Sonnet high | §4 개정 | S2~S7. M3 세션과는 한 시점에 한 쪽만 쓴다 | data-auditor Fable high |
 | S2 | 계좌 순수 논리: JCS와 해시, 관측, P5~P10, 계획 상태, 관측 전이, R3~R7, 코드, 이벤트 타입, 관리 프로토콜 | `crates/pbl-account/**` | Sonnet high | S0b, S1 인터페이스 | S1, S3~S7 | data-auditor Fable high, reviewer Opus high |
@@ -520,7 +520,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 
 | ID | 틀리면 바뀌는 곳 | 확인 방법과 시점 |
 |---|---|---|
-| A1 | R4를 할 수 없고, U2가 속성 대조만으로 해야 한다. 같은 종목, 방향, 수량의 주문이 둘이면 소유자가 정한다 | 원문 대조(S0c). M6 수동 주문에서 필드가 있는지(null이어도) 형태 점검. M7 파일럿 |
+| A1 | **거짓으로 확정(S0c, M5).** R4를 하지 않고, U2는 속성 대조만 쓴다. 같은 종목, 방향, 수량의 주문이 둘이면 소유자가 정한다. 복구 장부는 L8이 막는다 | M6 수동 주문에서 필드가 생겼는지 형태 점검. M7 파일럿 |
 | A4, A5 | §8.8에서 확정 거절로 둔 행이 `UNKNOWN`으로 바뀌어 정지가 늘어난다 | 원문 대조. M7 가짜 서버 토글, 파일럿 |
 | A6 | P6과 P9. 확인되면 같은 날 매도 후 매수를 허용할지 따로 정한다 | M7 파일럿에서만 확인할 수 있다(research:31) |
 | A7, A8 | §8.7 표의 매핑 | 원문 대조, M6 수동 주문 관측 |
@@ -528,7 +528,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | A10 | M6 완료 조건 8. 거짓이면 P13을 보유 변화만으로 묶는 방식으로 바꾼다 | M6 첫 수동 주문(가장 먼저 확인) |
 | A11, A19 | P3. 조기 마감이 빠져 있으면 NYSE 조기 마감 표를 따로 두거나 `leadMin`을 늘린다 | 원문 대조, 조기 마감일의 캘린더 응답 |
 | A12 | P8의 반올림 | 원문 대조 |
-| A13 | 시세 시각이 없으면 P2의 기준을 읽은 시각으로 바꾼다. 기준이 약해진다 | 형태 점검 |
+| A13 | 필드는 있으나 null일 수 있다(S0c). null이면 `STALE_QUOTE`로 막는다(F6). 정규장에 null이 잦으면 P2의 기준을 읽은 시각으로 바꿀지 다시 본다 | 형태 점검, 섀도 |
 | A14 | 토큰 수명이 짧으면 미리 받는 주기를 줄인다 | 형태 점검(값은 보지 않는다) |
 | A15 | 관측 모형의 USD 현금 위치 | M5 실측(research:70) |
 | A16 | R5의 `pbl ack`가 잦아진다 | 분할일 픽스처. 실제로는 처음 분할이 생길 때 확인 |
@@ -540,7 +540,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | S3, S4 | W3과 N5. 패스키가 안 되면 Safari 승인 화면으로 대체한다(ROADMAP:204) | M5 |
 | S5 | W5가 보조 수단이라는 판단이 이 가정에 기댄다 | 추론. 개발 계정에서 위조 헤더로 요청했을 때 세션 없이 401이 나는지 시험 |
 
-**가짜 서버 시나리오.** 열쇠가 되는 가정은 토글(A1, A5, A6, A9, A10, A13)로 참과 거짓을 모두 돌린다.
+**가짜 서버 시나리오.** 열쇠가 되는 가정은 토글(A5, A6, A9, A10, A13)로 참과 거짓을 모두 돌린다. A1은 거짓으로 확정됐으므로 가짜 서버의 목록과 상세에 `clientOrderId`를 넣지 않는다.
 
 | # | 시나리오 | 가짜 서버 동작 | 기대 결과 | 단계 |
 |---|---|---|---|---|
@@ -557,7 +557,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | F11 | 목록 지연과 페이지 | N초 뒤에 노출, 여러 페이지 | 지연 동안 거짓 불일치 0 | M6 |
 | F12 | 시계 차이 | `Date`가 2분 어긋남 | `CLOCK_SKEW` | M6 |
 | F13 | 모르는 코드 | 읽기에 표에 없는 4xx | 미룸과 `UNCLASSIFIED_RESPONSE` 기록(섀도 오류) | M6 |
-| F26 | 장부에 없는 우리 주문 | `pbl1-` 주문 주입 | `UNKNOWN_ORDER` | M6 |
+| F26 | 복구 장부와 구별할 수 없는 주문 | `GENESIS.recovered=true` 장부로 시작하고, 미체결 주문 또는 복구 당일 주문을 주입 | 첫 대사에서 `UNKNOWN_ORDER` 정지, `pbl ack` 전까지 계획 없음. 같은 주문을 복구가 아닌 장부로 돌리면 `EXTERNAL_ORDER`이고 정지하지 않는다 | M6 |
 | F14 | 매수 422 `insufficient-buying-power` | 매수 거절 | `BUY_REJECTED`, 매도 POST 0, 재시도 0 | M7 |
 | F15 | 매수 422 `prerequisite-required` | 같다 | 같다. 그 종목은 허용 목록에서 빠진다 | M7 |
 | F16 | `idempotency-key-conflict` | | `UNKNOWN`과 정지, 그 뒤 POST 0 | M7 |
@@ -569,7 +569,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | F22 | kill 4지점 | 커밋 전, 커밋 후 전송 전, 전송 후 응답 전, 응답 후 커밋 전 | 다리마다 브로커 주문 1건 이하, 상태는 표대로 | M7 |
 | F23 | 주문 POST에 5xx | | `UNKNOWN` | M7 |
 | F24 | 두 번째 다리에서 `order-hours-closed` | | `PLAN_PARTIAL` | M7 |
-| F25 | 구별 안 되는 두 주문(A1 거짓) | 같은 종목, 방향, 수량의 수동 주문과 우리 주문 | `UNKNOWN` 유지, 소유자가 정함 | M7 |
+| F25 | 구별 안 되는 두 주문 | 같은 종목, 방향, 수량의 수동 주문과 우리 주문 | `UNKNOWN` 유지, 소유자가 정함 | M7 |
 
 ---
 
