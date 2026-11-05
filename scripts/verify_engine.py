@@ -13,6 +13,10 @@ that text. It deliberately imports nothing from `pipeline`.
                                                     the same diff for another engine output. `--output <file> --reference-label <name> --reference-engine`
                                                     makes an engine's output the reference instead of the calculator's. The old TypeScript output
                                                     (data/verification/engine_output_ts.json) is a frozen record of 2026-11-05 and is no longer a default.
+    python scripts/verify_engine.py --compare --skip-fifo
+                                                    leave the first-in-first-out columns of `taxEstimate` out of the comparison (an engine without them).
+                                                    A case that uses an M3 option (`uses_m3`) also carries `rebalances`, `taxEstimate` and `warningCodes`
+                                                    in both outputs and they are compared too; older cases keep the older record.
 
 Readings of the contract where the text leaves a choice are marked "READING:" below.
 
@@ -978,6 +982,9 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
     dividend_by_year = {year: 0.0 for year in years}
     basis_krw: list[float] = []  # moving-average cost basis B_a in won
     lots: list[list[list[float]]] = []  # per asset, oldest first: [current value in engine units, cost in won]
+    # READING (CONTRACT 14.2, 16.7): `basisClipped` is true when a negative payout clipped a cost at 0 in either method, the
+    # moving average or the first-in-first-out lots. The contract says the two methods "may clip different amounts", which only
+    # needs the flag to cover both; INV-40's "except where only FIFO clipped" also assumes the flag can be true then.
     basis_clipped = False
     events: list[dict[str, Any]] = []
     if korea:

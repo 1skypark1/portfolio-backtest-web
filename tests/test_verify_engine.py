@@ -2037,3 +2037,65 @@ def test_the_m3_cases_are_appended_and_the_older_ones_are_untouched():
     for case in m3:
         weights = case["portfolio"]["weights"]
         assert abs(sum(weights.values()) - 100) < 1e-9
+
+
+# --------------------------------------------------------------------------------------- solver and warning details
+
+
+def test_korea_solver_brackets_a_refund_where_fixed_point_iteration_diverges():
+    # Asset A costs 21,000 won per unit and is sold at 1,000, a loss of 20,000 won a unit, in a year that already realised
+    # 100,000,000 won. Selling 125 of A refunds 550 dollars, so V' = 1,200 + 550 = 1,750 > the 1,200 held. The map
+    # V' -> V - tax(V') has slope -2.2 there, so V' <- V - cost - tax(V') would oscillate away; bisection on [0, V + f(X)/kappa] finds it.
+    post, cost, gain, tax_krw = ve.solve_rebalance_korea(
+        [0.5, 0.5], [1000.0, 200.0], [21_000_000.0, 200_000.0], 0.0, None, 0.0, 1000.0, 1e8, 0.22, 0.0,
+    )
+    assert sum(post) == pytest.approx(1750, rel=1e-12) and post[0] == pytest.approx(875, rel=1e-12)
+    assert gain == pytest.approx(-2_500_000, rel=1e-12) and tax_krw == pytest.approx(-550_000, rel=1e-12) and cost == 0
+    value = 1200.0
+    for _ in range(50):  # the naive iteration, for contrast
+        sold = max(0.0, 1000.0 - 0.5 * value)
+        value = 1200.0 - 0.22 * (sold * -20000.0) / 1000.0
+    assert abs(value - 1750) > 100
+
+
+def test_korea_cost_and_tax_both_come_out_of_the_proceeds():
+    # c = 1%: V' = V - c·(traded) - tax, solved together. Same shape as the single-sale example with a cost on top.
+    data = dataset(["2020-01-30", "2020-01-31", "2020-02-03"], {"A": [1.0, 0.0], "B": [-0.5, 0.0]})
+    result = korea_run(data, {"A": 50, "B": 50}, initialUsd=24240, rebalance=MONTHLY, taxDeductionKrw=0, feeBps=100)
+    # 24,240 buys 24,000 at 1% (240 of cost). A 24,000 (cost 12,000 thousand won), B 6,000, restored to V'/2 each:
+    # traded = (24,000 - V'/2) + (V'/2 - 6,000) = 18,000, cost 180; gain = (24,000 - V'/2)·500 won; tax = 0.22·gain/1000 dollars.
+    # V' = 30,000 - 180 - 0.11·(24,000 - V'/2) = 27,180 + 0.055 V' - 2,640... solved as V'·(1 - 0.055) = 30,000 - 180 - 2,640.
+    expected = Fr(30000 - 180 - 2640) / (1 - Fr(55, 1000))
+    assert result["finalValue"] == approx(expected)
+    event = result["rebalances"][0]
+    assert event["cost"] == approx(180) and event["tax"] == approx(Fr(11, 100) * (24000 - expected / 2))
+
+
+def test_window_and_option_warnings():
+    dates = ["2020-01-02", "2020-01-03", "2020-01-06", "2020-01-07", "2020-01-08"]
+    data = dataset(dates, {"A": [0.01] * 4}, actual_from={"A": "2020-01-03"})
+
+    def codes(start, end, **overrides):
+        result = run_portfolio(data, {"weights": {"A": 100}}, start=start, end=end, **overrides)
+        assert result["status"] == "ok", result
+        return result["warningCodes"]
+
+    assert codes("2020-01-02", "2020-01-08") == []
+    assert codes("2020-01-04", "2020-01-08") == ["start_adjusted"]          # a Saturday: the next session is used
+    assert codes("2020-01-02", "2020-01-12") == ["end_after_data"]
+    assert codes("2019-12-01", "2020-01-08") == ["start_before_data"]
+    assert codes("2020-01-02", "2020-01-04") == ["end_adjusted"]            # a Saturday after 01-03: the previous session is used
+    assert codes("2020-01-02", "2020-01-08", dataMode="actualOnly") == ["actual_only_start"]
+    assert codes("2020-01-03", "2020-01-08", dataMode="actualOnly") == []   # already at the first actual day
+    unfunded = dataset(["2020-01-30", "2020-01-31", "2020-02-03", "2020-02-04"], {"A": [0.01] * 3})
+    assert run(unfunded, {"A": 100}, initialUsd=0, monthlyContributionUsd=10)["warningCodes"] == ["zero_capital_days"]
+
+
+def test_cpi_warnings_distinguish_a_gap_from_the_carried_tail():
+    dates = ["2020-01-02", "2020-02-03", "2020-03-02", "2020-04-01"]
+    gap = dataset(dates, {"A": [0.01] * 3}, cpi={"months": ["2020-01", "2020-03"], "values": [100.0, 101.0]})
+    result = run(gap, {"A": 100}, real=True)
+    assert result["warningCodes"] == ["cpi_after_latest", "cpi_missing_month"]
+    tail = dataset(dates, {"A": [0.01] * 3}, cpi={"months": ["2020-01", "2020-02", "2020-03"], "values": [100.0, 101.0, 102.0]})
+    assert run(tail, {"A": 100}, real=True)["warningCodes"] == ["cpi_after_latest"]
+    assert run(tail, {"A": 100}, real=False)["warningCodes"] == []
