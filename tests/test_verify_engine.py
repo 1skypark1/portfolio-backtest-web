@@ -1558,3 +1558,482 @@ def test_shortfall_purchases_sum_to_the_net_amount_by_bisection():
         assert all(b >= 0 for b in buys)
         assert sum(buys) == pytest.approx(net, rel=1e-12)
     assert ve.shortfall_purchases([1.0, 2.0], [0.5, 0.5], 0.0) == [0.0, 0.0]
+
+import datetime as dt  # noqa: E402
+
+
+# ----------------------------------------------------------------------------------------------------------- Korean tax
+
+
+def exact_sale(total, sold, kappa, rate, deduction, realized_before):
+    """Exact (Fraction) post-trade value, KRW gain and KRW tax of a no-cost rebalance that sells assets.
+
+    `sold` is [(held, cost basis in won, share of the post-trade value that asset keeps)]. Selling S of h realises
+    S·(κ − B/h); the tax is f(X + gain) − f(X) with f(x) = rate·max(0, x − D), paid out of the proceeds, so
+    V' = total − tax/κ. Only the branch where the year ends above the deduction is solved (asserted), which is linear in V'.
+    """
+    q = [kappa - Fr(basis) / held for held, basis, _ in sold]
+    fixed = sum(held * qi for (held, _, _), qi in zip(sold, q))      # the gain if V' were 0
+    slope = sum(keep * qi for (_, _, keep), qi in zip(sold, q))      # the gain falls by this per unit of V'
+    paid = rate * max(Fr(0), realized_before - deduction)
+    value = (total - (rate * (realized_before + fixed - deduction) - paid) / kappa) / (1 - rate * slope / kappa)
+    gain = fixed - slope * value
+    assert realized_before + gain - deduction > 0, "the year ends under the deduction: not the linear branch"
+    return value, gain, rate * (realized_before + gain - deduction) - paid
+
+
+KOREA = dict(taxMode="korea", taxRatePct=22)
+RATE = Fr(22, 100)
+
+
+def korea_run(data, weights, **overrides):
+    return run(data, weights, **{**KOREA, **overrides})
+
+
+def test_korea_single_sale_with_the_annual_deduction():
+    # 24,000 in 50/50: A +100% -> 24,000 (cost 12,000,000 won), B -50% -> 6,000. Total 30,000; A is sold down to V'/2 on 01-31.
+    data = dataset(["2020-01-30", "2020-01-31", "2020-02-03"], {"A": [1.0, 0.0], "B": [-0.5, 0.0]})
+    result = korea_run(data, {"A": 50, "B": 50}, initialUsd=24000, rebalance=MONTHLY, taxDeductionKrw=2_500_000)
+    value, gain, tax_krw = exact_sale(Fr(30000), [(Fr(24000), Fr(12_000_000), Fr(1, 2))], Fr(1000), RATE, Fr(2_500_000), Fr(0))
+    assert value == Fr(27910) / Fr(945, 1000)  # 29,534.3915
+    assert float(value) == pytest.approx(29534.3915, abs=5e-5)
+    assert float(tax_krw) / 1000 == pytest.approx(465.6085, abs=5e-5)
+    event = result["rebalances"][0]
+    assert (event["date"], event["trigger"], event["decisionDate"]) == ("2020-01-31", "calendar", None)
+    assert event["realizedGainKrw"] == approx(gain) and event["taxKrw"] == approx(tax_krw)
+    assert event["tax"] == approx(tax_krw / 1000)
+    assert result["finalValue"] == approx(value, rel=1e-12) and result["totalTax"] == approx(tax_krw / 1000)
+    assert result["warningCodes"] == ["tax_is_estimate"]
+    row = result["taxEstimate"]["byYear"]
+    assert [r["year"] for r in row] == [2020]
+    assert row[0]["realizedGainKrw"] == approx(gain) and row[0]["taxableKrw"] == approx(gain - 2_500_000)
+    assert row[0]["taxKrw"] == approx(tax_krw) and result["taxEstimate"]["total"]["taxKrw"] == approx(tax_krw)
+    # One lot per asset, so the first-in-first-out column is the same number; nothing is left unrealised on the sold asset's cost.
+    assert row[0]["fifoRealizedGainKrw"] == approx(gain) and row[0]["fifoTaxKrw"] == approx(tax_krw)
+    # The simple model at 22% without the deduction (the contract's comparison): V' = 28,952.38 and tax 1,047.62.
+    simple = run(data, {"A": 50, "B": 50}, initialUsd=24000, rebalance=MONTHLY, taxRatePct=22)
+    assert simple["finalValue"] == pytest.approx(27360 / 0.945, rel=1e-9) and simple["totalTax"] == pytest.approx(30000 - 27360 / 0.945, rel=1e-9)
+    assert "taxEstimate" in simple and simple["taxEstimate"] is None and "tax_is_estimate" not in simple["warningCodes"]
+
+
+def test_korea_refund_raises_the_post_trade_value_above_the_pre_trade_value():
+    # 100,000 in 50/50, no deduction. Jan 31: A +100% -> 100,000 / 50,000; A sold at a gain. Feb 28: A -60% and B -90% from the
+    # rebalanced halves; A is sold at a loss (cost per unit 1250 won, rate 1100... 1000), which refunds part of January's tax.
+    dates = ["2020-01-30", "2020-01-31", "2020-02-03", "2020-02-28", "2020-03-02"]
+    data = dataset(dates, {"A": [1.0, 0.0, -0.6, 0.0], "B": [0.0, 0.0, -0.9, 0.0]})
+    result = korea_run(data, {"A": 50, "B": 50}, initialUsd=100000, rebalance=MONTHLY, taxDeductionKrw=0, end="2020-03-02")
+    kappa = Fr(1000)
+    v1, g1, t1 = exact_sale(Fr(150000), [(Fr(100000), Fr(50_000_000), Fr(1, 2))], kappa, RATE, Fr(0), Fr(0))
+    assert float(v1) == pytest.approx(147089.9471, abs=5e-5) and float(t1) / 1000 == pytest.approx(2910.0529, abs=5e-5)
+    assert float(g1) == pytest.approx(13_227_513.23, abs=5e-3)
+    held_a = v1 / 2 * Fr(4, 10)
+    basis_a = Fr(50_000_000) * (v1 / 2) / 100000
+    total2 = v1 / 2 * Fr(4, 10) + v1 / 2 * Fr(1, 10)
+    assert float(total2) == pytest.approx(36772.4868, abs=5e-5)
+    v2, g2, t2 = exact_sale(total2, [(held_a, basis_a, Fr(1, 2))], kappa, RATE, Fr(0), g1)
+    assert float(g2) == pytest.approx(-2_684_123.12, abs=5e-3) and float(t2) / 1000 == pytest.approx(-590.5071, abs=5e-5)
+    assert float(v2) == pytest.approx(37362.9939, abs=5e-5) and v2 > total2  # the refund beats the zero cost
+    assert float(RATE * (g1 + g2)) == pytest.approx(2_319_545.82, abs=5e-3)
+    first, second = result["rebalances"]
+    assert (first["date"], second["date"]) == ("2020-01-31", "2020-02-28")
+    assert second["taxKrw"] == approx(t2) and second["tax"] == approx(t2 / 1000) and second["tax"] < 0
+    assert second["realizedGainKrw"] == approx(g2)
+    assert result["finalValue"] == approx(v2) and result["finalValue"] > float(total2)
+    [row] = result["taxEstimate"]["byYear"]
+    assert row["taxKrw"] == approx(RATE * (g1 + g2)) and row["realizedGainKrw"] == approx(g1 + g2)
+    assert first["taxKrw"] + second["taxKrw"] == pytest.approx(row["taxKrw"], rel=1e-12)  # the year's tax is the sum of its events
+    assert result["totalTax"] == approx((t1 + t2) / 1000)
+
+
+def test_korea_year_boundary_gives_each_year_its_own_deduction_and_does_not_carry_the_state():
+    dates = ["2019-12-27", "2019-12-30", "2019-12-31", "2020-01-02", "2020-01-03"]
+    data = dataset(dates, {"A": [0.5, 0.0, 0.4, 0.0], "B": [0.0] * 4})
+    deduction = Fr(500_000)
+    band = {"kind": "band", "bandPct": 5, "policy": "full"}
+    result = korea_run(data, {"A": 50, "B": 50}, initialUsd=20000, rebalance=band, taxDeductionKrw=500_000)
+    # 12-30: A 15,000 vs B 10,000 -> judged; 12-31: A is sold down to half. 01-02: A +40% -> judged; 01-03: sold again, new year.
+    v1, g1, t1 = exact_sale(Fr(25000), [(Fr(15000), Fr(10_000_000), Fr(1, 2))], Fr(1000), RATE, deduction, Fr(0))
+    held_a = v1 / 2 * Fr(14, 10)
+    basis_a = Fr(10_000_000) * (v1 / 2) / 15000
+    v2, g2, t2 = exact_sale(v1 / 2 * Fr(14, 10) + v1 / 2, [(held_a, basis_a, Fr(1, 2))], Fr(1000), RATE, deduction, Fr(0))
+    events = result["rebalances"]
+    assert [(e["date"], e["decisionDate"]) for e in events] == [("2019-12-31", "2019-12-30"), ("2020-01-03", "2020-01-02")]
+    assert [e["taxKrw"] for e in events] == [approx(t1), approx(t2)] and [e["realizedGainKrw"] for e in events] == [approx(g1), approx(g2)]
+    rows = result["taxEstimate"]["byYear"]
+    assert [(r["year"], r["realizedGainKrw"], r["taxableKrw"], r["taxKrw"]) for r in rows] == [
+        (2019, approx(g1), approx(g1 - deduction), approx(t1)), (2020, approx(g2), approx(g2 - deduction), approx(t2)),
+    ]
+    assert result["finalValue"] == approx(v2)
+
+
+def test_korea_net_loss_year_is_not_carried_into_the_next():
+    # 20/40/40. 12-30: A -10%, B and C -50% -> A 18,000 (cost 20,000,000 won), B and C 20,000. A is the overweight one and is
+    # sold at a loss on 12-31 (no tax: the year is below the deduction). In 2020 A doubles and is sold at a gain, which is taxed
+    # alone: 2019's loss is not carried forward.
+    dates = ["2019-12-27", "2019-12-30", "2019-12-31", "2020-01-02", "2020-01-03"]
+    data = dataset(dates, {"A": [-0.1, 0.0, 1.0, 0.0], "B": [-0.5, 0.0, 0.0, 0.0], "C": [-0.5, 0.0, 0.0, 0.0]})
+    band = {"kind": "band", "bandPct": 5, "policy": "full"}
+    result = korea_run(data, {"A": 20, "B": 40, "C": 40}, initialUsd=100000, rebalance=band, taxDeductionKrw=0)
+    loss = Fr(18000 - 11600) * (1000 - Fr(20_000_000, 18000))   # 6,400 sold at 1000 won against a cost of 1111.11 per unit
+    assert loss < 0
+    held_a, basis_a = Fr(23200), Fr(20_000_000) * Fr(11600) / 18000
+    v2, g2, t2 = exact_sale(Fr(69600), [(held_a, basis_a, Fr(1, 5))], Fr(1000), RATE, Fr(0), Fr(0))
+    first, second = result["rebalances"]
+    assert first["realizedGainKrw"] == approx(loss) and first["taxKrw"] == 0 and first["tax"] == 0
+    assert second["realizedGainKrw"] == approx(g2) and second["taxKrw"] == approx(t2)
+    rows = {r["year"]: r for r in result["taxEstimate"]["byYear"]}
+    assert rows[2019]["realizedGainKrw"] == approx(loss) and rows[2019]["taxableKrw"] == 0 and rows[2019]["taxKrw"] == 0
+    assert rows[2020]["realizedGainKrw"] == approx(g2) and rows[2020]["taxKrw"] == approx(RATE * g2)
+
+
+def test_korea_nets_gains_and_losses_of_assets_sold_in_one_event():
+    # Thirds of 30,000. A +30%, B -10%, C -90%: A 13,000 and B 9,000 are both sold, C is bought. The event's gain is the net.
+    data = dataset(["2020-01-30", "2020-01-31", "2020-02-03"], {"A": [0.3, 0.0], "B": [-0.1, 0.0], "C": [-0.9, 0.0]})
+    result = korea_run(data, {"A": 34, "B": 33, "C": 33}, initialUsd=30000, rebalance=MONTHLY, taxDeductionKrw=0)
+    # Weights are 34/33/33 percent; the basis of each is its share of 30,000.
+    shares = [Fr(34, 100), Fr(33, 100), Fr(33, 100)]
+    sold = [(Fr(30000) * s * m, Fr(30000) * s * 1000, s) for s, m in zip(shares[:2], (Fr(13, 10), Fr(9, 10)))]
+    total = sum(h for h, _, _ in sold) + Fr(30000) * shares[2] * Fr(1, 10)
+    value, gain, tax_krw = exact_sale(total, sold, Fr(1000), RATE, Fr(0), Fr(0))
+    q_b = 1000 - sold[1][1] / sold[1][0]
+    assert q_b < 0  # B really is sold at a loss, so the netting is exercised
+    event = result["rebalances"][0]
+    assert event["realizedGainKrw"] == approx(gain) and event["taxKrw"] == approx(tax_krw)
+    assert event["taxKrw"] == approx(RATE * event["realizedGainKrw"])
+    assert result["finalValue"] == approx(value)
+
+
+def test_korea_taxes_the_exchange_gain_on_a_flat_dollar_price():
+    # A is flat in dollars while the won goes 1000 -> 1100 and B halves, so A is sold; the gain is all currency.
+    data = dataset(["2020-01-30", "2020-01-31", "2020-02-03"], {"A": [0.0, 0.0], "B": [-0.5, 0.0]}, fx=[1000.0, 1100.0, 1100.0])
+    result = korea_run(data, {"A": 50, "B": 50}, initialUsd=20000, rebalance=MONTHLY, taxDeductionKrw=0)
+    value, gain, tax_krw = exact_sale(Fr(15000), [(Fr(10000), Fr(10_000_000), Fr(1, 2))], Fr(1100), RATE, Fr(0), Fr(0))
+    assert gain > 0
+    event = result["rebalances"][0]
+    assert event["realizedGainKrw"] == approx(gain) and event["taxKrw"] == approx(tax_krw) and event["tax"] == approx(tax_krw / 1100)
+    assert result["finalValue"] == approx(value)
+    # The simple model sees a flat dollar price: no gain, no tax.
+    assert run(data, {"A": 50, "B": 50}, initialUsd=20000, rebalance=MONTHLY, taxRatePct=22)["totalTax"] == 0
+
+
+def test_korea_cost_basis_uses_the_rate_of_the_day_each_purchase_was_made():
+    # 20,000 at 1000 won, then a 10,000 contribution on 02-03 at 1200 won: A holds 15,000 at a cost of 10M + 6M won. On 02-28
+    # B halves and A is sold at 1100 won. A basis from the start-date rate alone (15M) or the sale-date rate (16.5M) would differ.
+    dates = ["2020-01-31", "2020-02-03", "2020-02-28", "2020-03-02"]
+    data = dataset(dates, {"A": [0.0, 0.0, 0.0], "B": [0.0, -0.5, 0.0]}, fx=[1000.0, 1200.0, 1100.0, 1100.0])
+    result = korea_run(data, {"A": 50, "B": 50}, initialUsd=20000, monthlyContributionUsd=10000, rebalance=MONTHLY, taxDeductionKrw=0, end="2020-02-28")
+    value, gain, tax_krw = exact_sale(Fr(22500), [(Fr(15000), Fr(16_000_000), Fr(1, 2))], Fr(1100), RATE, Fr(0), Fr(0))
+    event = result["rebalances"][0]
+    assert event["realizedGainKrw"] == approx(gain) and event["taxKrw"] == approx(tax_krw)
+    assert result["finalValue"] == approx(value)
+
+
+def test_korea_fx_applied_matches_simple_when_there_is_no_deduction_and_no_loss():
+    # Every asset only rises in won, so every sale is a gain and the two models differ only by the deduction, which is 0.
+    sessions = 130
+    dates = weekday_dates(sessions, start=dt.date(2020, 1, 2))
+    data = dataset(dates, {"A": [0.004] * (sessions - 1), "B": [0.001] * (sessions - 1)}, fx=[1000.0 + 1.5 * i for i in range(sessions)])
+    simple = run(data, {"A": 60, "B": 40}, rebalance=MONTHLY, taxRatePct=22, fxMode="fxApplied", monthlyContributionUsd=300)
+    korea = korea_run(data, {"A": 60, "B": 40}, rebalance=MONTHLY, fxMode="fxApplied", monthlyContributionUsd=300, taxDeductionKrw=0)
+    assert simple["tradeCount"] >= 3 and simple["totalTax"] > 0
+    assert korea["totalTax"] == pytest.approx(simple["totalTax"], rel=1e-9)
+    assert korea["finalValue"] == pytest.approx(simple["finalValue"], rel=1e-9)
+    assert [e["tax"] for e in korea["rebalances"]] == [pytest.approx(e["tax"], rel=1e-9) for e in simple["rebalances"]]
+
+
+def test_korea_estimate_has_a_zero_row_for_every_quiet_year():
+    dates = ["2018-06-01", "2018-06-04", "2021-03-01", "2021-03-02"]
+    data = dataset(dates, {"A": [0.01, 0.0, 0.0]})
+    result = korea_run(data, {"A": 100})
+    assert [(r["year"], r["realizedGainKrw"], r["taxableKrw"], r["taxKrw"], r["dividendKrw"]) for r in result["taxEstimate"]["byYear"]] == [
+        (year, 0, 0, 0, 0) for year in (2018, 2019, 2020, 2021)
+    ]
+    assert result["taxEstimate"]["total"] == {"taxKrw": 0, "fifoTaxKrw": 0, "withholdingKrw": 0}
+
+
+def test_korea_tax_rate_zero_or_a_huge_deduction_gives_a_zero_filled_estimate():
+    dates = ["2020-01-30", "2020-01-31", "2020-02-03"]
+    data = dataset(dates, {"A": [1.0, 0.0], "B": [-0.5, 0.0]})
+    for overrides in ({"taxRatePct": 0}, {"taxDeductionKrw": 1e12}):
+        result = korea_run(data, {"A": 50, "B": 50}, initialUsd=24000, rebalance=MONTHLY, **overrides)
+        assert result["totalTax"] == 0 and result["rebalances"][0]["taxKrw"] == 0
+        assert result["finalValue"] == pytest.approx(30000)
+        [row] = result["taxEstimate"]["byYear"]
+        assert row["taxKrw"] == 0 and row["realizedGainKrw"] > 0
+
+
+def test_korea_unrealised_gain_at_the_end_uses_the_final_rate_and_no_tax_is_due():
+    dates = ["2020-01-30", "2020-01-31", "2020-02-03"]
+    data = dataset(dates, {"A": [0.5, 0.0], "B": [0.0, 0.0]}, fx=[1000.0, 1000.0, 1200.0])
+    result = korea_run(data, {"A": 50, "B": 50}, initialUsd=20000)  # no rule: nothing is ever sold
+    assert result["rebalances"] == [] and result["totalTax"] == 0
+    # A: 15,000 dollars at 1200 won against a 10M won cost; B: 10,000 dollars at 1200 against 10M. Cash would not count.
+    assert result["taxEstimate"]["unrealizedGainKrw"] == {"movingAverage": approx(15000 * 1200 - 10_000_000 + 10000 * 1200 - 10_000_000), "fifo": approx(15000 * 1200 - 10_000_000 + 10000 * 1200 - 10_000_000)}
+
+
+# ------------------------------------------------------------------------------------------------------------ FIFO lots
+
+FIFO_DATES = ["2020-01-31", "2020-02-03", "2020-02-04", "2020-02-28", "2020-03-02"]
+
+
+def test_fifo_reference_column_matches_the_contract_example_and_leaves_the_path_alone():
+    # Start on the last session of January with 20,000; on 02-03 A doubles and 20,000 is contributed; on 02-28 the monthly restore
+    # sells A. The moving-average gain is 1,692,041.52 won (tax 152,249.13 with a 1,000,000 deduction), the FIFO one 2,538,062.28
+    # (tax 338,373.70), because the first lot, 20,000 worth at a cost of 10,000,000, is the one consumed.
+    data = dataset(FIFO_DATES, {"A": [1.0, 0.0, 0.0, 0.0], "B": [0.0] * 4})
+    result = korea_run(data, {"A": 50, "B": 50}, initialUsd=20000, monthlyContributionUsd=20000, rebalance=MONTHLY,
+                       taxDeductionKrw=1_000_000, end="2020-02-28")
+    value, gain, tax_krw = exact_sale(Fr(50000), [(Fr(30000), Fr(20_000_000), Fr(1, 2))], Fr(1000), RATE, Fr(1_000_000), Fr(0))
+    assert float(value) == pytest.approx(49847.7509, abs=5e-5)
+    assert float(gain) == pytest.approx(1_692_041.52, abs=5e-3) and float(tax_krw) == pytest.approx(152_249.13, abs=5e-3)
+    sold = 30000 - value / 2                      # 5,076.1246 of the first lot (value 20,000, cost 10,000,000 won)
+    fifo_gain = sold * 1000 - Fr(10_000_000) * sold / 20000
+    assert float(fifo_gain) == pytest.approx(2_538_062.28, abs=5e-3)
+    assert float(RATE * (fifo_gain - 1_000_000)) == pytest.approx(338_373.70, abs=5e-3)
+    assert result["finalValue"] == approx(value)  # the path is moving-average
+    [row] = result["taxEstimate"]["byYear"]
+    assert row["realizedGainKrw"] == approx(gain) and row["taxKrw"] == approx(tax_krw)
+    assert row["fifoRealizedGainKrw"] == approx(fifo_gain) and row["fifoTaxKrw"] == approx(RATE * (fifo_gain - 1_000_000))
+    assert result["taxEstimate"]["total"]["fifoTaxKrw"] == approx(RATE * (fifo_gain - 1_000_000))
+    # What is left: realised plus unrealised is the same under both methods (CONTRACT 16.7).
+    unrealised = result["taxEstimate"]["unrealizedGainKrw"]
+    assert row["realizedGainKrw"] + unrealised["movingAverage"] == pytest.approx(row["fifoRealizedGainKrw"] + unrealised["fifo"], rel=1e-12)
+    # A keeps V'/2: first lot 10M won of cost less the consumed share, second lot (10,000 worth) 10M. B is at cost.
+    half = value / 2
+    assert unrealised["fifo"] == approx(half * 1000 - (Fr(10_000_000) * (1 - sold / 20000) + 10_000_000))
+    assert unrealised["movingAverage"] == approx(half * 1000 - Fr(20_000_000) * half / 30000)
+
+
+def test_fifo_a_worthless_lot_is_consumed_first_and_realises_its_whole_cost():
+    # A is wiped out on 01-31 (its lot is worth 0 at a cost of 10M won), bought again at the restore, doubles, and is sold on
+    # 02-28 at a loss against the average (15M won of cost for 10,000: 1500 per unit, sold at 1000).
+    dates = ["2020-01-30", "2020-01-31", "2020-02-03", "2020-02-28", "2020-03-02"]
+    data = dataset(dates, {"A": [-1.0, 1.0, 0.0, 0.0], "B": [0.0, 0.0, 0.0, 0.0]})
+    result = korea_run(data, {"A": 50, "B": 50}, initialUsd=20000, rebalance=MONTHLY, taxDeductionKrw=0, end="2020-02-28")
+    first, second = result["rebalances"]
+    assert first["realizedGainKrw"] == 0  # B is sold at its cost
+    # 02-28: A 10,000 against B 5,000, restored to 7,500 each. Average cost 15M for 10,000 -> loss of 500 won per unit on 2,500.
+    assert second["realizedGainKrw"] == approx(Fr(2500) * (1000 - Fr(15_000_000, 10000)))
+    [row] = result["taxEstimate"]["byYear"]
+    # First in, first out: the worthless lot (cost 10M, no proceeds) goes first, then a quarter of the new lot, which cost 5M
+    # for the 5,000 bought at the restore and is worth 10,000 now: 2,500 of 10,000 is a quarter, 1,250,000 won of cost.
+    assert row["fifoRealizedGainKrw"] == approx(Fr(2500 * 1000) - Fr(10_000_000) - Fr(5_000_000) * Fr(2500, 10000))
+    unrealised = result["taxEstimate"]["unrealizedGainKrw"]
+    assert row["realizedGainKrw"] + unrealised["movingAverage"] == pytest.approx(row["fifoRealizedGainKrw"] + unrealised["fifo"], rel=1e-12)
+    assert result["taxEstimate"]["basisClipped"] is False
+
+
+def test_fifo_sell_consumes_zero_value_lots_whole_then_oldest_first():
+    lots = [[0.0, 50.0], [100.0, 80.0], [100.0, 200.0]]
+    assert ve.fifo_sell(lots, 30.0) == pytest.approx(50 + 80 * 0.3)
+    assert lots == [[70.0, pytest.approx(80 * 0.7)], [100.0, 200.0]]
+    assert ve.fifo_sell(lots, 70.0 + 100.0) == pytest.approx(80 * 0.7 + 200)
+    assert lots == []
+    assert ve.fifo_sell([[0.0, 7.0]], 0.0) == 7.0  # a worthless lot is cleared by any sale of the asset, even one of 0
+
+
+def test_fifo_negative_distribution_removes_cost_in_proportion_and_stops_at_zero():
+    lots = [[10.0, 30.0], [10.0, 10.0]]
+    assert ve.fifo_cut_basis(lots, 20.0) is False
+    assert lots == [[10.0, pytest.approx(15.0)], [10.0, pytest.approx(5.0)]]
+    assert ve.fifo_cut_basis(lots, 20.0) is False                  # exactly what is left: to 0, not past it
+    assert lots == [[10.0, pytest.approx(0.0, abs=1e-12)], [10.0, pytest.approx(0.0, abs=1e-12)]]
+    assert ve.fifo_cut_basis(lots, 1.0) is True and lots == [[10.0, 0.0], [10.0, 0.0]]
+
+
+def test_negative_distribution_lowers_the_won_cost_without_counting_as_income():
+    # y = -0.1 on 02-03 with payout on: the paid amount is h·y/(1+y) = -1111.11 dollars, 1,222,222 won at 1100.
+    dates = ["2020-01-31", "2020-02-03", "2020-02-04"]
+    data = dataset(dates, {"A": [0.0, 0.0]}, fx=[1000.0, 1100.0, 1100.0], distributions={"A": {1: -0.1}})
+    result = korea_run(data, {"A": 100}, initialUsd=10000)
+    estimate = result["taxEstimate"]
+    cost = Fr(10_000_000) - Fr(10000) * Fr(1, 9) * 1100          # 10M less 1,222,222.2 won
+    assert estimate["unrealizedGainKrw"]["movingAverage"] == approx(Fr(10000 * 1100) - cost) and estimate["unrealizedGainKrw"]["fifo"] == approx(Fr(10000 * 1100) - cost)
+    assert estimate["byYear"][0]["dividendKrw"] == 0 and estimate["byYear"][0]["withholdingKrw"] == 0 and estimate["basisClipped"] is False
+    # A deeper cut (y = -0.6 pays out -1.5 of the holding) would take the cost below zero: it stops at 0 and says so.
+    clipped = korea_run(dataset(dates, {"A": [0.0, 0.0]}, fx=[1000.0, 1100.0, 1100.0], distributions={"A": {1: -0.6}}), {"A": 100}, initialUsd=10000)
+    assert clipped["taxEstimate"]["basisClipped"] is True
+    assert clipped["taxEstimate"]["unrealizedGainKrw"] == {"movingAverage": approx(10000 * 1100), "fifo": approx(10000 * 1100)}
+    # With payout off a negative y adds to the holding and leaves the cost alone, and never clips.
+    off = korea_run(dataset(dates, {"A": [0.0, 0.0]}, fx=[1000.0, 1100.0, 1100.0], distributions={"A": {1: -0.6}}), {"A": 100}, initialUsd=10000, reinvestDistributions=False)
+    assert off["taxEstimate"]["basisClipped"] is False and off["taxEstimate"]["byYear"][0]["dividendKrw"] == 0
+
+
+def test_dividend_estimate_counts_payouts_at_the_day_rate_and_never_enters_the_path():
+    dates = ["2020-01-31", "2020-02-03", "2020-02-04"]
+    data = dataset(dates, {"A": [0.0, 0.0]}, fx=[1000.0, 1100.0, 1100.0], distributions={"A": {1: 0.02}})
+    paid_krw = Fr(10000) * Fr(2, 100) / Fr(102, 100) * 1100          # 215,686.27 won
+    for reinvest in (True, False):
+        result = korea_run(data, {"A": 100}, initialUsd=10000, reinvestDistributions=reinvest)
+        [row] = result["taxEstimate"]["byYear"]
+        assert row["dividendKrw"] == approx(paid_krw) and row["withholdingKrw"] == approx(paid_krw * Fr(15, 100))
+        assert result["taxEstimate"]["withholdingPct"] == 15 and result["taxEstimate"]["total"]["withholdingKrw"] == approx(paid_krw * Fr(15, 100))
+    base = korea_run(data, {"A": 100}, initialUsd=10000, dividendWithholdingPct=0)
+    for pct in (15, 30.5):
+        other = korea_run(data, {"A": 100}, initialUsd=10000, dividendWithholdingPct=pct)
+        assert other["finalValue"] == base["finalValue"] and other["totalTax"] == base["totalTax"] and other["rebalances"] == base["rebalances"]
+        assert other["taxEstimate"]["byYear"][0]["withholdingKrw"] == approx(paid_krw * Fr(str(pct)) / 100)
+        assert {k: v for k, v in other["taxEstimate"].items() if k not in ("withholdingPct", "total", "byYear")} == {
+            k: v for k, v in base["taxEstimate"].items() if k not in ("withholdingPct", "total", "byYear")}
+    assert base["taxEstimate"]["byYear"][0]["withholdingKrw"] == 0
+
+
+# ------------------------------------------------------------------------------------------- randomised consistency
+
+
+def weekday_dates(count, start=dt.date(2019, 1, 2)):
+    days, day = [], start
+    while len(days) < count:
+        if day.weekday() < 5:
+            days.append(day.isoformat())
+        day += dt.timedelta(days=1)
+    return days
+
+
+def random_scenario(seed):
+    import numpy as np
+    rng = np.random.RandomState(seed)
+    count = int(rng.randint(150, 420))
+    dates = weekday_dates(count)
+    assets = ["A", "B", "C"][: int(rng.randint(2, 4))]
+    returns = {a: list(rng.normal(0.0004 * (k + 1), 0.012 * (k + 1), count - 1).clip(-0.4, 0.4)) for k, a in enumerate(assets)}
+    if rng.rand() < 0.3:
+        returns[assets[-1]][int(rng.randint(5, count - 5))] = -1.0
+    distributions = {}
+    for a in assets:
+        index = sorted(set(int(i) for i in rng.randint(2, count - 1, int(rng.randint(0, 5)))))
+        distributions[a] = {i: float(rng.choice([0.004, 0.01, -0.03, -0.7])) for i in index}
+    fx = [float(v) for v in 1200 * np.exp(np.cumsum(rng.normal(0, 0.004, count)))]
+    raw = rng.randint(1, 10, len(assets))
+    weights = {a: round(100 * float(r) / float(raw.sum()), 2) for a, r in zip(assets, raw)}
+    weights[assets[-1]] = round(100 - sum(list(weights.values())[:-1]), 2)
+    months = sorted({d[:7] for d in dates})
+    rule = [MONTHLY, {"kind": "band", "bandPct": 3, "policy": "full"}, {"kind": "band", "bandPct": 3, "policy": "partial"},
+            {"kind": "composite", "bandPct": 4, "policy": "partial"}, {"kind": "calendar", "period": "quarterly"}][int(rng.randint(0, 5))]
+    overrides = dict(
+        rebalance=rule, monthlyContributionUsd=float(rng.choice([0, 300, 4000])), initialUsd=float(rng.choice([1000, 50000])),
+        feeBps=float(rng.choice([0, 10, 60])), reinvestDistributions=bool(rng.rand() < 0.6), fxMode=str(rng.choice(["none", "fxApplied"])),
+        real=bool(rng.rand() < 0.2), taxDeductionKrw=float(rng.choice([0, 1_000_000, 2_500_000, 1e9])),
+        contributionPolicy=str(rng.choice(["target", "shortfall"])), taxRatePct=22,
+    )
+    cpi = {"months": months, "values": [100.0 + i for i in range(len(months))]}
+    return dataset(dates, returns, fx=fx, distributions=distributions, cpi=cpi), weights, overrides
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_korea_random_scenarios_keep_the_books_and_the_year_totals_consistent(seed):
+    data, weights, overrides = random_scenario(seed)
+    result = korea_run(data, weights, **overrides)  # the calculator's own ledger raises LedgerMismatch on any inconsistency
+    if result["status"] == "failure":
+        assert result["code"] in ("total_loss", "non_finite_result", "cpi_unavailable"), result
+        return
+    estimate = result["taxEstimate"]
+    rows = {row["year"]: row for row in estimate["byYear"]}
+    assert list(rows) == list(range(int(result["start"][:4]), int(result["end"][:4]) + 1))
+    for year, row in rows.items():
+        mine = [e for e in result["rebalances"] if e["date"][:4] == str(year)]
+        assert sum(e["realizedGainKrw"] for e in mine) == pytest.approx(row["realizedGainKrw"], rel=1e-9, abs=1e-6)
+        assert sum(e["taxKrw"] for e in mine) == pytest.approx(row["taxKrw"], rel=1e-9, abs=1e-5)
+        assert row["taxableKrw"] == max(0.0, row["realizedGainKrw"] - overrides["taxDeductionKrw"])
+        assert row["taxKrw"] >= 0 and row["taxKrw"] == pytest.approx(0.22 * row["taxableKrw"], rel=1e-12)
+    if not estimate["basisClipped"]:
+        realized = sum(r["realizedGainKrw"] for r in rows.values())
+        fifo_realized = sum(r["fifoRealizedGainKrw"] for r in rows.values())
+        assert realized + estimate["unrealizedGainKrw"]["movingAverage"] == pytest.approx(
+            fifo_realized + estimate["unrealizedGainKrw"]["fifo"], rel=1e-8, abs=1e-3)
+    assert estimate["total"]["taxKrw"] == pytest.approx(sum(r["taxKrw"] for r in rows.values()))
+    assert result["tradeCount"] == len(result["rebalances"])
+    assert not overrides["real"] or result["warningCodes"].count("tax_is_estimate") == 1
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_simple_runs_are_untouched_by_the_m3_machinery(seed):
+    data, weights, overrides = random_scenario(seed)
+    overrides.pop("taxDeductionKrw")
+    overrides.pop("contributionPolicy")
+    plain = run(data, weights, **overrides)
+    spelled = run(data, weights, **overrides, taxMode="simple", contributionPolicy="target")
+    assert plain == spelled
+    assert plain["taxEstimate"] is None or plain["status"] == "failure"
+
+
+# ------------------------------------------------------------------------------------------------------ the protocol
+
+
+def test_run_cases_keeps_the_extended_record_only_for_cases_that_use_an_m3_option():
+    data = dataset(OK_DATES, {"A": [0.01, 0.01], "B": [0.0, 0.0]})
+    port = {"id": "p", "name": "p", "weights": {"A": 60, "B": 40}}
+    old = {"id": "old", "portfolio": port, "options": options(OK_DATES[0], OK_DATES[-1])}
+    with_option = {"id": "opt", "portfolio": port, "options": options(OK_DATES[0], OK_DATES[-1], taxMode="simple")}
+    with_bounds = {"id": "bnd", "portfolio": {**port, "bounds": {}}, "options": options(OK_DATES[0], OK_DATES[-1])}
+    results = ve.run_cases(data, [old, with_option, with_bounds])
+    assert not set(ve.EXTENDED_KEYS) & set(results["old"])
+    for key in ("opt", "bnd"):
+        assert set(ve.EXTENDED_KEYS) <= set(results[key])
+        assert results[key]["rebalances"] == [] and results[key]["taxEstimate"] is None and results[key]["warningCodes"] == []
+    assert ve.uses_m3(with_bounds["portfolio"], with_bounds["options"]) and not ve.uses_m3(port, old["options"])
+
+
+def extended_pair():
+    data = dataset(["2020-01-30", "2020-01-31", "2020-02-03"], {"A": [1.0, 0.0], "B": [-0.5, 0.0]})
+    port = {"id": "p", "name": "p", "weights": {"A": 50, "B": 50}}
+    case = {"id": "k", "portfolio": port, "options": options("2020-01-30", "2020-02-03", initialUsd=24000, rebalance=MONTHLY, taxRatePct=22, taxMode="korea")}
+    reference = ve.run_cases(data, [case])
+    return json.loads(json.dumps(reference)), json.loads(json.dumps(reference))
+
+
+def test_compare_extended_is_silent_for_equal_records_and_names_each_difference():
+    engine, reference = extended_pair()
+    assert ve.compare_results(engine, reference, "rust", "py") == []
+    case = engine["k"]
+    case["warningCodes"] = list(reversed(case["warningCodes"])) + ["tax_is_estimate"]  # order and repeats are not compared
+    assert ve.compare_results(engine, reference, "rust", "py") == []
+    case["warningCodes"] = []
+    case["rebalances"][0]["trigger"] = "band"
+    case["rebalances"][0]["trades"][0] *= 1.001
+    case["rebalances"][0]["taxKrw"] += 1
+    case["taxEstimate"]["byYear"][0]["fifoTaxKrw"] += 1
+    case["taxEstimate"]["basisClipped"] = True
+    case["taxEstimate"]["unrealizedGainKrw"]["movingAverage"] += 5
+    messages = ve.compare_results(engine, reference, "rust", "py")
+    fields = {message.split(": ")[0].split(".", 1)[1] for message in messages}
+    assert fields == {"warningCodes", "rebalances[0].trigger", "rebalances[0].trades[0]", "rebalances[0].taxKrw", "taxEstimate.byYear.2020.fifoTaxKrw",
+                      "taxEstimate.basisClipped", "taxEstimate.unrealizedGainKrw.movingAverage"}
+    # An engine without the first-in-first-out columns can be compared without them.
+    del case["taxEstimate"]["byYear"][0]["fifoTaxKrw"]
+    assert any("fifoTaxKrw" in m for m in ve.compare_results(engine, reference, "rust", "py"))
+    assert not any("fifo" in m for m in ve.compare_results(engine, reference, "rust", "py", skip_fifo=True))
+
+
+def test_compare_extended_reports_a_missing_record_event_count_and_a_null_estimate():
+    engine, reference = extended_pair()
+    del engine["k"]["rebalances"]
+    assert any("rebalances: present in py output, missing from rust" in m for m in ve.compare_results(engine, reference, "rust", "py"))
+    engine, reference = extended_pair()
+    engine["k"]["rebalances"].append(dict(engine["k"]["rebalances"][0]))
+    engine["k"]["taxEstimate"] = None
+    messages = ve.compare_results(engine, reference, "rust", "py")
+    assert any("rebalances: rust has 2 events, py has 1" in m for m in messages) and any("taxEstimate: rust=null py=present" in m for m in messages)
+    old_engine, old_reference = {"c": {"status": "ok"}}, {"c": {"status": "ok"}}
+    assert ve.compare_results(old_engine, old_reference, "rust", "py") == []  # an older case has none of it, on either side
+
+
+# ------------------------------------------------------------------------------------------------------ case matrix
+
+
+def test_the_m3_cases_are_appended_and_the_older_ones_are_untouched():
+    cases = ve.build_cases()
+    ids = [case["id"] for case in cases]
+    m3 = [case for case in cases if case["id"].startswith("m3_")]
+    assert len(ids) == len(set(ids)) and 55 <= len(m3) <= 80
+    assert all(ids.index(case["id"]) >= len(cases) - len(m3) for case in m3)  # appended after the existing 288
+    assert len(cases) - len(m3) == 288
+    assert all(ve.uses_m3(case["portfolio"], case["options"]) for case in m3)
+    assert not any(ve.uses_m3(case["portfolio"], case["options"]) for case in cases if not case["id"].startswith("m3_"))
+    families = {"bounds": 0, "shortfall": 0, "korea": 0, "combo": 0, "fail": 0}
+    for case in m3:
+        families[case["id"].split("_")[1]] += 1
+    assert families["bounds"] >= 15 and families["shortfall"] >= 14 and families["korea"] >= 18 and families["combo"] >= 4 and families["fail"] >= 4
+    for case in m3:
+        weights = case["portfolio"]["weights"]
+        assert abs(sum(weights.values()) - 100) < 1e-9

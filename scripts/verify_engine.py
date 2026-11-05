@@ -1351,6 +1351,9 @@ WINDOWS = {
 }
 
 
+UNSET = object()  # "no bounds key at all", as opposed to `bounds: None`
+
+
 def build_cases() -> list[dict]:
     cases: list[dict] = []
 
@@ -1366,11 +1369,14 @@ def build_cases() -> list[dict]:
         portfolio_rule = overrides.pop("portfolioRebalance", None)
         custom_weights = overrides.pop("weights", None)
         mutations = overrides.pop("mutations", None)
+        bounds = overrides.pop("bounds", UNSET)
         options.update(overrides)
         label = case_id if custom_weights else preset
         portfolio: dict[str, Any] = {"id": label, "name": label, "weights": custom_weights or PRESETS[preset]}
         if portfolio_rule is not None:
             portfolio["rebalance"] = portfolio_rule
+        if bounds is not UNSET:
+            portfolio["bounds"] = bounds
         case: dict[str, Any] = {"id": case_id, "portfolio": portfolio, "options": options}
         if mutations:
             case["mutations"] = mutations
@@ -1646,7 +1652,118 @@ def build_cases() -> list[dict]:
     add("wipeout_before_the_window", "spy", ("2019-12-02", "2020-12-31"), mutations=wipe_spy)
     add("wipeout_zero_initial_before_funding", "spy", ("2019-11-04", "2020-06-30"), initialUsd=0, monthlyContributionUsd=100, mutations=wipe_spy)
 
+    add_m3_cases(add, edit)
     return cases
+
+
+def bounds_spec(weights: dict[str, float], kind: str) -> dict[str, dict[str, float]]:
+    """Bounds for a preset, in percent. `sym`: every asset within 4 points of its target. `asym`: the largest asset capped 3
+    points above target and the smallest floored 3 points below (the other sides fall back to the band). `oneside`: only the
+    largest asset's cap, 6 points above target."""
+    order = sorted(weights, key=lambda asset: -weights[asset])
+    if kind == "sym":
+        return {asset: {"minPct": max(0, weights[asset] - 4), "maxPct": min(100, weights[asset] + 4)} for asset in weights}
+    if kind == "asym":
+        return {order[0]: {"maxPct": min(100, weights[order[0]] + 3)}, order[-1]: {"minPct": max(0, weights[order[-1]] - 3)}}
+    if kind == "oneside":
+        return {order[0]: {"maxPct": min(100, weights[order[0]] + 6)}}
+    raise ValueError(kind)
+
+
+M3_PRESETS = ("qld40", "qqqm50", "voo55", "qld65")
+BAND8_FULL = {"kind": "band", "bandPct": 8, "policy": "full"}
+BAND8_PARTIAL = {"kind": "band", "bandPct": 8, "policy": "partial"}
+COMPOSITE8_FULL = {"kind": "composite", "bandPct": 8, "policy": "full"}
+COMPOSITE8_PARTIAL = {"kind": "composite", "bandPct": 8, "policy": "partial"}
+
+
+def add_m3_cases(add: Any, edit: Any) -> None:
+    """M3 cases on the real dataset (docs/m3/verification-plan.md, 'Python 독립 계산기 변경'). Appended after the older cases,
+    which keep their ids and inputs. The Rust engine has no `korea` or `shortfall` yet, so these are compared only once it does."""
+    # Per-asset bounds: four portfolios x band/composite x full/partial x three bound shapes, 18 of them, plus two where the
+    # rule never judges (bounds_unused) and one where a bound is wider than the band.
+    plan = [
+        (preset, kind, rule_name, rule, window)
+        for preset in M3_PRESETS
+        for kind, rule_name, rule, window in (
+            ("sym", "band8full", BAND8_FULL, "s2015"),
+            ("asym", "composite8partial", COMPOSITE8_PARTIAL, "s2015"),
+            ("oneside", "band8partial", BAND8_PARTIAL, "s2008"),
+        )
+    ] + [
+        ("qld40", "sym", "band8partial", BAND8_PARTIAL, "s2015"), ("qld65", "sym", "band8partial", BAND8_PARTIAL, "s2008"),
+        ("qqqm50", "asym", "band8full", BAND8_FULL, "s2015"), ("voo55", "asym", "band8full", BAND8_FULL, "s2008"),
+        ("qld40", "oneside", "composite8full", COMPOSITE8_FULL, "s2015"), ("voo55", "oneside", "composite8full", COMPOSITE8_FULL, "full"),
+    ]
+    for index, (preset, kind, rule_name, rule, window) in enumerate(plan):
+        extra: dict[str, Any] = {"feeBps": 5, "slippageBps": 5, "taxRatePct": 22} if index % 2 else {}
+        add(f"m3_bounds_{preset}_{kind}_{rule_name}", preset, window, rule, bounds=bounds_spec(PRESETS[preset], kind), **extra)
+    add("m3_bounds_unused_quarterly", "qqqm50", "s2015", QUARTERLY, bounds=bounds_spec(PRESETS["qqqm50"], "sym"))
+    add("m3_bounds_unused_none", "qld40", "s2015", NONE, bounds=bounds_spec(PRESETS["qld40"], "asym"), monthlyContributionUsd=300)
+    add("m3_bounds_wider_than_band", "voo55", "s2015", BAND3_FULL, bounds={"VOO": {"maxPct": 70}, "SGOV": {"minPct": 0}})
+
+    # Shortfall contributions: three amounts x none/quarterly/band/composite x payout on/off, 16 of the 24.
+    contributions = (200, 1500, 25000)
+    rules = (("none", NONE), ("quarterly", QUARTERLY), ("band5full", BAND5_FULL), ("compositepartial", COMPOSITE_PARTIAL))
+    combos = [(amount, rule, reinvest) for amount in contributions for rule in rules for reinvest in (True, False)]
+    position = 0
+    for index, (amount, (rule_name, rule), reinvest) in enumerate(combos):
+        if index % 3 == 2:
+            continue
+        preset = M3_PRESETS[position % 4]
+        extra = {"feeBps": 10, "slippageBps": 5} if position % 2 else {}
+        add(f"m3_shortfall_{preset}_{amount}_{rule_name}_{'drip' if reinvest else 'cash'}", preset, "s2015", rule,
+            contributionPolicy="shortfall", monthlyContributionUsd=amount, reinvestDistributions=reinvest, **extra)
+        position += 1
+
+    # Korean tax: four rules x fx mode x deduction (0, 2.5 million, very large), 20 of the 24, with payout, real and policy varied.
+    korea_rules = (("annual", ANNUAL), ("band5full", BAND5_FULL), ("band5partial", BAND5_PARTIAL), ("composite5full", COMPOSITE_FULL))
+    korea_combos = [(rule, fx_mode, deduction) for rule in korea_rules for fx_mode in ("none", "fxApplied") for deduction in (0, 2_500_000, 1e12)]
+    position = 0
+    for index, ((rule_name, rule), fx_mode, deduction) in enumerate(korea_combos):
+        if index % 6 == 5:
+            continue
+        preset = M3_PRESETS[position % 4]
+        extra = {}
+        if position % 2:
+            extra.update(feeBps=5, slippageBps=5)
+        if position % 3 == 0:
+            extra.update(monthlyContributionUsd=300)
+        if position % 4 == 1:
+            extra.update(contributionPolicy="shortfall")
+        if position % 7 == 0:
+            extra.update(dividendWithholdingPct=20)
+        add(f"m3_korea_{preset}_{rule_name}_{fx_mode}_{'d1e12' if deduction > 1e9 else 'd' + str(int(deduction))}", preset,
+            "s2008" if position % 5 == 0 else "s2015", rule, taxMode="korea", taxRatePct=22, taxDeductionKrw=deduction, fxMode=fx_mode,
+            reinvestDistributions=position % 2 == 0, real=position % 5 == 0, **extra)
+        position += 1
+    add("m3_korea_default_deduction_and_withholding", "qld40", "s2015", BAND5_FULL, taxMode="korea", taxRatePct=22)
+
+    # Everything at once, and the failures. A request with two faults reports the first in the contract's order.
+    add("m3_combo_qld40_band_bounds_shortfall_korea_real", "qld40", "s2015", BAND8_FULL, bounds=bounds_spec(PRESETS["qld40"], "sym"),
+        contributionPolicy="shortfall", monthlyContributionUsd=500, taxMode="korea", taxRatePct=22, fxMode="fxApplied", real=True, feeBps=5, slippageBps=5)
+    add("m3_combo_qqqm50_composite_bounds_cash_korea", "qqqm50", "s2008", COMPOSITE8_PARTIAL, bounds=bounds_spec(PRESETS["qqqm50"], "asym"),
+        contributionPolicy="shortfall", monthlyContributionUsd=250, taxMode="korea", taxRatePct=22, taxDeductionKrw=0, reinvestDistributions=False)
+    add("m3_combo_voo55_partial_sym_korea_real_fx_none", "voo55", "s2008", BAND8_PARTIAL, bounds=bounds_spec(PRESETS["voo55"], "sym"),
+        contributionPolicy="shortfall", monthlyContributionUsd=400, taxMode="korea", taxRatePct=22, real=True, feeBps=10)
+    add("m3_combo_qld65_zero_initial_composite_shortfall_korea", "qld65", "s2015", COMPOSITE8_FULL, bounds=bounds_spec(PRESETS["qld65"], "sym"),
+        initialUsd=0, monthlyContributionUsd=800, contributionPolicy="shortfall", taxMode="korea", taxRatePct=22, taxDeductionKrw=2_500_000)
+
+    add("m3_fail_invalid_bounds_target_outside", "qld40", "s2015", BAND8_FULL, bounds={"QLD": {"maxPct": 30}})
+    add("m3_fail_invalid_bounds_zero_weight_key", "qld40", "s2015", BAND8_FULL, weights={"QLD": 50, "SCHD": 50, "SGOV": 0}, bounds={"SGOV": {"minPct": 0}})
+    add("m3_fail_invalid_bounds_unknown_key_on_calendar", "qld40", "s2015", QUARTERLY, bounds={"NOPE": {"maxPct": 50}})
+    add("m3_fail_invalid_bounds_null_min", "qld40", "s2015", BAND8_FULL, bounds={"QLD": {"minPct": None}})
+    add("m3_fail_invalid_bounds_string_min", "qld40", "s2015", BAND8_FULL, bounds={"QLD": {"minPct": "30"}})
+    add("m3_fail_invalid_bounds_not_an_object", "qld40", "s2015", BAND8_FULL, bounds=[30, 50])
+    add("m3_fail_invalid_bounds_beats_empty_window", "qld40", ("2020-03-14", "2020-03-15"), BAND8_FULL, bounds={"QLD": {"minPct": 50}})
+    add("m3_fail_invalid_rule_beats_invalid_bounds", "qld40", "s2015", {"kind": "weekly"}, bounds={"QLD": {"minPct": 50}})
+    add("m3_fail_invalid_options_beats_invalid_bounds", "qld40", "s2015", BAND8_FULL, bounds={"QLD": {"minPct": 50}}, taxMode="bogus")
+    add("m3_fail_korea_fx_null_with_fx_none", "qld40", "s2015", BAND5_FULL, taxMode="korea", taxRatePct=22, mutations=edit("fx", "usdkrw", 5000, value=None))
+    add("m3_fail_fx_null_ignored_by_simple", "qld40", "s2015", BAND5_FULL, taxRatePct=22, contributionPolicy="shortfall", mutations=edit("fx", "usdkrw", 5000, value=None))
+    add("m3_fail_invalid_options_null_deduction", "qld40", "s2015", BAND5_FULL, taxMode="korea", taxDeductionKrw=None)
+    add("m3_fail_invalid_options_negative_deduction", "qld40", "s2015", BAND5_FULL, taxDeductionKrw=-1)
+    add("m3_fail_invalid_options_unknown_policy", "qld40", "s2015", BAND5_FULL, contributionPolicy="bogus")
+    add("m3_fail_invalid_options_withholding_100", "qld40", "s2015", BAND5_FULL, dividendWithholdingPct=100)
 
 
 # ---------------------------------------------------------------- files
