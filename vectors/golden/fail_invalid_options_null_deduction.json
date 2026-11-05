@@ -1,0 +1,51 @@
+{
+  "id": "fail_invalid_options_null_deduction",
+  "description": "taxDeductionKrw가 JSON null이면 없는 것으로 읽지 않고 invalid_options(NaN 공제가 기본 250만원이 되면 안 된다). taxMode가 simple이어도 형식은 항상 검사한다.",
+  "tags": ["m3-options", "failure"],
+  "derivation": [
+    "옵션의 null은 기본값이 아니다(JSON.stringify가 NaN을 null로 쓰므로 없는 것으로 읽으면 NaN 공제가 250만원이 된다). taxMode simple에서도 형식을 검사하므로 거절한다. 기대 결과는 status failure, reason invalid_options."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-30", "2023-01-31", "2023-02-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.1, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-30", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-30"
+      },
+      "B": {
+        "returns": [null, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-30", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-01-30"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {
+    "id": "p",
+    "name": "p",
+    "weights": {"A": 50, "B": 50}
+  },
+  "options": {
+    "start": "2023-01-30",
+    "end": "2023-02-01",
+    "dataMode": "extended",
+    "initialUsd": 1000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "none"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "taxDeductionKrw": null
+  },
+  "expected": {"status": "failure", "reason": "invalid_options"}
+}

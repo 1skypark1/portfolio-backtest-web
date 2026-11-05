@@ -1,0 +1,54 @@
+{
+  "id": "fail_invalid_bounds_target_outside",
+  "description": "maxPct가 목표 비중(%)보다 작으면 invalid_bounds. 규칙이 none이어도 검사한다(경고 bounds_unused는 올바른 경계에만 붙는다).",
+  "tags": ["m3-bounds", "failure"],
+  "derivation": [
+    "A의 목표는 60%인데 maxPct = 55라 목표가 경계 밖이다. 이대로면 시작일부터 매일 이탈이 되므로 거절한다(0 ≤ minPct ≤ 목표 ≤ maxPct ≤ 100을 어긴다).",
+    "규칙이 none이어도 검사는 규칙과 상관없이 한다. 기대 결과는 status failure, reason invalid_bounds."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-02-01", "2023-02-02", "2023-02-03"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.01, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-02-03", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-02-01"
+      },
+      "B": {
+        "returns": [null, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-02-03", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-02-01"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-02"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {
+    "id": "p",
+    "name": "p",
+    "weights": {"A": 60, "B": 40},
+    "bounds": {
+      "A": {"maxPct": 55}
+    }
+  },
+  "options": {
+    "start": "2023-02-01",
+    "end": "2023-02-03",
+    "dataMode": "extended",
+    "initialUsd": 1000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "none"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+  },
+  "expected": {"status": "failure", "reason": "invalid_bounds"}
+}

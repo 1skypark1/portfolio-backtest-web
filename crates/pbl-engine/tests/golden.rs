@@ -1,5 +1,9 @@
 //! Golden-vector runner. Reads every `vectors/golden/*.json`, runs the engine and compares with `expected`.
 //! The comparison rules are those of vectors/golden/README.md ("기대값 비교"), including `expectedFailure`.
+//!
+//! M3 vectors carry a tag `m3-<family>` (bounds, options, shortfall, korea, fifo). `every_golden_vector_matches` covers
+//! the vectors without such a tag; each family has its own test (`m3_<family>_goldens_match`) so that a family whose
+//! rule is not built yet fails by itself and the others stay visible.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -128,6 +132,7 @@ fn compare(
 
 struct Vector {
     id: String,
+    tags: Vec<String>,
     dataset: Value,
     portfolio: Value,
     options: Value,
@@ -160,6 +165,15 @@ fn load_vectors() -> Vec<(String, Vector)> {
             let field = |key: &str| raw.get(key).cloned().unwrap_or(Value::Null);
             let vector = Vector {
                 id: field("id").as_str().unwrap_or_default().to_string(),
+                tags: field("tags")
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
                 dataset: field("dataset"),
                 portfolio: field("portfolio"),
                 options: field("options"),
@@ -173,20 +187,30 @@ fn load_vectors() -> Vec<(String, Vector)> {
         .collect()
 }
 
-fn run_vector(vector: &Vector) -> BacktestOutcome {
-    let portfolio: Portfolio =
-        serde_json::from_value(vector.portfolio.clone()).expect("portfolio parses");
-    let options: BacktestOptions =
-        serde_json::from_value(vector.options.clone()).expect("options parse");
-    match PreparedDataset::from_value(&vector.dataset) {
+/// A portfolio or options object that does not even parse is reported as a mismatch (the contract wants a bad
+/// `bounds` or a `null` option to reach the engine's own validation, so a parse failure here is a finding).
+fn run_vector(vector: &Vector) -> Result<BacktestOutcome, String> {
+    let portfolio: Portfolio = serde_json::from_value(vector.portfolio.clone())
+        .map_err(|e| format!("the portfolio does not parse: {e}"))?;
+    let options: BacktestOptions = serde_json::from_value(vector.options.clone())
+        .map_err(|e| format!("the options do not parse: {e}"))?;
+    Ok(match PreparedDataset::from_value(&vector.dataset) {
         Ok(prepared) => run_backtest(&prepared, &portfolio, &options),
         Err(error) => BacktestOutcome::Failure(error.into_failure(&portfolio.id)),
-    }
+    })
 }
 
 /// Every mismatch between the engine result and `expected`, with no cap (the expectedFailure rule compares the full set).
 fn mismatches(vector: &Vector) -> Vec<Mismatch> {
-    let outcome = run_vector(vector);
+    let outcome = match run_vector(vector) {
+        Ok(outcome) => outcome,
+        Err(message) => {
+            return vec![Mismatch {
+                path: String::new(),
+                message,
+            }];
+        }
+    };
     let actual = serde_json::to_value(&outcome).expect("outcome serialises");
     let mut out = Vec::new();
     compare(
@@ -280,7 +304,7 @@ fn judge(listed: Option<&Value>, found: &[Mismatch]) -> Verdict {
     }
 }
 
-const OPTION_KEYS: [&str; 12] = [
+const OPTION_KEYS: [&str; 16] = [
     "start",
     "end",
     "dataMode",
@@ -293,15 +317,20 @@ const OPTION_KEYS: [&str; 12] = [
     "taxRatePct",
     "fxMode",
     "real",
+    // M3
+    "contributionPolicy",
+    "taxMode",
+    "taxDeductionKrw",
+    "dividendWithholdingPct",
 ];
 
 #[test]
 fn vector_files_are_well_formed() {
     let vectors = load_vectors();
     assert!(
-        vectors.len() >= 32,
-        "expected the 32 golden vectors, found {}",
-        vectors.len()
+        vectors.iter().filter(|(_, v)| !is_m3(v)).count() >= 32,
+        "expected the 32 golden vectors of M1/M2, found {}",
+        vectors.iter().filter(|(_, v)| !is_m3(v)).count()
     );
     let mut ids = BTreeSet::new();
     for (file, vector) in &vectors {
@@ -377,12 +406,16 @@ fn vector_files_are_well_formed() {
     }
 }
 
+fn is_m3(vector: &Vector) -> bool {
+    vector.tags.iter().any(|t| t.starts_with("m3-"))
+}
+
 #[test]
 fn every_golden_vector_matches() {
     let vectors = load_vectors();
     let mut failed = Vec::new();
     let mut known = Vec::new();
-    for (_, vector) in &vectors {
+    for (_, vector) in vectors.iter().filter(|(_, v)| !is_m3(v)) {
         let verdict = judge(vector.expected_failure.as_ref(), &mismatches(vector));
         if !verdict.problems.is_empty() {
             failed.push(format!(
@@ -406,9 +439,116 @@ fn every_golden_vector_matches() {
         failed.is_empty(),
         "{} of {} golden vectors fail:\n  {}",
         failed.len(),
-        vectors.len(),
+        vectors.iter().filter(|(_, v)| !is_m3(v)).count(),
         failed.join("\n  ")
     );
+}
+
+/// Runs the vectors of one M3 family. `minimum` keeps a family from passing vacuously if its files go missing.
+fn check_family(tag: &str, minimum: usize) {
+    let vectors = load_vectors();
+    let family: Vec<&Vector> = vectors
+        .iter()
+        .map(|(_, v)| v)
+        .filter(|v| v.tags.iter().any(|t| t == tag))
+        .collect();
+    assert!(
+        family.len() >= minimum,
+        "{tag}: expected at least {minimum} golden vectors, found {}",
+        family.len()
+    );
+    let mut failed = Vec::new();
+    for vector in &family {
+        let verdict = judge(vector.expected_failure.as_ref(), &mismatches(vector));
+        if !verdict.problems.is_empty() {
+            // A family the engine does not build yet fails every field of every vector; the first lines say why.
+            let mut problems = verdict.problems.clone();
+            problems.sort_by_key(|p| !p.starts_with("(engine failed"));
+            let shown: Vec<&str> = problems.iter().take(3).map(String::as_str).collect();
+            let more = problems.len().saturating_sub(shown.len());
+            let tail = if more > 0 {
+                format!("\n    ... and {more} more mismatch(es)")
+            } else {
+                String::new()
+            };
+            failed.push(format!("{}\n    {}{tail}", vector.id, shown.join("\n    ")));
+        }
+    }
+    assert!(
+        failed.is_empty(),
+        "{tag}: {} of {} golden vectors fail:\n  {}",
+        failed.len(),
+        family.len(),
+        failed.join("\n  ")
+    );
+}
+
+#[test]
+fn m3_vectors_belong_to_exactly_one_known_family() {
+    let known = [
+        "m3-bounds",
+        "m3-options",
+        "m3-shortfall",
+        "m3-korea",
+        "m3-fifo",
+    ];
+    let vectors = load_vectors();
+    let mut counts = std::collections::BTreeMap::new();
+    for (_, vector) in &vectors {
+        let families: Vec<&String> = vector
+            .tags
+            .iter()
+            .filter(|t| t.starts_with("m3-"))
+            .collect();
+        if is_m3(vector) {
+            assert_eq!(
+                families.len(),
+                1,
+                "{}: exactly one m3-<family> tag, got {families:?}",
+                vector.id
+            );
+            assert!(
+                known.contains(&families[0].as_str()),
+                "{}: unknown family {}",
+                vector.id,
+                families[0]
+            );
+        }
+        for family in families {
+            *counts.entry(family.clone()).or_insert(0usize) += 1;
+        }
+    }
+    eprintln!("m3 golden families: {counts:?}");
+}
+
+// Bounds in the band decision (M3-3a). The validation vectors (`invalid_bounds`) are in this family too.
+#[test]
+fn m3_bounds_goldens_match() {
+    check_family("m3-bounds", 12);
+}
+
+// Option validation of the M3 fields (`invalid_options`).
+#[test]
+fn m3_options_goldens_match() {
+    check_family("m3-options", 5);
+}
+
+// Shortfall contributions (M3-3b).
+#[test]
+fn m3_shortfall_goldens_match() {
+    check_family("m3-shortfall", 6);
+}
+
+// Korean tax on the moving-average basis (M3-3c).
+#[test]
+fn m3_korea_goldens_match() {
+    check_family("m3-korea", 12);
+}
+
+// FIFO reference columns (M3-3d).
+#[test]
+fn m3_fifo_goldens_match() {
+    check_family("m3-fifo", 3);
 }
 
 // The runner's own rule for `expectedFailure`, proven on synthetic cases because no real vector uses it right now.
@@ -432,6 +572,7 @@ fn synthetic(expected: Value, expected_failure: Option<Value>) -> Vector {
     });
     Vector {
         id: String::from("synthetic"),
+        tags: Vec::new(),
         dataset,
         portfolio: serde_json::json!({ "id": "p", "name": "p", "weights": { "A": 100 } }),
         options,

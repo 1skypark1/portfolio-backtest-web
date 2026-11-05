@@ -15,11 +15,11 @@
 |---|---|
 | `id` | 케이스 식별자(파일 이름과 같다, 디렉터리 안에서 유일) |
 | `description` | 한 줄 설명: 무엇을 고정하는가 |
-| `tags` | 분류 태그(`tax`, `cost`, `fx`, `real`, `failure` 등). 러너는 쓰지 않는다 |
+| `tags` | 분류 태그(`tax`, `cost`, `fx`, `real`, `failure` 등). 러너는 `m3-<가족>` 태그만 쓴다(아래 "M3 벡터"). 나머지는 사람이 읽는 표지다 |
 | `derivation` | 손계산 과정. 문자열 배열, 한 줄이 한 단계. 사람이 따라 계산해 기대값에 도달할 수 있게 쓴다. `≈`는 나누어떨어지지 않는 값의 근삿값 표시다 |
 | `dataset` | CONTRACT §3 `Dataset` 전체(스키마 v1). 합성이며 날짜는 평일이다 |
-| `portfolio` | `{ id, name, weights, rebalance? }` (§4) |
-| `options` | `BacktestOptions` 전체(§4) |
+| `portfolio` | `{ id, name, weights, rebalance?, bounds? }` (§4, `bounds`는 M3) |
+| `options` | `BacktestOptions` 전체(§4). M3 벡터는 `contributionPolicy`, `taxMode`, `taxDeductionKrw`, `dividendWithholdingPct`를 쓸 수 있다 |
 | `expected` | 아래 "기대값 비교" 규칙으로 검증할 필드와 값 |
 | `tolerance` | (선택) 필드별 허용오차 |
 | `expectedFailure` | (선택) 손계산과 엔진의 알려진 불일치. 어긋나는 경로의 문자열 배열(`["metrics.cagr"]`). 불리언이 아니다. 규칙은 "기대값 비교"의 마지막 항목, 사유는 "불일치" 표. 지금은 없다 |
@@ -85,6 +85,57 @@
 | `fail_non_finite_result_cagr_overflow` | 달력일 2일에 twrEnd 48.85의 CAGR(10^308.43)만 넘침. 일간수익률 2개라 변동성·Sharpe는 유한하고, MWR(10^308.22)은 간신히 표현된다 | 부분 결과 또는 Infinity를 돌려줌 |
 
 실패 케이스는 `reason` 정확 일치만 본다.
+
+## M3 벡터 (태그 `m3-*`)
+
+종목별 상하한, 부족분 우선 납입, 한국 세제([CONTRACT §4 "M3 타입"](../../docs/CONTRACT.md), 해석 확정 12-17)의 골든 38개다. 위의 32개와 같은 형식이고 같은 비교 규칙을 따른다. 태그 `m3-<가족>`이 가족을 정한다. 기존 테스트 `every_golden_vector_matches`는 `m3-` 태그가 없는 벡터만 돌고, 가족마다 테스트가 따로 있어 아직 구현되지 않은 규칙이 다른 가족을 가리지 않는다.
+
+| 가족(태그) | 테스트 | 벡터 수 | 규칙 |
+|---|---|---|---|
+| `m3-bounds` | `m3_bounds_goldens_match` | 12 | 판정의 쪽별 임계, `invalid_bounds` (M3-3a) |
+| `m3-options` | `m3_options_goldens_match` | 5 | 새 옵션의 형식 검사(`invalid_options`) (M3-0) |
+| `m3-shortfall` | `m3_shortfall_goldens_match` | 6 | 부족분 우선 납입 (M3-3b) |
+| `m3-korea` | `m3_korea_goldens_match` | 12 | 원화 이동평균 세금, 연간 통산, 환급, 원천징수 추정 (M3-3c) |
+| `m3-fifo` | `m3_fifo_goldens_match` | 3 | 선입선출 참고 열 `fifo*` (M3-3d) |
+
+**독립성과 유도.** 이 벡터는 CONTRACT §4(M3 타입, 밴드·납입·세금 규칙, 해석 확정 12-17, 경계 사례, 호환)와 M3 검증 계획의 시나리오 설명만 읽고 썼다. 엔진 소스(`crates/pbl-engine/src`)도 계획의 숫자도 보지 않았다. 모든 기대값은 `fractions.Fraction`의 정확 산술 시뮬레이터(일 단위 순서 ①~⑤, 방정식은 구간 이분법 220회)로 계산하고, 각 `derivation`의 대수 풀이(예: `V′ = 27,910/0.945`)를 코드로 따로 확인했다. 시뮬레이터는 저장소에 넣지 않았다. 시뮬레이터가 기존 골든 가운데 다루는 20개(`real`과 초기금 0은 지원하지 않는다)에서 `actualOnly` 공통 시작일(시뮬레이터에 없는 기능) 하나를 뺀 19개의 `value`, 체결, 세금, 항등식 필드와 일치함을 먼저 확인했다. CONTRACT가 숫자 예시를 든 시나리오(`korea_tax_single_sale_deduction` 29,534.3915, `korea_tax_refund_raises_post_value` 37,362.9939, `korea_fifo_vs_moving_average` 49,847.7509, 수준 채우기 μ = 108·130, 상한 0.66628·0.68712)는 같은 규칙에서 다시 유도해도 계약의 숫자와 일치했다. 파일 속 숫자는 이 유도의 결과다.
+
+| id | 시나리오 | 잡으려는 버그 |
+|---|---|---|
+| `bounds_asymmetric_max_triggers_where_band_does_not` | A 60/B 40, band 10, `A.maxPct` 65. A +10% 3일이면 0.6663 > 0.65에서 판정, 다음 날 목표로 복원(경계 값 65%가 아니다) | 경계를 무시하고 밴드만 봄, 당일 실행, 경계 값으로 복원 |
+| `bounds_min_only_lower_side` | B에 `minPct`만. 하한(0.35)에서 판정하고 위쪽은 band로 판정 | 한쪽 경계가 반대쪽 임계까지 대체 |
+| `bounds_unused_warning_on_calendar` | 달력에 `bounds`: 숫자는 같고 `bounds_unused`만 붙음 | 경계를 달력 규칙에 적용, 경고 누락 |
+| `bounds_partial_breached_only` | partial, 경계로만 이탈한 자산 하나는 목표로, 나머지는 실행일 평가액 비례 | 경계 값으로 복원, 전체 복원, 목표 비율로 나눔 |
+| `bounds_pinned_to_target_any_drift_breaches` | `minPct = maxPct = 목표`는 통과하고 1% 이탈도 판정 | 닿는 것만으로 이탈, 목표를 경계 밖으로 보고 거절 |
+| `fail_invalid_bounds_*` (7) | 목표 밖 `maxPct`·`minPct`, 비중 0 키, 알 수 없는 id, `null`, 문자열, 객체 아님 | 검사 누락, `null`을 없음으로 읽음, 파싱 실패를 `invalid_weights`로 분류 |
+| `contribution_shortfall_water_fill` | 보유 [60, 30, 10], 납입 14 → μ = 108, [60, 32.4, 21.6] | 부족분 비례, 목표 비중 매수 |
+| `contribution_shortfall_one_asset` | 납입 6 → C만 6 | 수준을 전 자산에 적용 |
+| `contribution_shortfall_all_reach_target` | 납입 30 → μ = H+N, 정확히 목표 비중 | 초과 없는데 비례 |
+| `contribution_shortfall_with_cost` | 수수료 100bp, `N = C/(1+c)`로 채우고 비용 `c·N` | 총액 `C`로 채움, 비용 누락 |
+| `contribution_shortfall_with_cash` | 재투자 OFF 현금은 `H`에 안 들고 납입에 안 쓴다 | 현금을 분모에 넣음 |
+| `bounds_flow_day_clears_breach_no_event` | 판정 다음 날 납입(shortfall)이 이탈을 없애 체결 0, 사건 없음(이 벡터는 납입 규칙이 필요해 `m3-shortfall`이다) | 실행일에 재확인 없이 사건 생성 |
+| `korea_tax_single_sale_deduction` | 한 사건, 공제 250만원, `V′ = 27,910/0.945` | 공제 누락, 사건 뒤 세금을 방정식 밖에서 계산 |
+| `korea_tax_two_assets_net_in_event` | 이익 자산과 손실 자산을 한 사건에서 팔면 통산 | 자산별 과세 |
+| `korea_tax_refund_raises_post_value` | 두 번째 사건 세금 −590.5달러, `V′ > total` | 환급 하한 0, 해 구간 `[0, total]` |
+| `korea_tax_year_boundary` | 12월 말·1월 초 사건, 공제 100만원, `X` 초기화 | 누적을 넘김, 공제를 사건마다 줌 |
+| `korea_tax_net_loss_year_no_carryforward` | 순손실 해 다음 이익 해에 손실 미공제 | 이월 |
+| `korea_tax_fx_gain_with_flat_usd` | `fxMode none`, 달러 가격 그대로, 환율 1000 → 1100: 원화 차익 과세 | 달러 기준 차익 |
+| `korea_tax_buy_fx_differs_from_sell` | 취득 환율 1000·1200, 양도 환율 1500, 원가는 취득일 환율 | 원가를 양도일 환율로 환산, `κ`를 시작일 환율로 |
+| `korea_tax_fx_applied_matches_simple_when_no_deduction` | `fxApplied`, 공제 0, 손실 없음: `simple`과 같은 세금 | `κ` 오류 |
+| `korea_tax_negative_distribution` | 재투자 ON, `y < 0`: 원가가 같은 금액 감소, `dividendKrw`에 미포함 | 음수 분배를 받은 돈으로 셈 |
+| `korea_withholding_estimate_not_in_path` | 분배 있음: 경로는 0%와 같고 `withholdingKrw`만 다름(분배일 환율) | 원천징수가 경로에 들어감 |
+| `korea_real_tax_nominal_krw_display_deflated` | `real`: `taxKrw`는 명목 원화, 표시 금액만 CPI 환산 | 실질 차익에 과세 |
+| `fail_korea_fx_null_with_fx_none` | `fxMode none`에서 구간 환율 null | `null_gap`을 놓침 |
+| `fail_invalid_options_*` (5) | `taxDeductionKrw`가 `null`·음수, 원천징수율 100, 알 수 없는 `taxMode`·`contributionPolicy` | `null`을 없음으로 읽음(`NaN` 공제가 250만원) |
+| `korea_fifo_vs_moving_average` | 로트 둘, FIFO 실현 2,538,062 vs 이동평균 1,692,042 | LIFO, FIFO를 경로에 반영 |
+| `korea_fifo_drip_lot` | 큰 매도가 첫 로트를 다 쓰고 분배 로트로 넘어감 | 분배 로트 누락 |
+| `korea_fifo_worthless_lot` | −100% 로트의 원가가 먼저 손실, 합계(실현+미실현)는 같음 | 지수 나눗셈, 로트 누락 |
+
+`expected`에는 `taxEstimate`(연도별 행, 합계, 미실현, `basisClipped`)와 사건의 `realizedGainKrw`·`taxKrw`가 들어간다. FIFO 열은 `m3-fifo`에서만 적는다(구현 전에는 필드가 없다). 항등식 필드(`invested`, `contributionUsd`, `contributionCash`)는 `fxMode none`·`real false`인 성공 벡터마다 적었고 부호 있는 세금으로 `finalValue = invested − totalCost − totalTax + Σ contributionUsd + contributionCash`가 성립함을 생성 때 확인했다.
+
+**구현 상태(이 브랜치).** `m3-bounds`(12)와 `m3-options`(5)는 통과한다. `m3-shortfall`, `m3-korea`, `m3-fifo`는 해당 규칙이 아직 `invalid_options`로 거절되므로 실패한다. 엔진을 맞춰 통과시키지 않았다. 엔진에 오류를 넣어 이 벡터가 잡는지 재는 변이 시험은 하지 않았다(검증 계획의 "변이 시험"은 M3 구현 뒤).
+
+**계획 목록 밖의 벡터.** `bounds_pinned_to_target_any_drift_breaches`는 계획의 후보 표에 없다. 계약의 경계 사례 "`minPct = target%`, `maxPct = target%`는 통과, 조금이라도 벗어나면 이탈"을 고정하려고 더했다. 목표에 정확히 붙은 경계는 전체 복원 직후의 비중이 반올림 오차 하나로 경계를 넘나들어 판정이 마지막 비트에 달려 있다(체결이 문턱 이하라 사건은 생기지 않는다). 그래서 이 벡터는 복원이 한 번뿐인 짧은 데이터로 두고 대칭성 불변식에는 쓰지 않았다(불변식 README).
 
 ## 불일치
 

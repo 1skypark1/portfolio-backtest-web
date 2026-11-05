@@ -1,0 +1,74 @@
+{
+  "id": "contribution_shortfall_water_fill",
+  "description": "부족분 우선 납입(수준 채우기): 목표에 못 미친 자산부터 같은 목표 대비 수준 μ까지 채운다. 보유 [60, 30, 10], 목표 [0.5, 0.3, 0.2], 납입 14이면 μ = 108, B 2.4와 C 11.6을 사서 [60, 32.4, 21.6]. 부족분에 비례해 나누거나(B 3.46, C 10.54) 목표 비중으로 사면([67, 34.2, 12.8]) 다른 값이 나온다.",
+  "tags": ["m3-shortfall"],
+  "derivation": [
+    "초기금 100을 A 50 / B 30 / C 20으로 사고(비용 0) 2023-02-01(2월 첫 거래일)에 A +20%, B 0%, C −50%이면 ①단계 뒤 보유 h = [60, 30, 10]. 같은 날 ③단계에서 월 납입 14를 shortfall로 넣는다. 비용 0이므로 N = 14.",
+    "μ는 Σ max(0, μ·t_a − h_a) = N을 만족하는 수준이다. 목표 대비 배율 h/t = [120, 100, 50]. 가장 낮은 C부터 올린다. C만 올려 14를 다 쓰면 0.2μ − 10 = 14 → μ = 120인데 이는 B의 배율 100을 넘으므로 성립하지 않는다(그 전에 B도 올라간다). C와 B를 같은 μ까지 올리면 (0.2+0.3)μ − (10+30) = 14 → μ = 54/0.5 = 108. 108 ≤ 120이므로 A는 사지 않는다.",
+    "buy_A = max(0, 0.5·108 − 60) = 0, buy_B = 0.3·108 − 30 = 2.4, buy_C = 0.2·108 − 10 = 11.6. 합 14. 보유는 [60, 32.4, 21.6], V = 114.",
+    "(비교) 사후 평가액 H+N = 114의 목표 비중 금액에서 보유를 뺀 부족분은 [57−60, 34.2−30, 22.8−10] = [−3, 4.2, 12.8]이고 양수만 취해 비례하면 B 14·4.2/17 ≈ 3.4588, C 14·12.8/17 ≈ 10.5412다. 같은 납입을 목표 비중으로 사면 [7, 4.2, 2.8]이라 보유가 [67, 34.2, 12.8]이 된다. 둘 다 위의 [60, 32.4, 21.6]과 다르다.",
+    "장부: 투입 invested = 100 + 14 = 114. 자산 손익: A 50·0.2 = 10, B 0, C 20·(−0.5) = −10. finalValue = 114 − 0 − 0 + 0 + 0 = 114. 비중 [60, 32.4, 21.6]/114."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-31", "2023-02-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.2],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-31", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-31"
+      },
+      "B": {
+        "returns": [null, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-31", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-01-31"
+      },
+      "C": {
+        "returns": [null, -0.5],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-31", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:C", "sourceLabel": "C"}],
+        "actualFrom": "2023-01-31"
+      }
+    },
+    "riskFree": {"returns": [null, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {
+    "id": "p",
+    "name": "p",
+    "weights": {"A": 50, "B": 30, "C": 20}
+  },
+  "options": {
+    "start": "2023-01-31",
+    "end": "2023-02-01",
+    "dataMode": "extended",
+    "initialUsd": 100,
+    "monthlyContributionUsd": 14,
+    "rebalance": {"kind": "none"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall"
+  },
+  "expected": {
+    "status": "ok",
+    "warnings": [],
+    "tradeCount": 0,
+    "totalCost": 0.0,
+    "totalTax": 0.0,
+    "invested": 114.0,
+    "finalValue": 114.0,
+    "contributionUsd": {"A": 10.0, "B": 0.0, "C": -10.0},
+    "contributionCash": 0.0,
+    "value": [100.0, 114.0],
+    "weights": [0.5, 0.3, 0.2, 0.5263157894736842, 0.28421052631578947, 0.18947368421052632],
+    "rebalances": []
+  }
+}

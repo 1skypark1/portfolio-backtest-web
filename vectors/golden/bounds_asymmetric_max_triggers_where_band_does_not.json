@@ -1,0 +1,87 @@
+{
+  "id": "bounds_asymmetric_max_triggers_where_band_does_not",
+  "description": "종목별 상한 maxPct가 밴드보다 먼저 이탈을 판정한다. A 60/B 40, band 10(구간 50~70), A.maxPct 65. A가 3거래일 +10%이면 비중 0.6663이 상한 0.65를 넘어 판정하고 다음 날 실행한다(경계 없이는 이탈 0.0663 < 0.10이라 사건이 없다). 복원은 경계 값이 아니라 목표 비중이다.",
+  "tags": ["m3-bounds", "rebalance-band"],
+  "derivation": [
+    "규칙: 자산 a의 위쪽 이탈은 bounds[a].maxPct가 있으면 w_a > maxPct/100, 없으면 w_a − 목표 > bandPct/100이다(CONTRACT 밴드). 아래쪽도 minPct가 있으면 w_a < minPct/100, 없으면 목표 − w_a > bandPct/100이다. A는 상한 65%(maxPct)만 있어 아래쪽은 band(0.10), B는 경계가 없어 양쪽 모두 band다. 비용·세금 0, 초기금 1000, A 60 / B 40.",
+    "02-01 시작일 매수: A 600, B 400.",
+    "02-02: A +10% → A 660, B 400, V = 1060, w_A = 660/1060 = ≈0.6226415094. 상한 0.65 이하이고 아래쪽 band(0.6 − w = −0.02)도 아니다. B는 w_B = ≈0.3773584906, 목표 0.4 − w_B = ≈0.02264150943 < 0.10. 판정 없음.",
+    "02-03: A +10% → A 726, V = 1126, w_A = ≈0.6447602131 ≤ 0.65. 판정 없음.",
+    "02-06: A +10% → A 798.6, V = 1198.6, w_A = ≈0.6662773235 > 0.65 → A 이탈. (경계가 없다면 w_A − 0.6 = ≈0.06627732354 < 0.10이라 이탈이 아니다.) B: 목표 − w_B = ≈0.06627732354 < 0.10. 02-06 종가에서 판정하고 이날은 실행하지 않는다.",
+    "02-07: A +10% → A 878.46, B 400, V = 1278.46. 실행일 비중 ≈0.6871235705으로 full 복원, 목표 비중(경계 값 65%가 아니다)으로: A = 0.6·V = 767.076, B = 0.4·V = 511.384. 체결 A −111.384, B 111.384, 회전액 222.768. 비용·세금 0이므로 postValue = preValue = V. 사건은 이 하나이고 tradeCount = 1.",
+    "finalValue = 1278.46. 돈 항등식: A의 손익 = 600·0.1 + 660·0.1 + 726·0.1 + 798.6·0.1 = 278.46, B의 손익 0, 1000 − 0 − 0 + 278.46 + 0 = 1278.46."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-02-01", "2023-02-02", "2023-02-03", "2023-02-06", "2023-02-07"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.1, 0.1, 0.1, 0.1],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-02-07", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-02-01"
+      },
+      "B": {
+        "returns": [null, 0, 0, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-02-07", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-02-01"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-02"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {
+    "id": "p",
+    "name": "p",
+    "weights": {"A": 60, "B": 40},
+    "bounds": {
+      "A": {"maxPct": 65}
+    }
+  },
+  "options": {
+    "start": "2023-02-01",
+    "end": "2023-02-07",
+    "dataMode": "extended",
+    "initialUsd": 1000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "band", "bandPct": 10, "policy": "full"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+  },
+  "expected": {
+    "status": "ok",
+    "warnings": [],
+    "tradeCount": 1,
+    "totalCost": 0.0,
+    "totalTax": 0.0,
+    "invested": 1000.0,
+    "finalValue": 1278.46,
+    "contributionUsd": {"A": 278.46, "B": 0.0},
+    "contributionCash": 0.0,
+    "value": [1000.0, 1060.0, 1126.0, 1198.6, 1278.46],
+    "weights": [0.6, 0.4, 0.6226415094339622, 0.37735849056603776, 0.6447602131438721, 0.3552397868561279, 0.6662773235441348, 0.3337226764558652, 0.6, 0.4],
+    "rebalances": [
+      {
+        "date": "2023-02-07",
+        "dateIndex": 4,
+        "preWeights": [0.687123570545813, 0.3128764294541871],
+        "postWeights": [0.6, 0.4],
+        "trades": [-111.384, 111.384],
+        "turnover": 222.768,
+        "cost": 0.0,
+        "tax": 0.0,
+        "preValue": 1278.46,
+        "postValue": 1278.46,
+        "trigger": "band",
+        "decisionDate": "2023-02-06"
+      }
+    ]
+  }
+}

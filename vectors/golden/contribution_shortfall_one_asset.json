@@ -1,0 +1,72 @@
+{
+  "id": "contribution_shortfall_one_asset",
+  "description": "납입이 작아 가장 부족한 자산 하나만 산다. 같은 보유 [60, 30, 10]에서 납입 6이면 μ = 80이고 C만 6을 산다(수준을 전 자산에 적용하면 틀린다).",
+  "tags": ["m3-shortfall"],
+  "derivation": [
+    "보유 h = [60, 30, 10], 목표 [0.5, 0.3, 0.2], 납입 6(비용 0, N = 6). 배율 h/t = [120, 100, 50].",
+    "C만 채우면 0.2μ − 10 = 6 → μ = 80. 80 ≤ 100이므로 B(배율 100)와 A(120)는 사지 않는다.",
+    "buy = [0, 0, 6]. 보유 [60, 30, 16], V = 106. invested = 106, 손익 A +10, C −10 → finalValue = 106."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-31", "2023-02-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.2],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-31", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-31"
+      },
+      "B": {
+        "returns": [null, 0.0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-31", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-01-31"
+      },
+      "C": {
+        "returns": [null, -0.5],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-31", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:C", "sourceLabel": "C"}],
+        "actualFrom": "2023-01-31"
+      }
+    },
+    "riskFree": {"returns": [null, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {
+    "id": "p",
+    "name": "p",
+    "weights": {"A": 50, "B": 30, "C": 20}
+  },
+  "options": {
+    "start": "2023-01-31",
+    "end": "2023-02-01",
+    "dataMode": "extended",
+    "initialUsd": 100,
+    "monthlyContributionUsd": 6,
+    "rebalance": {"kind": "none"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall"
+  },
+  "expected": {
+    "status": "ok",
+    "warnings": [],
+    "tradeCount": 0,
+    "totalCost": 0.0,
+    "totalTax": 0.0,
+    "invested": 106.0,
+    "finalValue": 106.0,
+    "contributionUsd": {"A": 10.0, "B": 0.0, "C": -10.0},
+    "contributionCash": 0.0,
+    "value": [100.0, 106.0],
+    "weights": [0.5, 0.3, 0.2, 0.5660377358490566, 0.2830188679245283, 0.1509433962264151],
+    "rebalances": []
+  }
+}

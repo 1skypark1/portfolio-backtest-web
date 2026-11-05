@@ -1,0 +1,91 @@
+{
+  "id": "bounds_partial_breached_only",
+  "description": "partial에서 bounds로 이탈한 자산만 목표 비중으로 복원하고(경계 값이 아니다) 나머지는 실행일 평가액 비례로 나눈다. A 50/B 30/C 20, band 20(밴드로는 이탈 없음), A.maxPct 55.",
+  "tags": ["m3-bounds", "rebalance-band"],
+  "derivation": [
+    "band 20이라 band만으로는 어느 자산도 이탈하지 않는다(|w − 목표| ≤ 0.20). A만 maxPct = 55라 w_A > 0.55이면 이탈이다. partial: 이탈 자산(A)만 목표 비중으로 맞추고, 나머지 차액을 비이탈 자산(B, C)에 실행일 평가액 비례로 나눈다. 비용·세금 0, 초기금 1000, A 500 / B 300 / C 200.",
+    "02-02: A +50% → 750, B 300, C −10% → 180. V = 1230. w_A = 750/1230 = ≈0.6097560976 > 0.55 → A 이탈. B(≈0.243902439)와 C(≈0.1463414634)는 목표와 0.06 안팎 차이라 band 0.20 안이다. 이탈 집합 {A}를 02-02에 정한다.",
+    "02-03: B +10% → 330. A 750, B 330, C 180, V = 1260. 실행일 비중 A ≈0.5952380952, B ≈0.2619047619, C ≈0.1428571429. A = 0.5·V = 630(A의 상한 55%가 아니라 목표). 나머지 630를 B:C = 330:180 비례로: B = 630·330/510 = ≈407.6470588, C = 630·180/510 = ≈222.3529412. (목표 비율 30:20로 나누면 B 378, C 252가 된다.) 체결 A −120, B ≈77.64705882, C ≈42.35294118.",
+    "02-06: 수익률 0. 사후 비중 A 0.5, B ≈0.3235294118, C ≈0.1764705882: A는 상한 안, B·C는 목표와 0.025 이내라 다음 판정이 없다. 사건 하나, finalValue = 1260.",
+    "돈 항등식: A의 손익 500·0.5 = 250, B의 손익 300·0 + 300·0.1 = 30, C의 손익 200·(−0.1) = −20 → 1000 + 260 = 1260."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-02-01", "2023-02-02", "2023-02-03", "2023-02-06"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.5, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-02-06", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-02-01"
+      },
+      "B": {
+        "returns": [null, 0, 0.1, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-02-06", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-02-01"
+      },
+      "C": {
+        "returns": [null, -0.1, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-02-06", "level": "ACTUAL_ETF", "sourceId": "golden:C", "sourceLabel": "C"}],
+        "actualFrom": "2023-02-01"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-02"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {
+    "id": "p",
+    "name": "p",
+    "weights": {"A": 50, "B": 30, "C": 20},
+    "bounds": {
+      "A": {"maxPct": 55}
+    }
+  },
+  "options": {
+    "start": "2023-02-01",
+    "end": "2023-02-06",
+    "dataMode": "extended",
+    "initialUsd": 1000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "band", "bandPct": 20, "policy": "partial"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+  },
+  "expected": {
+    "status": "ok",
+    "warnings": [],
+    "tradeCount": 1,
+    "totalCost": 0.0,
+    "totalTax": 0.0,
+    "invested": 1000.0,
+    "finalValue": 1260.0,
+    "contributionUsd": {"A": 250.0, "B": 30.0, "C": -20.0},
+    "contributionCash": 0.0,
+    "value": [1000.0, 1230.0, 1260.0, 1260.0],
+    "weights": [0.5, 0.3, 0.2, 0.6097560975609756, 0.24390243902439024, 0.14634146341463414, 0.5, 0.3235294117647059, 0.17647058823529413, 0.5, 0.3235294117647059, 0.17647058823529413],
+    "rebalances": [
+      {
+        "date": "2023-02-03",
+        "dateIndex": 2,
+        "preWeights": [0.5952380952380952, 0.2619047619047619, 0.14285714285714285],
+        "postWeights": [0.5, 0.3235294117647059, 0.17647058823529413],
+        "trades": [-120.0, 77.6470588235294, 42.35294117647059],
+        "turnover": 240.0,
+        "cost": 0.0,
+        "tax": 0.0,
+        "preValue": 1260.0,
+        "postValue": 1260.0,
+        "trigger": "band",
+        "decisionDate": "2023-02-02"
+      }
+    ]
+  }
+}
