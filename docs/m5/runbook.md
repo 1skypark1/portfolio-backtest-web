@@ -1,6 +1,6 @@
 # M5 실행 런북
 
-M5는 소유자가 직접 실행하는 마일스톤이다([ROADMAP](../ROADMAP.md) M5). 이 문서는 순서대로 따라 하는 체크리스트이고, 에이전트는 이 중 어느 것도 실행하지 않는다([AGENTS.md](../../AGENTS.md) "권한"). 도구는 `tools/m5-probe/`에 있다.
+M5는 소유자가 직접 실행하는 마일스톤이다([ROADMAP](../ROADMAP.md) M5). 이 문서는 순서대로 따라 하는 체크리스트이고, 에이전트는 이 중 어느 것도 실행하지 않는다([AGENTS.md](../../AGENTS.md) "권한"). 도구는 `tools/m5-probe/`에 있다. 3-2부터 명령만 따라가려면 [소유자 작업 순서](owner-steps.md)를 쓴다.
 
 ## 먼저 읽을 것
 
@@ -67,13 +67,13 @@ M5는 소유자가 직접 실행하는 마일스톤이다([ROADMAP](../ROADMAP.m
   ```bash
   cd <저장소 위치>
   git fetch origin
-  git worktree add ../pbl-m5-kit origin/claude/m5-kit
+  git worktree add ../pbl-m5-kit origin/main
   cd ../pbl-m5-kit/tools/m5-probe
   npm ci
   npm test
   ```
 
-  `claude/m5-kit`이 `main`에 병합된 뒤에는 워크트리 없이 `main`을 최신으로 받은 체크아웃의 `tools/m5-probe`에서 바로 실행해도 된다(`git worktree add` 줄을 빼고 `cd <저장소 위치>/tools/m5-probe`부터). 워크트리의 `out/`과 `toss-read/config.local.json`은 워크트리 안에 남는다. **`results.md`는 워크트리 안이 아니라 원본 체크아웃의 `docs/m5/results.md`(또는 별도 `claude/*` 브랜치)에 쓴다.** 워크트리를 치울 때 안에 둔 기록이 사라지지 않게 하기 위해서다.
+  **`claude/m5-kit` 브랜치는 쓰지 않는다.** 첫 커밋에 멈춰 있어 `--reveal`과 강화된 프로브 가드가 없다. 이미 그 브랜치로 만든 워크트리는 그 안에서 `git fetch origin`과 `git checkout --detach origin/main`을 한 뒤 `npm ci`와 `npm test`를 다시 돌린다. 워크트리의 `out/`과 `toss-read/config.local.json`은 워크트리 안에 남는다. **`results.md`는 워크트리 안이 아니라 원본 체크아웃의 `docs/m5/results.md`(또는 별도 `claude/*` 브랜치)에 쓴다.** 워크트리를 치울 때 안에 둔 기록이 사라지지 않게 하기 위해서다.
 
   `tools/m5-probe`의 테스트는 루트 `npm run check`에 들어가지 않는다. 이 폴더에서 `npm test`로 따로 돌린다.
 
@@ -83,7 +83,7 @@ M5는 소유자가 직접 실행하는 마일스톤이다([ROADMAP](../ROADMAP.m
   setopt HIST_IGNORE_SPACE
   ```
 
-- **성공 기준:** `npm test`가 실패 0, 건너뜀 0으로 끝난다(작성 시점 42건 통과).
+- **성공 기준:** `npm test`가 실패 0, 건너뜀 0으로 끝난다(2026-11-05 기준 43건 통과).
 - **정지 조건:** Node 20 미만, `npm ci` 실패, 테스트 실패. 실패를 고치려고 도구를 직접 고치지 않는다. 출력(비밀 없음)만 에이전트에게 전해 수정을 맡긴다.
 - **기록할 것:** Node 버전, 통과한 테스트 수.
 
@@ -343,6 +343,7 @@ npm run -s toss-read -- run-all --dry-run
   터미널 B에서 Serve를 연다. Tailscale CLI 문서(`research.md` 2.2)에 따르면 `tailscale serve --bg <포트>`가 로컬 서비스를 프록시하고, 프록시 대상은 `http://127.0.0.1`만 지원하며, `--bg`는 재부팅이나 `tailscale down/up` 뒤에도 유지된다. `serve`는 tailnet 안에서만 공유하고 인터넷 공개는 `funnel`이다. CLI 버전에 따라 형식이 다를 수 있으므로 `tailscale serve --help`와 다르면 help를 따르고 차이를 `results.md`에 적는다. 조건은 세 가지다: 대상이 `127.0.0.1`의 HTTP 포트(8787), 백그라운드 유지, tailnet 전용 HTTPS(기본 443). 이 단계에서 Serve가 인증서를 받으므로(5단계 이름 확인이 끝났는지 다시 본다) 장비 이름이 CT 로그에 올라간다.
 
   ```bash
+  export DEVICE_CHECK_ORIGIN="https://<장비이름>.<tailnet이름>.ts.net"
   tailscale serve --bg 8787
   tailscale serve status
   ```
