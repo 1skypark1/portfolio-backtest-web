@@ -436,7 +436,7 @@ mod tests {
     fn position_ack_clears_the_block() {
         let rec = |codes: Vec<Code>| {
             Event::Reconcile(ReconcileEvent {
-                snapshot_hash: None,
+                snapshot_hash: "aa".repeat(32),
                 ok: codes.is_empty(),
                 codes,
                 positions: vec![],

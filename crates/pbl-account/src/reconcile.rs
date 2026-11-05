@@ -277,10 +277,17 @@ pub struct Baseline {
     pub order_fills: BTreeMap<String, u64>,
 }
 
+/// Net fill change of one symbol and the orders it comes from.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Fills {
+    pub net: i64,
+    pub orders: Vec<String>,
+}
+
 /// Net fill change per symbol since the baseline, signed by side. An order not in the baseline counts in full only if
 /// it was created after the baseline; an older one had its fills in the baseline holdings already.
-pub fn fill_deltas(baseline: &Baseline, broker: &[BrokerOrder]) -> BTreeMap<String, i64> {
-    let mut out: BTreeMap<String, i64> = BTreeMap::new();
+pub fn fill_deltas(baseline: &Baseline, broker: &[BrokerOrder]) -> BTreeMap<String, Fills> {
+    let mut out: BTreeMap<String, Fills> = BTreeMap::new();
     for b in broker {
         let before = match baseline.order_fills.get(&b.order_id) {
             Some(f) => *f,
@@ -289,8 +296,9 @@ pub fn fill_deltas(baseline: &Baseline, broker: &[BrokerOrder]) -> BTreeMap<Stri
         };
         let moved = to_i64(b.filled_qty) - to_i64(before);
         if moved != 0 {
-            *out.entry(b.symbol.clone()).or_default() +=
-                if b.side == Side::Buy { moved } else { -moved };
+            let e = out.entry(b.symbol.clone()).or_default();
+            e.net += if b.side == Side::Buy { moved } else { -moved };
+            e.orders.push(b.order_id.clone());
         }
     }
     out
@@ -301,7 +309,7 @@ pub fn fill_deltas(baseline: &Baseline, broker: &[BrokerOrder]) -> BTreeMap<Stri
 pub fn explain_positions(
     baseline: &Baseline,
     now: &BTreeMap<String, u64>,
-    fills: &BTreeMap<String, i64>,
+    fills: &BTreeMap<String, Fills>,
 ) -> Vec<PositionRow> {
     let symbols: BTreeSet<&String> = baseline
         .holdings
@@ -314,11 +322,14 @@ pub fn explain_positions(
         .filter_map(|s| {
             let delta =
                 *now.get(s).unwrap_or(&0) as i64 - *baseline.holdings.get(s).unwrap_or(&0) as i64;
-            let explained = *fills.get(s).unwrap_or(&0);
+            let explained = fills.get(s).map_or(0, |f| f.net);
+            let mut explained_by = fills.get(s).map_or_else(Vec::new, |f| f.orders.clone());
+            explained_by.sort();
             (delta != 0 || explained != 0).then(|| PositionRow {
                 symbol: s.clone(),
                 delta_qty: delta,
                 explained_qty: explained,
+                explained_by,
             })
         })
         .collect()
@@ -367,7 +378,7 @@ pub struct ReconcileInput<'a> {
     pub baseline: Option<&'a Baseline>,
     pub holdings_now: &'a BTreeMap<String, u64>,
     pub usd_cash_now: Decimal,
-    pub snapshot_hash: Option<String>,
+    pub snapshot_hash: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -451,7 +462,7 @@ pub fn first_reconcile(
     creation_date: TradingDate,
     broker: &[BrokerOrder],
     already_external: &BTreeSet<String>,
-    snapshot_hash: Option<String>,
+    snapshot_hash: String,
 ) -> Option<FirstReconcile> {
     let mut targets: Vec<&BrokerOrder> = broker
         .iter()
@@ -883,7 +894,7 @@ mod tests {
             ),
         ];
         let fills = fill_deltas(&b, &broker);
-        assert_eq!(fills["AAA"], 1);
+        assert_eq!(fills["AAA"].net, 1);
         let now: BTreeMap<String, u64> = [("AAA".to_string(), 11u64)].into();
         let rows = explain_positions(&b, &now, &fills);
         assert_eq!(
@@ -891,7 +902,8 @@ mod tests {
             vec![PositionRow {
                 symbol: "AAA".into(),
                 delta_qty: 1,
-                explained_qty: 1
+                explained_qty: 1,
+                explained_by: vec!["N1".to_string(), "O1".to_string()],
             }]
         );
         // A split-like change nothing explains:
@@ -931,12 +943,12 @@ mod tests {
                 baseline: Some(&b),
                 holdings_now: holdings,
                 usd_cash_now: Decimal::parse("90").unwrap(),
-                snapshot_hash: None,
+                snapshot_hash: "aa".repeat(32),
             })
         };
         let ok = mk(&holdings, &[]);
         assert!(ok.event.ok && ok.event.codes.is_empty());
-        assert_eq!(ok.event.cash_delta_usd.to_string(), "-10.00"); // R6: recorded, never a failure
+        assert_eq!(ok.event.cash_delta_usd.to_string(), "-10"); // R6: recorded, never a failure
         let moved: BTreeMap<String, u64> = [("AAA".to_string(), 12u64)].into();
         assert_eq!(mk(&moved, &[]).event.codes, vec![Code::PositionUnexplained]);
         let l = [lo(
@@ -958,7 +970,7 @@ mod tests {
             baseline: None,
             holdings_now: &moved,
             usd_cash_now: Decimal::ZERO,
-            snapshot_hash: None,
+            snapshot_hash: "aa".repeat(32),
         });
         assert!(first.event.ok);
     }
@@ -995,7 +1007,7 @@ mod tests {
                 "1999-12-30T15:00:00.000Z",
             ),
         ];
-        let fr = first_reconcile(creation, &broker, &BTreeSet::new(), None).unwrap();
+        let fr = first_reconcile(creation, &broker, &BTreeSet::new(), "aa".repeat(32)).unwrap();
         assert_eq!(fr.targets, vec!["NEW1".to_string(), "OPEN1".to_string()]);
         let kinds: Vec<&str> = fr.events.iter().map(|e| e.kind()).collect();
         assert_eq!(
@@ -1014,7 +1026,13 @@ mod tests {
         };
         assert!(!r.ok);
         // After a crash mid-way the EXTERNAL_ORDER already written is not written again.
-        let again = first_reconcile(creation, &broker, &["NEW1".to_string()].into(), None).unwrap();
+        let again = first_reconcile(
+            creation,
+            &broker,
+            &["NEW1".to_string()].into(),
+            "aa".repeat(32),
+        )
+        .unwrap();
         assert_eq!(
             again
                 .events
@@ -1024,7 +1042,9 @@ mod tests {
             1
         );
         // Nothing to worry about: no events.
-        assert!(first_reconcile(creation, &broker[2..], &BTreeSet::new(), None).is_none());
+        assert!(
+            first_reconcile(creation, &broker[2..], &BTreeSet::new(), "aa".repeat(32)).is_none()
+        );
     }
 
     #[test]

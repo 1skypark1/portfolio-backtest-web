@@ -39,6 +39,7 @@ pub struct Holding {
     pub symbol: String,
     pub qty: u64,
     pub sellable_qty: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avg_price_usd: Option<Decimal>,
 }
 
@@ -65,6 +66,7 @@ pub struct OpenOrder {
     pub side: Side,
     pub qty: u64,
     pub filled_qty: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit_price_usd: Option<Decimal>,
     pub ordered_at: Millis,
 }
@@ -75,6 +77,7 @@ pub struct Quote {
     pub symbol: String,
     pub price_usd: Decimal,
     /// Null when the broker gives no quote time (A13); P2 refuses a null.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote_at: Option<Millis>,
 }
 
@@ -98,6 +101,9 @@ pub struct Snapshot {
     pub quotes: Vec<Quote>,
     pub prev_close: Vec<PrevClose>,
     pub fx_usd_krw: Decimal,
+    /// The broker's US commission rate as a fraction (`0.00015`, assumption A15); the fee estimate comes from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commission_rate: Option<Decimal>,
     /// When each part (holdings, cash, orders, quotes, ...) was read.
     pub parts: BTreeMap<String, Millis>,
 }
@@ -111,13 +117,28 @@ struct HoldingsDigest<'a> {
 }
 
 impl Snapshot {
+    /// `snapshotHash`. The arrays are sorted first (section 8.3) so the order the broker answered in does not matter.
     pub fn hash(&self) -> Result<Hash, CanonError> {
-        canon::hash_domain(canon::DOMAIN_SNAPSHOT, self)
+        let mut sorted = self.clone();
+        sorted.holdings.sort_by(|a, b| a.symbol.cmp(&b.symbol));
+        sorted.quotes.sort_by(|a, b| a.symbol.cmp(&b.symbol));
+        sorted.prev_close.sort_by(|a, b| a.symbol.cmp(&b.symbol));
+        sorted
+            .open_orders
+            .sort_by(|a, b| a.order_id.cmp(&b.order_id));
+        canon::hash_domain(canon::DOMAIN_SNAPSHOT, &sorted)
+    }
+
+    /// `feeRatePpm = ceil(commissionRate × 10⁶)`. With six fractional digits the rate in micro-units is already the
+    /// answer. `None` when the rate is missing, negative or above 1 (P8: the plan is blocked).
+    pub fn fee_rate_ppm(&self) -> Option<u32> {
+        let r = self.commission_rate?.micros();
+        (0..=1_000_000).contains(&r).then_some(r as u32)
     }
 
     /// Symbols and quantities, nothing else, so a price move does not change it (A5 compares it before sending).
     pub fn holdings_hash(&self) -> Result<Hash, CanonError> {
-        let digest: Vec<HoldingsDigest<'_>> = self
+        let mut digest: Vec<HoldingsDigest<'_>> = self
             .holdings
             .iter()
             .filter(|h| h.qty > 0)
@@ -126,6 +147,7 @@ impl Snapshot {
                 qty: h.qty,
             })
             .collect();
+        digest.sort_by(|a, b| a.symbol.cmp(b.symbol));
         canon::hash_domain(canon::DOMAIN_SNAPSHOT, &digest)
     }
 
@@ -161,7 +183,12 @@ impl Snapshot {
 
     /// Structural checks that hold for any snapshot the gateway assembles.
     pub fn is_well_formed(&self) -> bool {
-        self.holdings.windows(2).all(|w| w[0].symbol < w[1].symbol)
+        self.holdings
+            .iter()
+            .map(|h| &h.symbol)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            == self.holdings.len()
             && self.holdings.iter().all(|h| h.sellable_qty <= h.qty)
             && self.quotes.iter().all(|q| q.price_usd.is_positive())
             && self.prev_close.iter().all(|q| q.close_usd.is_positive())
@@ -226,6 +253,7 @@ pub(crate) mod fixtures {
                 })
                 .collect(),
             fx_usd_krw: d("1380.5"),
+            commission_rate: Some(d("0.00015")),
             parts,
         }
     }
@@ -246,6 +274,28 @@ mod tests {
         assert_ne!(a.hash().unwrap(), b.hash().unwrap());
         b.holdings[1].qty = 6;
         assert_ne!(a.holdings_hash().unwrap(), b.holdings_hash().unwrap());
+    }
+
+    #[test]
+    fn snapshot_hash_ignores_array_order() {
+        let a = snapshot(&[("AAA", 10, "10.00"), ("BBB", 5, "20.00")], "100");
+        let mut b = a.clone();
+        b.holdings.reverse();
+        b.quotes.reverse();
+        b.prev_close.reverse();
+        assert_eq!(a.hash().unwrap(), b.hash().unwrap());
+    }
+
+    #[test]
+    fn fee_rate_is_the_rate_in_ppm() {
+        let mut a = snapshot(&[("AAA", 1, "1.00")], "0");
+        assert_eq!(a.fee_rate_ppm(), Some(150));
+        a.commission_rate = None;
+        assert_eq!(a.fee_rate_ppm(), None);
+        a.commission_rate = Some(d("-0.1"));
+        assert_eq!(a.fee_rate_ppm(), None);
+        a.commission_rate = Some(d("1.5"));
+        assert_eq!(a.fee_rate_ppm(), None);
     }
 
     #[test]

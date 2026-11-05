@@ -34,6 +34,8 @@ pub struct PositionRow {
     pub delta_qty: i64,
     /// Net fill quantity of every order seen in between (signed by side).
     pub explained_qty: i64,
+    /// The orders whose fills make up `explainedQty` (section 8.3), ascending.
+    pub explained_by: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,7 +70,7 @@ pub struct SnapshotEvent {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ReconcileEvent {
-    pub snapshot_hash: Option<String>,
+    pub snapshot_hash: String,
     pub ok: bool,
     pub codes: Vec<Code>,
     pub positions: Vec<PositionRow>,
@@ -79,8 +81,10 @@ pub struct ReconcileEvent {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CheckEvent {
     pub codes: Vec<Code>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan_hash: Option<String>,
     /// The forced test plan of the shadow run (section 8.11): a full restore computed even without a breach.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forced_plan_hash: Option<String>,
 }
 
@@ -95,6 +99,7 @@ pub struct PlanProposed {
 pub struct PlanStateEvent {
     pub plan_id: String,
     pub state: PlanState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<Code>,
 }
 
@@ -108,7 +113,11 @@ pub struct OrderObserved {
     pub qty: u64,
     pub filled_qty: u64,
     pub state: OrderState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avg_fill_price_usd: Option<Decimal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leg_no: Option<u32>,
 }
 
@@ -118,7 +127,14 @@ pub struct FillObserved {
     pub order_id: String,
     pub filled_qty: u64,
     pub avg_price_usd: Decimal,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fee_usd: Option<Decimal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settlement_date: Option<TradingDate>,
+    pub observed_at: Millis,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diff_vs_ref_bp: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diff_vs_close_bp: Option<i64>,
 }
 
@@ -148,6 +164,7 @@ pub struct Halt {
     pub codes: Vec<Code>,
     pub by: HaltBy,
     /// Orders that each need a per-order `ORDER_ACK` before a resume (L8, `RECONCILE_MISMATCH`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order_ids: Option<Vec<String>>,
 }
 
@@ -161,6 +178,7 @@ pub struct Resume {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PositionAck {
     /// The observation the owner accepted as the new baseline, so the ledger alone shows which one it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snapshot_hash: Option<String>,
 }
 
@@ -358,13 +376,14 @@ mod tests {
                 halt_seq: 7,
             }),
             Event::Reconcile(ReconcileEvent {
-                snapshot_hash: None,
+                snapshot_hash: "aa".repeat(32),
                 ok: false,
                 codes: vec![Code::PositionUnexplained],
                 positions: vec![PositionRow {
                     symbol: "AAA".into(),
                     delta_qty: 3,
                     explained_qty: 1,
+                    explained_by: vec!["O1".to_string()],
                 }],
                 cash_delta_usd: Decimal::parse("-1.5").unwrap(),
             }),
@@ -411,6 +430,7 @@ mod tests {
                 qty: 5,
                 filled_qty: 2,
                 state: OrderState::Partial,
+                avg_fill_price_usd: Decimal::parse("10.05").ok(),
                 plan_id: Some("P".into()),
                 leg_no: Some(1),
             }),
@@ -418,6 +438,9 @@ mod tests {
                 order_id: "O1".into(),
                 filled_qty: 2,
                 avg_price_usd: Decimal::parse("10.05").unwrap(),
+                fee_usd: Decimal::parse("0.01").ok(),
+                settlement_date: TradingDate::parse("2000-01-05"),
+                observed_at: Millis(7),
                 diff_vs_ref_bp: Some(-5),
                 diff_vs_close_bp: None,
             }),
@@ -467,7 +490,7 @@ mod tests {
         let (_, _, bytes) = e.to_parts().unwrap();
         assert_eq!(
             String::from_utf8(bytes).unwrap(),
-            r#"{"by":"owner-mac","codes":["UNKNOWN_ORDER"],"orderIds":null}"#
+            r#"{"by":"owner-mac","codes":["UNKNOWN_ORDER"]}"#
         );
     }
 

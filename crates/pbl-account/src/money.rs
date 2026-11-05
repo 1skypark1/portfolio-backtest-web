@@ -100,18 +100,42 @@ impl Decimal {
     }
 }
 
-/// `"12.50"`: at least two fractional digits, more only when the value needs them. `-0` never appears.
+/// Canonical form (section 8.3): no exponent or `+`, no trailing zero after the point, no point for a whole number, `"0"`
+/// for zero, `-` only on negatives. This is the form that is hashed and written to the ledger.
 impl fmt::Display for Decimal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let neg = self.0 < 0;
         let abs = self.0.unsigned_abs();
         let int = abs / SCALE as u128;
         let frac = abs % SCALE as u128;
+        let sign = if neg { "-" } else { "" };
+        if frac == 0 {
+            return write!(f, "{sign}{int}");
+        }
+        let mut fs = format!("{frac:06}");
+        while fs.ends_with('0') {
+            fs.pop();
+        }
+        write!(f, "{sign}{int}.{fs}")
+    }
+}
+
+impl Decimal {
+    /// `"12.50"`: at least two fractional digits, for screens and API responses (never for hashing).
+    pub fn to_string_min2(self) -> String {
+        let neg = self.0 < 0;
+        let abs = self.0.unsigned_abs();
+        let (int, frac) = (abs / SCALE as u128, abs % SCALE as u128);
         let mut fs = format!("{frac:06}");
         while fs.len() > 2 && fs.ends_with('0') {
             fs.pop();
         }
-        write!(f, "{}{int}.{fs}", if neg { "-" } else { "" })
+        format!("{}{int}.{fs}", if neg { "-" } else { "" })
+    }
+
+    /// Rounds up to a whole cent (`shortUsd`, section 8.5 P9).
+    pub fn ceil_cent(self) -> Result<Decimal, DecimalError> {
+        Decimal::from_micros(div_ceil(self.0, 10_000) * 10_000)
     }
 }
 
@@ -153,14 +177,30 @@ mod tests {
     #[test]
     fn parses_and_prints() {
         assert_eq!(Decimal::parse("10").unwrap().micros(), 10_000_000);
-        assert_eq!(Decimal::parse("0.01").unwrap().to_string(), "0.01");
-        assert_eq!(Decimal::parse("12.5").unwrap().to_string(), "12.50");
+        for (input, canonical) in [
+            ("0.01", "0.01"),
+            ("12.5", "12.5"),
+            ("12.50", "12.5"),
+            ("10.00", "10"),
+            ("12.123456", "12.123456"),
+            ("-3.1", "-3.1"),
+            ("-3.10", "-3.1"),
+            ("-0", "0"),
+            ("0.000001", "0.000001"),
+        ] {
+            assert_eq!(
+                Decimal::parse(input).unwrap().to_string(),
+                canonical,
+                "{input}"
+            );
+        }
+        assert_eq!(Decimal::ZERO.to_string(), "0");
+        assert_eq!(Decimal::parse("12.5").unwrap().to_string_min2(), "12.50");
+        assert_eq!(Decimal::parse("-3").unwrap().to_string_min2(), "-3.00");
         assert_eq!(
-            Decimal::parse("12.123456").unwrap().to_string(),
-            "12.123456"
+            Decimal::parse("1.234567").unwrap().to_string_min2(),
+            "1.234567"
         );
-        assert_eq!(Decimal::parse("-3.1").unwrap().to_string(), "-3.10");
-        assert_eq!(Decimal::parse("-0").unwrap().to_string(), "0.00");
     }
 
     #[test]
@@ -181,6 +221,27 @@ mod tests {
     }
 
     #[test]
+    fn ceil_cent_rounds_up() {
+        assert_eq!(
+            Decimal::parse("172.740905")
+                .unwrap()
+                .ceil_cent()
+                .unwrap()
+                .to_string(),
+            "172.75"
+        );
+        assert_eq!(
+            Decimal::parse("172.74")
+                .unwrap()
+                .ceil_cent()
+                .unwrap()
+                .to_string(),
+            "172.74"
+        );
+        assert_eq!(Decimal::ZERO.ceil_cent().unwrap(), Decimal::ZERO);
+    }
+
+    #[test]
     fn floor_and_ceil_handle_negatives() {
         assert_eq!(div_floor(-7, 2), -4);
         assert_eq!(div_ceil(-7, 2), -3);
@@ -191,7 +252,7 @@ mod tests {
     #[test]
     fn serde_roundtrip_is_a_string() {
         let v: Decimal = serde_json::from_str("\"9.5\"").unwrap();
-        assert_eq!(serde_json::to_string(&v).unwrap(), "\"9.50\"");
+        assert_eq!(serde_json::to_string(&v).unwrap(), "\"9.5\"");
         assert!(serde_json::from_str::<Decimal>("9.5").is_err());
     }
 }

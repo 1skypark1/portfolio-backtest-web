@@ -24,9 +24,7 @@ pub struct Config {
     /// Minutes before the regular close at which `cutoffAt` falls (P3).
     pub lead_min: u32,
     pub slip_bp: u32,
-    /// Brokerage fee as parts per million of the notional (A15: the broker's rate is a fraction, 0.00015 is 150).
-    pub fee_rate_ppm: u32,
-    /// Left out of the buying power before any buy is sized (P6).
+    /// USD the owner keeps out of planning (P6). Not a fee: fees are estimated per leg from the broker's rate.
     pub fee_reserve_usd: Decimal,
     pub drift_bp: u32,
     pub caps: Caps,
@@ -42,7 +40,6 @@ impl Default for Config {
             list_grace_sec: 120,
             lead_min: 60,
             slip_bp: 100,
-            fee_rate_ppm: 150,
             fee_reserve_usd: Decimal::ZERO,
             drift_bp: 50,
             caps: Caps {
@@ -58,7 +55,6 @@ impl Config {
     pub fn is_valid(&self) -> bool {
         self.rule_version == RULE_VERSION
             && self.slip_bp <= 1_000
-            && self.fee_rate_ppm <= 1_000_000
             && self.drift_bp <= 10_000
             && self.lead_min <= 600
             && self.max_quote_age_sec > 0

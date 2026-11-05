@@ -9,7 +9,9 @@ pub struct TargetAsset {
     pub symbol: String,
     pub weight_bp: u32,
     /// Absolute weight limits in bp of the portfolio; a missing side falls back to the band around the target (section 4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lower_bp: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub upper_bp: Option<u32>,
 }
 
@@ -22,12 +24,58 @@ pub enum Policy {
     Partial,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Period {
+    Monthly,
+    Quarterly,
+    Semiannual,
+    Annual,
+}
+
+/// Section 4 `RebalanceRule` in integers (section 8.3 "목표의 `rule`"). Unknown kinds and fields are refused.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Rule {
-    pub policy: Policy,
-    /// Band around the target in bp, used on a side without a limit.
-    pub band_bp: u32,
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum Rule {
+    None,
+    Calendar {
+        period: Period,
+    },
+    /// `start_month` is `YYYY-MM`.
+    Interval {
+        months: u32,
+        start_month: String,
+    },
+    Band {
+        band_bp: u32,
+        policy: Policy,
+    },
+    Composite {
+        band_bp: u32,
+        policy: Policy,
+    },
+}
+
+impl Rule {
+    /// The band around the target, for the rules that judge by band.
+    pub fn band_bp(&self) -> Option<u32> {
+        match self {
+            Rule::Band { band_bp, .. } | Rule::Composite { band_bp, .. } => Some(*band_bp),
+            _ => None,
+        }
+    }
+
+    pub fn policy(&self) -> Option<Policy> {
+        match self {
+            Rule::Band { policy, .. } | Rule::Composite { policy, .. } => Some(*policy),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,6 +95,18 @@ pub enum TargetError {
     WeightSum,
     BadBounds,
     BadSymbol,
+    BadRule,
+}
+
+fn valid_month(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 7
+        && b[4] == b'-'
+        && s[..4].bytes().all(|c| c.is_ascii_digit())
+        && matches!(
+            &s[5..],
+            "01" | "02" | "03" | "04" | "05" | "06" | "07" | "08" | "09" | "10" | "11" | "12"
+        )
 }
 
 fn symbol_ok(s: &str) -> bool {
@@ -84,8 +144,17 @@ impl Target {
         if sum != 10_000 {
             return Err(TargetError::WeightSum);
         }
-        if self.rule.band_bp > 10_000 {
-            return Err(TargetError::BadBounds);
+        match &self.rule {
+            Rule::Band { band_bp, .. } | Rule::Composite { band_bp, .. } if *band_bp > 10_000 => {
+                return Err(TargetError::BadBounds);
+            }
+            Rule::Interval {
+                months,
+                start_month,
+            } if *months == 0 || !valid_month(start_month) => {
+                return Err(TargetError::BadRule);
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -115,7 +184,11 @@ impl Target {
                     return false;
                 }
                 let w = v * 10_000; // weight in bp is w / total
-                let band = i128::from(self.rule.band_bp);
+                // A rule without a band judges nothing: no asset is breached.
+                let Some(band_bp) = self.rule.band_bp() else {
+                    return false;
+                };
+                let band = i128::from(band_bp);
                 let above = match a.upper_bp {
                     Some(u) => w > i128::from(u) * total,
                     None => w - i128::from(a.weight_bp) * total > band * total,
@@ -146,7 +219,7 @@ pub(crate) mod fixtures {
     pub fn target(ws: &[(&str, u32)], policy: Policy, band_bp: u32) -> Target {
         Target {
             assets: ws.iter().map(|(s, w)| asset(s, *w)).collect(),
-            rule: Rule { policy, band_bp },
+            rule: Rule::Band { band_bp, policy },
             cooldown_hours: 72,
         }
     }
@@ -213,47 +286,102 @@ mod tests {
         assert_eq!(t.breached(&[7100, 2900]), vec![true, true]);
     }
 
-    /// The integer decision agrees with the f64 decision of `pbl-core` away from exact boundaries.
+    /// Exact-boundary test: the weight of asset `a` touches one of its edges exactly (integers, no rounding).
+    fn on_an_edge(t: &Target, a: usize, v: i128, total: i128) -> bool {
+        let x = &t.assets[a];
+        let w = v * 10_000;
+        let band = i128::from(t.rule.band_bp().unwrap());
+        let up = x
+            .upper_bp
+            .map_or(i128::from(x.weight_bp) + band, i128::from);
+        let lo = x
+            .lower_bp
+            .map_or(i128::from(x.weight_bp) - band, i128::from);
+        w == up * total || w == lo * total
+    }
+
+    /// The integer decision agrees with the f64 decision of `pbl-core` everywhere except exactly on an edge, where the
+    /// integer rule (touching is not a breach) is the contract and f64 may differ (section 8.5 P4). Small totals make
+    /// exact edges frequent, so the exclusion is exercised.
     #[test]
-    fn agrees_with_pbl_core_off_the_boundary() {
-        let t = {
-            let mut t = target(
-                &[("AAA", 3000), ("BBB", 3000), ("CCC", 4000)],
-                Policy::Full,
-                300,
-            );
-            t.assets[1].upper_bp = Some(3500);
-            t.assets[2].lower_bp = Some(3600);
-            t
-        };
-        let mut x: u64 = 0x1234_5678_9abc_def1;
-        for _ in 0..2000 {
-            let mut v = [0i128; 3];
-            for s in &mut v {
-                x ^= x << 13;
-                x ^= x >> 7;
-                x ^= x << 17;
-                *s = i128::from(x % 1_000_000 + 1);
-            }
-            let total: i128 = v.iter().sum();
-            let ours = t.breached(&v);
-            for (i, a) in t.assets.iter().enumerate() {
-                let w = v[i] as f64 / total as f64;
-                let edge = |bp: u32| (w - f64::from(bp) / 10_000.0).abs() < 1e-9;
-                let near = edge(a.weight_bp + 300)
-                    || edge(a.weight_bp.saturating_sub(300))
-                    || a.upper_bp.is_some_and(edge)
-                    || a.lower_bp.is_some_and(edge);
-                if near {
-                    continue;
+    fn agrees_with_pbl_core_except_exactly_on_an_edge() {
+        let mut t = target(
+            &[("AAA", 3000), ("BBB", 3000), ("CCC", 4000)],
+            Policy::Full,
+            300,
+        );
+        t.assets[1].upper_bp = Some(3500);
+        t.assets[2].lower_bp = Some(3600);
+        let (mut compared, mut skipped) = (0, 0);
+        for a in 0..=40i128 {
+            for b in 0..=40i128 {
+                for c in 0..=40i128 {
+                    let v = [a, b, c];
+                    let total: i128 = v.iter().sum();
+                    if total == 0 {
+                        continue;
+                    }
+                    let ours = t.breached(&v);
+                    for (i, asset) in t.assets.iter().enumerate() {
+                        if on_an_edge(&t, i, v[i], total) {
+                            skipped += 1;
+                            continue;
+                        }
+                        let w = v[i] as f64 / total as f64;
+                        let bounds = AssetBounds {
+                            min_pct: asset.lower_bp.map(|b| f64::from(b) / 100.0),
+                            max_pct: asset.upper_bp.map(|b| f64::from(b) / 100.0),
+                        };
+                        let theirs =
+                            is_breached(w, f64::from(asset.weight_bp) / 10_000.0, &bounds, 0.03);
+                        assert_eq!(ours[i], theirs, "asset {i} values {v:?}");
+                        compared += 1;
+                    }
                 }
-                let b = AssetBounds {
-                    min_pct: a.lower_bp.map(|b| f64::from(b) / 100.0),
-                    max_pct: a.upper_bp.map(|b| f64::from(b) / 100.0),
-                };
-                let theirs = is_breached(w, f64::from(a.weight_bp) / 10_000.0, &b, 0.03);
-                assert_eq!(ours[i], theirs, "asset {i} values {v:?}");
             }
         }
+        assert!(skipped > 100 && compared > 100_000, "{compared} {skipped}");
+    }
+
+    #[test]
+    fn rule_shapes_roundtrip_and_refuse_unknowns() {
+        for json in [
+            r#"{"kind":"none"}"#,
+            r#"{"kind":"calendar","period":"quarterly"}"#,
+            r#"{"kind":"interval","months":5,"startMonth":"2000-01"}"#,
+            r#"{"kind":"band","bandBp":500,"policy":"partial"}"#,
+            r#"{"kind":"composite","bandBp":300,"policy":"full"}"#,
+        ] {
+            let r: Rule = serde_json::from_str(json).unwrap();
+            assert_eq!(serde_json::to_string(&r).unwrap(), json);
+        }
+        for bad in [
+            r#"{"kind":"weekly"}"#,
+            r#"{"kind":"band","bandBp":500}"#,
+            r#"{"kind":"band","bandBp":500,"policy":"full","extra":1}"#,
+            r#"{"kind":"calendar","period":"daily"}"#,
+        ] {
+            assert!(serde_json::from_str::<Rule>(bad).is_err(), "{bad}");
+        }
+        let mut t = target(&[("AAA", 10_000)], Policy::Full, 0);
+        t.rule = Rule::Interval {
+            months: 0,
+            start_month: "2000-01".into(),
+        };
+        assert_eq!(t.validate(), Err(TargetError::BadRule));
+        t.rule = Rule::Interval {
+            months: 3,
+            start_month: "2000-13".into(),
+        };
+        assert_eq!(t.validate(), Err(TargetError::BadRule));
+        t.rule = Rule::None;
+        assert!(t.validate().is_ok());
+        assert_eq!(t.breached(&[100]), vec![false]);
+        // optional limits are left out of the JSON when absent
+        assert!(
+            !serde_json::to_string(&t.assets[0])
+                .unwrap()
+                .contains("lowerBp")
+        );
     }
 }

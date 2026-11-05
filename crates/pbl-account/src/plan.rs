@@ -1,18 +1,12 @@
 //! Plan creation: the gate (P2, P3), band decision (P4), sizing (P5-P9) and the invariants (P10).
 //!
 //! # Integer arithmetic
-//! Values are [`Decimal`] micro-units, shares are whole numbers and weights are bp. Every target value is held as a
-//! fraction `N_a / D` with one denominator `D` shared by all assets of a plan, so two shortfalls compare by their
-//! numerators and no product of two big numbers is ever formed. `T0 = Σ holdings value (+ the cash being invested)` is
-//! bounded by [`MAX_TOTAL`] and every price by [`MAX_PRICE`], which keeps all intermediates well below 2^127.
+//! Values are [`Decimal`] micro-units (µ), shares are whole numbers and weights are bp. A target amount that needs a
+//! division (`T0 × weightBp / 10000`, the `partial` shares, the shortfall level `μ·t_a`) is computed as an exact
+//! fraction and rounded down to µ once; everything after that is integer arithmetic on µ. `T0` and every price are
+//! bounded ([`MAX_TOTAL`], [`MAX_PRICE`]), which keeps every product below 2^127. No `f64` takes part.
 //!
-//! # Choices the contract leaves open (reported to the conductor)
-//! * The fee in P6/P10(c) is `ceil(notional × feeRatePpm / 1e6)` per buy leg, taken from the budget `buyingPower −
-//!   feeReserve`.
-//! * P7 step 3: when the largest shortfall cannot be afforded, the next largest that qualifies is tried; the loop ends
-//!   when none qualifies.
-//! * P10 (e) and (f) measure weights against the fixed total `T0`, with holdings valued at the reference price.
-//! * A holding outside the target blocks planning (`SNAPSHOT_INCONSISTENT`) until the allow-list of M7 exists.
+//! The reading of section 8.5 these rules follow is recorded in `docs/decisions.md`, "M6 S2·S6: §8.5 해석 확정".
 
 use crate::canon::{self, CanonError, Hash};
 use crate::code::Code;
@@ -68,7 +62,10 @@ pub struct Leg {
     pub limit_price_usd: Decimal,
     pub ref_price_usd: Decimal,
     pub ref_price_at: Millis,
+    /// Quantity × limit price (buy: tick rounded up, sell: tick rounded down).
     pub est_notional_usd: Decimal,
+    /// `ceil(estNotionalUsd × feeRatePpm / 10⁶)` µ, on sells too.
+    pub est_fee_usd: Decimal,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,8 +87,9 @@ pub struct Plan {
     pub plan_hash: String,
 }
 
-/// What `planHash` covers (A1): everything except the random `planId`, the clock `createdAt` and itself, so the same
-/// inputs always give the same hash (P1).
+/// What `planHash` covers (section 8.3): `ruleVersion`, `targetHash`, `snapshotHash`, `holdingsHash`, `reason`,
+/// `variant`, `legs`, `caps`, `cutoffAt`. Not `planId`, `createdAt`, nor `funded` and `shortUsd`, which follow from the
+/// hashed inputs (P1).
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PlanDigest<'a> {
@@ -101,8 +99,6 @@ struct PlanDigest<'a> {
     holdings_hash: &'a str,
     reason: Reason,
     variant: Variant,
-    funded: bool,
-    short_usd: Decimal,
     legs: &'a [Leg],
     caps: &'a Caps,
     cutoff_at: Millis,
@@ -119,8 +115,6 @@ impl Plan {
                 holdings_hash: &self.holdings_hash,
                 reason: self.reason,
                 variant: self.variant,
-                funded: self.funded,
-                short_usd: self.short_usd,
                 legs: &self.legs,
                 caps: &self.caps,
                 cutoff_at: self.cutoff_at,
@@ -168,7 +162,8 @@ pub struct PlanInput<'a> {
     pub snapshot: &'a Snapshot,
     pub config: &'a Config,
     pub reason: Reason,
-    /// For `Contribution`: the amount to invest, at most the P6 budget. `None` invests the whole budget.
+    /// For `Contribution`: the amount `C` to invest. `None` uses the whole P6 (a real contribution plan); a value is
+    /// the `GET /contribution?usd=` preview and replaces P6 as the spending limit.
     pub contribution_usd: Option<Decimal>,
     pub now: Millis,
     pub context: &'a GateContext,
@@ -204,7 +199,7 @@ impl PlanError {
         match self {
             PlanError::Invariant(_) | PlanError::Canon(_) => Code::PlanInvariant,
             PlanError::TooLarge => Code::SnapshotInconsistent,
-            PlanError::InvalidInput("target" | "config") => Code::ConfigInvalid,
+            PlanError::InvalidInput("target" | "config" | "rule") => Code::ConfigInvalid,
             PlanError::InvalidInput(_) => Code::SnapshotInconsistent,
         }
     }
@@ -225,6 +220,8 @@ pub enum Violation {
     D,
     E,
     F,
+    /// `partial` plans: a leg moves away from, or far past, its §4 destination amount.
+    Destination,
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -259,19 +256,10 @@ pub fn gate(
         Some(r) => !snapshot.open_orders_unchanged(r),
         None => true,
     };
-    let outside_target = snapshot
-        .holdings
-        .iter()
-        .any(|h| h.qty > 0 && target.index_of(&h.symbol).is_none());
     let missing_price = target.assets.iter().any(|a| {
         snapshot.quote(&a.symbol).is_none() || snapshot.prev_close_of(&a.symbol).is_none()
     });
-    if !snapshot.spread_ok(cfg)
-        || reread_differs
-        || !snapshot.is_well_formed()
-        || outside_target
-        || missing_price
-    {
+    if !snapshot.spread_ok(cfg) || reread_differs || !snapshot.is_well_formed() || missing_price {
         codes.push(Code::SnapshotInconsistent);
     }
     if snapshot
@@ -287,6 +275,10 @@ pub fn gate(
     }
     if ctx.position_unexplained {
         codes.push(Code::PositionUnexplained);
+    }
+    // P8: without the broker's rate there is no fee estimate, so no plan. No block code fits better.
+    if snapshot.fee_rate_ppm().is_none() {
+        codes.push(Code::UnclassifiedResponse);
     }
     codes
 }
@@ -304,11 +296,13 @@ pub fn sell_limit(reference: Decimal, slip_bp: u32) -> i128 {
     div_floor(lowered, TICK_MICROS) * TICK_MICROS
 }
 
+/// `ceil(notional × ppm / 10⁶)` µ.
 pub fn fee_micros(notional: i128, ppm: u32) -> i128 {
     div_ceil(notional * i128::from(ppm), SCALE)
 }
 
-fn leg_cost(qty: i128, limit: i128, ppm: u32) -> i128 {
+/// Notional plus fee of a buy leg: what P7 step 1 and P10 (c) count.
+fn buy_cost(qty: i128, limit: i128, ppm: u32) -> i128 {
     let n = qty * limit;
     n + fee_micros(n, ppm)
 }
@@ -319,72 +313,58 @@ struct AssetCalc {
     sellable: u64,
     ref_price: Decimal,
     ref_at: Millis,
-    /// qty × ref, in micros.
+    /// qty × refPrice.
     value: i128,
+    buy_limit: i128,
+    sell_limit: i128,
 }
 
-/// Target values as `numerators[a] / den` (one shared denominator).
-struct Desired {
-    den: i128,
-    num: Vec<i128>,
+/// `T0 × weightBp / 10⁴` for every asset, rounded down to µ.
+fn full_destinations(target: &Target, t0: i128) -> Vec<i128> {
+    target
+        .assets
+        .iter()
+        .map(|a| div_floor(t0 * i128::from(a.weight_bp), 10_000))
+        .collect()
 }
 
-fn full_desired(target: &Target, total: i128) -> Desired {
-    Desired {
-        den: 10_000,
-        num: target
-            .assets
-            .iter()
-            .map(|a| total * i128::from(a.weight_bp))
-            .collect(),
-    }
-}
-
-/// `post_trade_weights` of `pbl-core` in exact form: breached assets go to target, the rest share what remains in
-/// proportion to what they hold now (to their targets if they hold nothing).
-fn partial_desired(target: &Target, values: &[i128], total: i128, breached: &[bool]) -> Desired {
+/// §4 `partial` destination amounts (section 8.5 P4): breached assets go to `T0 × w`, the others share the rest of
+/// `T0` in proportion to what they hold at the reference price. Equal to `full` when nothing or everything is breached,
+/// or when the unbreached assets hold nothing.
+fn partial_destinations(
+    target: &Target,
+    values: &[i128],
+    t0: i128,
+    breached: &[bool],
+) -> Vec<i128> {
+    let full = full_destinations(target, t0);
     let n = breached.iter().filter(|b| **b).count();
-    if n == 0 || n == breached.len() {
-        return full_desired(target, total);
-    }
-    let w = |a: usize| i128::from(target.assets[a].weight_bp);
-    let target_breached: i128 = (0..breached.len()).filter(|&a| breached[a]).map(w).sum();
-    let remainder = 10_000 - target_breached;
-    let held_other: i128 = (0..breached.len())
+    let held_other: i128 = (0..values.len())
         .filter(|&a| !breached[a])
         .map(|a| values[a])
         .sum();
-    if held_other > 0 {
-        let den = held_other * 10_000;
-        let num = (0..breached.len())
-            .map(|a| {
-                if breached[a] {
-                    total * w(a) * held_other
-                } else {
-                    values[a] * total * remainder
-                }
-            })
-            .collect();
-        Desired { den, num }
-    } else {
-        let target_other: i128 = (0..breached.len()).filter(|&a| !breached[a]).map(w).sum();
-        let den = target_other * 10_000;
-        let num = (0..breached.len())
-            .map(|a| {
-                if breached[a] {
-                    total * w(a) * target_other
-                } else {
-                    total * w(a) * remainder
-                }
-            })
-            .collect();
-        Desired { den, num }
+    if n == 0 || n == breached.len() || held_other == 0 {
+        return full;
     }
+    let breached_sum: i128 = (0..values.len())
+        .filter(|&a| breached[a])
+        .map(|a| full[a])
+        .sum();
+    let rest = t0 - breached_sum;
+    (0..values.len())
+        .map(|a| {
+            if breached[a] {
+                full[a]
+            } else {
+                div_floor(rest * values[a], held_other)
+            }
+        })
+        .collect()
 }
 
-/// Shortfall-first contribution (section 4, "부족분 우선"): find `μ` with `Σ max(0, μ·t_a − h_a) = N` by water-filling.
-/// Assets that already hold at least `μ·t_a` keep their value, the others are raised to it. Exact in integers.
-fn shortfall_desired(target: &Target, values: &[i128], invest: i128) -> Desired {
+/// §4 shortfall-first contribution: find `μ` with `Σ max(0, μ·t_a − h_a) = N` by water-filling, exactly in integers.
+/// Assets that already hold at least `μ·t_a` keep their value; the others go to `⌊μ·t_a⌋` µ.
+fn shortfall_destinations(target: &Target, values: &[i128], invest: i128) -> Vec<i128> {
     let n = values.len();
     let w = |a: usize| i128::from(target.assets[a].weight_bp);
     let mut order: Vec<usize> = (0..n).collect();
@@ -400,63 +380,32 @@ fn shortfall_desired(target: &Target, values: &[i128], invest: i128) -> Desired 
             best = k + 1;
         }
     }
-    let included: Vec<usize> = order[..best].to_vec();
+    let included = &order[..best];
     let h_k: i128 = included.iter().map(|&a| values[a]).sum();
     let w_k: i128 = included.iter().map(|&a| w(a)).sum();
-    let num = (0..n)
+    (0..n)
         .map(|a| {
             if included.contains(&a) {
-                (invest + h_k) * w(a)
+                div_floor((invest + h_k) * w(a), w_k)
             } else {
-                values[a] * w_k
+                values[a]
             }
         })
-        .collect();
-    Desired { den: w_k, num }
+        .collect()
 }
 
 struct Sized {
     buy: Vec<u64>,
     sell: Vec<u64>,
-    buy_limit: Vec<i128>,
-    sell_limit: Vec<i128>,
-    /// `N_a − D·value_a − D·qty·L` : what is still missing after the whole-share buys, at the limit price.
-    shortfall_after: Vec<i128>,
 }
 
-fn size_trades(calcs: &[AssetCalc], want: &Desired, cfg: &Config, allow_sells: bool) -> Sized {
-    let n = calcs.len();
-    let (mut buy, mut sell) = (vec![0u64; n], vec![0u64; n]);
-    let (mut bl, mut sl) = (vec![0i128; n], vec![0i128; n]);
-    let mut short = vec![0i128; n];
-    for (a, c) in calcs.iter().enumerate() {
-        bl[a] = buy_limit(c.ref_price, cfg.slip_bp);
-        sl[a] = sell_limit(c.ref_price, cfg.slip_bp);
-        let s = want.num[a] - want.den * c.value;
-        if s > 0 && bl[a] > 0 {
-            buy[a] = div_floor(s, want.den * bl[a]) as u64;
-        } else if s < 0 && allow_sells && sl[a] > 0 {
-            let q = div_floor(-s, want.den * c.ref_price.micros());
-            sell[a] = q.min(i128::from(c.qty)).min(i128::from(c.sellable)) as u64;
-        }
-        short[a] = s - want.den * i128::from(buy[a]) * bl[a];
-    }
-    Sized {
-        buy,
-        sell,
-        buy_limit: bl,
-        sell_limit: sl,
-        shortfall_after: short,
-    }
-}
-
-fn total_buy_cost(sz: &Sized, cfg: &Config) -> i128 {
-    sz.buy
+fn total_need(calcs: &[AssetCalc], sz: &Sized, ppm: u32) -> i128 {
+    calcs
         .iter()
-        .zip(&sz.buy_limit)
-        .map(|(q, l)| {
+        .zip(&sz.buy)
+        .map(|(c, q)| {
             if *q > 0 {
-                leg_cost(i128::from(*q), *l, cfg.fee_rate_ppm)
+                buy_cost(i128::from(*q), c.buy_limit, ppm)
             } else {
                 0
             }
@@ -464,36 +413,59 @@ fn total_buy_cost(sz: &Sized, cfg: &Config) -> i128 {
         .sum()
 }
 
-/// P7 step 2 and 3: spend what is left one share at a time on the largest shortfall.
-fn add_remainder(sz: &mut Sized, calcs: &[AssetCalc], den: i128, budget: i128, cfg: &Config) {
+/// P7 step 1 (and the sells of P5): whole shares toward the destination amounts.
+fn step_one(calcs: &[AssetCalc], dest: &[i128], allow_sells: bool) -> Sized {
+    let n = calcs.len();
+    let (mut buy, mut sell) = (vec![0u64; n], vec![0u64; n]);
+    for (a, c) in calcs.iter().enumerate() {
+        let diff = dest[a] - c.value;
+        if diff > 0 && c.buy_limit > 0 {
+            buy[a] = div_floor(diff, c.buy_limit) as u64;
+        } else if diff < 0 && allow_sells && c.sell_limit > 0 {
+            let q = div_floor(-diff, c.ref_price.micros());
+            sell[a] = q.min(i128::from(c.qty)).min(i128::from(c.sellable)) as u64;
+        }
+    }
+    Sized { buy, sell }
+}
+
+/// P7 steps 2 and 3: with money left, add one share at a time to the asset furthest below its destination. A candidate
+/// whose share would not reduce its deviation, or would push the total over `budget`, is skipped; with none left, stop.
+fn add_remainder(calcs: &[AssetCalc], dest: &[i128], sz: &mut Sized, budget: i128, ppm: u32) {
     loop {
-        let spent = total_buy_cost(sz, cfg);
-        let mut order: Vec<usize> = (0..calcs.len()).filter(|&a| sz.sell[a] == 0).collect();
-        // largest remaining shortfall first, ties by symbol ascending
-        order.sort_by(|&x, &y| {
-            sz.shortfall_after[y]
-                .cmp(&sz.shortfall_after[x])
-                .then(calcs[x].symbol.cmp(&calcs[y].symbol))
+        let need = total_need(calcs, sz, ppm);
+        let mut order: Vec<(i128, usize)> = (0..calcs.len())
+            .map(|a| {
+                (
+                    dest[a] - calcs[a].value - i128::from(sz.buy[a]) * calcs[a].ref_price.micros(),
+                    a,
+                )
+            })
+            .filter(|(s, _)| *s > 0)
+            .collect();
+        // largest shortfall first, ties by symbol ascending
+        order.sort_by(|x, y| {
+            y.0.cmp(&x.0)
+                .then(calcs[x.1].symbol.cmp(&calcs[y.1].symbol))
         });
         let mut added = false;
-        for a in order {
-            let l = sz.buy_limit[a];
-            // The share must reduce the deviation: shortfall > L/2.
-            if l <= 0 || 2 * sz.shortfall_after[a] <= l * den {
+        for (shortfall, a) in order {
+            let c = &calcs[a];
+            // One more share must bring the asset closer to its destination: shortfall > refPrice / 2.
+            if c.buy_limit <= 0 || 2 * shortfall <= c.ref_price.micros() {
                 continue;
             }
             let q = i128::from(sz.buy[a]);
-            let extra = leg_cost(q + 1, l, cfg.fee_rate_ppm)
-                - if q > 0 {
-                    leg_cost(q, l, cfg.fee_rate_ppm)
-                } else {
-                    0
-                };
-            if spent + extra > budget {
+            let before = if q > 0 {
+                buy_cost(q, c.buy_limit, ppm)
+            } else {
+                0
+            };
+            let after = buy_cost(q + 1, c.buy_limit, ppm);
+            if need - before + after > budget {
                 continue;
             }
             sz.buy[a] += 1;
-            sz.shortfall_after[a] -= den * l;
             added = true;
             break;
         }
@@ -503,20 +475,20 @@ fn add_remainder(sz: &mut Sized, calcs: &[AssetCalc], den: i128, budget: i128, c
     }
 }
 
-/// Drops shares until the buys fit the budget: used only when rounding of the per-leg fee pushed a funded plan over.
-fn trim_to_budget(sz: &mut Sized, calcs: &[AssetCalc], den: i128, budget: i128, cfg: &Config) {
-    while total_buy_cost(sz, cfg) > budget {
+/// Drops shares until the buys fit: a safety net for a contribution plan that the per-leg fee rounding pushed over
+/// (the contribution size `N` leaves room for it, so this does not run on valid input).
+fn trim_to_budget(calcs: &[AssetCalc], dest: &[i128], sz: &mut Sized, budget: i128, ppm: u32) {
+    while total_need(calcs, sz, ppm) > budget {
+        // the asset that sits furthest above its destination gives a share back first
         let pick = (0..calcs.len())
             .filter(|&a| sz.buy[a] > 0)
-            .max_by(|&x, &y| {
-                // smallest remaining shortfall (most overshoot) goes first; ties by symbol: the ascending symbol is picked last by max_by, so it is dropped last
-                sz.shortfall_after[y]
-                    .cmp(&sz.shortfall_after[x])
-                    .then(calcs[y].symbol.cmp(&calcs[x].symbol))
+            .min_by_key(|&a| {
+                let over =
+                    calcs[a].value + i128::from(sz.buy[a]) * calcs[a].ref_price.micros() - dest[a];
+                (-over, calcs[a].symbol.clone())
             });
         let Some(a) = pick else { return };
         sz.buy[a] -= 1;
-        sz.shortfall_after[a] += den * sz.buy_limit[a];
     }
 }
 
@@ -545,8 +517,12 @@ pub fn make_plan(
     if !blocked.is_empty() {
         return Ok(Outcome::Blocked(blocked));
     }
+    let ppm = snap
+        .fee_rate_ppm()
+        .ok_or(PlanError::InvalidInput("commissionRate"))?;
 
-    // gate() has checked that every target symbol has a dated quote and a previous close.
+    // gate() has checked that every target symbol has a dated quote and a previous close. Holdings outside the target are
+    // not part of the plan (section 8.5 P4): they are left out of every total and never traded.
     let mut calcs = Vec::with_capacity(target.assets.len());
     let mut prev_values = Vec::with_capacity(target.assets.len());
     for a in &target.assets {
@@ -562,7 +538,6 @@ pub fn make_plan(
         if q.price_usd.micros() > MAX_PRICE || pc.close_usd.micros() > MAX_PRICE {
             return Err(PlanError::TooLarge);
         }
-        let value = i128::from(qty) * q.price_usd.micros();
         prev_values.push(i128::from(qty) * pc.close_usd.micros());
         calcs.push(AssetCalc {
             symbol: a.symbol.clone(),
@@ -570,67 +545,94 @@ pub fn make_plan(
             sellable,
             ref_price: q.price_usd,
             ref_at: q.quote_at.ok_or(PlanError::InvalidInput("quoteAt"))?,
-            value,
+            value: i128::from(qty) * q.price_usd.micros(),
+            buy_limit: buy_limit(q.price_usd, cfg.slip_bp),
+            sell_limit: sell_limit(q.price_usd, cfg.slip_bp),
         });
     }
     let values: Vec<i128> = calcs.iter().map(|c| c.value).collect();
     let held: i128 = values.iter().sum();
-    let budget = (snap.cash.usd_buying_power.micros() - cfg.fee_reserve_usd.micros()).max(0);
-    if held > MAX_TOTAL || budget > MAX_TOTAL {
+    let p6 = (snap.cash.usd_buying_power.micros() - cfg.fee_reserve_usd.micros()).max(0);
+    if held > MAX_TOTAL || p6 > MAX_TOTAL {
         return Err(PlanError::TooLarge);
     }
 
-    // What the buys may spend: the P6 budget, or the contribution when one smaller than the budget was asked for.
-    let mut spend_cap = budget;
-    let (want, t0, allow_sells, variant) = match input.reason {
+    // What the buys may spend (`budget`), the total the weights are measured against (`t0`), the §4 destination amounts.
+    let (dest, t0, budget, allow_sells, variant, partial) = match input.reason {
         Reason::Band => {
+            let policy = target
+                .rule
+                .policy()
+                .ok_or(PlanError::InvalidInput("rule"))?;
             let breached = target.breached(&prev_values);
-            if !breached.iter().any(|b| *b) || held == 0 {
+            if !breached.iter().any(|b| *b) {
                 return Ok(Outcome::NoAction);
             }
-            let want = if target.rule.policy == Policy::Full {
-                full_desired(target, held)
-            } else {
-                partial_desired(target, &values, held, &breached)
-            };
-            (want, held, true, Variant::Full)
+            let t0 = held + p6;
+            match policy {
+                Policy::Full => (
+                    full_destinations(target, t0),
+                    t0,
+                    p6,
+                    true,
+                    Variant::Full,
+                    false,
+                ),
+                Policy::Partial => (
+                    partial_destinations(target, &values, t0, &breached),
+                    t0,
+                    p6,
+                    true,
+                    Variant::Full,
+                    true,
+                ),
+            }
         }
         Reason::Calendar => {
-            if held == 0 {
-                return Ok(Outcome::NoAction);
-            }
-            (full_desired(target, held), held, true, Variant::Full)
+            let t0 = held + p6;
+            (
+                full_destinations(target, t0),
+                t0,
+                p6,
+                true,
+                Variant::Full,
+                false,
+            )
         }
         Reason::Contribution => {
-            let gross = input
-                .contribution_usd
-                .map_or(budget, |c| c.micros().min(budget));
+            let c = input.contribution_usd.map_or(p6, |c| c.micros());
+            if c > MAX_TOTAL {
+                return Err(PlanError::TooLarge);
+            }
             // keep room for the fee and the per-leg rounding of it
-            let invest = div_floor(gross * SCALE, SCALE + i128::from(cfg.fee_rate_ppm))
-                - 10 * target.assets.len() as i128;
+            let invest =
+                div_floor(c * SCALE, SCALE + i128::from(ppm)) - 10 * target.assets.len() as i128;
             if invest <= 0 {
                 return Ok(Outcome::NoAction);
             }
-            spend_cap = gross;
             (
-                shortfall_desired(target, &values, invest),
-                held + invest,
+                shortfall_destinations(target, &values, invest),
+                held + c,
+                c,
                 false,
                 Variant::BuysOnly,
+                false,
             )
         }
     };
 
-    let mut sz = size_trades(&calcs, &want, cfg, allow_sells);
-    let need = total_buy_cost(&sz, cfg);
-    let funded = need <= spend_cap || variant == Variant::BuysOnly;
+    let mut sz = step_one(&calcs, &dest, allow_sells);
+    let need = total_need(&calcs, &sz, ppm);
+    let funded = need <= budget;
     if funded {
-        trim_to_budget(&mut sz, &calcs, want.den, spend_cap, cfg);
-        add_remainder(&mut sz, &calcs, want.den, spend_cap, cfg);
+        add_remainder(&calcs, &dest, &mut sz, budget, ppm);
+    } else if variant == Variant::BuysOnly {
+        trim_to_budget(&calcs, &dest, &mut sz, budget, ppm);
     }
+    let funded = funded || variant == Variant::BuysOnly;
     let has_buys = sz.buy.iter().any(|q| *q > 0);
     let has_sells = sz.sell.iter().any(|q| *q > 0);
-    if !has_buys && !has_sells {
+    if !has_buys && (!has_sells || variant == Variant::BuysOnly) {
         return Ok(Outcome::NoAction);
     }
 
@@ -650,8 +652,9 @@ pub fn make_plan(
      -> Result<Plan, PlanError> {
         let mut legs = Vec::new();
         let mut no = 0u32;
-        let mut push = |a: usize, side: Side, qty: u64, limit: i128| {
+        let mut push = |a: usize, side: Side, qty: u64, limit: i128| -> Result<(), PlanError> {
             no += 1;
+            let notional = i128::from(qty) * limit;
             legs.push(Leg {
                 leg_no: no,
                 symbol: calcs[a].symbol.clone(),
@@ -659,23 +662,28 @@ pub fn make_plan(
                 qty,
                 order_type: OrderType::Limit,
                 time_in_force: TimeInForce::Cls,
-                limit_price_usd: Decimal::from_micros(limit).expect("bounded"),
+                limit_price_usd: Decimal::from_micros(limit).map_err(|_| PlanError::TooLarge)?,
                 ref_price_usd: calcs[a].ref_price,
                 ref_price_at: calcs[a].ref_at,
-                est_notional_usd: Decimal::from_micros(i128::from(qty) * limit).expect("bounded"),
+                est_notional_usd: Decimal::from_micros(notional)
+                    .map_err(|_| PlanError::TooLarge)?,
+                est_fee_usd: Decimal::from_micros(fee_micros(notional, ppm))
+                    .map_err(|_| PlanError::TooLarge)?,
             });
+            Ok(())
         };
+        // O7: buys first, then sells, each by ascending symbol (the assets are already in symbol order).
         if with_buys {
-            for a in 0..calcs.len() {
+            for (a, c) in calcs.iter().enumerate() {
                 if sz.buy[a] > 0 {
-                    push(a, Side::Buy, sz.buy[a], sz.buy_limit[a]);
+                    push(a, Side::Buy, sz.buy[a], c.buy_limit)?;
                 }
             }
         }
         if with_sells {
-            for a in 0..calcs.len() {
+            for (a, c) in calcs.iter().enumerate() {
                 if sz.sell[a] > 0 {
-                    push(a, Side::Sell, sz.sell[a], sz.sell_limit[a]);
+                    push(a, Side::Sell, sz.sell[a], c.sell_limit)?;
                 }
             }
         }
@@ -712,10 +720,13 @@ pub fn make_plan(
     } else if funded {
         plans.push(build(Variant::Full, true, 0, true, true, new_plan_id())?);
     } else {
+        let short = Decimal::from_micros(need - budget)
+            .and_then(Decimal::ceil_cent)
+            .map_err(|_| PlanError::TooLarge)?;
         plans.push(build(
             Variant::Full,
             false,
-            need - budget,
+            short.micros(),
             true,
             true,
             new_plan_id(),
@@ -732,10 +743,14 @@ pub fn make_plan(
         }
     }
 
+    let ctx = InvariantContext {
+        t0,
+        budget,
+        partial_destinations: partial.then(|| dest.clone()),
+    };
     let mut display = Vec::new();
     for p in &plans {
-        let flags = check_invariants(p, snap, target, cfg, t0, spend_cap)?;
-        for f in flags {
+        for f in check_invariants(p, snap, target, cfg, &ctx)? {
             if !display.contains(&f) {
                 display.push(f);
             }
@@ -747,17 +762,26 @@ pub fn make_plan(
 // ---------------------------------------------------------------------------------------------------------------
 // P10
 
-/// Checks (a)-(g) on a finished plan. `t0` is the fixed total used for weights (see the module notes) and `budget` the
-/// P6 amount. Returns the codes that are only displayed (`CAP_EXCEEDED`); an `Err` is a violation to halt on.
+/// What the invariant check needs besides the plan and the inputs: the fixed total `T0` the weights are measured
+/// against, the amount the buys may spend, and (for `partial` plans) the §4 destination amounts per target asset.
+#[derive(Clone, Debug)]
+pub struct InvariantContext {
+    pub t0: i128,
+    pub budget: i128,
+    pub partial_destinations: Option<Vec<i128>>,
+}
+
+/// Checks (a)-(g) on a finished plan. Returns the codes that are only displayed (`CAP_EXCEEDED`); an `Err` is a
+/// violation to halt on. `partial` plans are checked against their destination amounts instead of (e) and (f).
 pub fn check_invariants(
     plan: &Plan,
     snap: &Snapshot,
     target: &Target,
     cfg: &Config,
-    t0: i128,
-    budget: i128,
+    ctx: &InvariantContext,
 ) -> Result<Vec<Code>, PlanError> {
     let bad = |v: Violation| Err(PlanError::Invariant(v));
+    let _ = cfg;
     // (a) positive whole quantities
     if plan
         .legs
@@ -768,25 +792,20 @@ pub fn check_invariants(
     }
     // (b) sells within holdings and sellable quantity
     for l in plan.sell_legs() {
-        let h = snap.holding(&l.symbol);
-        let cap = h.map_or(0, |h| h.qty.min(h.sellable_qty));
+        let cap = snap
+            .holding(&l.symbol)
+            .map_or(0, |h| h.qty.min(h.sellable_qty));
         if l.qty > cap {
             return bad(Violation::B);
         }
     }
-    // (c) funded plans: buy notional plus fee estimate within the budget
+    // (c) funded plans: buy notional plus buy fees within the spending limit
     if plan.funded {
         let cost: i128 = plan
             .buy_legs()
-            .map(|l| {
-                leg_cost(
-                    i128::from(l.qty),
-                    l.limit_price_usd.micros(),
-                    cfg.fee_rate_ppm,
-                )
-            })
+            .map(|l| l.est_notional_usd.micros() + l.est_fee_usd.micros())
             .sum();
-        if cost > budget {
+        if cost > ctx.budget {
             return bad(Violation::C);
         }
     }
@@ -797,39 +816,60 @@ pub fn check_invariants(
     {
         return bad(Violation::D);
     }
-    // (e) Σ|w − target| does not grow, (f) nothing in range is pushed out of range. Holdings at the reference price.
     let before: Vec<i128> = target
         .assets
         .iter()
         .map(|a| held_value(snap, &a.symbol, plan))
         .collect::<Option<_>>()
         .ok_or(PlanError::InvalidInput("quote"))?;
-    let mut after = before.clone();
-    for l in &plan.legs {
-        let Some(i) = target.index_of(&l.symbol) else {
-            return bad(Violation::A);
-        };
-        let delta = i128::from(l.qty) * l.ref_price_usd.micros();
-        match l.side {
-            Side::Buy => after[i] += delta,
-            Side::Sell => after[i] -= delta,
+    if let Some(dest) = &ctx.partial_destinations {
+        // `partial`: every leg moves toward its destination and overshoots it by less than one share.
+        for l in &plan.legs {
+            let Some(i) = target.index_of(&l.symbol) else {
+                return bad(Violation::A);
+            };
+            let moved = i128::from(l.qty) * l.ref_price_usd.micros();
+            let r = l.ref_price_usd.micros();
+            let ok = match l.side {
+                Side::Buy => dest[i] > before[i] && before[i] + moved - dest[i] < r,
+                Side::Sell => dest[i] < before[i] && dest[i] - (before[i] - moved) < r,
+            };
+            if !ok {
+                return bad(Violation::Destination);
+            }
         }
-    }
-    let dev = |vals: &[i128]| -> i128 {
-        target
-            .assets
-            .iter()
-            .zip(vals)
-            .map(|(a, v)| (v * 10_000 - i128::from(a.weight_bp) * t0).abs())
-            .sum()
-    };
-    if dev(&after) > dev(&before) {
-        return bad(Violation::E);
-    }
-    let was = target.breached_in(&before, t0);
-    let now = target.breached_in(&after, t0);
-    if was.iter().zip(&now).any(|(w, n)| !*w && *n) {
-        return bad(Violation::F);
+    } else {
+        // (e) Σ|w − target| does not grow, (f) nothing in range is pushed out of range. Fixed total T0.
+        let mut after = before.clone();
+        for l in &plan.legs {
+            let Some(i) = target.index_of(&l.symbol) else {
+                return bad(Violation::A);
+            };
+            let delta = i128::from(l.qty) * l.ref_price_usd.micros();
+            match l.side {
+                Side::Buy => after[i] += delta,
+                Side::Sell => after[i] -= delta,
+            }
+        }
+        let dev = |vals: &[i128]| -> i128 {
+            target
+                .assets
+                .iter()
+                .zip(vals)
+                .map(|(a, v)| (v * 10_000 - i128::from(a.weight_bp) * ctx.t0).abs())
+                .sum()
+        };
+        if dev(&after) > dev(&before) {
+            return bad(Violation::E);
+        }
+        // (f) applies only to rules that have a judgment formula (P10 note).
+        if target.rule.band_bp().is_some() {
+            let was = target.breached_in(&before, ctx.t0);
+            let now = target.breached_in(&after, ctx.t0);
+            if was.iter().zip(&now).any(|(w, n)| !*w && *n) {
+                return bad(Violation::F);
+            }
+        }
     }
     // (g) caps: displayed in M6
     let notional: i128 = plan.legs.iter().map(|l| l.est_notional_usd.micros()).sum();
