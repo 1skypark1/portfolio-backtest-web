@@ -28,6 +28,11 @@
 - 알려진 한계: 앵커 뒤의 위조 이벤트는 크래시와 구별되지 않는다. 시계가 5초 넘게 앞섰다 돌아오면 그 시각을 지날 때까지 쓰기가 `CLOCK_SKEW`로 막힌다(계약에서 정할 일). 투영 표를 시작마다 다시 만드는 일(L4)과 첫 대사(L8)는 게이트웨이 몫이다.
 - 계약 외: 오류 코드 `LEDGER_LOCKED`, `LEDGER_INVALID_INPUT`은 §8.14에 없다.
 
+## 2026-11-06: M6 S6 후속, 검증기를 §8.5 해석 확정에 맞춤 (Claude Sonnet 5.5 high)
+
+- 한 일: `scripts/verify_plan.py`를 `fractions`(부동소수 없음)로 다시 써서 [결정](decisions.md)을 따르게 했다. 수수료 ppm 올림과 다리별 `estFeeUsd`, `P6 = max(0, …)`, 고정 T0, funded는 단계 1로 판정, 매수 먼저 `legNo`, `shortUsd` 센트 올림, 밴드 정수 판정, `partial` 도착 금액과 검사, 납입 `shortfall`, 목표 밖 보유 제외, `targetHash`·`snapshotHash`·`holdingsHash`·`planHash`. 벡터 52건(`plan_cases.json`, 형식 `pbl-plan-cases/v2`)은 금액을 손으로 계산했고 `why`에 근거가 있다. 입력·출력 형식은 스크립트 머리말에 있다.
+- 검토: `data-auditor` Fable high가 일곱 케이스를 손으로 다시 계산해 모두 맞다고 했고 차단은 없었다. 지적 중 ppm 올림, µ 내림, 두 종목 `partial` 분배, 경계 통과(60초·600초·20초), 명시적 `caps` 벡터를 더했다. 남은 질문(`caps` 키, 납입 µ 내림 순서)은 지휘 세션의 노트에 있다.
+
 ## 2026-11-05: M6 S6 독립 계획 검증기 (Claude Sonnet 5.5 high)
 
 - 한 일: `scripts/verify_plan.py`(표준 라이브러리, `decimal`)를 계약 §8.5 문장만으로 썼다(`pbl-account`·`pbl-core`는 보지 않았다). 벡터 `data/verification/plan_cases.json` 35건은 합성 값이고 기대값은 손으로 계산했다(각 케이스의 `why`). P2 막음 11건, P4 밴드(prevClose 판정·시세 크기), P5 매도 한도, P7 단계 1·2(부족 금액 큰 순), P8 호가 올림·내림, P6 예비, P9 변형, P10 a~g를 어기는 케이스를 담았다. 형식: 입력은 케이스 객체, 출력은 `blocked`·`triggered`·`variant`·`funded`·`shortUsd`·`legs`·`invariantViolations`·`capExceeded`(`check` 연산은 뒤의 둘만).

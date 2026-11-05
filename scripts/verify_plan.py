@@ -29,7 +29,8 @@ RESULT (`build`): blocked (a SET of codes, compare without order), triggered, [i
   Leg order: BUY legs by symbol ascending, then SELL legs by symbol ascending, legNo 1..n (P9). A leg's `refPriceAt` is the
   quote's `quoteAt`.
 
-READING: marks places where the contract still leaves a choice. The list is in the S6 hand-over note to the conductor.
+READING: caps are `{maxLegs?, maxNotionalUsd?}` here (the contract names the field `caps` but not its keys); a missing
+  `config.caps` hashes as {}. Other READING: marks places where the contract still leaves a choice. The list is in the S6 hand-over note to the conductor.
 """
 from __future__ import annotations
 
@@ -169,10 +170,10 @@ def gates(case: dict) -> set[str]:
         if q["symbol"] not in symbols:
             continue
         # null quoteAt cannot prove freshness; READING: age exactly maxQuoteAgeSec still passes ("안에")
-        if q.get("quoteAt") is None or (now - ts(q["quoteAt"])).total_seconds() > cfg["maxQuoteAgeSec"]:
+        if q.get("quoteAt") is None or now - ts(q["quoteAt"]) > timedelta(seconds=cfg["maxQuoteAgeSec"]):
             out.add("STALE_QUOTE")
     parts = [ts(v) for v in snap["parts"].values()]
-    if (max(parts) - min(parts)).total_seconds() > cfg["maxSpreadSec"]:
+    if max(parts) - min(parts) > timedelta(seconds=cfg["maxSpreadSec"]):
         out.add("SNAPSHOT_INCONSISTENT")
     before = sorted(o["orderId"] for o in case["openOrdersBefore"])
     after = sorted(o["orderId"] for o in snap["openOrders"])
@@ -181,7 +182,7 @@ def gates(case: dict) -> set[str]:
     if any(o["symbol"] in symbols for o in snap["openOrders"]):
         out.add("OPEN_ORDERS_PRESENT")
     # READING: a not-OK reconcile is reported as RECONCILE_STALE (the contract names only the age code for P2)
-    if not st["reconcileOk"] or (now - ts(st["reconcileAt"])).total_seconds() > cfg["maxReconcileAgeSec"]:
+    if not st["reconcileOk"] or now - ts(st["reconcileAt"]) > timedelta(seconds=cfg["maxReconcileAgeSec"]):
         out.add("RECONCILE_STALE")
     if st.get("halted"):
         out.add("OWNER_HALT")
@@ -683,6 +684,51 @@ def build_cases() -> list[dict]:
 
     k = contribution("contribution_n_not_positive_makes_no_plan", "0.00003")
     add(k, {"blocked": [], "triggered": False}, "C = 0.00003 (30µ): N = 30µ - 10µ*3 = 0 <= 0, no contribution plan.")
+
+    # Non-round commission rate: ceil(0.00012345 * 10^6) = ceil(123.45) = 124 ppm (rounding would give 123).
+    c = base_case("fee_rate_ceil_to_ppm", rate="0.00012345")
+    add(c, plan(c, False, "964.69", [leg(1, "BBB", "BUY", 29, "50.5", "50", "1464.5", "0.181598"),
+                                     leg(2, "AAA", "SELL", 10, "99", "100", "990", "0.12276")]),
+        "Same sizes as the unfunded base. ppm = 124: BBB fee 1464.5 * 124 µ = 181598 µ = 0.181598; AAA fee 990 * 124 = 122760 µ = 0.12276. "
+        "Need 1464.5 + 0.181598 = 1464.681598 - 500 = 964.681598 -> 964.69.")
+
+    # Micro-dollar buying power: T0 = 10000.000007, AAA target 5000.0000035 -> 5000.000003 (µ floor).
+    c = base_case("micro_dollar_buying_power_floors_targets", bp="500.000007", rate="0")
+    add(c, plan(c, False, "964.5", [leg(1, "BBB", "BUY", 29, "50.5", "50", "1464.5", "0"),
+                                    leg(2, "AAA", "SELL", 9, "99", "100", "891", "0")]),
+        "P6 = 500.000007, T0 = 10000.000007. Targets (µ floor): AAA 5000.000003, BBB 3000.000002, CCC 2000.000001. AAA diff -999.999997: "
+        "floor(9.99999997) = 9 shares (not 10). BBB diff 1500.000002: floor(29.7) = 29 (1464.5). CCC diff +0.000001: no share. "
+        "Short = ceil-cent(1464.5 - 500.000007 = 964.499993) = 964.5.")
+
+    # Partial with two non-breached symbols: holdings 46 / 26 / 28 at 100, targets 40 / 30 / 30, bandBp 500, BP 400.
+    c = partial_case("partial_two_non_breached_pro_rata")
+    c["snapshot"]["holdings"] = [{"symbol": s, "qty": q, "sellableQty": q} for s, q in zip(("AAA", "BBB", "CCC"), (46, 26, 28))]
+    add(c, plan(c, False, "408", [leg(1, "BBB", "BUY", 4, "101", "100", "404", "0"), leg(2, "CCC", "BUY", 4, "101", "100", "404", "0"),
+                                  leg(3, "AAA", "SELL", 4, "99", "100", "396", "0")]),
+        "V = 10000. AAA: 10000*4600 - 4000*10000 = 6.0e6 > 5.0e6: breach. BBB: 3000*10000 - 10000*2600 = 4.0e6, CCC: 2.0e6: not breached. "
+        "T0 = 10400: AAA 4160; pool = 10400 - 4160 = 6240 split 2600 : 2800: BBB 6240*2600/5400 = 3004.444444.. -> 3004.444444, CCC "
+        "3235.555555.. -> 3235.555555. Diffs AAA -440, BBB +404.444444, CCC +435.555555. SELL AAA floor(4.4) = 4 (396). BUY BBB "
+        "floor(404.44/101) = 4 (404), CCC floor(435.56/101) = 4 (404). Need 808 > 400: short 408.")
+
+    # Explicit caps change the plan hash (caps are part of it).
+    c = base_case("caps_in_the_plan_hash")
+    c["config"]["caps"] = {"maxLegs": 5, "maxNotionalUsd": "3000.00"}
+    add(c, plan(c, False, "964.65", U_LEGS),
+        "Same plan as the unfunded base with caps {maxLegs 5, maxNotionalUsd 3000}: 2 legs, 2454.5 notional, inside. The caps enter planHash "
+        "(maxNotionalUsd in canonical form \"3000\").")
+
+    # P2 boundaries that pass ----
+    def boundary(name, mutate, why):
+        b = base_case(name)
+        mutate(b)
+        add(b, plan(b, False, "964.65", U_LEGS), why)
+
+    boundary("pass_quote_age_exactly_60s", lambda b: b["config"].update(now="2026-03-10T17:00:30.000Z"),
+             "READING: quoteAt 16:59:30, now 17:00:30: age exactly 60s still passes. The plan equals the unfunded base.")
+    boundary("pass_reconcile_age_exactly_600s", lambda b: b["state"].update(reconcileAt="2026-03-10T16:50:00.000Z"),
+             "READING: reconcile 600s before now still passes.")
+    boundary("pass_parts_spread_exactly_20s", lambda b: b["snapshot"]["parts"].update(holdings="2026-03-10T16:59:20.000Z"),
+             "READING: parts 20s apart (16:59:20 to 16:59:40) still pass.")
 
     # P2 gates ------------------------------------------------------------------------------------------------
     def gate(name, mutate, codes, why):
