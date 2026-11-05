@@ -1,6 +1,6 @@
 # M3 설계: 엔진 규칙
 
-상태: **설계 완료, 소유자가 Q1~Q8을 권장값대로 확정(2026-11-05). 구현 중: M3-0(계약 §4 반영, 타입, 거절)이 `claude/m3-integration`에 들어갔다.** 범위는 종목별 비중 상하한, 부족분 우선 납입, 한국 세제 옵션이다([로드맵](../ROADMAP.md#마일스톤)).
+상태: **설계 완료, 소유자가 Q1~Q8을 권장값대로 확정(2026-11-05). 구현 중: M3-0과 엔진 조각 3a~3d가 `claude/m3-integration`에 있고 M3-1·2(독립 작성)가 이어진다.** 범위는 종목별 비중 상하한, 부족분 우선 납입, 한국 세제 옵션이다([로드맵](../ROADMAP.md#마일스톤)).
 
 | 문서 | 내용 |
 |---|---|
@@ -40,7 +40,7 @@
 | **M3-3c 세금 경로** | 새 `crates/pbl-engine/src/tax_korea.rs`, `rebalance.rs` 일반화, `simulate.rs`의 `execute`와 ②단계, `engine.rs`의 환율 null 검사와 결과 조립, `lib.rs` | `korea` 거절을 지운다. `korea` 경로 골든, INV-38~40, 43 통과. `simple`은 비트까지 같음. 원천징수 추정(`dividendKrw`, `withholdingKrw`, INV-42 통과)과, 3d가 읽을 **거래 기록**(`Simulation`에 자산별 매수·매도·분배와 일별 움직임을 남기는 형식, `korea`에서만 남긴다)을 여기서 낸다. `fifo*` 필드는 이 시점에 없다(0으로 채우지 않는다) | Sonnet high | 3b 뒤 |
 | **M3-3d FIFO 참고 열** | 새 `crates/pbl-engine/src/tax_estimate.rs`, `lib.rs`, `engine.rs`의 `fifo*`·`unrealizedGainKrw` 연결 | 거래 기록을 읽는 순수 함수. 골든과 INV-41 통과 | Sonnet medium | 3c 뒤, M3-4와 **병렬**(`engine.rs`를 고치는 쪽은 이 조각뿐). 일정이 밀리면 뺄 수 있다(Q7) |
 | **M3-4 wasm과 이음새** | `crates/pbl-wasm/src/lib.rs`, `src/engine-client/*` | 새 옵션 전달, `taxEstimate`가 메타에 실림, 기존 wasm 시험 통과 | Sonnet medium | 3c 뒤, 3d와 병렬 |
-| **M3-5 UI** | `src/` 조건 패널, 구성 패널의 경계 입력, 세금 추정 표(추정 문구, FIFO 참고 열), `src/state/defaults.ts`, `e2e/` | "추정" 표시, 이동평균과 FIFO 병기, 폭 7개 넘침 0, e2e 통과. **`korea`로 바꾸면 세율이 22가 된다**(지금 화면 기본 `taxRatePct`는 0이라 그대로 두면 결정과 달리 세금 0을 추정으로 보여 준다). 탐색과 walk-forward는 `bounds`를 빼고 그렇게 표시한다(변경안 6.6), `korea` 탐색 시간을 잰다 | Sonnet high, Opus 검토 | M3-4 뒤. M4b는 병합됐으므로 그 화면(`src/components/ExplorePanel.tsx`, `src/lib/explore.ts`)도 범위에 든다 |
+| **M3-5 UI** | `src/` 조건 패널, 구성 패널의 경계 입력, 세금 추정 표(추정 문구, FIFO 참고 열), `src/state/defaults.ts`, `e2e/` | "추정" 표시, 이동평균과 FIFO 병기, 폭 7개 넘침 0, e2e 통과. **`korea`로 바꾸면 세율이 22가 된다**(지금 화면 기본 `taxRatePct`는 0이라 그대로 두면 결정과 달리 세금 0을 추정으로 보여 준다). 탐색과 walk-forward는 `bounds`를 빼고(기준 포트폴리오는 `ExplorePanel.tsx`의 `toEnginePortfolio(active)`가 `explore.ts`로 그대로 넘기므로 거기서 뺀다. `src/state/hold.ts`의 `canHold`·`structureOf`는 `invalid_bounds`도 직전 결과 유지 대상으로 다룬다) 그렇게 표시한다(변경안 6.6), `korea` 탐색 시간을 잰다 | Sonnet high, Opus 검토 | M3-4 뒤. M4b는 병합됐으므로 그 화면(`src/components/ExplorePanel.tsx`, `src/lib/explore.ts`)도 범위에 든다 |
 | **M3-6 게이트와 변이** | 원본 체크아웃 `check`·`check:data`, 변이 시험, 기록 | 기준 커밋과 `--full` 288건 동일, 새 케이스 차이 0, 변이 표 측정 | Sonnet high | 3d, 4 뒤 |
 | **검토** | 전체 | `reviewer`(Opus high), `data-auditor`(Fable high, 계산 경로) | 고정 | 3c·3d 뒤 한 번, 마지막에 한 번 |
 

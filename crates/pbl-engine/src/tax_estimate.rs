@@ -21,6 +21,8 @@ pub struct FifoReference {
     pub realized_krw: Vec<f64>,
     pub tax_krw: Vec<f64>,
     pub unrealized_krw: f64,
+    /// A negative distribution clipped the lot costs at zero.
+    pub clipped: bool,
 }
 
 /// Sells `amount` (engine units) from the oldest lots at `kappa` won per unit. Returns the realised won gain.
@@ -47,6 +49,7 @@ fn sell(lots: &mut VecDeque<Lot>, amount: f64, kappa: f64) -> f64 {
 fn apply_day(
     lots: &mut [VecDeque<Lot>],
     gains: &mut [f64],
+    clipped: &mut bool,
     record: &DayRecord,
     reinvest: bool,
     year: usize,
@@ -74,6 +77,9 @@ fn apply_day(
             if reinvest {
                 // The position is unchanged and the cost basis shrinks by what was "paid", stopping at zero.
                 let cost: f64 = queue.iter().map(|l| l.cost).sum();
+                if cost + record.paid[a] * kappa < 0.0 {
+                    *clipped = true;
+                }
                 if cost > 0.0 {
                     let keep = (cost + record.paid[a] * kappa).max(0.0) / cost;
                     for lot in queue.iter_mut() {
@@ -119,11 +125,12 @@ pub fn fifo_reference(
 ) -> FifoReference {
     let mut lots: Vec<VecDeque<Lot>> = vec![VecDeque::new(); assets];
     let mut gains = vec![0.0; outcome.years.len()];
+    let mut clipped = false;
     let last_year = gains.len() - 1;
     for record in &outcome.ledger {
         let year = (year_of(&dates[record.row]) - outcome.start_year).max(0) as usize;
         let year = year.min(last_year);
-        apply_day(&mut lots, &mut gains, record, reinvest, year);
+        apply_day(&mut lots, &mut gains, &mut clipped, record, reinvest, year);
     }
     let unrealized_krw = lots
         .iter()
@@ -138,5 +145,6 @@ pub fn fifo_reference(
         realized_krw: gains,
         tax_krw,
         unrealized_krw,
+        clipped,
     }
 }

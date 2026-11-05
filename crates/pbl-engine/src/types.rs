@@ -844,7 +844,7 @@ pub struct TaxEstimate {
     pub by_year: Vec<TaxYear>,
     pub total: TaxTotal,
     pub unrealized_gain_krw: UnrealizedGain,
-    /// True when a negative distribution clipped a cost basis at zero (interpretation 14.2).
+    /// True when a negative distribution clipped the moving-average basis or the FIFO lot costs at zero (14.2).
     pub basis_clipped: bool,
 }
 

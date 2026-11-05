@@ -50,7 +50,7 @@
 | INV-34 | 효력 없는 경계 | `none`·`calendar`·`interval`에서 `bounds`를 줘도 숫자 결과가 같고(허용오차 0) 경고는 `bounds_unused`만 더해진다 | 경계가 달력 규칙을 바꿈 |
 | INV-35 | 납입 매도 없음·합계 | `shortfall`, `real = false`, 그 날 사건이 없는 흐름일에서 `Δ_a = weights[d][a]·value[d] − h_a` ≥ `−TOL`이고 `Σ Δ_a = F/(1+c)`. `h_a`는 그날 ①②단계 뒤 보유이고 결과와 데이터셋으로 만든다: `w = weights[d−1][a]·value[d−1]·(1 + 움직임)`, 움직임은 `none`이면 `r_a(i)`, `fxApplied`이면 `(1+r_a(i))·fx_i/fx_{i−1} − 1`이고, 재투자 OFF이면 `h_a = w/(1+y)`, 재투자 ON이면 `h_a = w`다 | 납입에서 매도, 비용 이중, 금액 누락 |
 | INV-36 | 납입 수준 오라클 | INV-35와 같은 행에서 `Δ_a`가 러너의 독립 구현(이분법)의 `max(0, μt_a − h_a)`와 같다. 매수한 자산만 납입 뒤 `h_a/H' ≤ t_a`(사지 않은 자산은 목표를 넘어 있을 수 있다) | 수준 계산 오류 |
-| INV-37 | 납입 동치 | 자산 하나, 납입 0, 또는 초기금 0의 첫 납입까지는 `shortfall = target` | 경계 사례 분기 오류 |
+| INV-37 | 납입 동치 | 자산 하나, 납입 0, 또는 초기금 0의 첫 납입까지는 `shortfall = target`(닫힌 해와 `target·N`의 부동소수점이 달라 상대 허용오차 1e-12) | 경계 사례 분기 오류 |
 | INV-38 | 연간 세액 | 해마다 `Σ 사건 taxKrw = f(Σ 사건 realizedGainKrw)`, `byYear`와 `total`이 사건 합과 같고 `taxableKrw = max(0, realized − D)`. `byYear` 행은 시작 연도부터 종료 연도까지 빠짐없다 | 통산 누락, 공제 중복, 연 초기화 누락, 환급 하한 |
 | INV-39 | `korea`와 `simple`의 차등 | `fxApplied`, `real = false`, 공제 0, `basisClipped = false`이고, INV-40의 재생에서 **모든 매도 자산의** 실현손익이 0 이상이면(사건 합이 아니라 자산별이다) 사건과 경로가 `simple`과 같다(`1e-9`) | 원화 환산, 방정식 일반화 오류 |
 | INV-40 | 원화 이동평균 재생 | INV-29처럼 결과에서 `B_a`를 다시 쌓아(`B_a`의 0 하한 포함) 사건의 `realizedGainKrw`, `taxKrw`, `tax = taxKrw/κ_i`를 재계산한다. `real = false`, `fxMode`는 둘 다(`κ_i` 정의대로, 분배 재투자의 움직임은 INV-35와 같다). 납입 매수는 INV-35의 `Δ_a`로 읽어 `target`과 `shortfall`을 함께 다룬다. 재생에서 잘림이 일어나는 것과 `basisClipped`가 일치한다(FIFO 쪽에서만 잘린 경우를 빼면) | 원가 갱신, 환율 날짜 오류 |
@@ -99,7 +99,7 @@
 | 분배 추정 | `dividendKrw`, `withholdingKrw` |
 | `LedgerMismatch` 장부 검산 | 부호 있는 세금으로 일반화. 납입 시 매수 합계 검산 |
 | `build_cases` | 새 케이스 추가(아래). 기존 288건의 id와 입력은 그대로 |
-| `compare_results` | 새 옵션을 쓰는 케이스에 한해 새 필드 비교: `rebalances`(날짜, 트리거, 판정일, 체결, 비용, 세금, `realizedGainKrw`, `taxKrw`), `taxEstimate.*`, 경고 코드(집합으로). 지금의 프로토콜에는 사건과 경고가 없어 Rust 쪽 `run_cases.rs`의 `to_protocol`도 같은 필드를 내야 한다(M3-0이 맡는다). 기존 288건의 프로토콜은 그대로 둔다 |
+| `compare_results` | 새 옵션을 쓰는 케이스(판정과 키 이름은 [CONTRACT §1](../CONTRACT.md)의 `run_cases` 설명)에 한해 새 필드 비교: `rebalances`(날짜, 트리거, 판정일, 체결, 비용, 세금, `realizedGainKrw`, `taxKrw`), `taxEstimate.*`, 경고 코드(집합으로). 지금의 프로토콜에는 사건과 경고가 없어 Rust 쪽 `run_cases.rs`의 `to_protocol`도 같은 필드를 내야 한다(M3-0이 맡는다). 기존 288건의 프로토콜은 그대로 둔다 |
 | `tests/test_verify_engine.py` | 새 규칙의 계산기 자체 시험(골든 일부 재현) |
 
 ### 대조 케이스 추가 후보 (실제 데이터 약 60건)

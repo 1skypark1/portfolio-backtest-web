@@ -233,7 +233,7 @@ export interface TaxEstimate {
   }[]
   total: { taxKrw: number; fifoTaxKrw?: number; withholdingKrw: number }
   unrealizedGainKrw: { movingAverage: number; fifo?: number }
-  /** A negative distribution clipped a cost basis at zero. */
+  /** A negative distribution clipped the moving-average basis or the FIFO lot costs at zero (§4 14.2). */
   basisClipped: boolean
 }
 

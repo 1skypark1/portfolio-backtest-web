@@ -17,7 +17,7 @@ scripts/update_data.py        --full | --incremental (기본 incremental), --acc
 scripts/validate_data.py      검증. 실패 시 exit 1
 scripts/verify_engine.py      Python 독립 계산기 ↔ Rust 엔진 대조(`pbl-engine`의 `run_cases`)(지표·금액·기간 수익률·상관계수·신뢰도). 대조 입력 `engine_cases.json`의 `mutations`는 데이터셋 사본을 양쪽이 같게 고쳐 잘못된 데이터 거절까지 대조한다
 public/data/manifest.json, dataset.json  프런트엔드 데이터. 로컬 모드 전용(§6)
-crates/pbl-engine/            Rust 엔진(계약 §2~§4). DOM·JS 의존 금지. `run_cases` 바이너리는 대조 케이스를 돌려 `data/verification/engine_output_rust.json`을 쓴다. `--full`은 결과 전체를 직렬화한 대로 `engine_output_rust_full.json`에 쓴다(호환 증거, 커밋하지 않음)
+crates/pbl-engine/            Rust 엔진(계약 §2~§4). DOM·JS 의존 금지. `run_cases` 바이너리는 대조 케이스를 돌려 `data/verification/engine_output_rust.json`을 쓴다. M3 규칙을 쓰는 케이스(옵션에 `contributionPolicy`·`taxMode`·`taxDeductionKrw`·`dividendWithholdingPct` 키가 있거나 포트폴리오에 `bounds` 키가 있음, 값이 기본이어도 같다)의 성공 기록에는 기존 키에 더해 `rebalances`(사건마다 `date`, `trigger`, `decisionDate`, `trades`(보유 자산 순서의 배열), `cost`, `tax`, `realizedGainKrw`, `taxKrw`. korea가 아니면 마지막 둘은 null), `taxEstimate`(없으면 null), `warningCodes`(정렬한 집합)가 붙는다. 이전 케이스의 기록은 그대로다. `--full`은 결과 전체를 직렬화한 대로 `engine_output_rust_full.json`에 쓴다(호환 증거, 커밋하지 않음)
 crates/pbl-wasm/              wasm-bindgen 래퍼. `npm run build:wasm`이 gitignore된 `src/wasm/pkg`를 만든다
 src/engine/types.ts           엔진과 UI가 공유하는 결과 타입(엔진 코드는 없다)
 src/engine-client/            UI와 엔진 사이의 이음새(Worker, `EngineApi`, wasm 어댑터)
@@ -260,7 +260,7 @@ interface TaxEstimate {
 
 1. **의미.** `bounds`는 이탈 판정의 임계값을 자산별로 바꿀 뿐이다. 이탈하면 목표 비중으로 복원한다(`full`은 전체, `partial`은 이탈 자산을 목표로, 나머지는 그 평가액 비례). 경계 값으로 복원하지 않는다(Q1).
 2. **적용 규칙.** 판정을 하는 규칙은 `band`와 `composite`(월말 점검)뿐이다. `none`·`calendar`·`interval`에서 `bounds`가 있으면(자산 하나라도 `minPct`나 `maxPct`가 있으면) 효력이 없고 `bounds_unused` 경고를 낸다(실패가 아니다. 규칙만 바꿔 보는 사용이 흔하다). `composite`의 1·7월 복원은 경계와 무관하게 전체 복원이다. (Q2)
-3. **검증(`invalid_bounds`).** 키는 비중이 0보다 큰 보유 자산이어야 한다(0 비중·없는 자산·알 수 없는 id는 실패). 값은 유한수이고 `0 ≤ minPct ≤ target% ≤ maxPct ≤ 100`(`target% = weights[a]/합 × 100`, 비교 허용오차 1e-9). 목표가 경계 밖이면 매일 이탈이 되므로 거절한다. `{}`(경계 없음)은 통과한다. 이 검사는 `weights`가 올바른 뒤에 하고, 규칙과 상관없이 한다(`none`·`calendar`·`interval`에서도 잘못된 경계는 실패다. 경고 `bounds_unused`는 올바른 경계에만 붙는다). `compare`에서는 그 포트폴리오만 실패하고 공통 시작일 계산에서도 뺀다(`invalid_weights`와 같다).
+3. **검증(`invalid_bounds`).** 키는 비중이 0보다 큰 보유 자산이어야 한다(0 비중·없는 자산·알 수 없는 id는 실패). 값은 유한수이고 `0 ≤ minPct ≤ target% ≤ maxPct ≤ 100`(`target% = weights[a]/합 × 100`, 비교 허용오차는 비중 %p 단위 1e-9이고 `minPct ≤ target%`, `target% ≤ maxPct`에만 적용한다. `0 ≤ minPct`와 `maxPct ≤ 100`은 정확히 비교한다). 목표가 경계 밖이면 매일 이탈이 되므로 거절한다. `{}`(경계 없음)과 양쪽이 모두 없는 항목(`{"A": {}}`)은 통과하고 효력이 없다. 항목에 `minPct`, `maxPct` 외의 키가 있으면 오타가 조용히 사라지지 않도록 `invalid_bounds`다. 이 검사는 `weights`가 올바른 뒤에 하고, 규칙과 상관없이 한다(`none`·`calendar`·`interval`에서도 잘못된 경계는 실패다. 경고 `bounds_unused`는 올바른 경계에만 붙는다). `compare`에서는 그 포트폴리오만 실패하고 공통 시작일 계산에서도 뺀다(`invalid_weights`와 같다).
 4. **partial의 한계.** 이탈하지 않은 자산의 평가액 비례 배분이 그 자산을 자기 경계 밖으로 밀 수 있다. 목표 [40, 30, 30], 보유 [50, 35, 15], `A.maxPct = 45`, `B.maxPct = 40`, `C.minPct = 10`이면 A만 이탈하고, 나머지 60을 35:15로 나눠 B가 42가 되어 곧바로 자기 상한을 넘는다. 다음 거래일에 다시 판정하고 사건이 이어질 수 있다. 기존 밴드도 같은 성질이므로 막지 않는다. 불변식은 "거래 후 모든 자산이 경계 안"을 요구하지 않는다.
 5. **마지막 거래일.** 데이터 마지막 날 판정은 실행할 다음 거래일이 없어 사건이 없다(기존과 같다).
 6. **실행일 납입과의 관계.** ③이 ④보다 앞이므로 판정 다음 날이 납입일이면 납입 뒤 보유로 실행한다. `shortfall`의 납입은 이탈을 없앨 수 있고(목표 50/50, `bandPct` 5, 보유 130/100, 다음 날 납입 100이면 35와 65를 사서 납입 뒤 정확히 165/165), 그때 체결액이 문턱 이하이면 사건이 없다(해석 확정 8). 기존 규칙의 결과이고 정상이다.
@@ -280,7 +280,7 @@ interface TaxEstimate {
 #### 해석 확정 14 (원가·환율·단위)
 
 1. **원화 환산 계수.** 날짜 인덱스 `i`의 `κ_i`는 엔진 단위 1이 몇 원인지다. `fxMode='none'`이면 엔진 단위가 달러이므로 `κ_i = fx_i`, `fxApplied`이면 엔진 단위가 시작일 환율의 달러이므로 `κ_i = fx_시작일`(상수)이다. 어느 모드든 원화 금액은 `(엔진 금액) × κ_i`이고 `fxApplied`의 원화 원가·차익은 `simple`과 같은 값이다(해석 확정 4).
-2. **원가 갱신(자산별 `B_a`, 원화).** 시작일 매수·납입 매수·리밸런싱 매수·재투자 ON의 분배 재투자는 매수 금액(엔진 단위) × `κ_i`를 더한다(해석 확정 3의 재투자 규칙과 같다). 매도하면 `B_a`를 남는 비율만큼 줄인다. 비용은 원가에 넣지 않고 양도차익에서도 빼지 않는다(`simple`과 같다). 음수 분배(`y < 0`, 재투자 ON)가 원가를 줄일 때 `B_a`는 0 아래로 내려가지 않는다. 방정식의 해 유일성이 `B_a ≥ 0`을 전제로 하기 때문이다. T-bill 음수 금리는 여기에 닿지 않고, 데이터셋 검사가 허용하는 극단값(`y = −0.5` 등)을 위한 규칙이다. 잘리면 `taxEstimate.basisClipped`가 true다. `simple`의 원가에는 이 하한이 없으므로(호환) 잘린 실행은 해석 확정 15.5의 관계에서 제외한다.
+2. **원가 갱신(자산별 `B_a`, 원화).** 시작일 매수·납입 매수·리밸런싱 매수·재투자 ON의 분배 재투자는 매수 금액(엔진 단위) × `κ_i`를 더한다(해석 확정 3의 재투자 규칙과 같다). 매도하면 `B_a`를 남는 비율만큼 줄인다. 비용은 원가에 넣지 않고 양도차익에서도 빼지 않는다(`simple`과 같다). 음수 분배(`y < 0`, 재투자 ON)가 원가를 줄일 때 `B_a`는 0 아래로 내려가지 않는다. 방정식의 해 유일성이 `B_a ≥ 0`을 전제로 하기 때문이다. T-bill 음수 금리는 여기에 닿지 않고, 데이터셋 검사가 허용하는 극단값(`y = −0.5` 등)을 위한 규칙이다. 잘리면 `taxEstimate.basisClipped`가 true다. 이동평균 원가가 잘린 경우뿐 아니라 선입선출 로트 원가(해석 확정 16.3)가 잘린 경우에도 true다(매도 뒤에는 로트 원가 합이 `B_a`보다 작을 수 있어 한쪽만 잘릴 수 있다). 선입선출 열은 M3-3d에서 생겼으므로 같은 입력의 이 값이 그 전후로 달라질 수 있다. `simple`의 원가에는 이 하한이 없으므로(호환) 잘린 실행은 해석 확정 15.5의 관계에서 제외한다.
 3. **실현손익.** 자산 a를 엔진 단위 `S_a`만큼 팔면 `realized_a = S_a·κ_i − (S_a/h_a)·B_a`. 부호가 있다(손실 매도는 음수).
 4. **환율이 없으면.** `korea`는 `fxMode`와 상관없이 구간의 `fx.usdkrw`가 모두 있어야 한다. null이 있으면 `null_gap`이다(`fxApplied`의 기존 검사와 같은 형식).
 5. **`real`.** 세금은 명목 원화로 계산하고(해석 확정 4) 공제도 명목 금액 그대로다. 표시 금액만 그날 CPI로 환산한다. `KRW` 필드(`taxKrw`, `realizedGainKrw`, `taxEstimate`)는 환산하지 않는 명목 원화다.
@@ -359,7 +359,7 @@ interface TaxEstimate {
 2. 증거: 골든 32개·불변식 31개(152건)·대조 288건이 코드 변경 없이 통과하고, 병합 전에 **기준 커밋과 최종 커밋의 전체 결과가 같음**을 한 번 확인한다. 지금의 `run_cases` 출력(`to_protocol`)에는 일별 시계열, 사건, 경고가 없으므로 그것만으로는 증거가 되지 못한다. M3-0의 첫 커밋이 동작 변경 없이 `run_cases --full`(결과 전체를 `serde_json::to_value`로 쓴다)을 더하고, 그 SHA를 기준 커밋으로 [M3 README](m3/README.md#구현-분해)에 적는다. M3-6은 그 SHA를 임시 워크트리에서 빌드해 288건의 `--full` 출력을 다시 만들어 최종 커밋의 출력과 비교한다. 출력 파일은 일간 시계열을 담을 수 있으므로 커밋하지 않고, 원본 체크아웃의 실제 데이터로 돌린 뒤 스크래치에만 둔다.
 3. 직렬화: 새 결과 필드는 해당 모드에서만 나온다. `BacktestResult::meta()`와 wasm 경계의 모양은 `simple`에서 바뀌지 않는다.
 4. 계약상 기존 불변식 중 `korea`나 새 정책에서 성립하지 않는 것은 적용 조건에 `simple`/`target`을 더한다(상세는 [M3 검증 계획](m3/verification-plan.md#기존-불변식의-적용-조건-변경)).
-5. 성능: `simple`·`target`에서 추가 비용은 상하한 조회 한 번뿐이다. 거래 기록은 `korea`에서만 남긴다. `korea`는 사건마다 이분법, FIFO 로트 추적이 더해진다. 탐색(M4b)은 화면의 옵션을 그대로 넘기므로 `korea`를 고르면 탐색에도 이 비용이 든다(`src/lib/explore.ts`, 지금 후보 286개 × 21구간 6,048회 1.3초). M3 구현이 단일 실행과 탐색 시간을 `perf:e2e`로 재서 기록한다.
+5. 성능: `simple`·`target`에서 추가 비용은 상하한 조회 한 번뿐이다. 거래 기록은 `korea`에서만 남긴다. `korea`는 사건마다 이분법, FIFO 로트 추적이 더해진다. 탐색(M4b)은 화면의 옵션을 그대로 넘기므로 `korea`를 고르면 탐색에도 이 비용이 든다(`src/lib/explore.ts`; `korea`에서는 환율이 null인 구간이 `null_gap`으로 거절될 수 있다, 지금 후보 286개의 21구간(구간마다 학습 후보 286회와 시험 2회, 모두 6,048회) 1.3초). M3 구현이 단일 실행과 탐색 시간을 `perf:e2e`로 재서 기록한다.
 6. 탐색과 상하한: 탐색 후보는 비중을 바꾼 새 포트폴리오이므로 절대 비중인 `bounds`를 그대로 넘기면 `invalid_bounds`가 나온다. 후보는 지금처럼 `bounds` 없이 만들고(`portfolioOf`), walk-forward의 기준 포트폴리오에서도 `bounds`를 빼서 비교를 공정하게 한다. 화면에 "탐색은 종목별 상하한을 적용하지 않습니다"를 적는다(M3-5).
 
 ### 지표 (TWR 지수 기준)

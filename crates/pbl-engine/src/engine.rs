@@ -177,6 +177,9 @@ fn parse_bounds(
         let Some(fields) = entry.as_object() else {
             return Err(format!("{id} 상하한은 객체여야 합니다."));
         };
+        if let Some(unknown) = fields.keys().find(|k| *k != "minPct" && *k != "maxPct") {
+            return Err(format!("{id} 상하한에 알 수 없는 키가 있습니다: {unknown}"));
+        }
         let read = |key: &str| -> Result<Option<f64>, String> {
             match fields.get(key) {
                 None => Ok(None),
@@ -589,7 +592,7 @@ fn build_tax_estimate(
             moving_average: outcome.unrealized_moving_average_krw,
             fifo: Some(fifo.unrealized_krw),
         },
-        basis_clipped: outcome.basis_clipped,
+        basis_clipped: outcome.basis_clipped || fifo.clipped,
     }
 }
 
@@ -1250,6 +1253,7 @@ mod tests {
             ("entry not an object", json!({ "A": 5 })),
             ("min null", json!({ "A": { "minPct": null } })),
             ("min text", json!({ "A": { "minPct": "10" } })),
+            ("unknown key", json!({ "A": { "maxPCT": 65 } })),
             ("unknown asset", json!({ "ZZ": { "maxPct": 90 } })),
             ("target above max", json!({ "A": { "maxPct": 55 } })),
             ("target below min", json!({ "B": { "minPct": 45 } })),
