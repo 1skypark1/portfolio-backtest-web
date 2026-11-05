@@ -2,6 +2,12 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-06: M6 §8.5 해석 확정과 소유자 결정 (지휘 세션, Claude Opus 5.5)
+
+- S2와 S6이 §8.5를 따로 구현해 갈라진 11개 항목과 검토에서 나온 빈칸(P6, 매도 추정과 수수료, 해시 대상과 10진수 정준형, 다리 수수료, 수수료율 출처, 관측 정렬)을 지휘 세션이 정해 계약에 옮겼다. 근거는 [결정](decisions.md#m6-s2s6-85-해석-확정-2026-11-06). `planner`(Opus) 권장, `reviewer`(Opus) 2회 검토, 막는 지적 0으로 끝났다.
+- 소유자 결정: 실계좌 납입은 `shortfall`, 키 기한 1년, S8의 `webauthn-rs`(MPL-2.0 크레이트별 `exceptions`, RUSTSEC-2023-0071 `ignore`) 사전 승인, `.claude/settings.json`의 세션 도구 `allow` 커밋.
+- 다음: S2와 S6이 이 계약에 맞춰 코드를 고치고 S2를 병합한 뒤 두 구현을 대조한다.
+
 ## 2026-11-05: M6 S4 토스 읽기 클라이언트 `pbl-toss` (Claude Sonnet 5.5 high)
 
 - 한 일: `crates/pbl-toss`에 읽기 전용 클라이언트를 만들었다. `ReadApi` 트레이트(계정, 보유, 주문 목록·상세, 매수 가능 금액, 매도 가능 수량, 수수료율, 거래 내역, 시세, 캔들, 환율, 미국 장 캘린더, 종목)와 `TossClient`, 그룹별 속도 제한(`RateLimiter`, 09:00~09:10 KST ORDER_INFO 3), 읽기 오류 분류(`ErrorClass`), 비밀 가림(`Secret`), 호스트 허용 목록(`HostPolicy`), `token.lock` 배타 잠금(`TokenLock`)이다. 모르는 열거값은 `Other(String)`으로 받고 모르는 필드는 무시한다. 쓰기 메서드는 토큰 발급 POST 하나뿐이고, 소스 검사 시험이 그것을 지킨다. S5의 코드는 보지 않았다.
