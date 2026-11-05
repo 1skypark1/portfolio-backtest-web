@@ -40,6 +40,7 @@ impl Control {
 
     // ---- toggles, faults, tokens ----
 
+    /// The closure runs under the state lock: it must not call other `Control` methods.
     pub fn set_toggles(&self, f: impl FnOnce(&mut Toggles)) {
         f(&mut self.lock().scenario.toggles);
     }
@@ -181,6 +182,7 @@ impl Control {
         let now = self.now_ms();
         self.inject_order(OrderSpec::pending(symbol, side, qty, price, now))
     }
+    /// The closure runs under the state lock: it must not call other `Control` methods.
     pub fn edit_order(&self, id: &str, f: impl FnOnce(&mut OrderSpec)) -> bool {
         match self.lock().orders.iter_mut().find(|o| o.order_id == id) {
             Some(o) => {
@@ -214,28 +216,30 @@ impl Control {
             return false;
         };
         let price = Dec::parse(avg_price);
-        let (symbol, side, delta) = {
+        let (symbol, side, delta, money) = {
             let o = &mut s.orders[idx];
             let new_q = Dec::int(filled_qty);
             let delta = new_q.sub(o.filled_quantity);
+            // Money moved: new cumulative notional minus the old one, so the cash always matches `filledAmount`.
+            let old_notional = o.filled_quantity.mul(o.avg_fill_price.unwrap_or(Dec::ZERO));
+            let money = new_q.mul(price).sub(old_notional);
+            let was_open = o.is_open();
             o.filled_quantity = new_q;
             o.avg_fill_price = (filled_qty > 0).then_some(price);
             o.filled_at_ms = (filled_qty > 0).then_some(now);
             o.settlement_date = None;
-            o.status = if new_q.is_zero() {
-                "PENDING"
-            } else if new_q >= o.quantity {
-                "FILLED"
-            } else {
-                "PARTIAL_FILLED"
+            // A closed order never reopens: only its quantities change.
+            if was_open {
+                o.status = if new_q.is_zero() {
+                    "PENDING"
+                } else if new_q >= o.quantity {
+                    "FILLED"
+                } else {
+                    "PARTIAL_FILLED"
+                }
+                .into();
             }
-            .into();
-            (o.symbol.clone(), o.side.clone(), delta)
-        };
-        let signed = if side == "BUY" {
-            delta
-        } else {
-            Dec::ZERO.sub(delta)
+            (o.symbol.clone(), o.side.clone(), delta, money)
         };
         let h = s
             .holdings
@@ -246,21 +250,20 @@ impl Control {
                 quantity: Dec::ZERO,
                 avg_price: price,
             });
-        if side == "BUY" && !delta.is_zero() && h.quantity.add(delta) > Dec::ZERO {
-            h.avg_price = h
-                .quantity
-                .mul(h.avg_price)
-                .add(delta.mul(price))
-                .div(h.quantity.add(delta));
-        }
-        h.quantity = h.quantity.add(signed);
-        let money = delta.mul(price);
         if side == "BUY" {
+            let q = h.quantity.add(delta);
+            if q > Dec::ZERO {
+                h.avg_price = h.quantity.mul(h.avg_price).add(money).div(q);
+            }
+            h.quantity = q;
             s.usd_cash = s.usd_cash.sub(money);
-        } else if reusable {
-            s.usd_cash = s.usd_cash.add(money);
         } else {
-            s.pending_settlement = s.pending_settlement.add(money);
+            h.quantity = h.quantity.sub(delta);
+            if reusable {
+                s.usd_cash = s.usd_cash.add(money);
+            } else {
+                s.pending_settlement = s.pending_settlement.add(money);
+            }
         }
         true
     }

@@ -534,18 +534,16 @@ pub struct State {
     pub faults: Vec<(Fault, u32)>,
     pub hooks: Vec<Hook>,
     pub tokens: Vec<TokenRec>,
-    pub revoked_all_before: u64,
     pub token_seq: u64,
     pub next_order_no: u64,
     pub counts: Counts,
     pub log: Vec<RequestRecord>,
-    pub window: BTreeMap<&'static str, (std::time::Instant, u32)>,
-    pub started: std::time::Instant,
+    pub window: BTreeMap<&'static str, (tokio::time::Instant, u32)>,
+    pub started: tokio::time::Instant,
 }
 
 pub struct TokenRec {
     pub value: String,
-    pub seq: u64,
     pub expires_at_ms: i64,
     pub revoked: bool,
 }

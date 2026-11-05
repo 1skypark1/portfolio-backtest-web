@@ -77,7 +77,7 @@ pub fn fmt_kst(ms: i64) -> String {
 
 /// Parses "YYYY-MM-DDTHH:MM:SS[.fff](Z|+hh:mm|-hh:mm)" to UTC ms.
 pub fn parse_rfc3339(s: &str) -> Option<i64> {
-    if s.len() < 20 || s.as_bytes()[10] != b'T' {
+    if s.len() < 20 || !s.is_ascii() || s.as_bytes()[10] != b'T' {
         return None;
     }
     let days = parse_date(&s[..10])?;
@@ -182,22 +182,33 @@ pub fn next_weekday(mut days: i64) -> i64 {
     }
 }
 
-/// Percent-decoding for query strings and form bodies (`+` is a space).
+/// Percent-decoding for URL paths and query strings (`+` stays a plus: clients may send an unencoded `+09:00`).
 pub fn pct_decode(s: &str) -> String {
+    decode(s, false)
+}
+
+/// Form-body decoding (`+` is a space).
+pub fn form_decode(s: &str) -> String {
+    decode(s, true)
+}
+
+fn decode(s: &str, plus_space: bool) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
         match b[i] {
-            b'+' => out.push(b' '),
-            b'%' if i + 2 < b.len() => {
-                if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+            b'+' if plus_space => out.push(b' '),
+            b'%' => match s
+                .get(i + 1..i + 3)
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+            {
+                Some(v) => {
                     out.push(v);
                     i += 2;
-                } else {
-                    out.push(b'%');
                 }
-            }
+                None => out.push(b'%'),
+            },
             c => out.push(c),
         }
         i += 1;
@@ -241,6 +252,8 @@ mod tests {
     }
     #[test]
     fn pct() {
-        assert_eq!(pct_decode("a%2Cb+c%"), "a,b c%");
+        assert_eq!(pct_decode("a%2Cb+c%"), "a,b+c%");
+        assert_eq!(form_decode("a+b%2B"), "a b+");
+        assert_eq!(pct_decode("%a\u{e9}"), "%a\u{e9}");
     }
 }

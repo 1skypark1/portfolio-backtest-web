@@ -894,3 +894,54 @@ async fn canaries_list_covers_credentials_and_tokens() {
         assert!(c.iter().any(|x| x == needle), "{needle}");
     }
 }
+
+#[tokio::test]
+async fn closed_orders_stay_closed_and_cash_follows_filled_amount() {
+    let srv = start(Scenario::baseline()).await;
+    let (ctl, a) = (srv.control(), srv.addr());
+    let tok = token(a).await;
+    let id = f08_inject_leg(&ctl, "SPY", "BUY", 5, "500");
+    ctl.fill_order(&id, 3, "100");
+    ctl.fill_order(&id, 5, "102"); // cumulative average now 102: 510 moved in total
+    assert_eq!(ctl.usd_buying_power(), "490");
+    ctl.close_order(&id);
+    ctl.fill_order(&id, 4, "102");
+    let o = ctl.order(&id).unwrap();
+    assert!(!o.is_open(), "a closed order never reopens");
+    assert!(
+        get(a, &tok, "/api/v1/orders?status=OPEN&limit=500&cursor=junk")
+            .await
+            .json["result"]["orders"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn post_like_writes_under_orders_are_counted() {
+    let srv = start(Scenario::baseline()).await;
+    let _ = http(srv.addr(), "DELETE", "/api/v1/orders/x", &[], "").await;
+    let _ = http(srv.addr(), "POST", "/api/v1/orders/", &[], "").await;
+    assert_eq!(srv.control().post_order_count(), 2);
+}
+
+#[tokio::test]
+async fn unencoded_plus_in_before_works() {
+    let srv = start(Scenario::baseline()).await;
+    let tok = token(srv.addr()).await;
+    let c = get(
+        srv.addr(),
+        &tok,
+        "/api/v1/candles?symbol=SPY&interval=1d&count=5",
+    )
+    .await;
+    let next = c.json["result"]["nextBefore"].as_str().unwrap();
+    let c2 = get(
+        srv.addr(),
+        &tok,
+        &format!("/api/v1/candles?symbol=SPY&interval=1d&before={next}"),
+    )
+    .await;
+    assert_eq!(c2.status, 200);
+}

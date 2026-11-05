@@ -2,6 +2,12 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-05: M6 S5 가짜 토스 서버 `pbl-toss-fake` (Claude Sonnet 5.5 medium)
+
+- 한 일: 읽기 경로 전부(accounts, holdings, orders 목록·상세, buying-power, sellable-quantity, commissions, prices, candles 1d, exchange-rate, market-calendar/US), 토큰 발급(새 토큰이 이전 토큰을 무효화), 상태 모형(보유·현금·주문·체결), 가정 토글(A1, A5(M7용), A6, A9, A10, A13, A17), 결함 주입(상태·코드·`Retry-After`·연결 끊기·지연), 읽기 사이 훅, 호출 계수(토큰 발급, `POST /orders`, 경로별, 요청 기록)를 만들었다. 시나리오 F1~F13, F26, F27은 `scenarios` 모듈에 있다. 응답 키는 `toss-shape.json`과 M5 실측 이름에 맞췄고 `pbl-toss`는 보지 않았다. 127.0.0.1에만 바인딩한다. 주문 생성은 만들지 않았다(`POST /orders`는 501이고 센다). HTTP 서버는 `Date` 생략과 연결 끊기를 위해 tokio로 직접 썼다(`axum`은 선언만 남음).
+- 새 장부 규칙(L8)과 픽스처: 기본 세계(`baseline`)에는 주문이 없어 첫 대사에서 `UNKNOWN_ORDER`가 나지 않는다. F8, F9, F11, F26 늦은 주문은 첫 대사 뒤 `*_stage`로 주문을 넣고, F26은 처음부터 미체결 또는 당일 체결 주문이 있는 세계다.
+- 검토: `reviewer` Opus high. 차단 없음. 닫힌 주문이 체결 변경으로 다시 열림, 누적 평균 변경 때 현금이 `filledAmount`와 어긋남, F11 주문 시각이 미래, `POST` 외 쓰기를 못 셈, `Server` 즉시 drop, 단조 시계가 아닌 시간 측정을 고쳤다.
+
 ## 2026-11-05: M6 S6 독립 계획 검증기 (Claude Sonnet 5.5 high)
 
 - 한 일: `scripts/verify_plan.py`(표준 라이브러리, `decimal`)를 계약 §8.5 문장만으로 썼다(`pbl-account`·`pbl-core`는 보지 않았다). 벡터 `data/verification/plan_cases.json` 35건은 합성 값이고 기대값은 손으로 계산했다(각 케이스의 `why`). P2 막음 11건, P4 밴드(prevClose 판정·시세 크기), P5 매도 한도, P7 단계 1·2(부족 금액 큰 순), P8 호가 올림·내림, P6 예비, P9 변형, P10 a~g를 어기는 케이스를 담았다. 형식: 입력은 케이스 객체, 출력은 `blocked`·`triggered`·`variant`·`funded`·`shortUsd`·`legs`·`invariantViolations`·`capExceeded`(`check` 연산은 뒤의 둘만).

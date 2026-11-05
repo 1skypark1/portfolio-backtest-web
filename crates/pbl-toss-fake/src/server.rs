@@ -12,6 +12,8 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
+/// The fake lives only as long as this handle: keep it alive for the whole test.
+#[must_use = "dropping the Server shuts the fake down"]
 pub struct Server {
     addr: SocketAddr,
     ctl: Control,
@@ -20,6 +22,7 @@ pub struct Server {
 }
 
 /// Starts a fake on an ephemeral port of 127.0.0.1 (never any other interface).
+#[must_use = "dropping the Server shuts the fake down"]
 pub async fn start(scenario: Scenario) -> Server {
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .await
@@ -95,13 +98,12 @@ fn initial_state(sc: Scenario) -> State {
         faults: sc.faults.iter().cloned().map(|f| (f, 0)).collect(),
         hooks: vec![],
         tokens: vec![],
-        revoked_all_before: 0,
         token_seq: 0,
         next_order_no: 0,
         counts: Counts::default(),
         log: vec![],
         window: BTreeMap::new(),
-        started: std::time::Instant::now(),
+        started: tokio::time::Instant::now(),
         scenario: sc,
     };
     let now = st.now_ms();
@@ -256,7 +258,7 @@ async fn handle(ctl: &Control, req: Req) -> Outcome {
         s.counts.requests += 1;
         let seq = s.counts.requests;
         let key = routes::route_key(&req.method, &req.path);
-        if key == "POST /api/v1/orders" {
+        if req.method != "GET" && req.path.starts_with("/api/v1/orders") {
             s.counts.post_orders += 1;
         }
         *s.counts.by_route.entry(key).or_insert(0) += 1;

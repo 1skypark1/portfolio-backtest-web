@@ -158,7 +158,7 @@ pub fn respond(s: &mut State, req: &Req, seq: u64, fault: Option<FaultAction>) -
 }
 
 fn dispatch(s: &mut State, req: &Req, seq: u64, now: i64, group: &'static str, limit: u32) -> Resp {
-    if req.method == "POST" && req.path == "/api/v1/orders" {
+    if req.method != "GET" && req.path.starts_with("/api/v1/orders") {
         // Reserved for M7. The count is the point: an M6 gateway must never get here.
         return error(
             seq,
@@ -196,9 +196,9 @@ fn dispatch(s: &mut State, req: &Req, seq: u64, now: i64, group: &'static str, l
         let w = s
             .window
             .entry(group)
-            .or_insert((std::time::Instant::now(), 0));
+            .or_insert((tokio::time::Instant::now(), 0));
         if w.0.elapsed() >= std::time::Duration::from_secs(1) {
-            *w = (std::time::Instant::now(), 0);
+            *w = (tokio::time::Instant::now(), 0);
         }
         if w.1 >= lim {
             return error(seq, 429, "rate-limit-exceeded", "").header("Retry-After", "1");
@@ -269,7 +269,7 @@ fn token(s: &mut State, req: &Req, seq: u64, now: i64) -> Resp {
         .filter(|p| !p.is_empty())
         .map(|p| {
             let (k, v) = p.split_once('=').unwrap_or((p, ""));
-            (t::pct_decode(k), t::pct_decode(v))
+            (t::form_decode(k), t::form_decode(v))
         })
         .collect();
     let f = |k: &str| form.iter().find(|(a, _)| a == k).map(|(_, v)| v.as_str());
@@ -290,7 +290,6 @@ fn token(s: &mut State, req: &Req, seq: u64, now: i64) -> Resp {
     let ttl = s.scenario.token_ttl_sec;
     s.tokens.push(TokenRec {
         value: value.clone(),
-        seq: s.token_seq,
         expires_at_ms: now + ttl * 1000,
         revoked: false,
     });
@@ -390,6 +389,7 @@ fn orders_list(s: &State, req: &Req, now: i64) -> R {
     };
     let (from, to) = (date("from")?, date("to")?);
     let limit = match req.q("limit") {
+        _ if status == "OPEN" => 20, // OPEN ignores limit and cursor
         None => 20,
         Some(v) => v
             .parse::<usize>()
@@ -398,6 +398,7 @@ fn orders_list(s: &State, req: &Req, now: i64) -> R {
             .ok_or_else(|| bad("limit must be 1..100"))?,
     };
     let cursor = match req.q("cursor") {
+        _ if status == "OPEN" => None,
         None => None,
         Some(c) => {
             let rest = c.strip_prefix("c1_").ok_or_else(|| bad("bad cursor"))?;

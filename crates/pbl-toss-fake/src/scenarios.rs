@@ -137,7 +137,7 @@ pub fn f11_scenario(delay_ms: i64) -> Scenario {
     })
 }
 
-/// F11 stage: `n` manual one-share orders (alternating BUY and SELL of SPY, already filled) placed now, 1 s apart in
+/// F11 stage: `n` manual one-share orders (alternating BUY and SELL of SPY, already filled) placed in the past ending now, 1 s apart in
 /// order time. With `n` even the position nets to zero. More than 20 CLOSED rows force paging. During the delay window
 /// they are invisible, so the gateway must raise no mismatch. Returns the ids.
 pub fn f11_stage(ctl: &Control, n: usize) -> Vec<String> {
@@ -145,7 +145,8 @@ pub fn f11_stage(ctl: &Control, n: usize) -> Vec<String> {
     (0..n)
         .map(|i| {
             let side = if i % 2 == 0 { "BUY" } else { "SELL" };
-            let mut o = OrderSpec::pending("SPY", side, 1, "500.00", base + i as i64 * 1000);
+            let mut o =
+                OrderSpec::pending("SPY", side, 1, "500.00", base - (n - 1 - i) as i64 * 1000);
             o.status = "FILLED".into();
             o.filled_quantity = o.quantity;
             o.avg_fill_price = o.price;
@@ -188,7 +189,7 @@ pub fn f26_scenario(variant: F26Variant) -> Scenario {
     let day = 86_400_000;
     let mut open = OrderSpec::pending("SPY", "BUY", 2, "498.00", now - 3 * day);
     open.order_id = "FAKE-ORD-F26-OPEN".into();
-    let mut today = OrderSpec::pending("QQQ", "SELL", 1, "431.00", now - 60_000);
+    let mut today = OrderSpec::pending("QQQ", "SELL", 1, "431.00", now - 1_000);
     today.order_id = "FAKE-ORD-F26-TODAY".into();
     today.status = "FILLED".into();
     today.filled_quantity = today.quantity;
