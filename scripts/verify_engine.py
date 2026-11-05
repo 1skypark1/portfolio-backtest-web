@@ -202,9 +202,9 @@ def bounds_error(portfolio: dict, weight_map: dict[str, float]) -> str | None:
             if side in entry and not is_number(entry[side]):
                 return f"bounds.{asset}.{side} is not a finite number: {entry[side]!r}"
         low, high = entry.get("minPct"), entry.get("maxPct")
-        if low is not None and (low < -tolerance or low > target + tolerance):
+        if low is not None and (low < 0 or low > target + tolerance):
             return f"bounds.{asset}.minPct {low} is outside 0..target {target}"
-        if high is not None and (high < target - tolerance or high > 100 + tolerance):
+        if high is not None and (high < target - tolerance or high > 100):
             return f"bounds.{asset}.maxPct {high} is outside target {target}..100"
     return None
 

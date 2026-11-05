@@ -73,7 +73,7 @@ function RebalanceTable({ result, labels, money }: EventTableProps) {
               ))}
               {cash ? <th scope="col" style={stickyHead}>{CASH_LABEL}<br /><span className="data-table__hint">이전 → 이후</span></th> : null}
               <th scope="col" style={stickyHead}>거래액</th>
-              <th scope="col" style={stickyHead}>비용{result.totalTax > 0 ? ' · 세금' : ''}</th>
+              <th scope="col" style={stickyHead}>비용{result.totalTax !== 0 || result.taxEstimate ? ' · 세금' : ''}</th>
             </tr>
           </thead>
           <tbody>

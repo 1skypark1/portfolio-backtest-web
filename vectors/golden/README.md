@@ -133,7 +133,7 @@
 
 `expected`에는 `taxEstimate`(연도별 행, 합계, 미실현, `basisClipped`)와 사건의 `realizedGainKrw`·`taxKrw`가 들어간다. FIFO 열은 `m3-fifo`에서만 적는다(구현 전에는 필드가 없다). 항등식 필드(`invested`, `contributionUsd`, `contributionCash`)는 `fxMode none`·`real false`인 성공 벡터마다 적었고 부호 있는 세금으로 `finalValue = invested − totalCost − totalTax + Σ contributionUsd + contributionCash`가 성립함을 생성 때 확인했다.
 
-**구현 상태(이 브랜치).** `m3-bounds`(12)와 `m3-options`(5)는 통과한다. `m3-shortfall`, `m3-korea`, `m3-fifo`는 해당 규칙이 아직 `invalid_options`로 거절되므로 실패한다. 엔진을 맞춰 통과시키지 않았다. 엔진에 오류를 넣어 이 벡터가 잡는지 재는 변이 시험은 하지 않았다(검증 계획의 "변이 시험"은 M3 구현 뒤).
+**구현 상태.** M3-3a~3d가 합쳐진 뒤 `m3-bounds`(12), `m3-options`(5), `m3-shortfall`(6), `m3-korea`(12), `m3-fifo`(3) 가족이 모두 통과한다. 골든은 계약만 읽은 독립 작성자의 Fraction 시뮬레이터 값이고 Python 계산기도 38개 모두 재현한다(검토자 확인). 변이 시험은 [M3 변이 결과](../../docs/m3-mutation-results.md)에 있다.
 
 **계획 목록 밖의 벡터.** `bounds_pinned_to_target_any_drift_breaches`는 계획의 후보 표에 없다. 계약의 경계 사례 "`minPct = target%`, `maxPct = target%`는 통과, 조금이라도 벗어나면 이탈"을 고정하려고 더했다. 목표에 정확히 붙은 경계는 전체 복원 직후의 비중이 반올림 오차 하나로 경계를 넘나들어 판정이 마지막 비트에 달려 있다(체결이 문턱 이하라 사건은 생기지 않는다). 그래서 이 벡터는 복원이 한 번뿐인 짧은 데이터로 두고 대칭성 불변식에는 쓰지 않았다(불변식 README).
 

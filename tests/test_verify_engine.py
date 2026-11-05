@@ -2099,3 +2099,10 @@ def test_cpi_warnings_distinguish_a_gap_from_the_carried_tail():
     tail = dataset(dates, {"A": [0.01] * 3}, cpi={"months": ["2020-01", "2020-02", "2020-03"], "values": [100.0, 101.0, 102.0]})
     assert run(tail, {"A": 100}, real=True)["warningCodes"] == ["cpi_after_latest"]
     assert run(tail, {"A": 100}, real=False)["warningCodes"] == []
+
+
+def test_bounds_zero_and_hundred_are_compared_exactly():
+    # CONTRACT 12.3: the 1e-9 tolerance is for the target comparisons only.
+    assert ve.bounds_error({"bounds": {"A": {"minPct": -1e-10}}}, {"A": 50, "B": 50}) is not None
+    assert ve.bounds_error({"bounds": {"A": {"maxPct": 100 + 1e-10}}}, {"A": 50, "B": 50}) is not None
+    assert ve.bounds_error({"bounds": {"A": {"minPct": 0, "maxPct": 100}}}, {"A": 50, "B": 50}) is None
