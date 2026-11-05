@@ -835,6 +835,7 @@ fn run_resolved(
                     t.unrealized_gain_krw.moving_average,
                 ])
                 .chain(t.unrealized_gain_krw.fifo)
+                .chain(t.total.fifo_tax_krw)
         })
         .chain(
             sim.events
@@ -1195,7 +1196,7 @@ mod tests {
     }
 
     #[test]
-    fn m3_options_are_checked_and_unbuilt_rules_are_refused() {
+    fn m3_options_are_checked_and_explicit_defaults_equal_absent() {
         let prepared = two_assets();
         let p = portfolio(json!({ "A": 100 }));
         for (name, patch) in [
@@ -1622,6 +1623,59 @@ mod tests {
             .warnings
             .extend(ignored.ok().expect("ok").warnings.clone());
         assert_eq!(ignored, expected);
+    }
+
+    #[test]
+    fn a_weight_exactly_on_its_limit_is_not_a_breach() {
+        // Flat prices keep A at exactly 0.5; a limit at 50% must not fire (strict inequality, interpretation 12).
+        let flat = |a: f64| {
+            dataset(
+                json!({
+                    "A": asset(json!([null, a, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")),
+                    "B": asset(json!([null, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")),
+                }),
+                plain_cpi(),
+            )
+        };
+        let o = options(json!({ "rebalance": { "kind": "band", "bandPct": 5, "policy": "full" } }));
+        let mut p = portfolio(json!({ "A": 50, "B": 50 }));
+        p.bounds = Some(json!({ "A": { "minPct": 50, "maxPct": 50 } }));
+        assert!(
+            run_backtest(&flat(0.0), &p, &o)
+                .ok()
+                .expect("ok")
+                .rebalances
+                .is_empty()
+        );
+        // A hair above the limit is a breach.
+        let moved = run_backtest(&flat(1e-9), &p, &o);
+        assert_eq!(moved.ok().expect("ok").rebalances.len(), 1);
+    }
+
+    #[test]
+    fn shortfall_contributions_run_through_the_loop() {
+        // A doubles, then 30 comes in on 2023-02-01: the target policy splits it 15/15, shortfall puts all of it into B.
+        let prepared = dataset(
+            json!({
+                "A": asset(json!([null, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")),
+                "B": asset(json!([null, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")),
+            }),
+            plain_cpi(),
+        );
+        let p = portfolio(json!({ "A": 50, "B": 50 }));
+        let weights_on_the_third_row = |policy: &str| {
+            let o = options(
+                json!({ "end": "2023-02-01", "initialUsd": 100, "monthlyContributionUsd": 30, "contributionPolicy": policy }),
+            );
+            let out = run_backtest(&prepared, &p, &o);
+            let r = out.ok().expect("ok");
+            (r.weights[4], r.final_value)
+        };
+        let (target_a, target_value) = weights_on_the_third_row("target");
+        let (short_a, short_value) = weights_on_the_third_row("shortfall");
+        assert!((target_a - 115.0 / 180.0).abs() < 1e-12, "{target_a}");
+        assert!((short_a - 100.0 / 180.0).abs() < 1e-12, "{short_a}");
+        assert!((target_value - 180.0).abs() < 1e-9 && (short_value - 180.0).abs() < 1e-9);
     }
 
     #[test]

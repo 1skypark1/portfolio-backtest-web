@@ -169,7 +169,7 @@ compareBacktests(dataset, portfolios, options): { start: string; end: string; re
 
 ### M3 타입 (종목별 상하한, 부족분 우선 납입, 한국 세제)
 
-> **구현 상태(통합 브랜치 `claude/m3-integration`):** M3-0은 새 필드를 읽고 검사한다. 아직 구현되지 않은 규칙은 조용히 기존 숫자를 내지 않고 거절한다: 종목별 상하한(M3-3a), 부족분 우선 납입(M3-3b), `korea` 세금 경로와 원천징수 추정(M3-3c)은 구현했다(거절 없음). 선입선출 참고 열(`fifo*`, `unrealizedGainKrw.fifo`)도 구현했다(M3-3d, `tax_estimate.rs`). 모두 구현되면 이 문단을 지운다. 구현 순서와 근거는 [M3 README](m3/README.md#구현-분해).
+> **구현 상태:** 상하한(M3-3a), 부족분 납입(3b), korea 세금 경로(3c), 선입선출 참고 열(3d)은 구현됐다. 구현 순서와 근거는 [M3 README](m3/README.md#구현-분해).
 
 ```ts
 interface Bounds { minPct?: number; maxPct?: number }       // 포트폴리오 안의 비중(%), 합 100 기준
@@ -254,7 +254,7 @@ interface TaxEstimate {
    계산 순서: `R = m − (1+m)·K/(V+F)`, `m = 시장손익/V_{t−1}`로 돈에서 바로 구한다. `V_t/V_{t−1} − 1`은 T-bill의 1e-6 수준 수익률에서 유효숫자가 8자리쯤 사라지기 때문이다. 초과수익은 포지션별로(`h_a`·`cash`는 그날 ①단계 전, 곧 전일 종가의 포지션) `Σ h_a·(r_a−rf)/V_{t−1} + cash·((fx_t/fx_{t−1}−1) − rf)/V_{t−1} − (1+m)·K/(V+F)`로 합한다(환율이 있으면 `r_a` 자리에 원화 수익률. 재투자 OFF 현금의 수익률은 환율 변화뿐이고 `fxMode`가 `none`이면 `fx_t/fx_{t−1}−1 = 0`이다). `r_a = rf`인 포지션은 정확히 0을 보탠다. 2020-06 이전 SGOV처럼 수익률이 rf와 같은 자산은 초과수익이 정확히 0이고 Sharpe·Sortino는 0/0이므로 `null`이다.
    초과수익이 반올림 수준에서 일정하면(표본표준편차 ≤ 1e-13 × 최대 |초과수익|) 나눌 위험이 없으므로 Sharpe·Sortino 모두 `null`이다. 재투자 OFF의 현금 부족분, `fxApplied`의 환율, 납입 비용이 만드는 초과수익은 실제 값이라 숫자로 남는다.
 10. **전액 손실.** 첫 자금이 들어온 뒤 어느 날 ①②단계 뒤 평가액이 0 이하가 되면(재투자 OFF의 음수 현금 포함) 그 뒤의 수익률이 0/0이므로 `total_loss`로 실패한다. 마지막 거래일이어도, 같은 날 납입이 있어도 같다. 납입이 손실을 지우면 안 되고 결과가 종료일에 따라 갈리면 안 된다. 일부 자산의 −100%는 포트폴리오에 평가액이 남으므로 정상 계산한다. 첫 납입 전의 −100%는 돈이 없었으므로 영향이 없다.
-11. **그 밖의 확정.** `Portfolio.rebalance`가 있으면 `options.rebalance`보다 우선한다. interval은 시작 월을 첫 해당 월로 센다. 밴드 이탈 판정의 비중 분모에 재투자 OFF 현금을 포함한다. partial의 이탈 자산 목록은 판정일 t에 정하고 금액은 실행일 비중으로 계산한다. composite는 같은 날 겹치면 전체 복원이 이긴다. 거래일이 하나뿐인 구간은 수익률이 없어 `empty_range`로 실패한다.
+11. **그 밖의 확정.** `Portfolio.rebalance`가 있으면 `options.rebalance`보다 우선한다. interval은 시작 월을 첫 해당 월로 센다. 밴드 이탈 판정의 비중 분모에 재투자 OFF 현금을 포함한다. partial의 이탈 자산 목록은 판정일 t에 정하고 금액은 실행일 비중으로 계산한다. composite는 같은 날 겹치면 전체 복원이 이기고, 그 사건은 `composite_restore`이며 겹친 월말 점검의 판정일(`decisionDate`)을 남긴다(점검이 없었으면 null). 거래일이 하나뿐인 구간은 수익률이 없어 `empty_range`로 실패한다.
 
 #### 해석 확정 12 (상하한)
 

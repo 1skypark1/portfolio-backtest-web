@@ -179,7 +179,7 @@ def bounds_error(portfolio: dict, weight_map: dict[str, float]) -> str | None:
 
     READING: `bounds` present but not an object (null included) is `invalid_bounds`, like an entry that is not an object.
     A key must be a held asset (weight above 0). minPct and maxPct, when present, are finite numbers (null and strings are not
-    'absent') with 0 <= min <= target% <= max <= 100, compared with a tolerance of 1e-9. Other keys inside an entry are ignored.
+    'absent') with 0 <= min <= target% <= max <= 100, compared with a tolerance of 1e-9. Other keys inside an entry are refused.
     """
     if "bounds" not in portfolio:
         return None
@@ -194,6 +194,10 @@ def bounds_error(portfolio: dict, weight_map: dict[str, float]) -> str | None:
         if not isinstance(entry, dict):
             return f"bounds.{asset} is not an object: {entry!r}"
         target = weight_map[asset] / total * 100
+        # READING: a key other than minPct and maxPct is refused, so a typo cannot silently drop a limit (12.3).
+        for key in entry:
+            if key not in ("minPct", "maxPct"):
+                return f"bounds.{asset} has an unknown key {key!r}"
         for side in ("minPct", "maxPct"):
             if side in entry and not is_number(entry[side]):
                 return f"bounds.{asset}.{side} is not a finite number: {entry[side]!r}"
@@ -1109,8 +1113,9 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
             if kind == "composite" and is_first_session_of_month(dates, i) and calendar_month(dates[i]) in (1, 7):
                 execute = True
                 breached = None  # unconditional full restore wins when both land on one day: one trade
-                # READING: that one trade is the unconditional restore, so it carries no decision date.
-                trigger, decision_date = "composite_restore", None
+                # READING: the restore wins the day but keeps the date of the month-end check that landed on it
+                # (CONTRACT 해석 확정 11), or none when no check was pending.
+                trigger = "composite_restore"
         elif kind != "none":
             return failure(f"unknown rebalance kind {kind}", "invalid_rule")
 
