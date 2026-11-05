@@ -29,8 +29,7 @@ RESULT (`build`): blocked (a SET of codes, compare without order), triggered, [i
   Leg order: BUY legs by symbol ascending, then SELL legs by symbol ascending, legNo 1..n (P9). A leg's `refPriceAt` is the
   quote's `quoteAt`.
 
-READING: caps are `{maxLegs?, maxNotionalUsd?}` here (the contract names the field `caps` but not its keys); a missing
-  `config.caps` hashes as {}. Other READING: marks places where the contract still leaves a choice. The list is in the S6 hand-over note to the conductor.
+READING: marks places where the contract still leaves a choice. The list is in the S6 hand-over note to the conductor.
 """
 from __future__ import annotations
 
@@ -296,7 +295,7 @@ def size_legs(ctx: Ctx):
         for s in ctx.syms:
             if diff[s] < 0:
                 n = min(floor(-diff[s] / ctx.ref[s]), ctx.qty.get(s, 0), ctx.sellable.get(s, 0))  # P5
-                if n > 0:
+                if n > 0 and ctx.sell_limit[s] > 0:  # P8: a sell limit of 0 makes no sell leg
                     q_sell[s] = n
     if variant != "sellsOnly":
         for s in ctx.syms:
@@ -309,6 +308,19 @@ def size_legs(ctx: Ctx):
 
     def need():
         return sum((cost(s, q) for s, q in q_buy.items()), Fraction(0))
+
+    def breaks_f(s):
+        """P7 step 3: would one more share of `s` make the plan violate P10(f)?"""
+        if not ctx.has_formula():
+            return False
+        after = dict(ctx.val)
+        for t, q in q_buy.items():
+            after[t] += q * ctx.ref[t]
+        for t, q in q_sell.items():
+            after[t] -= q * ctx.ref[t]
+        after[s] += ctx.ref[s]
+        return any(not ctx.band(a, ctx.val[a["symbol"]], ctx.t0) and ctx.band(a, after[a["symbol"]], ctx.t0)
+                   for a in ctx.assets)
 
     funded = need() <= ctx.p6
     short = Fraction(0)
@@ -324,7 +336,7 @@ def size_legs(ctx: Ctx):
                 if rem(s) * 2 <= ctx.ref[s]:  # one more share would not reduce the deviation
                     continue
                 trial = need() - cost(s, q_buy.get(s, 0)) + cost(s, q_buy.get(s, 0) + 1)
-                if trial <= ctx.p6:
+                if trial <= ctx.p6 and not breaks_f(s):
                     q_buy[s] = q_buy.get(s, 0) + 1
                     added = True
                     break
@@ -730,6 +742,43 @@ def build_cases() -> list[dict]:
     boundary("pass_parts_spread_exactly_20s", lambda b: b["snapshot"]["parts"].update(holdings="2026-03-10T16:59:20.000Z"),
              "READING: parts 20s apart (16:59:20 to 16:59:40) still pass.")
 
+    # P7 step 3 range guard: AAA (upper 5100, 9 shares @100) would leave its range with one more share.
+    # Holdings AAA 9@100 = 900, BBB 10@26 = 260, CCC 10@26 = 260; BP 530, rate 0; targets 50 / 25 / 25 %, bandBp 500.
+    c = base_case("step3_skips_a_share_that_breaks_the_range", bp="530.00", rate="0")
+    c["target"]["assets"] = [{"symbol": "AAA", "weightBp": 5000, "upperBp": 5100}, {"symbol": "BBB", "weightBp": 2500},
+                             {"symbol": "CCC", "weightBp": 2500}]
+    c["snapshot"]["holdings"] = [{"symbol": "AAA", "qty": 9, "sellableQty": 9}, {"symbol": "BBB", "qty": 10, "sellableQty": 10},
+                                 {"symbol": "CCC", "qty": 10, "sellableQty": 10}]
+    c["snapshot"]["quotes"] = [{"symbol": "AAA", "priceUsd": "100", "quoteAt": Q}, {"symbol": "BBB", "priceUsd": "26", "quoteAt": Q},
+                               {"symbol": "CCC", "priceUsd": "26", "quoteAt": Q}]
+    c["snapshot"]["prevClose"] = [{"symbol": "AAA", "closeUsd": "100"}, {"symbol": "BBB", "closeUsd": "26"},
+                                  {"symbol": "CCC", "closeUsd": "26"}]
+    add(c, plan(c, True, "0", [leg(1, "BBB", "BUY", 9, "26.26", "26", "236.34", "0"), leg(2, "CCC", "BUY", 9, "26.26", "26", "236.34", "0")]),
+        "Band: prevClose value 1420, AAA 900: 10000*900 = 9.0e6 > 5100*1420 = 7.242e6 (upper): breach. P6 = 530, T0 = 1950, targets AAA 975, "
+        "BBB 487.5, CCC 487.5; diffs +75, +227.5, +227.5. Limits AAA 101, BBB/CCC ceilTick(26.26) = 26.26. Step 1: AAA floor(75/101) = 0, BBB/CCC "
+        "floor(227.5/26.26) = 8 (210.08 each), need 420.16 <= 530, funded. Step 2 by shortfall (refPrice): AAA 75, BBB/CCC 227.5 - 208 = 19.5. AAA +1 "
+        "fits the money (521.16 <= 530) and reduces the deviation (75 > 50), but AAA would be 1000/1950 = 5128 bp > 5100 while it is in range "
+        "before (900/1950 = 4615 bp; lower side: 5000*1950 - 9.0e6 = 0.75e6 <= 500*1950): P10(f), skip. BBB +1 -> 446.42, CCC +1 -> 472.68. "
+        "Then BBB/CCC have no shortfall left (-6.5) and AAA no longer fits (573.68). Without the guard AAA 1 would come first. (e): after "
+        "BBB/CCC 494 each: .0385 + .0033 + .0033 < .2718.")
+
+    # A sell limit of 0 makes no sell leg: DDD at 0.01 with 1% slip, floorTick(0.0099) = 0.00.
+    c = base_case("zero_sell_limit_makes_no_sell_leg", bp="0", rate="0")
+    c["target"]["assets"] = [{"symbol": "AAA", "weightBp": 5000}, {"symbol": "DDD", "weightBp": 5000}]
+    c["snapshot"]["holdings"] = [{"symbol": "AAA", "qty": 50, "sellableQty": 50}, {"symbol": "DDD", "qty": 700000, "sellableQty": 700000}]
+    c["snapshot"]["quotes"] = [{"symbol": "AAA", "priceUsd": "100", "quoteAt": Q}, {"symbol": "DDD", "priceUsd": "0.01", "quoteAt": Q}]
+    c["snapshot"]["prevClose"] = [{"symbol": "AAA", "closeUsd": "100"}, {"symbol": "DDD", "closeUsd": "0.01"}]
+    add(c, plan(c, False, "909", [leg(1, "AAA", "BUY", 9, "101", "100", "909", "0")]),
+        "Values AAA 5000, DDD 7000, T0 = 12000 (P6 0), targets 6000 / 6000. Band (no bounds, bandBp 500): AAA 6000*12000 - 5.0e7 = 2.2e7 > "
+        "6.0e6: breach. DDD diff -1000 would sell floor(1000/0.01) = 100000 shares, but the sell limit floorTick(0.01*0.99 = 0.0099) = 0 so no "
+        "sell leg. AAA diff +1000: floor(1000/101) = 9 (909) > P6 0: unfunded, short 909.")
+
+    c = base_case("fee_rate_seven_decimals", rate="0.0001001")
+    add(c, plan(c, False, "964.65", [leg(1, "BBB", "BUY", 29, "50.5", "50", "1464.5", "0.147915"),
+                                     leg(2, "AAA", "SELL", 10, "99", "100", "990", "0.09999")]),
+        "ppm = ceil(0.0001001 * 10^6) = 101. BBB fee 1464.5 * 101 = 147914.5 µ, rounded up to 147915 µ = 0.147915. AAA fee 990 * 101 = "
+        "99990 µ = 0.09999. Need 1464.647915 - 500 = 964.647915 -> 964.65.")
+
     # P2 gates ------------------------------------------------------------------------------------------------
     def gate(name, mutate, codes, why):
         g = base_case(name)
@@ -738,6 +787,8 @@ def build_cases() -> list[dict]:
 
     gate("block_market_closed", lambda g: g["snapshot"]["session"].update(state="CLOSED"), ["MARKET_CLOSED"],
          "Session state is not OPEN.")
+    gate("block_market_pre", lambda g: g["snapshot"]["session"].update(state="PRE"), ["MARKET_CLOSED"],
+         "Session state PRE (also POST) is not OPEN.")
 
     def late(g):
         g["config"]["now"] = "2026-03-10T19:30:00.000Z"

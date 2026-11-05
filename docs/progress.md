@@ -48,6 +48,6 @@ M6 설계 결정 D1~D12, M4a 팔레트·슬라이더·점선·기본 테마, 세
 - **커밋이 GitHub 계정에 연결되지 않는다.** 자동 신원을 쓰기 때문이며, 다른 프로젝트와 같은 상태다.
 
 **M6 S4 완료(브랜치, 병합 시 갱신):** `pbl-toss` 읽기 클라이언트를 구현했다([이력](history.md)). 토큰 잠금·래치·벽시계 기한, 그룹별 속도 제한, 오류 분류, 비밀 가림, 호스트 허용 목록. S8은 `ReadApi`와 `TossClient::new(Config, ClientCredentials, TokenLock, Arc<dyn Clock>)`를 쓴다. 401·IP 차단 래치는 `auth_latched()`로 보고, 소유자가 재개할 때만 `reissue_after_auth_invalid`를 부른다. 실제 토스 호출로는 아직 검증하지 않았다.
-**M6 S6 완료(2026-11-06 §8.5 해석 확정에 맞춤):** 독립 계획 검증기와 손계산 벡터 52건이 있다(`scripts/verify_plan.py`, `data/verification/plan_cases.json`). 계약이 정하지 않은 읽기 선택은 스크립트의 `READING:`에 있고 S2와 대조하기 전에 확정해야 한다. S2와의 실제 대조 연결은 S2·S6이 모두 병합된 뒤 한다.
+**M6 S6 완료(2026-11-06 §8.5 해석 확정에 맞춤):** 독립 계획 검증기와 손계산 벡터 56건이 있다(`scripts/verify_plan.py`, `data/verification/plan_cases.json`). 계약이 정하지 않은 읽기 선택은 스크립트의 `READING:`에 있고 S2와 대조하기 전에 확정해야 한다. S2와의 실제 대조 연결은 S2·S6이 모두 병합된 뒤 한다.
 
 **M6 S5 완료(브랜치):** `crates/pbl-toss-fake`에 읽기 가짜 서버와 F1~F13, F26, F27이 있다([이력](history.md)). S8 주입 API: `start(scenario).await`(핸들을 살려 둘 것), `Control`(주문·보유·시세·시계 변경, `add_fault`, `add_hook`, `token_issues()`, `post_order_count()`, `requests()`, `canaries()`). 시계는 `baseline()`(실시간) 또는 `baseline_fixed(ms)`(게이트웨이도 같은 시각을 써야 `Date` 비교가 맞다).
