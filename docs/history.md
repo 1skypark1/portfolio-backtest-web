@@ -9,6 +9,12 @@
 - 알려진 한계: 앵커 뒤의 위조 이벤트는 크래시와 구별되지 않는다. 시계가 5초 넘게 앞섰다 돌아오면 그 시각을 지날 때까지 쓰기가 `CLOCK_SKEW`로 막힌다(계약에서 정할 일). 투영 표를 시작마다 다시 만드는 일(L4)과 첫 대사(L8)는 게이트웨이 몫이다.
 - 계약 외: 오류 코드 `LEDGER_LOCKED`, `LEDGER_INVALID_INPUT`은 §8.14에 없다.
 
+## 2026-11-05: M6 S6 독립 계획 검증기 (Claude Sonnet 5.5 high)
+
+- 한 일: `scripts/verify_plan.py`(표준 라이브러리, `decimal`)를 계약 §8.5 문장만으로 썼다(`pbl-account`·`pbl-core`는 보지 않았다). 벡터 `data/verification/plan_cases.json` 35건은 합성 값이고 기대값은 손으로 계산했다(각 케이스의 `why`). P2 막음 11건, P4 밴드(prevClose 판정·시세 크기), P5 매도 한도, P7 단계 1·2(부족 금액 큰 순), P8 호가 올림·내림, P6 예비, P9 변형, P10 a~g를 어기는 케이스를 담았다. 형식: 입력은 케이스 객체, 출력은 `blocked`·`triggered`·`variant`·`funded`·`shortUsd`·`legs`·`invariantViolations`·`capExceeded`(`check` 연산은 뒤의 둘만).
+- 계약이 정하지 않아 읽기로 고른 곳은 스크립트의 `READING:`에 있다. S2와 대조하기 전에 지휘 세션이 확정해야 한다.
+- 검토: `data-auditor` Fable high가 손계산 29건이 맞다고 확인했고, 차단은 없었다. P4 prevClose, P8 틱, P6 예비, P7 순서, 대사 not-OK 벡터 부족 지적을 케이스 6건으로 반영했다.
+
 ## 2026-11-05: M6 S7 알림 `pbl-notify` (Claude Sonnet 5.5 medium)
 
 - 한 일: N1~N6을 구현했다. `payload(Kind)`는 계좌 데이터를 받지 않고 고정 바이트만 돌려준다(표와 바이트 비교, 숫자 없음 검사). RFC 8291 암호화는 RFC 부록 A 시험 벡터와 바이트까지 같고 사용자 에이전트 쪽 복호화로 왕복도 본다. VAPID(RFC 8292)는 ES256 서명을 공개키로 검증한다. `Sender`는 HTTPS로 Apple(`web.push.apple.com`), FCM, Mozilla 푸시 호스트에만 보내고(사용자 정보, 포트, 접미사 속임수 거부), 리다이렉트와 프록시를 따르지 않으며, TLS는 `NativeTls`와 `PlatformVerifier`를 둘 다 설정한다. 시험은 로컬 스텁으로 한다. 실제 푸시 서비스로는 보내지 않았다.
