@@ -6,6 +6,13 @@
 //! whole shares, weights are basis points. No `f64` takes part in a money decision (section 8.3). The shared band
 //! decision of `pbl-core` works on `f64` fractions, so it is not called here; the integer band decision in [`plan`] is
 //! checked against it in the tests instead.
+//!
+//! # Logging
+//! The derived `Debug` of the data types here (`Snapshot`, `Plan`, `Leg`, `Outcome`, `PlanInput`, `Event`, `HaltRecord`,
+//! `Decimal`) prints account data. Section 8.2 allows only codes, event numbers and hash prefixes
+//! ([`canon::prefix8`]) in a log line, so log those, never `{:?}` of these. Error types (`PlanError`, `EventError`,
+//! `FrameError`, `ResumeRefusal`) carry no data except order ids in `ResumeRefusal::UnackedOrders`, which is for the
+//! owner's terminal.
 #![forbid(unsafe_code)]
 
 pub mod admin;

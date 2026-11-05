@@ -46,43 +46,43 @@ pub enum Request {
         redacted: bool,
     },
     /// Halt from the Mac (`by = owner-mac`).
-    Halt,
+    Halt {},
     /// Lift a halt; `codes` must be every code accumulated since the last resume.
     Resume {
         codes: Vec<Code>,
         confirm_single_issuer: bool,
     },
     /// List the orders that still need a per-order ack.
-    AckList,
+    AckList {},
     /// Ack one order.
     AckOrder {
         order_id: String,
     },
     /// Accept the current holdings as the new baseline (R5).
-    AckPosition,
+    AckPosition {},
     /// Import the broker credentials into the service user's Keychain, never to a file or a log.
     KeyImport {
         client_id: Secret,
         client_secret: Secret,
     },
     /// Issue a one-time passkey enrollment code valid for 10 minutes.
-    PasskeyEnrollCode,
-    PasskeyList,
+    PasskeyEnrollCode {},
+    PasskeyList {},
     PasskeyRevoke {
         credential_id: String,
     },
-    SessionsRevoke,
+    SessionsRevoke {},
     /// Create the ledger; `recover` keeps the old one read-only (L8).
     LedgerInit {
         recover: bool,
     },
-    LedgerVerify,
+    LedgerVerify {},
     ShadowReport {
         redacted: bool,
     },
-    ShadowVerify,
+    ShadowVerify {},
     /// The gateway makes the read calls; the CLI never holds a token.
-    TossShapeCheck,
+    TossShapeCheck {},
 }
 
 impl Request {
@@ -92,10 +92,11 @@ impl Request {
         matches!(
             self,
             Request::Resume { .. }
+                | Request::AckList {}
                 | Request::AckOrder { .. }
-                | Request::AckPosition
+                | Request::AckPosition {}
                 | Request::KeyImport { .. }
-                | Request::PasskeyEnrollCode
+                | Request::PasskeyEnrollCode {}
                 | Request::PasskeyRevoke { .. }
                 | Request::LedgerInit { .. }
         )
@@ -105,14 +106,14 @@ impl Request {
     pub fn mutates(&self) -> bool {
         matches!(
             self,
-            Request::Halt
+            Request::Halt {}
                 | Request::Resume { .. }
                 | Request::AckOrder { .. }
-                | Request::AckPosition
+                | Request::AckPosition {}
                 | Request::KeyImport { .. }
-                | Request::PasskeyEnrollCode
+                | Request::PasskeyEnrollCode {}
                 | Request::PasskeyRevoke { .. }
-                | Request::SessionsRevoke
+                | Request::SessionsRevoke {}
                 | Request::LedgerInit { .. }
         )
     }
@@ -176,7 +177,7 @@ pub struct PasskeyItem {
     deny_unknown_fields
 )]
 pub enum Response {
-    Ok,
+    Ok {},
     /// The request was understood and refused; `code` is the closest section 8.14 code when there is one and `reason`
     /// a fixed identifier (never free text with data in it).
     Refused {
@@ -238,31 +239,31 @@ mod tests {
     fn all_requests() -> Vec<Request> {
         vec![
             Request::Status { redacted: true },
-            Request::Halt,
+            Request::Halt {},
             Request::Resume {
                 codes: vec![Code::OwnerHalt],
                 confirm_single_issuer: false,
             },
-            Request::AckList,
+            Request::AckList {},
             Request::AckOrder {
                 order_id: "O1".into(),
             },
-            Request::AckPosition,
+            Request::AckPosition {},
             Request::KeyImport {
                 client_id: Secret::new("id"),
                 client_secret: Secret::new("sec"),
             },
-            Request::PasskeyEnrollCode,
-            Request::PasskeyList,
+            Request::PasskeyEnrollCode {},
+            Request::PasskeyList {},
             Request::PasskeyRevoke {
                 credential_id: "c".into(),
             },
-            Request::SessionsRevoke,
+            Request::SessionsRevoke {},
             Request::LedgerInit { recover: true },
-            Request::LedgerVerify,
+            Request::LedgerVerify {},
             Request::ShadowReport { redacted: true },
-            Request::ShadowVerify,
-            Request::TossShapeCheck,
+            Request::ShadowVerify {},
+            Request::TossShapeCheck {},
         ]
     }
 
@@ -297,9 +298,17 @@ mod tests {
             "{\"cmd\":\"resume\",\"codes\":[\"OWNER_HALT\"],\"confirmSingleIssuer\":true}\n"
         );
         assert_eq!(
-            String::from_utf8(encode(&Response::Ok).unwrap()).unwrap(),
+            String::from_utf8(encode(&Response::Ok {}).unwrap()).unwrap(),
             "{\"res\":\"ok\"}\n"
         );
+    }
+
+    #[test]
+    fn extra_fields_are_refused_on_commands_without_fields() {
+        assert!(decode::<Request>(br#"{"cmd":"halt","extra":1}"#).is_err());
+        assert!(decode::<Request>(br#"{"cmd":"ackList","x":true}"#).is_err());
+        assert!(decode::<Response>(br#"{"res":"ok","x":1}"#).is_err());
+        assert!(decode::<Request>(br#"{"cmd":"halt"}"#).is_ok());
     }
 
     #[test]
@@ -349,6 +358,7 @@ mod tests {
             owner,
             [
                 "Resume",
+                "AckList",
                 "AckOrder",
                 "AckPosition",
                 "KeyImport",
@@ -357,12 +367,12 @@ mod tests {
                 "LedgerInit"
             ]
         );
-        // Reads never mutate.
+        // The only owner-only request that does not mutate is the ack listing, which shows order ids (L8).
         assert!(
             all_requests()
                 .iter()
                 .filter(|r| !r.mutates())
-                .all(|r| !r.owner_only())
+                .all(|r| !r.owner_only() || matches!(r, Request::AckList {}))
         );
     }
 }

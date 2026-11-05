@@ -173,7 +173,8 @@ pub struct PlanInput<'a> {
 pub enum Outcome {
     /// Halted state or an unresolved unknown order: nothing is planned (P2 last bullet).
     Halted(Vec<Code>),
-    /// This check produces no plan; the codes say why (all are 'block' codes).
+    /// This check produces no plan; the codes say why (block codes, plus `UNCLASSIFIED_RESPONSE` when the broker's
+    /// commission rate is missing, P8).
     Blocked(Vec<Code>),
     /// Nothing to do.
     NoAction,
@@ -182,6 +183,8 @@ pub enum Outcome {
     Plans {
         plans: Vec<Plan>,
         display: Vec<Code>,
+        /// What `check_invariants` needs to re-check these plans (shadow verification, the pre-send check in M7).
+        check: InvariantContext,
     },
 }
 
@@ -431,7 +434,14 @@ fn step_one(calcs: &[AssetCalc], dest: &[i128], allow_sells: bool) -> Sized {
 
 /// P7 steps 2 and 3: with money left, add one share at a time to the asset furthest below its destination. A candidate
 /// whose share would not reduce its deviation, or would push the total over `budget`, is skipped; with none left, stop.
-fn add_remainder(calcs: &[AssetCalc], dest: &[i128], sz: &mut Sized, budget: i128, ppm: u32) {
+fn add_remainder(
+    calcs: &[AssetCalc],
+    dest: &[i128],
+    sz: &mut Sized,
+    budget: i128,
+    ppm: u32,
+    guard: Option<(&Target, i128)>,
+) {
     loop {
         let need = total_need(calcs, sz, ppm);
         let mut order: Vec<(i128, usize)> = (0..calcs.len())
@@ -456,6 +466,15 @@ fn add_remainder(calcs: &[AssetCalc], dest: &[i128], sz: &mut Sized, budget: i12
                 continue;
             }
             let q = i128::from(sz.buy[a]);
+            // P10 (f): the share may not take an asset that is in range out of it (matters when the bounds are not
+            // symmetric around the target). Skipped like any other share that does not qualify.
+            if let Some((target, t0)) = guard {
+                let now = c.value + q * c.ref_price.micros();
+                let next = now + c.ref_price.micros();
+                if !target.breached_one(a, now, t0) && target.breached_one(a, next, t0) {
+                    continue;
+                }
+            }
             let before = if q > 0 {
                 buy_cost(q, c.buy_limit, ppm)
             } else {
@@ -625,11 +644,18 @@ pub fn make_plan(
     let need = total_need(&calcs, &sz, ppm);
     let funded = need <= budget;
     if funded {
-        add_remainder(&calcs, &dest, &mut sz, budget, ppm);
+        let guard = (!partial && target.rule.band_bp().is_some()).then_some((target, t0));
+        add_remainder(&calcs, &dest, &mut sz, budget, ppm, guard);
     } else if variant == Variant::BuysOnly {
         trim_to_budget(&calcs, &dest, &mut sz, budget, ppm);
     }
-    let funded = funded || variant == Variant::BuysOnly;
+    // A contribution preview may use more than the buying power (`?usd=`); then the plan is shown but not funded.
+    let need = total_need(&calcs, &sz, ppm);
+    let funded = if variant == Variant::BuysOnly {
+        need <= p6.min(budget)
+    } else {
+        funded
+    };
     let has_buys = sz.buy.iter().any(|q| *q > 0);
     let has_sells = sz.sell.iter().any(|q| *q > 0);
     if !has_buys && (!has_sells || variant == Variant::BuysOnly) {
@@ -709,10 +735,17 @@ pub fn make_plan(
 
     let mut plans = Vec::new();
     if variant == Variant::BuysOnly {
+        let short = if funded {
+            Decimal::ZERO
+        } else {
+            Decimal::from_micros((need - p6).max(0))
+                .and_then(Decimal::ceil_cent)
+                .map_err(|_| PlanError::TooLarge)?
+        };
         plans.push(build(
             Variant::BuysOnly,
-            true,
-            0,
+            funded,
+            short.micros(),
             true,
             false,
             new_plan_id(),
@@ -756,7 +789,11 @@ pub fn make_plan(
             }
         }
     }
-    Ok(Outcome::Plans { plans, display })
+    Ok(Outcome::Plans {
+        plans,
+        display,
+        check: ctx,
+    })
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -764,7 +801,7 @@ pub fn make_plan(
 
 /// What the invariant check needs besides the plan and the inputs: the fixed total `T0` the weights are measured
 /// against, the amount the buys may spend, and (for `partial` plans) the §4 destination amounts per target asset.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InvariantContext {
     pub t0: i128,
     pub budget: i128,
@@ -822,6 +859,13 @@ pub fn check_invariants(
         .map(|a| held_value(snap, &a.symbol, plan))
         .collect::<Option<_>>()
         .ok_or(PlanError::InvalidInput("quote"))?;
+    if ctx
+        .partial_destinations
+        .as_ref()
+        .is_some_and(|d| d.len() != target.assets.len())
+    {
+        return Err(PlanError::InvalidInput("destinations"));
+    }
     if let Some(dest) = &ctx.partial_destinations {
         // `partial`: every leg moves toward its destination and overshoots it by less than one share.
         for l in &plan.legs {

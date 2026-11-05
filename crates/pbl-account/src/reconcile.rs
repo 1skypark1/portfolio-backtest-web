@@ -186,7 +186,9 @@ fn fits_candidate(c: &Candidate, b: &BrokerOrder) -> bool {
         && b.ordered_at.0 - c.intended_at.0 <= CANDIDATE_WINDOW_SECS * 1000
 }
 
-/// R4: orders on the broker's list with no `orderId` in the ledger. `known` holds the ledger's `orderId`s and
+/// R4: orders on the broker's list with no `orderId` in the ledger. Orders are taken oldest first, and a leg goes to the
+/// first `PROPOSED` plan in `plans` that has it, so the caller passes plans in a fixed order (oldest first).
+/// `known` holds the ledger's `orderId`s and
 /// `already_matched` the `(planId, legNo)` pairs earlier reconciles matched, so a second manual order cannot take a leg
 /// that is already taken.
 pub fn classify_unledgered(
@@ -321,7 +323,7 @@ pub fn explain_positions(
         .into_iter()
         .filter_map(|s| {
             let delta =
-                *now.get(s).unwrap_or(&0) as i64 - *baseline.holdings.get(s).unwrap_or(&0) as i64;
+                to_i64(*now.get(s).unwrap_or(&0)) - to_i64(*baseline.holdings.get(s).unwrap_or(&0));
             let explained = fills.get(s).map_or(0, |f| f.net);
             let mut explained_by = fills.get(s).map_or_else(Vec::new, |f| f.orders.clone());
             explained_by.sort();

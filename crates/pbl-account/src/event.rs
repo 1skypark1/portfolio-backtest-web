@@ -398,6 +398,45 @@ mod tests {
                 state: PlanState::Skipped,
                 code: None,
             }),
+            Event::PlanProposed(Box::new(PlanProposed {
+                plan: {
+                    let t = crate::target::fixtures::target(
+                        &[("AAA", 6000), ("BBB", 4000)],
+                        crate::target::Policy::Full,
+                        500,
+                    );
+                    let s = crate::snapshot::fixtures::snapshot(
+                        &[("AAA", 100, "10.00"), ("BBB", 20, "10.00")],
+                        "500",
+                    );
+                    let cfg = Config::default();
+                    let ctx = crate::plan::GateContext {
+                        last_reconcile: Some(crate::plan::ReconcileMark {
+                            at: crate::snapshot::fixtures::t("2000-01-03T14:25:00.000Z"),
+                            ok: true,
+                        }),
+                        open_orders_reread: Some(vec![]),
+                        ..Default::default()
+                    };
+                    let out = crate::plan::make_plan(
+                        &crate::plan::PlanInput {
+                            target: &t,
+                            snapshot: &s,
+                            config: &cfg,
+                            reason: crate::plan::Reason::Band,
+                            contribution_usd: None,
+                            now: crate::snapshot::fixtures::t("2000-01-03T14:30:05.000Z"),
+                            context: &ctx,
+                        },
+                        &mut || "P".repeat(26),
+                    )
+                    .unwrap();
+                    match out {
+                        crate::plan::Outcome::Plans { mut plans, .. } => plans.remove(0),
+                        other => panic!("{other:?}"),
+                    }
+                },
+            })),
             Event::Snapshot(Box::new(SnapshotEvent {
                 snapshot_hash: "ab".repeat(32),
                 snapshot: crate::snapshot::fixtures::snapshot(&[("AAA", 3, "10.00")], "5"),
@@ -538,7 +577,7 @@ mod tests {
             samples().iter().map(|e| e.kind().to_string()).collect();
         let missing: Vec<_> = Event::KINDS
             .iter()
-            .filter(|k| *k != &"PLAN_PROPOSED" && !kinds.contains(**k))
+            .filter(|k| !kinds.contains(**k))
             .collect();
         assert!(missing.is_empty(), "{missing:?}");
     }

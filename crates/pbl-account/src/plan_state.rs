@@ -53,7 +53,7 @@ pub struct BadTransition {
 /// Whether `from → to` is allowed in `stage`.
 ///
 /// M6: `PROPOSED` ends in `DONE`, `SKIPPED`, `EXPIRED` or `SUPERSEDED`. M7 adds `PROPOSED → APPROVED → EXECUTING →
-/// DONE | HALTED`, `APPROVED → VOID`, and a plan that is approved but not sent can still expire (`cutoffAt`).
+/// DONE | HALTED`, `APPROVED → VOID`. An approved plan past `cutoffAt` is voided by the A5 check, not expired (section 8.5 P11).
 pub fn allowed(from: PlanState, to: PlanState, stage: Stage) -> bool {
     use PlanState::*;
     let m6 = matches!(

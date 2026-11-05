@@ -101,11 +101,16 @@ pub struct Snapshot {
     pub quotes: Vec<Quote>,
     pub prev_close: Vec<PrevClose>,
     pub fx_usd_krw: Decimal,
-    /// The broker's US commission rate as a fraction (`0.00015`, assumption A15); the fee estimate comes from it.
+    /// The broker's US commission rate as a fraction with at most six decimals (the gateway rounds a longer rate up) (`0.00015`, assumption A15); the fee estimate comes from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commission_rate: Option<Decimal>,
     /// When each part (holdings, cash, orders, quotes, ...) was read.
     pub parts: BTreeMap<String, Millis>,
+}
+
+fn unique<'a>(items: impl Iterator<Item = &'a str>) -> bool {
+    let mut seen = std::collections::BTreeSet::new();
+    items.into_iter().all(|x| seen.insert(x))
 }
 
 /// What `holdingsHash` covers: symbols and quantities only.
@@ -183,12 +188,10 @@ impl Snapshot {
 
     /// Structural checks that hold for any snapshot the gateway assembles.
     pub fn is_well_formed(&self) -> bool {
-        self.holdings
-            .iter()
-            .map(|h| &h.symbol)
-            .collect::<std::collections::BTreeSet<_>>()
-            .len()
-            == self.holdings.len()
+        unique(self.holdings.iter().map(|h| h.symbol.as_str()))
+            && unique(self.quotes.iter().map(|q| q.symbol.as_str()))
+            && unique(self.prev_close.iter().map(|q| q.symbol.as_str()))
+            && unique(self.open_orders.iter().map(|o| o.order_id.as_str()))
             && self.holdings.iter().all(|h| h.sellable_qty <= h.qty)
             && self.quotes.iter().all(|q| q.price_usd.is_positive())
             && self.prev_close.iter().all(|q| q.close_usd.is_positive())
@@ -274,6 +277,33 @@ mod tests {
         assert_ne!(a.hash().unwrap(), b.hash().unwrap());
         b.holdings[1].qty = 6;
         assert_ne!(a.holdings_hash().unwrap(), b.holdings_hash().unwrap());
+    }
+
+    #[test]
+    fn duplicates_make_a_snapshot_malformed() {
+        let base = snapshot(&[("AAA", 1, "10.00"), ("BBB", 1, "10.00")], "0");
+        assert!(base.is_well_formed());
+        let mut q = base.clone();
+        q.quotes.push(q.quotes[0].clone());
+        assert!(!q.is_well_formed());
+        let mut p = base.clone();
+        p.prev_close.push(p.prev_close[0].clone());
+        assert!(!p.is_well_formed());
+        let mut h = base.clone();
+        h.holdings.push(h.holdings[0].clone());
+        assert!(!h.is_well_formed());
+        let mut o = base.clone();
+        let order = OpenOrder {
+            order_id: "X".into(),
+            symbol: "AAA".into(),
+            side: Side::Buy,
+            qty: 1,
+            filled_qty: 0,
+            limit_price_usd: None,
+            ordered_at: base.taken_at,
+        };
+        o.open_orders = vec![order.clone(), order];
+        assert!(!o.is_well_formed());
     }
 
     #[test]

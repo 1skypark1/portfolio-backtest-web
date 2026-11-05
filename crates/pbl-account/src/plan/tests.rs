@@ -176,6 +176,55 @@ fn contribution_never_spends_more_than_the_contribution() {
 }
 
 #[test]
+fn a_preview_above_the_buying_power_is_not_funded() {
+    // `?usd=1000` with 50 of buying power: the legs are shown, the plan is not approvable (P10 (c) is against P6).
+    let t = target(&[("AAA", 5000), ("BBB", 5000)], Policy::Full, 500);
+    let snap = snapshot(&[("AAA", 10, "10.00"), ("BBB", 10, "10.00")], "50");
+    let p = plans(run(&t, &snap, Reason::Contribution, Some(d("1000"))).unwrap()).remove(0);
+    assert!(!p.funded);
+    let need: i128 = p
+        .buy_legs()
+        .map(|l| l.est_notional_usd.micros() + l.est_fee_usd.micros())
+        .sum();
+    assert!(need > 50_000_000);
+    assert_eq!(
+        p.short_usd,
+        Decimal::from_micros(need - 50_000_000)
+            .unwrap()
+            .ceil_cent()
+            .unwrap()
+    );
+    // within the buying power it is funded
+    let ok = plans(run(&t, &snap, Reason::Contribution, Some(d("40"))).unwrap()).remove(0);
+    assert!(ok.funded && ok.short_usd == Decimal::ZERO);
+}
+
+#[test]
+fn an_extra_share_may_not_leave_an_asymmetric_range() {
+    // AAA's upper limit is 55 percent but its band side below is wide: adding the "reduces deviation" share (310 more
+    // on a 190 shortfall) would jump AAA from 31 percent to 62 percent. Step 3 skips it instead of halting.
+    let mut t = target(
+        &[("AAA", 5000), ("BBB", 2500), ("CCC", 2500)],
+        Policy::Full,
+        1000,
+    );
+    t.assets[0].lower_bp = Some(3000);
+    t.assets[0].upper_bp = Some(5500);
+    let snap = snapshot(
+        &[
+            ("AAA", 1, "310.00"),
+            ("BBB", 0, "160.00"),
+            ("CCC", 0, "160.00"),
+        ],
+        "690",
+    );
+    let o = run(&t, &snap, Reason::Band, None);
+    let ps = plans(o.expect("no invariant halt"));
+    assert!(ps[0].legs.iter().all(|l| l.symbol != "AAA"));
+    assert!(ps[0].buy_legs().count() >= 2);
+}
+
+#[test]
 fn contribution_skips_an_overweight_asset_and_needs_a_buy() {
     let t = target(&[("AAA", 5000), ("BBB", 5000)], Policy::Full, 500);
     let snap = snapshot(&[("AAA", 100, "10.00"), ("BBB", 0, "10.00")], "100");
@@ -243,10 +292,10 @@ fn band_uses_the_previous_close_not_the_quote() {
     // The other way: the close shows the breach, the quote does not; the plan is sized on the quote.
     let mut snap2 = snapshot(&[("AAA", 10, "10.00"), ("BBB", 10, "10.00")], "1000");
     snap2.prev_close[0].close_usd = d("30.00");
-    assert!(matches!(
-        run(&t, &snap2, Reason::Band, None).unwrap(),
-        Outcome::Plans { .. } | Outcome::NoAction
-    ));
+    // sized on the quote (10 each, 1000 cash): buys, no sells
+    let ps = plans(run(&t, &snap2, Reason::Band, None).unwrap());
+    assert!(ps[0].legs.iter().all(|l| l.ref_price_usd == d("10")));
+    assert!(ps[0].buy_legs().count() == 2 && ps[0].sell_legs().count() == 0);
 }
 
 #[test]
@@ -606,7 +655,7 @@ fn invariant_clauses_are_detected() {
     let p = with_legs(&good, vec![leg("BBB", Side::Buy, 60, "10.1")], true);
     assert_eq!(check(&p), v(Violation::C));
     let p = with_legs(&good, vec![leg("BBB", Side::Buy, 60, "10.1")], false);
-    assert!(!matches!(check(&p), v_ if v_ == v(Violation::C)));
+    assert!(check(&p).is_ok(), "an unfunded plan is not held to (c)");
     // (c) counts the fee: 49 x 10.10 = 494.90 passes alone, with the fee 495.0742.. still passes; 49.5 does not
     let edge = with_legs(&good, vec![leg("BBB", Side::Buy, 49, "10.1")], true);
     assert!(check(&edge).is_ok());
@@ -773,8 +822,17 @@ fn build_case(
         &hr,
         &format!("{}.{:02}", cash_cents / 100, cash_cents % 100),
     );
+    let mut tgt = tgt;
     for (i, r) in raw.iter().enumerate() {
         snap.holdings[i].sellable_qty = r.1 * r.3 / 1000;
+        // yesterday's close differs from the quote, and some assets get asymmetric limits
+        let close = (r.2 * (90 + u64::from(r.0 % 21)) / 100).max(1);
+        snap.prev_close[i].close_usd = Decimal::from_micros(i128::from(close) * 10_000).unwrap();
+        if r.3 % 3 == 0 {
+            let w = tgt.assets[i].weight_bp;
+            tgt.assets[i].lower_bp = Some(w * 6 / 10);
+            tgt.assets[i].upper_bp = Some((w + w / 5 + 50).min(10_000));
+        }
     }
     (tgt, snap)
 }

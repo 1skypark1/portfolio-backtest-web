@@ -42,7 +42,7 @@ pub enum Period {
     deny_unknown_fields
 )]
 pub enum Rule {
-    None,
+    None {},
     Calendar {
         period: Period,
     },
@@ -176,30 +176,32 @@ impl Target {
 
     /// Like [`Target::breached`] with an explicit denominator (the total that includes cash in play).
     pub fn breached_in(&self, values: &[i128], total: i128) -> Vec<bool> {
-        self.assets
-            .iter()
-            .zip(values)
-            .map(|(a, v)| {
-                if total <= 0 {
-                    return false;
-                }
-                let w = v * 10_000; // weight in bp is w / total
-                // A rule without a band judges nothing: no asset is breached.
-                let Some(band_bp) = self.rule.band_bp() else {
-                    return false;
-                };
-                let band = i128::from(band_bp);
-                let above = match a.upper_bp {
-                    Some(u) => w > i128::from(u) * total,
-                    None => w - i128::from(a.weight_bp) * total > band * total,
-                };
-                let below = match a.lower_bp {
-                    Some(l) => w < i128::from(l) * total,
-                    None => i128::from(a.weight_bp) * total - w > band * total,
-                };
-                above || below
-            })
+        (0..self.assets.len())
+            .map(|a| self.breached_one(a, values[a], total))
             .collect()
+    }
+
+    /// The band decision for one asset holding `value` out of `total`.
+    pub fn breached_one(&self, a: usize, value: i128, total: i128) -> bool {
+        if total <= 0 {
+            return false;
+        }
+        // A rule without a band judges nothing: no asset is breached.
+        let Some(band_bp) = self.rule.band_bp() else {
+            return false;
+        };
+        let x = &self.assets[a];
+        let w = value * 10_000; // weight in bp is w / total
+        let band = i128::from(band_bp);
+        let above = match x.upper_bp {
+            Some(u) => w > i128::from(u) * total,
+            None => w - i128::from(x.weight_bp) * total > band * total,
+        };
+        let below = match x.lower_bp {
+            Some(l) => w < i128::from(l) * total,
+            None => i128::from(x.weight_bp) * total - w > band * total,
+        };
+        above || below
     }
 }
 
@@ -359,6 +361,7 @@ mod tests {
             r#"{"kind":"weekly"}"#,
             r#"{"kind":"band","bandBp":500}"#,
             r#"{"kind":"band","bandBp":500,"policy":"full","extra":1}"#,
+            r#"{"kind":"none","bandBp":500}"#,
             r#"{"kind":"calendar","period":"daily"}"#,
         ] {
             assert!(serde_json::from_str::<Rule>(bad).is_err(), "{bad}");
@@ -374,7 +377,7 @@ mod tests {
             start_month: "2000-13".into(),
         };
         assert_eq!(t.validate(), Err(TargetError::BadRule));
-        t.rule = Rule::None;
+        t.rule = Rule::None {};
         assert!(t.validate().is_ok());
         assert_eq!(t.breached(&[100]), vec![false]);
         // optional limits are left out of the JSON when absent
