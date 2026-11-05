@@ -43,6 +43,25 @@ describe('the wasm engine behind the seam', () => {
     expect(Object.keys(r!.reliability.byLevel)).toContain('ACTUAL_ETF')
   })
 
+  it('carries the M3 options through the seam: bounds, shortfall and the korea estimate', async () => {
+    const engine = await loaded()
+    const base = options({ initialUsd: 1000, monthlyContributionUsd: 0, taxRatePct: 22 })
+    const korea = await engine.compare([portfolio({ A: 60, B: 40 })], { ...base, taxMode: 'korea', taxDeductionKrw: 0, contributionPolicy: 'shortfall' })
+    expect(korea.failures).toEqual([])
+    const r = korea.results[0]!
+    expect(r.taxEstimate?.estimate).toBe(true)
+    expect(r.taxEstimate?.byYear).toHaveLength(1)
+    expect(r.warnings.map((w) => w.code)).toContain('tax_is_estimate')
+    // Absent options are the defaults: no estimate on a plain run.
+    const plain = await engine.compare([portfolio({ A: 60, B: 40 })], base)
+    expect(plain.results[0]!.taxEstimate).toBeUndefined()
+    // Bounds go on the portfolio; a bad one comes back as invalid_bounds, a good one on a calendar rule only warns.
+    const bad = await engine.compare([{ ...portfolio({ A: 60, B: 40 }), bounds: { A: { maxPct: 10 } } }], base)
+    expect(bad.failures.map((f) => f.reason)).toEqual(['invalid_bounds'])
+    const unused = await engine.compare([{ ...portfolio({ A: 60, B: 40 }), bounds: { A: { maxPct: 70 } } }], { ...base, rebalance: { kind: 'calendar', period: 'monthly' } })
+    expect(unused.results[0]!.warnings.map((w) => w.code)).toContain('bounds_unused')
+  })
+
   it('shares one dates array among the results, and every buffer is movable', async () => {
     const engine = await loaded()
     const compared = await engine.compare([portfolio({ A: 100 }, { id: 'a' }), portfolio({ B: 100 }, { id: 'b' })], options())
