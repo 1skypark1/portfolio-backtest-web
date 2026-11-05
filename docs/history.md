@@ -2,6 +2,19 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-06: M6 §8.5 해석 확정과 소유자 결정 (지휘 세션, Claude Opus 5.5)
+
+- S2와 S6이 §8.5를 따로 구현해 갈라진 11개 항목과 검토에서 나온 빈칸(P6, 매도 추정과 수수료, 해시 대상과 10진수 정준형, 다리 수수료, 수수료율 출처, 관측 정렬)을 지휘 세션이 정해 계약에 옮겼다. 근거는 [결정](decisions.md#m6-s2s6-85-해석-확정-2026-11-06). `planner`(Opus) 권장, `reviewer`(Opus) 2회 검토, 막는 지적 0으로 끝났다.
+- 소유자 결정: 실계좌 납입은 `shortfall`, 키 기한 1년, S8의 `webauthn-rs`(MPL-2.0 크레이트별 `exceptions`, RUSTSEC-2023-0071 `ignore`) 사전 승인, `.claude/settings.json`의 세션 도구 `allow` 커밋.
+- 다음: S2와 S6이 이 계약에 맞춰 코드를 고치고 S2를 병합한 뒤 두 구현을 대조한다.
+
+## 2026-11-05: M6 S4 토스 읽기 클라이언트 `pbl-toss` (Claude Sonnet 5.5 high)
+
+- 한 일: `crates/pbl-toss`에 읽기 전용 클라이언트를 만들었다. `ReadApi` 트레이트(계정, 보유, 주문 목록·상세, 매수 가능 금액, 매도 가능 수량, 수수료율, 거래 내역, 시세, 캔들, 환율, 미국 장 캘린더, 종목)와 `TossClient`, 그룹별 속도 제한(`RateLimiter`, 09:00~09:10 KST ORDER_INFO 3), 읽기 오류 분류(`ErrorClass`), 비밀 가림(`Secret`), 호스트 허용 목록(`HostPolicy`), `token.lock` 배타 잠금(`TokenLock`)이다. 모르는 열거값은 `Other(String)`으로 받고 모르는 필드는 무시한다. 쓰기 메서드는 토큰 발급 POST 하나뿐이고, 소스 검사 시험이 그것을 지킨다. S5의 코드는 보지 않았다.
+- 시험(40개 넘음, 건너뜀 0): 크레이트 안의 로컬 스텁 서버. 실패하는 시험을 먼저 썼다.
+- 토큰 규칙(§8.2): 첫 발급은 `authenticate()`가 한다. 만료 전에는 `refresh_margin`(기본 300초) 앞에서 `min_reissue_interval`(기본 60초)마다 한 번만 자동으로 다시 받는다. 401과 `ip-not-allowed`는 래치로 잠그고 이후 읽기는 통신 없이 같은 오류로 실패한다. 래치는 `reissue_after_auth_invalid`(소유자 확인 증표)로만 풀리고 AUTH_INVALID일 때만 한 번 발급한다. 만료 뒤에는 자동 발급이 없다.
+- 독립 검토(Opus high)가 고치게 한 것: 갱신 중 진행 중이던 요청의 401이 래치를 잠그던 경쟁(세대 번호로 구분하고 한 번 재시도), 토큰 기한이 맥 절전을 세지 않던 문제(벽시계 `Clock::wall`), 만료 뒤 자동 발급, 읽지 못한 오류 본문이 상태를 가리던 문제, `expires_in` 상한.
+- 한계: 실제 토스를 호출하지 않았다. 오류 본문 형식, 토큰 유효 시간, `execution` 하위 필드, `Date`·`X-RateLimit-*` 값은 명세로만 구현했다. HTTPS 경로(`NativeTls` + `PlatformVerifier`)는 로컬 스텁으로 못 타서 첫 실호출에서 처음 실행된다. `loopback_http_for_tests()`는 공개 함수다(루프백만 허용). 상태 잠금을 토큰 HTTP 호출 동안 잡아 갱신 중에는 다른 읽기가 최대 약 20초 기다린다. `transactionTypes`는 반복 파라미터로 보낸다(명세의 배열 표기 해석). 잠금 파일 열기는 심볼릭 링크를 따라간다(폴더가 0700이라 위험은 낮다).
 ## 2026-11-05: M6 S5 가짜 토스 서버 `pbl-toss-fake` (Claude Sonnet 5.5 medium)
 
 - 한 일: 읽기 경로 전부(accounts, holdings, orders 목록·상세, buying-power, sellable-quantity, commissions, prices, candles 1d, exchange-rate, market-calendar/US), 토큰 발급(새 토큰이 이전 토큰을 무효화), 상태 모형(보유·현금·주문·체결), 가정 토글(A1, A5(M7용), A6, A9, A10, A13, A17), 결함 주입(상태·코드·`Retry-After`·연결 끊기·지연), 읽기 사이 훅, 호출 계수(토큰 발급, `POST /orders`, 경로별, 요청 기록)를 만들었다. 시나리오 F1~F13, F26, F27은 `scenarios` 모듈에 있다. 응답 키는 `toss-shape.json`과 M5 실측 이름에 맞췄고 `pbl-toss`는 보지 않았다. 127.0.0.1에만 바인딩한다. 주문 생성은 만들지 않았다(`POST /orders`는 501이고 센다). HTTP 서버는 `Date` 생략과 연결 끊기를 위해 tokio로 직접 썼다(`axum`은 선언만 남음).
