@@ -8,6 +8,13 @@
 - 새 장부 규칙(L8)과 픽스처: 기본 세계(`baseline`)에는 주문이 없어 첫 대사에서 `UNKNOWN_ORDER`가 나지 않는다. F8, F9, F11, F26 늦은 주문은 첫 대사 뒤 `*_stage`로 주문을 넣고, F26은 처음부터 미체결 또는 당일 체결 주문이 있는 세계다.
 - 검토: `reviewer` Opus high. 차단 없음. 닫힌 주문이 체결 변경으로 다시 열림, 누적 평균 변경 때 현금이 `filledAmount`와 어긋남, F11 주문 시각이 미래, `POST` 외 쓰기를 못 셈, `Server` 즉시 drop, 단조 시계가 아닌 시간 측정을 고쳤다.
 
+## 2026-11-05: M6 S3 장부 저장 `pbl-ledger` (Claude Sonnet 5.5 high)
+
+- 한 일: 계약 §8.11의 L1~L8을 구현했다. 이벤트 표와 L2 해시(독립 바이트 배치로 대조), WAL·`synchronous=FULL`·`fullfsync`, UPDATE·DELETE 트리거, 커밋마다 앵커(임시 파일, fsync, 이름 바꾸기, 폴더 fsync), 열 때 전체 체인과 앵커 검증, 시계 규칙, 배타 잠금, `init`·`init_recover`(옛 장부를 읽기 전용으로 보관). 시험 47개는 임시 폴더의 합성 장부만 쓴다.
+- 검토(Fable high `data-auditor`): 차단 없음. 처리: `init_recover`가 살아 있는 쓰기 프로세스를 확인하지 않던 것(잠금 탐침), 읽기 전용 파일 등이 `LEDGER_CHAIN_BROKEN`으로 분류되던 것(`OpenFailed`), INSERT를 조용히 버리는 트리거와 스키마 검사 강화, `with_projection`이 이벤트 표를 건드리지 못하게 한 것, 소실된 장부의 고아 앵커 복구, 커밋 오류 뒤 실제로 기록된 이벤트 채택, 두 번째 `GENESIS`와 NUL 종류 거부, `verify()`가 뒤처진 앵커를 고치는 것, 앵커 지연 보고. 하지 않은 것: 프로세스 간 잠금 시험, 실제 전원 차단 내구성.
+- 알려진 한계: 앵커 뒤의 위조 이벤트는 크래시와 구별되지 않는다. 시계가 5초 넘게 앞섰다 돌아오면 그 시각을 지날 때까지 쓰기가 `CLOCK_SKEW`로 막힌다(계약에서 정할 일). 투영 표를 시작마다 다시 만드는 일(L4)과 첫 대사(L8)는 게이트웨이 몫이다.
+- 계약 외: 오류 코드 `LEDGER_LOCKED`, `LEDGER_INVALID_INPUT`은 §8.14에 없다.
+
 ## 2026-11-05: M6 S6 독립 계획 검증기 (Claude Sonnet 5.5 high)
 
 - 한 일: `scripts/verify_plan.py`(표준 라이브러리, `decimal`)를 계약 §8.5 문장만으로 썼다(`pbl-account`·`pbl-core`는 보지 않았다). 벡터 `data/verification/plan_cases.json` 35건은 합성 값이고 기대값은 손으로 계산했다(각 케이스의 `why`). P2 막음 11건, P4 밴드(prevClose 판정·시세 크기), P5 매도 한도, P7 단계 1·2(부족 금액 큰 순), P8 호가 올림·내림, P6 예비, P9 변형, P10 a~g를 어기는 케이스를 담았다. 형식: 입력은 케이스 객체, 출력은 `blocked`·`triggered`·`variant`·`funded`·`shortUsd`·`legs`·`invariantViolations`·`capExceeded`(`check` 연산은 뒤의 둘만).
