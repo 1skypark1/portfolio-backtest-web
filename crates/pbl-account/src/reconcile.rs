@@ -695,7 +695,13 @@ mod tests {
                 "2000-01-04T15:04:00.000Z",
             ), // another day
         ];
-        let got = classify_unledgered(&broker, &known, &[], &[plan.clone()], &BTreeSet::new());
+        let got = classify_unledgered(
+            &broker,
+            &known,
+            &[],
+            std::slice::from_ref(&plan),
+            &BTreeSet::new(),
+        );
         assert_eq!(
             got,
             vec![
