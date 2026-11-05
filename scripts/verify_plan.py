@@ -1,331 +1,521 @@
 #!/usr/bin/env python3
-"""Independent reference for docs/CONTRACT.md section 8.5 (account plan, P2-P10).
+"""Independent reference for docs/CONTRACT.md section 8.3 and 8.5 (account plan: P2-P10, hashes).
 
-Written from the contract text alone (standard library only, `decimal` for every amount), without reading the Rust
-crates, so that a disagreement with `pbl-account` points at an ambiguity or a bug.
+Written from the contract text alone (standard library only, exact `fractions.Fraction` arithmetic, no float), without
+reading the Rust crates, so that a disagreement with `pbl-account` points at an ambiguity or a bug.
 
     python scripts/verify_plan.py                 run data/verification/plan_cases.json and compare with its `expected`
-    python scripts/verify_plan.py --write-cases   regenerate plan_cases.json from build_cases() (expected values are
-                                                  hand-computed in this file, see each case's `why`)
+    python scripts/verify_plan.py --write-cases   regenerate plan_cases.json from build_cases() (the amounts in `expected`
+                                                  are hand-computed in this file, see each case's `why`; hashes are computed)
     python scripts/verify_plan.py --output FILE   also write {"cases": [{"name", "result"}]} for diffing another implementation
 
-Two operations
-  build  P2 gates, P4 band decision, P5-P9 sizes, P10 invariants -> plan result
-  check  P10 only, on legs given in the case (used to cover plans that violate P5-P10)
+CASE FORMAT (data/verification/plan_cases.json, `cases[]`). Field names are the contract's (section 8.3).
+  name, why          label and the hand calculation
+  op                 "build" (P2 gates, P4 decision, P5-P9 sizes, P10, hashes) or "check" (P10 only, on the given `legs`)
+  reason             "band" | "calendar" | "contribution"   (which plan the gateway is asked for; the day on which a rule
+                     fires and the composite January/July restore are not modeled, the case says which plan is wanted)
+  variant            "full" | "sellsOnly" | "buysOnly"
+  target             Target: assets[{symbol, weightBp, lowerBp?, upperBp?}] ascending by symbol, rule, cooldownHours
+  snapshot           Snapshot (contract fields). `openOrders` is the list read after; `openOrdersBefore` (top level of the
+                     case) is the list read before
+  config             now, ruleVersion, slipBp, feeReserveUsd, maxQuoteAgeSec, maxSpreadSec, maxReconcileAgeSec, leadMin, caps
+  state              reconcileOk, reconcileAt, halted
+  legs, funded       check only: the plan's legs (contract Leg fields) and its `funded` flag
+  expected           the result below
+RESULT (`build`): blocked (a SET of codes, compare without order), triggered, [if triggered: reason, variant, funded,
+  shortUsd, legs[Leg], cutoffAt, targetHash, snapshotHash, holdingsHash, planHash, invariantViolations (set of "a".."f"
+  and "partial"), capExceeded]. `check` returns invariantViolations and capExceeded only.
+  Amounts are canonical decimal strings (no exponent, no trailing zeros, "0" for zero), quantities integers.
+  Leg order: BUY legs by symbol ascending, then SELL legs by symbol ascending, legNo 1..n (P9). A leg's `refPriceAt` is the
+  quote's `quoteAt`.
 
-Money and prices are decimal strings, quantities integers, weights integer bp. No float is used.
-
-READING: marks places where the contract leaves a choice. The full list is in the S6 hand-over note to the conductor.
+READING: caps are `{maxLegs?, maxNotionalUsd?}` here (the contract names the field `caps` but not its keys); a missing
+  `config.caps` hashes as {}. Other READING: marks places where the contract still leaves a choice. The list is in the S6 hand-over note to the conductor.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import re
 import sys
 from datetime import datetime, timedelta, timezone
-from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, getcontext
+from fractions import Fraction
+from math import ceil, floor
 from pathlib import Path
-
-getcontext().prec = 50
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES_PATH = ROOT / "data" / "verification" / "plan_cases.json"
 
-TICK = Decimal("0.01")  # P8 (assumption A12)
-CENT = Decimal("0.01")
-BLOCK_ORDER = [
-    "MARKET_CLOSED", "PAST_CUTOFF", "STALE_QUOTE", "SNAPSHOT_INCONSISTENT",
-    "OPEN_ORDERS_PRESENT", "RECONCILE_STALE", "OWNER_HALT",
-]
+MU = 10 ** 6  # 1 USD = 10^6 micro-dollars (µ)
+TICK = Fraction(1, 100)  # P8 (assumption A12)
+DECIMAL_KEYS = {"priceUsd", "closeUsd", "usdBuyingPower", "krwBuyingPower", "avgPriceUsd", "fxUsdKrw", "commissionRate"}
+BLOCK_CODES = ["MARKET_CLOSED", "PAST_CUTOFF", "STALE_QUOTE", "SNAPSHOT_INCONSISTENT", "OPEN_ORDERS_PRESENT",
+               "RECONCILE_STALE", "OWNER_HALT", "UNCLASSIFIED_RESPONSE", "CONFIG_INVALID"]
+DECIMAL_RE = re.compile(r"^\d+(\.\d+)?$")
 
 
 class Undefined(ValueError):
-    """The contract text does not define the answer for this input (see READING notes)."""
+    """The contract text does not define the answer for this input."""
 
 
-def D(x) -> Decimal:
+def F(x) -> Fraction:
     if isinstance(x, float):
         raise TypeError("float is not allowed in plan inputs")
-    return Decimal(str(x))
+    return Fraction(str(x))
 
 
-def money(d: Decimal) -> str:
-    return format(d.quantize(CENT), "f")
+def floor_mu(x: Fraction) -> Fraction:
+    return Fraction(floor(x * MU), MU)
+
+
+def ceil_tick(x: Fraction) -> Fraction:
+    return Fraction(ceil(x / TICK)) * TICK
+
+
+def floor_tick(x: Fraction) -> Fraction:
+    return Fraction(floor(x / TICK)) * TICK
+
+
+def canon(x) -> str:
+    """Canonical decimal string (8.3): no exponent or '+', no trailing zeros, integers without a point, "0" for zero."""
+    f = x if isinstance(x, Fraction) else F(x)
+    sign = "-" if f < 0 else ""
+    f = abs(f)
+    for k in range(0, 40):
+        scaled = f * 10 ** k
+        if scaled.denominator == 1:
+            digits = str(scaled.numerator).rjust(k + 1, "0")
+            s = digits[: len(digits) - k] + ("." + digits[len(digits) - k:] if k else "")
+            if "." in s:
+                s = s.rstrip("0").rstrip(".")
+            return "0" if s == "0" else sign + s
+    raise Undefined("not a terminating decimal")
 
 
 def ts(s: str) -> datetime:
     return datetime.strptime(s, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=timezone.utc)
 
 
-def ceil_tick(x: Decimal) -> Decimal:
-    return (x / TICK).to_integral_value(ROUND_CEILING) * TICK
+def ts_str(d: datetime) -> str:
+    return d.strftime("%Y-%m-%dT%H:%M:%S.") + f"{d.microsecond // 1000:03d}Z"
 
 
-def floor_tick(x: Decimal) -> Decimal:
-    return (x / TICK).to_integral_value(ROUND_FLOOR) * TICK
+# --- hashes (8.3) ------------------------------------------------------------------------------------------------
+
+def jcs(obj) -> bytes:
+    # RFC 8785 for the value types used here (strings, integers, arrays, objects; no floats).
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
-def floor_int(x: Decimal) -> int:
-    return int(x.to_integral_value(ROUND_FLOOR))
+def obj_hash(domain: str, obj) -> str:
+    return hashlib.sha256(domain.encode() + b"\x00" + jcs(obj)).hexdigest()
+
+
+def canon_decimals(x):
+    if isinstance(x, dict):
+        return {k: (canon(v) if k in DECIMAL_KEYS and isinstance(v, str) else canon_decimals(v)) for k, v in x.items()}
+    if isinstance(x, list):
+        return [canon_decimals(v) for v in x]
+    return x
+
+
+def snapshot_hash(snap: dict) -> str:
+    s = canon_decimals(snap)
+    for key, sk in (("quotes", "symbol"), ("prevClose", "symbol"), ("holdings", "symbol"), ("openOrders", "orderId")):
+        s[key] = sorted(s[key], key=lambda r: r[sk])
+    return obj_hash("pbl/snapshot/v1", s)
+
+
+def holdings_hash(snap: dict) -> str:
+    rows = sorted(({"symbol": h["symbol"], "qty": h["qty"]} for h in snap["holdings"] if h["qty"] > 0),
+                  key=lambda r: r["symbol"])
+    return obj_hash("pbl/snapshot/v1", rows)
+
+
+def target_hash(target: dict) -> str:
+    # READING: assets are hashed in the given order (the contract sorts only the snapshot arrays); cases list them ascending.
+    return obj_hash("pbl/target/v1", target)
 
 
 # --- P2 ---------------------------------------------------------------------------------------------------------
 
-def gates(case: dict) -> list[str]:
+def fee_rate_ppm(snap: dict):
+    r = snap.get("commissionRate")
+    if not isinstance(r, str) or not DECIMAL_RE.match(r):
+        return None
+    return ceil(F(r) * MU)
+
+
+def gates(case: dict) -> set[str]:
     snap, cfg, st = case["snapshot"], case["config"], case["state"]
     now = ts(cfg["now"])
     out: set[str] = set()
+    slip = cfg["slipBp"]
+    reserve = cfg.get("feeReserveUsd", "0")
+    if not isinstance(slip, int) or isinstance(slip, bool) or not 0 <= slip <= 1000 \
+            or not DECIMAL_RE.match(str(reserve)):
+        out.add("CONFIG_INVALID")
+    if fee_rate_ppm(snap) is None:
+        out.add("UNCLASSIFIED_RESPONSE")
     if snap["session"]["state"] != "OPEN":
         out.add("MARKET_CLOSED")
     # READING: ages are measured against config.now (the check time), not snapshot.takenAt.
     # READING: UNKNOWN orders are modeled as state.halted (UNKNOWN_ORDER is a halt); M7 may need its own input.
-    # P3: cutoff = close - leadMin. READING: the plan needs now strictly before cutoff.
-    cutoff = ts(snap["session"]["closeAt"]) - timedelta(minutes=cfg["leadMin"])
-    if not now < cutoff:
+    cutoff = ts(snap["session"]["closeAt"]) - timedelta(minutes=cfg["leadMin"])  # P3
+    if not now < cutoff:  # READING: the plan needs now strictly before cutoff
         out.add("PAST_CUTOFF")
     symbols = {a["symbol"] for a in case["target"]["assets"]}  # READING: "plan symbols" = target symbols
     for q in snap["quotes"]:
         if q["symbol"] not in symbols:
             continue
         # null quoteAt cannot prove freshness; READING: age exactly maxQuoteAgeSec still passes ("안에")
-        if q.get("quoteAt") is None or (now - ts(q["quoteAt"])).total_seconds() > cfg["maxQuoteAgeSec"]:
+        if q.get("quoteAt") is None or now - ts(q["quoteAt"]) > timedelta(seconds=cfg["maxQuoteAgeSec"]):
             out.add("STALE_QUOTE")
     parts = [ts(v) for v in snap["parts"].values()]
-    if (max(parts) - min(parts)).total_seconds() > cfg["maxSpreadSec"]:
+    if max(parts) - min(parts) > timedelta(seconds=cfg["maxSpreadSec"]):
         out.add("SNAPSHOT_INCONSISTENT")
-    before = sorted(o["orderId"] for o in snap["openOrdersBefore"])
-    after = sorted(o["orderId"] for o in snap["openOrdersAfter"])
+    before = sorted(o["orderId"] for o in case["openOrdersBefore"])
+    after = sorted(o["orderId"] for o in snap["openOrders"])
     if before != after:
         out.add("SNAPSHOT_INCONSISTENT")
-    if any(o["symbol"] in symbols for o in snap["openOrdersAfter"]):
+    if any(o["symbol"] in symbols for o in snap["openOrders"]):
         out.add("OPEN_ORDERS_PRESENT")
-    # READING: a not-OK reconcile is treated like a stale one (the contract names only the age code for P2)
-    if not st["reconcileOk"] or (now - ts(st["reconcileAt"])).total_seconds() > cfg["maxReconcileAgeSec"]:
+    # READING: a not-OK reconcile is reported as RECONCILE_STALE (the contract names only the age code for P2)
+    if not st["reconcileOk"] or now - ts(st["reconcileAt"]) > timedelta(seconds=cfg["maxReconcileAgeSec"]):
         out.add("RECONCILE_STALE")
     if st.get("halted"):
         out.add("OWNER_HALT")
-    # READING: several block codes are listed in BLOCK_ORDER order; no vector combines two, compare as a set to be safe.
-    return [c for c in BLOCK_ORDER if c in out]
+    return out
 
 
-# --- helpers ----------------------------------------------------------------------------------------------------
+# --- shared quantities (P4, P6) ---------------------------------------------------------------------------------
 
-def price_map(rows, key="priceUsd") -> dict[str, Decimal]:
-    return {r["symbol"]: D(r[key]) for r in rows}
+class Ctx:
+    """Exact quantities every later step needs, computed once from a case."""
+
+    def __init__(self, case: dict):
+        snap, cfg = case["snapshot"], case["config"]
+        self.case = case
+        self.assets = sorted(case["target"]["assets"], key=lambda a: a["symbol"])
+        self.syms = [a["symbol"] for a in self.assets]
+        self.ref = {q["symbol"]: F(q["priceUsd"]) for q in snap["quotes"]}
+        self.ref_at = {q["symbol"]: q["quoteAt"] for q in snap["quotes"]}
+        self.prev = {q["symbol"]: F(q["closeUsd"]) for q in snap["prevClose"]}
+        self.qty = {h["symbol"]: h["qty"] for h in snap["holdings"]}
+        self.sellable = {h["symbol"]: h["sellableQty"] for h in snap["holdings"]}
+        self.p6 = max(Fraction(0), F(snap["cash"]["usdBuyingPower"]) - F(cfg.get("feeReserveUsd", "0")))  # P6
+        self.ppm = fee_rate_ppm(snap)
+        slip = Fraction(cfg["slipBp"], 10000)
+        self.buy_limit = {s: ceil_tick(self.ref[s] * (1 + slip)) for s in self.syms}  # P8
+        self.sell_limit = {s: floor_tick(self.ref[s] * (1 - slip)) for s in self.syms}
+        # READING: target holdings only (out-of-target holdings are left out of every total)
+        self.val = {s: self.qty.get(s, 0) * self.ref[s] for s in self.syms}  # refPrice value
+        self.t0 = sum(self.val.values(), Fraction(0)) + self.p6  # T0 (P4)
+        self.rule = case["target"]["rule"]
+
+    def band(self, a: dict, v: Fraction, V: Fraction) -> bool:
+        """P4 judgement formula: is asset `a` with value v out of the band when the denominator is V (strict, exact)."""
+        bp = self.rule.get("bandBp")
+        if bp is None:
+            raise Undefined("band formula needs a band or composite rule")
+        w = a["weightBp"]
+        up = a.get("upperBp")
+        lo = a.get("lowerBp")
+        above = 10000 * v > up * V if up is not None else 10000 * v - w * V > bp * V
+        below = 10000 * v < lo * V if lo is not None else w * V - 10000 * v > bp * V
+        return above or below
+
+    def breached(self) -> set[str]:
+        V = sum((self.qty.get(s, 0) * self.prev[s] for s in self.syms), Fraction(0))  # prevClose value, no cash
+        if V == 0:
+            raise Undefined("zero prevClose value")
+        return {a["symbol"] for a in self.assets if self.band(a, self.qty.get(a["symbol"], 0) * self.prev[a["symbol"]], V)}
+
+    def has_formula(self) -> bool:
+        return self.rule["kind"] in ("band", "composite")
+
+    def is_partial(self) -> bool:
+        return self.case["reason"] == "band" and self.rule.get("policy") == "partial"
 
 
-def weights_bp(qty: dict[str, int], px: dict[str, Decimal], symbols) -> dict[str, Decimal]:
-    # READING: weights are over the holdings of target symbols only; cash is not in the denominator.
-    vals = {s: qty.get(s, 0) * px[s] for s in symbols}
-    total = sum(vals.values(), Decimal(0))
-    if total == 0:
-        raise Undefined("zero portfolio value")
-    return {s: vals[s] * 10000 / total for s in symbols}
+def fee_of(notional: Fraction, ppm: int) -> Fraction:
+    """P8: ceil(notional * ppm / 10^6) in µ, returned in USD."""
+    return Fraction(ceil(notional * ppm), MU)
 
 
-def breach(case: dict) -> bool:
-    """P4: band test on prevClose weights; strictly outside [lowerBp, upperBp] is a breach."""
-    snap = case["snapshot"]
-    qty = {h["symbol"]: h["qty"] for h in snap["holdings"]}
-    w = weights_bp(qty, price_map(snap["prevClose"], "closeUsd"), [a["symbol"] for a in case["target"]["assets"]])
-    return any(w[a["symbol"]] < a["lowerBp"] or w[a["symbol"]] > a["upperBp"] for a in case["target"]["assets"])
+# --- targets and sizes (P4, P5, P7, P8) -------------------------------------------------------------------------
+
+def target_amounts(ctx: Ctx) -> dict[str, Fraction]:
+    case = ctx.case
+    if case["reason"] == "contribution":
+        return shortfall_targets(ctx)
+    amt = {a["symbol"]: floor_mu(ctx.t0 * a["weightBp"] / 10000) for a in ctx.assets}
+    if ctx.is_partial():
+        br = ctx.breached()
+        rest = [s for s in ctx.syms if s not in br]
+        base = sum((ctx.val[s] for s in rest), Fraction(0))
+        if base != 0:
+            pool = ctx.t0 - sum((amt[s] for s in br), Fraction(0))
+            # READING: breached symbols use their (µ-floored) full target; the rest share what is left by refPrice value
+            for s in rest:
+                amt[s] = floor_mu(pool * ctx.val[s] / base)
+    return amt
 
 
-def fee(case: dict, notional: Decimal) -> Decimal:
-    # READING: fee estimate = notional * feeBps / 10000, not rounded (the contract gives no formula)
-    return notional * D(case["config"].get("feeBps", 0)) / 10000
+def contribution_n(ctx: Ctx) -> Fraction:
+    # N = floor(C / (1 + feeRatePpm/10^6)) - 10µ * number of target symbols, in µ, C = P6
+    return floor_mu(ctx.p6 / (1 + Fraction(ctx.ppm, MU))) - Fraction(10, MU) * len(ctx.syms)
 
 
-def budget(case: dict) -> Decimal:
-    return D(case["snapshot"]["cash"]["usdBuyingPower"]) - D(case["config"].get("feeReserveUsd", "0"))  # P6
+def shortfall_targets(ctx: Ctx) -> dict[str, Fraction]:
+    n = contribution_n(ctx)
+    t = {a["symbol"]: Fraction(a["weightBp"], 10000) for a in ctx.assets}
+    order = sorted(ctx.syms, key=lambda s: (ctx.val[s] / t[s], s))
+    mu = None
+    for k in range(1, len(order) + 1):
+        head = order[:k]
+        cand = (n + sum((ctx.val[s] for s in head), Fraction(0))) / sum((t[s] for s in head), Fraction(0))
+        if k == len(order) or cand <= ctx.val[order[k]] / t[order[k]]:
+            mu = cand
+            break
+    # READING: mu is floored to µ first and mu*t_a is floored again (the vectors use values exact in µ)
+    mu = floor_mu(mu)
+    return {s: floor_mu(mu * t[s]) for s in ctx.syms}
 
 
-# --- P5-P9 ------------------------------------------------------------------------------------------------------
-
-def size_legs(case: dict, variant: str) -> tuple[list[dict], Decimal, bool, Decimal]:
-    cfg, snap = case["config"], case["snapshot"]
-    slip = D(cfg["slipBp"]) / 10000
-    px = price_map(snap["quotes"])
-    qty = {h["symbol"]: h["qty"] for h in snap["holdings"]}
-    sellable = {h["symbol"]: h["sellableQty"] for h in snap["holdings"]}
-    assets = sorted(case["target"]["assets"], key=lambda a: a["symbol"])
-    syms = [a["symbol"] for a in assets]
-    # READING: the sizing base is the quote value of target-symbol holdings only (cash excluded), as for P10 weights.
-    total = sum((qty.get(s, 0) * px[s] for s in syms), Decimal(0))
-    diff = {a["symbol"]: total * a["weightBp"] / 10000 - qty.get(a["symbol"], 0) * px[a["symbol"]] for a in assets}
-
-    sells, buys = [], []
-    if variant in ("full", "sellsOnly"):
-        for s in syms:
+def size_legs(ctx: Ctx):
+    case = ctx.case
+    variant = case["variant"]
+    amt = target_amounts(ctx)
+    diff = {s: amt[s] - ctx.val[s] for s in ctx.syms}
+    if case["reason"] == "contribution":
+        diff = {s: max(Fraction(0), d) for s, d in diff.items()}
+    q_sell, q_buy = {}, {}
+    if variant != "buysOnly":
+        for s in ctx.syms:
             if diff[s] < 0:
-                n = min(floor_int(-diff[s] / px[s]), qty.get(s, 0), sellable.get(s, 0))  # P5
+                n = min(floor(-diff[s] / ctx.ref[s]), ctx.qty.get(s, 0), ctx.sellable.get(s, 0))  # P5
                 if n > 0:
-                    lim = floor_tick(px[s] * (1 - slip))  # P8
-                    sells.append(dict(symbol=s, side="SELL", qty=n, limit=lim, ref=px[s]))
-    limit_of = {s: ceil_tick(px[s] * (1 + slip)) for s in syms}
-    bq = {s: 0 for s in syms}
-    if variant in ("full", "buysOnly"):
-        for s in syms:
+                    q_sell[s] = n
+    if variant != "sellsOnly":
+        for s in ctx.syms:
             if diff[s] > 0:
-                bq[s] = floor_int(diff[s] / limit_of[s])  # P7 step 1
+                q_buy[s] = floor(diff[s] / ctx.buy_limit[s])  # P7 step 1
 
-        def remaining(s):
-            return diff[s] - bq[s] * limit_of[s]
+    def cost(s, q):  # estNotional + estFee of a buy leg of q shares
+        notional = q * ctx.buy_limit[s]
+        return notional + fee_of(notional, ctx.ppm)
 
-        def cost(s, n):
-            return n * limit_of[s] + fee(case, n * limit_of[s])
+    def need():
+        return sum((cost(s, q) for s, q in q_buy.items()), Fraction(0))
 
-        if variant == "full":
-            # READING: "매수 한도를 풀고" = step 2 runs with unlimited money; each symbol takes a share while that
-            # share reduces its deviation (limit < 2*remaining). funded is decided afterwards against P6.
-            for s in syms:
-                while remaining(s) > 0 and limit_of[s] < 2 * remaining(s):
-                    bq[s] += 1
-        else:
-            left = budget(case) - sum((cost(s, bq[s]) for s in syms), Decimal(0))
-            if left < 0:
-                raise Undefined("buysOnly: step 1 already exceeds the money (contract does not say how to cut)")
-            while True:
-                # READING: candidates must reduce deviation and fit the money; largest shortfall first, symbol asc.
-                cands = [s for s in syms if remaining(s) > 0 and limit_of[s] < 2 * remaining(s)
-                         and cost(s, 1) <= left]
-                if not cands:
+    funded = need() <= ctx.p6
+    short = Fraction(0)
+    if not funded:
+        short = Fraction(ceil((need() - ctx.p6) * 100), 100)  # P9: round up to the cent
+    elif variant != "sellsOnly":
+        # P7 steps 2-3 (only when funded): one share at a time, largest remaining shortfall first (refPrice basis)
+        while True:
+            def rem(s):
+                return diff[s] - q_buy.get(s, 0) * ctx.ref[s]
+            added = False
+            for s in sorted((s for s in ctx.syms if diff[s] > 0), key=lambda s: (-rem(s), s)):
+                if rem(s) * 2 <= ctx.ref[s]:  # one more share would not reduce the deviation
+                    continue
+                trial = need() - cost(s, q_buy.get(s, 0)) + cost(s, q_buy.get(s, 0) + 1)
+                if trial <= ctx.p6:
+                    q_buy[s] = q_buy.get(s, 0) + 1
+                    added = True
                     break
-                best = max(cands, key=lambda s: (remaining(s), [-ord(c) for c in s]))
-                bq[best] += 1
-                left -= cost(best, 1)
-        for s in syms:
-            if bq[s] > 0:
-                buys.append(dict(symbol=s, side="BUY", qty=bq[s], limit=limit_of[s], ref=px[s]))
-    need = sum((b["qty"] * b["limit"] + fee(case, b["qty"] * b["limit"]) for b in buys), Decimal(0))
-    p6 = budget(case)
-    funded = need <= p6 if variant == "full" else True
-    short = (need - p6).quantize(CENT, ROUND_CEILING) if variant == "full" and not funded else Decimal(0)
+            if not added:
+                break
     legs = []
-    for i, l in enumerate(sells + buys, 1):  # READING: sells first, then buys, each by symbol ascending
-        legs.append(dict(
-            legNo=i, symbol=l["symbol"], side=l["side"], qty=l["qty"], orderType="LIMIT", timeInForce="CLS",
-            limitPriceUsd=money(l["limit"]), refPriceUsd=money(l["ref"]), estNotionalUsd=money(l["qty"] * l["limit"])))
-    return legs, need, funded, short
+    for side, qs, limit in (("BUY", q_buy, ctx.buy_limit), ("SELL", q_sell, ctx.sell_limit)):
+        for s in sorted(qs):
+            if qs[s] <= 0:
+                continue
+            notional = qs[s] * limit[s]
+            legs.append({"symbol": s, "side": side, "qty": qs[s], "orderType": "LIMIT", "timeInForce": "CLS",
+                         "limitPriceUsd": canon(limit[s]), "refPriceUsd": canon(ctx.ref[s]),
+                         "refPriceAt": ctx.ref_at[s], "estNotionalUsd": canon(notional),
+                         "estFeeUsd": canon(fee_of(notional, ctx.ppm))})
+    for i, l in enumerate(legs, 1):
+        l["legNo"] = i
+    return legs, funded, short
 
 
 # --- P10 --------------------------------------------------------------------------------------------------------
 
-def invariants(case: dict, legs: list[dict], funded: bool) -> tuple[list[str], bool]:
-    snap, cfg = case["snapshot"], case["config"]
-    px = price_map(snap["quotes"])
-    qty = {h["symbol"]: h["qty"] for h in snap["holdings"]}
-    sellable = {h["symbol"]: h["sellableQty"] for h in snap["holdings"]}
-    assets = case["target"]["assets"]
-    syms = [a["symbol"] for a in assets]
+def invariants(ctx: Ctx, legs: list[dict], funded: bool) -> tuple[list[str], bool]:
+    cfg = ctx.case["config"]
     bad: set[str] = set()
     if any(l["qty"] <= 0 for l in legs):  # (a)
         bad.add("a")
     for l in legs:  # (b)
-        if l["side"] == "SELL" and l["qty"] > min(qty.get(l["symbol"], 0), sellable.get(l["symbol"], 0)):
+        if l["side"] == "SELL" and l["qty"] > min(ctx.qty.get(l["symbol"], 0), ctx.sellable.get(l["symbol"], 0)):
             bad.add("b")
-    if funded:  # (c) applies to funded plans only
-        buy_total = sum((D(l["limitPriceUsd"]) * l["qty"] for l in legs if l["side"] == "BUY"), Decimal(0))
-        fees = sum((fee(case, D(l["limitPriceUsd"]) * l["qty"]) for l in legs if l["side"] == "BUY"), Decimal(0))
-        if buy_total + fees > budget(case):
+    if funded:  # (c): buy notional + buy fee, sells excluded
+        total = sum((F(l["estNotionalUsd"]) + F(l["estFeeUsd"]) for l in legs if l["side"] == "BUY"), Fraction(0))
+        if total > ctx.p6:
             bad.add("c")
-    sold = {l["symbol"] for l in legs if l["side"] == "SELL"}
-    if sold & {l["symbol"] for l in legs if l["side"] == "BUY"}:  # (d)
+    if {l["symbol"] for l in legs if l["side"] == "SELL"} & {l["symbol"] for l in legs if l["side"] == "BUY"}:  # (d)
         bad.add("d")
-    after = dict(qty)
-    for l in legs:  # (e)(f): post-trade holdings valued at the quote (refPrice)
-        after[l["symbol"]] = after.get(l["symbol"], 0) + (l["qty"] if l["side"] == "BUY" else -l["qty"])
-    wb = weights_bp(qty, px, syms)
-    wa = weights_bp(after, px, syms)
-    tgt = {a["symbol"]: a["weightBp"] for a in assets}
-    if sum(abs(wa[s] - tgt[s]) for s in syms) > sum(abs(wb[s] - tgt[s]) for s in syms):
-        bad.add("e")
-    for a in assets:  # (f)
-        s = a["symbol"]
-        if a["lowerBp"] <= wb[s] <= a["upperBp"] and not (a["lowerBp"] <= wa[s] <= a["upperBp"]):
-            bad.add("f")
-    # READING: P10(f) "in range" uses quote weights (P4 names prevClose only for the band decision).
-    # READING: the (g) notional is the sum of estNotionalUsd over buys and sells.
+    after = dict(ctx.val)
+    for l in legs:
+        if l["symbol"] in after:  # a leg outside the target is not valued
+            after[l["symbol"]] += (1 if l["side"] == "BUY" else -1) * l["qty"] * ctx.ref[l["symbol"]]
+    if ctx.is_partial():  # instead of (e)(f)
+        amt = target_amounts(ctx)
+        for l in legs:
+            s = l["symbol"]
+            sign = 1 if l["side"] == "BUY" else -1
+            moved = ctx.val[s] + sign * l["qty"] * ctx.ref[s]
+            if sign * (amt[s] - ctx.val[s]) < 0:
+                bad.add("partial")  # moves away from the arrival amount
+            elif sign * (amt[s] - moved) < 0 and -sign * (amt[s] - moved) >= ctx.ref[s]:
+                bad.add("partial")  # overshoots by one share or more
+    else:
+        # fixed denominator T0 for both weights (READING: weights are over target symbols' refPrice value)
+        dev_b = sum((abs(ctx.val[a["symbol"]] / ctx.t0 - Fraction(a["weightBp"], 10000)) for a in ctx.assets), Fraction(0))
+        dev_a = sum((abs(after[a["symbol"]] / ctx.t0 - Fraction(a["weightBp"], 10000)) for a in ctx.assets), Fraction(0))
+        if dev_a > dev_b:  # (e)
+            bad.add("e")
+        if ctx.has_formula():  # (f) in range before, out of range after (P4 formula with T0 and refPrice values)
+            for a in ctx.assets:
+                s = a["symbol"]
+                if not ctx.band(a, ctx.val[s], ctx.t0) and ctx.band(a, after[s], ctx.t0):
+                    bad.add("f")
     caps = cfg.get("caps") or {}
-    over = False  # (g) display only in M6; READING: a cap equal to the value is allowed
+    over = False  # (g) display only in M6; READING: a cap equal to the value is allowed; notional = sum of estNotionalUsd
     if "maxLegs" in caps and len(legs) > caps["maxLegs"]:
         over = True
-    if "maxNotionalUsd" in caps and sum((D(l["estNotionalUsd"]) for l in legs), Decimal(0)) > D(caps["maxNotionalUsd"]):
+    if "maxNotionalUsd" in caps and sum((F(l["estNotionalUsd"]) for l in legs), Fraction(0)) > F(caps["maxNotionalUsd"]):
         over = True
     return sorted(bad), over
 
 
 # --- driver -----------------------------------------------------------------------------------------------------
 
+def canon_decimals_caps(caps: dict) -> dict:
+    return {k: (canon(v) if k == "maxNotionalUsd" else v) for k, v in caps.items()}
+
+
 def run_case(case: dict) -> dict:
     if case["op"] == "check":
-        bad, over = invariants(case, case["legs"], case["funded"])
+        ctx = Ctx(case)
+        bad, over = invariants(ctx, case["legs"], case["funded"])
         return {"invariantViolations": bad, "capExceeded": over}
     blocked = gates(case)
     if blocked:
-        return {"blocked": blocked}
-    if case["reason"] == "band" and not breach(case):
-        return {"blocked": [], "triggered": False}
-    legs, _need, funded, short = size_legs(case, case["variant"])
-    bad, over = invariants(case, legs, funded)
-    return {"blocked": [], "triggered": True, "variant": case["variant"], "funded": funded,
-            "shortUsd": money(short), "legs": legs, "invariantViolations": bad, "capExceeded": over}
+        return {"blocked": sorted(blocked)}
+    ctx = Ctx(case)
+    reason, variant = case["reason"], case["variant"]
+    if reason == "band":
+        if variant == "buysOnly":
+            raise Undefined("band plans are full or sellsOnly")
+        if not ctx.breached():
+            return {"blocked": [], "triggered": False}
+    elif reason == "contribution":
+        if variant != "buysOnly":
+            raise Undefined("contribution plans are buysOnly")
+        if contribution_n(ctx) <= 0:
+            return {"blocked": [], "triggered": False}
+    legs, funded, short = size_legs(ctx)
+    if not legs or (reason == "contribution" and not any(l["side"] == "BUY" for l in legs)):
+        return {"blocked": [], "triggered": False}  # READING: a plan without legs (or a contribution without a buy) is not made
+    bad, over = invariants(ctx, legs, funded)
+    snap, cfg = case["snapshot"], case["config"]
+    cutoff = ts_str(ts(snap["session"]["closeAt"]) - timedelta(minutes=cfg["leadMin"]))
+    t_hash, s_hash, h_hash = target_hash(case["target"]), snapshot_hash(snap), holdings_hash(snap)
+    p_hash = obj_hash("pbl/plan/v1", {
+        "ruleVersion": cfg["ruleVersion"], "targetHash": t_hash, "snapshotHash": s_hash, "holdingsHash": h_hash,
+        "reason": reason, "variant": variant, "legs": legs, "caps": canon_decimals_caps(cfg.get("caps") or {}),
+        "cutoffAt": cutoff})
+    return {"blocked": [], "triggered": True, "reason": reason, "variant": variant, "funded": funded,
+            "shortUsd": canon(short), "legs": legs, "cutoffAt": cutoff, "targetHash": t_hash, "snapshotHash": s_hash,
+            "holdingsHash": h_hash, "planHash": p_hash, "invariantViolations": bad, "capExceeded": over}
 
 
 def run_all(cases: list[dict]) -> list[dict]:
     return [{"name": c["name"], "result": run_case(c)} for c in cases]
 
 
+def normalize(result: dict) -> dict:
+    """Result with the set-valued fields sorted, for comparison."""
+    r = dict(result)
+    for k in ("blocked", "invariantViolations"):
+        if k in r:
+            r[k] = sorted(r[k])
+    return r
+
+
 # --- vectors (hand-computed) -----------------------------------------------------------------------------------
 
-def base_case(name: str) -> dict:
+Q = "2026-03-10T16:59:30.000Z"
+
+
+def base_case(name: str, bp: str = "500.00", rate: str = "0.0001") -> dict:
+    """Quotes AAA 100 / BBB 50 / CCC 200, holdings 60 / 30 / 10 (values 6000 / 1500 / 2000), targets 50 / 30 / 20 %."""
     return {
         "name": name, "op": "build", "reason": "band", "variant": "full",
         "target": {"assets": [
             {"symbol": "AAA", "weightBp": 5000, "lowerBp": 4000, "upperBp": 6000},
             {"symbol": "BBB", "weightBp": 3000, "lowerBp": 2000, "upperBp": 4000},
-            {"symbol": "CCC", "weightBp": 2000, "lowerBp": 1000, "upperBp": 3000}]},
+            {"symbol": "CCC", "weightBp": 2000, "lowerBp": 1000, "upperBp": 3000}],
+            "rule": {"kind": "band", "bandBp": 500, "policy": "full"}, "cooldownHours": 72},
         "snapshot": {
             "takenAt": "2026-03-10T16:59:40.000Z", "tradingDate": "2026-03-10",
-            "session": {"state": "OPEN", "closeAt": "2026-03-10T20:00:00.000Z"},
+            "session": {"state": "OPEN", "closeAt": "2026-03-10T20:00:00.000Z", "cutoffAt": "2026-03-10T19:00:00.000Z"},
             "holdings": [{"symbol": "AAA", "qty": 60, "sellableQty": 60},
                          {"symbol": "BBB", "qty": 30, "sellableQty": 30},
                          {"symbol": "CCC", "qty": 10, "sellableQty": 10}],
-            "cash": {"usdBuyingPower": "2000.00"},
-            "openOrdersBefore": [], "openOrdersAfter": [],
-            "quotes": [{"symbol": "AAA", "priceUsd": "100.00", "quoteAt": "2026-03-10T16:59:30.000Z"},
-                       {"symbol": "BBB", "priceUsd": "50.00", "quoteAt": "2026-03-10T16:59:30.000Z"},
-                       {"symbol": "CCC", "priceUsd": "200.00", "quoteAt": "2026-03-10T16:59:30.000Z"}],
+            "cash": {"usdBuyingPower": bp, "krwBuyingPower": "0"},
+            "openOrders": [],
+            "quotes": [{"symbol": "AAA", "priceUsd": "100.00", "quoteAt": Q},
+                       {"symbol": "BBB", "priceUsd": "50.00", "quoteAt": Q},
+                       {"symbol": "CCC", "priceUsd": "200.00", "quoteAt": Q}],
             "prevClose": [{"symbol": "AAA", "closeUsd": "100.00"}, {"symbol": "BBB", "closeUsd": "50.00"},
                           {"symbol": "CCC", "closeUsd": "200.00"}],
+            "fxUsdKrw": "1300.50", "commissionRate": rate,
             "parts": {"holdings": "2026-03-10T16:59:36.000Z", "cash": "2026-03-10T16:59:38.000Z",
                       "quotes": "2026-03-10T16:59:40.000Z"}},
-        "config": {"now": "2026-03-10T17:00:00.000Z", "slipBp": 100, "feeBps": 0, "feeReserveUsd": "0.00",
+        "openOrdersBefore": [],
+        "config": {"now": "2026-03-10T17:00:00.000Z", "ruleVersion": "1", "slipBp": 100, "feeReserveUsd": "0.00",
                    "maxQuoteAgeSec": 60, "maxSpreadSec": 20, "maxReconcileAgeSec": 600, "leadMin": 60},
         "state": {"reconcileOk": True, "reconcileAt": "2026-03-10T16:55:00.000Z", "halted": False},
     }
 
 
-GOOD_LEGS = [
-    {"legNo": 1, "symbol": "AAA", "side": "SELL", "qty": 12, "orderType": "LIMIT", "timeInForce": "CLS",
-     "limitPriceUsd": "99.00", "refPriceUsd": "100.00", "estNotionalUsd": "1188.00"},
-    {"legNo": 2, "symbol": "BBB", "side": "BUY", "qty": 27, "orderType": "LIMIT", "timeInForce": "CLS",
-     "limitPriceUsd": "50.50", "refPriceUsd": "50.00", "estNotionalUsd": "1363.50"},
-]
-SELL_AAA_12 = GOOD_LEGS[0]
-BUY_BBB_27 = GOOD_LEGS[1]
-
-
-def leg(no, sym, side, qty, lim, ref):
+def leg(no, sym, side, qty, limit, ref, notional, fee):
     return {"legNo": no, "symbol": sym, "side": side, "qty": qty, "orderType": "LIMIT", "timeInForce": "CLS",
-            "limitPriceUsd": lim, "refPriceUsd": ref, "estNotionalUsd": money(Decimal(lim) * qty)}
+            "limitPriceUsd": limit, "refPriceUsd": ref, "refPriceAt": Q, "estNotionalUsd": notional, "estFeeUsd": fee}
 
 
-# Hand calculation shared by the build cases (quote value V = 60*100 + 30*50 + 10*200 = 6000+1500+2000 = 9500):
-#   target amounts 4750 / 2850 / 1900, diffs AAA -1250, BBB +1350, CCC -100.
-#   AAA: SELL floor(1250/100)=12 at floorTick(100*0.99)=99.00.  CCC: floor(100/200)=0 -> no leg.
-#   BBB: limit ceilTick(50*1.01)=50.50, step 1 floor(1350/50.50)=26 (26*50.5=1313), remaining 37 > 50.5/2 -> step 2 adds 1
-#   -> 27 shares, notional 1363.50.  prevClose weights 6316/1579/2105 bp: AAA above 6000 -> band breach.
+def plan(case, funded, short, legs, violations=(), over=False, variant=None, reason=None):
+    """Expected build result; the amounts are the hand-computed ones, the hashes come from the hash functions."""
+    snap, cfg = case["snapshot"], case["config"]
+    cutoff = "2026-03-10T19:00:00.000Z"
+    variant = variant or case["variant"]
+    reason = reason or case["reason"]
+    t, s, h = target_hash(case["target"]), snapshot_hash(snap), holdings_hash(snap)
+    p = obj_hash("pbl/plan/v1", {"ruleVersion": cfg["ruleVersion"], "targetHash": t, "snapshotHash": s,
+                                 "holdingsHash": h, "reason": reason, "variant": variant, "legs": legs,
+                                 "caps": canon_decimals_caps(cfg.get("caps") or {}), "cutoffAt": cutoff})
+    return {"blocked": [], "triggered": True, "reason": reason, "variant": variant, "funded": funded, "shortUsd": short,
+            "legs": legs, "cutoffAt": cutoff, "targetHash": t, "snapshotHash": s, "holdingsHash": h, "planHash": p,
+            "invariantViolations": list(violations), "capExceeded": over}
+
+
+# Unfunded base (BP 500, rate 0.0001 -> 100 ppm). T0 = 6000 + 1500 + 2000 + 500 = 10000; targets 5000 / 3000 / 2000.
+#   diffs AAA -1000, BBB +1500, CCC 0. SELL AAA floor(1000/100) = 10 at floorTick(99) = 99 (notional 990, fee 990*100 µ = 0.099).
+#   BBB limit ceilTick(50.5) = 50.5: floor(1500/50.5) = 29 (1464.5; 30 would be 1515), fee 1464.5*100 µ = 0.14645.
+#   Step 1 need 1464.5 + 0.14645 = 1464.64645 > P6 500: funded=false, shortUsd = ceil-cent(964.64645) = 964.65.
+#   Band: prevClose value 9500, AAA 6000/9500 -> 10000*6000 = 6.0e7 > 6000*9500 = 5.7e7 (upper bound) -> breach.
+U_LEGS = [leg(1, "BBB", "BUY", 29, "50.5", "50", "1464.5", "0.14645"),
+          leg(2, "AAA", "SELL", 10, "99", "100", "990", "0.099")]
+
+
 def build_cases() -> list[dict]:
     cases = []
 
@@ -334,80 +524,221 @@ def build_cases() -> list[dict]:
         case["why"] = why
         cases.append(case)
 
-    c = base_case("full_funded")
-    add(c, {"blocked": [], "triggered": True, "variant": "full", "funded": True, "shortUsd": "0.00",
-            "legs": GOOD_LEGS, "invariantViolations": [], "capExceeded": False},
-        "See the shared hand calculation. Need 1363.50 <= buying power 2000.00 so funded. After trade: AAA 48*100=4800, "
-        "BBB 57*50=2850, CCC 2000, total 9650; sum|w-t| 0.0145 < before 0.28421 (e ok); CCC stays in range.")
-
-    c = base_case("no_breach_band_not_triggered")
-    c["snapshot"]["holdings"] = [{"symbol": "AAA", "qty": 60, "sellableQty": 60},
-                                 {"symbol": "BBB", "qty": 50, "sellableQty": 50},
-                                 {"symbol": "CCC", "qty": 10, "sellableQty": 10}]
-    add(c, {"blocked": [], "triggered": False},
-        "prevClose value 6000+2500+2000=10500; weights 5714/2381/1905 bp all inside their bounds -> no plan.")
-
-    c = base_case("calendar_reason_skips_band_test")
-    c["reason"] = "calendar"
-    c["snapshot"]["holdings"] = [{"symbol": "AAA", "qty": 60, "sellableQty": 60},
-                                 {"symbol": "BBB", "qty": 50, "sellableQty": 50},
-                                 {"symbol": "CCC", "qty": 10, "sellableQty": 10}]
-    # V=10500: targets 5250/3150/2100; diffs AAA -750, BBB +650, CCC +100.
-    # SELL AAA floor(750/100)=7 @99.00. BBB limit 50.50: floor(650/50.5)=12 (606), remaining 44 > 25.25 -> 13 (656.50).
-    # CCC limit ceilTick(202)=202.00: floor(100/202)=0, remaining 100 > 101? limit 202 < 200? no -> 0.
-    add(c, {"blocked": [], "triggered": True, "variant": "full", "funded": True, "shortUsd": "0.00",
-            "legs": [leg(1, "AAA", "SELL", 7, "99.00", "100.00"), leg(2, "BBB", "BUY", 13, "50.50", "50.00")],
-            "invariantViolations": [], "capExceeded": False},
-        "Calendar reason does not test the band. Hand calculation in the comment above this case (V=10500). "
-        "After: AAA 53*100=5300, BBB 63*50=3150, CCC 2000; total 10450; deviation 0.01722 < before 0.1429.")
-
-    c = base_case("full_unfunded_short_usd")
-    c["snapshot"]["cash"]["usdBuyingPower"] = "1000.00"
-    add(c, {"blocked": [], "triggered": True, "variant": "full", "funded": False, "shortUsd": "363.50",
-            "legs": GOOD_LEGS, "invariantViolations": [], "capExceeded": False},
-        "Need 1363.50 > 1000.00: funded=false, shortUsd = 363.50 (P9). P10(c) is not applied to an unfunded plan.")
+    c = base_case("full_unfunded_sell_and_buy")
+    add(c, plan(c, False, "964.65", U_LEGS),
+        "See the comment above U_LEGS. P10: (e) T0 = 10000, before AAA .6 BBB .15 CCC .2 -> deviation .1+.15+0 = .25; after AAA 50 -> "
+        ".5, BBB 59 -> 2950 -> .295, CCC .2: .005 < .25. (f): AAA 6000 bp sits exactly on its upper bound (in range, strict), after "
+        "5000 bp in range; BBB was out of range before. (c) is not applied (funded=false). Legs: buy first (legNo 1), then sell.")
 
     c = base_case("sells_only_companion")
     c["variant"] = "sellsOnly"
-    c["snapshot"]["cash"]["usdBuyingPower"] = "1000.00"
-    add(c, {"blocked": [], "triggered": True, "variant": "sellsOnly", "funded": True, "shortUsd": "0.00",
-            "legs": [SELL_AAA_12], "invariantViolations": [], "capExceeded": False},
-        "sellsOnly keeps the sell leg only. READING: funded=true and shortUsd 0 for sellsOnly. After: AAA 4800, BBB 1500, "
-        "CCC 2000, total 8300; sum|w-t| 0.23855 < 0.28421.")
+    add(c, plan(c, True, "0", [leg(1, "AAA", "SELL", 10, "99", "100", "990", "0.099")]),
+        "The full plan's sell leg alone, numbered from 1 (P9). Need 0, so funded=true and shortUsd 0. (e) after AAA 5000: AAA 0, "
+        "BBB .15, CCC 0 -> .15 <= .25.")
 
-    c = base_case("buys_only_budget_limited")
-    c["variant"] = "buysOnly"
-    c["snapshot"]["cash"]["usdBuyingPower"] = "1340.00"
-    add(c, {"blocked": [], "triggered": True, "variant": "buysOnly", "funded": True, "shortUsd": "0.00",
-            "legs": [leg(1, "BBB", "BUY", 26, "50.50", "50.00")], "invariantViolations": [], "capExceeded": False},
-        "Step 1: 26 shares = 1313.00 <= 1340.00. Step 2: one more share costs 50.50 -> 1363.50 > 1340.00, so no. "
-        "After: AAA 6000, BBB 56*50=2800, CCC 2000, total 10800; deviation falls.")
+    c = base_case("out_of_target_holding_is_left_out")
+    c["snapshot"]["holdings"].append({"symbol": "ZZZ", "qty": 7, "sellableQty": 7})
+    add(c, plan(c, False, "964.65", U_LEGS),
+        "ZZZ (not in the target) is left out of V, T0 and the legs: same legs as the unfunded base. holdingsHash includes ZZZ "
+        "(positive quantity), so the hashes differ.")
 
     c = base_case("sell_limited_by_sellable")
-    c["snapshot"]["holdings"][0]["sellableQty"] = 10
-    add(c, {"blocked": [], "triggered": True, "variant": "full", "funded": True, "shortUsd": "0.00",
-            "legs": [leg(1, "AAA", "SELL", 10, "99.00", "100.00"), BUY_BBB_27 | {"legNo": 2}],
-            "invariantViolations": [], "capExceeded": False},
-        "P5: min(floor(1250/100)=12, holding 60, sellable 10) = 10. Buy side unchanged (27 shares, 1363.50 <= 2000).")
+    c["snapshot"]["holdings"][0]["sellableQty"] = 6
+    add(c, plan(c, False, "964.65", [U_LEGS[0], leg(2, "AAA", "SELL", 6, "99", "100", "594", "0.0594")]),
+        "P5: min(floor(1000/100) = 10, holding 60, sellable 6) = 6. 594 * 100 µ = 0.0594. The buy side is unchanged.")
 
-    c = base_case("fee_estimate_reduces_funding")
-    c["snapshot"]["cash"]["usdBuyingPower"] = "1364.00"
-    c["config"]["feeBps"] = 10
-    c["config"]["feeReserveUsd"] = "0.00"
-    # fee = 1363.50 * 10 / 10000 = 1.3635 -> need 1364.8635 > 1364.00; short = ceil cent of 0.8635 = 0.87
-    add(c, {"blocked": [], "triggered": True, "variant": "full", "funded": False, "shortUsd": "0.87",
-            "legs": GOOD_LEGS, "invariantViolations": [], "capExceeded": False},
-        "READING: fee estimate = notional*feeBps/10000 unrounded. need = 1363.50 + 1.3635 = 1364.8635 > 1364.00 -> "
-        "short 0.8635 rounded up to the cent = 0.87 (READING: round up).")
+    c = base_case("reserve_exceeds_buying_power", rate="0")
+    c["snapshot"]["cash"]["usdBuyingPower"] = "100.00"
+    c["config"]["feeReserveUsd"] = "500.00"
+    add(c, plan(c, False, "1313", [leg(1, "BBB", "BUY", 26, "50.5", "50", "1313", "0"),
+                                   leg(2, "AAA", "SELL", 12, "99", "100", "1188", "0")]),
+        "P6 = max(0, 100 - 500) = 0, T0 = 9500, targets 4750 / 2850 / 1900, diffs AAA -1250, BBB +1350, CCC -100 (sell floor(0.5) = 0). "
+        "SELL AAA 12 at 99 = 1188; BUY BBB floor(1350/50.5) = 26 (1313). Need 1313 > 0: shortUsd 1313. Rate 0: fees 0. After: AAA 4800, "
+        "BBB 2800, CCC 2000 (/9500): .0053+.0053+.0105 = .0211 < .2842.")
+
+    # P7 step 2 and 3, funded full. Holdings 40 / 20 / 10, BP 3000, T0 = 4000 + 1000 + 2000 + 3000 = 10000, targets 5000 / 3000 / 2000,
+    # diffs AAA +1000, BBB +2000, CCC 0. Limits AAA 101, BBB 50.5. Step 1: AAA floor(1000/101) = 9 (909), BBB floor(2000/50.5) = 39 (1969.5).
+    # Shortfalls in refPrice terms: AAA 1000 - 900 = 100, BBB 2000 - 1950 = 50.
+    def funded_base(name, rate):
+        f = base_case(name, bp="3000.00", rate=rate)
+        f["snapshot"]["holdings"] = [{"symbol": "AAA", "qty": 40, "sellableQty": 40},
+                                     {"symbol": "BBB", "qty": 20, "sellableQty": 20},
+                                     {"symbol": "CCC", "qty": 10, "sellableQty": 10}]
+        return f
+
+    c = funded_base("funded_full_step2_skips_a_candidate", "0.01")
+    add(c, plan(c, True, "0", [leg(1, "AAA", "BUY", 9, "101", "100", "909", "9.09"),
+                               leg(2, "BBB", "BUY", 40, "50.5", "50", "2020", "20.2")]),
+        "Rate 0.01 -> 10000 ppm (1%). Step 1: 909 + 9.09 + 1969.5 + 19.695 = 2907.285 <= 3000, funded. Step 2: AAA (shortfall 100, 100 > 50) "
+        "would make 1010 + 10.1 + 1969.5 + 19.695 = 3009.295 > 3000: skip. BBB (50 > 25): 2020 + 20.2 + 909 + 9.09 = 2958.29 <= 3000: add. "
+        "Then AAA 3060.3 > 3000 and BBB has no shortfall left: stop. (e): after AAA 49 -> .49, BBB 60 -> .3: .01 < .3.")
+
+    c = funded_base("funded_full_step2_adds_by_shortfall", "0")
+    add(c, plan(c, True, "0", [leg(1, "AAA", "BUY", 10, "101", "100", "1010", "0"),
+                               leg(2, "BBB", "BUY", 39, "50.5", "50", "1969.5", "0")]),
+        "Same holdings, rate 0. Step 1 need 909 + 1969.5 = 2878.5 <= 3000. Step 2: AAA first (shortfall 100): 1010 + 1969.5 = 2979.5 <= 3000, "
+        "add. Then BBB (shortfall 50 > 25): +50.5 = 3030 > 3000, skip. Stop with 20.5 left.")
+
+    c = funded_base("calendar_reason_no_band_test", "0")
+    c["reason"] = "calendar"
+    c["target"]["rule"] = {"kind": "calendar", "period": "quarterly"}
+    add(c, plan(c, True, "0", [leg(1, "AAA", "BUY", 10, "101", "100", "1010", "0"),
+                               leg(2, "BBB", "BUY", 39, "50.5", "50", "1969.5", "0")]),
+        "Calendar reason with a calendar rule: no band test and no (f) (the rule has no judgement formula). Same sizes as the previous case.")
+
+    # Band boundary: all prices 100, targets 50 / 30 / 20 %, bandBp 1000, no bounds, BP 0.
+    def edge(name, hold):
+        e = base_case(name, bp="0")
+        e["target"]["assets"] = [{"symbol": "AAA", "weightBp": 5000}, {"symbol": "BBB", "weightBp": 3000},
+                                 {"symbol": "CCC", "weightBp": 2000}]
+        e["target"]["rule"] = {"kind": "band", "bandBp": 1000, "policy": "full"}
+        e["snapshot"]["holdings"] = [{"symbol": s, "qty": q, "sellableQty": q} for s, q in zip(("AAA", "BBB", "CCC"), hold)]
+        for q in e["snapshot"]["quotes"]:
+            q["priceUsd"] = "100"
+        for q in e["snapshot"]["prevClose"]:
+            q["closeUsd"] = "100"
+        return e
+
+    c = edge("band_exact_boundary_is_not_a_breach", (60, 30, 10))
+    add(c, {"blocked": [], "triggered": False},
+        "V = 10000. AAA: 10000*6000 - 5000*10000 = 1.0e7, band 1000*10000 = 1.0e7: equal, not above. CCC: 2000*10000 - 10000*1000 = 1.0e7: "
+        "equal, not above. BBB on target. No breach, no plan.")
+
+    c = edge("band_just_over_the_boundary", (61, 30, 9))
+    add(c, plan(c, False, "1010.11", [leg(1, "CCC", "BUY", 10, "101", "100", "1010", "0.101"),
+                                      leg(2, "AAA", "SELL", 11, "99", "100", "1089", "0.1089")]),
+        "V = 10000. AAA: 10000*6100 - 5000*10000 = 1.1e7 > 1.0e7: breach. T0 = 10000 (P6 0): diffs AAA -1100, CCC +1100. SELL AAA 11 at 99 "
+        "(1089, fee 1089*100 µ = 0.1089). BUY CCC floor(1100/101) = 10 (1010, fee 0.101). Need 1010.101 > 0: shortUsd ceil-cent = 1010.11. "
+        "(f) (no bounds): AAA and CCC were out of the band before; BBB stays on target.")
+
+    # P4: the band test uses prevClose, the sizes use the quote.
+    c = base_case("band_uses_prevclose_not_quote")
+    c["snapshot"]["holdings"][1]["qty"] = 50
+    c["snapshot"]["quotes"][0]["priceUsd"] = "120.00"
+    add(c, {"blocked": [], "triggered": False},
+        "Holdings 60 / 50 / 10. prevClose (100 / 50 / 200) value 10500: AAA 5714, BBB 2381, CCC 1905 bp, all inside their bounds. At the quote 120 "
+        "AAA would be 7200/11700 = 6154 bp (a breach), but the test uses prevClose: no plan.")
+
+    c = base_case("band_breach_on_prevclose_sizes_on_quote")
+    c["snapshot"]["holdings"][1]["qty"] = 50
+    c["snapshot"]["prevClose"][0]["closeUsd"] = "120.00"
+    add(c, plan(c, False, "257.58", [leg(1, "BBB", "BUY", 15, "50.5", "50", "757.5", "0.07575"),
+                                     leg(2, "AAA", "SELL", 5, "99", "100", "495", "0.0495")]),
+        "prevClose value 7200 + 2500 + 2000 = 11700: AAA 6154 bp > 6000: breach. Sizes use the quote: T0 = 6000 + 2500 + 2000 + 500 = 11000, "
+        "targets 5500 / 3300 / 2200, diffs AAA -500, BBB +800, CCC +200. SELL AAA 5 at 99. BUY BBB floor(800/50.5) = 15 (757.5). CCC: "
+        "floor(200/202) = 0. Need 757.5 + 0.07575 - 500 = 257.57575 -> 257.58.")
+
+    # P8 ticks (33.33 * 0.99 = 32.9967 floors to 32.99; 24.50 * 1.01 = 24.745 ceils to 24.75) and the reserve in P6.
+    c = base_case("tick_rounding_and_reserve", bp="1600.00", rate="0")
+    c["target"]["assets"] = [{"symbol": "XXX", "weightBp": 5000}, {"symbol": "YYY", "weightBp": 5000}]
+    c["config"]["feeReserveUsd"] = "20.00"
+    c["snapshot"]["holdings"] = [{"symbol": "XXX", "qty": 120, "sellableQty": 120}, {"symbol": "YYY", "qty": 40, "sellableQty": 40}]
+    c["snapshot"]["quotes"] = [{"symbol": "XXX", "priceUsd": "33.33", "quoteAt": Q}, {"symbol": "YYY", "priceUsd": "24.50", "quoteAt": Q}]
+    c["snapshot"]["prevClose"] = [{"symbol": "XXX", "closeUsd": "33.33"}, {"symbol": "YYY", "closeUsd": "24.50"}]
+    add(c, plan(c, False, "697", [leg(1, "YYY", "BUY", 92, "24.75", "24.5", "2277", "0"),
+                                  leg(2, "XXX", "SELL", 21, "32.99", "33.33", "692.79", "0")]),
+        "P6 = 1600 - 20 = 1580. Values XXX 3999.6, YYY 980: T0 = 6559.6, each target 3279.8. XXX diff -719.8: floor(719.8/33.33) = 21; sell limit "
+        "floorTick(33.33*0.99 = 32.9967) = 32.99 (nearest would give 33.00), notional 692.79. YYY diff +2299.8: limit ceilTick(24.745) = 24.75 "
+        "(half-even would give 24.74), floor(2299.8/24.75) = 92 (2277). Need 2277 > 1580: short 697. XXX is 80% of the prevClose value: breach.")
+
+    # Partial. All prices 100, holdings 50 / 30 / 20, targets 40 / 30 / 30 %, bandBp 500 partial, BP 400.
+    def partial_case(name):
+        p = base_case(name, bp="400.00", rate="0")
+        p["target"]["assets"] = [{"symbol": "AAA", "weightBp": 4000}, {"symbol": "BBB", "weightBp": 3000},
+                                 {"symbol": "CCC", "weightBp": 3000}]
+        p["target"]["rule"] = {"kind": "band", "bandBp": 500, "policy": "partial"}
+        p["snapshot"]["holdings"] = [{"symbol": s, "qty": q, "sellableQty": q} for s, q in zip(("AAA", "BBB", "CCC"), (50, 30, 20))]
+        for q in p["snapshot"]["quotes"]:
+            q["priceUsd"] = "100"
+        for q in p["snapshot"]["prevClose"]:
+            q["closeUsd"] = "100"
+        return p
+
+    c = partial_case("partial_policy_arrival_amounts")
+    add(c, plan(c, False, "812", [leg(1, "BBB", "BUY", 1, "101", "100", "101", "0"),
+                                  leg(2, "CCC", "BUY", 11, "101", "100", "1111", "0"),
+                                  leg(3, "AAA", "SELL", 8, "99", "100", "792", "0")]),
+        "V = 10000. AAA: 10000*5000 - 4000*10000 = 1.0e7 > 500*10000: breach (above). CCC: 3000*10000 - 10000*2000 = 1.0e7 > 5.0e6: breach "
+        "(below). BBB on target. T0 = 10400: AAA 4160, CCC 3120; BBB gets 10400 - 4160 - 3120 = 3120 (the only non-breached symbol). Diffs AAA -840, "
+        "CCC +1120, BBB +120. SELL AAA floor(8.4) = 8. BUY CCC floor(1120/101) = 11 (1111). BUY BBB floor(120/101) = 1 (101). Need 1212 > 400: "
+        "short 812. P10 partial: CCC 2000 -> 3100 <= 3120, BBB 3000 -> 3100 <= 3120, AAA 5000 -> 4200 (arrival 4160, overshoot none).")
+
+    # Contribution (shortfall). Holdings AAA 10@100, BBB 20@50, CCC 3@200 (values 1000 / 1000 / 600, H = 2600), rate 0, BP 1000.
+    def contribution(name, bp):
+        k = base_case(name, bp=bp, rate="0")
+        k["reason"], k["variant"] = "contribution", "buysOnly"
+        k["target"]["rule"] = {"kind": "none"}
+        k["snapshot"]["holdings"] = [{"symbol": "AAA", "qty": 10, "sellableQty": 10}, {"symbol": "BBB", "qty": 20, "sellableQty": 20},
+                                     {"symbol": "CCC", "qty": 3, "sellableQty": 3}]
+        return k
+
+    k = contribution("contribution_shortfall_water_fill", "1000.00")
+    add(k, plan(k, True, "0", [leg(1, "AAA", "BUY", 7, "101", "100", "707", "0"),
+                               leg(2, "BBB", "BUY", 1, "50.5", "50", "50.5", "0"),
+                               leg(3, "CCC", "BUY", 1, "202", "200", "202", "0")]),
+        "N = 1000 - 10µ*3 = 999.99997. Ratios h/t: AAA 2000, CCC 3000, BBB 3333.33. Level mu: k=1 gives 3999.99994 > 3000, k=2 gives 3714.29 > "
+        "3333.33, k=3 gives (N + 2600)/1 = 3599.99997. Targets mu*t: AAA 1799.999985, BBB 1079.999991, CCC 719.999994 (all exact in µ). buy_a = "
+        "target - h: 799.999985, 79.999991, 119.999994. Step 1: AAA floor(799.99/101) = 7, BBB floor(79.99/50.5) = 1, CCC floor(119.99/202) = 0; "
+        "need 757.5 <= 1000. Step 2: CCC shortfall 119.999994 (2x > 200): +202 = 959.5 ok; then AAA 1060.5 > 1000 and BBB 1010 > 1000 skip. "
+        "T0 = 3600, rule none so no (f); (e) .2778 -> .0583.")
+
+    k = contribution("contribution_n_not_positive_makes_no_plan", "0.00003")
+    add(k, {"blocked": [], "triggered": False}, "C = 0.00003 (30µ): N = 30µ - 10µ*3 = 0 <= 0, no contribution plan.")
+
+    # Non-round commission rate: ceil(0.00012345 * 10^6) = ceil(123.45) = 124 ppm (rounding would give 123).
+    c = base_case("fee_rate_ceil_to_ppm", rate="0.00012345")
+    add(c, plan(c, False, "964.69", [leg(1, "BBB", "BUY", 29, "50.5", "50", "1464.5", "0.181598"),
+                                     leg(2, "AAA", "SELL", 10, "99", "100", "990", "0.12276")]),
+        "Same sizes as the unfunded base. ppm = 124: BBB fee 1464.5 * 124 µ = 181598 µ = 0.181598; AAA fee 990 * 124 = 122760 µ = 0.12276. "
+        "Need 1464.5 + 0.181598 = 1464.681598 - 500 = 964.681598 -> 964.69.")
+
+    # Micro-dollar buying power: T0 = 10000.000007, AAA target 5000.0000035 -> 5000.000003 (µ floor).
+    c = base_case("micro_dollar_buying_power_floors_targets", bp="500.000007", rate="0")
+    add(c, plan(c, False, "964.5", [leg(1, "BBB", "BUY", 29, "50.5", "50", "1464.5", "0"),
+                                    leg(2, "AAA", "SELL", 9, "99", "100", "891", "0")]),
+        "P6 = 500.000007, T0 = 10000.000007. Targets (µ floor): AAA 5000.000003, BBB 3000.000002, CCC 2000.000001. AAA diff -999.999997: "
+        "floor(9.99999997) = 9 shares (not 10). BBB diff 1500.000002: floor(29.7) = 29 (1464.5). CCC diff +0.000001: no share. "
+        "Short = ceil-cent(1464.5 - 500.000007 = 964.499993) = 964.5.")
+
+    # Partial with two non-breached symbols: holdings 46 / 26 / 28 at 100, targets 40 / 30 / 30, bandBp 500, BP 400.
+    c = partial_case("partial_two_non_breached_pro_rata")
+    c["snapshot"]["holdings"] = [{"symbol": s, "qty": q, "sellableQty": q} for s, q in zip(("AAA", "BBB", "CCC"), (46, 26, 28))]
+    add(c, plan(c, False, "408", [leg(1, "BBB", "BUY", 4, "101", "100", "404", "0"), leg(2, "CCC", "BUY", 4, "101", "100", "404", "0"),
+                                  leg(3, "AAA", "SELL", 4, "99", "100", "396", "0")]),
+        "V = 10000. AAA: 10000*4600 - 4000*10000 = 6.0e6 > 5.0e6: breach. BBB: 3000*10000 - 10000*2600 = 4.0e6, CCC: 2.0e6: not breached. "
+        "T0 = 10400: AAA 4160; pool = 10400 - 4160 = 6240 split 2600 : 2800: BBB 6240*2600/5400 = 3004.444444.. -> 3004.444444, CCC "
+        "3235.555555.. -> 3235.555555. Diffs AAA -440, BBB +404.444444, CCC +435.555555. SELL AAA floor(4.4) = 4 (396). BUY BBB "
+        "floor(404.44/101) = 4 (404), CCC floor(435.56/101) = 4 (404). Need 808 > 400: short 408.")
+
+    # Explicit caps change the plan hash (caps are part of it).
+    c = base_case("caps_in_the_plan_hash")
+    c["config"]["caps"] = {"maxLegs": 5, "maxNotionalUsd": "3000.00"}
+    add(c, plan(c, False, "964.65", U_LEGS),
+        "Same plan as the unfunded base with caps {maxLegs 5, maxNotionalUsd 3000}: 2 legs, 2454.5 notional, inside. The caps enter planHash "
+        "(maxNotionalUsd in canonical form \"3000\").")
+
+    # P2 boundaries that pass ----
+    def boundary(name, mutate, why):
+        b = base_case(name)
+        mutate(b)
+        add(b, plan(b, False, "964.65", U_LEGS), why)
+
+    boundary("pass_quote_age_exactly_60s", lambda b: b["config"].update(now="2026-03-10T17:00:30.000Z"),
+             "READING: quoteAt 16:59:30, now 17:00:30: age exactly 60s still passes. The plan equals the unfunded base.")
+    boundary("pass_reconcile_age_exactly_600s", lambda b: b["state"].update(reconcileAt="2026-03-10T16:50:00.000Z"),
+             "READING: reconcile 600s before now still passes.")
+    boundary("pass_parts_spread_exactly_20s", lambda b: b["snapshot"]["parts"].update(holdings="2026-03-10T16:59:20.000Z"),
+             "READING: parts 20s apart (16:59:20 to 16:59:40) still pass.")
 
     # P2 gates ------------------------------------------------------------------------------------------------
     def gate(name, mutate, codes, why):
         g = base_case(name)
         mutate(g)
-        add(g, {"blocked": codes}, why)
+        add(g, {"blocked": sorted(codes)}, why)
 
     gate("block_market_closed", lambda g: g["snapshot"]["session"].update(state="CLOSED"), ["MARKET_CLOSED"],
          "Session state is not OPEN.")
+
     def late(g):
         g["config"]["now"] = "2026-03-10T19:30:00.000Z"
         for q in g["snapshot"]["quotes"]:
@@ -420,152 +751,97 @@ def build_cases() -> list[dict]:
          "cutoff = 20:00Z - 60min = 19:00Z; now 19:30Z is later. Quote and reconcile times are moved to stay fresh.")
     gate("block_stale_quote_61s", lambda g: g["config"].update(now="2026-03-10T17:00:31.000Z"), ["STALE_QUOTE"],
          "quoteAt 16:59:30, now 17:00:31 -> age 61s > 60. Reconcile age 331s is fresh.")
-    gate("pass_quote_age_exactly_60s", lambda g: g["config"].update(now="2026-03-10T17:00:30.000Z"), [],
-         "READING: age exactly 60s is inside maxQuoteAgeSec. Reconcile age 330s <= 600. Spread/other fields as base.")
-    cases[-1]["expected"] = dict(cases[0]["expected"])
     gate("block_null_quote_time", lambda g: g["snapshot"]["quotes"][1].update(quoteAt=None), ["STALE_QUOTE"],
          "A null quoteAt cannot prove freshness (A13).")
-    gate("block_parts_spread_21s",
-         lambda g: g["snapshot"]["parts"].update(holdings="2026-03-10T16:59:19.000Z"), ["SNAPSHOT_INCONSISTENT"],
-         "Parts read 21s apart (16:59:19 to 16:59:40) > maxSpreadSec 20.")
-    gate("block_open_orders_changed",
-         lambda g: g["snapshot"].update(openOrdersAfter=[{"orderId": "o-9", "symbol": "ZZZ"}]),
-         ["SNAPSHOT_INCONSISTENT"], "Open order list differs between the two reads; ZZZ is not a plan symbol.")
-    gate("block_open_order_on_plan_symbol",
-         lambda g: g["snapshot"].update(openOrdersBefore=[{"orderId": "o-1", "symbol": "BBB"}],
-                                        openOrdersAfter=[{"orderId": "o-1", "symbol": "BBB"}]),
-         ["OPEN_ORDERS_PRESENT"], "Same open order in both reads, on BBB which is in the target.")
+    gate("block_parts_spread_21s", lambda g: g["snapshot"]["parts"].update(holdings="2026-03-10T16:59:19.000Z"),
+         ["SNAPSHOT_INCONSISTENT"], "Parts read 21s apart (16:59:19 to 16:59:40) > maxSpreadSec 20.")
+    gate("block_open_orders_changed", lambda g: g["snapshot"].update(openOrders=[{"orderId": "o-9", "symbol": "ZZZ"}]),
+         ["SNAPSHOT_INCONSISTENT"], "The open order list differs between the two reads; ZZZ is not a plan symbol.")
+
+    def open_on_plan_symbol(g):
+        g["openOrdersBefore"] = [{"orderId": "o-1", "symbol": "BBB"}]
+        g["snapshot"]["openOrders"] = [{"orderId": "o-1", "symbol": "BBB"}]
+    gate("block_open_order_on_plan_symbol", open_on_plan_symbol, ["OPEN_ORDERS_PRESENT"],
+         "The same open order in both reads, on BBB which is in the target.")
     gate("block_reconcile_601s", lambda g: g["state"].update(reconcileAt="2026-03-10T16:49:59.000Z"),
          ["RECONCILE_STALE"], "Reconcile 601s before now (> 600).")
-    gate("block_owner_halt", lambda g: g["state"].update(halted=True), ["OWNER_HALT"], "Halted.")
-
-
     gate("block_reconcile_not_ok", lambda g: g["state"].update(reconcileOk=False), ["RECONCILE_STALE"],
          "READING: a not-OK reconcile is reported as RECONCILE_STALE (the contract names only the age code for P2).")
+    gate("block_owner_halt", lambda g: g["state"].update(halted=True), ["OWNER_HALT"], "Halted.")
+    gate("block_commission_rate_missing", lambda g: g["snapshot"].pop("commissionRate"), ["UNCLASSIFIED_RESPONSE"],
+         "P8: no commissionRate -> UNCLASSIFIED_RESPONSE.")
+    gate("block_commission_rate_negative", lambda g: g["snapshot"].update(commissionRate="-0.001"), ["UNCLASSIFIED_RESPONSE"],
+         "P8: a negative commissionRate is not a number >= 0.")
+    gate("block_commission_rate_not_a_number", lambda g: g["snapshot"].update(commissionRate="abc"), ["UNCLASSIFIED_RESPONSE"],
+         "P8: a non-numeric commissionRate.")
+    gate("block_slip_out_of_range", lambda g: g["config"].update(slipBp=1001), ["CONFIG_INVALID"], "P8: slipBp must be 0..1000.")
+    gate("block_fee_reserve_negative", lambda g: g["config"].update(feeReserveUsd="-1"), ["CONFIG_INVALID"],
+         "P8: feeReserveUsd must be a decimal >= 0.")
 
-    # P4: band decision on prevClose, sizes on the live quote ---------------------------------------------------
-    c = base_case("band_uses_prevclose_not_quote")
-    c["snapshot"]["holdings"] = [{"symbol": "AAA", "qty": 60, "sellableQty": 60},
-                                 {"symbol": "BBB", "qty": 50, "sellableQty": 50},
-                                 {"symbol": "CCC", "qty": 10, "sellableQty": 10}]
-    c["snapshot"]["quotes"][0]["priceUsd"] = "120.00"
-    add(c, {"blocked": [], "triggered": False},
-        "prevClose (100/50/200) weights 5714/2381/1905 bp are all in range. Quote 120 would give AAA 7200/11700 = 6154 bp "
-        "(a breach), but the band test uses prevClose, so no plan.")
-
-    c = base_case("band_breach_on_prevclose_sizes_on_quote")
-    c["snapshot"]["prevClose"][0]["closeUsd"] = "120.00"
-    add(c, {"blocked": [], "triggered": True, "variant": "full", "funded": True, "shortUsd": "0.00",
-            "legs": GOOD_LEGS, "invariantViolations": [], "capExceeded": False},
-        "prevClose value 7200+1500+2000 = 10700, AAA 6729 bp > 6000: breach. Sizes use the quote (same legs as full_funded).")
-
-    # P8 ticks and P6 reserve ---------------------------------------------------------------------------------
-    def tick_case(name, bp, reserve):
-        t = base_case(name)
-        t["target"]["assets"] = [{"symbol": "XXX", "weightBp": 5000, "lowerBp": 4000, "upperBp": 6000},
-                                 {"symbol": "YYY", "weightBp": 5000, "lowerBp": 4000, "upperBp": 6000}]
-        t["snapshot"]["holdings"] = [{"symbol": "XXX", "qty": 120, "sellableQty": 120},
-                                     {"symbol": "YYY", "qty": 40, "sellableQty": 40}]
-        t["snapshot"]["quotes"] = [{"symbol": "XXX", "priceUsd": "33.33", "quoteAt": "2026-03-10T16:59:30.000Z"},
-                                   {"symbol": "YYY", "priceUsd": "24.50", "quoteAt": "2026-03-10T16:59:30.000Z"}]
-        t["snapshot"]["prevClose"] = [{"symbol": "XXX", "closeUsd": "33.33"}, {"symbol": "YYY", "closeUsd": "24.50"}]
-        t["snapshot"]["cash"]["usdBuyingPower"] = bp
-        t["config"]["feeReserveUsd"] = reserve
-        return t
-
-    # V = 120*33.33 + 40*24.50 = 3999.60 + 980.00 = 4979.60, each target 2489.80. XXX diff -1509.80 -> floor(45.30)=45
-    # (45*33.33 = 1499.85); sell limit floorTick(33.33*0.99 = 32.9967) = 32.99 (nearest would give 33.00), notional 1484.55.
-    # YYY diff +1509.80, limit ceilTick(24.50*1.01 = 24.745) = 24.75 (half-even would give 24.74); floor(1509.80/24.75)
-    # = 61 (1509.75), remaining 0.05, 24.75 < 0.10 false -> 61. need = 1509.75.
-    tick_legs = [leg(1, "XXX", "SELL", 45, "32.99", "33.33"), leg(2, "YYY", "BUY", 61, "24.75", "24.50")]
-    add(tick_case("tick_rounding_funded_with_reserve", "1600.00", "20.00"),
-        {"blocked": [], "triggered": True, "variant": "full", "funded": True, "shortUsd": "0.00", "legs": tick_legs,
-         "invariantViolations": [], "capExceeded": False},
-        "See the comment above this case. P6 = 1600.00 - 20.00 = 1580.00 >= 1509.75. After at quote: XXX 75*33.33 = 2499.75, "
-        "YYY 101*24.50 = 2474.50, total 4974.25, weights .50254/.49746: deviation falls. Both symbols were out of range "
-        "before, so (f) cannot fire.")
-    add(tick_case("reserve_flips_funded", "1520.00", "20.00"),
-        {"blocked": [], "triggered": True, "variant": "full", "funded": False, "shortUsd": "9.75", "legs": tick_legs,
-         "invariantViolations": [], "capExceeded": False},
-        "P6 = 1520.00 - 20.00 = 1500.00 < 1509.75: funded=false, shortUsd 9.75. Without the reserve it would be funded.")
-
-    # P7 step 2 order: buysOnly, prices 10.00 (limit 10.10), FFF 20.50 -------------------------------------------
-    def order_case(name, bp, reason):
-        t = base_case(name)
-        t["reason"], t["variant"] = reason, "buysOnly"
-        t["target"]["assets"] = [{"symbol": "DDD", "weightBp": 4000, "lowerBp": 3000, "upperBp": 5000},
-                                 {"symbol": "EEE", "weightBp": 4000, "lowerBp": 3000, "upperBp": 5000},
-                                 {"symbol": "FFF", "weightBp": 2000, "lowerBp": 1000, "upperBp": 3000}]
-        t["snapshot"]["quotes"] = [{"symbol": s, "priceUsd": p, "quoteAt": "2026-03-10T16:59:30.000Z"}
-                                   for s, p in (("DDD", "10.00"), ("EEE", "10.00"), ("FFF", "20.50"))]
-        t["snapshot"]["prevClose"] = [{"symbol": s, "closeUsd": p} for s, p in
-                                      (("DDD", "10.00"), ("EEE", "10.00"), ("FFF", "20.50"))]
-        t["snapshot"]["cash"]["usdBuyingPower"] = bp
-        return t
-
-    t = order_case("buys_only_step2_largest_shortfall_first", "122.00", "contribution")
-    t["snapshot"]["holdings"] = [{"symbol": "DDD", "qty": 10, "sellableQty": 10},
-                                 {"symbol": "EEE", "qty": 11, "sellableQty": 11},
-                                 {"symbol": "FFF", "qty": 10, "sellableQty": 10}]
-    # V = 100 + 110 + 205 = 415; targets 166/166/83; diffs DDD +66, EEE +56, FFF -122 (no sell in buysOnly).
-    # Step 1: DDD floor(66/10.10)=6 (60.60, remaining 5.40), EEE floor(56/10.10)=5 (50.50, remaining 5.50). Used 111.10 of 122.00,
-    # left 10.90 = one share. Both candidates reduce deviation (10.10 < 10.8 and < 11.0); the larger shortfall EEE (5.50) wins
-    # over DDD (5.40, earlier symbol) -> EEE 6. Total 121.20 <= 122.00.
-    add(t, {"blocked": [], "triggered": True, "variant": "buysOnly", "funded": True, "shortUsd": "0.00",
-            "legs": [leg(1, "DDD", "BUY", 6, "10.10", "10.00"), leg(2, "EEE", "BUY", 6, "10.10", "10.00")],
-            "invariantViolations": [], "capExceeded": False},
-        "See the comment above this case. After: DDD 160, EEE 170, FFF 205, total 535; deviation 0.3663 < before 0.5879; "
-        "every symbol was out of range before.")
-
-    # P10 check cases -------------------------------------------------------------------------------------------
+    # P10 check cases: unfunded base data (T0 = 10000, P6 = 500) -------------------------------------------------
     def chk(name, legs, funded, expected, why, mutate=None):
-        k = base_case(name)
-        k["op"] = "check"
-        k["legs"] = legs
-        k["funded"] = funded
+        k2 = base_case(name)
+        k2["op"] = "check"
+        k2["legs"] = legs
+        k2["funded"] = funded
         if mutate:
-            mutate(k)
-        add(k, expected, why)
+            mutate(k2)
+        add(k2, expected, why)
 
     ok = {"invariantViolations": [], "capExceeded": False}
-    chk("check_good_plan", GOOD_LEGS, True, ok, "The full_funded legs satisfy a-g.")
-    chk("check_a_zero_qty", [leg(1, "AAA", "SELL", 0, "99.00", "100.00")], True,
-        {"invariantViolations": ["a"], "capExceeded": False}, "Quantity 0 is not a positive integer. Nothing else moves.")
-    chk("check_b_over_sellable", [leg(1, "AAA", "SELL", 12, "99.00", "100.00")], True,
+    chk("check_good_plan_unfunded", U_LEGS, False, ok, "The unfunded base plan; (c) is not applied to an unfunded plan.")
+    chk("check_c_funded_flag_with_too_much_buying", U_LEGS, True, {"invariantViolations": ["c"], "capExceeded": False},
+        "The same legs claimed funded: 1464.5 + 0.14645 > P6 500.")
+    chk("check_a_zero_qty", [leg(1, "AAA", "SELL", 0, "99", "100", "0", "0")], False,
+        {"invariantViolations": ["a"], "capExceeded": False}, "Quantity 0. Nothing moves, so (e) holds.")
+    chk("check_b_over_sellable", [leg(1, "AAA", "SELL", 10, "99", "100", "990", "0.099")], False,
         {"invariantViolations": ["b"], "capExceeded": False},
-        "Sellable 10 < 12. After: AAA 4800, V'=8300, deviation 0.23855 < 0.28421; CCC stays in range.",
-        mutate=lambda k: k["snapshot"]["holdings"][0].update(sellableQty=10))
-    chk("check_c_buy_over_money", [leg(1, "BBB", "BUY", 40, "50.50", "50.00")], True,
-        {"invariantViolations": ["c"], "capExceeded": False},
-        "40*50.50 = 2020.00 > 2000.00. After at quote: BBB 70*50=3500, V'=11500, deviation 0.05217 < 0.28421.")
-    chk("check_c_not_applied_when_unfunded", [leg(1, "BBB", "BUY", 40, "50.50", "50.00")], False, ok,
-        "Same legs as above, funded=false: (c) applies only to funded plans.")
-    chk("check_d_same_symbol_both_sides", [SELL_AAA_12, leg(2, "AAA", "BUY", 1, "101.00", "100.00")], True,
+        "Sellable 5 < 10. After AAA 5000: deviation .15 <= .25, and AAA stays in range.",
+        mutate=lambda k2: k2["snapshot"]["holdings"][0].update(sellableQty=5))
+    chk("check_d_same_symbol_both_sides",
+        [leg(1, "AAA", "BUY", 1, "101", "100", "101", "0.0101"), leg(2, "AAA", "SELL", 10, "99", "100", "990", "0.099")], True,
         {"invariantViolations": ["d"], "capExceeded": False},
-        "AAA sold and bought. After AAA 49*100=4900, V'=8400, deviation 0.24286 < 0.28421; money 101 <= 2000.")
-    chk("check_e_deviation_grows", [leg(1, "AAA", "BUY", 10, "101.00", "100.00")], True,
+        "AAA bought and sold. After AAA 51 -> .51: deviation .01 + .15 = .16 <= .25; AAA 5100 bp in range; buy 101.0101 <= 500.")
+    chk("check_e_deviation_grows", [leg(1, "CCC", "BUY", 2, "202", "200", "404", "0.0404")], True,
         {"invariantViolations": ["e"], "capExceeded": False},
-        "After AAA 7000, V'=10500: weights .66667/.14286/.19048, deviation 0.33333 > 0.28421. CCC 1905bp stays in range; "
-        "money 1010.00 <= 2000.")
-    chk("check_e_and_f_sell_in_range_symbol", [leg(1, "CCC", "SELL", 8, "198.00", "200.00")], True,
+        "CCC 12 shares -> 2400/10000: deviation .1 + .15 + .04 = .29 > .25. CCC stays in range; 404.0404 <= 500.")
+    chk("check_e_and_f_sell_in_range_symbol", [leg(1, "CCC", "SELL", 6, "198", "200", "1188", "0.1188")], False,
         {"invariantViolations": ["e", "f"], "capExceeded": False},
-        "CCC 2105bp (in [1000,3000]) sold to 2 shares: 400/7900 = 506bp, out of range (f). Deviation 0.51899 > 0.28421 (e).")
-    chk("check_g_cap_legs_exceeded", GOOD_LEGS, True, {"invariantViolations": [], "capExceeded": True},
-        "2 legs > maxLegs 1: display only in M6.", mutate=lambda k: k["config"].update(caps={"maxLegs": 1}))
-    chk("check_g_cap_notional_exceeded", GOOD_LEGS, True, {"invariantViolations": [], "capExceeded": True},
-        "1188.00+1363.50 = 2551.50 > 2500.", mutate=lambda k: k["config"].update(caps={"maxNotionalUsd": "2500.00"}))
-    chk("check_g_cap_equal_is_allowed", GOOD_LEGS, True, ok,
-        "READING: equal to the cap passes (2 legs, 2551.50).",
-        mutate=lambda k: k["config"].update(caps={"maxLegs": 2, "maxNotionalUsd": "2551.50"}))
+        "CCC 2000 bp (in [1000, 3000]) sold to 4 shares = 800 bp: out of range (f); deviation .1 + .15 + .12 = .37 > .25 (e).")
+    chk("check_f_only_narrow_lower_bound", [leg(1, "AAA", "SELL", 10, "99", "100", "990", "0.099")], False,
+        {"invariantViolations": ["f"], "capExceeded": False},
+        "AAA lowerBp raised to 5500: 6000 bp is in range before, 5000 bp after is out (f); deviation falls (.15 <= .25), so no (e).",
+        mutate=lambda k2: k2["target"]["assets"][0].update(lowerBp=5500))
+    chk("check_g_cap_legs_exceeded", U_LEGS, False, {"invariantViolations": [], "capExceeded": True},
+        "2 legs > maxLegs 1: display only in M6.", mutate=lambda k2: k2["config"].update(caps={"maxLegs": 1}))
+    chk("check_g_cap_notional_exceeded", U_LEGS, False, {"invariantViolations": [], "capExceeded": True},
+        "1464.5 + 990 = 2454.5 > 2454.49.", mutate=lambda k2: k2["config"].update(caps={"maxNotionalUsd": "2454.49"}))
+    chk("check_g_cap_equal_is_allowed", U_LEGS, False, ok, "READING: equal to the cap passes (2 legs, 2454.5).",
+        mutate=lambda k2: k2["config"].update(caps={"maxLegs": 2, "maxNotionalUsd": "2454.50"}))
+
+    def pchk(name, legs, expected, why):
+        p = partial_case(name)
+        p["op"], p["legs"], p["funded"] = "check", legs, False
+        add(p, expected, why)
+
+    pchk("check_partial_good", [leg(1, "BBB", "BUY", 1, "101", "100", "101", "0"), leg(2, "CCC", "BUY", 11, "101", "100", "1111", "0"),
+                                leg(3, "AAA", "SELL", 8, "99", "100", "792", "0")], ok,
+         "The partial plan from partial_policy_arrival_amounts: every leg moves toward its arrival amount, none overshoots a share.")
+    pchk("check_partial_overshoot", [leg(1, "AAA", "SELL", 10, "99", "100", "990", "0")],
+         {"invariantViolations": ["partial"], "capExceeded": False},
+         "AAA 5000 -> 4000 with arrival 4160: passes it by 160 >= one share (100).")
+    pchk("check_partial_wrong_direction", [leg(1, "AAA", "BUY", 1, "101", "100", "101", "0")],
+         {"invariantViolations": ["partial"], "capExceeded": False},
+         "AAA must go down (arrival 4160 < 5000), a buy moves away from it.")
     return cases
 
 
 def write_cases() -> None:
     doc = {
-        "format": "pbl-plan-cases/v1",
-        "note": ("Synthetic values only; every expected value is hand-computed (see each case's `why`). "
-                 "build cases: output keys blocked/triggered/variant/funded/shortUsd/legs/invariantViolations/capExceeded; "
-                 "check cases: invariantViolations/capExceeded."),
+        "format": "pbl-plan-cases/v2",
+        "note": ("Synthetic values only; every amount in `expected` is hand-computed (see each case's `why`); hashes are computed with "
+                 "the verifier's own SHA-256/JCS code. The input and output formats are described in the header of "
+                 "scripts/verify_plan.py. blocked and invariantViolations are sets."),
         "cases": build_cases(),
     }
     CASES_PATH.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -585,7 +861,8 @@ def main(argv=None) -> int:
     out = run_all(cases)
     if args.output:
         Path(args.output).write_text(json.dumps({"cases": out}, indent=2) + "\n", encoding="utf-8")
-    bad = [(c["name"], o["result"], c["expected"]) for c, o in zip(cases, out) if o["result"] != c["expected"]]
+    bad = [(c["name"], o["result"], c["expected"]) for c, o in zip(cases, out)
+           if normalize(o["result"]) != normalize(c["expected"])]
     for name, got, exp in bad:
         print(f"MISMATCH {name}\n  got      {got}\n  expected {exp}")
     print(f"{len(cases) - len(bad)}/{len(cases)} cases match")
