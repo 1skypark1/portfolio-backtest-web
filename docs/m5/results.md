@@ -17,15 +17,18 @@
 | 폰에서 푸시 수신 | 예 | 기록: 13건 발송, 서비스 워커 13건 수신 |
 | 미확인 항목의 답 기록 | 일부 | 아래 표. 나머지는 "측정 안 함" |
 
-## 측정 안 함 (소유자 결정, 2026-11-05)
+## 측정 안 함
 
-| 항목 | 남는 위험 | 언제 드러나는가 |
-|---|---|---|
-| 하루 뒤 패스키 인증(8-h) | 시간이 지나면 인증이 안 될 가능성 | M6에서 실제로 쓸 때 |
-| 하루 뒤 같은 구독으로 푸시 | 구독이 끊길 가능성 | M6에서 실제로 쓸 때 |
-| 일주일 IP 비교 | 가정 회선 IP가 바뀔 가능성 | 바뀌면 `ip-not-allowed`로 드러남 |
-| 상황별 푸시 3회 시도 수 | 상황별 안정성 수치 없음 | 아래 9번의 한계 참고 |
-| 허용 IP 변경 절차와 반영 시간 | IP가 바뀔 때 복구 시간을 모름 | 처음 바뀔 때 |
+| 항목 | 왜 안 했나 | 남는 위험 | 언제 드러나는가 |
+|---|---|---|---|
+| 하루 뒤 패스키 인증(8-h) | 소유자 결정 | 시간이 지나면 인증이 안 될 가능성 | M6에서 실제로 쓸 때 |
+| 하루 뒤 같은 구독으로 푸시 | 소유자 결정 | 구독이 끊길 가능성 | M6에서 실제로 쓸 때 |
+| 일주일 IP 비교 | 에이전트가 생략 가능하다고 안내했고 소유자가 하지 않음 | 가정 회선 IP가 바뀔 가능성 | 바뀌면 `ip-not-allowed`로 드러남 |
+| 상황별 푸시 수신 | 기록 없음 | 앱 종료·잠금 중 수신이 기록으로 입증되지 않음 | M6·M7에서 실제 알림을 쓸 때 |
+| 허용 IP 변경 절차와 반영 시간 | 기록 없음 | IP가 바뀔 때 복구 시간을 모름 | 처음 바뀔 때 |
+| 토큰 유효 시간과 만료 때 동작 | 기록 없음 | 명세 예시 86400초를 실측하지 못함 | M6 S4 |
+| 약관 문구, 모의 환경 유무 | 기록 없음 | 약관 범위를 소유자가 대조한 기록이 없음 | M6 전에 확인 |
+| QLD 사전 요건 절차의 앱 화면 확인 | 기록 없음 | 절차의 범위를 모름 | M7 전에 확인(ROADMAP) |
 
 ## 단계별 기록
 
@@ -34,17 +37,17 @@
 - 개인 신청 가능 여부: 가능(소유자 기록). 조건은 기록 없음.
 - 화면 경로, 모의 환경 유무, 약관 문구: 기록 없음
 - 소유자 메모: "1년뒤 만료". 무엇의 만료인지 적혀 있지 않다. 키 유효 기간으로 추정하며 M6에서 화면으로 확인한다.
-- 정지 여부: 없음
+- 정지 여부: 없음(소유자 보고)
 
 ### 2. 허용 IP
 - 등록 개수 한도: "없는거 같아"(소유자 기록, 확정 아님)
-- 등록 시각: 소유자 기록
+- 등록일: 2026-11-05. 소유자가 "변경 절차와 반영 시간" 칸에 적은 값을 등록 시점으로 읽었다.
 - 등록한 IP와 현재 IP: 같음(소유자 기록)
 - 변경 절차와 반영 시간: 측정 안 함
 
 ### 3. 프로브 설정
 - 기준 URL의 호스트: `openapi.tossinvest.com`
-- 인증 헤더: 기본값 `Authorization: Bearer`로 호출이 통과했다(기록).
+- 인증 헤더: 설정이 기본값 `Authorization: Bearer`였고 호출이 200이었다(에이전트가 설정 파일과 요약으로 확인).
 - 추가 헤더: `X-Tossinvest-Account`. 경로 변수 없음.
 - 토큰 발급: 런북의 form 요청으로 성공(소유자 보고, 이어진 호출 200). 유효 시간과 만료 때 동작은 측정 안 함.
 - 가드가 제외한 읽기 경로 중 필요했던 것: 없음
@@ -53,17 +56,17 @@
 
 | 엔드포인트 id | 경로 템플릿 | 상태 | 응답 필드 이름(값 없음) | 비고 |
 |---|---|---|---|---|
-| `get-accounts` | `/api/v1/accounts` | 200 | `result[].accountNo, accountSeq, accountType` | 계좌 헤더 없이 호출됨(안내서 순서) |
+| `get-accounts` | `/api/v1/accounts` | 200 | `result[].accountNo, accountSeq, accountType` | 명세상 계좌 헤더가 필요 없다 |
 | `get-holdings` | `/api/v1/holdings` | 200 | `result.totalPurchaseAmount.{krw,usd}, marketValue.{amount,amountAfterCost}, profitLoss.{amount,amountAfterCost,rate,rateAfterCost}, dailyProfitLoss.{amount,rate}, items[].{symbol,name,marketCountry,currency,quantity,lastPrice,averagePurchasePrice,marketValue,profitLoss,dailyProfitLoss,cost}` | 현금 필드 없음 |
-| `get-buying-power` | `/api/v1/buying-power` | 200 | `result.currency, cashBuyingPower` | `currency=USD` |
-| `get-orders`(OPEN) | `/api/v1/orders` | 200 | `result.orders[], nextCursor, hasNext` | 빈 목록 |
-| `get-orders`(CLOSED) | `/api/v1/orders` | 200 | `result.orders[].{orderId,symbol,side,orderType,timeInForce,status,price,quantity,orderAmount,currency,orderedAt,canceledAt,execution}, nextCursor, hasNext` | `clientOrderId` 없음 |
+| `get-buying-power` | `/api/v1/buying-power` | 200 | `result.currency, cashBuyingPower` | 쿼리는 안내서 명령(`currency=USD`)으로 추정 |
+| `get-orders`(OPEN) | `/api/v1/orders` | 200 | `result.orders[], nextCursor, hasNext` | 빈 목록. 안내서 명령(`status=OPEN`)으로 추정 |
+| `get-orders`(CLOSED) | `/api/v1/orders` | 200 | `result.orders[].{orderId,symbol,side,orderType,timeInForce,status,price,quantity,orderAmount,currency,orderedAt,canceledAt,execution}, nextCursor, hasNext` | `clientOrderId` 없음. 안내서 명령(`status=CLOSED`)으로 추정 |
 | `get-prices` | `/api/v1/prices` | 200 | `result[].symbol, timestamp, lastPrice, currency` | 2종목 응답 |
 
 - 오류 응답: 발생하지 않아 형식을 관찰하지 못했다.
 - 429: 없음(소유자 기록)
 - 시세: 판단 불가. `timestamp`는 있었다.
-- 정지 여부: 없음
+- 정지 여부: 없음(소유자 보고)
 
 ### 토스 대조 체크리스트
 
@@ -73,7 +76,7 @@
 | 2 | 일치(`Order`에 `clientOrderId` 없음) | 에이전트, 같은 명세 |
 | 3 | 일치(`orderId`, `clientOrderId`) | 에이전트, 같은 명세 |
 | 4 | 일치(코드 6개 모두 있음) | 에이전트, overview 원문 2026-11-05 |
-| 5 | ACCOUNT 1, ASSET 5, MARKET_DATA 15, MARKET_INFO 3 일치. ORDER_HISTORY, ORDER_INFO는 확인 못함 | 에이전트, overview 원문 |
+| 5 | 일치(ACCOUNT 1, ASSET 5, ORDER_HISTORY 5, ORDER_INFO 6, MARKET_DATA 15, MARKET_INFO 3. ORDER_INFO는 09:00~09:10 KST에 3) | 에이전트, overview 원문 |
 | 6 | 일치 | 기록 |
 | 7 | 있음 | 기록 |
 | 8 | S4 또는 M6로 넘김 | |
@@ -111,19 +114,21 @@
 ### 9. 푸시
 
 - 구독: 홈 화면 앱에서 성공(기록), 권한 granted.
-- 발송 13건, 서비스 워커 수신 13건, 지연 525~5289ms(기록). 12건은 1.6초 이내, 1건만 5.3초다.
+- 발송 13건, 서비스 워커 수신 13건, 지연 525~5289ms(기록). 12건은 1.6초 이내, 1건만 5.3초다. 13건 모두 약 75초 안에 보냈다.
 - 푸시 서비스 오류: 없음(기록)
 
-| 상황 | 배너 기록 | 메모 |
+배너 기록은 측정 뒤 앱에서 몰아서 입력한 것이다(마지막 푸시 뒤). 그 전의 앱 열림 8회는 첫 푸시보다 먼저 눌려서 푸시 관찰이 아니므로 뺐다.
+
+| 상황 | 사후 입력 | 메모 |
 |---|---|---|
-| 앱 열림 | 보임 6, 안 보임 4 | 안 보임 4건은 약 4초 안에 보임과 번갈아 눌렸다. 실제 미노출인지 판단할 수 없다 |
+| 앱 열림 | 보임 2 | |
 | 백그라운드 | 보임 1 | |
 | 앱 종료 | 보임 1 | |
 | 화면 잠금 | 보임 1 | |
 | 집중 모드 | 안 보임 1 | 소유자 정정: 소리만 안 울렸고 알림은 왔다 |
 | 하루 뒤 | 측정 안 함 | |
 
-- 한계: 서버 기록의 수신 상황이 모두 `unknown`이라 13건을 상황별로 나눌 수 없다. 배너 기록은 상황마다 1회라 안정성 수치로 쓰지 않는다.
+- 한계: 서버 기록의 수신 상황이 모두 `unknown`이라 13건을 상황별로 나눌 수 없다. 앱 종료·잠금 중 수신은 소유자의 사후 입력과 보고가 근거이고, 안정성 수치로 쓰지 않는다.
 - 문구가 `검토할 계획이 있습니다`이고 금액이 없었는가: 예(소유자 보고. 서버 코드에 고정된 문구다)
 - 알림을 누르면 홈 화면 앱이 열리는가: 예(소유자 보고)
 
@@ -136,7 +141,7 @@
 
 | 항목 | 답 | 출처 | 한계 |
 |---|---|---|---|
-| 토스: 개인 신청 자격과 승인 절차 | 개인 신청 가능, 당일 완료 | 직접 실측(1), 소유자 기록 | 조건은 기록 없음 |
+| 토스: 개인 신청 자격과 승인 절차 | 개인 신청 가능, 소유자가 11-05 완료로 기록 | 직접 실측(1), 소유자 기록 | 조건은 기록 없음 |
 | 토스: 허용 IP 개수와 변경 절차 | 한도 없어 보임, 변경 절차 모름 | 직접 실측(2), 소유자 기록 | 한도는 확정 아님 |
 | 토스: `clientOrderId`로 주문 조회가 되는가 | 안 된다 | 공식 문서(OpenAPI 명세 `Order`), 직접 실측(4) | 생성 응답에만 나온다 |
 | 토스: 매도 대금 재사용 시점 | 모름 | | M7 파일럿 |
@@ -145,7 +150,7 @@
 | 토스: 대상 ETF의 실제 거래 가능 여부 | 시세는 읽힘, 거래 가능 여부는 모름 | 직접 실측(4): 2종목 응답 | 응답의 종목명은 요약에 없다. 안내서 명령은 QLD, SPY다 |
 | Tailscale: 개인 요금제의 Serve·HTTPS 포함 | 결제 요구 없이 동작 | 소유자 보고 | 요금제 이름과 공식 문구 없음 |
 | iOS: 홈 화면 앱에서 패스키가 동작하는가 | 동작한다 | 직접 실측(8-g) | iOS 18.7(UA 값) 1대, 당일만 |
-| iOS: 홈 화면 앱에서 푸시가 안정적인가 | 당일 13/13 수신 | 직접 실측(9) | 하루 뒤와 상황별 수치 없음 |
+| iOS: 홈 화면 앱에서 푸시가 안정적인가 | 약 75초 동안 13/13 수신 | 직접 실측(9) | 하루 뒤와 상황별 수치 없음 |
 | iOS: 홈 화면 앱의 세션 유지 | 앱 종료 뒤 정상 | 소유자 보고 | 며칠 단위는 모름 |
 | 가정용 회선 IP 안정성 | 모름 | | 측정 안 함 |
 
@@ -156,7 +161,7 @@
 
 ## 마찰과 다음 결정
 
-- 막혔던 곳: 없음(소유자 보고). 소유자 기록은 일부 항목만 있다. 다음부터 소유자 실측은 값 없는 기록에서 에이전트가 정리하고, 사람이 볼 수밖에 없는 항목만 묻는다.
+- 막혔던 곳: 없음(소유자 보고). 항목별 기록은 일부만 있다(2026-11-05).
 - M6 계획에 미치는 영향:
   - 홈 화면 앱 패스키가 동작하므로 Safari 승인 화면 대체안은 지금 필요 없다.
   - 집중 모드에서는 알림이 소리 없이 온다. M7 승인 알림은 소리에 기대지 않는다.
