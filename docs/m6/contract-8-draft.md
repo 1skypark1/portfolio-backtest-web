@@ -504,7 +504,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
   - `reconcile(...)`
   - `Code`, `admin::{Request, Response}`
 - `pbl-toss`: `ReadApi` 트레이트. DTO는 `docs/m6/toss-shape.json`을 따르고, pbl-account 타입으로 바꾸는 일은 게이트웨이가 한다.
-- `pbl-notify`: `payload(kind)`, `send(sub, payload)`.
+- `pbl-notify`: `payload(Kind) -> &[u8]`, `may_send(last_sent_unix, now_unix)`, `Subscription::from_json`, `VapidKey`, `Sender::send(&Subscription, Kind, now_unix)`. 호출하는 쪽이 `NOTIFY_SENT{k}`를 먼저 커밋한 뒤 `send`를 부른다(N4). 구현은 S7.
 - `pbl-toss-fake`: `start(scenario) -> addr`, 주입 API, 토큰 발급 횟수와 POST 횟수 계수기.
 
 **순서**

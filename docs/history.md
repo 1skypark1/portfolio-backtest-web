@@ -2,6 +2,31 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-05: M6 S5 가짜 토스 서버 `pbl-toss-fake` (Claude Sonnet 5.5 medium)
+
+- 한 일: 읽기 경로 전부(accounts, holdings, orders 목록·상세, buying-power, sellable-quantity, commissions, prices, candles 1d, exchange-rate, market-calendar/US), 토큰 발급(새 토큰이 이전 토큰을 무효화), 상태 모형(보유·현금·주문·체결), 가정 토글(A1, A5(M7용), A6, A9, A10, A13, A17), 결함 주입(상태·코드·`Retry-After`·연결 끊기·지연), 읽기 사이 훅, 호출 계수(토큰 발급, `POST /orders`, 경로별, 요청 기록)를 만들었다. 시나리오 F1~F13, F26, F27은 `scenarios` 모듈에 있다. 응답 키는 `toss-shape.json`과 M5 실측 이름에 맞췄고 `pbl-toss`는 보지 않았다. 127.0.0.1에만 바인딩한다. 주문 생성은 만들지 않았다(`POST /orders`는 501이고 센다). HTTP 서버는 `Date` 생략과 연결 끊기를 위해 tokio로 직접 썼다(`axum`은 선언만 남음).
+- 새 장부 규칙(L8)과 픽스처: 기본 세계(`baseline`)에는 주문이 없어 첫 대사에서 `UNKNOWN_ORDER`가 나지 않는다. F8, F9, F11, F26 늦은 주문은 첫 대사 뒤 `*_stage`로 주문을 넣고, F26은 처음부터 미체결 또는 당일 체결 주문이 있는 세계다.
+- 검토: `reviewer` Opus high. 차단 없음. 닫힌 주문이 체결 변경으로 다시 열림, 누적 평균 변경 때 현금이 `filledAmount`와 어긋남, F11 주문 시각이 미래, `POST` 외 쓰기를 못 셈, `Server` 즉시 drop, 단조 시계가 아닌 시간 측정을 고쳤다.
+
+## 2026-11-05: M6 S3 장부 저장 `pbl-ledger` (Claude Sonnet 5.5 high)
+
+- 한 일: 계약 §8.11의 L1~L8을 구현했다. 이벤트 표와 L2 해시(독립 바이트 배치로 대조), WAL·`synchronous=FULL`·`fullfsync`, UPDATE·DELETE 트리거, 커밋마다 앵커(임시 파일, fsync, 이름 바꾸기, 폴더 fsync), 열 때 전체 체인과 앵커 검증, 시계 규칙, 배타 잠금, `init`·`init_recover`(옛 장부를 읽기 전용으로 보관). 시험 47개는 임시 폴더의 합성 장부만 쓴다.
+- 검토(Fable high `data-auditor`): 차단 없음. 처리: `init_recover`가 살아 있는 쓰기 프로세스를 확인하지 않던 것(잠금 탐침), 읽기 전용 파일 등이 `LEDGER_CHAIN_BROKEN`으로 분류되던 것(`OpenFailed`), INSERT를 조용히 버리는 트리거와 스키마 검사 강화, `with_projection`이 이벤트 표를 건드리지 못하게 한 것, 소실된 장부의 고아 앵커 복구, 커밋 오류 뒤 실제로 기록된 이벤트 채택, 두 번째 `GENESIS`와 NUL 종류 거부, `verify()`가 뒤처진 앵커를 고치는 것, 앵커 지연 보고. 하지 않은 것: 프로세스 간 잠금 시험, 실제 전원 차단 내구성.
+- 알려진 한계: 앵커 뒤의 위조 이벤트는 크래시와 구별되지 않는다. 시계가 5초 넘게 앞섰다 돌아오면 그 시각을 지날 때까지 쓰기가 `CLOCK_SKEW`로 막힌다(계약에서 정할 일). 투영 표를 시작마다 다시 만드는 일(L4)과 첫 대사(L8)는 게이트웨이 몫이다.
+- 계약 외: 오류 코드 `LEDGER_LOCKED`, `LEDGER_INVALID_INPUT`은 §8.14에 없다.
+
+## 2026-11-05: M6 S6 독립 계획 검증기 (Claude Sonnet 5.5 high)
+
+- 한 일: `scripts/verify_plan.py`(표준 라이브러리, `decimal`)를 계약 §8.5 문장만으로 썼다(`pbl-account`·`pbl-core`는 보지 않았다). 벡터 `data/verification/plan_cases.json` 35건은 합성 값이고 기대값은 손으로 계산했다(각 케이스의 `why`). P2 막음 11건, P4 밴드(prevClose 판정·시세 크기), P5 매도 한도, P7 단계 1·2(부족 금액 큰 순), P8 호가 올림·내림, P6 예비, P9 변형, P10 a~g를 어기는 케이스를 담았다. 형식: 입력은 케이스 객체, 출력은 `blocked`·`triggered`·`variant`·`funded`·`shortUsd`·`legs`·`invariantViolations`·`capExceeded`(`check` 연산은 뒤의 둘만).
+- 계약이 정하지 않아 읽기로 고른 곳은 스크립트의 `READING:`에 있다. S2와 대조하기 전에 지휘 세션이 확정해야 한다.
+- 검토: `data-auditor` Fable high가 손계산 29건이 맞다고 확인했고, 차단은 없었다. P4 prevClose, P8 틱, P6 예비, P7 순서, 대사 not-OK 벡터 부족 지적을 케이스 6건으로 반영했다.
+
+## 2026-11-05: M6 S7 알림 `pbl-notify` (Claude Sonnet 5.5 medium)
+
+- 한 일: N1~N6을 구현했다. `payload(Kind)`는 계좌 데이터를 받지 않고 고정 바이트만 돌려준다(표와 바이트 비교, 숫자 없음 검사). RFC 8291 암호화는 RFC 부록 A 시험 벡터와 바이트까지 같고 사용자 에이전트 쪽 복호화로 왕복도 본다. VAPID(RFC 8292)는 ES256 서명을 공개키로 검증한다. `Sender`는 HTTPS로 Apple(`web.push.apple.com`), FCM, Mozilla 푸시 호스트에만 보내고(사용자 정보, 포트, 접미사 속임수 거부), 리다이렉트와 프록시를 따르지 않으며, TLS는 `NativeTls`와 `PlatformVerifier`를 둘 다 설정한다. 시험은 로컬 스텁으로 한다. 실제 푸시 서비스로는 보내지 않았다.
+- 검토(Opus high): 차단 없음. 처리: TLS 설정 시험을 설정값 단언으로 강화, 리다이렉트 시험 추가, `.proxy(None)`, `encrypt_with` 길이 검사, 호스트 주석 정정, 기록 갱신. 하지 않은 것: N6 시험이 계약 문서를 읽지 않고 손으로 옮긴 리터럴과 비교한다, 중간 비밀 zeroize 없음, TTL 86400(M5는 120).
+- 계약 외 결정: Apple 호스트는 M5 탐침이 허용한 `*.push.apple.com`보다 좁게 `web.push.apple.com`만 허용한다(맞지 않으면 구독 등록이 거부되므로 닫힌 쪽으로 실패). 실제 구독 엔드포인트가 다른 호스트면 허용 목록을 고쳐야 한다.
+
 ## 2026-11-05: M6 S0b 크레이트 뼈대와 의존성 (Claude Sonnet 5.5 high)
 
 - 한 일: 워크스페이스 의존성 표(`Cargo.toml`)와 크레이트 7개의 뼈대(`Cargo.toml`과 빈 진입점)를 만들었다. 의존 방향은 초안 3절대로이고 `pbl-toss`와 `pbl-toss-fake`는 서로를 쓰지 않는다. `.gitignore`에 장부 패턴, 새 `.gitleaks.toml`(기본 규칙 확장과 규칙 5개, 면제 없음), `crates/pbl-gateway/api/examples/`의 합성 예시 JSON 9개를 더했다. `ci.yml`에는 `native-tls`의 OpenSSL용 `pkg-config`·`libssl-dev` 설치 단계를 더했다(러너에 이미 있을 수 있어 확인용 보험이다).
