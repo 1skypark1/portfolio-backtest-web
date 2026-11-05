@@ -114,6 +114,17 @@ pub struct LedgerView {
     pub resumes: Vec<(u64, Millis)>,
     /// The portfolio's total value (holdings at the quote plus USD cash) of the last snapshot of each trading day.
     pub curve: BTreeMap<TradingDate, Decimal>,
+    /// Trading days seen by a snapshot: `true` when the market had no regular session that day.
+    pub day_closed: BTreeMap<TradingDate, bool>,
+    /// Every `HALT` ever written (the live `halt` state forgets them at a resume), for the shadow report.
+    pub halt_history: Vec<HaltNote>,
+    pub plan_proposed_at: Vec<Millis>,
+}
+
+#[derive(Clone, Debug)]
+pub struct HaltNote {
+    pub at: Millis,
+    pub codes: Vec<Code>,
 }
 
 const RECENT_KEEP: usize = 8;
@@ -254,6 +265,8 @@ impl LedgerView {
                 }
             }
             Event::Snapshot(s) => {
+                self.day_closed
+                    .insert(s.snapshot.trading_date, s.snapshot.session.close_at.is_none());
                 if let Some(total) = snapshot_total(&s.snapshot) {
                     self.curve.insert(s.snapshot.trading_date, total);
                 }
@@ -273,6 +286,7 @@ impl LedgerView {
                 forced_plan_hash: c.forced_plan_hash.clone(),
             }),
             Event::PlanProposed(p) => {
+                self.plan_proposed_at.push(at);
                 let plan = p.plan.clone();
                 let snap = self.snapshot_by_hash(&plan.snapshot_hash).cloned();
                 let breached = match (self.targets.get(&plan.target_hash), &snap) {
@@ -367,7 +381,14 @@ impl LedgerView {
                     },
                 );
             }
-            Event::Halt(_) | Event::OrderAck(_) => self.halt.apply(seq, at, ev),
+            Event::Halt(h) => {
+                self.halt.apply(seq, at, ev);
+                self.halt_history.push(HaltNote {
+                    at,
+                    codes: h.codes.clone(),
+                });
+            }
+            Event::OrderAck(_) => self.halt.apply(seq, at, ev),
             Event::Resume(_) => {
                 self.halt.apply(seq, at, ev);
                 self.last_resume_at = Some(at);

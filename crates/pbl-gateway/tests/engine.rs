@@ -119,3 +119,67 @@ async fn without_cash_the_full_plan_is_unfunded_and_a_sells_only_plan_comes_with
     assert!(sells.plan.legs.iter().all(|l| l.side == pbl_account::snapshot::Side::Sell));
 }
 
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_sees_the_same_state_from_the_ledger() {
+    let h = start(fixed()).await;
+    h.gw.propose_target(target_3()).unwrap();
+    h.past_first_reconcile_grace();
+    h.check(CheckKind::Regular).await;
+    h.gw.owner_halt(pbl_account::event::HaltBy::OwnerPhone).unwrap();
+    let (head, plans, baseline, target) = {
+        let core = h.gw.core.lock().unwrap();
+        (
+            core.view.head_seq,
+            core.view.plans.len(),
+            core.view.baseline.clone(),
+            core.view.target.clone(),
+        )
+    };
+    let dir = h.dir.clone();
+    let Harness { gw, .. } = h;
+    drop(gw);
+    let core = pbl_gateway::core::Core::open(&dir).unwrap();
+    assert_eq!(core.view.head_seq, head);
+    assert_eq!(core.view.plans.len(), plans);
+    assert_eq!(core.view.baseline, baseline);
+    assert_eq!(core.view.target, target);
+    // H1: the halt survives, and so does the open plan
+    assert_eq!(core.view.halt_codes(), vec![Code::OwnerHalt]);
+    assert_eq!(core.view.proposed_plans().count(), plans);
+    assert!(core.view.has_reconcile);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_scheduler_probes_at_start_then_checks_through_the_window_and_once_after_the_close() {
+    use pbl_gateway::schedule::CheckKind::*;
+    let mut sc = fixed();
+    sc.token_ttl_sec = 100_000_000;
+    // start at 14:20Z: ten minutes before the 14:30Z open
+    let start_ms = T0 - 100 * 60_000;
+    let mut sc = Scenario { clock: pbl_toss_fake::Clock::Fixed(start_ms), ..sc };
+    sc = sc.with_calendar(pbl_toss_fake::CalendarRule::Standard);
+    let h = start_at(sc, start_ms).await;
+    h.gw.propose_target(target_3()).unwrap();
+    let mut ran: Vec<(i64, CheckKind)> = Vec::new();
+    // one beat every 15 seconds for the whole US day: 14:20Z to 22:30Z
+    let beats = (8 * 3600 + 10 * 60) / 15;
+    for i in 0..beats {
+        let gw = h.gw.clone();
+        let k = tokio::task::spawn_blocking(move || gw.tick()).await.unwrap();
+        if let Some(k) = k {
+            ran.push((i * 15, k));
+        }
+        h.advance(15_000);
+    }
+    let kinds: Vec<_> = ran.iter().map(|(_, k)| *k).collect();
+    assert_eq!(kinds[0], Probe, "the first look is the start-up probe");
+    let regular: Vec<_> = ran.iter().filter(|(_, k)| *k == Regular).map(|(t, _)| *t).collect();
+    // first at open + 10 min (14:40Z = 1200 s in), then every 30 minutes while before the cutoff (20:00Z)
+    assert_eq!(regular[0], 1200);
+    assert!(regular.windows(2).all(|w| w[1] - w[0] >= 1800), "{regular:?}");
+    assert!(*regular.last().unwrap() < (20 * 3600 - 14 * 3600 - 20 * 60), "no planning check at or after the cutoff");
+    assert_eq!(kinds.iter().filter(|k| **k == PostClose).count(), 1, "one look after the close");
+    assert!(h.halt_codes().is_empty());
+    assert_eq!(h.ctl.post_order_count(), 0);
+}

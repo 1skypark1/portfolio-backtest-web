@@ -211,6 +211,22 @@ impl Gateway {
         self.queue_notify(core, out, Notify::Attention, now);
     }
 
+    /// What the scheduler does on each beat: write halts the ledger could not take earlier, and run the check that is due.
+    /// Returns the kind it ran.
+    pub fn tick(&self) -> Option<CheckKind> {
+        let now = self.clock.now();
+        let cfg = self.config();
+        {
+            let mut core = self.core.lock().unwrap();
+            core.flush_system_halts(now);
+        }
+        let due = self.sched.lock().unwrap().due(now, &self.timing(&cfg));
+        if let Some(kind) = due {
+            self.run_check(kind);
+        }
+        due
+    }
+
     /// One check. Never panics on a broker answer; every outcome ends in ledger events (or, when reads are stopped, nothing).
     pub fn run_check(&self, kind: CheckKind) -> CheckReport {
         self.run_check_inner(kind, false)

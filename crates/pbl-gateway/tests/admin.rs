@@ -1,0 +1,271 @@
+//! The admin socket and the shadow run: who can reach it, what it refuses, what it never prints, and the shadow report and
+//! replay (D5, P1).
+
+mod common;
+
+use common::*;
+use pbl_account::admin::{Request, Response, Secret};
+use pbl_account::code::Code;
+use pbl_account::event::{CheckEvent, Event};
+use pbl_gateway::admin::{self, Admin, KeyHandler};
+use pbl_gateway::schedule::CheckKind;
+use pbl_toss_fake::{Scenario, TimestampMode};
+use std::sync::{Arc, Mutex};
+
+fn fixed() -> Scenario {
+    Scenario::baseline_fixed(T0)
+}
+
+#[derive(Default)]
+struct Keys(Mutex<Vec<(String, String)>>);
+
+impl KeyHandler for Keys {
+    fn import(&self, id: &str, secret: &str) -> Result<(), &'static str> {
+        if id.is_empty() {
+            return Err("empty");
+        }
+        self.0.lock().unwrap().push((id.into(), secret.into()));
+        Ok(())
+    }
+}
+
+struct Sock {
+    w: Web,
+    keys: Arc<Keys>,
+}
+
+async fn start_admin(scenario: Scenario) -> Sock {
+    let w = start_web(scenario).await;
+    let keys = Arc::new(Keys::default());
+    let admin = Arc::new(Admin {
+        app: w.app.clone(),
+        keys: keys.clone(),
+    });
+    let listener = admin::bind(&w.h.dir).await.unwrap();
+    tokio::spawn(admin::serve(admin, listener, w.h.dir.clone()));
+    Sock { w, keys }
+}
+
+impl Sock {
+    async fn call(&self, req: Request) -> Response {
+        admin::call(&self.w.h.dir, &req).await.unwrap()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_socket_is_private_and_a_live_one_is_not_taken_over() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = start_admin(fixed()).await;
+    let mode = std::fs::metadata(s.w.h.dir.join("admin.sock")).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    // a second gateway on the same folder cannot bind over the live socket
+    assert_eq!(admin::bind(&s.w.h.dir).await.err(), Some(Code::ConfigInvalid));
+    // an ordinary file at the path is never removed
+    let dir = tempdir("sockfile");
+    std::fs::write(dir.join("admin.sock"), "x").unwrap();
+    assert_eq!(admin::bind(&dir).await.err(), Some(Code::ConfigInvalid));
+    assert!(dir.join("admin.sock").exists());
+    // a stale socket file (nothing listening) is replaced
+    let dir = tempdir("stale");
+    drop(admin::bind(&dir).await.unwrap());
+    assert!(admin::bind(&dir).await.is_ok());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn malformed_and_oversize_requests_are_refused_without_effect() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let s = start_admin(fixed()).await;
+    for payload in [b"not json\n".to_vec(), br#"{"cmd":"nope"}"#.to_vec(), vec![b'x'; 70_000]] {
+        let mut c = tokio::net::UnixStream::connect(s.w.h.dir.join("admin.sock")).await.unwrap();
+        let mut p = payload;
+        p.push(b'\n');
+        let _ = c.write_all(&p).await;
+        let mut out = Vec::new();
+        let _ = c.read_to_end(&mut out).await;
+        if !out.is_empty() {
+            let r: Response = pbl_account::admin::decode(&out).unwrap();
+            assert!(matches!(r, Response::Refused { .. }), "{r:?}");
+        }
+    }
+    assert!(s.w.h.halt_codes().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn halt_status_and_the_resume_gate_over_the_socket() {
+    let s = start_admin(fixed()).await;
+    s.w.h.gw.propose_target(target_3()).unwrap();
+    s.w.h.past_first_reconcile_grace();
+    s.w.h.check(CheckKind::Probe).await;
+    let Response::Status(st) = s.call(Request::Status { redacted: true }).await else { panic!() };
+    assert!(!st.halted && st.chain_ok && st.reconcile_ok == Some(true) && st.pending_acks == 0);
+
+    assert_eq!(s.call(Request::Halt {}).await, Response::Ok {});
+    let Response::Status(st) = s.call(Request::Status { redacted: true }).await else { panic!() };
+    assert_eq!(st.halt_codes, vec![Code::OwnerHalt]);
+    // codes must be exactly what accumulated
+    let r = s.call(Request::Resume { codes: vec![Code::ClockSkew], confirm_single_issuer: false }).await;
+    assert!(matches!(&r, Response::Refused { reason, .. } if reason == "codes_mismatch"), "{r:?}");
+    assert!(s.w.h.halt_codes().contains(&Code::OwnerHalt));
+    let r = s.call(Request::Resume { codes: vec![Code::OwnerHalt], confirm_single_issuer: false }).await;
+    assert_eq!(r, Response::Ok {}, "the owner's own halt lifts after a clean reconcile");
+    assert!(s.w.h.halt_codes().is_empty());
+    let r = s.call(Request::Resume { codes: vec![Code::OwnerHalt], confirm_single_issuer: false }).await;
+    assert!(matches!(&r, Response::Refused { reason, .. } if reason == "not_halted"));
+    assert_eq!(s.w.h.ctl.post_order_count(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ledger_cannot_be_created_through_a_running_gateway() {
+    let s = start_admin(fixed()).await;
+    for recover in [false, true] {
+        let r = s.call(Request::LedgerInit { recover }).await;
+        assert!(matches!(&r, Response::Refused { reason, .. } if reason == "gateway_running"));
+    }
+    assert_eq!(s.call(Request::LedgerVerify {}).await, Response::Verified { diffs: 0 });
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn passkey_codes_revocation_and_session_revocation() {
+    let s = start_admin(fixed()).await;
+    let Response::EnrollCode { code, expires_at } = s.call(Request::PasskeyEnrollCode {}).await else { panic!() };
+    assert_eq!(expires_at.0, s.w.h.clock_ms() + 10 * 60_000);
+    // the code enrolls over HTTP, once
+    let o = s.w.req("POST", "/api/v1/enroll/options", None, Some(&format!(r#"{{"code":"{}"}}"#, code.expose()))).await;
+    assert_eq!(o.status, 200);
+    let cookie = s.w.login().await;
+    let Response::PasskeyList { items } = s.call(Request::PasskeyList {}).await else { panic!() };
+    assert_eq!(items.len(), 1);
+    assert!(!items[0].revoked);
+    // revoking the credential ends its session and is on the chain
+    let r = s.call(Request::PasskeyRevoke { credential_id: "cred-1".into() }).await;
+    assert_eq!(r, Response::Ok {});
+    assert_eq!(s.w.req("GET", "/api/v1/status", Some(&cookie), None).await.status, 401);
+    assert_eq!(s.w.h.count("PASSKEY_REVOKED"), 1);
+    assert!(matches!(s.call(Request::PasskeyRevoke { credential_id: "nope".into() }).await, Response::Refused { .. }));
+    // SessionsRevoke
+    s.w.app.auth.add_cred(pbl_gateway::authn::StoredCred { id: "cred-2".into(), json: "{}".into() });
+    let t = s.w.app.auth.start_session("cred-2", s.w.h.clock_ms(), 7);
+    s.w.h.advance(10);
+    assert_eq!(s.call(Request::SessionsRevoke {}).await, Response::Ok {});
+    assert_eq!(s.w.req("GET", "/api/v1/status", Some(&t), None).await.status, 401);
+    assert_eq!(s.w.h.count("SESSIONS_REVOKED"), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn key_import_reaches_the_handler_and_never_prints() {
+    let s = start_admin(fixed()).await;
+    let req = Request::KeyImport {
+        client_id: Secret::new("id-value-1"),
+        client_secret: Secret::new("secret-value-1"),
+    };
+    let printed = format!("{req:?}");
+    assert!(!printed.contains("id-value-1") && !printed.contains("secret-value-1"));
+    assert!(req.owner_only());
+    assert_eq!(s.call(req).await, Response::Ok {});
+    assert_eq!(s.keys.0.lock().unwrap().len(), 1);
+    // nothing of it is on the chain or in the folder's files
+    for (_, _, e) in s.w.h.events() {
+        assert!(!format!("{e:?}").contains("secret-value-1"));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn redacted_answers_carry_codes_counts_and_times_only() {
+    let mut sc = pbl_toss_fake::scenarios::f26_scenario(pbl_toss_fake::scenarios::F26Variant::Both);
+    sc.clock = pbl_toss_fake::Clock::Fixed(T0);
+    let mut sc2 = fixed();
+    sc2.orders = sc.orders.iter().map(|o| { let mut o = o.clone(); o.ordered_at_ms = T0 - 1_000; o }).collect();
+    let s = start_admin(sc2).await;
+    s.w.h.past_first_reconcile_grace();
+    s.w.h.check(CheckKind::Regular).await;
+    let mut text = String::new();
+    for req in [Request::Status { redacted: true }, Request::ShadowReport { redacted: true }] {
+        text.push_str(&serde_json::to_string(&s.call(req).await).unwrap());
+    }
+    let mut markers = s.w.h.ctl.canaries();
+    markers.extend(["FAKE-ORD", "SPY", "QQQ", "TLT", "FAKE-ACCT"].map(String::from));
+    for m in &markers {
+        assert!(!text.contains(m.as_str()), "marker in a redacted answer");
+    }
+    // the ack listing is for the owner's terminal and does show ids
+    let Response::AckList { items } = s.call(Request::AckList {}).await else { panic!() };
+    assert!(!items.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_shape_check_counts_what_differs_from_the_contract() {
+    let s = start_admin(fixed()).await;
+    s.w.h.gw.propose_target(target_3()).unwrap();
+    assert_eq!(s.call(Request::TossShapeCheck {}).await, Response::Verified { diffs: 0 });
+    s.w.h.ctl.set_toggles(|t| t.a17_date_header = false);
+    s.w.h.ctl.set_toggles(|t| t.a13_timestamp = TimestampMode::Null);
+    let Response::Verified { diffs } = s.call(Request::TossShapeCheck {}).await else { panic!() };
+    assert!(diffs >= 2, "no Date header (A17) and a quote without time (A13): {diffs}");
+    assert_eq!(s.w.h.ctl.post_order_count(), 0);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// shadow
+
+#[tokio::test(flavor = "multi_thread")]
+async fn replay_reproduces_every_recorded_plan_hash_and_catches_a_wrong_one() {
+    let s = start_admin(fixed()).await;
+    s.w.h.gw.propose_target(target_3()).unwrap();
+    s.w.h.past_first_reconcile_grace();
+    for _ in 0..3 {
+        s.w.h.check(CheckKind::Regular).await;
+        s.w.h.advance(30 * 60_000 - 1_000);
+    }
+    assert_eq!(s.call(Request::ShadowVerify {}).await, Response::Verified { diffs: 0 });
+    // a check that records a hash the planner does not reproduce is a difference
+    {
+        let mut core = s.w.h.gw.core.lock().unwrap();
+        let now = s.w.h.gw.clock.now();
+        core.commit(
+            now,
+            &Event::Check(CheckEvent {
+                codes: vec![],
+                plan_hash: Some("00".repeat(32)),
+                forced_plan_hash: None,
+            }),
+        )
+        .unwrap();
+    }
+    assert_eq!(s.call(Request::ShadowVerify {}).await, Response::Verified { diffs: 1 });
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_shadow_report_counts_days_errors_and_blocks() {
+    // the fake checks token expiry on its own clock, which this test moves by days; a long token keeps the test about the report
+    let mut sc = fixed();
+    sc.token_ttl_sec = 100_000_000;
+    let s = start_admin(sc).await;
+    s.w.h.gw.propose_target(target_3()).unwrap();
+    // before the first reconcile the period has not started
+    let Response::ShadowReport(r0) = s.call(Request::ShadowReport { redacted: true }).await else { panic!() };
+    assert_eq!(r0.checks_expected, 0);
+    s.w.h.past_first_reconcile_grace();
+    s.w.h.check(CheckKind::Regular).await; // Wednesday: the first reconcile, a plan
+    let day = 86_400_000;
+    s.w.h.advance(day);
+    s.w.h.check(CheckKind::Regular).await; // Thursday
+    s.w.h.advance(day); // Friday: no check at all
+    s.w.h.advance(3 * day); // Monday
+    s.w.h.check(CheckKind::Regular).await;
+    let Response::ShadowReport(r) = s.call(Request::ShadowReport { redacted: true }).await else { panic!() };
+    assert_eq!(r.checks_expected, 4, "{r:?}");
+    assert_eq!(r.checks_done, 3);
+    assert_eq!(r.errors, 1, "the missed Friday");
+    assert!(r.plans_made >= 1);
+    assert_eq!(r.replay_diffs, Some(0));
+    assert!(r.since.0 >= T0);
+    // a halt other than the owner's inside the period is an error (D5); the owner's own is not
+    s.call(Request::Halt {}).await;
+    let Response::ShadowReport(r2) = s.call(Request::ShadowReport { redacted: true }).await else { panic!() };
+    assert_eq!(r2.errors, 1);
+    s.w.h.ctl.add_fault(pbl_toss_fake::Fault::ip_not_allowed());
+    s.w.h.advance(30 * 60_000);
+    s.w.h.check(CheckKind::Probe).await;
+    let Response::ShadowReport(r3) = s.call(Request::ShadowReport { redacted: true }).await else { panic!() };
+    assert_eq!(r3.errors, 2, "{r3:?}");
+}
