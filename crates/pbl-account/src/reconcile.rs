@@ -186,14 +186,17 @@ fn fits_candidate(c: &Candidate, b: &BrokerOrder) -> bool {
         && b.ordered_at.0 - c.intended_at.0 <= CANDIDATE_WINDOW_SECS * 1000
 }
 
-/// R4: orders on the broker's list with no `orderId` in the ledger. `known` holds the ledger's `orderId`s.
+/// R4: orders on the broker's list with no `orderId` in the ledger. `known` holds the ledger's `orderId`s and
+/// `already_matched` the `(planId, legNo)` pairs earlier reconciles matched, so a second manual order cannot take a leg
+/// that is already taken.
 pub fn classify_unledgered(
     broker: &[BrokerOrder],
     known: &BTreeSet<String>,
     candidates: &[Candidate],
     plans: &[PlanView],
+    already_matched: &BTreeSet<(String, u32)>,
 ) -> Vec<Classified> {
-    let mut used: BTreeSet<(String, u32)> = BTreeSet::new();
+    let mut used: BTreeSet<(String, u32)> = already_matched.clone();
     let mut out = Vec::new();
     let mut sorted: Vec<&BrokerOrder> = broker
         .iter()
@@ -284,7 +287,7 @@ pub fn fill_deltas(baseline: &Baseline, broker: &[BrokerOrder]) -> BTreeMap<Stri
             None if b.ordered_at > baseline.at => 0,
             None => b.filled_qty,
         };
-        let moved = b.filled_qty as i64 - before as i64;
+        let moved = to_i64(b.filled_qty) - to_i64(before);
         if moved != 0 {
             *out.entry(b.symbol.clone()).or_default() +=
                 if b.side == Side::Buy { moved } else { -moved };
@@ -321,6 +324,26 @@ pub fn explain_positions(
         .collect()
 }
 
+fn to_i64(x: u64) -> i64 {
+    i64::try_from(x).unwrap_or(i64::MAX / 4)
+}
+
+/// The first day the CLOSED-list query reads from (R4): the earlier of the previous reconcile's trading day and the
+/// earliest non-final ledger order's day; with no previous reconcile, the ledger's creation day (L8). Never open-ended:
+/// leaving `from` out reads the whole account history.
+pub fn closed_query_from(
+    previous_reconcile_day: Option<TradingDate>,
+    earliest_open_order_day: Option<TradingDate>,
+    creation_day: TradingDate,
+) -> TradingDate {
+    match (previous_reconcile_day, earliest_open_order_day) {
+        (Some(p), Some(o)) => p.min(o),
+        (Some(p), None) => p,
+        (None, Some(o)) => o.min(creation_day),
+        (None, None) => creation_day,
+    }
+}
+
 /// R6: cash is not reconciled; the change is only recorded.
 pub fn cash_delta(prev: Option<Decimal>, now: Decimal) -> Decimal {
     prev.map_or(Decimal::ZERO, |p| {
@@ -337,6 +360,8 @@ pub struct ReconcileInput<'a> {
     pub ledger_orders: &'a [LedgerOrder],
     pub candidates: &'a [Candidate],
     pub plans: &'a [PlanView],
+    /// `(planId, legNo)` already matched by `MANUAL_MATCHED` events.
+    pub matched_legs: &'a BTreeSet<(String, u32)>,
     pub broker_orders: &'a [BrokerOrder],
     /// The previous reconcile's observation, or the baseline a `POSITION_ACK` set. `None` makes this observation the first.
     pub baseline: Option<&'a Baseline>,
@@ -364,8 +389,13 @@ pub fn reconcile(input: &ReconcileInput<'_>) -> ReconcileOutput {
         .iter()
         .map(|l| l.order_id.clone())
         .collect();
-    let classified =
-        classify_unledgered(input.broker_orders, &known, input.candidates, input.plans);
+    let classified = classify_unledgered(
+        input.broker_orders,
+        &known,
+        input.candidates,
+        input.plans,
+        input.matched_legs,
+    );
     let mut codes = Vec::new();
     if !order_check.findings.is_empty() {
         codes.push(Code::ReconcileMismatch);
@@ -665,7 +695,7 @@ mod tests {
                 "2000-01-04T15:04:00.000Z",
             ), // another day
         ];
-        let got = classify_unledgered(&broker, &known, &[], &[plan]);
+        let got = classify_unledgered(&broker, &known, &[], &[plan.clone()], &BTreeSet::new());
         assert_eq!(
             got,
             vec![
@@ -693,6 +723,47 @@ mod tests {
     }
 
     #[test]
+    fn a_leg_matched_in_an_earlier_reconcile_is_not_matched_again() {
+        let plan = PlanView {
+            plan_id: "P1".into(),
+            state: PlanState::Proposed,
+            trading_date: day("2000-01-03"),
+            legs: vec![LegView {
+                leg_no: 1,
+                symbol: "AAA".into(),
+                side: Side::Buy,
+                qty: 5,
+            }],
+        };
+        let broker = [bo(
+            "DUP",
+            "AAA",
+            Side::Buy,
+            5,
+            0,
+            ListKind::Open,
+            "2000-01-03T16:00:00.000Z",
+        )];
+        let taken: BTreeSet<(String, u32)> = [("P1".to_string(), 1)].into();
+        let got = classify_unledgered(&broker, &BTreeSet::new(), &[], &[plan], &taken);
+        assert_eq!(
+            got,
+            vec![Classified::External {
+                order_id: "DUP".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn closed_query_window() {
+        let (a, b, c) = (day("2000-01-05"), day("2000-01-04"), day("2000-01-03"));
+        assert_eq!(closed_query_from(Some(a), Some(b), c), b);
+        assert_eq!(closed_query_from(Some(a), None, c), a);
+        assert_eq!(closed_query_from(None, Some(a), c), c);
+        assert_eq!(closed_query_from(None, None, c), c);
+    }
+
+    #[test]
     fn r4_candidates_are_not_classified() {
         let c = Candidate {
             symbol: "AAA".into(),
@@ -717,7 +788,13 @@ mod tests {
         let mut wrong_price = ok.clone();
         wrong_price.order_id = "X3".into();
         wrong_price.limit_price_usd = Decimal::parse("10.20").ok();
-        let got = classify_unledgered(&[ok, late, wrong_price], &BTreeSet::new(), &[c], &[]);
+        let got = classify_unledgered(
+            &[ok, late, wrong_price],
+            &BTreeSet::new(),
+            &[c],
+            &[],
+            &BTreeSet::new(),
+        );
         assert_eq!(
             got,
             vec![
@@ -843,6 +920,7 @@ mod tests {
                 ledger_orders: orders,
                 candidates: &[],
                 plans: &[],
+                matched_legs: &BTreeSet::new(),
                 broker_orders: &[],
                 baseline: Some(&b),
                 holdings_now: holdings,
@@ -869,6 +947,7 @@ mod tests {
             ledger_orders: &[],
             candidates: &[],
             plans: &[],
+            matched_legs: &BTreeSet::new(),
             broker_orders: &[],
             baseline: None,
             holdings_now: &moved,

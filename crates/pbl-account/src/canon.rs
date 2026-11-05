@@ -16,6 +16,8 @@ pub type Hash = [u8; 32];
 pub enum CanonError {
     /// A JSON number that is not an integer. Hashed objects carry money as strings and counts as integers only.
     Float,
+    /// An integer above 2^53: the JCS writer goes through an f64 and would hash a different number than the object holds.
+    IntegerTooLarge,
     Serialize(String),
 }
 
@@ -23,26 +25,43 @@ impl std::fmt::Display for CanonError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             CanonError::Float => f.write_str("a floating-point number in a hashed object"),
+            CanonError::IntegerTooLarge => f.write_str("an integer above 2^53 in a hashed object"),
             CanonError::Serialize(e) => write!(f, "cannot serialise: {e}"),
         }
     }
 }
 
-fn has_float(v: &Value) -> bool {
+const MAX_SAFE: u64 = 1 << 53;
+
+fn check_numbers(v: &Value) -> Result<(), CanonError> {
     match v {
-        Value::Number(n) => !(n.is_i64() || n.is_u64()),
-        Value::Array(a) => a.iter().any(has_float),
-        Value::Object(o) => o.values().any(has_float),
-        _ => false,
+        Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                if i.unsigned_abs() > MAX_SAFE {
+                    Err(CanonError::IntegerTooLarge)
+                } else {
+                    Ok(())
+                }
+            } else if let Some(u) = n.as_u64() {
+                if u > MAX_SAFE {
+                    Err(CanonError::IntegerTooLarge)
+                } else {
+                    Ok(())
+                }
+            } else {
+                Err(CanonError::Float)
+            }
+        }
+        Value::Array(a) => a.iter().try_for_each(check_numbers),
+        Value::Object(o) => o.values().try_for_each(check_numbers),
+        _ => Ok(()),
     }
 }
 
 /// JCS bytes of `value`. Refuses any non-integer number, so a float can never reach a hash.
 pub fn jcs<T: Serialize>(value: &T) -> Result<Vec<u8>, CanonError> {
     let v = serde_json::to_value(value).map_err(|e| CanonError::Serialize(e.to_string()))?;
-    if has_float(&v) {
-        return Err(CanonError::Float);
-    }
+    check_numbers(&v)?;
     serde_json_canonicalizer::to_vec(&v).map_err(|e| CanonError::Serialize(e.to_string()))
 }
 
@@ -119,7 +138,19 @@ mod tests {
     fn floats_are_refused_anywhere() {
         assert_eq!(jcs(&json!({"a": [1.5]})), Err(CanonError::Float));
         assert_eq!(jcs(&json!({"a": {"b": 2.0}})), Err(CanonError::Float));
-        assert!(jcs(&json!({"a": -3, "b": u64::MAX})).is_ok());
+        assert!(jcs(&json!({"a": -3, "b": 1u64 << 53})).is_ok());
+        assert_eq!(
+            jcs(&json!({"b": (1u64 << 53) + 1})),
+            Err(CanonError::IntegerTooLarge)
+        );
+        assert_eq!(
+            jcs(&json!({"b": u64::MAX})),
+            Err(CanonError::IntegerTooLarge)
+        );
+        assert_eq!(
+            jcs(&json!({"b": -((1i64 << 53) + 1)})),
+            Err(CanonError::IntegerTooLarge)
+        );
     }
 
     #[test]

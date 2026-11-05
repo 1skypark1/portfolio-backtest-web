@@ -204,13 +204,14 @@ pub enum Response {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FrameError {
     TooLong,
-    NotUtf8OrJson(String),
+    /// Not valid JSON for this message. No parser text is kept: it can quote the offending values.
+    Malformed,
     Empty,
 }
 
 /// One frame: JSON followed by `\n`.
 pub fn encode<T: Serialize>(msg: &T) -> Result<Vec<u8>, FrameError> {
-    let mut v = serde_json::to_vec(msg).map_err(|e| FrameError::NotUtf8OrJson(e.to_string()))?;
+    let mut v = serde_json::to_vec(msg).map_err(|_| FrameError::Malformed)?;
     if v.len() + 1 > MAX_FRAME {
         return Err(FrameError::TooLong);
     }
@@ -227,7 +228,7 @@ pub fn decode<T: DeserializeOwned>(line: &[u8]) -> Result<T, FrameError> {
     if line.is_empty() {
         return Err(FrameError::Empty);
     }
-    serde_json::from_slice(line).map_err(|e| FrameError::NotUtf8OrJson(e.to_string()))
+    serde_json::from_slice(line).map_err(|_| FrameError::Malformed)
 }
 
 #[cfg(test)]
@@ -315,11 +316,14 @@ mod tests {
     #[test]
     fn secrets_never_print() {
         let r = Request::KeyImport {
-            client_id: Secret::new("tsck_live_x"),
+            client_id: Secret::new("tsck_test_x"),
             client_secret: Secret::new("topsecret"),
         };
         let dbg = format!("{r:?}");
-        assert!(!dbg.contains("tsck") && !dbg.contains("topsecret"), "{dbg}");
+        assert!(
+            !dbg.contains("tsck_test") && !dbg.contains("topsecret"),
+            "{dbg}"
+        );
         assert!(dbg.contains("***"));
         let resp = Response::EnrollCode {
             code: Secret::new("123456"),

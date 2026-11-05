@@ -62,7 +62,7 @@ pub fn allowed(from: PlanState, to: PlanState, stage: Stage) -> bool {
     );
     let m7 = matches!(
         (from, to),
-        (Proposed, Approved) | (Approved, Executing | Void | Expired) | (Executing, Done | Halted)
+        (Proposed, Approved) | (Approved, Executing | Void) | (Executing, Done | Halted)
     );
     match stage {
         Stage::M6 => m6,
@@ -82,9 +82,9 @@ pub fn transition(
     }
 }
 
-/// A `PROPOSED` (or approved) plan expires once `cutoffAt` has passed.
+/// A `PROPOSED` plan expires once `cutoffAt` has passed.
 pub fn expired_at(state: PlanState, cutoff_at: Millis, now: Millis) -> bool {
-    matches!(state, PlanState::Proposed | PlanState::Approved) && now >= cutoff_at
+    state == PlanState::Proposed && now >= cutoff_at
 }
 
 /// A plan as listed for the supersede rule.

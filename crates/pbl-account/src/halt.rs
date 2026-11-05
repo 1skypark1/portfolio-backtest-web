@@ -42,8 +42,10 @@ impl HaltState {
                 self.acks.insert((a.order_id.clone(), a.halt_seq));
             }
             Event::PositionAck(_) => self.position_unexplained = false,
-            Event::Reconcile(r) => {
-                self.position_unexplained = r.codes.contains(&Code::PositionUnexplained)
+            // Only the owner's ack lifts it (R5): a later clean reconcile must not, because its baseline is the
+            // observation that already contained the unexplained change.
+            Event::Reconcile(r) if r.codes.contains(&Code::PositionUnexplained) => {
+                self.position_unexplained = true
             }
             _ => {}
         }
@@ -95,6 +97,21 @@ impl HaltState {
     }
 }
 
+/// The halt to commit when a reconcile finds orders that break O9 or R3: `RECONCILE_MISMATCH` with the orders that need
+/// their own ack before a resume.
+pub fn mismatch_halt(findings: &[(String, crate::reconcile::Finding)]) -> Option<Event> {
+    let mut ids: Vec<String> = findings.iter().map(|(id, _)| id.clone()).collect();
+    ids.sort();
+    ids.dedup();
+    (!ids.is_empty()).then(|| {
+        Event::Halt(crate::event::Halt {
+            codes: vec![Code::ReconcileMismatch],
+            by: HaltBy::System,
+            order_ids: Some(ids),
+        })
+    })
+}
+
 /// What the gateway found when a resume request arrived.
 #[derive(Clone, Debug, Default)]
 pub struct ResumeChecks {
@@ -131,6 +148,9 @@ pub enum ResumeRefusal {
     NeedsClockCheck,
     /// The code is lifted by a new build or by a different procedure (ledger recovery).
     NotResumable(Code),
+    /// A `RECONCILE_MISMATCH` or `UNKNOWN_ORDER` halt without the list of orders to ack cannot be lifted by an ack, so
+    /// it is refused rather than passed through (L8, O10).
+    HaltWithoutOrderList(Code),
 }
 
 /// H4/H5 and the per-code conditions of section 8.14. `Ok` means the gateway may commit `RESUME{codes}`.
@@ -155,6 +175,13 @@ pub fn resume_check(
     }
     if have.contains(&Code::LedgerAnchorMismatch) {
         return Err(ResumeRefusal::NotResumable(Code::LedgerAnchorMismatch));
+    }
+    for h in &state.halts {
+        for c in [Code::ReconcileMismatch, Code::UnknownOrder] {
+            if h.codes.contains(&c) && h.order_ids.is_empty() {
+                return Err(ResumeRefusal::HaltWithoutOrderList(c));
+            }
+        }
     }
     if !checks.chain_ok {
         return Err(ResumeRefusal::ChainNotVerified);
@@ -369,6 +396,43 @@ mod tests {
     }
 
     #[test]
+    fn mismatch_halts_need_an_order_list() {
+        use crate::order::Mismatch;
+        use crate::reconcile::Finding;
+        let ev = mismatch_halt(&[
+            ("B".into(), Finding::Missing),
+            ("A".into(), Finding::Illegal(Mismatch::FilledDecreased)),
+            ("A".into(), Finding::Missing),
+        ])
+        .unwrap();
+        let Event::Halt(h) = &ev else { panic!() };
+        assert_eq!(
+            (h.codes.clone(), h.order_ids.clone()),
+            (
+                vec![Code::ReconcileMismatch],
+                Some(vec!["A".to_string(), "B".to_string()])
+            )
+        );
+        assert!(mismatch_halt(&[]).is_none());
+        assert_eq!(
+            resume_check(
+                &fold(&[halt(&[Code::ReconcileMismatch], None)]),
+                &[Code::ReconcileMismatch],
+                &all_ok()
+            ),
+            Err(ResumeRefusal::HaltWithoutOrderList(Code::ReconcileMismatch))
+        );
+        assert_eq!(
+            resume_check(
+                &fold(&[halt(&[Code::UnknownOrder], Some(&[]))]),
+                &[Code::UnknownOrder],
+                &all_ok()
+            ),
+            Err(ResumeRefusal::HaltWithoutOrderList(Code::UnknownOrder))
+        );
+    }
+
+    #[test]
     fn position_ack_clears_the_block() {
         let rec = |codes: Vec<Code>| {
             Event::Reconcile(ReconcileEvent {
@@ -383,10 +447,20 @@ mod tests {
         assert!(s.position_unexplained && !s.is_halted());
         let s = fold(&[
             rec(vec![Code::PositionUnexplained]),
-            Event::PositionAck(PositionAck {}),
+            Event::PositionAck(PositionAck {
+                snapshot_hash: None,
+            }),
         ]);
         assert!(!s.position_unexplained);
         let s = fold(&[rec(vec![Code::PositionUnexplained]), rec(vec![])]);
+        assert!(s.position_unexplained, "a clean reconcile does not lift it");
+        let s = fold(&[
+            rec(vec![Code::PositionUnexplained]),
+            rec(vec![]),
+            Event::PositionAck(PositionAck {
+                snapshot_hash: None,
+            }),
+        ]);
         assert!(!s.position_unexplained);
     }
 }

@@ -57,7 +57,7 @@ impl Config {
     /// Fractional rates stay bounded so every product in the plan arithmetic fits `i128`.
     pub fn is_valid(&self) -> bool {
         self.rule_version == RULE_VERSION
-            && self.slip_bp <= 10_000
+            && self.slip_bp <= 1_000
             && self.fee_rate_ppm <= 1_000_000
             && self.drift_bp <= 10_000
             && self.lead_min <= 600
@@ -85,7 +85,7 @@ mod tests {
     #[test]
     fn rejects_out_of_range() {
         let c = Config {
-            slip_bp: 10_001,
+            slip_bp: 1_001,
             ..Config::default()
         };
         assert!(!c.is_valid());

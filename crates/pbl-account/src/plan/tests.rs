@@ -126,6 +126,20 @@ fn contribution_buys_the_shortfall_first() {
 }
 
 #[test]
+fn contribution_never_spends_more_than_the_contribution() {
+    // Review finding: with $10,000 of buying power but a $100 contribution, step 2 used the whole buying power.
+    let t = target(&[("AAA", 5000), ("BBB", 5000)], Policy::Full, 500);
+    let snap = snapshot(&[("AAA", 10, "90.00"), ("BBB", 10, "90.00")], "10000");
+    let ps = plans(run(&t, &snap, Reason::Contribution, Some(d("100"))).unwrap());
+    let cost: i128 = ps[0]
+        .buy_legs()
+        .map(|l| i128::from(l.qty) * l.limit_price_usd.micros())
+        .sum();
+    assert!(cost <= 100_000_000, "spent {cost}");
+    assert_eq!(ps[0].buy_legs().count(), 1); // one 90.9 share fits, a second does not
+}
+
+#[test]
 fn contribution_skips_an_overweight_asset() {
     // AAA already holds more than its share of the new total; only BBB is bought.
     let t = target(&[("AAA", 5000), ("BBB", 5000)], Policy::Full, 500);
@@ -547,20 +561,30 @@ proptest! {
 
     /// P10: for the full-restore policy, calendar and contribution plans never violate (a)-(f) and are deterministic.
     #[test]
-    fn full_policy_plans_satisfy_p10((raw, cash, band, _partial, reason) in arb_case()) {
+    fn full_policy_plans_satisfy_p10((raw, cash, band, _partial, reason) in arb_case(), contrib in 0u64..20_000) {
         let (tgt, snap) = build_case(&raw, cash, band, false);
         prop_assume!(tgt.validate().is_ok());
         let reason = [Reason::Band, Reason::Calendar, Reason::Contribution][reason as usize];
-        let a = run(&tgt, &snap, reason, None);
+        let amount = (contrib > 0).then(|| Decimal::from_micros(i128::from(contrib) * 10_000).unwrap());
+        let a = run(&tgt, &snap, reason, amount);
         prop_assert!(!matches!(a, Err(PlanError::Invariant(_))), "{a:?}");
-        let b = run(&tgt, &snap, reason, None);
+        let b = run(&tgt, &snap, reason, amount);
         prop_assert_eq!(&a, &b);
         if let Ok(Outcome::Plans { plans, .. }) = a {
-            let budget = snap.cash.usd_buying_power.micros();
+            let mut budget = snap.cash.usd_buying_power.micros();
+            if reason == Reason::Contribution && contrib > 0 {
+                budget = budget.min(i128::from(contrib) * 10_000);
+            }
             for p in &plans {
                 prop_assert!(p.hash_matches());
-                let cost: i128 = p.buy_legs().map(|l| i128::from(l.qty) * l.limit_price_usd.micros()).sum();
-                if p.funded { prop_assert!(cost <= budget); }
+                let cost: i128 = p
+                    .buy_legs()
+                    .map(|l| {
+                        let n = i128::from(l.qty) * l.limit_price_usd.micros();
+                        n + fee_micros(n, Config::default().fee_rate_ppm)
+                    })
+                    .sum();
+                if p.funded { prop_assert!(cost <= budget, "cost {cost} budget {budget}"); }
                 for l in p.sell_legs() {
                     let h = snap.holding(&l.symbol).unwrap();
                     prop_assert!(l.qty <= h.qty.min(h.sellable_qty));

@@ -159,7 +159,10 @@ pub struct Resume {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PositionAck {}
+pub struct PositionAck {
+    /// The observation the owner accepted as the new baseline, so the ledger alone shows which one it was.
+    pub snapshot_hash: Option<String>,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -245,8 +248,12 @@ pub const RESERVED_KINDS: [&str; 6] = [
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EventError {
     UnknownKind(String),
-    UnsupportedVersion { kind: String, v: u16 },
-    Payload(String),
+    UnsupportedVersion {
+        kind: String,
+        v: u16,
+    },
+    /// The payload does not parse as this kind. No parser text is kept: it can quote the offending values.
+    Payload,
     NotCanonical,
     Canon(CanonError),
 }
@@ -258,7 +265,7 @@ impl From<CanonError> for EventError {
 }
 
 fn parse<T: DeserializeOwned + Serialize>(bytes: &[u8]) -> Result<T, EventError> {
-    let v: T = serde_json::from_slice(bytes).map_err(|e| EventError::Payload(e.to_string()))?;
+    let v: T = serde_json::from_slice(bytes).map_err(|_| EventError::Payload)?;
     if canon::jcs(&v)? != bytes {
         return Err(EventError::NotCanonical);
     }
@@ -342,7 +349,9 @@ mod tests {
             Event::Resume(Resume {
                 codes: vec![Code::OwnerHalt],
             }),
-            Event::PositionAck(PositionAck {}),
+            Event::PositionAck(PositionAck {
+                snapshot_hash: None,
+            }),
             Event::OrderAck(OrderAck {
                 order_id: "O1".into(),
                 code: Code::UnknownOrder,
@@ -370,6 +379,69 @@ mod tests {
                 state: PlanState::Skipped,
                 code: None,
             }),
+            Event::Snapshot(Box::new(SnapshotEvent {
+                snapshot_hash: "ab".repeat(32),
+                snapshot: crate::snapshot::fixtures::snapshot(&[("AAA", 3, "10.00")], "5"),
+            })),
+            Event::TargetProposed(TargetProposed {
+                target: crate::target::fixtures::target(
+                    &[("AAA", 6000), ("BBB", 4000)],
+                    crate::target::Policy::Full,
+                    500,
+                ),
+                target_hash: "cd".repeat(32),
+                effective_at: Millis(1_000),
+            }),
+            Event::TargetEffective(TargetRef {
+                target_hash: "cd".repeat(32),
+            }),
+            Event::TargetCanceled(TargetRef {
+                target_hash: "cd".repeat(32),
+            }),
+            Event::Check(CheckEvent {
+                codes: vec![Code::StaleQuote],
+                plan_hash: None,
+                forced_plan_hash: Some("ef".repeat(32)),
+            }),
+            Event::OrderObserved(OrderObserved {
+                order_id: "O1".into(),
+                origin: Origin::Manual,
+                symbol: "AAA".into(),
+                side: Side::Buy,
+                qty: 5,
+                filled_qty: 2,
+                state: OrderState::Partial,
+                plan_id: Some("P".into()),
+                leg_no: Some(1),
+            }),
+            Event::FillObserved(FillObserved {
+                order_id: "O1".into(),
+                filled_qty: 2,
+                avg_price_usd: Decimal::parse("10.05").unwrap(),
+                diff_vs_ref_bp: Some(-5),
+                diff_vs_close_bp: None,
+            }),
+            Event::ManualMatched(ManualMatched {
+                order_id: "O1".into(),
+                plan_id: "P".into(),
+                leg_no: 1,
+            }),
+            Event::ExternalOrder(ExternalOrder {
+                order_id: "O2".into(),
+                symbol: "BBB".into(),
+                side: Side::Sell,
+                qty: 1,
+                filled_qty: 1,
+                state: OrderState::Filled,
+                ordered_at: Millis(5),
+            }),
+            Event::PasskeyEnrolled(CredentialRef {
+                credential_id: "c1".into(),
+            }),
+            Event::PasskeyRevoked(CredentialRef {
+                credential_id: "c1".into(),
+            }),
+            Event::SessionsRevoked(SessionsRevoked {}),
             Event::ConfigSet(ConfigSet {
                 config: Config::default(),
             }),
@@ -408,11 +480,11 @@ mod tests {
         );
         assert!(matches!(
             Event::from_parts("RESUME", 1, br#"{"codes":["NOPE"]}"#),
-            Err(EventError::Payload(_))
+            Err(EventError::Payload)
         ));
         assert!(matches!(
             Event::from_parts("RESUME", 1, br#"{"codes":[],"extra":1}"#),
-            Err(EventError::Payload(_))
+            Err(EventError::Payload)
         ));
         assert_eq!(
             Event::from_parts("RESUME", 2, b"{}"),
@@ -435,6 +507,17 @@ mod tests {
             e.to_parts().unwrap(),
             ("ORDER_INTENDED".into(), 1, br#"{"a":1}"#.to_vec())
         );
+    }
+
+    #[test]
+    fn samples_cover_every_kind() {
+        let kinds: std::collections::BTreeSet<String> =
+            samples().iter().map(|e| e.kind().to_string()).collect();
+        let missing: Vec<_> = Event::KINDS
+            .iter()
+            .filter(|k| *k != &"PLAN_PROPOSED" && !kinds.contains(**k))
+            .collect();
+        assert!(missing.is_empty(), "{missing:?}");
     }
 
     #[test]

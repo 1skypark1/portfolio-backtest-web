@@ -202,8 +202,10 @@ pub enum PlanError {
 impl PlanError {
     pub fn code(&self) -> Code {
         match self {
-            PlanError::Invariant(_) => Code::PlanInvariant,
-            _ => Code::ConfigInvalid,
+            PlanError::Invariant(_) | PlanError::Canon(_) => Code::PlanInvariant,
+            PlanError::TooLarge => Code::SnapshotInconsistent,
+            PlanError::InvalidInput("target" | "config") => Code::ConfigInvalid,
+            PlanError::InvalidInput(_) => Code::SnapshotInconsistent,
         }
     }
 }
@@ -507,7 +509,7 @@ fn trim_to_budget(sz: &mut Sized, calcs: &[AssetCalc], den: i128, budget: i128, 
         let pick = (0..calcs.len())
             .filter(|&a| sz.buy[a] > 0)
             .max_by(|&x, &y| {
-                // smallest remaining shortfall (most overshoot) goes first; ties by symbol descending
+                // smallest remaining shortfall (most overshoot) goes first; ties by symbol: the ascending symbol is picked last by max_by, so it is dropped last
                 sz.shortfall_after[y]
                     .cmp(&sz.shortfall_after[x])
                     .then(calcs[y].symbol.cmp(&calcs[x].symbol))
@@ -578,6 +580,8 @@ pub fn make_plan(
         return Err(PlanError::TooLarge);
     }
 
+    // What the buys may spend: the P6 budget, or the contribution when one smaller than the budget was asked for.
+    let mut spend_cap = budget;
     let (want, t0, allow_sells, variant) = match input.reason {
         Reason::Band => {
             let breached = target.breached(&prev_values);
@@ -607,6 +611,7 @@ pub fn make_plan(
             if invest <= 0 {
                 return Ok(Outcome::NoAction);
             }
+            spend_cap = gross;
             (
                 shortfall_desired(target, &values, invest),
                 held + invest,
@@ -618,10 +623,10 @@ pub fn make_plan(
 
     let mut sz = size_trades(&calcs, &want, cfg, allow_sells);
     let need = total_buy_cost(&sz, cfg);
-    let funded = need <= budget || variant == Variant::BuysOnly;
+    let funded = need <= spend_cap || variant == Variant::BuysOnly;
     if funded {
-        trim_to_budget(&mut sz, &calcs, want.den, budget, cfg);
-        add_remainder(&mut sz, &calcs, want.den, budget, cfg);
+        trim_to_budget(&mut sz, &calcs, want.den, spend_cap, cfg);
+        add_remainder(&mut sz, &calcs, want.den, spend_cap, cfg);
     }
     let has_buys = sz.buy.iter().any(|q| *q > 0);
     let has_sells = sz.sell.iter().any(|q| *q > 0);
@@ -729,7 +734,7 @@ pub fn make_plan(
 
     let mut display = Vec::new();
     for p in &plans {
-        let flags = check_invariants(p, snap, target, cfg, t0, budget)?;
+        let flags = check_invariants(p, snap, target, cfg, t0, spend_cap)?;
         for f in flags {
             if !display.contains(&f) {
                 display.push(f);
@@ -797,7 +802,8 @@ pub fn check_invariants(
         .assets
         .iter()
         .map(|a| held_value(snap, &a.symbol, plan))
-        .collect();
+        .collect::<Option<_>>()
+        .ok_or(PlanError::InvalidInput("quote"))?;
     let mut after = before.clone();
     for l in &plan.legs {
         let Some(i) = target.index_of(&l.symbol) else {
@@ -836,15 +842,14 @@ pub fn check_invariants(
     Ok(flags)
 }
 
-fn held_value(snap: &Snapshot, symbol: &str, plan: &Plan) -> i128 {
+fn held_value(snap: &Snapshot, symbol: &str, plan: &Plan) -> Option<i128> {
     let price = plan
         .legs
         .iter()
         .find(|l| l.symbol == symbol)
         .map(|l| l.ref_price_usd.micros())
-        .or_else(|| snap.quote(symbol).map(|q| q.price_usd.micros()))
-        .unwrap_or(0);
-    i128::from(snap.holding(symbol).map_or(0, |h| h.qty)) * price
+        .or_else(|| snap.quote(symbol).map(|q| q.price_usd.micros()))?;
+    Some(i128::from(snap.holding(symbol).map_or(0, |h| h.qty)) * price)
 }
 
 #[cfg(test)]
