@@ -1,0 +1,219 @@
+//! Orchestration: parse, guard, prompt, send, render. The terminal and the output streams are injected so the tests
+//! drive it with a fake socket and a scripted terminal.
+
+use crate::args::{self, Command, Parsed};
+use crate::client;
+use crate::render;
+use pbl_account::admin::{Request, Secret};
+use std::ffi::OsString;
+use std::io::{self, BufRead, IsTerminal, Read, Write};
+use std::path::PathBuf;
+use std::process::{Command as Proc, Stdio};
+use std::time::Duration;
+
+pub struct Config {
+    pub default_socket: Option<PathBuf>,
+    pub timeout: Duration,
+}
+
+pub trait Terminal {
+    /// True when stdin is the owner's interactive terminal.
+    fn is_interactive(&self) -> bool;
+    /// Reads one line without echo. The prompt names the field, never a value.
+    fn read_secret(&mut self, prompt: &str) -> io::Result<String>;
+}
+
+/// `--socket` is handled by the caller; this is the fallback: `$PBL_ADMIN_SOCKET`, else the service user's folder.
+pub fn default_socket(env_socket: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
+    if let Some(s) = env_socket.filter(|s| !s.is_empty()) {
+        return Some(PathBuf::from(s));
+    }
+    home.filter(|h| !h.is_empty())
+        .map(|h| PathBuf::from(h).join("Library/Application Support/pbl/admin.sock"))
+}
+
+fn request_for(cmd: &Command) -> Option<Request> {
+    Some(match cmd {
+        Command::Status { redacted } => Request::Status {
+            redacted: *redacted,
+        },
+        Command::Resume {
+            codes,
+            confirm_single_issuer,
+        } => Request::Resume {
+            codes: codes.clone(),
+            confirm_single_issuer: *confirm_single_issuer,
+        },
+        Command::AckList => Request::AckList {},
+        Command::AckOrder(id) => Request::AckOrder {
+            order_id: id.clone(),
+        },
+        Command::AckPosition => Request::AckPosition {},
+        Command::KeyImport => return None,
+        Command::PasskeyEnroll => Request::PasskeyEnrollCode {},
+        Command::PasskeyList => Request::PasskeyList {},
+        Command::PasskeyRevoke(id) => Request::PasskeyRevoke {
+            credential_id: id.clone(),
+        },
+        Command::LedgerInit { recover } => Request::LedgerInit { recover: *recover },
+        Command::LedgerVerify => Request::LedgerVerify {},
+        Command::ShadowReport { redacted } => Request::ShadowReport {
+            redacted: *redacted,
+        },
+        Command::ShadowVerify => Request::ShadowVerify {},
+        Command::TossShapeCheck => Request::TossShapeCheck {},
+    })
+}
+
+/// Commands the owner runs from their own terminal (AGENTS.md); the key command has no request until the prompts are
+/// answered.
+fn owner_only(cmd: &Command) -> bool {
+    matches!(cmd, Command::KeyImport) || request_for(cmd).is_some_and(|r| r.owner_only())
+}
+
+fn prompt_value(term: &mut dyn Terminal, prompt: &str) -> Result<Secret, &'static str> {
+    let v = term
+        .read_secret(prompt)
+        .map_err(|_| "could not read the value from the terminal")?;
+    let v = v.trim();
+    if v.is_empty() {
+        return Err("empty value; nothing was sent");
+    }
+    Ok(Secret::new(v))
+}
+
+pub fn run(
+    argv: &[String],
+    cfg: &Config,
+    term: &mut dyn Terminal,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    let inv = match args::parse(argv) {
+        Ok(Parsed::Help) => {
+            let _ = out.write_all(args::USAGE.as_bytes());
+            return 0;
+        }
+        Ok(Parsed::Run(i)) => i,
+        Err(e) => {
+            let _ = writeln!(err, "pbl: {}\n", e.0);
+            let _ = err.write_all(args::USAGE.as_bytes());
+            return 2;
+        }
+    };
+    let cmd = inv.command;
+    if owner_only(&cmd) && !term.is_interactive() {
+        let _ = writeln!(
+            err,
+            "pbl: this command runs only from the owner's terminal (stdin must be a terminal)"
+        );
+        return 2;
+    }
+    let Some(socket) = inv.socket.or_else(|| cfg.default_socket.clone()) else {
+        let _ = writeln!(
+            err,
+            "pbl: no admin socket: pass --socket PATH or set PBL_ADMIN_SOCKET"
+        );
+        return 2;
+    };
+    let req = match request_for(&cmd) {
+        Some(r) => r,
+        None => {
+            let id = prompt_value(term, "broker client id: ");
+            let both =
+                id.and_then(|id| prompt_value(term, "broker client secret: ").map(|s| (id, s)));
+            match both {
+                Ok((client_id, client_secret)) => Request::KeyImport {
+                    client_id,
+                    client_secret,
+                },
+                Err(m) => {
+                    let _ = writeln!(err, "pbl: {m}");
+                    return 2;
+                }
+            }
+        }
+    };
+    let resp = match client::request(&socket, &req, cfg.timeout) {
+        Ok(r) => r,
+        Err(e) => {
+            let _ = writeln!(err, "pbl: {e}");
+            return 1;
+        }
+    };
+    let r = render::render(&cmd, resp);
+    let _ = out.write_all(r.out.as_bytes());
+    let _ = err.write_all(r.err.as_bytes());
+    r.code
+}
+
+/// The real terminal. Hidden input uses `stty -echo` (no libc dependency); if echo cannot be turned off the prompt fails.
+pub struct StdTerminal;
+
+struct EchoOff;
+
+fn stty(arg: &str) -> io::Result<bool> {
+    Ok(Proc::new("stty")
+        .arg(arg)
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?
+        .success())
+}
+
+impl EchoOff {
+    fn new() -> io::Result<EchoOff> {
+        if stty("-echo")? {
+            Ok(EchoOff)
+        } else {
+            Err(io::Error::other("cannot turn off terminal echo"))
+        }
+    }
+}
+
+impl Drop for EchoOff {
+    fn drop(&mut self) {
+        let _ = stty("echo");
+    }
+}
+
+impl Terminal for StdTerminal {
+    fn is_interactive(&self) -> bool {
+        io::stdin().is_terminal()
+    }
+
+    fn read_secret(&mut self, prompt: &str) -> io::Result<String> {
+        let mut e = io::stderr();
+        write!(e, "{prompt}")?;
+        e.flush()?;
+        let guard = EchoOff::new()?;
+        let mut line = String::new();
+        let res = io::stdin().lock().take(4096).read_line(&mut line);
+        drop(guard);
+        let _ = writeln!(e);
+        res?;
+        Ok(line)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn socket_default_order() {
+        let h = Some(OsString::from("/Users/svc"));
+        assert_eq!(
+            default_socket(Some("/x/a.sock".into()), h.clone()),
+            Some(PathBuf::from("/x/a.sock"))
+        );
+        assert_eq!(
+            default_socket(Some("".into()), h),
+            Some(PathBuf::from(
+                "/Users/svc/Library/Application Support/pbl/admin.sock"
+            ))
+        );
+        assert_eq!(default_socket(None, None), None);
+    }
+}
