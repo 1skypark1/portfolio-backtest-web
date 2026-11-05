@@ -9,6 +9,24 @@
 - 토큰 규칙(§8.2): 첫 발급은 `authenticate()`가 한다. 만료 전에는 `refresh_margin`(기본 300초) 앞에서 `min_reissue_interval`(기본 60초)마다 한 번만 자동으로 다시 받는다. 401과 `ip-not-allowed`는 래치로 잠그고 이후 읽기는 통신 없이 같은 오류로 실패한다. 래치는 `reissue_after_auth_invalid`(소유자 확인 증표)로만 풀리고 AUTH_INVALID일 때만 한 번 발급한다. 만료 뒤에는 자동 발급이 없다.
 - 독립 검토(Opus high)가 고치게 한 것: 갱신 중 진행 중이던 요청의 401이 래치를 잠그던 경쟁(세대 번호로 구분하고 한 번 재시도), 토큰 기한이 맥 절전을 세지 않던 문제(벽시계 `Clock::wall`), 만료 뒤 자동 발급, 읽지 못한 오류 본문이 상태를 가리던 문제, `expires_in` 상한.
 - 한계: 실제 토스를 호출하지 않았다. 오류 본문 형식, 토큰 유효 시간, `execution` 하위 필드, `Date`·`X-RateLimit-*` 값은 명세로만 구현했다. HTTPS 경로(`NativeTls` + `PlatformVerifier`)는 로컬 스텁으로 못 타서 첫 실호출에서 처음 실행된다. `loopback_http_for_tests()`는 공개 함수다(루프백만 허용). 상태 잠금을 토큰 HTTP 호출 동안 잡아 갱신 중에는 다른 읽기가 최대 약 20초 기다린다. `transactionTypes`는 반복 파라미터로 보낸다(명세의 배열 표기 해석). 잠금 파일 열기는 심볼릭 링크를 따라간다(폴더가 0700이라 위험은 낮다).
+## 2026-11-05: M6 S5 가짜 토스 서버 `pbl-toss-fake` (Claude Sonnet 5.5 medium)
+
+- 한 일: 읽기 경로 전부(accounts, holdings, orders 목록·상세, buying-power, sellable-quantity, commissions, prices, candles 1d, exchange-rate, market-calendar/US), 토큰 발급(새 토큰이 이전 토큰을 무효화), 상태 모형(보유·현금·주문·체결), 가정 토글(A1, A5(M7용), A6, A9, A10, A13, A17), 결함 주입(상태·코드·`Retry-After`·연결 끊기·지연), 읽기 사이 훅, 호출 계수(토큰 발급, `POST /orders`, 경로별, 요청 기록)를 만들었다. 시나리오 F1~F13, F26, F27은 `scenarios` 모듈에 있다. 응답 키는 `toss-shape.json`과 M5 실측 이름에 맞췄고 `pbl-toss`는 보지 않았다. 127.0.0.1에만 바인딩한다. 주문 생성은 만들지 않았다(`POST /orders`는 501이고 센다). HTTP 서버는 `Date` 생략과 연결 끊기를 위해 tokio로 직접 썼다(`axum`은 선언만 남음).
+- 새 장부 규칙(L8)과 픽스처: 기본 세계(`baseline`)에는 주문이 없어 첫 대사에서 `UNKNOWN_ORDER`가 나지 않는다. F8, F9, F11, F26 늦은 주문은 첫 대사 뒤 `*_stage`로 주문을 넣고, F26은 처음부터 미체결 또는 당일 체결 주문이 있는 세계다.
+- 검토: `reviewer` Opus high. 차단 없음. 닫힌 주문이 체결 변경으로 다시 열림, 누적 평균 변경 때 현금이 `filledAmount`와 어긋남, F11 주문 시각이 미래, `POST` 외 쓰기를 못 셈, `Server` 즉시 drop, 단조 시계가 아닌 시간 측정을 고쳤다.
+
+## 2026-11-05: M6 S3 장부 저장 `pbl-ledger` (Claude Sonnet 5.5 high)
+
+- 한 일: 계약 §8.11의 L1~L8을 구현했다. 이벤트 표와 L2 해시(독립 바이트 배치로 대조), WAL·`synchronous=FULL`·`fullfsync`, UPDATE·DELETE 트리거, 커밋마다 앵커(임시 파일, fsync, 이름 바꾸기, 폴더 fsync), 열 때 전체 체인과 앵커 검증, 시계 규칙, 배타 잠금, `init`·`init_recover`(옛 장부를 읽기 전용으로 보관). 시험 47개는 임시 폴더의 합성 장부만 쓴다.
+- 검토(Fable high `data-auditor`): 차단 없음. 처리: `init_recover`가 살아 있는 쓰기 프로세스를 확인하지 않던 것(잠금 탐침), 읽기 전용 파일 등이 `LEDGER_CHAIN_BROKEN`으로 분류되던 것(`OpenFailed`), INSERT를 조용히 버리는 트리거와 스키마 검사 강화, `with_projection`이 이벤트 표를 건드리지 못하게 한 것, 소실된 장부의 고아 앵커 복구, 커밋 오류 뒤 실제로 기록된 이벤트 채택, 두 번째 `GENESIS`와 NUL 종류 거부, `verify()`가 뒤처진 앵커를 고치는 것, 앵커 지연 보고. 하지 않은 것: 프로세스 간 잠금 시험, 실제 전원 차단 내구성.
+- 알려진 한계: 앵커 뒤의 위조 이벤트는 크래시와 구별되지 않는다. 시계가 5초 넘게 앞섰다 돌아오면 그 시각을 지날 때까지 쓰기가 `CLOCK_SKEW`로 막힌다(계약에서 정할 일). 투영 표를 시작마다 다시 만드는 일(L4)과 첫 대사(L8)는 게이트웨이 몫이다.
+- 계약 외: 오류 코드 `LEDGER_LOCKED`, `LEDGER_INVALID_INPUT`은 §8.14에 없다.
+
+## 2026-11-05: M6 S6 독립 계획 검증기 (Claude Sonnet 5.5 high)
+
+- 한 일: `scripts/verify_plan.py`(표준 라이브러리, `decimal`)를 계약 §8.5 문장만으로 썼다(`pbl-account`·`pbl-core`는 보지 않았다). 벡터 `data/verification/plan_cases.json` 35건은 합성 값이고 기대값은 손으로 계산했다(각 케이스의 `why`). P2 막음 11건, P4 밴드(prevClose 판정·시세 크기), P5 매도 한도, P7 단계 1·2(부족 금액 큰 순), P8 호가 올림·내림, P6 예비, P9 변형, P10 a~g를 어기는 케이스를 담았다. 형식: 입력은 케이스 객체, 출력은 `blocked`·`triggered`·`variant`·`funded`·`shortUsd`·`legs`·`invariantViolations`·`capExceeded`(`check` 연산은 뒤의 둘만).
+- 계약이 정하지 않아 읽기로 고른 곳은 스크립트의 `READING:`에 있다. S2와 대조하기 전에 지휘 세션이 확정해야 한다.
+- 검토: `data-auditor` Fable high가 손계산 29건이 맞다고 확인했고, 차단은 없었다. P4 prevClose, P8 틱, P6 예비, P7 순서, 대사 not-OK 벡터 부족 지적을 케이스 6건으로 반영했다.
 
 ## 2026-11-05: M6 S7 알림 `pbl-notify` (Claude Sonnet 5.5 medium)
 
