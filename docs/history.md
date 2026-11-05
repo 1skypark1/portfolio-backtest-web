@@ -2,6 +2,79 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-05: M6 S1 공유 규칙을 pbl-core로 (Claude Sonnet 5.5 high, 독립 검토 Fable high·Opus high)
+
+- 예외 기록: M6 설계 문서의 "M5 완료" 선행 조건에 대해, 소유자가 M5 전에 S1만 앞당기기로 결정했다(2026-11-05). S1은 토스 응답에 기대지 않는다.
+- 결정: M3 문서가 미뤄 둔 "`pbl-core`로 옮길지"를 옮기는 쪽으로 정했다. 규칙이 두 곳에 있으면 백테스트와 실계좌가 어긋나고 섀도 14일이나 실주문 뒤에야 드러난다. 근거와 범위(옮긴 것, 엔진에 남긴 것)는 [결정 기록](decisions.md#m6-s1-공유-규칙을-pbl-core로-옮긴다-2026-11-05).
+- 한 일: 실패하는 테스트(`crates/pbl-core/tests/rules.rs`, 계약 문장과 손계산)를 먼저 쓰고, 밴드 판정(`band`), 날짜 규칙 술어(`schedule`), 거래 후 비중·목표 금액 차이(`target`), 부족분 납입(`contribution`)을 엔진에서 식 그대로 옮겼다. `pbl-engine`은 경로 의존성 한 줄(`Cargo.lock` 한 줄)로 이를 쓴다. 외부 의존성, `deny.toml`, §4 의미, §8은 건드리지 않았다.
+- 호환 증거: 시작 커밋 `0c4c636`과 옮긴 커밋의 `run_cases --full` 371건 출력이 바이트까지 같다(sha256 `93a89fd0375b22fa8beb6d31bc39779192a1ae4a79ea99118ff22cb1cb3d7af5`, 데이터 2026-11-03까지). 원본 체크아웃 게이트: `check`(vitest 663, 건너뜀 1: wasm↔native, cargo 전체, pytest 697, 도구) 통과, `check:data` 371건 차이 0, wasm↔native 4/4.
+- 검토: Fable high(`data-auditor`) 차단 0, 식 단위 비교로 "그대로 옮김" 확인, 시험 공백 1(하한 경계 정확 일치)·선택 1(`TRADE_EPSILON` 크기)을 시험으로 막았다. Opus high(`reviewer`) 차단 0, 권장 3(엔진에 남은 §4 타이밍 목록, `pbl-core` 전제 조건 문서화, 호환 증거 재현 명령)을 결정 기록과 `lib.rs`에 반영했다. 단위 불일치(`band`는 분수, `AssetBounds`는 %)는 문서에 적었다.
+- 한계: 전제(길이 일치, 양수 목표, 총액 > 0)는 검사하지 않고 문서로만 둔다. 실계좌 쪽 호출자(S2)가 지켜야 한다. 엔진의 일별 루프에 남은 타이밍 규칙(t 판정, t+1 실행, 같은 날 composite 복원 우선, 납입일 판정)은 `pbl-core`에 없다.
+- 마찰: 없음. 시험 단계에서 BSD `sed -i`가 실패해 `&&` 연쇄가 끊긴 것을 한 번 겪었고 다시 실행했다.
+
+## 2026-11-05: M2 잔여 처리 (Claude Sonnet 5.5 high, 독립 검토 Fable high·Opus high)
+
+- 한 일: rolling, `PeriodReturn.partial`, MDD 동률의 독립 계산기를 `verify_engine.py`에 계약 문장만으로 새로 썼다(대조 프로토콜에 `periodPartial`, `rolling`). 첫 대조에서 차이 0(rolling 표본 70,504개). 해석이 갈린 곳은 없었고 계약에 없던 규칙을 해석 확정 18로 적었다. 보류 지적 O1(④ 뒤 평가액 0 이하는 종료일과 무관하게 `total_loss`), O2(interval 1e9 미만을 계약과 Python에 적용), M-O1(`3.0`을 Python도 받음)을 고쳤고 대조 케이스 6개를 더해 371건이 됐다. 옛 Rust가 새 케이스 `after_rebalance_nothing_left_ends_on_the_day`에서 갈리는 것을 확인했다. N1은 in-process 충돌을 최종으로 했다(`client.ts`).
+- 검토: Fable high(`data-auditor`) 차단·수정 권장 0, Opus high(`reviewer`) 차단 0·수정 권장 4. 수정 권장은 반영했다(첫 in-process 충돌 메시지, 프로토콜 기록, 얼린 TS 기록과 비교할 때 새 키 건너뜀, 기록). 제3의 스크립트로 rolling·`partial`을 SPY 두 경로에서 다시 계산해 Rust와 일치를 확인했다.
+- 게이트: `check` vitest 663·pytest 697·cargo 통과(건너뜀: wasm↔native 1, `check:data`가 돌린다), `check:data` 371건 차이 0, wasm↔native 4/4.
+- CI: main 실행 41959552735(커밋 `54b0684`)가 새 단계와 `cargo deny`를 포함해 통과.
+- `engine_output_ts.json` 정리 근거(승인 필요, 삭제하지 않음): 이 파일은 gitignore된 이 Mac의 사본이라 지워도 저장소는 달라지지 않는다. 쓰는 곳은 `PBL_RECONCILE_TS=1`로 켜는 `tests/realdata.rs`의 대조 한 건뿐이고 `check`·`check:data`·CI는 쓰지 않는다. TS 엔진이 없어 다시 만들 수 없는 2026-11-05의 276건 기록이고, 지우면 TS↔Rust 동등 확인(276건 차이 0, 이력에 기록)을 다시 재현할 수 없다. 대조의 기준은 독립 Python 계산기라 게이트에는 영향이 없다. 지우려면 소유자가 결정한다.
+- 마찰: 없음. 워크트리에는 실제 데이터가 없어 대조는 원본 체크아웃의 `public/data/dataset.json`을 읽기 전용으로 쓰고 출력은 스크래치에 썼다.
+
+## 2026-11-05: M6 S0c 토스 응답 형태 표 (Claude Sonnet 5.5 medium, 독립 검토 Opus high)
+
+- 한 일: 토스 `openapi.json`(v1.2.28), `overview.md`, `faq.md`, `asyncapi.json`을 공개 URL에서 직접 내려받아(요약 도구 없음) 읽기 경로의 형태, 헤더, 오류 코드, 열거값, 속도 제한을 [toss-shape.json](m6/toss-shape.json)과 [toss-shape.md](m6/toss-shape.md)로 정리했다. 소유자 대조 체크리스트 11항목, runbook 4단계에 링크 한 줄. 재생성은 `docs/m6/toss-shape-extract.py`.
+- 발견: 주문 목록·상세·웹소켓에 `clientOrderId`가 없다(A1 거짓, R4 불가). 앱 주문도 목록에 포함(A10 문서상 참). 속도 제한 값이 research와 다르다(ASSET 5, ORDER_HISTORY 5, ORDER_INFO 6). 미확인으로 남은 것: A5, A16, A17(`Date` 헤더 선언 없음), 주문 반영 지연, LOC 마감.
+- 검토: 표본 66개 직접 대조와 186개 경로 기계 대조에서 원문 불일치 없음. 차단 1건(체크리스트 8번이 프로브로 불가)과 권고 8건을 반영했다.
+- 한계: 스키마만 봤고 실제 응답 본문은 보지 못했다.
+
+## 2026-11-05: M3 뒤 UI 작은 수정 (Claude Sonnet 5.5 medium, 독립 검토 Opus high)
+
+- 한 일: M3 검토에서 남긴 선택 항목 넷을 처리했다. 내 프리셋이 종목별 상하한을 저장하고 불러온다(이전 프리셋은 그대로 읽힌다). 결과 CSV에 「종목별 상하한(%)」 열을 더했다(상하한을 쓰는 `band`·`composite`에서만 채운다). KpiCards 세금 칸이 순환급이면 「환급 ₩…」으로 보인다. 설정에 `koreaTaxRatePct`를 더해 사용자 지정 korea 세율을 simple과 오가도 기억한다(이전 설정 파일은 22로 읽힌다). M-O2(`sourceId`·`sourceLabel` 선택, 대체 문구)는 이미 반영돼 있어 기록만 고쳤다. ROADMAP의 M3 행을 완료로 고쳤다.
+- 근거: 단위 시험을 추가했다(프리셋 저장·복원·복사 분리, 설정 왕복, 옛 파일, CSV 열, `taxText`). 시험과 구현을 같은 턴에 써서 실패 확인은 따로 하지 못했다. 독립 검토(`reviewer`, Opus high): 차단 없음. 자체 검토에서 CSV가 상하한을 쓰지 않는 규칙에서도 열을 채우던 것을 고쳤고, 검토의 `taxText` 비유한 값 지적을 반영했다.
+- 남긴 것(선택): 리밸런싱 사건 표(`WeightsChart`)의 환급은 여전히 음수로 보인다. `koreaTaxRatePct` 파싱에 상한이 없다(`taxRatePct`와 같고 엔진이 거절한다).
+
+## 2026-11-05: M3 구현 완료, 최종 검토와 변이 시험 (Claude Sonnet 5.5, 서브에이전트 Sonnet high·Opus high·Fable high)
+
+- 한 일: M3-4(wasm 이음새 시험), M3-5(UI: 조건 패널, 종목별 상하한 입력, 세금 추정 표와 Q6 문구, 탐색은 상하한 제외, `invalid_bounds` 직전 결과 유지, e2e 56건), M3-1(Python 계산기, 77개 `m3_` 대조 케이스), M3-2(골든 38, 불변식 INV-32~43과 56 케이스)를 통합 브랜치에 합쳤다. M3-1·2·5는 별도 워크트리의 서브에이전트가 썼고 M3-1·2는 계약만 읽었다. 작성자 셋은 모두 시작 커밋이 설계 브랜치여서 먼저 구현 브랜치로 빨리감기했다(브리프에 시작 커밋을 적었어야 했다).
+- 호환 증거: 기준 `ea822e4`(`--full`만 더한 커밋)와 최종 커밋을 288건 `--full`로 비교해 바이트까지 같다. Rust↔Python 365건 차이 0. 둘 다 이 Mac의 실제 데이터를 원본 체크아웃에서 읽기 전용으로 써서 스크래치에 출력했고 커밋하지 않았다. 처음에는 `composite_restore` 판정일 12건이 달랐다(계약이 비어 있던 곳): 겹친 월말 점검의 판정일을 남기도록 해석 확정 11에 적고 Python을 맞췄다.
+- 변이 시험: [결과](m3-mutation-results.md). 테스트 20/20, 실제 데이터 대조 16/20. 처음에는 상한 `>=` 변이가 통과해 단위 시험을 고쳤다.
+- 독립 검토: M3-0 검토 지적 10건(위 항목), 3a~3d의 Workflow 검토(Opus high `reviewer`·Fable high `data-auditor`, 지적마다 반박 2명; 차단 없음, 시험 부족과 유한성 검사 누락을 고침), 최종 `reviewer`(Opus high): 차단 없음. 고친 것: Python이 0·100 경계에 허용오차를 쓰던 것(계약은 정확 비교), 리밸런싱 표 머리의 세금 열 조건, 낡은 기록, 계약 문장 보강(재투자 OFF의 원가, 잘림의 엄격한 부등호, `fxApplied` 납입 환산). 남긴 것(선택): 환급을 음수 세금으로만 보여 주는 카드(KpiCards), 내보내기에 상하한 미포함, 프리셋 저장이 상하한을 버림, 사용자 지정 korea 세율 미기억.
+- korea 탐색 시간(실제 데이터, 이 Mac, Chromium headless, `PBL_PERF=1`): 후보 286개 격자 simple 1.1초·korea 4.4초, walk-forward 6,048회 simple 1.3초·korea 3.4초.
+- Workflow 도구(소유자가 브리프로 사용을 지시): 동작했다. 에이전트 22개, 오류 0, 최종 결과 요약 한 건은 반환이 비었다. 관점 4개 병렬 후 지적마다 반박 검증으로 구성했고 확정 8건 모두 선택·시험 보강 수준이었다.
+- 병합: 원본 체크아웃에서 `main` 기준 임시 브랜치에 병합해 `check`와 `check:data`를 통과한 뒤 `main`에 빨리감기 병합하고 push했다(`1bb9aaf`). 최종 `data-auditor`(Fable high)는 새 시나리오 12개를 정확 산술로 다시 계산해 일치를 확인했고 차단 지적이 없었다.
+- 실행하지 않은 것: WebKit·iPad, 세법의 정확성.
+
+## 2026-11-05: M3 구현 시작, 엔진 코드 3a~3d (Claude Sonnet 5.5, medium effort로 열림 → F12)
+
+- 한 일: `run_cases --full`(기준 커밋 `ea822e4`, 동작 변경 없음), 계약 §4에 M3를 옮김(타입 블록, 밴드·납입·세금 문장, 해석 확정 12–17, 경계 사례, 호환), Rust·TS 타입과 검사, 미구현 규칙 거절(M3-0). 이어서 상하한(3a), 부족분 납입(`contribution.rs`, 3b), korea 세금 경로(`tax_korea.rs`, 3c), FIFO 참고 열(`tax_estimate.rs`, 3d). M3-1(Python)과 M3-2(벡터)는 계약만 읽는 독립 서브에이전트(Sonnet high, 별도 워크트리)에 맡겼다.
+- 독립 검토(M3-0, `reviewer` Opus high): N1~N5 반영분과 6.5·6.6, 산술(12·13·15·16의 모든 숫자를 정확 산술로 재계산해 맞음). 지적 10건: F1 `run_cases` 확장 프로토콜 미기재, F2 `basisClipped` 이중 정의, F3 `bounds` 항목의 모르는 키 무시, F4 기록 낡음, F5~F10 선택. F1~F4·F6~F10을 반영했다(F3: 모르는 키는 `invalid_bounds`. F2: 이동평균 또는 FIFO 원가가 잘리면 true).
+- 근거와 한계: 엔진 단위 시험이 계약의 korea 예시 숫자(465.6085달러, 환급 −590.5071달러, FIFO 338,373.70원)를 재현한다. 워크트리에는 실제 데이터가 없어 `check:data`와 288건 `--full` 비교는 돌리지 못했다. 단일 매도·환급 예시는 계약이 이미 정확 산술로 확인한 값이라 같은 작성자 해석이라는 한계가 있다(M3-1·2 독립 작성으로 보완).
+
+## 2026-11-05: M3 설계 질문 확정 (Claude Opus 5.5)
+
+- 소유자가 Q1~Q8을 권장값대로 확정했다. [결정 기록](decisions.md)에 적었고, M3 문서와 progress·로드맵의 상태를 바꾸고 [시작 문구](m3/README.md#시작-문구)를 더했다. `CONTRACT.md` 반영과 구현은 새 세션의 M3-0이 한다(F4).
+
+## 2026-11-05: M3 설계, 소유자 승인 대기 (Claude Sonnet 5.5로 시작해 소유자가 Opus 5.5로 전환, 검토 Opus high)
+
+- 한 일: [M3 설계](m3/README.md)를 썼다. 계약 변경안(규칙 정의, 해석 확정 12–17, 경계 사례, 호환), 검증 계획(골든 후보, 불변식 INV-32~43, Python 변경, 변이 표), 구현 분해, 소유자 질문 Q1~Q8다. 엔진 코드와 `CONTRACT.md`는 바꾸지 않았다. 변경안은 승인 전까지 초안이다.
+- 설계에서 드러난 것: 연간 통산을 매도일 증분으로 내면 손실 매도가 환급을 만들고, 거래 후 평가액이 거래 전보다 커질 수 있어 지금의 해 구간과 Python의 고정점 반복을 그대로 쓸 수 없다. `korea`에서는 `totalTax ≥ 0`이 성립하지 않는다. 기존 불변식 10여 개의 적용 조건을 좁혀야 한다. 벡터를 엔진보다 먼저 쓰려면 통합 브랜치가 필요하다.
+- 근거: 골든 숫자는 `fractions.Fraction`으로 계산했고 검토자가 따로 다시 계산했다. **실행하지 않은 것:** 엔진, 불변식 후보를 `cases.json`에 돌리기, 실제 데이터의 환율 null 범위, 변이 표의 실제 탐지. 설계 문서만 바꿨으므로 게이트는 문서 영향만 확인한다.
+- 독립 검토(`reviewer`, Opus high): 차단 4, 수정 권장 9, 선택 4를 반영했다([기록](m3/README.md#독립-검토-기록)). 차단은 경로로 도달할 수 없는 FIFO 예시, `−100%`에서 FIFO 지수가 0이 되는 문제, `shortfall`에서 거짓이 되는 INV-31 3항, 실제와 다른 병렬 표시였다. 같은 검토자의 좁은 재확인에서 차단은 닫혔고, 수정문에서 새 지적 5건(수정 권장 4, 선택 1)이 나와 반영했다. 그 반영분은 다시 검토받지 않았다.
+- 마찰: [F9](harness/friction-log.md) 재발(골든 예시와 수정문의 숫자), [F12](harness/friction-log.md) 신설(Opus로 라우팅한 세션이 Sonnet으로 돌았고 알리지 않았다).
+- 회고: 첫 초안의 숫자 절반은 맞았지만 시나리오는 중간 상태만 계산한 것이어서 틀렸다. 검토가 지적한 차단 넷 모두 코드가 아니라 설계 문장에서 나왔으므로 구현 전에 잡은 비용이 작다. 모델: 설계 지휘 Sonnet 5.5(계약 초안 첫 판) → Opus 5.5, 검토 Opus high 2회.
+- 하지 않은 것: M3-0 이후 구현, `CONTRACT.md` 반영(소유자 승인 뒤).
+
+## 2026-11-05: M4b 구현, 탐색과 walk-forward (Claude Sonnet 5.5, Opus high 검토)
+
+- 한 일: 실험실의 "탐색" 키를 열었다(`src/components/ExplorePanel.tsx`, 계산은 `src/lib/explore.ts`). 고른 종목들의 비중 합을 격자로 나눠 후보마다 전체 기간·학습 구간·표본 외·합성 제외·실제 데이터만의 값과 순위, 낙폭 순위를 나란히 보여 주고 최고안은 짚지 않는다. 요약은 학습 1위의 뒤 구간 순위를 말한다. walk-forward는 학습 구간에서 고른 후보를 시험 구간에 이어 붙여 지금 구성과 비교한다. 엔진은 `src/engine-client`의 `compare`(채널 `explore`, 48건씩 묶음, 중단 가능)로만 부르고 `crates/`·CONTRACT는 바꾸지 않았다.
+- 근거(워크트리, 실제 데이터 없음): vitest 576 통과·42 건너뜀(실제 데이터·wasm↔native 비교 등), `tsc` 통과, cargo fmt·clippy·test 통과, 도구 9 통과, Playwright 43(탐색 12건 포함: 390·768·1024·1440 가로 넘침 0). **pytest는 워크트리에 `.venv`가 없어 돌리지 못했다**(Python은 건드리지 않았다). `check:data`는 엔진·데이터 변경이 없어 돌리지 않았다.
+- 탐색 시간(`npm run perf:e2e`의 `perf-explore`, 이 Mac, Chromium, 원본 체크아웃의 `public/data`를 읽기 전용으로): 후보 16개 × 5구간 80회 0.1초, 후보 286개(네 종목 10%p) × 5구간 1,430회 1.1초, walk-forward 후보 286개 × 21구간 6,048회 1.3초. 합성 픽스처(15년)는 더 빠르다.
+- 독립 검토(Opus high, 새 컨텍스트): 차단 4(구성별 리밸런싱 규칙 누락, 표본 외 요약의 정직성, 후보마다 다른 `actualOnly` 시작일, 합성 제외·낙폭 순위 열 누락), 권장 6, 선택 7. 모두 [지적 기록](m4b-review-findings.md)에 옮겨 처리했다. 남은 것은 그 파일 끝.
+- 마찰: 이번에 새로 적을 만한 것은 없다. 워크트리에 `.venv`가 없어 `npm run check`가 pytest에서 멈추는 점은 AGENTS.md가 이미 말한 한계다(결과를 단계별로 나눠 보고했다).
+- 병합: 소유자 지시로 게이트와 검토를 통과해 `main`에 fast-forward 병합했다. 원본 체크아웃 `check` 전체 통과(vitest 617·1 건너뜀, cargo, pytest 528, 도구 9, 건너뜀 0은 위 1건 제외). `check:data`는 UI만 바뀌어 생략했다.
+- 하지 않은 것: WebKit·실기기, 실제 데이터 순위 해석, 바꾸기 전 점선(결정 기록대로 만들지 않음).
+
 ## 2026-11-05: M2 완료, Rust 엔진과 wasm 교체 (Claude Sonnet 5.5 지휘, Sonnet 구현 서브에이전트 6, Fable·Opus 검토)
 
 - 한 일: `crates/pbl-engine`을 계약(§2~§4, 해석 확정 1–11)에서 새로 작성했다(TS 엔진은 필드 이름과 모호한 지점에서만 참고했고 목록이 `crates/pbl-engine/README.md`에 있다). `crates/pbl-wasm`이 이를 감싸고, UI는 Worker 뒤의 비동기 이음새(`src/engine-client`)로 엔진을 부른다. TS 엔진과 `scripts/run_engine_cases.ts`, 골든·불변식의 TS 러너를 제거했다. 손계산 시나리오 테스트 9개 파일은 `src/engine-client/scenarios`로 옮겨 출하되는 wasm 위에서 돌린다(지시는 삭제였지만 구현자가 보존을 택했고 근거가 타당해 받아들였다).

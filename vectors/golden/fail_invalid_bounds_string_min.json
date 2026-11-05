@@ -1,0 +1,53 @@
+{
+  "id": "fail_invalid_bounds_string_min",
+  "description": "minPct가 문자열이면 invalid_bounds(파싱 실패가 invalid_weights로 분류되면 안 된다).",
+  "tags": ["m3-bounds", "failure"],
+  "derivation": [
+    "\"50\"은 숫자가 아니다. bounds는 Portfolio 파싱에서 실패하지 않고 상하한 검사에서 판정하므로 reason은 invalid_bounds다. 기대 결과는 status failure, reason invalid_bounds."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-02-01", "2023-02-02", "2023-02-03"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.01, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-02-03", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-02-01"
+      },
+      "B": {
+        "returns": [null, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-02-01", "end": "2023-02-03", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-02-01"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-02"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {
+    "id": "p",
+    "name": "p",
+    "weights": {"A": 60, "B": 40},
+    "bounds": {
+      "A": {"minPct": "50"}
+    }
+  },
+  "options": {
+    "start": "2023-02-01",
+    "end": "2023-02-03",
+    "dataMode": "extended",
+    "initialUsd": 1000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "none"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+  },
+  "expected": {"status": "failure", "reason": "invalid_bounds"}
+}

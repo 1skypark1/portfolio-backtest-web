@@ -1,0 +1,107 @@
+{
+  "id": "korea_tax_fx_applied_matches_simple_when_no_deduction",
+  "description": "fxApplied에서 공제 0이고 손실이 없으면 korea와 simple의 세금이 같다(κ = 시작일 환율의 상수). 환율이 1000 → 1100으로 올라도 엔진 단위(시작일 환율의 달러)의 이익률이 원화 이익률이다.",
+  "tags": ["m3-korea", "tax", "fx", "rebalance-calendar"],
+  "derivation": [
+    "fxApplied: 엔진 단위는 시작일 환율(1000)의 달러, κ = 1000 상수. 환율 01-30 1000, 01-31 1100. 공제 0, 세율 22%, 비용 0, 월간 달력, A 50 / B 50, 초기금 10,000.",
+    "01-30: A 5,000, B 5,000(원가 각 5,000 엔진 단위 = 5,000,000원).",
+    "01-31(월말): 수익률 (1+r)·1100/1000 − 1. A: 1.2·1.1 → 6600, B: 1.0·1.1 → 5500. V = 12100. A를 S = 6600 − 0.5V′ 판다. 원화 이익률 = 1 − 5,000/6600 = ≈0.2424242424(달러 이익 20%가 아니다). 실현 Δ(원) = κ·S·≈0.2424242424, 세금(엔진 단위) = 0.22·S·≈0.2424242424.",
+    "V′ = 12100 − 0.22·≈0.2424242424·(6600 − 0.5V′) → V′ = ≈12069.86301. S = ≈565.0684932, 세금 = ≈30.1369863 엔진 단위, 실현 Δ = ≈136986.3014원, taxKrw = ≈30136.9863원. 같은 입력을 taxMode simple로 돌려도 V′와 세금이 같다(해석 확정 15.5, 공제 0·손실 없음).",
+    "tradeCount = 1. 02-01 수익률 0. finalValue = ≈12069.86301."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-30", "2023-01-31", "2023-02-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.2, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-30", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-30"
+      },
+      "B": {
+        "returns": [null, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-30", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-01-30"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1100, 1100], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {
+    "id": "p",
+    "name": "p",
+    "weights": {"A": 50, "B": 50}
+  },
+  "options": {
+    "start": "2023-01-30",
+    "end": "2023-02-01",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "calendar", "period": "monthly"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "fxApplied",
+    "real": false,
+    "taxMode": "korea",
+    "taxDeductionKrw": 0
+  },
+  "expected": {
+    "status": "ok",
+    "warnings": [
+      {"code": "tax_is_estimate"}
+    ],
+    "tradeCount": 1,
+    "totalCost": 0.0,
+    "totalTax": 30.136986301369863,
+    "invested": 10000.0,
+    "finalValue": 12069.86301369863,
+    "contributionUsd": {"A": 1600.0, "B": 500.0},
+    "contributionCash": 0.0,
+    "value": [10000.0, 12069.86301369863, 12069.86301369863],
+    "weights": [0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+    "rebalances": [
+      {
+        "date": "2023-01-31",
+        "dateIndex": 1,
+        "preWeights": [0.5454545454545454, 0.45454545454545453],
+        "postWeights": [0.5, 0.5],
+        "trades": [-565.068493150685, 534.931506849315],
+        "turnover": 1100.0,
+        "cost": 0.0,
+        "tax": 30.136986301369863,
+        "preValue": 12100.0,
+        "postValue": 12069.86301369863,
+        "trigger": "calendar",
+        "decisionDate": null,
+        "realizedGainKrw": 136986.301369863,
+        "taxKrw": 30136.986301369863
+      }
+    ],
+    "taxEstimate": {
+      "estimate": true,
+      "ratePct": 22.0,
+      "deductionKrw": 0.0,
+      "withholdingPct": 15.0,
+      "byYear": [
+        {
+          "year": 2023,
+          "realizedGainKrw": 136986.301369863,
+          "taxableKrw": 136986.301369863,
+          "taxKrw": 30136.986301369863,
+          "dividendKrw": 0.0,
+          "withholdingKrw": 0.0
+        }
+      ],
+      "total": {"taxKrw": 30136.986301369863, "withholdingKrw": 0.0},
+      "unrealizedGainKrw": {"movingAverage": 1963013.698630137},
+      "basisClipped": false
+    }
+  }
+}

@@ -108,6 +108,14 @@ export function createMoney(currency: Currency, factor: number): Money {
   }
 }
 
+/** A net refund (negative tax, `korea` only) is worded as a refund; an amount that rounds to zero stays plain. */
+export function taxText(money: Money, totalTax: number): string {
+  const own = money.full(totalTax)
+  if (!Number.isFinite(totalTax)) return own
+  if (!/[1-9]/.test(own)) return money.full(0)
+  return totalTax < 0 ? `환급 ${money.full(-totalTax)}` : own
+}
+
 export function fxRate(rate: number | null): string {
   return rate === null ? MISSING : `${fixed(rate, 2)}원`
 }

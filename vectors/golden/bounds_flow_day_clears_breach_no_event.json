@@ -1,0 +1,68 @@
+{
+  "id": "bounds_flow_day_clears_breach_no_event",
+  "description": "판정 다음 날이 납입일이고 shortfall 납입이 이탈을 없애면 체결액이 0이라 사건이 없다. 목표 50/50, band 5, 보유 130/100, 납입 100이면 35와 65를 사서 납입 뒤 165/165.",
+  "tags": ["m3-shortfall", "rebalance-band"],
+  "derivation": [
+    "초기금 200을 A 50 / B 50으로 산다(비용 0): [100, 100]. band 5.",
+    "01-31: A +30% → [130, 100], V = 230. w_A = 130/230 = ≈0.5652 → 0.5652 − 0.5 > 0.05, A 이탈. 01-31 종가에서 판정하고 02-01에 실행한다.",
+    "02-01(2월 첫 거래일): 수익률 0. ③단계 납입 100(N = 100)이 ④단계 리밸런싱보다 앞이다. 배율 h/t = [260, 200]. B만 채우면 0.5μ − 100 = 100 → μ = 400 > 260이라 A도 채운다: μ − 230 = 100 → μ = 330. buy_A = 165 − 130 = 35, buy_B = 165 − 100 = 65. 보유 [165, 165].",
+    "④단계: 판정 때문에 실행하러 오지만 실행일 비중으로 다시 계산하면 이미 정확히 목표 50/50이다. 체결액 합 0은 평가액의 1e-10 이하라 이벤트가 아니다(해석 확정 8). 사건 없음, tradeCount = 0.",
+    "02-02: 수익률 0, 새 이탈 없음. invested = 300, 손익 A +30, finalValue = 330."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-30", "2023-01-31", "2023-02-01", "2023-02-02"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.3, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-30", "end": "2023-02-02", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-30"
+      },
+      "B": {
+        "returns": [null, 0, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-30", "end": "2023-02-02", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-01-30"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {
+    "id": "p",
+    "name": "p",
+    "weights": {"A": 50, "B": 50}
+  },
+  "options": {
+    "start": "2023-01-30",
+    "end": "2023-02-02",
+    "dataMode": "extended",
+    "initialUsd": 200,
+    "monthlyContributionUsd": 100,
+    "rebalance": {"kind": "band", "bandPct": 5, "policy": "full"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall"
+  },
+  "expected": {
+    "status": "ok",
+    "warnings": [],
+    "tradeCount": 0,
+    "totalCost": 0.0,
+    "totalTax": 0.0,
+    "invested": 300.0,
+    "finalValue": 330.0,
+    "contributionUsd": {"A": 30.0, "B": 0.0},
+    "contributionCash": 0.0,
+    "value": [200.0, 230.0, 330.0, 330.0],
+    "weights": [0.5, 0.5, 0.5652173913043478, 0.43478260869565216, 0.5, 0.5, 0.5, 0.5],
+    "rebalances": []
+  }
+}

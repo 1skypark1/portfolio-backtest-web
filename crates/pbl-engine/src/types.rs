@@ -106,6 +106,20 @@ fn lenient_f64<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Err
     Ok(Option::<f64>::deserialize(deserializer)?.unwrap_or(f64::NAN))
 }
 
+/// Keeps a field's JSON as given. Together with `#[serde(default)]` an absent field is `None` and an explicit `null` is
+/// `Some(Value::Null)`, which `Option<Value>` alone would fold into the same `None`.
+fn keep_value<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<serde_json::Value>, D::Error> {
+    Ok(Some(serde_json::Value::deserialize(deserializer)?))
+}
+
+/// A string option where `null` is not "absent": it reads as a marker no valid value equals, so the engine refuses it
+/// with `invalid_options` (same reason as [`lenient_f64`]).
+fn lenient_string<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_else(|| String::from("null")))
+}
+
 /// `weights` with the same `null` -> `NaN` reading as [`lenient_f64`].
 fn lenient_weights<'de, D: Deserializer<'de>>(
     deserializer: D,
@@ -445,6 +459,14 @@ pub struct Portfolio {
     /// Overrides `BacktestOptions::rebalance` for this portfolio when present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rebalance: Option<RebalanceRule>,
+    /// Per-asset `minPct` / `maxPct` (CONTRACT section 4, interpretation 12). Kept as loose JSON so a malformed shape
+    /// is refused as `invalid_bounds` by the engine instead of failing the whole portfolio parse (`invalid_weights`).
+    #[serde(
+        default,
+        deserialize_with = "keep_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub bounds: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -469,6 +491,62 @@ pub struct BacktestOptions {
     /// `none` or `fxApplied`.
     pub fx_mode: String,
     pub real: bool,
+    /// `target` or `shortfall`. Absent reads as `target`.
+    #[serde(
+        default = "default_contribution_policy",
+        deserialize_with = "lenient_string",
+        skip_serializing_if = "is_default_contribution_policy"
+    )]
+    pub contribution_policy: String,
+    /// `simple` or `korea`. Absent reads as `simple`.
+    #[serde(
+        default = "default_tax_mode",
+        deserialize_with = "lenient_string",
+        skip_serializing_if = "is_default_tax_mode"
+    )]
+    pub tax_mode: String,
+    /// Annual deduction in KRW; only `korea` uses it. Absent reads as 2,500,000.
+    #[serde(
+        default = "default_tax_deduction_krw",
+        deserialize_with = "lenient_f64",
+        skip_serializing_if = "is_default_tax_deduction_krw"
+    )]
+    pub tax_deduction_krw: f64,
+    /// Dividend withholding estimate in percent; only the `korea` estimate uses it. Absent reads as 15.
+    #[serde(
+        default = "default_dividend_withholding_pct",
+        deserialize_with = "lenient_f64",
+        skip_serializing_if = "is_default_dividend_withholding_pct"
+    )]
+    pub dividend_withholding_pct: f64,
+}
+
+pub const DEFAULT_TAX_DEDUCTION_KRW: f64 = 2_500_000.0;
+pub const DEFAULT_DIVIDEND_WITHHOLDING_PCT: f64 = 15.0;
+
+fn default_contribution_policy() -> String {
+    String::from("target")
+}
+fn default_tax_mode() -> String {
+    String::from("simple")
+}
+fn default_tax_deduction_krw() -> f64 {
+    DEFAULT_TAX_DEDUCTION_KRW
+}
+fn default_dividend_withholding_pct() -> f64 {
+    DEFAULT_DIVIDEND_WITHHOLDING_PCT
+}
+fn is_default_contribution_policy(value: &str) -> bool {
+    value == "target"
+}
+fn is_default_tax_mode(value: &str) -> bool {
+    value == "simple"
+}
+fn is_default_tax_deduction_krw(value: &f64) -> bool {
+    *value == DEFAULT_TAX_DEDUCTION_KRW
+}
+fn is_default_dividend_withholding_pct(value: &f64) -> bool {
+    *value == DEFAULT_DIVIDEND_WITHHOLDING_PCT
 }
 
 /* ------------------------------------------------------------------ failures */
@@ -481,6 +559,7 @@ pub enum FailureReason {
     InvalidWeights,
     UnknownAsset,
     InvalidRule,
+    InvalidBounds,
     EmptyRange,
     NoActualData,
     NullGap,
@@ -497,6 +576,7 @@ impl FailureReason {
             FailureReason::InvalidWeights => "invalid_weights",
             FailureReason::UnknownAsset => "unknown_asset",
             FailureReason::InvalidRule => "invalid_rule",
+            FailureReason::InvalidBounds => "invalid_bounds",
             FailureReason::EmptyRange => "empty_range",
             FailureReason::NoActualData => "no_actual_data",
             FailureReason::NullGap => "null_gap",
@@ -566,6 +646,8 @@ pub enum WarningCode {
     CpiAfterLatest,
     CpiMissingMonth,
     ZeroCapitalDays,
+    BoundsUnused,
+    TaxIsEstimate,
 }
 
 impl WarningCode {
@@ -579,6 +661,8 @@ impl WarningCode {
             WarningCode::CpiAfterLatest => "cpi_after_latest",
             WarningCode::CpiMissingMonth => "cpi_missing_month",
             WarningCode::ZeroCapitalDays => "zero_capital_days",
+            WarningCode::BoundsUnused => "bounds_unused",
+            WarningCode::TaxIsEstimate => "tax_is_estimate",
         }
     }
 }
@@ -626,6 +710,12 @@ pub struct RebalanceEvent {
     pub tax: f64,
     pub pre_value: f64,
     pub post_value: f64,
+    /// `taxMode = korea` only: realised gain of this event in nominal KRW, signed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub realized_gain_krw: Option<f64>,
+    /// `taxMode = korea` only: tax of this event in nominal KRW, negative for a refund.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tax_krw: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -709,6 +799,55 @@ pub struct Reliability {
     pub segments: Vec<ReliabilitySegment>,
 }
 
+/// One calendar year of the `korea` tax estimate (CONTRACT section 4, interpretation 15). The `fifo*` fields are
+/// reference values added by the FIFO step; they are absent, never zero, until it exists.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaxYear {
+    pub year: i32,
+    pub realized_gain_krw: f64,
+    pub taxable_krw: f64,
+    pub tax_krw: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fifo_realized_gain_krw: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fifo_tax_krw: Option<f64>,
+    pub dividend_krw: f64,
+    pub withholding_krw: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaxTotal {
+    pub tax_krw: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fifo_tax_krw: Option<f64>,
+    pub withholding_krw: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnrealizedGain {
+    pub moving_average: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fifo: Option<f64>,
+}
+
+/// The `korea` estimate. Always an estimate: the screen must say so.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaxEstimate {
+    pub estimate: bool,
+    pub rate_pct: f64,
+    pub deduction_krw: f64,
+    pub withholding_pct: f64,
+    pub by_year: Vec<TaxYear>,
+    pub total: TaxTotal,
+    pub unrealized_gain_krw: UnrealizedGain,
+    /// True when a negative distribution clipped the moving-average basis or the FIFO lot costs at zero (14.2).
+    pub basis_clipped: bool,
+}
+
 /// A completed backtest. Money is in the display units of CONTRACT section 4 (해석 확정 1): USD, or USD at the
 /// start-date FX rate with `fxApplied`, further deflated to start-date prices with `real`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -751,6 +890,9 @@ pub struct BacktestResult {
     pub correlation: CorrelationMatrix,
     pub reliability: Reliability,
     pub warnings: Vec<BacktestWarning>,
+    /// `taxMode = korea` only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tax_estimate: Option<TaxEstimate>,
 }
 
 impl BacktestResult {
@@ -805,6 +947,8 @@ pub struct ResultMeta<'a> {
     pub correlation: &'a CorrelationMatrix,
     pub reliability: &'a Reliability,
     pub warnings: &'a [BacktestWarning],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tax_estimate: &'a Option<TaxEstimate>,
 }
 
 impl BacktestResult {
@@ -834,6 +978,7 @@ impl BacktestResult {
             correlation: &self.correlation,
             reliability: &self.reliability,
             warnings: &self.warnings,
+            tax_estimate: &self.tax_estimate,
         }
     }
 }

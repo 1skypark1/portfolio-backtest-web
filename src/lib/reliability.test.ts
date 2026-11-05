@@ -310,6 +310,15 @@ describe('conditions', () => {
   it('writes costs from the settings', () => {
     expect(costText({ feeBps: 5, slippageBps: 2, taxRatePct: 0 })).toBe('수수료 5bp, 슬리피지 2bp, 세금 제외')
     expect(costText({ feeBps: 0, slippageBps: 0, taxRatePct: 22 })).toContain('22%')
+    expect(costText({ feeBps: 0, slippageBps: 0, taxRatePct: 22, taxMode: 'korea' })).toBe('수수료 0bp, 슬리피지 0bp, 한국 세제 추정(양도세 22%)')
+  })
+
+  it('names the contribution policy only when it is not the default', () => {
+    const plain = conversion({})
+    const rowsOf = (s: typeof plain) => Object.fromEntries(conditionRows(s.settings, s.conversion, '2020-01-02', '2020-01-13').map((r) => [r.label, r.value]))
+    expect(rowsOf(plain)['월 납입']).not.toContain('모자란')
+    const short = conversion({ contributionPolicy: 'shortfall' })
+    expect(rowsOf(short)['월 납입']).toContain('목표에 모자란 종목부터')
   })
 
   it('lists the period, mode and distribution handling', () => {

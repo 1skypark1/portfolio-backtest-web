@@ -7,6 +7,9 @@
 //     the next request; one whose dataset load failed is sent the dataset again.
 //   - A worker that cannot start at all (blocked, or a page opened where module workers do not load) makes the client
 //     run the same host on this thread from then on. `mode` says which one is in use.
+//   - That thread shares one wasm module with every later engine, and a trap leaves the module in an unknown state. So a
+//     crash in the in-process mode is final: later requests are refused until the page is reloaded (a worker, by contrast,
+//     is replaced by a fresh one with a fresh module).
 
 import type { Dataset } from '../engine/types'
 import type { PortfolioDraft, Settings } from '../state/types'
@@ -38,6 +41,8 @@ type Request =
 
 export const DEFAULT_TIMEOUT_MS = 30_000
 
+const IN_PROCESS_LOST = '계산 엔진이 이 페이지에서 비정상 종료했고 같은 페이지에서는 다시 시작할 수 없습니다. 페이지를 새로 고쳐 주세요.'
+
 export class EngineClient {
   private transport: Transport | null = null
   private started = false
@@ -49,6 +54,8 @@ export class EngineClient {
   private readonly waiting = new Map<string, Request>()
   private timer: ReturnType<typeof setTimeout> | null = null
   private readonly timeoutMs: number
+  /** Set when the in-process engine crashed: its wasm module cannot be replaced, so nothing runs again until a reload. */
+  private lost: string | null = null
   /** Which transport is serving requests now. */
   mode: 'worker' | 'in-process'
 
@@ -112,6 +119,7 @@ export class EngineClient {
 
   private ensureTransport(): Transport {
     if (this.transport) return this.transport
+    if (this.lost !== null) throw new Error(this.lost)
     this.started = false
     const handlers = { message: (message: FromWorker) => this.onMessage(message), fatal: (reason: string) => this.onFatal(reason) }
     try {
@@ -136,9 +144,13 @@ export class EngineClient {
     if (message.type === 'error') {
       // A worker whose engine crashed is replaced (this also forgets the dataset). One whose load failed keeps running
       // but has no dataset, so the next request sends it again instead of repeating the same refusal forever.
-      if (message.fatal) this.discardTransport()
-      else if (message.datasetLost) this.loaded = null
-      request.reject(new Error(message.message))
+      const inProcessCrash = message.fatal === true && this.mode === 'in-process'
+      if (message.fatal) {
+        this.discardTransport()
+        if (inProcessCrash) this.lost = IN_PROCESS_LOST
+      } else if (message.datasetLost) this.loaded = null
+      // The engine's own text promises a fresh engine on the next try, which an in-process crash cannot give.
+      request.reject(new Error(inProcessCrash ? IN_PROCESS_LOST : message.message))
     } else if (message.id < (this.applied.get(request.channel) ?? 0)) request.resolve({ status: 'stale' })
     else {
       this.applied.set(request.channel, message.id)
@@ -166,6 +178,7 @@ export class EngineClient {
       this.pump()
       return
     }
+    if (this.mode === 'in-process') this.lost = IN_PROCESS_LOST
     this.fail(reason)
   }
 

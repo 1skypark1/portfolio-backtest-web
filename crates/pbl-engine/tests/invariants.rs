@@ -40,6 +40,14 @@ struct Case {
     portfolio: Portfolio,
     options: BacktestOptions,
     expect_failure: Option<String>,
+    /// M3 cases (c153 and later) name the rule family they exercise: `bounds`, `shortfall` or `korea`. The first 152
+    /// cases have none and are what `inv_01` ... `inv_34` run on. Each family has its own tests so that a family whose
+    /// rule is not built yet fails by itself.
+    family: Option<String>,
+    /// The case as written in `cases.json`. The M3 checks read `bounds` and the M3 options from here, so they do not
+    /// depend on how the engine's types hold them.
+    portfolio_raw: Value,
+    options_raw: Value,
 }
 
 struct Suite {
@@ -71,6 +79,9 @@ fn load_suite() -> Suite {
             portfolio: serde_json::from_value(c["portfolio"].clone()).expect("portfolio"),
             options: serde_json::from_value(c["options"].clone()).expect("options"),
             expect_failure: c["expectFailure"].as_str().map(str::to_string),
+            family: c["family"].as_str().map(str::to_string),
+            portfolio_raw: c["portfolio"].clone(),
+            options_raw: c["options"].clone(),
         })
         .collect();
     let expected_failures = raw["expectedFailures"]
@@ -124,6 +135,19 @@ impl Reporter {
         if err.is_nan() || err > tol {
             self.fail(format!(
                 "{label}: actual {actual}, expected {expected} (err {err:e} > {tol})"
+            ));
+        } else {
+            self.max_err = self.max_err.max(err);
+        }
+    }
+
+    /// Like `near`, with the error measured against `max(scale, |actual|, |expected|)`. For differences of large
+    /// numbers (won amounts, cost bases) where the rounding of the terms, not of the result, sets the noise.
+    fn near_s(&mut self, label: &str, actual: f64, expected: f64, tol: f64, scale: f64) {
+        let err = (actual - expected).abs() / scale.max(1.0).max(actual.abs()).max(expected.abs());
+        if err.is_nan() || err > tol {
+            self.fail(format!(
+                "{label}: actual {actual}, expected {expected} (err {err:e} > {tol}, scale {scale:e})"
             ));
         } else {
             self.max_err = self.max_err.max(err);
@@ -242,6 +266,9 @@ fn month_idx(date: &str) -> i64 {
 
 /* ------------------------------------------------------------------ helpers shared by invariants */
 
+/// Won amounts of the `korea` mode (`taxEstimate`, the events' `realizedGainKrw` and `taxKrw`) in the symmetry
+/// invariants that change the order of an addition or multiply by a factor (INV-14, INV-24).
+const KRW_TOL: f64 = 1e-8;
 const REORDER_TOL: f64 = 1e-12;
 const REORDER_ASSET_TOL: f64 = 1e-10;
 const TOL: f64 = 1e-9;
@@ -413,7 +440,41 @@ fn decision_rows(ctx: &Ctx) -> Vec<usize> {
         .collect()
 }
 
-/// The asset indices whose closing weight on row d is more than the band away from the target (INV-05's set B).
+/// `bounds[id]` of the case as `(minPct, maxPct)`. Only numbers count; the cases that carry malformed bounds are
+/// refused and never reach a check that calls this.
+fn bounds_of(ctx: &Ctx, id: &str) -> (Option<f64>, Option<f64>) {
+    let entry = &ctx.case.portfolio_raw["bounds"][id];
+    (entry["minPct"].as_f64(), entry["maxPct"].as_f64())
+}
+
+fn has_bounds(ctx: &Ctx) -> bool {
+    ctx.case.portfolio_raw["bounds"]
+        .as_object()
+        .is_some_and(|m| {
+            m.values()
+                .any(|b| b.get("minPct").is_some() || b.get("maxPct").is_some())
+        })
+}
+
+/// Whether weight `w` of asset `a` is a breach by the side-wise definition of CONTRACT 12 / 밴드: above the upper
+/// threshold (`maxPct/100` when set, else target + band) or below the lower one (`minPct/100`, else target - band).
+/// With no bounds this is `|w - target| > band` (the same two inequalities).
+fn breach_by_side(ctx: &Ctx, a: usize, w: f64, band: f64) -> bool {
+    let r = ctx.res();
+    let (min, max) = bounds_of(ctx, &r.asset_ids[a]);
+    let target = r.target_weights[a];
+    let up = match max {
+        Some(m) => w > m / 100.0,
+        None => w - target > band,
+    };
+    let down = match min {
+        Some(m) => w < m / 100.0,
+        None => target - w > band,
+    };
+    up || down
+}
+
+/// The asset indices whose closing weight on row d is a breach (INV-05's set B), with per-asset bounds.
 fn breached_at(ctx: &Ctx, d: usize) -> Vec<usize> {
     let Some((_, band_pct)) = rule_policy_and_band(&ctx.rule) else {
         return Vec::new();
@@ -421,7 +482,7 @@ fn breached_at(ctx: &Ctx, d: usize) -> Vec<usize> {
     let r = ctx.res();
     let band = band_pct / 100.0;
     (0..ctx.k)
-        .filter(|&a| (r.weights[d * ctx.k + a] - r.target_weights[a]).abs() > band)
+        .filter(|&a| breach_by_side(ctx, a, r.weights[d * ctx.k + a], band))
         .collect()
 }
 
@@ -430,6 +491,38 @@ fn required_event_rows(ctx: &Ctx) -> Vec<usize> {
         .into_iter()
         .filter(|&d| d + 1 < ctx.n && !breached_at(ctx, d).is_empty())
         .collect()
+}
+
+/// INV-31 clause 3 without an event: on the row after a breached decision row `d`, the weights are already where the
+/// trade would have put them (within the engine's no-trade threshold) and no cash is left to sweep. The would-be
+/// post-trade weights are the target for `full` and for a restore row, and for `partial` the breached assets at their
+/// target with the others sharing the rest in proportion to their weights on that row (CONTRACT 밴드, 해석 확정 11).
+fn on_post_trade_weights(ctx: &Ctx, d: usize) -> bool {
+    let r = ctx.res();
+    let k = ctx.k;
+    let next = d + 1;
+    let Some((policy, _)) = rule_policy_and_band(&ctx.rule) else {
+        return false;
+    };
+    let restore = restore_rows(ctx).contains(&next);
+    let row: Vec<f64> = (0..k).map(|a| r.weights[next * k + a]).collect();
+    let breached = breached_at(ctx, d);
+    let mut want = r.target_weights.clone();
+    if policy == "partial" && !restore && !breached.is_empty() && breached.len() < k {
+        let target_breached: f64 = breached.iter().map(|&a| r.target_weights[a]).sum();
+        let others: Vec<usize> = (0..k).filter(|a| !breached.contains(a)).collect();
+        let held_other: f64 = others.iter().map(|&a| row[a]).sum();
+        let target_other: f64 = others.iter().map(|&a| r.target_weights[a]).sum();
+        for &a in &others {
+            want[a] = if held_other > 0.0 {
+                row[a] / held_other * (1.0 - target_breached)
+            } else {
+                r.target_weights[a] / target_other * (1.0 - target_breached)
+            };
+        }
+    }
+    let close = |x: f64, y: f64| (x - y).abs() / 1.0f64.max(x.abs()).max(y.abs()) <= SCHEDULE_TOL;
+    (0..k).all(|a| close(row[a], want[a])) && close(r.cash_weight[next], 0.0)
 }
 
 fn is_fixed_schedule(ctx: &Ctx) -> bool {
@@ -581,6 +674,47 @@ fn scaled(result: &BacktestResult, divisor: f64) -> Value {
             for key in ["trades", "turnover", "cost", "tax", "preValue", "postValue"] {
                 div_field(&mut event[key], divisor);
             }
+            // `korea` events carry won amounts, which scale like the money fields.
+            for key in ["realizedGainKrw", "taxKrw"] {
+                if let Some(field) = event.get_mut(key) {
+                    div_field(field, divisor);
+                }
+            }
+        }
+    }
+    if let Some(estimate) = copy.get_mut("taxEstimate") {
+        if let Some(field) = estimate.get_mut("deductionKrw") {
+            div_field(field, divisor);
+        }
+        if let Some(rows) = estimate.get_mut("byYear").and_then(Value::as_array_mut) {
+            for row in rows {
+                for key in [
+                    "realizedGainKrw",
+                    "taxableKrw",
+                    "taxKrw",
+                    "fifoRealizedGainKrw",
+                    "fifoTaxKrw",
+                    "dividendKrw",
+                    "withholdingKrw",
+                ] {
+                    if let Some(field) = row.get_mut(key) {
+                        div_field(field, divisor);
+                    }
+                }
+            }
+        }
+        let groups: [(&str, &[&str]); 2] = [
+            ("total", &["taxKrw", "fifoTaxKrw", "withholdingKrw"]),
+            ("unrealizedGainKrw", &["movingAverage", "fifo"]),
+        ];
+        for (group, keys) in groups {
+            if let Some(map) = estimate.get_mut(group) {
+                for key in keys {
+                    if let Some(field) = map.get_mut(key) {
+                        div_field(field, divisor);
+                    }
+                }
+            }
         }
     }
     copy
@@ -648,6 +782,35 @@ fn prefix_diffs(
         "prefix rebalance events up to the cut",
         event_diffs.first().map_or("", String::as_str),
     );
+    // `korea`: the yearly rows of the years before the cut's year are complete before the cut and cannot change.
+    // (The cut's own year differs: its later events and distributions are rewritten or missing.)
+    let cut_year: i64 = ds.dates[cut_index][..4].parse().expect("year");
+    let completed = |r: &BacktestResult| -> Option<Value> {
+        let rows = plain(r)["taxEstimate"]["byYear"].as_array()?.clone();
+        Some(Value::Array(
+            rows.into_iter()
+                .filter(|row| row["year"].as_i64().is_some_and(|y| y < cut_year))
+                .collect(),
+        ))
+    };
+    if let (Some(a), Some(b)) = (completed(base), completed(other)) {
+        let mut year_diffs = Vec::new();
+        let mut seen = 0.0;
+        diff_values(
+            &a,
+            &b,
+            0.0,
+            "completed years",
+            &mut year_diffs,
+            &HashSet::new(),
+            &mut seen,
+        );
+        rep.that(
+            year_diffs.is_empty(),
+            "prefix taxEstimate rows of the years before the cut",
+            year_diffs.first().map_or("", String::as_str),
+        );
+    }
     if !future {
         rep.that(
             other.rebalances.iter().all(|ev| ev.date_index <= cut_index),
@@ -753,6 +916,21 @@ fn aligned_to(result: &BacktestResult, ids: &[String]) -> Value {
     plain(&copy)
 }
 
+/// The won amounts of a `korea` result as plain data: `taxEstimate` and each event's `realizedGainKrw`, `taxKrw`
+/// (null when the result has none, which compares equal to null).
+fn korea_part(x: &Value) -> Value {
+    let events: Vec<Value> = x["rebalances"]
+        .as_array()
+        .map(|events| {
+            events
+                .iter()
+                .map(|e| serde_json::json!({ "realizedGainKrw": e["realizedGainKrw"], "taxKrw": e["taxKrw"] }))
+                .collect()
+        })
+        .unwrap_or_default();
+    serde_json::json!({ "taxEstimate": x["taxEstimate"], "events": events })
+}
+
 fn per_asset_part(x: &Value) -> Value {
     let events: Vec<Value> = x["rebalances"]
         .as_array()
@@ -812,8 +990,10 @@ fn inv02(ctx: &Ctx, rep: &mut Reporter) {
         TOL,
     );
     rep.near("totalTax", r.total_tax, event_tax, TOL);
+    // `korea` taxes can be refunds, and a refund converted at another day's exchange rate can leave a negative sum in
+    // dollars (CONTRACT 15.6); INV-38 looks at the won amounts instead.
     rep.that(
-        r.total_cost >= 0.0 && r.total_tax >= 0.0,
+        r.total_cost >= 0.0 && (r.total_tax >= 0.0 || ctx.opts().tax_mode == "korea"),
         "totalCost and totalTax are not negative",
         &format!("{}, {}", r.total_cost, r.total_tax),
     );
@@ -856,16 +1036,19 @@ fn inv03(ctx: &Ctx, rep: &mut Reporter) {
             .iter()
             .map(|t| if *t < 0.0 { -t } else { 0.0 })
             .sum();
-        rep.that(
-            ev.tax >= 0.0,
-            &format!("{at} tax is not negative"),
-            &ev.tax.to_string(),
-        );
-        rep.that(
-            ev.tax <= ctx.tax * sold + 1e-10 * 1.0f64.max(ev.pre_value),
-            &format!("{at} tax <= t * sold"),
-            &format!("{} vs {}", ev.tax, ctx.tax * sold),
-        );
+        // 0 <= tax <= t * sold holds for the simple model only: `korea` nets gains and losses over a year and refunds.
+        if ctx.opts().tax_mode == "simple" {
+            rep.that(
+                ev.tax >= 0.0,
+                &format!("{at} tax is not negative"),
+                &ev.tax.to_string(),
+            );
+            rep.that(
+                ev.tax <= ctx.tax * sold + 1e-10 * 1.0f64.max(ev.pre_value),
+                &format!("{at} tax <= t * sold"),
+                &format!("{} vs {}", ev.tax, ctx.tax * sold),
+            );
+        }
         rep.that(
             ev.cost >= 0.0,
             &format!("{at} cost is not negative"),
@@ -1070,7 +1253,7 @@ fn inv05(ctx: &Ctx, rep: &mut Reporter) {
                 .as_ref()
                 .expect("a partial event has a decision date")];
             let breached: Vec<bool> = (0..k)
-                .map(|a| (r.weights[decision_row * k + a] - r.target_weights[a]).abs() > band)
+                .map(|a| breach_by_side(ctx, a, r.weights[decision_row * k + a], band))
                 .collect();
             let count = breached.iter().filter(|b| **b).count();
             if count > 0 && count < k {
@@ -1155,7 +1338,12 @@ fn inv06(ctx: &Ctx, rep: &mut Reporter) {
 }
 
 fn inv07_applies(ctx: &Ctx) -> bool {
-    ctx.ok() && matches!(ctx.rule, RebalanceRule::None) && !ctx.opts().real
+    // The replay buys by the target; `shortfall` contributions are INV-35/36. Rule none has no sale, so the tax mode
+    // does not matter.
+    ctx.ok()
+        && matches!(ctx.rule, RebalanceRule::None)
+        && !ctx.opts().real
+        && ctx.opts().contribution_policy == "target"
 }
 
 fn inv07(ctx: &Ctx, rep: &mut Reporter) {
@@ -1397,6 +1585,10 @@ fn inv14(ctx: &Ctx, rep: &mut Reporter) {
         |o2| {
             o2.initial_usd = o.initial_usd * factor;
             o2.monthly_contribution_usd = o.monthly_contribution_usd * factor;
+            // The `korea` deduction is an absolute won amount: it scales with the money or the run is not the same.
+            if o.tax_mode == "korea" {
+                o2.tax_deduction_krw = o.tax_deduction_krw * factor;
+            }
         },
         &[],
     ) else {
@@ -1404,13 +1596,19 @@ fn inv14(ctx: &Ctx, rep: &mut Reporter) {
     };
     let mut out = Vec::new();
     let mut seen = 0.0;
+    let (left, right) = (scaled(ctx.res(), 1.0), scaled(&big, factor));
+    let skip: HashSet<&str> =
+        HashSet::from(["warnings", "taxEstimate", "realizedGainKrw", "taxKrw"]);
+    diff_values(&left, &right, 1e-10, "result", &mut out, &skip, &mut seen);
+    // Won amounts are differences of large terms (price times rate minus basis): the rounding of the terms, not of the
+    // result, sets their noise, so they get the looser KRW_TOL.
     diff_values(
-        &scaled(ctx.res(), 1.0),
-        &scaled(&big, factor),
-        1e-10,
-        "result",
+        &korea_part(&left),
+        &korea_part(&right),
+        KRW_TOL,
+        "korea",
         &mut out,
-        &HashSet::from(["warnings"]),
+        &HashSet::new(),
         &mut seen,
     );
     for line in out {
@@ -1455,7 +1653,10 @@ fn inv15(ctx: &Ctx, rep: &mut Reporter) {
 }
 
 fn inv16_applies(ctx: &Ctx) -> bool {
-    ctx.ok() && is_fixed_schedule(ctx) && ctx.rate > 0.0
+    // `simple` only: the monotonicity of `korea` in the cost is not proven (a refund can make a cost raise the
+    // final value). Contribution policies are all in: both buy amounts are monotone in N, so a contribution cannot
+    // reverse the order (verification plan, "기존 불변식의 적용 조건 변경").
+    ctx.ok() && is_fixed_schedule(ctx) && ctx.rate > 0.0 && ctx.opts().tax_mode == "simple"
 }
 
 fn inv16(ctx: &Ctx, rep: &mut Reporter) {
@@ -1506,7 +1707,8 @@ fn inv16(ctx: &Ctx, rep: &mut Reporter) {
 }
 
 fn inv17_applies(ctx: &Ctx) -> bool {
-    ctx.ok() && ctx.tax > 0.0
+    // `simple` only: a `korea` refund and the won basis make the sign and the monotonicity differ.
+    ctx.ok() && ctx.tax > 0.0 && ctx.opts().tax_mode == "simple"
 }
 
 fn inv17(ctx: &Ctx, rep: &mut Reporter) {
@@ -1562,7 +1764,8 @@ fn inv17(ctx: &Ctx, rep: &mut Reporter) {
 }
 
 fn inv18_applies(ctx: &Ctx) -> bool {
-    if !ctx.ok() || ctx.opts().fx_mode != "none" {
+    // `simple` only: `korea` measures the gain in won, so a flat dollar price with a moving exchange rate is taxed.
+    if !ctx.ok() || ctx.opts().fx_mode != "none" || ctx.opts().tax_mode != "simple" {
         return false;
     }
     for id in &ctx.res().asset_ids {
@@ -1605,7 +1808,12 @@ fn inv19(ctx: &Ctx, rep: &mut Reporter) {
 }
 
 fn inv20_applies(ctx: &Ctx) -> bool {
-    ctx.ok() && ctx.opts().reinvest_distributions && ctx.tax == 0.0 && distributions_in_range(ctx)
+    // `simple` only: in `korea` the distribution records also set `dividendKrw` and the won basis.
+    ctx.ok()
+        && ctx.opts().reinvest_distributions
+        && ctx.tax == 0.0
+        && ctx.opts().tax_mode == "simple"
+        && distributions_in_range(ctx)
 }
 
 fn inv20(ctx: &Ctx, rep: &mut Reporter) {
@@ -1795,7 +2003,21 @@ fn inv24(ctx: &Ctx, rep: &mut Reporter) {
         "postWeights",
         "trades",
         "matrix",
+        // won amounts: compared below with KRW_TOL (a sum over the assets in another order moves them by the rounding
+        // of their large terms)
+        "taxEstimate",
+        "realizedGainKrw",
+        "taxKrw",
     ]);
+    diff_values(
+        &korea_part(&left),
+        &korea_part(&right),
+        KRW_TOL,
+        "reversed korea",
+        &mut out,
+        &HashSet::new(),
+        &mut seen_rest,
+    );
     diff_values(
         &left,
         &right,
@@ -1826,6 +2048,7 @@ fn inv25(ctx: &Ctx, rep: &mut Reporter) {
                 .collect(),
         ),
         rebalance: None,
+        bounds: None,
     };
     let mut over = ctx.case.portfolio.clone();
     over.id = String::from("ov");
@@ -1936,7 +2159,8 @@ fn inv27(ctx: &Ctx, rep: &mut Reporter) {
             &ctx.ds.dates[i],
         );
     }
-    if ctx.opts().fx_mode == "fxApplied" {
+    // `korea` needs the exchange rate for the won basis whatever the fx mode (CONTRACT 14.4).
+    if ctx.opts().fx_mode == "fxApplied" || ctx.opts().tax_mode == "korea" {
         for i in ctx.s..=ctx.e {
             rep.that(
                 ctx.ds.fx.usdkrw[i].is_some(),
@@ -1953,6 +2177,23 @@ fn inv27(ctx: &Ctx, rep: &mut Reporter) {
         ("contributionCash", r.contribution_cash),
     ] {
         rep.that(v.is_finite(), &format!("{name} is finite"), &v.to_string());
+    }
+    if let Some(estimate) = plain(r).get("taxEstimate") {
+        let mut stack = vec![estimate.clone()];
+        while let Some(value) = stack.pop() {
+            match value {
+                Value::Number(n) => rep.that(
+                    n.as_f64().is_some_and(f64::is_finite),
+                    "taxEstimate numbers are finite",
+                    &n.to_string(),
+                ),
+                Value::Array(items) => stack.extend(items),
+                Value::Object(map) => stack.extend(map.into_values()),
+                // A non-finite number serialises as null; the estimate has no legitimate null.
+                Value::Null => rep.that(false, "taxEstimate has no null (non-finite number)", ""),
+                _ => {}
+            }
+        }
     }
 }
 
@@ -1977,18 +2218,25 @@ fn inv28(ctx: &Ctx, rep: &mut Reporter) {
         rep.that(false, "rule none run", "");
         return;
     }
-    same_results(
-        rep,
-        "vs rule none",
-        &ctx.outcome,
-        &none,
-        1e-12,
-        &["rebalanceRule"],
-    );
+    // With bounds the rule none run adds `bounds_unused`, which the band or composite run does not have.
+    let skip: &[&str] = if has_bounds(ctx) {
+        &["rebalanceRule", "warnings"]
+    } else {
+        &["rebalanceRule"]
+    };
+    same_results(rep, "vs rule none", &ctx.outcome, &none, 1e-12, skip);
 }
 
 fn inv29_applies(ctx: &Ctx) -> bool {
-    ctx.ok() && ctx.opts().fx_mode == "none" && !ctx.opts().real && ctx.tax > 0.0 && has_events(ctx)
+    // The replay adds `target * C / (1 + c)` at every contribution and reads the simple model's tax, so it covers
+    // `simple` with `target` contributions. `korea` and `shortfall` are INV-40.
+    ctx.ok()
+        && ctx.opts().fx_mode == "none"
+        && !ctx.opts().real
+        && ctx.tax > 0.0
+        && ctx.opts().tax_mode == "simple"
+        && ctx.opts().contribution_policy == "target"
+        && has_events(ctx)
 }
 
 fn inv29(ctx: &Ctx, rep: &mut Reporter) {
@@ -2126,10 +2374,15 @@ fn inv31(ctx: &Ctx, rep: &mut Reporter) {
                 RebalanceTrigger::CompositeRestore,
             ]
         };
-        let good = ev.is_some_and(|ev| {
-            triggers.contains(&ev.trigger)
-                && ev.decision_date.as_deref() == Some(r.dates[d].as_str())
-        });
+        let good = match ev {
+            Some(ev) => {
+                triggers.contains(&ev.trigger)
+                    && ev.decision_date.as_deref() == Some(r.dates[d].as_str())
+            }
+            // No event is correct when the day's own flows left the weights at the post-trade weights (a `shortfall`
+            // contribution can clear a breach, CONTRACT 12.6): the trade would have been below the threshold.
+            None => on_post_trade_weights(ctx, d),
+        };
         rep.that(
             good,
             &format!(
@@ -2157,6 +2410,1085 @@ fn inv31(ctx: &Ctx, rep: &mut Reporter) {
             0.0,
             SCHEDULE_TOL,
         );
+    }
+}
+
+/* ============================================================== M3: INV-32 ... INV-43 */
+//
+// Written from CONTRACT section 4 (M3 types, 해석 확정 12-17) and docs/m3/verification-plan.md without reading the
+// engine. The checks read the public serialised result (`plain`, camelCase) for everything M3 adds (`taxEstimate`,
+// `realizedGainKrw`, `taxKrw`) and the case as written in cases.json for `bounds` and the M3 options.
+
+fn is_korea(ctx: &Ctx) -> bool {
+    ctx.opts().tax_mode == "korea"
+}
+
+fn is_shortfall(ctx: &Ctx) -> bool {
+    ctx.opts().contribution_policy == "shortfall"
+}
+
+/// Won per engine unit on dataset index `i` (해석 확정 14.1): the day's rate for `none`, the start rate for `fxApplied`.
+fn kappa(ctx: &Ctx, i: usize) -> f64 {
+    let at = if ctx.opts().fx_mode == "fxApplied" {
+        ctx.s
+    } else {
+        i
+    };
+    ctx.ds.fx.usdkrw[at].unwrap_or(f64::NAN)
+}
+
+/// Step-1 movement of an asset on dataset index `i`: its return, with the exchange rate for `fxApplied`.
+fn market_move(ctx: &Ctx, id: &str, i: usize) -> f64 {
+    let r = asset_return(ctx, id, i);
+    if ctx.opts().fx_mode == "fxApplied" {
+        let fx = &ctx.ds.fx.usdkrw;
+        (1.0 + r) * fx[i].unwrap_or(f64::NAN) / fx[i - 1].unwrap_or(f64::NAN) - 1.0
+    } else {
+        r
+    }
+}
+
+/// Holdings of row `d` rebuilt from row `d - 1`: `(after step 1, after step 2)`, in engine units, for runs that are not
+/// `real`. Step 2 pays the distribution out of the position only when the run does not reinvest.
+fn holdings_after_market(ctx: &Ctx, d: usize) -> (Vec<f64>, Vec<f64>) {
+    let r = ctx.res();
+    let k = ctx.k;
+    let i = ctx.s + d;
+    if r.value[d - 1] <= 0.0 {
+        return (vec![0.0; k], vec![0.0; k]);
+    }
+    let mut marked = Vec::with_capacity(k);
+    let mut after = Vec::with_capacity(k);
+    for a in 0..k {
+        let id = &r.asset_ids[a];
+        let held = r.weights[(d - 1) * k + a] * r.value[d - 1] * (1.0 + market_move(ctx, id, i));
+        let y = held_yield(ctx, id, i);
+        marked.push(held);
+        after.push(if y != 0.0 && !ctx.opts().reinvest_distributions {
+            held / (1.0 + y)
+        } else {
+            held
+        });
+    }
+    (marked, after)
+}
+
+/// The level fill of 해석 확정 13 solved independently by bisection: `buy_a = max(0, mu t_a - h_a)` with
+/// `sum buy_a = n`. The engine solves it in closed form after sorting; the two should agree to rounding.
+fn level_fill(h: &[f64], t: &[f64], n: f64) -> Vec<f64> {
+    let total: f64 = h.iter().sum();
+    let (mut lo, mut hi) = (0.0, total + n);
+    let bought = |mu: f64| -> f64 {
+        h.iter()
+            .zip(t)
+            .map(|(held, target)| (mu * target - held).max(0.0))
+            .sum()
+    };
+    for _ in 0..200 {
+        let mid = 0.5 * (lo + hi);
+        if bought(mid) < n {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let mu = 0.5 * (lo + hi);
+    h.iter()
+        .zip(t)
+        .map(|(held, target)| (mu * target - held).max(0.0))
+        .collect()
+}
+
+/// The purchase the contribution of flow row `d` makes in each asset, in engine units, for either policy.
+fn contribution_buys(ctx: &Ctx, d: usize) -> Vec<f64> {
+    let n = flow_display(ctx, d) / (1.0 + ctx.rate);
+    let target = &ctx.res().target_weights;
+    if is_shortfall(ctx) {
+        level_fill(&holdings_after_market(ctx, d).1, target, n)
+    } else {
+        target.iter().map(|t| t * n).collect()
+    }
+}
+
+fn year_of(date: &str) -> i64 {
+    date[..4].parse().expect("year")
+}
+
+/// A number of the serialised result; a missing or non-numeric field is `NaN`, which every `near` check reports as a
+/// violation (with its own label).
+fn json_f64(value: &Value, _label: &str) -> f64 {
+    value.as_f64().unwrap_or(f64::NAN)
+}
+
+/// A portfolio of the case with `bounds` replaced (or removed when `bounds` is `None`).
+fn portfolio_with_bounds(ctx: &Ctx, bounds: Option<Value>) -> Portfolio {
+    let mut raw = ctx.case.portfolio_raw.clone();
+    let object = raw.as_object_mut().expect("portfolio object");
+    match bounds {
+        Some(value) => {
+            object.insert(String::from("bounds"), value);
+        }
+        None => {
+            object.remove("bounds");
+        }
+    }
+    serde_json::from_value(raw).expect("portfolio with replaced bounds parses")
+}
+
+/// `{id: {minPct: max(0, target% - spread), maxPct: min(100, target% + spread)}}` for every held asset: a band written
+/// as bounds. The clamps keep the bounds valid (a value outside [0, 100] is `invalid_bounds`); the clamped side could
+/// never be breached anyway.
+fn spread_bounds(ctx: &Ctx, spread: f64) -> Value {
+    let weights = ctx.case.portfolio_raw["weights"]
+        .as_object()
+        .expect("weights");
+    let total: f64 = weights.values().filter_map(Value::as_f64).sum();
+    let mut out = Map::new();
+    for (id, w) in weights {
+        let w = w.as_f64().expect("weight");
+        if w > 0.0 {
+            let target_pct = w / total * 100.0;
+            out.insert(
+                id.clone(),
+                serde_json::json!({
+                    "minPct": (target_pct - spread).max(0.0),
+                    "maxPct": (target_pct + spread).min(100.0),
+                }),
+            );
+        }
+    }
+    Value::Object(out)
+}
+
+fn warning_codes(result: &BacktestResult) -> Vec<String> {
+    let mut codes: Vec<String> = result
+        .warnings
+        .iter()
+        .map(|w| w.code.as_str().to_string())
+        .collect();
+    codes.sort();
+    codes
+}
+
+/* ------------------------------------------------------------------ INV-32 */
+
+/// Cases that use none of the M3 fields (no `bounds`, none of the four options): the 152 base cases.
+fn inv32_applies(ctx: &Ctx) -> bool {
+    let options = &ctx.case.options_raw;
+    ctx.case.portfolio_raw.get("bounds").is_none()
+        && [
+            "contributionPolicy",
+            "taxMode",
+            "taxDeductionKrw",
+            "dividendWithholdingPct",
+        ]
+        .iter()
+        .all(|key| options.get(*key).is_none())
+}
+
+/// New fields absent = the explicit defaults (`target`, `simple`, `bounds: {}`), to the last bit. In `simple` the
+/// `korea`-only values (deduction, withholding) have no effect either.
+fn inv32(ctx: &Ctx, rep: &mut Reporter) {
+    let mut portfolio = ctx.case.portfolio_raw.clone();
+    portfolio["bounds"] = serde_json::json!({});
+    let mut options = ctx.case.options_raw.clone();
+    options["contributionPolicy"] = serde_json::json!("target");
+    options["taxMode"] = serde_json::json!("simple");
+    options["taxDeductionKrw"] = serde_json::json!(2_500_000);
+    options["dividendWithholdingPct"] = serde_json::json!(15);
+    let variants = [
+        ("explicit defaults", options.clone()),
+        ("simple ignores the korea values", {
+            let mut other = options.clone();
+            other["taxDeductionKrw"] = serde_json::json!(0);
+            other["dividendWithholdingPct"] = serde_json::json!(0);
+            other
+        }),
+    ];
+    for (label, options) in variants {
+        let parsed = (
+            serde_json::from_value::<Portfolio>(portfolio.clone()),
+            serde_json::from_value::<BacktestOptions>(options),
+        );
+        let (Ok(portfolio), Ok(options)) = parsed else {
+            rep.that(
+                false,
+                &format!("{label}: parse"),
+                "the explicit form does not parse",
+            );
+            continue;
+        };
+        let again = run_with(ctx.prepared, &portfolio, &options);
+        same_results(rep, label, &ctx.outcome, &again, 0.0, &[]);
+    }
+}
+
+/* ------------------------------------------------------------------ INV-33 */
+
+fn inv33_applies(ctx: &Ctx) -> bool {
+    ctx.ok() && is_band_or_composite(&ctx.rule)
+}
+
+/// Bounds equal to the band on every held asset (`target% -/+ bandPct`, clamped to [0, 100]) change nothing: the run
+/// equals the run without bounds. Cases with a decision row whose deviation is within 1e-12 of the band are left out:
+/// there `w < minPct/100` and `target - w > band` may differ in the last bit.
+fn inv33(ctx: &Ctx, rep: &mut Reporter) {
+    let Some((_, band_pct)) = rule_policy_and_band(&ctx.rule) else {
+        return;
+    };
+    let plain_run = run_with(ctx.prepared, &portfolio_with_bounds(ctx, None), ctx.opts());
+    let BacktestOutcome::Ok(base) = &plain_run else {
+        rep.that(false, "the run without bounds", "failed");
+        return;
+    };
+    let knife_edge = decision_rows(ctx).into_iter().any(|d| {
+        (0..ctx.k).any(|a| {
+            let deviation = (base.weights[d * ctx.k + a] - base.target_weights[a]).abs();
+            (deviation - band_pct / 100.0).abs() < 1e-12
+        })
+    });
+    if knife_edge {
+        return;
+    }
+    let as_bounds = run_with(
+        ctx.prepared,
+        &portfolio_with_bounds(ctx, Some(spread_bounds(ctx, band_pct))),
+        ctx.opts(),
+    );
+    same_results(
+        rep,
+        "band written as bounds vs no bounds",
+        &plain_run,
+        &as_bounds,
+        0.0,
+        &[],
+    );
+}
+
+/* ------------------------------------------------------------------ INV-34 */
+
+fn inv34_applies(ctx: &Ctx) -> bool {
+    ctx.ok() && !is_band_or_composite(&ctx.rule)
+}
+
+/// `none`, `calendar` and `interval` do not judge, so bounds change no number; the only difference is the warning
+/// `bounds_unused`.
+fn inv34(ctx: &Ctx, rep: &mut Reporter) {
+    let plain_run = run_with(ctx.prepared, &portfolio_with_bounds(ctx, None), ctx.opts());
+    let with = run_with(
+        ctx.prepared,
+        &portfolio_with_bounds(ctx, Some(spread_bounds(ctx, 5.0))),
+        ctx.opts(),
+    );
+    let (BacktestOutcome::Ok(a), BacktestOutcome::Ok(b)) = (&plain_run, &with) else {
+        rep.that(false, "both runs succeed", "one of them failed");
+        return;
+    };
+    same_results(
+        rep,
+        "bounds vs none (numbers)",
+        &plain_run,
+        &with,
+        0.0,
+        &["warnings"],
+    );
+    let mut want = warning_codes(a);
+    want.push(String::from("bounds_unused"));
+    want.sort();
+    rep.that(
+        warning_codes(b) == want,
+        "the warnings gain exactly bounds_unused",
+        &format!("{:?} vs {:?}", warning_codes(b), want),
+    );
+}
+
+/* ------------------------------------------------------------------ INV-35, INV-36 */
+
+/// Flow rows on which no event happens: the contribution is the only thing that moved the holdings after step 2, so
+/// the row's weights show the purchase directly.
+fn event_free_flow_rows(ctx: &Ctx) -> Vec<usize> {
+    let r = ctx.res();
+    let event_rows: HashSet<usize> = r.rebalances.iter().map(|ev| ctx.row_of[&ev.date]).collect();
+    (1..ctx.n)
+        .filter(|&d| is_flow_row(ctx, d) && !event_rows.contains(&d))
+        .collect()
+}
+
+fn inv35_applies(ctx: &Ctx) -> bool {
+    ctx.ok() && is_shortfall(ctx) && !ctx.opts().real && !event_free_flow_rows(ctx).is_empty()
+}
+
+/// A shortfall contribution never sells and spends exactly `C / (1 + c)`: `delta_a = weights[d][a] * value[d] - h_a`
+/// is at least 0 and sums to the net purchase.
+fn inv35(ctx: &Ctx, rep: &mut Reporter) {
+    let r = ctx.res();
+    for d in event_free_flow_rows(ctx) {
+        let (_, h) = holdings_after_market(ctx, d);
+        let value = r.value[d];
+        let scale = 1.0f64.max(value);
+        let n = flow_display(ctx, d) / (1.0 + ctx.rate);
+        let mut sum = 0.0;
+        for a in 0..ctx.k {
+            let delta = r.weights[d * ctx.k + a] * value - h[a];
+            sum += delta;
+            rep.that(
+                delta >= -TOL * scale,
+                &format!("row {} {} is not sold", r.dates[d], r.asset_ids[a]),
+                &delta.to_string(),
+            );
+        }
+        rep.near_s(
+            &format!("row {} purchases sum to C/(1+c)", r.dates[d]),
+            sum,
+            n,
+            TOL,
+            scale,
+        );
+    }
+}
+
+/// The purchases equal an independent bisection of the level fill, and a bought asset ends at or under its target
+/// share of `H + N` (해석 확정 13.2a).
+fn inv36(ctx: &Ctx, rep: &mut Reporter) {
+    let r = ctx.res();
+    for d in event_free_flow_rows(ctx) {
+        let (_, h) = holdings_after_market(ctx, d);
+        let value = r.value[d];
+        let scale = 1.0f64.max(value);
+        let n = flow_display(ctx, d) / (1.0 + ctx.rate);
+        let want = level_fill(&h, &r.target_weights, n);
+        let after_total: f64 = h.iter().sum::<f64>() + n;
+        for a in 0..ctx.k {
+            let delta = r.weights[d * ctx.k + a] * value - h[a];
+            rep.near_s(
+                &format!(
+                    "row {} {} purchase vs level fill",
+                    r.dates[d], r.asset_ids[a]
+                ),
+                delta,
+                want[a],
+                TOL,
+                scale,
+            );
+            if delta > 1e-9 * scale {
+                rep.that(
+                    (h[a] + delta) / after_total <= r.target_weights[a] + 1e-9,
+                    &format!(
+                        "row {} {} bought past its target",
+                        r.dates[d], r.asset_ids[a]
+                    ),
+                    &format!(
+                        "{} of {}",
+                        (h[a] + delta) / after_total,
+                        r.target_weights[a]
+                    ),
+                );
+            }
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ INV-37 */
+
+fn inv37_applies(ctx: &Ctx) -> bool {
+    let o = ctx.opts();
+    ctx.ok()
+        && o.contribution_policy == "target"
+        && (o.monthly_contribution_usd == 0.0 || ctx.k == 1 || o.initial_usd == 0.0)
+}
+
+/// Where the level fill has nothing to decide it equals the target purchase: no contribution at all (exactly the same
+/// run), one asset, and an empty portfolio before the first contribution (the prefix up to and including the first
+/// funded row).
+fn inv37(ctx: &Ctx, rep: &mut Reporter) {
+    let o = ctx.opts();
+    let Some(shortfall) = variant(
+        ctx,
+        rep,
+        "shortfall",
+        |x| x.contribution_policy = String::from("shortfall"),
+        &[],
+    ) else {
+        return;
+    };
+    let r = ctx.res();
+    if o.monthly_contribution_usd == 0.0 {
+        same_ok_results(
+            rep,
+            "no contribution: shortfall vs target",
+            r,
+            &shortfall,
+            0.0,
+            &[],
+        );
+        return;
+    }
+    if ctx.k == 1 {
+        same_ok_results(
+            rep,
+            "one asset: shortfall vs target",
+            r,
+            &shortfall,
+            1e-12,
+            &[],
+        );
+        return;
+    }
+    let f = first_funded_row(ctx);
+    let k = ctx.k;
+    for (name, a, b) in [
+        ("value", &r.value[..=f], &shortfall.value[..=f]),
+        ("twr", &r.twr[..=f], &shortfall.twr[..=f]),
+        (
+            "dailyReturns",
+            &r.daily_returns[..=f],
+            &shortfall.daily_returns[..=f],
+        ),
+        (
+            "weights",
+            &r.weights[..(f + 1) * k],
+            &shortfall.weights[..(f + 1) * k],
+        ),
+    ] {
+        for (j, (x, y)) in a.iter().zip(b).enumerate() {
+            rep.near(
+                &format!("through the first contribution: {name}[{j}]"),
+                *x,
+                *y,
+                1e-12,
+            );
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ korea: replay, INV-38 ... INV-43 */
+
+fn f_tax(ctx: &Ctx, x: f64) -> f64 {
+    ctx.tax * (x - ctx.opts().tax_deduction_krw).max(0.0)
+}
+
+/// One event of the replay: the realized gain in won recomputed from the trades and the rebuilt basis, the size of its
+/// terms (the scale of the rounding noise), and the won tax the yearly formula gives for it.
+struct EventReplay {
+    index: usize,
+    realized: f64,
+    size: f64,
+    kappa: f64,
+    want_tax_krw: f64,
+}
+
+/// What INV-40 rebuilds from the result: the events' won amounts, the yearly dividends in won, whether the basis was
+/// clipped, the unrealized gain, and the worst gain/loss of any single sold asset relative to the size of its terms
+/// (INV-39 needs it non-negative).
+struct BasisReplay {
+    events: Vec<EventReplay>,
+    dividend_by_year: BTreeMap<i64, f64>,
+    clipped: bool,
+    min_relative_gain: f64,
+    unrealized: f64,
+    unrealized_size: f64,
+}
+
+/// Rebuilds the won moving-average basis `B_a` from the result (CONTRACT 해석 확정 14) with nothing but the result's own
+/// rows (`weights`, `value`, the events' pre-trade holdings and trades) and the dataset. It reads no `korea` field of
+/// the result, so it can run on any result; the yearly tax uses the deduction and rate of the options.
+fn basis_replay(ctx: &Ctx) -> BasisReplay {
+    let r = ctx.res();
+    let k = ctx.k;
+    let o = ctx.opts();
+    let mut out = BasisReplay {
+        events: Vec::new(),
+        dividend_by_year: BTreeMap::new(),
+        clipped: false,
+        min_relative_gain: 0.0,
+        unrealized: 0.0,
+        unrealized_size: 0.0,
+    };
+    let kappa_start = kappa(ctx, ctx.s);
+    let mut basis: Vec<f64> = r
+        .target_weights
+        .iter()
+        .map(|t| t * o.initial_usd / (1.0 + ctx.rate) * kappa_start)
+        .collect();
+    let event_at: HashMap<usize, usize> = r
+        .rebalances
+        .iter()
+        .enumerate()
+        .map(|(j, ev)| (ctx.row_of[&ev.date], j))
+        .collect();
+    let mut cumulative: BTreeMap<i64, f64> = BTreeMap::new();
+    for d in 1..ctx.n {
+        let i = ctx.s + d;
+        let kap = kappa(ctx, i);
+        let year = year_of(&r.dates[d]);
+        if r.value[d - 1] > 0.0 {
+            let (marked, _) = holdings_after_market(ctx, d);
+            for a in 0..k {
+                let y = held_yield(ctx, &r.asset_ids[a], i);
+                if y == 0.0 {
+                    continue;
+                }
+                let paid = marked[a] * y / (1.0 + y);
+                if y > 0.0 {
+                    *out.dividend_by_year.entry(year).or_insert(0.0) += paid * kap;
+                }
+                if o.reinvest_distributions {
+                    basis[a] += paid * kap;
+                    if basis[a] < 0.0 {
+                        basis[a] = 0.0;
+                        out.clipped = true;
+                    }
+                }
+            }
+        }
+        if is_flow_row(ctx, d) {
+            let buys = contribution_buys(ctx, d);
+            for a in 0..k {
+                basis[a] += buys[a] * kap;
+            }
+        }
+        let Some(&j) = event_at.get(&d) else { continue };
+        let ev = &r.rebalances[j];
+        let mut realized = 0.0;
+        let mut size = 0.0;
+        for a in 0..k {
+            let held = ev.pre_weights[a] * ev.pre_value;
+            let trade = ev.trades[a];
+            if trade < 0.0 {
+                let sold = -trade;
+                let gain = sold * kap - (sold / held) * basis[a];
+                let terms = sold * kap + (sold / held) * basis[a];
+                out.min_relative_gain = out.min_relative_gain.min(gain / 1.0f64.max(terms));
+                realized += gain;
+                size += terms;
+                basis[a] *= (held + trade) / held;
+            } else {
+                basis[a] += trade * kap;
+            }
+        }
+        let before = *cumulative.get(&year).unwrap_or(&0.0);
+        *cumulative.entry(year).or_insert(0.0) += realized;
+        out.events.push(EventReplay {
+            index: j,
+            realized,
+            size,
+            kappa: kap,
+            want_tax_krw: f_tax(ctx, before + realized) - f_tax(ctx, before),
+        });
+    }
+    // Unrealized gain of the assets only (cash is not taxed, 계약 "타입" 문단): sum of (h_a * kappa_end - B_a).
+    let end_kap = kappa(ctx, ctx.e);
+    for a in 0..k {
+        let held = r.weights[(ctx.n - 1) * k + a] * r.value[ctx.n - 1];
+        out.unrealized += held * end_kap - basis[a];
+        out.unrealized_size += (held * end_kap).abs() + basis[a].abs();
+    }
+    out
+}
+
+/// INV-40: the replay against the result's own `korea` fields.
+struct Replay {
+    rep: Reporter,
+    clipped: bool,
+    min_relative_gain: f64,
+    dividend_by_year: BTreeMap<i64, f64>,
+}
+
+fn replay(ctx: &Ctx) -> Replay {
+    let r = ctx.res();
+    let o = ctx.opts();
+    let v = plain(r);
+    let events_json = v["rebalances"].as_array().cloned().unwrap_or_default();
+    let basis = basis_replay(ctx);
+    let mut rep = Reporter::new();
+    for e in &basis.events {
+        let ev = &r.rebalances[e.index];
+        let at = format!("event {}", ev.date);
+        let got_gain = json_f64(&events_json[e.index]["realizedGainKrw"], "realizedGainKrw");
+        let got_tax_krw = json_f64(&events_json[e.index]["taxKrw"], "taxKrw");
+        rep.near_s(
+            &format!("{at} realizedGainKrw"),
+            got_gain,
+            e.realized,
+            TOL,
+            e.size,
+        );
+        rep.near_s(
+            &format!("{at} taxKrw"),
+            got_tax_krw,
+            e.want_tax_krw,
+            TOL,
+            e.size,
+        );
+        if !o.real {
+            rep.near_s(
+                &format!("{at} tax = taxKrw / kappa"),
+                ev.tax,
+                e.want_tax_krw / e.kappa,
+                TOL,
+                ev.pre_value,
+            );
+        }
+    }
+    if !o.real {
+        let got = json_f64(
+            &v["taxEstimate"]["unrealizedGainKrw"]["movingAverage"],
+            "unrealizedGainKrw.movingAverage",
+        );
+        rep.near_s(
+            "unrealizedGainKrw.movingAverage",
+            got,
+            basis.unrealized,
+            TOL,
+            basis.unrealized_size,
+        );
+    }
+    let flag = v["taxEstimate"]["basisClipped"].as_bool();
+    // The flag also reports a clip of the FIFO lots, which can differ from the moving average once lots were sold, so a
+    // true flag without a clip in this replay is allowed when the FIFO columns exist.
+    let has_fifo = v["taxEstimate"]["unrealizedGainKrw"].get("fifo").is_some();
+    rep.that(
+        !basis.clipped || flag == Some(true),
+        "basisClipped is true when the basis was clipped",
+        &format!("replay clipped, flag {flag:?}"),
+    );
+    rep.that(
+        basis.clipped || flag == Some(false) || has_fifo,
+        "basisClipped is false when nothing was clipped",
+        &format!("replay did not clip, flag {flag:?}"),
+    );
+    Replay {
+        rep,
+        clipped: basis.clipped,
+        min_relative_gain: basis.min_relative_gain,
+        dividend_by_year: basis.dividend_by_year,
+    }
+}
+
+fn korea_ok(ctx: &Ctx) -> bool {
+    ctx.ok() && is_korea(ctx)
+}
+
+fn inv38_applies(ctx: &Ctx) -> bool {
+    korea_ok(ctx)
+}
+
+/// Yearly tax: per calendar year the event taxes add up to `f(sum of realized gains)` (so the deduction is used once a
+/// year, losses net inside the year, nothing carries over), `byYear` says the same, and every year from the start year
+/// to the end year has a row.
+fn inv38(ctx: &Ctx, rep: &mut Reporter) {
+    let r = ctx.res();
+    let v = plain(r);
+    let estimate = &v["taxEstimate"];
+    if estimate.is_null() {
+        rep.that(false, "taxEstimate is present in a korea result", "");
+        return;
+    }
+    let o = ctx.opts();
+    rep.that(
+        estimate["estimate"] == true,
+        "taxEstimate.estimate is true",
+        "",
+    );
+    rep.near(
+        "taxEstimate.ratePct",
+        json_f64(&estimate["ratePct"], "ratePct"),
+        o.tax_rate_pct,
+        1e-12,
+    );
+    rep.near(
+        "taxEstimate.deductionKrw",
+        json_f64(&estimate["deductionKrw"], "deductionKrw"),
+        o.tax_deduction_krw,
+        1e-12,
+    );
+    let rows = estimate["byYear"].as_array().cloned().unwrap_or_default();
+    let years: Vec<i64> = rows.iter().filter_map(|row| row["year"].as_i64()).collect();
+    let want_years: Vec<i64> = (year_of(&r.dates[0])..=year_of(&r.dates[ctx.n - 1])).collect();
+    rep.that(
+        years == want_years,
+        "byYear has a row for every year from the start to the end",
+        &format!("{years:?} vs {want_years:?}"),
+    );
+    let events = v["rebalances"].as_array().cloned().unwrap_or_default();
+    let mut total = 0.0;
+    let mut total_scale = 0.0;
+    for row in &rows {
+        let Some(year) = row["year"].as_i64() else {
+            continue;
+        };
+        let mine: Vec<&Value> = events
+            .iter()
+            .filter(|ev| ev["date"].as_str().is_some_and(|d| year_of(d) == year))
+            .collect();
+        let gains: Vec<f64> = mine
+            .iter()
+            .map(|ev| {
+                json_f64(
+                    &ev["realizedGainKrw"],
+                    &format!("{year} event realizedGainKrw"),
+                )
+            })
+            .collect();
+        let taxes: Vec<f64> = mine
+            .iter()
+            .map(|ev| json_f64(&ev["taxKrw"], &format!("{year} event taxKrw")))
+            .collect();
+        let realized: f64 = gains.iter().sum();
+        let scale: f64 = gains.iter().map(|g| g.abs()).sum();
+        let want_tax = f_tax(ctx, realized);
+        rep.near_s(
+            &format!("{year} realizedGainKrw"),
+            json_f64(&row["realizedGainKrw"], "realized"),
+            realized,
+            TOL,
+            scale,
+        );
+        rep.near_s(
+            &format!("{year} taxableKrw = max(0, realized - deduction)"),
+            json_f64(&row["taxableKrw"], "taxable"),
+            (realized - o.tax_deduction_krw).max(0.0),
+            TOL,
+            scale,
+        );
+        let year_tax = json_f64(&row["taxKrw"], "taxKrw");
+        rep.near_s(
+            &format!("{year} byYear taxKrw = f(realized)"),
+            year_tax,
+            want_tax,
+            TOL,
+            scale,
+        );
+        rep.near_s(
+            &format!("{year} the event taxes add up to f(realized)"),
+            taxes.iter().sum(),
+            want_tax,
+            TOL,
+            scale,
+        );
+        rep.that(
+            year_tax >= -1e-9,
+            &format!("{year} yearly won tax is not negative"),
+            &year_tax.to_string(),
+        );
+        // Running: each event's tax is the change of f over the year's cumulative gain (the deduction is not per event).
+        let mut running = 0.0;
+        for (gain, tax) in gains.iter().zip(&taxes) {
+            let want = f_tax(ctx, running + gain) - f_tax(ctx, running);
+            rep.near_s(
+                &format!("{year} event taxKrw is f(X + gain) - f(X)"),
+                *tax,
+                want,
+                TOL,
+                scale,
+            );
+            running += gain;
+        }
+        total += year_tax;
+        total_scale += scale;
+        if let (Some(fifo_gain), Some(fifo_tax)) = (
+            row["fifoRealizedGainKrw"].as_f64(),
+            row["fifoTaxKrw"].as_f64(),
+        ) {
+            rep.near_s(
+                &format!("{year} fifoTaxKrw = f(fifoRealized)"),
+                fifo_tax,
+                f_tax(ctx, fifo_gain),
+                TOL,
+                fifo_gain.abs(),
+            );
+        }
+    }
+    rep.near_s(
+        "total.taxKrw is the sum of the yearly rows",
+        json_f64(&estimate["total"]["taxKrw"], "total.taxKrw"),
+        total,
+        TOL,
+        total_scale,
+    );
+}
+
+fn inv39_applies(ctx: &Ctx) -> bool {
+    let o = ctx.opts();
+    korea_ok(ctx) && o.fx_mode == "fxApplied" && !o.real && o.tax_deduction_krw == 0.0 && {
+        let rp = replay(ctx);
+        !rp.clipped && rp.min_relative_gain >= -1e-9
+    }
+}
+
+/// Same trades, `fxApplied`, no deduction, no basis clip and no loss on any sold asset: `korea` and `simple` give the
+/// same events and path (해석 확정 15.5). The condition is per asset, not per event: `simple` clamps each asset's gain
+/// at 0 while `korea` nets them.
+fn inv39(ctx: &Ctx, rep: &mut Reporter) {
+    let Some(simple) = variant(
+        ctx,
+        rep,
+        "simple",
+        |x| x.tax_mode = String::from("simple"),
+        &[],
+    ) else {
+        return;
+    };
+    same_ok_results(
+        rep,
+        "korea vs simple",
+        ctx.res(),
+        &simple,
+        1e-9,
+        &["warnings", "taxEstimate", "realizedGainKrw", "taxKrw"],
+    );
+}
+
+fn inv40_applies(ctx: &Ctx) -> bool {
+    korea_ok(ctx) && !ctx.opts().real
+}
+
+/// The won moving-average replay (see `replay`): realized gains, won taxes, the dollar tax, the unrealized gain and the
+/// clip flag all follow from the result's own rows.
+fn inv40(ctx: &Ctx, rep: &mut Reporter) {
+    let rp = replay(ctx);
+    rep.items.extend(rp.rep.items);
+    rep.max_err = rep.max_err.max(rp.rep.max_err);
+}
+
+fn fifo_present(estimate: &Value) -> bool {
+    estimate["unrealizedGainKrw"].get("fifo").is_some()
+        && estimate["byYear"].as_array().is_some_and(|rows| {
+            rows.iter()
+                .all(|r| r.get("fifoRealizedGainKrw").is_some() && r.get("fifoTaxKrw").is_some())
+        })
+}
+
+fn inv41_applies(ctx: &Ctx) -> bool {
+    korea_ok(ctx) && plain(ctx.res())["taxEstimate"]["basisClipped"] == false
+}
+
+/// FIFO reference columns: realized + unrealized is the same under both methods (it is `sales + end value - total
+/// cost`), and with one event, no contribution and no reinvested distribution every asset has a single lot, so the two
+/// methods give the same realized gain, tax and unrealized gain.
+fn inv41(ctx: &Ctx, rep: &mut Reporter) {
+    let v = plain(ctx.res());
+    let estimate = &v["taxEstimate"];
+    if !fifo_present(estimate) {
+        rep.that(
+            false,
+            "the FIFO reference columns are present",
+            "byYear[].fifoRealizedGainKrw/fifoTaxKrw and unrealizedGainKrw.fifo",
+        );
+        return;
+    }
+    let rows = estimate["byYear"].as_array().cloned().unwrap_or_default();
+    let realized: f64 = rows
+        .iter()
+        .filter_map(|r| r["realizedGainKrw"].as_f64())
+        .sum();
+    let fifo_realized: f64 = rows
+        .iter()
+        .filter_map(|r| r["fifoRealizedGainKrw"].as_f64())
+        .sum();
+    let unrealized = estimate["unrealizedGainKrw"]["movingAverage"]
+        .as_f64()
+        .unwrap_or(f64::NAN);
+    let fifo_unrealized = estimate["unrealizedGainKrw"]["fifo"]
+        .as_f64()
+        .unwrap_or(f64::NAN);
+    let scale = rows
+        .iter()
+        .filter_map(|r| r["realizedGainKrw"].as_f64().map(f64::abs))
+        .sum::<f64>()
+        + rows
+            .iter()
+            .filter_map(|r| r["fifoRealizedGainKrw"].as_f64().map(f64::abs))
+            .sum::<f64>()
+        + unrealized.abs()
+        + fifo_unrealized.abs();
+    rep.near_s(
+        "realized + unrealized is the same for both methods",
+        realized + unrealized,
+        fifo_realized + fifo_unrealized,
+        TOL,
+        scale,
+    );
+    let o = ctx.opts();
+    let one_lot = ctx.res().rebalances.len() == 1
+        && o.monthly_contribution_usd == 0.0
+        && (!o.reinvest_distributions || !distributions_in_range(ctx));
+    if one_lot {
+        for row in &rows {
+            let year = row["year"].as_i64().unwrap_or(0);
+            rep.near_s(
+                &format!("{year} single lot: fifo realized = moving average"),
+                row["fifoRealizedGainKrw"].as_f64().unwrap_or(f64::NAN),
+                row["realizedGainKrw"].as_f64().unwrap_or(f64::NAN),
+                TOL,
+                scale,
+            );
+            rep.near_s(
+                &format!("{year} single lot: fifo tax = moving average tax"),
+                row["fifoTaxKrw"].as_f64().unwrap_or(f64::NAN),
+                row["taxKrw"].as_f64().unwrap_or(f64::NAN),
+                TOL,
+                scale,
+            );
+        }
+        rep.near_s(
+            "single lot: fifo unrealized = moving average",
+            fifo_unrealized,
+            unrealized,
+            TOL,
+            scale,
+        );
+    }
+}
+
+fn inv42_applies(ctx: &Ctx) -> bool {
+    korea_ok(ctx)
+}
+
+/// Blanks the three places the withholding estimate shows up so the rest of two results can be compared exactly.
+fn blank_withholding(value: &mut Value) {
+    let Some(estimate) = value.get_mut("taxEstimate") else {
+        return;
+    };
+    estimate["withholdingPct"] = Value::Null;
+    if let Some(rows) = estimate.get_mut("byYear").and_then(Value::as_array_mut) {
+        for row in rows {
+            row["withholdingKrw"] = Value::Null;
+        }
+    }
+    estimate["total"]["withholdingKrw"] = Value::Null;
+}
+
+/// The withholding estimate is display only: `withholdingKrw = dividendKrw * pct / 100`, `dividendKrw` is the sum of
+/// the positive distributions in won (rebuilt by the replay), and changing the percentage changes nothing else, to the
+/// last bit.
+fn inv42(ctx: &Ctx, rep: &mut Reporter) {
+    let o = ctx.opts();
+    let v = plain(ctx.res());
+    let estimate = &v["taxEstimate"];
+    rep.near(
+        "taxEstimate.withholdingPct",
+        json_f64(&estimate["withholdingPct"], "withholdingPct"),
+        o.dividend_withholding_pct,
+        1e-12,
+    );
+    let rows = estimate["byYear"].as_array().cloned().unwrap_or_default();
+    let mut total = 0.0;
+    let mut total_scale = 0.0;
+    let rp = if o.real { None } else { Some(replay(ctx)) };
+    for row in &rows {
+        let year = row["year"].as_i64().unwrap_or(0);
+        let dividend = json_f64(&row["dividendKrw"], "dividendKrw");
+        let held_back = json_f64(&row["withholdingKrw"], "withholdingKrw");
+        rep.that(
+            dividend >= 0.0,
+            &format!("{year} dividendKrw is not negative"),
+            &dividend.to_string(),
+        );
+        rep.near_s(
+            &format!("{year} withholdingKrw = dividendKrw * pct / 100"),
+            held_back,
+            dividend * o.dividend_withholding_pct / 100.0,
+            1e-12,
+            dividend,
+        );
+        if let Some(rp) = &rp {
+            let want = rp.dividend_by_year.get(&year).copied().unwrap_or(0.0);
+            rep.near_s(
+                &format!("{year} dividendKrw vs the positive distributions"),
+                dividend,
+                want,
+                TOL,
+                want,
+            );
+        }
+        total += held_back;
+        total_scale += held_back.abs();
+    }
+    rep.near_s(
+        "total.withholdingKrw is the sum of the yearly rows",
+        json_f64(&estimate["total"]["withholdingKrw"], "total.withholdingKrw"),
+        total,
+        1e-12,
+        total_scale,
+    );
+    let other_pct = if o.dividend_withholding_pct == 0.0 {
+        27.5
+    } else {
+        0.0
+    };
+    let Some(other) = variant(
+        ctx,
+        rep,
+        "other withholding percentage",
+        |x| x.dividend_withholding_pct = other_pct,
+        &[],
+    ) else {
+        return;
+    };
+    let (mut a, mut b) = (v.clone(), plain(&other));
+    blank_withholding(&mut a);
+    blank_withholding(&mut b);
+    let mut diffs = Vec::new();
+    let mut seen = 0.0;
+    diff_values(
+        &a,
+        &b,
+        0.0,
+        "result",
+        &mut diffs,
+        &HashSet::new(),
+        &mut seen,
+    );
+    for line in diffs {
+        rep.that(
+            false,
+            &format!("withholding leaks into the path: {line}"),
+            "",
+        );
+    }
+}
+
+fn inv43_applies(ctx: &Ctx) -> bool {
+    korea_ok(ctx) && has_events(ctx)
+}
+
+/// The post-trade equation as it shows in each event: `postValue = preValue - cost - tax` with the signed tax, the
+/// dollar tax is the won tax over the day's rate (times the day's display factor; for `real` only the sign and the
+/// ledger are checked), and a refund makes the post-trade value larger than `preValue - cost`.
+fn inv43(ctx: &Ctx, rep: &mut Reporter) {
+    let v = plain(ctx.res());
+    let events = v["rebalances"].as_array().cloned().unwrap_or_default();
+    for (ev, json) in ctx.res().rebalances.iter().zip(&events) {
+        let at = format!("event {}", ev.date);
+        rep.near(
+            &format!("{at} postValue = preValue - cost - tax"),
+            ev.post_value,
+            ev.pre_value - ev.cost - ev.tax,
+            TOL,
+        );
+        let tax_krw = json_f64(&json["taxKrw"], &format!("{at} taxKrw"));
+        if !ctx.opts().real {
+            rep.near_s(
+                &format!("{at} tax = taxKrw / kappa"),
+                ev.tax,
+                tax_krw / kappa(ctx, ev.date_index),
+                TOL,
+                ev.pre_value,
+            );
+        }
+        rep.that(
+            ev.tax == 0.0 || tax_krw == 0.0 || (ev.tax < 0.0) == (tax_krw < 0.0),
+            &format!("{at} tax and taxKrw have the same sign"),
+            &format!("{} vs {tax_krw}", ev.tax),
+        );
+        if tax_krw < 0.0 {
+            rep.that(
+                ev.post_value > ev.pre_value - ev.cost,
+                &format!("{at} a refund raises the post-trade value above preValue - cost"),
+                &format!("{} vs {}", ev.post_value, ev.pre_value - ev.cost),
+            );
+        }
     }
 }
 
@@ -2317,6 +3649,66 @@ fn invariants() -> Vec<Invariant> {
             applies: inv31_applies,
             check: inv31,
         },
+        Invariant {
+            id: "INV-32",
+            applies: inv32_applies,
+            check: inv32,
+        },
+        Invariant {
+            id: "INV-33",
+            applies: inv33_applies,
+            check: inv33,
+        },
+        Invariant {
+            id: "INV-34",
+            applies: inv34_applies,
+            check: inv34,
+        },
+        Invariant {
+            id: "INV-35",
+            applies: inv35_applies,
+            check: inv35,
+        },
+        Invariant {
+            id: "INV-36",
+            applies: inv35_applies,
+            check: inv36,
+        },
+        Invariant {
+            id: "INV-37",
+            applies: inv37_applies,
+            check: inv37,
+        },
+        Invariant {
+            id: "INV-38",
+            applies: inv38_applies,
+            check: inv38,
+        },
+        Invariant {
+            id: "INV-39",
+            applies: inv39_applies,
+            check: inv39,
+        },
+        Invariant {
+            id: "INV-40",
+            applies: inv40_applies,
+            check: inv40,
+        },
+        Invariant {
+            id: "INV-41",
+            applies: inv41_applies,
+            check: inv41,
+        },
+        Invariant {
+            id: "INV-42",
+            applies: inv42_applies,
+            check: inv42,
+        },
+        Invariant {
+            id: "INV-43",
+            applies: inv43_applies,
+            check: inv43,
+        },
     ]
 }
 
@@ -2366,10 +3758,22 @@ fn suite() -> &'static Suite {
     SUITE.get_or_init(load_suite)
 }
 
+/// The 152 cases of M1/M2 (no family). `inv_01` ... `inv_34` and the coverage tests run on these.
 fn contexts() -> Vec<Ctx<'static>> {
     suite()
         .cases
         .iter()
+        .filter(|c| c.family.is_none())
+        .map(|c| build_ctx(c, suite()))
+        .collect()
+}
+
+/// The cases of one M3 family (`bounds`, `shortfall`, `korea`).
+fn family_contexts(family: &str) -> Vec<Ctx<'static>> {
+    suite()
+        .cases
+        .iter()
+        .filter(|c| c.family.as_deref() == Some(family))
         .map(|c| build_ctx(c, suite()))
         .collect()
 }
@@ -2462,13 +3866,185 @@ invariant_tests! {
     inv_29_average_cost_tax_replay => "INV-29",
     inv_30_fixed_schedule_complete => "INV-30",
     inv_31_band_and_composite_complete => "INV-31",
+    // INV-32 on the 152 cases of M1/M2 (passes as soon as the new fields parse).
+    inv_32_absent_fields_equal_explicit_defaults => "INV-32",
+}
+
+/* ------------------------------------------------------------------ M3 tests
+ *
+ * One test per rule family, so the integration branch shows which rule is missing: the bounds tests (M3-3a) can pass
+ * while `m3_shortfall_*` (M3-3b) and `m3_korea_*` (M3-3c) fail, and `m3_fifo_*` (M3-3d) waits for the FIFO columns.
+ * Every one of them first demands that the cases which expect a result got one; a refusal of a rule the engine does
+ * not build yet is reported with the engine's own reason instead of the case silently dropping out of an invariant.
+ */
+
+fn first_lines(lines: &[String], limit: usize) -> String {
+    let mut shown: Vec<&str> = lines.iter().take(limit).map(String::as_str).collect();
+    let extra = lines.len().saturating_sub(limit);
+    let tail = format!("... and {extra} more");
+    if extra > 0 {
+        shown.push(&tail);
+    }
+    shown.join("\n")
+}
+
+/// Runs the invariants `ids` over `contexts`; a violation, or a case that expects a result and got none, fails.
+fn check_on(what: &str, ids: &[&str], contexts: &[Ctx]) {
+    let refused: Vec<String> = contexts
+        .iter()
+        .filter(|c| c.case.expect_failure.is_none() && !c.ok())
+        .map(|c| {
+            let failure = c.outcome.failure();
+            format!(
+                "[{}] expected a result, got {}: {}",
+                c.case.id,
+                failure.map_or("?", |f| f.reason.as_str()),
+                failure.map_or("", |f| f.message.as_str())
+            )
+        })
+        .collect();
+    assert!(
+        refused.is_empty(),
+        "{what}: {} of {} cases did not run:\n{}",
+        refused.len(),
+        contexts.len(),
+        first_lines(&refused, 4)
+    );
+    let invs = invariants();
+    let mut violations = Vec::new();
+    for id in ids {
+        let inv = invs.iter().find(|i| i.id == *id).expect("known invariant");
+        let run = run_invariant(inv, contexts);
+        violations.extend(
+            run.found
+                .iter()
+                .map(|v| format!("{} [{}] {}", v.invariant, v.case_id, v.message)),
+        );
+    }
+    assert!(
+        violations.is_empty(),
+        "{what}: {} violation(s):\n{}",
+        violations.len(),
+        first_lines(&violations, 20)
+    );
+}
+
+fn ids_up_to(last: usize) -> Vec<&'static str> {
+    invariants()
+        .iter()
+        .map(|i| i.id)
+        .filter(|id| id[4..].parse::<usize>().expect("number") <= last)
+        .collect()
+}
+
+fn with_family(base_too: bool, family: &str) -> Vec<Ctx<'static>> {
+    let mut all = if base_too { contexts() } else { Vec::new() };
+    all.extend(family_contexts(family));
+    all
+}
+
+// INV-33 and INV-34 run on the 152 base cases and on the bounds family (M3-3a, passes now). The same invariants run
+// again on the shortfall and korea families inside their `m3_*_cases_satisfy_*` tests.
+#[test]
+fn inv_33_a_band_written_as_bounds_changes_nothing() {
+    check_on("INV-33", &["INV-33"], &with_family(true, "bounds"));
+}
+
+#[test]
+fn inv_34_bounds_on_a_fixed_schedule_only_warn() {
+    check_on("INV-34", &["INV-34"], &with_family(true, "bounds"));
+}
+
+#[test]
+fn m3_bounds_cases_satisfy_inv_01_to_34() {
+    check_on("bounds family", &ids_up_to(34), &family_contexts("bounds"));
+}
+
+#[test]
+fn m3_shortfall_inv_35_no_sale_and_exact_total() {
+    check_on("INV-35", &["INV-35"], &family_contexts("shortfall"));
+}
+
+#[test]
+fn m3_shortfall_inv_36_level_fill_oracle() {
+    check_on("INV-36", &["INV-36"], &family_contexts("shortfall"));
+}
+
+#[test]
+fn m3_shortfall_inv_37_equals_target_where_there_is_nothing_to_decide() {
+    check_on("INV-37", &["INV-37"], &contexts());
+}
+
+#[test]
+fn m3_shortfall_cases_satisfy_inv_01_to_36() {
+    let mut ids = ids_up_to(34);
+    ids.extend(["INV-35", "INV-36"]);
+    check_on("shortfall family", &ids, &family_contexts("shortfall"));
+}
+
+#[test]
+fn m3_korea_inv_38_yearly_tax() {
+    check_on("INV-38", &["INV-38"], &family_contexts("korea"));
+}
+
+#[test]
+fn m3_korea_inv_39_equals_simple_without_deduction_and_losses() {
+    check_on("INV-39", &["INV-39"], &family_contexts("korea"));
+}
+
+#[test]
+fn m3_korea_inv_40_won_basis_replay() {
+    check_on("INV-40", &["INV-40"], &family_contexts("korea"));
+}
+
+#[test]
+fn m3_korea_inv_42_withholding_estimate_stays_out_of_the_path() {
+    check_on("INV-42", &["INV-42"], &family_contexts("korea"));
+}
+
+#[test]
+fn m3_korea_inv_43_post_trade_equation_in_the_events() {
+    check_on("INV-43", &["INV-43"], &family_contexts("korea"));
+}
+
+#[test]
+fn m3_korea_cases_satisfy_inv_01_to_43_except_the_fifo_columns() {
+    let mut ids = ids_up_to(34);
+    ids.extend(["INV-38", "INV-39", "INV-40", "INV-42", "INV-43"]);
+    check_on("korea family", &ids, &family_contexts("korea"));
+}
+
+#[test]
+fn m3_fifo_inv_41_conservation_and_single_lot() {
+    check_on("INV-41", &["INV-41"], &family_contexts("korea"));
 }
 
 #[test]
 fn cases_json_is_well_formed() {
     let suite = suite();
-    assert_eq!(suite.datasets.len(), 8, "eight datasets");
-    assert_eq!(suite.cases.len(), 152, "152 cases");
+    assert_eq!(suite.datasets.len(), 9, "eight M1 datasets and D09 (M3)");
+    let base = suite.cases.iter().filter(|c| c.family.is_none()).count();
+    assert_eq!(base, 152, "152 cases of M1/M2");
+    let count = |family: &str| {
+        suite
+            .cases
+            .iter()
+            .filter(|c| c.family.as_deref() == Some(family))
+            .count()
+    };
+    assert_eq!(
+        (count("bounds"), count("shortfall"), count("korea")),
+        (18, 14, 24),
+        "the M3 cases by family"
+    );
+    assert_eq!(suite.cases.len(), 152 + 18 + 14 + 24);
+    for c in suite.cases.iter().filter(|c| c.family.is_some()) {
+        assert!(
+            c.options_raw.is_object() && c.portfolio_raw.is_object(),
+            "{}",
+            c.id
+        );
+    }
     let ids: BTreeSet<&str> = suite.cases.iter().map(|c| c.id.as_str()).collect();
     assert_eq!(ids.len(), suite.cases.len(), "case ids are unique");
     for c in &suite.cases {
@@ -2479,7 +4055,7 @@ fn cases_json_is_well_formed() {
         );
     }
     let invariant_ids: BTreeSet<&str> = invariants().iter().map(|i| i.id).collect();
-    assert_eq!(invariant_ids.len(), 31, "31 invariants");
+    assert_eq!(invariant_ids.len(), 43, "43 invariants");
     let mut seen = BTreeSet::new();
     for x in &suite.expected_failures {
         assert!(
@@ -2705,7 +4281,12 @@ fn coverage_the_cases_exercise_what_the_invariants_guard() {
 #[test]
 fn summary_prints_applicability_and_finds_only_expected_violations() {
     let contexts = contexts();
-    let invs = invariants();
+    // INV-35 and later need the M3 rules and run on the M3 families (`m3_*` tests); this summary covers the invariants
+    // of the base suite plus INV-32 ... INV-34, which hold on the 152 base cases.
+    let invs: Vec<Invariant> = invariants()
+        .into_iter()
+        .filter(|i| i.id[4..].parse::<usize>().expect("number") <= 34)
+        .collect();
     let mut unexpected_total = 0;
     let mut matched: BTreeSet<(String, String, String)> = BTreeSet::new();
     let mut lines = Vec::new();
@@ -2738,4 +4319,285 @@ fn summary_prints_applicability_and_finds_only_expected_violations() {
         suite().expected_failures.len(),
         "every expected failure was found"
     );
+}
+
+// Self-tests of the M3 helpers against engine behaviour that exists today (they pass before M3-3b and M3-3c land, so
+// a failure of an `m3_*` invariant test cannot be blamed on the helpers).
+
+#[test]
+fn m3_helpers_basis_replay_reproduces_the_simple_tax_on_fx_applied_cases() {
+    // On `fxApplied` runs the won basis is the dollar basis times the start rate, so with no loss anywhere in the run
+    // the `simple` event tax is `rate * realized / kappa`.
+    let mut cases = 0;
+    let mut events = 0;
+    let mut worst: f64 = 0.0;
+    for c in contexts() {
+        let o = c.opts();
+        if !c.ok() || o.real || o.fx_mode != "fxApplied" || c.tax == 0.0 || !has_events(&c) {
+            continue;
+        }
+        let bp = basis_replay(&c);
+        if bp.min_relative_gain < -1e-12 {
+            continue;
+        }
+        cases += 1;
+        let r = c.res();
+        for e in &bp.events {
+            let ev = &r.rebalances[e.index];
+            let want = c.tax * e.realized / e.kappa;
+            worst = worst.max((ev.tax - want).abs() / ev.pre_value.max(1.0));
+            events += 1;
+        }
+    }
+    println!("basis replay: {cases} cases, {events} events, worst {worst:e}");
+    assert!(cases >= 3 && events >= 15, "{cases} cases, {events} events");
+    assert!(worst < 1e-9);
+}
+
+#[test]
+fn m3_helpers_rebuilt_holdings_reproduce_the_target_contribution() {
+    // INV-35/36 read a contribution as `weights[d] * value[d] - h_a` with `h_a` rebuilt from the previous row. On the
+    // base cases (target policy) that difference must be `target * C / (1 + c)`.
+    let mut rows = 0;
+    let mut worst: f64 = 0.0;
+    for c in contexts() {
+        if !c.ok() || c.opts().real || c.opts().contribution_policy != "target" {
+            continue;
+        }
+        let r = c.res();
+        for d in event_free_flow_rows(&c) {
+            if r.value[d - 1] <= 0.0 {
+                continue;
+            }
+            let (_, h) = holdings_after_market(&c, d);
+            let n = flow_display(&c, d) / (1.0 + c.rate);
+            let want = contribution_buys(&c, d);
+            for a in 0..c.k {
+                let delta = r.weights[d * c.k + a] * r.value[d] - h[a];
+                let err = (delta - want[a]).abs() / r.value[d].max(1.0);
+                worst = worst.max(err);
+                assert!(
+                    err < 1e-9,
+                    "{} row {d} asset {a}: {delta} vs {} (n {n})",
+                    c.case.id,
+                    want[a]
+                );
+            }
+            rows += 1;
+        }
+    }
+    println!("rebuilt holdings: {rows} flow rows, worst {worst:e}");
+    assert!(rows > 100);
+}
+
+/* ------------------------------------------------------------------ M3 coverage
+ *
+ * Like `coverage_*` above, these keep the M3 cases honest: the invariants must apply to enough of them, and the cases
+ * must contain what the invariants guard (bounds that change the events, shortfall rows with a partial fill, refunds,
+ * a clipped basis, ...). The lower bounds are below what the cases give today.
+ */
+
+fn applies_count(id: &str, contexts: &[Ctx]) -> usize {
+    let invs = invariants();
+    let inv = invs.iter().find(|i| i.id == id).expect("invariant");
+    contexts.iter().filter(|c| (inv.applies)(c)).count()
+}
+
+fn assert_ran(what: &str, contexts: &[Ctx]) {
+    let refused: Vec<String> = contexts
+        .iter()
+        .filter(|c| c.case.expect_failure.is_none() && !c.ok())
+        .map(|c| {
+            let failure = c.outcome.failure();
+            format!(
+                "[{}] {}: {}",
+                c.case.id,
+                failure.map_or("?", |f| f.reason.as_str()),
+                failure.map_or("", |f| f.message.as_str())
+            )
+        })
+        .collect();
+    assert!(
+        refused.is_empty(),
+        "{what}: {} cases did not run:\n{}",
+        refused.len(),
+        first_lines(&refused, 4)
+    );
+}
+
+#[test]
+fn m3_bounds_coverage_the_cases_make_the_bounds_matter() {
+    let contexts = family_contexts("bounds");
+    assert_ran("bounds family", &contexts);
+    let changed = contexts
+        .iter()
+        .filter(|c| c.ok() && is_band_or_composite(&c.rule))
+        .filter(|c| {
+            let plain_run = run_with(c.prepared, &portfolio_with_bounds(c, None), c.opts());
+            let dates = |o: &BacktestOutcome| -> Option<Vec<String>> {
+                o.ok()
+                    .map(|r| r.rebalances.iter().map(|e| e.date.clone()).collect())
+            };
+            dates(&plain_run) != dates(&c.outcome)
+        })
+        .count();
+    let unused = contexts
+        .iter()
+        .filter(|c| c.ok() && warning_codes(c.res()).contains(&String::from("bounds_unused")))
+        .count();
+    let invalid = contexts
+        .iter()
+        .filter(|c| c.case.expect_failure.as_deref() == Some("invalid_bounds"))
+        .count();
+    let by_policy = |policy: &str| {
+        contexts
+            .iter()
+            .filter(|c| rule_policy_and_band(&c.rule).is_some_and(|(p, _)| p == policy) && c.ok())
+            .count()
+    };
+    println!(
+        "bounds coverage: changedEvents {changed}, boundsUnused {unused}, invalid {invalid}, full {}, partial {}, INV-33 {}, INV-34 {}",
+        by_policy("full"),
+        by_policy("partial"),
+        applies_count("INV-33", &contexts),
+        applies_count("INV-34", &contexts)
+    );
+    assert!(
+        changed >= 8,
+        "cases whose events the bounds change: {changed}"
+    );
+    assert!(unused >= 3, "bounds_unused cases: {unused}");
+    assert!(invalid >= 4, "invalid_bounds cases: {invalid}");
+    assert!(by_policy("full") >= 3 && by_policy("partial") >= 3);
+    assert!(applies_count("INV-33", &contexts) >= 8);
+    assert!(applies_count("INV-34", &contexts) >= 3);
+}
+
+#[test]
+fn m3_shortfall_coverage_the_cases_fill_partly_and_fully() {
+    let contexts = family_contexts("shortfall");
+    assert_ran("shortfall family", &contexts);
+    let (mut rows, mut partial, mut full, mut with_event) = (0, 0, 0, 0);
+    for c in contexts.iter().filter(|c| c.ok() && is_shortfall(c)) {
+        let r = c.res();
+        for d in event_free_flow_rows(c) {
+            if c.opts().real {
+                continue;
+            }
+            rows += 1;
+            let (_, h) = holdings_after_market(c, d);
+            let bought = (0..c.k)
+                .filter(|&a| {
+                    r.weights[d * c.k + a] * r.value[d] - h[a] > 1e-9 * r.value[d].max(1.0)
+                })
+                .count();
+            if bought == c.k {
+                full += 1;
+            } else {
+                partial += 1;
+            }
+        }
+        let events: HashSet<usize> = r.rebalances.iter().map(|e| c.row_of[&e.date]).collect();
+        with_event += (1..c.n)
+            .filter(|&d| is_flow_row(c, d) && events.contains(&d))
+            .count();
+    }
+    let reinvest_off_cash = contexts
+        .iter()
+        .filter(|c| {
+            c.outcome
+                .ok()
+                .is_some_and(|r| r.cash_weight.iter().any(|w| *w != 0.0))
+        })
+        .count();
+    let zero_initial = contexts
+        .iter()
+        .filter(|c| c.ok() && c.opts().initial_usd == 0.0)
+        .count();
+    println!(
+        "shortfall coverage: eventFreeFlowRows {rows} (partial fill {partial}, every asset bought {full}), flowRowsWithEvent {with_event}, cashCases {reinvest_off_cash}, zeroInitial {zero_initial}, INV-35 {}",
+        applies_count("INV-35", &contexts)
+    );
+    assert!(rows >= 150, "event-free flow rows: {rows}");
+    assert!(
+        partial >= 30,
+        "rows where some asset is not bought: {partial}"
+    );
+    assert!(full >= 3, "rows where every asset is bought: {full}");
+    assert!(
+        with_event >= 5,
+        "flow rows that also have an event: {with_event}"
+    );
+    assert!(
+        reinvest_off_cash >= 2,
+        "cases with reinvest-off cash: {reinvest_off_cash}"
+    );
+    assert!(zero_initial >= 1);
+    assert!(applies_count("INV-35", &contexts) >= 10);
+}
+
+#[test]
+fn m3_korea_coverage_the_cases_reach_refunds_clips_and_year_boundaries() {
+    let contexts = family_contexts("korea");
+    assert_ran("korea family", &contexts);
+    let ran: Vec<&Ctx> = contexts.iter().filter(|c| c.ok()).collect();
+    let estimates: Vec<Value> = ran.iter().map(|c| plain(c.res())).collect();
+    let count = |f: &dyn Fn(&Ctx, &Value) -> bool| {
+        ran.iter().zip(&estimates).filter(|(c, v)| f(c, v)).count()
+    };
+    let taxed = count(&|c, _| c.res().rebalances.iter().any(|e| e.tax > 0.0));
+    let refunds = count(&|_, v| {
+        v["rebalances"].as_array().is_some_and(|evs| {
+            evs.iter()
+                .any(|e| e["taxKrw"].as_f64().is_some_and(|t| t < 0.0))
+        })
+    });
+    let multi_year = count(&|_, v| {
+        v["taxEstimate"]["byYear"]
+            .as_array()
+            .is_some_and(|r| r.len() >= 2)
+    });
+    let clipped = count(&|_, v| v["taxEstimate"]["basisClipped"] == true);
+    let fx_applied = count(&|c, _| c.opts().fx_mode == "fxApplied");
+    let real = count(&|c, _| c.opts().real);
+    let reinvest_off = count(&|c, _| !c.opts().reinvest_distributions);
+    let dividends = count(&|_, v| {
+        v["taxEstimate"]["byYear"].as_array().is_some_and(|r| {
+            r.iter()
+                .any(|y| y["dividendKrw"].as_f64().is_some_and(|d| d > 0.0))
+        })
+    });
+    let huge_deduction = count(&|c, v| {
+        c.opts().tax_deduction_krw >= 1e11
+            && c.res().rebalances.len() > 3
+            && v["taxEstimate"]["total"]["taxKrw"] == 0.0
+    });
+    let one_lot =
+        count(&|c, _| c.res().rebalances.len() == 1 && c.opts().monthly_contribution_usd == 0.0);
+    let shortfall_korea = count(&|c, _| is_shortfall(c));
+    println!(
+        "korea coverage: ran {}, taxed {taxed}, refunds {refunds}, multiYear {multi_year}, clipped {clipped}, fxApplied {fx_applied}, real {real}, reinvestOff {reinvest_off}, dividends {dividends}, hugeDeduction {huge_deduction}, oneLot {one_lot}, shortfall {shortfall_korea}, INV-39 {}, INV-40 {}, INV-43 {}",
+        ran.len(),
+        applies_count("INV-39", &contexts),
+        applies_count("INV-40", &contexts),
+        applies_count("INV-43", &contexts)
+    );
+    assert!(ran.len() >= 20);
+    assert!(taxed >= 12, "cases with a positive tax: {taxed}");
+    assert!(refunds >= 2, "cases with a refund: {refunds}");
+    assert!(
+        multi_year >= 15,
+        "cases over two or more years: {multi_year}"
+    );
+    assert!(clipped >= 1, "cases whose basis was clipped: {clipped}");
+    assert!(fx_applied >= 4 && real >= 1 && reinvest_off >= 3 && dividends >= 3);
+    assert!(
+        huge_deduction >= 1,
+        "cases where a huge deduction zeroes every tax"
+    );
+    assert!(one_lot >= 1, "single-event cases without contributions");
+    assert!(shortfall_korea >= 2);
+    assert!(applies_count("INV-39", &contexts) >= 3);
+    assert!(applies_count("INV-40", &contexts) >= 15);
+    assert!(applies_count("INV-43", &contexts) >= 15);
 }

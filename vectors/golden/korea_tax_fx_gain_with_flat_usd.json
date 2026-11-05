@@ -1,0 +1,108 @@
+{
+  "id": "korea_tax_fx_gain_with_flat_usd",
+  "description": "fxMode none이어도 korea는 원화로 과세한다. 달러 가격이 그대로인 자산 A를 환율이 1000 → 1100으로 오른 날 팔면 달러 차익은 0이지만 원화 차익이 과세된다. 공제 0.",
+  "tags": ["m3-korea", "tax", "fx", "rebalance-calendar"],
+  "derivation": [
+    "fxMode none: 엔진 단위는 달러이고 취득·양도 각각 그 거래일 환율(κ = fx[i])로 원화 환산해 실현손익을 잰다. 환율 01-30 1000, 01-31 1100. 공제 0, 세율 22%, 비용 0, 월간 달력, A 50 / B 50, 초기금 10,000.",
+    "01-30 시작일 매수: A 5,000(원가 5,000,000원), B 5,000(5,000,000원).",
+    "01-31(월말): A 달러 가격 0%, B −50% → A 5,000, B 2,500, V = 7,500. A를 S = 5,000 − 0.5V′ 판다. 달러 기준 A의 이익은 0이다. 그러나 원화로는 단위당 이익 = κ − B_A/h_A = 1100 − 5,000,000/5,000 = 100원.",
+    "Δ = 100·S, 세금(달러) = 0.22·Δ/1100 = 0.02·S. V′ = 7,500 − 0.02·(5,000 − 0.5V′) = 7,400 + 0.01V′ → V′ = 7,400/0.99 = ≈7474.747475. S = ≈1262.626263, 실현 Δ = ≈126262.6263원, taxKrw = ≈27777.77778원, 세금 = ≈25.25252525달러. (달러 차익으로 과세하면 세금 0이다.)",
+    "체결 A −≈1262.626263, B +≈1237.373737. 02-01 수익률 0, 환율 변화 없음. tradeCount = 1.",
+    "돈 항등식: 손익 A 0, B −2,500. finalValue = 10,000 − 0 − ≈25.25252525 − 2,500 = ≈7474.747475 = V′. 종료 미실현(이동평균): A 보유 ≈3737.373737·1100 − 원가 5,000,000·≈0.7474747475 + B 보유 ≈3737.373737·1100 − (5,000,000 + 매수 ≈1237.373737·1100) = ≈−1876262.626원."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-30", "2023-01-31", "2023-02-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-30", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-30"
+      },
+      "B": {
+        "returns": [null, -0.5, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-30", "end": "2023-02-01", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-01-30"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1100, 1100], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {
+    "id": "p",
+    "name": "p",
+    "weights": {"A": 50, "B": 50}
+  },
+  "options": {
+    "start": "2023-01-30",
+    "end": "2023-02-01",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "calendar", "period": "monthly"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false,
+    "taxMode": "korea",
+    "taxDeductionKrw": 0
+  },
+  "expected": {
+    "status": "ok",
+    "warnings": [
+      {"code": "tax_is_estimate"}
+    ],
+    "tradeCount": 1,
+    "totalCost": 0.0,
+    "totalTax": 25.252525252525253,
+    "invested": 10000.0,
+    "finalValue": 7474.747474747474,
+    "contributionUsd": {"A": 0.0, "B": -2500.0},
+    "contributionCash": 0.0,
+    "value": [10000.0, 7474.747474747474, 7474.747474747474],
+    "weights": [0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+    "rebalances": [
+      {
+        "date": "2023-01-31",
+        "dateIndex": 1,
+        "preWeights": [0.6666666666666666, 0.3333333333333333],
+        "postWeights": [0.5, 0.5],
+        "trades": [-1262.6262626262626, 1237.3737373737374],
+        "turnover": 2500.0,
+        "cost": 0.0,
+        "tax": 25.252525252525253,
+        "preValue": 7500.0,
+        "postValue": 7474.747474747474,
+        "trigger": "calendar",
+        "decisionDate": null,
+        "realizedGainKrw": 126262.62626262626,
+        "taxKrw": 27777.777777777777
+      }
+    ],
+    "taxEstimate": {
+      "estimate": true,
+      "ratePct": 22.0,
+      "deductionKrw": 0.0,
+      "withholdingPct": 15.0,
+      "byYear": [
+        {
+          "year": 2023,
+          "realizedGainKrw": 126262.62626262626,
+          "taxableKrw": 126262.62626262626,
+          "taxKrw": 27777.777777777777,
+          "dividendKrw": 0.0,
+          "withholdingKrw": 0.0
+        }
+      ],
+      "total": {"taxKrw": 27777.777777777777, "withholdingKrw": 0.0},
+      "unrealizedGainKrw": {"movingAverage": -1876262.6262626264},
+      "basisClipped": false
+    }
+  }
+}

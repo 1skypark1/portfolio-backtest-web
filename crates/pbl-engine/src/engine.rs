@@ -13,11 +13,15 @@ use crate::metrics::{
     MetricsInput, compute_correlation, compute_drawdown, compute_metrics, compute_period_returns,
     compute_reliability, compute_rolling,
 };
-use crate::simulate::{Rule, SimInput, SimParams, Simulation, first_funded_row, simulate};
+use crate::simulate::{
+    AssetBounds, Rule, SimInput, SimParams, Simulation, first_funded_row, simulate,
+};
+use crate::tax_estimate::{FifoReference, fifo_reference};
+use crate::tax_korea::{KoreaOutcome, KoreaParams};
 use crate::types::{
     BacktestFailure, BacktestOptions, BacktestOutcome, BacktestResult, BacktestWarning,
     CompareResult, FailureReason, NullGap, OkStatus, OrderedMap, PERIODS, Portfolio, RebalanceRule,
-    Rolling, WarningCode,
+    Rolling, TaxEstimate, TaxTotal, TaxYear, UnrealizedGain, WarningCode,
 };
 
 const WEIGHT_SUM_TOLERANCE: f64 = 1e-9;
@@ -53,7 +57,7 @@ fn parse_rule(rule: &RebalanceRule) -> Result<Rule, String> {
                 })
             } else {
                 Err(format!(
-                    "지정 주기는 1 이상의 정수 개월이어야 합니다: {months}"
+                    "지정 주기는 1 이상 10억 미만의 정수 개월이어야 합니다: {months}"
                 ))
             }
         }
@@ -125,7 +129,89 @@ fn options_error(options: &BacktestOptions) -> Option<String> {
     if options.fx_mode != "none" && options.fx_mode != "fxApplied" {
         return Some(format!("알 수 없는 환율 모드: {}", options.fx_mode));
     }
+    // Shape of the M3 options is checked whatever `taxMode` is, so the refusal never depends on another option.
+    if options.contribution_policy != "target" && options.contribution_policy != "shortfall" {
+        return Some(format!(
+            "알 수 없는 납입 정책: {}",
+            options.contribution_policy
+        ));
+    }
+    if options.tax_mode != "simple" && options.tax_mode != "korea" {
+        return Some(format!("알 수 없는 세금 모드: {}", options.tax_mode));
+    }
+    if !non_negative_finite(options.tax_deduction_krw) {
+        return Some(String::from("연간 공제액은 0 이상의 숫자여야 합니다."));
+    }
+    if !(options.dividend_withholding_pct.is_finite()
+        && (0.0..100.0).contains(&options.dividend_withholding_pct))
+    {
+        return Some(String::from(
+            "분배금 원천징수율은 0 이상 100 미만의 숫자여야 합니다.",
+        ));
+    }
     None
+}
+
+const BOUNDS_TOLERANCE: f64 = 1e-9;
+
+/// Validates `Portfolio::bounds` against the held assets and their target percentages (CONTRACT section 4,
+/// interpretation 12.3). Returns the bounds aligned with `asset_ids`; an absent or empty `bounds` is all `None`.
+fn parse_bounds(
+    bounds: &Option<serde_json::Value>,
+    asset_ids: &[String],
+    target_pct: &[f64],
+) -> Result<Vec<AssetBounds>, String> {
+    let mut out = vec![AssetBounds::default(); asset_ids.len()];
+    let Some(value) = bounds else {
+        return Ok(out);
+    };
+    let Some(object) = value.as_object() else {
+        return Err(String::from("상하한은 자산별 객체여야 합니다."));
+    };
+    for (id, entry) in object {
+        let Some(at) = asset_ids.iter().position(|a| a == id) else {
+            return Err(format!(
+                "상하한의 키는 비중이 0보다 큰 보유 자산이어야 합니다: {id}"
+            ));
+        };
+        let Some(fields) = entry.as_object() else {
+            return Err(format!("{id} 상하한은 객체여야 합니다."));
+        };
+        if let Some(unknown) = fields.keys().find(|k| *k != "minPct" && *k != "maxPct") {
+            return Err(format!("{id} 상하한에 알 수 없는 키가 있습니다: {unknown}"));
+        }
+        let read = |key: &str| -> Result<Option<f64>, String> {
+            match fields.get(key) {
+                None => Ok(None),
+                Some(v) => match v.as_f64() {
+                    Some(x) if x.is_finite() => Ok(Some(x)),
+                    _ => Err(format!("{id}의 {key}가 올바른 숫자가 아닙니다.")),
+                },
+            }
+        };
+        let min = read("minPct")?;
+        let max = read("maxPct")?;
+        let target = target_pct[at];
+        if let Some(min) = min
+            && !(min >= 0.0 && min <= target + BOUNDS_TOLERANCE)
+        {
+            return Err(format!(
+                "{id}의 minPct({min})는 0 이상이고 목표 비중({target}) 이하여야 합니다."
+            ));
+        }
+        if let Some(max) = max
+            && !(max <= 100.0 && max >= target - BOUNDS_TOLERANCE)
+        {
+            return Err(format!(
+                "{id}의 maxPct({max})는 100 이하이고 목표 비중({target}) 이상이어야 합니다."
+            ));
+        }
+        out[at] = AssetBounds {
+            min_pct: min,
+            max_pct: max,
+        };
+    }
+    Ok(out)
 }
 
 /// A portfolio resolved against the dataset: held assets in weight-key order, decimal targets, the rule in force.
@@ -137,6 +223,8 @@ struct Held<'a> {
     asset_ids: Vec<String>,
     assets: Vec<&'a PreparedAsset>,
     target: Vec<f64>,
+    /// Per-asset limits aligned with `asset_ids` (all `None` without `bounds`).
+    bounds: Vec<AssetBounds>,
 }
 
 fn resolve_portfolio<'a>(
@@ -194,6 +282,9 @@ fn resolve_portfolio<'a>(
         .unwrap_or_else(|| options.rebalance.clone());
     let parsed_rule = parse_rule(&rule)
         .map_err(|message| failure(&portfolio.id, FailureReason::InvalidRule, message))?;
+    let target_pct: Vec<f64> = percents.iter().map(|w| w / sum * 100.0).collect();
+    let bounds = parse_bounds(&portfolio.bounds, &asset_ids, &target_pct)
+        .map_err(|message| failure(&portfolio.id, FailureReason::InvalidBounds, message))?;
     Ok(Held {
         id: &portfolio.id,
         name: &portfolio.name,
@@ -202,6 +293,7 @@ fn resolve_portfolio<'a>(
         asset_ids,
         assets,
         target: percents.iter().map(|w| w / sum).collect(),
+        bounds,
     })
 }
 
@@ -348,6 +440,7 @@ fn find_null_gaps(
     prepared: &PreparedDataset,
     held: &Held,
     fx_applied: bool,
+    korea: bool,
     s: usize,
     e: usize,
 ) -> Vec<NullGap> {
@@ -373,7 +466,8 @@ fn find_null_gaps(
         "riskFree",
         &mut gaps,
     );
-    if fx_applied {
+    // `korea` converts every purchase and sale to won on its own day, so it needs the rate whatever `fxMode` is.
+    if fx_applied || korea {
         collect_gaps(dates, prepared.fx(), s, e, "fx", "usdkrw", &mut gaps);
     }
     gaps
@@ -460,6 +554,48 @@ fn build_deflator(
     Ok((deflator, warnings))
 }
 
+/// The `korea` estimate of a finished loop (interpretations 15 and 16).
+fn build_tax_estimate(
+    outcome: &KoreaOutcome,
+    options: &BacktestOptions,
+    fifo: &FifoReference,
+) -> TaxEstimate {
+    let pct = options.dividend_withholding_pct / 100.0;
+    let by_year: Vec<TaxYear> = outcome
+        .years
+        .iter()
+        .enumerate()
+        .map(|(at, row)| TaxYear {
+            year: outcome.start_year + at as i32,
+            realized_gain_krw: row.realized_krw,
+            taxable_krw: (row.realized_krw - options.tax_deduction_krw).max(0.0),
+            tax_krw: row.tax_krw,
+            fifo_realized_gain_krw: Some(fifo.realized_krw[at]),
+            fifo_tax_krw: Some(fifo.tax_krw[at]),
+            dividend_krw: row.dividend_krw,
+            withholding_krw: row.dividend_krw * pct,
+        })
+        .collect();
+    let total = TaxTotal {
+        tax_krw: by_year.iter().map(|y| y.tax_krw).sum(),
+        fifo_tax_krw: Some(fifo.tax_krw.iter().sum()),
+        withholding_krw: by_year.iter().map(|y| y.withholding_krw).sum(),
+    };
+    TaxEstimate {
+        estimate: true,
+        rate_pct: options.tax_rate_pct,
+        deduction_krw: options.tax_deduction_krw,
+        withholding_pct: options.dividend_withholding_pct,
+        by_year,
+        total,
+        unrealized_gain_krw: UnrealizedGain {
+            moving_average: outcome.unrealized_moving_average_krw,
+            fifo: Some(fifo.unrealized_krw),
+        },
+        basis_clipped: outcome.basis_clipped || fifo.clipped,
+    }
+}
+
 fn first_non_finite(fields: &[(&str, &[f64])], optional: &[(&str, Option<f64>)]) -> Option<String> {
     for (name, values) in fields {
         if values.iter().any(|v| !v.is_finite()) {
@@ -487,7 +623,14 @@ fn run_resolved(
         BacktestOutcome::Failure(failure(held.id, reason, message))
     };
 
-    let gaps = find_null_gaps(prepared, held, fx_applied, s, e);
+    let gaps = find_null_gaps(
+        prepared,
+        held,
+        fx_applied,
+        options.tax_mode == "korea",
+        s,
+        e,
+    );
     if !gaps.is_empty() {
         let mut refused = failure(held.id, FailureReason::NullGap, gap_message(&gaps));
         refused.gaps = gaps;
@@ -506,6 +649,20 @@ fn run_resolved(
     }
 
     let mut warnings = range.warnings.clone();
+    // Limits only change the band decision; any other rule ignores them and says so (interpretation 12.2).
+    if held
+        .bounds
+        .iter()
+        .any(|b| b.min_pct.is_some() || b.max_pct.is_some())
+        && !matches!(held.parsed_rule, Rule::Band { .. } | Rule::Composite { .. })
+    {
+        warnings.push(warning(
+            WarningCode::BoundsUnused,
+            String::from(
+                "종목별 상하한은 밴드·복합 규칙에서만 쓰입니다. 이 규칙에서는 적용하지 않았습니다.",
+            ),
+        ));
+    }
     let mut deflator: Option<Vec<f64>> = None;
     if options.real {
         match build_deflator(prepared, s, e, held.id) {
@@ -524,11 +681,18 @@ fn run_resolved(
         tax_rate: options.tax_rate_pct / 100.0,
         reinvest: options.reinvest_distributions,
         fx_applied,
+        shortfall: options.contribution_policy == "shortfall",
+        korea: (options.tax_mode == "korea").then_some(KoreaParams {
+            rate: options.tax_rate_pct / 100.0,
+            deduction_krw: options.tax_deduction_krw,
+            withholding_pct: options.dividend_withholding_pct,
+        }),
     };
     let sim: Simulation = simulate(&SimInput {
         prepared,
         assets: &held.assets,
         target: &held.target,
+        bounds: &held.bounds,
         start: s,
         end: e,
         params,
@@ -628,6 +792,57 @@ fn run_resolved(
             .chain(ev.trades.iter().copied())
         })
         .collect();
+    let tax_estimate = sim.korea.as_ref().map(|outcome| {
+        let fifo = fifo_reference(
+            outcome,
+            &dates[s..=e],
+            held.assets.len(),
+            options.reinvest_distributions,
+            options.tax_deduction_krw,
+            options.tax_rate_pct / 100.0,
+            outcome.ledger.last().map_or(0.0, |record| record.kappa),
+        );
+        build_tax_estimate(outcome, options, &fifo)
+    });
+    if tax_estimate.is_some() {
+        warnings.push(warning(
+            WarningCode::TaxIsEstimate,
+            String::from(
+                "한국 세제 계산은 추정입니다. 이동평균 원가와 거래일 환율 기준이며 세무 자문이 아닙니다.",
+            ),
+        ));
+    }
+    let estimate_numbers: Vec<f64> = tax_estimate
+        .iter()
+        .flat_map(|t| {
+            t.by_year
+                .iter()
+                .flat_map(|y| {
+                    [
+                        y.realized_gain_krw,
+                        y.taxable_krw,
+                        y.tax_krw,
+                        y.dividend_krw,
+                        y.withholding_krw,
+                    ]
+                    .into_iter()
+                    .chain(y.fifo_realized_gain_krw)
+                    .chain(y.fifo_tax_krw)
+                })
+                .chain([
+                    t.total.tax_krw,
+                    t.total.withholding_krw,
+                    t.unrealized_gain_krw.moving_average,
+                ])
+                .chain(t.unrealized_gain_krw.fifo)
+                .chain(t.total.fifo_tax_krw)
+        })
+        .chain(
+            sim.events
+                .iter()
+                .flat_map(|ev| ev.realized_gain_krw.into_iter().chain(ev.tax_krw)),
+        )
+        .collect();
     let scalars = [
         final_value,
         sim.invested,
@@ -658,6 +873,7 @@ fn run_resolved(
             ("cashWeight", &sim.cash_weight),
             ("drawdown", &drawdown.drawdown),
             ("rebalances", &event_numbers),
+            ("taxEstimate", &estimate_numbers),
         ],
         &[
             ("volatility", metrics.volatility),
@@ -734,6 +950,7 @@ fn run_resolved(
         correlation,
         reliability,
         warnings,
+        tax_estimate,
     }))
 }
 
@@ -979,6 +1196,90 @@ mod tests {
     }
 
     #[test]
+    fn m3_options_are_checked_and_explicit_defaults_equal_absent() {
+        let prepared = two_assets();
+        let p = portfolio(json!({ "A": 100 }));
+        for (name, patch) in [
+            ("policy text", json!({ "contributionPolicy": "bogus" })),
+            ("policy null", json!({ "contributionPolicy": null })),
+            ("tax mode text", json!({ "taxMode": "bogus" })),
+            ("tax mode null", json!({ "taxMode": null })),
+            ("deduction negative", json!({ "taxDeductionKrw": -1 })),
+            ("deduction null", json!({ "taxDeductionKrw": null })),
+            ("withholding 100", json!({ "dividendWithholdingPct": 100 })),
+            (
+                "withholding negative",
+                json!({ "dividendWithholdingPct": -1 }),
+            ),
+            (
+                "withholding null",
+                json!({ "dividendWithholdingPct": null }),
+            ),
+        ] {
+            assert_eq!(
+                reason(&run_backtest(&prepared, &p, &options(patch))),
+                "invalid_options",
+                "{name}"
+            );
+        }
+        // The explicit defaults are the absent fields.
+        let plain = run_backtest(&prepared, &p, &options(json!({})));
+        let explicit = run_backtest(
+            &prepared,
+            &p,
+            &options(json!({
+                "contributionPolicy": "target", "taxMode": "simple",
+                "taxDeductionKrw": 2_500_000, "dividendWithholdingPct": 15
+            })),
+        );
+        assert!(plain.is_ok());
+        assert_eq!(plain, explicit);
+    }
+
+    #[test]
+    fn bounds_are_checked_after_the_rule() {
+        let prepared = two_assets();
+        let o = options(json!({}));
+        let with = |bounds: Value| {
+            let mut p = portfolio(json!({ "A": 60, "B": 40 }));
+            p.bounds = Some(bounds);
+            reason(&run_backtest(&prepared, &p, &o))
+        };
+        // Empty bounds, and entries without a side, are valid and have no effect.
+        assert_eq!(with(json!({})), "ok");
+        assert_eq!(with(json!({ "A": {} })), "ok");
+        for (name, bounds) in [
+            ("null", json!(null)),
+            ("array", json!([])),
+            ("entry not an object", json!({ "A": 5 })),
+            ("min null", json!({ "A": { "minPct": null } })),
+            ("min text", json!({ "A": { "minPct": "10" } })),
+            ("unknown key", json!({ "A": { "maxPCT": 65 } })),
+            ("unknown asset", json!({ "ZZ": { "maxPct": 90 } })),
+            ("target above max", json!({ "A": { "maxPct": 55 } })),
+            ("target below min", json!({ "B": { "minPct": 45 } })),
+            ("max above 100", json!({ "A": { "maxPct": 101 } })),
+            ("min negative", json!({ "A": { "minPct": -1 } })),
+        ] {
+            assert_eq!(with(bounds), "invalid_bounds", "{name}");
+        }
+        // Valid limits, including a target sitting exactly on its limit.
+        assert_eq!(with(json!({ "A": { "maxPct": 65 } })), "ok");
+        assert_eq!(with(json!({ "A": { "minPct": 60, "maxPct": 60 } })), "ok");
+        // A zero-weight asset cannot carry bounds; an invalid rule is reported before the bounds.
+        let mut zero = portfolio(json!({ "A": 100, "B": 0 }));
+        zero.bounds = Some(json!({ "B": { "maxPct": 10 } }));
+        assert_eq!(
+            reason(&run_backtest(&prepared, &zero, &o)),
+            "invalid_bounds"
+        );
+        let mut both = portfolio(json!({ "A": 100 }));
+        both.bounds = Some(json!({ "ZZ": {} }));
+        both.rebalance = Some(RebalanceRule::from_value(&json!({ "kind": "weekly" })));
+        assert_eq!(reason(&run_backtest(&prepared, &both, &o)), "invalid_rule");
+    }
+
+    #[test]
     fn portfolios_are_refused_with_the_matching_reason() {
         let prepared = two_assets();
         let o = options(json!({}));
@@ -1152,6 +1453,35 @@ mod tests {
     }
 
     #[test]
+    fn costs_that_take_the_whole_value_at_a_rebalance_are_a_total_loss_whatever_the_end_date() {
+        // A -99% payout on 01-31 (reinvestment off) leaves A at 100 times its value against negative cash; the month-end
+        // restore at 50% fees then costs more than the portfolio is worth.
+        let mut a = asset(
+            json!([null, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+            json!("2023-01-30"),
+        );
+        a["distributions"] = json!({ "i": [1], "y": [-0.99] });
+        let prepared = dataset(
+            json!({
+                "A": a,
+                "B": asset(json!([null, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")),
+            }),
+            plain_cpi(),
+        );
+        for end in ["2023-01-31", "2023-02-02", "2023-03-01"] {
+            let out = run_backtest(
+                &prepared,
+                &portfolio(json!({ "A": 50, "B": 50 })),
+                &options(json!({
+                    "end": end, "reinvestDistributions": false, "feeBps": 5000,
+                    "rebalance": { "kind": "calendar", "period": "monthly" },
+                })),
+            );
+            assert_eq!(reason(&out), "total_loss", "end {end}");
+        }
+    }
+
+    #[test]
     fn a_portfolio_that_is_worth_nothing_cannot_have_returns() {
         let prepared = dataset(
             json!({ "A": asset(json!([null, 0.01, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")) }),
@@ -1276,6 +1606,258 @@ mod tests {
                 .iter()
                 .all(|f| f.reason == FailureReason::InvalidOptions)
                 && refused.failures.len() == 2
+        );
+    }
+
+    #[test]
+    fn a_max_limit_triggers_where_the_band_does_not_and_a_calendar_rule_warns() {
+        // Target 60/40, band 10 (50..70). A gains 10% a day: 0.66628 at the third close is above a 65% limit, but
+        // 0.68712 at the fourth is still inside the band, so only the limited run rebalances (on the fourth close).
+        let prepared = dataset(
+            json!({
+                "A": asset(json!([null, 0.1, 0.1, 0.1, 0.1, 0.0, 0.0, 0.0]), json!("2023-01-30")),
+                "B": asset(json!([null, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")),
+            }),
+            plain_cpi(),
+        );
+        let o =
+            options(json!({ "rebalance": { "kind": "band", "bandPct": 10, "policy": "full" } }));
+        let plain = portfolio(json!({ "A": 60, "B": 40 }));
+        let mut limited = plain.clone();
+        limited.bounds = Some(json!({ "A": { "maxPct": 65 } }));
+        let without = run_backtest(&prepared, &plain, &o);
+        assert!(without.ok().expect("ok").rebalances.is_empty());
+        let with = run_backtest(&prepared, &limited, &o);
+        let r = with.ok().expect("ok");
+        assert_eq!(r.rebalances.len(), 1);
+        assert_eq!(r.rebalances[0].decision_date.as_deref(), Some("2023-02-02"));
+        assert!(
+            r.warnings
+                .iter()
+                .all(|w| w.code.as_str() != "bounds_unused")
+        );
+        // Empty limits change nothing.
+        let mut empty = plain.clone();
+        empty.bounds = Some(json!({}));
+        assert_eq!(run_backtest(&prepared, &empty, &o), without);
+        // A calendar rule ignores the limits and warns; the numbers equal the run without them.
+        let calendar = options(json!({ "rebalance": { "kind": "calendar", "period": "monthly" } }));
+        let ignored = run_backtest(&prepared, &limited, &calendar);
+        assert_eq!(codes(&ignored), ["bounds_unused"]);
+        let mut expected = run_backtest(&prepared, &plain, &calendar);
+        let BacktestOutcome::Ok(result) = &mut expected else {
+            panic!("ok");
+        };
+        result
+            .warnings
+            .extend(ignored.ok().expect("ok").warnings.clone());
+        assert_eq!(ignored, expected);
+    }
+
+    #[test]
+    fn a_weight_exactly_on_its_limit_is_not_a_breach() {
+        // A gains 50%: 75 / 125 = 0.6 and B's 50 / 125 = 0.4 sit exactly on limits of 60 and 40 (strict
+        // inequalities, interpretation 12), although the 5 point band around the 50/50 target would fire.
+        let prepared = |a: f64| {
+            dataset(
+                json!({
+                    "A": asset(json!([null, a, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")),
+                    "B": asset(json!([null, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")),
+                }),
+                plain_cpi(),
+            )
+        };
+        let o = options(json!({ "rebalance": { "kind": "band", "bandPct": 5, "policy": "full" } }));
+        let mut p = portfolio(json!({ "A": 50, "B": 50 }));
+        p.bounds = Some(json!({ "A": { "maxPct": 60 }, "B": { "minPct": 40 } }));
+        let on_the_limit = run_backtest(&prepared(0.5), &p, &o);
+        assert!(on_the_limit.ok().expect("ok").rebalances.is_empty());
+        // A hair beyond the limit is a breach.
+        let beyond = run_backtest(&prepared(0.5 + 1e-9), &p, &o);
+        assert_eq!(beyond.ok().expect("ok").rebalances.len(), 1);
+    }
+
+    #[test]
+    fn shortfall_contributions_run_through_the_loop() {
+        // A doubles, then 30 comes in on 2023-02-01: the target policy splits it 15/15, shortfall puts all of it into B.
+        let prepared = dataset(
+            json!({
+                "A": asset(json!([null, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")),
+                "B": asset(json!([null, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")),
+            }),
+            plain_cpi(),
+        );
+        let p = portfolio(json!({ "A": 50, "B": 50 }));
+        let weights_on_the_third_row = |policy: &str| {
+            let o = options(
+                json!({ "end": "2023-02-01", "initialUsd": 100, "monthlyContributionUsd": 30, "contributionPolicy": policy }),
+            );
+            let out = run_backtest(&prepared, &p, &o);
+            let r = out.ok().expect("ok");
+            (r.weights[4], r.final_value)
+        };
+        let (target_a, target_value) = weights_on_the_third_row("target");
+        let (short_a, short_value) = weights_on_the_third_row("shortfall");
+        assert!((target_a - 115.0 / 180.0).abs() < 1e-12, "{target_a}");
+        assert!((short_a - 100.0 / 180.0).abs() < 1e-12, "{short_a}");
+        assert!((target_value - 180.0).abs() < 1e-9 && (short_value - 180.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn korea_tax_follows_the_contract_examples() {
+        // Contract example korea_tax_single_sale_deduction: 24,000 -> A 24,000 (basis 12,000), B 6,000 on 2023-01-31.
+        let prepared = dataset(
+            json!({
+                "A": asset(json!([null, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")),
+                "B": asset(json!([null, -0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")),
+            }),
+            plain_cpi(),
+        );
+        let p = portfolio(json!({ "A": 50, "B": 50 }));
+        let base = json!({
+            "initialUsd": 24000, "end": "2023-01-31", "taxRatePct": 22,
+            "rebalance": { "kind": "calendar", "period": "monthly" },
+        });
+        let patch = |extra: Value| {
+            let mut v = base.clone();
+            for (key, value) in extra.as_object().expect("object") {
+                v[key] = value.clone();
+            }
+            options(v)
+        };
+        let out = run_backtest(&prepared, &p, &patch(json!({ "taxMode": "korea" })));
+        let r = out.ok().expect("ok");
+        let ev = &r.rebalances[0];
+        assert!(
+            (ev.post_value - 27_910.0 / 0.945).abs() < 1e-6,
+            "{}",
+            ev.post_value
+        );
+        assert!((ev.tax - 465.608_465_608).abs() < 1e-6, "{}", ev.tax);
+        assert!((ev.tax_krw.expect("krw") - 465_608.465_608).abs() < 1e-3);
+        assert!((ev.realized_gain_krw.expect("gain") - 4_616_402.116_402).abs() < 1e-3);
+        assert_eq!(r.total_tax, ev.tax);
+        let estimate = r.tax_estimate.as_ref().expect("estimate");
+        assert_eq!(estimate.by_year.len(), 1);
+        assert!((estimate.by_year[0].taxable_krw - 2_116_402.116_402).abs() < 1e-3);
+        assert!((estimate.by_year[0].tax_krw - estimate.total.tax_krw).abs() < 1e-9);
+        assert!(
+            r.warnings
+                .iter()
+                .any(|w| w.code.as_str() == "tax_is_estimate")
+        );
+        // The same sale in the simple model has no deduction: 1,047.62 USD of tax.
+        let simple = run_backtest(&prepared, &p, &patch(json!({})));
+        let sv = simple.ok().expect("ok");
+        assert!((sv.rebalances[0].tax - 1_047.619_047_619).abs() < 1e-6);
+        assert!(sv.tax_estimate.is_none());
+    }
+
+    #[test]
+    fn korea_refund_raises_the_post_trade_value_above_the_pre_trade_value() {
+        // Contract example korea_tax_refund_raises_post_value: gain on 01-31, a loss on 02-28 refunds part of it.
+        let prepared = dataset(
+            json!({
+                "A": asset(json!([null, 1.0, 0.0, 0.0, 0.0, 0.0, -0.6, 0.0]), json!("2023-01-30")),
+                "B": asset(json!([null, 0.0, 0.0, 0.0, 0.0, 0.0, -0.9, 0.0]), json!("2023-01-30")),
+            }),
+            plain_cpi(),
+        );
+        let p = portfolio(json!({ "A": 50, "B": 50 }));
+        let o = options(json!({
+            "initialUsd": 100000, "end": "2023-02-28", "taxRatePct": 22, "taxMode": "korea",
+            "taxDeductionKrw": 0, "rebalance": { "kind": "calendar", "period": "monthly" },
+        }));
+        let out = run_backtest(&prepared, &p, &o);
+        let r = out.ok().expect("ok");
+        assert_eq!(r.rebalances.len(), 2);
+        let first = &r.rebalances[0];
+        assert!(
+            (first.post_value - 147_089.947_089_9).abs() < 1e-4,
+            "{}",
+            first.post_value
+        );
+        assert!((first.tax - 2_910.052_910_05).abs() < 1e-5);
+        let second = &r.rebalances[1];
+        assert!((second.tax + 590.507_1).abs() < 1e-3, "{}", second.tax);
+        assert!(second.post_value > second.pre_value);
+        assert!(
+            (second.post_value - 37_362.993_9).abs() < 1e-3,
+            "{}",
+            second.post_value
+        );
+        let year = &r.tax_estimate.as_ref().expect("estimate").by_year[0];
+        assert!(
+            (year.tax_krw - 2_319_545.82).abs() < 1e-2,
+            "{}",
+            year.tax_krw
+        );
+        // finalValue = invested - totalCost - totalTax + contributions: refunds enter with their sign.
+        assert!(r.total_tax > 0.0);
+    }
+
+    #[test]
+    fn fifo_reference_differs_from_the_moving_average_without_moving_the_path() {
+        // Contract example korea_fifo_vs_moving_average: two lots in A, the first bought at half the later price.
+        let prepared = dataset(
+            json!({
+                "A": asset(json!([null, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")),
+                "B": asset(json!([null, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")),
+            }),
+            plain_cpi(),
+        );
+        let p = portfolio(json!({ "A": 50, "B": 50 }));
+        let o = options(json!({
+            "start": "2023-01-31", "end": "2023-02-28", "initialUsd": 20000, "monthlyContributionUsd": 20000,
+            "taxRatePct": 22, "taxMode": "korea", "taxDeductionKrw": 1000000,
+            "rebalance": { "kind": "calendar", "period": "monthly" },
+        }));
+        let out = run_backtest(&prepared, &p, &o);
+        let r = out.ok().expect("ok");
+        assert_eq!(r.rebalances.len(), 1);
+        let ev = &r.rebalances[0];
+        assert!(
+            (ev.post_value - 49_847.750_9).abs() < 1e-3,
+            "{}",
+            ev.post_value
+        );
+        assert!((ev.realized_gain_krw.expect("gain") - 1_692_041.52).abs() < 1e-2);
+        assert!((ev.tax_krw.expect("tax") - 152_249.13).abs() < 1e-2);
+        let t = r.tax_estimate.as_ref().expect("estimate");
+        let year = &t.by_year[0];
+        assert!((year.fifo_realized_gain_krw.expect("fifo") - 2_538_062.28).abs() < 1e-2);
+        assert!((year.fifo_tax_krw.expect("fifo tax") - 338_373.70).abs() < 1e-2);
+        // Realised plus unrealised is the same under both methods.
+        let fifo_total = year.fifo_realized_gain_krw.unwrap() + t.unrealized_gain_krw.fifo.unwrap();
+        let ma_total = year.realized_gain_krw + t.unrealized_gain_krw.moving_average;
+        assert!(
+            (fifo_total - ma_total).abs() < 1e-6,
+            "{fifo_total} {ma_total}"
+        );
+    }
+
+    #[test]
+    fn korea_needs_the_exchange_rate_even_with_fx_none() {
+        let value = json!({
+            "schemaVersion": 1, "generatedAt": "t", "dates": DATES,
+            "assets": { "A": asset(json!([null, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")) },
+            "riskFree": { "returns": [null, 0, 0, 0, 0, 0, 0, 0], "sourceId": "r", "sourceLabel": "rf" },
+            "fx": { "usdkrw": [1000, 1000, null, 1000, 1000, 1000, 1000, 1000], "sourceLabel": "fx" },
+            "cpi": plain_cpi(),
+        });
+        let prepared = PreparedDataset::from_value(&value).expect("valid");
+        let p = portfolio(json!({ "A": 100 }));
+        assert_eq!(
+            reason(&run_backtest(
+                &prepared,
+                &p,
+                &options(json!({ "taxMode": "korea" }))
+            )),
+            "null_gap"
+        );
+        assert_eq!(
+            reason(&run_backtest(&prepared, &p, &options(json!({})))),
+            "ok"
         );
     }
 

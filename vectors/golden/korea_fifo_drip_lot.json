@@ -1,0 +1,111 @@
+{
+  "id": "korea_fifo_drip_lot",
+  "description": "재투자 ON의 분배는 새 로트(가치 = 분배금, 원가 = 분배금 × 분배일 환율)다. 가격이 두 배가 된 뒤 받은 분배금의 로트는 원가가 높다. 큰 매도가 첫 로트를 다 쓰고 분배 로트로 넘어갈 때 FIFO가 이동평균과 달라진다. 분배 로트를 누락하면 틀린다. 분기 달력(3월 말 한 번만 실행), 공제 0.",
+  "tags": ["m3-fifo", "tax", "distribution", "rebalance-calendar"],
+  "derivation": [
+    "분기 달력(3·6·9·12월 마지막 거래일에만 실행), 재투자 ON, 공제 0, 세율 22%, 비용 0, fx 1000, A 5 / B 95, 초기금 10,000: A 500(로트 1: 가치 500, 원가 500,000원), B 9,500.",
+    "01-31: A +100% → 로트 1 가치 1,000, B 9,500 (분기 규칙이라 사건 없음).",
+    "02-28: A의 총수익률 +10%는 가격 0%와 분배 y = 0.1이다. ①A = 1,000·1.1 = 1,100. ②paid = 1,100·0.1/1.1 = 100. 재투자 ON, y > 0: 모든 로트를 1/(1+y)배 해 로트 1 가치 = 1,000, 그날의 로트 2를 더한다(가치 100, 원가 100·1000 = 100,000원). 합 1,100 = 재투자 전 보유. 이동평균 원가 = 500,000 + 100,000 = 600,000원.",
+    "03-31(분기 말, 실행): A +1,000% → 로트 1 가치 11000, 로트 2 가치 1100, 보유 12100, B 9,500. V = 21600. A의 목표 5%: S = 12100 − 0.05V′. 이동평균: 단위당 이익 = 1000 − 600,000/12100 = ≈950.4132231원, 세금 = 0.22·Δ/1000 (공제 0). V′ = 21600 − 0.22·≈950.4132231·(12100 − 0.05V′)/1000 → V′ = ≈19271.47451. S = ≈11136.42627, 이동평균 실현 Δ = ≈10584206.79원.",
+    "FIFO: S = ≈11136.42627는 로트 1 가치 11000보다 커서 로트 1을 모두 쓰고(차익 11000·1000 − 500,000 = 10500000원) 나머지 ≈136.4262747를 분배 로트 2에서 쓴다(차익 ≈136.4262747·1000 − 100,000·≈136.4262747/1100 = ≈124023.8861원). 합 ≈10624023.89원, 참고 세금 ≈2337285.255원. 이동평균 ≈10584206.79원과 ≈39817.09609원 차이. (분배 로트를 만들지 않으면 로트 합이 11000뿐이라 매도 S를 감당하지 못한다.)",
+    "04-03: 수익률 0, 사건 없음(분기 말이 아니다). 종료 미실현: 이동평균 ≈915793.21원, FIFO ≈875976.1139원. 분배일 dividendKrw = paid·1000 = 100,000원, withholdingKrw = 15,000원(기본 15%).",
+    "돈 항등식은 값 필드가 직접 확인한다: invested 10,000, finalValue = ≈19271.47451."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-30", "2023-01-31", "2023-02-28", "2023-03-31", "2023-04-03"],
+    "assets": {
+      "A": {
+        "returns": [null, 1.0, 0.1, 10.0, 0],
+        "distributions": {"i": [2], "y": [0.1]},
+        "segments": [{"start": "2023-01-30", "end": "2023-04-03", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-30"
+      },
+      "B": {
+        "returns": [null, 0, 0, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-30", "end": "2023-04-03", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-01-30"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {
+    "id": "p",
+    "name": "p",
+    "weights": {"A": 5, "B": 95}
+  },
+  "options": {
+    "start": "2023-01-30",
+    "end": "2023-04-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {"kind": "calendar", "period": "quarterly"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false,
+    "taxMode": "korea",
+    "taxDeductionKrw": 0
+  },
+  "expected": {
+    "status": "ok",
+    "warnings": [
+      {"code": "tax_is_estimate"}
+    ],
+    "tradeCount": 1,
+    "totalCost": 0.0,
+    "totalTax": 2328.5254937988057,
+    "invested": 10000.0,
+    "finalValue": 19271.474506201193,
+    "contributionUsd": {"A": 11600.0, "B": 0.0},
+    "contributionCash": 0.0,
+    "value": [10000.0, 10500.0, 10600.0, 19271.474506201193, 19271.474506201193],
+    "weights": [0.05, 0.95, 0.09523809523809523, 0.9047619047619048, 0.10377358490566038, 0.8962264150943396, 0.05, 0.95, 0.05, 0.95],
+    "rebalances": [
+      {
+        "date": "2023-03-31",
+        "dateIndex": 3,
+        "preWeights": [0.5601851851851852, 0.4398148148148148],
+        "postWeights": [0.05, 0.95],
+        "trades": [-11136.42627468994, 8807.900780891134],
+        "turnover": 19944.327055581074,
+        "cost": 0.0,
+        "tax": 2328.5254937988057,
+        "preValue": 21600.0,
+        "postValue": 19271.474506201193,
+        "trigger": "calendar",
+        "decisionDate": null,
+        "realizedGainKrw": 10584206.789994571,
+        "taxKrw": 2328525.493798806
+      }
+    ],
+    "taxEstimate": {
+      "estimate": true,
+      "ratePct": 22.0,
+      "deductionKrw": 0.0,
+      "withholdingPct": 15.0,
+      "byYear": [
+        {
+          "year": 2023,
+          "realizedGainKrw": 10584206.789994571,
+          "taxableKrw": 10584206.789994571,
+          "taxKrw": 2328525.493798806,
+          "dividendKrw": 100000.0,
+          "withholdingKrw": 15000.0,
+          "fifoRealizedGainKrw": 10624023.886081764,
+          "fifoTaxKrw": 2337285.2549379882
+        }
+      ],
+      "total": {"taxKrw": 2328525.493798806, "withholdingKrw": 15000.0, "fifoTaxKrw": 2337285.2549379882},
+      "unrealizedGainKrw": {"movingAverage": 915793.2100054286, "fifo": 875976.1139182361},
+      "basisClipped": false
+    }
+  }
+}

@@ -13,7 +13,7 @@
 | `src/dataset.rs` | `PreparedDataset`: CONTRACT "데이터셋 검사"를 한 번 하고 읽기 전용으로 둔다. 같은 인스턴스로 몇 번이든 실행·비교할 수 있다 |
 | `src/calendar.rs` | 날짜 문자열 검사, UTC 일수, 달 인덱스, 이진 탐색 |
 | `src/simulate.rs` | 일별 루프 ① 수익률 ② 분배 ③ 납입 ④ 리밸런싱 ⑤ 기록. 엔진 단위(명목, `fxApplied`는 시작일 환율 달러)로 돌리고 나갈 때 그날의 표시 계수(`cpi_시작/cpi_t`)를 곱한다 |
-| `src/rebalance.rs` | 비용과 세금을 방정식 안에서 푼 거래 후 평가액, 밴드 `partial`의 거래 후 비중 |
+| `src/rebalance.rs` | 비용과 세금을 방정식 안에서 푼 거래 후 평가액. 밴드 판정, 날짜 규칙, 거래 후 비중, 부족분 납입은 `pbl-core`에 있다 |
 | `src/metrics.rs` | CAGR, 변동성, MDD, Sharpe·Sortino·Calmar, XIRR, 기간 수익률, Rolling, 상관계수, 신뢰도 |
 | `src/engine.rs` | `run_backtest`, `compare_backtests`, 옵션·비중·규칙·구간·null·CPI 검사와 실패 사유 |
 | `src/bin/run_cases.rs` | 대조 케이스 실행기(`npm run check:data`가 release로 돌린다). 제거한 `scripts/run_engine_cases.ts`와 같은 명령줄·출력 |

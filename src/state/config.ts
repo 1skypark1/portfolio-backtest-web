@@ -1,7 +1,7 @@
 // Validation for everything that crosses a trust boundary: JSON files, share links and localStorage all go through
 // `validateConfig`, so one malformed value cannot reach the store by a side door.
 
-import type { CalendarPeriod, RebalanceRule } from '../engine/types'
+import type { Bounds, CalendarPeriod, RebalanceRule } from '../engine/types'
 import { autoName, DEFAULT_SETTINGS, MAX_NAME } from './defaults'
 import { roundWeight } from './weights'
 import { MAX_PORTFOLIOS } from './types'
@@ -83,6 +83,36 @@ function parseAssets(value: unknown, where: string, errors: string[]): AssetWeig
   return assets
 }
 
+/** Limits are percent of the portfolio, so `0..100`. Whether they enclose the target is the engine's call (`invalid_bounds`). */
+function parseBounds(value: unknown, assets: readonly AssetWeight[], where: string, errors: string[]): Record<string, Bounds> | undefined {
+  if (value === undefined) return undefined
+  if (!isRecord(value)) {
+    errors.push(`${where}: bounds가 객체가 아닙니다.`)
+    return undefined
+  }
+  const held = new Set(assets.map((a) => a.id))
+  const out: Record<string, Bounds> = {}
+  for (const [id, entry] of Object.entries(value)) {
+    if (!held.has(id)) {
+      errors.push(`${where}: 상하한의 종목 ${id}가 포트폴리오에 없습니다.`)
+      continue
+    }
+    if (!isRecord(entry) || Object.keys(entry).some((k) => k !== 'minPct' && k !== 'maxPct')) {
+      errors.push(`${where}: ${id} 상하한의 모양이 올바르지 않습니다.`)
+      continue
+    }
+    const bounds: Bounds = {}
+    for (const side of ['minPct', 'maxPct'] as const) {
+      const v = entry[side]
+      if (v === undefined) continue
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 100) errors.push(`${where}: ${id} ${side}는 0~100 사이의 숫자여야 합니다.`)
+      else bounds[side] = v
+    }
+    if (bounds.minPct !== undefined || bounds.maxPct !== undefined) out[id] = bounds
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
 function parseName(value: unknown, where: string, errors: string[]): string {
   if (typeof value !== 'string' || value.length > MAX_NAME) {
     errors.push(`${where}: 이름이 문자열이 아니거나 ${MAX_NAME}자를 넘습니다.`)
@@ -129,6 +159,8 @@ function parsePortfolios(value: unknown, errors: string[]): PortfolioDraft[] {
       if (rule) draft.rebalance = rule
       else errors.push(`${where}: 리밸런싱 규칙이 올바르지 않습니다.`)
     }
+    const bounds = parseBounds(entry.bounds, draft.assets, where, errors)
+    if (bounds) draft.bounds = bounds
     portfolios.push(draft)
   })
   return portfolios
@@ -176,6 +208,25 @@ function parseSettings(value: unknown, errors: string[]): Settings {
   const rule = parseRule(value.rebalance)
   if (rule) out.rebalance = rule
   else errors.push('settings.rebalance가 올바르지 않습니다.')
+  // M3 fields. A config from before M3 has none of them and keeps the defaults; a present but broken one is refused.
+  if (value.contributionPolicy !== undefined) {
+    if (value.contributionPolicy === 'target' || value.contributionPolicy === 'shortfall') out.contributionPolicy = value.contributionPolicy
+    else errors.push('settings.contributionPolicy는 target이나 shortfall이어야 합니다.')
+  }
+  if (value.taxMode !== undefined) {
+    if (value.taxMode === 'simple' || value.taxMode === 'korea') out.taxMode = value.taxMode
+    else errors.push('settings.taxMode는 simple이나 korea여야 합니다.')
+  }
+  for (const field of ['simpleTaxRatePct', 'koreaTaxRatePct', 'taxDeductionKrw'] as const) {
+    if (value[field] === undefined) continue
+    if (isAmount(value[field])) out[field] = value[field]
+    else errors.push(`settings.${field}는 0 이상의 숫자여야 합니다.`)
+  }
+  if (value.dividendWithholdingPct !== undefined) {
+    const v = value.dividendWithholdingPct
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 100) out.dividendWithholdingPct = v
+    else errors.push('settings.dividendWithholdingPct는 0 이상 100 미만의 숫자여야 합니다.')
+  }
   return out
 }
 
@@ -198,6 +249,8 @@ function parsePresets(value: unknown, errors: string[]): CustomPreset[] {
       if (rule) preset.rebalance = rule
       else errors.push(`${where}: 리밸런싱 규칙이 올바르지 않습니다.`)
     }
+    const bounds = parseBounds(entry.bounds, preset.assets, where, errors)
+    if (bounds) preset.bounds = bounds
     presets.push(preset)
   })
   return presets

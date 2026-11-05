@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Portfolio backtest engine, written from docs/CONTRACT.md sections 2-4."
 
 [dependencies]
+pbl-core = { path = "../pbl-core" }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = { version = "1.0.145", default-features = false, features = ["std", "preserve_order", "float_roundtrip"] }
 

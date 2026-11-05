@@ -1,0 +1,108 @@
+{
+  "id": "korea_tax_buy_fx_differs_from_sell",
+  "description": "원가는 취득일 환율로 환산한다. 시작일(환율 1000)과 2월 1일 납입 매수(환율 1200)의 두 취득, 양도일 환율 1500에서 평균단가 원가를 쓴다. 양도일 환율 하나로 원가를 환산하거나 시작일 환율을 κ로 쓰면 틀린다.",
+  "tags": ["m3-korea", "tax", "fx", "contributions", "rebalance-calendar"],
+  "derivation": [
+    "fxMode none, 공제 0, 세율 22%, 비용 0, 월간 달력, A 50 / B 50, 초기금 10,000, 월 납입 4,000(목표 비중 매수). options.end = 02-28(3월 행은 02-28 사건 실행을 위해서만 있고 3월 납입은 들어오지 않는다).",
+    "01-31 시작일(환율 1000): A 5,000(원가 5,000·1000 = 5,000,000원), B 5,000(5,000,000원).",
+    "02-01(2월 첫 거래일, 환율 1200): 수익률 0. 납입 4,000을 A 2,000, B 2,000에 산다. 원가 += 2,000·1200 = 2,400,000원. A 보유 7,000, 원가 7,400,000원. B도 7,000, 7,400,000원.",
+    "02-28(월말, 환율 1500): A +100% → 14000, B −50% → 3500, V = 17500. A를 S = 14000 − 0.5V′ 판다. 단위당 이익 = κ − B_A/h_A = 1500 − 7,400,000/14000 = ≈971.4285714원 (취득일 환율 1000과 1200이 섞인 원가).",
+    "세금(달러) = 0.22·Δ/1500, Δ = ≈971.4285714·S. V′ = 17500 − 0.22·≈971.4285714·(14000 − 0.5V′)/1500 → V′ = ≈16694.62674. S = ≈5652.686628, 실현 Δ = ≈5491181.296원, taxKrw = ≈1208059.885원, 세금 = ≈805.3732568달러. (원가를 양도일 환율 1500으로 환산하면 A 원가가 7,000·1500 = 10,500,000원이 되어 단위당 이익이 1500 − 750 = 750원으로 달라진다. κ를 시작일 환율 1000으로 쓰면 단위당 이익이 1000 − 528.571 = 471.429원이 된다.)",
+    "tradeCount = 1. invested = 14,000. 손익: A 7,000·1.0 = 7,000, B −3,500. 돈 항등식: finalValue = 14,000 − 0 − ≈805.3732568 + 3,500 = ≈16694.62674 = V′."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-31", "2023-02-01", "2023-02-28", "2023-03-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0, 1.0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-31", "end": "2023-03-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-31"
+      },
+      "B": {
+        "returns": [null, 0, -0.5, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-31", "end": "2023-03-01", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-01-31"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1200, 1500, 1500], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "portfolio": {
+    "id": "p",
+    "name": "p",
+    "weights": {"A": 50, "B": 50}
+  },
+  "options": {
+    "start": "2023-01-31",
+    "end": "2023-02-28",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 4000,
+    "rebalance": {"kind": "calendar", "period": "monthly"},
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false,
+    "taxMode": "korea",
+    "taxDeductionKrw": 0
+  },
+  "expected": {
+    "status": "ok",
+    "warnings": [
+      {"code": "tax_is_estimate"}
+    ],
+    "tradeCount": 1,
+    "totalCost": 0.0,
+    "totalTax": 805.3732567678425,
+    "invested": 14000.0,
+    "finalValue": 16694.62674323216,
+    "contributionUsd": {"A": 7000.0, "B": -3500.0},
+    "contributionCash": 0.0,
+    "value": [10000.0, 14000.0, 16694.62674323216],
+    "weights": [0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+    "rebalances": [
+      {
+        "date": "2023-02-28",
+        "dateIndex": 2,
+        "preWeights": [0.8, 0.2],
+        "postWeights": [0.5, 0.5],
+        "trades": [-5652.686628383921, 4847.313371616079],
+        "turnover": 10500.0,
+        "cost": 0.0,
+        "tax": 805.3732567678425,
+        "preValue": 17500.0,
+        "postValue": 16694.62674323216,
+        "trigger": "calendar",
+        "decisionDate": null,
+        "realizedGainKrw": 5491181.29614438,
+        "taxKrw": 1208059.8851517637
+      }
+    ],
+    "taxEstimate": {
+      "estimate": true,
+      "ratePct": 22.0,
+      "deductionKrw": 0.0,
+      "withholdingPct": 15.0,
+      "byYear": [
+        {
+          "year": 2023,
+          "realizedGainKrw": 5491181.29614438,
+          "taxableKrw": 5491181.29614438,
+          "taxKrw": 1208059.8851517637,
+          "dividendKrw": 0.0,
+          "withholdingKrw": 0.0
+        }
+      ],
+      "total": {"taxKrw": 1208059.8851517637, "withholdingKrw": 0.0},
+      "unrealizedGainKrw": {"movingAverage": 5958818.70385562},
+      "basisClipped": false
+    }
+  }
+}

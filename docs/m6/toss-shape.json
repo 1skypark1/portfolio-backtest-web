@@ -1,0 +1,2243 @@
+{
+ "_note": "토스 Open API 응답 형태. 명세 원문(openapi.json)을 직접 내려받아 기계적으로 뽑았다. 요약 도구를 거치지 않음. 키/토큰/계좌 데이터 없음.",
+ "fetchedAt": "2026-11-05",
+ "specVersion": "1.2.28",
+ "specSha256": "c5918961335ccd6b091577e307dc06ed505b58f83e4d99f0c4617de14ceb036a",
+ "sources": {
+  "openapi": "https://openapi.tossinvest.com/openapi-docs/latest/openapi.json",
+  "overview": "https://openapi.tossinvest.com/openapi-docs/overview.md",
+  "faq": "https://openapi.tossinvest.com/openapi-docs/faq.md",
+  "asyncapi": "https://openapi.tossinvest.com/openapi-docs/latest/asyncapi.json (v1.2.3)"
+ },
+ "baseUrl": "https://openapi.tossinvest.com",
+ "auth": {
+  "scheme": "OAuth2 client credentials, Bearer",
+  "tokenEndpoint": "POST /oauth2/token",
+  "tokenRequest": {
+   "contentType": "application/x-www-form-urlencoded",
+   "fields": [
+    "grant_type=client_credentials",
+    "client_id",
+    "client_secret"
+   ]
+  },
+  "tokenResponse": {
+   "access_token": "string(JWT)",
+   "token_type": "Bearer",
+   "expires_in": "int64 seconds (example 86400)"
+  },
+  "tokenErrorBody": {
+   "error": [
+    "invalid_request",
+    "invalid_client",
+    "invalid_grant",
+    "unauthorized_client",
+    "unsupported_grant_type",
+    "access_denied"
+   ],
+   "error_description": "optional",
+   "error_uri": "optional"
+  },
+  "tokenErrorStatus": {
+   "400": "OAuth2 error",
+   "401": "OAuth2 error + WWW-Authenticate",
+   "403": "OAuth2 error (ip not allowed)",
+   "429": "ApiError envelope"
+  },
+  "accountHeader": "X-Tossinvest-Account: <accountSeq int64>, required on holdings/transactions/orders/buying-power/sellable-quantity/commissions/conditional-orders; not on accounts, prices, candles, stocks, exchange-rate, market-calendar"
+ },
+ "errorEnvelope": {
+  "error": {
+   "requestId": "string (= X-Request-Id)",
+   "code": "flat string (명세상 필수 문자열. 빈 값 언급은 message에만 있다. 구현은 빈 code도 받아 준다)",
+   "message": "string, may be empty",
+   "data": "object|absent"
+  },
+  "_note": "토큰 429는 이 봉투, 토큰 400/401/403은 OAuth2 형식"
+ },
+ "errorCodes": {
+  "400": [
+   "invalid-request",
+   "confirm-high-value-required",
+   "account-header-required",
+   "unsupported-ranking-duration",
+   "unsupported-symbol",
+   "unsupported-market"
+  ],
+  "401": [
+   "invalid-token",
+   "edge-blocked",
+   "expired-token",
+   "token-revoked",
+   "login-user-not-found"
+  ],
+  "403": [
+   "edge-blocked",
+   "ip-not-allowed",
+   "forbidden"
+  ],
+  "404": [
+   "edge-blocked",
+   "stock-not-found",
+   "exchange-rate-not-found",
+   "account-not-found",
+   "order-not-found",
+   "conditional-order-not-found",
+   "sector-not-found"
+  ],
+  "409": [
+   "request-in-progress",
+   "already-filled",
+   "already-canceled",
+   "already-modified",
+   "already-rejected",
+   "already-processing",
+   "opposite-pending-order-exists"
+  ],
+  "414": [
+   "edge-blocked"
+  ],
+  "415": [
+   "unsupported-content-type"
+  ],
+  "422": [
+   "insufficient-buying-power",
+   "order-hours-closed",
+   "stock-restricted",
+   "price-out-of-range",
+   "order-type-not-allowed",
+   "prerequisite-required",
+   "market-not-supported-for-stock",
+   "investor-exchange-not-integrated",
+   "amount-order-outside-regular-hours",
+   "modify-restricted",
+   "cancel-restricted",
+   "insufficient-sellable-quantity",
+   "order-limit-exceeded",
+   "duplicate-conditional-order",
+   "condition-already-met",
+   "idempotency-key-conflict",
+   "account-restricted",
+   "max-order-amount-exceeded"
+  ],
+  "429": [
+   "edge-rate-limit-exceeded",
+   "rate-limit-exceeded"
+  ],
+  "500": [
+   "internal-error",
+   "maintenance"
+  ],
+  "_extraInSpecOnly": [
+   "fractional-quantity-outside-regular-hours",
+   "fractional-quantity-scale-exceeded",
+   "unsupported-date",
+   "us-modify-quantity-not-supported"
+  ],
+  "_note": "overview.md 표 + openapi.json 본문. 클라이언트는 모르는 코드를 허용해야 한다고 명세가 요구한다."
+ },
+ "responseHeaders": {
+  "documented": [
+   "X-Request-Id (all responses)",
+   "X-RateLimit-Limit",
+   "X-RateLimit-Remaining",
+   "X-RateLimit-Reset (success and 429)",
+   "Retry-After (429 only)",
+   "WWW-Authenticate (401)"
+  ],
+  "notDocumented": [
+   "Date",
+   "200 응답에 붙은 헤더 선언(components.headers.XRequestId는 모든 응답이라 선언돼 있으나 응답 정의에는 붙어 있지 않다)"
+  ]
+ },
+ "rateLimitsPerSecond": {
+  "AUTH": 5,
+  "ACCOUNT": 1,
+  "ASSET": 5,
+  "TRANSACTION": 5,
+  "STOCK": 5,
+  "STOCK_ALL": 1,
+  "MARKET_INFO": 3,
+  "MARKET_DATA": 15,
+  "MARKET_DATA_CHART": 20,
+  "ORDER": 10,
+  "ORDER_HISTORY": 5,
+  "ORDER_INFO": 6,
+  "CONDITIONAL_ORDER": 5,
+  "CONDITIONAL_ORDER_HISTORY": 10
+ },
+ "rateLimitPeak": {
+  "ORDER_INFO": "09:00-09:10 KST 3/s",
+  "ORDER": "09:00-09:10 KST 10/s(동일)"
+ },
+ "enums": {
+  "orderStatus": [
+   "PENDING",
+   "PENDING_CANCEL",
+   "PENDING_REPLACE",
+   "PARTIAL_FILLED",
+   "FILLED",
+   "CANCELED",
+   "REJECTED",
+   "CANCEL_REJECTED",
+   "REPLACE_REJECTED",
+   "REPLACED"
+  ],
+  "ordersQueryStatus": {
+   "OPEN": [
+    "PENDING",
+    "PARTIAL_FILLED",
+    "PENDING_CANCEL",
+    "PENDING_REPLACE"
+   ],
+   "CLOSED": [
+    "FILLED",
+    "CANCELED",
+    "REJECTED",
+    "REPLACED",
+    "CANCEL_REJECTED",
+    "REPLACE_REJECTED",
+    "PARTIAL_FILLED"
+   ]
+  },
+  "side": [
+   "BUY",
+   "SELL"
+  ],
+  "orderType": [
+   "LIMIT",
+   "MARKET"
+  ],
+  "timeInForce": [
+   "DAY",
+   "CLS",
+   "OPG"
+  ],
+  "currency": [
+   "KRW",
+   "USD"
+  ],
+  "marketCountry": [
+   "KR",
+   "US"
+  ],
+  "accountType": [
+   "BROKERAGE",
+   "OVERSEAS_DERIVATIVES",
+   "PENSION_SAVINGS",
+   "RESHORING_INVESTMENT"
+  ],
+  "_note": "명세가 \"모르는 값 허용\"을 명시한 열거는 9개(OrderStatus, Order.orderType, timeInForce, Currency, MarketCountry, accountType, TransactionType, AssetClass, StockWarning). 나머지에는 주석이 없다. 구현은 전부 허용한다."
+ },
+ "createOrder": {
+  "request": {
+   "fields": {
+    "clientOrderId": "string<=36 [A-Za-z0-9_-], optional, 멱등 키 10분",
+    "symbol": "req",
+    "side": "req",
+    "orderType": "req",
+    "timeInForce": "DAY default",
+    "quantity": "decimal string (quantity 방식)",
+    "orderAmount": "USD decimal string (금액 방식, US MARKET 전용)",
+    "price": "LIMIT만; US $1 이상 소수 둘째 자리까지 절삭",
+    "confirmHighValueOrder": "bool"
+   },
+   "_note": "quantity와 orderAmount 중 정확히 하나"
+  },
+  "response200": {
+   "result.orderId": "string (서버 생성, 동기 반환)",
+   "result.clientOrderId": "string|null (요청값 그대로)"
+  },
+  "errors": {
+   "400": "요청 오류",
+   "401": "인증",
+   "409": "request-in-progress 등",
+   "422": "비즈니스 규칙, idempotency-key-conflict 포함",
+   "429": "한도",
+   "500": "일시 오류/점검"
+  }
+ },
+ "websocketPersonalOrder": {
+  "channel": "personal:order:{accountSeq}",
+  "event": [
+   "PENDING",
+   "PARTIAL_FILL",
+   "FILL",
+   "CANCELING",
+   "CANCELED",
+   "REPLACING",
+   "REPLACED",
+   "REJECTED",
+   "CANCEL_REJECTED",
+   "REPLACE_REJECTED"
+  ],
+  "orderShape": "REST 주문 상세와 같고 execution.filledAt만 없음. clientOrderId 필드는 asyncapi에 없음(0회)."
+ },
+ "endpoints": {
+  "GET /api/v1/accounts": {
+   "operationId": "getAccounts",
+   "params": [],
+   "ok": {
+    "result[].accountNo": {
+     "type": "string",
+     "req": true,
+     "desc": "계좌번호"
+    },
+    "result[].accountSeq": {
+     "type": "integer(int64)",
+     "req": true,
+     "desc": "계좌 식별 키. 주문 등 API 호출 시 이 값을 사용"
+    },
+    "result[].accountType": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "BROKERAGE",
+      "OVERSEAS_DERIVATIVES",
+      "PENSION_SAVINGS",
+      "RESHORING_INVESTMENT"
+     ],
+     "desc": "계좌 유형. 현재는 BROKERAGE 만 지원합니다. - BROKERAGE: 종합매매. 국내·해외 주식 통합 매매 계좌 - OVERSEAS_DERIVATIVES: 해외파생. 해외 "
+    }
+   },
+   "errors": {
+    "401": "Unauthorized",
+    "429": "RateLimitExceeded",
+    "500": "ServiceUnavailable"
+   },
+   "rateGroup": "ACCOUNT"
+  },
+  "GET /api/v1/holdings": {
+   "operationId": "getHoldings",
+   "params": [
+    {
+     "name": "X-Tossinvest-Account",
+     "in": "header",
+     "required": true,
+     "type": "integer",
+     "enum": null,
+     "format": "int64"
+    },
+    {
+     "name": "symbol",
+     "in": "query",
+     "required": false,
+     "type": "string",
+     "enum": null,
+     "format": null
+    }
+   ],
+   "ok": {
+    "result.totalPurchaseAmount.krw": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "KRW로 거래되는 국내 종목의 합산 금액. 국내 종목이 없으면 0"
+    },
+    "result.totalPurchaseAmount.usd": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "USD로 거래되는 해외 종목의 합산 금액. 해외 종목이 없으면 null"
+    },
+    "result.marketValue.amount.krw": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "KRW로 거래되는 국내 종목의 합산 금액. 국내 종목이 없으면 0"
+    },
+    "result.marketValue.amount.usd": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "USD로 거래되는 해외 종목의 합산 금액. 해외 종목이 없으면 null"
+    },
+    "result.marketValue.amountAfterCost.krw": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "KRW로 거래되는 국내 종목의 합산 금액. 국내 종목이 없으면 0"
+    },
+    "result.marketValue.amountAfterCost.usd": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "USD로 거래되는 해외 종목의 합산 금액. 해외 종목이 없으면 null"
+    },
+    "result.profitLoss.amount.krw": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "KRW로 거래되는 국내 종목의 합산 금액. 국내 종목이 없으면 0"
+    },
+    "result.profitLoss.amount.usd": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "USD로 거래되는 해외 종목의 합산 금액. 해외 종목이 없으면 null"
+    },
+    "result.profitLoss.amountAfterCost.krw": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "KRW로 거래되는 국내 종목의 합산 금액. 국내 종목이 없으면 0"
+    },
+    "result.profitLoss.amountAfterCost.usd": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "USD로 거래되는 해외 종목의 합산 금액. 해외 종목이 없으면 null"
+    },
+    "result.profitLoss.rate": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "손익률 (소수비율). 전체 자산을 현재 환율로 원화 환산한 기준. 0.1516 = 15.16%"
+    },
+    "result.profitLoss.rateAfterCost": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "세금/수수료 공제 후 손익률 (소수비율). 전체 자산을 현재 환율로 원화 환산한 기준. 0.1406 = 14.06%"
+    },
+    "result.dailyProfitLoss.amount.krw": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "KRW로 거래되는 국내 종목의 합산 금액. 국내 종목이 없으면 0"
+    },
+    "result.dailyProfitLoss.amount.usd": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "USD로 거래되는 해외 종목의 합산 금액. 해외 종목이 없으면 null"
+    },
+    "result.dailyProfitLoss.rate": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "일간 손익률 (소수비율). 전체 자산을 현재 환율로 원화 환산한 기준. 0.0185 = 1.85%"
+    },
+    "result.items[].symbol": {
+     "type": "string",
+     "req": true,
+     "desc": "종목 심볼. KR: 6자리 종목코드 (숫자 또는 영문·숫자 조합), US: 티커"
+    },
+    "result.items[].name": {
+     "type": "string",
+     "req": true,
+     "desc": "종목명"
+    },
+    "result.items[].marketCountry": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "KR",
+      "US"
+     ],
+     "desc": "시장 국가 구분. - KR: 국내 주식 (KRX) - US: 미국 주식 (NYSE, NASDAQ 등)  클라이언트는 unknown enum 값을 허용하도록 구현해야 합니다. "
+    },
+    "result.items[].currency": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "KRW",
+      "USD"
+     ],
+     "desc": "통화 코드. - KRW: 한국 원화 - USD: 미국 달러  클라이언트는 unknown enum 값을 허용하도록 구현해야 합니다. "
+    },
+    "result.items[].quantity": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "보유 수량"
+    },
+    "result.items[].lastPrice": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "현재가. 거래 통화(currency) 기준"
+    },
+    "result.items[].averagePurchasePrice": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "매수 평균가. 거래 통화(currency) 기준"
+    },
+    "result.items[].marketValue.purchaseAmount": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "매입금액"
+    },
+    "result.items[].marketValue.amount": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "시장 평가금액"
+    },
+    "result.items[].marketValue.amountAfterCost": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "세금/수수료 공제 후 평가금액"
+    },
+    "result.items[].profitLoss.amount": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "손익금액"
+    },
+    "result.items[].profitLoss.amountAfterCost": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "세금/수수료 공제 후 손익금액"
+    },
+    "result.items[].profitLoss.rate": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "손익률. 소수비율 (0.1077 = 10.77%)"
+    },
+    "result.items[].profitLoss.rateAfterCost": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "세금/수수료 공제 후 손익률. 소수비율 (0.0846 = 8.46%)"
+    },
+    "result.items[].dailyProfitLoss.amount": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "일간 손익금액"
+    },
+    "result.items[].dailyProfitLoss.rate": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "일간 손익률. 소수비율 (0.0141 = 1.41%)"
+    },
+    "result.items[].cost.commission": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "수수료"
+    },
+    "result.items[].cost.tax": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "세금. 세금이 없는 경우 null"
+    }
+   },
+   "errors": {
+    "400": "AccountHeaderRequired",
+    "401": "Unauthorized",
+    "404": "NotFound",
+    "429": "RateLimitExceeded",
+    "500": "InternalErrorAsset"
+   },
+   "rateGroup": "ASSET"
+  },
+  "GET /api/v1/orders": {
+   "operationId": "getOrders",
+   "params": [
+    {
+     "name": "X-Tossinvest-Account",
+     "in": "header",
+     "required": true,
+     "type": "integer",
+     "enum": null,
+     "format": "int64"
+    },
+    {
+     "name": "status",
+     "in": "query",
+     "required": true,
+     "type": "string",
+     "enum": [
+      "OPEN",
+      "CLOSED"
+     ],
+     "format": null
+    },
+    {
+     "name": "symbol",
+     "in": "query",
+     "required": false,
+     "type": "string",
+     "enum": null,
+     "format": null
+    },
+    {
+     "name": "from",
+     "in": "query",
+     "required": false,
+     "type": "string",
+     "enum": null,
+     "format": "date"
+    },
+    {
+     "name": "to",
+     "in": "query",
+     "required": false,
+     "type": "string",
+     "enum": null,
+     "format": "date"
+    },
+    {
+     "name": "cursor",
+     "in": "query",
+     "required": false,
+     "type": "string",
+     "enum": null,
+     "format": null
+    },
+    {
+     "name": "limit",
+     "in": "query",
+     "required": false,
+     "type": "integer",
+     "enum": null,
+     "format": null,
+     "default": 20
+    }
+   ],
+   "ok": {
+    "result.orders[].orderId": {
+     "type": "string",
+     "req": true,
+     "desc": "주문 식별자"
+    },
+    "result.orders[].symbol": {
+     "type": "string",
+     "req": true,
+     "desc": "종목 심볼. KRX: 6자리 종목코드 (숫자 또는 영문·숫자 조합), US: 영문 티커"
+    },
+    "result.orders[].side": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "BUY",
+      "SELL"
+     ],
+     "desc": "주문 방향"
+    },
+    "result.orders[].orderType": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "LIMIT",
+      "MARKET"
+     ],
+     "desc": "호가 유형. - `LIMIT`: 지정가 - `MARKET`: 시장가  클라이언트는 unknown code 를 허용하도록 구현해야 합니다. "
+    },
+    "result.orders[].timeInForce": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "DAY",
+      "CLS",
+      "OPG"
+     ],
+     "desc": "주문 유효 조건 (Time In Force). `orderType` 과 결합되어 주문 방식이 결정됩니다 (예: `LIMIT` + `CLS` = LOC). - `DAY`: 당일 유효"
+    },
+    "result.orders[].status": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "PENDING",
+      "PENDING_CANCEL",
+      "PENDING_REPLACE",
+      "PARTIAL_FILLED",
+      "FILLED",
+      "CANCELED",
+      "REJECTED",
+      "CANCEL_REJECTED",
+      "REPLACE_REJECTED",
+      "REPLACED"
+     ],
+     "desc": "주문 상태. - `PENDING`: 체결 대기. 주문이 접수되어 체결을 대기 중인 상태 - `PENDING_CANCEL`: 취소 대기. 취소 요청이 접수되어 브로커 응답을 대기 중"
+    },
+    "result.orders[].price": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "주문 가격 (native currency). MARKET 주문 시 null"
+    },
+    "result.orders[].quantity": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "주문 수량"
+    },
+    "result.orders[].orderAmount": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "주문 금액 (USD). 금액 기반 US 시장가 매수 주문에만 해당. 그 외 null"
+    },
+    "result.orders[].currency": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "KRW",
+      "USD"
+     ],
+     "desc": "통화 코드. - KRW: 한국 원화 - USD: 미국 달러  클라이언트는 unknown enum 값을 허용하도록 구현해야 합니다. "
+    },
+    "result.orders[].orderedAt": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "주문 시간 (ISO 8601, KST)"
+    },
+    "result.orders[].canceledAt": {
+     "type": "string|null(date-time)",
+     "req": false,
+     "desc": "취소 시간 (ISO 8601, KST). 해당 없으면 null"
+    },
+    "result.orders[].execution.filledQuantity": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "체결 수량"
+    },
+    "result.orders[].execution.averageFilledPrice": {
+     "type": "string|null(decimal)",
+     "req": true,
+     "desc": "평균 체결 가격 (native currency). 부분 체결 시 체결된 건의 평균, 미체결 시 null"
+    },
+    "result.orders[].execution.filledAmount": {
+     "type": "string|null(decimal)",
+     "req": true,
+     "desc": "총 체결 금액 (native currency)"
+    },
+    "result.orders[].execution.commission": {
+     "type": "string|null(decimal)",
+     "req": true,
+     "desc": "총 체결 수수료 (native currency)"
+    },
+    "result.orders[].execution.tax": {
+     "type": "string|null(decimal)",
+     "req": true,
+     "desc": "총 체결 세금 (native currency)"
+    },
+    "result.orders[].execution.filledAt": {
+     "type": "string|null(date-time)",
+     "req": true,
+     "desc": "최종 체결 시간 (ISO 8601, KST)"
+    },
+    "result.orders[].execution.settlementDate": {
+     "type": "string|null(date)",
+     "req": true,
+     "desc": "결제 예정일 (YYYY-MM-DD, KST 기준). 미결제 시 null"
+    },
+    "result.nextCursor": {
+     "type": "string|null",
+     "req": true,
+     "desc": "다음 페이지 커서. 다음 페이지가 없으면 null"
+    },
+    "result.hasNext": {
+     "type": "boolean",
+     "req": true,
+     "desc": "다음 페이지 존재 여부"
+    }
+   },
+   "errors": {
+    "400": "잘못된 요청",
+    "401": "Unauthorized",
+    "404": "NotFound",
+    "429": "RateLimitExceeded",
+    "500": "InternalErrorOrderHistory"
+   },
+   "rateGroup": "ORDER_HISTORY"
+  },
+  "GET /api/v1/orders/{orderId}": {
+   "operationId": "getOrder",
+   "params": [
+    {
+     "name": "X-Tossinvest-Account",
+     "in": "header",
+     "required": true,
+     "type": "integer",
+     "enum": null,
+     "format": "int64"
+    },
+    {
+     "name": "orderId",
+     "in": "path",
+     "required": true,
+     "type": "string",
+     "enum": null,
+     "format": null
+    }
+   ],
+   "ok": {
+    "result.orderId": {
+     "type": "string",
+     "req": true,
+     "desc": "주문 식별자"
+    },
+    "result.symbol": {
+     "type": "string",
+     "req": true,
+     "desc": "종목 심볼. KRX: 6자리 종목코드 (숫자 또는 영문·숫자 조합), US: 영문 티커"
+    },
+    "result.side": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "BUY",
+      "SELL"
+     ],
+     "desc": "주문 방향"
+    },
+    "result.orderType": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "LIMIT",
+      "MARKET"
+     ],
+     "desc": "호가 유형. - `LIMIT`: 지정가 - `MARKET`: 시장가  클라이언트는 unknown code 를 허용하도록 구현해야 합니다. "
+    },
+    "result.timeInForce": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "DAY",
+      "CLS",
+      "OPG"
+     ],
+     "desc": "주문 유효 조건 (Time In Force). `orderType` 과 결합되어 주문 방식이 결정됩니다 (예: `LIMIT` + `CLS` = LOC). - `DAY`: 당일 유효"
+    },
+    "result.status": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "PENDING",
+      "PENDING_CANCEL",
+      "PENDING_REPLACE",
+      "PARTIAL_FILLED",
+      "FILLED",
+      "CANCELED",
+      "REJECTED",
+      "CANCEL_REJECTED",
+      "REPLACE_REJECTED",
+      "REPLACED"
+     ],
+     "desc": "주문 상태. - `PENDING`: 체결 대기. 주문이 접수되어 체결을 대기 중인 상태 - `PENDING_CANCEL`: 취소 대기. 취소 요청이 접수되어 브로커 응답을 대기 중"
+    },
+    "result.price": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "주문 가격 (native currency). MARKET 주문 시 null"
+    },
+    "result.quantity": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "주문 수량"
+    },
+    "result.orderAmount": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "주문 금액 (USD). 금액 기반 US 시장가 매수 주문에만 해당. 그 외 null"
+    },
+    "result.currency": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "KRW",
+      "USD"
+     ],
+     "desc": "통화 코드. - KRW: 한국 원화 - USD: 미국 달러  클라이언트는 unknown enum 값을 허용하도록 구현해야 합니다. "
+    },
+    "result.orderedAt": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "주문 시간 (ISO 8601, KST)"
+    },
+    "result.canceledAt": {
+     "type": "string|null(date-time)",
+     "req": false,
+     "desc": "취소 시간 (ISO 8601, KST). 해당 없으면 null"
+    },
+    "result.execution.filledQuantity": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "체결 수량"
+    },
+    "result.execution.averageFilledPrice": {
+     "type": "string|null(decimal)",
+     "req": true,
+     "desc": "평균 체결 가격 (native currency). 부분 체결 시 체결된 건의 평균, 미체결 시 null"
+    },
+    "result.execution.filledAmount": {
+     "type": "string|null(decimal)",
+     "req": true,
+     "desc": "총 체결 금액 (native currency)"
+    },
+    "result.execution.commission": {
+     "type": "string|null(decimal)",
+     "req": true,
+     "desc": "총 체결 수수료 (native currency)"
+    },
+    "result.execution.tax": {
+     "type": "string|null(decimal)",
+     "req": true,
+     "desc": "총 체결 세금 (native currency)"
+    },
+    "result.execution.filledAt": {
+     "type": "string|null(date-time)",
+     "req": true,
+     "desc": "최종 체결 시간 (ISO 8601, KST)"
+    },
+    "result.execution.settlementDate": {
+     "type": "string|null(date)",
+     "req": true,
+     "desc": "결제 예정일 (YYYY-MM-DD, KST 기준). 미결제 시 null"
+    }
+   },
+   "errors": {
+    "400": "AccountHeaderRequired",
+    "401": "Unauthorized",
+    "404": "OrderNotFound",
+    "429": "RateLimitExceeded",
+    "500": "InternalErrorOrderHistory"
+   },
+   "rateGroup": "ORDER_HISTORY"
+  },
+  "GET /api/v1/buying-power": {
+   "operationId": "getBuyingPower",
+   "params": [
+    {
+     "name": "X-Tossinvest-Account",
+     "in": "header",
+     "required": true,
+     "type": "integer",
+     "enum": null,
+     "format": "int64"
+    },
+    {
+     "name": "currency",
+     "in": "query",
+     "required": true,
+     "type": "string",
+     "enum": [
+      "KRW",
+      "USD"
+     ],
+     "format": null
+    }
+   ],
+   "ok": {
+    "result.currency": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "KRW",
+      "USD"
+     ],
+     "desc": "통화 코드. - KRW: 한국 원화 - USD: 미국 달러  클라이언트는 unknown enum 값을 허용하도록 구현해야 합니다. "
+    },
+    "result.cashBuyingPower": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "현금 기반 매수 가능 금액 (미수 미발생 기준). 순수 현금으로 매수할 수 있는 금액. KRW: 정수 (원 단위). USD: 소수점 포함 (달러 단위). "
+    }
+   },
+   "errors": {
+    "400": "잘못된 요청",
+    "401": "Unauthorized",
+    "404": "계좌 없음",
+    "429": "RateLimitExceeded",
+    "500": "InternalErrorOrderInfo"
+   },
+   "rateGroup": "ORDER_INFO"
+  },
+  "GET /api/v1/sellable-quantity": {
+   "operationId": "getSellableQuantity",
+   "params": [
+    {
+     "name": "X-Tossinvest-Account",
+     "in": "header",
+     "required": true,
+     "type": "integer",
+     "enum": null,
+     "format": "int64"
+    },
+    {
+     "name": "symbol",
+     "in": "query",
+     "required": true,
+     "type": "string",
+     "enum": null,
+     "format": null
+    }
+   ],
+   "ok": {
+    "result.sellableQuantity": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "판매 가능 수량. KR: 정수 (주 단위). US: 소수점 포함 가능 (주 단위). "
+    }
+   },
+   "errors": {
+    "400": "잘못된 요청",
+    "401": "Unauthorized",
+    "404": "NotFound",
+    "429": "RateLimitExceeded",
+    "500": "InternalErrorOrderInfo"
+   },
+   "rateGroup": "ORDER_INFO"
+  },
+  "GET /api/v1/commissions": {
+   "operationId": "getCommissions",
+   "params": [
+    {
+     "name": "X-Tossinvest-Account",
+     "in": "header",
+     "required": true,
+     "type": "integer",
+     "enum": null,
+     "format": "int64"
+    }
+   ],
+   "ok": {
+    "result[].marketCountry": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "KR",
+      "US"
+     ],
+     "desc": "시장 국가 구분. - KR: 국내 주식 (KRX) - US: 미국 주식 (NYSE, NASDAQ 등)  클라이언트는 unknown enum 값을 허용하도록 구현해야 합니다. "
+    },
+    "result[].commissionRate": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "매매 수수료율 (소수 비율). 예: `0.00015` = 0.015%"
+    },
+    "result[].startDate": {
+     "type": "string|null(date)",
+     "req": false,
+     "desc": "수수료 적용 시작일 (YYYY-MM-DD, KST 기준). 해외주식은 null"
+    },
+    "result[].endDate": {
+     "type": "string|null(date)",
+     "req": false,
+     "desc": "수수료 적용 종료일 (YYYY-MM-DD, KST 기준). 무기한 적용 시 null"
+    }
+   },
+   "errors": {
+    "400": "잘못된 요청",
+    "401": "Unauthorized",
+    "429": "RateLimitExceeded",
+    "500": "InternalErrorOrderInfo"
+   },
+   "rateGroup": "ORDER_INFO"
+  },
+  "GET /api/v1/transactions": {
+   "operationId": "getTransactions",
+   "params": [
+    {
+     "name": "X-Tossinvest-Account",
+     "in": "header",
+     "required": true,
+     "type": "integer",
+     "enum": null,
+     "format": "int64"
+    },
+    {
+     "name": "transactionTypes",
+     "in": "query",
+     "required": false,
+     "type": "array",
+     "enum": null,
+     "format": null
+    },
+    {
+     "name": "from",
+     "in": "query",
+     "required": false,
+     "type": "string",
+     "enum": null,
+     "format": "date"
+    },
+    {
+     "name": "to",
+     "in": "query",
+     "required": false,
+     "type": "string",
+     "enum": null,
+     "format": "date"
+    },
+    {
+     "name": "cursor",
+     "in": "query",
+     "required": false,
+     "type": "string",
+     "enum": null,
+     "format": null
+    },
+    {
+     "name": "limit",
+     "in": "query",
+     "required": false,
+     "type": "integer",
+     "enum": null,
+     "format": null,
+     "default": 20
+    }
+   ],
+   "ok": {
+    "result.transactions[].transactionType": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "BUY",
+      "SELL",
+      "SECURITIES_TRANSFER_IN",
+      "SECURITIES_TRANSFER_OUT",
+      "DEPOSIT",
+      "WITHDRAWAL",
+      "EXCHANGE_IN",
+      "EXCHANGE_OUT",
+      "DIVIDEND",
+      "INTEREST",
+      "FEE"
+     ],
+     "desc": "거래 유형. 요청 `transactionTypes` 와 같은 값 체계입니다. 매수·매도는 미결제와 결제 완료 내역을 모두 포함하며, 결제 완료 여부는 `settled`로 구분합니다"
+    },
+    "result.transactions[].marketCountry": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "KR",
+      "US"
+     ],
+     "desc": "거래가 속한 시장. 종목 거래는 거래된 시장입니다. 현금·환전 거래는 통화가 `KRW`이면 `KR`, `USD`이면 `US`입니다. 환전 한 건은 `KR` 거래와 `US` 거래, "
+    },
+    "result.transactions[].currency": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "KRW",
+      "USD"
+     ],
+     "desc": "이 거래의 모든 금액이 표시된 통화. `KR` 거래는 `KRW`, `US` 거래는 `USD`"
+    },
+    "result.transactions[].symbol": {
+     "type": "string|null",
+     "req": true,
+     "desc": "종목 심볼. 주식·옵션 거래에 제공하며, 주식 심볼을 확인할 수 없으면 null입니다. - 주식(`assetClass=STOCK`): `GET /api/v1/stocks/{symb"
+    },
+    "result.transactions[].assetClass": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "STOCK",
+      "BOND",
+      "OPTION"
+     ],
+     "nullable": true,
+     "desc": "거래 상품군. - `STOCK`: 주식. ETF·리츠·ETN 은 주식처럼 거래되므로 `STOCK` 이며, 세부 분류는 `GET /api/v1/stocks/{symbol}` 의 `s"
+    },
+    "result.transactions[].isinCode": {
+     "type": "string|null",
+     "req": true,
+     "desc": "국제증권식별번호 (ISO 6166). 주식·채권 거래에 채웁니다. 옵션은 ISIN 이 없고 현금 거래는 종목이 없어 null 입니다. 거래 시점의 ISIN 이므로, 국내 종목의 액"
+    },
+    "result.transactions[].quantity": {
+     "type": "string|null(decimal)",
+     "req": true,
+     "desc": "수량. `BUY`·`SELL`·`SECURITIES_TRANSFER_IN`·`SECURITIES_TRANSFER_OUT` 에 제공하며 그 외는 null 입니다. 옵션은 계약 수, "
+    },
+    "result.transactions[].filledPrice": {
+     "type": "string|null(decimal)",
+     "req": true,
+     "desc": "매매 단가. `BUY`·`SELL`에 제공하며 그 외는 null입니다. 국내주식 미결제(주문일·종목·매매방향별 합산)와 미국 주식 미결제(주문별 체결 누계)는 null 입니다. 국"
+    },
+    "result.transactions[].amount": {
+     "type": "string|null(decimal)",
+     "req": true,
+     "desc": "`currency` 통화 기준 거래금액. 합산 내역은 거래금액의 합계를 제공하며, 단가가 null일 수 있으므로 단가와 수량으로 재계산하지 않습니다. 증권 입출고(`SECURITI"
+    },
+    "result.transactions[].commission": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "수수료. 입출고·환전을 포함한 모든 유형에서 해당 거래의 금액을 제공하며, 값이 없으면 `\"0\"`입니다."
+    },
+    "result.transactions[].tax": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "해당 거래에 기록된 세금 합계. 값이 없으면 `\"0\"`입니다. 미국 채권 이자 입금의 세금은 `\"0\"`이며, 별도로 출금되는 원화 세금은 `WITHDRAWAL` 거래로 제공합니다."
+    },
+    "result.transactions[].netAmount": {
+     "type": "string|null(decimal)",
+     "req": true,
+     "desc": "수수료와 세금을 반영한 정산 금액입니다. 결제 완료 내역은 정산된 금액이며, 미결제 내역은 결제 전에 계산된 금액입니다. 부호 없이 절대값으로 제공합니다. 취소 여부에 따른 금액 "
+    },
+    "result.transactions[].exchangeRate": {
+     "type": "string|null(decimal)",
+     "req": true,
+     "desc": "해당 거래의 환율 (1 USD당 KRW). `currency`가 `USD`인 결제 완료 거래에 제공하며, 값이 없으면 null입니다. 증권 입출고는 null입니다. 미결제는 상품과"
+    },
+    "result.transactions[].settlementDate": {
+     "type": "string(date)",
+     "req": true,
+     "desc": "KST 기준 결제일 (YYYY-MM-DD). 모든 거래에 제공합니다. 결제된 매매는 결제일, 그 외 결제 완료 내역은 거래가 처리된 날짜이며 미결제 거래는 예상 결제일입니다. 미국"
+    },
+    "result.transactions[].settled": {
+     "type": "boolean",
+     "req": true,
+     "desc": "결제 완료 여부. 미결제는 false이며, 예상 결제일이 오늘 또는 과거여도 미결제일 수 있습니다."
+    },
+    "result.transactions[].transactionTime": {
+     "type": "string|null(date-time)",
+     "req": true,
+     "desc": "결제 완료 내역의 거래 처리일시(KST, +09:00). 매매는 결제 처리시각이며 주문시각이나 체결시각이 아닙니다. 국내 취소거래는 취소 시점입니다. 미결제는 null입니다. 조회"
+    },
+    "result.transactions[].isCancellation": {
+     "type": "boolean",
+     "req": true,
+     "desc": "국내 거래의 취소 여부. true이면 거래를 취소한 내역이며, 원거래는 목록에서 제외됩니다. 취소 내역의 거래 유형은 원래 유형을 유지합니다. 입금(`DEPOSIT`) 취소는 계좌"
+    },
+    "result.nextCursor": {
+     "type": "string|null",
+     "req": true,
+     "desc": "다음 페이지 커서. 다음 페이지가 없으면 null입니다. 값의 길이와 내부 구조에 의존하지 말고 그대로 전달하세요. 문서 예시의 커서는 실제 요청에 사용할 수 없는 가상 값입니다."
+    },
+    "result.hasNext": {
+     "type": "boolean",
+     "req": true,
+     "desc": "다음 페이지 존재 여부"
+    }
+   },
+   "errors": {
+    "400": "잘못된 요청",
+    "401": "Unauthorized",
+    "404": "계좌를 찾을 수 없음",
+    "429": "RateLimitExceeded",
+    "500": "InternalErrorTransaction"
+   },
+   "rateGroup": "TRANSACTION"
+  },
+  "GET /api/v1/prices": {
+   "operationId": "getPrices",
+   "params": [
+    {
+     "name": "symbols",
+     "in": "query",
+     "required": true,
+     "type": "string",
+     "enum": null,
+     "format": null
+    }
+   ],
+   "ok": {
+    "result[].symbol": {
+     "type": "string",
+     "req": true,
+     "desc": "종목 심볼"
+    },
+    "result[].timestamp": {
+     "type": "string|null(date-time)",
+     "req": false,
+     "desc": "데이터 시각. 체결 미발생 등으로 시각이 없을 경우 null"
+    },
+    "result[].lastPrice": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "현재가"
+    },
+    "result[].currency": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "KRW",
+      "USD"
+     ],
+     "desc": "통화 코드. - KRW: 한국 원화 - USD: 미국 달러  클라이언트는 unknown enum 값을 허용하도록 구현해야 합니다. "
+    }
+   },
+   "errors": {
+    "400": "잘못된 요청",
+    "404": "NotFound",
+    "429": "RateLimitExceeded",
+    "500": "InternalErrorMarketData"
+   },
+   "rateGroup": "MARKET_DATA"
+  },
+  "GET /api/v1/candles": {
+   "operationId": "getCandles",
+   "params": [
+    {
+     "name": "symbol",
+     "in": "query",
+     "required": true,
+     "type": "string",
+     "enum": null,
+     "format": null
+    },
+    {
+     "name": "interval",
+     "in": "query",
+     "required": true,
+     "type": "string",
+     "enum": [
+      "1m",
+      "1d"
+     ],
+     "format": null
+    },
+    {
+     "name": "count",
+     "in": "query",
+     "required": false,
+     "type": "integer",
+     "enum": null,
+     "format": null,
+     "default": 100
+    },
+    {
+     "name": "before",
+     "in": "query",
+     "required": false,
+     "type": "string",
+     "enum": null,
+     "format": "date-time"
+    },
+    {
+     "name": "adjusted",
+     "in": "query",
+     "required": false,
+     "type": "boolean",
+     "enum": null,
+     "format": null,
+     "default": true
+    }
+   ],
+   "ok": {
+    "result.candles[].timestamp": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "봉 기준 시각 - `1m`: 봉 종료 시각. 해당 봉은 `[timestamp - 1분, timestamp)` 구간의 체결을 집계합니다. - `1d`: 해당 거래일 (시각은 현지 자"
+    },
+    "result.candles[].openPrice": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "시가"
+    },
+    "result.candles[].highPrice": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "고가"
+    },
+    "result.candles[].lowPrice": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "저가"
+    },
+    "result.candles[].closePrice": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "종가"
+    },
+    "result.candles[].volume": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "거래량"
+    },
+    "result.candles[].currency": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "KRW",
+      "USD"
+     ],
+     "desc": "통화 코드. - KRW: 한국 원화 - USD: 미국 달러  클라이언트는 unknown enum 값을 허용하도록 구현해야 합니다. "
+    },
+    "result.nextBefore": {
+     "type": "string|null(date-time)",
+     "req": false,
+     "desc": "다음 페이지 조회 시 `before` 쿼리 파라미터에 그대로 전달. 마지막 페이지면 null."
+    }
+   },
+   "errors": {
+    "400": "잘못된 요청",
+    "404": "NotFound",
+    "429": "RateLimitExceeded",
+    "500": "InternalErrorMarketData"
+   },
+   "rateGroup": "MARKET_DATA_CHART"
+  },
+  "GET /api/v1/exchange-rate": {
+   "operationId": "getExchangeRate",
+   "params": [
+    {
+     "name": "dateTime",
+     "in": "query",
+     "required": false,
+     "type": "string",
+     "enum": null,
+     "format": "date-time"
+    },
+    {
+     "name": "baseCurrency",
+     "in": "query",
+     "required": true,
+     "type": "string",
+     "enum": [
+      "KRW",
+      "USD"
+     ],
+     "format": null
+    },
+    {
+     "name": "quoteCurrency",
+     "in": "query",
+     "required": true,
+     "type": "string",
+     "enum": [
+      "KRW",
+      "USD"
+     ],
+     "format": null
+    }
+   ],
+   "ok": {
+    "result.baseCurrency": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "KRW",
+      "USD"
+     ],
+     "desc": "통화 코드. - KRW: 한국 원화 - USD: 미국 달러  클라이언트는 unknown enum 값을 허용하도록 구현해야 합니다. "
+    },
+    "result.quoteCurrency": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "KRW",
+      "USD"
+     ],
+     "desc": "통화 코드. - KRW: 한국 원화 - USD: 미국 달러  클라이언트는 unknown enum 값을 허용하도록 구현해야 합니다. "
+    },
+    "result.rate": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "매수 환율 (1 baseCurrency = ? quoteCurrency)"
+    },
+    "result.midRate": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "매매기준율 (은행간 mid rate)"
+    },
+    "result.basisPoint": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "매매기준율(midRate) 대비 basis points. (rate - midRate) / midRate * 10000"
+    },
+    "result.rateChangeType": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "UP",
+      "EQUAL",
+      "DOWN"
+     ],
+     "desc": "등락 구분"
+    },
+    "result.validFrom": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "환율 유효 시작 시각"
+    },
+    "result.validUntil": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "환율 유효 종료 시각"
+    }
+   },
+   "errors": {
+    "400": "잘못된 요청",
+    "404": "환율 정보 없음",
+    "429": "RateLimitExceeded",
+    "500": "InternalErrorMarketInfo"
+   },
+   "rateGroup": "MARKET_INFO"
+  },
+  "GET /api/v1/market-calendar/US": {
+   "operationId": "getUsMarketCalendar",
+   "params": [
+    {
+     "name": "date",
+     "in": "query",
+     "required": false,
+     "type": "string",
+     "enum": null,
+     "format": "date"
+    }
+   ],
+   "ok": {
+    "result.today.date": {
+     "type": "string(date)",
+     "req": true,
+     "desc": "영업일 (미국 현지 기준)"
+    },
+    "result.today.dayMarket": {
+     "type": "object|null",
+     "req": false
+    },
+    "result.today.dayMarket.startTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "데이마켓 시작"
+    },
+    "result.today.dayMarket.endTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "데이마켓 종료"
+    },
+    "result.today.preMarket": {
+     "type": "object|null",
+     "req": false
+    },
+    "result.today.preMarket.startTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "프리마켓 시작"
+    },
+    "result.today.preMarket.endTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "프리마켓 종료"
+    },
+    "result.today.regularMarket": {
+     "type": "object|null",
+     "req": false
+    },
+    "result.today.regularMarket.startTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "정규장 시작"
+    },
+    "result.today.regularMarket.endTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "정규장 종료"
+    },
+    "result.today.afterMarket": {
+     "type": "object|null",
+     "req": false
+    },
+    "result.today.afterMarket.startTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "애프터마켓 시작"
+    },
+    "result.today.afterMarket.endTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "애프터마켓 종료"
+    },
+    "result.previousBusinessDay.date": {
+     "type": "string(date)",
+     "req": true,
+     "desc": "영업일 (미국 현지 기준)"
+    },
+    "result.previousBusinessDay.dayMarket": {
+     "type": "object|null",
+     "req": false
+    },
+    "result.previousBusinessDay.dayMarket.startTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "데이마켓 시작"
+    },
+    "result.previousBusinessDay.dayMarket.endTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "데이마켓 종료"
+    },
+    "result.previousBusinessDay.preMarket": {
+     "type": "object|null",
+     "req": false
+    },
+    "result.previousBusinessDay.preMarket.startTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "프리마켓 시작"
+    },
+    "result.previousBusinessDay.preMarket.endTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "프리마켓 종료"
+    },
+    "result.previousBusinessDay.regularMarket": {
+     "type": "object|null",
+     "req": false
+    },
+    "result.previousBusinessDay.regularMarket.startTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "정규장 시작"
+    },
+    "result.previousBusinessDay.regularMarket.endTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "정규장 종료"
+    },
+    "result.previousBusinessDay.afterMarket": {
+     "type": "object|null",
+     "req": false
+    },
+    "result.previousBusinessDay.afterMarket.startTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "애프터마켓 시작"
+    },
+    "result.previousBusinessDay.afterMarket.endTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "애프터마켓 종료"
+    },
+    "result.nextBusinessDay.date": {
+     "type": "string(date)",
+     "req": true,
+     "desc": "영업일 (미국 현지 기준)"
+    },
+    "result.nextBusinessDay.dayMarket": {
+     "type": "object|null",
+     "req": false
+    },
+    "result.nextBusinessDay.dayMarket.startTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "데이마켓 시작"
+    },
+    "result.nextBusinessDay.dayMarket.endTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "데이마켓 종료"
+    },
+    "result.nextBusinessDay.preMarket": {
+     "type": "object|null",
+     "req": false
+    },
+    "result.nextBusinessDay.preMarket.startTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "프리마켓 시작"
+    },
+    "result.nextBusinessDay.preMarket.endTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "프리마켓 종료"
+    },
+    "result.nextBusinessDay.regularMarket": {
+     "type": "object|null",
+     "req": false
+    },
+    "result.nextBusinessDay.regularMarket.startTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "정규장 시작"
+    },
+    "result.nextBusinessDay.regularMarket.endTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "정규장 종료"
+    },
+    "result.nextBusinessDay.afterMarket": {
+     "type": "object|null",
+     "req": false
+    },
+    "result.nextBusinessDay.afterMarket.startTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "애프터마켓 시작"
+    },
+    "result.nextBusinessDay.afterMarket.endTime": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "애프터마켓 종료"
+    }
+   },
+   "errors": {
+    "429": "RateLimitExceeded",
+    "500": "InternalErrorMarketInfo"
+   },
+   "rateGroup": "MARKET_INFO"
+  },
+  "GET /api/v1/stocks": {
+   "operationId": "getStocks",
+   "params": [
+    {
+     "name": "symbols",
+     "in": "query",
+     "required": true,
+     "type": "string",
+     "enum": null,
+     "format": null
+    }
+   ],
+   "ok": {
+    "result[].symbol": {
+     "type": "string",
+     "req": true,
+     "desc": "종목 심볼."
+    },
+    "result[].name": {
+     "type": "string",
+     "req": true,
+     "desc": "종목명 (한글)"
+    },
+    "result[].englishName": {
+     "type": "string",
+     "req": true,
+     "desc": "영문 종목명"
+    },
+    "result[].isinCode": {
+     "type": "string",
+     "req": true,
+     "desc": "국제증권식별번호 (ISO 6166)"
+    },
+    "result[].market": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "KOSPI",
+      "KOSDAQ",
+      "NYSE",
+      "NASDAQ",
+      "AMEX",
+      "KR_ETC",
+      "US_ETC"
+     ],
+     "desc": "상장 시장. warnings API의 exchange(거래소 단위)와 달리 시장 세그먼트 단위로 구분"
+    },
+    "result[].securityType": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "STOCK",
+      "FOREIGN_STOCK",
+      "DEPOSITARY_RECEIPT",
+      "INFRASTRUCTURE_FUND",
+      "REIT",
+      "ETF",
+      "FOREIGN_ETF",
+      "ETN",
+      "STOCK_WARRANTS"
+     ],
+     "desc": "종목 유형"
+    },
+    "result[].isCommonShare": {
+     "type": "boolean",
+     "req": true,
+     "desc": "보통주 여부. 우선주인 경우 false"
+    },
+    "result[].status": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "SCHEDULED",
+      "ACTIVE",
+      "DELISTED"
+     ],
+     "desc": "상장 상태"
+    },
+    "result[].currency": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "KRW",
+      "USD"
+     ],
+     "desc": "통화 코드. - KRW: 한국 원화 - USD: 미국 달러  클라이언트는 unknown enum 값을 허용하도록 구현해야 합니다. "
+    },
+    "result[].listDate": {
+     "type": "string|null(date)",
+     "req": false,
+     "desc": "상장일 (YYYY-MM-DD, KST 기준). 정보 미제공 시 null"
+    },
+    "result[].delistDate": {
+     "type": "string|null(date)",
+     "req": false,
+     "desc": "상장폐지일 (YYYY-MM-DD, KST 기준). 활성 종목은 null"
+    },
+    "result[].sharesOutstanding": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "발행주식수"
+    },
+    "result[].leverageFactor": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "레버리지 배수. ETF/ETN에만 적용 (1.0, 2.0, -1.0 등). 일반 주식 등 해당 없는 종목은 null"
+    },
+    "result[].koreanMarketDetail": {
+     "type": "object|null",
+     "req": false
+    },
+    "result[].koreanMarketDetail.liquidationTrading": {
+     "type": "boolean",
+     "req": true,
+     "desc": "정리매매 여부 (상장폐지 절차 진행 중)."
+    },
+    "result[].koreanMarketDetail.nxtSupported": {
+     "type": "boolean",
+     "req": true,
+     "desc": "NXT 대체거래소 지원 여부"
+    },
+    "result[].koreanMarketDetail.krxTradingSuspended": {
+     "type": "boolean",
+     "req": true,
+     "desc": "KRX 거래정지 여부"
+    },
+    "result[].koreanMarketDetail.nxtTradingSuspended": {
+     "type": "boolean|null",
+     "req": false,
+     "desc": "NXT 거래정지 여부. NXT 미지원 종목(nxtSupported=false)은 null"
+    }
+   },
+   "errors": {
+    "400": "잘못된 요청",
+    "401": "Unauthorized",
+    "403": "Forbidden",
+    "429": "RateLimitExceeded",
+    "500": "InternalErrorStock"
+   },
+   "rateGroup": "STOCK"
+  },
+  "GET /api/v1/conditional-orders": {
+   "operationId": "getConditionalOrders",
+   "params": [
+    {
+     "name": "X-Tossinvest-Account",
+     "in": "header",
+     "required": true,
+     "type": "integer",
+     "enum": null,
+     "format": "int64"
+    },
+    {
+     "name": "status",
+     "in": "query",
+     "required": true,
+     "type": "string",
+     "enum": [
+      "OPEN",
+      "CLOSED"
+     ],
+     "format": null
+    },
+    {
+     "name": "symbol",
+     "in": "query",
+     "required": false,
+     "type": "string",
+     "enum": null,
+     "format": null
+    },
+    {
+     "name": "cursor",
+     "in": "query",
+     "required": false,
+     "type": "string",
+     "enum": null,
+     "format": null
+    },
+    {
+     "name": "limit",
+     "in": "query",
+     "required": false,
+     "type": "integer",
+     "enum": null,
+     "format": null,
+     "default": 20
+    }
+   ],
+   "ok": {
+    "result.conditionalOrders[].conditionalOrderId": {
+     "type": "string",
+     "req": true,
+     "desc": "조건주문 식별자. 상세 조회·수정·취소에 사용합니다. "
+    },
+    "result.conditionalOrders[].type": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "SINGLE",
+      "OCO",
+      "OTO"
+     ],
+     "desc": "조건주문 타입. - `SINGLE`: 한 조건만 감시 - `OCO` (One-Cancels-the-Other): 두 조건을 동시에 감시, 하나의 조건 충족 시 나머지 조건 자동 취"
+    },
+    "result.conditionalOrders[].status": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "WATCHING",
+      "PAUSED",
+      "ORDERING",
+      "ORDERED",
+      "COMPLETED",
+      "EXPIRED"
+     ],
+     "desc": "조건주문(그룹) 상태 — 살아있는 조건(leg)의 상태를 대표로 따릅니다. leg 전용 상태인 `HOLDING`·`CANCELED` 는 최상위 status 로는 내려오지 않습니다 "
+    },
+    "result.conditionalOrders[].symbol": {
+     "type": "string",
+     "req": true,
+     "desc": "종목 심볼. KRX: 6자리 종목코드 (숫자 또는 영문·숫자 조합), US: 영문 티커"
+    },
+    "result.conditionalOrders[].market": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "KR",
+      "US"
+     ],
+     "desc": "시장 구분"
+    },
+    "result.conditionalOrders[].quantity": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "매매 수량 (주 단위, 그룹 공통)."
+    },
+    "result.conditionalOrders[].orderType": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "LIMIT",
+      "MARKET"
+     ],
+     "desc": "호가유형 (그룹 공통). LIMIT(지정가)/MARKET(시장가)."
+    },
+    "result.conditionalOrders[].expireDate": {
+     "type": "string(date)",
+     "req": false,
+     "desc": "조건주문 만료일 (조건주문 1건의 모든 감시 조건이 공유). 이 날짜까지 미충족 시 자동 만료됩니다."
+    },
+    "result.conditionalOrders[].first.type": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "STOP",
+      "PROFIT_RATE"
+     ],
+     "desc": "감시 조건 세부 타입 (그룹 타입을 구성하는 단위). - `STOP`: 가격 트리거 - `PROFIT_RATE`: 목표 수익률(%) 트리거  그룹(OCO/OTO)의 `first` "
+    },
+    "result.conditionalOrders[].first.status": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "WATCHING",
+      "HOLDING",
+      "PAUSED",
+      "ORDERING",
+      "ORDERED",
+      "COMPLETED",
+      "EXPIRED",
+      "CANCELED"
+     ],
+     "desc": "조건(leg) 단위 상태. 최상위 조건주문 `status` 와 달리 leg 전용인 `HOLDING`·`CANCELED` 를 포함합니다. - `HOLDING`: 선행 조건(OTO f"
+    },
+    "result.conditionalOrders[].first.orderSide": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "BUY",
+      "SELL"
+     ],
+     "desc": "매매 유형 (매수/매도). 조건 충족 시 이 유형으로 주문을 냅니다. 등록 요청의 `orderSide` 와 같은 값입니다."
+    },
+    "result.conditionalOrders[].first.triggerPrice": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "이 가격에 닿으면 트리거됩니다. 현재 지원 조건은 항상 값이 존재하나, 향후 수익률(PROFIT_RATE)·추종형 조건은 고정 트리거가가 없어 null 일 수 있습니다. "
+    },
+    "result.conditionalOrders[].first.targetProfitRate": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "[PROFIT_RATE 전용] 감시 수익률. **퍼센트(%) 단위**입니다 (예: `10.5` = +10.5%). PROFIT_RATE 이 아닌 조건이면 null. "
+    },
+    "result.conditionalOrders[].first.orderPrice": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "주문 가격(지정가). 그룹 호가유형(orderType)이 LIMIT 이면 값이 있고, MARKET 이면 null."
+    },
+    "result.conditionalOrders[].first.triggeredOrderId": {
+     "type": "string|null",
+     "req": false,
+     "desc": "조건 충족으로 생성된 주문의 ID. 일반 주문 API(`GET /orders/{orderId}` 등)에 그대로 사용할 수 있습니다. 주문 생성 전이면 null. "
+    },
+    "result.conditionalOrders[].second": {
+     "type": "object|null",
+     "req": false
+    },
+    "result.conditionalOrders[].second.type": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "STOP",
+      "PROFIT_RATE"
+     ],
+     "desc": "감시 조건 세부 타입 (그룹 타입을 구성하는 단위). - `STOP`: 가격 트리거 - `PROFIT_RATE`: 목표 수익률(%) 트리거  그룹(OCO/OTO)의 `first` "
+    },
+    "result.conditionalOrders[].second.status": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "WATCHING",
+      "HOLDING",
+      "PAUSED",
+      "ORDERING",
+      "ORDERED",
+      "COMPLETED",
+      "EXPIRED",
+      "CANCELED"
+     ],
+     "desc": "조건(leg) 단위 상태. 최상위 조건주문 `status` 와 달리 leg 전용인 `HOLDING`·`CANCELED` 를 포함합니다. - `HOLDING`: 선행 조건(OTO f"
+    },
+    "result.conditionalOrders[].second.orderSide": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "BUY",
+      "SELL"
+     ],
+     "desc": "매매 유형 (매수/매도). 조건 충족 시 이 유형으로 주문을 냅니다. 등록 요청의 `orderSide` 와 같은 값입니다."
+    },
+    "result.conditionalOrders[].second.triggerPrice": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "이 가격에 닿으면 트리거됩니다. 현재 지원 조건은 항상 값이 존재하나, 향후 수익률(PROFIT_RATE)·추종형 조건은 고정 트리거가가 없어 null 일 수 있습니다. "
+    },
+    "result.conditionalOrders[].second.targetProfitRate": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "[PROFIT_RATE 전용] 감시 수익률. **퍼센트(%) 단위**입니다 (예: `10.5` = +10.5%). PROFIT_RATE 이 아닌 조건이면 null. "
+    },
+    "result.conditionalOrders[].second.orderPrice": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "주문 가격(지정가). 그룹 호가유형(orderType)이 LIMIT 이면 값이 있고, MARKET 이면 null."
+    },
+    "result.conditionalOrders[].second.triggeredOrderId": {
+     "type": "string|null",
+     "req": false,
+     "desc": "조건 충족으로 생성된 주문의 ID. 일반 주문 API(`GET /orders/{orderId}` 등)에 그대로 사용할 수 있습니다. 주문 생성 전이면 null. "
+    },
+    "result.conditionalOrders[].createdAt": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "조건주문 등록 시각 (KST)"
+    },
+    "result.nextCursor": {
+     "type": "string|null",
+     "req": false,
+     "desc": "다음 페이지 커서. 마지막 페이지면 null."
+    },
+    "result.hasNext": {
+     "type": "boolean",
+     "req": true,
+     "desc": "다음 페이지 존재 여부"
+    }
+   },
+   "errors": {
+    "400": "잘못된 요청",
+    "422": "비즈니스 규칙 위반"
+   },
+   "rateGroup": "CONDITIONAL_ORDER_HISTORY"
+  },
+  "GET /api/v1/conditional-orders/{conditionalOrderId}": {
+   "operationId": "getConditionalOrder",
+   "params": [
+    {
+     "name": "X-Tossinvest-Account",
+     "in": "header",
+     "required": true,
+     "type": "integer",
+     "enum": null,
+     "format": "int64"
+    },
+    {
+     "name": "conditionalOrderId",
+     "in": "path",
+     "required": true,
+     "type": "string",
+     "enum": null,
+     "format": null
+    }
+   ],
+   "ok": {
+    "result.conditionalOrderId": {
+     "type": "string",
+     "req": true,
+     "desc": "조건주문 식별자. 상세 조회·수정·취소에 사용합니다. "
+    },
+    "result.type": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "SINGLE",
+      "OCO",
+      "OTO"
+     ],
+     "desc": "조건주문 타입. - `SINGLE`: 한 조건만 감시 - `OCO` (One-Cancels-the-Other): 두 조건을 동시에 감시, 하나의 조건 충족 시 나머지 조건 자동 취"
+    },
+    "result.status": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "WATCHING",
+      "PAUSED",
+      "ORDERING",
+      "ORDERED",
+      "COMPLETED",
+      "EXPIRED"
+     ],
+     "desc": "조건주문(그룹) 상태 — 살아있는 조건(leg)의 상태를 대표로 따릅니다. leg 전용 상태인 `HOLDING`·`CANCELED` 는 최상위 status 로는 내려오지 않습니다 "
+    },
+    "result.symbol": {
+     "type": "string",
+     "req": true,
+     "desc": "종목 심볼. KRX: 6자리 종목코드 (숫자 또는 영문·숫자 조합), US: 영문 티커"
+    },
+    "result.market": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "KR",
+      "US"
+     ],
+     "desc": "시장 구분"
+    },
+    "result.quantity": {
+     "type": "string(decimal)",
+     "req": true,
+     "desc": "매매 수량 (주 단위, 그룹 공통)."
+    },
+    "result.orderType": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "LIMIT",
+      "MARKET"
+     ],
+     "desc": "호가유형 (그룹 공통). LIMIT(지정가)/MARKET(시장가)."
+    },
+    "result.expireDate": {
+     "type": "string(date)",
+     "req": false,
+     "desc": "조건주문 만료일 (조건주문 1건의 모든 감시 조건이 공유). 이 날짜까지 미충족 시 자동 만료됩니다."
+    },
+    "result.first.type": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "STOP",
+      "PROFIT_RATE"
+     ],
+     "desc": "감시 조건 세부 타입 (그룹 타입을 구성하는 단위). - `STOP`: 가격 트리거 - `PROFIT_RATE`: 목표 수익률(%) 트리거  그룹(OCO/OTO)의 `first` "
+    },
+    "result.first.status": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "WATCHING",
+      "HOLDING",
+      "PAUSED",
+      "ORDERING",
+      "ORDERED",
+      "COMPLETED",
+      "EXPIRED",
+      "CANCELED"
+     ],
+     "desc": "조건(leg) 단위 상태. 최상위 조건주문 `status` 와 달리 leg 전용인 `HOLDING`·`CANCELED` 를 포함합니다. - `HOLDING`: 선행 조건(OTO f"
+    },
+    "result.first.orderSide": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "BUY",
+      "SELL"
+     ],
+     "desc": "매매 유형 (매수/매도). 조건 충족 시 이 유형으로 주문을 냅니다. 등록 요청의 `orderSide` 와 같은 값입니다."
+    },
+    "result.first.triggerPrice": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "이 가격에 닿으면 트리거됩니다. 현재 지원 조건은 항상 값이 존재하나, 향후 수익률(PROFIT_RATE)·추종형 조건은 고정 트리거가가 없어 null 일 수 있습니다. "
+    },
+    "result.first.targetProfitRate": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "[PROFIT_RATE 전용] 감시 수익률. **퍼센트(%) 단위**입니다 (예: `10.5` = +10.5%). PROFIT_RATE 이 아닌 조건이면 null. "
+    },
+    "result.first.orderPrice": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "주문 가격(지정가). 그룹 호가유형(orderType)이 LIMIT 이면 값이 있고, MARKET 이면 null."
+    },
+    "result.first.triggeredOrderId": {
+     "type": "string|null",
+     "req": false,
+     "desc": "조건 충족으로 생성된 주문의 ID. 일반 주문 API(`GET /orders/{orderId}` 등)에 그대로 사용할 수 있습니다. 주문 생성 전이면 null. "
+    },
+    "result.second": {
+     "type": "object|null",
+     "req": false
+    },
+    "result.second.type": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "STOP",
+      "PROFIT_RATE"
+     ],
+     "desc": "감시 조건 세부 타입 (그룹 타입을 구성하는 단위). - `STOP`: 가격 트리거 - `PROFIT_RATE`: 목표 수익률(%) 트리거  그룹(OCO/OTO)의 `first` "
+    },
+    "result.second.status": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "WATCHING",
+      "HOLDING",
+      "PAUSED",
+      "ORDERING",
+      "ORDERED",
+      "COMPLETED",
+      "EXPIRED",
+      "CANCELED"
+     ],
+     "desc": "조건(leg) 단위 상태. 최상위 조건주문 `status` 와 달리 leg 전용인 `HOLDING`·`CANCELED` 를 포함합니다. - `HOLDING`: 선행 조건(OTO f"
+    },
+    "result.second.orderSide": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "BUY",
+      "SELL"
+     ],
+     "desc": "매매 유형 (매수/매도). 조건 충족 시 이 유형으로 주문을 냅니다. 등록 요청의 `orderSide` 와 같은 값입니다."
+    },
+    "result.second.triggerPrice": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "이 가격에 닿으면 트리거됩니다. 현재 지원 조건은 항상 값이 존재하나, 향후 수익률(PROFIT_RATE)·추종형 조건은 고정 트리거가가 없어 null 일 수 있습니다. "
+    },
+    "result.second.targetProfitRate": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "[PROFIT_RATE 전용] 감시 수익률. **퍼센트(%) 단위**입니다 (예: `10.5` = +10.5%). PROFIT_RATE 이 아닌 조건이면 null. "
+    },
+    "result.second.orderPrice": {
+     "type": "string|null(decimal)",
+     "req": false,
+     "desc": "주문 가격(지정가). 그룹 호가유형(orderType)이 LIMIT 이면 값이 있고, MARKET 이면 null."
+    },
+    "result.second.triggeredOrderId": {
+     "type": "string|null",
+     "req": false,
+     "desc": "조건 충족으로 생성된 주문의 ID. 일반 주문 API(`GET /orders/{orderId}` 등)에 그대로 사용할 수 있습니다. 주문 생성 전이면 null. "
+    },
+    "result.createdAt": {
+     "type": "string(date-time)",
+     "req": true,
+     "desc": "조건주문 등록 시각 (KST)"
+    }
+   },
+   "errors": {
+    "400": "잘못된 요청 (형식이 잘못된 `conditionalOrderId` 등)",
+    "404": "조건주문 없음"
+   },
+   "rateGroup": "CONDITIONAL_ORDER_HISTORY"
+  }
+ },
+ "unconfirmed": [
+  "Date 응답 헤더(A17)",
+  "429/401/403이 주문을 만들지 않았다는 명시(A5)",
+  "주문 생성 직후 목록 반영 지연(A9)",
+  "기업행위(분할 등)의 보유 반영 시점(A16)",
+  "LOC 접수 마감 시각(A19)",
+  "허용 IP 개수·반영 시간·개인 신청 자격",
+  "매도 대금 재사용 시점(A6)",
+  "실제 응답 본문(명세의 스키마와 예시만 봤다. 실호출 없음)"
+ ],
+ "candlesNote": "adjusted 기본 true. 제공 시작 이전 구간은 false여도 수정주가만 있다(faq). 미국은 기준가가 직전 종가와 5% 넘게 차이 날 때만 조정(faq). 일봉 거래량은 시간외 체결을 포함할 수 있다. 미국 일봉 종가 = 정규장 공식 종가(faq).",
+ "executionNote": "execution 객체는 항상 있다. 체결 전 filledQuantity=\"0\", 나머지는 null. 웹소켓 order에는 execution.filledAt이 없다."
+}

@@ -6896,6 +6896,162 @@
    ]
   },
   {
+   "id": "dataset_distribution_index_float_whole",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "SPY",
+      "distributions",
+      "i",
+      50
+     ],
+     "value": 3133.0
+    }
+   ]
+  },
+  {
+   "id": "dataset_distribution_index_float_fraction",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "SPY",
+      "distributions",
+      "i",
+      50
+     ],
+     "value": 3133.5
+    }
+   ]
+  },
+  {
+   "id": "after_rebalance_nothing_left_ends_on_the_day",
+   "portfolio": {
+    "id": "after_rebalance_nothing_left_ends_on_the_day",
+    "name": "after_rebalance_nothing_left_ends_on_the_day",
+    "weights": {
+     "VOO": 50,
+     "SCHD": 50
+    }
+   },
+   "options": {
+    "start": "2024-06-03",
+    "end": "2024-06-28",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "calendar",
+     "period": "monthly"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 5000,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "VOO",
+      "distributions",
+      "y",
+      98
+     ],
+     "value": -0.99
+    }
+   ]
+  },
+  {
+   "id": "after_rebalance_nothing_left_ends_later",
+   "portfolio": {
+    "id": "after_rebalance_nothing_left_ends_later",
+    "name": "after_rebalance_nothing_left_ends_later",
+    "weights": {
+     "VOO": 50,
+     "SCHD": 50
+    }
+   },
+   "options": {
+    "start": "2024-06-03",
+    "end": "2024-07-15",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "calendar",
+     "period": "monthly"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 5000,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "VOO",
+      "distributions",
+      "y",
+      98
+     ],
+     "value": -0.99
+    }
+   ]
+  },
+  {
    "id": "dataset_distribution_minus_one",
    "portfolio": {
     "id": "spy",
@@ -8241,6 +8397,60 @@
    }
   },
   {
+   "id": "rule_interval_at_the_limit",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2000-01-03",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "interval",
+     "months": 1000000000
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "rule_interval_below_the_limit",
+   "portfolio": {
+    "id": "spy",
+    "name": "spy",
+    "weights": {
+     "SPY": 100
+    }
+   },
+   "options": {
+    "start": "2000-01-03",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "interval",
+     "months": 999999999
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
    "id": "rule_band_negative_width",
    "portfolio": {
     "id": "spy",
@@ -8942,6 +9152,2798 @@
      "value": -1
     }
    ]
+  },
+  {
+   "id": "m3_bounds_qld40_sym_band8full",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    },
+    "bounds": {
+     "QLD": {
+      "minPct": 36,
+      "maxPct": 44
+     },
+     "SCHD": {
+      "minPct": 26,
+      "maxPct": 34
+     },
+     "SGOV": {
+      "minPct": 16,
+      "maxPct": 24
+     },
+     "GLDM": {
+      "minPct": 6,
+      "maxPct": 14
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 8,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_bounds_qld40_asym_composite8partial",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    },
+    "bounds": {
+     "QLD": {
+      "maxPct": 43
+     },
+     "GLDM": {
+      "minPct": 7
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "composite",
+     "bandPct": 8,
+     "policy": "partial"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 5,
+    "slippageBps": 5,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_bounds_qld40_oneside_band8partial",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    },
+    "bounds": {
+     "QLD": {
+      "maxPct": 46
+     }
+    }
+   },
+   "options": {
+    "start": "2008-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 8,
+     "policy": "partial"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_bounds_qqqm50_sym_band8full",
+   "portfolio": {
+    "id": "qqqm50",
+    "name": "qqqm50",
+    "weights": {
+     "QQQM": 50,
+     "SCHD": 25,
+     "SGOV": 15,
+     "GLDM": 10
+    },
+    "bounds": {
+     "QQQM": {
+      "minPct": 46,
+      "maxPct": 54
+     },
+     "SCHD": {
+      "minPct": 21,
+      "maxPct": 29
+     },
+     "SGOV": {
+      "minPct": 11,
+      "maxPct": 19
+     },
+     "GLDM": {
+      "minPct": 6,
+      "maxPct": 14
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 8,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 5,
+    "slippageBps": 5,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_bounds_qqqm50_asym_composite8partial",
+   "portfolio": {
+    "id": "qqqm50",
+    "name": "qqqm50",
+    "weights": {
+     "QQQM": 50,
+     "SCHD": 25,
+     "SGOV": 15,
+     "GLDM": 10
+    },
+    "bounds": {
+     "QQQM": {
+      "maxPct": 53
+     },
+     "GLDM": {
+      "minPct": 7
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "composite",
+     "bandPct": 8,
+     "policy": "partial"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_bounds_qqqm50_oneside_band8partial",
+   "portfolio": {
+    "id": "qqqm50",
+    "name": "qqqm50",
+    "weights": {
+     "QQQM": 50,
+     "SCHD": 25,
+     "SGOV": 15,
+     "GLDM": 10
+    },
+    "bounds": {
+     "QQQM": {
+      "maxPct": 56
+     }
+    }
+   },
+   "options": {
+    "start": "2008-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 8,
+     "policy": "partial"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 5,
+    "slippageBps": 5,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_bounds_voo55_sym_band8full",
+   "portfolio": {
+    "id": "voo55",
+    "name": "voo55",
+    "weights": {
+     "VOO": 55,
+     "SCHD": 25,
+     "SGOV": 10,
+     "GLDM": 10
+    },
+    "bounds": {
+     "VOO": {
+      "minPct": 51,
+      "maxPct": 59
+     },
+     "SCHD": {
+      "minPct": 21,
+      "maxPct": 29
+     },
+     "SGOV": {
+      "minPct": 6,
+      "maxPct": 14
+     },
+     "GLDM": {
+      "minPct": 6,
+      "maxPct": 14
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 8,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_bounds_voo55_asym_composite8partial",
+   "portfolio": {
+    "id": "voo55",
+    "name": "voo55",
+    "weights": {
+     "VOO": 55,
+     "SCHD": 25,
+     "SGOV": 10,
+     "GLDM": 10
+    },
+    "bounds": {
+     "VOO": {
+      "maxPct": 58
+     },
+     "GLDM": {
+      "minPct": 7
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "composite",
+     "bandPct": 8,
+     "policy": "partial"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 5,
+    "slippageBps": 5,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_bounds_voo55_oneside_band8partial",
+   "portfolio": {
+    "id": "voo55",
+    "name": "voo55",
+    "weights": {
+     "VOO": 55,
+     "SCHD": 25,
+     "SGOV": 10,
+     "GLDM": 10
+    },
+    "bounds": {
+     "VOO": {
+      "maxPct": 61
+     }
+    }
+   },
+   "options": {
+    "start": "2008-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 8,
+     "policy": "partial"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_bounds_qld65_sym_band8full",
+   "portfolio": {
+    "id": "qld65",
+    "name": "qld65",
+    "weights": {
+     "QLD": 65,
+     "SCHD": 25,
+     "SGOV": 5,
+     "GLDM": 5
+    },
+    "bounds": {
+     "QLD": {
+      "minPct": 61,
+      "maxPct": 69
+     },
+     "SCHD": {
+      "minPct": 21,
+      "maxPct": 29
+     },
+     "SGOV": {
+      "minPct": 1,
+      "maxPct": 9
+     },
+     "GLDM": {
+      "minPct": 1,
+      "maxPct": 9
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 8,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 5,
+    "slippageBps": 5,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_bounds_qld65_asym_composite8partial",
+   "portfolio": {
+    "id": "qld65",
+    "name": "qld65",
+    "weights": {
+     "QLD": 65,
+     "SCHD": 25,
+     "SGOV": 5,
+     "GLDM": 5
+    },
+    "bounds": {
+     "QLD": {
+      "maxPct": 68
+     },
+     "GLDM": {
+      "minPct": 2
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "composite",
+     "bandPct": 8,
+     "policy": "partial"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_bounds_qld65_oneside_band8partial",
+   "portfolio": {
+    "id": "qld65",
+    "name": "qld65",
+    "weights": {
+     "QLD": 65,
+     "SCHD": 25,
+     "SGOV": 5,
+     "GLDM": 5
+    },
+    "bounds": {
+     "QLD": {
+      "maxPct": 71
+     }
+    }
+   },
+   "options": {
+    "start": "2008-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 8,
+     "policy": "partial"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 5,
+    "slippageBps": 5,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_bounds_qld40_sym_band8partial",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    },
+    "bounds": {
+     "QLD": {
+      "minPct": 36,
+      "maxPct": 44
+     },
+     "SCHD": {
+      "minPct": 26,
+      "maxPct": 34
+     },
+     "SGOV": {
+      "minPct": 16,
+      "maxPct": 24
+     },
+     "GLDM": {
+      "minPct": 6,
+      "maxPct": 14
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 8,
+     "policy": "partial"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_bounds_qld65_sym_band8partial",
+   "portfolio": {
+    "id": "qld65",
+    "name": "qld65",
+    "weights": {
+     "QLD": 65,
+     "SCHD": 25,
+     "SGOV": 5,
+     "GLDM": 5
+    },
+    "bounds": {
+     "QLD": {
+      "minPct": 61,
+      "maxPct": 69
+     },
+     "SCHD": {
+      "minPct": 21,
+      "maxPct": 29
+     },
+     "SGOV": {
+      "minPct": 1,
+      "maxPct": 9
+     },
+     "GLDM": {
+      "minPct": 1,
+      "maxPct": 9
+     }
+    }
+   },
+   "options": {
+    "start": "2008-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 8,
+     "policy": "partial"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 5,
+    "slippageBps": 5,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_bounds_qqqm50_asym_band8full",
+   "portfolio": {
+    "id": "qqqm50",
+    "name": "qqqm50",
+    "weights": {
+     "QQQM": 50,
+     "SCHD": 25,
+     "SGOV": 15,
+     "GLDM": 10
+    },
+    "bounds": {
+     "QQQM": {
+      "maxPct": 53
+     },
+     "GLDM": {
+      "minPct": 7
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 8,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_bounds_voo55_asym_band8full",
+   "portfolio": {
+    "id": "voo55",
+    "name": "voo55",
+    "weights": {
+     "VOO": 55,
+     "SCHD": 25,
+     "SGOV": 10,
+     "GLDM": 10
+    },
+    "bounds": {
+     "VOO": {
+      "maxPct": 58
+     },
+     "GLDM": {
+      "minPct": 7
+     }
+    }
+   },
+   "options": {
+    "start": "2008-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 8,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 5,
+    "slippageBps": 5,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_bounds_qld40_oneside_composite8full",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    },
+    "bounds": {
+     "QLD": {
+      "maxPct": 46
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "composite",
+     "bandPct": 8,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_bounds_voo55_oneside_composite8full",
+   "portfolio": {
+    "id": "voo55",
+    "name": "voo55",
+    "weights": {
+     "VOO": 55,
+     "SCHD": 25,
+     "SGOV": 10,
+     "GLDM": 10
+    },
+    "bounds": {
+     "VOO": {
+      "maxPct": 61
+     }
+    }
+   },
+   "options": {
+    "start": "2000-01-03",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "composite",
+     "bandPct": 8,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 5,
+    "slippageBps": 5,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_bounds_unused_quarterly",
+   "portfolio": {
+    "id": "qqqm50",
+    "name": "qqqm50",
+    "weights": {
+     "QQQM": 50,
+     "SCHD": 25,
+     "SGOV": 15,
+     "GLDM": 10
+    },
+    "bounds": {
+     "QQQM": {
+      "minPct": 46,
+      "maxPct": 54
+     },
+     "SCHD": {
+      "minPct": 21,
+      "maxPct": 29
+     },
+     "SGOV": {
+      "minPct": 11,
+      "maxPct": 19
+     },
+     "GLDM": {
+      "minPct": 6,
+      "maxPct": 14
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "calendar",
+     "period": "quarterly"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_bounds_unused_none",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    },
+    "bounds": {
+     "QLD": {
+      "maxPct": 43
+     },
+     "GLDM": {
+      "minPct": 7
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 300,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_bounds_wider_than_band",
+   "portfolio": {
+    "id": "voo55",
+    "name": "voo55",
+    "weights": {
+     "VOO": 55,
+     "SCHD": 25,
+     "SGOV": 10,
+     "GLDM": 10
+    },
+    "bounds": {
+     "VOO": {
+      "maxPct": 70
+     },
+     "SGOV": {
+      "minPct": 0
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 3,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_shortfall_qld40_200_none_drip",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 200,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall"
+   }
+  },
+  {
+   "id": "m3_shortfall_qqqm50_200_none_cash",
+   "portfolio": {
+    "id": "qqqm50",
+    "name": "qqqm50",
+    "weights": {
+     "QQQM": 50,
+     "SCHD": 25,
+     "SGOV": 15,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 200,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 10,
+    "slippageBps": 5,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall"
+   }
+  },
+  {
+   "id": "m3_shortfall_voo55_200_quarterly_cash",
+   "portfolio": {
+    "id": "voo55",
+    "name": "voo55",
+    "weights": {
+     "VOO": 55,
+     "SCHD": 25,
+     "SGOV": 10,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 200,
+    "rebalance": {
+     "kind": "calendar",
+     "period": "quarterly"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall"
+   }
+  },
+  {
+   "id": "m3_shortfall_qld65_200_band5full_drip",
+   "portfolio": {
+    "id": "qld65",
+    "name": "qld65",
+    "weights": {
+     "QLD": 65,
+     "SCHD": 25,
+     "SGOV": 5,
+     "GLDM": 5
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 200,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 5,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 10,
+    "slippageBps": 5,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall"
+   }
+  },
+  {
+   "id": "m3_shortfall_qld40_200_compositepartial_drip",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 200,
+    "rebalance": {
+     "kind": "composite",
+     "bandPct": 5,
+     "policy": "partial"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall"
+   }
+  },
+  {
+   "id": "m3_shortfall_qqqm50_200_compositepartial_cash",
+   "portfolio": {
+    "id": "qqqm50",
+    "name": "qqqm50",
+    "weights": {
+     "QQQM": 50,
+     "SCHD": 25,
+     "SGOV": 15,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 200,
+    "rebalance": {
+     "kind": "composite",
+     "bandPct": 5,
+     "policy": "partial"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 10,
+    "slippageBps": 5,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall"
+   }
+  },
+  {
+   "id": "m3_shortfall_voo55_1500_none_cash",
+   "portfolio": {
+    "id": "voo55",
+    "name": "voo55",
+    "weights": {
+     "VOO": 55,
+     "SCHD": 25,
+     "SGOV": 10,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 1500,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall"
+   }
+  },
+  {
+   "id": "m3_shortfall_qld65_1500_quarterly_drip",
+   "portfolio": {
+    "id": "qld65",
+    "name": "qld65",
+    "weights": {
+     "QLD": 65,
+     "SCHD": 25,
+     "SGOV": 5,
+     "GLDM": 5
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 1500,
+    "rebalance": {
+     "kind": "calendar",
+     "period": "quarterly"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 10,
+    "slippageBps": 5,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall"
+   }
+  },
+  {
+   "id": "m3_shortfall_qld40_1500_band5full_drip",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 1500,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 5,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall"
+   }
+  },
+  {
+   "id": "m3_shortfall_qqqm50_1500_band5full_cash",
+   "portfolio": {
+    "id": "qqqm50",
+    "name": "qqqm50",
+    "weights": {
+     "QQQM": 50,
+     "SCHD": 25,
+     "SGOV": 15,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 1500,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 5,
+     "policy": "full"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 10,
+    "slippageBps": 5,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall"
+   }
+  },
+  {
+   "id": "m3_shortfall_voo55_1500_compositepartial_cash",
+   "portfolio": {
+    "id": "voo55",
+    "name": "voo55",
+    "weights": {
+     "VOO": 55,
+     "SCHD": 25,
+     "SGOV": 10,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 1500,
+    "rebalance": {
+     "kind": "composite",
+     "bandPct": 5,
+     "policy": "partial"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall"
+   }
+  },
+  {
+   "id": "m3_shortfall_qld65_25000_none_drip",
+   "portfolio": {
+    "id": "qld65",
+    "name": "qld65",
+    "weights": {
+     "QLD": 65,
+     "SCHD": 25,
+     "SGOV": 5,
+     "GLDM": 5
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 25000,
+    "rebalance": {
+     "kind": "none"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 10,
+    "slippageBps": 5,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall"
+   }
+  },
+  {
+   "id": "m3_shortfall_qld40_25000_quarterly_drip",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 25000,
+    "rebalance": {
+     "kind": "calendar",
+     "period": "quarterly"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall"
+   }
+  },
+  {
+   "id": "m3_shortfall_qqqm50_25000_quarterly_cash",
+   "portfolio": {
+    "id": "qqqm50",
+    "name": "qqqm50",
+    "weights": {
+     "QQQM": 50,
+     "SCHD": 25,
+     "SGOV": 15,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 25000,
+    "rebalance": {
+     "kind": "calendar",
+     "period": "quarterly"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 10,
+    "slippageBps": 5,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall"
+   }
+  },
+  {
+   "id": "m3_shortfall_voo55_25000_band5full_cash",
+   "portfolio": {
+    "id": "voo55",
+    "name": "voo55",
+    "weights": {
+     "VOO": 55,
+     "SCHD": 25,
+     "SGOV": 10,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 25000,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 5,
+     "policy": "full"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall"
+   }
+  },
+  {
+   "id": "m3_shortfall_qld65_25000_compositepartial_drip",
+   "portfolio": {
+    "id": "qld65",
+    "name": "qld65",
+    "weights": {
+     "QLD": 65,
+     "SCHD": 25,
+     "SGOV": 5,
+     "GLDM": 5
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 25000,
+    "rebalance": {
+     "kind": "composite",
+     "bandPct": 5,
+     "policy": "partial"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 10,
+    "slippageBps": 5,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall"
+   }
+  },
+  {
+   "id": "m3_korea_qld40_annual_none_d0",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2008-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 300,
+    "rebalance": {
+     "kind": "calendar",
+     "period": "annual"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": true,
+    "taxMode": "korea",
+    "taxDeductionKrw": 0,
+    "dividendWithholdingPct": 20
+   }
+  },
+  {
+   "id": "m3_korea_qqqm50_annual_none_d2500000",
+   "portfolio": {
+    "id": "qqqm50",
+    "name": "qqqm50",
+    "weights": {
+     "QQQM": 50,
+     "SCHD": 25,
+     "SGOV": 15,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "calendar",
+     "period": "annual"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 5,
+    "slippageBps": 5,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false,
+    "taxMode": "korea",
+    "taxDeductionKrw": 2500000,
+    "contributionPolicy": "shortfall"
+   }
+  },
+  {
+   "id": "m3_korea_voo55_annual_none_d1e12",
+   "portfolio": {
+    "id": "voo55",
+    "name": "voo55",
+    "weights": {
+     "VOO": 55,
+     "SCHD": 25,
+     "SGOV": 10,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "calendar",
+     "period": "annual"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false,
+    "taxMode": "korea",
+    "taxDeductionKrw": 1000000000000.0
+   }
+  },
+  {
+   "id": "m3_korea_qld65_annual_fxApplied_d0",
+   "portfolio": {
+    "id": "qld65",
+    "name": "qld65",
+    "weights": {
+     "QLD": 65,
+     "SCHD": 25,
+     "SGOV": 5,
+     "GLDM": 5
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 300,
+    "rebalance": {
+     "kind": "calendar",
+     "period": "annual"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 5,
+    "slippageBps": 5,
+    "taxRatePct": 22,
+    "fxMode": "fxApplied",
+    "real": false,
+    "taxMode": "korea",
+    "taxDeductionKrw": 0
+   }
+  },
+  {
+   "id": "m3_korea_qld40_annual_fxApplied_d2500000",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "calendar",
+     "period": "annual"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "fxApplied",
+    "real": false,
+    "taxMode": "korea",
+    "taxDeductionKrw": 2500000
+   }
+  },
+  {
+   "id": "m3_korea_qqqm50_band5full_none_d0",
+   "portfolio": {
+    "id": "qqqm50",
+    "name": "qqqm50",
+    "weights": {
+     "QQQM": 50,
+     "SCHD": 25,
+     "SGOV": 15,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2008-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 5,
+     "policy": "full"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 5,
+    "slippageBps": 5,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": true,
+    "taxMode": "korea",
+    "taxDeductionKrw": 0,
+    "contributionPolicy": "shortfall"
+   }
+  },
+  {
+   "id": "m3_korea_voo55_band5full_none_d2500000",
+   "portfolio": {
+    "id": "voo55",
+    "name": "voo55",
+    "weights": {
+     "VOO": 55,
+     "SCHD": 25,
+     "SGOV": 10,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 300,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 5,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false,
+    "taxMode": "korea",
+    "taxDeductionKrw": 2500000
+   }
+  },
+  {
+   "id": "m3_korea_qld65_band5full_none_d1e12",
+   "portfolio": {
+    "id": "qld65",
+    "name": "qld65",
+    "weights": {
+     "QLD": 65,
+     "SCHD": 25,
+     "SGOV": 5,
+     "GLDM": 5
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 5,
+     "policy": "full"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 5,
+    "slippageBps": 5,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false,
+    "taxMode": "korea",
+    "taxDeductionKrw": 1000000000000.0,
+    "dividendWithholdingPct": 20
+   }
+  },
+  {
+   "id": "m3_korea_qld40_band5full_fxApplied_d0",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 5,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "fxApplied",
+    "real": false,
+    "taxMode": "korea",
+    "taxDeductionKrw": 0
+   }
+  },
+  {
+   "id": "m3_korea_qqqm50_band5full_fxApplied_d2500000",
+   "portfolio": {
+    "id": "qqqm50",
+    "name": "qqqm50",
+    "weights": {
+     "QQQM": 50,
+     "SCHD": 25,
+     "SGOV": 15,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 300,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 5,
+     "policy": "full"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 5,
+    "slippageBps": 5,
+    "taxRatePct": 22,
+    "fxMode": "fxApplied",
+    "real": false,
+    "taxMode": "korea",
+    "taxDeductionKrw": 2500000,
+    "contributionPolicy": "shortfall"
+   }
+  },
+  {
+   "id": "m3_korea_voo55_band5partial_none_d0",
+   "portfolio": {
+    "id": "voo55",
+    "name": "voo55",
+    "weights": {
+     "VOO": 55,
+     "SCHD": 25,
+     "SGOV": 10,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2008-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 5,
+     "policy": "partial"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": true,
+    "taxMode": "korea",
+    "taxDeductionKrw": 0
+   }
+  },
+  {
+   "id": "m3_korea_qld65_band5partial_none_d2500000",
+   "portfolio": {
+    "id": "qld65",
+    "name": "qld65",
+    "weights": {
+     "QLD": 65,
+     "SCHD": 25,
+     "SGOV": 5,
+     "GLDM": 5
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 5,
+     "policy": "partial"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 5,
+    "slippageBps": 5,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false,
+    "taxMode": "korea",
+    "taxDeductionKrw": 2500000
+   }
+  },
+  {
+   "id": "m3_korea_qld40_band5partial_none_d1e12",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 300,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 5,
+     "policy": "partial"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false,
+    "taxMode": "korea",
+    "taxDeductionKrw": 1000000000000.0
+   }
+  },
+  {
+   "id": "m3_korea_qqqm50_band5partial_fxApplied_d0",
+   "portfolio": {
+    "id": "qqqm50",
+    "name": "qqqm50",
+    "weights": {
+     "QQQM": 50,
+     "SCHD": 25,
+     "SGOV": 15,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 5,
+     "policy": "partial"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 5,
+    "slippageBps": 5,
+    "taxRatePct": 22,
+    "fxMode": "fxApplied",
+    "real": false,
+    "taxMode": "korea",
+    "taxDeductionKrw": 0,
+    "contributionPolicy": "shortfall"
+   }
+  },
+  {
+   "id": "m3_korea_voo55_band5partial_fxApplied_d2500000",
+   "portfolio": {
+    "id": "voo55",
+    "name": "voo55",
+    "weights": {
+     "VOO": 55,
+     "SCHD": 25,
+     "SGOV": 10,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 5,
+     "policy": "partial"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "fxApplied",
+    "real": false,
+    "taxMode": "korea",
+    "taxDeductionKrw": 2500000,
+    "dividendWithholdingPct": 20
+   }
+  },
+  {
+   "id": "m3_korea_qld65_composite5full_none_d0",
+   "portfolio": {
+    "id": "qld65",
+    "name": "qld65",
+    "weights": {
+     "QLD": 65,
+     "SCHD": 25,
+     "SGOV": 5,
+     "GLDM": 5
+    }
+   },
+   "options": {
+    "start": "2008-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 300,
+    "rebalance": {
+     "kind": "composite",
+     "bandPct": 5,
+     "policy": "full"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 5,
+    "slippageBps": 5,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": true,
+    "taxMode": "korea",
+    "taxDeductionKrw": 0
+   }
+  },
+  {
+   "id": "m3_korea_qld40_composite5full_none_d2500000",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "composite",
+     "bandPct": 5,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false,
+    "taxMode": "korea",
+    "taxDeductionKrw": 2500000
+   }
+  },
+  {
+   "id": "m3_korea_qqqm50_composite5full_none_d1e12",
+   "portfolio": {
+    "id": "qqqm50",
+    "name": "qqqm50",
+    "weights": {
+     "QQQM": 50,
+     "SCHD": 25,
+     "SGOV": 15,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "composite",
+     "bandPct": 5,
+     "policy": "full"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 5,
+    "slippageBps": 5,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false,
+    "taxMode": "korea",
+    "taxDeductionKrw": 1000000000000.0,
+    "contributionPolicy": "shortfall"
+   }
+  },
+  {
+   "id": "m3_korea_voo55_composite5full_fxApplied_d0",
+   "portfolio": {
+    "id": "voo55",
+    "name": "voo55",
+    "weights": {
+     "VOO": 55,
+     "SCHD": 25,
+     "SGOV": 10,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 300,
+    "rebalance": {
+     "kind": "composite",
+     "bandPct": 5,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "fxApplied",
+    "real": false,
+    "taxMode": "korea",
+    "taxDeductionKrw": 0
+   }
+  },
+  {
+   "id": "m3_korea_qld65_composite5full_fxApplied_d2500000",
+   "portfolio": {
+    "id": "qld65",
+    "name": "qld65",
+    "weights": {
+     "QLD": 65,
+     "SCHD": 25,
+     "SGOV": 5,
+     "GLDM": 5
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "composite",
+     "bandPct": 5,
+     "policy": "full"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 5,
+    "slippageBps": 5,
+    "taxRatePct": 22,
+    "fxMode": "fxApplied",
+    "real": false,
+    "taxMode": "korea",
+    "taxDeductionKrw": 2500000
+   }
+  },
+  {
+   "id": "m3_korea_default_deduction_and_withholding",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 5,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false,
+    "taxMode": "korea"
+   }
+  },
+  {
+   "id": "m3_combo_qld40_band_bounds_shortfall_korea_real",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    },
+    "bounds": {
+     "QLD": {
+      "minPct": 36,
+      "maxPct": 44
+     },
+     "SCHD": {
+      "minPct": 26,
+      "maxPct": 34
+     },
+     "SGOV": {
+      "minPct": 16,
+      "maxPct": 24
+     },
+     "GLDM": {
+      "minPct": 6,
+      "maxPct": 14
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 500,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 8,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 5,
+    "slippageBps": 5,
+    "taxRatePct": 22,
+    "fxMode": "fxApplied",
+    "real": true,
+    "contributionPolicy": "shortfall",
+    "taxMode": "korea"
+   }
+  },
+  {
+   "id": "m3_combo_qqqm50_composite_bounds_cash_korea",
+   "portfolio": {
+    "id": "qqqm50",
+    "name": "qqqm50",
+    "weights": {
+     "QQQM": 50,
+     "SCHD": 25,
+     "SGOV": 15,
+     "GLDM": 10
+    },
+    "bounds": {
+     "QQQM": {
+      "maxPct": 53
+     },
+     "GLDM": {
+      "minPct": 7
+     }
+    }
+   },
+   "options": {
+    "start": "2008-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 250,
+    "rebalance": {
+     "kind": "composite",
+     "bandPct": 8,
+     "policy": "partial"
+    },
+    "reinvestDistributions": false,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall",
+    "taxMode": "korea",
+    "taxDeductionKrw": 0
+   }
+  },
+  {
+   "id": "m3_combo_voo55_partial_sym_korea_real_fx_none",
+   "portfolio": {
+    "id": "voo55",
+    "name": "voo55",
+    "weights": {
+     "VOO": 55,
+     "SCHD": 25,
+     "SGOV": 10,
+     "GLDM": 10
+    },
+    "bounds": {
+     "VOO": {
+      "minPct": 51,
+      "maxPct": 59
+     },
+     "SCHD": {
+      "minPct": 21,
+      "maxPct": 29
+     },
+     "SGOV": {
+      "minPct": 6,
+      "maxPct": 14
+     },
+     "GLDM": {
+      "minPct": 6,
+      "maxPct": 14
+     }
+    }
+   },
+   "options": {
+    "start": "2008-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 400,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 8,
+     "policy": "partial"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 10,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": true,
+    "contributionPolicy": "shortfall",
+    "taxMode": "korea"
+   }
+  },
+  {
+   "id": "m3_combo_qld65_zero_initial_composite_shortfall_korea",
+   "portfolio": {
+    "id": "qld65",
+    "name": "qld65",
+    "weights": {
+     "QLD": 65,
+     "SCHD": 25,
+     "SGOV": 5,
+     "GLDM": 5
+    },
+    "bounds": {
+     "QLD": {
+      "minPct": 61,
+      "maxPct": 69
+     },
+     "SCHD": {
+      "minPct": 21,
+      "maxPct": 29
+     },
+     "SGOV": {
+      "minPct": 1,
+      "maxPct": 9
+     },
+     "GLDM": {
+      "minPct": 1,
+      "maxPct": 9
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 0,
+    "monthlyContributionUsd": 800,
+    "rebalance": {
+     "kind": "composite",
+     "bandPct": 8,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall",
+    "taxMode": "korea",
+    "taxDeductionKrw": 2500000
+   }
+  },
+  {
+   "id": "m3_fail_invalid_bounds_target_outside",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    },
+    "bounds": {
+     "QLD": {
+      "maxPct": 30
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 8,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_fail_invalid_bounds_zero_weight_key",
+   "portfolio": {
+    "id": "m3_fail_invalid_bounds_zero_weight_key",
+    "name": "m3_fail_invalid_bounds_zero_weight_key",
+    "weights": {
+     "QLD": 50,
+     "SCHD": 50,
+     "SGOV": 0
+    },
+    "bounds": {
+     "SGOV": {
+      "minPct": 0
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 8,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_fail_invalid_bounds_unknown_key_on_calendar",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    },
+    "bounds": {
+     "NOPE": {
+      "maxPct": 50
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "calendar",
+     "period": "quarterly"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_fail_invalid_bounds_null_min",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    },
+    "bounds": {
+     "QLD": {
+      "minPct": null
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 8,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_fail_invalid_bounds_string_min",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    },
+    "bounds": {
+     "QLD": {
+      "minPct": "30"
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 8,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_fail_invalid_bounds_not_an_object",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    },
+    "bounds": [
+     30,
+     50
+    ]
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 8,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_fail_invalid_bounds_beats_empty_window",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    },
+    "bounds": {
+     "QLD": {
+      "minPct": 50
+     }
+    }
+   },
+   "options": {
+    "start": "2020-03-14",
+    "end": "2020-03-15",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 8,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_fail_invalid_rule_beats_invalid_bounds",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    },
+    "bounds": {
+     "QLD": {
+      "minPct": 50
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "weekly"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false
+   }
+  },
+  {
+   "id": "m3_fail_invalid_options_beats_invalid_bounds",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    },
+    "bounds": {
+     "QLD": {
+      "minPct": 50
+     }
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 8,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "taxMode": "bogus"
+   }
+  },
+  {
+   "id": "m3_fail_korea_fx_null_with_fx_none",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 5,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false,
+    "taxMode": "korea"
+   },
+   "mutations": [
+    {
+     "path": [
+      "fx",
+      "usdkrw",
+      5000
+     ],
+     "value": null
+    }
+   ]
+  },
+  {
+   "id": "m3_fail_fx_null_ignored_by_simple",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 5,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 22,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "shortfall"
+   },
+   "mutations": [
+    {
+     "path": [
+      "fx",
+      "usdkrw",
+      5000
+     ],
+     "value": null
+    }
+   ]
+  },
+  {
+   "id": "m3_fail_invalid_options_null_deduction",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 5,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "taxMode": "korea",
+    "taxDeductionKrw": null
+   }
+  },
+  {
+   "id": "m3_fail_invalid_options_negative_deduction",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 5,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "taxDeductionKrw": -1
+   }
+  },
+  {
+   "id": "m3_fail_invalid_options_unknown_policy",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 5,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "contributionPolicy": "bogus"
+   }
+  },
+  {
+   "id": "m3_fail_invalid_options_withholding_100",
+   "portfolio": {
+    "id": "qld40",
+    "name": "qld40",
+    "weights": {
+     "QLD": 40,
+     "SCHD": 30,
+     "SGOV": 20,
+     "GLDM": 10
+    }
+   },
+   "options": {
+    "start": "2015-01-02",
+    "end": "2026-11-03",
+    "dataMode": "extended",
+    "initialUsd": 10000,
+    "monthlyContributionUsd": 0,
+    "rebalance": {
+     "kind": "band",
+     "bandPct": 5,
+     "policy": "full"
+    },
+    "reinvestDistributions": true,
+    "feeBps": 0,
+    "slippageBps": 0,
+    "taxRatePct": 0,
+    "fxMode": "none",
+    "real": false,
+    "dividendWithholdingPct": 100
+   }
   }
  ]
 }
