@@ -38,7 +38,7 @@
 | **M3-3c 세금 경로** | 새 `crates/pbl-engine/src/tax_korea.rs`, `rebalance.rs` 일반화, `simulate.rs`의 `execute`와 ②단계, `engine.rs`의 환율 null 검사와 결과 조립, `lib.rs` | `korea` 거절을 지운다. `korea` 경로 골든, INV-38~40, 43 통과. `simple`은 비트까지 같음. 원천징수 추정(`dividendKrw`, `withholdingKrw`, INV-42 통과)과, 3d가 읽을 **거래 기록**(`Simulation`에 자산별 매수·매도·분배와 일별 움직임을 남기는 형식, `korea`에서만 남긴다)을 여기서 낸다. `fifo*` 필드는 이 시점에 없다(0으로 채우지 않는다) | Sonnet high | 3b 뒤 |
 | **M3-3d FIFO 참고 열** | 새 `crates/pbl-engine/src/tax_estimate.rs`, `lib.rs`, `engine.rs`의 `fifo*`·`unrealizedGainKrw` 연결 | 거래 기록을 읽는 순수 함수. 골든과 INV-41 통과 | Sonnet medium | 3c 뒤, M3-4와 **병렬**(`engine.rs`를 고치는 쪽은 이 조각뿐). 일정이 밀리면 뺄 수 있다(Q7) |
 | **M3-4 wasm과 이음새** | `crates/pbl-wasm/src/lib.rs`, `src/engine-client/*` | 새 옵션 전달, `taxEstimate`가 메타에 실림, 기존 wasm 시험 통과 | Sonnet medium | 3c 뒤, 3d와 병렬 |
-| **M3-5 UI** | `src/` 조건 패널, 구성 패널의 경계 입력, 세금 추정 표(추정 문구, FIFO 참고 열), `src/state/defaults.ts`, `e2e/` | "추정" 표시, 이동평균과 FIFO 병기, 폭 7개 넘침 0, e2e 통과. **`korea`로 바꾸면 세율이 22가 된다**(지금 화면 기본 `taxRatePct`는 0이라 그대로 두면 결정과 달리 세금 0을 추정으로 보여 준다). 탐색과 walk-forward는 `bounds`를 빼고 그렇게 표시한다(변경안 6.6), `korea` 탐색 시간을 잰다 | Sonnet high, Opus 검토 | M3-4 뒤. **M4b 병합 뒤에** 시작한다(`src/`가 겹친다) |
+| **M3-5 UI** | `src/` 조건 패널, 구성 패널의 경계 입력, 세금 추정 표(추정 문구, FIFO 참고 열), `src/state/defaults.ts`, `e2e/` | "추정" 표시, 이동평균과 FIFO 병기, 폭 7개 넘침 0, e2e 통과. **`korea`로 바꾸면 세율이 22가 된다**(지금 화면 기본 `taxRatePct`는 0이라 그대로 두면 결정과 달리 세금 0을 추정으로 보여 준다). 탐색과 walk-forward는 `bounds`를 빼고 그렇게 표시한다(변경안 6.6), `korea` 탐색 시간을 잰다 | Sonnet high, Opus 검토 | M3-4 뒤. M4b는 병합됐으므로 그 화면(`src/components/ExplorePanel.tsx`, `src/lib/explore.ts`)도 범위에 든다 |
 | **M3-6 게이트와 변이** | 원본 체크아웃 `check`·`check:data`, 변이 시험, 기록 | 기준 커밋과 `--full` 288건 동일, 새 케이스 차이 0, 변이 표 측정 | Sonnet high | 3d, 4 뒤 |
 | **검토** | 전체 | `reviewer`(Opus high), `data-auditor`(Fable high, 계산 경로) | 고정 | 3c·3d 뒤 한 번, 마지막에 한 번 |
 
@@ -62,7 +62,6 @@ M6(`pbl-core`)과의 관계: 부족분 우선 납입은 실계좌 추가 자금 
 | Q6 | 분배금 원천징수를 경로에 반영하나? | 결정 기록은 추정 표시뿐이다. 그대로 두면 **분배가 많은 포트폴리오가 상대적으로 유리하게 보인다.** 산술로 연 3.5% 분배에 15%면 연 약 0.5%p의 차이다. SGOV 이자는 면제일 수 있지만 확인하지 못했다. **(a) 표시만.** **(b) 옵션으로 경로에 반영** | (a)로 시작. 다만 화면에 "경로 미반영, 분배가 많은 쪽이 유리하게 보임"을 적는다. (b)는 원하면 M3 뒤 별도 조각으로 넣는다 |
 | Q7 | FIFO 참고 열을 M3에 넣나? | 결정 기록은 넣기로 했다. 비용은 로트 추적, Python 중복 구현, 음수 분배와 가치 0 로트 같은 경계 사례다. 경로를 바꾸지 않아 나중에 넣어도 기존 결과에 영향이 없다. 원천징수 추정은 결정 기록이 요구하므로 3c에 두고 함께 빠지지 않는다 | 넣되 세금 경로 뒤에 둔다(M3-3d). 일정이 밀리면 이것만 뺀다. 빼면 결정 기록에 날짜를 적어 정정한다 |
 | Q8 | 화면 기본값은? | 엔진 기본값은 호환을 위해 `target`, `simple`로 고정한다. 화면 기본값을 `shortfall`로 하면 앱의 목적(추가 자금 매수)에 맞지만 모든 기존 수치가 바뀌어 보인다. `korea`를 기본으로 하면 소액 포트폴리오의 세금이 대부분 0이 된다 | 화면도 처음에는 `target`, `simple`. M6에서 실계좌 흐름을 붙일 때 다시 정한다 |
-| Q9 | M3와 M4b의 순서는? | M4b는 `src/`만 고쳤고 구현·검토를 마쳐 병합 대기다. M3 엔진 조각은 겹치지 않고 M3-5 UI만 겹친다 | M3 엔진은 승인되는 대로 시작하고 M3-5는 M4b 병합 뒤에 한다 |
 
 ## 독립 검토 기록
 

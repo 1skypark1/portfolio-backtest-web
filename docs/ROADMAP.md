@@ -1,6 +1,6 @@
 # 실계좌 리밸런싱 로드맵
 
-상태: 확정(2026-11-04), M0, D, M1, M2 완료(2026-11-05). M4a와 M5 키트 준비도 끝났다. M4b는 병합 대기, M3은 설계를 마치고 소유자 승인 대기다.
+상태: 확정(2026-11-04), M0, D, M1, M2 완료(2026-11-05). M4a와 M5 키트 준비도 끝났다. M4b도 병합했다. 다음 구현은 M3이고, 설계를 마쳐 소유자 승인 대기다.
 
 ## 시작 순서
 
@@ -125,7 +125,7 @@ Python 파이프라인 → dataset.json → pbl-wasm(브라우저 Worker에서 �
 | M1 (완료 2026-11-05) | 언어 독립 테스트 벡터: 손계산 골든, 불변식, 실패 이유 대조 | 일부러 넣은 돈 회계 버그를 새 테스트가 잡음, 기존 252건의 탐지 여부 기록, 두 게이트 통과 | Sonnet high / Fable high |
 | M2 (완료 2026-11-05) | `pbl-engine`을 계약에서 새로 작성, `pbl-wasm`과 Worker로 UI 교체, TS 엔진 제거 | 대조 288건(252건 + 늘어난 케이스)과 M1 벡터 차이 0, `check:data` 통과, 입력 지연 실측([progress](progress.md)), 기존 완료 흐름 E2E 통과 | 구현 Sonnet high / Fable high |
 | M3 | 종목별 상하한, 부족분 우선 납입, 한국 세제 옵션. Python 대조도 독립적으로 추가. **설계 완료, 소유자 승인 대기: [M3 설계](m3/README.md)** | 기존 옵션 결과 불변, 새 규칙 대조 차이 0, 세금 "추정" 표시 | 설계 Opus xhigh, 구현 Sonnet high / Fable high |
-| M4 | 탐색, walk-forward, 내비게이션, 태블릿 레이아웃, 홈 화면 앱. **M4a(엔진과 무관한 절반: 내비게이션, 반응형, 홈 화면 앱, 레이아웃 지적)는 구현·병합했다. 탐색·walk-forward(M4b)는 구현했다(2026-11-05, 병합 대기)** | 지정 폭에서 가로 넘침 0, 신뢰도와 `actualOnly` 병기, 탐색 시간 실측 기록 | Sonnet high / Opus high |
+| M4 | 탐색, walk-forward, 내비게이션, 태블릿 레이아웃, 홈 화면 앱. **M4a(엔진과 무관한 절반: 내비게이션, 반응형, 홈 화면 앱, 레이아웃 지적)는 구현·병합했다. 탐색·walk-forward(M4b)는 구현·병합했다(2026-11-05)** | 지정 폭에서 가로 넘침 0, 신뢰도와 `actualOnly` 병기, 탐색 시간 실측 기록 | Sonnet high / Opus high |
 | M5 | 소유자 실행: 토스 신청·허용 IP·읽기 호출, Tailscale Serve, iPhone 패스키·푸시 실측 | 잔고 조회 성공, 폰에서 패스키 등록·인증과 푸시 수신 확인, 미확인 항목의 답 기록 | Sonnet medium / Opus high |
 | M6 | `pbl-core`, `pbl-toss`와 가짜 서버, `pbl-gateway`(읽기 전용), 장부, 알림, 섀도, 홈·리밸런스·기록 화면 | 섀도 2주 오류 0, 폰에서 앱 전체 확인, 앱에서 계획대로 수동 실행 2건 대사 일치 | Sonnet high / Opus high + Fable high |
 | M7 | 폰 승인과 자동 주문 | 장애 주입 전부 통과, 패스키 없는 승인 거부, 소유자 실행 소액 파일럿 대사 차이 0, `/security-review` 통과 | 설계 Opus xhigh, 구현 Sonnet high / Opus high + Fable high |
