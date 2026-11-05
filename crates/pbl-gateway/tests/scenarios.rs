@@ -446,17 +446,18 @@ async fn a_ledger_clock_that_runs_backwards_halts_in_memory_and_is_written_when_
     // the system clock jumps 10 s behind the last event (L6 allows 5 s)
     h.clock.set(ok_time - 10_000);
     h.check(CheckKind::Probe).await;
-    let core = h.gw.core.lock().unwrap();
-    assert!(
-        core.all_halt_codes().contains(&Code::ClockSkew),
-        "{:?}",
-        core.all_halt_codes()
-    );
-    assert!(
-        core.view.halt_codes().is_empty(),
-        "nothing could be written yet"
-    );
-    drop(core);
+    {
+        let core = h.gw.core.lock().unwrap();
+        assert!(
+            core.all_halt_codes().contains(&Code::ClockSkew),
+            "{:?}",
+            core.all_halt_codes()
+        );
+        assert!(
+            core.view.halt_codes().is_empty(),
+            "nothing could be written yet"
+        );
+    }
     // the clock recovers: the next beat writes the halt, and it is then a halt like any other (H1)
     h.clock.set(ok_time + 60_000);
     let gw = h.gw.clone();
