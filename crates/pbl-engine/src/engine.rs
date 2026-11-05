@@ -1627,8 +1627,9 @@ mod tests {
 
     #[test]
     fn a_weight_exactly_on_its_limit_is_not_a_breach() {
-        // Flat prices keep A at exactly 0.5; a limit at 50% must not fire (strict inequality, interpretation 12).
-        let flat = |a: f64| {
+        // A gains 50%: 75 / 125 = 0.6 and B's 50 / 125 = 0.4 sit exactly on limits of 60 and 40 (strict
+        // inequalities, interpretation 12), although the 5 point band around the 50/50 target would fire.
+        let prepared = |a: f64| {
             dataset(
                 json!({
                     "A": asset(json!([null, a, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")),
@@ -1639,17 +1640,12 @@ mod tests {
         };
         let o = options(json!({ "rebalance": { "kind": "band", "bandPct": 5, "policy": "full" } }));
         let mut p = portfolio(json!({ "A": 50, "B": 50 }));
-        p.bounds = Some(json!({ "A": { "minPct": 50, "maxPct": 50 } }));
-        assert!(
-            run_backtest(&flat(0.0), &p, &o)
-                .ok()
-                .expect("ok")
-                .rebalances
-                .is_empty()
-        );
-        // A hair above the limit is a breach.
-        let moved = run_backtest(&flat(1e-9), &p, &o);
-        assert_eq!(moved.ok().expect("ok").rebalances.len(), 1);
+        p.bounds = Some(json!({ "A": { "maxPct": 60 }, "B": { "minPct": 40 } }));
+        let on_the_limit = run_backtest(&prepared(0.5), &p, &o);
+        assert!(on_the_limit.ok().expect("ok").rebalances.is_empty());
+        // A hair beyond the limit is a breach.
+        let beyond = run_backtest(&prepared(0.5 + 1e-9), &p, &o);
+        assert_eq!(beyond.ok().expect("ok").rebalances.len(), 1);
     }
 
     #[test]
