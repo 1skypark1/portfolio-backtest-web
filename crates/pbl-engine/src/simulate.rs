@@ -12,6 +12,13 @@ use crate::dataset::{PreparedAsset, PreparedDataset};
 use crate::rebalance::{TRADE_EPSILON, post_trade_weights, solve_post_trade_value};
 use crate::types::{RebalanceEvent, RebalanceTrigger};
 
+/// One asset's weight limits in percent of the portfolio, already validated (`None` is no limit on that side).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct AssetBounds {
+    pub min_pct: Option<f64>,
+    pub max_pct: Option<f64>,
+}
+
 /// A validated rebalance rule in the form the loop uses.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Rule {
@@ -52,6 +59,8 @@ pub struct SimInput<'a> {
     pub assets: &'a [&'a PreparedAsset],
     /// Target weights as decimals, summing to 1.
     pub target: &'a [f64],
+    /// Limits aligned with `target`. They change only the band decision (`band` and `composite`).
+    pub bounds: &'a [AssetBounds],
     pub start: usize,
     pub end: usize,
     pub params: SimParams,
@@ -120,6 +129,7 @@ pub fn simulate(input: &SimInput) -> Simulation {
         prepared,
         assets,
         target,
+        bounds,
         start: s,
         end: e,
         params,
@@ -335,7 +345,7 @@ pub fn simulate(input: &SimInput) -> Simulation {
         previous_total = total;
 
         // Decisions made on this close are executed on the next one.
-        pending = decide(&rule, prepared, i, &holdings, total, target);
+        pending = decide(&rule, prepared, i, &holdings, total, target, bounds);
     }
     sim
 }
@@ -414,6 +424,7 @@ fn decide(
     holdings: &[f64],
     total: f64,
     target: &[f64],
+    bounds: &[AssetBounds],
 ) -> Option<Pending> {
     let band = match *rule {
         Rule::Band { band, .. } => band,
@@ -421,8 +432,21 @@ fn decide(
         _ => return None,
     };
     // The weight denominator is `total`, which holds the reinvest-off cash too (해석 확정 11).
+    // A side with a limit uses it (strictly); a side without keeps the band around the target, which together are
+    // exactly `|w - target| > band` when there are no limits (interpretation 12).
     let breached: Vec<bool> = (0..target.len())
-        .map(|a| (holdings[a] / total - target[a]).abs() > band)
+        .map(|a| {
+            let w = holdings[a] / total;
+            let above = match bounds[a].max_pct {
+                Some(max) => w > max / 100.0,
+                None => w - target[a] > band,
+            };
+            let below = match bounds[a].min_pct {
+                Some(min) => w < min / 100.0,
+                None => target[a] - w > band,
+            };
+            above || below
+        })
         .collect();
     if breached.iter().any(|b| *b) {
         Some(Pending { index: i, breached })

@@ -13,7 +13,9 @@ use crate::metrics::{
     MetricsInput, compute_correlation, compute_drawdown, compute_metrics, compute_period_returns,
     compute_reliability, compute_rolling,
 };
-use crate::simulate::{Rule, SimInput, SimParams, Simulation, first_funded_row, simulate};
+use crate::simulate::{
+    AssetBounds, Rule, SimInput, SimParams, Simulation, first_funded_row, simulate,
+};
 use crate::types::{
     BacktestFailure, BacktestOptions, BacktestOutcome, BacktestResult, BacktestWarning,
     CompareResult, FailureReason, NullGap, OkStatus, OrderedMap, PERIODS, Portfolio, RebalanceRule,
@@ -158,13 +160,6 @@ fn options_error(options: &BacktestOptions) -> Option<String> {
     None
 }
 
-/// One asset's bounds in percent, as validated by [`bounds_error`].
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub(crate) struct AssetBounds {
-    pub min_pct: Option<f64>,
-    pub max_pct: Option<f64>,
-}
-
 const BOUNDS_TOLERANCE: f64 = 1e-9;
 
 /// Validates `Portfolio::bounds` against the held assets and their target percentages (CONTRACT section 4,
@@ -233,6 +228,8 @@ struct Held<'a> {
     asset_ids: Vec<String>,
     assets: Vec<&'a PreparedAsset>,
     target: Vec<f64>,
+    /// Per-asset limits aligned with `asset_ids` (all `None` without `bounds`).
+    bounds: Vec<AssetBounds>,
 }
 
 fn resolve_portfolio<'a>(
@@ -293,16 +290,6 @@ fn resolve_portfolio<'a>(
     let target_pct: Vec<f64> = percents.iter().map(|w| w / sum * 100.0).collect();
     let bounds = parse_bounds(&portfolio.bounds, &asset_ids, &target_pct)
         .map_err(|message| failure(&portfolio.id, FailureReason::InvalidBounds, message))?;
-    if bounds
-        .iter()
-        .any(|b| b.min_pct.is_some() || b.max_pct.is_some())
-    {
-        return Err(failure(
-            &portfolio.id,
-            FailureReason::InvalidBounds,
-            "종목별 상하한은 아직 구현되지 않았습니다.",
-        ));
-    }
     Ok(Held {
         id: &portfolio.id,
         name: &portfolio.name,
@@ -311,6 +298,7 @@ fn resolve_portfolio<'a>(
         asset_ids,
         assets,
         target: percents.iter().map(|w| w / sum).collect(),
+        bounds,
     })
 }
 
@@ -615,6 +603,20 @@ fn run_resolved(
     }
 
     let mut warnings = range.warnings.clone();
+    // Limits only change the band decision; any other rule ignores them and says so (interpretation 12.2).
+    if held
+        .bounds
+        .iter()
+        .any(|b| b.min_pct.is_some() || b.max_pct.is_some())
+        && !matches!(held.parsed_rule, Rule::Band { .. } | Rule::Composite { .. })
+    {
+        warnings.push(warning(
+            WarningCode::BoundsUnused,
+            String::from(
+                "종목별 상하한은 밴드·복합 규칙에서만 쓰입니다. 이 규칙에서는 적용하지 않았습니다.",
+            ),
+        ));
+    }
     let mut deflator: Option<Vec<f64>> = None;
     if options.real {
         match build_deflator(prepared, s, e, held.id) {
@@ -638,6 +640,7 @@ fn run_resolved(
         prepared,
         assets: &held.assets,
         target: &held.target,
+        bounds: &held.bounds,
         start: s,
         end: e,
         params,
@@ -1133,7 +1136,7 @@ mod tests {
     }
 
     #[test]
-    fn bounds_are_checked_after_the_rule_and_unbuilt_bounds_are_refused() {
+    fn bounds_are_checked_after_the_rule() {
         let prepared = two_assets();
         let o = options(json!({}));
         let with = |bounds: Value| {
@@ -1155,15 +1158,12 @@ mod tests {
             ("target below min", json!({ "B": { "minPct": 45 } })),
             ("max above 100", json!({ "A": { "maxPct": 101 } })),
             ("min negative", json!({ "A": { "minPct": -1 } })),
-            // Valid, but not built yet.
-            ("valid max", json!({ "A": { "maxPct": 65 } })),
-            (
-                "target on the edge",
-                json!({ "A": { "minPct": 60, "maxPct": 60 } }),
-            ),
         ] {
             assert_eq!(with(bounds), "invalid_bounds", "{name}");
         }
+        // Valid limits, including a target sitting exactly on its limit.
+        assert_eq!(with(json!({ "A": { "maxPct": 65 } })), "ok");
+        assert_eq!(with(json!({ "A": { "minPct": 60, "maxPct": 60 } })), "ok");
         // A zero-weight asset cannot carry bounds; an invalid rule is reported before the bounds.
         let mut zero = portfolio(json!({ "A": 100, "B": 0 }));
         zero.bounds = Some(json!({ "B": { "maxPct": 10 } }));
@@ -1476,6 +1476,51 @@ mod tests {
                 .all(|f| f.reason == FailureReason::InvalidOptions)
                 && refused.failures.len() == 2
         );
+    }
+
+    #[test]
+    fn a_max_limit_triggers_where_the_band_does_not_and_a_calendar_rule_warns() {
+        // Target 60/40, band 10 (50..70). A gains 10% a day: 0.66628 at the third close is above a 65% limit, but
+        // 0.68712 at the fourth is still inside the band, so only the limited run rebalances (on the fourth close).
+        let prepared = dataset(
+            json!({
+                "A": asset(json!([null, 0.1, 0.1, 0.1, 0.1, 0.0, 0.0, 0.0]), json!("2023-01-30")),
+                "B": asset(json!([null, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")),
+            }),
+            plain_cpi(),
+        );
+        let o =
+            options(json!({ "rebalance": { "kind": "band", "bandPct": 10, "policy": "full" } }));
+        let plain = portfolio(json!({ "A": 60, "B": 40 }));
+        let mut limited = plain.clone();
+        limited.bounds = Some(json!({ "A": { "maxPct": 65 } }));
+        let without = run_backtest(&prepared, &plain, &o);
+        assert!(without.ok().expect("ok").rebalances.is_empty());
+        let with = run_backtest(&prepared, &limited, &o);
+        let r = with.ok().expect("ok");
+        assert_eq!(r.rebalances.len(), 1);
+        assert_eq!(r.rebalances[0].decision_date.as_deref(), Some("2023-02-02"));
+        assert!(
+            r.warnings
+                .iter()
+                .all(|w| w.code.as_str() != "bounds_unused")
+        );
+        // Empty limits change nothing.
+        let mut empty = plain.clone();
+        empty.bounds = Some(json!({}));
+        assert_eq!(run_backtest(&prepared, &empty, &o), without);
+        // A calendar rule ignores the limits and warns; the numbers equal the run without them.
+        let calendar = options(json!({ "rebalance": { "kind": "calendar", "period": "monthly" } }));
+        let ignored = run_backtest(&prepared, &limited, &calendar);
+        assert_eq!(codes(&ignored), ["bounds_unused"]);
+        let mut expected = run_backtest(&prepared, &plain, &calendar);
+        let BacktestOutcome::Ok(result) = &mut expected else {
+            panic!("ok");
+        };
+        result
+            .warnings
+            .extend(ignored.ok().expect("ok").warnings.clone());
+        assert_eq!(ignored, expected);
     }
 
     #[test]
