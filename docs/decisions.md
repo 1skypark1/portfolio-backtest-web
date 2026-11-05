@@ -30,6 +30,10 @@ S2(`crates/pbl-account`)와 S6(`scripts/verify_plan.py`)가 §8.5를 따로 구�
 
 **납입 기본값(소유자 결정, 2026-11-06):** 실계좌 비교 화면의 납입 계산은 `shortfall`이다. 백테스트 화면의 기본값 `target`(Q8)은 그대로 둔다. 화면 반영은 S11에서 한다.
 
+## M6 S2: 금액 의미를 `pbl-core` 대신 정수로 구현 (2026-11-06)
+
+`pbl-core`의 밴드 판정, 부분 도착 비중, 부족분 납입은 f64라서 §8.3의 "금액 판정에 부동소수 금지"와 맞지 않는다. `pbl-account`는 같은 의미를 정수로 다시 구현했다(`target::Target::breached*`, `plan::{partial_destinations, shortfall_destinations}`). 정확히 경계에 닿는 값에서만 f64와 갈리고(계약 §8.5 P4), 시험이 `pbl-core`와 격자·교차 대조한다. 규칙 의미를 바꿀 때는 `pbl-core`와 `pbl-account`를 함께 고친다. 일별 타이밍 규칙(t 판정, t+1 실행)은 가져오지 않았고 게이트웨이가 `pbl-core::schedule`을 쓴다.
+
 ## 소유자 사전 승인: S8의 `webauthn-rs` (2026-11-06)
 
 D10과 CI 면제 항목으로 소유자가 S8 전에 미리 승인했다. 범위는 아래뿐이다.
