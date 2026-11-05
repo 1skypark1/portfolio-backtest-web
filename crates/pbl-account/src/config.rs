@@ -4,7 +4,7 @@ use crate::money::Decimal;
 use serde::{Deserialize, Serialize};
 
 /// Bumped whenever a rule in P2-P10 changes what a plan contains.
-pub const RULE_VERSION: u32 = 1;
+pub const RULE_VERSION: &str = "1";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -18,7 +18,7 @@ pub struct Caps {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Config {
-    pub rule_version: u32,
+    pub rule_version: String,
     pub max_quote_age_sec: u32,
     pub max_spread_sec: u32,
     pub max_reconcile_age_sec: u32,
@@ -35,7 +35,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Config {
         Config {
-            rule_version: RULE_VERSION,
+            rule_version: RULE_VERSION.to_string(),
             max_quote_age_sec: 60,
             max_spread_sec: 20,
             max_reconcile_age_sec: 600,

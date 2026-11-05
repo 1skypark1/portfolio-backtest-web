@@ -71,7 +71,7 @@ pub struct Leg {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Plan {
-    pub rule_version: u32,
+    pub rule_version: String,
     pub plan_id: String,
     pub target_hash: String,
     pub snapshot_hash: String,
@@ -93,7 +93,7 @@ pub struct Plan {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PlanDigest<'a> {
-    rule_version: u32,
+    rule_version: &'a str,
     target_hash: &'a str,
     snapshot_hash: &'a str,
     holdings_hash: &'a str,
@@ -109,7 +109,7 @@ impl Plan {
         canon::hash_domain(
             canon::DOMAIN_PLAN,
             &PlanDigest {
-                rule_version: self.rule_version,
+                rule_version: &self.rule_version,
                 target_hash: &self.target_hash,
                 snapshot_hash: &self.snapshot_hash,
                 holdings_hash: &self.holdings_hash,
@@ -469,9 +469,9 @@ fn add_remainder(
             // P10 (f): the share may not take an asset that is in range out of it (matters when the bounds are not
             // symmetric around the target). Skipped like any other share that does not qualify.
             if let Some((target, t0)) = guard {
-                let now = c.value + q * c.ref_price.micros();
-                let next = now + c.ref_price.micros();
-                if !target.breached_one(a, now, t0) && target.breached_one(a, next, t0) {
+                // (f) compares the range before the plan (the holding as observed) with the range after it.
+                let next = c.value + (q + 1) * c.ref_price.micros();
+                if !target.breached_one(a, c.value, t0) && target.breached_one(a, next, t0) {
                     continue;
                 }
             }
@@ -714,7 +714,7 @@ pub fn make_plan(
             }
         }
         let mut plan = Plan {
-            rule_version: cfg.rule_version,
+            rule_version: cfg.rule_version.clone(),
             plan_id: id,
             target_hash: target_hash.clone(),
             snapshot_hash: snapshot_hash.clone(),

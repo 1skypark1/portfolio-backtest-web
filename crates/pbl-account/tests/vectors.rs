@@ -175,7 +175,7 @@ fn run(case: &Value) -> Vec<String> {
     if case["op"] == "check" {
         let legs: Vec<Leg> = serde_json::from_value(case["legs"].clone()).unwrap();
         let plan = Plan {
-            rule_version: 1,
+            rule_version: "1".to_string(),
             plan_id: "P".into(),
             target_hash: String::new(),
             snapshot_hash: String::new(),
