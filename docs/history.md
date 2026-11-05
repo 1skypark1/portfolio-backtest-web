@@ -5,9 +5,9 @@
 ## 2026-11-05: M6 S0b 크레이트 뼈대와 의존성 (Claude Sonnet 5.5 high)
 
 - 한 일: 워크스페이스 의존성 표(`Cargo.toml`)와 크레이트 7개의 뼈대(`Cargo.toml`과 빈 진입점)를 만들었다. 의존 방향은 초안 3절대로이고 `pbl-toss`와 `pbl-toss-fake`는 서로를 쓰지 않는다. `.gitignore`에 장부 패턴, 새 `.gitleaks.toml`(기본 규칙 확장과 규칙 3개, 면제 없음), `crates/pbl-gateway/api/examples/`의 합성 예시 JSON 9개를 더했다. `ci.yml`은 바꾸지 않았다(`cargo deny`와 `check`가 새 크레이트를 이미 돈다).
-- `Cargo.lock`: 기존 항목의 버전은 하나도 오르지 않고 새 항목만 늘었다(273개). `webauthn-rs`가 요구하는 `serde_with`가 `serde_json` 1.0.154를 끌어올려 `serde_with`를 3.16.1로 고정해 막았다. `cargo update`로 `serde_with` 고정을 풀면 다시 오른다.
+- `Cargo.lock`: 기존 항목의 버전은 하나도 오르지 않고 새 항목만 늘었다(`webauthn-rs`를 뺀 뒤 169개).
 - TLS 선택: `ureq`의 `rustls` 기능은 `webpki-roots`(CDLA-Permissive-2.0), `platform-verifier`는 `webpki-root-certs`(같은 라이선스, android·wasm 대상)를 끌어와 허용 목록을 벗어난다. 그래서 `native-tls-no-default`(macOS는 Security.framework, CI는 OpenSSL)로 했다. 호출하는 쪽이 `TlsProvider::NativeTls`를 골라야 한다.
-- `cargo deny --locked check`: 실패. `deny.toml`은 고치지 않았다. 막힌 항목은 progress에 있다.
+- `cargo deny --locked check`: 처음에는 실패했다(`webauthn-rs` 5개 MPL-2.0, `rsa`의 RUSTSEC-2023-0071, `foldhash` Zlib). 소유자 결정(D10)으로 `Zlib`만 `allow`에 더하고 `webauthn-rs`를 뺐다([결정](decisions.md)). 뺀 뒤 `Cargo.lock`을 원래 파일에서 다시 만들었고(`rsa`·`crypto-glue`·`serde_with` 사라짐, 기존 버전 변화 없음, 새 항목 169개) `cargo deny --locked check`가 통과한다. 앞 문단의 `serde_with` 고정 이야기는 `webauthn-rs`와 함께 없어졌다.
 - 게이트(워크트리): `npm run check`의 타입 검사, vitest 622(건너뜀 42), cargo가 통과했다. 워크트리에 `.venv`가 없어 pytest부터는 돌지 않았다. 원본 체크아웃 게이트는 병합할 때 돈다.
 
 ## 2026-11-05: M6 S0a 계약 §8과 소유자 전용 명령 (Claude Opus 5.5 high)

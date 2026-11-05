@@ -2,6 +2,15 @@
 
 2026-11-05, 소유자가 "실사용에 불편이 과도하지 않은 선에서 자율 결정하고, 필요하면 진행하며 바꿔라"고 위임한 항목이다. 결정은 이 파일에 쌓고, 바꿀 때는 날짜를 적어 새 줄로 정정한다. 승인 항목은 결정만 기록했고 파일은 해당 단계에서 바꾼다(`AGENTS.md`는 M6 S0a에서 바꿨고, `deny.toml`은 S0b에서 바꾼다).
 
+## M6 S0b: Zlib 승인, webauthn-rs는 S8로 보류 (2026-11-05)
+
+`cargo deny`를 S0b 뼈대에 돌리자 허용 목록 밖 항목 셋이 나왔다. 소유자가 D10을 항목별로 판단했다.
+
+- **Zlib 승인:** `deny.toml`의 `allow`에 `"Zlib"`만 더했다. `rusqlite` → `hashlink` → `hashbrown` → `foldhash`가 쓴다. 허용 라이선스이고 대안이 없다.
+- **`webauthn-rs` 보류:** 5개 크레이트가 MPL-2.0이고, `crypto-glue`가 필수로 끌어오는 `rsa`가 RUSTSEC-2023-0071(Marvin, 패치 없음)에 걸린다. 같은 서버 쪽 대안 `webauthn_rp`도 `rsa`를 필수로 가져 피할 수 없다. 그래서 S0b는 `webauthn-rs`를 최상위 `Cargo.toml`과 `pbl-gateway`에서 뺐다(`serde_with` 고정도 뺐다). MPL-2.0, `ignore`, `exceptions`는 넣지 않았다.
+- **S8의 일:** S8은 시작할 때 `webauthn-rs`를 추가하되, 그 시점의 RUSTSEC-2023-0071 상태(패치, 대체 크레이트)를 확인해 MPL-2.0과 함께 소유자 승인을 받는다. 그 전에는 `deny.toml`을 바꾸지 않는다.
+- **TLS:** `ureq`는 `native-tls-no-default`(macOS는 Security.framework, Linux는 OpenSSL)를 쓴다. `rustls`와 `platform-verifier` 기능은 CDLA-Permissive-2.0(`webpki-roots`, `webpki-root-certs`)을 끌어와 쓰지 않는다. 호출하는 쪽이 `TlsProvider::NativeTls`를 고른다.
+
 ## M6 설계 결정 D1~D12
 
 [초안 6절](m6/contract-8-draft.md)의 권장값을 그대로 채택한다. 이유는 모두 "멈추면 아무것도 보내지 않는 쪽", "에이전트는 실제 장부를 보지 않는 쪽"으로 안전 방향이고, 소유자 부담(설치 한 번, 승인 한 번)이 작기 때문이다.

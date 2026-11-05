@@ -15,7 +15,6 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 axum.workspace = true
-webauthn-rs.workspace = true
 
 [dev-dependencies]
 pbl-toss-fake = { path = "../pbl-toss-fake" }
