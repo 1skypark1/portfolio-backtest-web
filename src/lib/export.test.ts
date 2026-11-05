@@ -115,7 +115,8 @@ describe('data-level disclaimer', () => {
 })
 
 describe('result CSV carries the per-asset limits', () => {
-  const a = result('A', { SCHD: 60, FLAT: 40 })
+  const band = { rebalance: { kind: 'band' as const, bandPct: 5, policy: 'full' as const } }
+  const a = result('A', { SCHD: 60, FLAT: 40 }, band)
   const b = result('B', { SCHD: 100 })
   const withBounds = { conditions: '표시 통화 달러', bounds: { A: { SCHD: { minPct: 50, maxPct: 70 }, FLAT: { maxPct: 45 } } } }
   const rows = buildResultsCsv([a, b], money, withBounds).trimEnd().split('\r\n')
@@ -127,6 +128,11 @@ describe('result CSV carries the per-asset limits', () => {
     const cellsA = rows[3]!.match(/"[^"]*"|[^,]+|(?<=,)(?=,)/g)!
     expect(cellsA.join(',')).toContain('SCHD 하 50 상 70 / FLAT 상 45')
     expect(rows[4]).not.toContain('하 ')
+  })
+
+  it('leaves the cell empty under a rule that ignores limits', () => {
+    const none = result('A', { SCHD: 60, FLAT: 40 })
+    expect(buildResultsCsv([none], money, withBounds)).not.toContain('SCHD 하 50')
   })
 
   it('keeps the column in the file even when no portfolio has limits', () => {

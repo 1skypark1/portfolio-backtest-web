@@ -110,7 +110,8 @@ function extremeYear(result: BacktestResult, best: boolean): { period: string; v
 /** `SPY 하 10 상 40 / QQQ 상 30` in percent of the portfolio, in the order of the holdings. Empty when none were set. */
 function limitsText(result: BacktestResult, meta: ExportMeta): string {
   const own = meta.bounds?.[result.portfolioId]
-  if (!own) return ''
+  // Only these rules use the limits; under any other the engine ignores them, so the file does not list them as in force.
+  if (!own || (result.rebalanceRule.kind !== 'band' && result.rebalanceRule.kind !== 'composite')) return ''
   const parts: string[] = []
   for (const id of result.assetIds) {
     const b = own[id]
