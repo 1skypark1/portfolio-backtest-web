@@ -128,6 +128,13 @@ pub fn check_storage(dir: &Path) -> Result<PathBuf, Code> {
 }
 
 #[cfg(test)]
+pub(crate) mod tests_support {
+    pub(crate) fn tempdir(tag: &str) -> std::path::PathBuf {
+        super::tests::tempdir(tag)
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

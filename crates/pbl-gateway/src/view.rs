@@ -6,6 +6,7 @@ use pbl_account::code::Code;
 use pbl_account::config::Config;
 use pbl_account::event::{Event, Genesis, ReconcileEvent};
 use pbl_account::halt::HaltState;
+use pbl_account::money::Decimal;
 use pbl_account::order::{OrderState, Origin, Tracked};
 use pbl_account::plan::{Plan, Reason, ReconcileMark};
 use pbl_account::plan_state::{PlanState, SkipMemory};
@@ -111,6 +112,8 @@ pub struct LedgerView {
     pub last_resume_at: Option<Millis>,
     /// The `RESUME` ledger events since genesis, for the shadow clock.
     pub resumes: Vec<(u64, Millis)>,
+    /// The portfolio's total value (holdings at the quote plus USD cash) of the last snapshot of each trading day.
+    pub curve: BTreeMap<TradingDate, Decimal>,
 }
 
 const RECENT_KEEP: usize = 8;
@@ -136,6 +139,16 @@ pub fn breached_set(target: &Target, snap: &Snapshot) -> BTreeSet<String> {
         .filter(|(b, _)| **b)
         .map(|(_, a)| a.symbol.clone())
         .collect()
+}
+
+/// Holdings at their quote plus the USD cash.
+pub fn snapshot_total(s: &Snapshot) -> Option<Decimal> {
+    let mut micros: i128 = s.cash.usd_buying_power.micros();
+    for h in &s.holdings {
+        let price = s.quote(&h.symbol)?.price_usd.micros();
+        micros = micros.checked_add(i128::from(h.qty).checked_mul(price)?)?;
+    }
+    Decimal::from_micros(micros).ok()
 }
 
 impl LedgerView {
@@ -241,6 +254,9 @@ impl LedgerView {
                 }
             }
             Event::Snapshot(s) => {
+                if let Some(total) = snapshot_total(&s.snapshot) {
+                    self.curve.insert(s.snapshot.trading_date, total);
+                }
                 self.last_snapshot = Some((s.snapshot_hash.clone(), s.snapshot.clone(), at));
                 self.recent
                     .push((s.snapshot_hash.clone(), s.snapshot.clone()));

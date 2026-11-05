@@ -5,14 +5,18 @@
 //! a hash prefix ([`pbl_account::canon::prefix8`]) and nothing else (section 8.2).
 #![forbid(unsafe_code)]
 
+pub mod api;
+pub mod authn;
 pub mod broker;
 pub mod clock;
 pub mod core;
 pub mod engine;
+pub mod http;
 pub mod nytime;
 pub mod ops;
 pub mod push;
 pub mod schedule;
+pub mod session;
 pub mod settings;
 pub mod view;
 

@@ -84,12 +84,16 @@ pub async fn start(scenario: Scenario) -> Harness {
 }
 
 pub async fn start_at(scenario: Scenario, now_ms: i64) -> Harness {
+    start_with(scenario, now_ms, settings_json()).await
+}
+
+pub async fn start_with(scenario: Scenario, now_ms: i64, settings_text: &str) -> Harness {
     let server = pbl_toss_fake::start(scenario).await;
     let ctl = server.control();
     let dir = tempdir("gw");
     create_ledger(&dir, now_ms);
     let core = Core::open(&dir).unwrap();
-    let settings: Settings = serde_json::from_str(settings_json()).unwrap();
+    let settings: Settings = serde_json::from_str(settings_text).unwrap();
     let clock = Arc::new(ManualGwClock::new(now_ms));
     let push = Arc::new(RecordingPush::default());
     let gw = Arc::new(Gateway::new(core, settings, clock.clone(), push.clone()));
@@ -149,4 +153,180 @@ impl Harness {
     pub fn past_first_reconcile_grace(&self) {
         self.advance(121_000);
     }
+}
+
+
+// ---------------------------------------------------------------------------------------------------------------
+// HTTP side: the real router on a loopback port, reached with a raw HTTP/1.1 client
+
+use pbl_gateway::authn::FakeAuthn;
+use pbl_gateway::http::{App, router};
+use pbl_gateway::push::WebPush;
+use pbl_gateway::session::AuthState;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+pub const HOST: &str = "pbl.example.ts.net";
+pub const ORIGIN: &str = "https://pbl.example.ts.net";
+
+pub struct Web {
+    pub h: Harness,
+    pub app: Arc<App>,
+    pub addr: std::net::SocketAddr,
+    pub app_dir: PathBuf,
+}
+
+pub struct Resp {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+
+impl Resp {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+    pub fn json(&self) -> serde_json::Value {
+        serde_json::from_slice(&self.body).unwrap_or(serde_json::Value::Null)
+    }
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).to_string()
+    }
+}
+
+pub async fn start_web(scenario: Scenario) -> Web {
+    start_web_with(scenario, None).await
+}
+
+pub async fn start_web_with(scenario: Scenario, owner_login: Option<&str>) -> Web {
+    let app_dir = tempdir("app");
+    std::fs::write(app_dir.join("index.html"), "<html><body>lab</body></html>").unwrap();
+    std::fs::create_dir(app_dir.join("data")).unwrap();
+    std::fs::write(app_dir.join("data/series.json"), "{\"lab\":true}").unwrap();
+    let mut settings: serde_json::Value = serde_json::from_str(settings_json()).unwrap();
+    settings["appDir"] = serde_json::json!(app_dir.to_string_lossy());
+    if let Some(o) = owner_login {
+        settings["ownerLogin"] = serde_json::json!(o);
+    }
+    let h = start_with(scenario, T0, &settings.to_string()).await;
+    let app = Arc::new(App {
+        gw: h.gw.clone(),
+        auth: AuthState::open(&h.dir),
+        authn: Box::new(FakeAuthn::default()),
+        webpush: Arc::new(WebPush::open(&h.dir)),
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let router = router(app.clone());
+    tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+    Web { h, app, addr, app_dir }
+}
+
+impl Web {
+    /// A request with the right Host, Origin and marker unless `raw_headers` says otherwise.
+    pub async fn req(&self, method: &str, path: &str, cookie: Option<&str>, body: Option<&str>) -> Resp {
+        let mut headers = vec![("host", HOST.to_string())];
+        if method != "GET" {
+            headers.push(("origin", ORIGIN.to_string()));
+            headers.push(("x-pbl-request", "1".to_string()));
+        }
+        if let Some(c) = cookie {
+            headers.push(("cookie", format!("__Host-pbl={c}")));
+        }
+        self.raw(method, path, &headers, body).await
+    }
+
+    pub async fn raw(&self, method: &str, path: &str, headers: &[(&str, String)], body: Option<&str>) -> Resp {
+        let body = body.unwrap_or("");
+        let mut s = TcpStream::connect(self.addr).await.unwrap();
+        let mut req = format!("{method} {path} HTTP/1.1\r\nconnection: close\r\ncontent-length: {}\r\n", body.len());
+        if !body.is_empty() {
+            req.push_str("content-type: application/json\r\n");
+        }
+        for (k, v) in headers {
+            req.push_str(&format!("{k}: {v}\r\n"));
+        }
+        req.push_str("\r\n");
+        req.push_str(body);
+        s.write_all(req.as_bytes()).await.unwrap();
+        let mut raw = Vec::new();
+        s.read_to_end(&mut raw).await.unwrap();
+        let split = raw.windows(4).position(|w| w == b"\r\n\r\n").expect("response head");
+        let head = String::from_utf8_lossy(&raw[..split]).to_string();
+        let mut lines = head.split("\r\n");
+        let status: u16 = lines.next().unwrap().split(' ').nth(1).unwrap().parse().unwrap();
+        let headers: Vec<(String, String)> = lines
+            .filter_map(|l| l.split_once(": ").map(|(k, v)| (k.to_string(), v.to_string())))
+            .collect();
+        let mut body = raw[split + 4..].to_vec();
+        if headers.iter().any(|(k, v)| k.eq_ignore_ascii_case("transfer-encoding") && v.contains("chunked")) {
+            body = dechunk(&body);
+        }
+        Resp { status, headers, body }
+    }
+
+    /// Enrolls one fake credential and logs in; returns the session cookie value.
+    pub async fn login(&self) -> String {
+        if self.app.auth.active_creds().is_empty() {
+            let (code, _) = self.app.auth.issue_enroll_code(self.h.clock_ms());
+            let o = self.req("POST", "/api/v1/enroll/options", None, Some(&format!("{{\"code\":\"{code}\"}}"))).await;
+            assert_eq!(o.status, 200, "{}", o.text());
+            let ch = o.json()["publicKey"]["challenge"].as_str().unwrap().to_string();
+            let v = self
+                .req("POST", "/api/v1/enroll/verify", None, Some(&format!("{{\"code\":\"{code}\",\"credential\":{{\"id\":\"cred-1\",\"challenge\":\"{ch}\"}}}}")))
+                .await;
+            assert_eq!(v.status, 204, "{}", v.text());
+        }
+        self.login_with("cred-1", true).await.expect("login")
+    }
+
+    pub async fn login_with(&self, id: &str, uv: bool) -> Option<String> {
+        let o = self.req("POST", "/api/v1/auth/options", None, None).await;
+        assert_eq!(o.status, 200, "{}", o.text());
+        let ch = o.json()["publicKey"]["challenge"].as_str().unwrap().to_string();
+        let body = format!("{{\"credential\":{{\"id\":\"{id}\",\"uv\":{uv},\"challenge\":\"{ch}\"}}}}");
+        let v = self.req("POST", "/api/v1/auth/verify", None, Some(&body)).await;
+        if v.status != 204 {
+            return None;
+        }
+        let c = v.header("set-cookie").expect("cookie");
+        Some(c.strip_prefix("__Host-pbl=").unwrap().split(';').next().unwrap().to_string())
+    }
+
+    /// A fresh passkey signature on the session (T3).
+    pub async fn step_up(&self, cookie: &str) {
+        let o = self.req("POST", "/api/v1/auth/options", None, None).await;
+        let ch = o.json()["publicKey"]["challenge"].as_str().unwrap().to_string();
+        let body = format!("{{\"purpose\":\"target\",\"credential\":{{\"id\":\"cred-1\",\"uv\":true,\"challenge\":\"{ch}\"}}}}");
+        let v = self.req("POST", "/api/v1/auth/verify", Some(cookie), Some(&body)).await;
+        assert_eq!(v.status, 204, "{}", v.text());
+    }
+}
+
+impl Harness {
+    pub fn clock_ms(&self) -> i64 {
+        use pbl_gateway::clock::GwClock;
+        self.clock.now().0
+    }
+}
+
+fn dechunk(b: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        let Some(nl) = b[i..].windows(2).position(|w| w == b"\r\n") else { break };
+        let size = usize::from_str_radix(std::str::from_utf8(&b[i..i + nl]).unwrap().trim(), 16).unwrap_or(0);
+        i += nl + 2;
+        if size == 0 {
+            break;
+        }
+        out.extend_from_slice(&b[i..i + size]);
+        i += size + 2;
+    }
+    out
 }

@@ -1,0 +1,513 @@
+//! The response bodies of section 8.12. Each one is built field by field from the ledger view (W1): nothing from the broker
+//! passes through, and no order id, account number, token or file path is ever put in (W2).
+
+use crate::engine::Gateway;
+use crate::view::{LedgerView, PlanRec, snapshot_total};
+use pbl_account::canon;
+use pbl_account::code::Code;
+use pbl_account::event::{Event, HaltBy};
+use pbl_account::money::Decimal;
+use pbl_account::plan::{GateContext, Outcome, Plan, PlanInput, Reason, ReconcileMark, Variant, make_plan};
+use pbl_account::plan_state::PlanState;
+use pbl_account::snapshot::{Side, Snapshot};
+use pbl_account::target::Target;
+use pbl_account::time::Millis;
+use serde_json::{Value, json};
+
+fn ts(m: Millis) -> String {
+    m.to_string()
+}
+
+fn money(d: Decimal) -> String {
+    d.to_string_min2()
+}
+
+/// A percentage for the screen, two decimals. The only place a float appears, and never in a money decision.
+fn pct(numer: i128, denom: i128) -> f64 {
+    if denom <= 0 {
+        return 0.0;
+    }
+    ((numer * 10_000 / denom) as f64) / 100.0
+}
+
+fn bp_pct(bp: u32) -> f64 {
+    f64::from(bp) / 100.0
+}
+
+fn halted_by(by: HaltBy) -> &'static str {
+    match by {
+        HaltBy::OwnerPhone => "owner-phone",
+        HaltBy::OwnerMac => "owner-mac",
+        HaltBy::System => "system",
+    }
+}
+
+pub fn status(gw: &Gateway) -> Value {
+    let now = gw.clock.now();
+    let cfg = gw.config();
+    let next = gw.sched.lock().unwrap().next(now, &gw.timing(&cfg)).0;
+    let core = gw.core.lock().unwrap();
+    let v = &core.view;
+    let codes: Vec<&'static str> = core.all_halt_codes().iter().map(|c| c.as_str()).collect();
+    let last_halt = v.halt.last_halt();
+    let quote_age = v.last_snapshot.as_ref().and_then(|(_, s, _)| {
+        s.quotes
+            .iter()
+            .filter_map(|q| q.quote_at)
+            .max()
+            .map(|at| ((now.0 - at.0).max(0) / 1000) as i64)
+    });
+    let (head_seq, head_hash) = core.tip();
+    let chain_ok = !core
+        .all_halt_codes()
+        .iter()
+        .any(|c| matches!(c, Code::LedgerChainBroken | Code::LedgerAnchorMismatch));
+    json!({
+        "mode": "readOnly",
+        "liveOrders": v.last_snapshot.as_ref().map_or(0, |(_, s, _)| s.open_orders.len()),
+        "halted": core.is_halted(),
+        "haltCodes": codes,
+        "haltedAt": last_halt.map(|h| ts(h.at)),
+        "haltedBy": last_halt.map(|h| halted_by(h.by)),
+        "lastSnapshotAt": v.last_snapshot.as_ref().map(|(_, _, at)| ts(*at)),
+        "quoteAgeSec": quote_age,
+        "nextCheckAt": ts(next),
+        "ledger": {
+            "chainOk": chain_ok,
+            "headSeq": head_seq,
+            "headHashPrefix": canon::prefix8(&head_hash),
+            "lastReconcileAt": v.last_reconcile.as_ref().map(|r| ts(r.at)),
+            "reconcileOk": v.last_reconcile.as_ref().map(|r| r.ok),
+        },
+        "targetPending": v.pending.as_ref().map(|p| json!({"effectiveAt": ts(p.effective_at)})),
+    })
+}
+
+/// Weights are judged against the value of the target holdings at the current quote (no cash), as the planner does.
+pub fn account(gw: &Gateway) -> Value {
+    let now = gw.clock.now();
+    let cfg = gw.config();
+    let stale_after = i64::from(gw.settings.check_interval_min) * 2 * 60_000;
+    let core = gw.core.lock().unwrap();
+    let v = &core.view;
+    let Some((_, snap, at)) = v.last_snapshot.as_ref() else {
+        return json!({
+            "asOf": Value::Null, "stale": true, "totalUsd": "0.00", "totalKrw": "0.00", "fxUsdKrw": "0.00",
+            "cashUsd": "0.00", "cashKrw": "0.00", "positions": [], "curve": []
+        });
+    };
+    let target = v.effective_target();
+    let total = snapshot_total(snap).unwrap_or(Decimal::ZERO);
+    let fx = snap.fx_usd_krw.micros();
+    let total_krw = total.micros() * fx / 1_000_000;
+    let value_of = |symbol: &str, qty: u64| -> i128 {
+        i128::from(qty) * snap.quote(symbol).map_or(0, |q| q.price_usd.micros())
+    };
+    let target_value: i128 = target.map_or(0, |t| {
+        t.assets
+            .iter()
+            .map(|a| value_of(&a.symbol, snap.holding(&a.symbol).map_or(0, |h| h.qty)))
+            .sum()
+    });
+    let mut positions = Vec::new();
+    for h in &snap.holdings {
+        let val = value_of(&h.symbol, h.qty);
+        let price = snap.quote(&h.symbol).map_or(Decimal::ZERO, |q| q.price_usd);
+        let asset = target.and_then(|t| t.index_of(&h.symbol).map(|i| (t, i)));
+        let (weight, tpct, lo, up, band) = match asset {
+            Some((t, i)) => {
+                let a = &t.assets[i];
+                let band_bp = t.rule.band_bp().unwrap_or(0);
+                let lower = a.lower_bp.unwrap_or(a.weight_bp.saturating_sub(band_bp));
+                let upper = a.upper_bp.unwrap_or(a.weight_bp + band_bp);
+                let label = if t.breached_one(i, val, target_value) {
+                    if val * 10_000 > i128::from(a.weight_bp) * target_value { "above" } else { "below" }
+                } else {
+                    "inside"
+                };
+                (pct(val, target_value), bp_pct(a.weight_bp), bp_pct(lower), bp_pct(upper), label)
+            }
+            None => (0.0, 0.0, 0.0, 0.0, "untracked"),
+        };
+        positions.push(json!({
+            "symbol": h.symbol, "qty": h.qty, "priceUsd": money(price),
+            "valueUsd": money(Decimal::from_micros(val).unwrap_or(Decimal::ZERO)),
+            "weightPct": weight, "targetPct": tpct, "lowerPct": lo, "upperPct": up, "band": band,
+        }));
+    }
+    // target assets that are not held yet still show, at zero
+    if let Some(t) = target {
+        for (i, a) in t.assets.iter().enumerate() {
+            if snap.holding(&a.symbol).is_none() {
+                let band_bp = t.rule.band_bp().unwrap_or(0);
+                let price = snap.quote(&a.symbol).map_or(Decimal::ZERO, |q| q.price_usd);
+                positions.push(json!({
+                    "symbol": a.symbol, "qty": 0, "priceUsd": money(price), "valueUsd": "0.00",
+                    "weightPct": 0.0, "targetPct": bp_pct(a.weight_bp),
+                    "lowerPct": bp_pct(a.lower_bp.unwrap_or(a.weight_bp.saturating_sub(band_bp))),
+                    "upperPct": bp_pct(a.upper_bp.unwrap_or(a.weight_bp + band_bp)),
+                    "band": if t.breached_one(i, 0, target_value) { "below" } else { "inside" },
+                }));
+            }
+        }
+    }
+    let _ = cfg;
+    let curve: Vec<Value> = v
+        .curve
+        .iter()
+        .map(|(d, t)| json!({"date": d.to_string(), "totalUsd": money(*t)}))
+        .collect();
+    json!({
+        "asOf": ts(snap.taken_at),
+        "stale": now.0 - at.0 > stale_after,
+        "totalUsd": money(total),
+        "totalKrw": money(Decimal::from_micros(total_krw).unwrap_or(Decimal::ZERO)),
+        "fxUsdKrw": money(snap.fx_usd_krw),
+        "cashUsd": money(snap.cash.usd_buying_power),
+        "cashKrw": money(snap.cash.krw_buying_power),
+        "positions": positions,
+        "curve": curve,
+    })
+}
+
+fn variant_str(v: Variant) -> &'static str {
+    match v {
+        Variant::Full => "full",
+        Variant::SellsOnly => "sellsOnly",
+        Variant::BuysOnly => "buysOnly",
+    }
+}
+
+fn reason_str(r: Reason) -> &'static str {
+    match r {
+        Reason::Band => "band",
+        Reason::Calendar => "calendar",
+        Reason::Contribution => "contribution",
+    }
+}
+
+fn state_str(s: PlanState) -> String {
+    serde_json::to_value(s)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+/// The plan the screen shows: the newest open one of today, else today's newest skipped or done one.
+fn current_plan<'a>(v: &'a LedgerView) -> Option<&'a PlanRec> {
+    let today = v.last_snapshot.as_ref().map(|(_, s, _)| s.trading_date)?;
+    let pick = |states: &[PlanState]| {
+        v.plans
+            .values()
+            .filter(|p| p.trading_date == today && states.contains(&p.state))
+            // the unfunded `full` or the `buysOnly`/`full` plan leads; a `sellsOnly` alternative is listed under it
+            .filter(|p| p.plan.variant != Variant::SellsOnly)
+            .max_by_key(|p| p.proposed_seq)
+    };
+    pick(&[PlanState::Proposed]).or_else(|| pick(&[PlanState::Skipped, PlanState::Done]))
+}
+
+pub fn plans_current(gw: &Gateway) -> Value {
+    let cfg = gw.config();
+    let core = gw.core.lock().unwrap();
+    let v = &core.view;
+    let Some(rec) = current_plan(v) else {
+        return json!({"plan": Value::Null});
+    };
+    let plan = &rec.plan;
+    let snap = v.plan_snapshot(&plan.plan_id);
+    let target = v.targets.get(&plan.target_hash);
+
+    let mut sell = 0i128;
+    let mut buy = 0i128;
+    let mut fee = 0i128;
+    let mut slip = 0i128;
+    let mut buy_need = 0i128;
+    let mut legs = Vec::new();
+    for l in &plan.legs {
+        let n = l.est_notional_usd.micros();
+        fee += l.est_fee_usd.micros();
+        slip += (l.limit_price_usd.micros() - l.ref_price_usd.micros()).abs() * i128::from(l.qty);
+        match l.side {
+            Side::Sell => sell += n,
+            Side::Buy => {
+                buy += n;
+                buy_need += n + l.est_fee_usd.micros();
+            }
+        }
+        // "matched" when a manual order was bound to the leg; "different" when an unbound live order of the same symbol and
+        // side has another quantity (P13)
+        let matched = v.matched_legs.contains(&(plan.plan_id.clone(), l.leg_no));
+        let different = !matched
+            && v.orders.values().any(|o| {
+                o.origin != pbl_account::order::Origin::Ours
+                    && o.symbol == l.symbol
+                    && o.side == l.side
+                    && o.qty != l.qty
+                    && o.ordered_at.is_some_and(|at| crate::nytime::ny_date(at) == rec.trading_date)
+            });
+        legs.push(json!({
+            "legNo": l.leg_no, "symbol": l.symbol,
+            "side": if l.side == Side::Buy { "BUY" } else { "SELL" },
+            "qty": l.qty, "orderType": "LIMIT",
+            "timeInForce": if matches!(l.time_in_force, pbl_account::plan::TimeInForce::Cls) { "CLS" } else { "DAY" },
+            "limitPriceUsd": money(l.limit_price_usd), "estNotionalUsd": money(l.est_notional_usd),
+            "match": if matched { "matched" } else if different { "different" } else { "none" },
+        }));
+    }
+    let have = snap.map_or(0, |s| {
+        (s.cash.usd_buying_power.micros() - cfg.fee_reserve_usd.micros()).max(0)
+    });
+    // weights after the plan, against the fixed total the planner measures with (P4 T0, P10)
+    let after: Vec<Value> = match (snap, target) {
+        (Some(s), Some(t)) => {
+            let value = |sym: &str| -> i128 {
+                let price = plan
+                    .legs
+                    .iter()
+                    .find(|l| l.symbol == sym)
+                    .map(|l| l.ref_price_usd.micros())
+                    .or_else(|| s.quote(sym).map(|q| q.price_usd.micros()))
+                    .unwrap_or(0);
+                i128::from(s.holding(sym).map_or(0, |h| h.qty)) * price
+            };
+            let t0: i128 = t.assets.iter().map(|a| value(&a.symbol)).sum::<i128>() + have;
+            t.assets
+                .iter()
+                .map(|a| {
+                    let mut val = value(&a.symbol);
+                    for l in plan.legs.iter().filter(|l| l.symbol == a.symbol) {
+                        let d = i128::from(l.qty) * l.ref_price_usd.micros();
+                        val += if l.side == Side::Buy { d } else { -d };
+                    }
+                    json!({"symbol": a.symbol, "weightPct": pct(val, t0)})
+                })
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+    let alternatives: Vec<Value> = v
+        .plans
+        .values()
+        .filter(|p| {
+            p.plan.snapshot_hash == plan.snapshot_hash
+                && p.plan.plan_id != plan.plan_id
+                && p.plan.reason == plan.reason
+        })
+        .map(|p| {
+            json!({"variant": variant_str(p.plan.variant), "planId": p.plan.plan_id, "funded": p.plan.funded})
+        })
+        .collect();
+    let m = |x: i128| money(Decimal::from_micros(x).unwrap_or(Decimal::ZERO));
+    json!({"plan": {
+        "planId": plan.plan_id,
+        "planHashPrefix": canon::parse_hex_hash(&plan.plan_hash).map(|h| canon::prefix8(&h)).unwrap_or_default(),
+        "state": state_str(rec.state),
+        "variant": variant_str(plan.variant),
+        "funded": plan.funded,
+        "reason": reason_str(plan.reason),
+        "createdAt": ts(plan.created_at),
+        "cutoffAt": ts(plan.cutoff_at),
+        "legs": legs,
+        "totals": {"sellUsd": m(sell), "buyUsd": m(buy), "feeUsd": m(fee), "slippageUsd": m(slip)},
+        "dollars": {"haveUsd": m(have), "needUsd": m(buy_need), "shortUsd": money(plan.short_usd)},
+        "after": after,
+        "alternatives": alternatives,
+    }})
+}
+
+/// `GET /contribution?usd=`: what P4's contribution sizing would buy with that amount, from the last observation.
+pub fn contribution(gw: &Gateway, usd: &str) -> Result<Value, &'static str> {
+    let amount = Decimal::parse(usd).map_err(|_| "invalid_amount")?;
+    if amount.micros() <= 0 || amount.micros() > 1_000_000_000 * 1_000_000 {
+        return Err("invalid_amount");
+    }
+    let cfg = gw.config();
+    let core = gw.core.lock().unwrap();
+    let v = &core.view;
+    let (Some((_, snap, _)), Some(target)) = (v.last_snapshot.clone(), v.effective_target().cloned()) else {
+        return Ok(contribution_empty(usd, None, amount));
+    };
+    if core.is_halted() {
+        return Ok(contribution_empty(usd, Some(snap.taken_at), amount));
+    }
+    // the preview ignores freshness and reconcile age: it is arithmetic on the last observation, not a plan to approve
+    let ctx = GateContext {
+        halt_codes: vec![],
+        unknown_orders: false,
+        position_unexplained: false,
+        last_reconcile: Some(ReconcileMark {
+            at: snap.taken_at,
+            ok: true,
+        }),
+        open_orders_reread: Some(snap.open_orders.clone()),
+    };
+    let mut ids = || "preview".to_string();
+    let out = make_plan(
+        &PlanInput {
+            target: &target,
+            snapshot: &snap,
+            config: &cfg,
+            reason: Reason::Contribution,
+            contribution_usd: Some(amount),
+            now: snap.taken_at,
+            context: &ctx,
+        },
+        &mut ids,
+    );
+    let Ok(Outcome::Plans { plans, .. }) = out else {
+        return Ok(contribution_empty(usd, Some(snap.taken_at), amount));
+    };
+    let plan: &Plan = &plans[0];
+    Ok(contribution_body(usd, &snap, &target, plan, amount))
+}
+
+fn contribution_empty(usd: &str, as_of: Option<Millis>, amount: Decimal) -> Value {
+    json!({
+        "usd": usd,
+        "asOf": as_of.map(ts),
+        "legs": [],
+        "leftUsd": money(amount),
+    })
+}
+
+fn contribution_body(usd: &str, snap: &Snapshot, target: &Target, plan: &Plan, amount: Decimal) -> Value {
+    let held: i128 = target
+        .assets
+        .iter()
+        .map(|a| {
+            i128::from(snap.holding(&a.symbol).map_or(0, |h| h.qty))
+                * snap.quote(&a.symbol).map_or(0, |q| q.price_usd.micros())
+        })
+        .sum();
+    let t0 = held + amount.micros();
+    let mut spent = 0i128;
+    let mut legs = Vec::new();
+    for l in plan.legs.iter().filter(|l| l.side == Side::Buy) {
+        let cost = l.est_notional_usd.micros() + l.est_fee_usd.micros();
+        spent += cost;
+        let have = i128::from(snap.holding(&l.symbol).map_or(0, |h| h.qty)) * l.ref_price_usd.micros();
+        let after = have + i128::from(l.qty) * l.ref_price_usd.micros();
+        legs.push(json!({
+            "symbol": l.symbol, "qty": l.qty,
+            "costUsd": money(Decimal::from_micros(cost).unwrap_or(Decimal::ZERO)),
+            "weightAfterPct": pct(after, t0),
+        }));
+    }
+    json!({
+        "usd": usd,
+        "asOf": ts(snap.taken_at),
+        "legs": legs,
+        "leftUsd": money(Decimal::from_micros((amount.micros() - spent).max(0)).unwrap_or(Decimal::ZERO)),
+    })
+}
+
+/// A one-word code for a ledger row. Only codes and fixed words: never an amount, a symbol or an id.
+fn row_code(ev: &Event) -> String {
+    let first = |codes: &[Code], none: &str| {
+        codes.first().map_or_else(|| none.to_string(), |c| c.as_str().to_string())
+    };
+    match ev {
+        Event::Check(c) => first(&c.codes, "OK"),
+        Event::Reconcile(r) => first(&r.codes, "OK"),
+        Event::Halt(h) => first(&h.codes, "HALT"),
+        Event::Resume(r) => first(&r.codes, "RESUME"),
+        Event::Error(e) => e.code.as_str().to_string(),
+        Event::PlanProposed(p) => reason_str(p.plan.reason).to_string(),
+        Event::PlanState(p) => state_str(p.state),
+        Event::OrderObserved(o) => serde_json::to_value(o.state)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_default(),
+        Event::ExternalOrder(_) => "EXTERNAL".to_string(),
+        Event::ManualMatched(_) => "MATCHED".to_string(),
+        Event::NotifySent(n) => n.k.to_ascii_uppercase(),
+        Event::OrderAck(a) => a.code.as_str().to_string(),
+        other => other.kind().to_string(),
+    }
+}
+
+pub fn log(gw: &Gateway, kind: Option<&str>, before: Option<u64>) -> Value {
+    const PAGE: usize = 50;
+    let core = gw.core.lock().unwrap();
+    let head = core.view.head_seq;
+    let mut items = Vec::new();
+    let mut cursor = before.unwrap_or(head + 1).min(head + 1);
+    let mut next = Value::Null;
+    // walk backwards through the chain in windows until a page is full or the start is reached
+    'outer: while cursor > 1 {
+        let from = cursor.saturating_sub(200).max(1);
+        let Ok(batch) = core.log_events(from - 1, (cursor - from) as usize) else {
+            break;
+        };
+        for (seq, at, ev) in batch.into_iter().rev() {
+            if kind.is_some_and(|k| ev.kind() != k) {
+                continue;
+            }
+            if items.len() == PAGE {
+                next = json!(items.last().and_then(|i: &Value| i["seq"].as_u64()));
+                break 'outer;
+            }
+            let mut item = json!({"seq": seq, "at": ts(at), "kind": ev.kind(), "code": row_code(&ev)});
+            let obj = item.as_object_mut().expect("object");
+            match &ev {
+                Event::PlanProposed(p) => {
+                    if let Some(l) = p.plan.legs.first() {
+                        obj.insert("symbol".into(), json!(l.symbol));
+                        obj.insert("side".into(), json!(if l.side == Side::Buy { "BUY" } else { "SELL" }));
+                        obj.insert("qty".into(), json!(l.qty));
+                        obj.insert("priceUsd".into(), json!(money(l.limit_price_usd)));
+                    }
+                }
+                Event::OrderObserved(o) => {
+                    obj.insert("symbol".into(), json!(o.symbol));
+                    obj.insert("side".into(), json!(if o.side == Side::Buy { "BUY" } else { "SELL" }));
+                    obj.insert("qty".into(), json!(o.filled_qty));
+                    if let Some(p) = o.avg_fill_price_usd {
+                        obj.insert("priceUsd".into(), json!(money(p)));
+                    }
+                }
+                Event::ExternalOrder(o) => {
+                    obj.insert("symbol".into(), json!(o.symbol));
+                    obj.insert("side".into(), json!(if o.side == Side::Buy { "BUY" } else { "SELL" }));
+                    obj.insert("qty".into(), json!(o.qty));
+                }
+                Event::FillObserved(f) => {
+                    obj.insert("qty".into(), json!(f.filled_qty));
+                    obj.insert("priceUsd".into(), json!(money(f.avg_price_usd)));
+                    if let Some(d) = f.diff_vs_ref_bp {
+                        obj.insert("diffPct".into(), json!(d as f64 / 100.0));
+                    }
+                }
+                _ => {}
+            }
+            items.push(item);
+        }
+        cursor = from;
+    }
+    json!({"items": items, "next": next})
+}
+
+pub fn fills_summary(gw: &Gateway) -> Value {
+    let cfg = gw.config();
+    let core = gw.core.lock().unwrap();
+    let v = &core.view;
+    let diffs: Vec<i64> = v.fills.iter().filter_map(|f| f.diff_vs_ref_bp).collect();
+    let mean = if diffs.is_empty() {
+        0.0
+    } else {
+        (diffs.iter().sum::<i64>() as f64 / diffs.len() as f64).round() / 100.0
+    };
+    let since = v
+        .fills
+        .first()
+        .map(|f| crate::nytime::ny_date(f.at).to_string())
+        .or_else(|| v.genesis.as_ref().map(|g| g.creation_trading_date.to_string()))
+        .unwrap_or_default();
+    json!({
+        "count": v.fills.len(),
+        "since": since,
+        "meanDiffPct": mean,
+        "assumedSlipPct": f64::from(cfg.slip_bp) / 100.0,
+    })
+}
