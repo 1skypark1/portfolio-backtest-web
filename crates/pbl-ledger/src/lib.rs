@@ -56,8 +56,11 @@ pub enum LedgerError {
     ClockSkew { now_ms: i64, last_ms: i64 },
     /// Another process holds the ledger lock (L7).
     Locked,
-    /// Caller passed something the format cannot hold (empty or NUL-bearing kind, time out of range).
+    /// Caller passed something the format cannot hold (empty or NUL-bearing kind, `GENESIS` via `append`, time out of range).
     InvalidInput(String),
+    /// The file could not be opened or locked for a reason that says nothing about its content (read-only mode,
+    /// permissions, I/O error). Not a reason to `--recover`.
+    OpenFailed(String),
 }
 
 impl LedgerError {
@@ -72,6 +75,7 @@ impl LedgerError {
             LedgerError::ClockSkew { .. } => "CLOCK_SKEW",
             LedgerError::Locked => "LEDGER_LOCKED",
             LedgerError::InvalidInput(_) => "LEDGER_INVALID_INPUT",
+            LedgerError::OpenFailed(_) => "CONFIG_INVALID",
         }
     }
 }
@@ -92,6 +96,7 @@ impl fmt::Display for LedgerError {
             }
             LedgerError::Locked => write!(f, "LEDGER_LOCKED: another process holds the ledger"),
             LedgerError::InvalidInput(m) => write!(f, "invalid input: {m}"),
+            LedgerError::OpenFailed(m) => write!(f, "ledger could not be opened: {m}"),
         }
     }
 }
@@ -106,11 +111,24 @@ fn is_locked(e: &rusqlite::Error) -> bool {
     )
 }
 
+/// Classify a sqlite error met while opening or reading. Only real corruption means "the ledger cannot be trusted"
+/// (whose remedy is `--recover`); a lock is `Locked`; anything else (read-only file, I/O error, permissions) says nothing
+/// about the ledger's content and must not send the owner to archive a good ledger.
 fn sql_open_err(e: rusqlite::Error) -> LedgerError {
     if is_locked(&e) {
-        LedgerError::Locked
-    } else {
-        LedgerError::ChainBroken(format!("sqlite: {e}"))
+        return LedgerError::Locked;
+    }
+    match &e {
+        rusqlite::Error::SqliteFailure(f, _)
+            if matches!(
+                f.code,
+                rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt
+            ) =>
+        {
+            LedgerError::ChainBroken(format!("sqlite: {e}"))
+        }
+        rusqlite::Error::SqliteFailure(..) => LedgerError::OpenFailed(format!("sqlite: {e}")),
+        _ => LedgerError::ChainBroken(format!("sqlite: {e}")),
     }
 }
 
@@ -293,8 +311,8 @@ fn write_anchor(dir: &Path, seq: u64, hash: &Hash) -> std::io::Result<()> {
 
 // ---------------------------------------------------------------- schema and verification
 
-const SCHEMA: &str = "
-CREATE TABLE events(
+// SQLite stores these statements verbatim in sqlite_master.sql, and `check_schema` compares against them byte for byte.
+const TABLE_SQL: &str = "CREATE TABLE events(
   seq INTEGER PRIMARY KEY,
   ts TEXT NOT NULL,
   kind TEXT NOT NULL,
@@ -302,10 +320,47 @@ CREATE TABLE events(
   payload BLOB NOT NULL,
   prev BLOB NOT NULL,
   hash BLOB NOT NULL
-);
-CREATE TRIGGER events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'ledger is append-only'); END;
-CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'ledger is append-only'); END;
-";
+)";
+const TRIGGER_UPDATE_SQL: &str = "CREATE TRIGGER events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'ledger is append-only'); END";
+const TRIGGER_DELETE_SQL: &str = "CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'ledger is append-only'); END";
+
+fn create_schema(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(&format!(
+        "{TABLE_SQL};\n{TRIGGER_UPDATE_SQL};\n{TRIGGER_DELETE_SQL};\n"
+    ))
+}
+
+/// The event table and its two triggers must be exactly what `create_schema` made, and nothing else may hang off `events`
+/// (an extra `BEFORE INSERT ... RAISE(IGNORE)` trigger would make INSERT a silent no-op).
+fn check_schema(conn: &Connection) -> Result<(), LedgerError> {
+    let rows: Vec<(String, String, Option<String>)> = conn
+        .prepare("SELECT type, name, sql FROM sqlite_master WHERE tbl_name = 'events' OR name = 'events' ORDER BY name")
+        .and_then(|mut s| {
+            s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect()
+        })
+        .map_err(sql_open_err)?;
+    let want = [
+        ("table", "events", TABLE_SQL),
+        ("trigger", "events_no_delete", TRIGGER_DELETE_SQL),
+        ("trigger", "events_no_update", TRIGGER_UPDATE_SQL),
+    ];
+    if rows.len() != want.len() {
+        return Err(LedgerError::ChainBroken(format!(
+            "schema around `events` has {} objects, expected {} (missing or extra trigger/index/view)",
+            rows.len(),
+            want.len()
+        )));
+    }
+    for ((t, n, s), (wt, wn, ws)) in rows.iter().zip(want) {
+        if t != wt || n != wn || s.as_deref() != Some(ws) {
+            return Err(LedgerError::ChainBroken(format!(
+                "schema object `{n}` is not the one the ledger created"
+            )));
+        }
+    }
+    Ok(())
+}
 
 fn configure(conn: &Connection) -> rusqlite::Result<()> {
     conn.busy_timeout(std::time::Duration::from_millis(0))?;
@@ -338,17 +393,7 @@ struct Tip {
 /// Verify the entire chain: required objects, gapless seq from 1, GENESIS first, prev links, recomputed hashes,
 /// well-formed non-decreasing timestamps. Returns the tip, or `None` for a table with no events.
 fn verify_chain(conn: &Connection) -> Result<Option<Tip>, LedgerError> {
-    let objs: Vec<String> = conn
-        .prepare("SELECT name FROM sqlite_master WHERE name IN ('events','events_no_update','events_no_delete')")
-        .and_then(|mut s| s.query_map([], |r| r.get::<_, String>(0))?.collect())
-        .map_err(sql_open_err)?;
-    for need in ["events", "events_no_update", "events_no_delete"] {
-        if !objs.iter().any(|o| o == need) {
-            return Err(LedgerError::ChainBroken(format!(
-                "schema object `{need}` is missing"
-            )));
-        }
-    }
+    check_schema(conn)?;
     let mut stmt = conn
         .prepare("SELECT seq, ts, kind, v, payload, prev, hash, typeof(seq), typeof(v) FROM events ORDER BY seq")
         .map_err(sql_open_err)?;
@@ -387,9 +432,19 @@ fn verify_chain(conn: &Connection) -> Result<Option<Tip>, LedgerError> {
                 "seq gap or reorder: expected {expect_seq}, found {seq}"
             )));
         }
-        if expect_seq == 1 && kind != GENESIS_KIND {
+        if (expect_seq == 1) != (kind == GENESIS_KIND) {
             return Err(LedgerError::ChainBroken(format!(
-                "first event is `{kind}`, not {GENESIS_KIND}"
+                "seq {seq}: `{kind}` where {} is required",
+                if expect_seq == 1 {
+                    "GENESIS as the first event"
+                } else {
+                    "anything but a second GENESIS"
+                }
+            )));
+        }
+        if kind.is_empty() || kind.contains('\0') {
+            return Err(LedgerError::ChainBroken(format!(
+                "seq {seq}: kind is empty or holds NUL"
             )));
         }
         let v16 = u16::try_from(v)
@@ -489,6 +544,9 @@ pub struct OpenReport {
     pub tip_hash: Hash,
     /// The anchor trailed the tip (crash between commit and anchor); `open` rewrote it, `verify_readonly` only reports it.
     pub anchor_repaired: bool,
+    /// How many events the anchor trailed the tip by (0 normally, 1 after a crash between commit and anchor). A larger
+    /// value needs repeated anchor-write failures or a forged tail; the gateway should log it.
+    pub anchor_lag: u64,
 }
 
 fn validate_kind(kind: &str) -> Result<(), LedgerError> {
@@ -497,7 +555,33 @@ fn validate_kind(kind: &str) -> Result<(), LedgerError> {
             "kind must be non-empty and free of NUL".into(),
         ));
     }
+    if kind == GENESIS_KIND {
+        return Err(LedgerError::InvalidInput(
+            "GENESIS is written only by init".into(),
+        ));
+    }
     Ok(())
+}
+
+/// Try to take the exclusive lock on an existing ledger file, then let go. Busy means a live writer. Any other error
+/// (corrupt, unreadable) is not a lock problem, so the caller carries on.
+fn probe_not_locked(path: &Path) -> Result<(), LedgerError> {
+    if fs::symlink_metadata(path).is_err() {
+        return Ok(());
+    }
+    let conn = match Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    ) {
+        Ok(c) => c,
+        Err(e) if is_locked(&e) => return Err(LedgerError::Locked),
+        Err(_) => return Ok(()),
+    };
+    let _ = conn.busy_timeout(std::time::Duration::from_millis(0));
+    match conn.execute_batch("BEGIN EXCLUSIVE; COMMIT;") {
+        Err(e) if is_locked(&e) => Err(LedgerError::Locked),
+        _ => Ok(()),
+    }
 }
 
 impl Ledger {
@@ -516,9 +600,15 @@ impl Ledger {
         let ts = format_ts(now_ms)
             .ok_or_else(|| LedgerError::InvalidInput("time out of range".into()))?;
         let path = Self::ledger_path(dir);
-        for p in [&path, &dir.join(ANCHOR_FILE)] {
-            if fs::symlink_metadata(p).is_ok() {
-                return Err(LedgerError::AlreadyExists(p.clone()));
+        // A leftover WAL or shm without the ledger file would be replayed into the new file, so they block too.
+        for p in [
+            path.clone(),
+            dir.join(ANCHOR_FILE),
+            dir.join(format!("{LEDGER_FILE}-wal")),
+            dir.join(format!("{LEDGER_FILE}-shm")),
+        ] {
+            if fs::symlink_metadata(&p).is_ok() {
+                return Err(LedgerError::AlreadyExists(p));
             }
         }
         if !dir.exists() {
@@ -535,7 +625,7 @@ impl Ledger {
             .map_err(|e| LedgerError::WriteFailed(format!("create ledger: {e}")))?;
         let conn = Connection::open(&path).map_err(sql_write_err)?;
         configure(&conn).map_err(sql_write_err)?;
-        conn.execute_batch(SCHEMA).map_err(sql_write_err)?;
+        create_schema(&conn).map_err(sql_write_err)?;
         let hash = compute_hash(
             1,
             &ts,
@@ -574,10 +664,8 @@ impl Ledger {
         let ts = format_ts(now_ms)
             .ok_or_else(|| LedgerError::InvalidInput("time out of range".into()))?;
         let stamp: String = ts.chars().filter(|c| c.is_ascii_digit()).collect();
-        let old = Self::ledger_path(dir);
-        if fs::symlink_metadata(&old).is_err() {
-            return Err(LedgerError::Missing);
-        }
+        // L7: renaming a live writer's files would let it keep appending into the "archive" and clobber the new anchor.
+        probe_not_locked(&Self::ledger_path(dir))?;
         let moves: Vec<(PathBuf, PathBuf)> = [
             (LEDGER_FILE.to_string(), format!("ledger.broken-{stamp}.db")),
             (
@@ -597,6 +685,10 @@ impl Ledger {
         .map(|(a, b)| (dir.join(a), dir.join(b)))
         .filter(|(a, _)| fs::symlink_metadata(a).is_ok())
         .collect();
+        // Whatever subset of {db, wal, shm, anchor} survived is archived; an orphan anchor (ledger lost) is a valid case.
+        if moves.is_empty() {
+            return Err(LedgerError::Missing);
+        }
         for (_, to) in &moves {
             if fs::symlink_metadata(to).is_ok() {
                 return Err(LedgerError::AlreadyExists(to.clone()));
@@ -627,6 +719,12 @@ impl Ledger {
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .map_err(sql_open_err)?;
+        // SQLite silently falls back to read-only when the file mode forbids writing; that is not a broken ledger.
+        if conn.is_readonly("main").unwrap_or(true) {
+            return Err(LedgerError::OpenFailed(
+                "ledger file opened read-only (check its permissions)".into(),
+            ));
+        }
         configure(&conn).map_err(sql_open_err)?;
         // Force the lock now rather than at the first write.
         conn.execute_batch("BEGIN EXCLUSIVE; COMMIT;")
@@ -644,6 +742,7 @@ impl Ledger {
             tip_seq: tip.seq,
             tip_hash: tip.hash,
             anchor_repaired: repaired,
+            anchor_lag: tip.seq - aseq,
         };
         Ok((
             Ledger {
@@ -655,7 +754,8 @@ impl Ledger {
         ))
     }
 
-    /// Verify without writing (CLI use while the gateway is stopped, L7). Fails with `Locked` if a writer is alive.
+    /// Verify without touching the ledger or anchor bytes (CLI use while the gateway is stopped, L7). SQLite may still create
+    /// or remove the `-shm` side file when a crashed writer left a WAL. Fails with `Locked` if a writer is alive.
     pub fn verify_readonly(dir: &Path) -> Result<OpenReport, LedgerError> {
         let path = Self::ledger_path(dir);
         if fs::symlink_metadata(&path).is_err() {
@@ -676,10 +776,12 @@ impl Ledger {
             tip_seq: tip.seq,
             tip_hash: tip.hash,
             anchor_repaired: aseq != tip.seq,
+            anchor_lag: tip.seq - aseq,
         })
     }
 
-    /// Re-verify chain and anchor of the open ledger (for periodic checks and before H4 resume).
+    /// Re-verify chain and anchor of the open ledger (for periodic checks and before H4 resume). An anchor that trails the
+    /// tip (an earlier anchor write failed after its commit) is rewritten, as `open` would; ahead, missing or wrong is an error.
     pub fn verify(&self) -> Result<(), LedgerError> {
         let tip = verify_chain(&self.conn)?
             .ok_or_else(|| LedgerError::ChainBroken("no events".into()))?;
@@ -690,10 +792,8 @@ impl Ledger {
         }
         let aseq = check_anchor(&self.dir, &self.conn, &tip)?;
         if aseq != tip.seq {
-            return Err(LedgerError::AnchorMismatch(format!(
-                "anchor seq {aseq} trails tip {}",
-                tip.seq
-            )));
+            write_anchor(&self.dir, tip.seq, &tip.hash)
+                .map_err(|e| LedgerError::WriteFailed(format!("anchor: {e}")))?;
         }
         Ok(())
     }
@@ -734,12 +834,41 @@ impl Ledger {
                 "ledger tip changed under the writer".into(),
             ));
         }
-        tx.execute(
-            "INSERT INTO events(seq, ts, kind, v, payload, prev, hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![seq as i64, ts, kind, v, payload, prev.as_slice(), hash.as_slice()],
-        )
-        .map_err(sql_write_err)?;
-        tx.commit().map_err(sql_write_err)?;
+        let changed = tx
+            .execute(
+                "INSERT INTO events(seq, ts, kind, v, payload, prev, hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![seq as i64, ts, kind, v, payload, prev.as_slice(), hash.as_slice()],
+            )
+            .map_err(sql_write_err)?;
+        // A silent-drop trigger would make INSERT a no-op that still "commits".
+        if changed != 1 || tx.last_insert_rowid() != seq as i64 {
+            return Err(LedgerError::WriteFailed(
+                "insert did not add exactly the new event".into(),
+            ));
+        }
+        if let Err(e) = tx.commit() {
+            // The commit frame may have reached disk before the error (fsync failure). If the file now holds exactly this
+            // event, adopt it so the next append does not misreport a sound ledger as broken.
+            let landed: Option<(i64, Vec<u8>)> = self
+                .conn
+                .query_row(
+                    "SELECT seq, hash FROM events ORDER BY seq DESC LIMIT 1",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .ok();
+            if let Some((s, h)) = landed
+                && s as u64 == seq
+                && h.as_slice() == hash
+            {
+                self.tip = Tip {
+                    seq,
+                    hash,
+                    ts_ms: ms,
+                };
+            }
+            return Err(sql_write_err(e));
+        }
         self.tip = Tip {
             seq,
             hash,
@@ -817,16 +946,18 @@ impl Ledger {
     ) -> Result<T, LedgerError> {
         let tx = self.conn.transaction().map_err(sql_write_err)?;
         let out = f(&tx).map_err(sql_write_err)?;
-        let n: i64 = tx
+        // The closure must not have touched the chain: same schema, same tip. Anything else is rolled back (tx dropped).
+        check_schema(&tx)?;
+        let (s, h): (i64, Vec<u8>) = tx
             .query_row(
-                "SELECT count(*) FROM sqlite_master WHERE name IN ('events','events_no_update','events_no_delete')",
+                "SELECT seq, hash FROM events ORDER BY seq DESC LIMIT 1",
                 [],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .map_err(sql_write_err)?;
-        if n != 3 {
+        if s as u64 != self.tip.seq || h.as_slice() != self.tip.hash {
             return Err(LedgerError::ChainBroken(
-                "projection changed ledger schema objects".into(),
+                "projection closure changed the event table".into(),
             ));
         }
         tx.commit().map_err(sql_write_err)?;

@@ -2,6 +2,13 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-05: M6 S3 장부 저장 `pbl-ledger` (Claude Sonnet 5.5 high)
+
+- 한 일: 계약 §8.11의 L1~L8을 구현했다. 이벤트 표와 L2 해시(독립 바이트 배치로 대조), WAL·`synchronous=FULL`·`fullfsync`, UPDATE·DELETE 트리거, 커밋마다 앵커(임시 파일, fsync, 이름 바꾸기, 폴더 fsync), 열 때 전체 체인과 앵커 검증, 시계 규칙, 배타 잠금, `init`·`init_recover`(옛 장부를 읽기 전용으로 보관). 시험 47개는 임시 폴더의 합성 장부만 쓴다.
+- 검토(Fable high `data-auditor`): 차단 없음. 처리: `init_recover`가 살아 있는 쓰기 프로세스를 확인하지 않던 것(잠금 탐침), 읽기 전용 파일 등이 `LEDGER_CHAIN_BROKEN`으로 분류되던 것(`OpenFailed`), INSERT를 조용히 버리는 트리거와 스키마 검사 강화, `with_projection`이 이벤트 표를 건드리지 못하게 한 것, 소실된 장부의 고아 앵커 복구, 커밋 오류 뒤 실제로 기록된 이벤트 채택, 두 번째 `GENESIS`와 NUL 종류 거부, `verify()`가 뒤처진 앵커를 고치는 것, 앵커 지연 보고. 하지 않은 것: 프로세스 간 잠금 시험, 실제 전원 차단 내구성.
+- 알려진 한계: 앵커 뒤의 위조 이벤트는 크래시와 구별되지 않는다. 시계가 5초 넘게 앞섰다 돌아오면 그 시각을 지날 때까지 쓰기가 `CLOCK_SKEW`로 막힌다(계약에서 정할 일). 투영 표를 시작마다 다시 만드는 일(L4)과 첫 대사(L8)는 게이트웨이 몫이다.
+- 계약 외: 오류 코드 `LEDGER_LOCKED`, `LEDGER_INVALID_INPUT`은 §8.14에 없다.
+
 ## 2026-11-05: M6 S7 알림 `pbl-notify` (Claude Sonnet 5.5 medium)
 
 - 한 일: N1~N6을 구현했다. `payload(Kind)`는 계좌 데이터를 받지 않고 고정 바이트만 돌려준다(표와 바이트 비교, 숫자 없음 검사). RFC 8291 암호화는 RFC 부록 A 시험 벡터와 바이트까지 같고 사용자 에이전트 쪽 복호화로 왕복도 본다. VAPID(RFC 8292)는 ES256 서명을 공개키로 검증한다. `Sender`는 HTTPS로 Apple(`web.push.apple.com`), FCM, Mozilla 푸시 호스트에만 보내고(사용자 정보, 포트, 접미사 속임수 거부), 리다이렉트와 프록시를 따르지 않으며, TLS는 `NativeTls`와 `PlatformVerifier`를 둘 다 설정한다. 시험은 로컬 스텁으로 한다. 실제 푸시 서비스로는 보내지 않았다.

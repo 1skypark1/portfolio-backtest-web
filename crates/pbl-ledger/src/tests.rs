@@ -135,6 +135,7 @@ fn init_makes_genesis_and_anchor() {
     assert_eq!(l.pragma_value("journal_mode").unwrap(), "wal");
     assert_eq!(l.pragma_value("fullfsync").unwrap(), "1");
     assert_eq!(l.pragma_value("checkpoint_fullfsync").unwrap(), "1");
+    assert_eq!(l.pragma_value("locking_mode").unwrap(), "exclusive");
 }
 
 #[test]
@@ -192,7 +193,8 @@ fn append_chain_reopen_roundtrip() {
             events: 3,
             tip_seq: 3,
             tip_hash: tip.1,
-            anchor_repaired: false
+            anchor_repaired: false,
+            anchor_lag: 0
         }
     );
     assert_eq!(l.get(2).unwrap().unwrap(), e2);
@@ -479,7 +481,7 @@ fn reordered_seq_is_caught() {
 }
 
 #[test]
-fn inserted_forged_event_is_caught() {
+fn well_formed_event_after_the_anchor_is_accepted_known_limit() {
     let t = Tmp::new();
     three(&t);
     let c = raw(&t, false);
@@ -809,4 +811,181 @@ fn recovered_ledger_state_is_empty_of_old_events() {
     drop(l);
     let l = Ledger::init_recover(t.path(), T0 + 5_000, 1, b"{\"recovered\":true}").unwrap();
     assert!(!l.has_kind("RECONCILE").unwrap());
+}
+
+// ---- review fixes
+
+#[test]
+fn recover_refuses_while_a_writer_is_alive_and_changes_nothing() {
+    let t = Tmp::new();
+    let mut l = fresh(&t);
+    l.append(T0 + 1, "CHECK", 1, b"{}").unwrap();
+    let anchor_before = fs::read(t.path().join(ANCHOR_FILE)).unwrap();
+    let e = Ledger::init_recover(t.path(), T0 + 9_000, 1, b"{}")
+        .err()
+        .unwrap();
+    assert!(matches!(e, LedgerError::Locked), "got {e}");
+    assert!(Ledger::ledger_path(t.path()).exists());
+    assert_eq!(fs::read(t.path().join(ANCHOR_FILE)).unwrap(), anchor_before);
+    l.append(T0 + 2, "CHECK", 1, b"{}").unwrap(); // the live writer is unharmed
+    l.verify().unwrap();
+}
+
+#[test]
+fn recover_handles_an_orphan_anchor_when_the_ledger_is_lost() {
+    let t = Tmp::new();
+    drop(fresh(&t));
+    fs::remove_file(Ledger::ledger_path(t.path())).unwrap();
+    // init alone must still refuse (the anchor is evidence of a lost ledger) ...
+    assert!(matches!(
+        Ledger::init(t.path(), T0 + 1, 1, b"{}"),
+        Err(LedgerError::AlreadyExists(_))
+    ));
+    // ... and recover archives the anchor and starts fresh.
+    let l = Ledger::init_recover(t.path(), T0 + 2, 1, b"{\"recovered\":true}").unwrap();
+    drop(l);
+    Ledger::open(t.path()).unwrap();
+    let names: Vec<String> = fs::read_dir(t.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        names
+            .iter()
+            .any(|n| n.starts_with("ledger.broken-") && n.ends_with(".anchor")),
+        "{names:?}"
+    );
+}
+
+#[test]
+fn a_read_only_ledger_file_is_not_reported_as_a_broken_chain() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = Tmp::new();
+    three(&t);
+    let p = Ledger::ledger_path(t.path());
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o400)).unwrap();
+    let e = Ledger::open(t.path()).err().unwrap();
+    assert!(matches!(e, LedgerError::OpenFailed(_)), "got {e}");
+    assert_ne!(e.code(), "LEDGER_CHAIN_BROKEN");
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o600)).unwrap();
+    Ledger::open(t.path()).unwrap(); // content was never the problem
+}
+
+#[test]
+fn a_silent_drop_insert_trigger_is_a_write_failure_not_a_phantom_commit() {
+    let t = Tmp::new();
+    let mut l = fresh(&t);
+    l.conn
+        .execute_batch(
+            "CREATE TRIGGER drop_ins BEFORE INSERT ON events BEGIN SELECT RAISE(IGNORE); END;",
+        )
+        .unwrap();
+    let e = l.append(T0 + 1, "CHECK", 1, b"{}").unwrap_err();
+    assert!(matches!(e, LedgerError::WriteFailed(_)), "got {e}");
+    assert_eq!(l.tip().0, 1);
+    // And such a trigger is refused at the next open.
+    drop(l);
+    assert_chain_broken(&t);
+}
+
+#[test]
+fn a_projection_closure_cannot_write_events_or_add_triggers() {
+    let t = Tmp::new();
+    let mut l = fresh(&t);
+    let tip = l.tip();
+    let e = l
+        .with_projection(|tx| {
+            tx.execute(
+                "INSERT INTO events VALUES (2, '2026-10-26T00:00:00.000Z', 'CHECK', 1, x'', x'00', x'00')",
+                [],
+            )
+        })
+        .unwrap_err();
+    assert!(matches!(e, LedgerError::ChainBroken(_)), "got {e}");
+    assert_eq!(l.get(2).unwrap(), None, "rolled back");
+    let e = l
+        .with_projection(|tx| {
+            tx.execute_batch(
+                "CREATE TRIGGER sneaky BEFORE INSERT ON events BEGIN SELECT RAISE(IGNORE); END;",
+            )
+        })
+        .unwrap_err();
+    assert!(matches!(e, LedgerError::ChainBroken(_)), "got {e}");
+    assert_eq!(l.tip(), tip);
+    l.append(T0 + 1, "CHECK", 1, b"{}").unwrap();
+    l.verify().unwrap();
+}
+
+#[test]
+fn genesis_only_first_and_kind_is_clean() {
+    let t = Tmp::new();
+    let mut l = fresh(&t);
+    assert!(matches!(
+        l.append(T0 + 1, "GENESIS", 1, b"{}"),
+        Err(LedgerError::InvalidInput(_))
+    ));
+    drop(l);
+    // A forged second GENESIS (valid hashes) is refused by verification.
+    let t = Tmp::new();
+    three(&t);
+    let c = raw(&t, true);
+    let (ts, prev): (String, Vec<u8>) = c
+        .query_row("SELECT ts, prev FROM events WHERE seq=3", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    let prev: Hash = prev.try_into().unwrap();
+    let h = compute_hash(3, &ts, "GENESIS", 1, b"{\"n\":3}", &prev);
+    c.execute(
+        "UPDATE events SET kind='GENESIS', hash=?1 WHERE seq=3",
+        params![h.as_slice()],
+    )
+    .unwrap();
+    drop(c);
+    fs::write(t.path().join(ANCHOR_FILE), anchor_text(3, &h)).unwrap();
+    assert_chain_broken(&t);
+    // A stored kind with NUL (valid hashes) is refused too.
+    let t = Tmp::new();
+    three(&t);
+    let c = raw(&t, true);
+    let (ts, prev): (String, Vec<u8>) = c
+        .query_row("SELECT ts, prev FROM events WHERE seq=3", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    let prev: Hash = prev.try_into().unwrap();
+    let h = compute_hash(3, &ts, "CH\0ECK", 1, b"{\"n\":3}", &prev);
+    c.execute(
+        "UPDATE events SET kind='CH' || char(0) || 'ECK', hash=?1 WHERE seq=3",
+        params![h.as_slice()],
+    )
+    .unwrap();
+    drop(c);
+    fs::write(t.path().join(ANCHOR_FILE), anchor_text(3, &h)).unwrap();
+    assert_chain_broken(&t);
+}
+
+#[test]
+fn verify_heals_a_trailing_anchor_instead_of_calling_it_a_mismatch() {
+    let t = Tmp::new();
+    let mut l = fresh(&t);
+    let e2 = l.append(T0 + 1, "CHECK", 1, b"{}").unwrap();
+    l.append(T0 + 2, "CHECK", 1, b"{}").unwrap();
+    fs::write(t.path().join(ANCHOR_FILE), anchor_text(2, &e2.hash)).unwrap();
+    l.verify().unwrap();
+    let a = fs::read_to_string(t.path().join(ANCHOR_FILE)).unwrap();
+    assert_eq!(parse_anchor(&a).unwrap().0, 3);
+}
+
+#[test]
+fn open_reports_how_far_the_anchor_lagged() {
+    let t = Tmp::new();
+    let mut l = fresh(&t);
+    let e2 = l.append(T0 + 1, "CHECK", 1, b"{}").unwrap();
+    l.append(T0 + 2, "CHECK", 1, b"{}").unwrap();
+    l.append(T0 + 3, "CHECK", 1, b"{}").unwrap();
+    drop(l);
+    fs::write(t.path().join(ANCHOR_FILE), anchor_text(2, &e2.hash)).unwrap();
+    let (_, rep) = Ledger::open(t.path()).unwrap();
+    assert_eq!(rep.anchor_lag, 2);
 }
