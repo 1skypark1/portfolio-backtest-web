@@ -57,7 +57,7 @@ fn parse_rule(rule: &RebalanceRule) -> Result<Rule, String> {
                 })
             } else {
                 Err(format!(
-                    "지정 주기는 1 이상의 정수 개월이어야 합니다: {months}"
+                    "지정 주기는 1 이상 10억 미만의 정수 개월이어야 합니다: {months}"
                 ))
             }
         }

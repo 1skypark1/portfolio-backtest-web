@@ -255,7 +255,7 @@ describe('the in-process fallback', () => {
       transferResults: false,
     }
     const client = new EngineClient({ transport: inProcessTransport(() => crashing), mode: 'in-process' })
-    await expect(client.run(dataset, [draft('a')], settings)).rejects.toThrow()
+    await expect(client.run(dataset, [draft('a')], settings)).rejects.toThrow('새로 고쳐')
     await expect(client.run(dataset, [draft('b')], settings)).rejects.toThrow('새로 고쳐')
   })
 

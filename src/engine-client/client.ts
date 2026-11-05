@@ -144,12 +144,13 @@ export class EngineClient {
     if (message.type === 'error') {
       // A worker whose engine crashed is replaced (this also forgets the dataset). One whose load failed keeps running
       // but has no dataset, so the next request sends it again instead of repeating the same refusal forever.
+      const inProcessCrash = message.fatal === true && this.mode === 'in-process'
       if (message.fatal) {
         this.discardTransport()
-        if (this.mode === 'in-process') this.lost = IN_PROCESS_LOST
-      }
-      else if (message.datasetLost) this.loaded = null
-      request.reject(new Error(message.message))
+        if (inProcessCrash) this.lost = IN_PROCESS_LOST
+      } else if (message.datasetLost) this.loaded = null
+      // The engine's own text promises a fresh engine on the next try, which an in-process crash cannot give.
+      request.reject(new Error(inProcessCrash ? IN_PROCESS_LOST : message.message))
     } else if (message.id < (this.applied.get(request.channel) ?? 0)) request.resolve({ status: 'stale' })
     else {
       this.applied.set(request.channel, message.id)

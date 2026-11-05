@@ -2002,19 +2002,20 @@ def compare_extended(case_id: str, engine_case: dict, reference_case: dict, engi
 
 
 def compare_periods_and_rolling(case_id: str, engine_case: dict, reference_case: dict, engine_label: str, reference_label: str) -> list[str]:
-    """`periodPartial` (flags, exact) and `rolling` (sample dates exact, CAGR and volatility within the tolerance)."""
+    """`periodPartial` (flags, exact) and `rolling` (sample dates exact, CAGR and volatility within the tolerance), when both outputs have them."""
     differences: list[str] = []
-    for key in ("periodPartial", "rolling"):
-        if (key in engine_case) != (key in reference_case):
-            present, absent = ((engine_label, reference_label) if key in engine_case else (reference_label, engine_label))
-            differences.append(f"{case_id}.{key}: present in {present} output, missing from {absent}")
+    # A side without a key (the frozen TypeScript record, which predates them) is not compared on it, as with the extended record.
     left_flags, right_flags = engine_case.get("periodPartial") or {}, reference_case.get("periodPartial") or {}
+    if not left_flags or not right_flags:
+        left_flags = right_flags = {}
     for group in sorted(set(left_flags) | set(right_flags)):
         left, right = left_flags.get(group) or {}, right_flags.get(group) or {}
         for period in sorted(set(left) | set(right)):
             if left.get(period) != right.get(period):
                 differences.append(f"{case_id}.periodPartial.{group}.{period}: {engine_label}={left.get(period)!r} {reference_label}={right.get(period)!r}")
     left_rolling, right_rolling = engine_case.get("rolling") or {}, reference_case.get("rolling") or {}
+    if not left_rolling or not right_rolling:
+        left_rolling = right_rolling = {}
     for window in sorted(set(left_rolling) | set(right_rolling)):
         left, right = left_rolling.get(window) or {}, right_rolling.get(window) or {}
         if (left.get("dates") or []) != (right.get("dates") or []):
