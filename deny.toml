@@ -2,11 +2,25 @@
 [advisories]
 version = 2
 yanked = "deny"
+# Owner-approved (docs/decisions.md, "소유자 사전 승인: S8의 webauthn-rs", 2026-11-06). The only ignore.
+ignore = [
+    # rsa (via webauthn-rs -> crypto-glue) Marvin timing attack, no patched release. Passkey verification only checks
+    # public-key signatures and the gateway holds no RSA private key, so the private-key timing side channel does not apply.
+    { id = "RUSTSEC-2023-0071", reason = "webauthn-rs verifies RSA signatures with public keys only; no RSA private key in the gateway" },
+]
 
 [licenses]
 version = 2
 allow = ["MIT", "Apache-2.0", "Unicode-3.0", "BSD-3-Clause", "ISC", "Zlib"]
 private = { ignore = true }
+# MPL-2.0 only for the passkey crates, owner-approved with the ignore above. Not in the global allow list.
+exceptions = [
+    { allow = ["MPL-2.0"], crate = "webauthn-rs" },
+    { allow = ["MPL-2.0"], crate = "webauthn-rs-core" },
+    { allow = ["MPL-2.0"], crate = "webauthn-rs-proto" },
+    { allow = ["MPL-2.0"], crate = "webauthn-attestation-ca" },
+    { allow = ["MPL-2.0"], crate = "crypto-glue" },
+]
 
 [bans]
 multiple-versions = "warn"

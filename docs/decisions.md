@@ -41,6 +41,7 @@ D10과 CI 면제 항목으로 소유자가 S8 전에 미리 승인했다. 범위
 - **MPL-2.0:** 전역 `allow`에는 넣지 않는다. `deny.toml`의 크레이트별 `exceptions`로만 `webauthn-rs`, `webauthn-rs-core`, `webauthn-rs-proto`, `webauthn-attestation-ca`, `crypto-glue`에 허용한다.
 - **RUSTSEC-2023-0071:** `deny.toml` `ignore`에 이 권고 하나만 넣고 주석에 이유를 적는다. 이유: 패스키 검증은 공개 키 서명 검증만 하고 RSA 개인 키를 두지 않아, 개인 키 연산의 타이밍 공격이 적용되지 않는다.
 - **조건:** S8 시작 때 `rsa` 패치가 나왔거나 `rsa`가 필요 없는 대안이 있으면 그쪽을 택하고 `ignore`는 넣지 않는다. 이 범위를 넘는 라이선스나 권고는 다시 승인받는다.
+- **적용(2026-11-06, 지휘 세션):** `rsa` 0.10.0-rc.19가 잠겼고 권고는 `patched = []`, "No safe upgrade"라 조건대로 `ignore`를 넣었다. `webauthn-rs` 0.6.2를 기본 기능으로 최상위 `Cargo.toml`과 `pbl-gateway`에 더했다. 새 의존성 92개가 잠겼다. 기존 버전을 바꾸지 않도록 `serde_with`를 3.16.1에 묶었다(3.24는 `serde_json` 1.0.154를 요구해 엔진의 `serde_json` 1.0.145를 바꾼다). `cargo deny check`는 advisories·bans·licenses·sources 모두 ok다.
 
 ## M6 S0b: Zlib 승인, webauthn-rs는 S8로 보류 (2026-11-05)
 
