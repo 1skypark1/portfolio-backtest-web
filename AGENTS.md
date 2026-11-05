@@ -39,7 +39,7 @@ force push와 이력 재작성은 금지한다. 관련 없는 작업과 검증�
 
 ## 모델과 effort
 
-모든 세션과, 정의 파일에 모델이 고정되지 않은 서브에이전트는 호출과 브리프에 model과 effort를 적는다. [라우팅 표](docs/harness/process.md#모델과-effort-라우팅)에서 고르고, 호출자 설정을 물려받게 두지 않는다(F1). `model`과 `effort`가 없는 세션 시작은 프로젝트 훅이 도는 곳에서 `.claude/hooks/require-model-effort.mjs`가 거부한다.
+모든 세션과, 정의 파일에 모델이 고정되지 않은 서브에이전트는 호출과 브리프에 model과 effort를 적는다. [라우팅 표](docs/harness/process.md#모델과-effort-라우팅)에서 고르고, 호출자 설정을 물려받게 두지 않는다(F1). `model`과 `effort`가 없는 세션 시작은 프로젝트 훅이 도는 곳에서 `.claude/hooks/require-model-effort.mjs`가 거부한다. 구현자의 effort는 [라우팅 상태](docs/harness/routing-state.md)의 현재 값(까다로우면 한 단계 위)을 쓰고, 병합 보고마다 [적응 규칙](docs/harness/process.md#effort-적응-규칙)으로 갱신한다.
 
 독립적인 일은 요청받지 않아도 나눈다. 읽기 전용 조사와 독립 검토는 곧바로 서브에이전트에 맡기고, 긴 독립 구현은 세션 카드로 제안한다(F2).
 

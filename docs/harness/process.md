@@ -8,14 +8,14 @@
 
 | # | 단계 | 완료 기준 | 담당 |
 |---|---|---|---|
-| 1 | 계획 | 한 쪽 브리프: 범위, 완료 조건, 위험, 모델 배정, 병렬 가능한 일 | planner |
+| 1 | 계획 | 한 쪽 브리프: 범위, 완료 조건, 위험, 모델 배정(라우팅 표와 [`routing-state.md`](routing-state.md)의 현재 effort), 병렬 가능한 일 | planner |
 | 2 | 탐색 | 관련 코드, 기록, 테스트, 영향 범위를 찾고 결론만 지휘 세션으로 가져온다 | scout |
 | 3 | 구현 | 먼저 재현(실패하는 테스트나 시나리오)하고 검증 가능한 단위로 고친다 | 구현자 |
 | 4 | 자체 검증 | `npm run check`, 데이터·엔진 변경이면 `npm run check:data`, 모든 diff에 `/code-review`(low–medium). 데이터·계산 경로의 실질 변경에는 `data-auditor` 검토를 더한다 | 구현자 |
 | 5 | 독립 검토 | 구현 대화 없는 읽기 전용 검토자에게 정확한 diff 범위, 완료 조건, 검증 근거를 준다 | reviewer, data-auditor |
 | 6 | 수정과 재검토 | 지적은 모두 고치거나 사유를 남기고 거절하며, 같은 검토자가 좁혀서 재확인한다 | 구현자, 같은 검토자 |
 | 7 | 소유자 검토 | 결과, 근거, 한계, 결정할 질문을 한 번에 보고한다 | 지휘 세션 |
-| 8 | 회고 | 진행 속도, 마찰, 모델 사용을 `docs/history.md`에 적고 반복된 마찰을 닫는다 | planner 초안, 지휘 세션이 기록 |
+| 8 | 회고 | 진행 속도, 마찰, 모델 사용을 `docs/history.md`에 적고 반복된 마찰을 닫는다. [`routing-state.md`](routing-state.md)가 이 마일스톤의 병합마다 갱신됐는지 확인한다 | planner 초안, 지휘 세션이 기록 |
 
 ## 역할
 
@@ -40,16 +40,43 @@
 | Fable | high (max는 최종 탐색만) | 데이터 보존과 계산 정확성 감사, 프로젝트 전체 검토, Opus 2회 실패 | 이력 보호와 재진술 승인 경로, 연결(splice)·TWR·지표 독립 감사 |
 
 - 호출과 브리프에 model과 effort를 적는다. 정의 파일에 `inherit`를 쓰지 않는다.
-- 승격: 근거 없이 2회 실패하면 컨텍스트를 비우고 프롬프트를 다시 쓴 뒤 effort를 한 단계 올린다. 그래도 막히면 Sonnet에서 Opus로 올리고 한 줄 남긴다.
-- 강등: 비슷한 검토가 연속 2회 무결함이면 다음은 한 단계 낮춘다. Fable의 데이터 감사는 낮추지 않는다.
+- effort 조정은 아래 [적응 규칙](#effort-적응-규칙)을 따른다.
 - 한도: Fable 한도가 차면 같은 작업을 Opus 같은 effort로 잇고 회고에 적는다. Fable을 headless로 돌리지 않는다. 구독 사용량이 한도에 가까우면 한 단계 낮춘다. 단 Fable의 데이터 감사는 위 대체 규칙으로만 옮긴다.
 - 지휘 세션이 라우팅에 없는 모델이면 한 줄로 알리고 전환을 제안한다. 답이 없으면 계속하되 자기 일은 조율과 기록으로 줄인다.
 - `start_session`은 호출자보다 높은 모델을 무시하고 effort도 호출자 이하만 받는다. 소유자는 지휘 세션을 상위 모델로 연다(2026-11-05 결정). 그래도 지휘 세션이 더 낮으면 모델이 고정된 서브에이전트에 맡기거나 아래 확인과 변경으로 맞춘다.
-- 시작한 세션의 모델·effort는 `start_session` 직후 `get_session`으로 확인하고, 라우팅과 다르면 `set_session_model`·`set_session_effort`로 맞춘 뒤 다시 확인한다(이중 확인). 이 도구들은 호출자보다 높은 값도 받는다. 첫 턴은 호출자 수준의 설정으로 돈다. 그래서 브리프 맨 앞에 "첫 턴에 `get_session(\"self\")`로 model·effort를 확인하고, 라우팅과 다르면 아무 작업도 하지 말고 멈춰라"를 넣는다. 지휘 세션은 `get_session`, `set_session_*`로 맞춘 뒤 `SendMessage`로 작업을 이어 가게 한다. 도구 승인창을 없애려면 소유자가 `.claude/settings.json`의 allow에 세 도구를 넣는다(에이전트가 권한 설정을 바꾸는 것은 자동 모드 분류기가 막았다). 앱이 더 비싼 모델 전환에 거는 자체 확인은 이 설정으로 끌 수 없다.
+- 구현자 브리프의 effort는 [`routing-state.md`](routing-state.md)의 현재 값을 적는다(까다로우면 한 단계 위). 시작한 세션의 모델·effort는 `start_session` 직후 `get_session`으로 확인하고, 라우팅과 다르면 `set_session_model`·`set_session_effort`로 맞춘 뒤 다시 확인한다(이중 확인). 이 도구들은 호출자보다 높은 값도 받는다. 첫 턴은 호출자 수준의 설정으로 돈다. 그래서 브리프 맨 앞에 "첫 턴에 `get_session(\"self\")`로 model·effort를 확인하고, 라우팅과 다르면 아무 작업도 하지 말고 멈춰라"를 넣는다. 지휘 세션은 `get_session`, `set_session_*`로 맞춘 뒤 `SendMessage`로 작업을 이어 가게 한다. 도구 승인창을 없애려면 소유자가 `.claude/settings.json`의 allow에 세 도구를 넣는다(에이전트가 권한 설정을 바꾸는 것은 자동 모드 분류기가 막았다). 앱이 더 비싼 모델 전환에 거는 자체 확인은 이 설정으로 끌 수 없다.
+
+### effort 적응 규칙
+
+조정 대상은 **구현자의 effort만**이다. 구현 세션과 구현 서브에이전트가 여기에 든다(소유자 결정의 "구현 세션"을 역할 서브에이전트가 아닌 구현자 전체로 읽었다). 역할 서브에이전트(reviewer Opus high, data-auditor Fable high, planner, scout)와 Opus로 라우팅되는 설계·계약 세션은 고정한다(2026-11-06 소유자 결정). 새 도구나 자동화는 두지 않는다. 공식 문서도 자동 적응이 아니라 사용자가 eval로 조정하라고 한다.
+
+사다리: Sonnet medium → Sonnet high → Opus high. 하한은 Sonnet medium, 상한은 Opus high다. 라우팅 표의 "까다로우면 high"(승격·되돌림·잠금·중단 처리)는 단위의 현재 값보다 한 단계 위로 읽는다(상한 안에서).
+
+**A. 작업 안 에스컬레이션 (한 방향, 그 작업에만).** 구현자가 멈춰 알리고 지휘 세션이 올린다. 세션은 자기 effort를 바꾸지 못한다(F12).
+
+- 트리거: 같은 구현자가 게이트나 자체 검증에 근거 없이 2회 실패한다. 또는 독립 검토의 차단을 고친 뒤 재검토에서 새 차단이 나온다. 구현자는 이때 작업을 멈추고 지휘 세션에 보고한다. 브리프에 이 지시를 넣는다([병합](#구현-세션의-병합) 참고).
+- 순서: ① 브리프와 컨텍스트(프롬프트, 도구, 기록)를 먼저 점검하고 다시 쓴다. ② 그 단위가 상태표에서 내려간 상태(현재 값이 직전 값보다 낮음)면 직전 값으로 복원한다. ③ 아니면 사다리를 한 단계 올린다. ④ 상한(Opus high)에서도 막히면 라우팅 표의 "Opus 2회 실패" 행대로 Fable high로 옮기고 소유자에게 알린다. ②~④는 history에 한 줄 남긴다.
+- 올릴 때는 이어 가던 세션의 effort를 바꾸지 않는다. 다시 쓴 브리프와 새 값으로 새 세션(또는 새 서브에이전트)을 시작하고, 위의 이중 확인(`get_session`, `set_session_*`)으로 맞춘다. effort를 바꾸면 캐시가 무효가 된다.
+- A는 그 작업에만 적용한다. 상태표의 현재 effort는 바꾸지 않는다. A가 일어난 작업은 B에서 결함 1회로 센다.
+- 작업 안에서는 내리지 않는다. 예외는 위의 한도 규칙이다. 한도 때문에 낮춘 것은 일시적이고 상태표와 연속 횟수에 영향이 없으며, A보다 한도 규칙이 먼저다. 한도 때문에 올릴 수 없으면 멈추고 소유자에게 보고한다.
+
+**B. 범위 단위 적응 (양방향, 병합 때).** [`routing-state.md`](routing-state.md)로 운영한다.
+
+- 갱신 시점: 지휘 세션이 구현자의 병합 보고(구현 세션의 보고, 서브에이전트의 결과)를 받을 때마다 상태표를 갱신한다. 병렬 작업은 `main`에 들어간 순서로 센다. 8단계 회고에서는 빠진 갱신이 없는지 확인한다.
+- 단위(겹치지 않는다): Rust 크레이트(`pbl-engine`, `pbl-core`, `pbl-wasm`을 뺀 `crates/pbl*`), React UI(`src/`, `e2e/`), 문서·계약·하네스(`docs/`, `.claude/`, `AGENTS.md`), 엔진·계산·데이터(그 밖의 모든 경로: `pbl-engine`, `pbl-core`, `pbl-wasm`, `scripts/`, `tools/`, `vectors/`, `public/`, `.github/`, 루트 설정). 여러 단위에 걸친 작업은 바뀐 줄 수(추가+삭제)가 가장 큰 단위 하나에 센다.
+- 판정은 그 작업의 1차 독립 검토(모든 검토자 합산)로 한다. **무결함** = 차단 0 그리고 수정 권장 2건 이하. **결함** = 차단 1건 이상. 그 밖은 **중간**이다. 판정할 수 있도록 history에 "1차 검토: 차단 N, 수정 권장 N"을 적는다. 구현 세션은 직접 적고, 서브에이전트 결과는 지휘 세션이 적는다(공유 파일 충돌, F3·F10).
+- 무결함은 연속 결함을, 결함은 연속 무결함을 0으로 되돌린다. 중간은 둘 다 0으로 되돌린다.
+- 강등: 같은 단위에서 무결함이 연속 2회면 다음 작업부터 한 단계 내린다(하한 안에서).
+- 승격: 같은 단위에서 결함이 연속 2회면 다음 작업부터 한 단계 올린다(상한 안에서).
+- B로 effort를 바꾸면 직전 값을 적고 그 단위의 두 연속 횟수를 0으로 한다. history에 한 줄 남긴다.
+- 리셋: 같은 모델 계열의 새 버전이 나오면(예: Sonnet 5.5 → Sonnet 6) 그 단위를 라우팅 표 기본(Sonnet medium)과 연속 0으로 되돌린다. 새 모델은 다시 재야 한다. 사다리에서 Sonnet → Opus로 옮기는 것은 리셋이 아니다.
+- 세지 않는 것: `/code-review` 결과, 자체 검증, 독립 검토가 없는 변경, 한 문장 변경.
+
+참고(2026-11-06 확인): [Effort](https://platform.claude.com/docs/en/build-with-claude/effort), [Choosing a model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model), [Optimizing for cost and intelligence](https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence), [Claude Code의 모델과 effort](https://claude.com/blog/claude-model-and-effort-level-in-claude-code), [Model configuration](https://code.claude.com/docs/en/model-config), [Changelog](https://code.claude.com/docs/en/changelog). 요지: 작업 중 실패에는 컨텍스트 점검 → effort ↑ → 모델 ↑, 작업 유형 단위로는 결과를 보며 시간이 지나며 내린다. 품질이 부족하면 내렸던 effort를 먼저 복원한다.
 
 ## 구현 세션의 병합
 
-소유자 지시(2026-11-05): 구현 세션은 게이트와 독립 검토를 통과하면 소유자 확인 없이 자기 브랜치를 `main`에 병합·push한다. 지휘 세션은 세션을 시작할 때 브리프에 이 단계를 넣는다: 원본 체크아웃에서 `npm run check`(데이터·엔진 변경이면 `check:data`까지), 병합, push, progress·history 갱신. 실패하거나 AGENTS.md의 승인 항목에 걸리면 병합하지 않고 보고한다.
+소유자 지시(2026-11-05): 구현 세션은 게이트와 독립 검토를 통과하면 소유자 확인 없이 자기 브랜치를 `main`에 병합·push한다. 지휘 세션은 세션을 시작할 때 브리프에 이 단계를 넣는다: 원본 체크아웃에서 `npm run check`(데이터·엔진 변경이면 `check:data`까지), 병합, push, progress·history 갱신(history에 "1차 검토: 차단 N, 수정 권장 N"). 근거 없는 실패가 2회이거나 재검토에서 새 차단이 나오면 작업을 멈추고 보고한다([A](#effort-적응-규칙)). 지휘 세션은 병합 보고를 받으면 `routing-state.md`를 갱신한다. 실패하거나 AGENTS.md의 승인 항목에 걸리면 병합하지 않고 보고한다.
 
 ## 작업 위치와 병렬
 
