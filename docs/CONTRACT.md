@@ -169,7 +169,7 @@ compareBacktests(dataset, portfolios, options): { start: string; end: string; re
 
 ### M3 타입 (종목별 상하한, 부족분 우선 납입, 한국 세제)
 
-> **구현 상태(통합 브랜치 `claude/m3-integration`):** M3-0은 새 필드를 읽고 검사한다. 아직 구현되지 않은 규칙은 조용히 기존 숫자를 내지 않고 거절한다: `contributionPolicy='shortfall'`과 `taxMode='korea'`는 `invalid_options`. 종목별 상하한은 M3-3a에서 구현했다(거절 없음). 나머지는 각 조각(M3-3b, 3c)이 자기 거절을 지운다. 모두 구현되면 이 문단을 지운다. 구현 순서와 근거는 [M3 README](m3/README.md#구현-분해).
+> **구현 상태(통합 브랜치 `claude/m3-integration`):** M3-0은 새 필드를 읽고 검사한다. 아직 구현되지 않은 규칙은 조용히 기존 숫자를 내지 않고 거절한다: `taxMode='korea'`는 `invalid_options`. 종목별 상하한(M3-3a)과 부족분 우선 납입(M3-3b)은 구현했다(거절 없음). 남은 거절은 M3-3c가 지운다. 모두 구현되면 이 문단을 지운다. 구현 순서와 근거는 [M3 README](m3/README.md#구현-분해).
 
 ```ts
 interface Bounds { minPct?: number; maxPct?: number }       // 포트폴리오 안의 비중(%), 합 100 기준
