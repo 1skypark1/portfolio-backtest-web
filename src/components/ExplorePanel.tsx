@@ -8,6 +8,9 @@ import { getEngineClient } from '../engine-client'
 import {
   Cancelled,
   GRID_PROBLEM_TEXT,
+  afterSyntheticStart,
+  commonActualStart,
+  holdoutProblem,
   MAX_VARIED,
   OBJECTIVES,
   buildCandidates,
@@ -43,13 +46,15 @@ const MODES = [
   { id: 'walk', label: 'walk-forward' },
 ] as const
 
-type RankKey = 'fullRank' | 'trainRank' | 'testRank' | 'actualRank'
+type RankKey = 'fullRank' | 'trainRank' | 'testRank' | 'noSyntheticRank' | 'actualRank' | 'mddRank'
 
 const SORTS: readonly { id: RankKey; label: string }[] = [
   { id: 'fullRank', label: '전체 기간' },
   { id: 'trainRank', label: '학습 구간' },
   { id: 'testRank', label: '표본 외' },
+  { id: 'noSyntheticRank', label: '합성 제외' },
   { id: 'actualRank', label: '실제 데이터만' },
+  { id: 'mddRank', label: '낙폭(MDD)' },
 ]
 
 function valueText(value: number | null, objective: Objective): string {
@@ -72,21 +77,24 @@ function GridResults({ result, objective }: { result: ExploreResult; objective: 
   const [shown, setShown] = useState(PAGE)
   const n = result.rows.length
   const sorted = useMemo(() => [...result.rows].sort((a, b) => (a[sort] ?? Infinity) - (b[sort] ?? Infinity)), [result.rows, sort])
-  const leader = result.rows.find((r) => r.fullRank === 1) ?? null
+  const trainLeaders = result.rows.filter((r) => r.trainRank === 1)
+  const trainLeader = trainLeaders[0] ?? null
+  const fullLeader = result.rows.find((r) => r.fullRank === 1) ?? null
   const label = OBJECTIVES.find((o) => o.id === objective)!.label
 
   return (
     <div className="explore__result" data-testid="explore-result">
-      {leader ? (
+      {trainLeader ? (
         <p className="explore__summary" data-testid="explore-summary">
-          전체 기간 {label} 1위는 <strong>{labelOf(leader.candidate)}</strong>입니다. 같은 후보가 표본 외({result.splitDate} 이후)에서는 {rankText(leader.testRank, n)}, 실제 데이터만 쓰면{' '}
-          {rankText(leader.actualRank, n)}입니다. 한 번뿐인 역사에서 가장 높았다는 뜻이고, 앞으로도 가장 높다는 뜻이 아닙니다.
+          학습 구간({result.splitDate}까지) {label} 1위{trainLeaders.length > 1 ? `(공동 ${trainLeaders.length}개 중 첫 후보)` : ''}는 <strong>{labelOf(trainLeader.candidate)}</strong>입니다. 학습에서 고른 이 후보가 표본 외({result.splitDate} 이후)에서는{' '}
+          {rankText(trainLeader.testRank, n)}, 합성 구간을 뺀 기간에서는 {rankText(trainLeader.noSyntheticRank, n)}, 실제 데이터만 쓰면 {rankText(trainLeader.actualRank, n)}입니다. 학습 1위가 뒤 구간에서도 앞서지 않으면 그 순위는 한 번뿐인 역사에 맞춘 것입니다.
+          {fullLeader ? ` 참고로 전체 기간 1위는 ${labelOf(fullLeader.candidate)}이며, 이 순위에는 표본 외 구간이 이미 들어 있어 표본 외 성적으로 읽을 수 없습니다.` : ''}
         </p>
       ) : (
-        <p className="explore__summary">{MISSING}: 엔진이 어떤 후보도 계산하지 못했습니다.</p>
+        <p className="explore__summary">{MISSING}: 엔진이 어떤 후보도 학습 구간에서 계산하지 못했습니다.</p>
       )}
       <p className="explore__note">
-        학습 구간은 {result.splitDate}까지, 표본 외는 그 뒤입니다. 실제 데이터만 쓴 순위는 {result.actualStart ? `${result.actualStart}부터의` : '계산되지 않은'} 더 짧은 구간 기준이라 기간이 다릅니다. {n}개 후보 × 4개 구간({result.jobs}회)을{' '}
+        학습 구간은 {result.splitDate}까지, 표본 외는 그 뒤입니다. 합성 제외는 {result.noSyntheticStart}부터, 실제 데이터만은 {result.actualStart}부터로 모든 후보가 같은 시작일을 쓰며, 둘 다 전체 기간보다 짧아 값이 다릅니다. {n}개 후보 × 5개 구간({result.jobs}회)을{' '}
         <span data-testid="explore-elapsed">{(result.elapsedMs / 1000).toFixed(1)}초</span>에 계산했습니다.
       </p>
       <div className="explore__sort">
@@ -140,6 +148,12 @@ function GridRow({ row, n, objective }: { row: ExploreRow; n: number; objective:
           </dd>
         </div>
         <div>
+          <dt>합성 제외</dt>
+          <dd>
+            {valueText(row.noSynthetic, objective)} <small>{rankText(row.noSyntheticRank, n)}</small>
+          </dd>
+        </div>
+        <div>
           <dt>실제 데이터만</dt>
           <dd>
             {valueText(row.actual, objective)} <small>{rankText(row.actualRank, n)}</small>
@@ -147,7 +161,7 @@ function GridRow({ row, n, objective }: { row: ExploreRow; n: number; objective:
         </div>
       </dl>
       <p className="explore__meta">
-        MDD {pct(row.fullMdd)} · 실제 ETF 비중 {sharePct(row.actualShare, 0)}
+        MDD {pct(row.fullMdd)} <small>{rankText(row.mddRank, n)}</small> · 실제 ETF 비중 {sharePct(row.actualShare, 0)}
         {shift !== null && shift !== 0 ? ` · 실제 데이터만 쓰면 ${Math.abs(shift)}단계 ${shift > 0 ? '내려갑니다' : '올라갑니다'}` : ''}
       </p>
     </li>
@@ -169,7 +183,7 @@ function WalkResults({ result, objective }: { result: WalkResult; objective: Obj
         </p>
       )}
       <p className="explore__note">
-        {result.jobs}회를 <span data-testid="walk-elapsed">{(result.elapsedMs / 1000).toFixed(1)}초</span>에 계산했습니다. 시험 구간 수익은 적립이 있어도 시간가중 지수 기준입니다.
+        {result.jobs}회를 <span data-testid="walk-elapsed">{(result.elapsedMs / 1000).toFixed(1)}초</span>에 계산했습니다. 시험 구간 수익은 적립이 있어도 시간가중 지수 기준입니다. 구간마다 새로 시작해 목표 비중으로 사므로, “지금 구성”은 그 구성을 계속 들고 있었다는 뜻이 아니라 구간 첫날 그 비중으로 새로 산 경우입니다. 갈아타며 생기는 매도 비용과 세금은 들어 있지 않습니다.
       </p>
       <ol className="explore__rows" data-testid="walk-rows">
         {result.folds.map((f) => (
@@ -221,7 +235,8 @@ export function ExplorePanel() {
   const held = useMemo(() => (active ? active.assets.filter((a) => a.weight > 0) : []), [active])
 
   const [mode, setMode] = useState<Mode>('grid')
-  const [chosen, setChosen] = useState<string[]>([])
+  // Null until the user touches the boxes: the first two holdings are the default.
+  const [chosen, setChosen] = useState<string[] | null>(null)
   const [step, setStep] = useState<number>(5)
   const [objective, setObjective] = useState<Objective>('cagr')
   const [holdout, setHoldout] = useState(3)
@@ -233,11 +248,10 @@ export function ExplorePanel() {
   const runId = useRef(0)
   useEffect(() => () => void (runId.current += 1), [])
 
-  // A selection that names an asset the portfolio no longer holds is dropped, and two held assets are the default.
+  // A selection that names an asset the portfolio no longer holds loses it.
   const varied = useMemo(() => {
     const ids = held.map((a) => a.id)
-    const kept = chosen.filter((id) => ids.includes(id))
-    return kept.length > 0 ? kept : ids.slice(0, 2)
+    return chosen === null ? ids.slice(0, 2) : chosen.filter((id) => ids.includes(id))
   }, [held, chosen])
 
   const base = useMemo(() => Object.fromEntries(held.map((a) => [a.id, a.weight])), [held])
@@ -245,12 +259,14 @@ export function ExplorePanel() {
   const pool = varied.reduce((s, id) => s + (base[id] ?? 0), 0)
   const count = varied.length >= 2 && step > 0 && pool > 0 ? candidateCount(pool, varied.length, step) : 0
 
-  const ready = view.status === 'ready' && !view.isStale && view.results.length > 0 && view.start !== ''
+  // The portfolio explored must itself have a result: a weight sum off 100 fails it while the others still run.
+  const ready = view.status === 'ready' && !view.isStale && view.start !== '' && view.results.some((r) => r.portfolioId === active?.id)
   const running = progress !== null
-  const signature = JSON.stringify([mode, base, varied, step, objective, holdout, trainYears, testYears, view.start, view.end, state.settings])
+  const signature = JSON.stringify([mode, base, active?.rebalance ?? null, varied, step, objective, mode === 'grid' ? [holdout] : [trainYears, testYears], view.start, view.end, state.settings])
 
   const options = useMemo(() => ({ ...buildOptions(data.dataset, state.settings, view.conversion), start: view.start, end: view.end }), [data.dataset, state.settings, view.conversion, view.start, view.end])
-  const folds = useMemo(() => planFolds(options.start, options.end, trainYears, testYears), [options.start, options.end, trainYears, testYears])
+  const folds = useMemo(() => planFolds(options.start, options.end, trainYears, testYears, data.dataset.dates), [options.start, options.end, trainYears, testYears, data.dataset.dates])
+  const holdoutBlock = mode === 'grid' && ready ? holdoutProblem(options, holdout) : null
 
   const compare: Compare = async (jobs) => {
     const answer = await getEngineClient().compare(data.dataset, jobs, CHANNEL)
@@ -265,15 +281,18 @@ export function ExplorePanel() {
     setProgress({ done: 0, total: 1 })
     try {
       if (mode === 'grid') {
-        const result = await explore(compare, { candidates: grid.candidates, options, objective, holdoutYears: holdout }, cancelled, setProgress)
+        const assets = data.dataset.assets
+        const actualStart = commonActualStart(assets, grid.candidates, options.start)
+        const noSyntheticStart = afterSyntheticStart(assets, data.dataset.dates, grid.candidates, options.start)
+        const result = await explore(compare, { candidates: grid.candidates, options, objective, holdoutYears: holdout, rebalance: active.rebalance, actualStart, noSyntheticStart }, cancelled, setProgress)
         setOutcome({ kind: 'grid', sig: signature, result, objective })
       } else {
         const baseline = toEnginePortfolio(active)
-        const result = await walkForward(compare, { candidates: grid.candidates, baseline, options, objective, trainYears, testYears }, cancelled, setProgress)
+        const result = await walkForward(compare, { candidates: grid.candidates, baseline, options, objective, trainYears, testYears, dates: data.dataset.dates }, cancelled, setProgress)
         setOutcome({ kind: 'walk', sig: signature, result, objective })
       }
     } catch (e) {
-      if (!(e instanceof Cancelled)) setError(e instanceof Error ? e.message : String(e))
+      if (!cancelled() && !(e instanceof Cancelled)) setError(e instanceof Error ? e.message : String(e))
     } finally {
       if (!cancelled()) setProgress(null)
     }
@@ -337,7 +356,7 @@ export function ExplorePanel() {
       </div>
 
       {mode === 'grid' ? (
-        <NumberField label="표본 외로 남길 마지막 기간" value={holdout} integer min={1} max={10} suffix="년" onCommit={setHoldout} testId="explore-holdout" />
+        <NumberField label="표본 외로 남길 마지막 기간" value={holdout} integer min={1} max={30} suffix="년" onCommit={setHoldout} testId="explore-holdout" />
       ) : (
         <div className="field-pair">
           <NumberField label="학습 기간" value={trainYears} integer min={1} max={30} suffix="년" onCommit={setTrainYears} testId="walk-train" />
@@ -347,8 +366,9 @@ export function ExplorePanel() {
 
       <p className="explore__note" data-testid="explore-plan">
         {problem ??
+          holdoutBlock ??
           (mode === 'grid'
-            ? `후보 ${count}개 × 4개 구간 = ${count * 4}회. 학습 ${view.start || MISSING}~${split}, 표본 외 ${split}~${view.end || MISSING}.`
+            ? `후보 ${count}개 × 5개 구간 = ${count * 5}회. 학습 ${view.start || MISSING}~${split}, 표본 외 ${split}~${view.end || MISSING}.`
             : folds.length === 0
               ? '이 기간에는 학습 뒤에 시험 구간을 둘 수 없습니다.'
               : `후보 ${count}개, 구간 ${folds.length}개 = ${folds.length * (count + 2)}회.`)}
@@ -360,14 +380,14 @@ export function ExplorePanel() {
             중단
           </button>
         ) : (
-          <button type="button" className="btn btn--strong" disabled={!ready || problem !== null || (mode === 'walk' && folds.length === 0)} onClick={() => void start()} data-testid="explore-run">
+          <button type="button" className="btn btn--strong" disabled={!ready || problem !== null || holdoutBlock !== null || (mode === 'walk' && folds.length === 0)} onClick={() => void start()} data-testid="explore-run">
             {mode === 'grid' ? '탐색 실행' : 'walk-forward 실행'}
           </button>
         )}
         {!ready ? <span className="explore__note">포트폴리오 결과가 나온 뒤에 실행할 수 있습니다.</span> : null}
       </div>
       {progress ? (
-        <div className="explore__progress" role="status" data-testid="explore-progress">
+        <div className="explore__progress" data-testid="explore-progress">
           <progress value={progress.done} max={progress.total} aria-label="계산 진행" />
           <span>
             {progress.done}/{progress.total}

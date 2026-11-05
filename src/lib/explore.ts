@@ -3,7 +3,7 @@
 // one history in hand supports is visible as one. The engine is reached only through an injected `compare`, so the
 // functions run against the Worker client in the app and the wasm engine directly in tests.
 
-import type { BacktestOptions, BacktestResult, CompareResult, Portfolio } from '../engine/types'
+import type { AssetSeries, BacktestOptions, BacktestResult, CompareResult, Portfolio, RebalanceRule } from '../engine/types'
 import { yearsBefore } from '../state/period'
 
 export type Objective = 'cagr' | 'sharpe' | 'calmar' | 'mdd'
@@ -141,7 +141,46 @@ async function runJobs(compare: Compare, jobs: { portfolio: Portfolio; options: 
   return out
 }
 
-const portfolioOf = (c: Candidate): Portfolio => ({ id: c.id, name: c.id, weights: c.weights })
+/** A candidate carries the rebalancing rule of the portfolio it was derived from, or it would run under the common rule instead. */
+const portfolioOf = (c: Candidate, rebalance: RebalanceRule | undefined): Portfolio => ({ id: c.id, name: c.id, weights: c.weights, ...(rebalance ? { rebalance } : {}) })
+
+const MIN_TRAIN_DAYS = 365
+
+/** Why a held-out tail cannot be cut from this range, or null. The training part must still be a year long. */
+export function holdoutProblem(options: Pick<BacktestOptions, 'start' | 'end'>, holdoutYears: number): string | null {
+  const split = yearsBefore(options.end, holdoutYears)
+  const days = (Date.parse(`${split}T00:00:00Z`) - Date.parse(`${options.start}T00:00:00Z`)) / 86_400_000
+  return days < MIN_TRAIN_DAYS ? `표본 외 ${holdoutYears}년을 떼고 나면 학습 구간이 1년보다 짧습니다. 표본 외 기간을 줄이거나 분석 기간을 늘리세요.` : null
+}
+
+/* ------------------------------------------------------------------ comparable windows */
+
+type Assets = Readonly<Record<string, Pick<AssetSeries, 'actualFrom' | 'segments'> | undefined>>
+
+const usedIds = (candidates: readonly Candidate[]): string[] => [...new Set(candidates.flatMap((c) => Object.keys(c.weights)))]
+
+/**
+ * One start for every candidate's actualOnly run. The engine starts each run where its own held assets have real history,
+ * so a candidate that holds nothing of a late-listed asset would be ranked over a longer stretch than one that does.
+ * An asset with no real history at all (`actualFrom` null) leaves the start alone: the engine refuses those runs and the column stays empty.
+ */
+export function commonActualStart(assets: Assets, candidates: readonly Candidate[], from: string): string {
+  let start = from
+  for (const id of usedIds(candidates)) {
+    const actualFrom = assets[id]?.actualFrom
+    if (actualFrom && actualFrom > start) start = actualFrom
+  }
+  return start
+}
+
+/** The first trading day after the last synthetic stretch of any asset a candidate may hold (stand-in indices stay). */
+export function afterSyntheticStart(assets: Assets, dates: readonly string[], candidates: readonly Candidate[], from: string): string {
+  let end = ''
+  for (const id of usedIds(candidates)) for (const seg of assets[id]?.segments ?? []) if (seg.level === 'SYNTHETIC' && seg.end > end) end = seg.end
+  if (end === '') return from
+  const next = dates.find((d) => d > end)
+  return next && next > from ? next : from
+}
 
 /* ------------------------------------------------------------------ exploration */
 
@@ -152,6 +191,12 @@ export interface ExploreParams {
   objective: Objective
   /** The last this many years are held out. */
   holdoutYears: number
+  /** Rule of the portfolio the candidates were derived from. */
+  rebalance?: RebalanceRule
+  /** Start of the actualOnly window, common to all candidates (`commonActualStart`). */
+  actualStart: string
+  /** Start of the window without synthetic stretches (`afterSyntheticStart`). */
+  noSyntheticStart: string
 }
 
 export interface ExploreRow {
@@ -160,10 +205,14 @@ export interface ExploreRow {
   train: number | null
   test: number | null
   actual: number | null
+  noSynthetic: number | null
   fullRank: number | null
   trainRank: number | null
   testRank: number | null
   actualRank: number | null
+  noSyntheticRank: number | null
+  /** Rank of the full-period drawdown, shallowest first. */
+  mddRank: number | null
   /** Share of the full-period weight-days that rest on real ETF history (0..1). */
   actualShare: number | null
   /** Full-period maximum drawdown (negative decimal), shown next to the objective. */
@@ -173,8 +222,8 @@ export interface ExploreRow {
 export interface ExploreResult {
   rows: ExploreRow[]
   splitDate: string
-  /** Start the actualOnly runs actually used (the common real stretch), or null when none of them ran. */
-  actualStart: string | null
+  actualStart: string
+  noSyntheticStart: string
   elapsedMs: number
   jobs: number
 }
@@ -196,9 +245,10 @@ export async function explore(compare: Compare, params: ExploreParams, isCancell
     options,
     { ...options, end: split },
     { ...options, start: split },
-    { ...options, dataMode: 'actualOnly' },
+    { ...options, start: params.actualStart, dataMode: 'actualOnly' },
+    { ...options, start: params.noSyntheticStart },
   ]
-  const jobs = candidates.flatMap((c) => windows.map((w) => ({ portfolio: portfolioOf(c), options: w })))
+  const jobs = candidates.flatMap((c) => windows.map((w) => ({ portfolio: portfolioOf(c, params.rebalance), options: w })))
   let done = 0
   const answers = await runJobs(compare, jobs, isCancelled, (n) => {
     done += n
@@ -209,7 +259,9 @@ export async function explore(compare: Compare, params: ExploreParams, isCancell
   const train = candidates.map((_, i) => objectiveValue(at(i, 1), objective))
   const test = candidates.map((_, i) => objectiveValue(at(i, 2), objective))
   const actual = candidates.map((_, i) => objectiveValue(at(i, 3), objective))
-  const [rf, rt, ro, ra] = [ranks(full), ranks(train), ranks(test), ranks(actual)]
+  const noSynthetic = candidates.map((_, i) => objectiveValue(at(i, 4), objective))
+  const mdd = candidates.map((_, i) => objectiveValue(at(i, 0), 'mdd'))
+  const [rf, rt, ro, ra, rn, rm] = [ranks(full), ranks(train), ranks(test), ranks(actual), ranks(noSynthetic), ranks(mdd)]
   const rows = candidates.map(
     (candidate, i): ExploreRow => ({
       candidate,
@@ -217,16 +269,18 @@ export async function explore(compare: Compare, params: ExploreParams, isCancell
       train: train[i]!,
       test: test[i]!,
       actual: actual[i]!,
+      noSynthetic: noSynthetic[i]!,
       fullRank: rf[i]!,
       trainRank: rt[i]!,
       testRank: ro[i]!,
       actualRank: ra[i]!,
+      noSyntheticRank: rn[i]!,
+      mddRank: rm[i]!,
       actualShare: actualShareOf(at(i, 0)),
       fullMdd: at(i, 0)?.metrics.mdd ?? null,
     }),
   )
-  const firstActual = candidates.map((_, i) => at(i, 3)?.start ?? null).find((s) => s !== null) ?? null
-  return { rows, splitDate: split, actualStart: firstActual, elapsedMs: now() - startedAt, jobs: jobs.length }
+  return { rows, splitDate: split, actualStart: params.actualStart, noSyntheticStart: params.noSyntheticStart, elapsedMs: now() - startedAt, jobs: jobs.length }
 }
 
 /** How much a candidate's rank moves when only real history is kept. Positive means it ranks worse on real data. */
@@ -244,17 +298,30 @@ export interface Fold {
 }
 
 /**
- * Anchored to the start of the range: fold k trains on [start + k*test, start + k*test + train) and tests on the
- * following `testYears`. The last fold must fit in the range, so a range shorter than train + test has none.
+ * Fixed-length windows that move forward by `testYears`: fold k trains on [start + k*test, start + k*test + train) and
+ * tests on the following `testYears`. Every boundary is computed from `start` (a Feb 29 start cannot open a gap) and,
+ * given the calendar, moved back to a trading day, so one fold's test window ends on the day the next begins and no
+ * day's return falls between them. The last fold must fit in the range.
  */
-export function planFolds(start: string, end: string, trainYears: number, testYears: number): Fold[] {
+export function planFolds(start: string, end: string, trainYears: number, testYears: number, dates?: readonly string[]): Fold[] {
+  const snap = (date: string): string => {
+    if (!dates) return date
+    let lo = 0
+    let hi = dates.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (dates[mid]! <= date) lo = mid + 1
+      else hi = mid
+    }
+    return lo === 0 ? date : dates[lo - 1]!
+  }
   const folds: Fold[] = []
   for (let k = 0; ; k++) {
     const trainStart = yearsBefore(start, -k * testYears)
-    const trainEnd = yearsBefore(trainStart, -trainYears)
-    const testEnd = yearsBefore(trainEnd, -testYears)
+    const trainEnd = yearsBefore(start, -(k * testYears + trainYears))
+    const testEnd = yearsBefore(start, -(k * testYears + trainYears + testYears))
     if (testEnd > end) break
-    folds.push({ trainStart, trainEnd, testStart: trainEnd, testEnd })
+    folds.push({ trainStart, trainEnd: snap(trainEnd), testStart: snap(trainEnd), testEnd: snap(testEnd) })
   }
   return folds
 }
@@ -267,6 +334,8 @@ export interface WalkParams {
   objective: Objective
   trainYears: number
   testYears: number
+  /** The dataset calendar, so fold boundaries land on trading days. */
+  dates?: readonly string[]
 }
 
 export interface FoldResult {
@@ -299,7 +368,7 @@ export interface WalkResult {
 export async function walkForward(compare: Compare, params: WalkParams, isCancelled: () => boolean, onProgress: (p: Progress) => void, now: () => number = () => performance.now()): Promise<WalkResult> {
   const startedAt = now()
   const { candidates, options, objective } = params
-  const folds = planFolds(options.start, options.end, params.trainYears, params.testYears)
+  const folds = planFolds(options.start, options.end, params.trainYears, params.testYears, params.dates)
   const total = folds.length * (candidates.length + 2)
   let done = 0
   let jobs = 0
@@ -312,7 +381,7 @@ export async function walkForward(compare: Compare, params: WalkParams, isCancel
   for (const fold of folds) {
     const train = await runJobs(
       compare,
-      candidates.map((c) => ({ portfolio: portfolioOf(c), options: { ...options, start: fold.trainStart, end: fold.trainEnd } })),
+      candidates.map((c) => ({ portfolio: portfolioOf(c, params.baseline.rebalance), options: { ...options, start: fold.trainStart, end: fold.trainEnd } })),
       isCancelled,
       tick,
     )
@@ -325,7 +394,7 @@ export async function walkForward(compare: Compare, params: WalkParams, isCancel
     const testOptions = { ...options, start: fold.testStart, end: fold.testEnd }
     const [chosenRun, baseRun] = await runJobs(
       compare,
-      [{ portfolio: chosen ? portfolioOf(chosen) : params.baseline, options: testOptions }, { portfolio: params.baseline, options: testOptions }],
+      [{ portfolio: chosen ? portfolioOf(chosen, params.baseline.rebalance) : params.baseline, options: testOptions }, { portfolio: params.baseline, options: testOptions }],
       isCancelled,
       tick,
     )

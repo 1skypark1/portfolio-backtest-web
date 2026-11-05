@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { BacktestOptions, Dataset, Portfolio } from '../engine/types'
 import { compareBacktests } from '../test-support/engine'
 import { makeDataset, options as baseOptions } from '../test-support/fixtures'
-import { buildCandidates, candidateCount, Cancelled, compositions, explore, objectiveValue, planFolds, rankShift, ranks, walkForward, CHUNK, type Compare } from './explore'
+import { afterSyntheticStart, buildCandidates, candidateCount, Cancelled, commonActualStart, compositions, explore, holdoutProblem, objectiveValue, planFolds, rankShift, ranks, walkForward, CHUNK, type Candidate, type Compare, type ExploreParams } from './explore'
 
 // Weekdays from 2010-01-04 through 2017-12-29. A grows steadily; B swings harder and, before 2013, is a stand-in.
 function weekdays(): string[] {
@@ -35,6 +35,16 @@ const dataset: Dataset = makeDataset({
 })
 
 const options: BacktestOptions = baseOptions({ start: '2010-01-04', end: '2017-12-29' })
+
+const exploreParams = (candidates: Candidate[], extra: Partial<ExploreParams> = {}): ExploreParams => ({
+  candidates,
+  options,
+  objective: 'cagr',
+  holdoutYears: 2,
+  actualStart: commonActualStart(dataset.assets, candidates, options.start),
+  noSyntheticStart: afterSyntheticStart(dataset.assets, dates, candidates, options.start),
+  ...extra,
+})
 
 const compare: Compare = async (jobs) => jobs.map((j) => compareBacktests(dataset, j.portfolios, j.options))
 
@@ -67,7 +77,32 @@ describe('ranks', () => {
   })
 })
 
+describe('holdout', () => {
+  it('refuses a held-out tail that leaves less than a year to train on', () => {
+    expect(holdoutProblem({ start: '2010-01-04', end: '2017-12-29' }, 3)).toBeNull()
+    expect(holdoutProblem({ start: '2015-12-29', end: '2017-12-29' }, 2)).not.toBeNull()
+    expect(holdoutProblem({ start: '2017-01-03', end: '2017-12-29' }, 3)).not.toBeNull()
+  })
+})
+
 describe('folds', () => {
+  it('moves every boundary to a trading day and ends one test window on the day the next begins', () => {
+    // 2012-01-01 is a Sunday: the calendar below has no 2011-12-31 or 2012-01-01, so it snaps back to Friday the 30th.
+    const days = ['2010-01-04', '2010-12-31', '2011-12-30', '2012-12-31', '2013-12-31']
+    const folds = planFolds('2010-01-01', '2013-12-31', 1, 1, days)
+    expect(folds.map((f) => [f.testStart, f.testEnd])).toEqual([
+      ['2010-12-31', '2011-12-30'],
+      ['2011-12-30', '2012-12-31'],
+    ])
+    expect(folds[0]!.testEnd).toBe(folds[1]!.testStart)
+  })
+
+  it('counts from the start so a Feb 29 start leaves no gap between windows', () => {
+    const folds = planFolds('2000-02-29', '2012-12-31', 4, 1)
+    for (let k = 1; k < folds.length; k++) expect(folds[k]!.testStart).toBe(folds[k - 1]!.testEnd)
+    expect(folds.map((f) => f.testEnd).slice(0, 4)).toEqual(['2005-02-28', '2006-02-28', '2007-02-28', '2008-02-29'])
+  })
+
   it('chains test windows after each training window', () => {
     expect(planFolds('2010-01-04', '2017-12-29', 3, 1).map((f) => [f.trainStart, f.testStart, f.testEnd])).toEqual([
       ['2010-01-04', '2013-01-04', '2014-01-04'],
@@ -84,9 +119,9 @@ describe('explore', () => {
   if (!('candidates' in grid)) throw new Error('grid')
 
   it('runs every candidate over four windows and reports ranks without picking a winner', async () => {
-    const result = await explore(compare, { candidates: grid.candidates, options, objective: 'cagr', holdoutYears: 2 }, () => false, () => undefined)
+    const result = await explore(compare, exploreParams(grid.candidates), () => false, () => undefined)
     expect(result.rows).toHaveLength(5)
-    expect(result.jobs).toBe(20)
+    expect(result.jobs).toBe(25)
     expect(result.splitDate).toBe('2015-12-29')
     // Each cell is the single-portfolio engine answer for that window.
     const row = result.rows[2]!
@@ -94,9 +129,14 @@ describe('explore', () => {
     expect(row.full).toBe(direct(options))
     expect(row.train).toBe(direct({ ...options, end: '2015-12-29' }))
     expect(row.test).toBe(direct({ ...options, start: '2015-12-29' }))
-    expect(row.actual).toBe(direct({ ...options, dataMode: 'actualOnly' }))
-    // actualOnly starts where B's real history does, so a B-heavy candidate has fewer years and may rank differently.
+    // Every candidate's actualOnly run starts where the latest real history among the assets in play begins (B, 2013),
+    // also the one that holds none of B: otherwise it would be ranked over a longer stretch than its rivals.
     expect(result.actualStart).toBe('2013-01-01')
+    expect(row.actual).toBe(direct({ ...options, start: '2013-01-01', dataMode: 'actualOnly' }))
+    // The window without synthetic stretches starts the day after B's synthetic stretch ends.
+    expect(result.noSyntheticStart).toBe('2013-01-01')
+    expect(row.noSynthetic).toBe(direct({ ...options, start: '2013-01-01' }))
+    expect(row.mddRank).not.toBeNull()
     expect(rankShift(row)).toBe(row.actualRank! - row.fullRank!)
     // Real share: 100% A is fully real, a B-heavy mix is not.
     const allA = result.rows.find((r) => r.candidate.varied.A === 100)!
@@ -105,9 +145,26 @@ describe('explore', () => {
     expect(allB.actualShare!).toBeLessThan(1)
   })
 
+  it('runs every candidate under the rebalancing rule of the portfolio it came from, and the actualOnly runs on one start', async () => {
+    const seen: { rebalance: unknown; start: string; dataMode: string }[] = []
+    const rule = { kind: 'calendar', period: 'annual' } as const
+    await explore(
+      async (jobs) => {
+        for (const j of jobs) seen.push({ rebalance: j.portfolios[0]!.rebalance, start: j.options.start, dataMode: j.options.dataMode })
+        return compare(jobs)
+      },
+      exploreParams(grid.candidates, { rebalance: rule }),
+      () => false,
+      () => undefined,
+    )
+    expect(seen).toHaveLength(25)
+    expect(seen.every((j) => j.rebalance === rule)).toBe(true)
+    expect(new Set(seen.filter((j) => j.dataMode === 'actualOnly').map((j) => j.start))).toEqual(new Set(['2013-01-01']))
+  })
+
   it('turns an engine refusal into an empty cell, not a failed exploration', async () => {
     const refusing: Compare = async (jobs) => jobs.map((j) => compareBacktests(dataset, j.portfolios, { ...j.options, end: j.options.start < '2011-01-01' ? '2009-01-01' : j.options.end }))
-    const result = await explore(refusing, { candidates: grid.candidates, options, objective: 'sharpe', holdoutYears: 2 }, () => false, () => undefined)
+    const result = await explore(refusing, exploreParams(grid.candidates, { objective: 'sharpe' }), () => false, () => undefined)
     expect(result.rows.every((r) => r.full === null)).toBe(true)
     expect(result.rows.every((r) => r.fullRank === null)).toBe(true)
   })
@@ -123,7 +180,7 @@ describe('explore', () => {
           calls++
           return compare(jobs)
         },
-        { candidates: big.candidates, options, objective: 'cagr', holdoutYears: 2 },
+        exploreParams(big.candidates),
         () => calls >= 1,
         (p) => seen.push(p.done),
       ),
@@ -135,7 +192,7 @@ describe('explore', () => {
   })
 
   it('treats a superseded answer (null) as cancelled', async () => {
-    await expect(explore(async () => null, { candidates: grid.candidates, options, objective: 'cagr', holdoutYears: 2 }, () => false, () => undefined)).rejects.toBeInstanceOf(Cancelled)
+    await expect(explore(async () => null, exploreParams(grid.candidates), () => false, () => undefined)).rejects.toBeInstanceOf(Cancelled)
   })
 })
 
