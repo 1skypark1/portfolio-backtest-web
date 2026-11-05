@@ -37,11 +37,19 @@ fn clean(s: &str) -> String {
         .collect()
 }
 
+/// A refusal reason is a lowercase kebab identifier with no digits, so an id, account number or amount cannot pass.
 fn reason_ok(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 64
+    let b = s.as_bytes();
+    (1..=48).contains(&b.len())
+        && b[0].is_ascii_lowercase()
+        && b.iter().all(|c| c.is_ascii_lowercase() || *c == b'-')
+}
+
+/// Hash prefixes are short lowercase hex.
+fn hash_prefix_ok(s: &str) -> bool {
+    (1..=16).contains(&s.len())
         && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':'))
+            .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
 }
 
 fn json(v: serde_json::Result<String>) -> Rendered {
@@ -75,7 +83,12 @@ pub fn render(cmd: &Command, resp: Response) -> Rendered {
         (Command::KeyImport, Response::Ok {}) => done("stored\n".into()),
         (Command::PasskeyRevoke(_), Response::Ok {}) => done("revoked\n".into()),
         (Command::LedgerInit { .. }, Response::Ok {}) => done("ledger created\n".into()),
-        (Command::Status { .. }, Response::Status(s)) => json(serde_json::to_string_pretty(&s)),
+        (Command::Status { .. }, Response::Status(s)) => {
+            if !hash_prefix_ok(&s.head_hash_prefix) {
+                return fail("the gateway status carried an invalid hash prefix");
+            }
+            json(serde_json::to_string_pretty(&s))
+        }
         (Command::ShadowReport { .. }, Response::ShadowReport(r)) => {
             json(serde_json::to_string_pretty(&r))
         }

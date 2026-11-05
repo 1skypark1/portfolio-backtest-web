@@ -4,7 +4,14 @@ use pbl::run::{Config, StdTerminal, default_socket, run};
 use std::time::Duration;
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some(args) = std::env::args_os()
+        .skip(1)
+        .map(|a| a.into_string().ok())
+        .collect::<Option<Vec<String>>>()
+    else {
+        eprintln!("pbl: arguments must be valid UTF-8");
+        std::process::exit(2);
+    };
     let cfg = Config {
         default_socket: default_socket(
             std::env::var_os("PBL_ADMIN_SOCKET"),

@@ -208,3 +208,55 @@ fn errors_never_print_the_socket_path() {
     );
     assert!(o.out.is_empty());
 }
+
+#[test]
+fn a_status_hash_prefix_that_is_not_short_hex_is_refused() {
+    for bad in [
+        "/Users/svc/ledger.db",
+        "110-123-456789",
+        "ABCDEF12",
+        "",
+        "0123456789abcdef0",
+    ] {
+        let mut st = status();
+        st.head_hash_prefix = bad.into();
+        let gw = FakeGateway::start(vec![Reply::ok(Response::Status(st))]);
+        let o = go(
+            &["status", "--redacted"],
+            &cfg(&gw.sock),
+            &mut FakeTerm::piped(),
+        );
+        gw.finish();
+        assert_eq!(o.code, 1, "{bad}");
+        assert!(o.out.is_empty());
+        assert!(
+            !o.err.contains("456789") && !o.err.contains("ledger"),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn reasons_shaped_like_ids_accounts_or_amounts_are_not_echoed() {
+    for bad in [
+        "110-123-456789",
+        "ORD-20261106-0001",
+        "123456789",
+        "qty:12",
+        "QLD:12.5",
+        "Acks-missing",
+    ] {
+        let gw = FakeGateway::start(vec![Reply::ok(Response::Refused {
+            code: None,
+            reason: bad.into(),
+        })]);
+        let o = go(
+            &["status", "--redacted"],
+            &cfg(&gw.sock),
+            &mut FakeTerm::piped(),
+        );
+        gw.finish();
+        assert!(!o.err.contains(bad), "{bad}: {}", o.err);
+        assert!(o.err.contains("unrecognized"));
+    }
+}

@@ -21,6 +21,10 @@ pub trait Terminal {
     fn is_interactive(&self) -> bool;
     /// Reads one line without echo. The prompt names the field, never a value.
     fn read_secret(&mut self, prompt: &str) -> io::Result<String>;
+    /// Reads several lines with echo off for the whole sequence (so typed-ahead input is never echoed in between).
+    fn read_secrets(&mut self, prompts: &[&str]) -> io::Result<Vec<String>> {
+        prompts.iter().map(|p| self.read_secret(p)).collect()
+    }
 }
 
 /// `--socket` is handled by the caller; this is the fallback: `$PBL_ADMIN_SOCKET`, else the service user's folder.
@@ -71,15 +75,24 @@ fn owner_only(cmd: &Command) -> bool {
     matches!(cmd, Command::KeyImport) || request_for(cmd).is_some_and(|r| r.owner_only())
 }
 
-fn prompt_value(term: &mut dyn Terminal, prompt: &str) -> Result<Secret, &'static str> {
-    let v = term
-        .read_secret(prompt)
-        .map_err(|_| "could not read the value from the terminal")?;
+fn secret_value(v: &str) -> Result<Secret, &'static str> {
     let v = v.trim();
     if v.is_empty() {
         return Err("empty value; nothing was sent");
     }
     Ok(Secret::new(v))
+}
+
+fn prompt_pair(term: &mut dyn Terminal) -> Result<(Secret, Secret), &'static str> {
+    let mut v = term
+        .read_secrets(&["broker client id: ", "broker client secret: "])
+        .map_err(|_| "could not read the value from the terminal")?;
+    if v.len() != 2 {
+        return Err("could not read the value from the terminal");
+    }
+    let secret = v.pop().unwrap_or_default();
+    let id = v.pop().unwrap_or_default();
+    Ok((secret_value(&id)?, secret_value(&secret)?))
 }
 
 pub fn run(
@@ -118,21 +131,16 @@ pub fn run(
     };
     let req = match request_for(&cmd) {
         Some(r) => r,
-        None => {
-            let id = prompt_value(term, "broker client id: ");
-            let both =
-                id.and_then(|id| prompt_value(term, "broker client secret: ").map(|s| (id, s)));
-            match both {
-                Ok((client_id, client_secret)) => Request::KeyImport {
-                    client_id,
-                    client_secret,
-                },
-                Err(m) => {
-                    let _ = writeln!(err, "pbl: {m}");
-                    return 2;
-                }
+        None => match prompt_pair(term) {
+            Ok((client_id, client_secret)) => Request::KeyImport {
+                client_id,
+                client_secret,
+            },
+            Err(m) => {
+                let _ = writeln!(err, "pbl: {m}");
+                return 2;
             }
-        }
+        },
     };
     let resp = match client::request(&socket, &req, cfg.timeout) {
         Ok(r) => r,
@@ -153,7 +161,7 @@ pub struct StdTerminal;
 struct EchoOff;
 
 fn stty(arg: &str) -> io::Result<bool> {
-    Ok(Proc::new("stty")
+    Ok(Proc::new("/bin/stty")
         .arg(arg)
         .stdin(Stdio::inherit())
         .stdout(Stdio::null())
@@ -184,16 +192,29 @@ impl Terminal for StdTerminal {
     }
 
     fn read_secret(&mut self, prompt: &str) -> io::Result<String> {
+        Ok(self.read_secrets(&[prompt])?.remove(0))
+    }
+
+    fn read_secrets(&mut self, prompts: &[&str]) -> io::Result<Vec<String>> {
         let mut e = io::stderr();
-        write!(e, "{prompt}")?;
-        e.flush()?;
         let guard = EchoOff::new()?;
-        let mut line = String::new();
-        let res = io::stdin().lock().take(4096).read_line(&mut line);
+        let mut lines = vec![];
+        let mut res = Ok(());
+        for p in prompts {
+            let _ = write!(e, "{p}");
+            let _ = e.flush();
+            let mut line = String::new();
+            let r = io::stdin().lock().take(4096).read_line(&mut line);
+            let _ = writeln!(e);
+            if let Err(x) = r {
+                res = Err(x);
+                break;
+            }
+            lines.push(line);
+        }
         drop(guard);
-        let _ = writeln!(e);
         res?;
-        Ok(line)
+        Ok(lines)
     }
 }
 
