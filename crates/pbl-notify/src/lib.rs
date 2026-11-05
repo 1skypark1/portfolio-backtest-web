@@ -683,6 +683,10 @@ mod tests {
 
     /// One-shot local HTTP stub: answers `status`, returns the raw request bytes.
     fn stub(status: u16) -> (String, std::thread::JoinHandle<Vec<u8>>) {
+        stub_with(status, String::new())
+    }
+
+    fn stub_with(status: u16, extra: String) -> (String, std::thread::JoinHandle<Vec<u8>>) {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!(
             "http://127.0.0.1:{}/push/abc",
@@ -712,7 +716,7 @@ mod tests {
             }
             let _ = write!(
                 s,
-                "HTTP/1.1 {status} X\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                "HTTP/1.1 {status} X\r\n{extra}content-length: 0\r\nconnection: close\r\n\r\n"
             );
             buf
         });
@@ -812,20 +816,7 @@ mod tests {
             "http://127.0.0.1:{}/other",
             target.local_addr().unwrap().port()
         );
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!(
-            "http://127.0.0.1:{}/push/abc",
-            l.local_addr().unwrap().port()
-        );
-        let h = std::thread::spawn(move || {
-            let (mut s, _) = l.accept().unwrap();
-            let mut chunk = [0u8; 8192];
-            let _ = s.read(&mut chunk);
-            let _ = write!(
-                s,
-                "HTTP/1.1 302 Found\r\nlocation: {loc}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
-            );
-        });
+        let (url, h) = stub_with(302, format!("location: {loc}\r\n"));
         let (sub, _, _) = test_subscription(&url);
         assert_eq!(
             test_sender().send(&sub, Kind::PlanReady, 1).unwrap_err(),
