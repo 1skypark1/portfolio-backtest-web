@@ -40,6 +40,8 @@ use std::sync::{Arc, Mutex, RwLock};
 /// What the owner's `--confirm-single-issuer` unlocks: one new token (H5).
 pub trait TokenControl: Send + Sync {
     fn reissue_after_auth_invalid(&self) -> Result<(), Code>;
+    /// Makes sure a token is held (the first one at start, a new one only when the old one has expired).
+    fn authenticate(&self) -> Result<(), ReadFail>;
 }
 
 pub struct TossTokenControl(pub Arc<pbl_toss::TossClient>);
@@ -49,6 +51,10 @@ impl TokenControl for TossTokenControl {
         self.0
             .reissue_after_auth_invalid(pbl_toss::SingleIssuerConfirmed::owner_confirmed())
             .map_err(|e| crate::broker::classify(&e).code())
+    }
+
+    fn authenticate(&self) -> Result<(), ReadFail> {
+        self.0.authenticate().map_err(|e| crate::broker::classify(&e))
     }
 }
 
@@ -268,6 +274,15 @@ impl Gateway {
             s.record(kind, now, date);
         };
 
+        let token = self.token.lock().unwrap().clone();
+        if let Some(t) = token
+            && let Err(f) = t.authenticate()
+        {
+            sched_note(None, None, None, false);
+            let report = self.fail_check(f, &mut notify);
+            self.send_notifications(notify);
+            return report;
+        }
         let obs = match broker.observe(now, &symbols, &*self.clock) {
             Ok(o) => o,
             Err(f) => {
@@ -369,6 +384,11 @@ impl Gateway {
             );
         }
 
+        if !obs.holdings_stable {
+            // the parts of this observation disagree: nothing is recorded from it, the next check reads again
+            report.codes.push(Code::SnapshotInconsistent);
+            return self.finish_check(core, now, report);
+        }
         let mut snap = obs.snapshot.clone();
         snap.session.cutoff_at = snap.session.cutoff(cfg);
         let Ok(hash) = snap.hash().map(|h| canon::hex(&h)) else {

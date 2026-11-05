@@ -99,6 +99,9 @@ pub struct Observation {
     pub facts: Option<DayFacts>,
     /// The regular session's open, null on a holiday (feeds the check schedule).
     pub open_at: Option<Millis>,
+    /// Holdings read again after everything else equal the first read. A fill landing while the observation is assembled
+    /// makes the parts disagree, and an observation that disagrees with itself is not used (P2 `SNAPSHOT_INCONSISTENT`).
+    pub holdings_stable: bool,
     pub date_header_seen: bool,
 }
 
@@ -426,6 +429,18 @@ impl Broker {
             .map(order_to_open)
             .collect::<Result<Vec<_>, _>>()?;
         stamp(&mut parts, "ordersReread");
+        let again = skew.track(self.api.holdings(acct, None))?.value;
+        let mut again_qty: Vec<(String, u64)> = Vec::new();
+        for item in &again.items {
+            let q = qty(&item.quantity)?;
+            if q > 0 {
+                again_qty.push((item.symbol.clone(), q));
+            }
+        }
+        again_qty.sort();
+        let mut first_qty: Vec<(String, u64)> = holdings.iter().map(|h| (h.0.clone(), h.1)).collect();
+        first_qty.sort();
+        let holdings_stable = again_qty == first_qty;
 
         skew.finish()?;
         let taken_at = clock.now();
@@ -448,6 +463,7 @@ impl Broker {
             reread,
             facts,
             open_at,
+            holdings_stable,
             date_header_seen: skew.seen_header,
         })
     }

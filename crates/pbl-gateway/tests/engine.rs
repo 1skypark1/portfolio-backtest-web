@@ -118,3 +118,4 @@ async fn without_cash_the_full_plan_is_unfunded_and_a_sells_only_plan_comes_with
     assert!(sells.plan.funded);
     assert!(sells.plan.legs.iter().all(|l| l.side == pbl_account::snapshot::Side::Sell));
 }
+

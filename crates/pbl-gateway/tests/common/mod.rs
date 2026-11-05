@@ -98,8 +98,6 @@ pub async fn start_at(scenario: Scenario, now_ms: i64) -> Harness {
     let creds = ClientCredentials::new(Secret::new(FAKE_CLIENT_ID), Secret::new(FAKE_CLIENT_SECRET));
     let lock = TokenLock::acquire(&dir.join("token.lock")).unwrap();
     let client = Arc::new(TossClient::new(cfg, creds, lock, Arc::new(SystemClock::new())).unwrap());
-    let c2 = client.clone();
-    tokio::task::spawn_blocking(move || c2.authenticate().unwrap()).await.unwrap();
     let api: Arc<dyn pbl_toss::ReadApi + Send + Sync> = client.clone();
     gw.set_broker(
         Arc::new(Broker::new(api, None)),
