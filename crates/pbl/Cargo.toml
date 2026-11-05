@@ -1,0 +1,15 @@
+[package]
+name = "pbl"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Owner CLI. Talks to the gateway over the admin socket; uses pbl-account for the admin protocol types only."
+
+[[bin]]
+name = "pbl"
+path = "src/main.rs"
+
+[dependencies]
+pbl-account = { path = "../pbl-account" }
+serde_json.workspace = true

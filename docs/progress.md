@@ -26,6 +26,8 @@
 
 **M6 S0a 완료(2026-11-05):** [계약 §8](CONTRACT.md)을 M5와 S0c 사실로 고쳐 기록했다. 주문 목록에 `clientOrderId`가 없어 R4는 하지 않고, 새 장부의 첫 대사는 구별할 수 없는 주문이 있으면 멈춘다([결정](decisions.md#m6-s0a-clientorderid가-목록에-없을-때-새-장부-2026-11-05)). `AGENTS.md`와 `.claude/settings.json`에 소유자 전용 명령과 장부 경로 deny를 넣었다(D1, D11). 로드맵의 사실 오류(토큰, 재전송, 배당, 응답 필드)를 고쳤다. 다음은 S0b(크레이트 뼈대 7개)다. `deny.toml` 라이선스는 초안이 "소유자 승인 뒤"라 하고 [D10](decisions.md)은 항목별로 넣는다고 하므로, 항목 추가에 승인이 더 필요한지 지휘 세션이 S0b 브리프에서 정한다. 서비스 사용자 이름이 정해지면 그 홈 전체를 deny에 더한다(D1, S10).
 
+**M6 S0b 막힘(2026-11-05, 소유자 승인 대기):** 크레이트 뼈대 7개(`pbl-account`, `pbl-ledger`, `pbl-toss`, `pbl-toss-fake`, `pbl-notify`, `pbl-gateway`, `pbl`)와 의존성 선언, `.gitignore` 장부 패턴, `.gitleaks.toml` 규칙, API 예시 JSON(`crates/pbl-gateway/api/examples`)을 브랜치 `claude/quirky-engelbart-e6eec8`에 커밋했다. `main`에는 병합하지 않았다. `cargo deny check`가 허용 목록 밖 라이선스 둘과 보안 권고 하나로 실패한다: `webauthn-rs` 계열 5개 크레이트(MPL-2.0)와 그 안의 `rsa`(RUSTSEC-2023-0071, 패치 없음), `foldhash`(Zlib, `rusqlite` 경유). 소유자가 항목별로 승인하면 `deny.toml`을 고치고 병합한다. 내용은 [결정 기록](decisions.md)이 아니라 지휘 세션 보고에 있다.
+
 M6 설계 결정 D1~D12, M4a 팔레트·슬라이더·점선·기본 테마, 세금 처리 방향은 소유자 위임으로, M3 설계 질문은 소유자 답으로 [결정 기록](decisions.md)에 확정했다(2026-11-05). 자세한 상황은 [야간 보고서](overnight-report.md).
 
 전면 재작성은 하지 않는다. 계약은 [CONTRACT.md](CONTRACT.md)를 따른다.

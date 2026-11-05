@@ -1,0 +1,12 @@
+[package]
+name = "pbl-toss"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Read-only Toss client: token, rate limits, read-error classification (docs/CONTRACT.md section 8). Shares no code with pbl-toss-fake."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+ureq.workspace = true

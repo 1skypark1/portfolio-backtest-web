@@ -1,0 +1,1 @@
+{"asOf":"2000-01-03T14:30:00Z","stale":false,"totalUsd":100.0,"totalKrw":1000.0,"fxUsdKrw":10.0,"cashUsd":10.0,"cashKrw":100.0,"positions":[{"symbol":"AAA","qty":1,"priceUsd":10.0,"valueUsd":10.0,"weightPct":10.0,"targetPct":10.0,"lowerPct":5.0,"upperPct":15.0,"band":"inside"}],"curve":[{"date":"2000-01-03","totalUsd":100.0}]}

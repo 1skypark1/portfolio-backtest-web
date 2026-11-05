@@ -1,0 +1,13 @@
+[package]
+name = "pbl-toss-fake"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Fake Toss server for tests (docs/CONTRACT.md section 8). Shares no code with pbl-toss."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+axum.workspace = true
