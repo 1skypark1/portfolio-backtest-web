@@ -332,7 +332,7 @@ export function conditionRows(settings: Settings, conversion: Conversion, start:
     { label: '분배금', value: settings.reinvestDistributions ? '재투자' : '재투자하지 않음(현금으로 보유)' },
     { label: '비용 가정', value: costText(settings) },
     { label: '초기 투자금', value: fullAmount(settings.initialAmount, settings.inputCurrency) },
-    { label: '월 납입', value: fullAmount(settings.monthlyAmount, settings.inputCurrency) },
+    { label: '월 납입', value: `${fullAmount(settings.monthlyAmount, settings.inputCurrency)}${settings.contributionPolicy === 'shortfall' ? ' (목표에 모자란 종목부터 매수)' : ''}` },
   ]
   return rows
 }
