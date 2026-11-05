@@ -3,7 +3,7 @@
 // Every number comes from a BacktestResult, the manifest or the settings. Nothing is typed in here.
 
 import { dayNumberOf } from './dates'
-import { DATA_LEVELS, type BacktestOptions, type BacktestResult, type CompareResult, type DataLevel, type Portfolio, type Segment } from '../engine/types'
+import { DATA_LEVELS, type BacktestOptions, type Bounds, type BacktestResult, type CompareResult, type DataLevel, type Portfolio, type Segment } from '../engine/types'
 import { fxRate, fullAmount } from './format'
 import { toEnginePortfolio, type Conversion } from '../state/currency'
 import type { PortfolioDraft, Settings } from '../state/types'
@@ -170,6 +170,20 @@ export function withDividendProxy(weights: Readonly<Record<string, number>>, tar
   return next
 }
 
+/**
+ * The limits for a portfolio whose SCHD-family weight moved to `target`. Limits are keyed by asset id, so a key left on the
+ * old id would be refused (`invalid_bounds`: not a held asset). One family member's limits move with the weight; when
+ * several members carry limits there is no single meaning for the merged asset and those limits are dropped.
+ */
+export function withDividendProxyBounds(bounds: Readonly<Record<string, Bounds>> | undefined, target: DividendProxyId): Record<string, Bounds> | undefined {
+  if (!bounds) return undefined
+  const family = (DIVIDEND_PROXY_IDS as readonly string[]).filter((id) => bounds[id] !== undefined)
+  const next: Record<string, Bounds> = {}
+  for (const [id, value] of Object.entries(bounds)) if (!(DIVIDEND_PROXY_IDS as readonly string[]).includes(id)) next[id] = value
+  if (family.length === 1) next[target] = bounds[family[0]!]!
+  return Object.keys(next).length > 0 ? next : undefined
+}
+
 export interface SensitivityVariant {
   assetId: DividendProxyId
   result: BacktestResult | null
@@ -222,7 +236,9 @@ export async function computeSensitivity(
     const variant = (assetId: DividendProxyId): number | SensitivityVariant => {
       const weights = withDividendProxy(base.weights, assetId)
       if (sameWeights(weights, base.weights)) return { assetId, result, failure: null }
-      jobs.push({ portfolios: [{ ...base, weights }], options })
+      const { bounds: _own, ...rest } = base
+      const bounds = withDividendProxyBounds(base.bounds, assetId)
+      jobs.push({ portfolios: [{ ...rest, weights, ...(bounds ? { bounds } : {}) }], options })
       return jobs.length - 1
     }
     plan.push({ result, schd: variant('SCHD'), alt: variant('SCHD_ALT_DVY') })
@@ -294,9 +310,9 @@ export function fxBasisText(settings: Pick<Settings, 'inputCurrency' | 'displayC
     : `원화 금액은 시작일 환율 ${fxRate(conversion.fxStart)}으로 고정해 환산했습니다. 환율 변동은 반영하지 않아 달러 수익률과 같습니다.`
 }
 
-export function costText(settings: Pick<Settings, 'feeBps' | 'slippageBps' | 'taxRatePct'>): string {
+export function costText(settings: Pick<Settings, 'feeBps' | 'slippageBps' | 'taxRatePct'> & Partial<Pick<Settings, 'taxMode'>>): string {
   const cost = `수수료 ${settings.feeBps}bp, 슬리피지 ${settings.slippageBps}bp`
-  const tax = settings.taxRatePct > 0 ? `세금 ${settings.taxRatePct}% (단순화 모델)` : '세금 제외'
+  const tax = settings.taxMode === 'korea' ? `한국 세제 추정(양도세 ${settings.taxRatePct}%)` : settings.taxRatePct > 0 ? `세금 ${settings.taxRatePct}% (단순화 모델)` : '세금 제외'
   return `${cost}, ${tax}`
 }
 

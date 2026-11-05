@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { defaultState } from './defaults'
-import { canHold, structureOf, type LastGood } from './hold'
+import { canHold, isWeightEditFailure, structureOf, type LastGood } from './hold'
 import type { ComparisonRun, PortfolioFailure } from './runComparison'
 import type { PortfolioDraft } from './types'
 
@@ -44,5 +44,22 @@ describe('holding the last good result', () => {
     const last = { ...lastFor([a]), settings: state.settings }
     expect(canHold(last, [a], { ...state.settings }, runWith([failure(a.id)]))).toBe(false)
     expect(canHold(last, [a], state.settings, runWith([failure(a.id, 'empty_range')]))).toBe(false)
+  })
+
+  it('holds through invalid_bounds like invalid_weights, mixed with it too', () => {
+    const last = { ...lastFor([a, b]), settings: state.settings }
+    expect(canHold(last, [a, b], state.settings, runWith([failure(a.id, 'invalid_bounds'), failure('b', 'invalid_bounds')]))).toBe(true)
+    expect(canHold(last, [a, b], state.settings, runWith([failure(a.id, 'invalid_weights'), failure('b', 'invalid_bounds')]))).toBe(true)
+    // One unrelated failure among them and the held numbers would hide it.
+    expect(canHold(last, [a, b], state.settings, runWith([failure(a.id, 'invalid_bounds'), failure('b', 'null_gap')]))).toBe(false)
+    expect(isWeightEditFailure({ reason: 'invalid_bounds' })).toBe(true)
+    expect(isWeightEditFailure({ reason: 'invalid_rule' })).toBe(false)
+  })
+
+  it('does not count typing a limit as a structure change', () => {
+    const last = { ...lastFor([a]), settings: state.settings }
+    const limited = { ...a, bounds: { QQQM: { maxPct: 6 } } }
+    expect(structureOf([limited])).toBe(structureOf([a]))
+    expect(canHold(last, [limited], state.settings, runWith([failure(a.id, 'invalid_bounds')]))).toBe(true)
   })
 })

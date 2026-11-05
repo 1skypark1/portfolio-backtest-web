@@ -1,8 +1,9 @@
 // The single store's reducer. Pure: ids come in on the action because StrictMode runs reducers twice.
 
-import { autoName, limitName } from './defaults'
+import { autoName, KOREA_TAX_RATE_PCT, limitName } from './defaults'
 import { fillRemainder, roundWeight } from './weights'
 import { MAX_PORTFOLIOS } from './types'
+import type { Bounds } from '../engine/types'
 import type { Action, AppConfig, AppState, AssetWeight, PortfolioDraft, PresetDefinition, UiState } from './types'
 
 function freeSlot(portfolios: readonly PortfolioDraft[]): number {
@@ -19,6 +20,13 @@ function draftFromPreset(id: string, colorSlot: number, preset: PresetDefinition
 
 function withAssets(portfolio: PortfolioDraft, assets: AssetWeight[]): PortfolioDraft {
   return { ...portfolio, assets, name: portfolio.nameIsAuto ? autoName(assets) : portfolio.name }
+}
+
+/** Drops the limits of assets the portfolio no longer holds, and the whole field once nothing is left. */
+function withBounds(portfolio: PortfolioDraft, bounds: Record<string, Bounds>): PortfolioDraft {
+  const { bounds: _old, ...rest } = portfolio
+  const kept = Object.entries(bounds).filter(([id, b]) => portfolio.assets.some((a) => a.id === id) && (b.minPct !== undefined || b.maxPct !== undefined))
+  return kept.length > 0 ? { ...rest, bounds: Object.fromEntries(kept) } : rest
 }
 
 function mapPortfolio(state: AppState, id: string, change: (p: PortfolioDraft) => PortfolioDraft): AppState {
@@ -102,18 +110,25 @@ export function reducer(state: AppState, action: Action): AppState {
       return mapPortfolio(state, action.id, (p) => (p.assets.some((a) => a.id === action.assetId) ? p : withAssets(p, [...p.assets, { id: action.assetId, weight: 0 }])))
     case 'removeAsset':
       return mapPortfolio(state, action.id, (p) =>
-        withAssets(
-          p,
-          p.assets.filter((a) => a.id !== action.assetId),
+        withBounds(
+          withAssets(
+            p,
+            p.assets.filter((a) => a.id !== action.assetId),
+          ),
+          p.bounds ?? {},
         ),
       )
     case 'swapAsset':
       return mapPortfolio(state, action.id, (p) =>
         p.assets.some((a) => a.id === action.nextAssetId)
           ? p
-          : withAssets(
-              p,
-              p.assets.map((a) => (a.id === action.assetId ? { ...a, id: action.nextAssetId } : a)),
+          : // Limits belong to the asset they were typed for, so a swapped-in asset starts without them.
+            withBounds(
+              withAssets(
+                p,
+                p.assets.map((a) => (a.id === action.assetId ? { ...a, id: action.nextAssetId } : a)),
+              ),
+              p.bounds ?? {},
             ),
       )
     case 'fillRemainder':
@@ -125,6 +140,24 @@ export function reducer(state: AppState, action: Action): AppState {
         const { rebalance: _old, ...rest } = p
         return action.rule ? { ...rest, rebalance: action.rule } : rest
       })
+    case 'setBound':
+      return mapPortfolio(state, action.id, (p) => {
+        if (!p.assets.some((a) => a.id === action.assetId)) return p
+        const bounds = { ...(p.bounds ?? {}) }
+        const { [action.side]: _removed, ...other } = bounds[action.assetId] ?? {}
+        bounds[action.assetId] = action.value === undefined ? other : { ...other, [action.side]: action.value }
+        return withBounds(p, bounds)
+      })
+    case 'setTaxMode': {
+      const { settings } = state
+      if (settings.taxMode === action.mode) return state
+      // Entering korea parks the simple rate and starts from the transfer tax rate; leaving restores the parked one.
+      const patch =
+        action.mode === 'korea'
+          ? { taxMode: 'korea' as const, simpleTaxRatePct: settings.taxRatePct, taxRatePct: KOREA_TAX_RATE_PCT }
+          : { taxMode: 'simple' as const, taxRatePct: settings.simpleTaxRatePct }
+      return { ...state, settings: { ...settings, ...patch } }
+    }
     case 'setSettings':
       return { ...state, settings: { ...state.settings, ...action.patch } }
     case 'setActive':

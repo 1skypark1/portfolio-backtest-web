@@ -37,6 +37,7 @@ export interface Conversion {
 export function toEnginePortfolio(draft: PortfolioDraft): Portfolio {
   const portfolio: Portfolio = { id: draft.id, name: draft.name, weights: Object.fromEntries(draft.assets.map((a) => [a.id, a.weight])) }
   if (draft.rebalance) portfolio.rebalance = draft.rebalance
+  if (draft.bounds) portfolio.bounds = structuredClone(draft.bounds)
   return portfolio
 }
 
@@ -104,7 +105,7 @@ export function buildConversion(dataset: Dataset, settings: Settings, startDate:
 
 export function buildOptions(dataset: Dataset, settings: Settings, conversion: Conversion): BacktestOptions {
   const { start, end } = resolvePeriod(settings, dataset.dates)
-  return {
+  const options: BacktestOptions = {
     start,
     end,
     dataMode: settings.dataMode,
@@ -118,4 +119,12 @@ export function buildOptions(dataset: Dataset, settings: Settings, conversion: C
     fxMode: conversion.fxApplied ? 'fxApplied' : 'none',
     real: settings.real,
   }
+  // M3 fields are sent only when they leave the default, so a default run is the very request it was before M3.
+  if (settings.contributionPolicy !== 'target') options.contributionPolicy = settings.contributionPolicy
+  if (settings.taxMode === 'korea') {
+    options.taxMode = 'korea'
+    options.taxDeductionKrw = settings.taxDeductionKrw
+    options.dividendWithholdingPct = settings.dividendWithholdingPct
+  }
+  return options
 }
