@@ -17,6 +17,7 @@ pub mod engine;
 pub mod metrics;
 pub mod rebalance;
 pub mod simulate;
+pub mod tax_estimate;
 pub mod tax_korea;
 pub mod types;
 

@@ -16,6 +16,7 @@ use crate::metrics::{
 use crate::simulate::{
     AssetBounds, Rule, SimInput, SimParams, Simulation, first_funded_row, simulate,
 };
+use crate::tax_estimate::{FifoReference, fifo_reference};
 use crate::tax_korea::{KoreaOutcome, KoreaParams};
 use crate::types::{
     BacktestFailure, BacktestOptions, BacktestOutcome, BacktestResult, BacktestWarning,
@@ -550,8 +551,12 @@ fn build_deflator(
     Ok((deflator, warnings))
 }
 
-/// The `korea` estimate of a finished loop (interpretation 15). The FIFO reference columns are not filled here.
-fn build_tax_estimate(outcome: &KoreaOutcome, options: &BacktestOptions) -> TaxEstimate {
+/// The `korea` estimate of a finished loop (interpretations 15 and 16).
+fn build_tax_estimate(
+    outcome: &KoreaOutcome,
+    options: &BacktestOptions,
+    fifo: &FifoReference,
+) -> TaxEstimate {
     let pct = options.dividend_withholding_pct / 100.0;
     let by_year: Vec<TaxYear> = outcome
         .years
@@ -562,15 +567,15 @@ fn build_tax_estimate(outcome: &KoreaOutcome, options: &BacktestOptions) -> TaxE
             realized_gain_krw: row.realized_krw,
             taxable_krw: (row.realized_krw - options.tax_deduction_krw).max(0.0),
             tax_krw: row.tax_krw,
-            fifo_realized_gain_krw: None,
-            fifo_tax_krw: None,
+            fifo_realized_gain_krw: Some(fifo.realized_krw[at]),
+            fifo_tax_krw: Some(fifo.tax_krw[at]),
             dividend_krw: row.dividend_krw,
             withholding_krw: row.dividend_krw * pct,
         })
         .collect();
     let total = TaxTotal {
         tax_krw: by_year.iter().map(|y| y.tax_krw).sum(),
-        fifo_tax_krw: None,
+        fifo_tax_krw: Some(fifo.tax_krw.iter().sum()),
         withholding_krw: by_year.iter().map(|y| y.withholding_krw).sum(),
     };
     TaxEstimate {
@@ -582,7 +587,7 @@ fn build_tax_estimate(outcome: &KoreaOutcome, options: &BacktestOptions) -> TaxE
         total,
         unrealized_gain_krw: UnrealizedGain {
             moving_average: outcome.unrealized_moving_average_krw,
-            fifo: None,
+            fifo: Some(fifo.unrealized_krw),
         },
         basis_clipped: outcome.basis_clipped,
     }
@@ -784,10 +789,18 @@ fn run_resolved(
             .chain(ev.trades.iter().copied())
         })
         .collect();
-    let tax_estimate = sim
-        .korea
-        .as_ref()
-        .map(|outcome| build_tax_estimate(outcome, options));
+    let tax_estimate = sim.korea.as_ref().map(|outcome| {
+        let fifo = fifo_reference(
+            outcome,
+            &dates[s..=e],
+            held.assets.len(),
+            options.reinvest_distributions,
+            options.tax_deduction_krw,
+            options.tax_rate_pct / 100.0,
+            outcome.ledger.last().map_or(0.0, |record| record.kappa),
+        );
+        build_tax_estimate(outcome, options, &fifo)
+    });
     if tax_estimate.is_some() {
         warnings.push(warning(
             WarningCode::TaxIsEstimate,
@@ -809,12 +822,16 @@ fn run_resolved(
                         y.dividend_krw,
                         y.withholding_krw,
                     ]
+                    .into_iter()
+                    .chain(y.fifo_realized_gain_krw)
+                    .chain(y.fifo_tax_krw)
                 })
                 .chain([
                     t.total.tax_krw,
                     t.total.withholding_krw,
                     t.unrealized_gain_krw.moving_average,
                 ])
+                .chain(t.unrealized_gain_krw.fifo)
         })
         .chain(
             sim.events
@@ -1694,6 +1711,46 @@ mod tests {
         );
         // finalValue = invested - totalCost - totalTax + contributions: refunds enter with their sign.
         assert!(r.total_tax > 0.0);
+    }
+
+    #[test]
+    fn fifo_reference_differs_from_the_moving_average_without_moving_the_path() {
+        // Contract example korea_fifo_vs_moving_average: two lots in A, the first bought at half the later price.
+        let prepared = dataset(
+            json!({
+                "A": asset(json!([null, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")),
+                "B": asset(json!([null, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")),
+            }),
+            plain_cpi(),
+        );
+        let p = portfolio(json!({ "A": 50, "B": 50 }));
+        let o = options(json!({
+            "start": "2023-01-31", "end": "2023-02-28", "initialUsd": 20000, "monthlyContributionUsd": 20000,
+            "taxRatePct": 22, "taxMode": "korea", "taxDeductionKrw": 1000000,
+            "rebalance": { "kind": "calendar", "period": "monthly" },
+        }));
+        let out = run_backtest(&prepared, &p, &o);
+        let r = out.ok().expect("ok");
+        assert_eq!(r.rebalances.len(), 1);
+        let ev = &r.rebalances[0];
+        assert!(
+            (ev.post_value - 49_847.750_9).abs() < 1e-3,
+            "{}",
+            ev.post_value
+        );
+        assert!((ev.realized_gain_krw.expect("gain") - 1_692_041.52).abs() < 1e-2);
+        assert!((ev.tax_krw.expect("tax") - 152_249.13).abs() < 1e-2);
+        let t = r.tax_estimate.as_ref().expect("estimate");
+        let year = &t.by_year[0];
+        assert!((year.fifo_realized_gain_krw.expect("fifo") - 2_538_062.28).abs() < 1e-2);
+        assert!((year.fifo_tax_krw.expect("fifo tax") - 338_373.70).abs() < 1e-2);
+        // Realised plus unrealised is the same under both methods.
+        let fifo_total = year.fifo_realized_gain_krw.unwrap() + t.unrealized_gain_krw.fifo.unwrap();
+        let ma_total = year.realized_gain_krw + t.unrealized_gain_krw.moving_average;
+        assert!(
+            (fifo_total - ma_total).abs() < 1e-6,
+            "{fifo_total} {ma_total}"
+        );
     }
 
     #[test]
