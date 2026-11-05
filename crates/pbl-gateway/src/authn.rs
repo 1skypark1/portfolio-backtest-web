@@ -170,7 +170,11 @@ impl Authn for WebauthnAuthn {
         let result = self
             .w
             .finish_passkey_authentication(&credential, &state)
-            .map_err(|_| AuthnError::Rejected)?;
+            .map_err(|e| match e {
+                // the library enforces UV itself (policy `required`); say so, so the API answers `UV_REQUIRED`
+                WebauthnError::UserNotVerified => AuthnError::NoUserVerification,
+                _ => AuthnError::Rejected,
+            })?;
         if !result.user_verified() {
             return Err(AuthnError::NoUserVerification);
         }

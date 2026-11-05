@@ -1518,6 +1518,7 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "getrandom",
+ "p256",
  "pbl-account",
  "pbl-core",
  "pbl-ledger",

@@ -23,3 +23,5 @@ webauthn-rs.workspace = true
 
 [dev-dependencies]
 pbl-toss-fake = { path = "../pbl-toss-fake" }
+# a software authenticator for the real WebAuthn tests (tests/webauthn.rs)
+p256.workspace = true
