@@ -2,7 +2,7 @@
 
 import { memo } from 'react'
 import type { BacktestResult } from '../engine/types'
-import { MISSING, pct, plain, ratio, signedPct, tone, type Money } from '../lib/format'
+import { MISSING, pct, plain, ratio, signedPct, taxText, tone, type Money } from '../lib/format'
 import { seriesColorVar } from '../lib/palette'
 import { ruleLabel } from '../lib/rules'
 import type { PortfolioFailure } from '../state/runComparison'
@@ -60,7 +60,7 @@ const METRIC_ROWS: readonly MetricRow[] = [
   { label: '연속 손실', hint: '월간 최장', value: (r) => `${plain(r.metrics.longestLosingMonths)}개월` },
   { label: '거래 횟수', hint: '리밸런싱', value: (r) => `${plain(r.tradeCount)}회` },
   { label: '거래비용', value: (r, m) => m.full(r.totalCost) },
-  { label: '세금', value: (r, m) => m.full(r.totalTax) },
+  { label: '세금', value: (r, m) => taxText(m, r.totalTax) },
   { label: '리밸런싱 규칙', value: (r) => ruleLabel(r.rebalanceRule) },
 ]
 

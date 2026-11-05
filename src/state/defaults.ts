@@ -40,6 +40,9 @@ export const BUILTIN_PRESETS: readonly PresetDefinition[] = [
 /** First visit: preset 3 alone. */
 export const FIRST_VISIT_PRESET_INDEX = 2
 
+/** The transfer tax rate `korea` starts from, in percent (22% including the local income tax). */
+export const KOREA_TAX_RATE_PCT = 22
+
 export const DEFAULT_SETTINGS: Settings = {
   periodPreset: 'from2000',
   customStart: '',
@@ -60,12 +63,10 @@ export const DEFAULT_SETTINGS: Settings = {
   contributionPolicy: 'target',
   taxMode: 'simple',
   simpleTaxRatePct: 0,
+  koreaTaxRatePct: KOREA_TAX_RATE_PCT,
   taxDeductionKrw: 2_500_000,
   dividendWithholdingPct: 15,
 }
-
-/** The transfer tax rate `korea` starts from, in percent (22% including the local income tax). */
-export const KOREA_TAX_RATE_PCT = 22
 
 export function defaultState(): AppState {
   const preset = BUILTIN_PRESETS[FIRST_VISIT_PRESET_INDEX]!

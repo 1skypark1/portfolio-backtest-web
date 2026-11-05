@@ -43,6 +43,72 @@ describe('tax mode', () => {
   })
 })
 
+describe('korea rate memory', () => {
+  it('brings back the custom korea rate when korea is switched on again', () => {
+    let state = reducer(defaultState(), { type: 'setSettings', patch: { taxRatePct: 15 } })
+    state = reducer(state, { type: 'setTaxMode', mode: 'korea' })
+    state = reducer(state, { type: 'setSettings', patch: { taxRatePct: 20 } })
+    state = reducer(state, { type: 'setTaxMode', mode: 'simple' })
+    expect(state.settings.taxRatePct).toBe(15)
+    state = reducer(state, { type: 'setTaxMode', mode: 'korea' })
+    expect([state.settings.taxRatePct, state.settings.simpleTaxRatePct]).toEqual([20, 15])
+  })
+
+  it('starts at 22 when no korea rate was ever set, and loads configs that lack the field', () => {
+    expect(defaultState().settings.koreaTaxRatePct).toBe(KOREA_TAX_RATE_PCT)
+    const { koreaTaxRatePct: _omit, ...older } = defaultState().settings
+    const result = validateConfig(JSON.parse(JSON.stringify(serializeConfig({ ...config(), settings: older as typeof DEFAULT_SETTINGS }))))
+    expect(result.ok && result.config.settings.koreaTaxRatePct).toBe(KOREA_TAX_RATE_PCT)
+  })
+
+  it('round-trips a custom korea rate through a saved config', () => {
+    const c = config()
+    c.settings = { ...c.settings, koreaTaxRatePct: 20 }
+    const result = validateConfig(JSON.parse(JSON.stringify(serializeConfig(c))))
+    expect(result.ok && result.config.settings.koreaTaxRatePct).toBe(20)
+  })
+})
+
+describe('custom presets keep per-asset limits', () => {
+  const start = () => defaultState()
+  const id = start().portfolios[0]!.id
+
+  it('saves the limits and puts them back when the preset is loaded', () => {
+    let state = reducer(start(), { type: 'setBound', id, assetId: 'QQQM', side: 'maxPct', value: 60 })
+    state = reducer(state, { type: 'savePreset', id, presetId: 'p1' })
+    expect(state.customPresets[0]!.bounds).toEqual({ QQQM: { maxPct: 60 } })
+    const cleared = reducer(state, { type: 'setBound', id, assetId: 'QQQM', side: 'maxPct', value: undefined })
+    const loaded = reducer(cleared, { type: 'applyPreset', id, preset: state.customPresets[0]! })
+    expect(loaded.portfolios[0]!.bounds).toEqual({ QQQM: { maxPct: 60 } })
+    const added = reducer(cleared, { type: 'addPortfolio', id: 'n1', preset: state.customPresets[0]! })
+    expect(added.portfolios.find((p) => p.id === 'n1')!.bounds).toEqual({ QQQM: { maxPct: 60 } })
+  })
+
+  it('does not share the limits object with the preset', () => {
+    let state = reducer(start(), { type: 'setBound', id, assetId: 'QQQM', side: 'maxPct', value: 60 })
+    state = reducer(state, { type: 'savePreset', id, presetId: 'p1' })
+    state = reducer(state, { type: 'setBound', id, assetId: 'QQQM', side: 'minPct', value: 10 })
+    expect(state.customPresets[0]!.bounds).toEqual({ QQQM: { maxPct: 60 } })
+  })
+
+  it('round-trips through a saved config, and a preset saved before M3 still loads', () => {
+    let state = reducer(start(), { type: 'setBound', id, assetId: 'QQQM', side: 'minPct', value: 20 })
+    state = reducer(state, { type: 'savePreset', id, presetId: 'p1' })
+    const result = validateConfig(JSON.parse(JSON.stringify(serializeConfig({ portfolios: state.portfolios, settings: state.settings, customPresets: state.customPresets }))))
+    expect(result.ok && result.config.customPresets[0]!.bounds).toEqual({ QQQM: { minPct: 20 } })
+    const old = JSON.parse(JSON.stringify(serializeConfig(config())))
+    old.customPresets = [{ id: 'c1', name: '옛 프리셋', assets: [{ id: 'SPY', weight: 100 }] }]
+    const loaded = validateConfig(old)
+    expect(loaded.ok && 'bounds' in loaded.config.customPresets[0]!).toBe(false)
+  })
+
+  it('refuses a preset limit on an asset the preset does not hold', () => {
+    const c = JSON.parse(JSON.stringify(serializeConfig(config())))
+    c.customPresets = [{ id: 'c1', name: 'x', assets: [{ id: 'SPY', weight: 100 }], bounds: { QQQ: { maxPct: 50 } } }]
+    expect(validateConfig(c).ok).toBe(false)
+  })
+})
+
 describe('per-asset limits in the reducer', () => {
   const start = () => defaultState()
   const id = start().portfolios[0]!.id

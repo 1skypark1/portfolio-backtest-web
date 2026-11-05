@@ -32,8 +32,11 @@ export function ExportPanel() {
   const first = results[0]
 
   const meta = useMemo(
-    () => ({ conditions: conditionRows(settings, view.conversion, view.start, view.end).map((row) => `${row.label} ${row.value}`).join('; ') }),
-    [settings, view.conversion, view.start, view.end],
+    () => ({
+      conditions: conditionRows(settings, view.conversion, view.start, view.end).map((row) => `${row.label} ${row.value}`).join('; '),
+      bounds: Object.fromEntries(state.portfolios.flatMap((p) => (p.bounds ? [[p.id, p.bounds] as const] : []))),
+    }),
+    [settings, view.conversion, view.start, view.end, state.portfolios],
   )
 
   const disabledReason = !first ? '계산된 결과가 없어 내보낼 수 없습니다. 비중과 기간을 확인하세요.' : view.held ? '비중 합이 100%가 아니라 마지막 결과는 내보내지 않습니다. 합을 맞추면 다시 열립니다.' : view.isStale ? '계산이 끝나면 내보낼 수 있습니다.' : null
