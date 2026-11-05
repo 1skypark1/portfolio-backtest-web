@@ -179,7 +179,7 @@ impl Subscription {
 /// Which endpoints the sender may contact (N5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HostPolicy {
-    /// HTTPS to the Apple, FCM and Mozilla push services only (hosts observed in M5 plus the standard ones).
+    /// HTTPS to the Apple, FCM and Mozilla push services only (narrower than the M5 probe, which allowed *.push.apple.com: fails closed).
     Production,
     /// Plain HTTP to a loopback stub. Only compiled for tests.
     #[cfg(test)]
@@ -265,6 +265,9 @@ pub fn encrypt_with(
     sender: &SecretKey,
     salt: &[u8; 16],
 ) -> Result<Vec<u8>, NotifyError> {
+    if ua_public.len() != 65 || auth_secret.len() != 16 {
+        return Err(NotifyError::BadSubscription);
+    }
     if plaintext.len() > MAX_PLAINTEXT {
         return Err(NotifyError::PayloadTooLarge);
     }
@@ -412,6 +415,7 @@ impl Sender {
             .tls_config(tls)
             .http_status_as_error(false)
             .max_redirects(0)
+            .proxy(None)
             .timeout_global(Some(Duration::from_secs(15)))
             .build()
             .into();
@@ -778,13 +782,69 @@ mod tests {
     }
 
     #[test]
-    fn production_sender_builds_its_tls_config_without_panicking() {
-        // The default root store panics on first HTTPS use; constructing the agent with both settings must not.
+    fn production_sender_sets_both_tls_options_and_no_proxy() {
+        // The default root store panics on first HTTPS use, so both settings must be present.
+        use ureq::tls::{RootCerts, TlsProvider};
         let k = VapidKey::from_private_bytes(
             &VapidKey::generate_private_bytes().unwrap(),
             "mailto:ops@example.invalid",
         )
         .unwrap();
-        let _ = Sender::new(k);
+        let s = Sender::new(k);
+        let cfg = s.agent.config();
+        assert!(matches!(
+            cfg.tls_config().provider(),
+            TlsProvider::NativeTls
+        ));
+        assert!(matches!(
+            cfg.tls_config().root_certs(),
+            RootCerts::PlatformVerifier
+        ));
+        assert_eq!(cfg.max_redirects(), 0);
+        assert!(cfg.proxy().is_none());
+    }
+
+    #[test]
+    fn redirects_are_not_followed() {
+        let target = TcpListener::bind("127.0.0.1:0").unwrap();
+        target.set_nonblocking(true).unwrap();
+        let loc = format!(
+            "http://127.0.0.1:{}/other",
+            target.local_addr().unwrap().port()
+        );
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!(
+            "http://127.0.0.1:{}/push/abc",
+            l.local_addr().unwrap().port()
+        );
+        let h = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut chunk = [0u8; 8192];
+            let _ = s.read(&mut chunk);
+            let _ = write!(
+                s,
+                "HTTP/1.1 302 Found\r\nlocation: {loc}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+            );
+        });
+        let (sub, _, _) = test_subscription(&url);
+        assert_eq!(
+            test_sender().send(&sub, Kind::PlanReady, 1).unwrap_err(),
+            NotifyError::Rejected(302)
+        );
+        h.join().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(
+            target.accept().is_err(),
+            "redirect target must not be contacted"
+        );
+    }
+
+    #[test]
+    fn encrypt_with_checks_input_lengths() {
+        let sk = random_secret_key().unwrap();
+        let ua = random_secret_key().unwrap();
+        let full = ua.public_key().to_sec1_bytes();
+        assert!(encrypt_with(&full, &[0u8; 15], b"x", &sk, &[0u8; 16]).is_err());
+        assert!(encrypt_with(&full[..33], &[0u8; 16], b"x", &sk, &[0u8; 16]).is_err());
     }
 }
