@@ -240,7 +240,7 @@ pub fn gate(
 ) -> Vec<Code> {
     let mut codes = Vec::new();
     let cutoff = snapshot.session.cutoff(cfg);
-    if snapshot.session.state != crate::snapshot::SessionState::Regular || cutoff.is_none() {
+    if snapshot.session.state != crate::snapshot::SessionState::Open || cutoff.is_none() {
         codes.push(Code::MarketClosed);
     } else if cutoff.is_some_and(|c| now >= c) {
         codes.push(Code::PastCutoff);
@@ -808,33 +808,94 @@ pub struct InvariantContext {
     pub partial_destinations: Option<Vec<i128>>,
 }
 
-/// Checks (a)-(g) on a finished plan. Returns the codes that are only displayed (`CAP_EXCEEDED`); an `Err` is a
-/// violation to halt on. `partial` plans are checked against their destination amounts instead of (e) and (f).
-pub fn check_invariants(
+/// The context `check_invariants` needs for the plan a [`PlanInput`] describes: the fixed total `T0`, the spending
+/// limit and, for a `partial` band plan, the destination amounts. [`make_plan`] builds the same one; this is for
+/// re-checking a plan that was produced earlier (shadow verification, the pre-send check in M7, test vectors).
+pub fn invariant_context(input: &PlanInput<'_>) -> Result<InvariantContext, PlanError> {
+    let (target, snap, cfg) = (input.target, input.snapshot, input.config);
+    let mut values = Vec::with_capacity(target.assets.len());
+    let mut prev_values = Vec::with_capacity(target.assets.len());
+    for a in &target.assets {
+        let q = snap
+            .quote(&a.symbol)
+            .ok_or(PlanError::InvalidInput("quote"))?;
+        let pc = snap
+            .prev_close_of(&a.symbol)
+            .ok_or(PlanError::InvalidInput("prevClose"))?;
+        let qty = snap.holding(&a.symbol).map_or(0, |h| h.qty);
+        if q.price_usd.micros() > MAX_PRICE || pc.close_usd.micros() > MAX_PRICE {
+            return Err(PlanError::TooLarge);
+        }
+        values.push(i128::from(qty) * q.price_usd.micros());
+        prev_values.push(i128::from(qty) * pc.close_usd.micros());
+    }
+    let held: i128 = values.iter().sum();
+    let p6 = (snap.cash.usd_buying_power.micros() - cfg.fee_reserve_usd.micros()).max(0);
+    if held > MAX_TOTAL || p6 > MAX_TOTAL {
+        return Err(PlanError::TooLarge);
+    }
+    Ok(match input.reason {
+        Reason::Contribution => {
+            let c = input.contribution_usd.map_or(p6, |c| c.micros());
+            InvariantContext {
+                t0: held + c,
+                budget: c,
+                partial_destinations: None,
+            }
+        }
+        Reason::Calendar => InvariantContext {
+            t0: held + p6,
+            budget: p6,
+            partial_destinations: None,
+        },
+        Reason::Band => {
+            let t0 = held + p6;
+            let partial = target.rule.policy() == Some(Policy::Partial);
+            InvariantContext {
+                t0,
+                budget: p6,
+                partial_destinations: partial.then(|| {
+                    let breached = target.breached(&prev_values);
+                    partial_destinations(target, &values, t0, &breached)
+                }),
+            }
+        }
+    })
+}
+
+/// Every violated clause of P10 (a)-(f) and the `partial` destination check, in the order a, b, c, d, e, f, destination,
+/// plus whether the caps (g) are exceeded. `partial` plans are checked against their destination amounts instead of (e)
+/// and (f). A plan can violate several clauses at once; [`check_invariants`] reports the first.
+pub fn all_violations(
     plan: &Plan,
     snap: &Snapshot,
     target: &Target,
-    cfg: &Config,
     ctx: &InvariantContext,
-) -> Result<Vec<Code>, PlanError> {
-    let bad = |v: Violation| Err(PlanError::Invariant(v));
-    let _ = cfg;
+) -> Result<(Vec<Violation>, bool), PlanError> {
+    if ctx
+        .partial_destinations
+        .as_ref()
+        .is_some_and(|d| d.len() != target.assets.len())
+    {
+        return Err(PlanError::InvalidInput("destinations"));
+    }
+    let mut bad = Vec::new();
     // (a) positive whole quantities
     if plan
         .legs
         .iter()
         .any(|l| l.qty == 0 || !l.limit_price_usd.is_positive())
     {
-        return bad(Violation::A);
+        bad.push(Violation::A);
     }
     // (b) sells within holdings and sellable quantity
-    for l in plan.sell_legs() {
-        let cap = snap
-            .holding(&l.symbol)
-            .map_or(0, |h| h.qty.min(h.sellable_qty));
-        if l.qty > cap {
-            return bad(Violation::B);
-        }
+    if plan.sell_legs().any(|l| {
+        l.qty
+            > snap
+                .holding(&l.symbol)
+                .map_or(0, |h| h.qty.min(h.sellable_qty))
+    }) {
+        bad.push(Violation::B);
     }
     // (c) funded plans: buy notional plus buy fees within the spending limit
     if plan.funded {
@@ -843,7 +904,7 @@ pub fn check_invariants(
             .map(|l| l.est_notional_usd.micros() + l.est_fee_usd.micros())
             .sum();
         if cost > ctx.budget {
-            return bad(Violation::C);
+            bad.push(Violation::C);
         }
     }
     // (d) no symbol on both sides
@@ -851,7 +912,7 @@ pub fn check_invariants(
         .buy_legs()
         .any(|b| plan.sell_legs().any(|s| s.symbol == b.symbol))
     {
-        return bad(Violation::D);
+        bad.push(Violation::D);
     }
     let before: Vec<i128> = target
         .assets
@@ -859,36 +920,31 @@ pub fn check_invariants(
         .map(|a| held_value(snap, &a.symbol, plan))
         .collect::<Option<_>>()
         .ok_or(PlanError::InvalidInput("quote"))?;
-    if ctx
-        .partial_destinations
-        .as_ref()
-        .is_some_and(|d| d.len() != target.assets.len())
+    if plan
+        .legs
+        .iter()
+        .any(|l| target.index_of(&l.symbol).is_none())
     {
-        return Err(PlanError::InvalidInput("destinations"));
-    }
-    if let Some(dest) = &ctx.partial_destinations {
+        bad.push(Violation::A); // a leg outside the target is never valid
+    } else if let Some(dest) = &ctx.partial_destinations {
         // `partial`: every leg moves toward its destination and overshoots it by less than one share.
-        for l in &plan.legs {
-            let Some(i) = target.index_of(&l.symbol) else {
-                return bad(Violation::A);
-            };
+        let off = plan.legs.iter().any(|l| {
+            let i = target.index_of(&l.symbol).unwrap_or(0);
             let moved = i128::from(l.qty) * l.ref_price_usd.micros();
             let r = l.ref_price_usd.micros();
-            let ok = match l.side {
+            !match l.side {
                 Side::Buy => dest[i] > before[i] && before[i] + moved - dest[i] < r,
                 Side::Sell => dest[i] < before[i] && dest[i] - (before[i] - moved) < r,
-            };
-            if !ok {
-                return bad(Violation::Destination);
             }
+        });
+        if off {
+            bad.push(Violation::Destination);
         }
     } else {
         // (e) Σ|w − target| does not grow, (f) nothing in range is pushed out of range. Fixed total T0.
         let mut after = before.clone();
         for l in &plan.legs {
-            let Some(i) = target.index_of(&l.symbol) else {
-                return bad(Violation::A);
-            };
+            let i = target.index_of(&l.symbol).unwrap_or(0);
             let delta = i128::from(l.qty) * l.ref_price_usd.micros();
             match l.side {
                 Side::Buy => after[i] += delta,
@@ -904,26 +960,49 @@ pub fn check_invariants(
                 .sum()
         };
         if dev(&after) > dev(&before) {
-            return bad(Violation::E);
+            bad.push(Violation::E);
         }
         // (f) applies only to rules that have a judgment formula (P10 note).
         if target.rule.band_bp().is_some() {
             let was = target.breached_in(&before, ctx.t0);
             let now = target.breached_in(&after, ctx.t0);
             if was.iter().zip(&now).any(|(w, n)| !*w && *n) {
-                return bad(Violation::F);
+                bad.push(Violation::F);
             }
         }
     }
     // (g) caps: displayed in M6
     let notional: i128 = plan.legs.iter().map(|l| l.est_notional_usd.micros()).sum();
-    let mut flags = Vec::new();
-    if plan.legs.len() as u64 > u64::from(plan.caps.max_legs)
-        || notional > plan.caps.max_notional_usd.micros()
-    {
-        flags.push(Code::CapExceeded);
+    let over = plan
+        .caps
+        .max_legs
+        .is_some_and(|m| plan.legs.len() as u64 > u64::from(m))
+        || plan
+            .caps
+            .max_notional_usd
+            .is_some_and(|m| notional > m.micros());
+    Ok((bad, over))
+}
+
+/// Checks (a)-(g) on a finished plan. Returns the codes that are only displayed (`CAP_EXCEEDED`); an `Err` is the first
+/// violation, to halt on.
+pub fn check_invariants(
+    plan: &Plan,
+    snap: &Snapshot,
+    target: &Target,
+    cfg: &Config,
+    ctx: &InvariantContext,
+) -> Result<Vec<Code>, PlanError> {
+    let _ = cfg;
+    let (bad, over) = all_violations(plan, snap, target, ctx)?;
+    if let Some(first) = bad.into_iter().next() {
+        return Err(PlanError::Invariant(first));
     }
-    Ok(flags)
+    Ok(if over {
+        vec![Code::CapExceeded]
+    } else {
+        vec![]
+    })
 }
 
 fn held_value(snap: &Snapshot, symbol: &str, plan: &Plan) -> Option<i128> {

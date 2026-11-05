@@ -459,7 +459,7 @@ fn gate_reports_each_block() {
     let mut closed = snap.clone();
     closed.session.state = SessionState::Closed;
     assert!(gate(&closed, &tgt, &cfg, &ctx, now).contains(&Code::MarketClosed));
-    closed.session.state = SessionState::Regular;
+    closed.session.state = SessionState::Open;
     closed.session.close_at = None;
     assert!(gate(&closed, &tgt, &cfg, &ctx, now).contains(&Code::MarketClosed));
     // null quote time is stale (A13); 61 s old is stale, 60 s is not
@@ -704,7 +704,7 @@ fn invariant_clauses_are_detected() {
     assert_eq!(check(&p), v(Violation::E));
     // caps are displayed, not fatal, in M6
     let mut p = good.clone();
-    p.caps.max_legs = 1;
+    p.caps.max_legs = Some(1);
     assert_eq!(check(&p), Ok(vec![Code::CapExceeded]));
 }
 

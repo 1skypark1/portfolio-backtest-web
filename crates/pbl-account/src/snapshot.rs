@@ -2,18 +2,18 @@
 
 use crate::canon::{self, CanonError, Hash};
 use crate::config::Config;
-use crate::money::Decimal;
+use crate::money::{Decimal, Rate};
 use crate::time::{Millis, TradingDate};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "UPPERCASE")]
 pub enum SessionState {
-    Regular,
+    Open,
     Closed,
     Pre,
-    After,
+    Post,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,7 +103,7 @@ pub struct Snapshot {
     pub fx_usd_krw: Decimal,
     /// The broker's US commission rate as a fraction with at most six decimals (the gateway rounds a longer rate up) (`0.00015`, assumption A15); the fee estimate comes from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub commission_rate: Option<Decimal>,
+    pub commission_rate: Option<Rate>,
     /// When each part (holdings, cash, orders, quotes, ...) was read.
     pub parts: BTreeMap<String, Millis>,
 }
@@ -134,11 +134,11 @@ impl Snapshot {
         canon::hash_domain(canon::DOMAIN_SNAPSHOT, &sorted)
     }
 
-    /// `feeRatePpm = ceil(commissionRate × 10⁶)`. With six fractional digits the rate in micro-units is already the
-    /// answer. `None` when the rate is missing, negative or above 1 (P8: the plan is blocked).
+    /// `feeRatePpm = ceil(commissionRate × 10⁶)` (section 8.5 P8). `None` when the rate is missing or too large to be a
+    /// fee rate, which blocks planning.
     pub fn fee_rate_ppm(&self) -> Option<u32> {
-        let r = self.commission_rate?.micros();
-        (0..=1_000_000).contains(&r).then_some(r as u32)
+        let ppm = self.commission_rate.as_ref()?.ppm_ceil()?;
+        (ppm <= 1_000_000).then_some(ppm as u32)
     }
 
     /// Symbols and quantities, nothing else, so a price move does not change it (A5 compares it before sending).
@@ -222,7 +222,7 @@ pub(crate) mod fixtures {
             taken_at: taken,
             trading_date: TradingDate::parse("2000-01-03").unwrap(),
             session: Session {
-                state: SessionState::Regular,
+                state: SessionState::Open,
                 close_at: Some(t("2000-01-03T21:00:00.000Z")),
                 cutoff_at: Some(t("2000-01-03T20:00:00.000Z")),
             },
@@ -256,7 +256,7 @@ pub(crate) mod fixtures {
                 })
                 .collect(),
             fx_usd_krw: d("1380.5"),
-            commission_rate: Some(d("0.00015")),
+            commission_rate: Rate::parse("0.00015"),
             parts,
         }
     }
@@ -322,9 +322,9 @@ mod tests {
         assert_eq!(a.fee_rate_ppm(), Some(150));
         a.commission_rate = None;
         assert_eq!(a.fee_rate_ppm(), None);
-        a.commission_rate = Some(d("-0.1"));
+        a.commission_rate = Rate::parse("-0.1");
         assert_eq!(a.fee_rate_ppm(), None);
-        a.commission_rate = Some(d("1.5"));
+        a.commission_rate = Rate::parse("1.5");
         assert_eq!(a.fee_rate_ppm(), None);
     }
 

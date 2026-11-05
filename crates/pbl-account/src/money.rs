@@ -158,6 +158,73 @@ impl<'de> Deserialize<'de> for Decimal {
     }
 }
 
+/// A non-negative decimal fraction with any number of digits, kept in canonical form (the broker's `commissionRate`, which
+/// can have more than the six digits of [`Decimal`]). Only [`Rate::ppm_ceil`] computes with it.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct Rate(String);
+
+impl Rate {
+    pub fn parse(s: &str) -> Option<Rate> {
+        let (int_part, frac_part) = s.split_once('.').unwrap_or((s, ""));
+        let digits = |t: &str| t.bytes().all(|b| b.is_ascii_digit());
+        if int_part.is_empty()
+            || !digits(int_part)
+            || !digits(frac_part)
+            || (s.contains('.') && frac_part.is_empty())
+        {
+            return None;
+        }
+        if int_part.len() > 6 || frac_part.len() > 30 {
+            return None;
+        }
+        let int_part = int_part.trim_start_matches('0');
+        let int_part = if int_part.is_empty() { "0" } else { int_part };
+        let frac_part = frac_part.trim_end_matches('0');
+        Some(Rate(if frac_part.is_empty() {
+            int_part.to_string()
+        } else {
+            format!("{int_part}.{frac_part}")
+        }))
+    }
+
+    /// `ceil(rate × 10⁶)`: the fee rate in parts per million, rounded up (section 8.5 P8).
+    pub fn ppm_ceil(&self) -> Option<u64> {
+        let (int_part, frac_part) = self.0.split_once('.').unwrap_or((&self.0, ""));
+        let int: u64 = int_part.parse().ok()?;
+        let mut head = String::from(&frac_part[..frac_part.len().min(6)]);
+        while head.len() < 6 {
+            head.push('0');
+        }
+        let rest_nonzero = frac_part.len() > 6 && frac_part[6..].bytes().any(|b| b != b'0');
+        Some(int * 1_000_000 + head.parse::<u64>().ok()? + u64::from(rest_nonzero))
+    }
+}
+
+impl fmt::Display for Rate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl fmt::Debug for Rate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Rate({})", self.0)
+    }
+}
+
+impl Serialize for Rate {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for Rate {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        Rate::parse(&s).ok_or_else(|| de::Error::custom("not a non-negative decimal"))
+    }
+}
+
 /// Floor division for an `i128` pair with a positive divisor.
 pub fn div_floor(n: i128, d: i128) -> i128 {
     debug_assert!(d > 0);
@@ -218,6 +285,27 @@ mod tests {
             Decimal::parse("99999999999999"),
             Err(DecimalError::OutOfRange)
         );
+    }
+
+    #[test]
+    fn rate_is_canonical_and_rounds_up_to_ppm() {
+        for (input, canonical, ppm) in [
+            ("0.00015", "0.00015", 150),
+            ("0.000150", "0.00015", 150),
+            ("0.0001001", "0.0001001", 101),
+            ("0.0001000001", "0.0001000001", 101),
+            ("0.0000001", "0.0000001", 1),
+            ("0", "0", 0),
+            ("00.5", "0.5", 500_000),
+            ("1", "1", 1_000_000),
+        ] {
+            let r = Rate::parse(input).unwrap();
+            assert_eq!(r.to_string(), canonical, "{input}");
+            assert_eq!(r.ppm_ceil(), Some(ppm), "{input}");
+        }
+        for bad in ["", "-0.1", "abc", "1e-4", ".5", "5.", "1,5", "0.1.2"] {
+            assert!(Rate::parse(bad).is_none(), "{bad}");
+        }
     }
 
     #[test]

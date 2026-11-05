@@ -9,8 +9,10 @@ pub const RULE_VERSION: u32 = 1;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Caps {
-    pub max_legs: u32,
-    pub max_notional_usd: Decimal,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_legs: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_notional_usd: Option<Decimal>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,8 +45,8 @@ impl Default for Config {
             fee_reserve_usd: Decimal::ZERO,
             drift_bp: 50,
             caps: Caps {
-                max_legs: 10,
-                max_notional_usd: Decimal::from_units(50_000),
+                max_legs: Some(10),
+                max_notional_usd: Some(Decimal::from_units(50_000)),
             },
         }
     }
@@ -60,8 +62,8 @@ impl Config {
             && self.max_quote_age_sec > 0
             && self.max_spread_sec > 0
             && !self.fee_reserve_usd.micros().is_negative()
-            && self.caps.max_legs > 0
-            && self.caps.max_notional_usd.is_positive()
+            && self.caps.max_legs.is_none_or(|m| m > 0)
+            && self.caps.max_notional_usd.is_none_or(|m| m.is_positive())
     }
 }
 
