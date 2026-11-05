@@ -88,13 +88,7 @@ pub fn parse_http_date(s: &str) -> Option<Millis> {
 /// Largest allowed difference between the broker's `Date` and this machine's clock (`CLOCK_SKEW`, assumption A17).
 pub const MAX_CLOCK_SKEW_MS: i64 = 30_000;
 
-/// What the facts of the day say about the schedule.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DayFacts {
-    pub date: TradingDate,
-    pub is_first_of_month: bool,
-    pub is_last_of_month: bool,
-}
+pub use crate::schedule::DayFacts;
 
 /// One complete observation: the snapshot, the open-order list read once more after the other parts (P2), the day's
 /// calendar facts, and whether the broker sent a `Date` header at all (assumption A17).
@@ -103,6 +97,8 @@ pub struct Observation {
     pub snapshot: Snapshot,
     pub reread: Vec<OpenOrder>,
     pub facts: Option<DayFacts>,
+    /// The regular session's open, null on a holiday (feeds the check schedule).
+    pub open_at: Option<Millis>,
     pub date_header_seen: bool,
 }
 
@@ -267,6 +263,7 @@ impl Broker {
         let today_str = cal.today.date.clone();
         let trading_date =
             TradingDate::parse(&today_str).ok_or(ReadFail::Defer(Code::UnclassifiedResponse))?;
+        let mut open_at = None;
         let (session, facts) = {
             let regular = &cal.today.regular_market;
             let (state, close_at) = match regular {
@@ -274,6 +271,7 @@ impl Broker {
                 Some(s) => {
                     let start = time(&s.start_time)?;
                     let end = time(&s.end_time)?;
+                    open_at = Some(start);
                     let st = if now >= start && now < end {
                         SessionState::Open
                     } else if now < start {
@@ -449,6 +447,7 @@ impl Broker {
             },
             reread,
             facts,
+            open_at,
             date_header_seen: skew.seen_header,
         })
     }

@@ -8,9 +8,12 @@
 pub mod broker;
 pub mod clock;
 pub mod core;
+pub mod engine;
 pub mod nytime;
+pub mod ops;
 pub mod push;
 pub mod schedule;
+pub mod settings;
 pub mod view;
 
 /// One log line: a code or an event number, never account data (section 8.2).
