@@ -18,6 +18,8 @@
 
 **M2 뒤에 남은 일:** (1) 새 CI 단계(wasm 빌드, Playwright, 도구 이름 `wasm-bindgen-cli@0.2.130`)의 첫 실행 결과 확인과 `cargo deny`(로컬에 없다). (2) [검토 지적](m2-review-findings.md)의 보류 항목: O1(재투자 OFF에서 ④ 뒤 평가액 0 이하의 사유), O2(interval 상한), M-O1(`distributions.i`의 `3.0`)은 Python 계산기·계약과 함께 정할 때 처리한다. (3) in-process 대체 모드는 wasm 트랩 뒤에도 같은 모듈을 쓴다(N1). (4) rolling, `PeriodReturn.partial`, MDD 동률 규칙은 독립 계산기가 없다. (5) 동결된 `engine_output_ts.json`은 폐기해도 된다(`PBL_RECONCILE_TS=1`로만 쓴다).
 
+**M6 S0c 완료:** [토스 응답 형태 표](m6/toss-shape.md)와 [json](m6/toss-shape.json)을 명세 원문(v1.2.28)에서 뽑았다. 소유자 대조 체크리스트가 있고 [M5 runbook 4단계](m5/runbook.md)에서 링크한다. 설계에 영향: 주문 목록·상세에 `clientOrderId`가 없다(A1 거짓).
+
 소유자가 할 일: [M5 runbook](m5/runbook.md)대로 토스 신청·허용 IP·읽기 호출, Tailscale Serve, iPhone 패스키·푸시 실측(키와 토큰은 채팅·저장소에 붙이지 않는다). M6 설계 결정 D1~D12, M4a 팔레트·슬라이더·점선·기본 테마, 세금 처리 방향은 소유자 위임으로, M3 설계 질문은 소유자 답으로 [결정 기록](decisions.md)에 확정했다(2026-11-05). 자세한 상황은 [야간 보고서](overnight-report.md).
 
 전면 재작성은 하지 않는다. 계약은 [CONTRACT.md](CONTRACT.md)를 따른다.

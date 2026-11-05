@@ -2,6 +2,13 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-05: M6 S0c 토스 응답 형태 표 (Claude Sonnet 5.5 medium, 독립 검토 Opus high)
+
+- 한 일: 토스 `openapi.json`(v1.2.28), `overview.md`, `faq.md`, `asyncapi.json`을 공개 URL에서 직접 내려받아(요약 도구 없음) 읽기 경로의 형태, 헤더, 오류 코드, 열거값, 속도 제한을 [toss-shape.json](m6/toss-shape.json)과 [toss-shape.md](m6/toss-shape.md)로 정리했다. 소유자 대조 체크리스트 11항목, runbook 4단계에 링크 한 줄. 재생성은 `docs/m6/toss-shape-extract.py`.
+- 발견: 주문 목록·상세·웹소켓에 `clientOrderId`가 없다(A1 거짓, R4 불가). 앱 주문도 목록에 포함(A10 문서상 참). 속도 제한 값이 research와 다르다(ASSET 5, ORDER_HISTORY 5, ORDER_INFO 6). 미확인으로 남은 것: A5, A16, A17(`Date` 헤더 선언 없음), 주문 반영 지연, LOC 마감.
+- 검토: 표본 66개 직접 대조와 186개 경로 기계 대조에서 원문 불일치 없음. 차단 1건(체크리스트 8번이 프로브로 불가)과 권고 8건을 반영했다.
+- 한계: 스키마만 봤고 실제 응답 본문은 보지 못했다.
+
 ## 2026-11-05: M3 뒤 UI 작은 수정 (Claude Sonnet 5.5 medium, 독립 검토 Opus high)
 
 - 한 일: M3 검토에서 남긴 선택 항목 넷을 처리했다. 내 프리셋이 종목별 상하한을 저장하고 불러온다(이전 프리셋은 그대로 읽힌다). 결과 CSV에 「종목별 상하한(%)」 열을 더했다(상하한을 쓰는 `band`·`composite`에서만 채운다). KpiCards 세금 칸이 순환급이면 「환급 ₩…」으로 보인다. 설정에 `koreaTaxRatePct`를 더해 사용자 지정 korea 세율을 simple과 오가도 기억한다(이전 설정 파일은 22로 읽힌다). M-O2(`sourceId`·`sourceLabel` 선택, 대체 문구)는 이미 반영돼 있어 기록만 고쳤다. ROADMAP의 M3 행을 완료로 고쳤다.
