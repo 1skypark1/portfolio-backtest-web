@@ -2,6 +2,15 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-05: M2 잔여 처리 (Claude Sonnet 5.5 high, 독립 검토 Fable high·Opus high)
+
+- 한 일: rolling, `PeriodReturn.partial`, MDD 동률의 독립 계산기를 `verify_engine.py`에 계약 문장만으로 새로 썼다(대조 프로토콜에 `periodPartial`, `rolling`). 첫 대조에서 차이 0(rolling 표본 70,504개). 해석이 갈린 곳은 없었고 계약에 없던 규칙을 해석 확정 18로 적었다. 보류 지적 O1(④ 뒤 평가액 0 이하는 종료일과 무관하게 `total_loss`), O2(interval 1e9 미만을 계약과 Python에 적용), M-O1(`3.0`을 Python도 받음)을 고쳤고 대조 케이스 6개를 더해 371건이 됐다. 옛 Rust가 새 케이스 `after_rebalance_nothing_left_ends_on_the_day`에서 갈리는 것을 확인했다. N1은 in-process 충돌을 최종으로 했다(`client.ts`).
+- 검토: Fable high(`data-auditor`) 차단·수정 권장 0, Opus high(`reviewer`) 차단 0·수정 권장 4. 수정 권장은 반영했다(첫 in-process 충돌 메시지, 프로토콜 기록, 얼린 TS 기록과 비교할 때 새 키 건너뜀, 기록). 제3의 스크립트로 rolling·`partial`을 SPY 두 경로에서 다시 계산해 Rust와 일치를 확인했다.
+- 게이트: `check` vitest 663·pytest 697·cargo 통과(건너뜀: wasm↔native 1, `check:data`가 돌린다), `check:data` 371건 차이 0, wasm↔native 4/4.
+- CI: main 실행 41959552735(커밋 `54b0684`)가 새 단계와 `cargo deny`를 포함해 통과.
+- `engine_output_ts.json` 정리 근거(승인 필요, 삭제하지 않음): 이 파일은 gitignore된 이 Mac의 사본이라 지워도 저장소는 달라지지 않는다. 쓰는 곳은 `PBL_RECONCILE_TS=1`로 켜는 `tests/realdata.rs`의 대조 한 건뿐이고 `check`·`check:data`·CI는 쓰지 않는다. TS 엔진이 없어 다시 만들 수 없는 2026-11-05의 276건 기록이고, 지우면 TS↔Rust 동등 확인(276건 차이 0, 이력에 기록)을 다시 재현할 수 없다. 대조의 기준은 독립 Python 계산기라 게이트에는 영향이 없다. 지우려면 소유자가 결정한다.
+- 마찰: 없음. 워크트리에는 실제 데이터가 없어 대조는 원본 체크아웃의 `public/data/dataset.json`을 읽기 전용으로 쓰고 출력은 스크래치에 썼다.
+
 ## 2026-11-05: M6 S0c 토스 응답 형태 표 (Claude Sonnet 5.5 medium, 독립 검토 Opus high)
 
 - 한 일: 토스 `openapi.json`(v1.2.28), `overview.md`, `faq.md`, `asyncapi.json`을 공개 URL에서 직접 내려받아(요약 도구 없음) 읽기 경로의 형태, 헤더, 오류 코드, 열거값, 속도 제한을 [toss-shape.json](m6/toss-shape.json)과 [toss-shape.md](m6/toss-shape.md)로 정리했다. 소유자 대조 체크리스트 11항목, runbook 4단계에 링크 한 줄. 재생성은 `docs/m6/toss-shape-extract.py`.
