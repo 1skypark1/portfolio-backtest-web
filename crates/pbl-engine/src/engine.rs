@@ -57,7 +57,7 @@ fn parse_rule(rule: &RebalanceRule) -> Result<Rule, String> {
                 })
             } else {
                 Err(format!(
-                    "지정 주기는 1 이상의 정수 개월이어야 합니다: {months}"
+                    "지정 주기는 1 이상 10억 미만의 정수 개월이어야 합니다: {months}"
                 ))
             }
         }
@@ -1450,6 +1450,35 @@ mod tests {
             )),
             "cpi_unavailable"
         );
+    }
+
+    #[test]
+    fn costs_that_take_the_whole_value_at_a_rebalance_are_a_total_loss_whatever_the_end_date() {
+        // A -99% payout on 01-31 (reinvestment off) leaves A at 100 times its value against negative cash; the month-end
+        // restore at 50% fees then costs more than the portfolio is worth.
+        let mut a = asset(
+            json!([null, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+            json!("2023-01-30"),
+        );
+        a["distributions"] = json!({ "i": [1], "y": [-0.99] });
+        let prepared = dataset(
+            json!({
+                "A": a,
+                "B": asset(json!([null, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), json!("2023-01-30")),
+            }),
+            plain_cpi(),
+        );
+        for end in ["2023-01-31", "2023-02-02", "2023-03-01"] {
+            let out = run_backtest(
+                &prepared,
+                &portfolio(json!({ "A": 50, "B": 50 })),
+                &options(json!({
+                    "end": end, "reinvestDistributions": false, "feeBps": 5000,
+                    "rebalance": { "kind": "calendar", "period": "monthly" },
+                })),
+            );
+            assert_eq!(reason(&out), "total_loss", "end {end}");
+        }
     }
 
     #[test]

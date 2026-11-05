@@ -112,6 +112,17 @@ fn drawdown_of_a_raw_series() {
     assert_eq!((dd.peak, dd.trough, dd.recovery), (1, 2, Some(3)));
 }
 
+/// Ties (the same cases `tests/test_verify_engine.py` hand-calculates for the independent calculator): the peak is the
+/// first row at the peak level, the trough the first of equal depths, and touching the peak level is a recovery.
+#[test]
+fn drawdown_ties_pick_the_first_peak_and_trough_and_a_touch_recovers() {
+    let dd = compute_drawdown(&[1.0, 2.0, 1.0, 2.0, 1.0, 2.0, 3.0], 0);
+    assert_eq!(dd.mdd, -0.5);
+    assert_eq!((dd.peak, dd.trough, dd.recovery), (1, 2, Some(3)));
+    let dd = compute_drawdown(&[1.0, 2.0, 1.0, 2.0, 0.5, 2.0, 2.0], 0);
+    assert_eq!((dd.peak, dd.trough, dd.recovery), (1, 4, Some(5)));
+}
+
 /* ------------------------------------------------------------------ post-trade value */
 
 /// `V - V' - cost - tax` at `x`: zero when `x` solves the equation.

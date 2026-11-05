@@ -61,6 +61,9 @@ ABSOLUTE_FLOOR = 1e-12
 # residual beyond this share of the day's capital, or a daily return off by this much, is a bug in the loop.
 LEDGER_TOLERANCE = 1e-9
 
+# The interval rule's months must stay below this (CONTRACT section 4): 1e9 months is 80 million years, and the engine counts them in an i64.
+INTERVAL_MONTHS_LIMIT = 1.0e9
+
 # A sample deviation at or under this share of the largest value is rounding: the series is constant.
 CONSTANT_SERIES_RATIO = 1e-13
 # Largest |ln(1+rate)| searched. Past about 700, 1+rate is below the smallest float anyway and the rate prints as -1.
@@ -231,7 +234,7 @@ def rule_error(rule: Any) -> str | None:
     if kind == "interval":
         months = rule.get("months")
         whole = is_number(months) and float(months).is_integer()
-        return None if whole and months >= 1 else f"interval months must be a whole number of at least 1, got {months!r}"
+        return None if whole and 1 <= months < INTERVAL_MONTHS_LIMIT else f"interval months must be a whole number from 1 to {INTERVAL_MONTHS_LIMIT:g} (exclusive), got {months!r}"
     if kind in ("band", "composite"):
         if not is_number(rule.get("bandPct")) or rule["bandPct"] < 0:
             return f"band width must be a non-negative number, got {rule.get('bandPct')!r}"
@@ -306,7 +309,7 @@ def asset_error(asset: str, record: Any, dates: list[str]) -> str | None:
     index, yields = distributions["i"], distributions["y"]
     if len(index) != len(yields):
         return f"{asset}: distributions i and y differ in length"
-    if any(not isinstance(i, int) or not 0 <= i < len(dates) for i in index) or any(a >= b for a, b in zip(index, index[1:])):
+    if any(not (is_number(i) and float(i).is_integer() and 0 <= i < len(dates)) for i in index) or any(a >= b for a, b in zip(index, index[1:])):
         return f"{asset}: distribution indices out of range or not ascending"
     # y/(1+y) is the cash a distribution pays, so y must stay above -1. Null is not zero.
     if any(not (is_number(y) and y > -1) for y in yields):
@@ -632,6 +635,54 @@ def period_returns(dates: list[str], index: np.ndarray, first: int, key_length: 
         result[key] = level / previous - 1
         previous = level
         position += 1
+    return result
+
+
+def period_partial_flags(dates: list[str], first: int, last: int, key_length: int) -> dict[str, bool]:
+    """Which listed periods are not whole calendar periods of returns (CONTRACT section 4: "부분 기간 표시").
+
+    READING: a period is whole when its base is the close of the previous period's last session and the calendar confirms that
+    its own last session is the last one of the period. So the first listed period is partial when it starts on the start date
+    inside the same calendar period (a start on the first session of a month is partial too: the start day's own return is not
+    in it), and the last one is partial unless a later row proves the period ended (the final row of the data has no known
+    next session). Every period between is whole.
+    """
+    keys: list[str] = []
+    for position in range(first + 1, last + 1):
+        key = dates[position][:key_length]
+        if not keys or keys[-1] != key:
+            keys.append(key)
+    flags = {key: False for key in keys}
+    if keys:
+        if dates[first][:key_length] == keys[0]:
+            flags[keys[0]] = True
+        confirmed = last + 1 < len(dates) and dates[last + 1][:key_length] != keys[-1]
+        if not confirmed:
+            flags[keys[-1]] = True
+    return flags
+
+
+def rolling_series(dates: list[str], first: int, last: int, index: np.ndarray, returns: np.ndarray, window: int) -> dict[str, Any]:
+    """Rolling CAGR and volatility over `window` daily returns, sampled on the month-end sessions (CONTRACT section 4: Rolling).
+
+    READING: the window ending at session t covers the `window` returns after the session `window` rows earlier, whose index is
+    the base of the CAGR (`(end/base)^(365.25/calendar days) - 1`, calendar days between the two dates). Volatility is the sample
+    standard deviation of those returns times sqrt(252). A sample needs a full window inside the funded range, and a month-end
+    is a session whose next row is in another month (the last row of the data is none). `index[0]` is the funded session.
+    """
+    result: dict[str, Any] = {"dates": [], "cagr": [], "volatility": []}
+    for row in range(window, last - first + 1):
+        position = first + row
+        if not is_last_session_of_month(dates, position):
+            continue
+        base = row - window
+        elapsed = days_between(dates[first + base], dates[position])
+        result["dates"].append(dates[position])
+        try:
+            result["cagr"].append((float(index[row]) / float(index[base])) ** (365.25 / elapsed) - 1)
+        except OverflowError:
+            result["cagr"].append(math.inf)
+        result["volatility"].append(float(np.std(returns[base:row], ddof=1)) * math.sqrt(252))
     return result
 
 
@@ -1161,6 +1212,9 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
                 day_cost += cost + tax
                 total_cost += cost * d_now
                 total_tax += tax * d_now
+                # CONTRACT 해석 확정 10: costs and tax that take the whole value are a total loss on this day, whatever the end date.
+                if sum(holdings) + cash <= 0:
+                    return failure("total loss", "total_loss")
 
         # Judge at this close, after any execution, for the next session.
         judge = kind == "band" or (kind == "composite" and is_last_session_of_month(dates, i))
@@ -1243,6 +1297,11 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
 
     annual = period_returns(dates, index, funded, 4)
     monthly_returns = period_returns(dates, index, funded, 7)
+    period_partial = {
+        "annualReturns": period_partial_flags(dates, funded, last, 4),
+        "monthlyReturns": period_partial_flags(dates, funded, last, 7),
+    }
+    rolling = {"3y": rolling_series(dates, funded, last, index, returns, 756), "5y": rolling_series(dates, funded, last, index, returns, 1260)}
 
     # READING: XIRR follows the same basis as the metrics, because the flows and the final value are display money.
     xirr_flows = [(dates[i], -amount) for i, amount in flows]
@@ -1275,7 +1334,7 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
     if use_real:
         warning_codes |= cpi_warning_codes(dataset["cpi"], dates, first, last)
 
-    scalars = [final_value, twr_end, cagr, volatility, sharpe, sortino, calmar, mwr, total_cost, total_tax, cash_pnl, *pnl, *annual.values(), *monthly_returns.values()]
+    scalars = [final_value, twr_end, cagr, volatility, sharpe, sortino, calmar, mwr, total_cost, total_tax, cash_pnl, *pnl, *annual.values(), *monthly_returns.values(), *rolling['3y']['cagr'], *rolling['5y']['cagr']]
     scalars += [number for event in events for number in (*event["trades"], event["cost"], event["tax"], event.get("realizedGainKrw", 0.0), event.get("taxKrw", 0.0))]
     scalars += numbers_in(estimate)
     if any(value is not None and not math.isfinite(value) for value in scalars):
@@ -1298,6 +1357,8 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
         "totalTax": total_tax,
         "annualReturns": annual,
         "monthlyReturns": monthly_returns,
+        "periodPartial": period_partial,
+        "rolling": rolling,
         "mwr": mwr,
         "invested": invested,
         "longestLosingMonths": longest_losing_run(monthly_returns),
@@ -1591,6 +1652,15 @@ def build_cases() -> list[dict]:
     add("dataset_cpi_short", "spy", ("2026-01-02", LAST_DATE), real=True, mutations=edit("cpi", "values", 319, delete=True))
     add("dataset_fx_zero", "spy", ("2010-01-04", "2020-12-31"), fxMode="fxApplied", mutations=edit("fx", "usdkrw", 3000, value=0))
     add("dataset_distribution_null", "spy", "s2015", reinvestDistributions=False, mutations=edit("assets", "SPY", "distributions", "y", 50, value=None))
+    add("dataset_distribution_index_float_whole", "spy", "s2015", mutations=edit("assets", "SPY", "distributions", "i", 50, value=3133.0))
+    add("dataset_distribution_index_float_fraction", "spy", "s2015", mutations=edit("assets", "SPY", "distributions", "i", 50, value=3133.5))
+    # A -99% payout on the month-end session turns the VOO half into a large holding against negative cash (about 100 times its
+    # value), and the month-end restore at 50% fees costs more than the whole portfolio: a total loss on that day, whether the
+    # window ends there or later (the payout row is 98 of VOO; 2024-06-28 is the last session of June).
+    huge_payout = edit("assets", "VOO", "distributions", "y", 98, value=-0.99)
+    voo_schd = {"VOO": 50, "SCHD": 50}
+    add("after_rebalance_nothing_left_ends_on_the_day", "voo55", ("2024-06-03", "2024-06-28"), MONTHLY, weights=voo_schd, reinvestDistributions=False, feeBps=5000, mutations=huge_payout)
+    add("after_rebalance_nothing_left_ends_later", "voo55", ("2024-06-03", "2024-07-15"), MONTHLY, weights=voo_schd, reinvestDistributions=False, feeBps=5000, mutations=huge_payout)
     add("dataset_distribution_minus_one", "spy", "s2015", mutations=edit("assets", "SPY", "distributions", "y", 50, value=-1))
     add("dataset_return_below_minus_one", "spy", "s2015", mutations=edit("assets", "SPY", "returns", 3000, value=-1.5))
     add("dataset_unheld_asset_is_still_checked", "spy", "s2015", mutations=edit("assets", "QQQ", "returns", 3000, value=-1.5))
@@ -1644,6 +1714,8 @@ def build_cases() -> list[dict]:
     add("rule_unknown_period", "spy", rule={"kind": "calendar", "period": "weekly"})
     add("rule_interval_zero", "spy", rule={"kind": "interval", "months": 0})
     add("rule_interval_fractional", "spy", rule={"kind": "interval", "months": 1.5})
+    add("rule_interval_at_the_limit", "spy", rule={"kind": "interval", "months": 1000000000})
+    add("rule_interval_below_the_limit", "spy", rule={"kind": "interval", "months": 999999999})
     add("rule_band_negative_width", "spy", rule={"kind": "band", "bandPct": -1, "policy": "full"})
     add("rule_band_unknown_policy", "spy", rule={"kind": "composite", "bandPct": 5, "policy": "half"})
     add("rule_unknown_kind", "spy", rule={"kind": "weekly"})
@@ -1929,6 +2001,32 @@ def compare_extended(case_id: str, engine_case: dict, reference_case: dict, engi
     return differences
 
 
+def compare_periods_and_rolling(case_id: str, engine_case: dict, reference_case: dict, engine_label: str, reference_label: str) -> list[str]:
+    """`periodPartial` (flags, exact) and `rolling` (sample dates exact, CAGR and volatility within the tolerance), when both outputs have them."""
+    differences: list[str] = []
+    # A side without a key (the frozen TypeScript record, which predates them) is not compared on it, as with the extended record.
+    left_flags, right_flags = engine_case.get("periodPartial") or {}, reference_case.get("periodPartial") or {}
+    if not left_flags or not right_flags:
+        left_flags = right_flags = {}
+    for group in sorted(set(left_flags) | set(right_flags)):
+        left, right = left_flags.get(group) or {}, right_flags.get(group) or {}
+        for period in sorted(set(left) | set(right)):
+            if left.get(period) != right.get(period):
+                differences.append(f"{case_id}.periodPartial.{group}.{period}: {engine_label}={left.get(period)!r} {reference_label}={right.get(period)!r}")
+    left_rolling, right_rolling = engine_case.get("rolling") or {}, reference_case.get("rolling") or {}
+    if not left_rolling or not right_rolling:
+        left_rolling = right_rolling = {}
+    for window in sorted(set(left_rolling) | set(right_rolling)):
+        left, right = left_rolling.get(window) or {}, right_rolling.get(window) or {}
+        if (left.get("dates") or []) != (right.get("dates") or []):
+            differences.append(f"{case_id}.rolling.{window}.dates: {engine_label} has {len(left.get('dates') or [])} samples, {reference_label} has {len(right.get('dates') or [])}")
+            continue
+        for field in ("cagr", "volatility"):
+            for position, (a, b) in enumerate(zip(left.get(field) or [], right.get(field) or [])):
+                differences += compare_value(case_id, f"rolling.{window}.{field}[{position}]", a, b, engine_label, reference_label)
+    return differences
+
+
 def compare_results(ts_results: dict, py_results: dict, engine_label: str = "ts", reference_label: str = "py", reference_is_engine: bool = False, skip_fifo: bool = False) -> list[str]:
     """Differences between an engine's output and the reference output. The labels only name the two sides in the messages.
 
@@ -1968,6 +2066,7 @@ def compare_results(ts_results: dict, py_results: dict, engine_label: str = "ts"
                     differences.append(f"{case_id}.{field}.{key}: missing from {reference_label}, {engine_label}={ts_map[key]!r}")
                 else:
                     differences += compare_value(case_id, f"{field}.{key}", ts_map[key], py_map[key], engine_label, reference_label)
+        differences += compare_periods_and_rolling(case_id, ts_case, py_case, engine_label, reference_label)
         differences += compare_extended(case_id, ts_case, py_case, engine_label, reference_label, skip_fifo)
     return differences
 

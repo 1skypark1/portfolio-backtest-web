@@ -5,8 +5,8 @@
 | # | 등급 | 지적 | 처리 |
 |---|---|---|---|
 | S1 | should-fix | 데이터셋 검사가 계약의 필수 필드 목록보다 엄격하다. `generatedAt`, `sourceId`, `sourceLabel`, `seasonallyAdjusted`, `staleDays` 형식, `schemaVersion: 1.0`을 Rust만 거절한다. TS와 Python은 통과시킨다. 공개 배포 모드에서 사용자가 만든 `dataset.json`이 Rust(wasm)에서만 거절된다 | 처리함. 표시용 메타 필드를 선택으로 바꾸고(`schemaVersion` 1·1.0만 허용), 대조 케이스 12개를 더해 Rust와 Python의 분류를 고정했다(대조는 288건). Python은 `schemaVersion: true`도 거절하게 고쳤다 |
-| O1 | optional | 리밸런싱(④) 뒤 평가액이 0 이하이면 `total_loss`가 아니라 `non_finite_result`로 끝난다. 종료일에 따라 사유가 갈린다. TS도 같은 구조다 | **보류.** ④ 뒤 평가액이 0 이하가 되는 입력은 재투자 OFF에서 분배 수익률이 −1에 가까울 때뿐이다. 바꾸려면 계약 해석 확정 10과 Python 계산기를 함께 고쳐야 한다. 소유자가 필요하다고 보면 별도로 한다 |
-| O2 | optional | interval `months` 상한 1e9는 Rust에만 있다 | **보류.** 1e9개월(약 8천만 년)은 실사용 입력이 아니다. 대조 케이스에 큰 값을 넣을 일이 생기면 Python과 함께 맞춘다 |
+| O1 | optional | 리밸런싱(④) 뒤 평가액이 0 이하이면 `total_loss`가 아니라 `non_finite_result`로 끝난다. 종료일에 따라 사유가 갈린다. TS도 같은 구조다 | 처리함(M2 잔여). 재현: 재투자 OFF에서 −99% 분배로 음수 현금이 큰 날 월말 복원에 비용 50%를 주면 ④ 뒤 평가액이 0 이하가 된다. 종료일이 그날이면 `non_finite_result`, 그 뒤면 다음 날 `total_loss`였다. 이제 둘 다 같은 날의 `total_loss`다(해석 확정 10, Rust `simulate.rs`, Python). 대조 케이스 `after_rebalance_nothing_left_ends_on_the_day`·`..._ends_later`가 옛 Rust를 잡는 것을 확인했다(옛 Rust는 앞 케이스에서 `non_finite_result`로 갈린다) |
+| O2 | optional | interval `months` 상한 1e9는 Rust에만 있다 | 처리함(M2 잔여). 상한을 계약에 적었다(1 이상 1e9 미만의 정수). Python도 같은 상한으로 `invalid_rule`을 낸다. 대조 케이스 `rule_interval_at_the_limit`·`rule_interval_below_the_limit` |
 | O3 | optional | README의 XIRR 하한 설명이 코드와 다르다. 코드는 하한에 닿지 않고 −1은 `exp_m1`의 결과다 | 처리함 |
 | O4 | optional | serde가 `null`을 f64 NaN으로 읽는 성질에 의존한다. 지금은 모든 경로가 유한성 검사에 걸린다 | 처리함. `types.rs` 머리 주석 |
 | O5 | optional | `non_finite_result` 검사 목록에 `rolling.volatility`, `correlation.matrix`, `reliability.byLevel`이 없다. 분산 곱이 언더플로하면 상관이 null로 나간다 | 처리함. 분산 곱이 양의 유한수가 아니면 `None`(단위 테스트) |
@@ -25,7 +25,7 @@
 |---|---|---|---|
 | M-S1 | should-fix | `crates/pbl-engine/tests/realdata.rs`의 TS 기록 대조가 `cargo test`(=`check`)에 들어 있고, 기록(`engine_output_ts.json`)은 다시 만들 수 없다. 재표명이나 케이스 id 변경 뒤 `check`가 깨지고 고치려면 `data/` 파일 삭제(승인 항목)뿐이다 | 미처리. `PBL_RECONCILE_TS=1`일 때만 돌린다. 기록용 산출물임을 적는다 |
 | M-S2 | should-fix | 출하되는 wasm 바이너리를 케이스 행렬로 돌리는 게이트가 없다(대조는 native만) | 미처리. 실데이터가 있으면 `engine_cases.json`을 wasm으로 돌려 Rust 출력과 허용오차로 비교하는 vitest 하나를 더한다 |
-| M-O1 | optional | `distributions.i`의 `3.0`을 Python은 거절하고 Rust는 받는다 | 보류. 파이프라인은 int를 쓰고 JS 원본도 같다. 계약의 "정수" 해석이 갈리므로 Python과 함께 정할 때 처리한다 |
+| M-O1 | optional | `distributions.i`의 `3.0`을 Python은 거절하고 Rust는 받는다 | 처리함(M2 잔여). 값이 정수인 수(`3.0`)는 정수다. JSON에는 구분이 없고 `JSON.stringify(3.0)`은 `3`이다. Python이 Rust와 같이 받는다. 소수와 불리언은 둘 다 거절한다(대조 케이스 `dataset_distribution_index_float_whole`·`..._fraction`) |
 | M-O2 | optional | `types.ts`의 세그먼트 `sourceId`·`sourceLabel`이 필수인데 Rust는 없으면 생략해, 라벨 없는 사용자 데이터셋에서 신뢰도 패널에 "출처 undefined"가 찍힌다 | 처리함(M3 UI 작업에서 `types.ts`를 선택으로 하고 `sourceLabelOf`가 대체 문구를 낸다, 2026-11-05 확인) |
 | M-O3 | optional | wasm 초기화가 실패하면 클라이언트가 이미 데이터셋을 올린 것으로 표시해 이후 요청이 모두 같은 오류로 거절된다 | 미처리. 로드 실패 응답이면 `loaded`를 되돌린다 |
 | M-O4 | optional | TS 기록이 `{"results":{}}`이면 0건 일치로 통과한다 | M-S1과 함께 해결 |
@@ -52,3 +52,10 @@
 | O1~O7 | optional | CI의 taiki-e 도구 이름과 20분 제한은 실제 CI 실행으로만 확인된다. build-wasm 스탬프가 `pbl_wasm.js`만 본다. wasm-opt 경로는 한 번도 실행되지 않았다. `resultCount`는 미사용이고 pbl-engine의 공개 표면이 넓다. 첫 실행 실패 때 "이전 결과" 문구. `runComparison.test.ts:168`이 `PBL_REAL_DATA_DIR`을 따르지 않는다. `7bfbdbf` 단독으로는 `npm test`가 깨진다(이력 재작성 금지로 기록만) | 일부 처리, 나머지는 기록 |
 
 검토가 확인하지 못한 것: CI 실제 실행, `cargo deny`, 새 클론의 `npm ci`, WebKit(iPad)에서 module worker와 wasm 실행, `check:data`, `perf:e2e` 수치.
+
+## M2 잔여 처리 (2026-11-05, Sonnet high)
+
+- **독립 계산기의 공백 메움.** rolling(3·5년 CAGR·변동성), `PeriodReturn.partial`(연·월), MDD 동률을 계약 문장만으로 `scripts/verify_engine.py`에 새로 썼다. 대조 프로토콜에 `periodPartial`과 `rolling`을 더했다(Rust `run_cases`도 같이 낸다). 계약이 비어 해석이 갈릴 수 있는 곳은 해석 확정 18에 적었다. 처음 대조에서 차이 0이었다(실제 데이터 365건, rolling 표본 70,504개, 월간 `partial` 516개 참, 46,866개 거짓). 해석이 갈린 곳은 없었고, 계약에 없던 규칙(시작일이 달의 첫 거래일이면 `partial`, 종료일이 데이터 끝이면 `partial`, 월말 표본에서 데이터 마지막 행 제외, 회복은 이상)은 Rust가 이미 그렇게 하고 있어 글로 옮겼다. 한계: 같은 작성자가 계약을 읽은 두 번째 해석이라는 점은 그대로고, 첫 윈도의 기준(매수 후 지수)과 다음 행이 없는 종료일의 `partial`은 계약에 없던 선택이다.
+- **N1.** in-process 대체 모드는 같은 wasm 모듈을 쓰므로 트랩 뒤에 새 엔진을 만들어도 모듈은 그대로다. wasm-bindgen 글루는 한 번 초기화한 모듈을 다시 만들지 않는다. 그래서 in-process의 비정상 종료는 최종으로 하고(`client.ts`) 이후 요청은 "페이지를 새로 고쳐 주세요"로 거절한다. 워커 모드는 그대로 새 워커로 교체한다.
+- **CI.** main의 최신 실행(CI 실행 41959552735, 커밋 `54b0684`, 2026-11-05 03:07Z)이 `Build the wasm engine`·`Check`·`E2E (Playwright)`·`Dependency policy (cargo-deny)`·`Public build`를 포함해 모두 성공했다. 새 단계의 첫 실행 결과 확인은 닫는다.
+- **감사 지적(Fable high, `54b0684..94e0d04`: 차단·수정 권장 없음)와 검토(Opus high: 차단 없음)의 처리.** 반영: 계약 18.2에 Rolling CAGR이 매수 비용을 지니지 않는다는 문장, 클라이언트의 첫 in-process 충돌 메시지, 대조의 새 키 비교는 두 쪽이 갖고 있을 때만, 프로토콜 기록, interval 오류 문구. 반영하지 않음: Python이 TWR 지수가 0 이하일 때 분류 없이 TypeError를 내는 경로(이번 수정으로 닿지 않는다. 같은 증상이 다시 나타나면 보강), `rolling.volatility`가 유한성 검사 목록에 없는 것(윈도 표준편차가 비유한이려면 지수가 먼저 비유한이다. O5 처리는 상관계수에 한한다).
