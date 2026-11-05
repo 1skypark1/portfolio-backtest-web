@@ -3,8 +3,12 @@
 //! Same command line and output protocol as `scripts/run_engine_cases.ts`:
 //!
 //! ```text
-//! cargo run --release --locked -p pbl-engine --bin run_cases -- [--cases <path>] [--out <path>] [--data <path>]
+//! cargo run --release --locked -p pbl-engine --bin run_cases -- [--cases <path>] [--out <path>] [--data <path>] [--full]
 //! ```
+//!
+//! `--full` writes every outcome as the engine serialises it (`serde_json::to_value`: daily series, events, warnings)
+//! instead of the reduced protocol, to `engine_output_rust_full.json` unless `--out` says otherwise. It is the
+//! evidence that a change left existing results identical (docs/m3/contract-4-draft.md section 6, item 2).
 //!
 //! Defaults are relative to the workspace root: `data/verification/engine_cases.json`,
 //! `data/verification/engine_output_rust.json`, `public/data/dataset.json`. The output is written atomically
@@ -34,6 +38,11 @@ fn argument(name: &str, fallback: &str) -> PathBuf {
         Some(at) if at + 1 < args.len() && !args[at + 1].is_empty() => PathBuf::from(&args[at + 1]),
         _ => workspace_root().join(fallback),
     }
+}
+
+fn has_flag(name: &str) -> bool {
+    let flag = format!("--{name}");
+    env::args().any(|a| a == flag)
 }
 
 fn period_record(rows: &[PeriodReturn]) -> Value {
@@ -234,7 +243,15 @@ fn run_case(
 
 fn run() -> Result<(), String> {
     let cases_path = argument("cases", "data/verification/engine_cases.json");
-    let out_path = argument("out", "data/verification/engine_output_rust.json");
+    let full = has_flag("full");
+    let out_path = argument(
+        "out",
+        if full {
+            "data/verification/engine_output_rust_full.json"
+        } else {
+            "data/verification/engine_output_rust.json"
+        },
+    );
     let data_path = argument("data", "public/data/dataset.json");
     if !cases_path.exists() {
         return Err(format!("case matrix not found: {}", cases_path.display()));
@@ -266,7 +283,12 @@ fn run() -> Result<(), String> {
         if outcome.is_ok() {
             ok += 1;
         }
-        results.push((id, to_protocol(&outcome)));
+        let record = if full {
+            serde_json::to_value(&outcome).map_err(|e| format!("case {id}: {e}"))?
+        } else {
+            to_protocol(&outcome)
+        };
+        results.push((id, record));
     }
     let mut document = Map::new();
     let mut by_id = Map::new();
