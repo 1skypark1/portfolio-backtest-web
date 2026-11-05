@@ -225,6 +225,28 @@ fn an_extra_share_may_not_leave_an_asymmetric_range() {
 }
 
 #[test]
+fn an_upper_limit_within_half_a_share_of_the_target_does_not_halt() {
+    // Auditor's input: AAA upper limit 5100 bp, 9 shares at 100, buying power 530. The step-3 share would put AAA at
+    // 51.28 percent of T0 (over its limit), so it is skipped and the plan stays valid.
+    let mut t = target(
+        &[("AAA", 5000), ("BBB", 2500), ("CCC", 2500)],
+        Policy::Full,
+        500,
+    );
+    t.assets[0].upper_bp = Some(5100);
+    let snap = snapshot(
+        &[
+            ("AAA", 9, "100.00"),
+            ("BBB", 10, "26.00"),
+            ("CCC", 10, "26.00"),
+        ],
+        "530",
+    );
+    let ps = plans(run(&t, &snap, Reason::Band, None).expect("no PLAN_INVARIANT"));
+    assert!(ps[0].legs.iter().all(|l| l.symbol != "AAA"));
+}
+
+#[test]
 fn contribution_skips_an_overweight_asset_and_needs_a_buy() {
     let t = target(&[("AAA", 5000), ("BBB", 5000)], Policy::Full, 500);
     let snap = snapshot(&[("AAA", 100, "10.00"), ("BBB", 0, "10.00")], "100");
