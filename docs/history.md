@@ -28,6 +28,10 @@
 - 알려진 한계: 앵커 뒤의 위조 이벤트는 크래시와 구별되지 않는다. 시계가 5초 넘게 앞섰다 돌아오면 그 시각을 지날 때까지 쓰기가 `CLOCK_SKEW`로 막힌다(계약에서 정할 일). 투영 표를 시작마다 다시 만드는 일(L4)과 첫 대사(L8)는 게이트웨이 몫이다.
 - 계약 외: 오류 코드 `LEDGER_LOCKED`, `LEDGER_INVALID_INPUT`은 §8.14에 없다.
 
+## 2026-11-06: M6 S6 후속 2, P7 단계 3의 범위 조건 (Claude Sonnet 5.5 high)
+
+- 한 일: 단계 3이 "1주를 더한 뒤 P10(f)를 어기면 건너뛴다"를 따르게 했다. 매도 지정가가 0이면 매도 다리를 만들지 않고, 소수 7자리 수수료율은 ppm으로 올린다. 벡터 4건을 더해 56건이 됐다: `step3_skips_a_share_that_breaks_the_range`, `zero_sell_limit_makes_no_sell_leg`, `fee_rate_seven_decimals`, `block_market_pre`. 금액은 손으로 계산했고 한 번에 맞았다. 이 변경분은 독립 검토를 따로 받지 않았다.
+
 ## 2026-11-06: M6 S6 후속, 검증기를 §8.5 해석 확정에 맞춤 (Claude Sonnet 5.5 high)
 
 - 한 일: `scripts/verify_plan.py`를 `fractions`(부동소수 없음)로 다시 써서 [결정](decisions.md)을 따르게 했다. 수수료 ppm 올림과 다리별 `estFeeUsd`, `P6 = max(0, …)`, 고정 T0, funded는 단계 1로 판정, 매수 먼저 `legNo`, `shortUsd` 센트 올림, 밴드 정수 판정, `partial` 도착 금액과 검사, 납입 `shortfall`, 목표 밖 보유 제외, `targetHash`·`snapshotHash`·`holdingsHash`·`planHash`. 벡터 52건(`plan_cases.json`, 형식 `pbl-plan-cases/v2`)은 금액을 손으로 계산했고 `why`에 근거가 있다. 입력·출력 형식은 스크립트 머리말에 있다.

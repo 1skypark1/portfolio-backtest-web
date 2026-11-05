@@ -3617,6 +3617,453 @@
       "why": "READING: parts 20s apart (16:59:20 to 16:59:40) still pass."
     },
     {
+      "name": "step3_skips_a_share_that_breaks_the_range",
+      "op": "build",
+      "reason": "band",
+      "variant": "full",
+      "target": {
+        "assets": [
+          {
+            "symbol": "AAA",
+            "weightBp": 5000,
+            "upperBp": 5100
+          },
+          {
+            "symbol": "BBB",
+            "weightBp": 2500
+          },
+          {
+            "symbol": "CCC",
+            "weightBp": 2500
+          }
+        ],
+        "rule": {
+          "kind": "band",
+          "bandBp": 500,
+          "policy": "full"
+        },
+        "cooldownHours": 72
+      },
+      "snapshot": {
+        "takenAt": "2026-03-10T16:59:40.000Z",
+        "tradingDate": "2026-03-10",
+        "session": {
+          "state": "OPEN",
+          "closeAt": "2026-03-10T20:00:00.000Z",
+          "cutoffAt": "2026-03-10T19:00:00.000Z"
+        },
+        "holdings": [
+          {
+            "symbol": "AAA",
+            "qty": 9,
+            "sellableQty": 9
+          },
+          {
+            "symbol": "BBB",
+            "qty": 10,
+            "sellableQty": 10
+          },
+          {
+            "symbol": "CCC",
+            "qty": 10,
+            "sellableQty": 10
+          }
+        ],
+        "cash": {
+          "usdBuyingPower": "530.00",
+          "krwBuyingPower": "0"
+        },
+        "openOrders": [],
+        "quotes": [
+          {
+            "symbol": "AAA",
+            "priceUsd": "100",
+            "quoteAt": "2026-03-10T16:59:30.000Z"
+          },
+          {
+            "symbol": "BBB",
+            "priceUsd": "26",
+            "quoteAt": "2026-03-10T16:59:30.000Z"
+          },
+          {
+            "symbol": "CCC",
+            "priceUsd": "26",
+            "quoteAt": "2026-03-10T16:59:30.000Z"
+          }
+        ],
+        "prevClose": [
+          {
+            "symbol": "AAA",
+            "closeUsd": "100"
+          },
+          {
+            "symbol": "BBB",
+            "closeUsd": "26"
+          },
+          {
+            "symbol": "CCC",
+            "closeUsd": "26"
+          }
+        ],
+        "fxUsdKrw": "1300.50",
+        "commissionRate": "0",
+        "parts": {
+          "holdings": "2026-03-10T16:59:36.000Z",
+          "cash": "2026-03-10T16:59:38.000Z",
+          "quotes": "2026-03-10T16:59:40.000Z"
+        }
+      },
+      "openOrdersBefore": [],
+      "config": {
+        "now": "2026-03-10T17:00:00.000Z",
+        "ruleVersion": "1",
+        "slipBp": 100,
+        "feeReserveUsd": "0.00",
+        "maxQuoteAgeSec": 60,
+        "maxSpreadSec": 20,
+        "maxReconcileAgeSec": 600,
+        "leadMin": 60
+      },
+      "state": {
+        "reconcileOk": true,
+        "reconcileAt": "2026-03-10T16:55:00.000Z",
+        "halted": false
+      },
+      "expected": {
+        "blocked": [],
+        "triggered": true,
+        "reason": "band",
+        "variant": "full",
+        "funded": true,
+        "shortUsd": "0",
+        "legs": [
+          {
+            "legNo": 1,
+            "symbol": "BBB",
+            "side": "BUY",
+            "qty": 9,
+            "orderType": "LIMIT",
+            "timeInForce": "CLS",
+            "limitPriceUsd": "26.26",
+            "refPriceUsd": "26",
+            "refPriceAt": "2026-03-10T16:59:30.000Z",
+            "estNotionalUsd": "236.34",
+            "estFeeUsd": "0"
+          },
+          {
+            "legNo": 2,
+            "symbol": "CCC",
+            "side": "BUY",
+            "qty": 9,
+            "orderType": "LIMIT",
+            "timeInForce": "CLS",
+            "limitPriceUsd": "26.26",
+            "refPriceUsd": "26",
+            "refPriceAt": "2026-03-10T16:59:30.000Z",
+            "estNotionalUsd": "236.34",
+            "estFeeUsd": "0"
+          }
+        ],
+        "cutoffAt": "2026-03-10T19:00:00.000Z",
+        "targetHash": "8daf5bd091a986744e25778b43598e9086101bb1e1e40f023e5599df75bff168",
+        "snapshotHash": "e21b251decb42a96d06bc8503157fd4033119e90e5fe4dc0c23077c133a92acd",
+        "holdingsHash": "90c2a80310d2ac29c4326941de7494406875d4be15c338a15222c39d4df47ddb",
+        "planHash": "8a11b8a95139f929f9b383f1db8fc481725b50f889142b9c579d04b21e8f5d31",
+        "invariantViolations": [],
+        "capExceeded": false
+      },
+      "why": "Band: prevClose value 1420, AAA 900: 10000*900 = 9.0e6 > 5100*1420 = 7.242e6 (upper): breach. P6 = 530, T0 = 1950, targets AAA 975, BBB 487.5, CCC 487.5; diffs +75, +227.5, +227.5. Limits AAA 101, BBB/CCC ceilTick(26.26) = 26.26. Step 1: AAA floor(75/101) = 0, BBB/CCC floor(227.5/26.26) = 8 (210.08 each), need 420.16 <= 530, funded. Step 2 by shortfall (refPrice): AAA 75, BBB/CCC 227.5 - 208 = 19.5. AAA +1 fits the money (521.16 <= 530) and reduces the deviation (75 > 50), but AAA would be 1000/1950 = 5128 bp > 5100 while it is in range before (900/1950 = 4615 bp; lower side: 5000*1950 - 9.0e6 = 0.75e6 <= 500*1950): P10(f), skip. BBB +1 -> 446.42, CCC +1 -> 472.68. Then BBB/CCC have no shortfall left (-6.5) and AAA no longer fits (573.68). Without the guard AAA 1 would come first. (e): after BBB/CCC 494 each: .0385 + .0033 + .0033 < .2718."
+    },
+    {
+      "name": "zero_sell_limit_makes_no_sell_leg",
+      "op": "build",
+      "reason": "band",
+      "variant": "full",
+      "target": {
+        "assets": [
+          {
+            "symbol": "AAA",
+            "weightBp": 5000
+          },
+          {
+            "symbol": "DDD",
+            "weightBp": 5000
+          }
+        ],
+        "rule": {
+          "kind": "band",
+          "bandBp": 500,
+          "policy": "full"
+        },
+        "cooldownHours": 72
+      },
+      "snapshot": {
+        "takenAt": "2026-03-10T16:59:40.000Z",
+        "tradingDate": "2026-03-10",
+        "session": {
+          "state": "OPEN",
+          "closeAt": "2026-03-10T20:00:00.000Z",
+          "cutoffAt": "2026-03-10T19:00:00.000Z"
+        },
+        "holdings": [
+          {
+            "symbol": "AAA",
+            "qty": 50,
+            "sellableQty": 50
+          },
+          {
+            "symbol": "DDD",
+            "qty": 700000,
+            "sellableQty": 700000
+          }
+        ],
+        "cash": {
+          "usdBuyingPower": "0",
+          "krwBuyingPower": "0"
+        },
+        "openOrders": [],
+        "quotes": [
+          {
+            "symbol": "AAA",
+            "priceUsd": "100",
+            "quoteAt": "2026-03-10T16:59:30.000Z"
+          },
+          {
+            "symbol": "DDD",
+            "priceUsd": "0.01",
+            "quoteAt": "2026-03-10T16:59:30.000Z"
+          }
+        ],
+        "prevClose": [
+          {
+            "symbol": "AAA",
+            "closeUsd": "100"
+          },
+          {
+            "symbol": "DDD",
+            "closeUsd": "0.01"
+          }
+        ],
+        "fxUsdKrw": "1300.50",
+        "commissionRate": "0",
+        "parts": {
+          "holdings": "2026-03-10T16:59:36.000Z",
+          "cash": "2026-03-10T16:59:38.000Z",
+          "quotes": "2026-03-10T16:59:40.000Z"
+        }
+      },
+      "openOrdersBefore": [],
+      "config": {
+        "now": "2026-03-10T17:00:00.000Z",
+        "ruleVersion": "1",
+        "slipBp": 100,
+        "feeReserveUsd": "0.00",
+        "maxQuoteAgeSec": 60,
+        "maxSpreadSec": 20,
+        "maxReconcileAgeSec": 600,
+        "leadMin": 60
+      },
+      "state": {
+        "reconcileOk": true,
+        "reconcileAt": "2026-03-10T16:55:00.000Z",
+        "halted": false
+      },
+      "expected": {
+        "blocked": [],
+        "triggered": true,
+        "reason": "band",
+        "variant": "full",
+        "funded": false,
+        "shortUsd": "909",
+        "legs": [
+          {
+            "legNo": 1,
+            "symbol": "AAA",
+            "side": "BUY",
+            "qty": 9,
+            "orderType": "LIMIT",
+            "timeInForce": "CLS",
+            "limitPriceUsd": "101",
+            "refPriceUsd": "100",
+            "refPriceAt": "2026-03-10T16:59:30.000Z",
+            "estNotionalUsd": "909",
+            "estFeeUsd": "0"
+          }
+        ],
+        "cutoffAt": "2026-03-10T19:00:00.000Z",
+        "targetHash": "ca17466daf7d9686b8b649b3055a79b2208d7bbbfd9208bbfa54edc567dd2432",
+        "snapshotHash": "a734006e48cd592e137f96c592f02d8c5139718fdfbebb3180e41dbb04d4321d",
+        "holdingsHash": "733655314246749e82963a66524340c68eb4f4562e77d95c06e330087150a810",
+        "planHash": "25993a90bc39fcdac5cfee567f970220b783b73d4fa22592b9ec0d759ee70419",
+        "invariantViolations": [],
+        "capExceeded": false
+      },
+      "why": "Values AAA 5000, DDD 7000, T0 = 12000 (P6 0), targets 6000 / 6000. Band (no bounds, bandBp 500): AAA 6000*12000 - 5.0e7 = 2.2e7 > 6.0e6: breach. DDD diff -1000 would sell floor(1000/0.01) = 100000 shares, but the sell limit floorTick(0.01*0.99 = 0.0099) = 0 so no sell leg. AAA diff +1000: floor(1000/101) = 9 (909) > P6 0: unfunded, short 909."
+    },
+    {
+      "name": "fee_rate_seven_decimals",
+      "op": "build",
+      "reason": "band",
+      "variant": "full",
+      "target": {
+        "assets": [
+          {
+            "symbol": "AAA",
+            "weightBp": 5000,
+            "lowerBp": 4000,
+            "upperBp": 6000
+          },
+          {
+            "symbol": "BBB",
+            "weightBp": 3000,
+            "lowerBp": 2000,
+            "upperBp": 4000
+          },
+          {
+            "symbol": "CCC",
+            "weightBp": 2000,
+            "lowerBp": 1000,
+            "upperBp": 3000
+          }
+        ],
+        "rule": {
+          "kind": "band",
+          "bandBp": 500,
+          "policy": "full"
+        },
+        "cooldownHours": 72
+      },
+      "snapshot": {
+        "takenAt": "2026-03-10T16:59:40.000Z",
+        "tradingDate": "2026-03-10",
+        "session": {
+          "state": "OPEN",
+          "closeAt": "2026-03-10T20:00:00.000Z",
+          "cutoffAt": "2026-03-10T19:00:00.000Z"
+        },
+        "holdings": [
+          {
+            "symbol": "AAA",
+            "qty": 60,
+            "sellableQty": 60
+          },
+          {
+            "symbol": "BBB",
+            "qty": 30,
+            "sellableQty": 30
+          },
+          {
+            "symbol": "CCC",
+            "qty": 10,
+            "sellableQty": 10
+          }
+        ],
+        "cash": {
+          "usdBuyingPower": "500.00",
+          "krwBuyingPower": "0"
+        },
+        "openOrders": [],
+        "quotes": [
+          {
+            "symbol": "AAA",
+            "priceUsd": "100.00",
+            "quoteAt": "2026-03-10T16:59:30.000Z"
+          },
+          {
+            "symbol": "BBB",
+            "priceUsd": "50.00",
+            "quoteAt": "2026-03-10T16:59:30.000Z"
+          },
+          {
+            "symbol": "CCC",
+            "priceUsd": "200.00",
+            "quoteAt": "2026-03-10T16:59:30.000Z"
+          }
+        ],
+        "prevClose": [
+          {
+            "symbol": "AAA",
+            "closeUsd": "100.00"
+          },
+          {
+            "symbol": "BBB",
+            "closeUsd": "50.00"
+          },
+          {
+            "symbol": "CCC",
+            "closeUsd": "200.00"
+          }
+        ],
+        "fxUsdKrw": "1300.50",
+        "commissionRate": "0.0001001",
+        "parts": {
+          "holdings": "2026-03-10T16:59:36.000Z",
+          "cash": "2026-03-10T16:59:38.000Z",
+          "quotes": "2026-03-10T16:59:40.000Z"
+        }
+      },
+      "openOrdersBefore": [],
+      "config": {
+        "now": "2026-03-10T17:00:00.000Z",
+        "ruleVersion": "1",
+        "slipBp": 100,
+        "feeReserveUsd": "0.00",
+        "maxQuoteAgeSec": 60,
+        "maxSpreadSec": 20,
+        "maxReconcileAgeSec": 600,
+        "leadMin": 60
+      },
+      "state": {
+        "reconcileOk": true,
+        "reconcileAt": "2026-03-10T16:55:00.000Z",
+        "halted": false
+      },
+      "expected": {
+        "blocked": [],
+        "triggered": true,
+        "reason": "band",
+        "variant": "full",
+        "funded": false,
+        "shortUsd": "964.65",
+        "legs": [
+          {
+            "legNo": 1,
+            "symbol": "BBB",
+            "side": "BUY",
+            "qty": 29,
+            "orderType": "LIMIT",
+            "timeInForce": "CLS",
+            "limitPriceUsd": "50.5",
+            "refPriceUsd": "50",
+            "refPriceAt": "2026-03-10T16:59:30.000Z",
+            "estNotionalUsd": "1464.5",
+            "estFeeUsd": "0.147915"
+          },
+          {
+            "legNo": 2,
+            "symbol": "AAA",
+            "side": "SELL",
+            "qty": 10,
+            "orderType": "LIMIT",
+            "timeInForce": "CLS",
+            "limitPriceUsd": "99",
+            "refPriceUsd": "100",
+            "refPriceAt": "2026-03-10T16:59:30.000Z",
+            "estNotionalUsd": "990",
+            "estFeeUsd": "0.09999"
+          }
+        ],
+        "cutoffAt": "2026-03-10T19:00:00.000Z",
+        "targetHash": "ffa6a286ceaa8defa905c3bd4ebca952d4679ad12baec9520b06c9af02da9981",
+        "snapshotHash": "28ae4c8cbd572e867c1afd07881b4dbf4d9d0778e27d169a7d4dadc229a06f9c",
+        "holdingsHash": "f309ce894cfdbb0c20a581e208330431601b07eaef4d46e80b390531a7d2e3fa",
+        "planHash": "5d3ed2f10f6b8cfe131d9cb96bad91d22a48521de50c9d9098521574cd9ed2ad",
+        "invariantViolations": [],
+        "capExceeded": false
+      },
+      "why": "ppm = ceil(0.0001001 * 10^6) = 101. BBB fee 1464.5 * 101 = 147914.5 µ, rounded up to 147915 µ = 0.147915. AAA fee 990 * 101 = 99990 µ = 0.09999. Need 1464.647915 - 500 = 964.647915 -> 964.65."
+    },
+    {
       "name": "block_market_closed",
       "op": "build",
       "reason": "band",
@@ -3740,6 +4187,131 @@
         ]
       },
       "why": "Session state is not OPEN."
+    },
+    {
+      "name": "block_market_pre",
+      "op": "build",
+      "reason": "band",
+      "variant": "full",
+      "target": {
+        "assets": [
+          {
+            "symbol": "AAA",
+            "weightBp": 5000,
+            "lowerBp": 4000,
+            "upperBp": 6000
+          },
+          {
+            "symbol": "BBB",
+            "weightBp": 3000,
+            "lowerBp": 2000,
+            "upperBp": 4000
+          },
+          {
+            "symbol": "CCC",
+            "weightBp": 2000,
+            "lowerBp": 1000,
+            "upperBp": 3000
+          }
+        ],
+        "rule": {
+          "kind": "band",
+          "bandBp": 500,
+          "policy": "full"
+        },
+        "cooldownHours": 72
+      },
+      "snapshot": {
+        "takenAt": "2026-03-10T16:59:40.000Z",
+        "tradingDate": "2026-03-10",
+        "session": {
+          "state": "PRE",
+          "closeAt": "2026-03-10T20:00:00.000Z",
+          "cutoffAt": "2026-03-10T19:00:00.000Z"
+        },
+        "holdings": [
+          {
+            "symbol": "AAA",
+            "qty": 60,
+            "sellableQty": 60
+          },
+          {
+            "symbol": "BBB",
+            "qty": 30,
+            "sellableQty": 30
+          },
+          {
+            "symbol": "CCC",
+            "qty": 10,
+            "sellableQty": 10
+          }
+        ],
+        "cash": {
+          "usdBuyingPower": "500.00",
+          "krwBuyingPower": "0"
+        },
+        "openOrders": [],
+        "quotes": [
+          {
+            "symbol": "AAA",
+            "priceUsd": "100.00",
+            "quoteAt": "2026-03-10T16:59:30.000Z"
+          },
+          {
+            "symbol": "BBB",
+            "priceUsd": "50.00",
+            "quoteAt": "2026-03-10T16:59:30.000Z"
+          },
+          {
+            "symbol": "CCC",
+            "priceUsd": "200.00",
+            "quoteAt": "2026-03-10T16:59:30.000Z"
+          }
+        ],
+        "prevClose": [
+          {
+            "symbol": "AAA",
+            "closeUsd": "100.00"
+          },
+          {
+            "symbol": "BBB",
+            "closeUsd": "50.00"
+          },
+          {
+            "symbol": "CCC",
+            "closeUsd": "200.00"
+          }
+        ],
+        "fxUsdKrw": "1300.50",
+        "commissionRate": "0.0001",
+        "parts": {
+          "holdings": "2026-03-10T16:59:36.000Z",
+          "cash": "2026-03-10T16:59:38.000Z",
+          "quotes": "2026-03-10T16:59:40.000Z"
+        }
+      },
+      "openOrdersBefore": [],
+      "config": {
+        "now": "2026-03-10T17:00:00.000Z",
+        "ruleVersion": "1",
+        "slipBp": 100,
+        "feeReserveUsd": "0.00",
+        "maxQuoteAgeSec": 60,
+        "maxSpreadSec": 20,
+        "maxReconcileAgeSec": 600,
+        "leadMin": 60
+      },
+      "state": {
+        "reconcileOk": true,
+        "reconcileAt": "2026-03-10T16:55:00.000Z",
+        "halted": false
+      },
+      "expected": {
+        "blocked": [
+          "MARKET_CLOSED"
+        ]
+      },
+      "why": "Session state PRE (also POST) is not OPEN."
     },
     {
       "name": "block_past_cutoff",
