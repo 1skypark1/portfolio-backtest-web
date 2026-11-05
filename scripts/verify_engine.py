@@ -15,6 +15,11 @@ that text. It deliberately imports nothing from `pipeline`.
                                                     (data/verification/engine_output_ts.json) is a frozen record of 2026-11-05 and is no longer a default.
 
 Readings of the contract where the text leaves a choice are marked "READING:" below.
+
+M3 (CONTRACT section 4, "M3 타입" and 해석 확정 12-17) adds per-asset bounds, the shortfall contribution and the Korean
+tax model. Those parts are written from the contract text alone and deliberately use different algorithms from the
+engine's closed forms: bisection for the shortfall level and for the post-trade value under `korea` (no fixed point),
+a separate first-in-first-out lot queue for the reference column.
 """
 from __future__ import annotations
 
@@ -62,6 +67,8 @@ DATA_LEVELS = ("ACTUAL_ETF", "OFFICIAL_INDEX", "BACKTESTED_INDEX", "PROXY_ASSET"
 EXACT_FIELDS = ("status", "start", "end", "mddTroughDate", "mddPeakDate", "mddRecoveryDate", "tradeCount", "longestLosingMonths", "correlationMonths")
 VALUE_FIELDS = ("finalValue", "twrEnd", "cagr", "volatility", "mdd", "sharpe", "sortino", "calmar", "totalCost", "totalTax", "mwr", "invested", "contributionCash")
 MAP_FIELDS = ("annualReturns", "monthlyReturns", "contributionUsd", "correlation", "reliabilityByLevel")
+# The extended record of a case that uses an M3 option (see `uses_m3`).
+EXTENDED_KEYS = ("rebalances", "taxEstimate", "warningCodes")
 
 
 # ---------------------------------------------------------------- calendar
@@ -129,7 +136,80 @@ def options_error(options: dict) -> str | None:
         return f"unknown data mode {options.get('dataMode')!r}"
     if options.get("fxMode") not in ("none", "fxApplied"):
         return f"unknown fx mode {options.get('fxMode')!r}"
+    return m3_options_error(options)
+
+
+# The option names that switch M3 behaviour on. A case that names any of them (or gives the portfolio `bounds`) is
+# compared with the extended record, one that names none keeps the old protocol.
+M3_OPTION_KEYS = ("contributionPolicy", "taxMode", "taxDeductionKrw", "dividendWithholdingPct")
+DEFAULT_DEDUCTION_KRW = 2_500_000
+DEFAULT_WITHHOLDING_PCT = 15
+
+
+def m3_options_error(options: dict) -> str | None:
+    """Shape of the M3 options, checked whatever `taxMode` is (CONTRACT section 4, 'M3 타입').
+
+    READING: a key that is present with the JSON value null is a fault, never 'absent'. JSON.stringify writes NaN as null,
+    so reading it as absent would turn a NaN deduction into the default 2,500,000. `key in options` is the test, not `.get`.
+    """
+    for key, allowed in (("contributionPolicy", ("target", "shortfall")), ("taxMode", ("simple", "korea"))):
+        if key in options and (not isinstance(options[key], str) or options[key] not in allowed):
+            return f"{key} must be one of {allowed}, got {options[key]!r}"
+    if "taxDeductionKrw" in options:
+        value = options["taxDeductionKrw"]
+        if not is_number(value) or value < 0:
+            return f"taxDeductionKrw must be a non-negative number, got {value!r}"
+    if "dividendWithholdingPct" in options:
+        value = options["dividendWithholdingPct"]
+        if not is_number(value) or not 0 <= value < 100:
+            return f"dividendWithholdingPct must be in [0, 100), got {value!r}"
     return None
+
+
+def uses_m3(portfolio: dict, options: dict) -> bool:
+    return "bounds" in portfolio or any(key in options for key in M3_OPTION_KEYS)
+
+
+def bounds_error(portfolio: dict, weight_map: dict[str, float]) -> str | None:
+    """`invalid_bounds` (CONTRACT 해석 확정 12.3). Checked after the weights, assets and rule are valid, whatever the rule.
+
+    READING: `bounds` present but not an object (null included) is `invalid_bounds`, like an entry that is not an object.
+    A key must be a held asset (weight above 0). minPct and maxPct, when present, are finite numbers (null and strings are not
+    'absent') with 0 <= min <= target% <= max <= 100, compared with a tolerance of 1e-9. Other keys inside an entry are ignored.
+    """
+    if "bounds" not in portfolio:
+        return None
+    bounds = portfolio["bounds"]
+    if not isinstance(bounds, dict):
+        return f"bounds is not an object: {bounds!r}"
+    total = sum(weight_map.values())
+    tolerance = 1e-9
+    for asset, entry in bounds.items():
+        if asset not in weight_map:
+            return f"bounds names {asset!r}, which is not a held asset"
+        if not isinstance(entry, dict):
+            return f"bounds.{asset} is not an object: {entry!r}"
+        target = weight_map[asset] / total * 100
+        for side in ("minPct", "maxPct"):
+            if side in entry and not is_number(entry[side]):
+                return f"bounds.{asset}.{side} is not a finite number: {entry[side]!r}"
+        low, high = entry.get("minPct"), entry.get("maxPct")
+        if low is not None and (low < -tolerance or low > target + tolerance):
+            return f"bounds.{asset}.minPct {low} is outside 0..target {target}"
+        if high is not None and (high < target - tolerance or high > 100 + tolerance):
+            return f"bounds.{asset}.maxPct {high} is outside target {target}..100"
+    return None
+
+
+def bound_limits(portfolio: dict, assets: list[str]) -> list[tuple[float | None, float | None]]:
+    """(min share, max share) per asset, None for a side with no explicit bound. Call after `bounds_error` passed."""
+    bounds = portfolio.get("bounds") or {}
+    limits = []
+    for asset in assets:
+        entry = bounds.get(asset) or {}
+        low, high = entry.get("minPct"), entry.get("maxPct")
+        limits.append((None if low is None else low / 100, None if high is None else high / 100))
+    return limits
 
 
 def rule_error(rule: Any) -> str | None:
@@ -327,10 +407,140 @@ def solve_rebalance(
     return post, cost, tax
 
 
-def breached_assets(weights: list[float], holdings: list[float], cash: float, band_pct: float) -> list[int]:
+def korea_tax(realized: float, rate: float, deduction: float) -> float:
+    """f(X) = rate × max(0, X − deduction): the year's tax on a cumulative realised gain X (KRW, signed)."""
+    return rate * max(0.0, realized - deduction)
+
+
+def realized_gain_krw(holdings: list[float], basis_krw: list[float], post: list[float], kappa: float) -> float:
+    """Gain of the sales in one rebalance, KRW, signed, losses netted. Selling S of h realises S·κ − (S/h)·B (CONTRACT 14.3)."""
+    gain = 0.0
+    for before, after, cost_basis in zip(holdings, post, basis_krw):
+        if after < before and before > 0:
+            gain += (before - after) * (kappa - cost_basis / before)
+    return gain
+
+
+def solve_rebalance_korea(
+    weights: list[float], holdings: list[float], basis_krw: list[float], cash: float, breached: list[int] | None,
+    cost_rate: float, kappa: float, realized_before: float, rate: float, deduction: float,
+) -> tuple[list[float], float, float, float]:
+    """Post-trade holdings, cost (engine units), realised gain and tax (both KRW, tax signed) of one `korea` rebalance.
+
+    Solves V' = V − c·Σ|post_i(V') − h_i| − tax(V') with tax(V') = [f(X + Δ(V')) − f(X)]/κ (CONTRACT 15.4) by bisection on
+    [0, V + f(X)/κ]. READING: the residual V − cost − tax − V' is non-increasing in V' (the contract proves it strictly
+    decreasing for c + taxRate < 1), is non-negative at 0 and negative at the top of the interval (a refund can never exceed
+    the tax paid so far this year, f(X)), so the interval always brackets the root. No fixed-point iteration is used:
+    with a large loss on a sold asset the map V' → V − cost − tax(V') has slope above 1 and iteration diverges.
+    """
+    value = sum(holdings) + cash
+    paid_so_far = korea_tax(realized_before, rate, deduction)
+
+    def evaluate(value_after: float) -> tuple[list[float], float, float, float]:
+        post = target_holdings(weights, holdings, breached, value_after)
+        cost = cost_rate * sum(abs(after - before) for after, before in zip(post, holdings))
+        gain = realized_gain_krw(holdings, basis_krw, post, kappa)
+        return post, cost, gain, korea_tax(realized_before + gain, rate, deduction) - paid_so_far
+
+    low, high = 0.0, value + paid_so_far / kappa
+    for _ in range(500):
+        middle = (low + high) / 2
+        if not low < middle < high:
+            break
+        _, cost, _, tax_krw = evaluate(middle)
+        if value - cost - tax_krw / kappa - middle > 0:
+            low = middle
+        else:
+            high = middle
+    return evaluate((low + high) / 2)
+
+
+def shortfall_purchases(holdings: list[float], weights: list[float], net: float) -> list[float]:
+    """Purchases buy_a = max(0, μ·t_a − h_a) with Σ buy_a = net (CONTRACT 해석 확정 13), μ found by bisection.
+
+    The sum is continuous and non-decreasing in μ, 0 at μ = 0 and at least `net` at μ = H + net (there Σ(μ t − h) = net and
+    every dropped term was negative), so the root is bracketed. Cash is not in H: the caller passes the asset holdings only.
+    """
+    if net <= 0:
+        return [0.0] * len(weights)
+    low, high = 0.0, sum(holdings) + net
+    for _ in range(500):
+        middle = (low + high) / 2
+        if not low < middle < high:
+            break
+        if sum(max(0.0, middle * t - h) for t, h in zip(weights, holdings)) < net:
+            low = middle
+        else:
+            high = middle
+    level = (low + high) / 2
+    return [max(0.0, level * t - h) for t, h in zip(weights, holdings)]
+
+
+def fifo_sell(lots: list[list[float]], amount: float) -> float:
+    """Consume `amount` of value oldest-first from [value, cost] lots; return the cost (KRW) of what was consumed.
+
+    READING (CONTRACT 16.4, 16.5): a lot worth 0 (the asset fell 100% while it was held) is consumed first, whole, realising its
+    entire cost as a loss and using none of `amount`. These lots always sit at the front: a −100% day zeroes every lot then held.
+    """
+    remaining = amount
+    consumed = 0.0
+    while lots:
+        value, cost = lots[0]
+        if value <= 0:
+            consumed += cost
+            lots.pop(0)
+        elif remaining <= 0:
+            break
+        elif remaining >= value:
+            consumed += cost
+            remaining -= value
+            lots.pop(0)
+        else:
+            share = remaining / value
+            consumed += cost * share
+            lots[0] = [value - remaining, cost * (1 - share)]
+            remaining = 0.0
+    return consumed
+
+
+def fifo_cut_basis(lots: list[list[float]], amount: float) -> bool:
+    """A negative distribution removes `amount` KRW of cost from the lots in proportion to their cost, stopping at 0
+    (CONTRACT 16.3). Returns True when the lots hold less than `amount`, which clips the basis."""
+    total = sum(cost for _, cost in lots)
+    if amount > total:
+        for lot in lots:
+            lot[1] = 0.0
+        return amount > 0
+    if total > 0:
+        keep = 1 - amount / total
+        for lot in lots:
+            lot[1] *= keep
+    return False
+
+
+def breached_assets(
+    weights: list[float], holdings: list[float], cash: float, band_pct: float,
+    limits: list[tuple[float | None, float | None]] | None = None,
+) -> list[int]:
     # READING: the denominator of w includes distribution cash, because cash is part of the total.
     total = sum(holdings) + cash
-    return [i for i in range(len(weights)) if abs(holdings[i] / total - weights[i]) > band_pct / 100]
+    if limits is None:
+        return [i for i in range(len(weights)) if abs(holdings[i] / total - weights[i]) > band_pct / 100]
+    breached = []
+    for i in range(len(weights)):
+        share = holdings[i] / total
+        low, high = limits[i]
+        if low is None and high is None:
+            # No explicit bound on either side: the band formula as it always was, to the last bit.
+            out = abs(share - weights[i]) > band_pct / 100
+        else:
+            # Each side on its own (CONTRACT section 4, band): an explicit bound replaces the band on that side only. Touching is not breaching.
+            above = share > high if high is not None else share - weights[i] > band_pct / 100
+            below = share < low if low is not None else weights[i] - share > band_pct / 100
+            out = above or below
+        if out:
+            breached.append(i)
+    return breached
 
 
 def calendar_due(rule: dict, dates: list[str], i: int, anchor_month: int) -> bool:
@@ -503,7 +713,7 @@ def reliability_by_level(dataset: dict, assets: list[str], weights: list[float],
 # checks; `reason` is free text for the reader.
 FAILURE_CODES = (
     "invalid_dataset", "invalid_options", "invalid_weights", "unknown_asset", "invalid_rule", "empty_range",
-    "no_actual_data", "null_gap", "cpi_unavailable", "total_loss", "non_finite_result",
+    "no_actual_data", "null_gap", "cpi_unavailable", "total_loss", "non_finite_result", "invalid_bounds",
 )
 
 
@@ -532,6 +742,106 @@ class LedgerMismatch(Exception):
 def failure(reason: str, code: str) -> dict[str, Any]:
     assert code in FAILURE_CODES, code
     return {"status": "failure", "code": code, "reason": reason}
+
+
+# ---------------------------------------------------------------- M3 outputs
+
+
+def numbers_in(value: Any) -> list[float]:
+    """Every number inside a nested result, for the finiteness check."""
+    if isinstance(value, bool) or value is None:
+        return []
+    if isinstance(value, (int, float)):
+        return [value]
+    if isinstance(value, dict):
+        return [number for item in value.values() for number in numbers_in(item)]
+    if isinstance(value, list):
+        return [number for item in value for number in numbers_in(item)]
+    return []
+
+
+def build_tax_estimate(
+    years: range, realized: dict[int, float], fifo_realized: dict[int, float], dividends: dict[int, float],
+    rate: float, deduction: float, withholding_pct: float,
+    moving_average_unrealized: list[float], fifo_unrealized: list[float], clipped: bool,
+) -> dict[str, Any]:
+    """CONTRACT `TaxEstimate`. One row per calendar year from the start year to the end year, quiet years included.
+
+    READING: a year's `taxKrw` is rate × taxable, which the contract states and which equals the sum of the year's event taxes
+    (the increments f(X+Δ) − f(X) telescope to f(X_end)). The reference columns apply the same deduction and rate to the
+    first-in-first-out gain.
+    """
+    rows = []
+    for year in years:
+        gain, fifo_gain = realized[year], fifo_realized[year]
+        taxable = max(0.0, gain - deduction)
+        rows.append({
+            "year": year,
+            "realizedGainKrw": gain,
+            "taxableKrw": taxable,
+            "taxKrw": rate * taxable,
+            "fifoRealizedGainKrw": fifo_gain,
+            "fifoTaxKrw": korea_tax(fifo_gain, rate, deduction),
+            "dividendKrw": dividends[year],
+            "withholdingKrw": dividends[year] * withholding_pct / 100,
+        })
+    return {
+        "estimate": True,
+        "ratePct": rate * 100,
+        "deductionKrw": deduction,
+        "withholdingPct": withholding_pct,
+        "byYear": rows,
+        "total": {
+            "taxKrw": sum(row["taxKrw"] for row in rows),
+            "fifoTaxKrw": sum(row["fifoTaxKrw"] for row in rows),
+            "withholdingKrw": sum(row["withholdingKrw"] for row in rows),
+        },
+        "unrealizedGainKrw": {"movingAverage": sum(moving_average_unrealized), "fifo": sum(fifo_unrealized)},
+        "basisClipped": clipped,
+    }
+
+
+def window_warning_codes(dataset: dict, assets: list[str], options: dict, first: int, last: int) -> set[str]:
+    """Warnings about how the request was fitted to the data (CONTRACT section 4, calculation rules).
+
+    READING: the contract names the codes but not their exact triggers. `start_before_data` / `end_after_data` when the date
+    the window uses lies outside the data, `start_adjusted` / `end_adjusted` when it lies inside the data but is not a
+    session (the start moves to the next session, the end to the previous one), `actual_only_start` when actual-only data
+    moved the start later than requested. The start the window uses is the requested one, or the latest `actualFrom` of the
+    portfolio's assets in actual-only mode, so a start that actual-only mode moved onto a session is not 'adjusted'.
+    """
+    dates = dataset["dates"]
+    codes: set[str] = set()
+    start = options["start"]
+    if options["dataMode"] == "actualOnly":
+        used = max([start] + [dataset["assets"][asset]["actualFrom"] for asset in assets])
+        if used > start:
+            codes.add("actual_only_start")
+        start = used
+    end = options["end"]
+    if start < dates[0]:
+        codes.add("start_before_data")
+    elif start not in dates:
+        codes.add("start_adjusted")
+    if end > dates[-1]:
+        codes.add("end_after_data")
+    elif end not in dates:
+        codes.add("end_adjusted")
+    return codes
+
+
+def cpi_warning_codes(cpi: dict, dates: list[str], first: int, last: int) -> set[str]:
+    """`real` only. A session after the latest CPI month carries its value (`cpi_after_latest`); a session whose own month has
+    no value, with an earlier and a later month present, carries the previous month's (`cpi_missing_month`). Nothing is interpolated."""
+    codes: set[str] = set()
+    months = cpi["months"]
+    for i in range(first, last + 1):
+        month = dates[i][:7]
+        if month > months[-1]:
+            codes.add("cpi_after_latest")
+        elif month not in months and month > months[0]:
+            codes.add("cpi_missing_month")
+    return codes
 
 
 # ---------------------------------------------------------------- backtest
@@ -565,8 +875,15 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
     error = rule_error(rule)
     if error:
         return failure(error, "invalid_rule")
+    error = bounds_error(portfolio, weight_map)
+    if error:
+        return failure(error, "invalid_bounds")
     assets = list(weight_map)
     weights = [weight_map[asset] / 100 for asset in assets]
+    limits = bound_limits(portfolio, assets)
+    # CONTRACT 12.2: only band and composite judge a breach; for any other rule explicit bounds change nothing and are reported.
+    bounds_given = any(low is not None or high is not None for low, high in limits)
+    judging = rule["kind"] in ("band", "composite")
 
     missing_actual = actual_history_error(dataset, assets, options)
     if missing_actual:
@@ -587,7 +904,11 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
     for i in range(first + 1, last + 1):
         if risk_free[i] is None or any(series[i] is None for series in asset_returns):
             return failure(f"null return on {dates[i]}", "null_gap")
-    if use_fx and any(fx[i] is None for i in range(first, last + 1)):
+    policy = options.get("contributionPolicy", "target")
+    korea = options.get("taxMode", "simple") == "korea"
+    # CONTRACT 14.4: the Korean model prices every cost basis and sale in won, so `korea` needs the rate on every session
+    # of the window whatever the fx mode is.
+    if (use_fx or korea) and any(fx[i] is None for i in range(first, last + 1)):
         return failure("null exchange rate in window", "null_gap")
 
     anchor_month = month_number(dates[first])
@@ -641,6 +962,27 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
     flows: list[tuple[int, float]] = [(first, initial)] if initial > 0 else []
     pending: list[int] | None = None  # breached assets judged at the previous close, awaiting execution
     pending_set = False
+    pending_date: str | None = None
+
+    # ---- `korea` state (CONTRACT 해석 확정 14-17). Everything here stays empty and untouched on the `simple` path.
+    # kappa(i): won per engine unit on session i. Engine units are USD under fxMode 'none' (rate of the day) and USD at the
+    # start-date rate under 'fxApplied' (that constant).
+    def kappa(i: int) -> float:
+        return fx[first] if use_fx else fx[i]
+
+    deduction = float(options.get("taxDeductionKrw", DEFAULT_DEDUCTION_KRW))
+    withholding_pct = float(options.get("dividendWithholdingPct", DEFAULT_WITHHOLDING_PCT))
+    years = range(int(dates[first][:4]), int(dates[last][:4]) + 1)
+    realized_by_year = {year: 0.0 for year in years}  # moving-average X, signed, per sale year
+    fifo_realized_by_year = {year: 0.0 for year in years}
+    dividend_by_year = {year: 0.0 for year in years}
+    basis_krw: list[float] = []  # moving-average cost basis B_a in won
+    lots: list[list[list[float]]] = []  # per asset, oldest first: [current value in engine units, cost in won]
+    basis_clipped = False
+    events: list[dict[str, Any]] = []
+    if korea:
+        basis_krw = [holding * kappa(first) for holding in holdings]
+        lots = [[[holding, holding * kappa(first)]] if holding > 0 else [] for holding in holdings]
 
     value_before = opening_value
     nominal_returns: list[float] = []  # sessions after `funded`
@@ -668,6 +1010,8 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
             market_excess += holdings[k] * (move - rf_today)
             pnl[k] += gain * d_now + holdings[k] * (d_now - d_prev)
             holdings[k] += gain
+            for lot in lots[k] if korea else ():
+                lot[0] += lot[0] * move  # the market moves every lot by the same factor
         cash_gain = cash * (fx_ratio - 1)
         market_pnl += cash_gain
         market_excess += cash * ((fx_ratio - 1) - rf_today)
@@ -686,6 +1030,31 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
             else:
                 holdings[k] -= paid
                 cash += paid
+            if korea:
+                paid_krw = paid * kappa(i)
+                if paid > 0:
+                    # CONTRACT 17: the estimate counts every positive payout (reinvested or not), at the day's rate.
+                    dividend_by_year[int(dates[i][:4])] += paid_krw
+                if reinvest:
+                    # READING (CONTRACT 14.2): the won basis moves by the same money as the engine-unit one, but never below 0.
+                    moved = basis_krw[k] + paid_krw
+                    if moved < 0:
+                        basis_clipped = True
+                    basis_krw[k] = max(0.0, moved)
+                if y > 0:
+                    # Cash leaves (or is reinvested as a new lot): every lot shrinks by 1/(1+y) first (CONTRACT 16.3).
+                    for lot in lots[k]:
+                        lot[0] /= 1 + y
+                    if reinvest:
+                        lots[k].append([paid, paid_krw])
+                elif y < 0:
+                    if reinvest:
+                        if fifo_cut_basis(lots[k], -paid_krw):
+                            basis_clipped = True
+                    else:
+                        # Paid out of a negative payout means the lot values grow by 1/(1+y), cost unchanged.
+                        for lot in lots[k]:
+                            lot[0] /= 1 + y
 
         # Section 4: nothing left means no later return can be defined, and a contribution would only hide the loss.
         value_before_flow = sum(holdings) + cash
@@ -698,9 +1067,15 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
             # A fixed USD amount, which costs more in home currency when the rate has risen.
             contribution = monthly * fx[i] / fx[first] if use_fx else monthly
             net = contribution / (1 + cost_rate)
+            # CONTRACT 13: 'target' buys at the target weights; 'shortfall' fills the assets furthest below target first,
+            # selling nothing. H is the assets only, the cash of a payout-off run is not part of it and is not spent.
+            buys = [weight * net for weight in weights] if policy == "target" else shortfall_purchases(holdings, weights, net)
             for k in range(len(assets)):
-                holdings[k] += weights[k] * net
-                basis[k] += weights[k] * net
+                holdings[k] += buys[k]
+                basis[k] += buys[k]
+                if korea and buys[k] > 0:
+                    lots[k].append([buys[k], buys[k] * kappa(i)])
+                    basis_krw[k] += buys[k] * kappa(i)
             # The contribution is the external flow; its trading cost stays in the return.
             day_cost += contribution - net
             total_cost += (contribution - net) * d_now
@@ -711,6 +1086,8 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
         execute = False
         breached: list[int] | None = None
         kind = rule["kind"]
+        trigger = kind  # 'calendar', 'interval' or 'band' as named; composite is split below
+        decision_date: str | None = None
         if kind in ("calendar", "interval"):
             execute = calendar_due(rule, dates, i, anchor_month)
         elif kind in ("band", "composite"):
@@ -718,11 +1095,15 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
                 execute = True
                 # READING: t's close decides which assets breached; amounts use the execution-day weights.
                 breached = pending if rule["policy"] == "partial" else None
+                trigger = "band" if kind == "band" else "composite_band"
+                decision_date = pending_date
                 pending_set = False
                 pending = None
             if kind == "composite" and is_first_session_of_month(dates, i) and calendar_month(dates[i]) in (1, 7):
                 execute = True
                 breached = None  # unconditional full restore wins when both land on one day: one trade
+                # READING: that one trade is the unconditional restore, so it carries no decision date.
+                trigger, decision_date = "composite_restore", None
         elif kind != "none":
             return failure(f"unknown rebalance kind {kind}", "invalid_rule")
 
@@ -732,7 +1113,31 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
             # READING: tradeCount counts rebalance events that moved money, not contributions or per-asset legs.
             # A check that finds nothing to move is no event at all: no cost, no tax, and cash too small to matter stays.
             if sum(abs(after - before) for after, before in zip(intended, holdings)) > NOTIONAL_EPSILON * value_now:
-                post, cost, tax = solve_rebalance(weights, holdings, basis, cash, breached, cost_rate, tax_rate)
+                event: dict[str, Any] = {"date": dates[i], "trigger": trigger, "decisionDate": decision_date}
+                if korea:
+                    year = int(dates[i][:4])
+                    post, cost, gain_krw, tax_krw = solve_rebalance_korea(
+                        weights, holdings, basis_krw, cash, breached, cost_rate, kappa(i), realized_by_year[year], tax_rate, deduction,
+                    )
+                    tax = tax_krw / kappa(i)  # signed: a refund is negative
+                    realized_by_year[year] += gain_krw
+                    event["realizedGainKrw"], event["taxKrw"] = gain_krw, tax_krw
+                    fifo_gain = 0.0
+                    for k in range(len(assets)):
+                        if post[k] < holdings[k]:
+                            basis_krw[k] *= post[k] / holdings[k]
+                            sold = holdings[k] - post[k]
+                            fifo_gain += sold * kappa(i) - fifo_sell(lots[k], sold)
+                        else:
+                            basis_krw[k] += (post[k] - holdings[k]) * kappa(i)
+                            if post[k] > holdings[k]:
+                                lots[k].append([post[k] - holdings[k], (post[k] - holdings[k]) * kappa(i)])
+                    fifo_realized_by_year[year] += fifo_gain
+                else:
+                    post, cost, tax = solve_rebalance(weights, holdings, basis, cash, breached, cost_rate, tax_rate)
+                event["trades"] = [(after - before) * d_now for after, before in zip(post, holdings)]
+                event["cost"], event["tax"] = cost * d_now, tax * d_now
+                events.append(event)
                 trade_count += 1
                 for k in range(len(assets)):
                     if post[k] < holdings[k]:
@@ -748,9 +1153,10 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
         # Judge at this close, after any execution, for the next session.
         judge = kind == "band" or (kind == "composite" and is_last_session_of_month(dates, i))
         if judge and sum(holdings) + cash > 0:
-            over = breached_assets(weights, holdings, cash, rule["bandPct"])
+            over = breached_assets(weights, holdings, cash, rule["bandPct"], limits if bounds_given else None)
             if over:
                 pending = over
+                pending_date = dates[i]
                 pending_set = True
 
         # ⑤ record.
@@ -765,7 +1171,8 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
             raise LedgerMismatch(f"{dates[i]}: closing equity {close!r}, books say {expected_close!r}")
         if i > funded:
             market = market_pnl / value_before
-            drag = (1 + market) * day_cost / (value_before_flow + contribution) if day_cost > 0 else 0.0
+            # READING: K is signed under `korea` (a refund takes it below 0), so only an exact zero skips the division.
+            drag = (1 + market) * day_cost / (value_before_flow + contribution) if day_cost != 0 else 0.0
             nominal_returns.append(market - drag)
             nominal_excess.append(market_excess / value_before - drag)
             before_flow = close - contribution + day_cost
@@ -774,7 +1181,7 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
             # that subtraction loses (about 1e-15 of the magnitudes per unit of V). When V is below about 1e-6 of
             # the flow the allowance outgrows the tolerance and this check says nothing for that day; the first check
             # and the final identity still hold.
-            lost_digits = 1e-15 * (abs(close) + contribution + day_cost) / abs(before_flow) if before_flow else math.inf
+            lost_digits = 1e-15 * (abs(close) + contribution + abs(day_cost)) / abs(before_flow) if before_flow else math.inf
             if not abs(from_path - nominal_returns[-1]) <= LEDGER_TOLERANCE + lost_digits:
                 raise LedgerMismatch(f"{dates[i]}: daily return {nominal_returns[-1]!r}, equity path says {from_path!r}")
         value_before = sum(holdings) + cash
@@ -838,7 +1245,27 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
         dates, funded, last, dict(zip(assets, asset_returns)), display_factor,
     )
 
+    estimate = None
+    if korea:
+        estimate = build_tax_estimate(
+            years, realized_by_year, fifo_realized_by_year, dividend_by_year, tax_rate, deduction, withholding_pct,
+            [holding * kappa(last) - cost_basis for holding, cost_basis in zip(holdings, basis_krw)],
+            [holding * kappa(last) - sum(cost for _, cost in queue) for holding, queue in zip(holdings, lots)],
+            basis_clipped,
+        )
+    warning_codes = window_warning_codes(dataset, assets, options, first, last)
+    if bounds_given and not judging:
+        warning_codes.add("bounds_unused")
+    if korea:
+        warning_codes.add("tax_is_estimate")
+    if initial == 0:
+        warning_codes.add("zero_capital_days")
+    if use_real:
+        warning_codes |= cpi_warning_codes(dataset["cpi"], dates, first, last)
+
     scalars = [final_value, twr_end, cagr, volatility, sharpe, sortino, calmar, mwr, total_cost, total_tax, cash_pnl, *pnl, *annual.values(), *monthly_returns.values()]
+    scalars += [number for event in events for number in (*event["trades"], event["cost"], event["tax"], event.get("realizedGainKrw", 0.0), event.get("taxKrw", 0.0))]
+    scalars += numbers_in(estimate)
     if any(value is not None and not math.isfinite(value) for value in scalars):
         return failure("non-finite result", "non_finite_result")
 
@@ -867,6 +1294,10 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
         "correlationMonths": correlation_months,
         "correlation": correlation,
         "reliabilityByLevel": reliability_by_level(dataset, assets, weights, funded, last),
+        # Extended record (CONTRACT section 4 M3). `run_cases` keeps it only for a case that uses an M3 option.
+        "rebalances": events,
+        "taxEstimate": estimate,
+        "warningCodes": sorted(warning_codes),
     }
 
 
@@ -1272,6 +1703,10 @@ def run_cases(dataset: dict, cases: list[dict]) -> dict[str, Any]:
                 result = run_backtest(dataset, case["portfolio"], case["options"], validated=valid)
         except LedgerMismatch as error:
             result = {"status": "ledger_mismatch", "reason": str(error)}
+        if result.get("status") == "ok" and not uses_m3(case["portfolio"], case["options"]):
+            # Older cases keep the older protocol, byte for byte.
+            for key in EXTENDED_KEYS:
+                result.pop(key, None)
         results[case["id"]] = sanitize(result)
     return results
 
@@ -1292,7 +1727,80 @@ def compare_value(case_id: str, field: str, ts_value: Any, py_value: Any, engine
     return [f"{case_id}.{field}: {engine_label}={ts_value!r} {reference_label}={py_value!r}"]
 
 
-def compare_results(ts_results: dict, py_results: dict, engine_label: str = "ts", reference_label: str = "py", reference_is_engine: bool = False) -> list[str]:
+EVENT_EXACT_FIELDS = ("date", "trigger", "decisionDate")
+EVENT_VALUE_FIELDS = ("cost", "tax", "realizedGainKrw", "taxKrw")
+ESTIMATE_VALUE_FIELDS = ("ratePct", "deductionKrw", "withholdingPct")
+YEAR_VALUE_FIELDS = ("realizedGainKrw", "taxableKrw", "taxKrw", "dividendKrw", "withholdingKrw")
+YEAR_FIFO_FIELDS = ("fifoRealizedGainKrw", "fifoTaxKrw")
+
+
+def compare_extended(case_id: str, engine_case: dict, reference_case: dict, engine_label: str, reference_label: str, skip_fifo: bool) -> list[str]:
+    """The extended record of a case that uses an M3 option: rebalance events, the tax estimate and the warning codes.
+
+    READING: a case carries these keys on both sides or on neither; one side without them is itself a difference. Warning codes are
+    compared as sets, never by text or order. `trades` is a list aligned with the portfolio's held assets in weight order (a dict
+    keyed by asset is accepted too). A missing optional field and a null are the same thing. `skip_fifo` leaves out the
+    first-in-first-out columns, for an engine that does not have them yet.
+    """
+    differences: list[str] = []
+    labels = (engine_label, reference_label)
+    for key in EXTENDED_KEYS:
+        if (key in engine_case) != (key in reference_case):
+            present, absent = (labels if key in engine_case else labels[::-1])
+            differences.append(f"{case_id}.{key}: present in {present} output, missing from {absent}")
+    if "warningCodes" in engine_case and "warningCodes" in reference_case:
+        left, right = sorted(set(engine_case["warningCodes"])), sorted(set(reference_case["warningCodes"]))
+        if left != right:
+            differences.append(f"{case_id}.warningCodes: {engine_label}={left!r} {reference_label}={right!r}")
+    if "rebalances" in engine_case and "rebalances" in reference_case:
+        left, right = engine_case["rebalances"] or [], reference_case["rebalances"] or []
+        if len(left) != len(right):
+            differences.append(f"{case_id}.rebalances: {engine_label} has {len(left)} events, {reference_label} has {len(right)}")
+        for position, (event, expected) in enumerate(zip(left, right)):
+            where = f"{case_id}.rebalances[{position}]"
+            for field in EVENT_EXACT_FIELDS:
+                if event.get(field) != expected.get(field):
+                    differences.append(f"{where}.{field}: {engine_label}={event.get(field)!r} {reference_label}={expected.get(field)!r}")
+            for field in EVENT_VALUE_FIELDS:
+                differences += compare_value(where, field, event.get(field), expected.get(field), engine_label, reference_label)
+            trades, expected_trades = event.get("trades"), expected.get("trades")
+            if isinstance(trades, dict) and isinstance(expected_trades, dict):
+                for asset in sorted(set(trades) | set(expected_trades)):
+                    differences += compare_value(where, f"trades.{asset}", trades.get(asset), expected_trades.get(asset), engine_label, reference_label)
+            elif isinstance(trades, list) and isinstance(expected_trades, list) and len(trades) == len(expected_trades):
+                for index, (amount, expected_amount) in enumerate(zip(trades, expected_trades)):
+                    differences += compare_value(where, f"trades[{index}]", amount, expected_amount, engine_label, reference_label)
+            else:
+                differences.append(f"{where}.trades: {engine_label}={trades!r} {reference_label}={expected_trades!r}")
+    if "taxEstimate" in engine_case and "taxEstimate" in reference_case:
+        left, right = engine_case["taxEstimate"], reference_case["taxEstimate"]
+        if left is None or right is None:
+            if left is not right:
+                differences.append(f"{case_id}.taxEstimate: {engine_label}={'null' if left is None else 'present'} {reference_label}={'null' if right is None else 'present'}")
+        else:
+            where = f"{case_id}.taxEstimate"
+            for field in ("estimate", "basisClipped"):
+                if left.get(field) != right.get(field):
+                    differences.append(f"{where}.{field}: {engine_label}={left.get(field)!r} {reference_label}={right.get(field)!r}")
+            for field in ESTIMATE_VALUE_FIELDS:
+                differences += compare_value(where, field, left.get(field), right.get(field), engine_label, reference_label)
+            left_rows = {row.get("year"): row for row in left.get("byYear") or []}
+            right_rows = {row.get("year"): row for row in right.get("byYear") or []}
+            for year in sorted(set(left_rows) | set(right_rows), key=str):
+                if year not in left_rows or year not in right_rows:
+                    differences.append(f"{where}.byYear.{year}: missing from {engine_label if year not in left_rows else reference_label}")
+                    continue
+                for field in YEAR_VALUE_FIELDS + (() if skip_fifo else YEAR_FIFO_FIELDS):
+                    differences += compare_value(where, f"byYear.{year}.{field}", left_rows[year].get(field), right_rows[year].get(field), engine_label, reference_label)
+            total_fields = ("taxKrw", "withholdingKrw") + (() if skip_fifo else ("fifoTaxKrw",))
+            for field in total_fields:
+                differences += compare_value(where, f"total.{field}", (left.get("total") or {}).get(field), (right.get("total") or {}).get(field), engine_label, reference_label)
+            for field in ("movingAverage",) + (() if skip_fifo else ("fifo",)):
+                differences += compare_value(where, f"unrealizedGainKrw.{field}", (left.get("unrealizedGainKrw") or {}).get(field), (right.get("unrealizedGainKrw") or {}).get(field), engine_label, reference_label)
+    return differences
+
+
+def compare_results(ts_results: dict, py_results: dict, engine_label: str = "ts", reference_label: str = "py", reference_is_engine: bool = False, skip_fifo: bool = False) -> list[str]:
     """Differences between an engine's output and the reference output. The labels only name the two sides in the messages.
 
     A failure carries its class in `code` in the reference calculator's output and in `reason` in an engine's output.
@@ -1331,17 +1839,18 @@ def compare_results(ts_results: dict, py_results: dict, engine_label: str = "ts"
                     differences.append(f"{case_id}.{field}.{key}: missing from {reference_label}, {engine_label}={ts_map[key]!r}")
                 else:
                     differences += compare_value(case_id, f"{field}.{key}", ts_map[key], py_map[key], engine_label, reference_label)
+        differences += compare_extended(case_id, ts_case, py_case, engine_label, reference_label, skip_fifo)
     return differences
 
 
-def compare_files(ts_path: Path, py_path: Path, engine_label: str = "ts", reference_label: str = "py", reference_is_engine: bool = False) -> int:
+def compare_files(ts_path: Path, py_path: Path, engine_label: str = "ts", reference_label: str = "py", reference_is_engine: bool = False, skip_fifo: bool = False) -> int:
     for path in (ts_path, py_path):
         if not path.exists():
             print(f"missing {path}")
             return 1
     ts_results = json.loads(ts_path.read_text(encoding="utf-8"))["results"]
     py_results = json.loads(py_path.read_text(encoding="utf-8"))["results"]
-    differences = compare_results(ts_results, py_results, engine_label, reference_label, reference_is_engine)
+    differences = compare_results(ts_results, py_results, engine_label, reference_label, reference_is_engine, skip_fifo)
     for line in differences:
         print(line)
     cases_with_differences = {line.split(":")[0].split(".")[0] for line in differences}
@@ -1363,10 +1872,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--engine-label", default="rust", help="name of the --engine-output side in the messages, e.g. rust")
     parser.add_argument("--reference-label", default="py", help="name of the --output side in the messages")
     parser.add_argument("--reference-engine", action="store_true", help="the --output file is an engine's output (failure class in `reason`), not the calculator's")
+    parser.add_argument("--skip-fifo", action="store_true", help="leave the first-in-first-out columns of the tax estimate out of the comparison (an engine without them)")
     args = parser.parse_args(argv)
 
     if args.compare:
-        return compare_files(args.ts_output, args.output, args.engine_label, args.reference_label, args.reference_engine)
+        return compare_files(args.ts_output, args.output, args.engine_label, args.reference_label, args.reference_engine, args.skip_fifo)
     if args.write_cases:
         cases = build_cases()
         write_json_atomic(args.cases, {"cases": cases})

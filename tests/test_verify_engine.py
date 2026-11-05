@@ -1166,8 +1166,8 @@ def _ledger_run_in(module, **overrides):
 def test_return_check_fires_when_the_loop_charges_cost_on_the_wrong_base():
     # The loop divides the day's cost by the previous value instead of the money it came out of (contract 9). Value
     # conservation still holds, so only the return from the equity path can see it.
-    mutant = _module_with("drag = (1 + market) * day_cost / (value_before_flow + contribution) if day_cost > 0 else 0.0",
-                          "drag = (1 + market) * day_cost / value_before if day_cost > 0 else 0.0")
+    mutant = _module_with("drag = (1 + market) * day_cost / (value_before_flow + contribution) if day_cost != 0 else 0.0",
+                          "drag = (1 + market) * day_cost / value_before if day_cost != 0 else 0.0")
     with pytest.raises(mutant.LedgerMismatch, match="daily return"):
         _ledger_run_in(mutant)
 
@@ -1181,7 +1181,7 @@ def test_final_identity_fires_when_the_totals_drift_in_real_terms():
 
 
 def test_the_checks_reject_nan_instead_of_passing_it():
-    mutant = _module_with("holdings[k] += weights[k] * net", "holdings[k] += weights[k] * net * float('nan')")
+    mutant = _module_with("holdings[k] += buys[k]", "holdings[k] += buys[k] * float('nan')")
     with pytest.raises(mutant.LedgerMismatch):
         _ledger_run_in(mutant)
 
@@ -1229,3 +1229,332 @@ def test_request_faults_are_classed_and_ordered_like_the_engine(weights, overrid
     data = dataset(["2020-01-02", "2020-01-03", "2020-01-06"], {"A": [0.01, 0.01], "B": [0.0, 0.0]})
     result = run(data, weights, **overrides)
     assert (result["status"], result["code"]) == ("failure", code)
+
+
+# ======================================================================================================================
+# M3: per-asset bounds, shortfall contributions, Korean tax (CONTRACT section 4, 해석 확정 12-17).
+# The expected numbers are worked by hand in `fractions.Fraction`, from the contract's examples, not from the calculator.
+# ======================================================================================================================
+
+from fractions import Fraction as Fr  # noqa: E402
+
+
+def run_portfolio(data, portfolio_fields, **overrides):
+    """Like `run`, for a portfolio with more than weights (bounds, a rule of its own)."""
+    dates = data["dates"]
+    start = overrides.pop("start", dates[0])
+    end = overrides.pop("end", dates[-1])
+    return ve.run_backtest(data, {"id": "p", "name": "p", **portfolio_fields}, options(start, end, **overrides))
+
+
+def approx(value, **kwargs):
+    """pytest.approx of an exact Fraction, to the calculator's double precision."""
+    return pytest.approx(float(value), rel=kwargs.get("rel", 1e-12), abs=kwargs.get("abs", 1e-12))
+
+
+# -------------------------------------------------------------------------------------------- option and bounds checks
+
+OK_DATES = ["2020-01-02", "2020-01-03", "2020-01-06"]
+
+
+def ok_data():
+    return dataset(OK_DATES, {"A": [0.01, 0.01], "B": [0.0, 0.0]})
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"contributionPolicy": "bogus"}, {"contributionPolicy": None}, {"contributionPolicy": 1}, {"taxMode": "KOREA"},
+        {"taxMode": None}, {"taxMode": ["korea"]},
+        {"taxDeductionKrw": -1}, {"taxDeductionKrw": None}, {"taxDeductionKrw": float("nan")}, {"taxDeductionKrw": float("inf")},
+        {"taxDeductionKrw": "2500000"}, {"taxDeductionKrw": True},
+        {"dividendWithholdingPct": 100}, {"dividendWithholdingPct": -0.1}, {"dividendWithholdingPct": None},
+        {"dividendWithholdingPct": float("nan")}, {"dividendWithholdingPct": "15"},
+    ],
+)
+def test_m3_option_faults_are_invalid_options_whatever_the_tax_mode(overrides):
+    # Shape is checked even when `taxMode` is 'simple', so the two implementations cannot disagree on which request is refused.
+    result = run(ok_data(), {"A": 100}, **overrides)
+    assert (result["status"], result["code"]) == ("failure", "invalid_options")
+
+
+def test_m3_options_default_when_absent_and_accept_their_edges():
+    base = run(ok_data(), {"A": 100})
+    explicit = run(ok_data(), {"A": 100}, contributionPolicy="target", taxMode="simple", taxDeductionKrw=0, dividendWithholdingPct=0)
+    assert explicit["finalValue"] == base["finalValue"] and explicit["tradeCount"] == base["tradeCount"]
+    assert run(ok_data(), {"A": 100}, dividendWithholdingPct=99.99)["status"] == "ok"
+    assert run(ok_data(), {"A": 100}, taxMode="korea", taxDeductionKrw=0)["status"] == "ok"
+
+
+def test_options_faults_come_before_bounds_and_weights():
+    result = run_portfolio(ok_data(), {"weights": {"A": 90}, "bounds": 5}, taxMode="bogus")
+    assert result["code"] == "invalid_options"
+
+
+@pytest.mark.parametrize(
+    "bounds",
+    [
+        {"A": {"maxPct": 55}},            # max below the 60% target: the asset would breach every day
+        {"A": {"minPct": 65}},            # min above the target
+        {"A": {"minPct": -1}}, {"A": {"maxPct": 100.5}},
+        {"B": {"maxPct": 40}, "Z": {}},   # an id that is not a held asset
+        {"A": {"minPct": None}}, {"A": {"maxPct": None}}, {"A": {"minPct": "5"}}, {"A": {"maxPct": True}},
+        {"A": {"minPct": float("nan")}}, {"A": {"maxPct": float("inf")}},
+        {"A": None}, {"A": 5}, {"A": [1, 2]},
+        None, [], "A", 5,
+    ],
+)
+def test_invalid_bounds_whatever_the_rule(bounds):
+    for rule in ({"kind": "none"}, {"kind": "band", "bandPct": 5, "policy": "full"}):
+        result = run_portfolio(ok_data(), {"weights": {"A": 60, "B": 40}, "bounds": bounds}, rebalance=rule)
+        assert (result["status"], result["code"]) == ("failure", "invalid_bounds"), (bounds, rule)
+
+
+def test_a_zero_weight_asset_cannot_carry_bounds_and_empty_bounds_pass():
+    data = ok_data()
+    weights = {"A": 100, "B": 0}
+    assert run_portfolio(data, {"weights": weights, "bounds": {"B": {"minPct": 0}}})["code"] == "invalid_bounds"
+    assert run_portfolio(data, {"weights": weights, "bounds": {}})["status"] == "ok"
+    # An entry with neither side is a valid entry that bounds nothing, and raises no 'bounds unused' warning.
+    result = run_portfolio(data, {"weights": {"A": 60, "B": 40}, "bounds": {"A": {}}})
+    assert result["status"] == "ok" and "bounds_unused" not in result["warningCodes"]
+
+
+def test_bounds_may_equal_the_target_and_tolerate_float_noise():
+    weights = {"A": 60, "B": 40}
+    good = {"A": {"minPct": 60, "maxPct": 60}, "B": {"minPct": 40 + 5e-10, "maxPct": 40 - 5e-10}}
+    assert run_portfolio(ok_data(), {"weights": weights, "bounds": good})["status"] == "ok"
+    bad = {"A": {"maxPct": 60 - 2e-9}}
+    assert run_portfolio(ok_data(), {"weights": weights, "bounds": bad})["code"] == "invalid_bounds"
+
+
+def test_failure_order_around_bounds():
+    # weights -> unknown asset -> rule -> bounds -> window -> nulls (CONTRACT 'failure order').
+    data = ok_data()
+    bad_bounds = {"A": {"maxPct": 1}}
+    assert run_portfolio(data, {"weights": {"A": 90}, "bounds": bad_bounds})["code"] == "invalid_weights"
+    assert run_portfolio(data, {"weights": {"Z": 100}, "bounds": bad_bounds})["code"] == "unknown_asset"
+    assert run_portfolio(data, {"weights": {"A": 100}, "bounds": bad_bounds, "rebalance": {"kind": "weekly"}})["code"] == "invalid_rule"
+    assert run_portfolio(data, {"weights": {"A": 100}, "bounds": bad_bounds}, start="2021-01-04", end="2021-01-05")["code"] == "invalid_bounds"
+    # Bounds are valid, so the empty window is reported.
+    assert run_portfolio(data, {"weights": {"A": 100}, "bounds": {"A": {"maxPct": 100}}}, start="2021-01-04", end="2021-01-05")["code"] == "empty_range"
+
+
+def test_korea_needs_the_exchange_rate_even_when_the_fx_mode_is_none():
+    data = dataset(OK_DATES, {"A": [0.01, 0.01]}, fx=[1000.0, None, 1000.0])
+    assert run(data, {"A": 100})["status"] == "ok"
+    result = run(data, {"A": 100}, taxMode="korea")
+    assert (result["status"], result["code"]) == ("failure", "null_gap")
+    # A null asset return is still found first, but both are null_gap; a null outside the window does not matter.
+    outside = dataset(OK_DATES, {"A": [0.01, 0.01]}, fx=[None, 1000.0, 1000.0])
+    assert run(outside, {"A": 100}, taxMode="korea", start=OK_DATES[1])["status"] == "ok"
+
+
+# ---------------------------------------------------------------------------------------------------------------- bounds
+
+BOUNDS_DATES = ["2020-03-02", "2020-03-03", "2020-03-04", "2020-03-05", "2020-03-06"]
+BAND10_FULL = {"kind": "band", "bandPct": 10, "policy": "full"}
+
+
+def test_asymmetric_max_triggers_where_the_band_does_not():
+    # Target 60/40, band 10 (breach above 70%), A.maxPct 65. A +10% a day, B flat.
+    # A: 66.00 -> 72.60 -> 79.86 -> 87.846 against B 40: weights .62264, .64476, .66628 (> .65 on day 3), .68712 on day 4.
+    data = dataset(BOUNDS_DATES, {"A": [0.1] * 4, "B": [0.0] * 4})
+    plain = run_portfolio(data, {"weights": {"A": 60, "B": 40}}, rebalance=BAND10_FULL)
+    assert plain["tradeCount"] == 0 and plain["rebalances"] == [] and plain["warningCodes"] == []
+    bounded = run_portfolio(data, {"weights": {"A": 60, "B": 40}, "bounds": {"A": {"maxPct": 65}}}, rebalance=BAND10_FULL)
+    assert bounded["tradeCount"] == 1
+    event = bounded["rebalances"][0]
+    assert (event["date"], event["decisionDate"], event["trigger"]) == ("2020-03-06", "2020-03-05", "band")
+    total = Fr(60) * Fr(11, 10) ** 4 + 40            # 127.846
+    held_a = Fr(60) * Fr(11, 10) ** 4                # 87.846
+    assert bounded["finalValue"] == approx(total)
+    assert event["trades"] == [approx(Fr(3, 5) * total - held_a), approx(Fr(2, 5) * total - 40)]  # -11.1384, +11.1384
+    assert float(Fr(3, 5) * total) == pytest.approx(76.7076) and float(Fr(2, 5) * total) == pytest.approx(51.1384)
+    assert event["cost"] == 0 and event["tax"] == 0
+
+
+def test_the_decision_day_weight_is_strict_and_the_band_still_decides_the_other_side():
+    # B falls 10% a day: 36, 32.4, 29.16 against A 60: weights .375, .3506, .3271. Only the lower side of B has a bound (35%).
+    data = dataset(BOUNDS_DATES, {"A": [0.0] * 4, "B": [-0.1] * 4})
+    weights = {"A": 60, "B": 40}
+    low_only = run_portfolio(data, {"weights": weights, "bounds": {"B": {"minPct": 35}}}, rebalance=BAND10_FULL)
+    assert [(e["date"], e["decisionDate"]) for e in low_only["rebalances"]] == [("2020-03-06", "2020-03-05")]
+    assert run_portfolio(data, {"weights": weights}, rebalance=BAND10_FULL)["tradeCount"] == 0
+    # A's upper bound at 100% can never be crossed, and A has no lower bound, so the band decides A's lower side (never reached).
+    assert run_portfolio(data, {"weights": weights, "bounds": {"A": {"maxPct": 100}}}, rebalance=BAND10_FULL)["tradeCount"] == 0
+
+
+def test_touching_a_bound_is_not_a_breach():
+    # 50/50 of 128: A +50% and B -50% give 96/32, so A's weight is exactly 0.75 (all binary fractions, no rounding).
+    data = dataset(["2020-03-02", "2020-03-03", "2020-03-04"], {"A": [0.5, 0.0], "B": [-0.5, 0.0]})
+    wide = {"kind": "band", "bandPct": 40, "policy": "full"}  # the band alone (90%) never fires
+    kwargs = dict(initialUsd=128, rebalance=wide)
+    on_the_bound = run_portfolio(data, {"weights": {"A": 50, "B": 50}, "bounds": {"A": {"maxPct": 75}}}, **kwargs)
+    past_the_bound = run_portfolio(data, {"weights": {"A": 50, "B": 50}, "bounds": {"A": {"maxPct": 74.9}}}, **kwargs)
+    assert on_the_bound["tradeCount"] == 0 and past_the_bound["tradeCount"] == 1
+    below = run_portfolio(data, {"weights": {"A": 50, "B": 50}, "bounds": {"B": {"minPct": 25}}}, **kwargs)
+    assert below["tradeCount"] == 0  # B is exactly 25%
+    assert run_portfolio(data, {"weights": {"A": 50, "B": 50}, "bounds": {"B": {"minPct": 25.1}}}, **kwargs)["tradeCount"] == 1
+
+
+def test_bounds_have_no_effect_and_a_warning_for_rules_that_do_not_judge():
+    data = dataset(BOUNDS_DATES, {"A": [0.1] * 4, "B": [0.0] * 4})
+    bounds = {"A": {"maxPct": 65}}
+    for rule in ({"kind": "none"}, MONTHLY, {"kind": "interval", "months": 1}):
+        plain = run_portfolio(data, {"weights": {"A": 60, "B": 40}}, rebalance=rule)
+        bounded = run_portfolio(data, {"weights": {"A": 60, "B": 40}, "bounds": bounds}, rebalance=rule)
+        assert bounded["warningCodes"] == ["bounds_unused"] and plain["warningCodes"] == []
+        assert {k: v for k, v in bounded.items() if k != "warningCodes"} == {k: v for k, v in plain.items() if k != "warningCodes"}
+    composite = run_portfolio(data, {"weights": {"A": 60, "B": 40}, "bounds": bounds}, rebalance={"kind": "composite", "bandPct": 10, "policy": "full"})
+    assert "bounds_unused" not in composite["warningCodes"] and composite["tradeCount"] == 0  # month-end check only, none in these 5 days
+
+
+def test_composite_month_end_check_uses_the_bounds_and_restore_ignores_them():
+    dates = ["2020-02-26", "2020-02-27", "2020-02-28", "2020-03-02", "2020-06-30", "2020-07-01", "2020-07-02"]
+    data = dataset(dates, {"A": [0.2, 0.2, 0.0, 0.1, 0.0, 0.0], "B": [0.0] * 6})
+    rule = {"kind": "composite", "bandPct": 20, "policy": "full"}
+    weights = {"A": 60, "B": 40}
+    # 2020-02-28 is the last session of February: A is 86.4 of 126.4, a weight of .6835, over its 65% bound but far inside the
+    # 20-point band. The bound decides, so the next session restores everything ('composite_band', judged on the 28th).
+    bounded = run_portfolio(data, {"weights": weights, "bounds": {"A": {"maxPct": 65}}}, rebalance=rule)
+    plain = run_portfolio(data, {"weights": weights}, rebalance=rule)
+    summary = lambda result: [(e["date"], e["trigger"], e["decisionDate"]) for e in result["rebalances"]]  # noqa: E731
+    # Both runs restore on the first session of July whatever the bounds say: no decision date, a 'composite_restore'.
+    assert summary(plain) == [("2020-07-01", "composite_restore", None)]
+    assert summary(bounded) == [("2020-03-02", "composite_band", "2020-02-28"), ("2020-07-01", "composite_restore", None)]
+
+
+def test_partial_restores_only_the_breached_asset_to_target_and_the_rest_pro_rata():
+    # Target [40, 30, 30], holdings [50, 35, 15], A.maxPct 45, B.maxPct 40, C.minPct 10 (the contract's partial limit):
+    # only A breaches. The remaining 60 splits 35:15, so B ends at 42, which is itself over its bound (12.4 point 4).
+    dates = ["2020-03-02", "2020-03-03", "2020-03-04"]
+    data = dataset(dates, {"A": [0.25, 0.0], "B": [0.1666666666666667, 0.0], "C": [-0.5, 0.0]})
+    # 100 -> A 40*1.25 = 50, B 30*7/6 = 35, C 30*0.5 = 15, total 100.
+    rule = {"kind": "band", "bandPct": 50, "policy": "partial"}
+    bounds = {"A": {"maxPct": 45}, "B": {"maxPct": 40}, "C": {"minPct": 10}}
+    result = run_portfolio(data, {"weights": {"A": 40, "B": 30, "C": 30}, "bounds": bounds}, rebalance=rule)
+    event = result["rebalances"][0]
+    assert event["trades"][0] == approx(Fr(-10), rel=1e-9) and event["trades"][1] == pytest.approx(7, rel=1e-9) and event["trades"][2] == pytest.approx(3, rel=1e-9)
+
+
+def test_band_formula_is_unchanged_when_no_bound_is_given():
+    # The same asset set with explicit-but-absent bounds must equal the old behaviour to the last bit.
+    data = dataset(BOUNDS_DATES, {"A": [0.1, -0.2, 0.15, 0.1], "B": [0.0, 0.05, -0.1, 0.0]})
+    rule = {"kind": "band", "bandPct": 1, "policy": "partial"}
+    plain = run_portfolio(data, {"weights": {"A": 60, "B": 40}}, rebalance=rule)
+    empty = run_portfolio(data, {"weights": {"A": 60, "B": 40}, "bounds": {"A": {}, "B": {}}}, rebalance=rule)
+    assert plain == empty and plain["tradeCount"] >= 1
+
+
+def test_a_contribution_on_the_execution_day_can_clear_the_breach_with_no_event():
+    # Contract 12.6: target 50/50, band 5, holdings 130/100 judged on day 1; day 2 is a month's first session with a shortfall
+    # contribution of 100 that buys 35 and 65 -> 165/165, so the 'trade' moves nothing and is no event.
+    dates = ["2020-02-27", "2020-02-28", "2020-03-02"]
+    data = dataset(dates, {"A": [0.3, 0.0], "B": [0.0, 0.0]})
+    rule = {"kind": "band", "bandPct": 5, "policy": "full"}
+    kwargs = dict(initialUsd=200, monthlyContributionUsd=100, rebalance=rule)
+    cleared = run(data, {"A": 50, "B": 50}, contributionPolicy="shortfall", **kwargs)
+    assert cleared["tradeCount"] == 0 and cleared["rebalances"] == []
+    # With the default policy the contribution buys 50/50 (180/150), the pending check executes and moves 15 each way.
+    default = run(data, {"A": 50, "B": 50}, **kwargs)
+    assert default["tradeCount"] == 1 and default["rebalances"][0]["trades"] == [pytest.approx(-15), pytest.approx(15)]
+
+
+# ------------------------------------------------------------------------------------------------------- shortfall level
+
+DEPOSIT_DATES = ["2020-01-31", "2020-02-03", "2020-02-04"]
+
+
+def holdings_after_contribution(day1_returns, contribution, weights=(50, 30, 20), assets=("A", "B", "C"), initial=100, distributions=None, **overrides):
+    """Asset holdings right after the first-session contribution of February.
+
+    The calculator reports no holdings, so read them off the money: on a third session one asset doubles, which adds exactly
+    its holding to the final value. Returns (holdings by asset, total of the zero-return run); the total includes any cash.
+    """
+    def final(doubling):
+        returns = {a: [day1_returns[a], 1.0 if a == doubling else 0.0] for a in assets}
+        data = dataset(DEPOSIT_DATES, returns, distributions=distributions)
+        result = run(data, dict(zip(assets, weights)), initialUsd=initial, monthlyContributionUsd=contribution, **overrides)
+        assert result["status"] == "ok", result
+        return result["finalValue"]
+
+    total = final(None)
+    return {a: final(a) - total for a in assets}, total
+
+
+EXAMPLE_RETURNS = {"A": 0.2, "B": 0.0, "C": -0.5}  # 50/30/20 of 100 -> [60, 30, 10]
+
+
+@pytest.mark.parametrize(
+    "net, expected",
+    [
+        # Targets [.5, .3, .2], holdings [60, 30, 10] (contract 13, hand-worked).
+        (6, (60, 30, 16)),                             # mu = 80: only C is below 80/0.2 ... buys 0.2·80 − 10 = 6
+        (14, (60, Fr(162, 5), Fr(108, 5))),            # mu = 108: B 2.4, C 11.6 -> [60, 32.4, 21.6]
+        (30, (65, 39, 26)),                            # mu = 130 = H + N: A 5, B 9, C 16 -> exactly the target weights
+    ],
+)
+def test_shortfall_water_fills_from_the_asset_furthest_below_target(net, expected):
+    holdings, total = holdings_after_contribution(EXAMPLE_RETURNS, net, contributionPolicy="shortfall")
+    assert total == pytest.approx(100 + net)
+    assert [holdings[a] for a in "ABC"] == [approx(v, rel=1e-9) for v in expected]
+
+
+def test_the_target_policy_does_not_fix_the_drift_and_proportional_filling_would_differ():
+    holdings, _ = holdings_after_contribution(EXAMPLE_RETURNS, 14)
+    assert [holdings[a] for a in "ABC"] == [approx(v, rel=1e-9) for v in (Fr(67), Fr(171, 5), Fr(64, 5))]  # [67, 34.2, 12.8]
+    # Proportional-to-deficit would give B 3.46 / C 10.54; the level fill gives 2.4 / 11.6.
+    shortfall, _ = holdings_after_contribution(EXAMPLE_RETURNS, 14, contributionPolicy="shortfall")
+    assert shortfall["B"] - 30 == pytest.approx(2.4) and shortfall["C"] - 10 == pytest.approx(11.6)
+
+
+def test_shortfall_costs_come_out_of_the_contribution_and_fill_with_what_is_left():
+    # c = 1%: initial 101 buys 100, and a contribution of 14.14 buys N = 14 with cost 0.14 (not 14.14 of purchases).
+    holdings, total = holdings_after_contribution(EXAMPLE_RETURNS, 14.14, contributionPolicy="shortfall", initial=101, feeBps=100)
+    assert [holdings[a] for a in "ABC"] == [approx(v, rel=1e-9) for v in (60, Fr(162, 5), Fr(108, 5))]
+    assert total == pytest.approx(60 + 30 + 10 + 14)
+    data = dataset(DEPOSIT_DATES, {a: [EXAMPLE_RETURNS[a], 0.0] for a in "ABC"})
+    result = run(data, {"A": 50, "B": 30, "C": 20}, initialUsd=101, monthlyContributionUsd=14.14, contributionPolicy="shortfall", feeBps=100)
+    assert result["totalCost"] == pytest.approx(1 + 0.14)
+
+
+def test_shortfall_leaves_distribution_cash_out_of_h_and_does_not_spend_it():
+    # Payout off. B pays y = 1/9 on day 1: 3 of cash and B at 27, so holdings are [50, 27, 20] (H = 97, cash 3). N = 10:
+    # h/t = [100, 90, 100], mu = 107, buys [3.5, 5.1, 1.4] -> [53.5, 32.1, 21.4]. Cash in the base (H = 100) would give other numbers.
+    holdings, total = holdings_after_contribution(
+        {"A": 0.0, "B": 0.0, "C": 0.0}, 10, contributionPolicy="shortfall", reinvestDistributions=False, distributions={"B": {1: 1 / 9}},
+    )
+    assert [holdings[a] for a in "ABC"] == [pytest.approx(v, rel=1e-9) for v in (53.5, 32.1, 21.4)]
+    assert total == pytest.approx(97 + 3 + 10)  # cash of 3 is still in the total, untouched by the contribution
+
+
+def test_shortfall_fills_an_asset_that_fell_to_zero_first_and_overshoots_to_target_weights():
+    wiped = {"A": 0.0, "B": 0.0, "C": -1.0}  # [50, 30, 0]
+    holdings, _ = holdings_after_contribution(wiped, 10, contributionPolicy="shortfall")
+    assert [holdings[a] for a in "ABC"] == [pytest.approx(v, rel=1e-9, abs=1e-9) for v in (50, 30, 10)]  # mu = 50: only C
+    holdings, _ = holdings_after_contribution(wiped, 1000, contributionPolicy="shortfall")
+    # N so large that mu = H + N = 1080: A 540 - 50, B 324 - 30, C 216, i.e. the target weights of the whole.
+    assert [holdings[a] for a in "ABC"] == [pytest.approx(v, rel=1e-9) for v in (540, 324, 216)]
+
+
+def test_shortfall_equals_target_for_zero_contribution_one_asset_and_an_unfunded_start():
+    data = dataset(["2020-01-30", "2020-01-31", "2020-02-03", "2020-02-04"], {"A": [0.01, 0.02, -0.01], "B": [0.0, 0.01, 0.0]})
+    for kwargs in (dict(monthlyContributionUsd=0), dict(monthlyContributionUsd=50, initialUsd=0)):
+        a = run(data, {"A": 70, "B": 30}, **kwargs)
+        b = run(data, {"A": 70, "B": 30}, contributionPolicy="shortfall", **kwargs)
+        assert a["finalValue"] == pytest.approx(b["finalValue"], rel=1e-14) and a["twrEnd"] == pytest.approx(b["twrEnd"], rel=1e-14)
+    one = run(data, {"A": 100}, monthlyContributionUsd=50)
+    one_shortfall = run(data, {"A": 100}, monthlyContributionUsd=50, contributionPolicy="shortfall")
+    assert one["finalValue"] == pytest.approx(one_shortfall["finalValue"], rel=1e-14)
+
+
+def test_shortfall_purchases_sum_to_the_net_amount_by_bisection():
+    three = [0.5, 0.3, 0.2]
+    for holdings, weights, net in (
+        ([60, 30, 10], three, 14), ([0.0, 0.0, 0.0], three, 5), ([1e9, 1.0, 0.0], three, 3), ([10, 10, 10], three, 1e-9), ([5, 5], [0.5, 0.5], 1e12),
+    ):
+        buys = ve.shortfall_purchases([float(h) for h in holdings], weights, float(net))
+        assert all(b >= 0 for b in buys)
+        assert sum(buys) == pytest.approx(net, rel=1e-12)
+    assert ve.shortfall_purchases([1.0, 2.0], [0.5, 0.5], 0.0) == [0.0, 0.0]
