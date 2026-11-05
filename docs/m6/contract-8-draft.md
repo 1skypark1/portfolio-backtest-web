@@ -429,16 +429,16 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | 장부 | 전체 형식과 모든 이벤트 종류를 예약 | 주문 이벤트를 실제로 기록 |
 | 알림 | `plan_ready`, `attention` | 같다 |
 | 허용 목록과 상한 | 계산하고 표시만 | 강제. 수동 매수가 성공한 종목만 허용(ROADMAP:101) |
-| 가짜 서버 | 읽기 시나리오 F1~F13, F26 | 주문 시나리오 F14~F25 |
+| 가짜 서버 | 읽기 시나리오 F1~F13, F26, F27 | 주문 시나리오 F14~F25 |
 | 소유자 실행 | 서비스 사용자, 키 가져오기, 설치, 패스키 등록, 섀도, 수동 주문 2건 | 무장, 태그 빌드, 사전 절차, 소액 파일럿 |
 
 **M6 완료 조건.** 로드맵의 M6 조건(ROADMAP:130)을 확인할 수 있는 형태로 풀었다.
 1. `npm run check`가 통과하고, 건너뛴 테스트 수를 보고한다. CI가 통과한다. 검토자가 `pbl-toss`에 주문 생성 함수가 없음을 확인한다.
-2. 가짜 서버 시나리오 F1~F13과 F26이 게이트웨이 통합 시험으로 통과한다.
+2. 가짜 서버 시나리오 F1~F13과 F26, F27이 게이트웨이 통합 시험으로 통과한다.
 3. 장부 시험을 모두 통과한다. 변조, 삭제, 자르기, 옛 사본 복원은 탐지되고, 쓰는 중 kill은 손상을 남기지 않는다.
 4. 계획 계산: P10 proptest, 손계산 골든, Python 독립 검증기와 차이가 0이다. data-auditor 차단 지적이 0이다.
 5. API와 알림 화이트리스트 시험이 통과하고, 비밀 표식이 0회 나온다.
-6. 섀도: 소유자가 실행한 `pbl shadow report --redacted`가 D5를 충족한다. 오류 0, 완료한 점검 수가 예정 수와 같다, `shadow verify` 재현 차이 0.
+6. 섀도: 소유자가 실행한 `pbl shadow report --redacted`가 D5를 충족한다(시작 시점은 [결정 기록](../decisions.md)의 D5 보충). 오류 0, 완료한 점검 수가 예정 수와 같다, `shadow verify` 재현 차이 0.
 7. 폰: 소유자가 홈 화면 앱에서 패스키로 로그인해 네 탭을 확인한다. tailnet 밖에서는 접속이 실패하고, `serve status`에 Funnel이 없다. 그 전에 에이전트가 가짜 게이트웨이로 브라우저에서 먼저 확인한다.
 8. 수동 실행: D6 기준 두 건이 `MANUAL_MATCHED`이고 대사가 OK다.
 9. 검토: reviewer Opus high, data-auditor Fable high, `/security-review`에서 차단 지적이 0이다.
@@ -472,9 +472,9 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | S5 | 가짜 서버: 읽기 경로, 상태 모형, 시나리오, 가정 토글, 주입 API, 호출 횟수 계수 | `crates/pbl-toss-fake/**` | Sonnet medium | S0b, S0c | 전부. S4의 코드는 보지 않는다 | reviewer Opus high |
 | S6 | 독립 계획 검증기와 벡터(합성, 표준 라이브러리만 사용) | `scripts/verify_plan.py`, `tests/test_verify_plan.py`, `data/verification/plan_cases.json` | Sonnet high, S2와 다른 세션 | §8.5 | 전부 | data-auditor Fable high |
 | S7 | 알림: N1~N6, VAPID, RFC 8291 | `crates/pbl-notify/**` | Sonnet medium | S0b | 전부 | reviewer Opus high |
-| S8 | 게이트웨이: 점검 일정, 관측 조립, 대사와 계획 연결, 정지·재개, 읽기 API, 패스키 세션과 등록, 정적 제공과 CSP, 관리 소켓, 섀도 보고와 재현, 형태 점검, 가짜 서버 통합 시험 | `crates/pbl-gateway/**`(S0b 뒤에는 예시 JSON도 이 단계가 소유) | Sonnet high | S2, S3, S4 병합 | S9, S10 | reviewer Opus high, data-auditor Fable high(대사와 섀도), `/security-review` |
-| S9 | CLI: `status --redacted`, `resume`, `ack`(`--list`와 `<orderId>`), `key import`, `passkey enroll·list·revoke`, `ledger init·verify`, `shadow report·verify`, `toss shape-check`(게이트웨이에 위임) | `crates/pbl/**` | Sonnet medium | S2의 관리 프로토콜 | S8 | reviewer Opus high |
-| S10 | 운영: 런북, launchd 틀(비밀 없음), 설치 스크립트, 경계 점검(카나리). 서비스 사용자 이름이 정해지면 그 홈 전체의 deny를 지휘 세션에 요청한다(D1, `.claude/settings.json`은 지휘 세션 소유) | `docs/m6/runbook.md`, `ops/**` | Sonnet medium | S8과 S9의 인터페이스 | S8 | reviewer Opus high |
+| S8 | 게이트웨이: 점검 일정(섀도 시작 시점은 D5 보충), 관측 조립, 대사와 계획 연결, 정지·재개, 읽기 API, 패스키 세션과 등록, 정적 제공과 CSP, 관리 소켓, 섀도 보고와 재현, 형태 점검, 가짜 서버 통합 시험 | `crates/pbl-gateway/**`(S0b 뒤에는 예시 JSON도 이 단계가 소유) | Sonnet high | S2, S3, S4 병합 | S9, S10 | reviewer Opus high, data-auditor Fable high(대사와 섀도), `/security-review` |
+| S9 | CLI: `status --redacted`, `resume`, `ack`(`--list`, `<orderId>`, `--position`), `key import`, `passkey enroll·list·revoke`, `ledger init·verify`, `shadow report·verify`, `toss shape-check`(게이트웨이에 위임) | `crates/pbl/**` | Sonnet medium | S2의 관리 프로토콜 | S8 | reviewer Opus high |
+| S10 | 운영: 런북(설치한 날 새 장부의 첫 대사에서 ack가 필요할 수 있음을 적는다), launchd 틀(비밀 없음), 설치 스크립트, 경계 점검(카나리). 서비스 사용자 이름이 정해지면 그 홈 전체의 deny를 지휘 세션에 요청한다(D1, `.claude/settings.json`은 지휘 세션 소유) | `docs/m6/runbook.md`, `ops/**` | Sonnet medium | S8과 S9의 인터페이스 | S8 | reviewer Opus high |
 | S11 (M6b) | 화면: 로그인과 등록, 홈, 리밸런스(수동 실행 안내, 묶임 표시, 추가 자금), 기록, 서비스 워커, E2E | `src/features/account/**`, `src/api/gateway.ts`, `public/sw.js`, `e2e/account.spec.ts`, 셸의 탭 활성화 한 곳 | Sonnet medium(인증 흐름은 high) | M4 병합, S0b 예시 | S8 이후 통합 | reviewer Opus high, 소유자 폰 확인 |
 | S12 | 통합 검토와 회고 | 읽기 전용 | reviewer Opus high, data-auditor Fable high, planner Opus high | 전부 | | |
 
@@ -553,11 +553,12 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | F7 | 관측 불일치 | 읽는 사이에 보유 변경 | 다시 읽은 뒤 `SNAPSHOT_INCONSISTENT` | M6 |
 | F8 | 수동 주문과 부분 체결 | 장부에 `orderId`가 없고 다리와 맞는 주문 주입, 5주 중 3주 체결 뒤 닫힘 | `MANUAL_MATCHED`, `CLOSED_PARTIAL`, 대사가 보유 변화를 설명 | M6 |
 | F9 | 외부 주문 | 다리와 맞지 않는 주문 | `EXTERNAL_ORDER`, 다음 점검에서 계획 `SUPERSEDED` | M6 |
-| F10 | 분할, 이체 | 주문 없이 보유 2배 | `POSITION_UNEXPLAINED`, `pbl ack` 전까지 계획 없음 | M6 |
+| F10 | 분할, 이체 | 주문 없이 보유 2배 | `POSITION_UNEXPLAINED`, `pbl ack --position` 전까지 계획 없음 | M6 |
 | F11 | 목록 지연과 페이지 | N초 뒤에 노출, 여러 페이지 | 지연 동안 거짓 불일치 0 | M6 |
 | F12 | 시계 차이 | `Date`가 2분 어긋남 | `CLOCK_SKEW` | M6 |
 | F13 | 모르는 코드 | 읽기에 표에 없는 4xx | 미룸과 `UNCLASSIFIED_RESPONSE` 기록(섀도 오류) | M6 |
-| F26 | 새 장부와 구별할 수 없는 주문 | 새 장부(첫 설치와 `--recover` 둘 다)로 시작하고, 미체결 주문 또는 생성 거래일 이후 주문을 주입 | 첫 대사에서 `UNKNOWN_ORDER` 정지. 대상 일부만 ack하면 resume 거부. ack 뒤 resume 전까지 `PLAN_PROPOSED` 0건. 재시작해도 정지 유지. 같은 주문을 첫 대사 뒤에 주입하면 `EXTERNAL_ORDER`이고 정지하지 않는다 | M6 |
+| F26 | 새 장부와 구별할 수 없는 주문 | 새 장부(첫 설치와 `--recover` 둘 다)로 시작하고, 미체결 주문 또는 생성 거래일 이후 주문을 주입 | 첫 대사에서 `UNKNOWN_ORDER` 정지. 대상 일부만 ack하면 resume 거부. ack 뒤 resume 전까지 `PLAN_PROPOSED` 0건. 재시작해도 정지 유지. 변형: 첫 읽기가 429여도 다음 시도에서 정지하고, `HALT` 뒤 kill해도 정지한다. 같은 주문을 첫 대사 뒤에 주입하면 `EXTERNAL_ORDER`이고 정지하지 않는다 | M6 |
+| F27 | 어긋남을 받아들인 뒤 재개 | 장부의 주문이 브로커에서 사라짐, 체결 수량이 줄어듦 | `RECONCILE_MISMATCH`, ack 전 resume 거부, ack 뒤 새 대사 OK와 resume 성공, 같은 어긋남으로 다시 멈추지 않는다 | M6 |
 | F14 | 매수 422 `insufficient-buying-power` | 매수 거절 | `BUY_REJECTED`, 매도 POST 0, 재시도 0 | M7 |
 | F15 | 매수 422 `prerequisite-required` | 같다 | 같다. 그 종목은 허용 목록에서 빠진다 | M7 |
 | F16 | `idempotency-key-conflict` | | `UNKNOWN`과 정지, 그 뒤 POST 0 | M7 |
@@ -628,7 +629,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | 서비스 사용자 | macOS 사용자 생성과 비밀번호, D3과 D4 실측 | 런북, 권한 점검 스크립트 |
 | 키 | 서비스 사용자 터미널에서 `pbl key import`에 표준 입력으로 붙여 넣기 | 명령, Keychain 항목 이름, 비밀 표식 시험, 카나리 항목 |
 | 설치와 자동 시작 | `pbl-install <tag>`, launchd 등록, "정전 후 자동 시작" 켜기(ROADMAP:196) | 설치 스크립트, plist 틀, 재시동 확인 절차 |
-| 장부 | `pbl ledger init` | 명령, 시작 거부 시험 |
+| 장부 | `pbl ledger init`, 첫 대사가 멈추면 `pbl ack`와 `pbl resume` | 명령, 시작 거부 시험, 런북 |
 | Serve | 게이트웨이 포트를 `tailscale serve --bg`에 지정, `serve status` 확인 | Host 설정과 점검 항목 |
 | 패스키 | Mac에서 `pbl passkey enroll`, 폰에서 등록, 폐기 시험 | 등록 흐름, 가상 인증기 E2E |
 | 형태 점검 | `pbl toss shape-check` 실행, 불일치 목록만 전달 | 도구(키 경로와 형식만 출력, 값 없음) |

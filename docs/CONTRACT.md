@@ -518,7 +518,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | 주문 Order | `origin`(`ours`·`manual`·`external`), `planId?`, `legNo?`, `clientOrderId?`, `requestHash?`, `orderId?`, `state`, `filledQty`, `avgFillPriceUsd?` | `clientOrderId` 또는 `orderId` |
 | 체결 Fill | `orderId`, `filledQty`, `avgPriceUsd`, `feeUsd?`, `settlementDate?`, `observedAt`, `diffVsRefBp`, `diffVsCloseBp` | `(orderId, observedAt)` |
 | 대사 Reconcile | `snapshotId`, `ok`, `codes[]`, `positions[{symbol, deltaQty, explainedBy[]}]`, `cashDeltaUsd` | 이벤트 번호 |
-| 정지 Halt | `codes[]`, `by`(`owner-phone`·`owner-mac`·`system`) | 이벤트 번호 |
+| 정지 Halt | `codes[]`, `by`(`owner-phone`·`owner-mac`·`system`), `orderIds[]?`(건별 ack가 필요한 주문) | 이벤트 번호 |
 
 `clientOrderId`는 `pbl1-`에 무작위 Crockford base32 26자를 붙인 31자다(가정 A3). 다리마다 하나이고 다시 쓰지 않는다. 계좌, 금액, 종목 정보를 담지 않는다. 이 값은 주문 생성 응답에만 돌아오고 주문 목록, 상세, 웹소켓에는 없다(가정 A1 거짓). 그래서 멱등 키와 장부 기록으로만 쓰고, 브로커 목록에서 우리 주문을 가려내는 데 쓰지 않는다. 우리 주문은 장부에 기록한 `orderId`로 안다.
 
@@ -603,7 +603,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | `CLOSED_PARTIAL` | 일부 체결된 뒤 닫혔다(만료·취소) | 끝 |
 | `CLOSED_UNFILLED` | 체결 없이 닫혔다 | 끝 |
 | `REJECTED` | 확정 거절됐다(§8.8). 주문이 만들어지지 않았다 | 끝 |
-| `ABSENT` | `UNKNOWN`이었으나 만들어지지 않았다고 확정했다(U4) | 끝 |
+| `ABSENT` | `UNKNOWN`이었으나 만들어지지 않았다고 확정했다(U4). 또는 `orderId`가 있는데 브로커에 없음을 소유자가 받아들였다(O10) | 끝 |
 
 | 시작 | 사건 | 도착 | 조건과 부수 효과 |
 |---|---|---|---|
@@ -619,6 +619,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | `UNKNOWN` | 대사에서 브로커 주문 하나와 맞음 | 관측한 상태 | U2와 U3 |
 | `UNKNOWN` | U4의 세 조건을 모두 충족 | `ABSENT` | 소유자가 Mac에서 확인한다 |
 | 끝이 아닌 상태 | 대사 모순 | (그대로) | `RECONCILE_MISMATCH`로 정지한다 |
+| 모든 상태 | `RECONCILE_MISMATCH` 뒤 `ORDER_ACK` | 관측한 상태. 브로커에 없으면 `ABSENT` | O10 |
 
 수동 주문과 외부 주문(`origin` ≠ `ours`)은 처음 관측될 때 `ACCEPTED` 이후의 관측 상태로 들어온다. `INTENDED`, `UNKNOWN`, `ABSENT`를 거치지 않는다.
 
@@ -629,13 +630,14 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 - **O5. 자동 재전송은 없다.** 같은 `clientOrderId`로든 새 ID로든, 10분 멱등 창 안이든 밖이든 다시 보내지 않는다. 부분 체결의 남은 수량도 다시 보내지 않는다. 다시 주문하려면 새 계획과 새 승인이 필요하다.
 - **O6.** `UNKNOWN`이 하나라도 있으면 어떤 다리도 보내지 않는다(`ORDER_UNKNOWN`으로 정지).
 - **O7. 보내는 순서.** `full` 계획은 매수 다리를 먼저 보낸다. P6에 따라 매수는 이미 있는 달러로 충당된다. 매수가 하나라도 확정 거절되면 매도는 보내지 않고 정지한다. 매수를 모두 보낸 뒤 매도를 보낸다.
-- **O8.** 끝 상태에서 나가는 전이는 없다.
+- **O8.** 끝 상태에서 나가는 전이는 없다. 예외는 O10뿐이다.
 - **O9.** 관측에 따른 전이는 한 방향으로만 간다. 체결 수량은 줄지 않고, 끝 상태는 되돌아가지 않는다. 어기면 `RECONCILE_MISMATCH`다.
+- **O10. 소유자가 받아들인 어긋남.** `RECONCILE_MISMATCH`로 멈춘 주문에 `ORDER_ACK`가 있으면, 그 ack 때의 브로커 관측값이 그 주문의 새 기준이다. 브로커에 없는 주문은 체결 0으로 `ABSENT`가 되고, 보유 차이가 남으면 R5가 잡는다. 그 어긋남은 R3에서 다시 세지 않고, 이후 관측은 새 기준에서 O9를 따른다.
 
 **UNKNOWN 해소 (M7)**
 - **U1.** `UNKNOWN`에 들어가면 그 계획은 `HALTED`가 되고, 정지 코드는 `ORDER_UNKNOWN`이며, 알림 `attention`을 보낸다.
 - **U2.** 읽기만으로 찾는다. `listGraceSec`(기본 120초)가 지난 뒤, 5분 뒤, 그 뒤로는 점검 때마다 해당 종목과 거래일의 OPEN·CLOSED 목록을 읽는다(`from`·`to`는 KST 주문일이므로 뉴욕 거래일을 덮게 읽는다, 가정 A9). 목록에 `clientOrderId`가 없으므로(가정 A1 거짓) 종목, 방향, 수량, 지정가, 유형, 시각 창으로만 맞춘다. 장부에 이미 `orderId`가 있는 주문은 후보에서 뺀다.
-- **U3.** 후보가 정확히 하나면 그 상태로 옮기고 `ORDER_RESOLVED{by}`를 기록한다. 둘 이상이면 `UNKNOWN`으로 두고 소유자가 Mac에서 정한다.
+- **U3.** 후보가 정확히 하나면 그 상태로 옮기고 `ORDER_RESOLVED{orderId, by}`를 기록한다. 둘 이상이면 `UNKNOWN`으로 두고 소유자가 Mac에서 정한다.
 - **U4.** 후보가 없으면 아래 셋을 모두 충족할 때까지 `UNKNOWN`으로 둔다. 셋이 모두 맞아야 `ABSENT`가 된다.
   - (a) 그 주문이 살아 있을 수 있는 거래 세션이 끝났다.
   - (b) 그 종목의 보유 수량이 보내기 직전 관측과 같다.
@@ -665,16 +667,16 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 
 - **R1.** 브로커 값이 기준이다. 화면의 잔고, 주문, 체결은 마지막으로 관측한 브로커 값이다.
 - **R2. 시점.** 게이트웨이 시작 때, 정기 점검에서 계획을 만들기 전, (M7) 주문 응답마다, 장 마감 뒤 첫 점검(기본 마감 30분 뒤)에 한다.
-- **R3. 우리 주문.** 장부에서 `orderId`가 있는 주문은 모두 브로커 목록이나 상세에 있어야 하고, 상태가 O9를 지켜야 한다. 어기면 `RECONCILE_MISMATCH`다.
+- **R3. 장부의 주문.** 장부에 `orderId`가 있고 끝 상태가 아닌 주문은 `listGraceSec`가 지난 뒤 브로커 OPEN이나 CLOSED 목록에 있어야 하고, 상태가 O9를 지켜야 한다. 어기면 `RECONCILE_MISMATCH`다.
 - **R4. 장부에 없는 주문.** 목록에 `clientOrderId`가 없어(가정 A1 거짓) 장부에 없는 우리 주문을 브로커 목록에서 가려낼 수 없다. 그래서 이 점검은 하지 않는다. R5도 이런 주문을 잡지 못한다. 그 체결이 보유 변화를 설명하기 때문이다. 이런 주문이 생기는 경로는 둘이고 각각 다른 규칙이 막는다. 응답을 잃어 `orderId`를 받지 못한 `UNKNOWN` 주문은 U2가, 장부를 잃기 전에 낸 주문은 L8이 맡는다.
-  - 장부에 `UNKNOWN`이 있으면, U2의 속성에 맞는 주문은 분류하지 않고 U2 후보로 넘긴다.
+  - 장부에 `INTENDED`나 `UNKNOWN` 주문이 있으면, 그 속성(U2)에 맞는 주문은 분류하지 않고 후보로 둔다. `INTENDED`는 응답으로, `UNKNOWN`은 U2로 정해진다.
   - 그 밖에 장부에 `orderId`가 없는 주문은 P13에 맞으면 `MANUAL_MATCHED`로, 아니면 `EXTERNAL_ORDER`로 기록한다. `MANUAL_DIFFERENT`는 화면 표시이고 기록은 `EXTERNAL_ORDER`다.
-  - 조회 창: OPEN은 전량을 읽는다. CLOSED는 직전 대사의 거래일부터 오늘까지 읽는다(`from`·`to`는 KST 주문일이므로 뉴욕 거래일을 덮게 넓힌다, 가정 A9). 직전 대사가 없으면 L8의 생성 거래일부터 읽는다. `from`을 빼면 계좌 개설 이후 전체가 오므로 빼지 않는다.
-- **R5. 보유 변화 설명.** 직전 대사 관측과 이번 관측 사이의 종목별 보유 변화는, 그 사이 관측된 모든 주문(우리, 수동, 외부)의 체결 수량 변화의 합과 같아야 한다. 차이가 남으면 `POSITION_UNEXPLAINED`다. 분할, 이체(가정 A16)와 주문 목록에 나오지 않는 주문(가정 A10)이 여기에 걸린다. 직전 대사가 없으면 이번 관측이 첫 기준이다. 소유자가 Mac에서 `pbl ack`로 새 기준을 받아들일 때까지(`POSITION_ACK`) 계획을 만들지 않는다. M7에서는 정지한다.
+  - 조회 창: OPEN은 전량을 읽는다. CLOSED는 직전 대사의 거래일과 끝 상태가 아닌 장부 주문의 가장 이른 주문일 가운데 이른 날부터 오늘까지 읽는다(`from`·`to`는 KST 주문일이므로 뉴욕 거래일을 덮게 넓힌다, 가정 A9). 직전 대사가 없으면 L8의 생성 거래일부터 읽는다. `from`을 빼면 계좌 개설 이후 전체가 오므로 빼지 않는다.
+- **R5. 보유 변화 설명.** 직전 대사 관측과 이번 관측 사이의 종목별 보유 변화는, 그 사이 관측된 모든 주문(우리, 수동, 외부, R4의 후보)의 체결 수량 변화의 합과 같아야 한다. 차이가 남으면 `POSITION_UNEXPLAINED`다. 분할, 이체(가정 A16)와 주문 목록에 나오지 않는 주문(가정 A10)이 여기에 걸린다. 직전 대사가 없으면 이번 관측이 첫 기준이다. 소유자가 Mac에서 `pbl ack --position`으로 새 기준을 받아들일 때까지(`POSITION_ACK`) 계획을 만들지 않는다. M7에서는 정지한다.
 - **R6. 현금은 맞추지 않는다.** 보유 응답에 현금이 없고(가정 A15), 현금을 보여 주는 `buying-power`는 합계 하나뿐이라 배당, 환전, 입금, 미결제 대금을 나누어 볼 수 없다(가정 A6). `GET /transactions`에 이 유형들이 있지만 M6 읽기 범위 밖이다. 변화는 `cashDeltaUsd`로 기록만 한다. 계획은 언제나 새 관측의 매수 가능 금액을 쓴다.
 - **R7. 목록 반영 지연.** 주문이 생긴 뒤 `listGraceSec` 동안은 목록에 없어도 불일치로 보지 않는다(가정 A9).
 - **R8. 체결 기록.** 주문당 평균 1행을 `FILL_OBSERVED`로 기록한다. 계획의 refPrice와 그날 종가(브로커 일봉, 가정 A21) 대비 차이를 bp로 남긴다. 이 값이 기록 탭의 "체결과 시뮬레이션 가정"이다.
-- **R9.** 결과는 `RECONCILE{ok, codes}`로 남긴다. 계획(P2)과 재개(H4)에는 OK이고 신선한 대사가 필요하다.
+- **R9.** 결과는 `RECONCILE{ok, codes}`로 남긴다. 목록을 끝까지 읽지 못한 시도는 `RECONCILE`을 쓰지 않고 미룸 코드를 `CHECK`에 남긴다. 계획(P2)과 재개(H4)에는 OK이고 신선한 대사가 필요하다.
 
 ### 8.10 정지와 재개
 
@@ -706,11 +708,11 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 - **L8. 없으면 만들지 않는다.** 장부가 없으면 게이트웨이는 시작하지 않는다(`LEDGER_MISSING`). 새 장부는 소유자의 `pbl ledger init`으로만 만든다. §7의 기준선 규칙과 같다.
   - 체인이 깨진 뒤에는 `pbl ledger init --recover`를 쓴다. 옛 장부는 지우지 않고 이름을 바꿔 읽기 전용으로 보관한다.
   - `--recover`로 만든 장부는 `GENESIS.recovered=true`를 단다. 이 값은 기록일 뿐이고 아래 점검은 이 값과 상관없이 돈다. 앵커와 장부가 같은 폴더에 있어 함께 사라질 수 있으므로, 첫 설치와 소실을 구별할 근거가 없기 때문이다.
-  - **새 장부의 첫 대사.** 모든 새 장부에 적용한다. 첫 대사는 장부에 `RECONCILE`이 아직 없을 때 목록을 끝까지 읽은 대사다. 장부를 만들고 `listGraceSec`가 지난 뒤에 하고, 읽다가 미뤄지면(`RATE_LIMITED` 등) 첫 대사로 치지 않는다.
-  - 생성 거래일은 장부를 만든 시각 이하의 마지막 뉴욕 거래일이다. 미체결 주문이나 생성 거래일 이후에 낸 주문이 있으면, 우리 주문인지 구별할 수 없으므로(R4) 구별 없이 대상으로 삼는다.
-  - 대상이 있으면 대상마다 `EXTERNAL_ORDER`를 기록하고, `RECONCILE{ok=false}`와 `HALT{UNKNOWN_ORDER}`를 남긴다. 이 대사가 끝나면 첫 대사는 지나간 것이고, 재시작해도 정지는 H1로 유지된다.
-  - 소유자는 관리 소켓에서 `pbl ack --list`로 대상을 보고 `pbl ack <orderId>`로 건별로 받아들인다(`ORDER_ACK{orderId, code}`). 주문의 `origin`은 `external`로 남는다. `--list`는 `orderId`를 보여 주므로 소유자 터미널 전용이고 반출 진단이 아니다.
-  - 대상 전부에 `ORDER_ACK`가 있어야 `pbl resume`이 통과한다(H4).
+  - **새 장부의 첫 대사.** 모든 새 장부에 적용한다. 첫 대사는 장부에 `RECONCILE`이 아직 없을 때의 대사다. 장부를 만들고 `listGraceSec`가 지난 뒤에 하고, 읽다가 미뤄지면(`RATE_LIMITED` 등) `RECONCILE`을 쓰지 않으므로(R9) 첫 대사로 치지 않는다.
+  - 생성 거래일은 장부를 만든 시각 이하의 마지막 뉴욕 거래일이다. 미체결 주문이나 생성 거래일 이후에 낸 주문이 있으면, 우리 주문인지 구별할 수 없으므로(R4) 구별 없이 대상으로 삼는다. 대상 판정은 장부에 그 `orderId`가 있는지와 상관없다.
+  - 대상이 있으면 이 순서로 커밋한다. `HALT{codes:[UNKNOWN_ORDER], orderIds}`, 대상마다 `EXTERNAL_ORDER`(이미 있으면 다시 쓰지 않는다), `RECONCILE{ok=false}`. 중간에 죽으면 `RECONCILE`이 없으므로 첫 대사가 다시 돌고, 정지는 H1로 유지된다. 첫 대사가 끝난 뒤 생긴 주문은 대상이 아니다.
+  - 소유자는 관리 소켓에서 `pbl ack --list`로 대상을 보고 `pbl ack <orderId>`로 건별로 받아들인다(`ORDER_ACK{orderId, code, haltSeq}`, `haltSeq`는 그 `HALT`의 이벤트 번호). 주문의 `origin`은 `external`로 남는다. `--list`는 재개를 막는 모든 `HALT`의 `orderIds` 가운데 ack가 없는 것을 보여 준다. `orderId`가 나오므로 소유자 터미널 전용이고 반출 진단이 아니다.
+  - 재개를 막는 `HALT`의 `orderIds` 전부에 그 `haltSeq`의 `ORDER_ACK`가 있어야 `pbl resume`이 통과한다(H4). `RECONCILE_MISMATCH`도 같다.
 - **L9. 백업은 없다**(로드맵 소유자 결정). 장부를 잃으면 이력은 사라지고, 현재 상태는 브로커에서 다시 읽는다.
 - **L10. 이벤트 종류.** 예약한 것까지 포함한 목록이다.
 
@@ -784,9 +786,9 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | `CLOCK_SKEW` | 정지 | 브로커 `Date`와 30초 넘게 차이(가정 A17) 또는 L6 | 시계를 고친 뒤 resume | M6 |
 | `LEDGER_CHAIN_BROKEN`, `LEDGER_ANCHOR_MISMATCH` | 정지 | L5 | 소유자 조사 뒤 `pbl ledger init --recover` | M6 |
 | `LEDGER_WRITE_FAILED` | 정지 | L3 | 쓰기 시험이 성공한 뒤 resume | M6 |
-| `RECONCILE_MISMATCH` | 정지 | R3, O9 | 소유자가 조사한 뒤 `pbl ack <orderId>`(`ORDER_ACK`, 브로커 값을 기준으로 받아들인다)와 resume | M6·M7 |
+| `RECONCILE_MISMATCH` | 정지 | R3, O9 | 소유자가 조사한 뒤 대상 전부 `pbl ack <orderId>`(O10)와 resume | M6·M7 |
 | `UNKNOWN_ORDER` | 정지 | L8(새 장부의 첫 대사에서 구별할 수 없는 주문) | 대상 전부 `pbl ack <orderId>` 뒤 resume | M6 |
-| `POSITION_UNEXPLAINED` | M6 막음, M7 정지 | R5 | `pbl ack` | M6 |
+| `POSITION_UNEXPLAINED` | M6 막음, M7 정지 | R5 | `pbl ack --position` | M6 |
 | `PLAN_INVARIANT` | 정지 | P10 위반, 400 응답 | 수정본을 배포한 뒤 resume | M6 |
 | `UNCLASSIFIED_RESPONSE` | 읽기: 미룸과 기록, 주문: 정지 | 분류표에 없는 응답 | 분류표를 갱신 | M6·M7 |
 | `ORDER_UNKNOWN` | 정지 | O6, U1 | U2~U4로 해소한 뒤 resume | M7 |
