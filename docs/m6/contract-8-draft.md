@@ -466,15 +466,15 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | S0b | 워크스페이스 의존성, 크레이트 뼈대 7개와 각자의 의존성 선언, `Cargo.lock`, 승인 뒤 `deny.toml`, `.gitignore`에 장부 패턴, gitleaks 규칙 추가(면제 아님), API 예시 JSON | 최상위 `Cargo.toml`, `Cargo.lock`, `deny.toml`, `.gitignore`, `.gitleaks.toml`, `.github/workflows/ci.yml`, `crates/{pbl-account,pbl-ledger,pbl-toss,pbl-toss-fake,pbl-notify,pbl-gateway,pbl}/Cargo.toml`과 빈 진입점, `crates/pbl-gateway/api/examples/*.json` | Sonnet high | S0a의 §8 | S0c | reviewer Opus high |
 | S0c | 토스 응답 형태 표(경로, 헤더, 키 경로, 형식, 열거값, 오류 코드)와 소유자 대조 체크리스트 | `docs/m6/toss-shape.json`, `docs/m6/toss-shape.md` | Sonnet medium | 없음 | S0a, S0b | 소유자가 원문과 대조 |
 | S1 | 공유 규칙: §4 판정, 목표 금액 차이, 부족분 우선 납입 | `crates/pbl-core/**` | Sonnet high | §4 개정 | S2~S7. M3 세션과는 한 시점에 한 쪽만 쓴다 | data-auditor Fable high |
-| S2 | 계좌 순수 논리: JCS와 해시, 관측, P5~P10, 계획 상태, 관측 전이, R3~R7, 코드, 이벤트 타입, 관리 프로토콜 | `crates/pbl-account/**` | Sonnet high | S0b, S1 인터페이스 | S1, S3~S7 | data-auditor Fable high, reviewer Opus high |
-| S3 | 장부 저장: L1~L8, 검증, 앵커 | `crates/pbl-ledger/**` | Sonnet high | S0b | 전부 | data-auditor Fable high |
+| S2 | 계좌 순수 논리: JCS와 해시, 관측, P5~P10, 계획 상태, 관측 전이, R3~R7, L8의 새 장부 첫 대사 판정과 ack 전이, 코드, 이벤트 타입, 관리 프로토콜 | `crates/pbl-account/**` | Sonnet high | S0b, S1 인터페이스 | S1, S3~S7 | data-auditor Fable high, reviewer Opus high |
+| S3 | 장부 저장: L1~L8 중 저장 규칙(L8은 `GENESIS` 쓰기와 옛 장부 보관까지. 첫 대사 판정은 S2), 검증, 앵커 | `crates/pbl-ledger/**` | Sonnet high | S0b | 전부 | data-auditor Fable high |
 | S4 | 토스 읽기 클라이언트: 토큰과 잠금, 그룹별 속도 제한, 읽기 오류 분류, 비밀 가림, 호스트 허용 목록 | `crates/pbl-toss/**` | Sonnet high | S0b, S0c | 전부. S5의 코드는 보지 않는다 | reviewer Opus high |
 | S5 | 가짜 서버: 읽기 경로, 상태 모형, 시나리오, 가정 토글, 주입 API, 호출 횟수 계수 | `crates/pbl-toss-fake/**` | Sonnet medium | S0b, S0c | 전부. S4의 코드는 보지 않는다 | reviewer Opus high |
 | S6 | 독립 계획 검증기와 벡터(합성, 표준 라이브러리만 사용) | `scripts/verify_plan.py`, `tests/test_verify_plan.py`, `data/verification/plan_cases.json` | Sonnet high, S2와 다른 세션 | §8.5 | 전부 | data-auditor Fable high |
 | S7 | 알림: N1~N6, VAPID, RFC 8291 | `crates/pbl-notify/**` | Sonnet medium | S0b | 전부 | reviewer Opus high |
 | S8 | 게이트웨이: 점검 일정, 관측 조립, 대사와 계획 연결, 정지·재개, 읽기 API, 패스키 세션과 등록, 정적 제공과 CSP, 관리 소켓, 섀도 보고와 재현, 형태 점검, 가짜 서버 통합 시험 | `crates/pbl-gateway/**`(S0b 뒤에는 예시 JSON도 이 단계가 소유) | Sonnet high | S2, S3, S4 병합 | S9, S10 | reviewer Opus high, data-auditor Fable high(대사와 섀도), `/security-review` |
-| S9 | CLI: `status --redacted`, `resume`, `ack`, `key import`, `passkey enroll·list·revoke`, `ledger init·verify`, `shadow report·verify`, `toss shape-check`(게이트웨이에 위임) | `crates/pbl/**` | Sonnet medium | S2의 관리 프로토콜 | S8 | reviewer Opus high |
-| S10 | 운영: 런북, launchd 틀(비밀 없음), 설치 스크립트, 경계 점검(카나리) | `docs/m6/runbook.md`, `ops/**` | Sonnet medium | S8과 S9의 인터페이스 | S8 | reviewer Opus high |
+| S9 | CLI: `status --redacted`, `resume`, `ack`(`--list`와 `<orderId>`), `key import`, `passkey enroll·list·revoke`, `ledger init·verify`, `shadow report·verify`, `toss shape-check`(게이트웨이에 위임) | `crates/pbl/**` | Sonnet medium | S2의 관리 프로토콜 | S8 | reviewer Opus high |
+| S10 | 운영: 런북, launchd 틀(비밀 없음), 설치 스크립트, 경계 점검(카나리). 서비스 사용자 이름이 정해지면 그 홈 전체의 deny를 지휘 세션에 요청한다(D1, `.claude/settings.json`은 지휘 세션 소유) | `docs/m6/runbook.md`, `ops/**` | Sonnet medium | S8과 S9의 인터페이스 | S8 | reviewer Opus high |
 | S11 (M6b) | 화면: 로그인과 등록, 홈, 리밸런스(수동 실행 안내, 묶임 표시, 추가 자금), 기록, 서비스 워커, E2E | `src/features/account/**`, `src/api/gateway.ts`, `public/sw.js`, `e2e/account.spec.ts`, 셸의 탭 활성화 한 곳 | Sonnet medium(인증 흐름은 high) | M4 병합, S0b 예시 | S8 이후 통합 | reviewer Opus high, 소유자 폰 확인 |
 | S12 | 통합 검토와 회고 | 읽기 전용 | reviewer Opus high, data-auditor Fable high, planner Opus high | 전부 | | |
 
@@ -520,7 +520,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 
 | ID | 틀리면 바뀌는 곳 | 확인 방법과 시점 |
 |---|---|---|
-| A1 | **거짓으로 확정(S0c, M5).** R4를 하지 않고, U2는 속성 대조만 쓴다. 같은 종목, 방향, 수량의 주문이 둘이면 소유자가 정한다. 복구 장부는 L8이 막는다 | M6 수동 주문에서 필드가 생겼는지 형태 점검. M7 파일럿 |
+| A1 | **거짓으로 확정(S0c, M5).** R4를 하지 않고, U2는 속성 대조만 쓴다. U2의 속성(종목, 방향, 수량, 지정가, 유형, 시각 창)이 모두 같은 주문이 둘이면 소유자가 정한다. 새 장부는 L8이 막는다 | M6 수동 주문에서 필드가 생겼는지 형태 점검. M7 파일럿 |
 | A4, A5 | §8.8에서 확정 거절로 둔 행이 `UNKNOWN`으로 바뀌어 정지가 늘어난다 | 원문 대조. M7 가짜 서버 토글, 파일럿 |
 | A6 | P6과 P9. 확인되면 같은 날 매도 후 매수를 허용할지 따로 정한다 | M7 파일럿에서만 확인할 수 있다(research:31) |
 | A7, A8 | §8.7 표의 매핑 | 원문 대조, M6 수동 주문 관측 |
@@ -537,7 +537,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | A21 | P4의 판정과 R8의 차이 계산. 맞지 않으면 파이프라인 종가와 대조한다 | M6 섀도에서 dataset 종가와 비교 |
 | S1 | 키 보관 방식(D3) | M6 설치 첫날 소유자 실측 |
 | S2 | 섀도 기간 정의와 상시 가동 기대 | 소유자 실측(전원 재시작 1회) |
-| S3, S4 | W3과 N5. 패스키가 안 되면 Safari 승인 화면으로 대체한다(ROADMAP:204) | M5 |
+| S3, S4 | W3과 N5. M5에서 당일 동작을 확인했다. 패스키가 안 되면 Safari 승인 화면으로 대체한다 | 하루 뒤는 M6에서 처음 쓸 때 |
 | S5 | W5가 보조 수단이라는 판단이 이 가정에 기댄다 | 추론. 개발 계정에서 위조 헤더로 요청했을 때 세션 없이 401이 나는지 시험 |
 
 **가짜 서버 시나리오.** 열쇠가 되는 가정은 토글(A5, A6, A9, A10, A13)로 참과 거짓을 모두 돌린다. A1은 거짓으로 확정됐으므로 가짜 서버의 목록과 상세에 `clientOrderId`를 넣지 않는다.
@@ -551,13 +551,13 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | F5 | 휴장, 조기 마감, 장외 | 캘린더 변형 | `MARKET_CLOSED`, 조기 마감에 맞는 `cutoffAt` | M6 |
 | F6 | 지연 시세, 시세 시각 없음 | `quoteAt`이 오래됨 또는 없음 | `STALE_QUOTE` | M6 |
 | F7 | 관측 불일치 | 읽는 사이에 보유 변경 | 다시 읽은 뒤 `SNAPSHOT_INCONSISTENT` | M6 |
-| F8 | 수동 주문과 부분 체결 | 접두사 없는 주문 주입, 5주 중 3주 체결 뒤 닫힘 | `MANUAL_MATCHED`, `CLOSED_PARTIAL`, 대사가 보유 변화를 설명 | M6 |
+| F8 | 수동 주문과 부분 체결 | 장부에 `orderId`가 없고 다리와 맞는 주문 주입, 5주 중 3주 체결 뒤 닫힘 | `MANUAL_MATCHED`, `CLOSED_PARTIAL`, 대사가 보유 변화를 설명 | M6 |
 | F9 | 외부 주문 | 다리와 맞지 않는 주문 | `EXTERNAL_ORDER`, 다음 점검에서 계획 `SUPERSEDED` | M6 |
 | F10 | 분할, 이체 | 주문 없이 보유 2배 | `POSITION_UNEXPLAINED`, `pbl ack` 전까지 계획 없음 | M6 |
 | F11 | 목록 지연과 페이지 | N초 뒤에 노출, 여러 페이지 | 지연 동안 거짓 불일치 0 | M6 |
 | F12 | 시계 차이 | `Date`가 2분 어긋남 | `CLOCK_SKEW` | M6 |
 | F13 | 모르는 코드 | 읽기에 표에 없는 4xx | 미룸과 `UNCLASSIFIED_RESPONSE` 기록(섀도 오류) | M6 |
-| F26 | 복구 장부와 구별할 수 없는 주문 | `GENESIS.recovered=true` 장부로 시작하고, 미체결 주문 또는 복구 당일 주문을 주입 | 첫 대사에서 `UNKNOWN_ORDER` 정지, `pbl ack` 전까지 계획 없음. 같은 주문을 복구가 아닌 장부로 돌리면 `EXTERNAL_ORDER`이고 정지하지 않는다 | M6 |
+| F26 | 새 장부와 구별할 수 없는 주문 | 새 장부(첫 설치와 `--recover` 둘 다)로 시작하고, 미체결 주문 또는 생성 거래일 이후 주문을 주입 | 첫 대사에서 `UNKNOWN_ORDER` 정지. 대상 일부만 ack하면 resume 거부. ack 뒤 resume 전까지 `PLAN_PROPOSED` 0건. 재시작해도 정지 유지. 같은 주문을 첫 대사 뒤에 주입하면 `EXTERNAL_ORDER`이고 정지하지 않는다 | M6 |
 | F14 | 매수 422 `insufficient-buying-power` | 매수 거절 | `BUY_REJECTED`, 매도 POST 0, 재시도 0 | M7 |
 | F15 | 매수 422 `prerequisite-required` | 같다 | 같다. 그 종목은 허용 목록에서 빠진다 | M7 |
 | F16 | `idempotency-key-conflict` | | `UNKNOWN`과 정지, 그 뒤 POST 0 | M7 |
@@ -569,14 +569,14 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | F22 | kill 4지점 | 커밋 전, 커밋 후 전송 전, 전송 후 응답 전, 응답 후 커밋 전 | 다리마다 브로커 주문 1건 이하, 상태는 표대로 | M7 |
 | F23 | 주문 POST에 5xx | | `UNKNOWN` | M7 |
 | F24 | 두 번째 다리에서 `order-hours-closed` | | `PLAN_PARTIAL` | M7 |
-| F25 | 구별 안 되는 두 주문 | 같은 종목, 방향, 수량의 수동 주문과 우리 주문 | `UNKNOWN` 유지, 소유자가 정함 | M7 |
+| F25 | 구별 안 되는 두 주문 | U2의 속성이 모두 같은 수동 주문과 우리 주문. 지정가만 다른 변형도 돌린다 | 같으면 `UNKNOWN` 유지, 소유자가 정함. 지정가가 다르면 후보가 하나이므로 U3대로 해소하고, 수동 주문은 `EXTERNAL_ORDER`로 남는다 | M7 |
 
 ---
 
 ## 5. 위험과 반론
 
 **가장 큰 위험 세 가지**
-1. **`UNKNOWN`과 대사가 확인되지 않은 브로커 동작에 기대고 있다.** A1, A5, A9, A10이다. "없다"를 잘못 판단하면 중복 주문이 나고, 반대로 보수적으로 판단하면 정지가 잦아진다.
+1. **`UNKNOWN`과 대사가 확인되지 않은 브로커 동작에 기대고 있다.** A5, A9이다. A1은 거짓으로, A10은 문서상 참으로 확인됐고 A10의 실측이 남았다. "없다"를 잘못 판단하면 중복 주문이 나고, 반대로 보수적으로 판단하면 정지가 잦아진다.
    - 대응: 재전송을 절대 하지 않는다. `ABSENT`는 세션 종료, 보유 증거, 소유자 확인을 모두 요구한다.
    - M6의 수동 주문 2건으로 A9과 A10을 먼저 실측한다.
 2. **키, 장부와 에이전트가 같은 Mac에 있다.**

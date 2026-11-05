@@ -26,7 +26,15 @@
       "Edit(//Users/*/Library/Application Support/pbl/**)",
       "Read(~/Library/Application Support/pbl/**)",
       "Edit(~/Library/Application Support/pbl/**)",
-      "Bash(*Support/pbl*)"
+      "Bash(*Support/pbl*)",
+      "Bash(*cargo run*pbl*-- resume*)",
+      "Bash(*cargo run*pbl*-- ack*)",
+      "Bash(*cargo run*pbl*-- resolve*)",
+      "Bash(*cargo run*pbl*-- key import*)",
+      "Bash(*cargo run*pbl*-- passkey enroll*)",
+      "Bash(*cargo run*pbl*-- passkey revoke*)",
+      "Bash(*cargo run*pbl*-- ledger init*)",
+      "Bash(*cargo run*pbl*-- arm*)"
     ]
   },
   "hooks": {
