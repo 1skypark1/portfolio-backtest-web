@@ -8,18 +8,16 @@
 //! (해석 확정 4) and `fxApplied` taxes the won-denominated gain.
 
 use crate::calendar::month_number;
-use crate::contribution::shortfall_purchases;
 use crate::dataset::{PreparedAsset, PreparedDataset};
-use crate::rebalance::{TRADE_EPSILON, post_trade_weights, solve_post_trade_value};
+use crate::rebalance::solve_post_trade_value;
 use crate::tax_korea::{KoreaOutcome, KoreaParams, KoreaState, year_of};
 use crate::types::{RebalanceEvent, RebalanceTrigger};
+use pbl_core::band::breached_assets;
+use pbl_core::contribution::shortfall_purchases;
+use pbl_core::schedule::{calendar_due, composite_check_due, composite_restore_due, interval_due};
+use pbl_core::target::{moves_nothing, post_trade_weights, trade_amounts};
 
-/// One asset's weight limits in percent of the portfolio, already validated (`None` is no limit on that side).
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct AssetBounds {
-    pub min_pct: Option<f64>,
-    pub max_pct: Option<f64>,
-}
+pub use pbl_core::band::AssetBounds;
 
 /// A validated rebalance rule in the form the loop uses.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -422,7 +420,7 @@ fn due_today(
     match *rule {
         Rule::None => None,
         Rule::Calendar { step } => {
-            if prepared.is_last_of_month(i) && month_number(&dates[i]) % step == 0 {
+            if calendar_due(prepared.is_last_of_month(i), month_number(&dates[i]), step) {
                 Some(Execution {
                     trigger: RebalanceTrigger::Calendar,
                     full: true,
@@ -434,7 +432,7 @@ fn due_today(
             }
         }
         Rule::Interval { months: every } => {
-            if prepared.is_last_of_month(i) && (months[i] - months[s]) % every == 0 {
+            if interval_due(prepared.is_last_of_month(i), months[i], months[s], every) {
                 Some(Execution {
                     trigger: RebalanceTrigger::Interval,
                     full: true,
@@ -453,7 +451,7 @@ fn due_today(
         }),
         Rule::Composite { full, .. } => {
             let month = month_number(&dates[i]);
-            let restore = prepared.is_first_of_month(i) && (month == 1 || month == 7);
+            let restore = composite_restore_due(prepared.is_first_of_month(i), month);
             match (restore, waiting) {
                 // A restore day wins over the month-end check that lands on it; the check's date is kept.
                 (true, waiting) => Some(Execution {
@@ -486,26 +484,11 @@ fn decide(
 ) -> Option<Pending> {
     let band = match *rule {
         Rule::Band { band, .. } => band,
-        Rule::Composite { band, .. } if prepared.is_last_of_month(i) => band,
+        Rule::Composite { band, .. } if composite_check_due(prepared.is_last_of_month(i)) => band,
         _ => return None,
     };
     // The weight denominator is `total`, which holds the reinvest-off cash too (해석 확정 11).
-    // A side with a limit uses it (strictly); a side without keeps the band around the target, which together are
-    // exactly `|w - target| > band` when there are no limits (interpretation 12).
-    let breached: Vec<bool> = (0..target.len())
-        .map(|a| {
-            let w = holdings[a] / total;
-            let above = match bounds[a].max_pct {
-                Some(max) => w > max / 100.0,
-                None => w - target[a] > band,
-            };
-            let below = match bounds[a].min_pct {
-                Some(min) => w < min / 100.0,
-                None => target[a] - w > band,
-            };
-            above || below
-        })
-        .collect();
+    let breached = breached_assets(holdings, total, target, bounds, band);
     if breached.iter().any(|b| *b) {
         Some(Pending { index: i, breached })
     } else {
@@ -542,19 +525,14 @@ fn execute(
         },
     );
 
-    let drift: f64 = (0..k)
-        .map(|a| (post_weights[a] * total - holdings[a]).abs())
-        .sum();
-    if drift <= TRADE_EPSILON * total {
+    if moves_nothing(total, holdings, &post_weights) {
         return None;
     }
 
     let (trades, turnover, cost, tax, krw) = if let Some((kr, year, kappa)) = korea.as_mut() {
         kr.enter_year(*year);
         let value = kr.solve(total, holdings, &post_weights, cost_rate, *kappa);
-        let trades: Vec<f64> = (0..k)
-            .map(|a| post_weights[a] * value - holdings[a])
-            .collect();
+        let trades = trade_amounts(value, holdings, &post_weights);
         let turnover: f64 = trades.iter().map(|t| t.abs()).sum();
         let (gain, tax_krw) = kr.book_event(*year, holdings, &post_weights, value, *kappa);
         (
@@ -582,9 +560,7 @@ fn execute(
             cost_rate,
             tax_rate,
         );
-        let trades: Vec<f64> = (0..k)
-            .map(|a| post_weights[a] * value - holdings[a])
-            .collect();
+        let trades = trade_amounts(value, holdings, &post_weights);
         let turnover: f64 = trades.iter().map(|t| t.abs()).sum();
         let cost = cost_rate * turnover;
         let sold: f64 = (0..k)

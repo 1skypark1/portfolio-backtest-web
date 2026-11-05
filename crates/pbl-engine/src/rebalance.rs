@@ -1,8 +1,6 @@
-//! Rebalancing arithmetic: the post-trade value that pays its own costs and tax, and the target weights of a
-//! full or partial rebalance (docs/CONTRACT.md section 4).
-
-/// Share of the portfolio below which a "rebalance" moved nothing and is not an event (해석 확정 8).
-pub const TRADE_EPSILON: f64 = 1e-10;
+//! Rebalancing arithmetic: the post-trade value that pays its own costs and tax (docs/CONTRACT.md section 4). The
+//! target weights of a full or partial rebalance are shared with the live-account side and live in
+//! `pbl_core::target`.
 
 /// The residual `V - cost(v) - tax(v) - v` of the post-trade equation. Strictly decreasing in `v` while
 /// `cost_rate + tax_rate < 1`, so it has exactly one root.
@@ -83,46 +81,6 @@ pub fn solve_post_trade_value(
     }
 }
 
-/// Post-trade weights of a rebalance. `breached` is the set of assets outside the band at the decision close, or `None`
-/// for a full restore. A partial rebalance sets the breached assets to their targets and shares what is left, in
-/// proportion to the weight each other asset holds on the execution day (to their targets if they hold nothing).
-pub fn post_trade_weights(
-    target: &[f64],
-    pre_weights: &[f64],
-    breached: Option<&[bool]>,
-) -> Vec<f64> {
-    let Some(breached) = breached else {
-        return target.to_vec();
-    };
-    let count = breached.iter().filter(|b| **b).count();
-    if count == 0 || count == target.len() {
-        return target.to_vec();
-    }
-    let mut target_breached = 0.0;
-    let mut held_other = 0.0;
-    let mut target_other = 0.0;
-    for a in 0..target.len() {
-        if breached[a] {
-            target_breached += target[a];
-        } else {
-            held_other += pre_weights[a];
-            target_other += target[a];
-        }
-    }
-    let remainder = 1.0 - target_breached;
-    (0..target.len())
-        .map(|a| {
-            if breached[a] {
-                target[a]
-            } else if held_other > 0.0 {
-                pre_weights[a] / held_other * remainder
-            } else {
-                target[a] / target_other * remainder
-            }
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,24 +112,5 @@ mod tests {
         let v = solve_post_trade_value(100.0, &h, &w, &g, 0.0, t);
         // V' = 100 - t * (80 - 0.5 V') * 0.5 = 100 - 8 + 0.05 V' => V' = 92 / 0.95.
         assert!((v - 92.0 / 0.95).abs() < 1e-12, "{v}");
-    }
-
-    #[test]
-    fn partial_weights_share_the_remainder_by_held_weight() {
-        let target = [0.4, 0.3, 0.3];
-        let pre = [0.55, 0.30, 0.15];
-        let weights = post_trade_weights(&target, &pre, Some(&[true, false, false]));
-        assert!((weights[0] - 0.4).abs() < 1e-15);
-        assert!((weights[1] - 0.3 / 0.45 * 0.6).abs() < 1e-15);
-        assert!((weights[2] - 0.15 / 0.45 * 0.6).abs() < 1e-15);
-        assert!((weights.iter().sum::<f64>() - 1.0).abs() < 1e-15);
-        assert_eq!(post_trade_weights(&target, &pre, None), target.to_vec());
-        assert_eq!(
-            post_trade_weights(&target, &pre, Some(&[true, true, true])),
-            target.to_vec()
-        );
-        // Nothing held outside the breached set: fall back to the targets.
-        let from_zero = post_trade_weights(&target, &[1.0, 0.0, 0.0], Some(&[true, false, false]));
-        assert!((from_zero[1] - 0.3).abs() < 1e-15 && (from_zero[2] - 0.3).abs() < 1e-15);
     }
 }
