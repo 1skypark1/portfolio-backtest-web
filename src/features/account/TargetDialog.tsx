@@ -75,8 +75,13 @@ export function TargetDialog({ open, positions, onClose, onProposed }: Props) {
 
   const built = buildTarget(form)
   const total = sumBp(form)
-  const setAsset = (index: number, patch: Partial<FormAsset>): void => setForm((f) => ({ ...f, assets: f.assets.map((a, i) => (i === index ? { ...a, ...patch } : a)) }))
-  const setRule = (patch: Partial<FormRule>): void => setForm((f) => ({ ...f, rule: { ...f.rule, ...patch } }))
+  // Any change to the form takes the confirmation back: it was given for the values as they were.
+  const change = (update: (f: TargetForm) => TargetForm): void => {
+    setForm(update)
+    setAcknowledged(false)
+  }
+  const setAsset = (index: number, patch: Partial<FormAsset>): void => change((f) => ({ ...f, assets: f.assets.map((a, i) => (i === index ? { ...a, ...patch } : a)) }))
+  const setRule = (patch: Partial<FormRule>): void => change((f) => ({ ...f, rule: { ...f.rule, ...patch } }))
 
   const submit = async (): Promise<void> => {
     if (!built.ok) return
@@ -151,7 +156,7 @@ export function TargetDialog({ open, positions, onClose, onProposed }: Props) {
                   <span className="field__suffix">%</span>
                 </span>
               </label>
-              <button type="button" className="btn btn--quiet acct-btn acct-btn--icon" aria-label={`${asset.symbol || '이 종목'} 빼기`} onClick={() => setForm((f) => ({ ...f, assets: f.assets.filter((_, i) => i !== index) }))}>
+              <button type="button" className="btn btn--quiet acct-btn acct-btn--icon" aria-label={`${asset.symbol || '이 종목'} 빼기`} onClick={() => change((f) => ({ ...f, assets: f.assets.filter((_, i) => i !== index) }))}>
                 ×
               </button>
               <details className="acct-target-limits">
@@ -177,7 +182,7 @@ export function TargetDialog({ open, positions, onClose, onProposed }: Props) {
           ))}
         </div>
         <div className="acct-actions">
-          <button type="button" className="btn acct-btn" onClick={() => setForm((f) => ({ ...f, assets: [...f.assets, { symbol: '', weight: '', lower: '', upper: '' }] }))} data-testid="target-add">
+          <button type="button" className="btn acct-btn" onClick={() => change((f) => ({ ...f, assets: [...f.assets, { symbol: '', weight: '', lower: '', upper: '' }] }))} data-testid="target-add">
             종목 더하기
           </button>
           <p className="acct-sum" data-ok={total === 10000} data-testid="target-sum">
@@ -247,7 +252,7 @@ export function TargetDialog({ open, positions, onClose, onProposed }: Props) {
           <label className="field">
             <span className="field__label">목표에 기록하는 cooldownHours</span>
             <span className="field__box acct-input">
-              <input className="field__input acct-input__el" value={form.cooldownHours} onChange={(e) => setForm((f) => ({ ...f, cooldownHours: e.target.value }))} inputMode="numeric" data-testid="target-cooldown" />
+              <input className="field__input acct-input__el" value={form.cooldownHours} onChange={(e) => change((f) => ({ ...f, cooldownHours: e.target.value }))} inputMode="numeric" data-testid="target-cooldown" />
               <span className="field__suffix">시간</span>
             </span>
           </label>

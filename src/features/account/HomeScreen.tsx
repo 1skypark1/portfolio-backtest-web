@@ -132,7 +132,7 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
                         <RangeBar position={p} />
                         <p className="acct-muted acct-position__nums">
                           현재 {pctText(p.weightPct)} ·{' '}
-                          {p.upperPct > p.lowerPct ? `범위 ${pctText(p.lowerPct)}–${pctText(p.upperPct)}` : '범위 없음(이 규칙은 밴드로 판정하지 않음)'} · 목표 {pctText(p.targetPct)}
+                          {p.upperPct > p.lowerPct ? `범위 ${pctText(p.lowerPct)}–${pctText(p.upperPct)}` : '범위 폭 0(밴드가 없거나 폭이 0)'} · 목표 {pctText(p.targetPct)}
                         </p>
                       </>
                     )}

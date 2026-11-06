@@ -299,6 +299,12 @@ test.describe('home', () => {
     await expect(dialog.getByTestId('target-submit')).toBeDisabled()
     await dialog.getByTestId('target-ack').check()
     await expect(dialog.getByTestId('target-submit')).toBeEnabled()
+    // The confirmation was for these values: changing one takes it back.
+    await dialog.getByTestId('target-weight').first().fill('100.00')
+    await expect(dialog.getByTestId('target-ack')).not.toBeChecked()
+    await expect(dialog.getByTestId('target-submit')).toBeDisabled()
+    await dialog.getByTestId('target-ack').check()
+    await expect(dialog.getByTestId('target-submit')).toBeEnabled()
     await dialog.getByTestId('target-submit').click()
     await expect(dialog.getByTestId('target-done')).toContainText('2000')
 
