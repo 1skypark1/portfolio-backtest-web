@@ -38,6 +38,7 @@ struct Parsed {
     now: Millis,
     reason: Reason,
     halted: bool,
+    contribution: Option<Decimal>,
 }
 
 fn ms(v: &Value) -> Millis {
@@ -126,6 +127,9 @@ fn parse(case: &Value) -> Parsed {
         now: ms(&c["now"]),
         reason,
         halted,
+        contribution: case["contributionUsd"]
+            .as_str()
+            .map(|x| Decimal::parse(x).unwrap()),
     }
 }
 
@@ -138,6 +142,7 @@ fn letter(v: &Violation) -> &'static str {
         Violation::E => "e",
         Violation::F => "f",
         Violation::Destination => "partial",
+        Violation::I => "i",
     }
 }
 
@@ -167,7 +172,7 @@ fn run(case: &Value) -> Vec<String> {
         snapshot: &p.snapshot,
         config: &p.config,
         reason: p.reason,
-        contribution_usd: None,
+        contribution_usd: p.contribution,
         now: p.now,
         context: &p.context,
     };

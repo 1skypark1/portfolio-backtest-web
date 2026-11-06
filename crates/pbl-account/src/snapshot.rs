@@ -186,6 +186,12 @@ impl Snapshot {
         a == b
     }
 
+    /// A buying power below zero is a broker value that cannot be used (P8 blocks planning with `UNCLASSIFIED_RESPONSE`);
+    /// it is not a mixed observation, so [`Snapshot::is_well_formed`] does not cover it.
+    pub fn cash_is_usable(&self) -> bool {
+        !self.cash.usd_buying_power.micros().is_negative()
+    }
+
     /// Structural checks that hold for any snapshot the gateway assembles.
     pub fn is_well_formed(&self) -> bool {
         unique(self.holdings.iter().map(|h| h.symbol.as_str()))
@@ -195,7 +201,6 @@ impl Snapshot {
             && self.holdings.iter().all(|h| h.sellable_qty <= h.qty)
             && self.quotes.iter().all(|q| q.price_usd.is_positive())
             && self.prev_close.iter().all(|q| q.close_usd.is_positive())
-            && !self.cash.usd_buying_power.micros().is_negative()
     }
 }
 
