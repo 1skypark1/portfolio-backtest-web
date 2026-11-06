@@ -148,7 +148,7 @@
   margin: 0;
   padding-left: 1.2em;
   font-size: var(--text-sm);
-  color: var(--status-critical);
+  color: var(--status-warning);
 }
 
 /* ------------------------------------------------------------------ buttons and fields */
@@ -664,4 +664,25 @@
   .acct__in {
     max-width: 960px;
   }
+}
+
+.acct-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--touch);
+  font-size: var(--text-sm);
+}
+
+.acct-check input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+}
+
+.acct-leg__warn {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--status-warning);
 }

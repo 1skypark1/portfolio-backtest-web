@@ -18,6 +18,8 @@ function submitMessage(error: unknown): string {
         return '게이트웨이가 이 목표를 받지 않았습니다. 종목 코드, 비중 합계, 상하한을 확인하세요.'
       case 'UV_REQUIRED':
         return '방금 한 패스키 확인이 이 변경에 인정되지 않았습니다. 다시 시도하세요.'
+      case 'SESSION_REQUIRED':
+        return '패스키 서명이 받아들여지지 않았거나 로그인이 끝났습니다. 변경은 보내지 않았습니다. 다시 시도하세요.'
       case 'RATE_LIMITED':
         return '시도가 너무 많았습니다. 잠시 뒤에 다시 시도하세요.'
     }
@@ -54,6 +56,7 @@ export function TargetDialog({ open, positions, onClose, onProposed }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState<string | null>(null)
+  const [acknowledged, setAcknowledged] = useState(false)
 
   useEffect(() => {
     const dialog = ref.current
@@ -62,6 +65,7 @@ export function TargetDialog({ open, positions, onClose, onProposed }: Props) {
       setForm({ ...emptyForm(), assets: prefillFromPositions(positions) })
       setError('')
       setDone(null)
+      setAcknowledged(false)
       dialog.showModal()
     }
     if (!open && dialog.open) dialog.close()
@@ -111,7 +115,9 @@ export function TargetDialog({ open, positions, onClose, onProposed }: Props) {
           목표 변경
         </h2>
         <p className="acct-muted">제안한 뒤 대기 시간이 지나야 적용됩니다. 대기 중에는 홈에서 취소할 수 있습니다. 제안할 때마다 패스키 확인이 한 번 더 필요합니다.</p>
-        <p className="acct-muted">게이트웨이는 지금 목표의 규칙과 대기 시간을 알려 주지 않으므로 아래에서 직접 고릅니다. 상하한은 비워 두면 밴드 폭을 씁니다.</p>
+        <p className="acct-notice" data-testid="target-warning">
+          게이트웨이는 지금 목표의 규칙과 상하한을 알려 주지 않습니다. 아래 규칙은 지금 값이 아니라 새로 고르는 값이고, 상하한은 비워 두면 밴드 폭을 씁니다. 지금과 다르게 고르면 그대로 바뀝니다. 예를 들어 밴드 규칙을 “리밸런싱 없음”으로 고르면 계획이 나오지 않습니다.
+        </p>
 
         <div className="acct-target-rows">
           {form.assets.map((asset, index) => (
@@ -182,6 +188,7 @@ export function TargetDialog({ open, positions, onClose, onProposed }: Props) {
         <label className="field">
           <span className="field__label">리밸런싱 규칙</span>
           <select className="select acct-select" value={form.rule.kind} onChange={(e) => setRule({ kind: e.target.value as FormRule['kind'] })} data-testid="target-rule">
+            <option value="">선택하세요</option>
             {KINDS.map((k) => (
               <option key={k.id} value={k.id}>
                 {k.label}
@@ -235,12 +242,21 @@ export function TargetDialog({ open, positions, onClose, onProposed }: Props) {
             </label>
           </div>
         ) : null}
-        <label className="field">
-          <span className="field__label">제안 뒤 대기 시간(기본 72시간)</span>
-          <span className="field__box acct-input">
-            <input className="field__input acct-input__el" value={form.cooldownHours} onChange={(e) => setForm((f) => ({ ...f, cooldownHours: e.target.value }))} inputMode="numeric" data-testid="target-cooldown" />
-            <span className="field__suffix">시간</span>
-          </span>
+        <details className="acct-target-limits">
+          <summary>고급: cooldownHours</summary>
+          <label className="field">
+            <span className="field__label">목표에 기록하는 cooldownHours</span>
+            <span className="field__box acct-input">
+              <input className="field__input acct-input__el" value={form.cooldownHours} onChange={(e) => setForm((f) => ({ ...f, cooldownHours: e.target.value }))} inputMode="numeric" data-testid="target-cooldown" />
+              <span className="field__suffix">시간</span>
+            </span>
+          </label>
+          <p className="acct-muted">제안 뒤 적용까지의 대기 시간은 게이트웨이 설정(기본 72시간)이 정하고 이 값으로 바꿀 수 없습니다. 이 값은 목표 해시에 들어갑니다. 지금 목표의 값을 모르면 그대로 두세요.</p>
+        </details>
+
+        <label className="acct-check">
+          <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} data-testid="target-ack" />
+          <span>규칙, 상하한, 비중이 바꾸려는 값 그대로인지 확인했습니다.</span>
         </label>
 
         {!built.ok && form.assets.length > 0 && total === 10000 ? (
@@ -265,7 +281,7 @@ export function TargetDialog({ open, positions, onClose, onProposed }: Props) {
           <button type="button" className="btn acct-btn" onClick={onClose}>
             닫기
           </button>
-          <button type="submit" className="btn btn--strong acct-btn" disabled={busy || !built.ok || !passkeysSupported() || done !== null} data-testid="target-submit">
+          <button type="submit" className="btn btn--strong acct-btn" disabled={busy || !built.ok || !acknowledged || !passkeysSupported() || done !== null} data-testid="target-submit">
             {busy ? '확인하는 중…' : '패스키로 확인하고 제안'}
           </button>
         </div>

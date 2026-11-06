@@ -196,6 +196,16 @@ test.describe('home', () => {
     await expect(page.getByTestId('home-status')).toContainText('달러 부족')
   })
 
+  test('does not say there is nothing to do when the plan could not be read', async ({ page }) => {
+    const gw = freshGateway()
+    gw.force.set('GET /api/v1/plans/current', { status: 502 })
+    await start(page, gw)
+    await openTab(page, 'home')
+    await expect(page.getByTestId('home-status')).toHaveAttribute('data-state', 'unknown')
+    await expect(page.getByTestId('home-status')).not.toContainText('할 일 없음')
+    await expect(page.getByTestId('gateway-error')).toBeVisible()
+  })
+
   test('marks a funded open plan as ready', async ({ page }) => {
     const gw = freshGateway()
     gw.plan.plan.funded = true
@@ -280,6 +290,14 @@ test.describe('home', () => {
     await expect(dialog.getByTestId('target-sum')).toContainText('10.00%')
     await expect(dialog.getByTestId('target-submit')).toBeDisabled()
     await dialog.getByTestId('target-weight').first().fill('100')
+    // The rule is not known to the screen, so there is no default: nothing is sent until one is chosen and confirmed.
+    await expect(dialog.getByTestId('target-rule')).toHaveValue('')
+    await expect(dialog.getByTestId('target-warning')).toContainText('알려 주지 않습니다')
+    await expect(dialog.getByTestId('target-submit')).toBeDisabled()
+    await expect(dialog.getByTestId('target-problems')).toContainText('규칙')
+    await dialog.getByTestId('target-rule').selectOption('none')
+    await expect(dialog.getByTestId('target-submit')).toBeDisabled()
+    await dialog.getByTestId('target-ack').check()
     await expect(dialog.getByTestId('target-submit')).toBeEnabled()
     await dialog.getByTestId('target-submit').click()
     await expect(dialog.getByTestId('target-done')).toContainText('2000')
@@ -304,6 +322,8 @@ test.describe('home', () => {
     await page.getByTestId('login-button').click()
     await page.getByTestId('target-open').click()
     await page.getByTestId('target-weight').first().fill('100')
+    await page.getByTestId('target-rule').selectOption('composite')
+    await page.getByTestId('target-ack').check()
     gw.force.set('POST /api/v1/target', { status: 409, body: { error: 'target-unchanged' } })
     await page.getByTestId('target-submit').click()
     await expect(page.getByTestId('target-error')).toContainText('같습니다')
@@ -332,7 +352,11 @@ test.describe('rebalance', () => {
     await expect(leg).toContainText('$10.00')
     await expect(leg).toHaveAttribute('data-match', 'none')
     await expect(page.getByTestId('manual-guide')).toContainText('토스 앱')
+    // A buy that is not covered is not to be placed: the leg and the guide both say so.
+    await expect(page.getByTestId('leg-unfunded')).toContainText('내지 않습니다')
+    await expect(page.getByTestId('manual-unfunded')).toContainText('아직 내지 않습니다')
     await expect(page.getByTestId('plan-after')).toContainText('AAA')
+    await expect(page.getByTestId('plan-after')).toContainText('분모')
     // This build never places, approves or arms an order.
     await expect(page.getByRole('button', { name: /주문|승인|무장|실행|전송|매수하기|매도하기/ })).toHaveCount(0)
     await expect(page.locator('body')).not.toContainText(ZERO_PLAN_ID)
@@ -365,6 +389,8 @@ test.describe('rebalance', () => {
     await openTab(page, 'rebalance')
     await expect(page.getByTestId('plan')).toHaveAttribute('data-funded', 'true')
     await expect(page.getByTestId('plan-funding')).toHaveCount(0)
+    await expect(page.getByTestId('leg-unfunded')).toHaveCount(0)
+    await expect(page.getByTestId('manual-unfunded')).toHaveCount(0)
   })
 
   test('skipping asks twice and sends the marked request for that plan', async ({ page }) => {
@@ -519,6 +545,27 @@ test.describe('session and routes', () => {
     await page.goBack()
     await expect(page.getByTestId('home')).toBeVisible()
   })
+
+  test('the address keeps the tab a notification opened, and Back from the first tab change returns to the lab', async ({ page }) => {
+    const gw = freshGateway()
+    await start(page, gw, '#/rebalance')
+    await expect(page.getByTestId('rebalance')).toBeVisible()
+    // The lab's store clears a hash it does not know; the tab must still be in the address afterwards.
+    await page.waitForTimeout(200)
+    expect(new URL(page.url()).hash).toBe('#/rebalance')
+    await page.reload()
+    await expect(page.getByTestId('rebalance')).toBeVisible()
+  })
+
+  test('Back from a tab opened at the bare address returns to the lab', async ({ page }) => {
+    const gw = freshGateway()
+    await start(page, gw)
+    await openTab(page, 'home')
+    await expect(page.getByTestId('home')).toBeVisible()
+    await page.goBack()
+    await expect(page.getByTestId('display')).toBeVisible()
+    await expect(page.getByTestId('tab-lab')).toHaveAttribute('aria-current', 'page')
+  })
 })
 
 test.describe('notifications', () => {
@@ -614,6 +661,12 @@ test.describe('phone width', () => {
     await expect(page.getByTestId('target-dialog')).toBeVisible()
     await page.getByTestId('target-add').click()
     expect(await overflowOffenders(page), 'target dialog').toEqual([])
+    const small = await page.evaluate(() =>
+      [...document.querySelectorAll('dialog[open] button, dialog[open] input:not([type=checkbox]), dialog[open] select, dialog[open] summary')]
+        .map((el) => ({ name: `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 30)}`, h: (el.closest('.field__box') ?? el).getBoundingClientRect().height }))
+        .filter((e) => e.h < 43.5),
+    )
+    expect(small, 'target dialog controls').toEqual([])
   })
 
   test('everything pressed is at least 44px tall', async ({ page }) => {

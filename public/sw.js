@@ -45,7 +45,11 @@ self.addEventListener('notificationclick', (event) => {
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
       const open = windows.find((w) => w.url.startsWith(self.registration.scope))
       if (!open) return self.clients.openWindow(target)
-      return open.focus().then(() => open.navigate(target))
+      // A window this worker does not control refuses navigate(); then a new window is opened on the screen instead.
+      return open
+        .focus()
+        .then(() => open.navigate(target))
+        .catch(() => self.clients.openWindow(target))
     }),
   )
 })

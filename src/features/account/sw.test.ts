@@ -128,6 +128,13 @@ describe('the service worker', () => {
     expect(sw.opened).toEqual([])
   })
 
+  it('opens a new window when the open one refuses to be moved (a window the worker does not control)', async () => {
+    const sw = load()
+    sw.setClients([{ url: 'https://pbl.test/', focus: () => Promise.resolve(), navigate: () => Promise.reject(new TypeError('uncontrolled')) }])
+    await sw.click('/#/rebalance')
+    expect(sw.opened).toEqual(['https://pbl.test/#/rebalance'])
+  })
+
   it('refuses a path that is not one of the two screens', async () => {
     const sw = load()
     for (const bad of ['https://evil.test/', '//evil.test', '/#/lab', '/api/v1/halt', 5, undefined, null]) await sw.click(bad)

@@ -40,7 +40,7 @@ export function LogScreen() {
                     <dd>{pctText(f.assumedSlipPct)}</dd>
                   </div>
                 </dl>
-                <p className="acct-muted">평균 차이가 가정보다 늘 크면 백테스트의 거래 비용 가정이 낙관적이라는 뜻입니다. 양수는 불리한 방향입니다.</p>
+                <p className="acct-muted">평균 차이가 가정보다 늘 크면 백테스트의 거래 비용 가정이 낙관적이라는 뜻입니다. 이 요약에서는 양수가 불리한 방향입니다(매도는 부호를 뒤집어 셉니다). 아래 사건 줄의 차이는 체결가에서 기준가(계획을 만든 시세)를 뺀 값 그대로여서 방향을 따지지 않았습니다.</p>
               </>
             )
           }
@@ -87,6 +87,10 @@ function Entries() {
         return
       }
       setError(e)
+      if (replace) {
+        setItems([])
+        setNext(null)
+      }
       setState('error')
     }
   }
@@ -134,7 +138,7 @@ function Entries() {
                 {item.side ? <span className={`tone-${sideTone(item.side)}`}> {sideLabel(item.side)}</span> : null}
                 {item.qty !== undefined ? ` ${item.qty}주` : ''}
                 {item.priceUsd ? ` · ${usd(item.priceUsd)}` : ''}
-                {item.diffPct !== undefined ? <span className={`tone-${diffTone(item.diffPct)}`}> · 계획가 대비 {signedPctText(item.diffPct)}</span> : null}
+                {item.diffPct !== undefined ? <span> · 체결가 − 기준가 {signedPctText(item.diffPct)}</span> : null}
               </p>
             ) : null}
           </li>

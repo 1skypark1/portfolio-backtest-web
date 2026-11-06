@@ -25,6 +25,7 @@ function loginMessage(error: unknown): string {
 
 function enrollMessage(error: unknown): string {
   if (isCancelled(error)) return '패스키 등록을 취소했거나 시간이 지났습니다.'
+  if (error instanceof DOMException && error.name === 'InvalidStateError') return '이 기기에는 이미 패스키가 등록되어 있습니다. 로그인하세요.'
   if (error instanceof GatewayError && error.code === 'ENROLL_CODE_INVALID') {
     return '코드가 맞지 않거나 만료되었습니다(10분, 틀리면 5번까지). Mac에서 새 코드를 받으세요.'
   }

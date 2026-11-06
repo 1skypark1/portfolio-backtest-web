@@ -25,10 +25,15 @@ export function AppShell({ data }: { data: LoadedData }) {
   const [tab, setTab] = useState<TabId>(() => tabFromHash(window.location.hash) ?? 'lab')
   useEffect(() => {
     const follow = (): void => {
-      const next = tabFromHash(window.location.hash)
+      // Back from `#/home` to the bare address is the lab, where the app starts.
+      const next = tabFromHash(window.location.hash) ?? (window.location.hash === '' ? 'lab' : null)
       if (next) setTab(next)
     }
     window.addEventListener('hashchange', follow)
+    // The lab's own store clears whatever hash the page opened with (a shared-configuration link), which would drop the
+    // tab a notification opened. It does so in an effect that runs after this one, so the tab is written back after it.
+    const opened = tabFromHash(window.location.hash)
+    if (opened && opened !== 'lab') queueMicrotask(() => window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${hashForTab(opened)}`))
     return () => window.removeEventListener('hashchange', follow)
   }, [])
   const [settingsOpen, setSettingsOpen] = useState(false)

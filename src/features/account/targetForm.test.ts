@@ -4,6 +4,7 @@ import { buildTarget, emptyForm, parsePercentBp, prefillFromPositions, sumBp, ty
 function form(patch: Partial<TargetForm> = {}): TargetForm {
   return {
     ...emptyForm(),
+    rule: { ...emptyForm().rule, kind: 'none' },
     assets: [
       { symbol: 'BBB', weight: '40', lower: '', upper: '' },
       { symbol: 'AAA', weight: '60', lower: '', upper: '' },
@@ -41,6 +42,13 @@ describe('building a target', () => {
         cooldownHours: 72,
       },
     })
+  })
+
+  it('has no default rule: the current one is unknown, so a change that did not choose one is refused', () => {
+    expect(emptyForm().rule.kind).toBe('')
+    const out = buildTarget({ ...form(), rule: emptyForm().rule })
+    expect(out.ok).toBe(false)
+    expect(!out.ok && out.problems.join(' ')).toContain('규칙')
   })
 
   it('adds explicit limits only when typed', () => {

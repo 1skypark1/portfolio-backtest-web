@@ -3,7 +3,7 @@
 // and the calculator, which reads.
 
 import { useState } from 'react'
-import { GatewayError, getAccount, getContribution, getPlansCurrent, postSkip, type Contribution, type Plan } from '../../api/gateway'
+import { GatewayError, getContribution, getPlansCurrent, postSkip, type Contribution, type Plan } from '../../api/gateway'
 import { MATCH_LABEL, TIF_LABEL, VARIANT_LABEL, codeLabel, sideLabel, sideTone } from './labels'
 import { kst, pctText, usd } from './money'
 import { Card, Loaded, errorText } from './ui'
@@ -21,8 +21,6 @@ export function RebalanceScreen() {
   const session = useSession()
   const { status } = session
   const plan = useResource((signal) => getPlansCurrent(signal), [])
-  // The current weights are a convenience for the before-and-after table; the plan does not need them.
-  const account = useResource((signal) => getAccount(signal), [])
 
   return (
     <div className="acct-stack" data-testid="rebalance">
@@ -35,12 +33,7 @@ export function RebalanceScreen() {
       <Loaded resource={plan.state} reload={plan.reload} what="계획">
         {(p) =>
           p ? (
-            <PlanView
-              plan={p}
-              halted={status.halted}
-              current={account.state.status === 'ready' ? account.state.data.positions.map((x) => ({ symbol: x.symbol, weightPct: x.weightPct })) : []}
-              onChanged={plan.reload}
-            />
+            <PlanView plan={p} halted={status.halted} onChanged={plan.reload} />
           ) : (
             <Card testId="no-plan">
               <p className="acct-value">지금 검토할 계획이 없습니다.</p>
@@ -54,7 +47,7 @@ export function RebalanceScreen() {
   )
 }
 
-function PlanView({ plan, halted, current, onChanged }: { plan: Plan; halted: boolean; current: { symbol: string; weightPct: number }[]; onChanged(): void }) {
+function PlanView({ plan, halted, onChanged }: { plan: Plan; halted: boolean; onChanged(): void }) {
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -109,6 +102,11 @@ function PlanView({ plan, halted, current, onChanged }: { plan: Plan; halted: bo
               <p className="acct-leg__match" data-match={leg.match}>
                 {MATCH_LABEL[leg.match] ?? leg.match}
               </p>
+              {!plan.funded && leg.side === 'BUY' ? (
+                <p className="acct-leg__warn" data-testid="leg-unfunded">
+                  달러가 부족해 이 매수는 지금 내지 않습니다.
+                </p>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -169,27 +167,29 @@ function PlanView({ plan, halted, current, onChanged }: { plan: Plan; halted: bo
       </Card>
 
       {plan.after.length > 0 ? (
-        <Card title="현재 → 변경 후 비중" testId="plan-after">
+        <Card title="변경 후 비중" testId="plan-after">
           <ul className="acct-list">
-            {plan.after.map((a) => {
-              const now = current.find((c) => c.symbol === a.symbol)
-              return (
-                <li className="acct-after" key={a.symbol}>
-                  <span className="acct-after__symbol">{a.symbol}</span>
-                  <span className="acct-value">
-                    {now ? pctText(now.weightPct) : '없음'} → {pctText(a.weightPct)}
-                  </span>
-                </li>
-              )
-            })}
+            {plan.after.map((a) => (
+              <li className="acct-after" key={a.symbol}>
+                <span className="acct-after__symbol">{a.symbol}</span>
+                <span className="acct-value">{pctText(a.weightPct)}</span>
+              </li>
+            ))}
           </ul>
+          <p className="acct-muted">계획을 만든 시세에서, 목표 종목 평가액에 계획에 쓰는 현금을 더한 값을 100%로 잰 비중입니다. 홈의 현재 비중(현금 제외)과는 분모가 달라 그대로 비교할 수 없습니다.</p>
         </Card>
       ) : null}
 
       <Card title="토스 앱에서 직접 내기" testId="manual-guide">
         <p className="acct-value">이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.</p>
         <ol className="acct-steps">
-          <li>위 주문 목록의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.</li>
+          {plan.funded ? (
+            <li>위 주문 목록의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.</li>
+          ) : (
+            <li data-testid="manual-unfunded">
+              달러가 부족하니 이 계획의 매수 주문은 아직 내지 않습니다. 환전한 뒤 다음 점검에서 새로 나오는 계획을 기다리거나, 매도 주문이 있으면 매도만 토스 앱에서 냅니다.
+            </li>
+          )}
           <li>
             {kst(plan.cutoffAt)}(한국 시간) 전에 냅니다. 조기 마감일은 이 시각에 이미 반영되어 있습니다.
           </li>
@@ -265,7 +265,10 @@ function ContributionForm() {
           <input
             className="field__input acct-input__el"
             value={text}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => {
+              setText(event.target.value)
+              setResult(null)
+            }}
             inputMode="decimal"
             autoComplete="off"
             data-testid="contribution-usd"
@@ -296,6 +299,7 @@ function ContributionForm() {
               ))}
             </ul>
           )}
+          <p className="acct-muted">입력한 금액 {usd(result.usd)} 기준</p>
           <p className="acct-value">
             남는 돈 {usd(result.leftUsd)} <span className="acct-muted">· {kst(result.asOf)} 관측 기준</span>
           </p>

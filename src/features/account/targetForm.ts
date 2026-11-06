@@ -11,7 +11,8 @@ export interface FormAsset {
 }
 
 export interface FormRule {
-  kind: 'none' | 'calendar' | 'interval' | 'band' | 'composite'
+  /** Empty until the owner chooses: the gateway does not tell the screen the current rule, so there is no safe default. */
+  kind: '' | 'none' | 'calendar' | 'interval' | 'band' | 'composite'
   period: 'monthly' | 'quarterly' | 'semiannual' | 'annual'
   months: string
   startMonth: string
@@ -28,7 +29,7 @@ export interface TargetForm {
 export function emptyForm(): TargetForm {
   return {
     assets: [],
-    rule: { kind: 'none', period: 'monthly', months: '3', startMonth: '', bandPct: '5', policy: 'full' },
+    rule: { kind: '', period: 'monthly', months: '3', startMonth: '', bandPct: '5', policy: 'full' },
     cooldownHours: '72',
   }
 }
@@ -99,6 +100,9 @@ export function buildTarget(form: TargetForm): BuildResult {
 
 function buildRule(rule: FormRule, problems: string[]): TargetRule | null {
   switch (rule.kind) {
+    case '':
+      problems.push('리밸런싱 규칙을 고르세요. 지금 목표의 규칙은 이 화면이 읽을 수 없습니다.')
+      return null
     case 'none':
       return { kind: 'none' }
     case 'calendar':

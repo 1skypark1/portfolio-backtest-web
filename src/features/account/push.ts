@@ -31,6 +31,13 @@ export class PushError extends Error {
   }
 }
 
+/** A subscription that does not say which key it was made with is taken as matching. */
+function sameKey(have: ArrayBuffer | null | undefined, wanted: Uint8Array): boolean {
+  if (!have) return true
+  const bytes = new Uint8Array(have)
+  return bytes.length === wanted.length && bytes.every((b, i) => b === wanted[i])
+}
+
 function subscriptionJson(subscription: PushSubscription): PushSubscriptionJson {
   const json = subscription.toJSON()
   const keys = json.keys
@@ -52,7 +59,13 @@ export async function enablePush(): Promise<void> {
   }
   const registration = await navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`)
   await navigator.serviceWorker.ready
-  const existing = await registration.pushManager.getSubscription()
-  const subscription = existing ?? (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToBytes(key).buffer as ArrayBuffer }))
+  const wanted = b64urlToBytes(key)
+  let existing = await registration.pushManager.getSubscription()
+  // A subscription made with another key (the VAPID key changed) would be refused by the push service: start over.
+  if (existing && !sameKey(existing.options?.applicationServerKey, wanted)) {
+    await existing.unsubscribe()
+    existing = null
+  }
+  const subscription = existing ?? (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: wanted.buffer as ArrayBuffer }))
   await postSubscribe(subscriptionJson(subscription))
 }

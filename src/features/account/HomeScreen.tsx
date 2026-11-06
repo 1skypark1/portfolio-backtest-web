@@ -12,10 +12,12 @@ import { Card, ErrorBox, Loaded, errorText } from './ui'
 import { useResource } from './useResource'
 import { useSession } from './session'
 
-type HomeState = 'halted' | 'short' | 'plan' | 'idle'
+type HomeState = 'halted' | 'short' | 'plan' | 'idle' | 'unknown'
 
-export function homeState(status: Status, plan: Plan | null): HomeState {
+/** `plan` is undefined until the plan has been read (or could not be): then the answer is "not known", never "nothing to do". */
+export function homeState(status: Status, plan: Plan | null | undefined): HomeState {
   if (status.halted) return 'halted'
+  if (plan === undefined) return 'unknown'
   if (plan && plan.state === 'PROPOSED') return plan.funded ? 'plan' : 'short'
   return 'idle'
 }
@@ -25,6 +27,7 @@ const STATE_TEXT: Record<HomeState, { glyph: string; title: string; detail: stri
   short: { glyph: '!', title: '달러 부족', detail: '계획은 있지만 매수에 쓸 달러가 모자랍니다. 리밸런스 탭에서 두 가지 길을 확인하세요.' },
   plan: { glyph: '●', title: '계획 있음', detail: '검토할 계획이 있습니다. 리밸런스 탭에서 확인하고 토스 앱에서 직접 냅니다.' },
   idle: { glyph: '✓', title: '할 일 없음', detail: '지금 검토할 계획이 없습니다.' },
+  unknown: { glyph: '…', title: '확인하는 중', detail: '계획을 읽는 중이거나 읽지 못했습니다. 읽지 못했다면 아래 오류 상자에서 다시 시도하세요.' },
 }
 
 export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'): void }) {
@@ -38,7 +41,7 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
 
-  const state = homeState(status, plan.state.status === 'ready' ? plan.state.data : null)
+  const state = homeState(status, plan.state.status === 'ready' ? plan.state.data : undefined)
   const text = STATE_TEXT[state]
 
   const act = async (run: () => Promise<void>): Promise<void> => {
@@ -128,7 +131,8 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
                       <>
                         <RangeBar position={p} />
                         <p className="acct-muted acct-position__nums">
-                          현재 {pctText(p.weightPct)} · 범위 {pctText(p.lowerPct)}–{pctText(p.upperPct)} · 목표 {pctText(p.targetPct)}
+                          현재 {pctText(p.weightPct)} ·{' '}
+                          {p.upperPct > p.lowerPct ? `범위 ${pctText(p.lowerPct)}–${pctText(p.upperPct)}` : '범위 없음(이 규칙은 밴드로 판정하지 않음)'} · 목표 {pctText(p.targetPct)}
                         </p>
                       </>
                     )}
