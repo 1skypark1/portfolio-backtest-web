@@ -572,7 +572,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
   - **크기 총액 T0.** 목표 종목 보유의 `refPrice` 평가액 합 + P6이다. `full`의 목표 금액은 `T0 × weightBp / 10000`을 µ 단위로 내린 값이다. P10 (e)·(f)는 모든 계획에서 이 T0를 분모로 쓴다. 현금(P6)을 편입하므로 크기는 §4 해석 확정 11과 같은 방향이다.
   - **`partial`.** 목표 금액은 §4 `partial` 도착 금액이다. 이탈 종목은 `T0 × weightBp / 10000`, 나머지 종목은 `T0 − 이탈 종목 목표 금액 합`을 `refPrice` 평가액 비례로 나눈 금액이다. 비례 배분은 정확한 유리수로 계산한 뒤 µ 단위로 내린다. 이탈하지 않은 종목의 평가액 합이 0이면 `partial`은 `full`과 같다.
   - **달력 규칙**은 해당 기간의 마지막 거래일에 지금 시세로 계산한다(`rule`의 점검일은 §8.3).
-  - **납입(`reason=contribution`).** 같은 점검에서 `band`·`calendar` 계획이 없고, 아래 크기로 계산한 P7 결과에 매수 다리가 하나 이상 있을 때 `buysOnly` 계획을 낸다. 크기는 §4 `shortfall`이다. `h_a`는 목표 종목의 `refPrice` 평가액, `C`는 P6, `N = floor(C / (1 + feeRatePpm/10⁶)) − 10µ × 목표 종목 수`(µ 단위 내림)다. `N ≤ 0`이면 납입 계획이 없다. 목표 금액은 수준 채우기의 `μ·t_a`(`t_a = weightBp/10000`)이고, `μ`와 `μ·t_a`는 정확한 유리수로 계산한 뒤 µ 단위로 내린다. 그 차이(`buy_a`)를 P7에 쓴다. P10의 비중 분모는 다른 계획처럼 T0다. `GET /api/v1/contribution?usd=`는 `C` 자리에 그 금액을 넣어 같은 식으로 계산한다.
+  - **납입(`reason=contribution`).** 같은 점검에서 `band`·`calendar` 계획이 없고, 아래 크기로 계산한 P7 결과에 매수 다리가 하나 이상 있을 때 `buysOnly` 계획을 낸다. 크기는 §4 `shortfall`이다. `h_a`는 목표 종목의 `refPrice` 평가액, `C`는 P6, `N = floor(C / (1 + feeRatePpm/10⁶)) − 10µ × 목표 종목 수`(µ 단위 내림)다. `N ≤ 0`이면 납입 계획이 없다. 목표 금액은 수준 채우기의 `μ·t_a`(`t_a = weightBp/10000`)이고, `μ`와 `μ·t_a`는 정확한 유리수로 계산하고, 목표 금액 `μ·t_a`만 한 번 µ 단위로 내린다(`μ`를 먼저 내리지 않는다). 그 차이(`buy_a`)를 P7에 쓴다. P10의 비중 분모는 다른 계획처럼 T0다. `GET /api/v1/contribution?usd=`는 `C` 자리에 그 금액을 넣어 같은 식으로 계산한다.
   - **납입 정책(소유자 결정, 2026-11-06).** 실계좌 납입은 `shortfall`이다. 백테스트 화면의 기본값 `target`([결정](decisions.md) Q8)은 그대로 두고, 실계좌 비교 화면 반영은 S11에서 한다.
 - **P5. 매도 수량.** `floor(|차이| / refPrice)`로 정하고, 보유 수량과 매도 가능 수량 중 작은 쪽을 넘지 않는다.
 - **P6. 매수에 쓸 돈.** `P6 = max(0, cash.usdBuyingPower − feeReserveUsd)`다. `cash.usdBuyingPower`는 브로커 `cashBuyingPower`(USD, 가정 A15)다. 같은 계획의 매도 대금은 넣지 않는다. 같은 날 매도 대금을 다시 쓸 수 있다는 가정 A6이 확인되기 전까지 그렇다.
@@ -603,6 +603,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
   - (f) 범위 안에 있던 종목을 범위 밖으로 밀지 않는다.
   - (g) 다리 수와 금액이 `caps` 안이다. M6에서는 넘으면 표시만 하고, M7에서는 막는다.
   - (h) (M7) 허용 목록에 없는 종목이 없다.
+  - (i) 목표 밖 종목의 다리가 없다(§8.5 해석 확정 11). 검증기와 구현은 이 위반을 `"i"`로 적는다.
   - **(e)·(f)의 기준.** 비중은 목표 종목의 `refPrice` 평가액(실행 뒤는 다리 수량을 반영한 값)을 그 계획의 고정 T0(P4)로 나눈 값이다. (f)의 범위는 P4의 판정식에서 `v_a`를 이 `refPrice` 평가액으로, `V`를 T0로 바꾼 것이다. P4 판정 분모 `V`(현금을 뺀 `prevClose` 평가액)와 다르다. 판정식이 없는 규칙(`none`·`calendar`·`interval`)에는 (f)를 적용하지 않는다.
   - **`partial`.** `partial` 계획은 (e)·(f) 대신 이것을 본다. 모든 다리가 그 종목의 §4 `partial` 도착 금액(P4) 쪽으로만 움직이고, 도착 금액을 지나치면 그 차이가 1주 금액(`refPrice`) 미만이다. §4 `partial`은 이탈하지 않은 종목을 범위 밖으로 밀 수 있기 때문이다(§4 해석 확정 12.4).
 - **P11. 계획 상태.**
@@ -835,12 +836,12 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | `UNKNOWN_ORDER` | 정지 | L8(새 장부의 첫 대사에서 구별할 수 없는 주문) | 대상 전부 `pbl ack <orderId>` 뒤 resume | M6 |
 | `POSITION_UNEXPLAINED` | M6 막음, M7 정지 | R5 | `pbl ack --position` | M6 |
 | `PLAN_INVARIANT` | 정지 | P10 위반, 400 응답 | 수정본을 배포한 뒤 resume | M6 |
-| `UNCLASSIFIED_RESPONSE` | 읽기: 미룸과 기록, 주문: 정지 | 분류표에 없는 응답, 쓸 수 없는 `commissionRate`(P8) | 분류표를 갱신 | M6·M7 |
+| `UNCLASSIFIED_RESPONSE` | 읽기: 미룸과 기록, 주문: 정지 | 분류표에 없는 응답, 쓸 수 없는 `commissionRate`(P8), 음수 `usdBuyingPower` | 분류표를 갱신 | M6·M7 |
 | `ORDER_UNKNOWN` | 정지 | O6, U1 | U2~U4로 해소한 뒤 resume | M7 |
 | `BUY_REJECTED` | 정지 | §8.8의 422 | 소유자가 환전이나 사전 절차를 마친 뒤 resume | M7 |
 | `PLAN_PARTIAL` | 정지 | 첫 다리 뒤 거절 | 대사 OK 뒤 resume | M7 |
 | `IDEMPOTENCY_CONFLICT` | 정지 | §8.8 | 해소하고 버그를 고친 뒤 | M7 |
-| `MARKET_CLOSED`, `PAST_CUTOFF`, `STALE_QUOTE`, `SNAPSHOT_INCONSISTENT`, `OPEN_ORDERS_PRESENT`, `RECONCILE_STALE` | 막음 | P2, P3 | 다음 점검 | M6 |
+| `MARKET_CLOSED`, `PAST_CUTOFF`, `STALE_QUOTE`, `SNAPSHOT_INCONSISTENT`, `OPEN_ORDERS_PRESENT`, `RECONCILE_STALE` | 막음 | P2, P3. 세션이 `OPEN`이 아니면(`PRE`·`POST`·`CLOSED`) `MARKET_CLOSED` 하나만 내고 마감 판정은 하지 않는다 | 다음 점검 | M6 |
 | `TARGET_PENDING` | 표시만 | T2 | `effectiveAt` | M6 |
 | `CAP_EXCEEDED` | M6 표시, M7 막음 | P10(g) | | M6·M7 |
 | `NOT_ALLOWLISTED`, `SNAPSHOT_DRIFT` | 막음 | P10(h), A5 | 새 계획 | M7 |

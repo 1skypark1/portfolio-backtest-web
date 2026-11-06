@@ -57,6 +57,7 @@ S2(`crates/pbl-account`)와 S6(`scripts/verify_plan.py`)가 §8.5를 따로 구�
 | `status.liveOrders`는 M6에서 관측된 미체결 주문 수다. M7의 주문 무장과 무관하다 | §8.12가 뜻을 정하지 않았다(R-O2) |
 | 납입 `μ`는 정확한 유리수에서 한 번만 µ로 내린다(Rust). 검증기도 같게 한다 | 계약 3f가 두 방식을 모두 허용해 구현이 갈렸다. 2만 건에서 결과는 같았지만 한 식으로 고정한다(DA4) |
 | `usdBuyingPower`가 음수면 계획을 내지 않는다(Rust와 같다). 시장이 `CLOSED`면 막음 코드는 `MARKET_CLOSED` 하나이고 마감 판정은 하지 않는다. 목표 밖 종목의 다리는 P10 위반이다 | 검증기와 Rust가 갈린 경계를 안전한 쪽(Rust)으로 고정했다(DA5). 목표 밖 보유는 사거나 팔지 않는다(§8.5 해석 확정 11) |
+| (2026-11-06 보충, S6 벡터 대조) 음수 `usdBuyingPower`의 막음 코드는 `UNCLASSIFIED_RESPONSE`(쓸 수 없는 브로커 값, `commissionRate`와 같은 갈래). `MARKET_CLOSED` 하나만 내는 것은 `OPEN`이 아닌 모든 세션(`PRE`·`POST`·`CLOSED`). 목표 밖 다리는 새 불변식 P10(i), 글자 `"i"`(P10(h)는 M7 허용 목록이라 겹쳤다). 미리보기(`GET /contribution?usd=`)는 요청 금액을 `C`, P7 한도, T0의 P6 자리에 모두 쓴다(벡터 `contributionUsd`). 납입 목표 금액은 `μ·t_a`만 한 번 내린다(P4 문장을 고침) | S2와 검증기가 새 벡터 6건에서 갈렸다. `SNAPSHOT_INCONSISTENT`는 읽는 사이 관측이 섞인 경우라 뜻이 다르다. 미리보기는 "이 금액을 쓴다면"이므로 한도와 총액도 그 금액이어야 한다 |
 
 ## M6 S11: 화면이 찾은 계약 빈칸 (2026-11-06)
 
