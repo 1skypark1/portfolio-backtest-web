@@ -4,11 +4,29 @@
 # Order features never build here: no step passes --all-features or --features (docs/ROADMAP.md, "에이전트 경계").
 name: ci
 
+# Docs-only changes do not run CI (Actions minutes are limited; docs/harness/friction-log.md F19).
+# Later patterns override earlier ones. Re-included: files a test reads (docs/CONTRACT.md by pytest, the hooks by
+# tools/require-model-effort.test.mjs). A docs-only push skips the secret scan; the next run scans the whole history.
 on:
   push:
     branches: [main]
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - '!.claude/**'
+      - 'docs/CONTRACT.md'
+      - '.claude/hooks/**'
   pull_request:
     branches: [main]
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - '!.claude/**'
+      - 'docs/CONTRACT.md'
+      - '.claude/hooks/**'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -45,6 +63,11 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
       - name: Install Rust (version from rust-toolchain.toml)
         run: rustup toolchain install
+      # Caches ~/.cargo and target/ (native and wasm32); the key hashes rust-toolchain.toml, Cargo.toml and Cargo.lock.
+      # cache-bin off: cargo-deny and wasm-bindgen come only from the hash-pinned download of the next step.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: false
       # wasm-bindgen-cli is the prebuilt, hash-pinned binary of this action's manifest (tool `wasm-bindgen`, 0.2.130, linux x86_64).
       # Its version must equal the `wasm-bindgen = "=0.2.130"` pin in crates/pbl-wasm/Cargo.toml: `npm run build:wasm` checks it.
       - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 # v2.90.0
