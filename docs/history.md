@@ -2,6 +2,13 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-06: 티켓 #3 차트 확대 복귀 (구현 세션, Claude Sonnet 5.5 medium)
+
+- 한 일: 성장·낙폭 차트가 확대되어 있을 때만 캔버스 오른쪽 위에 「원래대로」 버튼을 보이고, 버튼과 캔버스 더블클릭이 「전체」와 같은 경로(`apply('all')`)로 리셋한다. 확대 판정은 순수 함수 `isZoomed`(`dataZones.ts`)로 분리했고 `useChartZoom`이 `zoomed`와 `reset`을 내놓는다. `ChartFrame`은 `zoomReset` 속성으로 버튼과 더블클릭을 붙인다. 버튼이 사라질 때 키보드 초점을 캔버스로 옮긴다.
+- 게이트: 원본 체크아웃 `npm run check` 통과(vitest 건너뜀 1: wasm↔native, pytest 775, 도구 40). 데이터·엔진 계산은 바꾸지 않아 `check:data`는 해당하지 않는다. e2e `npm run test:e2e -- e2e/zoom.spec.ts` 6건 통과(차트 2개 × 버튼·더블클릭·전체).
+- 검토: 1차 검토: 차단 0, 수정 권장 4(reviewer Opus high 두 축). 반영: 확대 중이 아닐 때 더블클릭 무시, 버튼 접근 이름(`… 확대 원래대로`), 리셋 뒤 초점 이동, 허용 오차 주석. 반영하지 않음: 버튼이 스크롤 범례의 오른쪽 화살표를 가릴 수 있음(화면에서 확인하지 못함), 버튼 터치 영역 28px, e2e가 1440px만 돌고 리셋 뒤 실제 보이는 범위는 보지 않음, 리셋 훅의 단위 테스트 없음(`reset`은 `apply('all')` 한 줄).
+- 마찰과 결정: 병합 락을 다른 세션이 쥐고 있어 잠시 기다렸다. 락 획득을 `&&`로 확인한 명령 뒤에 `;`로 병합을 이어 써서 락 없이 ff 병합을 시도했으나 실패해 변경은 없었다. 다음엔 락 획득 실패 시 즉시 멈춘다. 워크트리에는 `.venv`가 없어 `check`가 `test:py`에서 멈추므로 원본 체크아웃에서 돌렸다.
+
 ## 2026-11-06: 티켓 #5 자동 업데이트 준비 (구현 세션, Claude Sonnet 5.5 high)
 
 - 한 일: 평일 07:00(시스템 시계, KST 경고 포함) 증분 업데이트를 도는 launchd 사용자 작업의 정의와 스크립트를 만들었다. [`ops/auto-update-run.sh`](../ops/auto-update-run.sh)(START와 OK·FAILED 줄, 종료 코드 전달), [`ops/pbl-update.plist.tmpl`](../ops/pbl-update.plist.tmpl)(원본 체크아웃의 `.venv`로 `update_data.py --incremental`, `RunAtLoad`·`KeepAlive` 없음), [`ops/install-auto-update.sh`](../ops/install-auto-update.sh)와 `ops/uninstall-auto-update.sh`(둘 다 dry-run 기본, `--apply`로 실행). 설치는 하지 않았다(`~/Library`와 launchctl을 건드리지 않았고 테스트는 임시 홈과 launchctl 대역을 쓴다). 안내는 [data-auto-update](data-auto-update.md), 설치는 소유자 티켓 #11이다.

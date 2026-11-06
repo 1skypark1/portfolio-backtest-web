@@ -15,7 +15,7 @@
 
 ## 다음 할 일
 
-**첫 기능:** 진행 중인 명세 이슈: [#1 시장 탭, 입력 중 쉼표, 차트 확대 복귀](https://github.com/1skypark1/portfolio-backtest-web/issues/1). 티켓은 #1의 하위 이슈 #2–#11이고 선행 관계는 GitHub 의존성으로 걸었다. #2 입력 중 쉼표와 #5 자동 업데이트 준비는 완료·병합했다(2026-11-06). 바로 시작할 수 있는 것: #3 차트 확대 복귀, #4 시장 탭 첫 줄(데이터). #5는 launchd 작업의 정의와 설치·제거 스크립트만 만들었고 설치는 하지 않았다([안내](data-auto-update.md)). #11 자동 업데이트 설치는 소유자 티켓(`ready-for-human`)이고, 설치 명령은 [안내](data-auto-update.md)에 있다. 용어는 [GLOSSARY](../GLOSSARY.md), 시장 시계열 분리는 [ADR 0001](adr/0001-separate-market-series.md).
+**첫 기능:** 진행 중인 명세 이슈: [#1 시장 탭, 입력 중 쉼표, 차트 확대 복귀](https://github.com/1skypark1/portfolio-backtest-web/issues/1). 티켓은 #1의 하위 이슈 #2–#11이고 선행 관계는 GitHub 의존성으로 걸었다. #2 입력 중 쉼표, #3 차트 확대 복귀, #5 자동 업데이트 준비는 완료·병합했다(2026-11-06). 바로 시작할 수 있는 것: #4 시장 탭 첫 줄(데이터). #5는 launchd 작업의 정의와 설치·제거 스크립트만 만들었고 설치는 하지 않았다([안내](data-auto-update.md)). #11 자동 업데이트 설치는 소유자 티켓(`ready-for-human`)이고, 설치 명령은 [안내](data-auto-update.md)에 있다. 용어는 [GLOSSARY](../GLOSSARY.md), 시장 시계열 분리는 [ADR 0001](adr/0001-separate-market-series.md).
 
 **M6 S12 통합 검토와 재검토(2026-11-06, 재검토 대상 `70e8a04..8e820d6`):** 지적과 판정은 [M6 검토](m6/review.md)의 "재검토" 절에 있다.
 - 완료 조건: 1~5와 9는 충족이다. 6~8은 소유자 대기다(설치, 섀도, 폰, 수동 두 건).
