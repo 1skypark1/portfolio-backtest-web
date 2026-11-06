@@ -186,6 +186,9 @@ fn fill_info(o: &pbl_toss::Order) -> FillInfo {
 pub struct OrderLists {
     pub orders: Vec<BrokerOrder>,
     pub fills: BTreeMap<String, FillInfo>,
+    /// Official closes (A21) of the days a fill may be compared with, by `(symbol, trading day)`. Filled in by the check only
+    /// when the close exists, i.e. after the day's close; empty otherwise.
+    pub closes: BTreeMap<(String, TradingDate), Decimal>,
 }
 
 fn order_to_broker(o: &pbl_toss::Order, list: ListKind) -> Result<BrokerOrder, ReadFail> {
@@ -494,6 +497,28 @@ impl Broker {
             holdings_stable,
             date_header_seen: skew.seen_header,
         })
+    }
+
+    /// The daily closes (raw, `adjusted=false`) of `symbols` for the last days, by `(symbol, day)`. A symbol whose candles cannot
+    /// be read is simply absent; the first failure that says the broker is down or the answer is odd is returned.
+    pub fn closes(
+        &self,
+        symbols: &[String],
+        clock: &dyn crate::clock::GwClock,
+    ) -> Result<BTreeMap<(String, TradingDate), Decimal>, ReadFail> {
+        let mut skew = SkewCheck::new(clock);
+        let mut out = BTreeMap::new();
+        for symbol in symbols {
+            let mut q = CandlesQuery::daily(symbol);
+            q.count = Some(10);
+            let candles = skew.track(self.api.candles(&q))?.value.candles;
+            for c in &candles {
+                let day = candle_day(time(&c.timestamp)?);
+                out.insert((symbol.clone(), day), dec(&c.close_price)?);
+            }
+        }
+        skew.finish()?;
+        Ok(out)
     }
 
     /// Held quantities (symbol, whole shares), ascending: the cheap re-read that brackets the order lists.
