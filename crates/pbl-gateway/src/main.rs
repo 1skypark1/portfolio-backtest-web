@@ -33,6 +33,7 @@ async fn main() {
         dir,
         keys: Arc::new(MacKeychain::new("pbl-gateway")),
         clock: run::system_clock(),
+        broker_factory: None,
     };
     match run::start(opts).await {
         Ok(running) => running.wait().await,
