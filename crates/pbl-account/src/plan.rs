@@ -225,6 +225,8 @@ pub enum Violation {
     F,
     /// `partial` plans: a leg moves away from, or far past, its §4 destination amount.
     Destination,
+    /// A leg for a symbol that is not in the target (P10 (i); (h) is the M7 allow-list).
+    I,
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -279,8 +281,9 @@ pub fn gate(
     if ctx.position_unexplained {
         codes.push(Code::PositionUnexplained);
     }
-    // P8: without the broker's rate there is no fee estimate, so no plan. No block code fits better.
-    if snapshot.fee_rate_ppm().is_none() {
+    // P8: without the broker's rate there is no fee estimate, so no plan. No block code fits better. A buying power below
+    // zero is an unusable broker value of the same kind.
+    if snapshot.fee_rate_ppm().is_none() || !snapshot.cash_is_usable() {
         codes.push(Code::UnclassifiedResponse);
     }
     codes
@@ -649,10 +652,10 @@ pub fn make_plan(
     } else if variant == Variant::BuysOnly {
         trim_to_budget(&calcs, &dest, &mut sz, budget, ppm);
     }
-    // A contribution preview may use more than the buying power (`?usd=`); then the plan is shown but not funded.
+    // A contribution preview (`?usd=`) puts the requested amount in the place of P6 everywhere, so `budget` is the limit.
     let need = total_need(&calcs, &sz, ppm);
     let funded = if variant == Variant::BuysOnly {
-        need <= p6.min(budget)
+        need <= budget
     } else {
         funded
     };
@@ -738,7 +741,7 @@ pub fn make_plan(
         let short = if funded {
             Decimal::ZERO
         } else {
-            Decimal::from_micros((need - p6).max(0))
+            Decimal::from_micros((need - budget).max(0))
                 .and_then(Decimal::ceil_cent)
                 .map_err(|_| PlanError::TooLarge)?
         };
@@ -925,7 +928,7 @@ pub fn all_violations(
         .iter()
         .any(|l| target.index_of(&l.symbol).is_none())
     {
-        bad.push(Violation::A); // a leg outside the target is never valid
+        bad.push(Violation::I); // P10 (i): a leg outside the target
     } else if let Some(dest) = &ctx.partial_destinations {
         // `partial`: every leg moves toward its destination and overshoots it by less than one share.
         let off = plan.legs.iter().any(|l| {

@@ -176,27 +176,90 @@ fn contribution_never_spends_more_than_the_contribution() {
 }
 
 #[test]
-fn a_preview_above_the_buying_power_is_not_funded() {
-    // `?usd=1000` with 50 of buying power: the legs are shown, the plan is not approvable (P10 (c) is against P6).
+fn a_preview_amount_replaces_the_buying_power_everywhere() {
+    // Section 8.5 P4 (2026-11-06): `?usd=` is C, the P7 limit and the P6 slot of T0. With 50 of buying power a preview of
+    // 1000 is funded against 1000; a preview of 40 against 40.
     let t = target(&[("AAA", 5000), ("BBB", 5000)], Policy::Full, 500);
     let snap = snapshot(&[("AAA", 10, "10.00"), ("BBB", 10, "10.00")], "50");
-    let p = plans(run(&t, &snap, Reason::Contribution, Some(d("1000"))).unwrap()).remove(0);
-    assert!(!p.funded);
-    let need: i128 = p
+    let big = plans(run(&t, &snap, Reason::Contribution, Some(d("1000"))).unwrap()).remove(0);
+    let need: i128 = big
         .buy_legs()
         .map(|l| l.est_notional_usd.micros() + l.est_fee_usd.micros())
         .sum();
-    assert!(need > 50_000_000);
+    assert!(big.funded && big.short_usd == Decimal::ZERO);
+    assert!(need > 50_000_000 && need <= 1_000_000_000, "{need}");
+    let small = plans(run(&t, &snap, Reason::Contribution, Some(d("40"))).unwrap()).remove(0);
+    let spent: i128 = small
+        .buy_legs()
+        .map(|l| l.est_notional_usd.micros() + l.est_fee_usd.micros())
+        .sum();
+    assert!(small.funded && spent <= 40_000_000);
+    // the invariant context re-checks the same plan with the same limit
+    let cfg = Config::default();
+    let ctx_ok = ctx_ok(&snap);
+    let input = PlanInput {
+        target: &t,
+        snapshot: &snap,
+        config: &cfg,
+        reason: Reason::Contribution,
+        contribution_usd: Some(d("1000")),
+        now: t_now(),
+        context: &ctx_ok,
+    };
+    let ic = invariant_context(&input).unwrap();
+    assert_eq!(ic.budget, 1_000_000_000);
+    assert!(all_violations(&big, &snap, &t, &ic).unwrap().0.is_empty());
+}
+
+#[test]
+fn a_negative_buying_power_is_an_unusable_broker_value() {
+    let t = target(&[("AAA", 5000), ("BBB", 5000)], Policy::Full, 500);
+    let mut snap = snapshot(&[("AAA", 10, "10.00"), ("BBB", 10, "10.00")], "0");
+    snap.cash.usd_buying_power = Decimal::from_micros(-1_000_000).unwrap();
+    let ctx = ctx_ok(&snap);
     assert_eq!(
-        p.short_usd,
-        Decimal::from_micros(need - 50_000_000)
-            .unwrap()
-            .ceil_cent()
-            .unwrap()
+        gate(&snap, &t, &Config::default(), &ctx, t_now()),
+        vec![Code::UnclassifiedResponse]
     );
-    // within the buying power it is funded
-    let ok = plans(run(&t, &snap, Reason::Contribution, Some(d("40"))).unwrap()).remove(0);
-    assert!(ok.funded && ok.short_usd == Decimal::ZERO);
+}
+
+#[test]
+fn a_session_that_is_not_open_gives_only_market_closed() {
+    let tgt = target(&[("AAA", 5000), ("BBB", 5000)], Policy::Full, 500);
+    let snap0 = snapshot(&[("AAA", 10, "10.00"), ("BBB", 10, "10.00")], "0");
+    for state in [SessionState::Pre, SessionState::Post, SessionState::Closed] {
+        let mut snap = snap0.clone();
+        snap.session.state = state;
+        // also past the cutoff: the cutoff is not judged when the market is not open
+        let late = t("2000-01-03T20:30:00.000Z");
+        let mut ctx = ctx_ok(&snap);
+        ctx.last_reconcile = Some(ReconcileMark {
+            at: t("2000-01-03T20:25:00.000Z"),
+            ok: true,
+        });
+        snap.quotes
+            .iter_mut()
+            .for_each(|q| q.quote_at = Some(t("2000-01-03T20:29:30.000Z")));
+        snap.parts
+            .values_mut()
+            .for_each(|v| *v = t("2000-01-03T20:29:30.000Z"));
+        assert_eq!(
+            gate(&snap, &tgt, &Config::default(), &ctx, late),
+            vec![Code::MarketClosed],
+            "{state:?}"
+        );
+    }
+}
+
+#[test]
+fn a_leg_outside_the_target_is_clause_i() {
+    let t60 = target(&[("AAA", 6000), ("BBB", 4000)], Policy::Full, 500);
+    let snap = snapshot(&[("AAA", 100, "10.00"), ("BBB", 20, "10.00")], "500");
+    let good = plans(run(&t60, &snap, Reason::Band, None).unwrap()).remove(0);
+    let ctx = inv(1_700_000_000, 500_000_000);
+    let p = with_legs(&good, vec![leg("ZZZ", Side::Buy, 1, "10.1")], true);
+    let (bad, _) = all_violations(&p, &snap, &t60, &ctx).unwrap();
+    assert_eq!(bad, vec![Violation::I]);
 }
 
 #[test]
