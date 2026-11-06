@@ -170,6 +170,7 @@ test('install: refuses a git worktree, a missing .venv, update script or runner,
     ['venv', (repo) => rmSync(join(repo, '.venv'), { recursive: true }), /\.venv/],
     ['script', (repo) => rmSync(join(repo, 'scripts/update_data.py')), /update_data\.py/],
     ['runner', (repo) => rmSync(join(repo, 'ops/auto-update-run.sh')), /auto-update-run\.sh/],
+    ['runner not executable', (repo) => chmodSync(join(repo, 'ops/auto-update-run.sh'), 0o644), /not executable/],
   ]) {
     const s = setup()
     mutate(s.repo)
@@ -211,6 +212,21 @@ test('install: rejects an unknown argument and a repo path with a character that
 })
 
 // ---- uninstaller ----------------------------------------------------------------------------------------------------
+
+test('install --apply retries bootstrap when it fails right after bootout, and fails clearly if it never works', () => {
+  const s = setup()
+  const flaky = join(s.root, 'flaky')
+  const state = join(s.root, 'flaky.count')
+  stub(flaky, `case "$1" in bootstrap) n=$(cat "${state}" 2>/dev/null || echo 0); echo $((n+1)) > "${state}"; [ "$n" -ge 2 ] || exit 5 ;; esac`)
+  const ok = sh(install, [...s.args, '--apply'], { env: { ...s.env, PBL_LAUNCHCTL: flaky } })
+  assert.equal(ok.status, 0, ok.stderr)
+  assert.equal(readFileSync(state, 'utf8').trim(), '3')
+  const never = join(s.root, 'never')
+  stub(never, 'case "$1" in bootstrap) exit 5 ;; esac')
+  const bad = sh(install, [...s.args, '--apply'], { env: { ...s.env, PBL_LAUNCHCTL: never } })
+  assert.equal(bad.status, 1)
+  assert.match(bad.stderr, /bootstrap failed/)
+})
 
 test('uninstall: the default is a dry run; --apply boots the job out and removes only the plist, keeping the log', () => {
   const s = setup()

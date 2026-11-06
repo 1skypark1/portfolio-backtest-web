@@ -48,7 +48,7 @@ case "$repo$home" in *[\|\&\<\>\"\'\\\$\`]*) die "unsupported character in a pat
 [ -d "$repo/.git" ] || die "$repo is not an original checkout (a git worktree has a .git file, not a folder, and no data baseline); use the original checkout"
 [ -x "$repo/.venv/bin/python" ] || die "$repo/.venv/bin/python not found (create the .venv first, see README)"
 [ -f "$repo/scripts/update_data.py" ] || die "$repo/scripts/update_data.py not found"
-[ -f "$repo/ops/auto-update-run.sh" ] || die "$repo/ops/auto-update-run.sh not found (merge the auto-update change into this checkout first)"
+[ -x "$repo/ops/auto-update-run.sh" ] || die "$repo/ops/auto-update-run.sh not found (missing or not executable; merge the auto-update change into this checkout first)"
 [ -f "$SCRIPT_DIR/pbl-update.plist.tmpl" ] || die "plist template missing"
 
 plist="$home/Library/LaunchAgents/$LABEL.plist"
@@ -100,7 +100,13 @@ sed -e "s|__LABEL__|$LABEL|g" -e "s|__REPO__|$repo|g" -e "s|__LOG__|$log|g" \
 if grep -q '__[A-Z]*__' "$rendered"; then die "unfilled placeholder in the rendered plist"; fi
 install -m 0644 "$rendered" "$plist"
 "$launchctl_cmd" bootout "$domain/$LABEL" >/dev/null 2>&1 || true
-"$launchctl_cmd" bootstrap "$domain" "$plist" || die "launchctl bootstrap failed; the plist is written at $plist (is this a logged-in GUI session?)"
+# bootout finishes asynchronously, so a bootstrap right after it can fail with an I/O error; try a few times
+registered=0
+for attempt in 1 2 3 4 5; do
+  if "$launchctl_cmd" bootstrap "$domain" "$plist"; then registered=1; break; fi
+  [ -n "$test_root" ] || sleep 1
+done
+[ "$registered" -eq 1 ] || die "launchctl bootstrap failed; the plist is written at $plist (is this a logged-in GUI session?)"
 
 cat <<EOF
 
