@@ -2,6 +2,11 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-06: S12 뒤 소유자 결정 7개 (지휘 세션, Claude Opus 5.5)
+
+- 소유자가 추천대로 정했다([결정](decisions.md)): launchd 소켓 활성화(SEC1), 등록 뒤 Mac 승인(SEC2), `diffVsCloseBp` M6 구현, 수정 병합 뒤 설치, sudo는 런북과 deny로, 좁은 후속 검토는 강등 계수에서 제외, shellcheck는 CI.
+- 결정 6에 따라 Rust 크레이트를 high로 복원했다. deny에 `pblx`와 터미널 패널 도구를 더했다.
+
 ## 2026-11-06: M6 S3 후속, 진짜 프로세스 kill 시험 (Claude Sonnet 5.5 medium)
 
 - S12 검토 R-B2의 차단 항목이다. `an_uncommitted_transaction_is_not_an_event`는 트랜잭션을 drop해 정상 롤백시킬 뿐 kill이 아니었다. 주석을 그 사실에 맞게 고쳤다.

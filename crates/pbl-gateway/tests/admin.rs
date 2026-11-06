@@ -339,34 +339,28 @@ async fn replay_reproduces_every_recorded_plan_hash_and_catches_a_wrong_one() {
     );
 }
 
+/// Through the socket: the calendar is read from the broker at report time, halts count as errors only when they are not the
+/// owner's, and when the calendar cannot be read the report is refused (never an empty, error-free report). The day counting
+/// itself is in tests/shadow.rs.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_shadow_report_counts_days_errors_and_blocks() {
-    // the fake checks token expiry on its own clock, which this test moves by days; a long token keeps the test about the report
-    let mut sc = fixed();
-    sc.token_ttl_sec = 100_000_000;
-    let s = start_admin(sc).await;
+async fn the_shadow_report_over_the_socket_reads_the_calendar_and_counts_halts() {
+    let s = start_admin(fixed()).await;
     s.w.h.gw.propose_target(target_3()).unwrap();
     // before the first reconcile the period has not started
     let Response::ShadowReport(r0) = s.call(Request::ShadowReport { redacted: true }).await else {
         panic!()
     };
-    assert_eq!(r0.checks_expected, 0);
+    assert_eq!((r0.checks_expected, r0.errors), (0, 0));
     s.w.h.past_first_reconcile_grace();
-    s.w.h.check(CheckKind::Regular).await; // Wednesday: the first reconcile, a plan
-    let day = 86_400_000;
-    s.w.h.advance(day);
-    s.w.h.refresh_days();
-    s.w.h.check(CheckKind::Regular).await; // Thursday
-    s.w.h.advance(day); // Friday: no check at all
-    s.w.h.advance(3 * day); // Monday
-    s.w.h.refresh_days();
-    s.w.h.check(CheckKind::Regular).await;
+    s.w.h.check(CheckKind::Regular).await; // the first reconcile, a plan
     let Response::ShadowReport(r) = s.call(Request::ShadowReport { redacted: true }).await else {
         panic!()
     };
-    assert_eq!(r.checks_expected, 4, "{r:?}");
-    assert_eq!(r.checks_done, 3);
-    assert_eq!(r.errors, 1, "the missed Friday");
+    assert_eq!(
+        r.checks_expected, 0,
+        "today has not closed: it is not counted yet. {r:?}"
+    );
+    assert_eq!(r.errors, 0);
     assert!(r.plans_made >= 1);
     assert_eq!(r.replay_diffs, Some(0));
     assert!(r.since.0 >= T0);
@@ -375,12 +369,15 @@ async fn the_shadow_report_counts_days_errors_and_blocks() {
     let Response::ShadowReport(r2) = s.call(Request::ShadowReport { redacted: true }).await else {
         panic!()
     };
-    assert_eq!(r2.errors, 1);
+    assert_eq!(r2.errors, 0);
     s.w.h.ctl.add_fault(pbl_toss_fake::Fault::ip_not_allowed());
     s.w.h.advance(30 * 60_000);
     s.w.h.check(CheckKind::Probe).await;
-    let Response::ShadowReport(r3) = s.call(Request::ShadowReport { redacted: true }).await else {
-        panic!()
-    };
-    assert_eq!(r3.errors, 2, "{r3:?}");
+    // reads are stopped by the halt: the report cannot read the calendar and says so
+    let r3 = s.call(Request::ShadowReport { redacted: true }).await;
+    assert!(
+        matches!(&r3, Response::Refused { reason, .. } if reason == "reads-stopped"),
+        "{r3:?}"
+    );
+    assert_eq!(s.w.h.count("HALT"), 2);
 }

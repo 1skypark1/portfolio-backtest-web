@@ -1089,3 +1089,162 @@ async fn log_fill_rows_carry_the_side_and_an_adverse_positive_diff() {
     }
     assert!(items.iter().any(|i| i["side"] == "BUY") && items.iter().any(|i| i["side"] == "SELL"));
 }
+
+/// R-O6: the planted markers are also absent from the target and push-key answers, from every POST answer and from every error
+/// body (401, 403, 404, 400, 405), and the session token and the push private key appear nowhere but where they belong.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_marker_reaches_target_push_key_post_or_error_answers() {
+    let w = start_web(f26_fixed()).await;
+    w.h.gw.propose_target(target_3()).unwrap();
+    w.h.past_first_reconcile_grace();
+    w.h.check(CheckKind::Regular).await;
+    let private = pbl_notify::VapidKey::generate_private_bytes().unwrap();
+    let key =
+        pbl_notify::VapidKey::from_private_bytes(&private, "mailto:o@example.invalid").unwrap();
+    w.app.webpush.set_public_key(key.public_key_b64());
+    let cookie = w.login().await;
+
+    let mut markers = w.h.ctl.canaries();
+    markers.extend(
+        [
+            pbl_toss_fake::FAKE_ACCOUNT_NO,
+            pbl_toss_fake::FAKE_CLIENT_ID,
+            pbl_toss_fake::FAKE_CLIENT_SECRET,
+            "FAKE-ORD-F26-OPEN",
+            "FAKE-ORD-F26-TODAY",
+            "7000001",
+            cookie.as_str(),
+        ]
+        .map(String::from),
+    );
+    {
+        use base64::Engine;
+        markers.push(private.iter().map(|b| format!("{b:02x}")).collect());
+        markers.push(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(private));
+    }
+    let mut seen = String::new();
+    let mut take = |r: Resp| {
+        seen.push_str(&r.text());
+        for (k, v) in &r.headers {
+            seen.push_str(k);
+            seen.push_str(v);
+        }
+        r.status
+    };
+    // reads
+    for p in [
+        "/api/v1/target",
+        "/api/v1/push/key",
+        "/api/v1/status",
+        "/api/v1/log?kind=EXTERNAL_ORDER",
+        "/api/v1/log?kind=NOPE",
+        "/api/v1/contribution?usd=abc",
+        "/api/v1/tax/estimate",
+        "/api/v1/nothing",
+        "/missing",
+    ] {
+        take(w.req("GET", p, Some(&cookie), None).await);
+    }
+    // state changes and their errors
+    assert_eq!(
+        take(
+            w.req("POST", "/api/v1/plans/nope/skip", Some(&cookie), None)
+                .await
+        ),
+        404
+    );
+    assert_eq!(
+        take(
+            w.req("POST", "/api/v1/target", Some(&cookie), Some("{garbage"))
+                .await
+        ),
+        400
+    );
+    let t = serde_json::to_string(&target_3()).unwrap();
+    assert_eq!(
+        take(
+            w.req("POST", "/api/v1/target", Some(&cookie), Some(&t))
+                .await
+        ),
+        403
+    );
+    assert_eq!(
+        take(
+            w.req("POST", "/api/v1/push/subscribe", Some(&cookie), Some("{}"))
+                .await
+        ),
+        400
+    );
+    assert_eq!(
+        take(
+            w.req("POST", "/api/v1/push/key", Some(&cookie), Some("{}"))
+                .await
+        ),
+        405
+    );
+    assert_eq!(
+        take(
+            w.req(
+                "POST",
+                "/api/v1/enroll/options",
+                None,
+                Some(r#"{"code":"nope"}"#)
+            )
+            .await
+        ),
+        403
+    );
+    assert_eq!(
+        take(w.req("POST", "/api/v1/auth/verify", None, Some("{}")).await),
+        400
+    );
+    // refused at the door
+    assert_eq!(take(w.req("GET", "/api/v1/status", None, None).await), 401);
+    assert_eq!(take(w.req("POST", "/api/v1/halt", None, None).await), 401);
+    assert_eq!(
+        take(
+            w.raw(
+                "GET",
+                "/api/v1/status",
+                &[("host", "127.0.0.1:1".into())],
+                None
+            )
+            .await
+        ),
+        403
+    );
+    assert_eq!(
+        take(
+            w.raw(
+                "POST",
+                "/api/v1/halt",
+                &[
+                    ("host", HOST.into()),
+                    ("cookie", format!("__Host-pbl={cookie}"))
+                ],
+                None
+            )
+            .await
+        ),
+        403
+    );
+    // the success answers of the writes
+    assert_eq!(
+        take(w.req("POST", "/api/v1/halt", Some(&cookie), None).await),
+        204
+    );
+    assert_eq!(
+        take(
+            w.req("POST", "/api/v1/auth/logout", Some(&cookie), None)
+                .await
+        ),
+        204
+    );
+    // the logout answer expires the cookie with an empty value; the token itself is in no answer above
+    for m in &markers {
+        assert!(
+            !seen.contains(m.as_str()),
+            "a planted marker is in an answer"
+        );
+    }
+}

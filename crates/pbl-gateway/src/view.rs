@@ -228,8 +228,15 @@ impl LedgerView {
     /// The baseline is what the observation saw, as of the moment it was taken (not the moment the reconcile was written): an
     /// order created after that moment is not in these holdings, and R5 counts its fills in full.
     fn make_baseline(&self, snapshot: &Snapshot) -> Baseline {
+        // The holdings were read at the "holdings" part time, which can be seconds before the snapshot is stamped. An order created
+        // after that read is not in these holdings, so its fills must count in full at the next reconcile (R5): the baseline is
+        // as old as the holdings.
         Baseline {
-            at: snapshot.taken_at,
+            at: snapshot
+                .parts
+                .get("holdings")
+                .copied()
+                .unwrap_or(snapshot.taken_at),
             holdings: snapshot
                 .holdings
                 .iter()

@@ -34,6 +34,8 @@
       "Read(//Users/pblsvc/**)",
       "Edit(//Users/pblsvc/**)",
       "Bash(*/Users/pblsvc*)",
+      "Bash(*pblx*)",
+      "mcp__terminal__run_in_terminal",
       "Bash(*cargo run*pbl*-- resume*)",
       "Bash(*cargo run*pbl*-- ack*)",
       "Bash(*cargo run*pbl*-- resolve*)",

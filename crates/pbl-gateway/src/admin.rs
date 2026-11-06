@@ -70,6 +70,36 @@ pub fn status(gw: &Gateway) -> StatusRedacted {
 }
 
 impl Admin {
+    /// The broker calendar's trading days for the shadow report, or the refusal to give.
+    fn calendar_days(
+        &self,
+        from: pbl_account::time::TradingDate,
+        to: pbl_account::time::TradingDate,
+    ) -> Result<Vec<shadow::TradingDay>, Response> {
+        let gw = &self.app.gw;
+        if let Some(c) = gw.reads_stopped() {
+            return Err(refused(Some(c), "reads-stopped"));
+        }
+        let Some(broker) = gw.broker.read().unwrap().clone() else {
+            return Err(refused(Some(Code::BrokerUnavailable), "no-broker"));
+        };
+        let token = gw.token.lock().unwrap().clone();
+        if let Some(t) = token
+            && let Err(f) = t.authenticate()
+        {
+            return Err(refused(Some(f.code()), "calendar-unreadable"));
+        }
+        let cal = |date: &str| {
+            broker
+                .api()
+                .market_calendar_us(Some(date))
+                .map(|r| r.value)
+                .map_err(|e| crate::broker::classify(&e))
+        };
+        shadow::trading_days(&cal, from, to)
+            .map_err(|f| refused(Some(f.code()), "calendar-unreadable"))
+    }
+
     /// Runs one request. Blocking: a resume or an ack reads the broker, so this runs on a blocking thread.
     pub fn handle(&self, req: Request) -> Response {
         let gw = &self.app.gw;
@@ -156,9 +186,23 @@ impl Admin {
                 }
             }
             Request::ShadowReport { .. } => {
+                // the scheduled days are the broker calendar's, read now and outside the core lock (D5 supplement 2)
+                let range = {
+                    let core = gw.core.lock().unwrap();
+                    shadow::shadow_start(&core.view)
+                        .map(|s| (crate::nytime::ny_date(s), crate::nytime::ny_date(now)))
+                };
+                let days = match range {
+                    None => Vec::new(),
+                    Some((from, to)) => match self.calendar_days(from, to) {
+                        Ok(d) => d,
+                        Err(r) => return r,
+                    },
+                };
                 let core = gw.core.lock().unwrap();
+                // a replay that cannot run is an error in the report (DA3), never a zero
                 let diffs = shadow::replay(&core).ok().map(|r| r.diffs);
-                Response::ShadowReport(shadow::report(&core, now, diffs).redacted)
+                Response::ShadowReport(shadow::report(&core, now, &days, diffs).redacted)
             }
             Request::ShadowVerify {} => {
                 let core = gw.core.lock().unwrap();
