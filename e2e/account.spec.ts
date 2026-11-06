@@ -344,6 +344,46 @@ test.describe('home', () => {
     expect((callsTo(gw, 'POST', '/api/v1/target')[0]!.body as { cooldownHours: number }).cooldownHours).toBe(96)
   })
 
+  test('the window reads the target again each time it opens, so a screen left open never fills it from an old one', async ({ page }) => {
+    const gw = freshGateway()
+    await signedIn(page, gw)
+    // The target changed after this screen read it (the waiting change took effect: AAA 70, BBB 30, no limits).
+    gw.target = {
+      current: { ...gw.target.pending, effectiveAt: '2000-01-06T14:30:00.000Z', assets: [{ symbol: 'AAA', weightBp: 7000 }, { symbol: 'BBB', weightBp: 3000 }], rule: { kind: 'calendar', period: 'monthly' } },
+      pending: null,
+    }
+    const before = callsTo(gw, 'GET', '/api/v1/target').length
+    await page.getByTestId('target-open').click()
+    await expect(page.getByTestId('target-weight').nth(0)).toHaveValue('70')
+    await expect(page.getByTestId('target-weight').nth(1)).toHaveValue('30')
+    await expect(page.getByTestId('target-rule')).toHaveValue('calendar')
+    await expect(page.getByTestId('target-replaces')).toHaveCount(0)
+    expect(callsTo(gw, 'GET', '/api/v1/target').length).toBeGreaterThan(before)
+  })
+
+  test('when the target cannot be read the window says so, sends nothing, and fills in on retry', async ({ page }) => {
+    const gw = freshGateway()
+    await signedIn(page, gw)
+    gw.force.set('GET /api/v1/target', { status: 404, body: { error: 'not_found' } })
+    await page.getByTestId('target-open').click()
+    const dialog = page.getByTestId('target-dialog')
+    await expect(dialog.getByTestId('gateway-error')).toBeVisible()
+    await expect(dialog.getByTestId('target-submit')).toBeDisabled()
+    await expect(dialog.getByTestId('target-add')).toBeDisabled()
+    gw.force.delete('GET /api/v1/target')
+    await dialog.getByTestId('retry').click()
+    await expect(dialog.getByTestId('target-weight').nth(0)).toHaveValue('60')
+    await expect(dialog.getByTestId('target-submit')).toBeEnabled()
+  })
+
+  test('a failed read of the target is reported on the home screen too', async ({ page }) => {
+    const gw = freshGateway()
+    gw.force.set('GET /api/v1/target', { status: 502 })
+    await start(page, gw)
+    await openTab(page, 'home')
+    await expect(page.getByTestId('gateway-error')).toBeVisible()
+  })
+
   test('with a change already waiting, the window says a new proposal replaces it', async ({ page }) => {
     const gw = freshGateway()
     await signedIn(page, gw)
@@ -547,12 +587,16 @@ test.describe('log', () => {
   test('fill rows say buy or sell and carry the summary\'s sign: the unfavourable side is positive', async ({ page }) => {
     const gw = freshGateway()
     const fill = (seq: number, side: string, diffPct: number) => ({ seq, at: '2000-01-03T14:35:00.000Z', kind: 'FILL_OBSERVED', code: 'OK', symbol: 'AAA', side, qty: 1, priceUsd: '10.01', diffPct })
-    gw.logPages = [{ items: [fill(3, 'SELL', 0.3), fill(2, 'BUY', -0.2), fill(1, 'BUY', 0)], next: null }]
+    // A fill whose order is not known has no side: the sign is shown but not called favourable or not.
+    const sideless = { ...fill(4, 'BUY', 0.5), side: undefined }
+    gw.logPages = [{ items: [fill(3, 'SELL', 0.3), fill(2, 'BUY', -0.2), fill(1, 'BUY', 0), sideless], next: null }]
     gw.fills = { count: 3, since: '2000-01-03', meanDiffPct: 0.12, assumedSlipPct: 1 }
     await start(page, gw)
     await openTab(page, 'log')
     const rows = page.getByTestId('log-row')
-    await expect(rows).toHaveCount(3)
+    await expect(rows).toHaveCount(4)
+    await expect(rows.nth(3)).toContainText('+0.50%')
+    await expect(rows.nth(3)).not.toContainText('불리')
     await expect(rows.nth(0)).toContainText('매도')
     await expect(rows.nth(0)).toContainText('+0.30%')
     await expect(rows.nth(0)).toContainText('불리')

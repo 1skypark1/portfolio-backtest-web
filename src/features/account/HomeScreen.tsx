@@ -35,7 +35,8 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
   const { status } = session
   const account = useResource((signal) => getAccount(signal), [])
   const plan = useResource((signal) => getPlansCurrent(signal), [])
-  const target = useResource((signal) => getTarget(signal), [])
+  // Read again whenever the ledger has moved (a change proposed, cancelled or made effective), so the card never shows a past one.
+  const target = useResource((signal) => getTarget(signal), [status.ledger.headSeq, status.targetPending?.effectiveAt])
   const [confirmHalt, setConfirmHalt] = useState(false)
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [targetOpen, setTargetOpen] = useState(false)
@@ -59,7 +60,7 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
 
   const targetState = target.state.status === 'ready' ? target.state.data : null
   // The status says that a change waits; the target view says what it is. Either shows the card.
-  const pendingView = targetState?.pending ?? null
+  const pendingView = status.targetPending ? (targetState?.pending ?? null) : null
 
   const ledgerOk = status.ledger.chainOk && status.ledger.reconcileOk !== false
 
@@ -177,10 +178,10 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
         <button type="button" className="btn btn--quiet acct-btn acct-btn--link" onClick={() => onOpenTab('log')}>
           기록 보기
         </button>
-        {status.targetPending || pendingView ? (
+        {status.targetPending ? (
           <div className="acct-pending" data-testid="target-pending">
             <p>
-              목표 변경이 대기 중입니다. {kstLong(pendingView?.effectiveAt ?? status.targetPending?.effectiveAt)} (한국 시간)부터 적용됩니다.
+              목표 변경이 대기 중입니다. {kstLong(pendingView?.effectiveAt ?? status.targetPending.effectiveAt)} (한국 시간)부터 적용됩니다.
             </p>
             {pendingView ? <TargetSummary view={pendingView} /> : null}
             {confirmCancel ? (
@@ -238,7 +239,7 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
             </button>
           )
         ) : null}
-        <button type="button" className="btn acct-btn acct-btn--block" onClick={() => setTargetOpen(true)} disabled={target.state.status !== 'ready'} data-testid="target-open">
+        <button type="button" className="btn acct-btn acct-btn--block" onClick={() => setTargetOpen(true)} data-testid="target-open">
           목표 변경…
         </button>
         <PushToggle />
@@ -248,11 +249,10 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
       </Card>
 
       {plan.state.status === 'error' ? <ErrorBox error={plan.state.error} onRetry={plan.reload} /> : null}
+      {target.state.status === 'error' ? <ErrorBox error={target.state.error} onRetry={target.reload} /> : null}
 
       <TargetDialog
         open={targetOpen}
-        current={targetState?.current ?? null}
-        pending={pendingView}
         onClose={() => setTargetOpen(false)}
         onProposed={() => {
           void session.reload()

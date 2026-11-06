@@ -142,7 +142,8 @@ function Entries() {
                   <span className={`tone-${diffTone(item.diffPct)}`}>
                     {' '}
                     · 기준가 대비 {signedPctText(item.diffPct)}
-                    {diffTone(item.diffPct) === 'up' ? ' (불리)' : diffTone(item.diffPct) === 'down' ? ' (유리)' : ''}
+                    {/* Without a side the sign cannot be read as favourable or not. */}
+                    {!item.side ? '' : diffTone(item.diffPct) === 'up' ? ' (불리)' : diffTone(item.diffPct) === 'down' ? ' (유리)' : ''}
                   </span>
                 ) : null}
               </p>

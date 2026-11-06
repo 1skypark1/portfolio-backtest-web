@@ -11,7 +11,7 @@ export interface FormAsset {
 }
 
 export interface FormRule {
-  /** Empty until the owner chooses: the gateway does not tell the screen the current rule, so there is no safe default. */
+  /** Empty only for a first target, which has no rule to start from; the owner chooses one. */
   kind: '' | 'none' | 'calendar' | 'interval' | 'band' | 'composite'
   period: 'monthly' | 'quarterly' | 'semiannual' | 'annual'
   months: string
@@ -135,8 +135,8 @@ export function buildTarget(form: TargetForm): BuildResult {
   if (form.assets.length > 0 && sumBp(form) !== 10000) problems.push('비중의 합이 100%가 되어야 합니다.')
 
   const rule = buildRule(form.rule, problems)
-  const hours = /^\d{1,5}$/.test(form.cooldownHours.trim()) ? Number(form.cooldownHours.trim()) : null
-  if (hours === null) problems.push('대기 시간은 0 이상의 정수(시간)여야 합니다.')
+  const hours = /^\d{1,10}$/.test(form.cooldownHours.trim()) && Number(form.cooldownHours.trim()) <= 4294967295 ? Number(form.cooldownHours.trim()) : null
+  if (hours === null) problems.push('cooldownHours는 0 이상의 정수여야 합니다.')
 
   if (problems.length > 0 || !rule || hours === null) return { ok: false, problems }
   return { ok: true, target: { assets, rule, cooldownHours: hours } }
@@ -145,7 +145,7 @@ export function buildTarget(form: TargetForm): BuildResult {
 function buildRule(rule: FormRule, problems: string[]): TargetRule | null {
   switch (rule.kind) {
     case '':
-      problems.push('리밸런싱 규칙을 고르세요. 지금 목표의 규칙은 이 화면이 읽을 수 없습니다.')
+      problems.push('리밸런싱 규칙을 고르세요.')
       return null
     case 'none':
       return { kind: 'none' }

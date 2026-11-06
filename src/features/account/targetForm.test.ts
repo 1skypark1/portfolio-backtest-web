@@ -101,7 +101,8 @@ describe('building a target', () => {
     const cool = (cooldownHours: string) => buildTarget(form({ cooldownHours }))
     expect(cool('0').ok).toBe(true)
     expect(cool('168').ok && (cool('168') as { target: { cooldownHours: number } }).target.cooldownHours).toBe(168)
-    for (const bad of ['', '-1', '1.5', 'x']) expect(cool(bad).ok).toBe(false)
+    for (const bad of ['', '-1', '1.5', 'x', '4294967296']) expect(cool(bad).ok).toBe(false)
+    expect(cool('4294967295').ok).toBe(true)
   })
 })
 

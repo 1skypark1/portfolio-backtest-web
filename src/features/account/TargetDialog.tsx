@@ -2,10 +2,10 @@
 // (UV=1) for this purpose comes first, then the change itself within two minutes. The gateway applies the waiting time.
 
 import { useEffect, useRef, useState } from 'react'
-import { GatewayError, authOptions, authVerify, postTarget, type TargetView } from '../../api/gateway'
+import { GatewayError, authOptions, authVerify, getTarget, postTarget, type TargetState } from '../../api/gateway'
 import { kstLong } from './money'
 import { buildTarget, emptyForm, formFromTarget, sumBp, type FormAsset, type FormRule, type TargetForm } from './targetForm'
-import { errorText } from './ui'
+import { ErrorBox, errorText } from './ui'
 import { isCancelled, passkeysSupported, signWithPasskey } from './webauthn'
 
 function submitMessage(error: unknown): string {
@@ -44,40 +44,61 @@ const KINDS: readonly { id: FormRule['kind']; label: string }[] = [
 
 interface Props {
   open: boolean
-  /** The target in force (GET /api/v1/target), or null before the first one. The form starts from it. */
-  current: TargetView | null
-  /** A change that is waiting; a new proposal replaces it (the gateway cancels it first). */
-  pending: TargetView | null
   onClose(): void
-  /** The change was accepted: the screen reads the status again. */
+  /** The change was accepted: the screen reads the status and the target again. */
   onProposed(): void
 }
 
-export function TargetDialog({ open, current, pending, onClose, onProposed }: Props) {
+/**
+ * The window reads the target again each time it opens and starts from what it read, so a screen left open for days
+ * never fills it from a target that has since been replaced. What it read stays fixed while the window is open.
+ */
+export function TargetDialog({ open, onClose, onProposed }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const [form, setForm] = useState<TargetForm>(emptyForm)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState<string | null>(null)
   const [acknowledged, setAcknowledged] = useState(false)
+  const [read, setRead] = useState<TargetState | null>(null)
+  const [readFailed, setReadFailed] = useState<unknown>(null)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     const dialog = ref.current
     if (!dialog) return
     if (open && !dialog.open) {
-      setForm(formFromTarget(current))
       setError('')
       setDone(null)
       setAcknowledged(false)
+      setRead(null)
+      setReadFailed(null)
+      setForm(emptyForm())
       dialog.showModal()
     }
     if (!open && dialog.open) dialog.close()
-    // The form starts from the target as it was when the window opened.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
+  useEffect(() => {
+    if (!open) return
+    const controller = new AbortController()
+    setRead(null)
+    setReadFailed(null)
+    getTarget(controller.signal)
+      .then((state) => {
+        setRead(state)
+        setForm(formFromTarget(state.current))
+      })
+      .catch((e: unknown) => {
+        if (!controller.signal.aborted) setReadFailed(e)
+      })
+    return () => controller.abort()
+  }, [open, attempt])
+
+  const current = read?.current ?? null
+  const pending = read?.pending ?? null
   // Without a target in force there is no rule to start from, so the owner chooses one and confirms the values.
-  const needsAck = current === null
+  const needsAck = read !== null && current === null
   const built = buildTarget(form)
   const total = sumBp(form)
   // Any change to the form takes the confirmation back: it was given for the values as they were.
@@ -125,16 +146,22 @@ export function TargetDialog({ open, current, pending, onClose, onProposed }: Pr
           목표 변경
         </h2>
         <p className="acct-muted">제안한 뒤 대기 시간이 지나야 적용됩니다(첫 목표는 바로 적용). 대기 중에는 홈에서 취소할 수 있습니다. 제안할 때마다 패스키 확인이 한 번 더 필요합니다.</p>
-        {current ? (
+        {read === null && readFailed === null ? (
+          <p className="acct-muted" role="status" data-testid="target-reading">
+            지금 목표를 읽는 중입니다.
+          </p>
+        ) : null}
+        {readFailed !== null ? <ErrorBox error={readFailed} onRetry={() => setAttempt((n) => n + 1)} /> : null}
+        {read !== null && current ? (
           <p className="acct-muted" data-testid="target-from-current">
             지금 적용 중인 목표로 채웠습니다. 바꾸고 싶은 값만 고치세요. 상하한을 비우면 밴드 폭을 씁니다.
           </p>
-        ) : (
+        ) : read !== null ? (
           <p className="acct-notice" data-testid="target-warning">
             아직 목표가 없습니다. 규칙을 직접 고르고, 비중과 상하한을 확인해야 보낼 수 있습니다. 예를 들어 “리밸런싱 없음”을 고르면 계획이 나오지 않습니다.
           </p>
-        )}
-        {pending ? (
+        ) : null}
+        {pending && done === null ? (
           <p className="acct-notice" data-testid="target-replaces">
             이미 대기 중인 변경이 있습니다({kstLong(pending.effectiveAt)} 적용 예정). 새로 제안하면 그것을 대체합니다.
           </p>
@@ -198,7 +225,7 @@ export function TargetDialog({ open, current, pending, onClose, onProposed }: Pr
           ))}
         </div>
         <div className="acct-actions">
-          <button type="button" className="btn acct-btn" onClick={() => change((f) => ({ ...f, assets: [...f.assets, { symbol: '', weight: '', lower: '', upper: '' }] }))} data-testid="target-add">
+          <button type="button" className="btn acct-btn" disabled={read === null} onClick={() => change((f) => ({ ...f, assets: [...f.assets, { symbol: '', weight: '', lower: '', upper: '' }] }))} data-testid="target-add">
             종목 더하기
           </button>
           <p className="acct-sum" data-ok={total === 10000} data-testid="target-sum">
@@ -292,7 +319,7 @@ export function TargetDialog({ open, current, pending, onClose, onProposed }: Pr
           <button type="button" className="btn acct-btn" onClick={onClose}>
             닫기
           </button>
-          <button type="submit" className="btn btn--strong acct-btn" disabled={busy || !built.ok || (needsAck && !acknowledged) || !passkeysSupported() || done !== null} data-testid="target-submit">
+          <button type="submit" className="btn btn--strong acct-btn" disabled={busy || read === null || !built.ok || (needsAck && !acknowledged) || !passkeysSupported() || done !== null} data-testid="target-submit">
             {busy ? '확인하는 중…' : '패스키로 확인하고 제안'}
           </button>
         </div>
