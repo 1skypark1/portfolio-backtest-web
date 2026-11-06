@@ -2,6 +2,14 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-06: M6 S10 운영, 런북·launchd·설치·카나리 (Claude Sonnet 5.5 medium)
+
+- 한 일: `docs/m6/runbook.md`(설치, 첫 시작, 일상 점검, 정지·재개, 업그레이드, 장애, 토스 키 갱신, 섀도 세기, 제거)와 `ops/`(LaunchAgent 틀, 설치 스크립트, 경계 점검 카나리, 설정 예시, 시험)를 더했다. plist는 `KeepAlive/Crashed`만 써서 시작 거부(종료 2)와 정상 종료를 다시 시작하지 않는다. 설치 스크립트는 정확한 태그·깨끗한 트리·체크아웃보다 새 빌드를 요구하고 `/usr/local/lib/pbl`을 root:wheel로 둔다.
+- 스스로 정한 것: 서비스 사용자 기본 제안 이름 `pblsvc`, 레이블 `local.pbl.gateway`, 설치 위치 `/usr/local/lib/pbl`, 로그 `<저장 폴더>/gateway.log`. 사용자 계정은 스크립트가 만들지 않고 소유자가 만든다. 카나리의 tailnet 밖 거부는 폰 확인(런북 4절 7)으로 두었다(같은 Mac에서 Tailscale를 끄면 Serve도 꺼져 의미가 없다).
+- 검증: `ops/ops.test.mjs` 12개(11 통과, 1 건너뜀: 이 환경의 netstat이 TCP를 보여 주지 않아 리스너 시험을 건너뛰었고 손으로 루프백 PASS와 와일드카드 FAIL을 확인했다). 병합 뒤 원본에서 `npm run check` 통과. `shellcheck`는 없어 못 돌렸다. 스크립트를 실제로 돌리지 않았다.
+- 검토: 1차 검토: 차단 2, 수정 권장 5(reviewer Opus high). 모두 고쳤다(앱 파일 소유자, 태그 검사, 폴더 없음이 PASS, outside 검사 제거, 런북 순서) 단, 게이트 편입(7번 일부)은 지휘 세션 소유라 하지 않았다. 재검토: 차단 0, 수정 권장 3을 반영했다.
+- 남은 것: `pbl ledger init`이 게이트웨이를 멈추면 쓸 수 없다(코드), 게이트웨이가 SIGINT만 처리, `npm run test:tools`에 `ops/*.test.mjs` 추가, 서비스 사용자 홈 deny.
+
 ## 2026-11-06: M6 S8 후속, 푸시 공개키 경로 (Claude Sonnet 5.5 high)
 
 - 한 일: 계약 §8.12의 `GET /api/v1/push/key`를 `pbl-gateway`에 더했다. 세션이 필요하고, 본문은 `{"publicKey"}` 하나(VAPID 공개키, 압축하지 않은 P-256 점의 base64url, 패딩 없음)다. 공개키는 시작 때 푸시 발신자와 같은 `VapidKey`에서 한 번 만들어 둔다. Keychain에서 키를 못 얻어 발신자가 없으면 404 `no-push-key`를 돌려준다(만든 키를 주지 않는 안전한 쪽). 예시 `push-key.json`과 README 줄을 더했다.
