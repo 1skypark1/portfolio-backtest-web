@@ -2,6 +2,12 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-06: M6 S9 수정, 소켓 자리의 일반 파일 판정 (Claude Sonnet 5.5 medium)
+
+- **발견:** main CI(Linux)에서 `a_regular_file_where_the_socket_belongs_blocks_creation`이 실패했다. 소켓 자리의 일반 파일에 `connect()`하면 Linux는 `ECONNREFUSED`를 돌려줘 코드가 죽은 소켓으로 보고 생성을 허용했다. macOS는 다른 errno라 로컬에서는 통과했다.
+- **고친 것:** 연결 전에 `symlink_metadata`로 파일 종류를 보고, 소켓이 아니면(일반 파일, 폴더, 심볼릭 링크) 막는다. `ECONNREFUSED`를 죽은 소켓으로 보는 것은 실제 소켓 파일일 때만이다. 시험은 그대로이고 이제 두 플랫폼에서 같은 뜻이다.
+- **교훈:** errno에 기대는 판정은 플랫폼 시험(CI)에서야 드러난다. 파일 종류를 먼저 본다.
+
 ## 2026-11-06: M6 S11 후속, 목표 창을 지금 목표로 채움·체결 행 부호·테마 스크립트 (Claude Sonnet 5.5 high)
 
 - 한 일: 지휘 세션이 계약에 정한 빈칸([결정](decisions.md) "M6 S11", §8.12 `GET /api/v1/target`, T5)에 화면을 맞췄다.

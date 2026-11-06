@@ -14,7 +14,7 @@ use pbl_account::time::TradingDate;
 use pbl_ledger::{Ledger, LedgerError};
 use std::fs::{self, File, OpenOptions};
 use std::io::ErrorKind;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
@@ -103,8 +103,15 @@ fn check_dir(dir: &Path, uid: Option<u32>) -> Result<PathBuf, &'static str> {
 /// (permission denied, not a socket, ...) cannot be told apart from a live one, so it blocks.
 fn check_no_gateway(dir: &Path) -> Result<(), &'static str> {
     let sock = dir.join(SOCKET_FILE);
-    if fs::symlink_metadata(&sock).is_err() {
+    let Ok(meta) = fs::symlink_metadata(&sock) else {
         return Ok(());
+    };
+    // `connect()` on something that is not a socket fails differently per platform (Linux: ECONNREFUSED), so only a real
+    // socket file may be judged dead by a refused connection.
+    if !meta.file_type().is_socket() {
+        return Err(
+            "cannot tell whether a gateway is running (its socket path is not a socket); stop it and remove the file",
+        );
     }
     match UnixStream::connect(&sock) {
         Ok(_) => Err("a gateway is running on this folder (gateway-running); stop it first"),
