@@ -2,6 +2,35 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-06: M6 S12 통합 검토와 회고 (Claude Opus 5.5 high, 읽기 전용)
+
+- 대상은 main `7ca878d`다. 네 검토를 새 컨텍스트에서 병렬로 받았다. 검토자끼리 결론을 나누지 않았다.
+  - reviewer (Opus high): 차단 2, 수정 권장 5, 선택 8
+  - data-auditor (Fable high): 차단 0, 수정 권장 3, 선택 4
+  - 보안 검토 (`/security-review` 방법, Opus high): 차단 1, 수정 권장 1, 선택 1
+  - planner (Opus high): 회고
+- 지적, 완료 조건 표, 수정 묶음, 회고 요약은 [M6 검토](m6/review.md)에 있다.
+- 게이트: 원본 체크아웃 `npm run check`가 통과했다.
+  - vitest 714 (건너뜀 1: wasm↔native)
+  - cargo 558 (ignored 0)
+  - pytest 767
+  - 도구 20 (건너뜀 1: 카나리 리스너 시험. netstat이 소켓을 못 봄)
+
+  main CI 42153671969는 success다.
+- 완료 조건:
+  - 충족: 1, 4, 5
+  - 미충족: 2, 3, 9
+    - 2: 시나리오 F8, F9, F11, F26, F27의 단언이 빠졌다.
+    - 3: 쓰는 중 kill을 실제로 시험하지 않는다. data-auditor는 충족으로 봤고, 지휘(S12) 세션은 reviewer 판단을 따랐다.
+    - 9: 차단이 3건 있다.
+  - 소유자 대기: 6, 7, 8
+- 차단 셋:
+  - 게이트웨이 시나리오 시험의 단언 누락
+  - 장부의 kill 시험 없음
+  - 루프백 포트 선점으로 세션 쿠키 탈취 가능
+- 섀도를 시작하기 전에 고칠 것이 있다. 시작일이 NY 장 마감 뒤면 그날이 영구 "놓친 점검"이 된다(DA1). 한국 낮에 설치하면 이 경우가 흔하다.
+- 이번 세션은 코드, 계약, 마찰 기록을 고치지 않았다. 회고가 찾은 기록 누락(F15 Seen, F12 Status, 새 마찰 두 건)은 [M6 검토](m6/review.md) 수정 묶음 8번에 넘겼다.
+
 ## 2026-11-06: ops 시험을 Linux CI에 맞춤 (지휘 세션, Claude Opus 5.5)
 
 - `test:tools`에 `ops/*.test.mjs`를 넣자 Linux CI에서 두 시험이 처음 돌아 실패했다. `install.sh`의 `A && B || C` 두 곳(shellcheck SC2015)을 `if`로 바꿨고, 카나리의 리스너 시험은 macOS 전용(`netstat` 출력 형태)이라 macOS가 아닌 곳에서 건너뛴다. 로컬에는 shellcheck가 없어 CI로 확인한다(F15).
