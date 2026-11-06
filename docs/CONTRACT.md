@@ -550,6 +550,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 - **T2.** 목표를 바꾸면 `TARGET_PROPOSED`로 기록하고, 제안 시각에 대기 시간(기본 72시간)을 더한 때에 유효해진다. 대기는 Mac에서만 끌 수 있다. 첫 목표는 대기 없이 유효하다. 대기 중인 변경은 폰에서 취소할 수 있다(`TARGET_CANCELED`).
 - **T3.** 목표 변경 요청은 로그인 세션만으로 받지 않는다. 그 요청을 위한 새 패스키 서명(UV=1)이 있어야 한다.
 - **T4.** 계획은 지금 유효한 목표만 쓴다. 대기 중인 목표로는 계획을 만들지 않는다.
+- **T5.** `cooldownHours`는 M6·M7에서 쓰지 않는 예약 필드다. 0 이상의 정수이고 `targetHash`에 든다. 목표 변경 대기는 이 값이 아니라 T2의 설정(`targetWaitHours`)이다. 화면은 이 값을 바꾸지 않고 지금 목표의 값을 그대로 보낸다(첫 목표는 72). 필드를 없애는 것은 해시 v2 변경이라 그때 함께 정한다.
 
 ### 8.5 계획
 
@@ -777,10 +778,11 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | `GET /api/v1/plans/current` | 세션 | `plan`: null 또는 `{planId, planHashPrefix, state, variant, funded, reason, createdAt, cutoffAt, legs[{legNo, symbol, side, qty, orderType, timeInForce, limitPriceUsd, estNotionalUsd, match}], totals{sellUsd, buyUsd, feeUsd, slippageUsd}, dollars{haveUsd, needUsd, shortUsd}, after[{symbol, weightPct}], alternatives[{variant, planId, funded}]}` |
 | `POST /api/v1/plans/{planId}/skip` | 세션 | 204 |
 | `GET /api/v1/contribution?usd=` | 세션 | `usd`, `asOf`, `legs[{symbol, qty, costUsd, weightAfterPct}]`, `leftUsd` |
-| `GET /api/v1/log?kind=&before=` | 세션 | `items[{seq, at, kind, code, symbol?, side?, qty?, priceUsd?, diffPct?}]`, `next` |
+| `GET /api/v1/log?kind=&before=` | 세션 | `items[{seq, at, kind, code, symbol?, side?, qty?, priceUsd?, diffPct?}]`, `next`. 체결 행은 `side`를 갖고, `diffPct`는 불리한 쪽이 양수다(매수 (평균−기준)/기준, 매도 (기준−평균)/기준). `meanDiffPct`와 같은 부호다 |
 | `GET /api/v1/fills/summary` | 세션 | `count`, `since`, `meanDiffPct`, `assumedSlipPct` |
 | `GET /api/v1/tax/estimate`(선택, §4 세금 옵션 뒤) | 세션 | `year`, `fifoKrw`, `movingAvgKrw`, `estimate: true` |
 | `POST /api/v1/halt` | 세션 | 204 |
+| `GET /api/v1/target` | 세션 | `current`: null 또는 `{assets[{symbol, weightBp, lowerBp?, upperBp?}], rule, cooldownHours, targetHashPrefix, effectiveAt}`, `pending`: null 또는 `{assets, rule, cooldownHours, targetHashPrefix, proposedAt, effectiveAt}` |
 | `POST /api/v1/target`, `DELETE /api/v1/target/pending` | 세션 + UV / 세션 | `effectiveAt` / 204 |
 | `POST /api/v1/auth/options`, `/auth/verify`, `/auth/logout` | 없음 / 세션 | WebAuthn 표준 필드만 |
 | `POST /api/v1/enroll/options`, `/enroll/verify` | Mac에서 발급한 1회 코드(10분) | WebAuthn 등록 필드만 |
