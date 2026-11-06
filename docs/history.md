@@ -30,6 +30,14 @@
 - 한계: WebKit(iOS)에서 패스키, 푸시, 서비스 워커의 창 이동은 이 시험이 보지 못한다. Chromium 가상 인증기와 가짜 푸시(권한·구독 호출을 대체)로만 흐름을 확인했다. 실제 webauthn-rs와의 왕복은 게이트웨이 쪽 시험(`tests/webauthn.rs`)이 보고, 화면이 보내는 JSON 형태는 그 시험의 형태와 맞대어 봤다. 목표 변경의 확인 체크는 소유자가 값을 직접 맞추게 하는 장치일 뿐 지금 목표를 읽어 오지는 않는다.
 - 마찰: 단위 시험은 구현 전에 써서 모듈이 없는 상태로 시작했지만, E2E는 구현과 가까이 쓰고 한 번에 돌려 개별 실패 확인을 하지 못했다. 워크트리에서 `npm test`를 돌리려면 먼저 `npm run build:wasm`이 필요했다. 병합 락을 다른 세션이 잡고 있어 몇 분 기다렸다.
 
+## 2026-11-06: M6 S9 후속, 장부 생성을 폴더에서 직접 (Claude Sonnet 5.5 high)
+
+- **발견:** S10이 런북을 쓰다 찾았다. CLI는 장부 생성을 관리 소켓으로만 보내는데 게이트웨이는 실행 중이면 `gateway-running`으로 거절하고, 멈추면 소켓이 없으며, 장부가 없으면 시작하지 않아(`LEDGER_MISSING`) 첫 설치가 막혔다.
+- **고친 것:** `crates/pbl`이 `pbl-ledger`에 의존해 `ledger init [--recover]`를 `--dir` 폴더에서 직접 한다(`Cargo.lock`은 pbl 의존성 한 줄만 바뀜). 거절 조건과 보호는 progress의 S9 후속 문단에 있다. `ledger verify --offline`은 `Ledger::verify_readonly`다.
+- **스스로 정한 것:** (1) 거래일은 `--trading-date`로 소유자가 준다. CLI에 달력이 없고 Genesis의 `creationTradingDate`는 "달력으로 계산한 마지막 거래일"이라, 자동으로 잡으면 휴장일에서 더 늦은 날이 들어갈 수 있다(첫 대사의 CLOSED 조회 창이 좁아지는 위험한 쪽). 입력은 평일, 뉴욕 오늘 이하(현재 시각 −5시간), 10일 이내로 검사한다. (2) 폴더는 `--dir`, `$PBL_DIR`, 서비스 사용자의 pbl 폴더 순이고 만들지 않는다. (3) 소켓 판정은 게이트웨이 `admin::bind`와 같다: 연결되면 실행 중, `ECONNREFUSED`만 죽은 소켓, 나머지는 막는다. (4) 오류 문구는 고정 문자열과 `LedgerError::code()`뿐이다. (5) 새 장부는 만든 뒤 `verify_readonly`로 읽어 이벤트 1개, 앵커 지연 0을 확인한 뒤에만 성공을 말한다.
+- **1차 검토:** 차단 0, 수정 권장 2. 권장 1(deny 패턴이 전역 옵션 뒤의 `ledger init`을 못 잡음)과 권장 2(런북, progress, CONTRACT L7 기록 어긋남)는 `crates/pbl` 밖이라 지휘 세션 몫으로 넘겼다. 참고 항목 중 `--recover` 후반 실패 때 "이전 파일이 이미 보관됐을 수 있다" 안내, 휴장일 안내(USAGE), 10일 경계와 `-shm` 불변 시험은 반영했다.
+- **마찰:** 없음(이번에는 시험을 먼저 썼다).
+
 ## 2026-11-06: S10 후속, 서비스 사용자 deny와 ops 시험 연결 (지휘 세션, Claude Opus 5.5)
 
 - S10 요청대로 `.claude/settings.json` deny에 서비스 사용자(`pblsvc`) 홈 전체의 Read·Edit와 그 경로가 든 Bash를 더했다(D1). 이름을 바꾸면 이 세 줄도 바꾼다.

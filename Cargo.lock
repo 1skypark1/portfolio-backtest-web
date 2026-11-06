@@ -1482,6 +1482,7 @@ name = "pbl"
 version = "0.1.0"
 dependencies = [
  "pbl-account",
+ "pbl-ledger",
  "serde_json",
 ]
 

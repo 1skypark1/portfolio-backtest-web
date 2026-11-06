@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Owner CLI. Talks to the gateway over the admin socket; uses pbl-account for the admin protocol types only."
+description = "Owner CLI. Talks to the gateway over the admin socket; creates and verifies the ledger directly in its folder (pbl-ledger)."
 
 [[bin]]
 name = "pbl"
@@ -12,4 +12,5 @@ path = "src/main.rs"
 
 [dependencies]
 pbl-account = { path = "../pbl-account" }
+pbl-ledger = { path = "../pbl-ledger" }
 serde_json.workspace = true

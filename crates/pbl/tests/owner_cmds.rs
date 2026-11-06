@@ -22,7 +22,14 @@ fn refuses_when_stdin_is_not_a_terminal_and_sends_nothing() {
         &["key", "import"],
         &["passkey", "enroll"],
         &["passkey", "revoke", "c1"],
-        &["ledger", "init"],
+        &["ledger", "init", "--trading-date", "2026-11-06"],
+        &[
+            "ledger",
+            "init",
+            "--recover",
+            "--trading-date",
+            "2026-11-06",
+        ],
     ];
     for c in cmds {
         let gw = FakeGateway::start(vec![ok()]);
@@ -230,19 +237,18 @@ fn passkey_enroll_list_revoke() {
 }
 
 #[test]
-fn ledger_init_with_and_without_recover() {
-    let gw = FakeGateway::start(vec![ok(), ok()]);
-    let c = cfg(&gw.sock);
-    let mut t = FakeTerm::owner(&[]);
-    assert_eq!(go(&["ledger", "init"], &c, &mut t).code, 0);
-    assert_eq!(go(&["ledger", "init", "--recover"], &c, &mut t).code, 0);
-    assert_eq!(
-        gw.finish(),
-        vec![
-            Request::LedgerInit { recover: false },
-            Request::LedgerInit { recover: true }
-        ]
+fn ledger_creation_never_goes_through_the_socket() {
+    // The gateway refuses it while running and does not exist before the ledger does, so the CLI works in the folder.
+    // With no folder known it stops (usage error); it never falls back to the socket.
+    let gw = FakeGateway::start(vec![ok()]);
+    let o = go(
+        &["ledger", "init", "--trading-date", "2026-11-06"],
+        &cfg(&gw.sock),
+        &mut FakeTerm::owner(&[]),
     );
+    assert_eq!(o.code, 2, "{}", o.err);
+    assert!(o.err.contains("--dir"), "{}", o.err);
+    assert!(gw.finish().is_empty(), "must not connect");
 }
 
 #[test]

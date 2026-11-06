@@ -3,5 +3,6 @@
 
 pub mod args;
 pub mod client;
+pub mod local;
 pub mod render;
 pub mod run;

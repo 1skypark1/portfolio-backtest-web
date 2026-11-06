@@ -150,10 +150,23 @@ pub struct Outcome {
     pub err: String,
 }
 
+/// 2026-11-06T12:00:00Z, a Friday.
+pub const NOW_MS: i64 = 1_793_966_400_000;
+
+/// The user id that owns a folder this process just created, i.e. the running user, without asking the system.
+pub fn own_uid() -> Option<u32> {
+    use std::os::unix::fs::MetadataExt;
+    let d = TempDir::new();
+    std::fs::metadata(&d.0).ok().map(|m| m.uid())
+}
+
 pub fn cfg(sock: &std::path::Path) -> Config {
     Config {
         default_socket: Some(sock.to_path_buf()),
+        default_dir: None,
         timeout: Duration::from_millis(1500),
+        now_ms: NOW_MS,
+        uid: own_uid,
     }
 }
 
