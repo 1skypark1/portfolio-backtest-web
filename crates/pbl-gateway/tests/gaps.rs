@@ -157,17 +157,20 @@ async fn f26_a_partial_ack_does_not_resume_and_no_plan_appears_before_the_resume
     let refusal = resume(&h, &[Code::UnknownOrder]).await.unwrap_err();
     assert_eq!(refusal.reason, "unacked-orders");
     // a planning check while halted makes no plan, acked or not
+    // (the open SPY order of this world blocks plans too, so the halt itself is asserted through the check's codes)
     h.advance(30 * 60_000);
-    h.check(CheckKind::Regular).await;
+    let r = h.check(CheckKind::Regular).await;
+    assert!(r.codes.contains(&Code::UnknownOrder), "{:?}", r.codes);
     assert_eq!(h.count("PLAN_PROPOSED"), 0);
     ack(&h, ids[1]).await.unwrap();
     h.advance(30 * 60_000);
-    h.check(CheckKind::Regular).await;
-    assert_eq!(
-        h.count("PLAN_PROPOSED"),
-        0,
-        "all acked, still halted until the resume"
+    let r = h.check(CheckKind::Regular).await;
+    assert!(
+        r.codes.contains(&Code::UnknownOrder),
+        "all acked, still halted until the resume: {:?}",
+        r.codes
     );
+    assert_eq!(h.count("PLAN_PROPOSED"), 0);
     resume(&h, &[Code::UnknownOrder]).await.unwrap();
     h.advance(30 * 60_000);
     let r = h.check(CheckKind::Regular).await;
