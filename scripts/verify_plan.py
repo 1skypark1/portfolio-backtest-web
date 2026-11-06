@@ -20,6 +20,7 @@ CASE FORMAT (data/verification/plan_cases.json, `cases[]`). Field names are the 
                      case) is the list read before
   config             now, ruleVersion, slipBp, feeReserveUsd, maxQuoteAgeSec, maxSpreadSec, maxReconcileAgeSec, leadMin, caps
   state              reconcileOk, reconcileAt, halted
+  contributionUsd    optional, GET /contribution?usd= preview: the amount replaces P6 (and the money limit) for a contribution case
   legs, funded       check only: the plan's legs (contract Leg fields) and its `funded` flag
   expected           the result below
 RESULT (`build`): blocked (a SET of codes, compare without order), triggered, [if triggered: reason, variant, funded,
@@ -157,12 +158,15 @@ def gates(case: dict) -> set[str]:
         out.add("CONFIG_INVALID")
     if fee_rate_ppm(snap) is None:
         out.add("UNCLASSIFIED_RESPONSE")
-    if snap["session"]["state"] != "OPEN":
-        out.add("MARKET_CLOSED")
+    if F(snap["cash"]["usdBuyingPower"]) < 0:
+        out.add("UNCLASSIFIED_RESPONSE")  # READING: no code of its own; handled like an unusable commissionRate
+    market_open = snap["session"]["state"] == "OPEN"
+    if not market_open:
+        out.add("MARKET_CLOSED")  # S12 DA5: a closed market gives this one code and no cutoff judgement
     # READING: ages are measured against config.now (the check time), not snapshot.takenAt.
     # READING: UNKNOWN orders are modeled as state.halted (UNKNOWN_ORDER is a halt); M7 may need its own input.
     cutoff = ts(snap["session"]["closeAt"]) - timedelta(minutes=cfg["leadMin"])  # P3
-    if not now < cutoff:  # READING: the plan needs now strictly before cutoff
+    if market_open and not now < cutoff:  # READING: the plan needs now strictly before cutoff
         out.add("PAST_CUTOFF")
     symbols = {a["symbol"] for a in case["target"]["assets"]}  # READING: "plan symbols" = target symbols
     for q in snap["quotes"]:
@@ -204,6 +208,8 @@ class Ctx:
         self.qty = {h["symbol"]: h["qty"] for h in snap["holdings"]}
         self.sellable = {h["symbol"]: h["sellableQty"] for h in snap["holdings"]}
         self.p6 = max(Fraction(0), F(snap["cash"]["usdBuyingPower"]) - F(cfg.get("feeReserveUsd", "0")))  # P6
+        if "contributionUsd" in case:  # GET /contribution?usd= preview: the requested amount stands in for P6 (READING)
+            self.p6 = F(case["contributionUsd"])
         self.ppm = fee_rate_ppm(snap)
         slip = Fraction(cfg["slipBp"], 10000)
         self.buy_limit = {s: ceil_tick(self.ref[s] * (1 + slip)) for s in self.syms}  # P8
@@ -278,8 +284,7 @@ def shortfall_targets(ctx: Ctx) -> dict[str, Fraction]:
         if k == len(order) or cand <= ctx.val[order[k]] / t[order[k]]:
             mu = cand
             break
-    # READING: mu is floored to µ first and mu*t_a is floored again (the vectors use values exact in µ)
-    mu = floor_mu(mu)
+    # Decision (S12 DA4): mu stays an exact rational; only mu*t_a is floored to µ, once.
     return {s: floor_mu(mu * t[s]) for s in ctx.syms}
 
 
@@ -371,6 +376,8 @@ def invariants(ctx: Ctx, legs: list[dict], funded: bool) -> tuple[list[str], boo
         total = sum((F(l["estNotionalUsd"]) + F(l["estFeeUsd"]) for l in legs if l["side"] == "BUY"), Fraction(0))
         if total > ctx.p6:
             bad.add("c")
+    if any(l["symbol"] not in ctx.syms for l in legs):  # S12 DA5: a leg outside the target; READING: reported as "h"
+        bad.add("h")
     if {l["symbol"] for l in legs if l["side"] == "SELL"} & {l["symbol"] for l in legs if l["side"] == "BUY"}:  # (d)
         bad.add("d")
     after = dict(ctx.val)
@@ -779,6 +786,39 @@ def build_cases() -> list[dict]:
         "ppm = ceil(0.0001001 * 10^6) = 101. BBB fee 1464.5 * 101 = 147914.5 µ, rounded up to 147915 µ = 0.147915. AAA fee 990 * 101 = "
         "99990 µ = 0.09999. Need 1464.647915 - 500 = 964.647915 -> 964.65.")
 
+    # Contribution with an overweight symbol left out (k < n): AAA 40@100 (4000), BBB 10@50 (500), CCC 5@200 (1000), rate 0.
+    # Ratios h/t: BBB 1666.67, CCC 5000, AAA 8000. Only BBB is below the level: mu = (N + 500)/0.3.
+    def overweight(name, bp, extra=None):
+        k = base_case(name, bp=bp, rate="0")
+        k["reason"], k["variant"] = "contribution", "buysOnly"
+        k["target"]["rule"] = {"kind": "none"}
+        k["snapshot"]["holdings"] = [{"symbol": "AAA", "qty": 40, "sellableQty": 40}, {"symbol": "BBB", "qty": 10, "sellableQty": 10},
+                                     {"symbol": "CCC", "qty": 5, "sellableQty": 5}]
+        if extra:
+            k.update(extra)
+        return k
+
+    why_over = ("C = 555.50003: N = 555.50003 - 30µ = 555.5. Ratios h/t: BBB 500/0.3 = 1666.67, CCC 5000, AAA 8000. k=1: mu = (555.5 + 500)/0.3 = "
+                "3518.3333.. (not a whole number of µ) <= 5000, so only BBB is filled. Target BBB = mu*0.3 = 1055.5 exactly, buy_BBB = 555.5; CCC "
+                "and AAA targets (703.67, 1759.17) are below their holdings, no buy. Step 1: floor(555.5/50.5) = 11 (555.5). With mu floored first "
+                "(3518.333333) the BBB target would be 1055.499999 and only 10 shares: the decision is one floor, on the exact mu. Step 2: BBB shortfall "
+                "555.5 - 550 = 5.5 is not above 25; stop. T0 = 5500 + 555.50003. (e): .4129 -> .3221.")
+    k = overweight("contribution_overweight_excluded_exact_mu", "555.50003")
+    add(k, plan(k, True, "0", [leg(1, "BBB", "BUY", 11, "50.5", "50", "555.5", "0")]), why_over)
+    k = overweight("contribution_preview_amount_replaces_buying_power", "5000.00", {"contributionUsd": "555.50003"})
+    add(k, plan(k, True, "0", [leg(1, "BBB", "BUY", 11, "50.5", "50", "555.5", "0")]),
+        "GET /contribution?usd= : C = the requested 555.50003 instead of P6 (buying power 5000 is ignored). Same sizes as the previous case. "
+        "READING: the requested amount is also the money limit of P7 and the P6 inside T0.")
+    k = overweight("contribution_fee_reserve_cuts_the_budget", "656.50003")
+    k["config"]["feeReserveUsd"] = "101.00"
+    add(k, plan(k, True, "0", [leg(1, "BBB", "BUY", 11, "50.5", "50", "555.5", "0")]),
+        "P6 = 656.50003 - 101 = 555.50003: the reserve cuts the budget to the previous case's amount, so the same plan.")
+
+    gate_n = [  # S12 DA5 boundaries
+        ("block_negative_buying_power", lambda g: g["snapshot"]["cash"].update(usdBuyingPower="-1.00"), ["UNCLASSIFIED_RESPONSE"],
+         "A negative usdBuyingPower is not a usable broker value: no plan. READING: UNCLASSIFIED_RESPONSE (like an unusable commissionRate)."),
+    ]
+
     # P2 gates ------------------------------------------------------------------------------------------------
     def gate(name, mutate, codes, why):
         g = base_case(name)
@@ -787,6 +827,19 @@ def build_cases() -> list[dict]:
 
     gate("block_market_closed", lambda g: g["snapshot"]["session"].update(state="CLOSED"), ["MARKET_CLOSED"],
          "Session state is not OPEN.")
+    def closed_late(g):
+        g["snapshot"]["session"]["state"] = "CLOSED"
+        g["config"]["now"] = "2026-03-10T19:30:00.000Z"
+        for q in g["snapshot"]["quotes"]:
+            q["quoteAt"] = "2026-03-10T19:29:30.000Z"
+        g["state"]["reconcileAt"] = "2026-03-10T19:25:00.000Z"
+        g["snapshot"]["takenAt"] = "2026-03-10T19:29:40.000Z"
+        g["snapshot"]["parts"] = {"holdings": "2026-03-10T19:29:36.000Z", "cash": "2026-03-10T19:29:38.000Z",
+                                  "quotes": "2026-03-10T19:29:40.000Z"}
+    gate("block_closed_market_gives_only_market_closed", closed_late, ["MARKET_CLOSED"],
+         "CLOSED and past the cutoff (19:30Z > 19:00Z): only MARKET_CLOSED, no PAST_CUTOFF (S12 DA5).")
+    for nm, fn, cd, why in gate_n:
+        gate(nm, fn, cd, why)
     gate("block_market_pre", lambda g: g["snapshot"]["session"].update(state="PRE"), ["MARKET_CLOSED"],
          "Session state PRE (also POST) is not OPEN.")
 
@@ -863,6 +916,9 @@ def build_cases() -> list[dict]:
         {"invariantViolations": ["f"], "capExceeded": False},
         "AAA lowerBp raised to 5500: 6000 bp is in range before, 5000 bp after is out (f); deviation falls (.15 <= .25), so no (e).",
         mutate=lambda k2: k2["target"]["assets"][0].update(lowerBp=5500))
+    chk("check_h_leg_outside_the_target", [leg(1, "ZZZ", "BUY", 1, "10", "10", "10", "0")], False,
+        {"invariantViolations": ["h"], "capExceeded": False},
+        "A leg for ZZZ, which is not a target symbol (S12 DA5). READING: reported as \"h\". Nothing else moves.")
     chk("check_g_cap_legs_exceeded", U_LEGS, False, {"invariantViolations": [], "capExceeded": True},
         "2 legs > maxLegs 1: display only in M6.", mutate=lambda k2: k2["config"].update(caps={"maxLegs": 1}))
     chk("check_g_cap_notional_exceeded", U_LEGS, False, {"invariantViolations": [], "capExceeded": True},

@@ -23,7 +23,7 @@ def test_committed_vectors_are_regenerable():
 
 def test_every_p10_letter_and_every_gate_is_covered():
     letters = {l for c in CASES for l in c["expected"].get("invariantViolations", [])}
-    assert letters == set("abcdef") | {"partial"}
+    assert letters == set("abcdefh") | {"partial"}
     assert any(c["expected"].get("capExceeded") for c in CASES)
     gates = {code for c in CASES for code in c["expected"].get("blocked", [])}
     assert gates == set(vp.BLOCK_CODES)
