@@ -1021,7 +1021,8 @@ async fn log_fill_rows_carry_the_side_and_an_adverse_positive_diff() {
             .unwrap()
             .view
             .proposed_plans()
-            .next()
+            // the full plan: a sells-only companion may sort first and has no buy leg
+            .find(|p| p.plan.variant == pbl_account::plan::Variant::Full)
             .unwrap()
             .plan
             .clone();
