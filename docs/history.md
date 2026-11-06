@@ -25,6 +25,14 @@
 - 1차 검토: 차단 0, 수정 권장 4 (`mattpocock-skills:code-review`, 기준 `main`, `reviewer` Opus high 두 축). 고친 것: 쉼표 앞 Delete가 잘못된 숫자를 지움, 쉼표 규칙 중복(`groupedText`), 낡은 주석, 글자가 안 바뀔 때 남는 커서 값(블러에서 비우고 포커스 확인), IME 조합 중 서식 건너뜀. 남긴 것(경미): 선행 0이 `00,01`로 묶임(값은 맞음), 글자가 안 바뀌는 입력(쉼표를 직접 침)에서 커서가 끝으로 감.
 - 마찰과 결정: 없음.
 
+## 2026-11-06: #4 시장 탭 첫 줄 (Claude Sonnet 5.5 high)
+
+- 한 일: CONTRACT에 시장 시계열 절(§9: 백테스트 데이터셋과의 분리, 설정과 산출 스키마, 가벼운 시장 검사, 업데이트 단계)을 먼저 쓰고 구현했다. `pipeline/market.py`(`run_market_stage`)가 `update_data.py`의 한 단계로, 백테스트 단계가 종료 코드 0으로 승격한 뒤 같은 업데이트 잠금 안에서 원본 캐시(`^GSPC`, `^NDX`, `GC=F`, `DEXKOUS`, SCHD `close`)를 읽어 `public/data/market.json`(gitignore)을 쓴다. 아무것도 새로 받지 않는다. 시장 단계는 어떤 실패도 로그 한 줄과 `data/reports/market_run.json`으로만 남고 종료 코드와 백테스트 산출물을 바꾸지 않는다. 화면은 `src/lib/market.ts`(순수 요약: 기준일, 현재가, 1D, YTD는 전년 마지막 종가 대비), `src/data/loadMarket.ts`, `src/features/market/`, 홈과 리밸런스 사이의 「시장」 탭이다. 설정은 `data/registry/market.json`, 실험실의 자산 선택과는 별개 파일이다.
+- 실데이터: 원본 체크아웃에서 `update_data.py --incremental`이 통과했고(검사 316건, 데이터 2026-11-05까지) 시장 단계가 `market.json` 5개 자산을 썼다(S&P500·나스닥100 6,795일, 금 6,572일, 원/달러 6,770일(기준일 2026-10-30), SCHD 3,783일, 약 0.78MB, 모두 `ok`). 「시장」 탭을 실데이터로 앱 미리보기에서 열어 보았다.
+- 게이트: 워크트리 `check`(실데이터 없음, 데이터 변경의 근거가 아님) vitest 715 통과(건너뜀 42), cargo 통과, pytest 770 통과(건너뜀 30, 시작 때 744/30에서 시장 테스트 26건 증가), 도구 24 통과. 원본 체크아웃 `check`(`main`에 병합한 뒤): vitest 775 통과(건너뜀 1: wasm↔native, `check:data`가 돌린다), cargo 625 통과, pytest 801 통과(건너뜀 0), 도구 40 통과. `check:data`: 검사 316건 실패 0, 대조 371건 Rust↔Python 차이 0, wasm↔native 4/4. e2e(`check` 밖): 병합 전 전체 115건 통과(시장 6건 포함), 하단 탭 한 줄 시험을 더한 뒤 시장 스펙 8건 통과.
+- 검토: 1차 검토: 차단 0, 수정 권장 5(code-review Standards 4: 레벨 서식을 `format.plain`으로, 날짜 형식 검사, 같은 식으로 계산하던 시험 기대값, `fetchJson` 중복. Spec 1: 금 원천이 명세의 "기존 GOLD"와 다름. data-auditor: 차단 0, 수정 권장 0, 선택 3). 모두 반영했다(선택 중 둘 반영, 하나는 #6에 넘김). reviewer(Opus high)와 data-auditor(Fable high), 재검토는 해당 없음(차단 0).
+- 마찰과 결정: ①하단 탭이 4열 격자라 다섯째 탭이 둘째 줄로 내려갔다. 레이아웃 e2e 시험이 못 잡아 스크린샷으로 발견했고 5열로 고치고 시험을 더했다. ②`realdata.test.ts`가 거래일 수 6750을 하드코딩해 `--incremental` 뒤 원본 체크아웃 게이트가 깨졌다(F24). 데이터셋 길이로 고쳤다. ③결정: 금은 `GC=F`(백테스트 `GOLD`는 2026-02-25에서 끝남), 시장 단계는 백테스트 성공 때만 돈다(실패한 업데이트는 `public/data`를 건드리지 않는다는 §1 약속), 계약은 §9.2·§9.5. 한계: 선물 만기 교체 이음매가 금의 1D에 섞일 수 있고, 백테스트 업데이트가 검토를 기다리며 멈춘 동안은 시장 시계열도 갱신되지 않으며, 기준일이 지난해인 시계열의 YTD는 그해 전체 수익률이라 #6의 지난 데이터 경고가 필요하다.
+
 ## 2026-11-06: 첫 기능 grill-with-docs와 to-spec (지휘 세션, Claude Opus 5.5)
 
 - 한 일: 소유자 요청 세 가지(입력 중 쉼표, 차트 확대 복귀, 시장 탭)를 `/mattpocock-skills:grill-with-docs`로 다뤘다. 질문 17개를 두 라운드로 물었고, 소유자는 모두 추천안을 골랐다. 사실 조사는 Explore 서브에이전트(Sonnet)가 했다. 첫 `GLOSSARY.md`(시장 화면 용어)와 [ADR 0001](adr/0001-separate-market-series.md)(시장 시계열 분리, 두 단계 검사)을 썼다. `/mattpocock-skills:to-spec`으로 테스트 경계를 확인받고 명세 [#1](https://github.com/1skypark1/portfolio-backtest-web/issues/1)을 `ready-for-agent`로 올렸다.
