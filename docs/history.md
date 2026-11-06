@@ -2,6 +2,11 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-06: M6 소유자 설치 안내서 (지휘 세션, Claude Opus 5.5)
+
+- [설치 순서](m6/owner-steps.md)를 썼다. 런북에서 하는 일만 순서대로 뽑았고(서비스 사용자 `pblsvc`, 태그 `m6-install-1`), 첫날 실측과 섀도 기간의 할 일을 채팅으로 알리는 방식이다(results 파일을 채우지 않는다).
+- 계약 R7에 S8이 보고한 한계(기준선 직전 주문의 거짓 양성, 기다림은 재시작 때 초기화)를 적었다. 라우팅 상태: S8 재검토 묶음은 결함(차단 1)이다.
+
 ## 2026-11-06: M6 S8 후속 5, S12 재검토의 게이트웨이 묶음 (Claude Sonnet 5.5 high)
 
 - 한 일: (1) **SEC-R1(W3):** 서비스는 시작할 때마다 모든 세션을 메모리와 디스크에서 지우고 `SESSIONS_REVOKED`를 커밋한다(`run.rs`). 장부에 쓸 수 없어도 세션은 이미 지워져 있고 로그 줄 `START SESSIONS_REVOKED_NOT_WRITTEN`만 남는다. (2) **R2-N3(R5·R7):** 설명되지 않는 보유 변화는 처음 본 뒤 `listGraceSec`가 지나고 다음 점검이 올 때까지 정지하지 않는다. 그동안 `RECONCILE`을 쓰지 않고 `CHECK`에 `RECONCILE_STALE`을 남기며 계획도 내지 않는다. 그 뒤에도 남으면 `POSITION_UNEXPLAINED`다. 기다림은 종목별이고 메모리에 있다(재시작하면 처음부터 다시 기다려 판정만 늦어진다). 같은 대사에 다른 코드(`RECONCILE_MISMATCH`)가 있으면 기다리지 않고 바로 판정한다(아래 검토 B1). (3) **DA-R1(R8):** 같은 `(orderId, observedAt)`의 뒤 `FILL_OBSERVED` 행은 `diffVsCloseBp`·`feeUsd`·`settlementDate`만 더할 수 있다. 이미 값이 있는 선택 필드를 바꾸거나 없애는 행과 다른 필드가 다른 행은 적용하지 않고 `replayDiffs`에 센다. (4) **DA-R4(§8.12):** `/log` 체결 행에 `closeDiffPct?`, `fills/summary`에 `meanCloseDiffPct?`(종가 대비 값이 있는 체결만의 평균, 없으면 키가 빠진다). 부호는 `diffPct`와 같다(불리한 쪽이 양수). 예시 JSON과 README도 맞췄다. (5) **DA-R3:** 달력 걷기가 비영업일에서 시작해도 읽는다. 날짜를 물은 날 그대로 답해도, 다음 영업일을 `today`로 답해도(이때 `previousBusinessDay`가 물은 날보다 앞이어야 한다) 받고, 영업일을 건너뛰는 답은 계속 거절한다. (6) DA-R7: 일봉 읽기를 보유 재확인 뒤로 옮겨 관측 묶음(시세, 목록, 보유 재확인)을 좁게 유지한다. R2-O3: 문서 주석 자리를 바로잡았다. (7) **제품 버그 하나:** F27 체결 감소 과정을 정지 뒤까지 돌리자(R2-N1) ack 뒤 resume이 `reconcile-not-ok`로 거절됐다. 기준선이 옛 체결 수량(3)을 쥔 채 ack로 주문이 1로 고쳐져, 다음 대사가 같은 변화를 설명되지 않는 보유 변화로 봤다. `ORDER_ACK`를 접을 때 기준선의 그 주문 체결 수량을 고친 값으로 맞춘다(`view.rs`).
