@@ -208,6 +208,11 @@ fn a_preview_amount_replaces_the_buying_power_everywhere() {
     };
     let ic = invariant_context(&input).unwrap();
     assert_eq!(ic.budget, 1_000_000_000);
+    // make_plan hands out the same context
+    match run(&t, &snap, Reason::Contribution, Some(d("1000"))).unwrap() {
+        Outcome::Plans { check, .. } => assert_eq!(check, ic),
+        other => panic!("{other:?}"),
+    }
     assert!(all_violations(&big, &snap, &t, &ic).unwrap().0.is_empty());
 }
 
@@ -260,6 +265,18 @@ fn a_leg_outside_the_target_is_clause_i() {
     let p = with_legs(&good, vec![leg("ZZZ", Side::Buy, 1, "10.1")], true);
     let (bad, _) = all_violations(&p, &snap, &t60, &ctx).unwrap();
     assert_eq!(bad, vec![Violation::I]);
+    // the other clauses still judge the legs inside the target: a huge AAA buy next to the ZZZ leg also grows the deviation
+    let p = with_legs(
+        &good,
+        vec![
+            leg("AAA", Side::Buy, 40, "10.1"),
+            leg("ZZZ", Side::Buy, 1, "10.1"),
+        ],
+        false,
+    );
+    let (bad, _) = all_violations(&p, &snap, &t60, &ctx).unwrap();
+    assert_eq!(bad[0], Violation::I);
+    assert!(bad.contains(&Violation::E), "{bad:?}");
 }
 
 #[test]

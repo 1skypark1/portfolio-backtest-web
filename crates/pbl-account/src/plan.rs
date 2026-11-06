@@ -866,7 +866,7 @@ pub fn invariant_context(input: &PlanInput<'_>) -> Result<InvariantContext, Plan
     })
 }
 
-/// Every violated clause of P10 (a)-(f) and the `partial` destination check, in the order a, b, c, d, e, f, destination,
+/// Every violated clause of P10 (a)-(f) and the `partial` destination check, in the order a, b, c, d, i, e, f, destination,
 /// plus whether the caps (g) are exceeded. `partial` plans are checked against their destination amounts instead of (e)
 /// and (f). A plan can violate several clauses at once; [`check_invariants`] reports the first.
 pub fn all_violations(
@@ -923,16 +923,20 @@ pub fn all_violations(
         .map(|a| held_value(snap, &a.symbol, plan))
         .collect::<Option<_>>()
         .ok_or(PlanError::InvalidInput("quote"))?;
+    // P10 (i): a leg outside the target. The other clauses still look at the legs inside it.
     if plan
         .legs
         .iter()
         .any(|l| target.index_of(&l.symbol).is_none())
     {
-        bad.push(Violation::I); // P10 (i): a leg outside the target
-    } else if let Some(dest) = &ctx.partial_destinations {
+        bad.push(Violation::I);
+    }
+    if let Some(dest) = &ctx.partial_destinations {
         // `partial`: every leg moves toward its destination and overshoots it by less than one share.
         let off = plan.legs.iter().any(|l| {
-            let i = target.index_of(&l.symbol).unwrap_or(0);
+            let Some(i) = target.index_of(&l.symbol) else {
+                return false;
+            };
             let moved = i128::from(l.qty) * l.ref_price_usd.micros();
             let r = l.ref_price_usd.micros();
             !match l.side {
@@ -947,7 +951,9 @@ pub fn all_violations(
         // (e) Σ|w − target| does not grow, (f) nothing in range is pushed out of range. Fixed total T0.
         let mut after = before.clone();
         for l in &plan.legs {
-            let i = target.index_of(&l.symbol).unwrap_or(0);
+            let Some(i) = target.index_of(&l.symbol) else {
+                continue;
+            };
             let delta = i128::from(l.qty) * l.ref_price_usd.micros();
             match l.side {
                 Side::Buy => after[i] += delta,
