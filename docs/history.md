@@ -59,6 +59,13 @@
 - 검토: 1차 검토: 차단 2, 수정 권장 5(reviewer Opus high). 모두 고쳤다(앱 파일 소유자, 태그 검사, 폴더 없음이 PASS, outside 검사 제거, 런북 순서) 단, 게이트 편입(7번 일부)은 지휘 세션 소유라 하지 않았다. 재검토: 차단 0, 수정 권장 3을 반영했다.
 - 남은 것: `pbl ledger init`이 게이트웨이를 멈추면 쓸 수 없다(코드), 게이트웨이가 SIGINT만 처리, `npm run test:tools`에 `ops/*.test.mjs` 추가, 서비스 사용자 홈 deny.
 
+## 2026-11-06: M6 S8 후속, 목표 조회와 체결 행 (Claude Sonnet 5.5 medium)
+
+- 한 일: 계약 §8.12의 `GET /api/v1/target`(세션)을 더했다. 장부를 접어 `current`(지금 유효한 목표와 `TARGET_EFFECTIVE` 시각)와 `pending`(대기 변경, 제안·유효 시각)을 돌려주고 없는 쪽은 `null`이다. `/log`의 체결 행에 `side`를 채우고 `diffPct`는 불리한 쪽이 양수다(매수 (평균−기준)/기준, 매도는 부호를 뒤집음, 체결 요약과 같다). T5: `cooldownHours`는 해시에만 들어가고 대기는 `targetWaitHours`임을 시험으로 확인했다. 예시 JSON은 `crates/pbl-gateway/api/examples/target.json`(새 파일), README에 `/log` 체결 행 설명을 더했다.
+- 검증: 시험 3개를 먼저 썼다(현재·대기 목표와 응답 키, `cooldownHours`가 대기에 영향 없음, 매수·매도 체결이 1% 불리할 때 둘 다 +1.0). 원본 체크아웃 `npm run check` 통과(vitest 707, 건너뜀 1: wasm↔native 비교, cargo 558, pytest 767), `cargo deny --locked check` 통과.
+- 검토: 1차 검토: 차단 0, 수정 권장 0(reviewer Opus high, 이 커밋만 좁게). 선택 제안 둘은 하지 않았다: 재시작 뒤 `effectiveAt` 시험, 로그 행과 `meanDiffPct` 비교.
+- 마찰: 새 체결 행 시험이 `proposed_plans().next()`로 첫 계획을 골라 `sellsOnly` 동반 계획이 먼저 정렬되면 간헐적으로 실패했다. 원본 체크아웃 `check`에서 한 번 드러나 `Full` 계획을 고르게 고쳤다(`c17`).
+
 ## 2026-11-06: M6 S8 후속, SIGTERM 정상 종료와 키 교체 (Claude Sonnet 5.5 high)
 
 - 한 일: (1) `Running::wait`가 SIGTERM과 SIGINT를 같은 정상 종료로 처리한다. 새 연결과 박동을 멈추고, 진행 중인 점검에 최대 10초를 주고, 장부에 못 쓴 정지가 있으면 한 번 더 쓰고, `admin.sock`을 지운다. 장부는 쓸 때마다 디스크에 내려가고(L3) 잠금은 프로세스 종료와 함께 풀린다. (2) 토스 클라이언트가 떠 있을 때 `key import`가 오면 새 키를 Keychain에 저장하고 `Refused{code: None, reason: "stored-restart-required"}`로 답한다. 돌고 있는 클라이언트의 키를 바꾸지 않는 이유는 토큰 잠금을 내줘야 하고, 아직 시험하지 않은 키로 토큰을 새로 받게 되며, 그때 옛 클라이언트는 이미 없기 때문이다. 처음 import(클라이언트 없음)는 그 자리에서 클라이언트를 켠다. 첫 구성이 실패해도 토큰 잠금은 이 프로세스가 계속 쥐고 있다(검토 지적). 시험용으로 `Options.broker_factory`를 더했다(서비스는 `None`, `main.rs`와 설정에서는 정할 수 없다).
