@@ -623,16 +623,20 @@ test.describe('log', () => {
   test('shows the difference against the close with the same sign, and "종가 전" while there is none', async ({ page }) => {
     const gw = freshGateway()
     const fill = (seq: number, extra: Record<string, unknown>) => ({ seq, at: '2000-01-03T14:35:00.000Z', kind: 'FILL_OBSERVED', code: 'OK', symbol: 'AAA', side: 'BUY', qty: 1, priceUsd: '10.01', diffPct: 0.1, ...extra })
-    gw.logPages = [{ items: [fill(3, { closeDiffPct: 0.4 }), fill(2, { closeDiffPct: -0.3 }), fill(1, {})], next: null }]
+    const manual = { ...fill(4, { closeDiffPct: -0.98 }), diffPct: undefined }
+    const check = { seq: 5, at: '2000-01-03T14:35:00.000Z', kind: 'CHECK', code: 'MARKET_CLOSED', symbol: 'AAA', qty: 1, priceUsd: '10.00', diffPct: 0.1 }
+    gw.logPages = [{ items: [check, manual, fill(3, { closeDiffPct: 0.4 }), fill(2, { closeDiffPct: -0.3 }), fill(1, {})], next: null }]
     gw.fills = { count: 3, since: '2000-01-03', meanDiffPct: 0.1, meanCloseDiffPct: 0.25, assumedSlipPct: 1 }
     await start(page, gw)
     await openTab(page, 'log')
     const rows = page.getByTestId('log-row')
-    await expect(rows.nth(0)).toContainText('종가 대비 +0.40%')
-    await expect(rows.nth(0).locator('.tone-up')).not.toHaveCount(0)
-    await expect(rows.nth(1)).toContainText('종가 대비 −0.30%')
-    await expect(rows.nth(1).locator('.tone-down')).not.toHaveCount(0)
-    await expect(rows.nth(2)).toContainText('종가 전')
+    await expect(rows.nth(0)).not.toContainText('종가')
+    await expect(rows.nth(1)).toContainText('종가 대비 −0.98%')
+    await expect(rows.nth(2)).toContainText('종가 대비 +0.40%')
+    await expect(rows.nth(2).locator('.tone-up')).not.toHaveCount(0)
+    await expect(rows.nth(3)).toContainText('종가 대비 −0.30%')
+    await expect(rows.nth(3).locator('.tone-down')).not.toHaveCount(0)
+    await expect(rows.nth(4)).toContainText('종가 전')
     await expect(page.getByTestId('fills-summary')).toContainText('종가 대비 평균 차이')
     await expect(page.getByTestId('fills-summary')).toContainText('+0.25%')
   })

@@ -46,7 +46,7 @@ export function LogScreen() {
                     <dd>{pctText(f.assumedSlipPct)}</dd>
                   </div>
                 </dl>
-                <p className="acct-muted">평균 차이가 가정보다 늘 크면 백테스트의 거래 비용 가정이 낙관적이라는 뜻입니다. 양수는 불리한 쪽입니다(매수가 기준가보다 비싸거나 매도가 싸게 체결됨). 아래 체결 줄도 같은 부호입니다. 기준은 계획을 만든 시세입니다.</p>
+                <p className="acct-muted">평균 차이가 가정보다 늘 크면 백테스트의 거래 비용 가정이 낙관적이라는 뜻입니다. 양수는 불리한 쪽입니다(매수가 기준가보다 비싸거나 매도가 싸게 체결됨). 아래 체결 줄도 같은 부호입니다. 기준은 계획을 만든 시세이고, 종가와의 차이는 그날 종가가 정해진 뒤에 채워집니다.</p>
               </>
             )
           }
@@ -138,7 +138,7 @@ function Entries() {
               <span className="acct-muted">{kst(item.at)}</span>
             </div>
             <p className="acct-value">{codeLabel(item.code)}</p>
-            {item.symbol || item.qty !== undefined || item.priceUsd ? (
+            {item.symbol || item.qty !== undefined || item.priceUsd || item.kind === 'FILL_OBSERVED' ? (
               <p className="acct-muted">
                 {item.symbol ?? ''}
                 {item.side ? <span className={`tone-${sideTone(item.side)}`}> {sideLabel(item.side)}</span> : null}
@@ -152,7 +152,8 @@ function Entries() {
                     {!item.side ? '' : diffTone(item.diffPct) === 'up' ? ' (불리)' : diffTone(item.diffPct) === 'down' ? ' (유리)' : ''}
                   </span>
                 ) : null}
-                {item.diffPct !== undefined ? (
+                {/* A fill outside any plan has a close difference but no reference one, so this keys on the kind. */}
+                {item.kind === 'FILL_OBSERVED' ? (
                   item.closeDiffPct !== undefined ? (
                     <span className={`tone-${diffTone(item.closeDiffPct)}`}>
                       {' '}
