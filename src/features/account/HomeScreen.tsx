@@ -2,7 +2,7 @@
 // (resuming is Mac-only, docs/CONTRACT.md §8.10 H4) and proposing or cancelling a target change.
 
 import { useState } from 'react'
-import { deletePendingTarget, getAccount, getPlansCurrent, postHalt, type Plan, type Status } from '../../api/gateway'
+import { deletePendingTarget, getAccount, getPlansCurrent, getTarget, postHalt, type Plan, type Status, type TargetView } from '../../api/gateway'
 import { PushToggle } from './PushToggle'
 import { Curve, RangeBar } from './parts'
 import { HALTED_BY_LABEL, bandLabel, codeLabel } from './labels'
@@ -35,6 +35,7 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
   const { status } = session
   const account = useResource((signal) => getAccount(signal), [])
   const plan = useResource((signal) => getPlansCurrent(signal), [])
+  const target = useResource((signal) => getTarget(signal), [])
   const [confirmHalt, setConfirmHalt] = useState(false)
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [targetOpen, setTargetOpen] = useState(false)
@@ -55,6 +56,10 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
     }
     setBusy(false)
   }
+
+  const targetState = target.state.status === 'ready' ? target.state.data : null
+  // The status says that a change waits; the target view says what it is. Either shows the card.
+  const pendingView = targetState?.pending ?? null
 
   const ledgerOk = status.ledger.chainOk && status.ledger.reconcileOk !== false
 
@@ -172,18 +177,19 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
         <button type="button" className="btn btn--quiet acct-btn acct-btn--link" onClick={() => onOpenTab('log')}>
           기록 보기
         </button>
-        {status.targetPending ? (
+        {status.targetPending || pendingView ? (
           <div className="acct-pending" data-testid="target-pending">
             <p>
-              목표 변경이 대기 중입니다. {kstLong(status.targetPending.effectiveAt)} (한국 시간)부터 적용됩니다.
+              목표 변경이 대기 중입니다. {kstLong(pendingView?.effectiveAt ?? status.targetPending?.effectiveAt)} (한국 시간)부터 적용됩니다.
             </p>
+            {pendingView ? <TargetSummary view={pendingView} /> : null}
             {confirmCancel ? (
               <div className="acct-actions">
                 <button
                   type="button"
                   className="btn btn--strong acct-btn"
                   disabled={busy}
-                  onClick={() => void act(async () => { await deletePendingTarget(); setConfirmCancel(false) })}
+                  onClick={() => void act(async () => { await deletePendingTarget(); setConfirmCancel(false); target.reload() })}
                   data-testid="target-cancel-confirm"
                 >
                   대기 중인 변경 취소
@@ -232,7 +238,7 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
             </button>
           )
         ) : null}
-        <button type="button" className="btn acct-btn acct-btn--block" onClick={() => setTargetOpen(true)} data-testid="target-open">
+        <button type="button" className="btn acct-btn acct-btn--block" onClick={() => setTargetOpen(true)} disabled={target.state.status !== 'ready'} data-testid="target-open">
           목표 변경…
         </button>
         <PushToggle />
@@ -245,10 +251,47 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
 
       <TargetDialog
         open={targetOpen}
-        positions={account.state.status === 'ready' ? account.state.data.positions : []}
+        current={targetState?.current ?? null}
+        pending={pendingView}
         onClose={() => setTargetOpen(false)}
-        onProposed={() => void session.reload()}
+        onProposed={() => {
+          void session.reload()
+          target.reload()
+        }}
       />
     </div>
   )
+}
+
+/** The contents of a target in a few lines: weights, limits and the rule in words. */
+function TargetSummary({ view }: { view: TargetView }) {
+  return (
+    <ul className="acct-codes" data-testid="target-summary">
+      {view.assets.map((a) => (
+        <li key={a.symbol}>
+          <strong>{a.symbol}</strong> {bpText(a.weightBp)}
+          {a.lowerBp !== undefined || a.upperBp !== undefined ? ` (${a.lowerBp === undefined ? '밴드' : bpText(a.lowerBp)}–${a.upperBp === undefined ? '밴드' : bpText(a.upperBp)})` : ''}
+        </li>
+      ))}
+      <li>{ruleText(view)}</li>
+    </ul>
+  )
+}
+
+const bpText = (bp: number): string => `${(bp / 100).toFixed(2)}%`
+
+function ruleText(view: TargetView): string {
+  const r = view.rule
+  switch (r.kind) {
+    case 'none':
+      return '규칙: 리밸런싱 없음(추가 자금만)'
+    case 'calendar':
+      return `규칙: 달력(${{ monthly: '매월', quarterly: '분기', semiannual: '반기', annual: '매년' }[r.period]})`
+    case 'interval':
+      return `규칙: ${r.months}개월마다(${r.startMonth}부터)`
+    case 'band':
+      return `규칙: 밴드 ${bpText(r.bandBp)}p, ${r.policy === 'full' ? '전체를 목표로' : '이탈 종목만 목표로'}`
+    case 'composite':
+      return `규칙: 복합, 밴드 ${bpText(r.bandBp)}p, ${r.policy === 'full' ? '전체를 목표로' : '이탈 종목만 목표로'}`
+  }
 }

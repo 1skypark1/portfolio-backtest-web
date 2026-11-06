@@ -34,6 +34,54 @@ export function emptyForm(): TargetForm {
   }
 }
 
+/** 1234 bp as `12.34`, 1250 as `12.5`, 6000 as `60`: the exact inverse of [`parsePercentBp`]. */
+export function bpToPercentText(bp: number): string {
+  const whole = Math.floor(bp / 100)
+  const rest = bp % 100
+  if (rest === 0) return String(whole)
+  return `${whole}.${String(rest).padStart(2, '0').replace(/0$/, '')}`
+}
+
+/**
+ * The form as it stands for the target in force; for the first target (none yet) it is empty, with the rule unchosen and
+ * the reserved cooldown at its first-target value of 72 (docs/CONTRACT.md T5: the screen never changes it).
+ */
+export function formFromTarget(current: Target | null): TargetForm {
+  const form = emptyForm()
+  if (!current) return form
+  const rule = { ...form.rule }
+  switch (current.rule.kind) {
+    case 'none':
+      rule.kind = 'none'
+      break
+    case 'calendar':
+      rule.kind = 'calendar'
+      rule.period = current.rule.period
+      break
+    case 'interval':
+      rule.kind = 'interval'
+      rule.months = String(current.rule.months)
+      rule.startMonth = current.rule.startMonth
+      break
+    case 'band':
+    case 'composite':
+      rule.kind = current.rule.kind
+      rule.bandPct = bpToPercentText(current.rule.bandBp)
+      rule.policy = current.rule.policy
+      break
+  }
+  return {
+    assets: current.assets.map((a) => ({
+      symbol: a.symbol,
+      weight: bpToPercentText(a.weightBp),
+      lower: a.lowerBp === undefined ? '' : bpToPercentText(a.lowerBp),
+      upper: a.upperBp === undefined ? '' : bpToPercentText(a.upperBp),
+    })),
+    rule,
+    cooldownHours: String(current.cooldownHours),
+  }
+}
+
 /** `12.34` is 1234 bp. At most two decimals, 0 to 100 percent, nothing else. */
 export function parsePercentBp(text: string): number | null {
   const m = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(text.trim())
@@ -44,10 +92,6 @@ export function parsePercentBp(text: string): number | null {
 
 export function sumBp(form: TargetForm): number {
   return form.assets.reduce((sum, a) => sum + (parsePercentBp(a.weight) ?? 0), 0)
-}
-
-export function prefillFromPositions(positions: readonly { symbol: string; targetPct: number; band: string }[]): FormAsset[] {
-  return positions.filter((p) => p.band !== 'untracked' && p.targetPct > 0).map((p) => ({ symbol: p.symbol, weight: String(p.targetPct), lower: '', upper: '' }))
 }
 
 const SYMBOL = /^[A-Z0-9.-]{1,12}$/

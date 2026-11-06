@@ -7,5 +7,6 @@ export const examples: {
   plansNone: Record<string, any>
   pushKey: Record<string, any>
   status: Record<string, any>
+  target: Record<string, any>
   targetPost: Record<string, any>
 }

@@ -8,6 +8,7 @@ import {
   getPlansCurrent,
   getPushKey,
   getStatus,
+  getTarget,
   postHalt,
   postSkip,
   postSubscribe,
@@ -108,6 +109,41 @@ describe('requests', () => {
   it('reads the push key', async () => {
     stub(() => json({ publicKey: 'BAAA' }))
     expect(await getPushKey()).toBe('BAAA')
+  })
+})
+
+describe('the target view', () => {
+  const view = {
+    assets: [{ symbol: 'AAA', weightBp: 6000, lowerBp: 5000, upperBp: 7000 }, { symbol: 'BBB', weightBp: 4000 }],
+    rule: { kind: 'band', bandBp: 500, policy: 'full' },
+    cooldownHours: 72,
+    targetHashPrefix: '00000000',
+    effectiveAt: '2000-01-03T14:30:00.000Z',
+  }
+
+  it('reads the current and the waiting target with their rule and limits', async () => {
+    stub(() => json({ current: view, pending: { ...view, proposedAt: '2000-01-03T14:30:00.000Z', effectiveAt: '2000-01-06T14:30:00.000Z' } }))
+    const out = await getTarget()
+    expect(out.current?.assets[0]).toEqual({ symbol: 'AAA', weightBp: 6000, lowerBp: 5000, upperBp: 7000 })
+    expect(out.current?.assets[1]).toEqual({ symbol: 'BBB', weightBp: 4000 })
+    expect(out.current?.rule).toEqual({ kind: 'band', bandBp: 500, policy: 'full' })
+    expect(out.current?.cooldownHours).toBe(72)
+    expect(out.pending?.proposedAt).toBe('2000-01-03T14:30:00.000Z')
+    expect(out.pending?.effectiveAt).toBe('2000-01-06T14:30:00.000Z')
+  })
+
+  it('reads a ledger with no target yet as nulls', async () => {
+    stub(() => json({ current: null, pending: null }))
+    expect(await getTarget()).toEqual({ current: null, pending: null })
+  })
+
+  it('reads every rule kind and refuses one it does not know', async () => {
+    for (const rule of [{ kind: 'none' }, { kind: 'calendar', period: 'monthly' }, { kind: 'interval', months: 3, startMonth: '2000-01' }, { kind: 'composite', bandBp: 250, policy: 'partial' }]) {
+      stub(() => json({ current: { ...view, rule }, pending: null }))
+      expect((await getTarget()).current?.rule).toEqual(rule)
+    }
+    stub(() => json({ current: { ...view, rule: { kind: 'mystery' } }, pending: null }))
+    expect(await getTarget().catch((e: unknown) => e)).toMatchObject({ code: 'bad_response' })
   })
 })
 

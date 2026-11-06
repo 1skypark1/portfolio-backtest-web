@@ -131,6 +131,18 @@ export interface Target {
   cooldownHours: number
 }
 
+/** A target as `GET /api/v1/target` shows it: the current one has no `proposedAt`, the waiting one has. */
+export interface TargetView extends Target {
+  targetHashPrefix: string
+  effectiveAt: string
+  proposedAt?: string
+}
+
+export interface TargetState {
+  current: TargetView | null
+  pending: TargetView | null
+}
+
 export interface PushSubscriptionJson {
   endpoint: string
   expirationTime?: number | null
@@ -301,6 +313,55 @@ function readLog(v: unknown): LogPage {
   }
 }
 
+const PERIODS = ['monthly', 'quarterly', 'semiannual', 'annual']
+
+function readRule(v: unknown): TargetRule {
+  const o = obj(v)
+  switch (str(o, 'kind')) {
+    case 'none':
+      return { kind: 'none' }
+    case 'calendar': {
+      const period = str(o, 'period')
+      return PERIODS.includes(period) ? { kind: 'calendar', period: period as 'monthly' } : bad()
+    }
+    case 'interval':
+      return { kind: 'interval', months: num(o, 'months'), startMonth: str(o, 'startMonth') }
+    case 'band':
+    case 'composite': {
+      const policy = str(o, 'policy')
+      if (policy !== 'full' && policy !== 'partial') return bad()
+      return { kind: str(o, 'kind') as 'band', bandBp: num(o, 'bandBp'), policy }
+    }
+    default:
+      return bad()
+  }
+}
+
+function readTargetView(v: unknown): TargetView | null {
+  if (v === null || v === undefined) return null
+  const o = obj(v)
+  const view: TargetView = {
+    assets: list(o, 'assets').map((a) => {
+      const q = obj(a)
+      const asset: Target['assets'][number] = { symbol: str(q, 'symbol'), weightBp: num(q, 'weightBp') }
+      if (q.lowerBp !== undefined && q.lowerBp !== null) asset.lowerBp = num(q, 'lowerBp')
+      if (q.upperBp !== undefined && q.upperBp !== null) asset.upperBp = num(q, 'upperBp')
+      return asset
+    }),
+    rule: readRule(o.rule),
+    cooldownHours: num(o, 'cooldownHours'),
+    targetHashPrefix: str(o, 'targetHashPrefix'),
+    effectiveAt: str(o, 'effectiveAt'),
+  }
+  if (o.proposedAt !== undefined) view.proposedAt = str(o, 'proposedAt')
+  return view
+}
+
+function readTargetState(v: unknown): TargetState {
+  const o = obj(v)
+  return { current: readTargetView(o.current), pending: readTargetView(o.pending) }
+}
+
 function readFills(v: unknown): FillsSummary {
   const o = obj(v)
   return { count: num(o, 'count'), since: str(o, 'since'), meanDiffPct: num(o, 'meanDiffPct'), assumedSlipPct: num(o, 'assumedSlipPct') }
@@ -363,6 +424,7 @@ async function post(path: string, body?: unknown, method: 'POST' | 'DELETE' = 'P
 export const getStatus = (signal?: AbortSignal): Promise<Status> => getJson('/status', readStatus, signal)
 export const getAccount = (signal?: AbortSignal): Promise<Account> => getJson('/account', readAccount, signal)
 export const getPlansCurrent = (signal?: AbortSignal): Promise<Plan | null> => getJson('/plans/current', readPlan, signal)
+export const getTarget = (signal?: AbortSignal): Promise<TargetState> => getJson('/target', readTargetState, signal)
 export const getFillsSummary = (signal?: AbortSignal): Promise<FillsSummary> => getJson('/fills/summary', readFills, signal)
 
 export const getContribution = (usd: string, signal?: AbortSignal): Promise<Contribution> =>

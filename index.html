@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <!-- Home-screen app: the manifest and meta below make it open full screen. There is no service worker yet (M5). -->
+    <!-- Home-screen app: the manifest and meta below make it open full screen. The service worker (public/sw.js) is registered only when push notifications are turned on from the account screens. -->
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
@@ -14,13 +14,8 @@
     <meta name="apple-mobile-web-app-title" content="백테스트 랩" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>포트폴리오 백테스트 랩</title>
-    <script>
-      // Stamp the saved theme before first paint. Storage can throw in a private window, and then the system theme applies.
-      try {
-        var saved = localStorage.getItem('pbl.theme')
-        if (saved === 'light' || saved === 'dark') document.documentElement.setAttribute('data-theme', saved)
-      } catch (e) {}
-    </script>
+    <!-- The saved theme, before first paint. A file and not an inline script: the gateway's CSP does not allow inline scripts. -->
+    <script src="./theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

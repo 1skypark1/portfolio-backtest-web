@@ -2,9 +2,9 @@
 // (UV=1) for this purpose comes first, then the change itself within two minutes. The gateway applies the waiting time.
 
 import { useEffect, useRef, useState } from 'react'
-import { GatewayError, authOptions, authVerify, postTarget, type Position } from '../../api/gateway'
+import { GatewayError, authOptions, authVerify, postTarget, type TargetView } from '../../api/gateway'
 import { kstLong } from './money'
-import { buildTarget, emptyForm, prefillFromPositions, sumBp, type FormAsset, type FormRule, type TargetForm } from './targetForm'
+import { buildTarget, emptyForm, formFromTarget, sumBp, type FormAsset, type FormRule, type TargetForm } from './targetForm'
 import { errorText } from './ui'
 import { isCancelled, passkeysSupported, signWithPasskey } from './webauthn'
 
@@ -44,13 +44,16 @@ const KINDS: readonly { id: FormRule['kind']; label: string }[] = [
 
 interface Props {
   open: boolean
-  positions: readonly Position[]
+  /** The target in force (GET /api/v1/target), or null before the first one. The form starts from it. */
+  current: TargetView | null
+  /** A change that is waiting; a new proposal replaces it (the gateway cancels it first). */
+  pending: TargetView | null
   onClose(): void
   /** The change was accepted: the screen reads the status again. */
   onProposed(): void
 }
 
-export function TargetDialog({ open, positions, onClose, onProposed }: Props) {
+export function TargetDialog({ open, current, pending, onClose, onProposed }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const [form, setForm] = useState<TargetForm>(emptyForm)
   const [busy, setBusy] = useState(false)
@@ -62,17 +65,19 @@ export function TargetDialog({ open, positions, onClose, onProposed }: Props) {
     const dialog = ref.current
     if (!dialog) return
     if (open && !dialog.open) {
-      setForm({ ...emptyForm(), assets: prefillFromPositions(positions) })
+      setForm(formFromTarget(current))
       setError('')
       setDone(null)
       setAcknowledged(false)
       dialog.showModal()
     }
     if (!open && dialog.open) dialog.close()
-    // The form starts from the positions as they were when the window opened.
+    // The form starts from the target as it was when the window opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
+  // Without a target in force there is no rule to start from, so the owner chooses one and confirms the values.
+  const needsAck = current === null
   const built = buildTarget(form)
   const total = sumBp(form)
   // Any change to the form takes the confirmation back: it was given for the values as they were.
@@ -119,10 +124,21 @@ export function TargetDialog({ open, positions, onClose, onProposed }: Props) {
         <h2 className="settings__title" id="target-title">
           목표 변경
         </h2>
-        <p className="acct-muted">제안한 뒤 대기 시간이 지나야 적용됩니다. 대기 중에는 홈에서 취소할 수 있습니다. 제안할 때마다 패스키 확인이 한 번 더 필요합니다.</p>
-        <p className="acct-notice" data-testid="target-warning">
-          게이트웨이는 지금 목표의 규칙과 상하한을 알려 주지 않습니다. 아래 규칙은 지금 값이 아니라 새로 고르는 값이고, 상하한은 비워 두면 밴드 폭을 씁니다. 지금과 다르게 고르면 그대로 바뀝니다. 예를 들어 밴드 규칙을 “리밸런싱 없음”으로 고르면 계획이 나오지 않습니다.
-        </p>
+        <p className="acct-muted">제안한 뒤 대기 시간이 지나야 적용됩니다(첫 목표는 바로 적용). 대기 중에는 홈에서 취소할 수 있습니다. 제안할 때마다 패스키 확인이 한 번 더 필요합니다.</p>
+        {current ? (
+          <p className="acct-muted" data-testid="target-from-current">
+            지금 적용 중인 목표로 채웠습니다. 바꾸고 싶은 값만 고치세요. 상하한을 비우면 밴드 폭을 씁니다.
+          </p>
+        ) : (
+          <p className="acct-notice" data-testid="target-warning">
+            아직 목표가 없습니다. 규칙을 직접 고르고, 비중과 상하한을 확인해야 보낼 수 있습니다. 예를 들어 “리밸런싱 없음”을 고르면 계획이 나오지 않습니다.
+          </p>
+        )}
+        {pending ? (
+          <p className="acct-notice" data-testid="target-replaces">
+            이미 대기 중인 변경이 있습니다({kstLong(pending.effectiveAt)} 적용 예정). 새로 제안하면 그것을 대체합니다.
+          </p>
+        ) : null}
 
         <div className="acct-target-rows">
           {form.assets.map((asset, index) => (
@@ -247,22 +263,12 @@ export function TargetDialog({ open, positions, onClose, onProposed }: Props) {
             </label>
           </div>
         ) : null}
-        <details className="acct-target-limits">
-          <summary>고급: cooldownHours</summary>
-          <label className="field">
-            <span className="field__label">목표에 기록하는 cooldownHours</span>
-            <span className="field__box acct-input">
-              <input className="field__input acct-input__el" value={form.cooldownHours} onChange={(e) => change((f) => ({ ...f, cooldownHours: e.target.value }))} inputMode="numeric" data-testid="target-cooldown" />
-              <span className="field__suffix">시간</span>
-            </span>
+        {needsAck ? (
+          <label className="acct-check">
+            <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} data-testid="target-ack" />
+            <span>규칙, 상하한, 비중이 보내려는 값 그대로인지 확인했습니다.</span>
           </label>
-          <p className="acct-muted">제안 뒤 적용까지의 대기 시간은 게이트웨이 설정(기본 72시간)이 정하고 이 값으로 바꿀 수 없습니다. 이 값은 목표 해시에 들어갑니다. 지금 목표의 값을 모르면 그대로 두세요.</p>
-        </details>
-
-        <label className="acct-check">
-          <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} data-testid="target-ack" />
-          <span>규칙, 상하한, 비중이 바꾸려는 값 그대로인지 확인했습니다.</span>
-        </label>
+        ) : null}
 
         {!built.ok && form.assets.length > 0 && total === 10000 ? (
           <ul className="acct-problems" data-testid="target-problems">
@@ -286,7 +292,7 @@ export function TargetDialog({ open, positions, onClose, onProposed }: Props) {
           <button type="button" className="btn acct-btn" onClick={onClose}>
             닫기
           </button>
-          <button type="submit" className="btn btn--strong acct-btn" disabled={busy || !built.ok || !acknowledged || !passkeysSupported() || done !== null} data-testid="target-submit">
+          <button type="submit" className="btn btn--strong acct-btn" disabled={busy || !built.ok || (needsAck && !acknowledged) || !passkeysSupported() || done !== null} data-testid="target-submit">
             {busy ? '확인하는 중…' : '패스키로 확인하고 제안'}
           </button>
         </div>

@@ -19,6 +19,8 @@ export interface FakeGateway {
   account: Record<string, any>
   plan: Record<string, any>
   contribution: Record<string, any>
+  /** `{current, pending}` of GET /api/v1/target. */
+  target: Record<string, any>
   fills: Record<string, any>
   /** Pages of the log in the order they are asked for; the last page repeats. */
   logPages: Record<string, any>[]
@@ -40,6 +42,7 @@ export function freshGateway(): FakeGateway {
     account: clone(examples.account),
     plan: clone(examples.plansCurrent),
     contribution: clone(examples.contribution),
+    target: clone(examples.target),
     fills: clone(examples.fillsSummary),
     logPages: [clone(examples.log)],
     pushKey: examples.pushKey.publicKey as string,
@@ -95,6 +98,8 @@ export async function useGateway(page: Page, gw: FakeGateway): Promise<void> {
         return json(gw.plan)
       case 'GET /api/v1/contribution':
         return json({ ...gw.contribution, usd: url.searchParams.get('usd') })
+      case 'GET /api/v1/target':
+        return json(gw.target)
       case 'GET /api/v1/fills/summary':
         return json(gw.fills)
       case 'GET /api/v1/log': {
@@ -113,6 +118,7 @@ export async function useGateway(page: Page, gw: FakeGateway): Promise<void> {
         return json(examples.targetPost)
       case 'DELETE /api/v1/target/pending':
         gw.status = { ...gw.status, targetPending: null }
+        gw.target = { ...gw.target, pending: null }
         return none()
       case 'GET /api/v1/push/key':
         return gw.pushKey ? json({ publicKey: gw.pushKey }) : fail(404, 'no-push-key')

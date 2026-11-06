@@ -15,5 +15,6 @@ export const examples = {
   plansNone: read('plans-current.none'),
   pushKey: read('push-key'),
   status: read('status'),
+  target: read('target'),
   targetPost: read('target-post'),
 }

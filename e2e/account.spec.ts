@@ -168,8 +168,13 @@ test.describe('home', () => {
     await expect(row).toContainText('범위 안')
     await expect(page.getByTestId('curve')).toBeVisible()
     await expect(page.getByTestId('home-ledger')).toContainText('정상')
-    // A target change is waiting in the example status.
-    await expect(page.getByTestId('target-pending')).toBeVisible()
+    // A target change is waiting: its contents and its time come from GET /api/v1/target.
+    const pending = page.getByTestId('target-pending')
+    await expect(pending).toBeVisible()
+    await expect(pending).toContainText('2000-01-06 23:30')
+    await expect(pending).toContainText('AAA')
+    await expect(pending).toContainText('50.00%')
+    await expect(pending).toContainText('BBB')
   })
 
   test('says what a band breach and a holding outside the target are, in words', async ({ page }) => {
@@ -272,8 +277,7 @@ test.describe('home', () => {
     expect(callsTo(gw, 'POST', '/api/v1/auth/logout')[0]!.headers['x-pbl-request']).toBe('1')
   })
 
-  test('changes the target only after a fresh passkey signature', async ({ page }) => {
-    const gw = freshGateway()
+  async function signedIn(page: Page, gw: FakeGateway): Promise<void> {
     gw.session = false
     await addVirtualAuthenticator(page)
     await start(page, gw)
@@ -282,17 +286,83 @@ test.describe('home', () => {
     await page.getByTestId('enroll-button').click()
     await page.getByTestId('login-button').click()
     await expect(page.getByTestId('home')).toBeVisible()
+  }
 
+  test('the target window opens on the target in force, with its limits and rule, and sends the change after a fresh signature', async ({ page }) => {
+    const gw = freshGateway()
+    await signedIn(page, gw)
     await page.getByTestId('target-open').click()
     const dialog = page.getByTestId('target-dialog')
     await expect(dialog).toBeVisible()
-    // The weights come from the account screen (10%); they must add up to 100% before anything is sent.
-    await expect(dialog.getByTestId('target-sum')).toContainText('10.00%')
-    await expect(dialog.getByTestId('target-submit')).toBeDisabled()
-    await dialog.getByTestId('target-weight').first().fill('100')
-    // The rule is not known to the screen, so there is no default: nothing is sent until one is chosen and confirmed.
+    // Weights, limits and rule come from GET /api/v1/target (AAA 60 [50-70], BBB 40, band 5 full).
+    await expect(dialog.getByTestId('target-symbol')).toHaveCount(2)
+    await expect(dialog.getByTestId('target-symbol').nth(0)).toHaveValue('AAA')
+    await expect(dialog.getByTestId('target-weight').nth(0)).toHaveValue('60')
+    await expect(dialog.getByTestId('target-weight').nth(1)).toHaveValue('40')
+    await dialog.locator('summary').first().click()
+    await expect(dialog.getByTestId('target-lower').nth(0)).toHaveValue('50')
+    await expect(dialog.getByTestId('target-upper').nth(0)).toHaveValue('70')
+    await expect(dialog.getByTestId('target-rule')).toHaveValue('band')
+    await expect(dialog.getByTestId('target-band')).toHaveValue('5')
+    await expect(dialog.getByTestId('target-sum')).toContainText('100.00%')
+    // The rule is known, so no confirmation box and no "unknown rule" warning; the reserved cooldown has no input.
+    await expect(dialog.getByTestId('target-ack')).toHaveCount(0)
+    await expect(dialog.getByTestId('target-warning')).toHaveCount(0)
+    await expect(dialog.getByTestId('target-cooldown')).toHaveCount(0)
+    await expect(dialog.getByTestId('target-submit')).toBeEnabled()
+
+    await dialog.getByTestId('target-weight').nth(0).fill('50')
+    await dialog.getByTestId('target-weight').nth(1).fill('50')
+    await dialog.getByTestId('target-submit').click()
+    await expect(dialog.getByTestId('target-done')).toContainText('2000')
+
+    // The order of the three calls is the point: a signature for this purpose, then the change.
+    const order = gw.calls.map((c) => `${c.method} ${c.path}`).filter((c) => /^POST .*(auth\/(options|verify)|\/target)$/.test(c))
+    expect(order.slice(-3)).toEqual(['POST /api/v1/auth/options', 'POST /api/v1/auth/verify', 'POST /api/v1/target'])
+    expect((callsTo(gw, 'POST', '/api/v1/auth/verify').at(-1)!.body as { purpose: string }).purpose).toBe('target')
+    const posted = callsTo(gw, 'POST', '/api/v1/target')[0]!
+    expect(posted.body).toEqual({
+      assets: [
+        { symbol: 'AAA', weightBp: 5000, lowerBp: 5000, upperBp: 7000 },
+        { symbol: 'BBB', weightBp: 5000 },
+      ],
+      rule: { kind: 'band', bandBp: 500, policy: 'full' },
+      cooldownHours: 72,
+    })
+    expect(posted.headers['x-pbl-request']).toBe('1')
+  })
+
+  test('sends the cooldownHours of the target in force unchanged, whatever it is', async ({ page }) => {
+    const gw = freshGateway()
+    gw.target.current.cooldownHours = 96
+    await signedIn(page, gw)
+    await page.getByTestId('target-open').click()
+    await page.getByTestId('target-weight').nth(0).fill('50')
+    await page.getByTestId('target-weight').nth(1).fill('50')
+    await page.getByTestId('target-submit').click()
+    await expect(page.getByTestId('target-done')).toBeVisible()
+    expect((callsTo(gw, 'POST', '/api/v1/target')[0]!.body as { cooldownHours: number }).cooldownHours).toBe(96)
+  })
+
+  test('with a change already waiting, the window says a new proposal replaces it', async ({ page }) => {
+    const gw = freshGateway()
+    await signedIn(page, gw)
+    await page.getByTestId('target-open').click()
+    await expect(page.getByTestId('target-replaces')).toContainText('대체')
+  })
+
+  test('for the first target there is no rule to start from: none is chosen for the owner and a confirmation is needed', async ({ page }) => {
+    const gw = freshGateway()
+    gw.target = { current: null, pending: null }
+    gw.status = { ...gw.status, targetPending: null }
+    await signedIn(page, gw)
+    await page.getByTestId('target-open').click()
+    const dialog = page.getByTestId('target-dialog')
+    await expect(dialog.getByTestId('target-symbol')).toHaveCount(0)
+    await dialog.getByTestId('target-add').click()
+    await dialog.getByTestId('target-symbol').fill('AAA')
+    await dialog.getByTestId('target-weight').fill('100')
     await expect(dialog.getByTestId('target-rule')).toHaveValue('')
-    await expect(dialog.getByTestId('target-warning')).toContainText('알려 주지 않습니다')
     await expect(dialog.getByTestId('target-submit')).toBeDisabled()
     await expect(dialog.getByTestId('target-problems')).toContainText('규칙')
     await dialog.getByTestId('target-rule').selectOption('none')
@@ -300,36 +370,19 @@ test.describe('home', () => {
     await dialog.getByTestId('target-ack').check()
     await expect(dialog.getByTestId('target-submit')).toBeEnabled()
     // The confirmation was for these values: changing one takes it back.
-    await dialog.getByTestId('target-weight').first().fill('100.00')
+    await dialog.getByTestId('target-weight').fill('100.00')
     await expect(dialog.getByTestId('target-ack')).not.toBeChecked()
     await expect(dialog.getByTestId('target-submit')).toBeDisabled()
     await dialog.getByTestId('target-ack').check()
-    await expect(dialog.getByTestId('target-submit')).toBeEnabled()
     await dialog.getByTestId('target-submit').click()
-    await expect(dialog.getByTestId('target-done')).toContainText('2000')
-
-    // The order of the three calls is the point: a signature for this purpose, then the change.
-    const order = gw.calls.map((c) => `${c.method} ${c.path}`).filter((c) => /auth\/(options|verify)|\/target$/.test(c))
-    expect(order.slice(-3)).toEqual(['POST /api/v1/auth/options', 'POST /api/v1/auth/verify', 'POST /api/v1/target'])
-    expect((callsTo(gw, 'POST', '/api/v1/auth/verify').at(-1)!.body as { purpose: string }).purpose).toBe('target')
-    const posted = callsTo(gw, 'POST', '/api/v1/target')[0]!
-    expect(posted.body).toEqual({ assets: [{ symbol: 'AAA', weightBp: 10000 }], rule: { kind: 'none' }, cooldownHours: 72 })
-    expect(posted.headers['x-pbl-request']).toBe('1')
+    await expect(dialog.getByTestId('target-done')).toBeVisible()
+    expect(callsTo(gw, 'POST', '/api/v1/target')[0]!.body).toEqual({ assets: [{ symbol: 'AAA', weightBp: 10000 }], rule: { kind: 'none' }, cooldownHours: 72 })
   })
 
   test('says so when the target is the same as the current one', async ({ page }) => {
     const gw = freshGateway()
-    gw.session = false
-    await addVirtualAuthenticator(page)
-    await start(page, gw)
-    await openTab(page, 'home')
-    await page.getByTestId('enroll-code').fill('a1b2c3d4')
-    await page.getByTestId('enroll-button').click()
-    await page.getByTestId('login-button').click()
+    await signedIn(page, gw)
     await page.getByTestId('target-open').click()
-    await page.getByTestId('target-weight').first().fill('100')
-    await page.getByTestId('target-rule').selectOption('composite')
-    await page.getByTestId('target-ack').check()
     gw.force.set('POST /api/v1/target', { status: 409, body: { error: 'target-unchanged' } })
     await page.getByTestId('target-submit').click()
     await expect(page.getByTestId('target-error')).toContainText('같습니다')
@@ -489,6 +542,31 @@ test.describe('log', () => {
     await expect(row).toContainText('AAA')
     await expect(row).toContainText('$10.00')
     await expect(page.getByTestId('log-more')).toHaveCount(0)
+  })
+
+  test('fill rows say buy or sell and carry the summary\'s sign: the unfavourable side is positive', async ({ page }) => {
+    const gw = freshGateway()
+    const fill = (seq: number, side: string, diffPct: number) => ({ seq, at: '2000-01-03T14:35:00.000Z', kind: 'FILL_OBSERVED', code: 'OK', symbol: 'AAA', side, qty: 1, priceUsd: '10.01', diffPct })
+    gw.logPages = [{ items: [fill(3, 'SELL', 0.3), fill(2, 'BUY', -0.2), fill(1, 'BUY', 0)], next: null }]
+    gw.fills = { count: 3, since: '2000-01-03', meanDiffPct: 0.12, assumedSlipPct: 1 }
+    await start(page, gw)
+    await openTab(page, 'log')
+    const rows = page.getByTestId('log-row')
+    await expect(rows).toHaveCount(3)
+    await expect(rows.nth(0)).toContainText('매도')
+    await expect(rows.nth(0)).toContainText('+0.30%')
+    await expect(rows.nth(0)).toContainText('불리')
+    await expect(rows.nth(0).locator('.tone-up')).not.toHaveCount(0)
+    await expect(rows.nth(1)).toContainText('매수')
+    await expect(rows.nth(1)).toContainText('−0.20%')
+    await expect(rows.nth(1)).toContainText('유리')
+    await expect(rows.nth(1).locator('.tone-down')).not.toHaveCount(0)
+    await expect(rows.nth(2)).toContainText('0.00%')
+    await expect(rows.nth(2)).not.toContainText('불리')
+    await expect(rows.nth(2)).not.toContainText('유리')
+    // The row and the summary above it use one sign.
+    await expect(page.getByTestId('fills-summary')).toContainText('+0.12%')
+    await expect(page.getByTestId('fills-summary')).toContainText('불리')
   })
 
   test('says when there are no fills yet', async ({ page }) => {
@@ -697,17 +775,16 @@ const GATEWAY_CSP =
   "default-src 'self'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 test.describe('under the gateway policy', () => {
-  test('the account screens, the target window and the worker break none of its rules', async ({ page }) => {
-    const gw = freshGateway()
-    gw.pushKey = btoa(String.fromCharCode(4, ...Array.from({ length: 64 }, (_, i) => i + 1)))
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_')
-      .replace(/=+$/, '')
-    await stubPush(page)
+  async function underPolicy(page: Page, gw: FakeGateway): Promise<void> {
     await page.addInitScript(() => {
-      const w = window as unknown as { __csp: string[] }
+      const w = window as unknown as { __csp: string[]; __theme: { at: string; rootParsed: boolean } | null }
       w.__csp = []
+      w.__theme = null
       document.addEventListener('securitypolicyviolation', (e) => w.__csp.push(`${e.violatedDirective} ${e.blockedURI} ${(e.sample ?? '').slice(0, 40)}`))
+      // When the saved theme is first written to <html>, is the page body (and so the first paint) still to come?
+      new MutationObserver(() => {
+        w.__theme ??= { at: String(document.documentElement.getAttribute('data-theme')), rootParsed: document.getElementById('root') !== null }
+      }).observe(document, { attributes: true, subtree: true, attributeFilter: ['data-theme'] }) // <html> may not exist yet
     })
     await useGateway(page, gw)
     // Registered after the gateway route, so it runs first: app files get the header, API and data requests pass on.
@@ -717,6 +794,16 @@ test.describe('under the gateway policy', () => {
       const response = await route.fetch()
       return route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': GATEWAY_CSP } })
     })
+  }
+
+  test('the account screens, the target window and the worker break none of its rules', async ({ page }) => {
+    const gw = freshGateway()
+    gw.pushKey = btoa(String.fromCharCode(4, ...Array.from({ length: 64 }, (_, i) => i + 1)))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '')
+    await stubPush(page)
+    await underPolicy(page, gw)
     await page.goto('/')
     await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000, state: 'attached' })
     await openTab(page, 'home')
@@ -731,9 +818,19 @@ test.describe('under the gateway policy', () => {
     await expect(page.getByTestId('plan')).toBeVisible()
     await openTab(page, 'log')
     await expect(page.getByTestId('log-row').first()).toBeVisible()
-    const violations = await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)
-    // index.html carries one inline script (the saved theme, stamped before the first paint). The policy blocks it, so the
-    // saved theme shows only after load. It predates the account screens; nothing of theirs may be on this list.
-    expect(violations.filter((v) => !/script-src-elem inline/.test(v))).toEqual([])
+    // Nothing is blocked, the theme script included: it is a file of the same origin, not an inline script.
+    expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([])
+  })
+
+  test('the saved theme is on the page before the body is parsed, so the first paint has it', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('pbl.theme', 'dark'))
+    await page.emulateMedia({ colorScheme: 'light' })
+    await underPolicy(page, freshGateway())
+    await page.goto('/')
+    await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000, state: 'attached' })
+    const theme = await page.evaluate(() => (window as unknown as { __theme: { at: string; rootParsed: boolean } | null }).__theme)
+    expect(theme).toEqual({ at: 'dark', rootParsed: false })
+    expect(await page.evaluate(() => document.documentElement.getAttribute('data-theme'))).toBe('dark')
+    expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([])
   })
 })
