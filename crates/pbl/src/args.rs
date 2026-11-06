@@ -241,7 +241,8 @@ owner terminal only (stdin must be a terminal):
   passkey revoke <credentialId>
   ledger init --trading-date YYYY-MM-DD [--recover]
                                    (works in the storage folder with the gateway stopped; the date is the last
-                                    New York trading day on or before today)
+                                    New York trading day on or before today; when unsure, name an earlier
+                                    trading day, which only widens the first reconcile)
 
 The admin socket is --socket PATH, else $PBL_ADMIN_SOCKET, else the service user's pbl folder under $HOME.
 The storage folder (ledger init, ledger verify --offline) is --dir PATH, else $PBL_DIR, else that same pbl folder.

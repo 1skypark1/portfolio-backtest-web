@@ -116,7 +116,9 @@ fn check_no_gateway(dir: &Path) -> Result<(), &'static str> {
 }
 
 /// Takes the gateway's token lock the way `TokenLock::acquire` does (created 0600, exclusive, advisory). A starting gateway
-/// takes it before it opens the ledger, so holding it here keeps one from starting mid-creation.
+/// takes it before it opens the ledger, so holding it here keeps one from starting mid-creation. A held lock does not
+/// prove a gateway runs (the gateway can drop it after a failed broker start); the socket check and the ledger's own
+/// lock probe in `--recover` cover that case.
 fn take_token_lock(dir: &Path) -> Result<File, &'static str> {
     let path = dir.join(TOKEN_LOCK_FILE);
     let file = OpenOptions::new()
@@ -137,15 +139,23 @@ fn take_token_lock(dir: &Path) -> Result<File, &'static str> {
     }
 }
 
-fn ledger_refusal(e: &LedgerError) -> String {
+fn ledger_refusal(e: &LedgerError, recover: bool) -> String {
     match e {
         LedgerError::Missing => {
             "there is no ledger to archive (--recover needs the old files)".into()
+        }
+        LedgerError::AlreadyExists(_) if recover => {
+            "an archive name or a leftover file is already in the way; nothing was overwritten, check the folder".into()
         }
         LedgerError::AlreadyExists(_) => {
             "a ledger or a leftover file already exists; nothing was overwritten (use --recover to archive it)"
                 .into()
         }
+        // `init_recover` renames the old files before it creates the new ledger, so a late failure can leave them archived.
+        other if recover => format!(
+            "ledger error: {}; the old files may already be archived (ledger.broken-*): check the folder before running this again",
+            other.code()
+        ),
         LedgerError::Locked => "another process holds the ledger; stop the gateway first".into(),
         other => format!("ledger error: {}", other.code()),
     }
@@ -191,7 +201,7 @@ pub fn ledger_init(
     match made {
         // Drop the writer, then read the folder back the way the owner's verify does.
         Ok(l) => drop(l),
-        Err(e) => return refuse(1, &ledger_refusal(&e)),
+        Err(e) => return refuse(1, &ledger_refusal(&e, recover)),
     }
     match Ledger::verify_readonly(&canon) {
         Ok(r) if r.events == 1 && r.anchor_lag == 0 => done(if recover {

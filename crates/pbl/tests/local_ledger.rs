@@ -275,6 +275,15 @@ fn the_trading_date_must_be_a_recent_new_york_weekday() {
 }
 
 #[test]
+fn the_ten_day_window_includes_its_first_day_and_stops_after_it() {
+    // today is Friday 2026-11-06: ten days back is Tuesday 2026-10-27, eleven days back is Monday 2026-10-26
+    let a = storage();
+    assert_eq!(create(&a.0, &["--trading-date", "2026-10-27"]).code, 0);
+    let b = storage();
+    assert_eq!(create(&b.0, &["--trading-date", "2026-10-26"]).code, 2);
+}
+
+#[test]
 fn today_in_new_york_is_judged_conservatively() {
     // 02:00Z on Saturday is still Friday evening in New York: Friday is the newest date allowed, Saturday is not.
     let d = storage();
@@ -301,8 +310,10 @@ fn offline_verify_reads_the_folder_without_a_gateway_or_a_terminal() {
         fs::read(d.0.join("ledger.db")).unwrap(),
         fs::read(d.0.join("ledger.anchor")).unwrap(),
     );
+    let names_before = files(&d.0);
     let o = verify_offline(&d.0);
     assert_eq!(o.code, 0, "{}", o.err);
+    assert_eq!(names_before, files(&d.0), "no file is added or removed");
     assert!(o.out.starts_with("ok: 1 events"), "{}", o.out);
     no_path(&o, &d.0);
     let after = (
