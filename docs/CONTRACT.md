@@ -831,7 +831,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | `AUTH_INVALID` | 정지(읽기도 멈춤) | 만료 전 401 | `pbl resume --confirm-single-issuer`(H5) | M6 |
 | `CLOCK_SKEW` | 정지 | 브로커 `Date`와 30초 넘게 차이(가정 A17) 또는 L6 | 시계를 고친 뒤 resume | M6 |
 | `LEDGER_CHAIN_BROKEN`, `LEDGER_ANCHOR_MISMATCH` | 정지 | L5 | 소유자 조사 뒤 `pbl ledger init --recover` | M6 |
-| `LEDGER_WRITE_FAILED` | 정지 | L3 | 쓰기 시험이 성공한 뒤 resume | M6 |
+| `LEDGER_WRITE_FAILED` | 정지 | L3. 장부 크레이트의 `LEDGER_LOCKED`(다른 프로세스가 장부를 쥠)와 `LEDGER_INVALID_INPUT`(쓰려는 이벤트가 형식 위반)도 게이트웨이에서는 이 코드로 정지한다. CLI는 장부 크레이트의 원래 코드를 찍는다 | 쓰기 시험이 성공한 뒤 resume. `LEDGER_INVALID_INPUT`은 버그이므로 수정본을 배포한 뒤 resume | M6 |
 | `RECONCILE_MISMATCH` | 정지 | R3, O9 | 소유자가 조사한 뒤 대상 전부 `pbl ack <orderId>`(O10)와 resume | M6·M7 |
 | `UNKNOWN_ORDER` | 정지 | L8(새 장부의 첫 대사에서 구별할 수 없는 주문) | 대상 전부 `pbl ack <orderId>` 뒤 resume | M6 |
 | `POSITION_UNEXPLAINED` | M6 막음, M7 정지 | R5 | `pbl ack --position` | M6 |

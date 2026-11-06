@@ -2,6 +2,12 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-06: S6 벡터 대조 6건, S8 후속 질문, 병합 락 사고 (지휘 세션, Claude Opus 5.5)
+
+- S6 새 벡터 6건이 S2와 갈렸다. 정했다([결정](decisions.md)): 음수 매수 가능 금액은 `UNCLASSIFIED_RESPONSE`, `OPEN`이 아닌 세션은 `MARKET_CLOSED` 하나, 목표 밖 다리는 새 P10(i), 미리보기는 요청 금액을 C·한도·T0에 모두 쓴다, 목표 금액은 한 번 내린다. S2가 코드를 맞추고 S6이 벡터를 병합한다.
+- S8 후속 질문: F9는 구현대로(옛 계획 `PROPOSED` 유지), 장부 임시 코드 둘은 §8.14 `LEDGER_WRITE_FAILED` 행에 넣었다.
+- 병합 락이 사라지는 일이 있었다(F18). 락 규칙을 프로세스에 적었다.
+
 ## 2026-11-06: M6 SEC1·SEC2 수정, CLI·런북 (SEC 세션, Claude Opus 5.5 high)
 
 S12 검토의 SEC1(차단), SEC2, SEC3, R-S2, R-S3, R-O1, R-O4, R-O7, G1을 소유자 결정 1·2·5·7대로 고쳤다. 정한 것은 [결정](decisions.md)의 "M6 SEC" 절, 계약 문장 초안은 [SEC 계약 초안](m6/sec-contract-draft.md)이다.
