@@ -921,9 +921,9 @@ def build_cases() -> list[dict]:
         {"invariantViolations": ["f"], "capExceeded": False},
         "AAA lowerBp raised to 5500: 6000 bp is in range before, 5000 bp after is out (f); deviation falls (.15 <= .25), so no (e).",
         mutate=lambda k2: k2["target"]["assets"][0].update(lowerBp=5500))
-    chk("check_h_leg_outside_the_target", [leg(1, "ZZZ", "BUY", 1, "10", "10", "10", "0")], False,
+    chk("check_i_leg_outside_the_target", [leg(1, "ZZZ", "BUY", 1, "10", "10", "10", "0")], False,
         {"invariantViolations": ["i"], "capExceeded": False},
-        "A leg for ZZZ, which is not a target symbol (S12 DA5). READING: reported as \"h\". Nothing else moves.")
+        "A leg for ZZZ, which is not a target symbol (S12 DA5). P10(i). Nothing else moves.")
     chk("check_g_cap_legs_exceeded", U_LEGS, False, {"invariantViolations": [], "capExceeded": True},
         "2 legs > maxLegs 1: display only in M6.", mutate=lambda k2: k2["config"].update(caps={"maxLegs": 1}))
     chk("check_g_cap_notional_exceeded", U_LEGS, False, {"invariantViolations": [], "capExceeded": True},
