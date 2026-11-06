@@ -24,7 +24,7 @@ CASE FORMAT (data/verification/plan_cases.json, `cases[]`). Field names are the 
   legs, funded       check only: the plan's legs (contract Leg fields) and its `funded` flag
   expected           the result below
 RESULT (`build`): blocked (a SET of codes, compare without order), triggered, [if triggered: reason, variant, funded,
-  shortUsd, legs[Leg], cutoffAt, targetHash, snapshotHash, holdingsHash, planHash, invariantViolations (set of "a".."f", "h" for a leg outside the target, and "partial"), capExceeded]. `check` returns invariantViolations and capExceeded only.
+  shortUsd, legs[Leg], cutoffAt, targetHash, snapshotHash, holdingsHash, planHash, invariantViolations (set of "a".."f", "i" for a leg outside the target, and "partial"), capExceeded]. `check` returns invariantViolations and capExceeded only.
   Amounts are canonical decimal strings (no exponent, no trailing zeros, "0" for zero), quantities integers.
   Leg order: BUY legs by symbol ascending, then SELL legs by symbol ascending, legNo 1..n (P9). A leg's `refPriceAt` is the
   quote's `quoteAt`.
@@ -375,8 +375,8 @@ def invariants(ctx: Ctx, legs: list[dict], funded: bool) -> tuple[list[str], boo
         total = sum((F(l["estNotionalUsd"]) + F(l["estFeeUsd"]) for l in legs if l["side"] == "BUY"), Fraction(0))
         if total > ctx.p6:
             bad.add("c")
-    if any(l["symbol"] not in ctx.syms for l in legs):  # S12 DA5: a leg outside the target; READING: reported as "h"
-        bad.add("h")
+    if any(l["symbol"] not in ctx.syms for l in legs):  # S12 DA5: a leg outside the target; P10(i)
+        bad.add("i")
     if {l["symbol"] for l in legs if l["side"] == "SELL"} & {l["symbol"] for l in legs if l["side"] == "BUY"}:  # (d)
         bad.add("d")
     after = dict(ctx.val)
@@ -388,7 +388,7 @@ def invariants(ctx: Ctx, legs: list[dict], funded: bool) -> tuple[list[str], boo
         for l in legs:
             s = l["symbol"]
             if s not in ctx.val:
-                continue  # already reported as "h"
+                continue  # already reported as "i" (P10(i))
             sign = 1 if l["side"] == "BUY" else -1
             moved = ctx.val[s] + sign * l["qty"] * ctx.ref[s]
             if sign * (amt[s] - ctx.val[s]) < 0:
@@ -922,7 +922,7 @@ def build_cases() -> list[dict]:
         "AAA lowerBp raised to 5500: 6000 bp is in range before, 5000 bp after is out (f); deviation falls (.15 <= .25), so no (e).",
         mutate=lambda k2: k2["target"]["assets"][0].update(lowerBp=5500))
     chk("check_h_leg_outside_the_target", [leg(1, "ZZZ", "BUY", 1, "10", "10", "10", "0")], False,
-        {"invariantViolations": ["h"], "capExceeded": False},
+        {"invariantViolations": ["i"], "capExceeded": False},
         "A leg for ZZZ, which is not a target symbol (S12 DA5). READING: reported as \"h\". Nothing else moves.")
     chk("check_g_cap_legs_exceeded", U_LEGS, False, {"invariantViolations": [], "capExceeded": True},
         "2 legs > maxLegs 1: display only in M6.", mutate=lambda k2: k2["config"].update(caps={"maxLegs": 1}))
