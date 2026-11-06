@@ -484,6 +484,7 @@ async fn f3_two_gateways_starting_together_issue_one_token() {
         keys: keys.clone(),
         clock: Arc::new(ManualGwClock::new(T0)),
         broker_factory: Some(factory.clone()),
+        sockets: handed_socket(),
     };
     let (a, b) = tokio::join!(run::start(opts()), run::start(opts()));
     let (running, refused) = match (a, b) {
