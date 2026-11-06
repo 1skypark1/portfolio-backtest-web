@@ -399,7 +399,21 @@ async fn every_start_revokes_all_sessions_and_writes_it_down() {
 
     // a session made while the service was down is revoked by the next start too, and the event is written again
     AuthState::open(&dir).start_session("cred-a", T0 + 1_000, 7);
-    let second = run::start(opts(&dir)).await.expect("second start");
+    // `stop` aborts the tasks; the ledger lock goes with the last reference, a moment later, so the next start may need a retry
+    let mut second = None;
+    for _ in 0..100 {
+        match run::start(opts(&dir)).await {
+            Ok(r) => {
+                second = Some(r);
+                break;
+            }
+            Err(Code::LedgerWriteFailed) => {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await
+            }
+            Err(c) => panic!("the second start was refused: {c:?}"),
+        }
+    }
+    let second = second.expect("the ledger lock was never released");
     assert_eq!(second.app.auth.session_count(), 0);
     assert_eq!(revoked(&second), 2);
     second.stop();
