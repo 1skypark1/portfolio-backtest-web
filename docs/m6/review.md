@@ -273,3 +273,107 @@
 6. 주문 코드는 라우팅 표의 "까다로우면 high"로 다룬다.
 
 이번 검토로 더할 것이 있다. 섀도 집계(DA1)와 포트 선점(SEC1)은 둘 다 단위 시험이 아니라 "소유자가 실제로 설치하는 순서"를 따라가야 보이는 결함이었다. 그래서 M7 브리프에는 "설치 첫날의 시각과 순서를 시나리오로 적은 시험"을 넣는다.
+
+## 재검토 (2026-11-06, `70e8a04..8e820d6`)
+
+수정 묶음이 모두 main에 들어간 뒤(`8e820d6`), 고친 부분만 좁게 다시 검토받았다. 각 검토자에게는 고친 커밋 범위와 자기의 원래 지적만 주었다. 다른 검토자의 결론은 주지 않았다. 위의 지난 내용은 고치지 않았다.
+
+- reviewer (Opus high): 차단 0, 수정 권장 4, 선택 4
+- data-auditor (Fable high): 차단 0, 수정 권장 1, 선택 6
+- 보안 검토 (`/security-review` 방법, Opus high): 차단 0, 수정 권장 1, 선택 1
+
+검토자들이 직접 돌린 시험은 모두 통과했고 건너뜀은 0이다.
+- `pbl-gateway`: `gaps` 15, `scenarios` 21, `rules` 12, `close` 7, `shadow` 6, `admin` 12, `start` 12, `webauthn` 7
+- `pbl-ledger`: 49. SIGKILL 24회 가운데 21회가 앵커 복구를 거쳤다.
+- `pbl-account`: `vectors` 1
+- `verify_plan.py`: 63/63
+
+main CI의 마지막 실행은 `ac31fdf`의 42172221047이고 success다. 그 뒤 커밋은 문서만 바꿔 CI가 돌지 않았다.
+
+### 완료 조건 판정 (갱신)
+
+| # | 판정 | 근거 |
+|---|---|---|
+| 1 | **충족** | 지난 판정과 같다. 고친 범위에도 주문 쓰기 경로가 없다. 보안 재검토가 게이트웨이의 리스너는 launchd 소켓 하나뿐임을 확인했다 |
+| 2 | **충족** | reviewer. F27은 ack 전 거부, ack 뒤 resume, 이어지는 대사 2회 OK를 단언한다(`crates/pbl-gateway/tests/gaps.rs:70-101`). F8은 `DONE`과 `CLOSED_PARTIAL`→`EXPIRED`(`:289-364`), F11은 A9 지연과 A10 참·거짓(`:391-435`), F26은 `--recover`·일부 ack·재시작·정지 뒤 재시작(`:126-196`), F3은 토큰 발급 1회, F4는 `Retry-After` 대기와 놓친 점검(`:441-586`)을 단언한다. 남은 빈틈은 수정 권장 N1~N3이다 |
+| 3 | **충족** | reviewer와 data-auditor가 같은 판정이다. 실제 SIGKILL 시험이 있다(`crates/pbl-ledger/src/tests.rs:1003-1101`): 24회 죽인 뒤 다시 열어 `verify`하고, 끝 seq를 확인하고, 다음 append가 되는지 본다. 전원 차단은 범위 밖으로 적혀 있다 |
+| 4 | **충족** | data-auditor. 벡터 63건 차이 0, 검증기의 독립성도 유지된다. DA4가 닫혔다. DA5에서 남은 `trim_to_budget`은 납입 경로에서 닿지 않는 코드다 |
+| 5 | **충족** | 지난 판정과 같다. R-O6이 닫혔다(`no_marker_reaches_target_push_key_post_or_error_answers`) |
+| 6 | **소유자 대기** | 섀도 집계 DA1, DA3, DA6이 닫혔다. 설치를 막던 것이 없다. 아래 R2-O3(주말 설치)과 SEC-R1(포트 빈 창)을 설치 전에 본다 |
+| 7 | **소유자 대기** | SEC1이 닫혔다. launchd의 실제 동작은 소유자 첫날 실측 항목이다 |
+| 8 | **소유자 대기** | `diffVsCloseBp`가 장부에 채워진다(DA2). 아래 R2-N3(목록 지연 중 보유 변화)은 수동 실행 첫날에 걸릴 수 있다 |
+| 9 | **충족** | 세 재검토 모두 차단 0이다 |
+
+### 원래 지적의 처리
+
+- **reviewer**
+  - 해결: R-B2, R-S1~R-S5, R-O1, R-O3~R-O7, G1
+  - 부분 해결
+    - R-B1: 차단은 풀렸고, 남은 것은 N1~N3이다.
+    - R-O2: `liveOrders`의 뜻이 decisions에만 있고, CONTRACT §8.12(`docs/CONTRACT.md:778`)에는 없다.
+- **data-auditor**
+  - 해결: DA1~DA4, DA6, DA7
+  - 부분 해결: DA5. `trim_to_budget`(`crates/pbl-account/src/plan.rs:502`)은 벡터가 돌리지 않는다. 다만 납입 경로에서 닿지 않는다는 근거가 있다.
+- **보안**
+  - 해결: SEC2, SEC3
+  - 부분 해결: SEC1. 차단은 풀렸다. 남은 것은 SEC-R1이다.
+
+### 새 지적
+
+**차단:** 없음.
+
+**수정 권장**
+- **R2-N1. F27 체결 감소 변형이 정지에서 끝난다.** → `crates/pbl-gateway/tests`, `docs/history.md` 정정
+  - 위치: `crates/pbl-gateway/tests/gaps.rs:104-120`
+  - 체결 감소 쪽의 ack는 `Some(seen)` 갈래(`crates/pbl-gateway/src/ops.rs:224-225`)로 기준을 다시 잡는다. 이 갈래 뒤의 resume과 대사를 시험하지 않는다.
+  - `docs/history.md`의 "F27 전 과정"은 아직 조금 과장이다.
+- **R2-N2. F26의 "resume 전 `PLAN_PROPOSED` 0건"이 결과와 상관없이 늘 맞는다.** → `crates/pbl-gateway/tests`
+  - 위치: `gaps.rs:150-179`
+  - 열린 주문의 `OPEN_ORDERS_PRESENT`도 계획을 막는다. 그래서 정지가 계획을 막지 못하게 회귀해도 이 단언은 통과한다.
+  - 고치는 방법: 열린 주문이 없는 변형으로 돌리고, resume 뒤에 계획이 나오는지도 단언한다.
+- **R2-N3. 수동 주문이 체결돼 보유가 바뀌었는데 A9 지연으로 목록에 아직 없으면 R5가 `POSITION_UNEXPLAINED`를 낸다.** → 계약 §8.9 R5·R7, 필요하면 `crates/pbl-account`·`crates/pbl-gateway`와 시험
+  - 근거: `crates/pbl-account/src/reconcile.rs:284-330`, `halt.rs:44-48`
+  - 이 정지는 주문이 나중에 목록에 보여도 `PositionAck` 전까지 남는다. F11의 기대 결과 "지연 동안 거짓 불일치 0"과 맞지 않는다.
+  - F11 지연 시험(`gaps.rs:391-413`)은 보유 순변화가 0인 세계라 이 경우를 다루지 않는다.
+  - 수동 실행 첫날(D6)에 걸릴 수 있다. A9 지연은 아직 실측하지 않았다.
+  - 계약에서 정할 것: 막고 ack로 받아들일지, 목록 유예 동안 R5를 미룰지.
+- **R2-N4. `docs/progress.md`가 낡았었다.** "2, 3, 9 미충족", "계약 초안을 옮긴다"가 남아 있었다. → 문서. 이 재검토 커밋에서 S12 문단을 고쳤다. 계약 초안 줄은 SEC 세션 문단이라 지휘 세션이 정리한다.
+- **DA-R1. 같은 `(orderId, observedAt)`의 뒤 `FILL_OBSERVED` 행이 앞 행을 통째로 대체한다.** → 계약 §8.3 체결 행 또는 R8, `crates/pbl-gateway` `view.rs`
+  - 위치: `crates/pbl-gateway/src/view.rs:417-427`
+  - 필드가 같은지 검사하지 않는다. 그래서 뒤 행의 `filledQty`나 `avgPriceUsd`가 다르면 뷰, `fills/summary`, `/log`가 조용히 바뀐 값을 보인다.
+  - 계약(`docs/CONTRACT.md:530`, `:723`)에는 같은 키의 재기록 규칙이 없다.
+  - 고치는 방법: 계약에 "뒤 행은 `diffVsCloseBp`만 더한다"를 적는다. 다른 필드가 다르면 대체하지 않고 재현 차이로 센다.
+- **SEC-R1. 포트가 비는 창에 쿠키를 가로챈 뒤, 흔적 없이 포트를 놓을 수 있다.** → `crates/pbl-gateway`, 또는 ops·런북
+  - 창은 둘이다.
+    - 재부팅 뒤 서비스 사용자가 로그인하기 전
+    - `bootout`으로 멈춘 동안
+  - 그 창에 개발 계정 프로세스가 `127.0.0.1:8787`을 잡으면 쿠키를 받는다. 그리고 놓으면 launchd와 게이트웨이가 정상으로 뜬다. 런북 7절의 감지 신호가 하나도 생기지 않는다.
+  - 세션은 재시작을 넘어 유지된다(`crates/pbl-gateway/src/session.rs:3`). 그래서 공격자가 나중에 쿠키를 다시 보낼 수 있고, 열람과 정지·건너뛰기를 할 수 있다. 목표 변경은 UV가 필요하다.
+  - 계약(`docs/CONTRACT.md:497`)과 런북(`runbook.md:274`)이 이 창을 사실로 적었지만 자동 방어는 없다.
+  - 고치는 방법
+    - 게이트웨이가 시작할 때마다 `SESSIONS_REVOKED`를 커밋한다.
+    - 또는 런북에 넣는다: 재부팅이나 bootstrap 뒤 폰을 쓰기 전에 `sessions revoke`, 장기 정지에는 Serve 해제.
+
+**선택**
+- **R2-O1.** F9 기대 결과의 글귀가 아직 `SUPERSEDED`다. 위치는 `docs/m6/contract-8-draft.md:555`, `crates/pbl-toss-fake/src/scenarios.rs:119-120`, 시험 이름 `scenarios.rs:246`이다. → 문서, crate
+- **R2-O2.** `IP_NOT_ALLOWED` 뒤 서비스를 재시작하고 resume이 성공하는 시험이 없다. → 게이트웨이 시험
+- **R2-O3.** `engine.rs:422-424`의 문서 주석이 엉뚱한 함수 위에 붙어 있다. → crate(외형)
+- **R2-O4.** F11의 페이지 넘김과 목록 지연을 함께 돌리는 시험이 없다. → 게이트웨이 시험
+- **DA-R2.** 섀도 보고는 읽기가 멈춘 동안(`IP_NOT_ALLOWED`, 브로커 없음, 달력 오류) 모두 거부된다(`admin.rs:108-130`, `:233-246`). → 런북 또는 게이트웨이
+- **DA-R3.** 주말이나 휴일에 설치하면 첫 달력 질의가 `today.date == query`를 요구한다(`shadow.rs:189-193`). 토스가 비영업일 `date`를 다음 영업일로 바꿔 돌려주면, 보고가 영구히 `calendar-unreadable`이 될 수 있다. 응답의 뜻은 `docs/m6/toss-shape.md:38`에 없다. → 게이트웨이, 또는 설치 첫날 실측 항목
+- **DA-R4.** `diffVsCloseBp`가 장부에만 있다. `/log`와 `fills/summary`에는 나오지 않는다(`api.rs:547`, `:602`). → 계약 §8.12 키, 화면
+- **DA-R5.** 벡터 설명 `READING: reported as "h"`와 이름 `check_h_leg_outside_the_target`이 글자 `i`와 어긋난다(`scripts/verify_plan.py:924`). → 벡터
+- **DA-R6.** `candle_day`가 일봉 타임스탬프의 KST 날짜를 쓴다(`broker.rs:590-593`, A21). 하루 어긋나면 다른 날 종가를 조용히 고른다. → 런북: 첫 실제 마감 뒤 점검에서 장부 값과 브로커 화면의 종가를 손으로 대조
+- **DA-R7.** 일봉 읽기가 `spread_ok`의 시각 범위 밖에 있다(`engine.rs:388-389`). 값이 틀리지는 않는다. → crate
+- **SEC-R2.** 카나리의 "pid 1, root" PASS는 게이트웨이가 떠 있다는 증거가 못 된다(`ops/canary.sh:141-154`). 그런데 런북 133줄은 "포트 항목이 증명한다"고 적는다. → 런북 문장, 또는 ops
+
+### 수정 묶음 제안 (재검토 뒤)
+
+| 순서 | 묶음 | 지적 | 단위 | 라우팅 제안 |
+|---|---|---|---|---|
+| 1 | 계약 | R2-N3(R5와 목록 지연), DA-R1(같은 키 재기록), R-O2(`liveOrders` 뜻), DA-R4(`diffVsCloseBp` 키) | `docs/CONTRACT.md`, `docs/decisions.md` | 지휘 세션. 수동 실행(D6) 전에 정한다 |
+| 2 | 게이트웨이 | SEC-R1(시작 때 세션 폐기 또는 런북), DA-R1 코드, R2-N3 코드(계약이 미루기로 정하면), DA-R3, DA-R7, R2-O3 | `crates/pbl-gateway`, `crates/pbl-account` | Sonnet high(보안·대사). 보안 검토와 data-auditor 검토 |
+| 3 | 시험 | R2-N1, R2-N2, R2-O2, R2-O4, R2-O1 이름·주석 | `crates/pbl-gateway/tests`, `crates/pbl-toss-fake` | Sonnet medium. 2번 뒤 |
+| 4 | 문서 | R2-N4 남은 줄, R2-N1 history 정정, SEC-R2, DA-R2, DA-R6 런북, DA-R5 | `docs/progress.md`, `docs/m6/runbook.md`, `scripts/verify_plan.py` 설명 | 지휘 세션 또는 Sonnet medium |
+
+설치와 섀도 시작에 대해: 차단은 없다. 그래도 SEC-R1과 DA-R3은 설치 첫날에 닿는 지적이다. 그래서 2번 묶음이나 런북 문장 하나를 먼저 넣는 것을 권한다. R2-N3은 수동 실행(D6) 전에 계약으로 정한다.
