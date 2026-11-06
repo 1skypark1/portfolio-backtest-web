@@ -670,7 +670,8 @@ fn a_leftover_anchor_temp_file_does_not_matter() {
 
 #[test]
 fn an_uncommitted_transaction_is_not_an_event() {
-    // A killed writer leaves WAL frames of an unfinished transaction; they must not appear after reopen.
+    // Dropping an open transaction is a normal rollback, not a crash: this only shows that uncommitted rows never become events.
+    // The real process kill is `sigkill_while_appending_leaves_a_verifiable_chain` below.
     let t = Tmp::new();
     let mut l = fresh(&t);
     l.append(T0 + 1, "CHECK", 1, b"{}").unwrap();
@@ -988,4 +989,96 @@ fn open_reports_how_far_the_anchor_lagged() {
     fs::write(t.path().join(ANCHOR_FILE), anchor_text(2, &e2.hash)).unwrap();
     let (_, rep) = Ledger::open(t.path()).unwrap();
     assert_eq!(rep.anchor_lag, 2);
+}
+
+// ---- real process kill -------------------------------------------------------------------------------------------------
+// The parent re-runs this test binary with `KILL_CHILD_ENV` set, so the child below appends until it is SIGKILLed.
+// SIGKILL gives the process no chance to roll back or flush, so this is the closest an in-process test gets to a crash.
+// (A power cut is not covered: the OS keeps written pages of a killed process.)
+
+const KILL_CHILD_ENV: &str = "PBL_LEDGER_KILL_CHILD_DIR";
+
+/// Child half. A no-op in a normal run; only does work when the parent set `KILL_CHILD_ENV`.
+#[test]
+fn kill_child_writer() {
+    let Some(dir) = std::env::var_os(KILL_CHILD_ENV) else {
+        return;
+    };
+    let (mut l, _) = Ledger::open(Path::new(&dir)).unwrap();
+    let payload = vec![b'x'; 4096]; // a few pages per event widens the window in which a kill lands mid-write
+    loop {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        let seq = l.append(now, "CHECK", 1, &payload).unwrap().seq;
+        println!("APPENDED {seq}");
+    }
+}
+
+#[test]
+fn sigkill_while_appending_leaves_a_verifiable_chain() {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+    let t = Tmp::new();
+    drop(Ledger::init(t.path(), T0, 1, b"{}").unwrap());
+    let exe = std::env::current_exe().unwrap();
+    let mut prev_tip = 1u64;
+    let mut repaired = 0;
+    for round in 0..24u64 {
+        let mut child = Command::new(&exe)
+            .args([
+                "--exact",
+                "tests::kill_child_writer",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(KILL_CHILD_ENV, t.path())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut out = BufReader::new(child.stdout.take().unwrap());
+        // Kill after a varying number of appends plus a varying sub-millisecond delay so the signal lands at different
+        // points inside the commit / anchor sequence.
+        let want = 1 + (round * 5) % 9;
+        let (mut seen, mut line) = (0, String::new());
+        while seen < want {
+            line.clear();
+            if out.read_line(&mut line).unwrap() == 0 {
+                panic!("child exited early in round {round}");
+            }
+            if line.starts_with("APPENDED") {
+                seen += 1;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_micros((round * 397) % 3000));
+        child.kill().unwrap(); // SIGKILL on Unix
+        child.wait().unwrap();
+
+        let (l, rep) = Ledger::open(t.path())
+            .unwrap_or_else(|e| panic!("round {round}: reopen failed: {e:?}"));
+        l.verify()
+            .unwrap_or_else(|e| panic!("round {round}: verify failed: {e:?}"));
+        assert_eq!(rep.events, rep.tip_seq, "round {round}: gapless chain");
+        assert!(
+            rep.tip_seq >= prev_tip + want,
+            "round {round}: events the child reported as appended must survive ({} < {})",
+            rep.tip_seq,
+            prev_tip + want
+        );
+        // the last event is whole or absent: it is readable and hashes correctly (verify did that), and nothing sits above it
+        assert!(l.get(rep.tip_seq).unwrap().is_some());
+        assert!(l.get(rep.tip_seq + 1).unwrap().is_none());
+        if rep.anchor_repaired {
+            repaired += 1;
+        }
+        prev_tip = rep.tip_seq;
+        drop(l);
+    }
+    // The ledger is still writable after all the kills.
+    let (mut l, _) = Ledger::open(t.path()).unwrap();
+    l.append(T0 + 10_000_000_000, "CHECK", 1, b"{}").unwrap();
+    l.verify().unwrap();
+    eprintln!("kill rounds that needed an anchor repair: {repaired}/24");
 }

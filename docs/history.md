@@ -2,6 +2,13 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-06: M6 S3 후속, 진짜 프로세스 kill 시험 (Claude Sonnet 5.5 medium)
+
+- S12 검토 R-B2의 차단 항목이다. `an_uncommitted_transaction_is_not_an_event`는 트랜잭션을 drop해 정상 롤백시킬 뿐 kill이 아니었다. 주석을 그 사실에 맞게 고쳤다.
+- `sigkill_while_appending_leaves_a_verifiable_chain`을 더했다. 시험 바이너리가 자기 자신을 자식으로 다시 실행해(`kill_child_writer`) 임시 장부에 4 KiB 이벤트를 계속 append하고, 부모가 24회 SIGKILL을 보낸다. 매 회 append 수와 지연을 바꾸고, 다시 열어 `verify`·gapless·마지막 이벤트 유무를 확인한 뒤 같은 장부로 다음 회를 이어 간다. 약 2.5초이고 `#[ignore]` 없이 Linux·macOS 공통 코드다.
+- 시험을 구현보다 나중에 통과시킨 게 아니라, 처음부터 통과했다. 장부 동작에서 손상은 찾지 못했다. 24회 중 20회가 앵커 복구를 거쳤다(커밋 뒤 앵커 앞에서 죽는 합법 상태).
+- 한계: kill이 SQLite 커밋 도중에 정확히 떨어졌는지는 관측하지 못한다. 전원 차단은 여전히 시험하지 않았다(OS가 죽은 프로세스의 쓴 페이지를 보존한다).
+
 ## 2026-11-06: M6 S12 통합 검토와 회고 (Claude Opus 5.5 high, 읽기 전용)
 
 - 대상은 main `7ca878d`다. 네 검토를 새 컨텍스트에서 병렬로 받았다. 검토자끼리 결론을 나누지 않았다.
