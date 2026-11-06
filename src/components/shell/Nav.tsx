@@ -1,5 +1,5 @@
-// The four tabs of docs/design/screen-structure.md. Only the lab has data before M6, so the other three are drawn but
-// locked: they can be chosen and say so, instead of vanishing and leaving the structure unreadable.
+// The four tabs of docs/design/screen-structure.md. Since M6b all four are open: the lab needs no login, the other three
+// show the account (src/features/account) after a passkey login. `locked` stays for a tab that has nothing to show.
 
 import type { ReactNode } from 'react'
 import { GearIcon, HomeIcon, LabIcon, LogIcon, RebalanceIcon } from './icons'
@@ -10,15 +10,15 @@ export interface TabInfo {
   id: TabId
   label: string
   icon: ReactNode
-  /** Without data until the account is connected (M6). */
+  /** A tab with nothing to show yet; none is locked since M6b. */
   locked: boolean
 }
 
 export const TABS: readonly TabInfo[] = [
-  { id: 'home', label: '홈', icon: <HomeIcon />, locked: true },
-  { id: 'rebalance', label: '리밸런스', icon: <RebalanceIcon />, locked: true },
+  { id: 'home', label: '홈', icon: <HomeIcon />, locked: false },
+  { id: 'rebalance', label: '리밸런스', icon: <RebalanceIcon />, locked: false },
   { id: 'lab', label: '실험실', icon: <LabIcon />, locked: false },
-  { id: 'log', label: '기록', icon: <LogIcon />, locked: true },
+  { id: 'log', label: '기록', icon: <LogIcon />, locked: false },
 ]
 
 interface NavProps {

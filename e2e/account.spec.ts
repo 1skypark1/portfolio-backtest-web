@@ -1,0 +1,680 @@
+// The account tabs (docs/CONTRACT.md §8.12, M6 S11) against a fake gateway that answers with the synthetic examples of
+// crates/pbl-gateway/api/examples. No real gateway, broker, key or ledger is involved. The passkey flows run on
+// Chromium's virtual authenticator (CDP WebAuthn); WebKit is not covered, so the phone check stays with the owner.
+
+import type { Page } from '@playwright/test'
+import { addVirtualAuthenticator, callsTo, freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
+import { examples } from './fixtures/account/examples.mjs'
+import { expect, test } from './fixtures'
+import { overflowOffenders } from './overflow'
+
+const ZERO_PLAN_ID = '00000000000000000000000000'
+
+async function start(page: Page, gw: FakeGateway, hash = ''): Promise<void> {
+  await useGateway(page, gw)
+  await page.goto(`/${hash}`)
+  // The lab can be behind another tab (a notification link), so "attached" is what is waited for.
+  const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000, state: 'attached' })
+  test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
+}
+
+async function openTab(page: Page, id: 'home' | 'rebalance' | 'log'): Promise<void> {
+  await page.getByTestId(`tab-${id}`).click()
+}
+
+/**
+ * Chromium has no push service in a test run, so the browser's permission and subscribe calls are replaced; the service
+ * worker itself is the real one.
+ */
+async function stubPush(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    let permission = 'default'
+    Object.defineProperty(Notification, 'permission', { get: () => permission })
+    Notification.requestPermission = async () => {
+      permission = 'granted'
+      return 'granted'
+    }
+    const w = window as unknown as { __subscribed: unknown[] }
+    w.__subscribed = []
+    let current: PushSubscription | null = null
+    PushManager.prototype.getSubscription = async () => current
+    PushManager.prototype.subscribe = async function (options?: PushSubscriptionOptionsInit) {
+      const key = options?.applicationServerKey
+      w.__subscribed.push({ userVisibleOnly: options?.userVisibleOnly, keyLength: key instanceof ArrayBuffer ? key.byteLength : key ? (key as ArrayBufferView).byteLength : -1, firstByte: key ? new Uint8Array(key as ArrayBuffer)[0] : -1 })
+      const json = { endpoint: 'https://push.test/endpoint', expirationTime: null, keys: { p256dh: 'P', auth: 'A' } }
+      current = { endpoint: json.endpoint, toJSON: () => json } as unknown as PushSubscription
+      return current
+    }
+  })
+}
+
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
+
+test.describe('without a session', () => {
+  test('the lab opens with no login and asks the gateway for nothing', async ({ page }) => {
+    const asked: string[] = []
+    page.on('request', (r) => {
+      if (new URL(r.url()).pathname.startsWith('/api/')) asked.push(r.url())
+    })
+    const gw = freshGateway()
+    gw.session = false
+    await start(page, gw)
+    await expect(page.getByTestId('display')).toBeVisible()
+    await expect(page.getByTestId('tab-lab')).toHaveAttribute('aria-current', 'page')
+    expect(asked).toEqual([])
+    expect(gw.calls).toEqual([])
+  })
+
+  test('the three account tabs show the login screen and no account data', async ({ page }) => {
+    const gw = freshGateway()
+    gw.session = false
+    await start(page, gw)
+    for (const id of ['home', 'rebalance', 'log'] as const) {
+      await openTab(page, id)
+      await expect(page.getByTestId('login')).toBeVisible()
+      await expect(page.getByTestId('login-button')).toBeVisible()
+      await expect(page.getByTestId('home')).toHaveCount(0)
+      await expect(page.getByTestId('rebalance')).toHaveCount(0)
+      await expect(page.getByTestId('log')).toHaveCount(0)
+      await expect(page.locator('body')).not.toContainText('$100.00')
+    }
+    // The lab is still there, still without a login.
+    await page.getByTestId('tab-lab').click()
+    await expect(page.getByTestId('display')).toBeVisible()
+  })
+
+  test('a gateway that cannot be reached is not a login screen', async ({ page }) => {
+    const gw = freshGateway()
+    gw.force.set('GET /api/v1/status', { status: 502 })
+    await start(page, gw)
+    await openTab(page, 'home')
+    await expect(page.getByTestId('gateway-error')).toBeVisible()
+    await expect(page.getByTestId('login')).toHaveCount(0)
+    gw.force.delete('GET /api/v1/status')
+    await page.getByTestId('retry').click()
+    await expect(page.getByTestId('home')).toBeVisible()
+  })
+
+  test('a server that answers every path with the app page is read as unreachable', async ({ page }) => {
+    await page.route('**/api/v1/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>app</title>' }))
+    await page.goto('/')
+    await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000 })
+    await openTab(page, 'home')
+    await expect(page.getByTestId('gateway-error')).toBeVisible()
+  })
+
+  test('the owner enrolls with a code from the Mac, then logs in, with a passkey', async ({ page }) => {
+    const gw = freshGateway()
+    gw.session = false
+    await addVirtualAuthenticator(page)
+    await start(page, gw)
+    await openTab(page, 'home')
+
+    // Login is refused while no passkey is registered.
+    await page.getByTestId('login-button').click()
+    await expect(page.getByTestId('login-error')).toContainText('등록된 패스키')
+
+    // A wrong code says so and registers nothing.
+    await page.getByTestId('enroll-code').fill('WRONG')
+    await page.getByTestId('enroll-button').click()
+    await expect(page.getByTestId('login-error')).toContainText('코드')
+    expect(gw.credentialIds).toEqual([])
+
+    await page.getByTestId('enroll-code').fill(' a1b2c3d4 ')
+    await page.getByTestId('enroll-button').click()
+    await expect(page.getByTestId('enroll-done')).toBeVisible()
+    expect(gw.credentialIds).toHaveLength(1)
+    const verify = callsTo(gw, 'POST', '/api/v1/enroll/verify').at(-1)!
+    expect((verify.body as { code: string }).code).toBe('a1b2c3d4')
+    expect(verify.headers['x-pbl-request']).toBe('1')
+
+    await page.getByTestId('login-button').click()
+    await expect(page.getByTestId('home')).toBeVisible()
+    const login = callsTo(gw, 'POST', '/api/v1/auth/verify').at(-1)!
+    expect(login.headers['x-pbl-request']).toBe('1')
+    expect(login.body).not.toHaveProperty('purpose')
+  })
+
+  test('says to wait when the gateway limits logins', async ({ page }) => {
+    const gw = freshGateway()
+    gw.session = false
+    gw.force.set('POST /api/v1/auth/options', { status: 429, body: { error: 'RATE_LIMITED' } })
+    await start(page, gw)
+    await openTab(page, 'home')
+    await page.getByTestId('login-button').click()
+    await expect(page.getByTestId('login-error')).toContainText('잠시')
+  })
+})
+
+test.describe('home', () => {
+  test('shows the balance, each weight against its band, the curve and the state', async ({ page }) => {
+    const gw = freshGateway()
+    gw.plan = clone(examples.plansNone)
+    await start(page, gw)
+    await openTab(page, 'home')
+    await expect(page.getByTestId('home')).toBeVisible()
+    await expect(page.getByTestId('home-total')).toContainText('$100.00')
+    await expect(page.getByTestId('home-total')).toContainText('₩1,000.00')
+    await expect(page.getByTestId('home-cash')).toContainText('$10.00')
+    await expect(page.getByTestId('home-status')).toHaveAttribute('data-state', 'idle')
+    await expect(page.getByTestId('home-status')).toContainText('할 일 없음')
+    const row = page.getByTestId('position-row')
+    await expect(row).toHaveCount(1)
+    await expect(row).toHaveAttribute('data-band', 'inside')
+    await expect(row).toContainText('AAA')
+    await expect(row).toContainText('10.00%')
+    await expect(row).toContainText('5.00%')
+    await expect(row).toContainText('15.00%')
+    await expect(row).toContainText('범위 안')
+    await expect(page.getByTestId('curve')).toBeVisible()
+    await expect(page.getByTestId('home-ledger')).toContainText('정상')
+    // A target change is waiting in the example status.
+    await expect(page.getByTestId('target-pending')).toBeVisible()
+  })
+
+  test('says what a band breach and a holding outside the target are, in words', async ({ page }) => {
+    const gw = freshGateway()
+    gw.plan = clone(examples.plansNone)
+    const base = gw.account.positions[0]
+    gw.account.positions = [
+      { ...base, symbol: 'AAA', band: 'above', weightPct: 20 },
+      { ...base, symbol: 'BBB', band: 'below', weightPct: 2 },
+      { ...base, symbol: 'CCC', band: 'untracked', targetPct: 0, lowerPct: 0, upperPct: 0, weightPct: 0 },
+    ]
+    await start(page, gw)
+    await openTab(page, 'home')
+    await expect(page.getByTestId('position-row').nth(0)).toContainText('위로 이탈')
+    await expect(page.getByTestId('position-row').nth(1)).toContainText('아래로 이탈')
+    await expect(page.getByTestId('position-row').nth(2)).toContainText('목표 밖')
+  })
+
+  test('names an unfunded plan as short of dollars', async ({ page }) => {
+    const gw = freshGateway()
+    await start(page, gw)
+    await openTab(page, 'home')
+    await expect(page.getByTestId('home-status')).toHaveAttribute('data-state', 'short')
+    await expect(page.getByTestId('home-status')).toContainText('달러 부족')
+  })
+
+  test('marks a funded open plan as ready', async ({ page }) => {
+    const gw = freshGateway()
+    gw.plan.plan.funded = true
+    gw.plan.plan.dollars.shortUsd = '0.00'
+    await start(page, gw)
+    await openTab(page, 'home')
+    await expect(page.getByTestId('home-status')).toHaveAttribute('data-state', 'plan')
+    await expect(page.getByTestId('home-status')).toContainText('계획 있음')
+  })
+
+  test('a halt shows the code, the old values as last read, and no way to resume from the phone', async ({ page }) => {
+    const gw = freshGateway()
+    gw.status = { ...gw.status, halted: true, haltCodes: ['OWNER_HALT', 'UNKNOWN_ORDER'], haltedAt: '2000-01-03T15:00:00.000Z', haltedBy: 'owner-mac' }
+    await start(page, gw)
+    await openTab(page, 'home')
+    await expect(page.getByTestId('home-status')).toHaveAttribute('data-state', 'halted')
+    await expect(page.getByTestId('home-status')).toContainText('정지')
+    await expect(page.getByTestId('halted-note')).toContainText('Mac')
+    await expect(page.getByTestId('halted-note')).toContainText('OWNER_HALT')
+    await expect(page.getByTestId('halted-note')).toContainText('UNKNOWN_ORDER')
+    await expect(page.getByTestId('home-total')).toContainText('마지막으로 읽은 값')
+    await expect(page.getByTestId('halt-button')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /재개/ })).toHaveCount(0)
+  })
+
+  test('says when the numbers are old', async ({ page }) => {
+    const gw = freshGateway()
+    gw.account.stale = true
+    await start(page, gw)
+    await openTab(page, 'home')
+    await expect(page.getByTestId('home-total')).toContainText('마지막으로 읽은 값')
+  })
+
+  test('the halt button asks twice, then sends the marked request and shows the halt', async ({ page }) => {
+    const gw = freshGateway()
+    await start(page, gw)
+    await openTab(page, 'home')
+    await page.getByTestId('halt-button').click()
+    expect(callsTo(gw, 'POST', '/api/v1/halt')).toHaveLength(0)
+    await page.getByTestId('halt-confirm').click()
+    await expect(page.getByTestId('home-status')).toHaveAttribute('data-state', 'halted')
+    const sent = callsTo(gw, 'POST', '/api/v1/halt')
+    expect(sent).toHaveLength(1)
+    expect(sent[0]!.headers['x-pbl-request']).toBe('1')
+    await expect(page.getByTestId('halt-button')).toHaveCount(0)
+  })
+
+  test('the pending target change can be cancelled from the phone', async ({ page }) => {
+    const gw = freshGateway()
+    await start(page, gw)
+    await openTab(page, 'home')
+    await page.getByTestId('target-cancel').click()
+    await page.getByTestId('target-cancel-confirm').click()
+    await expect(page.getByTestId('target-pending')).toHaveCount(0)
+    expect(callsTo(gw, 'DELETE', '/api/v1/target/pending')[0]!.headers['x-pbl-request']).toBe('1')
+  })
+
+  test('logging out ends the session and brings the login screen back', async ({ page }) => {
+    const gw = freshGateway()
+    await start(page, gw)
+    await openTab(page, 'home')
+    await page.getByTestId('logout').click()
+    await expect(page.getByTestId('login')).toBeVisible()
+    expect(callsTo(gw, 'POST', '/api/v1/auth/logout')[0]!.headers['x-pbl-request']).toBe('1')
+  })
+
+  test('changes the target only after a fresh passkey signature', async ({ page }) => {
+    const gw = freshGateway()
+    gw.session = false
+    await addVirtualAuthenticator(page)
+    await start(page, gw)
+    await openTab(page, 'home')
+    await page.getByTestId('enroll-code').fill('a1b2c3d4')
+    await page.getByTestId('enroll-button').click()
+    await page.getByTestId('login-button').click()
+    await expect(page.getByTestId('home')).toBeVisible()
+
+    await page.getByTestId('target-open').click()
+    const dialog = page.getByTestId('target-dialog')
+    await expect(dialog).toBeVisible()
+    // The weights come from the account screen (10%); they must add up to 100% before anything is sent.
+    await expect(dialog.getByTestId('target-sum')).toContainText('10.00%')
+    await expect(dialog.getByTestId('target-submit')).toBeDisabled()
+    await dialog.getByTestId('target-weight').first().fill('100')
+    await expect(dialog.getByTestId('target-submit')).toBeEnabled()
+    await dialog.getByTestId('target-submit').click()
+    await expect(dialog.getByTestId('target-done')).toContainText('2000')
+
+    // The order of the three calls is the point: a signature for this purpose, then the change.
+    const order = gw.calls.map((c) => `${c.method} ${c.path}`).filter((c) => /auth\/(options|verify)|\/target$/.test(c))
+    expect(order.slice(-3)).toEqual(['POST /api/v1/auth/options', 'POST /api/v1/auth/verify', 'POST /api/v1/target'])
+    expect((callsTo(gw, 'POST', '/api/v1/auth/verify').at(-1)!.body as { purpose: string }).purpose).toBe('target')
+    const posted = callsTo(gw, 'POST', '/api/v1/target')[0]!
+    expect(posted.body).toEqual({ assets: [{ symbol: 'AAA', weightBp: 10000 }], rule: { kind: 'none' }, cooldownHours: 72 })
+    expect(posted.headers['x-pbl-request']).toBe('1')
+  })
+
+  test('says so when the target is the same as the current one', async ({ page }) => {
+    const gw = freshGateway()
+    gw.session = false
+    await addVirtualAuthenticator(page)
+    await start(page, gw)
+    await openTab(page, 'home')
+    await page.getByTestId('enroll-code').fill('a1b2c3d4')
+    await page.getByTestId('enroll-button').click()
+    await page.getByTestId('login-button').click()
+    await page.getByTestId('target-open').click()
+    await page.getByTestId('target-weight').first().fill('100')
+    gw.force.set('POST /api/v1/target', { status: 409, body: { error: 'target-unchanged' } })
+    await page.getByTestId('target-submit').click()
+    await expect(page.getByTestId('target-error')).toContainText('같습니다')
+  })
+})
+
+test.describe('rebalance', () => {
+  test('an unfunded plan shows what is short and both ways out, and tells the owner to place it in the Toss app', async ({ page }) => {
+    const gw = freshGateway()
+    await start(page, gw)
+    await openTab(page, 'rebalance')
+    const plan = page.getByTestId('plan')
+    await expect(plan).toBeVisible()
+    await expect(plan).toHaveAttribute('data-funded', 'false')
+    await expect(page.getByTestId('plan-state')).toContainText('검토 대기')
+    await expect(page.getByTestId('plan-dollars')).toContainText('$5.00')
+    await expect(page.getByTestId('plan-dollars')).toContainText('$10.00')
+    await expect(page.getByTestId('plan-funding')).toContainText('달러 부족')
+    await expect(page.getByTestId('plan-funding')).toContainText('환전')
+    await expect(page.getByTestId('plan-funding')).toContainText('매도만')
+    const leg = page.getByTestId('leg-row')
+    await expect(leg).toHaveCount(1)
+    await expect(leg).toContainText('AAA')
+    await expect(leg).toContainText('매수')
+    await expect(leg).toContainText('1주')
+    await expect(leg).toContainText('$10.00')
+    await expect(leg).toHaveAttribute('data-match', 'none')
+    await expect(page.getByTestId('manual-guide')).toContainText('토스 앱')
+    await expect(page.getByTestId('plan-after')).toContainText('AAA')
+    // This build never places, approves or arms an order.
+    await expect(page.getByRole('button', { name: /주문|승인|무장|실행|전송|매수하기|매도하기/ })).toHaveCount(0)
+    await expect(page.locator('body')).not.toContainText(ZERO_PLAN_ID)
+    expect(gw.calls.filter((c) => /challenge|approve|arm/.test(c.path))).toEqual([])
+  })
+
+  test('shows which legs are bound to an order placed by hand, and which differ', async ({ page }) => {
+    const gw = freshGateway()
+    const leg = gw.plan.plan.legs[0]
+    gw.plan.plan.legs = [
+      { ...leg, legNo: 1, symbol: 'AAA', match: 'matched' },
+      { ...leg, legNo: 2, symbol: 'BBB', match: 'different' },
+      { ...leg, legNo: 3, symbol: 'CCC', side: 'SELL', match: 'none' },
+    ]
+    await start(page, gw)
+    await openTab(page, 'rebalance')
+    const rows = page.getByTestId('leg-row')
+    await expect(rows.nth(0)).toHaveAttribute('data-match', 'matched')
+    await expect(rows.nth(0)).toContainText('묶임')
+    await expect(rows.nth(1)).toContainText('수량이 다름')
+    await expect(rows.nth(2)).toContainText('매도')
+    await expect(rows.nth(2)).toContainText('아직')
+  })
+
+  test('a funded plan has no shortfall box and says it is ready to place by hand', async ({ page }) => {
+    const gw = freshGateway()
+    gw.plan.plan.funded = true
+    gw.plan.plan.dollars = { haveUsd: '20.00', needUsd: '10.00', shortUsd: '0.00' }
+    await start(page, gw)
+    await openTab(page, 'rebalance')
+    await expect(page.getByTestId('plan')).toHaveAttribute('data-funded', 'true')
+    await expect(page.getByTestId('plan-funding')).toHaveCount(0)
+  })
+
+  test('skipping asks twice and sends the marked request for that plan', async ({ page }) => {
+    const gw = freshGateway()
+    await start(page, gw)
+    await openTab(page, 'rebalance')
+    await page.getByTestId('skip-button').click()
+    expect(callsTo(gw, 'POST', `/api/v1/plans/${ZERO_PLAN_ID}/skip`)).toHaveLength(0)
+    await page.getByTestId('skip-confirm').click()
+    const sent = callsTo(gw, 'POST', `/api/v1/plans/${ZERO_PLAN_ID}/skip`)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]!.headers['x-pbl-request']).toBe('1')
+    // The screen reads the plan again afterwards.
+    await expect.poll(() => callsTo(gw, 'GET', '/api/v1/plans/current').length).toBeGreaterThan(1)
+  })
+
+  test('a plan that is no longer open says so', async ({ page }) => {
+    const gw = freshGateway()
+    await start(page, gw)
+    await openTab(page, 'rebalance')
+    gw.force.set(`POST /api/v1/plans/${ZERO_PLAN_ID}/skip`, { status: 409, body: { error: 'plan-not-open' } })
+    await page.getByTestId('skip-button').click()
+    await page.getByTestId('skip-confirm').click()
+    await expect(page.getByTestId('skip-error')).toContainText('열려 있지 않')
+  })
+
+  test('a skipped plan is shown as skipped, with no skip button', async ({ page }) => {
+    const gw = freshGateway()
+    gw.plan.plan.state = 'SKIPPED'
+    await start(page, gw)
+    await openTab(page, 'rebalance')
+    await expect(page.getByTestId('plan-state')).toContainText('건너뜀')
+    await expect(page.getByTestId('skip-button')).toHaveCount(0)
+  })
+
+  test('during a halt the plan is for reference only', async ({ page }) => {
+    const gw = freshGateway()
+    gw.status = { ...gw.status, halted: true, haltCodes: ['OWNER_HALT'], haltedBy: 'owner-phone', haltedAt: '2000-01-03T15:00:00.000Z' }
+    await start(page, gw)
+    await openTab(page, 'rebalance')
+    await expect(page.getByTestId('rebalance-halted')).toContainText('참고용')
+    await expect(page.getByTestId('skip-button')).toHaveCount(0)
+  })
+
+  test('with no plan it says so, and the extra-funds calculator still works', async ({ page }) => {
+    const gw = freshGateway()
+    gw.plan = clone(examples.plansNone)
+    await start(page, gw)
+    await openTab(page, 'rebalance')
+    await expect(page.getByTestId('no-plan')).toBeVisible()
+    const form = page.getByTestId('contribution-form')
+    await expect(form).toContainText('부족분')
+    await page.getByTestId('contribution-usd').fill('abc')
+    await expect(page.getByTestId('contribution-submit')).toBeDisabled()
+    await page.getByTestId('contribution-usd').fill('10')
+    await page.getByTestId('contribution-submit').click()
+    const result = page.getByTestId('contribution-result')
+    await expect(result).toContainText('AAA')
+    await expect(result).toContainText('1주')
+    await expect(result).toContainText('$10.00')
+    await expect(result).toContainText('$0.00')
+    expect(callsTo(gw, 'GET', '/api/v1/contribution')[0]!.query).toBe('?usd=10')
+  })
+
+  test('an amount that buys nothing says so', async ({ page }) => {
+    const gw = freshGateway()
+    gw.contribution = { ...gw.contribution, legs: [], leftUsd: '3.00' }
+    await start(page, gw)
+    await openTab(page, 'rebalance')
+    await page.getByTestId('contribution-usd').fill('3')
+    await page.getByTestId('contribution-submit').click()
+    await expect(page.getByTestId('contribution-result')).toContainText('살 수 있는')
+  })
+})
+
+test.describe('log', () => {
+  test('lists the ledger rows and the fills against the assumed slippage', async ({ page }) => {
+    const gw = freshGateway()
+    gw.fills = { count: 3, since: '2000-01-03', meanDiffPct: 0.12, assumedSlipPct: 1 }
+    await start(page, gw)
+    await openTab(page, 'log')
+    await expect(page.getByTestId('log')).toBeVisible()
+    await expect(page.getByTestId('fills-summary')).toContainText('3')
+    await expect(page.getByTestId('fills-summary')).toContainText('+0.12%')
+    await expect(page.getByTestId('fills-summary')).toContainText('1.00%')
+    const row = page.getByTestId('log-row')
+    await expect(row).toHaveCount(1)
+    await expect(row).toContainText('점검')
+    await expect(row).toContainText('장이 닫혀')
+    await expect(row).toContainText('AAA')
+    await expect(row).toContainText('$10.00')
+    await expect(page.getByTestId('log-more')).toHaveCount(0)
+  })
+
+  test('says when there are no fills yet', async ({ page }) => {
+    const gw = freshGateway()
+    await start(page, gw)
+    await openTab(page, 'log')
+    await expect(page.getByTestId('fills-summary')).toContainText('체결')
+    await expect(page.getByTestId('fills-summary')).toContainText('아직')
+  })
+
+  test('reads older rows with the cursor the gateway gave, and filters by kind', async ({ page }) => {
+    const gw = freshGateway()
+    const row = (seq: number) => ({ seq, at: '2000-01-03T14:30:00.000Z', kind: 'RECONCILE', code: 'OK' })
+    gw.logPages = [
+      { items: [row(9), row(8)], next: 8 },
+      { items: [row(7)], next: null },
+      { items: [], next: null },
+    ]
+    await start(page, gw)
+    await openTab(page, 'log')
+    await expect(page.getByTestId('log-row')).toHaveCount(2)
+    await page.getByTestId('log-more').click()
+    await expect(page.getByTestId('log-row')).toHaveCount(3)
+    await expect(page.getByTestId('log-more')).toHaveCount(0)
+    expect(callsTo(gw, 'GET', '/api/v1/log').map((c) => c.query)).toEqual(['', '?before=8'])
+    await page.getByTestId('log-kind').selectOption('HALT')
+    await expect.poll(() => callsTo(gw, 'GET', '/api/v1/log').at(-1)!.query).toBe('?kind=HALT')
+    await expect(page.getByTestId('log-empty')).toBeVisible()
+  })
+
+  test('shows the ledger state', async ({ page }) => {
+    const gw = freshGateway()
+    gw.status = { ...gw.status, ledger: { ...gw.status.ledger, chainOk: false } }
+    await start(page, gw)
+    await openTab(page, 'log')
+    await expect(page.getByTestId('ledger-state')).toContainText('확인 필요')
+  })
+})
+
+test.describe('session and routes', () => {
+  test('a session that ends while the app is open brings the login screen on the next read', async ({ page }) => {
+    const gw = freshGateway()
+    await start(page, gw)
+    await openTab(page, 'home')
+    await expect(page.getByTestId('home')).toBeVisible()
+    gw.session = false
+    await openTab(page, 'rebalance')
+    await expect(page.getByTestId('login')).toBeVisible()
+  })
+
+  test('a notification link opens the screen it names, and the tabs keep the address in step', async ({ page }) => {
+    const gw = freshGateway()
+    await start(page, gw, '#/rebalance')
+    await expect(page.getByTestId('rebalance')).toBeVisible()
+    await expect(page.getByTestId('tab-rebalance')).toHaveAttribute('aria-current', 'page')
+    await openTab(page, 'home')
+    await expect(page).toHaveURL(/#\/home$/)
+    await page.getByTestId('tab-lab').click()
+    await expect(page.getByTestId('display')).toBeVisible()
+    await page.goBack()
+    await expect(page.getByTestId('home')).toBeVisible()
+  })
+})
+
+test.describe('notifications', () => {
+  test.beforeEach(async ({ page }) => {
+    await stubPush(page)
+  })
+
+  test('turning notifications on registers the worker, subscribes with the key from the gateway and sends the subscription', async ({ page }) => {
+    const gw = freshGateway()
+    // 65 bytes of an uncompressed P-256 point: first byte 0x04, then 64 more, in base64url without padding.
+    gw.pushKey = btoa(String.fromCharCode(4, ...Array.from({ length: 64 }, (_, i) => i + 1)))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '')
+    await start(page, gw)
+    await openTab(page, 'home')
+    await expect(page.getByTestId('push-state')).toContainText('꺼짐')
+    await page.getByTestId('push-toggle').click()
+    await expect(page.getByTestId('push-state')).toContainText('켜짐')
+
+    const subscribed = await page.evaluate(() => (window as unknown as { __subscribed: { userVisibleOnly: boolean; keyLength: number; firstByte: number }[] }).__subscribed)
+    expect(subscribed).toHaveLength(1)
+    expect(subscribed[0]!.userVisibleOnly).toBe(true)
+    expect(subscribed[0]!.keyLength).toBe(65)
+    expect(subscribed[0]!.firstByte).toBe(4)
+    const sent = callsTo(gw, 'POST', '/api/v1/push/subscribe')
+    expect(sent).toHaveLength(1)
+    expect(sent[0]!.body).toEqual({ endpoint: 'https://push.test/endpoint', expirationTime: null, keys: { p256dh: 'P', auth: 'A' } })
+    expect(sent[0]!.headers['x-pbl-request']).toBe('1')
+    expect(callsTo(gw, 'GET', '/api/v1/push/key')).toHaveLength(1)
+    const script = await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.scriptURL ?? null)
+    expect(script).toMatch(/\/sw\.js$/)
+  })
+
+  test('without a key at the gateway it says notifications are not available and subscribes to nothing', async ({ page }) => {
+    const gw = freshGateway()
+    gw.pushKey = null
+    await start(page, gw)
+    await openTab(page, 'home')
+    await page.getByTestId('push-toggle').click()
+    await expect(page.getByTestId('push-error')).toContainText('키')
+    expect(callsTo(gw, 'POST', '/api/v1/push/subscribe')).toHaveLength(0)
+  })
+
+  test('the lab does not register a worker', async ({ page }) => {
+    const gw = freshGateway()
+    await start(page, gw)
+    await page.waitForTimeout(500)
+    const count = await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)
+    expect(count).toBe(0)
+  })
+})
+
+test.describe('phone width', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  async function checkScreens(page: Page, gw: FakeGateway, label: string): Promise<void> {
+    await start(page, gw)
+    for (const id of ['home', 'rebalance', 'log'] as const) {
+      await openTab(page, id)
+      await expect(page.getByTestId(id === 'home' ? 'home' : id === 'rebalance' ? 'rebalance' : 'log')).toBeVisible()
+      await page.waitForTimeout(150)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${label} ${id} page`).toBe(true)
+      expect(await overflowOffenders(page), `${label} ${id}`).toEqual([])
+    }
+  }
+
+  test('has no sideways scroll on the three screens', async ({ page }) => {
+    await checkScreens(page, freshGateway(), 'light')
+  })
+
+  test('has no sideways scroll in the dark theme or with long values', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' })
+    const gw = freshGateway()
+    gw.account.totalUsd = '123456789012.345678'
+    gw.account.totalKrw = '123456789012345.67'
+    gw.plan.plan.legs = [0, 1, 2, 3].map((i) => ({ ...gw.plan.plan.legs[0], legNo: i + 1, symbol: `LONGNAME${i}.X`, estNotionalUsd: '1234567.89', limitPriceUsd: '12345.67' }))
+    gw.logPages = [{ items: Array.from({ length: 6 }, (_, i) => ({ seq: 10 - i, at: '2000-01-03T14:30:00.000Z', kind: 'UNKNOWN_KIND_WITH_A_LONG_NAME', code: 'SOME_VERY_LONG_CODE_NAME_HERE', symbol: 'LONGNAME0.X', side: 'BUY', qty: 12345, priceUsd: '12345.67', diffPct: -0.12 })), next: null }]
+    await checkScreens(page, gw, 'dark')
+  })
+
+  test('has no sideways scroll on the login screen or in the target window', async ({ page }) => {
+    const gw = freshGateway()
+    gw.session = false
+    await start(page, gw)
+    await openTab(page, 'home')
+    await expect(page.getByTestId('login')).toBeVisible()
+    expect(await overflowOffenders(page), 'login').toEqual([])
+    gw.session = true
+    await page.getByTestId('tab-lab').click()
+    await openTab(page, 'home')
+    await page.getByTestId('target-open').click()
+    await expect(page.getByTestId('target-dialog')).toBeVisible()
+    await page.getByTestId('target-add').click()
+    expect(await overflowOffenders(page), 'target dialog').toEqual([])
+  })
+
+  test('everything pressed is at least 44px tall', async ({ page }) => {
+    await start(page, freshGateway())
+    for (const id of ['home', 'rebalance', 'log'] as const) {
+      await openTab(page, id)
+      await page.waitForTimeout(150)
+      const pressed = await page.evaluate(() =>
+        [...document.querySelectorAll('.acct button, .acct input, .acct select, .acct summary')]
+          .filter((el) => el.getBoundingClientRect().width > 0 && !el.closest('dialog:not([open])'))
+          // A text input is pressed through the box around it.
+          .map((el) => ({ name: `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 30)}`, h: (el.closest('.field__box') ?? el).getBoundingClientRect().height })),
+      )
+      expect(pressed.length, `${id} has controls to measure`).toBeGreaterThan(0)
+      expect(pressed.filter((e) => e.h < 43.5), id).toEqual([])
+    }
+  })
+})
+
+// The policy the gateway sends with every response (crates/pbl-gateway/src/http.rs `CSP`, docs/CONTRACT.md §8.12 W6).
+const GATEWAY_CSP =
+  "default-src 'self'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+test.describe('under the gateway policy', () => {
+  test('the account screens, the target window and the worker break none of its rules', async ({ page }) => {
+    const gw = freshGateway()
+    gw.pushKey = btoa(String.fromCharCode(4, ...Array.from({ length: 64 }, (_, i) => i + 1)))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '')
+    await stubPush(page)
+    await page.addInitScript(() => {
+      const w = window as unknown as { __csp: string[] }
+      w.__csp = []
+      document.addEventListener('securitypolicyviolation', (e) => w.__csp.push(`${e.violatedDirective} ${e.blockedURI} ${(e.sample ?? '').slice(0, 40)}`))
+    })
+    await useGateway(page, gw)
+    // Registered after the gateway route, so it runs first: app files get the header, API and data requests pass on.
+    await page.route('**/*', async (route) => {
+      const path = new URL(route.request().url()).pathname
+      if (path.startsWith('/api/') || path.startsWith('/data/')) return route.fallback()
+      const response = await route.fetch()
+      return route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': GATEWAY_CSP } })
+    })
+    await page.goto('/')
+    await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000, state: 'attached' })
+    await openTab(page, 'home')
+    await expect(page.getByTestId('home')).toBeVisible()
+    await expect(page.getByTestId('curve')).toBeVisible()
+    await page.getByTestId('push-toggle').click()
+    await expect(page.getByTestId('push-state')).toContainText('켜짐')
+    await page.getByTestId('target-open').click()
+    await expect(page.getByTestId('target-dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await openTab(page, 'rebalance')
+    await expect(page.getByTestId('plan')).toBeVisible()
+    await openTab(page, 'log')
+    await expect(page.getByTestId('log-row').first()).toBeVisible()
+    const violations = await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)
+    // index.html carries one inline script (the saved theme, stamped before the first paint). The policy blocks it, so the
+    // saved theme shows only after load. It predates the account screens; nothing of theirs may be on this list.
+    expect(violations.filter((v) => !/script-src-elem inline/.test(v))).toEqual([])
+  })
+})

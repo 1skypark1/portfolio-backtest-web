@@ -1,0 +1,276 @@
+// Changing the target (docs/CONTRACT.md §8.4 T2, T3). The session alone is not enough: a fresh passkey signature
+// (UV=1) for this purpose comes first, then the change itself within two minutes. The gateway applies the waiting time.
+
+import { useEffect, useRef, useState } from 'react'
+import { GatewayError, authOptions, authVerify, postTarget, type Position } from '../../api/gateway'
+import { kstLong } from './money'
+import { buildTarget, emptyForm, prefillFromPositions, sumBp, type FormAsset, type FormRule, type TargetForm } from './targetForm'
+import { errorText } from './ui'
+import { isCancelled, passkeysSupported, signWithPasskey } from './webauthn'
+
+function submitMessage(error: unknown): string {
+  if (isCancelled(error)) return '패스키 확인을 취소했거나 시간이 지났습니다. 변경은 보내지 않았습니다.'
+  if (error instanceof GatewayError) {
+    switch (error.code) {
+      case 'target-unchanged':
+        return '현재 목표와 같습니다. 바꾼 것이 없습니다.'
+      case 'invalid_target':
+        return '게이트웨이가 이 목표를 받지 않았습니다. 종목 코드, 비중 합계, 상하한을 확인하세요.'
+      case 'UV_REQUIRED':
+        return '방금 한 패스키 확인이 이 변경에 인정되지 않았습니다. 다시 시도하세요.'
+      case 'RATE_LIMITED':
+        return '시도가 너무 많았습니다. 잠시 뒤에 다시 시도하세요.'
+    }
+  }
+  return errorText(error)
+}
+
+const PERIODS: readonly { id: FormRule['period']; label: string }[] = [
+  { id: 'monthly', label: '매월' },
+  { id: 'quarterly', label: '분기' },
+  { id: 'semiannual', label: '반기' },
+  { id: 'annual', label: '매년' },
+]
+
+const KINDS: readonly { id: FormRule['kind']; label: string }[] = [
+  { id: 'none', label: '리밸런싱 없음(추가 자금만)' },
+  { id: 'calendar', label: '달력: 기간 마지막 거래일' },
+  { id: 'interval', label: '간격: 몇 개월마다' },
+  { id: 'band', label: '밴드: 매 거래일 판정' },
+  { id: 'composite', label: '복합: 월 첫 거래일 판정 + 1·7월 전체 복원' },
+]
+
+interface Props {
+  open: boolean
+  positions: readonly Position[]
+  onClose(): void
+  /** The change was accepted: the screen reads the status again. */
+  onProposed(): void
+}
+
+export function TargetDialog({ open, positions, onClose, onProposed }: Props) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const [form, setForm] = useState<TargetForm>(emptyForm)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [done, setDone] = useState<string | null>(null)
+
+  useEffect(() => {
+    const dialog = ref.current
+    if (!dialog) return
+    if (open && !dialog.open) {
+      setForm({ ...emptyForm(), assets: prefillFromPositions(positions) })
+      setError('')
+      setDone(null)
+      dialog.showModal()
+    }
+    if (!open && dialog.open) dialog.close()
+    // The form starts from the positions as they were when the window opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+
+  const built = buildTarget(form)
+  const total = sumBp(form)
+  const setAsset = (index: number, patch: Partial<FormAsset>): void => setForm((f) => ({ ...f, assets: f.assets.map((a, i) => (i === index ? { ...a, ...patch } : a)) }))
+  const setRule = (patch: Partial<FormRule>): void => setForm((f) => ({ ...f, rule: { ...f.rule, ...patch } }))
+
+  const submit = async (): Promise<void> => {
+    if (!built.ok) return
+    setBusy(true)
+    setError('')
+    try {
+      await authVerify(await signWithPasskey(await authOptions()), 'target')
+      const out = await postTarget(built.target)
+      setDone(out.effectiveAt)
+      onProposed()
+    } catch (e) {
+      setError(submitMessage(e))
+    }
+    setBusy(false)
+  }
+
+  return (
+    <dialog
+      ref={ref}
+      className="settings acct-dialog"
+      aria-labelledby="target-title"
+      data-testid="target-dialog"
+      onClose={onClose}
+      onClick={(event) => {
+        if (event.target === ref.current) onClose()
+      }}
+    >
+      <form
+        className="settings__in acct-dialog__in"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void submit()
+        }}
+      >
+        <h2 className="settings__title" id="target-title">
+          목표 변경
+        </h2>
+        <p className="acct-muted">제안한 뒤 대기 시간이 지나야 적용됩니다. 대기 중에는 홈에서 취소할 수 있습니다. 제안할 때마다 패스키 확인이 한 번 더 필요합니다.</p>
+        <p className="acct-muted">게이트웨이는 지금 목표의 규칙과 대기 시간을 알려 주지 않으므로 아래에서 직접 고릅니다. 상하한은 비워 두면 밴드 폭을 씁니다.</p>
+
+        <div className="acct-target-rows">
+          {form.assets.map((asset, index) => (
+            <div className="acct-target-row" key={index}>
+              <label className="field">
+                <span className="field__label">종목</span>
+                <span className="field__box acct-input">
+                  <input
+                    className="field__input acct-input__el acct-input__el--left"
+                    value={asset.symbol}
+                    onChange={(e) => setAsset(index, { symbol: e.target.value })}
+                    autoCapitalize="characters"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    maxLength={12}
+                    data-testid="target-symbol"
+                  />
+                </span>
+              </label>
+              <label className="field">
+                <span className="field__label">비중</span>
+                <span className="field__box acct-input">
+                  <input
+                    className="field__input acct-input__el"
+                    value={asset.weight}
+                    onChange={(e) => setAsset(index, { weight: e.target.value })}
+                    inputMode="decimal"
+                    autoComplete="off"
+                    data-testid="target-weight"
+                  />
+                  <span className="field__suffix">%</span>
+                </span>
+              </label>
+              <button type="button" className="btn btn--quiet acct-btn acct-btn--icon" aria-label={`${asset.symbol || '이 종목'} 빼기`} onClick={() => setForm((f) => ({ ...f, assets: f.assets.filter((_, i) => i !== index) }))}>
+                ×
+              </button>
+              <details className="acct-target-limits">
+                <summary>상하한</summary>
+                <div className="field-pair">
+                  <label className="field">
+                    <span className="field__label">하한</span>
+                    <span className="field__box acct-input">
+                      <input className="field__input acct-input__el" value={asset.lower} onChange={(e) => setAsset(index, { lower: e.target.value })} inputMode="decimal" data-testid="target-lower" />
+                      <span className="field__suffix">%</span>
+                    </span>
+                  </label>
+                  <label className="field">
+                    <span className="field__label">상한</span>
+                    <span className="field__box acct-input">
+                      <input className="field__input acct-input__el" value={asset.upper} onChange={(e) => setAsset(index, { upper: e.target.value })} inputMode="decimal" data-testid="target-upper" />
+                      <span className="field__suffix">%</span>
+                    </span>
+                  </label>
+                </div>
+              </details>
+            </div>
+          ))}
+        </div>
+        <div className="acct-actions">
+          <button type="button" className="btn acct-btn" onClick={() => setForm((f) => ({ ...f, assets: [...f.assets, { symbol: '', weight: '', lower: '', upper: '' }] }))} data-testid="target-add">
+            종목 더하기
+          </button>
+          <p className="acct-sum" data-ok={total === 10000} data-testid="target-sum">
+            합계 {(total / 100).toFixed(2)}%{total === 10000 ? '' : ' · 100%가 되어야 합니다'}
+          </p>
+        </div>
+
+        <label className="field">
+          <span className="field__label">리밸런싱 규칙</span>
+          <select className="select acct-select" value={form.rule.kind} onChange={(e) => setRule({ kind: e.target.value as FormRule['kind'] })} data-testid="target-rule">
+            {KINDS.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {form.rule.kind === 'calendar' ? (
+          <label className="field">
+            <span className="field__label">주기</span>
+            <select className="select acct-select" value={form.rule.period} onChange={(e) => setRule({ period: e.target.value as FormRule['period'] })}>
+              {PERIODS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        {form.rule.kind === 'interval' ? (
+          <div className="field-pair">
+            <label className="field">
+              <span className="field__label">몇 개월마다</span>
+              <span className="field__box acct-input">
+                <input className="field__input acct-input__el" value={form.rule.months} onChange={(e) => setRule({ months: e.target.value })} inputMode="numeric" />
+              </span>
+            </label>
+            <label className="field">
+              <span className="field__label">시작 월(YYYY-MM)</span>
+              <span className="field__box acct-input">
+                <input className="field__input acct-input__el" value={form.rule.startMonth} onChange={(e) => setRule({ startMonth: e.target.value })} placeholder="2026-01" />
+              </span>
+            </label>
+          </div>
+        ) : null}
+        {form.rule.kind === 'band' || form.rule.kind === 'composite' ? (
+          <div className="field-pair">
+            <label className="field">
+              <span className="field__label">밴드 폭</span>
+              <span className="field__box acct-input">
+                <input className="field__input acct-input__el" value={form.rule.bandPct} onChange={(e) => setRule({ bandPct: e.target.value })} inputMode="decimal" data-testid="target-band" />
+                <span className="field__suffix">%p</span>
+              </span>
+            </label>
+            <label className="field">
+              <span className="field__label">이탈했을 때</span>
+              <select className="select acct-select" value={form.rule.policy} onChange={(e) => setRule({ policy: e.target.value as FormRule['policy'] })}>
+                <option value="full">전체를 목표로</option>
+                <option value="partial">이탈 종목만 목표로</option>
+              </select>
+            </label>
+          </div>
+        ) : null}
+        <label className="field">
+          <span className="field__label">제안 뒤 대기 시간(기본 72시간)</span>
+          <span className="field__box acct-input">
+            <input className="field__input acct-input__el" value={form.cooldownHours} onChange={(e) => setForm((f) => ({ ...f, cooldownHours: e.target.value }))} inputMode="numeric" data-testid="target-cooldown" />
+            <span className="field__suffix">시간</span>
+          </span>
+        </label>
+
+        {!built.ok && form.assets.length > 0 && total === 10000 ? (
+          <ul className="acct-problems" data-testid="target-problems">
+            {built.problems.map((p) => (
+              <li key={p}>{p}</li>
+            ))}
+          </ul>
+        ) : null}
+        {!passkeysSupported() ? <p className="acct-notice">이 브라우저에서는 패스키를 쓸 수 없어 목표를 바꿀 수 없습니다.</p> : null}
+        {error ? (
+          <p className="acct-notice" role="alert" data-testid="target-error">
+            {error}
+          </p>
+        ) : null}
+        {done ? (
+          <p className="acct-ok" role="status" data-testid="target-done">
+            제안했습니다. {kstLong(done)} (한국 시간)부터 적용됩니다.
+          </p>
+        ) : null}
+        <div className="acct-actions acct-actions--end">
+          <button type="button" className="btn acct-btn" onClick={onClose}>
+            닫기
+          </button>
+          <button type="submit" className="btn btn--strong acct-btn" disabled={busy || !built.ok || !passkeysSupported() || done !== null} data-testid="target-submit">
+            {busy ? '확인하는 중…' : '패스키로 확인하고 제안'}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  )
+}
+
