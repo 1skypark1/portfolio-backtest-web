@@ -2,6 +2,14 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-06: 티켓 #2 입력 중 쉼표 (구현 세션, Claude Sonnet 5.5 medium)
+
+- 한 일: 금액 칸(`grouped`)에 입력하는 동안 쉼표가 바로 찍힌다. 순수 함수 `groupWhileTyping`(`src/lib/numberInput.ts`)이 이전 글자·새 글자·커서를 받아 서식 글자와 새 커서를 돌려주고, `NumberField`는 이를 쓰기만 한다. 커서는 앞쪽 숫자 개수로 보존하고, 쉼표 바로 뒤 백스페이스는 앞 숫자를, 쉼표 바로 앞 Delete는 뒤 숫자를 지운다. 붙여넣은 쉼표는 `parseNumber`가 거른다. 퍼센트·소수 칸과 `check` 메시지는 그대로다. `groupedText`는 같은 `withCommas`를 쓴다.
+- 테스트: vitest 표 테스트 15건(`numberInput.test.ts`), e2e 5건(`e2e/typing.spec.ts`: 타이핑 중 커서, 가운데 끼워 넣기, 쉼표 뒤 백스페이스, 쉼표 앞 Delete, 붙여넣기·전체 선택 덮어쓰기) 통과. 순서는 테스트 먼저(red) 뒤 구현.
+- 게이트: 원본 체크아웃 `npm run check` 통과(vitest 731 통과·건너뜀 1, cargo, pytest 774, 도구 통과). 워크트리에서는 `.venv`가 없어 원본 `.venv`로 pytest를 따로 돌렸다. 데이터·엔진을 건드리지 않아 `check:data`는 생략.
+- 1차 검토: 차단 0, 수정 권장 4 (`mattpocock-skills:code-review`, 기준 `main`, `reviewer` Opus high 두 축). 고친 것: 쉼표 앞 Delete가 잘못된 숫자를 지움, 쉼표 규칙 중복(`groupedText`), 낡은 주석, 글자가 안 바뀔 때 남는 커서 값(블러에서 비우고 포커스 확인), IME 조합 중 서식 건너뜀. 남긴 것(경미): 선행 0이 `00,01`로 묶임(값은 맞음), 글자가 안 바뀌는 입력(쉼표를 직접 침)에서 커서가 끝으로 감.
+- 마찰과 결정: 없음.
+
 ## 2026-11-06: 첫 기능 grill-with-docs와 to-spec (지휘 세션, Claude Opus 5.5)
 
 - 한 일: 소유자 요청 세 가지(입력 중 쉼표, 차트 확대 복귀, 시장 탭)를 `/mattpocock-skills:grill-with-docs`로 다뤘다. 질문 17개를 두 라운드로 물었고, 소유자는 모두 추천안을 골랐다. 사실 조사는 Explore 서브에이전트(Sonnet)가 했다. 첫 `GLOSSARY.md`(시장 화면 용어)와 [ADR 0001](adr/0001-separate-market-series.md)(시장 시계열 분리, 두 단계 검사)을 썼다. `/mattpocock-skills:to-spec`으로 테스트 경계를 확인받고 명세 [#1](https://github.com/1skypark1/portfolio-backtest-web/issues/1)을 `ready-for-agent`로 올렸다.
