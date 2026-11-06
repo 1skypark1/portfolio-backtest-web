@@ -19,6 +19,12 @@ const cases: { name: string; prev: string; next: string; caret: number; text: st
   { name: 'text that is not a number is left alone', prev: '12', next: '12a', caret: 3, text: '12a', caretAt: 3 },
 ]
 
+describe('groupWhileTyping with forward delete', () => {
+  it('delete before a comma removes the digit after it', () => {
+    expect(groupWhileTyping('1,234', '1234', 1, 'forward')).toEqual({ text: '134', caret: 1 })
+  })
+})
+
 describe('groupWhileTyping', () => {
   it.each(cases)('$name', ({ prev, next, caret, text, caretAt }) => {
     expect(groupWhileTyping(prev, next, caret)).toEqual({ text, caret: caretAt })

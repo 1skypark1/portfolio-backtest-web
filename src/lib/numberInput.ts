@@ -7,7 +7,7 @@ export interface TypedText {
 
 const NUMBER_SHAPE = /^\d*(\.\d*)?$/
 
-function withCommas(plain: string): string {
+export function withCommas(plain: string): string {
   const [whole, ...rest] = plain.split('.')
   const grouped = whole!.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
   return rest.length > 0 ? `${grouped}.${rest.join('.')}` : grouped
@@ -16,14 +16,17 @@ function withCommas(plain: string): string {
 /**
  * `prev` is the text before the edit, `next` the text the browser produced, `caret` where the caret sits in `next`.
  * Returns the text with commas and the caret placed after the same number of digits as before. Backspace or delete
- * on a comma removes the neighbouring digit instead of the comma, which would otherwise be put straight back.
+ * on a comma removes the neighbouring digit instead of the comma, which would otherwise be put straight back;
+ * `deleting` says which key it was (the text alone cannot tell them apart).
  * Text that is not a plain number is returned as typed, so the field can report it.
  */
-export function groupWhileTyping(prev: string, next: string, caret: number): TypedText {
+export function groupWhileTyping(prev: string, next: string, caret: number, deleting: 'backward' | 'forward' = 'backward'): TypedText {
   let plain = next.replace(/,/g, '')
   let before = next.slice(0, caret).replace(/,/g, '').length
   const removedComma = prev.length === next.length + 1 && prev[caret] === ',' && prev.slice(0, caret) + prev.slice(caret + 1) === next
-  if (removedComma && before > 0) {
+  if (removedComma && deleting === 'forward') {
+    plain = plain.slice(0, before) + plain.slice(before + 1)
+  } else if (removedComma && before > 0) {
     plain = plain.slice(0, before - 1) + plain.slice(before)
     before -= 1
   }

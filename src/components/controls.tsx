@@ -1,7 +1,7 @@
 // Small form controls shared across panels. Native inputs underneath, so keyboard and screen readers work for free.
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { groupWhileTyping } from '../lib/numberInput'
+import { groupWhileTyping, withCommas } from '../lib/numberInput'
 
 function parseNumber(text: string): number | null {
   const cleaned = text.replace(/,/g, '').trim()
@@ -11,9 +11,7 @@ function parseNumber(text: string): number | null {
 }
 
 export function groupedText(value: number): string {
-  const [whole, fraction] = String(value).split('.')
-  const grouped = whole!.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-  return fraction ? `${grouped}.${fraction}` : grouped
+  return withCommas(String(value))
 }
 
 interface NumberFieldProps {
@@ -48,8 +46,8 @@ export function NumberField({ value, onCommit, onClear, placeholder, label, hide
   const [focused, setFocused] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
-  // Focus redraws the text without commas, which drops a selection made in the focus event, and the mouse button coming
-  // up moves the caret. Either would leave the next keystroke inside the old amount, so select after both.
+  // The mouse button coming up moves the caret after focus has selected the text. That would leave the next keystroke
+  // inside the old amount, so select again after it.
   const selectAll = useRef(false)
   // Where the caret goes after the grouped text is drawn; setting the value moves it to the end otherwise.
   const caret = useRef<number | null>(null)
@@ -61,7 +59,7 @@ export function NumberField({ value, onCommit, onClear, placeholder, label, hide
 
   useLayoutEffect(() => {
     if (focused && selectAll.current) input.current?.select()
-    else if (caret.current !== null) input.current?.setSelectionRange(caret.current, caret.current)
+    else if (caret.current !== null && document.activeElement === input.current) input.current?.setSelectionRange(caret.current, caret.current)
     caret.current = null
   }, [focused, text])
 
@@ -115,14 +113,17 @@ export function NumberField({ value, onCommit, onClear, placeholder, label, hide
           }}
           onBlur={() => {
             selectAll.current = false
+            caret.current = null
             setFocused(false)
             setProblem(null)
           }}
           onChange={(e) => {
             selectAll.current = false
             const typed = e.currentTarget.value
-            if (!grouped) return change(typed)
-            const result = groupWhileTyping(text, typed, e.currentTarget.selectionStart ?? typed.length)
+            // Regrouping mid-composition would break an IME in the middle of a syllable.
+            if (!grouped || (e.nativeEvent as InputEvent).isComposing) return change(typed)
+            const forward = (e.nativeEvent as InputEvent).inputType === 'deleteContentForward'
+            const result = groupWhileTyping(text, typed, e.currentTarget.selectionStart ?? typed.length, forward ? 'forward' : 'backward')
             caret.current = result.caret
             change(result.text)
           }}

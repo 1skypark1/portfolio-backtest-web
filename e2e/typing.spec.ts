@@ -72,3 +72,14 @@ test('a pasted amount with commas is accepted and overwrite-after-select-all wor
   await page.keyboard.type('5')
   await expect(field).toHaveValue('5')
 })
+
+test('delete right before a comma deletes the digit after it', async ({ page }) => {
+  const field = await amountField(page)
+  await field.click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type('1234')
+  await placeCaret(field, 1) // right before the comma
+  await page.keyboard.press('Delete')
+  await expect(field).toHaveValue('134')
+  expect(await caretDigits(field)).toBe(1)
+})
