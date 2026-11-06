@@ -280,7 +280,7 @@ S12 검토의 SEC1(차단), SEC2, SEC3, R-S2, R-S3, R-O1, R-O4, R-O7, G1을 소�
 
 - 한 일: `crates/pbl-account`에 정수 금액·JCS 해시·관측·P2~P10·계획/주문 상태·R3~R7·L8·정지/재개·이벤트·관리 프로토콜을 구현했다. 처음 구현을 `data-auditor`(Fable high)와 `reviewer`(Opus high)가 검토했고, 차단 지적(위치 오류가 대사 한 번으로 풀림, 납입이 요청액보다 많이 씀, partial의 P10(f) 정지)과 계약이 열어 둔 선택 6개가 나왔다. 지휘 세션이 선택을 정해 계약에 옮긴 뒤(§8.5 해석 확정) 코드를 맞췄고, 두 번째 검토의 지적(ack 목록 소유자 전용, 비대칭 상하한에서 정상 입력이 정지되는 P7 단계 3, 중복 항목, 로그 누출 주의)을 처리했다.
 - 검증: 단위·proptest 99개와 S6 벡터 56건 대조(차이 0), 건너뜀 0. clippy·fmt 통과.
-- 보충(S12 후속, 좁은 검토 `reviewer` Opus high): 1차 검토: 차단 0, 수정 권장 1(목표 밖 다리가 있으면 나머지 다리의 (e)(f)·partial 검사가 가려짐, 고침), 선택 4. 음수 `usdBuyingPower`는 `SNAPSHOT_INCONSISTENT`에서 `UNCLASSIFIED_RESPONSE`로 바뀌었다. 게이트웨이는 전자를 끝나지 않은 점검으로, 후자를 끝난 점검의 오류로 센다. 목표 밖 다리는 P10(i), 미리보기 금액은 C·P7 한도·T0·`funded`에 쓴다. 새 벡터 63건 중 62건 차이 0, 1건(`check_h_leg_outside_the_target`의 글자 `h`↔`i`)은 S6 쪽 수정 대기.
+- 보충(S12 후속, 좁은 검토 `reviewer` Opus high): 1차 검토: 차단 0, 수정 권장 1(목표 밖 다리가 있으면 나머지 다리의 (e)(f)·partial 검사가 가려짐, 고침), 선택 4. 음수 `usdBuyingPower`는 `SNAPSHOT_INCONSISTENT`에서 `UNCLASSIFIED_RESPONSE`로 바뀌었다. 게이트웨이는 전자를 끝나지 않은 점검으로, 후자를 끝난 점검의 오류로 센다. 목표 밖 다리는 P10(i), 미리보기 금액은 C·P7 한도·T0·`funded`에 쓴다. 새 벡터 63건 중 62건 차이 0, 1건(`check_h_leg_outside_the_target`의 글자 `h`↔`i`)은 S6 쪽 수정 대기. 병합 `f9a6d14`, CI 실행 42170579144 통과(2026-11-06).
 - 마찰: Bash 거부 규칙이 파일 본문의 소유자 전용 명령 문구에도 걸려 해당 파일 셋을 Write로 썼다. 포맷터가 줄을 바꿔 문자열 치환이 조용히 실패해(ack 목록 수정) 두 번째 검토에서야 드러났다. 치환 뒤 시험으로 확인한다.
 
 ## 2026-11-06: S8 시작 준비로 `webauthn-rs` 추가 (지휘 세션, Claude Opus 5.5)
