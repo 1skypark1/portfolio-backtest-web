@@ -1,0 +1,8 @@
+{
+  "bind": "127.0.0.1:8787",
+  "origin": "https://REPLACE_MACHINE.REPLACE_TAILNET.ts.net",
+  "rpId": "REPLACE_MACHINE.REPLACE_TAILNET.ts.net",
+  "ownerLogin": "REPLACE_TAILSCALE_LOGIN",
+  "appDir": "/usr/local/lib/pbl/dist",
+  "vapidSubject": "mailto:REPLACE_OWNER_EMAIL"
+}
