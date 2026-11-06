@@ -471,7 +471,6 @@ pub fn log(gw: &Gateway, kind: Option<&str>, before: Option<u64>) -> Value {
     let core = gw.core.lock().unwrap();
     let head = core.view.head_seq;
     let mut items = Vec::new();
-    let mut seen_fills: std::collections::BTreeSet<(String, Millis)> = Default::default();
     let mut cursor = before.unwrap_or(head + 1).min(head + 1);
     let mut next = Value::Null;
     // walk backwards through the chain in windows until a page is full or the start is reached
@@ -484,9 +483,13 @@ pub fn log(gw: &Gateway, kind: Option<&str>, before: Option<u64>) -> Value {
             if kind.is_some_and(|k| ev.kind() != k) {
                 continue;
             }
-            // a fill written again with its close difference is the same fill: newest first, so the first one seen is shown
+            // a fill written again with its close difference is the same fill: only its latest row is shown, on whatever page it is
             if let Event::FillObserved(f) = &ev
-                && !seen_fills.insert((f.order_id.clone(), f.observed_at))
+                && core
+                    .view
+                    .fills
+                    .iter()
+                    .any(|r| r.order_id == f.order_id && r.at == f.observed_at && r.seq != seq)
             {
                 continue;
             }

@@ -421,6 +421,14 @@ impl Gateway {
 
     /// R8: the closes a fill can be compared with. Only days that have closed are asked for: after today's close, or an earlier day.
     /// A broker that cannot answer leaves the field empty for now; the next check after the close asks again.
+    /// The day a fill that this check records belongs to: the broker's fill time, else the order's day if the fill is seen on it.
+    fn live_fill_day(b: &BrokerOrder, info: &FillInfo, now: Millis) -> Option<TradingDate> {
+        info.filled_day.or_else(|| {
+            let d = nytime::ny_date(b.ordered_at);
+            (d == nytime::ny_date(now)).then_some(d)
+        })
+    }
+
     fn collect_closes(
         &self,
         broker: &Broker,
@@ -436,8 +444,8 @@ impl Gateway {
             let core = self.core.lock().unwrap();
             let v = &core.view;
             for f in v.fills_awaiting_close(now) {
-                if let Some(o) = v.orders.get(&f.order_id)
-                    && closed(v.fill_day(f))
+                if let (Some(o), Some(day)) = (v.orders.get(&f.order_id), v.fill_day(f))
+                    && closed(day)
                 {
                     symbols.insert(o.symbol.clone());
                 }
@@ -445,7 +453,11 @@ impl Gateway {
             // fills that this very check will record
             for b in &lists.orders {
                 let known = v.order_fills.get(&b.order_id).copied().unwrap_or(0);
-                if b.filled_qty > known && closed(nytime::ny_date(b.ordered_at)) {
+                let day = lists
+                    .fills
+                    .get(&b.order_id)
+                    .and_then(|i| Self::live_fill_day(b, i, now));
+                if b.filled_qty > known && day.is_some_and(closed) {
                     symbols.insert(b.symbol.clone());
                 }
             }
@@ -454,7 +466,10 @@ impl Gateway {
             return BTreeMap::new();
         }
         let symbols: Vec<String> = symbols.into_iter().collect();
-        broker.closes(&symbols, &*self.clock).unwrap_or_default()
+        // only days that have closed: the candle of today before the close is not a close
+        let mut closes = broker.closes(&symbols, &*self.clock).unwrap_or_default();
+        closes.retain(|(_, day), _| closed(*day));
+        closes
     }
 
     /// Writes the close difference for fills recorded earlier, once their day's close is known. The same fill is written again
@@ -474,7 +489,7 @@ impl Gateway {
                 .into_iter()
                 .filter_map(|f| {
                     let symbol = v.orders.get(&f.order_id)?.symbol.clone();
-                    let close = *closes.get(&(symbol, v.fill_day(f)))?;
+                    let close = *closes.get(&(symbol, v.fill_day(f)?))?;
                     let mut e = f.event.clone();
                     e.diff_vs_close_bp = Some(dec_bp(e.avg_price_usd, close)?);
                     Some(e)
@@ -819,9 +834,8 @@ impl Gateway {
         let Some(avg) = info.avg_price else {
             return;
         };
-        let close = closes
-            .get(&(b.symbol.clone(), nytime::ny_date(b.ordered_at)))
-            .copied();
+        let close = Self::live_fill_day(b, info, now)
+            .and_then(|day| closes.get(&(b.symbol.clone(), day)).copied());
         let _ = core.commit(
             now,
             &Event::FillObserved(FillObserved {

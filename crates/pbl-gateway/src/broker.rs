@@ -164,6 +164,8 @@ pub struct FillInfo {
     pub avg_price: Option<Decimal>,
     pub fee: Option<Decimal>,
     pub settlement: Option<TradingDate>,
+    /// The New York day of the broker's `filledAt`, when it gives one.
+    pub filled_day: Option<TradingDate>,
 }
 
 fn fill_info(o: &pbl_toss::Order) -> FillInfo {
@@ -178,6 +180,10 @@ fn fill_info(o: &pbl_toss::Order) -> FillInfo {
         settlement: e
             .and_then(|e| e.settlement_date.as_deref())
             .and_then(|s| TradingDate::parse(s.get(..10)?)),
+        filled_day: e
+            .and_then(|e| e.filled_at.as_deref())
+            .and_then(parse_rfc3339)
+            .map(nytime::ny_date),
     }
 }
 

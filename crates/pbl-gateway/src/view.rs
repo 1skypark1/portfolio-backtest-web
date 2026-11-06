@@ -63,6 +63,8 @@ pub struct FillRec {
     /// The latest `FILL_OBSERVED` for this `(orderId, observedAt)`. A later row with the same key is the same fill again with a
     /// field filled in (the close difference), so it replaces this one: a fill is counted once.
     pub event: FillObserved,
+    /// The ledger number of the latest row for this fill (the log shows only that one).
+    pub seq: u64,
     pub order_id: String,
     pub at: Millis,
     pub diff_vs_ref_bp: Option<i64>,
@@ -185,14 +187,25 @@ impl LedgerView {
         self.snapshot_by_hash(&rec.plan.snapshot_hash)
     }
 
-    /// The trading day a fill belongs to: the day its order was placed when known, else the day it was seen.
-    pub fn fill_day(&self, rec: &FillRec) -> TradingDate {
-        let at = self
+    /// The trading day of a fill, or `None` when it is not certain. A fill is compared with the close of its own day, and a
+    /// wrong day gives a wrong number that is never corrected, so: the day of its order (placed that day, from the order's
+    /// time or from the plan it was matched to) counts only if the fill was seen on that same day. A fill first seen on a
+    /// later day has no certain day here (the live path knows the broker's fill time and uses it).
+    pub fn fill_day(&self, rec: &FillRec) -> Option<TradingDate> {
+        let seen = crate::nytime::ny_date(rec.at);
+        let order_day = self
             .orders
             .get(&rec.order_id)
             .and_then(|o| o.ordered_at)
-            .unwrap_or(rec.at);
-        crate::nytime::ny_date(at)
+            .map(crate::nytime::ny_date)
+            .or_else(|| {
+                self.matched_order_of
+                    .iter()
+                    .find(|(_, oid)| **oid == rec.order_id)
+                    .and_then(|((plan_id, _), _)| self.plans.get(plan_id))
+                    .map(|p| p.trading_date)
+            })?;
+        (order_day == seen).then_some(seen)
     }
 
     /// Fills still without a close difference that are recent enough to be worth a candle read.
@@ -398,6 +411,7 @@ impl LedgerView {
             Event::FillObserved(f) => {
                 let rec = FillRec {
                     event: f.clone(),
+                    seq,
                     order_id: f.order_id.clone(),
                     at: f.observed_at,
                     diff_vs_ref_bp: f.diff_vs_ref_bp,

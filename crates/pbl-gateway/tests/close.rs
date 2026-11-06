@@ -154,3 +154,137 @@ async fn a_fill_first_seen_after_the_close_is_written_once_with_the_close() {
     // the ledger keeps (avg - close) / close for both reference prices; a sell below the close is -100 bp raw
     assert_eq!(all[0].diff_vs_close_bp, Some(-100));
 }
+
+/// SPY's daily candles for the given `(days from the Wednesday, close)` rows, Wednesday being the day of `T0`.
+fn candles_on(h: &Harness, rows: &[(i64, &str)]) {
+    let wed = t::ny_days(T0);
+    let row = |off: i64, close: &str| {
+        let d = Dec::parse(close);
+        let mut day = wed;
+        let mut n = off;
+        while n != 0 {
+            day = if n > 0 {
+                t::next_weekday(day)
+            } else {
+                t::prev_weekday(day)
+            };
+            n += if n > 0 { -1 } else { 1 };
+        }
+        CandleSpec {
+            date: t::fmt_date(day),
+            open: d,
+            high: d,
+            low: d,
+            close: d,
+            volume: Dec::int(1_000_000),
+        }
+    };
+    h.ctl
+        .set_candles("SPY", rows.iter().map(|(o, c)| row(*o, c)).collect());
+}
+
+fn latest_by_price(h: &Harness, avg: &str) -> FillObserved {
+    fills(h)
+        .into_iter()
+        .filter(|f| f.avg_price_usd.to_string() == avg)
+        .next_back()
+        .unwrap_or_else(|| panic!("no fill at {avg}"))
+}
+
+/// The candle of a day that has not closed is not a close, even when the broker already shows it (the intraday price).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_unfinished_candle_of_today_is_never_taken_for_a_close() {
+    let mut s = Scenario::baseline_fixed(T0);
+    s.token_ttl_sec = 100_000_000;
+    let h = start(s).await;
+    h.gw.propose_target(target_3()).unwrap();
+    h.past_first_reconcile_grace();
+    h.check(CheckKind::Probe).await;
+    h.advance(1_000);
+    let id = h.ctl.inject_manual_order("SPY", "BUY", 1, "505.00");
+    h.ctl.fill_order(&id, 1, "505.00");
+    h.ctl.close_order(&id);
+    h.advance(60_000);
+    h.check(CheckKind::Probe).await; // Wednesday: the fill, no close yet; no post-close check happens
+
+    // Thursday, in the session: Wednesday's close exists, Thursday's candle is the intraday price
+    let now = h.clock_ms();
+    h.advance(parse_rfc3339("2026-11-05T16:00:00.000Z").unwrap().0 - now);
+    h.refresh_days();
+    candles_on(&h, &[(-1, "500"), (0, "510"), (1, "503")]);
+    let id = h.ctl.inject_manual_order("SPY", "BUY", 1, "504.00");
+    h.ctl.fill_order(&id, 1, "504.00");
+    h.ctl.close_order(&id);
+    h.advance(60_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    assert_eq!(
+        latest_by_price(&h, "505").diff_vs_close_bp,
+        Some(-98),
+        "Wednesday's fill gets Wednesday's close"
+    );
+    assert_eq!(
+        latest_by_price(&h, "504").diff_vs_close_bp,
+        None,
+        "Thursday's fill must not be compared with Thursday's intraday candle"
+    );
+}
+
+/// A close-of-day order that filled on Wednesday and is first seen on Thursday is compared with Wednesday's close.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fill_first_seen_on_a_later_day_is_compared_with_the_close_of_its_own_day() {
+    let mut s = Scenario::baseline_fixed(T0);
+    s.token_ttl_sec = 100_000_000;
+    let h = start(s).await;
+    h.gw.propose_target(target_3()).unwrap();
+    h.past_first_reconcile_grace();
+    h.check(CheckKind::Probe).await;
+    // Wednesday 21:30Z, after the close: the order fills; no check sees it that day
+    let now = h.clock_ms();
+    h.advance(parse_rfc3339("2026-11-04T21:30:00.000Z").unwrap().0 - now);
+    let id = h.ctl.inject_manual_order("SPY", "SELL", 1, "500.00");
+    h.ctl.fill_order(&id, 1, "495.00");
+    h.ctl.close_order(&id);
+    // Thursday in the session: first seen now; Wednesday closed at 500, Thursday's candle is the intraday 520
+    let now = h.clock_ms();
+    h.advance(parse_rfc3339("2026-11-05T14:00:00.000Z").unwrap().0 - now);
+    h.refresh_days();
+    candles_on(&h, &[(-1, "500"), (0, "500"), (1, "520")]);
+    let r = h.check(CheckKind::Regular).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    let f = latest_by_price(&h, "495");
+    // (495 - 500) / 500 = -100 bp; against Thursday's 520 it would be -480
+    assert_eq!(f.diff_vs_close_bp, Some(-100));
+}
+
+/// The fill written again with its close is the same fill: however far apart the two rows are, the log shows it once.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_log_shows_a_fill_once_across_pages() {
+    let h = world_with_a_fill().await;
+    for _ in 0..18 {
+        h.advance(30_000);
+        h.check(CheckKind::Probe).await;
+    }
+    after_the_close(&h, Some("510")).await;
+    h.check(CheckKind::PostClose).await;
+    assert_eq!(fills(&h).len(), 2, "two rows in the ledger");
+    let mut rows = 0;
+    let mut pages = 0;
+    let mut before = None;
+    loop {
+        let page = pbl_gateway::api::log(&h.gw, None, before);
+        pages += 1;
+        rows += page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["kind"] == "FILL_OBSERVED")
+            .count();
+        match page["next"].as_u64() {
+            Some(n) => before = Some(n),
+            None => break,
+        }
+    }
+    assert!(pages >= 2, "the two rows are on different pages");
+    assert_eq!(rows, 1);
+}
