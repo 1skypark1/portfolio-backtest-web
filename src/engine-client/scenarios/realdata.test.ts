@@ -175,7 +175,7 @@ describe.skipIf(!hasRealData)('real data', () => {
     }
   })
 
-  it('runs 5 portfolios of 10 assets over 6,750 days well under 100ms', () => {
+  it('runs 5 portfolios of 10 assets over the full history well under 100ms', () => {
     const data = loadRealDataset()
     const ids = ['SPY', 'VOO', 'QQQ', 'QQQM', 'QLD', 'SCHD', 'VDIGX', 'GLD', 'GLDM', 'SGOV']
     const portfolios: Portfolio[] = [0, 1, 2, 3, 4].map((seed) => {
@@ -214,12 +214,13 @@ describe.skipIf(!hasRealData)('real data', () => {
       const c = compareBacktests(data, portfolios, opts)
       samples.push(performance.now() - started)
       expect(c.results).toHaveLength(5)
-      expect(c.results[0]!.dates).toHaveLength(6750)
+      // The day count is the dataset's own: it grows with every update, so a literal here breaks the gate on the next one.
+      expect(c.results[0]!.dates).toHaveLength(data.dates.length)
       expect(c.results[0]!.assetIds).toHaveLength(10)
     }
     samples.sort((a, b) => a - b)
     const median = samples[3]!
-    console.info(`compareBacktests 5x10x6750: median ${median.toFixed(1)}ms, slowest ${samples[6]!.toFixed(1)}ms`)
+    console.info(`compareBacktests 5x10x${data.dates.length}: median ${median.toFixed(1)}ms, slowest ${samples[6]!.toFixed(1)}ms`)
     expect(median).toBeLessThan(100)
   })
 })
