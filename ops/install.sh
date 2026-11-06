@@ -1,0 +1,153 @@
+#!/bin/bash
+# Installs pbl-gateway and pbl for the service user. Run by the owner from an admin account; see docs/m6/runbook.md.
+#
+#   ops/install.sh --service-user NAME [--bin-dir DIR] [--dist DIR] [--yes]
+#
+# Shows the plan first and asks for "yes". Safe to run again: every step converges to the same state. It does not touch
+# secrets, create accounts, run launchctl or tailscale, create the ledger, or write settings.json.
+#
+# Test only: --test-root DIR puts every destination under DIR and skips the user lookup, sudo and chown.
+set -euo pipefail
+
+LABEL="local.pbl.gateway"
+LIB="/usr/local/lib/pbl"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+svc_user=""
+bin_dir="$REPO_DIR/target/release"
+dist_dir="$REPO_DIR/dist"
+assume_yes=0
+test_root=""
+
+die() { echo "install: $*" >&2; exit 1; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --service-user) [ $# -ge 2 ] || die "--service-user needs a value"; svc_user="$2"; shift 2 ;;
+    --bin-dir) [ $# -ge 2 ] || die "--bin-dir needs a value"; bin_dir="$2"; shift 2 ;;
+    --dist) [ $# -ge 2 ] || die "--dist needs a value"; dist_dir="$2"; shift 2 ;;
+    --test-root) [ $# -ge 2 ] || die "--test-root needs a value"; test_root="$2"; shift 2 ;;
+    --yes) assume_yes=1; shift ;;
+    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    *) die "unknown argument: $1" ;;
+  esac
+done
+
+[ -n "$svc_user" ] || die "--service-user NAME is required"
+case "$svc_user" in
+  *[!a-z0-9_-]*|"") die "service user name must be lowercase letters, digits, - or _" ;;
+esac
+
+# ---- locations ------------------------------------------------------------
+if [ -n "$test_root" ]; then
+  mkdir -p "$test_root"
+  test_root="$(cd "$test_root" && pwd)"
+  lib="$test_root$LIB"
+  svc_home="$test_root/home/$svc_user"
+  mkdir -p "$svc_home"
+else
+  [ "$(uname -s)" = "Darwin" ] || die "this installs a macOS LaunchAgent; run it on the Mac"
+  [ "$(id -u)" -ne 0 ] || die "run as the owner's admin account, not root (the script calls sudo where it must)"
+  id -u "$svc_user" >/dev/null 2>&1 || die "service user '$svc_user' does not exist; create it first (runbook step 2)"
+  [ "$svc_user" != "$(id -un)" ] || die "the service user must not be the account you are running this from"
+  svc_home="$(dscl . -read "/Users/$svc_user" NFSHomeDirectory 2>/dev/null | awk '{print $2}')"
+  [ -n "$svc_home" ] && [ -d "$svc_home" ] || die "home folder of '$svc_user' is missing; log in as that user once (runbook step 2)"
+  lib="$LIB"
+fi
+store="$svc_home/Library/Application Support/pbl"
+agents="$svc_home/Library/LaunchAgents"
+plist="$agents/$LABEL.plist"
+
+run() { # run as root unless testing
+  if [ -n "$test_root" ]; then "$@"; else sudo "$@"; fi
+}
+own() { # chown to the service user unless testing
+  if [ -z "$test_root" ]; then sudo chown "$@"; fi
+}
+
+# ---- preconditions (no changes yet) ---------------------------------------
+# Section 8.2 "deployment": only a tagged, clean checkout built after its commit is installed.
+if [ -z "$test_root" ]; then
+  git -C "$REPO_DIR" describe --exact-match --tags HEAD >/dev/null 2>&1 || die "HEAD is not an exact release tag; check out the tag first (runbook step 3)"
+  [ -z "$(git -C "$REPO_DIR" status --porcelain)" ] || die "the working tree is not clean; check out the tag in a clean copy"
+  # the checkout time (HEAD file), not the commit time: a rollback to an older tag must be rebuilt too
+  commit_ts="$(stat -f %m "$(git -C "$REPO_DIR" rev-parse --absolute-git-dir)/HEAD")"
+  for f in "$bin_dir/pbl-gateway" "$bin_dir/pbl" "$dist_dir/index.html"; do
+    [ -f "$f" ] || continue
+    [ "$(stat -f %m "$f")" -ge "$commit_ts" ] || die "$f is older than this checkout; rebuild"
+  done
+  for lib_parent in /usr/local "$(dirname "$LIB")"; do
+    if [ -d "$lib_parent" ] && { [ "$(stat -f %Su "$lib_parent")" != "root" ] || [ -n "$(find "$lib_parent" -maxdepth 0 -perm -020 -o -maxdepth 0 -perm -002)" ]; }; then
+      die "$lib_parent is not root-owned or is group/other-writable; the install path must not be writable by a normal account"
+    fi
+  done
+fi
+for f in pbl-gateway pbl; do
+  [ -f "$bin_dir/$f" ] && [ -x "$bin_dir/$f" ] || die "$bin_dir/$f not built (cargo build --release --locked -p pbl-gateway -p pbl)"
+done
+[ -f "$dist_dir/index.html" ] || die "$dist_dir/index.html not found (npm run build)"
+[ -f "$SCRIPT_DIR/pbl-gateway.plist.tmpl" ] || die "plist template missing"
+[ -f "$SCRIPT_DIR/settings.example.json" ] || die "settings example missing"
+case "$store$lib" in *"|"*) die "unsupported character in a path" ;; esac
+
+# ---- plan -----------------------------------------------------------------
+cat <<EOF
+This will, for service user '$svc_user':
+
+  0. check HEAD is an exact tag, the tree is clean and the build is newer than the commit
+  1. copy pbl-gateway and pbl            -> $lib/ (root-owned, 0755)
+  2. sync the built app (dist)           -> $lib/dist/ (replaces that folder's contents; everything under $lib/ becomes root:wheel)
+  3. copy settings.example.json          -> $lib/settings.example.json
+  4. create the storage folder (0700)    -> $store
+  5. install the LaunchAgent plist       -> $plist
+
+It will NOT: create accounts, write settings.json, create the ledger, import keys, run launchctl or tailscale.
+EOF
+if [ -d "$store" ]; then
+  echo "  (storage folder exists: only its mode and owner are set; its contents are not touched)"
+fi
+if [ -f "$plist" ]; then
+  echo "  (plist exists: it is replaced by the rendered template)"
+fi
+
+if [ "$assume_yes" -ne 1 ]; then
+  printf 'Type "yes" to continue: '
+  read -r answer
+  [ "$answer" = "yes" ] || { echo "cancelled; nothing changed"; exit 1; }
+fi
+
+# ---- do it ----------------------------------------------------------------
+run mkdir -p "$lib"
+run install -m 0755 "$bin_dir/pbl-gateway" "$lib/pbl-gateway"
+run install -m 0755 "$bin_dir/pbl" "$lib/pbl"
+run mkdir -p "$lib/dist"
+run rsync -a --no-o --no-g --delete "$dist_dir/" "$lib/dist/"
+run install -m 0644 "$SCRIPT_DIR/settings.example.json" "$lib/settings.example.json"
+run chmod 0755 "$lib"
+if [ -z "$test_root" ]; then
+  # root-owned, not writable by the development account (section 8.2 "deployment")
+  sudo chown -R root:wheel "$lib"
+  sudo chmod -R go-w,a+rX "$lib"
+fi
+
+run mkdir -p "$store"
+own "$svc_user" "$store"
+run chmod 0700 "$store"
+
+run mkdir -p "$agents"
+own "$svc_user" "$agents"
+rendered="$(mktemp)"
+trap 'rm -f "$rendered"' EXIT
+sed -e "s|__LABEL__|$LABEL|g" -e "s|__BIN__|$lib|g" -e "s|__DIR__|$store|g" \
+  "$SCRIPT_DIR/pbl-gateway.plist.tmpl" > "$rendered"
+if grep -q '__[A-Z]*__' "$rendered"; then die "unfilled placeholder in the rendered plist"; fi
+run install -m 0644 "$rendered" "$plist"
+own "$svc_user" "$plist"
+
+cat <<EOF
+
+Done. If the service was already running, restart it to use the new files (runbook, upgrade).
+Next (runbook section 3 "settings.json", then section 4): write settings.json, create the ledger with the gateway
+stopped, start the service, set up Tailscale Serve, import keys, enroll the passkey. Nothing has been started.
+EOF

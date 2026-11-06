@@ -14,7 +14,7 @@
     "perf:e2e": "PBL_PERF=1 playwright test e2e/perf.spec.ts",
     "typecheck": "npm run build:wasm && tsc --noEmit",
     "test:py": ".venv/bin/python -m pytest -q",
-    "test:tools": "node --test tools/*.test.mjs",
+    "test:tools": "node --test tools/*.test.mjs ops/*.test.mjs",
     "test:rust": "cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked --workspace",
     "check": "npm run typecheck && npm test && npm run test:rust && npm run test:py && npm run test:tools",
     "check:data": ".venv/bin/python scripts/validate_data.py && .venv/bin/python scripts/verify_engine.py && cargo run --release --locked -p pbl-engine --bin run_cases && .venv/bin/python scripts/verify_engine.py --compare --engine-output data/verification/engine_output_rust.json --engine-label rust && npm run build:wasm && PBL_RUST_CASES_OUTPUT=data/verification/engine_output_rust.json vitest run src/engine-client/scenarios/wasmCases.test.ts",

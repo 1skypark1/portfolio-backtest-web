@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  LaunchAgent template for pbl-gateway. ops/install.sh fills the three double-underscore markers below; nothing else is substituted
+  and no secret ever goes in this file (keys live in the service user's Keychain).
+
+  Restart policy: KeepAlive/Crashed restarts the service only after a crash-like signal. A start refusal exits with
+  status 2 (misconfiguration, missing ledger, token lock held) and is NOT restarted, so launchd never loops on it.
+  A plain `exit 0` is a clean stop and is not restarted either. ThrottleInterval is the floor between two starts.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>__LABEL__</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__BIN__/pbl-gateway</string>
+    <string>--dir</string>
+    <string>__DIR__</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__DIR__</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>Crashed</key>
+    <true/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>60</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>__DIR__/gateway.log</string>
+  <key>StandardErrorPath</key>
+  <string>__DIR__/gateway.log</string>
+</dict>
+</plist>

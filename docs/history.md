@@ -2,6 +2,29 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-06: S10 후속, 서비스 사용자 deny와 ops 시험 연결 (지휘 세션, Claude Opus 5.5)
+
+- S10 요청대로 `.claude/settings.json` deny에 서비스 사용자(`pblsvc`) 홈 전체의 Read·Edit와 그 경로가 든 Bash를 더했다(D1). 이름을 바꾸면 이 세 줄도 바꾼다.
+- `test:tools`가 `ops/*.test.mjs`도 돌린다(21개 중 20 통과, 1 건너뜀: 자식 프로세스의 netstat이 TCP를 보여 주지 않는 리스너 시험).
+- 라우팅 상태: S10은 1차 검토 차단 2라 결함이다. 바뀐 줄이 가장 많은 단위가 `ops/`(568줄, 엔진·계산·데이터 단위의 "그 밖의 경로")라 그 단위에 셌다(연속 결함 1).
+
+## 2026-11-06: M6 S10 운영, 런북·launchd·설치·카나리 (Claude Sonnet 5.5 medium)
+
+- 한 일: `docs/m6/runbook.md`(설치, 첫 시작, 일상 점검, 정지·재개, 업그레이드, 장애, 토스 키 갱신, 섀도 세기, 제거)와 `ops/`(LaunchAgent 틀, 설치 스크립트, 경계 점검 카나리, 설정 예시, 시험)를 더했다. plist는 `KeepAlive/Crashed`만 써서 시작 거부(종료 2)와 정상 종료를 다시 시작하지 않는다. 설치 스크립트는 정확한 태그·깨끗한 트리·체크아웃보다 새 빌드를 요구하고 `/usr/local/lib/pbl`을 root:wheel로 둔다.
+- 스스로 정한 것: 서비스 사용자 기본 제안 이름 `pblsvc`, 레이블 `local.pbl.gateway`, 설치 위치 `/usr/local/lib/pbl`, 로그 `<저장 폴더>/gateway.log`. 사용자 계정은 스크립트가 만들지 않고 소유자가 만든다. 카나리의 tailnet 밖 거부는 폰 확인(런북 4절 7)으로 두었다(같은 Mac에서 Tailscale를 끄면 Serve도 꺼져 의미가 없다).
+- 검증: `ops/ops.test.mjs` 12개(11 통과, 1 건너뜀: 이 환경의 netstat이 TCP를 보여 주지 않아 리스너 시험을 건너뛰었고 손으로 루프백 PASS와 와일드카드 FAIL을 확인했다). 병합 뒤 원본에서 `npm run check` 통과. `shellcheck`는 없어 못 돌렸다. 스크립트를 실제로 돌리지 않았다.
+- 검토: 1차 검토: 차단 2, 수정 권장 5(reviewer Opus high). 모두 고쳤다(앱 파일 소유자, 태그 검사, 폴더 없음이 PASS, outside 검사 제거, 런북 순서) 단, 게이트 편입(7번 일부)은 지휘 세션 소유라 하지 않았다. 재검토: 차단 0, 수정 권장 3을 반영했다.
+- 남은 것: `pbl ledger init`이 게이트웨이를 멈추면 쓸 수 없다(코드), 게이트웨이가 SIGINT만 처리, `npm run test:tools`에 `ops/*.test.mjs` 추가, 서비스 사용자 홈 deny.
+
+## 2026-11-06: M6 S8 후속, SIGTERM 정상 종료와 키 교체 (Claude Sonnet 5.5 high)
+
+- 한 일: (1) `Running::wait`가 SIGTERM과 SIGINT를 같은 정상 종료로 처리한다. 새 연결과 박동을 멈추고, 진행 중인 점검에 최대 10초를 주고, 장부에 못 쓴 정지가 있으면 한 번 더 쓰고, `admin.sock`을 지운다. 장부는 쓸 때마다 디스크에 내려가고(L3) 잠금은 프로세스 종료와 함께 풀린다. (2) 토스 클라이언트가 떠 있을 때 `key import`가 오면 새 키를 Keychain에 저장하고 `Refused{code: None, reason: "stored-restart-required"}`로 답한다. 돌고 있는 클라이언트의 키를 바꾸지 않는 이유는 토큰 잠금을 내줘야 하고, 아직 시험하지 않은 키로 토큰을 새로 받게 되며, 그때 옛 클라이언트는 이미 없기 때문이다. 처음 import(클라이언트 없음)는 그 자리에서 클라이언트를 켠다. 첫 구성이 실패해도 토큰 잠금은 이 프로세스가 계속 쥐고 있다(검토 지적). 시험용으로 `Options.broker_factory`를 더했다(서비스는 `None`, `main.rs`와 설정에서는 정할 수 없다).
+- 소유자 순서(키 갱신): `pblx key import`(응답이 `refused: - stored-restart-required`면 키는 저장된 것이다) → `sudo launchctl kickstart -k gui/$(id -u <SVC>)/local.pbl.gateway` → `pblx status`, `pblx toss shape-check` → 토스에서 옛 키 폐기. 키가 이미 `AUTH_INVALID`로 정지시켰다면 재시작 뒤 `pblx resume --codes AUTH_INVALID --confirm-single-issuer`. 종료와 재시작: `sudo launchctl bootout gui/$(id -u <SVC>)/local.pbl.gateway`(SIGTERM) 뒤 `bootstrap`, 또는 `kickstart -k`.
+- 검증: 시험 3개 더(SIGTERM 정상 종료: 소켓 제거와 장부·토큰 잠금 해제를 실제 신호로 확인, 키 import 흐름: 첫 import·두 번째 import·빈 키·실패한 구성 뒤 잠금 유지·재시작에서 저장된 키 사용, 가짜 브로커만 사용). 원본 체크아웃 `npm run check` 통과(vitest 663, 건너뜀 1: wasm↔native 비교, cargo 536, pytest 767), `cargo deny --locked check` 통과.
+- 검토: 1차 검토: 차단 0, 수정 권장 1(reviewer Opus high, 이 커밋만 좁게; 실패한 첫 구성이 토큰 잠금을 내주던 것, 고침).
+- 마찰: Unix 소켓 경로는 104바이트 미만이어야 해서 macOS 임시 폴더에 긴 이름을 쓰면 `CONFIG_INVALID`로 시작이 거절됐다. 시험 폴더 이름을 짧게 했다. 서비스 사용자 홈의 `~/Library/Application Support/pbl/admin.sock`은 충분히 짧다.
+- 런북 쪽 알림(S10 소유): 8절 2단계의 "client-already-running" 응답은 이제 `stored-restart-required`이고 코드 주석이 아니라 시험으로 확인된 동작이다.
+
 ## 2026-11-06: M6 S8 후속, 푸시 공개키 경로 (Claude Sonnet 5.5 high)
 
 - 한 일: 계약 §8.12의 `GET /api/v1/push/key`를 `pbl-gateway`에 더했다. 세션이 필요하고, 본문은 `{"publicKey"}` 하나(VAPID 공개키, 압축하지 않은 P-256 점의 base64url, 패딩 없음)다. 공개키는 시작 때 푸시 발신자와 같은 `VapidKey`에서 한 번 만들어 둔다. Keychain에서 키를 못 얻어 발신자가 없으면 404 `no-push-key`를 돌려준다(만든 키를 주지 않는 안전한 쪽). 예시 `push-key.json`과 README 줄을 더했다.
