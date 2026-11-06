@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { dateToUtc } from './chartBase'
-import { allActual, PERIOD_SHORTCUTS, parseZoomEvent, replacedSummary, resolveShortcut, ZONE_OPACITY, zoneRows, zonesForRuns, type DataZone, type ReplacedSummary, type ZoomRange } from './dataZones'
+import { allActual, isZoomed, PERIOD_SHORTCUTS, parseZoomEvent, replacedSummary, resolveShortcut, ZONE_OPACITY, zoneRows, zonesForRuns, type DataZone, type ReplacedSummary, type ZoomRange } from './dataZones'
 import { Segmented } from '../controls'
 import type { BacktestResult, Dataset } from '../../engine/types'
 import type { Manifest } from '../../data/types'
@@ -59,6 +59,10 @@ export interface ChartZoom {
   shortcuts: { id: ShortcutId; label: string }[]
   active: ShortcutId | null
   apply(id: ShortcutId): void
+  /** Whether the chart shows less than its whole range, as of where the zoom last came to rest. */
+  zoomed: boolean
+  /** Back to the full range: the same path as the 전체 shortcut. */
+  reset(): void
 }
 
 /**
@@ -115,7 +119,9 @@ export function useChartZoom(dates: readonly string[]): ChartZoom {
   )
 
   const read = useCallback(() => range.current, [])
-  return { read, version, settled, onEvents, shortcuts, active, apply }
+  const zoomed = useMemo(() => isZoomed(dates, settled), [dates, settled])
+  const reset = useCallback(() => apply('all'), [apply])
+  return { read, version, settled, onEvents, shortcuts, active, apply, zoomed, reset }
 }
 
 export function PeriodShortcuts({ zoom }: { zoom: ChartZoom }) {

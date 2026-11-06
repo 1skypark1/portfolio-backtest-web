@@ -29,6 +29,8 @@ export interface ChartFrameProps {
   footer?: ReactNode
   table?: ChartTable
   onEvents?: EChartEvents
+  /** Set for a zoomable chart: shows 「원래대로」 while `zoomed`, and a double click on the canvas calls it too. */
+  zoomReset?: { zoomed: boolean; reset(): void }
   /** Full-width in the dashboard grid. */
   wide?: boolean
   /** For the pinned display: the explanation, table, export and footer fold into one disclosure under the canvas. */
@@ -38,7 +40,7 @@ export interface ChartFrameProps {
   testId?: string
 }
 
-export function ChartFrame({ title, explanation, option, emptyMessage, height = 320, controls, footer, table, onEvents, wide, compact, exportName, testId }: ChartFrameProps) {
+export function ChartFrame({ title, explanation, option, emptyMessage, height = 320, controls, footer, table, onEvents, zoomReset, wide, compact, exportName, testId }: ChartFrameProps) {
   const instance = useRef<EChartInstance | null>(null)
   const [showTable, setShowTable] = useState(false)
   const onReady = useCallback((next: EChartInstance | null) => {
@@ -99,7 +101,12 @@ export function ChartFrame({ title, explanation, option, emptyMessage, height = 
           </table>
         </div>
       ) : option ? (
-        <div className="chart-frame__canvas" style={compact ? undefined : { height }}>
+        <div className="chart-frame__canvas" style={compact ? undefined : { height }} onDoubleClick={zoomReset?.reset}>
+          {zoomReset?.zoomed ? (
+            <button type="button" className="btn btn--quiet chart-frame__reset" data-testid="zoom-reset" onClick={zoomReset.reset}>
+              원래대로
+            </button>
+          ) : null}
           <Suspense fallback={<div className="chart-frame__loading">그래프 도구를 불러오는 중입니다.</div>}>
             <EChart option={option} onEvents={onEvents} onReady={onReady} ariaLabel={`${title} 그래프`} />
           </Suspense>
