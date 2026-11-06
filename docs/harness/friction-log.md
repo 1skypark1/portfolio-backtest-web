@@ -37,6 +37,7 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 - Seen: 2026-11-04. 로드맵을 세운 세션이 M0 승인을 받자 같은 세션에서 준비에 들어갔고, 소유자가 "새 프레쉬한 세션에서" 하라며 멈췄다. 파일은 바꾸기 전이었다.
 - 결정: 프로젝트 메모리 `plan-then-fresh-session`에 남겼고, M0에서 [프로세스](process.md) "세션 경계와 기록 시점"에 규칙을 적었다.
 - Status: 변경함.
+- 정정(2026-11-06, 소유자 결정): mattpocock-skills 도입으로 규칙을 좁혔다. 여러 세션이 필요한 작업은 to-spec·to-tickets 뒤 티켓마다 새 세션에서 구현하고, 한 세션에 들어가는 작업은 원본대로 같은 창에서 `/implement`로 이어 간다. 메모리도 같이 고쳤다.
 
 ## F5. 리뷰 지적과 UI 코드가 세션 안에만 있었다 (2026-11-04)
 
@@ -135,3 +136,21 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 - 결정: 하네스 변경. `ci.yml`에 `paths` 필터(문서 전용 push 생략, 테스트가 읽는 `docs/CONTRACT.md`와 `.claude/hooks/`는 다시 포함)와 `workflow_dispatch`, `Swatinem/rust-cache`(v2.9.3, SHA 고정, `cache-bin: false`)를 더했다. [프로세스](process.md) "구현 세션의 병합"을 기록 갱신까지 한 번에 push하고, CI가 돈 push만 확인하도록 고쳤다(실행 번호는 문서 전용 push 한 번으로 history에 올린다). 프로젝트 메모리 `ci-minutes`.
 - 한계: 문서 전용 push는 그때 gitleaks를 거치지 않는다. 다음 CI 실행이 전체 이력을 스캔한다. 테스트가 새 문서 파일을 읽게 되면 필터에 다시 포함시켜야 한다.
 - Status: 변경함. 적용 후 1주일 사용량을 history에 적는다. 사용량이 다시 크게 늘면 다시 연다.
+
+## F20. 새 워크트리 세션에서 mattpocock-skills 플러그인이 꺼져 있다 (2026-11-06)
+
+- Seen: 2026-11-06. 플러그인은 원본 체크아웃과 일부 워크트리의 `settings.local.json`(gitignore)에서만 켜져 있었다. 원본 흐름의 "티켓마다 새 컨텍스트에서 `/implement`"가 새 워크트리에서 막힌다.
+- 결정: 하네스 변경. `claude plugin install mattpocock-skills@claude-plugins-official --scope project`로 `.claude/settings.json`에 `enabledPlugins`를 커밋했다(소유자 승인). 이 명령은 `~/.claude/plugins/installed_plugins.json`에 project 범위 기록을 더하는데, 그 기록의 `projectPath`가 설치한 워크트리 경로에 묶인다.
+- Status: 확인 중. 새 워크트리 세션에서 스킬이 보이는지(V6) 확인한 뒤 정한다.
+
+## F21. 원본 스킬이 부르는 `code-review`가 내장 `/code-review`로 해석된다 (2026-11-06)
+
+- Seen: 2026-11-06. `implement`·`implement-spec`·`tdd`가 이름으로 `code-review`를 부르는데, 이 하네스에는 같은 이름의 내장 스킬이 있다. 원본 `.out-of-scope/harness-name-collisions.md`는 네임스페이스로 부르라고 한다.
+- 결정: 지침 변경. AGENTS.md에 "스킬이 이름으로 부르는 스킬은 `mattpocock-skills:` 버전"을 넣고, [프로세스](process.md) "게이트와 검토"에서 내장 `/code-review`를 개발 흐름에서 뺐다.
+- Status: 확인 중. 첫 실제 `/implement` 세션에서 어느 쪽이 불렸는지 확인한다.
+
+## F22. 승인 요청 전에 보존 영역의 약화를 점검하지 않았다 (2026-11-06)
+
+- Seen: 2026-11-06. mattpocock-skills 도입 계획을 승인 요청한 뒤, 소유자가 갭 재점검을 요청해서야 G1(reviewer 정의를 지우면 검토자가 Write·Edit 가능한 general-purpose로 돈다), G2(`/clear` 뒤 구현이 지휘 세션 모델로 돈다), G13(프로젝트 범위 설치가 사용자 디렉터리에 쓴다) 등 19개가 드러났다.
+- 결정: 지침 변경. 프로젝트 메모리 `check-preserved-areas`(feedback): 하네스·흐름 변경을 승인 요청하기 전에 보존 영역(모델·effort 라우팅, 자기개선 하네스, 안전·권한, 정확성 검증)마다 무엇이 약해지는지 실패 시나리오로 점검하고 표로 낸다.
+- Status: 변경함.

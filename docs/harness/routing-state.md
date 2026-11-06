@@ -3,7 +3,7 @@
 구현자 effort의 현재 값이다. 규칙은 [프로세스의 effort 적응 규칙](process.md#effort-적응-규칙)에 있다. 현재 상태만 두고 덮어쓴다. 바뀐 이력은 [history](../history.md)에 남긴다.
 
 - 브리프를 쓸 때: 단위의 현재 effort를 적는다. "까다로우면 high"에 해당하면 한 단계 위로 적는다.
-- 병합 보고를 받을 때(지휘 세션): 1차 독립 검토 결과로 연속 횟수를 갱신하고, 조건에 닿으면 effort를 바꾼다. 8단계 회고에서 빠진 갱신이 없는지 확인한다.
+- 병합 보고를 받을 때(지휘 세션): 1차 독립 검토 결과로 연속 횟수를 갱신하고, 조건에 닿으면 effort를 바꾼다. 회고(`/retro`)에서 빠진 갱신이 없는지 확인한다.
 
 | 단위 | 모델 | 현재 effort | 직전 effort | 연속 무결함 | 연속 결함 | 마지막 변경 |
 |---|---|---|---|---|---|---|
@@ -12,7 +12,7 @@
 | React UI | Sonnet 5.5 | medium | — | 0 | 0 | 2026-11-06 초기화. M6 S11 후속 중간으로 연속 0 |
 | 문서·계약·하네스 | Sonnet 5.5 | medium | — | 0 | 1 (M6 S0c) | 2026-11-06 초기화 |
 
-판정: 무결함 = 차단 0 그리고 수정 권장 2건 이하. 결함 = 차단 1건 이상. 그 밖은 중간이다. 단위는 겹치지 않는다. Rust 크레이트는 `pbl-engine`, `pbl-core`, `pbl-wasm`을 뺀 `crates/pbl*`, React UI는 `src/`·`e2e/`, 문서·계약·하네스는 `docs/`·`.claude/`·`AGENTS.md`다. 엔진·계산·데이터는 그 밖의 모든 경로다(엔진 크레이트 셋, `scripts/`, `tools/`, `vectors/`, `public/`, `.github/`, 루트 설정).
+판정: 1차 독립 검토는 `mattpocock-skills:code-review` 두 축과 data-auditor다. 냄새는 세지 않는다(2026-11-06 소유자 결정, 연속 횟수는 그대로 잇는다). 무결함 = 차단 0 그리고 수정 권장 2건 이하. 결함 = 차단 1건 이상. 그 밖은 중간이다. 단위는 겹치지 않는다. Rust 크레이트는 `pbl-engine`, `pbl-core`, `pbl-wasm`을 뺀 `crates/pbl*`, React UI는 `src/`·`e2e/`, 문서·계약·하네스는 `docs/`·`.claude/`·`AGENTS.md`·`CLAUDE.md`·`GLOSSARY.md`·`.out-of-scope/`다. 엔진·계산·데이터는 그 밖의 모든 경로다(엔진 크레이트 셋, `scripts/`, `tools/`, `vectors/`, `public/`, `.github/`, 루트 설정).
 
 ## 초기값의 근거 (2026-11-06 역추적)
 

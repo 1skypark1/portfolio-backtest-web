@@ -1,34 +1,78 @@
 # 개발 프로세스
 
-에이전트가 공동 개발자로서 일하는 방식이다. 루프, 단계별 담당, 모델과 effort, 작업 위치를 정한다. [AGENTS.md](../../AGENTS.md)가 이 파일보다 우선한다. 여기 적힌 어떤 내용도 AGENTS.md의 승인 항목을 대신하지 않는다.
+에이전트가 공동 개발자로서 일하는 방식이다. 원본 스킬 위의 프로젝트 층, 역할, 모델과 effort, 작업 위치를 정한다. [AGENTS.md](../../AGENTS.md)가 이 파일보다 우선한다. 여기 적힌 어떤 내용도 AGENTS.md의 승인 항목을 대신하지 않는다.
 
-## 개발 루프
+## 개발 흐름
 
-마일스톤마다 8단계를 밟는다. 한 문장으로 설명되는 변경은 1, 5, 6단계(계획, 독립 검토, 재검토)를 생략한다.
+`mattpocock-skills` 1.3.1(마켓플레이스 sha `49dd158`)의 원본 스킬 절차를 기본으로 쓴다. 이 절은 그 위에 얹는 프로젝트 층만 적는다. 원본과 이 절이 부딪히면 이 절, 이 절과 AGENTS.md가 부딪히면 AGENTS.md를 따른다. 플러그인을 업데이트하면 setup을 verify 요청으로 다시 돌려 `docs/agents/*.md`와 seed의 드리프트를 보고, 이 절의 대응을 다시 확인한다. `docs/agents/*.md`는 seed 영어 원문을 그대로 두는 예외다(seed 비교로 검증하기 때문이다).
 
-| # | 단계 | 완료 기준 | 담당 |
-|---|---|---|---|
-| 1 | 계획 | 한 쪽 브리프: 범위, 완료 조건, 위험, 모델 배정(라우팅 표와 [`routing-state.md`](routing-state.md)의 현재 effort), 병렬 가능한 일 | planner |
-| 2 | 탐색 | 관련 코드, 기록, 테스트, 영향 범위를 찾고 결론만 지휘 세션으로 가져온다 | scout |
-| 3 | 구현 | 먼저 재현(실패하는 테스트나 시나리오)하고 검증 가능한 단위로 고친다 | 구현자 |
-| 4 | 자체 검증 | `npm run check`, 데이터·엔진 변경이면 `npm run check:data`, 모든 diff에 `/code-review`(low–medium). 데이터·계산 경로의 실질 변경에는 `data-auditor` 검토를 더한다 | 구현자 |
-| 5 | 독립 검토 | 구현 대화 없는 읽기 전용 검토자에게 정확한 diff 범위, 완료 조건, 검증 근거를 준다 | reviewer, data-auditor |
-| 6 | 수정과 재검토 | 지적은 모두 고치거나 사유를 남기고 거절하며, 같은 검토자가 좁혀서 재확인한다 | 구현자, 같은 검토자 |
-| 7 | 소유자 검토 | 결과, 근거, 한계, 결정할 질문을 한 번에 보고한다 | 지휘 세션 |
-| 8 | 회고 | 진행 속도, 마찰, 모델 사용을 `docs/history.md`에 적고 반복된 마찰을 닫는다. [`routing-state.md`](routing-state.md)가 이 마일스톤의 병합마다 갱신됐는지 확인한다 | planner 초안, 지휘 세션이 기록 |
+| 기존 단계 | 원본 스킬 | 남는 프로젝트 층 |
+|---|---|---|
+| 계획 | `/grill-with-docs` → (필요하면 `/handoff`↔`/prototype`) → `/to-spec` → `/to-tickets` | 지휘 세션 Opus high(열린 설계 xhigh). grill부터 tickets까지 한 창에서 진행 |
+| 탐색 | 각 스킬 안의 탐색 | scout은 위치 찾기·로그 요약 유틸리티 |
+| 구현 | 티켓마다 `/implement`, 또는 `/implement-spec`. 둘 다 안에서 `/tdd` | 세션 model·effort는 [`routing-state.md`](routing-state.md) |
+| 자체 검증 | implement의 "full test suite" | `npm run check`, 데이터·엔진 변경이면 원본 체크아웃에서 `check:data` |
+| 독립 검토 | `mattpocock-skills:code-review` 두 축(Standards, Spec) | 두 축은 [`reviewer`](../../.claude/agents/reviewer.md)로 돈다. 데이터·계산 경로는 그 뒤 data-auditor |
+| 수정과 재검토 | code-review 지적을 고친다 | data-auditor 차단만 같은 검토자가 다시 확인 |
+| 소유자 보고 | — | 병합 보고(결과·근거·한계·마찰과 결정) |
+| 회고 | `/retro` | friction-log·history 기록, routing-state 갱신 누락 확인 |
+
+진입로: `/triage`(다른 사람이 만든 이슈), `/diagnosing-bugs`(어려운 버그), `/wayfinder`(한 세션에 안 들어가는 큰 일), `/improve-codebase-architecture`(유지보수). 원본의 user-invoked 스킬(to-spec, to-tickets, implement, implement-spec, triage, retro, grill-with-docs, wayfinder, handoff)은 소유자가 직접 친다.
+
+### 세션과 라우팅
+
+- **여러 세션이 필요한 작업**: to-spec·to-tickets 뒤 티켓마다 새 세션을 연다. 원본의 티켓 사이 `/clear` 자리를 이 새 세션이 맡는다. 지휘 세션에서 `/clear` 뒤 구현하면 routing-state가 아니라 지휘 세션 모델로 돈다(F12). 세션은 routing-state 값으로 열고 [이중 확인](#모델과-effort-라우팅)을 한다. 첫 메시지의 첫 줄은 `/mattpocock-skills:implement #N`이고, 같은 메시지의 다음 줄(인자)에 프로젝트 층을 붙인다: 첫 턴 model·effort 확인, 게이트 대응, [병합](#구현-세션의-병합) 절차, history 판정 줄. 티켓 내용은 되풀이하지 않는다(티켓이 context pointer다).
+- **한 세션에 들어가는 작업**: 원본대로 spec·tickets 없이 같은 창에서 `/implement`로 이어 간다. 지휘 세션의 모델로 돌므로 [B 계수](#effort-적응-규칙)에 넣지 않고 판정만 history에 적는다.
+- **서브에이전트 라우팅**: 원본 스킬은 서브에이전트의 모델을 정하지 않으므로 아래 값을 호출에 적는다.
+
+| 스킬의 서브에이전트 | 정의 | model, effort |
+|---|---|---|
+| code-review Standards·Spec | `reviewer` | Opus high(정의 고정) |
+| implement-spec 구현 | general-purpose | 티켓 단위의 routing-state 값 |
+| implement-spec 병합·탐색, research | general-purpose | Sonnet medium |
+| 데이터·계산 경로 감사(code-review 뒤) | `data-auditor` | Fable high(정의 고정) |
+
+### 게이트와 검토
+
+- 내장 `/code-review`는 개발 흐름에서 쓰지 않는다. 원본 스킬이 부르는 `code-review`는 `mattpocock-skills:code-review`다. 마일스톤 완료 조건에 든 내장 `/security-review`는 그대로 돌린다.
+- 데이터·엔진 티켓의 red·green은 원본 체크아웃이나 건너뛰지 않는 픽스처로 관찰하고, 건너뛴 테스트 수를 보고한다(워크트리는 실데이터 테스트를 건너뛴다, F17).
+- [`CONTRACT.md`](../CONTRACT.md)는 규범 문서다. 계산을 바꾸는 명세는 해당 절의 변경을 함께 정한다.
+- **판정 대응**: 차단 = Spec (a) 누락·부분 구현, (c) 잘못 구현, AGENTS.md·CONTRACT.md 규칙 위반. 수정 권장 = 그 밖의 문서화된 규칙 위반(hard violation), Spec (b) 범위 밖 구현. 냄새(judgement call)는 세지 않는다. data-auditor 결과는 그 형식(차단·수정 권장) 그대로 더한다.
+- **판정 횟수**: `main` 병합 한 번을 1회 판정으로 센다. implement-spec은 통합 브랜치 끝의 code-review 한 번이 1회이고, 단위는 바뀐 줄이 가장 많은 단위다.
+
+### 트래커와 커밋
+
+- 이슈·명세·댓글 본문은 Write로 scratchpad 파일에 쓰고 `gh ... --body-file`로 넘긴다. heredoc 안의 `pbl ack` 같은 문자열을 deny 패턴이 막는다(F16).
+- 소유자 전용 단계(AGENTS.md "소유자만 실행")는 별도 티켓으로 떼고 `ready-for-human`을 단다.
+- 커밋은 중간에 `Refs #티켓`, 그 티켓의 마지막 커밋에 `Closes #티켓`(명세의 마지막 티켓이면 `Closes #명세`도)을 적는다. 이슈는 그 커밋이 `main`에 push될 때 닫힌다. 그 전에 `gh issue close`로 닫지 않는다. code-review의 고정점은 `main`이다.
+- PR을 열지 않고 [병합](#구현-세션의-병합) 절차를 쓴다. `main` 대상 PR은 CI를 한 번 더 돌린다(F19).
+- `docs/progress.md`는 진행 중인 명세 이슈를 가리키기만 한다.
+- 오래 남을 결과는 이슈, ADR, 커밋에 둔다. `/handoff`(`$TMPDIR`)와 implement-spec의 탐색 노트는 저장소 밖에 남는다.
+
+### 도메인 문서
+
+- `GLOSSARY.md`와 ADR은 한국어로 쓰고 형식은 원본 FORMAT 파일을 따른다. 처음부터 만들지 않고 `/domain-modeling`이 필요할 때 만든다.
+- grill-with-docs가 쓴 `GLOSSARY.md`·ADR은 구현 세션을 열기 전에 커밋하고 문서 전용 push 한 번으로 올린다. 구현 워크트리는 `main`에서 잘린다.
+- ADR(`docs/adr/`)은 되돌리기 어려운 구조 결정, [`decisions.md`](../decisions.md)는 소유자 결정과 위임이다. 기존 기록은 옮기지 않는다.
+
+### 그 밖의 스킬
+
+- `/prototype`: 브랜치는 `claude/prototype-<name>`. 실데이터 파일은 커밋하지 않는다.
+- `/wizard`: 증권사 키, 패스키, 장부, 소유자 전용 명령에는 기존 소유자 런북을 쓴다. wizard는 그 밖의 사람 전용 절차에만 쓴다.
+- `/diagnosing-bugs`의 bisect와 `/implement-spec`의 reset은 전용 워크트리에서만 한다.
+- `/retro`: 채택한 항목은 friction-log(새 F 또는 Seen)와 history에 적고, 거절한 항목은 사유를 남긴다. 새 CI 잡이나 전역 설정을 바꾸는 제안은 AGENTS.md 승인 항목과 CI 분 기준(F19)으로 거른다.
 
 ## 역할
 
 | 역할 | 하는 일 | 위치, 모델 |
 |---|---|---|
-| 지휘 | 소유자와 대화, 기록, 통합, 작은 수정 | 메인 세션. 소유자가 모델을 고른다 |
-| planner | 브리프, 설계, 회고 | [`planner`](../../.claude/agents/planner.md), Opus high (열린 설계는 호출에서 xhigh) |
+| 지휘 | 소유자와 대화, grill·spec·tickets, 기록, 통합, 같은 창 구현 | 메인 세션. 소유자가 Opus high(열린 설계 xhigh)로 연다 |
+| 구현자 | 티켓 하나의 `/implement`, implement-spec의 구현 서브에이전트 | 새 세션이나 서브에이전트, routing-state 값 |
 | scout | 위치 찾기, 긴 출력 요약, 형식 확인 | [`scout`](../../.claude/agents/scout.md), Haiku low |
-| 구현자 | 한 마일스톤이나 파일 묶음의 코드와 테스트 | 별도 세션, 브리프의 모델 |
-| reviewer | 정확성과 요구사항 읽기 전용 검토 | [`reviewer`](../../.claude/agents/reviewer.md), Opus high |
+| reviewer | code-review 두 축, 그 밖의 새 컨텍스트 검토 | [`reviewer`](../../.claude/agents/reviewer.md), Opus high |
 | data-auditor | 데이터 보존과 계산 정확성 읽기 전용 감사 | [`data-auditor`](../../.claude/agents/data-auditor.md), Fable high |
 
-역할 정의는 새 세션부터 로드된다. 정의가 아직 로드되지 않았으면 general-purpose 서브에이전트에 같은 지시와 model, effort를 지정한다. reviewer와 data-auditor의 "읽기 명령만" 규칙은 지시이지 강제된 제한이 아니다.
+역할 정의는 새 세션부터 로드된다. 정의가 아직 로드되지 않았으면 general-purpose 서브에이전트에 같은 지시와 model, effort를 지정한다. reviewer와 data-auditor는 Write·Edit가 막혀 있지만 Bash의 "읽기 명령만" 규칙은 지시이지 강제된 제한이 아니다.
 
 ## 모델과 effort 라우팅
 
@@ -44,11 +88,11 @@
 - 한도: Fable 한도가 차면 같은 작업을 Opus 같은 effort로 잇고 회고에 적는다. Fable을 headless로 돌리지 않는다. 구독 사용량이 한도에 가까우면 한 단계 낮춘다. 단 Fable의 데이터 감사는 위 대체 규칙으로만 옮긴다.
 - 지휘 세션이 라우팅에 없는 모델이면 한 줄로 알리고 전환을 제안한다. 답이 없으면 계속하되 자기 일은 조율과 기록으로 줄인다.
 - `start_session`은 호출자보다 높은 모델을 무시하고 effort도 호출자 이하만 받는다. 소유자는 지휘 세션을 상위 모델로 연다(2026-11-05 결정). 그래도 지휘 세션이 더 낮으면 모델이 고정된 서브에이전트에 맡기거나 아래 확인과 변경으로 맞춘다.
-- 구현자 브리프의 effort는 [`routing-state.md`](routing-state.md)의 현재 값을 적는다(까다로우면 한 단계 위). 시작한 세션의 모델·effort는 `start_session` 직후 `get_session`으로 확인하고, 라우팅과 다르면 `set_session_model`·`set_session_effort`로 맞춘 뒤 다시 확인한다(이중 확인). 이 도구들은 호출자보다 높은 값도 받는다. 첫 턴은 호출자 수준의 설정으로 돈다. 그래서 브리프 맨 앞에 "첫 턴에 `get_session(\"self\")`로 model·effort를 확인하고, 라우팅과 다르면 아무 작업도 하지 말고 멈춰라"를 넣는다. 지휘 세션은 `get_session`, `set_session_*`로 맞춘 뒤 `SendMessage`로 작업을 이어 가게 한다. 도구 승인창을 없애려면 소유자가 `.claude/settings.json`의 allow에 세 도구를 넣는다(에이전트가 권한 설정을 바꾸는 것은 자동 모드 분류기가 막았다). 앱이 더 비싼 모델 전환에 거는 자체 확인은 이 설정으로 끌 수 없다.
+- 구현자 브리프의 effort는 [`routing-state.md`](routing-state.md)의 현재 값을 적는다(까다로우면 한 단계 위). 시작한 세션의 모델·effort는 `start_session` 직후 `get_session`으로 확인하고, 라우팅과 다르면 `set_session_model`·`set_session_effort`로 맞춘 뒤 다시 확인한다(이중 확인). 이 도구들은 호출자보다 높은 값도 받는다. 첫 턴은 호출자 수준의 설정으로 돈다. 그래서 브리프 맨 앞(`/implement` 세션은 슬래시 명령 줄 바로 다음 줄)에 "첫 턴에 `get_session(\"self\")`로 model·effort를 확인하고, 라우팅과 다르면 아무 작업도 하지 말고 멈춰라"를 넣는다. 지휘 세션은 `get_session`, `set_session_*`로 맞춘 뒤 `SendMessage`로 작업을 이어 가게 한다. 도구 승인창을 없애려면 소유자가 `.claude/settings.json`의 allow에 세 도구를 넣는다(에이전트가 권한 설정을 바꾸는 것은 자동 모드 분류기가 막았다). 앱이 더 비싼 모델 전환에 거는 자체 확인은 이 설정으로 끌 수 없다.
 
 ### effort 적응 규칙
 
-조정 대상은 **구현자의 effort만**이다. 구현 세션과 구현 서브에이전트가 여기에 든다(소유자 결정의 "구현 세션"을 역할 서브에이전트가 아닌 구현자 전체로 읽었다). 역할 서브에이전트(reviewer Opus high, data-auditor Fable high, planner, scout)와 Opus로 라우팅되는 설계·계약 세션은 고정한다(2026-11-06 소유자 결정). 새 도구나 자동화는 두지 않는다. 공식 문서도 자동 적응이 아니라 사용자가 eval로 조정하라고 한다.
+조정 대상은 **구현자의 effort만**이다. 구현 세션과 구현 서브에이전트가 여기에 든다(소유자 결정의 "구현 세션"을 역할 서브에이전트가 아닌 구현자 전체로 읽었다). 역할 서브에이전트(reviewer Opus high, data-auditor Fable high, scout)와 Opus로 라우팅되는 설계·계약 세션은 고정한다(2026-11-06 소유자 결정). 새 도구나 자동화는 두지 않는다. 공식 문서도 자동 적응이 아니라 사용자가 eval로 조정하라고 한다.
 
 사다리: Sonnet medium → Sonnet high → Opus high. 하한은 Sonnet medium, 상한은 Opus high다. 라우팅 표의 "까다로우면 high"(승격·되돌림·잠금·중단 처리)는 단위의 현재 값보다 한 단계 위로 읽는다(상한 안에서).
 
@@ -62,15 +106,15 @@
 
 **B. 범위 단위 적응 (양방향, 병합 때).** [`routing-state.md`](routing-state.md)로 운영한다.
 
-- 갱신 시점: 지휘 세션이 구현자의 병합 보고(구현 세션의 보고, 서브에이전트의 결과)를 받을 때마다 상태표를 갱신한다. 병렬 작업은 `main`에 들어간 순서로 센다. 8단계 회고에서는 빠진 갱신이 없는지 확인한다.
-- 단위(겹치지 않는다): Rust 크레이트(`pbl-engine`, `pbl-core`, `pbl-wasm`을 뺀 `crates/pbl*`), React UI(`src/`, `e2e/`), 문서·계약·하네스(`docs/`, `.claude/`, `AGENTS.md`), 엔진·계산·데이터(그 밖의 모든 경로: `pbl-engine`, `pbl-core`, `pbl-wasm`, `scripts/`, `tools/`, `vectors/`, `public/`, `.github/`, 루트 설정). 여러 단위에 걸친 작업은 바뀐 줄 수(추가+삭제)가 가장 큰 단위 하나에 센다.
-- 판정은 그 작업의 1차 독립 검토(모든 검토자 합산)로 한다. **무결함** = 차단 0 그리고 수정 권장 2건 이하. **결함** = 차단 1건 이상. 그 밖은 **중간**이다. 판정할 수 있도록 history에 "1차 검토: 차단 N, 수정 권장 N"을 적는다. 구현 세션은 직접 적고, 서브에이전트 결과는 지휘 세션이 적는다(공유 파일 충돌, F3·F10).
+- 갱신 시점: 지휘 세션이 구현자의 병합 보고(구현 세션의 보고, 서브에이전트의 결과)를 받을 때마다 상태표를 갱신한다. 병렬 작업은 `main`에 들어간 순서로 센다. 회고(`/retro`)에서는 빠진 갱신이 없는지 확인한다.
+- 단위(겹치지 않는다): Rust 크레이트(`pbl-engine`, `pbl-core`, `pbl-wasm`을 뺀 `crates/pbl*`), React UI(`src/`, `e2e/`), 문서·계약·하네스(`docs/`, `.claude/`, `AGENTS.md`, `CLAUDE.md`, `GLOSSARY.md`, `.out-of-scope/`), 엔진·계산·데이터(그 밖의 모든 경로: `pbl-engine`, `pbl-core`, `pbl-wasm`, `scripts/`, `tools/`, `vectors/`, `public/`, `.github/`, 루트 설정). 여러 단위에 걸친 작업은 바뀐 줄 수(추가+삭제)가 가장 큰 단위 하나에 센다.
+- 판정은 그 작업의 1차 독립 검토(`mattpocock-skills:code-review` 두 축과 data-auditor 합산)로 하고, 지적은 [판정 대응](#게이트와-검토)으로 센다(냄새는 세지 않는다, 2026-11-06 소유자 결정. 연속 횟수는 그대로 잇는다). **무결함** = 차단 0 그리고 수정 권장 2건 이하. **결함** = 차단 1건 이상. 그 밖은 **중간**이다. 판정할 수 있도록 history에 "1차 검토: 차단 N, 수정 권장 N"을 적는다. 구현 세션은 직접 적고, 서브에이전트 결과는 지휘 세션이 적는다(공유 파일 충돌, F3·F10).
 - 무결함은 연속 결함을, 결함은 연속 무결함을 0으로 되돌린다. 중간은 둘 다 0으로 되돌린다.
 - 강등: 같은 단위에서 무결함이 연속 2회면 다음 작업부터 한 단계 내린다(하한 안에서).
 - 승격: 같은 단위에서 결함이 연속 2회면 다음 작업부터 한 단계 올린다(상한 안에서).
 - B로 effort를 바꾸면 직전 값을 적고 그 단위의 두 연속 횟수를 0으로 한다. history에 한 줄 남긴다.
 - 리셋: 같은 모델 계열의 새 버전이 나오면(예: Sonnet 5.5 → Sonnet 6) 그 단위를 라우팅 표 기본(Sonnet medium)과 연속 0으로 되돌린다. 새 모델은 다시 재야 한다. 사다리에서 Sonnet → Opus로 옮기는 것은 리셋이 아니다.
-- 세지 않는 것: `/code-review` 결과, 자체 검증, 독립 검토가 없는 변경, 한 문장 변경. 한 커밋만 좁게 본 후속 검토는 강등 계수(무결함)에 넣지 않는다. 결함이면 그대로 센다(2026-11-06 소유자 결정).
+- 세지 않는 것: code-review의 냄새, 지휘 세션의 같은 창 구현([세션과 라우팅](#세션과-라우팅)), 자체 검증, 독립 검토가 없는 변경, 한 문장 변경. 한 커밋만 좁게 본 후속 검토는 강등 계수(무결함)에 넣지 않는다. 결함이면 그대로 센다(2026-11-06 소유자 결정).
 
 참고(2026-11-06 확인): [Effort](https://platform.claude.com/docs/en/build-with-claude/effort), [Choosing a model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model), [Optimizing for cost and intelligence](https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence), [Claude Code의 모델과 effort](https://claude.com/blog/claude-model-and-effort-level-in-claude-code), [Model configuration](https://code.claude.com/docs/en/model-config), [Changelog](https://code.claude.com/docs/en/changelog). 요지: 작업 중 실패에는 컨텍스트 점검 → effort ↑ → 모델 ↑, 작업 유형 단위로는 결과를 보며 시간이 지나며 내린다. 품질이 부족하면 내렸던 effort를 먼저 복원한다.
 
@@ -90,13 +134,13 @@
 
 ## 세션 경계와 기록 시점
 
-- 긴 계획 세션에서 곧바로 구현하지 않는다. 기록과 브리프를 준비하고, 구현은 새 세션에서 시작한다(F4).
+- 여러 세션이 필요한 작업은 to-spec·to-tickets로 기록을 남긴 뒤 티켓마다 새 세션에서 구현한다. 한 세션에 들어가는 작업은 같은 창에서 이어 간다(원본 Continue, F4).
 - 리뷰 지적은 받는 즉시 저장소에 적고, 코드는 일관된 지점마다 커밋한다. 세션을 멈춰도 저장소만으로 이어받을 수 있어야 한다(F5).
 - 다른 작성자의 커밋은 병합 전에 diff 전체를 읽고, 보고에 없는 변경이 있으면 작성자에게 묻거나 되돌린다(F7).
 
 ## 브랜치
 
-- `main`과 작업용 `claude/*`만 쓴다. 게이트와 검토를 통과하면 에이전트가 `main`에 병합·push한다.
+- `main`과 작업용 `claude/*`만 쓴다. implement-spec의 통합 브랜치는 `claude/<명세-slug>`다. 하네스가 만드는 임시 브랜치(`worktree-agent-*`)는 로컬 전용이고 push·병합하지 않는다. 게이트와 검토를 통과하면 에이전트가 `main`에 병합·push한다.
 - force push와 이력 재작성은 금지한다.
 - 배포를 시작할 때 `develop` 분리를 다시 판단한다.
 

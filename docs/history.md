@@ -2,6 +2,12 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-06: mattpocock-skills 도입 (지휘 세션, Claude Opus 5.5)
+
+- 한 일: 원본 `setup-matt-pocock-skills` 절차대로 `CLAUDE.md`에 Agent skills 블록을 넣고 seed 세 파일을 `docs/agents/`에 원문 그대로 복사했다. GitHub 라벨 `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`을 만들었다. `claude plugin install mattpocock-skills@claude-plugins-official --scope project`로 `.claude/settings.json`에 `enabledPlugins`를 더했다(다른 키는 순서만 바뀌고 같다). 사용자 디렉터리 `~/.claude/plugins/installed_plugins.json`에 project 범위 기록 하나가 더해졌고, 그 `projectPath`는 이 워크트리다.
+- 하네스: AGENTS.md에 개발 흐름은 원본 스킬, 스킬 이름은 `mattpocock-skills:` 버전, GitHub Issues도 저장소 기록이라고 적었다. [프로세스](harness/process.md)의 "개발 루프"와 "역할"을 "개발 흐름"(원본 대응 표, 세션과 라우팅, 게이트와 검토, 트래커와 커밋, 도메인 문서, 그 밖의 스킬)으로 바꿨다. `planner` 정의를 지우고 `reviewer`를 최소 읽기 전용 정의로 다시 썼다. 결정은 [decisions](decisions.md#mattpocock-skills-도입-2026-11-06), 마찰은 F20~F22, F4 정정.
+- 라우팅 상태: 판정 기준이 바뀌었다. 1차 독립 검토는 `mattpocock-skills:code-review` 두 축과 data-auditor이고, 냄새는 세지 않는다. 연속 횟수는 그대로 잇는다(소유자 결정). 문서·계약·하네스 단위에 `CLAUDE.md`, `GLOSSARY.md`, `.out-of-scope/`를 더했다.
+
 ## 2026-11-06: M6 소유자 설치 안내서 (지휘 세션, Claude Opus 5.5)
 
 - [설치 순서](m6/owner-steps.md)를 썼다. 런북에서 하는 일만 순서대로 뽑았고(서비스 사용자 `pblsvc`, 태그 `m6-install-1`), 첫날 실측과 섀도 기간의 할 일을 채팅으로 알리는 방식이다(results 파일을 채우지 않는다).

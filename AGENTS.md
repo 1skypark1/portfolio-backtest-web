@@ -4,8 +4,8 @@
 문서는 한국어로, 코드 주석은 기존처럼 영어로 쓴다.
 
 시작점: [README](README.md), [현재 상태](docs/progress.md), [구현 계약](docs/CONTRACT.md). 작업에 필요한 링크만 따라간다.
-개발 루프, 역할, 라우팅, 브랜치는 [프로세스](docs/harness/process.md)에 있고, 이 파일이 우선한다.
-우선순위: 데이터 신뢰성 → 계산 정확성 → UI 완성도 → 부가 기능. 저장소 기록만으로 새 세션이 이어받을 수 있어야 한다.
+개발 흐름은 `mattpocock-skills` 원본 스킬을 따른다(길잡이 `/mattpocock-skills:ask-matt`). 스킬 본문은 고치지 않는다. 스킬이 이름으로 부르는 스킬(`code-review` 등)은 `mattpocock-skills:` 버전이다. 그 위에 얹는 프로젝트 층(역할, 라우팅, 게이트 대응, 병합, 브랜치)은 [프로세스](docs/harness/process.md)에 있고, 이 파일이 우선한다.
+우선순위: 데이터 신뢰성 → 계산 정확성 → UI 완성도 → 부가 기능. 저장소 기록(이 저장소의 GitHub Issues 포함)만으로 새 세션이 이어받을 수 있어야 한다.
 
 ## 권한
 
