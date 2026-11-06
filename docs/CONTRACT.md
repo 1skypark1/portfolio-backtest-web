@@ -493,9 +493,10 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | 프로세스 | `pbl-gateway` 하나가 별도 macOS 사용자(이하 서비스 사용자)로 돈다. 토큰 보유, 장부 쓰기, 토스 호출은 이 프로세스만 한다. 형태 점검 같은 CLI 도구도 관리 소켓을 거쳐 게이트웨이에 맡긴다. 토큰을 따로 받지 않는다 |
 | 토큰 잠금 | 게이트웨이는 시작할 때 서비스 사용자 폴더의 `token.lock`에 배타 잠금(flock)을 잡고, 끝날 때까지 놓지 않는다. 잠금을 못 잡으면 시작하지 않는다(`TOKEN_LOCK_HELD`). 토큰은 메모리에만 둔다. 만료 전에 미리 다시 받는 것만 허용하고, 401을 받으면 다시 받지 않는다(§8.10 H5) |
 | 저장 위치 | 장부, 앵커, 설정, 패스키 공개키, 세션 해시, 푸시 구독은 서비스 사용자 홈의 `Library/Application Support/pbl/`(권한 0700)에 둔다. 토스 키와 VAPID 개인키는 서비스 사용자의 Keychain에 둔다(가정 S1). 저장소, `data/`, 개발 계정 홈에는 두지 않는다 |
-| 시작 거부 | 다음 중 하나면 시작하지 않는다(`CONFIG_INVALID`). 저장 폴더가 git 작업 트리 안에 있다(상위에 `.git`). 그룹이나 기타 사용자에게 읽기·쓰기 권한이 있다. 바인드 주소가 루프백이 아니다 |
-| 네트워크 | HTTP는 `127.0.0.1`에만 연다. 외부 접근은 Tailscale Serve뿐이고 Funnel은 쓰지 않는다. 나가는 연결은 코드의 허용 목록에 있는 곳만 간다. 토스 API 호스트와 저장된 Web Push 구독의 엔드포인트다 |
-| 관리 | 다음 명령은 서비스 사용자가 소유한 Unix 소켓(권한 0600)으로만 받는다. HTTP 경로는 두지 않는다. 재개, 확인(ack), UNKNOWN 해소, 키 가져오기, 패스키 등록 코드 발급·폐기, 섀도 보고. 장부 초기화는 예외로 게이트웨이를 멈춘 채 CLI가 폴더에서 직접 한다(L7) |
+| 시작 거부 | 다음 중 하나면 시작하지 않는다(`CONFIG_INVALID`). 저장 폴더가 git 작업 트리 안에 있다(상위에 `.git`). 그룹이나 기타 사용자에게 읽기·쓰기 권한이 있다. 바인드 주소가 루프백이 아니다. launchd가 넘긴 소켓이 없거나, 하나가 아니거나, `bind`와 주소·포트가 다르다(로그 `START LAUNCHD_SOCKET_MISSING <사유>`, `START LAUNCHD_SOCKET_MISMATCH`). 소켓 검사는 토큰 잠금보다 먼저 하고, 어느 시작 거부든 launchd가 넘긴 소켓의 대기 연결을 닫고 끝낸다 |
+| 바인드 | HTTP 소켓은 launchd가 만든다. plist의 `Sockets`(`Listeners`: `127.0.0.1`, IPv4, stream, 포트는 설치 때 정함)로 launchd가 작업이 올라가 있는 동안 포트를 쥐고, 게이트웨이는 `launch_activate_socket`으로 그 소켓만 받는다. 게이트웨이는 스스로 포트를 열지 않고, 실행 파일에는 다른 소켓을 고르는 옵션이 없다. 다른 프로세스가 포트를 먼저 쥐면 게이트웨이는 뜨지 않으며, 소유자는 이를 침해로 보고 세션을 모두 폐기한다(런북 7절). 작업이 내려가 있는 동안(정지, 재부팅 뒤 서비스 사용자 로그인 전)에는 포트가 비어 있다 |
+| 네트워크 | HTTP는 `127.0.0.1`에만 연다. 외부 접근은 Tailscale Serve뿐이고 Funnel은 쓰지 않는다. 나가는 연결은 코드의 허용 목록에 있는 곳만 간다. 토스 API 호스트와 저장된 Web Push 구독의 엔드포인트다. Serve의 대상은 `http://127.0.0.1:<port>`이다(`localhost`는 `::1`로 갈 수 있고, `::1`은 launchd가 쥐지 않는다) |
+| 관리 | 다음 명령은 서비스 사용자가 소유한 Unix 소켓(권한 0600)으로만 받는다. HTTP 경로는 두지 않는다. 재개, 확인(ack), UNKNOWN 해소, 키 가져오기, 패스키 등록 코드 발급·대기 조회·승인·거절·폐기, Mac 정지(`pbl halt`), 세션 전부 폐기(`pbl sessions revoke`), 섀도 보고. 장부 초기화는 예외로 게이트웨이를 멈춘 채 CLI가 폴더에서 직접 한다(L7) |
 | 커밋 금지 | 장부, 관측, 계획, 실제 브로커 응답은 커밋하지 않는다(`AGENTS.md` 권한). 저장소에는 합성 픽스처만 둔다. 픽스처의 가짜 비밀은 실제 형식(`tsck_live_` 등)과 다르게 만들어, 비밀 스캔 면제가 필요 없게 한다 |
 | 로그 | 프로세스 로그에는 코드, 이벤트 번호, 해시 앞 8자만 쓴다. 금액, 수량, 종목, 토큰, 계좌 번호는 쓰지 않는다. 비밀을 담는 타입은 `Debug` 출력에서 값을 가린다 |
 | 진단 반출 | 서비스 사용자 밖으로 내보내는 진단은 `pbl status --redacted`와 `pbl shadow report --redacted`의 출력뿐이다. 코드, 개수, 시각, 해시 앞자리만 담는다 |
@@ -786,7 +787,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | `GET /api/v1/target` | 세션 | `current`: null 또는 `{assets[{symbol, weightBp, lowerBp?, upperBp?}], rule, cooldownHours, targetHashPrefix, effectiveAt}`, `pending`: null 또는 `{assets, rule, cooldownHours, targetHashPrefix, proposedAt, effectiveAt}` |
 | `POST /api/v1/target`, `DELETE /api/v1/target/pending` | 세션 + UV / 세션 | `effectiveAt` / 204 |
 | `POST /api/v1/auth/options`, `/auth/verify`, `/auth/logout` | 없음 / 세션 | WebAuthn 표준 필드만 |
-| `POST /api/v1/enroll/options`, `/enroll/verify` | Mac에서 발급한 1회 코드(10분) | WebAuthn 등록 필드만 |
+| `POST /api/v1/enroll/options`, `/enroll/verify` | Mac에서 발급한 1회 코드(10분). `verify`가 성공하면 자격은 대기 상태(5분, 메모리)이고 코드는 없어진다. 소유자가 Mac의 `pbl passkey enroll`에서 지문을 보고 승인해야 활성화되고, 그때 `PASSKEY_ENROLLED`를 커밋한다. 거절, 지문 불일치, 만료, 새 코드 발급, 재시작이면 버린다 | WebAuthn 등록 필드만 |
 | `GET /api/v1/push/key` | 세션 | `publicKey`(VAPID 공개키, 압축하지 않은 P-256 점의 base64url, 패딩 없음) |
 | `POST /api/v1/push/subscribe` | 세션 | 204 |
 | (M7) `POST /api/v1/plans/{planId}/challenge`, `/approve` | 세션 + UV | `challenge`, `expiresAt` / `approvalId` |
@@ -794,6 +795,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 - **W1.** 응답은 표의 키만 갖는다. 브로커 응답을 그대로 넘기지 않고, 필드마다 새로 만든다.
 - **W2.** 어떤 응답에도 다음이 없다. 계좌 번호와 계좌 순번, client id와 secret, 토큰, `orderId`와 `clientOrderId` 전체, 장부 원문, 파일 경로, VAPID 개인키.
 - **W3. 세션.** 패스키 인증(UV=1) 뒤 `__Host-` 쿠키를 준다(Secure, HttpOnly, SameSite=Strict). 서버에는 토큰의 해시만 둔다. 유지 기간은 기본 7일이고, Mac에서 전부 폐기할 수 있다(`SESSIONS_REVOKED`).
+- **W3a. 등록 승인.** 지문은 자격 id(폰이 보낸 base64url 문자열)의 SHA-256 앞 8바이트를 4자리씩 끊은 소문자 16진수(`xxxx-xxxx-xxxx-xxxx`)다. 폰은 자기 등록이 성공한 뒤 자기 자격에서 직접 계산해 보이고, Mac은 대기 중인 자격의 지문을 보인다. 소유자는 둘이 같을 때만 `yes`로 승인한다. 승인 요청은 보여 준 지문을 실어 게이트웨이가 다시 맞춘다. 대기에 들어가면 `attention` 알림을 보낸다(N4를 따른다).
 - **W4.** 상태를 바꾸는 요청은 `Origin`이 설정한 Serve 주소와 같고 `X-PBL-Request: 1` 헤더가 있어야 받는다. `Host`가 설정값이 아니면 모든 요청을 거부한다.
 - **W5.** Serve 식별 헤더의 로그인 이름이 설정한 소유자와 다르면 거부한다. 이 헤더는 로컬에서 위조할 수 있으므로 인증 근거로 쓰지 않는다(가정 S5).
 - **W6.** 앱 정적 파일과 실험실 데이터는 같은 origin에서 제공한다. 실험실은 로그인이 없어도 된다. CSP는 `default-src 'self'`, `connect-src 'self'`이고 외부 스크립트는 없다.
@@ -859,14 +861,14 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | 중복 주문 | O1~O6, U1~U5, L3, L8 | 가짜 서버 F18~F20, F22, F23, F26. 다리마다 브로커 주문이 1건 이하이고 POST가 1회다 | M7(L3과 L8은 M6) |
 | 수량 오류 | P5~P10, A1·A3·A5, §8.3의 정수와 10진수 | P10 proptest, 손계산 골든, Python 독립 검증 차이 0, 분할일 픽스처(F10) | M6, M7 |
 | 매도만 체결 | P6, P9, O7, `BUY_REJECTED`, O5, 허용 목록 | F14, F15, F21. 매도 POST 0회, 재시도 0회 | M7 |
-| 폰 분실·탈취 | W3, A2~A4, A6, H2·H4(재개는 Mac에서만), `pbl passkey revoke`, Tailscale 기기 제거(소유자) | 폐기된 자격 증명, 쓴 도전값, 세션만으로 한 승인이 모두 거부된다 | M6(세션), M7 |
-| 원격 노출 | §8.2 네트워크, W4~W6 | 루프백이 아닌 바인드면 시작 거부, 잘못된 Host·Origin 거부. 소유자가 tailnet 밖 접속 실패와 `serve status`를 확인 | M6 |
+| 폰 분실·탈취 | W3, A2~A4, A6, H2·H4(재개는 Mac에서만), `pbl passkey revoke`, `pbl sessions revoke`, Tailscale 기기 제거(소유자) | 폐기된 자격 증명, 쓴 도전값, 세션만으로 한 승인이 모두 거부된다 | M6(세션), M7 |
+| 원격 노출 | §8.2 네트워크, §8.2 바인드(launchd 소켓), W4~W6 | 루프백이 아닌 바인드면 시작 거부, 잘못된 Host·Origin 거부. launchd 소켓이 없거나 다른 주소·포트·개수면 시작 거부, 거부 뒤 대기 연결 없음, 카나리가 포트의 리스너 소유자(launchd 또는 서비스 사용자)와 Serve 대상(`127.0.0.1`)을 확인(고정 `netstat`·`lsof`·`ps` 출력 시험). 소유자가 tailnet 밖 접속 실패와 `serve status`를 확인 | M6 |
 | 알림 내용 유출 | N1~N6 | 직렬화 바이트 비교 | M6 |
 | 키 노출 | §8.2 저장 위치·관리·로그, W2, (M7) 태그 빌드와 무장 | 비밀 표식 0회. 개발 계정에서 카나리 Keychain 항목과 관리 소켓에 접근하면 실패한다 | M6, M7 |
 | 토큰 충돌 | §8.2 토큰 잠금과 게이트웨이 단독 호출, H5 | F2, F3. 토큰 발급 1회 | M6 |
 | 장부 훼손 | L1~L8, R1 | 바이트 변조, 행 삭제, 끝 자르기, 옛 사본 복원, 쓰는 중 kill | M6 |
 | 오래된 데이터 | P2, P3, R7 | F5~F7. 휴장, 조기 마감, 지연 시세 픽스처 | M6 |
-| (추가) 같은 Mac의 에이전트 | §8.2(별도 사용자, 0700, 관리 소켓), W3 | 개발 계정에서 세션 없이 API를 부르면 401, 소켓 접근은 실패 | M6 |
+| (추가) 같은 Mac의 에이전트 | §8.2(별도 사용자, 0700, 관리 소켓, 바인드), W3, W3a | 개발 계정에서 세션 없이 API를 부르면 401, 소켓 접근은 실패. 포트를 먼저 쥐어도 게이트웨이가 그 포트로 뜨지 않는다. 코드만으로 등록한 자격은 Mac 승인 전에 로그인할 수 없고, 다른 지문은 승인되지 않는다 | M6 |
 | (추가) 배포 경로 | §8.2 배포, W6의 CSP | 설치 스크립트가 태그와 깨끗한 작업 트리만 받는다 | M6 |
 | (추가) 장부 소실 | L8, L9 | 장부 없이는 시작을 거부한다. F26: 새 장부의 첫 대사에서 구별할 수 없는 주문이 있으면 정지한다 | M6 |
 
