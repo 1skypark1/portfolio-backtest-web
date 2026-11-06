@@ -186,8 +186,7 @@ fn candles_on(h: &Harness, rows: &[(i64, &str)]) {
 fn latest_by_price(h: &Harness, avg: &str) -> FillObserved {
     fills(h)
         .into_iter()
-        .filter(|f| f.avg_price_usd.to_string() == avg)
-        .next_back()
+        .rfind(|f| f.avg_price_usd.to_string() == avg)
         .unwrap_or_else(|| panic!("no fill at {avg}"))
 }
 
