@@ -2,6 +2,19 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-06: S11 후속 뒤 라우팅 상태, CI 확인 단계 (지휘 세션, Claude Opus 5.5)
+
+- 라우팅 상태: S8 목표 조회 무결함(Rust 크레이트 연속 무결함 2, 이미 하한 medium), S11 후속 중간(React UI 연속 0).
+- S11이 남긴 계약 질문 둘을 정했다. 목표 POST의 기준 해시는 미루고(S12·M7에서 다시 봄), `/log` 체결 행의 `symbol`은 S8이 채운다([결정](decisions.md)).
+- main CI가 S9 후속의 Linux 전용 시험 실패로 빨갛다(F15). S9가 고친다. 병합 절차에 push 뒤 CI 확인을 넣었다.
+
+## 2026-11-06: M6 S9 수정, 소켓 자리의 일반 파일 판정 (Claude Sonnet 5.5 medium)
+
+- **발견:** main CI(Linux)에서 `a_regular_file_where_the_socket_belongs_blocks_creation`이 실패했다. 소켓 자리의 일반 파일에 `connect()`하면 Linux는 `ECONNREFUSED`를 돌려줘 코드가 죽은 소켓으로 보고 생성을 허용했다. macOS는 다른 errno라 로컬에서는 통과했다.
+- **고친 것:** 연결 전에 `symlink_metadata`로 파일 종류를 보고, 소켓이 아니면(일반 파일, 폴더, 심볼릭 링크) 막는다. `ECONNREFUSED`를 죽은 소켓으로 보는 것은 실제 소켓 파일일 때만이다. 시험은 그대로이고 이제 두 플랫폼에서 같은 뜻이다.
+- **1차 검토:** 차단 0, 수정 권장 1. 권장(`symlink_metadata`가 NotFound 아닌 오류로 실패해도 허용하던 것)은 NotFound만 허용하고 나머지는 막도록 고쳤고, 시험이 막힌 분기("not a socket")를 고정한다.
+- **교훈:** errno에 기대는 판정은 플랫폼 시험(CI)에서야 드러난다. 파일 종류를 먼저 본다.
+
 ## 2026-11-06: M6 S11 후속, 목표 창을 지금 목표로 채움·체결 행 부호·테마 스크립트 (Claude Sonnet 5.5 high)
 
 - 한 일: 지휘 세션이 계약에 정한 빈칸([결정](decisions.md) "M6 S11", §8.12 `GET /api/v1/target`, T5)에 화면을 맞췄다.
