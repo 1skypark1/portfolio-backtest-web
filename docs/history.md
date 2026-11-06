@@ -7,6 +7,7 @@
 - 한 일: 소유자 요청 세 가지(입력 중 쉼표, 차트 확대 복귀, 시장 탭)를 `/mattpocock-skills:grill-with-docs`로 다뤘다. 질문 17개를 두 라운드로 물었고, 소유자는 모두 추천안을 골랐다. 사실 조사는 Explore 서브에이전트(Sonnet)가 했다. 첫 `GLOSSARY.md`(시장 화면 용어)와 [ADR 0001](adr/0001-separate-market-series.md)(시장 시계열 분리, 두 단계 검사)을 썼다. `/mattpocock-skills:to-spec`으로 테스트 경계를 확인받고 명세 [#1](https://github.com/1skypark1/portfolio-backtest-web/issues/1)을 `ready-for-agent`로 올렸다.
 - 게이트: 문서만 바뀌어 `check`·`check:data`는 해당하지 않고, push는 CI를 돌리지 않는다. 원본 체크아웃은 태그 `m6-install-1`에 있어 건드리지 않고 워크트리에서 `main`으로 ff push했다.
 - 마찰과 결정: 없음. 정하지 않은 값(최신성 기본 3거래일, 하루 변동 상한, 평일 7시 실행)은 명세의 "구현 기본값"에 적었다.
+- to-tickets: 티켓 10개(#2–#11)를 #1의 하위 이슈로 올리고 GitHub 의존성으로 선행 관계를 걸었다. 소유자는 시장 검사(#6)를 요약 지표(#7)와 새 시장 자산(#8)보다 먼저 하도록 순서를 바꿨다. #11은 `ready-for-human`이다.
 
 ## 2026-11-06: mattpocock-skills 도입 (지휘 세션, Claude Opus 5.5)
 
