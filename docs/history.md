@@ -24,6 +24,15 @@
 - 검토: 1차 검토: 차단 2, 수정 권장 5(reviewer Opus high). 모두 고쳤다(앱 파일 소유자, 태그 검사, 폴더 없음이 PASS, outside 검사 제거, 런북 순서) 단, 게이트 편입(7번 일부)은 지휘 세션 소유라 하지 않았다. 재검토: 차단 0, 수정 권장 3을 반영했다.
 - 남은 것: `pbl ledger init`이 게이트웨이를 멈추면 쓸 수 없다(코드), 게이트웨이가 SIGINT만 처리, `npm run test:tools`에 `ops/*.test.mjs` 추가, 서비스 사용자 홈 deny.
 
+## 2026-11-06: M6 S8 후속, SIGTERM 정상 종료와 키 교체 (Claude Sonnet 5.5 high)
+
+- 한 일: (1) `Running::wait`가 SIGTERM과 SIGINT를 같은 정상 종료로 처리한다. 새 연결과 박동을 멈추고, 진행 중인 점검에 최대 10초를 주고, 장부에 못 쓴 정지가 있으면 한 번 더 쓰고, `admin.sock`을 지운다. 장부는 쓸 때마다 디스크에 내려가고(L3) 잠금은 프로세스 종료와 함께 풀린다. (2) 토스 클라이언트가 떠 있을 때 `key import`가 오면 새 키를 Keychain에 저장하고 `Refused{code: None, reason: "stored-restart-required"}`로 답한다. 돌고 있는 클라이언트의 키를 바꾸지 않는 이유는 토큰 잠금을 내줘야 하고, 아직 시험하지 않은 키로 토큰을 새로 받게 되며, 그때 옛 클라이언트는 이미 없기 때문이다. 처음 import(클라이언트 없음)는 그 자리에서 클라이언트를 켠다. 첫 구성이 실패해도 토큰 잠금은 이 프로세스가 계속 쥐고 있다(검토 지적). 시험용으로 `Options.broker_factory`를 더했다(서비스는 `None`, `main.rs`와 설정에서는 정할 수 없다).
+- 소유자 순서(키 갱신): `pblx key import`(응답이 `refused: - stored-restart-required`면 키는 저장된 것이다) → `sudo launchctl kickstart -k gui/$(id -u <SVC>)/local.pbl.gateway` → `pblx status`, `pblx toss shape-check` → 토스에서 옛 키 폐기. 키가 이미 `AUTH_INVALID`로 정지시켰다면 재시작 뒤 `pblx resume --codes AUTH_INVALID --confirm-single-issuer`. 종료와 재시작: `sudo launchctl bootout gui/$(id -u <SVC>)/local.pbl.gateway`(SIGTERM) 뒤 `bootstrap`, 또는 `kickstart -k`.
+- 검증: 시험 3개 더(SIGTERM 정상 종료: 소켓 제거와 장부·토큰 잠금 해제를 실제 신호로 확인, 키 import 흐름: 첫 import·두 번째 import·빈 키·실패한 구성 뒤 잠금 유지·재시작에서 저장된 키 사용, 가짜 브로커만 사용). 원본 체크아웃 `npm run check` 통과(vitest 663, 건너뜀 1: wasm↔native 비교, cargo 536, pytest 767), `cargo deny --locked check` 통과.
+- 검토: 1차 검토: 차단 0, 수정 권장 1(reviewer Opus high, 이 커밋만 좁게; 실패한 첫 구성이 토큰 잠금을 내주던 것, 고침).
+- 마찰: Unix 소켓 경로는 104바이트 미만이어야 해서 macOS 임시 폴더에 긴 이름을 쓰면 `CONFIG_INVALID`로 시작이 거절됐다. 시험 폴더 이름을 짧게 했다. 서비스 사용자 홈의 `~/Library/Application Support/pbl/admin.sock`은 충분히 짧다.
+- 런북 쪽 알림(S10 소유): 8절 2단계의 "client-already-running" 응답은 이제 `stored-restart-required`이고 코드 주석이 아니라 시험으로 확인된 동작이다.
+
 ## 2026-11-06: M6 S8 후속, 푸시 공개키 경로 (Claude Sonnet 5.5 high)
 
 - 한 일: 계약 §8.12의 `GET /api/v1/push/key`를 `pbl-gateway`에 더했다. 세션이 필요하고, 본문은 `{"publicKey"}` 하나(VAPID 공개키, 압축하지 않은 P-256 점의 base64url, 패딩 없음)다. 공개키는 시작 때 푸시 발신자와 같은 `VapidKey`에서 한 번 만들어 둔다. Keychain에서 키를 못 얻어 발신자가 없으면 404 `no-push-key`를 돌려준다(만든 키를 주지 않는 안전한 쪽). 예시 `push-key.json`과 README 줄을 더했다.

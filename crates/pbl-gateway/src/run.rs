@@ -29,6 +29,37 @@ pub struct BrokerWiring {
     gw: Arc<Gateway>,
     lock: Mutex<Option<TokenLock>>,
     keys: Arc<dyn KeyStore>,
+    factory: Option<BrokerFactory>,
+    dir: PathBuf,
+    /// A broker client is up and owns the token lock.
+    client_up: std::sync::atomic::AtomicBool,
+}
+
+/// Builds the broker client from credentials and the token lock. `None` in [`Options`] means the production one (the broker's
+/// own host, nothing else); a test gives its own, which is a library-level seam: `main.rs` never sets it.
+pub type BrokerFactory = Arc<
+    dyn Fn(
+            &str,
+            &str,
+            TokenLock,
+            Option<i64>,
+        ) -> Result<(Arc<Broker>, Arc<dyn TokenControl>), &'static str>
+        + Send
+        + Sync,
+>;
+
+fn production_broker(
+    id: &str,
+    secret: &str,
+    lock: TokenLock,
+    account_seq: Option<i64>,
+) -> Result<(Arc<Broker>, Arc<dyn TokenControl>), &'static str> {
+    let cfg = pbl_toss::Config::new(TOSS_BASE, HostPolicy::production()).map_err(|_| "config")?;
+    let creds = ClientCredentials::new(Secret::new(id), Secret::new(secret));
+    let client = Arc::new(TossClient::with_system_clock(cfg, creds, lock).map_err(|_| "config")?);
+    let api: Arc<dyn pbl_toss::ReadApi + Send + Sync> = client.clone();
+    let token: Arc<dyn TokenControl> = Arc::new(TossTokenControl(client));
+    Ok((Arc::new(Broker::new(api, account_seq)), token))
 }
 
 impl BrokerWiring {
@@ -38,18 +69,25 @@ impl BrokerWiring {
             .lock()
             .unwrap()
             .take()
-            .ok_or("client-already-running")?;
-        let cfg =
-            pbl_toss::Config::new(TOSS_BASE, HostPolicy::production()).map_err(|_| "config")?;
-        let creds = ClientCredentials::new(Secret::new(id), Secret::new(secret));
-        let client =
-            Arc::new(TossClient::with_system_clock(cfg, creds, lock).map_err(|_| "config")?);
-        let api: Arc<dyn pbl_toss::ReadApi + Send + Sync> = client.clone();
-        let token: Arc<dyn TokenControl> = Arc::new(TossTokenControl(client));
-        self.gw.set_broker(
-            Arc::new(Broker::new(api, self.gw.settings.account_seq)),
-            Some(token),
-        );
+            .ok_or("stored-restart-required")?;
+        let built = match &self.factory {
+            Some(f) => f(id, secret, lock, self.gw.settings.account_seq),
+            None => production_broker(id, secret, lock, self.gw.settings.account_seq),
+        };
+        let (broker, token) = match built {
+            Ok(b) => b,
+            Err(reason) => {
+                // the lock went into the failed build and was dropped with it; this process keeps holding it (section 8.2) so
+                // that the next import can try again
+                if let Ok(lock) = TokenLock::acquire(&self.dir.join("token.lock")) {
+                    *self.lock.lock().unwrap() = Some(lock);
+                }
+                return Err(reason);
+            }
+        };
+        self.gw.set_broker(broker, Some(token));
+        self.client_up
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
 }
@@ -62,7 +100,12 @@ impl KeyHandler for BrokerWiring {
         self.keys
             .save_toss(id, secret)
             .map_err(|_| "keychain-unavailable")?;
-        // a second import while a client runs would need the token lock back; replacing keys takes a restart
+        // Replacing the keys of a running client would mean giving up the token lock and issuing a token with keys nobody has
+        // tried, with the old client already gone. The safe order is the owner's: the new keys are stored (above) and the service
+        // is restarted, which builds the client from them and issues the one new token. The answer says so.
+        if self.client_up.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err("stored-restart-required");
+        }
         self.build(id, secret)
     }
 }
@@ -71,26 +114,69 @@ pub struct Options {
     pub dir: PathBuf,
     pub keys: Arc<dyn KeyStore>,
     pub clock: Arc<dyn GwClock>,
+    /// `None` in the service. Tests give a factory that points the client at a fake server.
+    pub broker_factory: Option<BrokerFactory>,
 }
 
 pub struct Running {
     pub gw: Arc<Gateway>,
     pub app: Arc<App>,
     pub http_addr: std::net::SocketAddr,
+    dir: PathBuf,
     tasks: Vec<tokio::task::JoinHandle<()>>,
 }
 
 impl Running {
+    /// Stops the listeners and the beat at once and removes the admin socket. The ledger needs no flush: every event is durable
+    /// when it is committed (L3).
     pub fn stop(self) {
         for t in self.tasks {
             t.abort();
         }
+        let _ = std::fs::remove_file(self.dir.join(crate::admin::SOCKET_FILE));
     }
 
-    /// Waits until the process is told to stop.
-    pub async fn wait(self) {
-        let _ = tokio::signal::ctrl_c().await;
+    /// The orderly stop: no new connections or beats, a check in flight is given up to ten seconds to finish its writes, a halt
+    /// the ledger could not take earlier gets one more try, then the socket goes. Dropping the gateway afterwards releases the
+    /// ledger and the token lock.
+    pub async fn shutdown(self) {
+        for t in &self.tasks {
+            t.abort();
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            if self.gw.check_gate.try_lock().is_ok() || std::time::Instant::now() >= deadline {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        {
+            let now = self.gw.clock.now();
+            let mut core = self.gw.core.lock().unwrap();
+            core.flush_system_halts(now);
+        }
+        crate::logline("STOPPED");
         self.stop();
+    }
+
+    /// Waits until the process is told to stop (SIGINT from a terminal, SIGTERM from `launchctl bootout`), then shuts down.
+    pub async fn wait(self) {
+        use tokio::signal::unix::{SignalKind, signal};
+        // both handlers exist before the first wait, so a signal that arrives right after start is not lost
+        let term = signal(SignalKind::terminate());
+        let int = signal(SignalKind::interrupt());
+        match (term, int) {
+            (Ok(mut term), Ok(mut int)) => {
+                tokio::select! {
+                    _ = term.recv() => {}
+                    _ = int.recv() => {}
+                }
+            }
+            _ => {
+                let _ = tokio::signal::ctrl_c().await;
+            }
+        }
+        self.shutdown().await;
     }
 }
 
@@ -152,6 +238,9 @@ pub async fn start(opts: Options) -> Result<Running, Code> {
         gw: gw.clone(),
         lock: Mutex::new(Some(lock)),
         keys: opts.keys.clone(),
+        factory: opts.broker_factory.clone(),
+        dir: dir.clone(),
+        client_up: std::sync::atomic::AtomicBool::new(false),
     });
     match opts.keys.load_toss() {
         Ok(Some((id, secret))) => {
@@ -211,6 +300,7 @@ pub async fn start(opts: Options) -> Result<Running, Code> {
         gw,
         app,
         http_addr,
+        dir,
         tasks,
     })
 }

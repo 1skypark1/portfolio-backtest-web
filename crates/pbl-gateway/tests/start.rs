@@ -16,6 +16,7 @@ fn opts(dir: &Path) -> Options {
         dir: dir.to_path_buf(),
         keys: Arc::new(MemoryKeyStore::default()),
         clock: Arc::new(ManualGwClock::new(T0)),
+        broker_factory: None,
     }
 }
 
