@@ -182,10 +182,17 @@ pub fn trading_days(
     let bad = || ReadFail::Defer(Code::UnclassifiedResponse);
     let mut out = Vec::new();
     let mut query = from;
-    for _ in 0..60 {
+    let mut finished = false;
+    // a shadow run is weeks; the cap only stops a calendar that loops, and reaching it is an error, not a short list
+    for _ in 0..400 {
         let c = calendar(&query.to_string())?;
         let date = TradingDate::parse(&c.today.date).ok_or_else(bad)?;
+        // the answer must be for the day asked: a calendar that ignores `date` would hand back today and shorten the list
+        if date != query {
+            return Err(bad());
+        }
         if date > to {
+            finished = true;
             break;
         }
         if let Some(r) = &c.today.regular_market {
@@ -205,9 +212,13 @@ pub fn trading_days(
             return Err(bad());
         }
         if next > to {
+            finished = true;
             break;
         }
         query = next;
+    }
+    if !finished {
+        return Err(bad());
     }
     Ok(out)
 }

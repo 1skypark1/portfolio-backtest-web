@@ -184,6 +184,32 @@ fn the_trading_days_come_from_walking_the_brokers_next_business_day() {
         })
     };
     assert!(shadow::trading_days(&stuck, from, to).is_err());
+    // a calendar that ignores the date it was asked for (always answers with one day) is refused, not read as a short list
+    let ignores_date = |_: &str| -> Result<MarketCalendar, ReadFail> {
+        Ok(MarketCalendar {
+            today: bday("2026-11-30", true),
+            previous_business_day: None,
+            next_business_day: Some(bday("2026-12-01", true)),
+        })
+    };
+    assert!(shadow::trading_days(&ignores_date, from, to).is_err());
+    // a range longer than the walk allows is an error, never a truncated list
+    let daily = |d: &str| -> Result<MarketCalendar, ReadFail> {
+        let n: u32 = d[8..10].parse().unwrap();
+        let m: u32 = d[5..7].parse().unwrap();
+        let nd = if n >= 28 { (m + 1, 1) } else { (m, n + 1) };
+        Ok(MarketCalendar {
+            today: bday(d, true),
+            previous_business_day: None,
+            next_business_day: Some(bday(&format!("2026-{:02}-{:02}", nd.0, nd.1), true)),
+        })
+    };
+    let far = TradingDate::parse("2026-12-31").unwrap();
+    let ok = shadow::trading_days(&daily, TradingDate::parse("2026-01-01").unwrap(), far);
+    assert!(
+        ok.is_err() || ok.unwrap().len() > 300,
+        "a long walk is complete or an error"
+    );
     let down = |_: &str| -> Result<MarketCalendar, ReadFail> {
         Err(ReadFail::Defer(pbl_account::code::Code::BrokerUnavailable))
     };
