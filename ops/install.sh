@@ -67,6 +67,20 @@ own() { # chown to the service user unless testing
 }
 
 # ---- preconditions (no changes yet) ---------------------------------------
+# Section 8.2 "deployment": only a tagged, clean checkout built after its commit is installed.
+if [ -z "$test_root" ]; then
+  git -C "$REPO_DIR" describe --exact-match --tags HEAD >/dev/null 2>&1 || die "HEAD is not an exact release tag; check out the tag first (runbook step 3)"
+  [ -z "$(git -C "$REPO_DIR" status --porcelain)" ] || die "the working tree is not clean; check out the tag in a clean copy"
+  commit_ts="$(git -C "$REPO_DIR" log -1 --format=%ct HEAD)"
+  for f in "$bin_dir/pbl-gateway" "$bin_dir/pbl" "$dist_dir/index.html"; do
+    [ -f "$f" ] || continue
+    [ "$(stat -f %m "$f")" -ge "$commit_ts" ] || die "$f is older than the tagged commit; rebuild"
+  done
+  lib_parent="$(dirname "$LIB")"
+  if [ -d "$lib_parent" ] && [ "$(stat -f %Su "$lib_parent")" != "root" ]; then
+    die "$lib_parent is not root-owned; the install path must not be writable by a normal account"
+  fi
+fi
 for f in pbl-gateway pbl; do
   [ -f "$bin_dir/$f" ] && [ -x "$bin_dir/$f" ] || die "$bin_dir/$f not built (cargo build --release --locked -p pbl-gateway -p pbl)"
 done
@@ -79,8 +93,9 @@ case "$store$lib" in *"|"*) die "unsupported character in a path" ;; esac
 cat <<EOF
 This will, for service user '$svc_user':
 
+  0. check HEAD is an exact tag, the tree is clean and the build is newer than the commit
   1. copy pbl-gateway and pbl            -> $lib/ (root-owned, 0755)
-  2. sync the built app (dist)           -> $lib/dist/ (replaces that folder's contents)
+  2. sync the built app (dist)           -> $lib/dist/ (replaces that folder's contents; everything under $lib/ becomes root:wheel)
   3. copy settings.example.json          -> $lib/settings.example.json
   4. create the storage folder (0700)    -> $store
   5. install the LaunchAgent plist       -> $plist
@@ -105,9 +120,14 @@ run mkdir -p "$lib"
 run install -m 0755 "$bin_dir/pbl-gateway" "$lib/pbl-gateway"
 run install -m 0755 "$bin_dir/pbl" "$lib/pbl"
 run mkdir -p "$lib/dist"
-run rsync -a --delete "$dist_dir/" "$lib/dist/"
+run rsync -a --no-o --no-g --delete "$dist_dir/" "$lib/dist/"
 run install -m 0644 "$SCRIPT_DIR/settings.example.json" "$lib/settings.example.json"
 run chmod 0755 "$lib"
+if [ -z "$test_root" ]; then
+  # root-owned, not writable by the development account (section 8.2 "deployment")
+  sudo chown -R root:wheel "$lib"
+  sudo chmod -R go-w "$lib"
+fi
 
 run mkdir -p "$store"
 own "$svc_user" "$store"
@@ -125,6 +145,7 @@ own "$svc_user" "$plist"
 
 cat <<EOF
 
-Done. Next (runbook steps 6 onward): write settings.json in the storage folder, create the ledger with the
+Done. If the service was already running, restart it to use the new files (runbook, upgrade).
+Next (runbook steps 6 onward): write settings.json in the storage folder, create the ledger with the
 gateway stopped, start the service, import keys, enroll the passkey. Nothing has been started.
 EOF

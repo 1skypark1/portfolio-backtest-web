@@ -26,9 +26,10 @@
 
 ## 3. 빌드와 설치
 
-개발 체크아웃에서(소유자 계정):
+릴리스 태그를 깨끗한 작업 트리로 받아 빌드한다(설치 스크립트는 HEAD가 정확한 태그이고 트리가 깨끗하고 산출물이 그 커밋보다 새로울 때만 진행한다). wasm 타깃과 `wasm-bindgen` CLI 0.2.130이 필요하다([AGENTS.md](../../AGENTS.md) 게이트 항목).
 
 ```bash
+git checkout <태그>
 . "$HOME/.cargo/env"
 cargo build --release --locked -p pbl-gateway -p pbl
 npm ci && npm run build
@@ -40,7 +41,7 @@ npm ci && npm run build
 ops/install.sh --service-user <SVC>
 ```
 
-이 스크립트는 `/usr/local/lib/pbl/`(root 소유)에 바이너리·`dist`·설정 예시를 두고, `<DIR>`을 0700으로 만들고, LaunchAgent plist를 `<SVC>`의 `Library/LaunchAgents`에 둔다. 계정 생성, 설정 파일 쓰기, 장부 생성, 키, `launchctl`, `tailscale`은 하지 않는다.
+이 스크립트는 `/usr/local/lib/pbl/`(root:wheel 소유, 개발 계정은 쓸 수 없다)에 바이너리·`dist`·설정 예시를 두고, `<DIR>`을 0700으로 만들고, LaunchAgent plist를 `<SVC>`의 `Library/LaunchAgents`에 둔다. 계정 생성, 설정 파일 쓰기, 장부 생성, 키, `launchctl`, `tailscale`은 하지 않는다.
 
 ### settings.json
 
@@ -78,31 +79,27 @@ alias pblx='sudo -u <SVC> -H /usr/local/lib/pbl/pbl'
    pblx status
    ```
    `status`가 응답하면 된다. 키가 없으면 시작은 되고 점검은 쉰다(로그에 `START NO_KEYS`).
-3. **키 가져오기.** 숨김 입력 두 번(client id, secret). 인자나 환경 변수로는 받지 않는다:
-   ```bash
-   pblx key import
-   ```
-   입력 중 Ctrl-C로 끊어 화면에 입력이 보이지 않으면 `stty echo`를 치고 Enter를 누른다.
-4. **패스키 등록.** Mac에서 시작하고 폰의 홈 화면 앱에서 마친다:
-   ```bash
-   pblx passkey enroll
-   ```
-5. **Tailscale Serve.** Funnel은 쓰지 않는다:
+3. **Tailscale Serve.** Funnel은 쓰지 않는다:
    ```bash
    tailscale serve --bg --https=443 http://127.0.0.1:8787
    tailscale serve status
    ```
    `serve status`에 **Funnel이 보이면 안 된다.** 보이면 `tailscale funnel reset`(또는 `tailscale serve reset` 후 다시 설정)으로 지우고 다시 확인한다. 포트는 `settings.json`의 `bind`와 같아야 한다.
+4. **키 가져오기.** 숨김 입력 두 번(client id, secret). 인자나 환경 변수로는 받지 않는다:
+   ```bash
+   pblx key import
+   ```
+   입력 중 Ctrl-C로 끊어 화면에 입력이 보이지 않으면 `stty echo`를 치고 Enter를 누른다.
+5. **패스키 등록.** Serve가 먼저 켜져 있어야 한다. 발급 코드는 10분 안에 폰에서 써야 한다. 폰에서 앱 주소를 열어 홈 화면에 추가하고 거기서 마친다:
+   ```bash
+   pblx passkey enroll
+   ```
 6. **경계 점검.** 개발 계정(에이전트가 쓰는 계정)에서 돌리고 출력만 에이전트에게 준다:
    ```bash
    ops/canary.sh --service-user <SVC>
    ```
-   Tailscale를 끊은 상태에서 한 번 더, 앱 주소를 `--outside`로 준다(주소는 출력에 나오지 않는다):
-   ```bash
-   ops/canary.sh --service-user <SVC> --outside "https://<기기>.<tailnet>.ts.net"
-   ```
-   `FAIL`이 하나라도 있으면 거기서 멈추고 고친다. `SKIP`은 통과가 아니다.
-7. **폰 확인.** 홈 화면 앱에서 패스키로 로그인해 네 탭을 본다. tailnet 밖(Tailscale 끔, 데이터 회선)에서는 열리지 않아야 한다.
+   `FAIL`이 하나라도 있으면 거기서 멈추고 고친다. `SKIP`은 통과가 아니다. 서비스가 떠 있어야 의미가 있다. 이 점검이 다루지 않는 것은 tailnet 밖 거부(7번)와 개발 계정의 Keychain 접근(소유자가 `<SVC>` Keychain 항목을 개발 계정에서 열 수 없는지 직접 확인)이다.
+7. **폰 확인.** 홈 화면 앱에서 패스키로 로그인해 네 탭을 본다. tailnet 밖(폰의 Tailscale 끔, 데이터 회선)에서는 열리지 않아야 한다. 이것이 tailnet 밖 거부의 근거다.
 
 ### 설치한 날의 첫 대사 (L8, D5 보충)
 
@@ -111,11 +108,11 @@ alias pblx='sudo -u <SVC> -H /usr/local/lib/pbl/pbl'
 ```bash
 pblx status                 # 정지 코드를 본다
 pblx ack --list             # 알 수 없는 주문 목록
-pblx ack <orderId>          # 소유자가 낸 주문이면 하나씩 (또는 pblx ack --position)
+pblx ack <orderId>          # 소유자가 낸 주문이면 하나씩
 pblx resume --codes UNKNOWN_ORDER
 ```
 
-`resume`은 `status`에 나온 코드만 받는다. 첫 대사의 `UNKNOWN_ORDER`는 섀도 오류로 세지 않는다. 그 밖의 정지는 오류다(섀도 절).
+`resume`은 `status`에 나온 정지 코드를 모두, 쉼표로 이어서 받는다(`--codes A,B`). 보유 불일치(`POSITION_UNEXPLAINED`)는 `pblx ack --position`으로 따로 확인한다. 첫 대사의 `UNKNOWN_ORDER`는 섀도 오류로 세지 않는다. 그 밖의 정지는 오류다(섀도 절).
 
 ### 첫날 실측 (D3 확정용)
 
@@ -123,7 +120,7 @@ pblx resume --codes UNKNOWN_ORDER
 
 1. `<SVC>`에서 소유자 계정으로 전환하고 화면을 잠근 뒤에도 `pblx status`가 응답한다.
 2. 재부팅 → 부팅 때 잠금 해제 → `<SVC>` 로그인 → 소유자 전환 뒤에 서비스가 저절로 올라온다(`pblx status`).
-3. 시작을 거부당하는 상태(예: 장부를 만들기 전 첫 로그인)에서 launchd가 서비스를 반복해서 다시 시작하지 않는다(`gateway.log`에 `START`·거부 줄이 한 번만 있다).
+3. 시작을 거부당하는 상태(예: 장부를 만들기 전 첫 로그인)에서 launchd가 서비스를 반복해서 다시 시작하지 않는다(`gateway.log`에 시작 시도 한 번의 거부 줄만 있다).
 
 ## 5. 일상 점검
 
@@ -166,6 +163,10 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 
 **정지 상태(HALT) 해제:** 서비스가 떠 있고 `status`가 정지 코드를 보일 때다. 원인을 본 뒤 `pblx resume --codes <CODE>`(코드별 조치는 CONTRACT §8.14). 조사 없이 resume하지 않는다. `OWNER_HALT`는 소유자가 건 정지이고 섀도 오류가 아니다.
 
+## 6-1. 업그레이드
+
+새 태그를 받아 3절 빌드와 `ops/install.sh`를 다시 돌린다. 돌고 있는 프로세스는 옛 바이너리를 쓰므로 끝에 `sudo launchctl kickstart -k gui/$(id -u <SVC>)/local.pbl.gateway`로 다시 시작하고 `pblx status`를 본다.
+
 ## 7. 장애
 
 로그: `sudo tail -n 50 "/Users/<SVC>/Library/Application Support/pbl/gateway.log"` (코드 이름만 나온다. 값을 보게 되면 지휘 세션에 알린다.)
@@ -179,6 +180,7 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 | 로그 `START NO_KEYS` | 키 미등록 | 4단계 3 |
 | 로그 `START KEYCHAIN_UNAVAILABLE` | `<SVC>` 세션이 없거나 Keychain이 잠김 | `<SVC>`로 로그인 상태를 확인하고 서비스 재개 |
 | 정전·재부팅 뒤 안 뜸 | FileVault 잠금 해제 전(D4) | 2절 3 |
+| 프로세스가 없음, 로그 없이 비정상 종료(패닉 등) | `Crashed` 재시작 대상이 아니다 | 로그를 보고 서비스 재개. 원인을 모르면 지휘 세션에 알린다 |
 | 앱이 안 열림 | Serve 해제, Tailscale 끊김 | `tailscale serve status`, Tailscale 상태 |
 | `IP_NOT_ALLOWED` | 집 회선 IP 변경 | 아래 |
 
@@ -188,7 +190,7 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 
 1. 토스 화면에서 현재 집 회선 IP를 허용 IP에 등록한다(반영 시간은 실측 없음).
 2. 서비스를 다시 시작한다: `sudo launchctl kickstart -k gui/$(id -u <SVC>)/local.pbl.gateway`
-3. `pblx status`로 정지 코드를 확인한 뒤 `pblx resume --codes IP_NOT_ALLOWED`
+3. `pblx status`로 정지 코드를 확인한 뒤 `pblx resume --codes <status에 나온 코드 전부>`
 
 등록 전에 resume하면 같은 정지가 다시 난다.
 
@@ -220,7 +222,7 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 
 ```bash
 sudo launchctl bootout gui/$(id -u <SVC>)/local.pbl.gateway
-tailscale serve reset
+tailscale serve reset      # 이 기기의 다른 Serve 설정도 모두 지운다
 sudo rm "/Users/<SVC>/Library/LaunchAgents/local.pbl.gateway.plist"
 sudo rm -r /usr/local/lib/pbl
 ```

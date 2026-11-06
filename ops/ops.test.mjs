@@ -164,15 +164,26 @@ test('canary: Funnel on fails, Funnel off with a loopback proxy passes, no addre
   assert.match(c.out, /FAIL {2}a Serve entry proxies somewhere other/)
 })
 
-test('canary: --outside fails when the address answers and passes when it does not', async () => {
+test('canary: a missing folder is SKIP, not PASS', async () => {
+  const r = await runCanary(['--service-user', 'pblsvc', '--dir', '/nonexistent-pbl-dir', '--port', '1'], { PBL_CANARY_TAILSCALE: '' })
+  assert.match(r.out, /SKIP {2}storage folder not found/)
+  assert.doesNotMatch(r.out, /PASS {2}storage folder/)
+  assert.match(r.out, /SKIP {2}admin socket not found/)
+})
+
+test('canary: an API that answers 200 without a session fails; a refusal passes', async () => {
   const srv = await listen('127.0.0.1')
-  const url = `http://127.0.0.1:${srv.address().port}/`
-  const up = await runCanary(['--service-user', 'pblsvc', '--dir', '/nonexistent-pbl-dir', '--port', '1', '--outside', url], { PBL_CANARY_TAILSCALE: '' })
+  const open = await runCanary(['--service-user', 'pblsvc', '--dir', '/nonexistent-pbl-dir', '--port', String(srv.address().port)], { PBL_CANARY_TAILSCALE: '' })
   srv.close()
-  assert.match(up.out, /FAIL {2}the app answered from outside/)
-  assert.ok(!up.out.includes('127.0.0.1:'))
-  const down = await runCanary(['--service-user', 'pblsvc', '--dir', '/nonexistent-pbl-dir', '--port', '1', '--outside', url], { PBL_CANARY_TAILSCALE: '' })
-  assert.match(down.out, /PASS {2}the app did not answer from outside/)
+  assert.match(open.out, /FAIL {2}an unauthenticated request to the API got data/)
+  const none = await runCanary(['--service-user', 'pblsvc', '--dir', '/nonexistent-pbl-dir', '--port', '1'], { PBL_CANARY_TAILSCALE: '' })
+  assert.match(none.out, /SKIP {2}no HTTP answer/)
+})
+
+test('install: the dist sync does not copy the development owner', () => {
+  assert.match(readFileSync(install, 'utf8'), /rsync -a --no-o --no-g --delete/)
+  assert.match(readFileSync(install, 'utf8'), /chown -R root:wheel/)
+  assert.match(readFileSync(install, 'utf8'), /describe --exact-match --tags HEAD/)
 })
 
 test('ops files carry no secret-looking values or real names', () => {

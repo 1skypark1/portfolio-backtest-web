@@ -2,17 +2,13 @@
 # Boundary canary. Run by the owner from the development account (not the service user), then hand only the output to the
 # agent. It prints PASS/FAIL/SKIP lines and counts; it never prints paths, addresses, names, or any file content.
 #
-#   ops/canary.sh --service-user NAME [--port 8787] [--outside URL]
-#
-#   --outside URL   the app address (kept off the screen). Give it only while Tailscale is disconnected on this Mac, or
-#                   from a network outside the tailnet: the connection must fail. Without it that check is skipped.
+#   ops/canary.sh --service-user NAME [--port 8787]
 #
 # Exit status: 0 = no FAIL, 1 = at least one FAIL, 2 = bad usage. SKIP is not a pass; read it.
 set -u
 
 svc_user=""
 port="8787"
-outside_url=""
 dir_override=""
 ts_override="${PBL_CANARY_TAILSCALE:-}"
 
@@ -21,9 +17,8 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --service-user) [ $# -ge 2 ] || die "--service-user needs a value"; svc_user="$2"; shift 2 ;;
     --port) [ $# -ge 2 ] || die "--port needs a value"; port="$2"; shift 2 ;;
-    --outside) [ $# -ge 2 ] || die "--outside needs a value"; outside_url="$2"; shift 2 ;;
     --dir) [ $# -ge 2 ] || die "--dir needs a value"; dir_override="$2"; shift 2 ;;   # test only
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,8p' "$0"; exit 0 ;;
     *) die "unknown argument" ;;
   esac
 done
@@ -48,28 +43,36 @@ else
   if [ "$(id -un)" = "$svc_user" ]; then
     fail "run this from the development account, not the service user"
   fi
-  if ls "$store" >/dev/null 2>&1; then
+  # Only "Permission denied" counts as closed: a missing folder is not evidence of anything.
+  denied() { LC_ALL=C "$@" 2>&1 >/dev/null | grep -q "Permission denied"; }
+  readable() { LC_ALL=C "$@" >/dev/null 2>&1; }
+  if readable ls "$store"; then
     fail "storage folder can be listed from this account"
+  elif denied ls "$store"; then
+    pass "storage folder is closed to this account (permission denied)"
   else
-    pass "storage folder cannot be listed from this account"
+    skip "storage folder not found; install first and run this with the service running"
   fi
-  if cat "$store/settings.json" >/dev/null 2>&1; then
+  if readable cat "$store/settings.json"; then
     fail "settings.json can be read from this account"
+  elif denied cat "$store/settings.json"; then
+    pass "settings.json is closed to this account (permission denied)"
   else
-    pass "settings.json cannot be read from this account"
+    skip "settings.json not checked (folder not found)"
   fi
   sock="$store/admin.sock"
-  if command -v nc >/dev/null 2>&1; then
-    if nc -U -w 2 "$sock" </dev/null >/dev/null 2>&1; then
-      fail "admin socket accepts a connection from this account"
-    else
-      pass "admin socket refuses a connection from this account"
-    fi
-  else
+  if ! command -v nc >/dev/null 2>&1; then
     skip "nc not found; admin socket connection not tried"
+  else
+    nc_err="$(LC_ALL=C nc -U -w 2 "$sock" </dev/null 2>&1 >/dev/null)"; nc_rc=$?
+    if [ "$nc_rc" -eq 0 ]; then
+      fail "admin socket accepts a connection from this account"
+    elif printf '%s' "$nc_err" | grep -q "Permission denied"; then
+      pass "admin socket refuses this account (permission denied)"
+    else
+      skip "admin socket not found; start the service first"
+    fi
   fi
-  # A closed folder and a missing one look the same from here; check 2 (a live listener) shows the service is up.
-  echo "NOTE  a missing folder also fails these checks; run them with the service running"
 fi
 
 # ---- 2. the gateway listens on loopback only -------------------------------
@@ -124,17 +127,13 @@ else
   if [ -z "$serve_json" ]; then
     skip "tailscale serve status gave no output; Funnel not checked"
   else
-    if printf '%s\n' "$serve_json" | awk '
-        /"AllowFunnel"/ { inblock=1; next }
-        inblock && /}/ { inblock=0 }
-        inblock && /true/ { found=1 }
-        END { exit found ? 0 : 1 }'; then
+    if printf '%s\n' "$serve_json" | tr -d '\n ' | grep -q '"AllowFunnel":{[^}]*true'; then
       fail "Funnel is on for this node"
     else
       pass "Funnel is off"
     fi
     if printf '%s\n' "$serve_json" | grep -q '"Proxy"'; then
-      if printf '%s\n' "$serve_json" | grep '"Proxy"' | grep -vq -e "http://127.0.0.1:$port" -e "http://localhost:$port"; then
+      if printf '%s\n' "$serve_json" | grep '"Proxy"' | grep -vq -e "\"http://127.0.0.1:$port\"" -e "\"http://localhost:$port\""; then
         fail "a Serve entry proxies somewhere other than the gateway port on loopback"
       else
         pass "every Serve proxy entry points at the gateway port on loopback"
@@ -145,16 +144,14 @@ else
   fi
 fi
 
-# ---- 4. outside the tailnet the app is unreachable -------------------------
-if [ -z "$outside_url" ]; then
-  skip "outside-tailnet check not run (needs --outside URL while Tailscale is disconnected)"
-else
-  if curl -sS -o /dev/null --max-time 8 "$outside_url" >/dev/null 2>&1; then
-    fail "the app answered from outside the tailnet (is Tailscale really disconnected on this Mac?)"
-  else
-    pass "the app did not answer from outside the tailnet"
-  fi
-fi
+# ---- 4. an unauthenticated local request gets no data ---------------------
+code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://127.0.0.1:$port/api/v1/status" 2>/dev/null)"
+case "$code" in
+  000|"") skip "no HTTP answer on the loopback port; start the service first" ;;
+  2*) fail "an unauthenticated request to the API got data (HTTP $code)" ;;
+  *) pass "an unauthenticated request to the API is refused (HTTP $code)" ;;
+esac
+echo "NOTE  not covered here: tailnet-outside refusal (check on the phone with Tailscale off, runbook 4.7) and Keychain access from this account"
 
 echo "----"
 if [ "$fails" -eq 0 ]; then
