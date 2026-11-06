@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +21,8 @@ SCHEMA_VERSION = 1
 CURRENCIES = ("USD", "KRW")
 LEVEL_DIGITS = 6
 CHECKS_RUN = ["source"]
+DATE_PATTERN = r"\d{4}-\d{2}-\d{2}"
+ID_PATTERN = r"[A-Z0-9_]+"
 
 
 class MarketConfigError(ValueError):
@@ -42,6 +45,8 @@ def check_market_config(config: dict) -> None:
         missing = {"id", "name", "group", "currency", "kind", "source"} - entry.keys()
         if missing:
             raise MarketConfigError(f"{asset_id}: 필드 누락 {sorted(missing)}")
+        if not isinstance(asset_id, str) or not re.fullmatch(ID_PATTERN, asset_id):
+            raise MarketConfigError(f"{asset_id!r}: id는 영문 대문자·숫자·밑줄만 쓴다")
         if asset_id in seen:
             raise MarketConfigError(f"{asset_id}: id가 겹침")
         seen.add(asset_id)
@@ -77,13 +82,17 @@ def _build_asset(layout: Layout, entry: dict, labels: dict[str, str]) -> dict:
         "id": entry["id"], "name": entry["name"], "group": entry["group"], "currency": entry["currency"], "kind": entry["kind"],
         "source": {"id": f"{source['raw']}:{source['symbol']}", "label": f"{labels.get(source['raw'], source['raw'])} {source['symbol']}"},
         "dates": [], "levels": [],
-        "check": {"state": "ok", "reasons": [], "ran": list(CHECKS_RUN)},
+        "check": _check([]),
     }
     try:
         out["dates"], out["levels"] = _read_levels(layout, source)
     except _Unusable as exc:
-        out["check"] = {"state": "needsReview", "reasons": [str(exc)], "ran": list(CHECKS_RUN)}
+        out["check"] = _check([str(exc)])
     return out
+
+
+def _check(reasons: list[str]) -> dict:
+    return {"state": "needsReview" if reasons else "ok", "reasons": reasons, "ran": list(CHECKS_RUN)}
 
 
 def _read_levels(layout: Layout, source: dict) -> tuple[list[str], list[float]]:
@@ -105,6 +114,9 @@ def _read_levels(layout: Layout, source: dict) -> tuple[list[str], list[float]]:
     if bad:
         raise _Unusable(f"숫자가 아닌 값 {bad}행")
     dates = frame["date"].astype(str)
+    malformed = dates[~dates.str.fullmatch(DATE_PATTERN)]
+    if len(malformed):
+        raise _Unusable(f"날짜가 YYYY-MM-DD 형식이 아님: {malformed.iloc[0]}")
     if dates.duplicated().any():
         raise _Unusable(f"같은 날짜가 중복됨: {dates[dates.duplicated()].iloc[0]}")
     order = np.argsort(dates.to_numpy(), kind="stable")

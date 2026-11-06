@@ -1,7 +1,8 @@
 // The market series (docs/CONTRACT.md §9) and what a table row needs from one. Pure: the screen only draws the result.
 // Dates stay strings (YYYY-MM-DD) and are compared as strings; no Date object is made, so no time zone can move a day.
 
-export type MarketCurrency = 'USD' | 'KRW'
+export const MARKET_CURRENCIES = ['USD', 'KRW'] as const
+export type MarketCurrency = (typeof MARKET_CURRENCIES)[number]
 
 export interface MarketCheck {
   state: 'ok' | 'needsReview'
@@ -84,7 +85,7 @@ export function marketFileError(value: unknown): string | null {
     if (seen.has(id)) return `market.json의 시장 자산 ${id}가 두 번 나옵니다.`
     seen.add(id)
     if (typeof asset.name !== 'string' || typeof asset.group !== 'string') return `시장 자산 ${id}에 name이나 group이 없습니다.`
-    if (asset.currency !== 'USD' && asset.currency !== 'KRW') return `시장 자산 ${id}의 통화를 알 수 없습니다: ${String(asset.currency)}`
+    if (!MARKET_CURRENCIES.some((c) => c === asset.currency)) return `시장 자산 ${id}의 통화를 알 수 없습니다: ${String(asset.currency)}`
     if (asset.kind !== 'price') return `시장 자산 ${id}의 종류를 알 수 없습니다: ${String(asset.kind)}`
     const check = asset.check
     if (!isRecord(check) || (check.state !== 'ok' && check.state !== 'needsReview') || !Array.isArray(check.reasons) || !Array.isArray(check.ran)) return `시장 자산 ${id}에 check가 없습니다.`
@@ -101,11 +102,4 @@ export function marketFileError(value: unknown): string | null {
     }
   }
   return null
-}
-
-const levelFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-
-/** A close level in the asset's own units, two decimals. The currency is named beside it, not folded into the number. */
-export function marketLevel(value: number): string {
-  return levelFormat.format(value)
 }

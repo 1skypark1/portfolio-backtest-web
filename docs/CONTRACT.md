@@ -938,7 +938,8 @@ interface MarketConfig {
 }
 ```
 
-- `source`는 원본 캐시(§1 `data/raw/<raw>/<safe_id(symbol)>.parquet`)에서 이미 받은 파일을 가리킨다. 시장 단계는 아무것도 새로 받지 않는다. `column`은 그 파일에서 종가 수준을 담은 열이다: ETF·지수 `close`(분할만 조정하고 분배금은 더하지 않은 종가), `yahoo_value`·FRED 계열 `value`.
+- `source`는 원본 캐시(§1 `data/raw/<raw>/<safe_id(symbol)>.parquet`)에서 이미 받은 파일을 가리킨다.
+- **금과 원/달러의 원천(2026-11-06 결정):** 백테스트의 `GOLD` 시계열은 LBMA 미러 한 줄로 2026-02-25에서 끝나므로 시장 화면의 금은 이미 교차 대조용으로 받는 `GC=F`(선물 근월물, `yahoo/GC_F`)를 쓴다. 선물 만기 교체의 이음매가 1D에 섞일 수 있다. 원/달러는 `USDKRW`의 1순위인 FRED `DEXKOUS`(뉴욕 정오 매입률)를 쓰고, FRED가 주 단위로 갱신하므로 기준일이 며칠 늦다. 대체 원천(`fed_h10`, `KRW=X`)으로는 넘어가지 않는다. 시장 단계는 아무것도 새로 받지 않는다. `column`은 그 파일에서 종가 수준을 담은 열이다: ETF·지수 `close`(분할만 조정하고 분배금은 더하지 않은 종가), `yahoo_value`·FRED 계열 `value`.
 - `id`는 `^`와 `=` 없이 영문 대문자·숫자·밑줄만 쓴다. 중복이나 알 수 없는 `currency`·`kind`가 있으면 설정이 로드되지 않는다(시장 단계가 실패하고 §9.3의 규칙을 따른다).
 
 ### 9.3 산출 `public/data/market.json`
@@ -950,7 +951,7 @@ interface MarketFile {
 }
 interface MarketSeries {
   id: string; name: string; group: string; currency: 'USD' | 'KRW'; kind: 'price';
-  source: { id: string; label: string };       // 예: yahoo:^GSPC, "Yahoo Finance ^GSPC". 원본 캐시 메타의 sourceId·label
+  source: { id: string; label: string };       // 예: yahoo:^GSPC, "Yahoo Finance ^GSPC". `<raw>:<symbol>`과 소스 어댑터의 라벨에 심볼을 붙인 것
   dates: string[];                             // YYYY-MM-DD 오름차순, 중복 없음. 그 자산이 가진 실제 종가 날짜만(달력에 맞춰 채우지 않는다)
   levels: number[];                            // dates와 같은 길이. 가격 기준 종가 수준, 소수 6자리로 반올림. 0·null로 채우지 않는다
   check: { state: 'ok' | 'needsReview'; reasons: string[]; ran: string[] };
@@ -972,5 +973,5 @@ interface MarketSeries {
 
 - 시장 단계는 `update_data.py`의 한 단계다. **백테스트 단계가 성공해 승격을 마친 뒤(종료 코드 0)**, 같은 업데이트 잠금 안에서 돈다. 백테스트 단계가 실패하면 돌지 않는다. 실패한 업데이트는 `public/data`를 건드리지 않는다는 §1의 약속을 지키기 위해서다.
 - 시장 단계는 승격된 `data/raw`를 읽고 `public/data/market.json` 한 파일만 쓴다. `data/normalized`, `data/raw`, `data/state`, `dataset.json`, `manifest.json`, `last_run.json`, 검증 결과는 읽기만 하거나 건드리지 않는다.
-- **시장 단계의 어떤 실패도(설정 오류, 읽기 오류, 쓰기 오류, 예기치 않은 예외) 백테스트 단계의 결과와 종료 코드를 바꾸지 않는다.** 실패는 로그 한 줄과 `data/reports/market_run.json`(`status`, `error`, 시각)에만 남고, 이전 `market.json`은 그대로 남는다. 종료 코드는 백테스트 단계가 정한다.
+- **시장 단계의 어떤 실패도(설정 오류, 읽기 오류, 쓰기 오류, 예기치 않은 예외) 백테스트 단계의 결과와 종료 코드를 바꾸지 않는다.** 실패가 아닌 중단(Ctrl-C, SIGTERM)은 다른 곳과 같이 그대로 전파되어 종료 코드가 바뀐다. 이때 백테스트 단계는 이미 승격을 마쳤고 `market.json`은 원자적으로 쓰이므로 파일은 이전 것이거나 새 것이다. 실패는 로그 한 줄과 `data/reports/market_run.json`(`status`, `error`, 시각)에만 남고, 이전 `market.json`은 그대로 남는다. 종료 코드는 백테스트 단계가 정한다.
 - 이 단계의 한계: 시장 단계 자체가 만든 값이 틀려도 백테스트 데이터는 영향이 없지만, 반대로 백테스트 업데이트가 소유자 검토를 기다리며 멈춰 있는 동안에는 시장 시계열도 갱신되지 않는다.

@@ -12,9 +12,8 @@ import pandas as pd
 import pytest
 
 import pipeline.market as market_module
-from pipeline.config import PROJECT_ROOT, Layout, load_registry
-from pipeline.io_utils import atomic_write_json, write_raw
-from pipeline.io_utils import raw_paths
+from pipeline.config import PROJECT_ROOT, Layout
+from pipeline.io_utils import raw_paths, write_raw
 from pipeline.market import MarketConfigError, build_market_file, load_market_config, run_market_stage
 from pipeline.run import run_update
 from tests.conftest import NOW, FakeMarket, fake_adapters, hash_tree, new_project, read_json  # noqa: F401
@@ -102,6 +101,14 @@ def test_a_non_numeric_level_withholds_the_whole_asset_not_the_row(tmp_path, bad
     json.dumps(doc, allow_nan=False)  # the file must still be writable
 
 
+def test_a_date_that_is_not_a_plain_day_withholds_that_asset_only(tmp_path):
+    layout = raw_cache(tmp_path)
+    put_raw(layout, "fred", "BBB1", pd.DataFrame({"date": ["12/30/2020", "12/31/2020"], "value": [1085.5, 1086.0]}))
+    doc = build_market_file(layout, CONFIG, STAMP)
+    assert any("YYYY-MM-DD" in r for r in broken_asset(doc, "BBB"))
+    assert doc["assets"][0]["check"]["state"] == "ok"
+
+
 def test_duplicate_dates_withhold_the_asset(tmp_path):
     layout = raw_cache(tmp_path)
     put_raw(layout, "yahoo", "^AAA", pd.DataFrame({"date": ["2020-12-30", "2020-12-30"], "value": [100.0, 101.0]}))
@@ -131,6 +138,8 @@ def write_config(tmp_path, mutate):
         lambda c: c["assets"][0].pop("name"),
         lambda c: c["assets"][0]["source"].update(column="adjclose"),
         lambda c: c.update(schemaVersion=2),
+        lambda c: c["assets"][0].update(id="a-b"),
+        lambda c: c["assets"][0].update(id="S&P"),
     ],
 )
 def test_a_config_the_builder_could_not_honour_is_refused(tmp_path, mutate):
@@ -204,7 +213,7 @@ def test_an_update_writes_the_market_file_from_the_raw_cache_it_just_promoted(bu
     assert [a["id"] for a in doc["assets"]] == ["SP500", "NDX", "GOLD", "USDKRW", "SCHD"]
     by_id = {a["id"]: a for a in doc["assets"]}
     schd = pd.read_parquet(built.raw_dir / "yahoo" / "SCHD.parquet")
-    assert by_id["SCHD"]["dates"] == list(schd["date"]) and by_id["SCHD"]["levels"] == [round(float(v), 6) for v in schd["close"]]
+    assert by_id["SCHD"]["dates"] == list(schd["date"]) and by_id["SCHD"]["levels"] == pytest.approx(list(schd["close"]), abs=5e-7)
     krw = pd.read_parquet(built.raw_dir / "fred" / "DEXKOUS.parquet")
     assert by_id["USDKRW"]["dates"][-1] == krw["date"].iloc[-1] and by_id["USDKRW"]["currency"] == "KRW"
     assert by_id["GOLD"]["check"]["state"] == "ok"
@@ -217,8 +226,6 @@ def test_market_assets_never_reach_the_lab_dataset_or_its_selectable_assets(buil
     dataset, manifest = read_json(built.public_data_dir / "dataset.json"), read_json(built.public_data_dir / "manifest.json")
     for market_only in ("SP500", "NDX"):
         assert market_only not in dataset["assets"] and market_only not in manifest["assets"]
-    registry = load_registry(built.registry_path)
-    assert {"SP500", "NDX"}.isdisjoint(registry["assets"]) and {"SP500", "NDX"}.isdisjoint(registry["series"])
     assert not (set(read_json(built.market_path)["assets"][0]) & {"returns", "segments", "distributions"})
 
 

@@ -93,14 +93,20 @@ export async function parseData(datasetValue: unknown, manifestValue: unknown): 
   return { data: { dataset, manifest } }
 }
 
-async function fetchJson(url: string, fetcher: typeof fetch): Promise<{ value: unknown } | { problem: string; corrupt?: boolean }> {
+/**
+ * One JSON file. `missing` marks a file that is simply not there (a 404, or a static host answering a missing path with its
+ * index page and a 200), as against `corrupt`, a file that arrived and is broken.
+ */
+export type FetchedJson = { value: unknown } | { problem: string; corrupt?: boolean; missing?: boolean }
+
+export async function fetchJson(url: string, fetcher: typeof fetch): Promise<FetchedJson> {
   let response: Response
   try {
     response = await fetcher(url)
   } catch {
     return { problem: `${url}에 연결하지 못했습니다.` }
   }
-  if (!response.ok) return { problem: `${url}: 응답 코드 ${response.status}` }
+  if (!response.ok) return { problem: `${url}: 응답 코드 ${response.status}`, ...(response.status === 404 ? { missing: true } : {}) }
   let body: string
   try {
     body = await response.text()
@@ -111,7 +117,7 @@ async function fetchJson(url: string, fetcher: typeof fetch): Promise<{ value: u
     return { value: JSON.parse(body) }
   } catch {
     // A static host often answers a missing path with its index.html and a 200. Anything else did arrive, and is broken.
-    return body.trimStart().startsWith('<') ? { problem: `${url}: JSON이 아닙니다.` } : { problem: `${url}: JSON으로 읽지 못했습니다. 파일이 잘렸거나 손상됐을 수 있습니다.`, corrupt: true }
+    return body.trimStart().startsWith('<') ? { problem: `${url}: JSON이 아닙니다.`, missing: true } : { problem: `${url}: JSON으로 읽지 못했습니다. 파일이 잘렸거나 손상됐을 수 있습니다.`, corrupt: true }
   }
 }
 

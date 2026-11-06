@@ -5,8 +5,8 @@ import { useEffect, useMemo, useState } from 'react'
 import '../account/account.css'
 import './market.css'
 import { loadMarket, type MarketLoad } from '../../data/loadMarket'
-import { signedPct, tone } from '../../lib/format'
-import { marketLevel, summarizeMarketAsset, type MarketRow } from '../../lib/market'
+import { plain, signedPct, tone } from '../../lib/format'
+import { summarizeMarketAsset, type MarketRow } from '../../lib/market'
 
 const UPDATE_COMMAND = '.venv/bin/python scripts/update_data.py --incremental'
 
@@ -107,7 +107,7 @@ function MarketRowView({ row }: { row: MarketRow }) {
           </span>
         ) : null}
       </th>
-      <td>{row.last === null ? <span className="mkt__none">—</span> : marketLevel(row.last)}</td>
+      <td>{row.last === null ? <span className="mkt__none">—</span> : plain(row.last, 2)}</td>
       <td className="mkt__col-asof">{row.asOf ?? <span className="mkt__none">—</span>}</td>
       <td>
         <Change value={row.change1d} />
