@@ -525,6 +525,9 @@ pub fn log(gw: &Gateway, kind: Option<&str>, before: Option<u64>) -> Value {
                     obj.insert("qty".into(), json!(f.filled_qty));
                     obj.insert("priceUsd".into(), json!(money(f.avg_price_usd)));
                     let side = core.view.orders.get(&f.order_id).map(|o| o.side);
+                    if let Some(o) = core.view.orders.get(&f.order_id) {
+                        obj.insert("symbol".into(), json!(o.symbol));
+                    }
                     if let Some(s) = side {
                         obj.insert(
                             "side".into(),

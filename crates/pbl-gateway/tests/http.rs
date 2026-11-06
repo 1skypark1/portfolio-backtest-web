@@ -1076,6 +1076,16 @@ async fn log_fill_rows_carry_the_side_and_an_adverse_positive_diff() {
             "a fill that cost 1% is +1.0 for a buy and for a sell: {it}"
         );
         assert!(it["side"] == "BUY" || it["side"] == "SELL");
+        let want = if it["side"] == "BUY" {
+            &buy.symbol
+        } else {
+            &sell.symbol
+        };
+        assert_eq!(
+            it["symbol"],
+            want.as_str(),
+            "a fill row names its symbol: {it}"
+        );
     }
     assert!(items.iter().any(|i| i["side"] == "BUY") && items.iter().any(|i| i["side"] == "SELL"));
 }
