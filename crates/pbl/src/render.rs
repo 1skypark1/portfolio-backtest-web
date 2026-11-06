@@ -45,6 +45,17 @@ fn reason_ok(s: &str) -> bool {
         && b.iter().all(|c| c.is_ascii_lowercase() || *c == b'-')
 }
 
+/// A passkey fingerprint: four groups of four lowercase hex digits.
+pub fn fingerprint_ok(s: &str) -> bool {
+    let parts: Vec<&str> = s.split('-').collect();
+    parts.len() == 4
+        && parts.iter().all(|p| {
+            p.len() == 4
+                && p.bytes()
+                    .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
+        })
+}
+
 /// Hash prefixes are short lowercase hex.
 fn hash_prefix_ok(s: &str) -> bool {
     (1..=16).contains(&s.len())
@@ -59,7 +70,7 @@ fn json(v: serde_json::Result<String>) -> Rendered {
     }
 }
 
-fn stamp(m: Millis) -> String {
+pub fn stamp(m: Millis) -> String {
     serde_json::to_value(m)
         .ok()
         .and_then(|v| v.as_str().map(str::to_string))
@@ -81,6 +92,8 @@ pub fn render(cmd: &Command, resp: Response) -> Rendered {
             done("ok\n".into())
         }
         (Command::KeyImport, Response::Ok {}) => done("stored\n".into()),
+        (Command::Halt, Response::Ok {}) => done("halted\n".into()),
+        (Command::SessionsRevoke, Response::Ok {}) => done("sessions revoked\n".into()),
         (Command::PasskeyRevoke(_), Response::Ok {}) => done("revoked\n".into()),
         (Command::Status { .. }, Response::Status(s)) => {
             if !hash_prefix_ok(&s.head_hash_prefix) {

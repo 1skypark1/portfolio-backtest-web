@@ -2,6 +2,37 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-06: M6 SEC1·SEC2 수정, CLI·런북 (SEC 세션, Claude Opus 5.5 high)
+
+S12 검토의 SEC1(차단), SEC2, SEC3, R-S2, R-S3, R-O1, R-O4, R-O7, G1을 소유자 결정 1·2·5·7대로 고쳤다. 정한 것은 [결정](decisions.md)의 "M6 SEC" 절, 계약 문장 초안은 [SEC 계약 초안](m6/sec-contract-draft.md)이다.
+
+- **SEC1.**
+  - plist 틀에 `Sockets`(`Listeners`, `127.0.0.1`, IPv4)를 두고 `ops/install.sh --port`로 채운다.
+  - 게이트웨이는 `main.rs`의 `launch_activate_socket`(유일한 unsafe, 새 의존성 없음)으로 받은 소켓만 쓴다. 소켓이 없거나 다르면 토큰 잠금보다 먼저 `CONFIG_INVALID`로 거부하고, 어느 단계의 시작 거부든 대기 중인 연결을 닫는다(재검토에서 설정 오류·관리 소켓 실패 경로까지 넓혔다).
+  - 카나리는 포트의 리스너 소유자(launchd 또는 서비스 사용자)와 Serve 대상(`127.0.0.1`만)을 본다.
+- **G1.** 카나리 리스너 시험을 고정한 `netstat`·`lsof`·`ps`·`ifconfig` 출력으로 바꿨다. 플랫폼 조건과 건너뜀이 없다(ops 시험 15건, 건너뜀 0).
+- **SEC2.**
+  - `/enroll/verify`는 자격을 메모리에 5분 대기시키고 코드를 없앤다.
+  - 관리 프로토콜에 `PasskeyPending`·`PasskeyApprove{fingerprint}`·`PasskeyReject`를 더했다.
+  - `passkey enroll`은 코드를 찍고 기다린 뒤 지문을 보이고 `yes`일 때만 승인한다. 승인 때 `PASSKEY_ENROLLED`를 쓴다. 등록이 대기에 들어가면 `attention` 알림을 보낸다.
+  - 폰은 자기 자격 id로 같은 지문을 계산해 보인다(`webauthn.ts`, `LoginScreen.tsx`. Rust·TS 같은 벡터, e2e 확인).
+- **R-S3.** CLI `halt`, `sessions revoke`.
+- **런북·README.** R-S2(IP 반영 전 재개하면 재시작부터), R-O4(첫날 `toss shape-check`와 `gateway.log`의 `SHAPE` 줄), R-O7(원본 체크아웃에서 빌드), SEC3(별도 Terminal.app, `sudo -k`), 포트 선점 침해 절차(즉시 `sessions revoke`, 폰 데이터 정리), plist가 바뀐 업그레이드는 `bootout` 뒤 `bootstrap`. API README의 오류 단어를 코드와 맞췄다(R-O1).
+- **시험 먼저.**
+  - 시험을 먼저 쓰고 실패를 확인했다. 게이트웨이 시작 시험은 `launchd` 모듈과 `sockets` 필드가 없어 컴파일 실패했다. ops 시험 6건, 등록 대기 시험(관리 요청 처리 없음), CLI 시험, TS 지문 시험(`credentialFingerprint is not a function`)이 실패했다.
+  - 검토 뒤의 시험(이름 속 `:1`, `localhost` 대상, 거부 뒤 큐)도 먼저 실패를 봤다. 순서 시험(`the_socket_is_checked_before_the_token_lock`)은 지금 순서를 고정하는 것이라 처음부터 통과했다.
+  - 구현과 시험이 같은 커밋에 있어 순서는 커밋으로 보이지 않는다. 커밋 `18f570b`("WIP:")는 CLI 승인 흐름, `halt`·`sessions revoke`, 런북, README를 담았다.
+- **1차 검토.**
+  - reviewer(Opus high): 차단 0, 수정 권장 5, 선택 8.
+    - 반영: 수정 권장 5건 전부(카나리 pid 파싱, 거부 뒤 큐 비우기, Serve `localhost` 거부, 포트 선점 뒤 폰 정리와 즉시 폐기, 기록), 선택 1·2·3·4·5·7·8.
+    - 반영하지 않음: 선택 6(운영 `bind` 포트 0 거부). 포트 0은 launchd가 이미 만든 소켓과의 비교만 느슨하게 하고, 시험 전부가 포트 0을 쓴다.
+  - `/security-review`: 신뢰도 7 이상 0건.
+  - 같은 reviewer의 좁은 재검토(`3a4e15c`): 차단 0, 수정 권장 1(설정 오류 등 소켓 검사 전의 거부와 관리 소켓 실패 뒤에는 큐를 비우지 않음), 선택 2(`fcntl` 실패 판정 `== -1`, 런북 재선점 시 2번으로). 모두 고쳤다. 큐 시험에 두 경우를 더해 먼저 실패를 확인했다.
+- **한계.**
+  - launchd의 실제 동작은 실측하지 않았다(launchctl 금지). 재부팅 뒤 서비스 사용자 로그인 전과 `bootout` 동안에는 포트가 비어 있다.
+  - 등록 알림은 N4의 6시간 제한 때문에 빠질 수 있다.
+  - 대기 자격은 재시작하면 사라진다.
+
 ## 2026-11-06: M6 S8 후속, 종가 대비 차이 `diffVsCloseBp` (Claude Sonnet 5.5 high)
 
 - 한 일: R8의 `diffVsCloseBp`를 구현했다(소유자 결정 3, DA2). 종가가 필요한 체결이 있는 점검이 그날이 닫힌 뒤(또는 이후 날짜)에 종목의 최근 일봉 10개(`adjusted=false`, A21)를 읽고, 종가 없이 기록된 체결을 같은 `FILL_OBSERVED`(같은 `orderId`·`observedAt`)로 `diffVsCloseBp`를 채워 한 번 더 쓴다. 접힘은 `(orderId, observedAt)`당 한 행이라 체결 수, `fills/summary`, `/log`에는 한 번만 나온다(로그는 가장 최근 행만 보인다). 마감 뒤 처음 보인 체결은 처음부터 종가를 담는다. 종가가 없으면 비우고 아무것도 쓰지 않는다. 값은 `diffVsRefBp`와 같은 원시 부호((평균−종가)/종가)로 장부에 둔다. §8.12에 이 값을 내는 키는 없어 `/log`의 `diffPct`와 `meanDiffPct`는 그대로 참조가 대비다.
@@ -26,6 +57,7 @@
 - 검토: 1차 검토: 차단 0, 수정 권장 4(reviewer Opus high 2, data-auditor Fable high 2: 달력이 `date`를 무시하면 짧은 일수 목록이 오류 없는 보고가 되는 것, 걷기 상한이 말없이 잘리는 것, 두 검토자가 같은 둘을 지적). 둘 다 고쳤다.
 - 한계: 실제 토스가 `date`를 어떻게 처리하는지는 확인하지 못했다(가짜 서버는 `date`를 무시하므로 소켓 시험은 시작일이 오늘일 때만 달력을 걷는다). 설치한 날은 시작 전에 열렸으면 세지 않는다. 정지로 읽기가 멈춰 있으면 원장 부분만의 보고도 못 받는다(검토자 선택 제안, 하지 않았다).
 - CI: 병합 푸시 실행 42158398340과 42158738658은 뒤이은 푸시에 밀려 취소됐고, 같은 변경을 담은 실행 42159563752(`b8533af`)는 성공했다(`pbl-gateway` 시험 전부 통과).
+
 
 ## 2026-11-06: S12 뒤 소유자 결정 7개 (지휘 세션, Claude Opus 5.5)
 

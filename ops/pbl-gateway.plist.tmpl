@@ -1,12 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  LaunchAgent template for pbl-gateway. ops/install.sh fills the three double-underscore markers below; nothing else is substituted
+  LaunchAgent template for pbl-gateway. ops/install.sh fills the four double-underscore markers below; nothing else is substituted
   and no secret ever goes in this file (keys live in the service user's Keychain).
 
-  Restart policy: KeepAlive/Crashed restarts the service only after a crash-like signal. A start refusal exits with
-  status 2 (misconfiguration, missing ledger, token lock held) and is NOT restarted, so launchd never loops on it.
-  A plain `exit 0` is a clean stop and is not restarted either. ThrottleInterval is the floor between two starts.
+  Socket (SEC1, CONTRACT section 8.2): launchd creates 127.0.0.1:<port> when the job is loaded and holds it until the job is
+  unloaded (bootout), across restarts, crashes and throttling. The gateway takes this socket and never binds a port itself;
+  without it the gateway refuses to start (CONFIG_INVALID, log START LAUNCHD_SOCKET_MISSING). If another process already holds
+  the port when the job is loaded, launchd cannot create the socket and the gateway does not come up: runbook section 7.
+
+  Restart policy: KeepAlive/Crashed restarts the service after a crash-like signal. A start refusal exits with status 2
+  (misconfiguration, missing ledger, token lock held) and a plain `exit 0` is a clean stop; neither is restarted on its own.
+  Because the job has a socket, launchd starts it again when a connection arrives on the port while it is not running
+  (on demand), no more often than ThrottleInterval (the floor between two starts).
 -->
 <plist version="1.0">
 <dict>
@@ -29,6 +35,20 @@
   </dict>
   <key>ThrottleInterval</key>
   <integer>60</integer>
+  <key>Sockets</key>
+  <dict>
+    <key>Listeners</key>
+    <dict>
+      <key>SockNodeName</key>
+      <string>127.0.0.1</string>
+      <key>SockServiceName</key>
+      <string>__PORT__</string>
+      <key>SockFamily</key>
+      <string>IPv4</string>
+      <key>SockType</key>
+      <string>stream</string>
+    </dict>
+  </dict>
   <key>ProcessType</key>
   <string>Background</string>
   <key>StandardOutPath</key>

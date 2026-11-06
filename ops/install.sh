@@ -1,10 +1,11 @@
 #!/bin/bash
 # Installs pbl-gateway and pbl for the service user. Run by the owner from an admin account; see docs/m6/runbook.md.
 #
-#   ops/install.sh --service-user NAME [--bin-dir DIR] [--dist DIR] [--yes]
+#   ops/install.sh --service-user NAME [--port N] [--bin-dir DIR] [--dist DIR] [--yes]
 #
 # Shows the plan first and asks for "yes". Safe to run again: every step converges to the same state. It does not touch
 # secrets, create accounts, run launchctl or tailscale, create the ledger, or write settings.json.
+# --port (default 8787) is the loopback port launchd holds for the gateway; `bind` in settings.json must name the same.
 #
 # Test only: --test-root DIR puts every destination under DIR and skips the user lookup, sudo and chown.
 set -euo pipefail
@@ -15,6 +16,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 svc_user=""
+port="8787"
 bin_dir="$REPO_DIR/target/release"
 dist_dir="$REPO_DIR/dist"
 assume_yes=0
@@ -25,11 +27,12 @@ die() { echo "install: $*" >&2; exit 1; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --service-user) [ $# -ge 2 ] || die "--service-user needs a value"; svc_user="$2"; shift 2 ;;
+    --port) [ $# -ge 2 ] || die "--port needs a value"; port="$2"; shift 2 ;;
     --bin-dir) [ $# -ge 2 ] || die "--bin-dir needs a value"; bin_dir="$2"; shift 2 ;;
     --dist) [ $# -ge 2 ] || die "--dist needs a value"; dist_dir="$2"; shift 2 ;;
     --test-root) [ $# -ge 2 ] || die "--test-root needs a value"; test_root="$2"; shift 2 ;;
     --yes) assume_yes=1; shift ;;
-    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
 done
@@ -38,6 +41,10 @@ done
 case "$svc_user" in
   *[!a-z0-9_-]*|"") die "service user name must be lowercase letters, digits, - or _" ;;
 esac
+case "$port" in
+  ''|*[!0-9]*|0*) die "--port must be a number from 1 to 65535" ;;
+esac
+if [ "${#port}" -gt 5 ] || [ "$port" -gt 65535 ]; then die "--port must be a number from 1 to 65535"; fi
 
 # ---- locations ------------------------------------------------------------
 if [ -n "$test_root" ]; then
@@ -105,6 +112,7 @@ This will, for service user '$svc_user':
   3. copy settings.example.json          -> $lib/settings.example.json
   4. create the storage folder (0700)    -> $store
   5. install the LaunchAgent plist       -> $plist
+     (launchd holds 127.0.0.1:$port for the gateway; settings.json "bind" must be "127.0.0.1:$port")
 
 It will NOT: create accounts, write settings.json, create the ledger, import keys, run launchctl or tailscale.
 EOF
@@ -143,7 +151,7 @@ run mkdir -p "$agents"
 own "$svc_user" "$agents"
 rendered="$(mktemp)"
 trap 'rm -f "$rendered"' EXIT
-sed -e "s|__LABEL__|$LABEL|g" -e "s|__BIN__|$lib|g" -e "s|__DIR__|$store|g" \
+sed -e "s|__LABEL__|$LABEL|g" -e "s|__BIN__|$lib|g" -e "s|__DIR__|$store|g" -e "s|__PORT__|$port|g" \
   "$SCRIPT_DIR/pbl-gateway.plist.tmpl" > "$rendered"
 if grep -q '__[A-Z]*__' "$rendered"; then die "unfilled placeholder in the rendered plist"; fi
 run install -m 0644 "$rendered" "$plist"

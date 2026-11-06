@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use pbl_account::admin::{AckItem, PasskeyItem, Request, Response, Secret};
+use pbl_account::admin::{AckItem, PasskeyItem, PendingPasskey, Request, Response, Secret};
 use pbl_account::code::Code;
 use pbl_account::time::Millis;
 
@@ -193,13 +193,163 @@ fn key_import_takes_no_arguments_and_the_error_never_echoes_them() {
     assert!(gw.finish().is_empty());
 }
 
+const FP: &str = "d9b9-0742-146d-c286";
+
+fn pending(fp: Option<&str>) -> Reply {
+    Reply::ok(Response::PasskeyPending {
+        pending: fp.map(|f| PendingPasskey {
+            fingerprint: f.into(),
+            expires_at: Millis(NOW_MS + 300_000),
+        }),
+    })
+}
+
+fn code_until(ms: i64) -> Reply {
+    Reply::ok(Response::EnrollCode {
+        code: Secret::new("a1b2c3d4e5f60718"),
+        expires_at: Millis(NOW_MS + ms),
+    })
+}
+
+/// SEC2: `passkey enroll` waits for the phone, shows the new passkey's fingerprint and activates it only on "yes".
+#[test]
+fn passkey_enroll_waits_shows_the_fingerprint_and_approves_on_yes() {
+    let gw = FakeGateway::start(vec![
+        code_until(600_000),
+        pending(None),
+        pending(None),
+        pending(Some(FP)),
+        ok(),
+    ]);
+    let mut t = FakeTerm::owner(&["yes\n"]);
+    let e = go(&["passkey", "enroll"], &cfg(&gw.sock), &mut t);
+    assert_eq!(e.code, 0, "{}", e.err);
+    assert!(e.out.contains("a1b2c3d4e5f60718"), "{}", e.out);
+    assert!(e.out.contains(&format!("fingerprint: {FP}")), "{}", e.out);
+    assert!(e.out.contains("approved"), "{}", e.out);
+    assert_eq!(t.reads, 1);
+    assert!(t.prompts[0].contains("phone"), "{:?}", t.prompts);
+    assert_eq!(
+        gw.finish(),
+        vec![
+            Request::PasskeyEnrollCode {},
+            Request::PasskeyPending {},
+            Request::PasskeyPending {},
+            Request::PasskeyPending {},
+            Request::PasskeyApprove {
+                fingerprint: FP.into()
+            },
+        ]
+    );
+}
+
+#[test]
+fn any_answer_but_yes_discards_the_passkey() {
+    for answer in ["no", "y", "YES please", ""] {
+        let gw = FakeGateway::start(vec![code_until(600_000), pending(Some(FP)), ok()]);
+        let mut t = FakeTerm::owner(&[answer]);
+        let e = go(&["passkey", "enroll"], &cfg(&gw.sock), &mut t);
+        assert_eq!(e.code, 1, "{answer:?}");
+        assert!(e.out.contains("discarded"), "{}", e.out);
+        assert_eq!(
+            gw.finish().last(),
+            Some(&Request::PasskeyReject {}),
+            "{answer:?}"
+        );
+    }
+    // the terminal fails to give an answer: discarded as well
+    let gw = FakeGateway::start(vec![code_until(600_000), pending(Some(FP)), ok()]);
+    let e = go(
+        &["passkey", "enroll"],
+        &cfg(&gw.sock),
+        &mut FakeTerm::owner(&[]),
+    );
+    assert_eq!(e.code, 1);
+    assert_eq!(gw.finish().last(), Some(&Request::PasskeyReject {}));
+}
+
+#[test]
+fn nothing_registered_before_the_code_expires_adds_nothing() {
+    let mut replies = vec![code_until(40)];
+    replies.extend((0..400).map(|_| pending(None)));
+    let gw = FakeGateway::start(replies);
+    let mut t = FakeTerm::owner(&[]);
+    let e = go(&["passkey", "enroll"], &cfg(&gw.sock), &mut t);
+    assert_eq!(e.code, 1);
+    assert!(e.err.contains("expired"), "{}", e.err);
+    assert_eq!(t.reads, 0, "nothing to approve");
+    let seen = gw.finish();
+    assert!(seen.len() >= 2);
+    assert!(
+        seen.iter().all(|r| matches!(
+            r,
+            Request::PasskeyEnrollCode {} | Request::PasskeyPending {}
+        )),
+        "{seen:?}"
+    );
+}
+
+#[test]
+fn a_fingerprint_of_the_wrong_form_is_not_shown_or_approved() {
+    let gw = FakeGateway::start(vec![
+        code_until(600_000),
+        pending(Some("d9b9-0742-146d-c286\u{1b}[2J")),
+        ok(),
+    ]);
+    let mut t = FakeTerm::owner(&["yes"]);
+    let e = go(&["passkey", "enroll"], &cfg(&gw.sock), &mut t);
+    assert_eq!(e.code, 1);
+    assert_eq!(t.reads, 0, "never asked");
+    assert!(!e.out.contains('\u{1b}') && !e.err.contains('\u{1b}'));
+    assert_eq!(gw.finish().last(), Some(&Request::PasskeyReject {}));
+}
+
+#[test]
+fn an_approval_the_gateway_refuses_is_reported() {
+    let gw = FakeGateway::start(vec![
+        code_until(600_000),
+        pending(Some(FP)),
+        Reply::ok(Response::Refused {
+            code: None,
+            reason: "fingerprint-mismatch".into(),
+        }),
+    ]);
+    let e = go(
+        &["passkey", "enroll"],
+        &cfg(&gw.sock),
+        &mut FakeTerm::owner(&["yes"]),
+    );
+    assert_eq!(e.code, 1);
+    assert!(e.err.contains("fingerprint-mismatch"), "{}", e.err);
+    gw.finish();
+}
+
+/// R-S3: the Mac halt (H2) and revoking every session (W3) from the CLI. Neither is owner-only: both only stop things.
+#[test]
+fn halt_and_sessions_revoke_go_to_the_gateway() {
+    let gw = FakeGateway::start(vec![ok(), ok()]);
+    let c = cfg(&gw.sock);
+    let h = go(&["halt"], &c, &mut FakeTerm::piped());
+    assert_eq!(h.code, 0, "{}", h.err);
+    assert_eq!(h.out, "halted\n");
+    let r = go(&["sessions", "revoke"], &c, &mut FakeTerm::piped());
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert_eq!(r.out, "sessions revoked\n");
+    assert_eq!(
+        gw.finish(),
+        vec![Request::Halt {}, Request::SessionsRevoke {}]
+    );
+}
+
 #[test]
 fn passkey_enroll_list_revoke() {
     let gw = FakeGateway::start(vec![
         Reply::ok(Response::EnrollCode {
             code: Secret::new("482913"),
-            expires_at: Millis(946_684_800_000),
+            expires_at: Millis(NOW_MS + 600_000),
         }),
+        pending(Some(FP)),
+        ok(),
         Reply::ok(Response::PasskeyList {
             items: vec![
                 PasskeyItem {
@@ -215,10 +365,10 @@ fn passkey_enroll_list_revoke() {
         ok(),
     ]);
     let c = cfg(&gw.sock);
-    let mut t = FakeTerm::owner(&[]);
+    let mut t = FakeTerm::owner(&["yes"]);
     let e = go(&["passkey", "enroll"], &c, &mut t);
     assert_eq!(e.code, 0, "{}", e.err);
-    assert!(e.out.contains("482913") && e.out.contains("2000-01-01"));
+    assert!(e.out.contains("482913") && e.out.contains("2026-11-06"));
     // `passkey list` is not owner-only: it works without a terminal.
     let l = go(&["passkey", "list"], &c, &mut FakeTerm::piped());
     assert_eq!(l.code, 0);
@@ -228,6 +378,10 @@ fn passkey_enroll_list_revoke() {
         gw.finish(),
         vec![
             Request::PasskeyEnrollCode {},
+            Request::PasskeyPending {},
+            Request::PasskeyApprove {
+                fingerprint: FP.into()
+            },
             Request::PasskeyList {},
             Request::PasskeyRevoke {
                 credential_id: "cred-b".into()

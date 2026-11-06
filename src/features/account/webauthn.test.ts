@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assertionToJson, attestationToJson, bytesToB64url, b64urlToBytes, toCreationOptions, toRequestOptions } from './webauthn'
+import { assertionToJson, attestationToJson, bytesToB64url, b64urlToBytes, credentialFingerprint, toCreationOptions, toRequestOptions } from './webauthn'
 
 const buf = (...n: number[]): ArrayBuffer => new Uint8Array(n).buffer
 
@@ -103,5 +103,12 @@ describe('credentials to the gateway', () => {
       response: { attestationObject: 'Bw', clientDataJSON: 'CA' },
       extensions: {},
     })
+  })
+})
+
+describe('the passkey fingerprint the Mac also shows (SEC2)', () => {
+  it('matches the gateway on the same vectors (crates/pbl-gateway/src/session.rs)', async () => {
+    expect(await credentialFingerprint('cred-1')).toBe('d9b9-0742-146d-c286')
+    expect(await credentialFingerprint(bytesToB64url(Uint8Array.from({ length: 16 }, (_, i) => i + 1)))).toBe('9c6c-8a0e-30b9-ecba')
   })
 })

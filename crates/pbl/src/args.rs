@@ -11,6 +11,10 @@ pub enum Command {
     Status {
         redacted: bool,
     },
+    /// The Mac halt (`by = owner-mac`, H2).
+    Halt,
+    /// Ends every session (W3, `SESSIONS_REVOKED`).
+    SessionsRevoke,
     Resume {
         codes: Vec<Code>,
         confirm_single_issuer: bool,
@@ -172,6 +176,14 @@ pub fn parse(args: &[String]) -> Result<Parsed, UsageError> {
                 redacted: !f.is_empty(),
             }
         }
+        ["halt", ..] => {
+            flags(rest_at(1), &[])?;
+            Command::Halt
+        }
+        ["sessions", "revoke"] => {
+            flags(rest_at(2), &[])?;
+            Command::SessionsRevoke
+        }
         ["resume", ..] => parse_codes(rest_at(1))?,
         ["ack", ..] => match rest_at(1) {
             [a] if a == "--list" => Command::AckList,
@@ -227,6 +239,8 @@ pub const USAGE: &str = "\
 usage: pbl [--socket PATH] [--dir PATH] <command>
 
   status [--redacted]
+  halt                             (stops checks and plans; lifting it is `resume --codes OWNER_HALT`)
+  sessions revoke                  (logs every phone out; a passkey login is needed again)
   shadow report [--redacted]
   shadow verify
   ledger verify [--offline]        (--offline reads the storage folder read-only; no gateway needed)
@@ -237,7 +251,8 @@ owner terminal only (stdin must be a terminal):
   resume --codes CODE[,CODE...] [--confirm-single-issuer]
   ack --list | ack <orderId> | ack --position
   key import                       (client id and secret are typed at hidden prompts)
-  passkey enroll
+  passkey enroll                   (prints a code for the phone, waits for its registration, shows the new passkey's
+                                    fingerprint and activates it only when you type yes)
   passkey revoke <credentialId>
   ledger init --trading-date YYYY-MM-DD [--recover]
                                    (works in the storage folder with the gateway stopped; the date is the last
@@ -336,6 +351,8 @@ mod tests {
             Command::ShadowReport { redacted: false }
         );
         assert_eq!(cmd(&["toss", "shape-check"]), Command::TossShapeCheck);
+        assert_eq!(cmd(&["halt"]), Command::Halt);
+        assert_eq!(cmd(&["sessions", "revoke"]), Command::SessionsRevoke);
     }
 
     #[test]
@@ -373,6 +390,9 @@ mod tests {
         );
         assert!(p(&["ledger", "verify", "--offline", "--offline"]).is_err());
         assert!(p(&["--dir", "/a", "--dir", "/b", "status"]).is_err());
+        assert!(p(&["halt", "now"]).is_err());
+        assert!(p(&["sessions"]).is_err());
+        assert!(p(&["sessions", "revoke", "all"]).is_err());
     }
 
     #[test]

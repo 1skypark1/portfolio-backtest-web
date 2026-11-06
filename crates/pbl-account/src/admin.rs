@@ -65,8 +65,18 @@ pub enum Request {
         client_id: Secret,
         client_secret: Secret,
     },
-    /// Issue a one-time passkey enrollment code valid for 10 minutes.
+    /// Issue a one-time passkey enrollment code valid for 10 minutes. A passkey the phone registers with it waits, inactive,
+    /// until the owner approves it from the Mac (SEC2); a new code discards a waiting one.
     PasskeyEnrollCode {},
+    /// The passkey waiting for approval, if any: its fingerprint, which the phone shows too.
+    PasskeyPending {},
+    /// Activate the waiting passkey. `fingerprint` is the one the owner was shown; a different or expired one is refused and
+    /// the waiting passkey is discarded.
+    PasskeyApprove {
+        fingerprint: String,
+    },
+    /// Discard the waiting passkey.
+    PasskeyReject {},
     PasskeyList {},
     PasskeyRevoke {
         credential_id: String,
@@ -97,6 +107,8 @@ impl Request {
                 | Request::AckPosition {}
                 | Request::KeyImport { .. }
                 | Request::PasskeyEnrollCode {}
+                | Request::PasskeyApprove { .. }
+                | Request::PasskeyReject {}
                 | Request::PasskeyRevoke { .. }
                 | Request::LedgerInit { .. }
         )
@@ -112,6 +124,8 @@ impl Request {
                 | Request::AckPosition {}
                 | Request::KeyImport { .. }
                 | Request::PasskeyEnrollCode {}
+                | Request::PasskeyApprove { .. }
+                | Request::PasskeyReject {}
                 | Request::PasskeyRevoke { .. }
                 | Request::SessionsRevoke {}
                 | Request::LedgerInit { .. }
@@ -169,6 +183,16 @@ pub struct PasskeyItem {
     pub revoked: bool,
 }
 
+/// A passkey registered from the phone and not yet approved. The fingerprint is not a secret: it identifies the credential
+/// so the owner can compare the Mac and the phone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PendingPasskey {
+    pub fingerprint: String,
+    /// After this the gateway discards it.
+    pub expires_at: Millis,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "res",
@@ -194,6 +218,9 @@ pub enum Response {
     EnrollCode {
         code: Secret,
         expires_at: Millis,
+    },
+    PasskeyPending {
+        pending: Option<PendingPasskey>,
     },
     ShadowReport(ShadowReportRedacted),
     /// Result of ledger verify, shadow verify or the shape check: how many differences were found.
@@ -254,6 +281,11 @@ mod tests {
                 client_secret: Secret::new("sec"),
             },
             Request::PasskeyEnrollCode {},
+            Request::PasskeyPending {},
+            Request::PasskeyApprove {
+                fingerprint: "d9b9-0742-146d-c286".into(),
+            },
+            Request::PasskeyReject {},
             Request::PasskeyList {},
             Request::PasskeyRevoke {
                 credential_id: "c".into(),
@@ -282,6 +314,23 @@ mod tests {
             }],
         };
         assert_eq!(decode::<Response>(&encode(&resp).unwrap()), Ok(resp));
+        let resp = Response::PasskeyPending {
+            pending: Some(PendingPasskey {
+                fingerprint: "d9b9-0742-146d-c286".into(),
+                expires_at: Millis(5),
+            }),
+        };
+        assert_eq!(decode::<Response>(&encode(&resp).unwrap()), Ok(resp));
+        assert_eq!(
+            String::from_utf8(
+                encode(&Request::PasskeyApprove {
+                    fingerprint: "ab".into()
+                })
+                .unwrap()
+            )
+            .unwrap(),
+            "{\"cmd\":\"passkeyApprove\",\"fingerprint\":\"ab\"}\n"
+        );
     }
 
     #[test]
@@ -363,6 +412,8 @@ mod tests {
                 "AckPosition",
                 "KeyImport",
                 "PasskeyEnrollCode",
+                "PasskeyApprove",
+                "PasskeyReject",
                 "PasskeyRevoke",
                 "LedgerInit"
             ]

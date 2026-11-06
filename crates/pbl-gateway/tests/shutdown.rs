@@ -23,6 +23,7 @@ async fn sigterm_stops_cleanly_closing_the_socket_and_releasing_the_locks() {
         keys: Arc::new(MemoryKeyStore::default()),
         clock: Arc::new(ManualGwClock::new(T0)),
         broker_factory: None,
+        sockets: handed_socket(),
     })
     .await
     .unwrap();

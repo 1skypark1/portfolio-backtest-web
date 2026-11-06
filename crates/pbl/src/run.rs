@@ -17,6 +17,8 @@ pub struct Config {
     /// The storage folder for the commands that work in it: `$PBL_DIR`, else the service user's pbl folder.
     pub default_dir: Option<PathBuf>,
     pub timeout: Duration,
+    /// How often `passkey enroll` asks whether the phone has registered.
+    pub poll: Duration,
     /// Wall clock in epoch milliseconds, read once at start.
     pub now_ms: i64,
     /// The running user's id, asked for only when a command needs it (`None`: unknown, so such commands refuse).
@@ -32,6 +34,8 @@ pub trait Terminal {
     fn read_secrets(&mut self, prompts: &[&str]) -> io::Result<Vec<String>> {
         prompts.iter().map(|p| self.read_secret(p)).collect()
     }
+    /// Reads one answer with echo on (a confirmation, not a secret).
+    fn read_line(&mut self, prompt: &str) -> io::Result<String>;
 }
 
 /// `--socket` is handled by the caller; this is the fallback: `$PBL_ADMIN_SOCKET`, else the service user's folder.
@@ -69,6 +73,8 @@ fn request_for(cmd: &Command) -> Option<Request> {
         Command::Status { redacted } => Request::Status {
             redacted: *redacted,
         },
+        Command::Halt => Request::Halt {},
+        Command::SessionsRevoke => Request::SessionsRevoke {},
         Command::Resume {
             codes,
             confirm_single_issuer,
@@ -178,6 +184,9 @@ pub fn run(
         );
         return 2;
     };
+    if cmd == Command::PasskeyEnroll {
+        return enroll(&socket, cfg, term, out, err);
+    }
     let req = match request_for(&cmd) {
         Some(r) => r,
         None => match prompt_pair(term) {
@@ -202,6 +211,120 @@ pub fn run(
     let _ = out.write_all(r.out.as_bytes());
     let _ = err.write_all(r.err.as_bytes());
     r.code
+}
+
+/// `passkey enroll` (SEC2): issue the code, wait for the phone to register a passkey with it, show that passkey's fingerprint
+/// (the phone shows the same one) and activate it only when the owner types `yes`. Anything else, an unreadable answer or a
+/// fingerprint of the wrong form discards it. Without a registration before the code expires nothing is added.
+fn enroll(
+    socket: &std::path::Path,
+    cfg: &Config,
+    term: &mut dyn Terminal,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    let call = |req: &Request| client::request(socket, req, cfg.timeout);
+    let expires_at = match call(&Request::PasskeyEnrollCode {}) {
+        Ok(pbl_account::admin::Response::EnrollCode { code, expires_at }) => {
+            let r = render::render(
+                &Command::PasskeyEnroll,
+                pbl_account::admin::Response::EnrollCode { code, expires_at },
+            );
+            let _ = out.write_all(r.out.as_bytes());
+            let _ = err.write_all(r.err.as_bytes());
+            if r.code != 0 {
+                return r.code;
+            }
+            expires_at
+        }
+        Ok(other) => {
+            let r = render::render(&Command::PasskeyEnroll, other);
+            let _ = out.write_all(r.out.as_bytes());
+            let _ = err.write_all(r.err.as_bytes());
+            return if r.code == 0 { 1 } else { r.code };
+        }
+        Err(e) => {
+            let _ = writeln!(err, "pbl: {e}");
+            return 1;
+        }
+    };
+    let _ = writeln!(
+        out,
+        "Enter the code on the phone. Waiting for its registration (Ctrl-C stops; nothing is added)..."
+    );
+    let _ = out.flush();
+    let left = u64::try_from(expires_at.0.saturating_sub(cfg.now_ms)).unwrap_or(0);
+    let deadline = std::time::Instant::now() + Duration::from_millis(left);
+    let fingerprint = loop {
+        match call(&Request::PasskeyPending {}) {
+            Ok(pbl_account::admin::Response::PasskeyPending { pending: Some(p) }) => {
+                break p.fingerprint;
+            }
+            Ok(pbl_account::admin::Response::PasskeyPending { pending: None }) => {}
+            Ok(other) => {
+                let r = render::render(&Command::PasskeyEnroll, other);
+                let _ = err.write_all(r.err.as_bytes());
+                return 1;
+            }
+            Err(e) => {
+                let _ = writeln!(err, "pbl: {e}");
+                return 1;
+            }
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = writeln!(
+                err,
+                "pbl: the code expired before a passkey was registered; nothing was added"
+            );
+            return 1;
+        }
+        std::thread::sleep(cfg.poll);
+    };
+    let discard = |out: &mut dyn Write, err: &mut dyn Write, why: &str| -> i32 {
+        match call(&Request::PasskeyReject {}) {
+            Ok(pbl_account::admin::Response::Ok {}) => {
+                let _ = writeln!(out, "{why}: the passkey was discarded");
+            }
+            _ => {
+                let _ = writeln!(
+                    err,
+                    "pbl: {why}; the gateway did not confirm the discard, it drops the passkey within five minutes"
+                );
+            }
+        }
+        1
+    };
+    if !render::fingerprint_ok(&fingerprint) {
+        let _ = writeln!(
+            err,
+            "pbl: the gateway sent a fingerprint of the wrong form; it was not shown"
+        );
+        return discard(out, err, "not approved");
+    }
+    let _ = writeln!(
+        out,
+        "A passkey was registered.\nfingerprint: {fingerprint}\nThe phone shows the fingerprint of the passkey it made. Approve only if the two are the same."
+    );
+    let _ = out.flush();
+    let answer = term.read_line("Same fingerprint on the phone? Type yes to approve: ");
+    if !answer.is_ok_and(|a| a.trim() == "yes") {
+        return discard(out, err, "not approved");
+    }
+    match call(&Request::PasskeyApprove { fingerprint }) {
+        Ok(pbl_account::admin::Response::Ok {}) => {
+            let _ = writeln!(out, "approved: the passkey is active; log in on the phone");
+            0
+        }
+        Ok(other) => {
+            let r = render::render(&Command::PasskeyEnroll, other);
+            let _ = err.write_all(r.err.as_bytes());
+            1
+        }
+        Err(e) => {
+            let _ = writeln!(err, "pbl: {e}");
+            1
+        }
+    }
 }
 
 /// The real terminal. Hidden input uses `stty -echo` (no libc dependency); if echo cannot be turned off the prompt fails.
@@ -264,6 +387,15 @@ impl Terminal for StdTerminal {
         drop(guard);
         res?;
         Ok(lines)
+    }
+
+    fn read_line(&mut self, prompt: &str) -> io::Result<String> {
+        let mut e = io::stderr();
+        let _ = write!(e, "{prompt}");
+        let _ = e.flush();
+        let mut line = String::new();
+        io::stdin().lock().take(4096).read_line(&mut line)?;
+        Ok(line)
     }
 }
 
