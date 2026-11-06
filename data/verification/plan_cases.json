@@ -8096,7 +8096,7 @@
       "why": "AAA lowerBp raised to 5500: 6000 bp is in range before, 5000 bp after is out (f); deviation falls (.15 <= .25), so no (e)."
     },
     {
-      "name": "check_h_leg_outside_the_target",
+      "name": "check_i_leg_outside_the_target",
       "op": "check",
       "reason": "band",
       "variant": "full",
@@ -8235,7 +8235,7 @@
         ],
         "capExceeded": false
       },
-      "why": "A leg for ZZZ, which is not a target symbol (S12 DA5). READING: reported as \"h\". Nothing else moves."
+      "why": "A leg for ZZZ, which is not a target symbol (S12 DA5). P10(i). Nothing else moves."
     },
     {
       "name": "check_g_cap_legs_exceeded",
