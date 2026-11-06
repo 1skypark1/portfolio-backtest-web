@@ -5,6 +5,7 @@ import {
   getAccount,
   getContribution,
   getLog,
+  getFillsSummary,
   getPlansCurrent,
   getPushKey,
   getStatus,
@@ -97,6 +98,20 @@ describe('requests', () => {
     expect(calls.map((c) => c.url)).toEqual(['/api/v1/contribution?usd=10.50', '/api/v1/log?kind=PLAN_STATE&before=40', '/api/v1/log'])
     await postSkip('a/b?c').catch(() => {})
     expect(calls[3]!.url).toBe('/api/v1/plans/a%2Fb%3Fc/skip')
+  })
+
+  it('reads the close-price differences when the gateway has them and leaves them out when it has not', async () => {
+    stub((c) =>
+      c.url.includes('fills')
+        ? json({ count: 2, since: '2000-01-03', meanDiffPct: 0.1, meanCloseDiffPct: -0.2, assumedSlipPct: 1 })
+        : json({ items: [{ seq: 2, at: 'a', kind: 'FILL_OBSERVED', code: 'OK', diffPct: 0.1, closeDiffPct: 0.3 }, { seq: 1, at: 'a', kind: 'FILL_OBSERVED', code: 'OK', diffPct: 0.1 }], next: null }),
+    )
+    const page = await getLog({})
+    expect(page.items[0]!.closeDiffPct).toBe(0.3)
+    expect('closeDiffPct' in page.items[1]!).toBe(false)
+    expect((await getFillsSummary()).meanCloseDiffPct).toBe(-0.2)
+    stub(() => json({ count: 0, since: '2000-01-03', meanDiffPct: 0, assumedSlipPct: 1 }))
+    expect('meanCloseDiffPct' in (await getFillsSummary())).toBe(false)
   })
 
   it('posts a target and reads the effective time', async () => {

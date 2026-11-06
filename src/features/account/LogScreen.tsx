@@ -35,6 +35,12 @@ export function LogScreen() {
                     <dt>계획 가격 대비 평균 차이</dt>
                     <dd className={`tone-${diffTone(f.meanDiffPct)}`}>{signedPctText(f.meanDiffPct)}</dd>
                   </div>
+                  {f.meanCloseDiffPct !== undefined ? (
+                    <div>
+                      <dt>종가 대비 평균 차이</dt>
+                      <dd className={`tone-${diffTone(f.meanCloseDiffPct)}`}>{signedPctText(f.meanCloseDiffPct)}</dd>
+                    </div>
+                  ) : null}
                   <div>
                     <dt>계획이 가정한 슬리피지</dt>
                     <dd>{pctText(f.assumedSlipPct)}</dd>
@@ -145,6 +151,16 @@ function Entries() {
                     {/* Without a side the sign cannot be read as favourable or not. */}
                     {!item.side ? '' : diffTone(item.diffPct) === 'up' ? ' (불리)' : diffTone(item.diffPct) === 'down' ? ' (유리)' : ''}
                   </span>
+                ) : null}
+                {item.diffPct !== undefined ? (
+                  item.closeDiffPct !== undefined ? (
+                    <span className={`tone-${diffTone(item.closeDiffPct)}`}>
+                      {' '}
+                      · 종가 대비 {signedPctText(item.closeDiffPct)}
+                    </span>
+                  ) : (
+                    <span> · 종가 전</span>
+                  )
                 ) : null}
               </p>
             ) : null}

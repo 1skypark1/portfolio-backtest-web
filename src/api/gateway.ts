@@ -105,6 +105,8 @@ export interface LogItem {
   qty?: number
   priceUsd?: string
   diffPct?: number
+  /** Against the close; the same sign as diffPct. Absent until the close is known. */
+  closeDiffPct?: number
 }
 
 export interface LogPage {
@@ -116,6 +118,7 @@ export interface FillsSummary {
   count: number
   since: string
   meanDiffPct: number
+  meanCloseDiffPct?: number
   assumedSlipPct: number
 }
 
@@ -307,6 +310,7 @@ function readLog(v: unknown): LogPage {
       if (q.qty !== undefined) item.qty = num(q, 'qty')
       if (q.priceUsd !== undefined) item.priceUsd = str(q, 'priceUsd')
       if (q.diffPct !== undefined) item.diffPct = num(q, 'diffPct')
+      if (q.closeDiffPct !== undefined) item.closeDiffPct = num(q, 'closeDiffPct')
       return item
     }),
     next: numOrNull(o, 'next'),
@@ -364,7 +368,9 @@ function readTargetState(v: unknown): TargetState {
 
 function readFills(v: unknown): FillsSummary {
   const o = obj(v)
-  return { count: num(o, 'count'), since: str(o, 'since'), meanDiffPct: num(o, 'meanDiffPct'), assumedSlipPct: num(o, 'assumedSlipPct') }
+  const out: FillsSummary = { count: num(o, 'count'), since: str(o, 'since'), meanDiffPct: num(o, 'meanDiffPct'), assumedSlipPct: num(o, 'assumedSlipPct') }
+  if (o.meanCloseDiffPct !== undefined) out.meanCloseDiffPct = num(o, 'meanCloseDiffPct')
+  return out
 }
 
 // -------------------------------------------------------------------------------------------------------- request
