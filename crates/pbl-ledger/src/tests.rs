@@ -1016,29 +1016,39 @@ fn kill_child_writer() {
     }
 }
 
+/// Kills and reaps the child even if the parent panics first.
+struct KillOnDrop(std::process::Child);
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 #[test]
 fn sigkill_while_appending_leaves_a_verifiable_chain() {
-    use std::io::{BufRead, BufReader};
+    use std::io::{BufRead, BufReader, Read};
     use std::process::{Command, Stdio};
     let t = Tmp::new();
     drop(Ledger::init(t.path(), T0, 1, b"{}").unwrap());
     let exe = std::env::current_exe().unwrap();
-    let mut prev_tip = 1u64;
     let mut repaired = 0;
     for round in 0..24u64 {
-        let mut child = Command::new(&exe)
-            .args([
-                "--exact",
-                "tests::kill_child_writer",
-                "--nocapture",
-                "--test-threads=1",
-            ])
-            .env(KILL_CHILD_ENV, t.path())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let mut out = BufReader::new(child.stdout.take().unwrap());
+        let mut child = KillOnDrop(
+            Command::new(&exe)
+                .args([
+                    "--exact",
+                    "tests::kill_child_writer",
+                    "--nocapture",
+                    "--test-threads=1",
+                ])
+                .env(KILL_CHILD_ENV, t.path())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::inherit())
+                .spawn()
+                .unwrap(),
+        );
+        let mut out = BufReader::new(child.0.stdout.take().unwrap());
         // Kill after a varying number of appends plus a varying sub-millisecond delay so the signal lands at different
         // points inside the commit / anchor sequence.
         let want = 1 + (round * 5) % 9;
@@ -1048,37 +1058,44 @@ fn sigkill_while_appending_leaves_a_verifiable_chain() {
             if out.read_line(&mut line).unwrap() == 0 {
                 panic!("child exited early in round {round}");
             }
-            if line.starts_with("APPENDED") {
+            // libtest may print "test ... " on the same line before the child's output, so search instead of prefix-match
+            if line.contains("APPENDED ") {
                 seen += 1;
             }
         }
         std::thread::sleep(std::time::Duration::from_micros((round * 397) % 3000));
-        child.kill().unwrap(); // SIGKILL on Unix
-        child.wait().unwrap();
+        child.0.kill().unwrap(); // SIGKILL on Unix
+        child.0.wait().unwrap();
+        // Everything the child printed before dying was a returned (committed) append, including lines still in the pipe.
+        let mut rest = String::new();
+        out.read_to_string(&mut rest).unwrap();
+        let max_reported = rest
+            .lines()
+            .chain(std::iter::once(line.as_str()))
+            .filter_map(|l| l.split("APPENDED ").nth(1)?.trim().parse::<u64>().ok())
+            .max()
+            .unwrap();
 
         let (l, rep) = Ledger::open(t.path())
             .unwrap_or_else(|e| panic!("round {round}: reopen failed: {e:?}"));
+        // open and verify recompute every hash, check prev links and require a gapless seq from 1, so a torn event fails here
         l.verify()
             .unwrap_or_else(|e| panic!("round {round}: verify failed: {e:?}"));
-        assert_eq!(rep.events, rep.tip_seq, "round {round}: gapless chain");
+        // reported appends survive; at most one commit happened after the last printed line
         assert!(
-            rep.tip_seq >= prev_tip + want,
-            "round {round}: events the child reported as appended must survive ({} < {})",
-            rep.tip_seq,
-            prev_tip + want
+            rep.tip_seq >= max_reported && rep.tip_seq <= max_reported + 1,
+            "round {round}: tip {} vs last reported {max_reported}",
+            rep.tip_seq
         );
-        // the last event is whole or absent: it is readable and hashes correctly (verify did that), and nothing sits above it
-        assert!(l.get(rep.tip_seq).unwrap().is_some());
-        assert!(l.get(rep.tip_seq + 1).unwrap().is_none());
         if rep.anchor_repaired {
             repaired += 1;
         }
-        prev_tip = rep.tip_seq;
         drop(l);
     }
     // The ledger is still writable after all the kills.
     let (mut l, _) = Ledger::open(t.path()).unwrap();
-    l.append(T0 + 10_000_000_000, "CHECK", 1, b"{}").unwrap();
+    let next = l.tip_time_ms() + 1; // the child used the wall clock, so do not use a fixed time
+    l.append(next, "CHECK", 1, b"{}").unwrap();
     l.verify().unwrap();
     eprintln!("kill rounds that needed an anchor repair: {repaired}/24");
 }
