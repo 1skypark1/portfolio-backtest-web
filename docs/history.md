@@ -2,6 +2,16 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-06: M6 S8 게이트웨이 `pbl-gateway` (Claude Sonnet 5.5 high)
+
+- 한 일: `crates/pbl-gateway`에 점검 일정(시작 때 한 번, 개장 10분 뒤부터 30분마다 마감 1시간 전까지, 마감 30분 뒤 한 번, 휴장일 하루 한 번), 관측 조립(캘린더·보유·현금·미체결·매도 가능·시세·직전 영업일 일봉 종가·환율·수수료율), 대사와 계획 연결(L8 첫 대사, R3~R7, P13 수동 묶임, 체결 기록, P11·P12, 강제 시험 계획), 정지·재개·ack, 읽기 API와 패스키(webauthn-rs) 세션·등록·목표 변경 재서명, 정적 제공과 CSP, 관리 소켓, 섀도 보고와 재현, 형태 점검, 실행 파일 `pbl-gateway --dir`을 구현했다. 예시 JSON README에 열거값과 오류 형태를 적었다.
+- 검증: 게이트웨이 시험 113개(단위 32, 관리 10, 엔진 7, HTTP 17, 규칙 12, 시나리오 21, 시작 7, WebAuthn 7), 건너뜀 0. 가짜 서버 F1~F13·F26·F27을 모두 통합 시험으로 돌렸고 `post_order_count()`는 0이다. WebAuthn은 `p256`으로 만든 소프트웨어 인증기로 진짜 서명을 시험했다. 원본 체크아웃 `npm run check` 통과(vitest 663, 건너뜀 1: wasm↔native 비교, cargo 533, pytest 767), `cargo deny --locked check` 통과. `check:data`는 엔진·데이터를 안 건드려 생략했다.
+- 검토: 1차 검토: 차단 0, 수정 권장 17(reviewer Opus high 12, data-auditor Fable high 5, `/security-review` 0). 전부 반영하거나 아래에 남겼다. reviewer 재검토에서 새 차단·수정 권장 없음. 최종 코드에 `/security-review`를 다시 돌려 패스키·세션·CSP·소켓·비밀 가림·`FakeAuthn` 부재·읽기 전용을 확인했다.
+- 스스로 정한 것: (1) composite의 밴드 점검은 월의 첫 거래일(백테스트는 전달 마지막 날). (2) 건너뛴 납입 계획은 같은 거래일만 다시 알리지 않는다. (3) 소켓의 `LedgerInit`은 늘 거절하고 장부는 게이트웨이를 멈춘 채 폴더에서 만든다. (4) 보유를 끝에 다시 읽어 달라지면 관측을 버리고 `SNAPSHOT_INCONSISTENT`. (5) 목표 변경은 `/auth/verify`의 `purpose:"target"`이 세션에 붙이는 2분 1회권. (6) 섀도 점검일은 개장 중 관측 뒤의 CHECK가 있는 날, 놓친 점검은 그날 점검이 없는 평일. (7) 같은 variant·다리·`funded`의 계획은 다시 제안하지 않는다. (8) 읽기가 정지된 동안 CHECK를 쓰지 않고, 시작 때 체인 오류는 시작 거부. (9) 충돌 미체결이 있는 동안 계획은 PROPOSED로 남는다. (10) `FILL_OBSERVED.diffVsRefBp`는 (평균−기준)/기준이고 요약만 매도 부호를 뒤집는다. (11) `IP_NOT_ALLOWED` 뒤에는 서비스를 다시 시작해야 재개된다. (12) `Status{redacted:false}`도 같은 `StatusRedacted`. (13) 거절 사유는 S9가 받는 소문자·하이픈 형태. (14) 직전 종가는 캘린더의 직전 영업일 일봉.
+- 한계: `diffVsCloseBp`는 쓰지 않는다(종가 대비 차이 미구현). 재현은 CHECK의 첫 계획 해시와 강제 시험 계획만 다시 만든다(둘째 계획과 규칙 이유는 못 본다). 휴장일에 게이트웨이가 꺼져 있으면 섀도가 놓친 점검으로 센다(보수적). 실제 토스의 일봉 타임스탬프(A21)·주문 `from/to`(A9)·`Date` 헤더(A17)는 가짜 서버의 형태로만 시험했다. `MacKeychain`은 실제 Keychain에서 돌려 보지 않았다. 푸시 구독용 VAPID 공개키를 돌려주는 경로가 계약 §8.12에 없다.
+- 마찰: Bash 거부 패턴 때문에 커밋 메시지는 파일로 넘겼다. 가짜 서버의 달력과 일봉은 시작 날짜에 고정이라 날짜를 옮기는 시험에는 `refresh_days()`가 필요했고, 토큰 만료도 가짜 시계가 판정해 긴 토큰을 줘야 했다. 첫 시험은 구현과 함께 썼고 실패 확인을 먼저 하지 못한 곳이 있다.
+- 결정 요청: `pbl-core`·`p256` 두 줄은 지휘 세션 승인으로 `crates/pbl-gateway/Cargo.toml`에 더했다(`Cargo.lock`은 게이트웨이의 `dependencies` 목록 두 줄뿐).
+
 ## 2026-11-06: 라우팅 상태 갱신, Rust 크레이트 승격 (지휘 세션, Claude Opus 5.5)
 
 - M6 S9 병합(95fcd4c)의 1차 검토가 차단 2라 결함이다. M6 S2에 이어 Rust 크레이트 단위의 연속 결함이 2가 되어 effort 적응 규칙 B대로 다음 작업부터 Sonnet medium → high로 올렸다([라우팅 상태](harness/routing-state.md)). 진행 중인 S8은 이미 high다.
