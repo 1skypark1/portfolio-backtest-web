@@ -2,6 +2,13 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-06: CI 사용량 절감 (지휘 세션, Claude Opus 5.5)
+
+- 원인([F19](harness/friction-log.md)): 11/4~11/6 실행 87회. 문서 전용 push가 약 83회, 취소된 실행이 41회였고, Rust 캐시가 없어 회당 15~17분이 걸렸다.
+- `ci.yml`: `paths` 필터(문서 전용 push 생략, `docs/CONTRACT.md`·`.claude/hooks/`는 포함), `workflow_dispatch`, `Swatinem/rust-cache` v2.9.3(SHA 고정). [프로세스](harness/process.md) 병합 절차는 기록 갱신까지 한 번에 push한다.
+- 1차 검토: 차단 0, 수정 권장 1(실행 번호 기록과 한 번 push 규칙의 충돌, 고침), 사소 1, 선택 3(그중 `cache-bin: false` 반영).
+- 적용 후 측정은 아래에 덧붙인다.
+
 ## 2026-11-06: SEC 계약 문장 옮김과 라우팅 상태 (지휘 세션, Claude Opus 5.5)
 
 - [SEC 초안](m6/sec-contract-draft.md)을 §8.2(시작 거부, 새 "바인드" 행, 네트워크, 관리), §8.12 enroll, 새 W3a, §8.15에 옮겼다.
