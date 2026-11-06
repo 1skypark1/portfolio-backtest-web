@@ -30,6 +30,7 @@ pub struct BrokerWiring {
     lock: Mutex<Option<TokenLock>>,
     keys: Arc<dyn KeyStore>,
     factory: Option<BrokerFactory>,
+    dir: PathBuf,
     /// A broker client is up and owns the token lock.
     client_up: std::sync::atomic::AtomicBool,
 }
@@ -69,9 +70,20 @@ impl BrokerWiring {
             .unwrap()
             .take()
             .ok_or("stored-restart-required")?;
-        let (broker, token) = match &self.factory {
-            Some(f) => f(id, secret, lock, self.gw.settings.account_seq)?,
-            None => production_broker(id, secret, lock, self.gw.settings.account_seq)?,
+        let built = match &self.factory {
+            Some(f) => f(id, secret, lock, self.gw.settings.account_seq),
+            None => production_broker(id, secret, lock, self.gw.settings.account_seq),
+        };
+        let (broker, token) = match built {
+            Ok(b) => b,
+            Err(reason) => {
+                // the lock went into the failed build and was dropped with it; this process keeps holding it (section 8.2) so
+                // that the next import can try again
+                if let Ok(lock) = TokenLock::acquire(&self.dir.join("token.lock")) {
+                    *self.lock.lock().unwrap() = Some(lock);
+                }
+                return Err(reason);
+            }
         };
         self.gw.set_broker(broker, Some(token));
         self.client_up
@@ -227,6 +239,7 @@ pub async fn start(opts: Options) -> Result<Running, Code> {
         lock: Mutex::new(Some(lock)),
         keys: opts.keys.clone(),
         factory: opts.broker_factory.clone(),
+        dir: dir.clone(),
         client_up: std::sync::atomic::AtomicBool::new(false),
     });
     match opts.keys.load_toss() {

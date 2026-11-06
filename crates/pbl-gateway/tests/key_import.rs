@@ -30,6 +30,9 @@ async fn start_service(
 ) -> run::Running {
     let factory: BrokerFactory = Arc::new(move |id, secret, lock: TokenLock, seq| {
         seen.lock().unwrap().push(id.to_string());
+        if id == "id-broken" {
+            return Err("config"); // the lock goes down with this failed build
+        }
         let cfg = pbl_toss::Config::new(&base, HostPolicy::loopback_http_for_tests())
             .map_err(|_| "config")?;
         let creds =
@@ -80,6 +83,16 @@ async fn a_second_import_stores_the_new_keys_and_asks_for_a_restart() {
         running.gw.broker.read().unwrap().is_none(),
         "no keys, no client"
     );
+
+    // a build that fails does not give the token lock away: this process still holds it and the next import can succeed
+    let r = admin::call(&dir, &import("id-broken", "x")).await.unwrap();
+    assert!(matches!(r, Response::Refused { ref reason, .. } if reason == "config"));
+    assert!(
+        TokenLock::acquire(&dir.join("token.lock")).is_err(),
+        "still held by the service"
+    );
+    assert!(running.gw.broker.read().unwrap().is_none());
+    seen.lock().unwrap().clear();
 
     // the first import brings the client up at once
     let r = admin::call(&dir, &import("id-one", "secret-one"))
