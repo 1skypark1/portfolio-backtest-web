@@ -12,7 +12,7 @@
 | React UI | Sonnet 5.5 | medium | — | 0 | 0 | 2026-11-06 초기화. M6 S11 후속 중간으로 연속 0 |
 | 문서·계약·하네스 | Sonnet 5.5 | medium | — | 0 | 1 (M6 S0c) | 2026-11-06 초기화 |
 
-판정: 1차 독립 검토는 `mattpocock-skills:code-review` 두 축과 data-auditor다. 냄새는 세지 않는다(2026-11-06 소유자 결정, 연속 횟수는 그대로 잇는다). 무결함 = 차단 0 그리고 수정 권장 2건 이하. 결함 = 차단 1건 이상. 그 밖은 중간이다. 단위는 겹치지 않는다. Rust 크레이트는 `pbl-engine`, `pbl-core`, `pbl-wasm`을 뺀 `crates/pbl*`, React UI는 `src/`·`e2e/`, 문서·계약·하네스는 `docs/`·`.claude/`·`AGENTS.md`·`CLAUDE.md`·`GLOSSARY.md`·`.out-of-scope/`다. 엔진·계산·데이터는 그 밖의 모든 경로다(엔진 크레이트 셋, `scripts/`, `tools/`, `vectors/`, `public/`, `.github/`, 루트 설정).
+판정(2026-11-06부터 1차 독립 검토는 `mattpocock-skills:code-review` 두 축과 data-auditor, 지적은 [판정 대응](process.md#게이트와-검토)으로 센다): 무결함 = 차단 0 그리고 수정 권장 2건 이하. 결함 = 차단 1건 이상. 그 밖은 중간이다. 단위는 겹치지 않는다. Rust 크레이트는 `pbl-engine`, `pbl-core`, `pbl-wasm`을 뺀 `crates/pbl*`, React UI는 `src/`·`e2e/`, 문서·계약·하네스는 `docs/`·`.claude/`·`AGENTS.md`·`CLAUDE.md`·`GLOSSARY.md`·`.out-of-scope/`다. 엔진·계산·데이터는 그 밖의 모든 경로다(엔진 크레이트 셋, `scripts/`, `tools/`, `vectors/`, `public/`, `.github/`, 루트 설정).
 
 ## 초기값의 근거 (2026-11-06 역추적)
 

@@ -35,9 +35,8 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 ## F4. 긴 계획 세션에서 곧바로 구현을 시작하려 했다 (2026-11-04)
 
 - Seen: 2026-11-04. 로드맵을 세운 세션이 M0 승인을 받자 같은 세션에서 준비에 들어갔고, 소유자가 "새 프레쉬한 세션에서" 하라며 멈췄다. 파일은 바꾸기 전이었다.
-- 결정: 프로젝트 메모리 `plan-then-fresh-session`에 남겼고, M0에서 [프로세스](process.md) "세션 경계와 기록 시점"에 규칙을 적었다.
+- 결정: 프로젝트 메모리 `plan-then-fresh-session`에 남겼고, M0에서 [프로세스](process.md) "세션 경계와 기록 시점"에 규칙을 적었다. 2026-11-06 정정(소유자 결정): mattpocock-skills 도입으로 규칙을 좁혔다. 여러 세션이 필요한 작업은 to-spec·to-tickets 뒤 티켓마다 새 세션에서 구현하고, 한 세션에 들어가는 작업은 원본대로 같은 창에서 `/implement`로 이어 간다. 메모리도 같이 고쳤다.
 - Status: 변경함.
-- 정정(2026-11-06, 소유자 결정): mattpocock-skills 도입으로 규칙을 좁혔다. 여러 세션이 필요한 작업은 to-spec·to-tickets 뒤 티켓마다 새 세션에서 구현하고, 한 세션에 들어가는 작업은 원본대로 같은 창에서 `/implement`로 이어 간다. 메모리도 같이 고쳤다.
 
 ## F5. 리뷰 지적과 UI 코드가 세션 안에만 있었다 (2026-11-04)
 
@@ -141,16 +140,25 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 
 - Seen: 2026-11-06. 플러그인은 원본 체크아웃과 일부 워크트리의 `settings.local.json`(gitignore)에서만 켜져 있었다. 원본 흐름의 "티켓마다 새 컨텍스트에서 `/implement`"가 새 워크트리에서 막힌다.
 - 결정: 하네스 변경. `claude plugin install mattpocock-skills@claude-plugins-official --scope project`로 `.claude/settings.json`에 `enabledPlugins`를 커밋했다(소유자 승인). 이 명령은 `~/.claude/plugins/installed_plugins.json`에 project 범위 기록을 더하는데, 그 기록의 `projectPath`가 설치한 워크트리 경로에 묶인다.
-- Status: 확인 중. 새 워크트리 세션에서 스킬이 보이는지(V6) 확인한 뒤 정한다.
+- 확인(2026-11-06): 이 브랜치에서 연 새 워크트리 세션(Haiku low)에서 `mattpocock-skills:*` 스킬이 보였다. 단 데스크톱 앱이 세션을 만들 때 원본 체크아웃의 `settings.local.json`을 새 워크트리에 복사했다(파일 시각이 세션 생성 시각과 같다). 그래서 프로젝트 범위 설치만의 효과는 따로 증명되지 않았다.
+- Status: 변경함. 앱 밖(터미널 `claude`)의 새 워크트리에서는 아직 확인하지 않았다.
 
 ## F21. 원본 스킬이 부르는 `code-review`가 내장 `/code-review`로 해석된다 (2026-11-06)
 
 - Seen: 2026-11-06. `implement`·`implement-spec`·`tdd`가 이름으로 `code-review`를 부르는데, 이 하네스에는 같은 이름의 내장 스킬이 있다. 원본 `.out-of-scope/harness-name-collisions.md`는 네임스페이스로 부르라고 한다.
 - 결정: 지침 변경. AGENTS.md에 "스킬이 이름으로 부르는 스킬은 `mattpocock-skills:` 버전"을 넣고, [프로세스](process.md) "게이트와 검토"에서 내장 `/code-review`를 개발 흐름에서 뺐다.
-- Status: 확인 중. 첫 실제 `/implement` 세션에서 어느 쪽이 불렸는지 확인한다.
+- Status: 확인 중. 준비 상태 확인 세션은 이 충돌을 시험하지 않는다(`code-review`를 부르는 `implement`를 돌리지 않았다). 첫 실제 `/implement` 실행에서 어느 쪽이 불렸는지 확인한다.
 
 ## F22. 승인 요청 전에 보존 영역의 약화를 점검하지 않았다 (2026-11-06)
 
-- Seen: 2026-11-06. mattpocock-skills 도입 계획을 승인 요청한 뒤, 소유자가 갭 재점검을 요청해서야 G1(reviewer 정의를 지우면 검토자가 Write·Edit 가능한 general-purpose로 돈다), G2(`/clear` 뒤 구현이 지휘 세션 모델로 돈다), G13(프로젝트 범위 설치가 사용자 디렉터리에 쓴다) 등 19개가 드러났다.
+- Seen: 2026-11-06. mattpocock-skills 도입 계획을 승인 요청한 뒤, 소유자가 갭 재점검을 요청해서야 보존 영역을 약하게 하는 갭이 여럿 드러났다. 예: reviewer 정의를 지우면 검토자가 Write·Edit 가능한 general-purpose로 돈다. 지휘 세션에서 `/clear` 뒤 구현하면 routing-state가 아니라 지휘 세션 모델로 돈다. 프로젝트 범위 설치가 사용자 디렉터리의 설치 기록을 바꾼다(승인 항목).
 - 결정: 지침 변경. 프로젝트 메모리 `check-preserved-areas`(feedback): 하네스·흐름 변경을 승인 요청하기 전에 보존 영역(모델·effort 라우팅, 자기개선 하네스, 안전·권한, 정확성 검증)마다 무엇이 약해지는지 실패 시나리오로 점검하고 표로 낸다.
 - Status: 변경함.
+
+## F23. 지휘 세션이 연 세션에서 원본의 사용자 호출 스킬이 펼쳐지지 않는다 (2026-11-06)
+
+- Seen: 2026-11-06. 준비 상태 확인 세션을 `start_session`으로 열고 첫 줄에 `/mattpocock-skills:ask-matt ...`를 넣었더니 스킬로 펼쳐지지 않고 일반 텍스트로 들어갔다. 세션이 연 뒤 `send_message`로 같은 줄을 보내도 펼쳐지지 않았다. 원본 스킬 39개 중 `implement`, `implement-spec`, `to-spec`, `to-tickets`, `triage`, `retro`, `grill-with-docs`, `wayfinder`, `handoff`, `ask-matt` 등 24개가 `disable-model-invocation: true`라서 모델 쪽 스킬 목록에도 없다. 프로세스의 "티켓 세션의 첫 줄은 `/mattpocock-skills:implement #N`" 설계가 그대로는 동작하지 않는다.
+- 같은 세션에서 확인된 것: `mattpocock-skills:*`의 모델 호출 스킬이 보였고, `CLAUDE.md`의 Agent skills 블록과 `docs/agents/*.md`를 읽었고, Haiku 세션이 띄운 `reviewer` 서브에이전트가 Opus 5.5(`claude-opus-5-5`)로 돌았다.
+- 결정: 대기. 티켓 세션을 어떻게 열지 소유자가 정한다. 그때까지 `main`에 병합하지 않는다.
+- Status: 대기.
+

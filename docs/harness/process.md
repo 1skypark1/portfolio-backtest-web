@@ -21,7 +21,7 @@
 
 ### 세션과 라우팅
 
-- **여러 세션이 필요한 작업**: to-spec·to-tickets 뒤 티켓마다 새 세션을 연다. 원본의 티켓 사이 `/clear` 자리를 이 새 세션이 맡는다. 지휘 세션에서 `/clear` 뒤 구현하면 routing-state가 아니라 지휘 세션 모델로 돈다(F12). 세션은 routing-state 값으로 열고 [이중 확인](#모델과-effort-라우팅)을 한다. 첫 메시지의 첫 줄은 `/mattpocock-skills:implement #N`이고, 같은 메시지의 다음 줄(인자)에 프로젝트 층을 붙인다: 첫 턴 model·effort 확인, 게이트 대응, [병합](#구현-세션의-병합) 절차, history 판정 줄. 티켓 내용은 되풀이하지 않는다(티켓이 context pointer다).
+- **여러 세션이 필요한 작업**: to-spec·to-tickets 뒤 티켓마다 새 세션을 연다. 원본의 티켓 사이 `/clear` 자리를 이 새 세션이 맡는다. 지휘 세션에서 `/clear` 뒤 구현하면 routing-state가 아니라 지휘 세션 모델로 돈다(F22). 세션은 routing-state 값으로 열고 [이중 확인](#모델과-effort-라우팅)을 한다. 첫 메시지의 첫 줄은 `/mattpocock-skills:implement #N`이고, 같은 메시지의 다음 줄(인자)에 프로젝트 층을 붙인다: 첫 턴 model·effort 확인, 게이트 대응, [병합](#구현-세션의-병합) 절차, history 판정 줄. 티켓 내용은 되풀이하지 않는다(티켓이 context pointer다).
 - **한 세션에 들어가는 작업**: 원본대로 spec·tickets 없이 같은 창에서 `/implement`로 이어 간다. 지휘 세션의 모델로 돌므로 [B 계수](#effort-적응-규칙)에 넣지 않고 판정만 history에 적는다.
 - **서브에이전트 라우팅**: 원본 스킬은 서브에이전트의 모델을 정하지 않으므로 아래 값을 호출에 적는다.
 
@@ -108,13 +108,13 @@
 
 - 갱신 시점: 지휘 세션이 구현자의 병합 보고(구현 세션의 보고, 서브에이전트의 결과)를 받을 때마다 상태표를 갱신한다. 병렬 작업은 `main`에 들어간 순서로 센다. 회고(`/retro`)에서는 빠진 갱신이 없는지 확인한다.
 - 단위(겹치지 않는다): Rust 크레이트(`pbl-engine`, `pbl-core`, `pbl-wasm`을 뺀 `crates/pbl*`), React UI(`src/`, `e2e/`), 문서·계약·하네스(`docs/`, `.claude/`, `AGENTS.md`, `CLAUDE.md`, `GLOSSARY.md`, `.out-of-scope/`), 엔진·계산·데이터(그 밖의 모든 경로: `pbl-engine`, `pbl-core`, `pbl-wasm`, `scripts/`, `tools/`, `vectors/`, `public/`, `.github/`, 루트 설정). 여러 단위에 걸친 작업은 바뀐 줄 수(추가+삭제)가 가장 큰 단위 하나에 센다.
-- 판정은 그 작업의 1차 독립 검토(`mattpocock-skills:code-review` 두 축과 data-auditor 합산)로 하고, 지적은 [판정 대응](#게이트와-검토)으로 센다(냄새는 세지 않는다, 2026-11-06 소유자 결정. 연속 횟수는 그대로 잇는다). **무결함** = 차단 0 그리고 수정 권장 2건 이하. **결함** = 차단 1건 이상. 그 밖은 **중간**이다. 판정할 수 있도록 history에 "1차 검토: 차단 N, 수정 권장 N"을 적는다. 구현 세션은 직접 적고, 서브에이전트 결과는 지휘 세션이 적는다(공유 파일 충돌, F3·F10).
+- 판정은 그 작업의 1차 독립 검토(`mattpocock-skills:code-review` 두 축과 data-auditor 합산)로 하고, 지적은 [판정 대응](#게이트와-검토)으로 센다(2026-11-06 소유자 결정. 연속 횟수는 그대로 잇는다). **무결함** = 차단 0 그리고 수정 권장 2건 이하. **결함** = 차단 1건 이상. 그 밖은 **중간**이다. 판정할 수 있도록 history에 "1차 검토: 차단 N, 수정 권장 N"을 적는다. 구현 세션은 직접 적고, 서브에이전트 결과는 지휘 세션이 적는다(공유 파일 충돌, F3·F10).
 - 무결함은 연속 결함을, 결함은 연속 무결함을 0으로 되돌린다. 중간은 둘 다 0으로 되돌린다.
 - 강등: 같은 단위에서 무결함이 연속 2회면 다음 작업부터 한 단계 내린다(하한 안에서).
 - 승격: 같은 단위에서 결함이 연속 2회면 다음 작업부터 한 단계 올린다(상한 안에서).
 - B로 effort를 바꾸면 직전 값을 적고 그 단위의 두 연속 횟수를 0으로 한다. history에 한 줄 남긴다.
 - 리셋: 같은 모델 계열의 새 버전이 나오면(예: Sonnet 5.5 → Sonnet 6) 그 단위를 라우팅 표 기본(Sonnet medium)과 연속 0으로 되돌린다. 새 모델은 다시 재야 한다. 사다리에서 Sonnet → Opus로 옮기는 것은 리셋이 아니다.
-- 세지 않는 것: code-review의 냄새, 지휘 세션의 같은 창 구현([세션과 라우팅](#세션과-라우팅)), 자체 검증, 독립 검토가 없는 변경, 한 문장 변경. 한 커밋만 좁게 본 후속 검토는 강등 계수(무결함)에 넣지 않는다. 결함이면 그대로 센다(2026-11-06 소유자 결정).
+- 세지 않는 것: 지휘 세션의 같은 창 구현([세션과 라우팅](#세션과-라우팅)), 자체 검증, 독립 검토가 없는 변경, 한 문장 변경. 한 커밋만 좁게 본 후속 검토는 강등 계수(무결함)에 넣지 않는다. 결함이면 그대로 센다(2026-11-06 소유자 결정).
 
 참고(2026-11-06 확인): [Effort](https://platform.claude.com/docs/en/build-with-claude/effort), [Choosing a model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model), [Optimizing for cost and intelligence](https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence), [Claude Code의 모델과 effort](https://claude.com/blog/claude-model-and-effort-level-in-claude-code), [Model configuration](https://code.claude.com/docs/en/model-config), [Changelog](https://code.claude.com/docs/en/changelog). 요지: 작업 중 실패에는 컨텍스트 점검 → effort ↑ → 모델 ↑, 작업 유형 단위로는 결과를 보며 시간이 지나며 내린다. 품질이 부족하면 내렸던 effort를 먼저 복원한다.
 
@@ -127,7 +127,7 @@
 | 방법 | 쓰임 | 규칙 |
 |---|---|---|
 | 지휘 세션 직접 | 결정, 소유자 대화, 기록, 통합, 한두 파일 수정 | 긴 출력과 대량 읽기는 맡긴다 |
-| 서브에이전트 | 독립 탐색, 새 컨텍스트 검토, 계획 초안 | model, effort, 파일 범위를 적고 요약만 받는다 |
+| 서브에이전트 | 독립 탐색, 새 컨텍스트 검토, 계획 중 조사 | model, effort, 파일 범위를 적고 요약만 받는다 |
 | 세션 | 긴 독립 구현, 서로 다른 파일의 병렬 작업 | 파일 묶음마다 작성자는 하나다 |
 
 작업을 시작할 때 지휘 세션이 스스로 독립 조각으로 나눈다(F2). 읽기 전용 조사와 검토는 곧바로 서브에이전트에 맡기고, 긴 독립 구현은 세션 카드로 제안한다. 소유자가 병렬을 요청할 필요가 없어야 한다.
