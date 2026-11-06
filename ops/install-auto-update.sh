@@ -102,7 +102,7 @@ install -m 0644 "$rendered" "$plist"
 "$launchctl_cmd" bootout "$domain/$LABEL" >/dev/null 2>&1 || true
 # bootout finishes asynchronously, so a bootstrap right after it can fail with an I/O error; try a few times
 registered=0
-for attempt in 1 2 3 4 5; do
+for _ in 1 2 3 4 5; do
   if "$launchctl_cmd" bootstrap "$domain" "$plist"; then registered=1; break; fi
   [ -n "$test_root" ] || sleep 1
 done

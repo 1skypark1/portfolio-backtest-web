@@ -106,7 +106,8 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 - Seen: 2026-11-06. M6 S9 후속의 `local_ledger` 시험 하나가 macOS 원본 체크아웃 `npm run check`에서는 통과하고 Linux CI에서 실패했다(소켓 자리의 일반 파일에 `connect()`가 Linux에서는 `ECONNREFUSED`). 병렬 병합이 잇따라 앞선 CI 실행이 취소되면서, 실패가 다음 병합의 CI에서야 드러났다. 병합 브리프에 CI 확인 단계가 없었다.
 - 결정: 병합 절차에 "그 커밋의 CI 결과 확인"을 넣었다([프로세스](process.md#구현-세션의-병합)). 지휘 세션도 병합 보고를 받을 때 CI를 본다. 시험이 플랫폼마다 다른 errno에 기대지 않게 S9가 고친다.
 - Seen: 2026-11-06(2). `test:tools`에 `ops/*.test.mjs`를 넣자 Linux CI에서 shellcheck SC2015와 macOS 전용 카나리 시험이 처음 실패했다. 지휘 세션 자신의 push였고, 로컬에는 shellcheck가 없다.
-- Status: 변경함.
+- Seen: 2026-11-06(3). 첫 티켓 묶음(#2~#5) 네 세션이 잇따라 병합하면서 앞선 CI 실행이 모두 취소됐다. 마지막 실행에서야 #5의 `ops/install-auto-update.sh` SC2034가 드러났다. 이 시험은 shellcheck가 없으면 건너뛰므로, 로컬 `npm run check`로는 잡을 수 없다. 지휘 세션이 변수 이름을 고쳤다. 남은 대응은 로컬에 shellcheck를 두는 것(`brew install shellcheck`)인데, 전역 설치라 소유자 승인을 기다린다.
+- Status: 변경함. 로컬 shellcheck 설치는 승인 대기.
 
 ## F16. deny 문자열 패턴이 커밋 문구와 heredoc 본문까지 막는다 (2026-11-06)
 
