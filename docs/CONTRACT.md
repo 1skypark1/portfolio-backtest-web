@@ -11,12 +11,14 @@ data/raw/<source>/<id>.parquet + .meta.json   원본 캐시(수집일·URL·행�
 data/normalized/*.parquet     정규화·연결된 일간 수익률과 이력 기준선(history_baseline*, §7). gitignore
 data/state/update_state.json  종목별 마지막 갱신 상태. 원본 캐시와 짝이라 gitignore
 data/reports/*.json           검증·중첩구간 오차 리포트. 실행마다 바뀌는 생성물, gitignore
+data/registry/market.json     시장 자산 목록(§9, git 추적). 백테스트 레지스트리와 별개
 data/verification/*.json      발행사 공시 수익률·회계연도 분배금, 엔진 대조 케이스(git 추적). 검증 입력(§7). 단 engine_output_*.json은 생성물, gitignore
-pipeline/                     Python 패키지(sources/, normalize, proxies, build_frontend, validation)
+pipeline/                     Python 패키지(sources/, normalize, proxies, build_frontend, validation, market)
 scripts/update_data.py        --full | --incremental (기본 incremental), --accept-restatement, --init-baseline(§7)
 scripts/validate_data.py      검증. 실패 시 exit 1
 scripts/verify_engine.py      Python 독립 계산기 ↔ Rust 엔진 대조(`pbl-engine`의 `run_cases`)(지표·금액·기간 수익률·상관계수·신뢰도). 대조 입력 `engine_cases.json`의 `mutations`는 데이터셋 사본을 양쪽이 같게 고쳐 잘못된 데이터 거절까지 대조한다
 public/data/manifest.json, dataset.json  프런트엔드 데이터. 로컬 모드 전용(§6)
+public/data/market.json       시장 시계열(§9). 백테스트 데이터셋과 별개 파일. 로컬 모드 전용(§6), gitignore
 crates/pbl-engine/            Rust 엔진(계약 §2~§4). DOM·JS 의존 금지. `run_cases` 바이너리는 대조 케이스를 돌려 `data/verification/engine_output_rust.json`을 쓴다. M3 규칙을 쓰는 케이스(옵션에 `contributionPolicy`·`taxMode`·`taxDeductionKrw`·`dividendWithholdingPct` 키가 있거나 포트폴리오에 `bounds` 키가 있음, 값이 기본이어도 같다)의 성공 기록에는 기존 키에 더해 `rebalances`(사건마다 `date`, `trigger`, `decisionDate`, `trades`(보유 자산 순서의 배열), `cost`, `tax`, `realizedGainKrw`, `taxKrw`. korea가 아니면 마지막 둘은 null), `taxEstimate`(없으면 null), `warningCodes`(정렬한 집합)가 붙는다. 이전 케이스의 기록은 M3 키(`rebalances` 등)가 없는 채로 그대로다. 모든 성공 기록에는 M2 잔여에서 `periodPartial`(`annualReturns`·`monthlyReturns` 각각 기간 키별 참/거짓)과 `rolling`(`3y`·`5y` 각각 `dates`·`cagr`·`volatility`)이 더해졌다. 대조는 두 쪽이 모두 갖고 있을 때만 이 키를 비교한다(얼린 TS 기록에는 없다). `--full`은 결과 전체를 직렬화한 대로 `engine_output_rust_full.json`에 쓴다(호환 증거, 커밋하지 않음)
 crates/pbl-wasm/              wasm-bindgen 래퍼. `npm run build:wasm`이 gitignore된 `src/wasm/pkg`를 만든다
 src/engine/types.ts           엔진과 UI가 공유하는 결과 타입(엔진 코드는 없다)
@@ -905,3 +907,70 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | S4 | 홈 화면 앱에서 Web Push를 받는다. 게이트웨이가 푸시 서비스 엔드포인트로 직접 보낸다 | 참(실측). 약 75초 동안 13건 중 13건을 받았다. 하루 뒤와 상황별 수치는 없다. 집중 모드에서는 소리 없이 오므로 알림은 소리에 기대지 않는다 | M5 결과 9 | N5 |
 | S5 | Serve 식별 헤더는 Serve를 거친 요청에만 붙는다. 로컬 프로세스는 127.0.0.1로 직접 와서 이 헤더를 위조할 수 있다 | 미확인(추론). M6에서 위조 헤더 시험을 한다 | M5 조사 | W5 |
 | S6 | Serve가 쓰는 인증서는 자동으로 갱신된다 | 미확인 | M5 조사 | 운영 |
+
+## 9. 시장 시계열 (ADR 0001)
+
+시장 화면(「시장」 탭)이 쓰는 일별 종가 수준이다. 용어는 [GLOSSARY](../GLOSSARY.md)를 따른다. 필드나 규칙을 바꾸려면 이 절을 먼저 고친다.
+
+### 9.1 백테스트와의 분리
+
+- 시장 시계열은 §3의 `Dataset`·`Manifest`에 넣지 않는다. 별도 파일 `public/data/market.json`이고, 총수익률이 아니라 종가 수준(금리 자산은 금리 수준)을 담는다.
+- 시장 자산은 백테스트 레지스트리(`data/registry/assets.json`)의 `assets`(고를 수 있는 자산)에도 `series`(백테스트 입력)에도 들어가지 않는다. 그래서 실험실의 자산 선택에 나오지 않고 엔진에 들어갈 길이 없다. 시장 자산의 id는 `data/registry/market.json`에만 있다.
+- 시장 시계열은 §7의 검증과 이력 기준선(`history_baseline*`)에 들지 않는다. §7의 외부 대조, 분배금 검사, 이력 보호, `--accept-restatement`는 적용되지 않고, 시장 시계열의 값이 바뀌어도 백테스트 데이터 업데이트를 막지 않는다. 대신 §9.4의 시장 검사만 건다.
+- 나중에 시장 자산을 백테스트에서도 고를 수 있게 하려면 백테스트 레지스트리에 따로 더하고 §7을 통과시킨다. 시장 시계열을 그대로 옮기지 않는다.
+- 파일은 `public/data` 아래라 gitignore다. Yahoo 유래 값이 들어 있으므로 §5, §6이 그대로 적용된다: 커밋하지 않고, 공개 배포하지 않고, 외부로 보내지 않는다.
+
+### 9.2 설정 `data/registry/market.json`
+
+시장 자산 목록은 이 파일 하나에 있다(git 추적, 화면에서 편집하지 않는다). 배열 순서가 화면의 기본 순서다.
+
+```ts
+interface MarketConfig {
+  schemaVersion: 1;
+  assets: {
+    id: string;                      // 시장 자산 id. 파일 안에서 유일
+    name: string;                    // 화면 이름 (S&P500, 원/달러)
+    group: string;                   // 자산군 이름 (지수, 원자재, 환율, ETF)
+    currency: 'USD' | 'KRW';         // 종가가 이 통화로 매겨진다. 원화 환산은 하지 않는다
+    kind: 'price';                   // 'rate'(금리 자산)는 구현 전이라 설정에 두면 로드가 실패한다
+    source: { raw: string; symbol: string; column: 'close' | 'value'; note?: string };
+  }[];
+}
+```
+
+- `source`는 원본 캐시(§1 `data/raw/<raw>/<safe_id(symbol)>.parquet`)에서 이미 받은 파일을 가리킨다. 시장 단계는 아무것도 새로 받지 않는다. `column`은 그 파일에서 종가 수준을 담은 열이다: ETF·지수 `close`(분할만 조정하고 분배금은 더하지 않은 종가), `yahoo_value`·FRED 계열 `value`.
+- `id`는 `^`와 `=` 없이 영문 대문자·숫자·밑줄만 쓴다. 중복이나 알 수 없는 `currency`·`kind`가 있으면 설정이 로드되지 않는다(시장 단계가 실패하고 §9.3의 규칙을 따른다).
+
+### 9.3 산출 `public/data/market.json`
+
+```ts
+interface MarketFile {
+  schemaVersion: 1; generatedAt: string;       // UTC ISO, 만든 시각
+  assets: MarketSeries[];                      // 설정 순서
+}
+interface MarketSeries {
+  id: string; name: string; group: string; currency: 'USD' | 'KRW'; kind: 'price';
+  source: { id: string; label: string };       // 예: yahoo:^GSPC, "Yahoo Finance ^GSPC". 원본 캐시 메타의 sourceId·label
+  dates: string[];                             // YYYY-MM-DD 오름차순, 중복 없음. 그 자산이 가진 실제 종가 날짜만(달력에 맞춰 채우지 않는다)
+  levels: number[];                            // dates와 같은 길이. 가격 기준 종가 수준, 소수 6자리로 반올림. 0·null로 채우지 않는다
+  check: { state: 'ok' | 'needsReview'; reasons: string[]; ran: string[] };
+}
+```
+
+- **원본 그대로:** 원본 캐시의 행을 날짜순으로 옮길 뿐이다. 보간, 이월, 달력 정렬, 수익률 재계산, 통화 환산을 하지 않는다. `dates`가 자산마다 다른 것은 정상이다(거래 시간과 휴장이 다르다). 원본이 `dataThrough`가 아니라 마지막 완료 세션에서 끝나므로 기준일(마지막 `dates`)이 자산마다 다를 수 있다.
+- **기준일:** 그 자산의 마지막 `dates`다(GLOSSARY). 화면의 현재가는 그 날의 `levels`다.
+- **원천을 못 쓰는 자산:** 파일이 없거나 읽지 못하거나 필요한 열이 없거나 종가가 하나도 없거나 값이 숫자가 아니면(NaN, 무한대) `dates`·`levels`를 비우고 `check.state = 'needsReview'`, `reasons`에 사유를 한국어로 적는다. 일부 행만 쓰는 일은 없다. 이 자산이 있어도 파일의 다른 자산에는 영향이 없다.
+- **쓰기:** 원자적이다(임시 파일 → `os.replace`). 파일이 없을 수 있고(첫 실행 전, 공개 빌드), 화면은 빈 상태를 안내한다. `schemaVersion`이 다르거나 위 모양을 어긴 파일은 화면이 거절한다.
+
+### 9.4 시장 검사
+
+- 시장 검사는 §7의 검증과 다르다. 시장 시계열에 거는 가벼운 검사이고, 실패는 그 시장 자산의 `check`에만 드러난다(`needsReview`와 사유). 업데이트도, 백테스트 단계의 결과도, 다른 자산도 막지 않는다.
+- `check.ran`은 이번 실행이 실제로 돌린 검사 이름이다. `state: 'ok'`는 `ran`에 적힌 검사를 통과했다는 뜻이고 그 밖의 것을 보증하지 않는다.
+- 현재 구현된 검사: `source`(§9.3 "원천을 못 쓰는 자산"). 빈 값·0 이하·하루 변동 상한·최신성 검사는 GitHub 이슈 #6에서 더하며, 더해질 때 이 절과 `ran` 이름을 먼저 고친다.
+
+### 9.5 업데이트 단계
+
+- 시장 단계는 `update_data.py`의 한 단계다. **백테스트 단계가 성공해 승격을 마친 뒤(종료 코드 0)**, 같은 업데이트 잠금 안에서 돈다. 백테스트 단계가 실패하면 돌지 않는다. 실패한 업데이트는 `public/data`를 건드리지 않는다는 §1의 약속을 지키기 위해서다.
+- 시장 단계는 승격된 `data/raw`를 읽고 `public/data/market.json` 한 파일만 쓴다. `data/normalized`, `data/raw`, `data/state`, `dataset.json`, `manifest.json`, `last_run.json`, 검증 결과는 읽기만 하거나 건드리지 않는다.
+- **시장 단계의 어떤 실패도(설정 오류, 읽기 오류, 쓰기 오류, 예기치 않은 예외) 백테스트 단계의 결과와 종료 코드를 바꾸지 않는다.** 실패는 로그 한 줄과 `data/reports/market_run.json`(`status`, `error`, 시각)에만 남고, 이전 `market.json`은 그대로 남는다. 종료 코드는 백테스트 단계가 정한다.
+- 이 단계의 한계: 시장 단계 자체가 만든 값이 틀려도 백테스트 데이터는 영향이 없지만, 반대로 백테스트 업데이트가 소유자 검토를 기다리며 멈춰 있는 동안에는 시장 시계열도 갱신되지 않는다.
