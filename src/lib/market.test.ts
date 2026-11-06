@@ -132,6 +132,7 @@ describe('marketFileError: the file is checked before anything is drawn from it'
     ['an unknown currency', (d) => ({ ...d, assets: [{ ...d.assets[0]!, currency: 'EUR' }] })],
     ['an unknown kind', (d) => ({ ...d, assets: [{ ...d.assets[0]!, kind: 'rate' }] })],
     ['no check', (d) => ({ ...d, assets: [{ ...d.assets[0]!, check: undefined }] })],
+    ['a reason that is not text', (d) => ({ ...d, assets: [{ ...d.assets[0]!, check: { state: 'needsReview', reasons: [1], ran: ['source'] } }] })],
     ['a repeated id', (d) => ({ ...d, assets: [d.assets[0]!, d.assets[0]!] })],
   ]
   it.each(bad)('refuses %s', (_name, mutate) => {

@@ -88,7 +88,7 @@ export function marketFileError(value: unknown): string | null {
     if (!MARKET_CURRENCIES.some((c) => c === asset.currency)) return `시장 자산 ${id}의 통화를 알 수 없습니다: ${String(asset.currency)}`
     if (asset.kind !== 'price') return `시장 자산 ${id}의 종류를 알 수 없습니다: ${String(asset.kind)}`
     const check = asset.check
-    if (!isRecord(check) || (check.state !== 'ok' && check.state !== 'needsReview') || !Array.isArray(check.reasons) || !Array.isArray(check.ran)) return `시장 자산 ${id}에 check가 없습니다.`
+    if (!isRecord(check) || (check.state !== 'ok' && check.state !== 'needsReview') || !Array.isArray(check.reasons) || !check.reasons.every((r) => typeof r === 'string') || !Array.isArray(check.ran)) return `시장 자산 ${id}에 check가 없습니다.`
     const source = asset.source
     if (!isRecord(source) || typeof source.id !== 'string' || typeof source.label !== 'string') return `시장 자산 ${id}에 source가 없습니다.`
     const { dates, levels } = asset
