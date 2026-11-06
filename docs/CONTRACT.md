@@ -784,6 +784,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | `POST /api/v1/target`, `DELETE /api/v1/target/pending` | 세션 + UV / 세션 | `effectiveAt` / 204 |
 | `POST /api/v1/auth/options`, `/auth/verify`, `/auth/logout` | 없음 / 세션 | WebAuthn 표준 필드만 |
 | `POST /api/v1/enroll/options`, `/enroll/verify` | Mac에서 발급한 1회 코드(10분) | WebAuthn 등록 필드만 |
+| `GET /api/v1/push/key` | 세션 | `publicKey`(VAPID 공개키, 압축하지 않은 P-256 점의 base64url, 패딩 없음) |
 | `POST /api/v1/push/subscribe` | 세션 | 204 |
 | (M7) `POST /api/v1/plans/{planId}/challenge`, `/approve` | 세션 + UV | `challenge`, `expiresAt` / `approvalId` |
 
