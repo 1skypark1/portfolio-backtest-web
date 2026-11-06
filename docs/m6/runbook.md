@@ -130,7 +130,7 @@ alias pblx='sudo -u <SVC> -H /usr/local/lib/pbl/pbl'
    ```bash
    ops/canary.sh --service-user <SVC>
    ```
-   `FAIL`이 하나라도 있으면 거기서 멈추고 고친다. `SKIP`은 통과가 아니다. `the port is held by ... another account`는 포트를 다른 계정의 프로세스가 쥐고 있다는 뜻이다. 7절 "포트가 이미 쓰일 때"로 간다. 폴더·소켓 항목의 PASS는 "접근 거부"일 뿐 서비스가 떠 있다는 뜻이 아니다(포트 항목이 증명한다). 서비스가 떠 있어야 의미가 있다. 이 점검이 다루지 않는 것은 tailnet 밖 거부(8번)와 개발 계정의 Keychain 접근(소유자가 `<SVC>` Keychain 항목을 개발 계정에서 열 수 없는지 직접 확인)이다.
+   `FAIL`이 하나라도 있으면 거기서 멈추고 고친다. `SKIP`은 통과가 아니다. `the port is held by ... another account`는 포트를 다른 계정의 프로세스가 쥐고 있다는 뜻이다. 7절 "포트가 이미 쓰일 때"로 간다. 폴더·소켓 항목의 PASS는 "접근 거부"일 뿐 서비스가 떠 있다는 뜻이 아니다. 포트 항목의 PASS도 launchd(pid 1)가 포트를 쥐고 있다는 뜻일 뿐 게이트웨이가 떠 있다는 증거가 아니다. 서비스가 떠 있는지는 `pblx status`로 본다. 이 점검이 다루지 않는 것은 tailnet 밖 거부(8번)와 개발 계정의 Keychain 접근(소유자가 `<SVC>` Keychain 항목을 개발 계정에서 열 수 없는지 직접 확인)이다.
 8. **폰 확인.** 홈 화면 앱에서 패스키로 로그인해 네 탭을 본다. tailnet 밖(폰의 Tailscale 끔, 데이터 회선)에서는 열리지 않아야 한다. 이것이 tailnet 밖 거부의 근거다.
 
 ### 설치한 날의 첫 대사 (L8, D5 보충)
@@ -154,6 +154,8 @@ pblx resume --codes UNKNOWN_ORDER
 2. 재부팅 → 부팅 때 잠금 해제 → `<SVC>` 로그인 → 소유자 전환 뒤에 서비스가 저절로 올라온다(`pblx status`).
 3. 시작을 거부당하는 상태(예: 장부를 만들기 전 첫 로그인)에서 launchd가 서비스를 저절로 반복해서 다시 시작하지 않는다(`gateway.log`에 시작 시도 한 번의 거부 줄만 있다). 단, 포트에 연결이 오면(폰이 앱을 열거나 카나리가 묻으면) launchd가 다시 띄운다. 그때마다 거부 줄이 하나 늘고, 간격은 60초 이상이다. 이것은 정상이다.
 4. 서비스가 떠 있는 동안과 `kickstart -k` 직후 모두 카나리의 포트 항목이 `held by launchd or the service user only`로 나온다.
+5. 주말이나 휴일에 설치했다면, 다음 거래일 아침에 `pblx shadow report --redacted`가 `calendar-unreadable` 없이 나온다.
+6. 첫 실제 장 마감 뒤 점검이 지나면, 기록 탭의 종가 대비 차이(체결이 있을 때)나 `gateway.log`의 종가 줄이 토스 화면의 그날 종가와 같은지 손으로 한 번 대조한다(일봉 날짜 해석, 가정 A21).
 
 ## 5. 일상 점검
 
@@ -288,7 +290,8 @@ launchd가 포트를 쥐는 것은 plist가 올라가 있는 동안뿐이다. �
 - 시작: 장부의 **첫 `RECONCILE{ok=true}`**. 첫 대사가 정지했으면 그 정지의 **`RESUME` 뒤**부터 센다. 첫 대사의 `UNKNOWN_ORDER`는 설치 절차라 오류가 아니다.
 - 완료: 시작부터 **14일 연속** 중 점검을 마친 NYSE 거래일이 **10일 이상**이고, 오류 다섯 종류가 **0**: `OWNER_HALT`가 아닌 정지, 놓친 점검, 재현 차이, 체인 실패, 분류 안 된 응답.
 - 정전 등 기록된 중단은 오류로 세지 않고 기간을 늘린다(D4).
-- 확인: `pblx shadow report --redacted`, `pblx shadow verify`. 끝에 `--redacted` 보고를 에이전트에게 전달한다.
+- 확인: `pblx shadow report --redacted`, `pblx shadow verify`. 끝에 `--redacted` 보고를 에이전트에게 전달한다. 읽기가 멈춘 동안(`IP_NOT_ALLOWED`, 키 없음, 달력 오류)에는 보고가 거부된다. 원인을 고친 뒤 다시 뽑는다.
+- 게이트웨이는 시작할 때마다 세션을 모두 폐기한다. 재부팅·업그레이드·`kickstart` 뒤에는 폰에서 패스키로 다시 로그인한다.
 - 이 기간에 Mac을 켜 두고 `<SVC>` 세션을 유지한다.
 
 ## 10. 백업하지 않는 것

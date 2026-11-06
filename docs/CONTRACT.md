@@ -719,8 +719,8 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
   - 조회 창: OPEN은 전량을 읽는다. CLOSED는 직전 대사의 거래일과 끝 상태가 아닌 장부 주문의 가장 이른 주문일 가운데 이른 날부터 오늘까지 읽는다(`from`·`to`는 KST 주문일이므로 뉴욕 거래일을 덮게 넓힌다, 가정 A9). 직전 대사가 없으면 L8의 생성 거래일부터 읽는다. `from`을 빼면 계좌 개설 이후 전체가 오므로 빼지 않는다.
 - **R5. 보유 변화 설명.** 직전 대사 관측과 이번 관측 사이의 종목별 보유 변화는, 그 사이 관측된 모든 주문(우리, 수동, 외부, R4의 후보)의 체결 수량 변화의 합과 같아야 한다. 차이가 남으면 `POSITION_UNEXPLAINED`다. 분할, 이체(가정 A16)와 주문 목록에 나오지 않는 주문(가정 A10)이 여기에 걸린다. 직전 대사가 없으면 이번 관측이 첫 기준이다. 소유자가 Mac에서 `pbl ack --position`으로 새 기준을 받아들일 때까지(`POSITION_ACK`) 계획을 만들지 않는다. M7에서는 정지한다.
 - **R6. 현금은 맞추지 않는다.** 보유 응답에 현금이 없고(가정 A15), 현금을 보여 주는 `buying-power`는 합계 하나뿐이라 배당, 환전, 입금, 미결제 대금을 나누어 볼 수 없다(가정 A6). `GET /transactions`에 이 유형들이 있지만 M6 읽기 범위 밖이다. 변화는 `cashDeltaUsd`로 기록만 한다. 계획은 언제나 새 관측의 매수 가능 금액을 쓴다.
-- **R7. 목록 반영 지연.** 주문이 생긴 뒤 `listGraceSec` 동안은 목록에 없어도 불일치로 보지 않는다(가정 A9).
-- **R8. 체결 기록.** 주문당 평균 1행을 `FILL_OBSERVED`로 기록한다. 계획의 refPrice와 그날 종가(브로커 일봉, 가정 A21) 대비 차이를 bp로 남긴다. 기준이 없으면 그 필드는 빠진다(§8.3). 이 값이 기록 탭의 "체결과 시뮬레이션 가정"이다.
+- **R7. 목록 반영 지연.** 주문이 생긴 뒤 `listGraceSec` 동안은 목록에 없어도 불일치로 보지 않는다(가정 A9). R5도 같다. 설명되지 않는 보유 변화를 처음 본 뒤 `listGraceSec`가 지나고 다음 점검이 올 때까지는 `POSITION_UNEXPLAINED`로 정지하지 않고, `RECONCILE`을 쓰지 않은 채 미룸 코드 `RECONCILE_STALE`을 `CHECK`에 남긴다(R9). 그때까지 설명되지 않으면 그 점검에서 `POSITION_UNEXPLAINED`다. 수동 주문의 체결이 목록보다 먼저 보유에 반영되는 경우다.
+- **R8. 체결 기록.** 주문당 평균 1행을 `FILL_OBSERVED`로 기록한다. 계획의 refPrice와 그날 종가(브로커 일봉, 가정 A21) 대비 차이를 bp로 남긴다. 기준이 없으면 그 필드는 빠진다(§8.3). 이 값이 기록 탭의 "체결과 시뮬레이션 가정"이다. 같은 `(orderId, observedAt)`의 뒤 행은 앞 행에 없던 선택 필드(`diffVsCloseBp`, `feeUsd`, `settlementDate`)만 더할 수 있다. 다른 필드가 다르면 뒤 행을 적용하지 않고 재현 차이로 센다.
 - **R9.** 결과는 `RECONCILE{ok, codes}`로 남긴다. 목록을 끝까지 읽지 못한 시도는 `RECONCILE`을 쓰지 않고 미룸 코드를 `CHECK`에 남긴다. 계획(P2)과 재개(H4)에는 OK이고 신선한 대사가 필요하다.
 
 ### 8.10 정지와 재개
@@ -781,7 +781,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | `POST /api/v1/plans/{planId}/skip` | 세션 | 204 |
 | `GET /api/v1/contribution?usd=` | 세션 | `usd`, `asOf`, `legs[{symbol, qty, costUsd, weightAfterPct}]`, `leftUsd` |
 | `GET /api/v1/log?kind=&before=` | 세션 | `items[{seq, at, kind, code, symbol?, side?, qty?, priceUsd?, diffPct?}]`, `next`. 체결 행은 `side`를 갖고, `diffPct`는 불리한 쪽이 양수다(매수 (평균−기준)/기준, 매도 (기준−평균)/기준). `meanDiffPct`와 같은 부호다 |
-| `GET /api/v1/fills/summary` | 세션 | `count`, `since`, `meanDiffPct`, `assumedSlipPct` |
+| `GET /api/v1/fills/summary` | 세션 | `count`, `since`, `meanDiffPct`, `meanCloseDiffPct?`, `assumedSlipPct`. `meanCloseDiffPct`는 종가 대비 차이가 있는 체결만의 평균이고 없으면 빠진다. `/log` 체결 행도 `closeDiffPct?`를 갖는다. 부호는 `diffPct`와 같다(불리한 쪽이 양수) |
 | `GET /api/v1/tax/estimate`(선택, §4 세금 옵션 뒤) | 세션 | `year`, `fifoKrw`, `movingAvgKrw`, `estimate: true` |
 | `POST /api/v1/halt` | 세션 | 204 |
 | `GET /api/v1/target` | 세션 | `current`: null 또는 `{assets[{symbol, weightBp, lowerBp?, upperBp?}], rule, cooldownHours, targetHashPrefix, effectiveAt}`, `pending`: null 또는 `{assets, rule, cooldownHours, targetHashPrefix, proposedAt, effectiveAt}` |
@@ -794,7 +794,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 
 - **W1.** 응답은 표의 키만 갖는다. 브로커 응답을 그대로 넘기지 않고, 필드마다 새로 만든다.
 - **W2.** 어떤 응답에도 다음이 없다. 계좌 번호와 계좌 순번, client id와 secret, 토큰, `orderId`와 `clientOrderId` 전체, 장부 원문, 파일 경로, VAPID 개인키.
-- **W3. 세션.** 패스키 인증(UV=1) 뒤 `__Host-` 쿠키를 준다(Secure, HttpOnly, SameSite=Strict). 서버에는 토큰의 해시만 둔다. 유지 기간은 기본 7일이고, Mac에서 전부 폐기할 수 있다(`SESSIONS_REVOKED`).
+- **W3. 세션.** 패스키 인증(UV=1) 뒤 `__Host-` 쿠키를 준다(Secure, HttpOnly, SameSite=Strict). 서버에는 토큰의 해시만 둔다. 유지 기간은 기본 7일이고, Mac에서 전부 폐기할 수 있다(`SESSIONS_REVOKED`). 게이트웨이는 시작할 때마다 모든 세션을 폐기한다(`SESSIONS_REVOKED`). 포트가 비는 창(재부팅 뒤 서비스 사용자 로그인 전, 정지 중)에 가로챈 쿠키를 재시작 뒤 쓰지 못하게 하려는 것이다. 소유자는 재시작 뒤 폰에서 패스키로 다시 로그인한다.
 - **W3a. 등록 승인.** 지문은 자격 id(폰이 보낸 base64url 문자열)의 SHA-256 앞 8바이트를 4자리씩 끊은 소문자 16진수(`xxxx-xxxx-xxxx-xxxx`)다. 폰은 자기 등록이 성공한 뒤 자기 자격에서 직접 계산해 보이고, Mac은 대기 중인 자격의 지문을 보인다. 소유자는 둘이 같을 때만 `yes`로 승인한다. 승인 요청은 보여 준 지문을 실어 게이트웨이가 다시 맞춘다. 대기에 들어가면 `attention` 알림을 보낸다(N4를 따른다).
 - **W4.** 상태를 바꾸는 요청은 `Origin`이 설정한 Serve 주소와 같고 `X-PBL-Request: 1` 헤더가 있어야 받는다. `Host`가 설정값이 아니면 모든 요청을 거부한다.
 - **W5.** Serve 식별 헤더의 로그인 이름이 설정한 소유자와 다르면 거부한다. 이 헤더는 로컬에서 위조할 수 있으므로 인증 근거로 쓰지 않는다(가정 S5).
