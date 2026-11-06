@@ -144,3 +144,29 @@ async fn a_clean_start_listens_on_loopback_and_serves_the_socket() {
     );
     running.stop();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_served_app_folder_may_not_be_or_contain_the_storage_folder() {
+    let dir = ready("appdir");
+    for app in [
+        dir.clone(),
+        dir.join("sub"),
+        dir.parent().unwrap().to_path_buf(),
+    ] {
+        std::fs::create_dir_all(&app).ok();
+        std::fs::write(
+            dir.join("settings.json"),
+            format!(
+                r#"{{"origin":"https://pbl.example.ts.net","rpId":"pbl.example.ts.net","bind":"127.0.0.1:0","appDir":"{}"}}"#,
+                app.display()
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            refused(opts(&dir)).await,
+            Code::ConfigInvalid,
+            "{}",
+            app.display()
+        );
+    }
+}

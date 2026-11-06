@@ -143,8 +143,12 @@ impl AuthState {
             .any(|c| c.id == id && !c.revoked)
     }
 
+    /// Registers a credential. A revoked id stays revoked: it is never brought back by enrolling the same authenticator again.
     pub fn add_cred(&self, cred: StoredCred) {
         let mut c = self.creds.lock().unwrap();
+        if c.iter().any(|x| x.id == cred.id && x.revoked) {
+            return;
+        }
         c.retain(|x| x.id != cred.id);
         c.push(CredRec {
             id: cred.id,
@@ -362,6 +366,21 @@ mod tests {
         assert!(a.revoke_cred("c1"));
         assert!(a.check(&t, 1_002, None).is_none());
         assert_eq!(a.session_count(), 0);
+    }
+
+    #[test]
+    fn a_revoked_credential_is_not_revived_by_enrolling_it_again() {
+        let a = state();
+        a.add_cred(StoredCred {
+            id: "c1".into(),
+            json: "{}".into(),
+        });
+        assert!(a.revoke_cred("c1"));
+        a.add_cred(StoredCred {
+            id: "c1".into(),
+            json: "{}".into(),
+        });
+        assert!(!a.is_active("c1"));
     }
 
     #[test]

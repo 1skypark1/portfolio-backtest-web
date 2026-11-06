@@ -113,6 +113,13 @@ fn vapid(opts: &Options, subject: &str) -> Option<pbl_notify::Sender> {
 pub async fn start(opts: Options) -> Result<Running, Code> {
     let dir = settings::check_storage(&opts.dir)?;
     let settings = Settings::load(&dir)?;
+    // the app folder is served without a login: it must not contain the storage folder (passkeys, sessions, settings) or be inside it
+    if let Some(app) = settings.app_dir.as_deref() {
+        let app = std::fs::canonicalize(app).map_err(|_| Code::ConfigInvalid)?;
+        if app.starts_with(&dir) || dir.starts_with(&app) {
+            return Err(Code::ConfigInvalid);
+        }
+    }
     let lock = TokenLock::acquire(&dir.join("token.lock")).map_err(|e| match e {
         pbl_toss::TokenLockError::Held => Code::TokenLockHeld,
         _ => Code::ConfigInvalid,
