@@ -184,6 +184,35 @@ async fn a_refusal_empties_the_handed_socket_queue() {
         "nothing left waiting"
     );
     drop(waiting);
+    // a refusal before the socket is even looked at (no settings file) drains too
+    let dir0 = tempdir("drain0");
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let copy0 = l.try_clone().unwrap();
+    let _c0 = std::net::TcpStream::connect(l.local_addr().unwrap()).unwrap();
+    assert_eq!(
+        refused(with_sockets(&dir0, Ok(vec![l.into()]))).await,
+        Code::ConfigInvalid
+    );
+    copy0.set_nonblocking(true).unwrap();
+    assert_eq!(
+        copy0.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    // and one after the HTTP side is ready: the admin socket path is taken by a regular file
+    let dir1 = ready("drain1");
+    std::fs::write(dir1.join("admin.sock"), "").unwrap();
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let copy1 = l.try_clone().unwrap();
+    let _c1 = std::net::TcpStream::connect(l.local_addr().unwrap()).unwrap();
+    assert_eq!(
+        refused(with_sockets(&dir1, Ok(vec![l.into()]))).await,
+        Code::ConfigInvalid
+    );
+    copy1.set_nonblocking(true).unwrap();
+    assert_eq!(
+        copy1.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
     // the same for a socket refused as the wrong one
     let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let copy = other.try_clone().unwrap();

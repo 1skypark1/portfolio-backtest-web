@@ -6,7 +6,7 @@ SEC 세션(2026-11-06)이 구현한 방식을 [계약 §8](../CONTRACT.md)에 �
 
 **"시작 거부" 행 (바꿈):**
 
-> 다음 중 하나면 시작하지 않는다(`CONFIG_INVALID`). 저장 폴더가 git 작업 트리 안에 있다(상위에 `.git`). 그룹이나 기타 사용자에게 읽기·쓰기 권한이 있다. 바인드 주소가 루프백이 아니다. launchd가 넘긴 소켓이 없거나, 하나가 아니거나, `bind`와 주소·포트가 다르다(로그 `START LAUNCHD_SOCKET_MISSING <사유>`, `START LAUNCHD_SOCKET_MISMATCH`). 소켓 검사는 토큰 잠금보다 먼저 하고, 소켓을 받은 뒤의 거부는 대기 중인 연결을 닫고 끝낸다.
+> 다음 중 하나면 시작하지 않는다(`CONFIG_INVALID`). 저장 폴더가 git 작업 트리 안에 있다(상위에 `.git`). 그룹이나 기타 사용자에게 읽기·쓰기 권한이 있다. 바인드 주소가 루프백이 아니다. launchd가 넘긴 소켓이 없거나, 하나가 아니거나, `bind`와 주소·포트가 다르다(로그 `START LAUNCHD_SOCKET_MISSING <사유>`, `START LAUNCHD_SOCKET_MISMATCH`). 소켓 검사는 토큰 잠금보다 먼저 하고, 어느 시작 거부든 launchd가 넘긴 소켓의 대기 연결을 닫고 끝낸다.
 
 **"바인드" 행 (새로):**
 

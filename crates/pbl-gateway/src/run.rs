@@ -202,6 +202,12 @@ fn vapid(opts: &Options, subject: &str) -> Option<(pbl_notify::Sender, String)> 
 
 /// Starts everything. `Err(code)` is a section 8.14 start refusal; nothing is left running.
 pub async fn start(mut opts: Options) -> Result<Running, Code> {
+    // what launchd handed over is held first, so that every refusal below drains its queue (launchd would otherwise start
+    // the refusing service again each throttle interval); taken out of the options so nothing else can reach the descriptors
+    let handed = crate::launchd::Taken::hold(std::mem::replace(
+        &mut opts.sockets,
+        Err(crate::launchd::ActivateError::AlreadyActivated),
+    ));
     let dir = settings::check_storage(&opts.dir)?;
     let settings = Settings::load(&dir)?;
     // the app folder is served without a login: it must not contain the storage folder (passkeys, sessions, settings) or be inside it
@@ -212,15 +218,12 @@ pub async fn start(mut opts: Options) -> Result<Running, Code> {
         }
     }
     let want = settings.bind_addr().ok_or(Code::ConfigInvalid)?;
-    // taken out of the options so that nothing later can reach the descriptors again
-    let handed = std::mem::replace(
-        &mut opts.sockets,
-        Err(crate::launchd::ActivateError::AlreadyActivated),
-    );
-    let http_socket = crate::launchd::take(handed, want).map_err(|r| {
-        crate::logline(&r.log_line());
-        Code::ConfigInvalid
-    })?;
+    let http_socket = handed
+        .and_then(|t| t.check(want).map(|()| t))
+        .map_err(|r| {
+            crate::logline(&r.log_line());
+            Code::ConfigInvalid
+        })?;
     let lock = TokenLock::acquire(&dir.join("token.lock")).map_err(|e| match e {
         pbl_toss::TokenLockError::Held => Code::TokenLockHeld,
         _ => Code::ConfigInvalid,
@@ -286,11 +289,12 @@ pub async fn start(mut opts: Options) -> Result<Running, Code> {
         authn: Box::new(authn),
         webpush: push,
     });
+    let http_addr = http_socket.local_addr().ok_or(Code::ConfigInvalid)?;
+    let sock = admin::bind(&dir).await?;
+    // the last step that can refuse is done: from here the socket is served, not drained
     let http_socket = http_socket.into_listener().ok_or(Code::ConfigInvalid)?;
     let listener =
         tokio::net::TcpListener::from_std(http_socket).map_err(|_| Code::ConfigInvalid)?;
-    let http_addr = listener.local_addr().map_err(|_| Code::ConfigInvalid)?;
-    let sock = admin::bind(&dir).await?;
     let admin_state = Arc::new(Admin {
         app: app.clone(),
         keys: wiring,

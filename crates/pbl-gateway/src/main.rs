@@ -66,7 +66,7 @@ fn launchd_sockets() -> Result<Vec<OwnedFd>, ActivateError> {
         out.push(unsafe { OwnedFd::from_raw_fd(fd) });
         // the listener must not leak into child processes (`/usr/bin/security` for the Keychain)
         // SAFETY: `fd` is open and owned (just above); F_SETFD takes one int argument.
-        if unsafe { fcntl(fd, F_SETFD, FD_CLOEXEC) } != 0 {
+        if unsafe { fcntl(fd, F_SETFD, FD_CLOEXEC) } == -1 {
             bad = true;
         }
     }

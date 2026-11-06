@@ -75,63 +75,69 @@ pub fn drain(listener: &TcpListener) {
     }
 }
 
-/// The accepted socket, until the service starts serving on it. Dropped unused (a later start refusal), it drains its queue.
+/// The sockets launchd handed over, until the service starts serving on one. Dropped unused (any start refusal, before or
+/// after the sockets were checked), every one of them is drained.
 #[derive(Debug)]
-pub struct Taken(Option<TcpListener>);
+pub struct Taken(Vec<TcpListener>);
 
 impl Taken {
-    pub fn local_addr(&self) -> Option<SocketAddr> {
-        self.0.as_ref().and_then(|l| l.local_addr().ok())
+    /// Holds what launchd handed over from the first moment, so that no refusal can leave a queue behind.
+    pub fn hold(handed: Result<Vec<OwnedFd>, ActivateError>) -> Result<Taken, Refusal> {
+        let fds = handed.map_err(Refusal::Missing)?;
+        if fds.is_empty() {
+            return Err(Refusal::Missing(ActivateError::NoSuchSocket));
+        }
+        Ok(Taken(fds.into_iter().map(TcpListener::from).collect()))
     }
 
-    /// Hands the socket over to be served; from here on nothing drains it.
+    /// The one socket must be a TCP socket on the configured address. `want` comes from `bind` in `settings.json`; port 0
+    /// there accepts any port (tests). Leaves the listener non-blocking, ready for tokio.
+    pub fn check(&self, want: SocketAddr) -> Result<(), Refusal> {
+        let [listener] = self.0.as_slice() else {
+            return Err(Refusal::Mismatch);
+        };
+        // a descriptor that is not a socket has no local address
+        let addr = listener.local_addr().map_err(|_| Refusal::Mismatch)?;
+        if addr.ip() != want.ip() || !addr.ip().is_loopback() {
+            return Err(Refusal::Mismatch);
+        }
+        if want.port() != 0 && addr.port() != want.port() {
+            return Err(Refusal::Mismatch);
+        }
+        listener
+            .set_nonblocking(true)
+            .map_err(|_| Refusal::Mismatch)
+    }
+
+    pub fn local_addr(&self) -> Option<SocketAddr> {
+        self.0.first().and_then(|l| l.local_addr().ok())
+    }
+
+    /// Hands the checked socket over to be served; from here on nothing drains it. Call it last, when nothing can refuse.
     pub fn into_listener(mut self) -> Option<TcpListener> {
-        self.0.take()
+        if self.0.len() != 1 {
+            return None;
+        }
+        self.0.pop()
     }
 }
 
 impl Drop for Taken {
     fn drop(&mut self) {
-        if let Some(l) = self.0.take() {
-            drain(&l);
+        for l in &self.0 {
+            drain(l);
         }
     }
 }
 
-/// Takes the one socket launchd handed over, if it is a TCP socket on the configured address. `want` comes from `bind` in
-/// `settings.json`; port 0 there accepts any port (tests). The listener is non-blocking, ready for tokio. Every refused socket
-/// is drained (see [`drain`]).
+/// [`Taken::hold`] and [`Taken::check`] in one step. Every refused socket is drained (see [`drain`]).
 pub fn take(
     handed: Result<Vec<OwnedFd>, ActivateError>,
     want: SocketAddr,
 ) -> Result<Taken, Refusal> {
-    let mut fds = handed.map_err(Refusal::Missing)?;
-    if fds.is_empty() {
-        return Err(Refusal::Missing(ActivateError::NoSuchSocket));
-    }
-    if fds.len() != 1 {
-        for fd in fds {
-            drain(&TcpListener::from(fd));
-        }
-        return Err(Refusal::Mismatch);
-    }
-    let Some(fd) = fds.pop() else {
-        return Err(Refusal::Mismatch);
-    };
-    // from here on, a refusal drains the socket when `taken` drops
-    let taken = Taken(Some(TcpListener::from(fd)));
-    // a descriptor that is not a socket has no local address
-    let addr = taken.local_addr().ok_or(Refusal::Mismatch)?;
-    if addr.ip() != want.ip() || !addr.ip().is_loopback() {
-        return Err(Refusal::Mismatch);
-    }
-    if want.port() != 0 && addr.port() != want.port() {
-        return Err(Refusal::Mismatch);
-    }
-    match taken.0.as_ref().map(|l| l.set_nonblocking(true)) {
-        Some(Ok(())) => Ok(taken),
-        _ => Err(Refusal::Mismatch),
-    }
+    let taken = Taken::hold(handed)?;
+    taken.check(want)?;
+    Ok(taken)
 }
 
 #[cfg(test)]
