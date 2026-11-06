@@ -214,6 +214,12 @@
 - 알려진 한계: 앵커 뒤의 위조 이벤트는 크래시와 구별되지 않는다. 시계가 5초 넘게 앞섰다 돌아오면 그 시각을 지날 때까지 쓰기가 `CLOCK_SKEW`로 막힌다(계약에서 정할 일). 투영 표를 시작마다 다시 만드는 일(L4)과 첫 대사(L8)는 게이트웨이 몫이다.
 - 계약 외: 오류 코드 `LEDGER_LOCKED`, `LEDGER_INVALID_INPUT`은 §8.14에 없다.
 
+## 2026-11-06: M6 S6 후속 3, S12 지적 DA4·DA5 반영 (Claude Sonnet 5.5 medium)
+
+- 한 일: 납입 `μ`를 정확한 유리수에서 한 번만 µ로 내리게 했다. `usdBuyingPower < 0`이면 `UNCLASSIFIED_RESPONSE`(계약에 맞는 코드가 없어 읽기로 고름), 시장이 열려 있지 않으면 `MARKET_CLOSED`만 내고 마감 판정은 하지 않는다. 목표 밖 종목의 다리는 P10 위반이고 글자는 `"h"`(읽기)다. `GET /contribution?usd=` 미리보기는 케이스의 `contributionUsd`가 P6 자리를 대신한다. 벡터 64건이 됐다.
+- 1차 검토(data-auditor Fable high): 차단 0, 수정 권장 3. 미리보기 벡터가 해석을 가르지 못함(`contribution_preview_amount_above_buying_power` 추가), `"h"`가 P10(h)와 겹침(계약 정리 필요), partial 분기가 목표 밖 다리에서 예외(고침). 새 케이스 6건의 손계산은 모두 맞았다.
+- CI: 병합 뒤 아래 줄에 적는다.
+
 ## 2026-11-06: M6 S6 후속 2, P7 단계 3의 범위 조건 (Claude Sonnet 5.5 high)
 
 - 한 일: 단계 3이 "1주를 더한 뒤 P10(f)를 어기면 건너뛴다"를 따르게 했다. 매도 지정가가 0이면 매도 다리를 만들지 않고, 소수 7자리 수수료율은 ppm으로 올린다. 벡터 4건을 더해 56건이 됐다: `step3_skips_a_share_that_breaks_the_range`, `zero_sell_limit_makes_no_sell_leg`, `fee_rate_seven_decimals`, `block_market_pre`. 금액은 손으로 계산했고 한 번에 맞았다. 이 변경분은 독립 검토를 따로 받지 않았다.

@@ -4209,7 +4209,7 @@
         "invariantViolations": [],
         "capExceeded": false
       },
-      "why": "C = 555.50003: N = 555.50003 - 30µ = 555.5. Ratios h/t: BBB 500/0.3 = 1666.67, CCC 5000, AAA 8000. k=1: mu = (555.5 + 500)/0.3 = 3518.3333.. (not a whole number of µ) <= 5000, so only BBB is filled. Target BBB = mu*0.3 = 1055.5 exactly, buy_BBB = 555.5; CCC and AAA targets (703.67, 1759.17) are below their holdings, no buy. Step 1: floor(555.5/50.5) = 11 (555.5). With mu floored first (3518.333333) the BBB target would be 1055.499999 and only 10 shares: the decision is one floor, on the exact mu. Step 2: BBB shortfall 555.5 - 550 = 5.5 is not above 25; stop. T0 = 5500 + 555.50003. (e): .4129 -> .3221."
+      "why": "C = 555.50003: N = 555.50003 - 30µ = 555.5. Ratios h/t: BBB 500/0.3 = 1666.67, CCC 5000, AAA 8000. k=1: mu = (555.5 + 500)/0.3 = 3518.3333.. (not a whole number of µ) <= 5000, so only BBB is filled. Target BBB = mu*0.3 = 1055.5 exactly, buy_BBB = 555.5; CCC and AAA targets (703.67, 1759.17) are below their holdings, no buy. Step 1: floor(555.5/50.5) = 11 (555.5). With mu floored first (3518.333333) the BBB target would be 1055.499999 and only 10 shares: the decision is one floor, on the exact mu. Step 2: BBB shortfall 555.5 - 550 = 5.5 is not above 25; stop. T0 = 5500 + 555.50003. (e): .4128 -> .3220."
     },
     {
       "name": "contribution_preview_amount_replaces_buying_power",
@@ -4359,6 +4359,155 @@
         "capExceeded": false
       },
       "why": "GET /contribution?usd= : C = the requested 555.50003 instead of P6 (buying power 5000 is ignored). Same sizes as the previous case. READING: the requested amount is also the money limit of P7 and the P6 inside T0."
+    },
+    {
+      "name": "contribution_preview_amount_above_buying_power",
+      "op": "build",
+      "reason": "contribution",
+      "variant": "buysOnly",
+      "target": {
+        "assets": [
+          {
+            "symbol": "AAA",
+            "weightBp": 5000,
+            "lowerBp": 4000,
+            "upperBp": 6000
+          },
+          {
+            "symbol": "BBB",
+            "weightBp": 3000,
+            "lowerBp": 2000,
+            "upperBp": 4000
+          },
+          {
+            "symbol": "CCC",
+            "weightBp": 2000,
+            "lowerBp": 1000,
+            "upperBp": 3000
+          }
+        ],
+        "rule": {
+          "kind": "none"
+        },
+        "cooldownHours": 72
+      },
+      "snapshot": {
+        "takenAt": "2026-03-10T16:59:40.000Z",
+        "tradingDate": "2026-03-10",
+        "session": {
+          "state": "OPEN",
+          "closeAt": "2026-03-10T20:00:00.000Z",
+          "cutoffAt": "2026-03-10T19:00:00.000Z"
+        },
+        "holdings": [
+          {
+            "symbol": "AAA",
+            "qty": 40,
+            "sellableQty": 40
+          },
+          {
+            "symbol": "BBB",
+            "qty": 10,
+            "sellableQty": 10
+          },
+          {
+            "symbol": "CCC",
+            "qty": 5,
+            "sellableQty": 5
+          }
+        ],
+        "cash": {
+          "usdBuyingPower": "100.00",
+          "krwBuyingPower": "0"
+        },
+        "openOrders": [],
+        "quotes": [
+          {
+            "symbol": "AAA",
+            "priceUsd": "100.00",
+            "quoteAt": "2026-03-10T16:59:30.000Z"
+          },
+          {
+            "symbol": "BBB",
+            "priceUsd": "50.00",
+            "quoteAt": "2026-03-10T16:59:30.000Z"
+          },
+          {
+            "symbol": "CCC",
+            "priceUsd": "200.00",
+            "quoteAt": "2026-03-10T16:59:30.000Z"
+          }
+        ],
+        "prevClose": [
+          {
+            "symbol": "AAA",
+            "closeUsd": "100.00"
+          },
+          {
+            "symbol": "BBB",
+            "closeUsd": "50.00"
+          },
+          {
+            "symbol": "CCC",
+            "closeUsd": "200.00"
+          }
+        ],
+        "fxUsdKrw": "1300.50",
+        "commissionRate": "0",
+        "parts": {
+          "holdings": "2026-03-10T16:59:36.000Z",
+          "cash": "2026-03-10T16:59:38.000Z",
+          "quotes": "2026-03-10T16:59:40.000Z"
+        }
+      },
+      "openOrdersBefore": [],
+      "config": {
+        "now": "2026-03-10T17:00:00.000Z",
+        "ruleVersion": "1",
+        "slipBp": 100,
+        "feeReserveUsd": "0.00",
+        "maxQuoteAgeSec": 60,
+        "maxSpreadSec": 20,
+        "maxReconcileAgeSec": 600,
+        "leadMin": 60
+      },
+      "state": {
+        "reconcileOk": true,
+        "reconcileAt": "2026-03-10T16:55:00.000Z",
+        "halted": false
+      },
+      "contributionUsd": "555.50003",
+      "expected": {
+        "blocked": [],
+        "triggered": true,
+        "reason": "contribution",
+        "variant": "buysOnly",
+        "funded": true,
+        "shortUsd": "0",
+        "legs": [
+          {
+            "legNo": 1,
+            "symbol": "BBB",
+            "side": "BUY",
+            "qty": 11,
+            "orderType": "LIMIT",
+            "timeInForce": "CLS",
+            "limitPriceUsd": "50.5",
+            "refPriceUsd": "50",
+            "refPriceAt": "2026-03-10T16:59:30.000Z",
+            "estNotionalUsd": "555.5",
+            "estFeeUsd": "0"
+          }
+        ],
+        "cutoffAt": "2026-03-10T19:00:00.000Z",
+        "targetHash": "7ca605a7696e15d891b6500196a2eafa8a6301ee3327a9d7734805eb869a95d3",
+        "snapshotHash": "888ed381ad4c2024da754f32f1479add27ea8f194dd9e2d1faa16809b7ac7a07",
+        "holdingsHash": "bcfa587a5980bfb245a723da1519894064c949f2e77bdacc181b020ee7eb9852",
+        "planHash": "85fb31c1a557bd65cbadde7b4e5ae7fe077c5d58e616d3c30fc3719b8408cbfa",
+        "invariantViolations": [],
+        "capExceeded": false
+      },
+      "why": "Preview with usd 555.50003 and buying power only 100: the requested amount is the money limit and the P6 inside T0, so the plan is funded (555.5 <= 555.50003) and equals the previous cases. A reading that keeps P6 = 100 would be unfunded (short 455.5)."
     },
     {
       "name": "contribution_fee_reserve_cuts_the_budget",

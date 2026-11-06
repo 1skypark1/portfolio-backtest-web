@@ -24,8 +24,7 @@ CASE FORMAT (data/verification/plan_cases.json, `cases[]`). Field names are the 
   legs, funded       check only: the plan's legs (contract Leg fields) and its `funded` flag
   expected           the result below
 RESULT (`build`): blocked (a SET of codes, compare without order), triggered, [if triggered: reason, variant, funded,
-  shortUsd, legs[Leg], cutoffAt, targetHash, snapshotHash, holdingsHash, planHash, invariantViolations (set of "a".."f"
-  and "partial"), capExceeded]. `check` returns invariantViolations and capExceeded only.
+  shortUsd, legs[Leg], cutoffAt, targetHash, snapshotHash, holdingsHash, planHash, invariantViolations (set of "a".."f", "h" for a leg outside the target, and "partial"), capExceeded]. `check` returns invariantViolations and capExceeded only.
   Amounts are canonical decimal strings (no exponent, no trailing zeros, "0" for zero), quantities integers.
   Leg order: BUY legs by symbol ascending, then SELL legs by symbol ascending, legNo 1..n (P9). A leg's `refPriceAt` is the
   quote's `quoteAt`.
@@ -388,6 +387,8 @@ def invariants(ctx: Ctx, legs: list[dict], funded: bool) -> tuple[list[str], boo
         amt = target_amounts(ctx)
         for l in legs:
             s = l["symbol"]
+            if s not in ctx.val:
+                continue  # already reported as "h"
             sign = 1 if l["side"] == "BUY" else -1
             moved = ctx.val[s] + sign * l["qty"] * ctx.ref[s]
             if sign * (amt[s] - ctx.val[s]) < 0:
@@ -802,13 +803,17 @@ def build_cases() -> list[dict]:
                 "3518.3333.. (not a whole number of µ) <= 5000, so only BBB is filled. Target BBB = mu*0.3 = 1055.5 exactly, buy_BBB = 555.5; CCC "
                 "and AAA targets (703.67, 1759.17) are below their holdings, no buy. Step 1: floor(555.5/50.5) = 11 (555.5). With mu floored first "
                 "(3518.333333) the BBB target would be 1055.499999 and only 10 shares: the decision is one floor, on the exact mu. Step 2: BBB shortfall "
-                "555.5 - 550 = 5.5 is not above 25; stop. T0 = 5500 + 555.50003. (e): .4129 -> .3221.")
+                "555.5 - 550 = 5.5 is not above 25; stop. T0 = 5500 + 555.50003. (e): .4128 -> .3220.")
     k = overweight("contribution_overweight_excluded_exact_mu", "555.50003")
     add(k, plan(k, True, "0", [leg(1, "BBB", "BUY", 11, "50.5", "50", "555.5", "0")]), why_over)
     k = overweight("contribution_preview_amount_replaces_buying_power", "5000.00", {"contributionUsd": "555.50003"})
     add(k, plan(k, True, "0", [leg(1, "BBB", "BUY", 11, "50.5", "50", "555.5", "0")]),
         "GET /contribution?usd= : C = the requested 555.50003 instead of P6 (buying power 5000 is ignored). Same sizes as the previous case. "
         "READING: the requested amount is also the money limit of P7 and the P6 inside T0.")
+    k = overweight("contribution_preview_amount_above_buying_power", "100.00", {"contributionUsd": "555.50003"})
+    add(k, plan(k, True, "0", [leg(1, "BBB", "BUY", 11, "50.5", "50", "555.5", "0")]),
+        "Preview with usd 555.50003 and buying power only 100: the requested amount is the money limit and the P6 inside T0, so the plan is "
+        "funded (555.5 <= 555.50003) and equals the previous cases. A reading that keeps P6 = 100 would be unfunded (short 455.5).")
     k = overweight("contribution_fee_reserve_cuts_the_budget", "656.50003")
     k["config"]["feeReserveUsd"] = "101.00"
     add(k, plan(k, True, "0", [leg(1, "BBB", "BUY", 11, "50.5", "50", "555.5", "0")]),
