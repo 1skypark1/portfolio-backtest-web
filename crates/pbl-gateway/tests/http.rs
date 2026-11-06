@@ -888,3 +888,193 @@ async fn the_app_is_served_without_login_under_the_policy() {
         405
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn get_target_shows_the_current_and_the_pending_target() {
+    let w = start_web(fixed()).await;
+    let cookie = w.login().await;
+    let r = w.req("GET", "/api/v1/target", Some(&cookie), None).await;
+    assert_eq!(r.status, 200);
+    assert_eq!(
+        r.json(),
+        serde_json::json!({"current": null, "pending": null})
+    );
+    assert_eq!(w.req("GET", "/api/v1/target", None, None).await.status, 401);
+
+    w.step_up(&cookie).await;
+    let t = serde_json::to_string(&target_3()).unwrap();
+    assert_eq!(
+        w.req("POST", "/api/v1/target", Some(&cookie), Some(&t))
+            .await
+            .status,
+        200
+    );
+    let r = w
+        .req("GET", "/api/v1/target", Some(&cookie), None)
+        .await
+        .json();
+    assert!(r["pending"].is_null());
+    let cur = &r["current"];
+    assert_eq!(cur["assets"].as_array().unwrap().len(), 3);
+    assert_eq!(cur["assets"][0]["symbol"], "QQQ");
+    assert_eq!(cur["assets"][0]["weightBp"], 3000);
+    assert_eq!(
+        cur["rule"],
+        serde_json::json!({"kind": "band", "bandBp": 500, "policy": "full"})
+    );
+    assert_eq!(cur["cooldownHours"], 0);
+    assert_eq!(cur["targetHashPrefix"].as_str().unwrap().len(), 8);
+    assert_eq!(
+        cur["effectiveAt"],
+        pbl_account::time::Millis(w.h.clock_ms()).to_string()
+    );
+
+    // a change waits: both are shown
+    let mut changed = target_3();
+    changed.assets[0].weight_bp = 2500;
+    changed.assets[1].weight_bp = 5500;
+    w.step_up(&cookie).await;
+    assert_eq!(
+        w.req(
+            "POST",
+            "/api/v1/target",
+            Some(&cookie),
+            Some(&serde_json::to_string(&changed).unwrap())
+        )
+        .await
+        .status,
+        200
+    );
+    let r = w
+        .req("GET", "/api/v1/target", Some(&cookie), None)
+        .await
+        .json();
+    assert_eq!(r["current"]["assets"][0]["weightBp"], 3000);
+    assert_eq!(r["pending"]["assets"][0]["weightBp"], 2500);
+    assert_ne!(
+        r["current"]["targetHashPrefix"],
+        r["pending"]["targetHashPrefix"]
+    );
+    assert!(r["pending"]["proposedAt"].is_string() && r["pending"]["effectiveAt"].is_string());
+    same_shape(
+        &r,
+        &example("target.json"),
+        &[
+            "current.assets[].lowerBp",
+            "current.assets[].upperBp",
+            "pending.assets[].lowerBp",
+            "pending.assets[].upperBp",
+        ],
+    );
+}
+
+/// T5: `cooldownHours` is carried into the hash and never acts: the wait is `targetWaitHours`.
+#[tokio::test(flavor = "multi_thread")]
+async fn cooldown_hours_only_goes_into_the_hash() {
+    let w = start_web(fixed()).await;
+    let cookie = w.login().await;
+    let mut a = target_3();
+    a.cooldown_hours = 72;
+    w.step_up(&cookie).await;
+    assert_eq!(
+        w.req(
+            "POST",
+            "/api/v1/target",
+            Some(&cookie),
+            Some(&serde_json::to_string(&a).unwrap())
+        )
+        .await
+        .status,
+        200
+    );
+    let mut b = a.clone();
+    b.cooldown_hours = 0;
+    w.step_up(&cookie).await;
+    let r = w
+        .req(
+            "POST",
+            "/api/v1/target",
+            Some(&cookie),
+            Some(&serde_json::to_string(&b).unwrap()),
+        )
+        .await;
+    assert_eq!(r.status, 200, "a different value is a different target");
+    assert_eq!(
+        r.json()["effectiveAt"],
+        pbl_account::time::Millis(w.h.clock_ms() + 72 * 3_600_000).to_string(),
+        "the wait is targetWaitHours (72), whatever cooldownHours says"
+    );
+    assert_ne!(a.hash().unwrap(), b.hash().unwrap());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn log_fill_rows_carry_the_side_and_an_adverse_positive_diff() {
+    let h = start(Scenario::baseline_fixed(T0)).await;
+    h.ctl.set_holding("SPY", 20, "480");
+    h.gw.propose_target(target_3()).unwrap();
+    h.past_first_reconcile_grace();
+    let r = h.check(CheckKind::Regular).await;
+    assert!(!r.proposed.is_empty(), "{:?}", r.codes);
+    let plan =
+        h.gw.core
+            .lock()
+            .unwrap()
+            .view
+            .proposed_plans()
+            .next()
+            .unwrap()
+            .plan
+            .clone();
+    let buy = plan
+        .legs
+        .iter()
+        .find(|l| l.side == pbl_account::snapshot::Side::Buy)
+        .unwrap()
+        .clone();
+    let sell = plan
+        .legs
+        .iter()
+        .find(|l| l.side == pbl_account::snapshot::Side::Sell)
+        .unwrap()
+        .clone();
+    // both fill 1% worse than the reference
+    let worse = |l: &pbl_account::plan::Leg, up: bool| {
+        let r = l.ref_price_usd.micros();
+        let p = if up { r + r / 100 } else { r - r / 100 };
+        pbl_account::money::Decimal::from_micros(p)
+            .unwrap()
+            .to_string()
+    };
+    let b_id = h.ctl.inject_manual_order(
+        &buy.symbol,
+        "BUY",
+        buy.qty as i64,
+        &buy.limit_price_usd.to_string(),
+    );
+    let s_id = h.ctl.inject_manual_order(
+        &sell.symbol,
+        "SELL",
+        sell.qty as i64,
+        &sell.limit_price_usd.to_string(),
+    );
+    h.advance(60_000);
+    h.check(CheckKind::Probe).await;
+    h.ctl.fill_order(&b_id, buy.qty as i64, &worse(&buy, true));
+    h.ctl.close_order(&b_id);
+    h.ctl
+        .fill_order(&s_id, sell.qty as i64, &worse(&sell, false));
+    h.ctl.close_order(&s_id);
+    h.advance(60_000);
+    h.check(CheckKind::Probe).await;
+    let web = pbl_gateway::api::log(&h.gw, Some("FILL_OBSERVED"), None);
+    let items = web["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "{web}");
+    for it in items {
+        assert_eq!(
+            it["diffPct"], 1.0,
+            "a fill that cost 1% is +1.0 for a buy and for a sell: {it}"
+        );
+        assert!(it["side"] == "BUY" || it["side"] == "SELL");
+    }
+    assert!(items.iter().any(|i| i["side"] == "BUY") && items.iter().any(|i| i["side"] == "SELL"));
+}

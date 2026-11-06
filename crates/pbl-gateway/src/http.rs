@@ -202,6 +202,11 @@ async fn get_log(
     Ok(json_ok(api::log(&app.gw, kind, before)))
 }
 
+async fn get_target(State(app): State<Arc<App>>, h: HeaderMap) -> Result<Response, ApiErr> {
+    require_session(&app, &h)?;
+    Ok(json_ok(api::target(&app.gw)))
+}
+
 async fn get_fills(State(app): State<Arc<App>>, h: HeaderMap) -> Result<Response, ApiErr> {
     require_session(&app, &h)?;
     Ok(json_ok(api::fills_summary(&app.gw)))
@@ -543,7 +548,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/fills/summary", get(get_fills))
         .route("/api/v1/tax/estimate", get(get_tax))
         .route("/api/v1/halt", post(post_halt))
-        .route("/api/v1/target", post(post_target))
+        .route("/api/v1/target", get(get_target).post(post_target))
         .route("/api/v1/target/pending", delete(delete_pending))
         .route("/api/v1/auth/options", post(post_auth_options))
         .route("/api/v1/auth/verify", post(post_auth_verify))

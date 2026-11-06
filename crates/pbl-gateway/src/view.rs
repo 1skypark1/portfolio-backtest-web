@@ -89,6 +89,8 @@ pub struct LedgerView {
     pub config: Option<Config>,
     pub targets: BTreeMap<String, Target>,
     pub target: Option<(String, Target)>,
+    /// When the target in force became valid.
+    pub target_effective_at: Option<Millis>,
     pub pending: Option<PendingTarget>,
     pub halt: HaltState,
     pub plans: BTreeMap<String, PlanRec>,
@@ -258,6 +260,7 @@ impl LedgerView {
             Event::TargetEffective(r) => {
                 if let Some(t) = self.targets.get(&r.target_hash) {
                     self.target = Some((r.target_hash.clone(), t.clone()));
+                    self.target_effective_at = Some(at);
                 }
                 if self
                     .pending

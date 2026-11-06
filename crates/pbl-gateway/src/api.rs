@@ -524,8 +524,17 @@ pub fn log(gw: &Gateway, kind: Option<&str>, before: Option<u64>) -> Value {
                 Event::FillObserved(f) => {
                     obj.insert("qty".into(), json!(f.filled_qty));
                     obj.insert("priceUsd".into(), json!(money(f.avg_price_usd)));
+                    let side = core.view.orders.get(&f.order_id).map(|o| o.side);
+                    if let Some(s) = side {
+                        obj.insert(
+                            "side".into(),
+                            json!(if s == Side::Buy { "BUY" } else { "SELL" }),
+                        );
+                    }
                     if let Some(d) = f.diff_vs_ref_bp {
-                        obj.insert("diffPct".into(), json!(d as f64 / 100.0));
+                        // adverse is positive (as in the fills summary): the ledger keeps (avg - ref) / ref, a sell flips it
+                        let adverse = if side == Some(Side::Sell) { -d } else { d };
+                        obj.insert("diffPct".into(), json!(adverse as f64 / 100.0));
                     }
                 }
                 _ => {}
@@ -535,6 +544,36 @@ pub fn log(gw: &Gateway, kind: Option<&str>, before: Option<u64>) -> Value {
         cursor = from;
     }
     json!({"items": items, "next": next})
+}
+
+fn target_view(t: &Target, hash: &str, times: (Option<Millis>, Millis)) -> Value {
+    let mut v = json!({
+        "assets": t.assets,
+        "rule": t.rule,
+        "cooldownHours": t.cooldown_hours,
+        "targetHashPrefix": canon::parse_hex_hash(hash).map(|h| canon::prefix8(&h)).unwrap_or_default(),
+        "effectiveAt": ts(times.1),
+    });
+    if let Some(p) = times.0 {
+        v["proposedAt"] = json!(ts(p));
+    }
+    v
+}
+
+/// `GET /target`: the target in force and the change waiting (T2), from the ledger.
+pub fn target(gw: &Gateway) -> Value {
+    let core = gw.core.lock().unwrap();
+    let v = &core.view;
+    let current = v.target.as_ref().map(|(hash, t)| {
+        // valid since the TARGET_EFFECTIVE event that made it so
+        let at = v.target_effective_at.unwrap_or_default();
+        target_view(t, hash, (None, at))
+    });
+    let pending = v
+        .pending
+        .as_ref()
+        .map(|p| target_view(&p.target, &p.hash, (Some(p.proposed_at), p.effective_at)));
+    json!({"current": current, "pending": pending})
 }
 
 pub fn fills_summary(gw: &Gateway) -> Value {
