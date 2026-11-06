@@ -1,7 +1,8 @@
 //! Starting the service (section 8.2): the refusals, the wiring and the beat.
 //!
-//! Order matters. The storage folder and the settings are checked first, then the token lock (a second gateway on the same
-//! machine must not even read the ledger), then the ledger (never created here, L8), and only then the network side comes up.
+//! Order matters. The storage folder and the settings are checked first, then the socket launchd handed over (the service
+//! never binds its port itself, see [`crate::launchd`]), then the token lock (a second gateway on the same machine must not
+//! even read the ledger), then the ledger (never created here, L8), and only then the network side comes up.
 
 use crate::admin::{self, Admin, KeyHandler};
 use crate::authn::WebauthnAuthn;
@@ -116,6 +117,9 @@ pub struct Options {
     pub clock: Arc<dyn GwClock>,
     /// `None` in the service. Tests give a factory that points the client at a fake server.
     pub broker_factory: Option<BrokerFactory>,
+    /// What launchd handed over for the HTTP listener (`main.rs` asks launchd and nothing else). Tests hand a socket they bound;
+    /// either way it must be the one configured loopback socket, or the service does not start.
+    pub sockets: Result<Vec<std::os::fd::OwnedFd>, crate::launchd::ActivateError>,
 }
 
 pub struct Running {
@@ -197,7 +201,7 @@ fn vapid(opts: &Options, subject: &str) -> Option<(pbl_notify::Sender, String)> 
 }
 
 /// Starts everything. `Err(code)` is a section 8.14 start refusal; nothing is left running.
-pub async fn start(opts: Options) -> Result<Running, Code> {
+pub async fn start(mut opts: Options) -> Result<Running, Code> {
     let dir = settings::check_storage(&opts.dir)?;
     let settings = Settings::load(&dir)?;
     // the app folder is served without a login: it must not contain the storage folder (passkeys, sessions, settings) or be inside it
@@ -207,6 +211,16 @@ pub async fn start(opts: Options) -> Result<Running, Code> {
             return Err(Code::ConfigInvalid);
         }
     }
+    let want = settings.bind_addr().ok_or(Code::ConfigInvalid)?;
+    // taken out of the options so that nothing later can reach the descriptors again
+    let handed = std::mem::replace(
+        &mut opts.sockets,
+        Err(crate::launchd::ActivateError::AlreadyActivated),
+    );
+    let http_socket = crate::launchd::take(handed, want).map_err(|r| {
+        crate::logline(&r.log_line());
+        Code::ConfigInvalid
+    })?;
     let lock = TokenLock::acquire(&dir.join("token.lock")).map_err(|e| match e {
         pbl_toss::TokenLockError::Held => Code::TokenLockHeld,
         _ => Code::ConfigInvalid,
@@ -272,10 +286,8 @@ pub async fn start(opts: Options) -> Result<Running, Code> {
         authn: Box::new(authn),
         webpush: push,
     });
-    let addr = settings.bind_addr().ok_or(Code::ConfigInvalid)?;
-    let listener = tokio::net::TcpListener::bind(addr)
-        .await
-        .map_err(|_| Code::ConfigInvalid)?;
+    let listener =
+        tokio::net::TcpListener::from_std(http_socket).map_err(|_| Code::ConfigInvalid)?;
     let http_addr = listener.local_addr().map_err(|_| Code::ConfigInvalid)?;
     let sock = admin::bind(&dir).await?;
     let admin_state = Arc::new(Admin {

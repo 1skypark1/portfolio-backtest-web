@@ -1,12 +1,78 @@
 //! `pbl-gateway`: the service. One argument matters: `--dir <folder>`, the service user's storage folder (default
 //! `~/Library/Application Support/pbl`). Everything else is in `settings.json` there. The exit status is 0 only for a clean stop;
-//! a start refusal prints its section 8.14 code and exits 2 (launchd keeps the service down instead of restarting a
-//! misconfigured one in a loop).
+//! a start refusal prints its section 8.14 code and exits 2 (launchd does not restart it on its own; see the plist template).
+//!
+//! The HTTP listener is the socket launchd holds for the job (plist `Sockets`, section 8.2). The binary has no option, variable
+//! or fallback that binds a port: started any other way it refuses with `CONFIG_INVALID` (`START LAUNCHD_SOCKET_MISSING`).
 
 use pbl_gateway::keys::MacKeychain;
+use pbl_gateway::launchd::ActivateError;
 use pbl_gateway::run::{self, Options};
+use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use std::sync::Arc;
+
+/// Asks launchd for the job's listening sockets (`launch_activate_socket`, <launch.h>, in libSystem). The only unsafe code of
+/// the service; the library crate forbids unsafe code.
+#[cfg(target_os = "macos")]
+fn launchd_sockets() -> Result<Vec<OwnedFd>, ActivateError> {
+    use std::ffi::{c_char, c_int, c_void};
+    use std::os::fd::FromRawFd;
+
+    unsafe extern "C" {
+        fn launch_activate_socket(
+            name: *const c_char,
+            fds: *mut *mut c_int,
+            cnt: *mut usize,
+        ) -> c_int;
+        fn free(ptr: *mut c_void);
+    }
+    // macOS errno values (<sys/errno.h>)
+    const ENOENT: c_int = 2;
+    const ESRCH: c_int = 3;
+    const EALREADY: c_int = 37;
+
+    let name = c"Listeners";
+    debug_assert_eq!(name.to_str(), Ok(pbl_gateway::launchd::SOCKET_NAME));
+    let mut fds: *mut c_int = std::ptr::null_mut();
+    let mut cnt: usize = 0;
+    // SAFETY: `name` is a NUL-terminated string that outlives the call; `fds` and `cnt` are valid out-pointers.
+    let rc = unsafe { launch_activate_socket(name.as_ptr(), &mut fds, &mut cnt) };
+    if rc != 0 {
+        return Err(match rc {
+            ESRCH => ActivateError::NotLaunchd,
+            ENOENT => ActivateError::NoSuchSocket,
+            EALREADY => ActivateError::AlreadyActivated,
+            _ => ActivateError::Other,
+        });
+    }
+    if fds.is_null() {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::with_capacity(cnt);
+    let mut bad = false;
+    for i in 0..cnt {
+        // SAFETY: on success launchd returns an array of `cnt` descriptors at `fds`; `i < cnt`.
+        let fd = unsafe { *fds.add(i) };
+        if fd < 0 {
+            bad = true;
+            continue;
+        }
+        // SAFETY: each descriptor is open and handed to this process to own; nothing else in it holds the number.
+        out.push(unsafe { OwnedFd::from_raw_fd(fd) });
+    }
+    // SAFETY: the array was allocated by launchd with malloc and is freed once, after its last read.
+    unsafe { free(fds.cast()) };
+    if bad {
+        return Err(ActivateError::Other);
+    }
+    Ok(out)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn launchd_sockets() -> Result<Vec<OwnedFd>, ActivateError> {
+    Err(ActivateError::Unsupported)
+}
 
 #[tokio::main]
 async fn main() {
@@ -34,6 +100,7 @@ async fn main() {
         keys: Arc::new(MacKeychain::new("pbl-gateway")),
         clock: run::system_clock(),
         broker_factory: None,
+        sockets: launchd_sockets(),
     };
     match run::start(opts).await {
         Ok(running) => running.wait().await,
@@ -41,5 +108,14 @@ async fn main() {
             eprintln!("pbl-gateway: {code}");
             std::process::exit(2);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// A process that launchd did not start as this job has no socket to take, so the binary refuses to start.
+    #[test]
+    fn outside_its_launchd_job_there_is_no_socket() {
+        assert!(super::launchd_sockets().is_err());
     }
 }

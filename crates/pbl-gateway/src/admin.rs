@@ -8,7 +8,8 @@ use crate::engine::Gateway;
 use crate::http::App;
 use crate::shadow;
 use pbl_account::admin::{
-    AckItem, MAX_FRAME, PasskeyItem, Request, Response, Secret, StatusRedacted, decode, encode,
+    AckItem, MAX_FRAME, PasskeyItem, PendingPasskey, Request, Response, Secret, StatusRedacted,
+    decode, encode,
 };
 use pbl_account::code::Code;
 use pbl_account::event::{CredentialRef, Event, HaltBy, SessionsRevoked};
@@ -43,6 +44,36 @@ fn from_refusal(r: crate::ops::Refusal) -> Response {
         code: r.code,
         reason: r.reason.to_string(),
     }
+}
+
+/// Activates the passkey waiting for approval when `fingerprint` is the one the owner was shown (SEC2). The ledger records it
+/// before it can be used; a revoked credential is not brought back.
+pub fn approve_enrollment(app: &App, fingerprint: &str) -> Response {
+    let now = app.gw.clock.now();
+    let cred = match app.auth.take_pending(fingerprint, now.0) {
+        Ok(c) => c,
+        Err(reason) => return refused(None, reason),
+    };
+    if app.auth.is_revoked(&cred.id) {
+        return refused(Some(Code::CredentialRevoked), "credential-revoked");
+    }
+    {
+        let mut core = app.gw.core.lock().unwrap();
+        if core
+            .commit(
+                now,
+                &Event::PasskeyEnrolled(CredentialRef {
+                    credential_id: cred.id.clone(),
+                }),
+            )
+            .is_err()
+        {
+            return refused(Some(Code::LedgerWriteFailed), "ledger-write-failed");
+        }
+    }
+    app.auth.add_cred(cred);
+    crate::logline("ENROLL APPROVED");
+    Response::Ok {}
 }
 
 pub fn status(gw: &Gateway) -> StatusRedacted {
@@ -145,6 +176,20 @@ impl Admin {
                     code: Secret::new(code),
                     expires_at: Millis(expires),
                 }
+            }
+            Request::PasskeyPending {} => Response::PasskeyPending {
+                pending: self.app.auth.pending(now.0).map(|(fingerprint, expires)| {
+                    PendingPasskey {
+                        fingerprint,
+                        expires_at: Millis(expires),
+                    }
+                }),
+            },
+            Request::PasskeyApprove { fingerprint } => approve_enrollment(&self.app, &fingerprint),
+            Request::PasskeyReject {} => {
+                self.app.auth.reject_pending();
+                crate::logline("ENROLL REJECTED");
+                Response::Ok {}
             }
             Request::PasskeyList {} => Response::PasskeyList {
                 items: self

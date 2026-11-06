@@ -14,6 +14,7 @@ pub mod core;
 pub mod engine;
 pub mod http;
 pub mod keys;
+pub mod launchd;
 pub mod nytime;
 pub mod ops;
 pub mod push;

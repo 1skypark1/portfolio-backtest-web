@@ -338,8 +338,22 @@ impl Web {
                 .req("POST", "/api/v1/enroll/verify", None, Some(&format!("{{\"code\":\"{code}\",\"credential\":{{\"id\":\"cred-1\",\"challenge\":\"{ch}\"}}}}")))
                 .await;
             assert_eq!(v.status, 204, "{}", v.text());
+            self.approve_pending();
         }
         self.login_with("cred-1", true).await.expect("login")
+    }
+
+    /// What the owner does at the Mac after the phone registers a passkey (SEC2): approve the one waiting.
+    pub fn approve_pending(&self) {
+        let (fp, _) = self
+            .app
+            .auth
+            .pending(self.h.clock_ms())
+            .expect("a passkey waits for approval");
+        assert_eq!(
+            pbl_gateway::admin::approve_enrollment(&self.app, &fp),
+            pbl_account::admin::Response::Ok {}
+        );
     }
 
     pub async fn login_with(&self, id: &str, uv: bool) -> Option<String> {
@@ -523,4 +537,11 @@ impl Authn for FakeAuthn {
             json: "{}".to_string(),
         })
     }
+}
+
+/// What launchd hands the service (section 8.2): one listening socket on loopback. Tests bind it themselves on any port; the
+/// service never binds one.
+pub fn handed_socket() -> Result<Vec<std::os::fd::OwnedFd>, pbl_gateway::launchd::ActivateError> {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    Ok(vec![l.into()])
 }

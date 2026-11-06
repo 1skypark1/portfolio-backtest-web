@@ -7,6 +7,7 @@ use common::*;
 use pbl_account::code::Code;
 use pbl_gateway::clock::ManualGwClock;
 use pbl_gateway::keys::MemoryKeyStore;
+use pbl_gateway::launchd::ActivateError;
 use pbl_gateway::run::{self, Options};
 use std::path::Path;
 use std::sync::Arc;
@@ -17,6 +18,14 @@ fn opts(dir: &Path) -> Options {
         keys: Arc::new(MemoryKeyStore::default()),
         clock: Arc::new(ManualGwClock::new(T0)),
         broker_factory: None,
+        sockets: handed_socket(),
+    }
+}
+
+fn with_sockets(dir: &Path, sockets: Result<Vec<std::os::fd::OwnedFd>, ActivateError>) -> Options {
+    Options {
+        sockets,
+        ..opts(dir)
     }
 }
 
@@ -108,6 +117,98 @@ async fn a_ledger_that_fails_its_anchor_does_not_start() {
         matches!(c, Code::LedgerAnchorMismatch | Code::LedgerChainBroken),
         "{c:?}"
     );
+}
+
+/// SEC1: the service never binds the port itself. Without the socket launchd holds for it, it does not start, so a process
+/// that took the port first cannot be mistaken for the gateway, and nothing (no token lock, no admin socket) is taken.
+#[tokio::test(flavor = "multi_thread")]
+async fn without_the_launchd_socket_the_service_does_not_start() {
+    let dir = ready("nolaunchd");
+    for e in [
+        ActivateError::NotLaunchd,
+        ActivateError::NoSuchSocket,
+        ActivateError::AlreadyActivated,
+        ActivateError::Unsupported,
+        ActivateError::Other,
+    ] {
+        assert_eq!(
+            refused(with_sockets(&dir, Err(e))).await,
+            Code::ConfigInvalid,
+            "{e:?}"
+        );
+    }
+    assert_eq!(
+        refused(with_sockets(&dir, Ok(vec![]))).await,
+        Code::ConfigInvalid,
+        "no socket at all"
+    );
+    assert!(!dir.join("admin.sock").exists(), "no admin socket was made");
+    assert!(
+        pbl_toss::TokenLock::acquire(&dir.join("token.lock")).is_ok(),
+        "the token lock was not taken"
+    );
+}
+
+/// The handed socket must be the configured loopback address: one socket, the same address and port as `bind`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_handed_socket_on_another_address_or_more_than_one_refuses_to_start() {
+    let dir = ready("mismatch");
+    // `bind` names a port; a socket on any other port is not the one launchd was told to hold
+    let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let busy = other.local_addr().unwrap().port();
+    let wanted = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = wanted.local_addr().unwrap().port();
+    drop(wanted);
+    write_settings(&dir, &format!("127.0.0.1:{port}"));
+    assert_ne!(busy, port);
+    assert_eq!(
+        refused(with_sockets(&dir, Ok(vec![other.into()]))).await,
+        Code::ConfigInvalid
+    );
+    // IPv6 loopback is not the configured IPv4 loopback
+    write_settings(&dir, "127.0.0.1:0");
+    if let Ok(v6) = std::net::TcpListener::bind("[::1]:0") {
+        assert_eq!(
+            refused(with_sockets(&dir, Ok(vec![v6.into()]))).await,
+            Code::ConfigInvalid
+        );
+    }
+    // two sockets: not the plist this service installs
+    let a = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let b = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    assert_eq!(
+        refused(with_sockets(&dir, Ok(vec![a.into(), b.into()]))).await,
+        Code::ConfigInvalid
+    );
+    // a descriptor that is not a socket
+    let f = std::fs::File::open(dir.join("settings.json")).unwrap();
+    assert_eq!(
+        refused(with_sockets(&dir, Ok(vec![f.into()]))).await,
+        Code::ConfigInvalid
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_service_serves_on_the_socket_it_was_handed() {
+    let dir = ready("handed");
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap();
+    write_settings(&dir, &addr.to_string());
+    let running = run::start(with_sockets(&dir, Ok(vec![l.into()])))
+        .await
+        .expect("start");
+    assert_eq!(running.http_addr, addr);
+    let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    s.write_all(
+        b"GET /api/v1/status HTTP/1.1\r\nhost: pbl.example.ts.net\r\nconnection: close\r\n\r\n",
+    )
+    .await
+    .unwrap();
+    let mut out = String::new();
+    s.read_to_string(&mut out).await.unwrap();
+    assert!(out.starts_with("HTTP/1.1 401"), "{out}");
+    running.stop();
 }
 
 #[tokio::test(flavor = "multi_thread")]

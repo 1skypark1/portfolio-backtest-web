@@ -31,6 +31,12 @@ test('the plist template is valid once filled and has no leftover placeholder', 
   assert.match(t, /<key>Crashed<\/key>\s*<true\/>/)
   assert.doesNotMatch(t, /<key>SuccessfulExit<\/key>/, 'a non-zero exit (status 2) must not restart the service')
   assert.doesNotMatch(t, /<key>KeepAlive<\/key>\s*<true\/>/)
+  // SEC1: launchd holds the port for the job; the gateway never binds it
+  assert.match(t, /<key>Sockets<\/key>\s*<dict>\s*<key>Listeners<\/key>/)
+  assert.match(t, /<key>SockNodeName<\/key>\s*<string>127\.0\.0\.1<\/string>/)
+  assert.match(t, /<key>SockServiceName<\/key>\s*<string>__PORT__<\/string>/)
+  assert.match(t, /<key>SockFamily<\/key>\s*<string>IPv4<\/string>/)
+  assert.match(t, /<key>SockType<\/key>\s*<string>stream<\/string>/)
 })
 
 function fixture() {
@@ -72,6 +78,7 @@ test('install: --yes installs, is idempotent, and leaves the storage folder 0700
   const text = readFileSync(plist, 'utf8')
   assert.doesNotMatch(text, /__[A-Z]+__/)
   assert.ok(text.includes(`<string>${store}</string>`))
+  assert.match(text, /<key>SockServiceName<\/key>\s*<string>8787<\/string>/)
   const lint = spawnSync('plutil', ['-lint', plist], { encoding: 'utf8' })
   if (!lint.error) assert.equal(lint.status, 0, lint.stdout)
 
@@ -81,6 +88,20 @@ test('install: --yes installs, is idempotent, and leaves the storage folder 0700
   assert.equal(r2.status, 0, r2.stderr)
   assert.equal(readFileSync(join(store, 'settings.json'), 'utf8'), '{"keep":true}')
   assert.equal(readFileSync(plist, 'utf8'), text)
+})
+
+test('install: --port sets the port launchd holds; a bad port is refused', () => {
+  const f = fixture()
+  const r = sh(install, [...f.args, '--port', '9797', '--yes'])
+  assert.equal(r.status, 0, r.stderr)
+  const plist = join(f.target, 'home/pblsvc/Library/LaunchAgents/local.pbl.gateway.plist')
+  assert.match(readFileSync(plist, 'utf8'), /<key>SockServiceName<\/key>\s*<string>9797<\/string>/)
+  assert.match(r.stdout, /127\.0\.0\.1:9797/)
+  for (const bad of ['0', '65536', 'http', '87 87', '']) {
+    const g = fixture()
+    assert.notEqual(sh(install, [...g.args, '--port', bad, '--yes']).status, 0, bad)
+    assert.equal(existsSync(join(g.target, 'usr')), false)
+  }
 })
 
 test('install: refuses bad input before changing anything', () => {
@@ -99,8 +120,8 @@ function stubTailscale(dir, json) {
   return p
 }
 
-// The listener lives in its own process: netstat does not list it reliably when the listening process is the one that
-// spawned netstat.
+// A local HTTP server for the API check. Nothing reads the TCP table: the listener checks run on fixed netstat, lsof and ps
+// output (below), so they run the same on any platform (G1 of the M6 review).
 function listen(host, status = 200) {
   return new Promise((resolve) => {
     const code = `const s=require('http').createServer((q,r)=>{r.statusCode=${status};r.end('ok')}).listen(0,${JSON.stringify(host)},()=>console.log(s.address().port));setInterval(()=>{},1000)`
@@ -109,12 +130,90 @@ function listen(host, status = 200) {
   })
 }
 
-// Some sandboxes hide the TCP table from netstat; the listener tests mean nothing there.
-const netstatSees = /^[1-9]/.test(spawnSync('bash', ['-c', 'netstat -an | grep -c LISTEN'], { encoding: 'utf8' }).stdout.trim())
-// The canary reads macOS netstat output; it runs on the owner's Mac only, so other platforms (the Linux CI runner) skip it.
-const needNetstat = process.platform !== 'darwin'
-  ? { skip: 'the canary listener check is macOS-only' }
-  : netstatSees ? {} : { skip: 'netstat shows no TCP sockets in this environment' }
+// A stand-in command that prints fixed text whatever its arguments are.
+function stubCommand(dir, name, text) {
+  const p = join(dir, name)
+  writeFileSync(p, `#!/bin/sh\ncat <<'EOF'\n${text}\nEOF\n`)
+  chmodSync(p, 0o755)
+  return p
+}
+
+// `ps -o user= -p PID` answered from a fixed table.
+function stubPs(dir, users) {
+  const p = join(dir, 'ps')
+  const cases = Object.entries(users).map(([pid, user]) => `  ${pid}) echo ${user} ;;`).join('\n')
+  writeFileSync(p, `#!/bin/sh\nfor a in "$@"; do last="$a"; done\ncase "$last" in\n${cases}\nesac\n`)
+  chmodSync(p, 0o755)
+  return p
+}
+
+// macOS 13+ `netstat -anv -p tcp`: a `process:pid` column whose name may contain spaces.
+const NETSTAT_HEAD = 'Active Internet connections (including servers)\nProto Recv-Q Send-Q  Local Address          Foreign Address        (state)          rxbytes      txbytes  rhiwat  shiwat          process:pid    state  options           gencnt    flags   flags1 usecnt rtncnt fltrs'
+const netstatRow = (local, proc) =>
+  `tcp4       0      0  ${local}         *.*                    LISTEN                 0            0  131072  131072 ${proc}  00100 00000006 00000000005051be 00000001 00000800      1      0 000000`
+// older macOS: separate `pid` and `epid` columns
+const NETSTAT_OLD = 'Active Internet connections (including servers)\nProto Recv-Q Send-Q  Local Address          Foreign Address        (state)     rhiwat shiwat    pid   epid  state    options\ntcp4       0      0  127.0.0.1.8787         *.*                    LISTEN      131072 131072    777      0 0x0180 0x00000006'
+
+// Runs the canary with fixed listener data: the folder and Tailscale checks are left out, ifconfig lists no address.
+async function canaryWith({ netstat, ps = {}, lsof = '' }) {
+  const dir = mkdtempSync(join(tmpdir(), 'pbl-net-'))
+  const env = {
+    PBL_CANARY_TAILSCALE: '',
+    PBL_CANARY_NETSTAT: stubCommand(dir, 'netstat', netstat),
+    PBL_CANARY_PS: stubPs(dir, ps),
+    PBL_CANARY_LSOF: stubCommand(dir, 'lsof', lsof),
+    PBL_CANARY_IFCONFIG: stubCommand(dir, 'ifconfig', ''),
+  }
+  return runCanary(['--service-user', 'pblsvc', '--dir', '/nonexistent-pbl-dir', '--port', '8787'], env)
+}
+
+test('canary: a loopback listener held by launchd passes; a wildcard listener fails', async () => {
+  const a = await canaryWith({ netstat: `${NETSTAT_HEAD}\n${netstatRow('127.0.0.1.8787', 'launchd:1')}`, ps: { 1: 'root' } })
+  assert.match(a.out, /PASS {2}the port listens on loopback only/)
+  assert.match(a.out, /PASS {2}the port is held by launchd or the service user only/)
+
+  const b = await canaryWith({ netstat: `${NETSTAT_HEAD}\n${netstatRow('*.8787', 'launchd:1')}`, ps: { 1: 'root' } })
+  assert.match(b.out, /FAIL {2}the port listens on 1 non-loopback/)
+  assert.equal(b.code, 1)
+  // another port's listener is not counted
+  const c = await canaryWith({ netstat: `${NETSTAT_HEAD}\n${netstatRow('*.18787', 'other:5')}`, ps: { 5: 'dev' } })
+  assert.match(c.out, /SKIP {2}nothing is listening on the port/)
+})
+
+test('canary: the port held by another account fails (SEC1); the service user passes', async () => {
+  const svc = await canaryWith({ netstat: `${NETSTAT_HEAD}\n${netstatRow('127.0.0.1.8787', 'pbl-gateway:812')}`, ps: { 812: 'pblsvc' } })
+  assert.match(svc.out, /PASS {2}the port is held by launchd or the service user only/)
+
+  // a development-account process that took the port first; its name has a space in it
+  const dev = await canaryWith({ netstat: `${NETSTAT_HEAD}\n${netstatRow('127.0.0.1.8787', 'Code Helper:4242')}`, ps: { 4242: 'devuser' } })
+  assert.match(dev.out, /FAIL {2}the port is held by 1 process\(es\) of another account/)
+  assert.equal(dev.code, 1)
+  assert.ok(!dev.out.includes('devuser') && !dev.out.includes('4242') && !dev.out.includes('Code Helper'), 'no names or pids are printed')
+
+  // root but not launchd
+  const root = await canaryWith({ netstat: `${NETSTAT_HEAD}\n${netstatRow('127.0.0.1.8787', 'somed:90')}`, ps: { 90: 'root' } })
+  assert.match(root.out, /FAIL {2}the port is held by 1 process\(es\) of another account/)
+
+  // the older netstat layout with a pid column
+  const old = await canaryWith({ netstat: NETSTAT_OLD, ps: { 777: 'devuser' } })
+  assert.match(old.out, /FAIL {2}the port is held by 1 process\(es\) of another account/)
+  const oldOk = await canaryWith({ netstat: NETSTAT_OLD, ps: { 777: 'pblsvc' } })
+  assert.match(oldOk.out, /PASS {2}the port is held by launchd or the service user only/)
+})
+
+test('canary: lsof seeing a listener of this account fails even when netstat has no pid', async () => {
+  const noPid = 'Active Internet connections (including servers)\nProto Recv-Q Send-Q  Local Address          Foreign Address        (state)\ntcp4       0      0  127.0.0.1.8787         *.*                    LISTEN'
+  const lsof = 'p4242\ncnode\nu501\nLdevuser\nf21\nn127.0.0.1:8787'
+  const r = await canaryWith({ netstat: noPid, lsof })
+  assert.match(r.out, /FAIL {2}the port is held by 1 process\(es\) of another account/)
+  // nothing identifies the owner: SKIP, not PASS
+  const none = await canaryWith({ netstat: noPid })
+  assert.match(none.out, /SKIP {2}the owner of the listener could not be identified/)
+  assert.doesNotMatch(none.out, /PASS {2}the port is held/)
+  // lsof lines for another port do not count
+  const other = await canaryWith({ netstat: noPid, lsof: 'p4242\ncnode\nu501\nLdevuser\nf21\nn127.0.0.1:18787' })
+  assert.match(other.out, /SKIP {2}the owner of the listener could not be identified/)
+})
 
 function runCanary(args, env = {}) {
   return new Promise((resolve) => {
@@ -133,20 +232,6 @@ test('canary: a world-readable folder fails; a closed, stub-free run has no secr
   assert.match(open.out, /FAIL {2}storage folder can be listed/)
   assert.match(open.out, /FAIL {2}settings\.json can be read/)
   assert.ok(!open.out.includes(dir), 'the output must not print paths')
-})
-
-test('canary: loopback listener passes, wildcard listener fails', needNetstat, async () => {
-  const lo = await listen('127.0.0.1')
-  const loPort = lo.address().port
-  const a = await runCanary(['--service-user', 'pblsvc', '--dir', '/nonexistent-pbl-dir', '--port', String(loPort)], { PBL_CANARY_TAILSCALE: '' })
-  lo.close()
-  assert.match(a.out, /PASS {2}the port listens on loopback only/)
-
-  const wild = await listen('0.0.0.0')
-  const wPort = wild.address().port
-  const b = await runCanary(['--service-user', 'pblsvc', '--dir', '/nonexistent-pbl-dir', '--port', String(wPort)])
-  wild.close()
-  assert.match(b.out, /FAIL {2}the port listens on 1 non-loopback/)
 })
 
 test('canary: Funnel on fails, Funnel off with a loopback proxy passes, no addresses are printed', async () => {

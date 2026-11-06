@@ -368,6 +368,14 @@ async fn http_enrollment_login_and_target_step_up_with_real_signatures() {
         )
         .await;
     assert_eq!(v.status, 204, "{}", v.text());
+    // SEC2: registered but not usable until the Mac approves it
+    assert_eq!(w.h.count("PASSKEY_ENROLLED"), 0);
+    assert!(w.app.auth.active_creds().is_empty());
+    let (fp, _) = w.app.auth.pending(w.h.clock_ms()).unwrap();
+    // the fingerprint the phone shows is computed from the credential id it sent
+    let sent = reg["rawId"].as_str().or(reg["id"].as_str()).unwrap();
+    assert_eq!(fp, pbl_gateway::session::fingerprint(sent));
+    w.approve_pending();
     assert_eq!(w.h.count("PASSKEY_ENROLLED"), 1);
 
     // UV=0 gets no session

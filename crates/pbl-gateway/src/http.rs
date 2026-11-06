@@ -18,7 +18,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use pbl_account::code::Code;
-use pbl_account::event::{CredentialRef, Event, HaltBy};
+use pbl_account::event::HaltBy;
 use pbl_account::target::Target;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -436,19 +436,23 @@ async fn post_enroll_verify(
         .authn
         .enroll_verify(&b.credential, now.0)
         .map_err(|_| err(Code::EnrollCodeInvalid))?;
+    // SEC2: the credential is not active yet. It waits for the owner to approve its fingerprint at the Mac (`passkey enroll`),
+    // which is also when the ledger records it. Holding it uses the code up.
+    app.auth
+        .hold_pending(&b.code, cred, now.0)
+        .map_err(|_| err(Code::EnrollCodeInvalid))?;
+    crate::logline("ENROLL PENDING");
+    // announce the registration on the phones that already get notifications: one the owner did not make shows up
+    let mut out = Vec::new();
     {
-        // the ledger records that a credential exists before it can be used
         let mut core = app.gw.core.lock().unwrap();
-        core.commit(
-            now,
-            &Event::PasskeyEnrolled(CredentialRef {
-                credential_id: cred.id.clone(),
-            }),
-        )
-        .map_err(|_| ApiErr(StatusCode::INTERNAL_SERVER_ERROR, "LEDGER_WRITE_FAILED"))?;
+        app.gw
+            .queue_notify(&mut core, &mut out, pbl_notify::Kind::Attention, now);
     }
-    app.auth.add_cred(cred);
-    app.auth.consume_enroll_code();
+    if !out.is_empty() {
+        let gw = app.gw.clone();
+        let _ = tokio::task::spawn_blocking(move || gw.send_notifications(out)).await;
+    }
     Ok(no_content())
 }
 
