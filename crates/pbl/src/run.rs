@@ -3,6 +3,7 @@
 
 use crate::args::{self, Command, Parsed};
 use crate::client;
+use crate::local;
 use crate::render;
 use pbl_account::admin::{Request, Secret};
 use std::ffi::OsString;
@@ -13,7 +14,13 @@ use std::time::Duration;
 
 pub struct Config {
     pub default_socket: Option<PathBuf>,
+    /// The storage folder for the commands that work in it: `$PBL_DIR`, else the service user's pbl folder.
+    pub default_dir: Option<PathBuf>,
     pub timeout: Duration,
+    /// Wall clock in epoch milliseconds, read once at start.
+    pub now_ms: i64,
+    /// The running user's id, asked for only when a command needs it (`None`: unknown, so such commands refuse).
+    pub uid: fn() -> Option<u32>,
 }
 
 pub trait Terminal {
@@ -32,8 +39,29 @@ pub fn default_socket(env_socket: Option<OsString>, home: Option<OsString>) -> O
     if let Some(s) = env_socket.filter(|s| !s.is_empty()) {
         return Some(PathBuf::from(s));
     }
+    service_folder(home).map(|f| f.join("admin.sock"))
+}
+
+/// The service user's pbl folder under `$HOME`: where the gateway keeps the ledger and where its socket is made.
+fn service_folder(home: Option<OsString>) -> Option<PathBuf> {
     home.filter(|h| !h.is_empty())
-        .map(|h| PathBuf::from(h).join("Library/Application Support/pbl/admin.sock"))
+        .map(|h| PathBuf::from(h).join("Library/Application Support/pbl"))
+}
+
+/// `--dir` is handled by the caller; this is the fallback: `$PBL_DIR`, else the service user's folder.
+pub fn default_dir(env_dir: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
+    if let Some(d) = env_dir.filter(|d| !d.is_empty()) {
+        return Some(PathBuf::from(d));
+    }
+    service_folder(home)
+}
+
+/// Commands that work in the storage folder and never touch the socket.
+fn is_local(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::LedgerInit { .. } | Command::LedgerVerify { offline: true }
+    )
 }
 
 fn request_for(cmd: &Command) -> Option<Request> {
@@ -59,8 +87,9 @@ fn request_for(cmd: &Command) -> Option<Request> {
         Command::PasskeyRevoke(id) => Request::PasskeyRevoke {
             credential_id: id.clone(),
         },
-        Command::LedgerInit { recover } => Request::LedgerInit { recover: *recover },
-        Command::LedgerVerify => Request::LedgerVerify {},
+        // handled in the folder, see `is_local`
+        Command::LedgerInit { .. } | Command::LedgerVerify { offline: true } => return None,
+        Command::LedgerVerify { offline: false } => Request::LedgerVerify {},
         Command::ShadowReport { redacted } => Request::ShadowReport {
             redacted: *redacted,
         },
@@ -72,7 +101,8 @@ fn request_for(cmd: &Command) -> Option<Request> {
 /// Commands the owner runs from their own terminal (AGENTS.md); the key command has no request until the prompts are
 /// answered.
 fn owner_only(cmd: &Command) -> bool {
-    matches!(cmd, Command::KeyImport) || request_for(cmd).is_some_and(|r| r.owner_only())
+    matches!(cmd, Command::KeyImport | Command::LedgerInit { .. })
+        || request_for(cmd).is_some_and(|r| r.owner_only())
 }
 
 fn secret_value(v: &str) -> Result<Secret, &'static str> {
@@ -121,6 +151,25 @@ pub fn run(
             "pbl: this command runs only from the owner's terminal (stdin must be a terminal)"
         );
         return 2;
+    }
+    if is_local(&cmd) {
+        let Some(dir) = inv.dir.or_else(|| cfg.default_dir.clone()) else {
+            let _ = writeln!(
+                err,
+                "pbl: no storage folder: pass --dir PATH or set PBL_DIR"
+            );
+            return 2;
+        };
+        let r = match cmd {
+            Command::LedgerInit {
+                recover,
+                trading_date,
+            } => local::ledger_init(&dir, recover, trading_date, (cfg.uid)(), cfg.now_ms),
+            _ => local::ledger_verify(&dir),
+        };
+        let _ = out.write_all(r.out.as_bytes());
+        let _ = err.write_all(r.err.as_bytes());
+        return r.code;
     }
     let Some(socket) = inv.socket.or_else(|| cfg.default_socket.clone()) else {
         let _ = writeln!(

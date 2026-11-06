@@ -82,7 +82,6 @@ pub fn render(cmd: &Command, resp: Response) -> Rendered {
         }
         (Command::KeyImport, Response::Ok {}) => done("stored\n".into()),
         (Command::PasskeyRevoke(_), Response::Ok {}) => done("revoked\n".into()),
-        (Command::LedgerInit { .. }, Response::Ok {}) => done("ledger created\n".into()),
         (Command::Status { .. }, Response::Status(s)) => {
             if !hash_prefix_ok(&s.head_hash_prefix) {
                 return fail("the gateway status carried an invalid hash prefix");
@@ -126,7 +125,7 @@ pub fn render(cmd: &Command, resp: Response) -> Rendered {
             stamp(expires_at)
         )),
         (
-            Command::LedgerVerify | Command::ShadowVerify | Command::TossShapeCheck,
+            Command::LedgerVerify { .. } | Command::ShadowVerify | Command::TossShapeCheck,
             Response::Verified { diffs },
         ) => {
             if diffs == 0 {
