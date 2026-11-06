@@ -86,6 +86,13 @@
 - 검토: 1차 검토: 차단 2, 수정 권장 5(reviewer Opus high). 모두 고쳤다(앱 파일 소유자, 태그 검사, 폴더 없음이 PASS, outside 검사 제거, 런북 순서) 단, 게이트 편입(7번 일부)은 지휘 세션 소유라 하지 않았다. 재검토: 차단 0, 수정 권장 3을 반영했다.
 - 남은 것: `pbl ledger init`이 게이트웨이를 멈추면 쓸 수 없다(코드), 게이트웨이가 SIGINT만 처리, `npm run test:tools`에 `ops/*.test.mjs` 추가, 서비스 사용자 홈 deny.
 
+## 2026-11-06: M6 S8 후속, 체결 행에 종목 (Claude Sonnet 5.5 medium)
+
+- 한 일: `/log`의 `FILL_OBSERVED` 행에 `symbol`을 채웠다(장부의 주문 기록에서, 주문을 모르면 `symbol`과 `side`를 빼 둔다). 주문 id는 넣지 않는다. `log.json`은 이미 `symbol` 키가 있어 그대로, README 문구만 맞췄다.
+- 검증: 기존 체결 행 시험에 행마다 종목이 해당 다리의 종목인지 보는 단언을 더했다(구현과 함께 더해 먼저 실패하는 것은 확인하지 못했다). 원본 체크아웃 `npm run check` 통과(vitest 714, 건너뜀 1: wasm↔native 비교, cargo 558, pytest 767), `cargo deny --locked check` 통과.
+- 검토: 1차 검토: 차단 0, 수정 권장 0(reviewer Opus high, 이 커밋만 좁게). 선택 제안(주문 기록을 두 번 찾음)은 하지 않았다.
+- 마찰: 병합 락이 다른 세션에 잡혀 있어 처음 시도는 `mkdir`이 실패했는데 뒤 명령이 그대로 이어져 원본 체크아웃에서 `check`가 불필요하게 돌았다(병합은 fast-forward 불가로 막혀 아무것도 바뀌지 않았다). 락을 기다려 다시 했다.
+
 ## 2026-11-06: M6 S8 후속, 목표 조회와 체결 행 (Claude Sonnet 5.5 medium)
 
 - 한 일: 계약 §8.12의 `GET /api/v1/target`(세션)을 더했다. 장부를 접어 `current`(지금 유효한 목표와 `TARGET_EFFECTIVE` 시각)와 `pending`(대기 변경, 제안·유효 시각)을 돌려주고 없는 쪽은 `null`이다. `/log`의 체결 행에 `side`를 채우고 `diffPct`는 불리한 쪽이 양수다(매수 (평균−기준)/기준, 매도는 부호를 뒤집음, 체결 요약과 같다). T5: `cooldownHours`는 해시에만 들어가고 대기는 `targetWaitHours`임을 시험으로 확인했다. 예시 JSON은 `crates/pbl-gateway/api/examples/target.json`(새 파일), README에 `/log` 체결 행 설명을 더했다.
