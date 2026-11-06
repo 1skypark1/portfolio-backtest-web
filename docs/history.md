@@ -2,6 +2,13 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-06: 런북을 S8·S9 후속에 맞춤, S11 빈칸과 라우팅 상태 (지휘 세션, Claude Opus 5.5)
+
+- 런북: "막힌 곳"을 지우고 4절 1단계를 장부 직접 생성 순서(멈춤, 폴더 0700 확인, `--trading-date`, `verify --offline`)로 바꿨다. 키 갱신은 `stored-restart-required`가 실패가 아님과 `AUTH_INVALID` 재개를 적었다. CONTRACT L7에 장부 생성 예외를 더했다.
+- S11 빈칸: `GET /api/v1/target`, `cooldownHours` 예약 필드(T5), 체결 행 `side`와 `diffPct` 부호, 테마 스크립트를 인라인에서 파일로([결정](decisions.md)). 구현은 S8과 S11 후속이다.
+- deny: 전역 옵션이 끼면(`pbl --dir … ledger init`) 기존 패턴이 못 잡아, 실제 폴더나 소켓을 가리키는 `pbl --dir`, `pbl --socket` 실행 전체를 막았다(S9 검토 권장).
+- 라우팅 상태(병합 순): S8 종료·키 교체 무결함으로 Rust 크레이트 연속 무결함 2 → high에서 medium으로 강등. S11 결함(차단 1)으로 React UI 연속 결함 1. S9 장부 생성 무결함(연속 무결함 1).
+
 ## 2026-11-06: M6 S11 계좌 화면 (Claude Sonnet 5.5 high)
 
 - 한 일: 실험실 밖 세 탭을 열었다(`src/features/account/**`, `src/api/gateway.ts`, `public/sw.js`, `e2e/account.spec.ts`와 `e2e/fixtures/account/**`).

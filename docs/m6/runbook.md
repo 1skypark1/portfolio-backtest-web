@@ -6,9 +6,8 @@
 
 에이전트가 하지 않는 일: 서비스 사용자로 실행하기, `<DIR>` 읽기, 키 보기, 패스키 등록, 토스·Tailscale 로그인, 주문. 아래 명령은 전부 소유자의 터미널에서 돌린다.
 
-## 막힌 곳 (먼저 읽는다)
+## 먼저 읽는다
 
-- **`pbl ledger init`이 지금 코드로는 되지 않는다.** CLI는 이 명령을 관리 소켓으로 보내고, 게이트웨이는 `gateway-running`으로 거절한다. 게이트웨이를 멈추면 소켓이 없다. 계약(L8)은 "게이트웨이를 멈춘 채 폴더에서 만든다"이다. 코드를 고치기 전에는 4단계 `장부 생성`을 할 수 없고, 장부 없이는 게이트웨이가 시작하지 않는다(`LEDGER_MISSING`). 지휘 세션에 보고했다.
 - D3(서비스 사용자의 로그인 세션 + LaunchAgent)는 설치 첫날 실측으로 확정한다. 아래 "첫날 실측"의 세 가지를 확인해 기록한다.
 
 ## 1. 준비 (한 번)
@@ -68,11 +67,19 @@ alias pblx='sudo -u <SVC> -H /usr/local/lib/pbl/pbl'
 
 순서를 바꾸지 않는다.
 
-1. **장부 생성 — 게이트웨이를 멈춘 채.** (위 "막힌 곳" 참고. 코드가 고쳐진 뒤의 순서다.)
-   ```bash
-   pblx ledger init
-   ```
-   `<DIR>/ledger.db`가 생긴다. 이미 있으면 거절된다.
+1. **장부 생성 — 게이트웨이를 멈춘 채.** CLI가 소켓 없이 `<DIR>`에서 직접 만든다. 게이트웨이가 떠 있거나(소켓 응답, `token.lock`) 장부가 이미 있으면 거절한다.
+   1. 게이트웨이가 떠 있으면 멈춘다(6절 서비스 정지). 처음 설치라면 아직 없으니 건너뛴다.
+   2. 폴더가 서비스 사용자 소유 0700인지 본다. 결과는 `<SVC> 0700`이어야 한다:
+      ```bash
+      sudo -u <SVC> -H stat -f '%Su %Mp%Lp' "<DIR>"
+      ```
+   3. 마지막 뉴욕 거래일을 정한다(평일, 오늘 이하, 10일 이내). 휴장일이 걸리거나 모르겠으면 **더 이른 거래일**을 쓴다. 이른 날은 첫 대사의 조회 창이 넓어지고 ack가 늘 뿐이다.
+   4. 장부를 만들고 읽기 전용으로 확인한다. stdin이 터미널이어야 한다:
+      ```bash
+      pblx ledger init --trading-date YYYY-MM-DD
+      pblx ledger verify --offline
+      ```
+      `ledger created`, `ok: 1 events`가 나오면 된다.
 2. **서비스 시작.** `<SVC>`가 로그인한 상태에서:
    ```bash
    sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/local.pbl.gateway.plist"
@@ -136,7 +143,7 @@ pblx status --redacted
 매주:
 
 ```bash
-pblx ledger verify      # 체인 검증. 게이트웨이가 떠 있어야 한다
+pblx ledger verify      # 체인 검증(게이트웨이가 꺼져 있으면 --offline)
 pblx shadow verify      # 재현 차이 0이어야 한다
 pblx shadow report --redacted
 tailscale serve status  # Funnel이 없는지
@@ -176,7 +183,7 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 | 서비스가 안 뜸, 로그 `CONFIG_INVALID` | 설정 오류, 폴더 권한(0700 아님), git 작업 트리 안, `bind`가 루프백 아님, `appDir`이 `<DIR>`과 겹침 | 원인을 고치고 서비스 재개. 종료 2는 자동 재시작되지 않는다 |
 | `LEDGER_MISSING` | 장부 없음(L8) | 4단계 1. 옛 장부를 잃었다면 새로 만들고 섀도 기간을 다시 센다 |
 | `TOKEN_LOCK_HELD` | 같은 기기에 게이트웨이가 하나 더 있음 | 다른 쪽을 끈다 |
-| `LEDGER_CHAIN_BROKEN`, `LEDGER_ANCHOR_MISMATCH` | 장부 손상 | 조사 뒤 `pblx ledger init --recover`(옛 장부는 이름만 바뀌어 보관됨). 코드 제약은 "막힌 곳"과 같다 |
+| `LEDGER_CHAIN_BROKEN`, `LEDGER_ANCHOR_MISMATCH` | 장부 손상 | 조사 뒤 게이트웨이를 멈추고 `pblx ledger init --recover --trading-date YYYY-MM-DD`(옛 파일은 `ledger.broken-*`로 읽기 전용 보관되고 지워지지 않는다. 도중에 실패하면 폴더를 보고 다시 돌린다). 섀도 기간은 다시 센다 |
 | 로그 `START NO_KEYS` | 키 미등록 | 4절 4단계 |
 | 로그 `START KEYCHAIN_UNAVAILABLE` | `<SVC>` 세션이 없거나 Keychain이 잠김 | `<SVC>`로 로그인 상태를 확인하고 서비스 재개 |
 | 정전·재부팅 뒤 안 뜸 | FileVault 잠금 해제 전(D4) | 2절 3 |
@@ -199,9 +206,9 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 키 유효 기간은 발급 뒤 **1년**이다(소유자 확인, [M5 결과](../m5/results.md)). 만료 뒤의 동작은 측정하지 않았으므로 점검이 실패하고 정지될 수 있다고 본다. **발급일 + 11개월**에 달력 알림으로 시작한다.
 
 1. 토스 화면에서 새 키를 발급한다(화면 경로는 M5에 기록 없음). 새 키에도 허용 IP가 적용되는지 확인한다.
-2. `pblx key import`로 새 값을 넣는다. 이미 클라이언트가 떠 있으면 키체인 저장 뒤 "client-already-running" 응답이 올 수 있다. 이 경우 새 키는 다음 시작에 쓰인다(코드 주석 기준, 실측 필요).
-3. 서비스를 다시 시작한다(`kickstart -k`, 7절 `IP_NOT_ALLOWED` 2).
-4. `pblx status`와 `pblx toss shape-check`로 정상 점검을 확인한다.
+2. `pblx key import`로 새 값을 넣는다. 서비스가 떠 있으면 `refused: - stored-restart-required`가 나온다. **실패가 아니다.** 새 키는 Keychain에 저장됐고 다음 시작에 쓰인다(시험으로 확인한 동작).
+3. 서비스를 다시 시작한다: `sudo launchctl kickstart -k gui/$(id -u <SVC>)/local.pbl.gateway`
+4. `pblx status`와 `pblx toss shape-check`로 정상 점검을 확인한다. 옛 키가 이미 만료돼 `AUTH_INVALID`로 정지해 있었다면 재시작 뒤 `pblx resume --codes AUTH_INVALID --confirm-single-issuer`를 한다.
 5. 옛 키를 토스에서 폐기한다. 새 발급일을 달력에 적는다.
 
 ## 9. 섀도 기간 세는 법 (D5, D5 보충)
