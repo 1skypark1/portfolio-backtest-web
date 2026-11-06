@@ -483,6 +483,16 @@ pub fn log(gw: &Gateway, kind: Option<&str>, before: Option<u64>) -> Value {
             if kind.is_some_and(|k| ev.kind() != k) {
                 continue;
             }
+            // a fill written again with its close difference is the same fill: only its latest row is shown, on whatever page it is
+            if let Event::FillObserved(f) = &ev
+                && core
+                    .view
+                    .fills
+                    .iter()
+                    .any(|r| r.order_id == f.order_id && r.at == f.observed_at && r.seq != seq)
+            {
+                continue;
+            }
             if items.len() == PAGE {
                 next = json!(items.last().and_then(|i: &Value| i["seq"].as_u64()));
                 break 'outer;

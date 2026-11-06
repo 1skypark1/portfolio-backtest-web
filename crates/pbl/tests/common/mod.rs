@@ -142,6 +142,10 @@ impl Terminal for FakeTerm {
         }
         Ok(self.secrets.remove(0))
     }
+    /// Scripted answers come from the same queue as the hidden values, in order.
+    fn read_line(&mut self, prompt: &str) -> io::Result<String> {
+        self.read_secret(prompt)
+    }
 }
 
 pub struct Outcome {
@@ -165,6 +169,7 @@ pub fn cfg(sock: &std::path::Path) -> Config {
         default_socket: Some(sock.to_path_buf()),
         default_dir: None,
         timeout: Duration::from_millis(1500),
+        poll: Duration::from_millis(5),
         now_ms: NOW_MS,
         uid: own_uid,
     }

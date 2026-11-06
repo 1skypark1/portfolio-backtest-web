@@ -75,13 +75,33 @@ else
   fi
 fi
 
-# ---- 2. the gateway listens on loopback only -------------------------------
-listeners="$(netstat -an 2>/dev/null | awk -v p="$port" '$1 ~ /^tcp/ && $NF=="LISTEN" { n=split($4, a, "."); if (a[n]==p) print $4 }')"
+# ---- 2. the gateway listens on loopback only, on a socket launchd or the service user holds ----
+# The commands can be replaced (PBL_CANARY_NETSTAT, PBL_CANARY_LSOF, PBL_CANARY_PS, PBL_CANARY_IFCONFIG) so the tests run this
+# section on fixed output on any platform. On the Mac they are the system ones.
+netstat_cmd="${PBL_CANARY_NETSTAT:-netstat}"
+lsof_cmd="${PBL_CANARY_LSOF:-lsof}"
+ps_cmd="${PBL_CANARY_PS:-ps}"
+ifconfig_cmd="${PBL_CANARY_IFCONFIG:-ifconfig}"
+
+# One line per TCP listener on the port: "<local address> <pid>", pid "-" when netstat does not show it. macOS 13+ prints a
+# `process:pid` column; the name may contain spaces and even ":<digits>", so the column is counted from the end of the line
+# (the header says how many columns follow it) and the pid is what follows its last ":". Older versions print `pid` and
+# `epid` columns; the header names two columns with two words each ("Local Address", "Foreign Address"), so a data column
+# sits two places left of its header word.
+listeners="$("$netstat_cmd" -anv -p tcp 2>/dev/null | awk -v p="$port" '
+  $1 == "Proto" { for (i = 1; i <= NF; i++) { if ($i == "process:pid") { procpid = 1; after = NF - i } if ($i == "pid") pidcol = i - 2 } next }
+  $1 ~ /^tcp/ && $6 == "LISTEN" {
+    n = split($4, a, "."); if (a[n] != p) next
+    pid = "-"
+    if (procpid) { f = $(NF - after); if (f ~ /:[0-9]+$/) { pid = f; sub(/.*:/, "", pid) } }
+    else if (pidcol > 6 && $pidcol ~ /^[0-9]+$/) pid = $pidcol
+    print $4, pid
+  }')"
 if [ -z "$listeners" ]; then
   skip "nothing is listening on the port; start the service first"
 else
   bad=0
-  while IFS= read -r addr; do
+  while read -r addr _; do
     case "$addr" in
       127.0.0.1.*|::1.*|localhost.*) ;;
       *) bad=$((bad + 1)) ;;
@@ -95,10 +115,51 @@ EOF
     fail "the port listens on $bad non-loopback address(es)"
   fi
 
+  # Who holds the port (SEC1). With the plist's socket, launchd (pid 1, root) holds it while the job is loaded and the gateway
+  # (the service user) after it starts. Anything else took the port first: a compromise (runbook 7). Owners are "<pid> <user>"
+  # lines from netstat + ps, and from lsof, which from this account shows only this account's own processes.
+  owners=""
+  while read -r _ pid; do
+    case "$pid" in ''|-|*[!0-9]*) continue ;; esac
+    user="$("$ps_cmd" -o user= -p "$pid" 2>/dev/null | awk 'NR == 1 { print $1 }')"
+    [ -n "$user" ] && owners="$owners$pid $user
+"
+  done <<EOF
+$listeners
+EOF
+  if command -v "$lsof_cmd" >/dev/null 2>&1; then
+    owners="$owners$("$lsof_cmd" -nP -iTCP:"$port" -sTCP:LISTEN -F pLn 2>/dev/null | awk -v p="$port" '
+      /^p/ { pid = substr($0, 2); login = "" }
+      /^L/ { login = substr($0, 2) }
+      /^n/ { if (pid != "" && login != "" && $0 ~ (":" p "$")) print pid, login }')"
+  fi
+  known=0
+  foreign=0
+  while read -r pid user; do
+    if [ -z "$pid" ] || [ -z "${user:-}" ]; then continue; fi
+    known=$((known + 1))
+    if [ "$pid" = "1" ] && [ "$user" = "root" ]; then
+      :
+    elif [ "$user" = "$svc_user" ]; then
+      :
+    else
+      foreign=$((foreign + 1))
+    fi
+  done <<EOF
+$owners
+EOF
+  if [ "$foreign" -gt 0 ]; then
+    fail "the port is held by $foreign process(es) of another account; treat it as a compromise (runbook 7)"
+  elif [ "$known" -gt 0 ]; then
+    pass "the port is held by launchd or the service user only"
+  else
+    skip "the owner of the listener could not be identified"
+  fi
+
   # a connection to each of this Mac's own non-loopback addresses must be refused (LAN and tailnet addresses included)
   tried=0
   open=0
-  for ip in $(ifconfig 2>/dev/null | awk '$1=="inet" && $2 !~ /^127\./ {print $2}'); do
+  for ip in $("$ifconfig_cmd" 2>/dev/null | awk '$1=="inet" && $2 !~ /^127\./ {print $2}'); do
     tried=$((tried + 1))
     if nc -z -w 2 "$ip" "$port" >/dev/null 2>&1; then open=$((open + 1)); fi
   done
@@ -134,8 +195,9 @@ else
       pass "Funnel is off"
     fi
     if printf '%s\n' "$serve_json" | grep -q '"Proxy"'; then
-      if printf '%s\n' "$serve_json" | grep '"Proxy"' | grep -vq -e "\"http://127.0.0.1:$port\"" -e "\"http://localhost:$port\""; then
-        fail "a Serve entry proxies somewhere other than the gateway port on loopback"
+      if printf '%s\n' "$serve_json" | grep '"Proxy"' | grep -vq -e "\"http://127.0.0.1:$port\""; then
+        # only IPv4 127.0.0.1 is the socket launchd holds; "localhost" may resolve to ::1, which any account can bind
+        fail "a Serve entry proxies somewhere other than http://127.0.0.1 on the gateway port"
       else
         pass "every Serve proxy entry points at the gateway port on loopback"
       fi

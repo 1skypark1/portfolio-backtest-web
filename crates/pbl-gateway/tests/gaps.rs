@@ -1,0 +1,597 @@
+//! Assertions the integration review (docs/m6/review.md R-B1, R-S5, R-S1) found missing from the scenario tests: the whole
+//! F27 and F26 courses (ack, resume, no repeat, restart), F8 with a partial fill, F11 with listing delay and the A10 toggle,
+//! F3 with the token count, F4 with the `Retry-After` wait and the missed day.
+
+mod common;
+
+use common::*;
+use pbl_account::code::Code;
+use pbl_account::plan_state::PlanState;
+use pbl_account::snapshot::Side;
+use pbl_gateway::schedule::CheckKind;
+use pbl_toss_fake::scenarios as sc;
+use pbl_toss_fake::{Clock, Scenario};
+
+fn fixed() -> Scenario {
+    Scenario::baseline_fixed(T0)
+}
+
+/// The F26 world (an open order three days old and a filled one from today) on the fake's fixed clock.
+fn f26(variant: sc::F26Variant) -> Scenario {
+    let mut s = sc::f26_scenario(variant);
+    s.clock = Clock::Fixed(T0);
+    let day = 86_400_000;
+    for o in &mut s.orders {
+        o.ordered_at_ms = if o.order_id.ends_with("OPEN") {
+            T0 - 3 * day
+        } else {
+            T0 - 1_000
+        };
+        if o.filled_at_ms.is_some() {
+            o.filled_at_ms = Some(T0 - 30_000);
+        }
+    }
+    s
+}
+
+async fn ack(h: &Harness, id: &str) -> Result<(), pbl_gateway::ops::Refusal> {
+    let gw = h.gw.clone();
+    let id = id.to_string();
+    tokio::task::spawn_blocking(move || gw.ack_order(&id))
+        .await
+        .unwrap()
+}
+
+async fn resume(h: &Harness, codes: &[Code]) -> Result<(), pbl_gateway::ops::Refusal> {
+    let gw = h.gw.clone();
+    let codes = codes.to_vec();
+    tokio::task::spawn_blocking(move || gw.resume(&codes, false).map(|_| ()))
+        .await
+        .unwrap()
+}
+
+fn state_of(h: &Harness, id: &str) -> PlanState {
+    h.gw.core.lock().unwrap().view.plans.get(id).unwrap().state
+}
+
+async fn reconciled_fixed() -> Harness {
+    let h = start(fixed()).await;
+    h.gw.propose_target(target_3()).unwrap();
+    h.past_first_reconcile_grace();
+    let r = h.check(CheckKind::Probe).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    h
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// F27: the whole course of a mismatch
+
+#[tokio::test(flavor = "multi_thread")]
+async fn f27_a_vanished_order_is_refused_until_acked_then_resumes_and_does_not_halt_again() {
+    let h = start(f26(sc::F26Variant::OpenOrder)).await;
+    h.past_first_reconcile_grace();
+    h.check(CheckKind::Probe).await;
+    let id = sc::f26_order_ids(sc::F26Variant::OpenOrder)[0];
+    ack(&h, id).await.unwrap();
+    resume(&h, &[Code::UnknownOrder]).await.unwrap();
+
+    // the broker loses the order the ledger knows
+    assert!(sc::f27_order_vanishes(&h.ctl, id));
+    h.advance(10 * 60_000);
+    let r = h.check(CheckKind::Probe).await;
+    assert_eq!(r.reconcile_ok, Some(false));
+    assert!(h.halt_codes().contains(&Code::ReconcileMismatch));
+    // before the ack: refused, and nothing changed
+    let refusal = resume(&h, &[Code::ReconcileMismatch]).await.unwrap_err();
+    assert_eq!(refusal.reason, "unacked-orders");
+    assert!(h.halt_codes().contains(&Code::ReconcileMismatch));
+    // after the ack the order is rebased (the broker no longer lists it: ABSENT) and the resume goes through
+    ack(&h, id).await.unwrap();
+    assert!(h.gw.ack_list().is_empty());
+    resume(&h, &[Code::ReconcileMismatch]).await.unwrap();
+    assert!(h.halt_codes().is_empty());
+    // the same mismatch does not come back: the next reconciles are OK
+    for _ in 0..2 {
+        h.advance(10 * 60_000);
+        let r = h.check(CheckKind::Probe).await;
+        assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+        assert!(h.halt_codes().is_empty());
+    }
+    assert_eq!(h.count("RESUME"), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn f27_a_fill_that_shrinks_halts_with_a_mismatch() {
+    let h = reconciled_fixed().await;
+    h.advance(1_000);
+    let id = h.ctl.inject_manual_order("SPY", "BUY", 3, "500.00");
+    h.ctl.fill_order(&id, 3, "500.00");
+    h.advance(60_000);
+    let r = h.check(CheckKind::Probe).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    assert_eq!(h.count("EXTERNAL_ORDER"), 1);
+    // the broker now says 1 share filled, not 3 (and the holding with it): O9 forbids a fill that goes down
+    assert!(sc::f27_fill_shrinks(&h.ctl, &id, 1, "500.00"));
+    h.advance(60_000);
+    let r = h.check(CheckKind::Probe).await;
+    assert_eq!(r.reconcile_ok, Some(false), "{:?}", r);
+    assert!(h.halt_codes().contains(&Code::ReconcileMismatch));
+    assert_eq!(h.gw.ack_list().len(), 1);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// F26: the install-day variants
+
+#[tokio::test(flavor = "multi_thread")]
+async fn f26_a_recovered_ledger_stops_the_same_way() {
+    let h = start_recovered(f26(sc::F26Variant::Both)).await;
+    assert!(
+        h.gw.core
+            .lock()
+            .unwrap()
+            .view
+            .genesis
+            .as_ref()
+            .unwrap()
+            .recovered
+    );
+    h.past_first_reconcile_grace();
+    let r = h.check(CheckKind::Probe).await;
+    assert_eq!(r.reconcile_ok, Some(false));
+    assert!(h.halt_codes().contains(&Code::UnknownOrder));
+    assert_eq!(
+        h.gw.ack_list().len(),
+        2,
+        "both the open order and today's order need their own ack"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn f26_a_partial_ack_does_not_resume_and_no_plan_appears_before_the_resume() {
+    let h = start(f26(sc::F26Variant::Both)).await;
+    h.gw.propose_target(target_3()).unwrap();
+    h.past_first_reconcile_grace();
+    h.check(CheckKind::Probe).await;
+    let ids = sc::f26_order_ids(sc::F26Variant::Both);
+    ack(&h, ids[0]).await.unwrap();
+    let refusal = resume(&h, &[Code::UnknownOrder]).await.unwrap_err();
+    assert_eq!(refusal.reason, "unacked-orders");
+    // a planning check while halted makes no plan, acked or not
+    // (the open SPY order of this world blocks plans too, so the halt itself is asserted through the check's codes)
+    h.advance(30 * 60_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert!(r.codes.contains(&Code::UnknownOrder), "{:?}", r.codes);
+    assert_eq!(h.count("PLAN_PROPOSED"), 0);
+    ack(&h, ids[1]).await.unwrap();
+    h.advance(30 * 60_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert!(
+        r.codes.contains(&Code::UnknownOrder),
+        "all acked, still halted until the resume: {:?}",
+        r.codes
+    );
+    assert_eq!(h.count("PLAN_PROPOSED"), 0);
+    resume(&h, &[Code::UnknownOrder]).await.unwrap();
+    h.advance(30 * 60_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert!(h.halt_codes().is_empty());
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn f26_the_halt_survives_a_restart() {
+    let h = start(f26(sc::F26Variant::OpenOrder)).await;
+    h.past_first_reconcile_grace();
+    h.check(CheckKind::Probe).await;
+    let owed = h.gw.ack_list();
+    assert_eq!(owed.len(), 1);
+    let h = h.restart();
+    assert!(h.halt_codes().contains(&Code::UnknownOrder));
+    assert_eq!(h.gw.ack_list(), owed);
+}
+
+/// The course L8 lists is HALT, EXTERNAL_ORDER per target, RECONCILE. If the service dies after the first two, there is no
+/// RECONCILE yet: the first reconcile runs again, the order is not written twice, and one ack covers both halts.
+#[tokio::test(flavor = "multi_thread")]
+async fn f26_a_death_after_the_halt_is_recovered_by_running_the_first_reconcile_again() {
+    use pbl_account::event::{Event, ExternalOrder, Halt, HaltBy};
+    use pbl_account::order::OrderState;
+    let h = start(f26(sc::F26Variant::OpenOrder)).await;
+    h.past_first_reconcile_grace();
+    let id = sc::f26_order_ids(sc::F26Variant::OpenOrder)[0].to_string();
+    {
+        let now = h.gw.clock.now();
+        let mut core = h.gw.core.lock().unwrap();
+        core.commit(
+            now,
+            &Event::Halt(Halt {
+                codes: vec![Code::UnknownOrder],
+                by: HaltBy::System,
+                order_ids: Some(vec![id.clone()]),
+            }),
+        )
+        .unwrap();
+        core.commit(
+            now,
+            &Event::ExternalOrder(ExternalOrder {
+                order_id: id.clone(),
+                symbol: "SPY".into(),
+                side: Side::Buy,
+                qty: 2,
+                filled_qty: 0,
+                state: OrderState::Accepted,
+                ordered_at: pbl_account::time::Millis(T0 - 3 * 86_400_000),
+            }),
+        )
+        .unwrap();
+    }
+    let h = h.restart();
+    assert!(
+        h.halt_codes().contains(&Code::UnknownOrder),
+        "the halt is still in force"
+    );
+    let r = h.check(CheckKind::Probe).await;
+    assert_eq!(r.reconcile_ok, Some(false));
+    assert_eq!(h.count("EXTERNAL_ORDER"), 1);
+    assert_eq!(h.count("HALT"), 2);
+    ack(&h, &id).await.unwrap();
+    assert!(h.gw.ack_list().is_empty());
+    resume(&h, &[Code::UnknownOrder]).await.unwrap();
+    assert!(h.halt_codes().is_empty());
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// F8: a partial fill, and DONE without a condition
+
+/// SPY and QQQ at 50/50, SPY already at its share and $5000 of cash: the only thing to do is one funded buy of QQQ, many shares.
+async fn one_leg_world() -> Harness {
+    use pbl_account::target::{Policy, Rule, Target, TargetAsset};
+    let h = start(fixed()).await;
+    h.ctl.remove_holding("TLT");
+    h.ctl.remove_holding("QQQ");
+    h.ctl.set_usd_buying_power("5000");
+    let a = |s: &str| TargetAsset {
+        symbol: s.into(),
+        weight_bp: 5000,
+        lower_bp: None,
+        upper_bp: None,
+    };
+    h.gw.propose_target(Target {
+        assets: vec![a("QQQ"), a("SPY")],
+        rule: Rule::Band {
+            band_bp: 500,
+            policy: Policy::Full,
+        },
+        cooldown_hours: 0,
+    })
+    .unwrap();
+    h.past_first_reconcile_grace();
+    h.check(CheckKind::Probe).await;
+    h.advance(60_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert_eq!(r.proposed.len(), 1, "{:?}", r.codes);
+    h
+}
+
+fn the_open_plan(h: &Harness) -> pbl_account::plan::Plan {
+    h.gw.core
+        .lock()
+        .unwrap()
+        .view
+        .proposed_plans()
+        .next()
+        .unwrap()
+        .plan
+        .clone()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn f8_a_fully_filled_single_leg_plan_is_done() {
+    let h = one_leg_world().await;
+    let plan = the_open_plan(&h);
+    assert_eq!(plan.legs.len(), 1, "this world has exactly one leg");
+    let leg = &plan.legs[0];
+    assert!(leg.qty >= 2, "enough shares to fill in part: {}", leg.qty);
+    let side = if leg.side == Side::Buy { "BUY" } else { "SELL" };
+    let id = sc::f08_inject_leg(
+        &h.ctl,
+        &leg.symbol,
+        side,
+        leg.qty as i64,
+        &leg.limit_price_usd.to_string(),
+    );
+    h.advance(60_000);
+    h.check(CheckKind::Probe).await;
+    assert_eq!(h.count("MANUAL_MATCHED"), 1);
+    assert_eq!(state_of(&h, &plan.plan_id), PlanState::Proposed);
+    sc::f08_fill_and_close(
+        &h.ctl,
+        &id,
+        leg.qty as i64,
+        &leg.limit_price_usd.to_string(),
+    );
+    h.advance(60_000);
+    let r = h.check(CheckKind::Probe).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    assert_eq!(state_of(&h, &plan.plan_id), PlanState::Done);
+    assert_eq!(h.count("FILL_OBSERVED"), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn f8_a_partly_filled_then_closed_order_leaves_the_plan_open_until_it_expires() {
+    let h = one_leg_world().await;
+    let plan = the_open_plan(&h);
+    let leg = &plan.legs[0];
+    let side = if leg.side == Side::Buy { "BUY" } else { "SELL" };
+    let id = sc::f08_inject_leg(
+        &h.ctl,
+        &leg.symbol,
+        side,
+        leg.qty as i64,
+        &leg.limit_price_usd.to_string(),
+    );
+    h.advance(60_000);
+    h.check(CheckKind::Probe).await;
+    sc::f08_fill_and_close(&h.ctl, &id, 1, &leg.limit_price_usd.to_string());
+    h.advance(60_000);
+    let r = h.check(CheckKind::Probe).await;
+    assert_eq!(
+        r.reconcile_ok,
+        Some(true),
+        "the fill explains the position: {:?}",
+        r
+    );
+    let state =
+        h.gw.core
+            .lock()
+            .unwrap()
+            .view
+            .orders
+            .get(&id)
+            .unwrap()
+            .tracked
+            .state;
+    assert_eq!(state, pbl_account::order::OrderState::ClosedPartial);
+    assert_eq!(
+        state_of(&h, &plan.plan_id),
+        PlanState::Proposed,
+        "R-O3: not done"
+    );
+    // past the cutoff (20:00Z) the plan expires
+    h.advance(4 * 3_600_000);
+    h.check(CheckKind::Probe).await;
+    assert_eq!(state_of(&h, &plan.plan_id), PlanState::Expired);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// F9 (R-S1): the plan stays PROPOSED while a conflicting live order blocks new plans
+
+#[tokio::test(flavor = "multi_thread")]
+async fn f9_the_old_plan_stays_proposed_and_new_plans_are_blocked() {
+    let h = reconciled_fixed().await;
+    h.advance(60_000);
+    h.check(CheckKind::Regular).await;
+    let old = the_open_plan(&h).plan_id;
+    sc::f09_stage(&h.ctl);
+    h.advance(30 * 60_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert_eq!(h.count("EXTERNAL_ORDER"), 1);
+    assert!(r.codes.contains(&Code::OpenOrdersPresent), "{:?}", r.codes);
+    assert!(r.proposed.is_empty());
+    assert_eq!(
+        state_of(&h, &old),
+        PlanState::Proposed,
+        "not superseded: no new plan replaced it"
+    );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// F11: listing delay and the A10 toggle
+
+#[tokio::test(flavor = "multi_thread")]
+async fn f11_orders_that_are_not_listed_yet_raise_no_mismatch_and_appear_later() {
+    let mut s = sc::f11_scenario(10 * 60_000);
+    s.clock = Clock::Fixed(T0);
+    let h = start(s).await;
+    h.gw.propose_target(target_3()).unwrap();
+    h.past_first_reconcile_grace();
+    let r = h.check(CheckKind::Probe).await;
+    assert_eq!(r.reconcile_ok, Some(true));
+    let ids = sc::f11_stage(&h.ctl, 6);
+    // inside the delay the six orders are not listed (R7): no external order, no mismatch; the position nets to zero
+    h.advance(60_000);
+    let r = h.check(CheckKind::Probe).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    assert_eq!(h.count("EXTERNAL_ORDER"), 0);
+    assert!(h.halt_codes().is_empty());
+    // after the delay they are listed, recorded once, and still explain nothing wrongly
+    h.advance(11 * 60_000);
+    let r = h.check(CheckKind::Probe).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    assert_eq!(h.count("EXTERNAL_ORDER"), ids.len());
+    assert!(h.halt_codes().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn f11_a10_a_manual_order_the_api_does_not_list_leaves_its_fill_unexplained() {
+    for listed in [true, false] {
+        let h = reconciled_fixed().await;
+        h.ctl.set_toggles(|t| t.a10_manual_orders_listed = listed);
+        h.advance(1_000);
+        let id = h.ctl.inject_manual_order("SPY", "BUY", 1, "500.00");
+        h.ctl.fill_order(&id, 1, "500.00");
+        h.ctl.close_order(&id);
+        h.advance(60_000);
+        let r = h.check(CheckKind::Probe).await;
+        if listed {
+            assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+            assert_eq!(h.count("EXTERNAL_ORDER"), 1);
+        } else {
+            assert_eq!(r.reconcile_ok, Some(false), "{:?}", r);
+            assert_eq!(h.count("EXTERNAL_ORDER"), 0);
+            assert!(h.gw.core.lock().unwrap().view.halt.position_unexplained);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// F3 and F4 (R-S5)
+
+#[tokio::test(flavor = "multi_thread")]
+async fn f3_two_gateways_starting_together_issue_one_token() {
+    use pbl_gateway::broker::Broker;
+    use pbl_gateway::clock::ManualGwClock;
+    use pbl_gateway::engine::TossTokenControl;
+    use pbl_gateway::keys::{KeyStore, MemoryKeyStore};
+    use pbl_gateway::run::{self, BrokerFactory, Options};
+    use pbl_toss::{ClientCredentials, HostPolicy, SystemClock, TokenLock, TossClient};
+    use std::sync::Arc;
+
+    let mut scenario = sc::f03_concurrent_start();
+    scenario.clock = Clock::Fixed(T0);
+    let fake = pbl_toss_fake::start(scenario).await;
+    let dir = tempdir("f3");
+    std::fs::write(
+        dir.join("settings.json"),
+        r#"{"origin":"https://pbl.example.ts.net","rpId":"pbl.example.ts.net","bind":"127.0.0.1:0"}"#,
+    )
+    .unwrap();
+    create_ledger(&dir, T0);
+    let keys = Arc::new(MemoryKeyStore::default());
+    keys.save_toss(
+        pbl_toss_fake::FAKE_CLIENT_ID,
+        pbl_toss_fake::FAKE_CLIENT_SECRET,
+    )
+    .unwrap();
+    let base = fake.base_url();
+    let factory: BrokerFactory = Arc::new(move |id, secret, lock: TokenLock, seq| {
+        let cfg = pbl_toss::Config::new(&base, HostPolicy::loopback_http_for_tests())
+            .map_err(|_| "config")?;
+        let creds =
+            ClientCredentials::new(pbl_toss::Secret::new(id), pbl_toss::Secret::new(secret));
+        let client = Arc::new(
+            TossClient::new(cfg, creds, lock, Arc::new(SystemClock::new()))
+                .map_err(|_| "config")?,
+        );
+        let api: Arc<dyn pbl_toss::ReadApi + Send + Sync> = client.clone();
+        Ok((
+            Arc::new(Broker::new(api, seq)),
+            Arc::new(TossTokenControl(client)) as _,
+        ))
+    });
+    let opts = || Options {
+        dir: dir.clone(),
+        keys: keys.clone(),
+        clock: Arc::new(ManualGwClock::new(T0)),
+        broker_factory: Some(factory.clone()),
+        sockets: handed_socket(),
+    };
+    let (a, b) = tokio::join!(run::start(opts()), run::start(opts()));
+    let (running, refused) = match (a, b) {
+        (Ok(r), Err(c)) | (Err(c), Ok(r)) => (r, c),
+        _ => panic!("exactly one of two simultaneous starts must win"),
+    };
+    assert_eq!(refused, Code::TokenLockHeld);
+    // the winner's start-up probe issues the token; give it the slowed token endpoint's time
+    for _ in 0..40 {
+        if fake.control().token_issues() >= 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+    assert_eq!(
+        fake.control().token_issues(),
+        1,
+        "one token for the one running gateway"
+    );
+    running.stop();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn f4_the_client_waits_out_retry_after_before_the_next_read() {
+    let mut s = sc::f04_rate_limited(1, 1);
+    s.clock = Clock::Fixed(T0);
+    let h = start(s).await;
+    let r = h.check(CheckKind::Regular).await;
+    assert_eq!(r.codes, vec![Code::RateLimited]);
+    assert!(h.halt_codes().is_empty());
+    // the next attempt right away: the client holds the group back for the Retry-After second, so the next request to the
+    // same group leaves at least about a second after the 429
+    let limited = h
+        .ctl
+        .requests()
+        .into_iter()
+        .find(|q| q.status == 429)
+        .expect("a 429");
+    let r = h.check(CheckKind::Regular).await;
+    assert!(!r.codes.contains(&Code::RateLimited), "{:?}", r.codes);
+    let after = h
+        .ctl
+        .requests()
+        .into_iter()
+        .find(|q| q.seq > limited.seq && q.path == limited.path)
+        .expect("the retried read");
+    assert!(
+        after.elapsed_ms >= limited.elapsed_ms + 900,
+        "Retry-After 1 s was honoured: {} -> {}",
+        limited.elapsed_ms,
+        after.elapsed_ms
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn f4_a_window_lost_to_rate_limits_is_a_missed_day_in_the_shadow_report() {
+    use pbl_account::time::Millis;
+    use pbl_gateway::nytime::parse_rfc3339;
+    use pbl_gateway::shadow::{self, TradingDay};
+    // start before the open (12:00Z), so the day opens after the shadow's start
+    let start_ms = parse_rfc3339("2026-11-04T12:00:00.000Z").unwrap().0;
+    let mut s = Scenario::baseline_fixed(start_ms);
+    s.token_ttl_sec = 100_000_000;
+    let h = start_at(s, start_ms).await;
+    h.gw.propose_target(target_3()).unwrap();
+    h.past_first_reconcile_grace();
+    let r = h.check(CheckKind::Probe).await;
+    assert_eq!(r.reconcile_ok, Some(true));
+    // from now on every read is told to wait: the whole window passes without a completed check
+    h.ctl.add_fault(
+        pbl_toss_fake::Fault::rate_limited(1)
+            .on_path("/api/v1/")
+            .times(10_000),
+    );
+    let midnight = parse_rfc3339("2026-11-04T00:00:00.000Z").unwrap().0;
+    for min in [14 * 60 + 40, 15 * 60 + 10, 15 * 60 + 40, 16 * 60 + 10] {
+        let target = midnight + i64::from(min) * 60_000;
+        let now = h.clock_ms();
+        h.advance(target - now);
+        h.refresh_days();
+        let r = h.check(CheckKind::Regular).await;
+        assert_eq!(r.codes, vec![Code::RateLimited]);
+    }
+    let day = TradingDay {
+        date: pbl_account::time::TradingDate::parse("2026-11-04").unwrap(),
+        open: Millis(parse_rfc3339("2026-11-04T14:30:00.000Z").unwrap().0),
+        close: Millis(parse_rfc3339("2026-11-04T21:00:00.000Z").unwrap().0),
+    };
+    let now = parse_rfc3339("2026-11-04T22:00:00.000Z").unwrap().0;
+    let core = h.gw.core.lock().unwrap();
+    let r = shadow::report(&core, Millis(now), &[day], Some(0)).redacted;
+    assert_eq!(
+        (r.checks_expected, r.checks_done, r.errors),
+        (1, 0, 1),
+        "{r:?}"
+    );
+    assert!(r.blocks.iter().any(|b| b.code == Code::RateLimited));
+}
+
+/// R5: the baseline is as old as the holdings it holds, not as the moment the snapshot was stamped.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_baseline_is_dated_by_the_holdings_read() {
+    let h = reconciled_fixed().await;
+    let core = h.gw.core.lock().unwrap();
+    let (_, snap, _) = core.view.last_snapshot.clone().unwrap();
+    let base = core.view.baseline.clone().unwrap();
+    assert_eq!(base.at, snap.parts["holdings"]);
+    assert!(base.at <= snap.taken_at);
+}

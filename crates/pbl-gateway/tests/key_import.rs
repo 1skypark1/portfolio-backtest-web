@@ -54,6 +54,7 @@ async fn start_service(
             keys: keys.clone(),
             clock: Arc::new(ManualGwClock::new(T0)),
             broker_factory: Some(factory.clone()),
+            sockets: handed_socket(),
         })
         .await
         {

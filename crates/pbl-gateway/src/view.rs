@@ -4,7 +4,7 @@
 use pbl_account::canon;
 use pbl_account::code::Code;
 use pbl_account::config::Config;
-use pbl_account::event::{Event, Genesis, ReconcileEvent};
+use pbl_account::event::{Event, FillObserved, Genesis, ReconcileEvent};
 use pbl_account::halt::HaltState;
 use pbl_account::money::Decimal;
 use pbl_account::order::{OrderState, Origin, Tracked};
@@ -60,6 +60,11 @@ pub struct CheckRec {
 
 #[derive(Clone, Debug)]
 pub struct FillRec {
+    /// The latest `FILL_OBSERVED` for this `(orderId, observedAt)`. A later row with the same key is the same fill again with a
+    /// field filled in (the close difference), so it replaces this one: a fill is counted once.
+    pub event: FillObserved,
+    /// The ledger number of the latest row for this fill (the log shows only that one).
+    pub seq: u64,
     pub order_id: String,
     pub at: Millis,
     pub diff_vs_ref_bp: Option<i64>,
@@ -182,6 +187,36 @@ impl LedgerView {
         self.snapshot_by_hash(&rec.plan.snapshot_hash)
     }
 
+    /// The trading day of a fill, or `None` when it is not certain. A fill is compared with the close of its own day, and a
+    /// wrong day gives a wrong number that is never corrected, so: the day of its order (placed that day, from the order's
+    /// time or from the plan it was matched to) counts only if the fill was seen on that same day. A fill first seen on a
+    /// later day has no certain day here (the live path knows the broker's fill time and uses it).
+    pub fn fill_day(&self, rec: &FillRec) -> Option<TradingDate> {
+        let seen = crate::nytime::ny_date(rec.at);
+        let order_day = self
+            .orders
+            .get(&rec.order_id)
+            .and_then(|o| o.ordered_at)
+            .map(crate::nytime::ny_date)
+            .or_else(|| {
+                self.matched_order_of
+                    .iter()
+                    .find(|(_, oid)| **oid == rec.order_id)
+                    .and_then(|((plan_id, _), _)| self.plans.get(plan_id))
+                    .map(|p| p.trading_date)
+            })?;
+        (order_day == seen).then_some(seen)
+    }
+
+    /// Fills still without a close difference that are recent enough to be worth a candle read.
+    pub fn fills_awaiting_close(&self, now: Millis) -> Vec<&FillRec> {
+        const HORIZON_MS: i64 = 8 * 86_400_000;
+        self.fills
+            .iter()
+            .filter(|f| f.diff_vs_close_bp.is_none() && now.0 - f.at.0 <= HORIZON_MS)
+            .collect()
+    }
+
     pub fn halted(&self) -> bool {
         self.halt.is_halted()
     }
@@ -228,8 +263,15 @@ impl LedgerView {
     /// The baseline is what the observation saw, as of the moment it was taken (not the moment the reconcile was written): an
     /// order created after that moment is not in these holdings, and R5 counts its fills in full.
     fn make_baseline(&self, snapshot: &Snapshot) -> Baseline {
+        // The holdings were read at the "holdings" part time, which can be seconds before the snapshot is stamped. An order created
+        // after that read is not in these holdings, so its fills must count in full at the next reconcile (R5): the baseline is
+        // as old as the holdings.
         Baseline {
-            at: snapshot.taken_at,
+            at: snapshot
+                .parts
+                .get("holdings")
+                .copied()
+                .unwrap_or(snapshot.taken_at),
             holdings: snapshot
                 .holdings
                 .iter()
@@ -366,12 +408,24 @@ impl LedgerView {
                     },
                 );
             }
-            Event::FillObserved(f) => self.fills.push(FillRec {
-                order_id: f.order_id.clone(),
-                at: f.observed_at,
-                diff_vs_ref_bp: f.diff_vs_ref_bp,
-                diff_vs_close_bp: f.diff_vs_close_bp,
-            }),
+            Event::FillObserved(f) => {
+                let rec = FillRec {
+                    event: f.clone(),
+                    seq,
+                    order_id: f.order_id.clone(),
+                    at: f.observed_at,
+                    diff_vs_ref_bp: f.diff_vs_ref_bp,
+                    diff_vs_close_bp: f.diff_vs_close_bp,
+                };
+                match self
+                    .fills
+                    .iter_mut()
+                    .find(|x| x.order_id == f.order_id && x.at == f.observed_at)
+                {
+                    Some(old) => *old = rec,
+                    None => self.fills.push(rec),
+                }
+            }
             Event::ManualMatched(m) => {
                 self.matched_legs.insert((m.plan_id.clone(), m.leg_no));
                 self.matched_order_of

@@ -8,8 +8,9 @@
 //! facts, so which rule-day reason a check used is not recorded; a recorded `planHash` must be reproduced by one of the
 //! reasons the target's rule allows, and the forced test plan by the `calendar` reason.
 
+use crate::broker::ReadFail;
 use crate::core::Core;
-use crate::nytime::{self, day_number, weekday};
+use crate::nytime;
 use crate::view::{CheckRec, LedgerView};
 use pbl_account::admin::{CodeCount, ShadowReportRedacted};
 use pbl_account::canon;
@@ -161,8 +162,70 @@ pub struct Report {
     pub redacted: ShadowReportRedacted,
 }
 
-/// `now_unix_day_start` is not needed: days come from the ledger's own timestamps.
-pub fn report(core: &Core, now: Millis, replay_diffs: Option<u32>) -> Report {
+/// One trading day of the broker's calendar: the regular session's open and close.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TradingDay {
+    pub date: TradingDate,
+    pub open: Millis,
+    pub close: Millis,
+}
+
+/// The broker calendar's trading days from `from` to `to` (decision D5 supplement 2: the scheduled days are the broker's, not
+/// the weekdays). `calendar` answers one date at a time as `market-calendar/US?date=` does; the walk follows
+/// `nextBusinessDay`, so holidays and weekends fall out by themselves. A calendar that does not move forward, or that cannot
+/// be read, is an error: an empty list would read as "no day was scheduled".
+pub fn trading_days(
+    calendar: &dyn Fn(&str) -> Result<pbl_toss::MarketCalendar, ReadFail>,
+    from: TradingDate,
+    to: TradingDate,
+) -> Result<Vec<TradingDay>, ReadFail> {
+    let bad = || ReadFail::Defer(Code::UnclassifiedResponse);
+    let mut out = Vec::new();
+    let mut query = from;
+    let mut finished = false;
+    // a shadow run is weeks; the cap only stops a calendar that loops, and reaching it is an error, not a short list
+    for _ in 0..400 {
+        let c = calendar(&query.to_string())?;
+        let date = TradingDate::parse(&c.today.date).ok_or_else(bad)?;
+        // the answer must be for the day asked: a calendar that ignores `date` would hand back today and shorten the list
+        if date != query {
+            return Err(bad());
+        }
+        if date > to {
+            finished = true;
+            break;
+        }
+        if let Some(r) = &c.today.regular_market {
+            let open = nytime::parse_rfc3339(&r.start_time).ok_or_else(bad)?;
+            let close = nytime::parse_rfc3339(&r.end_time).ok_or_else(bad)?;
+            if close <= open {
+                return Err(bad());
+            }
+            out.push(TradingDay { date, open, close });
+        }
+        let next = c
+            .next_business_day
+            .as_ref()
+            .and_then(|n| TradingDate::parse(&n.date))
+            .ok_or_else(bad)?;
+        if next <= date {
+            return Err(bad());
+        }
+        if next > to {
+            finished = true;
+            break;
+        }
+        query = next;
+    }
+    if !finished {
+        return Err(bad());
+    }
+    Ok(out)
+}
+
+/// The shadow report. `days` are the broker calendar's trading days from the start to today ([`trading_days`]); `replay_diffs`
+/// is `None` when the replay could not run, which is an error and not a zero (DA3).
+pub fn report(core: &Core, now: Millis, days: &[TradingDay], replay_diffs: Option<u32>) -> Report {
     let v = &core.view;
     let Some(since) = shadow_start(v) else {
         return Report {
@@ -177,13 +240,8 @@ pub fn report(core: &Core, now: Millis, replay_diffs: Option<u32>) -> Report {
             },
         };
     };
-    let since_day = nytime::ny_date(since);
-    let today = nytime::ny_date(now);
     let in_window = |at: Millis| at >= since;
 
-    // days: weekdays from the start through today, minus days the broker's calendar showed closed
-    let first = day_number(since_day);
-    let last = day_number(today);
     let mut done_days: BTreeSet<TradingDate> = BTreeSet::new();
     let mut blocks: BTreeMap<Code, u32> = BTreeMap::new();
     for c in v.checks.iter().filter(|c| in_window(c.at)) {
@@ -193,33 +251,24 @@ pub fn report(core: &Core, now: Millis, replay_diffs: Option<u32>) -> Report {
             done_days.insert(nytime::ny_date(c.at));
         }
     }
+    // D5 supplement 2: the first day is the first trading day that opens after the start (an install on a Korean morning is an
+    // evening in New York, after that day's close); a day is counted only once it has closed.
     let mut expected = 0u32;
     let mut done = 0u32;
     let mut missed = 0u32;
-    for d in first..=last {
-        if !(1..=5).contains(&weekday(d)) {
-            continue;
-        }
-        let date = nytime::date_of_day(d);
-        if v.day_closed.get(&date).copied().unwrap_or(false) {
-            continue;
-        }
-        // today is not missed until it has a check; it is only expected once one happened or it is over
-        let was_done = done_days.contains(&date);
-        if d == last && !was_done {
-            continue;
-        }
+    for d in days.iter().filter(|d| d.open > since && d.close <= now) {
         expected += 1;
-        if was_done {
+        if done_days.contains(&d.date) {
             done += 1;
         } else {
             missed += 1;
         }
     }
-    // errors (D5): a halt other than the owner's, a missed check, a replay difference, a chain failure, an unclassified answer.
-    // The first reconcile's halt before the period began is not counted because the period starts after it.
+    // errors (D5): a halt other than the owner's, a missed check, a replay difference (or a replay that did not run), a chain
+    // failure, an unclassified answer. The first reconcile's halt before the period began is not counted because the period
+    // starts after it.
     let mut errors = missed;
-    errors += replay_diffs.unwrap_or(0);
+    errors += replay_diffs.unwrap_or(1);
     for h in &v.halt_history {
         if in_window(h.at) && is_error_halt(&h.codes) {
             errors += 1;

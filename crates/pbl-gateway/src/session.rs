@@ -3,6 +3,11 @@
 //! The server keeps only the SHA-256 of a session token (W3), in `sessions.json` (0600) so a restart does not log the owner out.
 //! A session is valid until its expiry, a `SESSIONS_REVOKED` event after it was made, or the revoking of the credential it
 //! came from. A step-up (a fresh passkey signature, T3) lives on the session for two minutes and is used once.
+//!
+//! A passkey registered with an enrollment code is not active yet (SEC2 of the M6 review): it waits, in memory only, until the
+//! owner approves its fingerprint from the Mac (`passkey enroll`, admin socket). Rejected, mismatched, expired after five
+//! minutes, replaced by a new code or lost in a restart, it is discarded. The code is used up when a passkey starts waiting,
+//! so one code yields at most one candidate.
 
 use crate::authn::StoredCred;
 use base64::Engine;
@@ -15,6 +20,8 @@ use std::sync::Mutex;
 pub const COOKIE_NAME: &str = "__Host-pbl";
 pub const STEP_UP_MS: i64 = 2 * 60_000;
 pub const ENROLL_CODE_MS: i64 = 10 * 60_000;
+/// How long a registered passkey waits for the owner's approval.
+pub const PENDING_MS: i64 = 5 * 60_000;
 const MAX_SESSIONS: usize = 32;
 const MAX_ENROLL_FAILS: u8 = 5;
 const LOGIN_FAIL_WINDOW_MS: i64 = 60_000;
@@ -41,13 +48,51 @@ struct EnrollCode {
     fails: u8,
 }
 
+struct Pending {
+    cred: StoredCred,
+    fingerprint: String,
+    expires_ms: i64,
+}
+
 pub struct AuthState {
     dir: PathBuf,
     sessions: Mutex<Vec<SessionRec>>,
     steps: Mutex<Vec<(String, i64)>>,
     creds: Mutex<Vec<CredRec>>,
+    /// Lock order: `enroll`, then `pending`.
     enroll: Mutex<Option<EnrollCode>>,
+    pending: Mutex<Option<Pending>>,
     fails: Mutex<Vec<i64>>,
+}
+
+/// The short fingerprint of a credential that the Mac and the phone both show before the owner approves it: SHA-256 of the
+/// credential id as the phone sends it (base64url without padding), first 8 bytes, lowercase hex in groups of four.
+pub fn fingerprint(credential_id: &str) -> String {
+    let h = hex(&sha(credential_id)[..8]);
+    [&h[0..4], &h[4..8], &h[8..12], &h[12..16]].join("-")
+}
+
+/// The enrollment code is wrong, expired, burned or used.
+#[derive(Debug, PartialEq, Eq)]
+pub struct CodeInvalid;
+
+/// Checks a code against the issued one without using it; five wrong tries burn it.
+fn code_matches(slot: &mut Option<EnrollCode>, code: &str, now_ms: i64) -> bool {
+    let Some(c) = slot.as_mut() else {
+        return false;
+    };
+    if c.expires_ms <= now_ms {
+        *slot = None;
+        return false;
+    }
+    if same(&c.hash, &sha(code)) {
+        return true;
+    }
+    c.fails += 1;
+    if c.fails >= MAX_ENROLL_FAILS {
+        *slot = None;
+    }
+    false
 }
 
 fn sha(token: &str) -> [u8; 32] {
@@ -95,6 +140,7 @@ impl AuthState {
             steps: Mutex::new(Vec::new()),
             creds: Mutex::new(creds),
             enroll: Mutex::new(None),
+            pending: Mutex::new(None),
             fails: Mutex::new(Vec::new()),
         }
     }
@@ -266,41 +312,83 @@ impl AuthState {
 
     // ---- enrollment codes
 
-    /// A new one-time code, valid 10 minutes. Replaces an earlier one. Returns the code and its expiry.
+    /// A new one-time code, valid 10 minutes. Replaces an earlier one and discards a passkey waiting for approval. Returns the
+    /// code and its expiry.
     pub fn issue_enroll_code(&self, now_ms: i64) -> (String, i64) {
         // 8 random bytes in Crockford base32 would do; hex keeps it easy to type from a terminal
         let code = hex(&crate::engine::random::<8>());
         let expires = now_ms + ENROLL_CODE_MS;
-        *self.enroll.lock().unwrap() = Some(EnrollCode {
+        let mut e = self.enroll.lock().unwrap();
+        *e = Some(EnrollCode {
             hash: sha(&code),
             expires_ms: expires,
             fails: 0,
         });
+        *self.pending.lock().unwrap() = None;
         (code, expires)
     }
 
     /// Checks a code without using it. Five wrong tries burn the code.
     pub fn check_enroll_code(&self, code: &str, now_ms: i64) -> bool {
-        let mut e = self.enroll.lock().unwrap();
-        let Some(c) = e.as_mut() else {
-            return false;
-        };
-        if c.expires_ms <= now_ms {
-            *e = None;
-            return false;
-        }
-        if same(&c.hash, &sha(code)) {
-            return true;
-        }
-        c.fails += 1;
-        if c.fails >= MAX_ENROLL_FAILS {
-            *e = None;
-        }
-        false
+        code_matches(&mut self.enroll.lock().unwrap(), code, now_ms)
     }
 
-    pub fn consume_enroll_code(&self) {
-        *self.enroll.lock().unwrap() = None;
+    /// Puts a verified registration in the waiting place and uses the code up, in one step: of two registrations racing on
+    /// the same code only one waits. Returns its fingerprint; `Err` when the code is not (or no longer) valid.
+    pub fn hold_pending(
+        &self,
+        code: &str,
+        cred: StoredCred,
+        now_ms: i64,
+    ) -> Result<String, CodeInvalid> {
+        let mut e = self.enroll.lock().unwrap();
+        if !code_matches(&mut e, code, now_ms) {
+            return Err(CodeInvalid);
+        }
+        *e = None;
+        let fp = fingerprint(&cred.id);
+        *self.pending.lock().unwrap() = Some(Pending {
+            cred,
+            fingerprint: fp.clone(),
+            expires_ms: now_ms + PENDING_MS,
+        });
+        Ok(fp)
+    }
+
+    /// The waiting passkey's fingerprint and expiry; an expired one is dropped here.
+    pub fn pending(&self, now_ms: i64) -> Option<(String, i64)> {
+        let mut p = self.pending.lock().unwrap();
+        if p.as_ref().is_some_and(|x| x.expires_ms <= now_ms) {
+            *p = None;
+        }
+        p.as_ref().map(|x| (x.fingerprint.clone(), x.expires_ms))
+    }
+
+    /// Takes the waiting passkey for activation when `fingerprint` is the one the owner saw. Whatever the answer, nothing is
+    /// left waiting: a mismatch or an expired one is discarded.
+    pub fn take_pending(&self, fingerprint: &str, now_ms: i64) -> Result<StoredCred, &'static str> {
+        let Some(p) = self.pending.lock().unwrap().take() else {
+            return Err("no-pending-passkey");
+        };
+        if p.expires_ms <= now_ms {
+            return Err("no-pending-passkey");
+        }
+        if p.fingerprint != fingerprint {
+            return Err("fingerprint-mismatch");
+        }
+        Ok(p.cred)
+    }
+
+    pub fn reject_pending(&self) {
+        *self.pending.lock().unwrap() = None;
+    }
+
+    pub fn is_revoked(&self, id: &str) -> bool {
+        self.creds
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.id == id && c.revoked)
     }
 
     pub fn has_enroll_code(&self, now_ms: i64) -> bool {
@@ -425,8 +513,87 @@ mod tests {
         }
         assert!(!a.check_enroll_code(&code, 2), "burned");
         let (code, _) = a.issue_enroll_code(0);
-        a.consume_enroll_code();
-        assert!(!a.check_enroll_code(&code, 1));
+        assert!(a.hold_pending(&code, cred("c0"), 0).is_ok());
+        assert!(
+            !a.check_enroll_code(&code, 1),
+            "used up by the passkey it holds"
+        );
+    }
+
+    fn cred(id: &str) -> StoredCred {
+        StoredCred {
+            id: id.into(),
+            json: "{}".into(),
+        }
+    }
+
+    #[test]
+    fn the_fingerprint_is_the_same_on_the_mac_and_the_phone() {
+        // the same vectors are in src/features/account/webauthn.test.ts
+        assert_eq!(fingerprint("cred-1"), "d9b9-0742-146d-c286");
+        assert_eq!(fingerprint("AQIDBAUGBwgJCgsMDQ4PEA"), "9c6c-8a0e-30b9-ecba");
+    }
+
+    /// SEC2: the code alone does not make an active credential; the Mac approves the one it was shown.
+    #[test]
+    fn a_registered_passkey_waits_until_the_mac_approves_it() {
+        let a = state();
+        let (code, _) = a.issue_enroll_code(0);
+        let fp = a.hold_pending(&code, cred("c1"), 10).unwrap();
+        assert_eq!(fp, fingerprint("c1"));
+        assert!(
+            !a.is_active("c1") && a.active_creds().is_empty(),
+            "not usable yet"
+        );
+        assert_eq!(a.pending(11), Some((fp.clone(), 10 + PENDING_MS)));
+        // the code went with it: no second credential on the same code
+        assert!(a.hold_pending(&code, cred("c2"), 12).is_err());
+        assert!(!a.check_enroll_code(&code, 12));
+        let got = a.take_pending(&fp, 20).unwrap();
+        assert_eq!(got.id, "c1");
+        assert_eq!(a.pending(21), None, "taken once");
+        assert!(a.take_pending(&fp, 21).is_err());
+    }
+
+    #[test]
+    fn a_waiting_passkey_is_discarded_on_mismatch_reject_expiry_or_a_new_code() {
+        let a = state();
+        let (code, _) = a.issue_enroll_code(0);
+        a.hold_pending(&code, cred("c1"), 0).unwrap();
+        assert_eq!(
+            a.take_pending("0000-0000-0000-0000", 1).unwrap_err(),
+            "fingerprint-mismatch"
+        );
+        assert_eq!(a.pending(2), None, "a mismatch discards it");
+
+        let (code, _) = a.issue_enroll_code(0);
+        a.hold_pending(&code, cred("c1"), 0).unwrap();
+        a.reject_pending();
+        assert_eq!(
+            a.take_pending(&fingerprint("c1"), 1).unwrap_err(),
+            "no-pending-passkey"
+        );
+
+        let (code, _) = a.issue_enroll_code(0);
+        a.hold_pending(&code, cred("c1"), 0).unwrap();
+        assert_eq!(a.pending(PENDING_MS), None, "gone when its time is up");
+        assert_eq!(
+            a.take_pending(&fingerprint("c1"), PENDING_MS).unwrap_err(),
+            "no-pending-passkey"
+        );
+
+        let (code, _) = a.issue_enroll_code(0);
+        a.hold_pending(&code, cred("c1"), 0).unwrap();
+        let _ = a.issue_enroll_code(1);
+        assert_eq!(a.pending(2), None, "a new code starts over");
+
+        // a wrong code holds nothing and counts as a failed try
+        let (code, _) = a.issue_enroll_code(0);
+        for _ in 0..5 {
+            assert!(a.hold_pending("wrong", cred("c9"), 1).is_err());
+        }
+        assert!(a.hold_pending(&code, cred("c9"), 2).is_err(), "burned");
+        assert_eq!(a.pending(3), None);
     }
 
     #[test]

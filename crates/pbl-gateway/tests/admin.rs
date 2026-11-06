@@ -339,34 +339,28 @@ async fn replay_reproduces_every_recorded_plan_hash_and_catches_a_wrong_one() {
     );
 }
 
+/// Through the socket: the calendar is read from the broker at report time, halts count as errors only when they are not the
+/// owner's, and when the calendar cannot be read the report is refused (never an empty, error-free report). The day counting
+/// itself is in tests/shadow.rs.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_shadow_report_counts_days_errors_and_blocks() {
-    // the fake checks token expiry on its own clock, which this test moves by days; a long token keeps the test about the report
-    let mut sc = fixed();
-    sc.token_ttl_sec = 100_000_000;
-    let s = start_admin(sc).await;
+async fn the_shadow_report_over_the_socket_reads_the_calendar_and_counts_halts() {
+    let s = start_admin(fixed()).await;
     s.w.h.gw.propose_target(target_3()).unwrap();
     // before the first reconcile the period has not started
     let Response::ShadowReport(r0) = s.call(Request::ShadowReport { redacted: true }).await else {
         panic!()
     };
-    assert_eq!(r0.checks_expected, 0);
+    assert_eq!((r0.checks_expected, r0.errors), (0, 0));
     s.w.h.past_first_reconcile_grace();
-    s.w.h.check(CheckKind::Regular).await; // Wednesday: the first reconcile, a plan
-    let day = 86_400_000;
-    s.w.h.advance(day);
-    s.w.h.refresh_days();
-    s.w.h.check(CheckKind::Regular).await; // Thursday
-    s.w.h.advance(day); // Friday: no check at all
-    s.w.h.advance(3 * day); // Monday
-    s.w.h.refresh_days();
-    s.w.h.check(CheckKind::Regular).await;
+    s.w.h.check(CheckKind::Regular).await; // the first reconcile, a plan
     let Response::ShadowReport(r) = s.call(Request::ShadowReport { redacted: true }).await else {
         panic!()
     };
-    assert_eq!(r.checks_expected, 4, "{r:?}");
-    assert_eq!(r.checks_done, 3);
-    assert_eq!(r.errors, 1, "the missed Friday");
+    assert_eq!(
+        r.checks_expected, 0,
+        "today has not closed: it is not counted yet. {r:?}"
+    );
+    assert_eq!(r.errors, 0);
     assert!(r.plans_made >= 1);
     assert_eq!(r.replay_diffs, Some(0));
     assert!(r.since.0 >= T0);
@@ -375,12 +369,164 @@ async fn the_shadow_report_counts_days_errors_and_blocks() {
     let Response::ShadowReport(r2) = s.call(Request::ShadowReport { redacted: true }).await else {
         panic!()
     };
-    assert_eq!(r2.errors, 1);
+    assert_eq!(r2.errors, 0);
     s.w.h.ctl.add_fault(pbl_toss_fake::Fault::ip_not_allowed());
     s.w.h.advance(30 * 60_000);
     s.w.h.check(CheckKind::Probe).await;
-    let Response::ShadowReport(r3) = s.call(Request::ShadowReport { redacted: true }).await else {
+    // reads are stopped by the halt: the report cannot read the calendar and says so
+    let r3 = s.call(Request::ShadowReport { redacted: true }).await;
+    assert!(
+        matches!(&r3, Response::Refused { reason, .. } if reason == "reads-stopped"),
+        "{r3:?}"
+    );
+    assert_eq!(s.w.h.count("HALT"), 2);
+}
+
+/// The phone registers with the code (fake authenticator), as anyone holding the code could.
+async fn phone_registers(s: &Sock, code: &str, id: &str) -> u16 {
+    let o =
+        s.w.req(
+            "POST",
+            "/api/v1/enroll/options",
+            None,
+            Some(&format!(r#"{{"code":"{code}"}}"#)),
+        )
+        .await;
+    if o.status != 200 {
+        return o.status;
+    }
+    let ch = o.json()["publicKey"]["challenge"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    s.w.req(
+        "POST",
+        "/api/v1/enroll/verify",
+        None,
+        Some(&format!(
+            r#"{{"code":"{code}","credential":{{"id":"{id}","challenge":"{ch}"}}}}"#
+        )),
+    )
+    .await
+    .status
+}
+
+/// A login with that credential works (no active credential at all: the options are refused).
+async fn can_login(s: &Sock, id: &str) -> bool {
+    let o = s.w.req("POST", "/api/v1/auth/options", None, None).await;
+    o.status == 200 && s.w.login_with(id, true).await.is_some()
+}
+
+/// SEC2: a passkey registered with the code is not usable until the owner approves its fingerprint from the Mac. The
+/// registration is announced on the phone; a wrong fingerprint, a rejection or a new code discards it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_registered_passkey_is_inactive_until_the_mac_approves_its_fingerprint() {
+    let s = start_admin(fixed()).await;
+    assert_eq!(
+        s.call(Request::PasskeyPending {}).await,
+        Response::PasskeyPending { pending: None }
+    );
+    let Response::EnrollCode { code, .. } = s.call(Request::PasskeyEnrollCode {}).await else {
         panic!()
     };
-    assert_eq!(r3.errors, 2, "{r3:?}");
+    assert_eq!(phone_registers(&s, code.expose(), "cred-1").await, 204);
+    // waiting: no login, nothing on the chain, and the registration is announced
+    assert!(!can_login(&s, "cred-1").await);
+    assert_eq!(s.w.h.count("PASSKEY_ENROLLED"), 0);
+    assert_eq!(s.w.h.push.kinds(), vec![pbl_notify::Kind::Attention]);
+    let Response::PasskeyPending { pending: Some(p) } = s.call(Request::PasskeyPending {}).await
+    else {
+        panic!("a passkey waits")
+    };
+    assert_eq!(p.fingerprint, "d9b9-0742-146d-c286");
+    assert_eq!(p.expires_at.0, s.w.h.clock_ms() + 5 * 60_000);
+    // the code is used up: a second registration on it is refused
+    assert_eq!(phone_registers(&s, code.expose(), "cred-x").await, 403);
+    // approving another fingerprint is refused and discards the waiting one
+    let r = s
+        .call(Request::PasskeyApprove {
+            fingerprint: "0000-0000-0000-0000".into(),
+        })
+        .await;
+    assert!(
+        matches!(&r, Response::Refused { reason, .. } if reason == "fingerprint-mismatch"),
+        "{r:?}"
+    );
+    assert_eq!(
+        s.call(Request::PasskeyPending {}).await,
+        Response::PasskeyPending { pending: None }
+    );
+    assert!(!can_login(&s, "cred-1").await);
+
+    // a rejection discards it
+    let Response::EnrollCode { code, .. } = s.call(Request::PasskeyEnrollCode {}).await else {
+        panic!()
+    };
+    assert_eq!(phone_registers(&s, code.expose(), "cred-1").await, 204);
+    assert_eq!(s.call(Request::PasskeyReject {}).await, Response::Ok {});
+    let r = s
+        .call(Request::PasskeyApprove {
+            fingerprint: "d9b9-0742-146d-c286".into(),
+        })
+        .await;
+    assert!(
+        matches!(&r, Response::Refused { reason, .. } if reason == "no-pending-passkey"),
+        "{r:?}"
+    );
+
+    // approval activates it and puts it on the chain
+    let Response::EnrollCode { code, .. } = s.call(Request::PasskeyEnrollCode {}).await else {
+        panic!()
+    };
+    assert_eq!(phone_registers(&s, code.expose(), "cred-1").await, 204);
+    assert_eq!(
+        s.call(Request::PasskeyApprove {
+            fingerprint: "d9b9-0742-146d-c286".into(),
+        })
+        .await,
+        Response::Ok {}
+    );
+    assert_eq!(s.w.h.count("PASSKEY_ENROLLED"), 1);
+    assert!(can_login(&s, "cred-1").await);
+
+    // a waiting passkey expires after five minutes
+    let Response::EnrollCode { code, .. } = s.call(Request::PasskeyEnrollCode {}).await else {
+        panic!()
+    };
+    assert_eq!(phone_registers(&s, code.expose(), "cred-2").await, 204);
+    s.w.h.advance(5 * 60_000);
+    assert_eq!(
+        s.call(Request::PasskeyPending {}).await,
+        Response::PasskeyPending { pending: None }
+    );
+    assert!(!can_login(&s, "cred-2").await);
+}
+
+/// A revoked credential stays revoked even when it is registered and approved again.
+#[tokio::test(flavor = "multi_thread")]
+async fn approving_a_revoked_credential_again_is_refused() {
+    let s = start_admin(fixed()).await;
+    let _ = s.w.login().await;
+    assert_eq!(
+        s.call(Request::PasskeyRevoke {
+            credential_id: "cred-1".into()
+        })
+        .await,
+        Response::Ok {}
+    );
+    let Response::EnrollCode { code, .. } = s.call(Request::PasskeyEnrollCode {}).await else {
+        panic!()
+    };
+    assert_eq!(phone_registers(&s, code.expose(), "cred-1").await, 204);
+    let r = s
+        .call(Request::PasskeyApprove {
+            fingerprint: "d9b9-0742-146d-c286".into(),
+        })
+        .await;
+    assert!(
+        matches!(&r, Response::Refused { reason, .. } if reason == "credential-revoked"),
+        "{r:?}"
+    );
+    assert_eq!(s.w.h.count("PASSKEY_ENROLLED"), 1, "only the first one");
+    assert!(!can_login(&s, "cred-1").await);
 }

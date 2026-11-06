@@ -195,32 +195,24 @@ async fn p11_a_plan_with_other_legs_supersedes_the_open_one() {
     h.past_first_reconcile_grace();
     let r = h.check(CheckKind::Regular).await;
     let first = r.proposed[0].clone();
-    // QQQ rallies so the plan's quantities change
-    h.ctl.set_quote("QQQ", "380", pbl_toss_fake::QuoteTime::Now);
+    // QQQ falls far below its target so the plan's quantities change
+    h.ctl.set_quote("QQQ", "300", pbl_toss_fake::QuoteTime::Now);
     h.advance(30 * 60_000);
     let r = h.check(CheckKind::Regular).await;
-    let reason_same =
-        h.gw.core
-            .lock()
-            .unwrap()
-            .view
-            .plans
-            .get(&first)
-            .map(|p| p.plan.reason == Reason::Band);
-    assert_eq!(reason_same, Some(true));
-    if !r.proposed.is_empty() {
-        assert_eq!(
-            h.gw.core
-                .lock()
-                .unwrap()
-                .view
-                .plans
-                .get(&first)
-                .unwrap()
-                .state,
-            PlanState::Superseded
-        );
-    }
+    assert!(
+        !r.proposed.is_empty(),
+        "the legs changed, so there is a new plan: {:?}",
+        r.codes
+    );
+    let core = h.gw.core.lock().unwrap();
+    assert_eq!(
+        core.view.plans.get(&first).unwrap().plan.reason,
+        Reason::Band
+    );
+    assert_eq!(
+        core.view.plans.get(&first).unwrap().state,
+        PlanState::Superseded
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

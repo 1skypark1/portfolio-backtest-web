@@ -70,13 +70,13 @@
 - 승격: 같은 단위에서 결함이 연속 2회면 다음 작업부터 한 단계 올린다(상한 안에서).
 - B로 effort를 바꾸면 직전 값을 적고 그 단위의 두 연속 횟수를 0으로 한다. history에 한 줄 남긴다.
 - 리셋: 같은 모델 계열의 새 버전이 나오면(예: Sonnet 5.5 → Sonnet 6) 그 단위를 라우팅 표 기본(Sonnet medium)과 연속 0으로 되돌린다. 새 모델은 다시 재야 한다. 사다리에서 Sonnet → Opus로 옮기는 것은 리셋이 아니다.
-- 세지 않는 것: `/code-review` 결과, 자체 검증, 독립 검토가 없는 변경, 한 문장 변경.
+- 세지 않는 것: `/code-review` 결과, 자체 검증, 독립 검토가 없는 변경, 한 문장 변경. 한 커밋만 좁게 본 후속 검토는 강등 계수(무결함)에 넣지 않는다. 결함이면 그대로 센다(2026-11-06 소유자 결정).
 
 참고(2026-11-06 확인): [Effort](https://platform.claude.com/docs/en/build-with-claude/effort), [Choosing a model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model), [Optimizing for cost and intelligence](https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence), [Claude Code의 모델과 effort](https://claude.com/blog/claude-model-and-effort-level-in-claude-code), [Model configuration](https://code.claude.com/docs/en/model-config), [Changelog](https://code.claude.com/docs/en/changelog). 요지: 작업 중 실패에는 컨텍스트 점검 → effort ↑ → 모델 ↑, 작업 유형 단위로는 결과를 보며 시간이 지나며 내린다. 품질이 부족하면 내렸던 effort를 먼저 복원한다.
 
 ## 구현 세션의 병합
 
-소유자 지시(2026-11-05): 구현 세션은 게이트와 독립 검토를 통과하면 소유자 확인 없이 자기 브랜치를 `main`에 병합·push한다. 지휘 세션은 세션을 시작할 때 브리프에 이 단계를 넣는다: 원본 체크아웃에서 `npm run check`(데이터·엔진 변경이면 `check:data`까지), 병합, push, 그 커밋의 CI 결과 확인(`gh run watch`, 실패하면 고칠 때까지 보고에 남긴다), progress·history 갱신(history에 "1차 검토: 차단 N, 수정 권장 N"). 근거 없는 실패가 2회이거나 재검토에서 새 차단이 나오면 작업을 멈추고 보고한다([A](#effort-적응-규칙)). 지휘 세션은 병합 보고를 받으면 `routing-state.md`를 갱신한다. 실패하거나 AGENTS.md의 승인 항목에 걸리면 병합하지 않고 보고한다.
+소유자 지시(2026-11-05): 구현 세션은 게이트와 독립 검토를 통과하면 소유자 확인 없이 자기 브랜치를 `main`에 병합·push한다. 지휘 세션은 세션을 시작할 때 브리프에 이 단계를 넣는다: 원본 체크아웃에서 `npm run check`(데이터·엔진 변경이면 `check:data`까지), 병합, push, 그 커밋의 CI 결과 확인(`gh run watch`, 실패하면 고칠 때까지 보고에 남긴다. 기다리는 동안 병합 락은 쥐지 않는다), progress·history 갱신(history에 "1차 검토: 차단 N, 수정 권장 N"). 병렬 세션의 병합 락(`$(git rev-parse --git-common-dir)/m6-merge.lock`)은 `mkdir`에 성공한 쪽만 `rmdir`한다. 기다리다 포기하면 지우지 않는다. 원본 체크아웃의 ff 병합이 실패하면 거기서 멈춘다. 근거 없는 실패가 2회이거나 재검토에서 새 차단이 나오면 작업을 멈추고 보고한다([A](#effort-적응-규칙)). 지휘 세션은 병합 보고를 받으면 `routing-state.md`를 갱신한다. 실패하거나 AGENTS.md의 승인 항목에 걸리면 병합하지 않고 보고한다.
 
 ## 작업 위치와 병렬
 

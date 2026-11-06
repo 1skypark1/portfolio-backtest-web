@@ -70,8 +70,13 @@ pub fn target_3() -> Target {
 }
 
 pub fn create_ledger(dir: &std::path::Path, now_ms: i64) {
+    create_ledger_with(dir, now_ms, false);
+}
+
+/// `recovered` is what the recovery form of the ledger-creating command writes into GENESIS (L8).
+pub fn create_ledger_with(dir: &std::path::Path, now_ms: i64, recovered: bool) {
     let genesis = Genesis {
-        recovered: false,
+        recovered,
         creation_trading_date: nytime::ny_date(Millis(now_ms)),
     };
     let payload = canon::jcs(&genesis).unwrap();
@@ -88,10 +93,24 @@ pub async fn start_at(scenario: Scenario, now_ms: i64) -> Harness {
 }
 
 pub async fn start_with(scenario: Scenario, now_ms: i64, settings_text: &str) -> Harness {
+    start_full(scenario, now_ms, settings_text, false).await
+}
+
+/// A gateway on a ledger whose GENESIS says `recovered=true`.
+pub async fn start_recovered(scenario: Scenario) -> Harness {
+    start_full(scenario, T0, settings_json(), true).await
+}
+
+pub async fn start_full(
+    scenario: Scenario,
+    now_ms: i64,
+    settings_text: &str,
+    recovered: bool,
+) -> Harness {
     let server = pbl_toss_fake::start(scenario).await;
     let ctl = server.control();
     let dir = tempdir("gw");
-    create_ledger(&dir, now_ms);
+    create_ledger_with(&dir, now_ms, recovered);
     let core = Core::open(&dir).unwrap();
     let settings: Settings = serde_json::from_str(settings_text).unwrap();
     let clock = Arc::new(ManualGwClock::new(now_ms));
@@ -120,6 +139,45 @@ pub async fn start_with(scenario: Scenario, now_ms: i64, settings_text: &str) ->
 }
 
 impl Harness {
+    /// The service stops and starts again on the same folder and the same fake broker: the ledger is reopened and folded, a new
+    /// broker client takes the token lock. What a restart keeps is what the ledger holds.
+    pub fn restart(self) -> Harness {
+        let Harness {
+            dir,
+            gw,
+            server,
+            ctl,
+            clock,
+            push,
+        } = self;
+        let settings = gw.settings.clone();
+        drop(gw);
+        let core = Core::open(&dir).expect("the ledger reopens");
+        let gw = Arc::new(Gateway::new(core, settings, clock.clone(), push.clone()));
+        gw.sync_config();
+        let cfg = pbl_toss::Config::new(&server.base_url(), HostPolicy::loopback_http_for_tests())
+            .unwrap();
+        let creds =
+            ClientCredentials::new(Secret::new(FAKE_CLIENT_ID), Secret::new(FAKE_CLIENT_SECRET));
+        let lock =
+            TokenLock::acquire(&dir.join("token.lock")).expect("the token lock was released");
+        let client =
+            Arc::new(TossClient::new(cfg, creds, lock, Arc::new(SystemClock::new())).unwrap());
+        let api: Arc<dyn pbl_toss::ReadApi + Send + Sync> = client.clone();
+        gw.set_broker(
+            Arc::new(Broker::new(api, None)),
+            Some(Arc::new(TossTokenControl(client))),
+        );
+        Harness {
+            dir,
+            gw,
+            server,
+            ctl,
+            clock,
+            push,
+        }
+    }
+
     /// Runs one check on a blocking thread (the broker client is blocking).
     pub async fn check(&self, kind: CheckKind) -> CheckReport {
         let gw = self.gw.clone();
@@ -338,8 +396,22 @@ impl Web {
                 .req("POST", "/api/v1/enroll/verify", None, Some(&format!("{{\"code\":\"{code}\",\"credential\":{{\"id\":\"cred-1\",\"challenge\":\"{ch}\"}}}}")))
                 .await;
             assert_eq!(v.status, 204, "{}", v.text());
+            self.approve_pending();
         }
         self.login_with("cred-1", true).await.expect("login")
+    }
+
+    /// What the owner does at the Mac after the phone registers a passkey (SEC2): approve the one waiting.
+    pub fn approve_pending(&self) {
+        let (fp, _) = self
+            .app
+            .auth
+            .pending(self.h.clock_ms())
+            .expect("a passkey waits for approval");
+        assert_eq!(
+            pbl_gateway::admin::approve_enrollment(&self.app, &fp),
+            pbl_account::admin::Response::Ok {}
+        );
     }
 
     pub async fn login_with(&self, id: &str, uv: bool) -> Option<String> {
@@ -523,4 +595,11 @@ impl Authn for FakeAuthn {
             json: "{}".to_string(),
         })
     }
+}
+
+/// What launchd hands the service (section 8.2): one listening socket on loopback. Tests bind it themselves on any port; the
+/// service never binds one.
+pub fn handed_socket() -> Result<Vec<std::os::fd::OwnedFd>, pbl_gateway::launchd::ActivateError> {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    Ok(vec![l.into()])
 }
