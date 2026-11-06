@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  LaunchAgent template for the daily data update. ops/install-auto-update.sh fills the double-underscore markers below
+  (__LABEL__, __REPO__, __LOG__); nothing else is substituted and no secret goes in this file.
+
+  What runs: the original checkout's .venv python runs scripts/update_data.py --incremental, wrapped by ops/auto-update-run.sh
+  so every run leaves a timestamped START and OK/FAILED line in the log. Weekdays only, 07:00 in the system time zone: the
+  NYSE session of the previous day has closed by then (16:00 New York is 05:00 KST in summer, 06:00 in winter), and update_data.py itself
+  drops a session that is still running.
+
+  Overlap: update_data.py takes data/.update.lock (CONTRACT section 1). A second run while one is live exits 1 without
+  touching the data, and the log says why. launchd also never starts a job that is still running.
+  A run missed while the Mac sleeps happens when it wakes up; one missed while it is off is skipped (the next incremental
+  run catches up on its own).
+
+  No RunAtLoad (installing must not start an update) and no KeepAlive (a failed update is not retried in a loop).
+  This is the owner's own user agent. It is unrelated to the gateway service user and its LaunchAgent.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>__LABEL__</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__REPO__/ops/auto-update-run.sh</string>
+    <string>__REPO__/.venv/bin/python</string>
+    <string>__REPO__/scripts/update_data.py</string>
+    <string>--incremental</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__REPO__</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin</string>
+    <key>PYTHONUNBUFFERED</key>
+    <string>1</string>
+    <key>PYTHONIOENCODING</key>
+    <string>utf-8</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Weekday</key><integer>3</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Weekday</key><integer>5</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>0</integer></dict>
+  </array>
+  <key>StandardOutPath</key>
+  <string>__LOG__</string>
+  <key>StandardErrorPath</key>
+  <string>__LOG__</string>
+</dict>
+</plist>

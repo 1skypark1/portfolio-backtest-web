@@ -29,6 +29,8 @@ export interface ChartFrameProps {
   footer?: ReactNode
   table?: ChartTable
   onEvents?: EChartEvents
+  /** Set for a zoomable chart: shows 「원래대로」 while `zoomed`, and a double click on the canvas calls it too. */
+  zoomReset?: { zoomed: boolean; reset(): void }
   /** Full-width in the dashboard grid. */
   wide?: boolean
   /** For the pinned display: the explanation, table, export and footer fold into one disclosure under the canvas. */
@@ -38,9 +40,10 @@ export interface ChartFrameProps {
   testId?: string
 }
 
-export function ChartFrame({ title, explanation, option, emptyMessage, height = 320, controls, footer, table, onEvents, wide, compact, exportName, testId }: ChartFrameProps) {
+export function ChartFrame({ title, explanation, option, emptyMessage, height = 320, controls, footer, table, onEvents, zoomReset, wide, compact, exportName, testId }: ChartFrameProps) {
   const instance = useRef<EChartInstance | null>(null)
   const [showTable, setShowTable] = useState(false)
+  const canvas = useRef<HTMLDivElement>(null)
   const onReady = useCallback((next: EChartInstance | null) => {
     instance.current = next
   }, [])
@@ -99,7 +102,28 @@ export function ChartFrame({ title, explanation, option, emptyMessage, height = 
           </table>
         </div>
       ) : option ? (
-        <div className="chart-frame__canvas" style={compact ? undefined : { height }}>
+        <div
+          ref={canvas}
+          tabIndex={zoomReset ? -1 : undefined}
+          className="chart-frame__canvas"
+          style={compact ? undefined : { height }}
+          onDoubleClick={zoomReset?.zoomed ? zoomReset.reset : undefined}
+        >
+          {zoomReset?.zoomed ? (
+            <button
+              type="button"
+              className="btn btn--quiet chart-frame__reset"
+              data-testid="zoom-reset"
+              aria-label={`${title} 확대 원래대로`}
+              onClick={() => {
+                zoomReset.reset()
+                // The button leaves with the zoom; keep keyboard focus on the chart instead of dropping it to the page.
+                canvas.current?.focus()
+              }}
+            >
+              원래대로
+            </button>
+          ) : null}
           <Suspense fallback={<div className="chart-frame__loading">그래프 도구를 불러오는 중입니다.</div>}>
             <EChart option={option} onEvents={onEvents} onReady={onReady} ariaLabel={`${title} 그래프`} />
           </Suspense>

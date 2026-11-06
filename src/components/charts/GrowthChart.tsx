@@ -200,6 +200,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
       footer={visibleResults.length > 0 ? <ZoneNote zones={zones} scope={zoneScope(names)} nameOf={nameOfAsset} theme={theme} /> : undefined}
       table={table}
       onEvents={onEvents}
+      zoomReset={zoom}
       exportName="누적 자산 성장"
       testId="chart-growth"
     />

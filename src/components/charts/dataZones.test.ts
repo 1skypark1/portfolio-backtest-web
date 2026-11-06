@@ -6,6 +6,7 @@ import {
   computeDataZones,
   drawdownFloor,
   indexOfDate,
+  isZoomed,
   logAxisBounds,
   parseZoomEvent,
   PERIOD_SHORTCUTS,
@@ -282,5 +283,27 @@ describe('table sampling', () => {
   it('finds an exact date or reports -1', () => {
     expect(indexOfDate(dates, '2020-01-02')).toBe(4)
     expect(indexOfDate(dates, '2020-01-04')).toBe(-1)
+  })
+})
+
+describe('isZoomed', () => {
+  const ms = (d: string): number => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)))
+
+  it('is false with no zoom or without dates', () => {
+    expect(isZoomed(dates, null)).toBe(false)
+    expect(isZoomed([], { start: 10, end: 20 })).toBe(false)
+  })
+
+  it('is false while the window still covers the whole extent', () => {
+    expect(isZoomed(dates, { start: 0, end: 100 })).toBe(false)
+    expect(isZoomed(dates, { startValue: ms('2019-12-26'), endValue: ms('2020-01-09') })).toBe(false)
+    expect(isZoomed(dates, { startValue: ms('2018-01-01'), endValue: ms('2030-01-01') })).toBe(false)
+  })
+
+  it('is true once either edge is pulled in', () => {
+    expect(isZoomed(dates, { start: 10, end: 100 })).toBe(true)
+    expect(isZoomed(dates, { start: 0, end: 60 })).toBe(true)
+    expect(isZoomed(dates, { startValue: ms('2019-12-31'), endValue: ms('2020-01-03') })).toBe(true)
+    expect(isZoomed(dates, { startValue: ms('2019-12-26'), endValue: ms('2020-01-06') })).toBe(true)
   })
 })

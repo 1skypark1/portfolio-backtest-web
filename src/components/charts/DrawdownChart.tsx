@@ -190,6 +190,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
       footer={visibleResults.length > 0 ? <ZoneNote zones={zones} scope={zoneScope(names)} nameOf={nameOfAsset} theme={theme} /> : undefined}
       table={table}
       onEvents={onEvents}
+      zoomReset={zoom}
       exportName="drawdown"
       testId="chart-drawdown"
     />
