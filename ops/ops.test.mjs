@@ -101,9 +101,9 @@ function stubTailscale(dir, json) {
 
 // The listener lives in its own process: netstat does not list it reliably when the listening process is the one that
 // spawned netstat.
-function listen(host) {
+function listen(host, status = 200) {
   return new Promise((resolve) => {
-    const code = `const s=require('http').createServer((q,r)=>r.end('ok')).listen(0,${JSON.stringify(host)},()=>console.log(s.address().port));setInterval(()=>{},1000)`
+    const code = `const s=require('http').createServer((q,r)=>{r.statusCode=${status};r.end('ok')}).listen(0,${JSON.stringify(host)},()=>console.log(s.address().port));setInterval(()=>{},1000)`
     const child = cp.spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'pipe', 'inherit'] })
     child.stdout.once('data', (d) => resolve({ address: () => ({ port: Number(String(d).trim()) }), close: () => child.kill() }))
   })
@@ -171,12 +171,17 @@ test('canary: a missing folder is SKIP, not PASS', async () => {
   assert.match(r.out, /SKIP {2}admin socket not found/)
 })
 
-test('canary: an API that answers 200 without a session fails; a refusal passes', async () => {
-  const srv = await listen('127.0.0.1')
-  const open = await runCanary(['--service-user', 'pblsvc', '--dir', '/nonexistent-pbl-dir', '--port', String(srv.address().port)], { PBL_CANARY_TAILSCALE: '' })
-  srv.close()
-  assert.match(open.out, /FAIL {2}an unauthenticated request to the API got data/)
-  const none = await runCanary(['--service-user', 'pblsvc', '--dir', '/nonexistent-pbl-dir', '--port', '1'], { PBL_CANARY_TAILSCALE: '' })
+test('canary: API without a session passes only on 401; 200 and 500 fail; 403 is SKIP', async () => {
+  const args = (srv) => ['--service-user', 'pblsvc', '--dir', '/nonexistent-pbl-dir', '--port', String(srv.address().port)]
+  const env = { PBL_CANARY_TAILSCALE: '' }
+  const cases = [[200, /FAIL {2}an unauthenticated request to the API got HTTP 200/], [500, /FAIL {2}an unauthenticated request to the API got HTTP 500/], [401, /PASS {2}an unauthenticated request to the API gets 401/], [403, /SKIP {2}the request was stopped by the Host check/]]
+  for (const [status, re] of cases) {
+    const srv = await listen('127.0.0.1', status)
+    const r = await runCanary(args(srv), env)
+    srv.close()
+    assert.match(r.out, re)
+  }
+  const none = await runCanary(['--service-user', 'pblsvc', '--dir', '/nonexistent-pbl-dir', '--port', '1'], env)
   assert.match(none.out, /SKIP {2}no HTTP answer/)
 })
 

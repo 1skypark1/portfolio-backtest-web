@@ -71,15 +71,17 @@ own() { # chown to the service user unless testing
 if [ -z "$test_root" ]; then
   git -C "$REPO_DIR" describe --exact-match --tags HEAD >/dev/null 2>&1 || die "HEAD is not an exact release tag; check out the tag first (runbook step 3)"
   [ -z "$(git -C "$REPO_DIR" status --porcelain)" ] || die "the working tree is not clean; check out the tag in a clean copy"
-  commit_ts="$(git -C "$REPO_DIR" log -1 --format=%ct HEAD)"
+  # the checkout time (HEAD file), not the commit time: a rollback to an older tag must be rebuilt too
+  commit_ts="$(stat -f %m "$(git -C "$REPO_DIR" rev-parse --absolute-git-dir)/HEAD")"
   for f in "$bin_dir/pbl-gateway" "$bin_dir/pbl" "$dist_dir/index.html"; do
     [ -f "$f" ] || continue
-    [ "$(stat -f %m "$f")" -ge "$commit_ts" ] || die "$f is older than the tagged commit; rebuild"
+    [ "$(stat -f %m "$f")" -ge "$commit_ts" ] || die "$f is older than this checkout; rebuild"
   done
-  lib_parent="$(dirname "$LIB")"
-  if [ -d "$lib_parent" ] && [ "$(stat -f %Su "$lib_parent")" != "root" ]; then
-    die "$lib_parent is not root-owned; the install path must not be writable by a normal account"
-  fi
+  for lib_parent in /usr/local "$(dirname "$LIB")"; do
+    if [ -d "$lib_parent" ] && { [ "$(stat -f %Su "$lib_parent")" != "root" ] || [ -n "$(find "$lib_parent" -maxdepth 0 -perm -020 -o -maxdepth 0 -perm -002)" ]; }; then
+      die "$lib_parent is not root-owned or is group/other-writable; the install path must not be writable by a normal account"
+    fi
+  done
 fi
 for f in pbl-gateway pbl; do
   [ -f "$bin_dir/$f" ] && [ -x "$bin_dir/$f" ] || die "$bin_dir/$f not built (cargo build --release --locked -p pbl-gateway -p pbl)"
@@ -126,7 +128,7 @@ run chmod 0755 "$lib"
 if [ -z "$test_root" ]; then
   # root-owned, not writable by the development account (section 8.2 "deployment")
   sudo chown -R root:wheel "$lib"
-  sudo chmod -R go-w "$lib"
+  sudo chmod -R go-w,a+rX "$lib"
 fi
 
 run mkdir -p "$store"
@@ -146,6 +148,6 @@ own "$svc_user" "$plist"
 cat <<EOF
 
 Done. If the service was already running, restart it to use the new files (runbook, upgrade).
-Next (runbook steps 6 onward): write settings.json in the storage folder, create the ledger with the
-gateway stopped, start the service, import keys, enroll the passkey. Nothing has been started.
+Next (runbook section 3 "settings.json", then section 4): write settings.json, create the ledger with the gateway
+stopped, start the service, set up Tailscale Serve, import keys, enroll the passkey. Nothing has been started.
 EOF

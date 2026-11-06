@@ -127,6 +127,7 @@ else
   if [ -z "$serve_json" ]; then
     skip "tailscale serve status gave no output; Funnel not checked"
   else
+    serve_host="$(printf '%s\n' "$serve_json" | grep -o '"[A-Za-z0-9.-]*:443"' | head -1 | tr -d '":' | sed 's/443$//')"
     if printf '%s\n' "$serve_json" | tr -d '\n ' | grep -q '"AllowFunnel":{[^}]*true'; then
       fail "Funnel is on for this node"
     else
@@ -145,11 +146,15 @@ else
 fi
 
 # ---- 4. an unauthenticated local request gets no data ---------------------
-code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://127.0.0.1:$port/api/v1/status" 2>/dev/null)"
+# The gateway checks Host before the session, so send the Serve host (never printed) to reach the session check.
+host_args=()
+[ -n "${serve_host:-}" ] && host_args=(-H "Host: $serve_host")
+code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 ${host_args[@]+"${host_args[@]}"} "http://127.0.0.1:$port/api/v1/status" 2>/dev/null)"
 case "$code" in
   000|"") skip "no HTTP answer on the loopback port; start the service first" ;;
-  2*) fail "an unauthenticated request to the API got data (HTTP $code)" ;;
-  *) pass "an unauthenticated request to the API is refused (HTTP $code)" ;;
+  401) pass "an unauthenticated request to the API gets 401 (session required)" ;;
+  403) skip "the request was stopped by the Host check; the session check was not reached (Serve host unknown)" ;;
+  *) fail "an unauthenticated request to the API got HTTP $code instead of 401" ;;
 esac
 echo "NOTE  not covered here: tailnet-outside refusal (check on the phone with Tailscale off, runbook 4.7) and Keychain access from this account"
 

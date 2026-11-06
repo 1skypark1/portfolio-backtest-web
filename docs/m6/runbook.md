@@ -98,7 +98,7 @@ alias pblx='sudo -u <SVC> -H /usr/local/lib/pbl/pbl'
    ```bash
    ops/canary.sh --service-user <SVC>
    ```
-   `FAIL`이 하나라도 있으면 거기서 멈추고 고친다. `SKIP`은 통과가 아니다. 서비스가 떠 있어야 의미가 있다. 이 점검이 다루지 않는 것은 tailnet 밖 거부(7번)와 개발 계정의 Keychain 접근(소유자가 `<SVC>` Keychain 항목을 개발 계정에서 열 수 없는지 직접 확인)이다.
+   `FAIL`이 하나라도 있으면 거기서 멈추고 고친다. `SKIP`은 통과가 아니다. 폴더·소켓 항목의 PASS는 "접근 거부"일 뿐 서비스가 떠 있다는 뜻이 아니다(포트 항목이 증명한다). 서비스가 떠 있어야 의미가 있다. 이 점검이 다루지 않는 것은 tailnet 밖 거부(7번)와 개발 계정의 Keychain 접근(소유자가 `<SVC>` Keychain 항목을 개발 계정에서 열 수 없는지 직접 확인)이다.
 7. **폰 확인.** 홈 화면 앱에서 패스키로 로그인해 네 탭을 본다. tailnet 밖(폰의 Tailscale 끔, 데이터 회선)에서는 열리지 않아야 한다. 이것이 tailnet 밖 거부의 근거다.
 
 ### 설치한 날의 첫 대사 (L8, D5 보충)
@@ -177,7 +177,7 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 | `LEDGER_MISSING` | 장부 없음(L8) | 4단계 1. 옛 장부를 잃었다면 새로 만들고 섀도 기간을 다시 센다 |
 | `TOKEN_LOCK_HELD` | 같은 기기에 게이트웨이가 하나 더 있음 | 다른 쪽을 끈다 |
 | `LEDGER_CHAIN_BROKEN`, `LEDGER_ANCHOR_MISMATCH` | 장부 손상 | 조사 뒤 `pblx ledger init --recover`(옛 장부는 이름만 바뀌어 보관됨). 코드 제약은 "막힌 곳"과 같다 |
-| 로그 `START NO_KEYS` | 키 미등록 | 4단계 3 |
+| 로그 `START NO_KEYS` | 키 미등록 | 4절 4단계 |
 | 로그 `START KEYCHAIN_UNAVAILABLE` | `<SVC>` 세션이 없거나 Keychain이 잠김 | `<SVC>`로 로그인 상태를 확인하고 서비스 재개 |
 | 정전·재부팅 뒤 안 뜸 | FileVault 잠금 해제 전(D4) | 2절 3 |
 | 프로세스가 없음, 로그 없이 비정상 종료(패닉 등) | `Crashed` 재시작 대상이 아니다 | 로그를 보고 서비스 재개. 원인을 모르면 지휘 세션에 알린다 |
