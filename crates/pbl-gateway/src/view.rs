@@ -492,6 +492,8 @@ impl LedgerView {
                 // O10: the owner accepted what the broker shows for this order, so the next reconcile counts its fills from the
                 // rebased quantity. The baseline's holdings already are the broker's (they were read with the mismatch); keeping the
                 // old fill quantity would make the same change reappear as an unexplained position.
+                // (Assumption: the order's fills between the baseline and the ack are the broker's, and no other change of the same symbol
+                // cancels them exactly.)
                 if let Some(b) = self.baseline.as_mut() {
                     match self.order_fills.get(&a.order_id) {
                         Some(q) => {

@@ -139,7 +139,7 @@ pub fn f11_scenario(delay_ms: i64) -> Scenario {
 }
 
 /// F11 stage: `n` manual one-share orders (alternating BUY and SELL of SPY, already filled) placed in the past ending now, 1 s apart in
-/// order time. With `n` even the position nets to zero. More than 20 CLOSED rows force paging. During the delay window
+/// order time. With `n` even the position nets to zero. The gateway reads 100 CLOSED rows a page, so paging needs more than 100. During the delay window
 /// they are invisible, so the gateway must raise no mismatch. Returns the ids.
 pub fn f11_stage(ctl: &Control, n: usize) -> Vec<String> {
     let base = ctl.now_ms();

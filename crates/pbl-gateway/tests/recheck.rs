@@ -48,7 +48,7 @@ fn last_check_codes(h: &Harness) -> Vec<Code> {
 /// M6 block): it waits, and when the order shows up it explains the change.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_fill_that_the_list_shows_later_is_waited_for_and_explained() {
-    let mut s = sc::f11_scenario(10 * 60_000);
+    let mut s = sc::f11_scenario(90_000);
     s.clock = Clock::Fixed(T0);
     let h = reconciled(s).await;
     let before = reconciles(&h);
@@ -69,8 +69,8 @@ async fn a_fill_that_the_list_shows_later_is_waited_for_and_explained() {
     assert!(!h.gw.core.lock().unwrap().view.halt.position_unexplained);
     assert!(h.halt_codes().is_empty());
 
-    // after the delay the order is listed: it explains the change, nothing was ever wrong
-    h.advance(11 * 60_000);
+    // after the delay (shorter than the grace) the order is listed: it explains the change, nothing was ever wrong
+    h.advance(40_000);
     let r = h.check(CheckKind::Regular).await;
     assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
     assert!(
@@ -120,7 +120,7 @@ async fn a_change_the_list_never_explains_is_unexplained_after_the_grace_and_the
 /// The clock of the wait is per symbol and is dropped when the change is explained: a second, later change gets its own grace.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_second_change_gets_its_own_grace() {
-    let mut s = sc::f11_scenario(5 * 60_000);
+    let mut s = sc::f11_scenario(90_000);
     s.clock = Clock::Fixed(T0);
     let h = reconciled(s).await;
     h.advance(1_000);
@@ -130,7 +130,7 @@ async fn a_second_change_gets_its_own_grace() {
     h.advance(60_000);
     assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, None);
     // the first order is listed, the change is explained
-    h.advance(5 * 60_000);
+    h.advance(40_000);
     assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(true));
     // a new change: it waits again, though much more than a grace has passed since the first wait began
     let b = h.ctl.inject_manual_order("SPY", "SELL", 1, "500.00");
@@ -308,4 +308,26 @@ async fn after_an_ip_block_a_restart_lets_the_resume_through() {
     h.advance(60_000);
     let r = h.check(CheckKind::Probe).await;
     assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+}
+
+/// B1: a mismatch halt in force does not let the wait swallow a position change. The check writes its `RECONCILE` (its baseline
+/// is the next one) only when the position verdict is part of it; otherwise the unexplained change would be absorbed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mismatch_in_force_does_not_hide_an_unexplained_position_change() {
+    let h = reconciled(fixed()).await;
+    h.advance(1_000);
+    // an open manual order the ledger will know, then it vanishes from the broker, and SPY splits in the same period
+    let id = h.ctl.inject_manual_order("TLT", "BUY", 1, "90.00");
+    h.advance(60_000);
+    assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(true));
+    h.advance(200_000);
+    assert!(h.ctl.remove_order(&id));
+    h.ctl.apply_split("SPY", 2);
+    let r = h.check(CheckKind::Probe).await;
+    assert_eq!(r.reconcile_ok, Some(false), "{:?}", r);
+    assert!(h.halt_codes().contains(&Code::ReconcileMismatch));
+    assert!(
+        h.gw.core.lock().unwrap().view.halt.position_unexplained,
+        "the split is recorded as unexplained in the same reconcile, not waited out"
+    );
 }

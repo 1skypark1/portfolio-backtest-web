@@ -657,22 +657,25 @@ async fn f11_paging_and_the_listing_delay_together() {
     h.past_first_reconcile_grace();
     let r = h.check(CheckKind::Probe).await;
     assert_eq!(r.reconcile_ok, Some(true));
-    let ids = sc::f11_stage(&h.ctl, 24);
+    let ids = sc::f11_stage(&h.ctl, 130);
     h.advance(60_000);
     let r = h.check(CheckKind::Probe).await;
     assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
     assert_eq!(h.count("EXTERNAL_ORDER"), 0);
     assert!(h.halt_codes().is_empty());
     h.advance(11 * 60_000);
+    let closed_reads = |h: &Harness| {
+        h.ctl
+            .requests_to("/api/v1/orders")
+            .iter()
+            .filter(|q| q.query.contains("status=CLOSED"))
+            .count()
+    };
+    let before = closed_reads(&h);
     let r = h.check(CheckKind::Probe).await;
     assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
     assert_eq!(h.count("EXTERNAL_ORDER"), ids.len());
     assert!(h.halt_codes().is_empty());
-    let pages = h
-        .ctl
-        .requests_to("/api/v1/orders")
-        .iter()
-        .filter(|q| q.query.contains("status=CLOSED"))
-        .count();
-    assert!(pages >= 2, "24 closed rows need more than one page of 20");
+    let pages = closed_reads(&h) - before;
+    assert!(pages >= 2, "130 closed rows need more than one page of 100");
 }

@@ -614,7 +614,8 @@ impl Gateway {
         if kind.plans() {
             self.plan_phase(core, cfg, &snap, &obs, &mut report, now, notify);
         } else if core.is_halted() {
-            report.codes = core.all_halt_codes();
+            // the halts are added to what the check already found (a wait for the lists stays on record)
+            report.codes.extend(core.all_halt_codes());
         }
         self.finish_check(core, now, report)
     }
@@ -796,10 +797,8 @@ impl Gateway {
         if self.defer_unexplained(&mut out.event, cfg, now) {
             report.reconcile_deferred = true;
             report.codes.push(Code::ReconcileStale);
-            if out.event.codes.is_empty() {
-                self.commit_close_updates(core, &lists.closes, now);
-                return None;
-            }
+            self.commit_close_updates(core, &lists.closes, now);
+            return None;
         }
         let ok = out.event.ok;
         if core.commit(now, &Event::Reconcile(out.event)).is_err() {
@@ -809,8 +808,8 @@ impl Gateway {
         Some(ok)
     }
 
-    /// Starts, keeps or ends the wait of each unexplained symbol, and when every unexplained symbol is still inside its wait takes
-    /// `POSITION_UNEXPLAINED` out of the event (and `ok` with it when nothing else is wrong). Returns whether it did.
+    /// Starts, keeps or ends the wait of each unexplained symbol. When the position change is the only thing wrong and every
+    /// unexplained symbol is still inside its wait, the event is emptied (it is not written) and `true` is returned.
     fn defer_unexplained(&self, ev: &mut ReconcileEvent, cfg: &Config, now: Millis) -> bool {
         let grace_ms = i64::from(cfg.list_grace_sec) * 1000;
         let unexplained: BTreeSet<&String> = ev
@@ -825,10 +824,14 @@ impl Gateway {
         for s in &unexplained {
             since.entry((*s).clone()).or_insert(now);
         }
-        let waiting = !unexplained.is_empty() && since.values().all(|t| now.0 - t.0 < grace_ms);
+        // Only when the position change is all that is wrong. With another code in the same reconcile (a mismatch) that reconcile
+        // is written, it becomes the next baseline, and a change left out of its codes would be absorbed without a verdict.
+        let alone = ev.codes == [Code::PositionUnexplained];
+        let waiting =
+            alone && !unexplained.is_empty() && since.values().all(|t| now.0 - t.0 < grace_ms);
         if waiting {
-            ev.codes.retain(|c| *c != Code::PositionUnexplained);
-            ev.ok = ev.codes.is_empty();
+            ev.codes.clear();
+            ev.ok = true;
         }
         waiting
     }

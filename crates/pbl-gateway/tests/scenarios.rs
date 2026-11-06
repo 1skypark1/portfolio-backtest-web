@@ -259,7 +259,18 @@ async fn f9_an_order_that_matches_no_leg_is_external_and_blocks_the_next_plan() 
         "{:?} {id}",
         r.codes
     );
-    let _ = old;
+    assert_eq!(
+        h.gw.core
+            .lock()
+            .unwrap()
+            .view
+            .plans
+            .get(&old)
+            .unwrap()
+            .state,
+        pbl_account::plan_state::PlanState::Proposed,
+        "the old plan is not replaced"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -306,7 +317,7 @@ async fn f10_an_unexplained_position_change_blocks_plans_until_the_owner_acks() 
 #[tokio::test(flavor = "multi_thread")]
 async fn f11_many_closed_orders_are_read_across_pages_without_a_mismatch() {
     let h = reconciled(fixed()).await;
-    let ids = sc::f11_stage(&h.ctl, 24);
+    let ids = sc::f11_stage(&h.ctl, 130);
     h.advance(60_000);
     let r = h.check(CheckKind::Probe).await;
     assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
@@ -318,7 +329,10 @@ async fn f11_many_closed_orders_are_read_across_pages_without_a_mismatch() {
         .iter()
         .filter(|q| q.query.contains("status=CLOSED"))
         .count();
-    assert!(pages >= 2, "24 closed rows need more than one page of 20");
+    assert!(
+        pages >= 2,
+        "130 closed rows need more than one page of 100 (the gateway asks for 100 a page)"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
