@@ -32,6 +32,8 @@ pub struct WebPush {
     path: PathBuf,
     subs: Mutex<Vec<String>>,
     sender: Mutex<Option<Sender>>,
+    /// The VAPID public key (uncompressed P-256 point, base64url, no padding): what the app passes as `applicationServerKey`.
+    public_key: Mutex<Option<String>>,
 }
 
 impl WebPush {
@@ -45,11 +47,21 @@ impl WebPush {
             path,
             subs: Mutex::new(subs),
             sender: Mutex::new(None),
+            public_key: Mutex::new(None),
         }
     }
 
     pub fn set_sender(&self, sender: Sender) {
         *self.sender.lock().unwrap() = Some(sender);
+    }
+
+    /// Publishes the public half of the VAPID key for `GET /push/key`. The private half never leaves the Keychain and the sender.
+    pub fn set_public_key(&self, b64: String) {
+        *self.public_key.lock().unwrap() = Some(b64);
+    }
+
+    pub fn public_key(&self) -> Option<String> {
+        self.public_key.lock().unwrap().clone()
     }
 
     /// Stores one subscription (the JSON the browser's `PushSubscription.toJSON()` gives). A malformed one is refused.

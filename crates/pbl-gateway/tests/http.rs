@@ -438,6 +438,17 @@ async fn responses_have_the_contract_keys() {
         &example("fills-summary.json"),
         &[],
     );
+    let key = pbl_notify::VapidKey::from_private_bytes(
+        &pbl_notify::VapidKey::generate_private_bytes().unwrap(),
+        "mailto:o@example.invalid",
+    )
+    .unwrap();
+    w.app.webpush.set_public_key(key.public_key_b64());
+    same_shape(
+        &get("/api/v1/push/key").await,
+        &example("push-key.json"),
+        &[],
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -654,6 +665,53 @@ async fn a_target_change_needs_a_fresh_signature_each_time() {
             .await
             .status,
         404
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_push_key_is_the_public_vapid_key_and_nothing_else() {
+    use base64::Engine;
+    let w = start_web(fixed()).await;
+    // a session is needed
+    let r = w.req("GET", "/api/v1/push/key", None, None).await;
+    assert_eq!(r.status, 401);
+    assert_eq!(r.json()["error"], "SESSION_REQUIRED");
+    let cookie = w.login().await;
+    // no key installed (the Keychain was unavailable): a plain 404, never a made-up key
+    let r = w.req("GET", "/api/v1/push/key", Some(&cookie), None).await;
+    assert_eq!(r.status, 404);
+    assert_eq!(r.json()["error"], "no-push-key");
+
+    let private = pbl_notify::VapidKey::generate_private_bytes().unwrap();
+    let key =
+        pbl_notify::VapidKey::from_private_bytes(&private, "mailto:owner@example.invalid").unwrap();
+    w.app.webpush.set_public_key(key.public_key_b64());
+    let r = w.req("GET", "/api/v1/push/key", Some(&cookie), None).await;
+    assert_eq!(r.status, 200);
+    let body = r.json();
+    // exactly one key, and it is the contract's
+    assert_eq!(body.as_object().unwrap().len(), 1);
+    let k = body["publicKey"].as_str().unwrap();
+    assert!(
+        !k.contains('=') && !k.contains('+') && !k.contains('/'),
+        "base64url without padding"
+    );
+    let point = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(k)
+        .unwrap();
+    assert_eq!(point.len(), 65, "an uncompressed P-256 point");
+    assert_eq!(point[0], 0x04);
+    // the private key is in no form in the answer, headers included (W2)
+    let all = format!("{}{:?}", r.text(), r.headers);
+    let hex: String = private.iter().map(|b| format!("{b:02x}")).collect();
+    let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(private);
+    assert!(!all.contains(&hex) && !all.contains(&b64));
+    // read only
+    assert_eq!(
+        w.req("POST", "/api/v1/push/key", Some(&cookie), Some("{}"))
+            .await
+            .status,
+        405
     );
 }
 

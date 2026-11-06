@@ -282,6 +282,16 @@ async fn delete_pending(State(app): State<Arc<App>>, h: HeaderMap) -> Result<Res
     }
 }
 
+/// `GET /push/key`: the public VAPID key the app subscribes with. Without a key (the Keychain was unavailable at start) there is
+/// nothing to subscribe to, so the answer is 404 and the app shows that notifications are off; it never gets a made-up key.
+async fn get_push_key(State(app): State<Arc<App>>, h: HeaderMap) -> Result<Response, ApiErr> {
+    require_session(&app, &h)?;
+    match app.webpush.public_key() {
+        Some(k) => Ok(json_ok(json!({"publicKey": k}))),
+        None => Err(ApiErr(StatusCode::NOT_FOUND, "no-push-key")),
+    }
+}
+
 async fn post_subscribe(
     State(app): State<Arc<App>>,
     h: HeaderMap,
@@ -540,6 +550,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/auth/logout", post(post_logout))
         .route("/api/v1/enroll/options", post(post_enroll_options))
         .route("/api/v1/enroll/verify", post(post_enroll_verify))
+        .route("/api/v1/push/key", get(get_push_key))
         .route("/api/v1/push/subscribe", post(post_subscribe))
         .fallback(static_files)
         .layer(DefaultBodyLimit::max(64 * 1024))

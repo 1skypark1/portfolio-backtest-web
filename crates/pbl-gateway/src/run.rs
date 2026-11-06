@@ -94,7 +94,8 @@ impl Running {
     }
 }
 
-fn vapid(opts: &Options, subject: &str) -> Option<pbl_notify::Sender> {
+/// The push sender and the public key the app subscribes with.
+fn vapid(opts: &Options, subject: &str) -> Option<(pbl_notify::Sender, String)> {
     let raw = match opts.keys.load_vapid() {
         Ok(Some(k)) => k,
         Ok(None) => {
@@ -104,9 +105,9 @@ fn vapid(opts: &Options, subject: &str) -> Option<pbl_notify::Sender> {
         }
         Err(_) => return None,
     };
-    pbl_notify::VapidKey::from_private_bytes(&raw, subject)
-        .ok()
-        .map(pbl_notify::Sender::new)
+    let key = pbl_notify::VapidKey::from_private_bytes(&raw, subject).ok()?;
+    let public = key.public_key_b64();
+    Some((pbl_notify::Sender::new(key), public))
 }
 
 /// Starts everything. `Err(code)` is a section 8.14 start refusal; nothing is left running.
@@ -136,7 +137,8 @@ pub async fn start(opts: Options) -> Result<Running, Code> {
             .as_deref()
             .unwrap_or("mailto:owner@example.invalid"),
     ) {
-        push.set_sender(sender);
+        push.set_sender(sender.0);
+        push.set_public_key(sender.1);
     }
     let push_out: Arc<dyn PushOut> = push.clone();
     let gw = Arc::new(Gateway::new(
