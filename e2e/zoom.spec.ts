@@ -28,7 +28,7 @@ for (const id of CHARTS) {
     const chart = page.getByTestId(id)
     await expect(chart.getByTestId('zoom-reset')).toHaveCount(0)
     await zoomIn(chart)
-    await chart.getByTestId('zoom-reset').click()
+    await chart.getByRole('button', { name: /확대 원래대로/ }).click()
     await expect(chart.getByTestId('zoom-reset')).toHaveCount(0)
     await expect(chart.getByRole('radio', { name: '전체' })).toBeChecked()
   })

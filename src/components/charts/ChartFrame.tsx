@@ -43,6 +43,7 @@ export interface ChartFrameProps {
 export function ChartFrame({ title, explanation, option, emptyMessage, height = 320, controls, footer, table, onEvents, zoomReset, wide, compact, exportName, testId }: ChartFrameProps) {
   const instance = useRef<EChartInstance | null>(null)
   const [showTable, setShowTable] = useState(false)
+  const canvas = useRef<HTMLDivElement>(null)
   const onReady = useCallback((next: EChartInstance | null) => {
     instance.current = next
   }, [])
@@ -101,9 +102,25 @@ export function ChartFrame({ title, explanation, option, emptyMessage, height = 
           </table>
         </div>
       ) : option ? (
-        <div className="chart-frame__canvas" style={compact ? undefined : { height }} onDoubleClick={zoomReset?.reset}>
+        <div
+          ref={canvas}
+          tabIndex={zoomReset ? -1 : undefined}
+          className="chart-frame__canvas"
+          style={compact ? undefined : { height }}
+          onDoubleClick={zoomReset?.zoomed ? zoomReset.reset : undefined}
+        >
           {zoomReset?.zoomed ? (
-            <button type="button" className="btn btn--quiet chart-frame__reset" data-testid="zoom-reset" onClick={zoomReset.reset}>
+            <button
+              type="button"
+              className="btn btn--quiet chart-frame__reset"
+              data-testid="zoom-reset"
+              aria-label={`${title} 확대 원래대로`}
+              onClick={() => {
+                zoomReset.reset()
+                // The button leaves with the zoom; keep keyboard focus on the chart instead of dropping it to the page.
+                canvas.current?.focus()
+              }}
+            >
               원래대로
             </button>
           ) : null}

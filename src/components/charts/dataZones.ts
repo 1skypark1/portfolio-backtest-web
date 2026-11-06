@@ -462,6 +462,7 @@ export function parseZoomEvent(params: unknown): ZoomRange | null {
 /** Whether a zoom shows less than the whole date extent, which is when a way back to the full range is worth offering. */
 export function isZoomed(dates: readonly string[], range: ZoomRange | null): boolean {
   if (!range || dates.length === 0) return false
+  // Percentages come from the slider as floats, so an edge within rounding of 0 / 100 still counts as the full range.
   if ('start' in range) return range.start > 0.01 || range.end < 99.99
   const t0 = dateToUtc(dates[0]!)
   const t1 = dateToUtc(dates[dates.length - 1]!)
