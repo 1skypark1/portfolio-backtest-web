@@ -1,10 +1,11 @@
-// The four tabs of docs/design/screen-structure.md. Since M6b all four are open: the lab needs no login, the other three
-// show the account (src/features/account) after a passkey login. `locked` stays for a tab that has nothing to show.
+// The tabs of docs/design/screen-structure.md, with 시장 between home and rebalance. All are open: the lab and the market
+// need no login, home, rebalance and log show the account (src/features/account) after a passkey login. `locked` stays
+// for a tab that has nothing to show.
 
 import type { ReactNode } from 'react'
-import { GearIcon, HomeIcon, LabIcon, LogIcon, RebalanceIcon } from './icons'
+import { GearIcon, HomeIcon, LabIcon, LogIcon, MarketIcon, RebalanceIcon } from './icons'
 
-export type TabId = 'home' | 'rebalance' | 'lab' | 'log'
+export type TabId = 'home' | 'market' | 'rebalance' | 'lab' | 'log'
 
 export interface TabInfo {
   id: TabId
@@ -16,6 +17,7 @@ export interface TabInfo {
 
 export const TABS: readonly TabInfo[] = [
   { id: 'home', label: '홈', icon: <HomeIcon />, locked: false },
+  { id: 'market', label: '시장', icon: <MarketIcon />, locked: false },
   { id: 'rebalance', label: '리밸런스', icon: <RebalanceIcon />, locked: false },
   { id: 'lab', label: '실험실', icon: <LabIcon />, locked: false },
   { id: 'log', label: '기록', icon: <LogIcon />, locked: false },

@@ -31,6 +31,18 @@ class Layout:
         return self.root / "data" / "registry" / "assets.json"
 
     @property
+    def market_config_path(self) -> Path:
+        return self.root / "data" / "registry" / "market.json"
+
+    @property
+    def market_path(self) -> Path:
+        return self.public_data_dir / "market.json"
+
+    @property
+    def market_run_path(self) -> Path:
+        return self.reports_dir / "market_run.json"
+
+    @property
     def raw_dir(self) -> Path:
         return self.root / "data" / "raw"
 

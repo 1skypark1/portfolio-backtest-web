@@ -20,6 +20,16 @@ export function HomeIcon() {
   )
 }
 
+export function MarketIcon() {
+  return (
+    <Glyph>
+      <path d="M4 19V5" />
+      <path d="M4 19h16" />
+      <path d="m7.5 14.5 3.5-4 3 2.5 5-6" />
+    </Glyph>
+  )
+}
+
 export function RebalanceIcon() {
   return (
     <Glyph>

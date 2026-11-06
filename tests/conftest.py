@@ -179,6 +179,8 @@ def new_project(path: Path, registry: dict | None = None) -> Layout:
     layout = Layout(path)
     layout.registry_path.parent.mkdir(parents=True, exist_ok=True)
     layout.registry_path.write_text(json.dumps(registry or fake_market_registry(), ensure_ascii=False), encoding="utf-8")
+    # The market list is part of the project, not of the fake market: the real one is what the update reads.
+    layout.market_config_path.write_text((PROJECT_ROOT / "data" / "registry" / "market.json").read_text(encoding="utf-8"), encoding="utf-8")
     # Issuer figures are about real prices, so the fake market has none to be compared with.
     layout.verification_dir.mkdir(parents=True, exist_ok=True)
     for name in ("published_returns.json", "filed_distributions.json"):

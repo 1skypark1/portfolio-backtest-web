@@ -11,6 +11,7 @@ import { LockedScreen, Nav, TABS, type TabId } from './shell/Nav'
 import { SettingsDialog } from './shell/SettingsDialog'
 import { useAppWidth } from './shell/useAppWidth'
 import { AccountScreen } from '../features/account/AccountScreen'
+import { MarketScreen } from '../features/market/MarketScreen'
 import { hashForTab, tabFromHash } from '../features/account/route'
 import { RunContext } from './RunContext'
 
@@ -69,7 +70,8 @@ export function AppShell({ data }: { data: LoadedData }) {
                 <div className="view__pane" hidden={tab !== 'lab'}>
                   <LabScreen data={data} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />
                 </div>
-                {tab !== 'lab' && !current.locked ? <AccountScreen tab={tab} onOpenTab={select} /> : null}
+                {tab === 'market' && !current.locked ? <MarketScreen /> : null}
+                {tab !== 'lab' && tab !== 'market' && !current.locked ? <AccountScreen tab={tab} onOpenTab={select} /> : null}
                 {current.locked ? <LockedScreen tab={current} /> : null}
               </main>
               <p className="visually-hidden" role="status">

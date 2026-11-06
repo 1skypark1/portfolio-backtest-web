@@ -17,6 +17,7 @@ from .build_frontend import finalize_manifest, write_frontend
 from .config import Layout, load_registry
 from .fetch import FetchContext, fetch_etf, fetch_optional, fetch_scalar
 from .io_utils import atomic_write_json, atomic_write_parquet, raw_paths
+from .market import run_market_stage
 from .normalize import build_bundle
 from .nyse_calendar import last_complete_session, sessions
 from .overlap import build_overlap_reports
@@ -342,7 +343,12 @@ def run_update(mode: str = "incremental", root: Path | str | None = None, adapte
     layout = Layout(Path(root) if root else PROJECT_ROOT)
     try:
         with _sigterm_as_exit(), update_lock(layout):
-            return _run_locked(mode, layout, adapters, now, log, accept_restatement, init_baseline)
+            code = _run_locked(mode, layout, adapters, now, log, accept_restatement, init_baseline)
+            # The market stage (CONTRACT 9.5) follows a backtest stage that promoted. Whatever happens in it, the exit
+            # code stays the backtest stage's: run_market_stage reports its own failures and does not raise for them.
+            if code == 0:
+                run_market_stage(layout, now, log)
+            return code
     except UpdateLocked as exc:
         log(f"업데이트 시작하지 않음, 기존 데이터 그대로 둠. 원인: {exc}")
         return 1

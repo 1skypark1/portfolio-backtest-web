@@ -1,4 +1,4 @@
-// Writes the synthetic dataset.json and manifest.json (see make-fixture.ts). Plain JS so it needs no Node typings.
+// Writes the synthetic dataset.json and manifest.json (see make-fixture.ts) and a small market.json (CONTRACT §9). Plain JS so it needs no Node typings.
 //   node e2e/fixtures/write-fixture.mjs [outDir]
 
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -8,11 +8,27 @@ import { buildFixture } from './make-fixture.ts'
 
 export const DEFAULT_FIXTURE_DIR = resolve(fileURLToPath(new URL('../../node_modules/.cache/pbl-e2e-fixture', import.meta.url)))
 
+/** Three market assets with their own dates and currencies, and one whose source could not be used. */
+export function buildMarketFixture() {
+  const check = { state: 'ok', reasons: [], ran: ['source'] }
+  const source = (id) => ({ id: `fixture:${id}`, label: `Fixture ${id}` })
+  return {
+    schemaVersion: 1,
+    generatedAt: '2025-03-04T22:00:00+00:00',
+    assets: [
+      { id: 'SP500', name: 'S&P500', group: '지수', currency: 'USD', kind: 'price', source: source('SP500'), dates: ['2024-12-31', '2025-03-03', '2025-03-04'], levels: [5881.63, 5849.72, 5778.15], check },
+      { id: 'NDX', name: '나스닥100', group: '지수', currency: 'USD', kind: 'price', source: source('NDX'), dates: [], levels: [], check: { state: 'needsReview', reasons: ['원천 파일이 없음: yahoo/NDX.parquet'], ran: ['source'] } },
+      { id: 'USDKRW', name: '원/달러', group: '환율', currency: 'KRW', kind: 'price', source: source('USDKRW'), dates: ['2024-12-31', '2025-02-28'], levels: [1472.5, 1456.03], check },
+    ],
+  }
+}
+
 export function writeFixture(dir = DEFAULT_FIXTURE_DIR) {
   mkdirSync(dir, { recursive: true })
   const { dataset, manifest } = buildFixture()
   writeFileSync(join(dir, 'dataset.json'), JSON.stringify(dataset))
   writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest))
+  writeFileSync(join(dir, 'market.json'), JSON.stringify(buildMarketFixture()))
   return dir
 }
 

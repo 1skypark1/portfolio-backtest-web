@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "assets": [
+    {"id": "SP500", "name": "S&P500", "group": "지수", "currency": "USD", "kind": "price", "source": {"raw": "yahoo", "symbol": "^GSPC", "column": "value"}},
+    {"id": "NDX", "name": "나스닥100", "group": "지수", "currency": "USD", "kind": "price", "source": {"raw": "yahoo", "symbol": "^NDX", "column": "value"}},
+    {"id": "GOLD", "name": "금", "group": "원자재", "currency": "USD", "kind": "price", "source": {"raw": "yahoo", "symbol": "GC=F", "column": "value", "note": "선물 근월물. 백테스트의 GOLD 시계열(LBMA 미러)은 2026-02-25에서 끝나 쓰지 않는다"}},
+    {"id": "USDKRW", "name": "원/달러", "group": "환율", "currency": "KRW", "kind": "price", "source": {"raw": "fred", "symbol": "DEXKOUS", "column": "value", "note": "뉴욕 정오 매입률. FRED는 주 단위로 갱신해 기준일이 며칠 늦다"}},
+    {"id": "SCHD", "name": "SCHD", "group": "ETF", "currency": "USD", "kind": "price", "source": {"raw": "yahoo", "symbol": "SCHD", "column": "close"}}
+  ]
+}

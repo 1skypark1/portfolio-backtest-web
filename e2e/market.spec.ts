@@ -1,0 +1,51 @@
+// The 시장 tab on the synthetic market fixture (e2e/fixtures/write-fixture.mjs): it opens from the address, draws one row
+// per market asset with its own currency and 기준일, explains an absent file, and never scrolls sideways.
+
+import { expect, test } from './fixtures'
+import { overflowOffenders } from './overflow'
+
+test('opens from #/market between 홈 and 리밸런스 and shows each asset on its own 기준일', async ({ page }) => {
+  await page.goto('/#/market')
+  await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByTestId('tab-market')).toHaveAttribute('aria-current', 'page')
+  const labels = await page.getByTestId('nav').locator('.tab__label').allTextContents()
+  expect(labels.slice(0, 3)).toEqual(['홈', '시장', '리밸런스'])
+  const sp = page.getByTestId('market-row-SP500')
+  await expect(sp).toContainText('5,778.15')
+  await expect(sp).toContainText('2025-03-04')
+  await expect(sp).toContainText('−1.22%') // 5778.15 / 5849.72 - 1
+  await expect(sp).toContainText('−1.76%') // 5778.15 / 5881.63 - 1, against the last close of 2024
+  const krw = page.getByTestId('market-row-USDKRW')
+  await expect(krw).toContainText('2025-02-28')
+  await expect(krw).toContainText('KRW')
+  await expect(page.getByTestId('market-flag-NDX')).toContainText('확인 필요')
+})
+
+test('the lab offers only backtest assets: every asset in its search is in manifest.json, none comes from market.json', async ({ page }) => {
+  await page.goto('/')
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
+  const manifestIds = await page.evaluate(async () => Object.keys(((await (await fetch('/data/manifest.json')).json()) as { assets: Record<string, unknown> }).assets))
+  const marketIds = await page.evaluate(async () => ((await (await fetch('/data/market.json')).json()) as { assets: { id: string }[] }).assets.map((a) => a.id))
+  expect(marketIds).toEqual(expect.arrayContaining(['SP500', 'NDX', 'USDKRW']))
+  const search = page.getByRole('combobox', { name: '종목 검색' }).first()
+  await search.click()
+  const tickers = await page.getByRole('listbox', { name: '검색 결과' }).locator('.asset-search__ticker').allTextContents()
+  expect(tickers.length).toBeGreaterThan(0)
+  for (const ticker of tickers) expect(manifestIds).toContain(ticker)
+  for (const id of marketIds) expect(tickers).not.toContain(id)
+})
+
+test('says so when market.json is absent', async ({ page }) => {
+  await page.route('**/data/market.json', (route) => route.fulfill({ status: 404, body: 'not found' }))
+  await page.goto('/#/market')
+  await expect(page.getByTestId('market-empty')).toContainText('시장 시계열 파일이 없습니다', { timeout: 20_000 })
+})
+
+for (const width of [320, 390, 820]) {
+  test(`has no sideways overflow at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/#/market')
+    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    expect(await overflowOffenders(page)).toEqual([])
+  })
+}

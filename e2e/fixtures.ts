@@ -12,7 +12,7 @@ export const test = base.extend({
   page: async ({ page }, use) => {
     const dir = process.env.PBL_E2E_FIXTURE_DIR
     if (!dir) throw new Error('PBL_E2E_FIXTURE_DIR is not set: e2e/global-setup.mjs did not run.')
-    for (const file of ['dataset.json', 'manifest.json']) {
+    for (const file of ['dataset.json', 'manifest.json', 'market.json']) {
       await page.route(`**/data/${file}`, (route) => route.fulfill({ path: `${dir}/${file}`, contentType: 'application/json' }))
     }
     await use(page)
