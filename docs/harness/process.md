@@ -70,7 +70,7 @@
 - 승격: 같은 단위에서 결함이 연속 2회면 다음 작업부터 한 단계 올린다(상한 안에서).
 - B로 effort를 바꾸면 직전 값을 적고 그 단위의 두 연속 횟수를 0으로 한다. history에 한 줄 남긴다.
 - 리셋: 같은 모델 계열의 새 버전이 나오면(예: Sonnet 5.5 → Sonnet 6) 그 단위를 라우팅 표 기본(Sonnet medium)과 연속 0으로 되돌린다. 새 모델은 다시 재야 한다. 사다리에서 Sonnet → Opus로 옮기는 것은 리셋이 아니다.
-- 세지 않는 것: `/code-review` 결과, 자체 검증, 독립 검토가 없는 변경, 한 문장 변경.
+- 세지 않는 것: `/code-review` 결과, 자체 검증, 독립 검토가 없는 변경, 한 문장 변경. 한 커밋만 좁게 본 후속 검토는 강등 계수(무결함)에 넣지 않는다. 결함이면 그대로 센다(2026-11-06 소유자 결정).
 
 참고(2026-11-06 확인): [Effort](https://platform.claude.com/docs/en/build-with-claude/effort), [Choosing a model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model), [Optimizing for cost and intelligence](https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence), [Claude Code의 모델과 effort](https://claude.com/blog/claude-model-and-effort-level-in-claude-code), [Model configuration](https://code.claude.com/docs/en/model-config), [Changelog](https://code.claude.com/docs/en/changelog). 요지: 작업 중 실패에는 컨텍스트 점검 → effort ↑ → 모델 ↑, 작업 유형 단위로는 결과를 보며 시간이 지나며 내린다. 품질이 부족하면 내렸던 effort를 먼저 복원한다.
 

@@ -2,6 +2,11 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-06: S12 뒤 소유자 결정 7개 (지휘 세션, Claude Opus 5.5)
+
+- 소유자가 추천대로 정했다([결정](decisions.md)): launchd 소켓 활성화(SEC1), 등록 뒤 Mac 승인(SEC2), `diffVsCloseBp` M6 구현, 수정 병합 뒤 설치, sudo는 런북과 deny로, 좁은 후속 검토는 강등 계수에서 제외, shellcheck는 CI.
+- 결정 6에 따라 Rust 크레이트를 high로 복원했다. deny에 `pblx`와 터미널 패널 도구를 더했다.
+
 ## 2026-11-06: S12 검토 뒤 정리와 수정 분배 (지휘 세션, Claude Opus 5.5)
 
 - 소유자 결정이 필요 없는 지적을 정했다(b88a473, [결정](decisions.md)): D5 보충 2(섀도 첫날, 브로커 달력, 재현 실패는 오류), 앵커 지연 알림, P13 `DONE`은 전부 `FILLED`, `IP_NOT_ALLOWED` 재시작, `liveOrders` 뜻, μ 한 번 내림, 검증기 경계 셋. CI는 b88a473에서 확인한다.
