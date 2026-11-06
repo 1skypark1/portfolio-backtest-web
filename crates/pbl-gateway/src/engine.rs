@@ -386,6 +386,8 @@ impl Gateway {
         };
         // the order lists were read after the holdings: a fill landing in between would show in the lists and not in the
         // holdings, which R5 would report as an unexplained position. Holdings are read once more, after the lists.
+        let mut lists = lists;
+        lists.closes = self.collect_closes(&broker, &obs, &lists, now);
         match broker.holding_quantities() {
             Ok(after) => {
                 let mut first: Vec<(String, u64)> = obs
@@ -415,6 +417,88 @@ impl Gateway {
         sched_note(day, open, close, true, done);
         self.send_notifications(notify);
         report
+    }
+
+    /// R8: the closes a fill can be compared with. Only days that have closed are asked for: after today's close, or an earlier day.
+    /// A broker that cannot answer leaves the field empty for now; the next check after the close asks again.
+    /// The day a fill that this check records belongs to: the broker's fill time, else the order's day if the fill is seen on it.
+    fn live_fill_day(b: &BrokerOrder, info: &FillInfo, now: Millis) -> Option<TradingDate> {
+        info.filled_day.or_else(|| {
+            let d = nytime::ny_date(b.ordered_at);
+            (d == nytime::ny_date(now)).then_some(d)
+        })
+    }
+
+    fn collect_closes(
+        &self,
+        broker: &Broker,
+        obs: &Observation,
+        lists: &OrderLists,
+        now: Millis,
+    ) -> BTreeMap<(String, TradingDate), Decimal> {
+        let today = obs.snapshot.trading_date;
+        let after_close = obs.snapshot.session.close_at.is_some_and(|c| now >= c);
+        let closed = |day: TradingDate| day < today || (day == today && after_close);
+        let mut symbols: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        {
+            let core = self.core.lock().unwrap();
+            let v = &core.view;
+            for f in v.fills_awaiting_close(now) {
+                if let (Some(o), Some(day)) = (v.orders.get(&f.order_id), v.fill_day(f))
+                    && closed(day)
+                {
+                    symbols.insert(o.symbol.clone());
+                }
+            }
+            // fills that this very check will record
+            for b in &lists.orders {
+                let known = v.order_fills.get(&b.order_id).copied().unwrap_or(0);
+                let day = lists
+                    .fills
+                    .get(&b.order_id)
+                    .and_then(|i| Self::live_fill_day(b, i, now));
+                if b.filled_qty > known && day.is_some_and(closed) {
+                    symbols.insert(b.symbol.clone());
+                }
+            }
+        }
+        if symbols.is_empty() {
+            return BTreeMap::new();
+        }
+        let symbols: Vec<String> = symbols.into_iter().collect();
+        // only days that have closed: the candle of today before the close is not a close
+        let mut closes = broker.closes(&symbols, &*self.clock).unwrap_or_default();
+        closes.retain(|(_, day), _| closed(*day));
+        closes
+    }
+
+    /// Writes the close difference for fills recorded earlier, once their day's close is known. The same fill is written again
+    /// with the field filled in (the view keeps one row per `(orderId, observedAt)`).
+    fn commit_close_updates(
+        &self,
+        core: &mut Core,
+        closes: &BTreeMap<(String, TradingDate), Decimal>,
+        now: Millis,
+    ) {
+        if closes.is_empty() {
+            return;
+        }
+        let todo: Vec<FillObserved> = {
+            let v = &core.view;
+            v.fills_awaiting_close(now)
+                .into_iter()
+                .filter_map(|f| {
+                    let symbol = v.orders.get(&f.order_id)?.symbol.clone();
+                    let close = *closes.get(&(symbol, v.fill_day(f)?))?;
+                    let mut e = f.event.clone();
+                    e.diff_vs_close_bp = Some(dec_bp(e.avg_price_usd, close)?);
+                    Some(e)
+                })
+                .collect()
+        };
+        for e in todo {
+            let _ = core.commit(now, &Event::FillObserved(e));
+        }
     }
 
     fn record_defer(&self, code: Code, notify: &mut Vec<Notify>) {
@@ -626,7 +710,7 @@ impl Gateway {
             else {
                 continue;
             };
-            self.commit_fill_if_new(core, &rec, b, &lists.fills, now);
+            self.commit_fill_if_new(core, &rec, b, lists, now);
             let ev = observed_event(&rec.origin, b, tracked.state, &lists.fills, None);
             let _ = core.commit(now, &ev);
         }
@@ -650,7 +734,7 @@ impl Gateway {
                         .get(plan_id)
                         .and_then(|p| p.plan.legs.iter().find(|l| l.leg_no == *leg_no))
                         .map(|l| l.ref_price_usd);
-                    self.commit_fill(core, b, &lists.fills, ref_price, now);
+                    self.commit_fill(core, b, &lists.fills, ref_price, &lists.closes, now);
                     let ev = observed_event(
                         &Origin::Manual,
                         b,
@@ -675,7 +759,7 @@ impl Gateway {
                     };
                     let state = observed_state(&b.observed())
                         .unwrap_or(pbl_account::order::OrderState::Accepted);
-                    self.commit_fill(core, b, &lists.fills, None, now);
+                    self.commit_fill(core, b, &lists.fills, None, &lists.closes, now);
                     let _ = core.commit(
                         now,
                         &Event::ExternalOrder(ExternalOrder {
@@ -699,6 +783,7 @@ impl Gateway {
         if core.commit(now, &Event::Reconcile(out.event)).is_err() {
             return None;
         }
+        self.commit_close_updates(core, &lists.closes, now);
         Some(ok)
     }
 
@@ -707,9 +792,10 @@ impl Gateway {
         core: &mut Core,
         rec: &OrderRec,
         b: &BrokerOrder,
-        fills: &BTreeMap<String, FillInfo>,
+        lists: &OrderLists,
         now: Millis,
     ) {
+        let fills = &lists.fills;
         let known = core.view.order_fills.get(&b.order_id).copied().unwrap_or(0);
         if b.filled_qty > known {
             // the plan's reference price, when this order was matched to a leg
@@ -725,7 +811,7 @@ impl Gateway {
                         .and_then(|p| p.plan.legs.iter().find(|l| l.leg_no == *leg_no))
                         .map(|l| l.ref_price_usd)
                 });
-            self.commit_fill(core, b, fills, ref_price, now);
+            self.commit_fill(core, b, fills, ref_price, &lists.closes, now);
         }
     }
 
@@ -736,6 +822,7 @@ impl Gateway {
         b: &BrokerOrder,
         fills: &BTreeMap<String, FillInfo>,
         ref_price: Option<Decimal>,
+        closes: &BTreeMap<(String, TradingDate), Decimal>,
         now: Millis,
     ) {
         if b.filled_qty == 0 {
@@ -747,6 +834,8 @@ impl Gateway {
         let Some(avg) = info.avg_price else {
             return;
         };
+        let close = Self::live_fill_day(b, info, now)
+            .and_then(|day| closes.get(&(b.symbol.clone(), day)).copied());
         let _ = core.commit(
             now,
             &Event::FillObserved(FillObserved {
@@ -757,7 +846,7 @@ impl Gateway {
                 settlement_date: info.settlement,
                 observed_at: now,
                 diff_vs_ref_bp: ref_price.and_then(|r| dec_bp(avg, r)),
-                diff_vs_close_bp: None,
+                diff_vs_close_bp: close.and_then(|c| dec_bp(avg, c)),
             }),
         );
     }
