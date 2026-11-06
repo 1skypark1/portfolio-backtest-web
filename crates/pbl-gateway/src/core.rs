@@ -144,10 +144,11 @@ impl Core {
     }
 
     /// Tries to write the halts that were raised while the ledger could not take them.
-    pub fn flush_system_halts(&mut self, now: Millis) {
+    /// Returns true when a halt was written.
+    pub fn flush_system_halts(&mut self, now: Millis) -> bool {
         let pending: Vec<Code> = self.memory_halts.iter().copied().collect();
         if pending.is_empty() {
-            return;
+            return false;
         }
         let ev = Event::Halt(Halt {
             codes: pending.clone(),
@@ -155,7 +156,7 @@ impl Core {
             order_ids: None,
         });
         let Ok((kind, v, payload)) = ev.to_parts() else {
-            return;
+            return false;
         };
         if let Ok(stored) = self.ledger.append(now.0, &kind, v, &payload) {
             let at = pbl_ledger::parse_ts(&stored.ts).map(Millis).unwrap_or(now);
@@ -163,7 +164,9 @@ impl Core {
             for c in pending {
                 self.memory_halts.remove(&c);
             }
+            return true;
         }
+        false
     }
 
     pub fn log_events(

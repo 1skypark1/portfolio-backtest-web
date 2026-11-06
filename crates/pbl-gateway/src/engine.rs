@@ -242,10 +242,15 @@ impl Gateway {
     pub fn tick(&self) -> Option<CheckKind> {
         let now = self.clock.now();
         let cfg = self.config();
+        let mut notify = Vec::new();
         {
             let mut core = self.core.lock().unwrap();
-            core.flush_system_halts(now);
+            if core.flush_system_halts(now) {
+                // H6: a halt that was held back by the ledger is announced when it is finally written
+                self.queue_notify(&mut core, &mut notify, Notify::Attention, now);
+            }
         }
+        self.send_notifications(notify);
         let due = self.sched.lock().unwrap().due(now, &self.timing(&cfg));
         if let Some(kind) = due {
             self.run_check(kind);
@@ -302,9 +307,9 @@ impl Gateway {
         }
         let broker = self.broker.read().unwrap().clone();
         let Some(broker) = broker else {
-            // no keys yet: nothing can be read, which is a deferral and not an error
-            self.record_defer(Code::BrokerUnavailable, &mut notify);
-            self.send_notifications(notify);
+            // no keys yet: nothing can be read. Not an error and not worth a durable CHECK every beat; the scheduler is told
+            // so it asks again in five minutes
+            self.sched.lock().unwrap().record(kind, now, None, false);
             return CheckReport {
                 codes: vec![Code::BrokerUnavailable],
                 skipped: true,
@@ -312,40 +317,41 @@ impl Gateway {
             };
         };
 
+        // `ok` is true only for a check that read the broker to the end and was processed
         let sched_note = |date: Option<TradingDate>,
                           open: Option<Millis>,
                           close: Option<Millis>,
-                          known: bool| {
+                          known: bool,
+                          ok: bool| {
             let mut s = self.sched.lock().unwrap();
             if known && let Some(d) = date {
                 s.learn(d, open, close);
             }
-            s.record(kind, now, date);
+            s.record(kind, now, date, ok);
         };
 
         let token = self.token.lock().unwrap().clone();
         if let Some(t) = token
             && let Err(f) = t.authenticate()
         {
-            sched_note(None, None, None, false);
+            sched_note(None, None, None, false, false);
             let report = self.fail_check(f, &mut notify);
             self.send_notifications(notify);
             return report;
         }
-        let obs = match broker.observe(now, &symbols, &*self.clock) {
+        let mut obs = match broker.observe(now, &symbols, &*self.clock) {
             Ok(o) => o,
             Err(f) => {
-                sched_note(None, None, None, false);
+                sched_note(None, None, None, false, false);
                 let report = self.fail_check(f, &mut notify);
                 self.send_notifications(notify);
                 return report;
             }
         };
-        sched_note(
+        let (day, open, close) = (
             Some(obs.snapshot.trading_date),
             obs.open_at,
             obs.snapshot.session.close_at,
-            true,
         );
 
         // the closed-list window (R4): from the earlier of the last reconcile day and the oldest live order, never open-ended
@@ -354,16 +360,41 @@ impl Gateway {
         let lists = match broker.orders(&from_kst, &to_kst, &*self.clock) {
             Ok(l) => l,
             Err(f) => {
+                sched_note(day, open, close, true, false);
                 let report = self.fail_check(f, &mut notify);
                 self.send_notifications(notify);
                 return report;
             }
         };
+        // the order lists were read after the holdings: a fill landing in between would show in the lists and not in the
+        // holdings, which R5 would report as an unexplained position. Holdings are read once more, after the lists.
+        match broker.holding_quantities() {
+            Ok(after) => {
+                let mut first: Vec<(String, u64)> = obs
+                    .snapshot
+                    .holdings
+                    .iter()
+                    .map(|h| (h.symbol.clone(), h.qty))
+                    .collect();
+                first.sort();
+                obs.holdings_stable &= after == first;
+            }
+            Err(f) => {
+                sched_note(day, open, close, true, false);
+                let report = self.fail_check(f, &mut notify);
+                self.send_notifications(notify);
+                return report;
+            }
+        }
 
         let report = {
             let mut core = self.core.lock().unwrap();
             self.process(&mut core, kind, &cfg, obs, lists, &mut notify)
         };
+        // an observation that disagreed with itself is not a completed check
+        let done =
+            !report.codes.contains(&Code::SnapshotInconsistent) || report.reconcile_ok.is_some();
+        sched_note(day, open, close, true, done);
         self.send_notifications(notify);
         report
     }
@@ -713,7 +744,8 @@ impl Gateway {
         );
     }
 
-    /// P13 and P11 after the reconcile: a plan whose every leg is matched to a finished order, with an OK reconcile, is done;
+    /// P13 and P11 after the reconcile: a plan whose every leg is matched to a fully filled order, with an OK reconcile, is done (an
+    /// order that closed unfilled or partly leaves the plan open until its cutoff);
     /// a plan past its cutoff expires.
     fn settle_plans(&self, core: &mut Core, now: Millis, reconcile_ok: bool) {
         let ids: Vec<String> = core
@@ -738,7 +770,7 @@ impl Gateway {
                     .matched_order_of
                     .get(k)
                     .and_then(|oid| core.view.orders.get(oid))
-                    .is_some_and(|o| o.tracked.state.is_terminal())
+                    .is_some_and(|o| o.tracked.state == pbl_account::order::OrderState::Filled)
             });
             if reconcile_ok && plan_fully_matched(&pv, &matched) && all_final {
                 let _ = core.commit(
@@ -931,7 +963,8 @@ impl Gateway {
                     .map(|l| (l.symbol.clone(), l.side, l.qty))
                     .collect()
             };
-            a.variant == b.variant && key(a) == key(b)
+            // `funded` is part of it: when the owner's money arrives the same legs become approvable, and that is a new plan
+            a.variant == b.variant && a.funded == b.funded && key(a) == key(b)
         };
         let unchanged = old.len() == plans.len()
             && plans.iter().all(|p| {

@@ -164,6 +164,16 @@ impl Gateway {
         })
     }
 
+    /// H3: while `IP_NOT_ALLOWED` or `AUTH_INVALID` is in force no read goes to the broker. The code in force, if any.
+    pub fn reads_stopped(&self) -> Option<Code> {
+        self.core
+            .lock()
+            .unwrap()
+            .all_halt_codes()
+            .into_iter()
+            .find(|c| c.stops_reads())
+    }
+
     pub fn ack_list(&self) -> Vec<(String, u64)> {
         self.core.lock().unwrap().view.halt.pending_acks()
     }
@@ -171,7 +181,12 @@ impl Gateway {
     /// O10: the owner accepts what the broker shows for one order. The ledger's view of it is rebased to the broker's current
     /// list (an order the broker no longer lists becomes `ABSENT`), then every halt that named it gets its `ORDER_ACK`.
     pub fn ack_order(&self, order_id: &str) -> Result<(), Refusal> {
+        // one reader/writer of the order state at a time: a check that read its lists before this rebase must not commit after it
+        let _gate = self.check_gate.lock().unwrap();
         let now = self.clock.now();
+        if let Some(c) = self.reads_stopped() {
+            return refuse(Some(c), "reads_stopped");
+        }
         let (targets, rec, window) = {
             let core = self.core.lock().unwrap();
             let targets = core.view.halt.ack_targets(order_id);

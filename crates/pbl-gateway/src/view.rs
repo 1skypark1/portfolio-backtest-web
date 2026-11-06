@@ -51,6 +51,8 @@ pub struct ReconcileRec {
 pub struct CheckRec {
     pub seq: u64,
     pub at: Millis,
+    /// The check followed an observation taken while the regular session was open (a day counts as checked only then).
+    pub open: bool,
     pub codes: Vec<Code>,
     pub plan_hash: Option<String>,
     pub forced_plan_hash: Option<String>,
@@ -58,6 +60,7 @@ pub struct CheckRec {
 
 #[derive(Clone, Debug)]
 pub struct FillRec {
+    pub order_id: String,
     pub at: Millis,
     pub diff_vs_ref_bp: Option<i64>,
     pub diff_vs_close_bp: Option<i64>,
@@ -220,9 +223,11 @@ impl LedgerView {
             .any(|o| o.tracked.state == OrderState::Unknown)
     }
 
-    fn make_baseline(&self, snapshot: &Snapshot, at: Millis) -> Baseline {
+    /// The baseline is what the observation saw, as of the moment it was taken (not the moment the reconcile was written): an
+    /// order created after that moment is not in these holdings, and R5 counts its fills in full.
+    fn make_baseline(&self, snapshot: &Snapshot) -> Baseline {
         Baseline {
-            at,
+            at: snapshot.taken_at,
             holdings: snapshot
                 .holdings
                 .iter()
@@ -290,6 +295,10 @@ impl LedgerView {
             Event::Check(c) => self.checks.push(CheckRec {
                 seq,
                 at,
+                open: self.last_snapshot.as_ref().is_some_and(|(_, s, _)| {
+                    s.session.state == pbl_account::snapshot::SessionState::Open
+                        && at.0 - s.taken_at.0 <= 300_000
+                }),
                 codes: c.codes.clone(),
                 plan_hash: c.plan_hash.clone(),
                 forced_plan_hash: c.forced_plan_hash.clone(),
@@ -355,6 +364,7 @@ impl LedgerView {
                 );
             }
             Event::FillObserved(f) => self.fills.push(FillRec {
+                order_id: f.order_id.clone(),
                 at: f.observed_at,
                 diff_vs_ref_bp: f.diff_vs_ref_bp,
                 diff_vs_close_bp: f.diff_vs_close_bp,
@@ -405,7 +415,7 @@ impl LedgerView {
                 if let Some(h) = &a.snapshot_hash
                     && let Some(s) = self.snapshot_by_hash(h).cloned()
                 {
-                    self.baseline = Some(self.make_baseline(&s, at));
+                    self.baseline = Some(self.make_baseline(&s));
                 }
             }
             Event::PasskeyEnrolled(c) => {
@@ -436,9 +446,10 @@ impl LedgerView {
             codes: r.codes.clone(),
         };
         self.has_reconcile = true;
-        // A reconcile that stopped at the first-reconcile rule (L8) saw the world but did not accept it as a baseline.
+        // Every reconcile, including one that stopped at the first-reconcile rule (L8), is the baseline of the next: what it saw is
+        // what the next one is compared with. Whether an unexplained change is accepted is the owner's (`POSITION_ACK`).
         if let Some(s) = self.snapshot_by_hash(&r.snapshot_hash).cloned() {
-            self.baseline = Some(self.make_baseline(&s, at));
+            self.baseline = Some(self.make_baseline(&s));
         }
         self.last_reconcile = Some(rec.clone());
         self.reconciles.push(rec);

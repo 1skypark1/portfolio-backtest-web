@@ -272,6 +272,13 @@ impl Broker {
         let today_str = cal.today.date.clone();
         let trading_date =
             TradingDate::parse(&today_str).ok_or(ReadFail::Defer(Code::UnclassifiedResponse))?;
+        // the day whose close is "the previous close": the calendar's previous business day. Picking it by date, and not as
+        // "the newest candle before today", means a candle stamped in a way this code does not expect leaves the close missing
+        // (the plan is then blocked `SNAPSHOT_INCONSISTENT`, visibly) instead of quietly taking the wrong day's close.
+        let prev_day = cal
+            .previous_business_day
+            .as_ref()
+            .and_then(|b| TradingDate::parse(&b.date));
         let mut open_at = None;
         let (session, facts) = {
             let regular = &cal.today.regular_market;
@@ -410,7 +417,11 @@ impl Broker {
                 let at = time(&c.timestamp)?;
                 // the broker writes a day's candle at the local midnight of its market, in KST (A21)
                 let day = candle_day(at);
-                if day < trading_date {
+                let wanted = match prev_day {
+                    Some(p) => day == p,
+                    None => day < trading_date,
+                };
+                if wanted {
                     found = Some(PrevClose {
                         symbol: symbol.clone(),
                         close_usd: dec(&c.close_price)?,
@@ -483,6 +494,23 @@ impl Broker {
             holdings_stable,
             date_header_seen: skew.seen_header,
         })
+    }
+
+    /// Held quantities (symbol, whole shares), ascending: the cheap re-read that brackets the order lists.
+    pub fn holding_quantities(&self) -> Result<Vec<(String, u64)>, ReadFail> {
+        let clock = crate::clock::SystemGwClock;
+        let mut skew = SkewCheck::new(&clock);
+        let acct = self.account(&mut skew)?;
+        let h = skew.track(self.api.holdings(acct, None))?.value;
+        let mut out = Vec::new();
+        for item in &h.items {
+            let q = qty(&item.quantity)?;
+            if q > 0 {
+                out.push((item.symbol.clone(), q));
+            }
+        }
+        out.sort();
+        Ok(out)
     }
 
     /// The CLOSED list from `from` (KST day) to `to`, to the end (R4, R9: a list not read to the end is not used).

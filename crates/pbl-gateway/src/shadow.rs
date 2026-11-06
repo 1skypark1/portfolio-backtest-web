@@ -19,11 +19,12 @@ use pbl_account::plan::{GateContext, Outcome, PlanInput, Reason, make_plan};
 use pbl_account::time::{Millis, TradingDate};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// A day counts as checked when one check that day read the broker to the end: none of these codes.
-const INCOMPLETE: [Code; 3] = [
+/// A day counts as checked when one check that day read the broker to the end during the regular session: none of these codes.
+const INCOMPLETE: [Code; 4] = [
     Code::RateLimited,
     Code::BrokerUnavailable,
     Code::UnclassifiedResponse,
+    Code::SnapshotInconsistent,
 ];
 
 pub struct Replay {
@@ -187,7 +188,8 @@ pub fn report(core: &Core, now: Millis, replay_diffs: Option<u32>) -> Report {
     let mut blocks: BTreeMap<Code, u32> = BTreeMap::new();
     for c in v.checks.iter().filter(|c| in_window(c.at)) {
         count_blocks(c, &mut blocks);
-        if !c.codes.iter().any(|x| INCOMPLETE.contains(x)) {
+        // a probe before the open or a look after the close reads the broker but does not plan: it does not make the day checked
+        if c.open && !c.codes.iter().any(|x| INCOMPLETE.contains(x)) {
             done_days.insert(nytime::ny_date(c.at));
         }
     }
@@ -223,10 +225,12 @@ pub fn report(core: &Core, now: Millis, replay_diffs: Option<u32>) -> Report {
             errors += 1;
         }
     }
+    // an answer outside the classification (a read the broker answered strangely, a commission rate that cannot be used, a
+    // calendar without neighbours) always ends up in the check's codes, so counting there counts each one once
     errors += v
-        .errors
+        .checks
         .iter()
-        .filter(|e| in_window(e.at) && e.code == Code::UnclassifiedResponse)
+        .filter(|c| in_window(c.at) && c.codes.contains(&Code::UnclassifiedResponse))
         .count() as u32;
     let plans_made = v.plan_proposed_at.iter().filter(|a| in_window(**a)).count() as u32;
     let mut blocks: Vec<CodeCount> = blocks

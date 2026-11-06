@@ -162,6 +162,14 @@ impl AuthState {
         self.save_creds(&c);
     }
 
+    /// Applies the revocations the ledger holds (`PASSKEY_REVOKED`). The ledger is the record: a revocation whose file write was
+    /// lost must still hold after a restart.
+    pub fn sync_revoked<'a>(&self, revoked: impl Iterator<Item = &'a String>) {
+        for id in revoked {
+            self.revoke_cred(id);
+        }
+    }
+
     /// Revokes a credential and every session that came from it.
     pub fn revoke_cred(&self, id: &str) -> bool {
         let mut c = self.creds.lock().unwrap();
@@ -199,17 +207,21 @@ impl AuthState {
     /// The session behind a token: `Some(session hash)` when valid at `now_ms` and not revoked after it was made.
     pub fn check(&self, token: &str, now_ms: i64, revoked_at: Option<i64>) -> Option<String> {
         let h = sha(token);
-        let s = self.sessions.lock().unwrap();
-        let rec = s
-            .iter()
-            .find(|r| hex_to_hash(&r.hash).is_some_and(|x| same(&x, &h)))?;
+        // copy what is needed and let go of the sessions lock before looking at credentials: `revoke_cred` takes the two in the
+        // other order, so holding both here could deadlock a request against a revocation
+        let rec = {
+            let s = self.sessions.lock().unwrap();
+            s.iter()
+                .find(|r| hex_to_hash(&r.hash).is_some_and(|x| same(&x, &h)))?
+                .clone()
+        };
         if rec.expires_ms <= now_ms || revoked_at.is_some_and(|r| rec.created_ms <= r) {
             return None;
         }
         if !self.is_active(&rec.credential) {
             return None;
         }
-        Some(rec.hash.clone())
+        Some(rec.hash)
     }
 
     pub fn end_session(&self, session_hash: &str) {

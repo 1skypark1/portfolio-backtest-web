@@ -410,3 +410,28 @@ fn dechunk(b: &[u8]) -> Vec<u8> {
     }
     out
 }
+
+impl Harness {
+    /// After the fake's clock has moved to another day: today's calendar and the previous business day's candles for the
+    /// three baseline symbols, as a real broker would show them.
+    pub fn refresh_days(&self) {
+        use pbl_toss_fake::timeutil as t;
+        self.ctl
+            .set_calendar_rule(pbl_toss_fake::CalendarRule::Standard);
+        let prev = t::prev_weekday(t::ny_days(self.ctl.now_ms()));
+        for (sym, px) in [("SPY", "500"), ("QQQ", "430"), ("TLT", "95")] {
+            let d = pbl_toss_fake::Dec::parse(px);
+            self.ctl.set_candles(
+                sym,
+                vec![pbl_toss_fake::CandleSpec {
+                    date: t::fmt_date(prev),
+                    open: d,
+                    high: d,
+                    low: d,
+                    close: d,
+                    volume: pbl_toss_fake::Dec::int(1_000_000),
+                }],
+            );
+        }
+    }
+}

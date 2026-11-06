@@ -163,7 +163,12 @@ impl SchedState {
             }
         }
         if post_pending {
-            return (post, CheckKind::PostClose);
+            // a post-close look that failed is tried again after a short wait
+            let when = match self.last_attempt {
+                Some(a) if a >= post => Millis(a.0 + RETRY_MS),
+                _ => post,
+            };
+            return (when, CheckKind::PostClose);
         }
         (next_ny_midnight_plus(now, 30), CheckKind::Probe)
     }
@@ -173,8 +178,13 @@ impl SchedState {
         (at <= now).then_some(kind)
     }
 
-    pub fn record(&mut self, kind: CheckKind, at: Millis, date: Option<TradingDate>) {
+    /// Notes an attempt. Only a check that read the broker to the end (`ok`) counts as the day's regular check or post-close
+    /// look; a failed one is tried again soon.
+    pub fn record(&mut self, kind: CheckKind, at: Millis, date: Option<TradingDate>, ok: bool) {
         self.last_attempt = Some(at);
+        if !ok {
+            return;
+        }
         match kind {
             CheckKind::Regular => self.last_regular = Some(at),
             CheckKind::PostClose => self.post_close_done = date.or(self.date),
@@ -322,6 +332,7 @@ mod tests {
             CheckKind::Regular,
             t("2026-11-05T14:40:00.000Z"),
             Some(d("2026-11-05")),
+            true,
         );
         assert_eq!(
             s.next(t("2026-11-05T14:41:00.000Z"), &tm),
@@ -332,6 +343,7 @@ mod tests {
             CheckKind::Regular,
             t("2026-11-05T19:40:00.000Z"),
             Some(d("2026-11-05")),
+            true,
         );
         assert_eq!(
             s.next(t("2026-11-05T19:41:00.000Z"), &tm),
@@ -341,6 +353,7 @@ mod tests {
             CheckKind::PostClose,
             t("2026-11-05T21:30:00.000Z"),
             Some(d("2026-11-05")),
+            true,
         );
         let (at, kind) = s.next(t("2026-11-05T21:31:00.000Z"), &tm);
         assert_eq!(kind, CheckKind::Probe);
@@ -356,6 +369,37 @@ mod tests {
         assert_eq!(
             s.next(t("2026-11-05T14:41:00.000Z"), &tm),
             (t("2026-11-05T14:45:00.000Z"), CheckKind::Regular)
+        );
+    }
+
+    #[test]
+    fn a_failed_check_is_not_the_days_check_and_is_retried_after_five_minutes() {
+        let mut s = state();
+        let tm = timing();
+        let day = Some(d("2026-11-05"));
+        s.record(
+            CheckKind::Regular,
+            t("2026-11-05T14:40:00.000Z"),
+            day,
+            false,
+        );
+        assert_eq!(s.last_regular, None);
+        assert_eq!(
+            s.next(t("2026-11-05T14:41:00.000Z"), &tm),
+            (t("2026-11-05T14:45:00.000Z"), CheckKind::Regular)
+        );
+        // a post-close look that failed is still owed, five minutes later
+        s.record(CheckKind::Regular, t("2026-11-05T19:40:00.000Z"), day, true);
+        s.record(
+            CheckKind::PostClose,
+            t("2026-11-05T21:30:00.000Z"),
+            day,
+            false,
+        );
+        assert_eq!(s.post_close_done, None);
+        assert_eq!(
+            s.next(t("2026-11-05T21:31:00.000Z"), &tm),
+            (t("2026-11-05T21:35:00.000Z"), CheckKind::PostClose)
         );
     }
 

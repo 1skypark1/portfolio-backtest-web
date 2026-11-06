@@ -155,9 +155,20 @@ pub async fn start(opts: Options) -> Result<Running, Code> {
     }
     let authn =
         WebauthnAuthn::new(&settings.rp_id, &settings.origin).map_err(|_| Code::ConfigInvalid)?;
+    let auth = AuthState::open(&dir);
+    {
+        let core = gw.core.lock().unwrap();
+        auth.sync_revoked(
+            core.view
+                .credentials
+                .iter()
+                .filter(|(_, revoked)| **revoked)
+                .map(|(id, _)| id),
+        );
+    }
     let app = Arc::new(App {
         gw: gw.clone(),
-        auth: AuthState::open(&dir),
+        auth,
         authn: Box::new(authn),
         webpush: push,
     });

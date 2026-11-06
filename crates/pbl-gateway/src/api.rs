@@ -346,6 +346,21 @@ pub fn contribution(gw: &Gateway, usd: &str) -> Result<Value, &'static str> {
     if core.is_halted() {
         return Ok(contribution_empty(usd, Some(snap.taken_at), amount));
     }
+    let observed_at = snap.taken_at;
+    let mut snap = snap;
+    // The preview is arithmetic on the last observation, and the owner looks at it when the US market is closed. The gate would
+    // refuse a snapshot taken after the close or before the open, so the inputs it checks are set to "just observed during the
+    // session"; prices and holdings, which are what the sizing uses, are untouched.
+    snap.session.state = pbl_account::snapshot::SessionState::Open;
+    snap.session.close_at = Some(Millis(
+        observed_at.0 + (i64::from(cfg.lead_min) + 60) * 60_000,
+    ));
+    for q in &mut snap.quotes {
+        q.quote_at = Some(observed_at);
+    }
+    for t in snap.parts.values_mut() {
+        *t = observed_at;
+    }
     // the preview ignores freshness and reconcile age: it is arithmetic on the last observation, not a plan to approve
     let ctx = GateContext {
         halt_codes: vec![],
@@ -526,7 +541,20 @@ pub fn fills_summary(gw: &Gateway) -> Value {
     let cfg = gw.config();
     let core = gw.core.lock().unwrap();
     let v = &core.view;
-    let diffs: Vec<i64> = v.fills.iter().filter_map(|f| f.diff_vs_ref_bp).collect();
+    // adverse is positive: a buy above the reference and a sell below it both cost something. The ledger keeps the raw
+    // difference (avg - ref); the summary flips the sign for sells so that the mean can be set against the assumed slippage.
+    let diffs: Vec<i64> = v
+        .fills
+        .iter()
+        .filter_map(|f| {
+            let raw = f.diff_vs_ref_bp?;
+            let sell = v
+                .orders
+                .get(&f.order_id)
+                .is_some_and(|o| o.side == Side::Sell);
+            Some(if sell { -raw } else { raw })
+        })
+        .collect();
     let mean = if diffs.is_empty() {
         0.0
     } else {

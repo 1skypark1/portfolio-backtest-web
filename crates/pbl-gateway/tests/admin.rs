@@ -355,9 +355,11 @@ async fn the_shadow_report_counts_days_errors_and_blocks() {
     s.w.h.check(CheckKind::Regular).await; // Wednesday: the first reconcile, a plan
     let day = 86_400_000;
     s.w.h.advance(day);
+    s.w.h.refresh_days();
     s.w.h.check(CheckKind::Regular).await; // Thursday
     s.w.h.advance(day); // Friday: no check at all
     s.w.h.advance(3 * day); // Monday
+    s.w.h.refresh_days();
     s.w.h.check(CheckKind::Regular).await;
     let Response::ShadowReport(r) = s.call(Request::ShadowReport { redacted: true }).await else {
         panic!()

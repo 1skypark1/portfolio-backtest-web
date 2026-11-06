@@ -171,6 +171,9 @@ impl Admin {
                 let Some(broker) = gw.broker.read().unwrap().clone() else {
                     return refused(Some(Code::BrokerUnavailable), "no_broker");
                 };
+                if let Some(c) = gw.reads_stopped() {
+                    return refused(Some(c), "reads_stopped");
+                }
                 let token = gw.token.lock().unwrap().clone();
                 if let Some(t) = token
                     && let Err(f) = t.authenticate()
