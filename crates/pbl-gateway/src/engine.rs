@@ -272,7 +272,9 @@ impl Gateway {
 
         let (stops_reads, symbols, creation_day, last_day, open_order_day) = {
             let mut core = self.core.lock().unwrap();
-            core.flush_system_halts(now);
+            if core.flush_system_halts(now) {
+                self.queue_notify(&mut core, &mut notify, Notify::Attention, now);
+            }
             let stops = core.all_halt_codes().iter().any(|c| c.stops_reads());
             let symbols: Vec<String> = core
                 .view

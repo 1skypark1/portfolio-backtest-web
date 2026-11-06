@@ -72,7 +72,7 @@ async fn f2_a_revoked_token_halts_with_auth_invalid_and_is_never_reissued() {
 
     // resume needs the owner's single-issuer confirmation, then exactly one new token
     let refusal = h.gw.resume(&[Code::AuthInvalid], false).unwrap_err();
-    assert_eq!(refusal.reason, "needs_single_issuer_confirmation");
+    assert_eq!(refusal.reason, "needs-single-issuer-confirmation");
     // the fake revoked every token it had issued; a fresh one works
     let gw = h.gw.clone();
     let res = tokio::task::spawn_blocking(move || gw.resume(&[Code::AuthInvalid], true))
@@ -432,7 +432,7 @@ async fn after_an_ip_block_the_client_stays_silent_and_resume_is_refused() {
         .await
         .unwrap();
     let refusal = r.unwrap_err();
-    assert_eq!(refusal.reason, "read_failed");
+    assert_eq!(refusal.reason, "read-failed");
     assert_eq!(refusal.code, Some(Code::IpNotAllowed));
     assert_eq!(h.ctl.requests().len(), before, "no traffic while latched");
     assert_eq!(h.halt_codes(), vec![Code::IpNotAllowed]);

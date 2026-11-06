@@ -44,7 +44,7 @@ impl Gateway {
         .map(|_| ())
         .map_err(|_| Refusal {
             code: Some(Code::LedgerWriteFailed),
-            reason: "ledger_write_failed",
+            reason: "ledger-write-failed",
         })
     }
 
@@ -53,10 +53,10 @@ impl Gateway {
         let now = self.clock.now();
         let mut core = self.core.lock().unwrap();
         let Some(rec) = core.view.plans.get(plan_id) else {
-            return refuse(None, "unknown_plan");
+            return refuse(None, "unknown-plan");
         };
         if transition(rec.state, PlanState::Skipped, pbl_account::code::Stage::M6).is_err() {
-            return refuse(None, "plan_not_open");
+            return refuse(None, "plan-not-open");
         }
         core.commit(
             now,
@@ -69,23 +69,23 @@ impl Gateway {
         .map(|_| ())
         .map_err(|_| Refusal {
             code: Some(Code::LedgerWriteFailed),
-            reason: "ledger_write_failed",
+            reason: "ledger-write-failed",
         })
     }
 
     /// T2: a changed target waits `targetWaitHours`; the first one is valid at once. Returns when it becomes valid.
     pub fn propose_target(&self, target: Target) -> Result<Millis, Refusal> {
         if target.validate().is_err() {
-            return refuse(Some(Code::ConfigInvalid), "invalid_target");
+            return refuse(Some(Code::ConfigInvalid), "invalid-target");
         }
         let hash = match target.hash() {
             Ok(h) => pbl_account::canon::hex(&h),
-            Err(_) => return refuse(Some(Code::ConfigInvalid), "invalid_target"),
+            Err(_) => return refuse(Some(Code::ConfigInvalid), "invalid-target"),
         };
         let now = self.clock.now();
         let mut core = self.core.lock().unwrap();
         if core.view.target.as_ref().is_some_and(|(h, _)| *h == hash) {
-            return refuse(None, "target_unchanged");
+            return refuse(None, "target-unchanged");
         }
         let first = core.view.target.is_none();
         let effective_at = if first {
@@ -103,7 +103,7 @@ impl Gateway {
         }
         let fail = |_| Refusal {
             code: Some(Code::LedgerWriteFailed),
-            reason: "ledger_write_failed",
+            reason: "ledger-write-failed",
         };
         core.commit(
             now,
@@ -129,7 +129,7 @@ impl Gateway {
         let now = self.clock.now();
         let mut core = self.core.lock().unwrap();
         let Some(p) = core.view.pending.clone() else {
-            return refuse(None, "nothing_pending");
+            return refuse(None, "nothing-pending");
         };
         core.commit(
             now,
@@ -140,7 +140,7 @@ impl Gateway {
         .map(|_| ())
         .map_err(|_| Refusal {
             code: Some(Code::LedgerWriteFailed),
-            reason: "ledger_write_failed",
+            reason: "ledger-write-failed",
         })
     }
 
@@ -149,7 +149,7 @@ impl Gateway {
         let now = self.clock.now();
         let mut core = self.core.lock().unwrap();
         let Some((hash, _, _)) = core.view.last_snapshot.clone() else {
-            return refuse(None, "no_observation");
+            return refuse(None, "no-observation");
         };
         core.commit(
             now,
@@ -160,7 +160,7 @@ impl Gateway {
         .map(|_| ())
         .map_err(|_| Refusal {
             code: Some(Code::LedgerWriteFailed),
-            reason: "ledger_write_failed",
+            reason: "ledger-write-failed",
         })
     }
 
@@ -185,7 +185,7 @@ impl Gateway {
         let _gate = self.check_gate.lock().unwrap();
         let now = self.clock.now();
         if let Some(c) = self.reads_stopped() {
-            return refuse(Some(c), "reads_stopped");
+            return refuse(Some(c), "reads-stopped");
         }
         let (targets, rec, window) = {
             let core = self.core.lock().unwrap();
@@ -198,33 +198,33 @@ impl Gateway {
             )
         };
         if targets.is_empty() {
-            return refuse(None, "nothing_to_ack");
+            return refuse(None, "nothing-to-ack");
         }
         let Some(broker) = self.broker.read().unwrap().clone() else {
-            return refuse(Some(Code::BrokerUnavailable), "no_broker");
+            return refuse(Some(Code::BrokerUnavailable), "no-broker");
         };
         let lists = broker
             .orders(&window.0, &window.1, &*self.clock)
             .map_err(|f| Refusal {
                 code: Some(f.code()),
-                reason: "read_failed",
+                reason: "read-failed",
             })?;
         let seen = lists.orders.iter().find(|b| b.order_id == order_id);
         let tracked = rebase(seen.map(|b| b.observed()).as_ref()).map_err(|_| Refusal {
             code: Some(Code::ReconcileMismatch),
-            reason: "order_unreadable",
+            reason: "order-unreadable",
         })?;
         let mut core = self.core.lock().unwrap();
         let fail = |_| Refusal {
             code: Some(Code::LedgerWriteFailed),
-            reason: "ledger_write_failed",
+            reason: "ledger-write-failed",
         };
         if rec.as_ref().is_none_or(|r| r.tracked != tracked) {
             // the symbol/side/quantity come from the broker's row, or from the ledger's when the broker no longer lists it
             let (symbol, side, qty) = match (seen, &rec) {
                 (Some(b), _) => (b.symbol.clone(), b.side, b.qty),
                 (None, Some(r)) => (r.symbol.clone(), r.side, r.qty),
-                (None, None) => return refuse(None, "unknown_order"),
+                (None, None) => return refuse(None, "unknown-order"),
             };
             core.commit(
                 now,
@@ -297,7 +297,7 @@ impl Gateway {
             if let Some(t) = token {
                 t.reissue_after_auth_invalid().map_err(|c| Refusal {
                     code: Some(c),
-                    reason: "reissue_failed",
+                    reason: "reissue-failed",
                 })?;
             }
         }
@@ -309,7 +309,7 @@ impl Gateway {
                     .first()
                     .copied()
                     .or(report.halted_by_check.first().copied()),
-                "read_failed",
+                "read-failed",
             );
         }
         let mut core = self.core.lock().unwrap();
@@ -344,7 +344,7 @@ impl Gateway {
         )
         .map_err(|_| Refusal {
             code: Some(Code::LedgerWriteFailed),
-            reason: "ledger_write_failed",
+            reason: "ledger-write-failed",
         })?;
         Ok(report)
     }
@@ -354,51 +354,110 @@ fn map_refusal(r: ResumeRefusal) -> Refusal {
     match r {
         ResumeRefusal::NotHalted => Refusal {
             code: None,
-            reason: "not_halted",
+            reason: "not-halted",
         },
         ResumeRefusal::CodesMismatch { .. } => Refusal {
             code: None,
-            reason: "codes_mismatch",
+            reason: "codes-mismatch",
         },
         ResumeRefusal::ChainNotVerified => Refusal {
             code: Some(Code::LedgerChainBroken),
-            reason: "chain_not_verified",
+            reason: "chain-not-verified",
         },
         ResumeRefusal::ReconcileNotOk => Refusal {
             code: Some(Code::ReconcileMismatch),
-            reason: "reconcile_not_ok",
+            reason: "reconcile-not-ok",
         },
         ResumeRefusal::UnknownOrders => Refusal {
             code: Some(Code::OrderUnknown),
-            reason: "unknown_orders",
+            reason: "unknown-orders",
         },
         ResumeRefusal::UnackedOrders(_) => Refusal {
             code: Some(Code::ReconcileMismatch),
-            reason: "unacked_orders",
+            reason: "unacked-orders",
         },
         ResumeRefusal::NeedsSingleIssuerConfirmation => Refusal {
             code: Some(Code::AuthInvalid),
-            reason: "needs_single_issuer_confirmation",
+            reason: "needs-single-issuer-confirmation",
         },
         ResumeRefusal::NeedsSuccessfulRead => Refusal {
             code: Some(Code::IpNotAllowed),
-            reason: "needs_successful_read",
+            reason: "needs-successful-read",
         },
         ResumeRefusal::NeedsWriteTest => Refusal {
             code: Some(Code::LedgerWriteFailed),
-            reason: "needs_write_test",
+            reason: "needs-write-test",
         },
         ResumeRefusal::NeedsClockCheck => Refusal {
             code: Some(Code::ClockSkew),
-            reason: "needs_clock_check",
+            reason: "needs-clock-check",
         },
         ResumeRefusal::NotResumable(c) => Refusal {
             code: Some(c),
-            reason: "not_resumable",
+            reason: "not-resumable",
         },
         ResumeRefusal::HaltWithoutOrderList(c) => Refusal {
             code: Some(c),
-            reason: "halt_without_order_list",
+            reason: "halt-without-order-list",
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// `pbl` shows a refusal reason only if it is 1-48 characters of lowercase letters and hyphens (its `reason_ok`). Every reason
+    /// this crate gives to the admin socket must pass, or the owner reads "(unrecognized reason)".
+    fn reasons_in(src: &str, opener: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut rest = src;
+        while let Some(i) = rest.find(opener) {
+            let after = &rest[i + opener.len()..];
+            let mut depth = 1;
+            let mut end = after.len();
+            for (k, c) in after.char_indices() {
+                match c {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            end = k;
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let call = &after[..end];
+            if let Some(q2) = call.rfind('"')
+                && let Some(q1) = call[..q2].rfind('"')
+            {
+                out.push(call[q1 + 1..q2].to_string());
+            }
+            rest = &after[end.min(after.len())..];
+        }
+        out
+    }
+
+    fn kebab(s: &str) -> bool {
+        let b = s.as_bytes();
+        (1..=48).contains(&b.len())
+            && b[0].is_ascii_lowercase()
+            && b.iter().all(|c| c.is_ascii_lowercase() || *c == b'-')
+    }
+
+    #[test]
+    fn refusal_reasons_are_in_the_shape_the_cli_accepts() {
+        let mut all = Vec::new();
+        all.extend(reasons_in(include_str!("ops.rs"), "refuse("));
+        all.extend(reasons_in(include_str!("ops.rs"), "reason:"));
+        all.extend(reasons_in(include_str!("admin.rs"), "refused("));
+        all.extend(reasons_in(include_str!("run.rs"), "Err("));
+        assert!(all.len() > 20, "the scan found the calls: {}", all.len());
+        for r in all {
+            if r.is_empty() || r.contains(' ') || r.contains(':') || r.contains('{') {
+                continue; // not a reason literal (a format string, a comment)
+            }
+            assert!(kebab(&r), "reason {r:?} would show as unrecognized");
+        }
     }
 }

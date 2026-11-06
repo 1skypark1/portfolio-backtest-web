@@ -232,8 +232,8 @@ async fn post_skip(
     require_session(&app, &h)?;
     match app.gw.skip_plan(&plan_id) {
         Ok(()) => Ok(no_content()),
-        Err(r) if r.reason == "unknown_plan" => Err(ApiErr(StatusCode::NOT_FOUND, "unknown_plan")),
-        Err(r) if r.reason == "plan_not_open" => Err(ApiErr(StatusCode::CONFLICT, "plan_not_open")),
+        Err(r) if r.reason == "unknown-plan" => Err(ApiErr(StatusCode::NOT_FOUND, "unknown-plan")),
+        Err(r) if r.reason == "plan-not-open" => Err(ApiErr(StatusCode::CONFLICT, "plan-not-open")),
         Err(_) => Err(ApiErr(
             StatusCode::INTERNAL_SERVER_ERROR,
             "LEDGER_WRITE_FAILED",
@@ -257,10 +257,10 @@ async fn post_target(
     }
     match app.gw.propose_target(target) {
         Ok(at) => Ok(json_ok(json!({"effectiveAt": at.to_string()}))),
-        Err(r) if r.reason == "target_unchanged" => {
-            Err(ApiErr(StatusCode::CONFLICT, "target_unchanged"))
+        Err(r) if r.reason == "target-unchanged" => {
+            Err(ApiErr(StatusCode::CONFLICT, "target-unchanged"))
         }
-        Err(r) if r.reason == "invalid_target" => Err(bad("invalid_target")),
+        Err(r) if r.reason == "invalid-target" => Err(bad("invalid_target")),
         Err(_) => Err(ApiErr(
             StatusCode::INTERNAL_SERVER_ERROR,
             "LEDGER_WRITE_FAILED",
@@ -272,8 +272,8 @@ async fn delete_pending(State(app): State<Arc<App>>, h: HeaderMap) -> Result<Res
     require_session(&app, &h)?;
     match app.gw.cancel_pending_target() {
         Ok(()) => Ok(no_content()),
-        Err(r) if r.reason == "nothing_pending" => {
-            Err(ApiErr(StatusCode::NOT_FOUND, "nothing_pending"))
+        Err(r) if r.reason == "nothing-pending" => {
+            Err(ApiErr(StatusCode::NOT_FOUND, "nothing-pending"))
         }
         Err(_) => Err(ApiErr(
             StatusCode::INTERNAL_SERVER_ERROR,

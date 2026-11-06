@@ -130,12 +130,12 @@ impl Admin {
             },
             Request::PasskeyRevoke { credential_id } => {
                 if !self.app.auth.revoke_cred(&credential_id) {
-                    return refused(None, "unknown_credential");
+                    return refused(None, "unknown-credential");
                 }
                 let mut core = gw.core.lock().unwrap();
                 match core.commit(now, &Event::PasskeyRevoked(CredentialRef { credential_id })) {
                     Ok(_) => Response::Ok {},
-                    Err(_) => refused(Some(Code::LedgerWriteFailed), "ledger_write_failed"),
+                    Err(_) => refused(Some(Code::LedgerWriteFailed), "ledger-write-failed"),
                 }
             }
             Request::SessionsRevoke {} => {
@@ -143,12 +143,12 @@ impl Admin {
                 let mut core = gw.core.lock().unwrap();
                 match core.commit(now, &Event::SessionsRevoked(SessionsRevoked {})) {
                     Ok(_) => Response::Ok {},
-                    Err(_) => refused(Some(Code::LedgerWriteFailed), "ledger_write_failed"),
+                    Err(_) => refused(Some(Code::LedgerWriteFailed), "ledger-write-failed"),
                 }
             }
             // The gateway holds the ledger open and exclusive (L7), and a running gateway means the ledger exists (L8): a ledger is
             // created and recovered with the gateway stopped, directly on the folder.
-            Request::LedgerInit { .. } => refused(None, "gateway_running"),
+            Request::LedgerInit { .. } => refused(None, "gateway-running"),
             Request::LedgerVerify {} => {
                 let core = gw.core.lock().unwrap();
                 Response::Verified {
@@ -164,21 +164,21 @@ impl Admin {
                 let core = gw.core.lock().unwrap();
                 match shadow::replay(&core) {
                     Ok(r) => Response::Verified { diffs: r.diffs },
-                    Err(c) => refused(Some(c), "ledger_unreadable"),
+                    Err(c) => refused(Some(c), "ledger-unreadable"),
                 }
             }
             Request::TossShapeCheck {} => {
                 let Some(broker) = gw.broker.read().unwrap().clone() else {
-                    return refused(Some(Code::BrokerUnavailable), "no_broker");
+                    return refused(Some(Code::BrokerUnavailable), "no-broker");
                 };
                 if let Some(c) = gw.reads_stopped() {
-                    return refused(Some(c), "reads_stopped");
+                    return refused(Some(c), "reads-stopped");
                 }
                 let token = gw.token.lock().unwrap().clone();
                 if let Some(t) = token
                     && let Err(f) = t.authenticate()
                 {
-                    return refused(Some(f.code()), "read_failed");
+                    return refused(Some(f.code()), "read-failed");
                 }
                 let symbol = {
                     let core = gw.core.lock().unwrap();
@@ -246,7 +246,7 @@ async fn serve_one(admin: Arc<Admin>, stream: UnixStream, owner_uid: u32) {
                     Err(_) => refused(None, "internal"),
                 }
             }
-            Err(_) => refused(None, "malformed_request"),
+            Err(_) => refused(None, "malformed-request"),
         },
         _ => return,
     };

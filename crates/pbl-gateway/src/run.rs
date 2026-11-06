@@ -38,7 +38,7 @@ impl BrokerWiring {
             .lock()
             .unwrap()
             .take()
-            .ok_or("client_already_running")?;
+            .ok_or("client-already-running")?;
         let cfg =
             pbl_toss::Config::new(TOSS_BASE, HostPolicy::production()).map_err(|_| "config")?;
         let creds = ClientCredentials::new(Secret::new(id), Secret::new(secret));
@@ -57,11 +57,11 @@ impl BrokerWiring {
 impl KeyHandler for BrokerWiring {
     fn import(&self, id: &str, secret: &str) -> Result<(), &'static str> {
         if id.is_empty() || secret.is_empty() {
-            return Err("empty_credentials");
+            return Err("empty-credentials");
         }
         self.keys
             .save_toss(id, secret)
-            .map_err(|_| "keychain_unavailable")?;
+            .map_err(|_| "keychain-unavailable")?;
         // a second import while a client runs would need the token lock back; replacing keys takes a restart
         self.build(id, secret)
     }

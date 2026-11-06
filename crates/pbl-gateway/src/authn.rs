@@ -1,6 +1,6 @@
 //! The WebAuthn ceremony behind a small trait. [`WebauthnAuthn`] wraps `webauthn-rs` (user verification required, the Serve
-//! origin and RP ID from the settings); tests use [`FakeAuthn`], which accepts a made-up assertion, so the HTTP, session and
-//! enrollment rules can be tested without a hardware authenticator.
+//! origin and RP ID from the settings); tests/common has a fake of the [`Authn`] trait (it is not part of this library, so no build of the
+//! service can wire it in) and tests/webauthn.rs drives the real ceremony with a software authenticator.
 //!
 //! Pending ceremonies are kept in memory, keyed by their challenge, for five minutes (a replayed or unknown challenge finds
 //! nothing). The browser's response carries the challenge inside `clientDataJSON`, which is how a response finds its state.
@@ -246,94 +246,6 @@ impl Authn for WebauthnAuthn {
     }
 }
 
-/// A stand-in for tests. Options carry a random challenge; a response is `{"id": <credential id>, "uv": bool, "challenge":
-/// <challenge>}` and verifies when the challenge is pending (once), the credential is registered and `uv` is true.
-pub struct FakeAuthn {
-    logins: Pending<()>,
-    enrolls: Pending<()>,
-}
-
-impl Default for FakeAuthn {
-    fn default() -> Self {
-        FakeAuthn {
-            logins: Pending::new(),
-            enrolls: Pending::new(),
-        }
-    }
-}
-
-fn fake_challenge() -> String {
-    let b = crate::engine::random::<16>();
-    URL_SAFE_NO_PAD.encode(b)
-}
-
-impl Authn for FakeAuthn {
-    fn login_options(&self, creds: &[StoredCred], now_ms: i64) -> Result<Value, AuthnError> {
-        if creds.is_empty() {
-            return Err(AuthnError::NoCredentials);
-        }
-        let c = fake_challenge();
-        self.logins.put(c.clone(), (), now_ms);
-        Ok(
-            serde_json::json!({"publicKey": {"challenge": c, "rpId": "fake", "userVerification": "required",
-            "allowCredentials": creds.iter().map(|c| serde_json::json!({"type":"public-key","id":c.id})).collect::<Vec<_>>()}}),
-        )
-    }
-
-    fn login_verify(
-        &self,
-        response: &Value,
-        creds: &[StoredCred],
-        now_ms: i64,
-    ) -> Result<LoginOk, AuthnError> {
-        let challenge = response
-            .get("challenge")
-            .and_then(Value::as_str)
-            .ok_or(AuthnError::Rejected)?;
-        self.logins
-            .take(challenge, now_ms)
-            .ok_or(AuthnError::Rejected)?;
-        let id = response
-            .get("id")
-            .and_then(Value::as_str)
-            .ok_or(AuthnError::Rejected)?;
-        if !creds.iter().any(|c| c.id == id) {
-            return Err(AuthnError::Rejected);
-        }
-        if response.get("uv").and_then(Value::as_bool) != Some(true) {
-            return Err(AuthnError::NoUserVerification);
-        }
-        Ok(LoginOk {
-            credential_id: id.to_string(),
-            updated: None,
-        })
-    }
-
-    fn enroll_options(&self, _existing: &[StoredCred], now_ms: i64) -> Result<Value, AuthnError> {
-        let c = fake_challenge();
-        self.enrolls.put(c.clone(), (), now_ms);
-        Ok(serde_json::json!({"publicKey": {"challenge": c, "rp": {"id": "fake"}}}))
-    }
-
-    fn enroll_verify(&self, response: &Value, now_ms: i64) -> Result<StoredCred, AuthnError> {
-        let challenge = response
-            .get("challenge")
-            .and_then(Value::as_str)
-            .ok_or(AuthnError::Rejected)?;
-        self.enrolls
-            .take(challenge, now_ms)
-            .ok_or(AuthnError::Rejected)?;
-        let id = response
-            .get("id")
-            .and_then(Value::as_str)
-            .ok_or(AuthnError::Rejected)?;
-        Ok(StoredCred {
-            id: id.to_string(),
-            json: "{}".to_string(),
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -387,32 +299,6 @@ mod tests {
         let body = serde_json::json!({"id":"x","rawId":"x","type":"public-key","response":{"clientDataJSON":cd,"attestationObject":"AA"}});
         assert_eq!(
             a.enroll_verify(&body, 10_000 + PENDING_TTL_MS + 1).err(),
-            Some(AuthnError::Rejected)
-        );
-    }
-
-    #[test]
-    fn the_fake_ceremony_is_single_use_and_wants_uv() {
-        let a = FakeAuthn::default();
-        let cred = StoredCred {
-            id: "c1".into(),
-            json: "{}".into(),
-        };
-        let o = a.login_options(std::slice::from_ref(&cred), 0).unwrap();
-        let ch = o
-            .pointer("/publicKey/challenge")
-            .and_then(Value::as_str)
-            .unwrap()
-            .to_string();
-        let no_uv = serde_json::json!({"id":"c1","uv":false,"challenge":ch});
-        assert_eq!(
-            a.login_verify(&no_uv, std::slice::from_ref(&cred), 1).err(),
-            Some(AuthnError::NoUserVerification)
-        );
-        // the failed attempt used the challenge up
-        let ok = serde_json::json!({"id":"c1","uv":true,"challenge":ch});
-        assert_eq!(
-            a.login_verify(&ok, std::slice::from_ref(&cred), 2).err(),
             Some(AuthnError::Rejected)
         );
     }

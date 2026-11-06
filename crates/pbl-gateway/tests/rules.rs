@@ -303,7 +303,7 @@ async fn h3_owner_reads_stop_with_the_halt() {
     let r = tokio::task::spawn_blocking(move || gw.ack_order("x"))
         .await
         .unwrap();
-    assert_eq!(r.unwrap_err().reason, "reads_stopped");
+    assert_eq!(r.unwrap_err().reason, "reads-stopped");
     assert_eq!(h.ctl.requests().len(), before);
 }
 

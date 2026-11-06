@@ -111,7 +111,7 @@ async fn f26_a_new_ledger_with_a_live_order_halts_with_unknown_order() {
     let pending = h.gw.ack_list();
     assert!(!pending.is_empty());
     let refusal = h.gw.resume(&[Code::UnknownOrder], false).unwrap_err();
-    assert_eq!(refusal.reason, "unacked_orders");
+    assert_eq!(refusal.reason, "unacked-orders");
 }
 
 #[tokio::test(flavor = "multi_thread")]

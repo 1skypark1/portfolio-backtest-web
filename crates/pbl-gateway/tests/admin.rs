@@ -126,7 +126,7 @@ async fn halt_status_and_the_resume_gate_over_the_socket() {
         })
         .await;
     assert!(
-        matches!(&r, Response::Refused { reason, .. } if reason == "codes_mismatch"),
+        matches!(&r, Response::Refused { reason, .. } if reason == "codes-mismatch"),
         "{r:?}"
     );
     assert!(s.w.h.halt_codes().contains(&Code::OwnerHalt));
@@ -148,7 +148,7 @@ async fn halt_status_and_the_resume_gate_over_the_socket() {
             confirm_single_issuer: false,
         })
         .await;
-    assert!(matches!(&r, Response::Refused { reason, .. } if reason == "not_halted"));
+    assert!(matches!(&r, Response::Refused { reason, .. } if reason == "not-halted"));
     assert_eq!(s.w.h.ctl.post_order_count(), 0);
 }
 
@@ -157,7 +157,7 @@ async fn a_ledger_cannot_be_created_through_a_running_gateway() {
     let s = start_admin(fixed()).await;
     for recover in [false, true] {
         let r = s.call(Request::LedgerInit { recover }).await;
-        assert!(matches!(&r, Response::Refused { reason, .. } if reason == "gateway_running"));
+        assert!(matches!(&r, Response::Refused { reason, .. } if reason == "gateway-running"));
     }
     assert_eq!(
         s.call(Request::LedgerVerify {}).await,

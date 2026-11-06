@@ -166,7 +166,7 @@ impl Harness {
 // ---------------------------------------------------------------------------------------------------------------
 // HTTP side: the real router on a loopback port, reached with a raw HTTP/1.1 client
 
-use pbl_gateway::authn::FakeAuthn;
+use pbl_gateway::authn::{Authn, AuthnError, LoginOk, StoredCred};
 use pbl_gateway::http::{App, router};
 use pbl_gateway::push::WebPush;
 use pbl_gateway::session::AuthState;
@@ -433,5 +433,94 @@ impl Harness {
                 }],
             );
         }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// A fake WebAuthn ceremony for the HTTP tests. It lives here, in a test helper, and not in the library: no build of the
+// service can wire it in. Options carry a random challenge; a response is `{"id", "uv", "challenge"}` and verifies when the
+// challenge is pending (once), the credential is registered and `uv` is true. The real ceremony is in tests/webauthn.rs.
+
+use serde_json::Value;
+use std::collections::HashSet;
+use std::sync::Mutex;
+
+#[derive(Default)]
+pub struct FakeAuthn {
+    logins: Mutex<HashSet<String>>,
+    enrolls: Mutex<HashSet<String>>,
+}
+
+fn fake_challenge() -> String {
+    use base64::Engine;
+    let mut b = [0u8; 16];
+    getrandom::fill(&mut b).unwrap();
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
+}
+
+impl Authn for FakeAuthn {
+    fn login_options(&self, creds: &[StoredCred], _now_ms: i64) -> Result<Value, AuthnError> {
+        if creds.is_empty() {
+            return Err(AuthnError::NoCredentials);
+        }
+        let c = fake_challenge();
+        self.logins.lock().unwrap().insert(c.clone());
+        Ok(
+            serde_json::json!({"publicKey": {"challenge": c, "rpId": "fake", "userVerification": "required",
+            "allowCredentials": creds.iter().map(|c| serde_json::json!({"type":"public-key","id":c.id})).collect::<Vec<_>>()}}),
+        )
+    }
+
+    fn login_verify(
+        &self,
+        response: &Value,
+        creds: &[StoredCred],
+        _now_ms: i64,
+    ) -> Result<LoginOk, AuthnError> {
+        let challenge = response
+            .get("challenge")
+            .and_then(Value::as_str)
+            .ok_or(AuthnError::Rejected)?;
+        if !self.logins.lock().unwrap().remove(challenge) {
+            return Err(AuthnError::Rejected);
+        }
+        let id = response
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or(AuthnError::Rejected)?;
+        if !creds.iter().any(|c| c.id == id) {
+            return Err(AuthnError::Rejected);
+        }
+        if response.get("uv").and_then(Value::as_bool) != Some(true) {
+            return Err(AuthnError::NoUserVerification);
+        }
+        Ok(LoginOk {
+            credential_id: id.to_string(),
+            updated: None,
+        })
+    }
+
+    fn enroll_options(&self, _existing: &[StoredCred], _now_ms: i64) -> Result<Value, AuthnError> {
+        let c = fake_challenge();
+        self.enrolls.lock().unwrap().insert(c.clone());
+        Ok(serde_json::json!({"publicKey": {"challenge": c, "rp": {"id": "fake"}}}))
+    }
+
+    fn enroll_verify(&self, response: &Value, _now_ms: i64) -> Result<StoredCred, AuthnError> {
+        let challenge = response
+            .get("challenge")
+            .and_then(Value::as_str)
+            .ok_or(AuthnError::Rejected)?;
+        if !self.enrolls.lock().unwrap().remove(challenge) {
+            return Err(AuthnError::Rejected);
+        }
+        let id = response
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or(AuthnError::Rejected)?;
+        Ok(StoredCred {
+            id: id.to_string(),
+            json: "{}".to_string(),
+        })
     }
 }
