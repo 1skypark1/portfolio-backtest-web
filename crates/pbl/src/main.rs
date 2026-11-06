@@ -42,6 +42,7 @@ fn main() {
         ),
         default_dir: default_dir(std::env::var_os("PBL_DIR"), std::env::var_os("HOME")),
         timeout: Duration::from_secs(120),
+        poll: Duration::from_secs(2),
         now_ms: now_ms(),
         uid: running_uid,
     };

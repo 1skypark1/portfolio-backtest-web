@@ -15,6 +15,15 @@ export function b64urlToBytes(text: string): Uint8Array {
   return out
 }
 
+// The short fingerprint the Mac shows before the owner approves a new passkey (SEC2): SHA-256 of the credential id as sent to
+// the gateway (base64url), first 8 bytes, lowercase hex in groups of four. Computed here from what this device made, so a
+// passkey someone else registered with the same code shows a different value on the Mac.
+export async function credentialFingerprint(credentialId: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(credentialId)))
+  const hex = Array.from(digest.slice(0, 8), (b) => b.toString(16).padStart(2, '0')).join('')
+  return [0, 4, 8, 12].map((i) => hex.slice(i, i + 4)).join('-')
+}
+
 const buffer = (text: string): ArrayBuffer => b64urlToBytes(text).buffer as ArrayBuffer
 const encode = (data: ArrayBuffer): string => bytesToB64url(new Uint8Array(data))
 

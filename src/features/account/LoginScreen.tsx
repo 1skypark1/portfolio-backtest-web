@@ -1,10 +1,11 @@
 // Sign in with the passkey, or register this device with a one-time code issued on the Mac (docs/CONTRACT.md §8.12 W3).
-// The code is typed exactly as the Mac prints it; the gateway counts wrong tries and burns the code after five.
+// The code is typed exactly as the Mac prints it; the gateway counts wrong tries and burns the code after five. A registered
+// passkey works only after the owner approves it on the Mac, comparing the fingerprint shown here with the one there (SEC2).
 
 import { useState } from 'react'
 import { GatewayError, authOptions, authVerify, enrollOptions, enrollVerify } from '../../api/gateway'
 import { errorText } from './ui'
-import { createPasskey, isCancelled, passkeysSupported, signWithPasskey } from './webauthn'
+import { createPasskey, credentialFingerprint, isCancelled, passkeysSupported, signWithPasskey } from './webauthn'
 
 function loginMessage(error: unknown): string {
   if (isCancelled(error)) return '패스키 확인을 취소했거나 시간이 지났습니다.'
@@ -35,7 +36,7 @@ function enrollMessage(error: unknown): string {
 export function LoginScreen({ onSignedIn }: { onSignedIn(): void }) {
   const [busy, setBusy] = useState<'login' | 'enroll' | null>(null)
   const [error, setError] = useState('')
-  const [enrolled, setEnrolled] = useState(false)
+  const [enrolled, setEnrolled] = useState<string | null>(null)
   const [code, setCode] = useState('')
   const supported = passkeysSupported()
 
@@ -59,8 +60,9 @@ export function LoginScreen({ onSignedIn }: { onSignedIn(): void }) {
     setError('')
     try {
       const options = await enrollOptions(typed)
-      await enrollVerify(typed, await createPasskey(options))
-      setEnrolled(true)
+      const credential = await createPasskey(options)
+      await enrollVerify(typed, credential)
+      setEnrolled(await credentialFingerprint(String(credential.rawId)))
       setCode('')
     } catch (e) {
       setError(enrollMessage(e))
@@ -114,7 +116,7 @@ export function LoginScreen({ onSignedIn }: { onSignedIn(): void }) {
         </button>
         {enrolled ? (
           <p className="acct-ok" role="status" data-testid="enroll-done">
-            등록했습니다. 위의 “패스키로 로그인”을 누르세요.
+            등록을 요청했습니다. Mac에서 승인하세요. Mac 터미널의 지문이 <strong data-testid="enroll-fingerprint">{enrolled}</strong>와 같을 때만 yes를 입력합니다. 승인한 뒤 위의 “패스키로 로그인”을 누르세요.
           </p>
         ) : null}
       </form>

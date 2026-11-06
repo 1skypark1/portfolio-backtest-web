@@ -124,6 +124,11 @@ test.describe('without a session', () => {
     await page.getByTestId('enroll-button').click()
     await expect(page.getByTestId('enroll-done')).toBeVisible()
     expect(gw.credentialIds).toHaveLength(1)
+    // SEC2: the phone shows the fingerprint the Mac shows (SHA-256 of the credential id, first 8 bytes) and says to approve there
+    await expect(page.getByTestId('enroll-done')).toContainText('Mac에서 승인하세요')
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(gw.credentialIds[0])))
+    const hex = Array.from(digest.slice(0, 8), (b) => b.toString(16).padStart(2, '0')).join('')
+    await expect(page.getByTestId('enroll-fingerprint')).toHaveText(hex.match(/.{4}/g)!.join('-'))
     const verify = callsTo(gw, 'POST', '/api/v1/enroll/verify').at(-1)!
     expect((verify.body as { code: string }).code).toBe('a1b2c3d4')
     expect(verify.headers['x-pbl-request']).toBe('1')
