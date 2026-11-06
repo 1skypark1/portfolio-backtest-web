@@ -1,0 +1,67 @@
+# 데이터 자동 업데이트
+
+평일 아침 7시(시스템 시간대, KST 기준)에 원본 체크아웃에서 `update_data.py --incremental`을 도는 launchd 사용자 작업이다. 시장 탭이 최신이려면 업데이트가 매일 돌아야 해서 만들었다([#1](https://github.com/1skypark1/portfolio-backtest-web/issues/1)). 소유자의 일반 사용자 계정에서만 설치한다. M6 게이트웨이(서비스 사용자 `pblsvc`의 LaunchAgent, [런북](m6/runbook.md))와는 라벨, 파일, 사용자가 모두 따로다.
+
+## 무엇이 설치되나
+
+| 항목 | 값 |
+|---|---|
+| 라벨 | `local.pbl.update` |
+| 정의 | `~/Library/LaunchAgents/local.pbl.update.plist` (템플릿 [`ops/pbl-update.plist.tmpl`](../ops/pbl-update.plist.tmpl)) |
+| 실행 | 원본 체크아웃의 `.venv/bin/python scripts/update_data.py --incremental`, [`ops/auto-update-run.sh`](../ops/auto-update-run.sh)를 거쳐 돈다 |
+| 시각 | 월~금 07:00(시스템 시계). 잠든 사이 놓친 실행은 깨어날 때 돈다. 꺼져 있던 때의 실행은 건너뛴다(다음 증분이 따라잡는다) |
+| 로그 | `~/Library/Logs/pbl/update.log` (append, 실행마다 `START`와 `OK`·`FAILED exit=N` 줄) |
+
+설치 때 업데이트를 바로 돌리지 않는다(`RunAtLoad` 없음). 실패해도 되풀이해서 다시 돌리지 않는다(`KeepAlive` 없음).
+
+겹침 방지: `update_data.py`가 `data/.update.lock`을 잡는다([CONTRACT §1](CONTRACT.md)). 다른 업데이트(수동 실행 포함)가 살아 있으면 새 실행은 데이터를 건드리지 않고 `업데이트 시작하지 않음 … 다른 업데이트가 실행 중`을 남기고 exit 1로 끝난다. 이 줄과 `FAILED exit=1`이 로그에 남는다. launchd도 아직 도는 같은 작업을 다시 시작하지 않는다. 죽은 프로세스가 남긴 잠금은 다음 실행이 넘겨받는다.
+
+설치 스크립트는 git 워크트리를 거부한다(워크트리에는 기준선이 없어 업데이트가 매번 실패한다). `.venv`, `scripts/update_data.py`, `ops/auto-update-run.sh`가 없어도 거부한다. 기준선(`data/normalized`)이 없으면 경고한다.
+
+## 설치
+
+소유자 티켓([#11](https://github.com/1skypark1/portfolio-backtest-web/issues/11))에서 설치한다. 아래 `ops/` 명령은 모두 원본 체크아웃(`~/Projects/portfolio-backtest-web`) 폴더에서 돌린다. 기본이 dry run이라 먼저 계획만 보인다.
+
+```bash
+ops/install-auto-update.sh
+```
+
+계획이 맞으면 `--apply`로 설치한다. plist를 쓰고 로그 폴더를 만들고 `launchctl bootout`(있으면) 뒤 `bootstrap`한다. 다시 실행해도 같은 상태로 수렴한다.
+
+```bash
+ops/install-auto-update.sh --apply
+```
+
+시스템 시간대가 KST가 아니면 경고가 나온다(07:00이 시스템 시계를 따르기 때문이다).
+
+## 확인
+
+```bash
+launchctl print gui/$(id -u)/local.pbl.update | head -20
+```
+
+```bash
+tail -n 30 ~/Library/Logs/pbl/update.log
+```
+
+```bash
+launchctl kickstart gui/$(id -u)/local.pbl.update
+```
+
+세 번째 줄은 시각을 기다리지 않고 지금 한 번 돌린다(선택). 정상이면 로그에 `START … --incremental`, 업데이트 출력, `OK exit=0`이 이어진다. 실패하면 원인 줄 바로 뒤에 `FAILED exit=N`이 있고, 기존 데이터는 그대로다([CONTRACT §1](CONTRACT.md)의 원자적 승격). 일지(`data/.promote_journal.json`)가 남은 채 실패하면 다음 실행이 먼저 복구한다.
+
+로그는 하루 몇 줄씩 쌓이는 일반 텍스트다. 커지면 지워도 된다(`: > ~/Library/Logs/pbl/update.log`).
+
+## 제거
+
+```bash
+ops/uninstall-auto-update.sh --apply
+```
+
+launchd에서 내리고 plist만 지운다. 로그와 `data/`는 건드리지 않는다. `--apply` 없이 돌리면 지울 것만 보인다.
+
+## 한계
+
+- 첫 실행은 소유자가 직접 확인한다. launchd가 실제로 등록되고 07:00에 도는지는 설치 뒤 첫 평일에야 알 수 있고, 이 저장소의 테스트는 launchctl을 대역으로 쓴다.
+- 증분 업데이트가 `--accept-restatement`가 필요한 변경(과거 수익률 변경, 분배 감소 등)을 만나면 실패하고 데이터는 그대로다. 에이전트도 이 스케줄도 승인하지 않는다. 로그의 원인을 보고 소유자가 판단한다.
+- 사용자 로그인 세션이 없으면 사용자 LaunchAgent가 돌지 않는다. 로그아웃 상태의 Mac에서는 돌지 않는다.
