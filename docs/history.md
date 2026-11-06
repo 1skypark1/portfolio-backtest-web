@@ -6,6 +6,7 @@
 
 - **발견:** main CI(Linux)에서 `a_regular_file_where_the_socket_belongs_blocks_creation`이 실패했다. 소켓 자리의 일반 파일에 `connect()`하면 Linux는 `ECONNREFUSED`를 돌려줘 코드가 죽은 소켓으로 보고 생성을 허용했다. macOS는 다른 errno라 로컬에서는 통과했다.
 - **고친 것:** 연결 전에 `symlink_metadata`로 파일 종류를 보고, 소켓이 아니면(일반 파일, 폴더, 심볼릭 링크) 막는다. `ECONNREFUSED`를 죽은 소켓으로 보는 것은 실제 소켓 파일일 때만이다. 시험은 그대로이고 이제 두 플랫폼에서 같은 뜻이다.
+- **1차 검토:** 차단 0, 수정 권장 1. 권장(`symlink_metadata`가 NotFound 아닌 오류로 실패해도 허용하던 것)은 NotFound만 허용하고 나머지는 막도록 고쳤고, 시험이 막힌 분기("not a socket")를 고정한다.
 - **교훈:** errno에 기대는 판정은 플랫폼 시험(CI)에서야 드러난다. 파일 종류를 먼저 본다.
 
 ## 2026-11-06: M6 S11 후속, 목표 창을 지금 목표로 채움·체결 행 부호·테마 스크립트 (Claude Sonnet 5.5 high)

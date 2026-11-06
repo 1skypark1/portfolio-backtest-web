@@ -162,6 +162,7 @@ fn a_regular_file_where_the_socket_belongs_blocks_creation() {
     fs::write(d.0.join("admin.sock"), b"x").unwrap();
     let o = create_ok(&d.0);
     assert_eq!(o.code, 1);
+    assert!(o.err.contains("not a socket"), "{}", o.err);
     assert!(!d.0.join("ledger.db").exists());
 }
 

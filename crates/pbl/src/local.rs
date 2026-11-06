@@ -103,8 +103,10 @@ fn check_dir(dir: &Path, uid: Option<u32>) -> Result<PathBuf, &'static str> {
 /// (permission denied, not a socket, ...) cannot be told apart from a live one, so it blocks.
 fn check_no_gateway(dir: &Path) -> Result<(), &'static str> {
     let sock = dir.join(SOCKET_FILE);
-    let Ok(meta) = fs::symlink_metadata(&sock) else {
-        return Ok(());
+    let meta = match fs::symlink_metadata(&sock) {
+        Ok(m) => m,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(_) => return Err("cannot look at the socket path in the storage folder"),
     };
     // `connect()` on something that is not a socket fails differently per platform (Linux: ECONNREFUSED), so only a real
     // socket file may be judged dead by a refused connection.
