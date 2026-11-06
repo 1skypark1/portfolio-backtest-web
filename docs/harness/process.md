@@ -17,11 +17,11 @@
 | 소유자 보고 | — | 병합 보고(결과·근거·한계·마찰과 결정) |
 | 회고 | `/retro` | friction-log·history 기록, routing-state 갱신 누락 확인 |
 
-진입로: `/triage`(다른 사람이 만든 이슈), `/diagnosing-bugs`(어려운 버그), `/wayfinder`(한 세션에 안 들어가는 큰 일), `/improve-codebase-architecture`(유지보수). 원본의 user-invoked 스킬(to-spec, to-tickets, implement, implement-spec, triage, retro, grill-with-docs, wayfinder, handoff)은 소유자가 직접 친다.
+진입로: `/triage`(다른 사람이 만든 이슈), `/diagnosing-bugs`(어려운 버그), `/wayfinder`(한 세션에 안 들어가는 큰 일), `/improve-codebase-architecture`(유지보수). 원본의 사용자 호출 스킬(`disable-model-invocation: true`: to-spec, to-tickets, implement, implement-spec, triage, retro, grill-with-docs, wayfinder, handoff 등)은 소유자가 자기 창에서 직접 친다. 지휘 세션이 연 세션에서는 슬래시 명령이 펼쳐지지 않는다(`start_session` 첫 줄도 `send_message`도, F23). 그런 세션은 플러그인 캐시의 SKILL.md(`~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/<묶음>/<이름>/SKILL.md`)를 읽고, 소유자가 그 명령을 친 것처럼 브리프의 인자로 그대로 따른다(2026-11-06 소유자 결정).
 
 ### 세션과 라우팅
 
-- **여러 세션이 필요한 작업**: to-spec·to-tickets 뒤 티켓마다 새 세션을 연다. 원본의 티켓 사이 `/clear` 자리를 이 새 세션이 맡는다. 지휘 세션에서 `/clear` 뒤 구현하면 routing-state가 아니라 지휘 세션 모델로 돈다(F22). 세션은 routing-state 값으로 열고 [이중 확인](#모델과-effort-라우팅)을 한다. 첫 메시지의 첫 줄은 `/mattpocock-skills:implement #N`이고, 같은 메시지의 다음 줄(인자)에 프로젝트 층을 붙인다: 첫 턴 model·effort 확인, 게이트 대응, [병합](#구현-세션의-병합) 절차, history 판정 줄. 티켓 내용은 되풀이하지 않는다(티켓이 context pointer다).
+- **여러 세션이 필요한 작업**: to-spec·to-tickets 뒤 티켓마다 새 세션을 연다. 원본의 티켓 사이 `/clear` 자리를 이 새 세션이 맡는다. 지휘 세션에서 `/clear` 뒤 구현하면 routing-state가 아니라 지휘 세션 모델로 돈다(F22). 세션은 routing-state 값으로 열고 [이중 확인](#모델과-effort-라우팅)을 한다. 브리프는 첫 턴 model·effort 확인으로 시작하고, "`~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/engineering/implement/SKILL.md`를 읽고 `/mattpocock-skills:implement #N`을 받은 것처럼 그대로 따르라"를 적는다. 그 뒤에 프로젝트 층을 붙인다: 게이트 대응, [병합](#구현-세션의-병합) 절차, history 판정 줄. 티켓 내용은 되풀이하지 않는다(티켓이 context pointer다). SKILL.md가 부르는 모델 호출 스킬(`tdd`, `code-review`)은 Skill 도구로 `mattpocock-skills:` 이름을 써서 부른다.
 - **한 세션에 들어가는 작업**: 원본대로 spec·tickets 없이 같은 창에서 `/implement`로 이어 간다. 지휘 세션의 모델로 돌므로 [B 계수](#effort-적응-규칙)에 넣지 않고 판정만 history에 적는다.
 - **서브에이전트 라우팅**: 원본 스킬은 서브에이전트의 모델을 정하지 않으므로 아래 값을 호출에 적는다.
 
@@ -88,7 +88,7 @@
 - 한도: Fable 한도가 차면 같은 작업을 Opus 같은 effort로 잇고 회고에 적는다. Fable을 headless로 돌리지 않는다. 구독 사용량이 한도에 가까우면 한 단계 낮춘다. 단 Fable의 데이터 감사는 위 대체 규칙으로만 옮긴다.
 - 지휘 세션이 라우팅에 없는 모델이면 한 줄로 알리고 전환을 제안한다. 답이 없으면 계속하되 자기 일은 조율과 기록으로 줄인다.
 - `start_session`은 호출자보다 높은 모델을 무시하고 effort도 호출자 이하만 받는다. 소유자는 지휘 세션을 상위 모델로 연다(2026-11-05 결정). 그래도 지휘 세션이 더 낮으면 모델이 고정된 서브에이전트에 맡기거나 아래 확인과 변경으로 맞춘다.
-- 구현자 브리프의 effort는 [`routing-state.md`](routing-state.md)의 현재 값을 적는다(까다로우면 한 단계 위). 시작한 세션의 모델·effort는 `start_session` 직후 `get_session`으로 확인하고, 라우팅과 다르면 `set_session_model`·`set_session_effort`로 맞춘 뒤 다시 확인한다(이중 확인). 이 도구들은 호출자보다 높은 값도 받는다. 첫 턴은 호출자 수준의 설정으로 돈다. 그래서 브리프 맨 앞(`/implement` 세션은 슬래시 명령 줄 바로 다음 줄)에 "첫 턴에 `get_session(\"self\")`로 model·effort를 확인하고, 라우팅과 다르면 아무 작업도 하지 말고 멈춰라"를 넣는다. 지휘 세션은 `get_session`, `set_session_*`로 맞춘 뒤 `SendMessage`로 작업을 이어 가게 한다. 도구 승인창을 없애려면 소유자가 `.claude/settings.json`의 allow에 세 도구를 넣는다(에이전트가 권한 설정을 바꾸는 것은 자동 모드 분류기가 막았다). 앱이 더 비싼 모델 전환에 거는 자체 확인은 이 설정으로 끌 수 없다.
+- 구현자 브리프의 effort는 [`routing-state.md`](routing-state.md)의 현재 값을 적는다(까다로우면 한 단계 위). 시작한 세션의 모델·effort는 `start_session` 직후 `get_session`으로 확인하고, 라우팅과 다르면 `set_session_model`·`set_session_effort`로 맞춘 뒤 다시 확인한다(이중 확인). 이 도구들은 호출자보다 높은 값도 받는다. 첫 턴은 호출자 수준의 설정으로 돈다. 그래서 브리프 맨 앞에 "첫 턴에 `get_session(\"self\")`로 model·effort를 확인하고, 라우팅과 다르면 아무 작업도 하지 말고 멈춰라"를 넣는다. 지휘 세션은 `get_session`, `set_session_*`로 맞춘 뒤 `SendMessage`로 작업을 이어 가게 한다. 도구 승인창을 없애려면 소유자가 `.claude/settings.json`의 allow에 세 도구를 넣는다(에이전트가 권한 설정을 바꾸는 것은 자동 모드 분류기가 막았다). 앱이 더 비싼 모델 전환에 거는 자체 확인은 이 설정으로 끌 수 없다.
 
 ### effort 적응 규칙
 

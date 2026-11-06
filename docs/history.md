@@ -8,8 +8,8 @@
 - 하네스: AGENTS.md에 개발 흐름은 원본 스킬, 스킬 이름은 `mattpocock-skills:` 버전, GitHub Issues도 저장소 기록이라고 적었다. [프로세스](harness/process.md)의 "개발 루프"와 "역할"을 "개발 흐름"(원본 대응 표, 세션과 라우팅, 게이트와 검토, 트래커와 커밋, 도메인 문서, 그 밖의 스킬)으로 바꿨다. `planner` 정의를 지우고 `reviewer`를 최소 읽기 전용 정의로 다시 썼다. 결정은 [decisions](decisions.md#mattpocock-skills-도입-2026-11-06), 마찰은 F20~F22, F4 정정.
 - 라우팅 상태: 판정 기준이 바뀌었다. 1차 독립 검토는 `mattpocock-skills:code-review` 두 축과 data-auditor이고, 냄새는 세지 않는다. 연속 횟수는 그대로 잇는다(소유자 결정). 문서·계약·하네스 단위에 `CLAUDE.md`, `GLOSSARY.md`, `.out-of-scope/`를 더했다.
 - 검토: 원본 흐름의 첫 실습으로 `mattpocock-skills:code-review`(기준 `main`, 명세는 승인한 계획)를 `reviewer` 정의(Opus high)로 두 축 병렬 실행했다. 1차 검토: 차단 2, 수정 권장 4(판정 대응 기준. Standards의 문서 규칙 위반 3은 수정 권장, Spec (c) 1과 (a) 1은 차단, (b) 1은 수정 권장, 냄새 6은 세지 않음). 지휘 세션의 같은 창 작업이라 B 계수에 넣지 않는다. 고친 것: 저장소에 정의 없는 ID(V6, G1 등)를 풀어 썼고, F4 정정을 결정 줄로 옮겼고, 잘못 인용한 F12를 F22로, 남은 "계획 초안"을 고쳤고, reviewer 정지 목록에 배포·브라우저를 되돌렸고, 냄새 문구 중복을 판정 대응 한 곳으로 모았다. 남은 차단(`/implement`를 소유자가 친다는 줄과 지휘 세션이 첫 줄로 보낸다는 줄의 모순)은 아래 F23과 함께 소유자 결정을 기다린다.
-- 게이트: 워크트리 `npm run check`에서 vitest 675 통과(건너뜀 42, 실데이터 없음), cargo 통과. pytest는 워크트리에 `.venv`가 없어 돌지 않았다. 병합할 때 원본 체크아웃에서 다시 돌린다.
-- 준비 상태 확인(새 워크트리 세션, Haiku low): 스킬 노출, Agent skills 블록과 `docs/agents/` 읽기, Opus `reviewer` 서브에이전트는 통과했다. 사용자 호출 스킬의 슬래시 명령은 `start_session` 첫 줄로도 `send_message`로도 펼쳐지지 않았다(F23). 그래서 `main`에 병합하지 않았다.
+- 게이트: 원본 체크아웃이 소유자 설치용 태그 `m6-install-1`에 있어 건드리지 않고, 워크트리에서 원본의 `.venv`를 잠시 링크해 `npm run check`를 돌렸다. vitest 675 통과(건너뜀 42), cargo 통과, pytest 744 통과(건너뜀 30), 도구 24 통과. 건너뛴 것은 워크트리에 실데이터가 없어서다. 문서·하네스만 바뀌어 `check:data`는 해당하지 않고, push는 CI를 돌리지 않는다.
+- 준비 상태 확인(새 워크트리 세션, Haiku low): 스킬 노출, Agent skills 블록과 `docs/agents/` 읽기, Opus `reviewer` 서브에이전트는 통과했다. 사용자 호출 스킬의 슬래시 명령은 `start_session` 첫 줄로도 `send_message`로도 펼쳐지지 않았다(F23). 소유자가 "SKILL.md를 읽고 따르게"를 골랐고([decisions](decisions.md#mattpocock-skills-도입-2026-11-06) 7), 프로세스의 티켓 세션 브리프를 그렇게 고쳐 남은 차단(소유자가 친다는 줄과 첫 줄로 보낸다는 줄의 모순)도 풀렸다.
 
 ## 2026-11-06: M6 소유자 설치 안내서 (지휘 세션, Claude Opus 5.5)
 

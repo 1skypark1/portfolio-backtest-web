@@ -159,6 +159,6 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 
 - Seen: 2026-11-06. 준비 상태 확인 세션을 `start_session`으로 열고 첫 줄에 `/mattpocock-skills:ask-matt ...`를 넣었더니 스킬로 펼쳐지지 않고 일반 텍스트로 들어갔다. 세션이 연 뒤 `send_message`로 같은 줄을 보내도 펼쳐지지 않았다. 원본 스킬 39개 중 `implement`, `implement-spec`, `to-spec`, `to-tickets`, `triage`, `retro`, `grill-with-docs`, `wayfinder`, `handoff`, `ask-matt` 등 24개가 `disable-model-invocation: true`라서 모델 쪽 스킬 목록에도 없다. 프로세스의 "티켓 세션의 첫 줄은 `/mattpocock-skills:implement #N`" 설계가 그대로는 동작하지 않는다.
 - 같은 세션에서 확인된 것: `mattpocock-skills:*`의 모델 호출 스킬이 보였고, `CLAUDE.md`의 Agent skills 블록과 `docs/agents/*.md`를 읽었고, Haiku 세션이 띄운 `reviewer` 서브에이전트가 Opus 5.5(`claude-opus-5-5`)로 돌았다.
-- 결정: 대기. 티켓 세션을 어떻게 열지 소유자가 정한다. 그때까지 `main`에 병합하지 않는다.
-- Status: 대기.
+- 결정(2026-11-06, 소유자): 지휘 세션이 연 세션은 플러그인 캐시의 SKILL.md를 읽고, 소유자가 그 명령을 친 것처럼 브리프의 인자로 따른다. 원본 setup도 같은 방식으로 돌렸다. 소유자가 자기 창에서 치는 경우는 그대로 슬래시 명령이다. [프로세스](process.md) "개발 흐름"·"세션과 라우팅"을 고쳤다. 경로에 버전(1.3.1)이 들어 있어 플러그인을 업데이트하면 경로도 고친다.
+- Status: 변경함. 첫 티켓 세션에서 이 방식이 원본 절차(tdd, code-review 호출, 커밋)를 그대로 밟는지 본다.
 
