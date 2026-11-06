@@ -2,6 +2,36 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-06: M6 SEC1·SEC2 수정, CLI·런북 (SEC 세션, Claude Opus 5.5 high)
+
+S12 검토의 SEC1(차단), SEC2, SEC3, R-S2, R-S3, R-O1, R-O4, R-O7, G1을 소유자 결정 1·2·5·7대로 고쳤다. 정한 것은 [결정](decisions.md)의 "M6 SEC" 절, 계약 문장 초안은 [SEC 계약 초안](m6/sec-contract-draft.md)이다.
+
+- **SEC1.**
+  - plist 틀에 `Sockets`(`Listeners`, `127.0.0.1`, IPv4)를 두고 `ops/install.sh --port`로 채운다.
+  - 게이트웨이는 `main.rs`의 `launch_activate_socket`(유일한 unsafe, 새 의존성 없음)으로 받은 소켓만 쓴다. 소켓이 없거나 다르면 토큰 잠금보다 먼저 `CONFIG_INVALID`로 거부하고, 소켓을 받은 뒤의 거부는 대기 중인 연결을 닫는다.
+  - 카나리는 포트의 리스너 소유자(launchd 또는 서비스 사용자)와 Serve 대상(`127.0.0.1`만)을 본다.
+- **G1.** 카나리 리스너 시험을 고정한 `netstat`·`lsof`·`ps`·`ifconfig` 출력으로 바꿨다. 플랫폼 조건과 건너뜀이 없다(ops 시험 15건, 건너뜀 0).
+- **SEC2.**
+  - `/enroll/verify`는 자격을 메모리에 5분 대기시키고 코드를 없앤다.
+  - 관리 프로토콜에 `PasskeyPending`·`PasskeyApprove{fingerprint}`·`PasskeyReject`를 더했다.
+  - `passkey enroll`은 코드를 찍고 기다린 뒤 지문을 보이고 `yes`일 때만 승인한다. 승인 때 `PASSKEY_ENROLLED`를 쓴다. 등록이 대기에 들어가면 `attention` 알림을 보낸다.
+  - 폰은 자기 자격 id로 같은 지문을 계산해 보인다(`webauthn.ts`, `LoginScreen.tsx`. Rust·TS 같은 벡터, e2e 확인).
+- **R-S3.** CLI `halt`, `sessions revoke`.
+- **런북·README.** R-S2(IP 반영 전 재개하면 재시작부터), R-O4(첫날 `toss shape-check`와 `gateway.log`의 `SHAPE` 줄), R-O7(원본 체크아웃에서 빌드), SEC3(별도 Terminal.app, `sudo -k`), 포트 선점 침해 절차(즉시 `sessions revoke`, 폰 데이터 정리), plist가 바뀐 업그레이드는 `bootout` 뒤 `bootstrap`. API README의 오류 단어를 코드와 맞췄다(R-O1).
+- **시험 먼저.**
+  - 시험을 먼저 쓰고 실패를 확인했다. 게이트웨이 시작 시험은 `launchd` 모듈과 `sockets` 필드가 없어 컴파일 실패했다. ops 시험 6건, 등록 대기 시험(관리 요청 처리 없음), CLI 시험, TS 지문 시험(`credentialFingerprint is not a function`)이 실패했다.
+  - 검토 뒤의 시험(이름 속 `:1`, `localhost` 대상, 거부 뒤 큐)도 먼저 실패를 봤다. 순서 시험(`the_socket_is_checked_before_the_token_lock`)은 지금 순서를 고정하는 것이라 처음부터 통과했다.
+  - 구현과 시험이 같은 커밋에 있어 순서는 커밋으로 보이지 않는다. 커밋 `18f570b`("WIP:")는 CLI 승인 흐름, `halt`·`sessions revoke`, 런북, README를 담았다.
+- **1차 검토.**
+  - reviewer(Opus high): 차단 0, 수정 권장 5, 선택 8.
+    - 반영: 수정 권장 5건 전부(카나리 pid 파싱, 거부 뒤 큐 비우기, Serve `localhost` 거부, 포트 선점 뒤 폰 정리와 즉시 폐기, 기록), 선택 1·2·3·4·5·7·8.
+    - 반영하지 않음: 선택 6(운영 `bind` 포트 0 거부). 포트 0은 launchd가 이미 만든 소켓과의 비교만 느슨하게 하고, 시험 전부가 포트 0을 쓴다.
+  - `/security-review`: 신뢰도 7 이상 0건.
+- **한계.**
+  - launchd의 실제 동작은 실측하지 않았다(launchctl 금지). 재부팅 뒤 서비스 사용자 로그인 전과 `bootout` 동안에는 포트가 비어 있다.
+  - 등록 알림은 N4의 6시간 제한 때문에 빠질 수 있다.
+  - 대기 자격은 재시작하면 사라진다.
+
 ## 2026-11-06: S12 뒤 소유자 결정 7개 (지휘 세션, Claude Opus 5.5)
 
 - 소유자가 추천대로 정했다([결정](decisions.md)): launchd 소켓 활성화(SEC1), 등록 뒤 Mac 승인(SEC2), `diffVsCloseBp` M6 구현, 수정 병합 뒤 설치, sudo는 런북과 deny로, 좁은 후속 검토는 강등 계수에서 제외, shellcheck는 CI.

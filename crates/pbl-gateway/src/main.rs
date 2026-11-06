@@ -26,11 +26,15 @@ fn launchd_sockets() -> Result<Vec<OwnedFd>, ActivateError> {
             cnt: *mut usize,
         ) -> c_int;
         fn free(ptr: *mut c_void);
+        fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
     }
     // macOS errno values (<sys/errno.h>)
     const ENOENT: c_int = 2;
     const ESRCH: c_int = 3;
     const EALREADY: c_int = 37;
+    // <fcntl.h>
+    const F_SETFD: c_int = 2;
+    const FD_CLOEXEC: c_int = 1;
 
     let name = c"Listeners";
     debug_assert_eq!(name.to_str(), Ok(pbl_gateway::launchd::SOCKET_NAME));
@@ -60,6 +64,11 @@ fn launchd_sockets() -> Result<Vec<OwnedFd>, ActivateError> {
         }
         // SAFETY: each descriptor is open and handed to this process to own; nothing else in it holds the number.
         out.push(unsafe { OwnedFd::from_raw_fd(fd) });
+        // the listener must not leak into child processes (`/usr/bin/security` for the Keychain)
+        // SAFETY: `fd` is open and owned (just above); F_SETFD takes one int argument.
+        if unsafe { fcntl(fd, F_SETFD, FD_CLOEXEC) } != 0 {
+            bad = true;
+        }
     }
     // SAFETY: the array was allocated by launchd with malloc and is freed once, after its last read.
     unsafe { free(fds.cast()) };

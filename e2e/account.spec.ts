@@ -119,6 +119,8 @@ test.describe('without a session', () => {
     await page.getByTestId('enroll-button').click()
     await expect(page.getByTestId('login-error')).toContainText('코드')
     expect(gw.credentialIds).toEqual([])
+    // no fingerprint unless this device's own registration went through (SEC2)
+    await expect(page.getByTestId('enroll-fingerprint')).toHaveCount(0)
 
     await page.getByTestId('enroll-code').fill(' a1b2c3d4 ')
     await page.getByTestId('enroll-button').click()

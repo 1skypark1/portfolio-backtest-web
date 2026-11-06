@@ -61,35 +61,77 @@ impl Refusal {
     }
 }
 
+/// Accepts and closes whatever waits on a socket the service will not serve. launchd starts the job again whenever its socket
+/// is readable, so connections left in the queue would restart a refusing service every throttle interval. Bounded, so a flood
+/// cannot keep a refusal from finishing.
+pub fn drain(listener: &TcpListener) {
+    if listener.set_nonblocking(true).is_err() {
+        return;
+    }
+    for _ in 0..1024 {
+        if listener.accept().is_err() {
+            return;
+        }
+    }
+}
+
+/// The accepted socket, until the service starts serving on it. Dropped unused (a later start refusal), it drains its queue.
+#[derive(Debug)]
+pub struct Taken(Option<TcpListener>);
+
+impl Taken {
+    pub fn local_addr(&self) -> Option<SocketAddr> {
+        self.0.as_ref().and_then(|l| l.local_addr().ok())
+    }
+
+    /// Hands the socket over to be served; from here on nothing drains it.
+    pub fn into_listener(mut self) -> Option<TcpListener> {
+        self.0.take()
+    }
+}
+
+impl Drop for Taken {
+    fn drop(&mut self) {
+        if let Some(l) = self.0.take() {
+            drain(&l);
+        }
+    }
+}
+
 /// Takes the one socket launchd handed over, if it is a TCP socket on the configured address. `want` comes from `bind` in
-/// `settings.json`; port 0 there accepts any port (tests). The returned listener is non-blocking, ready for tokio.
+/// `settings.json`; port 0 there accepts any port (tests). The listener is non-blocking, ready for tokio. Every refused socket
+/// is drained (see [`drain`]).
 pub fn take(
     handed: Result<Vec<OwnedFd>, ActivateError>,
     want: SocketAddr,
-) -> Result<TcpListener, Refusal> {
+) -> Result<Taken, Refusal> {
     let mut fds = handed.map_err(Refusal::Missing)?;
     if fds.is_empty() {
         return Err(Refusal::Missing(ActivateError::NoSuchSocket));
     }
     if fds.len() != 1 {
+        for fd in fds {
+            drain(&TcpListener::from(fd));
+        }
         return Err(Refusal::Mismatch);
     }
     let Some(fd) = fds.pop() else {
         return Err(Refusal::Mismatch);
     };
-    let listener = TcpListener::from(fd);
+    // from here on, a refusal drains the socket when `taken` drops
+    let taken = Taken(Some(TcpListener::from(fd)));
     // a descriptor that is not a socket has no local address
-    let addr = listener.local_addr().map_err(|_| Refusal::Mismatch)?;
+    let addr = taken.local_addr().ok_or(Refusal::Mismatch)?;
     if addr.ip() != want.ip() || !addr.ip().is_loopback() {
         return Err(Refusal::Mismatch);
     }
     if want.port() != 0 && addr.port() != want.port() {
         return Err(Refusal::Mismatch);
     }
-    listener
-        .set_nonblocking(true)
-        .map_err(|_| Refusal::Mismatch)?;
-    Ok(listener)
+    match taken.0.as_ref().map(|l| l.set_nonblocking(true)) {
+        Some(Ok(())) => Ok(taken),
+        _ => Err(Refusal::Mismatch),
+    }
 }
 
 #[cfg(test)]
@@ -106,6 +148,7 @@ mod tests {
         let addr = l.local_addr().unwrap();
         let got = take(Ok(vec![l.into()]), addr).unwrap();
         assert_eq!(got.local_addr().unwrap(), addr);
+        assert_eq!(got.into_listener().unwrap().local_addr().unwrap(), addr);
         // port 0 in `bind` takes any port on that address
         let l = lo();
         let addr = l.local_addr().unwrap();

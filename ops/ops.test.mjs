@@ -190,6 +190,11 @@ test('canary: the port held by another account fails (SEC1); the service user pa
   assert.equal(dev.code, 1)
   assert.ok(!dev.out.includes('devuser') && !dev.out.includes('4242') && !dev.out.includes('Code Helper'), 'no names or pids are printed')
 
+  // a name that itself ends a word in ":<digits>" must not pass for launchd's pid 1
+  const sly = await canaryWith({ netstat: `${NETSTAT_HEAD}\n${netstatRow('127.0.0.1.8787', 'evil:1 x:4242')}`, ps: { 1: 'root', 4242: 'thirduser' } })
+  assert.match(sly.out, /FAIL {2}the port is held by 1 process\(es\) of another account/)
+  assert.doesNotMatch(sly.out, /PASS {2}the port is held/)
+
   // root but not launchd
   const root = await canaryWith({ netstat: `${NETSTAT_HEAD}\n${netstatRow('127.0.0.1.8787', 'somed:90')}`, ps: { 90: 'root' } })
   assert.match(root.out, /FAIL {2}the port is held by 1 process\(es\) of another account/)
@@ -250,6 +255,10 @@ test('canary: Funnel on fails, Funnel off with a loopback proxy passes, no addre
   const bad = stubTailscale(dir, JSON.stringify({ Web: { 'h:443': { Handlers: { '/': { Proxy: 'http://0.0.0.0:8787' } } } } }, null, 2))
   const c = await runCanary(['--service-user', 'pblsvc', '--dir', '/nonexistent-pbl-dir', '--port', '8787'], { PBL_CANARY_TAILSCALE: bad })
   assert.match(c.out, /FAIL {2}a Serve entry proxies somewhere other/)
+  // launchd holds only IPv4 127.0.0.1; "localhost" may go to ::1, which any account can bind (SEC1)
+  const lh = stubTailscale(dir, JSON.stringify({ Web: { 'h:443': { Handlers: { '/': { Proxy: 'http://localhost:8787' } } } } }, null, 2))
+  const d = await runCanary(['--service-user', 'pblsvc', '--dir', '/nonexistent-pbl-dir', '--port', '8787'], { PBL_CANARY_TAILSCALE: lh })
+  assert.match(d.out, /FAIL {2}a Serve entry proxies somewhere other/)
 })
 
 test('canary: a missing folder is SKIP, not PASS', async () => {

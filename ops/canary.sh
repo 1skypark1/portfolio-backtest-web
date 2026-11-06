@@ -84,14 +84,16 @@ ps_cmd="${PBL_CANARY_PS:-ps}"
 ifconfig_cmd="${PBL_CANARY_IFCONFIG:-ifconfig}"
 
 # One line per TCP listener on the port: "<local address> <pid>", pid "-" when netstat does not show it. macOS 13+ prints a
-# `process:pid` column (the name may contain spaces); older versions print `pid` and `epid` columns. The header names two
-# columns with two words each ("Local Address", "Foreign Address"), so a data column sits two places left of its header word.
+# `process:pid` column; the name may contain spaces and even ":<digits>", so the column is counted from the end of the line
+# (the header says how many columns follow it) and the pid is what follows its last ":". Older versions print `pid` and
+# `epid` columns; the header names two columns with two words each ("Local Address", "Foreign Address"), so a data column
+# sits two places left of its header word.
 listeners="$("$netstat_cmd" -anv -p tcp 2>/dev/null | awk -v p="$port" '
-  $1 == "Proto" { for (i = 1; i <= NF; i++) { if ($i == "process:pid") procpid = 1; if ($i == "pid") pidcol = i - 2 } next }
+  $1 == "Proto" { for (i = 1; i <= NF; i++) { if ($i == "process:pid") { procpid = 1; after = NF - i } if ($i == "pid") pidcol = i - 2 } next }
   $1 ~ /^tcp/ && $6 == "LISTEN" {
     n = split($4, a, "."); if (a[n] != p) next
     pid = "-"
-    if (procpid) { for (i = 7; i <= NF; i++) if ($i ~ /:[0-9]+$/) { pid = $i; sub(/.*:/, "", pid); break } }
+    if (procpid) { f = $(NF - after); if (f ~ /:[0-9]+$/) { pid = f; sub(/.*:/, "", pid) } }
     else if (pidcol > 6 && $pidcol ~ /^[0-9]+$/) pid = $pidcol
     print $4, pid
   }')"
@@ -193,8 +195,9 @@ else
       pass "Funnel is off"
     fi
     if printf '%s\n' "$serve_json" | grep -q '"Proxy"'; then
-      if printf '%s\n' "$serve_json" | grep '"Proxy"' | grep -vq -e "\"http://127.0.0.1:$port\"" -e "\"http://localhost:$port\""; then
-        fail "a Serve entry proxies somewhere other than the gateway port on loopback"
+      if printf '%s\n' "$serve_json" | grep '"Proxy"' | grep -vq -e "\"http://127.0.0.1:$port\""; then
+        # only IPv4 127.0.0.1 is the socket launchd holds; "localhost" may resolve to ::1, which any account can bind
+        fail "a Serve entry proxies somewhere other than http://127.0.0.1 on the gateway port"
       else
         pass "every Serve proxy entry points at the gateway port on loopback"
       fi

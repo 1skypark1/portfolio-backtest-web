@@ -89,7 +89,11 @@ alias pblx='sudo -u <SVC> -H /usr/local/lib/pbl/pbl'
    sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/local.pbl.gateway.plist"
    pblx status
    ```
-   `status`가 응답하면 된다. 키가 없으면 시작은 되고 점검은 쉰다(로그에 `START NO_KEYS`). `bootstrap`이 실패하거나 로그에 `START LAUNCHD_SOCKET_MISSING`이 있으면 포트를 다른 프로세스가 쥐고 있을 수 있다. 7절 "포트가 이미 쓰일 때"로 간다.
+   `status`가 응답하면 된다. 키가 없으면 시작은 되고 점검은 쉰다(로그에 `START NO_KEYS`). 로그에 `START LAUNCHD_SOCKET_MISSING`이 있거나 `bootstrap`이 실패하면 포트를 다른 프로세스가 쥐고 있을 수 있다. 다만 `bootstrap`은 이미 올라가 있는 작업에도 실패한다(예: `<SVC>`가 다시 로그인해 plist가 이미 올라감). 먼저 구분한다:
+   ```bash
+   sudo launchctl print gui/$(id -u <SVC>)/local.pbl.gateway | grep -E "state|pid"
+   ```
+   작업이 보이고 `pblx status`가 응답하면 이미 떠 있는 것이다. 작업이 없거나 응답이 없으면 7절 "포트가 이미 쓰일 때"로 간다.
 3. **Tailscale Serve.** Funnel은 쓰지 않는다:
    ```bash
    tailscale serve --bg --https=443 http://127.0.0.1:8787
@@ -117,7 +121,8 @@ alias pblx='sudo -u <SVC> -H /usr/local/lib/pbl/pbl'
    1. 터미널에 1회 코드(10분 유효)가 나오고 명령이 기다린다.
    2. 폰에서 앱 주소를 열어 홈 화면에 추가하고, 그 앱의 "이 기기 등록"에 코드를 넣고 패스키를 만든다.
    3. 폰 화면에 지문(`xxxx-xxxx-xxxx-xxxx`)이 나온다. 터미널에도 `fingerprint: xxxx-xxxx-xxxx-xxxx`가 나온다.
-   4. **두 값이 같을 때만** `yes`를 입력한다. 다르거나, 폰에서 등록하지 않았는데 지문이 나오면 `yes`가 아닌 아무것이나 입력한다. 그 패스키는 버려진다. 코드를 다른 누군가가 먼저 쓴 것이므로 등록 명령을 다시 돌리고 지휘 세션에 알린다.
+   4. **두 값이 같을 때만** `yes`를 입력한다. 다르거나, 폰이 오류를 보이고 지문이 없거나, 폰에서 등록하지 않았는데 터미널에 지문이 나오면 `yes`가 아닌 아무것이나 입력한다. 그 패스키는 버려진다.
+      - 그 경우는 누군가 코드를 먼저 썼다는 뜻이다. 코드가 새어 나갔으므로(에이전트가 읽을 수 있는 창에서 명령을 돌렸는지) **침해로 다룬다.** 다시 돌리기만 하지 않는다. `pblx sessions revoke`를 하고, 별도 Terminal.app 창에서 등록을 다시 하고, 지휘 세션에 알린다.
    5. `approved: the passkey is active`가 나오면 폰에서 "패스키로 로그인"을 누른다.
 
    승인을 5분 안에 하지 않거나 코드가 만료될 때까지 등록이 없으면 아무것도 추가되지 않는다. 등록이 대기에 들어가면 이미 알림을 받는 폰에 "확인할 일이 있습니다"가 간다(같은 알림은 6시간에 한 번이라 빠질 수 있다).
@@ -220,7 +225,7 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 | 증상 / 로그 | 원인 | 조치 |
 |---|---|---|
 | 서비스가 안 뜸, 로그 `CONFIG_INVALID` | 설정 오류, 폴더 권한(0700 아님), git 작업 트리 안, `bind`가 루프백 아님, `appDir`이 `<DIR>`과 겹침 | 원인을 고치고 서비스 재개. 종료 2는 저절로 재시작되지 않는다(포트에 연결이 오면 launchd가 60초 이상 간격으로 다시 띄운다) |
-| 로그 `START LAUNCHD_SOCKET_MISSING`, 또는 `bootstrap` 실패 | launchd가 포트 소켓을 만들지 못했다(**다른 프로세스가 포트를 쥠**), 옛 plist(`NO_SUCH_SOCKET`), launchd 밖에서 직접 실행(`NOT_LAUNCHD`) | 아래 "포트가 이미 쓰일 때". 옛 plist면 6-1 plist가 바뀐 업그레이드 |
+| 로그 `START LAUNCHD_SOCKET_MISSING`, 또는 `bootstrap` 실패 | launchd가 포트 소켓을 만들지 못했다(**다른 프로세스가 포트를 쥠**), 옛 plist(`NO_SUCH_SOCKET`), launchd 밖에서 직접 실행(`NOT_LAUNCHD`). `bootstrap` 실패는 이미 올라가 있는 작업일 수도 있다(4절 2의 구분) | 아래 "포트가 이미 쓰일 때". 옛 plist면 6-1 plist가 바뀐 업그레이드 |
 | 로그 `START LAUNCHD_SOCKET_MISMATCH` | plist 포트와 `settings.json`의 `bind`가 다르다 | 둘을 맞추고(`ops/install.sh --port`) 서비스 정지 뒤 재개 |
 | `LEDGER_MISSING` | 장부 없음(L8) | 4단계 1. 옛 장부를 잃었다면 새로 만들고 섀도 기간을 다시 센다 |
 | `TOKEN_LOCK_HELD` | 같은 기기에 게이트웨이가 하나 더 있음 | 다른 쪽을 끈다 |
@@ -253,12 +258,15 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
    ```
    `launchd`(root)나 `pbl-gatew`(`<SVC>`)가 아닌 줄이 있으면 그것이 원인이다. 명령 이름, 사용자, PID를 적어 둔다(지휘 세션에는 명령 이름과 사용자만 준다).
 3. 그 프로세스를 끝낸다: `sudo kill <PID>`. 개발 계정의 에이전트가 띄운 것일 수 있다. 무엇이었는지 지휘 세션에 알린다.
-4. 서비스를 다시 올린다(6절 서비스 정지 뒤 재개). `pblx status`가 응답하는지 본다.
-5. **바로 폰 로그인을 전부 폐기한다:**
+4. 서비스를 다시 올리고(6절 서비스 정지 뒤 재개), **다른 일보다 먼저, 같은 창에서 곧바로** 폰 로그인을 전부 폐기한다:
    ```bash
    pblx sessions revoke
    ```
-   포트를 쥔 프로세스가 쿠키를 받았을 수 있다. 세션은 서버에서 지워지므로 그 쿠키는 더 쓸 수 없다. 패스키는 프로세스가 가져갈 수 없으므로 폐기하지 않아도 된다.
+   포트를 쥔 프로세스가 쿠키를 받았을 수 있고, 진짜 게이트웨이가 뜬 순간부터 폐기 전까지 그 쿠키가 통한다(루프백으로 직접 보내도 된다). 세션은 서버에서 지워지므로 폐기 뒤에는 그 쿠키를 쓸 수 없다. 패스키는 프로세스가 가져갈 수 없으므로 폐기하지 않아도 된다. `sessions revoked`가 나온 뒤 `pblx status`를 본다.
+5. **폰을 정리한다.** 포트를 쥔 프로세스는 진짜 앱 주소로 응답을 보냈으므로 폰에 다른 스크립트나 서비스 워커를 남겼을 수 있다. 세션 폐기로는 지워지지 않는다. 다시 로그인하기 전에:
+   - 홈 화면의 앱을 지운다.
+   - Safari 설정 → 고급 → 웹사이트 데이터에서 앱 주소(`<기기>.<tailnet>.ts.net`)의 데이터를 지운다.
+   - Safari로 앱 주소를 다시 열어 홈 화면에 추가한다.
 6. `pblx status`의 정지 코드와, 다시 로그인한 뒤 폰 앱의 홈(정지 주체)·리밸런싱(건너뛴 계획)·목표(대기 중 변경) 화면을 보고, 그사이 소유자가 하지 않은 정지·건너뛰기·목표 변경이 있었는지 확인한다. 있으면 되돌리고(목표 대기 취소 등) 지휘 세션에 알린다.
 7. 경계 점검(4절 7)을 다시 돌려 포트 항목이 PASS인지 본다.
 

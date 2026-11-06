@@ -286,6 +286,7 @@ pub async fn start(mut opts: Options) -> Result<Running, Code> {
         authn: Box::new(authn),
         webpush: push,
     });
+    let http_socket = http_socket.into_listener().ok_or(Code::ConfigInvalid)?;
     let listener =
         tokio::net::TcpListener::from_std(http_socket).map_err(|_| Code::ConfigInvalid)?;
     let http_addr = listener.local_addr().map_err(|_| Code::ConfigInvalid)?;

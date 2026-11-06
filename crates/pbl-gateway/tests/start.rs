@@ -149,6 +149,58 @@ async fn without_the_launchd_socket_the_service_does_not_start() {
     );
 }
 
+/// The socket check comes before the token lock: with the lock already held and no socket, the refusal is the socket's.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_socket_is_checked_before_the_token_lock() {
+    let dir = ready("order");
+    let _held = pbl_toss::TokenLock::acquire(&dir.join("token.lock")).unwrap();
+    assert_eq!(
+        refused(with_sockets(&dir, Err(ActivateError::NoSuchSocket))).await,
+        Code::ConfigInvalid
+    );
+    assert_eq!(refused(opts(&dir)).await, Code::TokenLockHeld);
+}
+
+/// A refusal after the socket was handed over empties its queue first. launchd starts the job again whenever the socket is
+/// readable, so connections left waiting would restart a refusing service every throttle interval.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refusal_empties_the_handed_socket_queue() {
+    let dir = tempdir("drain");
+    write_settings(&dir, "127.0.0.1:0"); // no ledger: LEDGER_MISSING after the socket was taken
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let launchd_copy = l.try_clone().unwrap();
+    let addr = l.local_addr().unwrap();
+    let waiting: Vec<_> = (0..3)
+        .map(|_| std::net::TcpStream::connect(addr).unwrap())
+        .collect();
+    assert_eq!(
+        refused(with_sockets(&dir, Ok(vec![l.into()]))).await,
+        Code::LedgerMissing
+    );
+    launchd_copy.set_nonblocking(true).unwrap();
+    assert_eq!(
+        launchd_copy.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock,
+        "nothing left waiting"
+    );
+    drop(waiting);
+    // the same for a socket refused as the wrong one
+    let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let copy = other.try_clone().unwrap();
+    let _c = std::net::TcpStream::connect(other.local_addr().unwrap()).unwrap();
+    let a = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let dir2 = ready("drain2");
+    assert_eq!(
+        refused(with_sockets(&dir2, Ok(vec![other.into(), a.into()]))).await,
+        Code::ConfigInvalid
+    );
+    copy.set_nonblocking(true).unwrap();
+    assert_eq!(
+        copy.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+
 /// The handed socket must be the configured loopback address: one socket, the same address and port as `bind`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_handed_socket_on_another_address_or_more_than_one_refuses_to_start() {

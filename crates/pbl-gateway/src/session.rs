@@ -391,10 +391,6 @@ impl AuthState {
             .any(|c| c.id == id && c.revoked)
     }
 
-    pub fn consume_enroll_code(&self) {
-        *self.enroll.lock().unwrap() = None;
-    }
-
     pub fn has_enroll_code(&self, now_ms: i64) -> bool {
         self.enroll
             .lock()
@@ -517,8 +513,11 @@ mod tests {
         }
         assert!(!a.check_enroll_code(&code, 2), "burned");
         let (code, _) = a.issue_enroll_code(0);
-        a.consume_enroll_code();
-        assert!(!a.check_enroll_code(&code, 1));
+        assert!(a.hold_pending(&code, cred("c0"), 0).is_ok());
+        assert!(
+            !a.check_enroll_code(&code, 1),
+            "used up by the passkey it holds"
+        );
     }
 
     fn cred(id: &str) -> StoredCred {
