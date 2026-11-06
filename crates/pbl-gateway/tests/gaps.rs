@@ -117,6 +117,20 @@ async fn f27_a_fill_that_shrinks_halts_with_a_mismatch() {
     assert_eq!(r.reconcile_ok, Some(false), "{:?}", r);
     assert!(h.halt_codes().contains(&Code::ReconcileMismatch));
     assert_eq!(h.gw.ack_list().len(), 1);
+    // R2-N1: the course goes on. Before the ack the resume is refused; after it the order is rebased on what the broker says now
+    // (one share), the resume goes through, and the same mismatch does not come back
+    let refusal = resume(&h, &[Code::ReconcileMismatch]).await.unwrap_err();
+    assert_eq!(refusal.reason, "unacked-orders");
+    ack(&h, &id).await.unwrap();
+    assert!(h.gw.ack_list().is_empty());
+    resume(&h, &[Code::ReconcileMismatch]).await.unwrap();
+    assert!(h.halt_codes().is_empty());
+    for _ in 0..2 {
+        h.advance(10 * 60_000);
+        let r = h.check(CheckKind::Probe).await;
+        assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+        assert!(h.halt_codes().is_empty(), "{:?}", h.halt_codes());
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -156,8 +170,6 @@ async fn f26_a_partial_ack_does_not_resume_and_no_plan_appears_before_the_resume
     ack(&h, ids[0]).await.unwrap();
     let refusal = resume(&h, &[Code::UnknownOrder]).await.unwrap_err();
     assert_eq!(refusal.reason, "unacked-orders");
-    // a planning check while halted makes no plan, acked or not
-    // (the open SPY order of this world blocks plans too, so the halt itself is asserted through the check's codes)
     h.advance(30 * 60_000);
     let r = h.check(CheckKind::Regular).await;
     assert!(r.codes.contains(&Code::UnknownOrder), "{:?}", r.codes);
@@ -176,6 +188,39 @@ async fn f26_a_partial_ack_does_not_resume_and_no_plan_appears_before_the_resume
     let r = h.check(CheckKind::Regular).await;
     assert!(h.halt_codes().is_empty());
     assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+}
+
+/// R2-N2: with only a filled order of the day (no open order in the plan's symbols) nothing but the halt can keep a plan away.
+/// The plan is absent before the resume and present after it, so the first assertion cannot pass for another reason.
+#[tokio::test(flavor = "multi_thread")]
+async fn f26_the_halt_alone_keeps_the_plan_away_until_the_resume() {
+    let h = start(f26(sc::F26Variant::TodayOrder)).await;
+    h.gw.propose_target(target_3()).unwrap();
+    h.past_first_reconcile_grace();
+    h.check(CheckKind::Probe).await;
+    assert!(h.halt_codes().contains(&Code::UnknownOrder));
+    let ids = sc::f26_order_ids(sc::F26Variant::TodayOrder);
+    ack(&h, ids[0]).await.unwrap();
+    h.advance(30 * 60_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert!(r.codes.contains(&Code::UnknownOrder), "{:?}", r.codes);
+    assert!(
+        !r.codes.contains(&Code::OpenOrdersPresent),
+        "the world has no open order: only the halt blocks ({:?})",
+        r.codes
+    );
+    assert!(r.proposed.is_empty());
+    assert_eq!(h.count("PLAN_PROPOSED"), 0);
+    resume(&h, &[Code::UnknownOrder]).await.unwrap();
+    h.advance(30 * 60_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    assert!(r.codes.is_empty(), "{:?}", r.codes);
+    assert!(
+        h.count("PLAN_PROPOSED") >= 1,
+        "after the resume the same world gets a plan: {:?}",
+        r
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -427,6 +472,11 @@ async fn f11_a10_a_manual_order_the_api_does_not_list_leaves_its_fill_unexplaine
             assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
             assert_eq!(h.count("EXTERNAL_ORDER"), 1);
         } else {
+            // R5 with R7: first seen, it waits for the list; once `listGraceSec` has passed and the next check comes it is unexplained
+            assert_eq!(r.reconcile_ok, None, "{:?}", r);
+            assert!(r.codes.contains(&Code::ReconcileStale), "{:?}", r.codes);
+            h.advance(130_000);
+            let r = h.check(CheckKind::Probe).await;
             assert_eq!(r.reconcile_ok, Some(false), "{:?}", r);
             assert_eq!(h.count("EXTERNAL_ORDER"), 0);
             assert!(h.gw.core.lock().unwrap().view.halt.position_unexplained);
@@ -594,4 +644,35 @@ async fn the_baseline_is_dated_by_the_holdings_read() {
     let base = core.view.baseline.clone().unwrap();
     assert_eq!(base.at, snap.parts["holdings"]);
     assert!(base.at <= snap.taken_at);
+}
+
+/// R2-O4: more closed rows than one page holds, and none of them listed yet. Inside the delay nothing is a mismatch and nothing
+/// is recorded; after it the whole set is read across the pages.
+#[tokio::test(flavor = "multi_thread")]
+async fn f11_paging_and_the_listing_delay_together() {
+    let mut s = sc::f11_scenario(10 * 60_000);
+    s.clock = Clock::Fixed(T0);
+    let h = start(s).await;
+    h.gw.propose_target(target_3()).unwrap();
+    h.past_first_reconcile_grace();
+    let r = h.check(CheckKind::Probe).await;
+    assert_eq!(r.reconcile_ok, Some(true));
+    let ids = sc::f11_stage(&h.ctl, 24);
+    h.advance(60_000);
+    let r = h.check(CheckKind::Probe).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    assert_eq!(h.count("EXTERNAL_ORDER"), 0);
+    assert!(h.halt_codes().is_empty());
+    h.advance(11 * 60_000);
+    let r = h.check(CheckKind::Probe).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    assert_eq!(h.count("EXTERNAL_ORDER"), ids.len());
+    assert!(h.halt_codes().is_empty());
+    let pages = h
+        .ctl
+        .requests_to("/api/v1/orders")
+        .iter()
+        .filter(|q| q.query.contains("status=CLOSED"))
+        .count();
+    assert!(pages >= 2, "24 closed rows need more than one page of 20");
 }

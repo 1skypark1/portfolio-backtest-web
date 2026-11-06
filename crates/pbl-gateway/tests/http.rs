@@ -431,12 +431,13 @@ async fn responses_have_the_contract_keys() {
             "items[].qty",
             "items[].priceUsd",
             "items[].diffPct",
+            "items[].closeDiffPct",
         ],
     );
     same_shape(
         &get("/api/v1/fills/summary").await,
         &example("fills-summary.json"),
-        &[],
+        &["meanCloseDiffPct"],
     );
     let key = pbl_notify::VapidKey::from_private_bytes(
         &pbl_notify::VapidKey::generate_private_bytes().unwrap(),

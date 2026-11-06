@@ -230,3 +230,62 @@ async fn an_anchor_that_trails_by_more_than_one_event_is_announced() {
     assert_eq!(h.push.kinds(), vec![pbl_notify::Kind::Attention]);
     assert_eq!(h.count("NOTIFY_SENT"), 1);
 }
+
+/// DA-R3: an install on a weekend or a holiday starts the walk on a day that has no session. The real broker's answer to such a
+/// `date` is not known (toss-shape): it may name that day without a session, or name the next business day as `today`. Both must
+/// read; a calendar that jumps over a business day must not.
+#[test]
+fn a_walk_that_starts_on_a_weekend_reads_under_both_readings_of_the_calendar() {
+    let from = TradingDate::parse("2026-11-28").unwrap(); // Saturday
+    let to = TradingDate::parse("2026-12-01").unwrap();
+    // reading B: `today` is the next business day
+    let jumps = |d: &str| -> Result<MarketCalendar, ReadFail> {
+        let (today, prev, next) = match d {
+            "2026-11-28" | "2026-11-29" | "2026-11-30" => {
+                ("2026-11-30", "2026-11-27", "2026-12-01")
+            }
+            _ => ("2026-12-01", "2026-11-30", "2026-12-02"),
+        };
+        Ok(MarketCalendar {
+            today: bday(today, true),
+            previous_business_day: Some(bday(prev, true)),
+            next_business_day: Some(bday(next, true)),
+        })
+    };
+    let days = shadow::trading_days(&jumps, from, to).unwrap();
+    let dates: Vec<String> = days.iter().map(|d| d.date.to_string()).collect();
+    assert_eq!(dates, ["2026-11-30", "2026-12-01"]);
+    // a report on that same weekend has no day yet, which is an empty list and not an error
+    let sunday = TradingDate::parse("2026-11-29").unwrap();
+    assert!(
+        shadow::trading_days(&jumps, from, sunday)
+            .unwrap()
+            .is_empty()
+    );
+    // reading A: `today` is the asked day, without a session
+    let names_the_day = |d: &str| -> Result<MarketCalendar, ReadFail> {
+        let (next, regular) = match d {
+            "2026-11-28" | "2026-11-29" => ("2026-11-30", false),
+            "2026-11-30" => ("2026-12-01", true),
+            _ => ("2026-12-02", true),
+        };
+        Ok(MarketCalendar {
+            today: bday(d, regular),
+            previous_business_day: Some(bday("2026-11-27", true)),
+            next_business_day: Some(bday(next, true)),
+        })
+    };
+    let days = shadow::trading_days(&names_the_day, from, to).unwrap();
+    let dates: Vec<String> = days.iter().map(|d| d.date.to_string()).collect();
+    assert_eq!(dates, ["2026-11-30", "2026-12-01"]);
+    // a calendar that answers a later day although a business day lies between is refused (nothing may be skipped)
+    let skips = |_: &str| -> Result<MarketCalendar, ReadFail> {
+        Ok(MarketCalendar {
+            today: bday("2026-11-30", true),
+            previous_business_day: Some(bday("2026-11-27", true)),
+            next_business_day: Some(bday("2026-12-01", true)),
+        })
+    };
+    let thursday = TradingDate::parse("2026-11-26").unwrap();
+    assert!(shadow::trading_days(&skips, thursday, to).is_err());
+}

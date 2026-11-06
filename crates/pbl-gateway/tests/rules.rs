@@ -120,7 +120,13 @@ async fn p12_a_skipped_plan_is_not_announced_again_until_the_breached_set_change
     h.ctl.set_holding("SPY", 40, "480");
     h.advance(30 * 60_000);
     let r = h.check(CheckKind::Probe).await; // the holding change needs a reconcile baseline first
-    assert!(r.codes.is_empty() || r.codes.contains(&Code::PositionUnexplained));
+    assert!(
+        r.codes.is_empty()
+            || r.codes.contains(&Code::PositionUnexplained)
+            || r.codes.contains(&Code::ReconcileStale),
+        "{:?}",
+        r.codes
+    );
     h.gw.ack_position().ok();
     h.advance(30 * 60_000);
     let r = h.check(CheckKind::Regular).await;

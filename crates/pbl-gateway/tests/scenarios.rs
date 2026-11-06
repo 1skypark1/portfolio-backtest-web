@@ -243,7 +243,7 @@ async fn f8_a_manual_order_matching_a_leg_is_bound_and_the_plan_completes() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn f9_an_order_that_matches_no_leg_is_external_and_the_plan_is_replaced() {
+async fn f9_an_order_that_matches_no_leg_is_external_and_blocks_the_next_plan() {
     let h = reconciled(fixed()).await;
     h.advance(60_000);
     h.check(CheckKind::Regular).await;
@@ -266,7 +266,16 @@ async fn f9_an_order_that_matches_no_leg_is_external_and_the_plan_is_replaced() 
 async fn f10_an_unexplained_position_change_blocks_plans_until_the_owner_acks() {
     let h = reconciled(fixed()).await;
     sc::f10_stage(&h.ctl);
+    // R5 with R7: a split and a transfer are not orders, but the first look cannot tell them from an order the list will show
+    // later: it waits, with no plan and no reconcile written
     h.advance(60_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert_eq!(r.reconcile_ok, None, "{:?}", r);
+    assert!(r.codes.contains(&Code::ReconcileStale), "{:?}", r.codes);
+    assert!(r.proposed.is_empty());
+    assert!(!h.gw.core.lock().unwrap().view.halt.position_unexplained);
+    // once the list grace has passed, the next check says it
+    h.advance(130_000);
     let r = h.check(CheckKind::Regular).await;
     assert_eq!(r.reconcile_ok, Some(false));
     assert!(

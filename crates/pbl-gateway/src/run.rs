@@ -16,6 +16,7 @@ use crate::push::{PushOut, WebPush};
 use crate::session::AuthState;
 use crate::settings::{self, Settings};
 use pbl_account::code::Code;
+use pbl_account::event::{Event, SessionsRevoked};
 use pbl_toss::{ClientCredentials, HostPolicy, Secret, TokenLock, TossClient};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -273,6 +274,21 @@ pub async fn start(mut opts: Options) -> Result<Running, Code> {
     let authn =
         WebauthnAuthn::new(&settings.rp_id, &settings.origin).map_err(|_| Code::ConfigInvalid)?;
     let auth = AuthState::open(&dir);
+    // W3: every start revokes every session. A cookie taken while the port stood empty (after a reboot before the service user
+    // logged in, or while the service was stopped) must not outlive the restart. The sessions go first, in memory and on disk;
+    // the event follows so that the ledger says it too. A ledger that cannot take it leaves the gateway halted in memory like any
+    // other failed write, and the sessions are gone either way.
+    auth.clear_sessions();
+    {
+        let now = gw.clock.now();
+        let mut core = gw.core.lock().unwrap();
+        if core
+            .commit(now, &Event::SessionsRevoked(SessionsRevoked {}))
+            .is_err()
+        {
+            crate::logline("START SESSIONS_REVOKED_NOT_WRITTEN");
+        }
+    }
     {
         let core = gw.core.lock().unwrap();
         auth.sync_revoked(

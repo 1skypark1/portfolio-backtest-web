@@ -16,7 +16,8 @@ use pbl_account::code::{Code, Kind as CodeKind};
 use pbl_account::config::Config;
 use pbl_account::event::{
     CheckEvent, ErrorEvent, Event, ExternalOrder, FillObserved, Halt, HaltBy, ManualMatched,
-    NotifySent, OrderObserved, PlanProposed, PlanStateEvent, SnapshotEvent, TargetRef,
+    NotifySent, OrderObserved, PlanProposed, PlanStateEvent, ReconcileEvent, SnapshotEvent,
+    TargetRef,
 };
 use pbl_account::halt::mismatch_halt;
 use pbl_account::ids;
@@ -33,7 +34,7 @@ use pbl_account::reconcile::{
 use pbl_account::snapshot::{Side, Snapshot};
 use pbl_account::time::{Millis, TradingDate};
 use pbl_notify::Kind as Notify;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, RwLock};
 
 /// What the owner's `--confirm-single-issuer` unlocks: one new token (H5).
@@ -70,6 +71,9 @@ pub struct CheckReport {
     pub forced_plan_hash: Option<String>,
     /// `Some(ok)` when a reconcile ran to its end (R9).
     pub reconcile_ok: Option<bool>,
+    /// A holding change that the order lists do not explain yet is waited for (R5, R7): no `RECONCILE` was written and no plan is
+    /// made from this check. The check carries `RECONCILE_STALE`.
+    pub reconcile_deferred: bool,
     pub halted_by_check: Vec<Code>,
     /// No read was made (reads were stopped by H3, or nothing to read with).
     pub skipped: bool,
@@ -84,6 +88,9 @@ pub struct Gateway {
     pub push: Arc<dyn PushOut>,
     pub sched: Mutex<SchedState>,
     pub(crate) check_gate: Mutex<()>,
+    /// When a position change that the lists do not explain was first seen, per symbol (R5 with R7). In memory: a restart starts the
+    /// wait over, which only delays the verdict.
+    unexplained_since: Mutex<BTreeMap<String, Millis>>,
 }
 
 pub fn random<const N: usize>() -> [u8; N] {
@@ -116,6 +123,7 @@ impl Gateway {
             push,
             sched: Mutex::new(SchedState::default()),
             check_gate: Mutex::new(()),
+            unexplained_since: Mutex::new(BTreeMap::new()),
         }
     }
 
@@ -387,7 +395,6 @@ impl Gateway {
         // the order lists were read after the holdings: a fill landing in between would show in the lists and not in the
         // holdings, which R5 would report as an unexplained position. Holdings are read once more, after the lists.
         let mut lists = lists;
-        lists.closes = self.collect_closes(&broker, &obs, &lists, now);
         match broker.holding_quantities() {
             Ok(after) => {
                 let mut first: Vec<(String, u64)> = obs
@@ -406,6 +413,9 @@ impl Gateway {
                 return report;
             }
         }
+        // the closes come last: the reads that the stability of the observation depends on (quotes and spread, the lists, the
+        // holdings again) are one tight bracket, and a slow candle read cannot widen it (DA-R7)
+        lists.closes = self.collect_closes(&broker, &obs, &lists, now);
 
         let report = {
             let mut core = self.core.lock().unwrap();
@@ -419,8 +429,6 @@ impl Gateway {
         report
     }
 
-    /// R8: the closes a fill can be compared with. Only days that have closed are asked for: after today's close, or an earlier day.
-    /// A broker that cannot answer leaves the field empty for now; the next check after the close asks again.
     /// The day a fill that this check records belongs to: the broker's fill time, else the order's day if the fill is seen on it.
     fn live_fill_day(b: &BrokerOrder, info: &FillInfo, now: Millis) -> Option<TradingDate> {
         info.filled_day.or_else(|| {
@@ -429,6 +437,8 @@ impl Gateway {
         })
     }
 
+    /// R8: the closes a fill can be compared with. Only days that have closed are asked for: after today's close, or an earlier day.
+    /// A broker that cannot answer leaves the field empty for now; the next check after the close asks again.
     fn collect_closes(
         &self,
         broker: &Broker,
@@ -594,7 +604,7 @@ impl Gateway {
         }
 
         // ---- reconcile (R2, R9, L8)
-        let recon = self.reconcile_phase(core, cfg, &snap, &hash, &lists, now, notify);
+        let recon = self.reconcile_phase(core, cfg, &snap, &hash, &lists, now, notify, &mut report);
         report.reconcile_ok = recon;
 
         // ---- plan states that follow the broker's lists
@@ -634,6 +644,7 @@ impl Gateway {
         lists: &OrderLists,
         now: Millis,
         notify: &mut Vec<Notify>,
+        report: &mut CheckReport,
     ) -> Option<bool> {
         if !core.view.has_reconcile {
             let created = core.view.created_at.unwrap_or(now);
@@ -685,7 +696,7 @@ impl Gateway {
             .collect();
         let matched_legs = core.view.matched_legs.clone();
         let baseline = core.view.baseline.clone();
-        let out = reconcile(&ReconcileInput {
+        let mut out = reconcile(&ReconcileInput {
             now,
             config: cfg,
             ledger_orders: &ledger_orders,
@@ -779,12 +790,47 @@ impl Gateway {
             let _ = core.commit(now, &h);
             self.queue_notify(core, notify, Notify::Attention, now);
         }
+        // R5 with R7: a holding change that no listed order explains may be an order the list has not caught up with. It waits until
+        // `listGraceSec` has passed since it was first seen; only then it is `POSITION_UNEXPLAINED`. While it waits, nothing is
+        // written as the reconcile and no plan is made (`RECONCILE_STALE`).
+        if self.defer_unexplained(&mut out.event, cfg, now) {
+            report.reconcile_deferred = true;
+            report.codes.push(Code::ReconcileStale);
+            if out.event.codes.is_empty() {
+                self.commit_close_updates(core, &lists.closes, now);
+                return None;
+            }
+        }
         let ok = out.event.ok;
         if core.commit(now, &Event::Reconcile(out.event)).is_err() {
             return None;
         }
         self.commit_close_updates(core, &lists.closes, now);
         Some(ok)
+    }
+
+    /// Starts, keeps or ends the wait of each unexplained symbol, and when every unexplained symbol is still inside its wait takes
+    /// `POSITION_UNEXPLAINED` out of the event (and `ok` with it when nothing else is wrong). Returns whether it did.
+    fn defer_unexplained(&self, ev: &mut ReconcileEvent, cfg: &Config, now: Millis) -> bool {
+        let grace_ms = i64::from(cfg.list_grace_sec) * 1000;
+        let unexplained: BTreeSet<&String> = ev
+            .positions
+            .iter()
+            .filter(|r| r.delta_qty != r.explained_qty)
+            .map(|r| &r.symbol)
+            .collect();
+        let mut since = self.unexplained_since.lock().unwrap();
+        // a symbol that is explained now starts over the next time
+        since.retain(|s, _| unexplained.contains(s));
+        for s in &unexplained {
+            since.entry((*s).clone()).or_insert(now);
+        }
+        let waiting = !unexplained.is_empty() && since.values().all(|t| now.0 - t.0 < grace_ms);
+        if waiting {
+            ev.codes.retain(|c| *c != Code::PositionUnexplained);
+            ev.ok = ev.codes.is_empty();
+        }
+        waiting
     }
 
     fn commit_fill_if_new(
@@ -919,7 +965,12 @@ impl Gateway {
             halt_codes: core.all_halt_codes(),
             unknown_orders: core.view.has_unknown_orders(),
             position_unexplained: core.view.halt.position_unexplained,
-            last_reconcile: core.view.reconcile_mark(),
+            // a reconcile that is waiting for the lists is not a fresh OK one
+            last_reconcile: if report.reconcile_deferred {
+                None
+            } else {
+                core.view.reconcile_mark()
+            },
             open_orders_reread: Some(obs.reread.clone()),
         };
         let facts = obs.facts.unwrap_or(DayFacts {

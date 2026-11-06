@@ -7,7 +7,7 @@
 - 열거값(`band`, `match`, `state` 등)의 도메인은 S8이 정한다. 값을 바꿔도 되지만 키는 §8.12와 같아야 한다.
 - `null`이 올 수 있는 필드(`haltedAt`, `haltedBy`, `next`)는 예시에서 `null`이고, `targetPending`은 채워져 있다. 키 집합 비교는 `null` 값도 키로 센다.
 - `plans-current.none.json`은 계획이 없을 때의 응답이다. `tax-estimate.json`은 선택 경로다.
-- 이 폴더는 S0b가 만들었고 S8이 이어받았다. 시험(`crates/pbl-gateway/tests/http.rs`의 `responses_have_the_contract_keys`)은 실제 응답의 키 집합을 이 파일과 비교한다. 응답의 모든 키가 예시에 있어야 하고, 예시의 키는 응답에 있어야 한다. 단 응답이 비워 둔 배열 아래의 키와 계약이 `?`로 표시한 키(`log.json`의 `symbol`, `side`, `qty`, `priceUsd`, `diffPct`), 비어 있을 때 `null`인 `targetPending`의 `effectiveAt`은 빠질 수 있다.
+- 이 폴더는 S0b가 만들었고 S8이 이어받았다. 시험(`crates/pbl-gateway/tests/http.rs`의 `responses_have_the_contract_keys`)은 실제 응답의 키 집합을 이 파일과 비교한다. 응답의 모든 키가 예시에 있어야 하고, 예시의 키는 응답에 있어야 한다. 단 응답이 비워 둔 배열 아래의 키와 계약이 `?`로 표시한 키(`log.json`의 `symbol`, `side`, `qty`, `priceUsd`, `diffPct`, `closeDiffPct`, `fills-summary.json`의 `meanCloseDiffPct`), 비어 있을 때 `null`인 `targetPending`의 `effectiveAt`은 빠질 수 있다.
 - S8이 정한 열거값: `band`는 `inside`·`above`·`below`·`untracked`(목표 밖 보유), `match`는 `none`·`matched`·`different`, `state`는 `PROPOSED`·`SKIPPED`·`DONE`(M6에서 화면에 나오는 것), `variant`는 `full`·`sellsOnly`·`buysOnly`, `reason`은 `band`·`calendar`·`contribution`, `haltedBy`는 `owner-phone`·`owner-mac`·`system`이다.
 - `GET /api/v1/target`은 `current`(지금 유효한 목표와 유효해진 시각)와 `pending`(대기 중인 변경과 제안·유효 시각)을 돌려주고, 없는 쪽은 `null`이다(`target.json`). `rule`은 §8.3의 정수 모양이고 `lowerBp`·`upperBp`는 없으면 빠진다. `/log`의 체결 행은 `symbol`과 `side`가 있고 `diffPct`는 불리한 쪽이 양수다(매수 (평균−기준)/기준, 매도 (기준−평균)/기준).
 - `GET /api/v1/push/key`는 VAPID 공개키(압축하지 않은 P-256 점, base64url, 패딩 없음) 하나만 돌려준다(`push-key.json`의 값은 합성이다). 키가 없으면 404 `{"error":"no-push-key"}`다.

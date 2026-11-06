@@ -116,8 +116,9 @@ pub fn f08_fill_and_close(ctl: &Control, id: &str, filled: i64, price: &str) {
     ctl.close_order(id);
 }
 
-/// F9: an order that matches no plan leg (a one-share sell of TLT). Expect `EXTERNAL_ORDER`, and the next check
-/// supersedes the plan. Returns its `orderId`. Call after the first reconcile.
+/// F9: an order that matches no plan leg (a one-share sell of TLT). Expect `EXTERNAL_ORDER`. The open order now sits in the plan's
+/// symbols, so the next plan is blocked (`OPEN_ORDERS_PRESENT`) and the old plan stays `PROPOSED` until its cutoff (decisions.md,
+/// "S12: 통합 검토 뒤 정리"). Returns its `orderId`. Call after the first reconcile.
 pub fn f09_stage(ctl: &Control) -> String {
     ctl.inject_manual_order("TLT", "SELL", 1, "94.00")
 }

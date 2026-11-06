@@ -549,6 +549,11 @@ pub fn log(gw: &Gateway, kind: Option<&str>, before: Option<u64>) -> Value {
                         let adverse = if side == Some(Side::Sell) { -d } else { d };
                         obj.insert("diffPct".into(), json!(adverse as f64 / 100.0));
                     }
+                    if let Some(d) = f.diff_vs_close_bp {
+                        // the same sign as `diffPct`: adverse is positive
+                        let adverse = if side == Some(Side::Sell) { -d } else { d };
+                        obj.insert("closeDiffPct".into(), json!(adverse as f64 / 100.0));
+                    }
                 }
                 _ => {}
             }
@@ -612,6 +617,19 @@ pub fn fills_summary(gw: &Gateway) -> Value {
     } else {
         (diffs.iter().sum::<i64>() as f64 / diffs.len() as f64).round() / 100.0
     };
+    // the same against the day's close, over the fills that have one (the close exists only after the day's close, R8)
+    let close_diffs: Vec<i64> = v
+        .fills
+        .iter()
+        .filter_map(|f| {
+            let raw = f.diff_vs_close_bp?;
+            let sell = v
+                .orders
+                .get(&f.order_id)
+                .is_some_and(|o| o.side == Side::Sell);
+            Some(if sell { -raw } else { raw })
+        })
+        .collect();
     let since = v
         .fills
         .first()
@@ -622,10 +640,16 @@ pub fn fills_summary(gw: &Gateway) -> Value {
                 .map(|g| g.creation_trading_date.to_string())
         })
         .unwrap_or_default();
-    json!({
+    let mut out = json!({
         "count": v.fills.len(),
         "since": since,
         "meanDiffPct": mean,
         "assumedSlipPct": f64::from(cfg.slip_bp) / 100.0,
-    })
+    });
+    if !close_diffs.is_empty() {
+        out["meanCloseDiffPct"] = json!(
+            (close_diffs.iter().sum::<i64>() as f64 / close_diffs.len() as f64).round() / 100.0
+        );
+    }
+    out
 }

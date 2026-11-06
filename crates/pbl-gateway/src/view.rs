@@ -115,6 +115,8 @@ pub struct LedgerView {
     pub reconciles: Vec<ReconcileRec>,
     pub checks: Vec<CheckRec>,
     pub fills: Vec<FillRec>,
+    /// Later `FILL_OBSERVED` rows that changed more than the optional fields they may add (R8). Not applied; each is a replay difference.
+    pub fill_conflicts: u32,
     pub errors: Vec<ErrorRec>,
     pub notify_sent: BTreeMap<String, Millis>,
     pub credentials: BTreeMap<String, bool>,
@@ -170,6 +172,22 @@ pub fn snapshot_total(s: &Snapshot) -> Option<Decimal> {
         micros = micros.checked_add(i128::from(h.qty).checked_mul(price)?)?;
     }
     Decimal::from_micros(micros).ok()
+}
+
+/// R8: `later` is the same fill as `earlier` with optional fields added. Every other field must be equal, and a field that is
+/// set must not change or vanish.
+fn adds_only(earlier: &FillObserved, later: &FillObserved) -> bool {
+    fn kept<T: PartialEq>(old: &Option<T>, new: &Option<T>) -> bool {
+        old.is_none() || old == new
+    }
+    earlier.order_id == later.order_id
+        && earlier.observed_at == later.observed_at
+        && earlier.filled_qty == later.filled_qty
+        && earlier.avg_price_usd == later.avg_price_usd
+        && earlier.diff_vs_ref_bp == later.diff_vs_ref_bp
+        && kept(&earlier.fee_usd, &later.fee_usd)
+        && kept(&earlier.settlement_date, &later.settlement_date)
+        && kept(&earlier.diff_vs_close_bp, &later.diff_vs_close_bp)
 }
 
 impl LedgerView {
@@ -422,7 +440,15 @@ impl LedgerView {
                     .iter_mut()
                     .find(|x| x.order_id == f.order_id && x.at == f.observed_at)
                 {
-                    Some(old) => *old = rec,
+                    // R8: a later row for the same fill may only add what the earlier one lacked. Anything else it says differently
+                    // is not applied and is counted as a difference (the replay reports it).
+                    Some(old) => {
+                        if adds_only(&old.event, f) {
+                            *old = rec;
+                        } else {
+                            self.fill_conflicts += 1;
+                        }
+                    }
                     None => self.fills.push(rec),
                 }
             }
@@ -461,7 +487,22 @@ impl LedgerView {
                     codes: h.codes.clone(),
                 });
             }
-            Event::OrderAck(_) => self.halt.apply(seq, at, ev),
+            Event::OrderAck(a) => {
+                self.halt.apply(seq, at, ev);
+                // O10: the owner accepted what the broker shows for this order, so the next reconcile counts its fills from the
+                // rebased quantity. The baseline's holdings already are the broker's (they were read with the mismatch); keeping the
+                // old fill quantity would make the same change reappear as an unexplained position.
+                if let Some(b) = self.baseline.as_mut() {
+                    match self.order_fills.get(&a.order_id) {
+                        Some(q) => {
+                            b.order_fills.insert(a.order_id.clone(), *q);
+                        }
+                        None => {
+                            b.order_fills.remove(&a.order_id);
+                        }
+                    }
+                }
+            }
             Event::Resume(_) => {
                 self.halt.apply(seq, at, ev);
                 self.last_resume_at = Some(at);

@@ -138,6 +138,8 @@ pub fn replay(core: &Core) -> Result<Replay, Code> {
             after = seq;
         }
     }
+    // R8: a later fill row that changed more than it may add was not applied; the ledger and the fold disagree on it
+    out.diffs += view.fill_conflicts;
     Ok(out)
 }
 
@@ -187,9 +189,18 @@ pub fn trading_days(
     for _ in 0..400 {
         let c = calendar(&query.to_string())?;
         let date = TradingDate::parse(&c.today.date).ok_or_else(bad)?;
-        // the answer must be for the day asked: a calendar that ignores `date` would hand back today and shorten the list
+        // The answer must be for the day asked, or, when that day has no session (a weekend, a holiday: the real broker's answer
+        // is not known, toss-shape), for the next business day with the previous one before the day asked. A calendar that
+        // ignores `date` and hands back today would skip days; it is told apart because its previous business day is not before
+        // the day asked.
         if date != query {
-            return Err(bad());
+            let prev = c
+                .previous_business_day
+                .as_ref()
+                .and_then(|p| TradingDate::parse(&p.date));
+            if date < query || prev.is_none_or(|p| p >= query) {
+                return Err(bad());
+            }
         }
         if date > to {
             finished = true;

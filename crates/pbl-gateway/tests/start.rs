@@ -353,3 +353,54 @@ async fn the_served_app_folder_may_not_be_or_contain_the_storage_folder() {
         );
     }
 }
+
+/// SEC-R1 (W3): every start revokes every session, so that a cookie taken while the port stood empty (after a reboot, before the
+/// service user logged in; while the service was stopped) is dead once the real service is up. The revocation is in the ledger.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_start_revokes_all_sessions_and_writes_it_down() {
+    use pbl_account::event::Event;
+    use pbl_gateway::session::AuthState;
+    let dir = ready("revoke");
+    // sessions left by an earlier run, on disk
+    let before = AuthState::open(&dir);
+    before.start_session("cred-a", T0 - 60_000, 7);
+    before.start_session("cred-b", T0 - 30_000, 7);
+    assert_eq!(AuthState::open(&dir).session_count(), 2);
+
+    let first = run::start(opts(&dir)).await.expect("start");
+    assert_eq!(first.app.auth.session_count(), 0, "in memory");
+    assert_eq!(
+        AuthState::open(&dir).session_count(),
+        0,
+        "and on disk: a later start must not read them back"
+    );
+    let revoked = |r: &run::Running| {
+        r.gw.core
+            .lock()
+            .unwrap()
+            .log_events(0, 1000)
+            .unwrap()
+            .into_iter()
+            .filter(|(_, _, e)| matches!(e, Event::SessionsRevoked(_)))
+            .count()
+    };
+    assert_eq!(revoked(&first), 1);
+    assert!(
+        first
+            .gw
+            .core
+            .lock()
+            .unwrap()
+            .view
+            .sessions_revoked_at
+            .is_some()
+    );
+    first.stop();
+
+    // a session made while the service was down is revoked by the next start too, and the event is written again
+    AuthState::open(&dir).start_session("cred-a", T0 + 1_000, 7);
+    let second = run::start(opts(&dir)).await.expect("second start");
+    assert_eq!(second.app.auth.session_count(), 0);
+    assert_eq!(revoked(&second), 2);
+    second.stop();
+}
