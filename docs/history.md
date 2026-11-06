@@ -7,6 +7,17 @@
 - 소유자가 추천대로 정했다([결정](decisions.md)): launchd 소켓 활성화(SEC1), 등록 뒤 Mac 승인(SEC2), `diffVsCloseBp` M6 구현, 수정 병합 뒤 설치, sudo는 런북과 deny로, 좁은 후속 검토는 강등 계수에서 제외, shellcheck는 CI.
 - 결정 6에 따라 Rust 크레이트를 high로 복원했다. deny에 `pblx`와 터미널 패널 도구를 더했다.
 
+## 2026-11-06: M6 S3 후속, 진짜 프로세스 kill 시험 (Claude Sonnet 5.5 medium)
+
+- S12 검토 R-B2의 차단 항목이다. `an_uncommitted_transaction_is_not_an_event`는 트랜잭션을 drop해 정상 롤백시킬 뿐 kill이 아니었다. 주석을 그 사실에 맞게 고쳤다.
+- `sigkill_while_appending_leaves_a_verifiable_chain`을 더했다. 시험 바이너리가 자기 자신을 자식으로 다시 실행해(`kill_child_writer`) 임시 장부에 4 KiB 이벤트를 계속 append하고, 부모가 24회 SIGKILL을 보낸다. 매 회 append 수와 지연을 바꾸고, 다시 열어 `verify`·gapless·마지막 이벤트 유무를 확인한 뒤 같은 장부로 다음 회를 이어 간다. 약 2.5초이고 `#[ignore]` 없이 Linux·macOS 공통 코드다.
+- 시험을 구현보다 나중에 통과시킨 게 아니라, 처음부터 통과했다. 장부 동작에서 손상은 찾지 못했다. 24회 중 20회가 앵커 복구를 거쳤다(커밋 뒤 앵커 앞에서 죽는 합법 상태).
+- 1차 검토(reviewer, Opus high): 차단 1, 수정 권장 1, 선택 3. 모두 처리했다.
+  - 차단: 마지막 append가 고정 시각(T0+1e10 ms = 2027-02-18)을 써서 그 날짜 이후 `CLOCK_SKEW`로 CI가 깨진다. `tip_time_ms()+1`로 바꿨다.
+  - 수정 권장: 부모가 `want`개만 읽어 보고된 append의 생존을 다 확인하지 못했고, libtest의 `test ... ` 접두가 첫 줄을 가렸다. 이제 EOF까지 읽고 `contains`로 파싱해 `max_reported <= tip <= max_reported+1`을 단언한다.
+  - 선택: 항상 참인 `events == tip_seq` 단언 제거, 자식 stderr 상속, 부모 panic 시에도 자식을 죽이는 `KillOnDrop`.
+- 한계: kill이 SQLite 커밋 도중에 정확히 떨어졌는지는 관측하지 못한다. 전원 차단은 여전히 시험하지 않았다(OS가 죽은 프로세스의 쓴 페이지를 보존한다).
+
 ## 2026-11-06: S12 검토 뒤 정리와 수정 분배 (지휘 세션, Claude Opus 5.5)
 
 - 소유자 결정이 필요 없는 지적을 정했다(b88a473, [결정](decisions.md)): D5 보충 2(섀도 첫날, 브로커 달력, 재현 실패는 오류), 앵커 지연 알림, P13 `DONE`은 전부 `FILLED`, `IP_NOT_ALLOWED` 재시작, `liveOrders` 뜻, μ 한 번 내림, 검증기 경계 셋. CI는 b88a473에서 확인한다.
