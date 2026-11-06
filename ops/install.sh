@@ -52,7 +52,9 @@ else
   id -u "$svc_user" >/dev/null 2>&1 || die "service user '$svc_user' does not exist; create it first (runbook step 2)"
   [ "$svc_user" != "$(id -un)" ] || die "the service user must not be the account you are running this from"
   svc_home="$(dscl . -read "/Users/$svc_user" NFSHomeDirectory 2>/dev/null | awk '{print $2}')"
-  [ -n "$svc_home" ] && [ -d "$svc_home" ] || die "home folder of '$svc_user' is missing; log in as that user once (runbook step 2)"
+  if [ -z "$svc_home" ] || [ ! -d "$svc_home" ]; then
+    die "home folder of '$svc_user' is missing; log in as that user once (runbook step 2)"
+  fi
   lib="$LIB"
 fi
 store="$svc_home/Library/Application Support/pbl"
@@ -84,7 +86,9 @@ if [ -z "$test_root" ]; then
   done
 fi
 for f in pbl-gateway pbl; do
-  [ -f "$bin_dir/$f" ] && [ -x "$bin_dir/$f" ] || die "$bin_dir/$f not built (cargo build --release --locked -p pbl-gateway -p pbl)"
+  if [ ! -f "$bin_dir/$f" ] || [ ! -x "$bin_dir/$f" ]; then
+    die "$bin_dir/$f not built (cargo build --release --locked -p pbl-gateway -p pbl)"
+  fi
 done
 [ -f "$dist_dir/index.html" ] || die "$dist_dir/index.html not found (npm run build)"
 [ -f "$SCRIPT_DIR/pbl-gateway.plist.tmpl" ] || die "plist template missing"

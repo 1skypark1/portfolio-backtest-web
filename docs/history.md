@@ -2,6 +2,11 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-06: ops 시험을 Linux CI에 맞춤 (지휘 세션, Claude Opus 5.5)
+
+- `test:tools`에 `ops/*.test.mjs`를 넣자 Linux CI에서 두 시험이 처음 돌아 실패했다. `install.sh`의 `A && B || C` 두 곳(shellcheck SC2015)을 `if`로 바꿨고, 카나리의 리스너 시험은 macOS 전용(`netstat` 출력 형태)이라 macOS가 아닌 곳에서 건너뛴다. 로컬에는 shellcheck가 없어 CI로 확인한다(F15).
+- S9의 소켓 자리 일반 파일 수정(88802ff)과 S8의 체결 행 `symbol`(d65b10e)이 병합됐다. 둘 다 1차 검토 결과는 각 세션 history 항목에 있다.
+
 ## 2026-11-06: S11 후속 뒤 라우팅 상태, CI 확인 단계 (지휘 세션, Claude Opus 5.5)
 
 - 라우팅 상태: S8 목표 조회 무결함(Rust 크레이트 연속 무결함 2, 이미 하한 medium), S11 후속 중간(React UI 연속 0).

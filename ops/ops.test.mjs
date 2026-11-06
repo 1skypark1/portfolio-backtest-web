@@ -111,7 +111,10 @@ function listen(host, status = 200) {
 
 // Some sandboxes hide the TCP table from netstat; the listener tests mean nothing there.
 const netstatSees = /^[1-9]/.test(spawnSync('bash', ['-c', 'netstat -an | grep -c LISTEN'], { encoding: 'utf8' }).stdout.trim())
-const needNetstat = netstatSees ? {} : { skip: 'netstat shows no TCP sockets in this environment' }
+// The canary reads macOS netstat output; it runs on the owner's Mac only, so other platforms (the Linux CI runner) skip it.
+const needNetstat = process.platform !== 'darwin'
+  ? { skip: 'the canary listener check is macOS-only' }
+  : netstatSees ? {} : { skip: 'netstat shows no TCP sockets in this environment' }
 
 function runCanary(args, env = {}) {
   return new Promise((resolve) => {
