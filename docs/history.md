@@ -2,6 +2,22 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-06: 티켓 #5 자동 업데이트 준비 (구현 세션, Claude Sonnet 5.5 high)
+
+- 한 일: 평일 07:00(시스템 시계, KST 경고 포함) 증분 업데이트를 도는 launchd 사용자 작업의 정의와 스크립트를 만들었다. [`ops/auto-update-run.sh`](../ops/auto-update-run.sh)(START와 OK·FAILED 줄, 종료 코드 전달), [`ops/pbl-update.plist.tmpl`](../ops/pbl-update.plist.tmpl)(원본 체크아웃의 `.venv`로 `update_data.py --incremental`, `RunAtLoad`·`KeepAlive` 없음), [`ops/install-auto-update.sh`](../ops/install-auto-update.sh)와 `ops/uninstall-auto-update.sh`(둘 다 dry-run 기본, `--apply`로 실행). 설치는 하지 않았다(`~/Library`와 launchctl을 건드리지 않았고 테스트는 임시 홈과 launchctl 대역을 쓴다). 안내는 [data-auto-update](data-auto-update.md), 설치는 소유자 티켓 #11이다.
+- 잠금: 새 잠금을 만들지 않았다. `update_data.py`의 `data/.update.lock`이 겹침을 막고, 잠금이 잡혀 있으면 exit 1과 "다른 업데이트가 실행 중"이 로그에 남는다. 그 메시지를 지키는 pytest 한 건을 더했다.
+- 게이트: 원본 체크아웃 `npm run check` 통과. vitest 731(건너뜀 1: wasm↔native, `check:data`가 돌린다)·cargo·pytest 775·도구 40, 건너뜀 0(위 1건 제외). 데이터·엔진 계산은 바꾸지 않아 `check:data`는 해당하지 않는다.
+- 검토: 1차 검토: 차단 1, 수정 권장 1(reviewer Opus high 두 축). 차단(Spec (c): 설치 검사가 러너의 실행 권한을 보지 않음. 검토자는 "경미"로 봤으나 판정 대응 표대로 차단으로 센다)은 `-x`로 고쳤다. 수정 권장(실제 잠금 메시지를 지키는 테스트가 없음)은 pytest 한 건으로 반영했다. 냄새(install·uninstall 중복, plist 주석과 문서의 중복)는 세지 않았고 반영하지 않았다. 검토자가 짚은 `bootout` 직후 `bootstrap`의 비동기 경합은 재시도로 고쳤다.
+- 마찰과 결정: 워크트리에는 `.venv`가 없어 `npm run check`가 `test:py`에서 멈춘다(127, 이미 알려진 워크트리 제한). 원본의 `.venv`로 pytest를 따로 돌려 대신했다. 셸 heredoc 안에 heredoc을 중첩해 스크립트 일부가 내 셸에서 실행됐으나 부작용은 없었다(`~/Library`·launchctl 확인). 한계: 평일만 돌아 토요일 아침 데이터는 목요일 장까지이고 금요일 장은 월요일 07:00에 들어온다(티켓 명세 그대로). launchd 실제 등록과 07:00 실행은 소유자 설치 뒤 첫 평일에야 확인된다.
+
+## 2026-11-06: 티켓 #2 입력 중 쉼표 (구현 세션, Claude Sonnet 5.5 medium)
+
+- 한 일: 금액 칸(`grouped`)에 입력하는 동안 쉼표가 바로 찍힌다. 순수 함수 `groupWhileTyping`(`src/lib/numberInput.ts`)이 이전 글자·새 글자·커서를 받아 서식 글자와 새 커서를 돌려주고, `NumberField`는 이를 쓰기만 한다. 커서는 앞쪽 숫자 개수로 보존하고, 쉼표 바로 뒤 백스페이스는 앞 숫자를, 쉼표 바로 앞 Delete는 뒤 숫자를 지운다. 붙여넣은 쉼표는 `parseNumber`가 거른다. 퍼센트·소수 칸과 `check` 메시지는 그대로다. `groupedText`는 같은 `withCommas`를 쓴다.
+- 테스트: vitest 표 테스트 15건(`numberInput.test.ts`), e2e 5건(`e2e/typing.spec.ts`: 타이핑 중 커서, 가운데 끼워 넣기, 쉼표 뒤 백스페이스, 쉼표 앞 Delete, 붙여넣기·전체 선택 덮어쓰기) 통과. 순서는 테스트 먼저(red) 뒤 구현.
+- 게이트: 원본 체크아웃 `npm run check` 통과(vitest 731 통과·건너뜀 1, cargo, pytest 774, 도구 통과). 워크트리에서는 `.venv`가 없어 원본 `.venv`로 pytest를 따로 돌렸다. 데이터·엔진을 건드리지 않아 `check:data`는 생략.
+- 1차 검토: 차단 0, 수정 권장 4 (`mattpocock-skills:code-review`, 기준 `main`, `reviewer` Opus high 두 축). 고친 것: 쉼표 앞 Delete가 잘못된 숫자를 지움, 쉼표 규칙 중복(`groupedText`), 낡은 주석, 글자가 안 바뀔 때 남는 커서 값(블러에서 비우고 포커스 확인), IME 조합 중 서식 건너뜀. 남긴 것(경미): 선행 0이 `00,01`로 묶임(값은 맞음), 글자가 안 바뀌는 입력(쉼표를 직접 침)에서 커서가 끝으로 감.
+- 마찰과 결정: 없음.
+
 ## 2026-11-06: 첫 기능 grill-with-docs와 to-spec (지휘 세션, Claude Opus 5.5)
 
 - 한 일: 소유자 요청 세 가지(입력 중 쉼표, 차트 확대 복귀, 시장 탭)를 `/mattpocock-skills:grill-with-docs`로 다뤘다. 질문 17개를 두 라운드로 물었고, 소유자는 모두 추천안을 골랐다. 사실 조사는 Explore 서브에이전트(Sonnet)가 했다. 첫 `GLOSSARY.md`(시장 화면 용어)와 [ADR 0001](adr/0001-separate-market-series.md)(시장 시계열 분리, 두 단계 검사)을 썼다. `/mattpocock-skills:to-spec`으로 테스트 경계를 확인받고 명세 [#1](https://github.com/1skypark1/portfolio-backtest-web/issues/1)을 `ready-for-agent`로 올렸다.

@@ -718,6 +718,14 @@ def test_second_update_does_not_start_while_one_is_running(project):
     assert not project.lock_path.exists()
 
 
+def test_second_update_says_why_it_did_not_start(project):
+    # ops/auto-update-run.sh and docs/data-auto-update.md rely on this line reaching the scheduled run's log.
+    lines: list[str] = []
+    with update_lock(project):
+        assert run_update("incremental", root=project.root, adapters=fake_adapters(FakeMarket(last_bar="2021-02-02")), now=LATER, log=lines.append) == 1
+    assert any("업데이트 시작하지 않음" in line and "다른 업데이트가 실행 중" in line for line in lines)
+
+
 def test_lock_from_a_dead_process_is_taken_over(project):
     project.lock_path.write_text("99999999", encoding="utf-8")
     assert run_update("incremental", root=project.root, adapters=fake_adapters(FakeMarket(last_bar="2021-02-02")), now=LATER, log=quiet) == 0

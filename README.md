@@ -47,6 +47,7 @@ npm run perf:e2e
 ## 문서
 
 - [에이전트 지침](AGENTS.md)
+- [데이터 자동 업데이트](docs/data-auto-update.md): 평일 07:00 launchd 작업의 설치, 제거, 로그 확인
 - [현재 상태](docs/progress.md), [이력](docs/history.md), [실계좌 로드맵](docs/ROADMAP.md)
 - [구현 계약](docs/CONTRACT.md)
 - [개발 프로세스](docs/harness/process.md), [마찰 기록](docs/harness/friction-log.md)
