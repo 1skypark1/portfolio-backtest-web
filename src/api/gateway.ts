@@ -1,0 +1,409 @@
+// The browser's side of the gateway API (docs/CONTRACT.md §8.12). Same origin only: every URL is relative, the session
+// cookie (`__Host-pbl`, HttpOnly) is sent by the browser and is never visible here, and a request that changes state
+// carries `X-PBL-Request: 1` (W4). Answers are checked for the fields the screens read, so a server that answers with
+// something else (the app page, an error page) is reported as `bad_response` and not shown as data.
+//
+// Money and prices are decimal strings, kept as strings. Nothing in this file or the screens computes with them.
+
+export class GatewayError extends Error {
+  readonly status: number
+  /** The gateway's word (`SESSION_REQUIRED`, `plan-not-open`, ...), or `network`, `bad_response`, `HTTP_<status>`. */
+  readonly code: string
+
+  constructor(status: number, code: string) {
+    super(`gateway ${status} ${code}`)
+    this.name = 'GatewayError'
+    this.status = status
+    this.code = code
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------- types
+
+export interface Status {
+  mode: string
+  liveOrders: number
+  halted: boolean
+  haltCodes: string[]
+  haltedAt: string | null
+  haltedBy: string | null
+  lastSnapshotAt: string | null
+  quoteAgeSec: number | null
+  nextCheckAt: string
+  ledger: { chainOk: boolean; headSeq: number; headHashPrefix: string; lastReconcileAt: string | null; reconcileOk: boolean | null }
+  targetPending: { effectiveAt: string } | null
+}
+
+export interface Position {
+  symbol: string
+  qty: number
+  priceUsd: string
+  valueUsd: string
+  weightPct: number
+  targetPct: number
+  lowerPct: number
+  upperPct: number
+  /** `inside`, `above`, `below`, `untracked`; anything else is shown as it is. */
+  band: string
+}
+
+export interface Account {
+  asOf: string | null
+  stale: boolean
+  totalUsd: string
+  totalKrw: string
+  fxUsdKrw: string
+  cashUsd: string
+  cashKrw: string
+  positions: Position[]
+  curve: { date: string; totalUsd: string }[]
+}
+
+export interface Leg {
+  legNo: number
+  symbol: string
+  side: string
+  qty: number
+  orderType: string
+  timeInForce: string
+  limitPriceUsd: string
+  estNotionalUsd: string
+  /** `none`, `matched`, `different`. */
+  match: string
+}
+
+export interface Plan {
+  planId: string
+  planHashPrefix: string
+  state: string
+  variant: string
+  funded: boolean
+  reason: string
+  createdAt: string
+  cutoffAt: string
+  legs: Leg[]
+  totals: { sellUsd: string; buyUsd: string; feeUsd: string; slippageUsd: string }
+  dollars: { haveUsd: string; needUsd: string; shortUsd: string }
+  after: { symbol: string; weightPct: number }[]
+  alternatives: { variant: string; planId: string; funded: boolean }[]
+}
+
+export interface Contribution {
+  usd: string
+  asOf: string | null
+  legs: { symbol: string; qty: number; costUsd: string; weightAfterPct: number }[]
+  leftUsd: string
+}
+
+export interface LogItem {
+  seq: number
+  at: string
+  kind: string
+  code: string
+  symbol?: string
+  side?: string
+  qty?: number
+  priceUsd?: string
+  diffPct?: number
+}
+
+export interface LogPage {
+  items: LogItem[]
+  next: number | null
+}
+
+export interface FillsSummary {
+  count: number
+  since: string
+  meanDiffPct: number
+  assumedSlipPct: number
+}
+
+export type TargetRule =
+  | { kind: 'none' }
+  | { kind: 'calendar'; period: 'monthly' | 'quarterly' | 'semiannual' | 'annual' }
+  | { kind: 'interval'; months: number; startMonth: string }
+  | { kind: 'band' | 'composite'; bandBp: number; policy: 'full' | 'partial' }
+
+export interface Target {
+  assets: { symbol: string; weightBp: number; lowerBp?: number; upperBp?: number }[]
+  rule: TargetRule
+  cooldownHours: number
+}
+
+export interface PushSubscriptionJson {
+  endpoint: string
+  expirationTime?: number | null
+  keys: { p256dh: string; auth: string }
+}
+
+// ------------------------------------------------------------------------------------------------------- reading
+
+type Obj = Record<string, unknown>
+
+function bad(): never {
+  throw new GatewayError(200, 'bad_response')
+}
+
+function obj(v: unknown): Obj {
+  return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Obj) : bad()
+}
+function str(o: Obj, k: string): string {
+  const v = o[k]
+  return typeof v === 'string' ? v : bad()
+}
+function num(o: Obj, k: string): number {
+  const v = o[k]
+  return typeof v === 'number' && Number.isFinite(v) ? v : bad()
+}
+function bool(o: Obj, k: string): boolean {
+  const v = o[k]
+  return typeof v === 'boolean' ? v : bad()
+}
+function strOrNull(o: Obj, k: string): string | null {
+  const v = o[k]
+  return v === null || v === undefined ? null : typeof v === 'string' ? v : bad()
+}
+function numOrNull(o: Obj, k: string): number | null {
+  const v = o[k]
+  return v === null || v === undefined ? null : typeof v === 'number' && Number.isFinite(v) ? v : bad()
+}
+function list(o: Obj, k: string): unknown[] {
+  const v = o[k]
+  return Array.isArray(v) ? v : bad()
+}
+
+function readStatus(v: unknown): Status {
+  const o = obj(v)
+  const ledger = obj(o.ledger)
+  const pending = o.targetPending
+  return {
+    mode: str(o, 'mode'),
+    liveOrders: num(o, 'liveOrders'),
+    halted: bool(o, 'halted'),
+    haltCodes: list(o, 'haltCodes').map((c) => (typeof c === 'string' ? c : bad())),
+    haltedAt: strOrNull(o, 'haltedAt'),
+    haltedBy: strOrNull(o, 'haltedBy'),
+    lastSnapshotAt: strOrNull(o, 'lastSnapshotAt'),
+    quoteAgeSec: numOrNull(o, 'quoteAgeSec'),
+    nextCheckAt: str(o, 'nextCheckAt'),
+    ledger: {
+      chainOk: bool(ledger, 'chainOk'),
+      headSeq: num(ledger, 'headSeq'),
+      headHashPrefix: str(ledger, 'headHashPrefix'),
+      lastReconcileAt: strOrNull(ledger, 'lastReconcileAt'),
+      reconcileOk: ledger.reconcileOk === null || ledger.reconcileOk === undefined ? null : bool(ledger, 'reconcileOk'),
+    },
+    targetPending: pending === null || pending === undefined ? null : { effectiveAt: str(obj(pending), 'effectiveAt') },
+  }
+}
+
+function readAccount(v: unknown): Account {
+  const o = obj(v)
+  return {
+    asOf: strOrNull(o, 'asOf'),
+    stale: bool(o, 'stale'),
+    totalUsd: str(o, 'totalUsd'),
+    totalKrw: str(o, 'totalKrw'),
+    fxUsdKrw: str(o, 'fxUsdKrw'),
+    cashUsd: str(o, 'cashUsd'),
+    cashKrw: str(o, 'cashKrw'),
+    positions: list(o, 'positions').map((p) => {
+      const q = obj(p)
+      return {
+        symbol: str(q, 'symbol'),
+        qty: num(q, 'qty'),
+        priceUsd: str(q, 'priceUsd'),
+        valueUsd: str(q, 'valueUsd'),
+        weightPct: num(q, 'weightPct'),
+        targetPct: num(q, 'targetPct'),
+        lowerPct: num(q, 'lowerPct'),
+        upperPct: num(q, 'upperPct'),
+        band: str(q, 'band'),
+      }
+    }),
+    curve: list(o, 'curve').map((c) => {
+      const q = obj(c)
+      return { date: str(q, 'date'), totalUsd: str(q, 'totalUsd') }
+    }),
+  }
+}
+
+function readPlan(v: unknown): Plan | null {
+  const root = obj(v)
+  if (root.plan === null) return null
+  const o = obj(root.plan)
+  const totals = obj(o.totals)
+  const dollars = obj(o.dollars)
+  return {
+    planId: str(o, 'planId'),
+    planHashPrefix: str(o, 'planHashPrefix'),
+    state: str(o, 'state'),
+    variant: str(o, 'variant'),
+    funded: bool(o, 'funded'),
+    reason: str(o, 'reason'),
+    createdAt: str(o, 'createdAt'),
+    cutoffAt: str(o, 'cutoffAt'),
+    legs: list(o, 'legs').map((l) => {
+      const q = obj(l)
+      return {
+        legNo: num(q, 'legNo'),
+        symbol: str(q, 'symbol'),
+        side: str(q, 'side'),
+        qty: num(q, 'qty'),
+        orderType: str(q, 'orderType'),
+        timeInForce: str(q, 'timeInForce'),
+        limitPriceUsd: str(q, 'limitPriceUsd'),
+        estNotionalUsd: str(q, 'estNotionalUsd'),
+        match: str(q, 'match'),
+      }
+    }),
+    totals: { sellUsd: str(totals, 'sellUsd'), buyUsd: str(totals, 'buyUsd'), feeUsd: str(totals, 'feeUsd'), slippageUsd: str(totals, 'slippageUsd') },
+    dollars: { haveUsd: str(dollars, 'haveUsd'), needUsd: str(dollars, 'needUsd'), shortUsd: str(dollars, 'shortUsd') },
+    after: list(o, 'after').map((a) => {
+      const q = obj(a)
+      return { symbol: str(q, 'symbol'), weightPct: num(q, 'weightPct') }
+    }),
+    alternatives: list(o, 'alternatives').map((a) => {
+      const q = obj(a)
+      return { variant: str(q, 'variant'), planId: str(q, 'planId'), funded: bool(q, 'funded') }
+    }),
+  }
+}
+
+function readContribution(v: unknown): Contribution {
+  const o = obj(v)
+  return {
+    usd: str(o, 'usd'),
+    asOf: strOrNull(o, 'asOf'),
+    legs: list(o, 'legs').map((l) => {
+      const q = obj(l)
+      return { symbol: str(q, 'symbol'), qty: num(q, 'qty'), costUsd: str(q, 'costUsd'), weightAfterPct: num(q, 'weightAfterPct') }
+    }),
+    leftUsd: str(o, 'leftUsd'),
+  }
+}
+
+function readLog(v: unknown): LogPage {
+  const o = obj(v)
+  return {
+    items: list(o, 'items').map((i) => {
+      const q = obj(i)
+      const item: LogItem = { seq: num(q, 'seq'), at: str(q, 'at'), kind: str(q, 'kind'), code: str(q, 'code') }
+      if (q.symbol !== undefined) item.symbol = str(q, 'symbol')
+      if (q.side !== undefined) item.side = str(q, 'side')
+      if (q.qty !== undefined) item.qty = num(q, 'qty')
+      if (q.priceUsd !== undefined) item.priceUsd = str(q, 'priceUsd')
+      if (q.diffPct !== undefined) item.diffPct = num(q, 'diffPct')
+      return item
+    }),
+    next: numOrNull(o, 'next'),
+  }
+}
+
+function readFills(v: unknown): FillsSummary {
+  const o = obj(v)
+  return { count: num(o, 'count'), since: str(o, 'since'), meanDiffPct: num(o, 'meanDiffPct'), assumedSlipPct: num(o, 'assumedSlipPct') }
+}
+
+// -------------------------------------------------------------------------------------------------------- request
+
+const BASE = '/api/v1'
+
+async function send(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  // W4: anything that changes state says so. A GET needs nothing.
+  if (method !== 'GET') headers['X-PBL-Request'] = '1'
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  let response: Response
+  try {
+    response = await fetch(`${BASE}${path}`, {
+      method,
+      headers,
+      credentials: 'same-origin',
+      cache: 'no-store',
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(signal ? { signal } : {}),
+    })
+  } catch (error) {
+    // A cancelled request is not a gateway problem; the caller that cancelled it knows.
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    throw new GatewayError(0, 'network')
+  }
+  if (response.ok) return response
+  let code = `HTTP_${response.status}`
+  try {
+    const parsed: unknown = await response.json()
+    const word = typeof parsed === 'object' && parsed !== null ? (parsed as Obj).error : undefined
+    if (typeof word === 'string' && word.length > 0 && word.length <= 64) code = word
+  } catch {
+    // the status stands in for the word
+  }
+  throw new GatewayError(response.status, code)
+}
+
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json()
+  } catch {
+    return bad()
+  }
+}
+
+async function getJson<T>(path: string, read: (v: unknown) => T, signal?: AbortSignal): Promise<T> {
+  return read(await readJson(await send('GET', path, undefined, signal)))
+}
+
+async function post(path: string, body?: unknown, method: 'POST' | 'DELETE' = 'POST'): Promise<void> {
+  await send(method, path, body)
+}
+
+// ----------------------------------------------------------------------------------------------------- endpoints
+
+export const getStatus = (signal?: AbortSignal): Promise<Status> => getJson('/status', readStatus, signal)
+export const getAccount = (signal?: AbortSignal): Promise<Account> => getJson('/account', readAccount, signal)
+export const getPlansCurrent = (signal?: AbortSignal): Promise<Plan | null> => getJson('/plans/current', readPlan, signal)
+export const getFillsSummary = (signal?: AbortSignal): Promise<FillsSummary> => getJson('/fills/summary', readFills, signal)
+
+export const getContribution = (usd: string, signal?: AbortSignal): Promise<Contribution> =>
+  getJson(`/contribution?usd=${encodeURIComponent(usd)}`, readContribution, signal)
+
+export function getLog(query: { kind?: string; before?: number }, signal?: AbortSignal): Promise<LogPage> {
+  const parts: string[] = []
+  if (query.kind) parts.push(`kind=${encodeURIComponent(query.kind)}`)
+  if (query.before !== undefined) parts.push(`before=${query.before}`)
+  return getJson(`/log${parts.length > 0 ? `?${parts.join('&')}` : ''}`, readLog, signal)
+}
+
+export const postHalt = (): Promise<void> => post('/halt')
+export const postSkip = (planId: string): Promise<void> => post(`/plans/${encodeURIComponent(planId)}/skip`)
+export const deletePendingTarget = (): Promise<void> => post('/target/pending', undefined, 'DELETE')
+
+export async function postTarget(target: Target): Promise<{ effectiveAt: string }> {
+  const o = obj(await readJson(await send('POST', '/target', target)))
+  return { effectiveAt: str(o, 'effectiveAt') }
+}
+
+/** The WebAuthn request options, as the gateway made them (base64url fields). */
+export async function authOptions(): Promise<unknown> {
+  return readJson(await send('POST', '/auth/options'))
+}
+
+/** A login, or (`purpose: 'target'`) the fresh signature that one target change needs (T3). */
+export function authVerify(credential: unknown, purpose: 'login' | 'target' = 'login'): Promise<void> {
+  return post('/auth/verify', purpose === 'target' ? { credential, purpose } : { credential })
+}
+
+export const logout = (): Promise<void> => post('/auth/logout')
+
+export async function enrollOptions(code: string): Promise<unknown> {
+  return readJson(await send('POST', '/enroll/options', { code }))
+}
+
+export const enrollVerify = (code: string, credential: unknown): Promise<void> => post('/enroll/verify', { code, credential })
+
+export async function getPushKey(): Promise<string> {
+  return str(obj(await readJson(await send('GET', '/push/key'))), 'publicKey')
+}
+
+export const postSubscribe = (subscription: PushSubscriptionJson): Promise<void> => post('/push/subscribe', subscription)

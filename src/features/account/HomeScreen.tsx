@@ -1,0 +1,254 @@
+// Home: what to do now, and where the account stands. Read only; the two things the phone may do are stopping orders
+// (resuming is Mac-only, docs/CONTRACT.md §8.10 H4) and proposing or cancelling a target change.
+
+import { useState } from 'react'
+import { deletePendingTarget, getAccount, getPlansCurrent, postHalt, type Plan, type Status } from '../../api/gateway'
+import { PushToggle } from './PushToggle'
+import { Curve, RangeBar } from './parts'
+import { HALTED_BY_LABEL, bandLabel, codeLabel } from './labels'
+import { kst, kstLong, krw, pctText, usd } from './money'
+import { TargetDialog } from './TargetDialog'
+import { Card, ErrorBox, Loaded, errorText } from './ui'
+import { useResource } from './useResource'
+import { useSession } from './session'
+
+type HomeState = 'halted' | 'short' | 'plan' | 'idle' | 'unknown'
+
+/** `plan` is undefined until the plan has been read (or could not be): then the answer is "not known", never "nothing to do". */
+export function homeState(status: Status, plan: Plan | null | undefined): HomeState {
+  if (status.halted) return 'halted'
+  if (plan === undefined) return 'unknown'
+  if (plan && plan.state === 'PROPOSED') return plan.funded ? 'plan' : 'short'
+  return 'idle'
+}
+
+const STATE_TEXT: Record<HomeState, { glyph: string; title: string; detail: string }> = {
+  halted: { glyph: '■', title: '정지 중', detail: '새 계획을 내지 않습니다. 재개는 Mac에서만 할 수 있습니다.' },
+  short: { glyph: '!', title: '달러 부족', detail: '계획은 있지만 매수에 쓸 달러가 모자랍니다. 리밸런스 탭에서 두 가지 길을 확인하세요.' },
+  plan: { glyph: '●', title: '계획 있음', detail: '검토할 계획이 있습니다. 리밸런스 탭에서 확인하고 토스 앱에서 직접 냅니다.' },
+  idle: { glyph: '✓', title: '할 일 없음', detail: '지금 검토할 계획이 없습니다.' },
+  unknown: { glyph: '…', title: '확인하는 중', detail: '계획을 읽는 중이거나 읽지 못했습니다. 읽지 못했다면 아래 오류 상자에서 다시 시도하세요.' },
+}
+
+export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'): void }) {
+  const session = useSession()
+  const { status } = session
+  const account = useResource((signal) => getAccount(signal), [])
+  const plan = useResource((signal) => getPlansCurrent(signal), [])
+  const [confirmHalt, setConfirmHalt] = useState(false)
+  const [confirmCancel, setConfirmCancel] = useState(false)
+  const [targetOpen, setTargetOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+
+  const state = homeState(status, plan.state.status === 'ready' ? plan.state.data : undefined)
+  const text = STATE_TEXT[state]
+
+  const act = async (run: () => Promise<void>): Promise<void> => {
+    setBusy(true)
+    setProblem('')
+    try {
+      await run()
+      await session.reload()
+    } catch (e) {
+      setProblem(errorText(e))
+    }
+    setBusy(false)
+  }
+
+  const ledgerOk = status.ledger.chainOk && status.ledger.reconcileOk !== false
+
+  return (
+    <div className="acct-stack" data-testid="home">
+      <h1 className="acct-h1">홈</h1>
+
+      <div className="acct-state" data-state={state} data-testid="home-status" role="status">
+        <span className="acct-state__glyph" aria-hidden="true">
+          {text.glyph}
+        </span>
+        <div>
+          <p className="acct-state__title">{text.title}</p>
+          <p className="acct-state__detail">{text.detail}</p>
+        </div>
+      </div>
+
+      {status.halted ? (
+        <div className="acct-notice" data-testid="halted-note">
+          <p>
+            정지한 쪽: {status.haltedBy ? (HALTED_BY_LABEL[status.haltedBy] ?? status.haltedBy) : '알 수 없음'} · {kst(status.haltedAt)} (한국 시간)
+          </p>
+          <ul className="acct-codes">
+            {status.haltCodes.map((code) => (
+              <li key={code}>
+                <code>{code}</code> {codeLabel(code) === code ? '' : `— ${codeLabel(code)}`}
+              </li>
+            ))}
+          </ul>
+          <p>재개는 Mac에서만 할 수 있습니다. 아래 값은 마지막으로 읽은 값입니다.</p>
+        </div>
+      ) : null}
+
+      <Loaded resource={account.state} reload={account.reload} what="계좌">
+        {(a) => (
+          <>
+            <Card testId="home-total">
+              <p className="acct-label">평가액</p>
+              <p className="acct-big">{usd(a.totalUsd)}</p>
+              <p className="acct-value">
+                {krw(a.totalKrw)} <span className="acct-muted">· 환율 {a.fxUsdKrw}</span>
+              </p>
+              <p className="acct-value" data-testid="home-cash">
+                현금(달러) {usd(a.cashUsd)} <span className="acct-muted">· {krw(a.cashKrw)}</span>
+              </p>
+              {status.halted || a.stale ? (
+                <p className="acct-stale">마지막으로 읽은 값 · {kst(a.asOf)} (한국 시간)</p>
+              ) : (
+                <p className="acct-muted">{kst(a.asOf)} 기준 (한국 시간)</p>
+              )}
+            </Card>
+
+            <Card title="평가액 추이">
+              <Curve curve={a.curve} />
+            </Card>
+
+            <Card title="비중과 밴드">
+              {a.positions.length === 0 ? <p className="acct-muted">보유 종목이 없습니다.</p> : null}
+              <ul className="acct-list">
+                {a.positions.map((p) => (
+                  <li className="acct-position" key={p.symbol} data-testid="position-row" data-symbol={p.symbol} data-band={p.band}>
+                    <div className="acct-position__head">
+                      <span className="acct-position__symbol">{p.symbol}</span>
+                      <span className="acct-position__band" data-band={p.band}>
+                        {bandLabel(p.band)}
+                      </span>
+                    </div>
+                    <p className="acct-value">
+                      {p.qty}주 · {usd(p.valueUsd)} <span className="acct-muted">· 현재가 {usd(p.priceUsd)}</span>
+                    </p>
+                    {p.band === 'untracked' ? (
+                      <p className="acct-muted">목표에 없는 보유입니다. 계획은 이 종목을 사거나 팔지 않습니다.</p>
+                    ) : (
+                      <>
+                        <RangeBar position={p} />
+                        <p className="acct-muted acct-position__nums">
+                          현재 {pctText(p.weightPct)} ·{' '}
+                          {p.upperPct > p.lowerPct ? `범위 ${pctText(p.lowerPct)}–${pctText(p.upperPct)}` : '범위 폭 0(밴드가 없거나 폭이 0)'} · 목표 {pctText(p.targetPct)}
+                        </p>
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          </>
+        )}
+      </Loaded>
+
+      <Card title="상태">
+        <dl className="acct-facts">
+          <div>
+            <dt>마지막 관측</dt>
+            <dd>{kst(status.lastSnapshotAt)}</dd>
+          </div>
+          <div>
+            <dt>시세 경과</dt>
+            <dd>{status.quoteAgeSec === null ? '없음' : `${status.quoteAgeSec}초`}</dd>
+          </div>
+          <div>
+            <dt>다음 점검</dt>
+            <dd>{status.halted ? '정지 중' : kst(status.nextCheckAt)}</dd>
+          </div>
+          <div>
+            <dt>미체결 주문</dt>
+            <dd>{status.liveOrders}건</dd>
+          </div>
+          <div>
+            <dt>장부</dt>
+            <dd data-testid="home-ledger">
+              {ledgerOk ? '정상' : '확인 필요'} <span className="acct-muted">· #{status.ledger.headSeq}</span>
+            </dd>
+          </div>
+        </dl>
+        <button type="button" className="btn btn--quiet acct-btn acct-btn--link" onClick={() => onOpenTab('log')}>
+          기록 보기
+        </button>
+        {status.targetPending ? (
+          <div className="acct-pending" data-testid="target-pending">
+            <p>
+              목표 변경이 대기 중입니다. {kstLong(status.targetPending.effectiveAt)} (한국 시간)부터 적용됩니다.
+            </p>
+            {confirmCancel ? (
+              <div className="acct-actions">
+                <button
+                  type="button"
+                  className="btn btn--strong acct-btn"
+                  disabled={busy}
+                  onClick={() => void act(async () => { await deletePendingTarget(); setConfirmCancel(false) })}
+                  data-testid="target-cancel-confirm"
+                >
+                  대기 중인 변경 취소
+                </button>
+                <button type="button" className="btn acct-btn" onClick={() => setConfirmCancel(false)}>
+                  그대로 두기
+                </button>
+              </div>
+            ) : (
+              <button type="button" className="btn acct-btn" onClick={() => setConfirmCancel(true)} data-testid="target-cancel">
+                변경 취소…
+              </button>
+            )}
+          </div>
+        ) : null}
+      </Card>
+
+      <Card title="조작">
+        {problem ? (
+          <p className="acct-notice" role="alert" data-testid="action-error">
+            {problem}
+          </p>
+        ) : null}
+        {!status.halted ? (
+          confirmHalt ? (
+            <div className="acct-confirm" role="group" aria-label="주문 정지 확인">
+              <p>주문을 정지하면 새 계획을 내지 않습니다. 재개는 Mac에서만 할 수 있습니다. 정지할까요?</p>
+              <div className="acct-actions">
+                <button
+                  type="button"
+                  className="btn btn--strong acct-btn"
+                  disabled={busy}
+                  onClick={() => void act(async () => { await postHalt(); setConfirmHalt(false) })}
+                  data-testid="halt-confirm"
+                >
+                  지금 정지
+                </button>
+                <button type="button" className="btn acct-btn" onClick={() => setConfirmHalt(false)}>
+                  취소
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" className="btn acct-btn acct-btn--block" onClick={() => setConfirmHalt(true)} data-testid="halt-button">
+              주문 정지…
+            </button>
+          )
+        ) : null}
+        <button type="button" className="btn acct-btn acct-btn--block" onClick={() => setTargetOpen(true)} data-testid="target-open">
+          목표 변경…
+        </button>
+        <PushToggle />
+        <button type="button" className="btn btn--quiet acct-btn acct-btn--block" onClick={() => void act(session.signOut)} disabled={busy} data-testid="logout">
+          로그아웃
+        </button>
+      </Card>
+
+      {plan.state.status === 'error' ? <ErrorBox error={plan.state.error} onRetry={plan.reload} /> : null}
+
+      <TargetDialog
+        open={targetOpen}
+        positions={account.state.status === 'ready' ? account.state.data.positions : []}
+        onClose={() => setTargetOpen(false)}
+        onProposed={() => void session.reload()}
+      />
+    </div>
+  )
+}

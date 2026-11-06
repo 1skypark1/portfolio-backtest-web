@@ -1,0 +1,62 @@
+import { useEffect, useState } from 'react'
+import { errorText } from './ui'
+import { PushError, enablePush, readPushState, type PushState } from './push'
+
+const FAILURE_TEXT = {
+  blocked: '알림이 차단되어 있습니다. 기기의 설정에서 이 앱의 알림을 허용한 뒤 다시 누르세요.',
+  'no-key': '게이트웨이에 알림 키가 없습니다. 서비스를 설치한 Mac에서 키를 확인하세요.',
+  unsupported: '이 기기에서는 알림을 쓸 수 없습니다. 홈 화면에 추가한 앱에서 여세요.',
+  failed: '알림을 켜지 못했습니다. 다시 시도하세요.',
+} as const
+
+export function PushToggle() {
+  const [state, setState] = useState<PushState | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let current = true
+    void readPushState().then((s) => {
+      if (current) setState(s)
+    })
+    return () => {
+      current = false
+    }
+  }, [])
+
+  const turnOn = async (): Promise<void> => {
+    setBusy(true)
+    setError('')
+    try {
+      await enablePush()
+    } catch (e) {
+      setError(e instanceof PushError ? FAILURE_TEXT[e.reason] : errorText(e))
+    }
+    setState(await readPushState())
+    setBusy(false)
+  }
+
+  const label = state === 'on' ? '켜짐' : state === 'blocked' ? '차단됨' : state === 'unsupported' ? '쓸 수 없음' : '꺼짐'
+
+  return (
+    <div className="acct-row" data-testid="push">
+      <div className="acct-row__text">
+        <p className="acct-label">알림</p>
+        <p className="acct-value" data-testid="push-state">
+          {state === null ? '확인하는 중' : label}
+        </p>
+      </div>
+      {state === 'off' || state === 'blocked' ? (
+        <button type="button" className="btn acct-btn" onClick={() => void turnOn()} disabled={busy} data-testid="push-toggle">
+          알림 켜기
+        </button>
+      ) : null}
+      {state === 'on' ? <p className="acct-muted acct-row__note">끄려면 기기 설정에서 이 앱의 알림을 끄세요.</p> : null}
+      {error ? (
+        <p className="acct-notice acct-row__full" role="alert" data-testid="push-error">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  )
+}

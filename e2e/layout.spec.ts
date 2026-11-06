@@ -56,7 +56,7 @@ test('the overflow check sees a box that clips its contents sideways', async ({ 
 })
 
 for (const width of [390, 820]) {
-  test(`has no overflow with two portfolios, the settings window and a locked tab at ${width}`, async ({ page }) => {
+  test(`has no overflow with two portfolios, the settings window and an account tab at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 1180 })
     await open(page)
     await page.getByTestId('add-portfolio').selectOption({ index: 2 })
@@ -70,8 +70,10 @@ for (const width of [390, 820]) {
     await expect(page.getByTestId('settings')).toBeVisible()
     expect(await overflowOffenders(page), 'settings').toEqual([])
     await page.keyboard.press('Escape')
+    // No gateway here: the tab shows its own "cannot reach the gateway" box, which must fit as well.
     await page.getByTestId('tab-home').click()
-    expect(await overflowOffenders(page), 'locked tab').toEqual([])
+    await expect(page.getByTestId('gateway-error')).toBeVisible()
+    expect(await overflowOffenders(page), 'account tab').toEqual([])
   })
 }
 
@@ -123,11 +125,12 @@ test.describe('navigation by width', () => {
     })
   }
 
-  test('the three tabs without data say when they open', async ({ page }) => {
+  test('the three account tabs ask for a login when there is no session', async ({ page }) => {
+    await page.route('**/api/v1/**', (route) => route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"SESSION_REQUIRED"}' }))
     await open(page)
     for (const id of ['home', 'rebalance', 'log']) {
       await page.getByTestId(`tab-${id}`).click()
-      await expect(page.getByTestId('locked-screen')).toContainText('계좌를 연결한 뒤에 열립니다')
+      await expect(page.getByTestId('login')).toBeVisible()
     }
     await page.getByTestId('tab-lab').click()
     await expect(page.getByTestId('display')).toBeVisible()
@@ -236,7 +239,7 @@ test('a held result is dropped once another setting changes', async ({ page }) =
   await expect(page.getByTestId('reliability-line')).not.toHaveAttribute('data-held', 'true')
 })
 
-test('the lab keeps its panel when a locked tab is visited', async ({ page }) => {
+test('the lab keeps its panel when an account tab is visited', async ({ page }) => {
   await open(page)
   await page.locator('.panelbar [data-p="cond"]').click()
   await page.getByTestId('tab-home').click()

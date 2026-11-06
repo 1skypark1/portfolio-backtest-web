@@ -1,0 +1,126 @@
+// The target-change form (docs/CONTRACT.md §8.3 Target, T1). Weights are typed as percent text and become integer basis
+// points by reading the digits, never through a float. The gateway checks the target again; this is the first line only.
+
+import type { Target, TargetRule } from '../../api/gateway'
+
+export interface FormAsset {
+  symbol: string
+  weight: string
+  lower: string
+  upper: string
+}
+
+export interface FormRule {
+  /** Empty until the owner chooses: the gateway does not tell the screen the current rule, so there is no safe default. */
+  kind: '' | 'none' | 'calendar' | 'interval' | 'band' | 'composite'
+  period: 'monthly' | 'quarterly' | 'semiannual' | 'annual'
+  months: string
+  startMonth: string
+  bandPct: string
+  policy: 'full' | 'partial'
+}
+
+export interface TargetForm {
+  assets: FormAsset[]
+  rule: FormRule
+  cooldownHours: string
+}
+
+export function emptyForm(): TargetForm {
+  return {
+    assets: [],
+    rule: { kind: '', period: 'monthly', months: '3', startMonth: '', bandPct: '5', policy: 'full' },
+    cooldownHours: '72',
+  }
+}
+
+/** `12.34` is 1234 bp. At most two decimals, 0 to 100 percent, nothing else. */
+export function parsePercentBp(text: string): number | null {
+  const m = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(text.trim())
+  if (!m) return null
+  const bp = Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0') || '0')
+  return bp <= 10000 ? bp : null
+}
+
+export function sumBp(form: TargetForm): number {
+  return form.assets.reduce((sum, a) => sum + (parsePercentBp(a.weight) ?? 0), 0)
+}
+
+export function prefillFromPositions(positions: readonly { symbol: string; targetPct: number; band: string }[]): FormAsset[] {
+  return positions.filter((p) => p.band !== 'untracked' && p.targetPct > 0).map((p) => ({ symbol: p.symbol, weight: String(p.targetPct), lower: '', upper: '' }))
+}
+
+const SYMBOL = /^[A-Z0-9.-]{1,12}$/
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
+
+export type BuildResult = { ok: true; target: Target } | { ok: false; problems: string[] }
+
+export function buildTarget(form: TargetForm): BuildResult {
+  const problems: string[] = []
+  const assets: Target['assets'] = []
+  const seen = new Set<string>()
+  if (form.assets.length === 0) problems.push('종목을 하나 이상 넣으세요.')
+  for (const row of form.assets) {
+    const symbol = row.symbol.trim().toUpperCase()
+    if (!SYMBOL.test(symbol)) {
+      problems.push(`종목 코드를 확인하세요: ${row.symbol.trim() || '비어 있음'}`)
+      continue
+    }
+    if (seen.has(symbol)) {
+      problems.push(`${symbol}이(가) 두 번 들어 있습니다.`)
+      continue
+    }
+    seen.add(symbol)
+    const weightBp = parsePercentBp(row.weight)
+    if (weightBp === null || weightBp === 0) {
+      problems.push(`${symbol}의 비중은 0보다 크고 100 이하여야 합니다.`)
+      continue
+    }
+    const asset: Target['assets'][number] = { symbol, weightBp }
+    for (const [key, text, name] of [['lowerBp', row.lower, '하한'], ['upperBp', row.upper, '상한']] as const) {
+      if (text.trim() === '') continue
+      const bp = parsePercentBp(text)
+      if (bp === null) problems.push(`${symbol}의 ${name}을 확인하세요.`)
+      else asset[key] = bp
+    }
+    if (asset.lowerBp !== undefined && asset.lowerBp > weightBp) problems.push(`${symbol}의 하한이 목표 비중보다 큽니다.`)
+    if (asset.upperBp !== undefined && asset.upperBp < weightBp) problems.push(`${symbol}의 상한이 목표 비중보다 작습니다.`)
+    assets.push(asset)
+  }
+  assets.sort((a, b) => (a.symbol < b.symbol ? -1 : a.symbol > b.symbol ? 1 : 0))
+  if (form.assets.length > 0 && sumBp(form) !== 10000) problems.push('비중의 합이 100%가 되어야 합니다.')
+
+  const rule = buildRule(form.rule, problems)
+  const hours = /^\d{1,5}$/.test(form.cooldownHours.trim()) ? Number(form.cooldownHours.trim()) : null
+  if (hours === null) problems.push('대기 시간은 0 이상의 정수(시간)여야 합니다.')
+
+  if (problems.length > 0 || !rule || hours === null) return { ok: false, problems }
+  return { ok: true, target: { assets, rule, cooldownHours: hours } }
+}
+
+function buildRule(rule: FormRule, problems: string[]): TargetRule | null {
+  switch (rule.kind) {
+    case '':
+      problems.push('리밸런싱 규칙을 고르세요. 지금 목표의 규칙은 이 화면이 읽을 수 없습니다.')
+      return null
+    case 'none':
+      return { kind: 'none' }
+    case 'calendar':
+      return { kind: 'calendar', period: rule.period }
+    case 'interval': {
+      const months = /^\d{1,3}$/.test(rule.months.trim()) ? Number(rule.months.trim()) : 0
+      if (months < 1) problems.push('간격은 1개월 이상이어야 합니다.')
+      if (!MONTH.test(rule.startMonth.trim())) problems.push('시작 월은 YYYY-MM 형식이어야 합니다.')
+      return months >= 1 && MONTH.test(rule.startMonth.trim()) ? { kind: 'interval', months, startMonth: rule.startMonth.trim() } : null
+    }
+    case 'band':
+    case 'composite': {
+      const bandBp = parsePercentBp(rule.bandPct)
+      if (bandBp === null || bandBp === 0) {
+        problems.push('밴드 폭은 0보다 크고 100 이하여야 합니다.')
+        return null
+      }
+      return { kind: rule.kind, bandBp, policy: rule.policy }
+    }
+  }
+}

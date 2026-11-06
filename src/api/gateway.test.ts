@@ -1,0 +1,150 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  GatewayError,
+  deletePendingTarget,
+  getAccount,
+  getContribution,
+  getLog,
+  getPlansCurrent,
+  getPushKey,
+  getStatus,
+  postHalt,
+  postSkip,
+  postSubscribe,
+  postTarget,
+  enrollVerify,
+  authVerify,
+} from './gateway'
+
+const status = {
+  mode: 'readOnly', liveOrders: 0, halted: false, haltCodes: [], haltedAt: null, haltedBy: null,
+  lastSnapshotAt: '2000-01-03T14:30:00.000Z', quoteAgeSec: 5, nextCheckAt: '2000-01-04T14:30:00.000Z',
+  ledger: { chainOk: true, headSeq: 1, headHashPrefix: '00000000', lastReconcileAt: '2000-01-03T14:30:00.000Z', reconcileOk: true },
+  targetPending: { effectiveAt: '2000-01-10T00:00:00.000Z' },
+}
+
+interface Call {
+  url: string
+  init: RequestInit
+}
+
+function stub(respond: (call: Call) => Response | Promise<Response>): Call[] {
+  const calls: Call[] = []
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+    const call = { url, init }
+    calls.push(call)
+    return respond(call)
+  })
+  return calls
+}
+
+const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+const header = (call: Call, name: string): string | null => new Headers(call.init.headers).get(name)
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('requests', () => {
+  it('reads with a relative URL, the same-origin cookie and no cache', async () => {
+    const calls = stub(() => json(status))
+    const out = await getStatus()
+    expect(out.halted).toBe(false)
+    expect(out.targetPending?.effectiveAt).toBe('2000-01-10T00:00:00.000Z')
+    expect(calls[0]!.url).toBe('/api/v1/status')
+    expect(calls[0]!.init.credentials).toBe('same-origin')
+    expect(calls[0]!.init.cache).toBe('no-store')
+  })
+
+  it('marks every state change with X-PBL-Request: 1', async () => {
+    const calls = stub(() => new Response(null, { status: 204 }))
+    await postHalt()
+    await postSkip('01ABC')
+    await deletePendingTarget()
+    await postSubscribe({ endpoint: 'https://push.test/x', keys: { p256dh: 'a', auth: 'b' } })
+    await authVerify({ id: 'x' }, 'login')
+    await enrollVerify('abc', { id: 'x' })
+    expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual([
+      'POST /api/v1/halt',
+      'POST /api/v1/plans/01ABC/skip',
+      'DELETE /api/v1/target/pending',
+      'POST /api/v1/push/subscribe',
+      'POST /api/v1/auth/verify',
+      'POST /api/v1/enroll/verify',
+    ])
+    for (const c of calls) {
+      expect(header(c, 'X-PBL-Request')).toBe('1')
+      expect(c.init.credentials).toBe('same-origin')
+      expect(c.url.startsWith('/')).toBe(true)
+    }
+  })
+
+  it('sends the login purpose and the enrollment code in the body the gateway reads', async () => {
+    const calls = stub(() => new Response(null, { status: 204 }))
+    await authVerify({ id: 'x' }, 'target')
+    await authVerify({ id: 'x' }, 'login')
+    await enrollVerify('c0de', { id: 'y' })
+    expect(JSON.parse(calls[0]!.init.body as string)).toEqual({ credential: { id: 'x' }, purpose: 'target' })
+    expect(JSON.parse(calls[1]!.init.body as string)).toEqual({ credential: { id: 'x' } })
+    expect(JSON.parse(calls[2]!.init.body as string)).toEqual({ code: 'c0de', credential: { id: 'y' } })
+    expect(header(calls[0]!, 'Content-Type')).toBe('application/json')
+  })
+
+  it('encodes the path pieces it is given', async () => {
+    const calls = stub((c) => (c.url.includes('contribution') ? json({ usd: '10', asOf: null, legs: [], leftUsd: '10' }) : json({ items: [], next: null })))
+    await getContribution('10.50')
+    await getLog({ kind: 'PLAN_STATE', before: 40 })
+    await getLog({})
+    expect(calls.map((c) => c.url)).toEqual(['/api/v1/contribution?usd=10.50', '/api/v1/log?kind=PLAN_STATE&before=40', '/api/v1/log'])
+    await postSkip('a/b?c').catch(() => {})
+    expect(calls[3]!.url).toBe('/api/v1/plans/a%2Fb%3Fc/skip')
+  })
+
+  it('posts a target and reads the effective time', async () => {
+    const calls = stub(() => json({ effectiveAt: '2000-01-10T00:00:00.000Z' }))
+    const out = await postTarget({ assets: [{ symbol: 'AAA', weightBp: 10000 }], rule: { kind: 'none' }, cooldownHours: 72 })
+    expect(out.effectiveAt).toBe('2000-01-10T00:00:00.000Z')
+    expect(JSON.parse(calls[0]!.init.body as string).cooldownHours).toBe(72)
+  })
+
+  it('reads the push key', async () => {
+    stub(() => json({ publicKey: 'BAAA' }))
+    expect(await getPushKey()).toBe('BAAA')
+  })
+})
+
+describe('errors', () => {
+  it('carries the status and the gateway word', async () => {
+    stub(() => json({ error: 'SESSION_REQUIRED' }, 401))
+    const error = await getAccount().catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(GatewayError)
+    expect(error).toMatchObject({ status: 401, code: 'SESSION_REQUIRED' })
+  })
+
+  it('names a body it cannot read by its status', async () => {
+    stub(() => new Response('<html>bad gateway</html>', { status: 502 }))
+    expect(await getStatus().catch((e: unknown) => e)).toMatchObject({ status: 502, code: 'HTTP_502' })
+  })
+
+  it('does not take an HTML page for an answer (a server that falls back to the app)', async () => {
+    stub(() => new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } }))
+    expect(await getStatus().catch((e: unknown) => e)).toMatchObject({ code: 'bad_response' })
+  })
+
+  it('does not accept an answer missing a field the screen reads', async () => {
+    stub(() => json({ ...status, halted: 'no' }))
+    expect(await getStatus().catch((e: unknown) => e)).toMatchObject({ code: 'bad_response' })
+    stub(() => json({ plan: { planId: 'x' } }))
+    expect(await getPlansCurrent().catch((e: unknown) => e)).toMatchObject({ code: 'bad_response' })
+  })
+
+  it('says network when the request itself fails', async () => {
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('offline')))
+    expect(await getStatus().catch((e: unknown) => e)).toMatchObject({ status: 0, code: 'network' })
+  })
+
+  it('lets a cancelled request through as an abort, not a gateway error', async () => {
+    vi.stubGlobal('fetch', () => Promise.reject(new DOMException('aborted', 'AbortError')))
+    const error = await getStatus().catch((e: unknown) => e)
+    expect(error).not.toBeInstanceOf(GatewayError)
+    expect((error as DOMException).name).toBe('AbortError')
+  })
+})
