@@ -107,7 +107,9 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 - 결정: 병합 절차에 "그 커밋의 CI 결과 확인"을 넣었다([프로세스](process.md#구현-세션의-병합)). 지휘 세션도 병합 보고를 받을 때 CI를 본다. 시험이 플랫폼마다 다른 errno에 기대지 않게 S9가 고친다.
 - Seen: 2026-11-06(2). `test:tools`에 `ops/*.test.mjs`를 넣자 Linux CI에서 shellcheck SC2015와 macOS 전용 카나리 시험이 처음 실패했다. 지휘 세션 자신의 push였고, 로컬에는 shellcheck가 없다.
 - Seen: 2026-11-06(3). 첫 티켓 묶음(#2~#5) 네 세션이 잇따라 병합하면서 앞선 CI 실행이 모두 취소됐다. 마지막 실행에서야 #5의 `ops/install-auto-update.sh` SC2034가 드러났다. 이 시험은 shellcheck가 없으면 건너뛰므로, 로컬 `npm run check`로는 잡을 수 없다. 지휘 세션이 변수 이름을 고쳤다. 남은 대응은 로컬에 shellcheck를 두는 것(`brew install shellcheck`)인데, 전역 설치라 소유자 승인을 기다린다.
-- Status: 변경함. 로컬 shellcheck 설치는 승인 대기.
+- Seen: 2026-11-07. 11/06 오후 main 실행 6회 중 3회가 다음 병합 push에 취소됐다. 소유자가 "push하면 계속 문제가 생긴다"며 개선안을 요구했다. 원인은 세 가지다: 취소된 실행이 남기는 검증 구멍, 로컬과 Linux CI의 차이(shellcheck), 가끔 실패하는 게이트웨이 시험(`every_start_revokes_all_sessions_and_writes_it_down`, `LEDGER_WRITE_FAILED`).
+- 결정(2026-11-07 소유자 승인): 소유자가 shellcheck 0.11.0을 설치했고 `ops/*.test.mjs`는 shellcheck가 없으면 실패한다. `ci.yml`은 `main`에서 도는 실행을 취소하지 않는다. 병합 세션은 자기 커밋이 든 실행을 확인하고, `main`이 실패하면 수정 세션부터 연다([프로세스](process.md#구현-세션의-병합)). 불안정한 시험은 따로 세션에서 고친다. 병합 전 브랜치 CI는 분이 두 배라 두지 않는다.
+- Status: 변경함. Linux 전용 실패가 두 번 더 나오면 병합 전 검증을 다시 연다.
 
 ## F16. deny 문자열 패턴이 커밋 문구와 heredoc 본문까지 막는다 (2026-11-06)
 

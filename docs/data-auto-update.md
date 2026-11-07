@@ -18,6 +18,40 @@
 
 설치 스크립트는 git 워크트리를 거부한다(워크트리에는 기준선이 없어 업데이트가 매번 실패한다). `.venv`, `scripts/update_data.py`, `ops/auto-update-run.sh`가 없어도 거부한다. 기준선(`data/normalized`)이 없으면 경고한다.
 
+## 설치 점검표 (#11)
+
+소유자가 터미널에서 직접 한다. 10분이면 끝난다. 각 단계의 자세한 설명은 아래 절에 있다.
+
+1. 원본 체크아웃으로 간다. 워크트리에서는 설치 스크립트가 거부한다.
+   ```bash
+   cd ~/Projects/portfolio-backtest-web && git status -sb
+   ```
+   첫 줄이 `## main...origin/main`이면 된다. 설치된 게이트웨이는 `/usr/local/lib/pbl`의 설치본으로 돌기 때문에 이 체크아웃과 무관하다.
+2. 계획만 본다(dry run, 아무것도 쓰지 않는다).
+   ```bash
+   ops/install-auto-update.sh
+   ```
+   확인할 것: 라벨 `local.pbl.update`, plist 경로가 `~/Library/LaunchAgents/`, 실행 경로가 이 체크아웃의 `.venv`, 시각이 평일 07:00, 시간대 경고가 없다.
+3. 맞으면 설치한다.
+   ```bash
+   ops/install-auto-update.sh --apply
+   ```
+4. 등록됐는지 본다. `state`와 `last exit code` 줄이 보이면 된다.
+   ```bash
+   launchctl print gui/$(id -u)/local.pbl.update | head -20
+   ```
+5. (선택) 아침을 기다리지 않고 한 번 돌려 본다. 지휘 세션이 원본 체크아웃에서 병합 중이 아닐 때 한다. 1~3분 뒤 로그 끝에 `OK exit=0`이 있으면 된다.
+   ```bash
+   launchctl kickstart gui/$(id -u)/local.pbl.update
+   ```
+   ```bash
+   tail -n 30 ~/Library/Logs/pbl/update.log
+   ```
+6. 다음 평일 아침에 로그에 그날 07시의 `START`와 `OK exit=0`이 있는지, 시장 탭의 기준일이 갱신됐는지 본다.
+7. 결과를 [#11](https://github.com/1skypark1/portfolio-backtest-web/issues/11)에 댓글로 남기고 닫는다. 로그 몇 줄을 붙여 주면 지휘 세션이 대신 정리할 수 있다.
+
+`FAILED exit=N`이 나오면 그 바로 위 줄이 원인이다. 데이터는 그대로다. `--accept-restatement`가 필요하다는 내용이면 소유자가 판단한다. 그 밖의 실패는 로그를 지휘 세션에 보여 준다. 되돌리려면 `ops/uninstall-auto-update.sh --apply`를 실행한다.
+
 ## 설치
 
 소유자 티켓([#11](https://github.com/1skypark1/portfolio-backtest-web/issues/11))에서 설치한다. 아래 `ops/` 명령은 모두 원본 체크아웃(`~/Projects/portfolio-backtest-web`) 폴더에서 돌린다. 기본이 dry run이라 먼저 계획만 보인다.

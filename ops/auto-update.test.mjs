@@ -23,16 +23,16 @@ function stub(path, body) {
   chmodSync(path, 0o755)
 }
 
-test('shell syntax is valid (and shellcheck is clean when it is installed)', () => {
+test('shell syntax is valid and shellcheck is clean', () => {
   for (const f of [runner, install, uninstall]) {
     const r = spawnSync('bash', ['-n', f], { encoding: 'utf8' })
     assert.equal(r.status, 0, r.stderr)
   }
+  // Required, not skipped: a missing shellcheck let Linux-only failures reach main (friction log F15).
   const sc = spawnSync('shellcheck', ['--version'], { encoding: 'utf8' })
-  if (sc.status === 0) {
-    const r = spawnSync('shellcheck', [runner, install, uninstall], { encoding: 'utf8' })
-    assert.equal(r.status, 0, r.stdout)
-  }
+  assert.equal(sc.status, 0, 'shellcheck is not installed (macOS: brew install shellcheck)')
+  const r = spawnSync('shellcheck', [runner, install, uninstall], { encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stdout)
 })
 
 // ---- runner ---------------------------------------------------------------------------------------------------------

@@ -31,9 +31,11 @@ on:
 permissions:
   contents: read
 
+# On main a running check finishes, so every merge is verified (friction log F15); only the newest waiting push is
+# kept, and the older waiting ones are dropped before they start. Pull requests still cancel the older run.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   verify:

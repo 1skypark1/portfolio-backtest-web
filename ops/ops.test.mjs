@@ -14,16 +14,16 @@ const install = join(opsDir, 'install.sh')
 const canary = join(opsDir, 'canary.sh')
 const sh = (script, args, opts = {}) => spawnSync('bash', [script, ...args], { encoding: 'utf8', ...opts })
 
-test('shell syntax is valid (and shellcheck is clean when it is installed)', () => {
+test('shell syntax is valid and shellcheck is clean', () => {
   for (const f of [install, canary]) {
     const r = spawnSync('bash', ['-n', f], { encoding: 'utf8' })
     assert.equal(r.status, 0, r.stderr)
   }
+  // Required, not skipped: a missing shellcheck let Linux-only failures reach main (friction log F15).
   const sc = spawnSync('shellcheck', ['--version'], { encoding: 'utf8' })
-  if (sc.status === 0) {
-    const r = spawnSync('shellcheck', [install, canary], { encoding: 'utf8' })
-    assert.equal(r.status, 0, r.stdout)
-  }
+  assert.equal(sc.status, 0, 'shellcheck is not installed (macOS: brew install shellcheck)')
+  const r = spawnSync('shellcheck', [install, canary], { encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stdout)
 })
 
 test('the plist template is valid once filled and has no leftover placeholder', () => {
