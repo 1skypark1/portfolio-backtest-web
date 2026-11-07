@@ -86,10 +86,13 @@ test('a column header sorts high to low, then low to high, then back to the conf
   await button.click()
   await expect(button.locator('xpath=..')).toHaveAttribute('aria-sort', 'ascending')
   const asc = await order()
-  // NDX has no values in the fixture, so it is last in both directions; the others reverse.
-  expect(desc.at(-1)).toBe('NDX')
-  expect(asc.at(-1)).toBe('NDX')
-  expect(asc.slice(0, -1)).toEqual(desc.slice(0, -1).reverse())
+  // A 금리 자산 (UST10Y) comes after every price row in both directions: bp and a ratio are not one unit. NDX has no values in the
+  // fixture, so it is the last price row in both directions; the other price rows reverse.
+  expect(desc.at(-1)).toBe('UST10Y')
+  expect(asc.at(-1)).toBe('UST10Y')
+  expect(desc.at(-2)).toBe('NDX')
+  expect(asc.at(-2)).toBe('NDX')
+  expect(asc.slice(0, -2)).toEqual(desc.slice(0, -2).reverse())
   await button.click()
   await expect(button.locator('xpath=..')).toHaveAttribute('aria-sort', 'none')
   expect(await order()).toEqual(configOrder)
