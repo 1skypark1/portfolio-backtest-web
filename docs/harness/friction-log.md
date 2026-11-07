@@ -213,6 +213,7 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 
 ## F30. 테스트용 가짜 키가 gitleaks에 걸려 `main` CI가 빨갰다 (2026-11-07)
 
-- Seen: 2026-11-07. #9의 키 가리기 시험이 `SECRET = "FAKE" * 8`를 썼다(`0e2e37d`, `tests/test_market_rates.py:274`). 원본 체크아웃 게이트에는 gitleaks가 없어 CI 42366126665에서야 걸렸다. 진짜 FRED 키(16진수 32자) 모양은 diff에 없었다. gitleaks는 이력 전체를 보므로 값을 바꿔도 이 커밋은 계속 걸린다.
+- Seen: 2026-11-07. #9의 키 가리기 시험이 엔트로피 높은 가짜 키 문자열을 썼다(`0e2e37d`, `tests/test_market_rates.py:274`). 원본 체크아웃 게이트에는 gitleaks가 없어 CI 42366126665에서야 걸렸다. 진짜 FRED 키(16진수 32자) 모양은 diff에 없었다. gitleaks는 이력 전체를 보므로 값을 바꿔도 이 커밋은 계속 걸린다.
 - 결정: 소유자 승인("승인")으로 `.gitleaksignore`에 이 지문 한 건을 넣고, 시험 값은 엔트로피가 낮은 `"FAKE" * 8`로 바꿨다. 규칙 이름(`generic-api-key`)은 로컬 gitleaks를 받지 못해 CI 결과로 확인한다.
+- Seen: 2026-11-07(2). 이 F30 항목이 그 가짜 값을 그대로 인용해 `b7a2bd8`의 `docs/harness/friction-log.md:216`이 다시 걸렸다(CI 42366881991, 지휘 세션 실수). 기록에도 가짜 비밀 값을 인용하지 않는다. CI의 gitleaks에 `--verbose`를 더해(값은 `--redact`로 가림) 실패가 파일·줄·지문을 보이게 했다.
 - Status: 변경함. 다시 생기면 원본 체크아웃 게이트에 gitleaks를 넣는 것을 검토한다.
