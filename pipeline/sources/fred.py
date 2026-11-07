@@ -1,12 +1,14 @@
-"""FRED fredgraph.csv. Flaky: project-named UA through urllib, one request at a time, retries, a bounded total time."""
+"""FRED: the official API (fred/series/observations, JSON) when a key exists, else fredgraph.csv. Flaky: project-named UA through urllib, one request at a time, retries, a bounded total time."""
 from __future__ import annotations
 
+import getpass
 import io
 import json
 import os
 import subprocess
 import sys
 import time
+import urllib.parse
 
 import pandas as pd
 
@@ -29,7 +31,7 @@ def read_api_key() -> str | None:
         return None
     try:
         done = subprocess.run(
-            ["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", os.environ.get("USER", ""), "-w"],
+            ["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", os.environ.get("USER") or getpass.getuser(), "-w"],
             capture_output=True, text=True, timeout=10, check=False,
         )
     except (OSError, subprocess.SubprocessError):
@@ -57,9 +59,7 @@ class FredAdapter(SourceAdapter):
         return self._key
 
     def url_for(self, spec: dict) -> str:
-        """The URL that is recorded: never carries the key."""
-        if self._api_key():
-            return f"{API_BASE}?series_id={spec['symbol']}&file_type=json"
+        """The URL that is recorded (and shown as the source link): the public fredgraph.csv, never the key."""
         return f"{BASE}?id={spec['symbol']}"
 
     def fetch(self, spec: dict, start: str, end: str) -> FetchResult:
@@ -67,15 +67,18 @@ class FredAdapter(SourceAdapter):
             self._deadline = time.monotonic() + self.budget_s
         key = self._api_key()
         url = self.url_for(spec)
-        request_url = f"{url}&api_key={key}" if key else url
+        request_url = f"{API_BASE}?series_id={spec['symbol']}&file_type=json&api_key={urllib.parse.quote(key, safe='')}" if key else url
         try:
             body = http_get(request_url, attempts=self.attempts, timeout=45, backoff_s=5.0, use_urllib=True, deadline=self._deadline, user_agent=HONEST_USER_AGENT)
-        except SourceError as exc:
-            raise SourceError(str(exc).replace(key, REDACTED) if key else str(exc)) from None
+        except Exception as exc:  # whatever the client raises (even InvalidURL) may quote the URL, so the key is cut out
+            message = str(exc)
+            for secret in (key, urllib.parse.quote(key, safe="")) if key else ():
+                message = message.replace(secret, REDACTED)
+            raise SourceError(message) from None
         time.sleep(self.pause_s)
         if key:
             df, missing = parse_fred_json(body, spec["symbol"])
-            how = "API series/observations 전체 수신 후 로컬 필터"
+            how = "FRED API(series/observations, JSON) 전체 수신 후 로컬 필터"
         else:
             df, missing = parse_fred_csv(body, spec["symbol"])
             how = "fredgraph.csv 전체 수신 후 로컬 필터"

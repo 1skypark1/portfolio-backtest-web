@@ -312,6 +312,24 @@ def test_error_texts_never_hold_the_key(with_key, monkeypatch):
     assert caught.value.__cause__ is None
 
 
+def test_a_malformed_key_is_not_quoted_by_a_client_error(monkeypatch):
+    """A key with a space makes http.client raise InvalidURL, whose text holds the URL: the key must still not escape."""
+    bad = "abc def-secret-12345"
+    monkeypatch.setattr(fred_module, "read_api_key", lambda: bad)
+
+    def refuse(url, **_k):
+        raise ValueError(f"URL can't contain control characters. {url!r}")
+
+    monkeypatch.setattr(fred_module, "http_get", refuse)
+    with pytest.raises(SourceError) as caught:
+        fred_module.FredAdapter(pause_s=0).fetch({"symbol": "DGS2"}, "2026-10-01", "2026-11-06")
+    assert "def-secret" not in str(caught.value) and "abc%20def" not in str(caught.value)
+
+
+def test_the_source_link_stays_the_public_fredgraph_page_with_a_key(with_key):
+    assert fred_module.FredAdapter().url_for({"symbol": "DGS2"}) == "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS2"
+
+
 def test_wrong_json_shape_is_refused_without_the_key(with_key, monkeypatch):
     monkeypatch.setattr(fred_module, "http_get", lambda url, **_k: b'{"error_code": 400, "error_message": "Bad Request. api_key"}')
     with pytest.raises(SourceError) as caught:
