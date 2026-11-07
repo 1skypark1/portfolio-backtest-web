@@ -1,12 +1,13 @@
 // The 시장 tab: one row per market asset with the latest close, its 기준일, the period returns, 고점 대비, the 52주 range, this year's 최대 낙폭, 3-month volatility and a 1-year sparkline. The numbers
 // come from the pure summary in src/lib/market.ts; this file only draws them. Plain facts: no signals, no advice.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import '../account/account.css'
 import './market.css'
 import { loadMarket, type MarketLoad } from '../../data/loadMarket'
 import { pct, plain, signedPct, tone } from '../../lib/format'
-import { marketStaleness, sortMarketRows, summarizeMarketAsset, type MarketRow, type MarketSortKey, type SortDirection } from '../../lib/market'
+import { MarketChart } from './MarketChart'
+import { marketStaleness, sortMarketRows, summarizeMarketAsset, type MarketRow, type MarketSeries, type MarketSortKey, type SortDirection } from '../../lib/market'
 
 const UPDATE_COMMAND = '.venv/bin/python scripts/update_data.py --incremental'
 
@@ -63,7 +64,7 @@ export function MarketView({ state, today = utcToday() }: { state: MarketLoad | 
             표시할 시장 자산이 없습니다.
           </p>
         ) : (
-          <MarketTable rows={rows} />
+          <MarketTable rows={rows} series={state.file.assets} />
         )}
       </div>
     </div>
@@ -92,7 +93,21 @@ const NUMBER_COLUMNS: readonly Column[] = [
   { key: 'volatility', label: '변동성 3M' },
 ]
 
-function MarketTable({ rows }: { rows: readonly MarketRow[] }) {
+function MarketTable({ rows, series }: { rows: readonly MarketRow[]; series: readonly MarketSeries[] }) {
+  const [openId, setOpenId] = useState<string | null>(null)
+  const detail = useRef<HTMLElement>(null)
+  const opened = series.find((s) => s.id === openId) ?? null
+  useEffect(() => {
+    if (opened) detail.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [opened])
+  useEffect(() => {
+    if (!opened) return
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setOpenId(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [opened])
   const [sort, setSort] = useState<{ key: MarketSortKey; direction: SortDirection } | null>(null)
   const shown = useMemo(() => sortMarketRows(rows, sort?.key ?? null, sort?.direction ?? 'desc'), [rows, sort])
   // First press sorts high to low, the second low to high, the third returns to the config order.
@@ -113,6 +128,14 @@ function MarketTable({ rows }: { rows: readonly MarketRow[] }) {
   }
   return (
     <div className="mkt__table-wrap">
+      {opened ? (
+        <section ref={detail} className="mkt__detail" data-testid="market-detail" aria-label={`${opened.name} 상세 차트`}>
+          <button type="button" className="btn btn--quiet mkt__detail-close" data-testid="market-detail-close" onClick={() => setOpenId(null)}>
+            닫기
+          </button>
+          <MarketChart series={opened} />
+        </section>
+      ) : null}
       <table className="data-table mkt__table" data-testid="market-table">
         <caption className="data-table__caption">
           <strong>가격 기준</strong>입니다(분배금을 더하지 않은 종가의 변화). 줄마다 그 자산의 통화와 기준일로 보입니다. 열 머리를 누르면 정렬합니다.
@@ -133,7 +156,7 @@ function MarketTable({ rows }: { rows: readonly MarketRow[] }) {
         </thead>
         <tbody>
           {shown.map((row) => (
-            <MarketRowView key={row.id} row={row} />
+            <MarketRowView key={row.id} row={row} selected={row.id === openId} onOpen={() => setOpenId(row.id)} />
           ))}
         </tbody>
       </table>
@@ -182,13 +205,15 @@ function Sparkline({ values }: { values: readonly number[] }) {
   )
 }
 
-function MarketRowView({ row }: { row: MarketRow }) {
+function MarketRowView({ row, selected, onOpen }: { row: MarketRow; selected: boolean; onOpen(): void }) {
   const review = row.check.state === 'needsReview'
   const reasons = row.check.reasons.join(', ')
   return (
-    <tr data-testid={`market-row-${row.id}`} data-review={review ? 'true' : undefined}>
+    <tr data-testid={`market-row-${row.id}`} data-review={review ? 'true' : undefined} data-selected={selected ? 'true' : undefined} className="mkt__row" onClick={onOpen}>
       <th scope="row" className="mkt__name">
-        <span className="mkt__name-main">{row.name}</span>
+        <button type="button" className="mkt__open mkt__name-main" data-testid={`market-open-${row.id}`} aria-expanded={selected} aria-label={`${row.name} 차트 열기`}>
+          {row.name}
+        </button>
         <span className="mkt__sub">{`${row.group} · ${row.currency}`}</span>
         <span className="mkt__sub">{row.asOf === null ? '' : `기준일 ${row.asOf}`}</span>
         {review ? (

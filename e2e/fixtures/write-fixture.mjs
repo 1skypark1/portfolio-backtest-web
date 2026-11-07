@@ -12,6 +12,20 @@ export const DEFAULT_FIXTURE_DIR = resolve(fileURLToPath(new URL('../../node_mod
  * Three market assets with their own dates and currencies: one whose source could not be used (no numbers), one that
  * failed a check but still has its numbers, and one that passed. The dates are in 2025, so the stale-data banner shows.
  */
+/** About three years of weekday closes with a gentle wave, long enough for the period shortcuts of the detail chart. */
+function longSeries() {
+  const dates = []
+  const levels = []
+  for (let day = Date.UTC(2022, 0, 3), i = 0; day <= Date.UTC(2025, 2, 4); day += 86_400_000) {
+    const weekday = new Date(day).getUTCDay()
+    if (weekday === 0 || weekday === 6) continue
+    dates.push(new Date(day).toISOString().slice(0, 10))
+    levels.push(Math.round((2400 + i * 0.4 + 80 * Math.sin(i / 25)) * 100) / 100)
+    i++
+  }
+  return { dates, levels }
+}
+
 export function buildMarketFixture() {
   const ran = ['source', 'empty', 'positive', 'dailyMove', 'freshness']
   const check = { state: 'ok', reasons: [], ran }
@@ -22,6 +36,7 @@ export function buildMarketFixture() {
     staleAfterTradingDays: 3,
     assets: [
       { id: 'SP500', name: 'S&P500', group: '지수', currency: 'USD', kind: 'price', annualizationDays: 252, source: source('SP500'), dates: ['2024-12-31', '2025-03-03', '2025-03-04'], levels: [5881.63, 5849.72, 5778.15], check },
+      { id: 'KOSPI', name: '코스피', group: '지수', currency: 'KRW', kind: 'price', annualizationDays: 252, source: source('KOSPI'), ...longSeries(), check },
       { id: 'NDX', name: '나스닥100', group: '지수', currency: 'USD', kind: 'price', annualizationDays: 252, source: source('NDX'), dates: [], levels: [], check: { state: 'needsReview', reasons: ['원천 파일이 없음: yahoo/NDX.parquet'], ran: ['source'] } },
       { id: 'USDKRW', name: '원/달러', group: '환율', currency: 'KRW', kind: 'price', annualizationDays: 252, source: source('USDKRW'), dates: ['2024-12-31', '2025-02-28'], levels: [1472.5, 1456.03], check: { state: 'needsReview', reasons: ['하루 변동이 상한 15%를 넘음: 2025-02-28 +20.0%'], ran } },
     ],
