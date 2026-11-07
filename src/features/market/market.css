@@ -1,5 +1,9 @@
 /* The 시장 tab. Layout comes from the shared account screen frame (.acct); this adds the table and its notices. */
 
+.mkt .acct__in {
+  max-width: 1240px;
+}
+
 .mkt__notice {
   margin-top: var(--space-4);
   padding: var(--space-4);
@@ -151,7 +155,7 @@
 
 /* Fourteen columns do not fit a phone or a narrow window: each asset becomes a card of labelled cells, and the header
    becomes a row of sort buttons. Nothing scrolls sideways. */
-@container app (max-width: 1279px) {
+@container app (max-width: 1399px) {
   .mkt__table caption,
   .mkt__table,
   .mkt__table thead,

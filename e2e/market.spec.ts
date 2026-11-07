@@ -55,7 +55,7 @@ test('says so when market.json is absent', async ({ page }) => {
   await expect(page.getByTestId('market-empty')).toContainText('시장 시계열 파일이 없습니다', { timeout: 20_000 })
 })
 
-for (const width of [320, 390, 820, 1024, 1279, 1280, 1440, 1920]) {
+for (const width of [320, 390, 820, 1024, 1399, 1400, 1440, 1920]) {
   test(`has no sideways overflow at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
     await page.goto('/#/market')
