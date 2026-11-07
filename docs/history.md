@@ -19,6 +19,7 @@
 - 수정: `crates/pbl-gateway/tests/start.rs`의 재시작 재시도가 `TokenLockHeld`도 기다린다(100회 × 50ms). 잠금이 풀리지 않으면 여전히 `expect`로 실패한다. 시험만 바꿨다.
 - 실사용 게이트웨이 영향: 없다. 실제 정지는 프로세스 종료(`main.rs`: `start` → `wait` → 종료)이고, 한 프로세스 안에서 재시작하지 않으므로 이전 잠금과 공존하는 시작이 없다. 설치물과 `ops/install.sh`는 건드리지 않았다. 첫 커밋(`9984ab8`) 메시지의 "부하에서는 토큰 잠금이 장부 잠금보다 오래 남는다"는 설명은 부정확하다(정정: 위 원인. `BrokerWiring`이 `Arc<Gateway>`를 쥐므로 장부 잠금이 먼저 풀릴 수 없다). 같은 정정을 시험 주석에 반영했다.
 - 검토: 1차 검토: 차단 0, 수정 권장 1(reviewer Opus high 두 축). 반영: 시험 주석의 부정확한 타이밍 설명. 반영하지 않음: 재시작 재시도를 `key_import.rs`·`shutdown.rs`와 공유 도우미로 묶기(이미 있던 중복), `stop`을 async로 바꿔 `JoinHandle`을 기다리기(진행 중인 `spawn_blocking` 틱은 못 기다리고, 시험만의 문제라 제품 API를 바꿀 이유가 약하다).
+- 게이트와 CI: 원본 체크아웃 `npm run check` 통과(vitest 775, 건너뜀 1: wasm↔native, pytest 801, 실데이터 4/4). 그 커밋(`7d35f6d`)의 CI 실행 42323521239 성공.
 - 마찰과 결정: 없음.
 
 ## 2026-11-07: CI 개선과 소유자 부재 중 진행 (지휘 세션, Claude Opus 5.5)
