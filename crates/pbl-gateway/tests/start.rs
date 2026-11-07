@@ -399,9 +399,10 @@ async fn every_start_revokes_all_sessions_and_writes_it_down() {
 
     // a session made while the service was down is revoked by the next start too, and the event is written again
     AuthState::open(&dir).start_session("cred-a", T0 + 1_000, 7);
-    // `stop` aborts the tasks; the token lock (held by the admin task) and the ledger lock (held by the last reference to the
-    // gateway) go when the runtime drops them, a moment later, so the next start may need a retry. Either lock can still be
-    // held on the first tries: under load the token lock outlives the ledger lock, on an idle machine the other way round.
+    // `stop` aborts the tasks; the token lock (held through the admin task) and the ledger lock (held by the gateway, which the
+    // tasks share) go when the runtime drops them, a moment later, so the next start may need a retry. `start` takes the token
+    // lock first and opens the ledger second, so it is refused with TokenLockHeld until the admin task is dropped and with
+    // LedgerWriteFailed while other gateway holders remain; under load the admin task is dropped late.
     let mut second = None;
     for _ in 0..100 {
         match run::start(opts(&dir)).await {
