@@ -271,6 +271,7 @@ def test_fred_requests_name_the_project_and_other_sources_keep_their_user_agent(
 
 # --- FRED API path (owner's key): JSON fixture, and the key never leaves the adapter -------------------------------------
 
+# Low-entropy on purpose so the secret scan does not take it for a real key (friction log F30).
 SECRET = "FAKE" * 8
 
 

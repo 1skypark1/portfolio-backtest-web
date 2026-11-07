@@ -2,6 +2,11 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-07: gitleaks 가짜 키 면제 (지휘 세션, Claude Opus 5.5)
+
+- 한 일: `0beb473` push의 `main` CI 42366126665가 Secret scan에서 실패했다. #9 시험의 가짜 키(`0e2e37d`, `tests/test_market_rates.py:274`) 한 건이다. 소유자 승인("승인")으로 `.gitleaksignore`에 그 지문을 넣고, 시험 값을 `"FAKE" * 8`로 바꿨다([F30](harness/friction-log.md)).
+- 게이트와 CI는 아래 push에서 확인한다.
+
 ## 2026-11-07: 병합 락 도구 (지휘 세션, Claude Opus 5.5)
 
 - 한 일: #10이 #9의 락을 지운 일(F18 두 번째) 뒤에 `ops/merge-lock.sh`를 더했다. 락에 잡은 브랜치 이름을 쓰고 그 브랜치만 놓게 하며, `push`는 `main`의 새 커밋이 모두 그 브랜치에 있을 때만 보낸다. [프로세스](harness/process.md#구현-세션의-병합)의 `mkdir`/`rmdir` 문장을 이 도구로 바꿨다. 소유자 승인 "과도한 규칙이지만 않으면 그렇게 진행해".

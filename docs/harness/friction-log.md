@@ -210,3 +210,9 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 - Seen: 2026-11-07(2). 지휘 세션의 병합 전 원본 체크아웃 e2e에서 두 번 연속 같은 오류(종료 코드 1, 142 통과). CI도 e2e를 돌려 `main`을 빨갛게 할 수 있다.
 - 결정: `under the gateway policy` 묶음에 `afterEach`로 `page.unrouteAll({ behavior: 'ignoreErrors' })`를 넣었다. 테스트가 끝날 때 아직 `route.fetch` 중인 처리기를 버린다.
 - Status: 변경함.
+
+## F30. 테스트용 가짜 키가 gitleaks에 걸려 `main` CI가 빨갰다 (2026-11-07)
+
+- Seen: 2026-11-07. #9의 키 가리기 시험이 `SECRET = "FAKE" * 8`를 썼다(`0e2e37d`, `tests/test_market_rates.py:274`). 원본 체크아웃 게이트에는 gitleaks가 없어 CI 42366126665에서야 걸렸다. 진짜 FRED 키(16진수 32자) 모양은 diff에 없었다. gitleaks는 이력 전체를 보므로 값을 바꿔도 이 커밋은 계속 걸린다.
+- 결정: 소유자 승인("승인")으로 `.gitleaksignore`에 이 지문 한 건을 넣고, 시험 값은 엔트로피가 낮은 `"FAKE" * 8`로 바꿨다. 규칙 이름(`generic-api-key`)은 로컬 gitleaks를 받지 못해 CI 결과로 확인한다.
+- Status: 변경함. 다시 생기면 원본 체크아웃 게이트에 gitleaks를 넣는 것을 검토한다.
