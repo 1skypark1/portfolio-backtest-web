@@ -1,23 +1,42 @@
-// Tests for ops/merge-lock.sh (friction log F18). Everything runs in temp git repos with a local bare origin.
+// Tests for ops/merge-lock.sh, ops/gate-stamp.sh and .githooks/pre-push (friction log F18, F31). Everything runs in temp
+// git repos with a local bare origin. gitleaks, npm and cargo are stubs on PATH that log their calls, so nothing real
+// runs and the tests work where those tools are missing.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const script = fileURLToPath(new URL('merge-lock.sh', import.meta.url))
-const run = (cwd, cmd, args) => spawnSync(cmd, args, { cwd, encoding: 'utf8' })
-const git = (cwd, ...args) => {
-  const r = run(cwd, 'git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args])
-  assert.equal(r.status, 0, r.stderr)
-  return r.stdout.trim()
-}
-const lock = (cwd, ...args) => run(cwd, 'bash', [script, ...args])
+const stampScript = fileURLToPath(new URL('gate-stamp.sh', import.meta.url))
+const pathsScript = fileURLToPath(new URL('paths.sh', import.meta.url))
+const hooksDir = fileURLToPath(new URL('../.githooks', import.meta.url))
 
-function repo() {
+function stubs(root, tools) {
+  const bin = join(root, 'bin')
+  const log = join(root, 'calls.log')
+  mkdirSync(bin)
+  for (const tool of tools) {
+    const exitVar = `STUB_${tool.toUpperCase().replace('-', '_')}_EXIT`
+    writeFileSync(join(bin, tool), `#!/bin/sh\necho "${tool} $*" >> "${log}"\nexit "\${${exitVar}:-0}"\n`)
+    chmodSync(join(bin, tool), 0o755)
+  }
+  return { bin, log }
+}
+
+function repo(tools = ['gitleaks', 'npm', 'cargo', 'cargo-deny']) {
   const root = mkdtempSync(join(tmpdir(), 'merge-lock-'))
+  const { bin, log } = stubs(root, tools)
+  const env = { ...process.env, PATH: `${bin}:/usr/bin:/bin`, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' }
+  delete env.PBL_MERGE_LOCK_PUSH
+  const run = (cwd, cmd, args, extra = {}) => spawnSync(cmd, args, { cwd, encoding: 'utf8', env: { ...env, ...extra } })
+  const git = (cwd, ...args) => {
+    const r = run(cwd, 'git', args)
+    assert.equal(r.status, 0, r.stderr)
+    return r.stdout.trim()
+  }
   const origin = join(root, 'origin.git')
   const work = join(root, 'work')
   git(root, 'init', '-q', '--bare', '-b', 'main', origin)
@@ -27,86 +46,258 @@ function repo() {
   git(work, 'add', 'a')
   git(work, 'commit', '-q', '-m', 'init')
   git(work, 'push', '-q', 'origin', 'main')
-  return { work, origin, lockDir: join(work, '.git', 'm6-merge.lock') }
+  const lock = (...args) => run(work, 'bash', [script, ...args])
+  const calls = () => (existsSync(log) ? readFileSync(log, 'utf8') : '')
+  const stamp = (gate) => {
+    mkdirSync(join(work, '.git', 'pbl-gates'), { recursive: true })
+    writeFileSync(join(work, '.git', 'pbl-gates', `${git(work, 'rev-parse', 'HEAD^{tree}')}.${gate}`), 'x\n')
+  }
+  const commitOn = (branch, file, base = 'main') => {
+    git(work, 'checkout', '-q', '-B', branch, base)
+    mkdirSync(join(work, file, '..'), { recursive: true })
+    writeFileSync(join(work, file), file + '\n')
+    git(work, 'add', file)
+    git(work, 'commit', '-q', '-m', file)
+    git(work, 'checkout', '-q', 'main')
+  }
+  return { root, work, origin, run, git, lock, calls, stamp, commitOn, lockDir: join(work, '.git', 'm6-merge.lock') }
 }
 
-function commitOn(work, branch, file) {
-  git(work, 'checkout', '-q', '-B', branch, 'main')
-  writeFileSync(join(work, file), file + '\n')
-  git(work, 'add', file)
-  git(work, 'commit', '-q', '-m', file)
-  git(work, 'checkout', '-q', 'main')
+/** A repo whose main is one ff-merged commit ahead of origin, with the lock held by claude/a. */
+function ahead(file, tools) {
+  const r = repo(tools)
+  r.commitOn('claude/a', file)
+  r.git(r.work, 'merge', '-q', '--ff-only', 'claude/a')
+  assert.equal(r.lock('acquire', 'claude/a').status, 0)
+  return r
 }
 
 test('shell syntax is valid and shellcheck is clean', () => {
-  assert.equal(spawnSync('bash', ['-n', script]).status, 0)
+  for (const f of [script, stampScript, pathsScript, join(hooksDir, 'pre-push')]) {
+    assert.equal(spawnSync('bash', ['-n', f]).status, 0, f)
+  }
   // Required, not skipped: a missing shellcheck let Linux-only failures reach main (friction log F15).
   const sc = spawnSync('shellcheck', ['--version'], { encoding: 'utf8' })
   assert.equal(sc.status, 0, 'shellcheck is not installed (macOS: brew install shellcheck)')
-  const r = spawnSync('shellcheck', [script], { encoding: 'utf8' })
+  const r = spawnSync('shellcheck', ['-x', script, stampScript, pathsScript, join(hooksDir, 'pre-push')], { encoding: 'utf8', cwd: join(hooksDir, '..') })
   assert.equal(r.status, 0, r.stdout)
 })
 
 test('only the branch that took the lock can release it', () => {
-  const { work, lockDir } = repo()
-  assert.equal(lock(work, 'status').stdout.trim(), 'free')
-  assert.equal(lock(work, 'acquire', 'claude/a').status, 0)
-  assert.equal(lock(work, 'status').stdout.trim(), 'claude/a')
+  const { lock, lockDir } = repo()
+  assert.equal(lock('status').stdout.trim(), 'free')
+  assert.equal(lock('acquire', 'claude/a').status, 0)
+  assert.equal(lock('status').stdout.trim(), 'claude/a')
 
-  const other = lock(work, 'acquire', 'claude/b')
+  const other = lock('acquire', 'claude/b')
   assert.equal(other.status, 1)
   assert.match(other.stderr, /held by claude\/a/)
-  const steal = lock(work, 'release', 'claude/b')
-  assert.equal(steal.status, 1)
+  assert.equal(lock('release', 'claude/b').status, 1)
   assert.ok(existsSync(lockDir), 'a failed release must leave the lock in place')
 
-  assert.equal(lock(work, 'acquire', 'claude/a').status, 0, 'taking a lock you already hold is a no-op')
-  assert.equal(lock(work, 'release', 'claude/a').status, 0)
+  assert.equal(lock('acquire', 'claude/a').status, 0, 'taking a lock you already hold is a no-op')
+  assert.equal(lock('release', 'claude/a').status, 0)
   assert.ok(!existsSync(lockDir))
 })
 
 test('a lock without an owner file cannot be released by the helper', () => {
-  const { work, lockDir } = repo()
+  const { lock, lockDir } = repo()
   mkdirSync(lockDir)
-  const r = lock(work, 'release', 'claude/a')
+  const r = lock('release', 'claude/a')
   assert.equal(r.status, 1)
   assert.match(r.stderr, /unknown/)
   assert.ok(existsSync(lockDir))
 })
 
 test('push needs the lock and main checked out', () => {
-  const { work } = repo()
-  commitOn(work, 'claude/a', 'b')
-  git(work, 'merge', '-q', '--ff-only', 'claude/a')
-  assert.match(lock(work, 'push', 'claude/a').stderr, /held by free/)
+  const r = repo()
+  r.commitOn('claude/a', 'b')
+  r.git(r.work, 'merge', '-q', '--ff-only', 'claude/a')
+  assert.match(r.lock('push', 'claude/a').stderr, /held by free/)
 
-  assert.equal(lock(work, 'acquire', 'claude/a').status, 0)
-  git(work, 'checkout', '-q', 'claude/a')
-  assert.match(lock(work, 'push', 'claude/a').stderr, /main checked out/)
+  assert.equal(r.lock('acquire', 'claude/a').status, 0)
+  r.git(r.work, 'checkout', '-q', 'claude/a')
+  assert.match(r.lock('push', 'claude/a').stderr, /main checked out/)
 })
 
 test('push refuses commits on main that did not come from the lock holder', () => {
-  const { work, origin } = repo()
-  commitOn(work, 'claude/other', 'x')
-  commitOn(work, 'claude/a', 'b')
-  git(work, 'merge', '-q', '--ff-only', 'claude/other')
-  git(work, 'merge', '-q', '--no-edit', 'claude/a')
-  assert.equal(lock(work, 'acquire', 'claude/a').status, 0)
+  const r = repo()
+  r.commitOn('claude/other', 'x')
+  r.commitOn('claude/a', 'b')
+  r.git(r.work, 'merge', '-q', '--ff-only', 'claude/other')
+  r.git(r.work, 'merge', '-q', '--no-edit', 'claude/a')
+  assert.equal(r.lock('acquire', 'claude/a').status, 0)
 
-  const r = lock(work, 'push', 'claude/a')
-  assert.equal(r.status, 1)
-  assert.match(r.stderr, /not on claude\/a/)
-  assert.match(r.stderr, / x$/m)
-  assert.notEqual(git(origin, 'rev-parse', 'main'), git(work, 'rev-parse', 'main'))
+  const p = r.lock('push', 'claude/a')
+  assert.equal(p.status, 1)
+  assert.match(p.stderr, /not on claude\/a/)
+  assert.match(p.stderr, / x$/m)
+  assert.notEqual(r.git(r.origin, 'rev-parse', 'main'), r.git(r.work, 'rev-parse', 'main'))
 })
 
-test('push sends main when every new commit is on the lock holder branch', () => {
-  const { work, origin } = repo()
-  commitOn(work, 'claude/a', 'b')
-  git(work, 'merge', '-q', '--ff-only', 'claude/a')
-  assert.equal(lock(work, 'acquire', 'claude/a').status, 0)
+test('a code push needs a check stamp for the tree being pushed', () => {
+  const r = ahead('src/app.ts')
+  const p = r.lock('push', 'claude/a')
+  assert.equal(p.status, 1)
+  assert.match(p.stderr, /no passing `npm run check`/)
+  assert.notEqual(r.git(r.origin, 'rev-parse', 'main'), r.git(r.work, 'rev-parse', 'main'))
+})
 
-  const r = lock(work, 'push', 'claude/a')
-  assert.equal(r.status, 0, r.stderr)
-  assert.equal(git(origin, 'rev-parse', 'main'), git(work, 'rev-parse', 'main'))
+test('a code push with a check stamp runs gitleaks, e2e and cargo-deny, then pushes', () => {
+  const r = ahead('src/app.ts')
+  r.stamp('check')
+  const p = r.lock('push', 'claude/a')
+  assert.equal(p.status, 0, p.stderr)
+  assert.match(r.calls(), /^gitleaks git --redact --no-banner --log-opts=origin\/main\.\.main \.$/m)
+  assert.match(r.calls(), /^npm run test:e2e$/m)
+  assert.match(r.calls(), /^cargo deny --locked check$/m)
+  assert.equal(r.git(r.origin, 'rev-parse', 'main'), r.git(r.work, 'rev-parse', 'main'))
+})
+
+test('a data push also needs a check:data stamp', () => {
+  const r = ahead('pipeline/sources/fred.py')
+  r.stamp('check')
+  const p = r.lock('push', 'claude/a')
+  assert.equal(p.status, 1)
+  assert.match(p.stderr, /no passing `npm run check:data`/)
+  r.stamp('check-data')
+  assert.equal(r.lock('push', 'claude/a').status, 0)
+})
+
+test('a docs-only push runs gitleaks and needs no stamp, e2e or cargo-deny', () => {
+  const r = ahead('docs/history.md')
+  const p = r.lock('push', 'claude/a')
+  assert.equal(p.status, 0, p.stderr)
+  assert.match(p.stdout, /docs-only push/)
+  assert.match(r.calls(), /^gitleaks /m)
+  assert.doesNotMatch(r.calls(), /^(npm|cargo) /m)
+})
+
+test('docs/CONTRACT.md counts as a code push, as in ci.yml', () => {
+  const r = ahead('docs/CONTRACT.md')
+  assert.match(r.lock('push', 'claude/a').stderr, /no passing `npm run check`/)
+})
+
+test('a gitleaks finding or a failing e2e stops the push', () => {
+  const r = ahead('src/app.ts')
+  r.stamp('check')
+  const leak = r.run(r.work, 'bash', [script, 'push', 'claude/a'], { STUB_GITLEAKS_EXIT: '1' })
+  assert.equal(leak.status, 1)
+  assert.match(leak.stderr, /gitleaks found a secret/)
+  const e2e = r.run(r.work, 'bash', [script, 'push', 'claude/a'], { STUB_NPM_EXIT: '1' })
+  assert.equal(e2e.status, 1)
+  assert.match(e2e.stderr, /e2e failed/)
+  assert.notEqual(r.git(r.origin, 'rev-parse', 'main'), r.git(r.work, 'rev-parse', 'main'))
+})
+
+test('the pre-push hook refuses a direct push to main and lets the helper and branches through', () => {
+  const r = ahead('docs/history.md')
+  r.git(r.work, 'config', 'core.hooksPath', hooksDir)
+  const direct = r.run(r.work, 'git', ['push', 'origin', 'main'])
+  assert.notEqual(direct.status, 0)
+  assert.match(direct.stderr, /ops\/merge-lock\.sh push/)
+  assert.equal(r.run(r.work, 'git', ['push', 'origin', 'claude/a']).status, 0)
+  assert.equal(r.lock('push', 'claude/a').status, 0)
+  assert.equal(r.git(r.origin, 'rev-parse', 'main'), r.git(r.work, 'rev-parse', 'main'))
+})
+
+test('gate-stamp stamps the tree only when it is clean and unchanged from begin to end', () => {
+  const r = repo()
+  // The way package.json runs it: one shell, the start tree carried from begin to end in a variable.
+  const gate = () =>
+    r.run(r.work, 'sh', ['-c', `start=$(bash "${stampScript}" begin check) && bash "${stampScript}" end check "$start"`]).stderr
+  const stamped = () => existsSync(join(r.work, '.git', 'pbl-gates', `${r.git(r.work, 'rev-parse', 'HEAD^{tree}')}.check`))
+
+  const start = r.run(r.work, 'bash', [stampScript, 'begin', 'check']).stdout.trim()
+  r.commitOn('main', 'moved', 'main')
+  assert.match(r.run(r.work, 'bash', [stampScript, 'end', 'check', start]).stderr, /HEAD moved/)
+  assert.ok(!stamped())
+  assert.match(r.run(r.work, 'bash', [stampScript, 'end', 'check']).stderr, /HEAD moved/, 'end without a start tree stamps nothing')
+  assert.ok(!stamped())
+
+  writeFileSync(join(r.work, 'a'), 'dirty\n')
+  assert.match(gate(), /not clean/)
+  assert.ok(!stamped())
+  r.git(r.work, 'checkout', '-q', '--', 'a')
+
+  writeFileSync(join(r.work, 'stray.ts'), 'x\n')
+  assert.match(gate(), /not clean/, 'an untracked code file can make CI differ from the local run')
+  assert.ok(!stamped())
+
+  r.run(r.work, 'rm', ['stray.ts'])
+  mkdirSync(join(r.work, 'docs'))
+  writeFileSync(join(r.work, 'docs', 'a b.md'), 'x\n')
+  assert.match(gate(), /passed on tree/, 'an untracked docs-only file, even with a space in its name, does not block the stamp')
+  assert.ok(stamped())
+})
+
+test('gate-stamp writes nothing from a linked worktree', () => {
+  const r = repo()
+  const wt = join(r.root, 'wt')
+  r.git(r.work, 'worktree', 'add', '-q', '-b', 'claude/wt', wt)
+  const start = r.run(wt, 'bash', [stampScript, 'begin', 'check']).stdout.trim()
+  const end = r.run(wt, 'bash', [stampScript, 'end', 'check', start])
+  assert.match(end.stderr, /worktree run/)
+  assert.ok(!existsSync(join(r.work, '.git', 'pbl-gates')))
+})
+
+test('a stamp still counts after a docs-only commit, but not after a code commit', () => {
+  const r = ahead('src/app.ts')
+  r.stamp('check')
+  r.commitOn('claude/a', 'docs/history.md', 'claude/a')
+  r.git(r.work, 'merge', '-q', '--ff-only', 'claude/a')
+  assert.equal(r.lock('push', 'claude/a').status, 0, 'the history line after the gate keeps the stamp valid')
+
+  r.commitOn('claude/a', 'src/more.ts', 'claude/a')
+  r.git(r.work, 'merge', '-q', '--ff-only', 'claude/a')
+  assert.match(r.lock('push', 'claude/a').stderr, /no passing `npm run check`/)
+})
+
+test('a move from code to docs is a code change', () => {
+  const r = ahead('src/x.ts')
+  r.stamp('check')
+  assert.equal(r.lock('push', 'claude/a').status, 0)
+  r.git(r.work, 'checkout', '-q', 'claude/a')
+  mkdirSync(join(r.work, 'docs'), { recursive: true })
+  r.git(r.work, 'mv', 'src/x.ts', 'docs/x.ts')
+  r.git(r.work, 'commit', '-q', '-m', 'move')
+  r.git(r.work, 'checkout', '-q', 'main')
+  r.git(r.work, 'merge', '-q', '--ff-only', 'claude/a')
+  assert.match(r.lock('push', 'claude/a').stderr, /no passing `npm run check`/)
+})
+
+test('commits that cancel out still go through gitleaks', () => {
+  const r = repo()
+  r.commitOn('claude/a', 'src/leak.ts')
+  r.git(r.work, 'checkout', '-q', 'claude/a')
+  r.git(r.work, 'rm', '-q', 'src/leak.ts')
+  r.git(r.work, 'commit', '-q', '-m', 'remove')
+  r.git(r.work, 'checkout', '-q', 'main')
+  r.git(r.work, 'merge', '-q', '--ff-only', 'claude/a')
+  assert.equal(r.lock('acquire', 'claude/a').status, 0)
+  const p = r.run(r.work, 'bash', [script, 'push', 'claude/a'], { STUB_GITLEAKS_EXIT: '1' })
+  assert.equal(p.status, 1)
+  assert.match(p.stderr, /gitleaks found a secret/)
+})
+
+test('push refuses a checkout that is not clean', () => {
+  const r = ahead('src/app.ts')
+  r.stamp('check')
+  writeFileSync(join(r.work, 'a'), 'edited\n')
+  const p = r.lock('push', 'claude/a')
+  assert.equal(p.status, 1)
+  assert.match(p.stderr, /not clean/)
+})
+
+test('a missing cargo-deny stops a code push with its install line', () => {
+  const r = ahead('src/app.ts', ['gitleaks', 'npm', 'cargo'])
+  r.stamp('check')
+  const p = r.lock('push', 'claude/a')
+  assert.equal(p.status, 1)
+  assert.match(p.stderr, /cargo-deny is not installed/)
+})
+
+test('.claude/hooks counts as code, as in ci.yml', () => {
+  const r = ahead('.claude/hooks/x.mjs')
+  assert.match(r.lock('push', 'claude/a').stderr, /no passing `npm run check`/)
 })

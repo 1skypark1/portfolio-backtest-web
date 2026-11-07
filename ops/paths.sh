@@ -1,0 +1,47 @@
+# shellcheck shell=bash
+# Path classes shared by ops/merge-lock.sh and ops/gate-stamp.sh (friction log F31). Sourced, not run.
+
+# Paths CI skips (ci.yml `paths`): docs/, *.md and .claude/, except docs/CONTRACT.md and .claude/hooks/.
+docs_only_path() {
+  case "$1" in
+    docs/CONTRACT.md|.claude/hooks/*) return 1 ;;
+    docs/*|*.md|.claude/*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Paths that need `npm run check:data` (AGENTS.md: data and engine changes, including what check:data itself runs and
+# installs, so a dependency bump runs it too).
+data_path() {
+  case "$1" in
+    pipeline/*|scripts/*|data/*|vectors/*|tests/*|tools/*|public/*|src/engine-client/*) return 0 ;;
+    crates/pbl-engine/*|crates/pbl-core/*|crates/pbl-wasm/*) return 0 ;;
+    requirements.txt|package.json|package-lock.json|Cargo.toml|Cargo.lock|rust-toolchain.toml) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Prints "dirty" when a tracked file differs from HEAD or an untracked file sits outside the docs-only paths, else
+# HEAD's tree. Ignored files (.gitignore) never count. A failing git status counts as dirty.
+clean_tree() {
+  local out entry
+  out="$(git status --porcelain -z --untracked-files=all | tr '\0' '\n')" || { echo dirty; return 0; }
+  while IFS= read -r entry; do
+    [ -n "$entry" ] || continue
+    if [ "${entry:0:3}" = "?? " ] && docs_only_path "${entry:3}"; then continue; fi
+    echo dirty
+    return 0
+  done <<< "$out"
+  git rev-parse 'HEAD^{tree}'
+}
+
+# Succeeds when every path that differs between two trees is docs-only. A failing diff counts as a difference.
+docs_only_between() {
+  local out f
+  out="$(git -c core.quotePath=false diff --no-renames --name-only "$1" "$2")" || return 1
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    docs_only_path "$f" || return 1
+  done <<< "$out"
+  return 0
+}

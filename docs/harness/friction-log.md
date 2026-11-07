@@ -130,7 +130,7 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 - Status: 변경함. 브리프의 병합 절차에도 넣는다.
 - Seen: 2026-11-07(2). #10 세션이 CI 기록을 push할 때 `mkdir`이 실패했다. 그런데 명령이 `;`로 이어져 있어 `rmdir`까지 실행됐다. 그 바람에 FRED 재시도를 기다리며 락을 쥐고 있던 #9의 락이 지워졌다. 원본 체크아웃의 로컬 `main`에는 #9가 아직 push하지 않은 병합(`028c181`, 원본 게이트 미완)이 있었다. #10의 push(`8f52d06`)가 이것까지 origin에 실었다. 지휘 세션이 #9 몫으로 락을 다시 만들고, #9가 이미 올라간 코드를 원본 게이트로 검증하게 했다.
 - 결정: 문구 규칙만으로는 두 번째로 깨져서 도구로 바꿨다(소유자 승인 2026-11-07, "과도한 규칙이지만 않으면"). `ops/merge-lock.sh`는 락 안에 락을 잡은 브랜치 이름을 쓰고, 그 브랜치만 락을 놓게 한다. `push`는 `origin/main..main`의 커밋이 모두 그 브랜치에 있을 때만 `main`을 push한다. 규칙을 더하지 않고 [프로세스](process.md#구현-세션의-병합)의 `mkdir`/`rmdir` 문장을 이 도구로 바꿨다.
-- Status: 변경함. 도구를 거치지 않는 맨 `git push`는 막지 못한다. 다시 깨지면 pre-push 훅을 검토한다.
+- Status: 변경함. 맨 `git push`는 pre-push 훅이 거부한다(F31).
 
 ## F19. CI가 Actions 분을 빠르게 소진한다 (2026-11-06)
 
@@ -153,7 +153,7 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 
 - Seen: 2026-11-06. `implement`·`implement-spec`·`tdd`가 이름으로 `code-review`를 부르는데, 이 하네스에는 같은 이름의 내장 스킬이 있다. 원본 `.out-of-scope/harness-name-collisions.md`는 네임스페이스로 부르라고 한다.
 - 결정: 지침 변경. AGENTS.md에 "스킬이 이름으로 부르는 스킬은 `mattpocock-skills:` 버전"을 넣고, [프로세스](process.md) "게이트와 검토"에서 내장 `/code-review`를 개발 흐름에서 뺐다.
-- Status: 확인 중. 준비 상태 확인 세션은 이 충돌을 시험하지 않는다(`code-review`를 부르는 `implement`를 돌리지 않았다). 첫 실제 `/implement` 실행에서 어느 쪽이 불렸는지 확인한다.
+- Status: 변경함. 확인(2026-11-07 스펙 #1 회고): #2~#10 history의 1차 검토가 모두 `code-review` Standards·Spec 두 축으로 남았다.
 
 ## F22. 승인 요청 전에 보존 영역의 약화를 점검하지 않았다 (2026-11-06)
 
@@ -166,7 +166,7 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 - Seen: 2026-11-06. 준비 상태 확인 세션을 `start_session`으로 열고 첫 줄에 `/mattpocock-skills:ask-matt ...`를 넣었더니 스킬로 펼쳐지지 않고 일반 텍스트로 들어갔다. 세션이 연 뒤 `send_message`로 같은 줄을 보내도 펼쳐지지 않았다. 원본 스킬 39개 중 `implement`, `implement-spec`, `to-spec`, `to-tickets`, `triage`, `retro`, `grill-with-docs`, `wayfinder`, `handoff`, `ask-matt` 등 24개가 `disable-model-invocation: true`라서 모델 쪽 스킬 목록에도 없다. 프로세스의 "티켓 세션의 첫 줄은 `/mattpocock-skills:implement #N`" 설계가 그대로는 동작하지 않는다.
 - 같은 세션에서 확인된 것: `mattpocock-skills:*`의 모델 호출 스킬이 보였고, `CLAUDE.md`의 Agent skills 블록과 `docs/agents/*.md`를 읽었고, Haiku 세션이 띄운 `reviewer` 서브에이전트가 Opus 5.5(`claude-opus-5-5`)로 돌았다.
 - 결정(2026-11-06, 소유자): 지휘 세션이 연 세션은 플러그인 캐시의 SKILL.md를 읽고, 소유자가 그 명령을 친 것처럼 브리프의 인자로 따른다. 원본 setup도 같은 방식으로 돌렸다. 소유자가 자기 창에서 치는 경우는 그대로 슬래시 명령이다. [프로세스](process.md) "개발 흐름"·"세션과 라우팅"을 고쳤다. 경로에 버전(1.3.1)이 들어 있어 플러그인을 업데이트하면 경로도 고친다.
-- Status: 변경함. 첫 티켓 세션에서 이 방식이 원본 절차(tdd, code-review 호출, 커밋)를 그대로 밟는지 본다.
+- Status: 변경함. 확인(2026-11-07 스펙 #1 회고): 티켓 세션 9개가 SKILL.md를 읽고 tdd, code-review 두 축, `Refs`/`Closes` 커밋까지 밟았다.
 
 ## F24. 실데이터 시험이 날짜 수를 하드코딩해 증분 업데이트 뒤 게이트가 깨진다 (2026-11-06)
 
@@ -178,13 +178,15 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 
 - Seen: 2026-11-07. 소유자가 "모두 추천대로"라고 답했다. 지휘 세션은 원본 체크아웃 `npm run check`를 백그라운드로 돌리고 턴을 끝냈다. 이어서 그 알림 턴에서 push한 뒤 #6과 게이트웨이 시험 수정 세션을 열려 했는데, 앱이 "소유자 말에서 시작된 턴에서만 연다"며 거부했다. 두 세션은 카드로 남아 소유자가 눌러야 시작한다. 소유자는 막 계획된 세션을 알아서 열라고 지시한 참이었다.
 - 결정: [프로세스](process.md#소유자-부재-중-진행)에 적었다. 세션은 소유자 턴이나 그 뒤의 side-sessions 이벤트 턴에서만 열린다. 소유자 턴에서 열 세션이 있으면 게이트를 포그라운드로 돌리거나 세션을 먼저 연다. 소유자 제안으로 남은 티켓 세션(#7~#10)을 소유자 턴에서 대기 상태로 미리 열었다. 차례가 오면 `SendMessage`로 시작시킨다.
-- Status: 변경함. 알림 턴에서 `SendMessage` 시작이 되는지는 #7·#8을 시작할 때 확인한다.
+- Status: 변경함. 확인(2026-11-07): side-sessions 이벤트 턴의 `SendMessage`로 #7·#8·#9·#10을 시작했다.
 
 ## F26. 워크트리 `npm run check`가 `.venv` 없이 `test:py`에서 멈춘다 (2026-11-07)
 
 - Seen: 2026-11-07. #6 구현 세션이 워크트리에서 `npm run check`를 돌렸더니 `test:py`가 `.venv/bin/python: No such file or directory`(127)로 끝났다. 시스템 `python3`는 3.9라 `numpy==2.5.4`를 찾지 못해 `python3 -m venv`로는 설치가 안 됐다.
 - 결정: 워크트리에서는 `/opt/homebrew/bin/python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt`로 만든다(`.venv/`는 gitignore). 워크트리 결과는 실제 데이터 시험을 건너뛰므로 데이터 변경의 근거가 아닌 점은 그대로다. `AGENTS.md`·`process.md`에는 옮기지 않았다(한 줄 레시피, 여기에 둔다).
-- Status: 기록함. 다음 세션들이 같은 경로로 막히면 process.md의 워크트리 절에 올린다.
+- Seen: 2026-11-07(2). 지휘 세션 워크트리의 `check`도 같은 127로 멈췄다.
+- 결정: `test:py`가 `.venv`가 없으면 이 레시피를 출력하고 멈춘다(F31).
+- Status: 변경함.
 
 ## F27. 계약의 필수 필드를 늘렸는데 e2e 합성 픽스처를 놓쳐 `main` CI가 빨갰다 (2026-11-07)
 
@@ -216,4 +218,16 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 - Seen: 2026-11-07. #9의 키 가리기 시험이 엔트로피 높은 가짜 키 문자열을 썼다(`0e2e37d`, `tests/test_market_rates.py:274`). 원본 체크아웃 게이트에는 gitleaks가 없어 CI 42366126665에서야 걸렸다. 진짜 FRED 키(16진수 32자) 모양은 diff에 없었다. gitleaks는 이력 전체를 보므로 값을 바꿔도 이 커밋은 계속 걸린다.
 - 결정: 소유자 승인("승인")으로 `.gitleaksignore`에 이 지문 한 건을 넣고, 시험 값은 엔트로피가 낮은 `"FAKE" * 8`로 바꿨다. 규칙 이름(`generic-api-key`)은 로컬 gitleaks를 받지 못해 CI 결과로 확인한다.
 - Seen: 2026-11-07(2). 이 F30 항목이 그 가짜 값을 그대로 인용해 `b7a2bd8`의 `docs/harness/friction-log.md:216`이 다시 걸렸다(CI 42366881991, 지휘 세션 실수). 기록에도 가짜 비밀 값을 인용하지 않는다. CI의 gitleaks에 `--verbose`를 더해(값은 `--redact`로 가림) 실패가 파일·줄·지문을 보이게 했다.
-- Status: 변경함. 다시 생기면 원본 체크아웃 게이트에 gitleaks를 넣는 것을 검토한다.
+- Status: 변경함. push 전 gitleaks는 `ops/merge-lock.sh push`가 돌린다(F31).
+
+## F31. CI만 돌리는 검사가 push 전에 돌지 않아 `main` CI가 다섯 번 빨갰다 (2026-11-07, 스펙 #1 회고)
+
+- Seen: 2026-11-07. 스펙 #1(#2~#10)의 `main` 실패 다섯 번이 모두 CI가 `check` 밖이나 로컬에 없는 도구로 돌린 검사였다: shellcheck 1(F15), e2e 2(F27, `8f52d06`), gitleaks 2(F30). e2e는 "push 전에 돌린다"는 문구 규칙 뒤에도 빠졌다. #9는 키 가리기 수정(`f52e21d`) 전에 시작한 `check` 결과로 병합할 뻔했고 지휘 세션이 잡았다. #9가 소유자 행동을 기다리며 30분마다 감시를 걸어 지휘 세션이 스무 번 가까이 "아직 기다림"으로 깨어났다.
+- 결정(소유자 승인 "추천대로 진행해"): 문구 규칙을 도구로 바꿨다.
+  - `ops/merge-lock.sh push`가 모든 push에 gitleaks(`origin/main..main`), CI를 돌리는 push에 이 트리의 `check` 통과 표시·e2e·cargo-deny, 데이터·엔진 경로에 `check:data` 통과 표시를 요구한다.
+  - `ops/gate-stamp.sh`가 `check`·`check:data`의 시작과 끝에서 트리를 비교해, 원본 체크아웃에서 깨끗한 같은 트리로 끝난 게이트만 표시한다.
+  - `.githooks/pre-push`가 도구를 거치지 않은 `main` push를 거부한다(원본 체크아웃 `core.hooksPath`).
+  - `test:py`가 `.venv` 없으면 레시피를 출력한다(F26). [프로세스](process.md#소유자-부재-중-진행) "기다릴 때"를 더했다.
+- 검토(새 컨텍스트 reviewer): 차단 1(병합 순서의 history 커밋이 트리를 바꿔 표시가 항상 어긋남), 수정 권장 6(추적되지 않은 코드 파일, 동시 실행의 시작 트리, 더러운 체크아웃의 e2e, 좁은 데이터 경로, 트리 차이 없는 커밋의 gitleaks 생략, 이름 변경 분류). 모두 반영하고 시험을 더했다.
+- 한계: 표시와 훅은 실수를 막는 장치이지 경계가 아니다(환경 변수나 `--no-verify`로 훅을 넘을 수 있다). CI에서만 도는 것이 남았다: 공개 빌드(`build:public`), `npm ci`의 lock 일치, 고정 버전 gitleaks(로컬은 brew 버전).
+- Status: 변경함. 다음 스펙에서 `main` 실패가 다시 CI 전용 검사에서 나오면 다시 연다.
