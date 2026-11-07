@@ -2,6 +2,15 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-07: 게이트웨이 시험 `TokenLockHeld` 경합 수정 (구현 세션, Claude Sonnet 5.5 high)
+
+- 원인: 시험의 기다림이다. `Running::stop`은 태스크를 abort만 하고, 토큰 잠금(`BrokerWiring`, admin 태스크가 `Arc<Admin>`으로 쥠)과 장부 잠금(`Gateway.core`)은 런타임이 태스크를 버릴 때 비동기로 풀린다. `start`는 토큰 잠금을 먼저 잡고 장부를 나중에 열므로, admin 태스크가 아직 안 버려졌으면 `TokenLockHeld`, 버려진 뒤에도 다른 `Gateway` 참조가 남아 있으면 `LedgerWriteFailed`로 거절된다. `b457c4e`는 뒤쪽만 재시도했다. 제품 코드의 잠금 해제 순서 문제가 아니다.
+- 재현: 원본 체크아웃이 아니라 이 워크트리의 시험 바이너리(`every_start_revokes`, `--test-threads=1`)를 CPU 코어 수 두 배의 busy loop 부하 아래 반복했다. 수정 전 6/100 실패(모두 `second start was refused: TokenLockHeld`), 부하 없이 40/40 통과. 수정 후 같은 부하에서 0/150.
+- 수정: `crates/pbl-gateway/tests/start.rs`의 재시작 재시도가 `TokenLockHeld`도 기다린다(100회 × 50ms). 잠금이 풀리지 않으면 여전히 `expect`로 실패한다. 시험만 바꿨다.
+- 실사용 게이트웨이 영향: 없다. 실제 정지는 프로세스 종료(`main.rs`: `start` → `wait` → 종료)이고, 한 프로세스 안에서 재시작하지 않으므로 이전 잠금과 공존하는 시작이 없다. 설치물과 `ops/install.sh`는 건드리지 않았다. 첫 커밋(`9984ab8`) 메시지의 "부하에서는 토큰 잠금이 장부 잠금보다 오래 남는다"는 설명은 부정확하다(정정: 위 원인. `BrokerWiring`이 `Arc<Gateway>`를 쥐므로 장부 잠금이 먼저 풀릴 수 없다). 같은 정정을 시험 주석에 반영했다.
+- 검토: 1차 검토: 차단 0, 수정 권장 1(reviewer Opus high 두 축). 반영: 시험 주석의 부정확한 타이밍 설명. 반영하지 않음: 재시작 재시도를 `key_import.rs`·`shutdown.rs`와 공유 도우미로 묶기(이미 있던 중복), `stop`을 async로 바꿔 `JoinHandle`을 기다리기(진행 중인 `spawn_blocking` 틱은 못 기다리고, 시험만의 문제라 제품 API를 바꿀 이유가 약하다).
+- 마찰과 결정: 없음.
+
 ## 2026-11-07: CI 개선과 소유자 부재 중 진행 (지휘 세션, Claude Opus 5.5)
 
 - 한 일: 소유자의 grill-with-docs 요청 네 가지를 처리했다. 질문 9개는 모두 추천대로 정했다.
