@@ -187,5 +187,6 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 
 - Seen: 2026-11-07. #8이 `market.json`에 필수 필드 `annualizationDays`를 더했다. vitest·pytest·`check:data`는 통과했지만 e2e(`check` 밖)의 합성 시장 픽스처에 그 필드가 없어 시장 e2e 5건이 실패했고, 병합 push의 CI 실행 42328473688이 실패했다. #7 세션이 고쳐 `62da30c`에서 통과했다.
 - 결정: 데이터 파일의 필수 필드를 바꾸는 변경은 병합 전에 e2e 픽스처 생성기(`e2e/fixtures/write-fixture.mjs`)를 같은 필드로 `grep`해 확인하고, 시장 스펙(`e2e/market.spec.ts`)을 한 번 돌린다. 규칙은 `process.md`에 옮기지 않았다(재발하면 올린다).
-- Status: 기록함.
+- 결정(지휘 세션, 2026-11-07): 소유자가 "push하면 계속 문제가 생긴다"고 지적한 것과 같은 종류(로컬 게이트와 CI의 차이, F15)라 바로 올렸다. CI를 돌리는 push 전에는 원본 체크아웃에서 `npm run test:e2e`도 통과시킨다([프로세스](process.md#구현-세션의-병합)).
+- Status: 변경함.
 

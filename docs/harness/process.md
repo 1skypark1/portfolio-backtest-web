@@ -126,6 +126,7 @@ CI 확인과 업데이트 잠금(2026-11-07 소유자 결정, F15):
 - `main`의 CI는 도는 실행을 취소하지 않는다(`cancel-in-progress`는 PR에만). 기다리는 push는 가장 최근 하나만 남고, 나머지는 시작 전에 취소된다. 병합한 세션은 자기 커밋이 든 실행을 확인한다. 자기 실행이 대기 중에 취소됐으면 `gh run list --branch main`에서 자기 커밋을 포함한 다음 실행을 본다.
 - `main` CI가 실패하면 지휘 세션이 바로 수정 세션을 연다. `main`이 다시 통과할 때까지 새 티켓 세션은 열지 않는다.
 - shellcheck는 필수다. 없으면 `ops/*.test.mjs`가 실패한다(macOS `brew install shellcheck`).
+- CI를 돌리는 push(문서 전용이 아닌 push) 전에는 원본 체크아웃에서 `npm run test:e2e`도 통과시킨다. CI는 `check`에 더해 e2e를 돌린다. 그래서 e2e를 빼면 합성 픽스처의 누락이 `main`에서야 드러난다(F27). 로컬에서 도는 시간은 Actions 분을 쓰지 않는다.
 - 병합 전 세션 브랜치에서 CI를 따로 돌리지 않는다(분이 두 배). Linux 전용 실패가 두 번 더 나오면 다시 판단한다.
 - 원본 체크아웃에서 `check`·`check:data`를 돌리기 전에 자동 업데이트([data-auto-update.md](../data-auto-update.md))가 끝나기를 기다린다: `while [ -f data/.update.lock ] && kill -0 "$(cat data/.update.lock)" 2>/dev/null; do sleep 30; done`. 업데이트 중의 데이터로 게이트를 재지 않는다.
 
