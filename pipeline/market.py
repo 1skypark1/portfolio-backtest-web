@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from .config import Layout
-from .io_utils import atomic_write_json, raw_paths, write_raw
+from .io_utils import atomic_write_json, raw_paths, read_raw, write_raw
 from .nyse_calendar import last_complete_session
 from .sources import default_adapters
 
@@ -195,6 +195,9 @@ def fetch_market_sources(layout: Layout, config: dict, now: dt.datetime, adapter
             frame = result.df[["date", source["column"]]]
             if frame.empty:
                 raise FetchError("받은 행이 없음")
+            kept = read_raw(layout.market_raw_dir, source["raw"], source["symbol"])
+            if kept is not None and str(frame["date"].min()) > str(kept[0]["date"].min()):  # a series' first day does not move later: the reply was cut short
+                raise FetchError(f"받은 이력이 짧아짐(첫 날 {kept[0]['date'].min()} → {frame['date'].min()}), 이전 캐시를 둠")
             write_raw(layout.market_raw_dir, source["raw"], source["symbol"], frame, {
                 "source": source["raw"], "symbol": source["symbol"], "url": result.url, "retrievedAt": now.isoformat(timespec="seconds"),
                 "processingNote": result.note, "license": adapter.license,

@@ -258,13 +258,29 @@ def test_a_blocked_source_keeps_the_previous_cache_and_freshness_then_says_how_o
     stage(layout, Scripted(frames_for()))
     blocked = Scripted(frames_for())
     blocked.blocked.add("^KS11")
-    later = dt.datetime(2026, 11, 16, 22, tzinfo=dt.timezone.utc)  # Monday: 7 weekdays after the cached last close
+    later = dt.datetime(2026, 11, 17, 22, tzinfo=dt.timezone.utc)  # Tuesday: 8 weekdays after the cached last close (the Korean indices allow 7)
     _, _, doc, record = stage(layout, blocked, now=later)
     kospi = by_id(doc)["KOSPI"]
     assert kospi["dates"][-1] == "2026-11-05" and kospi["check"]["state"] == "needsReview"  # the old numbers stay, flagged
     assert any("거래일 지남" in r for r in kospi["check"]["reasons"])
     assert any("원천에서 받지 못함" in r and "block" in r for r in kospi["check"]["reasons"]) and kospi["check"]["ran"][0] == "fetch"
     assert "block" in record["fetch"]["KOSPI"]
+
+
+def test_a_reply_whose_history_starts_later_than_the_cache_does_not_replace_it(tmp_path):
+    layout = market_project(tmp_path)
+    stage(layout, Scripted(frames_for()))
+    cut = frames_for()
+    cut["^KS11"] = cut["^KS11"].iloc[5:].reset_index(drop=True)  # Yahoo answered with only the latest part
+    _, _, doc, record = stage(layout, Scripted(cut))
+    kospi = by_id(doc)["KOSPI"]
+    assert kospi["dates"][0] == "2026-10-26" and kospi["check"]["state"] == "needsReview"
+    assert "짧아짐" in record["fetch"]["KOSPI"] and record["fetch"]["KOSDAQ"] == "ok"
+
+
+def test_the_korean_indices_tolerate_a_holiday_week(tmp_path):
+    by = {a["id"]: a for a in shipped()["assets"]}
+    assert by["KOSPI"]["staleAfterTradingDays"] == 7 and by["KOSDAQ"]["staleAfterTradingDays"] == 7
 
 
 def test_a_source_that_answers_with_something_unusable_is_one_rows_problem(tmp_path):
