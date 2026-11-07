@@ -1,6 +1,8 @@
 // The market series (docs/CONTRACT.md §9) and what a table row needs from one. Pure: the screen only draws the result.
 // Dates stay strings (YYYY-MM-DD) and are compared as strings; no Date object is made, so no time zone can move a day.
 
+import { dayNumberOf } from './dates'
+
 export const MARKET_CURRENCIES = ['USD', 'KRW'] as const
 export type MarketCurrency = (typeof MARKET_CURRENCIES)[number]
 
@@ -28,6 +30,8 @@ export interface MarketSeries {
 export interface MarketFile {
   schemaVersion: 1
   generatedAt: string
+  /** The default 최신성 limit in trading days (CONTRACT 9.4); the banner is raised past it. */
+  staleAfterTradingDays: number
   assets: MarketSeries[]
 }
 
@@ -69,6 +73,40 @@ export function summarizeMarketAsset(series: MarketSeries): MarketRow {
   return row
 }
 
+/** Weekdays after `asOf` through `today` (CONTRACT 9.4). No holiday calendar is known, so a holiday counts as a day.
+ * pipeline/market.py `trading_days_after` is the same rule; both are pinned by the same table of cases. */
+export function tradingDaysAfter(asOf: string, today: string): number {
+  const first = dayNumberOf(asOf) + 1
+  const last = dayNumberOf(today)
+  const span = last - first + 1
+  if (span <= 0) return 0
+  let count = Math.floor(span / 7) * 5
+  for (let day = first + Math.floor(span / 7) * 7; day <= last; day++) {
+    // 1970-01-01 (day 0) was a Thursday: with Monday as 0, day 0 is 3.
+    if ((((day + 3) % 7) + 7) % 7 < 5) count++
+  }
+  return count
+}
+
+export interface MarketStaleness {
+  /** The latest 기준일 of all assets that have any close. */
+  asOf: string
+  behind: number
+  limit: number
+}
+
+/** What the banner above the table says, or null when the data is current enough or there is nothing to date it by. */
+export function marketStaleness(file: MarketFile, today: string): MarketStaleness | null {
+  let latest: string | null = null
+  for (const asset of file.assets) {
+    const last = asset.dates[asset.dates.length - 1]
+    if (last !== undefined && (latest === null || last > latest)) latest = last
+  }
+  if (latest === null) return null
+  const behind = tradingDaysAfter(latest, today)
+  return behind > file.staleAfterTradingDays ? { asOf: latest, behind, limit: file.staleAfterTradingDays } : null
+}
+
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -77,6 +115,7 @@ export function marketFileError(value: unknown): string | null {
   if (!isRecord(value)) return 'market.json이 JSON 객체가 아닙니다.'
   if (value.schemaVersion !== 1) return `market.json의 schemaVersion이 1이 아닙니다: ${String(value.schemaVersion)}`
   if (typeof value.generatedAt !== 'string') return 'market.json에 generatedAt이 없습니다.'
+  if (typeof value.staleAfterTradingDays !== 'number' || !Number.isInteger(value.staleAfterTradingDays) || value.staleAfterTradingDays < 1) return 'market.json의 staleAfterTradingDays가 1 이상의 정수가 아닙니다.'
   if (!Array.isArray(value.assets)) return 'market.json에 assets가 없습니다.'
   const seen = new Set<string>()
   for (const asset of value.assets as unknown[]) {

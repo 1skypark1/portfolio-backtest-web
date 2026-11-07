@@ -21,6 +21,20 @@ test('opens from #/market between 홈 and 리밸런스 and shows each asset on i
   await expect(page.getByTestId('market-flag-NDX')).toContainText('확인 필요')
 })
 
+test('marks a row that failed a check beside its numbers, and warns that the data is behind', async ({ page }) => {
+  await page.goto('/#/market')
+  await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+  // 원/달러 failed a check but keeps its numbers, so the badge is beside the price and the reason is on the row.
+  const krw = page.getByTestId('market-row-USDKRW')
+  await expect(krw.getByTestId('market-badge-USDKRW')).toHaveText('확인 필요')
+  await expect(krw).toContainText('1,456.03')
+  await expect(page.getByTestId('market-flag-USDKRW')).toContainText('하루 변동이 상한')
+  await expect(page.getByTestId('market-row-SP500').getByText('확인 필요')).toHaveCount(0)
+  // The fixture's latest 기준일 is in March 2025, long past the limit.
+  await expect(page.getByTestId('market-stale')).toContainText('가장 최근 기준일 2025-03-04')
+  await expect(page.getByTestId('market-stale')).toContainText('거래일 지남')
+})
+
 test('the lab offers only backtest assets: every asset in its search is in manifest.json, none comes from market.json', async ({ page }) => {
   await page.goto('/')
   await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })

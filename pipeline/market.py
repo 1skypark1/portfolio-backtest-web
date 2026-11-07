@@ -1,7 +1,8 @@
 """The market series (CONTRACT 9): daily close levels for the market screen, kept apart from the backtest dataset.
 
 Built from the raw cache the backtest stage already filled. Nothing is fetched here, and nothing outside
-public/data/market.json and data/reports/market_run.json is written.
+public/data/market.json and data/reports/market_run.json is written. The market checks (CONTRACT 9.4) run per asset and
+only ever mark that asset's row: a failing check is never an error of the stage.
 """
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ from .sources import default_adapters
 SCHEMA_VERSION = 1
 CURRENCIES = ("USD", "KRW")
 LEVEL_DIGITS = 6
-CHECKS_RUN = ["source"]
+DEFAULT_STALE_AFTER = 3
 DATE_PATTERN = r"\d{4}-\d{2}-\d{2}"
 ID_PATTERN = r"[A-Z0-9_]+"
 
@@ -39,6 +40,7 @@ def check_market_config(config: dict) -> None:
     """Reject a config the builder could not honour, with a message instead of a KeyError later."""
     if config.get("schemaVersion") != SCHEMA_VERSION:
         raise MarketConfigError(f"market.json schemaVersion {config.get('schemaVersion')!r}, 기대값 {SCHEMA_VERSION}")
+    _check_stale_after(config.get("staleAfterTradingDays", DEFAULT_STALE_AFTER), "staleAfterTradingDays")
     seen: set[str] = set()
     for entry in config.get("assets", []):
         asset_id = entry.get("id")
@@ -54,49 +56,74 @@ def check_market_config(config: dict) -> None:
             raise MarketConfigError(f"{asset_id}: currency {entry['currency']!r}는 {list(CURRENCIES)} 중 하나여야 함")
         if entry["kind"] != "price":
             raise MarketConfigError(f"{asset_id}: kind {entry['kind']!r}는 아직 지원하지 않음(CONTRACT 9.2)")
+        move = entry.get("maxDailyMove")
+        if "maxDailyMove" not in entry or isinstance(move, bool) or not isinstance(move, (int, float)) or not 0 < move < 1:
+            raise MarketConfigError(f"{asset_id}: maxDailyMove는 0 초과 1 미만의 비율이어야 함(받은 값 {move!r})")
+        _check_stale_after(entry.get("staleAfterTradingDays", DEFAULT_STALE_AFTER), f"{asset_id}: staleAfterTradingDays")
         source = entry["source"]
         if not {"raw", "symbol", "column"} <= source.keys() or source["column"] not in ("close", "value"):
             raise MarketConfigError(f"{asset_id}: source는 raw, symbol, column(close|value)이 필요함")
+
+
+def _check_stale_after(value, name: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise MarketConfigError(f"{name}는 1 이상의 정수여야 함(받은 값 {value!r})")
+
+
+def trading_days_after(as_of: str, today: dt.date) -> int:
+    """Weekdays after `as_of` through `today` (CONTRACT 9.4). No holiday calendar is known, so a holiday counts as a day."""
+    start = dt.date.fromisoformat(as_of) + dt.timedelta(days=1)
+    return max(0, int(np.busday_count(start, today + dt.timedelta(days=1))))
 
 
 def _source_labels() -> dict[str, str]:
     return {adapter.source_id: adapter.label for adapter in default_adapters().values()}
 
 
-def build_market_file(layout: Layout, config: dict, generated_at: str) -> dict:
+def build_market_file(layout: Layout, config: dict, now: dt.datetime) -> dict:
+    now = now.astimezone(dt.timezone.utc)
+    default_stale = config.get("staleAfterTradingDays", DEFAULT_STALE_AFTER)
     labels = _source_labels()
     return {
         "schemaVersion": SCHEMA_VERSION,
-        "generatedAt": generated_at,
-        "assets": [_build_asset(layout, entry, labels) for entry in config["assets"]],
+        "generatedAt": now.isoformat(timespec="seconds"),
+        "staleAfterTradingDays": default_stale,
+        "assets": [_build_asset(layout, entry, labels, now.date(), default_stale) for entry in config["assets"]],
     }
 
 
 class _Unusable(Exception):
-    """The raw file cannot give this asset a close series; the message is the reason shown on its row."""
+    """A check that withholds the asset's values: the message is the reason shown on its row."""
 
 
-def _build_asset(layout: Layout, entry: dict, labels: dict[str, str]) -> dict:
+def _build_asset(layout: Layout, entry: dict, labels: dict[str, str], today: dt.date, default_stale: int) -> dict:
     source = entry["source"]
     out = {
         "id": entry["id"], "name": entry["name"], "group": entry["group"], "currency": entry["currency"], "kind": entry["kind"],
         "source": {"id": f"{source['raw']}:{source['symbol']}", "label": f"{labels.get(source['raw'], source['raw'])} {source['symbol']}"},
         "dates": [], "levels": [],
-        "check": _check([]),
     }
+    ran: list[str] = []
+    reasons: list[str] = []
     try:
-        out["dates"], out["levels"] = _read_levels(layout, source)
-    except _Unusable as exc:
-        out["check"] = _check([str(exc)])
+        ran.append("source")
+        dates, raw_levels = _read_source(layout, source)
+        ran.append("empty")
+        dates, levels = _require_levels(dates, raw_levels)
+    except _Unusable as exc:  # the check that raised is the last one in `ran`: later checks do not run
+        reasons.append(str(exc))
+    else:
+        out["dates"], out["levels"] = dates, levels
+        ran += ["positive", "dailyMove", "freshness"]
+        reasons += _positive(dates, levels)
+        reasons += _daily_move(dates, levels, float(entry["maxDailyMove"]))
+        reasons += _freshness(dates[-1], today, entry.get("staleAfterTradingDays", default_stale))
+    out["check"] = {"state": "needsReview" if reasons else "ok", "reasons": reasons, "ran": ran}
     return out
 
 
-def _check(reasons: list[str]) -> dict:
-    return {"state": "needsReview" if reasons else "ok", "reasons": reasons, "ran": list(CHECKS_RUN)}
-
-
-def _read_levels(layout: Layout, source: dict) -> tuple[list[str], list[float]]:
-    """The close levels of one raw file, as stored. Any doubt withholds the whole asset: a partial series would be a wrong one."""
+def _read_source(layout: Layout, source: dict) -> tuple[list[str], np.ndarray]:
+    """The `source` check: the raw file is there, readable and well formed. Any doubt withholds the whole asset."""
     data_path, _ = raw_paths(layout.raw_dir, source["raw"], source["symbol"])
     if not data_path.is_file():
         raise _Unusable(f"원천 파일이 없음: {source['raw']}/{data_path.name}")
@@ -107,20 +134,59 @@ def _read_levels(layout: Layout, source: dict) -> tuple[list[str], list[float]]:
     column = source["column"]
     if "date" not in frame.columns or column not in frame.columns:
         raise _Unusable(f"원천 파일에 {column} 열이 없음")
-    if frame.empty:
-        raise _Unusable("원천 파일에 종가가 하나도 없음")
-    levels = pd.to_numeric(frame[column], errors="coerce").to_numpy(dtype=float)
-    bad = int((~np.isfinite(levels)).sum())
-    if bad:
-        raise _Unusable(f"숫자가 아닌 값 {bad}행")
     dates = frame["date"].astype(str)
     malformed = dates[~dates.str.fullmatch(DATE_PATTERN)]
     if len(malformed):
         raise _Unusable(f"날짜가 YYYY-MM-DD 형식이 아님: {malformed.iloc[0]}")
+    for day in dates:  # the pattern allows 2025-02-30; a real calendar date is what the freshness check needs
+        try:
+            dt.date.fromisoformat(day)
+        except ValueError:
+            raise _Unusable(f"달력에 없는 날짜: {day}") from None
     if dates.duplicated().any():
         raise _Unusable(f"같은 날짜가 중복됨: {dates[dates.duplicated()].iloc[0]}")
-    order = np.argsort(dates.to_numpy(), kind="stable")
-    return [str(d) for d in dates.to_numpy()[order]], [round(float(v), LEVEL_DIGITS) for v in levels[order]]
+    levels = pd.to_numeric(frame[column], errors="coerce").to_numpy(dtype=float)
+    return [str(d) for d in dates.to_numpy()], levels
+
+
+def _require_levels(dates: list[str], raw_levels: np.ndarray) -> tuple[list[str], list[float]]:
+    """The `empty` check: at least one close, and every close a finite number. Sorted by date and rounded as stored."""
+    if len(dates) == 0:
+        raise _Unusable("원천 파일에 종가가 하나도 없음")
+    bad = int((~np.isfinite(raw_levels)).sum())
+    if bad:
+        raise _Unusable(f"숫자가 아닌 값 {bad}행")
+    order = np.argsort(np.array(dates), kind="stable")
+    return [dates[i] for i in order], [round(float(raw_levels[i]), LEVEL_DIGITS) for i in order]
+
+
+def _positive(dates: list[str], levels: list[float]) -> list[str]:
+    """The `positive` check, on the values as stored."""
+    bad = [i for i, level in enumerate(levels) if level <= 0]
+    return [f"0 이하 값 {len(bad)}행(처음 {dates[bad[0]]})"] if bad else []
+
+
+def _daily_move(dates: list[str], levels: list[float], limit: float) -> list[str]:
+    """The `dailyMove` check over the whole series. A pair with a close that is not positive has no meaningful ratio: `positive` reports it."""
+    values = np.array(levels, dtype=float)
+    if len(values) < 2:
+        return []
+    prev, cur = values[:-1], values[1:]
+    usable = (prev > 0) & (cur > 0)
+    moves = np.zeros(len(prev))
+    moves[usable] = cur[usable] / prev[usable] - 1
+    over = np.flatnonzero(usable & (np.abs(moves) > limit))
+    if len(over) == 0:
+        return []
+    worst = over[np.argmax(np.abs(moves[over]))]
+    reason = f"하루 변동이 상한 {limit * 100:g}%를 넘음: {dates[worst + 1]} {moves[worst]:+.1%}"
+    return [reason + (f" 외 {len(over) - 1}일" if len(over) > 1 else "")]
+
+
+def _freshness(as_of: str, today: dt.date, limit: int) -> list[str]:
+    """The `freshness` check: 기준일 is no more than `limit` trading days behind today (CONTRACT 9.4)."""
+    behind = trading_days_after(as_of, today)
+    return [f"기준일 {as_of}에서 {behind}거래일 지남(기준 {limit}거래일)"] if behind > limit else []
 
 
 def run_market_stage(layout: Layout, now: dt.datetime | None = None, log=print) -> bool:
@@ -135,7 +201,7 @@ def run_market_stage(layout: Layout, now: dt.datetime | None = None, log=print) 
     record: dict = {"status": "failed", "startedAt": stamp, "finishedAt": None, "error": None, "assets": None}
     try:
         config = load_market_config(layout.market_config_path)
-        document = build_market_file(layout, config, stamp)
+        document = build_market_file(layout, config, started)
         atomic_write_json(layout.market_path, document, indent=None)
         record.update(status="ok", assets={a["id"]: a["check"]["state"] for a in document["assets"]})
         needs = [a["id"] for a in document["assets"] if a["check"]["state"] != "ok"]
