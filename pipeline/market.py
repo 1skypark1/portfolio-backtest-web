@@ -22,6 +22,7 @@ from .sources import default_adapters
 
 SCHEMA_VERSION = 1
 CURRENCIES = ("USD", "KRW")
+KINDS = ("price", "rate")  # `rate` is a 금리 자산: a yield level in percent, checked in bp (CONTRACT 9.2, 9.4)
 LEVEL_DIGITS = 6
 DEFAULT_STALE_AFTER = 3
 DEFAULT_ANNUALIZATION_DAYS = 252
@@ -61,22 +62,43 @@ def check_market_config(config: dict) -> None:
         seen.add(asset_id)
         if entry["currency"] not in CURRENCIES:
             raise MarketConfigError(f"{asset_id}: currency {entry['currency']!r}는 {list(CURRENCIES)} 중 하나여야 함")
-        if entry["kind"] != "price":
-            raise MarketConfigError(f"{asset_id}: kind {entry['kind']!r}는 아직 지원하지 않음(CONTRACT 9.2)")
-        move = entry.get("maxDailyMove")
-        if "maxDailyMove" not in entry or isinstance(move, bool) or not isinstance(move, (int, float)) or not 0 < move < 1:
-            raise MarketConfigError(f"{asset_id}: maxDailyMove는 0 초과 1 미만의 비율이어야 함(받은 값 {move!r})")
+        if entry["kind"] not in KINDS:
+            raise MarketConfigError(f"{asset_id}: kind {entry['kind']!r}는 {list(KINDS)} 중 하나여야 함")
+        if entry["kind"] == "rate":
+            change = entry.get("maxDailyChangeBp")
+            if isinstance(change, bool) or not isinstance(change, (int, float)) or not 0 < change:
+                raise MarketConfigError(f"{asset_id}: 금리 자산의 maxDailyChangeBp는 0보다 큰 bp 값이어야 함(받은 값 {change!r})")
+        else:
+            move = entry.get("maxDailyMove")
+            if "maxDailyMove" not in entry or isinstance(move, bool) or not isinstance(move, (int, float)) or not 0 < move < 1:
+                raise MarketConfigError(f"{asset_id}: maxDailyMove는 0 초과 1 미만의 비율이어야 함(받은 값 {move!r})")
         _check_positive_int(entry.get("staleAfterTradingDays", DEFAULT_STALE_AFTER), f"{asset_id}: staleAfterTradingDays")
         _check_positive_int(entry.get("annualizationDays", DEFAULT_ANNUALIZATION_DAYS), f"{asset_id}: annualizationDays")
         source = entry["source"]
         if not {"raw", "symbol", "column"} <= source.keys() or source["column"] not in ("close", "value"):
             raise MarketConfigError(f"{asset_id}: source는 raw, symbol, column(close|value)이 필요함")
+        if "spread" in source:
+            _check_spread(asset_id, entry, config)
         if "fetch" in source:
             fetch = source["fetch"]
             if not isinstance(fetch, dict) or not isinstance(fetch.get("adapter"), str) or not fetch["adapter"]:
                 raise MarketConfigError(f"{asset_id}: source.fetch는 adapter 이름이 있는 객체여야 함")
             if fetch.get("session", DEFAULT_FETCH_SESSION) not in FETCH_SESSIONS:
                 raise MarketConfigError(f"{asset_id}: source.fetch.session {fetch.get('session')!r}는 {list(FETCH_SESSIONS)} 중 하나여야 함")
+
+
+def _check_spread(asset_id: str, entry: dict, config: dict) -> None:
+    """A spread is read from two legs the stage fetches itself: it is a 금리 자산 and has no fetch of its own."""
+    source = entry["source"]
+    spread = source["spread"]
+    if entry["kind"] != "rate" or "fetch" in source:
+        raise MarketConfigError(f"{asset_id}: spread는 fetch 없는 금리 자산에만 둘 수 있음")
+    if not isinstance(spread, dict) or not all(isinstance(spread.get(k), str) and spread[k] for k in ("minuend", "subtrahend")) or spread["minuend"] == spread["subtrahend"]:
+        raise MarketConfigError(f"{asset_id}: spread는 서로 다른 minuend와 subtrahend 심볼이 필요함")
+    fetched = {a["source"]["symbol"] for a in config["assets"] if a["source"].get("raw") == source["raw"] and "fetch" in a["source"] and a.get("kind") == "rate"}
+    for leg in (spread["minuend"], spread["subtrahend"]):
+        if leg not in fetched:
+            raise MarketConfigError(f"{asset_id}: spread의 {leg}를 받아 오는 금리 자산이 설정에 없음")
 
 
 def _check_positive_int(value, name: str) -> None:
@@ -147,9 +169,13 @@ def _build_asset(layout: Layout, entry: dict, labels: dict[str, str], today: dt.
         reasons.append(str(exc))
     else:
         out["dates"], out["levels"] = dates, levels
-        ran += ["positive", "dailyMove", "freshness"]
-        reasons += _positive(dates, levels)
-        reasons += _daily_move(dates, levels, float(entry["maxDailyMove"]))
+        if entry["kind"] == "rate":  # a yield or a spread can be 0 or below: only its change is judged, in bp
+            ran += ["dailyMove", "freshness"]
+            reasons += _daily_change_bp(dates, levels, float(entry["maxDailyChangeBp"]))
+        else:
+            ran += ["positive", "dailyMove", "freshness"]
+            reasons += _positive(dates, levels)
+            reasons += _daily_move(dates, levels, float(entry["maxDailyMove"]))
         reasons += _freshness(dates[-1], today, entry.get("staleAfterTradingDays", default_stale))
     out["check"] = {"state": "needsReview" if reasons else "ok", "reasons": reasons, "ran": ran}
     return out
@@ -210,15 +236,32 @@ def fetch_market_sources(layout: Layout, config: dict, now: dt.datetime, adapter
 
 
 def _read_source(layout: Layout, source: dict) -> tuple[list[str], np.ndarray]:
-    """The `source` check: the raw file is there, readable and well formed. Any doubt withholds the whole asset."""
-    data_path, _ = raw_paths(_cache_dir(layout, source), source["raw"], source["symbol"])
+    """The `source` check: the raw file is there, readable and well formed. Any doubt withholds the whole asset.
+
+    A spread is the minuend's level minus the subtrahend's on the days both have one (CONTRACT 9.2): a day either leg lacks
+    (FRED's "." is dropped when received) has no spread, and is never filled with 0 or the day before.
+    """
+    if "spread" not in source:
+        return _read_file(layout, source, source["symbol"], source["column"])
+    spread = source["spread"]
+    minuend = dict(zip(*_read_file(layout, source, spread["minuend"], source["column"])))
+    subtrahend = dict(zip(*_read_file(layout, source, spread["subtrahend"], source["column"])))
+    common = sorted(minuend.keys() & subtrahend.keys())
+    if not common:
+        raise _Unusable(f"{spread['minuend']}와 {spread['subtrahend']}에 같은 날짜가 없음")
+    return common, np.array([minuend[d] - subtrahend[d] for d in common], dtype=float)
+
+
+def _read_file(layout: Layout, source: dict, symbol: str, column: str) -> tuple[list[str], np.ndarray]:
+    # A spread's legs are fetched by the stage, so they sit in its own cache whatever the spread's `fetch` says.
+    cache = layout.market_raw_dir if "spread" in source else _cache_dir(layout, source)
+    data_path, _ = raw_paths(cache, source["raw"], symbol)
     if not data_path.is_file():
         raise _Unusable(f"원천 파일이 없음: {source['raw']}/{data_path.name}")
     try:
         frame = pd.read_parquet(data_path)
     except Exception as exc:  # a truncated or foreign file is one asset's problem
         raise _Unusable(f"원천 파일을 읽지 못함: {type(exc).__name__}") from exc
-    column = source["column"]
     if "date" not in frame.columns or column not in frame.columns:
         raise _Unusable(f"원천 파일에 {column} 열이 없음")
     dates = frame["date"].astype(str)
@@ -267,6 +310,20 @@ def _daily_move(dates: list[str], levels: list[float], limit: float) -> list[str
         return []
     worst = over[np.argmax(np.abs(moves[over]))]
     reason = f"하루 변동이 상한 {limit * 100:g}%를 넘음: {dates[worst + 1]} {moves[worst]:+.1%}"
+    return [reason + (f" 외 {len(over) - 1}일" if len(over) > 1 else "")]
+
+
+def _daily_change_bp(dates: list[str], levels: list[float], limit_bp: float) -> list[str]:
+    """The `dailyMove` check of a 금리 자산: the change of the level between neighbouring closes, in bp, against the asset's limit."""
+    values = np.array(levels, dtype=float)
+    if len(values) < 2:
+        return []
+    moves = np.round(np.diff(values) * 100, 6)
+    over = np.flatnonzero(np.abs(moves) > limit_bp)
+    if len(over) == 0:
+        return []
+    worst = over[np.argmax(np.abs(moves[over]))]
+    reason = f"하루 변동이 상한 {limit_bp:g}bp를 넘음: {dates[worst + 1]} {moves[worst]:+.0f}bp"
     return [reason + (f" 외 {len(over) - 1}일" if len(over) > 1 else "")]
 
 

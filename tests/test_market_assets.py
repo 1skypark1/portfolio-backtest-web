@@ -104,7 +104,7 @@ def test_the_shipped_config_has_the_five_new_assets_fetched_from_yahoo_with_thei
         assert asset["source"]["fetch"]["adapter"] == "yahoo_value" and asset["source"]["fetch"].get("session", "nyse") == {"BTC": "utcDay", "SILVER": "futures", "DXY": "futures"}.get(asset_id, "nyse")  # noqa: E501
         assert asset["source"]["fetch"]["adapter"] == "yahoo_value" and asset["source"]["column"] == "value"
         assert 0 < asset["maxDailyMove"] < 1  # a limit of its own, written in the file
-    assert [a["id"] for a in config["assets"]] == ["SP500", "NDX", "KOSPI", "KOSDAQ", "GOLD", "SILVER", "BTC", "USDKRW", "DXY", "SCHD"]
+    assert [a["id"] for a in config["assets"] if a["kind"] == "price"] == ["SP500", "NDX", "KOSPI", "KOSDAQ", "GOLD", "SILVER", "BTC", "USDKRW", "DXY", "SCHD"]  # the 금리 자산 between them are test_market_rates
     assert by_id["KOSPI"]["currency"] == "KRW" and by_id["KOSDAQ"]["currency"] == "KRW" and by_id["BTC"]["currency"] == "USD"
     # Assets the backtest stage already fetches are not fetched again.
     for asset_id in ("SP500", "NDX", "GOLD", "USDKRW", "SCHD"):
@@ -210,7 +210,7 @@ def test_the_stage_fetches_the_five_new_assets_into_a_cache_of_its_own_and_puts_
         data_path, _ = raw_paths(layout.root / "data" / "market_raw", "yahoo", SYMBOLS[asset_id])
         assert data_path.is_file()
     assert not (layout.root / "data" / "raw").exists()  # the backtest cache is not the stage's to write
-    assert record["fetch"] == {asset_id: "ok" for asset_id in NEW_IDS}
+    assert {k: v for k, v in record["fetch"].items() if k in NEW_IDS} == {asset_id: "ok" for asset_id in NEW_IDS}  # the 금리 자산 are test_market_rates
     # The five that need no fetch are not fetched, and without a backtest cache their rows say so (no 값 is invented).
     assert assets["SP500"]["check"]["state"] == "needsReview" and assets["SP500"]["dates"] == []
 
@@ -398,19 +398,19 @@ def backtest_outputs(layout):
 def test_a_full_update_fetches_the_new_assets_into_the_stage_cache_and_the_file(built):
     doc = read_json(built.market_path)
     assets = by_id(doc)
-    assert [a["id"] for a in doc["assets"]] == ["SP500", "NDX", "KOSPI", "KOSDAQ", "GOLD", "SILVER", "BTC", "USDKRW", "DXY", "SCHD"]
+    assert [a["id"] for a in doc["assets"] if a["kind"] == "price"] == ["SP500", "NDX", "KOSPI", "KOSDAQ", "GOLD", "SILVER", "BTC", "USDKRW", "DXY", "SCHD"]
     for asset_id in NEW_IDS:
         assert assets[asset_id]["dates"] and assets[asset_id]["check"]["state"] == "ok", assets[asset_id]["check"]
         assert raw_paths(built.root / "data" / "market_raw", "yahoo", SYMBOLS[asset_id])[0].is_file()
     assert {"2014-09-20", "2014-09-21"} <= set(assets["BTC"]["dates"])  # a Saturday and a Sunday
     assert assets["BTC"]["annualizationDays"] == 365
-    assert read_json(built.market_run_path)["fetch"] == {asset_id: "ok" for asset_id in NEW_IDS}
+    assert {k: v for k, v in read_json(built.market_run_path)["fetch"].items() if k in NEW_IDS} == {asset_id: "ok" for asset_id in NEW_IDS}
 
 
 def test_a_later_update_does_not_sweep_the_stage_cache_away(project):
     cache = project.root / "data" / "market_raw"
     before = {k: v for k, v in hash_tree(cache).items() if k.endswith(".parquet")}
-    assert len(before) == 5
+    assert len(before) == 9  # five Yahoo series and the four FRED yields
     assert update(project) == 0
     after = hash_tree(cache)
     assert set(before) <= set(after)  # promotion replaces data/raw and data/normalized wholesale, not this folder

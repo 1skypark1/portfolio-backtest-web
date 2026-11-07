@@ -167,3 +167,25 @@ describe('the stale-data banner', () => {
   })
 })
 
+
+describe('a 금리 자산 row', () => {
+  const rate = series({ id: 'UST10Y', name: '미국 국채 10년', group: '금리', kind: 'rate', dates: ['2024-12-31', '2025-01-02', '2025-01-03'], levels: [4.2, 4.25, 4.38] })
+  const row = (html: string, id: string) => html.slice(html.indexOf(`data-testid="market-row-${id}"`)).split('</tr>')[0]!
+
+  it('shows the level in percent and its changes in bp, and a dash where a ratio would stand', () => {
+    const html = row(renderToString(<MarketView state={ready([series({ id: 'SP500' }), rate])} today={FRESH} />), 'UST10Y')
+    expect(html).toContain('4.38%')
+    expect(html).toContain('+13bp') // 1D: 4.38 − 4.25
+    expect(html).toContain('+18bp') // YTD: 4.38 − 4.20
+    expect(html).not.toMatch(/tone-\w+">[+−]?[\d.]+%</) // no percent change is drawn for a 금리 자산
+    expect(html).toContain('금리 자산에는 쓰지 않는 지표입니다') // 고점 대비 ×2, 최대 낙폭, 변동성
+    expect((html.match(/금리 자산에는 쓰지 않는 지표입니다/g) ?? []).length).toBe(4)
+  })
+
+  it('shows a fall as a minus and keeps its 52주 range', () => {
+    const fell = series({ id: 'UST2Y', kind: 'rate', dates: ['2024-01-02', '2025-01-02', '2025-01-03'], levels: [3.0, 4.0, 3.9] })
+    const html = renderToString(<MarketView state={ready([fell])} today={FRESH} />)
+    expect(html).toContain('−10bp')
+    expect(html).toContain('data-testid="market-range-UST2Y"')
+  })
+})

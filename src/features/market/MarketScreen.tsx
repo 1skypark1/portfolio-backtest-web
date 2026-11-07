@@ -115,7 +115,7 @@ function MarketTable({ rows }: { rows: readonly MarketRow[] }) {
     <div className="mkt__table-wrap">
       <table className="data-table mkt__table" data-testid="market-table">
         <caption className="data-table__caption">
-          <strong>가격 기준</strong>입니다(분배금을 더하지 않은 종가의 변화). 줄마다 그 자산의 통화와 기준일로 보입니다. 열 머리를 누르면 정렬합니다.
+          <strong>가격 기준</strong>입니다(분배금을 더하지 않은 종가의 변화). 금리 자산(미국 국채 금리, 금리차)은 수준(%)과 변화(bp)로 보이고 고점 대비·최대 낙폭·변동성은 쓰지 않습니다. 줄마다 그 자산의 통화와 기준일로 보입니다. 열 머리를 누르면 정렬합니다.
         </caption>
         <thead>
           <tr>
@@ -141,9 +141,20 @@ function MarketTable({ rows }: { rows: readonly MarketRow[] }) {
   )
 }
 
-function Change({ value }: { value: number | null }) {
+/** A 금리 자산 changes in bp, a price in percent. `value` is already in the unit of `kind` (src/lib/market.ts). */
+function bp(value: number): string {
+  const rounded = Math.round(value * 10) / 10
+  return `${rounded > 0 ? '+' : rounded < 0 ? '−' : ''}${Math.abs(rounded).toLocaleString('en-US', { maximumFractionDigits: 1 })}bp`
+}
+
+function Change({ value, kind }: { value: number | null; kind: MarketRow['kind'] }) {
   if (value === null) return <span className="mkt__none" title="비교할 종가가 모자랍니다">—</span>
-  return <span className={`tone-${tone(value)}`}>{signedPct(value)}</span>
+  return <span className={`tone-${tone(value)}`}>{kind === 'rate' ? bp(value) : signedPct(value)}</span>
+}
+
+/** A ratio of a level (고점 대비, 최대 낙폭, 변동성) means nothing for a 금리 자산: the cell says so instead of staying blank. */
+function NotForRate() {
+  return <span className="mkt__none" title="금리 자산에는 쓰지 않는 지표입니다">—</span>
 }
 
 /** 고점 대비 is never above 0, so a colour would be a standing verdict: it is plain text. */
@@ -159,9 +170,10 @@ function FromHigh({ value, date }: { value: number | null; date: string | null }
 
 /** The close's place between the 52-week low and high. A mark on a rule: no colour says good or bad. */
 function RangeBar({ row }: { row: MarketRow }) {
+  const unit = row.kind === 'rate' ? '%' : ''
   if (row.rangePosition === null || row.low52 === null || row.high52 === null) return <span className="mkt__none" title="52주 범위를 만들 종가가 모자랍니다">—</span>
   return (
-    <span className="mkt__range" title={`52주 최저 ${plain(row.low52, 2)} · 최고 ${plain(row.high52, 2)}`}>
+    <span className="mkt__range" title={`52주 최저 ${plain(row.low52, 2)}${unit} · 최고 ${plain(row.high52, 2)}${unit}`}>
       <span className="mkt__range-bar" data-testid={`market-range-${row.id}`}>
         <span className="mkt__range-mark" style={{ left: `${(row.rangePosition * 100).toFixed(1)}%` }} />
       </span>
@@ -207,7 +219,7 @@ function MarketRowView({ row }: { row: MarketRow }) {
           <span className="mkt__none">—</span>
         ) : (
           <>
-            {plain(row.last, 2)}
+            {row.kind === 'rate' ? `${plain(row.last, 2)}%` : plain(row.last, 2)}
             {review ? (
               <span className="mkt__badge" data-testid={`market-badge-${row.id}`} title={reasons}>
                 확인 필요
@@ -216,17 +228,17 @@ function MarketRowView({ row }: { row: MarketRow }) {
           </>
         )}
       </td>
-      <td data-label="1D"><Change value={row.change1d} /></td>
-      <td data-label="1W"><Change value={row.change1w} /></td>
-      <td data-label="1M"><Change value={row.change1m} /></td>
-      <td data-label="3M"><Change value={row.change3m} /></td>
-      <td data-label="YTD"><Change value={row.ytd} /></td>
-      <td data-label="1Y"><Change value={row.change1y} /></td>
-      <td data-label="전고점 대비"><FromHigh value={row.fromPeak} date={row.peakDate} /></td>
-      <td data-label="52주 고점 대비"><FromHigh value={row.fromHigh52} date={row.high52Date} /></td>
+      <td data-label="1D"><Change value={row.change1d} kind={row.kind} /></td>
+      <td data-label="1W"><Change value={row.change1w} kind={row.kind} /></td>
+      <td data-label="1M"><Change value={row.change1m} kind={row.kind} /></td>
+      <td data-label="3M"><Change value={row.change3m} kind={row.kind} /></td>
+      <td data-label="YTD"><Change value={row.ytd} kind={row.kind} /></td>
+      <td data-label="1Y"><Change value={row.change1y} kind={row.kind} /></td>
+      <td data-label="전고점 대비">{row.kind === 'rate' ? <NotForRate /> : <FromHigh value={row.fromPeak} date={row.peakDate} />}</td>
+      <td data-label="52주 고점 대비">{row.kind === 'rate' ? <NotForRate /> : <FromHigh value={row.fromHigh52} date={row.high52Date} />}</td>
       <td data-label="52주 범위"><RangeBar row={row} /></td>
-      <td data-label="올해 최대 낙폭">{row.ytdMaxDrawdown === null ? <span className="mkt__none">—</span> : <span>{signedPct(row.ytdMaxDrawdown)}</span>}</td>
-      <td data-label="변동성 3M">{row.volatility === null ? <span className="mkt__none" title="3개월 수익률이 모자랍니다">—</span> : pct(row.volatility, 1)}</td>
+      <td data-label="올해 최대 낙폭">{row.kind === 'rate' ? <NotForRate /> : row.ytdMaxDrawdown === null ? <span className="mkt__none">—</span> : <span>{signedPct(row.ytdMaxDrawdown)}</span>}</td>
+      <td data-label="변동성 3M">{row.kind === 'rate' ? <NotForRate /> : row.volatility === null ? <span className="mkt__none" title="3개월 수익률이 모자랍니다">—</span> : pct(row.volatility, 1)}</td>
       <td data-label="1년"><Sparkline values={row.spark} /></td>
     </tr>
   )

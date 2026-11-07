@@ -9,8 +9,8 @@ import { buildFixture } from './make-fixture.ts'
 export const DEFAULT_FIXTURE_DIR = resolve(fileURLToPath(new URL('../../node_modules/.cache/pbl-e2e-fixture', import.meta.url)))
 
 /**
- * Three market assets with their own dates and currencies: one whose source could not be used (no numbers), one that
- * failed a check but still has its numbers, and one that passed. The dates are in 2025, so the stale-data banner shows.
+ * Four market assets with their own dates and currencies: one whose source could not be used (no numbers), one that
+ * failed a check but still has its numbers, one that passed, and a 금리 자산 (a level in percent). The dates are in 2025, so the stale-data banner shows.
  */
 export function buildMarketFixture() {
   const ran = ['source', 'empty', 'positive', 'dailyMove', 'freshness']
@@ -23,6 +23,7 @@ export function buildMarketFixture() {
     assets: [
       { id: 'SP500', name: 'S&P500', group: '지수', currency: 'USD', kind: 'price', annualizationDays: 252, source: source('SP500'), dates: ['2024-12-31', '2025-03-03', '2025-03-04'], levels: [5881.63, 5849.72, 5778.15], check },
       { id: 'NDX', name: '나스닥100', group: '지수', currency: 'USD', kind: 'price', annualizationDays: 252, source: source('NDX'), dates: [], levels: [], check: { state: 'needsReview', reasons: ['원천 파일이 없음: yahoo/NDX.parquet'], ran: ['source'] } },
+      { id: 'UST10Y', name: '미국 국채 10년', group: '금리', currency: 'USD', kind: 'rate', annualizationDays: 252, source: source('UST10Y'), dates: ['2024-12-31', '2025-03-03', '2025-03-04'], levels: [4.57, 4.17, 4.21], check: { state: 'ok', reasons: [], ran: ['source', 'empty', 'dailyMove', 'freshness'] } },
       { id: 'USDKRW', name: '원/달러', group: '환율', currency: 'KRW', kind: 'price', annualizationDays: 252, source: source('USDKRW'), dates: ['2024-12-31', '2025-02-28'], levels: [1472.5, 1456.03], check: { state: 'needsReview', reasons: ['하루 변동이 상한 15%를 넘음: 2025-02-28 +20.0%'], ran } },
     ],
   }

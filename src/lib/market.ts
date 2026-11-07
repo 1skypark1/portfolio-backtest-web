@@ -5,6 +5,8 @@ import { addDays, dayNumberOf, lowerBound, subtractMonths, upperBound } from './
 
 export const MARKET_CURRENCIES = ['USD', 'KRW'] as const
 export type MarketCurrency = (typeof MARKET_CURRENCIES)[number]
+export const MARKET_KINDS = ['price', 'rate'] as const
+export type MarketKind = (typeof MARKET_KINDS)[number]
 
 export interface MarketCheck {
   state: 'ok' | 'needsReview'
@@ -18,7 +20,8 @@ export interface MarketSeries {
   name: string
   group: string
   currency: MarketCurrency
-  kind: 'price'
+  /** `price`: a close level whose changes are ratios. `rate` (금리 자산): a yield level in percent whose changes are in bp. */
+  kind: MarketKind
   /** The days a year has for this asset when volatility is annualised: 252, or 365 for an asset that closes on weekends. */
   annualizationDays: number
   source: { id: string; label: string }
@@ -43,12 +46,13 @@ export interface MarketRow {
   name: string
   group: string
   currency: MarketCurrency
+  kind: MarketKind
   check: MarketCheck
   /** 기준일: the asset's own latest close date. */
   asOf: string | null
   /** The close on 기준일, in the asset's own currency. */
   last: number | null
-  /** 가격 기준 returns, fractions (0.01 = 1%). Against the close before 기준일. */
+  /** 가격 기준 returns, fractions (0.01 = 1%), against the close before 기준일. For a 금리 자산 they are changes in bp (4.38 − 4.25 = 13) instead. */
   change1d: number | null
   /** Against the last close of the year before 기준일's year. */
   ytd: number | null
@@ -84,7 +88,7 @@ export function summarizeMarketAsset(series: MarketSeries): MarketRow {
   const { dates, levels } = series
   const n = Math.min(dates.length, levels.length)
   const row: MarketRow = {
-    id: series.id, name: series.name, group: series.group, currency: series.currency, check: series.check,
+    id: series.id, name: series.name, group: series.group, currency: series.currency, kind: series.kind, check: series.check,
     asOf: null, last: null, change1d: null, ytd: null, change1w: null, change1m: null, change3m: null, change1y: null,
     peakDate: null, fromPeak: null, high52: null, high52Date: null, low52: null, fromHigh52: null, rangePosition: null,
     ytdMaxDrawdown: null, volatility: null, spark: [],
@@ -95,7 +99,10 @@ export function summarizeMarketAsset(series: MarketSeries): MarketRow {
   row.asOf = asOf
   row.last = last
   // A base that is not positive (a row the `positive` check flagged keeps its values) has no meaningful ratio: null, never NaN or Infinity.
-  const against = (base: number): number | null => (base > 0 ? last / base - 1 : null)
+  // A 금리 자산 is compared by the difference of its levels in bp (CONTRACT 9.7): a level at or below 0 is a real level, so any base will do.
+  const isRate = series.kind === 'rate'
+  const against = (base: number): number | null => (isRate ? Math.round((last - base) * 100 * 1e6) / 1e6 : base > 0 ? last / base - 1 : null)
+  const ratioTo = (base: number): number | null => (isRate ? null : against(base))
   if (n >= 2) row.change1d = against(levels[n - 2]!)
   // The last close dated before 1 January of 기준일's year. The series is ascending, so scan back to the first one before it.
   const yearStart = `${asOf.slice(0, 4)}-01-01`
@@ -123,8 +130,8 @@ export function summarizeMarketAsset(series: MarketSeries): MarketRow {
   // 전고점: all the data, the latest date on a tie.
   let peak = 0
   for (let i = 1; i < n; i++) if (levels[i]! >= levels[peak]!) peak = i
-  row.peakDate = dates[peak]!
-  row.fromPeak = against(levels[peak]!)
+  row.peakDate = isRate ? null : dates[peak]!
+  row.fromPeak = ratioTo(levels[peak]!)
 
   // 52주: the window is the 364 days up to and including 기준일, and only a series that reaches back to its start has one.
   const windowStart = addDays(asOf, -364)
@@ -139,7 +146,7 @@ export function summarizeMarketAsset(series: MarketSeries): MarketRow {
     row.high52 = levels[high]!
     row.high52Date = dates[high]!
     row.low52 = levels[low]!
-    row.fromHigh52 = against(levels[high]!)
+    row.fromHigh52 = ratioTo(levels[high]!)
     row.rangePosition = levels[high]! === levels[low]! ? null : (last - levels[low]!) / (levels[high]! - levels[low]!)
   }
 
@@ -151,11 +158,11 @@ export function summarizeMarketAsset(series: MarketSeries): MarketRow {
     runMax = Math.max(runMax, levels[i]!)
     worst = runMax > 0 ? Math.min(worst, levels[i]! / runMax - 1) : null
   }
-  row.ytdMaxDrawdown = worst
+  row.ytdMaxDrawdown = isRate ? null : worst
 
   // 3개월 변동성: log returns between the closes from the 3M start close on.
   const volStart = onOrBefore(held, subtractMonths(asOf, 3))
-  if (volStart >= 0 && n - 1 - volStart >= 2) {
+  if (!isRate && volStart >= 0 && n - 1 - volStart >= 2) {
     const window = levels.slice(volStart, n)
     if (window.every((v) => v > 0)) {
       const returns: number[] = []
@@ -185,6 +192,8 @@ export function sortMarketRows(rows: readonly MarketRow[], key: MarketSortKey | 
     .sort((a, b) => {
       const x = a.row[key]
       const y = b.row[key]
+      // A change in bp and a ratio are not one unit: the rows of a rate asset come after the prices whatever the column.
+      if (a.row.kind !== b.row.kind) return a.row.kind === 'rate' ? 1 : -1
       if (x === null || y === null) return x === y ? a.index - b.index : x === null ? 1 : -1
       return (x < y ? -1 : x > y ? 1 : 0) * sign || a.index - b.index
     })
@@ -243,7 +252,7 @@ export function marketFileError(value: unknown): string | null {
     seen.add(id)
     if (typeof asset.name !== 'string' || typeof asset.group !== 'string') return `시장 자산 ${id}에 name이나 group이 없습니다.`
     if (!MARKET_CURRENCIES.some((c) => c === asset.currency)) return `시장 자산 ${id}의 통화를 알 수 없습니다: ${String(asset.currency)}`
-    if (asset.kind !== 'price') return `시장 자산 ${id}의 종류를 알 수 없습니다: ${String(asset.kind)}`
+    if (!MARKET_KINDS.some((k) => k === asset.kind)) return `시장 자산 ${id}의 종류를 알 수 없습니다: ${String(asset.kind)}`
     if (typeof asset.annualizationDays !== 'number' || !Number.isInteger(asset.annualizationDays) || asset.annualizationDays < 1) return `시장 자산 ${id}의 annualizationDays가 1 이상의 정수가 아닙니다.`
     const check = asset.check
     if (!isRecord(check) || (check.state !== 'ok' && check.state !== 'needsReview') || !Array.isArray(check.reasons) || !check.reasons.every((r) => typeof r === 'string') || !Array.isArray(check.ran)) return `시장 자산 ${id}에 check가 없습니다.`

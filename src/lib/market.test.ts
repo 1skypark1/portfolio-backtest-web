@@ -269,7 +269,7 @@ describe('marketFileError: the file is checked before anything is drawn from it'
     ['a date that is not YYYY-MM-DD', (d) => ({ ...d, assets: [{ ...d.assets[0]!, dates: ['2025-01-02', '1/3/2025'] }] })],
     ['a level that is not a finite number', (d) => ({ ...d, assets: [{ ...d.assets[0]!, levels: [1, null] }] })],
     ['an unknown currency', (d) => ({ ...d, assets: [{ ...d.assets[0]!, currency: 'EUR' }] })],
-    ['an unknown kind', (d) => ({ ...d, assets: [{ ...d.assets[0]!, kind: 'rate' }] })],
+    ['an unknown kind', (d) => ({ ...d, assets: [{ ...d.assets[0]!, kind: 'yield' }] })],
     ['no check', (d) => ({ ...d, assets: [{ ...d.assets[0]!, check: undefined }] })],
     ['a reason that is not text', (d) => ({ ...d, assets: [{ ...d.assets[0]!, check: { state: 'needsReview', reasons: [1], ran: ['source'] } }] })],
     ['a repeated id', (d) => ({ ...d, assets: [d.assets[0]!, d.assets[0]!] })],
@@ -334,5 +334,77 @@ describe('marketStaleness: the banner above the table', () => {
     const f = { ...file('2025-01-06'), staleAfterTradingDays: 5 }
     expect(marketStaleness(f, '2025-01-10')).toBeNull()
     expect(marketStaleness(f, '2025-01-14')).toEqual({ asOf: '2025-01-06', behind: 6, limit: 5 })
+  })
+})
+
+describe('summarizeMarketAsset: a 금리 자산 is a level in percent and its changes are in bp', () => {
+  // Worked by hand: levels are percents, a change is (level − base level) × 100 bp.
+  const rate = (dates: string[], levels: number[], over: Partial<MarketSeries> = {}) => series({ kind: 'rate', currency: 'USD', dates, levels, ...over })
+
+  it('gives the level on 기준일 and the changes in bp against the same bases as a price', () => {
+    const row = summarizeMarketAsset(
+      rate(['2024-12-31', '2025-01-02', '2025-02-27', '2025-03-03', '2025-03-04'], [4.2, 4.25, 4.5, 4.4, 4.38]),
+    )
+    expect(row.kind).toBe('rate')
+    expect(row.asOf).toBe('2025-03-04')
+    expect(row.last).toBe(4.38)
+    expect(row.change1d).toBeCloseTo(-2, 9) // 4.38 − 4.40
+    expect(row.ytd).toBeCloseTo(18, 9) // 4.38 − 4.20 (last close of 2024)
+    expect(row.change1w).toBeCloseTo(13, 9) // 7 days before is 02-25: the last close on or before it is 2025-01-02 (4.25), 4.38 − 4.25
+    expect(row.change1m).toBeCloseTo(13, 9) // 02-04 → the same 4.25
+  })
+
+  it('keeps the 52주 range and its position, and nothing that is a ratio of a level', () => {
+    const dates = ['2024-03-05', '2024-09-02', '2025-03-04'] // the first close is on the window start, 364 days back
+    const row = summarizeMarketAsset(rate(dates, [3.0, 5.0, 4.0]))
+    expect(row.low52).toBe(3.0)
+    expect(row.high52).toBe(5.0)
+    expect(row.rangePosition).toBeCloseTo(0.5, 9) // (4 − 3) ÷ (5 − 3)
+    expect(row.fromPeak).toBeNull()
+    expect(row.peakDate).toBeNull()
+    expect(row.fromHigh52).toBeNull()
+    expect(row.high52Date).toBe('2024-09-02') // the date still says when
+    expect(row.ytdMaxDrawdown).toBeNull()
+    expect(row.volatility).toBeNull()
+  })
+
+  it('a level at or below zero is a real level: the spread of an inverted curve is negative and still has changes', () => {
+    const row = summarizeMarketAsset(rate(['2024-12-31', '2025-01-02', '2025-01-03'], [-0.3, -0.25, -0.4]))
+    expect(row.last).toBe(-0.4)
+    expect(row.change1d).toBeCloseTo(-15, 9) // −0.40 − (−0.25)
+    expect(row.ytd).toBeCloseTo(-10, 9) // −0.40 − (−0.30)
+  })
+
+  it('shows a change as null when the data is shorter than the window, like a price', () => {
+    const row = summarizeMarketAsset(rate(['2025-03-03', '2025-03-04'], [4.4, 4.38]))
+    expect(row.change1d).toBeCloseTo(-2, 9)
+    expect(row.change1m).toBeNull()
+    expect(row.ytd).toBeNull()
+    expect(row.rangePosition).toBeNull()
+  })
+
+  it('a price row keeps kind price and its ratios', () => {
+    const row = summarizeMarketAsset(series({ dates: ['2025-03-03', '2025-03-04'], levels: [100, 101] }))
+    expect(row.kind).toBe('price')
+    expect(row.change1d).toBeCloseTo(0.01, 9)
+  })
+
+  it('sorting keeps the unit apart: a price column puts the rate rows after the prices, in either direction', () => {
+    const price = (id: string, last: number) => summarizeMarketAsset(series({ id, dates: ['2025-03-03', '2025-03-04'], levels: [100, last] }))
+    const r = summarizeMarketAsset(rate(['2025-03-03', '2025-03-04'], [4.0, 4.5], { id: 'R' }))
+    const rows = [r, price('A', 101), price('B', 99)]
+    expect(sortMarketRows(rows, 'change1d', 'desc').map((x) => x.id)).toEqual(['A', 'B', 'R'])
+    expect(sortMarketRows(rows, 'change1d', 'asc').map((x) => x.id)).toEqual(['B', 'A', 'R'])
+  })
+})
+
+describe('marketFileError: a 금리 자산 is accepted, an unknown kind is not', () => {
+  it('accepts kind rate', () => {
+    const file = {
+      schemaVersion: 1, generatedAt: '2025-03-05T00:00:00+00:00', staleAfterTradingDays: 3,
+      assets: [series({ kind: 'rate', dates: ['2025-03-04'], levels: [4.38] })],
+    }
+    expect(marketFileError(file)).toBeNull()
+    expect(marketFileError({ ...file, assets: [{ ...file.assets[0]!, kind: 'yield' }] })).toMatch(/종류/)
   })
 })

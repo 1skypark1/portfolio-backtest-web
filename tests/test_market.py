@@ -274,7 +274,7 @@ def test_a_check_failure_in_one_asset_leaves_the_others_alone(tmp_path):
 
 def test_the_shipped_config_loads_and_keeps_the_first_five_market_assets_in_order():
     config = load_market_config(PROJECT_ROOT / "data" / "registry" / "market.json")
-    assert all(0 < a["maxDailyMove"] < 1 for a in config["assets"])
+    assert all(0 < a["maxDailyMove"] < 1 for a in config["assets"] if a["kind"] == "price")  # a 금리 자산 has a bp limit instead (test_market_rates)
     first_five = [a for a in config["assets"] if a["id"] in ("SP500", "NDX", "GOLD", "USDKRW", "SCHD")]
     assert [a["id"] for a in first_five] == ["SP500", "NDX", "GOLD", "USDKRW", "SCHD"]  # the added assets (test_market_assets) go between them
     assert {a["id"]: a["currency"] for a in first_five} == {"SP500": "USD", "NDX": "USD", "GOLD": "USD", "USDKRW": "KRW", "SCHD": "USD"}
@@ -382,7 +382,7 @@ def backtest_outputs(layout):
 
 def test_an_update_writes_the_market_file_from_the_raw_cache_it_just_promoted(built):
     doc = read_json(built.market_path)
-    assert [a["id"] for a in doc["assets"]] == ["SP500", "NDX", "KOSPI", "KOSDAQ", "GOLD", "SILVER", "BTC", "USDKRW", "DXY", "SCHD"]
+    assert [a["id"] for a in doc["assets"] if a["kind"] == "price"] == ["SP500", "NDX", "KOSPI", "KOSDAQ", "GOLD", "SILVER", "BTC", "USDKRW", "DXY", "SCHD"]
     by_id = {a["id"]: a for a in doc["assets"]}
     schd = pd.read_parquet(built.raw_dir / "yahoo" / "SCHD.parquet")
     assert by_id["SCHD"]["dates"] == list(schd["date"]) and by_id["SCHD"]["levels"] == pytest.approx(list(schd["close"]), abs=5e-7)

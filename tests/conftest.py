@@ -138,7 +138,9 @@ def _scalar_frames() -> dict[str, pd.DataFrame]:
     monthly_gold = pd.DataFrame({"date": monthly["month"] + "-01", "value": monthly["value"]})
     # Like the real series, Yahoo's value for a day shows up on the next row against DEXKOUS.
     krw = pd.DataFrame({"date": fx["date"].iloc[1:].to_numpy(), "value": fx["value"].iloc[:-1].to_numpy()})
-    return {"dtb3": dtb3, "fx": fx, "krw": krw, "mirror": mirror, "gc": gc, "cpi": cpi, "monthly_gold": monthly_gold}
+    # Treasury yields for the market stage's 금리 자산 (percent levels, two decimals like FRED, steps far below the bp limits).
+    yields = {f"DGS{y}": pd.DataFrame({"date": days, "value": np.round(np.clip(base + np.cumsum(rng.normal(0, 0.02, len(days))), 0.2, 8), 2)}) for y, base in ((2, 2.0), (5, 2.6), (10, 3.0), (30, 3.4))}
+    return {**yields, "dtb3": dtb3, "fx": fx, "krw": krw, "mirror": mirror, "gc": gc, "cpi": cpi, "monthly_gold": monthly_gold}
 
 
 def _market_only_frames() -> dict[str, pd.DataFrame]:
@@ -159,7 +161,7 @@ def fake_adapters(market: FakeMarket) -> dict[str, SourceAdapter]:
         symbol: market.frames[symbol].loc[market.frames[symbol]["dividend"] > 0, ["date", "dividend"]].rename(columns={"dividend": "amount"})
         for symbol in ("SGOV", "DVY")
     }
-    fred = FakeValues("fred", "FRED", market, {"DTB3": s["dtb3"], "DEXKOUS": s["fx"], "CPIAUCSL": s["cpi"]})
+    fred = FakeValues("fred", "FRED", market, {"DTB3": s["dtb3"], "DEXKOUS": s["fx"], "CPIAUCSL": s["cpi"], **{k: v for k, v in s.items() if k.startswith("DGS")}})
     fred.full_payload = True  # like the real fredgraph.csv, the whole series every time
     return {
         "yahoo": FakeYahoo(market),

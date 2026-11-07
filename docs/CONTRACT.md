@@ -934,12 +934,14 @@ interface MarketConfig {
     name: string;                    // 화면 이름 (S&P500, 원/달러)
     group: string;                   // 자산군 이름 (지수, 원자재, 환율, ETF)
     currency: 'USD' | 'KRW';         // 종가가 이 통화로 매겨진다. 원화 환산은 하지 않는다
-    kind: 'price';                   // 'rate'(금리 자산)는 구현 전이라 설정에 두면 로드가 실패한다
+    kind: 'price' | 'rate';          // 'rate'는 금리 자산(수준이 금리, %). 'price'는 가격 기준 종가 수준
     annualizationDays?: number;      // 변동성 연환산에 쓰는 연간 일수(1 이상 정수). 생략하면 252. 비트코인은 주말에도 종가가 있어 365
-    maxDailyMove: number;            // 하루 변동 상한(§9.4). 0 초과 1 미만의 비율(0.2 = 20%). 자산마다 반드시 둔다
+    maxDailyMove?: number;           // kind 'price': 하루 변동 상한(§9.4). 0 초과 1 미만의 비율(0.2 = 20%). 가격 자산마다 반드시 둔다
+    maxDailyChangeBp?: number;       // kind 'rate': 하루 변화 상한(§9.4), bp. 0 초과. 금리 자산마다 반드시 둔다(가격 자산에는 두지 않는다)
     staleAfterTradingDays?: number;  // 이 자산의 최신성 기준. 1 이상의 정수, 생략하면 위 기본값
     source: {
       raw: string; symbol: string; column: 'close' | 'value'; note?: string;
+      spread?: { minuend: string; subtrahend: string };  // 있으면 두 다리의 같은 날 차(§9.2 금리차). 금리 자산에만, `fetch`와 함께 두지 않는다
       fetch?: { adapter: string; session?: 'nyse' | 'futures' | 'utcDay' };  // 있으면 시장 단계가 직접 받는다(§9.5). 생략하면 백테스트 단계가 받은 `data/raw`를 읽는다
     };
   }[];
@@ -950,7 +952,8 @@ interface MarketConfig {
 - `source`는 원본 캐시 파일을 가리킨다. `fetch`가 없으면 백테스트 단계가 이미 받은 `data/raw/<raw>/<safe_id(symbol)>.parquet`이고, `fetch`가 있으면 시장 단계가 받아 쓰는 `data/market_raw/<raw>/<safe_id(symbol)>.parquet`이다(§9.5).
 - **`fetch`(직접 받는 원천, 2026-11-07 이슈 #8):** 백테스트가 쓰지 않는 원천(코스피 `^KS11`, 코스닥 `^KQ11`, 은 `SI=F`, 비트코인 `BTC-USD`, 달러인덱스 `DX-Y.NYB`)은 시장 단계가 기존 소스 어댑터(`adapter`, 지금은 `yahoo_value`)로 받는다. 값은 종가(`close`)를 `value` 열로 옮긴 것이고 가격 기준이다. 어댑터의 거절(양수가 아닌 값 제외)은 그대로다. `session`은 완료되지 않은 봉을 버리는 기준이다: `nyse`(기본)는 마지막 완료 NYSE 거래일(`last_complete_session`)보다 뒤 날짜를 버리고, `futures`(은 `SI=F`, 달러인덱스)는 선물·ICE 봉이 17:00 ET까지 이어지므로 같은 규칙을 한 시간 늦춰 적용하고, `utcDay`는 오늘(UTC)보다 앞선 날짜까지만 쓴다(24시간 거래라 UTC 일 종가가 하루가 끝나야 확정된다).
 - **금과 원/달러의 원천(2026-11-06 결정):** 백테스트의 `GOLD` 시계열은 LBMA 미러 한 줄로 2026-02-25에서 끝나므로 시장 화면의 금은 이미 교차 대조용으로 받는 `GC=F`(선물 근월물, `yahoo/GC_F`)를 쓴다. 선물 만기 교체의 이음매가 1D에 섞일 수 있다. 원/달러는 `USDKRW`의 1순위인 FRED `DEXKOUS`(뉴욕 정오 매입률)를 쓰고, FRED가 주 단위로 갱신하므로 기준일이 며칠 늦다. 대체 원천(`fed_h10`, `KRW=X`)으로는 넘어가지 않는다. 이 둘과 S&P500·나스닥100·SCHD는 `fetch` 없이 백테스트 단계가 받은 파일을 읽는다. `column`은 그 파일에서 종가 수준을 담은 열이다: ETF·지수 `close`(분할만 조정하고 분배금은 더하지 않은 종가), `yahoo_value`·FRED 계열 `value`.
-- `id`는 `^`와 `=` 없이 영문 대문자·숫자·밑줄만 쓴다. 중복이나 알 수 없는 `currency`·`kind`, 범위를 벗어난 `maxDailyMove`·`staleAfterTradingDays`·`annualizationDays`, 달력에 없는 `fetchStart`, 어댑터 이름이 없거나 알 수 없는 `session`을 가진 `fetch`가 있으면 설정이 로드되지 않는다(시장 단계가 실패하고 §9.3의 규칙을 따른다).
+- **금리 자산(2026-11-07 이슈 #9):** 미국 국채 2·5·10·30년(`UST2Y`·`UST5Y`·`UST10Y`·`UST30Y`)은 FRED `DGS2/DGS5/DGS10/DGS30`을 시장 단계가 `fred` 어댑터로 받는다(`fetch: {adapter: 'fred'}`). 값은 % 단위의 수준이고 가격 기준 종가가 아니다. 어댑터는 FRED의 빈 관측치(`.`)를 받을 때 빼므로 그 날은 `dates`에 없다(0으로 채우지도, 앞날로 이월하지도 않는다). 10y − 2y 금리차(`UST_SPREAD`)는 `source.spread`가 두 다리 심볼(`DGS10`, `DGS2`)을 가리키고, 두 다리의 시장 캐시(`data/market_raw/fred/`)에서 **같은 날 둘 다 값이 있는 날**에만 `DGS10 − DGS2`(%p, 소수 6자리로 반올림)를 만든다. 한쪽이 빈 날은 금리차도 없다. 두 다리가 받아지지 않았거나 겹치는 날이 없으면 금리차 줄은 값이 비고 "확인 필요"다. 다리 심볼은 같은 설정의 `fetch`가 있는 금리 자산이 받는 것이어야 한다. 금리차는 음수(역전)가 정상 값이다.
+- `id`는 `^`와 `=` 없이 영문 대문자·숫자·밑줄만 쓴다. 중복이나 알 수 없는 `currency`·`kind`, 범위를 벗어난 `maxDailyMove`(가격 자산)·`maxDailyChangeBp`(금리 자산, 없거나 0 이하)·`staleAfterTradingDays`·`annualizationDays`, 두 다리를 못 찾거나 `fetch`와 함께 있는 `spread`, 달력에 없는 `fetchStart`, 어댑터 이름이 없거나 알 수 없는 `session`을 가진 `fetch`가 있으면 설정이 로드되지 않는다(시장 단계가 실패하고 §9.3의 규칙을 따른다).
 
 ### 9.3 산출 `public/data/market.json`
 
@@ -961,11 +964,11 @@ interface MarketFile {
   assets: MarketSeries[];                      // 설정 순서
 }
 interface MarketSeries {
-  id: string; name: string; group: string; currency: 'USD' | 'KRW'; kind: 'price';
+  id: string; name: string; group: string; currency: 'USD' | 'KRW'; kind: 'price' | 'rate';
   annualizationDays: number;                   // 설정의 연환산 일수(없으면 252). 변동성(#7)이 쓴다
   source: { id: string; label: string };       // 예: yahoo:^GSPC, "Yahoo Finance ^GSPC". `<raw>:<symbol>`과 소스 어댑터의 라벨에 심볼을 붙인 것
   dates: string[];                             // YYYY-MM-DD 오름차순, 중복 없음. 그 자산이 가진 실제 종가 날짜만(달력에 맞춰 채우지 않는다)
-  levels: number[];                            // dates와 같은 길이. 가격 기준 종가 수준, 소수 6자리로 반올림. 0·null로 채우지 않는다
+  levels: number[];                            // dates와 같은 길이. 가격 기준 종가 수준(금리 자산은 % 단위의 금리 수준), 소수 6자리로 반올림. 0·null로 채우지 않는다
   check: { state: 'ok' | 'needsReview'; reasons: string[]; ran: string[] };   // §9.4
 }
 ```
@@ -979,14 +982,16 @@ interface MarketSeries {
 
 - 시장 검사는 §7의 검증과 다르다. 시장 시계열에 거는 가벼운 검사이고, 실패는 그 시장 자산의 `check`에만 드러난다(`needsReview`와 사유). 업데이트도, 백테스트 단계의 결과도, 다른 자산도 막지 않는다.
 - `check.ran`은 이번 실행이 실제로 돌린 검사 이름이다. `state: 'ok'`는 `ran`에 적힌 검사를 통과했다는 뜻이고 그 밖의 것을 보증하지 않는다. 앞 검사가 값을 쓸 수 없다고 판정하면 뒤 검사는 돌지 않고 `ran`에도 없다.
+- 금리 자산은 `source` → `empty` → `dailyMove`(bp) → `freshness`가 돌고 `check.ran`도 이 이름들이다(`positive` 없음). 금리 자산의 하루 변화 상한은 이력의 최대보다 넉넉히 둔다(면제 목록은 없다).
 - 검사는 아래 순서로 돈다. 같은 자산이 여러 검사에 실패하면 `reasons`에 검사마다 한 줄씩 쌓는다.
 
 | 이름 | 보는 것 | 실패하면 |
 |---|---|---|
 | `source` | 원천 파일이 있고 읽히며 `date`와 `column` 열이 있다. 날짜가 달력에 있는 `YYYY-MM-DD`이고 중복이 없다 | 값을 비우고 뒤 검사를 돌리지 않는다 |
 | `empty` | 종가가 한 행 이상 있고 모두 유한한 숫자다(빈 값, NaN, 무한대가 없다) | 값을 비우고 뒤 검사를 돌리지 않는다 |
-| `positive` | 저장되는 값(소수 6자리 반올림 뒤)이 모두 0보다 크다 | 값은 그대로 싣고 표시한다 |
-| `dailyMove` | 이웃한 두 종가의 `\|오늘 / 어제 − 1\|`이 자산의 `maxDailyMove` 이하다. 앞이나 뒤 종가가 0 이하인 쌍은 비율이 뜻이 없어 건너뛴다(그 값은 `positive`가 잡아 한 번만 보고한다). 시계열 전체를 본다 | 값은 그대로 싣고 표시한다. 사유에 가장 큰 날 하나와 그 밖의 건수를 적는다 |
+| `positive` | 저장되는 값(소수 6자리 반올림 뒤)이 모두 0보다 크다. **가격 자산만.** 금리 자산은 0이나 음수가 정상 값이라 돌리지 않는다 | 값은 그대로 싣고 표시한다 |
+| `dailyMove` (가격 자산) | 이웃한 두 종가의 `\|오늘 / 어제 − 1\|`이 자산의 `maxDailyMove` 이하다. 앞이나 뒤 종가가 0 이하인 쌍은 비율이 뜻이 없어 건너뛴다(그 값은 `positive`가 잡아 한 번만 보고한다). 시계열 전체를 본다 | 값은 그대로 싣고 표시한다. 사유에 가장 큰 날 하나와 그 밖의 건수를 적는다 |
+| `dailyMove` (금리 자산) | 이웃한 두 값의 차 `\|오늘 − 어제\|`를 bp(×100)로 본 것이 자산의 `maxDailyChangeBp` 이하다. 시계열 전체를 본다. 빈 날이 끼면 이웃은 그 앞뒤 값이다 | 값은 그대로 싣고 표시한다. 사유에 가장 큰 날 하나와 그 밖의 건수를 bp로 적는다 |
 | `freshness` | 기준일 뒤로 지난 거래일 수가 자산의 `staleAfterTradingDays`(없으면 기본값 3) 이하다 | 값은 그대로 싣고 표시한다 |
 
 - **거래일 수:** 기준일 다음 날부터 오늘까지 세는 평일(월~금)의 수다. 휴장일을 따로 알지 못하므로 휴장일도 센다(경고가 늦지 않고 이른 쪽으로 틀린다). 오늘은 업데이트를 돌리는 시각의 UTC 날짜다. 기준일이 오늘이거나 그 뒤면 0이다. 파이썬(`pipeline/market.py`)과 브라우저(`src/lib/market.ts`)가 같은 정의를 따로 구현하고, 두 테스트가 같은 값을 못 박는다.
@@ -1025,4 +1030,4 @@ interface MarketSeries {
 - **스파크라인:** 비교 날짜 `기준일 − 1년` 당일 또는 직전 종가부터 기준일까지의 종가(1Y와 같은 구간). 두 점 미만이면 없다. 모양만 보이므로 데이터가 1년보다 짧아도 있는 만큼 그린다.
 - **정렬:** 열 머리를 눌러 정렬한다. 처음 누르면 내림차순, 한 번 더 누르면 오름차순, 또 누르면 설정 순서로 돌아온다. `null`은 어느 방향이든 맨 아래다. 기본 순서는 설정 파일 순서다.
 - **표시 규칙:** 신호, 권고, 경고색을 쓰지 않는다(상승·하락의 색은 쓴다). 표 머리에 "가격 기준"을 쓰고 SCHD 줄에는 분배금을 더하지 않아 총수익보다 낮게 보인다는 주석을 단다.
-- 금리 자산(`kind: 'rate'`)의 bp와 52주 범위는 시장 자산 추가 티켓의 몫이다.
+- **금리 자산(`kind: 'rate'`, 이슈 #9):** 현재가는 수준(%)이다. 기준 값을 고르는 규칙은 위와 같다(1D 직전 값, YTD 전년 마지막 값, 1W·1M·3M·1Y는 비교 날짜 당일 또는 직전 값, 데이터가 모자라면 `null`). 다만 변화는 비율이 아니라 **bp 차** `(기준일 수준 − 비교 수준) × 100`이다(소수 6자리로 반올림해 부동소수점 잡음을 없앤다. 비교 수준은 0이나 음수여도 된다). **52주 고점·저점·범위 위치**는 그대로 낸다(창과 규칙이 같고 52주 고점 날짜도 낸다). **전고점·전고점 대비·52주 고점 대비·올해 최대 낙폭·3개월 변동성**은 수준의 비율이라 뜻이 없으므로 **항상 `null`**이다(화면은 "—"). 스파크라인은 그대로다. 정렬에서는 비율(가격 자산)과 bp(금리 자산)가 단위가 달라 섞지 않는다: 정렬 열이 무엇이든 금리 자산 줄은 가격 자산 줄 뒤에 놓고, 두 무리 안에서는 위 규칙대로 놓는다(`null`은 각 무리의 맨 아래).
