@@ -12,6 +12,7 @@ data/normalized/*.parquet     정규화·연결된 일간 수익률과 이력 �
 data/state/update_state.json  종목별 마지막 갱신 상태. 원본 캐시와 짝이라 gitignore
 data/reports/*.json           검증·중첩구간 오차 리포트. 실행마다 바뀌는 생성물, gitignore
 data/registry/market.json     시장 자산 목록(§9, git 추적). 백테스트 레지스트리와 별개
+data/market_raw/               시장 단계가 직접 받는 원천 캐시(§9.5). `data/raw`와 같은 형식, 별개 폴더, gitignore. 백테스트 승격이 건드리지 않는다
 data/verification/*.json      발행사 공시 수익률·회계연도 분배금, 엔진 대조 케이스(git 추적). 검증 입력(§7). 단 engine_output_*.json은 생성물, gitignore
 pipeline/                     Python 패키지(sources/, normalize, proxies, build_frontend, validation, market)
 scripts/update_data.py        --full | --incremental (기본 incremental), --accept-restatement, --init-baseline(§7)
@@ -934,17 +935,22 @@ interface MarketConfig {
     group: string;                   // 자산군 이름 (지수, 원자재, 환율, ETF)
     currency: 'USD' | 'KRW';         // 종가가 이 통화로 매겨진다. 원화 환산은 하지 않는다
     kind: 'price';                   // 'rate'(금리 자산)는 구현 전이라 설정에 두면 로드가 실패한다
+    annualizationDays?: number;      // 변동성 연환산에 쓰는 연간 일수(1 이상 정수). 생략하면 252. 비트코인은 주말에도 종가가 있어 365
     maxDailyMove: number;            // 하루 변동 상한(§9.4). 0 초과 1 미만의 비율(0.2 = 20%). 자산마다 반드시 둔다
     staleAfterTradingDays?: number;  // 이 자산의 최신성 기준. 1 이상의 정수, 생략하면 위 기본값
-    annualizationDays?: number;      // 변동성 연환산에 쓰는 연간 일수(§9.7). 1 이상 366 이하의 정수, 생략하면 252
-    source: { raw: string; symbol: string; column: 'close' | 'value'; note?: string };
+    source: {
+      raw: string; symbol: string; column: 'close' | 'value'; note?: string;
+      fetch?: { adapter: string; session?: 'nyse' | 'futures' | 'utcDay' };  // 있으면 시장 단계가 직접 받는다(§9.5). 생략하면 백테스트 단계가 받은 `data/raw`를 읽는다
+    };
   }[];
+  fetchStart?: string;               // 직접 받는 원천의 시작일(YYYY-MM-DD). 생략하면 2000-01-01
 }
 ```
 
-- `source`는 원본 캐시(§1 `data/raw/<raw>/<safe_id(symbol)>.parquet`)에서 이미 받은 파일을 가리킨다.
-- **금과 원/달러의 원천(2026-11-06 결정):** 백테스트의 `GOLD` 시계열은 LBMA 미러 한 줄로 2026-02-25에서 끝나므로 시장 화면의 금은 이미 교차 대조용으로 받는 `GC=F`(선물 근월물, `yahoo/GC_F`)를 쓴다. 선물 만기 교체의 이음매가 1D에 섞일 수 있다. 원/달러는 `USDKRW`의 1순위인 FRED `DEXKOUS`(뉴욕 정오 매입률)를 쓰고, FRED가 주 단위로 갱신하므로 기준일이 며칠 늦다. 대체 원천(`fed_h10`, `KRW=X`)으로는 넘어가지 않는다. 시장 단계는 아무것도 새로 받지 않는다. `column`은 그 파일에서 종가 수준을 담은 열이다: ETF·지수 `close`(분할만 조정하고 분배금은 더하지 않은 종가), `yahoo_value`·FRED 계열 `value`.
-- `id`는 `^`와 `=` 없이 영문 대문자·숫자·밑줄만 쓴다. 중복이나 알 수 없는 `currency`·`kind`, 범위를 벗어난 `maxDailyMove`·`staleAfterTradingDays`·`annualizationDays`가 있으면 설정이 로드되지 않는다(시장 단계가 실패하고 §9.3의 규칙을 따른다).
+- `source`는 원본 캐시 파일을 가리킨다. `fetch`가 없으면 백테스트 단계가 이미 받은 `data/raw/<raw>/<safe_id(symbol)>.parquet`이고, `fetch`가 있으면 시장 단계가 받아 쓰는 `data/market_raw/<raw>/<safe_id(symbol)>.parquet`이다(§9.5).
+- **`fetch`(직접 받는 원천, 2026-11-07 이슈 #8):** 백테스트가 쓰지 않는 원천(코스피 `^KS11`, 코스닥 `^KQ11`, 은 `SI=F`, 비트코인 `BTC-USD`, 달러인덱스 `DX-Y.NYB`)은 시장 단계가 기존 소스 어댑터(`adapter`, 지금은 `yahoo_value`)로 받는다. 값은 종가(`close`)를 `value` 열로 옮긴 것이고 가격 기준이다. 어댑터의 거절(양수가 아닌 값 제외)은 그대로다. `session`은 완료되지 않은 봉을 버리는 기준이다: `nyse`(기본)는 마지막 완료 NYSE 거래일(`last_complete_session`)보다 뒤 날짜를 버리고, `futures`(은 `SI=F`, 달러인덱스)는 선물·ICE 봉이 17:00 ET까지 이어지므로 같은 규칙을 한 시간 늦춰 적용하고, `utcDay`는 오늘(UTC)보다 앞선 날짜까지만 쓴다(24시간 거래라 UTC 일 종가가 하루가 끝나야 확정된다).
+- **금과 원/달러의 원천(2026-11-06 결정):** 백테스트의 `GOLD` 시계열은 LBMA 미러 한 줄로 2026-02-25에서 끝나므로 시장 화면의 금은 이미 교차 대조용으로 받는 `GC=F`(선물 근월물, `yahoo/GC_F`)를 쓴다. 선물 만기 교체의 이음매가 1D에 섞일 수 있다. 원/달러는 `USDKRW`의 1순위인 FRED `DEXKOUS`(뉴욕 정오 매입률)를 쓰고, FRED가 주 단위로 갱신하므로 기준일이 며칠 늦다. 대체 원천(`fed_h10`, `KRW=X`)으로는 넘어가지 않는다. 이 둘과 S&P500·나스닥100·SCHD는 `fetch` 없이 백테스트 단계가 받은 파일을 읽는다. `column`은 그 파일에서 종가 수준을 담은 열이다: ETF·지수 `close`(분할만 조정하고 분배금은 더하지 않은 종가), `yahoo_value`·FRED 계열 `value`.
+- `id`는 `^`와 `=` 없이 영문 대문자·숫자·밑줄만 쓴다. 중복이나 알 수 없는 `currency`·`kind`, 범위를 벗어난 `maxDailyMove`·`staleAfterTradingDays`·`annualizationDays`, 달력에 없는 `fetchStart`, 어댑터 이름이 없거나 알 수 없는 `session`을 가진 `fetch`가 있으면 설정이 로드되지 않는다(시장 단계가 실패하고 §9.3의 규칙을 따른다).
 
 ### 9.3 산출 `public/data/market.json`
 
@@ -956,7 +962,7 @@ interface MarketFile {
 }
 interface MarketSeries {
   id: string; name: string; group: string; currency: 'USD' | 'KRW'; kind: 'price';
-  annualizationDays?: number;                         // 설정의 annualizationDays(없으면 252). 파이썬은 언제나 쓰고, 화면은 없으면 252로 읽는다(이 필드를 더하기 전 파일도 받는다)
+  annualizationDays: number;                   // 설정의 연환산 일수(없으면 252). 변동성(#7)이 쓴다
   source: { id: string; label: string };       // 예: yahoo:^GSPC, "Yahoo Finance ^GSPC". `<raw>:<symbol>`과 소스 어댑터의 라벨에 심볼을 붙인 것
   dates: string[];                             // YYYY-MM-DD 오름차순, 중복 없음. 그 자산이 가진 실제 종가 날짜만(달력에 맞춰 채우지 않는다)
   levels: number[];                            // dates와 같은 길이. 가격 기준 종가 수준, 소수 6자리로 반올림. 0·null로 채우지 않는다
@@ -991,7 +997,8 @@ interface MarketSeries {
 
 - 시장 단계는 `update_data.py`의 한 단계다. **백테스트 단계가 성공해 승격을 마친 뒤(종료 코드 0)**, 같은 업데이트 잠금 안에서 돈다. 백테스트 단계가 실패하면 돌지 않는다. 실패한 업데이트는 `public/data`를 건드리지 않는다는 §1의 약속을 지키기 위해서다.
 - 시장 단계의 시계(`generatedAt`, `freshness`의 오늘)는 업데이트에 `now`가 주어지면 그 값, 아니면 지금이다(테스트가 고정한다).
-- 시장 단계는 승격된 `data/raw`를 읽고 `public/data/market.json` 한 파일만 쓴다. `data/normalized`, `data/raw`, `data/state`, `dataset.json`, `manifest.json`, `last_run.json`, 검증 결과는 읽기만 하거나 건드리지 않는다.
+- 시장 단계는 승격된 `data/raw`를 읽고, 설정에 `fetch`가 있는 자산만 원천에서 받아 `data/market_raw/`에 쓴 뒤, `public/data/market.json`을 쓴다. 이 둘과 `data/reports/market_run.json` 말고는 쓰지 않는다. `data/normalized`, `data/raw`, `data/state`, `dataset.json`, `manifest.json`, `last_run.json`, 검증 결과는 읽기만 하거나 건드리지 않는다. 백테스트 승격은 `data/market_raw/`를 지우거나 바꾸지 않는다(`SYNCED_TREES`에 없다).
+- **직접 받기:** 자산마다 따로, 매번 시작일(`fetchStart`)부터 전체를 다시 받아 파일을 통째로 바꾼다(증분과 재작성 감지는 하지 않는다. 이 값은 백테스트 입력이 아니고 시장 검사가 값을 본다). 받기에 실패하면(원천 차단, 응답 이상, 빈 응답) 그 자산의 이전 캐시 파일을 그대로 두고 로그 한 줄과 `market_run.json`의 `fetch`(자산 id → `ok` 또는 오류 한 줄)에 남기며, 그 줄의 `check.reasons`에도 "원천에서 받지 못함" 사유를 더해 "확인 필요"로 만든다(이전 값은 그대로 싣는다). `fetch`가 있는 자산의 `check.ran` 맨 앞에는 `fetch`가 들어간다. 캐시가 아직 없으면 `source` 검사가 "원천 파일이 없음"을 더하고, 캐시가 낡았으면 `freshness` 검사가 잡는다. 받은 이력의 첫 날이 이전 캐시의 첫 날보다 뒤로 밀렸으면(응답이 잘린 것) 받기 실패로 보고 이전 캐시를 둔다. 한계: 첫 날이 같고 중간이 비거나 끝이 짧아도 통째로 바꾼다. 휴장일을 모르므로 한국 연휴에는 `staleAfterTradingDays` 기본값 3이 거짓 경고를 낸다(코스피·코스닥은 7로 둔다). 다른 자산의 받기와 시장 단계 전체는 멈추지 않는다.
 - **시장 단계의 어떤 실패도(설정 오류, 읽기 오류, 쓰기 오류, 예기치 않은 예외) 백테스트 단계의 결과와 종료 코드를 바꾸지 않는다.** 실패가 아닌 중단(Ctrl-C, SIGTERM)은 다른 곳과 같이 그대로 전파되어 종료 코드가 바뀐다. 이때 백테스트 단계는 이미 승격을 마쳤고 `market.json`은 원자적으로 쓰이므로 파일은 이전 것이거나 새 것이다. 실패는 로그 한 줄과 `data/reports/market_run.json`(`status`, `error`, 시각)에만 남고, 이전 `market.json`은 그대로 남는다. 종료 코드는 백테스트 단계가 정한다.
 - 이 단계의 한계: 시장 단계 자체가 만든 값이 틀려도 백테스트 데이터는 영향이 없지만, 반대로 백테스트 업데이트가 소유자 검토를 기다리며 멈춰 있는 동안에는 시장 시계열도 갱신되지 않는다.
 

@@ -19,8 +19,8 @@ export interface MarketSeries {
   group: string
   currency: MarketCurrency
   kind: 'price'
-  /** Days a year has for annualising volatility (CONTRACT 9.7). Absent in files from before the field existed: 252. */
-  annualizationDays?: number
+  /** The days a year has for this asset when volatility is annualised: 252, or 365 for an asset that closes on weekends. */
+  annualizationDays: number
   source: { id: string; label: string }
   /** Ascending, only the days this asset really closed. Empty when the source could not be used. */
   dates: string[]
@@ -37,8 +37,6 @@ export interface MarketFile {
   assets: MarketSeries[]
 }
 
-export const DEFAULT_ANNUAL_DAYS = 252
-export const MAX_ANNUAL_DAYS = 366
 
 export interface MarketRow {
   id: string
@@ -164,7 +162,7 @@ export function summarizeMarketAsset(series: MarketSeries): MarketRow {
       for (let i = 1; i < window.length; i++) returns.push(Math.log(window[i]! / window[i - 1]!))
       const mean = returns.reduce((a, b) => a + b, 0) / returns.length
       const variance = returns.reduce((a, b) => a + (b - mean) ** 2, 0) / (returns.length - 1)
-      row.volatility = Math.sqrt(variance) * Math.sqrt(series.annualizationDays ?? DEFAULT_ANNUAL_DAYS)
+      row.volatility = Math.sqrt(variance) * Math.sqrt(series.annualizationDays)
     }
   }
 
@@ -246,9 +244,9 @@ export function marketFileError(value: unknown): string | null {
     if (typeof asset.name !== 'string' || typeof asset.group !== 'string') return `시장 자산 ${id}에 name이나 group이 없습니다.`
     if (!MARKET_CURRENCIES.some((c) => c === asset.currency)) return `시장 자산 ${id}의 통화를 알 수 없습니다: ${String(asset.currency)}`
     if (asset.kind !== 'price') return `시장 자산 ${id}의 종류를 알 수 없습니다: ${String(asset.kind)}`
+    if (typeof asset.annualizationDays !== 'number' || !Number.isInteger(asset.annualizationDays) || asset.annualizationDays < 1) return `시장 자산 ${id}의 annualizationDays가 1 이상의 정수가 아닙니다.`
     const check = asset.check
     if (!isRecord(check) || (check.state !== 'ok' && check.state !== 'needsReview') || !Array.isArray(check.reasons) || !check.reasons.every((r) => typeof r === 'string') || !Array.isArray(check.ran)) return `시장 자산 ${id}에 check가 없습니다.`
-    if (asset.annualizationDays !== undefined && (typeof asset.annualizationDays !== 'number' || !Number.isInteger(asset.annualizationDays) || asset.annualizationDays < 1 || asset.annualizationDays > MAX_ANNUAL_DAYS)) return `시장 자산 ${id}의 annualizationDays가 1 이상 ${MAX_ANNUAL_DAYS} 이하의 정수가 아닙니다.`
     const source = asset.source
     if (!isRecord(source) || typeof source.id !== 'string' || typeof source.label !== 'string') return `시장 자산 ${id}에 source가 없습니다.`
     const { dates, levels } = asset

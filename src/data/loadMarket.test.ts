@@ -6,7 +6,7 @@ const GOOD = {
   schemaVersion: 1,
   generatedAt: '2025-01-03T22:00:00+00:00',
   staleAfterTradingDays: 3,
-  assets: [{ id: 'X', name: 'x', group: 'g', currency: 'USD', kind: 'price', source: { id: 'a:b', label: 'a b' }, dates: ['2025-01-03'], levels: [1], check: { state: 'ok', reasons: [], ran: ['source'] } }],
+  assets: [{ id: 'X', name: 'x', group: 'g', currency: 'USD', kind: 'price', annualizationDays: 252, source: { id: 'a:b', label: 'a b' }, dates: ['2025-01-03'], levels: [1], check: { state: 'ok', reasons: [], ran: ['source'] } }],
 }
 
 describe('loadMarket', () => {

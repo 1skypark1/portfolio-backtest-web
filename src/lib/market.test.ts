@@ -8,6 +8,7 @@ function series(over: Partial<MarketSeries> & Pick<MarketSeries, 'dates' | 'leve
     group: '지수',
     currency: 'USD',
     kind: 'price',
+    annualizationDays: 252,
     source: { id: 'yahoo:^X', label: 'Yahoo Finance ^X' },
     check: { state: 'ok', reasons: [], ran: ['source'] },
     ...over,
@@ -248,7 +249,7 @@ describe('sortMarketRows: a column sorts, null last, and the config order is the
 describe('marketFileError: the file is checked before anything is drawn from it', () => {
   const good = () => ({ schemaVersion: 1, generatedAt: '2025-01-03T22:00:00+00:00', staleAfterTradingDays: 3, assets: [series({ dates: ['2025-01-02', '2025-01-03'], levels: [1, 2] })] })
 
-  it('accepts the shape CONTRACT 9.3 describes, including an asset with nothing in it and a file from before annualizationDays', () => {
+  it('accepts the shape CONTRACT 9.3 describes, including an asset with nothing in it and a 365-day year', () => {
     const dated = good()
     dated.assets[0]!.annualizationDays = 365
     expect(marketFileError(dated)).toBeNull()
@@ -272,10 +273,11 @@ describe('marketFileError: the file is checked before anything is drawn from it'
     ['no check', (d) => ({ ...d, assets: [{ ...d.assets[0]!, check: undefined }] })],
     ['a reason that is not text', (d) => ({ ...d, assets: [{ ...d.assets[0]!, check: { state: 'needsReview', reasons: [1], ran: ['source'] } }] })],
     ['a repeated id', (d) => ({ ...d, assets: [d.assets[0]!, d.assets[0]!] })],
-    ['an annualizationDays of zero', (d) => ({ ...d, assets: [{ ...d.assets[0]!, annualizationDays: 0 }] })],
-    ['an annualizationDays that is not a whole number', (d) => ({ ...d, assets: [{ ...d.assets[0]!, annualizationDays: 252.5 }] })],
     ['no staleness limit', (d) => ({ ...d, staleAfterTradingDays: undefined })],
     ['a staleness limit of zero', (d) => ({ ...d, staleAfterTradingDays: 0 })],
+    ['no annualization days', (d) => ({ ...d, assets: [{ ...d.assets[0]!, annualizationDays: undefined }] })],
+    ['annualization days of zero', (d) => ({ ...d, assets: [{ ...d.assets[0]!, annualizationDays: 0 }] })],
+    ['annualization days that are not a whole number', (d) => ({ ...d, assets: [{ ...d.assets[0]!, annualizationDays: 365.5 }] })],
     ['a staleness limit that is not a whole number', (d) => ({ ...d, staleAfterTradingDays: 2.5 })],
   ]
   it.each(bad)('refuses %s', (_name, mutate) => {

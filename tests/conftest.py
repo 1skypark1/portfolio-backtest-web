@@ -141,6 +141,18 @@ def _scalar_frames() -> dict[str, pd.DataFrame]:
     return {"dtb3": dtb3, "fx": fx, "krw": krw, "mirror": mirror, "gc": gc, "cpi": cpi, "monthly_gold": monthly_gold}
 
 
+def _market_only_frames() -> dict[str, pd.DataFrame]:
+    """Closes for the symbols only the market stage fetches (CONTRACT 9.2 `fetch`). Bitcoin trades on weekends, like the real one."""
+    rng = np.random.default_rng(11)
+    days = sessions("1999-11-01", "2021-03-31")
+    every_day = [d.strftime("%Y-%m-%d") for d in pd.date_range("2014-09-17", "2021-03-31")]
+    frames = {}
+    for symbol, start, base, dates in (("^KS11", "1999-11-01", 1000.0, days), ("^KQ11", "2000-10-16", 700.0, days), ("SI=F", "2000-08-30", 5.0, days), ("DX-Y.NYB", "1999-11-01", 90.0, days), ("BTC-USD", "2014-09-17", 400.0, every_day)):
+        kept = [d for d in dates if d >= start]
+        frames[symbol] = pd.DataFrame({"date": kept, "value": np.round(base * np.cumprod(1 + rng.normal(0, 0.003, len(kept))), 2)})
+    return frames
+
+
 def fake_adapters(market: FakeMarket) -> dict[str, SourceAdapter]:
     s = _scalar_frames()
     dividends = {
@@ -151,7 +163,7 @@ def fake_adapters(market: FakeMarket) -> dict[str, SourceAdapter]:
     fred.full_payload = True  # like the real fredgraph.csv, the whole series every time
     return {
         "yahoo": FakeYahoo(market),
-        "yahoo_value": FakeValues("yahoo", "Yahoo Finance", market, {"^IRX": s["dtb3"], "KRW=X": s["krw"], "GC=F": s["gc"]}),
+        "yahoo_value": FakeValues("yahoo", "Yahoo Finance", market, {"^IRX": s["dtb3"], "KRW=X": s["krw"], "GC=F": s["gc"], **_market_only_frames()}),
         "fred": fred,
         "gold_mirror": FakeValues("lbma_mirror", "금 미러", market, {"lbma_gold_daily": s["mirror"]}),
         "fed_h10": FakeValues("fed_h10", "H.10", market, {"dat00_ko": s["fx"][s["fx"]["date"] <= "2011-06-10"].reset_index(drop=True)}),

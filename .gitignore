@@ -1,4 +1,5 @@
 data/raw/
+data/market_raw/
 data/normalized/
 data/.staging/
 data/.update.lock
