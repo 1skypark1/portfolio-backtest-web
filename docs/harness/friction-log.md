@@ -199,7 +199,9 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 - Seen: 2026-11-07. #9 병합 중 원본 체크아웃과 워크트리 모두에서 `update_data.py --incremental`의 FRED 받기(기존 DTB3·DEXKOUS·CPIAUCSL 포함, 새 DGS2/5/10/30)가 `TimeoutError`로 끝났다. 약 36분 간격 4번(04:07, 04:43, 05:20, 05:56 UTC) 모두 같았다. 어댑터의 `USER_AGENT = "Mozilla/5.0"`(`pipeline/sources/base.py`)에서만 시간 초과이고 기본 `Python-urllib`과 curl은 응답했다는 것까지 보았다. 그 뒤 user agent를 바꿔 시험하는 것은 봇 검사 우회로 분류되어 거부되었고 더 탐색하지 않았다.
 - 결정: 어댑터는 바꾸지 않았다. user agent 변경은 소유자가 정한다. 그동안 금리 줄은 "확인 필요"(받기 실패)로 나오고 이전 캐시·백테스트 단계는 영향이 없다.
 - 추가(2026-11-07 07:00 UTC경, 지휘 세션이 이 Mac에서 본 것): curl은 `fredgraph.csv?id=DGS10`을 0.1초에 받았다(200, 16,919줄, IPv4·IPv6 모두). 같은 분에 Python urllib는 `portfolio-backtest-lab/1.0` user agent로 `104.75.39.52`(Akamai)에 연결한 뒤 읽기에서 20초 시간 초과였다. 구현 세션도 프로젝트 이름 user agent(`0189b55`, 브랜치 `claude/t9-rate-assets-8c0d41`에만 있고 `main`에는 넣지 않았다)로 `update_data.py --incremental`을 돌렸으나 DGS2/5/10/30과 DTB3·DEXKOUS·CPIAUCSL이 모두 시간 초과였다. 따라서 원인은 이 IP나 user agent 문자열만이 아니라 클라이언트가 연결하는 방식일 가능성이 크다. 어댑터는 봇 검사를 우회하지 않으므로 user agent·헤더·다른 HTTP 클라이언트 시험은 더 하지 않았다.
-- Status: 소유자 결정 대기(길: FRED API 키, 다른 원천, 또는 기다림).
+- 결정(2026-11-07, 소유자 "1번으로 가자"): FRED 공식 API와 무료 키. 어댑터는 키가 있으면 `fred/series/observations`(JSON)를, 없으면 예전 `fredgraph.csv` 경로를 쓴다(테스트와 CI는 키 없이 그대로). 키는 `$FRED_API_KEY` 또는 macOS Keychain `pbl-fred-api`에서 어댑터 안에서만 읽고, 기록되는 주소·메모·오류 문장에는 남기지 않는다(검토가 찾은 `InvalidURL` 누출 경로도 막았다). FRED 요청에만 프로젝트 이름 user agent(`portfolio-backtest-lab/1.0`)를 보낸다. 소유자 설정은 [data-auto-update.md](../data-auto-update.md#fred-api-키-소유자-한-번)에 있다.
+- 결과(2026-11-07): API 경로로 `update_data.py --incremental`이 DGS2/5/10/30과 기존 DTB3·DEXKOUS·CPIAUCSL을 모두 받았다. 기존 세 개는 캐시와 같은 값이었다(겹치는 날 차이 0, DTB3만 새 날짜 1일 추가). 금리 줄은 모두 정상이다.
+- Status: 변경함.
 
 ## F29. e2e 한 건이 가끔 "Test ended" 오류로 남는다 (2026-11-07)
 

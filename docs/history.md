@@ -16,8 +16,11 @@
 - 게이트(원본 체크아웃, `main` 0453b5a): `check` vitest 845(건너뜀 1: wasm↔native)·pytest 실데이터 4/4(건너뜀 0)·cargo·도구 통과, `check:data` 통과, e2e 142 통과.
 - 검토: 1차 검토: 차단 0, 수정 권장 12(code-review Standards·Spec, 중복 포함). 반영했다.
 - CI: `8f52d06` push(#10 세션)의 실행 42334864556은 e2e 시장 정렬 시험이 금리 픽스처 줄을 모르고 실패했다. `0453b5a`가 고쳐 실행 42335817599 통과.
-- 한계(결정 대기): **FRED 실데이터 받기가 4번 모두 실패했다**(04:07·04:43·05:20·05:56 UTC, 약 36분 간격, `TimeoutError`; 기존 FRED 3개 자산도 같다). 어댑터의 user agent `Mozilla/5.0`에서만 시간 초과이고 기본 user agent와 curl은 응답한다. 소유자가 user agent 변경 여부를 정할 때까지 바꾸지 않았다. 따라서 금리 줄의 실데이터 확인과 bp 상한(UST 100, 금리차 80)의 이력 대조는 하지 못했다(합성 데이터와 픽스처 시험만). 상한은 첫 성공한 받기 뒤 `market_run.json`의 최대 일일 변화와 맞춰 본다. 이 사유로 이슈 #9·#1은 닫지 않았다(`Closes` 없음).
-- 마찰: [F28](harness/friction-log.md), F29.
+- FRED 받기(F28): 처음에는 어댑터의 user agent `Mozilla/5.0`에서 4번(04:07~05:56 UTC) 모두 시간 초과였고, 프로젝트 이름 user agent만으로도 같았다(curl은 응답). 소유자가 FRED 공식 API와 무료 키를 정했다(2026-11-07). 어댑터는 키(`$FRED_API_KEY` 또는 Keychain `pbl-fred-api`)가 있으면 `fred/series/observations` JSON을, 없으면 `fredgraph.csv`를 쓴다. 키는 기록되는 주소·메모·오류 문장에 남지 않는다. 키 없이는 전과 같다.
+- 실데이터: API 경로 증분 업데이트가 DGS2/5/10/30과 DTB3·DEXKOUS·CPIAUCSL을 모두 받았다. 기존 세 개는 캐시와 같은 값(겹치는 날 차이 0, DTB3 +1일). 금리 줄 다섯 개 정상, 6,715일(2000-01-03~2026-11-05; FRED는 하루 늦게 낸다), 빈 날은 없는 날로 남았다. 실제 하루 최대 변화는 UST2Y 57bp(2023-03-13), 5Y 46, 10Y 51(2009-03-18), 30Y 33, 금리차 42bp라 상한(UST 100, 금리차 80) 안이고 상한은 그대로 뒀다.
+- 후속 검토(FRED API 경로, 좁은 검토): 차단 1, 수정 권장 3(code-review) + data-auditor 차단 0. 반영: 이상한 키가 `InvalidURL`로 주소(키 포함)를 오류 문장에 싣는 경로를 막고(모든 오류에서 키를 지움), 기록되는 출처 주소는 공개 `fredgraph.csv` 그대로 두고, Keychain 사용자 조회를 `getpass`로 보강했다. 반영하지 않음: 4xx를 재시도하지 않기(다른 원천의 재시도에도 닿는 공유 변경이라 따로), `http.client.HTTPException` 재시도 추가(같은 이유). 이 후속은 좁은 변경이라 연속 무결함 계수에 넣지 않았다.
+- 게이트(원본 체크아웃, 전부 `f52e21d`에서 돌렸다): `check` vitest 845(건너뜀 1: wasm↔native, `check:data`가 돌린다)·pytest 912(건너뜀 0, 실데이터 4/4)·cargo·도구 통과, `check:data` 대조 371건 Rust↔Python 차이 0·wasm↔native 4/4, e2e 142 통과. 그 앞서 이 변경 전 트리(`0e2e37d`)에서 돌린 `check`(pytest 910)는 근거에서 뺐다.
+- 마찰: [F28](harness/friction-log.md)(FRED, 변경함), F29(e2e 정리 경합).
 
 ## 2026-11-07: #10 상세 차트 (구현 세션, Claude Sonnet 5.5 medium)
 
