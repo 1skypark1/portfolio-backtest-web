@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { marketFileError, summarizeMarketAsset, type MarketSeries } from './market'
+import { marketFileError, marketStaleness, summarizeMarketAsset, tradingDaysAfter, type MarketFile, type MarketSeries } from './market'
 
 function series(over: Partial<MarketSeries> & Pick<MarketSeries, 'dates' | 'levels'>): MarketSeries {
   return {
@@ -111,7 +111,7 @@ describe('summarizeMarketAsset: current price, 기준일, 1D and YTD', () => {
 })
 
 describe('marketFileError: the file is checked before anything is drawn from it', () => {
-  const good = () => ({ schemaVersion: 1, generatedAt: '2025-01-03T22:00:00+00:00', assets: [series({ dates: ['2025-01-02', '2025-01-03'], levels: [1, 2] })] })
+  const good = () => ({ schemaVersion: 1, generatedAt: '2025-01-03T22:00:00+00:00', staleAfterTradingDays: 3, assets: [series({ dates: ['2025-01-02', '2025-01-03'], levels: [1, 2] })] })
 
   it('accepts the shape CONTRACT 9.3 describes, including an asset with nothing in it', () => {
     expect(marketFileError(good())).toBeNull()
@@ -134,8 +134,63 @@ describe('marketFileError: the file is checked before anything is drawn from it'
     ['no check', (d) => ({ ...d, assets: [{ ...d.assets[0]!, check: undefined }] })],
     ['a reason that is not text', (d) => ({ ...d, assets: [{ ...d.assets[0]!, check: { state: 'needsReview', reasons: [1], ran: ['source'] } }] })],
     ['a repeated id', (d) => ({ ...d, assets: [d.assets[0]!, d.assets[0]!] })],
+    ['no staleness limit', (d) => ({ ...d, staleAfterTradingDays: undefined })],
+    ['a staleness limit of zero', (d) => ({ ...d, staleAfterTradingDays: 0 })],
+    ['a staleness limit that is not a whole number', (d) => ({ ...d, staleAfterTradingDays: 2.5 })],
   ]
   it.each(bad)('refuses %s', (_name, mutate) => {
     expect(marketFileError(mutate(good()))).toEqual(expect.any(String))
+  })
+})
+
+// The same table as tests/test_market.py::test_trading_days_after...: the two sides must agree (CONTRACT 9.4).
+describe('tradingDaysAfter: weekdays after the base date through today', () => {
+  it.each([
+    ['2021-01-04', '2021-01-04', 0], // same day
+    ['2021-01-04', '2021-01-05', 1],
+    ['2021-01-08', '2021-01-11', 1], // Friday to Monday: the weekend is not counted
+    ['2021-01-08', '2021-01-09', 0], // Friday to Saturday
+    ['2021-01-08', '2021-01-15', 5], // a week
+    ['2021-01-05', '2021-01-04', 0], // a date after today is not negative
+    ['2020-12-31', '2021-01-05', 3], // a holiday (1 January) counts: no calendar is known
+    ['2024-02-28', '2024-03-01', 2], // across a leap day
+  ])('%s to %s is %i', (asOf, today, expected) => {
+    expect(tradingDaysAfter(asOf, today)).toBe(expected)
+  })
+})
+
+describe('marketStaleness: the banner above the table', () => {
+  const file = (...asOfs: (string | null)[]): MarketFile => ({
+    schemaVersion: 1,
+    generatedAt: '2025-01-03T22:00:00+00:00',
+    staleAfterTradingDays: 3,
+    assets: asOfs.map((asOf, i) =>
+      series({ id: `A${i}`, dates: asOf === null ? [] : [asOf], levels: asOf === null ? [] : [1], check: asOf === null ? { state: 'needsReview', reasons: ['원천 파일이 없음'], ran: ['source'] } : { state: 'ok', reasons: [], ran: ['source'] } }),
+    ),
+  })
+
+  it('says nothing while the latest 기준일 is within the limit, and speaks on the day after it', () => {
+    expect(marketStaleness(file('2025-01-06'), '2025-01-09')).toBeNull() // Monday, three trading days later
+    expect(marketStaleness(file('2025-01-06'), '2025-01-10')).toEqual({ asOf: '2025-01-06', behind: 4, limit: 3 })
+  })
+
+  it('goes by the latest 기준일 of all assets: one late asset alone does not raise the banner', () => {
+    expect(marketStaleness(file('2025-01-02', '2025-01-09'), '2025-01-10')).toBeNull()
+    expect(marketStaleness(file('2025-01-02', '2025-01-06'), '2025-01-10')).toEqual({ asOf: '2025-01-06', behind: 4, limit: 3 })
+  })
+
+  it('does not count a weekend as days behind', () => {
+    expect(marketStaleness(file('2025-01-03'), '2025-01-06')).toBeNull() // Friday to Monday is one
+  })
+
+  it('has no banner when no asset has any values (each row already says 확인 필요)', () => {
+    expect(marketStaleness(file(null, null), '2030-01-01')).toBeNull()
+    expect(marketStaleness(file(), '2030-01-01')).toBeNull()
+  })
+
+  it('uses the limit the file carries', () => {
+    const f = { ...file('2025-01-06'), staleAfterTradingDays: 5 }
+    expect(marketStaleness(f, '2025-01-10')).toBeNull()
+    expect(marketStaleness(f, '2025-01-14')).toEqual({ asOf: '2025-01-06', behind: 6, limit: 5 })
   })
 })

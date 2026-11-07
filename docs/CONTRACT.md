@@ -927,12 +927,15 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 ```ts
 interface MarketConfig {
   schemaVersion: 1;
+  staleAfterTradingDays?: number;    // 최신성 기준의 기본값(§9.4). 1 이상의 정수, 생략하면 3
   assets: {
     id: string;                      // 시장 자산 id. 파일 안에서 유일
     name: string;                    // 화면 이름 (S&P500, 원/달러)
     group: string;                   // 자산군 이름 (지수, 원자재, 환율, ETF)
     currency: 'USD' | 'KRW';         // 종가가 이 통화로 매겨진다. 원화 환산은 하지 않는다
     kind: 'price';                   // 'rate'(금리 자산)는 구현 전이라 설정에 두면 로드가 실패한다
+    maxDailyMove: number;            // 하루 변동 상한(§9.4). 0 초과 1 미만의 비율(0.2 = 20%). 자산마다 반드시 둔다
+    staleAfterTradingDays?: number;  // 이 자산의 최신성 기준. 1 이상의 정수, 생략하면 위 기본값
     source: { raw: string; symbol: string; column: 'close' | 'value'; note?: string };
   }[];
 }
@@ -940,13 +943,14 @@ interface MarketConfig {
 
 - `source`는 원본 캐시(§1 `data/raw/<raw>/<safe_id(symbol)>.parquet`)에서 이미 받은 파일을 가리킨다.
 - **금과 원/달러의 원천(2026-11-06 결정):** 백테스트의 `GOLD` 시계열은 LBMA 미러 한 줄로 2026-02-25에서 끝나므로 시장 화면의 금은 이미 교차 대조용으로 받는 `GC=F`(선물 근월물, `yahoo/GC_F`)를 쓴다. 선물 만기 교체의 이음매가 1D에 섞일 수 있다. 원/달러는 `USDKRW`의 1순위인 FRED `DEXKOUS`(뉴욕 정오 매입률)를 쓰고, FRED가 주 단위로 갱신하므로 기준일이 며칠 늦다. 대체 원천(`fed_h10`, `KRW=X`)으로는 넘어가지 않는다. 시장 단계는 아무것도 새로 받지 않는다. `column`은 그 파일에서 종가 수준을 담은 열이다: ETF·지수 `close`(분할만 조정하고 분배금은 더하지 않은 종가), `yahoo_value`·FRED 계열 `value`.
-- `id`는 `^`와 `=` 없이 영문 대문자·숫자·밑줄만 쓴다. 중복이나 알 수 없는 `currency`·`kind`가 있으면 설정이 로드되지 않는다(시장 단계가 실패하고 §9.3의 규칙을 따른다).
+- `id`는 `^`와 `=` 없이 영문 대문자·숫자·밑줄만 쓴다. 중복이나 알 수 없는 `currency`·`kind`, 범위를 벗어난 `maxDailyMove`·`staleAfterTradingDays`가 있으면 설정이 로드되지 않는다(시장 단계가 실패하고 §9.3의 규칙을 따른다).
 
 ### 9.3 산출 `public/data/market.json`
 
 ```ts
 interface MarketFile {
   schemaVersion: 1; generatedAt: string;       // UTC ISO, 만든 시각
+  staleAfterTradingDays: number;               // 설정의 기본 최신성 기준(없으면 3). 화면 배너(§9.6)가 쓴다
   assets: MarketSeries[];                      // 설정 순서
 }
 interface MarketSeries {
@@ -954,24 +958,43 @@ interface MarketSeries {
   source: { id: string; label: string };       // 예: yahoo:^GSPC, "Yahoo Finance ^GSPC". `<raw>:<symbol>`과 소스 어댑터의 라벨에 심볼을 붙인 것
   dates: string[];                             // YYYY-MM-DD 오름차순, 중복 없음. 그 자산이 가진 실제 종가 날짜만(달력에 맞춰 채우지 않는다)
   levels: number[];                            // dates와 같은 길이. 가격 기준 종가 수준, 소수 6자리로 반올림. 0·null로 채우지 않는다
-  check: { state: 'ok' | 'needsReview'; reasons: string[]; ran: string[] };
+  check: { state: 'ok' | 'needsReview'; reasons: string[]; ran: string[] };   // §9.4
 }
 ```
 
 - **원본 그대로:** 원본 캐시의 행을 날짜순으로 옮길 뿐이다. 보간, 이월, 달력 정렬, 수익률 재계산, 통화 환산을 하지 않는다. `dates`가 자산마다 다른 것은 정상이다(거래 시간과 휴장이 다르다). 원본이 `dataThrough`가 아니라 마지막 완료 세션에서 끝나므로 기준일(마지막 `dates`)이 자산마다 다를 수 있다.
 - **기준일:** 그 자산의 마지막 `dates`다(GLOSSARY). 화면의 현재가는 그 날의 `levels`다.
-- **원천을 못 쓰는 자산:** 파일이 없거나 읽지 못하거나 필요한 열이 없거나 종가가 하나도 없거나 값이 숫자가 아니면(NaN, 무한대) `dates`·`levels`를 비우고 `check.state = 'needsReview'`, `reasons`에 사유를 한국어로 적는다. 일부 행만 쓰는 일은 없다. 이 자산이 있어도 파일의 다른 자산에는 영향이 없다.
+- **값을 못 쓰는 자산:** `source` 검사(파일이 없거나 읽지 못함, 필요한 열이 없음, 날짜 형식이 틀리거나 중복)나 `empty` 검사(종가가 하나도 없거나 값이 숫자가 아님: NaN, 무한대)에 실패하면 `dates`·`levels`를 비우고 `check.state = 'needsReview'`, `reasons`에 사유를 한국어로 적는다. 일부 행만 쓰는 일은 없다. 이 자산이 있어도 파일의 다른 자산에는 영향이 없다. 값이 있는 채로 `positive`·`dailyMove`·`freshness` 검사에 실패한 자산은 `dates`·`levels`를 그대로 싣고 `needsReview`만 표시한다(화면은 숫자 옆에 "확인 필요"를 보인다).
 - **쓰기:** 원자적이다(임시 파일 → `os.replace`). 파일이 없을 수 있고(첫 실행 전, 공개 빌드), 화면은 빈 상태를 안내한다. `schemaVersion`이 다르거나 위 모양을 어긴 파일은 화면이 거절한다.
 
 ### 9.4 시장 검사
 
 - 시장 검사는 §7의 검증과 다르다. 시장 시계열에 거는 가벼운 검사이고, 실패는 그 시장 자산의 `check`에만 드러난다(`needsReview`와 사유). 업데이트도, 백테스트 단계의 결과도, 다른 자산도 막지 않는다.
-- `check.ran`은 이번 실행이 실제로 돌린 검사 이름이다. `state: 'ok'`는 `ran`에 적힌 검사를 통과했다는 뜻이고 그 밖의 것을 보증하지 않는다.
-- 현재 구현된 검사: `source`(§9.3 "원천을 못 쓰는 자산"). 빈 값·0 이하·하루 변동 상한·최신성 검사는 GitHub 이슈 #6에서 더하며, 더해질 때 이 절과 `ran` 이름을 먼저 고친다.
+- `check.ran`은 이번 실행이 실제로 돌린 검사 이름이다. `state: 'ok'`는 `ran`에 적힌 검사를 통과했다는 뜻이고 그 밖의 것을 보증하지 않는다. 앞 검사가 값을 쓸 수 없다고 판정하면 뒤 검사는 돌지 않고 `ran`에도 없다.
+- 검사는 아래 순서로 돈다. 같은 자산이 여러 검사에 실패하면 `reasons`에 검사마다 한 줄씩 쌓는다.
+
+| 이름 | 보는 것 | 실패하면 |
+|---|---|---|
+| `source` | 원천 파일이 있고 읽히며 `date`와 `column` 열이 있다. 날짜가 `YYYY-MM-DD`이고 중복이 없다 | 값을 비우고 뒤 검사를 돌리지 않는다 |
+| `empty` | 종가가 한 행 이상 있고 모두 유한한 숫자다(빈 값, NaN, 무한대가 없다) | 값을 비우고 뒤 검사를 돌리지 않는다 |
+| `positive` | 저장되는 값(소수 6자리 반올림 뒤)이 모두 0보다 크다 | 값은 그대로 싣고 표시한다 |
+| `dailyMove` | 이웃한 두 종가의 `\|오늘 / 어제 − 1\|`이 자산의 `maxDailyMove` 이하다. 앞 종가가 0 이하인 쌍은 비율을 못 만들어 건너뛴다(그 값은 `positive`가 잡는다). 시계열 전체를 본다 | 값은 그대로 싣고 표시한다. 사유에 가장 큰 날 하나와 그 밖의 건수를 적는다 |
+| `freshness` | 기준일 뒤로 지난 거래일 수가 자산의 `staleAfterTradingDays`(없으면 기본값 3) 이하다 | 값은 그대로 싣고 표시한다 |
+
+- **거래일 수:** 기준일 다음 날부터 오늘까지 세는 평일(월~금)의 수다. 휴장일을 따로 알지 못하므로 휴장일도 센다(경고가 늦지 않고 이른 쪽으로 틀린다). 오늘은 업데이트를 돌리는 시각의 UTC 날짜다. 기준일이 오늘이거나 그 뒤면 0이다. 파이썬(`pipeline/market.py`)과 브라우저(`src/lib/market.ts`)가 같은 정의를 따로 구현하고, 두 테스트가 같은 값을 못 박는다.
+- 기준 초과는 "지난 수 > 기준"이다(기본 3이면 4거래일째부터 실패). FRED 주 단위 자산처럼 느린 원천은 설정에서 자산별로 넉넉히 둔다.
+- 하루 변동 상한은 그 자산의 실제 이력의 최대 변동보다 넉넉히 두어 정상적인 급변동(2020년 3월 등)을 오탐하지 않게 한다. 면제 목록은 없다: 상한을 넘으면 그 날을 확인하라는 표시이고 값을 고치거나 빼지 않는다.
 
 ### 9.5 업데이트 단계
 
 - 시장 단계는 `update_data.py`의 한 단계다. **백테스트 단계가 성공해 승격을 마친 뒤(종료 코드 0)**, 같은 업데이트 잠금 안에서 돈다. 백테스트 단계가 실패하면 돌지 않는다. 실패한 업데이트는 `public/data`를 건드리지 않는다는 §1의 약속을 지키기 위해서다.
+- 시장 단계의 시계(`generatedAt`, `freshness`의 오늘)는 업데이트에 `now`가 주어지면 그 값, 아니면 지금이다(테스트가 고정한다).
 - 시장 단계는 승격된 `data/raw`를 읽고 `public/data/market.json` 한 파일만 쓴다. `data/normalized`, `data/raw`, `data/state`, `dataset.json`, `manifest.json`, `last_run.json`, 검증 결과는 읽기만 하거나 건드리지 않는다.
 - **시장 단계의 어떤 실패도(설정 오류, 읽기 오류, 쓰기 오류, 예기치 않은 예외) 백테스트 단계의 결과와 종료 코드를 바꾸지 않는다.** 실패가 아닌 중단(Ctrl-C, SIGTERM)은 다른 곳과 같이 그대로 전파되어 종료 코드가 바뀐다. 이때 백테스트 단계는 이미 승격을 마쳤고 `market.json`은 원자적으로 쓰이므로 파일은 이전 것이거나 새 것이다. 실패는 로그 한 줄과 `data/reports/market_run.json`(`status`, `error`, 시각)에만 남고, 이전 `market.json`은 그대로 남는다. 종료 코드는 백테스트 단계가 정한다.
 - 이 단계의 한계: 시장 단계 자체가 만든 값이 틀려도 백테스트 데이터는 영향이 없지만, 반대로 백테스트 업데이트가 소유자 검토를 기다리며 멈춰 있는 동안에는 시장 시계열도 갱신되지 않는다.
+
+### 9.6 화면의 경고
+
+- **확인 필요 줄:** `check.state`가 `needsReview`인 줄은 이름 칸에 "확인 필요: 사유"를, 현재가 칸 숫자 옆에 "확인 필요" 표시를 보인다(값을 비운 줄은 숫자가 없으므로 이름 칸에만). 사유는 `check.reasons`를 그대로 이어 붙인다.
+- **지난 데이터 배너:** 가장 최근 기준일(값이 있는 자산 중 가장 늦은 마지막 `dates`)이 오늘보다 `staleAfterTradingDays`(파일의 기본값)를 넘게 지났으면 표 위에 "가장 최근 기준일 YYYY-MM-DD, N거래일 지남"을 보인다. 거래일 수는 §9.4의 정의(평일, 휴장일 포함)이고 오늘은 보는 시각의 UTC 날짜다. 값이 있는 자산이 없으면 배너는 없다(줄마다 이미 "확인 필요"다).
+- 어느 쪽도 값을 숨기거나 고치지 않는다.

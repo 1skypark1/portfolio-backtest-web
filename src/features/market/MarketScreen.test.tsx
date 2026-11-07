@@ -22,7 +22,8 @@ function series(over: Partial<MarketSeries> & Pick<MarketSeries, 'id'>): MarketS
   }
 }
 
-const ready = (assets: MarketSeries[]): MarketLoad => ({ status: 'ready', file: { schemaVersion: 1, generatedAt: '2025-01-03T22:00:00+00:00', assets } satisfies MarketFile })
+const ready = (assets: MarketSeries[]): MarketLoad => ({ status: 'ready', file: { schemaVersion: 1, generatedAt: '2025-01-03T22:00:00+00:00', staleAfterTradingDays: 3, assets } satisfies MarketFile })
+const FRESH = '2025-01-03' // the day of the series' last close, so no banner unless a test asks for one
 
 describe('the tab itself', () => {
   it('sits between 홈 and 리밸런스, and opens from #/market', () => {
@@ -35,11 +36,11 @@ describe('the tab itself', () => {
 
 describe('MarketView states', () => {
   it('says it is reading while the file loads', () => {
-    expect(renderToString(<MarketView state={null} />)).toContain('읽는 중')
+    expect(renderToString(<MarketView state={null} today={FRESH} />)).toContain('읽는 중')
   })
 
   it('explains an absent file, and how to make one', () => {
-    const html = renderToString(<MarketView state={{ status: 'empty' }} />)
+    const html = renderToString(<MarketView state={{ status: 'empty' }} today={FRESH} />)
     expect(html).toContain('data-testid="market-empty"')
     expect(html).toContain('시장 시계열 파일이 없습니다')
     expect(html).toContain('update_data.py --incremental')
@@ -47,18 +48,19 @@ describe('MarketView states', () => {
   })
 
   it('shows why a file could not be used', () => {
-    const html = renderToString(<MarketView state={{ status: 'unreadable', message: 'market.json의 schemaVersion이 1이 아닙니다: 2' }} />)
+    const html = renderToString(<MarketView state={{ status: 'unreadable', message: 'market.json의 schemaVersion이 1이 아닙니다: 2' }} today={FRESH} />)
     expect(html).toContain('role="alert"')
     expect(html).toContain('schemaVersion이 1이 아닙니다')
   })
 
   it('says so when the file lists no market assets', () => {
-    expect(renderToString(<MarketView state={ready([])} />)).toContain('표시할 시장 자산이 없습니다')
+    expect(renderToString(<MarketView state={ready([])} today={FRESH} />)).toContain('표시할 시장 자산이 없습니다')
   })
 
   it('draws one row per asset with its currency, 기준일, 1D and YTD', () => {
     const html = renderToString(
       <MarketView
+        today={FRESH}
         state={ready([
           series({ id: 'SP500', name: 'S&P500' }),
           series({ id: 'USDKRW', name: '원/달러', group: '환율', currency: 'KRW', dates: ['2024-12-30', '2025-01-02'], levels: [1470, 1455.3] }),
@@ -76,20 +78,66 @@ describe('MarketView states', () => {
 
   it('shows 확인 필요 with the reason on a row whose source could not be used, and no numbers for it', () => {
     const html = renderToString(
-      <MarketView state={ready([series({ id: 'NDX', name: '나스닥100', dates: [], levels: [], check: { state: 'needsReview', reasons: ['원천 파일이 없음: yahoo/NDX.parquet'], ran: ['source'] } })])} />,
+      <MarketView today={FRESH} state={ready([series({ id: 'NDX', name: '나스닥100', dates: [], levels: [], check: { state: 'needsReview', reasons: ['원천 파일이 없음: yahoo/NDX.parquet'], ran: ['source'] } })])} />,
     )
     expect(html).toContain('data-testid="market-flag-NDX"')
     expect(html).toContain('확인 필요: 원천 파일이 없음: yahoo/NDX.parquet')
     expect(html).not.toMatch(/\d\.\d\d%/)
+    expect(html).not.toContain('data-testid="market-badge-NDX"') // no number to put it beside
+  })
+
+  it('shows 확인 필요 beside the numbers of a row that failed a check but still has them, with the reasons', () => {
+    const check = { state: 'needsReview' as const, reasons: ['하루 변동이 상한 15%를 넘음: 2025-01-02 +20.0%', '기준일 2025-01-03에서 4거래일 지남(기준 3거래일)'], ran: ['source', 'empty', 'positive', 'dailyMove', 'freshness'] }
+    const html = renderToString(<MarketView today={FRESH} state={ready([series({ id: 'SP500', name: 'S&P500', check })])} />)
+    expect(html).toMatch(/data-testid="market-row-SP500" data-review="true"/)
+    expect(html).toContain('확인 필요: 하루 변동이 상한 15%를 넘음: 2025-01-02 +20.0%, 기준일 2025-01-03에서 4거래일 지남(기준 3거래일)')
+    // The badge sits in the 현재가 cell, next to the number it qualifies, and the numbers are still drawn.
+    expect(html).toMatch(/103\.02[\s\S]*?data-testid="market-badge-SP500"[^>]*>확인 필요</)
+    expect(html).toMatch(/\+1\.00%/)
+  })
+
+  it('shows no badge and no flag on a row that passed', () => {
+    const html = renderToString(<MarketView today={FRESH} state={ready([series({ id: 'SP500' })])} />)
+    expect(html).not.toContain('확인 필요')
+    expect(html).not.toContain('data-review')
   })
 
   it('shows — where a window is longer than the data', () => {
-    const html = renderToString(<MarketView state={ready([series({ id: 'NEW', dates: ['2025-01-03'], levels: [5] })])} />)
+    const html = renderToString(<MarketView state={ready([series({ id: 'NEW', dates: ['2025-01-03'], levels: [5] })])} today={FRESH} />)
     expect(html.match(/mkt__none/g)?.length).toBe(2) // 1D and YTD
   })
 
   it('has no buy or sell wording', () => {
-    const html = renderToString(<MarketView state={ready([series({ id: 'SP500' })])} />)
+    const html = renderToString(<MarketView state={ready([series({ id: 'SP500' })])} today={FRESH} />)
     for (const word of ['매수', '매도', '권고', '신호', '과열', '저평가']) expect(html).not.toContain(word)
   })
 })
+
+describe('the stale-data banner', () => {
+  const twoAssets = ready([series({ id: 'SP500' }), series({ id: 'NDX', dates: ['2025-01-02'], levels: [5] })])
+
+  it('is absent while the latest 기준일 is within the limit', () => {
+    for (const today of ['2025-01-03', '2025-01-08']) expect(renderToString(<MarketView state={twoAssets} today={today} />)).not.toContain('data-testid="market-stale"')
+  })
+
+  it('names the latest 기준일 and how many trading days have passed, once past the limit', () => {
+    // 2025-01-03 is a Friday: Mon 6th, Tue 7th, Wed 8th, Thu 9th are four trading days.
+    const html = renderToString(<MarketView state={twoAssets} today="2025-01-09" />)
+    expect(html).toContain('data-testid="market-stale"')
+    expect(html).toContain('가장 최근 기준일 2025-01-03')
+    expect(html).toContain('4거래일 지남')
+    expect(html).toContain('role="status"')
+    expect(html).toContain('data-testid="market-table"') // the table is still there under it
+  })
+
+  it('goes by the latest of the 기준일, not the earliest', () => {
+    const html = renderToString(<MarketView state={ready([series({ id: 'OLD', dates: ['2024-12-20'], levels: [1] }), series({ id: 'NEW' })])} today="2025-01-09" />)
+    expect(html).toContain('가장 최근 기준일 2025-01-03')
+  })
+
+  it('says nothing when no asset has values, and not while loading or without a file', () => {
+    const none = ready([series({ id: 'X', dates: [], levels: [], check: { state: 'needsReview', reasons: ['원천 파일이 없음'], ran: ['source'] } })])
+    for (const state of [none, null, { status: 'empty' } as MarketLoad]) expect(renderToString(<MarketView state={state} today="2030-01-01" />)).not.toContain('market-stale')
+  })
+})
+

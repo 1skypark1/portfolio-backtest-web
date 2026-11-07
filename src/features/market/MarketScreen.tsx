@@ -6,9 +6,12 @@ import '../account/account.css'
 import './market.css'
 import { loadMarket, type MarketLoad } from '../../data/loadMarket'
 import { plain, signedPct, tone } from '../../lib/format'
-import { summarizeMarketAsset, type MarketRow } from '../../lib/market'
+import { marketStaleness, summarizeMarketAsset, type MarketRow } from '../../lib/market'
 
 const UPDATE_COMMAND = '.venv/bin/python scripts/update_data.py --incremental'
+
+/** Today as the screen counts it: the UTC date, like the freshness line of the lab, so the viewer's time zone cannot move a day. */
+const utcToday = () => new Date().toISOString().slice(0, 10)
 
 export function MarketScreen({ load = () => loadMarket() }: { load?: () => Promise<MarketLoad> }) {
   const [state, setState] = useState<MarketLoad | null>(null)
@@ -27,12 +30,18 @@ export function MarketScreen({ load = () => loadMarket() }: { load?: () => Promi
 }
 
 /** The screen for one load state. Separate from the fetching so every state can be rendered without a network. */
-export function MarketView({ state }: { state: MarketLoad | null }) {
+export function MarketView({ state, today = utcToday() }: { state: MarketLoad | null; today?: string }) {
   const rows = useMemo(() => (state?.status === 'ready' ? state.file.assets.map(summarizeMarketAsset) : []), [state])
+  const stale = state?.status === 'ready' ? marketStaleness(state.file, today) : null
   return (
     <div className="acct mkt" data-testid="market">
       <div className="acct__in">
         <h1 className="acct-h1">시장</h1>
+        {stale === null ? null : (
+          <p className="mkt__stale" role="status" data-testid="market-stale">
+            {`가장 최근 기준일 ${stale.asOf}, ${stale.behind}거래일 지남(기준 ${stale.limit}거래일). 데이터 업데이트가 멈췄을 수 있습니다.`}
+          </p>
+        )}
         {state === null ? (
           <p className="acct-muted acct-splash" role="status">
             시장 시계열을 읽는 중입니다.
@@ -107,7 +116,20 @@ function MarketRowView({ row }: { row: MarketRow }) {
           </span>
         ) : null}
       </th>
-      <td>{row.last === null ? <span className="mkt__none">—</span> : plain(row.last, 2)}</td>
+      <td>
+        {row.last === null ? (
+          <span className="mkt__none">—</span>
+        ) : (
+          <>
+            {plain(row.last, 2)}
+            {review ? (
+              <span className="mkt__badge" data-testid={`market-badge-${row.id}`} title={row.check.reasons.join(', ')}>
+                확인 필요
+              </span>
+            ) : null}
+          </>
+        )}
+      </td>
       <td className="mkt__col-asof">{row.asOf ?? <span className="mkt__none">—</span>}</td>
       <td>
         <Change value={row.change1d} />
