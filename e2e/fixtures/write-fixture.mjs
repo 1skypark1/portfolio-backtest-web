@@ -21,9 +21,9 @@ export function buildMarketFixture() {
     generatedAt: '2025-03-04T22:00:00+00:00',
     staleAfterTradingDays: 3,
     assets: [
-      { id: 'SP500', name: 'S&P500', group: '지수', currency: 'USD', kind: 'price', source: source('SP500'), dates: ['2024-12-31', '2025-03-03', '2025-03-04'], levels: [5881.63, 5849.72, 5778.15], check },
-      { id: 'NDX', name: '나스닥100', group: '지수', currency: 'USD', kind: 'price', source: source('NDX'), dates: [], levels: [], check: { state: 'needsReview', reasons: ['원천 파일이 없음: yahoo/NDX.parquet'], ran: ['source'] } },
-      { id: 'USDKRW', name: '원/달러', group: '환율', currency: 'KRW', kind: 'price', source: source('USDKRW'), dates: ['2024-12-31', '2025-02-28'], levels: [1472.5, 1456.03], check: { state: 'needsReview', reasons: ['하루 변동이 상한 15%를 넘음: 2025-02-28 +20.0%'], ran } },
+      { id: 'SP500', name: 'S&P500', group: '지수', currency: 'USD', kind: 'price', annualizationDays: 252, source: source('SP500'), dates: ['2024-12-31', '2025-03-03', '2025-03-04'], levels: [5881.63, 5849.72, 5778.15], check },
+      { id: 'NDX', name: '나스닥100', group: '지수', currency: 'USD', kind: 'price', annualizationDays: 252, source: source('NDX'), dates: [], levels: [], check: { state: 'needsReview', reasons: ['원천 파일이 없음: yahoo/NDX.parquet'], ran: ['source'] } },
+      { id: 'USDKRW', name: '원/달러', group: '환율', currency: 'KRW', kind: 'price', annualizationDays: 252, source: source('USDKRW'), dates: ['2024-12-31', '2025-02-28'], levels: [1472.5, 1456.03], check: { state: 'needsReview', reasons: ['하루 변동이 상한 15%를 넘음: 2025-02-28 +20.0%'], ran } },
     ],
   }
 }
