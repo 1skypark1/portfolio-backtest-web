@@ -347,7 +347,7 @@ def run_update(mode: str = "incremental", root: Path | str | None = None, adapte
             # The market stage (CONTRACT 9.5) follows a backtest stage that promoted. Whatever happens in it, the exit
             # code stays the backtest stage's: run_market_stage reports its own failures and does not raise for them.
             if code == 0:
-                run_market_stage(layout, now, log)  # None means the wall clock; a given `now` is the update's own clock (CONTRACT 9.5)
+                run_market_stage(layout, now, log, adapters)  # None means the wall clock; a given `now` is the update's own clock (CONTRACT 9.5)
             return code
     except UpdateLocked as exc:
         log(f"업데이트 시작하지 않음, 기존 데이터 그대로 둠. 원인: {exc}")

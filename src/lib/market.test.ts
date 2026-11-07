@@ -8,6 +8,7 @@ function series(over: Partial<MarketSeries> & Pick<MarketSeries, 'dates' | 'leve
     group: '지수',
     currency: 'USD',
     kind: 'price',
+    annualizationDays: 252,
     source: { id: 'yahoo:^X', label: 'Yahoo Finance ^X' },
     check: { state: 'ok', reasons: [], ran: ['source'] },
     ...over,
@@ -136,6 +137,9 @@ describe('marketFileError: the file is checked before anything is drawn from it'
     ['a repeated id', (d) => ({ ...d, assets: [d.assets[0]!, d.assets[0]!] })],
     ['no staleness limit', (d) => ({ ...d, staleAfterTradingDays: undefined })],
     ['a staleness limit of zero', (d) => ({ ...d, staleAfterTradingDays: 0 })],
+    ['no annualization days', (d) => ({ ...d, assets: [{ ...d.assets[0]!, annualizationDays: undefined }] })],
+    ['annualization days of zero', (d) => ({ ...d, assets: [{ ...d.assets[0]!, annualizationDays: 0 }] })],
+    ['annualization days that are not a whole number', (d) => ({ ...d, assets: [{ ...d.assets[0]!, annualizationDays: 365.5 }] })],
     ['a staleness limit that is not a whole number', (d) => ({ ...d, staleAfterTradingDays: 2.5 })],
   ]
   it.each(bad)('refuses %s', (_name, mutate) => {

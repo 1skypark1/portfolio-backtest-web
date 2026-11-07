@@ -272,11 +272,13 @@ def test_a_check_failure_in_one_asset_leaves_the_others_alone(tmp_path):
     assert [a["check"]["state"] for a in doc["assets"]] == ["needsReview", "ok", "ok"]
 
 
-def test_the_shipped_config_lists_the_first_five_market_assets_and_loads():
+def test_the_shipped_config_loads_and_keeps_the_first_five_market_assets_in_order():
     config = load_market_config(PROJECT_ROOT / "data" / "registry" / "market.json")
     assert all(0 < a["maxDailyMove"] < 1 for a in config["assets"])
-    assert [a["id"] for a in config["assets"]] == ["SP500", "NDX", "GOLD", "USDKRW", "SCHD"]
-    assert {a["id"]: a["currency"] for a in config["assets"]} == {"SP500": "USD", "NDX": "USD", "GOLD": "USD", "USDKRW": "KRW", "SCHD": "USD"}
+    first_five = [a for a in config["assets"] if a["id"] in ("SP500", "NDX", "GOLD", "USDKRW", "SCHD")]
+    assert [a["id"] for a in first_five] == ["SP500", "NDX", "GOLD", "USDKRW", "SCHD"]  # the added assets (test_market_assets) go between them
+    assert {a["id"]: a["currency"] for a in first_five} == {"SP500": "USD", "NDX": "USD", "GOLD": "USD", "USDKRW": "KRW", "SCHD": "USD"}
+    assert all("fetch" not in a["source"] for a in first_five)  # already received by the backtest stage
 
 
 def write_config(tmp_path, mutate):
@@ -377,7 +379,7 @@ def backtest_outputs(layout):
 
 def test_an_update_writes_the_market_file_from_the_raw_cache_it_just_promoted(built):
     doc = read_json(built.market_path)
-    assert [a["id"] for a in doc["assets"]] == ["SP500", "NDX", "GOLD", "USDKRW", "SCHD"]
+    assert [a["id"] for a in doc["assets"]] == ["SP500", "NDX", "KOSPI", "KOSDAQ", "GOLD", "SILVER", "BTC", "USDKRW", "DXY", "SCHD"]
     by_id = {a["id"]: a for a in doc["assets"]}
     schd = pd.read_parquet(built.raw_dir / "yahoo" / "SCHD.parquet")
     assert by_id["SCHD"]["dates"] == list(schd["date"]) and by_id["SCHD"]["levels"] == pytest.approx(list(schd["close"]), abs=5e-7)
@@ -456,10 +458,10 @@ def test_a_market_asset_that_fails_each_check_leaves_the_backtest_stage_and_its_
     project.market_config_path.write_text(json.dumps(config), encoding="utf-8")
     real_stage = run_module.run_market_stage
 
-    def stage_after_putting_the_bad_file(layout, now, log):
+    def stage_after_putting_the_bad_file(layout, now, log, *rest):
         if frame is not None:
             put_raw(layout, "yahoo", symbol, frame)
-        return real_stage(layout, now, log)
+        return real_stage(layout, now, log, *rest)
 
     monkeypatch.setattr(run_module, "run_market_stage", stage_after_putting_the_bad_file)
     assert update(project) == 0  # the exit code is the backtest stage's

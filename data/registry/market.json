@@ -1,11 +1,17 @@
 {
   "schemaVersion": 1,
   "staleAfterTradingDays": 3,
+  "fetchStart": "2000-01-01",
   "assets": [
     {"id": "SP500", "name": "S&P500", "group": "지수", "currency": "USD", "kind": "price", "maxDailyMove": 0.15, "source": {"raw": "yahoo", "symbol": "^GSPC", "column": "value", "note": "하루 변동 상한은 이력의 최대(2020-03-16 -12.0%)보다 넉넉히 둔다"}},
     {"id": "NDX", "name": "나스닥100", "group": "지수", "currency": "USD", "kind": "price", "maxDailyMove": 0.25, "source": {"raw": "yahoo", "symbol": "^NDX", "column": "value", "note": "이력의 최대는 2001-01-03 +18.8%"}},
+    {"id": "KOSPI", "name": "코스피", "group": "지수", "currency": "KRW", "kind": "price", "maxDailyMove": 0.25, "source": {"raw": "yahoo", "symbol": "^KS11", "column": "value", "fetch": {"adapter": "yahoo_value"}, "note": "원천 시각은 서울 기준 날짜. 이력의 최대는 2026-07-31 +17.9%(2026-03-04 -12.1%, 2001-09-12 -12.0%)"}},
+    {"id": "KOSDAQ", "name": "코스닥", "group": "지수", "currency": "KRW", "kind": "price", "maxDailyMove": 0.25, "source": {"raw": "yahoo", "symbol": "^KQ11", "column": "value", "fetch": {"adapter": "yahoo_value"}, "note": "원천 시각은 서울 기준 날짜. 이력의 최대는 2026-03-05 +14.1%(2026-03-04 -14.0%)"}},
     {"id": "GOLD", "name": "금", "group": "원자재", "currency": "USD", "kind": "price", "maxDailyMove": 0.15, "source": {"raw": "yahoo", "symbol": "GC=F", "column": "value", "note": "선물 근월물. 백테스트의 GOLD 시계열(LBMA 미러)은 2026-02-25에서 끝나 쓰지 않는다. 이력의 최대는 2026-01-30 -10.8%"}},
+    {"id": "SILVER", "name": "은", "group": "원자재", "currency": "USD", "kind": "price", "maxDailyMove": 0.45, "source": {"raw": "yahoo", "symbol": "SI=F", "column": "value", "fetch": {"adapter": "yahoo_value"}, "note": "선물 근월물. 만기 교체의 이음매가 1D에 섞일 수 있다. 이력의 최대는 2026-01-30 -31.3%(2011-09-23 -17.8%)"}},
+    {"id": "BTC", "name": "비트코인", "group": "가상자산", "currency": "USD", "kind": "price", "maxDailyMove": 0.5, "annualizationDays": 365, "source": {"raw": "yahoo", "symbol": "BTC-USD", "column": "value", "fetch": {"adapter": "yahoo_value", "session": "utcDay"}, "note": "UTC 일 종가. 주말에도 종가가 있다. 이력의 최대는 2020-03-12 -37.2%(2017-12-07 +25.2%)"}},
     {"id": "USDKRW", "name": "원/달러", "group": "환율", "currency": "KRW", "kind": "price", "maxDailyMove": 0.15, "staleAfterTradingDays": 7, "source": {"raw": "fred", "symbol": "DEXKOUS", "column": "value", "note": "뉴욕 정오 매입률. FRED는 주 단위로 갱신해 기준일이 며칠 늦다(최신성 기준 7거래일: 다음 갱신 전 월요일에 6, 월요일이 휴장이면 7). 이력의 최대는 2008-10-30 -12.4%"}},
+    {"id": "DXY", "name": "달러인덱스", "group": "환율", "currency": "USD", "kind": "price", "maxDailyMove": 0.06, "source": {"raw": "yahoo", "symbol": "DX-Y.NYB", "column": "value", "fetch": {"adapter": "yahoo_value"}, "note": "통화 바스켓 지수라 단위가 없다. currency는 USD 기준 지수라는 뜻이다. 이력의 최대는 2009-03-18 -2.7%"}},
     {"id": "SCHD", "name": "SCHD", "group": "ETF", "currency": "USD", "kind": "price", "maxDailyMove": 0.15, "source": {"raw": "yahoo", "symbol": "SCHD", "column": "close", "note": "이력의 최대는 2020-03-12 -10.0%"}}
   ]
 }
