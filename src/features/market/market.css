@@ -35,7 +35,7 @@
 .data-table.mkt__table th.mkt__name {
   white-space: normal;
   overflow-wrap: anywhere;
-  min-width: 0;
+  min-width: 150px;
 }
 
 .data-table.mkt__table thead th {
@@ -151,7 +151,7 @@
 
 /* Fourteen columns do not fit a phone or a narrow window: each asset becomes a card of labelled cells, and the header
    becomes a row of sort buttons. Nothing scrolls sideways. */
-@container app (max-width: 1023px) {
+@container app (max-width: 1279px) {
   .mkt__table caption,
   .mkt__table,
   .mkt__table thead,
