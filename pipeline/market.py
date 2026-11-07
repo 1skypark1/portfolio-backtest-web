@@ -93,11 +93,7 @@ def build_market_file(layout: Layout, config: dict, now: dt.datetime) -> dict:
 
 
 class _Unusable(Exception):
-    """A check that withholds the asset's values: the message is the reason shown on its row, `check` names the check."""
-
-    def __init__(self, check: str, reason: str):
-        super().__init__(reason)
-        self.check = check
+    """A check that withholds the asset's values: the message is the reason shown on its row."""
 
 
 def _build_asset(layout: Layout, entry: dict, labels: dict[str, str], today: dt.date, default_stale: int) -> dict:
@@ -114,9 +110,7 @@ def _build_asset(layout: Layout, entry: dict, labels: dict[str, str], today: dt.
         dates, raw_levels = _read_source(layout, source)
         ran.append("empty")
         dates, levels = _require_levels(dates, raw_levels)
-    except _Unusable as exc:
-        if exc.check != ran[-1]:  # defensive: the check that raised is the last one that ran
-            ran.append(exc.check)
+    except _Unusable as exc:  # the check that raised is the last one in `ran`: later checks do not run
         reasons.append(str(exc))
     else:
         out["dates"], out["levels"] = dates, levels
@@ -132,20 +126,25 @@ def _read_source(layout: Layout, source: dict) -> tuple[list[str], np.ndarray]:
     """The `source` check: the raw file is there, readable and well formed. Any doubt withholds the whole asset."""
     data_path, _ = raw_paths(layout.raw_dir, source["raw"], source["symbol"])
     if not data_path.is_file():
-        raise _Unusable("source", f"원천 파일이 없음: {source['raw']}/{data_path.name}")
+        raise _Unusable(f"원천 파일이 없음: {source['raw']}/{data_path.name}")
     try:
         frame = pd.read_parquet(data_path)
     except Exception as exc:  # a truncated or foreign file is one asset's problem
-        raise _Unusable("source", f"원천 파일을 읽지 못함: {type(exc).__name__}") from exc
+        raise _Unusable(f"원천 파일을 읽지 못함: {type(exc).__name__}") from exc
     column = source["column"]
     if "date" not in frame.columns or column not in frame.columns:
-        raise _Unusable("source", f"원천 파일에 {column} 열이 없음")
+        raise _Unusable(f"원천 파일에 {column} 열이 없음")
     dates = frame["date"].astype(str)
     malformed = dates[~dates.str.fullmatch(DATE_PATTERN)]
     if len(malformed):
-        raise _Unusable("source", f"날짜가 YYYY-MM-DD 형식이 아님: {malformed.iloc[0]}")
+        raise _Unusable(f"날짜가 YYYY-MM-DD 형식이 아님: {malformed.iloc[0]}")
+    for day in dates:  # the pattern allows 2025-02-30; a real calendar date is what the freshness check needs
+        try:
+            dt.date.fromisoformat(day)
+        except ValueError:
+            raise _Unusable(f"달력에 없는 날짜: {day}") from None
     if dates.duplicated().any():
-        raise _Unusable("source", f"같은 날짜가 중복됨: {dates[dates.duplicated()].iloc[0]}")
+        raise _Unusable(f"같은 날짜가 중복됨: {dates[dates.duplicated()].iloc[0]}")
     levels = pd.to_numeric(frame[column], errors="coerce").to_numpy(dtype=float)
     return [str(d) for d in dates.to_numpy()], levels
 
@@ -153,10 +152,10 @@ def _read_source(layout: Layout, source: dict) -> tuple[list[str], np.ndarray]:
 def _require_levels(dates: list[str], raw_levels: np.ndarray) -> tuple[list[str], list[float]]:
     """The `empty` check: at least one close, and every close a finite number. Sorted by date and rounded as stored."""
     if len(dates) == 0:
-        raise _Unusable("empty", "원천 파일에 종가가 하나도 없음")
+        raise _Unusable("원천 파일에 종가가 하나도 없음")
     bad = int((~np.isfinite(raw_levels)).sum())
     if bad:
-        raise _Unusable("empty", f"숫자가 아닌 값 {bad}행")
+        raise _Unusable(f"숫자가 아닌 값 {bad}행")
     order = np.argsort(np.array(dates), kind="stable")
     return [dates[i] for i in order], [round(float(raw_levels[i]), LEVEL_DIGITS) for i in order]
 

@@ -77,10 +77,11 @@ export function summarizeMarketAsset(series: MarketSeries): MarketRow {
  * pipeline/market.py `trading_days_after` is the same rule; both are pinned by the same table of cases. */
 export function tradingDaysAfter(asOf: string, today: string): number {
   const first = dayNumberOf(asOf) + 1
-  const span = dayNumberOf(today) - first + 1
+  const last = dayNumberOf(today)
+  const span = last - first + 1
   if (span <= 0) return 0
   let count = Math.floor(span / 7) * 5
-  for (let day = first + Math.floor(span / 7) * 7; day <= dayNumberOf(today); day++) {
+  for (let day = first + Math.floor(span / 7) * 7; day <= last; day++) {
     // 1970-01-01 (day 0) was a Thursday: with Monday as 0, day 0 is 3.
     if ((((day + 3) % 7) + 7) % 7 < 5) count++
   }

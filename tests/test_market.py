@@ -114,6 +114,14 @@ def test_a_date_that_is_not_a_plain_day_withholds_that_asset_only(tmp_path):
     assert doc["assets"][0]["check"]["state"] == "ok"
 
 
+def test_a_date_that_is_not_on_the_calendar_withholds_that_asset_only(tmp_path):
+    layout = raw_cache(tmp_path)
+    put_raw(layout, "fred", "BBB1", pd.DataFrame({"date": ["2020-12-30", "2021-02-30"], "value": [1085.5, 1086.0]}))
+    doc = build_market_file(layout, CONFIG, TODAY)  # must not raise: one asset's bad date is not the stage's failure
+    assert any("달력에 없는 날짜: 2021-02-30" in r for r in broken_asset(doc, "BBB"))
+    assert doc["assets"][0]["check"]["state"] == "ok"
+
+
 def test_duplicate_dates_withhold_the_asset(tmp_path):
     layout = raw_cache(tmp_path)
     put_raw(layout, "yahoo", "^AAA", pd.DataFrame({"date": ["2020-12-30", "2020-12-30"], "value": [100.0, 101.0]}))
@@ -221,6 +229,7 @@ def test_daily_move_skips_a_pair_whose_first_close_is_not_positive(tmp_path):
         ("2021-01-08", "2021-01-15", 5),  # a week
         ("2021-01-05", "2021-01-04", 0),  # a date after today (clock skew) is not negative
         ("2020-12-31", "2021-01-05", 3),  # a holiday (1 January) counts: no calendar is known
+        ("2024-02-28", "2024-03-01", 2),  # across a leap day
     ],
 )
 def test_trading_days_after_counts_weekdays_after_the_base_date_through_today(asof, today, expected):
