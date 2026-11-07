@@ -212,11 +212,12 @@ def test_daily_move_looks_at_the_whole_series_not_only_the_recent_days(tmp_path)
     assert any("2019-03-05" in r for r in checked(layout)["AAA"]["check"]["reasons"])
 
 
-def test_daily_move_skips_a_pair_whose_first_close_is_not_positive(tmp_path):
+@pytest.mark.parametrize("levels", [[0.0, 100.0, 101.0], [100.0, 0.0, 101.0], [100.0, 101.0, -3.0]])
+def test_daily_move_skips_a_pair_with_a_close_that_is_not_positive(tmp_path, levels):
     layout = raw_cache(tmp_path)
-    put_raw(layout, "yahoo", "^AAA", pd.DataFrame({"date": ["2020-12-30", "2020-12-31", "2021-01-04"], "value": [0.0, 100.0, 101.0]}))
+    put_raw(layout, "yahoo", "^AAA", pd.DataFrame({"date": ["2020-12-30", "2020-12-31", "2021-01-04"], "value": levels}))
     reasons = checked(layout)["AAA"]["check"]["reasons"]
-    assert len(reasons) == 1 and "0 이하" in reasons[0]  # no division by zero, and the zero is reported once
+    assert len(reasons) == 1 and "0 이하" in reasons[0]  # no division by zero, and the bad close is reported once, by `positive`
 
 
 @pytest.mark.parametrize(
@@ -259,7 +260,7 @@ def test_freshness_is_set_per_asset_and_falls_back_to_the_file_default(tmp_path)
 
 def test_one_asset_can_fail_several_checks_and_each_leaves_its_reason(tmp_path):
     layout = raw_cache(tmp_path)
-    put_raw(layout, "yahoo", "^AAA", pd.DataFrame({"date": ["2020-12-30", "2020-12-31", "2021-01-04"], "value": [100.0, 0.0, 103.0]}))
+    put_raw(layout, "yahoo", "^AAA", pd.DataFrame({"date": ["2020-12-30", "2020-12-31", "2021-01-04"], "value": [100.0, 150.0, -1.0]}))
     asset = checked(layout, now=dt.datetime(2021, 1, 20, 22, tzinfo=dt.timezone.utc))["AAA"]
     assert asset["check"]["ran"] == ALL_CHECKS and len(asset["check"]["reasons"]) == 3  # 0 이하, 하루 변동, 지난 거래일
 
@@ -437,7 +438,7 @@ RECENT = ["2021-01-28", "2021-01-29", "2021-02-01", "2021-02-02"]
 CHECK_FIXTURES = {
     "source": ("MISSINGX", None, "원천 파일이 없음"),
     "empty": ("EMPTYX", pd.DataFrame({"date": pd.Series([], dtype=str), "value": pd.Series([], dtype=float)}), "종가가 하나도 없음"),
-    "positive": ("NEGX", pd.DataFrame({"date": RECENT, "value": [10.0, 11.0, 0.0, 10.0]}), "0 이하 값 1행"),
+    "positive": ("NEGX", pd.DataFrame({"date": RECENT, "value": [10.0, 10.1, 0.0, 10.0]}), "0 이하 값 1행"),
     "dailyMove": ("JUMPX", pd.DataFrame({"date": RECENT, "value": [10.0, 10.2, 20.0, 20.1]}), "하루 변동"),
     "freshness": ("OLDX", pd.DataFrame({"date": ["2021-01-04", "2021-01-05"], "value": [10.0, 10.1]}), "거래일 지남"),
 }
@@ -468,8 +469,7 @@ def test_a_market_asset_that_fails_each_check_leaves_the_backtest_stage_and_its_
     assert asset["check"]["state"] == "needsReview" and check in asset["check"]["ran"]
     assert any(expected_reason in reason for reason in asset["check"]["reasons"])
     assert read_json(project.market_run_path)["status"] == "ok"  # the stage ran; the asset is what needs review
-    if check != "positive":  # a close of 0 is also a -100% day, so that fixture fails two checks by nature
-        assert [reason for reason in asset["check"]["reasons"] if expected_reason not in reason] == []  # nothing else fired
+    assert [reason for reason in asset["check"]["reasons"] if expected_reason not in reason] == []  # nothing else fired
 
 
 def test_an_update_hands_its_clock_to_the_market_stage(project):

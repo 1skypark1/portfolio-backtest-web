@@ -167,12 +167,12 @@ def _positive(dates: list[str], levels: list[float]) -> list[str]:
 
 
 def _daily_move(dates: list[str], levels: list[float], limit: float) -> list[str]:
-    """The `dailyMove` check over the whole series. A pair whose first close is not positive has no ratio: `positive` reports it."""
+    """The `dailyMove` check over the whole series. A pair with a close that is not positive has no meaningful ratio: `positive` reports it."""
     values = np.array(levels, dtype=float)
     if len(values) < 2:
         return []
     prev, cur = values[:-1], values[1:]
-    usable = prev > 0
+    usable = (prev > 0) & (cur > 0)
     moves = np.zeros(len(prev))
     moves[usable] = cur[usable] / prev[usable] - 1
     over = np.flatnonzero(usable & (np.abs(moves) > limit))
