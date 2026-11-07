@@ -10,6 +10,7 @@
 - 게이트: 워크트리 `check` vitest 756(건너뜀 42: 실제 데이터 시험)·pytest 810(건너뜀 30)·cargo·도구 40. 건너뜀은 실제 데이터 시험이라 데이터 변경의 근거가 되지 못한다. 원본 체크아웃(`main`에 ff 병합 뒤, 데이터 갱신 뒤): `check` vitest 797(건너뜀 1: wasm↔native, `check:data`가 돌린다)·pytest 842(건너뜀 0, 실제 데이터 4/4)·cargo·도구 40, `check:data` 대조 371건 Rust↔Python 차이 0, wasm↔native 4/4. e2e(`check` 밖) 시장 9건 통과, 모바일 폭 가로 넘침 없음(320·390·820, 배너와 배지가 보이는 상태). `--incremental` 뒤 `market.json` 5개 자산 모두 정상(`ran` 다섯 검사), 「시장」 탭을 앱 미리보기에서 실데이터로 확인했다(기준일 2026-11-06·2026-10-30·2026-11-05, 배너 없음).
 - 검토: 1차 검토: 차단 0, 수정 권장 6(중복을 합친 건수: code-review Standards 3·Spec 2, data-auditor 1). 반영: 달력에 없는 날짜(2025-02-30)가 시장 단계 전체를 실패시키던 구멍 막음, 배너의 추측 문구 삭제, 배지를 숫자 옆으로(좁으면 아래), 두 표의 윤일 사례 일치, 0 이하 값은 `positive`에서만 한 번 보고, 줄의 판정은 파일 생성 시각·배너는 보는 시각이라는 점을 §9.6에, 이전 파일 거절을 §9.3에 명시. 반영하지 않음: 같은 대체 기본값을 두 곳에서 읽는 중복(작음), `(dates, levels)` 묶음 전달, 배너를 늦지 않았을 때도 보이기(티켓은 밀렸을 때만). 재검토: 차단이 없어 하지 않았다.
 - 한계: 거래일 수는 평일 기준이라 휴장이 낀 주에는 이르게 경고한다. UTC 날짜를 쓰므로 한국 오전에는 배너가 몇 시간 늦다. 줄의 `freshness`는 파일을 만든 시각의 판정이다. 시장 단계는 백테스트 단계가 소유자 검토로 멈춰 있으면 돌지 않는다(§9.5).
+- CI: `e5861a9` push의 `main` 실행 42324811893 통과(https://github.com/1skypark1/portfolio-backtest-web/actions/runs/42324811893).
 - 마찰과 결정: 이 워크트리에는 `.venv`가 없어 `npm run check`가 `test:py`에서 127로 멈췄다. 시스템 `python3`가 3.9라 `requirements.txt`가 설치되지 않아 Homebrew 3.12로 `.venv`를 만들었다([F26](harness/friction-log.md)). 워크트리에 `node_modules`가 이미 있는데 `npm ci`를 한 번 더 돌렸다(같은 결과).
 
 ## 2026-11-07: 게이트웨이 시험 `TokenLockHeld` 경합 수정 (구현 세션, Claude Sonnet 5.5 high)
