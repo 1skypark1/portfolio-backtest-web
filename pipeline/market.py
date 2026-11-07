@@ -65,10 +65,14 @@ def check_market_config(config: dict) -> None:
         if entry["kind"] not in KINDS:
             raise MarketConfigError(f"{asset_id}: kind {entry['kind']!r}는 {list(KINDS)} 중 하나여야 함")
         if entry["kind"] == "rate":
+            if "maxDailyMove" in entry:
+                raise MarketConfigError(f"{asset_id}: 금리 자산에는 maxDailyMove를 두지 않음(maxDailyChangeBp를 씀)")
             change = entry.get("maxDailyChangeBp")
             if isinstance(change, bool) or not isinstance(change, (int, float)) or not 0 < change:
                 raise MarketConfigError(f"{asset_id}: 금리 자산의 maxDailyChangeBp는 0보다 큰 bp 값이어야 함(받은 값 {change!r})")
         else:
+            if "maxDailyChangeBp" in entry:
+                raise MarketConfigError(f"{asset_id}: 가격 자산에는 maxDailyChangeBp를 두지 않음(maxDailyMove를 씀)")
             move = entry.get("maxDailyMove")
             if "maxDailyMove" not in entry or isinstance(move, bool) or not isinstance(move, (int, float)) or not 0 < move < 1:
                 raise MarketConfigError(f"{asset_id}: maxDailyMove는 0 초과 1 미만의 비율이어야 함(받은 값 {move!r})")
@@ -130,12 +134,27 @@ def build_market_file(layout: Layout, config: dict, now: dt.datetime, fetched: d
     now = now.astimezone(dt.timezone.utc)
     default_stale = config.get("staleAfterTradingDays", DEFAULT_STALE_AFTER)
     labels = _source_labels()
+    fetched = _with_spread_outcomes(config, fetched or {})
     return {
         "schemaVersion": SCHEMA_VERSION,
         "generatedAt": now.isoformat(timespec="seconds"),
         "staleAfterTradingDays": default_stale,
-        "assets": [_build_asset(layout, entry, labels, now.date(), default_stale, (fetched or {}).get(entry["id"])) for entry in config["assets"]],
+        "assets": [_build_asset(layout, entry, labels, now.date(), default_stale, fetched.get(entry["id"])) for entry in config["assets"]],
     }
+
+
+def _with_spread_outcomes(config: dict, fetched: dict[str, str]) -> dict[str, str]:
+    """A spread is built from its legs' caches, so a leg whose latest fetch failed makes the spread's numbers just as old (CONTRACT 9.5)."""
+    by_symbol = {a["source"]["symbol"]: a["id"] for a in config["assets"] if "fetch" in a["source"]}
+    out = dict(fetched)
+    for entry in config["assets"]:
+        spread = entry["source"].get("spread")
+        if spread is None:
+            continue
+        failed = [f"{leg}: {fetched[by_symbol[leg]]}" for leg in (spread["minuend"], spread["subtrahend"]) if fetched.get(by_symbol.get(leg), "ok") != "ok"]
+        if failed:
+            out[entry["id"]] = "; ".join(failed)
+    return out
 
 
 class FetchError(RuntimeError):
@@ -156,8 +175,9 @@ def _build_asset(layout: Layout, entry: dict, labels: dict[str, str], today: dt.
     }
     ran: list[str] = []
     reasons: list[str] = []
-    if "fetch" in source:
-        ran.append("fetch")
+    if "fetch" in source or "spread" in source:  # a spread is not fetched itself: its legs' outcome stands for it
+        if "fetch" in source:
+            ran.append("fetch")
         if fetch_outcome is not None and fetch_outcome != "ok":  # the source refused this run: what is shown is from an earlier one
             reasons.append(f"원천에서 받지 못함(이전에 받은 값이 있으면 그 값을 보임): {fetch_outcome}")
     try:
@@ -253,7 +273,7 @@ def _read_source(layout: Layout, source: dict) -> tuple[list[str], np.ndarray]:
 
 
 def _read_file(layout: Layout, source: dict, symbol: str, column: str) -> tuple[list[str], np.ndarray]:
-    # A spread's legs are fetched by the stage, so they sit in its own cache whatever the spread's `fetch` says.
+    # A spread's legs are fetched by the stage (a spread has no `fetch` itself), so they sit in the stage's own cache.
     cache = layout.market_raw_dir if "spread" in source else _cache_dir(layout, source)
     data_path, _ = raw_paths(cache, source["raw"], symbol)
     if not data_path.is_file():

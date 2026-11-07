@@ -383,6 +383,13 @@ describe('summarizeMarketAsset: a 금리 자산 is a level in percent and its ch
     expect(row.rangePosition).toBeNull()
   })
 
+  it('compares with the value before a gap in the data: a day FRED has no value for is not a base of 0', () => {
+    // 2025-03-04 is missing (FRED's "."): the 1D change of 03-05 is against 03-03.
+    const row = summarizeMarketAsset(rate(['2025-03-03', '2025-03-05'], [4.4, 4.5]))
+    expect(row.change1d).toBeCloseTo(10, 9)
+    expect(row.asOf).toBe('2025-03-05')
+  })
+
   it('a price row keeps kind price and its ratios', () => {
     const row = summarizeMarketAsset(series({ dates: ['2025-03-03', '2025-03-04'], levels: [100, 101] }))
     expect(row.kind).toBe('price')

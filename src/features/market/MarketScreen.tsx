@@ -149,7 +149,8 @@ function bp(value: number): string {
 
 function Change({ value, kind }: { value: number | null; kind: MarketRow['kind'] }) {
   if (value === null) return <span className="mkt__none" title="비교할 종가가 모자랍니다">—</span>
-  return <span className={`tone-${tone(value)}`}>{kind === 'rate' ? bp(value) : signedPct(value)}</span>
+  // The colour follows the number as shown: a change that rounds to 0bp is not drawn up or down.
+  return <span className={`tone-${tone(kind === 'rate' ? Math.round(value * 10) / 10 : value)}`}>{kind === 'rate' ? bp(value) : signedPct(value)}</span>
 }
 
 /** A ratio of a level (고점 대비, 최대 낙폭, 변동성) means nothing for a 금리 자산: the cell says so instead of staying blank. */

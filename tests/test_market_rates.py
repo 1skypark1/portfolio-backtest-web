@@ -128,7 +128,8 @@ def test_a_rate_asset_needs_its_own_bp_limit_and_a_spread_needs_two_fetched_legs
     broken(lambda a: a["UST2Y"].update(maxDailyChangeBp=True))
     broken(lambda a: a["UST_SPREAD"]["source"].update(spread={"minuend": "DGS10"}))
     broken(lambda a: a["UST_SPREAD"]["source"].update(spread={"minuend": "DGS10", "subtrahend": "DGS7"}))  # nobody fetches DGS7
-    broken(lambda a: a["SP500"].update(maxDailyChangeBp=100, maxDailyMove=None))  # a price asset keeps its ratio limit
+    broken(lambda a: a["SP500"].update(maxDailyChangeBp=100))  # a price asset keeps its ratio limit alone
+    broken(lambda a: a["UST2Y"].update(maxDailyMove=0.1))  # and a rate asset its bp limit alone
 
 
 # --- the stage ------------------------------------------------------------------------------------------------------------------
@@ -172,7 +173,7 @@ def test_a_rate_row_runs_the_checks_that_mean_something_for_a_yield(tmp_path, fr
 
 
 def test_a_jump_beyond_the_bp_limit_marks_the_row_and_keeps_the_values(tmp_path, fred):
-    fred.served["DGS5"][-1] = ("2026-11-05", "5.40")  # +166 bp against 3.74... the day before is 3.80
+    fred.served["DGS5"][-1] = ("2026-11-05", "5.40")  # +160 bp: 11-04 has no value, so the neighbour of 11-05 is 3.80 (11-03)
     _, _, _, doc, _ = stage(tmp_path)
     row = by_id(doc)["UST5Y"]
     assert row["check"]["state"] == "needsReview" and row["levels"][-1] == 5.40
@@ -214,3 +215,14 @@ def test_a_fred_reply_of_the_wrong_shape_is_one_rows_problem(tmp_path, fred, mon
     monkeypatch.setattr(fred_module, "http_get", lambda url, **_k: b"<html>blocked</html>")
     _, ok, _, doc, _ = stage(tmp_path)
     assert ok and all(by_id(doc)[i]["check"]["state"] == "needsReview" for i in RATE_IDS)
+
+
+def test_a_leg_that_could_not_be_fetched_marks_the_spread_too_while_the_old_numbers_stay(tmp_path, fred):
+    layout, _, _, first, _ = stage(tmp_path)
+    fred.blocked.add("DGS2")
+    layout2 = Layout(tmp_path / "proj")
+    assert run_market_stage(layout2, NOW_RATES, lambda *_: None, adapters={**default_adapters(), "yahoo_value": _Silent()})
+    spread = by_id(read_json(layout2.market_path))["UST_SPREAD"]
+    assert spread["levels"] == by_id(first)["UST_SPREAD"]["levels"] and spread["check"]["state"] == "needsReview"
+    assert any("원천에서 받지 못함" in r and "DGS2" in r for r in spread["check"]["reasons"])
+    assert "fetch" not in spread["check"]["ran"]
