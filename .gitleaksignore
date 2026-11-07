@@ -1,3 +1,5 @@
 # Owner-approved exemptions only (AGENTS.md). One fingerprint per line: commit:file:rule:line.
 # F30, approved 2026-11-07: a synthetic test key in the FRED redaction test, not a real key. The value was replaced later.
 0e2e37d9f8358f00d6d2da6f54ef25482273b67b:tests/test_market_rates.py:generic-api-key:274
+# F30 (2), approved 2026-11-07: the same synthetic value quoted in the friction log. The quote was removed later.
+b7a2bd8b9f72a9d107e92b5810b4791f8f496c0b:docs/harness/friction-log.md:generic-api-key:216
