@@ -100,13 +100,20 @@ function MarketTable({ rows, series }: { rows: readonly MarketRow[]; series: rea
   useEffect(() => {
     if (opened) detail.current?.scrollIntoView?.({ block: 'nearest' })
   }, [opened])
+  // Closing hands focus back to the row's name button, which the chart's own controls would otherwise drop to the page.
+  const close = (): void => {
+    const id = openId
+    setOpenId(null)
+    if (id !== null) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-testid="market-open-${id}"]`)?.focus())
+  }
   useEffect(() => {
     if (!opened) return
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setOpenId(null)
+      if (event.key === 'Escape' && !event.defaultPrevented) close()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened])
   const [sort, setSort] = useState<{ key: MarketSortKey; direction: SortDirection } | null>(null)
   const shown = useMemo(() => sortMarketRows(rows, sort?.key ?? null, sort?.direction ?? 'desc'), [rows, sort])
@@ -129,11 +136,11 @@ function MarketTable({ rows, series }: { rows: readonly MarketRow[]; series: rea
   return (
     <div className="mkt__table-wrap">
       {opened ? (
-        <section ref={detail} className="mkt__detail" data-testid="market-detail" aria-label={`${opened.name} 상세 차트`}>
-          <button type="button" className="btn btn--quiet mkt__detail-close" data-testid="market-detail-close" onClick={() => setOpenId(null)}>
+        <section ref={detail} id="market-detail" className="mkt__detail" data-testid="market-detail" aria-label={`${opened.name} 상세 차트`}>
+          <button type="button" className="btn btn--quiet mkt__detail-close" data-testid="market-detail-close" onClick={close}>
             닫기
           </button>
-          <MarketChart series={opened} />
+          <MarketChart key={opened.id} series={opened} />
         </section>
       ) : null}
       <table className="data-table mkt__table" data-testid="market-table">
@@ -156,7 +163,7 @@ function MarketTable({ rows, series }: { rows: readonly MarketRow[]; series: rea
         </thead>
         <tbody>
           {shown.map((row) => (
-            <MarketRowView key={row.id} row={row} selected={row.id === openId} onOpen={() => setOpenId(row.id)} />
+            <MarketRowView key={row.id} row={row} selected={row.id === openId} onOpen={() => (row.id === openId ? close() : setOpenId(row.id))} />
           ))}
         </tbody>
       </table>
@@ -211,7 +218,7 @@ function MarketRowView({ row, selected, onOpen }: { row: MarketRow; selected: bo
   return (
     <tr data-testid={`market-row-${row.id}`} data-review={review ? 'true' : undefined} data-selected={selected ? 'true' : undefined} className="mkt__row" onClick={onOpen}>
       <th scope="row" className="mkt__name">
-        <button type="button" className="mkt__open mkt__name-main" data-testid={`market-open-${row.id}`} aria-expanded={selected} aria-label={`${row.name} 차트 열기`}>
+        <button type="button" className="mkt__open mkt__name-main" data-testid={`market-open-${row.id}`} aria-pressed={selected} aria-controls="market-detail" aria-label={`${row.name} 차트 ${selected ? '닫기' : '열기'}`}>
           {row.name}
         </button>
         <span className="mkt__sub">{`${row.group} · ${row.currency}`}</span>

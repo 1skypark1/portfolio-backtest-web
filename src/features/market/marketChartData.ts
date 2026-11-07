@@ -2,6 +2,7 @@
 // Pure, so the cases can be tested without a canvas.
 
 import { yearEndIndices } from '../../components/charts/dataZones'
+import { niceExtent } from '../../components/charts/riskReturnData'
 import { plain } from '../../lib/format'
 import type { MarketSeries } from '../../lib/market'
 
@@ -15,7 +16,7 @@ export function levelText(value: number, rate: boolean): string {
   return rate ? `${plain(value, 2)}%` : plain(value, 2)
 }
 
-/** The value axis fitted to what is shown, padded 5% of its span each side. Never anchored at zero: a close level far from zero would be flat. */
+/** The value axis fitted to what is shown, snapped to round tick values. Never anchored at zero: a close level far from zero would be flat. */
 export function axisBounds(shown: readonly ArrayLike<number>[]): { min: number; max: number } {
   let low = Infinity
   let high = -Infinity
@@ -26,8 +27,8 @@ export function axisBounds(shown: readonly ArrayLike<number>[]): { min: number; 
     }
   }
   if (low > high) return { min: 0, max: 1 }
-  const pad = high === low ? Math.max(Math.abs(low) * 0.05, 0.5) : (high - low) * 0.05
-  return { min: low - pad, max: high + pad }
+  const { min, max } = niceExtent([low, high], 0.05, Math.max(Math.abs(low) * 0.05, 0.5))
+  return { min, max }
 }
 
 /** The table twin: the first close, the last close of each calendar year, and the final close, with their dates. */

@@ -55,9 +55,8 @@ export function MarketChart({ series }: { series: MarketSeries }) {
         type: 'value',
         min,
         max,
-        scale: true,
         ...valueAxisStyle(theme),
-        axisLabel: { ...valueAxisStyle(theme).axisLabel, formatter: (v: number) => (rate ? `${v.toFixed(2)}%` : levelText(v, false)) },
+        axisLabel: { ...valueAxisStyle(theme).axisLabel, formatter: (v: number) => levelText(v, rate) },
       },
       dataZoom: zoomControls(theme).map((z) => ({ ...z, ...(range ?? FULL_RANGE) })),
       series: [
@@ -74,7 +73,7 @@ export function MarketChart({ series }: { series: MarketSeries }) {
     }
     // `zoom.version` and `zoom.settled` are the signals to re-read the zoom position.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [series, dates, levels, rate, theme, narrow, zoom.version, zoom.settled])
+  }, [series, dates, levels, rate, theme, zoom.version, zoom.settled])
 
   const table = useMemo<ChartTable>(() => ({ columns: ['날짜', rate ? '금리(%)' : `종가(${series.currency})`], rows: tableRows(dates, series.levels, rate) }), [dates, series.levels, series.currency, rate])
 

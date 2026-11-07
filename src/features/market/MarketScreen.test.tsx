@@ -81,7 +81,7 @@ describe('MarketView states', () => {
     const html = renderToString(<MarketView today={FRESH} state={ready([series({ id: 'SP500', name: 'S&P500' })])} />)
     expect(html).toContain('data-testid="market-open-SP500"')
     expect(html).toContain('S&amp;P500 차트 열기')
-    expect(html).not.toContain('market-detail')
+    expect(html).not.toContain('data-testid="market-detail"')
   })
 
   it('shows 확인 필요 with the reason on a row whose source could not be used, and no numbers for it', () => {

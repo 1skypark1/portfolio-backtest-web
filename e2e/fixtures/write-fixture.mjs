@@ -8,10 +8,6 @@ import { buildFixture } from './make-fixture.ts'
 
 export const DEFAULT_FIXTURE_DIR = resolve(fileURLToPath(new URL('../../node_modules/.cache/pbl-e2e-fixture', import.meta.url)))
 
-/**
- * Three market assets with their own dates and currencies: one whose source could not be used (no numbers), one that
- * failed a check but still has its numbers, and one that passed. The dates are in 2025, so the stale-data banner shows.
- */
 /** About three years of weekday closes with a gentle wave, long enough for the period shortcuts of the detail chart. */
 function longSeries() {
   const dates = []
@@ -26,6 +22,10 @@ function longSeries() {
   return { dates, levels }
 }
 
+/**
+ * Four market assets with their own dates and currencies: a long one for the detail chart, one whose source could not be used (no numbers), one that
+ * failed a check but still has its numbers, and one that passed. The dates are in 2025, so the stale-data banner shows.
+ */
 export function buildMarketFixture() {
   const ran = ['source', 'empty', 'positive', 'dailyMove', 'freshness']
   const check = { state: 'ok', reasons: [], ran }
