@@ -176,3 +176,9 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 - Seen: 2026-11-07. 소유자가 "모두 추천대로"라고 답했다. 지휘 세션은 원본 체크아웃 `npm run check`를 백그라운드로 돌리고 턴을 끝냈다. 이어서 그 알림 턴에서 push한 뒤 #6과 게이트웨이 시험 수정 세션을 열려 했는데, 앱이 "소유자 말에서 시작된 턴에서만 연다"며 거부했다. 두 세션은 카드로 남아 소유자가 눌러야 시작한다. 소유자는 막 계획된 세션을 알아서 열라고 지시한 참이었다.
 - 결정: [프로세스](process.md#소유자-부재-중-진행)에 적었다. 세션은 소유자 턴이나 그 뒤의 side-sessions 이벤트 턴에서만 열린다. 소유자 턴에서 열 세션이 있으면 게이트를 포그라운드로 돌리거나 세션을 먼저 연다.
 - Status: 변경함.
+
+## F26. 워크트리 `npm run check`가 `.venv` 없이 `test:py`에서 멈춘다 (2026-11-07)
+
+- Seen: 2026-11-07. #6 구현 세션이 워크트리에서 `npm run check`를 돌렸더니 `test:py`가 `.venv/bin/python: No such file or directory`(127)로 끝났다. 시스템 `python3`는 3.9라 `numpy==2.5.4`를 찾지 못해 `python3 -m venv`로는 설치가 안 됐다.
+- 결정: 워크트리에서는 `/opt/homebrew/bin/python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt`로 만든다(`.venv/`는 gitignore). 워크트리 결과는 실제 데이터 시험을 건너뛰므로 데이터 변경의 근거가 아닌 점은 그대로다. `AGENTS.md`·`process.md`에는 옮기지 않았다(한 줄 레시피, 여기에 둔다).
+- Status: 기록함. 다음 세션들이 같은 경로로 막히면 process.md의 워크트리 절에 올린다.
