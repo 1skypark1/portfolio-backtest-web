@@ -26,7 +26,8 @@ LEVEL_DIGITS = 6
 DEFAULT_STALE_AFTER = 3
 DEFAULT_ANNUALIZATION_DAYS = 252
 DEFAULT_FETCH_START = "2000-01-01"
-FETCH_SESSIONS = ("nyse", "utcDay")
+FETCH_SESSIONS = ("nyse", "futures", "utcDay")
+DEFAULT_FETCH_SESSION = "nyse"
 DATE_PATTERN = r"\d{4}-\d{2}-\d{2}"
 ID_PATTERN = r"[A-Z0-9_]+"
 
@@ -45,7 +46,7 @@ def check_market_config(config: dict) -> None:
     """Reject a config the builder could not honour, with a message instead of a KeyError later."""
     if config.get("schemaVersion") != SCHEMA_VERSION:
         raise MarketConfigError(f"market.json schemaVersion {config.get('schemaVersion')!r}, 기대값 {SCHEMA_VERSION}")
-    _check_stale_after(config.get("staleAfterTradingDays", DEFAULT_STALE_AFTER), "staleAfterTradingDays")
+    _check_positive_int(config.get("staleAfterTradingDays", DEFAULT_STALE_AFTER), "staleAfterTradingDays")
     _check_day(config.get("fetchStart", DEFAULT_FETCH_START), "fetchStart")
     seen: set[str] = set()
     for entry in config.get("assets", []):
@@ -65,7 +66,7 @@ def check_market_config(config: dict) -> None:
         move = entry.get("maxDailyMove")
         if "maxDailyMove" not in entry or isinstance(move, bool) or not isinstance(move, (int, float)) or not 0 < move < 1:
             raise MarketConfigError(f"{asset_id}: maxDailyMove는 0 초과 1 미만의 비율이어야 함(받은 값 {move!r})")
-        _check_stale_after(entry.get("staleAfterTradingDays", DEFAULT_STALE_AFTER), f"{asset_id}: staleAfterTradingDays")
+        _check_positive_int(entry.get("staleAfterTradingDays", DEFAULT_STALE_AFTER), f"{asset_id}: staleAfterTradingDays")
         _check_positive_int(entry.get("annualizationDays", DEFAULT_ANNUALIZATION_DAYS), f"{asset_id}: annualizationDays")
         source = entry["source"]
         if not {"raw", "symbol", "column"} <= source.keys() or source["column"] not in ("close", "value"):
@@ -74,16 +75,13 @@ def check_market_config(config: dict) -> None:
             fetch = source["fetch"]
             if not isinstance(fetch, dict) or not isinstance(fetch.get("adapter"), str) or not fetch["adapter"]:
                 raise MarketConfigError(f"{asset_id}: source.fetch는 adapter 이름이 있는 객체여야 함")
-            if fetch.get("session", FETCH_SESSIONS[0]) not in FETCH_SESSIONS:
+            if fetch.get("session", DEFAULT_FETCH_SESSION) not in FETCH_SESSIONS:
                 raise MarketConfigError(f"{asset_id}: source.fetch.session {fetch.get('session')!r}는 {list(FETCH_SESSIONS)} 중 하나여야 함")
 
 
 def _check_positive_int(value, name: str) -> None:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise MarketConfigError(f"{name}는 1 이상의 정수여야 함(받은 값 {value!r})")
-
-
-_check_stale_after = _check_positive_int
 
 
 def _check_day(value, name: str) -> None:
@@ -105,7 +103,8 @@ def _source_labels() -> dict[str, str]:
     return {adapter.source_id: adapter.label for adapter in default_adapters().values()}
 
 
-def build_market_file(layout: Layout, config: dict, now: dt.datetime) -> dict:
+def build_market_file(layout: Layout, config: dict, now: dt.datetime, fetched: dict[str, str] | None = None) -> dict:
+    """`fetched` is the stage's outcome per fetched asset (id -> "ok" or why not): an asset whose latest fetch failed is marked."""
     now = now.astimezone(dt.timezone.utc)
     default_stale = config.get("staleAfterTradingDays", DEFAULT_STALE_AFTER)
     labels = _source_labels()
@@ -113,15 +112,19 @@ def build_market_file(layout: Layout, config: dict, now: dt.datetime) -> dict:
         "schemaVersion": SCHEMA_VERSION,
         "generatedAt": now.isoformat(timespec="seconds"),
         "staleAfterTradingDays": default_stale,
-        "assets": [_build_asset(layout, entry, labels, now.date(), default_stale) for entry in config["assets"]],
+        "assets": [_build_asset(layout, entry, labels, now.date(), default_stale, (fetched or {}).get(entry["id"])) for entry in config["assets"]],
     }
+
+
+class FetchError(RuntimeError):
+    """A fetch that cannot be honoured for a reason of the stage's own (not the source's): the row says so."""
 
 
 class _Unusable(Exception):
     """A check that withholds the asset's values: the message is the reason shown on its row."""
 
 
-def _build_asset(layout: Layout, entry: dict, labels: dict[str, str], today: dt.date, default_stale: int) -> dict:
+def _build_asset(layout: Layout, entry: dict, labels: dict[str, str], today: dt.date, default_stale: int, fetch_outcome: str | None = None) -> dict:
     source = entry["source"]
     out = {
         "id": entry["id"], "name": entry["name"], "group": entry["group"], "currency": entry["currency"], "kind": entry["kind"],
@@ -131,6 +134,10 @@ def _build_asset(layout: Layout, entry: dict, labels: dict[str, str], today: dt.
     }
     ran: list[str] = []
     reasons: list[str] = []
+    if "fetch" in source:
+        ran.append("fetch")
+        if fetch_outcome is not None and fetch_outcome != "ok":  # the source refused this run: what is shown is from an earlier one
+            reasons.append(f"원천에서 받지 못함(이전에 받은 값이 있으면 그 값을 보임): {fetch_outcome}")
     try:
         ran.append("source")
         dates, raw_levels = _read_source(layout, source)
@@ -157,6 +164,8 @@ def _fetch_cutoff(session: str, now: dt.datetime) -> str:
     """The last day whose bar is complete (CONTRACT 9.2 `fetch.session`). Bars after it are forming and are never stored."""
     if session == "utcDay":
         return (now.date() - dt.timedelta(days=1)).isoformat()
+    if session == "futures":  # COMEX and ICE bars run to 17:00 ET, half an hour past the NYSE rule
+        return last_complete_session(now - dt.timedelta(hours=1))
     return last_complete_session(now)
 
 
@@ -168,6 +177,7 @@ def fetch_market_sources(layout: Layout, config: dict, now: dt.datetime, adapter
     """
     now = now.astimezone(dt.timezone.utc)
     start = config.get("fetchStart", DEFAULT_FETCH_START)
+    available = adapters if adapters is not None else default_adapters()
     outcome: dict[str, str] = {}
     for entry in config["assets"]:
         source = entry["source"]
@@ -175,16 +185,16 @@ def fetch_market_sources(layout: Layout, config: dict, now: dt.datetime, adapter
         if fetch is None:
             continue
         try:
-            adapter = (adapters if adapters is not None else default_adapters()).get(fetch["adapter"])
+            adapter = available.get(fetch["adapter"])
             if adapter is None:
-                raise LookupError(f"어댑터 {fetch['adapter']}가 없음")
+                raise FetchError(f"어댑터 {fetch['adapter']}가 없음")
             if adapter.source_id != source["raw"]:
-                raise LookupError(f"어댑터 {fetch['adapter']}의 source_id {adapter.source_id}가 설정의 raw {source['raw']}와 다름")
-            end = _fetch_cutoff(fetch.get("session", FETCH_SESSIONS[0]), now)
+                raise FetchError(f"어댑터 {fetch['adapter']}의 source_id {adapter.source_id}가 설정의 raw {source['raw']}와 다름")
+            end = _fetch_cutoff(fetch.get("session", DEFAULT_FETCH_SESSION), now)
             result = adapter.fetch({"symbol": source["symbol"]}, start, end)
             frame = result.df[["date", source["column"]]]
             if frame.empty:
-                raise LookupError("받은 행이 없음")
+                raise FetchError("받은 행이 없음")
             write_raw(layout.market_raw_dir, source["raw"], source["symbol"], frame, {
                 "source": source["raw"], "symbol": source["symbol"], "url": result.url, "retrievedAt": now.isoformat(timespec="seconds"),
                 "processingNote": result.note, "license": adapter.license,
@@ -276,7 +286,7 @@ def run_market_stage(layout: Layout, now: dt.datetime | None = None, log=print, 
     try:
         config = load_market_config(layout.market_config_path)
         record["fetch"] = fetch_market_sources(layout, config, started, adapters, log)
-        document = build_market_file(layout, config, started)
+        document = build_market_file(layout, config, started, record["fetch"])
         atomic_write_json(layout.market_path, document, indent=None)
         record.update(status="ok", assets={a["id"]: a["check"]["state"] for a in document["assets"]})
         needs = [a["id"] for a in document["assets"] if a["check"]["state"] != "ok"]

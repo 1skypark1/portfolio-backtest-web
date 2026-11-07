@@ -67,6 +67,13 @@ def test_each_source_response_parses_into_dated_closes_and_a_blank_close_is_drop
     assert list(result.df.columns) == ["date", "value"]
 
 
+def test_a_bar_after_the_end_of_the_window_is_a_session_in_progress_and_is_clipped(monkeypatch):
+    bars = [(utc("2026-11-04", 13), 33.4), (utc("2026-11-05", 13), 33.6), (utc("2026-11-06", 13), 33.1)]
+    monkeypatch.setattr(yahoo_module, "http_get", lambda url, **_k: chart_body("SI=F", "America/New_York", bars))
+    result = default_adapters()["yahoo_value"].fetch({"symbol": "SI=F"}, "2026-10-01", "2026-11-05")
+    assert list(result.df["date"]) == ["2026-11-04", "2026-11-05"]
+
+
 def test_bitcoin_keeps_its_weekend_closes(monkeypatch):
     tz, bars, _ = FIXTURES["BTC-USD"]
     monkeypatch.setattr(yahoo_module, "http_get", lambda url, **_k: chart_body("BTC-USD", tz, bars))
@@ -94,6 +101,7 @@ def test_the_shipped_config_has_the_five_new_assets_fetched_from_yahoo_with_thei
     for asset_id in NEW_IDS:
         asset = by_id[asset_id]
         assert asset["source"]["raw"] == "yahoo" and asset["source"]["symbol"] == SYMBOLS[asset_id]
+        assert asset["source"]["fetch"]["adapter"] == "yahoo_value" and asset["source"]["fetch"].get("session", "nyse") == {"BTC": "utcDay", "SILVER": "futures", "DXY": "futures"}.get(asset_id, "nyse")  # noqa: E501
         assert asset["source"]["fetch"]["adapter"] == "yahoo_value" and asset["source"]["column"] == "value"
         assert 0 < asset["maxDailyMove"] < 1  # a limit of its own, written in the file
     assert [a["id"] for a in config["assets"]] == ["SP500", "NDX", "KOSPI", "KOSDAQ", "GOLD", "SILVER", "BTC", "USDKRW", "DXY", "SCHD"]
@@ -232,6 +240,19 @@ def test_a_blocked_source_marks_only_that_row_as_needing_review(tmp_path):
     assert any("SILVER" in line and "block" in line for line in logs)
 
 
+def test_a_blocked_source_marks_the_row_at_once_even_when_the_old_numbers_are_still_fresh(tmp_path):
+    layout = market_project(tmp_path)
+    stage(layout, Scripted(frames_for()))
+    blocked = Scripted(frames_for())
+    blocked.blocked.add("^KS11")
+    _, _, doc, _ = stage(layout, blocked, now=MARKET_NOW + dt.timedelta(days=1))  # Saturday: the numbers are 1 trading day old
+    kospi = by_id(doc)["KOSPI"]
+    assert kospi["levels"] and kospi["check"]["state"] == "needsReview"
+    [reason] = kospi["check"]["reasons"]  # only the refusal: nothing else is wrong with the numbers
+    assert "원천에서 받지 못함" in reason
+    assert by_id(doc)["KOSDAQ"]["check"]["state"] == "ok"
+
+
 def test_a_blocked_source_keeps_the_previous_cache_and_freshness_then_says_how_old_it_is(tmp_path):
     layout = market_project(tmp_path)
     stage(layout, Scripted(frames_for()))
@@ -242,6 +263,7 @@ def test_a_blocked_source_keeps_the_previous_cache_and_freshness_then_says_how_o
     kospi = by_id(doc)["KOSPI"]
     assert kospi["dates"][-1] == "2026-11-05" and kospi["check"]["state"] == "needsReview"  # the old numbers stay, flagged
     assert any("거래일 지남" in r for r in kospi["check"]["reasons"])
+    assert any("원천에서 받지 못함" in r and "block" in r for r in kospi["check"]["reasons"]) and kospi["check"]["ran"][0] == "fetch"
     assert "block" in record["fetch"]["KOSPI"]
 
 
@@ -266,9 +288,17 @@ def test_a_bar_that_is_still_forming_is_never_stored(tmp_path):
     adapter = Scripted(every_day)
     _, _, doc, _ = stage(layout, adapter)
     calls = {symbol: end for symbol, _, end in adapter.calls}
-    assert calls["^KS11"] == "2026-11-06" and calls["SI=F"] == "2026-11-06"  # nyse: the last complete session
+    assert calls["^KS11"] == "2026-11-06" and calls["^KQ11"] == "2026-11-06"  # nyse: the last complete session
+    assert calls["SI=F"] == "2026-11-05" and calls["DX-Y.NYB"] == "2026-11-05"  # futures: 17:00 ET has not come (22:00 UTC is 17:00 EST, the hour's margin keeps it out)
     assert calls["BTC-USD"] == "2026-11-05"  # utcDay: the day before today
     assert by_id(doc)["BTC"]["dates"][-1] == "2026-11-05"
+
+
+def test_the_futures_cutoff_takes_the_day_once_17_00_et_has_passed(tmp_path):
+    layout = market_project(tmp_path)
+    adapter = Scripted(frames_for())
+    stage(layout, adapter, now=dt.datetime(2026, 11, 6, 23, 30, tzinfo=dt.timezone.utc))  # 18:30 EST
+    assert {symbol: end for symbol, _, end in adapter.calls}["SI=F"] == "2026-11-06"
 
 
 def test_the_nyse_cutoff_waits_for_the_close_and_skips_the_weekend(tmp_path):
@@ -390,5 +420,5 @@ def test_blocking_every_new_source_leaves_the_backtest_result_byte_identical(pro
     assert backtest_outputs(project) == {k: v for k, v in backtest_outputs(reference).items()}
     doc = read_json(project.market_path)
     # The first run's cache is kept, so the rows show their old numbers, still inside the freshness limit here.
-    assert all(by_id(doc)[a]["dates"] for a in NEW_IDS)
+    assert all(by_id(doc)[a]["dates"] and by_id(doc)[a]["check"]["state"] == "needsReview" for a in NEW_IDS)
     assert all("simulated outage" in read_json(project.market_run_path)["fetch"][a] for a in NEW_IDS)
