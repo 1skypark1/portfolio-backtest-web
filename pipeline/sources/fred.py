@@ -1,4 +1,4 @@
-"""FRED fredgraph.csv. Flaky: bare UA through urllib, one request at a time, retries, a bounded total time."""
+"""FRED fredgraph.csv. Flaky: project-named UA through urllib, one request at a time, retries, a bounded total time."""
 from __future__ import annotations
 
 import io
@@ -6,7 +6,7 @@ import time
 
 import pandas as pd
 
-from .base import FetchResult, SourceAdapter, SourceError, clip_dates, dedupe_rows, http_get
+from .base import HONEST_USER_AGENT, FetchResult, SourceAdapter, SourceError, clip_dates, dedupe_rows, http_get
 
 BASE = "https://fred.stlouisfed.org/graph/fredgraph.csv"
 
@@ -30,7 +30,7 @@ class FredAdapter(SourceAdapter):
         if self._deadline is None:
             self._deadline = time.monotonic() + self.budget_s
         url = self.url_for(spec)
-        body = http_get(url, attempts=self.attempts, timeout=45, backoff_s=5.0, use_urllib=True, deadline=self._deadline)
+        body = http_get(url, attempts=self.attempts, timeout=45, backoff_s=5.0, use_urllib=True, deadline=self._deadline, user_agent=HONEST_USER_AGENT)
         time.sleep(self.pause_s)
         df, missing = parse_fred_csv(body, spec["symbol"])
         # FRED may ignore cosd, so the range is filtered here.

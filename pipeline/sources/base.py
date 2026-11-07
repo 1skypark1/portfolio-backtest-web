@@ -11,6 +11,8 @@ import pandas as pd
 import requests
 
 USER_AGENT = "Mozilla/5.0"
+# FRED times out on the generic browser string above, so its requests name the project instead (friction log F28).
+HONEST_USER_AGENT = "portfolio-backtest-lab/1.0"
 REQUEST_TIMEOUT_S = 45
 
 
@@ -50,6 +52,7 @@ def http_get(
     backoff_s: float = 3.0,
     use_urllib: bool = False,
     deadline: float | None = None,
+    user_agent: str = USER_AGENT,
 ) -> bytes:
     """GET one URL at a time with retries and backoff. deadline (time.monotonic) bounds the total time."""
     last_error: Exception | None = None
@@ -60,10 +63,10 @@ def http_get(
         limit = timeout if deadline is None else max(1.0, min(timeout, deadline - time.monotonic()))
         try:
             if use_urllib:
-                request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+                request = urllib.request.Request(url, headers={"User-Agent": user_agent})
                 with urllib.request.urlopen(request, timeout=limit) as response:
                     return response.read()
-            response = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=limit)
+            response = requests.get(url, headers={"User-Agent": user_agent}, timeout=limit)
             response.raise_for_status()
             return response.content
         except (urllib.error.URLError, requests.RequestException, TimeoutError, OSError) as exc:

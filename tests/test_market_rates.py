@@ -226,3 +226,44 @@ def test_a_leg_that_could_not_be_fetched_marks_the_spread_too_while_the_old_numb
     assert spread["levels"] == by_id(first)["UST_SPREAD"]["levels"] and spread["check"]["state"] == "needsReview"
     assert any("원천에서 받지 못함" in r and "DGS2" in r for r in spread["check"]["reasons"])
     assert "fetch" not in spread["check"]["ran"]
+
+
+def test_fred_requests_name_the_project_and_other_sources_keep_their_user_agent(monkeypatch):
+    """F28: FRED times out on the generic browser string, so only its requests carry the honest name."""
+    import urllib.request
+
+    import pipeline.sources.base as base
+    from pipeline.sources.fred import FredAdapter
+
+    seen = {}
+
+    class Reply:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def read(self):
+            return csv_body("DGS2", [("2026-11-05", "3.58")])
+
+    def fake_urlopen(request, timeout=None):
+        seen["fred"] = request.get_header("User-agent")
+        return Reply()
+
+    class Response:
+        content = b"{}"
+
+        def raise_for_status(self):
+            pass
+
+    def fake_get(url, headers=None, timeout=None):
+        seen["other"] = headers["User-Agent"]
+        return Response()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(base.requests, "get", fake_get)
+    FredAdapter(pause_s=0).fetch({"symbol": "DGS2"}, "2026-11-01", "2026-11-06")
+    base.http_get("https://example.invalid/x")
+    assert seen["fred"] == "portfolio-backtest-lab/1.0"
+    assert seen["other"] == "Mozilla/5.0"
