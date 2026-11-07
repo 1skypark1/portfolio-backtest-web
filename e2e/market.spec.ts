@@ -101,3 +101,65 @@ test('shows the sparkline and says 가격 기준 in the table header', async ({ 
   await expect(page.getByTestId('market-row-SP500').locator('svg.mkt__spark')).toBeVisible()
   await expect(page.getByTestId('market-table').locator('caption')).toContainText('가격 기준')
 })
+
+test.describe('the detail chart', () => {
+  test.use({ viewport: { width: 1440, height: 1000 } })
+
+  async function openDetail(page: import('@playwright/test').Page, id = 'KOSPI', drawn = true) {
+    await page.goto('/#/market')
+    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId('market-detail')).toHaveCount(0)
+    await page.getByTestId(`market-row-${id}`).click()
+    const chart = page.getByTestId('market-detail-chart')
+    if (drawn) await expect(chart.locator('canvas').first()).toBeVisible({ timeout: 20_000 })
+    return chart
+  }
+
+  test('a row opens the whole close series as a chart, and 닫기 closes it', async ({ page }) => {
+    const chart = await openDetail(page)
+    await expect(chart).toContainText('코스피 종가')
+    await expect(chart.getByTestId('zoom-reset')).toHaveCount(0)
+    await page.getByTestId('market-detail-close').click()
+    await expect(page.getByTestId('market-detail')).toHaveCount(0)
+  })
+
+  test('the name button opens it from the keyboard, and Escape closes it', async ({ page }) => {
+    await page.goto('/#/market')
+    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    await page.getByTestId('market-open-SP500').focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByTestId('market-detail-chart')).toContainText('S&P500 종가')
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('market-detail')).toHaveCount(0)
+  })
+
+  test('a period shortcut zooms, 「원래대로」 and a double click undo it', async ({ page }) => {
+    const chart = await openDetail(page)
+    const shortcut = chart.getByRole('radio', { name: '2022' }) // the fixture's closes start in January 2022
+    await shortcut.click({ force: true })
+    await expect(chart.getByTestId('zoom-reset')).toBeVisible()
+    await chart.getByRole('button', { name: /확대 원래대로/ }).click()
+    await expect(chart.getByTestId('zoom-reset')).toHaveCount(0)
+    await expect(chart.getByRole('radio', { name: '전체' })).toBeChecked()
+    await shortcut.click({ force: true })
+    await expect(chart.getByTestId('zoom-reset')).toBeVisible()
+    await chart.locator('canvas').first().dblclick()
+    await expect(chart.getByTestId('zoom-reset')).toHaveCount(0)
+  })
+
+  test('shows its own empty message for an asset with no closes', async ({ page }) => {
+    const chart = await openDetail(page, 'NDX', false)
+    await expect(chart).toContainText('그릴 종가가 모자랍니다')
+  })
+})
+
+for (const width of [320, 390]) {
+  test(`the detail chart opens without sideways overflow at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/#/market')
+    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    await page.getByTestId('market-row-KOSPI').click()
+    await expect(page.getByTestId('market-detail-chart').locator('canvas').first()).toBeVisible({ timeout: 20_000 })
+    expect(await overflowOffenders(page)).toEqual([])
+  })
+}

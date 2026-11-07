@@ -224,3 +224,36 @@
     margin-left: 0;
   }
 }
+
+/* The detail chart opens above the table; a row opens it, and the name is the keyboard way in. */
+.mkt__detail {
+  position: relative;
+  margin-bottom: var(--space-4);
+  min-width: 0;
+}
+
+.mkt__detail-close {
+  display: block;
+  margin: 0 0 var(--space-2) auto;
+}
+
+.mkt__row {
+  cursor: pointer;
+}
+
+.mkt__row[data-selected='true'] {
+  background: var(--panel);
+}
+
+.mkt__open {
+  all: unset;
+  display: block;
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.mkt__open:focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 2px;
+}

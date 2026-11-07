@@ -77,6 +77,13 @@ describe('MarketView states', () => {
     expect(html.match(/<tr/g)?.length).toBe(3) // header + two rows
   })
 
+  it('gives each row a way to open its chart, and shows no chart until one is chosen', () => {
+    const html = renderToString(<MarketView today={FRESH} state={ready([series({ id: 'SP500', name: 'S&P500' })])} />)
+    expect(html).toContain('data-testid="market-open-SP500"')
+    expect(html).toContain('S&amp;P500 차트 열기')
+    expect(html).not.toContain('data-testid="market-detail"')
+  })
+
   it('shows 확인 필요 with the reason on a row whose source could not be used, and no numbers for it', () => {
     const html = renderToString(
       <MarketView today={FRESH} state={ready([series({ id: 'NDX', name: '나스닥100', dates: [], levels: [], check: { state: 'needsReview', reasons: ['원천 파일이 없음: yahoo/NDX.parquet'], ran: ['source'] } })])} />,
