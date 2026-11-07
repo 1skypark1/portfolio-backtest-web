@@ -182,3 +182,10 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 - Seen: 2026-11-07. #6 구현 세션이 워크트리에서 `npm run check`를 돌렸더니 `test:py`가 `.venv/bin/python: No such file or directory`(127)로 끝났다. 시스템 `python3`는 3.9라 `numpy==2.5.4`를 찾지 못해 `python3 -m venv`로는 설치가 안 됐다.
 - 결정: 워크트리에서는 `/opt/homebrew/bin/python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt`로 만든다(`.venv/`는 gitignore). 워크트리 결과는 실제 데이터 시험을 건너뛰므로 데이터 변경의 근거가 아닌 점은 그대로다. `AGENTS.md`·`process.md`에는 옮기지 않았다(한 줄 레시피, 여기에 둔다).
 - Status: 기록함. 다음 세션들이 같은 경로로 막히면 process.md의 워크트리 절에 올린다.
+
+## F27. 계약의 필수 필드를 늘렸는데 e2e 합성 픽스처를 놓쳐 `main` CI가 빨갰다 (2026-11-07)
+
+- Seen: 2026-11-07. #8이 `market.json`에 필수 필드 `annualizationDays`를 더했다. vitest·pytest·`check:data`는 통과했지만 e2e(`check` 밖)의 합성 시장 픽스처에 그 필드가 없어 시장 e2e 5건이 실패했고, 병합 push의 CI 실행 42328473688이 실패했다. #7 세션이 고쳐 `62da30c`에서 통과했다.
+- 결정: 데이터 파일의 필수 필드를 바꾸는 변경은 병합 전에 e2e 픽스처 생성기(`e2e/fixtures/write-fixture.mjs`)를 같은 필드로 `grep`해 확인하고, 시장 스펙(`e2e/market.spec.ts`)을 한 번 돌린다. 규칙은 `process.md`에 옮기지 않았다(재발하면 올린다).
+- Status: 기록함.
+

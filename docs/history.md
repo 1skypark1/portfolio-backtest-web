@@ -19,7 +19,9 @@
 - 게이트: 워크트리 `check`(TS 759, 건너뜀 42·pytest 854, 건너뜀 30)는 데이터 변경의 근거가 못 된다. 원본 체크아웃(`main`에 ff 병합 뒤, `--incremental` 뒤): `check` vitest 800(건너뜀 1: wasm↔native, `check:data`가 돌린다)·pytest 884(건너뜀 0, 실데이터 4/4)·cargo·도구 40, `check:data` 대조 371건 Rust↔Python 차이 0, wasm↔native 4/4. 소스 응답 픽스처 파싱 5개(회귀 포함 새 pytest 약 40건, 건너뜀 없음). `--incremental` 뒤 `market.json` 10개 자산 모두 정상, 「시장」 탭을 앱 미리보기(dev 서버)에서 실데이터로 확인했다.
 - 검토: 1차 검토: 차단 1, 수정 권장 8(code-review Standards 5·Spec 1, data-auditor 2). 차단은 원천이 막혔는데 이전 캐시가 있으면 줄이 최신성 검사에 걸릴 때까지 정상으로 보이던 것이다(받기 실패를 줄의 사유로 올려 고침). 권장 반영: 마감이 17:00 ET인 은·달러인덱스의 `futures` 컷오프, 스테이지 자체 실패용 `FetchError`, 실행당 한 번의 어댑터 조회, `DEFAULT_FETCH_SESSION`, 별칭 제거, CONTRACT의 거절 설정 목록, 코스피·코스닥 최신성 7거래일, 잘린 응답이 캐시를 덮지 않게 함. 반영하지 않음: `"fetch" in source` 분기 모으기(세 곳이라 작음), `annualizationDays`를 파일에 싣는 것(#7이 쓸 값이라 유지). 재검토: data-auditor 차단 0이라 하지 않았다.
 - 한계: 픽스처는 v8 응답 모양을 손으로 만든 것이고 실제 캡처가 아니다(시각대 변환은 어댑터 경로로 검사하고 실데이터 업데이트로 확인했다). 첫 날이 같고 중간이 비거나 끝이 짧은 응답은 이력 길이 검사에 잡히지 않는다. 코스닥의 기준일이 코스피보다 하루 늦다(2026-11-05 대 11-06, 검사는 통과, 원천 지연으로 보이나 원인은 확인하지 않았다). 비트코인 최신성은 평일만 세어 주말 지연을 적게 센다(경고가 이른 쪽은 아니다).
-- 마찰과 결정: 워크트리에 `.venv`가 없어 만들었다(F26). 병합 전 `npm run check`가 이전 작업 트리를 읽어 1건 실패했다(컷오프 수정과 겹쳐 돌린 탓, 수정 뒤 재실행에서 통과). CI는 push 뒤 확인해 아래에 적는다.
+- 마찰과 결정: 워크트리에 `.venv`가 없어 만들었다(F26). 병합 전 `npm run check`가 이전 작업 트리를 읽어 1건 실패했다(컷오프 수정과 겹쳐 돌린 탓, 수정 뒤 재실행에서 통과). 
+- CI: 병합 push `d347984`의 `main` 실행 42328473688은 실패했다. 원인: `market.json`에 필수 필드 `annualizationDays`를 더하면서 e2e 합성 픽스처(`e2e/fixtures/write-fixture.mjs`)를 고치지 않아 시장 탭 e2e 5건이 파일을 거절했다. e2e는 `check` 밖이라 게이트에서 잡히지 않았다. #7 세션이 같은 문제를 보고 고쳤고(`b5da88d`), 그 push `62da30c`의 실행 42330240365는 통과했다(https://github.com/1skypark1/portfolio-backtest-web/actions/runs/42330240365). 그 사이 `main` CI가 한동안 빨갰다.
+- 마찰: [F27](harness/friction-log.md). 계약의 필수 필드를 늘리면 e2e 픽스처 생성기와 `npm run e2e` 시장 스펙을 같이 확인해야 한다.
 
 ## 2026-11-07: #6 병합 뒤 정리와 대기 세션 (지휘 세션, Claude Opus 5.5)
 
