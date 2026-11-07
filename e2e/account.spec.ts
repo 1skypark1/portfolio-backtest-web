@@ -856,6 +856,11 @@ const GATEWAY_CSP =
   "default-src 'self'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 test.describe('under the gateway policy', () => {
+  // A request still in route.fetch when the test ends would otherwise fail with "Test ended" (friction log F29).
+  test.afterEach(async ({ page }) => {
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+  })
+
   async function underPolicy(page: Page, gw: FakeGateway): Promise<void> {
     await page.addInitScript(() => {
       const w = window as unknown as { __csp: string[]; __theme: { at: string; rootParsed: boolean } | null }

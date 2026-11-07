@@ -204,4 +204,6 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 
 - Seen: 2026-11-07. #9 병합 전 원본 체크아웃 `npm run test:e2e` 세 번 중 두 번에서 `account.spec.ts:875`의 `route.fetch`가 "Test ended"로 오류 1건을 남겼고(한 번은 종료 코드 1), 세 번째는 통과했다. 변경과 무관한 정리(teardown) 경합으로 보인다.
 - 결정: 고치지 않았다. 재발하면 그 테스트의 라우트 정리를 연다.
-- Status: 기록함.
+- Seen: 2026-11-07(2). 지휘 세션의 병합 전 원본 체크아웃 e2e에서 두 번 연속 같은 오류(종료 코드 1, 142 통과). CI도 e2e를 돌려 `main`을 빨갛게 할 수 있다.
+- 결정: `under the gateway policy` 묶음에 `afterEach`로 `page.unrouteAll({ behavior: 'ignoreErrors' })`를 넣었다. 테스트가 끝날 때 아직 `route.fetch` 중인 처리기를 버린다.
+- Status: 변경함.
