@@ -5,7 +5,9 @@
 ## 2026-11-07: gitleaks 가짜 키 면제 (지휘 세션, Claude Opus 5.5)
 
 - 한 일: `0beb473` push의 `main` CI 42366126665가 Secret scan에서 실패했다. #9 시험의 가짜 키(`0e2e37d`, `tests/test_market_rates.py:274`) 한 건이다. 소유자 승인("승인")으로 `.gitleaksignore`에 그 지문을 넣고, 시험 값을 `"FAKE" * 8`로 바꿨다([F30](harness/friction-log.md)).
-- 게이트와 CI는 아래 push에서 확인한다.
+- 결과: 첫 지문은 맞았지만 이 기록 F30이 가짜 값을 인용해 `b7a2bd8`이 다시 걸렸다(지휘 세션 실수). CI gitleaks에 `--verbose`를 더해 위치를 찾고(`81d1098`), 소유자 승인으로 두 번째 지문을 넣었다. 기록에서는 값을 지웠다.
+- 게이트: 원본 체크아웃 `check` vitest 845(건너뜀 1)·pytest 실데이터 4/4·cargo·도구 46, e2e 142 통과(push마다 e2e).
+- CI: `b7a2bd8` 42366772830·`81d1098` 42366881991 실패(Secret scan), `223550e` 42367183736 통과(https://github.com/1skypark1/portfolio-backtest-web/actions/runs/42367183736).
 
 ## 2026-11-07: 병합 락 도구 (지휘 세션, Claude Opus 5.5)
 
