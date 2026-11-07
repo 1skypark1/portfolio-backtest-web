@@ -7,6 +7,9 @@
 - 한 일: #10이 #9의 락을 지운 일(F18 두 번째) 뒤에 `ops/merge-lock.sh`를 더했다. 락에 잡은 브랜치 이름을 쓰고 그 브랜치만 놓게 하며, `push`는 `main`의 새 커밋이 모두 그 브랜치에 있을 때만 보낸다. [프로세스](harness/process.md#구현-세션의-병합)의 `mkdir`/`rmdir` 문장을 이 도구로 바꿨다. 소유자 승인 "과도한 규칙이지만 않으면 그렇게 진행해".
 - 게이트: 워크트리 `check` vitest 804(건너뜀 42, 실데이터)·pytest 872(건너뜀 30, 실데이터)·cargo·도구 46 통과. 도구 테스트 6건은 임시 저장소와 로컬 bare origin에서 돈다.
 - 한계: 도구를 거치지 않는 맨 `git push`는 막지 못한다.
+- 같은 push에 넣은 것: routing-state에 #9(데이터 중간, 차단 0·수정 권장 12)와 #10(React UI 중간, 차단 0·수정 권장 12)을 적었다. 원본 체크아웃 e2e가 두 번 연속 F29 오류(142 통과, 종료 코드 1)로 끝나 `under the gateway policy` 묶음에 `afterEach` 라우트 정리를 넣었다. 고친 뒤 원본 체크아웃 e2e 2회 통과.
+- 원본 체크아웃 게이트: `check` vitest 845(건너뜀 1: wasm↔native)·pytest 실데이터 4/4·cargo·도구 46 통과.
+- CI: `1ec5743` push의 `main` 실행 42345941006 통과(https://github.com/1skypark1/portfolio-backtest-web/actions/runs/42345941006). push는 새 도구 `ops/merge-lock.sh`로 했다.
 ## 2026-11-07: #9 금리 자산 (구현 세션, Claude Sonnet 5.5 medium)
 
 - 한 일: 시장 자산에 종류 `rate`(금리 자산)를 열었다. FRED `DGS2/5/10/30`(`UST2Y/5Y/10Y/30Y`)과 10y−2y 금리차(`UST_SPREAD`, 같은 날 두 다리 값이 있는 날만, 소수 6자리)를 설정에 넣었다. FRED의 빈 관측치(`.`)는 0으로 채우지 않고 그 날을 뺀다. 금리 줄은 수준(%)과 1D·1W·1M·3M·YTD·1Y 변화를 bp로, 52주 범위를 보이고 전고점·고점 대비·최대 낙폭·변동성은 "—"이며 정렬에서는 가격 줄 뒤에 놓인다. 검사는 `positive` 없이 `dailyMove`를 bp 상한(`maxDailyChangeBp`)으로 건다. 계약은 §9.2~9.4·§9.7에 먼저 썼다.
