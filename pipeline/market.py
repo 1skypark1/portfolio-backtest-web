@@ -22,6 +22,8 @@ SCHEMA_VERSION = 1
 CURRENCIES = ("USD", "KRW")
 LEVEL_DIGITS = 6
 DEFAULT_STALE_AFTER = 3
+DEFAULT_ANNUAL_DAYS = 252
+MAX_ANNUAL_DAYS = 366
 DATE_PATTERN = r"\d{4}-\d{2}-\d{2}"
 ID_PATTERN = r"[A-Z0-9_]+"
 
@@ -60,6 +62,9 @@ def check_market_config(config: dict) -> None:
         if "maxDailyMove" not in entry or isinstance(move, bool) or not isinstance(move, (int, float)) or not 0 < move < 1:
             raise MarketConfigError(f"{asset_id}: maxDailyMove는 0 초과 1 미만의 비율이어야 함(받은 값 {move!r})")
         _check_stale_after(entry.get("staleAfterTradingDays", DEFAULT_STALE_AFTER), f"{asset_id}: staleAfterTradingDays")
+        days = entry.get("annualizationDays", DEFAULT_ANNUAL_DAYS)
+        if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= MAX_ANNUAL_DAYS:
+            raise MarketConfigError(f"{asset_id}: annualizationDays는 1 이상 {MAX_ANNUAL_DAYS} 이하의 정수여야 함(받은 값 {days!r})")
         source = entry["source"]
         if not {"raw", "symbol", "column"} <= source.keys() or source["column"] not in ("close", "value"):
             raise MarketConfigError(f"{asset_id}: source는 raw, symbol, column(close|value)이 필요함")
@@ -100,6 +105,7 @@ def _build_asset(layout: Layout, entry: dict, labels: dict[str, str], today: dt.
     source = entry["source"]
     out = {
         "id": entry["id"], "name": entry["name"], "group": entry["group"], "currency": entry["currency"], "kind": entry["kind"],
+        "annualDays": entry.get("annualizationDays", DEFAULT_ANNUAL_DAYS),
         "source": {"id": f"{source['raw']}:{source['symbol']}", "label": f"{labels.get(source['raw'], source['raw'])} {source['symbol']}"},
         "dates": [], "levels": [],
     }

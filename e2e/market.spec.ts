@@ -55,7 +55,7 @@ test('says so when market.json is absent', async ({ page }) => {
   await expect(page.getByTestId('market-empty')).toContainText('시장 시계열 파일이 없습니다', { timeout: 20_000 })
 })
 
-for (const width of [320, 390, 820]) {
+for (const width of [320, 390, 820, 1100, 1440]) {
   test(`has no sideways overflow at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
     await page.goto('/#/market')
@@ -73,3 +73,28 @@ for (const width of [320, 390]) {
     expect(new Set(tops.map((y) => Math.round(y))).size).toBe(1)
   })
 }
+
+test('a column header sorts high to low, then low to high, then back to the config order', async ({ page }) => {
+  await page.goto('/#/market')
+  await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+  const order = () => page.locator('[data-testid^="market-row-"]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-testid')!.slice('market-row-'.length)))
+  const configOrder = await order()
+  const button = page.getByTestId('market-sort-ytd')
+  await button.click()
+  await expect(button.locator('xpath=..')).toHaveAttribute('aria-sort', 'descending')
+  const desc = await order()
+  await button.click()
+  await expect(button.locator('xpath=..')).toHaveAttribute('aria-sort', 'ascending')
+  const asc = await order()
+  expect(asc.filter((id) => id !== 'NDX')).toEqual([...desc.filter((id) => id !== 'NDX')].reverse())
+  await button.click()
+  await expect(button.locator('xpath=..')).toHaveAttribute('aria-sort', 'none')
+  expect(await order()).toEqual(configOrder)
+})
+
+test('shows the sparkline and says 가격 기준 in the table header', async ({ page }) => {
+  await page.goto('/#/market')
+  await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByTestId('market-row-SP500').locator('svg.mkt__spark')).toBeVisible()
+  await expect(page.getByTestId('market-table').locator('caption')).toContainText('가격 기준')
+})

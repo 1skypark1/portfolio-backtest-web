@@ -68,9 +68,9 @@ describe('MarketView states', () => {
       />,
     )
     // S&P500: 103.02 against 102 is +1.00%, against 100 (last year's close) is +3.02%.
-    expect(html).toMatch(/data-testid="market-row-SP500"[\s\S]*?103\.02[\s\S]*?2025-01-03[\s\S]*?\+1\.00%[\s\S]*?\+3\.02%/)
+    expect(html).toMatch(/data-testid="market-row-SP500"[\s\S]*?2025-01-03[\s\S]*?103\.02[\s\S]*?\+1\.00%[\s\S]*?\+3\.02%/)
     // 원/달러 has its own 기준일 and currency: 1455.3 against 1470 is −1.00%, and it is also the YTD move.
-    expect(html).toMatch(/data-testid="market-row-USDKRW"[\s\S]*?1,455\.30[\s\S]*?2025-01-02[\s\S]*?−1\.00%[\s\S]*?−1\.00%/)
+    expect(html).toMatch(/data-testid="market-row-USDKRW"[\s\S]*?2025-01-02[\s\S]*?1,455\.30[\s\S]*?−1\.00%[\s\S]*?−1\.00%/)
     expect(html).toContain('환율 · KRW')
     expect(html).toContain('가격 기준')
     expect(html.match(/<tr/g)?.length).toBe(3) // header + two rows
@@ -104,7 +104,29 @@ describe('MarketView states', () => {
 
   it('shows — where a window is longer than the data', () => {
     const html = renderToString(<MarketView state={ready([series({ id: 'NEW', dates: ['2025-01-03'], levels: [5] })])} today={FRESH} />)
-    expect(html.match(/mkt__none/g)?.length).toBe(2) // 1D and YTD
+    expect(html.match(/mkt__none/g)?.length).toBe(10) // 1D, 1W, 1M, 3M, YTD, 1Y, 52주 고점 대비, 52주 범위, 변동성, 스파크라인
+  })
+
+  it('says what 기준 the numbers are on in the header, and notes the dividend on the SCHD row only', () => {
+    const html = renderToString(<MarketView state={ready([series({ id: 'SCHD', group: 'ETF' }), series({ id: 'SP500' })])} today={FRESH} />)
+    expect(html).toMatch(/<caption[^>]*><strong>가격 기준<\/strong>/)
+    expect(html.match(/data-testid="market-note-/g)?.length).toBe(1)
+    expect(html).toMatch(/market-row-SCHD[\s\S]*?market-note-SCHD[\s\S]*?분배금을 더하지 않은 가격 기준[\s\S]*?market-row-SP500/)
+  })
+
+  it('offers every metric column as a sort button and marks the default order', () => {
+    const html = renderToString(<MarketView state={ready([series({ id: 'SP500' })])} today={FRESH} />)
+    for (const key of ['change1d', 'change1w', 'change1m', 'change3m', 'ytd', 'change1y', 'fromPeak', 'fromHigh52', 'rangePosition', 'ytdMaxDrawdown', 'volatility']) expect(html).toContain(`data-testid="market-sort-${key}"`)
+    expect(html).not.toContain('aria-sort="descending"')
+  })
+
+  it('draws the 52-week range bar and the sparkline once the data has a year, and no colour verdict', () => {
+    const dates = ['2024-01-02', '2024-06-03', '2024-09-02', '2025-03-04']
+    const html = renderToString(<MarketView state={ready([series({ id: 'SP500', dates, levels: [50, 200, 100, 150] })])} today="2025-03-04" />)
+    expect(html).toContain('data-testid="market-range-SP500"')
+    expect(html).toMatch(/left:\s*50\.0%/) // (150 - 100) / (200 - 100): the 50 of 2024-01-02 is before the window
+    expect(html).toContain('<polyline')
+    for (const word of ['status-warning', 'status-critical', 'tone-bad']) expect(html.replace(/mkt__stale|mkt__flag|mkt__badge/g, '')).not.toContain(word)
   })
 
   it('has no buy or sell wording', () => {

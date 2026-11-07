@@ -307,6 +307,10 @@ def write_config(tmp_path, mutate):
         lambda c: c["assets"][0].update(staleAfterTradingDays=1.5),
         lambda c: c["assets"][0].update(staleAfterTradingDays=True),
         lambda c: c.update(staleAfterTradingDays=0),
+        lambda c: c["assets"][0].update(annualizationDays=0),
+        lambda c: c["assets"][0].update(annualizationDays=367),
+        lambda c: c["assets"][0].update(annualizationDays=252.5),
+        lambda c: c["assets"][0].update(annualizationDays=True),
     ],
 )
 def test_a_config_the_builder_could_not_honour_is_refused(tmp_path, mutate):
@@ -476,3 +480,11 @@ def test_an_update_hands_its_clock_to_the_market_stage(project):
     assert update(project) == 0
     doc = read_json(project.market_path)
     assert doc["generatedAt"] == LATER.isoformat(timespec="seconds")  # the update's `now`, not the wall clock
+
+
+def test_each_asset_carries_its_annualization_days_defaulting_to_252(tmp_path):
+    layout = raw_cache(tmp_path)
+    config = json.loads(json.dumps(CONFIG))
+    config["assets"][1]["annualizationDays"] = 365
+    doc = checked(layout, config=config)
+    assert [doc[i]["annualDays"] for i in ("AAA", "BBB", "CCC")] == [252, 365, 252]

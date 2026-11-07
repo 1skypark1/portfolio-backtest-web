@@ -1,12 +1,12 @@
-// The 시장 tab: one row per market asset with the latest close, its 기준일 and the 1D and YTD price returns. The numbers
+// The 시장 tab: one row per market asset with the latest close, its 기준일, the period returns, 고점 대비, the 52주 range, this year's 최대 낙폭, 3-month volatility and a 1-year sparkline. The numbers
 // come from the pure summary in src/lib/market.ts; this file only draws them. Plain facts: no signals, no advice.
 
 import { useEffect, useMemo, useState } from 'react'
 import '../account/account.css'
 import './market.css'
 import { loadMarket, type MarketLoad } from '../../data/loadMarket'
-import { plain, signedPct, tone } from '../../lib/format'
-import { marketStaleness, summarizeMarketAsset, type MarketRow } from '../../lib/market'
+import { pct, plain, signedPct, tone } from '../../lib/format'
+import { marketStaleness, sortMarketRows, summarizeMarketAsset, type MarketRow, type MarketSortKey, type SortDirection } from '../../lib/market'
 
 const UPDATE_COMMAND = '.venv/bin/python scripts/update_data.py --incremental'
 
@@ -70,24 +70,69 @@ export function MarketView({ state, today = utcToday() }: { state: MarketLoad | 
   )
 }
 
+/** Rows that carry a dividend note under the name: their price return leaves the dividends out and looks lower than the total return. */
+const DIVIDEND_NOTE_IDS: readonly string[] = ['SCHD']
+
+interface Column {
+  key: MarketSortKey
+  label: string
+}
+
+const NUMBER_COLUMNS: readonly Column[] = [
+  { key: 'change1d', label: '1D' },
+  { key: 'change1w', label: '1W' },
+  { key: 'change1m', label: '1M' },
+  { key: 'change3m', label: '3M' },
+  { key: 'ytd', label: 'YTD' },
+  { key: 'change1y', label: '1Y' },
+  { key: 'fromPeak', label: '전고점 대비' },
+  { key: 'fromHigh52', label: '52주 고점 대비' },
+  { key: 'rangePosition', label: '52주 범위' },
+  { key: 'ytdMaxDrawdown', label: '올해 최대 낙폭' },
+  { key: 'volatility', label: '변동성 3M' },
+]
+
 function MarketTable({ rows }: { rows: readonly MarketRow[] }) {
+  const [sort, setSort] = useState<{ key: MarketSortKey; direction: SortDirection } | null>(null)
+  const shown = useMemo(() => sortMarketRows(rows, sort?.key ?? null, sort?.direction ?? 'desc'), [rows, sort])
+  // First press sorts high to low, the second low to high, the third returns to the config order.
+  const press = (key: MarketSortKey) =>
+    setSort((now) => (now?.key !== key ? { key, direction: 'desc' } : now.direction === 'desc' ? { key, direction: 'asc' } : null))
+  const header = (column: Column) => {
+    const active = sort?.key === column.key ? sort.direction : null
+    return (
+      <th key={column.key} scope="col" className="mkt__th" aria-sort={active === null ? 'none' : active === 'asc' ? 'ascending' : 'descending'}>
+        <button type="button" className={column.label.length <= 4 ? 'mkt__sort mkt__sort--short' : 'mkt__sort'} data-testid={`market-sort-${column.key}`} onClick={() => press(column.key)}>
+          {column.label}
+          <span aria-hidden="true" className="mkt__arrow">
+            {active === 'desc' ? '▼' : active === 'asc' ? '▲' : ''}
+          </span>
+        </button>
+      </th>
+    )
+  }
   return (
     <div className="mkt__table-wrap">
       <table className="data-table mkt__table" data-testid="market-table">
-        <caption className="data-table__caption">모든 수익률은 가격 기준입니다(분배금을 더하지 않음). 줄마다 그 자산의 통화와 기준일로 보입니다.</caption>
+        <caption className="data-table__caption">
+          <strong>가격 기준</strong>입니다(분배금을 더하지 않은 종가의 변화). 줄마다 그 자산의 통화와 기준일로 보입니다. 열 머리를 누르면 정렬합니다.
+        </caption>
         <thead>
           <tr>
-            <th scope="col">자산</th>
-            <th scope="col">현재가</th>
-            <th scope="col" className="mkt__col-asof">
-              기준일
+            <th scope="col" className="mkt__th mkt__th-name">
+              자산
             </th>
-            <th scope="col">1D</th>
-            <th scope="col">YTD</th>
+            <th scope="col" className="mkt__th mkt__th-last">
+              현재가
+            </th>
+            {NUMBER_COLUMNS.map(header)}
+            <th scope="col" className="mkt__th mkt__th-spark">
+              1년
+            </th>
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
+          {shown.map((row) => (
             <MarketRowView key={row.id} row={row} />
           ))}
         </tbody>
@@ -101,6 +146,41 @@ function Change({ value }: { value: number | null }) {
   return <span className={`tone-${tone(value)}`}>{signedPct(value)}</span>
 }
 
+function FromHigh({ value, date }: { value: number | null; date: string | null }) {
+  if (value === null) return <span className="mkt__none" title="비교할 종가가 모자랍니다">—</span>
+  return (
+    <>
+      <span className={`tone-${tone(value)}`}>{signedPct(value)}</span>
+      <span className="mkt__sub">{date}</span>
+    </>
+  )
+}
+
+/** The close's place between the 52-week low and high. A mark on a rule: no colour says good or bad. */
+function RangeBar({ row }: { row: MarketRow }) {
+  if (row.rangePosition === null || row.low52 === null || row.high52 === null) return <span className="mkt__none" title="52주 범위를 만들 종가가 모자랍니다">—</span>
+  return (
+    <span className="mkt__range" title={`52주 최저 ${plain(row.low52, 2)} · 최고 ${plain(row.high52, 2)}`}>
+      <span className="mkt__range-bar" data-testid={`market-range-${row.id}`}>
+        <span className="mkt__range-mark" style={{ left: `${(row.rangePosition * 100).toFixed(1)}%` }} />
+      </span>
+      <span className="mkt__sub">{`${(row.rangePosition * 100).toFixed(0)}%`}</span>
+    </span>
+  )
+}
+
+function Sparkline({ values }: { values: readonly number[] }) {
+  if (values.length < 2) return <span className="mkt__none">—</span>
+  const min = Math.min(...values)
+  const span = Math.max(...values) - min
+  const points = values.map((v, i) => `${((i / (values.length - 1)) * 100).toFixed(2)},${(span === 0 ? 12 : 22 - ((v - min) / span) * 20).toFixed(2)}`).join(' ')
+  return (
+    <svg className="mkt__spark" viewBox="0 0 100 24" preserveAspectRatio="none" role="img" aria-label="최근 1년 종가 추이">
+      <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+    </svg>
+  )
+}
+
 function MarketRowView({ row }: { row: MarketRow }) {
   const review = row.check.state === 'needsReview'
   const reasons = row.check.reasons.join(', ')
@@ -109,15 +189,19 @@ function MarketRowView({ row }: { row: MarketRow }) {
       <th scope="row" className="mkt__name">
         <span className="mkt__name-main">{row.name}</span>
         <span className="mkt__sub">{`${row.group} · ${row.currency}`}</span>
-        {/* On a phone the 기준일 column is dropped to keep the numbers whole, and the date moves under the name. */}
-        <span className="mkt__sub mkt__asof">{row.asOf === null ? '' : `기준일 ${row.asOf}`}</span>
+        <span className="mkt__sub">{row.asOf === null ? '' : `기준일 ${row.asOf}`}</span>
         {review ? (
           <span className="mkt__flag" data-testid={`market-flag-${row.id}`}>
             {`확인 필요${reasons === '' ? '' : `: ${reasons}`}`}
           </span>
         ) : null}
+        {DIVIDEND_NOTE_IDS.includes(row.id) ? (
+          <span className="mkt__sub" data-testid={`market-note-${row.id}`}>
+            분배금을 더하지 않은 가격 기준이라 배당을 포함한 총수익보다 낮게 보입니다.
+          </span>
+        ) : null}
       </th>
-      <td>
+      <td data-label="현재가">
         {row.last === null ? (
           <span className="mkt__none">—</span>
         ) : (
@@ -131,13 +215,18 @@ function MarketRowView({ row }: { row: MarketRow }) {
           </>
         )}
       </td>
-      <td className="mkt__col-asof">{row.asOf ?? <span className="mkt__none">—</span>}</td>
-      <td>
-        <Change value={row.change1d} />
-      </td>
-      <td>
-        <Change value={row.ytd} />
-      </td>
+      <td data-label="1D"><Change value={row.change1d} /></td>
+      <td data-label="1W"><Change value={row.change1w} /></td>
+      <td data-label="1M"><Change value={row.change1m} /></td>
+      <td data-label="3M"><Change value={row.change3m} /></td>
+      <td data-label="YTD"><Change value={row.ytd} /></td>
+      <td data-label="1Y"><Change value={row.change1y} /></td>
+      <td data-label="전고점 대비"><FromHigh value={row.fromPeak} date={row.peakDate} /></td>
+      <td data-label="52주 고점 대비"><FromHigh value={row.fromHigh52} date={row.high52Date} /></td>
+      <td data-label="52주 범위"><RangeBar row={row} /></td>
+      <td data-label="올해 최대 낙폭"><Change value={row.ytdMaxDrawdown} /></td>
+      <td data-label="변동성 3M">{row.volatility === null ? <span className="mkt__none" title="3개월 수익률이 모자랍니다">—</span> : pct(row.volatility, 1)}</td>
+      <td data-label="1년"><Sparkline values={row.spark} /></td>
     </tr>
   )
 }

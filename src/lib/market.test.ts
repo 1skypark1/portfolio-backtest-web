@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { marketFileError, marketStaleness, summarizeMarketAsset, tradingDaysAfter, type MarketFile, type MarketSeries } from './market'
+import { marketFileError, marketStaleness, sortMarketRows, summarizeMarketAsset, tradingDaysAfter, type MarketFile, type MarketSeries } from './market'
 
 function series(over: Partial<MarketSeries> & Pick<MarketSeries, 'dates' | 'levels'>): MarketSeries {
   return {
@@ -110,10 +110,123 @@ describe('summarizeMarketAsset: current price, 기준일, 1D and YTD', () => {
   })
 })
 
+describe('summarizeMarketAsset: windows, 고점 대비, 올해 최대 낙폭, 변동성, 스파크라인', () => {
+  // Every expected value is worked by hand from the levels below (CONTRACT 9.7), not computed the way the code does.
+  // 기준일 2025-03-04 (Tue). 1W → 02-25 (no close: the 02-10 one is the last before it), 1M → 02-04 (no close: 01-15), 3M → 2024-12-04 (09-02),
+  // 1Y → 2024-03-04 (a close), 52주 창 시작 → 2024-03-05 (the 03-04 close is one day outside).
+  const long = series({
+    dates: ['2023-06-01', '2024-02-01', '2024-03-04', '2024-03-05', '2024-06-03', '2024-09-02', '2025-01-02', '2025-01-15', '2025-02-10', '2025-03-04'],
+    levels: [200, 150, 90, 120, 180, 160, 140, 150, 135, 144],
+  })
+  const row = summarizeMarketAsset(long)
+
+  it('uses the last close before a window start that is a day without a close (휴장일)', () => {
+    expect(row.change1w).toBeCloseTo(0.0666666667, 8) // 144 / 135 - 1, 02-25 has no close
+    expect(row.change1m).toBeCloseTo(-0.04, 8) // 144 / 150 - 1, 02-04 has no close
+    expect(row.change3m).toBeCloseTo(-0.1, 8) // 144 / 160 - 1, 2024-12-04 has no close
+    expect(row.change1y).toBeCloseTo(0.6, 8) // 144 / 90 - 1, 2024-03-04 has a close and it is the one used
+  })
+
+  it('names the 전고점 and the 52주 고점 with their dates, 52주 窓 ends a day short of 365', () => {
+    expect(row.peakDate).toBe('2023-06-01')
+    expect(row.fromPeak).toBeCloseTo(-0.28, 8) // 144 / 200 - 1
+    expect(row.high52Date).toBe('2024-06-03')
+    expect(row.fromHigh52).toBeCloseTo(-0.2, 8) // 144 / 180 - 1
+    // The 90 of 2024-03-04 is outside the window (2024-03-05 on), so the low is 120.
+    expect(row.low52).toBe(120)
+    expect(row.high52).toBe(180)
+    expect(row.rangePosition).toBeCloseTo(0.4, 8) // (144 - 120) / (180 - 120)
+  })
+
+  it('takes the 최대 낙폭 from the first close of the year, never from last year', () => {
+    expect(row.ytd).toBeCloseTo(-0.1, 8) // against 2024-09-02's 160
+    expect(row.ytdMaxDrawdown).toBeCloseTo(-0.1, 8) // 135 / 150 - 1; the 180 of last year is not a peak
+  })
+
+  it('annualises the 3-month volatility of daily log returns with the asset’s own year length', () => {
+    // Closes 160, 140, 150, 135, 144 from 2024-09-02: sample std of the four log returns × √252.
+    expect(row.volatility).toBeCloseTo(1.7166379575, 6)
+    const crypto = summarizeMarketAsset({ ...long, annualDays: 365 })
+    expect(crypto.volatility).toBeCloseTo(2.0659741012, 6)
+  })
+
+  it('draws the sparkline from the 1Y start close to 기준일', () => {
+    expect(row.spark).toEqual([90, 120, 180, 160, 140, 150, 135, 144])
+  })
+
+  it('gives — for every window longer than the data, and for the 52주 numbers of a series under a year', () => {
+    const short = summarizeMarketAsset(
+      series({ dates: ['2024-12-02', '2024-12-31', '2025-02-04', '2025-02-24', '2025-02-26', '2025-03-04'], levels: [80, 100, 105, 110, 120, 132] }),
+    )
+    expect(short.change1w).toBeCloseTo(0.2, 8) // 132 / 110 - 1, 02-25 has no close
+    expect(short.change1m).toBeCloseTo(0.2571428571, 8) // 132 / 105 - 1
+    expect(short.change3m).toBeCloseTo(0.65, 8) // 132 / 80 - 1, 2024-12-04 → 12-02
+    expect(short.change1y).toBeNull()
+    expect(short.high52Date).toBeNull()
+    expect(short.fromHigh52).toBeNull()
+    expect(short.rangePosition).toBeNull()
+    expect(short.peakDate).toBe('2025-03-04') // 전고점 is over what the data holds
+    expect(short.spark).toEqual([80, 100, 105, 110, 120, 132]) // a shape of what exists
+  })
+
+  it('on the first trading day of the year: 최대 낙폭 is 0, there is nothing to annualise', () => {
+    const r = summarizeMarketAsset(series({ dates: ['2024-12-31', '2025-01-02'], levels: [100, 110] }))
+    expect(r.ytdMaxDrawdown).toBe(0)
+    expect(r.volatility).toBeNull()
+    expect(r.change1w).toBeNull()
+  })
+
+  it('today at the 전고점: 고점 대비 is 0 and the date is 기준일, even when an earlier close ties', () => {
+    const r = summarizeMarketAsset(series({ dates: ['2025-01-02', '2025-01-03', '2025-01-06'], levels: [120, 100, 120] }))
+    expect(r.fromPeak).toBe(0)
+    expect(r.peakDate).toBe('2025-01-06')
+  })
+
+  it('a flat year has a range of nothing, so the bar has no position', () => {
+    const r = summarizeMarketAsset(series({ dates: ['2024-01-02', '2025-03-04'], levels: [100, 100] }))
+    expect(r.high52).toBe(100)
+    expect(r.low52).toBe(100)
+    expect(r.rangePosition).toBeNull()
+    expect(r.fromHigh52).toBe(0)
+  })
+
+  it('no volatility when a close in the window is not positive', () => {
+    const r = summarizeMarketAsset(series({ dates: ['2024-12-02', '2025-01-02', '2025-02-03', '2025-03-04'], levels: [100, 0, 50, 60] }))
+    expect(r.volatility).toBeNull()
+  })
+
+  it('an asset with no closes has nothing in any column', () => {
+    const r = summarizeMarketAsset(series({ dates: [], levels: [] }))
+    expect(r).toMatchObject({ change1w: null, change1m: null, change3m: null, change1y: null, fromPeak: null, peakDate: null, fromHigh52: null, rangePosition: null, ytdMaxDrawdown: null, volatility: null, spark: [] })
+  })
+})
+
+describe('sortMarketRows: a column sorts, null last, and the config order is the default', () => {
+  const rows = ['A', 'B', 'C', 'D'].map((id, i) => summarizeMarketAsset(series({ id, dates: ['2024-12-31', '2025-01-02'], levels: [100, [110, 90, 100, 100][i]!] })))
+  rows[3] = summarizeMarketAsset(series({ id: 'D', dates: [], levels: [] }))
+  const ids = (list: typeof rows) => list.map((r) => r.id)
+
+  it('is the config order with no key', () => {
+    expect(ids(sortMarketRows(rows, null, 'desc'))).toEqual(['A', 'B', 'C', 'D'])
+  })
+  it('sorts high to low, then low to high, with the empty one always last', () => {
+    expect(ids(sortMarketRows(rows, 'ytd', 'desc'))).toEqual(['A', 'C', 'B', 'D'])
+    expect(ids(sortMarketRows(rows, 'ytd', 'asc'))).toEqual(['B', 'C', 'A', 'D'])
+  })
+  it('keeps the config order among equals and does not change the input', () => {
+    const before = ids(rows)
+    expect(ids(sortMarketRows(rows, 'fromPeak', 'desc'))).toEqual(['A', 'C', 'B', 'D']) // A and C both sit at 0
+    expect(ids(rows)).toEqual(before)
+  })
+})
+
 describe('marketFileError: the file is checked before anything is drawn from it', () => {
   const good = () => ({ schemaVersion: 1, generatedAt: '2025-01-03T22:00:00+00:00', staleAfterTradingDays: 3, assets: [series({ dates: ['2025-01-02', '2025-01-03'], levels: [1, 2] })] })
 
-  it('accepts the shape CONTRACT 9.3 describes, including an asset with nothing in it', () => {
+  it('accepts the shape CONTRACT 9.3 describes, including an asset with nothing in it and a file from before annualDays', () => {
+    const dated = good()
+    dated.assets[0]!.annualDays = 365
+    expect(marketFileError(dated)).toBeNull()
     expect(marketFileError(good())).toBeNull()
     const withheld = good()
     withheld.assets.push(series({ id: 'Y', dates: [], levels: [], check: { state: 'needsReview', reasons: ['x'], ran: ['source'] } }))
@@ -134,6 +247,8 @@ describe('marketFileError: the file is checked before anything is drawn from it'
     ['no check', (d) => ({ ...d, assets: [{ ...d.assets[0]!, check: undefined }] })],
     ['a reason that is not text', (d) => ({ ...d, assets: [{ ...d.assets[0]!, check: { state: 'needsReview', reasons: [1], ran: ['source'] } }] })],
     ['a repeated id', (d) => ({ ...d, assets: [d.assets[0]!, d.assets[0]!] })],
+    ['an annualDays of zero', (d) => ({ ...d, assets: [{ ...d.assets[0]!, annualDays: 0 }] })],
+    ['an annualDays that is not a whole number', (d) => ({ ...d, assets: [{ ...d.assets[0]!, annualDays: 252.5 }] })],
     ['no staleness limit', (d) => ({ ...d, staleAfterTradingDays: undefined })],
     ['a staleness limit of zero', (d) => ({ ...d, staleAfterTradingDays: 0 })],
     ['a staleness limit that is not a whole number', (d) => ({ ...d, staleAfterTradingDays: 2.5 })],

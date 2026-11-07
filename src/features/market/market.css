@@ -89,22 +89,134 @@
   color: var(--ink-3);
 }
 
-.mkt__asof {
-  display: none;
+.mkt__th {
+  min-width: 0;
 }
 
-@container app (max-width: 560px) {
-  .data-table.mkt__table th,
-  .data-table.mkt__table td {
-    padding-right: var(--space-2);
+.mkt__sort {
+  all: unset;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  overflow-wrap: anywhere;
+}
+
+.mkt__sort--short {
+  white-space: nowrap;
+}
+
+.mkt__sort:focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 2px;
+}
+
+.mkt__arrow {
+  display: inline-block;
+  min-width: 1em;
+  font-size: var(--text-xs);
+}
+
+/* The 52-week range: a rule with a mark where the close sits. No colour to judge it by. */
+.mkt__range {
+  display: inline-block;
+  width: 72px;
+}
+
+.mkt__range-bar {
+  position: relative;
+  display: block;
+  height: 4px;
+  margin: 6px 0 2px;
+  border-radius: 2px;
+  background: var(--rule);
+}
+
+.mkt__range-mark {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 10px;
+  margin-left: -1px;
+  background: var(--ink);
+}
+
+.mkt__spark {
+  display: block;
+  width: 72px;
+  height: 24px;
+  margin-left: auto;
+  color: var(--ink-2);
+}
+
+/* Fourteen columns do not fit a phone or a narrow window: each asset becomes a card of labelled cells, and the header
+   becomes a row of sort buttons. Nothing scrolls sideways. */
+@container app (max-width: 1020px) {
+  .mkt__table caption,
+  .mkt__table,
+  .mkt__table thead,
+  .mkt__table tbody,
+  .mkt__table tr,
+  .mkt__table th,
+  .mkt__table td {
+    display: block;
+  }
+
+  .data-table.mkt__table thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding-bottom: var(--space-3);
+  }
+
+  .data-table.mkt__table thead th {
+    padding: 0;
+    border: 0;
+    width: auto;
+    text-align: left;
+  }
+
+  .mkt__th-name,
+  .mkt__th-last,
+  .mkt__th-spark {
+    display: none !important;
+  }
+
+  .mkt__sort {
+    padding: 4px 8px;
+    border: 1px solid var(--rule);
+    border-radius: 999px;
     font-size: var(--text-xs);
   }
 
-  .mkt__col-asof {
-    display: none;
+  .data-table.mkt__table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--rule);
   }
 
-  .mkt__asof {
+  .data-table.mkt__table tbody th.mkt__name {
+    grid-column: 1 / -1;
+  }
+
+  .data-table.mkt__table td {
+    padding: 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+    min-width: 0;
+  }
+
+  .data-table.mkt__table td::before {
+    content: attr(data-label);
     display: block;
+    font-size: var(--text-xs);
+    color: var(--ink-3);
+  }
+
+  .mkt__spark {
+    margin-left: 0;
   }
 }

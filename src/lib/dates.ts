@@ -40,3 +40,31 @@ export function upperBound(dates: readonly string[], date: string): number {
   }
   return lo
 }
+
+/** The inverse of `daysFromCivil`: the `YYYY-MM-DD` of a day number. */
+export function dateFromDayNumber(days: number): string {
+  const z = days + 719468
+  const era = Math.floor(z / 146097)
+  const doe = z - era * 146097
+  const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365)
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100))
+  const mp = Math.floor((5 * doy + 2) / 153)
+  const day = doy - Math.floor((153 * mp + 2) / 5) + 1
+  const month = mp < 10 ? mp + 3 : mp - 9
+  const year = yoe + era * 400 + (month <= 2 ? 1 : 0)
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
+export function addDays(date: string, days: number): string {
+  return dateFromDayNumber(dayNumberOf(date) + days)
+}
+
+/** `date` moved back by whole months; a day the earlier month does not have becomes that month's last day (03-31 − 1 month = 02-28). */
+export function subtractMonths(date: string, months: number): string {
+  const total = Number(date.slice(0, 4)) * 12 + (Number(date.slice(5, 7)) - 1) - months
+  const year = Math.floor(total / 12)
+  const month = total - year * 12 + 1
+  const last = daysFromCivil(month === 12 ? year + 1 : year, month === 12 ? 1 : month + 1, 1) - daysFromCivil(year, month, 1)
+  const day = Math.min(Number(date.slice(8, 10)), last)
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}

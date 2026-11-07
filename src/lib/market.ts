@@ -1,7 +1,7 @@
 // The market series (docs/CONTRACT.md §9) and what a table row needs from one. Pure: the screen only draws the result.
 // Dates stay strings (YYYY-MM-DD) and are compared as strings; no Date object is made, so no time zone can move a day.
 
-import { dayNumberOf } from './dates'
+import { addDays, dayNumberOf, lowerBound, subtractMonths, upperBound } from './dates'
 
 export const MARKET_CURRENCIES = ['USD', 'KRW'] as const
 export type MarketCurrency = (typeof MARKET_CURRENCIES)[number]
@@ -19,6 +19,8 @@ export interface MarketSeries {
   group: string
   currency: MarketCurrency
   kind: 'price'
+  /** Days a year has for annualising volatility (CONTRACT 9.7). Absent in files from before the field existed: 252. */
+  annualDays?: number
   source: { id: string; label: string }
   /** Ascending, only the days this asset really closed. Empty when the source could not be used. */
   dates: string[]
@@ -35,6 +37,8 @@ export interface MarketFile {
   assets: MarketSeries[]
 }
 
+export const DEFAULT_ANNUAL_DAYS = 252
+
 export interface MarketRow {
   id: string
   name: string
@@ -45,17 +49,47 @@ export interface MarketRow {
   asOf: string | null
   /** The close on 기준일, in the asset's own currency. */
   last: number | null
-  /** Against the close before 기준일. A fraction (0.01 = 1%). */
+  /** 가격 기준 returns, fractions (0.01 = 1%). Against the close before 기준일. */
   change1d: number | null
-  /** Against the last close of the year before 기준일's year. A fraction. */
+  /** Against the last close of the year before 기준일's year. */
   ytd: number | null
+  /** Against the last close on or before 기준일 minus 7 days / 1 / 3 / 12 months; null when the data starts later. */
+  change1w: number | null
+  change1m: number | null
+  change3m: number | null
+  change1y: number | null
+  /** 전고점: the highest close of all the data and its date (the latest one on a tie). */
+  peakDate: string | null
+  /** 고점 대비 against 전고점: a fraction, 0 or below. */
+  fromPeak: number | null
+  /** 52주 고점 over the 364 days up to 기준일, null when the data is shorter than that. */
+  high52: number | null
+  high52Date: string | null
+  low52: number | null
+  fromHigh52: number | null
+  /** Where the close sits in the 52-week range, 0 (the low) to 1 (the high). */
+  rangePosition: number | null
+  /** The deepest fall from a peak inside this year, 기준일's year from its first close. 0 or below. */
+  ytdMaxDrawdown: number | null
+  /** Annualised standard deviation of 3 months of daily log returns, a fraction (0.2 = 20%). */
+  volatility: number | null
+  /** The closes of the last year, oldest first, for the sparkline. */
+  spark: number[]
 }
 
-/** One row of the market table. A value that cannot be formed from the closes at hand is null, never a partial number. */
+/** Index of the last close dated on or before `date`, or -1 when the data starts later. */
+const onOrBefore = (dates: readonly string[], date: string): number => upperBound(dates, date) - 1
+
+/** One row of the market table (CONTRACT 9.7). A value that cannot be formed from the closes at hand is null, never a partial number. */
 export function summarizeMarketAsset(series: MarketSeries): MarketRow {
   const { dates, levels } = series
   const n = Math.min(dates.length, levels.length)
-  const row: MarketRow = { id: series.id, name: series.name, group: series.group, currency: series.currency, check: series.check, asOf: null, last: null, change1d: null, ytd: null }
+  const row: MarketRow = {
+    id: series.id, name: series.name, group: series.group, currency: series.currency, check: series.check,
+    asOf: null, last: null, change1d: null, ytd: null, change1w: null, change1m: null, change3m: null, change1y: null,
+    peakDate: null, fromPeak: null, high52: null, high52Date: null, low52: null, fromHigh52: null, rangePosition: null,
+    ytdMaxDrawdown: null, volatility: null, spark: [],
+  }
   if (n === 0) return row
   const asOf = dates[n - 1]!
   const last = levels[n - 1]!
@@ -70,7 +104,90 @@ export function summarizeMarketAsset(series: MarketSeries): MarketRow {
       break
     }
   }
+  const held = dates.slice(0, n)
+  const since = (start: string): number | null => {
+    const i = onOrBefore(held, start)
+    return i < 0 ? null : levels[i]! // i < n - 1 always: a start before 기준일 never lands on it
+  }
+  const back = (start: string): number | null => {
+    const base = since(start)
+    return base === null ? null : last / base - 1
+  }
+  row.change1w = back(addDays(asOf, -7))
+  row.change1m = back(subtractMonths(asOf, 1))
+  row.change3m = back(subtractMonths(asOf, 3))
+  const yearAgo = subtractMonths(asOf, 12)
+  row.change1y = back(yearAgo)
+
+  // 전고점: all the data, the latest date on a tie.
+  let peak = 0
+  for (let i = 1; i < n; i++) if (levels[i]! >= levels[peak]!) peak = i
+  row.peakDate = dates[peak]!
+  row.fromPeak = last / levels[peak]! - 1
+
+  // 52주: the window is the 364 days up to and including 기준일, and only a series that reaches back to its start has one.
+  const windowStart = addDays(asOf, -364)
+  if (dates[0]! <= windowStart) {
+    const from = lowerBound(held, windowStart)
+    let high = from
+    let low = from
+    for (let i = from + 1; i < n; i++) {
+      if (levels[i]! >= levels[high]!) high = i
+      if (levels[i]! < levels[low]!) low = i
+    }
+    row.high52 = levels[high]!
+    row.high52Date = dates[high]!
+    row.low52 = levels[low]!
+    row.fromHigh52 = last / levels[high]! - 1
+    row.rangePosition = levels[high]! === levels[low]! ? null : (last - levels[low]!) / (levels[high]! - levels[low]!)
+  }
+
+  // 올해 최대 낙폭: from the year's first close, the peak is only ever taken inside the year.
+  const first = lowerBound(held, yearStart)
+  let runMax = levels[first]!
+  let worst = 0
+  for (let i = first; i < n; i++) {
+    runMax = Math.max(runMax, levels[i]!)
+    worst = Math.min(worst, levels[i]! / runMax - 1)
+  }
+  row.ytdMaxDrawdown = worst
+
+  // 3개월 변동성: log returns between the closes from the 3M start close on.
+  const volStart = onOrBefore(held, subtractMonths(asOf, 3))
+  if (volStart >= 0 && n - 1 - volStart >= 2) {
+    const window = levels.slice(volStart, n)
+    if (window.every((v) => v > 0)) {
+      const returns: number[] = []
+      for (let i = 1; i < window.length; i++) returns.push(Math.log(window[i]! / window[i - 1]!))
+      const mean = returns.reduce((a, b) => a + b, 0) / returns.length
+      const variance = returns.reduce((a, b) => a + (b - mean) ** 2, 0) / (returns.length - 1)
+      row.volatility = Math.sqrt(variance) * Math.sqrt(series.annualDays ?? DEFAULT_ANNUAL_DAYS)
+    }
+  }
+
+  // The sparkline is a shape, not a number: a series shorter than a year draws what it has.
+  const sparkStart = Math.max(0, onOrBefore(held, yearAgo))
+  if (n - sparkStart >= 2) row.spark = levels.slice(sparkStart, n)
   return row
+}
+
+export type MarketSortKey = 'asOf' | 'change1d' | 'change1w' | 'change1m' | 'change3m' | 'change1y' | 'ytd' | 'fromPeak' | 'fromHigh52' | 'rangePosition' | 'ytdMaxDrawdown' | 'volatility'
+export type SortDirection = 'asc' | 'desc'
+
+/** The rows by one column. No key is the order given (the config order). A row without a value is last in either direction;
+ * equal values keep the order given. The input is not changed. */
+export function sortMarketRows(rows: readonly MarketRow[], key: MarketSortKey | null, direction: SortDirection): MarketRow[] {
+  if (key === null) return [...rows]
+  const sign = direction === 'asc' ? 1 : -1
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => {
+      const x = a.row[key]
+      const y = b.row[key]
+      if (x === null || y === null) return x === y ? a.index - b.index : x === null ? 1 : -1
+      return (x < y ? -1 : x > y ? 1 : 0) * sign || a.index - b.index
+    })
+    .map((entry) => entry.row)
 }
 
 /** Weekdays after `asOf` through `today` (CONTRACT 9.4). No holiday calendar is known, so a holiday counts as a day.
@@ -128,6 +245,7 @@ export function marketFileError(value: unknown): string | null {
     if (asset.kind !== 'price') return `시장 자산 ${id}의 종류를 알 수 없습니다: ${String(asset.kind)}`
     const check = asset.check
     if (!isRecord(check) || (check.state !== 'ok' && check.state !== 'needsReview') || !Array.isArray(check.reasons) || !check.reasons.every((r) => typeof r === 'string') || !Array.isArray(check.ran)) return `시장 자산 ${id}에 check가 없습니다.`
+    if (asset.annualDays !== undefined && (typeof asset.annualDays !== 'number' || !Number.isInteger(asset.annualDays) || asset.annualDays < 1 || asset.annualDays > 366)) return `시장 자산 ${id}의 annualDays가 1 이상 366 이하의 정수가 아닙니다.`
     const source = asset.source
     if (!isRecord(source) || typeof source.id !== 'string' || typeof source.label !== 'string') return `시장 자산 ${id}에 source가 없습니다.`
     const { dates, levels } = asset
