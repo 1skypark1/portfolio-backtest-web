@@ -145,13 +145,14 @@ def build_market_file(layout: Layout, config: dict, now: dt.datetime, fetched: d
 
 def _with_spread_outcomes(config: dict, fetched: dict[str, str]) -> dict[str, str]:
     """A spread is built from its legs' caches, so a leg whose latest fetch failed makes the spread's numbers just as old (CONTRACT 9.5)."""
-    by_symbol = {a["source"]["symbol"]: a["id"] for a in config["assets"] if "fetch" in a["source"]}
+    by_leg = {(a["source"]["raw"], a["source"]["symbol"]): a["id"] for a in config["assets"] if "fetch" in a["source"]}
     out = dict(fetched)
     for entry in config["assets"]:
         spread = entry["source"].get("spread")
         if spread is None:
             continue
-        failed = [f"{leg}: {fetched[by_symbol[leg]]}" for leg in (spread["minuend"], spread["subtrahend"]) if fetched.get(by_symbol.get(leg), "ok") != "ok"]
+        legs = [(leg, by_leg.get((entry["source"]["raw"], leg))) for leg in (spread["minuend"], spread["subtrahend"])]
+        failed = [f"{leg}: {fetched[leg_id]}" for leg, leg_id in legs if fetched.get(leg_id, "ok") != "ok"]
         if failed:
             out[entry["id"]] = "; ".join(failed)
     return out

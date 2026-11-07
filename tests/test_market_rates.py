@@ -108,7 +108,7 @@ def test_the_shipped_config_has_four_fred_yields_and_a_spread_between_the_indice
 
 def test_every_rate_asset_has_a_bp_limit_of_its_own_that_is_loose_enough_to_mean_something():
     # The limit is a number of bp, not a ratio of the level. Whether it clears each series' real worst day is looked at on the
-    # real file (the `check:data` run reads the shipped market.json), because no real history is available to a test here.
+    # real file after an update in the original checkout (data/reports/market_run.json `assets`), because no real history is available to a test here.
     for asset in shipped()["assets"]:
         if asset["kind"] == "rate":
             assert 0 < asset["maxDailyChangeBp"] <= 150, asset["id"]
