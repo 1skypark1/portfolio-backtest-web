@@ -52,6 +52,25 @@
 
 `FAILED exit=N`이 나오면 그 바로 위 줄이 원인이다. 데이터는 그대로다. `--accept-restatement`가 필요하다는 내용이면 소유자가 판단한다. 그 밖의 실패는 로그를 지휘 세션에 보여 준다. 되돌리려면 `ops/uninstall-auto-update.sh --apply`를 실행한다.
 
+## FRED API 키 (소유자 한 번)
+
+FRED의 키 없는 `fredgraph.csv` 주소는 이 Mac의 Python이 연결하면 시간 초과가 나서([F28](harness/friction-log.md)) 업데이트는 FRED 공식 API(`api.stlouisfed.org/fred/series/observations`)를 쓴다. 키가 없으면 어댑터가 예전 `fredgraph.csv` 경로로 돌아간다(테스트와 CI는 키 없이 그 경로를 쓴다).
+
+1. https://fredaccount.stlouisfed.org/apikeys 에서 무료 키를 만든다.
+2. 터미널에서 Keychain에 넣는다. 값은 프롬프트로 받으므로 셸 기록에 남지 않는다.
+
+```bash
+security add-generic-password -s pbl-fred-api -a "$USER" -w
+```
+
+어댑터는 `$FRED_API_KEY`가 있으면 그것을, 없으면 macOS Keychain의 `pbl-fred-api` 항목을 어댑터 안에서만 읽는다. 키는 출력, 로그, `source_log`, 실행 보고서, 오류 메시지에 남지 않는다(기록되는 주소에서 `api_key`를 뺀다). 항목이 있는지는 값을 읽지 않고 이렇게 본다.
+
+```bash
+security find-generic-password -s pbl-fred-api
+```
+
+launchd 작업(`local.pbl.update`)은 소유자의 일반 사용자 계정으로 돌므로 그 사용자의 로그인 Keychain을 읽는다. 처음 읽을 때 Keychain이 접근 허용을 물으면(화면이 잠겨 있으면 물을 수 없어 키를 못 읽는다) "항상 허용"을 고른다. 키를 못 읽으면 조용히 키 없는 경로로 돌아가 시간 초과가 날 수 있으니, 업데이트 로그에 FRED 실패가 보이면 먼저 이 항목을 확인한다. 키를 바꿀 때는 같은 명령에 `-U`를 더한다.
+
 ## 설치
 
 소유자 티켓([#11](https://github.com/1skypark1/portfolio-backtest-web/issues/11))에서 설치한다. 아래 `ops/` 명령은 모두 원본 체크아웃(`~/Projects/portfolio-backtest-web`) 폴더에서 돌린다. 기본이 dry run이라 먼저 계획만 보인다.

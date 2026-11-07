@@ -15,6 +15,12 @@ from pipeline.nyse_calendar import sessions
 from pipeline.run import run_update
 from pipeline.sources.base import FetchResult, SourceAdapter, SourceError, clip_dates
 
+@pytest.fixture(autouse=True)
+def no_fred_key(monkeypatch):
+    """Tests never read the owner's FRED key (env or Keychain): without one the adapter takes the fredgraph.csv path."""
+    monkeypatch.setattr("pipeline.sources.fred.read_api_key", lambda: None)
+
+
 # 22:00 UTC is 17:00 in New York in winter, after the close.
 NOW = dt.datetime(2021, 2, 1, 22, 0, tzinfo=dt.timezone.utc)
 LAST = "2021-02-01"

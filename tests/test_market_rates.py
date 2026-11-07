@@ -267,3 +267,79 @@ def test_fred_requests_name_the_project_and_other_sources_keep_their_user_agent(
     base.http_get("https://example.invalid/x")
     assert seen["fred"] == "portfolio-backtest-lab/1.0"
     assert seen["other"] == "Mozilla/5.0"
+
+
+# --- FRED API path (owner's key): JSON fixture, and the key never leaves the adapter -------------------------------------
+
+SECRET = "FAKE" * 8
+
+
+def json_body(rows: list[tuple[str, str]]) -> bytes:
+    return json.dumps({"observations": [{"realtime_start": "2026-11-07", "date": d, "value": v} for d, v in rows]}).encode()
+
+
+@pytest.fixture
+def with_key(monkeypatch):
+    monkeypatch.setattr(fred_module, "read_api_key", lambda: SECRET)
+
+
+def test_json_path_parses_observations_and_drops_missing_days(with_key, monkeypatch):
+    asked = []
+    monkeypatch.setattr(fred_module, "http_get", lambda url, **_k: asked.append(url) or json_body(CSV["DGS10"]))
+    result = fred_module.FredAdapter(pause_s=0).fetch({"symbol": "DGS10"}, "2026-10-01", "2026-11-06")
+    assert "api.stlouisfed.org/fred/series/observations" in asked[0] and "file_type=json" in asked[0] and f"api_key={SECRET}" in asked[0]
+    assert list(result.df["date"]) == ["2026-10-30", "2026-11-02", "2026-11-05"]
+    assert list(result.df["value"]) == [4.10, 4.12, 4.05]
+    assert "빈 관측치 2건" in result.note
+
+
+def test_recorded_url_and_note_never_hold_the_key(with_key, monkeypatch):
+    monkeypatch.setattr(fred_module, "http_get", lambda url, **_k: json_body(CSV["DGS2"]))
+    adapter = fred_module.FredAdapter(pause_s=0)
+    result = adapter.fetch({"symbol": "DGS2"}, "2026-10-01", "2026-11-06")
+    assert SECRET not in result.url and "api_key" not in result.url and SECRET not in result.note
+    assert SECRET not in adapter.url_for({"symbol": "DGS2"})
+
+
+def test_error_texts_never_hold_the_key(with_key, monkeypatch):
+    def refuse(url, **_k):
+        raise SourceError(f"{url}: TimeoutError('The read operation timed out')")
+
+    monkeypatch.setattr(fred_module, "http_get", refuse)
+    with pytest.raises(SourceError) as caught:
+        fred_module.FredAdapter(pause_s=0).fetch({"symbol": "DGS2"}, "2026-10-01", "2026-11-06")
+    assert SECRET not in str(caught.value) and "REDACTED" in str(caught.value)
+    assert caught.value.__cause__ is None
+
+
+def test_wrong_json_shape_is_refused_without_the_key(with_key, monkeypatch):
+    monkeypatch.setattr(fred_module, "http_get", lambda url, **_k: b'{"error_code": 400, "error_message": "Bad Request. api_key"}')
+    with pytest.raises(SourceError) as caught:
+        fred_module.FredAdapter(pause_s=0).fetch({"symbol": "DGS2"}, "2026-10-01", "2026-11-06")
+    assert SECRET not in str(caught.value)
+
+
+def test_market_stage_log_and_report_never_hold_the_key(with_key, monkeypatch, tmp_path):
+    """The whole market stage with a key: the stored source record and run report carry no key."""
+    served = {s: json_body(rows) for s, rows in CSV.items()}
+    monkeypatch.setattr(fred_module, "http_get", lambda url, **_k: served[url.split("series_id=")[1].split("&")[0]])
+    layout, ok, logs, _doc, _run = stage(tmp_path)
+    assert ok
+    assert SECRET not in "\n".join(logs)
+    for path in tmp_path.rglob("*"):
+        if path.is_file() and path.suffix in {".json", ".log", ".txt", ".csv"}:
+            assert SECRET not in path.read_text(encoding="utf-8", errors="ignore"), path
+
+
+def test_without_a_key_the_csv_path_is_used(monkeypatch):
+    asked = []
+    monkeypatch.setattr(fred_module, "http_get", lambda url, **_k: asked.append(url) or csv_body("DGS2", CSV["DGS2"]))
+    fred_module.FredAdapter(pause_s=0).fetch({"symbol": "DGS2"}, "2026-10-01", "2026-11-06")
+    assert "fredgraph.csv?id=DGS2" in asked[0] and "api_key" not in asked[0]
+
+
+def test_key_lookup_prefers_the_environment_and_never_prints_it(monkeypatch, capsys):
+    monkeypatch.undo()  # the autouse stub replaces read_api_key; test the real one
+    monkeypatch.setenv("FRED_API_KEY", SECRET)
+    assert fred_module.read_api_key() == SECRET
+    assert SECRET not in capsys.readouterr().out
