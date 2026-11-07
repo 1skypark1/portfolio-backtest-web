@@ -146,11 +146,12 @@ function Change({ value }: { value: number | null }) {
   return <span className={`tone-${tone(value)}`}>{signedPct(value)}</span>
 }
 
+/** 고점 대비 is never above 0, so a colour would be a standing verdict: it is plain text. */
 function FromHigh({ value, date }: { value: number | null; date: string | null }) {
   if (value === null) return <span className="mkt__none" title="비교할 종가가 모자랍니다">—</span>
   return (
     <>
-      <span className={`tone-${tone(value)}`}>{signedPct(value)}</span>
+      <span>{signedPct(value)}</span>
       <span className="mkt__sub">{date}</span>
     </>
   )
@@ -224,7 +225,7 @@ function MarketRowView({ row }: { row: MarketRow }) {
       <td data-label="전고점 대비"><FromHigh value={row.fromPeak} date={row.peakDate} /></td>
       <td data-label="52주 고점 대비"><FromHigh value={row.fromHigh52} date={row.high52Date} /></td>
       <td data-label="52주 범위"><RangeBar row={row} /></td>
-      <td data-label="올해 최대 낙폭"><Change value={row.ytdMaxDrawdown} /></td>
+      <td data-label="올해 최대 낙폭">{row.ytdMaxDrawdown === null ? <span className="mkt__none">—</span> : <span>{signedPct(row.ytdMaxDrawdown)}</span>}</td>
       <td data-label="변동성 3M">{row.volatility === null ? <span className="mkt__none" title="3개월 수익률이 모자랍니다">—</span> : pct(row.volatility, 1)}</td>
       <td data-label="1년"><Sparkline values={row.spark} /></td>
     </tr>

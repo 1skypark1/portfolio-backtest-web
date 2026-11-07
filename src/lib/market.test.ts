@@ -127,7 +127,7 @@ describe('summarizeMarketAsset: windows, 고점 대비, 올해 최대 낙폭, �
     expect(row.change1y).toBeCloseTo(0.6, 8) // 144 / 90 - 1, 2024-03-04 has a close and it is the one used
   })
 
-  it('names the 전고점 and the 52주 고점 with their dates, 52주 窓 ends a day short of 365', () => {
+  it('names the 전고점 and the 52주 고점 with their dates, 52주 window is the 364 days up to 기준일', () => {
     expect(row.peakDate).toBe('2023-06-01')
     expect(row.fromPeak).toBeCloseTo(-0.28, 8) // 144 / 200 - 1
     expect(row.high52Date).toBe('2024-06-03')
@@ -146,7 +146,7 @@ describe('summarizeMarketAsset: windows, 고점 대비, 올해 최대 낙폭, �
   it('annualises the 3-month volatility of daily log returns with the asset’s own year length', () => {
     // Closes 160, 140, 150, 135, 144 from 2024-09-02: sample std of the four log returns × √252.
     expect(row.volatility).toBeCloseTo(1.7166379575, 6)
-    const crypto = summarizeMarketAsset({ ...long, annualDays: 365 })
+    const crypto = summarizeMarketAsset({ ...long, annualizationDays: 365 })
     expect(crypto.volatility).toBeCloseTo(2.0659741012, 6)
   })
 
@@ -195,6 +195,31 @@ describe('summarizeMarketAsset: windows, 고점 대비, 올해 최대 낙폭, �
     expect(r.volatility).toBeNull()
   })
 
+  it('breaks a tie of the 52주 고점 to the latest date', () => {
+    const r = summarizeMarketAsset(series({ dates: ['2024-01-02', '2024-06-03', '2024-09-02', '2025-03-04'], levels: [50, 200, 200, 150] }))
+    expect(r.high52Date).toBe('2024-09-02')
+  })
+
+  it('anchors every new column on the asset’s own 기준일 when two assets end on different days', () => {
+    const dates = ['2024-01-02', '2024-06-03', '2025-03-03', '2025-03-04']
+    const a = summarizeMarketAsset(series({ id: 'A', dates, levels: [100, 200, 150, 120] })) // 기준일 03-04, 1W base 02-25 → the 2024-06-03 close
+    const b = summarizeMarketAsset(series({ id: 'B', dates: dates.slice(0, 3), levels: [100, 200, 150] })) // 기준일 03-03, 1W base 02-24 → 2024-06-03
+    expect([a.asOf, b.asOf]).toEqual(['2025-03-04', '2025-03-03'])
+    expect(a.change1w).toBeCloseTo(-0.4, 8) // 120 / 200 - 1
+    expect(b.change1w).toBeCloseTo(-0.25, 8) // 150 / 200 - 1
+    expect([a.high52Date, b.high52Date]).toEqual(['2024-06-03', '2024-06-03'])
+    expect(a.fromHigh52).toBeCloseTo(-0.4, 8)
+    expect(b.fromHigh52).toBeCloseTo(-0.25, 8)
+  })
+
+  it('gives null, not NaN or Infinity, when a flagged row holds a close that is not positive', () => {
+    const r = summarizeMarketAsset(series({ dates: ['2024-01-02', '2025-01-02', '2025-02-03', '2025-03-04'], levels: [100, 0, 0, 5] }))
+    for (const v of [r.change1d, r.change1w, r.change1m, r.ytd, r.ytdMaxDrawdown]) if (v !== null) expect(Number.isFinite(v)).toBe(true)
+    const zeroYear = summarizeMarketAsset(series({ dates: ['2024-12-31', '2025-01-02', '2025-03-04'], levels: [5, 0, 7] }))
+    expect(zeroYear.ytdMaxDrawdown).toBeNull() // the year's peak is 0: no ratio
+    expect(zeroYear.change1d).toBeNull() // against a close of 0
+  })
+
   it('an asset with no closes has nothing in any column', () => {
     const r = summarizeMarketAsset(series({ dates: [], levels: [] }))
     expect(r).toMatchObject({ change1w: null, change1m: null, change3m: null, change1y: null, fromPeak: null, peakDate: null, fromHigh52: null, rangePosition: null, ytdMaxDrawdown: null, volatility: null, spark: [] })
@@ -223,9 +248,9 @@ describe('sortMarketRows: a column sorts, null last, and the config order is the
 describe('marketFileError: the file is checked before anything is drawn from it', () => {
   const good = () => ({ schemaVersion: 1, generatedAt: '2025-01-03T22:00:00+00:00', staleAfterTradingDays: 3, assets: [series({ dates: ['2025-01-02', '2025-01-03'], levels: [1, 2] })] })
 
-  it('accepts the shape CONTRACT 9.3 describes, including an asset with nothing in it and a file from before annualDays', () => {
+  it('accepts the shape CONTRACT 9.3 describes, including an asset with nothing in it and a file from before annualizationDays', () => {
     const dated = good()
-    dated.assets[0]!.annualDays = 365
+    dated.assets[0]!.annualizationDays = 365
     expect(marketFileError(dated)).toBeNull()
     expect(marketFileError(good())).toBeNull()
     const withheld = good()
@@ -247,8 +272,8 @@ describe('marketFileError: the file is checked before anything is drawn from it'
     ['no check', (d) => ({ ...d, assets: [{ ...d.assets[0]!, check: undefined }] })],
     ['a reason that is not text', (d) => ({ ...d, assets: [{ ...d.assets[0]!, check: { state: 'needsReview', reasons: [1], ran: ['source'] } }] })],
     ['a repeated id', (d) => ({ ...d, assets: [d.assets[0]!, d.assets[0]!] })],
-    ['an annualDays of zero', (d) => ({ ...d, assets: [{ ...d.assets[0]!, annualDays: 0 }] })],
-    ['an annualDays that is not a whole number', (d) => ({ ...d, assets: [{ ...d.assets[0]!, annualDays: 252.5 }] })],
+    ['an annualizationDays of zero', (d) => ({ ...d, assets: [{ ...d.assets[0]!, annualizationDays: 0 }] })],
+    ['an annualizationDays that is not a whole number', (d) => ({ ...d, assets: [{ ...d.assets[0]!, annualizationDays: 252.5 }] })],
     ['no staleness limit', (d) => ({ ...d, staleAfterTradingDays: undefined })],
     ['a staleness limit of zero', (d) => ({ ...d, staleAfterTradingDays: 0 })],
     ['a staleness limit that is not a whole number', (d) => ({ ...d, staleAfterTradingDays: 2.5 })],

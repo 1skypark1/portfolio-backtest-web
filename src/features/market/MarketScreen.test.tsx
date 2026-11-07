@@ -126,7 +126,10 @@ describe('MarketView states', () => {
     expect(html).toContain('data-testid="market-range-SP500"')
     expect(html).toMatch(/left:\s*50\.0%/) // (150 - 100) / (200 - 100): the 50 of 2024-01-02 is before the window
     expect(html).toContain('<polyline')
-    for (const word of ['status-warning', 'status-critical', 'tone-bad']) expect(html.replace(/mkt__stale|mkt__flag|mkt__badge/g, '')).not.toContain(word)
+    // Only the up/down tones of a return may colour a number; 고점 대비 and 최대 낙폭 are plain, and a clean row has no warning marks.
+    expect(html).not.toMatch(/mkt__flag|mkt__badge|mkt__stale/)
+    expect(html).toMatch(/data-label="전고점 대비"><span>/)
+    expect(html).toMatch(/data-label="올해 최대 낙폭"><span>/)
   })
 
   it('has no buy or sell wording', () => {

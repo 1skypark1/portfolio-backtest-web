@@ -105,7 +105,7 @@ def _build_asset(layout: Layout, entry: dict, labels: dict[str, str], today: dt.
     source = entry["source"]
     out = {
         "id": entry["id"], "name": entry["name"], "group": entry["group"], "currency": entry["currency"], "kind": entry["kind"],
-        "annualDays": entry.get("annualizationDays", DEFAULT_ANNUAL_DAYS),
+        "annualizationDays": entry.get("annualizationDays", DEFAULT_ANNUAL_DAYS),
         "source": {"id": f"{source['raw']}:{source['symbol']}", "label": f"{labels.get(source['raw'], source['raw'])} {source['symbol']}"},
         "dates": [], "levels": [],
     }

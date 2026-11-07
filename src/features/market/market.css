@@ -151,7 +151,7 @@
 
 /* Fourteen columns do not fit a phone or a narrow window: each asset becomes a card of labelled cells, and the header
    becomes a row of sort buttons. Nothing scrolls sideways. */
-@container app (max-width: 1020px) {
+@container app (max-width: 1023px) {
   .mkt__table caption,
   .mkt__table,
   .mkt__table thead,

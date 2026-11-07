@@ -484,7 +484,5 @@ def test_an_update_hands_its_clock_to_the_market_stage(project):
 
 def test_each_asset_carries_its_annualization_days_defaulting_to_252(tmp_path):
     layout = raw_cache(tmp_path)
-    config = json.loads(json.dumps(CONFIG))
-    config["assets"][1]["annualizationDays"] = 365
-    doc = checked(layout, config=config)
-    assert [doc[i]["annualDays"] for i in ("AAA", "BBB", "CCC")] == [252, 365, 252]
+    doc = checked(layout, config=with_config(BBB={"annualizationDays": 365}))
+    assert [doc[i]["annualizationDays"] for i in ("AAA", "BBB", "CCC")] == [252, 365, 252]

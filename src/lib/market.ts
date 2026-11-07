@@ -20,7 +20,7 @@ export interface MarketSeries {
   currency: MarketCurrency
   kind: 'price'
   /** Days a year has for annualising volatility (CONTRACT 9.7). Absent in files from before the field existed: 252. */
-  annualDays?: number
+  annualizationDays?: number
   source: { id: string; label: string }
   /** Ascending, only the days this asset really closed. Empty when the source could not be used. */
   dates: string[]
@@ -38,6 +38,7 @@ export interface MarketFile {
 }
 
 export const DEFAULT_ANNUAL_DAYS = 252
+export const MAX_ANNUAL_DAYS = 366
 
 export interface MarketRow {
   id: string
@@ -95,12 +96,14 @@ export function summarizeMarketAsset(series: MarketSeries): MarketRow {
   const last = levels[n - 1]!
   row.asOf = asOf
   row.last = last
-  if (n >= 2) row.change1d = last / levels[n - 2]! - 1
+  // A base that is not positive (a row the `positive` check flagged keeps its values) has no meaningful ratio: null, never NaN or Infinity.
+  const against = (base: number): number | null => (base > 0 ? last / base - 1 : null)
+  if (n >= 2) row.change1d = against(levels[n - 2]!)
   // The last close dated before 1 January of 기준일's year. The series is ascending, so scan back to the first one before it.
   const yearStart = `${asOf.slice(0, 4)}-01-01`
   for (let i = n - 2; i >= 0; i--) {
     if (dates[i]! < yearStart) {
-      row.ytd = last / levels[i]! - 1
+      row.ytd = against(levels[i]!)
       break
     }
   }
@@ -111,7 +114,7 @@ export function summarizeMarketAsset(series: MarketSeries): MarketRow {
   }
   const back = (start: string): number | null => {
     const base = since(start)
-    return base === null ? null : last / base - 1
+    return base === null ? null : against(base)
   }
   row.change1w = back(addDays(asOf, -7))
   row.change1m = back(subtractMonths(asOf, 1))
@@ -123,7 +126,7 @@ export function summarizeMarketAsset(series: MarketSeries): MarketRow {
   let peak = 0
   for (let i = 1; i < n; i++) if (levels[i]! >= levels[peak]!) peak = i
   row.peakDate = dates[peak]!
-  row.fromPeak = last / levels[peak]! - 1
+  row.fromPeak = against(levels[peak]!)
 
   // 52주: the window is the 364 days up to and including 기준일, and only a series that reaches back to its start has one.
   const windowStart = addDays(asOf, -364)
@@ -138,17 +141,17 @@ export function summarizeMarketAsset(series: MarketSeries): MarketRow {
     row.high52 = levels[high]!
     row.high52Date = dates[high]!
     row.low52 = levels[low]!
-    row.fromHigh52 = last / levels[high]! - 1
+    row.fromHigh52 = against(levels[high]!)
     row.rangePosition = levels[high]! === levels[low]! ? null : (last - levels[low]!) / (levels[high]! - levels[low]!)
   }
 
   // 올해 최대 낙폭: from the year's first close, the peak is only ever taken inside the year.
   const first = lowerBound(held, yearStart)
   let runMax = levels[first]!
-  let worst = 0
-  for (let i = first; i < n; i++) {
+  let worst: number | null = 0
+  for (let i = first; i < n && worst !== null; i++) {
     runMax = Math.max(runMax, levels[i]!)
-    worst = Math.min(worst, levels[i]! / runMax - 1)
+    worst = runMax > 0 ? Math.min(worst, levels[i]! / runMax - 1) : null
   }
   row.ytdMaxDrawdown = worst
 
@@ -161,7 +164,7 @@ export function summarizeMarketAsset(series: MarketSeries): MarketRow {
       for (let i = 1; i < window.length; i++) returns.push(Math.log(window[i]! / window[i - 1]!))
       const mean = returns.reduce((a, b) => a + b, 0) / returns.length
       const variance = returns.reduce((a, b) => a + (b - mean) ** 2, 0) / (returns.length - 1)
-      row.volatility = Math.sqrt(variance) * Math.sqrt(series.annualDays ?? DEFAULT_ANNUAL_DAYS)
+      row.volatility = Math.sqrt(variance) * Math.sqrt(series.annualizationDays ?? DEFAULT_ANNUAL_DAYS)
     }
   }
 
@@ -171,7 +174,7 @@ export function summarizeMarketAsset(series: MarketSeries): MarketRow {
   return row
 }
 
-export type MarketSortKey = 'asOf' | 'change1d' | 'change1w' | 'change1m' | 'change3m' | 'change1y' | 'ytd' | 'fromPeak' | 'fromHigh52' | 'rangePosition' | 'ytdMaxDrawdown' | 'volatility'
+export type MarketSortKey = 'change1d' | 'change1w' | 'change1m' | 'change3m' | 'change1y' | 'ytd' | 'fromPeak' | 'fromHigh52' | 'rangePosition' | 'ytdMaxDrawdown' | 'volatility'
 export type SortDirection = 'asc' | 'desc'
 
 /** The rows by one column. No key is the order given (the config order). A row without a value is last in either direction;
@@ -245,7 +248,7 @@ export function marketFileError(value: unknown): string | null {
     if (asset.kind !== 'price') return `시장 자산 ${id}의 종류를 알 수 없습니다: ${String(asset.kind)}`
     const check = asset.check
     if (!isRecord(check) || (check.state !== 'ok' && check.state !== 'needsReview') || !Array.isArray(check.reasons) || !check.reasons.every((r) => typeof r === 'string') || !Array.isArray(check.ran)) return `시장 자산 ${id}에 check가 없습니다.`
-    if (asset.annualDays !== undefined && (typeof asset.annualDays !== 'number' || !Number.isInteger(asset.annualDays) || asset.annualDays < 1 || asset.annualDays > 366)) return `시장 자산 ${id}의 annualDays가 1 이상 366 이하의 정수가 아닙니다.`
+    if (asset.annualizationDays !== undefined && (typeof asset.annualizationDays !== 'number' || !Number.isInteger(asset.annualizationDays) || asset.annualizationDays < 1 || asset.annualizationDays > MAX_ANNUAL_DAYS)) return `시장 자산 ${id}의 annualizationDays가 1 이상 ${MAX_ANNUAL_DAYS} 이하의 정수가 아닙니다.`
     const source = asset.source
     if (!isRecord(source) || typeof source.id !== 'string' || typeof source.label !== 'string') return `시장 자산 ${id}에 source가 없습니다.`
     const { dates, levels } = asset
