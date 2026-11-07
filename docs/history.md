@@ -7,7 +7,8 @@
 - 회고: 스펙 #1의 `main` 실패 다섯 번이 모두 CI가 `check` 밖에서 돌린 검사였다(shellcheck 1, e2e 2, gitleaks 2). 후보 6개를 냈고 소유자가 "추천대로 진행해"로 승인했다([F31](harness/friction-log.md)).
 - 한 일: `ops/merge-lock.sh push`가 gitleaks, 트리별 `check`·`check:data` 통과 표시(`ops/gate-stamp.sh`), e2e, cargo-deny를 확인한다. `.githooks/pre-push`가 도구 밖의 `main` push를 거부한다. 경로 분류는 `ops/paths.sh` 한 곳이다. `test:py`가 `.venv` 없을 때 레시피를 보인다(F26). process.md에 "기다릴 때"를 더했다. F21·F23·F25를 근거와 함께 닫았다.
 - 검토: 1차 검토: 차단 1, 수정 권장 6(새 컨텍스트 reviewer). 모두 반영. 재검토: 차단 0, 수정 권장 1(dash에서 `$PPID` 짝짓기 실패). 시작 트리를 인자로 넘기게 바꾸고 dash로 확인했다.
-- 게이트: 워크트리 도구 시험 60, pytest 882(건너뜀 30, 실데이터) 통과. 원본 체크아웃(`a7321a0`, 트리 `edfa620c2cc5`): `check` vitest 845(건너뜀 1: wasm↔native)·pytest 실데이터 4/4·cargo·도구 60, `check:data` 통과, 두 표시가 남았다. 원본 체크아웃 `core.hooksPath .githooks`를 켰다. 이 push부터 새 검사(gitleaks, e2e, cargo-deny)를 거친다. CI 결과는 다음 문서 push에 적는다.
+- 게이트: 워크트리 도구 시험 60, pytest 882(건너뜀 30, 실데이터) 통과. 원본 체크아웃(`a7321a0`, 트리 `edfa620c2cc5`): `check` vitest 845(건너뜀 1: wasm↔native)·pytest 실데이터 4/4·cargo·도구 60, `check:data` 통과, 두 표시가 남았다. 원본 체크아웃 `core.hooksPath .githooks`를 켰다. 이 push부터 새 검사(gitleaks, e2e, cargo-deny)를 거친다. 맨 `git push --dry-run`은 훅이 거부했다.
+- CI: `c67899d` push의 `main` 실행 42370074751 통과(https://github.com/1skypark1/portfolio-backtest-web/actions/runs/42370074751). push 전 검사: gitleaks 커밋 2개 유출 없음, e2e 142 통과, cargo-deny 통과, 게이트 뒤 문서 커밋에도 표시 인정.
 
 ## 2026-11-07: gitleaks 가짜 키 면제 (지휘 세션, Claude Opus 5.5)
 
