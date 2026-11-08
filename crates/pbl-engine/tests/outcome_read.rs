@@ -230,3 +230,18 @@ fn a_status_that_is_neither_is_refused() {
     assert!(error_of(&json!({"status": "maybe"})).contains("status"));
     assert!(error_of(&json!({})).contains("status"));
 }
+
+#[test]
+fn a_series_routed_to_the_wrong_name_is_refused() {
+    for (a, b) in [
+        ("twr", "drawdown"),
+        ("value", "twr"),
+        ("cashWeight", "drawdown"),
+    ] {
+        let mut value = written("simple");
+        let (x, y) = (value[a].clone(), value[b].clone());
+        value[a] = y;
+        value[b] = x;
+        assert!(BacktestOutcome::from_value(&value).is_err(), "{a} <-> {b}");
+    }
+}

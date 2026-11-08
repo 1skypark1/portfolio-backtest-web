@@ -1114,6 +1114,33 @@ impl BacktestOutcome {
                 if let Some((name, got, want)) = series.iter().find(|(_, got, want)| got != want) {
                     return Err(format!("{name} has {got} values, expected {want}"));
                 }
+                // The per-day series reach a browser as typed arrays separate from the metadata, so a swapped or
+                // misrouted series has the right length. Each one is tied to a number of the metadata that the
+                // comparison does check.
+                let near = |a: f64, b: f64| (a - b).abs() <= 1e-12 * a.abs().max(b.abs()).max(1.0);
+                if let (Some(last_twr), Some(last_value)) = (result.twr.last(), result.value.last())
+                {
+                    if !near(*last_twr, result.metrics.twr_end) {
+                        return Err(String::from("twr does not end at metrics.twrEnd"));
+                    }
+                    if !near(*last_value, result.final_value) {
+                        return Err(String::from("value does not end at finalValue"));
+                    }
+                }
+                let deepest = result.drawdown.iter().copied().fold(0.0_f64, f64::min);
+                if !near(deepest, result.metrics.mdd) {
+                    return Err(String::from("drawdown does not reach metrics.mdd"));
+                }
+                if assets > 0 {
+                    for (day, row) in result.weights.chunks(assets).enumerate() {
+                        let total: f64 = row.iter().sum::<f64>() + result.cash_weight[day];
+                        if (total - 1.0).abs() > 1e-9 {
+                            return Err(format!(
+                                "weights and cashWeight of day {day} sum to {total}, not 1"
+                            ));
+                        }
+                    }
+                }
                 Ok(BacktestOutcome::Ok(Box::new(result)))
             }
             Some("failure") => serde_json::from_value(value.clone())
