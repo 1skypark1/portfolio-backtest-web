@@ -31,7 +31,7 @@ export interface GatewayExamples {
 }
 
 export interface MemoryGateway extends Gateway {
-  /** False answers every call but the open ones (`auth/*`, `enroll/*`) with 401 SESSION_REQUIRED, as the real gateway does. */
+  /** False answers every call but the open ones (`auth/options`, `auth/verify`, `enroll/*`) with 401 SESSION_REQUIRED, as the real gateway does. */
   session: boolean
   /** Every call, in order, as `name` (and the first argument when there is one). */
   readonly calls: string[]
@@ -45,7 +45,7 @@ export interface MemoryGateway extends Gateway {
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 
-const OPEN = new Set<keyof Gateway>(['authOptions', 'authVerify', 'enrollOptions', 'enrollVerify', 'logout'])
+const OPEN = new Set<keyof Gateway>(['authOptions', 'authVerify', 'enrollOptions', 'enrollVerify'])
 
 export function createMemoryGateway(examples: GatewayExamples): MemoryGateway {
   let status: Status = readers.status(clone(examples.status))

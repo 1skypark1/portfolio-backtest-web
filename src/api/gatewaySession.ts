@@ -4,7 +4,7 @@
 //
 // Not React: `session.tsx` hands this to the screens through context, and the tests drive it with the memory adapter.
 
-import { GatewayError, type Gateway, type Status } from './gateway'
+import { GatewayError, httpGateway, type Gateway, type Status } from './gateway'
 
 export type Phase =
   | { kind: 'checking' }
@@ -29,13 +29,12 @@ export interface GatewaySession {
 
 /** Calls whose 401 is about the passkey or the enrolment, never about an open session. */
 const OPEN_CALLS = new Set<keyof Gateway>(['authOptions', 'authVerify', 'enrollOptions', 'enrollVerify', 'logout'])
-const CALLS: (keyof Gateway)[] = [
-  'getStatus', 'getAccount', 'getPlansCurrent', 'getTarget', 'getFillsSummary', 'getContribution', 'getLog',
-  'postHalt', 'postSkip', 'deletePendingTarget', 'postTarget',
-  'authOptions', 'authVerify', 'logout', 'enrollOptions', 'enrollVerify', 'getPushKey', 'postSubscribe',
-]
+const CALLS = Object.keys(httpGateway) as (keyof Gateway)[]
 
-/** Word for one rejected passkey signature of a target change (the gateway itself says SESSION_REQUIRED, a 401). */
+/**
+ * A client-side word, not a §8.14 code: one rejected passkey signature of a target change. The gateway answers that with a
+ * plain 401 SESSION_REQUIRED, which this module reads as the signature and not as the end of the session.
+ */
 export const SIGNATURE_REJECTED = 'SIGNATURE_REJECTED'
 
 export function createGatewaySession(adapter: Gateway, onPhase: (phase: Phase) => void): GatewaySession {
@@ -85,7 +84,12 @@ export function createGatewaySession(adapter: Gateway, onPhase: (phase: Phase) =
       emit({ kind: 'authed', status })
     } catch (error) {
       if (mine !== readSeq) return
-      if (error instanceof GatewayError && error.status === 401) emit({ kind: 'anon', expired: false })
+      if (error instanceof GatewayError && error.status === 401) {
+        // Seen while signed in, the session ended since the last read: the owner is told. With none open, it is a plain login.
+        const wasOpen = kind === 'authed'
+        if (wasOpen) epoch += 1
+        emit({ kind: 'anon', expired: wasOpen })
+      }
       else emit({ kind: 'error', error: error instanceof GatewayError ? error : new GatewayError(0, 'unexpected') })
     }
   }

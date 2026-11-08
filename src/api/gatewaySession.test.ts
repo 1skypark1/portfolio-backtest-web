@@ -54,6 +54,14 @@ describe('an expired session (X5)', () => {
     expect(last()).toEqual({ kind: 'anon', expired: true })
   })
 
+  it('a status read that finds the session gone also says it ended', async () => {
+    const { memory, session, last } = setup()
+    await session.load()
+    memory.session = false
+    await session.load()
+    expect(last()).toEqual({ kind: 'anon', expired: true })
+  })
+
   it('a failure that is not a 401 leaves the session where it was', async () => {
     const { memory, session, last } = setup()
     await session.load()
@@ -80,7 +88,6 @@ describe('signing out', () => {
     const { memory, session, last } = setup()
     await session.load()
     memory.session = false
-    memory.failNext('logout', new GatewayError(401, 'SESSION_REQUIRED'))
     await session.signOut()
     expect(last()).toEqual({ kind: 'anon', expired: false })
   })
