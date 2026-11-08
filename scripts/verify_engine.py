@@ -2105,7 +2105,7 @@ def compare_extended(case_id: str, engine_case: dict, reference_case: dict, engi
                     differences += compare_value(where, f"trades[{index}]", amount, expected_amount, engine_label, reference_label)
             else:
                 differences.append(f"{where}.trades: {engine_label}={trades!r} {reference_label}={expected_trades!r}")
-    if both("taxEstimate", (dict, type(None))):
+    if "taxEstimate" in engine_case and "taxEstimate" in reference_case and both("taxEstimate", (dict, type(None))):
         left, right = engine_case["taxEstimate"], reference_case["taxEstimate"]
         if left is None or right is None:
             if left is not right:
