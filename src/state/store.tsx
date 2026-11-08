@@ -10,8 +10,6 @@ import type { Action, AppConfig, AppState } from './types'
 interface StoreValue {
   state: AppState
   dispatch: Dispatch<Action>
-  /** Applies a shared-configuration link (`#config=...`) the router read from the address. */
-  applyShare(hash: string): void
 }
 
 const StoreContext = createContext<StoreValue | null>(null)
@@ -49,7 +47,8 @@ function initialState({ knownAssets, share }: { knownAssets: ReadonlySet<string>
 export function StoreProvider({ knownAssets, share = null, children }: { knownAssets: ReadonlySet<string>; share?: ShareRequest | null; children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, { knownAssets, share }, initialState)
 
-  const applyShare = useCallback(
+  // A link that arrives while the lab is open reaches the store only through `share` (the router hands it to the shell).
+  const importLink = useCallback(
     (hash: string): void => {
       const shared = decodeShareHash(hash, knownAssets)
       if (shared === null) return
@@ -64,8 +63,8 @@ export function StoreProvider({ knownAssets, share = null, children }: { knownAs
   useEffect(() => {
     if (share === null || share.seq === appliedSeq.current) return
     appliedSeq.current = share.seq
-    applyShare(share.hash)
-  }, [share, applyShare])
+    importLink(share.hash)
+  }, [share, importLink])
 
   const latest = useRef(state)
   latest.current = state
@@ -84,7 +83,7 @@ export function StoreProvider({ knownAssets, share = null, children }: { knownAs
     return () => window.removeEventListener('pagehide', flush)
   }, [])
 
-  const value = useMemo(() => ({ state, dispatch, applyShare }), [state, applyShare])
+  const value = useMemo(() => ({ state, dispatch }), [state])
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>
 }
 

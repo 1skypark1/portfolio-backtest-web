@@ -5,6 +5,7 @@
 import './account.css'
 import type { Gateway } from '../../api/gateway'
 import { SESSION_ENDED_TEXT } from '../../api/gatewaySession'
+import type { AccountTabId } from '../../router/tabs'
 import { HomeScreen } from './HomeScreen'
 import { LoginScreen } from './LoginScreen'
 import { LogScreen } from './LogScreen'
@@ -12,16 +13,15 @@ import { RebalanceScreen } from './RebalanceScreen'
 import { SessionContext, useAccountSession, type Phase, type SessionValue } from './session'
 import { ErrorBox, Splash } from './ui'
 
-export type AccountTab = 'home' | 'rebalance' | 'log'
 
 /** `gateway` is the adapter the screens talk to; the app passes none and gets the HTTP one. */
-export function AccountScreen({ tab, onOpenTab, gateway }: { tab: AccountTab; onOpenTab(tab: AccountTab): void; gateway?: Gateway }) {
+export function AccountScreen({ tab, onOpenTab, gateway }: { tab: AccountTabId; onOpenTab(tab: AccountTabId): void; gateway?: Gateway }) {
   const { phase, check, value } = useAccountSession(tab, gateway)
   return <AccountView tab={tab} onOpenTab={onOpenTab} phase={phase} check={check} value={value} />
 }
 
 /** What the tab shows for a session phase; the phase itself comes from `useAccountSession`. */
-export function AccountView({ tab, onOpenTab, phase, check, value }: { tab: AccountTab; onOpenTab(tab: AccountTab): void; phase: Phase; check(): void; value: SessionValue | null }) {
+export function AccountView({ tab, onOpenTab, phase, check, value }: { tab: AccountTabId; onOpenTab(tab: AccountTabId): void; phase: Phase; check(): void; value: SessionValue | null }) {
   return (
     <div className="acct" data-testid="account" data-tab={tab}>
       <div className="acct__in">

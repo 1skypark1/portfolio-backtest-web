@@ -1,7 +1,7 @@
 // Web Push on this device: register the service worker, subscribe with the gateway's VAPID key, send the subscription
 // back. Nothing here runs until the owner presses the button, and the lab never registers a worker.
 
-import { GatewayError, getPushKey, postSubscribe, type PushSubscriptionJson } from '../../api/gateway'
+import { GatewayError, type Gateway, type PushSubscriptionJson } from '../../api/gateway'
 import { b64urlToBytes } from './webauthn'
 
 export type PushState = 'unsupported' | 'blocked' | 'off' | 'on'
@@ -45,14 +45,17 @@ function subscriptionJson(subscription: PushSubscription): PushSubscriptionJson 
   return { endpoint: json.endpoint, expirationTime: json.expirationTime ?? null, keys: { p256dh: keys.p256dh, auth: keys.auth } }
 }
 
-/** Must be called from the press itself: the permission prompt needs a user gesture, so it comes before any waiting. */
-export async function enablePush(): Promise<void> {
+/**
+ * Must be called from the press itself: the permission prompt needs a user gesture, so it comes before any waiting.
+ * `gateway` is the session's guarded one: a 401 on the key or the subscription ends the session (the login screen takes over).
+ */
+export async function enablePush(gateway: Gateway): Promise<void> {
   if (!pushSupported()) throw new PushError('unsupported')
   const permission = await Notification.requestPermission()
   if (permission !== 'granted') throw new PushError('blocked')
   let key: string
   try {
-    key = await getPushKey()
+    key = await gateway.getPushKey()
   } catch (error) {
     if (error instanceof GatewayError && error.status === 404) throw new PushError('no-key')
     throw error
@@ -67,5 +70,5 @@ export async function enablePush(): Promise<void> {
     existing = null
   }
   const subscription = existing ?? (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: wanted.buffer as ArrayBuffer }))
-  await postSubscribe(subscriptionJson(subscription))
+  await gateway.postSubscribe(subscriptionJson(subscription))
 }

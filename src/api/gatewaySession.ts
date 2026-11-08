@@ -37,6 +37,16 @@ const CALLS = Object.keys(httpGateway) as (keyof Gateway)[]
  */
 export const SIGNATURE_REJECTED = 'SIGNATURE_REJECTED'
 
+/** True only when the gateway itself says the session is gone; a failed or answered read leaves the question open. */
+async function sessionEnded(adapter: Gateway): Promise<boolean> {
+  try {
+    await adapter.getStatus()
+    return false
+  } catch (error) {
+    return error instanceof GatewayError && error.status === 401
+  }
+}
+
 export function createGatewaySession(adapter: Gateway, onPhase: (phase: Phase) => void): GatewaySession {
   // `epoch` names one session: it moves when the session ends, begins, or the screen goes. A 401 only counts for the
   // session that sent the request. `readSeq` orders the status reads.
@@ -65,8 +75,16 @@ export function createGatewaySession(adapter: Gateway, onPhase: (phase: Phase) =
       } catch (error) {
         if (!(error instanceof GatewayError) || error.status !== 401) throw error
         if (OPEN_CALLS.has(name)) {
-          // The fresh signature a target change needs: a 401 there is that one signature, and the session stays.
-          if (name === 'authVerify' && args[1] === 'target') throw new GatewayError(401, SIGNATURE_REJECTED)
+          // The fresh signature a target change needs. The gateway answers a rejected signature and a session that has
+          // ended with the same plain 401, so the status is read once more to tell them apart: still open, it was the
+          // one signature (the session stays); gone, the session is over and the login screen takes over.
+          if (name === 'authVerify' && args[1] === 'target') {
+            if (await sessionEnded(adapter)) {
+              if (mine === epoch && !disposed) expire()
+              throw error
+            }
+            throw new GatewayError(401, SIGNATURE_REJECTED)
+          }
           throw error
         }
         if (mine === epoch && !disposed) expire()
@@ -123,8 +141,14 @@ export function createGatewaySession(adapter: Gateway, onPhase: (phase: Phase) =
 }
 
 /**
- * The one way a late answer is dropped: each read takes a signal from `begin()`, which aborts the one before it. A reader
- * checks `signal.aborted` after it awaits and, when set, does nothing with the answer. `abort()` is the screen going away.
+ * How a late answer is dropped, in two ways that are one rule for two kinds of reader.
+ *
+ * - The session (`createGatewaySession`) reads one thing, the status, and keeps its own counters (`readSeq`, `epoch`):
+ *   it must also tell which *session* a 401 belongs to, and an AbortSignal cannot say that.
+ * - A screen's resources (`useResource`, the log feed) read many calls with a signal handed to the request. They use this:
+ *   each read takes a signal from `begin()`, which aborts the one before it (the request itself is cancelled, not only
+ *   ignored). A reader checks `signal.aborted` after it awaits and, when set, does nothing with the answer. `abort()` is
+ *   the screen going away.
  */
 export function createLatest(): { begin(): AbortSignal; abort(): void } {
   let controller: AbortController | null = null
