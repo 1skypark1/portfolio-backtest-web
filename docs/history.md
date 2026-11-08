@@ -2,6 +2,14 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-08: #20 게이트웨이 세션 (구현 세션, Claude Sonnet 5.5 medium)
+
+- 한 일: `Gateway` interface 하나(`src/api/gateway.ts`)와 adapter 둘(HTTP, 정본 API 예시로 답하는 메모리 가짜 `src/api/memoryGateway.ts`). 세션 module `src/api/gatewaySession.ts`가 상태 읽기, 늦은 답 버리기(읽기 순서와 세션 세대), 401 해석, 오류 문구를 맡는다. 세션 만료 401은 로그인 화면(안내 문장 "로그인이 끝났습니다")으로 보내고, 목표용 패스키 서명 확인의 401은 그 동작에만 `SIGNATURE_REJECTED` 안내를 내며 세션을 유지한다. 홈 화면이 세션의 gateway를 쓰고, 정지·목표 취소·읽기 중 만료가 모두 한 규칙을 지난다(X5).
+- 시험: vitest 메모리 adapter ↔ 예시 키 집합 대조(예시에 키가 늘거나 읽기가 키를 버리면 실패), HTTP adapter와 같은 값, 세션 규칙 18개, `HomeView` 렌더링 시험, 만료 뒤 로그인 화면 시험. e2e `e2e/account-session.spec.ts`(정지·목표 취소 중 만료). `e2e/account.spec.ts`는 고치지 않았다.
+- 1차 검토: 차단 1, 수정 권장 0 (차단: 상태 읽기가 만료를 만나면 안내 문장이 빠졌다. 고쳤고 시험을 더했다. 표준 축은 지적 없음, 냄새 판단은 호출 목록 중복과 메모리 logout을 정리했다).
+- 한계(#21 몫): `useResource`의 자체 401 처리, `LogScreen`·`RebalanceScreen`·`TargetDialog`·`LoginScreen`·`PushToggle`은 아직 HTTP 함수를 직접 부른다. 홈에 든 `TargetDialog`와 `PushToggle`도 그렇다. 재검토는 하지 않았다(차단 수정이 한 줄 규칙과 시험 하나다).
+- 게이트: 워크트리 `npm run check` 통과(vitest 839·건너뜀 42), `npm run test:e2e` 144건 통과. 병합 전 원본 체크아웃에서 `check`를 다시 돈다.
+
 ## 2026-11-08: #22 라우터가 주소 전체를 소유 (구현 세션, Claude Sonnet 5.5 medium)
 
 - 한 일: `src/router/`(router.ts, tabs.ts)가 hash 해석(탭 경로, 공유 링크, 둘이 함께 `#/탭?config=...`)과 유일한 `hashchange` 듣기를 맡는다. 공유 링크는 라우터가 읽어 스토어의 `applyShare`로 넘기고 주소에서 지우되, 탭 경로는 남긴다. `queueMicrotask` 우회와 스토어의 hashchange 듣기, `features/account/route.ts`를 없앴다. 탭 목록은 `tabs.ts` 한 곳이고 Nav는 아이콘만 얹는다. 관문, URL, 탭 순서는 그대로다.
