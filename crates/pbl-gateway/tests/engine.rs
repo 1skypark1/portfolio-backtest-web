@@ -93,8 +93,7 @@ async fn every_check_records_a_forced_plan_hash_and_never_posts_an_order() {
 #[tokio::test(flavor = "multi_thread")]
 async fn f26_a_new_ledger_with_a_live_order_halts_with_unknown_order() {
     use pbl_toss_fake::scenarios::{F26Variant, f26_scenario};
-    let mut sc = f26_scenario(F26Variant::OpenOrder);
-    sc.clock = pbl_toss_fake::Clock::Fixed(T0);
+    let sc = f26_scenario(F26Variant::OpenOrder, pbl_toss_fake::Clock::Fixed(T0));
     let h = start(sc).await;
     h.past_first_reconcile_grace();
     let r = h.check(CheckKind::Regular).await;

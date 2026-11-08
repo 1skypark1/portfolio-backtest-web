@@ -18,20 +18,7 @@ fn fixed() -> Scenario {
 
 /// The F26 world (an open order three days old and a filled one from today) on the fake's fixed clock.
 fn f26(variant: sc::F26Variant) -> Scenario {
-    let mut s = sc::f26_scenario(variant);
-    s.clock = Clock::Fixed(T0);
-    let day = 86_400_000;
-    for o in &mut s.orders {
-        o.ordered_at_ms = if o.order_id.ends_with("OPEN") {
-            T0 - 3 * day
-        } else {
-            T0 - 1_000
-        };
-        if o.filled_at_ms.is_some() {
-            o.filled_at_ms = Some(T0 - 30_000);
-        }
-    }
-    s
+    sc::f26_scenario(variant, Clock::Fixed(T0))
 }
 
 async fn ack(h: &Harness, id: &str) -> Result<(), pbl_gateway::ops::Refusal> {

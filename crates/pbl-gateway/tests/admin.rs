@@ -247,8 +247,10 @@ async fn key_import_reaches_the_handler_and_never_prints() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn redacted_answers_carry_codes_counts_and_times_only() {
-    let mut sc = pbl_toss_fake::scenarios::f26_scenario(pbl_toss_fake::scenarios::F26Variant::Both);
-    sc.clock = pbl_toss_fake::Clock::Fixed(T0);
+    let sc = pbl_toss_fake::scenarios::f26_scenario(
+        pbl_toss_fake::scenarios::F26Variant::Both,
+        pbl_toss_fake::Clock::Fixed(T0),
+    );
     let mut sc2 = fixed();
     sc2.orders = sc
         .orders

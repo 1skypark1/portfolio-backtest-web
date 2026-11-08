@@ -779,7 +779,7 @@ async fn f13_unknown_code_is_a_plain_4xx() {
 
 #[tokio::test]
 async fn f26_world_has_orders_before_the_first_read() {
-    let srv = start(f26_scenario(F26Variant::Both)).await;
+    let srv = start(f26_scenario(F26Variant::Both, Clock::Real)).await;
     let tok = token(srv.addr()).await;
     let open = get(srv.addr(), &tok, "/api/v1/orders?status=OPEN").await;
     assert_eq!(
@@ -791,7 +791,12 @@ async fn f26_world_has_orders_before_the_first_read() {
         closed.json["result"]["orders"][0]["orderId"],
         "FAKE-ORD-F26-TODAY"
     );
-    let srv = start(f26_first_orders_read_429(F26Variant::OpenOrder, 1)).await;
+    let srv = start(f26_first_orders_read_429(
+        F26Variant::OpenOrder,
+        1,
+        Clock::Real,
+    ))
+    .await;
     let tok = token(srv.addr()).await;
     assert_eq!(
         get(srv.addr(), &tok, "/api/v1/orders?status=OPEN")

@@ -184,8 +184,13 @@ pub enum F26Variant {
 
 /// F26: a world that already has the orders L8 cannot tell from "ours". Start the gateway with a new ledger (first
 /// install or recovered). Expect `UNKNOWN_ORDER` at the first reconcile. Ids are given by [`f26_order_ids`].
-pub fn f26_scenario(variant: F26Variant) -> Scenario {
-    let mut sc = Scenario::baseline();
+/// The order times are relative to `clock`, so a test on a fixed clock passes it here (setting it afterwards left the
+/// orders on the wall clock, and the open order drifted past the fixed "now" three days after it was written).
+pub fn f26_scenario(variant: F26Variant, clock: Clock) -> Scenario {
+    let mut sc = Scenario {
+        clock,
+        ..Scenario::baseline()
+    };
     let now = start_ms(&sc);
     let day = 86_400_000;
     let mut open = OrderSpec::pending("SPY", "BUY", 2, "498.00", now - 3 * day);
@@ -214,8 +219,12 @@ pub fn f26_order_ids(variant: F26Variant) -> Vec<&'static str> {
 }
 
 /// F26 variant: the first read of the order list answers 429 once; the next attempt must still stop on the orders.
-pub fn f26_first_orders_read_429(variant: F26Variant, retry_after_sec: u64) -> Scenario {
-    f26_scenario(variant).with_fault(
+pub fn f26_first_orders_read_429(
+    variant: F26Variant,
+    retry_after_sec: u64,
+    clock: Clock,
+) -> Scenario {
+    f26_scenario(variant, clock).with_fault(
         Fault::rate_limited(retry_after_sec)
             .on_path("/api/v1/orders")
             .times(1),

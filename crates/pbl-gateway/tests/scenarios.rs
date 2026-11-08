@@ -384,8 +384,7 @@ async fn f26_a_late_order_after_the_first_reconcile_is_external_without_a_halt()
 #[tokio::test(flavor = "multi_thread")]
 async fn f26_a_rate_limited_first_read_does_not_count_as_the_first_reconcile() {
     use sc::F26Variant;
-    let mut s = sc::f26_first_orders_read_429(F26Variant::OpenOrder, 1);
-    s.clock = Clock::Fixed(T0);
+    let s = sc::f26_first_orders_read_429(F26Variant::OpenOrder, 1, Clock::Fixed(T0));
     let h = start(s).await;
     h.past_first_reconcile_grace();
     let r = h.check(CheckKind::Probe).await;
@@ -402,8 +401,7 @@ async fn f26_a_rate_limited_first_read_does_not_count_as_the_first_reconcile() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn f27_a_known_order_that_vanishes_halts_and_needs_its_own_ack() {
-    let mut s = sc::f26_scenario(sc::F26Variant::OpenOrder);
-    s.clock = Clock::Fixed(T0);
+    let s = sc::f26_scenario(sc::F26Variant::OpenOrder, Clock::Fixed(T0));
     let h = start(s).await;
     h.past_first_reconcile_grace();
     h.check(CheckKind::Probe).await;
