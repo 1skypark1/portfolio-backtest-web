@@ -85,9 +85,11 @@ fn a_list_the_ledger_refuses_writes_nothing_folds_nothing_and_halts_in_memory() 
 }
 
 #[test]
-fn a_failed_commit_leaves_the_view_unfolded_and_halts_with_ledger_write_failed() {
+fn an_anchor_failure_after_the_commit_folds_the_committed_list_and_halts_with_ledger_write_failed()
+{
     let mut core = opened("commit-anchor");
-    // The anchor write after the commit fails: the call reports the failure, so the view is not folded.
+    // The anchor write after the commit fails: the call reports the failure, but the list is in the ledger, so the live view
+    // holds it as a restart would. The memory halt stays until it can be written.
     std::fs::create_dir(core.dir().join("ledger.anchor.tmp")).unwrap();
     let e = core
         .commit_all(Millis(T0 + 1_000), &judgment())
@@ -96,16 +98,18 @@ fn a_failed_commit_leaves_the_view_unfolded_and_halts_with_ledger_write_failed()
         matches!(e, CommitError::Failed(Code::LedgerWriteFailed)),
         "got {e:?}"
     );
-    assert_eq!(core.view.head_seq, 1);
-    assert!(!core.view.halted());
+    assert_eq!(core.tip().0, 4);
+    assert_eq!(core.view.head_seq, 4);
+    assert_eq!(core.view.halt_codes(), vec![Code::UnknownOrder]);
     assert_eq!(core.memory_halt_codes(), vec![Code::LedgerWriteFailed]);
-    // The batch did commit, as a whole; a restart folds all of it and repairs the anchor.
+    let live = core.log_events(1, 10).unwrap();
     let dir = core.dir().to_path_buf();
     drop(core);
     std::fs::remove_dir(dir.join("ledger.anchor.tmp")).unwrap();
     let reopened = Core::open(&dir).unwrap();
     assert_eq!(reopened.view.head_seq, 4);
-    assert!(reopened.view.halted());
+    assert_eq!(reopened.view.halt_codes(), vec![Code::UnknownOrder]);
+    assert_eq!(reopened.log_events(1, 10).unwrap(), live);
     assert_eq!(reopened.anchor_lag(), 3);
 }
 
