@@ -8,6 +8,7 @@
 - 시연: Rust 쪽에서 `tradeCount`를 `tradeCnt`로 바꾸면 `ts_shape`이 실패하고(재생성 안내), TS 쪽에서 이름을 바꾸면 `tsc`가 `resultShape.generated.ts`에서 실패한다. 계산 결과와 화면은 바뀌지 않았다. 새 의존성 없음.
 - 1차 검토: 차단 1, 수정 권장 12 (Standards 차단 0·권장 6, Spec 차단 1·권장 6, 중복 포함). 차단: 선택 필드를 Rust에서 빼도 통과 → 표본의 배열 객체 합침과 `OnTheWire`의 선택 필드 필수화로 고침. 권장: 시계열 목록 손 사본 2곳(길이 검사, wasm 시험)과 README 3곳을 고침, 시계열 키와 `Float64Array` 필드의 일치 검사를 생성 파일에 추가, 영어 오류 문구를 한국어로, 주석 정정. 남긴 것: 열거형 값 전체·`| null` 여부·`decisionDate` 문자열 쪽·`rolling` 원소 검사(표본에 든 값만 본다), 표본의 날짜·메시지 문구는 그대로라 바뀌면 재생성이 필요하다.
 - 게이트: 워크트리 `check`의 typecheck·vitest 881(건너뜀 43, 데이터 없음)·cargo·도구 통과(`.venv` 없어 pytest는 원본 체크아웃에서).
+- 병합 `2aaeb60`, `main` CI 실행 42464932592 통과. 원본 체크아웃 `check` 통과, `check:data` 371건 차이 0(wasm 371건 엄격 읽기). 마찰과 결정: 없음.
 
 ## 2026-11-08: #19 점검 판정 ③: P11·P13 정산과 장부 상태 질의 정리 (구현 세션, Claude Sonnet 5.5 high → Claude Opus 5.5 high)
 
