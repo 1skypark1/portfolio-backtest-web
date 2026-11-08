@@ -13,10 +13,13 @@ that text. It deliberately imports nothing from `pipeline`.
                                                     the same diff for another engine output. `--output <file> --reference-label <name> --reference-engine`
                                                     makes an engine's output the reference instead of the calculator's. The old TypeScript output
                                                     (data/verification/engine_output_ts.json) is a frozen record of 2026-11-05 and is no longer a default.
-    python scripts/verify_engine.py --compare --skip-fifo
-                                                    leave the first-in-first-out columns of `taxEstimate` out of the comparison (an engine without them).
-                                                    A case that uses an M3 option (`uses_m3`) also carries `rebalances`, `taxEstimate` and `warningCodes`
-                                                    in both outputs and they are compared too; older cases keep the older record.
+    python scripts/verify_engine.py --compare --engine-output <file> --engine-legacy ts-2026-11-05
+                                                    name the frozen TypeScript record as the legacy side (also `--reference-legacy`).
+
+The comparison is strict (FIELD_CATALOG, CONTRACT 해석 확정 19). Each case in the matrix says `"record": "base"` or `"extended"`;
+an `extended` case also carries `rebalances`, `taxEstimate` and `warningCodes` in both outputs. A required field missing from
+either output, or a field outside the catalog, is a difference. Only a side named by `--engine-legacy` / `--reference-legacy`
+(LEGACY_RECORDS) may lack the fields that name exempts.
 
 Readings of the contract where the text leaves a choice are marked "READING:" below.
 
@@ -71,11 +74,50 @@ XIRR_LOG_LIMIT = 2.0 ** 24
 
 DATA_LEVELS = ("ACTUAL_ETF", "OFFICIAL_INDEX", "BACKTESTED_INDEX", "PROXY_ASSET", "SYNTHETIC")
 
-EXACT_FIELDS = ("status", "start", "end", "mddTroughDate", "mddPeakDate", "mddRecoveryDate", "tradeCount", "longestLosingMonths", "correlationMonths")
-VALUE_FIELDS = ("finalValue", "twrEnd", "cagr", "volatility", "mdd", "sharpe", "sortino", "calmar", "totalCost", "totalTax", "mwr", "invested", "contributionCash")
-MAP_FIELDS = ("annualReturns", "monthlyReturns", "contributionUsd", "correlation", "reliabilityByLevel")
-# The extended record of a case that uses an M3 option (see `uses_m3`).
-EXTENDED_KEYS = ("rebalances", "taxEstimate", "warningCodes")
+# ---- Field catalog (CONTRACT section 4, 해석 확정 19, the strict rule). It owns how every field of an `ok`
+# result is compared and whether the field is required. Both outputs are held to it: a required field missing from either
+# side, or a field outside the catalog, is a difference. Nothing is skipped for being absent on one side, except for a side
+# named in LEGACY_RECORDS. Kinds: exact (==), value (within tolerance, null == null), map (key by key, values within
+# tolerance), flags (`periodPartial`), rolling (`rolling`), events (`rebalances`), estimate (`taxEstimate`), codes (a set).
+RECORD_BASE, RECORD_EXTENDED = "base", "extended"
+RECORD_KINDS = (RECORD_BASE, RECORD_EXTENDED)
+FIELD_CATALOG: dict[str, tuple[str, str]] = {
+    # field: (kind, present in): "all" records, or only "extended" ones
+    "record": ("exact", "all"),
+    **{name: ("exact", "all") for name in ("status", "start", "end", "mddTroughDate", "mddPeakDate", "mddRecoveryDate", "tradeCount", "longestLosingMonths", "correlationMonths")},
+    **{name: ("value", "all") for name in ("finalValue", "twrEnd", "cagr", "volatility", "mdd", "sharpe", "sortino", "calmar", "totalCost", "totalTax", "mwr", "invested", "contributionCash")},
+    **{name: ("map", "all") for name in ("annualReturns", "monthlyReturns", "contributionUsd", "correlation", "reliabilityByLevel")},
+    "periodPartial": ("flags", "all"),
+    "rolling": ("rolling", "all"),
+    "rebalances": ("events", "extended"),
+    "taxEstimate": ("estimate", "extended"),
+    "warningCodes": ("codes", "extended"),
+}
+EXACT_FIELDS = tuple(name for name, (kind, _) in FIELD_CATALOG.items() if kind == "exact" and name != "record")
+VALUE_FIELDS = tuple(name for name, (kind, _) in FIELD_CATALOG.items() if kind == "value")
+MAP_FIELDS = tuple(name for name, (kind, _) in FIELD_CATALOG.items() if kind == "map")
+# The extended record of a case the matrix marks `"record": "extended"` (see `record_kind`).
+EXTENDED_KEYS = tuple(name for name, (_, present) in FIELD_CATALOG.items() if present == "extended")
+PERIOD_GROUPS = ("annualReturns", "monthlyReturns")
+ROLLING_WINDOWS = ("3y", "5y")
+ROLLING_FIELDS = ("dates", "cagr", "volatility")
+# A rebalance event: `realizedGainKrw` and `taxKrw` are null (or absent) unless `taxMode` is `korea`.
+EVENT_REQUIRED = ("date", "trigger", "decisionDate", "trades", "cost", "tax")
+EVENT_OPTIONAL = ("realizedGainKrw", "taxKrw")
+ESTIMATE_FIELDS = ("estimate", "ratePct", "deductionKrw", "withholdingPct", "byYear", "total", "unrealizedGainKrw", "basisClipped")
+ESTIMATE_YEAR_FIELDS = ("year", "realizedGainKrw", "taxableKrw", "taxKrw", "fifoRealizedGainKrw", "fifoTaxKrw", "dividendKrw", "withholdingKrw")
+ESTIMATE_TOTAL_FIELDS = ("taxKrw", "fifoTaxKrw", "withholdingKrw")
+ESTIMATE_UNREALIZED_FIELDS = ("movingAverage", "fifo")
+# The JSON type each catalog field must have; a null where a container belongs is not an empty container.
+FIELD_TYPES: dict[str, tuple[type, ...]] = {
+    **{name: (dict,) for name in ("annualReturns", "monthlyReturns", "contributionUsd", "correlation", "reliabilityByLevel", "periodPartial", "rolling")},
+    "rebalances": (list,), "warningCodes": (list,), "taxEstimate": (dict, type(None)),
+}
+# Records predating a field are exempt from requiring it, by name and only on the side that names it. The frozen
+# TypeScript output of 2026-11-05 predates `record`, `periodPartial`, `rolling` and the extended record.
+LEGACY_RECORDS: dict[str, frozenset[str]] = {
+    "ts-2026-11-05": frozenset({"record", "periodPartial", "rolling", *EXTENDED_KEYS}),
+}
 
 
 # ---------------------------------------------------------------- calendar
@@ -1737,6 +1779,10 @@ def build_cases() -> list[dict]:
     add("wipeout_zero_initial_before_funding", "spy", ("2019-11-04", "2020-06-30"), initialUsd=0, monthlyContributionUsd=100, mutations=wipe_spy)
 
     add_m3_cases(add, edit)
+    # The one place that decides which record a case carries (CONTRACT section 4). `run_cases` here and the Rust `run_cases`
+    # binary only read `record`; neither classifies a case itself.
+    for case in cases:
+        case["record"] = RECORD_EXTENDED if uses_m3(case["portfolio"], case["options"]) else RECORD_BASE
     return cases
 
 
@@ -1904,10 +1950,15 @@ def run_cases(dataset: dict, cases: list[dict]) -> dict[str, Any]:
                 result = run_backtest(dataset, case["portfolio"], case["options"], validated=valid)
         except LedgerMismatch as error:
             result = {"status": "ledger_mismatch", "reason": str(error)}
-        if result.get("status") == "ok" and not uses_m3(case["portfolio"], case["options"]):
-            # Older cases keep the older protocol, byte for byte.
-            for key in EXTENDED_KEYS:
-                result.pop(key, None)
+        kind = case.get("record")
+        if kind not in RECORD_KINDS:
+            raise ValueError(f"case {case.get('id')}: `record` must be one of {RECORD_KINDS}, got {kind!r} (regenerate the matrix with --write-cases)")
+        if result.get("status") == "ok":
+            result["record"] = kind
+            if kind == RECORD_BASE:
+                # A base case keeps the older protocol: no extended record.
+                for key in EXTENDED_KEYS:
+                    result.pop(key, None)
         results[case["id"]] = sanitize(result)
     return results
 
@@ -1935,29 +1986,105 @@ YEAR_VALUE_FIELDS = ("realizedGainKrw", "taxableKrw", "taxKrw", "dividendKrw", "
 YEAR_FIFO_FIELDS = ("fifoRealizedGainKrw", "fifoTaxKrw")
 
 
-def compare_extended(case_id: str, engine_case: dict, reference_case: dict, engine_label: str, reference_label: str, skip_fifo: bool) -> list[str]:
-    """The extended record of a case that uses an M3 option: rebalance events, the tax estimate and the warning codes.
+def shape_differences(case_id: str, record: dict, label: str, exempt: frozenset[str]) -> list[str]:
+    """Strict shape of one side's `ok` record against FIELD_CATALOG: a required field that is missing (`exempt` excuses the
+    fields of a named legacy record), a field outside the catalog, and the nested shapes of `periodPartial`, `rolling`, the
+    rebalance events and the tax estimate. The record kind comes from the record's own `record` field (copied from the matrix)."""
+    differences: list[str] = []
+    kind = record.get("record")
+    if kind not in RECORD_KINDS and "record" not in exempt:
+        differences.append(f"{case_id}.record: {label}={kind!r}, expected one of {RECORD_KINDS}")
+    extended = kind == RECORD_EXTENDED
+    for field, (_, present) in FIELD_CATALOG.items():
+        if field not in record and field not in exempt and (present == "all" or extended):
+            differences.append(f"{case_id}.{field}: required field missing from {label} output")
+    for field in sorted(record):
+        if field not in FIELD_CATALOG:
+            differences.append(f"{case_id}.{field}: field outside the catalog in {label} output")
+        elif FIELD_CATALOG[field][1] == "extended" and not extended and kind in RECORD_KINDS:
+            differences.append(f"{case_id}.{field}: extended field in a base record of {label} output")
+    for field, types in FIELD_TYPES.items():
+        if field in record and not isinstance(record[field], types):
+            differences.append(f"{case_id}.{field}: {label} output has {type(record[field]).__name__}, expected {' or '.join(t.__name__ for t in types)}")
+    flags = record.get("periodPartial")
+    if isinstance(flags, dict):
+        differences += _keys_differences(f"{case_id}.periodPartial", flags, PERIOD_GROUPS, (), label)
+        differences += [f"{case_id}.periodPartial.{group}: {label} output has {type(flags[group]).__name__}, expected dict" for group in PERIOD_GROUPS if group in flags and not isinstance(flags[group], dict)]
+    rolling = record.get("rolling")
+    if isinstance(rolling, dict):
+        differences += _keys_differences(f"{case_id}.rolling", rolling, ROLLING_WINDOWS, (), label)
+        for window in ROLLING_WINDOWS:
+            series = rolling.get(window)
+            if window in rolling and not isinstance(series, dict):
+                differences.append(f"{case_id}.rolling.{window}: {label} output has {type(series).__name__}, expected dict")
+            elif isinstance(series, dict):
+                differences += _keys_differences(f"{case_id}.rolling.{window}", series, ROLLING_FIELDS, (), label)
+                differences += [f"{case_id}.rolling.{window}.{field}: {label} output has {type(series[field]).__name__}, expected list" for field in ROLLING_FIELDS if field in series and not isinstance(series[field], list)]
+                lengths = {field: len(series[field]) if isinstance(series.get(field), list) else -1 for field in ROLLING_FIELDS}
+                if len(set(lengths.values())) > 1:
+                    differences.append(f"{case_id}.rolling.{window}: {label} output has unequal sample counts {lengths}")
+    events = record.get("rebalances")
+    if isinstance(events, list):
+        for position, event in enumerate(events):
+            if isinstance(event, dict):
+                differences += _keys_differences(f"{case_id}.rebalances[{position}]", event, EVENT_REQUIRED, EVENT_OPTIONAL, label)
+                if "trades" in event and not isinstance(event["trades"], (list, dict)):
+                    differences.append(f"{case_id}.rebalances[{position}].trades: {label} output has {type(event['trades']).__name__}, expected list")
+            else:
+                differences.append(f"{case_id}.rebalances[{position}]: {label} output has a {type(event).__name__}, expected dict")
+    estimate = record.get("taxEstimate")
+    if isinstance(estimate, dict):
+        where = f"{case_id}.taxEstimate"
+        differences += _keys_differences(where, estimate, ESTIMATE_FIELDS, (), label)
+        for field, keys in (("total", ESTIMATE_TOTAL_FIELDS), ("unrealizedGainKrw", ESTIMATE_UNREALIZED_FIELDS)):
+            if isinstance(estimate.get(field), dict):
+                differences += _keys_differences(f"{where}.{field}", estimate[field], keys, (), label)
+            elif field in estimate:
+                differences.append(f"{where}.{field}: {label} output has {type(estimate[field]).__name__}, expected dict")
+        rows = estimate.get("byYear")
+        if isinstance(rows, list):
+            for row in rows:
+                if isinstance(row, dict):
+                    differences += _keys_differences(f"{where}.byYear.{row.get('year')}", row, ESTIMATE_YEAR_FIELDS, (), label)
+                else:
+                    differences.append(f"{where}.byYear: {label} output has a {type(row).__name__} row, expected dict")
+        elif "byYear" in estimate:
+            differences.append(f"{where}.byYear: {label} output has {type(rows).__name__}, expected list")
+    return differences
 
-    READING: a case carries these keys on both sides or on neither; one side without them is itself a difference. Warning codes are
+
+def _keys_differences(where: str, node: dict, required: tuple[str, ...], optional: tuple[str, ...], label: str) -> list[str]:
+    differences = [f"{where}.{key}: required field missing from {label} output" for key in required if key not in node]
+    differences += [f"{where}.{key}: field outside the catalog in {label} output" for key in sorted(node) if key not in required and key not in optional]
+    return differences
+
+
+def _dict(value: Any) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def compare_extended(case_id: str, engine_case: dict, reference_case: dict, engine_label: str, reference_label: str) -> list[str]:
+    """The extended record of a case the matrix marks `extended`: rebalance events, the tax estimate and the warning codes.
+
+    A field missing from a side is `shape_differences`' to report; a field both sides have is compared here. Warning codes are
     compared as sets, never by text or order. `trades` is a list aligned with the portfolio's held assets in weight order (a dict
-    keyed by asset is accepted too). A missing optional field and a null are the same thing. `skip_fifo` leaves out the
-    first-in-first-out columns, for an engine that does not have them yet.
+    keyed by asset is accepted too). A missing optional field and a null are the same thing. The first-in-first-out
+    columns are compared like the rest.
     """
     differences: list[str] = []
-    labels = (engine_label, reference_label)
-    for key in EXTENDED_KEYS:
-        if (key in engine_case) != (key in reference_case):
-            present, absent = (labels if key in engine_case else labels[::-1])
-            differences.append(f"{case_id}.{key}: present in {present} output, missing from {absent}")
-    if "warningCodes" in engine_case and "warningCodes" in reference_case:
+    # A mistyped container is `shape_differences`' to report; it is not compared here.
+    both = lambda key, kind: isinstance(engine_case.get(key), kind) and isinstance(reference_case.get(key), kind)  # noqa: E731
+    if both("warningCodes", list):
         left, right = sorted(set(engine_case["warningCodes"])), sorted(set(reference_case["warningCodes"]))
         if left != right:
             differences.append(f"{case_id}.warningCodes: {engine_label}={left!r} {reference_label}={right!r}")
-    if "rebalances" in engine_case and "rebalances" in reference_case:
-        left, right = engine_case["rebalances"] or [], reference_case["rebalances"] or []
+    if both("rebalances", list):
+        left, right = engine_case["rebalances"], reference_case["rebalances"]
         if len(left) != len(right):
             differences.append(f"{case_id}.rebalances: {engine_label} has {len(left)} events, {reference_label} has {len(right)}")
         for position, (event, expected) in enumerate(zip(left, right)):
+            if not isinstance(event, dict) or not isinstance(expected, dict):
+                continue
             where = f"{case_id}.rebalances[{position}]"
             for field in EVENT_EXACT_FIELDS:
                 if event.get(field) != expected.get(field):
@@ -1973,7 +2100,7 @@ def compare_extended(case_id: str, engine_case: dict, reference_case: dict, engi
                     differences += compare_value(where, f"trades[{index}]", amount, expected_amount, engine_label, reference_label)
             else:
                 differences.append(f"{where}.trades: {engine_label}={trades!r} {reference_label}={expected_trades!r}")
-    if "taxEstimate" in engine_case and "taxEstimate" in reference_case:
+    if "taxEstimate" in engine_case and "taxEstimate" in reference_case and both("taxEstimate", (dict, type(None))):
         left, right = engine_case["taxEstimate"], reference_case["taxEstimate"]
         if left is None or right is None:
             if left is not right:
@@ -1985,55 +2112,72 @@ def compare_extended(case_id: str, engine_case: dict, reference_case: dict, engi
                     differences.append(f"{where}.{field}: {engine_label}={left.get(field)!r} {reference_label}={right.get(field)!r}")
             for field in ESTIMATE_VALUE_FIELDS:
                 differences += compare_value(where, field, left.get(field), right.get(field), engine_label, reference_label)
-            left_rows = {row.get("year"): row for row in left.get("byYear") or []}
-            right_rows = {row.get("year"): row for row in right.get("byYear") or []}
+            left_rows = {row.get("year"): row for row in (left.get("byYear") if isinstance(left.get("byYear"), list) else []) if isinstance(row, dict)}
+            right_rows = {row.get("year"): row for row in (right.get("byYear") if isinstance(right.get("byYear"), list) else []) if isinstance(row, dict)}
             for year in sorted(set(left_rows) | set(right_rows), key=str):
                 if year not in left_rows or year not in right_rows:
                     differences.append(f"{where}.byYear.{year}: missing from {engine_label if year not in left_rows else reference_label}")
                     continue
-                for field in YEAR_VALUE_FIELDS + (() if skip_fifo else YEAR_FIFO_FIELDS):
+                for field in YEAR_VALUE_FIELDS + YEAR_FIFO_FIELDS:
                     differences += compare_value(where, f"byYear.{year}.{field}", left_rows[year].get(field), right_rows[year].get(field), engine_label, reference_label)
-            total_fields = ("taxKrw", "withholdingKrw") + (() if skip_fifo else ("fifoTaxKrw",))
+            total_fields = ("taxKrw", "withholdingKrw", "fifoTaxKrw")
             for field in total_fields:
-                differences += compare_value(where, f"total.{field}", (left.get("total") or {}).get(field), (right.get("total") or {}).get(field), engine_label, reference_label)
-            for field in ("movingAverage",) + (() if skip_fifo else ("fifo",)):
-                differences += compare_value(where, f"unrealizedGainKrw.{field}", (left.get("unrealizedGainKrw") or {}).get(field), (right.get("unrealizedGainKrw") or {}).get(field), engine_label, reference_label)
+                differences += compare_value(where, f"total.{field}", _dict(left.get("total")).get(field), _dict(right.get("total")).get(field), engine_label, reference_label)
+            for field in ("movingAverage", "fifo"):
+                differences += compare_value(where, f"unrealizedGainKrw.{field}", _dict(left.get("unrealizedGainKrw")).get(field), _dict(right.get("unrealizedGainKrw")).get(field), engine_label, reference_label)
     return differences
 
 
 def compare_periods_and_rolling(case_id: str, engine_case: dict, reference_case: dict, engine_label: str, reference_label: str) -> list[str]:
-    """`periodPartial` (flags, exact) and `rolling` (sample dates exact, CAGR and volatility within the tolerance), when both outputs have them."""
+    """`periodPartial` (flags, exact) and `rolling` (sample dates exact, CAGR and volatility within the tolerance).
+
+    Called after `shape_differences`, which reports a missing or mistyped container; only a container both sides carry is compared here. Both sides' sample dates must be equal, so the sample counts are too.
+    """
     differences: list[str] = []
-    # A side without a key (the frozen TypeScript record, which predates them) is not compared on it, as with the extended record.
-    left_flags, right_flags = engine_case.get("periodPartial") or {}, reference_case.get("periodPartial") or {}
-    if not left_flags or not right_flags:
-        left_flags = right_flags = {}
-    for group in sorted(set(left_flags) | set(right_flags)):
-        left, right = left_flags.get(group) or {}, right_flags.get(group) or {}
-        for period in sorted(set(left) | set(right)):
-            if left.get(period) != right.get(period):
-                differences.append(f"{case_id}.periodPartial.{group}.{period}: {engine_label}={left.get(period)!r} {reference_label}={right.get(period)!r}")
-    left_rolling, right_rolling = engine_case.get("rolling") or {}, reference_case.get("rolling") or {}
-    if not left_rolling or not right_rolling:
-        left_rolling = right_rolling = {}
-    for window in sorted(set(left_rolling) | set(right_rolling)):
-        left, right = left_rolling.get(window) or {}, right_rolling.get(window) or {}
-        if (left.get("dates") or []) != (right.get("dates") or []):
-            differences.append(f"{case_id}.rolling.{window}.dates: {engine_label} has {len(left.get('dates') or [])} samples, {reference_label} has {len(right.get('dates') or [])}")
-            continue
-        for field in ("cagr", "volatility"):
-            for position, (a, b) in enumerate(zip(left.get(field) or [], right.get(field) or [])):
-                differences += compare_value(case_id, f"rolling.{window}.{field}[{position}]", a, b, engine_label, reference_label)
+    if "periodPartial" in engine_case and "periodPartial" in reference_case:
+        left_flags, right_flags = engine_case["periodPartial"] or {}, reference_case["periodPartial"] or {}
+        for group in sorted(set(left_flags) | set(right_flags)):
+            left, right = left_flags.get(group) or {}, right_flags.get(group) or {}
+            for period in sorted(set(left) | set(right)):
+                if (period in left) != (period in right) or left.get(period) != right.get(period):
+                    differences.append(f"{case_id}.periodPartial.{group}.{period}: {engine_label}={left.get(period)!r} {reference_label}={right.get(period)!r}")
+    if "rolling" in engine_case and "rolling" in reference_case:
+        left_rolling, right_rolling = engine_case["rolling"] or {}, reference_case["rolling"] or {}
+        for window in sorted(set(left_rolling) | set(right_rolling)):
+            left, right = left_rolling.get(window) or {}, right_rolling.get(window) or {}
+            if (left.get("dates") or []) != (right.get("dates") or []):
+                differences.append(f"{case_id}.rolling.{window}.dates: {engine_label} has {len(left.get('dates') or [])} samples, {reference_label} has {len(right.get('dates') or [])}")
+                continue
+            for field in ("cagr", "volatility"):
+                left_values, right_values = left.get(field) or [], right.get(field) or []
+                if len(left_values) != len(right_values):
+                    differences.append(f"{case_id}.rolling.{window}.{field}: {engine_label} has {len(left_values)} values, {reference_label} has {len(right_values)}")
+                    continue
+                for position, (a, b) in enumerate(zip(left_values, right_values)):
+                    differences += compare_value(case_id, f"rolling.{window}.{field}[{position}]", a, b, engine_label, reference_label)
     return differences
 
 
-def compare_results(ts_results: dict, py_results: dict, engine_label: str = "ts", reference_label: str = "py", reference_is_engine: bool = False, skip_fifo: bool = False) -> list[str]:
-    """Differences between an engine's output and the reference output. The labels only name the two sides in the messages.
+def _legacy_exempt(name: str | None) -> frozenset[str]:
+    if name is None:
+        return frozenset()
+    if name not in LEGACY_RECORDS:
+        raise ValueError(f"unknown legacy record {name!r}; the named ones are {sorted(LEGACY_RECORDS)}")
+    return LEGACY_RECORDS[name]
+
+
+def compare_results(ts_results: dict, py_results: dict, engine_label: str = "ts", reference_label: str = "py", reference_is_engine: bool = False, engine_legacy: str | None = None, reference_legacy: str | None = None, records: dict[str, str] | None = None) -> list[str]:
+    """Differences between an engine's output and the reference output, strict by FIELD_CATALOG. The labels only name the two sides in the messages.
 
     A failure carries its class in `code` in the reference calculator's output and in `reason` in an engine's output.
     `reference_is_engine` says the second file is an engine's output too (Rust against TypeScript), so its class is `reason`.
+    `records` (case id -> `record` of the case matrix), when given, is the authority each output's own `record` must equal: a builder
+    error cannot be repeated on both sides unnoticed. `engine_legacy` / `reference_legacy` name a side as a legacy record (LEGACY_RECORDS): it alone may lack the fields that name exempts.
     """
     differences: list[str] = []
+    engine_exempt, reference_exempt = _legacy_exempt(engine_legacy), _legacy_exempt(reference_legacy)
+    if records is not None:
+        differences += [f"{case_id}: in the case matrix, missing from both outputs" for case_id in sorted(set(records) - set(ts_results) - set(py_results))]
     for case_id in sorted(set(ts_results) | set(py_results)):
         if case_id not in ts_results:
             differences.append(f"{case_id}: missing from {engine_label} output")
@@ -2051,14 +2195,27 @@ def compare_results(ts_results: dict, py_results: dict, engine_label: str = "ts"
             if engine_class != reference_class:
                 differences.append(f"{case_id}.reason: {engine_label}={engine_class!r} {reference_label}={reference_class!r} ({py_case.get('reason')})")
             continue
-        for field in EXACT_FIELDS:
-            if ts_case.get(field) != py_case.get(field):
+        differences += shape_differences(case_id, ts_case, engine_label, engine_exempt)
+        differences += shape_differences(case_id, py_case, reference_label, reference_exempt)
+        if records is not None:
+            for label, side in ((engine_label, ts_case), (reference_label, py_case)):
+                if case_id not in records:
+                    differences.append(f"{case_id}: not in the case matrix")
+                    break
+                if "record" in side and side["record"] != records.get(case_id):
+                    differences.append(f"{case_id}.record: {label}={side['record']!r}, the case matrix says {records.get(case_id)!r}")
+        # `record` is compared only when both sides carry it; a side that lacks it is named legacy or already reported above.
+        for field in ("record",) + EXACT_FIELDS:
+            if field in ts_case and field in py_case and ts_case[field] != py_case[field]:
                 differences.append(f"{case_id}.{field}: {engine_label}={ts_case.get(field)!r} {reference_label}={py_case.get(field)!r}")
         for field in VALUE_FIELDS:
-            differences += compare_value(case_id, field, ts_case.get(field), py_case.get(field), engine_label, reference_label)
+            if field in ts_case and field in py_case:
+                differences += compare_value(case_id, field, ts_case[field], py_case[field], engine_label, reference_label)
         for field in MAP_FIELDS:
-            ts_map = ts_case.get(field) or {}
-            py_map = py_case.get(field) or {}
+            if field not in ts_case or field not in py_case:
+                continue
+            ts_map = ts_case[field] or {}
+            py_map = py_case[field] or {}
             for key in sorted(set(ts_map) | set(py_map)):
                 if key not in ts_map:
                     differences.append(f"{case_id}.{field}.{key}: missing from {engine_label}, {reference_label}={py_map[key]!r}")
@@ -2067,18 +2224,24 @@ def compare_results(ts_results: dict, py_results: dict, engine_label: str = "ts"
                 else:
                     differences += compare_value(case_id, f"{field}.{key}", ts_map[key], py_map[key], engine_label, reference_label)
         differences += compare_periods_and_rolling(case_id, ts_case, py_case, engine_label, reference_label)
-        differences += compare_extended(case_id, ts_case, py_case, engine_label, reference_label, skip_fifo)
+        differences += compare_extended(case_id, ts_case, py_case, engine_label, reference_label)
     return differences
 
 
-def compare_files(ts_path: Path, py_path: Path, engine_label: str = "ts", reference_label: str = "py", reference_is_engine: bool = False, skip_fifo: bool = False) -> int:
+def compare_files(ts_path: Path, py_path: Path, engine_label: str = "ts", reference_label: str = "py", reference_is_engine: bool = False, engine_legacy: str | None = None, reference_legacy: str | None = None, cases_path: Path | None = None) -> int:
     for path in (ts_path, py_path):
         if not path.exists():
             print(f"missing {path}")
             return 1
     ts_results = json.loads(ts_path.read_text(encoding="utf-8"))["results"]
     py_results = json.loads(py_path.read_text(encoding="utf-8"))["results"]
-    differences = compare_results(ts_results, py_results, engine_label, reference_label, reference_is_engine, skip_fifo)
+    records = None
+    if cases_path is not None:
+        if not cases_path.exists():
+            print(f"missing {cases_path}")
+            return 1
+        records = {case["id"]: case.get("record") for case in json.loads(cases_path.read_text(encoding="utf-8"))["cases"]}
+    differences = compare_results(ts_results, py_results, engine_label, reference_label, reference_is_engine, engine_legacy, reference_legacy, records)
     for line in differences:
         print(line)
     cases_with_differences = {line.split(":")[0].split(".")[0] for line in differences}
@@ -2100,11 +2263,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--engine-label", default="rust", help="name of the --engine-output side in the messages, e.g. rust")
     parser.add_argument("--reference-label", default="py", help="name of the --output side in the messages")
     parser.add_argument("--reference-engine", action="store_true", help="the --output file is an engine's output (failure class in `reason`), not the calculator's")
-    parser.add_argument("--skip-fifo", action="store_true", help="leave the first-in-first-out columns of the tax estimate out of the comparison (an engine without them)")
+    parser.add_argument("--engine-legacy", choices=sorted(LEGACY_RECORDS), help="the --engine-output file is this named legacy record: it alone may lack the fields the name exempts")
+    parser.add_argument("--reference-legacy", choices=sorted(LEGACY_RECORDS), help="the --output file is this named legacy record")
     args = parser.parse_args(argv)
 
     if args.compare:
-        return compare_files(args.ts_output, args.output, args.engine_label, args.reference_label, args.reference_engine, args.skip_fifo)
+        return compare_files(args.ts_output, args.output, args.engine_label, args.reference_label, args.reference_engine, args.engine_legacy, args.reference_legacy, args.cases)
     if args.write_cases:
         cases = build_cases()
         write_json_atomic(args.cases, {"cases": cases})

@@ -10,7 +10,7 @@ import { PERIOD_PRESETS } from './period'
 
 export const CONFIG_FORMAT = 'portfolio-backtest-lab/config'
 export const CONFIG_SCHEMA_VERSION = 1
-const HASH_KEY = 'config='
+export const HASH_KEY = 'config='
 const MAX_ASSETS = 32
 const ID_PATTERN = /^[A-Za-z0-9_.^-]{1,64}$/
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/

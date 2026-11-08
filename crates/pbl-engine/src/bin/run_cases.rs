@@ -81,25 +81,19 @@ fn correlation_record(result: &BacktestResult) -> Value {
     Value::Object(out)
 }
 
-/// True for a case that exercises an M3 rule (bounds, contribution policy, tax mode). Only those cases carry the
-/// extended record, so the protocol of the 288 older cases stays as it was.
-fn uses_m3_fields(case: &Value) -> bool {
-    let option_keys = [
-        "contributionPolicy",
-        "taxMode",
-        "taxDeductionKrw",
-        "dividendWithholdingPct",
-    ];
-    case.get("options")
-        .and_then(Value::as_object)
-        .is_some_and(|o| option_keys.iter().any(|k| o.contains_key(*k)))
-        || case
-            .get("portfolio")
-            .and_then(|p| p.get("bounds"))
-            .is_some()
+/// The record kind the case matrix assigns (`"record": "base" | "extended"`). The matrix builder
+/// (`scripts/verify_engine.py --write-cases`) is the only place that classifies a case; this binary only reads it.
+fn record_kind(case: &Value) -> Result<&'static str, String> {
+    match case.get("record").and_then(Value::as_str) {
+        Some("base") => Ok("base"),
+        Some("extended") => Ok("extended"),
+        other => Err(format!(
+            "`record` must be \"base\" or \"extended\", got {other:?} (regenerate the matrix with scripts/verify_engine.py --write-cases)"
+        )),
+    }
 }
 
-/// The extra record of an M3 case: executed events, the tax estimate and the warning codes (a set, so order and
+/// The extra record of an `extended` case: executed events, the tax estimate and the warning codes (a set, so order and
 /// wording are not compared).
 fn extended_record(result: &BacktestResult) -> Value {
     let events: Vec<Value> = result
@@ -128,7 +122,7 @@ fn extended_record(result: &BacktestResult) -> Value {
     })
 }
 
-fn to_protocol(outcome: &BacktestOutcome, extended: bool) -> Value {
+fn to_protocol(outcome: &BacktestOutcome, kind: &str) -> Value {
     match outcome {
         BacktestOutcome::Failure(failure) => json!({
             "status": "failure",
@@ -146,8 +140,9 @@ fn to_protocol(outcome: &BacktestOutcome, extended: bool) -> Value {
             for (id, pnl) in result.contribution_usd.iter() {
                 contribution.insert(id.clone(), json!(pnl));
             }
-            let mut record = json!({
+            let mut out = json!({
                 "status": "ok",
+                "record": kind,
                 "start": result.start,
                 "end": result.end,
                 "finalValue": result.final_value,
@@ -183,13 +178,13 @@ fn to_protocol(outcome: &BacktestOutcome, extended: bool) -> Value {
                 "correlation": correlation_record(result),
                 "reliabilityByLevel": Value::Object(by_level),
             });
-            if extended
+            if kind == "extended"
                 && let (Value::Object(base), Value::Object(more)) =
-                    (&mut record, extended_record(result))
+                    (&mut out, extended_record(result))
             {
                 base.extend(more);
             }
-            record
+            out
         }
     }
 }
@@ -361,7 +356,8 @@ fn run() -> Result<(), String> {
         let record = if full {
             serde_json::to_value(&outcome).map_err(|e| format!("case {id}: {e}"))?
         } else {
-            to_protocol(&outcome, uses_m3_fields(case))
+            let kind = record_kind(case).map_err(|e| format!("case {id}: {e}"))?;
+            to_protocol(&outcome, kind)
         };
         results.push((id, record));
     }
@@ -401,5 +397,21 @@ fn main() -> ExitCode {
             eprintln!("{message}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_record_kind_is_read_from_the_case_and_never_guessed() {
+        assert_eq!(record_kind(&json!({"record": "base"})), Ok("base"));
+        assert_eq!(record_kind(&json!({"record": "extended"})), Ok("extended"));
+        // Options that used to imply an extended record no longer do: only the matrix says so.
+        let unmarked = json!({"options": {"taxMode": "korea"}, "portfolio": {"bounds": {}}});
+        assert!(record_kind(&unmarked).is_err());
+        assert!(record_kind(&json!({"record": "full"})).is_err());
+        assert!(record_kind(&json!({"record": 1})).is_err());
     }
 }

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import statistics
+from pathlib import Path
 
 import pytest
 
@@ -975,7 +976,9 @@ def _result(**overrides):
         "volatility": 0.2, "mdd": -0.1, "mddTroughDate": "2020-01-03", "mddPeakDate": "2020-01-02", "mddRecoveryDate": None,
         "sharpe": 1.0, "sortino": 1.5, "calmar": 5.0, "tradeCount": 3, "totalCost": 0.0, "totalTax": 0.0,
         "annualReturns": {"2020": 0.1}, "monthlyReturns": {"2020-01": 0.1}, "mwr": 0.5, "invested": 100.0,
-        "longestLosingMonths": 0, "contributionUsd": {"SPY": 10.0},
+        "longestLosingMonths": 0, "contributionUsd": {"SPY": 10.0}, "contributionCash": 0.0,
+        "record": "base", "periodPartial": {"annualReturns": {"2020": True}, "monthlyReturns": {"2020-01": True}},
+        "rolling": {window: {"dates": [], "cagr": [], "volatility": []} for window in ("3y", "5y")},
     }
     base.update(overrides)
     return base
@@ -1011,7 +1014,16 @@ def test_compare_tolerates_noise_only():
     assert ve.compare_results({}, {"c": _result()}) == ["c: missing from ts output"]
 
 
-def test_compare_command_exit_codes(tmp_path, capsys):
+@pytest.fixture
+def matrix_c(tmp_path, monkeypatch):
+    """A case matrix that declares the single case `c` a base case, as the compare command reads it by default."""
+    path = tmp_path / "matrix.json"
+    path.write_text(json.dumps({"cases": [{"id": "c", "record": "base"}]}))
+    monkeypatch.setattr(ve, "CASES_PATH", path)
+    return path
+
+
+def test_compare_command_exit_codes(tmp_path, capsys, matrix_c):
     ts_path, py_path = tmp_path / "ts.json", tmp_path / "py.json"
     py_path.write_text(json.dumps({"results": {"c": _result()}}))
     ts_path.write_text(json.dumps({"results": {"c": _result()}}))
@@ -1042,7 +1054,7 @@ def test_compare_accepts_an_engine_output_on_both_sides():
     assert ve.compare_results(rust, typescript, "rust", "ts") != []
 
 
-def test_compare_command_labels_and_alias(tmp_path, capsys):
+def test_compare_command_labels_and_alias(tmp_path, capsys, matrix_c):
     engine_path, reference_path = tmp_path / "rust.json", tmp_path / "ts.json"
     reference_path.write_text(json.dumps({"results": {"c": _result()}}))
     engine_path.write_text(json.dumps({"results": {"c": _result(cagr=0.6)}}))
@@ -1059,7 +1071,7 @@ def test_compare_command_labels_and_alias(tmp_path, capsys):
     assert ve.main([a for a in args if a != "--reference-engine"]) == 1
 
 
-def test_compare_defaults_to_the_rust_output(tmp_path, monkeypatch, capsys):
+def test_compare_defaults_to_the_rust_output(tmp_path, monkeypatch, capsys, matrix_c):
     rust_path, py_path = tmp_path / "engine_output_rust.json", tmp_path / "engine_output_py.json"
     py_path.write_text(json.dumps({"results": {"c": _result()}}))
     rust_path.write_text(json.dumps({"results": {"c": _result(cagr=0.6)}}))
@@ -1138,7 +1150,7 @@ def test_run_cases_reports_a_ledger_mismatch_as_its_own_status(monkeypatch):
     real = ve.solve_rebalance
     monkeypatch.setattr(ve, "solve_rebalance", lambda *a: (lambda r: (r[0], r[1] * 0.5, r[2]))(real(*a)))
     data = dataset(LEDGER_DATES, {"A": [0.10, -0.05, 0.08, -0.02], "B": [-0.02, 0.06, 0.01, 0.03]})
-    case = {"id": "c", "portfolio": portfolio(A=60, B=40), "options": options(LEDGER_DATES[0], LEDGER_DATES[-1], rebalance=MONTHLY, feeBps=100, taxRatePct=22)}
+    case = {"id": "c", "portfolio": portfolio(A=60, B=40), "options": options(LEDGER_DATES[0], LEDGER_DATES[-1], rebalance=MONTHLY, feeBps=100, taxRatePct=22), "record": "base"}
     assert ve.run_cases(data, [case])["c"]["status"] == "ledger_mismatch"
 
 
@@ -1190,7 +1202,7 @@ def test_command_line_run_fails_on_a_ledger_mismatch(monkeypatch, tmp_path, caps
     real = ve.solve_rebalance
     monkeypatch.setattr(ve, "solve_rebalance", lambda *a: (lambda r: (r[0], r[1] * 0.5, r[2]))(real(*a)))
     data = dataset(LEDGER_DATES, {"A": [0.10, -0.05, 0.08, -0.02], "B": [-0.02, 0.06, 0.01, 0.03]})
-    case = {"id": "c", "portfolio": portfolio(A=60, B=40), "options": options(LEDGER_DATES[0], LEDGER_DATES[-1], rebalance=MONTHLY, feeBps=100, taxRatePct=22)}
+    case = {"id": "c", "portfolio": portfolio(A=60, B=40), "options": options(LEDGER_DATES[0], LEDGER_DATES[-1], rebalance=MONTHLY, feeBps=100, taxRatePct=22), "record": "base"}
     (tmp_path / "data.json").write_text(json.dumps(data))
     (tmp_path / "cases.json").write_text(json.dumps({"cases": [case]}))
     code = ve.main(["--dataset", str(tmp_path / "data.json"), "--cases", str(tmp_path / "cases.json"), "--output", str(tmp_path / "out.json")])
@@ -1960,14 +1972,19 @@ def test_simple_runs_are_untouched_by_the_m3_machinery(seed):
 # ------------------------------------------------------------------------------------------------------ the protocol
 
 
-def test_run_cases_keeps_the_extended_record_only_for_cases_that_use_an_m3_option():
+def test_run_cases_keeps_the_extended_record_only_for_cases_the_matrix_marks_extended():
     data = dataset(OK_DATES, {"A": [0.01, 0.01], "B": [0.0, 0.0]})
     port = {"id": "p", "name": "p", "weights": {"A": 60, "B": 40}}
     old = {"id": "old", "portfolio": port, "options": options(OK_DATES[0], OK_DATES[-1])}
     with_option = {"id": "opt", "portfolio": port, "options": options(OK_DATES[0], OK_DATES[-1], taxMode="simple")}
     with_bounds = {"id": "bnd", "portfolio": {**port, "bounds": {}}, "options": options(OK_DATES[0], OK_DATES[-1])}
+    old["record"], with_option["record"], with_bounds["record"] = "base", "extended", "extended"  # the matrix builder decides; run_cases only reads
     results = ve.run_cases(data, [old, with_option, with_bounds])
     assert not set(ve.EXTENDED_KEYS) & set(results["old"])
+    assert [results[key]["record"] for key in ("old", "opt", "bnd")] == ["base", "extended", "extended"]
+    unmarked = {k: v for k, v in old.items() if k != "record"}
+    with pytest.raises(ValueError, match="record"):
+        ve.run_cases(data, [unmarked])
     for key in ("opt", "bnd"):
         assert set(ve.EXTENDED_KEYS) <= set(results[key])
         assert results[key]["rebalances"] == [] and results[key]["taxEstimate"] is None and results[key]["warningCodes"] == []
@@ -1977,7 +1994,7 @@ def test_run_cases_keeps_the_extended_record_only_for_cases_that_use_an_m3_optio
 def extended_pair():
     data = dataset(["2020-01-30", "2020-01-31", "2020-02-03"], {"A": [1.0, 0.0], "B": [-0.5, 0.0]})
     port = {"id": "p", "name": "p", "weights": {"A": 50, "B": 50}}
-    case = {"id": "k", "portfolio": port, "options": options("2020-01-30", "2020-02-03", initialUsd=24000, rebalance=MONTHLY, taxRatePct=22, taxMode="korea")}
+    case = {"id": "k", "portfolio": port, "options": options("2020-01-30", "2020-02-03", initialUsd=24000, rebalance=MONTHLY, taxRatePct=22, taxMode="korea"), "record": "extended"}
     reference = ve.run_cases(data, [case])
     return json.loads(json.dumps(reference)), json.loads(json.dumps(reference))
 
@@ -1999,23 +2016,22 @@ def test_compare_extended_is_silent_for_equal_records_and_names_each_difference(
     fields = {message.split(": ")[0].split(".", 1)[1] for message in messages}
     assert fields == {"warningCodes", "rebalances[0].trigger", "rebalances[0].trades[0]", "rebalances[0].taxKrw", "taxEstimate.byYear.2020.fifoTaxKrw",
                       "taxEstimate.basisClipped", "taxEstimate.unrealizedGainKrw.movingAverage"}
-    # An engine without the first-in-first-out columns can be compared without them.
+    # The first-in-first-out columns are compared like the rest: there is no switch to leave them out.
     del case["taxEstimate"]["byYear"][0]["fifoTaxKrw"]
     assert any("fifoTaxKrw" in m for m in ve.compare_results(engine, reference, "rust", "py"))
-    assert not any("fifo" in m for m in ve.compare_results(engine, reference, "rust", "py", skip_fifo=True))
+    assert not hasattr(ve, "skip_fifo") and "--skip-fifo" not in ve.__doc__
 
 
 def test_compare_extended_reports_a_missing_record_event_count_and_a_null_estimate():
     engine, reference = extended_pair()
     del engine["k"]["rebalances"]
-    assert any("rebalances: present in py output, missing from rust" in m for m in ve.compare_results(engine, reference, "rust", "py"))
+    assert any("rebalances: required field missing from rust output" in m for m in ve.compare_results(engine, reference, "rust", "py"))
     engine, reference = extended_pair()
     engine["k"]["rebalances"].append(dict(engine["k"]["rebalances"][0]))
     engine["k"]["taxEstimate"] = None
     messages = ve.compare_results(engine, reference, "rust", "py")
     assert any("rebalances: rust has 2 events, py has 1" in m for m in messages) and any("taxEstimate: rust=null py=present" in m for m in messages)
-    old_engine, old_reference = {"c": {"status": "ok"}}, {"c": {"status": "ok"}}
-    assert ve.compare_results(old_engine, old_reference, "rust", "py") == []  # an older case has none of it, on either side
+    assert ve.compare_results({"c": _result()}, {"c": _result()}, "rust", "py") == []  # a base case has none of it, on either side
 
 
 # ------------------------------------------------------------------------------------------------------ case matrix
@@ -2177,3 +2193,176 @@ def test_interval_months_stay_below_the_limit_and_distribution_indices_may_be_wh
     assert ve.run_backtest(data, portfolio, options(dates[0], dates[-1]))["code"] == "invalid_dataset"
     data["assets"]["A"]["distributions"]["i"] = [True]
     assert ve.run_backtest(data, portfolio, options(dates[0], dates[-1]))["code"] == "invalid_dataset"
+
+
+# ------------------------------------------------------------------------------------------------------ the strict rule (#13)
+
+
+@pytest.mark.parametrize("field", ["finalValue", "mddRecoveryDate", "contributionCash", "periodPartial", "rolling", "record", "annualReturns", "tradeCount"])
+def test_a_required_field_missing_from_either_side_is_a_difference(field):
+    engine, reference = _result(), _result()
+    del engine[field]
+    assert f"c.{field}: required field missing from rust output" in ve.compare_results({"c": engine}, {"c": reference}, "rust", "py")
+    assert f"c.{field}: required field missing from py output" in ve.compare_results({"c": reference}, {"c": engine}, "rust", "py")
+
+
+def test_a_field_outside_the_catalog_is_a_difference():
+    engine = _result(sneaky=1)
+    assert "c.sneaky: field outside the catalog in rust output" in ve.compare_results({"c": engine}, {"c": _result()}, "rust", "py")
+    # Whichever side has it, and also when both do.
+    assert "c.sneaky: field outside the catalog in py output" in ve.compare_results({"c": _result()}, {"c": engine}, "rust", "py")
+    assert len(ve.compare_results({"c": engine}, {"c": _result(sneaky=1)}, "rust", "py")) == 2
+
+
+def test_period_partial_and_rolling_present_on_one_side_only_are_differences():
+    engine, reference = _result(), _result()
+    del engine["periodPartial"], engine["rolling"]
+    messages = ve.compare_results({"c": engine}, {"c": reference}, "rust", "py")
+    assert "c.periodPartial: required field missing from rust output" in messages and "c.rolling: required field missing from rust output" in messages
+    engine = _result(rolling={"3y": {"dates": ["2020-01-31"], "cagr": [0.1], "volatility": [0.2]}, "5y": {"dates": [], "cagr": [], "volatility": []}})
+    messages = ve.compare_results({"c": engine}, {"c": _result()}, "rust", "py")
+    assert messages == ["c.rolling.3y.dates: rust has 1 samples, py has 0"]
+
+
+def test_unequal_rolling_sample_counts_are_never_truncated_to_the_shorter_side():
+    same_dates = ["2020-01-31", "2020-02-29"]
+    long = {"dates": same_dates, "cagr": [0.1, 0.2], "volatility": [0.2, 0.2]}
+    short = {"dates": same_dates, "cagr": [0.1], "volatility": [0.2, 0.2]}
+    engine = _result(rolling={"3y": short, "5y": {"dates": [], "cagr": [], "volatility": []}})
+    reference = _result(rolling={"3y": long, "5y": {"dates": [], "cagr": [], "volatility": []}})
+    messages = ve.compare_results({"c": engine}, {"c": reference}, "rust", "py")
+    assert any("rolling.3y.cagr: rust has 1 values, py has 2" in m for m in messages)
+    assert any("c.rolling.3y: rust output has unequal sample counts" in m for m in messages)
+    # A missing window or a missing nested key is a difference too.
+    engine = _result(rolling={"3y": {"dates": [], "cagr": [], "volatility": []}})
+    assert "c.rolling.5y: required field missing from rust output" in ve.compare_results({"c": engine}, {"c": _result()}, "rust", "py")
+    engine = _result(periodPartial={"annualReturns": {"2020": True}})
+    assert "c.periodPartial.monthlyReturns: required field missing from rust output" in ve.compare_results({"c": engine}, {"c": _result()}, "rust", "py")
+
+
+def test_the_record_kind_decides_which_extended_fields_are_required_and_allowed():
+    # An extended record must carry all three keys, a base record none.
+    engine, reference = extended_pair()
+    del engine["k"]["warningCodes"]
+    assert "k.warningCodes: required field missing from rust output" in ve.compare_results(engine, reference, "rust", "py")
+    engine, reference = extended_pair()
+    engine["k"]["record"] = "base"
+    messages = ve.compare_results(engine, reference, "rust", "py")
+    assert "k.record: rust='base' py='extended'" in messages
+    assert any("extended field in a base record of rust output" in m for m in messages)
+    assert ve.compare_results({"c": _result(record="other")}, {"c": _result()}, "rust", "py")
+
+
+def test_a_rebalance_event_and_the_tax_estimate_are_held_to_their_shape():
+    engine, reference = extended_pair()
+    del engine["k"]["rebalances"][0]["decisionDate"]
+    engine["k"]["rebalances"][0]["extra"] = 1
+    del engine["k"]["taxEstimate"]["basisClipped"]
+    messages = ve.compare_results(engine, reference, "rust", "py")
+    assert "k.rebalances[0].decisionDate: required field missing from rust output" in messages
+    assert "k.rebalances[0].extra: field outside the catalog in rust output" in messages
+    assert "k.taxEstimate.basisClipped: required field missing from rust output" in messages
+    # taxKrw and realizedGainKrw are optional (null unless korea).
+    engine, reference = extended_pair()
+    del engine["k"]["rebalances"][0]["taxKrw"]
+    assert not any("taxKrw: required" in m for m in ve.compare_results(engine, reference, "rust", "py"))
+
+
+def test_the_legacy_exemption_is_by_name_and_only_for_the_named_side():
+    frozen = _result()
+    for key in ("record", "periodPartial", "rolling"):
+        del frozen[key]
+    strict_reference = _result()
+    # Not named: strict.
+    assert ve.compare_results({"c": frozen}, {"c": strict_reference}, "ts", "py")
+    # Named on the engine side: the fields it predates are not required, and not compared.
+    assert ve.compare_results({"c": frozen}, {"c": strict_reference}, "ts", "py", engine_legacy="ts-2026-11-05") == []
+    # Naming a side does not excuse the other side, nor a field the name does not exempt.
+    assert ve.compare_results({"c": strict_reference}, {"c": frozen}, "ts", "py", engine_legacy="ts-2026-11-05")
+    no_value = dict(frozen)
+    del no_value["finalValue"]
+    assert "c.finalValue: required field missing from ts output" in ve.compare_results({"c": no_value}, {"c": strict_reference}, "ts", "py", engine_legacy="ts-2026-11-05")
+    with pytest.raises(ValueError, match="unknown legacy"):
+        ve.compare_results({"c": frozen}, {"c": strict_reference}, engine_legacy="made-up")
+
+
+def test_command_line_names_the_legacy_record(tmp_path, capsys, matrix_c):
+    frozen = _result()
+    for key in ("record", "periodPartial", "rolling"):
+        del frozen[key]
+    (tmp_path / "engine.json").write_text(json.dumps({"results": {"c": frozen}}))
+    (tmp_path / "ref.json").write_text(json.dumps({"results": {"c": _result()}}))
+    base = ["--compare", "--engine-output", str(tmp_path / "engine.json"), "--output", str(tmp_path / "ref.json")]
+    assert ve.main(base) == 1
+    assert ve.main([*base, "--engine-legacy", "ts-2026-11-05"]) == 0
+
+
+def test_every_case_in_the_matrix_declares_its_record_and_only_the_builder_decides_it():
+    cases = ve.build_cases()
+    assert all(case["record"] == ("extended" if ve.uses_m3(case["portfolio"], case["options"]) else "base") for case in cases)
+    assert {case["record"] for case in cases} == {"base", "extended"}
+    source = Path(ve.__file__).read_text(encoding="utf-8")
+    assert source.count("uses_m3(") == 2  # the definition and the matrix builder; run_cases and compare read `record`
+    rust = (ve.ROOT / "crates" / "pbl-engine" / "src" / "bin" / "run_cases.rs").read_text(encoding="utf-8")
+    assert "uses_m3" not in rust and "option_keys" not in rust
+
+
+def test_the_catalog_matches_the_python_calculators_output():
+    data = dataset(OK_DATES, {"A": [0.01, 0.01], "B": [0.0, 0.0]})
+    port = {"id": "p", "name": "p", "weights": {"A": 60, "B": 40}}
+    base = {"id": "b", "portfolio": port, "options": options(OK_DATES[0], OK_DATES[-1]), "record": "base"}
+    extended = {"id": "e", "portfolio": port, "options": options(OK_DATES[0], OK_DATES[-1], taxMode="simple"), "record": "extended"}
+    results = ve.run_cases(data, [base, extended])
+    assert set(results["b"]) == {name for name, (_, present) in ve.FIELD_CATALOG.items() if present == "all"}
+    assert set(results["e"]) == set(ve.FIELD_CATALOG)
+    assert ve.compare_results(results, json.loads(json.dumps(results)), "rust", "py") == []
+
+
+def test_a_null_or_mistyped_container_is_not_an_empty_one():
+    for overrides in ({"rolling": None}, {"periodPartial": None}, {"annualReturns": None},
+                      {"rolling": {"3y": None, "5y": {"dates": [], "cagr": [], "volatility": []}}},
+                      {"rolling": {"3y": {"dates": [], "cagr": None, "volatility": []}, "5y": {"dates": [], "cagr": [], "volatility": []}}},
+                      {"periodPartial": {"annualReturns": None, "monthlyReturns": {}}}):
+        assert ve.compare_results({"c": _result(**overrides)}, {"c": _result()}, "rust", "py"), overrides
+    engine, reference = extended_pair()
+    engine["k"]["rebalances"] = None
+    assert any("rebalances: rust output has NoneType" in m for m in ve.compare_results(engine, reference, "rust", "py"))
+    engine, reference = extended_pair()
+    engine["k"]["warningCodes"] = None
+    assert ve.compare_results(engine, reference, "rust", "py")
+
+
+def test_the_tax_estimate_is_strict_below_the_top_level():
+    engine, reference = extended_pair()
+    estimate = engine["k"]["taxEstimate"]
+    estimate["byYear"][0]["extra"] = 1
+    del estimate["byYear"][0]["dividendKrw"]
+    estimate["total"]["extra"] = 1
+    del estimate["unrealizedGainKrw"]["fifo"]
+    messages = ve.compare_results(engine, reference, "rust", "py")
+    assert "k.taxEstimate.byYear.2020.extra: field outside the catalog in rust output" in messages
+    assert "k.taxEstimate.byYear.2020.dividendKrw: required field missing from rust output" in messages
+    assert "k.taxEstimate.total.extra: field outside the catalog in rust output" in messages
+    assert "k.taxEstimate.unrealizedGainKrw.fifo: required field missing from rust output" in messages
+
+
+def test_the_record_of_each_output_must_equal_the_case_matrix():
+    engine, reference = extended_pair()
+    records = {"k": "extended"}
+    assert ve.compare_results(engine, reference, "rust", "py", records=records) == []
+    # A builder error repeated on both sides is still caught against the matrix.
+    for side in (engine, reference):
+        side["k"]["record"] = "base"
+        for key in ve.EXTENDED_KEYS:
+            del side["k"][key]
+    assert ve.compare_results(engine, reference, "rust", "py") == []
+    messages = ve.compare_results(engine, reference, "rust", "py", records=records)
+    assert "k.record: rust='base', the case matrix says 'extended'" in messages and "k.record: py='base', the case matrix says 'extended'" in messages
+    assert ve.compare_results({"c": _result()}, {"c": _result()}, records={}) != []  # a case the matrix does not list
+
+
+def test_matrix_cases_missing_from_both_outputs_and_a_one_sided_flag_are_differences():
+    assert ve.compare_results({}, {}, records={"gone": "base"}) == ["gone: in the case matrix, missing from both outputs"]
+    engine = _result(periodPartial={"annualReturns": {"2020": None}, "monthlyReturns": {"2020-01": True}})
+    reference = _result(periodPartial={"annualReturns": {}, "monthlyReturns": {"2020-01": True}})
+    assert ve.compare_results({"c": engine}, {"c": reference}, "rust", "py") == ["c.periodPartial.annualReturns.2020: rust=None py=None"]
