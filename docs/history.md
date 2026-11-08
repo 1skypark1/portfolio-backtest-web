@@ -28,6 +28,7 @@
 - 한 일: 서명 거부 401(`authVerify` 'target')을 세션 module이 받으면 원본 어댑터로 상태를 한 번 더 읽는다. 401이면 세션 만료(로그인 화면, 문구는 "로그인이 끝났습니다")이고, 그 밖이면 지금처럼 `SIGNATURE_REJECTED`다. `enablePush(gateway)`가 세션의 보호된 게이트웨이로 키 읽기와 구독 등록을 하고 `PushToggle`이 `useSession()`으로 넘긴다. 직접 HTTP 금지 시험이 계좌 파일 전체를 훑고, 세션 없이 쓰는 예외 둘을 이름과 사유로 적는다(`LoginScreen.tsx`, 어댑터를 고르는 `session.tsx`). 메모리 어댑터와 e2e 가짜 게이트웨이는 세션 없는 목표 서명을 401로 답한다(`http.rs` `post_auth_verify`와 같다). `router/tabs.ts`에 `kind`와 `isAccountTab`을 두고 `AccountScreen`·`AppShell`이 쓴다. `AppShell`은 `initialTab`·`openTab`만 부르고 `location.hash`를 건드리지 않는다. 쓰이지 않던 공개 `applyShare`를 없앴다(스토어 안의 `importLink`만 남는다). 늦은 답 버리기 두 방식의 이유 주석, `gateway.ts`의 낡은 이행 주석, GLOSSARY의 코드 식별자를 고쳤다. 계산·이벤트·URL·탭 순서·화면 문구는 그대로다.
 - 1차 검토: 차단 0, 수정 권장 7 (Standards 5, Spec 2). 반영한 것: 스토어 안의 `applyShare` 이름 변경, `kind` 주석과 시험 정리, `AccountTab` 별칭 삭제, 중복된 파일 목록 시험 정리, e2e 준비 도우미, 재확인 중 화면이 사라지는 경우의 시험, GLOSSARY 문구. 유지한 판단 사항 9건은 보고에 적었다(상태 재확인에 시간 제한이 없음, 재확인이 401 말고 실패하면 서명 거부로 보는 선택, 가짜 게이트웨이 두 곳의 같은 규칙 등).
 - 게이트: 워크트리 `check`의 typecheck·vitest 899(건너뜀 43, 데이터 없음)·cargo 통과(`.venv`가 없어 pytest·도구 시험은 원본 체크아웃에서), `test:e2e` 152건 통과.
+- 병합 `46c301b`(원본 체크아웃 `check` 통과: vitest 933·건너뜀 2, pytest·도구 통과, `merge-lock.sh push`의 e2e·cargo-deny·gitleaks 통과). `main` CI 실행 42468469836은 코드를 시험하기 전에 세 번 인프라에서 멈췄다: gitleaks 내려받기 504(두 번), `taiki-e/install-action`이 20분 동안 멈춰 작업 제한 시간으로 취소. 이 push 뒤의 #24 실행 42469302405도 같은 504였다. 그래서 `main` CI는 #26에 대해 통과도 실패도 확인하지 못했다(마찰 F35). 마찰과 결정: F35.
 
 ## 2026-11-08: #12 통합 검토와 전체 데이터 감사 (지휘 세션, Claude Opus 5.5)
 
