@@ -1,12 +1,10 @@
-// Page frame: the navigation (bottom tabs, icon rail or sidebar by width) and the screen it selects. One run feeds
-// everything under it, so the display, the panels and the detail charts always agree.
+// Page frame: the navigation (bottom tabs, icon rail or sidebar by width) and the screen it selects. It owns the
+// address and nothing else: each tab brings its own gate (the lab's is src/components/LabTab.tsx).
 
-import { useMemo, useState } from 'react'
-import type { LoadedData } from '../data/loadData'
-import { createMoney } from '../lib/format'
-import { useStore } from '../state/store'
-import { useBacktest } from '../state/useBacktest'
-import { LabScreen } from './shell/LabScreen'
+import { useState } from 'react'
+import { useLabData } from '../data/useLabData'
+import type { ShareRequest } from '../state/store'
+import { LabTab } from './LabTab'
 import { LockedScreen, Nav, TABS, type TabId } from './shell/Nav'
 import { SettingsDialog } from './shell/SettingsDialog'
 import { useAppWidth } from './shell/useAppWidth'
@@ -14,19 +12,17 @@ import { AccountScreen } from '../features/account/AccountScreen'
 import { MarketScreen } from '../features/market/MarketScreen'
 import { hashForRoute, routeFromHash, useRouter } from '../router/router'
 import { DEFAULT_TAB } from '../router/tabs'
-import { RunContext } from './RunContext'
 
 export { daysSince } from './shell/DataFreshness'
 
-export function AppShell({ data }: { data: LoadedData }) {
-  const { state, applyShare } = useStore()
-  const view = useBacktest(data.dataset, state.portfolios, state.settings)
-  const money = useMemo(() => createMoney(view.conversion.displayCurrency, view.conversion.factor), [view.conversion.displayCurrency, view.conversion.factor])
-  const run = useMemo(() => ({ view, money, data }), [view, money, data])
+export function AppShell() {
+  const { load, setLoad } = useLabData()
   // The address names the tab (`#/rebalance`), so a notification can open a screen and Back returns to the last tab.
   const [tab, setTab] = useState<TabId>(() => routeFromHash(window.location.hash).tab ?? DEFAULT_TAB)
-  // One listener for the whole address: it names the tab and may carry a share link, which goes to the store.
-  useRouter({ onTab: setTab, onShare: applyShare })
+  // A share link waits here until the lab, which owns the configuration, is open to take it.
+  const [share, setShare] = useState<ShareRequest | null>(null)
+  // One listener for the whole address: it names the tab and may carry a share link.
+  useRouter({ onTab: setTab, onShare: (hash) => setShare((prev) => ({ hash, seq: (prev?.seq ?? 0) + 1 })) })
   const [settingsOpen, setSettingsOpen] = useState(false)
   // Said aloud when a locked tab is chosen: the screen change alone tells a screen reader nothing.
   const [announcement, setAnnouncement] = useState('')
@@ -39,39 +35,24 @@ export function AppShell({ data }: { data: LoadedData }) {
   const [appWidth, appRef] = useAppWidth<HTMLDivElement>()
   const current = TABS.find((t) => t.id === tab)!
 
-  // One stable tree for the splash and the loaded page, so the element that carries the width observer is not replaced
-  // when the first run returns (useAppWidth would cope with a replacement too, but the layout should not remount).
-  // Only until the first run returns the splash shows. After that the last result stays up while the next one computes.
-  const loading = view.status === 'loading'
-
   return (
-    <RunContext.Provider value={run}>
-      <div className="app" ref={appRef} data-testid="app">
-        {loading ? (
-          <div className="splash" role="status" data-testid="computing">
-            계산하는 중입니다.
+    <div className="app" ref={appRef} data-testid="app">
+      <div className="shell">
+        <Nav tab={tab} onSelect={select} onOpenSettings={() => setSettingsOpen(true)} />
+        <main className="view">
+          {/* The lab stays mounted behind another tab, so coming back finds the panel, chart and zoom as they were. */}
+          <div className="view__pane" hidden={tab !== 'lab'}>
+            <LabTab load={load} onLoaded={(data) => setLoad({ status: 'ready', data })} share={share} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />
           </div>
-        ) : (
-          <>
-            <div className="shell">
-              <Nav tab={tab} onSelect={select} onOpenSettings={() => setSettingsOpen(true)} />
-              <main className="view">
-                {/* The lab stays mounted behind a locked tab, so coming back finds the panel, chart and zoom as they were. */}
-                <div className="view__pane" hidden={tab !== 'lab'}>
-                  <LabScreen data={data} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />
-                </div>
-                {tab === 'market' && !current.locked ? <MarketScreen /> : null}
-                {tab !== 'lab' && tab !== 'market' && !current.locked ? <AccountScreen tab={tab} onOpenTab={select} /> : null}
-                {current.locked ? <LockedScreen tab={current} /> : null}
-              </main>
-              <p className="visually-hidden" role="status">
-                {announcement}
-              </p>
-            </div>
-            <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} data={data} />
-          </>
-        )}
+          {tab === 'market' && !current.locked ? <MarketScreen /> : null}
+          {tab !== 'lab' && tab !== 'market' && !current.locked ? <AccountScreen tab={tab} onOpenTab={select} /> : null}
+          {current.locked ? <LockedScreen tab={current} /> : null}
+        </main>
+        <p className="visually-hidden" role="status">
+          {announcement}
+        </p>
       </div>
-    </RunContext.Provider>
+      <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} data={load?.status === 'ready' ? load.data : null} />
+    </div>
   )
 }
