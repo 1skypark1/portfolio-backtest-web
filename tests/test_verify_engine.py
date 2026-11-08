@@ -2016,10 +2016,10 @@ def test_compare_extended_is_silent_for_equal_records_and_names_each_difference(
     fields = {message.split(": ")[0].split(".", 1)[1] for message in messages}
     assert fields == {"warningCodes", "rebalances[0].trigger", "rebalances[0].trades[0]", "rebalances[0].taxKrw", "taxEstimate.byYear.2020.fifoTaxKrw",
                       "taxEstimate.basisClipped", "taxEstimate.unrealizedGainKrw.movingAverage"}
-    # An engine without the first-in-first-out columns can be compared without them.
+    # The first-in-first-out columns are compared like the rest: there is no switch to leave them out.
     del case["taxEstimate"]["byYear"][0]["fifoTaxKrw"]
     assert any("fifoTaxKrw" in m for m in ve.compare_results(engine, reference, "rust", "py"))
-    assert not any("fifo" in m for m in ve.compare_results(engine, reference, "rust", "py", skip_fifo=True))
+    assert not hasattr(ve, "skip_fifo") and "--skip-fifo" not in ve.__doc__
 
 
 def test_compare_extended_reports_a_missing_record_event_count_and_a_null_estimate():
@@ -2359,3 +2359,10 @@ def test_the_record_of_each_output_must_equal_the_case_matrix():
     messages = ve.compare_results(engine, reference, "rust", "py", records=records)
     assert "k.record: rust='base', the case matrix says 'extended'" in messages and "k.record: py='base', the case matrix says 'extended'" in messages
     assert ve.compare_results({"c": _result()}, {"c": _result()}, records={}) != []  # a case the matrix does not list
+
+
+def test_matrix_cases_missing_from_both_outputs_and_a_one_sided_flag_are_differences():
+    assert ve.compare_results({}, {}, records={"gone": "base"}) == ["gone: in the case matrix, missing from both outputs"]
+    engine = _result(periodPartial={"annualReturns": {"2020": None}, "monthlyReturns": {"2020-01": True}})
+    reference = _result(periodPartial={"annualReturns": {}, "monthlyReturns": {"2020-01": True}})
+    assert ve.compare_results({"c": engine}, {"c": reference}, "rust", "py") == ["c.periodPartial.annualReturns.2020: rust=None py=None"]
