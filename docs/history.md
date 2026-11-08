@@ -2,6 +2,15 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-08: #19 점검 판정 ③: P11·P13 정산과 장부 상태 질의 정리 (구현 세션, Claude Sonnet 5.5 high → Claude Opus 5.5 high)
+
+- 모델: 0단계(model·effort 확인)는 Sonnet high, 시작 메시지부터 구현·검토·병합은 Opus high(Rust 크레이트 B 승격).
+- 한 일: 점검 루프에 남은 판정을 모두 `crates/pbl-gateway/src/judgment.rs`의 값 함수로 옮겼다. `judge_reads`(H3 읽기 정지, 목표 종목, R4 주문 목록 창), `judge_read_failure`(H1 같은 코드 정지는 한 번만, H6 알림, 인식 못 한 응답의 `ERROR`, 미룸의 `CHECK`), `judge_target`(T2), `judge_observation`(P2: 관측 중 보유 변화와 목록 뒤 다시 읽은 보유 비교, 마감 시각 찍기, `SNAPSHOT` 기록), `judge_settlement`(P11 만료, P13 완료), `judge_plan`(P3~P12 계획 단계와 강제 계획, 계획 오류 정지), `check_record`(`CHECK`). 판정은 장부 상태를 `view.rs`의 `LedgerState` 질의로만 읽고(`LedgerView`가 답한다), 투영의 원시 필드를 읽지 않는다. 쓰이지 않던 질의(`live_order_count`, `first_ok_reconcile_after_start`, `last_reconcile_ok`, `short`, `reason_of`)와 중복된 `Gateway::window_inputs`, `halt_system`, `record_defer`를 지웠다. 루프는 읽기 순서, 계획 id 난수, 일정 기록, 메모리 정지 쓰기만 갖고, 단계마다 판정의 목록을 한 트랜잭션으로 커밋한 뒤 알린다. 이벤트 종류·페이로드·`v`와 순서는 그대로다.
+- 동작 변화(L3에 따른 것): 정산의 여러 `PLAN_STATE`, 대체·제안·알림 기록, 계획 오류 정지와 알림, 읽기 실패 정지와 알림, `ERROR`와 `CHECK`가 각각 한 트랜잭션이 됐다. 앵커만 실패한 커밋은 대사와 같은 규칙으로 효력이 있다고 본다.
+- 시험: `tests/judgment.rs`에 순수 시험 22개를 더했다(P11·P13 정산 5, 계획 단계 6, T2 1, P2 3, R4 3, H3·H1·미룸·`CHECK` 4). 기존 통합 시험(rules, recheck, scenarios, gaps, start, http, admin, close), 계좌 벡터, `verify_plan.py`는 고치지 않았다.
+- 1차 검토: 차단 1, 수정 권장 1 (Standards 0, Spec 2). Spec (a) 부분 구현: 루프에 P2 재확인, 읽기 실패의 H1 중복 방지와 `ERROR`, `SNAPSHOT`·`CHECK` 구성이 남았다 → 판정으로 옮겼고 재검토에서 충족·새 차단 0. 수정 권장: GLOSSARY가 Rust trait 이름을 적었다(#12 "아키텍처 어휘는 GLOSSARY에 넣지 않는다") → 지웠다. Standards 냄새(판단, 세지 않음) 중 기여 대체 흐름, `plans` 가림, 창의 튜플, 낡은 문서 링크는 고쳤고, 메서드가 많은 단일 구현 trait는 명세의 "질의 interface"라 그대로 둔다.
+- 게이트: 워크트리 cargo 작업공간(fmt, clippy `-D warnings`, 시험, 무시 0) 통과. 원본 체크아웃(트리 `cd9f6313c81c`)에서 `check` 통과: vitest 922(건너뜀 2: wasm↔native와 `wasmCases` 기록, 둘 다 `check:data`가 돌린다), pytest 933, 실데이터 4/4, cargo 700(무시 0), 도구 건너뜀 0. 게이트웨이 코드만 바뀌어 데이터·엔진 경로가 아니므로 `check:data`는 돌리지 않았다.
+
 ## 2026-11-08: #14 wasm 대조를 같은 프로토콜로 (구현 세션, Claude Sonnet 5.5 medium)
 
 - 결과: wasm 대조가 native와 같은 카탈로그의 모든 필드(세금, 리밸런싱, 경고 코드, rolling, `periodPartial`)를 비교한다. `wasmCases.test.ts`는 조립한 결과를 파일로 쓰기만 하고, Rust `run_cases --from-results`가 `BacktestOutcome::from_value`(결과 타입 전체 `deny_unknown_fields`, 빠진 필드 거부, `rebalanceRule` 왕복 확인, 일별 시계열 길이와 메타데이터 맞물림 확인)로 읽어 `engine_output_wasm.json`을 만든다. `check:data` 마지막 단계가 이를 `verify_engine.py --compare --engine-label wasm`에 넘긴다. TS 쪽 대조 기록 변환·비교 코드는 없다.
