@@ -1,11 +1,10 @@
-// The tabs of docs/design/screen-structure.md, with 시장 between home and rebalance. All are open: the lab and the market
-// need no login, home, rebalance and log show the account (src/features/account) after a passkey login. `locked` stays
-// for a tab that has nothing to show.
+// The tabs come from src/router/tabs.ts (one list for the router and this navigation); this file adds their icons.
 
 import type { ReactNode } from 'react'
+import { TAB_DEFS, type TabId } from '../../router/tabs'
 import { GearIcon, HomeIcon, LabIcon, LogIcon, MarketIcon, RebalanceIcon } from './icons'
 
-export type TabId = 'home' | 'market' | 'rebalance' | 'lab' | 'log'
+export type { TabId }
 
 export interface TabInfo {
   id: TabId
@@ -15,13 +14,9 @@ export interface TabInfo {
   locked: boolean
 }
 
-export const TABS: readonly TabInfo[] = [
-  { id: 'home', label: '홈', icon: <HomeIcon />, locked: false },
-  { id: 'market', label: '시장', icon: <MarketIcon />, locked: false },
-  { id: 'rebalance', label: '리밸런스', icon: <RebalanceIcon />, locked: false },
-  { id: 'lab', label: '실험실', icon: <LabIcon />, locked: false },
-  { id: 'log', label: '기록', icon: <LogIcon />, locked: false },
-]
+const ICONS: Record<TabId, ReactNode> = { home: <HomeIcon />, market: <MarketIcon />, rebalance: <RebalanceIcon />, lab: <LabIcon />, log: <LogIcon /> }
+
+export const TABS: readonly TabInfo[] = TAB_DEFS.map((t) => ({ id: t.id, label: t.label, icon: ICONS[t.id], locked: t.locked }))
 
 interface NavProps {
   tab: TabId

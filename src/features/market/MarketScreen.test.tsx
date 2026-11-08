@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { TABS } from '../../components/shell/Nav'
 import type { MarketLoad } from '../../data/loadMarket'
 import type { MarketFile, MarketSeries } from '../../lib/market'
-import { hashForTab, tabFromHash } from '../account/route'
+import { hashForRoute, routeFromHash } from '../../router/router'
 import { MarketView } from './MarketScreen'
 
 function series(over: Partial<MarketSeries> & Pick<MarketSeries, 'id'>): MarketSeries {
@@ -30,8 +30,8 @@ describe('the tab itself', () => {
   it('sits between 홈 and 리밸런스, and opens from #/market', () => {
     expect(TABS.map((t) => t.id)).toEqual(['home', 'market', 'rebalance', 'lab', 'log'])
     expect(TABS.find((t) => t.id === 'market')?.label).toBe('시장')
-    expect(tabFromHash('#/market')).toBe('market')
-    expect(hashForTab('market')).toBe('#/market')
+    expect(routeFromHash('#/market').tab).toBe('market')
+    expect(hashForRoute('market')).toBe('#/market')
   })
 })
 

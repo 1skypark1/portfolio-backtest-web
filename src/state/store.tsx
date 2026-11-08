@@ -1,6 +1,7 @@
 // The single store. A share link wins over saved state, and importing one can be undone, because it replaces what was saved.
 
-import { createContext, useContext, useEffect, useMemo, useReducer, useRef, type Dispatch, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, type Dispatch, type ReactNode } from 'react'
+import { routeFromHash } from '../router/router'
 import { decodeShareHash } from './config'
 import { defaultState } from './defaults'
 import { loadState, saveState } from './persist'
@@ -10,6 +11,8 @@ import type { Action, AppConfig, AppState } from './types'
 interface StoreValue {
   state: AppState
   dispatch: Dispatch<Action>
+  /** Applies a shared-configuration link (`#config=...`) the router read from the address. */
+  applyShare(hash: string): void
 }
 
 const StoreContext = createContext<StoreValue | null>(null)
@@ -30,37 +33,26 @@ function initialState(knownAssets: ReadonlySet<string>): AppState {
         ? { ...base, notice: { kind: 'error', message: saved.message, canUndo: false } }
         : base
 
-  const hash = typeof location === 'undefined' ? '' : location.hash
-  const shared = decodeShareHash(hash, knownAssets)
+  // The link the page opened with is applied here, before the first render; the router only drops it from the address.
+  const link = typeof location === 'undefined' ? null : routeFromHash(location.hash).share
+  const shared = link === null ? null : decodeShareHash(link, knownAssets)
   if (shared === null) return fromSaved
   if (!shared.ok) return { ...fromSaved, notice: { kind: 'error', message: `공유 링크를 적용하지 않았습니다: ${shared.errors[0]}`, canUndo: false } }
   return reducer(fromSaved, { type: 'importConfig', config: shared.config, message: shareMessage(shared.warnings) })
 }
 
-function clearHash(): void {
-  try {
-    history.replaceState(null, '', `${location.pathname}${location.search}`)
-  } catch {
-    // Some sandboxed frames refuse replaceState. The stale hash then only re-imports on reload.
-  }
-}
-
 export function StoreProvider({ knownAssets, children }: { knownAssets: ReadonlySet<string>; children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, knownAssets, initialState)
 
-  // Saved state must win on the next visit, so the applied hash has to go.
-  useEffect(() => {
-    if (location.hash) clearHash()
-    const onHashChange = (): void => {
-      const shared = decodeShareHash(location.hash, knownAssets)
+  const applyShare = useCallback(
+    (hash: string): void => {
+      const shared = decodeShareHash(hash, knownAssets)
       if (shared === null) return
       if (shared.ok) dispatch({ type: 'importConfig', config: shared.config, message: shareMessage(shared.warnings) })
       else dispatch({ type: 'setNotice', notice: { kind: 'error', message: `공유 링크를 적용하지 않았습니다: ${shared.errors[0]}`, canUndo: false } })
-      clearHash()
-    }
-    window.addEventListener('hashchange', onHashChange)
-    return () => window.removeEventListener('hashchange', onHashChange)
-  }, [knownAssets])
+    },
+    [knownAssets],
+  )
 
   const latest = useRef(state)
   latest.current = state
@@ -79,7 +71,7 @@ export function StoreProvider({ knownAssets, children }: { knownAssets: Readonly
     return () => window.removeEventListener('pagehide', flush)
   }, [])
 
-  const value = useMemo(() => ({ state, dispatch }), [state])
+  const value = useMemo(() => ({ state, dispatch, applyShare }), [state, applyShare])
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>
 }
 
