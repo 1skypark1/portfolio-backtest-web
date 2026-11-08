@@ -2,6 +2,16 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-08: #24 엔진 대조 그물 마무리: 결과 필드 전체와 모든 사례의 사건 비교 (구현 세션, Claude Sonnet 5.5 high)
+
+- 결과: 엔진 결과의 모든 키(중첩 포함)가 대조 기록에 들거나 `run_cases.rs`의 `RESULT_FIELDS`에 이유 한 줄과 함께 "비교 안 함"으로 적힌다. 실제 결과와 대조 기록의 키 집합을 이 표와 맞대는 시험(`every_result_field_is_in_the_comparison_record_or_named_with_a_reason`)이 `cargo test`, 곧 `npm run check`에 들어 있고, 거부된 실행(`FAILURE_FIELDS`)도 같다. 시연: `Metrics`에 필드 하나를 더하고 표에 넣지 않으면 "result field metrics.probe is neither in the comparison record nor in the not-compared list"로 실패한다.
+- 새로 비교하는 필드: `metrics.mddRecoveryDays`(Python은 저점일·회복일 날짜로 달력 일수를 직접 센다), 사건의 `dateIndex`·`preWeights`·`preCashWeight`·`postWeights`·`postCashWeight`·`turnover`·`preValue`·`postValue`, `rolling.*.window`. `mddRecoveryDays`와 `mddRecoveryDate`는 한쪽 안에서도 함께 있거나 함께 없어야 한다. 비교 안 함으로 남긴 것: 일별 시계열, 입력의 되풀이(`portfolioId`, `rebalanceRule` 등), `warnings[].message`(표시 문구), `reliability.segments[]`(가중합 `reliabilityByLevel`만 비교).
+- 사례 행렬의 371건 모두 `"record": "extended"`다(전엔 294건이 기본 기록). 기록을 줄이는 분류(`uses_m3`, Rust 쪽 판정)는 없어졌고 `base`는 이름 붙은 레거시 출력에만 남는다. 모든 기록이 `rebalances`·`taxEstimate`·`warningCodes`를 필수로 갖는다. 사건의 `realizedGainKrw`·`taxKrw`와 `taxEstimate`는 사례 행렬의 `options.taxMode`로 korea인 사례에서 숫자·값, 그 밖에서 null이어야 하고, 한쪽이나 양쪽이 함께 빠지거나 null이면 차이다.
+- CONTRACT §4 해석 확정 19를 고쳤다(사례 분류, 카탈로그, 사건 필드, 레거시 이름 목록, 결과 키 집합 19.6과 한계). 계산 규칙은 바뀌지 않았다.
+- 1차 검토: 차단 1, 수정 권장 4 (Standards 필수 위반 2 + 판단 항목, Spec 차단 1 + 권장, data-auditor 차단 0·권장 1·선택 3, 중복 제외). 차단: 거부된 실행(`BacktestFailure`)의 키가 어떤 표에도 없어 필드를 더해도 통과 → `FAILURE_FIELDS`와 시험 추가. 권장: CONTRACT 19.3이 rolling `window`를 빠뜨림, 깨진 소스 문자열 검사 가드, 신뢰도 구간 Skip 이유가 거꾸로 적힘, 회복일·회복 일수의 한쪽 안 일관성. 판단 항목은 반영: 낡은 주석, 안 쓰는 `optional` 매개변수, 괄호, 사건 가중치의 유한성 검사. 남긴 한계(CONTRACT 19.6에 적음): 표본에서 값이 없는 선택 필드와 빈 배열인 새 객체 배열은 키 집합 시험이 못 본다, `postCashWeight`는 양쪽이 규칙 상수 0이라 독립 계산이 아니다.
+- 게이트: 원본 체크아웃 `check` 통과(vitest 933 중 건너뜀 2, pytest 950 통과·건너뜀 0, 도구 건너뜀 0, 실데이터 하니스 4/4), `check:data` Rust↔Python 371건과 wasm↔Python 371건 모두 차이 0. 새로 비교하게 된 필드에서 나온 차이는 없었다.
+- 마찰과 결정: 없음. 워크트리에서는 원본의 `.venv`와 `public/data`를 읽기 전용으로 가리켜 `verify_engine.py`·`run_cases`를 돌려 보며 고쳤다(워크트리 결과는 근거가 아니고 원본 게이트가 근거다).
+
 ## 2026-11-08: #25 소유자 동작의 여러 이벤트를 한 트랜잭션으로 (구현 세션, Claude Opus 5.5 high)
 
 - 모델: Opus high(Rust 크레이트 상한). #18·#19의 연속 결함("수용 기준 일부만 구현") 뒤라, 검토 전에 경로 목록과 수용 기준 표를 먼저 만들었다.
