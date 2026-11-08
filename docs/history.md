@@ -10,6 +10,7 @@
 - 시험: `tests/judgment.rs`(순수, 12개: 첫 대사 유예·순서·빈 목록, 외부 주문과 체결 행, 수동 매칭 이벤트 순서, R5 대기 시작·유지·종료·재시작, R3 누락 정지, N4, R8 종가 보강, 같은 목록 안 체결의 종가 보강, 입력만의 함수), `tests/judgment_commit.rs`(수동 매칭 목록이 통째로 커밋되고 재시작이 같은 상태를 접는다, 장부가 거부하면 일부도 남지 않는다: X6), `tests/commit_all.rs`에 앵커 꼬리 2개를 더했다. 기존 게이트웨이 통합 시험(rules, recheck, scenarios, gaps, start, http, admin 등)은 고치지 않고 통과했다.
 - 1차 검토: 차단 0, 수정 권장 10 (Standards 6, Spec 4). 반영: 커밋 실패 때 알림을 버리던 것(앵커만 실패해 목록이 반영된 경우 소유자가 알림을 못 받고 N4가 다음을 막는다)을 고쳤다. N4 중복을 `may_notify` 한 곳으로 모았다. 문서(모듈·GLOSSARY)의 완료 시제를 범위에 맞게 줄였다. `dec_bp` 공개 범위와 import를 정리했다. 미룸: 판정이 `LedgerView` 원시 필드를 읽는다(#19), `reconcile_ok`·`deferred`를 enum으로 묶기, 판정을 `pbl-account`로 옮기기(`LedgerView`·`OrderLists`에 기대서 게이트웨이에 둠. 후속). data-auditor: 차단 0(이벤트 종류·페이로드·순서가 모든 가지에서 같음). 재검토(DA7·알림): 차단 0, 수정 권장 3(같은 `ts` 휴리스틱의 한계를 문서에 반영함).
 - 게이트: 원본 체크아웃(트리 `d75d597af3df`)에서 `check` 통과. vitest 892(건너뜀 1: wasm↔native, `check:data`가 돌린다), pytest 933, 실데이터 4/4, cargo 전체(무시 0), 도구 건너뜀 0. 데이터·엔진 경로가 아니라서 `check:data`는 돌리지 않았다. #16의 main CI(42453954189)는 병합 전에 통과를 확인했다.
+- CI: 병합 커밋 `82b48c3`의 main 실행 42456064503이 통과했다.
 
 ## 2026-11-08: #20 게이트웨이 세션 (구현 세션, Claude Sonnet 5.5 medium)
 
