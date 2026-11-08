@@ -27,7 +27,10 @@ const handlers: HomeViewProps['on'] = {
 async function renderHome(gw: Gateway, ui: HomeViewProps['ui'] = idle): Promise<string> {
   const [status, account, plan, target] = await Promise.all([gw.getStatus(), gw.getAccount(), gw.getPlansCurrent(), gw.getTarget()])
   const reload = { account: noop, plan: noop, target: noop }
+  // The target dialog on the page reads through the session.
+  const value: SessionValue = { status, gateway: gw, reload: async () => {}, expire: noop, signOut: async () => {} }
   return renderToString(
+    <SessionContext.Provider value={value}>
     <HomeView
       status={status}
       account={{ status: 'ready', data: account }}
@@ -37,7 +40,8 @@ async function renderHome(gw: Gateway, ui: HomeViewProps['ui'] = idle): Promise<
       ui={ui}
       onOpenTab={noop}
       on={handlers}
-    />,
+    />
+    </SessionContext.Provider>,
   )
 }
 

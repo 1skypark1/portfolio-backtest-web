@@ -6,9 +6,8 @@ export type Resource<T> = { status: 'loading' } | { status: 'ready'; data: T } |
 
 /**
  * Loads something from the gateway when it mounts and when `deps` change; `reload` loads it again. The last data stays
- * on screen while a reload runs. A 401 ends the session (the login screen takes over): the guarded `gateway` it hands to `load` does that itself,
- * and a `load` that still calls the HTTP functions directly is covered by the 401 check here until its screen moves over.
- * Other failures are returned.
+ * on screen while a reload runs. A 401 ends the session (the login screen takes over): the guarded `gateway` it hands to `load` does that,
+ * so a `load` reads through that `gateway` and never through the HTTP functions. Other failures are returned.
  */
 export function useResource<T>(load: (signal: AbortSignal, gateway: Gateway) => Promise<T>, deps: DependencyList): { state: Resource<T>; reload(): void } {
   const session = useSession()
@@ -28,8 +27,7 @@ export function useResource<T>(load: (signal: AbortSignal, gateway: Gateway) => 
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
         const failure = error instanceof GatewayError ? error : new GatewayError(0, 'unexpected')
-        if (failure.status === 401) session.expire()
-        else setState({ status: 'error', error: failure })
+        setState({ status: 'error', error: failure })
       })
     return () => controller.abort()
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -2,30 +2,13 @@
 // (UV=1) for this purpose comes first, then the change itself within two minutes. The gateway applies the waiting time.
 
 import { useEffect, useRef, useState } from 'react'
-import { GatewayError, authOptions, authVerify, getTarget, postTarget, type TargetState } from '../../api/gateway'
+import type { TargetState } from '../../api/gateway'
+import { proposeTarget } from './accountActions'
+import { useSession } from './session'
 import { kstLong } from './money'
 import { buildTarget, emptyForm, formFromTarget, sumBp, type FormAsset, type FormRule, type TargetForm } from './targetForm'
-import { ErrorBox, errorText } from './ui'
-import { isCancelled, passkeysSupported, signWithPasskey } from './webauthn'
-
-function submitMessage(error: unknown): string {
-  if (isCancelled(error)) return '패스키 확인을 취소했거나 시간이 지났습니다. 변경은 보내지 않았습니다.'
-  if (error instanceof GatewayError) {
-    switch (error.code) {
-      case 'target-unchanged':
-        return '현재 목표와 같습니다. 바꾼 것이 없습니다.'
-      case 'invalid_target':
-        return '게이트웨이가 이 목표를 받지 않았습니다. 종목 코드, 비중 합계, 상하한을 확인하세요.'
-      case 'UV_REQUIRED':
-        return '방금 한 패스키 확인이 이 변경에 인정되지 않았습니다. 다시 시도하세요.'
-      case 'SESSION_REQUIRED':
-        return '패스키 서명이 받아들여지지 않았거나 로그인이 끝났습니다. 변경은 보내지 않았습니다. 다시 시도하세요.'
-      case 'RATE_LIMITED':
-        return '시도가 너무 많았습니다. 잠시 뒤에 다시 시도하세요.'
-    }
-  }
-  return errorText(error)
-}
+import { ErrorBox } from './ui'
+import { passkeysSupported, signWithPasskey } from './webauthn'
 
 const PERIODS: readonly { id: FormRule['period']; label: string }[] = [
   { id: 'monthly', label: '매월' },
@@ -54,6 +37,7 @@ interface Props {
  * never fills it from a target that has since been replaced. What it read stays fixed while the window is open.
  */
 export function TargetDialog({ open, onClose, onProposed }: Props) {
+  const { gateway } = useSession()
   const ref = useRef<HTMLDialogElement>(null)
   const [form, setForm] = useState<TargetForm>(emptyForm)
   const [busy, setBusy] = useState(false)
@@ -84,7 +68,8 @@ export function TargetDialog({ open, onClose, onProposed }: Props) {
     const controller = new AbortController()
     setRead(null)
     setReadFailed(null)
-    getTarget(controller.signal)
+    gateway
+      .getTarget(controller.signal)
       .then((state) => {
         setRead(state)
         setForm(formFromTarget(state.current))
@@ -93,6 +78,7 @@ export function TargetDialog({ open, onClose, onProposed }: Props) {
         if (!controller.signal.aborted) setReadFailed(e)
       })
     return () => controller.abort()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, attempt])
 
   const current = read?.current ?? null
@@ -113,14 +99,11 @@ export function TargetDialog({ open, onClose, onProposed }: Props) {
     if (!built.ok) return
     setBusy(true)
     setError('')
-    try {
-      await authVerify(await signWithPasskey(await authOptions()), 'target')
-      const out = await postTarget(built.target)
-      setDone(out.effectiveAt)
+    const outcome = await proposeTarget(gateway, built.target, signWithPasskey)
+    if (outcome.ok) {
+      setDone(outcome.value.effectiveAt)
       onProposed()
-    } catch (e) {
-      setError(submitMessage(e))
-    }
+    } else setError(outcome.message)
     setBusy(false)
   }
 

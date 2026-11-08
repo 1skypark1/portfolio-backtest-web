@@ -2,7 +2,7 @@
 // The rows carry codes and fixed words only (docs/CONTRACT.md §8.12): no order id, account number or ledger text.
 
 import { useEffect, useRef, useState } from 'react'
-import { GatewayError, getFillsSummary, getLog, type LogItem } from '../../api/gateway'
+import { createLogFeed, type LogFeed, type LogFeedState } from './logFeed'
 import { LOG_KINDS, codeLabel, kindLabel, sideLabel, sideTone } from './labels'
 import { diffTone, kst, pctText, signedPctText, usd } from './money'
 import { useSession } from './session'
@@ -12,7 +12,7 @@ import { useResource } from './useResource'
 export function LogScreen() {
   const session = useSession()
   const { status } = session
-  const fills = useResource((signal) => getFillsSummary(signal), [])
+  const fills = useResource((signal, gw) => gw.getFillsSummary(signal), [])
   const ledgerOk = status.ledger.chainOk && status.ledger.reconcileOk !== false
 
   return (
@@ -68,47 +68,24 @@ export function LogScreen() {
 }
 
 function Entries() {
-  const session = useSession()
+  const { gateway } = useSession()
+  const [view, setView] = useState<LogFeedState>({ phase: 'loading', items: [], next: null, error: null, kind: '' })
+  const feed = useRef<LogFeed | null>(null)
   const [kind, setKind] = useState('')
-  const [items, setItems] = useState<LogItem[]>([])
-  const [next, setNext] = useState<number | null>(null)
-  const [state, setState] = useState<'loading' | 'ready' | 'more' | 'error'>('loading')
-  const [error, setError] = useState<unknown>(null)
   const [tick, setTick] = useState(0)
-  const generation = useRef(0)
-
-  const read = async (before: number | undefined, replace: boolean): Promise<void> => {
-    const mine = (generation.current += 1)
-    setState(replace ? 'loading' : 'more')
-    try {
-      const page = await getLog({ ...(kind ? { kind } : {}), ...(before !== undefined ? { before } : {}) })
-      if (mine !== generation.current) return
-      setItems((old) => (replace ? page.items : [...old, ...page.items]))
-      setNext(page.next)
-      setState('ready')
-    } catch (e) {
-      if (mine !== generation.current) return
-      if (e instanceof GatewayError && e.status === 401) {
-        session.expire()
-        return
-      }
-      setError(e)
-      if (replace) {
-        setItems([])
-        setNext(null)
-      }
-      setState('error')
-    }
-  }
 
   useEffect(() => {
-    void read(undefined, true)
-    return () => {
-      generation.current += 1
-    }
-    // The first page is read again when the filter changes or the retry is pressed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, tick])
+    const created = createLogFeed(gateway, setView)
+    feed.current = created
+    return () => created.dispose()
+  }, [gateway])
+
+  // The first page is read again when the filter changes or the retry is pressed.
+  useEffect(() => {
+    void feed.current?.load(kind)
+  }, [kind, tick, gateway])
+
+  const { phase: state, items, next, error } = view
 
   return (
     <Card title="사건" testId="log-entries">
@@ -169,7 +146,7 @@ function Entries() {
         ))}
       </ol>
       {next !== null && state !== 'error' ? (
-        <button type="button" className="btn acct-btn acct-btn--block" disabled={state === 'more'} onClick={() => void read(next, false)} data-testid="log-more">
+        <button type="button" className="btn acct-btn acct-btn--block" disabled={state === 'more'} onClick={() => void feed.current?.more()} data-testid="log-more">
           {state === 'more' ? '읽는 중…' : '더 보기'}
         </button>
       ) : null}
