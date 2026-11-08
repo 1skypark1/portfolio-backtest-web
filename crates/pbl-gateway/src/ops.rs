@@ -1,6 +1,8 @@
 //! What the owner (on the phone or at the Mac) can do to the state: halt, resume, ack, skip, targets.
-//! Every change is a ledger event; the in-memory view follows the commit, never the other way round.
+//! Every change is a ledger event; the in-memory view follows the commit, never the other way round. The events of one owner
+//! action are one ledger transaction (section 8.11 L3), written by [`commit_action`].
 
+use crate::core::Core;
 use crate::engine::{CheckReport, Gateway};
 use crate::schedule::CheckKind;
 use pbl_account::code::Code;
@@ -25,6 +27,18 @@ fn refuse<T>(code: Option<Code>, reason: &'static str) -> Result<T, Refusal> {
     Err(Refusal { code, reason })
 }
 
+/// Commits one owner action's events, in order, in one ledger transaction (section 8.11 L3): all of them are recorded or none.
+/// A failed write is refused with `LEDGER_WRITE_FAILED`, the memory halt [`Core::commit_all`] raised; when only the anchor
+/// write failed the whole list is committed and folded anyway, and the refusal still tells the owner the write failed.
+fn commit_action(core: &mut Core, now: Millis, events: &[Event]) -> Result<(), Refusal> {
+    core.commit_all(now, events)
+        .map(|_| ())
+        .map_err(|_| Refusal {
+            code: Some(Code::LedgerWriteFailed),
+            reason: "ledger-write-failed",
+        })
+}
+
 impl Gateway {
     /// H2: the owner halts, from the phone (a session) or the Mac. Idempotent while an `OWNER_HALT` is already in force.
     pub fn owner_halt(&self, by: HaltBy) -> Result<(), Refusal> {
@@ -33,19 +47,15 @@ impl Gateway {
         if core.all_halt_codes().contains(&Code::OwnerHalt) {
             return Ok(());
         }
-        core.commit(
+        commit_action(
+            &mut core,
             now,
-            &Event::Halt(Halt {
+            &[Event::Halt(Halt {
                 codes: vec![Code::OwnerHalt],
                 by,
                 order_ids: None,
-            }),
+            })],
         )
-        .map(|_| ())
-        .map_err(|_| Refusal {
-            code: Some(Code::LedgerWriteFailed),
-            reason: "ledger-write-failed",
-        })
     }
 
     /// P12: the owner skips a plan. Only a `PROPOSED` plan can be skipped (P11).
@@ -58,22 +68,20 @@ impl Gateway {
         if transition(rec.state, PlanState::Skipped, pbl_account::code::Stage::M6).is_err() {
             return refuse(None, "plan-not-open");
         }
-        core.commit(
+        commit_action(
+            &mut core,
             now,
-            &Event::PlanState(PlanStateEvent {
+            &[Event::PlanState(PlanStateEvent {
                 plan_id: plan_id.to_string(),
                 state: PlanState::Skipped,
                 code: None,
-            }),
+            })],
         )
-        .map(|_| ())
-        .map_err(|_| Refusal {
-            code: Some(Code::LedgerWriteFailed),
-            reason: "ledger-write-failed",
-        })
     }
 
-    /// T2: a changed target waits `targetWaitHours`; the first one is valid at once. Returns when it becomes valid.
+    /// T2: a changed target waits `targetWaitHours`; the first one is valid at once. Returns when it becomes valid. A change that
+    /// is still waiting is cancelled by the new one; the cancel, the proposal and (for the first target) its effect are one
+    /// transaction.
     pub fn propose_target(&self, target: Target) -> Result<Millis, Refusal> {
         if target.validate().is_err() {
             return refuse(Some(Code::ConfigInvalid), "invalid-target");
@@ -93,34 +101,21 @@ impl Gateway {
         } else {
             Millis(now.0 + i64::from(self.settings.target_wait_hours) * 3_600_000)
         };
-        if let Some(p) = core.view.pending.clone() {
-            let _ = core.commit(
-                now,
-                &Event::TargetCanceled(TargetRef {
-                    target_hash: p.hash,
-                }),
-            );
+        let mut events = Vec::with_capacity(3);
+        if let Some(p) = &core.view.pending {
+            events.push(Event::TargetCanceled(TargetRef {
+                target_hash: p.hash.clone(),
+            }));
         }
-        let fail = |_| Refusal {
-            code: Some(Code::LedgerWriteFailed),
-            reason: "ledger-write-failed",
-        };
-        core.commit(
-            now,
-            &Event::TargetProposed(TargetProposed {
-                target,
-                target_hash: hash.clone(),
-                effective_at,
-            }),
-        )
-        .map_err(fail)?;
+        events.push(Event::TargetProposed(TargetProposed {
+            target,
+            target_hash: hash.clone(),
+            effective_at,
+        }));
         if first {
-            core.commit(
-                now,
-                &Event::TargetEffective(TargetRef { target_hash: hash }),
-            )
-            .map_err(fail)?;
+            events.push(Event::TargetEffective(TargetRef { target_hash: hash }));
         }
+        commit_action(&mut core, now, &events)?;
         Ok(effective_at)
     }
 
@@ -131,17 +126,13 @@ impl Gateway {
         let Some(p) = core.view.pending.clone() else {
             return refuse(None, "nothing-pending");
         };
-        core.commit(
+        commit_action(
+            &mut core,
             now,
-            &Event::TargetCanceled(TargetRef {
+            &[Event::TargetCanceled(TargetRef {
                 target_hash: p.hash,
-            }),
+            })],
         )
-        .map(|_| ())
-        .map_err(|_| Refusal {
-            code: Some(Code::LedgerWriteFailed),
-            reason: "ledger-write-failed",
-        })
     }
 
     /// R5: accept the latest observation as the new baseline.
@@ -151,17 +142,13 @@ impl Gateway {
         let Some((hash, _, _)) = core.view.last_snapshot.clone() else {
             return refuse(None, "no-observation");
         };
-        core.commit(
+        commit_action(
+            &mut core,
             now,
-            &Event::PositionAck(PositionAck {
+            &[Event::PositionAck(PositionAck {
                 snapshot_hash: Some(hash),
-            }),
+            })],
         )
-        .map(|_| ())
-        .map_err(|_| Refusal {
-            code: Some(Code::LedgerWriteFailed),
-            reason: "ledger-write-failed",
-        })
     }
 
     /// H3: while `IP_NOT_ALLOWED` or `AUTH_INVALID` is in force no read goes to the broker. The code in force, if any.
@@ -179,7 +166,8 @@ impl Gateway {
     }
 
     /// O10: the owner accepts what the broker shows for one order. The ledger's view of it is rebased to the broker's current
-    /// list (an order the broker no longer lists becomes `ABSENT`), then every halt that named it gets its `ORDER_ACK`.
+    /// list (an order the broker no longer lists becomes `ABSENT`), then every halt that named it gets its `ORDER_ACK`. The rebase
+    /// and the acks are one transaction.
     pub fn ack_order(&self, order_id: &str) -> Result<(), Refusal> {
         // one reader/writer of the order state at a time: a check that read its lists before this rebase must not commit after it
         let _gate = self.check_gate.lock().unwrap();
@@ -214,10 +202,7 @@ impl Gateway {
             reason: "order-unreadable",
         })?;
         let mut core = self.core.lock().unwrap();
-        let fail = |_| Refusal {
-            code: Some(Code::LedgerWriteFailed),
-            reason: "ledger-write-failed",
-        };
+        let mut events = Vec::with_capacity(targets.len() + 1);
         if rec.as_ref().is_none_or(|r| r.tracked != tracked) {
             // the symbol/side/quantity come from the broker's row, or from the ledger's when the broker no longer lists it
             let (symbol, side, qty) = match (seen, &rec) {
@@ -225,23 +210,20 @@ impl Gateway {
                 (None, Some(r)) => (r.symbol.clone(), r.side, r.qty),
                 (None, None) => return refuse(None, "unknown-order"),
             };
-            core.commit(
-                now,
-                &Event::OrderObserved(OrderObserved {
-                    order_id: order_id.to_string(),
-                    origin: rec.as_ref().map_or(Origin::External, |r| r.origin),
-                    symbol,
-                    side,
-                    qty,
-                    filled_qty: tracked.filled_qty,
-                    state: tracked.state,
-                    avg_fill_price_usd: lists.fills.get(order_id).and_then(|f| f.avg_price),
-                    plan_id: None,
-                    leg_no: None,
-                }),
-            )
-            .map_err(fail)?;
+            events.push(Event::OrderObserved(OrderObserved {
+                order_id: order_id.to_string(),
+                origin: rec.as_ref().map_or(Origin::External, |r| r.origin),
+                symbol,
+                side,
+                qty,
+                filled_qty: tracked.filled_qty,
+                state: tracked.state,
+                avg_fill_price_usd: lists.fills.get(order_id).and_then(|f| f.avg_price),
+                plan_id: None,
+                leg_no: None,
+            }));
         }
+        // the halts' codes are read before the commit; neither the rebase nor an ack changes them
         for seq in targets {
             let code = core
                 .view
@@ -256,17 +238,13 @@ impl Gateway {
                         .copied()
                 })
                 .unwrap_or(Code::ReconcileMismatch);
-            core.commit(
-                now,
-                &Event::OrderAck(OrderAck {
-                    order_id: order_id.to_string(),
-                    code,
-                    halt_seq: seq,
-                }),
-            )
-            .map_err(fail)?;
+            events.push(Event::OrderAck(OrderAck {
+                order_id: order_id.to_string(),
+                code,
+                halt_seq: seq,
+            }));
         }
-        Ok(())
+        commit_action(&mut core, now, &events)
     }
 
     /// H4/H5: lift a halt. Refuses before it touches the broker when the request itself cannot pass; then makes the one read
@@ -312,6 +290,8 @@ impl Gateway {
             );
         }
         let mut core = self.core.lock().unwrap();
+        // the write test is its own decision, not part of the RESUME transaction: its result is one of the conditions judged
+        // below, and it stays on the ledger when the resume is refused (section 8.11 L3, section 8.14 `LEDGER_WRITE_FAILED`)
         let write_ok = {
             let cfg = core
                 .view
@@ -335,16 +315,13 @@ impl Gateway {
             clock_ok: write_ok,
         };
         resume_check(&core.view.halt, codes, &checks).map_err(map_refusal)?;
-        core.commit(
+        commit_action(
+            &mut core,
             now,
-            &Event::Resume(Resume {
+            &[Event::Resume(Resume {
                 codes: codes.to_vec(),
-            }),
-        )
-        .map_err(|_| Refusal {
-            code: Some(Code::LedgerWriteFailed),
-            reason: "ledger-write-failed",
-        })?;
+            })],
+        )?;
         Ok(report)
     }
 }

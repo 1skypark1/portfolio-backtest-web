@@ -2,6 +2,17 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-08: #25 소유자 동작의 여러 이벤트를 한 트랜잭션으로 (구현 세션, Claude Opus 5.5 high)
+
+- 모델: Opus high(Rust 크레이트 상한). #18·#19의 연속 결함("수용 기준 일부만 구현") 뒤라, 검토 전에 경로 목록과 수용 기준 표를 먼저 만들었다.
+- 한 일: `crates/pbl-gateway/src/ops.rs`의 소유자 동작이 이벤트 목록을 먼저 만들고 `commit_action`(`Core::commit_all` 한 번)으로 쓴다. 목표 설정은 대기 중인 변경의 `TARGET_CANCELED`, `TARGET_PROPOSED`, 첫 목표의 `TARGET_EFFECTIVE`를, 주문 ack는 다시 맞춘 `ORDER_OBSERVED`와 그 주문을 지목한 정지마다의 `ORDER_ACK`를 한 트랜잭션으로 쓴다. 취소 커밋의 결과를 버리던 `let _ =`는 없어졌다. 한 건짜리 소유자 동작(정지, 건너뛰기, 대기 변경 취소, 보유 ack, `RESUME`)도 같은 도우미를 쓰고 동작은 그대로다. 이벤트 종류·페이로드·`v`·순서·`ts`는 성공 시 예전과 같다. CONTRACT §8.11 L3을 "한 결정(점검 판정이나 소유자 동작)의 이벤트는 한 트랜잭션"으로 넓혔다.
+- 이벤트를 둘 이상 쓰는 게이트웨이 경로(grep `commit(`·`commit_all`·`commit_list`·`commit_judged`·`flush_system_halts`·`queue_notify`): ① `propose_target` → 한 번 ② `ack_order` → 한 번 ③ `resume`: 소유자 점검(판정마다 한 트랜잭션, #17–#19), 쓰기 시험 `CONFIG_SET`, `RESUME` ④ `tick`·`run_check_inner` 시작: 밀린 시스템 `HALT` 뒤 `NOTIFY_SENT`(H6·N4, 두 결정) ⑤ 점검 `process`와 `fail_check`: 판정마다 한 목록. 나머지 쓰기(관리 소켓의 패스키·세션 폐기, 등록 알림, 시작의 `SESSIONS_REVOKED`, `sync_config`, 앵커 지연 알림)는 한 건씩이다.
+- 결정: 재개의 쓰기 시험은 `RESUME`과 묶지 않았다. 재개 조건을 재는 따로의 결정이고(§8.14 "쓰기 시험이 성공한 뒤 resume"), 재개가 거부돼도 남는다. L3과 코드 주석에 적었다. 점검 경로에 남은 `let _ = commit_list`(T2, 정산)와 `CHECK`는 실패가 메모리 정지로 남는 의도된 것이라 이 티켓(소유자 동작) 범위 밖으로 두었다.
+- 시험: `tests/owner_batch.rs` 6개. 앵커 쓰기만 실패하는 두 시험(첫 목표, 주문 ack)은 옛 코드에서 red였다(`TARGET_EFFECTIVE`와 `ORDER_ACK`들이 빠졌다). 장부가 받지 못하는 시각(10000년)으로 쓰기를 거부시키는 세 시험은 이벤트 0건, 투영 그대로, `LEDGER_WRITE_FAILED` 메모리 정지를 확인한다. 한계: 이 세 시험은 첫 이벤트에서 거부되므로 옛 코드로도 통과한다. 목록 중간 실패의 원자성은 #16 장부 시험(`append_all`)에 기댄다. 주문 ack 시험은 ack가 시각을 한 번만 읽는 것에 기대는 `OneShotClock`(시험 도우미)을 쓴다. 기존 시험 파일은 고치지 않았다(`tests/common/mod.rs`에 도우미만 더했다).
+- 1차 검토: 차단 0, 수정 권장 0 (Standards 0, Spec 0, data-auditor 0). Spec은 경로 목록이 완전하다고 확인했고, 재개 쓰기 시험 분리를 받아들일 만한 해석으로 보되 결정으로 드러내라고 했다. Standards 냄새(판단, 세지 않음) 중 GLOSSARY 점검 판정 항목에 소유자 동작 문장을 넣은 것은 용어 경계를 흐려 되돌렸고(규칙은 L3에 있다), 긴 주석 줄, 재개 쓰기 시험의 코드 주석, 시험 도우미의 이름 없는 튜플을 고쳤다. 시험 상수 `BEYOND_LEDGER`와 앵커 막기 도우미가 `commit_all.rs`와 겹치는 것은 기존 시험을 고치지 않으려고 두었다.
+- 게이트: 워크트리 `check` 통과(cargo 707, 무시 0, vitest 건너뜀 43·pytest 건너뜀 30은 실데이터 시험). 원본 체크아웃(트리 `e1a544fa9257`, #26 병합 뒤)에서 `check` 통과: vitest 933(건너뜀 2: wasm↔native와 `wasmCases` 기록, 둘 다 `check:data`가 돌린다), pytest 933(건너뜀 0), 실데이터 4/4, cargo 707(무시 0), 도구 60(건너뜀 0). 게이트웨이 코드와 문서만 바뀌어 데이터·엔진 경로가 아니므로 `check:data`는 돌리지 않았다.
+- 후속 후보(감사 참고, 기존 동작): 대기 중인 변경과 같은 해시를 다시 제안하면 `target-unchanged`가 `view.target`만 봐서 `TARGET_CANCELED`·`TARGET_PROPOSED`가 다시 쓰이고 대기 시계가 처음부터 다시 간다.
+
 ## 2026-11-08: #26 계좌 세션 마무리: 목표 확정 중 만료, 알림 켜기, 주소 소유 정리 (구현 세션, Claude Sonnet 5.5 high)
 
 - 한 일: 서명 거부 401(`authVerify` 'target')을 세션 module이 받으면 원본 어댑터로 상태를 한 번 더 읽는다. 401이면 세션 만료(로그인 화면, 문구는 "로그인이 끝났습니다")이고, 그 밖이면 지금처럼 `SIGNATURE_REJECTED`다. `enablePush(gateway)`가 세션의 보호된 게이트웨이로 키 읽기와 구독 등록을 하고 `PushToggle`이 `useSession()`으로 넘긴다. 직접 HTTP 금지 시험이 계좌 파일 전체를 훑고, 세션 없이 쓰는 예외 둘을 이름과 사유로 적는다(`LoginScreen.tsx`, 어댑터를 고르는 `session.tsx`). 메모리 어댑터와 e2e 가짜 게이트웨이는 세션 없는 목표 서명을 401로 답한다(`http.rs` `post_auth_verify`와 같다). `router/tabs.ts`에 `kind`와 `isAccountTab`을 두고 `AccountScreen`·`AppShell`이 쓴다. `AppShell`은 `initialTab`·`openTab`만 부르고 `location.hash`를 건드리지 않는다. 쓰이지 않던 공개 `applyShare`를 없앴다(스토어 안의 `importLink`만 남는다). 늦은 답 버리기 두 방식의 이유 주석, `gateway.ts`의 낡은 이행 주석, GLOSSARY의 코드 식별자를 고쳤다. 계산·이벤트·URL·탭 순서·화면 문구는 그대로다.
