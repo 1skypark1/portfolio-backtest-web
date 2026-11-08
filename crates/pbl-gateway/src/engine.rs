@@ -6,7 +6,7 @@
 use crate::broker::{Broker, Observation, OrderLists, ReadFail};
 use crate::clock::GwClock;
 use crate::core::Core;
-use crate::judgment::{ReconcileJudgmentInput, judge_reconcile, live_fill_day, may_notify};
+use crate::judgment::{ReconcileJudgmentInput, closes_to_ask, judge_reconcile, may_notify};
 use crate::nytime;
 use crate::push::PushOut;
 use crate::schedule::{CheckKind, DayFacts, SchedState, Timing, due_reason};
@@ -20,7 +20,6 @@ use pbl_account::event::{
     SnapshotEvent, TargetRef,
 };
 use pbl_account::ids;
-use pbl_account::money::Decimal;
 use pbl_account::plan::{
     GateContext, Outcome, Plan, PlanError, PlanInput, Reason, check_invariants, make_plan,
 };
@@ -398,7 +397,17 @@ impl Gateway {
         }
         // the closes come last: the reads that the stability of the observation depends on (quotes and spread, the lists, the
         // holdings again) are one tight bracket, and a slow candle read cannot widen it (DA-R7)
-        lists.closes = self.collect_closes(&broker, &obs, &lists, now);
+        let ask = {
+            let core = self.core.lock().unwrap();
+            closes_to_ask(&core.view, &obs.snapshot, &lists, now)
+        };
+        if !ask.symbols.is_empty() {
+            lists.closes = ask.keep(
+                broker
+                    .closes(&ask.symbols, &*self.clock)
+                    .unwrap_or_default(),
+            );
+        }
 
         let report = {
             let mut core = self.core.lock().unwrap();
@@ -410,51 +419,6 @@ impl Gateway {
         sched_note(day, open, close, true, done);
         self.send_notifications(notify);
         report
-    }
-
-    /// R8: the closes a fill can be compared with. Only days that have closed are asked for: after today's close, or an earlier day.
-    /// A broker that cannot answer leaves the field empty for now; the next check after the close asks again.
-    fn collect_closes(
-        &self,
-        broker: &Broker,
-        obs: &Observation,
-        lists: &OrderLists,
-        now: Millis,
-    ) -> BTreeMap<(String, TradingDate), Decimal> {
-        let today = obs.snapshot.trading_date;
-        let after_close = obs.snapshot.session.close_at.is_some_and(|c| now >= c);
-        let closed = |day: TradingDate| day < today || (day == today && after_close);
-        let mut symbols: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-        {
-            let core = self.core.lock().unwrap();
-            let v = &core.view;
-            for f in v.fills_awaiting_close(now) {
-                if let (Some(o), Some(day)) = (v.orders.get(&f.order_id), v.fill_day(f))
-                    && closed(day)
-                {
-                    symbols.insert(o.symbol.clone());
-                }
-            }
-            // fills that this very check will record
-            for b in &lists.orders {
-                let known = v.order_fills.get(&b.order_id).copied().unwrap_or(0);
-                let day = lists
-                    .fills
-                    .get(&b.order_id)
-                    .and_then(|i| live_fill_day(b, i, now));
-                if b.filled_qty > known && day.is_some_and(closed) {
-                    symbols.insert(b.symbol.clone());
-                }
-            }
-        }
-        if symbols.is_empty() {
-            return BTreeMap::new();
-        }
-        let symbols: Vec<String> = symbols.into_iter().collect();
-        // only days that have closed: the candle of today before the close is not a close
-        let mut closes = broker.closes(&symbols, &*self.clock).unwrap_or_default();
-        closes.retain(|(_, day), _| closed(*day));
-        closes
     }
 
     fn record_defer(&self, code: Code, notify: &mut Vec<Notify>) {

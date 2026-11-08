@@ -8,8 +8,10 @@
 //!
 //! So far this is the reconcile judgment: orders and fills the lists show (R4, R8), the external and the manually matched order
 //! (P13), the mismatch halt (R5), the wait for a position change the lists do not explain yet (R7) and the first reconcile (L8).
-//! The R7 and R8 pieces sit here because they are events of the same ordered list. The plan settlement (P11, P13) and the
-//! plan phase are still decided in the check loop. The first and the regular reconcile have the same shape: events out.
+//! The R7 and R8 pieces sit here because they are events of the same ordered list. Which closes R8 asks the broker for, and
+//! which answered days it may use, is decided here too ([`closes_to_ask`]); the check loop only makes the read. The plan
+//! settlement (P11, P13) and the plan phase are still decided in the check loop. The first and the regular reconcile have the
+//! same shape: events out.
 
 use crate::broker::{FillInfo, OrderLists};
 use crate::view::{LedgerView, OrderRec};
@@ -67,8 +69,69 @@ fn dec_bp(avg: Decimal, reference: Decimal) -> Option<i64> {
     i64::try_from((avg.micros() - r) * 10_000 / r).ok()
 }
 
+/// R8: which closes a check asks the broker for, and which of the answered days may be used.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloseAsk {
+    /// The symbols with a fill that can be compared with a close now, sorted. Empty: no candle read.
+    pub symbols: Vec<String>,
+    today: TradingDate,
+    after_close: bool,
+}
+
+impl CloseAsk {
+    /// Whether `day` has closed: an earlier day, or today after its close. The candle of today before the close is not a close.
+    pub fn allows(&self, day: TradingDate) -> bool {
+        day < self.today || (day == self.today && self.after_close)
+    }
+
+    /// The broker's answer with only the days that have closed.
+    pub fn keep(
+        &self,
+        mut closes: BTreeMap<(String, TradingDate), Decimal>,
+    ) -> BTreeMap<(String, TradingDate), Decimal> {
+        closes.retain(|(_, day), _| self.allows(*day));
+        closes
+    }
+}
+
+/// R8: the closes a fill can be compared with. A fill is asked for when its day has closed: a fill the ledger holds without a
+/// close difference, or one this check will record (the lists show more filled than the ledger knows). A broker that cannot
+/// answer leaves the field empty for now; the next check after the close asks again.
+pub fn closes_to_ask(
+    view: &LedgerView,
+    snapshot: &Snapshot,
+    lists: &OrderLists,
+    now: Millis,
+) -> CloseAsk {
+    let mut ask = CloseAsk {
+        symbols: Vec::new(),
+        today: snapshot.trading_date,
+        after_close: snapshot.session.close_at.is_some_and(|c| now >= c),
+    };
+    let mut symbols = BTreeSet::new();
+    for f in view.fills_awaiting_close(now) {
+        if let (Some(o), Some(day)) = (view.orders.get(&f.order_id), view.fill_day(f))
+            && ask.allows(day)
+        {
+            symbols.insert(o.symbol.clone());
+        }
+    }
+    for b in &lists.orders {
+        let known = view.order_fills.get(&b.order_id).copied().unwrap_or(0);
+        let day = lists
+            .fills
+            .get(&b.order_id)
+            .and_then(|i| live_fill_day(b, i, now));
+        if b.filled_qty > known && day.is_some_and(|d| ask.allows(d)) {
+            symbols.insert(b.symbol.clone());
+        }
+    }
+    ask.symbols = symbols.into_iter().collect();
+    ask
+}
+
 /// The day a fill that this check records belongs to: the broker's fill time, else the order's day if the fill is seen on it.
-pub(crate) fn live_fill_day(b: &BrokerOrder, info: &FillInfo, now: Millis) -> Option<TradingDate> {
+fn live_fill_day(b: &BrokerOrder, info: &FillInfo, now: Millis) -> Option<TradingDate> {
     info.filled_day.or_else(|| {
         let d = crate::nytime::ny_date(b.ordered_at);
         (d == crate::nytime::ny_date(now)).then_some(d)
