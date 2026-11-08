@@ -5,14 +5,13 @@
 // per-day series of each result as Float64Arrays that JavaScript owns (wasm-bindgen copies them out of wasm memory, so
 // nothing here ever views it). That is what makes `transferResults: true` safe.
 
-import type { BacktestFailure, BacktestOptions, BacktestResult, BacktestWarning, CompareResult, Dataset, Portfolio } from '../engine/types'
+import type { BacktestFailure, DailySeriesKey, BacktestOptions, BacktestResult, BacktestWarning, CompareResult, Dataset, Portfolio } from '../engine/types'
 import { loadWasm, type Wasm } from './wasm'
 import { EngineCrashedError, type EngineApi } from './types'
 
 // The per-day series are the typed-array fields of a result. Which ones is the Rust engine's call (`dailySeriesKeys()`);
-// the shape check (resultShape.generated.ts) ties the names to `BacktestResult`.
-type SeriesKey = { [K in keyof BacktestResult]-?: BacktestResult[K] extends Float64Array ? K : never }[keyof BacktestResult]
-type ResultMeta = Omit<BacktestResult, SeriesKey | 'dates'>
+// resultShape.generated.ts fails to compile when that list and `DailySeriesKey` in types.ts disagree.
+type ResultMeta = Omit<BacktestResult, DailySeriesKey | 'dates'>
 
 /** What `Comparison.meta()` holds: a CompareResult whose results lack their series and share one `dates`. */
 interface CompareMeta {

@@ -163,7 +163,7 @@ impl Comparison {
     /// not in [`DAILY_SERIES`] is an error.
     pub fn series_of(&self, index: usize, key: &str) -> Result<Vec<f64>, String> {
         if !DAILY_SERIES.contains(&key) {
-            return Err(format!("{key} is not a per-day series of a result."));
+            return Err(format!("{key}은(는) 결과의 일별 시계열이 아닙니다."));
         }
         Ok(self
             .results
@@ -251,15 +251,7 @@ mod tests {
         let results = meta["results"].as_array().expect("results");
         assert_eq!(results.len(), 1);
         let first = results[0].as_object().expect("a result");
-        for key in [
-            "dates",
-            "value",
-            "twr",
-            "drawdown",
-            "dailyReturns",
-            "weights",
-            "cashWeight",
-        ] {
+        for key in std::iter::once("dates").chain(DAILY_SERIES) {
             assert!(
                 !first.contains_key(key),
                 "{key} travels as a typed array or once"

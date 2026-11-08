@@ -988,7 +988,7 @@ impl BacktestResult {
     }
 }
 
-/// Everything in a [`BacktestResult`] except the `dates` and the six per-day series. The wasm layer serialises this
+/// Everything in a [`BacktestResult`] except the `dates` and the per-day series ([`DAILY_SERIES`]). The wasm layer serialises this
 /// as JSON and hands the series over as typed arrays, so a long run never goes through JSON text. Field names and
 /// order match `BacktestResult`; `tests/result_meta.rs` fails when the two drift apart.
 #[derive(Debug, Serialize)]
@@ -1107,16 +1107,17 @@ impl BacktestOutcome {
                 }
                 let days = result.dates.len();
                 let assets = result.asset_ids.len();
-                let series = [
-                    ("value", result.value.len(), days),
-                    ("twr", result.twr.len(), days),
-                    ("drawdown", result.drawdown.len(), days),
-                    ("dailyReturns", result.daily_returns.len(), days),
-                    ("cashWeight", result.cash_weight.len(), days),
-                    ("weights", result.weights.len(), days * assets),
-                ];
-                if let Some((name, got, want)) = series.iter().find(|(_, got, want)| got != want) {
-                    return Err(format!("{name} has {got} values, expected {want}"));
+                // `weights` has a row per day and a column per asset; every other series has a value per day.
+                for name in DAILY_SERIES {
+                    let got = result.daily_series(name).map_or(0, <[f64]>::len);
+                    let want = if name == "weights" {
+                        days * assets
+                    } else {
+                        days
+                    };
+                    if got != want {
+                        return Err(format!("{name} has {got} values, expected {want}"));
+                    }
                 }
                 // The per-day series reach a browser as typed arrays separate from the metadata, so a swapped or
                 // misrouted series has the right length. Each one is tied to a number of the metadata that the

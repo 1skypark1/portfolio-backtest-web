@@ -1,4 +1,4 @@
-//! `BacktestResult::meta` must carry every serialised field except `dates` and the six per-day series, in the same
+//! `BacktestResult::meta` must carry every serialised field except `dates` and the per-day series, in the same
 //! order, with the same values. The wasm layer relies on it to send the series as typed arrays instead of JSON.
 
 use pbl_engine::{BacktestOptions, DAILY_SERIES, Portfolio, PreparedDataset, run_backtest};
