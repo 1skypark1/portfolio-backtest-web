@@ -86,7 +86,7 @@ pub struct PendingTarget {
     pub effective_at: Millis,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct LedgerView {
     pub head_seq: u64,
     pub created_at: Option<Millis>,

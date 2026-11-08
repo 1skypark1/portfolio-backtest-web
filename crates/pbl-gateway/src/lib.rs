@@ -13,6 +13,7 @@ pub mod clock;
 pub mod core;
 pub mod engine;
 pub mod http;
+pub mod judgment;
 pub mod keys;
 pub mod launchd;
 pub mod nytime;

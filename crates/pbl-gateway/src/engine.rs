@@ -3,38 +3,33 @@
 //! The reads happen without the core lock (they take seconds and the API must keep answering); the decisions and every ledger
 //! write happen in one locked pass over the finished observation, so a plan is always made from one consistent snapshot.
 
-use crate::broker::{Broker, FillInfo, Observation, OrderLists, ReadFail};
+use crate::broker::{Broker, Observation, OrderLists, ReadFail};
 use crate::clock::GwClock;
 use crate::core::Core;
+use crate::judgment::{ReconcileJudgmentInput, judge_reconcile};
 use crate::nytime;
 use crate::push::PushOut;
 use crate::schedule::{CheckKind, DayFacts, SchedState, Timing, due_reason};
 use crate::settings::Settings;
-use crate::view::{OrderRec, breached_set};
+use crate::view::breached_set;
 use pbl_account::canon;
 use pbl_account::code::{Code, Kind as CodeKind};
 use pbl_account::config::Config;
 use pbl_account::event::{
-    CheckEvent, ErrorEvent, Event, ExternalOrder, FillObserved, Halt, HaltBy, ManualMatched,
-    NotifySent, OrderObserved, PlanProposed, PlanStateEvent, ReconcileEvent, SnapshotEvent,
-    TargetRef,
+    CheckEvent, ErrorEvent, Event, Halt, HaltBy, NotifySent, PlanProposed, PlanStateEvent,
+    SnapshotEvent, TargetRef,
 };
-use pbl_account::halt::mismatch_halt;
 use pbl_account::ids;
 use pbl_account::money::Decimal;
-use pbl_account::order::{Origin, observed_state};
 use pbl_account::plan::{
     GateContext, Outcome, Plan, PlanError, PlanInput, Reason, check_invariants, make_plan,
 };
 use pbl_account::plan_state::{ListedPlan, PlanState, expired_at, should_announce, superseded_by};
-use pbl_account::reconcile::{
-    BrokerOrder, Classified, LedgerOrder, PlanView, ReconcileInput, closed_query_from,
-    first_reconcile, first_reconcile_due, plan_fully_matched, reconcile,
-};
+use pbl_account::reconcile::{PlanView, closed_query_from, plan_fully_matched};
 use pbl_account::snapshot::{Side, Snapshot};
 use pbl_account::time::{Millis, TradingDate};
 use pbl_notify::Kind as Notify;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, RwLock};
 
 /// What the owner's `--confirm-single-issuer` unlocks: one new token (H5).
@@ -97,14 +92,6 @@ pub fn random<const N: usize>() -> [u8; N] {
     let mut b = [0u8; N];
     getrandom::fill(&mut b).expect("system randomness");
     b
-}
-
-pub(crate) fn dec_bp(avg: Decimal, reference: Decimal) -> Option<i64> {
-    let r = reference.micros();
-    if r <= 0 {
-        return None;
-    }
-    i64::try_from((avg.micros() - r) * 10_000 / r).ok()
 }
 
 impl Gateway {
@@ -429,14 +416,6 @@ impl Gateway {
         report
     }
 
-    /// The day a fill that this check records belongs to: the broker's fill time, else the order's day if the fill is seen on it.
-    fn live_fill_day(b: &BrokerOrder, info: &FillInfo, now: Millis) -> Option<TradingDate> {
-        info.filled_day.or_else(|| {
-            let d = nytime::ny_date(b.ordered_at);
-            (d == nytime::ny_date(now)).then_some(d)
-        })
-    }
-
     /// R8: the closes a fill can be compared with. Only days that have closed are asked for: after today's close, or an earlier day.
     /// A broker that cannot answer leaves the field empty for now; the next check after the close asks again.
     fn collect_closes(
@@ -466,7 +445,7 @@ impl Gateway {
                 let day = lists
                     .fills
                     .get(&b.order_id)
-                    .and_then(|i| Self::live_fill_day(b, i, now));
+                    .and_then(|i| crate::judgment::live_fill_day(b, i, now));
                 if b.filled_qty > known && day.is_some_and(closed) {
                     symbols.insert(b.symbol.clone());
                 }
@@ -480,35 +459,6 @@ impl Gateway {
         let mut closes = broker.closes(&symbols, &*self.clock).unwrap_or_default();
         closes.retain(|(_, day), _| closed(*day));
         closes
-    }
-
-    /// Writes the close difference for fills recorded earlier, once their day's close is known. The same fill is written again
-    /// with the field filled in (the view keeps one row per `(orderId, observedAt)`).
-    fn commit_close_updates(
-        &self,
-        core: &mut Core,
-        closes: &BTreeMap<(String, TradingDate), Decimal>,
-        now: Millis,
-    ) {
-        if closes.is_empty() {
-            return;
-        }
-        let todo: Vec<FillObserved> = {
-            let v = &core.view;
-            v.fills_awaiting_close(now)
-                .into_iter()
-                .filter_map(|f| {
-                    let symbol = v.orders.get(&f.order_id)?.symbol.clone();
-                    let close = *closes.get(&(symbol, v.fill_day(f)?))?;
-                    let mut e = f.event.clone();
-                    e.diff_vs_close_bp = Some(dec_bp(e.avg_price_usd, close)?);
-                    Some(e)
-                })
-                .collect()
-        };
-        for e in todo {
-            let _ = core.commit(now, &Event::FillObserved(e));
-        }
     }
 
     fn record_defer(&self, code: Code, notify: &mut Vec<Notify>) {
@@ -634,7 +584,8 @@ impl Gateway {
         report
     }
 
-    /// Returns `Some(ok)` when a reconcile ran to its end.
+    /// The reconcile (R2, R9, L8): the judgment decides, one ledger transaction records it. Returns `Some(ok)` when a reconcile
+    /// ran to its end.
     #[allow(clippy::too_many_arguments)]
     fn reconcile_phase(
         &self,
@@ -647,257 +598,27 @@ impl Gateway {
         notify: &mut Vec<Notify>,
         report: &mut CheckReport,
     ) -> Option<bool> {
-        if !core.view.has_reconcile {
-            let created = core.view.created_at.unwrap_or(now);
-            if !first_reconcile_due(false, created, now, cfg) {
-                return None;
-            }
-            let creation_date = core
-                .view
-                .genesis
-                .as_ref()
-                .map(|g| g.creation_trading_date)
-                .unwrap_or(snap.trading_date);
-            if let Some(fr) = first_reconcile(
-                creation_date,
-                &lists.orders,
-                &core.view.external_ids.clone(),
-                hash.to_string(),
-            ) {
-                for ev in &fr.events {
-                    if core.commit(now, ev).is_err() {
-                        return None;
-                    }
-                }
-                self.queue_notify(core, notify, Notify::Attention, now);
-                return Some(false);
-            }
-        }
-
-        let ledger_orders: Vec<LedgerOrder> = core
-            .view
-            .orders
-            .values()
-            .map(|o| LedgerOrder {
-                order_id: o.order_id.clone(),
-                tracked: o.tracked,
-                recorded_at: o.recorded_at,
-            })
-            .collect();
-        let mut proposed: Vec<_> = core.view.proposed_plans().collect();
-        proposed.sort_by_key(|p| p.proposed_seq);
-        let plans: Vec<PlanView> = proposed
-            .iter()
-            .map(|p| PlanView::from_plan(&p.plan, p.state, p.trading_date))
-            .collect();
-        let holdings_now: BTreeMap<String, u64> = snap
-            .holdings
-            .iter()
-            .map(|h| (h.symbol.clone(), h.qty))
-            .collect();
-        let matched_legs = core.view.matched_legs.clone();
-        let baseline = core.view.baseline.clone();
-        let mut out = reconcile(&ReconcileInput {
-            now,
+        let since = self.unexplained_since.lock().unwrap().clone();
+        let judged = judge_reconcile(&ReconcileJudgmentInput {
+            view: &core.view,
             config: cfg,
-            ledger_orders: &ledger_orders,
-            candidates: &[],
-            plans: &plans,
-            matched_legs: &matched_legs,
-            broker_orders: &lists.orders,
-            baseline: baseline.as_ref(),
-            holdings_now: &holdings_now,
-            usd_cash_now: snap.cash.usd_buying_power,
-            snapshot_hash: hash.to_string(),
+            snapshot: snap,
+            snapshot_hash: hash,
+            lists,
+            now,
+            unexplained_since: &since,
         });
-
-        let by_id: BTreeMap<&str, &BrokerOrder> = lists
-            .orders
-            .iter()
-            .map(|b| (b.order_id.as_str(), b))
-            .collect();
-        // legal moves of orders the ledger already holds
-        for (id, tracked) in &out.order_check.updates {
-            let (Some(b), Some(rec)) = (by_id.get(id.as_str()), core.view.orders.get(id).cloned())
-            else {
-                continue;
-            };
-            self.commit_fill_if_new(core, &rec, b, lists, now);
-            let ev = observed_event(&rec.origin, b, tracked.state, &lists.fills, None);
-            let _ = core.commit(now, &ev);
-        }
-        // orders the ledger did not know (R4, P13)
-        for c in &out.classified {
-            match c {
-                Classified::Candidate { .. } => {}
-                Classified::ManualMatched {
-                    order_id,
-                    plan_id,
-                    leg_no,
-                } => {
-                    let Some(b) = by_id.get(order_id.as_str()) else {
-                        continue;
-                    };
-                    let state = observed_state(&b.observed())
-                        .unwrap_or(pbl_account::order::OrderState::Accepted);
-                    let ref_price = core
-                        .view
-                        .plans
-                        .get(plan_id)
-                        .and_then(|p| p.plan.legs.iter().find(|l| l.leg_no == *leg_no))
-                        .map(|l| l.ref_price_usd);
-                    self.commit_fill(core, b, &lists.fills, ref_price, &lists.closes, now);
-                    let ev = observed_event(
-                        &Origin::Manual,
-                        b,
-                        state,
-                        &lists.fills,
-                        Some((plan_id.clone(), *leg_no)),
-                    );
-                    let _ = core.commit(now, &ev);
-                    let _ = core.commit(
-                        now,
-                        &Event::ManualMatched(ManualMatched {
-                            order_id: order_id.clone(),
-                            plan_id: plan_id.clone(),
-                            leg_no: *leg_no,
-                        }),
-                    );
-                }
-                Classified::ManualDifferent { order_id, .. }
-                | Classified::External { order_id } => {
-                    let Some(b) = by_id.get(order_id.as_str()) else {
-                        continue;
-                    };
-                    let state = observed_state(&b.observed())
-                        .unwrap_or(pbl_account::order::OrderState::Accepted);
-                    self.commit_fill(core, b, &lists.fills, None, &lists.closes, now);
-                    let _ = core.commit(
-                        now,
-                        &Event::ExternalOrder(ExternalOrder {
-                            order_id: b.order_id.clone(),
-                            symbol: b.symbol.clone(),
-                            side: b.side,
-                            qty: b.qty,
-                            filled_qty: b.filled_qty,
-                            state,
-                            ordered_at: b.ordered_at,
-                        }),
-                    );
-                }
-            }
-        }
-        if let Some(h) = mismatch_halt(&out.order_check.findings) {
-            let _ = core.commit(now, &h);
-            self.queue_notify(core, notify, Notify::Attention, now);
-        }
-        // R5 with R7: a holding change that no listed order explains may be an order the list has not caught up with. It waits until
-        // `listGraceSec` has passed since it was first seen; only then it is `POSITION_UNEXPLAINED`. While it waits, nothing is
-        // written as the reconcile and no plan is made (`RECONCILE_STALE`).
-        if self.defer_unexplained(&mut out.event, cfg, now) {
+        *self.unexplained_since.lock().unwrap() = judged.unexplained_since;
+        if judged.deferred {
             report.reconcile_deferred = true;
             report.codes.push(Code::ReconcileStale);
-            self.commit_close_updates(core, &lists.closes, now);
+        }
+        if !judged.events.is_empty() && core.commit_all(now, &judged.events).is_err() {
+            // the halt is in memory (L3); nothing of this judgment is in force and nothing is announced
             return None;
         }
-        let ok = out.event.ok;
-        if core.commit(now, &Event::Reconcile(out.event)).is_err() {
-            return None;
-        }
-        self.commit_close_updates(core, &lists.closes, now);
-        Some(ok)
-    }
-
-    /// Starts, keeps or ends the wait of each unexplained symbol. When the position change is the only thing wrong and every
-    /// unexplained symbol is still inside its wait, the event is emptied (it is not written) and `true` is returned.
-    fn defer_unexplained(&self, ev: &mut ReconcileEvent, cfg: &Config, now: Millis) -> bool {
-        let grace_ms = i64::from(cfg.list_grace_sec) * 1000;
-        let unexplained: BTreeSet<&String> = ev
-            .positions
-            .iter()
-            .filter(|r| r.delta_qty != r.explained_qty)
-            .map(|r| &r.symbol)
-            .collect();
-        let mut since = self.unexplained_since.lock().unwrap();
-        // a symbol that is explained now starts over the next time
-        since.retain(|s, _| unexplained.contains(s));
-        for s in &unexplained {
-            since.entry((*s).clone()).or_insert(now);
-        }
-        // Only when the position change is all that is wrong. With another code in the same reconcile (a mismatch) that reconcile
-        // is written, it becomes the next baseline, and a change left out of its codes would be absorbed without a verdict.
-        let alone = ev.codes == [Code::PositionUnexplained];
-        let waiting =
-            alone && !unexplained.is_empty() && since.values().all(|t| now.0 - t.0 < grace_ms);
-        if waiting {
-            ev.codes.clear();
-            ev.ok = true;
-        }
-        waiting
-    }
-
-    fn commit_fill_if_new(
-        &self,
-        core: &mut Core,
-        rec: &OrderRec,
-        b: &BrokerOrder,
-        lists: &OrderLists,
-        now: Millis,
-    ) {
-        let fills = &lists.fills;
-        let known = core.view.order_fills.get(&b.order_id).copied().unwrap_or(0);
-        if b.filled_qty > known {
-            // the plan's reference price, when this order was matched to a leg
-            let ref_price = core
-                .view
-                .matched_order_of
-                .iter()
-                .find(|(_, oid)| **oid == rec.order_id)
-                .and_then(|((plan_id, leg_no), _)| {
-                    core.view
-                        .plans
-                        .get(plan_id)
-                        .and_then(|p| p.plan.legs.iter().find(|l| l.leg_no == *leg_no))
-                        .map(|l| l.ref_price_usd)
-                });
-            self.commit_fill(core, b, fills, ref_price, &lists.closes, now);
-        }
-    }
-
-    /// R8: one `FILL_OBSERVED` per order and change of its filled quantity, with the difference to the plan's reference price.
-    fn commit_fill(
-        &self,
-        core: &mut Core,
-        b: &BrokerOrder,
-        fills: &BTreeMap<String, FillInfo>,
-        ref_price: Option<Decimal>,
-        closes: &BTreeMap<(String, TradingDate), Decimal>,
-        now: Millis,
-    ) {
-        if b.filled_qty == 0 {
-            return;
-        }
-        let Some(info) = fills.get(&b.order_id) else {
-            return;
-        };
-        let Some(avg) = info.avg_price else {
-            return;
-        };
-        let close = Self::live_fill_day(b, info, now)
-            .and_then(|day| closes.get(&(b.symbol.clone(), day)).copied());
-        let _ = core.commit(
-            now,
-            &Event::FillObserved(FillObserved {
-                order_id: b.order_id.clone(),
-                filled_qty: b.filled_qty,
-                avg_price_usd: avg,
-                fee_usd: info.fee,
-                settlement_date: info.settlement,
-                observed_at: now,
-                diff_vs_ref_bp: ref_price.and_then(|r| dec_bp(avg, r)),
-                diff_vs_close_bp: close.and_then(|c| dec_bp(avg, c)),
-            }),
-        );
+        notify.extend(judged.notify);
+        judged.reconcile_ok
     }
 
     /// P13 and P11 after the reconcile: a plan whose every leg is matched to a fully filled order, with an OK reconcile, is done (an
@@ -1198,25 +919,4 @@ pub(crate) fn order_window(
     let today_kst = TradingDate::parse(&nytime::kst_date_string(now)).unwrap_or(from);
     let to_kst = nytime::date_of_day(nytime::day_number(today_kst) + 1).to_string();
     (from_kst, to_kst)
-}
-
-fn observed_event(
-    origin: &Origin,
-    b: &BrokerOrder,
-    state: pbl_account::order::OrderState,
-    fills: &BTreeMap<String, FillInfo>,
-    link: Option<(String, u32)>,
-) -> Event {
-    Event::OrderObserved(OrderObserved {
-        order_id: b.order_id.clone(),
-        origin: *origin,
-        symbol: b.symbol.clone(),
-        side: b.side,
-        qty: b.qty,
-        filled_qty: b.filled_qty,
-        state,
-        avg_fill_price_usd: fills.get(&b.order_id).and_then(|f| f.avg_price),
-        plan_id: link.as_ref().map(|l| l.0.clone()),
-        leg_no: link.map(|l| l.1),
-    })
 }
