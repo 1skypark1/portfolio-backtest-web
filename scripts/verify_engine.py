@@ -80,7 +80,7 @@ DATA_LEVELS = ("ACTUAL_ETF", "OFFICIAL_INDEX", "BACKTESTED_INDEX", "PROXY_ASSET"
 # (within tolerance, null == null), map (key by key, values within tolerance), flags (`periodPartial`), rolling (`rolling`),
 # events (`rebalances`), estimate (`taxEstimate`), codes (a set).
 RECORD_EXTENDED = "extended"
-# Every case of the matrix carries the full record. A "base" record exists only as the named legacy output below.
+# Every case of the matrix carries the full record; no case can ask for a reduced one. The only exemption is the named legacy output below.
 RECORD_KINDS = (RECORD_EXTENDED,)
 FIELD_CATALOG: dict[str, str] = {
     "record": "exact",
@@ -1249,6 +1249,7 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
                 event["turnover"] = sum(abs(amount) for amount in event["trades"])
                 event["preValue"], event["postValue"] = value_now * d_now, sum(post) * d_now
                 event["preWeights"], event["preCashWeight"] = pre_weights, pre_cash_weight
+                # The trade sweeps the cash into the holdings, so nothing is left in cash after it (READING of CONTRACT section 4, rebalance).
                 event["postWeights"], event["postCashWeight"] = [after / sum(post) for after in post], 0.0
                 events.append(event)
                 trade_count += 1
@@ -1385,7 +1386,7 @@ def run_backtest(dataset: dict, portfolio: dict, options: dict, *, validated: bo
         warning_codes |= cpi_warning_codes(dataset["cpi"], dates, first, last)
 
     scalars = [final_value, twr_end, cagr, volatility, sharpe, sortino, calmar, mwr, total_cost, total_tax, cash_pnl, *pnl, *annual.values(), *monthly_returns.values(), *rolling['3y']['cagr'], *rolling['5y']['cagr']]
-    scalars += [number for event in events for number in (*event["trades"], event["cost"], event["tax"], event["realizedGainKrw"], event["taxKrw"], event["turnover"], event["preValue"], event["postValue"])]
+    scalars += [number for event in events for number in (*event["trades"], event["cost"], event["tax"], event["realizedGainKrw"], event["taxKrw"], event["turnover"], event["preValue"], event["postValue"], *event["preWeights"], *event["postWeights"])]
     scalars += numbers_in(estimate)
     if any(value is not None and not math.isfinite(value) for value in scalars):
         return failure("non-finite result", "non_finite_result")
@@ -1995,7 +1996,7 @@ def shape_differences(case_id: str, record: dict, label: str, exempt: frozenset[
     at hand) decides whether the events' `realizedGainKrw` / `taxKrw` and the `taxEstimate` must be numbers or null."""
     differences: list[str] = []
     kind = record.get("record")
-    if "record" in record and kind not in RECORD_KINDS or "record" not in record and "record" not in exempt:
+    if ("record" in record and kind not in RECORD_KINDS) or ("record" not in record and "record" not in exempt):
         differences.append(f"{case_id}.record: {label}={kind!r}, expected one of {RECORD_KINDS}")
     for field in FIELD_CATALOG:
         if field not in record and field not in exempt:
@@ -2008,17 +2009,17 @@ def shape_differences(case_id: str, record: dict, label: str, exempt: frozenset[
             differences.append(f"{case_id}.{field}: {label} output has {type(record[field]).__name__}, expected {' or '.join(t.__name__ for t in types)}")
     flags = record.get("periodPartial")
     if isinstance(flags, dict):
-        differences += _keys_differences(f"{case_id}.periodPartial", flags, PERIOD_GROUPS, (), label)
+        differences += _keys_differences(f"{case_id}.periodPartial", flags, PERIOD_GROUPS, label)
         differences += [f"{case_id}.periodPartial.{group}: {label} output has {type(flags[group]).__name__}, expected dict" for group in PERIOD_GROUPS if group in flags and not isinstance(flags[group], dict)]
     rolling = record.get("rolling")
     if isinstance(rolling, dict):
-        differences += _keys_differences(f"{case_id}.rolling", rolling, ROLLING_WINDOWS, (), label)
+        differences += _keys_differences(f"{case_id}.rolling", rolling, ROLLING_WINDOWS, label)
         for window in ROLLING_WINDOWS:
             series = rolling.get(window)
             if window in rolling and not isinstance(series, dict):
                 differences.append(f"{case_id}.rolling.{window}: {label} output has {type(series).__name__}, expected dict")
             elif isinstance(series, dict):
-                differences += _keys_differences(f"{case_id}.rolling.{window}", series, ROLLING_REQUIRED, (), label)
+                differences += _keys_differences(f"{case_id}.rolling.{window}", series, ROLLING_REQUIRED, label)
                 if "window" in series and (not isinstance(series["window"], int) or isinstance(series["window"], bool)):
                     differences.append(f"{case_id}.rolling.{window}.window: {label} output has {type(series['window']).__name__}, expected int")
                 differences += [f"{case_id}.rolling.{window}.{field}: {label} output has {type(series[field]).__name__}, expected list" for field in ROLLING_FIELDS if field in series and not isinstance(series[field], list)]
@@ -2030,7 +2031,7 @@ def shape_differences(case_id: str, record: dict, label: str, exempt: frozenset[
         for position, event in enumerate(events):
             if isinstance(event, dict):
                 where = f"{case_id}.rebalances[{position}]"
-                differences += _keys_differences(where, event, tuple(EVENT_FIELDS), (), label)
+                differences += _keys_differences(where, event, tuple(EVENT_FIELDS), label)
                 for field in ("trades", "preWeights", "postWeights"):
                     if field in event and not isinstance(event[field], list):
                         differences.append(f"{where}.{field}: {label} output has {type(event[field]).__name__}, expected list")
@@ -2049,17 +2050,17 @@ def shape_differences(case_id: str, record: dict, label: str, exempt: frozenset[
             differences.append(f"{case_id}.taxEstimate: present in a case that is not korea in {label} output, expected null")
     if isinstance(estimate, dict):
         where = f"{case_id}.taxEstimate"
-        differences += _keys_differences(where, estimate, ESTIMATE_FIELDS, (), label)
+        differences += _keys_differences(where, estimate, ESTIMATE_FIELDS, label)
         for field, keys in (("total", ESTIMATE_TOTAL_FIELDS), ("unrealizedGainKrw", ESTIMATE_UNREALIZED_FIELDS)):
             if isinstance(estimate.get(field), dict):
-                differences += _keys_differences(f"{where}.{field}", estimate[field], keys, (), label)
+                differences += _keys_differences(f"{where}.{field}", estimate[field], keys, label)
             elif field in estimate:
                 differences.append(f"{where}.{field}: {label} output has {type(estimate[field]).__name__}, expected dict")
         rows = estimate.get("byYear")
         if isinstance(rows, list):
             for row in rows:
                 if isinstance(row, dict):
-                    differences += _keys_differences(f"{where}.byYear.{row.get('year')}", row, ESTIMATE_YEAR_FIELDS, (), label)
+                    differences += _keys_differences(f"{where}.byYear.{row.get('year')}", row, ESTIMATE_YEAR_FIELDS, label)
                 else:
                     differences.append(f"{where}.byYear: {label} output has a {type(row).__name__} row, expected dict")
         elif "byYear" in estimate:
@@ -2067,9 +2068,9 @@ def shape_differences(case_id: str, record: dict, label: str, exempt: frozenset[
     return differences
 
 
-def _keys_differences(where: str, node: dict, required: tuple[str, ...], optional: tuple[str, ...], label: str) -> list[str]:
+def _keys_differences(where: str, node: dict, required: tuple[str, ...], label: str) -> list[str]:
     differences = [f"{where}.{key}: required field missing from {label} output" for key in required if key not in node]
-    differences += [f"{where}.{key}: field outside the catalog in {label} output" for key in sorted(node) if key not in required and key not in optional]
+    differences += [f"{where}.{key}: field outside the catalog in {label} output" for key in sorted(node) if key not in required]
     return differences
 
 

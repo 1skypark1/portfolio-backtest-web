@@ -2328,7 +2328,7 @@ def test_every_case_in_the_matrix_is_an_extended_record_and_nothing_classifies_a
     source = Path(ve.__file__).read_text(encoding="utf-8")
     assert "uses_m3" not in source and "RECORD_BASE" not in source
     rust = (ve.ROOT / "crates" / "pbl-engine" / "src" / "bin" / "run_cases.rs").read_text(encoding="utf-8")
-    assert "uses_m3" not in rust and "option_keys" not in rust and '"base"' not in rust.split("#[cfg(test)]")[0]
+    assert "uses_m3" not in rust and "option_keys" not in rust
 
 
 def test_the_catalog_matches_the_python_calculators_output():

@@ -90,8 +90,8 @@ fn correlation_record(result: &BacktestResult) -> Value {
 }
 
 /// The record the case matrix assigns: every case carries the full one (`"record": "extended"`). The matrix builder
-/// (`scripts/verify_engine.py --write-cases`) is the only place that writes it; this binary only reads it. A "base" record
-/// exists only as a named legacy output of the comparison, never as a case.
+/// (`scripts/verify_engine.py --write-cases`) is the only place that writes it; this binary only reads it. No case carries a
+/// reduced record; the only exemption is the named legacy output of the comparison.
 fn record_kind(case: &Value) -> Result<&'static str, String> {
     match case.get("record").and_then(Value::as_str) {
         Some("extended") => Ok("extended"),
@@ -220,13 +220,28 @@ mod coverage {
         As(&'static str),
         /// Not compared. The reason is one line: derived from a compared field, an echo of an input, display text.
         Skip(&'static str),
+        /// Carried in the record, under the same path, for the person reading a difference, but not compared.
+        Shown(&'static str),
     }
-    use Field::{As, Same, Skip};
+    use Field::{As, Same, Shown, Skip};
 
     const ECHO: &str = "echo of the case's portfolio; the matrix names it and every compared list is aligned with it";
+    const SHOWN: &str = "display text or location of a refusal, written to the record and shown beside a difference; the reason code is what is compared";
     const DAILY: &str = "daily series (DAILY_SERIES): summarised by finalValue, twrEnd, mdd and the rolling samples; the wasm reader checks their lengths and ends against the metadata";
-    const SEGMENT: &str =
-        "reliability segment: the data the weighted shares of reliabilityByLevel are summed from";
+    const SEGMENT: &str = "reliability segment, computed from the dataset and the window; only its weighted sum reliabilityByLevel is compared (known limit, CONTRACT 해석 확정 19.5)";
+
+    /// A refused run (`BacktestFailure`): the comparison reads the reason; the rest is for the person.
+    pub const FAILURE_FIELDS: &[(&str, Field)] = &[
+        ("status", Same),
+        ("portfolioId", Skip(ECHO)),
+        ("reason", Same),
+        ("message", Shown(SHOWN)),
+        ("gaps[].series", Shown(SHOWN)),
+        ("gaps[].id", Shown(SHOWN)),
+        ("gaps[].start", Shown(SHOWN)),
+        ("gaps[].end", Shown(SHOWN)),
+        ("gaps[].days", Shown(SHOWN)),
+    ];
 
     /// Paths whose keys are data (asset ids, level names, period labels), so the path itself is the leaf. Result side.
     pub const OPEN_RESULT: &[&str] = &["contributionUsd", "reliability.byLevel", "rebalanceRule"];
@@ -420,6 +435,14 @@ mod coverage {
                     ));
                 }
                 Skip(_) => {}
+                Shown(reason) if reason.trim().is_empty() => {
+                    problems.push(format!(
+                        "result field {path} is not compared and has no reason"
+                    ));
+                }
+                Shown(_) => {
+                    claimed.insert(path.to_string());
+                }
             }
             if !result_paths.contains(*path) {
                 problems.push(format!(
@@ -744,7 +767,7 @@ mod tests {
         // Options that used to imply an extended record no longer do: only the matrix says so.
         let unmarked = json!({"options": {"taxMode": "korea"}, "portfolio": {"bounds": {}}});
         assert!(record_kind(&unmarked).is_err());
-        // A base record is only a named legacy output of the comparison; a case cannot ask for one.
+        // No case can ask for a reduced record; only the named legacy output of the comparison is exempt.
         assert!(record_kind(&json!({"record": "base"})).is_err());
         assert!(record_kind(&json!({"record": "full"})).is_err());
         assert!(record_kind(&json!({"record": 1})).is_err());
@@ -810,7 +833,7 @@ mod tests {
     fn record_paths(outcome: &BacktestOutcome) -> std::collections::BTreeSet<String> {
         let mut paths =
             coverage::key_paths(&to_protocol(outcome, "extended"), coverage::OPEN_RECORD);
-        // `record` and `status` are the record's own tags: `record` echoes the matrix, so no result field accounts for it.
+        // `record` echoes the matrix's tag for the case, so no result field accounts for it.
         assert!(paths.remove("record"));
         paths
     }
@@ -824,6 +847,31 @@ mod tests {
             &record_paths(&outcome),
         );
         assert!(problems.is_empty(), "{}", problems.join("\n"));
+    }
+
+    #[test]
+    fn every_field_of_a_refused_run_is_in_the_record_or_named_with_a_reason() {
+        use pbl_engine::{FailureReason, NullGap};
+        let mut failure = BacktestFailure::new("p", FailureReason::NullGap, "m");
+        failure.gaps.push(NullGap {
+            series: String::from("asset"),
+            id: String::from("A"),
+            start: String::from("2023-01-31"),
+            end: String::from("2023-02-03"),
+            days: 1,
+        });
+        let outcome = BacktestOutcome::Failure(failure);
+        let result = coverage::key_paths(&serde_json::to_value(&outcome).unwrap(), &[]);
+        let record = coverage::key_paths(&to_protocol(&outcome, "extended"), &[]);
+        let problems = coverage::problems(coverage::FAILURE_FIELDS, &result, &record);
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
+        // A field the failure type gains is caught the same way.
+        let mut added = result.clone();
+        added.insert(String::from("probe"));
+        assert_eq!(
+            coverage::problems(coverage::FAILURE_FIELDS, &added, &record).len(),
+            1
+        );
     }
 
     #[test]
@@ -892,6 +940,11 @@ mod tests {
         // Every reason in the real table is a sentence, not a placeholder.
         for (path, field) in coverage::RESULT_FIELDS {
             if let coverage::Field::Skip(reason) = field {
+                assert!(reason.len() > 20, "{path}: {reason}");
+            }
+        }
+        for (path, field) in coverage::FAILURE_FIELDS {
+            if let coverage::Field::Skip(reason) | coverage::Field::Shown(reason) = field {
                 assert!(reason.len() > 20, "{path}: {reason}");
             }
         }
