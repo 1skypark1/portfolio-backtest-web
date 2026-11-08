@@ -495,7 +495,7 @@ fn log_halt(codes: &[Code]) {
     ));
 }
 
-/// Commits a list that may raise a system halt: the halt is logged first, as [`Gateway::halt_system`] does.
+/// Commits a list that may raise a system halt: each halt is logged before the commit.
 fn commit_judged(core: &mut Core, now: Millis, events: &[Event]) -> bool {
     for ev in events {
         if let Event::Halt(h) = ev {
