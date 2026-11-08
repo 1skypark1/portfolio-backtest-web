@@ -1,0 +1,115 @@
+// Home through the in-memory gateway built from the canonical API examples: the data comes from the adapter, the markup
+// from the real screen. Server rendering is enough (as for the market tab): nothing here waits on the browser.
+
+import { renderToString } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+import { GatewayError, type Gateway } from '../../api/gateway'
+import { createGatewaySession, type Phase } from '../../api/gatewaySession'
+import { createMemoryGateway } from '../../api/memoryGateway'
+import { examples, examplesNoPlan } from '../../test-support/gatewayExamples'
+import { AccountView } from './AccountScreen'
+import { HomeView, type HomeViewProps } from './HomeScreen'
+import { SessionContext, type SessionValue } from './session'
+
+const noop = (): void => {}
+const idle = { confirmHalt: false, confirmCancel: false, targetOpen: false, busy: false, problem: '' }
+const handlers: HomeViewProps['on'] = {
+  setConfirmHalt: noop,
+  setConfirmCancel: noop,
+  setTargetOpen: noop,
+  halt: async () => {},
+  cancelTarget: async () => {},
+  signOut: async () => {},
+  proposed: noop,
+}
+
+/** Reads what Home reads, through the adapter, and renders Home from it. */
+async function renderHome(gw: Gateway, ui: HomeViewProps['ui'] = idle): Promise<string> {
+  const [status, account, plan, target] = await Promise.all([gw.getStatus(), gw.getAccount(), gw.getPlansCurrent(), gw.getTarget()])
+  const reload = { account: noop, plan: noop, target: noop }
+  return renderToString(
+    <HomeView
+      status={status}
+      account={{ status: 'ready', data: account }}
+      plan={{ status: 'ready', data: plan }}
+      target={{ status: 'ready', data: target }}
+      reload={reload}
+      ui={ui}
+      onOpenTab={noop}
+      on={handlers}
+    />,
+  )
+}
+
+describe('Home on the example answers', () => {
+  it('shows the account, the bands, the waiting target and an unfunded plan', async () => {
+    const html = await renderHome(createMemoryGateway(examples))
+    expect(html).toContain('data-testid="home"')
+    expect(html).toContain('data-state="short"') // the example plan is PROPOSED but not funded
+    expect(html).toContain('data-testid="home-total"')
+    expect(html).toContain('data-testid="position-row"')
+    expect(html).toContain('data-testid="target-pending"')
+    expect(html).toContain('data-testid="halt-button"')
+  })
+
+  it('says there is nothing to do when the gateway has no plan', async () => {
+    const html = await renderHome(createMemoryGateway(examplesNoPlan))
+    expect(html).toContain('data-state="idle"')
+    expect(html).toContain('할 일 없음')
+  })
+
+  it('shows a halt, and no way to halt again, once the gateway is halted', async () => {
+    const gw = createMemoryGateway(examples)
+    await gw.postHalt()
+    const html = await renderHome(gw)
+    expect(html).toContain('data-state="halted"')
+    expect(html).toContain('data-testid="halted-note"')
+    expect(html).toContain('OWNER_HALT')
+    expect(html).not.toContain('data-testid="halt-button"')
+  })
+
+  it('drops the waiting target card after the gateway cancelled it', async () => {
+    const gw = createMemoryGateway(examples)
+    await gw.deletePendingTarget()
+    expect(await renderHome(gw)).not.toContain('data-testid="target-pending"')
+  })
+
+  it('shows the confirmation, and an action failure as one Korean line', async () => {
+    const html = await renderHome(createMemoryGateway(examples), { ...idle, confirmHalt: true, problem: '게이트웨이가 오류를 돌려주었습니다(INTERNAL).' })
+    expect(html).toContain('data-testid="halt-confirm"')
+    expect(html).toContain('data-testid="action-error"')
+    expect(html).toContain('INTERNAL')
+  })
+})
+
+describe('Home after the session expired (X5)', () => {
+  async function expireDuring(act: (gw: Gateway) => Promise<void>): Promise<{ phase: Phase; html: string }> {
+    const memory = createMemoryGateway(examples)
+    const seen: { phase: Phase } = { phase: { kind: 'checking' } }
+    const session = createGatewaySession(memory, (p) => (seen.phase = p))
+    await session.load()
+    memory.session = false
+    await act(session.gateway).catch((e: unknown) => expect(e).toBeInstanceOf(GatewayError))
+    const phase = seen.phase
+    const value: SessionValue | null = phase.kind === 'authed' ? { status: phase.status, gateway: session.gateway, reload: session.load, expire: session.expire, signOut: session.signOut } : null
+    const html = renderToString(
+      <SessionContext.Provider value={value}>
+        <AccountView tab="home" onOpenTab={noop} phase={phase} check={noop} value={value} />
+      </SessionContext.Provider>,
+    )
+    return { phase, html }
+  }
+
+  it.each([
+    ['halting', (gw: Gateway) => gw.postHalt()],
+    ['cancelling the waiting target', (gw: Gateway) => gw.deletePendingTarget()],
+  ])('%s shows the login screen and its notice, not an error code', async (_name, act) => {
+    const { phase, html } = await expireDuring(act)
+    expect(phase).toEqual({ kind: 'anon', expired: true })
+    expect(html).toContain('data-testid="login"')
+    expect(html).toContain('data-testid="login-expired"')
+    expect(html).toContain('로그인이 끝났습니다')
+    expect(html).not.toContain('SESSION_REQUIRED')
+    expect(html).not.toContain('data-testid="home"')
+  })
+})
