@@ -1014,7 +1014,16 @@ def test_compare_tolerates_noise_only():
     assert ve.compare_results({}, {"c": _result()}) == ["c: missing from ts output"]
 
 
-def test_compare_command_exit_codes(tmp_path, capsys):
+@pytest.fixture
+def matrix_c(tmp_path, monkeypatch):
+    """A case matrix that declares the single case `c` a base case, as the compare command reads it by default."""
+    path = tmp_path / "matrix.json"
+    path.write_text(json.dumps({"cases": [{"id": "c", "record": "base"}]}))
+    monkeypatch.setattr(ve, "CASES_PATH", path)
+    return path
+
+
+def test_compare_command_exit_codes(tmp_path, capsys, matrix_c):
     ts_path, py_path = tmp_path / "ts.json", tmp_path / "py.json"
     py_path.write_text(json.dumps({"results": {"c": _result()}}))
     ts_path.write_text(json.dumps({"results": {"c": _result()}}))
@@ -1045,7 +1054,7 @@ def test_compare_accepts_an_engine_output_on_both_sides():
     assert ve.compare_results(rust, typescript, "rust", "ts") != []
 
 
-def test_compare_command_labels_and_alias(tmp_path, capsys):
+def test_compare_command_labels_and_alias(tmp_path, capsys, matrix_c):
     engine_path, reference_path = tmp_path / "rust.json", tmp_path / "ts.json"
     reference_path.write_text(json.dumps({"results": {"c": _result()}}))
     engine_path.write_text(json.dumps({"results": {"c": _result(cagr=0.6)}}))
@@ -1062,7 +1071,7 @@ def test_compare_command_labels_and_alias(tmp_path, capsys):
     assert ve.main([a for a in args if a != "--reference-engine"]) == 1
 
 
-def test_compare_defaults_to_the_rust_output(tmp_path, monkeypatch, capsys):
+def test_compare_defaults_to_the_rust_output(tmp_path, monkeypatch, capsys, matrix_c):
     rust_path, py_path = tmp_path / "engine_output_rust.json", tmp_path / "engine_output_py.json"
     py_path.write_text(json.dumps({"results": {"c": _result()}}))
     rust_path.write_text(json.dumps({"results": {"c": _result(cagr=0.6)}}))
@@ -2277,7 +2286,7 @@ def test_the_legacy_exemption_is_by_name_and_only_for_the_named_side():
         ve.compare_results({"c": frozen}, {"c": strict_reference}, engine_legacy="made-up")
 
 
-def test_command_line_names_the_legacy_record(tmp_path, capsys):
+def test_command_line_names_the_legacy_record(tmp_path, capsys, matrix_c):
     frozen = _result()
     for key in ("record", "periodPartial", "rolling"):
         del frozen[key]
@@ -2307,3 +2316,46 @@ def test_the_catalog_matches_the_python_calculators_output():
     assert set(results["b"]) == {name for name, (_, present) in ve.FIELD_CATALOG.items() if present == "all"}
     assert set(results["e"]) == set(ve.FIELD_CATALOG)
     assert ve.compare_results(results, json.loads(json.dumps(results)), "rust", "py") == []
+
+
+def test_a_null_or_mistyped_container_is_not_an_empty_one():
+    for overrides in ({"rolling": None}, {"periodPartial": None}, {"annualReturns": None},
+                      {"rolling": {"3y": None, "5y": {"dates": [], "cagr": [], "volatility": []}}},
+                      {"rolling": {"3y": {"dates": [], "cagr": None, "volatility": []}, "5y": {"dates": [], "cagr": [], "volatility": []}}},
+                      {"periodPartial": {"annualReturns": None, "monthlyReturns": {}}}):
+        assert ve.compare_results({"c": _result(**overrides)}, {"c": _result()}, "rust", "py"), overrides
+    engine, reference = extended_pair()
+    engine["k"]["rebalances"] = None
+    assert any("rebalances: rust output has NoneType" in m for m in ve.compare_results(engine, reference, "rust", "py"))
+    engine, reference = extended_pair()
+    engine["k"]["warningCodes"] = None
+    assert ve.compare_results(engine, reference, "rust", "py")
+
+
+def test_the_tax_estimate_is_strict_below_the_top_level():
+    engine, reference = extended_pair()
+    estimate = engine["k"]["taxEstimate"]
+    estimate["byYear"][0]["extra"] = 1
+    del estimate["byYear"][0]["dividendKrw"]
+    estimate["total"]["extra"] = 1
+    del estimate["unrealizedGainKrw"]["fifo"]
+    messages = ve.compare_results(engine, reference, "rust", "py")
+    assert "k.taxEstimate.byYear.2020.extra: field outside the catalog in rust output" in messages
+    assert "k.taxEstimate.byYear.2020.dividendKrw: required field missing from rust output" in messages
+    assert "k.taxEstimate.total.extra: field outside the catalog in rust output" in messages
+    assert "k.taxEstimate.unrealizedGainKrw.fifo: required field missing from rust output" in messages
+
+
+def test_the_record_of_each_output_must_equal_the_case_matrix():
+    engine, reference = extended_pair()
+    records = {"k": "extended"}
+    assert ve.compare_results(engine, reference, "rust", "py", records=records) == []
+    # A builder error repeated on both sides is still caught against the matrix.
+    for side in (engine, reference):
+        side["k"]["record"] = "base"
+        for key in ve.EXTENDED_KEYS:
+            del side["k"][key]
+    assert ve.compare_results(engine, reference, "rust", "py") == []
+    messages = ve.compare_results(engine, reference, "rust", "py", records=records)
+    assert "k.record: rust='base', the case matrix says 'extended'" in messages and "k.record: py='base', the case matrix says 'extended'" in messages
+    assert ve.compare_results({"c": _result()}, {"c": _result()}, records={}) != []  # a case the matrix does not list
