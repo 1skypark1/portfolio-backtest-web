@@ -1,7 +1,6 @@
 // The single store. A share link wins over saved state, and importing one can be undone, because it replaces what was saved.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, type Dispatch, type ReactNode } from 'react'
-import { routeFromHash } from '../router/router'
 import { decodeShareHash } from './config'
 import { defaultState } from './defaults'
 import { loadState, saveState } from './persist'
@@ -23,7 +22,13 @@ function shareMessage(warnings: readonly string[]): string {
   return warnings.length > 0 ? `${base} ${warnings.join(' ')}` : base
 }
 
-function initialState(knownAssets: ReadonlySet<string>): AppState {
+/** A share link the router read from the address. `seq` tells a newer link from one already applied. */
+export interface ShareRequest {
+  hash: string
+  seq: number
+}
+
+function initialState({ knownAssets, share }: { knownAssets: ReadonlySet<string>; share: ShareRequest | null }): AppState {
   const base = defaultState()
   const saved = loadState()
   const fromSaved: AppState =
@@ -33,16 +38,16 @@ function initialState(knownAssets: ReadonlySet<string>): AppState {
         ? { ...base, notice: { kind: 'error', message: saved.message, canUndo: false } }
         : base
 
-  // The link the page opened with is applied here, before the first render; the router only drops it from the address.
-  const link = typeof location === 'undefined' ? null : routeFromHash(location.hash).share
+  // The link that is waiting when the lab opens is applied here, before its first render.
+  const link = share?.hash ?? null
   const shared = link === null ? null : decodeShareHash(link, knownAssets)
   if (shared === null) return fromSaved
   if (!shared.ok) return { ...fromSaved, notice: { kind: 'error', message: `공유 링크를 적용하지 않았습니다: ${shared.errors[0]}`, canUndo: false } }
   return reducer(fromSaved, { type: 'importConfig', config: shared.config, message: shareMessage(shared.warnings) })
 }
 
-export function StoreProvider({ knownAssets, children }: { knownAssets: ReadonlySet<string>; children: ReactNode }) {
-  const [state, dispatch] = useReducer(reducer, knownAssets, initialState)
+export function StoreProvider({ knownAssets, share = null, children }: { knownAssets: ReadonlySet<string>; share?: ShareRequest | null; children: ReactNode }) {
+  const [state, dispatch] = useReducer(reducer, { knownAssets, share }, initialState)
 
   const applyShare = useCallback(
     (hash: string): void => {
@@ -53,6 +58,14 @@ export function StoreProvider({ knownAssets, children }: { knownAssets: Readonly
     },
     [knownAssets],
   )
+
+  // A link that arrives while the lab is open is applied once, by its sequence number; the one it opened with was taken above.
+  const appliedSeq = useRef(share?.seq ?? 0)
+  useEffect(() => {
+    if (share === null || share.seq === appliedSeq.current) return
+    appliedSeq.current = share.seq
+    applyShare(share.hash)
+  }, [share, applyShare])
 
   const latest = useRef(state)
   latest.current = state

@@ -73,12 +73,12 @@ describe('startRouter', () => {
     expect(tabs.at(-1)).toBe('rebalance')
   })
 
-  it('does not apply twice a share link the page opened with (the store took it), but drops it from the address', () => {
+  it('hands over a share link the page opened with, and drops it from the address', () => {
     const addr = fakeAddress(`#/market?config=${body}`)
     const shares: string[] = []
     const tabs: string[] = []
     startRouter({ onTab: (t) => tabs.push(t), onShare: (h) => shares.push(h) })
-    expect(shares).toEqual([])
+    expect(shares).toEqual([share])
     expect(addr.loc.hash).toBe('#/market')
     expect(tabs).toEqual(['market'])
   })
