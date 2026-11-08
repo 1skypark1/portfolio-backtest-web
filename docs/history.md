@@ -2,6 +2,13 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-08: #24–#26 CI 통과와 routing-state 갱신 (지휘 세션, Claude Opus 5.5)
+
+- #26 → #25 → #24 순서로 병합됐다. 세 코드 커밋을 담은 `main` 실행 42469302405가 GitHub 내려받기 장애(F35 재발)로 네 번 시험에 닿지 못했고, 5번째 시도가 통과했다. 이로써 #12의 티켓 14개(#13–#26)가 모두 병합되고 CI를 통과했다.
+- 판정: #26 React UI 중간(차단 0, 수정 권장 7), #25 Rust 크레이트 무결함(차단 0, 수정 권장 0), #24 엔진·계산·데이터 결함(차단 1, 수정 권장 4).
+- B 승격: 엔진·계산·데이터가 연속 결함 2회(#15, #24)라 Sonnet high → Opus high. Rust 크레이트는 #25 무결함으로 연속 결함이 끊겼다.
+- 회고 안건: 후속 세 브리프에 "검토 전에 수용 기준마다 증거 표를 확인"을 넣었다. 셋 다 1차 검토에서 Spec (a) 부분 구현 차단이 없었다(#24의 차단은 Standards 축의 누락 필드 종류). 도구 바이너리 CI 캐시 도입(F35).
+
 ## 2026-11-08: #24 엔진 대조 그물 마무리: 결과 필드 전체와 모든 사례의 사건 비교 (구현 세션, Claude Sonnet 5.5 high)
 
 - 결과: 엔진 결과의 모든 키(중첩 포함)가 대조 기록에 들거나 `run_cases.rs`의 `RESULT_FIELDS`에 이유 한 줄과 함께 "비교 안 함"으로 적힌다. 실제 결과와 대조 기록의 키 집합을 이 표와 맞대는 시험(`every_result_field_is_in_the_comparison_record_or_named_with_a_reason`)이 `cargo test`, 곧 `npm run check`에 들어 있고, 거부된 실행(`FAILURE_FIELDS`)도 같다. 시연: `Metrics`에 필드 하나를 더하고 표에 넣지 않으면 "result field metrics.probe is neither in the comparison record nor in the not-compared list"로 실패한다.

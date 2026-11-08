@@ -7,9 +7,9 @@
 
 | 단위 | 모델 | 현재 effort | 직전 effort | 연속 무결함 | 연속 결함 | 마지막 변경 |
 |---|---|---|---|---|---|---|
-| 엔진·계산·데이터 | Sonnet 5.5 | high | medium | 0 | 1 (#15) | 2026-11-08 B 승격: #13 결함에 이어 #14 결함(차단 1, 수정 권장 6, data-auditor 수정 권장 2)이라 medium → high, 연속 0. 그 뒤 #15 결함(차단 1, 수정 권장 12, medium으로 돎) |
-| Rust 크레이트 | Opus 5.5 | high | Sonnet high | 0 | 2 (#18, #19) | 2026-11-08 #19 결함(차단 1, 수정 권장 1, Opus high). #18 결함에 이은 연속 결함 2회지만 상한(Opus high)이라 올리지 않는다. 다음 Rust 브리프 전에 명세·브리프를 먼저 점검한다(회고 안건). 그 앞 B 승격(#16), #17 중간 |
-| React UI | Sonnet 5.5 | high | medium | 0 | 1 (#23) | 2026-11-08 B 승격: #20 결함에 이어 #21 결함(차단 1, 수정 권장 6)이라 medium → high, 연속 0. 그 뒤 #23 결함(차단 1, 수정 권장 6, medium으로 돎). 그 앞 #22 중간 |
+| 엔진·계산·데이터 | Opus 5.5 | high | Sonnet high | 0 | 0 | 2026-11-08 B 승격: #15 결함에 이어 #24 결함(차단 1, 수정 권장 4, data-auditor 차단 0)이라 Sonnet high → Opus high, 연속 0. 그 앞 B 승격(#13, #14로 medium → high) |
+| Rust 크레이트 | Opus 5.5 | high | Sonnet high | 1 (#25) | 0 | 2026-11-08 #25 무결함(차단 0, 수정 권장 0, data-auditor 0). 수용 기준 표를 검토 전에 확인하게 한 첫 브리프. 그 앞 #18·#19 결함(상한이라 승격 없음), B 승격(#16) |
+| React UI | Sonnet 5.5 | high | medium | 0 | 0 | 2026-11-08 #26 중간(차단 0, 수정 권장 7, Sonnet high). 그 앞 #23 결함, B 승격(#20, #21) |
 | 문서·계약·하네스 | Sonnet 5.5 | medium | — | 0 | 1 (M6 S0c) | 2026-11-06 초기화 |
 
 판정(2026-11-06부터 1차 독립 검토는 `mattpocock-skills:code-review` 두 축과 data-auditor, 지적은 [판정 대응](process.md#게이트와-검토)으로 센다): 무결함 = 차단 0 그리고 수정 권장 2건 이하. 결함 = 차단 1건 이상. 그 밖은 중간이다. 단위는 겹치지 않는다. Rust 크레이트는 `pbl-engine`, `pbl-core`, `pbl-wasm`을 뺀 `crates/pbl*`, React UI는 `src/`·`e2e/`, 문서·계약·하네스는 `docs/`·`.claude/`·`AGENTS.md`·`CLAUDE.md`·`GLOSSARY.md`·`.out-of-scope/`다. 엔진·계산·데이터는 그 밖의 모든 경로다(엔진 크레이트 셋, `scripts/`, `tools/`, `vectors/`, `public/`, `.github/`, 루트 설정).
