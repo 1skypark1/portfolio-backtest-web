@@ -2004,6 +2004,9 @@ def shape_differences(case_id: str, record: dict, label: str, exempt: frozenset[
     for field in sorted(record):
         if field not in FIELD_CATALOG:
             differences.append(f"{case_id}.{field}: field outside the catalog in {label} output")
+    # The recovery days exist exactly when the recovery date does; both sides dropping the days together is not "equal".
+    if "mddRecoveryDate" in record and "mddRecoveryDays" in record and (record["mddRecoveryDate"] is None) != (record["mddRecoveryDays"] is None):
+        differences.append(f"{case_id}.mddRecoveryDays: {record['mddRecoveryDays']!r} with mddRecoveryDate {record['mddRecoveryDate']!r} in {label} output")
     for field, types in FIELD_TYPES.items():
         if field in record and not isinstance(record[field], types):
             differences.append(f"{case_id}.{field}: {label} output has {type(record[field]).__name__}, expected {' or '.join(t.__name__ for t in types)}")

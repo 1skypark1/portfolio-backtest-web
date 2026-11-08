@@ -2509,3 +2509,11 @@ def test_the_matrix_has_korea_cases_and_none_of_them_is_a_base_record():
     cases = ve.build_cases()
     korea = [c for c in cases if c["options"].get("taxMode") == "korea"]
     assert len(korea) >= 18 and all(c["record"] == "extended" for c in korea)
+
+
+def test_recovery_days_exist_exactly_when_the_recovery_date_does():
+    both_dropped = _result(mddRecoveryDate="2020-01-05", mddRecoveryDays=None)
+    messages = ve.compare_results({"c": both_dropped}, {"c": json.loads(json.dumps(both_dropped))}, "rust", "py")
+    assert len(messages) == 2 and all("c.mddRecoveryDays" in m for m in messages)
+    stray = _result(mddRecoveryDate=None, mddRecoveryDays=3)
+    assert ve.compare_results({"c": stray}, {"c": json.loads(json.dumps(stray))}, "rust", "py")
