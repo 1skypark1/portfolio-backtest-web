@@ -70,6 +70,12 @@ describe('the memory adapter', () => {
     await gw.authVerify({}, 'login')
     expect((await gw.getStatus()).halted).toBe(false)
   })
+
+  it('answers 401 to a target signature without a session: a step-up belongs to an open one', async () => {
+    const gw = createMemoryGateway(examples)
+    gw.session = false
+    await expect(gw.authVerify({}, 'target')).rejects.toMatchObject({ status: 401, code: 'SESSION_REQUIRED' })
+  })
 })
 
 describe('the HTTP adapter on the same examples', () => {

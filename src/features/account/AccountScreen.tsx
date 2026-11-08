@@ -5,6 +5,7 @@
 import './account.css'
 import type { Gateway } from '../../api/gateway'
 import { SESSION_ENDED_TEXT } from '../../api/gatewaySession'
+import type { AccountTabId } from '../../router/tabs'
 import { HomeScreen } from './HomeScreen'
 import { LoginScreen } from './LoginScreen'
 import { LogScreen } from './LogScreen'
@@ -12,7 +13,8 @@ import { RebalanceScreen } from './RebalanceScreen'
 import { SessionContext, useAccountSession, type Phase, type SessionValue } from './session'
 import { ErrorBox, Splash } from './ui'
 
-export type AccountTab = 'home' | 'rebalance' | 'log'
+/** The tabs this screen shows; the list of them is src/router/tabs.ts. */
+export type AccountTab = AccountTabId
 
 /** `gateway` is the adapter the screens talk to; the app passes none and gets the HTTP one. */
 export function AccountScreen({ tab, onOpenTab, gateway }: { tab: AccountTab; onOpenTab(tab: AccountTab): void; gateway?: Gateway }) {

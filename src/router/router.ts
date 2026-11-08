@@ -33,6 +33,14 @@ export function routeFromHash(hash: string): Route {
 /** The address of a tab; no tab is the bare address. */
 export const hashForRoute = (tab: TabId | null): string => (tab === null ? '' : `#/${tab}`)
 
+/** The tab the page opens on: the one the address names, else the lab. */
+export const initialTab = (): TabId => routeFromHash(window.location.hash).tab ?? DEFAULT_TAB
+
+/** Writes a chosen tab into the address (the one place the shell does), so Back returns to the last tab. */
+export function openTab(tab: TabId): void {
+  if (window.location.hash !== hashForRoute(tab)) window.location.hash = hashForRoute(tab)
+}
+
 function replaceAddress(tab: TabId | null): void {
   try {
     history.replaceState(null, '', `${location.pathname}${location.search}${hashForRoute(tab)}`)

@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { encodeShareHash } from '../state/config'
 import { defaultState } from '../state/defaults'
 import { configFrom } from '../state/store'
-import { hashForRoute, routeFromHash, startRouter } from './router'
-import { TAB_DEFS, TAB_IDS } from './tabs'
+import { hashForRoute, initialTab, openTab, routeFromHash, startRouter } from './router'
+import { ACCOUNT_TAB_IDS, DEFAULT_TAB, TAB_DEFS, TAB_IDS, isAccountTab } from './tabs'
 
 const share = encodeShareHash(configFrom(defaultState())) // '#config=...'
 const body = share.slice('#config='.length)
@@ -41,6 +41,13 @@ describe('the tab list', () => {
   it('is one list in the order of the navigation', () => {
     expect(TAB_IDS).toEqual(['home', 'market', 'rebalance', 'lab', 'log'])
     expect(TAB_DEFS.find((t) => t.id === 'market')?.label).toBe('시장')
+  })
+
+  it('says in one place which tabs are the account (#26)', () => {
+    expect(ACCOUNT_TAB_IDS).toEqual(['home', 'rebalance', 'log'])
+    expect(TAB_IDS.filter(isAccountTab)).toEqual(ACCOUNT_TAB_IDS)
+    // every tab is exactly one of the lab, the market, the account
+    for (const t of TAB_DEFS) expect([t.kind === 'account', t.id === 'lab', t.id === 'market'].filter(Boolean)).toHaveLength(1)
   })
 
   it('covers every link the service worker opens', () => {
@@ -101,5 +108,34 @@ describe('startRouter', () => {
     startRouter({ onTab: () => {}, onShare: () => {} })
     addr.change(share)
     expect(addr.loc.hash).toBe('#/home')
+  })
+})
+
+describe('the address as the shell uses it (#26)', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const address = (initial: string) => {
+    const loc = { hash: initial }
+    vi.stubGlobal('window', { location: loc })
+    vi.stubGlobal('location', loc)
+    return loc
+  }
+
+  it('opens on the tab the address names, and on the lab for the bare address or an unknown path', () => {
+    address('#/rebalance')
+    expect(initialTab()).toBe('rebalance')
+    address('')
+    expect(initialTab()).toBe(DEFAULT_TAB)
+    address('#/nowhere')
+    expect(initialTab()).toBe(DEFAULT_TAB)
+  })
+
+  it('writes a chosen tab into the address, once', () => {
+    const loc = address('')
+    openTab('log')
+    expect(loc.hash).toBe('#/log')
+    let writes = 0
+    Object.defineProperty(loc, 'hash', { get: () => '#/log', set: () => (writes += 1) })
+    openTab('log')
+    expect(writes).toBe(0)
   })
 })

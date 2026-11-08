@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useSession } from './session'
 import { errorText } from './ui'
 import { PushError, enablePush, readPushState, type PushState } from './push'
 
@@ -10,6 +11,7 @@ const FAILURE_TEXT = {
 } as const
 
 export function PushToggle() {
+  const { gateway } = useSession()
   const [state, setState] = useState<PushState | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -28,7 +30,7 @@ export function PushToggle() {
     setBusy(true)
     setError('')
     try {
-      await enablePush()
+      await enablePush(gateway)
     } catch (e) {
       setError(e instanceof PushError ? FAILURE_TEXT[e.reason] : errorText(e))
     }
