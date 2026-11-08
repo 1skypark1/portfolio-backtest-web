@@ -203,7 +203,7 @@ impl Gateway {
             return refuse(Some(Code::BrokerUnavailable), "no-broker");
         };
         let lists = broker
-            .orders(&window.0, &window.1, &*self.clock)
+            .orders(&window.from_kst, &window.to_kst, &*self.clock)
             .map_err(|f| Refusal {
                 code: Some(f.code()),
                 reason: "read-failed",

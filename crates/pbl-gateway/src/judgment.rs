@@ -9,17 +9,19 @@
 //! fields. The check loop commits each list in one ledger transaction and notifies.
 //!
 //! A check asks, in this order:
-//! - what to read: the closed-list window (R4, [`order_window`]) and, once the lists are in, which closes (R8,
-//!   [`closes_to_ask`]);
+//! - what to read: whether reads are stopped (H3), the target's symbols and the closed-list window (R4, [`judge_reads`]) and,
+//!   once the lists are in, which closes (R8, [`closes_to_ask`]);
+//! - what a read that failed records (H1, H6, [`judge_read_failure`]);
 //! - whether a pending target is in force (T2, [`judge_target`]) and whether the observation can be used (P2,
 //!   [`judge_observation`]);
 //! - the reconcile ([`judge_reconcile`]): orders and fills the lists show (R4, R8), the external and the manually matched
 //!   order (P13), the mismatch halt (R5), the wait for a position change the lists do not explain yet (R7) and the first
 //!   reconcile (L8). The first and the regular reconcile have the same shape: events out;
 //! - the plan settlement with the reconcile in force (P11, P13, [`judge_settlement`]);
-//! - the plan phase (P3-P12 and the forced plan of section 8.11, [`judge_plan`]).
+//! - the plan phase (P3-P12 and the forced plan of section 8.11, [`judge_plan`]);
+//! - the check's own record ([`check_record`]).
 
-use crate::broker::{FillInfo, Observation, OrderLists};
+use crate::broker::{FillInfo, Observation, OrderLists, ReadFail};
 use crate::nytime;
 use crate::schedule::{DayFacts, due_reason};
 use crate::view::{LedgerState, OrderRec, breached_set};
@@ -27,8 +29,9 @@ use pbl_account::canon;
 use pbl_account::code::{Code, Kind as CodeKind};
 use pbl_account::config::Config;
 use pbl_account::event::{
-    Event, ExternalOrder, FillObserved, Halt, HaltBy, ManualMatched, NotifySent, OrderObserved,
-    PlanProposed, PlanStateEvent, ReconcileEvent, TargetRef,
+    CheckEvent, ErrorEvent, Event, ExternalOrder, FillObserved, Halt, HaltBy, ManualMatched,
+    NotifySent, OrderObserved, PlanProposed, PlanStateEvent, ReconcileEvent, SnapshotEvent,
+    TargetRef,
 };
 use pbl_account::halt::mismatch_halt;
 use pbl_account::money::Decimal;
@@ -48,20 +51,125 @@ use pbl_account::time::{Millis, TradingDate};
 use pbl_notify::Kind as Notify;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// R4: the KST dates the closed-list query reads. From the earlier of the last reconcile's day and the oldest live order's day
-/// (the creation day before any reconcile), never open-ended; widened by a day on each side so the New York trading days are
+/// R4: the KST dates the closed-list query reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrderWindow {
+    pub from_kst: String,
+    pub to_kst: String,
+}
+
+/// R4: the window of the closed-list query. From the earlier of the last reconcile's day and the oldest live order's day (the
+/// creation day before any reconcile), never open-ended; widened by a day on each side so the New York trading days are
 /// covered.
-pub fn order_window(view: &dyn LedgerState, now: Millis) -> (String, String) {
+pub fn order_window(view: &dyn LedgerState, now: Millis) -> OrderWindow {
     let creation = view
         .creation_trading_date()
         .unwrap_or_else(|| nytime::ny_date(now));
     let last = view.reconcile_mark().map(|r| nytime::ny_date(r.at));
     let open = view.oldest_live_order_at().map(nytime::ny_date);
     let from = closed_query_from(last, open, creation);
-    let from_kst = nytime::date_of_day(nytime::day_number(from) - 1).to_string();
     let today_kst = TradingDate::parse(&nytime::kst_date_string(now)).unwrap_or(from);
-    let to_kst = nytime::date_of_day(nytime::day_number(today_kst) + 1).to_string();
-    (from_kst, to_kst)
+    OrderWindow {
+        from_kst: nytime::date_of_day(nytime::day_number(from) - 1).to_string(),
+        to_kst: nytime::date_of_day(nytime::day_number(today_kst) + 1).to_string(),
+    }
+}
+
+/// What a check reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reads {
+    /// H3: a halt in force stops the reads (`IP_NOT_ALLOWED`, `AUTH_INVALID`); only the owner's resume reads once more.
+    pub stopped: bool,
+    /// The target's symbols, whose quotes the observation reads.
+    pub symbols: Vec<String>,
+    pub window: OrderWindow,
+}
+
+/// What a check reads, given the halt codes in force (the ledger's and those that could not be written yet).
+pub fn judge_reads(view: &dyn LedgerState, halt_codes: &[Code], now: Millis) -> Reads {
+    Reads {
+        stopped: halt_codes.iter().any(|c| c.stops_reads()),
+        symbols: view
+            .effective_target()
+            .map(|t| t.assets.iter().map(|a| a.symbol.clone()).collect())
+            .unwrap_or_default(),
+        window: order_window(view, now),
+    }
+}
+
+/// What a read that failed records.
+#[derive(Debug, Default)]
+pub struct ReadFailJudgment {
+    /// The events to commit, in commit order, as one ledger transaction. May be empty.
+    pub events: Vec<Event>,
+    /// Notifications to send once `events` are committed. Their `NOTIFY_SENT` records are in `events`.
+    pub notify: Vec<Notify>,
+    /// The halt code the failure raised (H1), whether or not it was written now.
+    pub halted_by_check: Vec<Code>,
+    /// The deferral code the check carries.
+    pub codes: Vec<Code>,
+}
+
+/// A read that failed. A halt (H1, H3) is written with its notice (H6) unless one with the same code is in force; a deferral is
+/// the check's `CHECK` with its code, after an `ERROR` when the broker's answer was not recognised.
+pub fn judge_read_failure(
+    view: &dyn LedgerState,
+    halt_codes: &[Code],
+    fail: ReadFail,
+    now: Millis,
+) -> ReadFailJudgment {
+    let mut j = ReadFailJudgment::default();
+    match fail {
+        ReadFail::Halt(code) => {
+            j.halted_by_check.push(code);
+            system_halt(view, halt_codes, code, now, &mut j.events, &mut j.notify);
+        }
+        ReadFail::Defer(code) => {
+            if code == Code::UnclassifiedResponse {
+                j.events.push(Event::Error(ErrorEvent { code }));
+            }
+            j.codes.push(code);
+            j.events
+                .push(Event::Check(check_record(&j.codes, None, None)));
+        }
+    }
+    j
+}
+
+/// A check's `CHECK`: its block, deferral and halt codes, each once and in order, with the plan hashes it computed.
+pub fn check_record(
+    codes: &[Code],
+    plan_hash: Option<String>,
+    forced_plan_hash: Option<String>,
+) -> CheckEvent {
+    let mut codes = codes.to_vec();
+    codes.sort();
+    codes.dedup();
+    CheckEvent {
+        codes,
+        plan_hash,
+        forced_plan_hash,
+    }
+}
+
+/// H1 with H6: a system halt for `code` and its attention notice, unless a halt with that code is in force.
+fn system_halt(
+    view: &dyn LedgerState,
+    halt_codes: &[Code],
+    code: Code,
+    now: Millis,
+    events: &mut Vec<Event>,
+    notify: &mut Vec<Notify>,
+) {
+    if halt_codes.contains(&code) {
+        return;
+    }
+    events.push(Event::Halt(Halt {
+        codes: vec![code],
+        by: HaltBy::System,
+        order_ids: None,
+    }));
+    queue_notice(view, Notify::Attention, now, events, notify);
 }
 
 /// T2: a pending target becomes valid at its time.
@@ -81,10 +189,33 @@ pub struct Stamped {
     pub hash: String,
 }
 
-/// P2: an observation whose holdings moved while it was read disagrees with itself and is not used
-/// (`SNAPSHOT_INCONSISTENT`; the next check reads again). A usable one is stamped with its cutoff and hashed.
-pub fn judge_observation(obs: &Observation, cfg: &Config) -> Result<Stamped, Code> {
-    if !obs.holdings_stable {
+impl Stamped {
+    /// The `SNAPSHOT` that records it.
+    pub fn record(&self) -> Event {
+        Event::Snapshot(Box::new(SnapshotEvent {
+            snapshot_hash: self.hash.clone(),
+            snapshot: self.snapshot.clone(),
+        }))
+    }
+}
+
+/// P2: an observation that disagrees with itself is not used (`SNAPSHOT_INCONSISTENT`; the next check reads again): its
+/// holdings moved while it was read, or `holdings_again`, read once more after the order lists, differ from them (a fill
+/// landing in between would show in the lists and not in the holdings, which R5 would report as an unexplained position). A
+/// usable one is stamped with its cutoff and hashed.
+pub fn judge_observation(
+    obs: &Observation,
+    holdings_again: &[(String, u64)],
+    cfg: &Config,
+) -> Result<Stamped, Code> {
+    let mut first: Vec<(String, u64)> = obs
+        .snapshot
+        .holdings
+        .iter()
+        .map(|h| (h.symbol.clone(), h.qty))
+        .collect();
+    first.sort();
+    if !obs.holdings_stable || holdings_again != first.as_slice() {
         return Err(Code::SnapshotInconsistent);
     }
     let mut snapshot = obs.snapshot.clone();
@@ -414,7 +545,7 @@ pub struct PlanJudgmentInput<'a> {
     /// This check's reconcile waits for the lists (R7): it is not a fresh OK one.
     pub reconcile_deferred: bool,
     /// The check's kind makes plans. A check that does not only reports the halts in force.
-    pub plans: bool,
+    pub makes_plans: bool,
     pub now: Millis,
 }
 
@@ -449,11 +580,11 @@ pub fn judge_plan(
         reread,
         halt_codes,
         reconcile_deferred,
-        plans,
+        makes_plans,
         now,
     } = *input;
     let mut j = PlanJudgment::default();
-    if !plans {
+    if !makes_plans {
         // the halts are added to what the check already found (a wait for the lists stays on record)
         j.codes.extend_from_slice(halt_codes);
         return j;
@@ -516,24 +647,34 @@ pub fn judge_plan(
     let mut chosen: Option<Chosen> = None;
     let mut hard_error: Option<PlanError> = None;
     let mut blocked = false;
-    // what the rule calls for today, then, when it called for nothing, money waiting in the account as a contribution (P4)
-    for (i, reason) in [due_reason(&target.rule, &facts), Some(Reason::Contribution)]
-        .into_iter()
-        .enumerate()
-    {
-        let Some(reason) = reason else { continue };
-        if i == 1 && (chosen.is_some() || hard_error.is_some() || blocked) {
-            break;
-        }
+    let mut attempt = |reason: Reason,
+                       chosen: &mut Option<Chosen>,
+                       hard_error: &mut Option<PlanError>,
+                       blocked: &mut bool,
+                       j: &mut PlanJudgment| {
         match classify(reason, make(reason)) {
-            Try::Plans(c) => chosen = Some(c),
+            Try::Plans(c) => *chosen = Some(c),
             Try::Blocked(c) => {
-                blocked = true;
+                *blocked = true;
                 j.codes.extend(c);
             }
             Try::Nothing => {}
-            Try::Failed(e) => hard_error = Some(e),
+            Try::Failed(e) => *hard_error = Some(e),
         }
+    };
+    // what the rule calls for today
+    if let Some(r) = due_reason(&target.rule, &facts) {
+        attempt(r, &mut chosen, &mut hard_error, &mut blocked, &mut j);
+    }
+    if chosen.is_none() && hard_error.is_none() && !blocked {
+        // nothing in the rule: money waiting in the account is a contribution (P4)
+        attempt(
+            Reason::Contribution,
+            &mut chosen,
+            &mut hard_error,
+            &mut blocked,
+            &mut j,
+        );
     }
     if let Some(e) = hard_error {
         plan_error(view, halt_codes, e, now, &mut j);
@@ -629,14 +770,7 @@ fn plan_error(
 ) {
     let code = e.code();
     if code.kind() == CodeKind::Halt {
-        if !halt_codes.contains(&code) {
-            j.events.push(Event::Halt(Halt {
-                codes: vec![code],
-                by: HaltBy::System,
-                order_ids: None,
-            }));
-            queue_notice(view, Notify::Attention, now, &mut j.events, &mut j.notify);
-        }
+        system_halt(view, halt_codes, code, now, &mut j.events, &mut j.notify);
         j.halted_by_check.push(code);
     }
     j.codes.push(code);

@@ -6,8 +6,9 @@ use pbl_account::canon;
 use pbl_account::code::Code;
 use pbl_account::config::{Caps, Config};
 use pbl_account::event::{
-    Event, ExternalOrder, FillObserved, Genesis, NotifySent, OrderObserved, PlanProposed,
-    PlanStateEvent, ReconcileEvent, SnapshotEvent, TargetProposed, TargetRef,
+    CheckEvent, ErrorEvent, Event, ExternalOrder, FillObserved, Genesis, Halt, HaltBy, NotifySent,
+    OrderObserved, PlanProposed, PlanStateEvent, ReconcileEvent, SnapshotEvent, TargetProposed,
+    TargetRef,
 };
 use pbl_account::money::Decimal;
 use pbl_account::order::{ListKind, OrderState, Origin};
@@ -19,11 +20,11 @@ use pbl_account::snapshot::{
 };
 use pbl_account::target::{Policy, Rule, Target, TargetAsset};
 use pbl_account::time::{Millis, TradingDate};
-use pbl_gateway::broker::{FillInfo, Observation, OrderLists};
+use pbl_gateway::broker::{FillInfo, Observation, OrderLists, ReadFail};
 use pbl_gateway::judgment::{
     CloseAsk, PlanJudgment, PlanJudgmentInput, ReconcileJudgment, ReconcileJudgmentInput,
-    closes_to_ask, judge_observation, judge_plan, judge_reconcile, judge_settlement, judge_target,
-    order_window,
+    check_record, closes_to_ask, judge_observation, judge_plan, judge_read_failure, judge_reads,
+    judge_reconcile, judge_settlement, judge_target, order_window,
 };
 use pbl_gateway::view::LedgerView;
 use pbl_notify::Kind as Notify;
@@ -1247,7 +1248,7 @@ fn planning_world(more: Vec<(&str, Event)>) -> (LedgerView, Snapshot) {
 fn judge_plan_at(
     view: &LedgerView,
     snap: &Snapshot,
-    plans: bool,
+    makes_plans: bool,
     halt_codes: &[Code],
 ) -> PlanJudgment {
     let config = cfg();
@@ -1265,7 +1266,7 @@ fn judge_plan_at(
             reread: &[],
             halt_codes,
             reconcile_deferred: false,
-            plans,
+            makes_plans,
             now: t(TAKEN),
         },
         &mut new_id,
@@ -1384,7 +1385,7 @@ fn observation(stable: bool) -> Observation {
 #[test]
 fn p2_an_observation_whose_holdings_moved_while_it_was_read_is_not_used() {
     assert_eq!(
-        judge_observation(&observation(false), &cfg()).unwrap_err(),
+        judge_observation(&observation(false), &[("AAA".into(), 5)], &cfg()).unwrap_err(),
         Code::SnapshotInconsistent
     );
 }
@@ -1392,13 +1393,28 @@ fn p2_an_observation_whose_holdings_moved_while_it_was_read_is_not_used() {
 #[test]
 fn p2_a_stable_observation_is_stamped_with_its_cutoff_and_hashed() {
     let obs = observation(true);
-    let s = judge_observation(&obs, &cfg()).unwrap();
+    let s = judge_observation(&obs, &[("AAA".into(), 5)], &cfg()).unwrap();
     assert_eq!(
         s.snapshot.session.cutoff_at,
         obs.snapshot.session.cutoff(&cfg())
     );
     assert!(s.snapshot.session.cutoff_at.is_some());
     assert_eq!(s.hash, hash_of(&s.snapshot));
+    assert_eq!(s.record(), snapshot_event(&s.snapshot));
+}
+
+#[test]
+fn p2_holdings_read_again_after_the_lists_must_equal_the_first_read() {
+    let obs = observation(true);
+    assert_eq!(
+        judge_observation(&obs, &[("AAA".into(), 6)], &cfg()).unwrap_err(),
+        Code::SnapshotInconsistent,
+        "a fill landed between the reads"
+    );
+    assert_eq!(
+        judge_observation(&obs, &[], &cfg()).unwrap_err(),
+        Code::SnapshotInconsistent
+    );
 }
 
 // ---- what a check reads (R4)
@@ -1408,9 +1424,10 @@ fn r4_the_closed_list_window_starts_a_day_before_the_last_reconcile_and_ends_a_d
  {
     // reconciled on 2000-01-03 (New York); now is 2000-01-05 23:30 in Seoul
     let view = reconciled(&[("AAA", 5)], vec![]);
+    let w = order_window(&view, t("2000-01-05T14:30:00.000Z"));
     assert_eq!(
-        order_window(&view, t("2000-01-05T14:30:00.000Z")),
-        ("2000-01-02".to_string(), "2000-01-06".to_string())
+        (w.from_kst.as_str(), w.to_kst.as_str()),
+        ("2000-01-02", "2000-01-06")
     );
 }
 
@@ -1427,7 +1444,7 @@ fn r4_a_live_order_older_than_the_last_reconcile_widens_the_window_back_to_its_d
     });
     let view = reconciled(&[("AAA", 5)], vec![("2000-01-03T14:40:00.000Z", live)]);
     assert_eq!(
-        order_window(&view, t("2000-01-05T14:30:00.000Z")).0,
+        order_window(&view, t("2000-01-05T14:30:00.000Z")).from_kst,
         "1999-12-29"
     );
 }
@@ -1435,8 +1452,150 @@ fn r4_a_live_order_older_than_the_last_reconcile_widens_the_window_back_to_its_d
 #[test]
 fn r4_before_any_reconcile_the_window_starts_a_day_before_the_creation_day() {
     let view = fold(&[genesis()]);
+    let w = order_window(&view, t(TAKEN));
     assert_eq!(
-        order_window(&view, t(TAKEN)),
-        ("2000-01-02".to_string(), "2000-01-04".to_string())
+        (w.from_kst.as_str(), w.to_kst.as_str()),
+        ("2000-01-02", "2000-01-04")
     );
+}
+
+#[test]
+fn h3_reads_stop_for_a_halt_that_stops_reads_and_otherwise_read_the_target_symbols() {
+    let (view, _) = planning_world(vec![]);
+    let reads = judge_reads(&view, &[], t(TAKEN));
+    assert!(!reads.stopped);
+    assert_eq!(reads.symbols, ["AAA", "BBB"]);
+    assert_eq!(reads.window, order_window(&view, t(TAKEN)));
+    assert!(judge_reads(&view, &[Code::AuthInvalid], t(TAKEN)).stopped);
+    assert!(judge_reads(&view, &[Code::IpNotAllowed], t(TAKEN)).stopped);
+    assert!(!judge_reads(&view, &[Code::PositionUnexplained], t(TAKEN)).stopped);
+    assert!(
+        judge_reads(&fold(&[genesis()]), &[], t(TAKEN))
+            .symbols
+            .is_empty()
+    );
+}
+
+// ---- a read that failed (H1, H3, H6)
+
+#[test]
+fn h1_a_read_failure_that_halts_writes_the_halt_with_its_notice_once() {
+    let view = reconciled(&[("AAA", 5)], vec![]);
+    let j = judge_read_failure(&view, &[], ReadFail::Halt(Code::AuthInvalid), t(TAKEN));
+    assert_eq!(
+        j.events,
+        [
+            Event::Halt(Halt {
+                codes: vec![Code::AuthInvalid],
+                by: HaltBy::System,
+                order_ids: None,
+            }),
+            Event::NotifySent(NotifySent {
+                k: Notify::Attention.key().to_string()
+            }),
+        ]
+    );
+    assert_eq!(j.notify, [Notify::Attention]);
+    assert_eq!(j.halted_by_check, [Code::AuthInvalid]);
+    assert!(j.codes.is_empty());
+
+    // already in force: not written twice, still reported
+    let again = judge_read_failure(
+        &view,
+        &[Code::AuthInvalid],
+        ReadFail::Halt(Code::AuthInvalid),
+        t(TAKEN),
+    );
+    assert!(again.events.is_empty() && again.notify.is_empty());
+    assert_eq!(again.halted_by_check, [Code::AuthInvalid]);
+}
+
+#[test]
+fn a_deferred_read_failure_is_a_check_with_its_code_and_an_unclassified_answer_is_also_an_error() {
+    let view = reconciled(&[("AAA", 5)], vec![]);
+    let check = |code| {
+        Event::Check(CheckEvent {
+            codes: vec![code],
+            plan_hash: None,
+            forced_plan_hash: None,
+        })
+    };
+    let j = judge_read_failure(&view, &[], ReadFail::Defer(Code::RateLimited), t(TAKEN));
+    assert_eq!(j.events, [check(Code::RateLimited)]);
+    assert_eq!(j.codes, [Code::RateLimited]);
+    let j = judge_read_failure(
+        &view,
+        &[],
+        ReadFail::Defer(Code::UnclassifiedResponse),
+        t(TAKEN),
+    );
+    assert_eq!(
+        j.events,
+        [
+            Event::Error(ErrorEvent {
+                code: Code::UnclassifiedResponse
+            }),
+            check(Code::UnclassifiedResponse)
+        ]
+    );
+    assert!(j.notify.is_empty() && j.halted_by_check.is_empty());
+}
+
+#[test]
+fn a_checks_record_carries_each_code_once_in_order() {
+    let c = check_record(
+        &[Code::StaleQuote, Code::ReconcileStale, Code::StaleQuote],
+        Some("p".into()),
+        None,
+    );
+    let mut want = vec![Code::StaleQuote, Code::ReconcileStale];
+    want.sort();
+    assert_eq!(c.codes, want);
+    assert_eq!(c.plan_hash.as_deref(), Some("p"));
+}
+
+// ---- more of the plan phase
+
+#[test]
+fn the_forced_plan_is_computed_without_a_breach_and_proposes_nothing() {
+    let (view, mut snap) = planning_world(vec![]);
+    // 27 AAA and 23 BBB: 54% and 46%, inside the band but off the target, so a full restore has trades
+    snap.holdings.push(Holding {
+        symbol: "BBB".into(),
+        qty: 23,
+        sellable_qty: 23,
+        avg_price_usd: None,
+    });
+    snap.holdings[0].qty = 27;
+    snap.holdings[0].sellable_qty = 27;
+    snap.cash.usd_buying_power = Decimal::ZERO;
+    let j = judge_plan_at(&view, &snap, true, &[]);
+    assert!(j.events.is_empty(), "{:?}", plan_kinds(&j));
+    assert!(j.plan_hash.is_none());
+    assert!(j.forced_plan_hash.is_some(), "{:?}", j.codes);
+}
+
+#[test]
+fn p4_with_nothing_due_money_waiting_in_the_account_is_a_contribution_plan() {
+    let (view, mut snap) = planning_world(vec![]);
+    snap.holdings.push(Holding {
+        symbol: "BBB".into(),
+        qty: 5,
+        sellable_qty: 5,
+        avg_price_usd: None,
+    });
+    snap.holdings[0].qty = 5;
+    snap.holdings[0].sellable_qty = 5;
+    snap.cash.usd_buying_power = d("1000");
+    let j = judge_plan_at(&view, &snap, true, &[]);
+    assert_eq!(
+        plan_kinds(&j),
+        ["PLAN_PROPOSED", "NOTIFY_SENT"],
+        "{:?}",
+        j.codes
+    );
+    let Event::PlanProposed(p) = &j.events[0] else {
+        panic!()
+    };
+    assert_eq!(p.plan.reason, Reason::Contribution);
 }

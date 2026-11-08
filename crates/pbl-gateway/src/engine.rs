@@ -2,23 +2,24 @@
 //!
 //! The reads happen without the core lock (they take seconds and the API must keep answering). Then, in one locked pass over the
 //! finished observation, each phase asks the check judgment ([`crate::judgment`]) what to record, commits its list in one
-//! ledger transaction and queues its notices, so a plan is always made from one consistent snapshot. The rules are in the
-//! judgment; the loop decides nothing of its own.
-
+//! ledger transaction and queues its notices, so a plan is always made from one consistent snapshot. What to read, what a
+//! failed read records, whether the observation is used and every ledger event of the check are decided by the judgment. The
+//! loop keeps the order of the reads and the phases, the plan-id randomness it hands the plan judgment, the check schedule
+//! ([`crate::schedule`]) and the flush of halts the ledger could not take earlier ([`Core::flush_system_halts`]).
 use crate::broker::{Broker, Observation, OrderLists, ReadFail};
 use crate::clock::GwClock;
 use crate::core::Core;
 use crate::judgment::{
-    PlanJudgment, PlanJudgmentInput, ReconcileJudgmentInput, Stamped, closes_to_ask,
-    judge_observation, judge_plan, judge_reconcile, judge_settlement, judge_target, may_notify,
-    order_window,
+    PlanJudgment, PlanJudgmentInput, ReconcileJudgmentInput, Stamped, check_record, closes_to_ask,
+    judge_observation, judge_plan, judge_read_failure, judge_reads, judge_reconcile,
+    judge_settlement, judge_target, may_notify,
 };
 use crate::push::PushOut;
 use crate::schedule::{CheckKind, SchedState, Timing};
 use crate::settings::Settings;
 use pbl_account::code::Code;
 use pbl_account::config::Config;
-use pbl_account::event::{CheckEvent, ErrorEvent, Event, Halt, HaltBy, NotifySent, SnapshotEvent};
+use pbl_account::event::{Event, NotifySent};
 use pbl_account::ids;
 use pbl_account::snapshot::Snapshot;
 use pbl_account::time::{Millis, TradingDate};
@@ -186,25 +187,6 @@ impl Gateway {
         }
     }
 
-    /// A system halt (H1): written to the ledger, announced once (H6).
-    pub(crate) fn halt_system(
-        &self,
-        core: &mut Core,
-        out: &mut Vec<Notify>,
-        codes: Vec<Code>,
-        order_ids: Option<Vec<String>>,
-        now: Millis,
-    ) {
-        log_halt(&codes);
-        let ev = Event::Halt(Halt {
-            codes,
-            by: HaltBy::System,
-            order_ids,
-        });
-        let _ = core.commit(now, &ev);
-        self.queue_notify(core, out, Notify::Attention, now);
-    }
-
     /// What the scheduler does on each beat: write halts the ledger could not take earlier, and run the check that is due.
     /// Returns the kind it ran.
     pub fn tick(&self) -> Option<CheckKind> {
@@ -238,20 +220,14 @@ impl Gateway {
         let now = self.clock.now();
         let mut notify = Vec::new();
 
-        let (stops_reads, symbols, window) = {
+        let reads = {
             let mut core = self.core.lock().unwrap();
             if core.flush_system_halts(now) {
                 self.queue_notify(&mut core, &mut notify, Notify::Attention, now);
             }
-            let stops = core.all_halt_codes().iter().any(|c| c.stops_reads());
-            let symbols: Vec<String> = core
-                .view
-                .effective_target()
-                .map(|t| t.assets.iter().map(|a| a.symbol.clone()).collect())
-                .unwrap_or_default();
-            (stops, symbols, order_window(&core.view, now))
+            judge_reads(&core.view, &core.all_halt_codes(), now)
         };
-        if stops_reads && !ignore_stops {
+        if reads.stopped && !ignore_stops {
             return CheckReport {
                 skipped: true,
                 ..Default::default()
@@ -291,7 +267,7 @@ impl Gateway {
             self.send_notifications(notify);
             return report;
         }
-        let mut obs = match broker.observe(now, &symbols, &*self.clock) {
+        let obs = match broker.observe(now, &reads.symbols, &*self.clock) {
             Ok(o) => o,
             Err(f) => {
                 sched_note(None, None, None, false, false);
@@ -306,9 +282,9 @@ impl Gateway {
             obs.snapshot.session.close_at,
         );
 
-        // the closed-list window (R4)
         let cfg = self.config();
-        let lists = match broker.orders(&window.0, &window.1, &*self.clock) {
+        let window = &reads.window;
+        let lists = match broker.orders(&window.from_kst, &window.to_kst, &*self.clock) {
             Ok(l) => l,
             Err(f) => {
                 sched_note(day, open, close, true, false);
@@ -317,27 +293,17 @@ impl Gateway {
                 return report;
             }
         };
-        // the order lists were read after the holdings: a fill landing in between would show in the lists and not in the
-        // holdings, which R5 would report as an unexplained position. Holdings are read once more, after the lists.
+        // the order lists were read after the holdings, so the holdings are read once more, after the lists (P2)
         let mut lists = lists;
-        match broker.holding_quantities() {
-            Ok(after) => {
-                let mut first: Vec<(String, u64)> = obs
-                    .snapshot
-                    .holdings
-                    .iter()
-                    .map(|h| (h.symbol.clone(), h.qty))
-                    .collect();
-                first.sort();
-                obs.holdings_stable &= after == first;
-            }
+        let holdings_again = match broker.holding_quantities() {
+            Ok(h) => h,
             Err(f) => {
                 sched_note(day, open, close, true, false);
                 let report = self.fail_check(f, &mut notify);
                 self.send_notifications(notify);
                 return report;
             }
-        }
+        };
         // the closes come last: the reads that the stability of the observation depends on (quotes and spread, the lists, the
         // holdings again) are one tight bracket, and a slow candle read cannot widen it (DA-R7)
         let ask = {
@@ -348,7 +314,15 @@ impl Gateway {
 
         let report = {
             let mut core = self.core.lock().unwrap();
-            self.process(&mut core, kind, &cfg, obs, lists, &mut notify)
+            self.process(
+                &mut core,
+                kind,
+                &cfg,
+                obs,
+                &holdings_again,
+                lists,
+                &mut notify,
+            )
         };
         // an observation that disagreed with itself is not a completed check
         let done =
@@ -358,55 +332,30 @@ impl Gateway {
         report
     }
 
-    fn record_defer(&self, code: Code, notify: &mut Vec<Notify>) {
-        let now = self.clock.now();
-        let mut core = self.core.lock().unwrap();
-        let _ = notify;
-        if code == Code::UnclassifiedResponse {
-            let _ = core.commit(now, &Event::Error(ErrorEvent { code }));
-        }
-        let _ = core.commit(
-            now,
-            &Event::Check(CheckEvent {
-                codes: vec![code],
-                plan_hash: None,
-                forced_plan_hash: None,
-            }),
-        );
-    }
-
+    /// A read that failed: the judgment decides, one ledger transaction records it.
     fn fail_check(&self, fail: ReadFail, notify: &mut Vec<Notify>) -> CheckReport {
         let now = self.clock.now();
-        match fail {
-            ReadFail::Halt(code) => {
-                let mut core = self.core.lock().unwrap();
-                // a halt for the same code is not written twice while it is still in force
-                if !core.all_halt_codes().contains(&code) {
-                    self.halt_system(&mut core, notify, vec![code], None, now);
-                }
-                CheckReport {
-                    halted_by_check: vec![code],
-                    skipped: true,
-                    ..Default::default()
-                }
-            }
-            ReadFail::Defer(code) => {
-                self.record_defer(code, notify);
-                CheckReport {
-                    codes: vec![code],
-                    skipped: true,
-                    ..Default::default()
-                }
-            }
+        let mut core = self.core.lock().unwrap();
+        let judged = judge_read_failure(&core.view, &core.all_halt_codes(), fail, now);
+        if commit_judged(&mut core, now, &judged.events) {
+            notify.extend(judged.notify);
+        }
+        CheckReport {
+            codes: judged.codes,
+            halted_by_check: judged.halted_by_check,
+            skipped: true,
+            ..Default::default()
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn process(
         &self,
         core: &mut Core,
         kind: CheckKind,
         cfg: &Config,
         obs: Observation,
+        holdings_again: &[(String, u64)],
         lists: OrderLists,
         notify: &mut Vec<Notify>,
     ) -> CheckReport {
@@ -416,29 +365,24 @@ impl Gateway {
         // T2
         let _ = commit_list(core, now, &judge_target(&core.view, now));
 
-        let (snap, hash) = match judge_observation(&obs, cfg) {
-            Ok(Stamped { snapshot, hash }) => (snapshot, hash),
+        let stamped = match judge_observation(&obs, holdings_again, cfg) {
+            Ok(s) => s,
             Err(code) => {
                 // nothing is recorded from this observation, the next check reads again
                 report.codes.push(code);
                 return self.finish_check(core, now, report);
             }
         };
-        if core
-            .commit(
-                now,
-                &Event::Snapshot(Box::new(SnapshotEvent {
-                    snapshot_hash: hash.clone(),
-                    snapshot: snap.clone(),
-                })),
-            )
-            .is_err()
-        {
+        if core.commit(now, &stamped.record()).is_err() {
             report.halted_by_check = core.memory_halt_codes();
             return report;
         }
 
         // ---- reconcile (R2, R9, L8)
+        let Stamped {
+            snapshot: snap,
+            hash,
+        } = stamped;
         let recon = self.reconcile_phase(core, cfg, &snap, &hash, &lists, now, notify, &mut report);
         report.reconcile_ok = recon;
 
@@ -462,7 +406,7 @@ impl Gateway {
                 reread: &obs.reread,
                 halt_codes: &halt_codes,
                 reconcile_deferred: report.reconcile_deferred,
-                plans: kind.plans(),
+                makes_plans: kind.plans(),
                 now,
             },
             &mut new_id,
@@ -472,16 +416,13 @@ impl Gateway {
     }
 
     fn finish_check(&self, core: &mut Core, now: Millis, mut report: CheckReport) -> CheckReport {
-        report.codes.sort();
-        report.codes.dedup();
-        let _ = core.commit(
-            now,
-            &Event::Check(CheckEvent {
-                codes: report.codes.clone(),
-                plan_hash: report.plan_hash.clone(),
-                forced_plan_hash: report.forced_plan_hash.clone(),
-            }),
+        let check = check_record(
+            &report.codes,
+            report.plan_hash.clone(),
+            report.forced_plan_hash.clone(),
         );
+        report.codes = check.codes.clone();
+        let _ = core.commit(now, &Event::Check(check));
         report
     }
 
@@ -537,12 +478,7 @@ fn record_plan(
     report.halted_by_check.extend(judged.halted_by_check);
     report.plan_hash = judged.plan_hash;
     report.forced_plan_hash = judged.forced_plan_hash;
-    for ev in &judged.events {
-        if let Event::Halt(h) = ev {
-            log_halt(&h.codes);
-        }
-    }
-    if commit_list(core, now, &judged.events) {
+    if commit_judged(core, now, &judged.events) {
         report.proposed = judged.proposed;
         notify.extend(judged.notify);
     }
@@ -557,6 +493,16 @@ fn log_halt(codes: &[Code]) {
             .collect::<Vec<_>>()
             .join(",")
     ));
+}
+
+/// Commits a list that may raise a system halt: the halt is logged first, as [`Gateway::halt_system`] does.
+fn commit_judged(core: &mut Core, now: Millis, events: &[Event]) -> bool {
+    for ev in events {
+        if let Event::Halt(h) = ev {
+            log_halt(&h.codes);
+        }
+    }
+    commit_list(core, now, events)
 }
 
 /// Commits one judgment's list in one ledger transaction (section 8.11 L3). Returns whether the list is in force: committed,
