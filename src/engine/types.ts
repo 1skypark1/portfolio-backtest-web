@@ -362,6 +362,9 @@ export interface BacktestResult {
   taxEstimate?: TaxEstimate
 }
 
+/** The names of the per-day series of a result: its typed-array fields. The list itself is the Rust engine's. */
+export type DailySeriesKey = { [K in keyof BacktestResult]-?: BacktestResult[K] extends Float64Array ? K : never }[keyof BacktestResult]
+
 export type BacktestOutcome = BacktestResult | BacktestFailure
 
 export interface CompareResult {

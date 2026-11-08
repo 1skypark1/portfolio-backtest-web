@@ -21,7 +21,8 @@
 | `tests/invariants.rs` | 불변식 31개 × 케이스 152건과 coverage |
 | `tests/realdata.rs` | 실제 데이터 검사. 데이터가 없으면 건너뛰었다고 크게 출력한다 |
 | `tests/internals.rs` | TS 엔진 시절 `xirr`, `computeDrawdown`, `solvePostTradeValue` 테스트를 옮긴 것(무작위 상태 2000건, XIRR 4000건 포함) |
-| `tests/result_meta.rs` | `BacktestResult::meta()`가 날짜·여섯 시계열을 뺀 나머지와 키 순서까지 같은지, null 숫자(NaN) 읽기 |
+| `tests/result_meta.rs` | `BacktestResult::meta()`가 날짜·일별 시계열(`DAILY_SERIES`)을 뺀 나머지와 키 순서까지 같은지, null 숫자(NaN) 읽기 |
+| `tests/ts_shape.rs` | TS 결과 타입과 맞대는 결과 모양 표본 `src/engine/resultShape.generated.ts`가 최신인지(갱신: `PBL_UPDATE_SHAPE=1 cargo test -p pbl-engine --test ts_shape`) |
 | `tests/single_equals_run.rs` | 한 건짜리 `compare_backtests`가 `run_backtest`와 완전히 같은지(불변식 케이스 152건과 골든 벡터) |
 
 ### API
@@ -32,7 +33,7 @@ let outcome = run_backtest(&prepared, &portfolio, &options);       // BacktestOu
 let compared = compare_backtests(&prepared, &portfolios, &options); // CompareResult
 ```
 
-시계열은 `Vec<f64>`로 두고 `BacktestResult::value()`, `twr()`, `drawdown()`, `daily_returns()`, `weights()`(일자 우선 평면 배열), `cash_weight()`로 슬라이스를 꺼낸다. `crates/pbl-wasm`은 이 슬라이스를 `Float64Array`로 JSON 없이 넘기고, 나머지는 `BacktestResult::meta()`(날짜와 여섯 시계열을 뺀 직렬화)로 JSON에 싣는다. `serde_json::to_value(&outcome)`는 TS 엔진이 내던 모양과 같다(실패·성공 모두 `status`로 구분).
+일별 시계열은 `Vec<f64>`로 두고, 이름 목록 `DAILY_SERIES`(`value`, `twr`, `drawdown`, `dailyReturns`, `weights`(일자 우선 평면 배열), `cashWeight`)가 유일한 원천이다. `BacktestResult::daily_series(이름)`으로 슬라이스를 꺼낸다. `crates/pbl-wasm`은 이 슬라이스를 `Float64Array`로 JSON 없이 넘기고(TS는 목록을 wasm의 `dailySeriesKeys()`에서 받는다), 나머지는 `BacktestResult::meta()`(날짜와 이 시계열을 뺀 직렬화)로 JSON에 싣는다. `tests/ts_shape.rs`는 결과 모양 표본 `src/engine/resultShape.generated.ts`를 쓰고(`PBL_UPDATE_SHAPE=1`로 갱신), TS가 `satisfies`로 `types.ts`와 맞대어 본다. `serde_json::to_value(&outcome)`는 TS 엔진이 내던 모양과 같다(실패·성공 모두 `status`로 구분).
 
 `Portfolio::weights`의 키 순서가 모든 자산별 배열의 순서를 정한다. JSON에서 읽을 때 `OrderedMap`이 순서를 지킨다.
 `BacktestOptions`의 금액·비용 숫자와 `Portfolio::weights`의 값은 JSON `null`을 `NaN`으로 읽는다(`JSON.stringify`가 NaN·무한대를 `null`로 쓰므로, 요청이 파싱 오류가 되지 않고 `invalid_options`·`invalid_weights`로 돌아오게 한다). `PreparedDataset::from_json_str`/`from_value`는 틀린 `schemaVersion`을 필드 누락보다 먼저 알린다. `schemaVersion`은 숫자 1이면 `1.0`으로 써도 된다. `generatedAt`, `sourceId`, `sourceLabel`, `seasonallyAdjusted`, `note`, `staleDays`는 표시용 메타데이터라 없거나 형식이 달라도 숫자가 유효한 데이터셋을 거절하지 않는다(계약의 필수 필드 목록을 따른다). 세그먼트의 `level`·`start`·`end`는 그대로 필수다.
@@ -42,7 +43,7 @@ let compared = compare_backtests(&prepared, &portfolios, &options); // CompareRe
 
 ```bash
 . "$HOME/.cargo/env"
-cargo test --locked -p pbl-engine                    # 단위 30, 골든 9, 불변식 36, internals 8, result_meta 2, single_equals_run 2, 실제 데이터 1(바이너리 하니스)
+cargo test --locked -p pbl-engine                    # 단위 30, 골든 9, 불변식 36, internals 8, result_meta 2, ts_shape 1, single_equals_run 2, 실제 데이터 1(바이너리 하니스)
 cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 ```

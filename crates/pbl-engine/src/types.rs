@@ -961,30 +961,34 @@ pub struct BacktestResult {
     pub tax_estimate: Option<TaxEstimate>,
 }
 
+/// The per-day series of a result, as named in its JSON: the one list. The wasm layer sends exactly these as typed
+/// arrays and `ResultMeta` leaves exactly these (and `dates`) out; the TypeScript side asks the wasm module for the
+/// list instead of keeping its own (`tests/result_meta.rs` ties the list to the result's fields).
+pub const DAILY_SERIES: [&str; 6] = [
+    "value",
+    "twr",
+    "drawdown",
+    "dailyReturns",
+    "weights",
+    "cashWeight",
+];
+
 impl BacktestResult {
-    /// The series below are `Vec<f64>`; a wasm layer can hand these slices out as `Float64Array` without JSON.
-    pub fn value(&self) -> &[f64] {
-        &self.value
-    }
-    pub fn twr(&self) -> &[f64] {
-        &self.twr
-    }
-    pub fn drawdown(&self) -> &[f64] {
-        &self.drawdown
-    }
-    pub fn daily_returns(&self) -> &[f64] {
-        &self.daily_returns
-    }
-    /// Row-major, `dates.len() * asset_ids.len()` values.
-    pub fn weights(&self) -> &[f64] {
-        &self.weights
-    }
-    pub fn cash_weight(&self) -> &[f64] {
-        &self.cash_weight
+    /// One per-day series by its JSON name (see [`DAILY_SERIES`]); `weights` is row-major, `dates * assets` values.
+    pub fn daily_series(&self, key: &str) -> Option<&[f64]> {
+        match key {
+            "value" => Some(&self.value),
+            "twr" => Some(&self.twr),
+            "drawdown" => Some(&self.drawdown),
+            "dailyReturns" => Some(&self.daily_returns),
+            "weights" => Some(&self.weights),
+            "cashWeight" => Some(&self.cash_weight),
+            _ => None,
+        }
     }
 }
 
-/// Everything in a [`BacktestResult`] except the `dates` and the six per-day series. The wasm layer serialises this
+/// Everything in a [`BacktestResult`] except the `dates` and the per-day series ([`DAILY_SERIES`]). The wasm layer serialises this
 /// as JSON and hands the series over as typed arrays, so a long run never goes through JSON text. Field names and
 /// order match `BacktestResult`; `tests/result_meta.rs` fails when the two drift apart.
 #[derive(Debug, Serialize)]
@@ -1103,16 +1107,17 @@ impl BacktestOutcome {
                 }
                 let days = result.dates.len();
                 let assets = result.asset_ids.len();
-                let series = [
-                    ("value", result.value.len(), days),
-                    ("twr", result.twr.len(), days),
-                    ("drawdown", result.drawdown.len(), days),
-                    ("dailyReturns", result.daily_returns.len(), days),
-                    ("cashWeight", result.cash_weight.len(), days),
-                    ("weights", result.weights.len(), days * assets),
-                ];
-                if let Some((name, got, want)) = series.iter().find(|(_, got, want)| got != want) {
-                    return Err(format!("{name} has {got} values, expected {want}"));
+                // `weights` has a row per day and a column per asset; every other series has a value per day.
+                for name in DAILY_SERIES {
+                    let got = result.daily_series(name).map_or(0, <[f64]>::len);
+                    let want = if name == "weights" {
+                        days * assets
+                    } else {
+                        days
+                    };
+                    if got != want {
+                        return Err(format!("{name} has {got} values, expected {want}"));
+                    }
                 }
                 // The per-day series reach a browser as typed arrays separate from the metadata, so a swapped or
                 // misrouted series has the right length. Each one is tied to a number of the metadata that the

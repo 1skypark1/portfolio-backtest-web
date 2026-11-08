@@ -8,7 +8,7 @@ UI는 백테스트 엔진을 이 폴더의 `EngineApi`로만 부른다. 엔진�
 |---|---|
 | `types.ts` | `EngineApi`, 메시지 프로토콜(`ToWorker`/`FromWorker`), `Transport`, `CompareJob`, `RunOutcome`/`CompareOutcome` |
 | `wasm.ts` | wasm 모듈 초기화(`loadWasm()`, 스레드당 한 번). 브라우저와 Worker는 Vite가 번들한 `.wasm`을 받고, vitest는 `src/test-support/wasmSetup.ts`가 바이트로 먼저 올려 둔다 |
-| `wasmEngine.ts` | `EngineApi` 어댑터. 데이터셋을 JSON 문자열로 한 번 올리고, 비교 한 번을 메타데이터 JSON과 여섯 시계열 `Float64Array`로 받아 `CompareResult`로 조립한다 |
+| `wasmEngine.ts` | `EngineApi` 어댑터. 데이터셋을 JSON 문자열로 한 번 올리고, 비교 한 번을 메타데이터 JSON과 일별 시계열 `Float64Array`(목록은 Rust의 `DAILY_SERIES`)로 받아 `CompareResult`로 조립한다 |
 | `host.ts` | 엔진 쪽 코드. 데이터셋을 들고 있다가 `run` 요청 하나를 `runComparison` 전체(환산, 예측 빗나감 재실행, 실패 이름 붙이기)로, `compare` 요청을 날 비교 여러 건으로 답한다. `Worker`를 모른다 |
 | `worker.ts` | Worker 진입점. `host`를 postMessage에 연결한다. 엔진을 고르는 줄은 여기 한 곳이다 |
 | `workerTransport.ts` | `new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })` |

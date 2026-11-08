@@ -1,17 +1,8 @@
-//! `BacktestResult::meta` must carry every serialised field except `dates` and the six per-day series, in the same
+//! `BacktestResult::meta` must carry every serialised field except `dates` and the per-day series, in the same
 //! order, with the same values. The wasm layer relies on it to send the series as typed arrays instead of JSON.
 
-use pbl_engine::{BacktestOptions, Portfolio, PreparedDataset, run_backtest};
+use pbl_engine::{BacktestOptions, DAILY_SERIES, Portfolio, PreparedDataset, run_backtest};
 use serde_json::{Value, json};
-
-const SERIES: [&str; 6] = [
-    "value",
-    "twr",
-    "drawdown",
-    "dailyReturns",
-    "weights",
-    "cashWeight",
-];
 
 fn dataset() -> PreparedDataset {
     let dates = ["2023-01-31", "2023-02-01", "2023-02-02", "2023-02-03"];
@@ -57,7 +48,7 @@ fn meta_is_the_result_without_dates_and_series() {
     };
     let expected: Vec<&String> = full
         .keys()
-        .filter(|k| *k != "dates" && !SERIES.contains(&k.as_str()))
+        .filter(|k| *k != "dates" && !DAILY_SERIES.contains(&k.as_str()))
         .collect();
     let actual: Vec<&String> = meta.keys().collect();
     assert_eq!(
@@ -67,6 +58,26 @@ fn meta_is_the_result_without_dates_and_series() {
     for key in expected {
         assert_eq!(meta[key], full[key], "{key}");
     }
+    // The list names exactly the per-day series: each is an array of numbers in the result and reachable by name.
+    for key in DAILY_SERIES {
+        assert!(full[key].is_array(), "{key} is a series of the result");
+        let series = result.daily_series(key).expect("reachable by name");
+        assert_eq!(
+            series.len(),
+            full[key].as_array().map_or(0, Vec::len),
+            "{key}"
+        );
+    }
+    assert!(result.daily_series("dates").is_none());
+    let moved: Vec<&String> = full
+        .keys()
+        .filter(|k| !meta.contains_key(*k) && *k != "dates")
+        .collect();
+    assert_eq!(
+        moved,
+        DAILY_SERIES.iter().collect::<Vec<_>>(),
+        "the fields meta leaves out are DAILY_SERIES, in order"
+    );
 }
 
 #[test]

@@ -29,8 +29,14 @@ describe('the wasm engine behind the seam', () => {
     expect(r!.finalValue).toBeCloseTo(627 + 408, 9)
     // The module is up already (test setup), so `initSync` only hands back its exports; its argument is not read.
     const { memory } = initSync({ module: new Uint8Array(0) })
-    for (const key of ['value', 'twr', 'drawdown', 'dailyReturns', 'weights', 'cashWeight'] as const) {
-      const array = r![key]
+    // The series are whatever the Rust list says, and they are the typed arrays of the result and nothing else.
+    const { dailySeriesKeys } = await loadWasm()
+    const keys = dailySeriesKeys()
+    expect(keys.length).toBeGreaterThan(0)
+    const typed = Object.entries(r!).filter(([, v]) => ArrayBuffer.isView(v)).map(([k]) => k)
+    expect(typed.sort()).toEqual([...keys].sort())
+    for (const key of keys) {
+      const array = (r as unknown as Record<string, Float64Array>)[key]!
       expect(array).toBeInstanceOf(Float64Array)
       expect(array.buffer).not.toBe(memory.buffer)
       expect(array.byteOffset).toBe(0)

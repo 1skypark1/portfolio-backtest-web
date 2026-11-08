@@ -2,6 +2,13 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-08: #15 TS 결과 타입·시리즈 목록 기계 검사 (구현 세션, Claude Sonnet 5.5 medium)
+
+- 결과: 결과 모양의 원천이 Rust 하나다. `crates/pbl-engine/tests/ts_shape.rs`가 표본 `CompareResult`(세금 추정·리밸런싱·실패의 갭·경고가 든, 숫자는 0, 배열은 항목 합침)를 `src/engine/resultShape.generated.ts`로 쓰고(`PBL_UPDATE_SHAPE=1`로 갱신), 오래되면 시험이 실패한다. TS는 그 표본을 `satisfies OnTheWire<CompareResult>`(선택 필드도 필수로 본다)로 `types.ts`와 맞댄다. 일별 시계열 목록은 `DAILY_SERIES` 하나이고 wasm이 `dailySeriesKeys()`로 내며(`Series` 열거형 폐지, `series(index, 이름)`), TS 어댑터는 그 목록으로 조립하고 `DailySeriesKey`(타입)와의 일치는 생성 파일이 컴파일 시점에 맞댄다. `from_value` 길이 검사와 `result_meta` 시험도 같은 목록을 쓴다.
+- 시연: Rust 쪽에서 `tradeCount`를 `tradeCnt`로 바꾸면 `ts_shape`이 실패하고(재생성 안내), TS 쪽에서 이름을 바꾸면 `tsc`가 `resultShape.generated.ts`에서 실패한다. 계산 결과와 화면은 바뀌지 않았다. 새 의존성 없음.
+- 1차 검토: 차단 1, 수정 권장 12 (Standards 차단 0·권장 6, Spec 차단 1·권장 6, 중복 포함). 차단: 선택 필드를 Rust에서 빼도 통과 → 표본의 배열 객체 합침과 `OnTheWire`의 선택 필드 필수화로 고침. 권장: 시계열 목록 손 사본 2곳(길이 검사, wasm 시험)과 README 3곳을 고침, 시계열 키와 `Float64Array` 필드의 일치 검사를 생성 파일에 추가, 영어 오류 문구를 한국어로, 주석 정정. 남긴 것: 열거형 값 전체·`| null` 여부·`decisionDate` 문자열 쪽·`rolling` 원소 검사(표본에 든 값만 본다), 표본의 날짜·메시지 문구는 그대로라 바뀌면 재생성이 필요하다.
+- 게이트: 워크트리 `check`의 typecheck·vitest 881(건너뜀 43, 데이터 없음)·cargo·도구 통과(`.venv` 없어 pytest는 원본 체크아웃에서).
+
 ## 2026-11-08: #19 점검 판정 ③: P11·P13 정산과 장부 상태 질의 정리 (구현 세션, Claude Sonnet 5.5 high → Claude Opus 5.5 high)
 
 - 모델: 0단계(model·effort 확인)는 Sonnet high, 시작 메시지부터 구현·검토·병합은 Opus high(Rust 크레이트 B 승격).
