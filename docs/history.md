@@ -31,6 +31,7 @@
   - 세지 않은 것: Spec (a) "Core에서 목록 중간 삽입 실패를 시험하지 못함". 장부 연결이 비공개라 주입할 수 없고, 장부 시험이 이 경우를 덮어서 리뷰어가 받아들였다. 다시 셀지는 지휘 세션이 판단한다.
 - 재검토(636bdca): 차단 0. data-auditor: 차단 0, 수정 권장 1(DA7, 위와 같은 항목).
 - 게이트: 원본 체크아웃(트리 `e7424e091fc7`)에서 `check`가 통과했다. vitest 856(건너뜀 1: wasm↔native, `check:data`가 돌린다), pytest 933, 실데이터 4/4, cargo(장부 57, 게이트웨이 전체, 무시 0), 도구 60. 데이터·엔진 경로가 아니라서 `check:data`는 돌리지 않았다.
+- CI: `56b785e`의 `main` 실행 42453954189 통과(https://github.com/1skypark1/portfolio-backtest-web/actions/runs/42453954189). push 전 검사: gitleaks 유출 없음, e2e 142 통과, cargo-deny 통과(기존 경고만).
 
 ## 2026-11-08: #13 엄격 대조: 필드 카탈로그와 사례 분류 (구현 세션, Claude Sonnet 5.5 medium)
 
