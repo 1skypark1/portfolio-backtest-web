@@ -2,6 +2,13 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-08: #14 wasm 대조를 같은 프로토콜로 (구현 세션, Claude Sonnet 5.5 medium)
+
+- 결과: wasm 대조가 native와 같은 카탈로그의 모든 필드(세금, 리밸런싱, 경고 코드, rolling, `periodPartial`)를 비교한다. `wasmCases.test.ts`는 조립한 결과를 파일로 쓰기만 하고, Rust `run_cases --from-results`가 `BacktestOutcome::from_value`(결과 타입 전체 `deny_unknown_fields`, 빠진 필드 거부, `rebalanceRule` 왕복 확인, 일별 시계열 길이와 메타데이터 맞물림 확인)로 읽어 `engine_output_wasm.json`을 만든다. `check:data` 마지막 단계가 이를 `verify_engine.py --compare --engine-label wasm`에 넘긴다. TS 쪽 대조 기록 변환·비교 코드는 없다.
+- 1차 검토: 차단 1, 수정 권장 6. 차단은 밴드 폭이 정수인 사례 113건에서 `rebalanceRule` 왕복 비교가 `5`와 `5.0`을 다르게 본 것(수 비교로 고침, 시험 추가). 권장: 결과 파일 오래됨(실데이터 없이 쓰기를 실패로), 시계열 길이 검사, 신뢰도 구간 메타데이터 한계 문서화, usage 주석, 시험 중복·실패 경로 시험 보강. data-auditor: 차단 0, 수정 권장 2(시계열 값이 어떤 기록에도 없음 → 메타데이터 숫자와의 맞물림 검사 추가, `data/verification/*`를 화이트리스트로 뒤집음), 선택 2(결과 파일 출처 메타, 다중 포트폴리오 인덱스 경로)는 남김.
+- 한계: 일별 시계열의 개별 값과 `reliability.segments`의 선택 메타데이터는 어떤 대조 기록에도 없다(CONTRACT 해석 확정 19.5). 워크트리에는 `.venv`와 실데이터가 없어 pytest·`check:data`는 원본 체크아웃에서 돌렸다.
+- 마찰과 결정: 없음.
+
 ## 2026-11-08: #18·#21·#23 병합의 routing-state 갱신 (지휘 세션, Claude Opus 5.5)
 
 - `main`에 들어간 순서: #21(React UI 결함) → #23(React UI 결함) → #18(Rust 크레이트 결함). #21·#23의 `main` CI는 통과했고 #18의 실행 42460112802는 진행 중이다.
