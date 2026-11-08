@@ -26,7 +26,7 @@ export function MissingDataScreen({ baseUrl, problems, invalid, onLoaded }: { ba
   }
 
   return (
-    <main className="missing" data-testid="missing-data">
+    <section className="missing" data-testid="missing-data">
       <div className="plate missing__plate">
         <h1 className="missing__title">{invalid ? '데이터 파일을 믿을 수 없어 열지 않았습니다' : '데이터를 불러오세요'}</h1>
         {invalid ? (
@@ -100,6 +100,6 @@ export function MissingDataScreen({ baseUrl, problems, invalid, onLoaded }: { ba
           ) : null}
         </section>
       </div>
-    </main>
+    </section>
   )
 }

@@ -2,6 +2,14 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-08: #23 탭별 관문 (구현 세션, Claude Sonnet 5.5 medium)
+
+- 한 일: 실험실이 자기 관문(dataset 읽기, 엔진의 dataset 검증, 엔진 첫 실행, 설정 저장소)을 갖는다. `useLabData`가 앱 시작 때 백그라운드로 dataset을 읽고, `LabTab`이 그 결과(읽는 중, 데이터 없음, 엔진 불가, 실행)를 실험실 패인 안에만 보인다. `App`과 `AppShell`은 탭 주소와 내비게이션만 맡고, 시장·계좌 탭은 실험실을 기다리지 않는다(X4). 공유 링크는 라우터가 처음 주소의 것까지 `onShare`로 넘기고(예전에는 저장소가 시작할 때 `location.hash`를 읽었다), 셸이 `ShareRequest`(해시, seq)로 들고 있다가 실험실의 `StoreProvider`가 시작 때 한 번, 이후에는 seq로 한 번씩 적용한다. 설정 대화상자는 데이터가 없어도 열린다(데이터 구역만 빠짐). URL·탭 순서는 그대로다.
+- 미리 읽기냐 탭에서 읽기냐: 앱 시작 때 백그라운드로 읽는 쪽을 골랐다. 실데이터(원본 체크아웃 `public/data`) 첫 표시(이동부터 KPI 첫 표시 뒤 2프레임) 7회 중앙값은 변경 전 105ms(105–226), 후 106ms(105–174)로 같다(`e2e/perf-first-display.spec.ts`, `PBL_PERF=1`. 같은 page에서 `about:blank`를 거쳐 다시 여는 방식이라 HTTP 캐시가 남을 수 있다. 응답을 `route.fulfill`로 주는 실데이터 모드에는 해당 없음). 탭에서 읽기는 다른 탭으로 시작해 실험실로 갈 때만 이득이라 택하지 않았다.
+- 시험: `e2e/tab-gates.spec.ts`(dataset 실패와 wasm 실패 픽스처에서 `#/rebalance`, `#/home`, `#/market`이 열리고 실험실만 실패 화면을 보임, 공유 링크를 실험실이나 다른 탭에서 열기, 실험실이 열린 채 도착한 링크를 한 번 적용, 폰 폭에서 실패 화면이 탭 막대 위에서 끝남), `src/state/storeShare.test.tsx`, `router.test.ts`(처음 주소의 링크도 넘기는 기대값). 기존 e2e는 고치지 않았다.
+- 1차 검토: 차단 1, 수정 권장 6. 차단(폰에서 실험실 실패 화면이 패인 높이를 넘쳐 잘림)은 패인 안에서 채우고 스크롤하게 고치고 e2e를 더했다. 수정 권장: 중첩 `<main>`을 `<section>`으로, 로딩 스플래시도 같은 CSS로, 실패 e2e가 실패가 나타난 뒤에 보게, 공유 링크 단위 시험, 측정값 기록(이 항목), 낡은 주석과 중복 import. 재검토는 하지 않았다(차단 수정이 CSS 한 규칙과 e2e 하나).
+- 게이트: 워크트리 typecheck, vitest, cargo, `test:e2e` 149건 통과.
+
 ## 2026-11-08: #17 점검 판정 ①: 대사와 첫 대사 (구현 세션, Claude Sonnet 5.5 high)
 
 - 한 일: 게이트웨이 점검 루프의 대사 단계(`reconcile_phase`)를 새 순수 module `crates/pbl-gateway/src/judgment.rs`의 `judge_reconcile`로 옮겼다. 입력은 `&LedgerView`(질의), 관측, 주문 목록, `now`, 설정, R7 대기 시작 시각이고 출력은 커밋할 이벤트의 순서 있는 목록, 보내야 할 알림, 대사 결과(`reconcile_ok`, `deferred`), 다음 대기 시작 시각이다. Core·IO·시계 읽기가 없다. 첫 대사와 정기 대사가 같은 모양(이벤트 목록)이고, 루프는 목록을 `Core::commit_all` 한 번으로 커밋한 뒤 알린다. 이 경로의 `let _ = core.commit` 결과 버리기가 없어졌다. 목록 일부만 장부에 남는 일이 없고, 커밋이 실패하면 `LEDGER_WRITE_FAILED` 메모리 정지다(앵커만 실패해 목록이 반영됐으면 알림은 보낸다). 이벤트 종류·페이로드·`v`는 바뀌지 않았다. 알림 기록 `NOTIFY_SENT`는 목록 안에서 `HALT` 뒤, `RECONCILE` 앞에 같은 자리로 들어간다(첫 대사는 맨 뒤, 이전과 같다). N4 판정은 `may_notify` 한 곳이다.

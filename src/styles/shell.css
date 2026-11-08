@@ -882,6 +882,17 @@ b {
   height: 100%;
 }
 
+/* The lab's own gate screens (loading, missing data, engine unavailable) sit in the pane, not in the page: they fill it
+   and scroll inside it, so a long list of problems never runs under the tab bar. */
+.view__pane > .missing,
+.view__pane > .splash {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding-left: max(var(--gutter), var(--lead, 0px));
+}
+
 /* Disclosure rows and text-link buttons in the panels are pressed like anything else. */
 .lab-results summary,
 .panels summary {

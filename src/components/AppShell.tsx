@@ -1,5 +1,5 @@
-// Page frame: the navigation (bottom tabs, icon rail or sidebar by width) and the screen it selects. One run feeds
-// everything under it, so the display, the panels and the detail charts always agree.
+// Page frame: the navigation (bottom tabs, icon rail or sidebar by width) and the screen it selects. It owns the
+// address and nothing else: each tab brings its own gate (the lab's is src/components/LabTab.tsx).
 
 import { useState } from 'react'
 import { useLabData } from '../data/useLabData'
