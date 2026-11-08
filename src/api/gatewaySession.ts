@@ -122,6 +122,25 @@ export function createGatewaySession(adapter: Gateway, onPhase: (phase: Phase) =
   }
 }
 
+/**
+ * The one way a late answer is dropped: each read takes a signal from `begin()`, which aborts the one before it. A reader
+ * checks `signal.aborted` after it awaits and, when set, does nothing with the answer. `abort()` is the screen going away.
+ */
+export function createLatest(): { begin(): AbortSignal; abort(): void } {
+  let controller: AbortController | null = null
+  return {
+    begin() {
+      controller?.abort()
+      controller = new AbortController()
+      return controller.signal
+    },
+    abort() {
+      controller?.abort()
+      controller = null
+    },
+  }
+}
+
 /** What a failed read or action means to the owner, in one line. */
 export function errorText(error: unknown): string {
   if (!(error instanceof GatewayError)) return '예기치 않은 오류가 났습니다.'

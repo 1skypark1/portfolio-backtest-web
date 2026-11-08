@@ -10,6 +10,21 @@
 - 1차 검토: 차단 1, 수정 권장 6. 차단(폰에서 실험실 실패 화면이 패인 높이를 넘쳐 잘림)은 패인 안에서 채우고 스크롤하게 고치고 e2e를 더했다. 수정 권장: 중첩 `<main>`을 `<section>`으로, 로딩 스플래시도 같은 CSS로, 실패 e2e가 실패가 나타난 뒤에 보게, 공유 링크 단위 시험, 측정값 기록(이 항목), 낡은 주석과 중복 import. 재검토는 하지 않았다(차단 수정이 CSS 한 규칙과 e2e 하나).
 - 게이트: 워크트리 typecheck, vitest, cargo, `test:e2e` 149건 통과.
 
+## 2026-11-08: #12 묶음 첫 병합들의 routing-state 갱신 (지휘 세션, Claude Opus 5.5)
+
+- `main`에 들어간 순서: #22(React UI 중간) → #13(엔진·계산·데이터 결함) → #16(Rust 크레이트 결함) → #20(React UI 결함) → #17(Rust 크레이트 중간). 다섯 커밋의 `main` CI가 모두 통과했다.
+- B 승격: Rust 크레이트가 연속 결함 2회(M6 S8 재검토 묶음, #16)라 Sonnet high → Opus high. 막 시작한 #18과 대기 중인 #19를 `set_session_model`로 Opus로 바꿨다(#18은 첫 턴을 Sonnet으로 시작했고 다음 턴부터 Opus).
+- 지휘 세션이 여러 이벤트 동안 깨어나지 않아 #17·#20·#22의 병합과 CI를 늦게 보았다. 소유자가 "작업하고 있어?"로 물어 확인했고, 그때 #18·#21·#23을 열었다. #13은 CI 통과 뒤 이슈를 닫지 않고 멈춰 있어 이어 가라고 보냈다.
+- 마찰 F34: #22 세션이 락 없이 원본 체크아웃 `main`에 기록 커밋과 staged 변경을 만들어 #20의 게이트 표시를 막았고, 스스로 되돌렸다. push되지 않았고 잃은 커밋은 없다.
+
+## 2026-11-08: #21 게이트웨이 세션: 리밸런스·기록·목표 화면 (구현 세션, Claude Sonnet 5.5 medium)
+
+- 한 일: 리밸런스, 기록, 목표 대화상자가 #20의 세션 gateway(가드 달린 adapter)로만 읽고 동작한다. 건너뛰기·추가 자금·목표 제안은 `accountActions.ts`(React 없음, 결과는 `Outcome`), 기록 쪽수 읽기는 `logFeed.ts`가 맡는다. 늦은 답 버리기는 세션 module의 `createLatest`(읽기마다 신호를 받고 앞의 읽기를 중단) 한 방식으로 `useResource`, 기록, 목표 읽기가 같이 쓴다. `useResource`의 직접 호출용 401 처리는 없앴다(401 해석은 세션 module에만 있다). 목표 화면의 `SESSION_REQUIRED`·`RATE_LIMITED` 별도 문구를 지워 오류 코드가 네 화면에서 같은 문장이다. 서명 거부 401은 세션을 유지하고 안내 문장을 낸다.
+- 시험: `accountScreens.test.tsx`(메모리 adapter: 동작 중 만료, 읽기 중 만료, 늦은 답 버리기, 서명 거부, 오류 문구, 직접 HTTP import 금지), e2e `account-session.spec.ts`에 리밸런스 건너뛰기 중 만료 1건. `e2e/account.spec.ts`는 고치지 않았다.
+- 1차 검토: 차단 1, 수정 권장 6 (Spec 축 차단: 목표 화면의 RATE_LIMITED 문구가 공통 문구와 달랐다. 고쳤고 시험을 더했다. 권장: 늦은 답 버리기 한 방식으로 통일, 필터를 바꾼 뒤 "더 보기"가 종류를 섞던 것, 주석 오기, eslint 예외 근거, 들여쓰기, 테스트 보강. 모두 반영). 재검토는 하지 않았다(수정이 문구 삭제와 한 방식 통일이다).
+- 한계: `LoginScreen`(열린 호출만 쓴다, 401이 세션 만료가 아니다)과 `PushToggle`/`push.ts`는 직접 HTTP 함수를 부른다. 푸시 키·구독의 401은 세션을 끝내지 않는다(후속 후보).
+- 게이트: 워크트리 `npm run check`는 vitest·cargo까지 통과하고 pytest 단계에서 `.venv`가 없어 멈췄다(TS만 바뀜). `npm run test:e2e` 145건 통과. 원본 체크아웃 `check`는 병합 단계에서 돌린다.
+
 ## 2026-11-08: #17 점검 판정 ①: 대사와 첫 대사 (구현 세션, Claude Sonnet 5.5 high)
 
 - 한 일: 게이트웨이 점검 루프의 대사 단계(`reconcile_phase`)를 새 순수 module `crates/pbl-gateway/src/judgment.rs`의 `judge_reconcile`로 옮겼다. 입력은 `&LedgerView`(질의), 관측, 주문 목록, `now`, 설정, R7 대기 시작 시각이고 출력은 커밋할 이벤트의 순서 있는 목록, 보내야 할 알림, 대사 결과(`reconcile_ok`, `deferred`), 다음 대기 시작 시각이다. Core·IO·시계 읽기가 없다. 첫 대사와 정기 대사가 같은 모양(이벤트 목록)이고, 루프는 목록을 `Core::commit_all` 한 번으로 커밋한 뒤 알린다. 이 경로의 `let _ = core.commit` 결과 버리기가 없어졌다. 목록 일부만 장부에 남는 일이 없고, 커밋이 실패하면 `LEDGER_WRITE_FAILED` 메모리 정지다(앵커만 실패해 목록이 반영됐으면 알림은 보낸다). 이벤트 종류·페이로드·`v`는 바뀌지 않았다. 알림 기록 `NOTIFY_SENT`는 목록 안에서 `HALT` 뒤, `RECONCILE` 앞에 같은 자리로 들어간다(첫 대사는 맨 뒤, 이전과 같다). N4 판정은 `may_notify` 한 곳이다.

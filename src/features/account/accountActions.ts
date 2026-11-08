@@ -1,0 +1,61 @@
+// What the Rebalance and target screens do through the gateway, and the one-line Korean answer to each failure. No React
+// in here, so a test drives it with the in-memory gateway. A 401 from the guarded gateway has already ended the session
+// (the login screen takes over) or, for the target signature, been turned into SIGNATURE_REJECTED by the session module:
+// nothing here decides what a 401 means.
+
+import { GatewayError, type Contribution, type Gateway, type Target } from '../../api/gateway'
+import { errorText } from '../../api/gatewaySession'
+import { isCancelled } from './webauthn'
+
+export type Outcome<T> = { ok: true; value: T } | { ok: false; message: string; /** The plan changed under the screen: read it again. */ refresh: boolean }
+
+const failed = (message: string, refresh = false): { ok: false; message: string; refresh: boolean } => ({ ok: false, message, refresh })
+
+/** Skips the plan. A plan that is no longer open is not an error to retry: the screen reads again. */
+export async function skipPlan(gateway: Gateway, planId: string): Promise<Outcome<void>> {
+  try {
+    await gateway.postSkip(planId)
+    return { ok: true, value: undefined }
+  } catch (error) {
+    if (error instanceof GatewayError && (error.code === 'plan-not-open' || error.code === 'unknown-plan')) {
+      return failed('이 계획은 더 이상 열려 있지 않습니다. 화면을 새로 읽습니다.', true)
+    }
+    return failed(errorText(error))
+  }
+}
+
+export async function calculateContribution(gateway: Gateway, usd: string): Promise<Outcome<Contribution>> {
+  try {
+    return { ok: true, value: await gateway.getContribution(usd) }
+  } catch (error) {
+    return failed(error instanceof GatewayError && error.code === 'invalid_amount' ? '금액을 확인하세요.' : errorText(error))
+  }
+}
+
+function targetMessage(error: unknown): string {
+  if (isCancelled(error)) return '패스키 확인을 취소했거나 시간이 지났습니다. 변경은 보내지 않았습니다.'
+  if (error instanceof GatewayError) {
+    switch (error.code) {
+      case 'target-unchanged':
+        return '현재 목표와 같습니다. 바꾼 것이 없습니다.'
+      case 'invalid_target':
+        return '게이트웨이가 이 목표를 받지 않았습니다. 종목 코드, 비중 합계, 상하한을 확인하세요.'
+      case 'UV_REQUIRED':
+        return '방금 한 패스키 확인이 이 변경에 인정되지 않았습니다. 다시 시도하세요.'
+    }
+  }
+  return errorText(error)
+}
+
+/**
+ * Proposes the target: a fresh passkey signature for this purpose first, then the change. `sign` is the browser's passkey
+ * step (injected, so a test needs no authenticator).
+ */
+export async function proposeTarget(gateway: Gateway, target: Target, sign: (options: unknown) => Promise<unknown>): Promise<Outcome<{ effectiveAt: string }>> {
+  try {
+    await gateway.authVerify(await sign(await gateway.authOptions()), 'target')
+    return { ok: true, value: await gateway.postTarget(target) }
+  } catch (error) {
+    return failed(targetMessage(error))
+  }
+}
