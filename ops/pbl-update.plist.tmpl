@@ -5,9 +5,11 @@
   (__LABEL__, __REPO__, __LOG__); nothing else is substituted and no secret goes in this file.
 
   What runs: the original checkout's .venv python runs scripts/update_data.py --incremental, wrapped by ops/auto-update-run.sh
-  so every run leaves a timestamped START and OK/FAILED line in the log. Weekdays only, 07:00 in the system time zone: the
-  NYSE session of the previous day has closed by then (16:00 New York is 05:00 KST in summer, 06:00 in winter), and update_data.py itself
-  drops a session that is still running.
+  so every run leaves a timestamped START and OK/FAILED line in the log. Every day, 08:00 in the system time zone. By then
+  the previous day's sessions are complete in winter too: NYSE closes 16:00 New York (06:00 KST in winter), and the futures
+  rows (COMEX, ICE) close 17:00 and count as complete from 17:30 (pipeline/market.py `futures`), which is 07:30 KST in
+  winter, so 07:00 missed them. Saturday picks up Friday's US close; the weekend runs add bitcoin's UTC days. A run with
+  nothing new is the same path as a US holiday. update_data.py itself drops a session that is still running.
 
   Overlap: update_data.py takes data/.update.lock (CONTRACT section 1). A second run while one is live exits 1 without
   touching the data, and the log says why. launchd also never starts a job that is still running.
@@ -40,13 +42,7 @@
     <string>utf-8</string>
   </dict>
   <key>StartCalendarInterval</key>
-  <array>
-    <dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>0</integer></dict>
-    <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>0</integer></dict>
-    <dict><key>Weekday</key><integer>3</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>0</integer></dict>
-    <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>0</integer></dict>
-    <dict><key>Weekday</key><integer>5</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>0</integer></dict>
-  </array>
+  <dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>
   <key>StandardOutPath</key>
   <string>__LOG__</string>
   <key>StandardErrorPath</key>

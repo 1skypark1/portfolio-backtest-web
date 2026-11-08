@@ -69,14 +69,14 @@ auto-update install: $mode
   Job:      $LABEL
   Runs:     $repo/.venv/bin/python $repo/scripts/update_data.py --incremental
             (through $repo/ops/auto-update-run.sh, working folder $repo)
-  Schedule: weekdays 07:00, system clock (now: $(date '+%Z %z'))
+  Schedule: every day 08:00, system clock (now: $(date '+%Z %z'))
   Log:      $log (START and OK or FAILED lines, update_data.py output)
   Lock:     data/.update.lock; a run that finds it held exits 1 and says so in the log
 
 It will NOT: run an update now, touch data/, the gateway or /usr/local/lib/pbl, or write anywhere else.
 EOF
 if [ "$(date +%z)" != "+0900" ]; then
-  echo "WARNING: the system time zone is not KST (+0900); 07:00 follows the system clock, so the run will not be at 07:00 KST."
+  echo "WARNING: the system time zone is not KST (+0900); 08:00 follows the system clock, so the run will not be at 08:00 KST."
 fi
 if [ ! -d "$repo/data/normalized" ]; then
   echo "WARNING: $repo/data/normalized is missing: there is no data baseline here, so every update would fail."
@@ -110,7 +110,7 @@ done
 
 cat <<EOF
 
-Done. The job is registered and will run on the next weekday 07:00. Nothing was run now.
+Done. The job is registered and will run at the next 08:00. Nothing was run now.
 Check it: launchctl print $domain/$LABEL | head -20
 Run once now (optional): launchctl kickstart $domain/$LABEL ; then tail -n 20 "$log"
 Remove: ops/uninstall-auto-update.sh --apply

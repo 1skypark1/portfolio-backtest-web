@@ -1,6 +1,6 @@
 # 데이터 자동 업데이트
 
-평일 아침 7시(시스템 시간대, KST 기준)에 원본 체크아웃에서 `update_data.py --incremental`을 도는 launchd 사용자 작업이다. 시장 탭이 최신이려면 업데이트가 매일 돌아야 해서 만들었다([#1](https://github.com/1skypark1/portfolio-backtest-web/issues/1)). 소유자의 일반 사용자 계정에서만 설치한다. M6 게이트웨이(서비스 사용자 `pblsvc`의 LaunchAgent, [런북](m6/runbook.md))와는 라벨, 파일, 사용자가 모두 따로다.
+매일 아침 8시(시스템 시간대, KST 기준)에 원본 체크아웃에서 `update_data.py --incremental`을 도는 launchd 사용자 작업이다. 시장 탭이 최신이려면 업데이트가 매일 돌아야 해서 만들었다([#1](https://github.com/1skypark1/portfolio-backtest-web/issues/1)). 소유자의 일반 사용자 계정에서만 설치한다. M6 게이트웨이(서비스 사용자 `pblsvc`의 LaunchAgent, [런북](m6/runbook.md))와는 라벨, 파일, 사용자가 모두 따로다.
 
 ## 무엇이 설치되나
 
@@ -9,7 +9,8 @@
 | 라벨 | `local.pbl.update` |
 | 정의 | `~/Library/LaunchAgents/local.pbl.update.plist` (템플릿 [`ops/pbl-update.plist.tmpl`](../ops/pbl-update.plist.tmpl)) |
 | 실행 | 원본 체크아웃의 `.venv/bin/python scripts/update_data.py --incremental`, [`ops/auto-update-run.sh`](../ops/auto-update-run.sh)를 거쳐 돈다 |
-| 시각 | 월~금 07:00(시스템 시계). 잠든 사이 놓친 실행은 깨어날 때 돈다. 꺼져 있던 때의 실행은 건너뛴다(다음 증분이 따라잡는다) |
+| 시각 | 매일 08:00(시스템 시계). 잠든 사이 놓친 실행은 깨어날 때 돈다. 꺼져 있던 때의 실행은 건너뛴다(다음 증분이 따라잡는다) |
+| 왜 매일 08:00 | 미국 금요일 장은 한국 토요일 새벽에 끝나므로 토요일 실행이 금요일 종가를 받는다. 비트코인은 UTC 하루로 끊어 주말에도 값이 있다. 겨울(뉴욕 표준시)에는 금·은·달러인덱스 선물이 07:30 KST에야 끝난 장으로 잡혀 07:00 실행은 하루씩 늦었다. 새 값이 없는 날의 실행은 미국 휴일과 같은 정상 경로다 |
 | 로그 | `~/Library/Logs/pbl/update.log` (append, 실행마다 `START`와 `OK`·`FAILED exit=N` 줄) |
 
 설치 때 업데이트를 바로 돌리지 않는다(`RunAtLoad` 없음). 실패해도 되풀이해서 다시 돌리지 않는다(`KeepAlive` 없음).
@@ -31,7 +32,7 @@
    ```bash
    ops/install-auto-update.sh
    ```
-   확인할 것: 라벨 `local.pbl.update`, plist 경로가 `~/Library/LaunchAgents/`, 실행 경로가 이 체크아웃의 `.venv`, 시각이 평일 07:00, 시간대 경고가 없다.
+   확인할 것: 라벨 `local.pbl.update`, plist 경로가 `~/Library/LaunchAgents/`, 실행 경로가 이 체크아웃의 `.venv`, 시각이 매일 08:00, 시간대 경고가 없다.
 3. 맞으면 설치한다.
    ```bash
    ops/install-auto-update.sh --apply
@@ -47,7 +48,7 @@
    ```bash
    tail -n 30 ~/Library/Logs/pbl/update.log
    ```
-6. 다음 평일 아침에 로그에 그날 07시의 `START`와 `OK exit=0`이 있는지, 시장 탭의 기준일이 갱신됐는지 본다.
+6. 다음 날 아침에 로그에 그날 08시의 `START`와 `OK exit=0`이 있는지, 시장 탭의 기준일이 갱신됐는지 본다.
 7. 결과를 [#11](https://github.com/1skypark1/portfolio-backtest-web/issues/11)에 댓글로 남기고 닫는다. 로그 몇 줄을 붙여 주면 지휘 세션이 대신 정리할 수 있다.
 
 `FAILED exit=N`이 나오면 그 바로 위 줄이 원인이다. 데이터는 그대로다. `--accept-restatement`가 필요하다는 내용이면 소유자가 판단한다. 그 밖의 실패는 로그를 지휘 세션에 보여 준다. 되돌리려면 `ops/uninstall-auto-update.sh --apply`를 실행한다.
@@ -85,7 +86,7 @@ ops/install-auto-update.sh
 ops/install-auto-update.sh --apply
 ```
 
-시스템 시간대가 KST가 아니면 경고가 나온다(07:00이 시스템 시계를 따르기 때문이다).
+시스템 시간대가 KST가 아니면 경고가 나온다(08:00이 시스템 시계를 따르기 때문이다).
 
 ## 확인
 
@@ -115,7 +116,7 @@ launchd에서 내리고 plist만 지운다. 로그와 `data/`는 건드리지 �
 
 ## 한계
 
-- 첫 실행은 소유자가 직접 확인한다. launchd가 실제로 등록되고 07:00에 도는지는 설치 뒤 첫 평일에야 알 수 있고, 이 저장소의 테스트는 launchctl을 대역으로 쓴다.
+- 첫 실행은 소유자가 직접 확인한다. launchd가 실제로 등록되고 08:00에 도는지는 설치 다음 날에야 알 수 있고, 이 저장소의 테스트는 launchctl을 대역으로 쓴다.
 - 증분 업데이트가 `--accept-restatement`가 필요한 변경(과거 수익률 변경, 분배 감소 등)을 만나면 실패하고 데이터는 그대로다. 에이전트도 이 스케줄도 승인하지 않는다. 로그의 원인을 보고 소유자가 판단한다.
 - launchd가 작업을 아예 시작하지 못하면(실행 파일이 없거나 체크아웃을 옮긴 경우) 오류는 `update.log`가 아니라 시스템 로그에 남는다. 아침에 로그에 새 `START`가 없으면 `launchctl print gui/$(id -u)/local.pbl.update`의 `last exit code`를 본다.
 - 사용자 로그인 세션이 없으면 사용자 LaunchAgent가 돌지 않는다. 로그아웃 상태의 Mac에서는 돌지 않는다.
