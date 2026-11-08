@@ -7,9 +7,9 @@
 
 | 단위 | 모델 | 현재 effort | 직전 effort | 연속 무결함 | 연속 결함 | 마지막 변경 |
 |---|---|---|---|---|---|---|
-| 엔진·계산·데이터 | Sonnet 5.5 | medium | — | 0 | 0 | 2026-11-07 #9 중간(차단 0, 수정 권장 12, 데이터 371·UI 193·문서 47줄). 그 앞 #8 결함, #6 중간. 값은 그대로. #9 FRED API 후속은 좁은 검토(차단 1, 수정 권장 3, data-auditor 0)라 연속 무결함에 넣지 않았다 |
-| Rust 크레이트 | Sonnet 5.5 | high | medium | 0 | 1 (M6 S8 재검토 묶음) | 2026-11-06 복원: 강등 근거였던 무결함 넷이 모두 좁은 후속 검토라 새 규칙(소유자 결정 6)에서 세지 않는다. 마지막 큰 작업은 S8 중간. 2026-11-07 `TokenLockHeld` 시험 수정(차단 0, 수정 권장 1)은 시험 하나만 고친 좁은 변경이라 강등 계수에 넣지 않았다 |
-| React UI | Sonnet 5.5 | medium | — | 0 | 0 | 2026-11-07 #10 중간(차단 0, 수정 권장 12, UI 388·문서 50줄). 그 앞 #7·#2·#3·#4 모두 중간 |
+| 엔진·계산·데이터 | Sonnet 5.5 | medium | — | 0 | 1 (#13) | 2026-11-08 #13 결함(차단 1, 수정 권장 8, data-auditor 수정 권장 3). 값은 그대로. 그 앞 #9 중간, #8 결함 |
+| Rust 크레이트 | Opus 5.5 | high | Sonnet high | 0 | 0 | 2026-11-08 B 승격: #16 결함(차단 2, 수정 권장 3, Opus high로 돈 작업)이 M6 S8 재검토 묶음에 이은 연속 결함 2회째라 Sonnet high → Opus high, 연속 0. 그 뒤 #17 중간(차단 0, 수정 권장 10, data-auditor 차단 0, Sonnet high로 돎) |
+| React UI | Sonnet 5.5 | medium | — | 0 | 1 (#20) | 2026-11-08 #22 중간(차단 0, 수정 권장 7) 뒤 #20 결함(차단 1, 수정 권장 0). 그 앞 #10 중간 |
 | 문서·계약·하네스 | Sonnet 5.5 | medium | — | 0 | 1 (M6 S0c) | 2026-11-06 초기화 |
 
 판정(2026-11-06부터 1차 독립 검토는 `mattpocock-skills:code-review` 두 축과 data-auditor, 지적은 [판정 대응](process.md#게이트와-검토)으로 센다): 무결함 = 차단 0 그리고 수정 권장 2건 이하. 결함 = 차단 1건 이상. 그 밖은 중간이다. 단위는 겹치지 않는다. Rust 크레이트는 `pbl-engine`, `pbl-core`, `pbl-wasm`을 뺀 `crates/pbl*`, React UI는 `src/`·`e2e/`, 문서·계약·하네스는 `docs/`·`.claude/`·`AGENTS.md`·`CLAUDE.md`·`GLOSSARY.md`·`.out-of-scope/`다. 엔진·계산·데이터는 그 밖의 모든 경로다(엔진 크레이트 셋, `scripts/`, `tools/`, `vectors/`, `public/`, `.github/`, 루트 설정).
