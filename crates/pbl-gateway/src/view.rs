@@ -1,16 +1,15 @@
 //! The gateway's in-memory view of the ledger: every rule that says "computed from the ledger" (H1, P12, R5, L8, N4) reads
 //! this fold. It is rebuilt from the events at start and updated with each commit, so a restart sees the same state.
 
-use pbl_account::canon;
 use pbl_account::code::Code;
 use pbl_account::config::Config;
 use pbl_account::event::{Event, FillObserved, Genesis, ReconcileEvent};
 use pbl_account::halt::HaltState;
 use pbl_account::money::Decimal;
 use pbl_account::order::{OrderState, Origin, Tracked};
-use pbl_account::plan::{Plan, Reason, ReconcileMark};
-use pbl_account::plan_state::{PlanState, SkipMemory};
-use pbl_account::reconcile::Baseline;
+use pbl_account::plan::{Plan, ReconcileMark};
+use pbl_account::plan_state::{ListedPlan, PlanState, SkipMemory};
+use pbl_account::reconcile::{Baseline, LedgerOrder};
 use pbl_account::snapshot::{Side, Snapshot};
 use pbl_account::target::Target;
 use pbl_account::time::{Millis, TradingDate};
@@ -139,6 +138,66 @@ pub struct HaltNote {
     pub codes: Vec<Code>,
 }
 
+/// The ledger state as the check judgment ([`crate::judgment`]) reads it: the queries its rules need and nothing else, so the
+/// judgment never reads the fold's raw fields and the fold can change without touching the rules. [`LedgerView`] answers them.
+pub trait LedgerState {
+    /// The ledger state with `events` folded in after the current head, as if committed at `now`: what the next check would
+    /// read once a judgment's list is in force.
+    fn staged(&self, now: Millis, events: &[Event]) -> Box<dyn LedgerState>;
+
+    // ---- the first reconcile (L8)
+    /// A `RECONCILE` has been written since genesis.
+    fn has_reconciled(&self) -> bool;
+    /// When the ledger was created (genesis).
+    fn created_at(&self) -> Option<Millis>;
+    /// The trading day the ledger was created on (genesis).
+    fn creation_trading_date(&self) -> Option<TradingDate>;
+    /// Orders recorded as external.
+    fn external_order_ids(&self) -> &BTreeSet<String>;
+
+    // ---- orders and fills (R4, R5, R8)
+    fn order(&self, order_id: &str) -> Option<&OrderRec>;
+    /// The orders the ledger holds, as the reconcile compares them with the broker's lists.
+    fn ledger_orders(&self) -> Vec<LedgerOrder>;
+    /// The filled quantity the ledger last recorded for an order; 0 when none.
+    fn recorded_fill_qty(&self, order_id: &str) -> u64;
+    /// What the previous reconcile saw (R5).
+    fn baseline(&self) -> Option<&Baseline>;
+    /// Fills still without a close difference that are recent enough to be worth a candle read (R8).
+    fn fills_awaiting_close(&self, now: Millis) -> Vec<&FillRec>;
+    /// The trading day of a recorded fill, or `None` when it is not certain (R8).
+    fn fill_day(&self, rec: &FillRec) -> Option<TradingDate>;
+
+    // ---- plans (P3-P13)
+    /// Plans still `PROPOSED`, by plan id.
+    fn proposed_plans(&self) -> Vec<&PlanRec>;
+    fn plan(&self, plan_id: &str) -> Option<&PlanRec>;
+    /// Every plan with its state and reason, for the supersede rule (P11).
+    fn listed_plans(&self) -> Vec<ListedPlan>;
+    /// The plan legs a manual order has been matched to (P13).
+    fn matched_legs(&self) -> &BTreeSet<(String, u32)>;
+    /// The legs of a plan that are matched, each with the order it is matched to (P13).
+    fn matched_orders(&self, plan_id: &str) -> Vec<(u32, Option<&OrderRec>)>;
+    /// The reference price of the plan leg an order is matched to (R8).
+    fn matched_ref_price(&self, order_id: &str) -> Option<Decimal>;
+    /// The reference price of a plan leg (R8).
+    fn leg_ref_price(&self, plan_id: &str, leg_no: u32) -> Option<Decimal>;
+    /// The last skip of a plan (P12).
+    fn skip(&self) -> Option<&SkipMemory>;
+
+    // ---- targets, gates and notices
+    fn pending_target(&self) -> Option<&PendingTarget>;
+    fn effective_target(&self) -> Option<&Target>;
+    fn has_unknown_orders(&self) -> bool;
+    /// When the oldest order that is not final was placed (or recorded, when its time is not known) (R4).
+    fn oldest_live_order_at(&self) -> Option<Millis>;
+    /// R5 without `POSITION_ACK`.
+    fn position_unexplained(&self) -> bool;
+    fn reconcile_mark(&self) -> Option<ReconcileMark>;
+    /// When the ledger last recorded a notice of this key (N4).
+    fn last_notified(&self, key: &str) -> Option<Millis>;
+}
+
 const RECENT_KEEP: usize = 8;
 
 /// The symbols outside their band at the previous close (P12, P4). Uses the same values and the same decision as the
@@ -205,34 +264,12 @@ impl LedgerView {
         self.snapshot_by_hash(&rec.plan.snapshot_hash)
     }
 
-    /// The trading day of a fill, or `None` when it is not certain. A fill is compared with the close of its own day, and a
-    /// wrong day gives a wrong number that is never corrected, so: the day of its order (placed that day, from the order's
-    /// time or from the plan it was matched to) counts only if the fill was seen on that same day. A fill first seen on a
-    /// later day has no certain day here (the live path knows the broker's fill time and uses it).
-    pub fn fill_day(&self, rec: &FillRec) -> Option<TradingDate> {
-        let seen = crate::nytime::ny_date(rec.at);
-        let order_day = self
-            .orders
-            .get(&rec.order_id)
-            .and_then(|o| o.ordered_at)
-            .map(crate::nytime::ny_date)
-            .or_else(|| {
-                self.matched_order_of
-                    .iter()
-                    .find(|(_, oid)| **oid == rec.order_id)
-                    .and_then(|((plan_id, _), _)| self.plans.get(plan_id))
-                    .map(|p| p.trading_date)
-            })?;
-        (order_day == seen).then_some(seen)
-    }
-
-    /// Fills still without a close difference that are recent enough to be worth a candle read.
-    pub fn fills_awaiting_close(&self, now: Millis) -> Vec<&FillRec> {
-        const HORIZON_MS: i64 = 8 * 86_400_000;
-        self.fills
+    /// The plan leg an order is matched to.
+    fn matched_leg_of(&self, order_id: &str) -> Option<(&str, u32)> {
+        self.matched_order_of
             .iter()
-            .filter(|f| f.diff_vs_close_bp.is_none() && now.0 - f.at.0 <= HORIZON_MS)
-            .collect()
+            .find(|(_, oid)| *oid == order_id)
+            .map(|((plan_id, leg_no), _)| (plan_id.as_str(), *leg_no))
     }
 
     pub fn halted(&self) -> bool {
@@ -257,18 +294,6 @@ impl LedgerView {
         self.plans
             .values()
             .filter(|p| p.state == PlanState::Proposed)
-    }
-
-    /// Orders that are not final and that this ledger placed, observed or recorded (for `liveOrders`).
-    pub fn live_order_count(&self) -> usize {
-        self.orders
-            .values()
-            .filter(|o| !o.tracked.state.is_terminal())
-            .count()
-    }
-
-    pub fn first_ok_reconcile_after_start(&self) -> Option<&ReconcileRec> {
-        self.reconciles.iter().find(|r| r.ok)
     }
 
     /// Orders in `UNKNOWN` (M7 states); none exist in M6.
@@ -554,20 +579,162 @@ impl LedgerView {
         self.last_reconcile = Some(rec.clone());
         self.reconciles.push(rec);
     }
+}
 
-    /// What `ok` + `at` of the latest reconcile mean for the status response.
-    pub fn last_reconcile_ok(&self) -> Option<bool> {
-        self.last_reconcile.as_ref().map(|r| r.ok)
+impl LedgerState for LedgerView {
+    fn staged(&self, now: Millis, events: &[Event]) -> Box<dyn LedgerState> {
+        let mut staged = self.clone();
+        for (i, ev) in events.iter().enumerate() {
+            staged.apply(self.head_seq + 1 + i as u64, now, ev);
+        }
+        Box::new(staged)
     }
 
-    /// The hash of the snapshot an event refers to, as a short prefix for logs.
-    pub fn short(hash: &str) -> String {
-        canon::parse_hex_hash(hash)
-            .map(|h| canon::prefix8(&h))
-            .unwrap_or_default()
+    fn has_reconciled(&self) -> bool {
+        self.has_reconcile
     }
 
-    pub fn reason_of(&self, plan_id: &str) -> Option<Reason> {
-        self.plans.get(plan_id).map(|p| p.plan.reason)
+    fn created_at(&self) -> Option<Millis> {
+        self.created_at
+    }
+
+    fn creation_trading_date(&self) -> Option<TradingDate> {
+        self.genesis.as_ref().map(|g| g.creation_trading_date)
+    }
+
+    fn external_order_ids(&self) -> &BTreeSet<String> {
+        &self.external_ids
+    }
+
+    fn order(&self, order_id: &str) -> Option<&OrderRec> {
+        self.orders.get(order_id)
+    }
+
+    fn ledger_orders(&self) -> Vec<LedgerOrder> {
+        self.orders
+            .values()
+            .map(|o| LedgerOrder {
+                order_id: o.order_id.clone(),
+                tracked: o.tracked,
+                recorded_at: o.recorded_at,
+            })
+            .collect()
+    }
+
+    fn recorded_fill_qty(&self, order_id: &str) -> u64 {
+        self.order_fills.get(order_id).copied().unwrap_or(0)
+    }
+
+    fn baseline(&self) -> Option<&Baseline> {
+        self.baseline.as_ref()
+    }
+
+    fn fills_awaiting_close(&self, now: Millis) -> Vec<&FillRec> {
+        const HORIZON_MS: i64 = 8 * 86_400_000;
+        self.fills
+            .iter()
+            .filter(|f| f.diff_vs_close_bp.is_none() && now.0 - f.at.0 <= HORIZON_MS)
+            .collect()
+    }
+
+    /// A fill is compared with the close of its own day, and a wrong day gives a wrong number that is never corrected, so:
+    /// the day of its order (placed that day, from the order's time or from the plan it was matched to) counts only if the
+    /// fill was seen on that same day. A fill first seen on a later day has no certain day here (the live path knows the
+    /// broker's fill time and uses it).
+    fn fill_day(&self, rec: &FillRec) -> Option<TradingDate> {
+        let seen = crate::nytime::ny_date(rec.at);
+        let order_day = self
+            .orders
+            .get(&rec.order_id)
+            .and_then(|o| o.ordered_at)
+            .map(crate::nytime::ny_date)
+            .or_else(|| {
+                self.matched_leg_of(&rec.order_id)
+                    .and_then(|(plan_id, _)| self.plans.get(plan_id))
+                    .map(|p| p.trading_date)
+            })?;
+        (order_day == seen).then_some(seen)
+    }
+
+    fn proposed_plans(&self) -> Vec<&PlanRec> {
+        LedgerView::proposed_plans(self).collect()
+    }
+
+    fn plan(&self, plan_id: &str) -> Option<&PlanRec> {
+        self.plans.get(plan_id)
+    }
+
+    fn listed_plans(&self) -> Vec<ListedPlan> {
+        self.plans
+            .values()
+            .map(|p| ListedPlan {
+                plan_id: p.plan.plan_id.clone(),
+                state: p.state,
+                reason: p.plan.reason,
+            })
+            .collect()
+    }
+
+    fn matched_legs(&self) -> &BTreeSet<(String, u32)> {
+        &self.matched_legs
+    }
+
+    fn matched_orders(&self, plan_id: &str) -> Vec<(u32, Option<&OrderRec>)> {
+        self.matched_order_of
+            .iter()
+            .filter(|((p, _), _)| p == plan_id)
+            .map(|((_, leg_no), oid)| (*leg_no, self.orders.get(oid)))
+            .collect()
+    }
+
+    fn matched_ref_price(&self, order_id: &str) -> Option<Decimal> {
+        let (plan_id, leg_no) = self.matched_leg_of(order_id)?;
+        self.leg_ref_price(plan_id, leg_no)
+    }
+
+    fn leg_ref_price(&self, plan_id: &str, leg_no: u32) -> Option<Decimal> {
+        self.plans
+            .get(plan_id)?
+            .plan
+            .legs
+            .iter()
+            .find(|l| l.leg_no == leg_no)
+            .map(|l| l.ref_price_usd)
+    }
+
+    fn skip(&self) -> Option<&SkipMemory> {
+        self.skip.as_ref()
+    }
+
+    fn pending_target(&self) -> Option<&PendingTarget> {
+        self.pending.as_ref()
+    }
+
+    fn effective_target(&self) -> Option<&Target> {
+        LedgerView::effective_target(self)
+    }
+
+    fn has_unknown_orders(&self) -> bool {
+        LedgerView::has_unknown_orders(self)
+    }
+
+    fn oldest_live_order_at(&self) -> Option<Millis> {
+        self.orders
+            .values()
+            .filter(|o| !o.tracked.state.is_terminal())
+            .map(|o| o.ordered_at.unwrap_or(o.recorded_at))
+            .min()
+    }
+
+    fn position_unexplained(&self) -> bool {
+        self.halt.position_unexplained
+    }
+
+    fn reconcile_mark(&self) -> Option<ReconcileMark> {
+        LedgerView::reconcile_mark(self)
+    }
+
+    fn last_notified(&self, key: &str) -> Option<Millis> {
+        self.notify_sent.get(key).copied()
     }
 }

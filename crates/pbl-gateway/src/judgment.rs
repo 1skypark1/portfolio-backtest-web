@@ -13,14 +13,16 @@
 //! settlement (P11, P13) and the plan phase are still decided in the check loop. The first and the regular reconcile have the
 //! same shape: events out.
 
-use crate::broker::{FillInfo, OrderLists};
+use crate::broker::{FillInfo, Observation, OrderLists};
+use crate::nytime;
 use crate::schedule::{DayFacts, due_reason};
-use crate::view::{LedgerView, OrderRec, breached_set};
+use crate::view::{LedgerState, OrderRec, breached_set};
+use pbl_account::canon;
 use pbl_account::code::{Code, Kind as CodeKind};
 use pbl_account::config::Config;
 use pbl_account::event::{
     Event, ExternalOrder, FillObserved, Halt, HaltBy, ManualMatched, NotifySent, OrderObserved,
-    PlanProposed, PlanStateEvent, ReconcileEvent,
+    PlanProposed, PlanStateEvent, ReconcileEvent, TargetRef,
 };
 use pbl_account::halt::mismatch_halt;
 use pbl_account::money::Decimal;
@@ -29,9 +31,9 @@ use pbl_account::plan::{
     GateContext, InvariantContext, Outcome, Plan, PlanError, PlanInput, Reason, check_invariants,
     make_plan,
 };
-use pbl_account::plan_state::{ListedPlan, PlanState, expired_at, should_announce, superseded_by};
+use pbl_account::plan_state::{PlanState, expired_at, should_announce, superseded_by};
 use pbl_account::reconcile::{
-    BrokerOrder, Classified, LedgerOrder, PlanView, ReconcileInput, first_reconcile,
+    BrokerOrder, Classified, PlanView, ReconcileInput, closed_query_from, first_reconcile,
     first_reconcile_due, plan_fully_matched, reconcile,
 };
 use pbl_account::snapshot::{OpenOrder, Side, Snapshot};
@@ -40,9 +42,57 @@ use pbl_account::time::{Millis, TradingDate};
 use pbl_notify::Kind as Notify;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// R4: the KST dates the closed-list query reads. From the earlier of the last reconcile's day and the oldest live order's day
+/// (the creation day before any reconcile), never open-ended; widened by a day on each side so the New York trading days are
+/// covered.
+pub fn order_window(view: &dyn LedgerState, now: Millis) -> (String, String) {
+    let creation = view
+        .creation_trading_date()
+        .unwrap_or_else(|| nytime::ny_date(now));
+    let last = view.reconcile_mark().map(|r| nytime::ny_date(r.at));
+    let open = view.oldest_live_order_at().map(nytime::ny_date);
+    let from = closed_query_from(last, open, creation);
+    let from_kst = nytime::date_of_day(nytime::day_number(from) - 1).to_string();
+    let today_kst = TradingDate::parse(&nytime::kst_date_string(now)).unwrap_or(from);
+    let to_kst = nytime::date_of_day(nytime::day_number(today_kst) + 1).to_string();
+    (from_kst, to_kst)
+}
+
+/// T2: a pending target becomes valid at its time.
+pub fn judge_target(view: &dyn LedgerState, now: Millis) -> Vec<Event> {
+    match view.pending_target() {
+        Some(p) if now >= p.effective_at => vec![Event::TargetEffective(TargetRef {
+            target_hash: p.hash.clone(),
+        })],
+        _ => Vec::new(),
+    }
+}
+
+/// An observation the check may use: stamped with its cutoff, and its hash.
+#[derive(Debug)]
+pub struct Stamped {
+    pub snapshot: Snapshot,
+    pub hash: String,
+}
+
+/// P2: an observation whose holdings moved while it was read disagrees with itself and is not used
+/// (`SNAPSHOT_INCONSISTENT`; the next check reads again). A usable one is stamped with its cutoff and hashed.
+pub fn judge_observation(obs: &Observation, cfg: &Config) -> Result<Stamped, Code> {
+    if !obs.holdings_stable {
+        return Err(Code::SnapshotInconsistent);
+    }
+    let mut snapshot = obs.snapshot.clone();
+    snapshot.session.cutoff_at = snapshot.session.cutoff(cfg);
+    let hash = snapshot
+        .hash()
+        .map(|h| canon::hex(&h))
+        .map_err(|_| Code::SnapshotInconsistent)?;
+    Ok(Stamped { snapshot, hash })
+}
+
 /// Everything the reconcile judgment decides from.
 pub struct ReconcileJudgmentInput<'a> {
-    pub view: &'a LedgerView,
+    pub view: &'a dyn LedgerState,
     pub config: &'a Config,
     /// The observation the lists were read with, already stamped with its cutoff.
     pub snapshot: &'a Snapshot,
@@ -123,7 +173,7 @@ impl CloseAsk {
 /// close difference, or one this check will record (the lists show more filled than the ledger knows). A broker that cannot
 /// answer leaves the field empty for now; the next check after the close asks again.
 pub fn closes_to_ask(
-    view: &LedgerView,
+    view: &dyn LedgerState,
     snapshot: &Snapshot,
     lists: &OrderLists,
     now: Millis,
@@ -134,14 +184,14 @@ pub fn closes_to_ask(
     };
     let mut symbols = BTreeSet::new();
     for f in view.fills_awaiting_close(now) {
-        if let (Some(o), Some(day)) = (view.orders.get(&f.order_id), view.fill_day(f))
+        if let (Some(o), Some(day)) = (view.order(&f.order_id), view.fill_day(f))
             && closed.contains(day)
         {
             symbols.insert(o.symbol.clone());
         }
     }
     for b in &lists.orders {
-        let known = view.order_fills.get(&b.order_id).copied().unwrap_or(0);
+        let known = view.recorded_fill_qty(&b.order_id);
         let day = lists
             .fills
             .get(&b.order_id)
@@ -178,21 +228,17 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
     let mut since = unexplained_since.clone();
     let mut j = ReconcileJudgment::default();
 
-    if !view.has_reconcile {
-        let created = view.created_at.unwrap_or(now);
+    if !view.has_reconciled() {
+        let created = view.created_at().unwrap_or(now);
         if !first_reconcile_due(false, created, now, cfg) {
             j.unexplained_since = since;
             return j;
         }
-        let creation_date = view
-            .genesis
-            .as_ref()
-            .map(|g| g.creation_trading_date)
-            .unwrap_or(snap.trading_date);
+        let creation_date = view.creation_trading_date().unwrap_or(snap.trading_date);
         if let Some(fr) = first_reconcile(
             creation_date,
             &lists.orders,
-            &view.external_ids,
+            view.external_order_ids(),
             hash.to_string(),
         ) {
             // `HALT`, `EXTERNAL_ORDER`s, `RECONCILE`: designed to be safe when only a prefix reaches the ledger, and now all or none
@@ -204,16 +250,8 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
         }
     }
 
-    let ledger_orders: Vec<LedgerOrder> = view
-        .orders
-        .values()
-        .map(|o| LedgerOrder {
-            order_id: o.order_id.clone(),
-            tracked: o.tracked,
-            recorded_at: o.recorded_at,
-        })
-        .collect();
-    let mut proposed: Vec<_> = view.proposed_plans().collect();
+    let ledger_orders = view.ledger_orders();
+    let mut proposed = view.proposed_plans();
     proposed.sort_by_key(|p| p.proposed_seq);
     let plans: Vec<PlanView> = proposed
         .iter()
@@ -230,9 +268,9 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
         ledger_orders: &ledger_orders,
         candidates: &[],
         plans: &plans,
-        matched_legs: &view.matched_legs,
+        matched_legs: view.matched_legs(),
         broker_orders: &lists.orders,
-        baseline: view.baseline.as_ref(),
+        baseline: view.baseline(),
         holdings_now: &holdings_now,
         usd_cash_now: snap.cash.usd_buying_power,
         snapshot_hash: hash.to_string(),
@@ -246,7 +284,7 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
     let mut events: Vec<Event> = Vec::new();
     // legal moves of orders the ledger already holds
     for (id, tracked) in &out.order_check.updates {
-        let (Some(b), Some(rec)) = (by_id.get(id.as_str()), view.orders.get(id)) else {
+        let (Some(b), Some(rec)) = (by_id.get(id.as_str()), view.order(id)) else {
             continue;
         };
         fill_if_new(view, rec, b, lists, now, &mut events);
@@ -272,11 +310,7 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
                 };
                 let state = observed_state(&b.observed())
                     .unwrap_or(pbl_account::order::OrderState::Accepted);
-                let ref_price = view
-                    .plans
-                    .get(plan_id)
-                    .and_then(|p| p.plan.legs.iter().find(|l| l.leg_no == *leg_no))
-                    .map(|l| l.ref_price_usd);
+                let ref_price = view.leg_ref_price(plan_id, *leg_no);
                 fill_row(b, &lists.fills, ref_price, &lists.closes, now, &mut events);
                 events.push(observed_event(
                     &Origin::Manual,
@@ -332,23 +366,17 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
 /// P13 and P11 after the reconcile, read from the ledger state with the reconcile's list in force: a plan whose every leg is
 /// matched to a fully filled order, with an OK reconcile, is done (an order that closed unfilled or partly leaves the plan open
 /// until its cutoff); a plan past its cutoff expires. The events go into one ledger transaction.
-pub fn judge_settlement(view: &LedgerView, now: Millis, reconcile_ok: bool) -> Vec<Event> {
+pub fn judge_settlement(view: &dyn LedgerState, now: Millis, reconcile_ok: bool) -> Vec<Event> {
     let mut events = Vec::new();
     for rec in view.proposed_plans() {
         let id = &rec.plan.plan_id;
         let pv = PlanView::from_plan(&rec.plan, rec.state, rec.trading_date);
-        let matched: Vec<(String, u32)> = view
-            .matched_order_of
-            .keys()
-            .filter(|(p, _)| p == id)
-            .cloned()
-            .collect();
-        let all_final = matched.iter().all(|k| {
-            view.matched_order_of
-                .get(k)
-                .and_then(|oid| view.orders.get(oid))
-                .is_some_and(|o| o.tracked.state == OrderState::Filled)
-        });
+        let orders = view.matched_orders(id);
+        let matched: Vec<(String, u32)> =
+            orders.iter().map(|(leg, _)| (id.clone(), *leg)).collect();
+        let all_final = orders
+            .iter()
+            .all(|(_, o)| o.is_some_and(|o| o.tracked.state == OrderState::Filled));
         let state = if reconcile_ok && plan_fully_matched(&pv, &matched) && all_final {
             PlanState::Done
         } else if expired_at(rec.state, rec.plan.cutoff_at, now) {
@@ -367,7 +395,7 @@ pub fn judge_settlement(view: &LedgerView, now: Millis, reconcile_ok: bool) -> V
 
 /// Everything the plan judgment decides from.
 pub struct PlanJudgmentInput<'a> {
-    pub view: &'a LedgerView,
+    pub view: &'a dyn LedgerState,
     pub config: &'a Config,
     /// The observation of this check, stamped with its cutoff.
     pub snapshot: &'a Snapshot,
@@ -430,7 +458,7 @@ pub fn judge_plan(
     let ctx = GateContext {
         halt_codes: halt_codes.to_vec(),
         unknown_orders: view.has_unknown_orders(),
-        position_unexplained: view.halt.position_unexplained,
+        position_unexplained: view.position_unexplained(),
         // a reconcile that is waiting for the lists is not a fresh OK one
         last_reconcile: if reconcile_deferred {
             None
@@ -532,7 +560,7 @@ pub fn judge_plan(
     j.plan_hash = plans.first().map(|p| p.plan_hash.clone());
     let breached = breached_set(target, snap);
     let today = snap.trading_date;
-    let announce = match (reason, view.skip.as_ref()) {
+    let announce = match (reason, view.skip()) {
         (Reason::Contribution, Some(s)) => {
             !(s.reason == Reason::Contribution && s.trading_date == today)
         }
@@ -541,16 +569,7 @@ pub fn judge_plan(
     if !announce {
         return j;
     }
-    let listed: Vec<ListedPlan> = view
-        .plans
-        .values()
-        .map(|p| ListedPlan {
-            plan_id: p.plan.plan_id.clone(),
-            state: p.state,
-            reason: p.plan.reason,
-        })
-        .collect();
-    let old = superseded_by(reason, &listed);
+    let old = superseded_by(reason, &view.listed_plans());
     // an unchanged plan is not proposed again: the earlier one is still valid until its cutoff
     let same_legs = |a: &Plan, b: &Plan| -> bool {
         let key = |p: &Plan| -> Vec<(String, Side, u64)> {
@@ -565,7 +584,7 @@ pub fn judge_plan(
     let unchanged = old.len() == plans.len()
         && plans.iter().all(|p| {
             old.iter()
-                .filter_map(|id| view.plans.get(id))
+                .filter_map(|id| view.plan(id))
                 .any(|rec| same_legs(&rec.plan, p))
         });
     if unchanged {
@@ -573,7 +592,7 @@ pub fn judge_plan(
     }
     let previous_breached = old
         .first()
-        .and_then(|id| view.plans.get(id))
+        .and_then(|id| view.plan(id))
         .map(|r| r.breached.clone());
     for id in &old {
         j.events.push(Event::PlanState(PlanStateEvent {
@@ -596,7 +615,7 @@ pub fn judge_plan(
 /// A planning error: its code is reported, and a halt code raises a system halt (H1) unless one is in force, announced once
 /// (H6).
 fn plan_error(
-    view: &LedgerView,
+    view: &dyn LedgerState,
     halt_codes: &[Code],
     e: PlanError,
     now: Millis,
@@ -618,18 +637,15 @@ fn plan_error(
 }
 
 /// N4: whether a notice of this kind may go out now, given when the ledger last recorded one.
-pub(crate) fn may_notify(view: &LedgerView, kind: Notify, now: Millis) -> bool {
-    let last = view
-        .notify_sent
-        .get(kind.key())
-        .map(|m| m.0.div_euclid(1000));
+pub(crate) fn may_notify(view: &dyn LedgerState, kind: Notify, now: Millis) -> bool {
+    let last = view.last_notified(kind.key()).map(|m| m.0.div_euclid(1000));
     pbl_notify::may_send(last, now.0.div_euclid(1000))
 }
 
 /// Queues a notice of `kind` if N4 allows it and it is not queued yet. Its `NOTIFY_SENT` record goes into the list now
 /// (appended after the events before it) and the notice is sent only once the list is committed (the record comes first).
 fn queue_notice(
-    view: &LedgerView,
+    view: &dyn LedgerState,
     kind: Notify,
     now: Millis,
     events: &mut Vec<Event>,
@@ -644,7 +660,7 @@ fn queue_notice(
     notify.push(kind);
 }
 
-fn attention(view: &LedgerView, now: Millis, j: &mut ReconcileJudgment) {
+fn attention(view: &dyn LedgerState, now: Millis, j: &mut ReconcileJudgment) {
     queue_notice(view, Notify::Attention, now, &mut j.events, &mut j.notify);
 }
 
@@ -681,26 +697,16 @@ fn defer_unexplained(
 }
 
 fn fill_if_new(
-    view: &LedgerView,
+    view: &dyn LedgerState,
     rec: &OrderRec,
     b: &BrokerOrder,
     lists: &OrderLists,
     now: Millis,
     events: &mut Vec<Event>,
 ) {
-    let known = view.order_fills.get(&b.order_id).copied().unwrap_or(0);
-    if b.filled_qty > known {
+    if b.filled_qty > view.recorded_fill_qty(&b.order_id) {
         // the plan's reference price, when this order was matched to a leg
-        let ref_price = view
-            .matched_order_of
-            .iter()
-            .find(|(_, oid)| **oid == rec.order_id)
-            .and_then(|((plan_id, leg_no), _)| {
-                view.plans
-                    .get(plan_id)
-                    .and_then(|p| p.plan.legs.iter().find(|l| l.leg_no == *leg_no))
-                    .map(|l| l.ref_price_usd)
-            });
+        let ref_price = view.matched_ref_price(&rec.order_id);
         fill_row(b, &lists.fills, ref_price, &lists.closes, now, events);
     }
 }
@@ -741,7 +747,7 @@ fn fill_row(
 /// with the field filled in (the view keeps one row per `(orderId, observedAt)`). Fills this judgment records count too: the
 /// view they would be read from is the ledger state with `events` folded in.
 fn close_updates(
-    view: &LedgerView,
+    view: &dyn LedgerState,
     closes: &BTreeMap<(String, TradingDate), Decimal>,
     now: Millis,
     events: &mut Vec<Event>,
@@ -749,15 +755,12 @@ fn close_updates(
     if closes.is_empty() {
         return;
     }
-    let mut staged = view.clone();
-    for (i, ev) in events.iter().enumerate() {
-        staged.apply(view.head_seq + 1 + i as u64, now, ev);
-    }
+    let staged = view.staged(now, events);
     let todo: Vec<FillObserved> = staged
         .fills_awaiting_close(now)
         .into_iter()
         .filter_map(|f| {
-            let symbol = staged.orders.get(&f.order_id)?.symbol.clone();
+            let symbol = staged.order(&f.order_id)?.symbol.clone();
             let close = *closes.get(&(symbol, staged.fill_day(f)?))?;
             let mut e = f.event.clone();
             e.diff_vs_close_bp = Some(dec_bp(e.avg_price_usd, close)?);

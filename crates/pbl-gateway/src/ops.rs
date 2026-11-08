@@ -190,11 +190,10 @@ impl Gateway {
         let (targets, rec, window) = {
             let core = self.core.lock().unwrap();
             let targets = core.view.halt.ack_targets(order_id);
-            let (last, open, creation) = self.window_inputs(&core, now);
             (
                 targets,
                 core.view.orders.get(order_id).cloned(),
-                crate::engine::order_window(last, open, creation, now),
+                crate::judgment::order_window(&core.view, now),
             )
         };
         if targets.is_empty() {

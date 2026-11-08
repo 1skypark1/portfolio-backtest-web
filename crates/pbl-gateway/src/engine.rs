@@ -7,21 +7,17 @@ use crate::broker::{Broker, Observation, OrderLists, ReadFail};
 use crate::clock::GwClock;
 use crate::core::Core;
 use crate::judgment::{
-    PlanJudgment, PlanJudgmentInput, ReconcileJudgmentInput, closes_to_ask, judge_plan,
-    judge_reconcile, judge_settlement, may_notify,
+    PlanJudgment, PlanJudgmentInput, ReconcileJudgmentInput, Stamped, closes_to_ask,
+    judge_observation, judge_plan, judge_reconcile, judge_settlement, judge_target, may_notify,
+    order_window,
 };
-use crate::nytime;
 use crate::push::PushOut;
 use crate::schedule::{CheckKind, SchedState, Timing};
 use crate::settings::Settings;
-use pbl_account::canon;
 use pbl_account::code::Code;
 use pbl_account::config::Config;
-use pbl_account::event::{
-    CheckEvent, ErrorEvent, Event, Halt, HaltBy, NotifySent, SnapshotEvent, TargetRef,
-};
+use pbl_account::event::{CheckEvent, ErrorEvent, Event, Halt, HaltBy, NotifySent, SnapshotEvent};
 use pbl_account::ids;
-use pbl_account::reconcile::closed_query_from;
 use pbl_account::snapshot::Snapshot;
 use pbl_account::time::{Millis, TradingDate};
 use pbl_notify::Kind as Notify;
@@ -132,32 +128,6 @@ impl Gateway {
         *self.token.lock().unwrap() = token;
     }
 
-    pub fn window_inputs(
-        &self,
-        core: &Core,
-        now: Millis,
-    ) -> (Option<TradingDate>, Option<TradingDate>, TradingDate) {
-        let creation = core
-            .view
-            .genesis
-            .as_ref()
-            .map(|g| g.creation_trading_date)
-            .unwrap_or_else(|| nytime::ny_date(now));
-        let last = core
-            .view
-            .last_reconcile
-            .as_ref()
-            .map(|r| nytime::ny_date(r.at));
-        let open_day = core
-            .view
-            .orders
-            .values()
-            .filter(|o| !o.tracked.state.is_terminal())
-            .map(|o| nytime::ny_date(o.ordered_at.unwrap_or(o.recorded_at)))
-            .min();
-        (last, open_day, creation)
-    }
-
     pub fn timing(&self, cfg: &Config) -> Timing {
         Timing {
             interval_min: self.settings.check_interval_min,
@@ -266,7 +236,7 @@ impl Gateway {
         let now = self.clock.now();
         let mut notify = Vec::new();
 
-        let (stops_reads, symbols, creation_day, last_day, open_order_day) = {
+        let (stops_reads, symbols, window) = {
             let mut core = self.core.lock().unwrap();
             if core.flush_system_halts(now) {
                 self.queue_notify(&mut core, &mut notify, Notify::Attention, now);
@@ -277,25 +247,7 @@ impl Gateway {
                 .effective_target()
                 .map(|t| t.assets.iter().map(|a| a.symbol.clone()).collect())
                 .unwrap_or_default();
-            let creation = core
-                .view
-                .genesis
-                .as_ref()
-                .map(|g| g.creation_trading_date)
-                .unwrap_or_else(|| nytime::ny_date(now));
-            let last = core
-                .view
-                .last_reconcile
-                .as_ref()
-                .map(|r| nytime::ny_date(r.at));
-            let open_day = core
-                .view
-                .orders
-                .values()
-                .filter(|o| !o.tracked.state.is_terminal())
-                .map(|o| nytime::ny_date(o.ordered_at.unwrap_or(o.recorded_at)))
-                .min();
-            (stops, symbols, creation, last, open_day)
+            (stops, symbols, order_window(&core.view, now))
         };
         if stops_reads && !ignore_stops {
             return CheckReport {
@@ -352,10 +304,9 @@ impl Gateway {
             obs.snapshot.session.close_at,
         );
 
-        // the closed-list window (R4): from the earlier of the last reconcile day and the oldest live order, never open-ended
+        // the closed-list window (R4)
         let cfg = self.config();
-        let (from_kst, to_kst) = order_window(last_day, open_order_day, creation_day, now);
-        let lists = match broker.orders(&from_kst, &to_kst, &*self.clock) {
+        let lists = match broker.orders(&window.0, &window.1, &*self.clock) {
             Ok(l) => l,
             Err(f) => {
                 sched_note(day, open, close, true, false);
@@ -460,28 +411,16 @@ impl Gateway {
         let mut report = CheckReport::default();
         let now = obs.snapshot.taken_at;
 
-        // T2: a pending target becomes valid at its time
-        if let Some(p) = core.view.pending.clone()
-            && now >= p.effective_at
-        {
-            let _ = core.commit(
-                now,
-                &Event::TargetEffective(TargetRef {
-                    target_hash: p.hash,
-                }),
-            );
-        }
+        // T2
+        let _ = commit_list(core, now, &judge_target(&core.view, now));
 
-        if !obs.holdings_stable {
-            // the parts of this observation disagree: nothing is recorded from it, the next check reads again
-            report.codes.push(Code::SnapshotInconsistent);
-            return self.finish_check(core, now, report);
-        }
-        let mut snap = obs.snapshot.clone();
-        snap.session.cutoff_at = snap.session.cutoff(cfg);
-        let Ok(hash) = snap.hash().map(|h| canon::hex(&h)) else {
-            report.codes.push(Code::SnapshotInconsistent);
-            return self.finish_check(core, now, report);
+        let (snap, hash) = match judge_observation(&obs, cfg) {
+            Ok(Stamped { snapshot, hash }) => (snapshot, hash),
+            Err(code) => {
+                // nothing is recorded from this observation, the next check reads again
+                report.codes.push(code);
+                return self.finish_check(core, now, report);
+            }
         };
         if core
             .commit(
@@ -630,18 +569,4 @@ fn commit_list(core: &mut Core, now: Millis, events: &[Event]) -> bool {
     }
     let head = core.view.head_seq;
     core.commit_all(now, events).is_ok() || core.view.head_seq != head
-}
-
-/// The KST dates the closed-list query reads (R4): widened by a day on each side so the New York trading days are covered.
-pub(crate) fn order_window(
-    last_reconcile_day: Option<TradingDate>,
-    earliest_open_order_day: Option<TradingDate>,
-    creation_day: TradingDate,
-    now: Millis,
-) -> (String, String) {
-    let from = closed_query_from(last_reconcile_day, earliest_open_order_day, creation_day);
-    let from_kst = nytime::date_of_day(nytime::day_number(from) - 1).to_string();
-    let today_kst = TradingDate::parse(&nytime::kst_date_string(now)).unwrap_or(from);
-    let to_kst = nytime::date_of_day(nytime::day_number(today_kst) + 1).to_string();
-    (from_kst, to_kst)
 }

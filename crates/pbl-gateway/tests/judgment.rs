@@ -19,10 +19,11 @@ use pbl_account::snapshot::{
 };
 use pbl_account::target::{Policy, Rule, Target, TargetAsset};
 use pbl_account::time::{Millis, TradingDate};
-use pbl_gateway::broker::{FillInfo, OrderLists};
+use pbl_gateway::broker::{FillInfo, Observation, OrderLists};
 use pbl_gateway::judgment::{
     CloseAsk, PlanJudgment, PlanJudgmentInput, ReconcileJudgment, ReconcileJudgmentInput,
-    closes_to_ask, judge_plan, judge_reconcile, judge_settlement,
+    closes_to_ask, judge_observation, judge_plan, judge_reconcile, judge_settlement, judge_target,
+    order_window,
 };
 use pbl_gateway::view::LedgerView;
 use pbl_notify::Kind as Notify;
@@ -1340,4 +1341,102 @@ fn a_check_that_does_not_plan_reports_the_halts_in_force() {
     assert!(j.events.is_empty());
     assert_eq!(j.codes, [Code::PositionUnexplained]);
     assert_eq!(judge_plan_at(&view, &snap, false, &[]).codes, []);
+}
+
+// ---- the target (T2) and the observation (P2)
+
+#[test]
+fn t2_a_pending_target_becomes_effective_at_its_time() {
+    let target = half_half();
+    let hash = canon::hex(&target.hash().unwrap());
+    let view = fold(&[
+        genesis(),
+        (
+            "2000-01-03T14:10:00.000Z",
+            Event::TargetProposed(TargetProposed {
+                target,
+                target_hash: hash.clone(),
+                effective_at: t("2000-01-03T15:00:00.000Z"),
+            }),
+        ),
+    ]);
+    assert_eq!(judge_target(&view, t("2000-01-03T14:59:59.999Z")), []);
+    assert_eq!(
+        judge_target(&view, t("2000-01-03T15:00:00.000Z")),
+        [Event::TargetEffective(TargetRef { target_hash: hash })]
+    );
+    assert_eq!(judge_target(&fold(&[genesis()]), t(TAKEN)), []);
+}
+
+fn observation(stable: bool) -> Observation {
+    let mut snapshot = snapshot_at(TAKEN, &[("AAA", 5)]);
+    snapshot.session.cutoff_at = None;
+    Observation {
+        snapshot,
+        reread: vec![],
+        facts: None,
+        open_at: None,
+        holdings_stable: stable,
+        date_header_seen: true,
+    }
+}
+
+#[test]
+fn p2_an_observation_whose_holdings_moved_while_it_was_read_is_not_used() {
+    assert_eq!(
+        judge_observation(&observation(false), &cfg()).unwrap_err(),
+        Code::SnapshotInconsistent
+    );
+}
+
+#[test]
+fn p2_a_stable_observation_is_stamped_with_its_cutoff_and_hashed() {
+    let obs = observation(true);
+    let s = judge_observation(&obs, &cfg()).unwrap();
+    assert_eq!(
+        s.snapshot.session.cutoff_at,
+        obs.snapshot.session.cutoff(&cfg())
+    );
+    assert!(s.snapshot.session.cutoff_at.is_some());
+    assert_eq!(s.hash, hash_of(&s.snapshot));
+}
+
+// ---- what a check reads (R4)
+
+#[test]
+fn r4_the_closed_list_window_starts_a_day_before_the_last_reconcile_and_ends_a_day_after_today_in_kst()
+ {
+    // reconciled on 2000-01-03 (New York); now is 2000-01-05 23:30 in Seoul
+    let view = reconciled(&[("AAA", 5)], vec![]);
+    assert_eq!(
+        order_window(&view, t("2000-01-05T14:30:00.000Z")),
+        ("2000-01-02".to_string(), "2000-01-06".to_string())
+    );
+}
+
+#[test]
+fn r4_a_live_order_older_than_the_last_reconcile_widens_the_window_back_to_its_day() {
+    let live = Event::ExternalOrder(ExternalOrder {
+        order_id: "X1".into(),
+        symbol: "AAA".into(),
+        side: Side::Buy,
+        qty: 2,
+        filled_qty: 0,
+        state: OrderState::Accepted,
+        ordered_at: t("1999-12-30T15:00:00.000Z"),
+    });
+    let view = reconciled(&[("AAA", 5)], vec![("2000-01-03T14:40:00.000Z", live)]);
+    assert_eq!(
+        order_window(&view, t("2000-01-05T14:30:00.000Z")).0,
+        "1999-12-29"
+    );
+}
+
+#[test]
+fn r4_before_any_reconcile_the_window_starts_a_day_before_the_creation_day() {
+    let view = fold(&[genesis()]);
+    assert_eq!(
+        order_window(&view, t(TAKEN)),
+        ("2000-01-02".to_string(), "2000-01-04".to_string())
+    );
 }
