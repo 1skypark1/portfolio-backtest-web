@@ -16,7 +16,8 @@
 - 미리 읽기냐 탭에서 읽기냐: 앱 시작 때 백그라운드로 읽는 쪽을 골랐다. 실데이터(원본 체크아웃 `public/data`) 첫 표시(이동부터 KPI 첫 표시 뒤 2프레임) 7회 중앙값은 변경 전 105ms(105–226), 후 106ms(105–174)로 같다(`e2e/perf-first-display.spec.ts`, `PBL_PERF=1`. 같은 page에서 `about:blank`를 거쳐 다시 여는 방식이라 HTTP 캐시가 남을 수 있다. 응답을 `route.fulfill`로 주는 실데이터 모드에는 해당 없음). 탭에서 읽기는 다른 탭으로 시작해 실험실로 갈 때만 이득이라 택하지 않았다.
 - 시험: `e2e/tab-gates.spec.ts`(dataset 실패와 wasm 실패 픽스처에서 `#/rebalance`, `#/home`, `#/market`이 열리고 실험실만 실패 화면을 보임, 공유 링크를 실험실이나 다른 탭에서 열기, 실험실이 열린 채 도착한 링크를 한 번 적용, 폰 폭에서 실패 화면이 탭 막대 위에서 끝남), `src/state/storeShare.test.tsx`, `router.test.ts`(처음 주소의 링크도 넘기는 기대값). 기존 e2e는 고치지 않았다.
 - 1차 검토: 차단 1, 수정 권장 6. 차단(폰에서 실험실 실패 화면이 패인 높이를 넘쳐 잘림)은 패인 안에서 채우고 스크롤하게 고치고 e2e를 더했다. 수정 권장: 중첩 `<main>`을 `<section>`으로, 로딩 스플래시도 같은 CSS로, 실패 e2e가 실패가 나타난 뒤에 보게, 공유 링크 단위 시험, 측정값 기록(이 항목), 낡은 주석과 중복 import. 재검토는 하지 않았다(차단 수정이 CSS 한 규칙과 e2e 하나).
-- 게이트: 워크트리 typecheck, vitest, cargo, `test:e2e` 149건 통과.
+- 게이트: 워크트리 typecheck, vitest, cargo, `test:e2e` 149건 통과. 원본 체크아웃 `check` 통과(vitest 924·건너뜀 1, pytest 933, 실데이터 4/4, 도구 건너뜀 0), push 전 검사(gitleaks, e2e, cargo-deny) 통과.
+- CI: 병합 커밋 `51bba70`의 main 실행 42459737907이 통과했다.
 
 ## 2026-11-08: #12 묶음 첫 병합들의 routing-state 갱신 (지휘 세션, Claude Opus 5.5)
 
