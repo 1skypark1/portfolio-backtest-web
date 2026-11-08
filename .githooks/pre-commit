@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Refuses a plain commit on main (friction log F34). Work is committed on its own branch; main moves only by merging
+# that branch in the original checkout under ops/merge-lock.sh. Concluding a merge (MERGE_HEAD present) passes, so a
+# merge commit on main still works. Enabled with the pre-push hook: git config core.hooksPath .githooks
+set -euo pipefail
+
+if [ "$(git branch --show-current)" = main ] && ! git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+  echo "pre-commit: commit on your own branch, then merge it into main under ops/merge-lock.sh (docs/harness/process.md)" >&2
+  exit 1
+fi

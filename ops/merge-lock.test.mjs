@@ -73,13 +73,13 @@ function ahead(file, tools) {
 }
 
 test('shell syntax is valid and shellcheck is clean', () => {
-  for (const f of [script, stampScript, pathsScript, join(hooksDir, 'pre-push')]) {
+  for (const f of [script, stampScript, pathsScript, join(hooksDir, 'pre-push'), join(hooksDir, 'pre-commit')]) {
     assert.equal(spawnSync('bash', ['-n', f]).status, 0, f)
   }
   // Required, not skipped: a missing shellcheck let Linux-only failures reach main (friction log F15).
   const sc = spawnSync('shellcheck', ['--version'], { encoding: 'utf8' })
   assert.equal(sc.status, 0, 'shellcheck is not installed (macOS: brew install shellcheck)')
-  const r = spawnSync('shellcheck', ['-x', script, stampScript, pathsScript, join(hooksDir, 'pre-push')], { encoding: 'utf8', cwd: join(hooksDir, '..') })
+  const r = spawnSync('shellcheck', ['-x', script, stampScript, pathsScript, join(hooksDir, 'pre-push'), join(hooksDir, 'pre-commit')], { encoding: 'utf8', cwd: join(hooksDir, '..') })
   assert.equal(r.status, 0, r.stdout)
 })
 
@@ -300,4 +300,86 @@ test('a missing cargo-deny stops a code push with its install line', () => {
 test('.claude/hooks counts as code, as in ci.yml', () => {
   const r = ahead('.claude/hooks/x.mjs')
   assert.match(r.lock('push', 'claude/a').stderr, /no passing `npm run check`/)
+})
+
+test('the pre-commit hook refuses a plain commit on main and lets branches and merge commits through (F34)', () => {
+  const r = repo()
+  r.git(r.work, 'config', 'core.hooksPath', hooksDir)
+  writeFileSync(join(r.work, 'b'), 'b\n')
+  r.git(r.work, 'add', 'b')
+  const direct = r.run(r.work, 'git', ['commit', '-q', '-m', 'b'])
+  assert.notEqual(direct.status, 0)
+  assert.match(direct.stderr, /merge-lock/)
+  r.git(r.work, 'checkout', '-q', '-b', 'claude/b')
+  writeFileSync(join(r.work, 'a'), 'b\n')
+  r.git(r.work, 'add', 'a')
+  r.git(r.work, 'commit', '-q', '-m', 'b')
+  // A conflicting merge into main is concluded with `git commit`, which runs the hook with MERGE_HEAD present.
+  r.git(r.work, 'checkout', '-q', '-b', 'claude/c', 'main')
+  writeFileSync(join(r.work, 'a'), 'c\n')
+  r.git(r.work, 'commit', '-q', '-am', 'c')
+  r.git(r.work, 'checkout', '-q', 'main')
+  r.git(r.work, 'merge', '-q', '--ff-only', 'claude/b')
+  assert.notEqual(r.run(r.work, 'git', ['merge', '-q', '--no-edit', 'claude/c']).status, 0)
+  writeFileSync(join(r.work, 'a'), 'c\n')
+  r.git(r.work, 'add', 'a')
+  r.git(r.work, 'commit', '-q', '--no-edit')
+  assert.equal(r.git(r.work, 'log', '-1', '--format=%P').split(' ').length, 2)
+})
+
+test('push warns when a ticket is referred to but never closed, and not when it is', () => {
+  const r = ahead('docs/a.md')
+  r.git(r.work, 'commit', '-q', '--allow-empty', '-m', 'Work on the thing\n\nRefs #7')
+  r.git(r.work, 'branch', '-f', 'claude/a', 'main')
+  const open = r.lock('push', 'claude/a')
+  assert.equal(open.status, 0, open.stderr)
+  assert.match(open.stderr, /#7 \(Refs\) but never closes it/)
+  r.git(r.work, 'commit', '-q', '--allow-empty', '-m', 'More\n\nRefs #8')
+  r.git(r.work, 'commit', '-q', '--allow-empty', '-m', 'Finish\n\nCloses #8')
+  r.git(r.work, 'branch', '-f', 'claude/a', 'main')
+  const closed = r.lock('push', 'claude/a')
+  assert.equal(closed.status, 0, closed.stderr)
+  assert.doesNotMatch(closed.stderr, /never closes/)
+})
+
+/** A linked worktree on `branch` with one commit touching `file`, as a session has. */
+function session(r, branch, file) {
+  const wt = join(r.root, branch.replace('/', '-'))
+  r.git(r.work, 'worktree', 'add', '-q', '-b', branch, wt, 'main')
+  mkdirSync(join(wt, file, '..'), { recursive: true })
+  writeFileSync(join(wt, file), file + '\n')
+  r.git(wt, 'add', file)
+  r.git(wt, 'commit', '-q', '-m', file)
+  return wt
+}
+
+test('docs merges a docs-only branch into main, pushes it and gives the lock back', () => {
+  const r = repo()
+  const wt = session(r, 'claude/d', 'docs/history.md')
+  const out = r.run(wt, 'bash', [script, 'docs', 'claude/d', '--wait', '0'])
+  assert.equal(out.status, 0, out.stderr)
+  assert.equal(r.git(r.origin, 'rev-parse', 'main'), r.git(r.work, 'rev-parse', 'main'))
+  assert.equal(r.git(r.work, 'show', 'main:docs/history.md'), 'docs/history.md')
+  assert.equal(r.lock('status').stdout.trim(), 'free')
+})
+
+test('docs refuses a branch with code and takes no lock', () => {
+  const r = repo()
+  const wt = session(r, 'claude/e', 'src/x.ts')
+  const out = r.run(wt, 'bash', [script, 'docs', 'claude/e', '--wait', '0'])
+  assert.notEqual(out.status, 0)
+  assert.match(out.stderr, /more than docs/)
+  assert.equal(r.lock('status').stdout.trim(), 'free')
+  assert.notEqual(r.git(r.origin, 'rev-parse', 'main'), r.git(wt, 'rev-parse', 'HEAD'))
+})
+
+test('docs waits for nobody: a held lock stops it without touching main', () => {
+  const r = repo()
+  const wt = session(r, 'claude/f', 'docs/x.md')
+  assert.equal(r.lock('acquire', 'claude/other').status, 0)
+  const before = r.git(r.work, 'rev-parse', 'main')
+  const out = r.run(wt, 'bash', [script, 'docs', 'claude/f', '--wait', '0'])
+  assert.notEqual(out.status, 0)
+  assert.equal(r.git(r.work, 'rev-parse', 'main'), before)
+  assert.equal(r.lock('status').stdout.trim(), 'claude/other')
 })

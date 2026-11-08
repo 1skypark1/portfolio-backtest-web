@@ -46,11 +46,24 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0 # the secret scan reads the whole history
+      # Pinned tool downloads come from the Actions cache, so a GitHub release-download outage does not stop CI (friction
+      # log F35). The key names every version and the gitleaks hash; a miss downloads them and the cache keeps them for
+      # the next run. gitleaks stays a tarball here so its pinned hash is checked on every run, hit or miss.
+      - name: Restore pinned tool downloads
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pbl-tools
+          key: pbl-tools-v1-gitleaks-8.30.1-551f6fc8-cargo-deny-0.20.2-wasm-bindgen-0.2.130
       - name: Secret scan (gitleaks 8.30.1)
         run: |
-          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tar.gz" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
-          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+          mkdir -p ~/.cache/pbl-tools
+          tarball=~/.cache/pbl-tools/gitleaks_8.30.1_linux_x64.tar.gz
+          if [ ! -f "$tarball" ]; then
+            curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$tarball" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          fi
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $tarball" | sha256sum -c -
+          tar -xzf "$tarball" -C "$RUNNER_TEMP" gitleaks
           "$RUNNER_TEMP/gitleaks" git --redact --verbose --no-banner .
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -72,10 +85,25 @@ jobs:
           cache-bin: false
       # wasm-bindgen-cli is the prebuilt, hash-pinned binary of this action's manifest (tool `wasm-bindgen`, 0.2.130, linux x86_64).
       # Its version must equal the `wasm-bindgen = "=0.2.130"` pin in crates/pbl-wasm/Cargo.toml: `npm run build:wasm` checks it.
+      # On a cache hit the two binaries come from the cache step above (they were installed by this action on the run
+      # that filled it); the next step checks their versions either way.
       - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 # v2.90.0
+        if: steps.tools.outputs.cache-hit != 'true'
         with:
           tool: cargo-deny@0.20.2,wasm-bindgen-cli@0.2.130
           fallback: none
+      - name: Keep cargo-deny and wasm-bindgen in the tool cache
+        env:
+          CACHE_HIT: ${{ steps.tools.outputs.cache-hit }}
+        run: |
+          mkdir -p ~/.cache/pbl-tools/bin ~/.cargo/bin
+          if [ "$CACHE_HIT" = true ]; then
+            cp ~/.cache/pbl-tools/bin/cargo-deny ~/.cache/pbl-tools/bin/wasm-bindgen ~/.cargo/bin/
+          else
+            cp ~/.cargo/bin/cargo-deny ~/.cargo/bin/wasm-bindgen ~/.cache/pbl-tools/bin/
+          fi
+          cargo-deny --version | grep -qx 'cargo-deny 0.20.2'
+          wasm-bindgen --version | grep -qx 'wasm-bindgen 0.2.130'
       - name: Install
         run: |
           npm ci

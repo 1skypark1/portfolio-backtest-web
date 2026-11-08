@@ -2,6 +2,20 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-08: #12 회고와 하네스 변경 (지휘 세션, Claude Opus 5.5)
+
+- `/mattpocock-skills:retro`로 아키텍처 검토부터 #12 티켓 14개까지를 돌아보고 후보 8개를 냈다. 소유자가 모두 승인했다.
+- 바꾼 것:
+  1. 브리프 프로젝트 층에 "검토 전 수용 기준 표"(process.md "세션과 라우팅").
+  2. `ops/frontier-watch.sh`(F36).
+  3. `.githooks/pre-commit`이 `main`의 일반 커밋을 거부(F34).
+  4. CI 도구 캐시와 gitleaks 내려받기 재시도(F35).
+  5. `merge-lock.sh push`의 `Closes` 경고와 명세 닫기 규칙 정리(F36).
+  6. routing-state의 역추적 표를 `routing-state-backfill.md`로 분리(같은 줄머리 때문에 상태 표를 고치다 이력 표까지 덮어쓴 일).
+  7. `merge-lock.sh docs <브랜치>`.
+  8. B 규칙의 상한 연속 결함 처리(process.md).
+- 원본 체크아웃에서 `git config core.hooksPath .githooks`는 이미 켜져 있어 pre-commit도 바로 적용된다.
+
 ## 2026-11-08: #24–#26 CI 통과와 routing-state 갱신 (지휘 세션, Claude Opus 5.5)
 
 - #26 → #25 → #24 순서로 병합됐다. 세 코드 커밋을 담은 `main` 실행 42469302405가 GitHub 내려받기 장애(F35 재발)로 네 번 시험에 닿지 못했고, 5번째 시도가 통과했다. 이로써 #12의 티켓 14개(#13–#26)가 모두 병합되고 CI를 통과했다.

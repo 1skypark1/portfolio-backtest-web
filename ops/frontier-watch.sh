@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Waits until a spec's tickets or main CI change, prints what changed and exits (docs/harness/process.md "소유자 부재 중
+# 진행"). The orchestrator runs it in the background after it starts sessions or sends start messages: the exit wakes the
+# orchestrator even after the app has stopped waking it for side-session events.
+#
+#   ops/frontier-watch.sh <spec issue> [--interval SECONDS] [--timeout SECONDS]
+# Watches the open/closed state of every sub-issue of the spec and the newest completed main CI run. A failed `gh` read
+# skips that round. Exit 0: something changed (the new lines are printed). Exit 3: nothing changed before the timeout
+# (default 6 hours). Exit 1: the first read failed. Exit 2: usage.
+set -euo pipefail
+
+usage() { sed -n '6,6p' "$0" | sed 's/^# //' >&2; exit 2; }
+
+spec="${1:-}"
+[[ "$spec" =~ ^[0-9]+$ ]] || usage
+shift
+interval=120
+timeout=21600
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --interval) interval="${2:?}"; shift 2 ;;
+    --timeout) timeout="${2:?}"; shift 2 ;;
+    *) usage ;;
+  esac
+done
+
+snapshot() {
+  local tickets run
+  tickets="$(gh api "repos/{owner}/{repo}/issues/$spec/sub_issues?per_page=100" --jq '.[] | "#\(.number) \(.state)"')" || return 1
+  run="$(gh run list --branch main --status completed --limit 1 --json databaseId,conclusion \
+    --jq '.[] | "main CI \(.databaseId) \(.conclusion)"')" || return 1
+  printf '%s\n%s\n' "$tickets" "$run"
+}
+
+before="$(snapshot)" || { echo "frontier-watch: cannot read the tickets of #$spec or main CI with gh" >&2; exit 1; }
+deadline=$(( $(date +%s) + timeout ))
+while [ "$(date +%s)" -lt "$deadline" ]; do
+  sleep "$interval"
+  now="$(snapshot)" || continue
+  if [ "$now" != "$before" ]; then
+    # diff exits 1 when the inputs differ, which is the case here.
+    { diff <(printf '%s\n' "$before") <(printf '%s\n' "$now") || true; } | sed -n 's/^> /changed: /p'
+    exit 0
+  fi
+done
+echo "frontier-watch: no change for #$spec in ${timeout}s" >&2
+exit 3

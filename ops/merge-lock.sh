@@ -11,9 +11,10 @@
 #   ops/merge-lock.sh push <branch>                       run in the original checkout on main: check, then push main
 #   ops/merge-lock.sh release <branch>                    give the lock back (refused for any other branch)
 #   ops/merge-lock.sh status                              print the holder, or "free"
+#   ops/merge-lock.sh docs <branch> [--wait SECONDS]      a docs-only branch in one step: acquire, merge, push, release
 set -euo pipefail
 
-usage() { sed -n '10,13p' "$0" | sed 's/^# //' >&2; exit 2; }
+usage() { sed -n '10,14p' "$0" | sed 's/^# //' >&2; exit 2; }
 
 cmd="${1:-}"
 branch="${2:-}"
@@ -81,6 +82,19 @@ preflight() {
   cargo deny --locked check || { echo "merge-lock: cargo-deny failed; not pushing" >&2; exit 1; }
 }
 
+# Ticket commits say `Refs #N` along the way and `Closes #N` on the last one (process.md "트래커와 커밋"); GitHub closes
+# the issue when that commit reaches main. A push that refers to a ticket and never closes it gets a warning, since a
+# ticket left open holds back the tickets it blocks.
+ticket_warning() {
+  local msgs refs closes n
+  msgs="$(git log --format=%B origin/main..main)"
+  refs="$(grep -oE 'Refs #[0-9]+' <<< "$msgs" | grep -oE '[0-9]+' | sort -u || true)"
+  closes="$(grep -oiE '(close[sd]?|fix(e[sd])?|resolve[sd]?) #[0-9]+' <<< "$msgs" | grep -oE '[0-9]+' | sort -u || true)"
+  for n in $refs; do
+    grep -qx "$n" <<< "$closes" || echo "merge-lock: warning: this push refers to #$n (Refs) but never closes it; if the ticket is done, its last commit needs \`Closes #$n\`" >&2
+  done
+}
+
 case "$cmd" in
   status)
     holder
@@ -124,7 +138,38 @@ case "$cmd" in
       exit 1
     fi
     preflight
+    ticket_warning
     PBL_MERGE_LOCK_PUSH=1 git push origin main
+    ;;
+  docs)
+    need_branch
+    wait=600
+    if [ "${3:-}" = "--wait" ]; then wait="${4:?--wait needs seconds}"; fi
+    git rev-parse -q --verify "refs/heads/$branch" >/dev/null || { echo "merge-lock: no local branch $branch" >&2; exit 1; }
+    git fetch -q origin main
+    if ! docs_only_between "$(git merge-base origin/main "$branch")" "$branch"; then
+      echo "merge-lock: $branch changes more than docs; use acquire, the gates and push (process.md)" >&2
+      exit 1
+    fi
+    self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+    origin_checkout="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
+    bash "$self" acquire "$branch" --wait "$wait"
+    status=0
+    (
+      cd "$origin_checkout"
+      git merge -q --ff-only origin/main
+      if ! git merge -q --no-edit "$branch"; then
+        git merge --abort
+        echo "merge-lock: $branch does not merge cleanly into main; merge main into it first" >&2
+        exit 1
+      fi
+      bash "$self" push "$branch"
+    ) || status=$?
+    bash "$self" release "$branch"
+    if [ "$status" != 0 ]; then
+      echo "merge-lock: not pushed. If main in $origin_checkout is now ahead of origin with $branch, the next push sees it as foreign; tell the orchestrator" >&2
+    fi
+    exit "$status"
     ;;
   *)
     usage
