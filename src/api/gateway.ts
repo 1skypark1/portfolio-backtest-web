@@ -475,3 +475,63 @@ export async function getPushKey(): Promise<string> {
 }
 
 export const postSubscribe = (subscription: PushSubscriptionJson): Promise<void> => post('/push/subscribe', subscription)
+
+// ------------------------------------------------------------------------------------------------------ the seam
+
+/**
+ * The gateway as the screens use it. Two adapters satisfy it: `httpGateway` (below) and the in-memory one that answers from
+ * the canonical API examples (`memoryGateway.ts`). Screens get one through the session (`gatewaySession.ts`) and never
+ * call the HTTP functions above directly once they are moved over.
+ */
+export interface Gateway {
+  getStatus(signal?: AbortSignal): Promise<Status>
+  getAccount(signal?: AbortSignal): Promise<Account>
+  getPlansCurrent(signal?: AbortSignal): Promise<Plan | null>
+  getTarget(signal?: AbortSignal): Promise<TargetState>
+  getFillsSummary(signal?: AbortSignal): Promise<FillsSummary>
+  getContribution(usd: string, signal?: AbortSignal): Promise<Contribution>
+  getLog(query: { kind?: string; before?: number }, signal?: AbortSignal): Promise<LogPage>
+  postHalt(): Promise<void>
+  postSkip(planId: string): Promise<void>
+  deletePendingTarget(): Promise<void>
+  postTarget(target: Target): Promise<{ effectiveAt: string }>
+  authOptions(): Promise<unknown>
+  authVerify(credential: unknown, purpose?: 'login' | 'target'): Promise<void>
+  logout(): Promise<void>
+  enrollOptions(code: string): Promise<unknown>
+  enrollVerify(code: string, credential: unknown): Promise<void>
+  getPushKey(): Promise<string>
+  postSubscribe(subscription: PushSubscriptionJson): Promise<void>
+}
+
+export const httpGateway: Gateway = {
+  getStatus,
+  getAccount,
+  getPlansCurrent,
+  getTarget,
+  getFillsSummary,
+  getContribution,
+  getLog,
+  postHalt,
+  postSkip,
+  deletePendingTarget,
+  postTarget,
+  authOptions,
+  authVerify,
+  logout,
+  enrollOptions,
+  enrollVerify,
+  getPushKey,
+  postSubscribe,
+}
+
+/** The response readers, so the in-memory adapter answers through the same checks as the HTTP one. */
+export const readers = {
+  status: readStatus,
+  account: readAccount,
+  plan: readPlan,
+  target: readTargetState,
+  fills: readFills,
+  contribution: readContribution,
+  log: readLog,
+}

@@ -2,14 +2,14 @@
 // (resuming is Mac-only, docs/CONTRACT.md §8.10 H4) and proposing or cancelling a target change.
 
 import { useState } from 'react'
-import { deletePendingTarget, getAccount, getPlansCurrent, getTarget, postHalt, type Plan, type Status, type TargetView } from '../../api/gateway'
+import type { Account, Plan, Status, TargetState, TargetView } from '../../api/gateway'
 import { PushToggle } from './PushToggle'
 import { Curve, RangeBar } from './parts'
 import { HALTED_BY_LABEL, bandLabel, codeLabel } from './labels'
 import { kst, kstLong, krw, pctText, usd } from './money'
 import { TargetDialog } from './TargetDialog'
 import { Card, ErrorBox, Loaded, errorText } from './ui'
-import { useResource } from './useResource'
+import { useResource, type Resource } from './useResource'
 import { useSession } from './session'
 
 type HomeState = 'halted' | 'short' | 'plan' | 'idle' | 'unknown'
@@ -32,20 +32,18 @@ const STATE_TEXT: Record<HomeState, { glyph: string; title: string; detail: stri
 
 export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'): void }) {
   const session = useSession()
-  const { status } = session
-  const account = useResource((signal) => getAccount(signal), [])
-  const plan = useResource((signal) => getPlansCurrent(signal), [])
+  const { status, gateway } = session
+  const account = useResource((signal, gw) => gw.getAccount(signal), [])
+  const plan = useResource((signal, gw) => gw.getPlansCurrent(signal), [])
   // Read again whenever the ledger has moved (a change proposed, cancelled or made effective), so the card never shows a past one.
-  const target = useResource((signal) => getTarget(signal), [status.ledger.headSeq, status.targetPending?.effectiveAt])
+  const target = useResource((signal, gw) => gw.getTarget(signal), [status.ledger.headSeq, status.targetPending?.effectiveAt])
   const [confirmHalt, setConfirmHalt] = useState(false)
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [targetOpen, setTargetOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
 
-  const state = homeState(status, plan.state.status === 'ready' ? plan.state.data : undefined)
-  const text = STATE_TEXT[state]
-
+  // An expired session ends in `session` (the login screen takes over), so a failure shown here is any other one.
   const act = async (run: () => Promise<void>): Promise<void> => {
     setBusy(true)
     setProblem('')
@@ -58,10 +56,66 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
     setBusy(false)
   }
 
-  const targetState = target.state.status === 'ready' ? target.state.data : null
+  return (
+    <HomeView
+      status={status}
+      account={account.state}
+      plan={plan.state}
+      target={target.state}
+      reload={{ account: account.reload, plan: plan.reload, target: target.reload }}
+      ui={{ confirmHalt, confirmCancel, targetOpen, busy, problem }}
+      onOpenTab={onOpenTab}
+      on={{
+        setConfirmHalt,
+        setConfirmCancel,
+        setTargetOpen,
+        halt: () =>
+          act(async () => {
+            await gateway.postHalt()
+            setConfirmHalt(false)
+          }),
+        cancelTarget: () =>
+          act(async () => {
+            await gateway.deletePendingTarget()
+            setConfirmCancel(false)
+            target.reload()
+          }),
+        signOut: () => act(session.signOut),
+        proposed: () => {
+          void session.reload()
+          target.reload()
+        },
+      }}
+    />
+  )
+}
+
+export interface HomeViewProps {
+  status: Status
+  account: Resource<Account>
+  plan: Resource<Plan | null>
+  target: Resource<TargetState>
+  reload: { account(): void; plan(): void; target(): void }
+  ui: { confirmHalt: boolean; confirmCancel: boolean; targetOpen: boolean; busy: boolean; problem: string }
+  onOpenTab(tab: 'rebalance' | 'log'): void
+  on: {
+    setConfirmHalt(v: boolean): void
+    setConfirmCancel(v: boolean): void
+    setTargetOpen(v: boolean): void
+    halt(): Promise<void>
+    cancelTarget(): Promise<void>
+    signOut(): Promise<void>
+    proposed(): void
+  }
+}
+
+/** What Home shows for the data it was given. No gateway in here, so a test renders it from any answers it likes. */
+export function HomeView({ status, account, plan, target, reload, ui, onOpenTab, on }: HomeViewProps) {
+  const state = homeState(status, plan.status === 'ready' ? plan.data : undefined)
+  const text = STATE_TEXT[state]
+  const targetState = target.status === 'ready' ? target.data : null
   // The status says that a change waits; the target view says what it is. Either shows the card.
   const pendingView = status.targetPending ? (targetState?.pending ?? null) : null
-
   const ledgerOk = status.ledger.chainOk && status.ledger.reconcileOk !== false
 
   return (
@@ -94,7 +148,7 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
         </div>
       ) : null}
 
-      <Loaded resource={account.state} reload={account.reload} what="계좌">
+      <Loaded resource={account} reload={reload.account} what="계좌">
         {(a) => (
           <>
             <Card testId="home-total">
@@ -184,23 +238,23 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
               목표 변경이 대기 중입니다. {kstLong(pendingView?.effectiveAt ?? status.targetPending.effectiveAt)} (한국 시간)부터 적용됩니다.
             </p>
             {pendingView ? <TargetSummary view={pendingView} /> : null}
-            {confirmCancel ? (
+            {ui.confirmCancel ? (
               <div className="acct-actions">
                 <button
                   type="button"
                   className="btn btn--strong acct-btn"
-                  disabled={busy}
-                  onClick={() => void act(async () => { await deletePendingTarget(); setConfirmCancel(false); target.reload() })}
+                  disabled={ui.busy}
+                  onClick={() => void on.cancelTarget()}
                   data-testid="target-cancel-confirm"
                 >
                   대기 중인 변경 취소
                 </button>
-                <button type="button" className="btn acct-btn" onClick={() => setConfirmCancel(false)}>
+                <button type="button" className="btn acct-btn" onClick={() => on.setConfirmCancel(false)}>
                   그대로 두기
                 </button>
               </div>
             ) : (
-              <button type="button" className="btn acct-btn" onClick={() => setConfirmCancel(true)} data-testid="target-cancel">
+              <button type="button" className="btn acct-btn" onClick={() => on.setConfirmCancel(true)} data-testid="target-cancel">
                 변경 취소…
               </button>
             )}
@@ -209,55 +263,52 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
       </Card>
 
       <Card title="조작">
-        {problem ? (
+        {ui.problem ? (
           <p className="acct-notice" role="alert" data-testid="action-error">
-            {problem}
+            {ui.problem}
           </p>
         ) : null}
         {!status.halted ? (
-          confirmHalt ? (
+          ui.confirmHalt ? (
             <div className="acct-confirm" role="group" aria-label="주문 정지 확인">
               <p>주문을 정지하면 새 계획을 내지 않습니다. 재개는 Mac에서만 할 수 있습니다. 정지할까요?</p>
               <div className="acct-actions">
                 <button
                   type="button"
                   className="btn btn--strong acct-btn"
-                  disabled={busy}
-                  onClick={() => void act(async () => { await postHalt(); setConfirmHalt(false) })}
+                  disabled={ui.busy}
+                  onClick={() => void on.halt()}
                   data-testid="halt-confirm"
                 >
                   지금 정지
                 </button>
-                <button type="button" className="btn acct-btn" onClick={() => setConfirmHalt(false)}>
+                <button type="button" className="btn acct-btn" onClick={() => on.setConfirmHalt(false)}>
                   취소
                 </button>
               </div>
             </div>
           ) : (
-            <button type="button" className="btn acct-btn acct-btn--block" onClick={() => setConfirmHalt(true)} data-testid="halt-button">
+            <button type="button" className="btn acct-btn acct-btn--block" onClick={() => on.setConfirmHalt(true)} data-testid="halt-button">
               주문 정지…
             </button>
           )
         ) : null}
-        <button type="button" className="btn acct-btn acct-btn--block" onClick={() => setTargetOpen(true)} data-testid="target-open">
+        <button type="button" className="btn acct-btn acct-btn--block" onClick={() => on.setTargetOpen(true)} data-testid="target-open">
           목표 변경…
         </button>
         <PushToggle />
-        <button type="button" className="btn btn--quiet acct-btn acct-btn--block" onClick={() => void act(session.signOut)} disabled={busy} data-testid="logout">
+        <button type="button" className="btn btn--quiet acct-btn acct-btn--block" onClick={() => void on.signOut()} disabled={ui.busy} data-testid="logout">
           로그아웃
         </button>
       </Card>
 
-      {plan.state.status === 'error' ? <ErrorBox error={plan.state.error} onRetry={plan.reload} /> : null}
-      {target.state.status === 'error' ? <ErrorBox error={target.state.error} onRetry={target.reload} /> : null}
+      {plan.status === 'error' ? <ErrorBox error={plan.error} onRetry={reload.plan} /> : null}
+      {target.status === 'error' ? <ErrorBox error={target.error} onRetry={reload.target} /> : null}
 
       <TargetDialog
-        open={targetOpen}
-        onClose={() => setTargetOpen(false)}
-        onProposed={() => {
-          void session.reload()
-          target.reload()
-        }}
+        open={ui.targetOpen}
+        onClose={() => on.setTargetOpen(false)}
+        onProposed={on.proposed}
       />
     </div>
   )

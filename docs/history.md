@@ -2,6 +2,14 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-08: #20 게이트웨이 세션 (구현 세션, Claude Sonnet 5.5 medium)
+
+- 한 일: `Gateway` interface 하나(`src/api/gateway.ts`)와 adapter 둘(HTTP, 정본 API 예시로 답하는 메모리 가짜 `src/api/memoryGateway.ts`). 세션 module `src/api/gatewaySession.ts`가 상태 읽기, 늦은 답 버리기(읽기 순서와 세션 세대), 401 해석, 오류 문구를 맡는다. 세션 만료 401은 로그인 화면(안내 문장 "로그인이 끝났습니다")으로 보내고, 목표용 패스키 서명 확인의 401은 그 동작에만 `SIGNATURE_REJECTED` 안내를 내며 세션을 유지한다. 홈 화면이 세션의 gateway를 쓰고, 정지·목표 취소·읽기 중 만료가 모두 한 규칙을 지난다(X5).
+- 시험: vitest 메모리 adapter ↔ 예시 키 집합 대조(예시에 키가 늘거나 읽기가 키를 버리면 실패), HTTP adapter와 같은 값, 세션 규칙 18개, `HomeView` 렌더링 시험, 만료 뒤 로그인 화면 시험. e2e `e2e/account-session.spec.ts`(정지·목표 취소 중 만료). `e2e/account.spec.ts`는 고치지 않았다.
+- 1차 검토: 차단 1, 수정 권장 0 (차단: 상태 읽기가 만료를 만나면 안내 문장이 빠졌다. 고쳤고 시험을 더했다. 표준 축은 지적 없음, 냄새 판단은 호출 목록 중복과 메모리 logout을 정리했다).
+- 한계(#21 몫): `useResource`의 자체 401 처리, `LogScreen`·`RebalanceScreen`·`TargetDialog`·`LoginScreen`·`PushToggle`은 아직 HTTP 함수를 직접 부른다. 홈에 든 `TargetDialog`와 `PushToggle`도 그렇다. 재검토는 하지 않았다(차단 수정이 한 줄 규칙과 시험 하나다).
+- 게이트: 워크트리 `npm run check` 통과(vitest 839·건너뜀 42), `npm run test:e2e` 144건 통과. 병합 전 원본 체크아웃에서 `check`를 다시 돈다.
+
 ## 2026-11-08: #16 장부 일괄 추가 (구현 세션, Claude Opus 5.5 high)
 
 - 한 일: `pbl-ledger`에 `NewEvent`와 `Ledger::append_all(now_ms, &[NewEvent])`를 더했다. 목록을 SQLite 트랜잭션 하나로 추가한다. L2 체인과 L6 시각(모두 `max(now, tip)`)은 이벤트마다 적용하고, 앵커는 커밋 뒤 마지막 이벤트로 한 번 쓴다. 게이트웨이 `Core::commit_all`은 장부 tip이 목록 길이만큼 움직였을 때만 투영에 접고, 실패하면 그 코드로 메모리 정지다. `append`와 `commit`은 이 경로에 맡겨서 쓰기 경로가 하나다. 기존 커밋 호출부는 바꾸지 않았다(#17–#19 몫). CONTRACT §8.11에도 적었다. L3에는 "한 판정의 이벤트는 한 트랜잭션으로 커밋한다", 전부 남거나 하나도 남지 않는다는 것, 커밋 뒤에 접는다는 것을 넣었다. L5에는 묶음의 앵커 갱신을 넣었다.
@@ -21,6 +29,7 @@
 - 시험: pytest 369(건너뜀 2, 기존 그대로)에 누락 필드, 카탈로그 밖 필드, null·타입 오류, rolling 길이, 확장 기록 필수·금지, 사건·세금 추정 중첩, 레거시 이름, 행렬 대조 시험을 더했다. Rust `run_cases`에 `record_kind` 단위 시험을 더했다.
 - 게이트: 원본 체크아웃 `check` 통과(vitest 856·건너뜀 1: wasm↔native, `check:data`가 돈다), `check:data` 통과: Rust↔Python 대조 371건, 차이 0. 숨어 있던 실제 차이는 나오지 않았다.
 - 1차 검토: 차단 1, 수정 권장 8 (모두 반영). 차단은 `to_protocol`에서 `record` 바인딩이 가려져 `extended` 판정이 항상 거짓이 되던 것으로, 단위 시험이 못 잡고 실데이터 대조에서만 드러났을 자리였다. data-auditor 감사: 차단 0, 수정 권장 3(`--skip-fifo` 삭제, 행렬에만 있는 사례 보고, `periodPartial` 존재 비교)을 반영했다.
+- CI: main 실행 42453544943(`55978c7`) 통과.
 - 남은 것: 사건의 `realizedGainKrw`·`taxKrw`는 korea에서도 둘 다 빠지면 통과한다(출력만으로는 `taxMode`를 몰라서). 필수로 만들려면 사례 옵션을 대조에 넘겨야 한다. 중복 `year` 행과, 잘못된 `record`를 계산 뒤에야 거부하는 순서는 선택 항목으로 두었다. wasm 경로와 TS 결과 타입 검사는 #14다.
 - 마찰: 워크트리에는 `.venv`가 없어 pytest를 원본의 venv로 돌렸다. `tests/` 전체 pytest는 3분이라 포그라운드 120초 제한에 걸려 백그라운드로 넘어간다(파일 단위로 나눠 돌릴 것).
 

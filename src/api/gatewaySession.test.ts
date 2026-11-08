@@ -1,0 +1,146 @@
+// The session module against the in-memory gateway: what ends a session, what only fails one action, and which answer
+// is the late one. No React and no network; the screens only see the phases this reports.
+
+import { describe, expect, it } from 'vitest'
+import { examples } from '../test-support/gatewayExamples'
+import { GatewayError } from './gateway'
+import { errorText, createGatewaySession, type Phase } from './gatewaySession'
+import { createMemoryGateway } from './memoryGateway'
+
+function setup() {
+  const memory = createMemoryGateway(examples)
+  const phases: Phase[] = []
+  const session = createGatewaySession(memory, (p) => phases.push(p))
+  const last = (): Phase | undefined => phases[phases.length - 1]
+  return { memory, session, phases, last }
+}
+
+describe('opening', () => {
+  it('reads the status and becomes signed in', async () => {
+    const { session, last } = setup()
+    await session.load()
+    expect(last()).toMatchObject({ kind: 'authed', status: { halted: false } })
+  })
+
+  it('a 401 on the first read is the login screen, with no expiry notice', async () => {
+    const { memory, session, last } = setup()
+    memory.session = false
+    await session.load()
+    expect(last()).toEqual({ kind: 'anon', expired: false })
+  })
+
+  it('an unreachable gateway is an error, not a login screen', async () => {
+    const { memory, session, last } = setup()
+    memory.failNext('getStatus', new GatewayError(0, 'network'))
+    await session.load()
+    expect(last()).toMatchObject({ kind: 'error', error: { code: 'network' } })
+  })
+})
+
+describe('an expired session (X5)', () => {
+  it.each([
+    ['halt', (s: ReturnType<typeof setup>['session']) => s.gateway.postHalt()],
+    ['skip', (s: ReturnType<typeof setup>['session']) => s.gateway.postSkip('0')],
+    ['cancel a waiting target', (s: ReturnType<typeof setup>['session']) => s.gateway.deletePendingTarget()],
+    ['propose a target', (s: ReturnType<typeof setup>['session']) => s.gateway.postTarget({ assets: [], rule: { kind: 'none' }, cooldownHours: 0 })],
+    ['compute extra funds', (s: ReturnType<typeof setup>['session']) => s.gateway.getContribution('10.00')],
+    ['read the target', (s: ReturnType<typeof setup>['session']) => s.gateway.getTarget()],
+    ['read the account', (s: ReturnType<typeof setup>['session']) => s.gateway.getAccount()],
+  ])('%s sends the owner to the login screen with a notice', async (_name, act) => {
+    const { memory, session, last } = setup()
+    await session.load()
+    memory.session = false
+    await expect(act(session)).rejects.toMatchObject({ status: 401 })
+    expect(last()).toEqual({ kind: 'anon', expired: true })
+  })
+
+  it('a status read that finds the session gone also says it ended', async () => {
+    const { memory, session, last } = setup()
+    await session.load()
+    memory.session = false
+    await session.load()
+    expect(last()).toEqual({ kind: 'anon', expired: true })
+  })
+
+  it('a failure that is not a 401 leaves the session where it was', async () => {
+    const { memory, session, last } = setup()
+    await session.load()
+    memory.failNext('postHalt', new GatewayError(500, 'INTERNAL'))
+    await expect(session.gateway.postHalt()).rejects.toMatchObject({ code: 'INTERNAL' })
+    expect(last()).toMatchObject({ kind: 'authed' })
+  })
+})
+
+describe('the passkey signature for a target change', () => {
+  it('a 401 on it is one rejected signature: the action fails, the session stays, the sentence says so', async () => {
+    const { memory, session, last } = setup()
+    await session.load()
+    memory.failNext('authVerify', new GatewayError(401, 'SESSION_REQUIRED'))
+    const failure = await session.gateway.authVerify({}, 'target').catch((e: unknown) => e)
+    expect(failure).toBeInstanceOf(GatewayError)
+    expect(errorText(failure)).toContain('패스키 서명이 받아들여지지 않았습니다')
+    expect(last()).toMatchObject({ kind: 'authed' })
+  })
+})
+
+describe('signing out', () => {
+  it('ends the session without an expiry notice, also when the gateway no longer knows it', async () => {
+    const { memory, session, last } = setup()
+    await session.load()
+    memory.session = false
+    await session.signOut()
+    expect(last()).toEqual({ kind: 'anon', expired: false })
+  })
+})
+
+describe('late answers', () => {
+  it('a read that comes back after a newer read does not overwrite it', async () => {
+    const { memory, session, last } = setup()
+    const slow = memory.holdNext('getStatus')
+    const first = session.load()
+    memory.setStatus({ liveOrders: 7 })
+    await session.load()
+    slow.release()
+    await first
+    expect(last()).toMatchObject({ kind: 'authed', status: { liveOrders: 7 } })
+  })
+
+  it('nothing is reported after dispose', async () => {
+    const { memory, session, phases } = setup()
+    const slow = memory.holdNext('getStatus')
+    const pending = session.load()
+    session.dispose()
+    slow.release()
+    await pending
+    expect(phases).toEqual([])
+  })
+
+  it('a 401 that belongs to a session already over does not sign out the next one', async () => {
+    const { memory, session, last } = setup()
+    await session.load()
+    const slow = memory.holdNext('getAccount')
+    const old = session.gateway.getAccount().catch(() => undefined)
+    // the session ends through another call, and the owner signs in again
+    memory.session = false
+    await session.gateway.getFillsSummary().catch(() => undefined)
+    expect(last()).toEqual({ kind: 'anon', expired: true })
+    memory.session = true
+    await session.load()
+    expect(last()).toMatchObject({ kind: 'authed' })
+    // only now does the old request get its answer, from the old session
+    memory.session = false
+    slow.release()
+    await old
+    expect(last()).toMatchObject({ kind: 'authed' })
+  })
+})
+
+describe('error sentences', () => {
+  it('turns the gateway words into one Korean line each', () => {
+    expect(errorText(new GatewayError(0, 'network'))).toContain('Tailscale')
+    expect(errorText(new GatewayError(200, 'bad_response'))).toContain('읽지 못했습니다')
+    expect(errorText(new GatewayError(429, 'RATE_LIMITED'))).toContain('잠시')
+    expect(errorText(new GatewayError(500, 'INTERNAL'))).toBe('게이트웨이가 오류를 돌려주었습니다(INTERNAL).')
+    expect(errorText(new Error('x'))).toBe('예기치 않은 오류가 났습니다.')
+  })
+})

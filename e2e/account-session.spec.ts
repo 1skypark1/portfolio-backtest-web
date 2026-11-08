@@ -1,0 +1,48 @@
+// A session that ends while the owner is on Home: the next action sends them to the login screen (X5). Kept apart from
+// account.spec.ts, which is not touched. Same fake gateway and synthetic examples; no real gateway is involved.
+
+import type { Page } from '@playwright/test'
+import { callsTo, freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
+import { expect, test } from './fixtures'
+
+async function openHome(page: Page, gw: FakeGateway): Promise<void> {
+  await useGateway(page, gw)
+  await page.goto('/')
+  const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000, state: 'attached' })
+  test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
+  await page.getByTestId('tab-home').click()
+  // Everything Home reads has come back, so the next call to the gateway is the owner's action.
+  await expect(page.getByTestId('home-total')).toBeVisible()
+  await expect(page.getByTestId('target-pending')).toBeVisible()
+  await expect(page.getByTestId('home-status')).not.toHaveAttribute('data-state', 'unknown')
+}
+
+async function expectLogin(page: Page): Promise<void> {
+  await expect(page.getByTestId('login')).toBeVisible()
+  await expect(page.getByTestId('login-expired')).toBeVisible()
+  await expect(page.getByTestId('home')).toHaveCount(0)
+  await expect(page.locator('body')).not.toContainText('SESSION_REQUIRED')
+  await expect(page.getByTestId('action-error')).toHaveCount(0)
+}
+
+test.describe('the session ends while Home is open', () => {
+  test('halting goes to the login screen, not to an error code', async ({ page }) => {
+    const gw = freshGateway()
+    await openHome(page, gw)
+    gw.session = false
+    await page.getByTestId('halt-button').click()
+    await page.getByTestId('halt-confirm').click()
+    await expectLogin(page)
+    expect(callsTo(gw, 'POST', '/api/v1/halt')).toHaveLength(1)
+  })
+
+  test('cancelling the waiting target goes to the login screen', async ({ page }) => {
+    const gw = freshGateway()
+    await openHome(page, gw)
+    gw.session = false
+    await page.getByTestId('target-cancel').click()
+    await page.getByTestId('target-cancel-confirm').click()
+    await expectLogin(page)
+    expect(callsTo(gw, 'DELETE', '/api/v1/target/pending')).toHaveLength(1)
+  })
+})

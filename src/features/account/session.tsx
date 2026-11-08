@@ -1,13 +1,17 @@
-// The session as the screens see it: not yet known, signed out, signed in (with the gateway status), or the gateway
-// could not be reached. The cookie itself is HttpOnly and never visible here; the only test of a session is asking.
+// The session as the screens see it, through context: the gateway (guarded, so a 401 ends the session), the status, and
+// the phase that decides which screen shows. The rules live in api/gatewaySession.ts; this file only wires them to React.
+// The cookie itself is HttpOnly and never visible here; the only test of a session is asking.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { GatewayError, getStatus, logout, type Status } from '../../api/gateway'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { httpGateway, type Gateway, type Status } from '../../api/gateway'
+import { createGatewaySession, type GatewaySession, type Phase } from '../../api/gatewaySession'
 
-export type Phase = { kind: 'checking' } | { kind: 'anon' } | { kind: 'authed'; status: Status } | { kind: 'error'; error: GatewayError }
+export type { Phase }
 
 export interface SessionValue {
   status: Status
+  /** What the screens ask the gateway through. A 401 from it has already ended the session when the call rejects. */
+  gateway: Gateway
   /** Reads the status again (after an action that changes it). */
   reload(): Promise<void>
   /** A read came back 401: the session is over. */
@@ -24,50 +28,31 @@ export function useSession(): SessionValue {
 }
 
 /** Reads the status when it mounts and whenever `refreshOn` changes, so a screen opens on the current state. */
-export function useAccountSession(refreshOn: string): { phase: Phase; check(): void; value: SessionValue | null } {
+export function useAccountSession(refreshOn: string, adapter: Gateway = httpGateway): { phase: Phase; check(): void; value: SessionValue | null } {
   const [phase, setPhase] = useState<Phase>({ kind: 'checking' })
-  const latest = useRef(0)
-
-  const load = useCallback(async (): Promise<void> => {
-    const mine = (latest.current += 1)
-    try {
-      const status = await getStatus()
-      if (mine === latest.current) setPhase({ kind: 'authed', status })
-    } catch (error) {
-      if (mine !== latest.current) return
-      if (error instanceof GatewayError && error.status === 401) setPhase({ kind: 'anon' })
-      else setPhase({ kind: 'error', error: error instanceof GatewayError ? error : new GatewayError(0, 'unexpected') })
-    }
-  }, [])
+  const [session, setSession] = useState<GatewaySession | null>(null)
 
   useEffect(() => {
-    void load()
-    return () => {
-      latest.current += 1
-    }
-  }, [load, refreshOn])
+    const created = createGatewaySession(adapter, setPhase)
+    setSession(created)
+    return () => created.dispose()
+  }, [adapter])
 
-  const expire = useCallback(() => {
-    latest.current += 1
-    setPhase({ kind: 'anon' })
-  }, [])
+  useEffect(() => {
+    if (session) void session.load()
+  }, [session, refreshOn])
 
-  const signOut = useCallback(async (): Promise<void> => {
-    try {
-      await logout()
-    } catch (error) {
-      // 401 means there was nothing to end; any other failure leaves the session where it was.
-      if (!(error instanceof GatewayError && error.status === 401)) throw error
-    }
-    expire()
-  }, [expire])
-
-  const value = useMemo<SessionValue | null>(() => (phase.kind === 'authed' ? { status: phase.status, reload: load, expire, signOut } : null), [phase, load, expire, signOut])
+  const value = useMemo<SessionValue | null>(
+    () =>
+      phase.kind === 'authed' && session
+        ? { status: phase.status, gateway: session.gateway, reload: session.load, expire: session.expire, signOut: session.signOut }
+        : null,
+    [phase, session],
+  )
 
   const check = useCallback(() => {
-    setPhase({ kind: 'checking' })
-    void load()
-  }, [load])
+    if (session) void session.restart()
+  }, [session])
 
   return { phase, check, value }
 }
