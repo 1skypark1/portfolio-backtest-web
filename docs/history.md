@@ -15,7 +15,8 @@
 - 시험: `accountScreens.test.tsx`(메모리 adapter: 동작 중 만료, 읽기 중 만료, 늦은 답 버리기, 서명 거부, 오류 문구, 직접 HTTP import 금지), e2e `account-session.spec.ts`에 리밸런스 건너뛰기 중 만료 1건. `e2e/account.spec.ts`는 고치지 않았다.
 - 1차 검토: 차단 1, 수정 권장 6 (Spec 축 차단: 목표 화면의 RATE_LIMITED 문구가 공통 문구와 달랐다. 고쳤고 시험을 더했다. 권장: 늦은 답 버리기 한 방식으로 통일, 필터를 바꾼 뒤 "더 보기"가 종류를 섞던 것, 주석 오기, eslint 예외 근거, 들여쓰기, 테스트 보강. 모두 반영). 재검토는 하지 않았다(수정이 문구 삭제와 한 방식 통일이다).
 - 한계: `LoginScreen`(열린 호출만 쓴다, 401이 세션 만료가 아니다)과 `PushToggle`/`push.ts`는 직접 HTTP 함수를 부른다. 푸시 키·구독의 401은 세션을 끝내지 않는다(후속 후보).
-- 게이트: 워크트리 `npm run check`는 vitest·cargo까지 통과하고 pytest 단계에서 `.venv`가 없어 멈췄다(TS만 바뀜). `npm run test:e2e` 145건 통과. 원본 체크아웃 `check`는 병합 단계에서 돌린다.
+- 게이트: 워크트리 `npm run check`는 vitest·cargo까지 통과하고 pytest 단계에서 `.venv`가 없어 멈췄다(TS만 바뀜). `npm run test:e2e` 145건 통과. 원본 체크아웃 `check` 통과(vitest 922·건너뜀 1, 도구 건너뜀 0), push 전 검사(gitleaks, e2e, cargo-deny) 통과.
+- CI: 병합 커밋 `584ca81`의 main 실행 42459125938이 통과했다(https://github.com/1skypark1/portfolio-backtest-web/actions/runs/42459125938).
 
 ## 2026-11-08: #17 점검 판정 ①: 대사와 첫 대사 (구현 세션, Claude Sonnet 5.5 high)
 
