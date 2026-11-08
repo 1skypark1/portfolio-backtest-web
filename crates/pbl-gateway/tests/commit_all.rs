@@ -140,3 +140,37 @@ fn an_empty_list_commits_nothing() {
     assert_eq!(core.tip(), tip);
     assert!(!core.is_halted());
 }
+
+#[test]
+fn a_restart_after_a_batch_without_its_anchor_is_not_an_anchor_alarm() {
+    // The batch is committed and the process dies before the anchor is written: the next start sees a lag of the batch's
+    // length. That is one commit, not a forged tail (DA7), so there is nothing to announce.
+    let mut core = opened("commit-lag");
+    std::fs::create_dir(core.dir().join("ledger.anchor.tmp")).unwrap();
+    assert!(core.commit_all(Millis(T0 + 1_000), &judgment()).is_err());
+    assert_eq!(core.tip().0, 4);
+    let dir = core.dir().to_path_buf();
+    drop(core);
+    std::fs::remove_dir(dir.join("ledger.anchor.tmp")).unwrap();
+    let reopened = Core::open(&dir).unwrap();
+    assert_eq!(reopened.anchor_lag(), 3);
+    assert_eq!(reopened.anchor_lag_to_announce(), 0);
+}
+
+#[test]
+fn an_unanchored_tail_that_is_several_commits_is_still_an_alarm() {
+    let mut core = opened("commit-lag-many");
+    std::fs::create_dir(core.dir().join("ledger.anchor.tmp")).unwrap();
+    for (i, ev) in judgment().iter().enumerate() {
+        assert!(
+            core.commit(Millis(T0 + 1_000 + i as i64), ev).is_err(),
+            "each commit lands but its anchor write fails"
+        );
+    }
+    let dir = core.dir().to_path_buf();
+    drop(core);
+    std::fs::remove_dir(dir.join("ledger.anchor.tmp")).unwrap();
+    let reopened = Core::open(&dir).unwrap();
+    assert_eq!(reopened.anchor_lag(), 3);
+    assert_eq!(reopened.anchor_lag_to_announce(), 3);
+}

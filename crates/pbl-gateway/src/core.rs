@@ -56,6 +56,9 @@ pub struct Core {
     /// every gate until [`Core::flush_system_halts`] manages to commit them (H1 needs the ledger to remember).
     memory_halts: BTreeSet<Code>,
     anchor_lag: u64,
+    /// The events after the anchor are one commit (they all carry the time of one transaction), so a lag above one is the
+    /// crash between a batch's commit and its anchor write, not a forged or repeatedly unanchored tail (DA7).
+    anchor_tail_is_one_commit: bool,
 }
 
 impl Core {
@@ -83,12 +86,23 @@ impl Core {
                 after = e.seq;
             }
         }
+        let anchor_tail_is_one_commit = report.anchor_lag > 1
+            && ledger
+                .events_since(
+                    report.tip_seq - report.anchor_lag,
+                    report.anchor_lag as usize,
+                )
+                .is_ok_and(|tail| {
+                    tail.len() as u64 == report.anchor_lag
+                        && tail.iter().all(|e| e.ts == tail[0].ts)
+                });
         Ok(Core {
             dir: dir.to_path_buf(),
             ledger,
             view,
             memory_halts: BTreeSet::new(),
             anchor_lag: report.anchor_lag,
+            anchor_tail_is_one_commit,
         })
     }
 
@@ -98,6 +112,16 @@ impl Core {
 
     pub fn anchor_lag(&self) -> u64 {
         self.anchor_lag
+    }
+
+    /// The lag [`crate::engine::Gateway::announce_anchor_lag`] should judge: zero when the unanchored tail is one commit, which
+    /// is how a crash between a batch's commit and its anchor write looks (section 8.11 L5).
+    pub fn anchor_lag_to_announce(&self) -> u64 {
+        if self.anchor_tail_is_one_commit {
+            0
+        } else {
+            self.anchor_lag
+        }
     }
 
     pub fn tip(&self) -> (u64, pbl_ledger::Hash) {

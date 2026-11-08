@@ -252,7 +252,7 @@ pub async fn start(mut opts: Options) -> Result<Running, Code> {
         push_out,
     ));
     gw.sync_config();
-    let lag = gw.core.lock().unwrap().anchor_lag();
+    let lag = gw.core.lock().unwrap().anchor_lag_to_announce();
     gw.announce_anchor_lag(lag);
     let wiring = Arc::new(BrokerWiring {
         gw: gw.clone(),

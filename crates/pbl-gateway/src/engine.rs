@@ -114,8 +114,9 @@ impl Gateway {
         }
     }
 
-    /// DA7: the ledger tolerates one event of anchor lag (a crash between commit and anchor); more means the anchor was not
-    /// written for several commits or the tail was forged after it. Logged and announced.
+    /// DA7: the ledger tolerates one commit of anchor lag (a crash between commit and anchor; [`Core::anchor_lag_to_announce`]
+    /// is zero for it, whatever its length); more means the anchor was not written for several commits or the tail was forged
+    /// after it. Logged and announced.
     pub fn announce_anchor_lag(&self, lag: u64) {
         if lag <= 1 {
             return;
