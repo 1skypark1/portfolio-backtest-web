@@ -25,7 +25,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_spy_full_annual",
@@ -53,7 +53,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_spy_s2008_quarterly_fees",
@@ -81,7 +81,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_spy_s2015_band5partial_dca",
@@ -110,7 +110,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qqq_full_none",
@@ -137,7 +137,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qqq_full_annual",
@@ -165,7 +165,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qqq_s2008_quarterly_fees",
@@ -193,7 +193,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qqq_s2015_band5partial_dca",
@@ -222,7 +222,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qqqm50_full_none",
@@ -252,7 +252,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qqqm50_full_annual",
@@ -283,7 +283,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qqqm50_s2008_quarterly_fees",
@@ -314,7 +314,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qqqm50_s2015_band5partial_dca",
@@ -346,7 +346,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qld40_full_none",
@@ -376,7 +376,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qld40_full_annual",
@@ -407,7 +407,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qld40_s2008_quarterly_fees",
@@ -438,7 +438,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qld40_s2015_band5partial_dca",
@@ -470,7 +470,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qqqm55_full_none",
@@ -500,7 +500,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qqqm55_full_annual",
@@ -531,7 +531,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qqqm55_s2008_quarterly_fees",
@@ -562,7 +562,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qqqm55_s2015_band5partial_dca",
@@ -594,7 +594,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_voo55_full_none",
@@ -624,7 +624,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_voo55_full_annual",
@@ -655,7 +655,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_voo55_s2008_quarterly_fees",
@@ -686,7 +686,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_voo55_s2015_band5partial_dca",
@@ -718,7 +718,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qld55_full_none",
@@ -748,7 +748,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qld55_full_annual",
@@ -779,7 +779,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qld55_s2008_quarterly_fees",
@@ -810,7 +810,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qld55_s2015_band5partial_dca",
@@ -842,7 +842,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qld65_full_none",
@@ -872,7 +872,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qld65_full_annual",
@@ -903,7 +903,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qld65_s2008_quarterly_fees",
@@ -934,7 +934,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "preset_qld65_s2015_band5partial_dca",
@@ -966,7 +966,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_none_qld55_full",
@@ -996,7 +996,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_none_voo55_s2015_costs",
@@ -1026,7 +1026,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_monthly_qld55_full",
@@ -1057,7 +1057,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_monthly_voo55_s2015_costs",
@@ -1088,7 +1088,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_quarterly_qld55_full",
@@ -1119,7 +1119,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_quarterly_voo55_s2015_costs",
@@ -1150,7 +1150,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_semiannual_qld55_full",
@@ -1181,7 +1181,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_semiannual_voo55_s2015_costs",
@@ -1212,7 +1212,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_annual_qld55_full",
@@ -1243,7 +1243,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_annual_voo55_s2015_costs",
@@ -1274,7 +1274,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_interval2_qld55_full",
@@ -1305,7 +1305,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_interval2_voo55_s2015_costs",
@@ -1336,7 +1336,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_interval5_qld55_full",
@@ -1367,7 +1367,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_interval5_voo55_s2015_costs",
@@ -1398,7 +1398,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_band3full_qld55_full",
@@ -1430,7 +1430,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_band3full_voo55_s2015_costs",
@@ -1462,7 +1462,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_band3partial_qld55_full",
@@ -1494,7 +1494,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_band3partial_voo55_s2015_costs",
@@ -1526,7 +1526,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_band5full_qld55_full",
@@ -1558,7 +1558,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_band5full_voo55_s2015_costs",
@@ -1590,7 +1590,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_band5partial_qld55_full",
@@ -1622,7 +1622,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_band5partial_voo55_s2015_costs",
@@ -1654,7 +1654,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_compositefull_qld55_full",
@@ -1686,7 +1686,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_compositefull_voo55_s2015_costs",
@@ -1718,7 +1718,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_compositepartial_qld55_full",
@@ -1750,7 +1750,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_compositepartial_voo55_s2015_costs",
@@ -1782,7 +1782,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_composite3full_qld55_full",
@@ -1814,7 +1814,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_composite3full_voo55_s2015_costs",
@@ -1846,7 +1846,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_composite3partial_qld55_full",
@@ -1878,7 +1878,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_composite3partial_voo55_s2015_costs",
@@ -1910,7 +1910,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_full_qqqm50_monthly",
@@ -1941,7 +1941,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_full_qld40_band5full",
@@ -1973,7 +1973,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_full_qld65_compositepartial",
@@ -2005,7 +2005,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_full_spy_none",
@@ -2032,7 +2032,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_s2008_qqqm50_monthly",
@@ -2063,7 +2063,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_s2008_qld40_band5full",
@@ -2095,7 +2095,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_s2008_qld65_compositepartial",
@@ -2127,7 +2127,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_s2008_spy_none",
@@ -2154,7 +2154,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_s2015_qqqm50_monthly",
@@ -2185,7 +2185,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_s2015_qld40_band5full",
@@ -2217,7 +2217,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_s2015_qld65_compositepartial",
@@ -2249,7 +2249,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_s2015_spy_none",
@@ -2276,7 +2276,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_covid2020_qqqm50_monthly",
@@ -2307,7 +2307,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_covid2020_qld40_band5full",
@@ -2339,7 +2339,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_covid2020_qld65_compositepartial",
@@ -2371,7 +2371,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_covid2020_spy_none",
@@ -2398,7 +2398,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_y2022_qqqm50_monthly",
@@ -2429,7 +2429,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_y2022_qld40_band5full",
@@ -2461,7 +2461,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_y2022_qld65_compositepartial",
@@ -2493,7 +2493,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_y2022_spy_none",
@@ -2520,7 +2520,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_dotcom_qqqm50_monthly",
@@ -2551,7 +2551,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_dotcom_qld40_band5full",
@@ -2583,7 +2583,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_dotcom_qld65_compositepartial",
@@ -2615,7 +2615,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_dotcom_spy_none",
@@ -2642,7 +2642,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_oneyear_qqqm50_monthly",
@@ -2673,7 +2673,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_oneyear_qld40_band5full",
@@ -2705,7 +2705,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_oneyear_qld65_compositepartial",
@@ -2737,7 +2737,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_oneyear_spy_none",
@@ -2764,7 +2764,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_short_qqqm50_monthly",
@@ -2795,7 +2795,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_short_qld40_band5full",
@@ -2827,7 +2827,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_short_qld65_compositepartial",
@@ -2859,7 +2859,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "window_short_spy_none",
@@ -2886,7 +2886,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "cost_fee_only_monthly",
@@ -2917,7 +2917,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "cost_slippage_only_monthly",
@@ -2948,7 +2948,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "cost_high_none",
@@ -2978,7 +2978,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "cost_high_band3partial",
@@ -3010,7 +3010,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "cost_high_compositefull",
@@ -3042,7 +3042,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "cost_spy_monthly_nothing_to_trade",
@@ -3070,7 +3070,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "tax_none_no_sales",
@@ -3100,7 +3100,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "tax_annual",
@@ -3131,7 +3131,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "tax_monthly",
@@ -3162,7 +3162,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "tax_band5full",
@@ -3194,7 +3194,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "tax_band5partial",
@@ -3226,7 +3226,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "tax_compositepartial_costs",
@@ -3258,7 +3258,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "tax_dca_quarterly",
@@ -3289,7 +3289,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "tax_reinvest_off_annual",
@@ -3320,7 +3320,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "tax_lossy_window_monthly",
@@ -3351,7 +3351,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "tax_reinvest_on_vs_off_dividend_payer",
@@ -3380,7 +3380,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "reinvest_off_spy_none",
@@ -3407,7 +3407,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "reinvest_off_qqqm50_none",
@@ -3437,7 +3437,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "reinvest_off_qld40_monthly",
@@ -3468,7 +3468,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "reinvest_off_band5full",
@@ -3500,7 +3500,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "reinvest_off_band5partial",
@@ -3532,7 +3532,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "reinvest_off_compositefull",
@@ -3564,7 +3564,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "reinvest_off_compositepartial",
@@ -3596,7 +3596,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "reinvest_off_spy_monthly_sweep",
@@ -3624,7 +3624,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "reinvest_off_sgov_negative_y",
@@ -3651,7 +3651,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "reinvest_off_costs_dca",
@@ -3682,7 +3682,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_none_full",
@@ -3709,7 +3709,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_monthly_rebalance",
@@ -3740,7 +3740,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_mid_month_start",
@@ -3771,7 +3771,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_first_session_start",
@@ -3802,7 +3802,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_costs_none",
@@ -3832,7 +3832,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_band3full_costs",
@@ -3864,7 +3864,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_ends_on_first_session",
@@ -3891,7 +3891,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_crash_window",
@@ -3922,7 +3922,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_short_window_crossing_month",
@@ -3952,7 +3952,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_zero_initial",
@@ -3979,7 +3979,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_zero_initial_costs_band",
@@ -4011,7 +4011,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_zero_initial_fx_real",
@@ -4042,7 +4042,7 @@
     "fxMode": "fxApplied",
     "real": true
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_zero_initial_starts_on_first_session",
@@ -4070,7 +4070,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_zero_initial_no_session_after_funding",
@@ -4097,7 +4097,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_zero_initial_never_funded",
@@ -4124,7 +4124,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "fx_spy_none",
@@ -4151,7 +4151,7 @@
     "fxMode": "fxApplied",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "fx_qqqm50_monthly",
@@ -4182,7 +4182,7 @@
     "fxMode": "fxApplied",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "fx_qld55_band5partial",
@@ -4214,7 +4214,7 @@
     "fxMode": "fxApplied",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "fx_dca",
@@ -4245,7 +4245,7 @@
     "fxMode": "fxApplied",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "fx_reinvest_off",
@@ -4275,7 +4275,7 @@
     "fxMode": "fxApplied",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "fx_tax_costs",
@@ -4306,7 +4306,7 @@
     "fxMode": "fxApplied",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "fx_2008_crisis",
@@ -4334,7 +4334,7 @@
     "fxMode": "fxApplied",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "fx_tax_krw_basis",
@@ -4365,7 +4365,7 @@
     "fxMode": "fxApplied",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "real_spy_none",
@@ -4392,7 +4392,7 @@
     "fxMode": "none",
     "real": true
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "real_qld55_monthly",
@@ -4423,7 +4423,7 @@
     "fxMode": "none",
     "real": true
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "real_y2022",
@@ -4454,7 +4454,7 @@
     "fxMode": "none",
     "real": true
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "real_across_missing_cpi",
@@ -4481,7 +4481,7 @@
     "fxMode": "none",
     "real": true
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "real_past_latest_cpi",
@@ -4508,7 +4508,7 @@
     "fxMode": "none",
     "real": true
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "real_dca",
@@ -4539,7 +4539,7 @@
     "fxMode": "none",
     "real": true
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "real_and_fx",
@@ -4570,7 +4570,7 @@
     "fxMode": "fxApplied",
     "real": true
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "real_and_fx_dca_costs_tax",
@@ -4602,7 +4602,7 @@
     "fxMode": "fxApplied",
     "real": true
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "actual_spy_none",
@@ -4629,7 +4629,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "actual_qqq_none",
@@ -4656,7 +4656,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "actual_qqqm50_none",
@@ -4686,7 +4686,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "actual_qld40_none",
@@ -4716,7 +4716,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "actual_qqqm55_none",
@@ -4746,7 +4746,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "actual_voo55_none",
@@ -4776,7 +4776,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "actual_qld55_none",
@@ -4806,7 +4806,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "actual_qld65_none",
@@ -4836,7 +4836,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "actual_qld40_monthly",
@@ -4867,7 +4867,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "actual_qld40_band5partial",
@@ -4899,7 +4899,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "actual_qld40_compositefull",
@@ -4931,7 +4931,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "actual_qld40_interval5",
@@ -4962,7 +4962,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "actual_qld40_everything",
@@ -4993,7 +4993,7 @@
     "fxMode": "fxApplied",
     "real": true
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "actual_qld40_reinvest_off",
@@ -5024,7 +5024,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "actual_qld_only_requested_later",
@@ -5055,7 +5055,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "actual_two_assets_schd_gldm",
@@ -5084,7 +5084,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "actual_window_ends_before_start",
@@ -5115,7 +5115,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_start_on_month_end_monthly",
@@ -5146,7 +5146,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_end_on_year_end_annual",
@@ -5177,7 +5177,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_end_on_month_end_monthly_costs",
@@ -5208,7 +5208,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_end_day_before_month_end",
@@ -5239,7 +5239,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_interval_starts_at_month_end",
@@ -5270,7 +5270,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "interval2_from_a_april_start",
@@ -5301,7 +5301,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "interval5_from_an_august_start",
@@ -5332,7 +5332,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "interval3_from_a_november_start",
@@ -5363,7 +5363,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_interval_12",
@@ -5394,7 +5394,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_interval_1_matches_monthly",
@@ -5425,7 +5425,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_start_holiday_end_holiday",
@@ -5456,7 +5456,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_start_before_data",
@@ -5484,7 +5484,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_end_after_data_monthly",
@@ -5515,7 +5515,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_band_judged_on_last_session",
@@ -5547,7 +5547,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_composite_start_january",
@@ -5579,7 +5579,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_composite_ends_on_restore",
@@ -5611,7 +5611,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_composite_partial_restore_overlap",
@@ -5643,7 +5643,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_portfolio_rule_overrides_options",
@@ -5677,7 +5677,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_zero_weight_asset",
@@ -5707,7 +5707,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_alt_schd_series",
@@ -5738,7 +5738,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_three_sessions",
@@ -5769,7 +5769,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_two_sessions",
@@ -5799,7 +5799,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_one_session",
@@ -5826,7 +5826,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_weekend_only",
@@ -5853,7 +5853,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_inverted_window",
@@ -5880,7 +5880,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_everything_full_window",
@@ -5912,7 +5912,7 @@
     "fxMode": "fxApplied",
     "real": true
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_cost_small_initial",
@@ -5939,7 +5939,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_cost_tiny_initial",
@@ -5966,7 +5966,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_cost_large_initial",
@@ -5993,7 +5993,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_cost_one_dollar_initial",
@@ -6020,7 +6020,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_cost_one_cent_initial",
@@ -6047,7 +6047,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_cost_same_day_restore_and_tax",
@@ -6079,7 +6079,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_cost_monthly_band_reinvest_off",
@@ -6111,7 +6111,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_cost_fx_real",
@@ -6142,7 +6142,7 @@
     "fxMode": "fxApplied",
     "real": true
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dca_cost_zero_initial_huge_fee",
@@ -6175,7 +6175,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "sgov_synthetic_sharpe_undefined",
@@ -6202,7 +6202,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "sgov_synthetic_sharpe_undefined_2010",
@@ -6229,7 +6229,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "sgov_synthetic_sharpe_undefined_2018",
@@ -6256,7 +6256,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "sgov_synthetic_sharpe_undefined_real",
@@ -6283,7 +6283,7 @@
     "fxMode": "none",
     "real": true
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "sgov_synthetic_sharpe_undefined_dca",
@@ -6310,7 +6310,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "sgov_synthetic_sharpe_real_signal_reinvest_off",
@@ -6337,7 +6337,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "sgov_synthetic_sharpe_real_signal_fx",
@@ -6364,7 +6364,7 @@
     "fxMode": "fxApplied",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "sgov_synthetic_sharpe_real_signal_contribution_cost",
@@ -6391,7 +6391,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "sgov_band_cash_in_the_denominator",
@@ -6420,7 +6420,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "zero_initial_correlation_unfunded_month",
@@ -6448,7 +6448,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "zero_initial_correlation_equivalent_run",
@@ -6476,7 +6476,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "zero_initial_correlation_short",
@@ -6504,7 +6504,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "zero_initial_reliability_skips_official_index",
@@ -6531,7 +6531,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "zero_initial_reliability_skips_synthetic",
@@ -6559,7 +6559,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "zero_initial_three_assets_proxy",
@@ -6588,7 +6588,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "zero_initial_starts_on_month_end",
@@ -6615,7 +6615,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "xirr_one_session_qqq",
@@ -6642,7 +6642,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "xirr_nine_days_qld",
@@ -6669,7 +6669,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "xirr_two_weeks_qld",
@@ -6696,7 +6696,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "xirr_one_session_spy_crash",
@@ -6723,7 +6723,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "xirr_one_session_spy_rebound",
@@ -6750,7 +6750,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "xirr_one_session_with_costs",
@@ -6780,7 +6780,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "options_impossible_dates",
@@ -6807,7 +6807,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "options_impossible_start",
@@ -6834,7 +6834,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "options_impossible_end",
@@ -6861,7 +6861,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "options_leap_day_exists",
@@ -6888,7 +6888,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "options_leap_day_missing",
@@ -6915,7 +6915,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "edge_outside_data_both_ends",
@@ -6942,7 +6942,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_cpi_null",
@@ -6979,7 +6979,7 @@
      "value": null
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_cpi_zero",
@@ -7016,7 +7016,7 @@
      "value": 0
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_cpi_short",
@@ -7053,7 +7053,7 @@
      "delete": true
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_fx_zero",
@@ -7090,7 +7090,7 @@
      "value": 0
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_distribution_null",
@@ -7129,7 +7129,7 @@
      "value": null
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_distribution_index_float_whole",
@@ -7168,7 +7168,7 @@
      "value": 3133.0
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_distribution_index_float_fraction",
@@ -7207,7 +7207,7 @@
      "value": 3133.5
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "after_rebalance_nothing_left_ends_on_the_day",
@@ -7248,7 +7248,7 @@
      "value": -0.99
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "after_rebalance_nothing_left_ends_later",
@@ -7289,7 +7289,7 @@
      "value": -0.99
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_distribution_minus_one",
@@ -7328,7 +7328,7 @@
      "value": -1
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_return_below_minus_one",
@@ -7366,7 +7366,7 @@
      "value": -1.5
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_unheld_asset_is_still_checked",
@@ -7404,7 +7404,7 @@
      "value": -1.5
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_duplicate_date",
@@ -7440,7 +7440,7 @@
      "value": "2011-12-02"
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_impossible_date",
@@ -7476,7 +7476,7 @@
      "value": "2011-02-30"
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_missing_risk_free",
@@ -7511,7 +7511,7 @@
      "delete": true
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_missing_distributions",
@@ -7548,7 +7548,7 @@
      "delete": true
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_missing_assets",
@@ -7583,7 +7583,7 @@
      "delete": true
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_actual_from_missing",
@@ -7620,7 +7620,7 @@
      "delete": true
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_schema_version",
@@ -7655,7 +7655,7 @@
      "value": 2
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_segment_stops_early",
@@ -7694,7 +7694,7 @@
      "value": "2005-01-03"
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_segment_unknown_level",
@@ -7733,7 +7733,7 @@
      "value": "GUESS"
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_missing_generated_at",
@@ -7768,7 +7768,7 @@
      "delete": true
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_missing_source_label",
@@ -7828,7 +7828,7 @@
      "delete": true
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_missing_source_id",
@@ -7874,7 +7874,7 @@
      "delete": true
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_missing_seasonally_adjusted",
@@ -7910,7 +7910,7 @@
      "delete": true
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_missing_all_metadata",
@@ -8000,7 +8000,7 @@
      "delete": true
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_mistyped_metadata",
@@ -8097,7 +8097,7 @@
      "value": "many"
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_schema_version_1_0",
@@ -8132,7 +8132,7 @@
      "value": 1.0
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_schema_version_text",
@@ -8167,7 +8167,7 @@
      "value": "1"
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_schema_version_true",
@@ -8202,7 +8202,7 @@
      "value": true
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_schema_version_missing",
@@ -8237,7 +8237,7 @@
      "delete": true
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_segment_missing_level",
@@ -8276,7 +8276,7 @@
      "delete": true
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "dataset_segment_missing_end",
@@ -8315,7 +8315,7 @@
      "delete": true
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "weights_do_not_sum",
@@ -8342,7 +8342,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "weights_negative",
@@ -8370,7 +8370,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "weights_all_zero",
@@ -8397,7 +8397,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "weights_unknown_asset",
@@ -8424,7 +8424,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "weights_negative_and_unknown_asset",
@@ -8452,7 +8452,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "options_beat_weights",
@@ -8479,7 +8479,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "options_negative_fee",
@@ -8506,7 +8506,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "options_costs_reach_100_percent",
@@ -8533,7 +8533,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "options_unknown_data_mode",
@@ -8560,7 +8560,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "options_unknown_fx_mode",
@@ -8587,7 +8587,7 @@
     "fxMode": "bogus",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_unknown_period",
@@ -8615,7 +8615,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_interval_zero",
@@ -8643,7 +8643,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_interval_fractional",
@@ -8671,7 +8671,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_interval_at_the_limit",
@@ -8699,7 +8699,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_interval_below_the_limit",
@@ -8727,7 +8727,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_band_negative_width",
@@ -8756,7 +8756,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_band_unknown_policy",
@@ -8785,7 +8785,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_unknown_kind",
@@ -8812,7 +8812,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "rule_beats_a_null_return",
@@ -8851,7 +8851,7 @@
      "value": null
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "options_beat_rule_on_an_inverted_window",
@@ -8879,7 +8879,7 @@
     "fxMode": "none",
     "real": false
    },
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "null_gap_in_an_asset",
@@ -8917,7 +8917,7 @@
      "value": null
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "null_gap_in_the_exchange_rate",
@@ -8954,7 +8954,7 @@
      "value": null
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "cpi_starts_after_the_window",
@@ -9175,7 +9175,7 @@
      "delete": true
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "wipeout_one_asset_of_two",
@@ -9214,7 +9214,7 @@
      "value": -1
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "wipeout_one_asset_rebalanced_with_costs",
@@ -9255,7 +9255,7 @@
      "value": -1
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "wipeout_whole_portfolio",
@@ -9293,7 +9293,7 @@
      "value": -1
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "wipeout_whole_portfolio_with_contributions",
@@ -9331,7 +9331,7 @@
      "value": -1
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "wipeout_on_the_last_session",
@@ -9369,7 +9369,7 @@
      "value": -1
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "wipeout_before_the_window",
@@ -9407,7 +9407,7 @@
      "value": -1
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "wipeout_zero_initial_before_funding",
@@ -9445,7 +9445,7 @@
      "value": -1
     }
    ],
-   "record": "base"
+   "record": "extended"
   },
   {
    "id": "m3_bounds_qld40_sym_band8full",
