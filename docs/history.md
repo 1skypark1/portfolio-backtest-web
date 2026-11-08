@@ -2,6 +2,19 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-08: #16 장부 일괄 추가 (구현 세션, Claude Opus 5.5 high)
+
+- 한 일: `pbl-ledger`에 `NewEvent`와 `Ledger::append_all(now_ms, &[NewEvent])`를 더했다. 목록을 SQLite 트랜잭션 하나로 추가한다. L2 체인과 L6 시각(모두 `max(now, tip)`)은 이벤트마다 적용하고, 앵커는 커밋 뒤 마지막 이벤트로 한 번 쓴다. 게이트웨이 `Core::commit_all`은 장부 tip이 목록 길이만큼 움직였을 때만 투영에 접고, 실패하면 그 코드로 메모리 정지다. `append`와 `commit`은 이 경로에 맡겨서 쓰기 경로가 하나다. 기존 커밋 호출부는 바꾸지 않았다(#17–#19 몫). CONTRACT §8.11에도 적었다. L3에는 "한 판정의 이벤트는 한 트랜잭션으로 커밋한다", 전부 남거나 하나도 남지 않는다는 것, 커밋 뒤에 접는다는 것을 넣었다. L5에는 묶음의 앵커 갱신을 넣었다.
+- 시험(장부): 한 건씩 넣은 결과와 같은지(seq·해시·시각·앵커), 도중 ABORT·무음 드롭 트리거, kind·시계·시각 범위 거부, 빈 목록, 커밋 뒤 앵커 실패(지연 3 복구), 묶음 SIGKILL 16회(묶음 경계에서만 끊기고 지연은 0 또는 3)를 더했다.
+- 시험(게이트웨이 `tests/commit_all.rs`): 한 건씩 커밋한 것과 같은 접기와 재시작 재생, 쓰기 전 거부, 앵커 실패 뒤 접기, 정지를 flush한 뒤에도 남는 `HALT`, 빈 목록을 본다. 기존 장부·게이트웨이 시험은 고치지 않고 통과했다.
+- 1차 검토: 차단 2, 수정 권장 3.
+  - 차단 1(Standards): 앵커만 실패하면 커밋된 목록을 투영에 접지 않았다. 그러면 정지를 flush한 뒤 커밋된 `HALT`의 `orderIds`가 재시작 전까지 보이지 않는다. 고쳤다(636bdca).
+  - 차단 2(Spec (c)): DA7 앵커 지연 경보. 묶음을 커밋한 뒤 강제 종료되면 지연이 묶음 길이가 되어 Attention이 뜬다. 아직 묶음 호출자가 없어 [#17 댓글](https://github.com/1skypark1/portfolio-backtest-web/issues/17#issuecomment-6717932739)로 넘겼다. data-auditor도 같은 항목을 수정 권장으로 보고 미루기를 받아들였다.
+  - 수정 권장은 Spec (b) 세 건이다: L5 수정, `append`·`commit` 위임, `anchor_lag` 주석.
+  - 세지 않은 것: Spec (a) "Core에서 목록 중간 삽입 실패를 시험하지 못함". 장부 연결이 비공개라 주입할 수 없고, 장부 시험이 이 경우를 덮어서 리뷰어가 받아들였다. 다시 셀지는 지휘 세션이 판단한다.
+- 재검토(636bdca): 차단 0. data-auditor: 차단 0, 수정 권장 1(DA7, 위와 같은 항목).
+- 게이트: 원본 체크아웃(트리 `e7424e091fc7`)에서 `check`가 통과했다. vitest 856(건너뜀 1: wasm↔native, `check:data`가 돌린다), pytest 933, 실데이터 4/4, cargo(장부 57, 게이트웨이 전체, 무시 0), 도구 60. 데이터·엔진 경로가 아니라서 `check:data`는 돌리지 않았다.
+
 ## 2026-11-08: #13 엄격 대조: 필드 카탈로그와 사례 분류 (구현 세션, Claude Sonnet 5.5 medium)
 
 - 한 일: `scripts/verify_engine.py`의 필드 카탈로그(`FIELD_CATALOG`)가 비교 방식과 필수 여부를 한 곳에서 정한다. 필수 필드가 어느 한쪽에 없거나, 카탈로그 밖 필드가 있거나, 컨테이너 타입이 다르거나(null이 빈 컨테이너를 대신하지 못한다), rolling 표본 수·열 길이가 다르면 사례·필드 이름과 함께 차이다. 중첩(`periodPartial`, `rolling`, 사건, `taxEstimate`의 연도·합계·미실현)도 엄격하다. 사례 행렬(`engine_cases.json`)의 사례마다 `record`(base·extended)를 `build_cases()`만 정하고, Rust `run_cases`와 Python `run_cases`는 읽기만 한다(두 언어의 `uses_m3` 판정 삭제). 성공 기록이 `record`를 되돌려 싣고 대조가 행렬과 맞대며, 행렬에 있는데 두 출력에 없는 사례도 차이다. 레거시 예외는 이름 붙은 `ts-2026-11-05`뿐이고 `--engine-legacy`·`--reference-legacy`로 그 쪽에만 준다. 이름 없는 관용이던 `--skip-fifo`는 지웠다. CONTRACT §4 해석 확정 19에 엄격 규칙과 레거시 예외를 적었다.
