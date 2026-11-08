@@ -102,15 +102,31 @@ fn an_anchor_failure_after_the_commit_folds_the_committed_list_and_halts_with_le
     assert_eq!(core.view.head_seq, 4);
     assert_eq!(core.view.halt_codes(), vec![Code::UnknownOrder]);
     assert_eq!(core.memory_halt_codes(), vec![Code::LedgerWriteFailed]);
-    let live = core.log_events(1, 10).unwrap();
+    // Once the ledger takes writes again the memory halt is written and cleared; the committed HALT stays in force.
+    std::fs::remove_dir(core.dir().join("ledger.anchor.tmp")).unwrap();
+    assert!(core.flush_system_halts(Millis(T0 + 2_000)));
+    assert!(core.memory_halt_codes().is_empty());
+    assert_eq!(core.view.head_seq, 5);
+    let mut live_codes = core.view.halt_codes();
+    live_codes.sort();
+    assert!(
+        live_codes.contains(&Code::UnknownOrder),
+        "got {live_codes:?}"
+    );
+    assert!(
+        live_codes.contains(&Code::LedgerWriteFailed),
+        "got {live_codes:?}"
+    );
     let dir = core.dir().to_path_buf();
     drop(core);
-    std::fs::remove_dir(dir.join("ledger.anchor.tmp")).unwrap();
     let reopened = Core::open(&dir).unwrap();
-    assert_eq!(reopened.view.head_seq, 4);
-    assert_eq!(reopened.view.halt_codes(), vec![Code::UnknownOrder]);
-    assert_eq!(reopened.log_events(1, 10).unwrap(), live);
-    assert_eq!(reopened.anchor_lag(), 3);
+    assert_eq!(reopened.view.head_seq, 5);
+    let mut replayed = reopened.view.halt_codes();
+    replayed.sort();
+    assert_eq!(
+        replayed, live_codes,
+        "the live view is what a restart folds"
+    );
 }
 
 #[test]

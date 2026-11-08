@@ -748,7 +748,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 
 - **L1. 형식.** SQLite 파일 하나다. 이벤트 표는 `events(seq INTEGER PRIMARY KEY, ts TEXT, kind TEXT, v INTEGER, payload BLOB, prev BLOB, hash BLOB)`이고, `payload`는 JCS 바이트다.
 - **L2. 해시.** `hash = SHA-256("pbl/ledger/v1" ‖ 0x00 ‖ u64be(seq) ‖ ts ‖ 0x00 ‖ kind ‖ 0x00 ‖ u16be(v) ‖ payload ‖ prev)`다. 첫 이벤트 `GENESIS`의 `prev`는 0으로 채운 32바이트다. `seq`는 1부터 빈틈없이 붙는다.
-- **L3. 내구 커밋.** WAL, `synchronous=FULL`, macOS의 `fullfsync`와 `checkpoint_fullfsync`를 켠다. 커밋이 돌아온 뒤에만 그 이벤트가 기록된 것으로 본다. 쓰기에 실패하면 `LEDGER_WRITE_FAILED`로 정지한다. 한 판정의 이벤트는 한 트랜잭션으로 커밋한다. 도중에 쓰기가 실패하거나 프로세스가 죽으면 그 판정의 이벤트는 하나도 남지 않는다. L2와 L6은 각 이벤트에 그대로 적용하고, 게이트웨이는 트랜잭션이 커밋된 뒤에만 그 이벤트들을 투영에 접는다.
+- **L3. 내구 커밋.** WAL, `synchronous=FULL`, macOS의 `fullfsync`와 `checkpoint_fullfsync`를 켠다. 커밋이 돌아온 뒤에만 그 이벤트가 기록된 것으로 본다. 쓰기에 실패하면 `LEDGER_WRITE_FAILED`로 정지한다. 한 판정의 이벤트는 한 트랜잭션으로 커밋한다. 쓰기가 실패하거나 프로세스가 죽어도 그 판정의 이벤트는 전부 남거나 하나도 남지 않는다. L2와 L6은 각 이벤트에 그대로 적용하고, 게이트웨이는 트랜잭션이 커밋된 뒤에만 그 이벤트들을 투영에 접는다.
 - **L4. 추가 전용.** 이벤트 표의 UPDATE와 DELETE는 트리거로 막는다. 계획과 주문의 현재 상태를 담는 투영 표는 장부에서 다시 만들 수 있는 캐시이고, 해시 체인에 들지 않는다. 시작할 때마다 다시 만든다.
 - **L5. 앵커.** 커밋할 때마다 `ledger.anchor`(seq, hash)를 임시 파일에 쓰고 이름을 바꾼 뒤 fullfsync로 갱신한다. 한 트랜잭션에 이벤트가 여럿이면 커밋한 뒤 마지막 이벤트로 한 번 갱신한다. 시작할 때 체인 전체를 검증하고, 앵커의 seq가 장부에 있으며 해시가 같은지 본다. 어긋나면 `LEDGER_CHAIN_BROKEN`이나 `LEDGER_ANCHOR_MISMATCH`로 정지한다.
 - **L6. 시각.** 이벤트 시각은 지금과 직전 이벤트 시각 중 늦은 쪽이다. 시스템 시계가 직전 시각보다 5초 넘게 이르면 `CLOCK_SKEW`로 정지한다.
