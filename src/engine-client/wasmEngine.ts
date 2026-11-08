@@ -1,7 +1,7 @@
 // The Rust engine (crates/pbl-wasm) behind the EngineApi seam.
 //
 // The dataset crosses once, as JSON text, and is validated and kept on the Rust side. A comparison goes in as JSON text
-// and comes back in two parts: the metadata as JSON (metrics, rebalances, reliability, failures, ...) and the six
+// and comes back in two parts: the metadata as JSON (metrics, rebalances, reliability, failures, ...) and the
 // per-day series of each result as Float64Arrays that JavaScript owns (wasm-bindgen copies them out of wasm memory, so
 // nothing here ever views it). That is what makes `transferResults: true` safe.
 
@@ -9,7 +9,9 @@ import type { BacktestFailure, BacktestOptions, BacktestResult, BacktestWarning,
 import { loadWasm, type Wasm } from './wasm'
 import { EngineCrashedError, type EngineApi } from './types'
 
-type SeriesKey = 'value' | 'twr' | 'drawdown' | 'dailyReturns' | 'weights' | 'cashWeight'
+// The per-day series are the typed-array fields of a result. Which ones is the Rust engine's call (`dailySeriesKeys()`);
+// the shape check (resultShape.generated.ts) ties the names to `BacktestResult`.
+type SeriesKey = { [K in keyof BacktestResult]-?: BacktestResult[K] extends Float64Array ? K : never }[keyof BacktestResult]
 type ResultMeta = Omit<BacktestResult, SeriesKey | 'dates'>
 
 /** What `Comparison.meta()` holds: a CompareResult whose results lack their series and share one `dates`. */
@@ -27,18 +29,14 @@ export function runCompare(wasm: Wasm, engine: InstanceType<Wasm['Engine']>, por
   const comparison = engine.compare(JSON.stringify(portfolios), JSON.stringify(options))
   try {
     const meta = JSON.parse(comparison.meta()) as CompareMeta
-    const { Series } = wasm
+    const keys = wasm.dailySeriesKeys()
     const results = meta.results.map(
-      (result, index): BacktestResult => ({
-        ...result,
-        dates: meta.dates,
-        value: comparison.series(index, Series.Value),
-        twr: comparison.series(index, Series.Twr),
-        drawdown: comparison.series(index, Series.Drawdown),
-        dailyReturns: comparison.series(index, Series.DailyReturns),
-        weights: comparison.series(index, Series.Weights),
-        cashWeight: comparison.series(index, Series.CashWeight),
-      }),
+      (result, index): BacktestResult =>
+        ({
+          ...result,
+          dates: meta.dates,
+          ...Object.fromEntries(keys.map((key) => [key, comparison.series(index, key)])),
+        }) as BacktestResult,
     )
     return { start: meta.start, end: meta.end, results, failures: meta.failures, warnings: meta.warnings }
   } finally {

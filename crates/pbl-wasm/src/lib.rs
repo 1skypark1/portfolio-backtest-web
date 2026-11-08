@@ -5,7 +5,7 @@
 //! * `Engine::load` takes the dataset as JSON text, validates it once (`PreparedDataset`) and keeps it. A dataset the
 //!   engine cannot use throws an `Error` whose message is the Korean `invalid_dataset` message.
 //! * `Engine::compare` takes the portfolios and the options as JSON text and returns a [`Comparison`] that stays on
-//!   the Rust side. `Comparison::meta` is the JSON of everything except the six per-day series of each result and the
+//!   the Rust side. `Comparison::meta` is the JSON of everything except the per-day series of each result and the
 //!   shared `dates`; `Comparison::series` hands one series out as a `Float64Array` the caller owns (wasm-bindgen
 //!   copies a returned `Vec<f64>` out of linear memory, so no JS array ever views wasm memory).
 //! * `Comparison::free` (generated) releases the results; the caller frees it once it has read what it needs.
@@ -15,24 +15,11 @@
 #![deny(unsafe_code)]
 
 use pbl_engine::{
-    BacktestFailure, BacktestOptions, BacktestResult, BacktestWarning, FailureReason, Portfolio,
-    PreparedDataset, ResultMeta, compare_backtests,
+    BacktestFailure, BacktestOptions, BacktestResult, BacktestWarning, DAILY_SERIES, FailureReason,
+    Portfolio, PreparedDataset, ResultMeta, compare_backtests,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
-
-/// The per-day series of a result, in the order the TypeScript side asks for them.
-#[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Series {
-    Value = 0,
-    Twr = 1,
-    Drawdown = 2,
-    DailyReturns = 3,
-    /// Row-major `dates * assets`.
-    Weights = 4,
-    CashWeight = 5,
-}
 
 /// The dataset check of `Engine::load` without keeping anything: the message that explains why the dataset cannot be
 /// used, or `undefined`. The page uses it to refuse a malformed `dataset.json` with a clear message.
@@ -41,6 +28,12 @@ pub fn validate_dataset(dataset_json: &str) -> Option<String> {
     PreparedDataset::from_json_str(dataset_json)
         .err()
         .map(|error| error.message)
+}
+
+/// The names of the per-day series of a result, in the Rust engine's order: the one list the TypeScript side reads.
+#[wasm_bindgen(js_name = dailySeriesKeys)]
+pub fn daily_series_keys() -> Vec<String> {
+    DAILY_SERIES.iter().map(|key| (*key).to_string()).collect()
 }
 
 #[wasm_bindgen]
@@ -166,19 +159,18 @@ impl Comparison {
         serde_json::to_string(&meta).unwrap_or_else(|_| String::from("{}"))
     }
 
-    /// One series of result `index`, copied. An index out of range is an empty series.
-    pub fn series_of(&self, index: usize, series: Series) -> Vec<f64> {
-        let Some(result) = self.results.get(index) else {
-            return Vec::new();
-        };
-        match series {
-            Series::Value => result.value().to_vec(),
-            Series::Twr => result.twr().to_vec(),
-            Series::Drawdown => result.drawdown().to_vec(),
-            Series::DailyReturns => result.daily_returns().to_vec(),
-            Series::Weights => result.weights().to_vec(),
-            Series::CashWeight => result.cash_weight().to_vec(),
+    /// One series of result `index` by its JSON name, copied. An index out of range is an empty series; a name that is
+    /// not in [`DAILY_SERIES`] is an error.
+    pub fn series_of(&self, index: usize, key: &str) -> Result<Vec<f64>, String> {
+        if !DAILY_SERIES.contains(&key) {
+            return Err(format!("{key} is not a per-day series of a result."));
         }
+        Ok(self
+            .results
+            .get(index)
+            .and_then(|result| result.daily_series(key))
+            .map(<[f64]>::to_vec)
+            .unwrap_or_default())
     }
 }
 
@@ -194,9 +186,9 @@ impl Comparison {
         self.results.len()
     }
 
-    /// One per-day series of result `index` as a `Float64Array` the caller owns.
-    pub fn series(&self, index: usize, series: Series) -> Vec<f64> {
-        self.series_of(index, series)
+    /// One per-day series of result `index` (a name from `dailySeriesKeys`) as a `Float64Array` the caller owns.
+    pub fn series(&self, index: usize, key: &str) -> Result<Vec<f64>, JsError> {
+        self.series_of(index, key).map_err(|m| JsError::new(&m))
     }
 }
 
@@ -286,19 +278,20 @@ mod tests {
         assert_eq!(reasons, ["invalid_weights", "unknown_asset"]);
 
         assert_eq!(comparison.results.len(), 1);
-        for series in [
-            Series::Value,
-            Series::Twr,
-            Series::Drawdown,
-            Series::DailyReturns,
-            Series::CashWeight,
-        ] {
-            assert_eq!(comparison.series_of(0, series).len(), 4);
+        for key in DAILY_SERIES {
+            let series = comparison.series_of(0, key).expect("a series");
+            let days = if key == "weights" { 8 } else { 4 };
+            assert_eq!(series.len(), days, "{key}: dates (x assets for weights)");
         }
-        let weights = comparison.series_of(0, Series::Weights);
-        assert_eq!(weights.len(), 8, "dates x assets");
-        assert!(comparison.series_of(5, Series::Value).is_empty());
-        let value = comparison.series_of(0, Series::Value);
+        assert!(
+            comparison
+                .series_of(5, "value")
+                .expect("a series")
+                .is_empty()
+        );
+        assert!(comparison.series_of(0, "valu").is_err());
+        assert_eq!(daily_series_keys(), DAILY_SERIES);
+        let value = comparison.series_of(0, "value").expect("a series");
         assert_eq!(value[0], 100.0);
         assert_eq!(
             value[3],
@@ -369,6 +362,6 @@ mod tests {
             .try_compare(&portfolios(), &options(json!(100)))
             .expect("b");
         assert_eq!(a.meta_json(), b.meta_json());
-        assert_eq!(a.series_of(0, Series::Twr), b.series_of(0, Series::Twr));
+        assert_eq!(a.series_of(0, "twr"), b.series_of(0, "twr"));
     }
 }

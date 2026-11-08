@@ -20,7 +20,7 @@ vi.mock('./wasm', () => {
     }
     free(): void {}
   }
-  return { loadWasm: async () => ({ Engine: FakeEngine, Series: {} }) }
+  return { loadWasm: async () => ({ Engine: FakeEngine, dailySeriesKeys: () => [] }) }
 })
 
 const dataset = makeDataset({ dates: ['2020-01-02', '2020-01-03'], assets: { A: [null, 0.1] } })
