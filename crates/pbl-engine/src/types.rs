@@ -588,7 +588,8 @@ impl FailureReason {
 }
 
 /// One contiguous run of null inside the analysis range, clipped to that range.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NullGap {
     /// `asset`, `riskFree` or `fx`.
     pub series: String,
@@ -599,19 +600,20 @@ pub struct NullGap {
     pub days: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FailureStatus {
     Failure,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum OkStatus {
     Ok,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
 pub struct BacktestFailure {
     pub status: FailureStatus,
@@ -635,7 +637,7 @@ impl BacktestFailure {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WarningCode {
     StartAdjusted,
@@ -667,7 +669,8 @@ impl WarningCode {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BacktestWarning {
     pub code: WarningCode,
     /// Korean, ready to display.
@@ -676,7 +679,7 @@ pub struct BacktestWarning {
 
 /* ------------------------------------------------------------------ results */
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RebalanceTrigger {
     Calendar,
@@ -690,13 +693,15 @@ pub enum RebalanceTrigger {
 
 /// One executed rebalance. Weights and trades are aligned with `BacktestResult::asset_ids`; money fields are in the
 /// result's display units.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
 pub struct RebalanceEvent {
     pub date: String,
     pub date_index: usize,
     pub trigger: RebalanceTrigger,
     /// Close used for the decision (band and composite_band). `None` for scheduled executions.
+    #[serde(deserialize_with = "required_option")]
     pub decision_date: Option<String>,
     pub pre_weights: Vec<f64>,
     pub pre_cash_weight: f64,
@@ -711,38 +716,47 @@ pub struct RebalanceEvent {
     pub pre_value: f64,
     pub post_value: f64,
     /// `taxMode = korea` only: realised gain of this event in nominal KRW, signed.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub realized_gain_krw: Option<f64>,
     /// `taxMode = korea` only: tax of this event in nominal KRW, negative for a refund.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tax_krw: Option<f64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
 pub struct Metrics {
     /// Calendar-day CAGR of the TWR index.
     pub cagr: f64,
     /// Annualised sample standard deviation; `None` with fewer than two daily returns.
+    #[serde(deserialize_with = "required_option")]
     pub volatility: Option<f64>,
     /// Largest peak-to-trough fall of the daily TWR index, as a negative decimal (0 if none).
     pub mdd: f64,
     pub mdd_peak_date: String,
     pub mdd_trough_date: String,
     /// First date back at the peak; `None` when not yet recovered or when there was no drawdown.
+    #[serde(deserialize_with = "required_option")]
     pub mdd_recovery_date: Option<String>,
     /// Calendar days from trough to recovery.
+    #[serde(deserialize_with = "required_option")]
     pub mdd_recovery_days: Option<i64>,
+    #[serde(deserialize_with = "required_option")]
     pub sharpe: Option<f64>,
+    #[serde(deserialize_with = "required_option")]
     pub sortino: Option<f64>,
+    #[serde(deserialize_with = "required_option")]
     pub calmar: Option<f64>,
     /// XIRR over the external cash flows, actual/365.
+    #[serde(deserialize_with = "required_option")]
     pub mwr: Option<f64>,
     pub twr_end: f64,
     pub longest_losing_months: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PeriodReturn {
     /// `YYYY` or `YYYY-MM`.
     pub period: String,
@@ -752,7 +766,8 @@ pub struct PeriodReturn {
     pub partial: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RollingSeries {
     /// Window length in trading days (756 or 1260).
     pub window: usize,
@@ -762,14 +777,16 @@ pub struct RollingSeries {
     pub volatility: Vec<f64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
 pub struct Rolling {
     pub three_year: RollingSeries,
     pub five_year: RollingSeries,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
 pub struct CorrelationMatrix {
     pub asset_ids: Vec<String>,
@@ -779,8 +796,51 @@ pub struct CorrelationMatrix {
     pub matrix: Vec<Vec<Option<f64>>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+/// `ReliabilitySegment` as it is read: serde cannot reject unknown fields next to `flatten`, so the reader names every
+/// field of the flattened `Segment` itself.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct StrictReliabilitySegment {
+    start: String,
+    end: String,
+    level: DataLevel,
+    #[serde(default)]
+    source_id: Option<String>,
+    #[serde(default)]
+    source_label: Option<String>,
+    #[serde(default)]
+    note: Option<String>,
+    #[serde(default)]
+    stale_days: Option<serde_json::Number>,
+    asset_id: String,
+    days: usize,
+    used_start: String,
+    used_end: String,
+}
+
+impl TryFrom<StrictReliabilitySegment> for ReliabilitySegment {
+    type Error = String;
+    fn try_from(raw: StrictReliabilitySegment) -> Result<Self, String> {
+        Ok(ReliabilitySegment {
+            segment: Segment {
+                start: raw.start,
+                end: raw.end,
+                level: raw.level,
+                source_id: raw.source_id,
+                source_label: raw.source_label,
+                note: raw.note,
+                stale_days: raw.stale_days,
+            },
+            asset_id: raw.asset_id,
+            days: raw.days,
+            used_start: raw.used_start,
+            used_end: raw.used_end,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", try_from = "StrictReliabilitySegment")]
 pub struct ReliabilitySegment {
     #[serde(flatten)]
     pub segment: Segment,
@@ -791,7 +851,8 @@ pub struct ReliabilitySegment {
     pub used_end: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
 pub struct Reliability {
     /// Share of (asset level days x target weight), summing to 1. Keys are the five data levels.
@@ -801,40 +862,44 @@ pub struct Reliability {
 
 /// One calendar year of the `korea` tax estimate (CONTRACT section 4, interpretation 15). The `fifo*` fields are
 /// reference values added by the FIFO step; they are absent, never zero, until it exists.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
 pub struct TaxYear {
     pub year: i32,
     pub realized_gain_krw: f64,
     pub taxable_krw: f64,
     pub tax_krw: f64,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fifo_realized_gain_krw: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fifo_tax_krw: Option<f64>,
     pub dividend_krw: f64,
     pub withholding_krw: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
 pub struct TaxTotal {
     pub tax_krw: f64,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fifo_tax_krw: Option<f64>,
     pub withholding_krw: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
 pub struct UnrealizedGain {
     pub moving_average: f64,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fifo: Option<f64>,
 }
 
 /// The `korea` estimate. Always an estimate: the screen must say so.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
 pub struct TaxEstimate {
     pub estimate: bool,
@@ -850,7 +915,8 @@ pub struct TaxEstimate {
 
 /// A completed backtest. Money is in the display units of CONTRACT section 4 (해석 확정 1): USD, or USD at the
 /// start-date FX rate with `fxApplied`, further deflated to start-date prices with `real`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
 pub struct BacktestResult {
     pub status: OkStatus,
@@ -891,7 +957,7 @@ pub struct BacktestResult {
     pub reliability: Reliability,
     pub warnings: Vec<BacktestWarning>,
     /// `taxMode = korea` only.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tax_estimate: Option<TaxEstimate>,
 }
 
@@ -990,7 +1056,102 @@ pub enum BacktestOutcome {
     Failure(BacktestFailure),
 }
 
+/// JSON equality where a number is its value: `5` and `5.0` are the same (a JavaScript round trip writes `5.0` as `5`).
+fn same_json(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+    use serde_json::Value;
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_json(p, q))
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .all(|(k, v)| y.get(k).is_some_and(|w| same_json(v, w)))
+        }
+        _ => a == b,
+    }
+}
+
 impl BacktestOutcome {
+    /// Reads an outcome written by another producer (the wasm layer's assembly in the browser tests) as strictly as
+    /// the types allow: a field that is missing, a field that is not in the types, or a `rebalanceRule` with a part the
+    /// rule does not have is an error that names where; so is a per-day series whose length does not fit the dates.
+    /// Nothing is defaulted except the fields the engine itself omits when they are absent: `realizedGainKrw`, `taxKrw`,
+    /// `taxEstimate`, the `fifo*` fields and the optional metadata of a reliability segment (`sourceId`, `sourceLabel`,
+    /// `note`, `staleDays`). The first four are caught by the comparison (it requires them in a `korea` record); the
+    /// segment metadata is in no comparison record, so a producer that drops it is not noticed (CONTRACT 해석 확정 19.5).
+    pub fn from_value(value: &serde_json::Value) -> Result<BacktestOutcome, String> {
+        match value.get("status").and_then(serde_json::Value::as_str) {
+            Some("ok") => {
+                let result: BacktestResult =
+                    serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+                // `RebalanceRule` reads loosely (an unknown rule must reach the engine as `invalid_rule`), so here
+                // it must write back exactly what it was read from.
+                let written =
+                    serde_json::to_value(&result.rebalance_rule).map_err(|e| e.to_string())?;
+                if !value
+                    .get("rebalanceRule")
+                    .is_some_and(|raw| same_json(raw, &written))
+                {
+                    return Err(format!(
+                        "rebalanceRule is not a well-formed rule: {}",
+                        value
+                            .get("rebalanceRule")
+                            .map_or(String::from("(없음)"), ToString::to_string)
+                    ));
+                }
+                let days = result.dates.len();
+                let assets = result.asset_ids.len();
+                let series = [
+                    ("value", result.value.len(), days),
+                    ("twr", result.twr.len(), days),
+                    ("drawdown", result.drawdown.len(), days),
+                    ("dailyReturns", result.daily_returns.len(), days),
+                    ("cashWeight", result.cash_weight.len(), days),
+                    ("weights", result.weights.len(), days * assets),
+                ];
+                if let Some((name, got, want)) = series.iter().find(|(_, got, want)| got != want) {
+                    return Err(format!("{name} has {got} values, expected {want}"));
+                }
+                // The per-day series reach a browser as typed arrays separate from the metadata, so a swapped or
+                // misrouted series has the right length. Each one is tied to a number of the metadata that the
+                // comparison does check.
+                let near = |a: f64, b: f64| (a - b).abs() <= 1e-12 * a.abs().max(b.abs()).max(1.0);
+                if let (Some(last_twr), Some(last_value)) = (result.twr.last(), result.value.last())
+                {
+                    if !near(*last_twr, result.metrics.twr_end) {
+                        return Err(String::from("twr does not end at metrics.twrEnd"));
+                    }
+                    if !near(*last_value, result.final_value) {
+                        return Err(String::from("value does not end at finalValue"));
+                    }
+                }
+                let deepest = result.drawdown.iter().copied().fold(0.0_f64, f64::min);
+                if !near(deepest, result.metrics.mdd) {
+                    return Err(String::from("drawdown does not reach metrics.mdd"));
+                }
+                if assets > 0 {
+                    for (day, row) in result.weights.chunks(assets).enumerate() {
+                        let total: f64 = row.iter().sum::<f64>() + result.cash_weight[day];
+                        if (total - 1.0).abs() > 1e-9 {
+                            return Err(format!(
+                                "weights and cashWeight of day {day} sum to {total}, not 1"
+                            ));
+                        }
+                    }
+                }
+                Ok(BacktestOutcome::Ok(Box::new(result)))
+            }
+            Some("failure") => serde_json::from_value(value.clone())
+                .map(BacktestOutcome::Failure)
+                .map_err(|e| e.to_string()),
+            other => Err(format!(
+                "status must be \"ok\" or \"failure\", got {other:?}"
+            )),
+        }
+    }
+
     pub fn ok(&self) -> Option<&BacktestResult> {
         match self {
             BacktestOutcome::Ok(result) => Some(result),

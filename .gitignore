@@ -19,7 +19,11 @@ playwright/.cache/
 *.tsbuildinfo
 data/reports/
 data/state/
-data/verification/engine_output_*.json
+data/verification/*
+!data/verification/engine_cases.json
+!data/verification/filed_distributions.json
+!data/verification/plan_cases.json
+!data/verification/published_returns.json
 *.tmp
 .claude/settings.local.json
 .claude/worktrees/
