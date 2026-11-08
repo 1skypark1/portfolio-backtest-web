@@ -4,7 +4,7 @@
 import { renderToString } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { GatewayError, type Gateway } from '../../api/gateway'
-import { SIGNATURE_REJECTED, createGatewaySession, createLatest, errorText, type Phase } from '../../api/gatewaySession'
+import { SESSION_ENDED_TEXT, SIGNATURE_REJECTED, createGatewaySession, createLatest, errorText, type Phase } from '../../api/gatewaySession'
 import { createMemoryGateway, type MemoryGateway } from '../../api/memoryGateway'
 import { examples } from '../../test-support/gatewayExamples'
 import { calculateContribution, proposeTarget, skipPlan } from './accountActions'
@@ -98,6 +98,15 @@ describe('Target dialog', () => {
     const outcome = await proposeTarget(gateway, target, sign)
     expect(outcome.ok).toBe(false)
     expect(phase()).toEqual({ kind: 'anon', expired: true })
+  })
+
+  it('sends the owner to login when the session expired before the signature (#26)', async () => {
+    const { gateway, memory, phase } = await open()
+    memory.session = false
+    const outcome = await proposeTarget(gateway, target, sign)
+    expect(outcome).toEqual({ ok: false, message: SESSION_ENDED_TEXT, refresh: false })
+    expect(phase()).toEqual({ kind: 'anon', expired: true })
+    expect(memory.calls).not.toContain('postTarget')
   })
 
   it('reads the target through the session: expiry while reading ends the session', async () => {
@@ -198,10 +207,27 @@ describe('Error codes read the same on every screen', () => {
   })
 })
 
-describe('The moved screens never call the HTTP functions', () => {
-  it.each(['RebalanceScreen.tsx', 'LogScreen.tsx', 'TargetDialog.tsx', 'accountActions.ts', 'logFeed.ts', 'useResource.ts'])('%s', async (file) => {
-    const { readFileSync } = await import('node:fs')
-    const source = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8')
-    expect(source).not.toMatch(/import\s*\{[^}]*\b(get[A-Z]\w*|post[A-Z]\w*|auth\w+|httpGateway)\b[^}]*\}\s*from\s*'\.\.\/\.\.\/api\/gateway'/)
+// Every account file goes through the session's guarded gateway. The two that import the HTTP module by name are named here,
+// each with its reason, so a third one has to be added on purpose.
+const NO_SESSION_YET: Record<string, string> = {
+  'LoginScreen.tsx': 'login and enrolment run before any session exists, so there is no session to end (the open calls)',
+  'session.tsx': 'the one place that picks the adapter: it hands httpGateway to the session module, which guards it',
+}
+
+describe('The account files never call the HTTP functions', () => {
+  const dir = new URL('./', import.meta.url)
+  const importsHttp = /import\s*\{[^}]*\b(get[A-Z]\w*|post[A-Z]\w*|delete[A-Z]\w*|auth\w+|enroll\w+|logout|httpGateway)\b[^}]*\}\s*from\s*'\.\.\/\.\.\/api\/gateway'/
+
+  it('only the named files import them', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs')
+    const files = readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
+    const importing = files.filter((f) => importsHttp.test(readFileSync(new URL(f, dir), 'utf8'))).sort()
+    expect(importing).toEqual(Object.keys(NO_SESSION_YET).sort())
+  })
+
+  it('scans the files the notifications and the screens live in', async () => {
+    const { readdirSync } = await import('node:fs')
+    const files = readdirSync(dir)
+    for (const f of ['PushToggle.tsx', 'push.ts', 'RebalanceScreen.tsx', 'LogScreen.tsx', 'TargetDialog.tsx', 'HomeScreen.tsx', 'accountActions.ts', 'logFeed.ts', 'useResource.ts']) expect(files).toContain(f)
   })
 })

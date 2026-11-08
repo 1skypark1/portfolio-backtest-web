@@ -480,8 +480,9 @@ export const postSubscribe = (subscription: PushSubscriptionJson): Promise<void>
 
 /**
  * The gateway as the screens use it. Two adapters satisfy it: `httpGateway` (below) and the in-memory one that answers from
- * the canonical API examples (`memoryGateway.ts`). Screens get one through the session (`gatewaySession.ts`) and never
- * call the HTTP functions above directly once they are moved over.
+ * the canonical API examples (`memoryGateway.ts`). Every account screen gets one through the session (`gatewaySession.ts`)
+ * and never calls the HTTP functions above directly. The one exception is the login screen, which signs in and enrols
+ * before there is a session; `accountScreens.test.tsx` names it, and the file that picks the adapter, as the only importers.
  */
 export interface Gateway {
   getStatus(signal?: AbortSignal): Promise<Status>

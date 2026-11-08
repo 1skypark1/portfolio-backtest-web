@@ -10,15 +10,15 @@ import { SettingsDialog } from './shell/SettingsDialog'
 import { useAppWidth } from './shell/useAppWidth'
 import { AccountScreen } from '../features/account/AccountScreen'
 import { MarketScreen } from '../features/market/MarketScreen'
-import { hashForRoute, routeFromHash, useRouter } from '../router/router'
-import { DEFAULT_TAB } from '../router/tabs'
+import { initialTab, openTab, useRouter } from '../router/router'
+import { isAccountTab } from '../router/tabs'
 
 export { daysSince } from './shell/DataFreshness'
 
 export function AppShell() {
   const { load, setLoad } = useLabData()
   // The address names the tab (`#/rebalance`), so a notification can open a screen and Back returns to the last tab.
-  const [tab, setTab] = useState<TabId>(() => routeFromHash(window.location.hash).tab ?? DEFAULT_TAB)
+  const [tab, setTab] = useState<TabId>(initialTab)
   // A share link waits here until the lab, which owns the configuration, is open to take it.
   const [share, setShare] = useState<ShareRequest | null>(null)
   // One listener for the whole address: it names the tab and may carry a share link.
@@ -28,7 +28,7 @@ export function AppShell() {
   const [announcement, setAnnouncement] = useState('')
   const select = (next: TabId): void => {
     setTab(next)
-    if (window.location.hash !== hashForRoute(next)) window.location.hash = hashForRoute(next)
+    openTab(next)
     const info = TABS.find((t) => t.id === next)!
     setAnnouncement(info.locked ? `${info.label}: 계좌를 연결한 뒤에 열립니다.` : '')
   }
@@ -45,7 +45,7 @@ export function AppShell() {
             <LabTab load={load} onLoaded={(data) => setLoad({ status: 'ready', data })} share={share} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />
           </div>
           {tab === 'market' && !current.locked ? <MarketScreen /> : null}
-          {tab !== 'lab' && tab !== 'market' && !current.locked ? <AccountScreen tab={tab} onOpenTab={select} /> : null}
+          {isAccountTab(tab) && !current.locked ? <AccountScreen tab={tab} onOpenTab={select} /> : null}
           {current.locked ? <LockedScreen tab={current} /> : null}
         </main>
         <p className="visually-hidden" role="status">

@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { examples } from '../test-support/gatewayExamples'
 import { GatewayError } from './gateway'
-import { errorText, createGatewaySession, type Phase } from './gatewaySession'
+import { SESSION_ENDED_TEXT, SIGNATURE_REJECTED, errorText, createGatewaySession, type Phase } from './gatewaySession'
 import { createMemoryGateway } from './memoryGateway'
 
 function setup() {
@@ -80,6 +80,63 @@ describe('the passkey signature for a target change', () => {
     expect(failure).toBeInstanceOf(GatewayError)
     expect(errorText(failure)).toContain('패스키 서명이 받아들여지지 않았습니다')
     expect(last()).toMatchObject({ kind: 'authed' })
+  })
+})
+
+describe('the passkey signature, when the session is already gone (#26)', () => {
+  // The gateway answers a target signature with a plain 401 SESSION_REQUIRED both for a rejected signature and for a
+  // session that has ended. The session module tells them apart by reading the status once more.
+  it('a 401 on it with the session gone ends the session, not a signature', async () => {
+    const { memory, session, last } = setup()
+    await session.load()
+    memory.session = false
+    const failure = await session.gateway.authVerify({}, 'target').catch((e: unknown) => e)
+    expect(failure).toMatchObject({ status: 401, code: 'SESSION_REQUIRED' })
+    expect(errorText(failure)).toBe(SESSION_ENDED_TEXT)
+    expect(last()).toEqual({ kind: 'anon', expired: true })
+  })
+
+  it('reads the status again only to tell the two apart, and does not report it', async () => {
+    const { memory, session, phases } = setup()
+    await session.load()
+    const before = phases.length
+    memory.failNext('authVerify', new GatewayError(401, 'SESSION_REQUIRED'))
+    await session.gateway.authVerify({}, 'target').catch(() => undefined)
+    expect(memory.calls.filter((c) => c === 'getStatus')).toHaveLength(2)
+    expect(phases.length).toBe(before)
+  })
+
+  it('a status read that fails some other way keeps the session and reports the signature', async () => {
+    const { memory, session, last } = setup()
+    await session.load()
+    memory.failNext('authVerify', new GatewayError(401, 'SESSION_REQUIRED'))
+    memory.failNext('getStatus', new GatewayError(0, 'network'))
+    const failure = await session.gateway.authVerify({}, 'target').catch((e: unknown) => e)
+    expect(failure).toMatchObject({ code: SIGNATURE_REJECTED })
+    expect(last()).toMatchObject({ kind: 'authed' })
+  })
+
+  it('says nothing when the screen goes while the status is being read again', async () => {
+    const { memory, session, phases } = setup()
+    await session.load()
+    const before = phases.length
+    memory.failNext('authVerify', new GatewayError(401, 'SESSION_REQUIRED'))
+    const hold = memory.holdNext('getStatus')
+    const pending = session.gateway.authVerify({}, 'target').catch((e: unknown) => e)
+    await Promise.resolve()
+    memory.session = false
+    session.dispose()
+    hold.release()
+    expect(await pending).toMatchObject({ status: 401 })
+    expect(phases.length).toBe(before)
+  })
+
+  it('a login signature is never read this way', async () => {
+    const { memory, session } = setup()
+    await session.load()
+    memory.failNext('authVerify', new GatewayError(401, 'SESSION_REQUIRED'))
+    await session.gateway.authVerify({}, 'login').catch(() => undefined)
+    expect(memory.calls.filter((c) => c === 'getStatus')).toHaveLength(1)
   })
 })
 

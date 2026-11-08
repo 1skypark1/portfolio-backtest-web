@@ -141,6 +141,8 @@ export async function useGateway(page: Page, gw: FakeGateway): Promise<void> {
         const b = body as { credential?: { response?: { signature?: unknown } }; purpose?: string }
         if (typeof b?.credential?.response?.signature !== 'string') return fail(400, 'invalid_body')
         if (b.purpose === 'target') {
+          // a step-up belongs to an open session: with none, the gateway's plain 401 (same word as a rejected signature)
+          if (!gw.session) return fail(401, 'SESSION_REQUIRED')
           gw.stepUp = true
           return none()
         }

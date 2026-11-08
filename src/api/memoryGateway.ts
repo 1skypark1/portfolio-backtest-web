@@ -61,6 +61,8 @@ export function createMemoryGateway(examples: GatewayExamples): MemoryGateway {
     const failure = failures.get(name)?.shift()
     if (failure) throw failure
     if (!gateway.session && !OPEN.has(name)) throw new GatewayError(401, 'SESSION_REQUIRED')
+    // A target signature is a step-up of an open session; only a login signature opens one.
+    if (!gateway.session && name === 'authVerify' && arg === 'target') throw new GatewayError(401, 'SESSION_REQUIRED')
   }
 
   const gateway: MemoryGateway = {
