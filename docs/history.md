@@ -2,6 +2,13 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-08: #12 티켓 11개 병합 완료와 routing-state 갱신 (지휘 세션, Claude Opus 5.5)
+
+- #13–#23이 모두 `main`에 병합되고 닫혔다. 마지막 세 개의 순서는 #14 → #19 → #15이고 `main` CI(42462831234, 42463257840, 42464932592)가 모두 통과했다.
+- B 승격: 엔진·계산·데이터가 연속 결함 2회(#13, #14)라 Sonnet medium → Sonnet high. 진행 중이던 #15는 medium으로 끝났고 승격 뒤 첫 판정으로 세어 연속 결함 1이다.
+- Rust 크레이트는 #18·#19 결함으로 상한(Opus high)에서 연속 결함 2회다. 더 올릴 단계가 없으므로 다음 Rust 작업 전에 명세·브리프를 점검한다.
+- 회고 안건: 11개 중 9개가 1차 검토에서 차단 1건 이상이었다(무결함 0, 중간 2: #17, #22). 차단의 절반 이상이 Spec (a) 부분 구현이었다(#18, #19, #20, #21, #15). 모델보다 티켓의 수용 기준과 브리프 쪽 원인일 가능성이 크다.
+
 ## 2026-11-08: #15 TS 결과 타입·시리즈 목록 기계 검사 (구현 세션, Claude Sonnet 5.5 medium)
 
 - 결과: 결과 모양의 원천이 Rust 하나다. `crates/pbl-engine/tests/ts_shape.rs`가 표본 `CompareResult`(세금 추정·리밸런싱·실패의 갭·경고가 든, 숫자는 0, 배열은 항목 합침)를 `src/engine/resultShape.generated.ts`로 쓰고(`PBL_UPDATE_SHAPE=1`로 갱신), 오래되면 시험이 실패한다. TS는 그 표본을 `satisfies OnTheWire<CompareResult>`(선택 필드도 필수로 본다)로 `types.ts`와 맞댄다. 일별 시계열 목록은 `DAILY_SERIES` 하나이고 wasm이 `dailySeriesKeys()`로 내며(`Series` 열거형 폐지, `series(index, 이름)`), TS 어댑터는 그 목록으로 조립하고 `DailySeriesKey`(타입)와의 일치는 생성 파일이 컴파일 시점에 맞댄다. `from_value` 길이 검사와 `result_meta` 시험도 같은 목록을 쓴다.
