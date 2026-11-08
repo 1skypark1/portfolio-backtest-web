@@ -2,6 +2,14 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-08: #22 라우터가 주소 전체를 소유 (구현 세션, Claude Sonnet 5.5 medium)
+
+- 한 일: `src/router/`(router.ts, tabs.ts)가 hash 해석(탭 경로, 공유 링크, 둘이 함께 `#/탭?config=...`)과 유일한 `hashchange` 듣기를 맡는다. 공유 링크는 라우터가 읽어 스토어의 `applyShare`로 넘기고 주소에서 지우되, 탭 경로는 남긴다. `queueMicrotask` 우회와 스토어의 hashchange 듣기, `features/account/route.ts`를 없앴다. 탭 목록은 `tabs.ts` 한 곳이고 Nav는 아이콘만 얹는다. 관문, URL, 탭 순서는 그대로다.
+- 시험: 라우터 단위 시험 11개(탭만, 공유만, 둘 함께, 공유 뒤에도 알림 탭 유지, 탭 목록 ↔ `public/sw.js` 링크 일치).
+- 1차 검토: 차단 0, 수정 권장 7 (모두 반영: 공유 키·기본 탭 중복 제거, 탭 없는 공유 링크가 현재 탭을 주소에 유지, 주석·이름·시험 제목). 재검토는 하지 않았다.
+- 게이트: 원본 체크아웃 `check` 통과(vitest 856·건너뜀 1). 워크트리에는 `.venv`가 없어 거기서는 `check`를 끝까지 못 돌렸다.
+- 마찰: `sync_with_base_branch`가 꺼져 있어(앱 설정) 워크트리에서 `git merge main`을 직접 했다. `main`의 `.claude/settings.json` 변경은 병합으로 그대로 들어왔고 내가 고친 보호 파일은 없다.
+
 ## 2026-11-08: 아키텍처 검토와 명세 #12 "첫 단추" (지휘 세션, Claude Opus 5.5)
 
 - `/improve-codebase-architecture`로 Rust 엔진, Python 데이터 검증, 계좌·장부·게이트웨이, React UI를 검토했다. 워크플로우로 Opus high 탐색자 4개와 새 컨텍스트 `reviewer` 4개를 돌렸고, 후보 13개와 아키텍처와 별개인 문제 14건(정확성 11, 보안 1, 성능 2)이 나왔다. 보고서는 임시 HTML이고 근거는 명세에 옮겼다.
