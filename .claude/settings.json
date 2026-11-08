@@ -14,7 +14,8 @@
       "mcp__ccd_session_mgmt__set_session_title",
       "mcp__ccd_session_mgmt__send_message",
       "mcp__ccd_turn__update_plan",
-      "mcp__ccd_turn__wrap_up"
+      "mcp__ccd_turn__wrap_up",
+      "mcp__ccd_host__request_keep_awake"
     ],
     "deny": [
       "Read(~/.config/gh/**)",

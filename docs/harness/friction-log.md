@@ -244,4 +244,5 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 - Seen: 2026-11-08. #12 티켓 세션 12개를 미리 연 지휘 세션이 [프로세스](process.md) "소유자 부재 중 진행"대로 `mcp__ccd_host__request_keep_awake`(`until: session_idle`)를 불렀다. 자동 모드 분류기가 설명 없이 거부했다. 이전 묶음(2026-11-07)에서는 어떻게 됐는지 기록이 없다.
 - 영향: 앱은 턴 동안에는 스스로 깨어 있게 하지만, 세션 사이의 빈 시간에 Mac이 잠들면 병합 보고를 받아 다음 frontier를 여는 일이 멈출 수 있다.
 - 결정: 에이전트가 권한 설정을 바꾸는 것은 막혀 있다(process.md "모델과 effort 라우팅"의 같은 사례). 소유자가 `.claude/settings.json`의 allow에 `mcp__ccd_host__request_keep_awake`를 넣거나, 밤새 진행할 때 시스템 설정에서 잠자기를 끈다. 그때까지 지휘 세션은 거부를 소유자에게 알리고 진행한다.
-- Status: 소유자 결정 대기.
+- 해결(2026-11-08): 소유자가 `.claude/settings.json`의 allow에 `mcp__ccd_host__request_keep_awake`를 더했다. 같은 세션에서 다시 부르자 바로 통과했다(세션 재시작 불필요).
+- Status: 변경함.
