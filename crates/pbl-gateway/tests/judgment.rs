@@ -7,7 +7,7 @@ use pbl_account::code::Code;
 use pbl_account::config::{Caps, Config};
 use pbl_account::event::{
     Event, ExternalOrder, FillObserved, Genesis, NotifySent, OrderObserved, PlanProposed,
-    PlanStateEvent, ReconcileEvent, SnapshotEvent,
+    PlanStateEvent, ReconcileEvent, SnapshotEvent, TargetProposed, TargetRef,
 };
 use pbl_account::money::Decimal;
 use pbl_account::order::{ListKind, OrderState, Origin};
@@ -17,11 +17,12 @@ use pbl_account::reconcile::BrokerOrder;
 use pbl_account::snapshot::{
     Cash, Holding, PrevClose, Quote, Session, SessionState, Side, Snapshot,
 };
+use pbl_account::target::{Policy, Rule, Target, TargetAsset};
 use pbl_account::time::{Millis, TradingDate};
 use pbl_gateway::broker::{FillInfo, OrderLists};
 use pbl_gateway::judgment::{
-    CloseAsk, ReconcileJudgment, ReconcileJudgmentInput, closes_to_ask, judge_reconcile,
-    judge_settlement,
+    CloseAsk, PlanJudgment, PlanJudgmentInput, ReconcileJudgment, ReconcileJudgmentInput,
+    closes_to_ask, judge_plan, judge_reconcile, judge_settlement,
 };
 use pbl_gateway::view::LedgerView;
 use pbl_notify::Kind as Notify;
@@ -1128,7 +1129,10 @@ fn p11_an_unmatched_plan_expires_at_its_cutoff_and_a_settled_one_is_not_settled_
             ),
         ],
     );
-    assert_eq!(judge_settlement(&view, t("2000-01-03T19:59:59.999Z"), true), []);
+    assert_eq!(
+        judge_settlement(&view, t("2000-01-03T19:59:59.999Z"), true),
+        []
+    );
     let settled = judge_settlement(&view, t(AT_CUTOFF), true);
     assert_eq!(
         settled,
@@ -1181,4 +1185,159 @@ fn p13_a_plan_with_a_leg_left_unmatched_is_not_done() {
     ));
     let view = reconciled(&[("AAA", 5)], events);
     assert_eq!(judge_settlement(&view, t(BEFORE_CUTOFF), true), []);
+}
+
+// ---- the plan phase (P3-P12)
+
+/// AAA and BBB at half each, band 5%: 10 AAA and no BBB is outside the band.
+fn half_half() -> Target {
+    let a = |s: &str| TargetAsset {
+        symbol: s.into(),
+        weight_bp: 5000,
+        lower_bp: None,
+        upper_bp: None,
+    };
+    Target {
+        assets: vec![a("AAA"), a("BBB")],
+        rule: Rule::Band {
+            band_bp: 500,
+            policy: Policy::Full,
+        },
+        cooldown_hours: 0,
+    }
+}
+
+/// A reconciled ledger with `half_half` in force, holding 10 AAA, and the snapshot it was reconciled with.
+fn planning_world(more: Vec<(&str, Event)>) -> (LedgerView, Snapshot) {
+    let target = half_half();
+    let hash = canon::hex(&target.hash().unwrap());
+    let mut snap = snapshot_at(TAKEN, &[("AAA", 10)]);
+    snap.commission_rate = pbl_account::money::Rate::parse("0.00015");
+    snap.quotes.push(Quote {
+        symbol: "BBB".into(),
+        price_usd: d("100"),
+        quote_at: Some(t(TAKEN)),
+    });
+    snap.prev_close.push(PrevClose {
+        symbol: "BBB".into(),
+        close_usd: d("100"),
+    });
+    let mut events = vec![
+        genesis(),
+        (
+            "2000-01-03T14:10:00.000Z",
+            Event::TargetProposed(TargetProposed {
+                target: target.clone(),
+                target_hash: hash.clone(),
+                effective_at: t("2000-01-03T14:10:00.000Z"),
+            }),
+        ),
+        (
+            "2000-01-03T14:10:00.000Z",
+            Event::TargetEffective(TargetRef { target_hash: hash }),
+        ),
+        (TAKEN, snapshot_event(&snap)),
+        (TAKEN, ok_reconcile(&snap)),
+    ];
+    events.extend(more);
+    (fold(&events), snap)
+}
+
+fn judge_plan_at(
+    view: &LedgerView,
+    snap: &Snapshot,
+    plans: bool,
+    halt_codes: &[Code],
+) -> PlanJudgment {
+    let config = cfg();
+    let mut n = 0;
+    let mut new_id = || {
+        n += 1;
+        format!("PLAN{n}")
+    };
+    judge_plan(
+        &PlanJudgmentInput {
+            view,
+            config: &config,
+            snapshot: snap,
+            facts: None,
+            reread: &[],
+            halt_codes,
+            reconcile_deferred: false,
+            plans,
+            now: t(TAKEN),
+        },
+        &mut new_id,
+    )
+}
+
+fn plan_kinds(j: &PlanJudgment) -> Vec<String> {
+    j.events.iter().map(|e| e.to_parts().unwrap().0).collect()
+}
+
+#[test]
+fn p4_a_breach_proposes_a_plan_and_queues_the_plan_notice_after_it() {
+    let (view, snap) = planning_world(vec![]);
+    let j = judge_plan_at(&view, &snap, true, &[]);
+    assert_eq!(
+        plan_kinds(&j),
+        ["PLAN_PROPOSED", "NOTIFY_SENT"],
+        "{:?}",
+        j.codes
+    );
+    assert_eq!(j.proposed, ["PLAN1"]);
+    assert_eq!(j.notify, [Notify::PlanReady]);
+    assert!(j.plan_hash.is_some());
+}
+
+#[test]
+fn p11_the_same_plan_again_is_not_proposed_and_a_changed_one_supersedes_it() {
+    let (view, snap) = planning_world(vec![]);
+    let first = judge_plan_at(&view, &snap, true, &[]);
+    let mut view = view;
+    let head = view.head_seq;
+    for (i, ev) in first.events.iter().enumerate() {
+        view.apply(head + 1 + i as u64, t(TAKEN), ev);
+    }
+    let again = judge_plan_at(&view, &snap, true, &[]);
+    assert_eq!(plan_kinds(&again), Vec::<String>::new(), "unchanged legs");
+    assert!(again.proposed.is_empty());
+
+    // more AAA: other legs, so the earlier plan is superseded before the new one is proposed
+    let mut more = snap.clone();
+    more.holdings[0].qty = 12;
+    more.holdings[0].sellable_qty = 12;
+    let changed = judge_plan_at(&view, &more, true, &[]);
+    let k = plan_kinds(&changed);
+    assert_eq!(k[0], "PLAN_STATE", "{k:?}");
+    assert!(
+        k.len() > 1 && k[1..].iter().all(|x| x == "PLAN_PROPOSED"),
+        "{k:?}"
+    );
+    let Event::PlanState(s) = &changed.events[0] else {
+        panic!()
+    };
+    assert_eq!(
+        (s.plan_id.as_str(), s.state),
+        ("PLAN1", PlanState::Superseded)
+    );
+    assert_eq!(changed.proposed.len(), k.len() - 1);
+    assert!(changed.notify.is_empty(), "the breached set did not change");
+}
+
+#[test]
+fn a_halt_in_force_blocks_the_plan_and_is_reported() {
+    let (view, snap) = planning_world(vec![]);
+    let j = judge_plan_at(&view, &snap, true, &[Code::LedgerWriteFailed]);
+    assert!(j.events.is_empty());
+    assert!(j.codes.contains(&Code::LedgerWriteFailed), "{:?}", j.codes);
+}
+
+#[test]
+fn a_check_that_does_not_plan_reports_the_halts_in_force() {
+    let (view, snap) = planning_world(vec![]);
+    let j = judge_plan_at(&view, &snap, false, &[Code::PositionUnexplained]);
+    assert!(j.events.is_empty());
+    assert_eq!(j.codes, [Code::PositionUnexplained]);
+    assert_eq!(judge_plan_at(&view, &snap, false, &[]).codes, []);
 }

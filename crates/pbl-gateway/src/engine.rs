@@ -7,27 +7,22 @@ use crate::broker::{Broker, Observation, OrderLists, ReadFail};
 use crate::clock::GwClock;
 use crate::core::Core;
 use crate::judgment::{
-    ReconcileJudgmentInput, closes_to_ask, judge_reconcile, judge_settlement, may_notify,
+    PlanJudgment, PlanJudgmentInput, ReconcileJudgmentInput, closes_to_ask, judge_plan,
+    judge_reconcile, judge_settlement, may_notify,
 };
 use crate::nytime;
 use crate::push::PushOut;
-use crate::schedule::{CheckKind, DayFacts, SchedState, Timing, due_reason};
+use crate::schedule::{CheckKind, SchedState, Timing};
 use crate::settings::Settings;
-use crate::view::breached_set;
 use pbl_account::canon;
-use pbl_account::code::{Code, Kind as CodeKind};
+use pbl_account::code::Code;
 use pbl_account::config::Config;
 use pbl_account::event::{
-    CheckEvent, ErrorEvent, Event, Halt, HaltBy, NotifySent, PlanProposed, PlanStateEvent,
-    SnapshotEvent, TargetRef,
+    CheckEvent, ErrorEvent, Event, Halt, HaltBy, NotifySent, SnapshotEvent, TargetRef,
 };
 use pbl_account::ids;
-use pbl_account::plan::{
-    GateContext, Outcome, Plan, PlanError, PlanInput, Reason, check_invariants, make_plan,
-};
-use pbl_account::plan_state::{ListedPlan, PlanState, should_announce, superseded_by};
 use pbl_account::reconcile::closed_query_from;
-use pbl_account::snapshot::{Side, Snapshot};
+use pbl_account::snapshot::Snapshot;
 use pbl_account::time::{Millis, TradingDate};
 use pbl_notify::Kind as Notify;
 use std::collections::BTreeMap;
@@ -228,14 +223,7 @@ impl Gateway {
         order_ids: Option<Vec<String>>,
         now: Millis,
     ) {
-        crate::logline(&format!(
-            "HALT {}",
-            codes
-                .iter()
-                .map(|c| c.as_str())
-                .collect::<Vec<_>>()
-                .join(",")
-        ));
+        log_halt(&codes);
         let ev = Event::Halt(Halt {
             codes,
             by: HaltBy::System,
@@ -517,12 +505,23 @@ impl Gateway {
         self.settle_plans(core, now, recon == Some(true));
 
         // ---- plan
-        if kind.plans() {
-            self.plan_phase(core, cfg, &snap, &obs, &mut report, now, notify);
-        } else if core.is_halted() {
-            // the halts are added to what the check already found (a wait for the lists stays on record)
-            report.codes.extend(core.all_halt_codes());
-        }
+        let halt_codes = core.all_halt_codes();
+        let mut new_id = || ids::ulid(now.0.max(0) as u64, &random::<10>());
+        let judged = judge_plan(
+            &PlanJudgmentInput {
+                view: &core.view,
+                config: cfg,
+                snapshot: &snap,
+                facts: obs.facts,
+                reread: &obs.reread,
+                halt_codes: &halt_codes,
+                reconcile_deferred: report.reconcile_deferred,
+                plans: kind.plans(),
+                now,
+            },
+            &mut new_id,
+        );
+        record_plan(core, judged, now, &mut report, notify);
         self.finish_check(core, now, report)
     }
 
@@ -569,15 +568,11 @@ impl Gateway {
             report.reconcile_deferred = true;
             report.codes.push(Code::ReconcileStale);
         }
-        if !judged.events.is_empty() {
-            let head = core.view.head_seq;
-            if core.commit_all(now, &judged.events).is_err() && core.view.head_seq == head {
-                // nothing of the list is in the ledger; the failure is in memory as a halt (L3)
-                return None;
-            }
-            // Either committed, or committed with only the anchor write failing: the list is in force, `NOTIFY_SENT` with it,
-            // so its notice goes out (N4 would block the next one).
+        if !commit_list(core, now, &judged.events) {
+            // nothing of the list is in the ledger; the failure is in memory as a halt (L3)
+            return None;
         }
+        // The list is in force, `NOTIFY_SENT` with it, so its notice goes out (N4 would block the next one).
         notify.extend(judged.notify);
         judged.reconcile_ok
     }
@@ -590,241 +585,51 @@ impl Gateway {
             let _ = core.commit_all(now, &events);
         }
     }
+}
 
-    #[allow(clippy::too_many_arguments)]
-    fn plan_phase(
-        &self,
-        core: &mut Core,
-        cfg: &Config,
-        snap: &Snapshot,
-        obs: &Observation,
-        report: &mut CheckReport,
-        now: Millis,
-        notify: &mut Vec<Notify>,
-    ) {
-        let Some(target) = core.view.effective_target().cloned() else {
-            return;
-        };
-        let ctx = GateContext {
-            halt_codes: core.all_halt_codes(),
-            unknown_orders: core.view.has_unknown_orders(),
-            position_unexplained: core.view.halt.position_unexplained,
-            // a reconcile that is waiting for the lists is not a fresh OK one
-            last_reconcile: if report.reconcile_deferred {
-                None
-            } else {
-                core.view.reconcile_mark()
-            },
-            open_orders_reread: Some(obs.reread.clone()),
-        };
-        let facts = obs.facts.unwrap_or(DayFacts {
-            date: snap.trading_date,
-            is_first_of_month: false,
-            is_last_of_month: false,
-        });
-        let needs_facts = !matches!(
-            target.rule,
-            pbl_account::target::Rule::Band { .. } | pbl_account::target::Rule::None {}
-        );
-        if needs_facts && obs.facts.is_none() {
-            report.codes.push(Code::UnclassifiedResponse);
-            return;
+/// The plan phase (P3-P12): the judgment decided, one ledger transaction records it, and its notices go out once the list is
+/// in force.
+fn record_plan(
+    core: &mut Core,
+    judged: PlanJudgment,
+    now: Millis,
+    report: &mut CheckReport,
+    notify: &mut Vec<Notify>,
+) {
+    report.codes.extend(judged.codes);
+    report.halted_by_check.extend(judged.halted_by_check);
+    report.plan_hash = judged.plan_hash;
+    report.forced_plan_hash = judged.forced_plan_hash;
+    for ev in &judged.events {
+        if let Event::Halt(h) = ev {
+            log_halt(&h.codes);
         }
-        let make = |reason: Reason| -> Result<Outcome, PlanError> {
-            let mut new_id = || ids::ulid(now.0.max(0) as u64, &random::<10>());
-            make_plan(
-                &PlanInput {
-                    target: &target,
-                    snapshot: snap,
-                    config: cfg,
-                    reason,
-                    contribution_usd: None,
-                    now,
-                    context: &ctx,
-                },
-                &mut new_id,
-            )
-        };
-
-        type Chosen = (
-            Reason,
-            Vec<Plan>,
-            Vec<Code>,
-            pbl_account::plan::InvariantContext,
-        );
-        enum Try {
-            Plans(Chosen),
-            Blocked(Vec<Code>),
-            Nothing,
-            Failed(PlanError),
-        }
-        let classify = |reason: Reason, r: Result<Outcome, PlanError>| -> Try {
-            match r {
-                Ok(Outcome::Plans {
-                    plans,
-                    display,
-                    check,
-                }) => Try::Plans((reason, plans, display, check)),
-                Ok(Outcome::Halted(c)) | Ok(Outcome::Blocked(c)) => Try::Blocked(c),
-                Ok(Outcome::NoAction) => Try::Nothing,
-                Err(e) => Try::Failed(e),
-            }
-        };
-        let mut chosen: Option<Chosen> = None;
-        let mut hard_error: Option<PlanError> = None;
-        let mut blocked = false;
-        let due = due_reason(&target.rule, &facts);
-        let mut attempts: Vec<Reason> = Vec::new();
-        if let Some(r) = due {
-            attempts.push(r);
-        }
-        for (i, r) in attempts.iter().enumerate() {
-            let _ = i;
-            match classify(*r, make(*r)) {
-                Try::Plans(c) => chosen = Some(c),
-                Try::Blocked(c) => {
-                    blocked = true;
-                    report.codes.extend(c);
-                }
-                Try::Nothing => {}
-                Try::Failed(e) => hard_error = Some(e),
-            }
-        }
-        if chosen.is_none() && hard_error.is_none() && !blocked {
-            // nothing in the rule: money waiting in the account is a contribution (P4)
-            match classify(Reason::Contribution, make(Reason::Contribution)) {
-                Try::Plans(c) => chosen = Some(c),
-                Try::Blocked(c) => {
-                    blocked = true;
-                    report.codes.extend(c);
-                }
-                Try::Nothing => {}
-                Try::Failed(e) => hard_error = Some(e),
-            }
-        }
-        if let Some(e) = hard_error {
-            self.plan_error(core, report, e, now, notify);
-            return;
-        }
-
-        // the forced test plan (section 8.11): a full restore computed even without a breach, so every day exercises the planner
-        if !blocked && chosen.as_ref().is_none_or(|(r, ..)| *r != Reason::Calendar) {
-            match make(Reason::Calendar) {
-                Ok(Outcome::Plans { plans, .. }) => {
-                    report.forced_plan_hash = plans.first().map(|p| p.plan_hash.clone());
-                }
-                Err(e) => {
-                    self.plan_error(core, report, e, now, notify);
-                    return;
-                }
-                _ => {}
-            }
-        }
-
-        let Some((reason, plans, display, check)) = chosen else {
-            return;
-        };
-        let mut shown = display;
-        for p in &plans {
-            match check_invariants(p, snap, &target, cfg, &check) {
-                Ok(d) => shown.extend(d),
-                Err(e) => {
-                    self.plan_error(core, report, e, now, notify);
-                    return;
-                }
-            }
-        }
-        report.plan_hash = plans.first().map(|p| p.plan_hash.clone());
-        let breached = breached_set(&target, snap);
-        let today = snap.trading_date;
-        let announce = match (reason, core.view.skip.as_ref()) {
-            (Reason::Contribution, Some(s)) => {
-                !(s.reason == Reason::Contribution && s.trading_date == today)
-            }
-            (_, skip) => should_announce(skip, reason, &breached, today),
-        };
-        if !announce {
-            return;
-        }
-        let listed: Vec<ListedPlan> = core
-            .view
-            .plans
-            .values()
-            .map(|p| ListedPlan {
-                plan_id: p.plan.plan_id.clone(),
-                state: p.state,
-                reason: p.plan.reason,
-            })
-            .collect();
-        let old = superseded_by(reason, &listed);
-        // an unchanged plan is not proposed again: the earlier one is still valid until its cutoff
-        let same_legs = |a: &Plan, b: &Plan| -> bool {
-            let key = |p: &Plan| -> Vec<(String, Side, u64)> {
-                p.legs
-                    .iter()
-                    .map(|l| (l.symbol.clone(), l.side, l.qty))
-                    .collect()
-            };
-            // `funded` is part of it: when the owner's money arrives the same legs become approvable, and that is a new plan
-            a.variant == b.variant && a.funded == b.funded && key(a) == key(b)
-        };
-        let unchanged = old.len() == plans.len()
-            && plans.iter().all(|p| {
-                old.iter()
-                    .filter_map(|id| core.view.plans.get(id))
-                    .any(|rec| same_legs(&rec.plan, p))
-            });
-        if unchanged {
-            return;
-        }
-        let previous_breached = old
-            .first()
-            .and_then(|id| core.view.plans.get(id))
-            .map(|r| r.breached.clone());
-        for id in &old {
-            let _ = core.commit(
-                now,
-                &Event::PlanState(PlanStateEvent {
-                    plan_id: id.clone(),
-                    state: PlanState::Superseded,
-                    code: None,
-                }),
-            );
-        }
-        for p in plans {
-            if core
-                .commit(
-                    now,
-                    &Event::PlanProposed(Box::new(PlanProposed { plan: p.clone() })),
-                )
-                .is_ok()
-            {
-                report.proposed.push(p.plan_id.clone());
-            }
-        }
-        if previous_breached.as_ref() != Some(&breached) || old.is_empty() {
-            self.queue_notify(core, notify, Notify::PlanReady, now);
-        }
-        let _ = shown;
     }
-
-    fn plan_error(
-        &self,
-        core: &mut Core,
-        report: &mut CheckReport,
-        e: PlanError,
-        now: Millis,
-        notify: &mut Vec<Notify>,
-    ) {
-        let code = e.code();
-        if code.kind() == CodeKind::Halt {
-            if !core.all_halt_codes().contains(&code) {
-                self.halt_system(core, notify, vec![code], None, now);
-            }
-            report.halted_by_check.push(code);
-        }
-        report.codes.push(code);
+    if commit_list(core, now, &judged.events) {
+        report.proposed = judged.proposed;
+        notify.extend(judged.notify);
     }
+}
+
+fn log_halt(codes: &[Code]) {
+    crate::logline(&format!(
+        "HALT {}",
+        codes
+            .iter()
+            .map(|c| c.as_str())
+            .collect::<Vec<_>>()
+            .join(",")
+    ));
+}
+
+/// Commits one judgment's list in one ledger transaction (section 8.11 L3). Returns whether the list is in force: committed,
+/// or committed with only the anchor write failing. A list that is not in the ledger is a memory halt.
+fn commit_list(core: &mut Core, now: Millis, events: &[Event]) -> bool {
+    if events.is_empty() {
+        return true;
+    }
+    let head = core.view.head_seq;
+    core.commit_all(now, events).is_ok() || core.view.head_seq != head
 }
 
 /// The KST dates the closed-list query reads (R4): widened by a day on each side so the New York trading days are covered.

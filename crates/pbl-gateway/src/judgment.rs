@@ -14,22 +14,28 @@
 //! same shape: events out.
 
 use crate::broker::{FillInfo, OrderLists};
-use crate::view::{LedgerView, OrderRec};
-use pbl_account::code::Code;
+use crate::schedule::{DayFacts, due_reason};
+use crate::view::{LedgerView, OrderRec, breached_set};
+use pbl_account::code::{Code, Kind as CodeKind};
 use pbl_account::config::Config;
 use pbl_account::event::{
-    Event, ExternalOrder, FillObserved, ManualMatched, NotifySent, OrderObserved, PlanStateEvent,
-    ReconcileEvent,
+    Event, ExternalOrder, FillObserved, Halt, HaltBy, ManualMatched, NotifySent, OrderObserved,
+    PlanProposed, PlanStateEvent, ReconcileEvent,
 };
 use pbl_account::halt::mismatch_halt;
 use pbl_account::money::Decimal;
 use pbl_account::order::{OrderState, Origin, observed_state};
-use pbl_account::plan_state::{PlanState, expired_at};
+use pbl_account::plan::{
+    GateContext, InvariantContext, Outcome, Plan, PlanError, PlanInput, Reason, check_invariants,
+    make_plan,
+};
+use pbl_account::plan_state::{ListedPlan, PlanState, expired_at, should_announce, superseded_by};
 use pbl_account::reconcile::{
     BrokerOrder, Classified, LedgerOrder, PlanView, ReconcileInput, first_reconcile,
     first_reconcile_due, plan_fully_matched, reconcile,
 };
-use pbl_account::snapshot::Snapshot;
+use pbl_account::snapshot::{OpenOrder, Side, Snapshot};
+use pbl_account::target::Rule;
 use pbl_account::time::{Millis, TradingDate};
 use pbl_notify::Kind as Notify;
 use std::collections::{BTreeMap, BTreeSet};
@@ -359,6 +365,258 @@ pub fn judge_settlement(view: &LedgerView, now: Millis, reconcile_ok: bool) -> V
     events
 }
 
+/// Everything the plan judgment decides from.
+pub struct PlanJudgmentInput<'a> {
+    pub view: &'a LedgerView,
+    pub config: &'a Config,
+    /// The observation of this check, stamped with its cutoff.
+    pub snapshot: &'a Snapshot,
+    /// What kind of day the observation is on; `None` when the broker did not say.
+    pub facts: Option<DayFacts>,
+    /// The open-order list read again after the other parts (P2).
+    pub reread: &'a [OpenOrder],
+    /// The halt codes in force: the ledger's and those that could not be written yet (H1).
+    pub halt_codes: &'a [Code],
+    /// This check's reconcile waits for the lists (R7): it is not a fresh OK one.
+    pub reconcile_deferred: bool,
+    /// The check's kind makes plans. A check that does not only reports the halts in force.
+    pub plans: bool,
+    pub now: Millis,
+}
+
+/// The plan judgment's answer.
+#[derive(Debug, Default)]
+pub struct PlanJudgment {
+    /// The events to commit, in commit order, as one ledger transaction: a planning halt with its notice, or the superseded
+    /// plans, the proposed ones and the plan notice. May be empty.
+    pub events: Vec<Event>,
+    /// Notifications to send once `events` are committed. Their `NOTIFY_SENT` records are in `events`.
+    pub notify: Vec<Notify>,
+    /// Block, deferral and halt codes for the check's `CHECK`.
+    pub codes: Vec<Code>,
+    /// Halt codes a planning error raised (H1).
+    pub halted_by_check: Vec<Code>,
+    pub plan_hash: Option<String>,
+    pub forced_plan_hash: Option<String>,
+    /// The plans `events` propose, in order.
+    pub proposed: Vec<String>,
+}
+
+/// Decides what a check's plan phase records (P3-P12, section 8.11 forced plan). `new_plan_id` names each plan made.
+pub fn judge_plan(
+    input: &PlanJudgmentInput<'_>,
+    new_plan_id: &mut dyn FnMut() -> String,
+) -> PlanJudgment {
+    let PlanJudgmentInput {
+        view,
+        config: cfg,
+        snapshot: snap,
+        facts,
+        reread,
+        halt_codes,
+        reconcile_deferred,
+        plans,
+        now,
+    } = *input;
+    let mut j = PlanJudgment::default();
+    if !plans {
+        // the halts are added to what the check already found (a wait for the lists stays on record)
+        j.codes.extend_from_slice(halt_codes);
+        return j;
+    }
+    let Some(target) = view.effective_target() else {
+        return j;
+    };
+    let ctx = GateContext {
+        halt_codes: halt_codes.to_vec(),
+        unknown_orders: view.has_unknown_orders(),
+        position_unexplained: view.halt.position_unexplained,
+        // a reconcile that is waiting for the lists is not a fresh OK one
+        last_reconcile: if reconcile_deferred {
+            None
+        } else {
+            view.reconcile_mark()
+        },
+        open_orders_reread: Some(reread.to_vec()),
+    };
+    let needs_facts = !matches!(target.rule, Rule::Band { .. } | Rule::None {});
+    if needs_facts && facts.is_none() {
+        j.codes.push(Code::UnclassifiedResponse);
+        return j;
+    }
+    let facts = facts.unwrap_or(DayFacts {
+        date: snap.trading_date,
+        is_first_of_month: false,
+        is_last_of_month: false,
+    });
+    let mut make = |reason: Reason| -> Result<Outcome, PlanError> {
+        make_plan(
+            &PlanInput {
+                target,
+                snapshot: snap,
+                config: cfg,
+                reason,
+                contribution_usd: None,
+                now,
+                context: &ctx,
+            },
+            new_plan_id,
+        )
+    };
+
+    type Chosen = (Reason, Vec<Plan>, InvariantContext);
+    enum Try {
+        Plans(Chosen),
+        Blocked(Vec<Code>),
+        Nothing,
+        Failed(PlanError),
+    }
+    let classify = |reason: Reason, r: Result<Outcome, PlanError>| -> Try {
+        match r {
+            Ok(Outcome::Plans { plans, check, .. }) => Try::Plans((reason, plans, check)),
+            Ok(Outcome::Halted(c)) | Ok(Outcome::Blocked(c)) => Try::Blocked(c),
+            Ok(Outcome::NoAction) => Try::Nothing,
+            Err(e) => Try::Failed(e),
+        }
+    };
+    let mut chosen: Option<Chosen> = None;
+    let mut hard_error: Option<PlanError> = None;
+    let mut blocked = false;
+    // what the rule calls for today, then, when it called for nothing, money waiting in the account as a contribution (P4)
+    for (i, reason) in [due_reason(&target.rule, &facts), Some(Reason::Contribution)]
+        .into_iter()
+        .enumerate()
+    {
+        let Some(reason) = reason else { continue };
+        if i == 1 && (chosen.is_some() || hard_error.is_some() || blocked) {
+            break;
+        }
+        match classify(reason, make(reason)) {
+            Try::Plans(c) => chosen = Some(c),
+            Try::Blocked(c) => {
+                blocked = true;
+                j.codes.extend(c);
+            }
+            Try::Nothing => {}
+            Try::Failed(e) => hard_error = Some(e),
+        }
+    }
+    if let Some(e) = hard_error {
+        plan_error(view, halt_codes, e, now, &mut j);
+        return j;
+    }
+
+    // the forced test plan (section 8.11): a full restore computed even without a breach, so every day exercises the planner
+    if !blocked && chosen.as_ref().is_none_or(|(r, ..)| *r != Reason::Calendar) {
+        match make(Reason::Calendar) {
+            Ok(Outcome::Plans { plans, .. }) => {
+                j.forced_plan_hash = plans.first().map(|p| p.plan_hash.clone());
+            }
+            Err(e) => {
+                plan_error(view, halt_codes, e, now, &mut j);
+                return j;
+            }
+            _ => {}
+        }
+    }
+
+    let Some((reason, plans, check)) = chosen else {
+        return j;
+    };
+    for p in &plans {
+        if let Err(e) = check_invariants(p, snap, target, cfg, &check) {
+            plan_error(view, halt_codes, e, now, &mut j);
+            return j;
+        }
+    }
+    j.plan_hash = plans.first().map(|p| p.plan_hash.clone());
+    let breached = breached_set(target, snap);
+    let today = snap.trading_date;
+    let announce = match (reason, view.skip.as_ref()) {
+        (Reason::Contribution, Some(s)) => {
+            !(s.reason == Reason::Contribution && s.trading_date == today)
+        }
+        (_, skip) => should_announce(skip, reason, &breached, today),
+    };
+    if !announce {
+        return j;
+    }
+    let listed: Vec<ListedPlan> = view
+        .plans
+        .values()
+        .map(|p| ListedPlan {
+            plan_id: p.plan.plan_id.clone(),
+            state: p.state,
+            reason: p.plan.reason,
+        })
+        .collect();
+    let old = superseded_by(reason, &listed);
+    // an unchanged plan is not proposed again: the earlier one is still valid until its cutoff
+    let same_legs = |a: &Plan, b: &Plan| -> bool {
+        let key = |p: &Plan| -> Vec<(String, Side, u64)> {
+            p.legs
+                .iter()
+                .map(|l| (l.symbol.clone(), l.side, l.qty))
+                .collect()
+        };
+        // `funded` is part of it: when the owner's money arrives the same legs become approvable, and that is a new plan
+        a.variant == b.variant && a.funded == b.funded && key(a) == key(b)
+    };
+    let unchanged = old.len() == plans.len()
+        && plans.iter().all(|p| {
+            old.iter()
+                .filter_map(|id| view.plans.get(id))
+                .any(|rec| same_legs(&rec.plan, p))
+        });
+    if unchanged {
+        return j;
+    }
+    let previous_breached = old
+        .first()
+        .and_then(|id| view.plans.get(id))
+        .map(|r| r.breached.clone());
+    for id in &old {
+        j.events.push(Event::PlanState(PlanStateEvent {
+            plan_id: id.clone(),
+            state: PlanState::Superseded,
+            code: None,
+        }));
+    }
+    for p in plans {
+        j.proposed.push(p.plan_id.clone());
+        j.events
+            .push(Event::PlanProposed(Box::new(PlanProposed { plan: p })));
+    }
+    if previous_breached.as_ref() != Some(&breached) || old.is_empty() {
+        queue_notice(view, Notify::PlanReady, now, &mut j.events, &mut j.notify);
+    }
+    j
+}
+
+/// A planning error: its code is reported, and a halt code raises a system halt (H1) unless one is in force, announced once
+/// (H6).
+fn plan_error(
+    view: &LedgerView,
+    halt_codes: &[Code],
+    e: PlanError,
+    now: Millis,
+    j: &mut PlanJudgment,
+) {
+    let code = e.code();
+    if code.kind() == CodeKind::Halt {
+        if !halt_codes.contains(&code) {
+            j.events.push(Event::Halt(Halt {
+                codes: vec![code],
+                by: HaltBy::System,
+                order_ids: None,
+            }));
+            queue_notice(view, Notify::Attention, now, &mut j.events, &mut j.notify);
+        }
+        j.halted_by_check.push(code);
+    }
+    j.codes.push(code);
+}
+
 /// N4: whether a notice of this kind may go out now, given when the ledger last recorded one.
 pub(crate) fn may_notify(view: &LedgerView, kind: Notify, now: Millis) -> bool {
     let last = view
@@ -368,19 +626,26 @@ pub(crate) fn may_notify(view: &LedgerView, kind: Notify, now: Millis) -> bool {
     pbl_notify::may_send(last, now.0.div_euclid(1000))
 }
 
-/// Queues an attention notice if N4 allows it. Its `NOTIFY_SENT` record goes into the list now (appended after the events
-/// before it) and the notice is sent only once the list is committed (the record comes first).
-fn attention(view: &LedgerView, now: Millis, j: &mut ReconcileJudgment) {
-    let kind = Notify::Attention;
-    if j.notify.contains(&kind) {
+/// Queues a notice of `kind` if N4 allows it and it is not queued yet. Its `NOTIFY_SENT` record goes into the list now
+/// (appended after the events before it) and the notice is sent only once the list is committed (the record comes first).
+fn queue_notice(
+    view: &LedgerView,
+    kind: Notify,
+    now: Millis,
+    events: &mut Vec<Event>,
+    notify: &mut Vec<Notify>,
+) {
+    if notify.contains(&kind) || !may_notify(view, kind, now) {
         return;
     }
-    if may_notify(view, kind, now) {
-        j.events.push(Event::NotifySent(NotifySent {
-            k: kind.key().to_string(),
-        }));
-        j.notify.push(kind);
-    }
+    events.push(Event::NotifySent(NotifySent {
+        k: kind.key().to_string(),
+    }));
+    notify.push(kind);
+}
+
+fn attention(view: &LedgerView, now: Millis, j: &mut ReconcileJudgment) {
+    queue_notice(view, Notify::Attention, now, &mut j.events, &mut j.notify);
 }
 
 /// Starts, keeps or ends the wait of each unexplained symbol. When the position change is the only thing wrong and every
