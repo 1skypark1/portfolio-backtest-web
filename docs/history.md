@@ -2,6 +2,15 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-08: #13 엄격 대조: 필드 카탈로그와 사례 분류 (구현 세션, Claude Sonnet 5.5 medium)
+
+- 한 일: `scripts/verify_engine.py`의 필드 카탈로그(`FIELD_CATALOG`)가 비교 방식과 필수 여부를 한 곳에서 정한다. 필수 필드가 어느 한쪽에 없거나, 카탈로그 밖 필드가 있거나, 컨테이너 타입이 다르거나(null이 빈 컨테이너를 대신하지 못한다), rolling 표본 수·열 길이가 다르면 사례·필드 이름과 함께 차이다. 중첩(`periodPartial`, `rolling`, 사건, `taxEstimate`의 연도·합계·미실현)도 엄격하다. 사례 행렬(`engine_cases.json`)의 사례마다 `record`(base·extended)를 `build_cases()`만 정하고, Rust `run_cases`와 Python `run_cases`는 읽기만 한다(두 언어의 `uses_m3` 판정 삭제). 성공 기록이 `record`를 되돌려 싣고 대조가 행렬과 맞대며, 행렬에 있는데 두 출력에 없는 사례도 차이다. 레거시 예외는 이름 붙은 `ts-2026-11-05`뿐이고 `--engine-legacy`·`--reference-legacy`로 그 쪽에만 준다. 이름 없는 관용이던 `--skip-fifo`는 지웠다. CONTRACT §4 해석 확정 19에 엄격 규칙과 레거시 예외를 적었다.
+- 시험: pytest 369(건너뜀 2, 기존 그대로)에 누락 필드, 카탈로그 밖 필드, null·타입 오류, rolling 길이, 확장 기록 필수·금지, 사건·세금 추정 중첩, 레거시 이름, 행렬 대조 시험을 더했다. Rust `run_cases`에 `record_kind` 단위 시험을 더했다.
+- 게이트: 원본 체크아웃 `check` 통과(vitest 856·건너뜀 1: wasm↔native, `check:data`가 돈다), `check:data` 통과: Rust↔Python 대조 371건, 차이 0. 숨어 있던 실제 차이는 나오지 않았다.
+- 1차 검토: 차단 1, 수정 권장 8 (모두 반영). 차단은 `to_protocol`에서 `record` 바인딩이 가려져 `extended` 판정이 항상 거짓이 되던 것으로, 단위 시험이 못 잡고 실데이터 대조에서만 드러났을 자리였다. data-auditor 감사: 차단 0, 수정 권장 3(`--skip-fifo` 삭제, 행렬에만 있는 사례 보고, `periodPartial` 존재 비교)을 반영했다.
+- 남은 것: 사건의 `realizedGainKrw`·`taxKrw`는 korea에서도 둘 다 빠지면 통과한다(출력만으로는 `taxMode`를 몰라서). 필수로 만들려면 사례 옵션을 대조에 넘겨야 한다. 중복 `year` 행과, 잘못된 `record`를 계산 뒤에야 거부하는 순서는 선택 항목으로 두었다. wasm 경로와 TS 결과 타입 검사는 #14다.
+- 마찰: 워크트리에는 `.venv`가 없어 pytest를 원본의 venv로 돌렸다. `tests/` 전체 pytest는 3분이라 포그라운드 120초 제한에 걸려 백그라운드로 넘어간다(파일 단위로 나눠 돌릴 것).
+
 ## 2026-11-08: #22 라우터가 주소 전체를 소유 (구현 세션, Claude Sonnet 5.5 medium)
 
 - 한 일: `src/router/`(router.ts, tabs.ts)가 hash 해석(탭 경로, 공유 링크, 둘이 함께 `#/탭?config=...`)과 유일한 `hashchange` 듣기를 맡는다. 공유 링크는 라우터가 읽어 스토어의 `applyShare`로 넘기고 주소에서 지우되, 탭 경로는 남긴다. `queueMicrotask` 우회와 스토어의 hashchange 듣기, `features/account/route.ts`를 없앴다. 탭 목록은 `tabs.ts` 한 곳이고 Nav는 아이콘만 얹는다. 관문, URL, 탭 순서는 그대로다.
