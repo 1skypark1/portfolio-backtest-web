@@ -401,13 +401,7 @@ impl Gateway {
             let core = self.core.lock().unwrap();
             closes_to_ask(&core.view, &obs.snapshot, &lists, now)
         };
-        if !ask.symbols.is_empty() {
-            lists.closes = ask.keep(
-                broker
-                    .closes(&ask.symbols, &*self.clock)
-                    .unwrap_or_default(),
-            );
-        }
+        lists.closes = ask.read(|symbols| broker.closes(symbols, &*self.clock).unwrap_or_default());
 
         let report = {
             let mut core = self.core.lock().unwrap();

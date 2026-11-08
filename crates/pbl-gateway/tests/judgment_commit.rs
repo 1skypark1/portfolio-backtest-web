@@ -276,7 +276,7 @@ fn r8_a_fill_row_and_its_later_close_fold_the_same_live_and_after_a_restart() {
     )
     .unwrap();
     let config = Config::default();
-    let lists_with = |closes| OrderLists {
+    let lists = || OrderLists {
         orders: vec![BrokerOrder {
             order_id: "X1".into(),
             symbol: "AAA".into(),
@@ -295,7 +295,7 @@ fn r8_a_fill_row_and_its_later_close_fold_the_same_live_and_after_a_restart() {
                 ..FillInfo::default()
             },
         )]),
-        closes,
+        ..OrderLists::default()
     };
     // one check: read, judge, commit the list (what the check loop does)
     let check = |core: &mut Core, at: i64, closes| {
@@ -303,11 +303,8 @@ fn r8_a_fill_row_and_its_later_close_fold_the_same_live_and_after_a_restart() {
         let snap = snapshot(at, 7);
         let (hash, event) = snapshot_event(&snap);
         core.commit(now, &event).unwrap();
-        let mut lists = lists_with(BTreeMap::new());
-        let ask = closes_to_ask(&core.view, &snap, &lists, now);
-        if !ask.symbols.is_empty() {
-            lists.closes = ask.keep(closes);
-        }
+        let mut lists = lists();
+        lists.closes = closes_to_ask(&core.view, &snap, &lists, now).read(|_| closes);
         let judged = judge_reconcile(&ReconcileJudgmentInput {
             view: &core.view,
             config: &config,

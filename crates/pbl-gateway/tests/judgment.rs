@@ -19,7 +19,7 @@ use pbl_account::snapshot::{
 use pbl_account::time::{Millis, TradingDate};
 use pbl_gateway::broker::{FillInfo, OrderLists};
 use pbl_gateway::judgment::{
-    ReconcileJudgment, ReconcileJudgmentInput, closes_to_ask, judge_reconcile,
+    CloseAsk, ReconcileJudgment, ReconcileJudgmentInput, closes_to_ask, judge_reconcile,
 };
 use pbl_gateway::view::LedgerView;
 use pbl_notify::Kind as Notify;
@@ -202,6 +202,10 @@ impl Run {
             now: self.now,
             unexplained_since: &self.since,
         })
+    }
+
+    fn ask(&self) -> CloseAsk {
+        closes_to_ask(&self.view, &self.snap, &self.lists, self.now)
     }
 }
 
@@ -610,13 +614,13 @@ fn r8_closes_are_asked_only_for_a_day_that_has_closed() {
     let view = with_fill_awaiting_close("2000-01-03T14:45:00.000Z", "2000-01-03T14:50:00.000Z");
     // before today's close: today's candle is not a close yet, nothing is asked
     let run = Run::new(view.clone(), &[("AAA", 7)], "2000-01-03T20:59:59.000Z");
-    let ask = closes_to_ask(&run.view, &run.snap, &run.lists, run.now);
+    let ask = run.ask();
     assert!(ask.symbols.is_empty());
     assert!(!ask.allows(day(DAY)));
 
     // at the close: the symbol is asked for, and today's candle may be used
     let run = Run::new(view, &[("AAA", 7)], "2000-01-03T21:00:00.000Z");
-    let ask = closes_to_ask(&run.view, &run.snap, &run.lists, run.now);
+    let ask = run.ask();
     assert_eq!(ask.symbols, ["AAA"]);
     assert!(ask.allows(day(DAY)));
     assert!(ask.allows(day("1999-12-31")), "an earlier day has closed");
@@ -628,13 +632,13 @@ fn r8_only_the_answered_days_that_have_closed_are_kept() {
     // a fill of the day before, seen on its day: that day has closed even though today has not
     let view = with_fill_awaiting_close("1999-12-31T15:00:00.000Z", "1999-12-31T15:10:00.000Z");
     let run = Run::new(view, &[("AAA", 7)], "2000-01-03T20:30:00.000Z");
-    let ask = closes_to_ask(&run.view, &run.snap, &run.lists, run.now);
+    let ask = run.ask();
     assert_eq!(ask.symbols, ["AAA"]);
     let answered = BTreeMap::from([
         (("AAA".to_string(), day("1999-12-31")), d("99")),
         (("AAA".to_string(), day(DAY)), d("100")),
     ]);
-    let kept = ask.keep(answered);
+    let kept = ask.read(|_| answered);
     assert_eq!(
         kept.into_keys().collect::<Vec<_>>(),
         [("AAA".to_string(), day("1999-12-31"))],
@@ -655,10 +659,7 @@ fn r8_a_fill_this_check_will_record_asks_for_its_close() {
         "2000-01-03T14:45:00.000Z",
     )];
     run.lists.fills.insert("X1".into(), fill_info("101"));
-    assert_eq!(
-        closes_to_ask(&run.view, &run.snap, &run.lists, run.now).symbols,
-        ["AAA"]
-    );
+    assert_eq!(run.ask().symbols, ["AAA"]);
 
     // a fill the ledger already holds in full asks for nothing
     let mut run = Run::new(
@@ -694,11 +695,7 @@ fn r8_a_fill_this_check_will_record_asks_for_its_close() {
         "2000-01-03T14:45:00.000Z",
     )];
     run.lists.fills.insert("X1".into(), fill_info("101"));
-    assert!(
-        closes_to_ask(&run.view, &run.snap, &run.lists, run.now)
-            .symbols
-            .is_empty()
-    );
+    assert!(run.ask().symbols.is_empty());
 }
 
 #[test]
@@ -706,11 +703,7 @@ fn r8_a_fill_seen_after_its_day_never_asks_for_a_close() {
     // seen on the next day: the fill day is unknown (the broker gave none and the order's day is not the day it was seen)
     let view = with_fill_awaiting_close("2000-01-03T14:45:00.000Z", "2000-01-04T15:00:00.000Z");
     let run = Run::new(view, &[("AAA", 7)], "2000-01-04T21:30:00.000Z");
-    assert!(
-        closes_to_ask(&run.view, &run.snap, &run.lists, run.now)
-            .symbols
-            .is_empty()
-    );
+    assert!(run.ask().symbols.is_empty());
 }
 
 #[test]

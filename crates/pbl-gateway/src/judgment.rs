@@ -74,21 +74,38 @@ fn dec_bp(avg: Decimal, reference: Decimal) -> Option<i64> {
 pub struct CloseAsk {
     /// The symbols with a fill that can be compared with a close now, sorted. Empty: no candle read.
     pub symbols: Vec<String>,
+    closed: ClosedDays,
+}
+
+/// The days that have closed at a check: every earlier day, and today once its close has passed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ClosedDays {
     today: TradingDate,
     after_close: bool,
+}
+
+impl ClosedDays {
+    fn contains(self, day: TradingDate) -> bool {
+        day < self.today || (day == self.today && self.after_close)
+    }
 }
 
 impl CloseAsk {
     /// Whether `day` has closed: an earlier day, or today after its close. The candle of today before the close is not a close.
     pub fn allows(&self, day: TradingDate) -> bool {
-        day < self.today || (day == self.today && self.after_close)
+        self.closed.contains(day)
     }
 
-    /// The broker's answer with only the days that have closed.
-    pub fn keep(
+    /// Reads the closes of [`Self::symbols`] with `read` (no read when there is nothing to ask for) and keeps only the days
+    /// that have closed.
+    pub fn read(
         &self,
-        mut closes: BTreeMap<(String, TradingDate), Decimal>,
+        read: impl FnOnce(&[String]) -> BTreeMap<(String, TradingDate), Decimal>,
     ) -> BTreeMap<(String, TradingDate), Decimal> {
+        if self.symbols.is_empty() {
+            return BTreeMap::new();
+        }
+        let mut closes = read(&self.symbols);
         closes.retain(|(_, day), _| self.allows(*day));
         closes
     }
@@ -103,15 +120,14 @@ pub fn closes_to_ask(
     lists: &OrderLists,
     now: Millis,
 ) -> CloseAsk {
-    let mut ask = CloseAsk {
-        symbols: Vec::new(),
+    let closed = ClosedDays {
         today: snapshot.trading_date,
         after_close: snapshot.session.close_at.is_some_and(|c| now >= c),
     };
     let mut symbols = BTreeSet::new();
     for f in view.fills_awaiting_close(now) {
         if let (Some(o), Some(day)) = (view.orders.get(&f.order_id), view.fill_day(f))
-            && ask.allows(day)
+            && closed.contains(day)
         {
             symbols.insert(o.symbol.clone());
         }
@@ -122,12 +138,14 @@ pub fn closes_to_ask(
             .fills
             .get(&b.order_id)
             .and_then(|i| live_fill_day(b, i, now));
-        if b.filled_qty > known && day.is_some_and(|d| ask.allows(d)) {
+        if b.filled_qty > known && day.is_some_and(|d| closed.contains(d)) {
             symbols.insert(b.symbol.clone());
         }
     }
-    ask.symbols = symbols.into_iter().collect();
-    ask
+    CloseAsk {
+        symbols: symbols.into_iter().collect(),
+        closed,
+    }
 }
 
 /// The day a fill that this check records belongs to: the broker's fill time, else the order's day if the fill is seen on it.
