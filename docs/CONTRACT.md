@@ -333,7 +333,7 @@ M2 뒤에 독립 계산기가 이 세 곳을 계약 문장만으로 새로 쓰�
 
 1. **사례 분류.** 사례 행렬(`engine_cases.json`)의 사례마다 `record`가 `"base"` 또는 `"extended"`다. 행렬을 만드는 `build_cases()`만 정하고(M3 옵션·`bounds`가 있으면 `extended`, 값이 기본이어도 같다), Rust와 Python의 실행기는 읽기만 한다. 값이 없거나 이 둘이 아니면 둘 다 실행을 거부한다. 성공 기록은 이 값을 `record` 필드로 되돌려 싣는다.
 2. **카탈로그.** 필드마다 비교 방식(정확 일치, 허용오차, 맵, 집합, 순서열 등)과 필수 여부(모든 기록, 또는 `extended`만)를 적는다. `extended` 기록은 `rebalances`, `taxEstimate`, `warningCodes`를 반드시 싣고 `base` 기록은 싣지 않는다.
-3. **엄격.** 성공 기록에서 카탈로그의 필수 필드가 어느 한쪽에 없거나, 카탈로그에 없는 필드가 어느 한쪽에 있으면 사례·필드 이름과 함께 차이로 센다. 중첩도 같다: `periodPartial`은 `annualReturns`·`monthlyReturns`, `rolling`은 `3y`·`5y`(각각 `dates`·`cagr`·`volatility`), 리밸런싱 사건(`realizedGainKrw`·`taxKrw`만 선택), `taxEstimate`의 키. Rolling의 표본 날짜와 각 열의 길이가 다르면 짧은 쪽에 맞춰 자르지 않고 차이다.
+3. **엄격.** 성공 기록에서 카탈로그의 필수 필드가 어느 한쪽에 없거나, 카탈로그에 없는 필드가 어느 한쪽에 있으면 사례·필드 이름과 함께 차이로 센다. 중첩도 같다: `periodPartial`은 `annualReturns`·`monthlyReturns`, `rolling`은 `3y`·`5y`(각각 `dates`·`cagr`·`volatility`), 리밸런싱 사건(`realizedGainKrw`·`taxKrw`는 korea가 아니면 null이거나 없어도 된다. Rust는 null, Python은 생략), `taxEstimate`의 키. Rolling의 표본 날짜와 각 열의 길이가 다르면 짧은 쪽에 맞춰 자르지 않고 차이다.
 4. **레거시 예외.** 한쪽에만 있는 키를 건너뛰는 관용은 이름 붙은 레거시 출력에만 남는다. 지금은 `ts-2026-11-05`(고정된 TS 기록. `record`·`periodPartial`·`rolling`·확장 기록이 없다) 하나이고, 대조 명령에서 `--engine-legacy`·`--reference-legacy`로 그 쪽 출력에만 지정한다. 지정하지 않은 쪽과 이름이 면제하지 않는 필드는 엄격하다.
 5. 계산 규칙은 바뀌지 않는다. 이 절은 무엇을 어떻게 맞대는지만 정한다.
 

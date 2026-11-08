@@ -122,7 +122,7 @@ fn extended_record(result: &BacktestResult) -> Value {
     })
 }
 
-fn to_protocol(outcome: &BacktestOutcome, record: &str) -> Value {
+fn to_protocol(outcome: &BacktestOutcome, kind: &str) -> Value {
     match outcome {
         BacktestOutcome::Failure(failure) => json!({
             "status": "failure",
@@ -140,9 +140,9 @@ fn to_protocol(outcome: &BacktestOutcome, record: &str) -> Value {
             for (id, pnl) in result.contribution_usd.iter() {
                 contribution.insert(id.clone(), json!(pnl));
             }
-            let mut record = json!({
+            let mut out = json!({
                 "status": "ok",
-                "record": record,
+                "record": kind,
                 "start": result.start,
                 "end": result.end,
                 "finalValue": result.final_value,
@@ -178,13 +178,13 @@ fn to_protocol(outcome: &BacktestOutcome, record: &str) -> Value {
                 "correlation": correlation_record(result),
                 "reliabilityByLevel": Value::Object(by_level),
             });
-            if record == "extended"
+            if kind == "extended"
                 && let (Value::Object(base), Value::Object(more)) =
-                    (&mut record, extended_record(result))
+                    (&mut out, extended_record(result))
             {
                 base.extend(more);
             }
-            record
+            out
         }
     }
 }

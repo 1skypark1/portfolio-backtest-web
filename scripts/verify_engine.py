@@ -15,10 +15,13 @@ that text. It deliberately imports nothing from `pipeline`.
                                                     (data/verification/engine_output_ts.json) is a frozen record of 2026-11-05 and is no longer a default.
     python scripts/verify_engine.py --compare --skip-fifo
                                                     leave the first-in-first-out columns of `taxEstimate` out of the comparison (an engine without them).
-                                                    A case the matrix marks `"record": "extended"` also carries `rebalances`, `taxEstimate` and `warningCodes`
-                                                    in both outputs and they are compared too; `"base"` cases keep the older record.
-                                                    The comparison is strict (FIELD_CATALOG): a required field missing from either output, or a field outside the
-                                                    catalog, is a difference. Only a side named with `--engine-legacy` or `--reference-legacy` (LEGACY_RECORDS) is exempt.
+    python scripts/verify_engine.py --compare --engine-output <file> --engine-legacy ts-2026-11-05
+                                                    name the frozen TypeScript record as the legacy side (also `--reference-legacy`).
+
+The comparison is strict (FIELD_CATALOG, CONTRACT 해석 확정 19). Each case in the matrix says `"record": "base"` or `"extended"`;
+an `extended` case also carries `rebalances`, `taxEstimate` and `warningCodes` in both outputs. A required field missing from
+either output, or a field outside the catalog, is a difference. Only a side named by `--engine-legacy` / `--reference-legacy`
+(LEGACY_RECORDS) may lack the fields that name exempts.
 
 Readings of the contract where the text leaves a choice are marked "READING:" below.
 
@@ -73,7 +76,7 @@ XIRR_LOG_LIMIT = 2.0 ** 24
 
 DATA_LEVELS = ("ACTUAL_ETF", "OFFICIAL_INDEX", "BACKTESTED_INDEX", "PROXY_ASSET", "SYNTHETIC")
 
-# ---- Field catalog (CONTRACT section 4, "해석 확정 (엔진 ↔ 독립 계산기 대조)", strict rule). It owns how every field of an `ok`
+# ---- Field catalog (CONTRACT section 4, 해석 확정 19, the strict rule). It owns how every field of an `ok`
 # result is compared and whether the field is required. Both outputs are held to it: a required field missing from either
 # side, or a field outside the catalog, is a difference. Nothing is skipped for being absent on one side, except for a side
 # named in LEGACY_RECORDS. Kinds: exact (==), value (within tolerance, null == null), map (key by key, values within
