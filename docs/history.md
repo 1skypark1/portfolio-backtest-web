@@ -10,6 +10,7 @@
 - 시험: `tests/judgment.rs`에 순수 시험 22개를 더했다(P11·P13 정산 5, 계획 단계 6, T2 1, P2 3, R4 3, H3·H1·미룸·`CHECK` 4). 기존 통합 시험(rules, recheck, scenarios, gaps, start, http, admin, close), 계좌 벡터, `verify_plan.py`는 고치지 않았다.
 - 1차 검토: 차단 1, 수정 권장 1 (Standards 0, Spec 2). Spec (a) 부분 구현: 루프에 P2 재확인, 읽기 실패의 H1 중복 방지와 `ERROR`, `SNAPSHOT`·`CHECK` 구성이 남았다 → 판정으로 옮겼고 재검토에서 충족·새 차단 0. 수정 권장: GLOSSARY가 Rust trait 이름을 적었다(#12 "아키텍처 어휘는 GLOSSARY에 넣지 않는다") → 지웠다. Standards 냄새(판단, 세지 않음) 중 기여 대체 흐름, `plans` 가림, 창의 튜플, 낡은 문서 링크는 고쳤고, 메서드가 많은 단일 구현 trait는 명세의 "질의 interface"라 그대로 둔다.
 - 게이트: 워크트리 cargo 작업공간(fmt, clippy `-D warnings`, 시험, 무시 0) 통과. 원본 체크아웃(트리 `cd9f6313c81c`)에서 `check` 통과: vitest 922(건너뜀 2: wasm↔native와 `wasmCases` 기록, 둘 다 `check:data`가 돌린다), pytest 933, 실데이터 4/4, cargo 700(무시 0), 도구 건너뜀 0. 게이트웨이 코드만 바뀌어 데이터·엔진 경로가 아니므로 `check:data`는 돌리지 않았다.
+- CI: 병합 커밋 `3d10c5a`의 main 실행 42463257840이 통과했다. #19는 그 push로 닫혔다.
 
 ## 2026-11-08: #14 wasm 대조를 같은 프로토콜로 (구현 세션, Claude Sonnet 5.5 medium)
 
