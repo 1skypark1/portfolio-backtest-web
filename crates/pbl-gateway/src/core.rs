@@ -56,8 +56,9 @@ pub struct Core {
     /// every gate until [`Core::flush_system_halts`] manages to commit them (H1 needs the ledger to remember).
     memory_halts: BTreeSet<Code>,
     anchor_lag: u64,
-    /// The events after the anchor are one commit (they all carry the time of one transaction), so a lag above one is the
-    /// crash between a batch's commit and its anchor write, not a forged or repeatedly unanchored tail (DA7).
+    /// The events after the anchor all carry one `ts`, the shape of one batch, so a lag above one is taken as the crash between
+    /// a batch's commit and its anchor write (DA7). A heuristic: several commits of one check share their `now`, so a tail of
+    /// repeated anchor failures or a forged tail with one `ts` is not caught by it (section 8.11 L5).
     anchor_tail_is_one_commit: bool,
 }
 

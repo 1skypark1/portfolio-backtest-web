@@ -115,8 +115,8 @@ impl Gateway {
     }
 
     /// DA7: the ledger tolerates one commit of anchor lag (a crash between commit and anchor; [`Core::anchor_lag_to_announce`]
-    /// is zero for it, whatever its length); more means the anchor was not written for several commits or the tail was forged
-    /// after it. Logged and announced.
+    /// is zero for a tail with one `ts`, whatever its length); more means the anchor was not written for several commits or the
+    /// tail was forged after it. Logged and announced.
     pub fn announce_anchor_lag(&self, lag: u64) {
         if lag <= 1 {
             return;
@@ -612,7 +612,7 @@ impl Gateway {
         if !judged.events.is_empty() {
             let head = core.view.head_seq;
             if core.commit_all(now, &judged.events).is_err() && core.view.head_seq == head {
-                // nothing of the list is in the ledger; the halt is in memory (L3)
+                // nothing of the list is in the ledger; the failure is in memory as a halt (L3)
                 return None;
             }
             // Either committed, or committed with only the anchor write failing: the list is in force, `NOTIFY_SENT` with it,
