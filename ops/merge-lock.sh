@@ -132,8 +132,11 @@ docs_merge_push() {
   before="$(git -C "$origin_checkout" rev-parse HEAD)" || return 1
   git -C "$origin_checkout" merge -q --ff-only "$branch" || return 1
   if (cd "$origin_checkout" && bash "$self" push "$branch"); then return 0; fi
-  git -C "$origin_checkout" reset -q --keep "$before"
-  echo "merge-lock: not pushed; main in the original checkout is back at ${before:0:12}" >&2
+  if git -C "$origin_checkout" reset -q --keep "$before"; then
+    echo "merge-lock: not pushed; main in the original checkout is back at ${before:0:12}" >&2
+  else
+    echo "merge-lock: not pushed, and main in the original checkout could not go back to ${before:0:12}; tell the orchestrator" >&2
+  fi
   return 1
 }
 

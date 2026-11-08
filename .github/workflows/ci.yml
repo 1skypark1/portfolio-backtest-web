@@ -41,6 +41,9 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      # One key for the tool cache's restore and save steps: every pinned version and the gitleaks hash (F35).
+      TOOLS_CACHE_KEY: pbl-tools-v1-gitleaks-8.30.1-551f6fc8-cargo-deny-0.20.2-wasm-bindgen-0.2.130
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,7 +58,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pbl-tools
-          key: pbl-tools-v1-gitleaks-8.30.1-551f6fc8-cargo-deny-0.20.2-wasm-bindgen-0.2.130
+          key: ${{ env.TOOLS_CACHE_KEY }}
       - name: Secret scan (gitleaks 8.30.1)
         run: |
           mkdir -p ~/.cache/pbl-tools
@@ -110,7 +113,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pbl-tools
-          key: pbl-tools-v1-gitleaks-8.30.1-551f6fc8-cargo-deny-0.20.2-wasm-bindgen-0.2.130
+          key: ${{ env.TOOLS_CACHE_KEY }}
       - name: Install
         run: |
           npm ci

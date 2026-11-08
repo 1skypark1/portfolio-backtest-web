@@ -15,6 +15,7 @@
   7. `merge-lock.sh docs <브랜치>`.
   8. B 규칙의 상한 연속 결함 처리(process.md).
 - 원본 체크아웃에서 `git config core.hooksPath .githooks`는 이미 켜져 있어 pre-commit도 바로 적용된다.
+- 1차 검토(새 컨텍스트 `reviewer`): 차단 2, 수정 권장 4. 차단은 둘 다 `docs`였다. 뒤처진 브랜치에서 merge commit을 만들어 원본 `main`을 앞서게 남겼고, 서브셸 안에서 `set -e`가 꺼져 실패 뒤에도 진행했다. fast-forward만 쓰고 단계마다 결과를 확인하며 push 실패 때 `main`을 되돌리게 고쳤고 실패 경로 시험 셋을 더했다. 수정 권장(원본 되돌리기, 더러운 원본 안내, CI 주석, 실패한 실행에서도 캐시 저장)도 반영했다. 재검토: 차단 0, 수정 권장 0. 지휘 세션의 같은 창 구현이라 B 계수에 넣지 않는다.
 
 ## 2026-11-08: #24–#26 CI 통과와 routing-state 갱신 (지휘 세션, Claude Opus 5.5)
 
