@@ -1056,11 +1056,31 @@ pub enum BacktestOutcome {
     Failure(BacktestFailure),
 }
 
+/// JSON equality where a number is its value: `5` and `5.0` are the same (a JavaScript round trip writes `5.0` as `5`).
+fn same_json(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+    use serde_json::Value;
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_json(p, q))
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .all(|(k, v)| y.get(k).is_some_and(|w| same_json(v, w)))
+        }
+        _ => a == b,
+    }
+}
+
 impl BacktestOutcome {
     /// Reads an outcome written by another producer (the wasm layer's assembly in the browser tests) as strictly as
     /// the types allow: a field that is missing, a field that is not in the types, or a `rebalanceRule` with a part the
-    /// rule does not have is an error that names where. Nothing is defaulted except the fields the engine itself omits
-    /// (`realizedGainKrw`, `taxKrw`, `taxEstimate`, the `fifo*` fields).
+    /// rule does not have is an error that names where; so is a per-day series whose length does not fit the dates.
+    /// Nothing is defaulted except the fields the engine itself omits when they are absent: `realizedGainKrw`, `taxKrw`,
+    /// `taxEstimate`, the `fifo*` fields and the optional metadata of a reliability segment (`sourceId`, `sourceLabel`,
+    /// `note`, `staleDays`). The first four are caught by the comparison (it requires them in a `korea` record); the
+    /// segment metadata is in no comparison record, so a producer that drops it is not noticed (CONTRACT 해석 확정 19.5).
     pub fn from_value(value: &serde_json::Value) -> Result<BacktestOutcome, String> {
         match value.get("status").and_then(serde_json::Value::as_str) {
             Some("ok") => {
@@ -1070,13 +1090,29 @@ impl BacktestOutcome {
                 // it must write back exactly what it was read from.
                 let written =
                     serde_json::to_value(&result.rebalance_rule).map_err(|e| e.to_string())?;
-                if value.get("rebalanceRule") != Some(&written) {
+                if !value
+                    .get("rebalanceRule")
+                    .is_some_and(|raw| same_json(raw, &written))
+                {
                     return Err(format!(
                         "rebalanceRule is not a well-formed rule: {}",
                         value
                             .get("rebalanceRule")
                             .map_or(String::from("(없음)"), ToString::to_string)
                     ));
+                }
+                let days = result.dates.len();
+                let assets = result.asset_ids.len();
+                let series = [
+                    ("value", result.value.len(), days),
+                    ("twr", result.twr.len(), days),
+                    ("drawdown", result.drawdown.len(), days),
+                    ("dailyReturns", result.daily_returns.len(), days),
+                    ("cashWeight", result.cash_weight.len(), days),
+                    ("weights", result.weights.len(), days * assets),
+                ];
+                if let Some((name, got, want)) = series.iter().find(|(_, got, want)| got != want) {
+                    return Err(format!("{name} has {got} values, expected {want}"));
                 }
                 Ok(BacktestOutcome::Ok(Box::new(result)))
             }

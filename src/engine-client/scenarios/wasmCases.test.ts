@@ -66,6 +66,11 @@ function toJson(outcomes: Record<string, BacktestOutcome>): string {
   return JSON.stringify({ results: outcomes }, (_key, value: unknown) => (ArrayBuffer.isView(value) ? Array.from(value as unknown as ArrayLike<number>) : value))
 }
 
+// A run that must write the results never skips for lack of data: the file from an earlier run would be read instead.
+it.runIf(RESULTS_OUTPUT !== undefined)('has the real dataset when it is asked to write the wasm results', () => {
+  expect(hasRealData, 'PBL_WASM_RESULTS_OUTPUT is set but the real dataset is missing').toBe(true)
+})
+
 describe.skipIf(!hasRealData)('the shipped wasm engine on the real dataset', () => {
   let base: Dataset
   let cases: Case[]
@@ -85,8 +90,11 @@ describe.skipIf(!hasRealData)('the shipped wasm engine on the real dataset', () 
       if (outcome.status === 'ok') {
         ok++
         const { metrics } = outcome
-        for (const [field, value] of Object.entries({ finalValue: outcome.finalValue, twrEnd: metrics.twrEnd, cagr: metrics.cagr, mdd: metrics.mdd })) {
-          expect(Number.isFinite(value), `${id}.${field}`).toBe(true)
+        const numbers = { finalValue: outcome.finalValue, twrEnd: metrics.twrEnd, cagr: metrics.cagr, mdd: metrics.mdd, totalCost: outcome.totalCost, totalTax: outcome.totalTax, invested: outcome.invested, contributionCash: outcome.contributionCash }
+        for (const [field, value] of Object.entries(numbers)) expect(Number.isFinite(value), `${id}.${field}`).toBe(true)
+        for (const field of ['volatility', 'sharpe', 'sortino', 'calmar', 'mwr'] as const) {
+          const value = metrics[field]
+          expect(value === null || Number.isFinite(value), `${id}.${field}`).toBe(true)
         }
       } else {
         expect(outcome.status, id).toBe('failure')

@@ -97,6 +97,17 @@ fn written(tax_mode: &str) -> Value {
     serde_json::to_value(outcome(tax_mode)).expect("serialise")
 }
 
+fn node_at<'a>(value: &'a mut Value, path: &[&str]) -> &'a mut Value {
+    let mut node = value;
+    for key in path {
+        node = match key.parse::<usize>() {
+            Ok(at) => &mut node[at],
+            Err(_) => &mut node[*key],
+        };
+    }
+    node
+}
+
 fn error_of(value: &Value) -> String {
     BacktestOutcome::from_value(value).expect_err("must not read")
 }
@@ -119,6 +130,41 @@ fn a_failure_reads_back_too() {
     let mut extra = failure.clone();
     extra["gaps"][0]["note"] = json!("x");
     assert!(error_of(&extra).contains("note"));
+    let mut top = failure.clone();
+    top["invented"] = json!(1);
+    assert!(error_of(&top).contains("invented"));
+    let mut missing = failure.clone();
+    missing.as_object_mut().unwrap().remove("portfolioId");
+    assert!(error_of(&missing).contains("portfolioId"));
+}
+
+#[test]
+fn a_band_width_written_as_an_integer_reads_like_the_float_the_engine_wrote() {
+    // JSON.parse and JSON.stringify turn 5.0 into 5.
+    let portfolio: Portfolio =
+        serde_json::from_value(json!({"id": "p", "name": "p", "weights": {"B": 40, "A": 60}}))
+            .unwrap();
+    let options: BacktestOptions = serde_json::from_value(json!({
+        "start": "2023-01-03", "end": "2023-06-30", "dataMode": "extended", "initialUsd": 100,
+        "monthlyContributionUsd": 10, "rebalance": { "kind": "band", "bandPct": 5, "policy": "partial" },
+        "reinvestDistributions": true, "feeBps": 5, "slippageBps": 0, "taxRatePct": 0, "fxMode": "none", "real": false
+    })).unwrap();
+    let outcome = run_backtest(&dataset(), &portfolio, &options);
+    let mut value = serde_json::to_value(&outcome).unwrap();
+    value["rebalanceRule"] = json!({"kind": "band", "bandPct": 5, "policy": "partial"});
+    assert_eq!(BacktestOutcome::from_value(&value).unwrap(), outcome);
+    value["rebalanceRule"]["invented"] = json!(1);
+    assert!(error_of(&value).contains("rebalanceRule"));
+}
+
+#[test]
+fn a_series_of_the_wrong_length_is_refused() {
+    let mut value = written("simple");
+    value["twr"].as_array_mut().unwrap().pop();
+    assert!(error_of(&value).contains("twr"));
+    let mut value = written("simple");
+    value["weights"].as_array_mut().unwrap().pop();
+    assert!(error_of(&value).contains("weights"));
 }
 
 #[test]
@@ -139,13 +185,7 @@ fn an_unknown_field_is_refused_at_every_depth() {
         (vec!["rebalances", "0"], "invented"),
     ] {
         let mut value = written("korea");
-        let mut node = &mut value;
-        for key in &path {
-            node = match key.parse::<usize>() {
-                Ok(at) => &mut node[at],
-                Err(_) => &mut node[*key],
-            };
-        }
+        let node = node_at(&mut value, &path);
         assert!(node.is_object(), "{path:?} is an object");
         node[name] = json!(1);
         assert!(error_of(&value).contains(name), "{path:?}");
@@ -166,13 +206,7 @@ fn a_missing_field_is_refused_and_named() {
         (vec!["taxEstimate"], "basisClipped"),
     ] {
         let mut value = written("korea");
-        let mut node = &mut value;
-        for key in &path {
-            node = match key.parse::<usize>() {
-                Ok(at) => &mut node[at],
-                Err(_) => &mut node[*key],
-            };
-        }
+        let node = node_at(&mut value, &path);
         assert!(
             node.as_object_mut().and_then(|o| o.remove(name)).is_some(),
             "{path:?}.{name} should exist"

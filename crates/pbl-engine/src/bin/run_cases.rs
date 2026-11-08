@@ -1,9 +1,8 @@
 //! Runs the shared case matrix through the Rust engine for cross-checking against the independent calculator.
 //!
-//! Same command line and output protocol as `scripts/run_engine_cases.ts`:
-//!
 //! ```text
 //! cargo run --release --locked -p pbl-engine --bin run_cases -- [--cases <path>] [--out <path>] [--data <path>] [--full]
+//! cargo run --release --locked -p pbl-engine --bin run_cases -- --from-results <path> [--cases <path>] [--out <path>]
 //! ```
 //!
 //! `--from-results <path>` does not run the engine. It reads outcomes another producer wrote (the browser tests write
