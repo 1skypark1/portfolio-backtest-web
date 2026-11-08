@@ -2,6 +2,14 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-08: #21 게이트웨이 세션: 리밸런스·기록·목표 화면 (구현 세션, Claude Sonnet 5.5 medium)
+
+- 한 일: 리밸런스, 기록, 목표 대화상자가 #20의 세션 gateway(가드 달린 adapter)로만 읽고 동작한다. 건너뛰기·추가 자금·목표 제안은 `accountActions.ts`(React 없음, 결과는 `Outcome`), 기록 쪽수 읽기는 `logFeed.ts`가 맡는다. 늦은 답 버리기는 세션 module의 `createLatest`(읽기마다 신호를 받고 앞의 읽기를 중단) 한 방식으로 `useResource`, 기록, 목표 읽기가 같이 쓴다. `useResource`의 직접 호출용 401 처리는 없앴다(401 해석은 세션 module에만 있다). 목표 화면의 `SESSION_REQUIRED`·`RATE_LIMITED` 별도 문구를 지워 오류 코드가 네 화면에서 같은 문장이다. 서명 거부 401은 세션을 유지하고 안내 문장을 낸다.
+- 시험: `accountScreens.test.tsx`(메모리 adapter: 동작 중 만료, 읽기 중 만료, 늦은 답 버리기, 서명 거부, 오류 문구, 직접 HTTP import 금지), e2e `account-session.spec.ts`에 리밸런스 건너뛰기 중 만료 1건. `e2e/account.spec.ts`는 고치지 않았다.
+- 1차 검토: 차단 1, 수정 권장 6 (Spec 축 차단: 목표 화면의 RATE_LIMITED 문구가 공통 문구와 달랐다. 고쳤고 시험을 더했다. 권장: 늦은 답 버리기 한 방식으로 통일, 필터를 바꾼 뒤 "더 보기"가 종류를 섞던 것, 주석 오기, eslint 예외 근거, 들여쓰기, 테스트 보강. 모두 반영). 재검토는 하지 않았다(수정이 문구 삭제와 한 방식 통일이다).
+- 한계: `LoginScreen`(열린 호출만 쓴다, 401이 세션 만료가 아니다)과 `PushToggle`/`push.ts`는 직접 HTTP 함수를 부른다. 푸시 키·구독의 401은 세션을 끝내지 않는다(후속 후보).
+- 게이트: 워크트리 `npm run check`는 vitest·cargo까지 통과하고 pytest 단계에서 `.venv`가 없어 멈췄다(TS만 바뀜). `npm run test:e2e` 145건 통과. 원본 체크아웃 `check`는 병합 단계에서 돌린다.
+
 ## 2026-11-08: #17 점검 판정 ①: 대사와 첫 대사 (구현 세션, Claude Sonnet 5.5 high)
 
 - 한 일: 게이트웨이 점검 루프의 대사 단계(`reconcile_phase`)를 새 순수 module `crates/pbl-gateway/src/judgment.rs`의 `judge_reconcile`로 옮겼다. 입력은 `&LedgerView`(질의), 관측, 주문 목록, `now`, 설정, R7 대기 시작 시각이고 출력은 커밋할 이벤트의 순서 있는 목록, 보내야 할 알림, 대사 결과(`reconcile_ok`, `deferred`), 다음 대기 시작 시각이다. Core·IO·시계 읽기가 없다. 첫 대사와 정기 대사가 같은 모양(이벤트 목록)이고, 루프는 목록을 `Core::commit_all` 한 번으로 커밋한 뒤 알린다. 이 경로의 `let _ = core.commit` 결과 버리기가 없어졌다. 목록 일부만 장부에 남는 일이 없고, 커밋이 실패하면 `LEDGER_WRITE_FAILED` 메모리 정지다(앵커만 실패해 목록이 반영됐으면 알림은 보낸다). 이벤트 종류·페이로드·`v`는 바뀌지 않았다. 알림 기록 `NOTIFY_SENT`는 목록 안에서 `HALT` 뒤, `RECONCILE` 앞에 같은 자리로 들어간다(첫 대사는 맨 뒤, 이전과 같다). N4 판정은 `may_notify` 한 곳이다.
