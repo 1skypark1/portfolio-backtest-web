@@ -6,7 +6,9 @@
 use crate::broker::{Broker, Observation, OrderLists, ReadFail};
 use crate::clock::GwClock;
 use crate::core::Core;
-use crate::judgment::{ReconcileJudgmentInput, closes_to_ask, judge_reconcile, may_notify};
+use crate::judgment::{
+    ReconcileJudgmentInput, closes_to_ask, judge_reconcile, judge_settlement, may_notify,
+};
 use crate::nytime;
 use crate::push::PushOut;
 use crate::schedule::{CheckKind, DayFacts, SchedState, Timing, due_reason};
@@ -23,8 +25,8 @@ use pbl_account::ids;
 use pbl_account::plan::{
     GateContext, Outcome, Plan, PlanError, PlanInput, Reason, check_invariants, make_plan,
 };
-use pbl_account::plan_state::{ListedPlan, PlanState, expired_at, should_announce, superseded_by};
-use pbl_account::reconcile::{PlanView, closed_query_from, plan_fully_matched};
+use pbl_account::plan_state::{ListedPlan, PlanState, should_announce, superseded_by};
+use pbl_account::reconcile::closed_query_from;
 use pbl_account::snapshot::{Side, Snapshot};
 use pbl_account::time::{Millis, TradingDate};
 use pbl_notify::Kind as Notify;
@@ -580,53 +582,12 @@ impl Gateway {
         judged.reconcile_ok
     }
 
-    /// P13 and P11 after the reconcile: a plan whose every leg is matched to a fully filled order, with an OK reconcile, is done (an
-    /// order that closed unfilled or partly leaves the plan open until its cutoff);
-    /// a plan past its cutoff expires.
+    /// P13 and P11 after the reconcile: the judgment decides from the ledger state with the reconcile in force, one ledger
+    /// transaction records it. A failure is a memory halt (L3); the next check settles again.
     fn settle_plans(&self, core: &mut Core, now: Millis, reconcile_ok: bool) {
-        let ids: Vec<String> = core
-            .view
-            .proposed_plans()
-            .map(|p| p.plan.plan_id.clone())
-            .collect();
-        for id in ids {
-            let Some(rec) = core.view.plans.get(&id).cloned() else {
-                continue;
-            };
-            let pv = PlanView::from_plan(&rec.plan, rec.state, rec.trading_date);
-            let matched: Vec<(String, u32)> = core
-                .view
-                .matched_order_of
-                .keys()
-                .filter(|(p, _)| *p == id)
-                .cloned()
-                .collect();
-            let all_final = matched.iter().all(|k| {
-                core.view
-                    .matched_order_of
-                    .get(k)
-                    .and_then(|oid| core.view.orders.get(oid))
-                    .is_some_and(|o| o.tracked.state == pbl_account::order::OrderState::Filled)
-            });
-            if reconcile_ok && plan_fully_matched(&pv, &matched) && all_final {
-                let _ = core.commit(
-                    now,
-                    &Event::PlanState(PlanStateEvent {
-                        plan_id: id,
-                        state: PlanState::Done,
-                        code: None,
-                    }),
-                );
-            } else if expired_at(rec.state, rec.plan.cutoff_at, now) {
-                let _ = core.commit(
-                    now,
-                    &Event::PlanState(PlanStateEvent {
-                        plan_id: id,
-                        state: PlanState::Expired,
-                        code: None,
-                    }),
-                );
-            }
+        let events = judge_settlement(&core.view, now, reconcile_ok);
+        if !events.is_empty() {
+            let _ = core.commit_all(now, &events);
         }
     }
 

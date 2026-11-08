@@ -7,11 +7,12 @@ use pbl_account::code::Code;
 use pbl_account::config::{Caps, Config};
 use pbl_account::event::{
     Event, ExternalOrder, FillObserved, Genesis, NotifySent, OrderObserved, PlanProposed,
-    ReconcileEvent, SnapshotEvent,
+    PlanStateEvent, ReconcileEvent, SnapshotEvent,
 };
 use pbl_account::money::Decimal;
 use pbl_account::order::{ListKind, OrderState, Origin};
 use pbl_account::plan::{Leg, OrderType, Plan, Reason, TimeInForce, Variant};
+use pbl_account::plan_state::PlanState;
 use pbl_account::reconcile::BrokerOrder;
 use pbl_account::snapshot::{
     Cash, Holding, PrevClose, Quote, Session, SessionState, Side, Snapshot,
@@ -20,6 +21,7 @@ use pbl_account::time::{Millis, TradingDate};
 use pbl_gateway::broker::{FillInfo, OrderLists};
 use pbl_gateway::judgment::{
     CloseAsk, ReconcileJudgment, ReconcileJudgmentInput, closes_to_ask, judge_reconcile,
+    judge_settlement,
 };
 use pbl_gateway::view::LedgerView;
 use pbl_notify::Kind as Notify;
@@ -1029,4 +1031,154 @@ fn the_judgment_is_a_function_of_its_input() {
     let (a, b) = (run.judge(), run.judge());
     assert_eq!(a.events, b.events);
     assert_eq!(a.unexplained_since, b.unexplained_since);
+}
+
+// ---- plan settlement (P11, P13)
+
+/// A ledger with plan `PL1` (3 AAA, cutoff 20:00) whose leg is matched to the manual order `M1`, in `state` with `filled`.
+fn plan_matched_to(state: OrderState, filled: u64) -> LedgerView {
+    reconciled(
+        &[("AAA", 5)],
+        vec![
+            (
+                "2000-01-03T14:40:00.000Z",
+                Event::PlanProposed(Box::new(PlanProposed {
+                    plan: plan_with_leg("PL1", "AAA", 3, "100"),
+                })),
+            ),
+            (
+                "2000-01-03T14:50:00.000Z",
+                Event::OrderObserved(OrderObserved {
+                    order_id: "M1".into(),
+                    origin: Origin::Manual,
+                    symbol: "AAA".into(),
+                    side: Side::Buy,
+                    qty: 3,
+                    filled_qty: filled,
+                    state,
+                    avg_fill_price_usd: None,
+                    plan_id: Some("PL1".into()),
+                    leg_no: Some(1),
+                }),
+            ),
+            (
+                "2000-01-03T14:50:00.000Z",
+                Event::ManualMatched(pbl_account::event::ManualMatched {
+                    order_id: "M1".into(),
+                    plan_id: "PL1".into(),
+                    leg_no: 1,
+                }),
+            ),
+        ],
+    )
+}
+
+fn plan_state(plan_id: &str, state: PlanState) -> Event {
+    Event::PlanState(PlanStateEvent {
+        plan_id: plan_id.into(),
+        state,
+        code: None,
+    })
+}
+
+const BEFORE_CUTOFF: &str = "2000-01-03T15:00:00.000Z";
+const AT_CUTOFF: &str = "2000-01-03T20:00:00.000Z";
+
+#[test]
+fn p13_a_plan_whose_every_leg_is_matched_to_a_filled_order_is_done_after_an_ok_reconcile() {
+    let view = plan_matched_to(OrderState::Filled, 3);
+    assert_eq!(
+        judge_settlement(&view, t(BEFORE_CUTOFF), true),
+        [plan_state("PL1", PlanState::Done)]
+    );
+}
+
+#[test]
+fn p13_a_reconcile_that_is_not_ok_leaves_a_filled_plan_open() {
+    let view = plan_matched_to(OrderState::Filled, 3);
+    assert_eq!(judge_settlement(&view, t(BEFORE_CUTOFF), false), []);
+}
+
+#[test]
+fn p13_an_order_that_closed_partly_filled_leaves_the_plan_open_until_its_cutoff_then_it_expires() {
+    let view = plan_matched_to(OrderState::ClosedPartial, 1);
+    assert_eq!(judge_settlement(&view, t(BEFORE_CUTOFF), true), []);
+    assert_eq!(
+        judge_settlement(&view, t(AT_CUTOFF), true),
+        [plan_state("PL1", PlanState::Expired)]
+    );
+}
+
+#[test]
+fn p11_an_unmatched_plan_expires_at_its_cutoff_and_a_settled_one_is_not_settled_again() {
+    let mut view = reconciled(
+        &[("AAA", 5)],
+        vec![
+            (
+                "2000-01-03T14:40:00.000Z",
+                Event::PlanProposed(Box::new(PlanProposed {
+                    plan: plan_with_leg("PL1", "AAA", 3, "100"),
+                })),
+            ),
+            (
+                "2000-01-03T14:41:00.000Z",
+                Event::PlanProposed(Box::new(PlanProposed {
+                    plan: plan_with_leg("PL2", "AAA", 2, "100"),
+                })),
+            ),
+        ],
+    );
+    assert_eq!(judge_settlement(&view, t("2000-01-03T19:59:59.999Z"), true), []);
+    let settled = judge_settlement(&view, t(AT_CUTOFF), true);
+    assert_eq!(
+        settled,
+        [
+            plan_state("PL1", PlanState::Expired),
+            plan_state("PL2", PlanState::Expired)
+        ]
+    );
+    let head = view.head_seq;
+    for (i, ev) in settled.iter().enumerate() {
+        view.apply(head + 1 + i as u64, t(AT_CUTOFF), ev);
+    }
+    assert_eq!(judge_settlement(&view, t(AT_CUTOFF), true), []);
+}
+
+#[test]
+fn p13_a_plan_with_a_leg_left_unmatched_is_not_done() {
+    let mut plan = plan_with_leg("PL1", "AAA", 3, "100");
+    let mut second = plan.legs[0].clone();
+    second.leg_no = 2;
+    second.symbol = "BBB".into();
+    plan.legs.push(second);
+    let mut events = vec![(
+        "2000-01-03T14:40:00.000Z",
+        Event::PlanProposed(Box::new(PlanProposed { plan })),
+    )];
+    // leg 1 is matched to a filled order, leg 2 to nothing
+    events.push((
+        "2000-01-03T14:50:00.000Z",
+        Event::OrderObserved(OrderObserved {
+            order_id: "M1".into(),
+            origin: Origin::Manual,
+            symbol: "AAA".into(),
+            side: Side::Buy,
+            qty: 3,
+            filled_qty: 3,
+            state: OrderState::Filled,
+            avg_fill_price_usd: None,
+            plan_id: Some("PL1".into()),
+            leg_no: Some(1),
+        }),
+    ));
+    events.push((
+        "2000-01-03T14:50:00.000Z",
+        Event::ManualMatched(pbl_account::event::ManualMatched {
+            order_id: "M1".into(),
+            plan_id: "PL1".into(),
+            leg_no: 1,
+        }),
+    ));
+    let view = reconciled(&[("AAA", 5)], events);
+    assert_eq!(judge_settlement(&view, t(BEFORE_CUTOFF), true), []);
 }

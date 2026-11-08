@@ -18,14 +18,16 @@ use crate::view::{LedgerView, OrderRec};
 use pbl_account::code::Code;
 use pbl_account::config::Config;
 use pbl_account::event::{
-    Event, ExternalOrder, FillObserved, ManualMatched, NotifySent, OrderObserved, ReconcileEvent,
+    Event, ExternalOrder, FillObserved, ManualMatched, NotifySent, OrderObserved, PlanStateEvent,
+    ReconcileEvent,
 };
 use pbl_account::halt::mismatch_halt;
 use pbl_account::money::Decimal;
-use pbl_account::order::{Origin, observed_state};
+use pbl_account::order::{OrderState, Origin, observed_state};
+use pbl_account::plan_state::{PlanState, expired_at};
 use pbl_account::reconcile::{
     BrokerOrder, Classified, LedgerOrder, PlanView, ReconcileInput, first_reconcile,
-    first_reconcile_due, reconcile,
+    first_reconcile_due, plan_fully_matched, reconcile,
 };
 use pbl_account::snapshot::Snapshot;
 use pbl_account::time::{Millis, TradingDate};
@@ -319,6 +321,42 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
     close_updates(view, &lists.closes, now, &mut j.events);
     j.unexplained_since = since;
     j
+}
+
+/// P13 and P11 after the reconcile, read from the ledger state with the reconcile's list in force: a plan whose every leg is
+/// matched to a fully filled order, with an OK reconcile, is done (an order that closed unfilled or partly leaves the plan open
+/// until its cutoff); a plan past its cutoff expires. The events go into one ledger transaction.
+pub fn judge_settlement(view: &LedgerView, now: Millis, reconcile_ok: bool) -> Vec<Event> {
+    let mut events = Vec::new();
+    for rec in view.proposed_plans() {
+        let id = &rec.plan.plan_id;
+        let pv = PlanView::from_plan(&rec.plan, rec.state, rec.trading_date);
+        let matched: Vec<(String, u32)> = view
+            .matched_order_of
+            .keys()
+            .filter(|(p, _)| p == id)
+            .cloned()
+            .collect();
+        let all_final = matched.iter().all(|k| {
+            view.matched_order_of
+                .get(k)
+                .and_then(|oid| view.orders.get(oid))
+                .is_some_and(|o| o.tracked.state == OrderState::Filled)
+        });
+        let state = if reconcile_ok && plan_fully_matched(&pv, &matched) && all_final {
+            PlanState::Done
+        } else if expired_at(rec.state, rec.plan.cutoff_at, now) {
+            PlanState::Expired
+        } else {
+            continue;
+        };
+        events.push(Event::PlanState(PlanStateEvent {
+            plan_id: id.clone(),
+            state,
+            code: None,
+        }));
+    }
+    events
 }
 
 /// N4: whether a notice of this kind may go out now, given when the ledger last recorded one.
