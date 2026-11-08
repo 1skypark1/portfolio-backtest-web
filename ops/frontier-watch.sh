@@ -5,8 +5,8 @@
 #
 #   ops/frontier-watch.sh <spec issue> [--interval SECONDS] [--timeout SECONDS]
 # Watches the open/closed state of every sub-issue of the spec and the newest completed main CI run. A failed `gh` read
-# skips that round. Exit 0: something changed (the new lines are printed). Exit 3: nothing changed before the timeout
-# (default 6 hours). Exit 1: the first read failed. Exit 2: usage.
+# skips that round. Exit 0: something changed (`changed:` new lines, `was:` old ones). Exit 3: nothing changed before the
+# timeout (default 6 hours). Exit 1: the first read failed, or 10 reads in a row failed. Exit 2: usage.
 set -euo pipefail
 
 usage() { sed -n '6,6p' "$0" | sed 's/^# //' >&2; exit 2; }
@@ -34,12 +34,18 @@ snapshot() {
 
 before="$(snapshot)" || { echo "frontier-watch: cannot read the tickets of #$spec or main CI with gh" >&2; exit 1; }
 deadline=$(( $(date +%s) + timeout ))
+failed=0
 while [ "$(date +%s)" -lt "$deadline" ]; do
   sleep "$interval"
-  now="$(snapshot)" || continue
+  if ! now="$(snapshot)"; then
+    failed=$((failed + 1))
+    if [ "$failed" -ge 10 ]; then echo "frontier-watch: 10 reads in a row failed (gh)" >&2; exit 1; fi
+    continue
+  fi
+  failed=0
   if [ "$now" != "$before" ]; then
     # diff exits 1 when the inputs differ, which is the case here.
-    { diff <(printf '%s\n' "$before") <(printf '%s\n' "$now") || true; } | sed -n 's/^> /changed: /p'
+    { diff <(printf '%s\n' "$before") <(printf '%s\n' "$now") || true; } | sed -n 's/^< /was: /p; s/^> /changed: /p'
     exit 0
   fi
 done

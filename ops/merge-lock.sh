@@ -88,11 +88,58 @@ preflight() {
 ticket_warning() {
   local msgs refs closes n
   msgs="$(git log --format=%B origin/main..main)"
-  refs="$(grep -oE 'Refs #[0-9]+' <<< "$msgs" | grep -oE '[0-9]+' | sort -u || true)"
+  refs="$(grep -oiE 'refs #[0-9]+' <<< "$msgs" | grep -oE '[0-9]+' | sort -u || true)"
   closes="$(grep -oiE '(close[sd]?|fix(e[sd])?|resolve[sd]?) #[0-9]+' <<< "$msgs" | grep -oE '[0-9]+' | sort -u || true)"
   for n in $refs; do
     grep -qx "$n" <<< "$closes" || echo "merge-lock: warning: this push refers to #$n (Refs) but never closes it; if the ticket is done, its last commit needs \`Closes #$n\`" >&2
   done
+}
+
+# `docs` needs a branch that already contains origin/main and changes only docs-only paths, so main moves by
+# fast-forward and never gains a merge commit that is on neither side (the next `push` would call it foreign).
+docs_branch_ready() {
+  if ! git merge-base --is-ancestor origin/main "$branch"; then
+    echo "merge-lock: $branch does not contain origin/main; merge origin/main into it in its worktree, then run docs again" >&2
+    exit 1
+  fi
+  if ! docs_only_between origin/main "$branch"; then
+    echo "merge-lock: $branch changes more than docs; use acquire, the gates and push (process.md)" >&2
+    exit 1
+  fi
+}
+
+# Fast-forwards main in the original checkout to $branch and pushes it, under the lock. Every step checks its own
+# result: the caller runs this in an `if`, where bash turns `set -e` off. A failed push puts main back where it was
+# (`reset --keep` only moves our own fast-forward and refuses to touch local changes), so the next holder finds main
+# equal to origin.
+docs_merge_push() {
+  local origin_checkout="$1" self="$2" before
+  if [ "$(git -C "$origin_checkout" branch --show-current)" != main ]; then
+    echo "merge-lock: the original checkout $origin_checkout is not on main; not merging" >&2
+    return 1
+  fi
+  if [ "$(cd "$origin_checkout" && clean_tree)" = dirty ]; then
+    echo "merge-lock: the original checkout is not clean; not merging" >&2
+    git -C "$origin_checkout" status --short >&2
+    return 1
+  fi
+  git -C "$origin_checkout" fetch -q origin main || return 1
+  docs_branch_ready_or_return || return 1
+  if ! git -C "$origin_checkout" merge -q --ff-only origin/main; then
+    echo "merge-lock: main in the original checkout has commits origin does not; tell the orchestrator" >&2
+    return 1
+  fi
+  before="$(git -C "$origin_checkout" rev-parse HEAD)" || return 1
+  git -C "$origin_checkout" merge -q --ff-only "$branch" || return 1
+  if (cd "$origin_checkout" && bash "$self" push "$branch"); then return 0; fi
+  git -C "$origin_checkout" reset -q --keep "$before"
+  echo "merge-lock: not pushed; main in the original checkout is back at ${before:0:12}" >&2
+  return 1
+}
+
+# The same check as docs_branch_ready after the lock is taken, since origin may have moved while we waited.
+docs_branch_ready_or_return() {
+  (docs_branch_ready)
 }
 
 case "$cmd" in
@@ -147,28 +194,12 @@ case "$cmd" in
     if [ "${3:-}" = "--wait" ]; then wait="${4:?--wait needs seconds}"; fi
     git rev-parse -q --verify "refs/heads/$branch" >/dev/null || { echo "merge-lock: no local branch $branch" >&2; exit 1; }
     git fetch -q origin main
-    if ! docs_only_between "$(git merge-base origin/main "$branch")" "$branch"; then
-      echo "merge-lock: $branch changes more than docs; use acquire, the gates and push (process.md)" >&2
-      exit 1
-    fi
+    docs_branch_ready
     self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
     origin_checkout="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
     bash "$self" acquire "$branch" --wait "$wait"
-    status=0
-    (
-      cd "$origin_checkout"
-      git merge -q --ff-only origin/main
-      if ! git merge -q --no-edit "$branch"; then
-        git merge --abort
-        echo "merge-lock: $branch does not merge cleanly into main; merge main into it first" >&2
-        exit 1
-      fi
-      bash "$self" push "$branch"
-    ) || status=$?
+    if docs_merge_push "$origin_checkout" "$self"; then status=0; else status=1; fi
     bash "$self" release "$branch"
-    if [ "$status" != 0 ]; then
-      echo "merge-lock: not pushed. If main in $origin_checkout is now ahead of origin with $branch, the next push sees it as foreign; tell the orchestrator" >&2
-    fi
     exit "$status"
     ;;
   *)

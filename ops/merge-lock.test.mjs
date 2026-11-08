@@ -383,3 +383,41 @@ test('docs waits for nobody: a held lock stops it without touching main', () => 
   assert.equal(r.git(r.work, 'rev-parse', 'main'), before)
   assert.equal(r.lock('status').stdout.trim(), 'claude/other')
 })
+
+test('docs stops before the lock when the branch does not contain origin/main, and main stays equal to origin', () => {
+  const r = repo()
+  const behind = session(r, 'claude/g', 'docs/g.md')
+  const ahead2 = session(r, 'claude/h', 'docs/h.md')
+  assert.equal(r.run(ahead2, 'bash', [script, 'docs', 'claude/h', '--wait', '0']).status, 0)
+  const out = r.run(behind, 'bash', [script, 'docs', 'claude/g', '--wait', '0'])
+  assert.notEqual(out.status, 0)
+  assert.match(out.stderr, /does not contain origin\/main/)
+  assert.equal(r.lock('status').stdout.trim(), 'free')
+  assert.equal(r.git(r.work, 'rev-parse', 'main'), r.git(r.origin, 'rev-parse', 'main'))
+  // After merging origin/main in its worktree the same branch goes through by fast-forward.
+  r.git(behind, 'merge', '-q', '--no-edit', 'origin/main')
+  assert.equal(r.run(behind, 'bash', [script, 'docs', 'claude/g', '--wait', '0']).status, 0)
+  assert.equal(r.git(r.origin, 'rev-parse', 'main'), r.git(behind, 'rev-parse', 'HEAD'))
+})
+
+test('docs leaves an original checkout that is not on main untouched and releases the lock', () => {
+  const r = repo()
+  const wt = session(r, 'claude/i', 'docs/i.md')
+  r.git(r.work, 'checkout', '-q', '-b', 'scratch')
+  const before = r.git(r.work, 'rev-parse', 'HEAD')
+  const out = r.run(wt, 'bash', [script, 'docs', 'claude/i', '--wait', '0'])
+  assert.notEqual(out.status, 0)
+  assert.match(out.stderr, /not on main/)
+  assert.equal(r.git(r.work, 'rev-parse', 'HEAD'), before)
+  assert.equal(r.lock('status').stdout.trim(), 'free')
+})
+
+test('a failed docs push puts main back at origin and releases the lock', () => {
+  const r = repo()
+  const wt = session(r, 'claude/j', 'docs/j.md')
+  const out = r.run(wt, 'bash', [script, 'docs', 'claude/j', '--wait', '0'], { STUB_GITLEAKS_EXIT: '1' })
+  assert.notEqual(out.status, 0)
+  assert.match(out.stderr, /back at/)
+  assert.equal(r.git(r.work, 'rev-parse', 'main'), r.git(r.origin, 'rev-parse', 'main'))
+  assert.equal(r.lock('status').stdout.trim(), 'free')
+})

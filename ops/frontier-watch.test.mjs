@@ -51,19 +51,19 @@ test('shell syntax is valid and shellcheck is clean', () => {
 test('a ticket that closes ends the watch and is printed', () => {
   const r = watch([open, open, { ...open, tickets: '#13 closed\n#14 open\n' }])
   assert.equal(r.status, 0, r.stderr)
-  assert.equal(r.stdout, 'changed: #13 closed\n')
+  assert.equal(r.stdout, 'was: #13 open\nchanged: #13 closed\n')
 })
 
 test('a new completed main CI run ends the watch', () => {
   const r = watch([open, { ...open, run: 'main CI 2 failure\n' }])
   assert.equal(r.status, 0, r.stderr)
-  assert.equal(r.stdout, 'changed: main CI 2 failure\n')
+  assert.equal(r.stdout, 'was: main CI 1 success\nchanged: main CI 2 failure\n')
 })
 
 test('a failed gh read is skipped, not taken for a change', () => {
   const r = watch([open, 'fail', open, { ...open, tickets: '#13 open\n#14 closed\n' }])
   assert.equal(r.status, 0, r.stderr)
-  assert.equal(r.stdout, 'changed: #14 closed\n')
+  assert.equal(r.stdout, 'was: #14 open\nchanged: #14 closed\n')
 })
 
 test('no change before the timeout exits 3', () => {
@@ -75,4 +75,16 @@ test('no change before the timeout exits 3', () => {
 test('a first read that fails exits 1, and a bad spec number is a usage error', () => {
   assert.equal(watch(['fail']).status, 1)
   assert.equal(watch([open], ['abc']).status, 2)
+})
+
+test('a ticket that disappears from the spec is printed as was', () => {
+  const r = watch([open, { ...open, tickets: '#13 open\n' }])
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stdout, 'was: #14 open\n')
+})
+
+test('ten failed reads in a row exit 1 instead of waiting out the timeout', () => {
+  const r = watch([open, 'fail'], ['12', '--interval', '0', '--timeout', '60'])
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /10 reads in a row failed/)
 })

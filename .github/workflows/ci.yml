@@ -47,11 +47,12 @@ jobs:
           persist-credentials: false
           fetch-depth: 0 # the secret scan reads the whole history
       # Pinned tool downloads come from the Actions cache, so a GitHub release-download outage does not stop CI (friction
-      # log F35). The key names every version and the gitleaks hash; a miss downloads them and the cache keeps them for
-      # the next run. gitleaks stays a tarball here so its pinned hash is checked on every run, hit or miss.
+      # log F35). The key names every version and the gitleaks hash. A miss downloads them, and the save step below keeps
+      # them as soon as they are checked, even when a later step fails. gitleaks stays a tarball so its pinned hash is
+      # checked on every run, hit or miss.
       - name: Restore pinned tool downloads
         id: tools
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pbl-tools
           key: pbl-tools-v1-gitleaks-8.30.1-551f6fc8-cargo-deny-0.20.2-wasm-bindgen-0.2.130
@@ -79,14 +80,14 @@ jobs:
       - name: Install Rust (version from rust-toolchain.toml)
         run: rustup toolchain install
       # Caches ~/.cargo and target/ (native and wasm32); the key hashes rust-toolchain.toml, Cargo.toml and Cargo.lock.
-      # cache-bin off: cargo-deny and wasm-bindgen come only from the hash-pinned download of the next step.
+      # cache-bin off: cargo-deny and wasm-bindgen come from the tool cache above or the hash-pinned download below.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-bin: false
-      # wasm-bindgen-cli is the prebuilt, hash-pinned binary of this action's manifest (tool `wasm-bindgen`, 0.2.130, linux x86_64).
-      # Its version must equal the `wasm-bindgen = "=0.2.130"` pin in crates/pbl-wasm/Cargo.toml: `npm run build:wasm` checks it.
-      # On a cache hit the two binaries come from the cache step above (they were installed by this action on the run
-      # that filled it); the next step checks their versions either way.
+      # On a miss this action installs the prebuilt, hash-pinned binaries of its manifest (wasm-bindgen-cli: tool
+      # `wasm-bindgen`, 0.2.130, linux x86_64). On a hit they come from the tool cache, filled by this action on an earlier
+      # run, and only their versions are checked below. The wasm-bindgen version must equal the `wasm-bindgen = "=0.2.130"`
+      # pin in crates/pbl-wasm/Cargo.toml: `npm run build:wasm` checks it.
       - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 # v2.90.0
         if: steps.tools.outputs.cache-hit != 'true'
         with:
@@ -102,8 +103,14 @@ jobs:
           else
             cp ~/.cargo/bin/cargo-deny ~/.cargo/bin/wasm-bindgen ~/.cache/pbl-tools/bin/
           fi
-          cargo-deny --version | grep -qx 'cargo-deny 0.20.2'
-          wasm-bindgen --version | grep -qx 'wasm-bindgen 0.2.130'
+          cargo-deny --version | grep -qx 'cargo-deny 0.20.2' || { echo "::error::cargo-deny is not 0.20.2; bump the tool cache key with the version"; exit 1; }
+          wasm-bindgen --version | grep -qx 'wasm-bindgen 0.2.130' || { echo "::error::wasm-bindgen is not 0.2.130; bump the tool cache key with the version"; exit 1; }
+      - name: Save pinned tool downloads
+        if: steps.tools.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pbl-tools
+          key: pbl-tools-v1-gitleaks-8.30.1-551f6fc8-cargo-deny-0.20.2-wasm-bindgen-0.2.130
       - name: Install
         run: |
           npm ci
