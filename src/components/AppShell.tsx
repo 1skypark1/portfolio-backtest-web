@@ -13,6 +13,7 @@ import { useAppWidth } from './shell/useAppWidth'
 import { AccountScreen } from '../features/account/AccountScreen'
 import { MarketScreen } from '../features/market/MarketScreen'
 import { hashForRoute, routeFromHash, useRouter } from '../router/router'
+import { DEFAULT_TAB } from '../router/tabs'
 import { RunContext } from './RunContext'
 
 export { daysSince } from './shell/DataFreshness'
@@ -23,7 +24,7 @@ export function AppShell({ data }: { data: LoadedData }) {
   const money = useMemo(() => createMoney(view.conversion.displayCurrency, view.conversion.factor), [view.conversion.displayCurrency, view.conversion.factor])
   const run = useMemo(() => ({ view, money, data }), [view, money, data])
   // The address names the tab (`#/rebalance`), so a notification can open a screen and Back returns to the last tab.
-  const [tab, setTab] = useState<TabId>(() => routeFromHash(window.location.hash).tab ?? 'lab')
+  const [tab, setTab] = useState<TabId>(() => routeFromHash(window.location.hash).tab ?? DEFAULT_TAB)
   // One listener for the whole address: it names the tab and may carry a share link, which goes to the store.
   useRouter({ onTab: setTab, onShare: applyShare })
   const [settingsOpen, setSettingsOpen] = useState(false)

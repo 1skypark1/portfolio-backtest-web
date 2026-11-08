@@ -31,7 +31,7 @@ describe('routeFromHash', () => {
     expect(routeFromHash('#/nowhere')).toEqual({ tab: null, share: null, empty: false })
   })
 
-  it('writes a route back, keeping the tab a share link was opened with', () => {
+  it('writes a tab back as its address, and no tab as the bare address', () => {
     expect(hashForRoute('home')).toBe('#/home')
     expect(hashForRoute(null)).toBe('')
   })
@@ -94,5 +94,12 @@ describe('startRouter', () => {
     expect(tabs).toEqual(['home', 'lab'])
     expect(shares).toEqual([share])
     expect(addr.loc.hash).toBe('')
+  })
+
+  it('keeps the current tab in the address when a share link with no tab is opened on it', () => {
+    const addr = fakeAddress('#/home')
+    startRouter({ onTab: () => {}, onShare: () => {} })
+    addr.change(share)
+    expect(addr.loc.hash).toBe('#/home')
   })
 })

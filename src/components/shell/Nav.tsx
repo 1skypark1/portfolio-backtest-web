@@ -16,7 +16,7 @@ export interface TabInfo {
 
 const ICONS: Record<TabId, ReactNode> = { home: <HomeIcon />, market: <MarketIcon />, rebalance: <RebalanceIcon />, lab: <LabIcon />, log: <LogIcon /> }
 
-export const TABS: readonly TabInfo[] = TAB_DEFS.map((t) => ({ id: t.id, label: t.label, icon: ICONS[t.id], locked: t.locked }))
+export const TABS: readonly TabInfo[] = TAB_DEFS.map((t) => ({ ...t, icon: ICONS[t.id] }))
 
 interface NavProps {
   tab: TabId

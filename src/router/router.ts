@@ -1,10 +1,11 @@
-// The address, whole. Everything after `#` is read here and nowhere else: a tab path (`#/rebalance`, which a push
+// The address, whole. Everything after `#` is parsed here (`routeFromHash`) and only this module listens for changes: a tab path (`#/rebalance`, which a push
 // notification opens, docs/CONTRACT.md §8.13 N2), a shared-configuration link (`#config=...`), or both
 // (`#/rebalance?config=...`). The router is the only listener of `hashchange`; it hands a share link to its caller and
 // never drops the tab path because a link was handled.
 
 import { useEffect, useRef } from 'react'
-import { TAB_IDS, type TabId } from './tabs'
+import { HASH_KEY } from '../state/config'
+import { DEFAULT_TAB, TAB_IDS, type TabId } from './tabs'
 
 export interface Route {
   /** The tab the path names, or null when it names none. */
@@ -15,7 +16,7 @@ export interface Route {
   empty: boolean
 }
 
-const SHARE_KEY = 'config='
+const SHARE_KEY = HASH_KEY
 
 export function routeFromHash(hash: string): Route {
   const body = hash.startsWith('#') ? hash.slice(1) : hash
@@ -50,17 +51,24 @@ interface RouterHandlers {
 /**
  * Reads the address once now and on every `hashchange`. A share link is applied by `onShare` and then dropped from the
  * address, so saved state wins next visit; the tab path stays. The share link the page opened with was already applied
- * by the store when it started, so at the start it is only dropped here, not applied twice.
+ * by the store when it started (StoreProvider wraps the shell, so both start together), so at the start it is only
+ * dropped here, not applied twice.
  */
 export function startRouter(handlers: RouterHandlers): () => void {
+  let current: TabId | null = null
   const read = (apply: boolean): void => {
     const route = routeFromHash(location.hash)
     if (route.share !== null) {
       if (apply) handlers.onShare(route.share)
-      replaceAddress(route.tab)
+      // A link with no tab path leaves the screen where it is, so the address keeps naming that screen.
+      const keep = route.tab ?? (current === DEFAULT_TAB ? null : current)
+      replaceAddress(keep)
     }
-    const tab = route.tab ?? (route.empty ? 'lab' : null)
-    if (tab !== null) handlers.onTab(tab)
+    const tab = route.tab ?? (route.empty ? DEFAULT_TAB : null)
+    if (tab !== null) {
+      current = tab
+      handlers.onTab(tab)
+    }
   }
   read(false)
   const follow = (): void => read(true)

@@ -12,4 +12,6 @@ export const TAB_DEFS = [
 ] as const
 
 export type TabId = (typeof TAB_DEFS)[number]['id']
+/** Where the app starts: the bare address. */
+export const DEFAULT_TAB: TabId = 'lab'
 export const TAB_IDS: readonly TabId[] = TAB_DEFS.map((t) => t.id)
