@@ -49,17 +49,17 @@ interface RouterHandlers {
 }
 
 /**
- * Reads the address once now and on every `hashchange`. A share link is applied by `onShare` and then dropped from the
- * address, so saved state wins next visit; the tab path stays. The share link the page opened with was already applied
- * by the store when it started (StoreProvider wraps the shell, so both start together), so at the start it is only
- * dropped here, not applied twice.
+ * Reads the address once now and on every `hashchange`. A share link, the one the page opened with included, goes to
+ * `onShare` and is then dropped from the address, so saved state wins next visit; the tab path stays. The lab may not
+ * be open yet when it arrives (its data is still being read, or another tab is showing): whoever owns the
+ * configuration holds the link until the lab takes it.
  */
 export function startRouter(handlers: RouterHandlers): () => void {
   let current: TabId | null = null
-  const read = (apply: boolean): void => {
+  const read = (): void => {
     const route = routeFromHash(location.hash)
     if (route.share !== null) {
-      if (apply) handlers.onShare(route.share)
+      handlers.onShare(route.share)
       // A link with no tab path leaves the screen where it is, so the address keeps naming that screen.
       const keep = route.tab ?? (current === DEFAULT_TAB ? null : current)
       replaceAddress(keep)
@@ -70,10 +70,9 @@ export function startRouter(handlers: RouterHandlers): () => void {
       handlers.onTab(tab)
     }
   }
-  read(false)
-  const follow = (): void => read(true)
-  window.addEventListener('hashchange', follow)
-  return () => window.removeEventListener('hashchange', follow)
+  read()
+  window.addEventListener('hashchange', read)
+  return () => window.removeEventListener('hashchange', read)
 }
 
 /** Starts the router for the life of the component. Handlers may change between renders. */

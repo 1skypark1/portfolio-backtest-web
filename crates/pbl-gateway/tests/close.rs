@@ -287,3 +287,56 @@ async fn the_log_shows_a_fill_once_across_pages() {
     assert!(pages >= 2, "the two rows are on different pages");
     assert_eq!(rows, 1);
 }
+
+/// Everything public the ledger fold holds, printed. Two views that print the same hold the same state.
+fn fold_state(v: &pbl_gateway::view::LedgerView) -> String {
+    format!(
+        "{:?}",
+        (
+            (v.head_seq, v.created_at, &v.genesis, &v.config),
+            (&v.targets, &v.target, v.target_effective_at, &v.pending),
+            (&v.halt, &v.plans, &v.skip),
+            (&v.orders, &v.order_fills, &v.external_ids),
+            (&v.matched_legs, &v.matched_order_of),
+            (
+                &v.last_snapshot,
+                &v.baseline,
+                &v.last_reconcile,
+                v.has_reconcile
+            ),
+            (
+                &v.reconciles,
+                &v.checks,
+                &v.fills,
+                v.fill_conflicts,
+                &v.errors
+            ),
+            (&v.notify_sent, &v.credentials, v.sessions_revoked_at),
+            (v.last_resume_at, &v.resumes, &v.curve, &v.day_closed),
+            (&v.halt_history, &v.plan_proposed_at),
+        )
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_live_check_and_a_restart_fold_the_same_state_after_r7_and_r8() {
+    let h = world_with_a_fill().await;
+    // R7: a share arrives that no listed order explains; the check waits for the lists instead of judging it
+    let held = h.ctl.holding_qty("SPY");
+    h.ctl.set_holding("SPY", held + 1, "500.00");
+    h.advance(60_000);
+    let r = h.check(CheckKind::Probe).await;
+    assert!(r.reconcile_deferred, "{r:?}");
+    // R8: after the close the fill gets its close difference; the unexplained share is judged by then
+    after_the_close(&h, Some("510")).await;
+    let r = h.check(CheckKind::PostClose).await;
+    assert!(!r.reconcile_deferred, "{r:?}");
+    let all = fills(&h);
+    assert_eq!(all.len(), 2, "the fill and the same fill with its close");
+    assert_eq!(all[1].diff_vs_close_bp, Some(-98));
+
+    let live = fold_state(&h.gw.core.lock().unwrap().view);
+    let h = h.restart();
+    let folded = fold_state(&h.gw.core.lock().unwrap().view);
+    assert_eq!(folded, live);
+}

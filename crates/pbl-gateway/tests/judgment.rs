@@ -18,7 +18,9 @@ use pbl_account::snapshot::{
 };
 use pbl_account::time::{Millis, TradingDate};
 use pbl_gateway::broker::{FillInfo, OrderLists};
-use pbl_gateway::judgment::{ReconcileJudgment, ReconcileJudgmentInput, judge_reconcile};
+use pbl_gateway::judgment::{
+    CloseAsk, ReconcileJudgment, ReconcileJudgmentInput, closes_to_ask, judge_reconcile,
+};
 use pbl_gateway::view::LedgerView;
 use pbl_notify::Kind as Notify;
 use std::collections::BTreeMap;
@@ -200,6 +202,10 @@ impl Run {
             now: self.now,
             unexplained_since: &self.since,
         })
+    }
+
+    fn ask(&self) -> CloseAsk {
+        closes_to_ask(&self.view, &self.snap, &self.lists, self.now)
     }
 }
 
@@ -577,6 +583,435 @@ fn a_fill_recorded_by_this_judgment_is_read_by_its_own_close_updates() {
     assert_eq!(first.diff_vs_close_bp, None);
     assert_eq!(again.diff_vs_close_bp, Some(100));
     assert_eq!(first.observed_at, again.observed_at);
+}
+
+/// A ledger with the external order `X1` (2 AAA, ordered at `ordered`) and its fill row seen at `seen`, without a close.
+fn with_fill_awaiting_close(ordered: &str, seen: &str) -> LedgerView {
+    let ext = Event::ExternalOrder(ExternalOrder {
+        order_id: "X1".into(),
+        symbol: "AAA".into(),
+        side: Side::Buy,
+        qty: 2,
+        filled_qty: 2,
+        state: OrderState::Filled,
+        ordered_at: t(ordered),
+    });
+    let fill = Event::FillObserved(FillObserved {
+        order_id: "X1".into(),
+        filled_qty: 2,
+        avg_price_usd: d("101"),
+        fee_usd: None,
+        settlement_date: None,
+        observed_at: t(seen),
+        diff_vs_ref_bp: None,
+        diff_vs_close_bp: None,
+    });
+    reconciled(&[("AAA", 7)], vec![(seen, ext), (seen, fill)])
+}
+
+#[test]
+fn r8_closes_are_asked_only_for_a_day_that_has_closed() {
+    let view = with_fill_awaiting_close("2000-01-03T14:45:00.000Z", "2000-01-03T14:50:00.000Z");
+    // before today's close: today's candle is not a close yet, nothing is asked
+    let run = Run::new(view.clone(), &[("AAA", 7)], "2000-01-03T20:59:59.000Z");
+    let ask = run.ask();
+    assert!(ask.symbols.is_empty());
+    assert!(!ask.allows(day(DAY)));
+
+    // at the close: the symbol is asked for, and today's candle may be used
+    let run = Run::new(view, &[("AAA", 7)], "2000-01-03T21:00:00.000Z");
+    let ask = run.ask();
+    assert_eq!(ask.symbols, ["AAA"]);
+    assert!(ask.allows(day(DAY)));
+    assert!(ask.allows(day("1999-12-31")), "an earlier day has closed");
+    assert!(!ask.allows(day("2000-01-04")), "a later day has not");
+}
+
+#[test]
+fn r8_only_the_answered_days_that_have_closed_are_kept() {
+    // a fill of the day before, seen on its day: that day has closed even though today has not
+    let view = with_fill_awaiting_close("1999-12-31T15:00:00.000Z", "1999-12-31T15:10:00.000Z");
+    let run = Run::new(view, &[("AAA", 7)], "2000-01-03T20:30:00.000Z");
+    let ask = run.ask();
+    assert_eq!(ask.symbols, ["AAA"]);
+    let answered = BTreeMap::from([
+        (("AAA".to_string(), day("1999-12-31")), d("99")),
+        (("AAA".to_string(), day(DAY)), d("100")),
+    ]);
+    let kept = ask.read(|_| answered);
+    assert_eq!(
+        kept.into_keys().collect::<Vec<_>>(),
+        [("AAA".to_string(), day("1999-12-31"))],
+        "today's candle before the close is dropped"
+    );
+}
+
+#[test]
+fn r8_a_fill_this_check_will_record_asks_for_its_close() {
+    let view = reconciled(&[("AAA", 5)], vec![]);
+    let mut run = Run::new(view, &[("AAA", 7)], "2000-01-03T21:30:00.000Z");
+    run.lists.orders = vec![broker_order(
+        "X1",
+        "AAA",
+        Side::Buy,
+        2,
+        2,
+        "2000-01-03T14:45:00.000Z",
+    )];
+    run.lists.fills.insert("X1".into(), fill_info("101"));
+    assert_eq!(run.ask().symbols, ["AAA"]);
+
+    // a fill the ledger already holds in full asks for nothing
+    let mut run = Run::new(
+        with_fill_awaiting_close("2000-01-03T14:45:00.000Z", "2000-01-03T14:50:00.000Z"),
+        &[("AAA", 7)],
+        "2000-01-03T21:30:00.000Z",
+    );
+    run.view = {
+        // the same fill with its close already written
+        let mut v = run.view.clone();
+        v.apply(
+            v.head_seq + 1,
+            t("2000-01-03T21:10:00.000Z"),
+            &Event::FillObserved(FillObserved {
+                order_id: "X1".into(),
+                filled_qty: 2,
+                avg_price_usd: d("101"),
+                fee_usd: None,
+                settlement_date: None,
+                observed_at: t("2000-01-03T14:50:00.000Z"),
+                diff_vs_ref_bp: None,
+                diff_vs_close_bp: Some(100),
+            }),
+        );
+        v
+    };
+    run.lists.orders = vec![broker_order(
+        "X1",
+        "AAA",
+        Side::Buy,
+        2,
+        2,
+        "2000-01-03T14:45:00.000Z",
+    )];
+    run.lists.fills.insert("X1".into(), fill_info("101"));
+    assert!(run.ask().symbols.is_empty());
+}
+
+#[test]
+fn r8_a_fill_seen_after_its_day_never_asks_for_a_close() {
+    // seen on the next day: the fill day is unknown (the broker gave none and the order's day is not the day it was seen)
+    let view = with_fill_awaiting_close("2000-01-03T14:45:00.000Z", "2000-01-04T15:00:00.000Z");
+    let run = Run::new(view, &[("AAA", 7)], "2000-01-04T21:30:00.000Z");
+    assert!(run.ask().symbols.is_empty());
+}
+
+#[test]
+fn r7_each_symbol_waits_from_its_own_first_sighting_and_the_first_one_out_of_grace_ends_the_wait() {
+    let view = reconciled(&[("AAA", 5), ("BBB", 5)], vec![]);
+    let mut run = Run::new(view, &[("AAA", 8), ("BBB", 5)], "2000-01-03T15:00:00.000Z");
+    let j = run.judge();
+    assert!(j.deferred);
+    let aaa_seen = run.now;
+
+    // BBB changes a minute later: its wait starts then, AAA keeps its start
+    run.since = j.unexplained_since;
+    run.snap = snapshot_at("2000-01-03T15:01:00.000Z", &[("AAA", 8), ("BBB", 6)]);
+    run.now = t("2000-01-03T15:01:00.000Z");
+    let j = run.judge();
+    assert!(j.deferred);
+    let bbb_seen = run.now;
+    assert_eq!(
+        j.unexplained_since,
+        BTreeMap::from([("AAA".to_string(), aaa_seen), ("BBB".to_string(), bbb_seen)])
+    );
+
+    // AAA's grace is over while BBB's is not: the wait ends for both, one reconcile judges both
+    run.since = j.unexplained_since;
+    run.snap = snapshot_at("2000-01-03T15:02:00.000Z", &[("AAA", 8), ("BBB", 6)]);
+    run.now = t("2000-01-03T15:02:00.000Z");
+    let j = run.judge();
+    assert!(!j.deferred);
+    assert_eq!(kinds(&j), ["RECONCILE"]);
+    let Event::Reconcile(r) = &j.events[0] else {
+        panic!()
+    };
+    assert_eq!(r.codes, [Code::PositionUnexplained]);
+    let unexplained: Vec<_> = r
+        .positions
+        .iter()
+        .filter(|p| p.delta_qty != p.explained_qty)
+        .map(|p| p.symbol.as_str())
+        .collect();
+    assert_eq!(unexplained, ["AAA", "BBB"]);
+    assert_eq!(
+        j.unexplained_since["BBB"], bbb_seen,
+        "the start stays while the change does"
+    );
+}
+
+#[test]
+fn r7_does_not_wait_when_the_same_reconcile_has_another_code() {
+    // an order the ledger tracks is gone from the lists past the grace (R3) while AAA changed without an order
+    let view = reconciled(
+        &[("AAA", 5)],
+        vec![(
+            "2000-01-03T14:35:00.000Z",
+            Event::OrderObserved(OrderObserved {
+                order_id: "O1".into(),
+                origin: Origin::Ours,
+                symbol: "BBB".into(),
+                side: Side::Buy,
+                qty: 3,
+                filled_qty: 0,
+                state: OrderState::Accepted,
+                avg_fill_price_usd: None,
+                plan_id: None,
+                leg_no: None,
+            }),
+        )],
+    );
+    let run = Run::new(view, &[("AAA", 8)], "2000-01-03T15:00:00.000Z");
+    let j = run.judge();
+    assert!(
+        !j.deferred,
+        "a written reconcile would absorb the change into the next baseline"
+    );
+    let Some(Event::Reconcile(r)) = j.events.iter().find(|e| matches!(e, Event::Reconcile(_)))
+    else {
+        panic!("{:?}", kinds(&j))
+    };
+    assert_eq!(
+        r.codes,
+        [Code::ReconcileMismatch, Code::PositionUnexplained]
+    );
+    // the wait start is still recorded: the next reconcile compares with this one's baseline
+    assert_eq!(j.unexplained_since["AAA"], run.now);
+}
+
+#[test]
+fn r7_a_restart_forgets_the_wait_and_starts_it_again() {
+    let view = reconciled(&[("AAA", 5)], vec![]);
+    let mut run = Run::new(view, &[("AAA", 8)], "2000-01-03T15:10:00.000Z");
+    // the change was first seen ten minutes ago, before a restart that emptied the memory
+    run.since = BTreeMap::new();
+    let j = run.judge();
+    assert!(
+        j.deferred,
+        "only the verdict is late: the wait starts at the first check after the restart"
+    );
+    assert_eq!(j.unexplained_since["AAA"], run.now);
+}
+
+#[test]
+fn r7_a_list_that_catches_up_ends_the_wait_without_a_verdict() {
+    let view = reconciled(&[("AAA", 5)], vec![]);
+    let mut run = Run::new(view, &[("AAA", 8)], "2000-01-03T15:00:00.000Z");
+    let j = run.judge();
+    assert!(j.deferred);
+
+    // the next check lists the order that bought the 3 shares
+    run.since = j.unexplained_since;
+    run.now = t("2000-01-03T15:01:00.000Z");
+    run.snap = snapshot_at("2000-01-03T15:01:00.000Z", &[("AAA", 8)]);
+    run.lists.orders = vec![broker_order(
+        "X1",
+        "AAA",
+        Side::Buy,
+        3,
+        3,
+        "2000-01-03T14:55:00.000Z",
+    )];
+    run.lists.fills.insert("X1".into(), fill_info("100"));
+    let j = run.judge();
+    assert!(!j.deferred);
+    assert_eq!(j.reconcile_ok, Some(true));
+    assert_eq!(kinds(&j), ["FILL_OBSERVED", "EXTERNAL_ORDER", "RECONCILE"]);
+    assert!(j.unexplained_since.is_empty());
+}
+
+/// A ledger with plan `PL1` (3 AAA at reference 100) whose leg is matched to the manual order `M1`, 1 share filled at 100.5.
+fn matched_order_partly_filled() -> LedgerView {
+    reconciled(
+        &[("AAA", 5)],
+        vec![
+            (
+                "2000-01-03T14:40:00.000Z",
+                Event::PlanProposed(Box::new(PlanProposed {
+                    plan: plan_with_leg("PL1", "AAA", 3, "100"),
+                })),
+            ),
+            (
+                "2000-01-03T14:50:00.000Z",
+                Event::FillObserved(FillObserved {
+                    order_id: "M1".into(),
+                    filled_qty: 1,
+                    avg_price_usd: d("100.5"),
+                    fee_usd: None,
+                    settlement_date: None,
+                    observed_at: t("2000-01-03T14:50:00.000Z"),
+                    diff_vs_ref_bp: Some(50),
+                    diff_vs_close_bp: None,
+                }),
+            ),
+            (
+                "2000-01-03T14:50:00.000Z",
+                Event::OrderObserved(OrderObserved {
+                    order_id: "M1".into(),
+                    origin: Origin::Manual,
+                    symbol: "AAA".into(),
+                    side: Side::Buy,
+                    qty: 3,
+                    filled_qty: 1,
+                    state: OrderState::Partial,
+                    avg_fill_price_usd: Some(d("100.5")),
+                    plan_id: Some("PL1".into()),
+                    leg_no: Some(1),
+                }),
+            ),
+            (
+                "2000-01-03T14:50:00.000Z",
+                Event::ManualMatched(pbl_account::event::ManualMatched {
+                    order_id: "M1".into(),
+                    plan_id: "PL1".into(),
+                    leg_no: 1,
+                }),
+            ),
+            (
+                "2000-01-03T14:50:00.000Z",
+                Event::Reconcile(ReconcileEvent {
+                    snapshot_hash: hash_of(&snapshot_at("2000-01-03T14:50:00.000Z", &[("AAA", 6)])),
+                    ok: true,
+                    codes: vec![],
+                    positions: vec![],
+                    cash_delta_usd: Decimal::ZERO,
+                }),
+            ),
+        ],
+    )
+}
+
+#[test]
+fn r8_a_fill_that_grows_is_a_new_row_against_the_leg_reference_price() {
+    let mut run = Run::new(
+        matched_order_partly_filled(),
+        &[("AAA", 8)],
+        "2000-01-03T15:00:00.000Z",
+    );
+    run.lists.orders = vec![broker_order(
+        "M1",
+        "AAA",
+        Side::Buy,
+        3,
+        3,
+        "2000-01-03T14:45:00.000Z",
+    )];
+    run.lists.fills.insert("M1".into(), fill_info("101"));
+    let j = run.judge();
+    assert_eq!(kinds(&j), ["FILL_OBSERVED", "ORDER_OBSERVED", "RECONCILE"]);
+    let Event::FillObserved(f) = &j.events[0] else {
+        panic!()
+    };
+    assert_eq!((f.filled_qty, f.avg_price_usd), (3, d("101")));
+    assert_eq!(
+        f.diff_vs_ref_bp,
+        Some(100),
+        "101 against the matched leg's 100"
+    );
+    assert_eq!(f.diff_vs_close_bp, None, "the day has not closed");
+    assert_eq!(f.observed_at, run.now);
+}
+
+#[test]
+fn r8_a_fill_the_ledger_already_holds_is_not_written_again() {
+    let mut run = Run::new(
+        matched_order_partly_filled(),
+        &[("AAA", 6)],
+        "2000-01-03T15:00:00.000Z",
+    );
+    run.lists.orders = vec![broker_order(
+        "M1",
+        "AAA",
+        Side::Buy,
+        3,
+        1,
+        "2000-01-03T14:45:00.000Z",
+    )];
+    run.lists.fills.insert("M1".into(), fill_info("100.5"));
+    let j = run.judge();
+    assert!(
+        !kinds(&j).contains(&"FILL_OBSERVED".to_string()),
+        "{:?}",
+        kinds(&j)
+    );
+}
+
+#[test]
+fn r8_a_fill_without_an_average_price_waits_for_one() {
+    let view = reconciled(&[("AAA", 5)], vec![]);
+    let mut run = Run::new(view, &[("AAA", 7)], "2000-01-03T15:00:00.000Z");
+    run.lists.orders = vec![broker_order(
+        "X1",
+        "AAA",
+        Side::Buy,
+        2,
+        2,
+        "2000-01-03T14:45:00.000Z",
+    )];
+    run.lists.fills.insert("X1".into(), FillInfo::default());
+    assert_eq!(kinds(&run.judge()), ["EXTERNAL_ORDER", "RECONCILE"]);
+}
+
+#[test]
+fn r8_a_fill_first_seen_after_its_close_carries_the_close_from_the_first_row() {
+    let view = reconciled(&[("AAA", 5)], vec![]);
+    let mut run = Run::new(view, &[("AAA", 7)], "2000-01-03T21:30:00.000Z");
+    run.lists.orders = vec![broker_order(
+        "X1",
+        "AAA",
+        Side::Buy,
+        2,
+        2,
+        "2000-01-03T14:45:00.000Z",
+    )];
+    run.lists.fills.insert("X1".into(), fill_info("99"));
+    run.lists.closes.insert(("AAA".into(), day(DAY)), d("100"));
+    let j = run.judge();
+    assert_eq!(kinds(&j), ["FILL_OBSERVED", "EXTERNAL_ORDER", "RECONCILE"]);
+    let Event::FillObserved(f) = &j.events[0] else {
+        panic!()
+    };
+    assert_eq!(f.diff_vs_close_bp, Some(-100), "99 against the close 100");
+}
+
+#[test]
+fn r8_a_later_row_may_only_add_what_the_earlier_one_lacked() {
+    let row = |close: Option<i64>, avg: &str| {
+        Event::FillObserved(FillObserved {
+            order_id: "X1".into(),
+            filled_qty: 2,
+            avg_price_usd: d(avg),
+            fee_usd: None,
+            settlement_date: None,
+            observed_at: t("2000-01-03T14:50:00.000Z"),
+            diff_vs_ref_bp: None,
+            diff_vs_close_bp: close,
+        })
+    };
+    // the close added: the same fill, counted once, with the close
+    let mut v = fold(&[genesis(), ("2000-01-03T14:50:00.000Z", row(None, "101"))]);
+    v.apply(3, t("2000-01-03T21:30:00.000Z"), &row(Some(100), "101"));
+    assert_eq!(v.fills.len(), 1);
+    assert_eq!(v.fills[0].diff_vs_close_bp, Some(100));
+    assert_eq!(v.fill_conflicts, 0);
+
+    // a close that changes, or another price: not applied, a replay difference
+    v.apply(4, t("2000-01-03T21:40:00.000Z"), &row(Some(90), "101"));
+    v.apply(5, t("2000-01-03T21:40:00.000Z"), &row(Some(100), "102"));
+    assert_eq!(v.fills.len(), 1);
+    assert_eq!(v.fills[0].diff_vs_close_bp, Some(100));
+    assert_eq!(v.fills[0].event.avg_price_usd, d("101"));
+    assert_eq!(v.fill_conflicts, 2);
 }
 
 #[test]
