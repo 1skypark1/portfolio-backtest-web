@@ -225,8 +225,9 @@ describe('The account files never call the HTTP functions', () => {
     expect(importing).toEqual(Object.keys(NO_SESSION_YET).sort())
   })
 
-  it.each(['PushToggle.tsx', 'push.ts', 'RebalanceScreen.tsx', 'LogScreen.tsx', 'TargetDialog.tsx', 'HomeScreen.tsx', 'accountActions.ts', 'logFeed.ts', 'useResource.ts'])('%s is not one of them', async (file) => {
-    const { readFileSync } = await import('node:fs')
-    expect(readFileSync(new URL(file, dir), 'utf8')).not.toMatch(importsHttp)
+  it('scans the files the notifications and the screens live in', async () => {
+    const { readdirSync } = await import('node:fs')
+    const files = readdirSync(dir)
+    for (const f of ['PushToggle.tsx', 'push.ts', 'RebalanceScreen.tsx', 'LogScreen.tsx', 'TargetDialog.tsx', 'HomeScreen.tsx', 'accountActions.ts', 'logFeed.ts', 'useResource.ts']) expect(files).toContain(f)
   })
 })

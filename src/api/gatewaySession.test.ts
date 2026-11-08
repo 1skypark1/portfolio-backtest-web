@@ -116,6 +116,21 @@ describe('the passkey signature, when the session is already gone (#26)', () => 
     expect(last()).toMatchObject({ kind: 'authed' })
   })
 
+  it('says nothing when the screen goes while the status is being read again', async () => {
+    const { memory, session, phases } = setup()
+    await session.load()
+    const before = phases.length
+    memory.failNext('authVerify', new GatewayError(401, 'SESSION_REQUIRED'))
+    const hold = memory.holdNext('getStatus')
+    const pending = session.gateway.authVerify({}, 'target').catch((e: unknown) => e)
+    await Promise.resolve()
+    memory.session = false
+    session.dispose()
+    hold.release()
+    expect(await pending).toMatchObject({ status: 401 })
+    expect(phases.length).toBe(before)
+  })
+
   it('a login signature is never read this way', async () => {
     const { memory, session } = setup()
     await session.load()

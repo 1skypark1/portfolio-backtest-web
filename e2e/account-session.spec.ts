@@ -66,23 +66,28 @@ test.describe('the session ends while Rebalance is open', () => {
   })
 })
 
+/** Enrols and logs in on the virtual authenticator, opens the target dialog and fills 50/50. */
+async function openFilledTarget(page: Page, gw: FakeGateway): Promise<void> {
+  gw.session = false
+  await addVirtualAuthenticator(page)
+  await useGateway(page, gw)
+  await page.goto('/')
+  const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000, state: 'attached' })
+  test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
+  await page.getByTestId('tab-home').click()
+  await page.getByTestId('enroll-code').fill('a1b2c3d4')
+  await page.getByTestId('enroll-button').click()
+  await page.getByTestId('login-button').click()
+  await expect(page.getByTestId('home')).toBeVisible()
+  await page.getByTestId('target-open').click()
+  await page.getByTestId('target-weight').nth(0).fill('50')
+  await page.getByTestId('target-weight').nth(1).fill('50')
+}
+
 test.describe('the session ends while a target change is confirmed (#26)', () => {
   test('confirming the target goes to the login screen, not to "signature rejected"', async ({ page }) => {
     const gw = freshGateway()
-    gw.session = false
-    await addVirtualAuthenticator(page)
-    await useGateway(page, gw)
-    await page.goto('/')
-    const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000, state: 'attached' })
-    test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
-    await page.getByTestId('tab-home').click()
-    await page.getByTestId('enroll-code').fill('a1b2c3d4')
-    await page.getByTestId('enroll-button').click()
-    await page.getByTestId('login-button').click()
-    await expect(page.getByTestId('home')).toBeVisible()
-    await page.getByTestId('target-open').click()
-    await page.getByTestId('target-weight').nth(0).fill('50')
-    await page.getByTestId('target-weight').nth(1).fill('50')
+    await openFilledTarget(page, gw)
     // the session ends while the dialog is open
     gw.session = false
     await page.getByTestId('target-submit').click()
@@ -93,20 +98,7 @@ test.describe('the session ends while a target change is confirmed (#26)', () =>
 
   test('a rejected signature with the session still open keeps the session and says so', async ({ page }) => {
     const gw = freshGateway()
-    gw.session = false
-    await addVirtualAuthenticator(page)
-    await useGateway(page, gw)
-    await page.goto('/')
-    const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000, state: 'attached' })
-    test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
-    await page.getByTestId('tab-home').click()
-    await page.getByTestId('enroll-code').fill('a1b2c3d4')
-    await page.getByTestId('enroll-button').click()
-    await page.getByTestId('login-button').click()
-    await expect(page.getByTestId('home')).toBeVisible()
-    await page.getByTestId('target-open').click()
-    await page.getByTestId('target-weight').nth(0).fill('50')
-    await page.getByTestId('target-weight').nth(1).fill('50')
+    await openFilledTarget(page, gw)
     gw.force.set('POST /api/v1/auth/verify', { status: 401, body: { error: 'SESSION_REQUIRED' } })
     await page.getByTestId('target-submit').click()
     await expect(page.getByTestId('target-dialog')).toContainText('패스키 서명이 받아들여지지 않았습니다')

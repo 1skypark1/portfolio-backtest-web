@@ -48,7 +48,7 @@ export function StoreProvider({ knownAssets, share = null, children }: { knownAs
   const [state, dispatch] = useReducer(reducer, { knownAssets, share }, initialState)
 
   // A link that arrives while the lab is open reaches the store only through `share` (the router hands it to the shell).
-  const applyShare = useCallback(
+  const importLink = useCallback(
     (hash: string): void => {
       const shared = decodeShareHash(hash, knownAssets)
       if (shared === null) return
@@ -63,8 +63,8 @@ export function StoreProvider({ knownAssets, share = null, children }: { knownAs
   useEffect(() => {
     if (share === null || share.seq === appliedSeq.current) return
     appliedSeq.current = share.seq
-    applyShare(share.hash)
-  }, [share, applyShare])
+    importLink(share.hash)
+  }, [share, importLink])
 
   const latest = useRef(state)
   latest.current = state

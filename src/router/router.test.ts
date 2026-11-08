@@ -46,8 +46,7 @@ describe('the tab list', () => {
   it('says in one place which tabs are the account (#26)', () => {
     expect(ACCOUNT_TAB_IDS).toEqual(['home', 'rebalance', 'log'])
     expect(TAB_IDS.filter(isAccountTab)).toEqual(ACCOUNT_TAB_IDS)
-    // every tab is exactly one of the lab, the market, the account
-    for (const t of TAB_DEFS) expect([t.kind === 'account', t.id === 'lab', t.id === 'market'].filter(Boolean)).toHaveLength(1)
+    expect(Object.fromEntries(TAB_DEFS.map((t) => [t.id, t.kind]))).toEqual({ home: 'account', market: 'market', rebalance: 'account', lab: 'lab', log: 'account' })
   })
 
   it('covers every link the service worker opens', () => {

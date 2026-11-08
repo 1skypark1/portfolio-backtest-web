@@ -2,8 +2,8 @@
 // navigation draws it, the router reads it, and a test checks that the service worker's links name tabs from it.
 // All are open: the lab and the market need no login, home, rebalance and log show the account (src/features/account)
 // after a passkey login. `locked` stays for a tab that has nothing to show yet; none is locked since M6b.
-// `kind` names the module that owns the tab, and it is the only place that does: whether a tab is an account tab is read
-// from here (`isAccountTab`), never decided again by the shell or the account screen.
+// `kind` says which module owns a tab. Whether a tab is an account tab is read from here (`isAccountTab`), never decided
+// again by the shell or the account screen; the lab and the market are told apart by their ids, each with its own gate.
 
 export const TAB_DEFS = [
   { id: 'home', label: '홈', locked: false, kind: 'account' },
