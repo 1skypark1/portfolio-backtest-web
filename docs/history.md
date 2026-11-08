@@ -17,7 +17,8 @@
 - 시험: vitest 메모리 adapter ↔ 예시 키 집합 대조(예시에 키가 늘거나 읽기가 키를 버리면 실패), HTTP adapter와 같은 값, 세션 규칙 18개, `HomeView` 렌더링 시험, 만료 뒤 로그인 화면 시험. e2e `e2e/account-session.spec.ts`(정지·목표 취소 중 만료). `e2e/account.spec.ts`는 고치지 않았다.
 - 1차 검토: 차단 1, 수정 권장 0 (차단: 상태 읽기가 만료를 만나면 안내 문장이 빠졌다. 고쳤고 시험을 더했다. 표준 축은 지적 없음, 냄새 판단은 호출 목록 중복과 메모리 logout을 정리했다).
 - 한계(#21 몫): `useResource`의 자체 401 처리, `LogScreen`·`RebalanceScreen`·`TargetDialog`·`LoginScreen`·`PushToggle`은 아직 HTTP 함수를 직접 부른다. 홈에 든 `TargetDialog`와 `PushToggle`도 그렇다. 재검토는 하지 않았다(차단 수정이 한 줄 규칙과 시험 하나다).
-- 게이트: 워크트리 `npm run check` 통과(vitest 839·건너뜀 42), `npm run test:e2e` 144건 통과. 병합 전 원본 체크아웃에서 `check`를 다시 돈다.
+- 게이트: 워크트리 `npm run check` 통과(vitest 839·건너뜀 42), `npm run test:e2e` 144건 통과. 원본 체크아웃 `check` 통과(vitest 892·건너뜀 1, pytest 933, 도구 건너뜀 0), push 전 검사(gitleaks, e2e, cargo-deny) 통과.
+- CI: `e4ba717`의 `main` 실행 42455165034 통과(https://github.com/1skypark1/portfolio-backtest-web/actions/runs/42455165034).
 
 ## 2026-11-08: #16 장부 일괄 추가 (구현 세션, Claude Opus 5.5 high)
 
