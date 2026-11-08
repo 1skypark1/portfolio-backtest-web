@@ -3,12 +3,13 @@
 //! A judgment is a value function. It takes the ledger state ([`LedgerView`]), the observation, the order lists, the clock
 //! reading and the configuration, and returns the events to commit, in the order they must be committed, plus the report
 //! facts. It holds no [`crate::core::Core`], does no I/O and reads no clock, so a rule is tested by folding events into a view,
-//! calling it and asserting the list (no fake HTTP server, temporary ledger or token lock). The check loop reads, locks,
-//! commits the list in one ledger transaction and notifies; it has no rule of its own.
+//! calling it and asserting the list (no fake HTTP server, temporary ledger or token lock). The check loop commits the list in
+//! one ledger transaction and notifies.
 //!
-//! This is the reconcile judgment: orders and fills the lists show (R4, R8), the external and the manually matched order (P13),
-//! the mismatch halt (R5), the wait for a position change the lists do not explain yet (R7) and the first reconcile (L8).
-//! The first and the regular reconcile have the same shape: events out.
+//! So far this is the reconcile judgment: orders and fills the lists show (R4, R8), the external and the manually matched order
+//! (P13), the mismatch halt (R5), the wait for a position change the lists do not explain yet (R7) and the first reconcile (L8).
+//! The R7 and R8 pieces sit here because they are events of the same ordered list. The plan settlement (P11, P13) and the
+//! plan phase are still decided in the check loop. The first and the regular reconcile have the same shape: events out.
 
 use crate::broker::{FillInfo, OrderLists};
 use crate::view::{LedgerView, OrderRec};
@@ -58,7 +59,7 @@ pub struct ReconcileJudgment {
 }
 
 /// R8: the basis points `avg` is away from `reference`.
-pub(crate) fn dec_bp(avg: Decimal, reference: Decimal) -> Option<i64> {
+fn dec_bp(avg: Decimal, reference: Decimal) -> Option<i64> {
     let r = reference.micros();
     if r <= 0 {
         return None;
@@ -239,17 +240,23 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
     j
 }
 
-/// Queues an attention notification if N4 allows it, with its `NOTIFY_SENT` record first in the list (the record comes first).
+/// N4: whether a notice of this kind may go out now, given when the ledger last recorded one.
+pub(crate) fn may_notify(view: &LedgerView, kind: Notify, now: Millis) -> bool {
+    let last = view
+        .notify_sent
+        .get(kind.key())
+        .map(|m| m.0.div_euclid(1000));
+    pbl_notify::may_send(last, now.0.div_euclid(1000))
+}
+
+/// Queues an attention notice if N4 allows it. Its `NOTIFY_SENT` record goes into the list now (appended after the events
+/// before it) and the notice is sent only once the list is committed (the record comes first).
 fn attention(view: &LedgerView, now: Millis, j: &mut ReconcileJudgment) {
     let kind = Notify::Attention;
     if j.notify.contains(&kind) {
         return;
     }
-    let last = view
-        .notify_sent
-        .get(kind.key())
-        .map(|m| m.0.div_euclid(1000));
-    if pbl_notify::may_send(last, now.0.div_euclid(1000)) {
+    if may_notify(view, kind, now) {
         j.events.push(Event::NotifySent(NotifySent {
             k: kind.key().to_string(),
         }));

@@ -6,7 +6,7 @@
 use crate::broker::{Broker, Observation, OrderLists, ReadFail};
 use crate::clock::GwClock;
 use crate::core::Core;
-use crate::judgment::{ReconcileJudgmentInput, judge_reconcile};
+use crate::judgment::{ReconcileJudgmentInput, judge_reconcile, live_fill_day, may_notify};
 use crate::nytime;
 use crate::push::PushOut;
 use crate::schedule::{CheckKind, DayFacts, SchedState, Timing, due_reason};
@@ -200,12 +200,7 @@ impl Gateway {
         kind: Notify,
         now: Millis,
     ) {
-        let last = core
-            .view
-            .notify_sent
-            .get(kind.key())
-            .map(|m| m.0.div_euclid(1000));
-        if pbl_notify::may_send(last, now.0.div_euclid(1000)) {
+        if may_notify(&core.view, kind, now) {
             let ev = Event::NotifySent(NotifySent {
                 k: kind.key().to_string(),
             });
@@ -445,7 +440,7 @@ impl Gateway {
                 let day = lists
                     .fills
                     .get(&b.order_id)
-                    .and_then(|i| crate::judgment::live_fill_day(b, i, now));
+                    .and_then(|i| live_fill_day(b, i, now));
                 if b.filled_qty > known && day.is_some_and(closed) {
                     symbols.insert(b.symbol.clone());
                 }
@@ -613,9 +608,14 @@ impl Gateway {
             report.reconcile_deferred = true;
             report.codes.push(Code::ReconcileStale);
         }
-        if !judged.events.is_empty() && core.commit_all(now, &judged.events).is_err() {
-            // the halt is in memory (L3); nothing of this judgment is in force and nothing is announced
-            return None;
+        if !judged.events.is_empty() {
+            let head = core.view.head_seq;
+            if core.commit_all(now, &judged.events).is_err() && core.view.head_seq == head {
+                // nothing of the list is in the ledger; the halt is in memory (L3)
+                return None;
+            }
+            // Either committed, or committed with only the anchor write failing: the list is in force, `NOTIFY_SENT` with it,
+            // so its notice goes out (N4 would block the next one).
         }
         notify.extend(judged.notify);
         judged.reconcile_ok
