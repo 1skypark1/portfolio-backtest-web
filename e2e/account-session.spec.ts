@@ -46,3 +46,22 @@ test.describe('the session ends while Home is open', () => {
     expect(callsTo(gw, 'DELETE', '/api/v1/target/pending')).toHaveLength(1)
   })
 })
+
+test.describe('the session ends while Rebalance is open', () => {
+  test('skipping the plan goes to the login screen, not to an error code', async ({ page }) => {
+    const gw = freshGateway()
+    await useGateway(page, gw)
+    await page.goto('/')
+    const ready = await page.waitForSelector('[data-testid="display"], [data-testid="missing-data"]', { timeout: 20_000, state: 'attached' })
+    test.skip((await ready.getAttribute('data-testid')) === 'missing-data', 'the synthetic dataset did not load')
+    await page.getByTestId('tab-rebalance').click()
+    await expect(page.getByTestId('plan')).toBeVisible()
+    gw.session = false
+    await page.getByTestId('skip-button').click()
+    await page.getByTestId('skip-confirm').click()
+    await expect(page.getByTestId('login')).toBeVisible()
+    await expect(page.getByTestId('login-expired')).toBeVisible()
+    await expect(page.locator('body')).not.toContainText('SESSION_REQUIRED')
+    expect(gw.calls.filter((c) => c.method === 'POST' && c.path.endsWith('/skip'))).toHaveLength(1)
+  })
+})

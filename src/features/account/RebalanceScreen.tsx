@@ -3,24 +3,18 @@
 // and the calculator, which reads.
 
 import { useState } from 'react'
-import { GatewayError, getContribution, getPlansCurrent, postSkip, type Contribution, type Plan } from '../../api/gateway'
+import type { Contribution, Gateway, Plan } from '../../api/gateway'
+import { calculateContribution, skipPlan } from './accountActions'
 import { MATCH_LABEL, TIF_LABEL, VARIANT_LABEL, codeLabel, sideLabel, sideTone } from './labels'
 import { kst, pctText, usd } from './money'
-import { Card, Loaded, errorText } from './ui'
+import { Card, Loaded } from './ui'
 import { useResource } from './useResource'
 import { useSession } from './session'
 
-function skipMessage(error: unknown): string {
-  if (error instanceof GatewayError && (error.code === 'plan-not-open' || error.code === 'unknown-plan')) {
-    return '이 계획은 더 이상 열려 있지 않습니다. 화면을 새로 읽습니다.'
-  }
-  return errorText(error)
-}
-
 export function RebalanceScreen() {
   const session = useSession()
-  const { status } = session
-  const plan = useResource((signal) => getPlansCurrent(signal), [])
+  const { status, gateway } = session
+  const plan = useResource((signal, gw) => gw.getPlansCurrent(signal), [])
 
   return (
     <div className="acct-stack" data-testid="rebalance">
@@ -33,7 +27,7 @@ export function RebalanceScreen() {
       <Loaded resource={plan.state} reload={plan.reload} what="계획">
         {(p) =>
           p ? (
-            <PlanView plan={p} halted={status.halted} onChanged={plan.reload} />
+            <PlanView gateway={gateway} plan={p} halted={status.halted} onChanged={plan.reload} />
           ) : (
             <Card testId="no-plan">
               <p className="acct-value">지금 검토할 계획이 없습니다.</p>
@@ -42,12 +36,12 @@ export function RebalanceScreen() {
           )
         }
       </Loaded>
-      <ContributionForm />
+      <ContributionForm gateway={gateway} />
     </div>
   )
 }
 
-function PlanView({ plan, halted, onChanged }: { plan: Plan; halted: boolean; onChanged(): void }) {
+function PlanView({ gateway, plan, halted, onChanged }: { gateway: Gateway; plan: Plan; halted: boolean; onChanged(): void }) {
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -57,13 +51,13 @@ function PlanView({ plan, halted, onChanged }: { plan: Plan; halted: boolean; on
   const skip = async (): Promise<void> => {
     setBusy(true)
     setError('')
-    try {
-      await postSkip(plan.planId)
+    const outcome = await skipPlan(gateway, plan.planId)
+    if (outcome.ok) {
       setConfirm(false)
       onChanged()
-    } catch (e) {
-      setError(skipMessage(e))
-      if (e instanceof GatewayError && (e.code === 'plan-not-open' || e.code === 'unknown-plan')) onChanged()
+    } else {
+      setError(outcome.message)
+      if (outcome.refresh) onChanged()
     }
     setBusy(false)
   }
@@ -228,7 +222,7 @@ function PlanView({ plan, halted, onChanged }: { plan: Plan; halted: boolean; on
 
 const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/
 
-function ContributionForm() {
+function ContributionForm({ gateway }: { gateway: Gateway }) {
   const [text, setText] = useState('')
   const [result, setResult] = useState<Contribution | null>(null)
   const [error, setError] = useState('')
@@ -238,11 +232,11 @@ function ContributionForm() {
   const run = async (): Promise<void> => {
     setBusy(true)
     setError('')
-    try {
-      setResult(await getContribution(text.trim()))
-    } catch (e) {
+    const outcome = await calculateContribution(gateway, text.trim())
+    if (outcome.ok) setResult(outcome.value)
+    else {
       setResult(null)
-      setError(e instanceof GatewayError && e.code === 'invalid_amount' ? '금액을 확인하세요.' : errorText(e))
+      setError(outcome.message)
     }
     setBusy(false)
   }
