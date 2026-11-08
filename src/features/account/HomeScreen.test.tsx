@@ -31,16 +31,16 @@ async function renderHome(gw: Gateway, ui: HomeViewProps['ui'] = idle): Promise<
   const value: SessionValue = { status, gateway: gw, reload: async () => {}, expire: noop, signOut: async () => {} }
   return renderToString(
     <SessionContext.Provider value={value}>
-    <HomeView
-      status={status}
-      account={{ status: 'ready', data: account }}
-      plan={{ status: 'ready', data: plan }}
-      target={{ status: 'ready', data: target }}
-      reload={reload}
-      ui={ui}
-      onOpenTab={noop}
-      on={handlers}
-    />
+      <HomeView
+        status={status}
+        account={{ status: 'ready', data: account }}
+        plan={{ status: 'ready', data: plan }}
+        target={{ status: 'ready', data: target }}
+        reload={reload}
+        ui={ui}
+        onOpenTab={noop}
+        on={handlers}
+      />
     </SessionContext.Provider>,
   )
 }

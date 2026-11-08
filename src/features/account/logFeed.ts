@@ -1,6 +1,6 @@
 // The Log screen's entries: the first page for a kind, and the pages after it. Only the newest read counts: a read that
 // is overtaken (another kind, a retry, the screen gone) is aborted and its answer is dropped, the same way as for every
-// other read (`readLatest` in gatewaySession.ts). Not React: the screen subscribes to `state`.
+// other read (`createLatest` in gatewaySession.ts). Not React: the screen subscribes to `state`.
 
 import type { Gateway, LogItem } from '../../api/gateway'
 import { createLatest } from '../../api/gatewaySession'
@@ -50,7 +50,8 @@ export function createLogFeed(gateway: Gateway, onChange: (state: LogFeedState) 
       return state
     },
     load(kind = state.kind) {
-      state = { ...state, kind }
+      // The old kind's rows and cursor must not outlive the filter change: a "more" pressed meanwhile would mix kinds.
+      state = { ...state, kind, items: [], next: null }
       return read(undefined, true)
     },
     more() {

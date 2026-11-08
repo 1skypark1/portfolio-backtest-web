@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { TargetState } from '../../api/gateway'
 import { proposeTarget } from './accountActions'
+import { createLatest } from '../../api/gatewaySession'
 import { useSession } from './session'
 import { kstLong } from './money'
 import { buildTarget, emptyForm, formFromTarget, sumBp, type FormAsset, type FormRule, type TargetForm } from './targetForm'
@@ -39,6 +40,7 @@ interface Props {
 export function TargetDialog({ open, onClose, onProposed }: Props) {
   const { gateway } = useSession()
   const ref = useRef<HTMLDialogElement>(null)
+  const latest = useRef(createLatest())
   const [form, setForm] = useState<TargetForm>(emptyForm)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -65,19 +67,20 @@ export function TargetDialog({ open, onClose, onProposed }: Props) {
 
   useEffect(() => {
     if (!open) return
-    const controller = new AbortController()
+    const signal = latest.current.begin()
     setRead(null)
     setReadFailed(null)
     gateway
-      .getTarget(controller.signal)
+      .getTarget(signal)
       .then((state) => {
         setRead(state)
         setForm(formFromTarget(state.current))
       })
       .catch((e: unknown) => {
-        if (!controller.signal.aborted) setReadFailed(e)
+        if (!signal.aborted) setReadFailed(e)
       })
-    return () => controller.abort()
+    return () => latest.current.abort()
+    // `gateway` is made once per signed-in session and does not change while the dialog exists.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, attempt])
 

@@ -42,8 +42,6 @@ function targetMessage(error: unknown): string {
         return '게이트웨이가 이 목표를 받지 않았습니다. 종목 코드, 비중 합계, 상하한을 확인하세요.'
       case 'UV_REQUIRED':
         return '방금 한 패스키 확인이 이 변경에 인정되지 않았습니다. 다시 시도하세요.'
-      case 'RATE_LIMITED':
-        return '시도가 너무 많았습니다. 잠시 뒤에 다시 시도하세요.'
     }
   }
   return errorText(error)

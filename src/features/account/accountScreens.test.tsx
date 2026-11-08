@@ -4,7 +4,7 @@
 import { renderToString } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { GatewayError, type Gateway } from '../../api/gateway'
-import { SIGNATURE_REJECTED, createGatewaySession, errorText, type Phase } from '../../api/gatewaySession'
+import { SIGNATURE_REJECTED, createGatewaySession, createLatest, errorText, type Phase } from '../../api/gatewaySession'
 import { createMemoryGateway, type MemoryGateway } from '../../api/memoryGateway'
 import { examples } from '../../test-support/gatewayExamples'
 import { calculateContribution, proposeTarget, skipPlan } from './accountActions'
@@ -58,6 +58,13 @@ describe('Rebalance actions', () => {
     memory.session = false
     expect(await calculateContribution(gateway, '100')).toMatchObject({ ok: false })
     expect(phase()).toEqual({ kind: 'anon', expired: true })
+  })
+
+  it('shows RATE_LIMITED with the shared sentence on the target dialog too', async () => {
+    const { gateway, memory } = await open()
+    memory.failNext('postTarget', new GatewayError(429, 'RATE_LIMITED'))
+    const outcome = await proposeTarget(gateway, target, sign)
+    expect(outcome).toMatchObject({ ok: false, message: errorText(new GatewayError(429, 'RATE_LIMITED')) })
   })
 
   it('names an invalid amount', async () => {
@@ -156,6 +163,30 @@ describe('Log feed', () => {
     await feed.load()
     expect(feed.state.phase).toBe('error')
     expect(renderToString(<ErrorBox error={feed.state.error} />)).toContain('게이트웨이에 연결하지 못했습니다')
+  })
+})
+
+describe('Late answers', () => {
+  it('createLatest aborts the read before it and the one in flight when the screen goes', () => {
+    const latest = createLatest()
+    const first = latest.begin()
+    const second = latest.begin()
+    expect(first.aborted).toBe(true)
+    expect(second.aborted).toBe(false)
+    latest.abort()
+    expect(second.aborted).toBe(true)
+  })
+
+  it('a filter change clears the old kind, so "more" cannot mix kinds', async () => {
+    const { gateway, memory } = await open()
+    const feed = createLogFeed(gateway, () => {})
+    await feed.load()
+    const hold = memory.holdNext('getLog')
+    const pending = feed.load('FILL_OBSERVED')
+    expect(feed.state).toMatchObject({ items: [], next: null, kind: 'FILL_OBSERVED' })
+    await feed.more()
+    hold.release()
+    await pending
   })
 })
 
