@@ -1099,3 +1099,253 @@ fn sigkill_while_appending_leaves_a_verifiable_chain() {
     l.verify().unwrap();
     eprintln!("kill rounds that needed an anchor repair: {repaired}/24");
 }
+
+// ---- batch append (L3: one judgment's events in one transaction) --------------------------------------------------------
+
+fn batch3() -> [NewEvent<'static>; 3] {
+    [
+        NewEvent {
+            kind: "HALT",
+            v: 1,
+            payload: b"{\"n\":1}",
+        },
+        NewEvent {
+            kind: "EXTERNAL_ORDER",
+            v: 1,
+            payload: b"{\"n\":2}",
+        },
+        NewEvent {
+            kind: "RECONCILE",
+            v: 2,
+            payload: b"{\"n\":3}",
+        },
+    ]
+}
+
+#[test]
+fn a_batch_is_stored_exactly_as_the_same_events_appended_one_by_one() {
+    let (a, b) = (Tmp::new(), Tmp::new());
+    let (mut one, mut all) = (fresh(&a), fresh(&b));
+    one.append(T0 + 7, "CHECK", 1, b"{}").unwrap();
+    all.append(T0 + 7, "CHECK", 1, b"{}").unwrap();
+    // 3 s before the tip: within the skew window, so every event takes the previous event's time (L6).
+    let now = T0 + 7 - 3_000;
+    let singles: Vec<Event> = batch3()
+        .iter()
+        .map(|e| one.append(now, e.kind, e.v, e.payload).unwrap())
+        .collect();
+    let batch = all.append_all(now, &batch3()).unwrap();
+    assert_eq!(batch, singles);
+    assert_eq!(
+        batch.iter().map(|e| e.seq).collect::<Vec<_>>(),
+        vec![3, 4, 5]
+    );
+    assert_eq!(batch[0].ts, "2026-10-26T07:33:20.007Z");
+    assert_eq!(all.tip(), one.tip());
+    let anchor = fs::read_to_string(b.path().join(ANCHOR_FILE)).unwrap();
+    assert_eq!(
+        parse_anchor(&anchor),
+        Some((5, batch[2].hash)),
+        "the anchor names the last event"
+    );
+    drop(all);
+    let (l, rep) = Ledger::open(b.path()).unwrap();
+    assert_eq!((rep.tip_seq, rep.anchor_lag), (5, 0));
+    assert_eq!(l.events_since(2, 10).unwrap(), singles);
+}
+
+/// Asserts that the ledger in `t` still ends at `tip` with a matching anchor, both while open and after a reopen.
+fn assert_untouched(t: &Tmp, l: Ledger, tip: (u64, Hash)) {
+    assert_eq!(l.tip(), tip);
+    assert_eq!(
+        l.get(tip.0 + 1).unwrap(),
+        None,
+        "no event of the batch was stored"
+    );
+    l.verify().unwrap();
+    drop(l);
+    let anchor = fs::read_to_string(t.path().join(ANCHOR_FILE)).unwrap();
+    assert_eq!(parse_anchor(&anchor), Some(tip));
+    let (l, rep) = Ledger::open(t.path()).unwrap();
+    assert_eq!(
+        (rep.tip_seq, rep.tip_hash, rep.anchor_lag),
+        (tip.0, tip.1, 0)
+    );
+    l.verify().unwrap();
+}
+
+#[test]
+fn a_write_failure_in_the_middle_of_a_batch_stores_none_of_it() {
+    let t = Tmp::new();
+    let mut l = fresh(&t);
+    l.append(T0 + 1, "CHECK", 1, b"{}").unwrap();
+    let tip = l.tip();
+    // The second insert of the batch fails, after the first one went into the transaction.
+    l.conn.execute_batch("CREATE TRIGGER boom BEFORE INSERT ON events WHEN NEW.kind = 'EXTERNAL_ORDER' BEGIN SELECT RAISE(ABORT, 'disk full (simulated)'); END;").unwrap();
+    let e = l.append_all(T0 + 2, &batch3()).unwrap_err();
+    assert!(matches!(e, LedgerError::WriteFailed(_)), "got {e}");
+    assert_eq!(e.code(), "LEDGER_WRITE_FAILED");
+    l.conn.execute_batch("DROP TRIGGER boom;").unwrap();
+    assert_untouched(&t, l, tip);
+}
+
+#[test]
+fn a_silently_dropped_insert_in_the_middle_of_a_batch_stores_none_of_it() {
+    let t = Tmp::new();
+    let mut l = fresh(&t);
+    let tip = l.tip();
+    l.conn.execute_batch("CREATE TRIGGER drop_one BEFORE INSERT ON events WHEN NEW.kind = 'EXTERNAL_ORDER' BEGIN SELECT RAISE(IGNORE); END;").unwrap();
+    let e = l.append_all(T0 + 1, &batch3()).unwrap_err();
+    assert!(matches!(e, LedgerError::WriteFailed(_)), "got {e}");
+    l.conn.execute_batch("DROP TRIGGER drop_one;").unwrap();
+    assert_untouched(&t, l, tip);
+}
+
+#[test]
+fn a_refused_event_or_clock_anywhere_in_a_batch_writes_nothing() {
+    let t = Tmp::new();
+    let mut l = fresh(&t);
+    let tip = l.tip();
+    let mut bad = batch3();
+    bad[2].kind = "GENESIS";
+    assert!(matches!(
+        l.append_all(T0 + 1, &bad),
+        Err(LedgerError::InvalidInput(_))
+    ));
+    bad[2].kind = "";
+    assert!(matches!(
+        l.append_all(T0 + 1, &bad),
+        Err(LedgerError::InvalidInput(_))
+    ));
+    let e = l.append_all(T0 - 5_001, &batch3()).unwrap_err();
+    assert!(matches!(e, LedgerError::ClockSkew { .. }), "got {e}");
+    let e = l.append_all(253_402_300_800_000, &batch3()).unwrap_err();
+    assert!(matches!(e, LedgerError::InvalidInput(_)), "got {e}");
+    assert_untouched(&t, l, tip);
+}
+
+#[test]
+fn an_empty_batch_writes_nothing() {
+    let t = Tmp::new();
+    let mut l = fresh(&t);
+    let tip = l.tip();
+    assert_eq!(l.append_all(T0 + 1, &[]).unwrap(), vec![]);
+    assert_untouched(&t, l, tip);
+}
+
+#[test]
+fn an_anchor_failure_after_a_batch_commit_keeps_the_whole_batch() {
+    let t = Tmp::new();
+    let mut l = fresh(&t);
+    fs::create_dir(t.path().join(ANCHOR_TMP)).unwrap();
+    let e = l.append_all(T0 + 1, &batch3()).unwrap_err();
+    assert_eq!(e.code(), "LEDGER_WRITE_FAILED");
+    drop(l);
+    fs::remove_dir(t.path().join(ANCHOR_TMP)).unwrap();
+    let (l, rep) = Ledger::open(t.path()).unwrap();
+    assert_eq!(
+        (rep.tip_seq, rep.anchor_repaired, rep.anchor_lag),
+        (4, true, 3)
+    );
+    l.verify().unwrap();
+}
+
+const BATCH_KILL_CHILD_ENV: &str = "PBL_LEDGER_BATCH_KILL_CHILD_DIR";
+const KILL_BATCH: u64 = 3;
+
+/// Child half of the batch kill test: appends batches of `KILL_BATCH` events until it is SIGKILLed. No-op in a normal run.
+#[test]
+fn kill_child_batch_writer() {
+    let Some(dir) = std::env::var_os(BATCH_KILL_CHILD_ENV) else {
+        return;
+    };
+    let (mut l, _) = Ledger::open(Path::new(&dir)).unwrap();
+    let payload = vec![b'x'; 4096];
+    let batch = [NewEvent {
+        kind: "CHECK",
+        v: 1,
+        payload: &payload,
+    }; KILL_BATCH as usize];
+    loop {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        let seq = l.append_all(now, &batch).unwrap().last().unwrap().seq;
+        println!("APPENDED {seq}");
+    }
+}
+
+#[test]
+fn sigkill_while_appending_batches_leaves_whole_batches_and_a_verifiable_chain() {
+    use std::io::{BufRead, BufReader, Read};
+    use std::process::{Command, Stdio};
+    let t = Tmp::new();
+    drop(Ledger::init(t.path(), T0, 1, b"{}").unwrap());
+    let exe = std::env::current_exe().unwrap();
+    for round in 0..16u64 {
+        let mut child = KillOnDrop(
+            Command::new(&exe)
+                .args([
+                    "--exact",
+                    "tests::kill_child_batch_writer",
+                    "--nocapture",
+                    "--test-threads=1",
+                ])
+                .env(BATCH_KILL_CHILD_ENV, t.path())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::inherit())
+                .spawn()
+                .unwrap(),
+        );
+        let mut out = BufReader::new(child.0.stdout.take().unwrap());
+        let want = 1 + (round * 5) % 7;
+        let (mut seen, mut line) = (0, String::new());
+        while seen < want {
+            line.clear();
+            if out.read_line(&mut line).unwrap() == 0 {
+                panic!("child exited early in round {round}");
+            }
+            if line.contains("APPENDED ") {
+                seen += 1;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_micros((round * 397) % 3000));
+        child.0.kill().unwrap();
+        child.0.wait().unwrap();
+        let mut rest = String::new();
+        out.read_to_string(&mut rest).unwrap();
+        let max_reported = rest
+            .lines()
+            .chain(std::iter::once(line.as_str()))
+            .filter_map(|l| l.split("APPENDED ").nth(1)?.trim().parse::<u64>().ok())
+            .max()
+            .unwrap();
+        let (l, rep) = Ledger::open(t.path())
+            .unwrap_or_else(|e| panic!("round {round}: reopen failed: {e:?}"));
+        l.verify()
+            .unwrap_or_else(|e| panic!("round {round}: verify failed: {e:?}"));
+        // GENESIS plus whole batches only: a torn batch would leave a tip between batch ends.
+        assert_eq!(
+            (rep.tip_seq - 1) % KILL_BATCH,
+            0,
+            "round {round}: tip {} is inside a batch",
+            rep.tip_seq
+        );
+        assert!(
+            rep.tip_seq == max_reported || rep.tip_seq == max_reported + KILL_BATCH,
+            "round {round}: tip {} vs last reported {max_reported}",
+            rep.tip_seq
+        );
+        assert!(
+            rep.anchor_lag == 0 || rep.anchor_lag == KILL_BATCH,
+            "round {round}: lag {}",
+            rep.anchor_lag
+        );
+        drop(l);
+    }
+    let (mut l, _) = Ledger::open(t.path()).unwrap();
+    let next = l.tip_time_ms() + 1;
+    l.append_all(next, &batch3()).unwrap();
+    l.verify().unwrap();
+}

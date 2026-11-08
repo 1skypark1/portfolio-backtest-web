@@ -1,0 +1,142 @@
+//! `Core::commit_all` (section 8.11 L3): one judgment's events are committed in one ledger transaction and folded into the
+//! view only after that commit. Mid-batch insert failures and process kills are covered by the ledger crate's own tests.
+
+mod common;
+
+use common::{T0, create_ledger, tempdir};
+use pbl_account::code::Code;
+use pbl_account::event::{CheckEvent, Event, Halt, HaltBy};
+use pbl_account::time::Millis;
+use pbl_gateway::core::{CommitError, Core};
+
+fn judgment() -> Vec<Event> {
+    vec![
+        Event::Halt(Halt {
+            codes: vec![Code::UnknownOrder],
+            by: HaltBy::System,
+            order_ids: Some(vec!["synthetic-order-1".into()]),
+        }),
+        Event::Check(CheckEvent {
+            codes: vec![Code::UnknownOrder],
+            plan_hash: None,
+            forced_plan_hash: None,
+        }),
+        Event::Check(CheckEvent {
+            codes: vec![],
+            plan_hash: None,
+            forced_plan_hash: None,
+        }),
+    ]
+}
+
+fn opened(tag: &str) -> Core {
+    let dir = tempdir(tag);
+    create_ledger(&dir, T0);
+    Core::open(&dir).unwrap()
+}
+
+#[test]
+fn a_committed_list_is_stored_and_folded_like_the_same_events_committed_one_by_one() {
+    let (mut one, mut all) = (opened("commit-one"), opened("commit-all"));
+    let now = Millis(T0 + 1_000);
+    let singles: Vec<u64> = judgment()
+        .iter()
+        .map(|e| one.commit(now, e).unwrap())
+        .collect();
+    assert_eq!(all.commit_all(now, &judgment()).unwrap(), singles);
+    assert_eq!(singles, vec![2, 3, 4]);
+    assert_eq!(all.view.head_seq, 4);
+    assert!(all.view.halted());
+    assert_eq!(all.view.halt_codes(), one.view.halt_codes());
+    assert_eq!(
+        all.log_events(1, 10).unwrap(),
+        one.log_events(1, 10).unwrap()
+    );
+    assert!(all.memory_halt_codes().is_empty());
+    // What the live fold holds is what a restart folds from the ledger.
+    let (dir, codes) = (all.dir().to_path_buf(), all.view.halt_codes());
+    drop(all);
+    let reopened = Core::open(&dir).unwrap();
+    assert_eq!(reopened.view.head_seq, 4);
+    assert_eq!(reopened.view.halt_codes(), codes);
+}
+
+#[test]
+fn a_list_the_ledger_refuses_writes_nothing_folds_nothing_and_halts_in_memory() {
+    let mut core = opened("commit-refused");
+    let tip = core.tip();
+    // A time the ledger cannot hold is refused before any write.
+    let e = core
+        .commit_all(Millis(253_402_300_800_000), &judgment())
+        .unwrap_err();
+    assert!(
+        matches!(e, CommitError::Failed(Code::LedgerWriteFailed)),
+        "got {e:?}"
+    );
+    assert_eq!(core.tip(), tip);
+    assert_eq!(core.view.head_seq, 1);
+    assert!(!core.view.halted());
+    assert_eq!(core.memory_halt_codes(), vec![Code::LedgerWriteFailed]);
+    assert!(core.is_halted());
+    let dir = core.dir().to_path_buf();
+    drop(core);
+    let reopened = Core::open(&dir).unwrap();
+    assert_eq!(reopened.view.head_seq, 1);
+}
+
+#[test]
+fn an_anchor_failure_after_the_commit_folds_the_committed_list_and_halts_with_ledger_write_failed()
+{
+    let mut core = opened("commit-anchor");
+    // The anchor write after the commit fails: the call reports the failure, but the list is in the ledger, so the live view
+    // holds it as a restart would. The memory halt stays until it can be written.
+    std::fs::create_dir(core.dir().join("ledger.anchor.tmp")).unwrap();
+    let e = core
+        .commit_all(Millis(T0 + 1_000), &judgment())
+        .unwrap_err();
+    assert!(
+        matches!(e, CommitError::Failed(Code::LedgerWriteFailed)),
+        "got {e:?}"
+    );
+    assert_eq!(core.tip().0, 4);
+    assert_eq!(core.view.head_seq, 4);
+    assert_eq!(core.view.halt_codes(), vec![Code::UnknownOrder]);
+    assert_eq!(core.memory_halt_codes(), vec![Code::LedgerWriteFailed]);
+    // Once the ledger takes writes again the memory halt is written and cleared; the committed HALT stays in force.
+    std::fs::remove_dir(core.dir().join("ledger.anchor.tmp")).unwrap();
+    assert!(core.flush_system_halts(Millis(T0 + 2_000)));
+    assert!(core.memory_halt_codes().is_empty());
+    assert_eq!(core.view.head_seq, 5);
+    let mut live_codes = core.view.halt_codes();
+    live_codes.sort();
+    assert!(
+        live_codes.contains(&Code::UnknownOrder),
+        "got {live_codes:?}"
+    );
+    assert!(
+        live_codes.contains(&Code::LedgerWriteFailed),
+        "got {live_codes:?}"
+    );
+    let dir = core.dir().to_path_buf();
+    drop(core);
+    let reopened = Core::open(&dir).unwrap();
+    assert_eq!(reopened.view.head_seq, 5);
+    let mut replayed = reopened.view.halt_codes();
+    replayed.sort();
+    assert_eq!(
+        replayed, live_codes,
+        "the live view is what a restart folds"
+    );
+}
+
+#[test]
+fn an_empty_list_commits_nothing() {
+    let mut core = opened("commit-empty");
+    let tip = core.tip();
+    assert_eq!(
+        core.commit_all(Millis(T0 + 1), &[]).unwrap(),
+        Vec::<u64>::new()
+    );
+    assert_eq!(core.tip(), tip);
+    assert!(!core.is_halted());
+}

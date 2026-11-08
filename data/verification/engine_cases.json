@@ -24,7 +24,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_spy_full_annual",
@@ -51,7 +52,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_spy_s2008_quarterly_fees",
@@ -78,7 +80,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_spy_s2015_band5partial_dca",
@@ -106,7 +109,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qqq_full_none",
@@ -132,7 +136,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qqq_full_annual",
@@ -159,7 +164,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qqq_s2008_quarterly_fees",
@@ -186,7 +192,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qqq_s2015_band5partial_dca",
@@ -214,7 +221,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qqqm50_full_none",
@@ -243,7 +251,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qqqm50_full_annual",
@@ -273,7 +282,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qqqm50_s2008_quarterly_fees",
@@ -303,7 +313,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qqqm50_s2015_band5partial_dca",
@@ -334,7 +345,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qld40_full_none",
@@ -363,7 +375,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qld40_full_annual",
@@ -393,7 +406,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qld40_s2008_quarterly_fees",
@@ -423,7 +437,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qld40_s2015_band5partial_dca",
@@ -454,7 +469,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qqqm55_full_none",
@@ -483,7 +499,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qqqm55_full_annual",
@@ -513,7 +530,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qqqm55_s2008_quarterly_fees",
@@ -543,7 +561,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qqqm55_s2015_band5partial_dca",
@@ -574,7 +593,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_voo55_full_none",
@@ -603,7 +623,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_voo55_full_annual",
@@ -633,7 +654,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_voo55_s2008_quarterly_fees",
@@ -663,7 +685,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_voo55_s2015_band5partial_dca",
@@ -694,7 +717,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qld55_full_none",
@@ -723,7 +747,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qld55_full_annual",
@@ -753,7 +778,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qld55_s2008_quarterly_fees",
@@ -783,7 +809,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qld55_s2015_band5partial_dca",
@@ -814,7 +841,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qld65_full_none",
@@ -843,7 +871,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qld65_full_annual",
@@ -873,7 +902,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qld65_s2008_quarterly_fees",
@@ -903,7 +933,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "preset_qld65_s2015_band5partial_dca",
@@ -934,7 +965,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_none_qld55_full",
@@ -963,7 +995,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_none_voo55_s2015_costs",
@@ -992,7 +1025,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_monthly_qld55_full",
@@ -1022,7 +1056,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_monthly_voo55_s2015_costs",
@@ -1052,7 +1087,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_quarterly_qld55_full",
@@ -1082,7 +1118,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_quarterly_voo55_s2015_costs",
@@ -1112,7 +1149,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_semiannual_qld55_full",
@@ -1142,7 +1180,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_semiannual_voo55_s2015_costs",
@@ -1172,7 +1211,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_annual_qld55_full",
@@ -1202,7 +1242,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_annual_voo55_s2015_costs",
@@ -1232,7 +1273,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_interval2_qld55_full",
@@ -1262,7 +1304,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_interval2_voo55_s2015_costs",
@@ -1292,7 +1335,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_interval5_qld55_full",
@@ -1322,7 +1366,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_interval5_voo55_s2015_costs",
@@ -1352,7 +1397,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_band3full_qld55_full",
@@ -1383,7 +1429,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_band3full_voo55_s2015_costs",
@@ -1414,7 +1461,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_band3partial_qld55_full",
@@ -1445,7 +1493,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_band3partial_voo55_s2015_costs",
@@ -1476,7 +1525,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_band5full_qld55_full",
@@ -1507,7 +1557,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_band5full_voo55_s2015_costs",
@@ -1538,7 +1589,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_band5partial_qld55_full",
@@ -1569,7 +1621,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_band5partial_voo55_s2015_costs",
@@ -1600,7 +1653,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_compositefull_qld55_full",
@@ -1631,7 +1685,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_compositefull_voo55_s2015_costs",
@@ -1662,7 +1717,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_compositepartial_qld55_full",
@@ -1693,7 +1749,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_compositepartial_voo55_s2015_costs",
@@ -1724,7 +1781,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_composite3full_qld55_full",
@@ -1755,7 +1813,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_composite3full_voo55_s2015_costs",
@@ -1786,7 +1845,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_composite3partial_qld55_full",
@@ -1817,7 +1877,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_composite3partial_voo55_s2015_costs",
@@ -1848,7 +1909,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_full_qqqm50_monthly",
@@ -1878,7 +1940,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_full_qld40_band5full",
@@ -1909,7 +1972,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_full_qld65_compositepartial",
@@ -1940,7 +2004,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_full_spy_none",
@@ -1966,7 +2031,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_s2008_qqqm50_monthly",
@@ -1996,7 +2062,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_s2008_qld40_band5full",
@@ -2027,7 +2094,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_s2008_qld65_compositepartial",
@@ -2058,7 +2126,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_s2008_spy_none",
@@ -2084,7 +2153,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_s2015_qqqm50_monthly",
@@ -2114,7 +2184,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_s2015_qld40_band5full",
@@ -2145,7 +2216,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_s2015_qld65_compositepartial",
@@ -2176,7 +2248,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_s2015_spy_none",
@@ -2202,7 +2275,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_covid2020_qqqm50_monthly",
@@ -2232,7 +2306,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_covid2020_qld40_band5full",
@@ -2263,7 +2338,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_covid2020_qld65_compositepartial",
@@ -2294,7 +2370,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_covid2020_spy_none",
@@ -2320,7 +2397,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_y2022_qqqm50_monthly",
@@ -2350,7 +2428,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_y2022_qld40_band5full",
@@ -2381,7 +2460,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_y2022_qld65_compositepartial",
@@ -2412,7 +2492,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_y2022_spy_none",
@@ -2438,7 +2519,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_dotcom_qqqm50_monthly",
@@ -2468,7 +2550,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_dotcom_qld40_band5full",
@@ -2499,7 +2582,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_dotcom_qld65_compositepartial",
@@ -2530,7 +2614,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_dotcom_spy_none",
@@ -2556,7 +2641,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_oneyear_qqqm50_monthly",
@@ -2586,7 +2672,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_oneyear_qld40_band5full",
@@ -2617,7 +2704,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_oneyear_qld65_compositepartial",
@@ -2648,7 +2736,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_oneyear_spy_none",
@@ -2674,7 +2763,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_short_qqqm50_monthly",
@@ -2704,7 +2794,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_short_qld40_band5full",
@@ -2735,7 +2826,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_short_qld65_compositepartial",
@@ -2766,7 +2858,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "window_short_spy_none",
@@ -2792,7 +2885,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "cost_fee_only_monthly",
@@ -2822,7 +2916,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "cost_slippage_only_monthly",
@@ -2852,7 +2947,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "cost_high_none",
@@ -2881,7 +2977,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "cost_high_band3partial",
@@ -2912,7 +3009,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "cost_high_compositefull",
@@ -2943,7 +3041,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "cost_spy_monthly_nothing_to_trade",
@@ -2970,7 +3069,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "tax_none_no_sales",
@@ -2999,7 +3099,8 @@
     "taxRatePct": 22,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "tax_annual",
@@ -3029,7 +3130,8 @@
     "taxRatePct": 22,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "tax_monthly",
@@ -3059,7 +3161,8 @@
     "taxRatePct": 22,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "tax_band5full",
@@ -3090,7 +3193,8 @@
     "taxRatePct": 22,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "tax_band5partial",
@@ -3121,7 +3225,8 @@
     "taxRatePct": 22,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "tax_compositepartial_costs",
@@ -3152,7 +3257,8 @@
     "taxRatePct": 15.4,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "tax_dca_quarterly",
@@ -3182,7 +3288,8 @@
     "taxRatePct": 22,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "tax_reinvest_off_annual",
@@ -3212,7 +3319,8 @@
     "taxRatePct": 22,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "tax_lossy_window_monthly",
@@ -3242,7 +3350,8 @@
     "taxRatePct": 22,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "tax_reinvest_on_vs_off_dividend_payer",
@@ -3270,7 +3379,8 @@
     "taxRatePct": 22,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "reinvest_off_spy_none",
@@ -3296,7 +3406,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "reinvest_off_qqqm50_none",
@@ -3325,7 +3436,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "reinvest_off_qld40_monthly",
@@ -3355,7 +3467,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "reinvest_off_band5full",
@@ -3386,7 +3499,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "reinvest_off_band5partial",
@@ -3417,7 +3531,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "reinvest_off_compositefull",
@@ -3448,7 +3563,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "reinvest_off_compositepartial",
@@ -3479,7 +3595,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "reinvest_off_spy_monthly_sweep",
@@ -3506,7 +3623,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "reinvest_off_sgov_negative_y",
@@ -3532,7 +3650,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "reinvest_off_costs_dca",
@@ -3562,7 +3681,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_none_full",
@@ -3588,7 +3708,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_monthly_rebalance",
@@ -3618,7 +3739,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_mid_month_start",
@@ -3648,7 +3770,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_first_session_start",
@@ -3678,7 +3801,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_costs_none",
@@ -3707,7 +3831,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_band3full_costs",
@@ -3738,7 +3863,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_ends_on_first_session",
@@ -3764,7 +3890,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_crash_window",
@@ -3794,7 +3921,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_short_window_crossing_month",
@@ -3823,7 +3951,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_zero_initial",
@@ -3849,7 +3978,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_zero_initial_costs_band",
@@ -3880,7 +4010,8 @@
     "taxRatePct": 22,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_zero_initial_fx_real",
@@ -3910,7 +4041,8 @@
     "taxRatePct": 0,
     "fxMode": "fxApplied",
     "real": true
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_zero_initial_starts_on_first_session",
@@ -3937,7 +4069,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_zero_initial_no_session_after_funding",
@@ -3963,7 +4096,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_zero_initial_never_funded",
@@ -3989,7 +4123,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "fx_spy_none",
@@ -4015,7 +4150,8 @@
     "taxRatePct": 0,
     "fxMode": "fxApplied",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "fx_qqqm50_monthly",
@@ -4045,7 +4181,8 @@
     "taxRatePct": 0,
     "fxMode": "fxApplied",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "fx_qld55_band5partial",
@@ -4076,7 +4213,8 @@
     "taxRatePct": 0,
     "fxMode": "fxApplied",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "fx_dca",
@@ -4106,7 +4244,8 @@
     "taxRatePct": 0,
     "fxMode": "fxApplied",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "fx_reinvest_off",
@@ -4135,7 +4274,8 @@
     "taxRatePct": 0,
     "fxMode": "fxApplied",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "fx_tax_costs",
@@ -4165,7 +4305,8 @@
     "taxRatePct": 22,
     "fxMode": "fxApplied",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "fx_2008_crisis",
@@ -4192,7 +4333,8 @@
     "taxRatePct": 0,
     "fxMode": "fxApplied",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "fx_tax_krw_basis",
@@ -4222,7 +4364,8 @@
     "taxRatePct": 22,
     "fxMode": "fxApplied",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "real_spy_none",
@@ -4248,7 +4391,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": true
-   }
+   },
+   "record": "base"
   },
   {
    "id": "real_qld55_monthly",
@@ -4278,7 +4422,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": true
-   }
+   },
+   "record": "base"
   },
   {
    "id": "real_y2022",
@@ -4308,7 +4453,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": true
-   }
+   },
+   "record": "base"
   },
   {
    "id": "real_across_missing_cpi",
@@ -4334,7 +4480,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": true
-   }
+   },
+   "record": "base"
   },
   {
    "id": "real_past_latest_cpi",
@@ -4360,7 +4507,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": true
-   }
+   },
+   "record": "base"
   },
   {
    "id": "real_dca",
@@ -4390,7 +4538,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": true
-   }
+   },
+   "record": "base"
   },
   {
    "id": "real_and_fx",
@@ -4420,7 +4569,8 @@
     "taxRatePct": 0,
     "fxMode": "fxApplied",
     "real": true
-   }
+   },
+   "record": "base"
   },
   {
    "id": "real_and_fx_dca_costs_tax",
@@ -4451,7 +4601,8 @@
     "taxRatePct": 22,
     "fxMode": "fxApplied",
     "real": true
-   }
+   },
+   "record": "base"
   },
   {
    "id": "actual_spy_none",
@@ -4477,7 +4628,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "actual_qqq_none",
@@ -4503,7 +4655,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "actual_qqqm50_none",
@@ -4532,7 +4685,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "actual_qld40_none",
@@ -4561,7 +4715,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "actual_qqqm55_none",
@@ -4590,7 +4745,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "actual_voo55_none",
@@ -4619,7 +4775,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "actual_qld55_none",
@@ -4648,7 +4805,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "actual_qld65_none",
@@ -4677,7 +4835,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "actual_qld40_monthly",
@@ -4707,7 +4866,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "actual_qld40_band5partial",
@@ -4738,7 +4898,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "actual_qld40_compositefull",
@@ -4769,7 +4930,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "actual_qld40_interval5",
@@ -4799,7 +4961,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "actual_qld40_everything",
@@ -4829,7 +4992,8 @@
     "taxRatePct": 22,
     "fxMode": "fxApplied",
     "real": true
-   }
+   },
+   "record": "base"
   },
   {
    "id": "actual_qld40_reinvest_off",
@@ -4859,7 +5023,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "actual_qld_only_requested_later",
@@ -4889,7 +5054,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "actual_two_assets_schd_gldm",
@@ -4917,7 +5083,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "actual_window_ends_before_start",
@@ -4947,7 +5114,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_start_on_month_end_monthly",
@@ -4977,7 +5145,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_end_on_year_end_annual",
@@ -5007,7 +5176,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_end_on_month_end_monthly_costs",
@@ -5037,7 +5207,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_end_day_before_month_end",
@@ -5067,7 +5238,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_interval_starts_at_month_end",
@@ -5097,7 +5269,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "interval2_from_a_april_start",
@@ -5127,7 +5300,8 @@
     "taxRatePct": 22,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "interval5_from_an_august_start",
@@ -5157,7 +5331,8 @@
     "taxRatePct": 22,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "interval3_from_a_november_start",
@@ -5187,7 +5362,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_interval_12",
@@ -5217,7 +5393,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_interval_1_matches_monthly",
@@ -5247,7 +5424,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_start_holiday_end_holiday",
@@ -5277,7 +5455,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_start_before_data",
@@ -5304,7 +5483,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_end_after_data_monthly",
@@ -5334,7 +5514,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_band_judged_on_last_session",
@@ -5365,7 +5546,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_composite_start_january",
@@ -5396,7 +5578,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_composite_ends_on_restore",
@@ -5427,7 +5610,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_composite_partial_restore_overlap",
@@ -5458,7 +5642,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_portfolio_rule_overrides_options",
@@ -5491,7 +5676,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_zero_weight_asset",
@@ -5520,7 +5706,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_alt_schd_series",
@@ -5550,7 +5737,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_three_sessions",
@@ -5580,7 +5768,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_two_sessions",
@@ -5609,7 +5798,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_one_session",
@@ -5635,7 +5825,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_weekend_only",
@@ -5661,7 +5852,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_inverted_window",
@@ -5687,7 +5879,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_everything_full_window",
@@ -5718,7 +5911,8 @@
     "taxRatePct": 22,
     "fxMode": "fxApplied",
     "real": true
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_cost_small_initial",
@@ -5744,7 +5938,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_cost_tiny_initial",
@@ -5770,7 +5965,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_cost_large_initial",
@@ -5796,7 +5992,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_cost_one_dollar_initial",
@@ -5822,7 +6019,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_cost_one_cent_initial",
@@ -5848,7 +6046,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_cost_same_day_restore_and_tax",
@@ -5879,7 +6078,8 @@
     "taxRatePct": 22,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_cost_monthly_band_reinvest_off",
@@ -5910,7 +6110,8 @@
     "taxRatePct": 15.4,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_cost_fx_real",
@@ -5940,7 +6141,8 @@
     "taxRatePct": 0,
     "fxMode": "fxApplied",
     "real": true
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dca_cost_zero_initial_huge_fee",
@@ -5972,7 +6174,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "sgov_synthetic_sharpe_undefined",
@@ -5998,7 +6201,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "sgov_synthetic_sharpe_undefined_2010",
@@ -6024,7 +6228,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "sgov_synthetic_sharpe_undefined_2018",
@@ -6050,7 +6255,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "sgov_synthetic_sharpe_undefined_real",
@@ -6076,7 +6282,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": true
-   }
+   },
+   "record": "base"
   },
   {
    "id": "sgov_synthetic_sharpe_undefined_dca",
@@ -6102,7 +6309,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "sgov_synthetic_sharpe_real_signal_reinvest_off",
@@ -6128,7 +6336,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "sgov_synthetic_sharpe_real_signal_fx",
@@ -6154,7 +6363,8 @@
     "taxRatePct": 0,
     "fxMode": "fxApplied",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "sgov_synthetic_sharpe_real_signal_contribution_cost",
@@ -6180,7 +6390,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "sgov_band_cash_in_the_denominator",
@@ -6208,7 +6419,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "zero_initial_correlation_unfunded_month",
@@ -6235,7 +6447,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "zero_initial_correlation_equivalent_run",
@@ -6262,7 +6475,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "zero_initial_correlation_short",
@@ -6289,7 +6503,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "zero_initial_reliability_skips_official_index",
@@ -6315,7 +6530,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "zero_initial_reliability_skips_synthetic",
@@ -6342,7 +6558,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "zero_initial_three_assets_proxy",
@@ -6370,7 +6587,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "zero_initial_starts_on_month_end",
@@ -6396,7 +6614,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "xirr_one_session_qqq",
@@ -6422,7 +6641,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "xirr_nine_days_qld",
@@ -6448,7 +6668,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "xirr_two_weeks_qld",
@@ -6474,7 +6695,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "xirr_one_session_spy_crash",
@@ -6500,7 +6722,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "xirr_one_session_spy_rebound",
@@ -6526,7 +6749,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "xirr_one_session_with_costs",
@@ -6555,7 +6779,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "options_impossible_dates",
@@ -6581,7 +6806,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "options_impossible_start",
@@ -6607,7 +6833,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "options_impossible_end",
@@ -6633,7 +6860,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "options_leap_day_exists",
@@ -6659,7 +6887,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "options_leap_day_missing",
@@ -6685,7 +6914,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "edge_outside_data_both_ends",
@@ -6711,7 +6941,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "dataset_cpi_null",
@@ -6747,7 +6978,8 @@
      ],
      "value": null
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_cpi_zero",
@@ -6783,7 +7015,8 @@
      ],
      "value": 0
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_cpi_short",
@@ -6819,7 +7052,8 @@
      ],
      "delete": true
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_fx_zero",
@@ -6855,7 +7089,8 @@
      ],
      "value": 0
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_distribution_null",
@@ -6893,7 +7128,8 @@
      ],
      "value": null
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_distribution_index_float_whole",
@@ -6931,7 +7167,8 @@
      ],
      "value": 3133.0
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_distribution_index_float_fraction",
@@ -6969,7 +7206,8 @@
      ],
      "value": 3133.5
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "after_rebalance_nothing_left_ends_on_the_day",
@@ -7009,7 +7247,8 @@
      ],
      "value": -0.99
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "after_rebalance_nothing_left_ends_later",
@@ -7049,7 +7288,8 @@
      ],
      "value": -0.99
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_distribution_minus_one",
@@ -7087,7 +7327,8 @@
      ],
      "value": -1
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_return_below_minus_one",
@@ -7124,7 +7365,8 @@
      ],
      "value": -1.5
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_unheld_asset_is_still_checked",
@@ -7161,7 +7403,8 @@
      ],
      "value": -1.5
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_duplicate_date",
@@ -7196,7 +7439,8 @@
      ],
      "value": "2011-12-02"
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_impossible_date",
@@ -7231,7 +7475,8 @@
      ],
      "value": "2011-02-30"
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_missing_risk_free",
@@ -7265,7 +7510,8 @@
      ],
      "delete": true
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_missing_distributions",
@@ -7301,7 +7547,8 @@
      ],
      "delete": true
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_missing_assets",
@@ -7335,7 +7582,8 @@
      ],
      "delete": true
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_actual_from_missing",
@@ -7371,7 +7619,8 @@
      ],
      "delete": true
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_schema_version",
@@ -7405,7 +7654,8 @@
      ],
      "value": 2
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_segment_stops_early",
@@ -7443,7 +7693,8 @@
      ],
      "value": "2005-01-03"
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_segment_unknown_level",
@@ -7481,7 +7732,8 @@
      ],
      "value": "GUESS"
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_missing_generated_at",
@@ -7515,7 +7767,8 @@
      ],
      "delete": true
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_missing_source_label",
@@ -7574,7 +7827,8 @@
      ],
      "delete": true
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_missing_source_id",
@@ -7619,7 +7873,8 @@
      ],
      "delete": true
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_missing_seasonally_adjusted",
@@ -7654,7 +7909,8 @@
      ],
      "delete": true
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_missing_all_metadata",
@@ -7743,7 +7999,8 @@
      ],
      "delete": true
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_mistyped_metadata",
@@ -7839,7 +8096,8 @@
      ],
      "value": "many"
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_schema_version_1_0",
@@ -7873,7 +8131,8 @@
      ],
      "value": 1.0
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_schema_version_text",
@@ -7907,7 +8166,8 @@
      ],
      "value": "1"
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_schema_version_true",
@@ -7941,7 +8201,8 @@
      ],
      "value": true
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_schema_version_missing",
@@ -7975,7 +8236,8 @@
      ],
      "delete": true
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_segment_missing_level",
@@ -8013,7 +8275,8 @@
      ],
      "delete": true
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "dataset_segment_missing_end",
@@ -8051,7 +8314,8 @@
      ],
      "delete": true
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "weights_do_not_sum",
@@ -8077,7 +8341,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "weights_negative",
@@ -8104,7 +8369,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "weights_all_zero",
@@ -8130,7 +8396,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "weights_unknown_asset",
@@ -8156,7 +8423,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "weights_negative_and_unknown_asset",
@@ -8183,7 +8451,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "options_beat_weights",
@@ -8209,7 +8478,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "options_negative_fee",
@@ -8235,7 +8505,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "options_costs_reach_100_percent",
@@ -8261,7 +8532,8 @@
     "taxRatePct": 50,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "options_unknown_data_mode",
@@ -8287,7 +8559,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "options_unknown_fx_mode",
@@ -8313,7 +8586,8 @@
     "taxRatePct": 0,
     "fxMode": "bogus",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_unknown_period",
@@ -8340,7 +8614,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_interval_zero",
@@ -8367,7 +8642,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_interval_fractional",
@@ -8394,7 +8670,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_interval_at_the_limit",
@@ -8421,7 +8698,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_interval_below_the_limit",
@@ -8448,7 +8726,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_band_negative_width",
@@ -8476,7 +8755,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_band_unknown_policy",
@@ -8504,7 +8784,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_unknown_kind",
@@ -8530,7 +8811,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "rule_beats_a_null_return",
@@ -8568,7 +8850,8 @@
      ],
      "value": null
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "options_beat_rule_on_an_inverted_window",
@@ -8595,7 +8878,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "base"
   },
   {
    "id": "null_gap_in_an_asset",
@@ -8632,7 +8916,8 @@
      ],
      "value": null
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "null_gap_in_the_exchange_rate",
@@ -8668,7 +8953,8 @@
      ],
      "value": null
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "cpi_starts_after_the_window",
@@ -8888,7 +9174,8 @@
      ],
      "delete": true
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "wipeout_one_asset_of_two",
@@ -8926,7 +9213,8 @@
      ],
      "value": -1
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "wipeout_one_asset_rebalanced_with_costs",
@@ -8966,7 +9254,8 @@
      ],
      "value": -1
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "wipeout_whole_portfolio",
@@ -9003,7 +9292,8 @@
      ],
      "value": -1
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "wipeout_whole_portfolio_with_contributions",
@@ -9040,7 +9330,8 @@
      ],
      "value": -1
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "wipeout_on_the_last_session",
@@ -9077,7 +9368,8 @@
      ],
      "value": -1
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "wipeout_before_the_window",
@@ -9114,7 +9406,8 @@
      ],
      "value": -1
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "wipeout_zero_initial_before_funding",
@@ -9151,7 +9444,8 @@
      ],
      "value": -1
     }
-   ]
+   ],
+   "record": "base"
   },
   {
    "id": "m3_bounds_qld40_sym_band8full",
@@ -9200,7 +9494,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_bounds_qld40_asym_composite8partial",
@@ -9239,7 +9534,8 @@
     "taxRatePct": 22,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_bounds_qld40_oneside_band8partial",
@@ -9275,7 +9571,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_bounds_qqqm50_sym_band8full",
@@ -9324,7 +9621,8 @@
     "taxRatePct": 22,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_bounds_qqqm50_asym_composite8partial",
@@ -9363,7 +9661,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_bounds_qqqm50_oneside_band8partial",
@@ -9399,7 +9698,8 @@
     "taxRatePct": 22,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_bounds_voo55_sym_band8full",
@@ -9448,7 +9748,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_bounds_voo55_asym_composite8partial",
@@ -9487,7 +9788,8 @@
     "taxRatePct": 22,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_bounds_voo55_oneside_band8partial",
@@ -9523,7 +9825,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_bounds_qld65_sym_band8full",
@@ -9572,7 +9875,8 @@
     "taxRatePct": 22,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_bounds_qld65_asym_composite8partial",
@@ -9611,7 +9915,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_bounds_qld65_oneside_band8partial",
@@ -9647,7 +9952,8 @@
     "taxRatePct": 22,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_bounds_qld40_sym_band8partial",
@@ -9696,7 +10002,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_bounds_qld65_sym_band8partial",
@@ -9745,7 +10052,8 @@
     "taxRatePct": 22,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_bounds_qqqm50_asym_band8full",
@@ -9784,7 +10092,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_bounds_voo55_asym_band8full",
@@ -9823,7 +10132,8 @@
     "taxRatePct": 22,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_bounds_qld40_oneside_composite8full",
@@ -9859,7 +10169,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_bounds_voo55_oneside_composite8full",
@@ -9895,7 +10206,8 @@
     "taxRatePct": 22,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_bounds_unused_quarterly",
@@ -9943,7 +10255,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_bounds_unused_none",
@@ -9980,7 +10293,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_bounds_wider_than_band",
@@ -10019,7 +10333,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_shortfall_qld40_200_none_drip",
@@ -10049,7 +10364,8 @@
     "fxMode": "none",
     "real": false,
     "contributionPolicy": "shortfall"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_shortfall_qqqm50_200_none_cash",
@@ -10079,7 +10395,8 @@
     "fxMode": "none",
     "real": false,
     "contributionPolicy": "shortfall"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_shortfall_voo55_200_quarterly_cash",
@@ -10110,7 +10427,8 @@
     "fxMode": "none",
     "real": false,
     "contributionPolicy": "shortfall"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_shortfall_qld65_200_band5full_drip",
@@ -10142,7 +10460,8 @@
     "fxMode": "none",
     "real": false,
     "contributionPolicy": "shortfall"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_shortfall_qld40_200_compositepartial_drip",
@@ -10174,7 +10493,8 @@
     "fxMode": "none",
     "real": false,
     "contributionPolicy": "shortfall"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_shortfall_qqqm50_200_compositepartial_cash",
@@ -10206,7 +10526,8 @@
     "fxMode": "none",
     "real": false,
     "contributionPolicy": "shortfall"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_shortfall_voo55_1500_none_cash",
@@ -10236,7 +10557,8 @@
     "fxMode": "none",
     "real": false,
     "contributionPolicy": "shortfall"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_shortfall_qld65_1500_quarterly_drip",
@@ -10267,7 +10589,8 @@
     "fxMode": "none",
     "real": false,
     "contributionPolicy": "shortfall"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_shortfall_qld40_1500_band5full_drip",
@@ -10299,7 +10622,8 @@
     "fxMode": "none",
     "real": false,
     "contributionPolicy": "shortfall"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_shortfall_qqqm50_1500_band5full_cash",
@@ -10331,7 +10655,8 @@
     "fxMode": "none",
     "real": false,
     "contributionPolicy": "shortfall"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_shortfall_voo55_1500_compositepartial_cash",
@@ -10363,7 +10688,8 @@
     "fxMode": "none",
     "real": false,
     "contributionPolicy": "shortfall"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_shortfall_qld65_25000_none_drip",
@@ -10393,7 +10719,8 @@
     "fxMode": "none",
     "real": false,
     "contributionPolicy": "shortfall"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_shortfall_qld40_25000_quarterly_drip",
@@ -10424,7 +10751,8 @@
     "fxMode": "none",
     "real": false,
     "contributionPolicy": "shortfall"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_shortfall_qqqm50_25000_quarterly_cash",
@@ -10455,7 +10783,8 @@
     "fxMode": "none",
     "real": false,
     "contributionPolicy": "shortfall"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_shortfall_voo55_25000_band5full_cash",
@@ -10487,7 +10816,8 @@
     "fxMode": "none",
     "real": false,
     "contributionPolicy": "shortfall"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_shortfall_qld65_25000_compositepartial_drip",
@@ -10519,7 +10849,8 @@
     "fxMode": "none",
     "real": false,
     "contributionPolicy": "shortfall"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_korea_qld40_annual_none_d0",
@@ -10552,7 +10883,8 @@
     "taxMode": "korea",
     "taxDeductionKrw": 0,
     "dividendWithholdingPct": 20
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_korea_qqqm50_annual_none_d2500000",
@@ -10585,7 +10917,8 @@
     "taxMode": "korea",
     "taxDeductionKrw": 2500000,
     "contributionPolicy": "shortfall"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_korea_voo55_annual_none_d1e12",
@@ -10617,7 +10950,8 @@
     "real": false,
     "taxMode": "korea",
     "taxDeductionKrw": 1000000000000.0
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_korea_qld65_annual_fxApplied_d0",
@@ -10649,7 +10983,8 @@
     "real": false,
     "taxMode": "korea",
     "taxDeductionKrw": 0
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_korea_qld40_annual_fxApplied_d2500000",
@@ -10681,7 +11016,8 @@
     "real": false,
     "taxMode": "korea",
     "taxDeductionKrw": 2500000
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_korea_qqqm50_band5full_none_d0",
@@ -10715,7 +11051,8 @@
     "taxMode": "korea",
     "taxDeductionKrw": 0,
     "contributionPolicy": "shortfall"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_korea_voo55_band5full_none_d2500000",
@@ -10748,7 +11085,8 @@
     "real": false,
     "taxMode": "korea",
     "taxDeductionKrw": 2500000
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_korea_qld65_band5full_none_d1e12",
@@ -10782,7 +11120,8 @@
     "taxMode": "korea",
     "taxDeductionKrw": 1000000000000.0,
     "dividendWithholdingPct": 20
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_korea_qld40_band5full_fxApplied_d0",
@@ -10815,7 +11154,8 @@
     "real": false,
     "taxMode": "korea",
     "taxDeductionKrw": 0
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_korea_qqqm50_band5full_fxApplied_d2500000",
@@ -10849,7 +11189,8 @@
     "taxMode": "korea",
     "taxDeductionKrw": 2500000,
     "contributionPolicy": "shortfall"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_korea_voo55_band5partial_none_d0",
@@ -10882,7 +11223,8 @@
     "real": true,
     "taxMode": "korea",
     "taxDeductionKrw": 0
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_korea_qld65_band5partial_none_d2500000",
@@ -10915,7 +11257,8 @@
     "real": false,
     "taxMode": "korea",
     "taxDeductionKrw": 2500000
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_korea_qld40_band5partial_none_d1e12",
@@ -10948,7 +11291,8 @@
     "real": false,
     "taxMode": "korea",
     "taxDeductionKrw": 1000000000000.0
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_korea_qqqm50_band5partial_fxApplied_d0",
@@ -10982,7 +11326,8 @@
     "taxMode": "korea",
     "taxDeductionKrw": 0,
     "contributionPolicy": "shortfall"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_korea_voo55_band5partial_fxApplied_d2500000",
@@ -11016,7 +11361,8 @@
     "taxMode": "korea",
     "taxDeductionKrw": 2500000,
     "dividendWithholdingPct": 20
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_korea_qld65_composite5full_none_d0",
@@ -11049,7 +11395,8 @@
     "real": true,
     "taxMode": "korea",
     "taxDeductionKrw": 0
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_korea_qld40_composite5full_none_d2500000",
@@ -11082,7 +11429,8 @@
     "real": false,
     "taxMode": "korea",
     "taxDeductionKrw": 2500000
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_korea_qqqm50_composite5full_none_d1e12",
@@ -11116,7 +11464,8 @@
     "taxMode": "korea",
     "taxDeductionKrw": 1000000000000.0,
     "contributionPolicy": "shortfall"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_korea_voo55_composite5full_fxApplied_d0",
@@ -11149,7 +11498,8 @@
     "real": false,
     "taxMode": "korea",
     "taxDeductionKrw": 0
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_korea_qld65_composite5full_fxApplied_d2500000",
@@ -11182,7 +11532,8 @@
     "real": false,
     "taxMode": "korea",
     "taxDeductionKrw": 2500000
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_korea_default_deduction_and_withholding",
@@ -11214,7 +11565,8 @@
     "fxMode": "none",
     "real": false,
     "taxMode": "korea"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_combo_qld40_band_bounds_shortfall_korea_real",
@@ -11265,7 +11617,8 @@
     "real": true,
     "contributionPolicy": "shortfall",
     "taxMode": "korea"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_combo_qqqm50_composite_bounds_cash_korea",
@@ -11307,7 +11660,8 @@
     "contributionPolicy": "shortfall",
     "taxMode": "korea",
     "taxDeductionKrw": 0
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_combo_voo55_partial_sym_korea_real_fx_none",
@@ -11358,7 +11712,8 @@
     "real": true,
     "contributionPolicy": "shortfall",
     "taxMode": "korea"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_combo_qld65_zero_initial_composite_shortfall_korea",
@@ -11410,7 +11765,8 @@
     "contributionPolicy": "shortfall",
     "taxMode": "korea",
     "taxDeductionKrw": 2500000
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_fail_invalid_bounds_target_outside",
@@ -11446,7 +11802,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_fail_invalid_bounds_zero_weight_key",
@@ -11481,7 +11838,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_fail_invalid_bounds_unknown_key_on_calendar",
@@ -11516,7 +11874,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_fail_invalid_bounds_null_min",
@@ -11552,7 +11911,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_fail_invalid_bounds_string_min",
@@ -11588,7 +11948,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_fail_invalid_bounds_not_an_object",
@@ -11623,7 +11984,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_fail_invalid_bounds_beats_empty_window",
@@ -11659,7 +12021,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_fail_invalid_rule_beats_invalid_bounds",
@@ -11693,7 +12056,8 @@
     "taxRatePct": 0,
     "fxMode": "none",
     "real": false
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_fail_invalid_options_beats_invalid_bounds",
@@ -11730,7 +12094,8 @@
     "fxMode": "none",
     "real": false,
     "taxMode": "bogus"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_fail_korea_fx_null_with_fx_none",
@@ -11772,7 +12137,8 @@
      ],
      "value": null
     }
-   ]
+   ],
+   "record": "extended"
   },
   {
    "id": "m3_fail_fx_null_ignored_by_simple",
@@ -11814,7 +12180,8 @@
      ],
      "value": null
     }
-   ]
+   ],
+   "record": "extended"
   },
   {
    "id": "m3_fail_invalid_options_null_deduction",
@@ -11847,7 +12214,8 @@
     "real": false,
     "taxMode": "korea",
     "taxDeductionKrw": null
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_fail_invalid_options_negative_deduction",
@@ -11879,7 +12247,8 @@
     "fxMode": "none",
     "real": false,
     "taxDeductionKrw": -1
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_fail_invalid_options_unknown_policy",
@@ -11911,7 +12280,8 @@
     "fxMode": "none",
     "real": false,
     "contributionPolicy": "bogus"
-   }
+   },
+   "record": "extended"
   },
   {
    "id": "m3_fail_invalid_options_withholding_100",
@@ -11943,7 +12313,8 @@
     "fxMode": "none",
     "real": false,
     "dividendWithholdingPct": 100
-   }
+   },
+   "record": "extended"
   }
  ]
 }

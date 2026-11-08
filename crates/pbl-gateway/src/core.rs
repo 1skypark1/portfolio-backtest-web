@@ -1,12 +1,14 @@
-//! The ledger plus its fold: the only place that writes events. Every commit goes through [`Core::commit`], which appends
-//! to the ledger (L3 durable) and only then updates the in-memory view, so the view never gets ahead of the chain.
+//! The ledger plus its fold: the only place that writes events. Every commit goes through [`Core::commit_all`] (or
+//! [`Core::commit`] for one event), which appends to the ledger in one transaction (L3 durable) and only then updates the
+//! in-memory view, so the view never gets ahead of the chain. The one exception is [`Core::flush_system_halts`], which
+//! writes the pending memory halts itself because a failure there must not raise a new one.
 
 use crate::nytime;
 use crate::view::LedgerView;
 use pbl_account::code::Code;
 use pbl_account::event::{Event, EventError, Halt, HaltBy};
 use pbl_account::time::Millis;
-use pbl_ledger::{Ledger, LedgerError};
+use pbl_ledger::{Ledger, LedgerError, NewEvent};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -106,16 +108,44 @@ impl Core {
         self.ledger.verify().is_ok()
     }
 
-    /// Append one event. On `Err` nothing was recorded (or only the anchor failed, which the next start repairs) and the
-    /// error code is in [`Core::memory_halt_codes`].
+    /// Append one event; see [`Core::commit_all`] for what an `Err` leaves behind.
     pub fn commit(&mut self, now: Millis, ev: &Event) -> Result<u64, CommitError> {
-        let (kind, v, payload) = ev.to_parts().map_err(|_| CommitError::Encode)?;
-        match self.ledger.append(now.0, &kind, v, &payload) {
-            Ok(stored) => {
-                let at = pbl_ledger::parse_ts(&stored.ts).map(Millis).unwrap_or(now);
-                self.view.apply(stored.seq, at, ev);
-                Ok(stored.seq)
+        let seqs = self.commit_all(now, std::slice::from_ref(ev))?;
+        Ok(seqs[0])
+    }
+
+    /// Append one judgment's events, in order, in one ledger transaction (section 8.11 L3), and fold them into the view
+    /// once that transaction is committed. Returns their `seq`s. An event that does not encode is `Encode` and nothing is
+    /// written. On `Failed` the error code is in [`Core::memory_halt_codes`] and either nothing was recorded and the view is
+    /// unchanged, or the whole list was committed anyway (only the anchor write failed, or the commit reported an error
+    /// after its frame reached the disk); then the view folds the list too, as the next start would, so a committed `HALT`
+    /// and its `orderIds` are in force even after [`Core::flush_system_halts`] clears the memory halt.
+    pub fn commit_all(&mut self, now: Millis, evs: &[Event]) -> Result<Vec<u64>, CommitError> {
+        let parts = evs
+            .iter()
+            .map(|ev| ev.to_parts())
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| CommitError::Encode)?;
+        let new: Vec<NewEvent<'_>> = parts
+            .iter()
+            .map(|(kind, v, payload)| NewEvent {
+                kind,
+                v: *v,
+                payload,
+            })
+            .collect();
+        let before = self.ledger.tip().0;
+        let result = self.ledger.append_all(now.0, &new);
+        // One transaction: the ledger tip moved by the whole list or not at all.
+        let committed = self.ledger.tip().0 == before + evs.len() as u64;
+        if committed {
+            let at = Millis(self.ledger.tip_time_ms());
+            for (i, ev) in evs.iter().enumerate() {
+                self.view.apply(before + 1 + i as u64, at, ev);
             }
+        }
+        match result {
+            Ok(stored) => Ok(stored.iter().map(|s| s.seq).collect()),
             Err(e) => {
                 let code = ledger_error_code(&e);
                 self.memory_halts.insert(code);

@@ -10,6 +10,28 @@
 - 한계(#21 몫): `useResource`의 자체 401 처리, `LogScreen`·`RebalanceScreen`·`TargetDialog`·`LoginScreen`·`PushToggle`은 아직 HTTP 함수를 직접 부른다. 홈에 든 `TargetDialog`와 `PushToggle`도 그렇다. 재검토는 하지 않았다(차단 수정이 한 줄 규칙과 시험 하나다).
 - 게이트: 워크트리 `npm run check` 통과(vitest 839·건너뜀 42), `npm run test:e2e` 144건 통과. 병합 전 원본 체크아웃에서 `check`를 다시 돈다.
 
+## 2026-11-08: #16 장부 일괄 추가 (구현 세션, Claude Opus 5.5 high)
+
+- 한 일: `pbl-ledger`에 `NewEvent`와 `Ledger::append_all(now_ms, &[NewEvent])`를 더했다. 목록을 SQLite 트랜잭션 하나로 추가한다. L2 체인과 L6 시각(모두 `max(now, tip)`)은 이벤트마다 적용하고, 앵커는 커밋 뒤 마지막 이벤트로 한 번 쓴다. 게이트웨이 `Core::commit_all`은 장부 tip이 목록 길이만큼 움직였을 때만 투영에 접고, 실패하면 그 코드로 메모리 정지다. `append`와 `commit`은 이 경로에 맡겨서 쓰기 경로가 하나다. 기존 커밋 호출부는 바꾸지 않았다(#17–#19 몫). CONTRACT §8.11에도 적었다. L3에는 "한 판정의 이벤트는 한 트랜잭션으로 커밋한다", 전부 남거나 하나도 남지 않는다는 것, 커밋 뒤에 접는다는 것을 넣었다. L5에는 묶음의 앵커 갱신을 넣었다.
+- 시험(장부): 한 건씩 넣은 결과와 같은지(seq·해시·시각·앵커), 도중 ABORT·무음 드롭 트리거, kind·시계·시각 범위 거부, 빈 목록, 커밋 뒤 앵커 실패(지연 3 복구), 묶음 SIGKILL 16회(묶음 경계에서만 끊기고 지연은 0 또는 3)를 더했다.
+- 시험(게이트웨이 `tests/commit_all.rs`): 한 건씩 커밋한 것과 같은 접기와 재시작 재생, 쓰기 전 거부, 앵커 실패 뒤 접기, 정지를 flush한 뒤에도 남는 `HALT`, 빈 목록을 본다. 기존 장부·게이트웨이 시험은 고치지 않고 통과했다.
+- 1차 검토: 차단 2, 수정 권장 3.
+  - 차단 1(Standards): 앵커만 실패하면 커밋된 목록을 투영에 접지 않았다. 그러면 정지를 flush한 뒤 커밋된 `HALT`의 `orderIds`가 재시작 전까지 보이지 않는다. 고쳤다(636bdca).
+  - 차단 2(Spec (c)): DA7 앵커 지연 경보. 묶음을 커밋한 뒤 강제 종료되면 지연이 묶음 길이가 되어 Attention이 뜬다. 아직 묶음 호출자가 없어 [#17 댓글](https://github.com/1skypark1/portfolio-backtest-web/issues/17#issuecomment-6717932739)로 넘겼다. data-auditor도 같은 항목을 수정 권장으로 보고 미루기를 받아들였다.
+  - 수정 권장은 Spec (b) 세 건이다: L5 수정, `append`·`commit` 위임, `anchor_lag` 주석.
+  - 세지 않은 것: Spec (a) "Core에서 목록 중간 삽입 실패를 시험하지 못함". 장부 연결이 비공개라 주입할 수 없고, 장부 시험이 이 경우를 덮어서 리뷰어가 받아들였다. 다시 셀지는 지휘 세션이 판단한다.
+- 재검토(636bdca): 차단 0. data-auditor: 차단 0, 수정 권장 1(DA7, 위와 같은 항목).
+- 게이트: 원본 체크아웃(트리 `e7424e091fc7`)에서 `check`가 통과했다. vitest 856(건너뜀 1: wasm↔native, `check:data`가 돌린다), pytest 933, 실데이터 4/4, cargo(장부 57, 게이트웨이 전체, 무시 0), 도구 60. 데이터·엔진 경로가 아니라서 `check:data`는 돌리지 않았다.
+
+## 2026-11-08: #13 엄격 대조: 필드 카탈로그와 사례 분류 (구현 세션, Claude Sonnet 5.5 medium)
+
+- 한 일: `scripts/verify_engine.py`의 필드 카탈로그(`FIELD_CATALOG`)가 비교 방식과 필수 여부를 한 곳에서 정한다. 필수 필드가 어느 한쪽에 없거나, 카탈로그 밖 필드가 있거나, 컨테이너 타입이 다르거나(null이 빈 컨테이너를 대신하지 못한다), rolling 표본 수·열 길이가 다르면 사례·필드 이름과 함께 차이다. 중첩(`periodPartial`, `rolling`, 사건, `taxEstimate`의 연도·합계·미실현)도 엄격하다. 사례 행렬(`engine_cases.json`)의 사례마다 `record`(base·extended)를 `build_cases()`만 정하고, Rust `run_cases`와 Python `run_cases`는 읽기만 한다(두 언어의 `uses_m3` 판정 삭제). 성공 기록이 `record`를 되돌려 싣고 대조가 행렬과 맞대며, 행렬에 있는데 두 출력에 없는 사례도 차이다. 레거시 예외는 이름 붙은 `ts-2026-11-05`뿐이고 `--engine-legacy`·`--reference-legacy`로 그 쪽에만 준다. 이름 없는 관용이던 `--skip-fifo`는 지웠다. CONTRACT §4 해석 확정 19에 엄격 규칙과 레거시 예외를 적었다.
+- 시험: pytest 369(건너뜀 2, 기존 그대로)에 누락 필드, 카탈로그 밖 필드, null·타입 오류, rolling 길이, 확장 기록 필수·금지, 사건·세금 추정 중첩, 레거시 이름, 행렬 대조 시험을 더했다. Rust `run_cases`에 `record_kind` 단위 시험을 더했다.
+- 게이트: 원본 체크아웃 `check` 통과(vitest 856·건너뜀 1: wasm↔native, `check:data`가 돈다), `check:data` 통과: Rust↔Python 대조 371건, 차이 0. 숨어 있던 실제 차이는 나오지 않았다.
+- 1차 검토: 차단 1, 수정 권장 8 (모두 반영). 차단은 `to_protocol`에서 `record` 바인딩이 가려져 `extended` 판정이 항상 거짓이 되던 것으로, 단위 시험이 못 잡고 실데이터 대조에서만 드러났을 자리였다. data-auditor 감사: 차단 0, 수정 권장 3(`--skip-fifo` 삭제, 행렬에만 있는 사례 보고, `periodPartial` 존재 비교)을 반영했다.
+- 남은 것: 사건의 `realizedGainKrw`·`taxKrw`는 korea에서도 둘 다 빠지면 통과한다(출력만으로는 `taxMode`를 몰라서). 필수로 만들려면 사례 옵션을 대조에 넘겨야 한다. 중복 `year` 행과, 잘못된 `record`를 계산 뒤에야 거부하는 순서는 선택 항목으로 두었다. wasm 경로와 TS 결과 타입 검사는 #14다.
+- 마찰: 워크트리에는 `.venv`가 없어 pytest를 원본의 venv로 돌렸다. `tests/` 전체 pytest는 3분이라 포그라운드 120초 제한에 걸려 백그라운드로 넘어간다(파일 단위로 나눠 돌릴 것).
+
 ## 2026-11-08: #22 라우터가 주소 전체를 소유 (구현 세션, Claude Sonnet 5.5 medium)
 
 - 한 일: `src/router/`(router.ts, tabs.ts)가 hash 해석(탭 경로, 공유 링크, 둘이 함께 `#/탭?config=...`)과 유일한 `hashchange` 듣기를 맡는다. 공유 링크는 라우터가 읽어 스토어의 `applyShare`로 넘기고 주소에서 지우되, 탭 경로는 남긴다. `queueMicrotask` 우회와 스토어의 hashchange 듣기, `features/account/route.ts`를 없앴다. 탭 목록은 `tabs.ts` 한 곳이고 Nav는 아이콘만 얹는다. 관문, URL, 탭 순서는 그대로다.
