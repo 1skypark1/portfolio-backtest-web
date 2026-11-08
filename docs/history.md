@@ -2,6 +2,15 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-08: #17 점검 판정 ①: 대사와 첫 대사 (구현 세션, Claude Sonnet 5.5 high)
+
+- 한 일: 게이트웨이 점검 루프의 대사 단계(`reconcile_phase`)를 새 순수 module `crates/pbl-gateway/src/judgment.rs`의 `judge_reconcile`로 옮겼다. 입력은 `&LedgerView`(질의), 관측, 주문 목록, `now`, 설정, R7 대기 시작 시각이고 출력은 커밋할 이벤트의 순서 있는 목록, 보내야 할 알림, 대사 결과(`reconcile_ok`, `deferred`), 다음 대기 시작 시각이다. Core·IO·시계 읽기가 없다. 첫 대사와 정기 대사가 같은 모양(이벤트 목록)이고, 루프는 목록을 `Core::commit_all` 한 번으로 커밋한 뒤 알린다. 이 경로의 `let _ = core.commit` 결과 버리기가 없어졌다. 목록 일부만 장부에 남는 일이 없고, 커밋이 실패하면 `LEDGER_WRITE_FAILED` 메모리 정지다(앵커만 실패해 목록이 반영됐으면 알림은 보낸다). 이벤트 종류·페이로드·`v`는 바뀌지 않았다. 알림 기록 `NOTIFY_SENT`는 목록 안에서 `HALT` 뒤, `RECONCILE` 앞에 같은 자리로 들어간다(첫 대사는 맨 뒤, 이전과 같다). N4 판정은 `may_notify` 한 곳이다.
+- 범위 판단: R7 대기(`defer_unexplained`)와 R8 체결 행·종가 보강은 같은 이벤트 목록의 일부라서 이 티켓에서 함께 옮겼다(#18 몫이던 것). #18에는 이 둘의 전용 순수 시험과 루프에 남은 `collect_closes`(어떤 종목의 종가를 물을지) 정리가 남는다. P11·P13 정산과 `LedgerView` 원시 필드 읽기 정리는 #19다. 종가 보강은 목록에 막 들어간 체결도 읽어야 해서 판정이 `LedgerView`를 복제해 목록을 접어 본다(`Clone`을 더함, 종가가 있을 때만).
+- #16에서 넘어온 DA7: 묶음 커밋 뒤 앵커 전에 죽으면 다음 시작의 앵커 지연이 묶음 길이라 경보가 떴다. `Core`가 열 때 앵커 뒤 꼬리의 `ts`가 모두 같으면 경보 대상에서 뺀다(`anchor_lag_to_announce`). 한계(CONTRACT L5에 적음): 한 점검의 여러 커밋도 같은 `ts`를 가질 수 있어 앵커 쓰기가 연달아 실패한 꼬리나 같은 `ts`로 꾸민 꼬리는 이 경보가 못 잡는다. 앵커 자체가 키 없는 해시라 원래 한계가 있었다.
+- 시험: `tests/judgment.rs`(순수, 12개: 첫 대사 유예·순서·빈 목록, 외부 주문과 체결 행, 수동 매칭 이벤트 순서, R5 대기 시작·유지·종료·재시작, R3 누락 정지, N4, R8 종가 보강, 같은 목록 안 체결의 종가 보강, 입력만의 함수), `tests/judgment_commit.rs`(수동 매칭 목록이 통째로 커밋되고 재시작이 같은 상태를 접는다, 장부가 거부하면 일부도 남지 않는다: X6), `tests/commit_all.rs`에 앵커 꼬리 2개를 더했다. 기존 게이트웨이 통합 시험(rules, recheck, scenarios, gaps, start, http, admin 등)은 고치지 않고 통과했다.
+- 1차 검토: 차단 0, 수정 권장 10 (Standards 6, Spec 4). 반영: 커밋 실패 때 알림을 버리던 것(앵커만 실패해 목록이 반영된 경우 소유자가 알림을 못 받고 N4가 다음을 막는다)을 고쳤다. N4 중복을 `may_notify` 한 곳으로 모았다. 문서(모듈·GLOSSARY)의 완료 시제를 범위에 맞게 줄였다. `dec_bp` 공개 범위와 import를 정리했다. 미룸: 판정이 `LedgerView` 원시 필드를 읽는다(#19), `reconcile_ok`·`deferred`를 enum으로 묶기, 판정을 `pbl-account`로 옮기기(`LedgerView`·`OrderLists`에 기대서 게이트웨이에 둠. 후속). data-auditor: 차단 0(이벤트 종류·페이로드·순서가 모든 가지에서 같음). 재검토(DA7·알림): 차단 0, 수정 권장 3(같은 `ts` 휴리스틱의 한계를 문서에 반영함).
+- 게이트: 워크트리에서 vitest 815·건너뜀 42(워크트리라 실데이터·`.venv` 없음)와 cargo 전체 통과. 원본 체크아웃 게이트는 병합 줄에 적는다.
+
 ## 2026-11-08: #20 게이트웨이 세션 (구현 세션, Claude Sonnet 5.5 medium)
 
 - 한 일: `Gateway` interface 하나(`src/api/gateway.ts`)와 adapter 둘(HTTP, 정본 API 예시로 답하는 메모리 가짜 `src/api/memoryGateway.ts`). 세션 module `src/api/gatewaySession.ts`가 상태 읽기, 늦은 답 버리기(읽기 순서와 세션 세대), 401 해석, 오류 문구를 맡는다. 세션 만료 401은 로그인 화면(안내 문장 "로그인이 끝났습니다")으로 보내고, 목표용 패스키 서명 확인의 401은 그 동작에만 `SIGNATURE_REJECTED` 안내를 내며 세션을 유지한다. 홈 화면이 세션의 gateway를 쓰고, 정지·목표 취소·읽기 중 만료가 모두 한 규칙을 지난다(X5).
