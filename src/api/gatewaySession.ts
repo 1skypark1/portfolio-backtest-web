@@ -1,0 +1,143 @@
+// The gateway session: what the account screens see of the gateway. It owns the status read that opens a session, the
+// answers' order (a late one is dropped), what a 401 means, and the Korean sentence for a gateway error. A screen is
+// handed `gateway`, asks for what it needs, and never decides on its own what a 401 is.
+//
+// Not React: `session.tsx` hands this to the screens through context, and the tests drive it with the memory adapter.
+
+import { GatewayError, type Gateway, type Status } from './gateway'
+
+export type Phase =
+  | { kind: 'checking' }
+  /** `expired` is true when a session that was open ended; false when there was none to begin with (or the owner signed out). */
+  | { kind: 'anon'; expired: boolean }
+  | { kind: 'authed'; status: Status }
+  | { kind: 'error'; error: GatewayError }
+
+export interface GatewaySession {
+  /** The adapter, guarded: a 401 from a call that needs a session ends the session (the login screen takes over). */
+  readonly gateway: Gateway
+  /** Reads the status. Only the newest read is reported. */
+  load(): Promise<void>
+  /** Marks the check as running again (after a login, or a retry), then reads. */
+  restart(): Promise<void>
+  /** A read or action came back 401: the session is over. */
+  expire(): void
+  signOut(): Promise<void>
+  /** The screen went away: nothing more is reported. */
+  dispose(): void
+}
+
+/** Calls whose 401 is about the passkey or the enrolment, never about an open session. */
+const OPEN_CALLS = new Set<keyof Gateway>(['authOptions', 'authVerify', 'enrollOptions', 'enrollVerify', 'logout'])
+const CALLS: (keyof Gateway)[] = [
+  'getStatus', 'getAccount', 'getPlansCurrent', 'getTarget', 'getFillsSummary', 'getContribution', 'getLog',
+  'postHalt', 'postSkip', 'deletePendingTarget', 'postTarget',
+  'authOptions', 'authVerify', 'logout', 'enrollOptions', 'enrollVerify', 'getPushKey', 'postSubscribe',
+]
+
+/** Word for one rejected passkey signature of a target change (the gateway itself says SESSION_REQUIRED, a 401). */
+export const SIGNATURE_REJECTED = 'SIGNATURE_REJECTED'
+
+export function createGatewaySession(adapter: Gateway, onPhase: (phase: Phase) => void): GatewaySession {
+  // `epoch` names one session: it moves when the session ends, begins, or the screen goes. A 401 only counts for the
+  // session that sent the request. `readSeq` orders the status reads.
+  let epoch = 0
+  let readSeq = 0
+  let kind: Phase['kind'] = 'checking'
+  let disposed = false
+
+  const emit = (phase: Phase): void => {
+    kind = phase.kind
+    if (!disposed) onPhase(phase)
+  }
+
+  const expire = (): void => {
+    epoch += 1
+    readSeq += 1
+    emit({ kind: 'anon', expired: true })
+  }
+
+  const gateway = {} as Record<string, unknown>
+  for (const name of CALLS) {
+    gateway[name] = async (...args: unknown[]): Promise<unknown> => {
+      const mine = epoch
+      try {
+        return await (adapter[name] as (...a: unknown[]) => Promise<unknown>)(...args)
+      } catch (error) {
+        if (!(error instanceof GatewayError) || error.status !== 401) throw error
+        if (OPEN_CALLS.has(name)) {
+          // The fresh signature a target change needs: a 401 there is that one signature, and the session stays.
+          if (name === 'authVerify' && args[1] === 'target') throw new GatewayError(401, SIGNATURE_REJECTED)
+          throw error
+        }
+        if (mine === epoch && !disposed) expire()
+        throw error
+      }
+    }
+  }
+
+  const load = async (): Promise<void> => {
+    const mine = (readSeq += 1)
+    try {
+      const status = await adapter.getStatus()
+      if (mine !== readSeq) return
+      if (kind !== 'authed') epoch += 1
+      emit({ kind: 'authed', status })
+    } catch (error) {
+      if (mine !== readSeq) return
+      if (error instanceof GatewayError && error.status === 401) emit({ kind: 'anon', expired: false })
+      else emit({ kind: 'error', error: error instanceof GatewayError ? error : new GatewayError(0, 'unexpected') })
+    }
+  }
+
+  return {
+    gateway: gateway as unknown as Gateway,
+    load,
+    async restart() {
+      readSeq += 1
+      emit({ kind: 'checking' })
+      await load()
+    },
+    expire,
+    async signOut() {
+      try {
+        await adapter.logout()
+      } catch (error) {
+        // 401 means there was nothing to end; any other failure leaves the session where it was.
+        if (!(error instanceof GatewayError && error.status === 401)) throw error
+      }
+      epoch += 1
+      readSeq += 1
+      emit({ kind: 'anon', expired: false })
+    },
+    dispose() {
+      disposed = true
+      epoch += 1
+      readSeq += 1
+    },
+  }
+}
+
+/** What a failed read or action means to the owner, in one line. */
+export function errorText(error: unknown): string {
+  if (!(error instanceof GatewayError)) return '예기치 않은 오류가 났습니다.'
+  switch (error.code) {
+    case 'network':
+      return '게이트웨이에 연결하지 못했습니다. Tailscale 연결과 Mac이 켜져 있는지 확인하세요.'
+    case 'bad_response':
+      return '게이트웨이의 답을 읽지 못했습니다. 이 주소가 게이트웨이를 가리키는지 확인하세요.'
+    case 'RATE_LIMITED':
+      return '요청이 많아 잠시 막혔습니다. 잠시 뒤에 다시 시도하세요.'
+    case 'ORIGIN_MISMATCH':
+      return '요청이 허용된 주소에서 오지 않았습니다. 홈 화면 앱의 주소를 확인하세요.'
+    case SIGNATURE_REJECTED:
+      return '패스키 서명이 받아들여지지 않았습니다. 로그인은 그대로입니다. 다시 시도하세요.'
+    case 'SESSION_REQUIRED':
+      return SESSION_ENDED_TEXT
+    default:
+      return `게이트웨이가 오류를 돌려주었습니다(${error.code}).`
+  }
+}
+
+/** Shown on the login screen when an open session ended. */
+export const SESSION_ENDED_TEXT = '로그인이 끝났습니다. 다시 로그인하세요.'

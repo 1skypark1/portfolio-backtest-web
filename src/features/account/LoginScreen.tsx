@@ -33,7 +33,7 @@ function enrollMessage(error: unknown): string {
   return errorText(error)
 }
 
-export function LoginScreen({ onSignedIn }: { onSignedIn(): void }) {
+export function LoginScreen({ onSignedIn, notice = '' }: { onSignedIn(): void; notice?: string }) {
   const [busy, setBusy] = useState<'login' | 'enroll' | null>(null)
   const [error, setError] = useState('')
   const [enrolled, setEnrolled] = useState<string | null>(null)
@@ -75,6 +75,11 @@ export function LoginScreen({ onSignedIn }: { onSignedIn(): void }) {
       <h1 className="acct-h1" id="login-title">
         로그인
       </h1>
+      {notice ? (
+        <p className="acct-notice" role="status" data-testid="login-expired">
+          {notice}
+        </p>
+      ) : null}
       <p className="acct-muted">실계좌 화면은 패스키로 로그인한 뒤에 열립니다. 실험실은 로그인 없이 쓸 수 있습니다.</p>
       {!supported ? (
         <p className="acct-notice" role="alert" data-testid="no-passkeys">

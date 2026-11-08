@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type DependencyList } from 'react'
-import { GatewayError } from '../../api/gateway'
+import { GatewayError, type Gateway } from '../../api/gateway'
 import { useSession } from './session'
 
 export type Resource<T> = { status: 'loading' } | { status: 'ready'; data: T } | { status: 'error'; error: GatewayError }
 
 /**
  * Loads something from the gateway when it mounts and when `deps` change; `reload` loads it again. The last data stays
- * on screen while a reload runs. A 401 ends the session (the login screen takes over); other failures are returned.
+ * on screen while a reload runs. A 401 ends the session (the login screen takes over): the guarded `gateway` it hands to `load` does that itself,
+ * and a `load` that still calls the HTTP functions directly is covered by the 401 check here until its screen moves over.
+ * Other failures are returned.
  */
-export function useResource<T>(load: (signal: AbortSignal) => Promise<T>, deps: DependencyList): { state: Resource<T>; reload(): void } {
+export function useResource<T>(load: (signal: AbortSignal, gateway: Gateway) => Promise<T>, deps: DependencyList): { state: Resource<T>; reload(): void } {
   const session = useSession()
   const [state, setState] = useState<Resource<T>>({ status: 'loading' })
   const [tick, setTick] = useState(0)
@@ -19,7 +21,7 @@ export function useResource<T>(load: (signal: AbortSignal) => Promise<T>, deps: 
     const controller = new AbortController()
     setState((prev) => (prev.status === 'ready' ? prev : { status: 'loading' }))
     loadRef
-      .current(controller.signal)
+      .current(controller.signal, session.gateway)
       .then((data) => {
         if (!controller.signal.aborted) setState({ status: 'ready', data })
       })
