@@ -1,17 +1,23 @@
-//! The check judgment: what the ledger should record after a check has read the broker (section 8.5 R2-R9, 8.11 L3, L8).
+//! The check judgment: what the ledger should record after a check has read the broker (section 8.5 P2-P13, R2-R9, 8.11 L3,
+//! L8).
 //!
-//! A judgment is a value function. It takes the ledger state ([`LedgerView`]), the observation, the order lists, the clock
+//! A judgment is a value function. It takes the ledger state ([`LedgerState`]), the observation, the order lists, the clock
 //! reading and the configuration, and returns the events to commit, in the order they must be committed, plus the report
-//! facts. It holds no [`crate::core::Core`], does no I/O and reads no clock, so a rule is tested by folding events into a view,
-//! calling it and asserting the list (no fake HTTP server, temporary ledger or token lock). The check loop commits the list in
-//! one ledger transaction and notifies.
+//! facts. It holds no [`crate::core::Core`], does no I/O and reads no clock or randomness (plan ids come from a generator the
+//! caller passes), so a rule is tested by folding events into a view, calling it and asserting the list (no fake HTTP server,
+//! temporary ledger or token lock). It reads the ledger state only through the [`LedgerState`] queries, never the fold's raw
+//! fields. The check loop commits each list in one ledger transaction and notifies.
 //!
-//! So far this is the reconcile judgment: orders and fills the lists show (R4, R8), the external and the manually matched order
-//! (P13), the mismatch halt (R5), the wait for a position change the lists do not explain yet (R7) and the first reconcile (L8).
-//! The R7 and R8 pieces sit here because they are events of the same ordered list. Which closes R8 asks the broker for, and
-//! which answered days it may use, is decided here too ([`closes_to_ask`]); the check loop only makes the read. The plan
-//! settlement (P11, P13) and the plan phase are still decided in the check loop. The first and the regular reconcile have the
-//! same shape: events out.
+//! A check asks, in this order:
+//! - what to read: the closed-list window (R4, [`order_window`]) and, once the lists are in, which closes (R8,
+//!   [`closes_to_ask`]);
+//! - whether a pending target is in force (T2, [`judge_target`]) and whether the observation can be used (P2,
+//!   [`judge_observation`]);
+//! - the reconcile ([`judge_reconcile`]): orders and fills the lists show (R4, R8), the external and the manually matched
+//!   order (P13), the mismatch halt (R5), the wait for a position change the lists do not explain yet (R7) and the first
+//!   reconcile (L8). The first and the regular reconcile have the same shape: events out;
+//! - the plan settlement with the reconcile in force (P11, P13, [`judge_settlement`]);
+//! - the plan phase (P3-P12 and the forced plan of section 8.11, [`judge_plan`]).
 
 use crate::broker::{FillInfo, Observation, OrderLists};
 use crate::nytime;

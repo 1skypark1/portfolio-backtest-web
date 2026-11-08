@@ -1,7 +1,9 @@
-//! The check: observe, reconcile, plan, record (section 8.5 P2-P13, 8.9, 8.11 L8).
+//! The check loop: read, lock, commit, notify (section 8.5 P2-P13, 8.9, 8.11 L3, L8).
 //!
-//! The reads happen without the core lock (they take seconds and the API must keep answering); the decisions and every ledger
-//! write happen in one locked pass over the finished observation, so a plan is always made from one consistent snapshot.
+//! The reads happen without the core lock (they take seconds and the API must keep answering). Then, in one locked pass over the
+//! finished observation, each phase asks the check judgment ([`crate::judgment`]) what to record, commits its list in one
+//! ledger transaction and queues its notices, so a plan is always made from one consistent snapshot. The rules are in the
+//! judgment; the loop decides nothing of its own.
 
 use crate::broker::{Broker, Observation, OrderLists, ReadFail};
 use crate::clock::GwClock;
@@ -440,8 +442,13 @@ impl Gateway {
         let recon = self.reconcile_phase(core, cfg, &snap, &hash, &lists, now, notify, &mut report);
         report.reconcile_ok = recon;
 
-        // ---- plan states that follow the broker's lists
-        self.settle_plans(core, now, recon == Some(true));
+        // ---- plan states that follow the broker's lists (P11, P13), read with the reconcile in force; a failure is a memory
+        // halt (L3) and the next check settles again
+        let _ = commit_list(
+            core,
+            now,
+            &judge_settlement(&core.view, now, recon == Some(true)),
+        );
 
         // ---- plan
         let halt_codes = core.all_halt_codes();
@@ -514,15 +521,6 @@ impl Gateway {
         // The list is in force, `NOTIFY_SENT` with it, so its notice goes out (N4 would block the next one).
         notify.extend(judged.notify);
         judged.reconcile_ok
-    }
-
-    /// P13 and P11 after the reconcile: the judgment decides from the ledger state with the reconcile in force, one ledger
-    /// transaction records it. A failure is a memory halt (L3); the next check settles again.
-    fn settle_plans(&self, core: &mut Core, now: Millis, reconcile_ok: bool) {
-        let events = judge_settlement(&core.view, now, reconcile_ok);
-        if !events.is_empty() {
-            let _ = core.commit_all(now, &events);
-        }
     }
 }
 
