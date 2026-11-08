@@ -20,7 +20,7 @@ scripts/validate_data.py      검증. 실패 시 exit 1
 scripts/verify_engine.py      Python 독립 계산기 ↔ Rust 엔진 대조(`pbl-engine`의 `run_cases`)(지표·금액·기간 수익률·상관계수·신뢰도). 대조 입력 `engine_cases.json`의 `mutations`는 데이터셋 사본을 양쪽이 같게 고쳐 잘못된 데이터 거절까지 대조한다
 public/data/manifest.json, dataset.json  프런트엔드 데이터. 로컬 모드 전용(§6)
 public/data/market.json       시장 시계열(§9). 백테스트 데이터셋과 별개 파일. 로컬 모드 전용(§6), gitignore
-crates/pbl-engine/            Rust 엔진(계약 §2~§4). DOM·JS 의존 금지. `run_cases` 바이너리는 대조 케이스를 돌려 `data/verification/engine_output_rust.json`을 쓴다. M3 규칙을 쓰는 케이스(옵션에 `contributionPolicy`·`taxMode`·`taxDeductionKrw`·`dividendWithholdingPct` 키가 있거나 포트폴리오에 `bounds` 키가 있음, 값이 기본이어도 같다)의 성공 기록에는 기존 키에 더해 `rebalances`(사건마다 `date`, `trigger`, `decisionDate`, `trades`(보유 자산 순서의 배열), `cost`, `tax`, `realizedGainKrw`, `taxKrw`. korea가 아니면 마지막 둘은 null), `taxEstimate`(없으면 null), `warningCodes`(정렬한 집합)가 붙는다. 이전 케이스의 기록은 M3 키(`rebalances` 등)가 없는 채로 그대로다. 모든 성공 기록에는 M2 잔여에서 `periodPartial`(`annualReturns`·`monthlyReturns` 각각 기간 키별 참/거짓)과 `rolling`(`3y`·`5y` 각각 `dates`·`cagr`·`volatility`)이 더해졌다. 대조는 두 쪽이 모두 갖고 있을 때만 이 키를 비교한다(얼린 TS 기록에는 없다). `--full`은 결과 전체를 직렬화한 대로 `engine_output_rust_full.json`에 쓴다(호환 증거, 커밋하지 않음)
+crates/pbl-engine/            Rust 엔진(계약 §2~§4). DOM·JS 의존 금지. `run_cases` 바이너리는 대조 케이스를 돌려 `data/verification/engine_output_rust.json`을 쓴다. 사례 행렬이 `"record": "extended"`로 표시한 케이스(`build_cases()`가 정한다. 옵션에 `contributionPolicy`·`taxMode`·`taxDeductionKrw`·`dividendWithholdingPct` 키가 있거나 포트폴리오에 `bounds` 키가 있음, 값이 기본이어도 같다. 실행기는 읽기만 한다)의 성공 기록에는 기존 키에 더해 `rebalances`(사건마다 `date`, `trigger`, `decisionDate`, `trades`(보유 자산 순서의 배열), `cost`, `tax`, `realizedGainKrw`, `taxKrw`. korea가 아니면 마지막 둘은 null), `taxEstimate`(없으면 null), `warningCodes`(정렬한 집합)가 붙는다. `base` 케이스의 기록은 M3 키(`rebalances` 등)가 없다. 모든 성공 기록은 `record`를 되돌려 싣는다. 모든 성공 기록에는 M2 잔여에서 `periodPartial`(`annualReturns`·`monthlyReturns` 각각 기간 키별 참/거짓)과 `rolling`(`3y`·`5y` 각각 `dates`·`cagr`·`volatility`)이 더해졌다. 대조는 엄격하다(해석 확정 19): 필수 필드가 없거나 카탈로그 밖 필드가 있으면 차이다. 얼린 TS 기록만 `--engine-legacy ts-2026-11-05`로 이름 지어 면제한다. `--full`은 결과 전체를 직렬화한 대로 `engine_output_rust_full.json`에 쓴다(호환 증거, 커밋하지 않음)
 crates/pbl-wasm/              wasm-bindgen 래퍼. `npm run build:wasm`이 gitignore된 `src/wasm/pkg`를 만든다
 src/engine/types.ts           엔진과 UI가 공유하는 결과 타입(엔진 코드는 없다)
 src/engine-client/            UI와 엔진 사이의 이음새(Worker, `EngineApi`, wasm 어댑터)
@@ -326,6 +326,16 @@ M2 뒤에 독립 계산기가 이 세 곳을 계약 문장만으로 새로 쓰�
 1. **`PeriodReturn.partial`.** 기간은 기준이 이전 기간의 마지막 거래일 종가이고 달력이 그 기간의 마지막 거래일을 확인해 줄 때 온전하다. 첫 기간은 시작일(초기금 0이면 첫 납입일)에 시작하므로, 시작일과 같은 달(해)에 있으면 `partial`이다. 시작일이 달의 첫 거래일이어도 그렇다(시작일의 수익률이 들어 있지 않다). 시작일이 달의 마지막 거래일이면 다음 달이 첫 기간이고 온전하다. 마지막 기간은 종료일 다음 행이 다른 기간에 있어야 온전하다. 종료일이 데이터의 마지막 행이면 다음 거래일을 알 수 없으므로 `partial`이다(달력 리밸런싱과 같은 원칙). 사이의 기간은 항상 온전하다. 한 기간이 첫째이자 마지막일 수 있다.
 2. **Rolling.** 윈도 길이 `W`(756, 1260)는 일간수익률의 개수다. 표본은 월말 거래일(다음 행이 다른 달에 있는 행, 데이터의 마지막 행은 아니다)이고, 그 날까지 첫 자금 행부터 `W`개의 수익률이 있어야 한다. 윈도의 CAGR은 `(지수_끝/지수_기준)^(365.25/달력일수) − 1`이고 기준은 윈도 첫 수익률 직전 행의 TWR 지수, 달력일수는 두 행의 날짜 차이다(첫 윈도의 기준은 첫 자금 행의 매수 후 지수, 해석 확정 2). 변동성은 윈도 안 `W`개 일간수익률의 표본표준편차 × √252다. 실행 기간이 `W`보다 짧으면 표본이 없다. Rolling CAGR은 기간 수익률처럼 시작 매수 비용을 지니지 않는다(첫 윈도의 기준이 매수 후 지수라 `W`개 수익률로 끝난 첫 표본은 머리 숫자 `CAGR`과 비용만큼 다르다). 데이터의 마지막 행은 월말이어도 표본에서 빠지고 다음 업데이트에 들어온다(월간 수익률 표는 그 행을 `partial`로 싣는다).
 3. **MDD 동률.** 고점은 지수가 직전 고점을 **엄격하게** 넘을 때만 바뀌므로, 같은 수준의 고점이 여럿이면 가장 이른 행이 고점일이다. 최대 낙폭은 더 깊어질 때만(엄격) 바뀌므로 같은 깊이가 여럿이면 가장 이른 저점이다. 회복일은 저점 다음 행부터 지수가 고점 수준 **이상**이 되는 첫 행이다(정확히 닿는 것도 회복).
+
+#### 해석 확정 19 (대조 프로토콜: 엄격 규칙)
+
+엔진 결과를 대조 기록으로 바꾸는 일은 Rust `run_cases`가, 비교는 `scripts/verify_engine.py`가 맡는다. 비교 규칙은 그 파일의 필드 카탈로그(`FIELD_CATALOG`) 한 곳에만 있다.
+
+1. **사례 분류.** 사례 행렬(`engine_cases.json`)의 사례마다 `record`가 `"base"` 또는 `"extended"`다. 행렬을 만드는 `build_cases()`만 정하고(M3 옵션·`bounds`가 있으면 `extended`, 값이 기본이어도 같다), Rust와 Python의 실행기는 읽기만 한다. 값이 없거나 이 둘이 아니면 둘 다 실행을 거부한다. 성공 기록은 이 값을 `record` 필드로 되돌려 싣는다.
+2. **카탈로그.** 필드마다 비교 방식(정확 일치, 허용오차, 맵, 집합, 순서열 등)과 필수 여부(모든 기록, 또는 `extended`만)를 적는다. `extended` 기록은 `rebalances`, `taxEstimate`, `warningCodes`를 반드시 싣고 `base` 기록은 싣지 않는다.
+3. **엄격.** 성공 기록에서 카탈로그의 필수 필드가 어느 한쪽에 없거나, 카탈로그에 없는 필드가 어느 한쪽에 있으면 사례·필드 이름과 함께 차이로 센다. 중첩도 같다: `periodPartial`은 `annualReturns`·`monthlyReturns`, `rolling`은 `3y`·`5y`(각각 `dates`·`cagr`·`volatility`), 리밸런싱 사건(`realizedGainKrw`·`taxKrw`만 선택), `taxEstimate`의 키. Rolling의 표본 날짜와 각 열의 길이가 다르면 짧은 쪽에 맞춰 자르지 않고 차이다.
+4. **레거시 예외.** 한쪽에만 있는 키를 건너뛰는 관용은 이름 붙은 레거시 출력에만 남는다. 지금은 `ts-2026-11-05`(고정된 TS 기록. `record`·`periodPartial`·`rolling`·확장 기록이 없다) 하나이고, 대조 명령에서 `--engine-legacy`·`--reference-legacy`로 그 쪽 출력에만 지정한다. 지정하지 않은 쪽과 이름이 면제하지 않는 필드는 엄격하다.
+5. 계산 규칙은 바뀌지 않는다. 이 절은 무엇을 어떻게 맞대는지만 정한다.
 
 #### 가정 목록
 
