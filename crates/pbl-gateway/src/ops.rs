@@ -290,6 +290,8 @@ impl Gateway {
             );
         }
         let mut core = self.core.lock().unwrap();
+        // the write test is its own decision, not part of the RESUME transaction: its result is one of the conditions judged
+        // below, and it stays on the ledger when the resume is refused (section 8.11 L3, section 8.14 `LEDGER_WRITE_FAILED`)
         let write_ok = {
             let cfg = core
                 .view
