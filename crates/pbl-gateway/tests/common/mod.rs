@@ -8,7 +8,7 @@ use pbl_account::event::{Event, Genesis};
 use pbl_account::target::{Policy, Rule, Target, TargetAsset};
 use pbl_account::time::Millis;
 use pbl_gateway::broker::Broker;
-use pbl_gateway::clock::ManualGwClock;
+use pbl_gateway::clock::{GwClock, ManualGwClock};
 use pbl_gateway::core::Core;
 use pbl_gateway::engine::{CheckReport, Gateway, TossTokenControl};
 use pbl_gateway::nytime;
@@ -107,6 +107,53 @@ pub async fn start_full(
     settings_text: &str,
     recovered: bool,
 ) -> Harness {
+    start_full_on(scenario, now_ms, settings_text, recovered, |c| c).await
+}
+
+/// Starts like [`start`], but the gateway reads a [`OneShotClock`] over the harness clock, so a test can choose the time of one
+/// read (the one a ledger write takes its time from) without moving the clock the broker reads are judged by.
+pub async fn start_one_shot(scenario: Scenario) -> (Harness, Arc<OneShotClock>) {
+    let mut slot = None;
+    let h = start_full_on(scenario, T0, settings_json(), false, |inner| {
+        let c = Arc::new(OneShotClock {
+            inner,
+            next: std::sync::Mutex::new(None),
+        });
+        slot = Some(c.clone());
+        c
+    })
+    .await;
+    (h, slot.unwrap())
+}
+
+/// The harness clock, except that the next read can be set once.
+pub struct OneShotClock {
+    inner: Arc<ManualGwClock>,
+    next: std::sync::Mutex<Option<i64>>,
+}
+
+impl OneShotClock {
+    pub fn next_read_at(&self, ms: i64) {
+        *self.next.lock().unwrap() = Some(ms);
+    }
+}
+
+impl GwClock for OneShotClock {
+    fn now(&self) -> Millis {
+        match self.next.lock().unwrap().take() {
+            Some(ms) => Millis(ms),
+            None => self.inner.now(),
+        }
+    }
+}
+
+async fn start_full_on(
+    scenario: Scenario,
+    now_ms: i64,
+    settings_text: &str,
+    recovered: bool,
+    gw_clock: impl FnOnce(Arc<ManualGwClock>) -> Arc<dyn GwClock>,
+) -> Harness {
     let server = pbl_toss_fake::start(scenario).await;
     let ctl = server.control();
     let dir = tempdir("gw");
@@ -115,7 +162,12 @@ pub async fn start_full(
     let settings: Settings = serde_json::from_str(settings_text).unwrap();
     let clock = Arc::new(ManualGwClock::new(now_ms));
     let push = Arc::new(RecordingPush::default());
-    let gw = Arc::new(Gateway::new(core, settings, clock.clone(), push.clone()));
+    let gw = Arc::new(Gateway::new(
+        core,
+        settings,
+        gw_clock(clock.clone()),
+        push.clone(),
+    ));
     gw.sync_config();
     let cfg =
         pbl_toss::Config::new(&server.base_url(), HostPolicy::loopback_http_for_tests()).unwrap();

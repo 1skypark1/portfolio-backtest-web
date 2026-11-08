@@ -139,9 +139,9 @@ impl Core {
         Ok(seqs[0])
     }
 
-    /// Append one judgment's events, in order, in one ledger transaction (section 8.11 L3), and fold them into the view
-    /// once that transaction is committed. Returns their `seq`s. An event that does not encode is `Encode` and nothing is
-    /// written. On `Failed` the error code is in [`Core::memory_halt_codes`] and either nothing was recorded and the view is
+    /// Append one decision's events (a check judgment's or an owner action's), in order, in one ledger transaction (section
+    /// 8.11 L3), and fold them into the view once that transaction is committed. Returns their `seq`s. An event that does not
+    /// encode is `Encode` and nothing is written. On `Failed` the error code is in [`Core::memory_halt_codes`] and either nothing was recorded and the view is
     /// unchanged, or the whole list was committed anyway (only the anchor write failed, or the commit reported an error
     /// after its frame reached the disk); then the view folds the list too, as the next start would, so a committed `HALT`
     /// and its `orderIds` are in force even after [`Core::flush_system_halts`] clears the memory halt.
