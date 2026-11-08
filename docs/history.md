@@ -2,6 +2,13 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-08: #18·#21·#23 병합의 routing-state 갱신 (지휘 세션, Claude Opus 5.5)
+
+- `main`에 들어간 순서: #21(React UI 결함) → #23(React UI 결함) → #18(Rust 크레이트 결함). #21·#23의 `main` CI는 통과했고 #18의 실행 42460112802는 진행 중이다.
+- B 승격: React UI가 연속 결함 2회(#20, #21)라 Sonnet medium → Sonnet high. 이미 진행 중이던 #23은 medium으로 끝났고, 승격 뒤 첫 판정으로 세어 연속 결함 1이다. 이 묶음에 남은 React UI 티켓은 없다.
+- Rust 크레이트는 #18 결함으로 Opus high에서 연속 결함 1이다. 상한이라 한 번 더 결함이면 다음 묶음 브리프부터 점검한다(A의 ①).
+- #13·#18이 닫혀 #14와 #19(Opus high, `get_session`으로 확인)를 시작했다. #21·#23은 병합했지만 이슈가 열려 있어 닫으라고 보냈다.
+
 ## 2026-11-08: #18 점검 판정 ②: R7 대기와 R8 체결 기록 (구현 세션, Claude Sonnet 5.5 high → Claude Opus 5.5 high)
 
 - 모델: `origin/main` 병합과 코드 조사는 Sonnet high, 구현·검토·병합은 Opus high로 돌았다(Rust 크레이트 B 승격, 지휘 세션이 `set_session_model`로 바꿈).
