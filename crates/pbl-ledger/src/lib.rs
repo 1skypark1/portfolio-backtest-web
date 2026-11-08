@@ -40,6 +40,14 @@ pub struct Event {
     pub hash: Hash,
 }
 
+/// One event to append: the caller's `kind`, `v` and canonical payload bytes (see [`Ledger::append_all`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NewEvent<'a> {
+    pub kind: &'a str,
+    pub v: u16,
+    pub payload: &'a [u8],
+}
+
 #[derive(Debug)]
 pub enum LedgerError {
     /// L8: no ledger file. `LEDGER_MISSING`.
@@ -544,8 +552,9 @@ pub struct OpenReport {
     pub tip_hash: Hash,
     /// The anchor trailed the tip (crash between commit and anchor); `open` rewrote it, `verify_readonly` only reports it.
     pub anchor_repaired: bool,
-    /// How many events the anchor trailed the tip by (0 normally, 1 after a crash between commit and anchor). A larger
-    /// value needs repeated anchor-write failures or a forged tail; the gateway should log it.
+    /// How many events the anchor trailed the tip by: 0 normally; after a crash between a commit and its anchor write, the
+    /// number of events that commit held (1 for `append`, the batch length for `append_all`). A larger value needs repeated
+    /// anchor-write failures or a forged tail; the gateway should log it.
     pub anchor_lag: u64,
 }
 
@@ -808,19 +817,55 @@ impl Ledger {
         v: u16,
         payload: &[u8],
     ) -> Result<Event, LedgerError> {
-        validate_kind(kind)?;
+        let mut stored = self.append_all(now_ms, &[NewEvent { kind, v, payload }])?;
+        Ok(stored.remove(0))
+    }
+
+    /// Append several events in one transaction (L3: one judgment's events commit together). Each event gets the next `seq`,
+    /// the L2 link to the one before it and the L6 time, so the stored events are exactly what `append` one by one at the same
+    /// `now_ms` would store. Either all of them are committed or none: any refusal or write failure leaves the ledger as it
+    /// was. The anchor (L5) is written once, after the commit, with the last event; if only that write fails the events are
+    /// committed, the error is `WriteFailed` and the next `open` repairs the anchor (its lag is then the batch length).
+    /// An empty batch writes nothing.
+    pub fn append_all(
+        &mut self,
+        now_ms: i64,
+        events: &[NewEvent<'_>],
+    ) -> Result<Vec<Event>, LedgerError> {
+        if events.is_empty() {
+            return Ok(Vec::new());
+        }
+        for e in events {
+            validate_kind(e.kind)?;
+        }
         if now_ms < self.tip.ts_ms - CLOCK_SKEW_LIMIT_MS {
             return Err(LedgerError::ClockSkew {
                 now_ms,
                 last_ms: self.tip.ts_ms,
             });
         }
+        // Every event of the batch has the same time: the later of `now_ms` and the tip's time (L6 per event, as `ms` never
+        // falls below the previous event's time).
         let ms = now_ms.max(self.tip.ts_ms);
         let ts =
             format_ts(ms).ok_or_else(|| LedgerError::InvalidInput("time out of range".into()))?;
-        let seq = self.tip.seq + 1;
-        let prev = self.tip.hash;
-        let hash = compute_hash(seq, &ts, kind, v, payload, &prev);
+        let mut stored = Vec::with_capacity(events.len());
+        let (mut seq, mut prev) = (self.tip.seq, self.tip.hash);
+        for e in events {
+            seq += 1;
+            let hash = compute_hash(seq, &ts, e.kind, e.v, e.payload, &prev);
+            stored.push(Event {
+                seq,
+                ts: ts.clone(),
+                kind: e.kind.to_string(),
+                v: e.v,
+                payload: e.payload.to_vec(),
+                prev,
+                hash,
+            });
+            prev = hash;
+        }
+        let (last_seq, last_hash) = (seq, prev);
         let tx = self.conn.transaction().map_err(sql_write_err)?;
         let (db_seq, db_hash): (i64, Vec<u8>) = tx
             .query_row(
@@ -834,21 +879,24 @@ impl Ledger {
                 "ledger tip changed under the writer".into(),
             ));
         }
-        let changed = tx
-            .execute(
-                "INSERT INTO events(seq, ts, kind, v, payload, prev, hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![seq as i64, ts, kind, v, payload, prev.as_slice(), hash.as_slice()],
-            )
-            .map_err(sql_write_err)?;
-        // A silent-drop trigger would make INSERT a no-op that still "commits".
-        if changed != 1 || tx.last_insert_rowid() != seq as i64 {
-            return Err(LedgerError::WriteFailed(
-                "insert did not add exactly the new event".into(),
-            ));
+        // Any early return below drops `tx`, which rolls back every insert of the batch.
+        for e in &stored {
+            let changed = tx
+                .execute(
+                    "INSERT INTO events(seq, ts, kind, v, payload, prev, hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![e.seq as i64, e.ts, e.kind, e.v, e.payload, e.prev.as_slice(), e.hash.as_slice()],
+                )
+                .map_err(sql_write_err)?;
+            // A silent-drop trigger would make INSERT a no-op that still "commits".
+            if changed != 1 || tx.last_insert_rowid() != e.seq as i64 {
+                return Err(LedgerError::WriteFailed(
+                    "insert did not add exactly the new event".into(),
+                ));
+            }
         }
         if let Err(e) = tx.commit() {
-            // The commit frame may have reached disk before the error (fsync failure). If the file now holds exactly this
-            // event, adopt it so the next append does not misreport a sound ledger as broken.
+            // The commit frame may have reached disk before the error (fsync failure). If the file now ends with exactly this
+            // batch (one transaction: all of it or none), adopt it so the next append does not misreport a sound ledger.
             let landed: Option<(i64, Vec<u8>)> = self
                 .conn
                 .query_row(
@@ -858,33 +906,25 @@ impl Ledger {
                 )
                 .ok();
             if let Some((s, h)) = landed
-                && s as u64 == seq
-                && h.as_slice() == hash
+                && s as u64 == last_seq
+                && h.as_slice() == last_hash
             {
                 self.tip = Tip {
-                    seq,
-                    hash,
+                    seq: last_seq,
+                    hash: last_hash,
                     ts_ms: ms,
                 };
             }
             return Err(sql_write_err(e));
         }
         self.tip = Tip {
-            seq,
-            hash,
+            seq: last_seq,
+            hash: last_hash,
             ts_ms: ms,
         };
-        write_anchor(&self.dir, seq, &hash)
+        write_anchor(&self.dir, last_seq, &last_hash)
             .map_err(|e| LedgerError::WriteFailed(format!("anchor: {e}")))?;
-        Ok(Event {
-            seq,
-            ts,
-            kind: kind.to_string(),
-            v,
-            payload: payload.to_vec(),
-            prev,
-            hash,
-        })
+        Ok(stored)
     }
 
     pub fn tip(&self) -> (u64, Hash) {

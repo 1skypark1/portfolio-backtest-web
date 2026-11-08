@@ -1,12 +1,13 @@
-//! The ledger plus its fold: the only place that writes events. Every commit goes through [`Core::commit`], which appends
-//! to the ledger (L3 durable) and only then updates the in-memory view, so the view never gets ahead of the chain.
+//! The ledger plus its fold: the only place that writes events. Every commit goes through [`Core::commit_all`] (or
+//! [`Core::commit`] for one event), which appends to the ledger in one transaction (L3 durable) and only then updates the
+//! in-memory view, so the view never gets ahead of the chain.
 
 use crate::nytime;
 use crate::view::LedgerView;
 use pbl_account::code::Code;
 use pbl_account::event::{Event, EventError, Halt, HaltBy};
 use pbl_account::time::Millis;
-use pbl_ledger::{Ledger, LedgerError};
+use pbl_ledger::{Ledger, LedgerError, NewEvent};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -109,13 +110,38 @@ impl Core {
     /// Append one event. On `Err` nothing was recorded (or only the anchor failed, which the next start repairs) and the
     /// error code is in [`Core::memory_halt_codes`].
     pub fn commit(&mut self, now: Millis, ev: &Event) -> Result<u64, CommitError> {
-        let (kind, v, payload) = ev.to_parts().map_err(|_| CommitError::Encode)?;
-        match self.ledger.append(now.0, &kind, v, &payload) {
-            Ok(stored) => {
-                let at = pbl_ledger::parse_ts(&stored.ts).map(Millis).unwrap_or(now);
-                self.view.apply(stored.seq, at, ev);
-                Ok(stored.seq)
-            }
+        let seqs = self.commit_all(now, std::slice::from_ref(ev))?;
+        Ok(seqs[0])
+    }
+
+    /// Append one judgment's events, in order, in one ledger transaction (section 8.11 L3), and fold them into the view
+    /// only once the whole list is committed. Returns their `seq`s. On `Err` the view is unchanged, nothing was recorded
+    /// (or the whole list was and only the anchor failed, which the next start repairs) and the error code is in
+    /// [`Core::memory_halt_codes`]. An event that does not encode is `Encode` and nothing is written.
+    pub fn commit_all(&mut self, now: Millis, evs: &[Event]) -> Result<Vec<u64>, CommitError> {
+        let parts = evs
+            .iter()
+            .map(|ev| ev.to_parts())
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| CommitError::Encode)?;
+        let new: Vec<NewEvent<'_>> = parts
+            .iter()
+            .map(|(kind, v, payload)| NewEvent {
+                kind,
+                v: *v,
+                payload,
+            })
+            .collect();
+        match self.ledger.append_all(now.0, &new) {
+            Ok(stored) => Ok(stored
+                .iter()
+                .zip(evs)
+                .map(|(s, ev)| {
+                    let at = pbl_ledger::parse_ts(&s.ts).map(Millis).unwrap_or(now);
+                    self.view.apply(s.seq, at, ev);
+                    s.seq
+                })
+                .collect()),
             Err(e) => {
                 let code = ledger_error_code(&e);
                 self.memory_halts.insert(code);
