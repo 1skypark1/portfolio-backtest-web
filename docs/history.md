@@ -8,6 +8,7 @@
 - 확인: `_fetch_cutoff`를 KST 시각마다 돌려 봤다. 월~금 07:00이면 금요일 미국 종가가 월요일에야 들어온다. 겨울에는 07:00 KST가 뉴욕 17:00이라 선물(금·은·달러인덱스, 17:30 ET부터 완료)이 평일에도 하루씩 늦었다(11/10 화 07:00이면 11/06에 머묾). 비트코인(UTC 하루)의 주말 값은 화요일에야 들어왔다. 08:00이면 토요일에 nyse·futures 모두 금요일까지 받는다(11/14 토 08:00 → 11/13).
 - 한 일: 소유자가 "매일 08:00"을 골랐다. launchd 템플릿이 요일 없는 08:00 한 개가 됐고, 설치 스크립트 문구, `ops/auto-update.test.mjs`(먼저 실패 확인), [설치 안내](data-auto-update.md), README를 고쳤다. 설치는 여전히 소유자 몫(#11)이다.
 - 같이 고친 것: 이 변경의 `check`가 날짜에 묶인 게이트웨이 시험에 걸렸다(11/08부터 매번 실패, `main` CI도 같았을 것). F26 시나리오가 시계를 인자로 받게 했다([F32](harness/friction-log.md)). `pbl-toss-fake`·`pbl-gateway` 시험 모두 통과.
+- 게이트와 CI: 원본 체크아웃 `check`(vitest 845·건너뜀 1, pytest 912, 실데이터 4/4, cargo, 도구 60) 통과, push 전 검사(gitleaks, e2e, cargo-deny) 통과. `ee06c16`의 `main` 실행 42445205828 통과(https://github.com/1skypark1/portfolio-backtest-web/actions/runs/42445205828).
 
 ## 2026-11-07: 라우팅 기준은 M7 뒤에 다시 본다 (지휘 세션, Claude Opus 5.5)
 
