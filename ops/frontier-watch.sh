@@ -5,9 +5,10 @@
 #
 #   ops/frontier-watch.sh <spec issue> [--interval SECONDS] [--timeout SECONDS]
 # Watches the open/closed state of every sub-issue of the spec and whether the newest completed main CI run (ci.yml) is
-# green. A run that is not green is a change, and so is the green run after it; a green run after a green one is not. A
-# failed `gh` read skips that round. Exit 0: something changed (`changed:` new lines, `was:` old ones). Exit 3: nothing
-# changed before the timeout (default 6 hours). Exit 1: the first read failed, or 10 reads in a row failed. Exit 2: usage.
+# green. A run that is not green is a change, and so is the green run after it; a green run after a green one is not,
+# and a cancelled run is passed over. A failed `gh` read skips that round. Exit 0: something changed (`changed:` new
+# lines, `was:` old ones). Exit 3: nothing changed before the timeout (default 6 hours). Exit 1: the first read failed,
+# or 10 reads in a row failed. Exit 2: usage.
 set -euo pipefail
 
 usage() { sed -n '6,6p' "$0" | sed 's/^# //' >&2; exit 2; }
@@ -26,15 +27,20 @@ while [ $# -gt 0 ]; do
 done
 
 # main CI runs weekly and on demand (#27), so a green run is not news. The CI line stays "main CI green" until the newest
-# completed run is not a success (a fix session is due), and goes back to it with the next green run.
+# completed run is not a success (a fix session is due), and goes back to it with the next green run. A cancelled run
+# says nothing about main (the concurrency group drops an older waiting run), so the newest run that was not cancelled
+# counts.
 snapshot() {
-  local tickets run id conclusion
+  local tickets runs id conclusion ci_line="main CI green"
   tickets="$(gh api "repos/{owner}/{repo}/issues/$spec/sub_issues?per_page=100" --jq '.[] | "#\(.number) \(.state)"')" || return 1
-  run="$(gh run list --workflow ci.yml --branch main --status completed --limit 1 --json databaseId,conclusion \
+  runs="$(gh run list --workflow ci.yml --branch main --status completed --limit 10 --json databaseId,conclusion \
     --jq '.[] | "\(.databaseId) \(.conclusion)"')" || return 1
-  read -r id conclusion <<< "$run" || true
-  if [ -z "$id" ] || [ "$conclusion" = success ]; then run="main CI green"; else run="main CI $id $conclusion"; fi
-  printf '%s\n%s\n' "$tickets" "$run"
+  while read -r id conclusion; do
+    [ -n "$id" ] && [ "$conclusion" != cancelled ] || continue
+    [ "$conclusion" = success ] || ci_line="main CI $id $conclusion"
+    break
+  done <<< "$runs"
+  printf '%s\n%s\n' "$tickets" "$ci_line"
 }
 
 before="$(snapshot)" || { echo "frontier-watch: cannot read the tickets of #$spec or main CI with gh" >&2; exit 1; }

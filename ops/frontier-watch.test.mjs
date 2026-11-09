@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,8 +12,8 @@ const script = fileURLToPath(new URL('frontier-watch.sh', import.meta.url))
 
 /**
  * Runs the watcher with a gh stub. `rounds[i]` is what the i-th snapshot reads: `{ tickets, run }` as gh prints them
- * (`run` is the newest completed main CI run as `<id> <conclusion>`, empty for none), or `'fail'` for a gh error. The
- * last round repeats.
+ * (`run` lists the completed main CI runs, newest first, as `<id> <conclusion>` lines; empty for none), or `'fail'` for a
+ * gh error. The last round repeats. Every gh call is logged to `<root>/gh.log`.
  */
 function watch(rounds, args = ['12', '--interval', '0', '--timeout', '2']) {
   const root = mkdtempSync(join(tmpdir(), 'frontier-watch-'))
@@ -31,6 +31,7 @@ function watch(rounds, args = ['12', '--interval', '0', '--timeout', '2']) {
   writeFileSync(
     join(bin, 'gh'),
     `#!/bin/bash
+echo "$*" >> "${root}/gh.log"
 n=$(cat "${root}/n" 2>/dev/null || echo -1)
 case "$*" in *sub_issues*) n=$((n + 1)); [ "$n" -gt ${last} ] && n=${last}; echo "$n" > "${root}/n" ;; esac
 [ -e "${root}/fail.$n" ] && exit 1
@@ -38,7 +39,8 @@ case "$*" in *sub_issues*) cat "${root}/tickets.$n" ;; *) cat "${root}/run.$n" ;
 `,
   )
   chmodSync(join(bin, 'gh'), 0o755)
-  return spawnSync('bash', [script, ...args], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:/usr/bin:/bin` } })
+  const r = spawnSync('bash', [script, ...args], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:/usr/bin:/bin` } })
+  return { ...r, gh: existsSync(join(root, 'gh.log')) ? readFileSync(join(root, 'gh.log'), 'utf8') : '' }
 }
 
 const open = { tickets: '#13 open\n#14 open\n', run: '1 success\n' }
@@ -63,8 +65,16 @@ test('a new green main CI run does not end the watch', () => {
 })
 
 test('a main CI run that is not green ends the watch', () => {
-  const r = watch([open, { ...open, run: '2 failure\n' }])
+  const r = watch([open, { ...open, run: '2 failure\n1 success\n' }])
   assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stdout, 'was: main CI green\nchanged: main CI 2 failure\n')
+  assert.match(r.gh, /^run list --workflow ci\.yml --branch main --status completed /m)
+})
+
+test('a cancelled main CI run is passed over for the run before it', () => {
+  const quiet = watch([open, { ...open, run: '2 cancelled\n1 success\n' }], ['12', '--interval', '0', '--timeout', '1'])
+  assert.equal(quiet.status, 3, quiet.stdout)
+  const r = watch([open, { ...open, run: '3 cancelled\n2 failure\n1 success\n' }])
   assert.equal(r.stdout, 'was: main CI green\nchanged: main CI 2 failure\n')
 })
 

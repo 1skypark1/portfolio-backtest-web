@@ -83,8 +83,9 @@ preflight() {
   npm run test:e2e || { echo "merge-lock: e2e failed; not pushing" >&2; exit 1; }
   command -v cargo-deny >/dev/null || { echo "merge-lock: cargo-deny is not installed (cargo install cargo-deny --version 0.20.2 --locked)" >&2; exit 1; }
   cargo deny --locked check || { echo "merge-lock: cargo-deny failed; not pushing" >&2; exit 1; }
-  # The public build must not ship the data (CONTRACT.md: build:public removes dist/data). Here public/data is the real
-  # data, so this checks the removal against real files, which CI (no data) never could.
+  # The public build must not ship the data (CONTRACT.md: build:public removes dist/data). The check guards the npm
+  # script itself, so an edit that drops the removal stops the push. It leaves dist/ without data; ops/install.sh is
+  # always run after its own `npm run build` on a release tag (docs/m6/runbook.md), so nothing installs this build.
   npm run build:public || { echo "merge-lock: the public build failed; not pushing" >&2; exit 1; }
   if [ -e dist/data ]; then
     echo "merge-lock: dist/data is still there after \`npm run build:public\`; not pushing" >&2

@@ -1,6 +1,6 @@
 // Tests for .github/workflows/ci.yml (#27): CI runs weekly and on demand only, and a scheduled run skips the checks when
 // main has not moved since the last green run. The `changed` job's step script is cut out of the file and run with a
-// `gh` stub, as Actions runs it (bash -eo pipefail), so nothing reaches GitHub.
+// `gh` stub, the way Actions runs a step with no `shell:` (bash -e), so nothing reaches GitHub.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
@@ -50,7 +50,7 @@ function changed(event, sha, lastGreen) {
   writeFileSync(script, changedScript())
   const output = join(root, 'output')
   writeFileSync(output, '')
-  const r = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', script], {
+  const r = spawnSync('bash', ['-e', script], {
     encoding: 'utf8',
     env: { PATH: `${bin}:/usr/bin:/bin`, EVENT: event, REPO: 'o/r', SHA: sha, GH_TOKEN: 'x', GITHUB_OUTPUT: output },
   })
@@ -62,10 +62,10 @@ test('ci.yml runs on a weekly schedule and by hand only', () => {
   assert.deepEqual(on, ['schedule', 'workflow_dispatch'])
   const cron = block('  schedule:').body.filter((l) => l.includes('cron:'))
   assert.equal(cron.length, 1)
-  // Five fields, the last one a single weekday: once a week.
-  const fields = cron[0].match(/cron: '([^']+)'/)[1].split(' ')
-  assert.equal(fields.length, 5)
-  assert.match(fields[4], /^[0-6]$/)
+  // Once a week, Monday around 08:00 KST: Sunday 23:xx UTC, every day of the month and every month.
+  const [minute, hour, day, month, weekday, ...rest] = cron[0].match(/cron: '([^']+)'/)[1].split(' ')
+  assert.deepEqual([hour, day, month, weekday, rest.length], ['23', '*', '*', '0', 0])
+  assert.match(minute, /^[0-5]?[0-9]$/)
   assert.doesNotMatch(workflow, /^\s+paths:/m, 'no push-only path filter is left')
 })
 

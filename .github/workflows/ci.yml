@@ -15,6 +15,8 @@ on:
 permissions:
   contents: read
 
+# A running check finishes (F15). Of the runs waiting behind it only the newest is kept; GitHub cancels the older ones
+# before they start, and ops/frontier-watch.sh passes cancelled runs over.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: false
