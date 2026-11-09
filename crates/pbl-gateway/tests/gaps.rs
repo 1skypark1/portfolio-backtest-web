@@ -288,6 +288,11 @@ async fn two_leg_world() -> Harness {
 
 /// SPY and QQQ at 50/50 with 10 SPY, no QQQ and `cash` USD, after the first reconcile and the check that proposes the plan.
 async fn spy_qqq_world(cash: &str) -> Harness {
+    spy_qqq_world_proposing(cash, 1).await
+}
+
+/// The same world, where the proposing check makes `plans` plans.
+async fn spy_qqq_world_proposing(cash: &str, plans: usize) -> Harness {
     use pbl_account::target::{Policy, Rule, Target, TargetAsset};
     let h = start(fixed()).await;
     h.ctl.remove_holding("TLT");
@@ -312,7 +317,7 @@ async fn spy_qqq_world(cash: &str) -> Harness {
     h.check(CheckKind::Probe).await;
     h.advance(60_000);
     let r = h.check(CheckKind::Regular).await;
-    assert_eq!(r.proposed.len(), 1, "{:?}", r.codes);
+    assert_eq!(r.proposed.len(), plans, "{:?}", r.codes);
     h
 }
 
@@ -652,6 +657,255 @@ async fn f38_a_breach_seen_again_while_the_plan_is_executing_makes_no_new_plan()
         plan_states(&h, &plan.plan_id),
         [PlanState::Executing, PlanState::Done]
     );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// #30: a short-of-dollars rebalance (section 8.5 P9, P13). Only funded plans are binding candidates, so the owner's sells go to
+// the `sellsOnly` plan, not to the unfunded `full` proposed before it; the `full` expires unbound at the first check past the
+// cutoff. Same schedule as F38: regular checks before the cutoff, a probe between the cutoff and the close, the post-close check.
+
+/// 10 SPY ($5000) and $100 of cash against SPY and QQQ at 50/50: selling 5 SPY is not counted towards the QQQ buy (P6), so the
+/// check proposes the unfunded `full` and then its `sellsOnly`. Returns the two plans.
+async fn short_world() -> (Harness, pbl_account::plan::Plan, pbl_account::plan::Plan) {
+    use pbl_account::plan::Variant;
+    let h = spy_qqq_world_proposing("100", 2).await;
+    let (full, sells) = {
+        let core = h.gw.core.lock().unwrap();
+        let mut open: Vec<_> = core.view.proposed_plans().collect();
+        open.sort_by_key(|p| p.proposed_seq);
+        (open[0].plan.clone(), open[1].plan.clone())
+    };
+    assert_eq!((full.variant, full.funded), (Variant::Full, false));
+    assert_eq!((sells.variant, sells.funded), (Variant::SellsOnly, true));
+    assert_eq!(sells.legs.len(), 1, "one sell: {:?}", sells.legs);
+    assert!(
+        full.legs
+            .iter()
+            .any(|l| l.side == Side::Buy && l.symbol == "QQQ"),
+        "{:?}",
+        full.legs
+    );
+    let full_sell = full.legs.iter().find(|l| l.side == Side::Sell).unwrap();
+    let sell = &sells.legs[0];
+    assert_eq!(
+        (&full_sell.symbol, full_sell.qty, full_sell.limit_price_usd),
+        (&sell.symbol, sell.qty, sell.limit_price_usd),
+        "the same sell in both plans"
+    );
+    (h, full, sells)
+}
+
+/// The `MANUAL_MATCHED` records as (orderId, planId, legNo).
+fn bindings(h: &Harness) -> Vec<(String, String, u32)> {
+    h.events()
+        .iter()
+        .filter_map(|(_, _, e)| match e {
+            pbl_account::event::Event::ManualMatched(m) => {
+                Some((m.order_id.clone(), m.plan_id.clone(), m.leg_no))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn current(h: &Harness) -> serde_json::Value {
+    pbl_gateway::api::plans_current(&h.gw)["plan"].clone()
+}
+
+fn leg_matches(plan: &serde_json::Value) -> Vec<(String, String)> {
+    plan["legs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            (
+                l["side"].as_str().unwrap().to_string(),
+                l["match"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn p13_the_owners_sells_go_to_sells_only_which_executes_then_is_done_and_the_unfunded_full_expires()
+ {
+    let (h, full, sells) = short_world().await;
+    // before any order: the screen leads with the unfunded `full`, nothing bound
+    let shown = current(&h);
+    assert_eq!(shown["planId"], full.plan_id.as_str());
+    assert_eq!(shown["alternatives"][0]["planId"], sells.plan_id.as_str());
+    assert!(
+        leg_matches(&shown).iter().all(|(_, m)| m == "none"),
+        "{shown}"
+    );
+
+    // the owner places the sell in the broker's app, as the screen says; the next regular check binds it to `sellsOnly`
+    let id = place(&h, &sells.legs[0]);
+    h.advance(60_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    assert_eq!(bindings(&h), [(id.clone(), sells.plan_id.clone(), 1)]);
+    assert_eq!(h.count("EXTERNAL_ORDER"), 0);
+    assert_eq!(plan_states(&h, &sells.plan_id), [PlanState::Executing]);
+    assert_eq!(state_of(&h, &full.plan_id), PlanState::Proposed);
+    // the executing `sellsOnly` leads the screen, its leg bound
+    let shown = current(&h);
+    assert_eq!(shown["planId"], sells.plan_id.as_str());
+    assert_eq!(shown["state"], "EXECUTING");
+    assert_eq!(leg_matches(&shown), [("SELL".into(), "matched".into())]);
+
+    // past the cutoff, before the close (a restart's probe): the unfunded `full` expires unbound, `sellsOnly` still executes
+    advance_to(&h, CUTOFF + 30 * 60_000);
+    let r = h.check(CheckKind::Probe).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    assert_eq!(plan_states(&h, &full.plan_id), [PlanState::Expired]);
+    assert_eq!(plan_states(&h, &sells.plan_id), [PlanState::Executing]);
+
+    // the sell fills at the close; the post-close check settles `sellsOnly`
+    advance_to(&h, CLOSE);
+    h.ctl.fill_order(
+        &id,
+        sells.legs[0].qty as i64,
+        &sells.legs[0].limit_price_usd.to_string(),
+    );
+    advance_to(&h, CLOSE + 30 * 60_000);
+    let r = h.check(CheckKind::PostClose).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    assert_eq!(
+        plan_states(&h, &sells.plan_id),
+        [PlanState::Executing, PlanState::Done]
+    );
+    assert_eq!(plan_states(&h, &full.plan_id), [PlanState::Expired]);
+    assert_eq!(bindings(&h).len(), 1);
+    assert_eq!(h.count("FILL_OBSERVED"), 1);
+    assert!(h.halt_codes().is_empty(), "{:?}", h.halt_codes());
+    // the day's executed plan stays on the screen
+    let shown = current(&h);
+    assert_eq!(shown["planId"], sells.plan_id.as_str());
+    assert_eq!(shown["state"], "DONE");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn p13_without_the_post_close_probe_the_post_close_check_settles_both_plans() {
+    // the real schedule with no restart: the last regular check before the cutoff, then the post-close check
+    let (h, full, sells) = short_world().await;
+    advance_to(&h, CUTOFF - 5 * 60_000);
+    let id = place(&h, &sells.legs[0]);
+    advance_to(&h, CLOSE);
+    h.ctl.fill_order(
+        &id,
+        sells.legs[0].qty as i64,
+        &sells.legs[0].limit_price_usd.to_string(),
+    );
+    advance_to(&h, CLOSE + 30 * 60_000);
+    let r = h.check(CheckKind::PostClose).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    assert_eq!(bindings(&h), [(id, sells.plan_id.clone(), 1)]);
+    // bound and settled in the same check, straight from PROPOSED (P11)
+    assert_eq!(plan_states(&h, &sells.plan_id), [PlanState::Done]);
+    assert_eq!(plan_states(&h, &full.plan_id), [PlanState::Expired]);
+}
+
+/// 10 SPY ($5000), 20 TLT ($1900) and $100 of cash against QQQ 60%, SPY 30%, TLT 10%: two sells and an unfunded QQQ buy, so
+/// the `sellsOnly` has two legs and can be bound in part.
+async fn two_sell_short_world() -> (Harness, pbl_account::plan::Plan, pbl_account::plan::Plan) {
+    use pbl_account::plan::Variant;
+    use pbl_account::target::{Policy, Rule, Target, TargetAsset};
+    let h = start(fixed()).await;
+    h.ctl.remove_holding("QQQ");
+    h.ctl.set_usd_buying_power("100");
+    let a = |s: &str, w: u32| TargetAsset {
+        symbol: s.into(),
+        weight_bp: w,
+        lower_bp: None,
+        upper_bp: None,
+    };
+    h.gw.propose_target(Target {
+        assets: vec![a("QQQ", 6000), a("SPY", 3000), a("TLT", 1000)],
+        rule: Rule::Band {
+            band_bp: 500,
+            policy: Policy::Full,
+        },
+        cooldown_hours: 0,
+    })
+    .unwrap();
+    h.past_first_reconcile_grace();
+    h.check(CheckKind::Probe).await;
+    h.advance(60_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert_eq!(r.proposed.len(), 2, "{:?}", r.codes);
+    let (full, sells) = {
+        let core = h.gw.core.lock().unwrap();
+        let mut open: Vec<_> = core.view.proposed_plans().collect();
+        open.sort_by_key(|p| p.proposed_seq);
+        (open[0].plan.clone(), open[1].plan.clone())
+    };
+    assert_eq!((full.variant, full.funded), (Variant::Full, false));
+    assert_eq!((sells.variant, sells.funded), (Variant::SellsOnly, true));
+    assert_eq!(sells.legs.len(), 2, "two sells: {:?}", sells.legs);
+    (h, full, sells)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn p13_while_sells_only_is_bound_in_part_the_screen_shows_it_on_the_unfunded_full_and_a_buy_of_the_full_binds_to_nothing()
+ {
+    let (h, full, sells) = two_sell_short_world().await;
+    let (first, second) = (&sells.legs[0], &sells.legs[1]);
+    // the owner places one of the two sells, and the unfunded plan's QQQ buy too
+    let sold = place(&h, first);
+    let buy = full.legs.iter().find(|l| l.side == Side::Buy).unwrap();
+    let bought = place(&h, buy);
+    h.advance(60_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    assert_eq!(
+        bindings(&h),
+        [(sold.clone(), sells.plan_id.clone(), first.leg_no)]
+    );
+    // the buy is bound to nothing and compared with nothing
+    assert_eq!(h.count("EXTERNAL_ORDER"), 1);
+    assert_eq!(state_of(&h, &sells.plan_id), PlanState::Proposed);
+    assert_eq!(state_of(&h, &full.plan_id), PlanState::Proposed);
+    // the screen leads with the unfunded `full`: a sell shows its `sellsOnly` leg's binding, the buy is never bound
+    let shown = current(&h);
+    assert_eq!(shown["planId"], full.plan_id.as_str());
+    let want: Vec<(String, String)> = full
+        .legs
+        .iter()
+        .map(|l| {
+            let m = if l.side == Side::Sell && l.symbol == first.symbol {
+                "matched"
+            } else {
+                "none"
+            };
+            (
+                if l.side == Side::Buy { "BUY" } else { "SELL" }.to_string(),
+                m.to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(leg_matches(&shown), want);
+
+    // the second sell goes in five minutes before the cutoff, after the last regular check; everything fills at the close
+    advance_to(&h, CUTOFF - 5 * 60_000);
+    let sold2 = place(&h, second);
+    advance_to(&h, CLOSE);
+    for (id, l) in [(&sold, first), (&sold2, second), (&bought, buy)] {
+        h.ctl
+            .fill_order(id, l.qty as i64, &l.limit_price_usd.to_string());
+    }
+    advance_to(&h, CLOSE + 30 * 60_000);
+    let r = h.check(CheckKind::PostClose).await;
+    assert_eq!(
+        r.reconcile_ok,
+        Some(true),
+        "the buy's fill is explained too: {:?}",
+        r
+    );
+    assert_eq!(bindings(&h).len(), 2, "both sells, not the buy");
+    assert_eq!(plan_states(&h, &sells.plan_id), [PlanState::Done]);
+    assert_eq!(plan_states(&h, &full.plan_id), [PlanState::Expired]);
+    assert!(h.halt_codes().is_empty(), "{:?}", h.halt_codes());
 }
 
 // ---------------------------------------------------------------------------------------------------------------

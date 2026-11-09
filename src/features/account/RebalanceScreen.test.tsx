@@ -37,6 +37,16 @@ describe('The plan card', () => {
     }
   })
 
+  it('tells the owner that sells of an unfunded plan are bound to the sells-only plan and the unfunded plan binds nothing (#30)', async () => {
+    const html = await renderPlan('PROPOSED', false)
+    expect(html).toContain('data-testid="manual-unfunded"')
+    // P13: only funded plans are binding candidates
+    expect(html).toContain('매도는 “매도만” 계획에 묶이고')
+    expect(html).toContain('아무 주문도 묶이지 않은 채 컷오프에 만료')
+    expect(html).toContain('어느 계획에도 묶이지 않습니다')
+    expect(html).not.toContain('매수가 묶이지 않은 채 끝나고')
+  })
+
   it('shows a proposed plan with its cutoff and the skip button', async () => {
     const html = await renderPlan('PROPOSED')
     expect(html).toContain('검토 대기')

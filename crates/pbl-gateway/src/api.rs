@@ -217,15 +217,49 @@ fn current_plan(v: &LedgerView) -> Option<&PlanRec> {
         return Some(p);
     }
     let today = v.last_snapshot.as_ref().map(|(_, s, _)| s.trading_date)?;
-    let pick = |states: &[PlanState]| {
+    let pick = |states: &[PlanState], sells_only: bool| {
         v.plans
             .values()
             .filter(|p| p.trading_date == today && states.contains(&p.state))
-            // the unfunded `full` or the `buysOnly`/`full` plan leads; a `sellsOnly` alternative is listed under it
-            .filter(|p| p.plan.variant != Variant::SellsOnly)
+            .filter(|p| (p.plan.variant == Variant::SellsOnly) == sells_only)
             .max_by_key(|p| p.proposed_seq)
     };
-    pick(&[PlanState::Proposed]).or_else(|| pick(&[PlanState::Skipped, PlanState::Done]))
+    // the unfunded `full` or the `buysOnly`/`full` plan leads; a `sellsOnly` alternative is listed under it. A `sellsOnly` is
+    // shown on its own only when nothing else is: the day the unfunded `full` expired unbound and the `sellsOnly` was done (P13)
+    let ended = [PlanState::Skipped, PlanState::Done];
+    pick(&[PlanState::Proposed], false)
+        .or_else(|| pick(&ended, false))
+        .or_else(|| pick(&ended, true))
+}
+
+/// The leg of `plan` that binding counts for the screen's `match` (section 8.5 P11, P13): the leg itself for a funded plan.
+/// Nothing is bound to an unfunded plan, so its buy has none, and its sell shows the same leg (symbol, side, quantity) of the
+/// `sellsOnly` proposed from the same observation, where the owner's sell is bound.
+fn bound_leg(
+    v: &LedgerView,
+    plan: &pbl_account::plan::Plan,
+    l: &pbl_account::plan::Leg,
+) -> Option<(String, u32)> {
+    if plan.funded {
+        return Some((plan.plan_id.clone(), l.leg_no));
+    }
+    if l.side != Side::Sell {
+        return None;
+    }
+    v.plans
+        .values()
+        .filter(|p| {
+            p.plan.variant == Variant::SellsOnly
+                && p.plan.snapshot_hash == plan.snapshot_hash
+                && p.plan.reason == plan.reason
+        })
+        .find_map(|p| {
+            p.plan
+                .legs
+                .iter()
+                .find(|s| s.symbol == l.symbol && s.side == l.side && s.qty == l.qty)
+                .map(|s| (p.plan.plan_id.clone(), s.leg_no))
+        })
 }
 
 pub fn plans_current(gw: &Gateway) -> Value {
@@ -257,9 +291,12 @@ pub fn plans_current(gw: &Gateway) -> Value {
             }
         }
         // "matched" when a manual order was bound to the leg; "different" when an unbound order of the same symbol and side,
-        // placed on the plan's day before its cutoff, has another quantity (P13: a later order is compared with nothing)
-        let matched = v.matched_legs.contains(&(plan.plan_id.clone(), l.leg_no));
+        // placed on the plan's day before its cutoff, has another quantity (P13: a later order is compared with nothing, and
+        // an unfunded plan's buy with nothing at all)
+        let bound = bound_leg(v, plan, l);
+        let matched = bound.as_ref().is_some_and(|b| v.matched_legs.contains(b));
         let different = !matched
+            && bound.is_some()
             && v.orders.values().any(|o| {
                 o.origin != pbl_account::order::Origin::Ours
                     && o.symbol == l.symbol

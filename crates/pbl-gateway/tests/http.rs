@@ -1048,85 +1048,68 @@ async fn cooldown_hours_only_goes_into_the_hash() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn log_fill_rows_carry_the_side_and_an_adverse_positive_diff() {
-    let h = start(Scenario::baseline_fixed(T0)).await;
-    h.ctl.set_holding("SPY", 20, "480");
-    h.gw.propose_target(target_3()).unwrap();
-    h.past_first_reconcile_grace();
-    let r = h.check(CheckKind::Regular).await;
-    assert!(!r.proposed.is_empty(), "{:?}", r.codes);
-    let plan =
-        h.gw.core
-            .lock()
+    use pbl_account::plan::Variant;
+    use pbl_account::snapshot::Side;
+    // Only a funded plan's legs are bound, and only a bound order's fill has a reference price (P13, R8). With 20 SPY the check
+    // is short of dollars and the sell is the `sellsOnly` plan's; with $100000 of cash the `full` is funded and buys only.
+    for (cash, side) in [("1000", Side::Sell), ("100000", Side::Buy)] {
+        let h = start(Scenario::baseline_fixed(T0)).await;
+        h.ctl.set_holding("SPY", 20, "480");
+        h.ctl.set_usd_buying_power(cash);
+        h.gw.propose_target(target_3()).unwrap();
+        h.past_first_reconcile_grace();
+        let r = h.check(CheckKind::Regular).await;
+        assert!(!r.proposed.is_empty(), "{:?}", r.codes);
+        let leg =
+            h.gw.core
+                .lock()
+                .unwrap()
+                .view
+                .proposed_plans()
+                .filter(|p| p.plan.funded)
+                .filter(|p| side == Side::Buy || p.plan.variant == Variant::SellsOnly)
+                .flat_map(|p| p.plan.legs.clone())
+                .find(|l| l.side == side)
+                .unwrap();
+        // the fill is 1% worse than the reference
+        let r = leg.ref_price_usd.micros();
+        let worse = if side == Side::Buy {
+            r + r / 100
+        } else {
+            r - r / 100
+        };
+        let worse = pbl_account::money::Decimal::from_micros(worse)
             .unwrap()
-            .view
-            .proposed_plans()
-            // the full plan: a sells-only companion may sort first and has no buy leg
-            .find(|p| p.plan.variant == pbl_account::plan::Variant::Full)
-            .unwrap()
-            .plan
-            .clone();
-    let buy = plan
-        .legs
-        .iter()
-        .find(|l| l.side == pbl_account::snapshot::Side::Buy)
-        .unwrap()
-        .clone();
-    let sell = plan
-        .legs
-        .iter()
-        .find(|l| l.side == pbl_account::snapshot::Side::Sell)
-        .unwrap()
-        .clone();
-    // both fill 1% worse than the reference
-    let worse = |l: &pbl_account::plan::Leg, up: bool| {
-        let r = l.ref_price_usd.micros();
-        let p = if up { r + r / 100 } else { r - r / 100 };
-        pbl_account::money::Decimal::from_micros(p)
-            .unwrap()
-            .to_string()
-    };
-    let b_id = h.ctl.inject_manual_order(
-        &buy.symbol,
-        "BUY",
-        buy.qty as i64,
-        &buy.limit_price_usd.to_string(),
-    );
-    let s_id = h.ctl.inject_manual_order(
-        &sell.symbol,
-        "SELL",
-        sell.qty as i64,
-        &sell.limit_price_usd.to_string(),
-    );
-    h.advance(60_000);
-    h.check(CheckKind::Probe).await;
-    h.ctl.fill_order(&b_id, buy.qty as i64, &worse(&buy, true));
-    h.ctl.close_order(&b_id);
-    h.ctl
-        .fill_order(&s_id, sell.qty as i64, &worse(&sell, false));
-    h.ctl.close_order(&s_id);
-    h.advance(60_000);
-    h.check(CheckKind::Probe).await;
-    let web = pbl_gateway::api::log(&h.gw, Some("FILL_OBSERVED"), None);
-    let items = web["items"].as_array().unwrap();
-    assert_eq!(items.len(), 2, "{web}");
-    for it in items {
+            .to_string();
+        let name = if side == Side::Buy { "BUY" } else { "SELL" };
+        let id = h.ctl.inject_manual_order(
+            &leg.symbol,
+            name,
+            leg.qty as i64,
+            &leg.limit_price_usd.to_string(),
+        );
+        h.advance(60_000);
+        h.check(CheckKind::Probe).await;
+        assert_eq!(h.count("MANUAL_MATCHED"), 1, "{name}");
+        h.ctl.fill_order(&id, leg.qty as i64, &worse);
+        h.ctl.close_order(&id);
+        h.advance(60_000);
+        h.check(CheckKind::Probe).await;
+        let web = pbl_gateway::api::log(&h.gw, Some("FILL_OBSERVED"), None);
+        let items = web["items"].as_array().unwrap();
+        assert_eq!(items.len(), 1, "{web}");
+        let it = &items[0];
         assert_eq!(
             it["diffPct"], 1.0,
             "a fill that cost 1% is +1.0 for a buy and for a sell: {it}"
         );
-        assert!(it["side"] == "BUY" || it["side"] == "SELL");
-        let want = if it["side"] == "BUY" {
-            &buy.symbol
-        } else {
-            &sell.symbol
-        };
+        assert_eq!(it["side"], name, "{it}");
         assert_eq!(
             it["symbol"],
-            want.as_str(),
+            leg.symbol.as_str(),
             "a fill row names its symbol: {it}"
         );
     }
-    assert!(items.iter().any(|i| i["side"] == "BUY") && items.iter().any(|i| i["side"] == "SELL"));
 }
 
 /// R-O6: the planted markers are also absent from the target and push-key answers, from every POST answer and from every error

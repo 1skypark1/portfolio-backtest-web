@@ -116,6 +116,9 @@ pub struct Candidate {
 pub struct PlanView {
     pub plan_id: String,
     pub state: PlanState,
+    /// Only a funded plan is a binding candidate (P13): an unfunded plan cannot be approved (A1), and binding a manual order
+    /// is M6's approval.
+    pub funded: bool,
     pub trading_date: TradingDate,
     /// The plan's `cutoffAt`: only an order placed before it is bound to the plan (P13).
     pub cutoff_at: Millis,
@@ -135,6 +138,7 @@ impl PlanView {
         PlanView {
             plan_id: plan.plan_id.clone(),
             state,
+            funded: plan.funded,
             trading_date,
             cutoff_at: plan.cutoff_at,
             legs: plan
@@ -190,9 +194,11 @@ fn fits_candidate(c: &Candidate, b: &BrokerOrder) -> bool {
 }
 
 /// R4: orders on the broker's list with no `orderId` in the ledger. Orders are taken oldest first, and a leg goes to the
-/// first `PROPOSED` plan in `plans` that has it, so the caller passes plans in a fixed order (oldest first). An order binds
-/// only to a plan of its trading day that it was placed before the cutoff of (P13): the post-close check sees orders placed
-/// after the cutoff too, and they are not the plan's.
+/// first funded `PROPOSED` plan in `plans` that has it, so the caller passes plans in a fixed order (oldest first). An
+/// unfunded plan is neither bound nor compared with (P13): the owner's sells of a short-of-dollars rebalance go to its
+/// `sellsOnly`, not to the unfunded `full` proposed before it. An order binds only to a plan of its trading day that it was
+/// placed before the cutoff of (P13): the post-close check sees orders placed after the cutoff too, and they are not the
+/// plan's.
 /// `known` holds the ledger's `orderId`s and
 /// `already_matched` the `(planId, legNo)` pairs earlier reconciles matched, so a second manual order cannot take a leg
 /// that is already taken.
@@ -225,6 +231,7 @@ pub fn classify_unledgered(
         let mut different = None;
         for p in plans.iter().filter(|p| {
             p.state == PlanState::Proposed
+                && p.funded
                 && p.trading_date == b.trading_date
                 && b.ordered_at < p.cutoff_at
         }) {
@@ -641,6 +648,7 @@ mod tests {
         let plan = PlanView {
             plan_id: "P1".into(),
             state: PlanState::Proposed,
+            funded: true,
             trading_date: day("2000-01-03"),
             cutoff_at: t("2000-01-03T20:00:00.000Z"),
             legs: vec![
@@ -755,6 +763,7 @@ mod tests {
         let plan = PlanView {
             plan_id: "P1".into(),
             state: PlanState::Proposed,
+            funded: true,
             trading_date: day("2000-01-03"),
             cutoff_at: t("2000-01-03T20:00:00.000Z"),
             legs: vec![LegView {
@@ -814,11 +823,101 @@ mod tests {
         );
     }
 
+    /// P13: only funded plans are binding candidates. A short-of-dollars rebalance proposes an unfunded `full` (buys and sells)
+    /// and then its `sellsOnly` (the same sells); the owner's sell goes to the `sellsOnly` leg although the `full` came first,
+    /// a buy of the unfunded plan is bound to nothing, and an order of another quantity is not compared with it either.
+    #[test]
+    fn an_unfunded_plan_is_not_a_binding_candidate() {
+        let leg = |leg_no, symbol: &str, side, qty| LegView {
+            leg_no,
+            symbol: symbol.into(),
+            side,
+            qty,
+        };
+        let full = PlanView {
+            plan_id: "FULL".into(),
+            state: PlanState::Proposed,
+            funded: false,
+            trading_date: day("2000-01-03"),
+            cutoff_at: t("2000-01-03T20:00:00.000Z"),
+            legs: vec![leg(1, "AAA", Side::Buy, 5), leg(2, "BBB", Side::Sell, 3)],
+        };
+        let sells_only = PlanView {
+            plan_id: "SELLS".into(),
+            funded: true,
+            legs: vec![leg(1, "BBB", Side::Sell, 3)],
+            ..full.clone()
+        };
+        let at = "2000-01-03T16:00:00.000Z";
+        let broker = [
+            bo("S1", "BBB", Side::Sell, 3, 0, ListKind::Open, at),
+            bo("B1", "AAA", Side::Buy, 5, 0, ListKind::Open, at),
+            bo("B2", "AAA", Side::Buy, 4, 0, ListKind::Open, at),
+        ];
+        let got = classify_unledgered(
+            &broker,
+            &BTreeSet::new(),
+            &[],
+            &[full.clone(), sells_only],
+            &BTreeSet::new(),
+        );
+        assert_eq!(
+            got,
+            vec![
+                Classified::External {
+                    order_id: "B1".into()
+                },
+                Classified::External {
+                    order_id: "B2".into()
+                },
+                Classified::ManualMatched {
+                    order_id: "S1".into(),
+                    plan_id: "SELLS".into(),
+                    leg_no: 1
+                },
+            ]
+        );
+        // alone, the unfunded plan binds and compares nothing; funded, the same plan binds its sell as before
+        let alone = classify_unledgered(
+            &broker[..1],
+            &BTreeSet::new(),
+            &[],
+            std::slice::from_ref(&full),
+            &BTreeSet::new(),
+        );
+        assert_eq!(
+            alone,
+            vec![Classified::External {
+                order_id: "S1".into()
+            }]
+        );
+        let funded = PlanView {
+            funded: true,
+            ..full
+        };
+        let got = classify_unledgered(
+            &broker[..1],
+            &BTreeSet::new(),
+            &[],
+            &[funded],
+            &BTreeSet::new(),
+        );
+        assert_eq!(
+            got,
+            vec![Classified::ManualMatched {
+                order_id: "S1".into(),
+                plan_id: "FULL".into(),
+                leg_no: 2
+            }]
+        );
+    }
+
     #[test]
     fn a_leg_matched_in_an_earlier_reconcile_is_not_matched_again() {
         let plan = PlanView {
             plan_id: "P1".into(),
             state: PlanState::Proposed,
+            funded: true,
             trading_date: day("2000-01-03"),
             cutoff_at: t("2000-01-03T20:00:00.000Z"),
             legs: vec![LegView {
@@ -909,6 +1008,7 @@ mod tests {
         let p = PlanView {
             plan_id: "P1".into(),
             state: PlanState::Proposed,
+            funded: true,
             trading_date: day("2000-01-03"),
             cutoff_at: t("2000-01-03T20:00:00.000Z"),
             legs: vec![

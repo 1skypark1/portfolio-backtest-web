@@ -15,11 +15,29 @@ fn fixed() -> Scenario {
     Scenario::baseline_fixed(T0)
 }
 
-/// A world whose only plan is one unfunded buy of QQQ (no cash), so a single manual order can bind the whole plan.
+/// A world whose only plan is one funded buy of QQQ (SPY and QQQ at 50/50, 10 SPY, no QQQ, $5000 of cash), so a single manual
+/// order can bind the whole plan. Only a funded plan is a binding candidate (P13).
 async fn one_leg_world() -> Harness {
+    use pbl_account::target::{Policy, Rule, Target, TargetAsset};
     let h = start(fixed()).await;
-    h.ctl.set_usd_buying_power("0");
-    h.gw.propose_target(target_3()).unwrap();
+    h.ctl.remove_holding("TLT");
+    h.ctl.remove_holding("QQQ");
+    h.ctl.set_usd_buying_power("5000");
+    let a = |s: &str| TargetAsset {
+        symbol: s.into(),
+        weight_bp: 5000,
+        lower_bp: None,
+        upper_bp: None,
+    };
+    h.gw.propose_target(Target {
+        assets: vec![a("QQQ"), a("SPY")],
+        rule: Rule::Band {
+            band_bp: 500,
+            policy: Policy::Full,
+        },
+        cooldown_hours: 0,
+    })
+    .unwrap();
     h.past_first_reconcile_grace();
     h.check(CheckKind::Probe).await;
     h.advance(60_000);
