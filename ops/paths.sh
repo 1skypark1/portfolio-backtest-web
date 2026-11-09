@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # Path classes shared by ops/merge-lock.sh and ops/gate-stamp.sh (friction log F31). Sourced, not run.
 
-# Paths CI skips (ci.yml `paths`): docs/, *.md and .claude/, except docs/CONTRACT.md and .claude/hooks/.
+# Paths no gate reads: docs/, *.md and .claude/, except docs/CONTRACT.md (pytest reads it) and .claude/hooks/
+# (tools/require-model-effort.test.mjs). A push that changes only these runs gitleaks and no other gate (merge-lock.sh).
 docs_only_path() {
   case "$1" in
     docs/CONTRACT.md|.claude/hooks/*) return 1 ;;
