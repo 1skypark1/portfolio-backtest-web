@@ -761,6 +761,19 @@ async fn p13_the_owners_sells_go_to_sells_only_which_executes_then_is_done_and_t
     assert_eq!(shown["state"], "EXECUTING");
     assert_eq!(leg_matches(&shown), [("SELL".into(), "matched".into())]);
 
+    // a later regular check before the cutoff, the breach still there: while `sellsOnly` executes no new plan is made, the open
+    // unfunded `full` is not superseded and nothing is announced (P11). The live sell also blocks through P2 here; the P11 rule
+    // alone is `p11_while_a_plan_is_executing_...` in tests/judgment.rs.
+    let notices = h.push.kinds().len();
+    h.advance(30 * 60_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert!(h.clock.now().0 < CUTOFF);
+    assert!(r.proposed.is_empty(), "{:?}", r);
+    assert_eq!(h.count("PLAN_PROPOSED"), 2);
+    assert_eq!(plan_states(&h, &full.plan_id), []);
+    assert_eq!(plan_states(&h, &sells.plan_id), [PlanState::Executing]);
+    assert_eq!(h.push.kinds().len(), notices, "no new plan notice");
+
     // past the cutoff, before the close (a restart's probe): the unfunded `full` expires unbound, `sellsOnly` still executes
     advance_to(&h, CUTOFF + 30 * 60_000);
     let r = h.check(CheckKind::Probe).await;
@@ -905,6 +918,62 @@ async fn p13_while_sells_only_is_bound_in_part_the_screen_shows_it_on_the_unfund
     assert_eq!(plan_states(&h, &sells.plan_id), [PlanState::Done]);
     assert_eq!(plan_states(&h, &full.plan_id), [PlanState::Expired]);
     assert!(h.halt_codes().is_empty(), "{:?}", h.halt_codes());
+}
+
+/// A contribution (`buysOnly`, P4) is trimmed into P6 (P7), so it is always funded and stays a binding candidate: owner step M
+/// (two manual contribution plans) is not changed by #30. 10 SPY and 12 QQQ at 50/50 are inside the band; $3000 of cash.
+#[tokio::test(flavor = "multi_thread")]
+async fn p13_a_contribution_plan_is_funded_so_its_buys_are_bound_and_it_is_done() {
+    use pbl_account::plan::{Reason, Variant};
+    use pbl_account::target::{Policy, Rule, Target, TargetAsset};
+    let h = start(fixed()).await;
+    h.ctl.remove_holding("TLT");
+    h.ctl.set_holding("QQQ", 12, "400");
+    h.ctl.set_usd_buying_power("3000");
+    let a = |s: &str| TargetAsset {
+        symbol: s.into(),
+        weight_bp: 5000,
+        lower_bp: None,
+        upper_bp: None,
+    };
+    h.gw.propose_target(Target {
+        assets: vec![a("QQQ"), a("SPY")],
+        rule: Rule::Band {
+            band_bp: 500,
+            policy: Policy::Full,
+        },
+        cooldown_hours: 0,
+    })
+    .unwrap();
+    h.past_first_reconcile_grace();
+    h.check(CheckKind::Probe).await;
+    h.advance(60_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert_eq!(r.proposed.len(), 1, "{:?}", r.codes);
+    let plan = the_open_plan(&h);
+    assert_eq!(
+        (plan.reason, plan.variant, plan.funded),
+        (Reason::Contribution, Variant::BuysOnly, true)
+    );
+    assert!(plan.legs.iter().all(|l| l.side == Side::Buy));
+    // every leg placed before the next regular check, which binds them all; all fill at the close
+    let ids: Vec<String> = plan.legs.iter().map(|l| place(&h, l)).collect();
+    h.advance(60_000);
+    h.check(CheckKind::Regular).await;
+    assert_eq!(state_of(&h, &plan.plan_id), PlanState::Executing);
+    advance_to(&h, CLOSE);
+    for (id, l) in ids.iter().zip(&plan.legs) {
+        h.ctl
+            .fill_order(id, l.qty as i64, &l.limit_price_usd.to_string());
+    }
+    advance_to(&h, CLOSE + 30 * 60_000);
+    let r = h.check(CheckKind::PostClose).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    assert_eq!(bindings(&h).len(), plan.legs.len());
+    assert_eq!(
+        plan_states(&h, &plan.plan_id),
+        [PlanState::Executing, PlanState::Done]
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------

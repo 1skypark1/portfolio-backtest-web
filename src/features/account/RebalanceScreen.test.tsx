@@ -8,10 +8,11 @@ import { examples, rawExamples } from '../../test-support/gatewayExamples'
 import { PlanView } from './RebalanceScreen'
 
 /** The example plan in `state`, with every leg bound when it is executing (P13), read through the adapter. */
-async function renderPlan(state: string, funded = true): Promise<string> {
+async function renderPlan(state: string, funded = true, withSellsOnly = true): Promise<string> {
   const raw = structuredClone(rawExamples.plan)
   raw.plan.state = state
   raw.plan.funded = funded
+  if (!withSellsOnly) raw.plan.alternatives = []
   if (state === 'EXECUTING') for (const leg of raw.plan.legs) leg.match = 'matched'
   const gateway = createMemoryGateway({ ...examples, plan: raw })
   const plan = await gateway.getPlansCurrent()
@@ -37,14 +38,28 @@ describe('The plan card', () => {
     }
   })
 
-  it('tells the owner that sells of an unfunded plan are bound to the sells-only plan and the unfunded plan binds nothing (#30)', async () => {
+  it('tells the owner that an unfunded plan binds nothing, and that sells bind to the sells-only plan when there is one (#30)', async () => {
+    // P13: only funded plans are binding candidates
     const html = await renderPlan('PROPOSED', false)
     expect(html).toContain('data-testid="manual-unfunded"')
-    // P13: only funded plans are binding candidates
-    expect(html).toContain('매도는 “매도만” 계획에 묶이고')
-    expect(html).toContain('아무 주문도 묶이지 않은 채 컷오프에 만료')
+    expect(html).toContain('아무 주문도 묶이지 않고')
     expect(html).toContain('어느 계획에도 묶이지 않습니다')
-    expect(html).not.toContain('매수가 묶이지 않은 채 끝나고')
+    expect(html).toContain('data-testid="manual-sells-only"')
+    expect(html).toContain('“매도만” 계획')
+    // the funded plan's binding steps do not apply to it
+    expect(html).not.toContain('“묶임”으로 바뀝니다')
+    expect(html).not.toContain('모든 다리가 묶이면 계획은')
+
+    // an unfunded plan with no sells (no `sellsOnly` is made): nothing about a sells-only plan
+    const alone = await renderPlan('PROPOSED', false, false)
+    expect(alone).toContain('아무 주문도 묶이지 않고')
+    expect(alone).not.toContain('data-testid="manual-sells-only"')
+    expect(alone).not.toContain('“매도만” 계획')
+
+    // a funded plan keeps its binding steps
+    const funded = await renderPlan('PROPOSED')
+    expect(funded).toContain('“묶임”으로 바뀝니다')
+    expect(funded).not.toContain('data-testid="manual-unfunded"')
   })
 
   it('shows a proposed plan with its cutoff and the skip button', async () => {
