@@ -205,8 +205,17 @@ fn state_str(s: PlanState) -> String {
         .unwrap_or_default()
 }
 
-/// The plan the screen shows: the newest open one of today, else today's newest skipped or done one.
+/// The plan the screen shows: the newest executing one, of any day and any variant (while it is there no new plan is made,
+/// P11); else the newest open one of today, else today's newest skipped or done one.
 fn current_plan(v: &LedgerView) -> Option<&PlanRec> {
+    if let Some(p) = v
+        .plans
+        .values()
+        .filter(|p| p.state == PlanState::Executing)
+        .max_by_key(|p| p.proposed_seq)
+    {
+        return Some(p);
+    }
     let today = v.last_snapshot.as_ref().map(|(_, s, _)| s.trading_date)?;
     let pick = |states: &[PlanState]| {
         v.plans

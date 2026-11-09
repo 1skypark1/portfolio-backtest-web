@@ -8,6 +8,7 @@ use common::*;
 use pbl_account::code::Code;
 use pbl_account::plan_state::PlanState;
 use pbl_account::snapshot::Side;
+use pbl_gateway::clock::GwClock;
 use pbl_gateway::schedule::CheckKind;
 use pbl_toss_fake::scenarios as sc;
 use pbl_toss_fake::{Clock, Scenario};
@@ -277,11 +278,21 @@ async fn f26_a_death_after_the_halt_is_recovered_by_running_the_first_reconcile_
 
 /// SPY and QQQ at 50/50, SPY already at its share and $5000 of cash: the only thing to do is one funded buy of QQQ, many shares.
 async fn one_leg_world() -> Harness {
+    spy_qqq_world("5000").await
+}
+
+/// The same with $20000 of cash: SPY ($5000) is below its half too, so the plan buys both, two funded legs.
+async fn two_leg_world() -> Harness {
+    spy_qqq_world("20000").await
+}
+
+/// SPY and QQQ at 50/50 with 10 SPY, no QQQ and `cash` USD, after the first reconcile and the check that proposes the plan.
+async fn spy_qqq_world(cash: &str) -> Harness {
     use pbl_account::target::{Policy, Rule, Target, TargetAsset};
     let h = start(fixed()).await;
     h.ctl.remove_holding("TLT");
     h.ctl.remove_holding("QQQ");
-    h.ctl.set_usd_buying_power("5000");
+    h.ctl.set_usd_buying_power(cash);
     let a = |s: &str| TargetAsset {
         symbol: s.into(),
         weight_bp: 5000,
@@ -335,7 +346,7 @@ async fn f8_a_fully_filled_single_leg_plan_is_done() {
     h.advance(60_000);
     h.check(CheckKind::Probe).await;
     assert_eq!(h.count("MANUAL_MATCHED"), 1);
-    assert_eq!(state_of(&h, &plan.plan_id), PlanState::Proposed);
+    assert_eq!(state_of(&h, &plan.plan_id), PlanState::Executing);
     sc::f08_fill_and_close(
         &h.ctl,
         &id,
@@ -350,18 +361,11 @@ async fn f8_a_fully_filled_single_leg_plan_is_done() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn f8_a_partly_filled_then_closed_order_leaves_the_plan_open_until_it_expires() {
+async fn f8_a_partly_filled_then_closed_order_expires_the_bound_plan_at_that_check() {
     let h = one_leg_world().await;
     let plan = the_open_plan(&h);
     let leg = &plan.legs[0];
-    let side = if leg.side == Side::Buy { "BUY" } else { "SELL" };
-    let id = sc::f08_inject_leg(
-        &h.ctl,
-        &leg.symbol,
-        side,
-        leg.qty as i64,
-        &leg.limit_price_usd.to_string(),
-    );
+    let id = place(&h, leg);
     h.advance(60_000);
     h.check(CheckKind::Probe).await;
     sc::f08_fill_and_close(&h.ctl, &id, 1, &leg.limit_price_usd.to_string());
@@ -373,26 +377,224 @@ async fn f8_a_partly_filled_then_closed_order_leaves_the_plan_open_until_it_expi
         "the fill explains the position: {:?}",
         r
     );
-    let state =
-        h.gw.core
-            .lock()
-            .unwrap()
-            .view
-            .orders
-            .get(&id)
-            .unwrap()
-            .tracked
-            .state;
-    assert_eq!(state, pbl_account::order::OrderState::ClosedPartial);
     assert_eq!(
-        state_of(&h, &plan.plan_id),
-        PlanState::Proposed,
-        "R-O3: not done"
+        order_state(&h, &id),
+        pbl_account::order::OrderState::ClosedPartial
     );
-    // past the cutoff (20:00Z) the plan expires
-    h.advance(4 * 3_600_000);
-    h.check(CheckKind::Probe).await;
-    assert_eq!(state_of(&h, &plan.plan_id), PlanState::Expired);
+    // R-O3 as P13 now has it: the bound plan ends with its order, before its cutoff
+    assert_eq!(
+        plan_states(&h, &plan.plan_id),
+        [PlanState::Executing, PlanState::Expired]
+    );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// F38: one plan across the time boundaries (section 8.5 P3, P11, P13; ADR 0002). 2026-11-04 is EST in New York: the cutoff is
+// 15:00 (20:00Z), the close 16:00 (21:00Z) and the first check after the close 16:30 (21:30Z). T0 is 11:00 (16:00Z).
+
+const CUTOFF: i64 = T0 + 4 * 3_600_000;
+const CLOSE: i64 = T0 + 5 * 3_600_000;
+
+/// Moves both clocks to `at`.
+fn advance_to(h: &Harness, at: i64) {
+    let now = h.clock.now().0;
+    assert!(at > now, "{at} is not after {now}");
+    h.advance(at - now);
+}
+
+/// The owner places the leg in the broker's app: same symbol, side, quantity and limit price.
+fn place(h: &Harness, leg: &pbl_account::plan::Leg) -> String {
+    let side = if leg.side == Side::Buy { "BUY" } else { "SELL" };
+    sc::f08_inject_leg(
+        &h.ctl,
+        &leg.symbol,
+        side,
+        leg.qty as i64,
+        &leg.limit_price_usd.to_string(),
+    )
+}
+
+/// The plan's `PLAN_STATE` records, in ledger order.
+fn plan_states(h: &Harness, id: &str) -> Vec<PlanState> {
+    h.events()
+        .iter()
+        .filter_map(|(_, _, e)| match e {
+            pbl_account::event::Event::PlanState(s) if s.plan_id == id => Some(s.state),
+            _ => None,
+        })
+        .collect()
+}
+
+fn order_state(h: &Harness, id: &str) -> pbl_account::order::OrderState {
+    h.gw.core
+        .lock()
+        .unwrap()
+        .view
+        .orders
+        .get(id)
+        .unwrap()
+        .tracked
+        .state
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn f38_bound_and_filled_before_the_cutoff_the_plan_is_done() {
+    // bound at one check and filled at a later one: executing, then done
+    let h = one_leg_world().await;
+    let plan = the_open_plan(&h);
+    let leg = &plan.legs[0];
+    let id = place(&h, leg);
+    h.advance(60_000);
+    h.check(CheckKind::Regular).await;
+    assert_eq!(state_of(&h, &plan.plan_id), PlanState::Executing);
+    h.ctl
+        .fill_order(&id, leg.qty as i64, &leg.limit_price_usd.to_string());
+    h.advance(60_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert!(h.clock.now().0 < CUTOFF);
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    assert_eq!(
+        plan_states(&h, &plan.plan_id),
+        [PlanState::Executing, PlanState::Done]
+    );
+
+    // bound and filled by the same check: done at once (placed after the last reconcile, so R5 counts its fill)
+    let h = one_leg_world().await;
+    let plan = the_open_plan(&h);
+    let leg = &plan.legs[0];
+    h.advance(60_000);
+    let id = place(&h, leg);
+    h.ctl
+        .fill_order(&id, leg.qty as i64, &leg.limit_price_usd.to_string());
+    h.advance(60_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    assert_eq!(plan_states(&h, &plan.plan_id), [PlanState::Done]);
+    assert_eq!(h.count("FILL_OBSERVED"), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn f38_bound_before_the_cutoff_and_filled_after_the_close_is_executing_then_done() {
+    let h = one_leg_world().await;
+    let plan = the_open_plan(&h);
+    let leg = &plan.legs[0];
+    let id = place(&h, leg);
+    h.advance(60_000);
+    h.check(CheckKind::Regular).await;
+    assert_eq!(state_of(&h, &plan.plan_id), PlanState::Executing);
+    // past the cutoff, before the close: the order is still live and the plan does not expire
+    advance_to(&h, CUTOFF + 30 * 60_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert!(r.codes.contains(&Code::PastCutoff), "{:?}", r.codes);
+    assert_eq!(state_of(&h, &plan.plan_id), PlanState::Executing);
+    // the order fills at the close; the first check after the close sees it
+    advance_to(&h, CLOSE);
+    h.ctl
+        .fill_order(&id, leg.qty as i64, &leg.limit_price_usd.to_string());
+    advance_to(&h, CLOSE + 30 * 60_000);
+    let r = h.check(CheckKind::PostClose).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    assert_eq!(
+        plan_states(&h, &plan.plan_id),
+        [PlanState::Executing, PlanState::Done]
+    );
+    assert_eq!(h.count("FILL_OBSERVED"), 1);
+    assert!(h.halt_codes().is_empty(), "{:?}", h.halt_codes());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn f38_bound_and_ended_unfilled_or_partly_filled_after_the_close_expires() {
+    for filled in [0, 1] {
+        let h = one_leg_world().await;
+        let plan = the_open_plan(&h);
+        let leg = &plan.legs[0];
+        let id = place(&h, leg);
+        h.advance(60_000);
+        h.check(CheckKind::Regular).await;
+        advance_to(&h, CUTOFF + 30 * 60_000);
+        h.check(CheckKind::Regular).await;
+        assert_eq!(state_of(&h, &plan.plan_id), PlanState::Executing);
+        advance_to(&h, CLOSE);
+        if filled > 0 {
+            h.ctl
+                .fill_order(&id, filled, &leg.limit_price_usd.to_string());
+        }
+        h.ctl.close_order(&id);
+        advance_to(&h, CLOSE + 30 * 60_000);
+        let r = h.check(CheckKind::PostClose).await;
+        assert_eq!(r.reconcile_ok, Some(true), "{filled}: {:?}", r);
+        let want = if filled > 0 {
+            pbl_account::order::OrderState::ClosedPartial
+        } else {
+            pbl_account::order::OrderState::ClosedUnfilled
+        };
+        assert_eq!(order_state(&h, &id), want);
+        assert_eq!(
+            plan_states(&h, &plan.plan_id),
+            [PlanState::Executing, PlanState::Expired],
+            "{filled}"
+        );
+        assert_eq!(h.count("FILL_OBSERVED"), filled as usize);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn f38_only_some_legs_bound_at_the_cutoff_the_plan_expires_and_the_bound_fill_is_still_recorded()
+ {
+    let h = two_leg_world().await;
+    let plan = the_open_plan(&h);
+    assert_eq!(plan.legs.len(), 2, "this world has two legs");
+    let leg = &plan.legs[0];
+    let id = place(&h, leg);
+    h.advance(60_000);
+    h.check(CheckKind::Regular).await;
+    assert_eq!(h.count("MANUAL_MATCHED"), 1);
+    assert_eq!(state_of(&h, &plan.plan_id), PlanState::Proposed);
+    // the first check past the cutoff
+    advance_to(&h, CUTOFF + 10 * 60_000);
+    h.check(CheckKind::Regular).await;
+    assert_eq!(plan_states(&h, &plan.plan_id), [PlanState::Expired]);
+    // the bound order fills at the close: recorded and reconciled, the plan stays expired
+    advance_to(&h, CLOSE);
+    h.ctl
+        .fill_order(&id, leg.qty as i64, &leg.limit_price_usd.to_string());
+    advance_to(&h, CLOSE + 30 * 60_000);
+    let r = h.check(CheckKind::PostClose).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    assert_eq!(h.count("FILL_OBSERVED"), 1);
+    assert_eq!(plan_states(&h, &plan.plan_id), [PlanState::Expired]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn f38_a_breach_seen_again_while_the_plan_is_executing_makes_no_new_plan() {
+    let h = one_leg_world().await;
+    let plan = the_open_plan(&h);
+    let id = place(&h, &plan.legs[0]);
+    h.advance(60_000);
+    h.check(CheckKind::Regular).await;
+    assert_eq!(state_of(&h, &plan.plan_id), PlanState::Executing);
+    // still before the cutoff; QQQ is still below its band (the order has not filled). Here the live bound order also blocks
+    // through P2 (`OPEN_ORDERS_PRESENT`): a new plan would buy QQQ again. The rule on its own, with nothing else blocking, is
+    // `p11_while_a_plan_is_executing_...` in tests/judgment.rs.
+    h.advance(30 * 60_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert!(r.proposed.is_empty(), "{:?}", r);
+    assert!(r.codes.contains(&Code::OpenOrdersPresent), "{:?}", r.codes);
+    assert_eq!(h.count("PLAN_PROPOSED"), 1);
+    assert_eq!(plan_states(&h, &plan.plan_id), [PlanState::Executing]);
+    assert_eq!(h.push.kinds().len(), 1, "no second plan notice");
+    // filled: the executing plan is done
+    h.ctl.fill_order(
+        &id,
+        plan.legs[0].qty as i64,
+        &plan.legs[0].limit_price_usd.to_string(),
+    );
+    h.advance(30 * 60_000);
+    h.check(CheckKind::Regular).await;
+    assert_eq!(
+        plan_states(&h, &plan.plan_id),
+        [PlanState::Executing, PlanState::Done]
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------

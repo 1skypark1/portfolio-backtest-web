@@ -217,8 +217,13 @@ async fn f8_a_manual_order_matching_a_leg_is_bound_and_the_plan_completes() {
     {
         let core = h.gw.core.lock().unwrap();
         let rec = core.view.plans.get(&plan.plan_id).unwrap();
-        // one leg of several may be bound; the plan is done only when every leg is
-        assert_eq!(rec.state == PlanState::Done, plan.legs.len() == 1);
+        // one leg of several may be bound; the plan is executing only when every leg is, and the order is still open
+        let want = if plan.legs.len() == 1 {
+            PlanState::Executing
+        } else {
+            PlanState::Proposed
+        };
+        assert_eq!(rec.state, want);
     }
     // the fill makes the holding move; the reconcile explains it from the order and stays OK
     sc::f08_fill_and_close(

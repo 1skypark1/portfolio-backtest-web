@@ -500,22 +500,43 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
     j
 }
 
-/// P13 and P11 after the reconcile, read from the ledger state with the reconcile's list in force: a plan whose every leg is
-/// matched to a fully filled order, with an OK reconcile, is done (an order that closed unfilled or partly leaves the plan open
-/// until its cutoff); a plan past its cutoff expires. The events go into one ledger transaction.
+/// P13 and P11 after the reconcile, read from the ledger state with the reconcile's list in force. For a plan that has not
+/// ended (`PROPOSED` or `EXECUTING`):
+/// - every leg bound, every bound order `FILLED` and an OK reconcile: `DONE` (straight from `PROPOSED` when the binding and the
+///   fills show in the same check);
+/// - every leg bound and a bound order ended without filling in full (`CLOSED_PARTIAL`, `CLOSED_UNFILLED`, ...): `EXPIRED` at
+///   the check that sees it;
+/// - every leg bound otherwise: `EXECUTING`. The cutoff no longer applies: a closing-price or still open limit order fills at
+///   the close, and the first check after the close sees it;
+/// - not every leg bound, past the cutoff: `EXPIRED`. A partly bound plan stays `PROPOSED` until then, even when a bound order
+///   has already ended.
+///
+/// The events go into one ledger transaction.
 pub fn judge_settlement(view: &dyn LedgerState, now: Millis, reconcile_ok: bool) -> Vec<Event> {
     let mut events = Vec::new();
-    for rec in view.proposed_plans() {
+    for rec in view.live_plans() {
         let id = &rec.plan.plan_id;
         let pv = PlanView::from_plan(&rec.plan, rec.state, rec.trading_date);
         let orders = view.matched_orders(id);
         let matched: Vec<(String, u32)> =
             orders.iter().map(|(leg, _)| (id.clone(), *leg)).collect();
-        let all_final = orders
+        let order_state = |o: &Option<&OrderRec>| o.map(|o| o.tracked.state);
+        let all_filled = orders
             .iter()
-            .all(|(_, o)| o.is_some_and(|o| o.tracked.state == OrderState::Filled));
-        let state = if reconcile_ok && plan_fully_matched(&pv, &matched) && all_final {
-            PlanState::Done
+            .all(|(_, o)| order_state(o) == Some(OrderState::Filled));
+        let any_ended_short = orders.iter().any(|(_, o)| {
+            order_state(o).is_some_and(|s| s.is_terminal() && s != OrderState::Filled)
+        });
+        let state = if plan_fully_matched(&pv, &matched) {
+            if reconcile_ok && all_filled {
+                PlanState::Done
+            } else if any_ended_short {
+                PlanState::Expired
+            } else if rec.state == PlanState::Proposed {
+                PlanState::Executing
+            } else {
+                continue;
+            }
         } else if expired_at(rec.state, rec.plan.cutoff_at, now) {
             PlanState::Expired
         } else {
@@ -567,7 +588,8 @@ pub struct PlanJudgment {
     pub proposed: Vec<String>,
 }
 
-/// Decides what a check's plan phase records (P3-P12, section 8.11 forced plan). `new_plan_id` names each plan made.
+/// Decides what a check's plan phase records (P3-P12, section 8.11 forced plan). `new_plan_id` names each plan made. Nothing
+/// is proposed while a plan is `EXECUTING` (P11).
 pub fn judge_plan(
     input: &PlanJudgmentInput<'_>,
     new_plan_id: &mut dyn FnMut() -> String,
@@ -705,6 +727,15 @@ pub fn judge_plan(
         }
     }
     j.plan_hash = plans.first().map(|p| p.plan_hash.clone());
+    // P11: while a plan is executing no new plan is proposed or announced and none is superseded; the hash stays on the
+    // check's record, and the next check after it ends proposes again if the breach is still there
+    if view
+        .listed_plans()
+        .iter()
+        .any(|p| p.state == PlanState::Executing)
+    {
+        return j;
+    }
     let breached = breached_set(target, snap);
     let today = snap.trading_date;
     let announce = match (reason, view.skip()) {

@@ -171,6 +171,8 @@ pub trait LedgerState {
     // ---- plans (P3-P13)
     /// Plans still `PROPOSED`, by plan id.
     fn proposed_plans(&self) -> Vec<&PlanRec>;
+    /// Plans that have not ended: `PROPOSED` or `EXECUTING`, by plan id (P11).
+    fn live_plans(&self) -> Vec<&PlanRec>;
     fn plan(&self, plan_id: &str) -> Option<&PlanRec>;
     /// Every plan with its state and reason, for the supersede rule (P11).
     fn listed_plans(&self) -> Vec<ListedPlan>;
@@ -658,6 +660,13 @@ impl LedgerState for LedgerView {
 
     fn proposed_plans(&self) -> Vec<&PlanRec> {
         LedgerView::proposed_plans(self).collect()
+    }
+
+    fn live_plans(&self) -> Vec<&PlanRec> {
+        self.plans
+            .values()
+            .filter(|p| matches!(p.state, PlanState::Proposed | PlanState::Executing))
+            .collect()
     }
 
     fn plan(&self, plan_id: &str) -> Option<&PlanRec> {

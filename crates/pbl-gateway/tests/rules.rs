@@ -58,16 +58,16 @@ async fn p13_a_single_leg_plan_is_done_only_when_its_order_is_fully_filled() {
     let state = |h: &Harness, id: &str| h.gw.core.lock().unwrap().view.plans.get(id).unwrap().state;
     assert_eq!(
         state(&h, &plan.plan_id),
-        PlanState::Proposed,
-        "an order that is still open does not finish the plan"
+        PlanState::Executing,
+        "every leg is bound: executing; an order that is still open does not finish the plan"
     );
-    // closed without a fill: not done
+    // closed without a fill: not done, the bound plan expires
     h.ctl.close_order(&id);
     h.advance(60_000);
     h.check(CheckKind::Probe).await;
     assert_eq!(
         state(&h, &plan.plan_id),
-        PlanState::Proposed,
+        PlanState::Expired,
         "an order that closed unfilled did not execute the plan"
     );
 

@@ -463,6 +463,44 @@ async fn no_plan_answers_null() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_executing_plan_is_the_current_plan_past_its_cutoff() {
+    let w = with_plan().await;
+    let cookie = w.login().await;
+    let shown = w
+        .req("GET", "/api/v1/plans/current", Some(&cookie), None)
+        .await
+        .json();
+    // the owner places every leg of the shown plan; the next check binds them all (P13)
+    for leg in shown["plan"]["legs"].as_array().unwrap() {
+        w.h.ctl.inject_manual_order(
+            leg["symbol"].as_str().unwrap(),
+            leg["side"].as_str().unwrap(),
+            leg["qty"].as_i64().unwrap(),
+            leg["limitPriceUsd"].as_str().unwrap(),
+        );
+    }
+    w.h.advance(60_000);
+    w.h.check(CheckKind::Probe).await;
+    // past the cutoff (15:00 New York, 20:00Z; T0 is 16:00Z) and before the close
+    w.h.advance(4 * 3_600_000 + 10 * 60_000);
+    w.h.check(CheckKind::Probe).await;
+    let plan = w
+        .req("GET", "/api/v1/plans/current", Some(&cookie), None)
+        .await
+        .json();
+    assert_eq!(plan["plan"]["planId"], shown["plan"]["planId"]);
+    assert_eq!(plan["plan"]["state"], "EXECUTING");
+    assert!(
+        plan["plan"]["legs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|l| l["match"] == "matched"),
+        "{plan}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_account_view_is_arithmetic_on_the_last_observation() {
     let w = with_plan().await;
     let cookie = w.login().await;

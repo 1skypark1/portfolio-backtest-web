@@ -1086,6 +1086,35 @@ fn plan_state(plan_id: &str, state: PlanState) -> Event {
 
 const BEFORE_CUTOFF: &str = "2000-01-03T15:00:00.000Z";
 const AT_CUTOFF: &str = "2000-01-03T20:00:00.000Z";
+/// Between the cutoff (15:00 New York) and the close (16:00).
+const BEFORE_CLOSE: &str = "2000-01-03T20:30:00.000Z";
+/// The first check after the close (R2, 30 minutes after it).
+const AFTER_CLOSE: &str = "2000-01-03T21:30:00.000Z";
+
+/// `view` with `events` folded in at `at`, as the check loop commits a judgment's list.
+fn committed(mut view: LedgerView, at: &str, events: &[Event]) -> LedgerView {
+    let head = view.head_seq;
+    for (i, ev) in events.iter().enumerate() {
+        view.apply(head + 1 + i as u64, t(at), ev);
+    }
+    view
+}
+
+/// The bound order `M1` as a later check observes it.
+fn order_now(state: OrderState, filled: u64) -> Event {
+    Event::OrderObserved(OrderObserved {
+        order_id: "M1".into(),
+        origin: Origin::Manual,
+        symbol: "AAA".into(),
+        side: Side::Buy,
+        qty: 3,
+        filled_qty: filled,
+        state,
+        avg_fill_price_usd: None,
+        plan_id: Some("PL1".into()),
+        leg_no: Some(1),
+    })
+}
 
 #[test]
 fn p13_a_plan_whose_every_leg_is_matched_to_a_filled_order_is_done_after_an_ok_reconcile() {
@@ -1097,17 +1126,72 @@ fn p13_a_plan_whose_every_leg_is_matched_to_a_filled_order_is_done_after_an_ok_r
 }
 
 #[test]
-fn p13_a_reconcile_that_is_not_ok_leaves_a_filled_plan_open() {
+fn p13_a_reconcile_that_is_not_ok_leaves_a_filled_plan_executing_until_one_is() {
     let view = plan_matched_to(OrderState::Filled, 3);
-    assert_eq!(judge_settlement(&view, t(BEFORE_CUTOFF), false), []);
+    let bound = judge_settlement(&view, t(BEFORE_CUTOFF), false);
+    assert_eq!(bound, [plan_state("PL1", PlanState::Executing)]);
+    let view = committed(view, BEFORE_CUTOFF, &bound);
+    assert_eq!(judge_settlement(&view, t(AFTER_CLOSE), false), []);
+    assert_eq!(
+        judge_settlement(&view, t(AFTER_CLOSE), true),
+        [plan_state("PL1", PlanState::Done)]
+    );
 }
 
 #[test]
-fn p13_an_order_that_closed_partly_filled_leaves_the_plan_open_until_its_cutoff_then_it_expires() {
-    let view = plan_matched_to(OrderState::ClosedPartial, 1);
-    assert_eq!(judge_settlement(&view, t(BEFORE_CUTOFF), true), []);
+fn p13_a_plan_whose_every_leg_is_bound_to_a_live_order_is_executing() {
+    let view = plan_matched_to(OrderState::Accepted, 0);
     assert_eq!(
-        judge_settlement(&view, t(AT_CUTOFF), true),
+        judge_settlement(&view, t(BEFORE_CUTOFF), true),
+        [plan_state("PL1", PlanState::Executing)]
+    );
+    // a filled order with a reconcile that is not OK: bound, not done yet
+    let view = plan_matched_to(OrderState::Filled, 3);
+    assert_eq!(
+        judge_settlement(&view, t(BEFORE_CUTOFF), false),
+        [plan_state("PL1", PlanState::Executing)]
+    );
+}
+
+#[test]
+fn p11_an_executing_plan_does_not_expire_at_its_cutoff_and_is_done_when_the_fill_shows_after_the_close()
+ {
+    let view = plan_matched_to(OrderState::Accepted, 0);
+    let bound = judge_settlement(&view, t(BEFORE_CUTOFF), true);
+    let view = committed(view, BEFORE_CUTOFF, &bound);
+    assert_eq!(view.plans["PL1"].state, PlanState::Executing);
+    // past the cutoff and before the close, the order is still live: nothing changes
+    assert_eq!(judge_settlement(&view, t(AT_CUTOFF), true), []);
+    assert_eq!(judge_settlement(&view, t(BEFORE_CLOSE), true), []);
+    // the first check after the close sees the fill
+    let view = committed(view, AFTER_CLOSE, &[order_now(OrderState::Filled, 3)]);
+    assert_eq!(judge_settlement(&view, t(AFTER_CLOSE), false), []);
+    assert_eq!(
+        judge_settlement(&view, t(AFTER_CLOSE), true),
+        [plan_state("PL1", PlanState::Done)]
+    );
+}
+
+#[test]
+fn p13_an_executing_plan_whose_bound_order_ends_unfilled_or_partly_filled_expires_at_that_check() {
+    for (state, filled) in [
+        (OrderState::ClosedUnfilled, 0),
+        (OrderState::ClosedPartial, 1),
+    ] {
+        let view = plan_matched_to(OrderState::Accepted, 0);
+        let bound = judge_settlement(&view, t(BEFORE_CUTOFF), true);
+        let view = committed(view, BEFORE_CUTOFF, &bound);
+        let view = committed(view, AFTER_CLOSE, &[order_now(state, filled)]);
+        assert_eq!(
+            judge_settlement(&view, t(AFTER_CLOSE), true),
+            [plan_state("PL1", PlanState::Expired)],
+            "{state:?}"
+        );
+    }
+    // a bound order that already ended partly filled when every leg is bound: the plan expires at once, before its cutoff
+    let view = plan_matched_to(OrderState::ClosedPartial, 1);
+    assert_eq!(
+        judge_settlement(&view, t(BEFORE_CUTOFF), true),
         [plan_state("PL1", PlanState::Expired)]
     );
 }
@@ -1187,6 +1271,12 @@ fn p13_a_plan_with_a_leg_left_unmatched_is_not_done() {
     ));
     let view = reconciled(&[("AAA", 5)], events);
     assert_eq!(judge_settlement(&view, t(BEFORE_CUTOFF), true), []);
+    // not every leg is bound by the cutoff: it expires, and the bound order stays in the ledger
+    assert_eq!(
+        judge_settlement(&view, t(AT_CUTOFF), true),
+        [plan_state("PL1", PlanState::Expired)]
+    );
+    assert!(view.orders.contains_key("M1"));
 }
 
 // ---- the plan phase (P3-P12)
@@ -1325,6 +1415,34 @@ fn p11_the_same_plan_again_is_not_proposed_and_a_changed_one_supersedes_it() {
     );
     assert_eq!(changed.proposed.len(), k.len() - 1);
     assert!(changed.notify.is_empty(), "the breached set did not change");
+}
+
+#[test]
+fn p11_while_a_plan_is_executing_a_breach_seen_again_proposes_nothing_and_supersedes_nothing() {
+    let (view, snap) = planning_world(vec![]);
+    let first = judge_plan_at(&view, &snap, true, &[]);
+    assert_eq!(first.proposed, ["PLAN1"]);
+    // every leg bound: the plan is executing
+    let mut events = first.events.clone();
+    events.push(plan_state("PLAN1", PlanState::Executing));
+    let view = committed(view, TAKEN, &events);
+
+    // more AAA: the breach is seen again with other legs, which would otherwise supersede the plan (see above)
+    let mut more = snap.clone();
+    more.holdings[0].qty = 12;
+    more.holdings[0].sellable_qty = 12;
+    let j = judge_plan_at(&view, &more, true, &[]);
+    assert_eq!(plan_kinds(&j), Vec::<String>::new());
+    assert!(j.proposed.is_empty());
+    assert!(j.notify.is_empty());
+    assert_eq!(j.codes, Vec::<Code>::new(), "no block code");
+    // the plan is still computed for the check's record (P1)
+    assert!(j.plan_hash.is_some());
+
+    // once it has ended, the next check proposes again
+    let view = committed(view, TAKEN, &[plan_state("PLAN1", PlanState::Done)]);
+    let j = judge_plan_at(&view, &more, true, &[]);
+    assert!(!j.proposed.is_empty(), "{:?}", j.codes);
 }
 
 #[test]

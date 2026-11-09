@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { GatewayError, type Gateway } from '../../api/gateway'
 import { createGatewaySession, type Phase } from '../../api/gatewaySession'
 import { createMemoryGateway } from '../../api/memoryGateway'
-import { examples, examplesNoPlan } from '../../test-support/gatewayExamples'
+import { examples, examplesNoPlan, rawExamples } from '../../test-support/gatewayExamples'
 import { AccountView } from './AccountScreen'
 import { HomeView, type HomeViewProps } from './HomeScreen'
 import { SessionContext, type SessionValue } from './session'
@@ -54,6 +54,14 @@ describe('Home on the example answers', () => {
     expect(html).toContain('data-testid="position-row"')
     expect(html).toContain('data-testid="target-pending"')
     expect(html).toContain('data-testid="halt-button"')
+  })
+
+  it('says a plan is executing while its bound orders wait for their fills', async () => {
+    const plan = structuredClone(rawExamples.plan)
+    plan.plan.state = 'EXECUTING'
+    const html = await renderHome(createMemoryGateway({ ...examples, plan }))
+    expect(html).toContain('data-state="executing"')
+    expect(html).toContain('실행 중')
   })
 
   it('says there is nothing to do when the gateway has no plan', async () => {

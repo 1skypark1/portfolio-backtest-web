@@ -41,11 +41,13 @@ export function RebalanceScreen() {
   )
 }
 
-function PlanView({ gateway, plan, halted, onChanged }: { gateway: Gateway; plan: Plan; halted: boolean; onChanged(): void }) {
+/** One plan as the gateway shows it: proposed, executing (every leg bound, §8.5 P11, P13), or done or skipped today. */
+export function PlanView({ gateway, plan, halted, onChanged }: { gateway: Gateway; plan: Plan; halted: boolean; onChanged(): void }) {
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const open = plan.state === 'PROPOSED'
+  const executing = plan.state === 'EXECUTING'
   const sellsOnly = plan.alternatives.find((a) => a.variant === 'sellsOnly')
 
   const skip = async (): Promise<void> => {
@@ -74,9 +76,19 @@ function PlanView({ gateway, plan, halted, onChanged }: { gateway: Gateway; plan
               {VARIANT_LABEL[plan.variant] ?? plan.variant} · {codeLabel(plan.reason)} · 해시 {plan.planHashPrefix}
             </p>
           </div>
-          <p className="acct-muted">
-            {kst(plan.createdAt)}에 만들었고, <strong>{kst(plan.cutoffAt)}</strong>까지 낼 수 있습니다 (한국 시간).
-          </p>
+          {executing ? (
+            <p className="acct-muted" data-testid="plan-executing">
+              모든 주문이 묶였습니다. 컷오프({kst(plan.cutoffAt)}, 한국 시간)가 지나도 만료되지 않습니다. 묶인 주문이 모두 체결되고 대사가 이상 없으면 완료되고, 체결되지 않거나 일부만 체결된 채 끝나면 만료됩니다.
+            </p>
+          ) : open ? (
+            <p className="acct-muted">
+              {kst(plan.createdAt)}에 만들었고, 컷오프 <strong>{kst(plan.cutoffAt)}</strong>까지 낼 수 있습니다 (한국 시간).
+            </p>
+          ) : (
+            <p className="acct-muted">
+              {kst(plan.createdAt)}에 만들었습니다. 컷오프는 {kst(plan.cutoffAt)}입니다 (한국 시간).
+            </p>
+          )}
         </div>
 
         <ul className="acct-list" aria-label="주문 목록">
@@ -185,10 +197,11 @@ function PlanView({ gateway, plan, halted, onChanged }: { gateway: Gateway; plan
             </li>
           )}
           <li>
-            {kst(plan.cutoffAt)}(한국 시간) 전에 냅니다. 조기 마감일은 이 시각에 이미 반영되어 있습니다.
+            컷오프 {kst(plan.cutoffAt)}(한국 시간) 전에 냅니다. 모든 주문이 이때까지 묶여야 합니다. 컷오프는 정규장 마감보다 이르고, 조기 마감일은 이 시각에 이미 반영되어 있습니다.
           </li>
           <li>낸 뒤 다음 점검에서 주문이 이 목록과 맞으면 “묶임”으로 바뀝니다. 수량이 다르면 “수량이 다름”으로 보입니다.</li>
-          <li>모든 주문이 묶이고 체결된 뒤 대사가 이상 없으면 계획이 완료됩니다.</li>
+          <li>모든 주문이 묶이면 계획은 “실행 중”이 되고, 컷오프가 지나도 만료되지 않습니다. 묶인 주문이 모두 체결되고 대사가 이상 없으면 완료됩니다. 종가에 체결되면 마감 뒤 점검에서 완료됩니다.</li>
+          <li>묶인 주문이 체결되지 않거나 일부만 체결된 채 끝나면, 또는 컷오프까지 일부 주문만 묶이면 계획은 만료됩니다. 실행 중에는 새 계획이 나오지 않습니다.</li>
         </ol>
       </Card>
 

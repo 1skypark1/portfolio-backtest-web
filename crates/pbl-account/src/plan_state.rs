@@ -33,12 +33,10 @@ impl PlanState {
         )
     }
 
-    /// The states that only exist from M7.
+    /// The states that only exist from M7. `EXECUTING` is M6 as well: a manual plan whose every leg is bound (P13).
     pub fn stage(self) -> Stage {
         match self {
-            PlanState::Approved | PlanState::Executing | PlanState::Halted | PlanState::Void => {
-                Stage::M7
-            }
+            PlanState::Approved | PlanState::Halted | PlanState::Void => Stage::M7,
             _ => Stage::M6,
         }
     }
@@ -52,13 +50,15 @@ pub struct BadTransition {
 
 /// Whether `from → to` is allowed in `stage`.
 ///
-/// M6: `PROPOSED` ends in `DONE`, `SKIPPED`, `EXPIRED` or `SUPERSEDED`. M7 adds `PROPOSED → APPROVED → EXECUTING →
-/// DONE | HALTED`, `APPROVED → VOID`. An approved plan past `cutoffAt` is voided by the A5 check, not expired (section 8.5 P11).
+/// The transition table of section 8.5 P11. M6: `PROPOSED` ends in `DONE`, `SKIPPED`, `EXPIRED` or `SUPERSEDED`, or becomes
+/// `EXECUTING` once every leg is bound (P13); `EXECUTING` ends in `DONE` or `EXPIRED`. M7 keeps those and adds `PROPOSED →
+/// APPROVED → EXECUTING → DONE | HALTED`, `APPROVED → VOID`. An approved plan past `cutoffAt` is voided by the A5 check, not
+/// expired.
 pub fn allowed(from: PlanState, to: PlanState, stage: Stage) -> bool {
     use PlanState::*;
     let m6 = matches!(
         (from, to),
-        (Proposed, Done | Skipped | Expired | Superseded)
+        (Proposed, Executing | Done | Skipped | Expired | Superseded) | (Executing, Done | Expired)
     );
     let m7 = matches!(
         (from, to),
@@ -82,7 +82,8 @@ pub fn transition(
     }
 }
 
-/// A `PROPOSED` plan expires once `cutoffAt` has passed.
+/// A `PROPOSED` plan expires once `cutoffAt` has passed (the caller has already settled a plan whose every leg is bound). The
+/// cutoff is when the legs must be bound, not the end of a plan's life: an `EXECUTING` plan ends with its bound orders (P13).
 pub fn expired_at(state: PlanState, cutoff_at: Millis, now: Millis) -> bool {
     state == PlanState::Proposed && now >= cutoff_at
 }
@@ -148,29 +149,42 @@ mod tests {
         PlanState::Void,
     ];
 
+    /// The M6 edges of the P11 transition table, and nothing else.
     #[test]
     fn m6_graph() {
-        let ok: Vec<_> = ALL
-            .iter()
-            .filter(|t| allowed(PlanState::Proposed, **t, Stage::M6))
-            .collect();
-        assert_eq!(
-            ok,
-            [
-                &PlanState::Done,
-                &PlanState::Skipped,
-                &PlanState::Expired,
-                &PlanState::Superseded
-            ]
-        );
+        use PlanState::*;
+        let mut edges = Vec::new();
         for from in ALL {
-            if from != PlanState::Proposed {
-                assert!(
-                    ALL.iter().all(|t| !allowed(from, *t, Stage::M6)),
-                    "{from:?}"
-                );
+            for to in ALL {
+                if allowed(from, to, Stage::M6) {
+                    edges.push((from, to));
+                }
             }
         }
+        assert_eq!(
+            edges,
+            [
+                (Proposed, Executing),
+                (Proposed, Done),
+                (Proposed, Skipped),
+                (Proposed, Expired),
+                (Proposed, Superseded),
+                (Executing, Done),
+                (Executing, Expired),
+            ]
+        );
+        // a bound plan that is executing is neither skipped nor replaced, and an expired one never completes
+        assert!(!allowed(Executing, Skipped, Stage::M6));
+        assert!(!allowed(Executing, Superseded, Stage::M6));
+        assert!(!allowed(Executing, Proposed, Stage::M6));
+        assert!(!allowed(Expired, Done, Stage::M6));
+        assert_eq!(
+            transition(Expired, Done, Stage::M6),
+            Err(BadTransition {
+                from: Expired,
+                to: Done
+            })
+        );
     }
 
     #[test]
@@ -183,11 +197,8 @@ mod tests {
         ));
         assert!(allowed(PlanState::Approved, PlanState::Void, Stage::M7));
         assert!(allowed(PlanState::Executing, PlanState::Halted, Stage::M7));
-        assert!(!allowed(
-            PlanState::Proposed,
-            PlanState::Executing,
-            Stage::M7
-        ));
+        // M7 keeps the M6 edges (the manual path)
+        assert!(allowed(PlanState::Executing, PlanState::Expired, Stage::M7));
         assert!(!allowed(
             PlanState::Proposed,
             PlanState::Approved,
@@ -209,11 +220,14 @@ mod tests {
     }
 
     #[test]
-    fn cutoff_expires_open_plans_only() {
+    fn cutoff_expires_proposed_plans_only() {
         let c = Millis(1000);
         assert!(!expired_at(PlanState::Proposed, c, Millis(999)));
         assert!(expired_at(PlanState::Proposed, c, Millis(1000)));
         assert!(!expired_at(PlanState::Skipped, c, Millis(5000)));
+        // an executing plan is past the cutoff while it waits for the close; it ends with its orders
+        assert!(!expired_at(PlanState::Executing, c, Millis(1000)));
+        assert!(!expired_at(PlanState::Executing, c, Millis(5000)));
     }
 
     #[test]

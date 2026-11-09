@@ -12,13 +12,14 @@ import { Card, ErrorBox, Loaded, errorText } from './ui'
 import { useResource, type Resource } from './useResource'
 import { useSession } from './session'
 
-type HomeState = 'halted' | 'short' | 'plan' | 'idle' | 'unknown'
+type HomeState = 'halted' | 'short' | 'plan' | 'executing' | 'idle' | 'unknown'
 
 /** `plan` is undefined until the plan has been read (or could not be): then the answer is "not known", never "nothing to do". */
 export function homeState(status: Status, plan: Plan | null | undefined): HomeState {
   if (status.halted) return 'halted'
   if (plan === undefined) return 'unknown'
   if (plan && plan.state === 'PROPOSED') return plan.funded ? 'plan' : 'short'
+  if (plan && plan.state === 'EXECUTING') return 'executing'
   return 'idle'
 }
 
@@ -26,6 +27,7 @@ const STATE_TEXT: Record<HomeState, { glyph: string; title: string; detail: stri
   halted: { glyph: '■', title: '정지 중', detail: '새 계획을 내지 않습니다. 재개는 Mac에서만 할 수 있습니다.' },
   short: { glyph: '!', title: '달러 부족', detail: '계획은 있지만 매수에 쓸 달러가 모자랍니다. 리밸런스 탭에서 두 가지 길을 확인하세요.' },
   plan: { glyph: '●', title: '계획 있음', detail: '검토할 계획이 있습니다. 리밸런스 탭에서 확인하고 토스 앱에서 직접 냅니다.' },
+  executing: { glyph: '◐', title: '실행 중', detail: '모든 주문이 묶였습니다. 묶인 주문이 모두 체결되고 대사가 이상 없으면 완료됩니다. 그동안 새 계획은 나오지 않습니다.' },
   idle: { glyph: '✓', title: '할 일 없음', detail: '지금 검토할 계획이 없습니다.' },
   unknown: { glyph: '…', title: '확인하는 중', detail: '계획을 읽는 중이거나 읽지 못했습니다. 읽지 못했다면 아래 오류 상자에서 다시 시도하세요.' },
 }
