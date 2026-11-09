@@ -75,6 +75,7 @@ test('a cancelled main CI run is passed over for the run before it', () => {
   const quiet = watch([open, { ...open, run: '2 cancelled\n1 success\n' }], ['12', '--interval', '0', '--timeout', '1'])
   assert.equal(quiet.status, 3, quiet.stdout)
   const r = watch([open, { ...open, run: '3 cancelled\n2 failure\n1 success\n' }])
+  assert.equal(r.status, 0, r.stderr)
   assert.equal(r.stdout, 'was: main CI green\nchanged: main CI 2 failure\n')
 })
 
