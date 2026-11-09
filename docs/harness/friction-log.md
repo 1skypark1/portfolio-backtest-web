@@ -278,7 +278,13 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 
 - Seen: 2026-11-09. 소유자가 iPhone 홈 화면 앱의 모든 탭에서 화면 전체가 위로 밀린 것을 캡처로 보였다. 처음 열 때부터 그렇다. 홈 화면 앱 파일과 safe-area 토큰은 2026-11-05에 들어갔지만, 검증은 Playwright의 폰 크기뿐이었다. Playwright는 standalone 모드와 safe-area를 재현하지 못한다(`docs/overnight-report.md:26`에 미확인으로 적혀 있었다). 이 Mac에는 Xcode가 없어 시뮬레이터도 쓸 수 없었다.
 - 결정: Xcode를 설치해 확인한다(2026-11-09 소유자 결정). 화면 위치를 바꾸는 변경은 iOS 시뮬레이터의 홈 화면 앱으로 확인한다. 첫 적용은 [#28](https://github.com/1skypark1/portfolio-backtest-web/issues/28)이다.
-- Status: 진행 중. #28에서 시뮬레이터 확인 절차가 실제로 도는지 본다. 돌면 UI 브리프의 검증 단계에 넣는다.
+- Status: 해결(2026-11-09, #28). 시뮬레이터 절차가 실제로 돌았고 소유자의 증상을 그대로 재현했다. 절차:
+  1. `npm ci`가 있는 워크트리에서 `npx vite --host 127.0.0.1 --port <포트>`(원본의 `node_modules`를 링크하면 React가 둘이 되어 빈 화면). 실데이터는 `public/data`를 링크한다(`.git/info/exclude`에 넣어 커밋을 막는다).
+  2. `mcp__Claude_Code_iOS_Simulator__control`의 `attach`, `open_url http://localhost:<포트>/`로 Safari에서 열고, 메뉴 → 공유 → 위로 스와이프 → "홈 화면에 추가" → "추가". 첫 로딩은 몇 초 걸린다.
+  3. 홈 화면 앱 아이콘을 눌러 연다. 다시 열 때는 `xcrun simctl terminate <udid> com.apple.webapp` 뒤 `xcrun simctl launch <udid> com.apple.webapp`. 캡처는 `xcrun simctl io <udid> screenshot <경로>`(도구의 screenshot은 `scale`을 무시하고 큼).
+  4. 진단은 임시 오버레이 스크립트(`public/`에 두고 `index.html`이 부르고 커밋하지 않음)로 `innerHeight`, `100vh/lvh/svh/dvh`, `fixed` 높이, 탭바 위치를 화면에 찍었다. 이것이 없었다면 812/874를 못 봤다.
+  5. iPhone 시뮬레이터에서 키보드는 텍스트 이름칸이 아니라 숫자 입력칸을 눌러야 떴다. iPad는 기본으로 키보드가 뜬다.
+  교훈: 화면 위치를 정하는 변경은 `100dvh`나 `position:fixed`를 믿지 말고 시뮬레이터에서 `innerHeight`와 그려진 모양을 둘 다 본다. 홈 화면 앱의 레이아웃 뷰포트와 그려지는 영역이 어긋날 수 있다. 앞으로 UI 브리프의 검증 단계에 이 절차를 넣는다.
 
 ## F38. 계획 정산 규칙이 컷오프, 마감, 체결 관측의 시간 순서를 시험하지 않았다 (2026-11-09)
 
