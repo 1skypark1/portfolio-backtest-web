@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Waits until a spec's tickets or main CI change, prints what changed and exits (docs/harness/process.md "소유자 부재 중
-# 진행"). The orchestrator runs it in the background after it starts sessions or sends start messages: the exit wakes the
-# orchestrator even after the app has stopped waking it for side-session events.
+# Waits until a spec's tickets or main CI's state change, prints what changed and exits (docs/harness/process.md "소유자
+# 부재 중 진행"). The orchestrator runs it in the background after it starts sessions or sends start messages: the exit
+# wakes the orchestrator even after the app has stopped waking it for side-session events.
 #
 #   ops/frontier-watch.sh <spec issue> [--interval SECONDS] [--timeout SECONDS]
-# Watches the open/closed state of every sub-issue of the spec and the newest completed main CI run. A failed `gh` read
-# skips that round. Exit 0: something changed (`changed:` new lines, `was:` old ones). Exit 3: nothing changed before the
-# timeout (default 6 hours). Exit 1: the first read failed, or 10 reads in a row failed. Exit 2: usage.
+# Watches the open/closed state of every sub-issue of the spec and whether the newest completed main CI run (ci.yml) is
+# green. A run that is not green is a change, and so is the green run after it; a green run after a green one is not. A
+# failed `gh` read skips that round. Exit 0: something changed (`changed:` new lines, `was:` old ones). Exit 3: nothing
+# changed before the timeout (default 6 hours). Exit 1: the first read failed, or 10 reads in a row failed. Exit 2: usage.
 set -euo pipefail
 
 usage() { sed -n '6,6p' "$0" | sed 's/^# //' >&2; exit 2; }
@@ -24,11 +25,15 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+# main CI runs weekly and on demand (#27), so a green run is not news. The CI line stays "main CI green" until the newest
+# completed run is not a success (a fix session is due), and goes back to it with the next green run.
 snapshot() {
-  local tickets run
+  local tickets run id conclusion
   tickets="$(gh api "repos/{owner}/{repo}/issues/$spec/sub_issues?per_page=100" --jq '.[] | "#\(.number) \(.state)"')" || return 1
-  run="$(gh run list --branch main --status completed --limit 1 --json databaseId,conclusion \
-    --jq '.[] | "main CI \(.databaseId) \(.conclusion)"')" || return 1
+  run="$(gh run list --workflow ci.yml --branch main --status completed --limit 1 --json databaseId,conclusion \
+    --jq '.[] | "\(.databaseId) \(.conclusion)"')" || return 1
+  read -r id conclusion <<< "$run" || true
+  if [ -z "$id" ] || [ "$conclusion" = success ]; then run="main CI green"; else run="main CI $id $conclusion"; fi
   printf '%s\n%s\n' "$tickets" "$run"
 }
 

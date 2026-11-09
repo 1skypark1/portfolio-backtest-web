@@ -4,41 +4,53 @@
 # Order features never build here: no step passes --all-features or --features (docs/ROADMAP.md, "에이전트 경계").
 name: ci
 
-# Docs-only changes do not run CI (Actions minutes are limited; docs/harness/friction-log.md F19).
-# Later patterns override earlier ones. Re-included: files a test reads (docs/CONTRACT.md by pytest, the hooks by
-# tools/require-model-effort.test.mjs). A docs-only push skips the secret scan; the next run scans the whole history.
+# Not the merge gate: `ops/merge-lock.sh push` runs these checks locally before every push to main (#27, friction log
+# F19: Actions minutes are limited). CI adds a clean Linux install and the full-history secret scan, once a week and on
+# demand. A scheduled run skips the checks when main has not moved since the last green run.
 on:
-  push:
-    branches: [main]
-    paths:
-      - '**'
-      - '!docs/**'
-      - '!**/*.md'
-      - '!.claude/**'
-      - 'docs/CONTRACT.md'
-      - '.claude/hooks/**'
-  pull_request:
-    branches: [main]
-    paths:
-      - '**'
-      - '!docs/**'
-      - '!**/*.md'
-      - '!.claude/**'
-      - 'docs/CONTRACT.md'
-      - '.claude/hooks/**'
+  schedule:
+    - cron: '17 23 * * 0' # Monday about 08:17 KST; the odd minute avoids the top-of-the-hour queue
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# On main a running check finishes, so every merge is verified (friction log F15); only the newest waiting push is
-# kept, and the older waiting ones are dropped before they start. Pull requests still cancel the older run.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: false
 
 jobs:
+  # A few seconds, no checkout. A manual run always verifies. A failed read verifies too, rather than skipping.
+  changed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      actions: read
+    outputs:
+      verify: ${{ steps.last.outputs.verify }}
+    steps:
+      - name: Has main moved since the last green run?
+        id: last
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" != schedule ]; then echo "verify=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          last="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // ""')" || { echo "::warning::cannot read the last green run; verifying"; last=; }
+          if [ "$last" = "$SHA" ]; then
+            echo "main is still at $SHA, which the last green run verified; skipping"
+            echo "verify=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "main is at $SHA; the last green run was at ${last:-none}"
+            echo "verify=true" >> "$GITHUB_OUTPUT"
+          fi
+
   verify:
+    needs: changed
+    if: needs.changed.outputs.verify == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:

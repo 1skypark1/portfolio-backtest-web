@@ -11,8 +11,9 @@ import { fileURLToPath } from 'node:url'
 const script = fileURLToPath(new URL('frontier-watch.sh', import.meta.url))
 
 /**
- * Runs the watcher with a gh stub. `rounds[i]` is what the i-th snapshot reads: `{ tickets, run }` as gh prints them,
- * or `'fail'` for a gh error. The last round repeats.
+ * Runs the watcher with a gh stub. `rounds[i]` is what the i-th snapshot reads: `{ tickets, run }` as gh prints them
+ * (`run` is the newest completed main CI run as `<id> <conclusion>`, empty for none), or `'fail'` for a gh error. The
+ * last round repeats.
  */
 function watch(rounds, args = ['12', '--interval', '0', '--timeout', '2']) {
   const root = mkdtempSync(join(tmpdir(), 'frontier-watch-'))
@@ -40,7 +41,7 @@ case "$*" in *sub_issues*) cat "${root}/tickets.$n" ;; *) cat "${root}/run.$n" ;
   return spawnSync('bash', [script, ...args], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:/usr/bin:/bin` } })
 }
 
-const open = { tickets: '#13 open\n#14 open\n', run: 'main CI 1 success\n' }
+const open = { tickets: '#13 open\n#14 open\n', run: '1 success\n' }
 
 test('shell syntax is valid and shellcheck is clean', () => {
   assert.equal(spawnSync('bash', ['-n', script]).status, 0)
@@ -54,10 +55,28 @@ test('a ticket that closes ends the watch and is printed', () => {
   assert.equal(r.stdout, 'was: #13 open\nchanged: #13 closed\n')
 })
 
-test('a new completed main CI run ends the watch', () => {
-  const r = watch([open, { ...open, run: 'main CI 2 failure\n' }])
+// CI runs weekly and on demand (#27): a green run says nothing new, a run that is not green needs a fix session, and the
+// next green run after it means main is green again.
+test('a new green main CI run does not end the watch', () => {
+  const r = watch([open, { ...open, run: '2 success\n' }], ['12', '--interval', '0', '--timeout', '1'])
+  assert.equal(r.status, 3, r.stdout)
+})
+
+test('a main CI run that is not green ends the watch', () => {
+  const r = watch([open, { ...open, run: '2 failure\n' }])
   assert.equal(r.status, 0, r.stderr)
-  assert.equal(r.stdout, 'was: main CI 1 success\nchanged: main CI 2 failure\n')
+  assert.equal(r.stdout, 'was: main CI green\nchanged: main CI 2 failure\n')
+})
+
+test('main CI turning green again ends the watch', () => {
+  const r = watch([{ ...open, run: '2 failure\n' }, { ...open, run: '3 success\n' }])
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stdout, 'was: main CI 2 failure\nchanged: main CI green\n')
+})
+
+test('no completed main CI run counts as green', () => {
+  const r = watch([{ ...open, run: '' }, { ...open, run: '1 success\n' }], ['12', '--interval', '0', '--timeout', '1'])
+  assert.equal(r.status, 3, r.stdout)
 })
 
 test('a failed gh read is skipped, not taken for a change', () => {
