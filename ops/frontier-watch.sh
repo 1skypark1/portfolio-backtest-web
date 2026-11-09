@@ -36,8 +36,8 @@ snapshot() {
   runs="$(gh run list --workflow ci.yml --branch main --status completed --limit 10 --json databaseId,conclusion \
     --jq '.[] | "\(.databaseId) \(.conclusion)"')" || return 1
   while read -r id conclusion; do
-    [ -n "$id" ] && [ "$conclusion" != cancelled ] || continue
-    [ "$conclusion" = success ] || ci_line="main CI $id $conclusion"
+    if [ -z "$id" ] || [ "$conclusion" = cancelled ]; then continue; fi
+    if [ "$conclusion" != success ]; then ci_line="main CI $id $conclusion"; fi
     break
   done <<< "$runs"
   printf '%s\n%s\n' "$tickets" "$ci_line"
