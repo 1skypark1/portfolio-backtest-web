@@ -2,6 +2,24 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-09: #27 CI를 주 1회·수동 실행으로, 병합 판정은 로컬 게이트로 (구현 세션, Claude Opus 5.5 high)
+
+- 바꾼 것: `.github/workflows/ci.yml`의 트리거를 `schedule`(일요일 23:17 UTC = 월요일 08:17 KST)과 `workflow_dispatch`만 남겼다. push·PR 트리거와 `paths` 필터는 없앴다. 앞에 `changed` job(체크아웃 없음, `actions: read`, 제한 2분)을 두었다. 예약 실행에서 `main`의 HEAD가 직전 성공 실행(`branch=main&status=success`)의 커밋과 같으면 `verify`를 건너뛴다. 수동 실행과 읽기 실패는 검사한다.
+- CI와 `merge-lock.sh push` 대조:
+  - 로컬에도 있는 것: gitleaks(`origin/main..main`만), `build:wasm`·`check`(통과 표시), e2e, cargo-deny.
+  - 빠져 있던 것: `build:public`. 이번에 더했다. 실행 뒤 `dist/data`가 남으면 push를 거부한다.
+  - CI에만 남는 것: 깨끗한 Linux 설치, 전체 이력 gitleaks, 도구 버전 고정(gitleaks 8.30.1 해시, cargo-deny 0.20.2).
+  - 시험: `ops/merge-lock.test.mjs`(공개 빌드 호출과 실패·`dist/data` 잔존 거부), 새 `ops/ci-workflow.test.mjs`(트리거, cron, `changed` 단계 스크립트를 `gh` 스텁으로 실행).
+- `ops/frontier-watch.sh`: `main` CI 줄이 "main CI green"으로 머문다. 가장 최근 완료 실행(취소 제외, `--workflow ci.yml`)이 성공이 아닐 때와 그 뒤 다시 통과할 때만 바뀌어 지휘 세션을 깨운다. 주간 성공이나 건너뛰기로는 깨우지 않는다.
+- `docs/harness/process.md`: "구현 세션의 병합"에서 push마다 CI를 확인하고 실행 번호를 적던 단계를 없앴다. history에는 게이트 결과를 적는다. "CI 확인과 업데이트 잠금"을 `###` 절로 세우고 예약·수동 실행 규칙을 적었다. 예약 실행이 실패하면 지휘 세션이 수정 세션을 연다. "소유자 부재 중 진행"의 깨우기 조건도 고쳤다. `ops/paths.sh`의 문서 전용 경로 설명은 CI 필터 대신 "어느 게이트도 읽지 않는 경로"로 바꿨다(분류는 그대로).
+- 1차 검토(code-review, 새 컨텍스트 `reviewer` 둘): 차단 1, 수정 권장 3.
+  - 차단: 동시성 그룹이 기다리는 실행을 취소하면 frontier-watch가 그것을 "not green"으로 깨웠다.
+  - 수정 권장: process.md의 "서로 취소하지 않는다"가 틀렸다. 시험 주석의 셸(`bash -e`)이 틀렸다. cron 시험이 시각·요일을 고정하지 않았고 `--workflow` 인자를 확인하지 않았다(CI 전용 목록의 버전 고정 누락도 함께 처리).
+  - 모두 고쳤다. 재검토: 차단 0, 수정 권장 0.
+- 게이트: 원본 체크아웃 `check` 통과(tree `8008a22d`; vitest 933·건너뜀 2, cargo 시험 바이너리 59개 ok·ignored 0, pytest 950, 도구 88·건너뜀 0). 데이터·엔진 경로가 아니어서 `check:data`는 해당하지 않는다. 이 push는 CI를 돌리지 않는다. 병합 뒤 수동 실행 결과는 다음 문서 전용 push로 적는다.
+- 한계: 실제 예약 실행의 건너뛰기(1분 안)는 11-16 월요일에 처음 확인된다. 로컬 게이트가 놓친 Linux 전용 실패는 최대 1주 늦게 드러난다. `push`가 원본 체크아웃의 `dist/`를 데이터 없는 빌드로 남긴다. 설치는 늘 태그에서 `npm run build` 뒤에 하므로 영향이 없다(runbook).
+- 마찰과 결정: F19 결정을 구현했다(Status는 수동 실행 뒤 갱신).
+
 ## 2026-11-09: 모바일 화면 밀림, CLS 다리의 완료, CI 분 (지휘 세션, Claude Opus 5.5)
 
 - 계기: 소유자가 세 가지를 지적했다. iPhone 홈 화면 앱에서 화면 전체가 위로 밀린다. CLS 다리는 마감에 체결되는데 계획은 컷오프에 만료되어 완료되지 않는다. Actions 분이 월초에 바닥난다. `/grill-with-docs`로 정리했고, 사실 조사는 서브에이전트 셋(Sonnet medium)이 맡았다.

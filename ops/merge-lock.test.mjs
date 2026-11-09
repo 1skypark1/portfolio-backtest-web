@@ -60,7 +60,7 @@ function repo(tools = ['gitleaks', 'npm', 'cargo', 'cargo-deny']) {
     git(work, 'commit', '-q', '-m', file)
     git(work, 'checkout', '-q', 'main')
   }
-  return { root, work, origin, run, git, lock, calls, stamp, commitOn, lockDir: join(work, '.git', 'm6-merge.lock') }
+  return { root, bin, work, origin, run, git, lock, calls, stamp, commitOn, lockDir: join(work, '.git', 'm6-merge.lock') }
 }
 
 /** A repo whose main is one ff-merged commit ahead of origin, with the lock held by claude/a. */
@@ -143,7 +143,7 @@ test('a code push needs a check stamp for the tree being pushed', () => {
   assert.notEqual(r.git(r.origin, 'rev-parse', 'main'), r.git(r.work, 'rev-parse', 'main'))
 })
 
-test('a code push with a check stamp runs gitleaks, e2e and cargo-deny, then pushes', () => {
+test('a code push with a check stamp runs gitleaks, e2e, cargo-deny and the public build, then pushes', () => {
   const r = ahead('src/app.ts')
   r.stamp('check')
   const p = r.lock('push', 'claude/a')
@@ -151,6 +151,7 @@ test('a code push with a check stamp runs gitleaks, e2e and cargo-deny, then pus
   assert.match(r.calls(), /^gitleaks git --redact --no-banner --log-opts=origin\/main\.\.main \.$/m)
   assert.match(r.calls(), /^npm run test:e2e$/m)
   assert.match(r.calls(), /^cargo deny --locked check$/m)
+  assert.match(r.calls(), /^npm run build:public$/m)
   assert.equal(r.git(r.origin, 'rev-parse', 'main'), r.git(r.work, 'rev-parse', 'main'))
 })
 
@@ -173,7 +174,7 @@ test('a docs-only push runs gitleaks and needs no stamp, e2e or cargo-deny', () 
   assert.doesNotMatch(r.calls(), /^(npm|cargo) /m)
 })
 
-test('docs/CONTRACT.md counts as a code push, as in ci.yml', () => {
+test('docs/CONTRACT.md counts as a code push, since pytest reads it', () => {
   const r = ahead('docs/CONTRACT.md')
   assert.match(r.lock('push', 'claude/a').stderr, /no passing `npm run check`/)
 })
@@ -188,6 +189,24 @@ test('a gitleaks finding or a failing e2e stops the push', () => {
   assert.equal(e2e.status, 1)
   assert.match(e2e.stderr, /e2e failed/)
   assert.notEqual(r.git(r.origin, 'rev-parse', 'main'), r.git(r.work, 'rev-parse', 'main'))
+})
+
+test('a public build that leaves dist/data behind stops the push (#27)', () => {
+  const r = ahead('src/app.ts')
+  r.stamp('check')
+  // dist/ is gitignored in the real repo; here it stays out of git status through the clone's exclude file.
+  writeFileSync(join(r.work, '.git', 'info', 'exclude'), 'dist/\n')
+  writeFileSync(join(r.bin, 'npm'), `#!/bin/sh\n[ "$2" = build:public ] && mkdir -p dist/data && touch dist/data/dataset.json\nexit 0\n`)
+  const left = r.lock('push', 'claude/a')
+  assert.equal(left.status, 1)
+  assert.match(left.stderr, /dist\/data/)
+  assert.notEqual(r.git(r.origin, 'rev-parse', 'main'), r.git(r.work, 'rev-parse', 'main'))
+
+  r.run(r.work, 'rm', ['-rf', 'dist'])
+  writeFileSync(join(r.bin, 'npm'), `#!/bin/sh\n[ "$2" = build:public ] && exit 1\nexit 0\n`)
+  const broken = r.lock('push', 'claude/a')
+  assert.equal(broken.status, 1)
+  assert.match(broken.stderr, /public build failed/)
 })
 
 test('the pre-push hook refuses a direct push to main and lets the helper and branches through', () => {
@@ -297,7 +316,7 @@ test('a missing cargo-deny stops a code push with its install line', () => {
   assert.match(p.stderr, /cargo-deny is not installed/)
 })
 
-test('.claude/hooks counts as code, as in ci.yml', () => {
+test('.claude/hooks counts as code, since a tools test reads it', () => {
   const r = ahead('.claude/hooks/x.mjs')
   assert.match(r.lock('push', 'claude/a').stderr, /no passing `npm run check`/)
 })
