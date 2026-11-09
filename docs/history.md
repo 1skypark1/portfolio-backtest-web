@@ -2,6 +2,21 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-09: #29 다 묶인 M6 계획은 실행 중이 되어 컷오프를 넘긴다 (구현 세션, Claude Opus 5.5 xhigh)
+
+- 바꾼 것(계약 먼저): CONTRACT §8.5 P3을 "컷오프"로 바꾸고 컷오프를 계획 생성과 묶기의 시한으로 적었다(수명의 끝이 아니다). P11은 상태 표와 전이 표가 되었다. M6에 `PROPOSED → EXECUTING`, `EXECUTING → DONE | EXPIRED`가 더해졌고, 금지 전이(`EXPIRED → DONE`, `EXECUTING → SKIPPED·SUPERSEDED·PROPOSED`)를 적었다. "실행 중이면 새 계획이 없다"(막음 코드 없음, 해시는 `CHECK`에 남김)와 화면이 보이는 계획의 순서도 P11에 있다. P13은 묶인 주문으로 정산한다. 다 묶이면 `EXECUTING`, 모두 `FILLED`이고 대사가 OK이면 `DONE`(같은 점검이면 `PROPOSED`에서 바로), `FILLED`가 아닌 끝 상태가 하나라도 있으면 그 점검에서 `EXPIRED`, 일부만 묶이면 컷오프 뒤 첫 점검에서 `EXPIRED`다. 묶기는 주문 시각이 그 계획의 `cutoffAt` 전인 주문만 한다. 늦은 주문은 `EXTERNAL_ORDER`다. A5와 §8.14 한 줄의 "마감"도 "컷오프"로 고쳤다.
+- 코드: `plan_state::allowed`·`stage`, `judge_settlement`(`PROPOSED`·`EXECUTING`을 함께 정산, `view.live_plans`), `judge_plan`(실행 중이면 제안·대체·알림 없음), `reconcile::classify_unledgered`(`PlanView.cutoff_at`), `/plans/current`(실행 중 계획을 먼저), 리밸런스·홈 화면("실행 중", 컷오프 문구, "다리"), `labels.ts`(`EXECUTING` 실행 중, `EXPIRED` 만료, `PAST_CUTOFF` 컷오프가 지남). 가짜 브로커와 Python 참조 구현(`verify_plan.py`)은 계획 상태를 다루지 않아 바꾸지 않았다.
+- 시험(F38): `gaps.rs` f38 일곱 개가 실제 점검 일정(컷오프 뒤 정기 점검 없음, 그 사이는 재시작 탐침)으로 같은 계획을 따라간다. 컷오프 전 체결(두 점검·한 점검), 컷오프 뒤 탐침에서 실행 중 유지와 마감 뒤 체결로 완료, 마감 뒤 미체결·부분 체결로 만료, 일부만 묶여 만료(묶인 체결은 기록), 컷오프 5분 전에 낸 마지막 다리가 마감 뒤 점검에서 묶여 완료·만료, 컷오프 뒤 주문은 묶이지 않고 만료, 실행 중 이탈 재관측에 새 계획 없음이다. `judgment.rs`의 정산·계획 단계 시험, `plan_state` 그래프 시험, `reconcile` 컷오프 묶기 시험, `http.rs` 실행 중 현재 계획, `RebalanceScreen.test.tsx`·`HomeScreen.test.tsx`도 있다.
+- 알게 된 것: 점검 일정상 컷오프와 마감 사이에는 정기 점검이 없다. 그래서 원래 코드도 마감 뒤 점검에서 "완료가 만료보다 먼저"로 다 묶인 CLS 계획을 끝냈다. 위험은 그 사이에 재시작 탐침이나 소유자 대사가 끼어들 때만 생겼다. 대신 마감 뒤 점검이 컷오프 뒤에 낸 주문까지 묶고 있었다(이번에 막음).
+- owner-steps: L2(`m6-install-3` 업그레이드, L과 같은 순서, `shadow verify` 확인, L을 안 했으면 L2만)를 M 앞에 넣었다. M은 38~41번으로 밀렸다. 39번의 "마감 시각"은 "컷오프"로 바꿨다. 주문 안내(정규장 일반 지정가)는 그대로다.
+- 1차 검토(code-review 두 축 `reviewer`, data-auditor): 차단 3, 수정 권장 4.
+  - 차단: 마감 뒤 점검이 컷오프 뒤에 낸 주문을 묶었다(Spec). 계약의 "다음 점검에서 새 계획"이 같은 점검의 계획 단계와 어긋났다(Spec). `REJECTED`·`ABSENT` 묶인 주문의 시험이 없었다(Spec).
+  - 수정 권장: `/plans/current`의 실행 중 계획 선택이 명세에 없었다(Spec). data-auditor: 미충당 `full`과 `sellsOnly`가 함께 나오면 수동 매도가 `full`에 묶여 `sellsOnly`가 끝나지 않는다. `EXPIRED`에 사유 코드가 없다. "다음 점검" 문구.
+  - 차단은 모두 고쳤다. `/plans/current`와 문구는 계약에 적었다. `sellsOnly` 묶임은 전부터 있던 P13 순서이고 납입 계획인 M에 영향이 없어 후속 후보로 남긴다. 사유 코드는 맞는 코드가 없고 §8.14 변경이라 넣지 않았다. Standards는 문서화된 규칙 위반 0이다(판단 사항 7건 중 용어 "다리"와 `stage()` 주석만 반영).
+  - 재검토(새 컨텍스트 `reviewer`): 차단 0, 수정 권장 0. 판단 사항 3건 중 "수량이 다름" 표시의 컷오프 조건과 P11의 정기 점검 문구를 반영했다. 남은 한계: 컷오프 직전에 낸 주문이 R7 지연으로 컷오프 뒤 첫 점검 목록에 아직 없으면 계획은 만료되고 그 주문은 나중에 `EXTERNAL_ORDER`가 된다(계약대로).
+- 게이트: 원본 체크아웃 `check` 통과(tree `d4706f20`; vitest 943·건너뜀 2, cargo 시험 바이너리 59개·시험 724개 ok·ignored 0, pytest 950, 도구 88·건너뜀 0). 데이터·엔진 경로가 아니어서 `check:data`는 해당하지 않는다. 병합 판정은 `merge-lock.sh push`의 로컬 게이트이고 이 push는 CI를 돌리지 않는다(#27).
+- 마찰과 결정: F38에 구현 중 재발(첫 시간 경계 시험이 실제 점검 일정을 따르지 않음)을 적고 Status를 구현함으로 바꿨다. ADR 0002 본문의 "다리를 묶는 마감 시각"은 GLOSSARY가 피하라는 표현이지만 결정 기록이라 고치지 않았다.
+
 ## 2026-11-09: #28 홈 화면 앱의 화면 밀림 (구현 세션, Claude Sonnet 5.5 high)
 
 - 재현(F37 첫 적용): iOS 27.2 시뮬레이터, iPhone 16 Pro, Safari에서 "홈 화면에 추가"로 standalone을 열었다. 콜드 런치마다(4회) `innerHeight`·`100dvh`·`100svh`·`position:fixed; inset:0`이 812인데 화면은 874이고 `100vh`·`100lvh`는 874였다(62 = `safe-area-inset-top`). 소유자의 캡처와 같은 모양이다: 계좌·시장 탭의 첫 줄이 상태바 밑으로 들어가고(상단 여백은 실험실 `.display`에만 있었다) 탭바 아래에 62px 띠가 남는다. 앱을 처음 설치해 연 첫 실행은 반대로 62px 아래로 밀린 모양이었는데 다시 만나지 못했다.
