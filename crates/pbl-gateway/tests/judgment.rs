@@ -1282,6 +1282,88 @@ fn p13_a_plan_with_a_leg_left_unmatched_is_not_done() {
     assert!(view.orders.contains_key("M1"));
 }
 
+/// #30 and the upgrade before the first rebalance: a ledger written before the rule may hold a manual order bound to an unfunded
+/// plan. That binding stands. The order is known to the ledger, so the next reconcile binds it to nothing again (not to the
+/// funded plan with the same leg either), its fill keeps the leg's reference price, and settlement reads the ledger's bindings
+/// whatever `funded` says: the unfunded plan is done as it would have been, and the funded one expires unbound at the cutoff.
+#[test]
+fn p13_an_old_binding_to_an_unfunded_plan_stands_after_the_upgrade() {
+    let mut unfunded = plan_with_leg("PL1", "AAA", 3, "100");
+    unfunded.funded = false;
+    let funded = plan_with_leg("PL2", "AAA", 3, "100");
+    let view = reconciled(
+        &[("AAA", 5)],
+        vec![
+            (
+                "2000-01-03T14:40:00.000Z",
+                Event::PlanProposed(Box::new(PlanProposed { plan: unfunded })),
+            ),
+            (
+                "2000-01-03T14:40:00.000Z",
+                Event::PlanProposed(Box::new(PlanProposed { plan: funded })),
+            ),
+            (
+                "2000-01-03T14:50:00.000Z",
+                Event::OrderObserved(OrderObserved {
+                    order_id: "M1".into(),
+                    origin: Origin::Manual,
+                    symbol: "AAA".into(),
+                    side: Side::Buy,
+                    qty: 3,
+                    filled_qty: 0,
+                    state: OrderState::Accepted,
+                    avg_fill_price_usd: None,
+                    plan_id: Some("PL1".into()),
+                    leg_no: Some(1),
+                }),
+            ),
+            (
+                "2000-01-03T14:50:00.000Z",
+                Event::ManualMatched(pbl_account::event::ManualMatched {
+                    order_id: "M1".into(),
+                    plan_id: "PL1".into(),
+                    leg_no: 1,
+                }),
+            ),
+        ],
+    );
+    let mut run = Run::new(view.clone(), &[("AAA", 8)], BEFORE_CUTOFF);
+    run.lists.orders = vec![broker_order(
+        "M1",
+        "AAA",
+        Side::Buy,
+        3,
+        3,
+        "2000-01-03T14:45:00.000Z",
+    )];
+    run.lists.fills.insert("M1".into(), fill_info("101"));
+    let j = run.judge();
+    assert_eq!(j.reconcile_ok, Some(true), "{:?}", kinds(&j));
+    let k = kinds(&j);
+    assert!(
+        !k.iter()
+            .any(|k| k == "MANUAL_MATCHED" || k == "EXTERNAL_ORDER"),
+        "{k:?}"
+    );
+    let fill = j
+        .events
+        .iter()
+        .find_map(|e| match e {
+            Event::FillObserved(f) => Some(f.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(fill.diff_vs_ref_bp, Some(100), "PL1's reference price");
+    let view = committed(view, BEFORE_CUTOFF, &j.events);
+    let settled = judge_settlement(&view, t(BEFORE_CUTOFF), true);
+    assert_eq!(settled, [plan_state("PL1", PlanState::Done)]);
+    let view = committed(view, BEFORE_CUTOFF, &settled);
+    assert_eq!(
+        judge_settlement(&view, t(AT_CUTOFF), true),
+        [plan_state("PL2", PlanState::Expired)]
+    );
+}
+
 // ---- the plan phase (P3-P12)
 
 /// AAA and BBB at half each, band 5%: 10 AAA and no BBB is outside the band.

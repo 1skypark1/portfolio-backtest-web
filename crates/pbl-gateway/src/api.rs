@@ -235,7 +235,7 @@ fn current_plan(v: &LedgerView) -> Option<&PlanRec> {
 
 /// The leg of `plan` that binding counts for the screen's `match` (section 8.5 P11, P13): the leg itself for a funded plan.
 /// Nothing is bound to an unfunded plan, so its buy has none, and its sell shows the same leg (symbol, side, quantity) of the
-/// `sellsOnly` proposed from the same observation, where the owner's sell is bound.
+/// `sellsOnly` proposed from the same observation, where the owner's sell is bound, unless that `sellsOnly` was skipped.
 fn bound_leg(
     v: &LedgerView,
     plan: &pbl_account::plan::Plan,
@@ -253,6 +253,8 @@ fn bound_leg(
             p.plan.variant == Variant::SellsOnly
                 && p.plan.snapshot_hash == plan.snapshot_hash
                 && p.plan.reason == plan.reason
+                // a skipped `sellsOnly` takes no binding, so the sell is compared with nothing (P12, P13)
+                && p.state != PlanState::Skipped
         })
         .find_map(|p| {
             p.plan

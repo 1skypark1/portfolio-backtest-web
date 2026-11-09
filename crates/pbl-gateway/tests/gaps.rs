@@ -920,6 +920,32 @@ async fn p13_while_sells_only_is_bound_in_part_the_screen_shows_it_on_the_unfund
     assert!(h.halt_codes().is_empty(), "{:?}", h.halt_codes());
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn p13_after_the_sells_only_is_skipped_a_sell_is_compared_with_nothing() {
+    let (h, full, sells) = short_world().await;
+    h.gw.skip_plan(&sells.plan_id).unwrap();
+    // a sell of another quantity: no funded open plan has the leg, so it is external and the screen shows no difference
+    let leg = &sells.legs[0];
+    sc::f08_inject_leg(
+        &h.ctl,
+        &leg.symbol,
+        "SELL",
+        leg.qty as i64 - 1,
+        &leg.limit_price_usd.to_string(),
+    );
+    h.advance(60_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    assert_eq!(bindings(&h), []);
+    assert_eq!(h.count("EXTERNAL_ORDER"), 1);
+    let shown = current(&h);
+    assert_eq!(shown["planId"], full.plan_id.as_str());
+    assert!(
+        leg_matches(&shown).iter().all(|(_, m)| m == "none"),
+        "{shown}"
+    );
+}
+
 /// A contribution (`buysOnly`, P4) is trimmed into P6 (P7), so it is always funded and stays a binding candidate: owner step M
 /// (two manual contribution plans) is not changed by #30. 10 SPY and 12 QQQ at 50/50 are inside the band; $3000 of cash.
 #[tokio::test(flavor = "multi_thread")]
