@@ -11,12 +11,12 @@
 - **로드맵:** [M0](ROADMAP.md#마일스톤), D, M1, M2 완료. M4a(UI 셸)는 병합했고 M4a, M4b(탐색·walk-forward)는 병합했다. 원본 체크아웃 게이트(M4b 병합 뒤): `check` vitest 617(건너뜀 1: wasm↔native, `check:data`가 돌린다)·cargo·pytest 528·도구 9, `check:data`는 UI만 바뀌어 생략. 탐색 시간: 후보 286개 × 5구간 1.1초, walk-forward 6,048회 1.3초(실제 데이터, [이력](history.md)). M3(엔진 규칙: 종목별 상하한, 부족분 우선 납입, 한국 세제 추정)는 구현을 마쳤다([설계](m3/README.md), [변이 결과](m3-mutation-results.md)). `main`에 병합했다(2026-11-05, `1bb9aaf`). 원본 체크아웃 게이트: `check` vitest 648(건너뜀 1: wasm↔native, `check:data`가 돌린다)·cargo(엔진 단위 48, 골든 15, 불변식 56, internals 8, 실데이터 4/4)·pytest 692·도구 통과, `check:data` 대조 365건 Rust↔Python 차이 0, wasm↔native 4/4. M3 뒤 UI 작은 수정(프리셋 상하한, CSV 상하한 열, 환급 표기, korea 세율 기억)은 [이력](history.md)에 있다. M2 잔여 처리 뒤 게이트(원본 체크아웃): `check` vitest 663(건너뜀 1: wasm↔native, `check:data`가 돌린다)·cargo(엔진 단위 49, 골든 15, 불변식 56, internals 9, 실데이터 4/4)·pytest 697·도구 통과, 건너뜀 0(위 1건 제외). `check:data` 대조 371건(365 + 6) Rust↔Python 차이 0(rolling·`partial` 포함), wasm↔native 4/4. M5는 소유자 실측을 마쳤다([결과](m5/results.md)). M6 설계는 [결정 기록](decisions.md)에서 채택했다.
 - **하네스:** git과 게이트, 기록, 역할, 훅을 2026-11-04에 준비했다. 초기 준비가 끝난 것이고, 장기 개선이 입증된 것은 아니다.
 - **개발 흐름:** 2026-11-06부터 `mattpocock-skills` 1.3.1 원본 스킬(grill-with-docs → to-spec → to-tickets → 티켓마다 `/implement`, 검토는 `mattpocock-skills:code-review`)을 쓴다. 명세와 티켓은 GitHub Issues에 있다. 프로젝트 층은 [프로세스](harness/process.md#개발-흐름)에 있다. 첫 기능 티켓 #4에서 처음 끝까지 돌렸다(2026-11-06, [이력](history.md)).
-- **원격:** 비공개 `1skypark1/portfolio-backtest-web`, 브랜치 `main`. 새 단계를 포함한 CI가 `8982b5d`에서 통과했다.
+- **원격:** 비공개 `1skypark1/portfolio-backtest-web`, 브랜치 `main`. 병합 판정은 로컬 게이트(`ops/merge-lock.sh push`)가 한다. CI는 주 1회 예약 실행(월요일 08:17 KST쯤, `main`이 그대로면 건너뜀)과 수동 실행만 한다([#27](https://github.com/1skypark1/portfolio-backtest-web/issues/27), F19).
 
 ## 다음 할 일
 
 **2026-11-09 소유자 지적 세 건(진행 순서대로):**
-- [#27](https://github.com/1skypark1/portfolio-backtest-web/issues/27) CI를 주 1회와 수동 실행으로 바꾸고, 병합 판정은 로컬 게이트가 맡는다. Actions 사용을 줄이기 위해서다(F19).
+- [#27](https://github.com/1skypark1/portfolio-backtest-web/issues/27) CI를 주 1회와 수동 실행으로 바꾸고, 병합 판정은 로컬 게이트가 맡는다: 완료(2026-11-09). 첫 예약 실행은 11-16 월요일이다.
 - CLS 다리의 완료: 다 묶인 계획은 M6에서도 `EXECUTING`이 되어 컷오프를 넘긴다([ADR 0002](adr/0002-bound-plan-executes-past-cutoff.md)). 이슈는 설치 반영 시점이 정해진 뒤 만든다.
 - [#28](https://github.com/1skypark1/portfolio-backtest-web/issues/28) iPhone 홈 화면 앱에서 화면이 위로 밀린다. Xcode 시뮬레이터로 검증한다(F37).
 
@@ -64,8 +64,9 @@ M6 설계 결정 D1~D12, M4a 팔레트·슬라이더·점선·기본 테마, 세
 - **데이터는 git이 지켜 주지 않는다.** 사람이 검토한 이력 기준선(`data/normalized/history_baseline*.parquet`)과 원본 캐시는 GitHub에 올라가지 않아 이 Mac이 유일한 사본이다. 소유자 결정으로 외장 디스크 백업은 하지 않는다. 잃으면 업데이트가 멈출 뿐 값을 되살리지는 못한다.
 - **소량 수치의 권리는 확인하지 않았다.** 비공개 저장소에 두는 것은 소유자 결정이고, 법적 판단은 아니다. 공개 전환 전에 다시 점검한다.
 - **CI는 실제 데이터를 검사하지 못한다.** 합성 데이터 테스트까지만 증명한다. 깨끗한 클론에서 pytest 30건을 포함한 실제 데이터 테스트를 건너뛴다. 실제 데이터 검증은 로컬 `npm run check:data`의 몫이다.
-- **E2E는 `npm run check`에 없다.** 합성 픽스처의 Playwright 34건(완료 흐름 1, 레이아웃·창 크기)은 CI의 별도 단계와 `npm run test:e2e`가 돌린다. 입력 지연 실측(`perf:e2e`)은 CI에 넣지 않았다. WebKit(iPad)은 아직 보지 못했다.
+- **E2E는 `npm run check`에 없다.** 합성 픽스처의 Playwright 34건(완료 흐름 1, 레이아웃·창 크기)은 `npm run test:e2e`가 돌린다. 코드 push마다 `merge-lock.sh push`가, 그리고 CI가 돌린다. 입력 지연 실측(`perf:e2e`)은 CI에 넣지 않았다. WebKit(iPad)은 아직 보지 못했다.
 - **deny는 문자열 패턴이다.** `.claude/settings.json`의 소유자 전용 명령 패턴은 커밋 메시지와 `grep`의 같은 문구, `cargo test -p pbl ack` 같은 시험 필터도 막는다. 시험 이름과 커밋 문구에서 이 문자열을 피하거나 메시지를 파일로 넘긴다. 실행 중인 세션에는 다시 시작할 때까지 적용되지 않는다.
+- **CI는 병합 게이트가 아니다.** 로컬 게이트가 놓친 Linux 전용 실패나 전체 이력 비밀은 다음 예약 실행(최대 1주 뒤)에야 드러난다. 로컬 gitleaks·cargo-deny는 설치만 확인하고 버전은 CI만 고정한다.
 - **주문 기능 빌드 금지는 아직 CI 주석뿐이다.** 주문 코드가 처음 생길 때 강제한다(로드맵 "선행 변경").
 - **Rust PATH:** rustup 설치 전에 시작한 셸에서는 `cargo`를 못 찾는다. `. "$HOME/.cargo/env"`로 잡는다.
 - **커밋이 GitHub 계정에 연결되지 않는다.** 자동 신원을 쓰기 때문이며, 다른 프로젝트와 같은 상태다.
