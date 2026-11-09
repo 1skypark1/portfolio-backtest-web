@@ -2,6 +2,14 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-09: #27 병합 뒤 수동 CI 실행 (구현 세션, Claude Opus 5.5 high)
+
+- 첫 수동 실행 42614994691(`2133779`)은 실패했다. `changed` 3초, `verify` 12분 41초였다. `Check`의 `ops/frontier-watch.test.mjs` shellcheck 시험에서 runner의 shellcheck가 새 반복문의 `[ ] && [ ] || continue`를 SC2015로 잡았다. 로컬 shellcheck 0.11.0은 잡지 않는다. 같은 실행 안의 다른 시험은 모두 통과했다.
+- `if`로 고쳤다(`c0445e2`). 그 사이 #28이 `main`에 병합되어 `origin/main`을 merge했다. 원본 체크아웃 `check`(tree `b213c595`; vitest 939·건너뜀 2, cargo 시험 바이너리 59개 ok, pytest 950, 도구 88·건너뜀 0)와 push 전 gitleaks·e2e 158·cargo-deny·`build:public`을 통과하고 `3851131`을 push했다.
+- 두 번째 수동 실행 42618107543(`3851131`)은 성공했다. `changed` 2초, `verify` 13분 28초였다. e2e, cargo-deny, `Public build`를 포함한 모든 단계가 통과했다.
+- Actions 분: 두 수동 실행에 분을 썼고, 비공개 저장소의 월 한도가 빠듯했다.
+- 마찰과 결정: F15 재발(로컬과 runner의 shellcheck 버전 차이), F19 Status 갱신. 문서만 바뀌어 `check`는 해당하지 않는다. 이 push는 CI를 돌리지 않는다.
+
 ## 2026-11-09: #27, #28, #29 병합 판정과 라우팅 갱신 (지휘 세션, Claude Opus 5.5)
 
 - `main`에 들어간 순서는 #27(`2133779`), #28(`b107528`), #27 수정(`3851131`), #29(`b3cb7e2`)다.
