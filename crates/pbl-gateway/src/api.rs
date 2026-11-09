@@ -256,8 +256,8 @@ pub fn plans_current(gw: &Gateway) -> Value {
                 buy_need += n + l.est_fee_usd.micros();
             }
         }
-        // "matched" when a manual order was bound to the leg; "different" when an unbound live order of the same symbol and
-        // side has another quantity (P13)
+        // "matched" when a manual order was bound to the leg; "different" when an unbound order of the same symbol and side,
+        // placed on the plan's day before its cutoff, has another quantity (P13: a later order is compared with nothing)
         let matched = v.matched_legs.contains(&(plan.plan_id.clone(), l.leg_no));
         let different = !matched
             && v.orders.values().any(|o| {
@@ -265,8 +265,9 @@ pub fn plans_current(gw: &Gateway) -> Value {
                     && o.symbol == l.symbol
                     && o.side == l.side
                     && o.qty != l.qty
-                    && o.ordered_at
-                        .is_some_and(|at| crate::nytime::ny_date(at) == rec.trading_date)
+                    && o.ordered_at.is_some_and(|at| {
+                        crate::nytime::ny_date(at) == rec.trading_date && at < plan.cutoff_at
+                    })
             });
         legs.push(json!({
             "legNo": l.leg_no, "symbol": l.symbol,

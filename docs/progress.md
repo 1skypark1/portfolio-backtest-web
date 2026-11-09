@@ -17,7 +17,7 @@
 
 **2026-11-09 소유자 지적 세 건(진행 순서대로):**
 - [#27](https://github.com/1skypark1/portfolio-backtest-web/issues/27) CI를 주 1회와 수동 실행으로 바꾸고, 병합 판정은 로컬 게이트가 맡는다: 완료(2026-11-09). 첫 예약 실행은 11-16 월요일이다.
-- CLS 다리의 완료: 다 묶인 계획은 M6에서도 `EXECUTING`이 되어 컷오프를 넘긴다([ADR 0002](adr/0002-bound-plan-executes-past-cutoff.md)). 이슈는 설치 반영 시점이 정해진 뒤 만든다.
+- [#29](https://github.com/1skypark1/portfolio-backtest-web/issues/29) CLS 다리의 완료: 완료(2026-11-09, 태그 `m6-install-3`). 모든 다리가 묶인 계획은 M6에서도 `EXECUTING`(실행 중)이 되어 컷오프를 넘기고, 묶인 주문이 모두 체결되고 대사가 맞으면 `DONE`, 하나라도 덜 체결된 채 끝나면 `EXPIRED`다. 컷오프 뒤에 낸 주문은 묶지 않는다. 실행 중에는 새 계획을 내지 않는다([ADR 0002](adr/0002-bound-plan-executes-past-cutoff.md), CONTRACT §8.5 P11·P13). 소유자는 M(수동 두 건) 전에 [owner-steps](m6/owner-steps.md) L2로 `m6-install-3`에 올리고 `shadow verify`를 본다(L을 아직 안 했으면 L 대신 L2만). 후속 후보: 미충당 `full`과 `sellsOnly`가 함께 나오면 수동 매도가 `full`에 묶여 `sellsOnly`가 끝나지 않는다(전부터 있던 P13 순서, 납입 계획인 M에는 영향 없음).
 - [#28](https://github.com/1skypark1/portfolio-backtest-web/issues/28) iPhone 홈 화면 앱에서 화면이 위로 밀린다. Xcode 시뮬레이터로 검증한다(F37).
 
 **첫 단추(#12, 2026-11-08 완료):** 아키텍처 검토에서 고른 검증 그물과 시험 seam 네 묶음을 [#12](https://github.com/1skypark1/portfolio-backtest-web/issues/12)의 티켓 #13–#26으로 마쳤다(모두 병합, `main` CI 통과, #12 닫음). 엔진 대조는 Rust 변환기와 Python 필드 카탈로그 한 곳을 거치고 wasm도 같은 경로이며, 결과 키 전체가 대조되거나 이유와 함께 "비교 안 함"이다(실데이터 371건 차이 0). 게이트웨이 점검 규칙은 순수 판정 module이고, 점검 판정과 소유자 동작의 여러 이벤트는 한 트랜잭션으로 쓴다(CONTRACT §8.11 L3). 계좌 화면은 HTTP·메모리 adapter 둘을 가진 게이트웨이 세션만 거치고, 라우터가 주소를 소유하며 탭마다 관문을 가진다. 남은 일: 회고(수용 기준 확인 단계의 process.md 반영, CI 도구 캐시 F35), 후속 후보(세금 장부, 계획 결정과 CAP_EXCEEDED 표시, 실행 명세 등, #12 Out of Scope).
