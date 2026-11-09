@@ -142,6 +142,9 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 - 결정: 하네스 변경. `ci.yml`에 `paths` 필터(문서 전용 push 생략, 테스트가 읽는 `docs/CONTRACT.md`와 `.claude/hooks/`는 다시 포함)와 `workflow_dispatch`, `Swatinem/rust-cache`(v2.9.3, SHA 고정, `cache-bin: false`)를 더했다. [프로세스](process.md) "구현 세션의 병합"을 기록 갱신까지 한 번에 push하고, CI가 돈 push만 확인하도록 고쳤다(실행 번호는 문서 전용 push 한 번으로 history에 올린다). 프로젝트 메모리 `ci-minutes`.
 - 한계: 문서 전용 push는 그때 gitleaks를 거치지 않는다. 다음 CI 실행이 전체 이력을 스캔한다. 테스트가 새 문서 파일을 읽게 되면 필터에 다시 포함시켜야 한다.
 - Status: 변경함. 적용 후 1주일 사용량을 history에 적는다. 사용량이 다시 크게 늘면 다시 연다.
+- Seen: 2026-11-09. 필터를 넣은 뒤에도 병합마다 약 15분이 들어 비공개 저장소의 분이 모자랐다. 다시 열 조건(월 사용량 한도)에 닿았다.
+- 결정(2026-11-09 소유자): 병합 판정은 로컬 게이트(`ops/merge-lock.sh push`)가 한다. CI는 주 1회 예약 실행과 수동 실행으로만 돌린다. self-hosted runner는 쓰지 않는다. 구현은 [#27](https://github.com/1skypark1/portfolio-backtest-web/issues/27)이다.
+- Status: 다시 엶. #27이 병합되면 결과로 갱신한다.
 
 ## F20. 새 워크트리 세션에서 mattpocock-skills 플러그인이 꺼져 있다 (2026-11-06)
 
@@ -270,3 +273,15 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 - Seen: 2026-11-08. #12 묶음에서 #17·#20·#22가 병합된 뒤 앱이 지휘 세션을 깨우지 않았고, 소유자가 "작업하고 있어?"로 묻고서야 #18·#21·#23을 열었다. 따로 #13·#21·#23은 병합·CI 통과 뒤에도 이슈가 열려 있어 다음 티켓의 시작이 늦었다(process.md의 `Closes #티켓` 규칙을 지키지 않음).
 - 결정: 하네스 변경. `ops/frontier-watch.sh <명세>`가 하위 이슈 상태와 `main`의 마지막 완료 CI를 보다가 바뀌면 종료해 지휘 세션을 깨운다(process.md "소유자 부재 중 진행"). `ops/merge-lock.sh push`는 `Refs #N`만 있고 `Closes #N`이 없는 push에 경고한다. 명세를 마지막 티켓이 닫던 규칙은 지웠다(명세는 소유자 결정으로 닫는다). 시험은 `ops/frontier-watch.test.mjs`, `ops/merge-lock.test.mjs`.
 - Status: 변경함. 감시가 실제로 지휘 세션을 깨우는지는 다음 묶음에서 확인한다.
+
+## F37. 홈 화면 앱의 화면 위치를 실제 iOS에서 본 적이 없다 (2026-11-09)
+
+- Seen: 2026-11-09. 소유자가 iPhone 홈 화면 앱의 모든 탭에서 화면 전체가 위로 밀린 것을 캡처로 보였다. 처음 열 때부터 그렇다. 홈 화면 앱 파일과 safe-area 토큰은 2026-11-05에 들어갔지만, 검증은 Playwright의 폰 크기뿐이었다. Playwright는 standalone 모드와 safe-area를 재현하지 못한다(`docs/overnight-report.md:26`에 미확인으로 적혀 있었다). 이 Mac에는 Xcode가 없어 시뮬레이터도 쓸 수 없었다.
+- 결정: Xcode를 설치해 확인한다(2026-11-09 소유자 결정). 화면 위치를 바꾸는 변경은 iOS 시뮬레이터의 홈 화면 앱으로 확인한다. 첫 적용은 [#28](https://github.com/1skypark1/portfolio-backtest-web/issues/28)이다.
+- Status: 진행 중. #28에서 시뮬레이터 확인 절차가 실제로 도는지 본다. 돌면 UI 브리프의 검증 단계에 넣는다.
+
+## F38. 계획 정산 규칙이 컷오프, 마감, 체결 관측의 시간 순서를 시험하지 않았다 (2026-11-09)
+
+- Seen: 2026-11-09. 소유자가 짚었다. 종가 지정가(CLS) 다리는 마감(16:00 ET)에 체결되고 마감 뒤 점검(약 16:30 ET)에서야 보인다. 그런데 계획은 컷오프(15:00 ET)에 만료되므로, 다 묶인 계획도 완료되지 않는다. M6 검토, data-auditor, #19(P11·P13 정산) 모두 이 순서를 놓쳤다. 시험(`gaps.rs` f8)은 컷오프 전에 체결되는 경우만 다뤘다. CONTRACT P13의 "마감에 `EXPIRED`"와 owner-steps의 "마감 시각"(실제로는 컷오프)도 같은 말로 두 시각을 가리켰다.
+- 결정: [ADR 0002](../adr/0002-bound-plan-executes-past-cutoff.md). GLOSSARY에 마감과 컷오프를 나눠 등록했다. 시간 경계가 있는 규칙의 수용 기준에는 경계 앞, 경계, 경계 뒤의 관측을 모두 넣는다.
+- Status: 결정함. 구현 이슈에서 시험이 들어가면 갱신한다.

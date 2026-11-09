@@ -2,6 +2,15 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-09: 모바일 화면 밀림, CLS 다리의 완료, CI 분 (지휘 세션, Claude Opus 5.5)
+
+- 계기: 소유자가 세 가지를 지적했다. iPhone 홈 화면 앱에서 화면 전체가 위로 밀린다. CLS 다리는 마감에 체결되는데 계획은 컷오프에 만료되어 완료되지 않는다. Actions 분이 월초에 바닥난다. `/grill-with-docs`로 정리했고, 사실 조사는 서브에이전트 셋(Sonnet medium)이 맡았다.
+- 모바일: 모든 탭에서 처음 열 때부터 밀린다. 원인 후보는 두 가지다. 홈 화면 앱에서 `.app`의 `100dvh`가 짧게 잡히는 것, 그리고 상단 safe-area 여백이 셸에 없는 것이다. 실제 iOS나 시뮬레이터로 본 적이 없다(F37). 결정: 셸 한 곳에서 상단 여백을 주고, 루트를 `position:fixed; inset:0`으로 고정하고, 키보드가 닫힐 때 스크롤을 되돌린다. 검증은 Xcode 시뮬레이터로 한다. 구현은 [#28](https://github.com/1skypark1/portfolio-backtest-web/issues/28)이다.
+- CLS: 코드에서 확인했다. `judge_settlement`는 컷오프가 지난 `PROPOSED` 계획을 `EXPIRED`로 만들고, `EXPIRED`에서 `DONE`으로 가는 전이가 없다. 실제로 겪은 일이 아니라 위험이다. 결정: 컷오프는 묶기의 마감이다. 다 묶인 계획은 M6에서도 `EXECUTING`이 된다. 미체결이나 부분 체결이면 `EXPIRED`다. 실행 중에는 새 계획을 내지 않는다([ADR 0002](adr/0002-bound-plan-executes-past-cutoff.md), F38). GLOSSARY에 리밸런싱 계획 용어를 더했다.
+- CI: 비공개 저장소의 월 Actions 한도가 빠듯했다. `merge-lock.sh push`가 이미 CI 검사 대부분을 로컬에서 돌린다. 결정: 병합 판정은 로컬 게이트가 하고, CI는 주 1회와 수동 실행만 한다. self-hosted runner는 쓰지 않는다(F19 다시 엶). 구현은 [#27](https://github.com/1skypark1/portfolio-backtest-web/issues/27)이다.
+- 순서: CI(#27) → CLS → 모바일(#28, Xcode 설치 뒤).
+- 마찰과 결정: F19 재발, F37, F38 신규. 문서만 바뀌어 `check`는 해당하지 않고 push는 CI를 돌리지 않는다.
+
 ## 2026-11-08: M6 섀도 중 업그레이드와 수동 실행 경로 (지휘 세션, Claude Opus 5.5)
 
 - 계기: 소유자가 두 가지를 물었다. 설치된 앱이 main보다 뒤처졌다는 점, 그리고 규칙 계획이 아직 없으니 수동 두 건 없이 섀도를 끝내도 되는지다. `/grill-with-docs`로 검토했다.
