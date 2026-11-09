@@ -2,6 +2,15 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-09: #28 홈 화면 앱의 화면 밀림 (구현 세션, Claude Sonnet 5.5 high)
+
+- 재현(F37 첫 적용): iOS 27.2 시뮬레이터, iPhone 16 Pro, Safari에서 "홈 화면에 추가"로 standalone을 열었다. 콜드 런치마다(4회) `innerHeight`·`100dvh`·`100svh`·`position:fixed; inset:0`이 812인데 화면은 874이고 `100vh`·`100lvh`는 874였다(62 = `safe-area-inset-top`). 소유자의 캡처와 같은 모양이다: 계좌·시장 탭의 첫 줄이 상태바 밑으로 들어가고(상단 여백은 실험실 `.display`에만 있었다) 탭바 아래에 62px 띠가 남는다. 앱을 처음 설치해 연 첫 실행은 반대로 62px 아래로 밀린 모양이었는데 다시 만나지 못했다.
+- 원인과 결정 이탈: WebKit이 고정 요소를 짧은 레이아웃 뷰포트(812)에 맞춰 자르므로, 소유자가 정한 `position:fixed; inset:0`에 `100lvh`를 더해도 탭바 라벨이 잘리고 띠가 남았다(실측). `position:absolute; height:100lvh`는 874까지 그려진다(콜드 런치 3회, 문서 스와이프로 안 움직임). 그래서 standalone에서만 그렇게 하고(`@media (display-mode: standalone)`), `html, body`는 스크롤하지 않게 했다. Safari 탭과 브라우저는 `fixed; inset:0`이다.
+- 한 것: `.shell { padding-top: var(--safe-t) }`가 상단 safe-area를 받고 레일, 패널바, `.display`의 상단 여백은 뺐다. `scrollReset.ts`는 키보드가 닫힌 뒤(`visualViewport`가 레이아웃 뷰포트만큼 커졌을 때)에만 스크롤을 0으로 되돌린다. 시험: `scrollReset.test.ts` 6건(TDD), `e2e/shell-frame.spec.ts` 6건(390·820·1180·1440, 가짜 상태바는 `--safe-t` 덮어쓰기, standalone 규칙은 스타일시트에서 읽음. Chromium은 standalone을 못 만든다).
+- 시뮬레이터 확인: 다섯 탭 전후 캡처(홈·시장·리밸런스·실험실·기록), iPhone 숫자 키보드를 열고 닫은 뒤 같은 모양, iPad Pro 11"(standalone)에서 레일이 상태바 밑에서 시작한다. 한계: 리밸런스 탭의 입력칸은 개발 서버에 게이트웨이가 없어 못 쓰고 실험실의 비중 입력칸으로 키보드를 확인했다. iPad 가로와 키보드가 문서를 실제로 스크롤하는 경우는 보지 못했다.
+- 1차 검토(reviewer Opus high, Standards·Spec): 차단 0, 수정 권장 8, 사소 3. 모두 반영하거나 판단했다: 홈 화면 앱에서는 프레임이 고정이 아니라는 점을 주석이 틀리게 말함(수정), e2e에 넓은 폭·레일·계정 탭 전부·standalone 규칙(추가), 키보드 캡처와 iPad 확인(수행), 화면 구조 문서의 안전 영역 줄(수정), iPad 레일 위 배경 띠(소유자 판단으로 남김), 사소 3(이름, 중복 타입, 폭·높이 쌍).
+- 마찰과 결정: F37 갱신(시뮬레이터 절차가 실제로 돌았다). 워크트리에서 `node_modules`를 원본에서 링크하면 React가 둘로 로드되어 빈 화면이 된다. 워크트리에 `npm ci`를 쓴다.
+
 ## 2026-11-09: #27 CI를 주 1회·수동 실행으로, 병합 판정은 로컬 게이트로 (구현 세션, Claude Opus 5.5 high)
 
 - 바꾼 것: `.github/workflows/ci.yml`의 트리거를 `schedule`(일요일 23:17 UTC = 월요일 08:17 KST)과 `workflow_dispatch`만 남겼다. push·PR 트리거와 `paths` 필터는 없앴다. 앞에 `changed` job(체크아웃 없음, `actions: read`, 제한 2분)을 두었다. 예약 실행에서 `main`의 HEAD가 직전 성공 실행(`branch=main&status=success`)의 커밋과 같으면 `verify`를 건너뛴다. 수동 실행과 읽기 실패는 검사한다.
