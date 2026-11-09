@@ -1,11 +1,12 @@
 // Page frame: the navigation (bottom tabs, icon rail or sidebar by width) and the screen it selects. It owns the
 // address and nothing else: each tab brings its own gate (the lab's is src/components/LabTab.tsx).
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLabData } from '../data/useLabData'
 import type { ShareRequest } from '../state/store'
 import { LabTab } from './LabTab'
 import { LockedScreen, Nav, TABS, type TabId } from './shell/Nav'
+import { watchKeyboardClose } from './shell/scrollReset'
 import { SettingsDialog } from './shell/SettingsDialog'
 import { useAppWidth } from './shell/useAppWidth'
 import { AccountScreen } from '../features/account/AccountScreen'
@@ -33,6 +34,8 @@ export function AppShell() {
     setAnnouncement(info.locked ? `${info.label}: 계좌를 연결한 뒤에 열립니다.` : '')
   }
   const [appWidth, appRef] = useAppWidth<HTMLDivElement>()
+  // The frame is fixed to the screen; if iOS scrolls the document for the keyboard, put it back once the keyboard is gone.
+  useEffect(() => watchKeyboardClose(window), [])
   const current = TABS.find((t) => t.id === tab)!
 
   return (

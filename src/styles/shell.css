@@ -8,23 +8,53 @@
  * These widths are repeated in useAppWidth.ts; change both.
  */
 
+/*
+ * The frame is fixed to the screen, not laid out in the page: the document then has nothing to scroll, so iOS cannot
+ * leave the app pushed up (a document left scrolled by the keyboard) and no body background shows below the tab bar.
+ * scrollReset.ts is the safety net for an iOS that scrolls it anyway. Fixed with left and right 0 and an auto margin
+ * still centres a frame narrower than the screen (max-width).
+ */
 .app {
   container: app / inline-size;
-  height: 100dvh;
+  position: fixed;
+  inset: 0;
   max-width: 1616px;
   margin: 0 auto;
   overflow: hidden;
   /* Clip, unlike hidden, is not a scroll container: nothing can scroll the frame itself. */
   overflow: clip;
   background: var(--plate);
-  /* Absolutely positioned helpers (visually hidden inputs) would otherwise resolve against the page and stretch it. */
-  position: relative;
+}
+
+/*
+ * In the home-screen app iOS lays the page out in a viewport that is the screen minus the status bar (100%, 100dvh and a
+ * fixed element all stop at 812 of 874 on an iPhone 16 Pro) while the page is drawn under the status bar
+ * (black-translucent). A fixed frame is clipped to that short viewport and the rest of the screen shows a band of the
+ * page background under the tab bar. 100lvh is the whole screen, and a frame that is not fixed is painted all the way
+ * down, so in the home-screen app the frame is absolute at the full screen height. The document is then 62px taller than
+ * the viewport, so it must not scroll (overflow hidden), and scrollReset.ts puts it back if iOS scrolls it for the
+ * keyboard anyway. Not in a Safari tab: there lvh runs under the toolbar and the fixed frame above is right.
+ */
+@media (display-mode: standalone) {
+  html,
+  body {
+    overflow: hidden;
+  }
+
+  .app {
+    position: absolute;
+    bottom: auto;
+    height: 100lvh;
+  }
 }
 
 .shell {
   /* The left safe area belongs to the rail when there is one, and to the content when there is not. */
   --lead: var(--safe-l);
   height: 100%;
+  /* The one place the status bar is taken into account: the page is drawn under it (black-translucent), so every tab
+     and the rail start below it without each knowing about it. */
+  padding-top: var(--safe-t);
   display: grid;
   grid-template: "view" minmax(0, 1fr) "nav" auto / minmax(0, 1fr);
 }
@@ -122,7 +152,7 @@
     flex-direction: column;
     border-top: 0;
     border-right: 1px solid var(--rule);
-    padding: calc(10px + var(--safe-t)) 0 calc(10px + var(--safe-b)) var(--safe-l);
+    padding: 10px 0 calc(10px + var(--safe-b)) var(--safe-l);
   }
 
   .nav__list {
@@ -155,7 +185,7 @@
   }
 
   .nav {
-    padding: calc(16px + var(--safe-t)) 12px calc(16px + var(--safe-b)) calc(12px + var(--safe-l));
+    padding: 16px 12px calc(16px + var(--safe-b)) calc(12px + var(--safe-l));
   }
 
   .nav__brand {
@@ -359,7 +389,6 @@
   }
 
   .panelbar {
-    padding-top: calc(6px + var(--safe-t));
     padding-right: var(--space-3);
     padding-left: calc(var(--space-3) + var(--lead));
     border-right: 1px solid var(--rule);
@@ -408,7 +437,6 @@
 .display {
   container: display / inline-size;
   min-width: 0;
-  padding-top: var(--safe-t);
   border-bottom: 1px solid var(--rule);
 }
 
