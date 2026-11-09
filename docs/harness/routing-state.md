@@ -7,9 +7,9 @@
 
 | 단위 | 모델 | 현재 effort | 직전 effort | 연속 무결함 | 연속 결함 | 마지막 변경 |
 |---|---|---|---|---|---|---|
-| 엔진·계산·데이터 | Opus 5.5 | high | Sonnet high | 0 | 0 | 2026-11-08 B 승격: #15 결함에 이어 #24 결함(차단 1, 수정 권장 4, data-auditor 차단 0)이라 Sonnet high → Opus high, 연속 0. 그 앞 B 승격(#13, #14로 medium → high) |
-| Rust 크레이트 | Opus 5.5 | high | Sonnet high | 1 (#25) | 0 | 2026-11-08 #25 무결함(차단 0, 수정 권장 0, data-auditor 0). 수용 기준 표를 검토 전에 확인하게 한 첫 브리프. 그 앞 #18·#19 결함(상한이라 승격 없음), B 승격(#16) |
-| React UI | Sonnet 5.5 | high | medium | 0 | 0 | 2026-11-08 #26 중간(차단 0, 수정 권장 7, Sonnet high). 그 앞 #23 결함, B 승격(#20, #21) |
+| 엔진·계산·데이터 | Opus 5.5 | high | Sonnet high | 0 | 1 (#27) | 2026-11-09 #27(CI 주 1회 전환, `.github/`·`ops/`) 결함(차단 1, 수정 권장 3). 상한이라 승격 없음. 그 앞 B 승격(#15, #24로 Sonnet high → Opus high) |
+| Rust 크레이트 | Opus 5.5 | high | Sonnet high | 0 | 1 (#29) | 2026-11-09 #29 결함(차단 3, 수정 권장 4, data-auditor 포함). 지휘 세션이 "까다로우면 한 단계 위"를 상한 밖의 xhigh로 읽어 열었다(상한은 Opus high). 상한이라 승격 없음. 그 앞 #25 무결함 |
+| React UI | Sonnet 5.5 | high | medium | 0 | 0 | 2026-11-09 #28 중간(차단 0, 수정 권장 8, Sonnet high). 그 앞 #26 중간, #23 결함 |
 | 문서·계약·하네스 | Sonnet 5.5 | medium | — | 0 | 1 (M6 S0c) | 2026-11-06 초기화 |
 
 판정(2026-11-06부터 1차 독립 검토는 `mattpocock-skills:code-review` 두 축과 data-auditor, 지적은 [판정 대응](process.md#게이트와-검토)으로 센다): 무결함 = 차단 0 그리고 수정 권장 2건 이하. 결함 = 차단 1건 이상. 그 밖은 중간이다. 단위는 겹치지 않는다. Rust 크레이트는 `pbl-engine`, `pbl-core`, `pbl-wasm`을 뺀 `crates/pbl*`, React UI는 `src/`·`e2e/`, 문서·계약·하네스는 `docs/`·`.claude/`·`AGENTS.md`·`CLAUDE.md`·`GLOSSARY.md`·`.out-of-scope/`다. 엔진·계산·데이터는 그 밖의 모든 경로다(엔진 크레이트 셋, `scripts/`, `tools/`, `vectors/`, `public/`, `.github/`, 루트 설정).
