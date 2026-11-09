@@ -33,7 +33,8 @@ impl PlanState {
         )
     }
 
-    /// The states that only exist from M7. `EXECUTING` is M6 as well: a manual plan whose every leg is bound (P13).
+    /// `APPROVED`, `HALTED` and `VOID` exist only from M7. `EXECUTING` is M6 too: a manual plan whose every leg is bound
+    /// (P13).
     pub fn stage(self) -> Stage {
         match self {
             PlanState::Approved | PlanState::Halted | PlanState::Void => Stage::M7,

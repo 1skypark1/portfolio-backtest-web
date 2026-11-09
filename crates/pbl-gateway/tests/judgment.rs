@@ -1174,9 +1174,12 @@ fn p11_an_executing_plan_does_not_expire_at_its_cutoff_and_is_done_when_the_fill
 
 #[test]
 fn p13_an_executing_plan_whose_bound_order_ends_unfilled_or_partly_filled_expires_at_that_check() {
+    // every terminal state but FILLED: closed unfilled or partly filled, and (after an ack) rejected or absent
     for (state, filled) in [
         (OrderState::ClosedUnfilled, 0),
         (OrderState::ClosedPartial, 1),
+        (OrderState::Rejected, 0),
+        (OrderState::Absent, 0),
     ] {
         let view = plan_matched_to(OrderState::Accepted, 0);
         let bound = judge_settlement(&view, t(BEFORE_CUTOFF), true);

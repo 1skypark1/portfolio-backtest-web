@@ -390,7 +390,9 @@ async fn f8_a_partly_filled_then_closed_order_expires_the_bound_plan_at_that_che
 
 // ---------------------------------------------------------------------------------------------------------------
 // F38: one plan across the time boundaries (section 8.5 P3, P11, P13; ADR 0002). 2026-11-04 is EST in New York: the cutoff is
-// 15:00 (20:00Z), the close 16:00 (21:00Z) and the first check after the close 16:30 (21:30Z). T0 is 11:00 (16:00Z).
+// 15:00 (20:00Z), the close 16:00 (21:00Z) and the first check after the close 16:30 (21:30Z). T0 is 11:00 (16:00Z). The
+// scheduler runs no regular check at or after the cutoff: between the cutoff and the post-close check only a start-up probe
+// (a restart) or an owner's reconcile looks, so the tests use a probe there.
 
 const CUTOFF: i64 = T0 + 4 * 3_600_000;
 const CLOSE: i64 = T0 + 5 * 3_600_000;
@@ -482,10 +484,10 @@ async fn f38_bound_before_the_cutoff_and_filled_after_the_close_is_executing_the
     h.advance(60_000);
     h.check(CheckKind::Regular).await;
     assert_eq!(state_of(&h, &plan.plan_id), PlanState::Executing);
-    // past the cutoff, before the close: the order is still live and the plan does not expire
+    // past the cutoff, before the close (a restart's probe): the order is still live and the plan does not expire
     advance_to(&h, CUTOFF + 30 * 60_000);
-    let r = h.check(CheckKind::Regular).await;
-    assert!(r.codes.contains(&Code::PastCutoff), "{:?}", r.codes);
+    let r = h.check(CheckKind::Probe).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
     assert_eq!(state_of(&h, &plan.plan_id), PlanState::Executing);
     // the order fills at the close; the first check after the close sees it
     advance_to(&h, CLOSE);
@@ -512,7 +514,7 @@ async fn f38_bound_and_ended_unfilled_or_partly_filled_after_the_close_expires()
         h.advance(60_000);
         h.check(CheckKind::Regular).await;
         advance_to(&h, CUTOFF + 30 * 60_000);
-        h.check(CheckKind::Regular).await;
+        h.check(CheckKind::Probe).await;
         assert_eq!(state_of(&h, &plan.plan_id), PlanState::Executing);
         advance_to(&h, CLOSE);
         if filled > 0 {
@@ -550,18 +552,73 @@ async fn f38_only_some_legs_bound_at_the_cutoff_the_plan_expires_and_the_bound_f
     h.check(CheckKind::Regular).await;
     assert_eq!(h.count("MANUAL_MATCHED"), 1);
     assert_eq!(state_of(&h, &plan.plan_id), PlanState::Proposed);
-    // the first check past the cutoff
-    advance_to(&h, CUTOFF + 10 * 60_000);
-    h.check(CheckKind::Regular).await;
-    assert_eq!(plan_states(&h, &plan.plan_id), [PlanState::Expired]);
-    // the bound order fills at the close: recorded and reconciled, the plan stays expired
+    // no other leg is placed; the bound order fills at the close, and the post-close check is the first past the cutoff
     advance_to(&h, CLOSE);
     h.ctl
         .fill_order(&id, leg.qty as i64, &leg.limit_price_usd.to_string());
     advance_to(&h, CLOSE + 30 * 60_000);
     let r = h.check(CheckKind::PostClose).await;
     assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    assert_eq!(plan_states(&h, &plan.plan_id), [PlanState::Expired]);
+    // the bound order's fill is recorded and reconciled all the same
     assert_eq!(h.count("FILL_OBSERVED"), 1);
+    assert_eq!(order_state(&h, &id), pbl_account::order::OrderState::Filled);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn f38_the_last_leg_placed_just_before_the_cutoff_is_bound_by_the_post_close_check() {
+    for last_fills in [true, false] {
+        let h = two_leg_world().await;
+        let plan = the_open_plan(&h);
+        let first = place(&h, &plan.legs[0]);
+        h.advance(60_000);
+        h.check(CheckKind::Regular).await;
+        assert_eq!(state_of(&h, &plan.plan_id), PlanState::Proposed);
+        // the second leg goes in five minutes before the cutoff, after the last regular check
+        advance_to(&h, CUTOFF - 5 * 60_000);
+        let second = place(&h, &plan.legs[1]);
+        // both fill at the close, or the second ends unfilled
+        advance_to(&h, CLOSE);
+        for (id, leg, fills) in [
+            (&first, &plan.legs[0], true),
+            (&second, &plan.legs[1], last_fills),
+        ] {
+            if fills {
+                h.ctl
+                    .fill_order(id, leg.qty as i64, &leg.limit_price_usd.to_string());
+            } else {
+                h.ctl.close_order(id);
+            }
+        }
+        advance_to(&h, CLOSE + 30 * 60_000);
+        let r = h.check(CheckKind::PostClose).await;
+        assert_eq!(r.reconcile_ok, Some(true), "{last_fills}: {:?}", r);
+        assert_eq!(h.count("MANUAL_MATCHED"), 2, "{last_fills}");
+        // bound and settled in the same check, straight from PROPOSED (P11)
+        let want = if last_fills {
+            PlanState::Done
+        } else {
+            PlanState::Expired
+        };
+        assert_eq!(plan_states(&h, &plan.plan_id), [want], "{last_fills}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn f38_an_order_placed_after_the_cutoff_is_not_bound_and_the_plan_expires() {
+    let h = one_leg_world().await;
+    let plan = the_open_plan(&h);
+    let leg = &plan.legs[0];
+    advance_to(&h, CUTOFF + 20 * 60_000);
+    let id = place(&h, leg);
+    advance_to(&h, CLOSE);
+    h.ctl
+        .fill_order(&id, leg.qty as i64, &leg.limit_price_usd.to_string());
+    advance_to(&h, CLOSE + 30 * 60_000);
+    let r = h.check(CheckKind::PostClose).await;
+    assert_eq!(r.reconcile_ok, Some(true), "the fill is explained: {:?}", r);
+    assert_eq!(h.count("MANUAL_MATCHED"), 0);
+    assert_eq!(h.count("EXTERNAL_ORDER"), 1);
     assert_eq!(plan_states(&h, &plan.plan_id), [PlanState::Expired]);
 }
 

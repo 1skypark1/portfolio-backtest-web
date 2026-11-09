@@ -117,6 +117,8 @@ pub struct PlanView {
     pub plan_id: String,
     pub state: PlanState,
     pub trading_date: TradingDate,
+    /// The plan's `cutoffAt`: only an order placed before it is bound to the plan (P13).
+    pub cutoff_at: Millis,
     pub legs: Vec<LegView>,
 }
 
@@ -134,6 +136,7 @@ impl PlanView {
             plan_id: plan.plan_id.clone(),
             state,
             trading_date,
+            cutoff_at: plan.cutoff_at,
             legs: plan
                 .legs
                 .iter()
@@ -154,7 +157,7 @@ pub enum Classified {
     Candidate {
         order_id: String,
     },
-    /// P13: same symbol, side and quantity as a leg of a `PROPOSED` plan of the order's trading day.
+    /// P13: same symbol, side and quantity as a leg of a `PROPOSED` plan of the order's trading day, placed before its cutoff.
     ManualMatched {
         order_id: String,
         plan_id: String,
@@ -187,7 +190,9 @@ fn fits_candidate(c: &Candidate, b: &BrokerOrder) -> bool {
 }
 
 /// R4: orders on the broker's list with no `orderId` in the ledger. Orders are taken oldest first, and a leg goes to the
-/// first `PROPOSED` plan in `plans` that has it, so the caller passes plans in a fixed order (oldest first).
+/// first `PROPOSED` plan in `plans` that has it, so the caller passes plans in a fixed order (oldest first). An order binds
+/// only to a plan of its trading day that it was placed before the cutoff of (P13): the post-close check sees orders placed
+/// after the cutoff too, and they are not the plan's.
 /// `known` holds the ledger's `orderId`s and
 /// `already_matched` the `(planId, legNo)` pairs earlier reconciles matched, so a second manual order cannot take a leg
 /// that is already taken.
@@ -218,10 +223,11 @@ pub fn classify_unledgered(
         }
         let mut matched = None;
         let mut different = None;
-        for p in plans
-            .iter()
-            .filter(|p| p.state == PlanState::Proposed && p.trading_date == b.trading_date)
-        {
+        for p in plans.iter().filter(|p| {
+            p.state == PlanState::Proposed
+                && p.trading_date == b.trading_date
+                && b.ordered_at < p.cutoff_at
+        }) {
             for l in p.legs.iter().filter(|l| {
                 l.symbol == b.symbol
                     && l.side == b.side
@@ -636,6 +642,7 @@ mod tests {
             plan_id: "P1".into(),
             state: PlanState::Proposed,
             trading_date: day("2000-01-03"),
+            cutoff_at: t("2000-01-03T20:00:00.000Z"),
             legs: vec![
                 LegView {
                     leg_no: 1,
@@ -741,12 +748,79 @@ mod tests {
         );
     }
 
+    /// P13: the cutoff is when the legs must be bound, so an order placed at or after it is not bound to the plan, even when
+    /// the first check that sees it (the post-close check) comes later.
+    #[test]
+    fn an_order_placed_at_or_after_the_plans_cutoff_is_not_bound() {
+        let plan = PlanView {
+            plan_id: "P1".into(),
+            state: PlanState::Proposed,
+            trading_date: day("2000-01-03"),
+            cutoff_at: t("2000-01-03T20:00:00.000Z"),
+            legs: vec![LegView {
+                leg_no: 1,
+                symbol: "AAA".into(),
+                side: Side::Buy,
+                qty: 5,
+            }],
+        };
+        let classify = |at: &str| {
+            classify_unledgered(
+                &[bo("M1", "AAA", Side::Buy, 5, 0, ListKind::Open, at)],
+                &BTreeSet::new(),
+                &[],
+                std::slice::from_ref(&plan),
+                &BTreeSet::new(),
+            )
+        };
+        assert_eq!(
+            classify("2000-01-03T19:59:59.999Z"),
+            vec![Classified::ManualMatched {
+                order_id: "M1".into(),
+                plan_id: "P1".into(),
+                leg_no: 1
+            }]
+        );
+        for late in ["2000-01-03T20:00:00.000Z", "2000-01-03T20:50:00.000Z"] {
+            assert_eq!(
+                classify(late),
+                vec![Classified::External {
+                    order_id: "M1".into()
+                }],
+                "{late}"
+            );
+        }
+        // a different quantity after the cutoff is not shown against the leg either
+        let late_different = classify_unledgered(
+            &[bo(
+                "D1",
+                "AAA",
+                Side::Buy,
+                4,
+                0,
+                ListKind::Open,
+                "2000-01-03T20:10:00.000Z",
+            )],
+            &BTreeSet::new(),
+            &[],
+            std::slice::from_ref(&plan),
+            &BTreeSet::new(),
+        );
+        assert_eq!(
+            late_different,
+            vec![Classified::External {
+                order_id: "D1".into()
+            }]
+        );
+    }
+
     #[test]
     fn a_leg_matched_in_an_earlier_reconcile_is_not_matched_again() {
         let plan = PlanView {
             plan_id: "P1".into(),
             state: PlanState::Proposed,
             trading_date: day("2000-01-03"),
+            cutoff_at: t("2000-01-03T20:00:00.000Z"),
             legs: vec![LegView {
                 leg_no: 1,
                 symbol: "AAA".into(),
@@ -836,6 +910,7 @@ mod tests {
             plan_id: "P1".into(),
             state: PlanState::Proposed,
             trading_date: day("2000-01-03"),
+            cutoff_at: t("2000-01-03T20:00:00.000Z"),
             legs: vec![
                 LegView {
                     leg_no: 1,
