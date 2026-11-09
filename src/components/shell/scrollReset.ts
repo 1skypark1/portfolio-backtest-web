@@ -1,5 +1,6 @@
 // iOS scrolls the document to bring a focused field above the keyboard and does not always scroll it back when the
-// keyboard closes. The app frame is fixed to the screen (shell.css), so a document that stays scrolled shows the whole
+// keyboard closes. In the home-screen app the frame is as tall as the whole screen but iOS lays the page out in a
+// shorter viewport (shell.css), so there is a little document to scroll, and a document left scrolled shows the whole
 // app pushed up with the page background below the tab bar. This puts the document back at the top once the keyboard
 // has gone: it never moves the page while the keyboard is open, where iOS is keeping the focused field in view.
 

@@ -9,10 +9,10 @@
  */
 
 /*
- * The frame is fixed to the screen, not laid out in the page: the document then has nothing to scroll, so iOS cannot
- * leave the app pushed up (a document left scrolled by the keyboard) and no body background shows below the tab bar.
- * scrollReset.ts is the safety net for an iOS that scrolls it anyway. Fixed with left and right 0 and an auto margin
- * still centres a frame narrower than the screen (max-width).
+ * The frame is fixed to the screen, not laid out in the page: in a browser the document then has nothing to scroll, so
+ * nothing can leave the app pushed up and no body background shows below the tab bar. (The home-screen app is the one
+ * place this does not hold; see the standalone block below.) Fixed with left and right 0 and an auto margin still
+ * centres a frame narrower than the screen (max-width).
  */
 .app {
   container: app / inline-size;

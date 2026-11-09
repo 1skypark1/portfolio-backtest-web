@@ -6,7 +6,7 @@ import { watchKeyboardClose, type KeyboardWatchTarget } from './scrollReset'
 function fakeWindow(init: { innerHeight: number; viewportHeight: number; scrollX?: number; scrollY: number }) {
   const listeners: Array<() => void> = []
   const calls: Array<[number, number]> = []
-  const win: KeyboardWatchTarget & { scrollTo(x: number, y: number): void } = {
+  const win: KeyboardWatchTarget = {
     innerHeight: init.innerHeight,
     scrollX: init.scrollX ?? 0,
     scrollY: init.scrollY,

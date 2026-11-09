@@ -1,7 +1,8 @@
 // The app frame of the home-screen app (#28): the root is fixed to the screen, and the top safe area (the status bar,
 // which black-translucent lets the page draw under) is taken once by the shell, so no tab repeats it or forgets it.
 // A browser has no safe area, so the status bar is stood in for by overriding the --safe-t token. What this cannot show
-// is iOS itself reporting a viewport shorter than the screen in standalone mode; that was checked in the iOS simulator.
+// is iOS itself reporting a viewport shorter than the screen in standalone mode; that was checked in the iOS simulator
+// (docs/harness/friction-log.md F37), and the standalone rule here is only checked for what it sets.
 
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
@@ -17,7 +18,7 @@ async function withStatusBar(page: Page): Promise<void> {
   await page.addStyleTag({ content: `:root { --safe-t: ${STATUS_BAR}px; }` })
 }
 
-const top = (page: Page, selector: string) =>
+const topOf = (page: Page, selector: string) =>
   page.locator(selector).first().evaluate((el) => Math.round(el.getBoundingClientRect().top))
 
 test('the app root is fixed to the screen and the tab bar sits on the bottom edge', async ({ page }) => {
@@ -40,19 +41,54 @@ test('the app root is fixed to the screen and the tab bar sits on the bottom edg
   expect(frame.scrollable).toBe(false)
 })
 
-for (const width of [390, 820]) {
-  test(`every tab starts below the status bar, once, at ${width}`, async ({ page }) => {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 1180 })
+test('the home-screen app rule makes the frame as tall as the whole screen and keeps the page from scrolling', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await ready(page)
+  // Chromium cannot be put in standalone mode, so the rule is read from the stylesheet instead of its effect; the effect
+  // (the tab bar painted down to the bottom edge on an iPhone) was checked in the iOS simulator.
+  const rules = await page.evaluate(() => {
+    const found: Record<string, string> = {}
+    for (const sheet of Array.from(document.styleSheets)) {
+      for (const rule of Array.from(sheet.cssRules)) {
+        if (!(rule instanceof CSSMediaRule) || !rule.conditionText.includes('display-mode')) continue
+        for (const inner of Array.from(rule.cssRules)) {
+          if (inner instanceof CSSStyleRule) found[inner.selectorText.replace(/\s+/g, ' ')] = inner.style.cssText
+        }
+      }
+    }
+    return found
+  })
+  expect(rules['.app']).toContain('position: absolute')
+  expect(rules['.app']).toContain('height: 100lvh')
+  expect(rules['html, body']).toContain('overflow: hidden')
+})
+
+const SIZES = [
+  { width: 390, height: 844 },
+  { width: 820, height: 1180 },
+  { width: 1180, height: 820 },
+  { width: 1440, height: 900 },
+] as const
+
+for (const size of SIZES) {
+  test(`every tab starts below the status bar, once, at ${size.width}`, async ({ page }) => {
+    await page.setViewportSize(size)
     await ready(page)
     await withStatusBar(page)
     // Wide layouts have the rail in the first column; the content (.view) is what must clear the status bar.
-    expect(await top(page, '.view'), 'lab view').toBe(STATUS_BAR)
-    expect(await top(page, '.display'), 'lab display is not padded a second time').toBe(STATUS_BAR)
-    for (const tab of ['tab-market', 'tab-home', 'tab-rebalance', 'tab-log']) {
-      await page.getByTestId(tab).click()
-      expect(await top(page, '.view'), tab).toBe(STATUS_BAR)
+    expect(await topOf(page, '.view'), 'lab view').toBe(STATUS_BAR)
+    expect(await topOf(page, '.display'), 'lab display is not padded a second time').toBe(STATUS_BAR)
+    if (size.width >= 768) {
+      expect(await topOf(page, '.nav'), 'the rail starts below the status bar too').toBe(STATUS_BAR)
+    } else {
+      const navBottom = await page.locator('.nav').evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
+      expect(navBottom, 'the tab bar stays on the bottom edge').toBe(size.height)
     }
-    // The account tabs' own padding starts under the status bar, not over it.
-    expect(await top(page, '.acct'), 'account screen').toBe(STATUS_BAR)
+    for (const tab of ['market', 'home', 'rebalance', 'log']) {
+      await page.getByTestId(`tab-${tab}`).click()
+      expect(await topOf(page, '.view'), tab).toBe(STATUS_BAR)
+      // The account screens' own padding starts under the status bar, not over it.
+      if (tab !== 'market') expect(await topOf(page, '.acct'), `${tab} screen`).toBe(STATUS_BAR)
+    }
   })
 }
