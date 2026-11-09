@@ -1048,10 +1048,10 @@ async fn cooldown_hours_only_goes_into_the_hash() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn log_fill_rows_carry_the_side_and_an_adverse_positive_diff() {
-    use pbl_account::plan::Variant;
     use pbl_account::snapshot::Side;
-    // Only a funded plan's legs are bound, and only a bound order's fill has a reference price (P13, R8). With 20 SPY the check
-    // is short of dollars and the sell is the `sellsOnly` plan's; with $100000 of cash the `full` is funded and buys only.
+    // Only a funded plan's legs are bound, and only a bound order's fill has a reference price (P13, R8). With 20 SPY and $1000
+    // the check is short of dollars: the funded plan is the `sellsOnly`, and its sell is the leg. With $100000 the `full` is
+    // funded and buys only: its buy is the leg.
     for (cash, side) in [("1000", Side::Sell), ("100000", Side::Buy)] {
         let h = start(Scenario::baseline_fixed(T0)).await;
         h.ctl.set_holding("SPY", 20, "480");
@@ -1067,7 +1067,6 @@ async fn log_fill_rows_carry_the_side_and_an_adverse_positive_diff() {
                 .view
                 .proposed_plans()
                 .filter(|p| p.plan.funded)
-                .filter(|p| side == Side::Buy || p.plan.variant == Variant::SellsOnly)
                 .flat_map(|p| p.plan.legs.clone())
                 .find(|l| l.side == side)
                 .unwrap();

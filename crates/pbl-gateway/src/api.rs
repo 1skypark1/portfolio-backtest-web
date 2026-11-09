@@ -206,7 +206,8 @@ fn state_str(s: PlanState) -> String {
 }
 
 /// The plan the screen shows: the newest executing one, of any day and any variant (while it is there no new plan is made,
-/// P11); else the newest open one of today, else today's newest skipped or done one.
+/// P11); else the newest open one of today that is not a `sellsOnly`, else today's newest skipped or done one that is not, else
+/// today's newest skipped or done `sellsOnly`.
 fn current_plan(v: &LedgerView) -> Option<&PlanRec> {
     if let Some(p) = v
         .plans

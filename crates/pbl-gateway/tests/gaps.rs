@@ -667,16 +667,8 @@ async fn f38_a_breach_seen_again_while_the_plan_is_executing_makes_no_new_plan()
 /// 10 SPY ($5000) and $100 of cash against SPY and QQQ at 50/50: selling 5 SPY is not counted towards the QQQ buy (P6), so the
 /// check proposes the unfunded `full` and then its `sellsOnly`. Returns the two plans.
 async fn short_world() -> (Harness, pbl_account::plan::Plan, pbl_account::plan::Plan) {
-    use pbl_account::plan::Variant;
     let h = spy_qqq_world_proposing("100", 2).await;
-    let (full, sells) = {
-        let core = h.gw.core.lock().unwrap();
-        let mut open: Vec<_> = core.view.proposed_plans().collect();
-        open.sort_by_key(|p| p.proposed_seq);
-        (open[0].plan.clone(), open[1].plan.clone())
-    };
-    assert_eq!((full.variant, full.funded), (Variant::Full, false));
-    assert_eq!((sells.variant, sells.funded), (Variant::SellsOnly, true));
+    let (full, sells) = unfunded_full_and_sells_only(&h);
     assert_eq!(sells.legs.len(), 1, "one sell: {:?}", sells.legs);
     assert!(
         full.legs
@@ -693,6 +685,21 @@ async fn short_world() -> (Harness, pbl_account::plan::Plan, pbl_account::plan::
         "the same sell in both plans"
     );
     (h, full, sells)
+}
+
+/// The two open plans of a short-of-dollars check, in proposal order: the unfunded `full`, then its `sellsOnly` (P9).
+fn unfunded_full_and_sells_only(h: &Harness) -> (pbl_account::plan::Plan, pbl_account::plan::Plan) {
+    use pbl_account::plan::Variant;
+    let (full, sells) = {
+        let core = h.gw.core.lock().unwrap();
+        let mut open: Vec<_> = core.view.proposed_plans().collect();
+        open.sort_by_key(|p| p.proposed_seq);
+        assert_eq!(open.len(), 2);
+        (open[0].plan.clone(), open[1].plan.clone())
+    };
+    assert_eq!((full.variant, full.funded), (Variant::Full, false));
+    assert_eq!((sells.variant, sells.funded), (Variant::SellsOnly, true));
+    (full, sells)
 }
 
 /// The `MANUAL_MATCHED` records as (orderId, planId, legNo).
@@ -786,7 +793,7 @@ async fn p13_the_owners_sells_go_to_sells_only_which_executes_then_is_done_and_t
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn p13_without_the_post_close_probe_the_post_close_check_settles_both_plans() {
+async fn p13_without_a_probe_after_the_cutoff_the_post_close_check_settles_both_plans() {
     // the real schedule with no restart: the last regular check before the cutoff, then the post-close check
     let (h, full, sells) = short_world().await;
     advance_to(&h, CUTOFF - 5 * 60_000);
@@ -809,7 +816,6 @@ async fn p13_without_the_post_close_probe_the_post_close_check_settles_both_plan
 /// 10 SPY ($5000), 20 TLT ($1900) and $100 of cash against QQQ 60%, SPY 30%, TLT 10%: two sells and an unfunded QQQ buy, so
 /// the `sellsOnly` has two legs and can be bound in part.
 async fn two_sell_short_world() -> (Harness, pbl_account::plan::Plan, pbl_account::plan::Plan) {
-    use pbl_account::plan::Variant;
     use pbl_account::target::{Policy, Rule, Target, TargetAsset};
     let h = start(fixed()).await;
     h.ctl.remove_holding("QQQ");
@@ -834,14 +840,7 @@ async fn two_sell_short_world() -> (Harness, pbl_account::plan::Plan, pbl_accoun
     h.advance(60_000);
     let r = h.check(CheckKind::Regular).await;
     assert_eq!(r.proposed.len(), 2, "{:?}", r.codes);
-    let (full, sells) = {
-        let core = h.gw.core.lock().unwrap();
-        let mut open: Vec<_> = core.view.proposed_plans().collect();
-        open.sort_by_key(|p| p.proposed_seq);
-        (open[0].plan.clone(), open[1].plan.clone())
-    };
-    assert_eq!((full.variant, full.funded), (Variant::Full, false));
-    assert_eq!((sells.variant, sells.funded), (Variant::SellsOnly, true));
+    let (full, sells) = unfunded_full_and_sells_only(&h);
     assert_eq!(sells.legs.len(), 2, "two sells: {:?}", sells.legs);
     (h, full, sells)
 }
