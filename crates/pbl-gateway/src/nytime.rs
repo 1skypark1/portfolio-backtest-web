@@ -69,6 +69,15 @@ pub fn kst_date_string(at: Millis) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
+/// The instant of a New York wall time on a trading date (`hour` < 24; a time in the hour the clocks skip or repeat is not asked
+/// for here).
+pub fn ny_wall(d: TradingDate, hour: i64, min: i64) -> Millis {
+    let local = day_number(d) * DAY_MS + hour * 3_600_000 + min * 60_000;
+    // the offset at noon of that day is the offset of the afternoon (the change is at 02:00)
+    let offset = ny_offset_ms(day_number(d) * DAY_MS + 12 * 3_600_000);
+    Millis(local - offset)
+}
+
 /// Day number of a trading date.
 pub fn day_number(d: TradingDate) -> i64 {
     let s = d.to_string();

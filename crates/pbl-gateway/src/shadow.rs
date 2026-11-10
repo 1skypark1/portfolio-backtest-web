@@ -188,20 +188,12 @@ pub fn trading_days(
     // a shadow run is weeks; the cap only stops a calendar that loops, and reaching it is an error, not a short list
     for _ in 0..400 {
         let c = calendar(&query.to_string())?;
-        let date = TradingDate::parse(&c.today.date).ok_or_else(bad)?;
-        // The answer must be for the day asked, or, when that day has no session (a weekend, a holiday: the real broker's answer
-        // is not known, toss-shape), for the next business day with the previous one before the day asked. A calendar that
+        // The answer must be for the day asked, or, when that day has no session (a weekend, a holiday: the broker may answer
+        // either way, toss-shape), for the next business day with the previous one before the day asked. A calendar that
         // ignores `date` and hands back today would skip days; it is told apart because its previous business day is not before
-        // the day asked.
-        if date != query {
-            let prev = c
-                .previous_business_day
-                .as_ref()
-                .and_then(|p| TradingDate::parse(&p.date));
-            if date < query || prev.is_none_or(|p| p >= query) {
-                return Err(bad());
-            }
-        }
+        // the day asked. The observation reads its calendar by the same rule.
+        crate::broker::calendar_answer(query, &c)?;
+        let date = TradingDate::parse(&c.today.date).ok_or_else(bad)?;
         if date > to {
             finished = true;
             break;

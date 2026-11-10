@@ -67,7 +67,10 @@ pub struct FillRec {
     pub order_id: String,
     pub at: Millis,
     pub diff_vs_ref_bp: Option<i64>,
+    /// The close difference as the rows say it. What the ledger believes is [`LedgerView::close_diff_bp`] (R8 invalid rule).
     pub diff_vs_close_bp: Option<i64>,
+    /// The ledger time of the row that first wrote the close difference held now.
+    pub close_written_at: Option<Millis>,
 }
 
 #[derive(Clone, Debug)]
@@ -236,8 +239,9 @@ pub fn snapshot_total(s: &Snapshot) -> Option<Decimal> {
 }
 
 /// R8: `later` is the same fill as `earlier` with optional fields added. Every other field must be equal, and a field that is
-/// set must not change or vanish.
-fn adds_only(earlier: &FillObserved, later: &FillObserved) -> bool {
+/// set must not change or vanish. `earlier_close` is the close difference the ledger believes: a value written before the
+/// close (the invalid rule) counts as missing, so a later row may write the official one.
+fn adds_only(earlier: &FillObserved, earlier_close: Option<i64>, later: &FillObserved) -> bool {
     fn kept<T: PartialEq>(old: &Option<T>, new: &Option<T>) -> bool {
         old.is_none() || old == new
     }
@@ -248,10 +252,23 @@ fn adds_only(earlier: &FillObserved, later: &FillObserved) -> bool {
         && earlier.diff_vs_ref_bp == later.diff_vs_ref_bp
         && kept(&earlier.fee_usd, &later.fee_usd)
         && kept(&earlier.settlement_date, &later.settlement_date)
-        && kept(&earlier.diff_vs_close_bp, &later.diff_vs_close_bp)
+        && kept(&earlier_close, &later.diff_vs_close_bp)
 }
 
 impl LedgerView {
+    /// R8: the close difference of a fill as the ledger believes it. A value first written before 16:00 New York on the fill's day
+    /// was compared with a candle that was still moving, so it is not believed (issue #31): the fill waits for its close again and a
+    /// later row may write it. 16:00 is fixed because the view does not know a past day's close; an early close's value written
+    /// between 13:00 and 16:00 is written again with the same close. A fill whose day the view does not know is left as it is (its
+    /// value came from the broker's fill time, and no later row could write it again).
+    pub fn close_diff_bp(&self, f: &FillRec) -> Option<i64> {
+        let d = f.diff_vs_close_bp?;
+        match (self.fill_day(f), f.close_written_at) {
+            (Some(day), Some(at)) if at < crate::nytime::ny_wall(day, 16, 0) => None,
+            _ => Some(d),
+        }
+    }
+
     pub fn snapshot_by_hash(&self, hash: &str) -> Option<&Snapshot> {
         self.recent
             .iter()
@@ -461,17 +478,28 @@ impl LedgerView {
                     at: f.observed_at,
                     diff_vs_ref_bp: f.diff_vs_ref_bp,
                     diff_vs_close_bp: f.diff_vs_close_bp,
+                    close_written_at: f.diff_vs_close_bp.map(|_| at),
                 };
                 match self
                     .fills
-                    .iter_mut()
-                    .find(|x| x.order_id == f.order_id && x.at == f.observed_at)
+                    .iter()
+                    .position(|x| x.order_id == f.order_id && x.at == f.observed_at)
                 {
                     // R8: a later row for the same fill may only add what the earlier one lacked. Anything else it says differently
                     // is not applied and is counted as a difference (the replay reports it).
-                    Some(old) => {
-                        if adds_only(&old.event, f) {
-                            *old = rec;
+                    Some(i) => {
+                        let believed = self.close_diff_bp(&self.fills[i]);
+                        if adds_only(&self.fills[i].event, believed, f) {
+                            // a believed close difference keeps the time it was first written
+                            let written = if believed.is_some() {
+                                self.fills[i].close_written_at
+                            } else {
+                                rec.close_written_at
+                            };
+                            self.fills[i] = FillRec {
+                                close_written_at: written,
+                                ..rec
+                            };
                         } else {
                             self.fill_conflicts += 1;
                         }
@@ -635,7 +663,7 @@ impl LedgerState for LedgerView {
         const HORIZON_MS: i64 = 8 * 86_400_000;
         self.fills
             .iter()
-            .filter(|f| f.diff_vs_close_bp.is_none() && now.0 - f.at.0 <= HORIZON_MS)
+            .filter(|f| self.close_diff_bp(f).is_none() && now.0 - f.at.0 <= HORIZON_MS)
             .collect()
     }
 

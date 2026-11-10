@@ -87,6 +87,38 @@ pub fn parse_http_date(s: &str) -> Option<Millis> {
     ))
 }
 
+/// How a `market-calendar/US?date=` answer relates to the day asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CalendarAnswer {
+    /// `today` is the day asked (its regular session is null when the market does not open that day).
+    SameDay,
+    /// `today` is a later day and `previousBusinessDay` is before the day asked: the day asked has no session (a weekend, a
+    /// holiday; the broker may answer either way, toss-shape, DA-R3).
+    NextBusinessDay,
+}
+
+/// Checks that a calendar answer is about `asked` (section 8.3). Any other answer (an earlier day, a later day whose previous
+/// business day is not before the day asked, such as a calendar that ignored `date`, an unreadable date) is not used.
+pub fn calendar_answer(
+    asked: TradingDate,
+    cal: &pbl_toss::MarketCalendar,
+) -> Result<CalendarAnswer, ReadFail> {
+    let bad = ReadFail::Defer(Code::UnclassifiedResponse);
+    let date = TradingDate::parse(&cal.today.date).ok_or(bad.clone())?;
+    if date == asked {
+        return Ok(CalendarAnswer::SameDay);
+    }
+    let prev = cal
+        .previous_business_day
+        .as_ref()
+        .and_then(|p| TradingDate::parse(&p.date));
+    if date > asked && prev.is_some_and(|p| p < asked) {
+        Ok(CalendarAnswer::NextBusinessDay)
+    } else {
+        Err(bad)
+    }
+}
+
 /// Largest allowed difference between the broker's `Date` and this machine's clock (`CLOCK_SKEW`, assumption A17).
 pub const MAX_CLOCK_SKEW_MS: i64 = 30_000;
 
@@ -275,12 +307,15 @@ impl Broker {
             parts.insert(name.to_string(), clock.now());
         };
 
-        // calendar
-        let cal = skew.track(self.api.market_calendar_us(None))?.value;
+        // calendar: always for the New York day of `now`. Without `date` the broker answers for the Korean date, a day ahead
+        // from Korean midnight to New York midnight (assumption A22, issue #31), and every judgement of "today" below (the
+        // session, the day's close for R8, the schedule) would be about the wrong day.
+        let trading_date = nytime::ny_date(now);
+        let cal = skew
+            .track(self.api.market_calendar_us(Some(&trading_date.to_string())))?
+            .value;
         stamp(&mut parts, "calendar");
-        let today_str = cal.today.date.clone();
-        let trading_date =
-            TradingDate::parse(&today_str).ok_or(ReadFail::Defer(Code::UnclassifiedResponse))?;
+        let answer = calendar_answer(trading_date, &cal)?;
         // the day whose close is "the previous close": the calendar's previous business day. Picking it by date, and not as
         // "the newest candle before today", means a candle stamped in a way this code does not expect leaves the close missing
         // (the plan is then blocked `SNAPSHOT_INCONSISTENT`, visibly) instead of quietly taking the wrong day's close.
@@ -290,7 +325,11 @@ impl Broker {
             .and_then(|b| TradingDate::parse(&b.date));
         let mut open_at = None;
         let (session, facts) = {
-            let regular = &cal.today.regular_market;
+            // an answer about the next business day says the day asked has no session
+            let regular = match answer {
+                CalendarAnswer::SameDay => &cal.today.regular_market,
+                CalendarAnswer::NextBusinessDay => &None,
+            };
             let (state, close_at) = match regular {
                 None => (SessionState::Closed, None),
                 Some(s) => {
@@ -320,6 +359,8 @@ impl Broker {
                 .and_then(|b| month_of(&b.date))
                 .map(|m| m != this_month);
             let facts = match (first, last) {
+                // the neighbours of an answer about another day are not this day's
+                _ if answer == CalendarAnswer::NextBusinessDay => None,
                 (Some(f), Some(l)) => Some(DayFacts {
                     date: trading_date,
                     is_first_of_month: f,

@@ -235,7 +235,9 @@ async fn the_close_difference_reaches_the_log_and_the_summary_adverse_positive()
     h.ctl.close_order(&sell);
     h.advance(60_000);
     h.check(CheckKind::Probe).await;
-    // the close differences arrive as a later row for each fill
+    // the close differences arrive as a later row for each fill, after the day's close (one written before 16:00 New York is not
+    // believed, R8)
+    let after_close = Millis(T0 + 5 * 3_600_000 + 30 * 60_000);
     {
         let mut core = h.gw.core.lock().unwrap();
         let rows: Vec<FillObserved> = core.view.fills.iter().map(|f| f.event.clone()).collect();
@@ -246,8 +248,7 @@ async fn the_close_difference_reaches_the_log_and_the_summary_adverse_positive()
             } else {
                 -30
             });
-            core.commit(Millis(h.clock_ms()), &Event::FillObserved(e))
-                .unwrap();
+            core.commit(after_close, &Event::FillObserved(e)).unwrap();
         }
     }
     let log = pbl_gateway::api::log(&h.gw, Some("FILL_OBSERVED"), None);

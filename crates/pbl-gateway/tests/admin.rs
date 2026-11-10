@@ -287,9 +287,10 @@ async fn redacted_answers_carry_codes_counts_and_times_only() {
 async fn the_shape_check_counts_what_differs_from_the_contract() {
     let s = start_admin(fixed()).await;
     s.w.h.gw.propose_target(target_3()).unwrap();
+    // T0 is 01:00 KST: the calendar called without a date answers for the Korean date, a day ahead (A22), and the check says so
     assert_eq!(
         s.call(Request::TossShapeCheck {}).await,
-        Response::Verified { diffs: 0 }
+        Response::Verified { diffs: 1 }
     );
     s.w.h.ctl.set_toggles(|t| t.a17_date_header = false);
     s.w.h
@@ -299,8 +300,8 @@ async fn the_shape_check_counts_what_differs_from_the_contract() {
         panic!()
     };
     assert!(
-        diffs >= 2,
-        "no Date header (A17) and a quote without time (A13): {diffs}"
+        diffs >= 3,
+        "no Date header (A17), a quote without time (A13) and the Korean default date (A22): {diffs}"
     );
     assert_eq!(s.w.h.ctl.post_order_count(), 0);
 }

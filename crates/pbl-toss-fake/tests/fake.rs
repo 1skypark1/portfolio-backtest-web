@@ -443,7 +443,17 @@ async fn f05_calendar_variants() {
     ] {
         let srv = start(sc).await;
         let tok = token(srv.addr()).await;
-        let cal = get(srv.addr(), &tok, "/api/v1/market-calendar/US").await;
+        // the rule is about New York's day of the clock; without `date` the answer is for the Korean date (A22), which is another
+        // day for part of every day, so the test names the day
+        let ny = pbl_toss_fake::timeutil::fmt_date(pbl_toss_fake::timeutil::ny_days(
+            srv.control().now_ms(),
+        ));
+        let cal = get(
+            srv.addr(),
+            &tok,
+            &format!("/api/v1/market-calendar/US?date={ny}"),
+        )
+        .await;
         assert_eq!(
             cal.json["result"]["today"]["regularMarket"].is_null(),
             regular_null
@@ -452,7 +462,15 @@ async fn f05_calendar_variants() {
     // Fixed clock 2026-11-05T17:00Z: regular session is 09:30-16:00 New York (EST) = 23:30 to 06:00 KST next day.
     let srv = start(Scenario::baseline_fixed(1_793_898_000_000)).await;
     let tok = token(srv.addr()).await;
-    let cal = get(srv.addr(), &tok, "/api/v1/market-calendar/US").await;
+    // 17:00Z is 02:00 KST on the 6th: without `date` the answer is about the Korean date (A22)
+    let korean = get(srv.addr(), &tok, "/api/v1/market-calendar/US").await;
+    assert_eq!(korean.json["result"]["today"]["date"], "2026-11-06");
+    let cal = get(
+        srv.addr(),
+        &tok,
+        "/api/v1/market-calendar/US?date=2026-11-05",
+    )
+    .await;
     let t = &cal.json["result"]["today"];
     assert_eq!(t["date"], "2026-11-05");
     assert_eq!(

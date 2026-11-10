@@ -23,7 +23,6 @@ impl ShapeReport {
 pub fn check(broker: &Broker, symbol: Option<&str>, clock: &dyn GwClock) -> ShapeReport {
     let api: &(dyn ReadApi + Send + Sync) = broker.api();
     let mut r = ShapeReport::default();
-    let _ = clock;
     let account = match api.accounts() {
         Ok(a) => {
             if a.meta.date.is_none() {
@@ -75,12 +74,27 @@ pub fn check(broker: &Broker, symbol: Option<&str>, clock: &dyn GwClock) -> Shap
         }
         Err(_) => r.diff("COMMISSIONS_UNREADABLE"),
     }
-    match api.market_calendar_us(None) {
+    // the calendar is read as the checks read it: for New York's day (section 8.3)
+    let today = crate::nytime::ny_date(clock.now());
+    match api.market_calendar_us(Some(&today.to_string())) {
         Ok(c) => {
+            if crate::broker::calendar_answer(today, &c.value).is_err() {
+                r.diff("CALENDAR_OTHER_DAY");
+            }
             if c.value.today.regular_market.is_some()
                 && (c.value.previous_business_day.is_none() || c.value.next_business_day.is_none())
             {
                 r.diff("A11_CALENDAR_NEIGHBOURS");
+            }
+        }
+        Err(_) => r.diff("CALENDAR_UNREADABLE"),
+    }
+    // A22: without `date` the broker answers for the Korean date. Reported only; the checks always name the day. The two dates
+    // differ only from Korean midnight to New York midnight, so only a check run then can see it.
+    match api.market_calendar_us(None) {
+        Ok(c) => {
+            if c.value.today.date != today.to_string() {
+                r.diff("A22_CALENDAR_DEFAULT_DATE");
             }
         }
         Err(_) => r.diff("CALENDAR_UNREADABLE"),
