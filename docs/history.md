@@ -2,6 +2,23 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-10: #31 달력 날짜 수정 병합 (구현 세션, Claude Opus 5.5 high)
+
+- 결과: 게이트웨이가 장 캘린더를 뉴욕 날짜(`date`)로 부르고 답이 그 날인지 확인한다(같은 날 / 다음 영업일 = 휴장 / 그 밖 `UNCLASSIFIED_RESPONSE`로 미룸, 섀도 달력 걷기와 같은 함수 `broker::calendar_answer`). 형태 점검은 날짜 없는 답이 한국 날짜면 `A22_CALENDAR_DEFAULT_DATE`를 낸다. 뷰는 체결일 16:00 ET 전에 처음 쓴 `diffVsCloseBp`를 믿지 않고 확정 종가로 다시 채운다(R8 무효 규칙, 장부 이벤트 불변). 가짜 브로커는 날짜 없는 달력을 한국 날짜로, 날짜가 있으면 그 날로 답하고 비영업일 답 두 방식을 고를 수 있다. CONTRACT(§8.3, R8, A22), toss-shape, GLOSSARY **거래일**, owner-steps(M 계획 시간, L3 절)를 고쳤다.
+- 시험 먼저(F17): 새 시험 `crates/pbl-gateway/tests/calendar_date.rs`는 시계를 `SchedState::next`가 내는 시각(과 서비스 박동이 보는 뉴욕 자정)으로만 옮긴다(F38). 수정 전 코드(`677e307`)에서 11개 중 10개가 실패했다.
+  - `winter_the_night_runs_on_new_york_s_day_past_korean_midnight`, `summer_…`: 00:10 KST 관측이 다음 날, `Pre`.
+  - `a_fill_seen_before_the_close_gets_the_official_close_after_it`, `the_four_rows_of_2026_11_16_are_written_again_with_the_official_closes`, `a_value_written_before_the_close_and_past_the_horizon_stays_empty`: 마감 전 점검의 행에 장중 일봉 차이가 써짐(실제 버그 재현).
+  - `an_answer_about_another_day_is_not_used`: `MARKET_CLOSED`.
+  - `a_start_on_a_korean_saturday_makes_no_probe_chain`: 5분 탐침 13회.
+  - `a_holiday_answered_with_its_own_date_is_learned_once`, `a_holiday_answered_with_the_next_business_day_is_learned_once`: 탐침 사슬.
+  - `the_shape_check_reports_a_default_calendar_date_that_is_not_new_york_s`: 차이 코드 없음.
+  - 11번째(`the_fake_calendar_answers_…`)는 가짜 자체를 단언하는 시험이라 통과했다. 달력 수정만 적용한 뒤에는 무효 규칙 시험 2개가 실패했고 뷰 규칙으로 통과했다. 그 뒤 업그레이드 재시작 탐침이 체결 행의 종가 차이를 채우는 시험을 더했다(12개).
+- 완료 조건 표 24행: 1, 3~21행 충족(증거 표는 지휘 세션 노트 `issue-31-acceptance.md`). 15행 편차: 장부는 bp를 0 쪽으로 버려(`dec_bp`, 기존 동작) 이슈에 적힌 반올림 값과 다르다. R8에 버림을 적었다.
+- 1차 검토(code-review 두 축 `reviewer` Opus high, data-auditor): 차단 0, 수정 권장 3. Standards 2(달력 날짜 두 번 해석, 시험의 자정 계산 중복), Spec 1(L3 값을 "또는"으로 적음). 모두 고쳤고 참고 일부(16:00 상수, `/log`의 행별 조회, 날짜 없는 호출의 읽기 실패 코드, `CALENDAR_OTHER_DAY` 문서화, GLOSSARY 범위)도 반영했다. data-auditor 참고: 뷰가 체결일을 모르는 체결과 조기 마감일 13:00~16:00 ET 값은 각각 규칙 밖, 재기입 대상이다(L3 44번이 다른 체결 값이 없는지 확인).
+- 게이트(원본 체크아웃, 병합 트리): `npm run check` 통과. vitest 944 통과·건너뜀 2, cargo 743 통과·무시 0, pytest 950 통과, 도구 시험 건너뜀 0. 엔진·데이터 경로가 아니어서 `check:data`는 돌리지 않았다.
+- 결정: 뷰가 체결일을 모르는 체결(주문일 ≠ 처음 본 날)에는 무효 규칙을 적용하지 않는다(그 값은 브로커 체결 시각의 날로 계산했고, 다시 채울 수 없어 무효로 보면 영구 빈 값이 된다). bp 버림은 바꾸지 않았다.
+- 마찰: 없음. 시작할 때 GitHub API 한도에 한 번 닿았지만 이슈를 이미 읽은 뒤라 막히지 않았다.
+
 ## 2026-11-10: 달력 날짜 버그 상의와 #31 (지휘 세션, Claude Opus 5.5)
 
 - 가설(날짜 없는 토스 달력의 `today`가 한국 날짜)을 코드와 소유자가 저장한 기록 탭으로 확인했다. 달력을 날짜 없이 부른 점검들(한국 토요일의 탐침, 한국 자정 직후의 `MARKET_CLOSED`와 5분 탐침)을 `SchedState::next`의 실제 점검 일정으로 한 줄씩 재현했다(F38). 기록된 종가 차이는 그 점검 시각의 일봉 값과 맞는다. 한국 토요일의 탐침이 멈춘 것은 토스가 토요일 날짜를 그대로 세션 null로 답했다는 증거다.
