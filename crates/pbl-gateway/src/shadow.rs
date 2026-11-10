@@ -192,8 +192,10 @@ pub fn trading_days(
         // either way, toss-shape), for the next business day with the previous one before the day asked. A calendar that
         // ignores `date` and hands back today would skip days; it is told apart because its previous business day is not before
         // the day asked. The observation reads its calendar by the same rule.
-        crate::broker::calendar_answer(query, &c)?;
-        let date = TradingDate::parse(&c.today.date).ok_or_else(bad)?;
+        let date = match crate::broker::calendar_answer(query, &c)? {
+            crate::broker::CalendarAnswer::SameDay => query,
+            crate::broker::CalendarAnswer::NextBusinessDay(d) => d,
+        };
         if date > to {
             finished = true;
             break;

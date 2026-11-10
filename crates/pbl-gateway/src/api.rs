@@ -600,13 +600,7 @@ pub fn log(gw: &Gateway, kind: Option<&str>, before: Option<u64>) -> Value {
                         obj.insert("diffPct".into(), json!(adverse as f64 / 100.0));
                     }
                     // what the ledger believes of the shown (latest) row: a value written before the close is not shown (R8)
-                    let believed = core
-                        .view
-                        .fills
-                        .iter()
-                        .find(|r| r.seq == seq)
-                        .and_then(|r| core.view.close_diff_bp(r));
-                    if let Some(d) = believed {
+                    if let Some(d) = core.view.close_diff_of_row(seq) {
                         // the same sign as `diffPct`: adverse is positive
                         let adverse = if side == Some(Side::Sell) { -d } else { d };
                         obj.insert("closeDiffPct".into(), json!(adverse as f64 / 100.0));

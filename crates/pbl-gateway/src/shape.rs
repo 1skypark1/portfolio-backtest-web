@@ -97,7 +97,7 @@ pub fn check(broker: &Broker, symbol: Option<&str>, clock: &dyn GwClock) -> Shap
                 r.diff("A22_CALENDAR_DEFAULT_DATE");
             }
         }
-        Err(_) => r.diff("CALENDAR_UNREADABLE"),
+        Err(_) => r.diff("CALENDAR_UNDATED_UNREADABLE"),
     }
     if let Some(s) = symbol {
         match api.prices(&[s]) {

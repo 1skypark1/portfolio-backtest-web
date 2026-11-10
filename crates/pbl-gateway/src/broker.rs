@@ -92,9 +92,9 @@ pub fn parse_http_date(s: &str) -> Option<Millis> {
 pub enum CalendarAnswer {
     /// `today` is the day asked (its regular session is null when the market does not open that day).
     SameDay,
-    /// `today` is a later day and `previousBusinessDay` is before the day asked: the day asked has no session (a weekend, a
-    /// holiday; the broker may answer either way, toss-shape, DA-R3).
-    NextBusinessDay,
+    /// `today` is the later day given and `previousBusinessDay` is before the day asked: the day asked has no session (a
+    /// weekend, a holiday; the broker may answer either way, toss-shape, DA-R3).
+    NextBusinessDay(TradingDate),
 }
 
 /// Checks that a calendar answer is about `asked` (section 8.3). Any other answer (an earlier day, a later day whose previous
@@ -113,7 +113,7 @@ pub fn calendar_answer(
         .as_ref()
         .and_then(|p| TradingDate::parse(&p.date));
     if date > asked && prev.is_some_and(|p| p < asked) {
-        Ok(CalendarAnswer::NextBusinessDay)
+        Ok(CalendarAnswer::NextBusinessDay(date))
     } else {
         Err(bad)
     }
@@ -328,7 +328,7 @@ impl Broker {
             // an answer about the next business day says the day asked has no session
             let regular = match answer {
                 CalendarAnswer::SameDay => &cal.today.regular_market,
-                CalendarAnswer::NextBusinessDay => &None,
+                CalendarAnswer::NextBusinessDay(_) => &None,
             };
             let (state, close_at) = match regular {
                 None => (SessionState::Closed, None),
@@ -360,7 +360,7 @@ impl Broker {
                 .map(|m| m != this_month);
             let facts = match (first, last) {
                 // the neighbours of an answer about another day are not this day's
-                _ if answer == CalendarAnswer::NextBusinessDay => None,
+                _ if answer != CalendarAnswer::SameDay => None,
                 (Some(f), Some(l)) => Some(DayFacts {
                     date: trading_date,
                     is_first_of_month: f,

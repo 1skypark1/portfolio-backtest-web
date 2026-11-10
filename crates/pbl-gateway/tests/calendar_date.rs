@@ -36,9 +36,8 @@ fn day(s: &str) -> TradingDate {
 
 /// The first New York midnight after `now`.
 fn ny_midnight_after(now: i64) -> i64 {
-    let next = nytime::day_number(nytime::ny_date(Millis(now))) + 1;
-    let guess = next * 86_400_000;
-    guess - nytime::ny_offset_ms(guess + 12 * 3_600_000)
+    let next = nytime::date_of_day(nytime::day_number(nytime::ny_date(Millis(now))) + 1);
+    nytime::ny_wall(next, 0, 0).0
 }
 
 /// What the service does from now to `until` (included): the clocks move to the instant `SchedState::next` names, or to New York

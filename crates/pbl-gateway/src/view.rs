@@ -255,6 +255,9 @@ fn adds_only(earlier: &FillObserved, earlier_close: Option<i64>, later: &FillObs
         && kept(&earlier_close, &later.diff_vs_close_bp)
 }
 
+/// R8 invalid rule: a close difference written before this New York wall time on the fill's day is not believed.
+const R8_BELIEVED_FROM_NY: (i64, i64) = (16, 0);
+
 impl LedgerView {
     /// R8: the close difference of a fill as the ledger believes it. A value first written before 16:00 New York on the fill's day
     /// was compared with a candle that was still moving, so it is not believed (issue #31): the fill waits for its close again and a
@@ -264,9 +267,22 @@ impl LedgerView {
     pub fn close_diff_bp(&self, f: &FillRec) -> Option<i64> {
         let d = f.diff_vs_close_bp?;
         match (self.fill_day(f), f.close_written_at) {
-            (Some(day), Some(at)) if at < crate::nytime::ny_wall(day, 16, 0) => None,
+            (Some(day), Some(at))
+                if at
+                    < crate::nytime::ny_wall(day, R8_BELIEVED_FROM_NY.0, R8_BELIEVED_FROM_NY.1) =>
+            {
+                None
+            }
             _ => Some(d),
         }
+    }
+
+    /// The believed close difference of the fill whose latest applied row is ledger row `seq` (what `/log` shows).
+    pub fn close_diff_of_row(&self, seq: u64) -> Option<i64> {
+        self.fills
+            .iter()
+            .find(|r| r.seq == seq)
+            .and_then(|r| self.close_diff_bp(r))
     }
 
     pub fn snapshot_by_hash(&self, hash: &str) -> Option<&Snapshot> {
