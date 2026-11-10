@@ -461,15 +461,39 @@ async fn the_four_rows_of_2026_11_16_are_written_again_with_the_official_closes(
     the_close_is_written_after_the_close(true).await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_value_written_before_the_close_and_past_the_horizon_stays_empty() {
+/// A fill night with the old rows, then the gateway is down until `at`, when the new build starts (the upgrade): its start-up
+/// probe is the first check.
+async fn upgraded_at(at: i64) -> Harness {
     let h = the_fill_night().await;
     write_the_old_rows(&h);
-    // the gateway is down past the eight-day horizon; the first look after it does not fill the old values in (row 14)
     set_candles(&h, |f| f.3);
-    let later = kst("2026-11-18T23:40") + MIN;
-    h.advance(later - h.clock_ms());
-    h.check(CheckKind::Probe).await;
+    h.advance(at - h.clock_ms());
+    let h = h.restart();
+    let run = run_until(&h, at).await;
+    assert_eq!(run, [(at, CheckKind::Probe)]);
+    h
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_start_up_probe_of_the_weekend_upgrade_writes_the_four_closes() {
+    // Saturday 2026-11-21 10:00 KST (the weekend upgrade, as owner-steps L3 plans it): within the horizon, the probe asks for the closes and writes them
+    let h = upgraded_at(kst("2026-11-21T10:00")).await;
+    assert_eq!(
+        log_close_diffs(&h),
+        by_symbol(&[
+            ("SGOV", Some(0.0)),
+            ("SCHD", Some(-1.14)),
+            ("QQQM", Some(-0.91)),
+            ("GLDM", Some(-0.59)),
+        ])
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_value_written_before_the_close_and_past_the_horizon_stays_empty() {
+    // the same start a minute after the eight-day horizon (2026-11-24 10:10 New York): the old values are not written again and
+    // stay out of the log and the mean (row 14)
+    let h = upgraded_at(kst("2026-11-25T00:11")).await;
     assert!(
         log_close_diffs(&h).iter().all(|(_, d)| d.is_none()),
         "{:?}",
