@@ -64,6 +64,23 @@ pub struct Toggles {
     /// Enforce the per-group per-second limits from `toss-shape.json` with real 429s. Off by default (flaky for tests
     /// that did not ask for it); faults give deterministic 429s.
     pub enforce_rate_limits: bool,
+    /// How `market-calendar/US` answers a `date` with no session (a weekend, a holiday). The real broker's answer for a
+    /// Korean Saturday was that date with every session null (2026-11-07, issue #31); the other form is allowed by the
+    /// gateway too (DA-R3), so both can be chosen.
+    pub calendar_off_day: OffDayAnswer,
+    /// `market-calendar/US` answers for the Korean date whatever `date` says (a broker that ignores the parameter). For tests
+    /// of the gateway's answer check.
+    pub calendar_ignores_date: bool,
+}
+
+/// The two forms of a calendar answer for a day without a regular session.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OffDayAnswer {
+    /// `today` is the day asked, every session null; the neighbours are the business days around it.
+    #[default]
+    SameDate,
+    /// `today` is the next business day; `previousBusinessDay` is the business day before the day asked.
+    NextBusinessDay,
 }
 
 impl Default for Toggles {
@@ -74,6 +91,8 @@ impl Default for Toggles {
             a6_sell_proceeds_reusable: false,
             a9_list_delay_ms: 0,
             a9_delay_applies_to_detail: true,
+            calendar_off_day: OffDayAnswer::SameDate,
+            calendar_ignores_date: false,
             a10_manual_orders_listed: true,
             a13_timestamp: TimestampMode::Present,
             a17_date_header: true,
@@ -265,6 +284,71 @@ impl CalendarRule {
             ),
             previous: day(prev_d, Some(std(prev_d, 16)), !real),
             next: day(next_d, Some(std(next_d, 16)), !real),
+        }
+    }
+}
+
+impl Calendar {
+    /// The day `d` (days since epoch) as this calendar knows it: the three days it was built with keep their sessions (a
+    /// holiday, an early close, a session around a real clock); any other weekday has the standard 09:30-16:00 New York
+    /// session, a weekend none. `ext` adds the pre- and after-market sessions to a standard day.
+    fn day_of(&self, d: i64, ext: bool) -> CalDay {
+        let date = t::fmt_date(d);
+        for known in [&self.today, &self.previous, &self.next] {
+            if known.date == date {
+                return known.clone();
+            }
+        }
+        if !t::is_weekday(d) {
+            return CalDay {
+                date,
+                ..CalDay::default()
+            };
+        }
+        let s = |h: i64, m: i64, h2: i64, m2: i64| Session {
+            start_ms: t::ny_local_to_utc_ms(d, h, m),
+            end_ms: t::ny_local_to_utc_ms(d, h2, m2),
+        };
+        CalDay {
+            date,
+            pre: ext.then(|| s(4, 0, 9, 30)),
+            regular: Some(s(9, 30, 16, 0)),
+            after: ext.then(|| s(16, 0, 20, 0)),
+        }
+    }
+
+    fn business(&self, d: i64, ext: bool) -> bool {
+        self.day_of(d, ext).regular.is_some()
+    }
+
+    fn step_business(&self, mut d: i64, step: i64, ext: bool) -> i64 {
+        for _ in 0..30 {
+            d += step;
+            if self.business(d, ext) {
+                return d;
+            }
+        }
+        d
+    }
+
+    /// The answer of `market-calendar/US?date=` for the day `asked` (days since epoch). The route asks for the Korean date
+    /// when the request has no `date`, as the real broker does (assumption A22).
+    pub fn answer(&self, asked: i64, off_day: OffDayAnswer, ext: bool) -> Calendar {
+        let prev = self.step_business(asked, -1, ext);
+        if self.business(asked, ext) || off_day == OffDayAnswer::SameDate {
+            let next = self.step_business(asked, 1, ext);
+            return Calendar {
+                today: self.day_of(asked, ext),
+                previous: self.day_of(prev, ext),
+                next: self.day_of(next, ext),
+            };
+        }
+        let day = self.step_business(asked, 1, ext);
+        let next = self.step_business(day, 1, ext);
+        Calendar {
+            today: self.day_of(day, ext),
+            previous: self.day_of(prev, ext),
+            next: self.day_of(next, ext),
         }
     }
 }

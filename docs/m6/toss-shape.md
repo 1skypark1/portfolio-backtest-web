@@ -35,7 +35,7 @@
 | `GET /prices` (MARKET_DATA) | `symbols`(쉼표, 최대 200) | `result[].symbol, timestamp(null 가능), lastPrice, currency` |
 | `GET /candles` (MARKET_DATA_CHART) | `symbol`, `interval`(1m\|1d), `count`(기본 100, 최대 200), `before`, `adjusted`(기본 true) | `result.candles[].timestamp, openPrice, highPrice, lowPrice, closePrice, volume, currency`(최신순); `result.nextBefore` |
 | `GET /exchange-rate` (MARKET_INFO) | `baseCurrency`, `quoteCurrency`(필수), `dateTime?` | `result.rate, midRate, basisPoint, rateChangeType(UP\|EQUAL\|DOWN), validFrom, validUntil` |
-| `GET /market-calendar/US` (MARKET_INFO) | `date?`(미국 현지) | `result.{today,previousBusinessDay,nextBusinessDay}.{date, dayMarket, preMarket, regularMarket, afterMarket}`; 각 세션 `{startTime,endTime}`(KST, 휴장 null) |
+| `GET /market-calendar/US` (MARKET_INFO) | `date?`(미국 현지) | `result.{today,previousBusinessDay,nextBusinessDay}.{date, dayMarket, preMarket, regularMarket, afterMarket}`; 각 세션 `{startTime,endTime}`(KST, 휴장 null). date 생략 시 today는 한국 날짜(관측 2026-11-10, 가정 A22). 게이트웨이는 항상 뉴욕 날짜를 명시한다. 날짜 없이 부른 한국 토요일에는 그 토요일을 세션 null로 답했다(관측 2026-11-07) |
 | `GET /stocks` (STOCK) | `symbols`(필수) | `result[].symbol, market, securityType, status, currency, leverageFactor(null), …` |
 | ★`GET /conditional-orders` (CONDITIONAL_ORDER_HISTORY) | `status`(OPEN\|CLOSED) 등 | `result.conditionalOrders[]`, `nextCursor, hasNext`. v1은 쓰지 않는다. 형태는 json |
 | `POST /orders` (ORDER, 쓰기. 가짜 서버 참고용) | 본문 JSON | 200 `result.orderId`(동기 반환), `result.clientOrderId`(요청값 또는 null) |

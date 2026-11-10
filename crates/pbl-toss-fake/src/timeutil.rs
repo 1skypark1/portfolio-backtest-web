@@ -153,6 +153,11 @@ pub fn ny_days(utc_ms: i64) -> i64 {
     (utc_ms.div_euclid(1000) + ny_offset_sec(utc_ms)).div_euclid(86400)
 }
 
+/// Korean civil date (days since epoch) of an instant (KST is UTC+9 all year).
+pub fn kst_days(utc_ms: i64) -> i64 {
+    (utc_ms.div_euclid(1000) + 9 * 3600).div_euclid(86400)
+}
+
 /// UTC ms of a New York local wall time on a civil day.
 pub fn ny_local_to_utc_ms(days: i64, hour: i64, min: i64) -> i64 {
     let guess = (days * 86400 + hour * 3600 + min * 60) * 1000;

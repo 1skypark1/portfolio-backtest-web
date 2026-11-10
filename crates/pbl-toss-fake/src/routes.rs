@@ -598,15 +598,23 @@ fn fx(s: &State, req: &Req, now: i64) -> R {
 }
 
 fn calendar(s: &State, req: &Req) -> R {
-    if let Some(d) = req.q("date") {
-        t::parse_date(d).ok_or_else(|| bad("bad date"))?;
-    }
+    // without `date` the real broker answers for the Korean date, not the New York one (assumption A22, issue #31)
+    let asked = match req.q("date") {
+        Some(d) if !s.scenario.toggles.calendar_ignores_date => {
+            t::parse_date(d).ok_or_else(|| bad("bad date"))?
+        }
+        _ => t::kst_days(s.now_ms()),
+    };
     let sess = |x: &Option<Session>| match x {
         Some(x) => json!({"startTime": t::fmt_kst(x.start_ms), "endTime": t::fmt_kst(x.end_ms)}),
         None => Value::Null,
     };
     let day = |d: &CalDay| json!({"date": d.date, "dayMarket": null, "preMarket": sess(&d.pre), "regularMarket": sess(&d.regular), "afterMarket": sess(&d.after)});
-    let c = &s.calendar;
+    let c = s.calendar.answer(
+        asked,
+        s.scenario.toggles.calendar_off_day,
+        s.now_fixed.is_some(),
+    );
     Ok(
         json!({"today": day(&c.today), "previousBusinessDay": day(&c.previous), "nextBusinessDay": day(&c.next)}),
     )
