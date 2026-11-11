@@ -17,7 +17,7 @@
 | 소유자 보고 | — | 병합 보고(결과·근거·한계·마찰과 결정) |
 | 회고 | `/retro` | friction-log·history 기록, routing-state 갱신 누락 확인 |
 
-진입로: `/triage`(다른 사람이 만든 이슈), `/diagnosing-bugs`(어려운 버그), `/wayfinder`(한 세션에 안 들어가는 큰 일), `/improve-codebase-architecture`(유지보수). 원본의 사용자 호출 스킬(`disable-model-invocation: true`: to-spec, to-tickets, implement, implement-spec, triage, retro, grill-with-docs, wayfinder, handoff 등)은 소유자가 자기 창에서 직접 친다. 지휘 세션이 연 세션에서는 슬래시 명령이 펼쳐지지 않는다(데스크톱 `start_session` 첫 줄도 `send_message`도, F23. Paradev `--prompt`와 `terminals send`에서는 확인하지 않았다). 그래서 워커는 [브리프 틀](worker-brief.md)대로 플러그인 캐시의 SKILL.md(`~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/<묶음>/<이름>/SKILL.md`)를 읽고, 소유자가 그 명령을 친 것처럼 브리프의 인자로 그대로 따른다(2026-11-06 소유자 결정).
+진입로: `/triage`(다른 사람이 만든 이슈), `/diagnosing-bugs`(어려운 버그), `/wayfinder`(한 세션에 안 들어가는 큰 일), `/improve-codebase-architecture`(유지보수). 원본의 사용자 호출 스킬(`disable-model-invocation: true`: to-spec, to-tickets, implement, implement-spec, triage, retro, grill-with-docs, wayfinder, handoff 등)은 소유자가 자기 창에서 직접 친다. 데스크톱 앱에서 지휘 세션이 연 세션에서는 슬래시 명령이 펼쳐지지 않았다(`start_session` 첫 줄도 `send_message`도, F23). Paradev의 `--prompt`와 `terminals send`에서 펼쳐지는지는 **미확인**이다. 그래서 워커는 [브리프 틀](worker-brief.md)대로 플러그인 캐시의 SKILL.md(`~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/<묶음>/<이름>/SKILL.md`)를 읽고, 소유자가 그 명령을 친 것처럼 브리프의 인자로 그대로 따른다(2026-11-06 소유자 결정).
 
 ### 세션과 라우팅
 
@@ -62,7 +62,7 @@
 
 - `/prototype`: 브랜치는 `claude/prototype-<name>`. 실데이터 파일은 커밋하지 않는다.
 - `/wizard`: 증권사 키, 패스키, 장부, 소유자 전용 명령에는 기존 소유자 런북을 쓴다. wizard는 그 밖의 사람 전용 절차에만 쓴다.
-- `/diagnosing-bugs`의 bisect와 `/implement-spec`의 reset은 전용 워크트리에서만 한다.
+- `/diagnosing-bugs`의 bisect는 전용 워크트리에서만 한다. `/implement-spec`의 "구현자가 워크트리를 통합 브랜치로 reset"은 티켓 세션이 기준 SHA를 확인하고 다르면 `main`을 merge하는 것으로 읽는다(reset하지 않는다).
 - `/retro`: 채택한 항목은 friction-log(새 F 또는 Seen)와 history에 적고, 거절한 항목은 사유를 남긴다. 새 CI 잡이나 전역 설정을 바꾸는 제안은 AGENTS.md 승인 항목과 CI 분 기준(F19)으로 거른다.
 
 ## 역할
@@ -142,8 +142,8 @@
 - **열지 않는 것**: 새로 발견한 일(카드로만 남긴다), `ready-for-human` 티켓, AGENTS.md 승인 항목에 걸리는 일.
 - **방법**: 막는 티켓이 닫힌 그 턴에 워커를 연다. 소유자 턴이든 백그라운드 명령 알림 턴이든 상관없다. CLI 시작은 평범한 Bash 호출이라 데스크톱 앱의 제약(F25)이 없다(2026-11-11: #35 워커가 #34 감시의 알림 턴에서 열렸다). 그래서 미리 열기, 대기 브리프, `시작: #N` 메시지, 시작 뒤의 `get_session` 확인은 쓰지 않는다. 연 뒤에는 [감시](#paradev-워크스페이스)를 백그라운드로 하나 건다. 감시가 끝나 깨어나면 결과 블록과 `gh`로 병합을 확인하고, routing-state를 갱신하고, 끝난 워커를 보관하고, 새 frontier를 열고, 기다리는 워커 전부에 감시를 다시 건다. `main` CI 결과는 `ops/frontier-watch.sh <명세>`가 계속 맡는다(주 1회 예약 실행과 수동 실행이 실패하거나 다시 통과하면 끝난다). 둘을 같이 걸어도 된다. 소유자는 Mac가 잠들지 않게 두고(시스템 설정) Paradev를 켜 둔다. keep-awake 요청(F33)은 데스크톱 앱의 도구라 이 경로에는 없다.
 - **사용량 한도**: Paradev의 Claude Code CLI 세션은 사용량 한도에 걸리면 열린 터미널에서 기다렸다가 한도가 풀리면 스스로 이어 간다. 지휘 세션과 워커 모두 같다([공식 문서](https://code.claude.com/docs/en/interactive-mode.md#wait-for-a-usage-limit-to-reset), 다른 프로젝트에서 2026-11-10 확인. 이 저장소에서는 아직 겪지 않았다). 자동 이어 가기가 세 번을 넘거나, 한도가 풀리는 동안 기기가 30분쯤 넘게 잠들었으면 멈춘 채 남는다. 그때 소유자가 그 터미널에서 한 번 이어 준다(Enter). 주간 한도는 기다리거나 사지 않고 보고한다. 추가 사용량은 켜거나 사지 않는다. 자동 이어 가기는 어떤 승인도 대신하지 않는다.
-- **기다릴 때**: 브리프에 적는다. 소유자 행동(키 저장, 설치, 승인)을 기다리는 워커는 확인하러 돌지 않고 턴을 끝내 지휘 세션의 메시지를 기다린다. 지휘 세션은 감시를 하나만 둔다. 턴을 끝낼 때마다 지휘 세션이 깨어나기 때문이다(F31). 화면을 주기적으로 읽거나 cron·Monitor로 돌지 않는다.
-- **멈출 때**: [A](#effort-적응-규칙)에 걸림(근거 없는 실패 2회, 재검토의 새 차단), 승인 항목, 수정 세션 한 번 뒤에도 `main` CI 실패, `check:data` 실패. 이때 다음 세션을 열지 않고 휴대폰 알림을 한 번 보낸다. 소유자가 다시 보면 그동안의 병합, CI, 멈춘 이유를 요약한다.
+- **기다릴 때**: 브리프에 적는다. 소유자 행동(키 저장, 설치, 승인)을 기다리는 워커는 확인하러 돌지 않고 턴을 끝내 지휘 세션의 메시지를 기다린다. 지휘 세션은 감시를 종류마다 하나만 둔다: 기다리는 워커 전부를 담은 `worker-watch` 하나, 필요하면 `frontier-watch.sh` 하나. 감시가 끝날 때마다 지휘 세션이 깨어나기 때문이다(F31). 화면을 주기적으로 읽거나 cron·Monitor로 돌지 않는다.
+- **멈출 때**: [A](#effort-적응-규칙)에 걸림(근거 없는 실패 2회, 재검토의 새 차단), 승인 항목, 수정 세션 한 번 뒤에도 `main` CI 실패, `check:data` 실패. 이때 다음 세션을 열지 않고 휴대폰 알림을 한 번 보낸다(Paradev의 Claude Code CLI에는 `PushNotification` 도구가 있다. 휴대폰에 닿는지는 **미확인**이라 처음 쓸 때 확인한다). 소유자가 다시 보면 그동안의 병합, CI, 멈춘 이유를 요약한다.
 
 ### 데스크톱 앱 예비 경로
 
@@ -208,9 +208,9 @@ Paradev 이전의 절차다. 소유자가 데스크톱 앱에서 지휘해야 �
 
 ### 워커: 시작부터 보관까지
 
-지휘 세션이 티켓 세션 하나를 다루는 순서다(#35. 다른 프로젝트의 "Ticket sessions"를 옮겨 이 저장소의 `main` 직접 병합, 병합 락, 원본 체크아웃 데이터 게이트에 맞췄다). `<id>`는 워크스페이스 id, `<term>`은 워커의 에이전트 터미널 id다. 모든 `superset` 명령에 `--local`을 붙인다.
+지휘 세션이 티켓 세션 하나를 다루는 순서다(#35. 다른 프로젝트의 "Ticket sessions"를 옮겨 이 저장소의 `main` 직접 병합, 병합 락, 원본 체크아웃 데이터 게이트에 맞췄다). `<id>`는 워크스페이스 id, `<term>`은 워커의 에이전트 터미널 id다. `workspaces`·`terminals`·`agents` 명령에는 `--local`을 붙인다(`snapshot`과 `projects list`에는 그 플래그가 없고 이 기기를 읽는다).
 
-1. **브리프:** [워커 브리프 틀](worker-brief.md)로 지휘 세션 체크아웃의 무시된 `.runtime/workers/<N>/brief.md`를 쓴다. 기준 SHA는 그때의 `main`(원본 체크아웃에서 `git fetch origin main` 뒤 `git rev-parse --short main`)이다. 모델과 effort는 [라우팅](#모델과-effort-라우팅)과 [`routing-state.md`](routing-state.md)에서 고른다(Claude `haiku|sonnet|opus|fable`, Fable 워커도 된다).
+1. **브리프:** [워커 브리프 틀](worker-brief.md)로 지휘 세션 체크아웃의 무시된 `.runtime/workers/<N>/brief.md`를 쓴다. 기준 SHA는 그때의 `main`(원본 체크아웃에서 `git fetch origin main` 뒤 `git rev-parse --short origin/main`)이다. 모델과 effort는 [라우팅](#모델과-effort-라우팅)과 [`routing-state.md`](routing-state.md)에서 고른다(Claude `haiku|sonnet|opus|fable`. Fable 워커는 정책상 허용이지만 Opus 지휘 세션보다 높은 모델이라 열리는지는 **미확인**이다. 3단계 배너로 확인한다).
 2. **시작:** 막는 티켓이 모두 닫힌 그 턴에 연다. 함께 풀린 티켓은 같은 턴에 각각 연다.
    ```sh
    superset workspaces create --local --project <프로젝트 id> \
@@ -218,33 +218,33 @@ Paradev 이전의 절차다. 소유자가 데스크톱 앱에서 지휘해야 �
      --agent claude --model <모델> --effort <effort> \
      --prompt "Read <브리프 절대 경로> and follow it." --json
    ```
-   프로젝트 id는 `superset projects list --json`의 `portfolio-backtest-web`이다. `--model`이나 `--effort`가 없으면 [훅](#paradev-워크스페이스)이 거부한다. 결과의 `workspace.id`가 `<id>`, `agents[0].sessionId`가 `<term>`이다(`terminals[0]`은 "Workspace Setup" 터미널). 둘을 지휘 세션의 메시지에 적어 둔다. setup(설치, 포트 블록)이 끝난 뒤에 에이전트가 뜨므로 배너는 1~2분 뒤에 읽힌다. setup이 실패하면 에이전트 터미널이 생기지 않는다. 감시가 대기 한도 뒤에 멈춘 것으로 보고하고, 원인은 "Workspace Setup" 터미널에 있다.
-3. **모델 확인:** `superset terminals read --workspace <id> --terminal <term> --local --max-lines 40 --json`의 배너에 "<모델> with <effort> effort"가 있다(2026-11-11: "Haiku 5.5 with low effort", "Sonnet 5.5 with high effort", "Opus 5.5 with high effort"). 아직 없으면 1분 뒤 다시 읽는다. 라우팅과 다르면 `superset terminals close --workspace <id> --terminal <term> --local`로 닫고, 고친 값으로 `superset agents create --workspace <id> --local --agent claude --model <모델> --effort <effort> --prompt "Read <브리프 절대 경로> and follow it." --json`을 부른 뒤 새 `sessionId`로 다시 확인한다. **미확인**: 지휘 세션보다 높은 모델의 워커가 그대로 열리는지(데스크톱 `start_session`은 낮췄다). 처음 열 때 배너로 확인하고 history에 적는다.
+   프로젝트 id는 `superset projects list --json`의 `portfolio-backtest-web`이다. `--model`이나 `--effort`가 없으면 [훅](#paradev-워크스페이스)이 거부한다. 결과의 `workspace.id`가 `<id>`, `agents[0].sessionId`가 `<term>`이다(`terminals[0]`은 "Workspace Setup" 터미널). 둘을 지휘 세션의 메시지에 적어 둔다. setup(설치, 포트 블록)이 끝난 뒤에 에이전트가 뜨므로 배너는 1~2분 뒤에 읽힌다. setup이 실패하면 에이전트가 뜨지 않을 것으로 본다(다른 프로젝트의 설명이고 이 저장소에서는 **미확인**). 그때 감시는 에이전트 터미널이 없는 워크스페이스를 대기 한도(`--pending-limit`, 기본 900초) 뒤에 멈춘 것으로 보고하고, 원인은 "Workspace Setup" 터미널(`terminals[0]`)에서 읽는다.
+3. **모델 확인:** `superset terminals read --workspace <id> --terminal <term> --local --max-lines 40 --json`의 배너에 "<모델> with <effort> effort"가 있다(2026-11-11: "Haiku 5.5 with low effort", "Sonnet 5.5 with high effort", "Opus 5.5 with high effort"). 배너가 뜨기를 기다릴 때는 화면을 거듭 읽지 않고 `superset terminals wait --workspace <id> --terminal <term> --local --match 'with [a-z]+ effort' --timeout 300`을 쓴다. 라우팅과 다르면 `superset terminals close --workspace <id> --terminal <term> --local`로 닫고, 고친 값으로 `superset agents create --workspace <id> --local --agent claude --model <모델> --effort <effort> --prompt "Read <브리프 절대 경로> and follow it." --json`을 부른 뒤 새 `sessionId`로 다시 확인한다. **미확인**: 지휘 세션보다 높은 모델의 워커가 그대로 열리는지(데스크톱 `start_session`은 낮췄다). 처음 열 때 배너로 확인하고 history에 적는다.
 4. **감시:** 기다리는 워커 전부를 백그라운드 명령 하나로 건다. 지휘 세션 체크아웃에서 돌린다(`--until-closed`는 그 체크아웃의 `origin` 저장소에서 이슈를 읽는다).
    ```sh
    node tools/worker-watch.mjs --workspace <id> [--workspace <id2> …] \
-     --until-closed <N> [--until-closed <N2> …] --settle 600 --skip-stopped --timeout 540
+     --until-closed <N> [--until-closed <N2> …] --settle 300 --skip-stopped --timeout 540
    ```
-   [`tools/worker-watch.mjs`](../../tools/worker-watch.mjs)는 `superset snapshot --json`만 읽고(멈춘 워커의 화면과 기록도 읽는다) 아무것도 쓰거나 보내지 않는다. 워크스페이스는 에이전트가 starting·working이면 도는 중, 에이전트 터미널이 아직 없으면 대기, 에이전트가 모두 idle·blocked·exited면 멈춤, 스냅숏에 없으면 사라짐이다.
+   [`tools/worker-watch.mjs`](../../tools/worker-watch.mjs)는 읽기만 하고 아무것도 쓰거나 보내지 않는다. 읽는 것은 `superset snapshot --json`, `--settle` 중 idle 워커의 화면(`terminals read`)과 본 대화 기록(`agents read`), `--until-closed`의 `gh issue view`다. 워크스페이스는 에이전트가 starting·working이면 도는 중, 에이전트 터미널이 아직 없으면 대기, 에이전트가 모두 idle·blocked·exited면 멈춤, 스냅숏에 없으면 사라짐이다.
    - 종료 코드: **0** 멈춤(`now:` 줄이 무엇이 어떻게 멈췄는지, `was:` 줄이 그 전에 돌던 모습을, `result:` 줄이 결과 블록을, `closed: #N` 줄이 닫힌 이슈를 적는다), **3** 시간 초과, **1** 첫 읽기 실패나 연속 10회 실패(`superset`·`gh`를 고친다. 그냥 다시 걸지 않는다), **2** 잘못된 사용.
-   - `--settle 600`: 에이전트가 모두 idle이어도 600초 동안 다시 돌지 않아야 멈춤으로 센다. 워커는 자기 reviewer를 백그라운드로 기다리는 동안 idle이 된다. blocked, exited, 사라짐은 바로 보고한다.
+   - `--settle 300`: 에이전트가 모두 idle이어도 300초 동안 다시 돌지 않아야 멈춤으로 센다. 워커는 자기 reviewer를 백그라운드로 기다리는 동안 idle이 된다. blocked, exited, 사라짐은 바로 보고한다. idle 시간은 감시 한 번 안에서만 센다(다시 걸면 0부터). 그래서 정착 시간은 `--timeout`보다 짧아야 한다. 그렇지 않으면 결과 블록 없이 idle인 워커(질문하고 턴을 끝낸 워커)가 영영 보고되지 않는다. 300초 뒤 보고된 워커가 reviewer를 기다리는 중이었으면 감시를 다시 건다.
    - 결과 블록: idle 워커의 화면(마지막 60줄)이 결과 블록(마지막 키 `next_step`)으로 끝나면 정착 시간을 기다리지 않고 `result:` 줄과 함께 바로 보고한다. 화면에 없으면 본 대화 기록(`superset agents read`)의 마지막 블록이 워커의 답이고 결과 블록으로 끝나는지 본다. 화면이 서브에이전트(reviewer) 보기로 남아 있으면 `terminals read`가 본 대화가 아니라 그 화면을 주기 때문이다(#34에서 지휘 세션이 봤다).
    - `--until-closed <N>`: 티켓 이슈가 닫히면(병합 push의 `Closes #N`) 끝난다. `--all-closed`를 더하면 나열한 이슈가 모두 닫혀야 끝난다(멈춘 워커는 그래도 바로 보고한다). `--skip-stopped`: 첫 읽기에서 이미 멈춘 워크스페이스(처리한 것)는 빼고 나머지만 기다린다. `--settle`과 함께면 결과 블록이 보이는 idle 워커만 뺀다.
    - `--pending-limit`(기본 900초): 그동안 에이전트 터미널이 생기지 않으면 멈춘 것으로 보고한다.
-   - 시간 한도: Claude Code의 백그라운드 Bash는 10분쯤에서 끊긴다(2026-11-11 지휘 세션이 #34 감시에서 봤다). 그래서 `--timeout 540`을 주고, 3으로 끝나면 워커 상태를 한 번 보고 다시 건다. 기본값(21600초)은 끊기지 않는 셸에서만 쓴다.
-   - 깨어나면: `now:`·`result:` 줄의 워커 화면(`superset terminals read … --max-lines 240`)과 결과 블록, `gh issue view <N> --json state`, `docs/history.md` 맨 위 항목을 읽는다. 화면이 서브에이전트 보기라 결과가 안 보이면 `superset agents read --workspace <id> --terminal <term> --local --json`(본 대화 기록)이나 저장소 기록(history 항목, 이슈 상태)으로 판정한다. 그 뒤 routing-state를 갱신하고, 보관하고, 새 frontier를 열고, 아직 기다리는 워커 전부에 감시를 다시 건다(답이나 수리를 보낸 워커는 남기고, 끝난 워커는 뺀다). 화면을 주기적으로 읽거나 cron·Monitor를 쓰지 않는다.
+   - 시간 한도: Claude Code의 백그라운드 Bash는 10분쯤에서 끊긴다(2026-11-11 지휘 세션이 #34 감시에서 봤다). 그래서 `--timeout 540`을 주고, 3으로 끝나면 `superset snapshot --json`에서 워커들의 상태를 한 번 보고 다시 건다. 기본값(21600초)은 끊기지 않는 셸에서만 쓴다.
+   - 깨어나면: `now:`·`result:` 줄의 워커 화면(`superset terminals read … --max-lines 240`)과 결과 블록, `gh issue view <N> --json state`, 병합된 history(`git fetch origin main` 뒤 `git show origin/main:docs/history.md`의 맨 위 항목)를 읽는다. 화면이 서브에이전트 보기라 결과가 안 보이면 `superset agents read --workspace <id> --terminal <term> --local --json`(본 대화 기록)이나 저장소 기록(history 항목, 이슈 상태)으로 판정한다. 그 뒤 routing-state를 갱신하고, 보관하고, 새 frontier를 열고, 아직 기다리는 워커 전부에 감시를 다시 건다(답이나 수리를 보낸 워커는 남기고, 끝난 워커는 뺀다). 화면을 주기적으로 읽거나 cron·Monitor를 쓰지 않는다.
 5. **조종:** 답, 진행 지시, 수리 지시는 같은 워커 터미널로 보낸다. 컨텍스트가 그대로 남는다.
    ```sh
    superset terminals send --workspace <id> --terminal <term> --local --text "<지시>" --wait --until working --timeout 120 --json
    ```
    `--wait --until working`은 워커가 받아 돌기 시작할 때까지 기다린다. 그 뒤에 감시를 다시 건다. 기다리지 않고 바로 걸면 아직 idle인 워커의 지난 결과 블록을 감시가 새 결과로 읽을 수 있다. 긴 지시는 파일(`.runtime/workers/<N>/repair-<k>.md`)로 쓰고 경로를 보낸다. 중단은 `--keys esc`다(`ctrl+c`는 쓰지 않는다). 소유자는 앱에서 어느 워커든 보고 직접 넘겨받는다(`superset terminals attach`도 된다).
-6. **컴팩션 뒤 id 되찾기:** `superset workspaces list --local --json`에서 이름 `#<N> …`으로 `<id>`를, `superset terminals list --workspace <id> --local --json`에서 에이전트 터미널로 `<term>`을 찾는다. 브리프 경로는 `.runtime/workers/<N>/brief.md`다.
+6. **컴팩션 뒤 id 되찾기:** `superset workspaces list --local --json`에서 이름 `#<N> …`으로 `<id>`를 찾고, `superset snapshot --workspace <id> --json`의 `terminals` 중 `agent`가 null이 아닌 것의 `id`가 `<term>`이다(`terminals list`는 에이전트 여부를 보여 주지 않는다). 브리프 경로는 `.runtime/workers/<N>/brief.md`다.
 7. **보관:** `--until-closed`는 push 직후에 끝난다. 그때 워커는 아직 락을 놓거나 마지막 메시지를 쓰는 중일 수 있으니 먼저 `superset agents wait --workspace <id> --terminal <term> --local --until idle --timeout 600 --json`으로 턴이 끝나기를 기다린다. 보관은 폴더를 커밋하지 않은 변경과 함께 지우고, 새 워커의 브랜치는 첫 커밋 전에는 병합된 것처럼 보인다. 그래서 세 조건이 모두 맞을 때만 보관한다:
-   1. 그 티켓의 `Closes #<N>` 커밋이 `main`에 있다(원본 체크아웃에서 `git fetch origin main` 뒤 `git log origin/main --oneline --grep "Closes #<N>"`가 한 줄 이상).
+   1. 그 티켓의 `Closes #<N>` 커밋이 `main`에 있다(원본 체크아웃에서 `git fetch origin main` 뒤 `git log origin/main --oneline -E --grep "Closes #<N>([^0-9]|$)"`가 한 줄 이상. 경계가 없으면 `#3`이 `#34`에도 걸린다).
    2. 브랜치에 `main`으로 가지 않은 커밋이 없다(`git rev-list --count origin/main..claude/<N>-<slug>`가 `0`).
    3. 작업 트리가 깨끗하다(`git -C <워크트리> status --porcelain`이 빈 출력. 워크트리는 `~/.paradev/worktrees/portfolio-backtest-web/claude/<N>-<slug>`).
 
-   맞으면 `superset workspaces archive <id> --local --json` → `node tools/paradev-workspace.mjs status`에서 그 블록이 사라졌는지 확인 → 병합된 브랜치를 `git branch -d claude/<N>-<slug>`로 지운다(`-D`는 쓰지 않는다). 하나라도 맞지 않는 워크스페이스는 소유자 승인 없이 보관하지 않는다. 탐침처럼 커밋이 없는 워크스페이스는 1번이 해당 없음이고, 2번은 그 기준 브랜치에 대해 본다.
+   맞으면 `superset workspaces archive <id> --local --json` → `node tools/paradev-workspace.mjs status`에서 그 블록이 사라졌는지 확인(남아 있으면 워크트리 폴더가 없는지 보고 알린다. 다음 setup이 사라진 워크트리의 블록을 정리한다) → 원본 체크아웃(`main`)에서 병합된 브랜치를 `git branch -d claude/<N>-<slug>`로 지운다(`-D`는 쓰지 않는다. `-d`는 HEAD에 병합됐는지로 판정하므로 `main` 체크아웃에서 돌린다). 하나라도 맞지 않는 워크스페이스는 소유자 승인 없이 보관하지 않는다. 탐침처럼 커밋이 없는 워크스페이스는 1번이 해당 없음이고, 2번은 그 기준 브랜치에 대해 본다.
 
 2026-11-11 탐침(#35, Haiku low, 기준 `claude/35-worker-watch`): 위 2·3·4·5·7을 실제로 돌렸다. 결과는 [history](../history.md)에 있다.
 

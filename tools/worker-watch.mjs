@@ -44,7 +44,8 @@ pending longer than --pending-limit. A workspace already stopped at the first re
 --pending-limit: nonnegative seconds a workspace may have no agent terminal (default 900; 0 = no limit).
 --settle S: nonnegative seconds a workspace whose agents are all idle must stay idle, without running in between,
      before it counts as stopped (default 0 = at once). Use it for a worker that goes idle while its own background
-     reviewer runs. Blocked, exited and gone workspaces still report at once.
+     reviewer runs. Blocked, exited and gone workspaces still report at once. Idle time is counted within one run (a new
+     run starts from zero), so keep S below --timeout, or an idle worker without a result JSON is never reported.
 --until-closed N: also exit 0 when GitHub issue number N is closed (repeatable), with a "closed: #N" line; an issue
      already closed at the first read reports at once. Read with \`gh issue view N\`; a failed read counts like a failed
      snapshot read.
