@@ -35,7 +35,7 @@ test('every role points at this repository\'s documents and bans the owner-only 
     assert.match(t, /owner-only commands listed in AGENTS\.md|pbl resume/, f);
   }
   const impl = read('.codex/agents/implementer.toml');
-  for (const banned of ['--accept-restatement', '--init-baseline', 'pbl resume', 'pbl arm', 'live orders', 'keys', 'pkill']) {
+  for (const banned of ['--accept-restatement', '--init-baseline', 'pbl resume', 'pbl arm', 'live orders', 'keys', 'pkill', 'stop and report']) {
     assert.ok(impl.includes(banned), `implementer lacks ${banned}`);
   }
   for (const doc of impl.match(/docs\/[\w./-]+\.md/g)) assert.ok(existsSync(root + doc), `${doc} is missing`);

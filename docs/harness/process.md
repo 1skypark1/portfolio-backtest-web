@@ -243,12 +243,12 @@ Paradev 이전의 절차다. 소유자가 데스크톱 앱에서 지휘해야 �
    ```
    `--wait --until working`은 워커가 받아 돌기 시작할 때까지 기다린다. 그 뒤에 감시를 다시 건다. 기다리지 않고 바로 걸면 아직 idle인 워커의 지난 결과 블록을 감시가 새 결과로 읽을 수 있다. 긴 지시는 파일(`.runtime/workers/<N>/repair-<k>.md`)로 쓰고 경로를 보낸다. 중단은 `--keys esc`다(`ctrl+c`는 쓰지 않는다). 소유자는 앱에서 어느 워커든 보고 직접 넘겨받는다(`superset terminals attach`도 된다).
 6. **컴팩션 뒤 id 되찾기:** `superset workspaces list --local --json`에서 이름 `#<N> …`으로 `<id>`를 찾고, `superset snapshot --workspace <id> --json`의 `terminals` 중 `agent`가 null이 아닌 것의 `id`가 `<term>`이다(`terminals list`는 에이전트 여부를 보여 주지 않는다). 브리프 경로는 `.runtime/workers/<N>/brief.md`다.
-7. **보관:** `--until-closed`는 push 직후에 끝난다. 그때 워커는 아직 락을 놓거나 마지막 메시지를 쓰는 중일 수 있으니 먼저 `superset agents wait --workspace <id> --terminal <term> --local --until idle --timeout 600 --json`으로 턴이 끝나기를 기다린다. 보관은 폴더를 커밋하지 않은 변경과 함께 지우고, 새 워커의 브랜치는 첫 커밋 전에는 병합된 것처럼 보인다. 그래서 세 조건이 모두 맞을 때만 보관한다:
+7. **보관:** `--until-closed`는 push 직후에 끝난다. 그때 워커는 아직 락을 놓거나 마지막 메시지를 쓰는 중일 수 있으니 먼저 `superset agents wait --workspace <id> --terminal <term> --local --until idle --timeout 600 --json`으로 턴이 끝나기를 기다린다. 보관은 폴더를 커밋하지 않은 변경과 함께 지우고, 새 워커의 브랜치는 첫 커밋 전에는 병합된 것처럼 보인다. 그래서 세 조건이 모두 맞을 때만 보관한다(`<접두사>`는 Claude 워커 `claude`, Codex 워커 `codex`):
    1. 그 티켓의 `Closes #<N>` 커밋이 `main`에 있다(원본 체크아웃에서 `git fetch origin main` 뒤 `git log origin/main --oneline -E --grep "Closes #<N>([^0-9]|$)"`가 한 줄 이상. 경계가 없으면 `#3`이 `#34`에도 걸린다).
-   2. 브랜치에 `main`으로 가지 않은 커밋이 없다(`git rev-list --count origin/main..claude/<N>-<slug>`가 `0`).
-   3. 작업 트리가 깨끗하다(`git -C <워크트리> status --porcelain`이 빈 출력. 워크트리는 `~/.paradev/worktrees/portfolio-backtest-web/claude/<N>-<slug>`).
+   2. 브랜치에 `main`으로 가지 않은 커밋이 없다(`git rev-list --count origin/main..<접두사>/<N>-<slug>`가 `0`).
+   3. 작업 트리가 깨끗하다(`git -C <워크트리> status --porcelain`이 빈 출력. 워크트리는 `~/.paradev/worktrees/portfolio-backtest-web/<접두사>/<N>-<slug>`).
 
-   맞으면 `superset workspaces archive <id> --local --json` → `node tools/paradev-workspace.mjs status`에서 그 블록이 사라졌는지 확인(남아 있으면 워크트리 폴더가 없는지 보고 알린다. 다음 setup이 사라진 워크트리의 블록을 정리한다) → 원본 체크아웃(`main`)에서 병합된 브랜치를 `git branch -d claude/<N>-<slug>`로 지운다(`-D`는 쓰지 않는다. `-d`는 HEAD에 병합됐는지로 판정하므로 `main` 체크아웃에서 돌린다). 하나라도 맞지 않는 워크스페이스는 소유자 승인 없이 보관하지 않는다. 탐침처럼 커밋이 없는 워크스페이스는 1번이 해당 없음이고, 2번은 그 기준 브랜치에 대해 본다.
+   맞으면 `superset workspaces archive <id> --local --json` → `node tools/paradev-workspace.mjs status`에서 그 블록이 사라졌는지 확인(남아 있으면 워크트리 폴더가 없는지 보고 알린다. 다음 setup이 사라진 워크트리의 블록을 정리한다) → 원본 체크아웃(`main`)에서 병합된 브랜치를 `git branch -d <접두사>/<N>-<slug>`로 지운다(`-D`는 쓰지 않는다. `-d`는 HEAD에 병합됐는지로 판정하므로 `main` 체크아웃에서 돌린다). 하나라도 맞지 않는 워크스페이스는 소유자 승인 없이 보관하지 않는다. 탐침처럼 커밋이 없는 워크스페이스는 1번이 해당 없음이고, 2번은 그 기준 브랜치에 대해 본다.
 
 2026-11-11 탐침(#35, Haiku low, 기준 `claude/35-worker-watch`): 위 2·3·4·5·7을 실제로 돌렸다. 결과는 [history](../history.md)에 있다.
 
