@@ -4,22 +4,21 @@
  *   < 768        bottom tabs, one column
  *   768 - 1023   icon rail, one column, charts side by side when the display is 640 or wider
  *   1024 - 1439  icon rail, two columns (panels | display and results)
- *   >= 1440      labelled sidebar, content capped
+ *   >= 1440      labelled sidebar at the left edge of the screen, content as wide as the window; home, rebalance and log
+ *                in two columns (account.css). Only the content is capped, from about a 2400px screen up (--content-max).
  * These widths are repeated in useAppWidth.ts; change both.
  */
 
 /*
  * The frame is fixed to the screen, not laid out in the page: in a browser the document then has nothing to scroll, so
  * nothing can leave the app pushed up and no body background shows below the tab bar. (The home-screen app is the one
- * place this does not hold; see the standalone blocks below.) Fixed with left and right 0 and an auto margin still
- * centres a frame narrower than the screen (max-width).
+ * place this does not hold; see the standalone blocks below.) The frame has no maximum width: the sidebar sits on the left
+ * edge of any screen. A very wide window caps the content inside it instead (--content-max, on the account screens and the lab).
  */
 .app {
   container: app / inline-size;
   position: fixed;
   inset: 0;
-  max-width: 1616px;
-  margin: 0 auto;
   overflow: hidden;
   /* Clip, unlike hidden, is not a scroll container: nothing can scroll the frame itself. */
   overflow: clip;
@@ -289,6 +288,9 @@
 .lab {
   height: 100%;
   min-height: 0;
+  /* Never reached below a 2400px screen; above it the lab stays centred in the space beside the sidebar. */
+  max-width: var(--content-max);
+  margin-inline: auto;
   display: grid;
   grid-template: "display" auto "bar" auto "body" minmax(0, 1fr) / minmax(0, 1fr);
 }

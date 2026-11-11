@@ -654,6 +654,15 @@
   color: var(--status-good);
 }
 
+/* ------------------------------------------------------------------ columns */
+
+/* Home, rebalance and log put what is read on the left and state and lists on the right (ui.tsx Columns). Below 1440 the
+   wrappers vanish and the cards stack in the order their `flow` gives. */
+.acct-cols,
+.acct-col {
+  display: contents;
+}
+
 /* ------------------------------------------------------------------ wide containers */
 
 @container app (min-width: 1024px) {
@@ -663,6 +672,27 @@
 
   .acct__in {
     max-width: 960px;
+  }
+}
+
+/* The frame has no width limit; only a very wide screen caps the content (--content-max, tokens.css). Three to two. */
+@container app (min-width: 1440px) {
+  .acct__in {
+    max-width: var(--content-max);
+  }
+
+  .acct-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: var(--space-3);
+    align-items: start;
+  }
+
+  .acct-col {
+    display: grid;
+    gap: var(--space-3);
+    align-content: start;
+    min-width: 0;
   }
 }
 

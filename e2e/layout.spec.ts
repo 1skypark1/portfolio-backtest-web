@@ -3,6 +3,7 @@
 // Runs on the synthetic fixture of e2e/fixtures (served by e2e/fixtures.ts), so it needs no real data.
 
 import type { Page } from '@playwright/test'
+import { freshGateway, useGateway } from './fixtures/account/gateway'
 import { expect, test } from './fixtures'
 import { overflowOffenders } from './overflow'
 
@@ -276,4 +277,84 @@ test('"신뢰도 자세히" scrolls the results pane and leaves the pinned frame
     display: Math.round(document.querySelector('.display')!.getBoundingClientRect().top),
   }))
   expect(scrolled).toEqual({ app: 0, lab: 0, view: 0, page: 0, display: 0 })
+})
+
+// #40: the frame has no width limit, so the sidebar sits on the left edge of any screen; home, rebalance and log put what
+// is read on the left and state and lists on the right from 1440 (three to two); only a very wide screen caps the content.
+test.describe('wide desktop', () => {
+  const rect = (page: Page, selector: string) =>
+    page.locator(selector).first().evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), width: Math.round(r.width) }
+    })
+
+  for (const width of [1440, 1920, 2560, 3200]) {
+    test(`the frame and the sidebar reach the screen edges at ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await open(page)
+      expect(await rect(page, '.app')).toMatchObject({ left: 0, width })
+      expect(await rect(page, '.nav')).toMatchObject({ left: 0, width: 224 })
+      // The lab fills the rest up to the content cap (2176 = a 2400px screen less the sidebar) and is centred beyond it.
+      const lab = await rect(page, '.lab')
+      const room = width - 224
+      expect(lab.width).toBe(Math.min(room, 2176))
+      expect(lab.left).toBe(224 + (room - lab.width) / 2)
+    })
+  }
+
+  test('the market tab has no centred cap at 1920', async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 900 })
+    await open(page)
+    await page.getByTestId('tab-market').click()
+    const inner = await rect(page, '.mkt .acct__in')
+    // The padding of the screen is 16px a side; the old 1240px cap would leave this far narrower.
+    expect(inner.width).toBe(1920 - 224 - 32)
+  })
+
+  async function columns(page: Page, tab: 'home' | 'rebalance' | 'log', width: number) {
+    await useGateway(page, freshGateway())
+    await page.setViewportSize({ width, height: 1000 })
+    await open(page)
+    await page.getByTestId(`tab-${tab}`).click()
+    await expect(page.locator('.acct-col--side')).toBeVisible()
+    await expect(page.getByTestId('gateway-error')).toHaveCount(0)
+    const main = await rect(page, '.acct-col--main')
+    const side = await rect(page, '.acct-col--side')
+    return { main, side }
+  }
+
+  for (const tab of ['home', 'rebalance', 'log'] as const) {
+    test(`${tab} is two columns, three to two, from 1440`, async ({ page }) => {
+      const { main, side } = await columns(page, tab, 1440)
+      expect(main.left).toBeLessThan(side.left)
+      expect(main.top).toBe(side.top)
+      expect(main.width / side.width).toBeGreaterThan(1.4)
+      expect(main.width / side.width).toBeLessThan(1.6)
+      // No gap or band on either side: the two columns end where the screen padding does.
+      expect(side.right).toBe(1440 - 16)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+      expect(await overflowOffenders(page)).toEqual([])
+    })
+
+    test(`${tab} is one column below 1440`, async ({ page }) => {
+      const { main, side } = await columns(page, tab, 1439)
+      expect(main.left).toBe(side.left)
+      expect(side.top).toBeGreaterThanOrEqual(main.top)
+    })
+
+    test(`${tab} keeps its columns inside the content cap on a very wide screen`, async ({ page }) => {
+      const { main, side } = await columns(page, tab, 3200)
+      const padded = 3200 - 224 - 32
+      const cap = 2176
+      expect(main.left).toBe(224 + 16 + (padded - cap) / 2)
+      expect(side.right - main.left).toBe(cap)
+    })
+  }
+
+  test('the home state line spans both columns', async ({ page }) => {
+    const { main, side } = await columns(page, 'home', 1920)
+    const state = await rect(page, '[data-testid="home-status"]')
+    expect(state.left).toBe(main.left)
+    expect(state.right).toBe(side.right)
+  })
 })

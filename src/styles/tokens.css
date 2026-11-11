@@ -40,7 +40,8 @@
   --safe-r: env(safe-area-inset-right, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-l: env(safe-area-inset-left, 0px);
-  --content-max: 1440px;
+  /* The widest the content of a tab gets: a 2400px screen less the 224px sidebar. Below that the content takes all the room. */
+  --content-max: 2176px;
 
   --plate: #e7eaed;
   --panel: #f7f8f9;

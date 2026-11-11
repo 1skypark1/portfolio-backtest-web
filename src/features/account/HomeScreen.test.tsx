@@ -56,6 +56,24 @@ describe('Home on the example answers', () => {
     expect(html).toContain('data-testid="halt-button"')
   })
 
+  it('puts the display (value, curve) in the main column and the bands, state and actions in the side column (#40)', async () => {
+    const html = await renderHome(createMemoryGateway(examples))
+    const main = html.indexOf('acct-col--main')
+    const side = html.indexOf('acct-col--side')
+    expect(main).toBeGreaterThan(-1)
+    expect(side).toBeGreaterThan(main)
+    // The state line and the heading come before both columns, so it spans them when they sit side by side.
+    expect(html.indexOf('data-testid="home-status"')).toBeLessThan(main)
+    const inMain = html.slice(main, side)
+    const inSide = html.slice(side)
+    expect(inMain).toContain('data-testid="home-total"')
+    expect(inMain).toContain('평가액 추이')
+    expect(inMain).not.toContain('data-testid="position-row"')
+    expect(inSide).toContain('data-testid="position-row"')
+    expect(inSide).toContain('data-testid="home-ledger"')
+    expect(inSide).toContain('data-testid="halt-button"')
+  })
+
   it('says a plan is executing while its bound orders wait for their fills', async () => {
     const plan = structuredClone(rawExamples.plan)
     plan.plan.state = 'EXECUTING'

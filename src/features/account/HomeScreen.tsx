@@ -8,7 +8,7 @@ import { Curve, RangeBar } from './parts'
 import { HALTED_BY_LABEL, bandLabel, codeLabel } from './labels'
 import { kst, kstLong, krw, pctText, usd } from './money'
 import { TargetDialog } from './TargetDialog'
-import { Card, ErrorBox, Loaded, errorText } from './ui'
+import { Card, Columns, ErrorBox, Loaded, errorText } from './ui'
 import { useResource, type Resource } from './useResource'
 import { useSession } from './session'
 
@@ -150,159 +150,168 @@ export function HomeView({ status, account, plan, target, reload, ui, onOpenTab,
         </div>
       ) : null}
 
-      <Loaded resource={account} reload={reload.account} what="계좌">
-        {(a) => (
+      {account.status === 'ready' ? null : <Loaded resource={account} reload={reload.account} what="계좌">{() => null}</Loaded>}
+
+      <Columns
+        main={
+          account.status === 'ready' ? (
+            <>
+              <Card testId="home-total">
+                <p className="acct-label">평가액</p>
+                <p className="acct-big">{usd(account.data.totalUsd)}</p>
+                <p className="acct-value">
+                  {krw(account.data.totalKrw)} <span className="acct-muted">· 환율 {account.data.fxUsdKrw}</span>
+                </p>
+                <p className="acct-value" data-testid="home-cash">
+                  현금(달러) {usd(account.data.cashUsd)} <span className="acct-muted">· {krw(account.data.cashKrw)}</span>
+                </p>
+                {status.halted || account.data.stale ? (
+                  <p className="acct-stale">마지막으로 읽은 값 · {kst(account.data.asOf)} (한국 시간)</p>
+                ) : (
+                  <p className="acct-muted">{kst(account.data.asOf)} 기준 (한국 시간)</p>
+                )}
+              </Card>
+
+              <Card title="평가액 추이">
+                <Curve curve={account.data.curve} />
+              </Card>
+            </>
+          ) : null
+        }
+        side={
           <>
-            <Card testId="home-total">
-              <p className="acct-label">평가액</p>
-              <p className="acct-big">{usd(a.totalUsd)}</p>
-              <p className="acct-value">
-                {krw(a.totalKrw)} <span className="acct-muted">· 환율 {a.fxUsdKrw}</span>
-              </p>
-              <p className="acct-value" data-testid="home-cash">
-                현금(달러) {usd(a.cashUsd)} <span className="acct-muted">· {krw(a.cashKrw)}</span>
-              </p>
-              {status.halted || a.stale ? (
-                <p className="acct-stale">마지막으로 읽은 값 · {kst(a.asOf)} (한국 시간)</p>
-              ) : (
-                <p className="acct-muted">{kst(a.asOf)} 기준 (한국 시간)</p>
-              )}
-            </Card>
+            {account.status === 'ready' ? (
+              <Card title="비중과 밴드">
+                {account.data.positions.length === 0 ? <p className="acct-muted">보유 종목이 없습니다.</p> : null}
+                <ul className="acct-list">
+                  {account.data.positions.map((p) => (
+                    <li className="acct-position" key={p.symbol} data-testid="position-row" data-symbol={p.symbol} data-band={p.band}>
+                      <div className="acct-position__head">
+                        <span className="acct-position__symbol">{p.symbol}</span>
+                        <span className="acct-position__band" data-band={p.band}>
+                          {bandLabel(p.band)}
+                        </span>
+                      </div>
+                      <p className="acct-value">
+                        {p.qty}주 · {usd(p.valueUsd)} <span className="acct-muted">· 현재가 {usd(p.priceUsd)}</span>
+                      </p>
+                      {p.band === 'untracked' ? (
+                        <p className="acct-muted">목표에 없는 보유입니다. 계획은 이 종목을 사거나 팔지 않습니다.</p>
+                      ) : (
+                        <>
+                          <RangeBar position={p} />
+                          <p className="acct-muted acct-position__nums">
+                            현재 {pctText(p.weightPct)} ·{' '}
+                            {p.upperPct > p.lowerPct ? `범위 ${pctText(p.lowerPct)}–${pctText(p.upperPct)}` : '범위 폭 0(밴드가 없거나 폭이 0)'} · 목표 {pctText(p.targetPct)}
+                          </p>
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            ) : null}
 
-            <Card title="평가액 추이">
-              <Curve curve={a.curve} />
-            </Card>
-
-            <Card title="비중과 밴드">
-              {a.positions.length === 0 ? <p className="acct-muted">보유 종목이 없습니다.</p> : null}
-              <ul className="acct-list">
-                {a.positions.map((p) => (
-                  <li className="acct-position" key={p.symbol} data-testid="position-row" data-symbol={p.symbol} data-band={p.band}>
-                    <div className="acct-position__head">
-                      <span className="acct-position__symbol">{p.symbol}</span>
-                      <span className="acct-position__band" data-band={p.band}>
-                        {bandLabel(p.band)}
-                      </span>
+            <Card title="상태">
+              <dl className="acct-facts">
+                <div>
+                  <dt>마지막 관측</dt>
+                  <dd>{kst(status.lastSnapshotAt)}</dd>
+                </div>
+                <div>
+                  <dt>시세 경과</dt>
+                  <dd>{status.quoteAgeSec === null ? '없음' : `${status.quoteAgeSec}초`}</dd>
+                </div>
+                <div>
+                  <dt>다음 점검</dt>
+                  <dd>{status.halted ? '정지 중' : kst(status.nextCheckAt)}</dd>
+                </div>
+                <div>
+                  <dt>미체결 주문</dt>
+                  <dd>{status.liveOrders}건</dd>
+                </div>
+                <div>
+                  <dt>장부</dt>
+                  <dd data-testid="home-ledger">
+                    {ledgerOk ? '정상' : '확인 필요'} <span className="acct-muted">· #{status.ledger.headSeq}</span>
+                  </dd>
+                </div>
+              </dl>
+              <button type="button" className="btn btn--quiet acct-btn acct-btn--link" onClick={() => onOpenTab('log')}>
+                기록 보기
+              </button>
+              {status.targetPending ? (
+                <div className="acct-pending" data-testid="target-pending">
+                  <p>
+                    목표 변경이 대기 중입니다. {kstLong(pendingView?.effectiveAt ?? status.targetPending.effectiveAt)} (한국 시간)부터 적용됩니다.
+                  </p>
+                  {pendingView ? <TargetSummary view={pendingView} /> : null}
+                  {ui.confirmCancel ? (
+                    <div className="acct-actions">
+                      <button
+                        type="button"
+                        className="btn btn--strong acct-btn"
+                        disabled={ui.busy}
+                        onClick={() => void on.cancelTarget()}
+                        data-testid="target-cancel-confirm"
+                      >
+                        대기 중인 변경 취소
+                      </button>
+                      <button type="button" className="btn acct-btn" onClick={() => on.setConfirmCancel(false)}>
+                        그대로 두기
+                      </button>
                     </div>
-                    <p className="acct-value">
-                      {p.qty}주 · {usd(p.valueUsd)} <span className="acct-muted">· 현재가 {usd(p.priceUsd)}</span>
-                    </p>
-                    {p.band === 'untracked' ? (
-                      <p className="acct-muted">목표에 없는 보유입니다. 계획은 이 종목을 사거나 팔지 않습니다.</p>
-                    ) : (
-                      <>
-                        <RangeBar position={p} />
-                        <p className="acct-muted acct-position__nums">
-                          현재 {pctText(p.weightPct)} ·{' '}
-                          {p.upperPct > p.lowerPct ? `범위 ${pctText(p.lowerPct)}–${pctText(p.upperPct)}` : '범위 폭 0(밴드가 없거나 폭이 0)'} · 목표 {pctText(p.targetPct)}
-                        </p>
-                      </>
-                    )}
-                  </li>
-                ))}
-              </ul>
+                  ) : (
+                    <button type="button" className="btn acct-btn" onClick={() => on.setConfirmCancel(true)} data-testid="target-cancel">
+                      변경 취소…
+                    </button>
+                  )}
+                </div>
+              ) : null}
+            </Card>
+
+            <Card title="조작">
+              {ui.problem ? (
+                <p className="acct-notice" role="alert" data-testid="action-error">
+                  {ui.problem}
+                </p>
+              ) : null}
+              {!status.halted ? (
+                ui.confirmHalt ? (
+                  <div className="acct-confirm" role="group" aria-label="주문 정지 확인">
+                    <p>주문을 정지하면 새 계획을 내지 않습니다. 재개는 Mac에서만 할 수 있습니다. 정지할까요?</p>
+                    <div className="acct-actions">
+                      <button
+                        type="button"
+                        className="btn btn--strong acct-btn"
+                        disabled={ui.busy}
+                        onClick={() => void on.halt()}
+                        data-testid="halt-confirm"
+                      >
+                        지금 정지
+                      </button>
+                      <button type="button" className="btn acct-btn" onClick={() => on.setConfirmHalt(false)}>
+                        취소
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button type="button" className="btn acct-btn acct-btn--block" onClick={() => on.setConfirmHalt(true)} data-testid="halt-button">
+                    주문 정지…
+                  </button>
+                )
+              ) : null}
+              <button type="button" className="btn acct-btn acct-btn--block" onClick={() => on.setTargetOpen(true)} data-testid="target-open">
+                목표 변경…
+              </button>
+              <PushToggle />
+              <button type="button" className="btn btn--quiet acct-btn acct-btn--block" onClick={() => void on.signOut()} disabled={ui.busy} data-testid="logout">
+                로그아웃
+              </button>
             </Card>
           </>
-        )}
-      </Loaded>
-
-      <Card title="상태">
-        <dl className="acct-facts">
-          <div>
-            <dt>마지막 관측</dt>
-            <dd>{kst(status.lastSnapshotAt)}</dd>
-          </div>
-          <div>
-            <dt>시세 경과</dt>
-            <dd>{status.quoteAgeSec === null ? '없음' : `${status.quoteAgeSec}초`}</dd>
-          </div>
-          <div>
-            <dt>다음 점검</dt>
-            <dd>{status.halted ? '정지 중' : kst(status.nextCheckAt)}</dd>
-          </div>
-          <div>
-            <dt>미체결 주문</dt>
-            <dd>{status.liveOrders}건</dd>
-          </div>
-          <div>
-            <dt>장부</dt>
-            <dd data-testid="home-ledger">
-              {ledgerOk ? '정상' : '확인 필요'} <span className="acct-muted">· #{status.ledger.headSeq}</span>
-            </dd>
-          </div>
-        </dl>
-        <button type="button" className="btn btn--quiet acct-btn acct-btn--link" onClick={() => onOpenTab('log')}>
-          기록 보기
-        </button>
-        {status.targetPending ? (
-          <div className="acct-pending" data-testid="target-pending">
-            <p>
-              목표 변경이 대기 중입니다. {kstLong(pendingView?.effectiveAt ?? status.targetPending.effectiveAt)} (한국 시간)부터 적용됩니다.
-            </p>
-            {pendingView ? <TargetSummary view={pendingView} /> : null}
-            {ui.confirmCancel ? (
-              <div className="acct-actions">
-                <button
-                  type="button"
-                  className="btn btn--strong acct-btn"
-                  disabled={ui.busy}
-                  onClick={() => void on.cancelTarget()}
-                  data-testid="target-cancel-confirm"
-                >
-                  대기 중인 변경 취소
-                </button>
-                <button type="button" className="btn acct-btn" onClick={() => on.setConfirmCancel(false)}>
-                  그대로 두기
-                </button>
-              </div>
-            ) : (
-              <button type="button" className="btn acct-btn" onClick={() => on.setConfirmCancel(true)} data-testid="target-cancel">
-                변경 취소…
-              </button>
-            )}
-          </div>
-        ) : null}
-      </Card>
-
-      <Card title="조작">
-        {ui.problem ? (
-          <p className="acct-notice" role="alert" data-testid="action-error">
-            {ui.problem}
-          </p>
-        ) : null}
-        {!status.halted ? (
-          ui.confirmHalt ? (
-            <div className="acct-confirm" role="group" aria-label="주문 정지 확인">
-              <p>주문을 정지하면 새 계획을 내지 않습니다. 재개는 Mac에서만 할 수 있습니다. 정지할까요?</p>
-              <div className="acct-actions">
-                <button
-                  type="button"
-                  className="btn btn--strong acct-btn"
-                  disabled={ui.busy}
-                  onClick={() => void on.halt()}
-                  data-testid="halt-confirm"
-                >
-                  지금 정지
-                </button>
-                <button type="button" className="btn acct-btn" onClick={() => on.setConfirmHalt(false)}>
-                  취소
-                </button>
-              </div>
-            </div>
-          ) : (
-            <button type="button" className="btn acct-btn acct-btn--block" onClick={() => on.setConfirmHalt(true)} data-testid="halt-button">
-              주문 정지…
-            </button>
-          )
-        ) : null}
-        <button type="button" className="btn acct-btn acct-btn--block" onClick={() => on.setTargetOpen(true)} data-testid="target-open">
-          목표 변경…
-        </button>
-        <PushToggle />
-        <button type="button" className="btn btn--quiet acct-btn acct-btn--block" onClick={() => void on.signOut()} disabled={ui.busy} data-testid="logout">
-          로그아웃
-        </button>
-      </Card>
+        }
+      />
 
       {plan.status === 'error' ? <ErrorBox error={plan.error} onRetry={reload.plan} /> : null}
       {target.status === 'error' ? <ErrorBox error={target.error} onRetry={reload.target} /> : null}

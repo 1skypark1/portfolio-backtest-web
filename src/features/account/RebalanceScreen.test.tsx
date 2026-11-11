@@ -62,6 +62,22 @@ describe('The plan card', () => {
     expect(funded).not.toContain('data-testid="manual-unfunded"')
   })
 
+  it('puts the plan, the after weights and the manual steps in the main column, and dollars, skip and the aside in the side column (#40)', async () => {
+    const html = await renderPlan('PROPOSED')
+    const main = html.indexOf('acct-col--main')
+    const side = html.indexOf('acct-col--side')
+    expect(main).toBeGreaterThan(-1)
+    expect(side).toBeGreaterThan(main)
+    const inMain = html.slice(main, side)
+    const inSide = html.slice(side)
+    expect(inMain).toContain('data-testid="plan"')
+    expect(inMain).toContain('data-testid="plan-after"')
+    expect(inMain).toContain('data-testid="manual-guide"')
+    expect(inSide).toContain('data-testid="plan-dollars"')
+    expect(inSide).toContain('data-testid="skip-button"')
+    expect(inMain).not.toContain('data-testid="skip-button"')
+  })
+
   it('shows a proposed plan with its cutoff and the skip button', async () => {
     const html = await renderPlan('PROPOSED')
     expect(html).toContain('검토 대기')

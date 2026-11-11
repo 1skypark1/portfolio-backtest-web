@@ -6,7 +6,7 @@ import { createLogFeed, type LogFeed, type LogFeedState } from './logFeed'
 import { LOG_KINDS, codeLabel, kindLabel, sideLabel, sideTone } from './labels'
 import { diffTone, kst, pctText, signedPctText, usd } from './money'
 import { useSession } from './session'
-import { Card, ErrorBox, Loaded } from './ui'
+import { Card, Columns, ErrorBox, Loaded } from './ui'
 import { useResource } from './useResource'
 
 export function LogScreen() {
@@ -19,50 +19,55 @@ export function LogScreen() {
     <div className="acct-stack" data-testid="log">
       <h1 className="acct-h1">기록</h1>
 
-      <Card title="체결과 시뮬레이션 가정" testId="fills-summary">
-        <Loaded resource={fills.state} reload={fills.reload} what="체결 요약">
-          {(f) =>
-            f.count === 0 ? (
-              <p className="acct-muted">체결 기록이 아직 없습니다. 토스 앱에서 낸 주문이 체결되고 대사가 끝나면 여기에 쌓입니다.</p>
-            ) : (
-              <>
-                <dl className="acct-facts">
-                  <div>
-                    <dt>체결</dt>
-                    <dd>{f.count}건 <span className="acct-muted">· {f.since}부터</span></dd>
-                  </div>
-                  <div>
-                    <dt>계획 가격 대비 평균 차이</dt>
-                    <dd className={`tone-${diffTone(f.meanDiffPct)}`}>{signedPctText(f.meanDiffPct)}</dd>
-                  </div>
-                  {f.meanCloseDiffPct !== undefined ? (
-                    <div>
-                      <dt>종가 대비 평균 차이</dt>
-                      <dd className={`tone-${diffTone(f.meanCloseDiffPct)}`}>{signedPctText(f.meanCloseDiffPct)}</dd>
-                    </div>
-                  ) : null}
-                  <div>
-                    <dt>계획이 가정한 슬리피지</dt>
-                    <dd>{pctText(f.assumedSlipPct)}</dd>
-                  </div>
-                </dl>
-                <p className="acct-muted">평균 차이가 가정보다 늘 크면 백테스트의 거래 비용 가정이 낙관적이라는 뜻입니다. 양수는 불리한 쪽입니다(매수가 기준가보다 비싸거나 매도가 싸게 체결됨). 아래 체결 줄도 같은 부호입니다. 기준은 계획을 만든 시세이고, 종가와의 차이는 그날 종가가 정해진 뒤에 채워집니다.</p>
-              </>
-            )
-          }
-        </Loaded>
-      </Card>
+      <Columns
+        main={
+          <>
+            <Card title="체결과 시뮬레이션 가정" testId="fills-summary" flow={1}>
+              <Loaded resource={fills.state} reload={fills.reload} what="체결 요약">
+                {(f) =>
+                  f.count === 0 ? (
+                    <p className="acct-muted">체결 기록이 아직 없습니다. 토스 앱에서 낸 주문이 체결되고 대사가 끝나면 여기에 쌓입니다.</p>
+                  ) : (
+                    <>
+                      <dl className="acct-facts">
+                        <div>
+                          <dt>체결</dt>
+                          <dd>{f.count}건 <span className="acct-muted">· {f.since}부터</span></dd>
+                        </div>
+                        <div>
+                          <dt>계획 가격 대비 평균 차이</dt>
+                          <dd className={`tone-${diffTone(f.meanDiffPct)}`}>{signedPctText(f.meanDiffPct)}</dd>
+                        </div>
+                        {f.meanCloseDiffPct !== undefined ? (
+                          <div>
+                            <dt>종가 대비 평균 차이</dt>
+                            <dd className={`tone-${diffTone(f.meanCloseDiffPct)}`}>{signedPctText(f.meanCloseDiffPct)}</dd>
+                          </div>
+                        ) : null}
+                        <div>
+                          <dt>계획이 가정한 슬리피지</dt>
+                          <dd>{pctText(f.assumedSlipPct)}</dd>
+                        </div>
+                      </dl>
+                      <p className="acct-muted">평균 차이가 가정보다 늘 크면 백테스트의 거래 비용 가정이 낙관적이라는 뜻입니다. 양수는 불리한 쪽입니다(매수가 기준가보다 비싸거나 매도가 싸게 체결됨). 아래 체결 줄도 같은 부호입니다. 기준은 계획을 만든 시세이고, 종가와의 차이는 그날 종가가 정해진 뒤에 채워집니다.</p>
+                    </>
+                  )
+                }
+              </Loaded>
+            </Card>
 
-      <Card title="장부" testId="ledger-state">
-        <p className="acct-value">
-          {ledgerOk ? '정상' : '확인 필요'} <span className="acct-muted">· #{status.ledger.headSeq} · 해시 {status.ledger.headHashPrefix}</span>
-        </p>
-        <p className="acct-muted">
-          마지막 대사 {kst(status.ledger.lastReconcileAt)} · {status.ledger.reconcileOk === null ? '아직 없음' : status.ledger.reconcileOk ? '이상 없음' : '이상 있음'} (한국 시간)
-        </p>
-      </Card>
-
-      <Entries />
+            <Card title="장부" testId="ledger-state" flow={2}>
+              <p className="acct-value">
+                {ledgerOk ? '정상' : '확인 필요'} <span className="acct-muted">· #{status.ledger.headSeq} · 해시 {status.ledger.headHashPrefix}</span>
+              </p>
+              <p className="acct-muted">
+                마지막 대사 {kst(status.ledger.lastReconcileAt)} · {status.ledger.reconcileOk === null ? '아직 없음' : status.ledger.reconcileOk ? '이상 없음' : '이상 있음'} (한국 시간)
+              </p>
+            </Card>
+          </>
+        }
+        side={<Entries />}
+      />
     </div>
   )
 }
@@ -88,7 +93,7 @@ function Entries() {
   const { phase: state, items, next, error } = view
 
   return (
-    <Card title="사건" testId="log-entries">
+    <Card title="사건" testId="log-entries" flow={3}>
       <label className="field">
         <span className="field__label">종류</span>
         <select className="select acct-select" value={kind} onChange={(event) => setKind(event.target.value)} data-testid="log-kind">
