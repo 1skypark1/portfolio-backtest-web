@@ -2,6 +2,14 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-11: 워크스페이스 포트 범위를 6100–6299로 옮김 (같은 창, Claude Fable 5.2)
+
+- 소유자 지적: #33 보고에서 다른 프로젝트와의 겹침을 "그쪽 범위 끝을 5599로 내릴지" 물었더니, 이쪽에서 겹치지 않는 번호를 고르라고 했다. 범위를 5600–5999에서 6100–6299(블록 20개)로 옮겼다. 다른 프로젝트의 5400–5999 밖이고 X11(6000–6063), Redis(6379), 브라우저가 막는 포트(6000, 6566, 6665–6669)를 피했다. 정할 때 이 Mac의 6000–6499에 듣는 프로세스는 없었다. 다른 프로젝트는 건드리지 않았다.
+- 바꾼 것: `tools/paradev-workspace.mjs`의 `FIRST_PORT`·`LAST_PORT`와 그 테스트(범위를 숫자로 고정하는 테스트 포함), `.paradev/config.toml` 주석, 프로세스·결정(3, 5)·마찰 F39(Seen 2)·progress. #33 1차 검토의 차단 1(스토리 5 부분 구현)은 이것으로 풀렸다. 명세 #32의 "5600"은 이슈 댓글로 정정했다.
+- 검토: 상수와 문서만 바꾼 좁은 후속이라 새 독립 검토는 받지 않았다. 계수에 넣지 않는다.
+- 게이트(원본 체크아웃, 트리 `cb370cb6ef0a`): `check` 통과(vitest 944·건너뜀 2(`check:data`가 돌린다), pytest 950, 도구 124·건너뜀 0), `check:data` 통과(`calendar.fresh` 1거래일, 대조 371건 차이 0, wasm↔native 차이 0). e2e·cargo-deny·`build:public`·gitleaks는 `merge-lock.sh push`가 돌렸다.
+- 아래 두 항목(같은 날 병합과 탐침)의 5600 숫자는 옮기기 전 값이다.
+
 ## 2026-11-11: #33 병합 뒤 워크스페이스 탐침 (같은 창, Claude Fable 5.2)
 
 - `main` `015cebb`에서 에이전트 없는 로컬 워크스페이스를 만들었다: `superset workspaces create --local --project <id> --name "#33 probe" --branch claude/33-probe --skip-branch-prefix`. `--local`이 없으면 계정에 따라 클라우드에 만들어지므로 늘 붙인다. 워크트리는 `~/.paradev/worktrees/portfolio-backtest-web/claude/33-probe`에 생겼다.
