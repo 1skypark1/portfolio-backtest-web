@@ -74,6 +74,22 @@ describe('Home on the example answers', () => {
     expect(inSide).toContain('data-testid="halt-button"')
   })
 
+  it('keeps the loading line in the main column while the account is read, so the side column is not left next to a blank (#40)', async () => {
+    const gw = createMemoryGateway(examples)
+    const status = await gw.getStatus()
+    const value: SessionValue = { status, gateway: gw, reload: async () => {}, expire: noop, signOut: async () => {} }
+    const html = renderToString(
+      <SessionContext.Provider value={value}>
+        <HomeView status={status} account={{ status: 'loading' }} plan={{ status: 'loading' }} target={{ status: 'loading' }} reload={{ account: noop, plan: noop, target: noop }} ui={idle} onOpenTab={noop} on={handlers} />
+      </SessionContext.Provider>,
+    )
+    const main = html.indexOf('acct-col--main')
+    const side = html.indexOf('acct-col--side')
+    expect(html.slice(main, side)).toContain('계좌')
+    expect(html.slice(main, side)).toContain('읽는 중')
+    expect(html.slice(side)).not.toContain('data-testid="position-row"')
+  })
+
   it('says a plan is executing while its bound orders wait for their fills', async () => {
     const plan = structuredClone(rawExamples.plan)
     plan.plan.state = 'EXECUTING'

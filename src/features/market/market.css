@@ -4,7 +4,7 @@
   max-width: 1240px;
 }
 
-/* From 1440 the market table uses the width the window gives it (the cap above was for the old centred frame). */
+/* From 1440 the table uses the width the window gives it; the cap above still holds below 1440, where nothing changed. */
 @container app (min-width: 1440px) {
   .mkt .acct__in {
     max-width: var(--content-max);

@@ -150,8 +150,6 @@ export function HomeView({ status, account, plan, target, reload, ui, onOpenTab,
         </div>
       ) : null}
 
-      {account.status === 'ready' ? null : <Loaded resource={account} reload={reload.account} what="계좌">{() => null}</Loaded>}
-
       <Columns
         main={
           account.status === 'ready' ? (
@@ -176,7 +174,11 @@ export function HomeView({ status, account, plan, target, reload, ui, onOpenTab,
                 <Curve curve={account.data.curve} />
               </Card>
             </>
-          ) : null
+          ) : (
+            <Loaded resource={account} reload={reload.account} what="계좌">
+              {() => null}
+            </Loaded>
+          )
         }
         side={
           <>

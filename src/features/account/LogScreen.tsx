@@ -22,7 +22,7 @@ export function LogScreen() {
       <Columns
         main={
           <>
-            <Card title="체결과 시뮬레이션 가정" testId="fills-summary" flow={1}>
+            <Card title="체결과 시뮬레이션 가정" testId="fills-summary">
               <Loaded resource={fills.state} reload={fills.reload} what="체결 요약">
                 {(f) =>
                   f.count === 0 ? (
@@ -56,7 +56,7 @@ export function LogScreen() {
               </Loaded>
             </Card>
 
-            <Card title="장부" testId="ledger-state" flow={2}>
+            <Card title="장부" testId="ledger-state">
               <p className="acct-value">
                 {ledgerOk ? '정상' : '확인 필요'} <span className="acct-muted">· #{status.ledger.headSeq} · 해시 {status.ledger.headHashPrefix}</span>
               </p>
@@ -93,7 +93,7 @@ function Entries() {
   const { phase: state, items, next, error } = view
 
   return (
-    <Card title="사건" testId="log-entries" flow={3}>
+    <Card title="사건" testId="log-entries">
       <label className="field">
         <span className="field__label">종류</span>
         <select className="select acct-select" value={kind} onChange={(event) => setKind(event.target.value)} data-testid="log-kind">

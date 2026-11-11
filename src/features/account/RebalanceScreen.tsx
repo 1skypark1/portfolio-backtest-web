@@ -7,7 +7,7 @@ import type { Contribution, Gateway, Plan } from '../../api/gateway'
 import { calculateContribution, skipPlan } from './accountActions'
 import { MATCH_LABEL, TIF_LABEL, VARIANT_LABEL, codeLabel, sideLabel, sideTone } from './labels'
 import { kst, pctText, usd } from './money'
-import { Card, Columns, Loaded, flowStyle } from './ui'
+import { Card, Columns, Loaded } from './ui'
 import { useResource } from './useResource'
 import { useSession } from './session'
 
@@ -15,7 +15,7 @@ export function RebalanceScreen() {
   const session = useSession()
   const { status, gateway } = session
   const plan = useResource((signal, gw) => gw.getPlansCurrent(signal), [])
-  const contribution = <ContributionForm gateway={gateway} flow={6} />
+  const contribution = <ContributionForm gateway={gateway} />
 
   return (
     <div className="acct-stack" data-testid="rebalance">
@@ -26,20 +26,22 @@ export function RebalanceScreen() {
         </div>
       ) : null}
       {plan.state.status !== 'ready' ? (
-        <>
-          <Loaded resource={plan.state} reload={plan.reload} what="계획">
-            {() => null}
-          </Loaded>
-          {contribution}
-        </>
+        <Columns
+          main={
+            <Loaded resource={plan.state} reload={plan.reload} what="계획">
+              {() => null}
+            </Loaded>
+          }
+          side={contribution}
+        />
       ) : plan.state.data ? (
-        <PlanView gateway={gateway} plan={plan.state.data} halted={status.halted} onChanged={plan.reload} aside={contribution} />
+        <PlanView gateway={gateway} plan={plan.state.data} halted={status.halted} onChanged={plan.reload} sideEnd={contribution} />
       ) : (
         <Columns
           main={
-            <Card testId="no-plan" flow={1}>
+            <Card testId="no-plan">
               <p className="acct-value">지금 검토할 계획이 없습니다.</p>
-              <p className="acct-muted">밴드를 벗어나거나 정해진 날이 오면, 장이 열려 있는 동안 계획이 나옵니다. 추가 자금은 아래에서 미리 계산해 볼 수 있습니다.</p>
+              <p className="acct-muted">밴드를 벗어나거나 정해진 날이 오면, 장이 열려 있는 동안 계획이 나옵니다. 추가 자금은 미리 계산해 볼 수 있습니다.</p>
             </Card>
           }
           side={contribution}
@@ -51,9 +53,10 @@ export function RebalanceScreen() {
 
 /**
  * One plan as the gateway shows it: proposed, executing (every leg bound, §8.5 P11, P13), or done or skipped today. Main column:
- * the plan, the weights after it and how to place it by hand. Side column: dollars, skipping, and `aside` (the extra-funds calculator).
+ * the plan, its dollars and the weights after it. Side column: how to place it by hand, skipping, and `sideEnd` (the extra-funds
+ * calculator). The cards are in the one-column order, cut in two (see Columns).
  */
-export function PlanView({ gateway, plan, halted, onChanged, aside }: { gateway: Gateway; plan: Plan; halted: boolean; onChanged(): void; aside?: ReactNode }) {
+export function PlanView({ gateway, plan, halted, onChanged, sideEnd }: { gateway: Gateway; plan: Plan; halted: boolean; onChanged(): void; sideEnd?: ReactNode }) {
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -79,7 +82,7 @@ export function PlanView({ gateway, plan, halted, onChanged, aside }: { gateway:
     <Columns
       main={
         <>
-          <Card flow={1}>
+          <Card>
             <div className="acct-plan" data-testid="plan" data-funded={String(plan.funded)} data-state={plan.state}>
               <div className="acct-plan__head">
                 <p className="acct-plan__state" data-testid="plan-state">
@@ -150,52 +153,7 @@ export function PlanView({ gateway, plan, halted, onChanged, aside }: { gateway:
             </dl>
           </Card>
 
-          {plan.after.length > 0 ? (
-            <Card title="변경 후 비중" testId="plan-after" flow={3}>
-              <ul className="acct-list">
-                {plan.after.map((a) => (
-                  <li className="acct-after" key={a.symbol}>
-                    <span className="acct-after__symbol">{a.symbol}</span>
-                    <span className="acct-value">{pctText(a.weightPct)}</span>
-                  </li>
-                ))}
-              </ul>
-              <p className="acct-muted">계획을 만든 시세에서, 목표 종목 평가액에 계획에 쓰는 현금을 더한 값을 100%로 잰 비중입니다. 홈의 현재 비중(현금 제외)과는 분모가 달라 그대로 비교할 수 없습니다.</p>
-            </Card>
-          ) : null}
-
-          <Card title="토스 앱에서 직접 내기" testId="manual-guide" flow={4}>
-            <p className="acct-value">이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.</p>
-            <ol className="acct-steps">
-              {plan.funded ? (
-                <li>위 주문 목록의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.</li>
-              ) : (
-                <li data-testid="manual-unfunded">
-                  달러가 부족하니 이 계획의 매수 주문은 아직 내지 않습니다. 달러가 부족한 계획에는 아무 주문도 묶이지 않고, 이 계획은 컷오프 뒤 첫 점검에서 만료됩니다. 이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다. 환전한 뒤 다음 점검에서 새로 나오는 계획을 기다립니다.
-                </li>
-              )}
-              {!plan.funded && sellsOnly ? (
-                <li data-testid="manual-sells-only">
-                  매도는 따로 있는 “매도만” 계획으로 토스 앱에서 낼 수 있습니다. 매도는 그 계획에 묶이고(이 목록의 매도 줄에도 “묶임”으로 보입니다), 다 묶이면 그 계획이 실행 중이 되었다가 체결되고 대사가 이상 없으면 완료됩니다. 실행 중에는 새 계획이 나오지 않고, 매수는 매도 대금을 쓸 수 있게 된 뒤의 점검에서 새 계획으로 나옵니다.
-                </li>
-              ) : null}
-              <li>
-                컷오프 {kst(plan.cutoffAt)}(한국 시간) 전에 냅니다. 컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다. 컷오프는 정규장 마감보다 이르고, 조기 마감일은 이 시각에 이미 반영되어 있습니다.
-              </li>
-              {plan.funded ? (
-                <>
-                  <li>낸 뒤 다음 점검에서 주문이 이 목록과 맞으면 “묶임”으로 바뀝니다. 수량이 다르면 “수량이 다름”으로 보입니다.</li>
-                  <li>모든 다리가 묶이면 계획은 “실행 중”이 되고, 컷오프가 지나도 만료되지 않습니다. 묶인 주문이 모두 체결되고 대사가 이상 없으면 완료됩니다. 종가에 체결되면 마감 뒤 점검에서 완료됩니다.</li>
-                  <li>묶인 주문이 체결되지 않거나 일부만 체결된 채 끝나면, 또는 컷오프까지 일부 다리만 묶이면 계획은 만료됩니다. 실행 중에는 새 계획이 나오지 않습니다.</li>
-                </>
-              ) : null}
-            </ol>
-          </Card>
-        </>
-      }
-      side={
-        <>
-          <Card title="달러" testId="plan-dollars" flow={2}>
+          <Card title="달러" testId="plan-dollars">
             <dl className="acct-facts">
               <div>
                 <dt>쓸 수 있는 달러</dt>
@@ -230,8 +188,53 @@ export function PlanView({ gateway, plan, halted, onChanged, aside }: { gateway:
             ) : null}
           </Card>
 
+          {plan.after.length > 0 ? (
+            <Card title="변경 후 비중" testId="plan-after">
+              <ul className="acct-list">
+                {plan.after.map((a) => (
+                  <li className="acct-after" key={a.symbol}>
+                    <span className="acct-after__symbol">{a.symbol}</span>
+                    <span className="acct-value">{pctText(a.weightPct)}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="acct-muted">계획을 만든 시세에서, 목표 종목 평가액에 계획에 쓰는 현금을 더한 값을 100%로 잰 비중입니다. 홈의 현재 비중(현금 제외)과는 분모가 달라 그대로 비교할 수 없습니다.</p>
+            </Card>
+          ) : null}
+        </>
+      }
+      side={
+        <>
+          <Card title="토스 앱에서 직접 내기" testId="manual-guide">
+            <p className="acct-value">이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.</p>
+            <ol className="acct-steps">
+              {plan.funded ? (
+                <li>위 주문 목록의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.</li>
+              ) : (
+                <li data-testid="manual-unfunded">
+                  달러가 부족하니 이 계획의 매수 주문은 아직 내지 않습니다. 달러가 부족한 계획에는 아무 주문도 묶이지 않고, 이 계획은 컷오프 뒤 첫 점검에서 만료됩니다. 이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다. 환전한 뒤 다음 점검에서 새로 나오는 계획을 기다립니다.
+                </li>
+              )}
+              {!plan.funded && sellsOnly ? (
+                <li data-testid="manual-sells-only">
+                  매도는 따로 있는 “매도만” 계획으로 토스 앱에서 낼 수 있습니다. 매도는 그 계획에 묶이고(이 목록의 매도 줄에도 “묶임”으로 보입니다), 다 묶이면 그 계획이 실행 중이 되었다가 체결되고 대사가 이상 없으면 완료됩니다. 실행 중에는 새 계획이 나오지 않고, 매수는 매도 대금을 쓸 수 있게 된 뒤의 점검에서 새 계획으로 나옵니다.
+                </li>
+              ) : null}
+              <li>
+                컷오프 {kst(plan.cutoffAt)}(한국 시간) 전에 냅니다. 컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다. 컷오프는 정규장 마감보다 이르고, 조기 마감일은 이 시각에 이미 반영되어 있습니다.
+              </li>
+              {plan.funded ? (
+                <>
+                  <li>낸 뒤 다음 점검에서 주문이 이 목록과 맞으면 “묶임”으로 바뀝니다. 수량이 다르면 “수량이 다름”으로 보입니다.</li>
+                  <li>모든 다리가 묶이면 계획은 “실행 중”이 되고, 컷오프가 지나도 만료되지 않습니다. 묶인 주문이 모두 체결되고 대사가 이상 없으면 완료됩니다. 종가에 체결되면 마감 뒤 점검에서 완료됩니다.</li>
+                  <li>묶인 주문이 체결되지 않거나 일부만 체결된 채 끝나면, 또는 컷오프까지 일부 다리만 묶이면 계획은 만료됩니다. 실행 중에는 새 계획이 나오지 않습니다.</li>
+                </>
+              ) : null}
+            </ol>
+          </Card>
+
           {open && !halted ? (
-            <Card title="건너뛰기" flow={5}>
+            <Card title="건너뛰기">
               <p className="acct-muted">이번 계획을 내지 않기로 하면 건너뜁니다. 같은 이유와 같은 이탈 종목이면 다시 알리지 않고, 이탈 종목이 바뀌거나 정기 리밸런싱일이 오면 다시 알립니다.</p>
               {error ? (
                 <p className="acct-notice" role="alert" data-testid="skip-error">
@@ -255,7 +258,7 @@ export function PlanView({ gateway, plan, halted, onChanged, aside }: { gateway:
             </Card>
           ) : null}
 
-          {aside}
+          {sideEnd}
         </>
       }
     />
@@ -264,7 +267,7 @@ export function PlanView({ gateway, plan, halted, onChanged, aside }: { gateway:
 
 const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/
 
-function ContributionForm({ gateway, flow }: { gateway: Gateway; flow: number }) {
+function ContributionForm({ gateway }: { gateway: Gateway }) {
   const [text, setText] = useState('')
   const [result, setResult] = useState<Contribution | null>(null)
   const [error, setError] = useState('')
@@ -286,7 +289,6 @@ function ContributionForm({ gateway, flow }: { gateway: Gateway; flow: number })
   return (
     <form
       className="acct-card"
-      style={flowStyle(flow)}
       data-testid="contribution-form"
       onSubmit={(event) => {
         event.preventDefault()

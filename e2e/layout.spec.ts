@@ -318,8 +318,9 @@ test.describe('wide desktop', () => {
     await page.getByTestId(`tab-${tab}`).click()
     await expect(page.locator('.acct-col--side')).toBeVisible()
     await expect(page.getByTestId('gateway-error')).toHaveCount(0)
-    const main = await rect(page, '.acct-col--main')
-    const side = await rect(page, '.acct-col--side')
+    // The wrappers are display: contents below 1440 (no box of their own), so the columns are measured by their first card.
+    const main = await rect(page, '.acct-col--main > *')
+    const side = await rect(page, '.acct-col--side > *')
     return { main, side }
   }
 
@@ -339,7 +340,8 @@ test.describe('wide desktop', () => {
     test(`${tab} is one column below 1440`, async ({ page }) => {
       const { main, side } = await columns(page, tab, 1439)
       expect(main.left).toBe(side.left)
-      expect(side.top).toBeGreaterThanOrEqual(main.top)
+      expect(main.width).toBe(side.width)
+      expect(side.top).toBeGreaterThan(main.top)
     })
 
     test(`${tab} keeps its columns inside the content cap on a very wide screen`, async ({ page }) => {
@@ -350,6 +352,20 @@ test.describe('wide desktop', () => {
       expect(side.right - main.left).toBe(cap)
     })
   }
+
+  test('rebalance keeps its one-column order below 1440, on the phone and the iPad', async ({ page }) => {
+    for (const width of [390, 820, 1439]) {
+      await useGateway(page, freshGateway())
+      await page.setViewportSize({ width, height: 1000 })
+      await open(page)
+      await page.getByTestId('tab-rebalance').click()
+      await expect(page.getByTestId('contribution-form')).toBeVisible()
+      const tops = await page.evaluate(() =>
+        ['plan', 'plan-dollars', 'plan-after', 'manual-guide', 'skip-button', 'contribution-form'].map((id) => document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect().top),
+      )
+      expect(tops, `at ${width}`).toEqual([...tops].sort((a, b) => a - b))
+    }
+  })
 
   test('the home state line spans both columns', async ({ page }) => {
     const { main, side } = await columns(page, 'home', 1920)

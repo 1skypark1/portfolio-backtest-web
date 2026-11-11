@@ -13,7 +13,7 @@
  * The frame is fixed to the screen, not laid out in the page: in a browser the document then has nothing to scroll, so
  * nothing can leave the app pushed up and no body background shows below the tab bar. (The home-screen app is the one
  * place this does not hold; see the standalone blocks below.) The frame has no maximum width: the sidebar sits on the left
- * edge of any screen. A very wide window caps the content inside it instead (--content-max, on the account screens and the lab).
+ * edge of any screen. A very wide window caps the content inside it instead (--content-max, on the account screens, the market table and the lab).
  */
 .app {
   container: app / inline-size;
