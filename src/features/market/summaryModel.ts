@@ -1,0 +1,121 @@
+// What the 시장 요약 (GLOSSARY) draws, and the text both the summary and the table write a change with. Pure: every number comes from
+// summarizeMarketAsset (src/lib/market.ts) and every order from sortMarketRows, so the summary and the table cannot disagree.
+// No verdict: a bar's length is the size of the chosen period's change, its colour is only the sign of a price.
+
+import { signedPct, tone, type Tone } from '../../lib/format'
+import { sortMarketRows, type MarketKind, type MarketRow, type MarketSortKey } from '../../lib/market'
+
+export const MARKET_PERIODS = [
+  { label: '1D', key: 'change1d' },
+  { label: '1W', key: 'change1w' },
+  { label: '1M', key: 'change1m' },
+  { label: '3M', key: 'change3m' },
+  { label: 'YTD', key: 'ytd' },
+  { label: '1Y', key: 'change1y' },
+] as const satisfies readonly { label: string; key: MarketSortKey }[]
+
+export type MarketPeriod = (typeof MARKET_PERIODS)[number]['label']
+export const DEFAULT_PERIOD: MarketPeriod = '1M'
+
+export const periodKey = (period: MarketPeriod): MarketSortKey => MARKET_PERIODS.find((p) => p.label === period)!.key
+
+/** A 금리 자산 change in bp: one decimal at most, a real minus sign, no sign on zero. `value` is already in bp (src/lib/market.ts). */
+export function bpText(value: number): string {
+  const rounded = Math.round(value * 10) / 10
+  return `${rounded > 0 ? '+' : rounded < 0 ? '−' : ''}${Math.abs(rounded).toLocaleString('en-US', { maximumFractionDigits: 1 })}bp`
+}
+
+/** A change as the screen writes it: bp for a 금리 자산, a signed percent for a price, a dash when it cannot be formed. */
+export function changeText(value: number | null, kind: MarketKind): string {
+  if (value === null) return '—'
+  return kind === 'rate' ? bpText(value) : signedPct(value)
+}
+
+/** The colour follows the number as shown: a change that rounds to 0bp is not drawn up or down. */
+export function changeTone(value: number, kind: MarketKind): Tone {
+  return tone(kind === 'rate' ? Math.round(value * 10) / 10 : value)
+}
+
+/**
+ * How a row is drawn. `up`/`down`/`flat` are a price's sign; `rate` is neutral grey (a rate rising is neither good nor bad);
+ * `review` has no colour at all, because a number that failed a market check must not be coloured as if it were sound.
+ */
+export type SummaryLook = Tone | 'rate' | 'review'
+
+export interface SummaryEntry {
+  row: MarketRow
+  value: number | null
+  text: string
+  look: SummaryLook
+  /** The change as a signed share of the block's scale, -1 to 1; null when there is no value. */
+  share: number | null
+  /** 52주 위치, 0 to 1; null (blank, never estimated) when the series is too short for a 52-week range. */
+  position: number | null
+}
+
+export interface SummaryBlock {
+  kind: MarketKind
+  entries: SummaryEntry[]
+  /** The round bound of the bars, in the unit of the values (a fraction for prices, bp for rates); null when nothing has a value. */
+  scale: number | null
+  scaleText: string | null
+}
+
+const NICE_STEPS = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]
+
+/** The smallest round number (1, 1.5, 2, 2.5, 3, 4, 5, 6, 8 times a power of ten) at or above `x`. */
+function niceMax(x: number): number {
+  const bound = Number(x.toPrecision(6)) // a binary-float tail must not push 1.00% up to the next step
+  const exponent = 10 ** Math.floor(Math.log10(bound))
+  for (const step of NICE_STEPS) if (step * exponent >= bound) return Number((step * exponent).toPrecision(6))
+  return 10 * exponent
+}
+
+function block(kind: MarketKind, ranked: readonly MarketRow[], key: MarketSortKey): SummaryBlock {
+  const values = ranked.map((row) => row[key] as number | null)
+  const largest = Math.max(0, ...values.map((v) => (v === null ? 0 : Math.abs(v))))
+  const scale = values.some((v) => v !== null) ? niceMax(largest > 0 ? largest : 1e-9) : null
+  const entries = ranked.map((row, i): SummaryEntry => {
+    const value = values[i]!
+    const review = row.check.state === 'needsReview'
+    const look: SummaryLook = review ? 'review' : kind === 'rate' ? 'rate' : value === null ? 'flat' : changeTone(value, kind)
+    return {
+      row,
+      value,
+      text: changeText(value, kind),
+      look,
+      share: value === null || scale === null ? null : Math.max(-1, Math.min(1, value / scale)),
+      position: row.rangePosition,
+    }
+  })
+  const scaleText = scale === null ? null : kind === 'rate' ? `${scale}bp` : `${Number((scale * 100).toPrecision(6))}%`
+  return { kind, entries, scale, scaleText }
+}
+
+/** The two ranked blocks for one period: prices and 금리 자산 apart (bp and a ratio are not one unit), each high to low as the table sorts. */
+export function summarizeByPeriod(rows: readonly MarketRow[], period: MarketPeriod): { price: SummaryBlock; rate: SummaryBlock } {
+  const key = periodKey(period)
+  const ranked = sortMarketRows(rows, key, 'desc')
+  return {
+    price: block('price', ranked.filter((r) => r.kind === 'price'), key),
+    rate: block('rate', ranked.filter((r) => r.kind === 'rate'), key),
+  }
+}
+
+export interface AsOfMix {
+  /** The latest 기준일 of all the rows that have a close. */
+  latest: string | null
+  /** The other dates and how many assets stand on each, newest first. */
+  others: { date: string; count: number }[]
+  otherCount: number
+}
+
+/** 기준일 differs by asset (trading hours, holidays, weekly sources): the latest one and who is behind it. */
+export function asOfMix(rows: readonly MarketRow[]): AsOfMix {
+  let latest: string | null = null
+  for (const row of rows) if (row.asOf !== null && (latest === null || row.asOf > latest)) latest = row.asOf
+  const counts = new Map<string, number>()
+  for (const row of rows) if (row.asOf !== null && row.asOf !== latest) counts.set(row.asOf, (counts.get(row.asOf) ?? 0) + 1)
+  const others = [...counts].map(([date, count]) => ({ date, count })).sort((a, b) => (a.date < b.date ? 1 : -1))
+  return { latest, others, otherCount: others.reduce((sum, o) => sum + o.count, 0) }
+}
