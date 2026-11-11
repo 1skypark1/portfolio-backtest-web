@@ -2,6 +2,18 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-11: #38 홈 화면 앱 상단 첫 줄 흐림 (구현 세션, Claude Sonnet 5.5 high)
+
+- 원인(재현과 A/B, iOS 27.2 시뮬레이터 iPhone 16 Pro, #28이 남긴 홈 화면 앱): 모든 탭에서 맨 위 첫 줄만 흐리다(`a0-launch.png`의 "✓ 2026-11-09까지…" 줄. 바로 아래 줄은 선명). 앱 CSS에는 blur·filter·mask가 없다. iOS가 상태바 아래 가장자리에 거는 흐림 띠가 안전 영역 아래로 8pt를 넘어서까지 닿는 것으로 보인다. 근거는 위 여백만 바꾼 A/B다: +8pt 흐림(`a5-pad8-crop.png`), +16pt 선명(`a5-pad16-crop.png`), +24pt·+40pt 선명. 8과 16 사이는 재지 않았다. 흐림이 iOS의 scroll edge effect인지는 이름으로 확정하지 못했고 모양과 위치로 추정했다.
+- 가설의 반쪽이 틀렸다: 상태바 스타일이 원인이 아니다. 웹 클립의 `WebClipStatusBarStyle`을 `UIWebClipStatusBarStyleLegacyBlack`으로(`a3-legacyblack.png`), `index.html` 메타를 `black`으로(`a2-meta-black.png`) 바꿔도 그림이 수정 전(`a0`)과 같았다. 그래서 상태바를 불투명으로 바꾸는 수정안은 쓰지 않고 `black-translucent`와 `--safe-t`, standalone의 `100lvh` 특례를 그대로 둔다. 소유자가 앱을 지우고 다시 추가할 일도 없다. 한계: 시뮬레이터가 웹 클립 값을 실제로 적용했는지는 보지 못했다(값을 바꿔도 모양이 같았을 뿐이다. 잘못된 이름 `UIWebClipStatusBarStyleBlack`도 같은 그림이었다). 실제 재추가를 흉내 낸 것이 아니라 Info.plist 값 교체다.
+- 한 것: `src/styles/shell.css`에 홈 화면 앱(`display-mode: standalone`)에서만 `.shell`의 위 여백을 `--safe-t + min(16px, --safe-t)`로 늘렸다. `min()`은 상태바가 없는 데스크톱 설치 앱(standalone이지만 `--safe-t` 0)이 여백을 얻지 않게 한다(Spec 검토가 짚음). 기본 `.shell` 규칙보다 뒤에 있어야 이긴다(원천 순서). 시험: `e2e/shell-frame.spec.ts`의 새 시험 3건(390·820·1440)이 standalone 규칙을 미디어 쿼리에서 꺼내 적용해 다섯 탭의 `.view`가 `--safe-t` 47 + 16에서 시작하는지, 레일이 같은 위치인지, 탭바가 바닥에 있는지, 기본 규칙 뒤에 있는지, 안전 영역이 0이면 여백이 없는지를 본다. 수정 전에는 규칙이 없어 빨강이었다. `index.html`에는 메타를 그대로 둔 이유를 주석으로 달았고 `screen-structure.md`의 안전 영역 줄과 F37을 고쳤다.
+- 탐침: 수정 전후 다섯 탭(`before-*.png`, `after-*.png`. 홈·리밸런스·기록은 게이트웨이가 없어 "계좌" 오류 화면의 첫 줄. 수정 전 "계좌"는 흐렸고 수정 뒤 선명하다), Safari 탭(홈, 실험실 둘만. `safari-after-*.png`. 규칙이 standalone에서만 적용되므로 Safari 탭의 위치는 수정 전과 같다), iPad Pro 11"(standalone, `ipad-after-lab.png`)에서 레일이 상태바 아래에서 시작하고 첫 줄이 선명하다. 캡처는 `~/Projects/portfolio-backtest-web/.runtime/workers/38/shots/`에 있다(저장소 밖). 탭바는 모든 캡처에서 바닥에 닿고 탭바 아래 띠는 없다.
+- 탭을 누르지 않고 연 방법: 이 세션에는 시뮬레이터 제어 도구가 없고 Xcode 27의 DeviceHub 창에 보낸 합성 클릭은 기기에 닿지 않았다(F37에 기록). #28이 남긴 웹 클립의 `URL`을 `http://localhost:5199/#/<탭>`으로 바꿔 `xcrun simctl launch <udid> com.apple.webapp`로 열었다(해시 라우팅). 끝나고 `URL`을 원래대로 돌렸다. iPad의 웹 클립도 같다(원래 `URL`은 확인하지 못해 `http://localhost:5199/`로 돌렸다).
+- 보지 못한 것: iPhone에서 숫자 키보드를 열고 닫은 뒤 스크롤하는 #28의 증상(탭 없이 키보드를 띄울 수 없었다. 프레임 규칙은 건드리지 않았고 여백만 프레임 안에서 늘렸다), Safari 탭 다섯 중 셋, 안전 영역이 다른 다른 기기에서 띠의 높이(안전 영역에 비례하는지), iPad 가로, 다크 모드가 아닌 iPhone 화면, 소유자의 실제 기기.
+- 1차 검토(reviewer Opus high, Standards·Spec): 차단 1(Standards: history 항목이 아직 없음. 병합 직전에 쓰게 된 것이라 이 항목으로 해소), 수정 권장 5. 모두 반영했다: standalone 규칙이 기본 `.shell`보다 뒤에 있는지 시험이 보지 않음(시험에 추가), 시험이 390에서만, 실험실 탭 누락(셋 다 추가), 측정 표현이 과함("8pt까지"가 아니라 "8pt를 넘어서까지"로 모두 고침), F37 Status가 낡음(고침), 데스크톱 설치 앱이 16px를 얻음(`min()`으로 고침, 시험에 안전 영역 0 추가). 사소(CSS 순서 맞음, 매직 넘버 16이 CSS와 시험에 반복, 두 standalone 블록의 머리 주석, `-top` 크롭 일부가 맨 위가 아님, Safari 증거 2/5)는 주석 정리와 위 한계 기재로 처리했고 매직 넘버는 그대로 둔다(토큰으로 올릴 만큼 쓰이지 않는다).
+- 게이트: (병합 단계에서 채운다)
+- 마찰과 결정: F37 갱신(탭 없이 시뮬레이터에서 standalone을 여는 절차, 허용되는 `UIWebClipStatusBarStyle` 값, 상태바 스타일이 흐림과 무관함). 결정: 위 여백을 늘리는 쪽으로 고치고 상태바는 그대로 둔다.
+
 ## 2026-11-11: 명세 #32의 티켓 넷 완료, 지휘 기록과 판정 (지휘 세션, Claude Fable 5.2)
 
 - 소유자가 남은 티켓(#34–#36)을 `/implement-spec`으로 맡겼다. 지휘 세션이 처음에 통합 브랜치와 Agent 서브에이전트로 #34를 시작했다가 소유자 지적으로 멈추고(F40), 티켓마다 Paradev 워크스페이스 워커를 열었다: #34 Sonnet high, #35 Opus high, #36 Sonnet medium. 세 워커 모두 배너가 라우팅과 맞았고, 스스로 검토·게이트·병합 락 push까지 했고, 지휘 세션이 세 조건을 확인한 뒤 보관했다. 블록은 모두 반납됐다. 감시는 #34·#35에 다른 프로젝트의 `worker-watch.mjs`를 읽기 전용으로 빌려 썼고 #36부터 이 저장소의 `tools/worker-watch.mjs`를 썼다(540초 한도로 네 번 다시 걸었고 `closed: #36`으로 끝났다).

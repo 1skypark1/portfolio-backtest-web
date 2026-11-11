@@ -63,36 +63,54 @@ test('the home-screen app rule makes the frame as tall as the whole screen and k
   expect(rules['html, body']).toContain('overflow: hidden')
 })
 
-// iOS draws a soft blur over the top edge of the home-screen app, from the status bar down to about 16pt below it (#38,
-// measured in the simulator: a first line 8pt below the safe area is still soft, 16pt is sharp). Chromium cannot be put
-// in standalone mode, so the standalone `.shell` rule is lifted out of its media query and applied here.
+// iOS draws a soft blur over the top edge of the home-screen app that reaches past the safe area (#38, measured in the
+// simulator: a first line 8pt below the safe area is still soft, 16pt is sharp). Chromium cannot be put in standalone
+// mode, so the standalone `.shell` rule is lifted out of its media query and applied here, and its place in the
+// stylesheet (after the base `.shell` rule, or it loses on a real device) is read from the rule order.
 const EDGE_CLEARANCE = 16
 
-test('in the home-screen app every tab starts below the top-edge blur, not at the status bar', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 })
-  await ready(page)
-  await withStatusBar(page)
-  const shellRule = await page.evaluate(() => {
-    for (const sheet of Array.from(document.styleSheets)) {
-      for (const rule of Array.from(sheet.cssRules)) {
-        if (!(rule instanceof CSSMediaRule) || !rule.conditionText.includes('display-mode')) continue
-        for (const inner of Array.from(rule.cssRules)) {
-          if (inner instanceof CSSStyleRule && inner.selectorText === '.shell') return inner.cssText
-        }
+for (const size of [{ width: 390, height: 844 }, { width: 820, height: 1180 }, { width: 1440, height: 900 }]) {
+  test(`in the home-screen app every tab starts below the top-edge blur, not at the status bar, at ${size.width}`, async ({ page }) => {
+    await page.setViewportSize(size)
+    await ready(page)
+    await withStatusBar(page)
+    const found = await page.evaluate(() => {
+      for (const sheet of Array.from(document.styleSheets)) {
+        const rules = Array.from(sheet.cssRules)
+        const base = rules.findIndex((r) => r instanceof CSSStyleRule && r.selectorText === '.shell')
+        const standalone = rules.findIndex(
+          (r) =>
+            r instanceof CSSMediaRule &&
+            r.conditionText.includes('display-mode') &&
+            Array.from(r.cssRules).some((x) => x instanceof CSSStyleRule && x.selectorText === '.shell'),
+        )
+        if (base < 0 || standalone < 0) continue
+        const media = rules[standalone] as CSSMediaRule
+        const rule = Array.from(media.cssRules).find((x) => x instanceof CSSStyleRule && x.selectorText === '.shell')!
+        return { cssText: rule.cssText, afterBase: standalone > base }
       }
+      return null
+    })
+    expect(found, 'a .shell rule inside the display-mode media query, and the base .shell rule').not.toBeNull()
+    expect(found!.afterBase, 'the standalone .shell rule comes after the base one, or it loses on source order').toBe(true)
+    await page.addStyleTag({ content: found!.cssText })
+    for (const tab of ['market', 'home', 'rebalance', 'log', 'lab']) {
+      await page.getByTestId(`tab-${tab}`).click()
+      expect(await topOf(page, '.view'), tab).toBe(STATUS_BAR + EDGE_CLEARANCE)
     }
-    return null
+    // An installed desktop app is standalone too and has no status bar: nothing is added there.
+    await page.addStyleTag({ content: ':root { --safe-t: 0px; }' })
+    expect(await topOf(page, '.view'), 'no safe area, no clearance').toBe(0)
+    await page.addStyleTag({ content: `:root { --safe-t: ${STATUS_BAR}px; }` })
+    if (size.width >= 768) {
+      expect(await topOf(page, '.nav'), 'the rail starts below the clearance too').toBe(STATUS_BAR + EDGE_CLEARANCE)
+    } else {
+      // The tab bar is not moved by it: the frame is the same height, the extra space comes out of the view.
+      const navBottom = await page.locator('.nav').evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
+      expect(navBottom).toBe(size.height)
+    }
   })
-  expect(shellRule, 'a .shell rule inside the display-mode media query').not.toBeNull()
-  await page.addStyleTag({ content: shellRule! })
-  for (const tab of ['market', 'home', 'rebalance', 'log']) {
-    await page.getByTestId(`tab-${tab}`).click()
-    expect(await topOf(page, '.view'), tab).toBe(STATUS_BAR + EDGE_CLEARANCE)
-  }
-  // The tab bar is not moved by it: the frame is the same height, the extra space comes out of the view.
-  const navBottom = await page.locator('.nav').evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
-  expect(navBottom).toBe(844)
-})
+}
 
 const SIZES = [
   { width: 390, height: 844 },

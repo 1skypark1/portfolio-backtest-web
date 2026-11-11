@@ -11,7 +11,7 @@
 /*
  * The frame is fixed to the screen, not laid out in the page: in a browser the document then has nothing to scroll, so
  * nothing can leave the app pushed up and no body background shows below the tab bar. (The home-screen app is the one
- * place this does not hold; see the standalone block below.) Fixed with left and right 0 and an auto margin still
+ * place this does not hold; see the standalone blocks below.) Fixed with left and right 0 and an auto margin still
  * centres a frame narrower than the screen (max-width).
  */
 .app {
@@ -52,23 +52,25 @@
   /* The left safe area belongs to the rail when there is one, and to the content when there is not. */
   --lead: var(--safe-l);
   height: 100%;
-  /* The one place the status bar is taken into account: the page is drawn under it (black-translucent), so every tab
-     and the rail start below it without each knowing about it. */
+  /* The one place the status bar is taken into account (the home-screen app adds clearance below): the page is drawn
+     under it (black-translucent), so every tab and the rail start below it without each knowing about it. */
   padding-top: var(--safe-t);
   display: grid;
   grid-template: "view" minmax(0, 1fr) "nav" auto / minmax(0, 1fr);
 }
 
 /*
- * iOS blurs the top edge of the home-screen app (a soft band under the status bar, the scroll edge effect), and the band
- * runs below the safe area: a first line 8pt under it is still soft, 16pt is sharp (iOS 27.2 simulator, #38). It is
- * not the status bar style (black-translucent, black and the web clip's own setting all gave the same picture) and the
- * app has no blur of its own, so the only fix is to start the content below the band. Only the home-screen app has it;
- * a Safari tab has no status bar under the page. Set after the .shell rule above so it wins on source order.
+ * iOS blurs the top edge of the home-screen app (a soft band under the status bar, probably its scroll edge effect), and
+ * the band runs below the safe area: a first line 8pt under it is still soft, 16pt is sharp (iOS 27.2 simulator, iPhone
+ * 16 Pro and iPad Pro 11", #38; nothing between 8 and 16 was measured). It is not the status bar style (black-translucent,
+ * black and the web clip's own setting all gave the same picture) and the app has no blur of its own, so the fix is to
+ * start the content below the band. The owner sees it in the home-screen app and not in a Safari tab, where the page
+ * is not drawn under the status bar. Set after the .shell rule above so it wins on source order (e2e checks that).
  */
 @media (display-mode: standalone) {
   .shell {
-    padding-top: calc(var(--safe-t) + 16px);
+    /* min(): an installed desktop app is standalone too and has no status bar (--safe-t is 0), so it gets no clearance. */
+    padding-top: calc(var(--safe-t) + min(16px, var(--safe-t)));
   }
 }
 
