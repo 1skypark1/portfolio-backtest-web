@@ -1,11 +1,14 @@
 # shellcheck shell=bash
 # Path classes shared by ops/merge-lock.sh and ops/gate-stamp.sh (friction log F31). Sourced, not run.
 
-# Paths no gate reads: docs/, *.md and .claude/, except docs/CONTRACT.md (pytest reads it) and .claude/hooks/
-# (tools/require-model-effort.test.mjs). A push that changes only these runs gitleaks and no other gate (merge-lock.sh).
+# Paths no gate reads: docs/, *.md and .claude/, except docs/CONTRACT.md (pytest reads it), .claude/settings.json
+# (tools/require-model-effort.test.mjs and tools/refuse-pattern-kill.test.mjs) and .claude/hooks/ (the same tests run
+# the hooks). A push that changes only these runs gitleaks and no other gate (merge-lock.sh). This case is the only
+# list: ops/docs-only-guard.test.mjs fails when code a gate runs names a docs-only file, so a new read is added here
+# (friction log F31, #37).
 docs_only_path() {
   case "$1" in
-    docs/CONTRACT.md|.claude/hooks/*) return 1 ;;
+    docs/CONTRACT.md|.claude/settings.json|.claude/hooks/*) return 1 ;;
     docs/*|*.md|.claude/*) return 0 ;;
     *) return 1 ;;
   esac
