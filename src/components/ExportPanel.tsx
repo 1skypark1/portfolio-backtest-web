@@ -8,6 +8,7 @@ import { conditionRows } from '../lib/reliability'
 import { useStore } from '../state/store'
 import { ConfigTransfer } from './ConfigTransfer'
 import { StatusIcon } from './controls'
+import { HelpTip } from './HelpTip'
 import { useRun } from './RunContext'
 import '../styles/reliability.css'
 
@@ -60,17 +61,23 @@ export function ExportPanel() {
       </h2>
 
       <div className="export-group">
-        <h3 className="subsection-title">결과 파일(CSV)</h3>
-        <p className="note">
-          {first ? `화면에 계산된 포트폴리오 ${results.length}개를 ${money.currency === 'KRW' ? '원화' : '달러'} 기준으로 내보냅니다. ` : ''}엑셀에서 한글이 깨지지 않도록 UTF-8로 저장합니다. 파일 첫 두 줄은 데이터 수준 안내와 계산 조건이고 세 번째 줄이 표 머리글입니다. 정의되지 않은 값은 0이 아니라 빈 칸입니다.
-          {actualOnly ? ' 지금은 실제 ETF 데이터만 쓰는 모드여서 파일 이름 끝에 actual-only가 붙습니다.' : ''}
-        </p>
+        <h3 className="subsection-title title-tip">
+          <span>결과 파일(CSV)</span>
+          <HelpTip
+            title="결과 파일(CSV)"
+            paragraphs={[
+              `${first ? `화면에 계산된 포트폴리오 ${results.length}개를 ${money.currency === 'KRW' ? '원화' : '달러'} 기준으로 내보냅니다. ` : ''}엑셀에서 한글이 깨지지 않도록 UTF-8로 저장합니다. 파일 첫 두 줄은 데이터 수준 안내와 계산 조건이고 세 번째 줄이 표 머리글입니다. 정의되지 않은 값은 0이 아니라 빈 칸입니다.`,
+              ...(actualOnly ? ['지금은 실제 ETF 데이터만 쓰는 모드여서 파일 이름 끝에 actual-only가 붙습니다.'] : []),
+            ]}
+          />
+        </h3>
         <ul className="export-list">
           {FILES.map((file) => (
             <li key={file.kind} className="export-item" data-testid={`export-${file.kind}`}>
               <div>
-                <p className="export-item__name">{file.title}</p>
-                <p className="export-item__what">{file.what}</p>
+                <p className="export-item__name">
+                  {file.title} <HelpTip title={`${file.title} 파일`} paragraphs={[file.what]} />
+                </p>
               </div>
               <button type="button" className="btn" disabled={disabledReason !== null} onClick={() => run(file.kind)} data-testid={`export-${file.kind}-button`}>
                 {file.button} 내보내기
@@ -93,8 +100,10 @@ export function ExportPanel() {
       </div>
 
       <div className="export-group">
-        <h3 className="subsection-title">설정 저장과 공유</h3>
-        <p className="note">포트폴리오와 조건은 이 브라우저에 자동으로 저장됩니다. 다른 곳에서 쓰려면 JSON 파일이나 공유 링크를 쓰세요. 그래프 그림은 각 그래프의 PNG 저장 버튼으로 받습니다.</p>
+        <h3 className="subsection-title title-tip">
+          <span>설정 저장과 공유</span>
+          <HelpTip title="설정 저장과 공유" paragraphs={['포트폴리오와 조건은 이 브라우저에 자동으로 저장됩니다. 다른 곳에서 쓰려면 JSON 파일이나 공유 링크를 쓰세요. 그래프 그림은 각 그래프의 PNG 저장 버튼으로 받습니다.']} />
+        </h3>
         <ConfigTransfer />
       </div>
     </section>

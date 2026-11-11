@@ -25,11 +25,10 @@ const TAX_MODE_OPTIONS: readonly { id: TaxMode; label: string }[] = [
 /** A typing slip beyond this is refused with a message instead of running as a real amount. */
 const MAX_AMOUNT = 1_000_000_000_000
 
-/** Shows the arithmetic: what was typed, the rate and date, and what the engine received. */
-function ConversionReadout() {
-  const { view } = useRun()
-  const c = view.conversion
-  const monthly = c.monthlyAmount > 0
+type Conversion = ReturnType<typeof useRun>['view']['conversion']
+
+/** What the currency settings mean for the numbers, for the "?" beside 「환율 변동 반영」 (#42): the basis, and why the switch may be off. */
+function fxHelp(c: Conversion): string[] {
   let basis: string
   if (c.displayCurrency === 'USD') {
     basis = '달러 기준으로 표시합니다. 수익률과 위험 지표는 모두 달러 수익률입니다.'
@@ -38,6 +37,18 @@ function ConversionReadout() {
   } else {
     basis = '시작일 환율로 고정해 원화로 바꿔 보여 줍니다. 수익률과 위험 지표는 달러 수익률과 같고 환율 변동은 들어가지 않습니다.'
   }
+  return [
+    basis,
+    ...(c.monthlyAmount > 0 && c.fxApplied ? ['월 납입금은 시작일 환율로 정한 달러 고정액입니다. 그래서 원화 납입액은 그달 환율에 따라 달라지고, 투자원금도 그 금액으로 합산합니다.'] : []),
+    ...(c.displayCurrency === 'USD' ? ['달러 표시에는 환율 변동이 없습니다. 원화 표시로 바꾸면 켤 수 있습니다.'] : []),
+  ]
+}
+
+/** Shows the arithmetic: what was typed, the rate and date, and what the engine received. */
+function ConversionReadout() {
+  const { view } = useRun()
+  const c = view.conversion
+  const monthly = c.monthlyAmount > 0
   return (
     <div className="conversion" data-testid="conversion">
       <dl className="conversion__rows">
@@ -62,8 +73,6 @@ function ConversionReadout() {
           </div>
         ) : null}
       </dl>
-      <p className="note">{basis}</p>
-      {monthly && c.fxApplied ? <p className="note">월 납입금은 시작일 환율로 정한 달러 고정액입니다. 그래서 원화 납입액은 그달 환율에 따라 달라지고, 투자원금도 그 금액으로 합산합니다.</p> : null}
     </div>
   )
 }
@@ -72,6 +81,7 @@ export function OptionsPanel() {
   const { state, dispatch } = useStore()
   const { settings } = state
   const set = (patch: Partial<typeof settings>): void => dispatch({ type: 'setSettings', patch })
+  const { view } = useRun()
   const usdDisplay = settings.displayCurrency === 'USD'
   const korea = settings.taxMode === 'korea'
 
@@ -83,9 +93,17 @@ export function OptionsPanel() {
 
       <div className="field-pair field-pair--amount">
         <NumberField label="초기 투자금" value={settings.initialAmount} max={MAX_AMOUNT} grouped suffix={settings.inputCurrency === 'KRW' ? '원' : '달러'} onCommit={(initialAmount) => set({ initialAmount })} testId="initial-amount" />
-        <NumberField label="월 납입금" value={settings.monthlyAmount} max={MAX_AMOUNT} grouped suffix={settings.inputCurrency === 'KRW' ? '원' : '달러'} onCommit={(monthlyAmount) => set({ monthlyAmount })} testId="monthly-amount" />
+        <NumberField
+          label="월 납입금"
+          value={settings.monthlyAmount}
+          max={MAX_AMOUNT}
+          grouped
+          suffix={settings.inputCurrency === 'KRW' ? '원' : '달러'}
+          onCommit={(monthlyAmount) => set({ monthlyAmount })}
+          testId="monthly-amount"
+          help={settings.monthlyAmount <= 0 ? { title: '월 납입금', paragraphs: ['월 납입금을 넣으면 투자원금, 평가액, TWR, MWR을 나눠 보여 주는 적립식 요약이 결과 맨 위에 생깁니다.'] } : undefined}
+        />
       </div>
-      {settings.monthlyAmount <= 0 ? <p className="note">월 납입금을 넣으면 투자원금, 평가액, TWR, MWR을 나눠 보여 주는 적립식 요약이 결과 맨 위에 생깁니다.</p> : null}
       <p className="note amount-hint">
         {compactAmount(settings.initialAmount, settings.inputCurrency)}
         {settings.monthlyAmount > 0 ? `, 매월 ${compactAmount(settings.monthlyAmount, settings.inputCurrency)}` : ', 납입 없음'}
@@ -100,20 +118,29 @@ export function OptionsPanel() {
         disabled={usdDisplay}
         onChange={(fxApplied) => set({ fxApplied })}
         testId="fx-applied"
-        note={usdDisplay ? '달러 표시에는 환율 변동이 없습니다. 원화 표시로 바꾸면 켤 수 있습니다.' : null}
+        help={{ title: '환율 변동 반영', paragraphs: fxHelp(view.conversion) }}
       />
       <ConversionReadout />
-      <SelectField label="월 납입 방식" value={settings.contributionPolicy} options={CONTRIBUTION_OPTIONS} onChange={(contributionPolicy) => set({ contributionPolicy })} testId="contribution-policy" />
-      {settings.contributionPolicy === 'shortfall' ? (
-        <p className="note" data-testid="contribution-note">
-          월 납입금으로 목표 비중에 가장 모자란 종목부터 사서 매도 없이 목표에 다가갑니다. 이미 목표를 넘은 종목은 사지 않을 뿐 팔지 않습니다. {settings.monthlyAmount <= 0 ? '월 납입금이 0이면 달라지는 것이 없습니다.' : ''}
-        </p>
-      ) : null}
+      <SelectField
+        label="월 납입 방식"
+        value={settings.contributionPolicy}
+        options={CONTRIBUTION_OPTIONS}
+        onChange={(contributionPolicy) => set({ contributionPolicy })}
+        testId="contribution-policy"
+        help={
+          settings.contributionPolicy === 'shortfall'
+            ? {
+                title: '월 납입 방식',
+                paragraphs: [`월 납입금으로 목표 비중에 가장 모자란 종목부터 사서 매도 없이 목표에 다가갑니다. 이미 목표를 넘은 종목은 사지 않을 뿐 팔지 않습니다. ${settings.monthlyAmount <= 0 ? '월 납입금이 0이면 달라지는 것이 없습니다.' : ''}`.trim()],
+              }
+            : undefined
+        }
+      />
 
       <div className="panel__rule" />
 
-      <Switch label="분배금 재투자" checked={settings.reinvestDistributions} onChange={(reinvestDistributions) => set({ reinvestDistributions })} testId="reinvest" note={settings.reinvestDistributions ? null : '분배금은 수익률 0인 현금으로 쌓였다가 리밸런싱 때 편입됩니다.'} />
-      <Switch label="실질 수익률(물가 차감)" checked={settings.real} onChange={(real) => set({ real })} testId="real" note={settings.real ? '미국 CPI로 시작일 물가 기준으로 환산합니다. 원화 표시에서도 물가는 미국 기준입니다.' : null} />
+      <Switch label="분배금 재투자" checked={settings.reinvestDistributions} onChange={(reinvestDistributions) => set({ reinvestDistributions })} testId="reinvest" help={settings.reinvestDistributions ? undefined : { title: '분배금 재투자', paragraphs: ['분배금은 수익률 0인 현금으로 쌓였다가 리밸런싱 때 편입됩니다.'] }} />
+      <Switch label="실질 수익률(물가 차감)" checked={settings.real} onChange={(real) => set({ real })} testId="real" help={settings.real ? { title: '실질 수익률', paragraphs: ['미국 CPI로 시작일 물가 기준으로 환산합니다. 원화 표시에서도 물가는 미국 기준입니다.'] } : undefined} />
       <SelectField label="세금 방식" value={settings.taxMode} options={TAX_MODE_OPTIONS} onChange={(mode) => dispatch({ type: 'setTaxMode', mode })} testId="tax-mode" />
       <div className="field-trio">
         <NumberField label="수수료" value={settings.feeBps} max={5000} decimals={2} suffix="bp" onCommit={(feeBps) => set({ feeBps })} testId="fee-bps" />

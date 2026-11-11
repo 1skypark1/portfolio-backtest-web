@@ -4,7 +4,7 @@
 //
 // The body is phrasing content only (`<span>`), so the "?" may sit inside a heading, a paragraph, a table cell or a button's row.
 
-import { useCallback, useEffect, useId, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import './helpTip.css'
 
 // Which "?" is open. Module-level so opening one closes another without the callers knowing about each other.
@@ -25,7 +25,8 @@ export interface HelpTipProps {
   /** One entry per paragraph. */
   paragraphs: readonly ReactNode[]
   /** `end` opens the popover leftwards, for a "?" near the right edge; `end-wide` only from 1024, for a "?" that is at the right edge only
-   * in the two-column layout. A phone sheet spans the width either way. */
+   * in the two-column layout. A phone sheet spans the width either way. A `start` popover that would run past the right edge of the
+   * screen opens leftwards on its own, so a "?" in a column that is not at a known place needs no `align`. */
   align?: 'start' | 'end' | 'end-wide'
 }
 
@@ -34,6 +35,7 @@ export function HelpTip({ title, paragraphs, align = 'start' }: HelpTipProps) {
   const open = useSyncExternalStore(subscribe, () => openId === id, () => false)
   const button = useRef<HTMLButtonElement>(null)
   const wrap = useRef<HTMLSpanElement>(null)
+  const [flip, setFlip] = useState(false)
   const close = useCallback(
     (giveFocusBack: boolean) => {
       setOpenId(openId === id ? null : openId)
@@ -62,10 +64,17 @@ export function HelpTip({ title, paragraphs, align = 'start' }: HelpTipProps) {
       window.removeEventListener('keydown', onKey, true)
     }
   }, [open, close])
+  // Measured before the first paint of the open popover (it opens rightwards from the "?"); a closed one starts rightwards again.
+  useLayoutEffect(() => {
+    if (!open) return setFlip(false)
+    const pop = wrap.current?.querySelector<HTMLElement>('.tip__pop')
+    if (align === 'start' && pop) setFlip(pop.getBoundingClientRect().right > document.documentElement.clientWidth - 4)
+  }, [open, align])
   const panel = `${id}-panel`
+  const classes = ['tip', align === 'start' ? '' : `tip--${align}`, flip ? 'tip--flip' : ''].filter(Boolean).join(' ')
   return (
     // A press inside must not reach a row that opens a chart on click.
-    <span ref={wrap} className={align === 'start' ? 'tip' : `tip tip--${align}`} onClick={(event) => event.stopPropagation()}>
+    <span ref={wrap} className={classes} onClick={(event) => event.stopPropagation()}>
       <button ref={button} type="button" className="tip__btn" aria-label={`${title} 설명`} aria-expanded={open} aria-controls={open ? panel : undefined} onClick={() => (open ? close(true) : setOpenId(id))}>
         ?
       </button>

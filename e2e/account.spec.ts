@@ -462,7 +462,11 @@ test.describe('rebalance', () => {
     await expect(page.getByTestId('leg-unfunded')).toContainText('내지 않습니다')
     await expect(page.getByTestId('manual-unfunded')).toContainText('아직 내지 않습니다')
     await expect(page.getByTestId('plan-after')).toContainText('AAA')
-    await expect(page.getByTestId('plan-after')).toContainText('분모')
+    // The note on the denominator opens from the "?" on the card (#42).
+    await expect(page.getByTestId('plan-after')).not.toContainText('분모')
+    await page.getByRole('button', { name: '변경 후 비중 설명' }).click()
+    await expect(page.locator('.tip__pop')).toContainText('분모')
+    await page.keyboard.press('Escape')
     // This build never places, approves or arms an order.
     await expect(page.getByRole('button', { name: /주문|승인|무장|실행|전송|매수하기|매도하기/ })).toHaveCount(0)
     await expect(page.locator('body')).not.toContainText(ZERO_PLAN_ID)
@@ -548,7 +552,11 @@ test.describe('rebalance', () => {
     await openTab(page, 'rebalance')
     await expect(page.getByTestId('no-plan')).toBeVisible()
     const form = page.getByTestId('contribution-form')
-    await expect(form).toContainText('부족분')
+    // How it works opens from the "?" beside the title (#42).
+    await expect(form).not.toContainText('부족분')
+    await form.getByRole('button', { name: '추가 자금 계산 설명' }).click()
+    await expect(page.locator('.tip__pop')).toContainText('부족분')
+    await page.keyboard.press('Escape')
     await page.getByTestId('contribution-usd').fill('abc')
     await expect(page.getByTestId('contribution-submit')).toBeDisabled()
     await page.getByTestId('contribution-usd').fill('10')
@@ -617,7 +625,11 @@ test.describe('log', () => {
     await expect(rows.nth(2)).not.toContainText('유리')
     // The row and the summary above it use one sign.
     await expect(page.getByTestId('fills-summary')).toContainText('+0.12%')
-    await expect(page.getByTestId('fills-summary')).toContainText('불리')
+    // What the sign means opens from the "?" on the card (#42).
+    await expect(page.getByTestId('fills-summary')).not.toContainText('불리')
+    await page.getByRole('button', { name: '체결과 시뮬레이션 가정 설명' }).click()
+    await expect(page.locator('.tip__pop')).toContainText('양수는 불리한 쪽입니다')
+    await page.keyboard.press('Escape')
   })
 
   test('shows the difference against the close with the same sign, and "종가 전" while there is none', async ({ page }) => {
@@ -827,7 +839,8 @@ test.describe('phone width', () => {
     await page.getByTestId('target-add').click()
     expect(await overflowOffenders(page), 'target dialog').toEqual([])
     const small = await page.evaluate(() =>
-      [...document.querySelectorAll('dialog[open] button, dialog[open] input:not([type=checkbox]), dialog[open] select, dialog[open] summary')]
+      // The mark of a "?" is 16px by design; it takes the press in a 44px area (help-tips.spec.ts).
+      [...document.querySelectorAll('dialog[open] button:not(.tip__btn), dialog[open] input:not([type=checkbox]), dialog[open] select, dialog[open] summary')]
         .map((el) => ({ name: `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 30)}`, h: (el.closest('.field__box') ?? el).getBoundingClientRect().height }))
         .filter((e) => e.h < 43.5),
     )
@@ -840,7 +853,8 @@ test.describe('phone width', () => {
       await openTab(page, id)
       await page.waitForTimeout(150)
       const pressed = await page.evaluate(() =>
-        [...document.querySelectorAll('.acct button, .acct input, .acct select, .acct summary')]
+        // The mark of a "?" is 16px by design; it takes the press in a 44px area (help-tips.spec.ts).
+        [...document.querySelectorAll('.acct button:not(.tip__btn), .acct input, .acct select, .acct summary')]
           .filter((el) => el.getBoundingClientRect().width > 0 && !el.closest('dialog:not([open])'))
           // A text input is pressed through the box around it.
           .map((el) => ({ name: `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 30)}`, h: (el.closest('.field__box') ?? el).getBoundingClientRect().height })),

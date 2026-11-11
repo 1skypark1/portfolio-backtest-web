@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { HelpTip } from '../../components/HelpTip'
 import { useSession } from './session'
 import { errorText } from './ui'
 import { PushError, enablePush, readPushState, type PushState } from './push'
@@ -43,7 +44,10 @@ export function PushToggle() {
   return (
     <div className="acct-row" data-testid="push">
       <div className="acct-row__text">
-        <p className="acct-label">알림</p>
+        <p className="acct-label">
+          알림
+          {state === 'on' ? <> <HelpTip title="알림 끄기" paragraphs={['끄려면 기기 설정에서 이 앱의 알림을 끄세요.']} /></> : null}
+        </p>
         <p className="acct-value" data-testid="push-state">
           {state === null ? '확인하는 중' : label}
         </p>
@@ -53,7 +57,6 @@ export function PushToggle() {
           알림 켜기
         </button>
       ) : null}
-      {state === 'on' ? <p className="acct-muted acct-row__note">끄려면 기기 설정에서 이 앱의 알림을 끄세요.</p> : null}
       {error ? (
         <p className="acct-notice acct-row__full" role="alert" data-testid="push-error">
           {error}

@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { TargetState } from '../../api/gateway'
+import { HelpTip } from '../../components/HelpTip'
 import { proposeTarget } from './accountActions'
 import { createLatest } from '../../api/gatewaySession'
 import { useSession } from './session'
@@ -128,10 +129,12 @@ export function TargetDialog({ open, onClose, onProposed }: Props) {
           void submit()
         }}
       >
-        <h2 className="settings__title" id="target-title">
-          목표 변경
-        </h2>
-        <p className="acct-muted">제안한 뒤 대기 시간이 지나야 적용됩니다(첫 목표는 바로 적용). 대기 중에는 홈에서 취소할 수 있습니다. 제안할 때마다 패스키 확인이 한 번 더 필요합니다.</p>
+        <div className="acct-dialog__head">
+          <h2 className="settings__title" id="target-title">
+            목표 변경
+          </h2>
+          <HelpTip title="목표 변경" paragraphs={['제안한 뒤 대기 시간이 지나야 적용됩니다(첫 목표는 바로 적용). 대기 중에는 홈에서 취소할 수 있습니다. 제안할 때마다 패스키 확인이 한 번 더 필요합니다.']} />
+        </div>
         {read === null && readFailed === null ? (
           <p className="acct-muted" role="status" data-testid="target-reading">
             지금 목표를 읽는 중입니다.
@@ -140,7 +143,7 @@ export function TargetDialog({ open, onClose, onProposed }: Props) {
         {readFailed !== null ? <ErrorBox error={readFailed} onRetry={() => setAttempt((n) => n + 1)} /> : null}
         {read !== null && current ? (
           <p className="acct-muted" data-testid="target-from-current">
-            지금 적용 중인 목표로 채웠습니다. 바꾸고 싶은 값만 고치세요. 상하한을 비우면 밴드 폭을 씁니다.
+            지금 적용 중인 목표로 채웠습니다. <HelpTip title="채워진 값" paragraphs={['바꾸고 싶은 값만 고치세요. 상하한을 비우면 밴드 폭을 씁니다.']} />
           </p>
         ) : read !== null ? (
           <p className="acct-notice" data-testid="target-warning">

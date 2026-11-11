@@ -9,6 +9,17 @@ import { useSession } from './session'
 import { Card, Columns, ErrorBox, Loaded } from './ui'
 import { useResource } from './useResource'
 
+/** What the fills card explains, behind the "?" on its title (#42): how to read the averages, or when the first fills appear. */
+const FILLS_HELP = {
+  empty: { title: '체결 기록', paragraphs: ['토스 앱에서 낸 주문이 체결되고 대사가 끝나면 여기에 쌓입니다.'] },
+  filled: {
+    title: '체결과 시뮬레이션 가정',
+    paragraphs: [
+      '평균 차이가 가정보다 늘 크면 백테스트의 거래 비용 가정이 낙관적이라는 뜻입니다. 양수는 불리한 쪽입니다(매수가 기준가보다 비싸거나 매도가 싸게 체결됨). 아래 체결 줄도 같은 부호입니다. 기준은 계획을 만든 시세이고, 종가와의 차이는 그날 종가가 정해진 뒤에 채워집니다.',
+    ],
+  },
+} as const
+
 export function LogScreen() {
   const session = useSession()
   const { status } = session
@@ -22,11 +33,11 @@ export function LogScreen() {
       <Columns
         main={
           <>
-            <Card title="체결과 시뮬레이션 가정" testId="fills-summary">
+            <Card title="체결과 시뮬레이션 가정" testId="fills-summary" help={fills.state.status === 'ready' ? FILLS_HELP[fills.state.data.count === 0 ? 'empty' : 'filled'] : undefined}>
               <Loaded resource={fills.state} reload={fills.reload} what="체결 요약">
                 {(f) =>
                   f.count === 0 ? (
-                    <p className="acct-muted">체결 기록이 아직 없습니다. 토스 앱에서 낸 주문이 체결되고 대사가 끝나면 여기에 쌓입니다.</p>
+                    <p className="acct-muted">체결 기록이 아직 없습니다.</p>
                   ) : (
                     <>
                       <dl className="acct-facts">
@@ -49,7 +60,6 @@ export function LogScreen() {
                           <dd>{pctText(f.assumedSlipPct)}</dd>
                         </div>
                       </dl>
-                      <p className="acct-muted">평균 차이가 가정보다 늘 크면 백테스트의 거래 비용 가정이 낙관적이라는 뜻입니다. 양수는 불리한 쪽입니다(매수가 기준가보다 비싸거나 매도가 싸게 체결됨). 아래 체결 줄도 같은 부호입니다. 기준은 계획을 만든 시세이고, 종가와의 차이는 그날 종가가 정해진 뒤에 채워집니다.</p>
                     </>
                   )
                 }

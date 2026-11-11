@@ -4,6 +4,7 @@
 
 import { useState, type ReactNode } from 'react'
 import type { Contribution, Gateway, Plan } from '../../api/gateway'
+import { HelpTip } from '../../components/HelpTip'
 import { calculateContribution, skipPlan } from './accountActions'
 import { MATCH_LABEL, TIF_LABEL, VARIANT_LABEL, codeLabel, sideLabel, sideTone } from './labels'
 import { kst, pctText, usd } from './money'
@@ -40,8 +41,9 @@ export function RebalanceScreen() {
         <Columns
           main={
             <Card testId="no-plan">
-              <p className="acct-value">지금 검토할 계획이 없습니다.</p>
-              <p className="acct-muted">밴드를 벗어나거나 정해진 날이 오면, 장이 열려 있는 동안 계획이 나옵니다. 추가 자금은 미리 계산해 볼 수 있습니다.</p>
+              <p className="acct-value">
+                지금 검토할 계획이 없습니다. <HelpTip title="계획이 나오는 때" paragraphs={['밴드를 벗어나거나 정해진 날이 오면, 장이 열려 있는 동안 계획이 나옵니다. 추가 자금은 미리 계산해 볼 수 있습니다.']} />
+              </p>
             </Card>
           }
           side={contribution}
@@ -50,6 +52,15 @@ export function RebalanceScreen() {
     </div>
   )
 }
+
+// The note under the weights after a plan, opened from the "?" on the card (#42).
+const AFTER_PLACING_HELP = [
+  '낸 뒤 다음 점검에서 주문이 이 목록과 맞으면 “묶임”으로 바뀝니다. 수량이 다르면 “수량이 다름”으로 보입니다.',
+  '모든 다리가 묶이면 계획은 “실행 중”이 되고, 컷오프가 지나도 만료되지 않습니다. 묶인 주문이 모두 체결되고 대사가 이상 없으면 완료됩니다. 종가에 체결되면 마감 뒤 점검에서 완료됩니다.',
+  '묶인 주문이 체결되지 않거나 일부만 체결된 채 끝나면, 또는 컷오프까지 일부 다리만 묶이면 계획은 만료됩니다. 실행 중에는 새 계획이 나오지 않습니다.',
+] as const
+
+const AFTER_WEIGHTS_HELP = '계획을 만든 시세에서, 목표 종목 평가액에 계획에 쓰는 현금을 더한 값을 100%로 잰 비중입니다. 홈의 현재 비중(현금 제외)과는 분모가 달라 그대로 비교할 수 없습니다.'
 
 /**
  * One plan as the gateway shows it: proposed, executing (every leg bound, §8.5 P11, P13), or done or skipped today. Main column:
@@ -87,6 +98,7 @@ export function PlanView({ gateway, plan, halted, onChanged, sideEnd }: { gatewa
               <div className="acct-plan__head">
                 <p className="acct-plan__state" data-testid="plan-state">
                   {codeLabel(plan.state)}
+                  {executing ? <> <HelpTip title={codeLabel(plan.state)} paragraphs={[`컷오프(${kst(plan.cutoffAt)}, 한국 시간)가 지나도 만료되지 않습니다. 묶인 주문이 모두 체결되고 대사가 이상 없으면 완료되고, 체결되지 않거나 일부만 체결된 채 끝나면 만료됩니다.`]} /></> : null}
                 </p>
                 <p className="acct-muted">
                   {VARIANT_LABEL[plan.variant] ?? plan.variant} · {codeLabel(plan.reason)} · 해시 {plan.planHashPrefix}
@@ -94,7 +106,7 @@ export function PlanView({ gateway, plan, halted, onChanged, sideEnd }: { gatewa
               </div>
               {executing ? (
                 <p className="acct-muted" data-testid="plan-executing">
-                  모든 다리가 묶였습니다. 컷오프({kst(plan.cutoffAt)}, 한국 시간)가 지나도 만료되지 않습니다. 묶인 주문이 모두 체결되고 대사가 이상 없으면 완료되고, 체결되지 않거나 일부만 체결된 채 끝나면 만료됩니다.
+                  모든 다리가 묶였습니다.
                 </p>
               ) : open ? (
                 <p className="acct-muted">
@@ -189,7 +201,7 @@ export function PlanView({ gateway, plan, halted, onChanged, sideEnd }: { gatewa
           </Card>
 
           {plan.after.length > 0 ? (
-            <Card title="변경 후 비중" testId="plan-after">
+            <Card title="변경 후 비중" testId="plan-after" help={{ title: '변경 후 비중', paragraphs: [AFTER_WEIGHTS_HELP] }}>
               <ul className="acct-list">
                 {plan.after.map((a) => (
                   <li className="acct-after" key={a.symbol}>
@@ -198,14 +210,13 @@ export function PlanView({ gateway, plan, halted, onChanged, sideEnd }: { gatewa
                   </li>
                 ))}
               </ul>
-              <p className="acct-muted">계획을 만든 시세에서, 목표 종목 평가액에 계획에 쓰는 현금을 더한 값을 100%로 잰 비중입니다. 홈의 현재 비중(현금 제외)과는 분모가 달라 그대로 비교할 수 없습니다.</p>
             </Card>
           ) : null}
         </>
       }
       side={
         <>
-          <Card title="토스 앱에서 직접 내기" testId="manual-guide">
+          <Card title="토스 앱에서 직접 내기" testId="manual-guide" help={plan.funded ? { title: '낸 뒤에 일어나는 일', paragraphs: AFTER_PLACING_HELP } : undefined}>
             <p className="acct-value">이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.</p>
             <ol className="acct-steps">
               {plan.funded ? (
@@ -221,21 +232,13 @@ export function PlanView({ gateway, plan, halted, onChanged, sideEnd }: { gatewa
                 </li>
               ) : null}
               <li>
-                컷오프 {kst(plan.cutoffAt)}(한국 시간) 전에 냅니다. 컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다. 컷오프는 정규장 마감보다 이르고, 조기 마감일은 이 시각에 이미 반영되어 있습니다.
+                컷오프 {kst(plan.cutoffAt)}(한국 시간) 전에 냅니다. 컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다. <HelpTip title="컷오프" paragraphs={['컷오프는 정규장 마감보다 이르고, 조기 마감일은 이 시각에 이미 반영되어 있습니다.']} />
               </li>
-              {plan.funded ? (
-                <>
-                  <li>낸 뒤 다음 점검에서 주문이 이 목록과 맞으면 “묶임”으로 바뀝니다. 수량이 다르면 “수량이 다름”으로 보입니다.</li>
-                  <li>모든 다리가 묶이면 계획은 “실행 중”이 되고, 컷오프가 지나도 만료되지 않습니다. 묶인 주문이 모두 체결되고 대사가 이상 없으면 완료됩니다. 종가에 체결되면 마감 뒤 점검에서 완료됩니다.</li>
-                  <li>묶인 주문이 체결되지 않거나 일부만 체결된 채 끝나면, 또는 컷오프까지 일부 다리만 묶이면 계획은 만료됩니다. 실행 중에는 새 계획이 나오지 않습니다.</li>
-                </>
-              ) : null}
             </ol>
           </Card>
 
           {open && !halted ? (
-            <Card title="건너뛰기">
-              <p className="acct-muted">이번 계획을 내지 않기로 하면 건너뜁니다. 같은 이유와 같은 이탈 종목이면 다시 알리지 않고, 이탈 종목이 바뀌거나 정기 리밸런싱일이 오면 다시 알립니다.</p>
+            <Card title="건너뛰기" help={{ title: '건너뛰기', paragraphs: ['이번 계획을 내지 않기로 하면 건너뜁니다. 같은 이유와 같은 이탈 종목이면 다시 알리지 않고, 이탈 종목이 바뀌거나 정기 리밸런싱일이 오면 다시 알립니다.'] }}>
               {error ? (
                 <p className="acct-notice" role="alert" data-testid="skip-error">
                   {error}
@@ -295,8 +298,12 @@ function ContributionForm({ gateway }: { gateway: Gateway }) {
         if (valid) void run()
       }}
     >
-      <h2 className="acct-card__title">추가 자금 계산</h2>
-      <p className="acct-muted">넣을 달러로 무엇을 몇 주 살지 미리 계산합니다. 목표보다 덜 가진 종목부터 채우는 부족분 우선(shortfall) 방식이고, 마지막 관측을 쓰며 주문을 내지는 않습니다.</p>
+      <div className="acct-card__head">
+        <span className="acct-card__name">
+          <h2 className="acct-card__title">추가 자금 계산</h2>
+          <HelpTip title="추가 자금 계산" paragraphs={['넣을 달러로 무엇을 몇 주 살지 미리 계산합니다. 목표보다 덜 가진 종목부터 채우는 부족분 우선(shortfall) 방식이고, 마지막 관측을 쓰며 주문을 내지는 않습니다.']} />
+        </span>
+      </div>
       <label className="field">
         <span className="field__label">추가할 달러</span>
         <span className="field__box acct-input">
@@ -325,7 +332,9 @@ function ContributionForm({ gateway }: { gateway: Gateway }) {
       {result ? (
         <div className="acct-contrib" data-testid="contribution-result">
           {result.legs.length === 0 ? (
-            <p className="acct-value">이 금액으로 살 수 있는 주문이 없습니다. 정지 중이거나, 금액이 한 주 값과 수수료에 못 미치거나, 관측이 없을 수 있습니다.</p>
+            <p className="acct-value">
+              이 금액으로 살 수 있는 주문이 없습니다. <HelpTip title="주문이 없는 이유" paragraphs={['정지 중이거나, 금액이 한 주 값과 수수료에 못 미치거나, 관측이 없을 수 있습니다.']} />
+            </p>
           ) : (
             <ul className="acct-list">
               {result.legs.map((leg) => (

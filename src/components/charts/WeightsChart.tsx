@@ -10,6 +10,7 @@ import { plain } from '../../lib/format'
 import { ruleLabel } from '../../lib/rules'
 import type { Money } from '../../lib/format'
 import { baseOption, crosshair, dateToUtc, escapeHtml, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle } from './chartBase'
+import { HelpTip } from '../HelpTip'
 import { ChartFrame, type ChartTable } from './ChartFrame'
 import { ChartNote, PortfolioPicker, periodNotes, useElementWidth, WidthProbe } from './HeatmapParts'
 import { CASH_ID, eventKeepIndices, MANY_MARKERS, nearestEventIndex, eventsTouchCash, latestEvents, markerStyle, TICK_PCT, triggerLabel, weightColumns, yearEndIndices } from './weightsModel'
@@ -54,7 +55,10 @@ function RebalanceTable({ result, labels, money }: EventTableProps) {
   return (
     <div style={{ display: 'grid', gap: 6 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <strong style={{ fontSize: 'var(--text-sm)', fontWeight: 620 }}>리밸런싱 내역 (최신순)</strong>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <strong style={{ fontSize: 'var(--text-sm)', fontWeight: 620 }}>리밸런싱 내역 (최신순)</strong>
+          <HelpTip title="리밸런싱 내역" paragraphs={[`적용 규칙은 "${ruleLabel(result.rebalanceRule)}"이고, 처음 매수와 매월 납입은 리밸런싱으로 세지 않습니다. 비중은 그날 종가 기준입니다.`]} />
+        </span>
         {hidden ? (
           <button type="button" className="btn btn--quiet" aria-expanded={all} onClick={() => setAll((v) => !v)}>
             {all ? `최근 ${RECENT_EVENTS}건만 보기` : `전체 ${events.length}건 보기`}
@@ -101,9 +105,6 @@ function RebalanceTable({ result, labels, money }: EventTableProps) {
           </tbody>
         </table>
       </div>
-      <ChartNote>
-        적용 규칙은 &quot;{ruleLabel(result.rebalanceRule)}&quot;이고, 처음 매수와 매월 납입은 리밸런싱으로 세지 않습니다. 비중은 그날 종가 기준입니다.
-      </ChartNote>
     </div>
   )
 }
@@ -221,12 +222,9 @@ export const WeightsChart = memo(function WeightsChart({ results, activeResult, 
   return (
     <ChartFrame
       title="비중 변동"
-      explanation={
-        <>
-          시간에 따라 실제로 들고 있는 비중입니다. 가격이 오르내리면 비중이 목표에서 벗어나고, 리밸런싱을 하면 목표로 되돌아옵니다.
-          {activeResult ? <> 지금 보여 주는 포트폴리오: <strong>{activeResult.portfolioName}</strong></> : null}
-        </>
-      }
+      explanation="시간에 따라 실제로 들고 있는 비중입니다. 가격이 오르내리면 비중이 목표에서 벗어나고, 리밸런싱을 하면 목표로 되돌아옵니다."
+      shown={activeResult ? <>지금 보여 주는 포트폴리오: <strong>{activeResult.portfolioName}</strong></> : null}
+      more={option && events.length > 0 ? [`그래프 안의 세로선은 리밸런싱을 실행한 날(${events.length}회)입니다.${events.length > MANY_MARKERS ? ' 횟수가 많아 아래쪽에 짧게 표시했습니다.' : ''} 마우스를 올리면 그날의 이전·이후 비중과 비용이 나옵니다.`] : undefined}
       option={option}
       emptyMessage={activeResult ? (columns.length === 1 ? '종목이 하나뿐이라 비중이 늘 100%입니다. 그릴 내용이 없습니다.' : '비중을 그릴 수 있는 기간이 아닙니다. 기간을 늘려 보세요.') : '계산에 성공한 포트폴리오가 없어 그릴 수 없습니다. 실행 상태 안내에서 원인을 확인하세요.'}
       height={320}
@@ -247,12 +245,6 @@ export const WeightsChart = memo(function WeightsChart({ results, activeResult, 
                   </span>
                 ))}
               </div>
-            ) : null}
-            {option && events.length > 0 ? (
-              <ChartNote>
-                그래프 안의 세로선은 리밸런싱을 실행한 날({events.length}회)입니다.
-                {events.length > MANY_MARKERS ? ' 횟수가 많아 아래쪽에 짧게 표시했습니다.' : ''} 마우스를 올리면 그날의 이전·이후 비중과 비용이 나옵니다.
-              </ChartNote>
             ) : null}
             {notes.map((note) => (
               <ChartNote key={note}>{note}</ChartNote>

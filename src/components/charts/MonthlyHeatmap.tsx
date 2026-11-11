@@ -125,12 +125,9 @@ export const MonthlyHeatmap = memo(function MonthlyHeatmap({ results, activeResu
   return (
     <ChartFrame
       title="월간 수익률"
-      explanation={
-        <>
-          세로는 연도, 가로는 1월부터 12월입니다. 칸의 숫자는 그달 수익률(%)이고, 빨강은 수익, 파랑은 손실, 회색은 0에 가깝다는 뜻입니다.
-          {activeResult ? <> 지금 보여 주는 포트폴리오: <strong>{activeResult.portfolioName}</strong></> : null}
-        </>
-      }
+      explanation="세로는 연도, 가로는 1월부터 12월입니다. 칸의 숫자는 그달 수익률(%)이고, 빨강은 수익, 파랑은 손실, 회색은 0에 가깝다는 뜻입니다."
+      shown={activeResult ? <>지금 보여 주는 포트폴리오: <strong>{activeResult.portfolioName}</strong></> : null}
+      more={option ? [`색은 위 범위에서 가장 진해지고, 더 큰 값도 같은 색으로 보입니다. 정확한 값은 칸에 마우스를 올리거나 표로 봅니다.${wide ? '' : ' 좁은 화면에서는 숫자를 소수점 없이 보여 줍니다.'}${hasPartial ? ' 기울임꼴은 달 전체가 아닌 부분 기간입니다(표에서는 * 표시).' : ''}`] : undefined}
       option={option}
       emptyMessage={emptyMessage}
       height={height}
@@ -144,7 +141,6 @@ export const MonthlyHeatmap = memo(function MonthlyHeatmap({ results, activeResu
           {option ? (
             <DivergingLegend theme={theme} left={`−${pct(limit, 0)} 이하`} middle="0" right={`+${pct(limit, 0)} 이상`} />
           ) : null}
-          {option ? <ChartNote>색은 위 범위에서 가장 진해지고, 더 큰 값도 같은 색으로 보입니다. 정확한 값은 칸에 마우스를 올리거나 표로 봅니다.{wide ? '' : ' 좁은 화면에서는 숫자를 소수점 없이 보여 줍니다.'}{hasPartial ? ' 기울임꼴은 달 전체가 아닌 부분 기간입니다(표에서는 * 표시).' : ''}</ChartNote> : null}
           {notes.map((note) => (
             <ChartNote key={note}>{note}</ChartNote>
           ))}

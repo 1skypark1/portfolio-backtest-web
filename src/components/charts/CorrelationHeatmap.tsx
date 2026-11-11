@@ -175,11 +175,8 @@ export const CorrelationHeatmap = memo(function CorrelationHeatmap({ results, vi
   return (
     <ChartFrame
       title="자산 상관관계"
-      explanation={
-        <>
-          {period ? `선택 기간(${period})` : '선택 기간'}의 월간 수익률로 계산합니다. 1에 가까울수록 같이 움직이고, 0은 무관하며, 음수는 반대로 움직인 경향입니다. 상관은 고정값이 아니라 기간에 따라 달라지므로, 기간을 바꾸면 값도 바뀝니다.
-        </>
-      }
+      explanation={`${period ? `선택 기간(${period})` : '선택 기간'}의 월간 수익률로 계산합니다. 1에 가까울수록 같이 움직이고, 0은 무관하며, 음수는 반대로 움직인 경향입니다. 상관은 고정값이 아니라 기간에 따라 달라지므로, 기간을 바꾸면 값도 바뀝니다.`}
+      more={option && digits < 2 ? [`${showText ? '칸이 좁아 소수 첫째 자리까지만 보여 줍니다.' : '칸이 좁아 숫자를 숨겼습니다.'} 정확한 값은 칸에 마우스를 올리거나 표로 봅니다.`] : undefined}
       option={option}
       emptyMessage={emptyMessage}
       height={height}
@@ -204,9 +201,6 @@ export const CorrelationHeatmap = memo(function CorrelationHeatmap({ results, vi
           ) : null}
           {option && effective === 'union' && view && view.apartPairs > 0 ? (
             <ChartNote>점선으로 둘러싼 빈 칸은 두 자산을 함께 담은 포트폴리오가 없어 계산하지 않은 조합입니다.</ChartNote>
-          ) : null}
-          {option && digits < 2 ? (
-            <ChartNote>{showText ? '칸이 좁아 소수 첫째 자리까지만 보여 줍니다.' : '칸이 좁아 숫자를 숨겼습니다.'} 정확한 값은 칸에 마우스를 올리거나 표로 봅니다.</ChartNote>
           ) : null}
           {notes.map((note) => (
             <ChartNote key={note}>{note}</ChartNote>

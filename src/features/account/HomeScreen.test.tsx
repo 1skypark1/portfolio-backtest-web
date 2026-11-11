@@ -96,6 +96,34 @@ describe('Home on the example answers', () => {
     const html = await renderHome(createMemoryGateway({ ...examples, plan }))
     expect(html).toContain('data-state="executing"')
     expect(html).toContain('실행 중')
+    // The fact stays; how it ends opens from the "?" (#42).
+    expect(html).toContain('모든 다리가 묶였습니다.')
+    expect(html).toContain('실행 중 설명')
+    expect(html).not.toContain('묶인 주문이 모두 체결되고')
+  })
+
+  it('keeps the one-line state descriptions that ask for something on the screen (#42)', async () => {
+    const halted = createMemoryGateway(examples)
+    await halted.postHalt()
+    const haltedHtml = await renderHome(halted)
+    expect(haltedHtml).toContain('재개는 Mac에서만 할 수 있습니다.')
+    expect(haltedHtml).toContain('아래 값은 마지막으로 읽은 값입니다.')
+    expect(await renderHome(createMemoryGateway(examples))).toContain('리밸런스 탭에서 두 가지 길을 확인하세요.')
+  })
+
+  it('opens the note on a holding outside the target from a "?" beside its label, not as a line under it (#42)', async () => {
+    const account = structuredClone(rawExamples.account)
+    account.positions[0]!.band = 'untracked'
+    const html = await renderHome(createMemoryGateway({ ...examples, account }))
+    expect(html).toContain('목표 밖 보유')
+    expect(html).toContain('목표 밖 보유 설명')
+    expect(html).not.toContain('계획은 이 종목을 사거나 팔지 않습니다')
+  })
+
+  it('puts the target window\'s how-it-works sentences behind "?" and keeps what it filled in on the screen (#42)', async () => {
+    const html = await renderHome(createMemoryGateway(examples))
+    expect(html).toContain('목표 변경 설명')
+    expect(html).not.toContain('패스키 확인이 한 번 더 필요합니다')
   })
 
   it('says there is nothing to do when the gateway has no plan', async () => {

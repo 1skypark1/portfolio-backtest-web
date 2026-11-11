@@ -178,9 +178,10 @@ test.describe('touch targets on a phone', () => {
     await page.waitForTimeout(300)
     await page.getByTestId('open-settings-phone').click()
     await expect(page.getByTestId('settings')).toBeVisible()
+    // The mark of a "?" is 16px by design; it takes the press in a 44px area (help-tips.spec.ts), so it is left out here.
     const small = await page.evaluate(() => {
       const out: string[] = []
-      for (const el of document.querySelectorAll('.nav button, .panelbar button:not([disabled]), .display button, .display summary, .settings button, .lab-results button:not([disabled]), .lab-results summary, .lab-results select, .panel-pane button:not([disabled]), .panel-pane select, .panel-pane input:not([type="range"]):not([type="checkbox"]):not(.field__input)')) {
+      for (const el of document.querySelectorAll('.nav button, .panelbar button:not([disabled]), .display button, .display summary, .settings button:not(.tip__btn), .lab-results button:not([disabled]):not(.tip__btn), .lab-results summary, .lab-results select, .panel-pane button:not([disabled]):not(.tip__btn), .panel-pane select, .panel-pane input:not([type="range"]):not([type="checkbox"]):not(.field__input)')) {
         const rect = el.getBoundingClientRect()
         if (rect.width === 0 || rect.height === 0) continue
         if (rect.height < 43.5 || rect.width < 43.5) out.push(`${el.tagName.toLowerCase()} "${(el.textContent ?? '').trim().slice(0, 16)}" ${Math.round(rect.width)}x${Math.round(rect.height)}`)

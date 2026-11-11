@@ -4,6 +4,7 @@
 import { lazy, Suspense, useCallback, useRef, useState, type ReactNode } from 'react'
 import type { EChartsOption } from 'echarts'
 import { downloadDataUrl, safeFilename } from '../../lib/export'
+import { HelpTip } from '../HelpTip'
 import type { EChartEvents, EChartInstance } from './EChart'
 
 const EChart = lazy(() => import('./EChart'))
@@ -16,8 +17,12 @@ export interface ChartTable {
 
 export interface ChartFrameProps {
   title: string
-  /** What the chart shows and how to read it, in plain Korean. */
+  /** What the chart shows and how to read it, in plain Korean. It opens from the "?" beside the title (#42); the pinned display keeps it in its disclosure. */
   explanation: ReactNode
+  /** More paragraphs for the same "?": how to read the legend, what a mark means. Facts and warnings do not belong here. */
+  more?: readonly ReactNode[]
+  /** A fact about what is drawn ("the portfolio shown now"). It stays on the screen. */
+  shown?: ReactNode
   /** The drawing. `null` shows `emptyMessage` in the same space. */
   option: EChartsOption | null
   emptyMessage?: string
@@ -40,7 +45,7 @@ export interface ChartFrameProps {
   testId?: string
 }
 
-export function ChartFrame({ title, explanation, option, emptyMessage, height = 320, controls, footer, table, onEvents, zoomReset, wide, compact, exportName, testId }: ChartFrameProps) {
+export function ChartFrame({ title, explanation, more, shown, option, emptyMessage, height = 320, controls, footer, table, onEvents, zoomReset, wide, compact, exportName, testId }: ChartFrameProps) {
   const instance = useRef<EChartInstance | null>(null)
   const [showTable, setShowTable] = useState(false)
   const canvas = useRef<HTMLDivElement>(null)
@@ -71,7 +76,10 @@ export function ChartFrame({ title, explanation, option, emptyMessage, height = 
   return (
     <section className={compact ? 'chart-frame chart-frame--compact' : wide ? 'plate chart-frame chart-frame--wide' : 'plate chart-frame'} data-testid={testId} aria-label={title}>
       <header className="chart-frame__head">
-        <h3 className="chart-frame__title">{title}</h3>
+        <div className="chart-frame__name">
+          <h3 className="chart-frame__title">{title}</h3>
+          {compact ? null : <HelpTip title={title} paragraphs={[explanation, ...(more ?? [])]} />}
+        </div>
         {compact ? null : (
           <div className="chart-frame__tools">
             {controls}
@@ -79,7 +87,7 @@ export function ChartFrame({ title, explanation, option, emptyMessage, height = 
           </div>
         )}
       </header>
-      {compact ? null : <p className="chart-frame__note">{explanation}</p>}
+      {compact || !shown ? null : <p className="chart-frame__note">{shown}</p>}
       {showTable && table ? (
         <div className="scroll-x chart-frame__table" tabIndex={0} role="region" aria-label={`${title} 표`}>
           <table className="data-table">
@@ -141,6 +149,7 @@ export function ChartFrame({ title, explanation, option, emptyMessage, height = 
             {tools}
           </div>
           <p className="chart-frame__note">{explanation}</p>
+          {shown ? <p className="chart-frame__note">{shown}</p> : null}
           {footer ? <div className="chart-frame__footer">{footer}</div> : null}
         </details>
       ) : footer ? (

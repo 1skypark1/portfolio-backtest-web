@@ -5,6 +5,7 @@ import { MISSING } from '../lib/format'
 import { seriesColorVar } from '../lib/palette'
 import { BASIS_CLIPPED_NOTE, FIFO_NOTE, KRW_NOTE, WITHHOLDING_LIMIT_NOTE, WITHHOLDING_NOTE, krwText, taxAssumptions, taxTotals } from '../lib/taxEstimate'
 import { useStore } from '../state/store'
+import { HelpTip } from './HelpTip'
 import { useRun } from './RunContext'
 
 /** A value the engine may leave out: a missing FIFO column is "없음", never a 0 that would read as a real result. */
@@ -27,13 +28,20 @@ export function TaxEstimatePanel() {
         <h2 className="panel__title" id="tax-title">
           <span className="series-dot" style={{ background: seriesColorVar(draft?.colorSlot ?? 0) }} aria-hidden="true" />
           세금 추정 <span className="tax__badge" data-testid="tax-badge">추정</span>
+          <HelpTip
+            title="세금 추정"
+            paragraphs={[
+              KRW_NOTE,
+              '세금이 음수인 칸은 환급입니다. 손실 매도로 같은 해 이미 낸 세금이 줄면 돌려받은 것으로 계산하며, 한 해의 세금 합은 그 해 연말 세액과 같습니다.',
+              FIFO_NOTE,
+            ]}
+          />
         </h2>
         <p className="results__period">{active.portfolioName}</p>
       </header>
       <p className="tax__lead" data-testid="tax-lead">
         <strong>추정입니다.</strong> 한국 양도소득세를 단순하게 따라 한 값이라 실제 신고 세액과 다릅니다. 양도세율 {estimate.ratePct}%, 연 공제 {krwText(estimate.deductionKrw)}, 분배금 원천징수 {estimate.withholdingPct}%로 계산했습니다.
       </p>
-      <p className="note">{KRW_NOTE}</p>
 
       <div className="scroll-x" tabIndex={0} role="region" aria-label="연도별 세금 추정">
         <table className="data-table data-table--sticky tax__table" data-testid="tax-table">
@@ -98,11 +106,9 @@ export function TaxEstimatePanel() {
         </dd>
       </dl>
 
-      <p className="note">세금이 음수인 칸은 환급입니다. 손실 매도로 같은 해 이미 낸 세금이 줄면 돌려받은 것으로 계산하며, 한 해의 세금 합은 그 해 연말 세액과 같습니다.</p>
       <p className="note tax__warn" data-testid="tax-withholding-note">
         {WITHHOLDING_NOTE}. {WITHHOLDING_LIMIT_NOTE}
       </p>
-      <p className="note">{FIFO_NOTE}</p>
       {estimate.basisClipped ? (
         <p className="note tax__warn" data-testid="tax-basis-clipped">
           {BASIS_CLIPPED_NOTE}

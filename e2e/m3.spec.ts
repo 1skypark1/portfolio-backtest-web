@@ -58,7 +58,11 @@ for (const vp of VIEWPORTS) {
       await page.getByTestId('tax-mode').selectOption('korea')
       await page.getByTestId('contribution-policy').selectOption('shortfall')
       await expect(page.getByTestId('korea-fields')).toBeVisible()
-      await expect(page.getByTestId('contribution-note')).toBeVisible()
+      // What the shortfall policy does opens from the "?" beside its name (#42).
+      await expect(page.getByTestId('contribution-note')).toHaveCount(0)
+      await page.getByRole('button', { name: '월 납입 방식 설명' }).click()
+      await expect(page.locator('.tip__pop')).toContainText('가장 모자란 종목부터 사서')
+      await page.keyboard.press('Escape')
       await noSidewaysScroll(page, 'conditions')
 
       await openPanel(page, 'comp')

@@ -71,7 +71,8 @@
   overflow-wrap: anywhere;
 }
 
-.tip--end .tip__pop {
+.tip--end .tip__pop,
+.tip--flip .tip__pop {
   right: -10px;
   left: auto;
 }
@@ -126,7 +127,8 @@
     font-size: var(--text-md);
   }
 
-  .tip--end .tip__pop {
+  .tip--end .tip__pop,
+  .tip--flip .tip__pop {
     right: 0;
     left: 0;
   }

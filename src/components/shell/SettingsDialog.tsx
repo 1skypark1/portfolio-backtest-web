@@ -46,8 +46,14 @@ export function SettingsDialog({ open, onClose, data }: Props) {
         <h2 className="settings__title" id="settings-title">
           설정
         </h2>
-        <Segmented label="화면 테마" value={preference} options={THEME_OPTIONS} onChange={setPreference} testId="theme" />
-        <p className="note">시스템을 고르면 기기의 라이트·다크 설정을 따릅니다. 결과 화면부는 어느 쪽이든 어둡게 둡니다.</p>
+        <Segmented
+          label="화면 테마"
+          value={preference}
+          options={THEME_OPTIONS}
+          onChange={setPreference}
+          testId="theme"
+          help={{ title: '화면 테마', paragraphs: ['시스템을 고르면 기기의 라이트·다크 설정을 따릅니다. 결과 화면부는 어느 쪽이든 어둡게 둡니다.'] }}
+        />
         {data ? (
           <div className="settings__data">
             <h3 className="subsection-title">데이터</h3>

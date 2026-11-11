@@ -2,16 +2,23 @@
 
 import type { ReactNode } from 'react'
 import { errorText } from '../../api/gatewaySession'
+import { HelpTip, type HelpTipProps } from '../../components/HelpTip'
 import type { Resource } from './useResource'
 
 export { errorText }
 
-export function Card({ title, children, testId, aside }: { title?: string; children: ReactNode; testId?: string; aside?: ReactNode }) {
+/** The explanation of a card's title, opened from a "?" beside it (#42): `title` names what it explains, `paragraphs` are the sentences. */
+export type Help = Pick<HelpTipProps, 'title' | 'paragraphs' | 'align'>
+
+export function Card({ title, children, testId, aside, help }: { title?: string; children: ReactNode; testId?: string; aside?: ReactNode; help?: Help }) {
   return (
     <section className="acct-card" data-testid={testId}>
       {title ? (
         <div className="acct-card__head">
-          <h2 className="acct-card__title">{title}</h2>
+          <span className="acct-card__name">
+            <h2 className="acct-card__title">{title}</h2>
+            {help ? <HelpTip {...help} /> : null}
+          </span>
           {aside}
         </div>
       ) : null}

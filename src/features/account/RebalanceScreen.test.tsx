@@ -46,9 +46,10 @@ describe('The plan card', () => {
     expect(html).toContain('어느 계획에도 묶이지 않습니다')
     expect(html).toContain('data-testid="manual-sells-only"')
     expect(html).toContain('“매도만” 계획')
-    // the funded plan's binding steps do not apply to it
+    // the funded plan's binding steps do not apply to it: no "?" for them either
     expect(html).not.toContain('“묶임”으로 바뀝니다')
     expect(html).not.toContain('모든 다리가 묶이면 계획은')
+    expect(html).not.toContain('낸 뒤에 일어나는 일 설명')
 
     // an unfunded plan with no sells (no `sellsOnly` is made): nothing about a sells-only plan
     const alone = await renderPlan('PROPOSED', false, false)
@@ -56,10 +57,29 @@ describe('The plan card', () => {
     expect(alone).not.toContain('data-testid="manual-sells-only"')
     expect(alone).not.toContain('“매도만” 계획')
 
-    // a funded plan keeps its binding steps
+    // a funded plan has its binding steps, behind the "?" on the card (#42): the Toss instruction stays on the screen
     const funded = await renderPlan('PROPOSED')
-    expect(funded).toContain('“묶임”으로 바뀝니다')
+    expect(funded).toContain('낸 뒤에 일어나는 일 설명')
+    expect(funded).toContain('그대로 토스 앱에서 냅니다')
+    expect(funded).not.toContain('“묶임”으로 바뀝니다')
     expect(funded).not.toContain('data-testid="manual-unfunded"')
+  })
+
+  it('keeps the explanations behind a "?" and the facts and warnings on the screen (#42)', async () => {
+    const html = await renderPlan('PROPOSED', false)
+    // behind a "?": the denominator of the weights, what skipping does, the early-close note of the cutoff
+    for (const name of ['변경 후 비중 설명', '건너뛰기 설명', '컷오프 설명']) expect(html).toContain(name)
+    for (const hidden of ['분모가 달라', '같은 이유와 같은 이탈 종목이면', '조기 마감일은']) expect(html).not.toContain(hidden)
+    // on the screen: the warnings and the actions they ask for
+    for (const shown of ['data-testid="leg-unfunded"', 'data-testid="plan-funding"', '달러 부족 — 이 계획의 매수는 지금 충당되지 않습니다', '이 앱은 주문을 내지 않습니다', '컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다']) expect(html).toContain(shown)
+  })
+
+  it('says only the fact on an executing plan and opens the rest from the "?" beside its state (#42)', async () => {
+    const html = await renderPlan('EXECUTING')
+    expect(html).toContain('모든 다리가 묶였습니다.')
+    expect(html).toContain('실행 중 설명')
+    expect(html).not.toContain('컷오프(')
+    expect(html).not.toContain('체결되지 않거나 일부만 체결된 채 끝나면')
   })
 
   it('puts the plan, its dollars and the weights after it in the main column, and the manual steps, skip and the aside in the side column (#40)', async () => {

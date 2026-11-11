@@ -2,6 +2,10 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { groupWhileTyping, withCommas } from '../lib/numberInput'
+import { HelpTip, type HelpTipProps } from './HelpTip'
+
+/** The explanation of a control's name, opened from a "?" beside the name (#42). `title` names what it explains. */
+export type FieldHelp = Pick<HelpTipProps, 'title' | 'paragraphs' | 'align'>
 
 function parseNumber(text: string): number | null {
   const cleaned = text.replace(/,/g, '').trim()
@@ -33,13 +37,14 @@ interface NumberFieldProps {
   integer?: boolean
   testId?: string
   className?: string
+  help?: FieldHelp
 }
 
 /**
  * Keeps what is typed as text and commits each valid value at once, so results follow the keystrokes. Text that does
  * not parse or is out of range stays on screen with a message, and the last valid value keeps running until blur.
  */
-export function NumberField({ value, onCommit, onClear, placeholder, label, hideLabel, min = 0, max, decimals, suffix, grouped, integer, testId, className }: NumberFieldProps) {
+export function NumberField({ value, onCommit, onClear, placeholder, label, hideLabel, min = 0, max, decimals, suffix, grouped, integer, testId, className, help }: NumberFieldProps) {
   const id = useId()
   const display = (v: number | null): string => (v === null ? '' : grouped ? groupedText(v) : String(v))
   const [text, setText] = useState(display(value))
@@ -86,9 +91,18 @@ export function NumberField({ value, onCommit, onClear, placeholder, label, hide
 
   return (
     <div className={className ? `field ${className}` : 'field'}>
-      <label htmlFor={id} className={hideLabel ? 'visually-hidden' : 'field__label'}>
-        {label}
-      </label>
+      {help && !hideLabel ? (
+        <div className="field__head">
+          <label htmlFor={id} className="field__label">
+            {label}
+          </label>
+          <HelpTip {...help} />
+        </div>
+      ) : (
+        <label htmlFor={id} className={hideLabel ? 'visually-hidden' : 'field__label'}>
+          {label}
+        </label>
+      )}
       <div className={problem ? 'field__box field__box--bad' : 'field__box'}>
         <input
           ref={input}
@@ -145,16 +159,20 @@ interface SelectFieldProps<T extends string> {
   options: readonly { id: T; label: string }[]
   onChange(value: T): void
   testId?: string
+  help?: FieldHelp
 }
 
 /** A labelled native select for a setting with a few named choices. */
-export function SelectField<T extends string>({ label, value, options, onChange, testId }: SelectFieldProps<T>) {
+export function SelectField<T extends string>({ label, value, options, onChange, testId, help }: SelectFieldProps<T>) {
   const id = useId()
   return (
     <div className="field">
-      <label htmlFor={id} className="field__label">
-        {label}
-      </label>
+      <div className="field__head">
+        <label htmlFor={id} className="field__label">
+          {label}
+        </label>
+        {help ? <HelpTip {...help} /> : null}
+      </div>
       <select id={id} className="select" value={value} data-testid={testId} onChange={(e) => onChange(e.currentTarget.value as T)}>
         {options.map((option) => (
           <option key={option.id} value={option.id}>
@@ -174,13 +192,17 @@ interface SegmentedProps<T extends string> {
   onChange(value: T): void
   wrap?: boolean
   testId?: string
+  help?: FieldHelp
 }
 
-export function Segmented<T extends string>({ label, hideLabel, value, options, onChange, wrap, testId }: SegmentedProps<T>) {
+export function Segmented<T extends string>({ label, hideLabel, value, options, onChange, wrap, testId, help }: SegmentedProps<T>) {
   const name = useId()
   return (
     <fieldset className="segmented-group" data-testid={testId}>
-      <legend className={hideLabel ? 'visually-hidden' : 'field__label'}>{label}</legend>
+      <legend className={hideLabel ? 'visually-hidden' : 'field__label'}>
+        {label}
+        {help && !hideLabel ? <> <HelpTip {...help} /></> : null}
+      </legend>
       <div className={wrap ? 'segmented segmented--wrap' : 'segmented'}>
         {options.map((option) => (
           <label key={option.id} className={option.disabled ? 'segmented__item segmented__item--off' : 'segmented__item'}>
@@ -198,18 +220,23 @@ interface SwitchProps {
   checked: boolean
   onChange(checked: boolean): void
   disabled?: boolean
+  /** A fact or warning about the switch that stays on screen. An explanation goes in `help`. */
   note?: ReactNode
+  help?: FieldHelp
   testId?: string
 }
 
-export function Switch({ label, checked, onChange, disabled, note, testId }: SwitchProps) {
+export function Switch({ label, checked, onChange, disabled, note, help, testId }: SwitchProps) {
   return (
     <div className="switch-row">
-      <label className={disabled ? 'switch switch--off' : 'switch'}>
-        <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.currentTarget.checked)} data-testid={testId} />
-        <span className="switch__track" aria-hidden="true" />
-        <span className="switch__label">{label}</span>
-      </label>
+      <div className="switch-row__head">
+        <label className={disabled ? 'switch switch--off' : 'switch'}>
+          <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.currentTarget.checked)} data-testid={testId} />
+          <span className="switch__track" aria-hidden="true" />
+          <span className="switch__label">{label}</span>
+        </label>
+        {help ? <HelpTip {...help} /> : null}
+      </div>
       {note ? <p className="note">{note}</p> : null}
     </div>
   )

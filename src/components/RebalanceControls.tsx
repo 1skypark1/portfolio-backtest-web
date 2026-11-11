@@ -5,6 +5,7 @@ import type { BandPolicy, RebalanceRule } from '../engine/types'
 import { ALL_RULE_TIMINGS, RULE_CHOICES, choiceOf, ruleFromChoice, ruleHasBand, ruleLabel, ruleTiming, type RuleChoice, type RuleTiming } from '../lib/rules'
 import { useStore } from '../state/store'
 import { NumberField, Segmented } from './controls'
+import { HelpTip } from './HelpTip'
 
 const BAND_PRESETS = [3, 5] as const
 const INHERIT = 'inherit'
@@ -84,6 +85,9 @@ export function RuleEditor({ rule, inheritedRule, onChange, label }: RuleEditorP
   )
 }
 
+/** What the chosen rule does and when, for the "?" beside 「리밸런싱」 (#42). */
+const timingParagraphs = (timing: RuleTiming): string[] => [`실행 시점: ${timing.execution}`, `비용 반영: ${timing.cost}`]
+
 function Timing({ timing }: { timing: RuleTiming }) {
   return (
     <dl className="timing">
@@ -101,11 +105,11 @@ export function RebalanceControls() {
   const rule = state.settings.rebalance
   return (
     <section className="plate panel" aria-labelledby="rebalance-title" data-testid="rebalance-controls">
-      <h2 className="panel__title" id="rebalance-title">
-        리밸런싱
+      <h2 className="panel__title title-tip" id="rebalance-title">
+        <span>리밸런싱</span>
+        <HelpTip title="실행 시점과 비용 반영" paragraphs={timingParagraphs(ruleTiming(rule))} />
       </h2>
       <RuleEditor rule={rule} label="공통 규칙" onChange={(next) => next && dispatch({ type: 'setSettings', patch: { rebalance: next } })} />
-      <Timing timing={ruleTiming(rule)} />
       <button type="button" className="btn btn--quiet btn--block" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
         {showAll ? '규칙별 설명 닫기' : '모든 규칙의 시점 비교'}
       </button>
