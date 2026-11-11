@@ -2,6 +2,14 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-11: #37–#42 카드 정리, 티켓 #43·#44 (지휘 세션, Claude Opus 5.5)
+
+- 소유자가 지휘 기록의 카드 다섯 개를 `/to-tickets`로 티켓만 만들라고 했다(구현 없음). 코드와 계약에 대어 본 결과:
+  - 정정: 카드 (1) "원/달러가 3거래일 늦어도 늦음 경고 띠가 뜨지 않음"은 버그가 아니다. 원/달러는 FRED 주 단위 갱신이라 자산별 최신성 기준이 7거래일이고(`data/registry/market.json`), 배너는 계약대로 파일의 가장 최근 기준일만 본다(CONTRACT §9.6). 자산별 늦음은 그 줄의 `freshness` 검사가 맡는다. #39·#41 워커의 관찰을 지휘 세션이 그대로 카드로 올린 것이다. 티켓을 만들지 않았다.
+  - [#43](https://github.com/1skypark1/portfolio-backtest-web/issues/43) 시장 표의 금리·확인 필요 줄 색을 시장 요약과 맞추고 GLOSSARY "시장 요약"에 금리 bp를 넣는다(카드 2·3).
+  - [#44](https://github.com/1skypark1/portfolio-backtest-web/issues/44) 기록 탭 "아래 체결 줄" 문구와 리밸런스 달러 부족 안내 중복(카드 4·5).
+  - 둘 다 `ready-for-agent`, 막는 티켓 없음. 소유자 결정으로 두 개로 묶었다. React UI 단위라 라우팅은 Opus high다([routing-state](harness/routing-state.md)).
+
 ## 2026-11-11: `m6-install-5` 설치 (소유자, owner-steps L4)
 
 - 소유자가 L4를 마쳤다. 처음에 L절 31번을 그대로 따라 `m6-install-2`를 체크아웃해 owner-steps가 K절까지만 보였다(그 태그의 파일). 빌드 전이라 지휘 세션이 원본 체크아웃을 `m6-install-5`로 바꿨다.
