@@ -1,0 +1,21 @@
+# Paradev workspace lifecycle (#33, spec #32; docs/harness/process.md, "Paradev 워크스페이스").
+# Local workspaces only: no [setup.cloud] or [ports.*]. A cloud workspace uploads the repository, which needs the
+# owner's approval (AGENTS.md).
+# Personal overrides go in .paradev/config.local.toml in the original checkout (ignored).
+
+[install]                     # at creation, before setup
+run = [
+  "npm ci",
+  "/opt/homebrew/bin/python3.12 -m venv .venv",
+  ".venv/bin/pip install -r requirements.txt",
+]
+
+[setup]                       # copy the local Claude settings, reserve a 10-port block (5600 upward)
+run = ["node tools/paradev-workspace.mjs setup"]
+
+[terminals.dev]               # the Run button; the port comes from .runtime/paradev.env (tools/workspace-ports.mjs)
+run = "npm run dev"
+default = true
+
+[archive]                     # stop leftovers in the worktree, release the port block
+run = ["node tools/paradev-workspace.mjs archive"]

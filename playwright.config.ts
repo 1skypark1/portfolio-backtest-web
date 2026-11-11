@@ -1,10 +1,12 @@
 import { defineConfig } from '@playwright/test'
+import { e2ePort } from './tools/workspace-ports.mjs'
 
 // The project has no @types/node, so declare the one thing used here.
 declare const process: { env: Record<string, string | undefined> }
 
-// PBL_E2E_PORT lets a worktree run beside another preview server.
-const port = Number(process.env.PBL_E2E_PORT ?? 4173)
+// PBL_E2E_PORT wins; else a Paradev workspace previews on the second port of its block (tools/paradev-workspace.mjs);
+// else 4173.
+const port = e2ePort()
 
 // A preview server that is already listening on the port is NOT reused unless PBL_E2E_REUSE=1: it may serve the build of
 // another worktree or an older commit, and the specs would then pass or fail against code that is not in this checkout.
