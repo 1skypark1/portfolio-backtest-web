@@ -2,6 +2,17 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-11: #34 워커 시작 훅과 권한 우회 탐침 병합 (워커 워크스페이스, Claude Sonnet 5.5 high)
+
+- 지휘 세션이 `superset`으로 연 워커가 `/implement #34`를 따라 구현했다(지휘 세션이 서브에이전트로 먼저 시작했다가 멈춘 것은 마찰 F40).
+- 만든 것: [`.claude/hooks/require-model-effort.mjs`](../.claude/hooks/require-model-effort.mjs)가 Bash의 `superset|paradev workspaces create`와 `agents create`(`--agent` 있음)에서 `--model`·`--effort` 누락을 거부한다(따옴표·주석 안 언급, 이어 가기·포크, `--agent superset`은 통과, 한 명령의 시작은 각각 판정, Codex 시작도 같은 판정, 거부 메시지에 라우팅 요약과 Codex 줄). [`refuse-pattern-kill.mjs`](../.claude/hooks/refuse-pattern-kill.mjs)가 `pkill`·`killall`을 거부한다(명령줄 읽기는 [`shell-commands.mjs`](../.claude/hooks/shell-commands.mjs)). 둘 다 Bash PreToolUse에 등록했고 `permissions.allow`·`deny`는 diff가 없다. 기존 `start_session` 사례는 그대로 통과한다. 다른 프로젝트의 훅과 테스트를 옮겨 이 저장소에 맞게 고쳤다(BSD `sed -i` 훅은 범위 밖).
+- 테스트: 도구 테스트 144(건너뜀 0). 새 파일 `tools/refuse-pattern-kill.test.mjs` 10개, `tools/require-model-effort.test.mjs`는 4개에서 14개로.
+- 문서: AGENTS.md(Paradev 세션은 권한 확인 없이 돌아 승인 항목 앞에서 스스로 멈춘다, 훅이 `superset` 시작도 검사한다, Codex가 읽을 스킬 설정 한 줄), [프로세스](harness/process.md#paradev-워크스페이스)의 훅 설명과 권한 우회 단락, 마찰 F1 Seen과 F40.
+- 탐침(코드 커밋 `67ba201`에서 Haiku low 워크스페이스, `--local`, `--model haiku --effort low`): 배너 "Haiku 5.5 with low effort", 하단 "bypass permissions on". 해가 없는 deny 대상 `git clean -n`은 실행되지 않고 "Permission to use Bash with command git clean -n has been denied."로 막혔다. 그래서 deny 목록을 거부하는 훅은 더하지 않았고 재탐침도 없다. 이 시작은 새 훅을 통과했다(두 플래그가 있어서). 보관(`superset workspaces archive … --local`) 뒤 `status`에서 그 블록 6110–6119가 사라졌고 브랜치 `claude/34-probe`는 커밋이 없어(워커 브랜치와 같은 커밋) 지웠다.
+- 보지 못한 것: 거부 쪽 훅이 실제 `superset` 시작을 막는 모습(모델·effort 없는 시작은 일부러 해 보지 않았고 단위 테스트와 훅 프로세스 테스트로만 확인), deny 목록의 나머지 항목(`git clean` 하나만 돌렸다), 알려진 빈틈 둘(빈 값 `--model ''`, `timeout`·`eval` 접두사와 `p\kill`, [프로세스](harness/process.md#paradev-워크스페이스)).
+- 1차 검토: 차단 0, 수정 권장 6. `mattpocock-skills:code-review` 두 축(reviewer, Opus high). Standards 2(프로세스 문서가 모델·effort 훅도 `shell-commands.mjs`를 쓴다고 잘못 적음, 포팅에서 남은 "review 2026-11-10" 주석): 고쳤다. 같은 축 판단 한 건(헤더 예시의 `sed -i`)도 고쳤다. Spec 4: F40과 AGENTS.md의 `pkill` 문장은 범위 밖이지만 브리프가 요청한 기록이거나 무해해서 두었고, 빈 값과 접두사 빈틈 둘은 문서에 적고 받아들였다(훅은 경계가 아니다). 차단이 없어 재검토는 하지 않았다. data-auditor는 부르지 않았다(데이터·계산 경로를 건드리지 않는다).
+- 게이트: 워크스페이스에서 `check` 통과(vitest 903·건너뜀 43, cargo 통과·실데이터 하니스 4/4 건너뜀, pytest 920·건너뜀 30, 도구 144·건너뜀 0). 원본 체크아웃(트리 `b998917e7f74`)에서 `check` 통과(vitest 944·건너뜀 2(`check:data`가 돌린다), 실데이터 하니스 4/4, pytest 950, 도구 144·건너뜀 0), `check:data` 통과(`calendar.fresh` 1거래일, 대조 371건 차이 0, wasm↔native 차이 0). e2e·cargo-deny·`build:public`·gitleaks는 `merge-lock.sh push`가 돌렸다.
+
 ## 2026-11-11: 워크스페이스 포트 범위를 6100–6299로 옮김 (같은 창, Claude Fable 5.2)
 
 - 소유자 지적: #33 보고에서 다른 프로젝트와의 겹침을 "그쪽 범위 끝을 5599로 내릴지" 물었더니, 이쪽에서 겹치지 않는 번호를 고르라고 했다. 범위를 5600–5999에서 6100–6299(블록 20개)로 옮겼다. 다른 프로젝트의 5400–5999 밖이고 X11(6000–6063), Redis(6379), 브라우저가 막는 포트(6000, 6566, 6665–6669)를 피했다. 정할 때 이 Mac의 6000–6499에 듣는 프로세스는 없었다. 다른 프로젝트는 건드리지 않았다.

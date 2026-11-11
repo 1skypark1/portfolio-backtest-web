@@ -15,7 +15,7 @@
 
 ## 다음 할 일
 
-**Paradev 워크스페이스 전환(2026-11-11 소유자 지시):** 명세 [#32](https://github.com/1skypark1/portfolio-backtest-web/issues/32), 티켓 #33 → #34 → #35 → #36(막는 순서). #33(수명주기: 설치, 포트 블록 6100–6299, 보관)은 병합하고 실제 워크스페이스로 확인했다(2026-11-11, [이력](history.md)). 새 워크스페이스는 `.venv`와 `node_modules`를 갖고 열리며 실제 데이터만 없다([프로세스](harness/process.md#paradev-워크스페이스)). 다음은 #34(워커 시작 훅과 권한 탐침)다. 포트 범위는 다른 프로젝트(5400–5999)와 겹치지 않는다.
+**Paradev 워크스페이스 전환(2026-11-11 소유자 지시):** 명세 [#32](https://github.com/1skypark1/portfolio-backtest-web/issues/32), 티켓 #33 → #34 → #35 → #36(막는 순서). #33(수명주기: 설치, 포트 블록 6100–6299, 보관)은 병합하고 실제 워크스페이스로 확인했다(2026-11-11, [이력](history.md)). 새 워크스페이스는 `.venv`와 `node_modules`를 갖고 열리며 실제 데이터만 없다([프로세스](harness/process.md#paradev-워크스페이스)). #34(워커 시작 훅과 권한 탐침)도 병합했다(2026-11-11): 훅이 `superset|paradev workspaces create`·`agents create`의 model·effort 누락을 거부하고 `pkill`·`killall`을 거부하며, 탐침에서 우회 모드의 deny가 `git clean -n`을 막았다([이력](history.md)). 다음은 #35(감시·조종·보관, 프로세스 재작성)다. 포트 범위는 다른 프로젝트(5400–5999)와 겹치지 않는다.
 
 **2026-11-09 소유자 지적 세 건(진행 순서대로):**
 - [#27](https://github.com/1skypark1/portfolio-backtest-web/issues/27) CI를 주 1회와 수동 실행으로 바꾸고, 병합 판정은 로컬 게이트가 맡는다: 완료(2026-11-09). 첫 예약 실행은 11-16 월요일이다.
