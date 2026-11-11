@@ -2,6 +2,29 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-12: #45 #43·#44 마지막 수정: 용어, 환전 문장, 남은 위치어, 시험 정리 (구현 세션, Claude Sonnet 5.5 high)
+
+- 만든 것: 지휘 세션의 마지막 code-review(`fd07c46...cab721f`) 지적을 한 번에 고쳤다. 계산 값과 돈·주문 안내의 뜻은 바꾸지 않았다.
+  - GLOSSARY "시장 요약": "가격 자산이면"을 "금리 자산이 아닌 시장 자산이면"으로 바꿔 정의된 용어(시장 자산, 금리 자산, 가격 기준)만 쓴다. `docs/design/screen-structure.md` 시장 본문의 색 줄도 같은 말로 맞췄다.
+  - `AFTER_PLACING_HELP`: "주문이 이 목록과 맞으면" → "주문이 이 계획과 맞으면". 위치어 시험은 `HelpTip`을 모의해 모든 "?"를 연 채 렌더하고(고정 계획 세 상태와 충당된 PROPOSED·EXECUTING), "?" 뒤 문장까지 위치어를 찾는다. 바꾸기 전 코드에서 실패하는 것을 확인했다.
+  - 설계 문서 "경고" 예문: "달러가 부족해 이 매수는 지금 내지 않습니다" → 매수 줄의 "달러 부족 · 지금 내지 않음"(화면 줄 라벨).
+- 환전하기 문장(돈에 닿는 문장), 원문(`fd07c46`, #44 처리 표) → 새 문장:
+  - 원문(#44 뒤): "달러를 채우면 다음 점검에서 같은 계획을 다시 계산합니다. 같은 날 처리되면 오늘 안에 낼 수 있습니다."
+  - 새 문장: "달러를 채우면 다음 점검에서 계획을 다시 계산합니다. 같은 날 처리되면 다시 계산되어 새로 나온 계획을 오늘 안에 낼 수 있습니다."
+  - 뜻 대조: 만료(직접 내기의 "컷오프 뒤 첫 점검에서 만료됩니다")·묶이지 않음("이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다")은 직접 내기 문장 그대로다. 환전 뒤 다시 계산(CONTRACT P9 "다음 점검에서 `full`을 다시 계산")은 첫 문장에 있다. 낼 수 있는 것은 이 계획이 아니라 다시 계산되어 새로 나온 계획이라고 이 문장만으로 읽힌다. "같은"을 뺐다: "같은 계획을 다시 계산"은 옛 계획이 되살아난다는 오해를 낳을 수 있고 P11에서 다시 계산한 결과는 새 계획이다(Spec 검토도 같은 판단).
+- 5번 정리 항목 처리:
+  - `summaryModel.ts` `changeTone`: 밖에서 쓰는 곳이 없어 `export`를 뗐다(고침). `changeLook`의 `value === null` 분기는 요약만 닿는다는 주석을 달았다(고침. 표의 `Change`는 값이 없으면 줄표를 먼저 돌려준다).
+  - `MarketScreen.test.tsx`: `const row = tableRow` 별칭 제거, 두 describe의 같은 `weekdays(...)`를 `YEAR_WEEKDAYS` 하나로, `rising` 이름을 `risingSeries`(함수)와 `risingRate`(값)로 나눔(모두 고침).
+  - `RebalanceScreen.test.tsx`: `SHORT_PLANS`를 `as const satisfies Record<string, PlanChange>`로 묶어 `[...]!`를 없앴고, 불리언 위치 인자 `renderPlan(state, funded, withSellsOnly)`를 `inState(state, { funded, withSellsOnly })` 옵션 객체로, `renderPlan`·`renderRaw` 두 갈래를 `renderPlan(change)` 하나로 합쳤다(모두 고침). 정리는 동작을 바꾸지 않는다: 시험 도우미만 바꾼 상태에서 새 시험 1건과 위의 기존 둘을 빼고 15건이 소스 변경 전에 통과했고, 소스를 바꾼 뒤 18건이 모두 통과한다.
+  - 안 고친 것: `inState`가 상태를 문자열로 받는 것(원본 `src/api/gateway.ts`의 `state: string`을 따른 것).
+- 테스트: `RebalanceScreen.test.tsx` 17건 → 18건(새 1건: 환전하기가 다시 계산된 새 계획을 낸다고 말함. 기존 시험 둘은 고쳤다: 위치어 시험이 "?" 뒤까지 보고, 상태별 할 일 시험의 환전하기 기대 문장이 새 문장이다). 세 계획 상태의 할 일 시험과 문장 중복 시험은 그대로 통과한다. 새 시험·고친 위치어 시험은 바꾸기 전 코드에서 실패하는 것을 확인했다(3건 빨강).
+- 게이트: 워크스페이스 `check` 통과(vitest 957·건너뜀 43, cargo 통과·실데이터 하니스 건너뜀, pytest 920·건너뜀 30, 도구 197·건너뜀 0. 실데이터가 없어서). 워크스페이스 관련 e2e(`account`·`account-session`·`help-tips`·`layout`·`market`) 208건 통과. 원본 체크아웃 `check`와 전체 e2e·cargo-deny·`build:public`·gitleaks는 병합 단계(`merge-lock.sh push`)에서 돈다. UI 문구·시험만 바뀌어 `check:data`는 해당하지 않는다.
+- 캡처(저장소 밖, 커밋 안 함): `~/Projects/portfolio-backtest-web/.runtime/workers/45/shots/before/`(코드 변경 전)와 `after/`. 리밸런스 세 상태(`rebalance-unfunded`, `-unfunded-nosells`, `-sellsonly`) × 402(402×2000)·1440(1440×1400). 가짜 계좌(e2e 게이트웨이 예시)이고, 캡처 스크립트는 같은 폴더의 `zz-shots-45.spec.ts`다. 바뀐 문장은 환전하기 한 줄뿐이라 402 "후"에서 읽었고, `AFTER_PLACING_HELP`는 "?" 뒤라 캡처에 없다(단위 시험으로 확인).
+- 보지 못한 것: 실제 계좌로 그린 화면, 실제 iPhone, 다크 테마, "?"를 연 `AFTER_PLACING_HELP`의 화면.
+- 1차 검토(reviewer Opus high, Standards·Spec): 차단 0, 수정 권장 4. 모두 고쳤다: 설계 문서 예문의 굽은 따옴표를 곧은 따옴표로, 새 시험의 아무것도 막지 못하는 단언(`'오늘 안에 낼 수 있습니다. '` 부정)과 불필요한 `helpOpen` 제거, `dates = YEAR_WEEKDAYS` 별칭 제거. 차단이 없어 재검토는 하지 않았다.
+- 범위 밖(티켓대로 하지 않음, 지휘 세션 카드): 홈의 "아래" 위치어, 변화 0 가격 줄의 요약·표 색 차이, look→클래스 매핑이 두 곳인 것, "같은 문장" 판정 기준(소유자 확인).
+- 마찰과 결정: 마찰 없음. 한 번 끊김: 검토 뒤 수정 중간에 멈췄고, 그 사이 `sed -i -e`(macOS)가 의도와 다르게 돌아 시험 4건이 빨간 채 커밋 한 개(`29ea57d`)가 남았다. 바로 다음 커밋(`2e617f3`)에서 고쳤고 `check`는 그 뒤에 다시 통과했다. 결정: 환전하기에서 "같은"을 뺐다.
+
 ## 2026-11-11: #43·#44 지휘 기록, 마지막 code-review, routing-state 강등 (지휘 세션, Claude Opus 5.5)
 
 - 소유자가 `/implement-spec 43,44`를 쳤다. 두 티켓 모두 막는 티켓이 없고 파일 묶음이 겹치지 않아(#43 `src/features/market/`·GLOSSARY·screen-structure, #44 `src/features/account/`) 같은 턴에 워커 둘을 열었다(Opus high, 배너 확인 "Opus 5.5 with high effort" 둘 다). 감시는 9분 한도로 두 번 다시 걸었다. #43이 먼저, #44가 그 뒤 `main`을 merge해 병합했다. 두 워크스페이스를 보관 세 조건 확인 뒤 보관하고 브랜치를 지웠다.
