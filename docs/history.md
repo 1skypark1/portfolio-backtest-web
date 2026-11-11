@@ -2,6 +2,19 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-11: #33 Paradev 워크스페이스 수명주기 병합 (같은 창 구현, Claude Fable 5.2)
+
+- 소유자가 지휘 창에서 `/implement #33`을 직접 쳤다. 티켓 라우팅은 Opus high였지만 같은 창 구현이라 이 창의 모델(Fable)로 돌았고 B 계수에 넣지 않는다(판정만 적는다).
+- 만든 것: [`.paradev/config.toml`](../.paradev/config.toml)(설치 `npm ci`·Python 3.12 venv, setup, Run `npm run dev`, 보관. 로컬 전용), [`tools/paradev-workspace.mjs`](../tools/paradev-workspace.mjs)(`setup`은 `.claude/settings.local.json` 복사와 포트 블록 예약, `archive`는 남은 프로세스 정리와 반납, `status`는 예약 나열), [`tools/worktree-processes.mjs`](../tools/worktree-processes.mjs)(다른 프로젝트 `tools/processes.mjs`의 POSIX 부분), [`tools/workspace-ports.mjs`](../tools/workspace-ports.mjs)(`vite.config.ts`와 `playwright.config.ts`가 읽는다). 블록은 5600부터 10개씩이고 첫 포트가 dev, 둘째가 E2E다. 원본 체크아웃은 5173·4173 그대로이고 `PBL_E2E_PORT`가 계속 우선한다. 실제 데이터는 넣지 않는다.
+- 문서: [프로세스 "Paradev 워크스페이스"](harness/process.md#paradev-워크스페이스)와 워크트리 절, AGENTS.md 게이트 문장, [결정 8개](decisions.md#paradev-워크스페이스-수명주기-2026-11-11-33), 마찰 F39(F11·F26에 Seen).
+- 1차 검토: 차단 1, 수정 권장 3. `mattpocock-skills:code-review` 두 축(reviewer, Opus high). data-auditor는 부르지 않았다(데이터·계산 경로를 건드리지 않는다).
+  - Spec (a) 부분 구현 1(차단): 스토리 5 "다른 프로젝트 블록과 겹치지 않음". 다른 프로젝트의 범위가 5400–5999라 5600부터 명목상 겹친다. 예약할 때 쓰이는 포트의 블록은 건너뛰지만, 예약만 되고 쓰이지 않는 블록은 서로 보지 못한다(그쪽 워크스페이스 21개부터). 완전히 없애려면 다른 프로젝트의 끝을 5599로 내려야 하고 이는 다른 프로젝트 변경이라 승인 항목이다. 고치지 않고 소유자에게 물었다.
+  - Spec (b) 범위 밖 2(수정 권장): 워크스페이스의 `strictPort`(미리보기에도 적용됨), 포트가 아닌 값의 오류 처리. 둘 다 남기고 결정 6에 적었다. `strictPort`는 포트 번호가 아니라 env 파일이 있는지로 판단하게 고쳤다.
+  - Standards 1(수정 권장): F39가 F11·F26의 재발인데 Seen이 없었다. 더했다.
+  - 그 밖에 반영: 파일의 포트 값도 범위를 검사, 워크스페이스 경로를 실제 경로로(`lsof`의 cwd와 맞춤), `keepNames`의 Windows 잔재 제거. 남긴 것: 60초 넘은 락을 둘이 동시에 넘겨받는 경합(원본과 같음, 일어나기 어렵다).
+- 게이트(원본 체크아웃, 트리 `ecd47d6fc407`): `check` 통과. vitest 944(건너뜀 2: `wasmCases`의 결과 쓰기 2건, `check:data`가 돌린다), cargo 통과(ignored 0), 실데이터 하니스 4/4, pytest 950, 도구 124(건너뜀 0). `check:data` 통과: `calendar.fresh` 1거래일, 대조 371건 Rust↔Python 차이 0, wasm↔native 차이 0. e2e·cargo-deny·`build:public`·gitleaks는 `merge-lock.sh push`가 돌렸다.
+- 남은 것: 수락 기준 5(병합 뒤 실제 워크스페이스 탐침)는 이 push 뒤에 하고 결과를 따로 적는다. 그래서 이 push는 `Refs #33`이고 `Closes #33`은 탐침 기록 커밋에 단다.
+
 ## 2026-11-11: Paradev 워크스페이스 전환의 명세와 티켓 (지휘 세션, Claude Fable 5.2)
 
 - 소유자 지시: 다른 프로젝트에서 정립한 Paradev 셋업을 이 저장소에 같은 흐름으로 옮긴다. `/grill-with-docs`로 결정 18개를 정했다(모두 권장안, Codex 워커는 소유자가 포함으로 바꿈).
