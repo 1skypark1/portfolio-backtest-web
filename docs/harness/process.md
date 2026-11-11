@@ -175,7 +175,7 @@
 
 ## Paradev 워크스페이스
 
-소유자는 Mac의 Paradev에서 개발한다(2026-11-11 지시, 명세 [#32](https://github.com/1skypark1/portfolio-backtest-web/issues/32)). 워크스페이스는 `~/.paradev/worktrees/` 아래의 워크트리 하나와 그 터미널들이다. 이 절은 수명주기와 포트만 다룬다(#33). 워커 시작, 감시, 보관 조건은 #34–#36이 채운다.
+소유자는 Mac의 Paradev에서 개발한다(2026-11-11 지시, 명세 [#32](https://github.com/1skypark1/portfolio-backtest-web/issues/32)). 워크스페이스는 `~/.paradev/worktrees/` 아래의 워크트리 하나와 그 터미널들이다. 이 절은 수명주기와 포트(#33), 워커 시작 훅과 권한(#34)을 다룬다. 감시, 보관 조건은 #35–#36이 채운다.
 
 - **수명주기** ([`.paradev/config.toml`](../../.paradev/config.toml). 워크스페이스는 자기 브랜치의 설정을 읽는다):
   - 설치: `npm ci`, Python 3.12 venv(`/opt/homebrew/bin/python3.12`), `requirements.txt`.
@@ -187,6 +187,11 @@
 - **레지스트리:** 원본 체크아웃의 무시된 `.runtime/paradev/ports.json`이다. `node tools/paradev-workspace.mjs status`가 예약을 나열한다. 사라진 워크트리의 블록은 다음 setup이나 archive 때 정리된다. 예약할 때 블록의 포트 중 하나라도 쓰이고 있으면 그 블록을 건너뛴다. 같은 기기의 다른 프로젝트는 5400–5999를 같은 방식으로 나눠 주므로 두 저장소의 범위는 겹치지 않는다(2026-11-11 소유자 지적으로 5600에서 옮김).
 - **실제 데이터는 넣지 않는다.** 생성 시점에 멈춘 사본이 데이터·엔진 변경의 근거로 쓰이지 않게 하려는 것이다. 워크스페이스의 `npm run check`는 실제 데이터 테스트를 건너뛴 채 통과하므로(2026-11-11 탐침: vitest 41, pytest 30, cargo 실데이터 하니스 4) 건너뛴 수를 보고하고, 데이터·엔진 변경의 검증과 `check:data`, 데이터 업데이트는 지금처럼 원본 체크아웃에서 한다([워크트리](#워크트리)). Rust `target/`도 워크스페이스마다 따로라 첫 `check`는 전체 빌드를 한다.
 - **로컬 전용:** 클라우드 워크스페이스 설정(`[setup.cloud]`)과 Paradev 포트 설정(`[ports.*]`)은 두지 않는다. 저장소를 밖으로 올리는 일은 AGENTS.md 승인 항목이다. 개인 덮어쓰기는 원본 체크아웃의 무시된 `.paradev/config.local.toml`에 둔다.
+- **워커 시작 훅** (#34. 프로젝트 `.claude/settings.json`의 Bash PreToolUse, 훅은 워크스페이스에서도 돈다):
+  - [`.claude/hooks/require-model-effort.mjs`](../../.claude/hooks/require-model-effort.mjs)가 데스크톱 `start_session`에 더해 Bash의 `superset|paradev workspaces create`와 `agents create`(`--agent` 있음)에서 `--model`과 `--effort`가 둘 다 있는지 본다. 하나라도 없으면 [라우팅 표](#모델과-effort-라우팅) 요약과 Codex 줄(Sol medium, 잠금·승격·되돌림은 high)을 담아 거부한다(F1). 따옴표·주석 안의 언급은 가리고 명령 위치의 시작만 본다. 한 명령의 시작이 여럿이면 각각 판정한다. `--resume-session`·`--fork-session`과 `--agent superset`, `--agent`가 없는 `workspaces create`는 통과한다. 못 보는 것: 따옴표 안 `bash -c` 문자열이나 역따옴표 안의 시작, heredoc 본문의 아포스트로피 뒤에 오는 시작.
+  - [`.claude/hooks/refuse-pattern-kill.mjs`](../../.claude/hooks/refuse-pattern-kill.mjs)가 `pkill`·`killall`을 거부한다. 이름 패턴이 같은 기기의 다른 워커 프로세스까지 죽이기 때문이다. 자기가 시작한 PID는 `kill <pid>`로 멈춘다(백그라운드 시작은 `$!`, 포트는 `lsof -ti :<포트>`). 따옴표 안의 언급과 `kill <pid>`는 통과한다. 두 훅의 명령줄 읽기는 [`shell-commands.mjs`](../../.claude/hooks/shell-commands.mjs)를 같이 쓴다.
+  - 둘 다 실수를 막는 장치이지 경계가 아니다. `permissions.allow`·`deny`는 바꾸지 않았다.
+- **권한 우회:** Paradev 세션은 권한 확인과 샌드박스 없이 돈다(배너 `bypass permissions on`). 2026-11-11 탐침(Haiku low 워크스페이스, #34)에서 해가 없는 deny 대상 `git clean -n`이 이 모드에서도 deny로 막혔다. 그래서 deny 목록을 따로 거부하는 훅은 두지 않았다. 확인한 것은 이 한 항목이다. 목록의 나머지(`pbl …`, `update_data … --accept-restatement` 등)는 같은 deny 규칙이라 같게 동작한다고 보지만 하나씩 돌려 보지는 않았다. 승인 항목과 소유자 전용 명령 앞에서는 deny와 상관없이 스스로 멈춘다([AGENTS.md](../../AGENTS.md#권한)).
 - **브랜치와 병합:** 워크스페이스는 `main`에서 자른다. CLI로 만들 때는 `--local`을 붙인다(없으면 계정에 따라 클라우드에 만들어진다): `superset workspaces create --local --project <id> --name … --branch claude/<slug> --skip-branch-prefix`. 보관은 `superset workspaces archive <id> --local`이고 폴더를 커밋하지 않은 변경과 함께 지운다. 브랜치는 남는다. 병합은 기존 [병합 락과 pre-push 훅](#구현-세션의-병합)을 그대로 쓴다.
 
 ## 같은 체크아웃의 다른 세션

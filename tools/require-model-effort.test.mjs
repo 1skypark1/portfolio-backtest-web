@@ -60,6 +60,7 @@ test('a Paradev start with both flags, or one that cannot take them, is allowed'
   assert.equal(decide(bash('superset workspaces create --local --project p --branch claude/x')), null);
   assert.equal(decide(bash('superset agents create --workspace w --local --agent superset --prompt p')), null);
   assert.equal(decide(bash('superset agents create --workspace w --local --agent claude --resume-session s')), null);
+  assert.equal(decide(bash('superset agents create --workspace w --local --agent claude --fork-session s')), null);
   assert.equal(decide(bash('superset agents list --local --json')), null);
   assert.equal(decide(bash('superset terminals send --workspace w --terminal t --text "--agent claude"')), null);
   assert.equal(decide(bash('git status')), null);

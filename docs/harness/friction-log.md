@@ -16,7 +16,8 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
   - 훅: 돌았다. model과 effort를 뺀 `own_initiative` 호출을 거부했고 카드는 생기지 않았다. 다른 프로젝트 F94의 관찰과 달리 이 Mac의 데스크톱 앱에서 프로젝트 훅이 실행된다. 왜 다른지는 확인하지 못했다.
   - deny: `update_data.py --help --accept-restatement`가 막혔다.
   - `scout`: Grep으로 `allow_abbrev`를 찾았으므로 Bash를 더하지 않는다. Haiku 5.5는 자기 보고이고, effort는 확인할 수 없었다.
-- Status: 변경함. 훅이 호출을 거부하지 못하는 세션이 나오면 다시 연다.
+- Seen: 2026-11-11. `superset workspaces create`·`agents create`로 여는 Paradev 워커는 훅이 보지 않아 model·effort 없이 시작할 수 있었다. 같은 훅이 Bash의 그 시작도 검사하도록 넓혔다(#34, [프로세스](process.md#paradev-워크스페이스)). 실제 워크스페이스에서 `--model haiku --effort low`로 연 탐침의 배너는 "Haiku 5.5 with low effort"였다.
+- Status: 변경함(`start_session`과 Bash의 워커 시작). 훅이 호출을 거부하지 못하는 세션이 나오면 다시 연다.
 
 ## F2. 요청받기 전까지 독립 작업을 순차로 한다 (2026-10-31, 다른 프로젝트 F95)
 
@@ -303,3 +304,9 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 - 결정: 하네스 변경([#33](https://github.com/1skypark1/portfolio-backtest-web/issues/33)). `.paradev/config.toml`이 설치·setup·Run·보관을 정의하고, `tools/paradev-workspace.mjs`가 포트 블록(6100부터 10개씩)을 예약·반납하며, dev 서버와 Playwright가 워크스페이스의 포트를 읽는다. 실제 데이터는 넣지 않는다([프로세스](process.md#paradev-워크스페이스), [결정](../decisions.md#paradev-워크스페이스-수명주기-2026-11-11-33)).
 - Seen: 2026-11-11(2). 처음 고른 범위 5600–5999가 다른 프로젝트의 5400–5999와 겹쳤다. 명세의 "겹치지 않기를"(스토리 5)을 시작 번호만 다르게 잡아 놓고 그쪽 범위의 끝을 확인하지 않았다(grill과 구현 모두). Spec 검토가 잡았고, 소유자가 이쪽 번호를 옮기라고 했다. 6100–6299로 옮겼다. 다른 도구와 자원을 나눠 쓰는 값은 상대의 범위 전체를 확인한다.
 - Status: 구현함(#33). 실제 워크스페이스에서 확인했다(2026-11-11: setup, 블록 5600–5609(옮기기 전), 그 안의 `check` 통과와 실데이터 75건 건너뜀, 보관 뒤 dev 서버 정지와 반납. [이력](../history.md)).
+
+## F40. 지휘 세션이 `/implement-spec`의 구현자를 서브에이전트로 띄웠다 (2026-11-11)
+
+- Seen: 2026-11-11. 소유자가 남은 티켓(#34–#36)을 `/implement-spec`으로 맡기자 지휘 세션이 원본 스킬 문구대로 통합 브랜치와 Agent 도구 서브에이전트로 #34를 시작했다. 소유자 지적: 다른 프로젝트의 흐름을 그대로 가져오라고 했고 거기서는 티켓마다 세션을 띄운다. 서브에이전트를 멈췄다(남긴 변경 없음).
+- 결정: implement-spec의 구현 서브에이전트와 마지막 수정 구현자는 티켓 세션(Paradev 워크스페이스 워커)으로 읽는다. 통합 브랜치와 병합 서브에이전트는 쓰지 않고 티켓 세션이 병합 락으로 `main`에 스스로 병합한다. 서브에이전트는 scout, reviewer, 조사에만 쓴다. process.md의 반영은 #35가 한다.
+- Status: #34·#35·#36을 워커 워크스페이스로 진행 중, 문서 반영은 #35.
