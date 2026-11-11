@@ -2,7 +2,7 @@
 // from the real screen. Server rendering is enough (as for the market tab): nothing here waits on the browser.
 
 import { renderToString } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { GatewayError, type Gateway } from '../../api/gateway'
 import { createGatewaySession, type Phase } from '../../api/gatewaySession'
 import { createMemoryGateway } from '../../api/memoryGateway'
@@ -10,6 +10,26 @@ import { examples, examplesNoPlan, rawExamples } from '../../test-support/gatewa
 import { AccountView } from './AccountScreen'
 import { HomeView, type HomeViewProps } from './HomeScreen'
 import { SessionContext, type SessionValue } from './session'
+
+// A "?" keeps its text out of the markup until it is opened. With `tips.open` every "?" renders opened, so the sentences behind it
+// are read like the rest of the screen; every other render keeps the real, closed "?".
+const tips = vi.hoisted(() => ({ open: false }))
+vi.mock('../../components/HelpTip', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../components/HelpTip')>()
+  return {
+    ...real,
+    HelpTip: (props: import('../../components/HelpTip').HelpTipProps) =>
+      tips.open ? (
+        <span data-testid="help-open">
+          {props.paragraphs.map((paragraph, i) => (
+            <span key={i}>{paragraph}</span>
+          ))}
+        </span>
+      ) : (
+        <real.HelpTip {...props} />
+      ),
+  }
+})
 
 const noop = (): void => {}
 const idle = { confirmHalt: false, confirmCancel: false, targetOpen: false, busy: false, problem: '' }
@@ -23,26 +43,31 @@ const handlers: HomeViewProps['on'] = {
   proposed: noop,
 }
 
-/** Reads what Home reads, through the adapter, and renders Home from it. */
-async function renderHome(gw: Gateway, ui: HomeViewProps['ui'] = idle): Promise<string> {
+/** Reads what Home reads, through the adapter, and renders Home from it. `planError` is a plan that could not be read. */
+async function renderHome(gw: Gateway, ui: HomeViewProps['ui'] = idle, { planError = false, helpOpen = false }: { planError?: boolean; helpOpen?: boolean } = {}): Promise<string> {
   const [status, account, plan, target] = await Promise.all([gw.getStatus(), gw.getAccount(), gw.getPlansCurrent(), gw.getTarget()])
   const reload = { account: noop, plan: noop, target: noop }
   // The target dialog on the page reads through the session.
   const value: SessionValue = { status, gateway: gw, reload: async () => {}, expire: noop, signOut: async () => {} }
-  return renderToString(
-    <SessionContext.Provider value={value}>
-      <HomeView
-        status={status}
-        account={{ status: 'ready', data: account }}
-        plan={{ status: 'ready', data: plan }}
-        target={{ status: 'ready', data: target }}
-        reload={reload}
-        ui={ui}
-        onOpenTab={noop}
-        on={handlers}
-      />
-    </SessionContext.Provider>,
-  )
+  tips.open = helpOpen
+  try {
+    return renderToString(
+      <SessionContext.Provider value={value}>
+        <HomeView
+          status={status}
+          account={{ status: 'ready', data: account }}
+          plan={planError ? { status: 'error', error: new GatewayError(502, 'HTTP_502') } : { status: 'ready', data: plan }}
+          target={{ status: 'ready', data: target }}
+          reload={reload}
+          ui={ui}
+          onOpenTab={noop}
+          on={handlers}
+        />
+      </SessionContext.Provider>,
+    )
+  } finally {
+    tips.open = false
+  }
 }
 
 describe('Home on the example answers', () => {
@@ -107,7 +132,7 @@ describe('Home on the example answers', () => {
     await halted.postHalt()
     const haltedHtml = await renderHome(halted)
     expect(haltedHtml).toContain('재개는 Mac에서만 할 수 있습니다.')
-    expect(haltedHtml).toContain('아래 값은 마지막으로 읽은 값입니다.')
+    expect(haltedHtml).toContain('“평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.')
     expect(await renderHome(createMemoryGateway(examples))).toContain('리밸런스 탭에서 두 가지 길을 확인하세요.')
   })
 
@@ -185,5 +210,46 @@ describe('Home after the session expired (X5)', () => {
     expect(html).toContain('로그인이 끝났습니다')
     expect(html).not.toContain('SESSION_REQUIRED')
     expect(html).not.toContain('data-testid="home"')
+  })
+})
+
+describe('Home points at what is on the screen by name, never by where it sits (#46)', () => {
+  // From 1440 the cards sit in two columns and the error box is no longer under the values it belongs to, so "above" and "below" can be wrong.
+  const WHERE = [/(^|[\s>])(위|아래)(\s|에|의|쪽)/, /이 목록/, /왼쪽/, /오른쪽/]
+  const text = (html: string) => html.replace(/<[^>]+>/g, '\n').replace(/&quot;/g, '"')
+  const noWhere = (html: string, name: string) => {
+    for (const where of WHERE) expect(text(html), `${name}: ${where}`).not.toMatch(where)
+  }
+
+  it('says where to retry by the error message\'s own button, and that button is on the screen', async () => {
+    const html = await renderHome(createMemoryGateway(examples), idle, { planError: true, helpOpen: true })
+    expect(html).toContain('data-state="unknown"')
+    expect(html).toContain('읽지 못했다면 오류 메시지의 “다시 시도” 버튼을 누르세요.')
+    expect(html).toContain('data-testid="gateway-error"')
+    expect(text(html)).toMatch(/다시 시도/)
+    noWhere(html, 'unknown')
+  })
+
+  it('names the cards whose values are the last read ones when a halt is on, and those cards are on the screen', async () => {
+    const halted = createMemoryGateway(examples)
+    await halted.postHalt()
+    const html = await renderHome(halted, idle, { helpOpen: true })
+    expect(html).toContain('data-testid="halted-note"')
+    expect(html).toContain('<p class="acct-label">평가액</p>')
+    expect(html).toContain('>평가액 추이</h2>')
+    expect(html).toContain('>비중과 밴드</h2>')
+    noWhere(html, 'halted')
+  })
+
+  it('has no word of place in any other state either, the sentences behind every "?" included', async () => {
+    const executing = structuredClone(rawExamples.plan)
+    executing.plan.state = 'EXECUTING'
+    const unfunded = structuredClone(rawExamples.plan)
+    const funded = structuredClone(rawExamples.plan)
+    funded.plan.funded = true
+    for (const [name, plan] of [['executing', executing], ['short', unfunded], ['plan', funded]] as const) {
+      noWhere(await renderHome(createMemoryGateway({ ...examples, plan }), idle, { helpOpen: true }), name)
+    }
+    noWhere(await renderHome(createMemoryGateway(examplesNoPlan), idle, { helpOpen: true }), 'idle')
   })
 })

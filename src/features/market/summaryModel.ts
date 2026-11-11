@@ -52,6 +52,14 @@ export function changeLook(value: number | null, row: Pick<MarketRow, 'kind' | '
   return value === null ? 'flat' : changeTone(value, row.kind)
 }
 
+/**
+ * The class that draws a look, for the summary's numbers and the table's period cells alike (the one place a look becomes a colour).
+ * A price takes the app-wide tone class of its sign, flat included (`--flat`, src/styles/shell.css); the other two are in market.css.
+ */
+export function lookClass(look: ChangeLook): string {
+  return look === 'rate' || look === 'review' ? `chg--${look}` : `tone-${look}`
+}
+
 export interface SummaryEntry {
   row: MarketRow
   value: number | null

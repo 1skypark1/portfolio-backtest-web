@@ -99,7 +99,7 @@ for (const { name, width, height } of WIDTHS) {
       // The confirmation asks a question: it is not an explanation.
       await expect(page.getByRole('group', { name: '주문 정지 확인' })).toContainText('재개는 Mac에서만 할 수 있습니다. 정지할까요?')
       await page.getByTestId('halt-confirm').click()
-      await expect(page.getByTestId('halted-note')).toContainText('재개는 Mac에서만 할 수 있습니다. 아래 값은 마지막으로 읽은 값입니다.')
+      await expect(page.getByTestId('halted-note')).toContainText('재개는 Mac에서만 할 수 있습니다. “평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.')
       await expect(page.getByTestId('home-status')).toContainText('새 계획을 내지 않습니다. 재개는 Mac에서만 할 수 있습니다.')
       await expect(page.getByTestId('home-total')).toContainText('마지막으로 읽은 값')
     })
@@ -445,6 +445,44 @@ test.describe('settings', () => {
       // With nothing open, Esc closes the window as before.
       await page.keyboard.press('Escape')
       await expect(settings).not.toBeVisible()
+    })
+  }
+})
+
+// #46: Home points at what is on the screen by its visible name, never by a place ("above", "below"): from 1440 the cards sit in two
+// columns, so a place can be wrong. The named things exist on the screen at both sides of the 1440 switch.
+test.describe('Home names what it points at, at 1439 and 1440', () => {
+  for (const width of [1439, 1440]) {
+    test.describe(`${width}`, () => {
+      test.use({ viewport: { width, height: 1200 } })
+      const where = /(^|\s)(위|아래)(\s|에|의|쪽)|이 목록|왼쪽|오른쪽/
+
+      test('while the plan is not known, the retry is the error message\'s own "다시 시도" button', async ({ page }) => {
+        const gw = freshGateway()
+        gw.force.set('GET /api/v1/plans/current', { status: 502 })
+        await start(page, gw)
+        await openTab(page, 'home')
+        const status = page.getByTestId('home-status')
+        await expect(status).toContainText('확인하는 중')
+        await expect(status).toContainText('읽지 못했다면 오류 메시지의 “다시 시도” 버튼을 누르세요.')
+        expect((await status.innerText()).match(where)).toBeNull()
+        const error = page.getByTestId('gateway-error')
+        await expect(error).toBeVisible()
+        await expect(error.getByRole('button', { name: '다시 시도' })).toBeVisible()
+      })
+
+      test('a halt names the cards whose values are the last read ones, and they are there', async ({ page }) => {
+        const gw = freshGateway()
+        gw.status = { ...gw.status, halted: true, haltCodes: ['OWNER_HALT'], haltedAt: '2000-01-03T15:00:00.000Z', haltedBy: 'owner-phone' }
+        await start(page, gw)
+        await openTab(page, 'home')
+        const note = page.getByTestId('halted-note')
+        await expect(note).toContainText('“평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.')
+        expect((await note.innerText()).match(where)).toBeNull()
+        await expect(page.getByTestId('home-total').getByText('평가액', { exact: true })).toBeVisible()
+        await expect(page.getByRole('heading', { name: '평가액 추이' })).toBeVisible()
+        await expect(page.getByRole('heading', { name: '비중과 밴드' })).toBeVisible()
+      })
     })
   }
 })

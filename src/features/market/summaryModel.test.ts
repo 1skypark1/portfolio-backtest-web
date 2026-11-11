@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { sortMarketRows, summarizeMarketAsset, type MarketSeries } from '../../lib/market'
-import { asOfMix, bpText, changeText, DEFAULT_PERIOD, MARKET_PERIODS, periodKey, summarizeByPeriod } from './summaryModel'
+import { asOfMix, bpText, changeText, DEFAULT_PERIOD, lookClass, MARKET_PERIODS, periodKey, summarizeByPeriod, type ChangeLook } from './summaryModel'
 
 function series(over: Partial<MarketSeries> & Pick<MarketSeries, 'id'>): MarketSeries {
   return {
@@ -21,6 +21,13 @@ function series(over: Partial<MarketSeries> & Pick<MarketSeries, 'id'>): MarketS
 }
 
 const rows = (list: MarketSeries[]) => list.map(summarizeMarketAsset)
+
+describe('lookClass', () => {
+  it('is the one place a look becomes a class: a price in its sign (flat included), a 금리 자산 and a failed check in their own', () => {
+    const classes: Record<ChangeLook, string> = { up: 'tone-up', down: 'tone-down', flat: 'tone-flat', rate: 'chg--rate', review: 'chg--review' }
+    for (const [look, expected] of Object.entries(classes)) expect(lookClass(look as ChangeLook), look).toBe(expected)
+  })
+})
 
 describe('periods', () => {
   it('offers the six periods the summary row already has, and opens on 1M', () => {

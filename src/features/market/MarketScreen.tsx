@@ -10,7 +10,7 @@ import { HelpTip } from '../../components/HelpTip'
 import { pct, plain, signedPct } from '../../lib/format'
 import { MarketChart } from './MarketChart'
 import { MarketSummary } from './MarketSummary'
-import { changeLook, changeText, DEFAULT_PERIOD, periodKey, type MarketPeriod } from './summaryModel'
+import { changeLook, changeText, DEFAULT_PERIOD, lookClass, periodKey, type MarketPeriod } from './summaryModel'
 import { marketStaleness, sortMarketRows, summarizeMarketAsset, type MarketRow, type MarketSeries, type MarketSortKey, type SortDirection } from '../../lib/market'
 
 const UPDATE_COMMAND = '.venv/bin/python scripts/update_data.py --incremental'
@@ -217,7 +217,7 @@ function Change({ value, row }: { value: number | null; row: Pick<MarketRow, 'ki
   // The look comes from the rule the 시장 요약 uses (summaryModel.ts changeLook): a price's sign, a 금리 자산 neutral, a failed check uncoloured.
   const look = changeLook(value, row)
   return (
-    <span className={look === 'rate' || look === 'review' ? 'mkt__chg' : `mkt__chg tone-${look}`} data-look={look}>
+    <span className={`mkt__chg ${lookClass(look)}`} data-look={look}>
       {changeText(value, row.kind)}
     </span>
   )

@@ -320,6 +320,39 @@ describe('the 시장 요약 above the table', () => {
     }
   })
 
+  it('draws a price that did not change in the flat colour, as the table does, and a missing value as a plain dash', () => {
+    // 1M reaches back to 2024-12-02 from 2025-01-03.
+    const dates = ['2024-11-01', '2024-12-02', '2025-01-03']
+    const html = view([
+      series({ id: 'SAME', dates, levels: [100, 100, 100] }),
+      series({ id: 'DOWN', dates, levels: [100, 100, 95] }),
+      series({ id: 'UP', dates, levels: [100, 100, 110] }),
+      series({ id: 'NEW', dates: ['2025-01-03'], levels: [5] }),
+    ])
+    expect(rowOf(html, 'SAME')).toContain('class="rk__val tone-flat"')
+    expect(rowOf(html, 'DOWN')).toContain('class="rk__val tone-down"')
+    expect(rowOf(html, 'UP')).toContain('class="rk__val tone-up"')
+    expect(rowOf(html, 'NEW')).toContain('class="rk__val"') // no change is not a change of 0: the dash keeps the plain ink
+  })
+
+  it('writes every look in the same class as the table does: one rule for the number in both places', () => {
+    const rising = (id: string, over: Partial<MarketSeries> = {}) => series({ id, dates: YEAR_WEEKDAYS, levels: YEAR_WEEKDAYS.map((_, i) => 100 + i), ...over })
+    const html = view([
+      rising('UP'),
+      series({ id: 'DOWN', dates: YEAR_WEEKDAYS, levels: YEAR_WEEKDAYS.map((_, i) => 1000 - i) }),
+      series({ id: 'SAME', dates: YEAR_WEEKDAYS, levels: YEAR_WEEKDAYS.map(() => 100) }),
+      rising('UST10Y', { kind: 'rate', group: '금리' }),
+      rising('SP500', { check: { state: 'needsReview', reasons: ['하루 변동이 상한 15%를 넘음'], ran: ['dailyMove'] } }),
+    ])
+    const summaryClass = (id: string) => new RegExp(`class="([^"]*)" data-testid="market-summary-value-${id}"`).exec(html)?.[1]
+    const tableClass = (id: string) => /class="mkt__chg ?([^"]*)"/.exec(changeTag(tableRow(html, id), '1M') ?? '')?.[1]
+    const expected = { UP: 'tone-up', DOWN: 'tone-down', SAME: 'tone-flat', UST10Y: 'chg--rate', SP500: 'chg--review' }
+    for (const [id, cls] of Object.entries(expected)) {
+      expect(summaryClass(id), `summary ${id}`).toBe(`rk__val ${cls}`)
+      expect(tableClass(id), `table ${id}`).toBe(cls)
+    }
+  })
+
   it('shows a 금리 자산 in bp and grey, never in the colour of a rise or a fall', () => {
     const html = view([A, rate], '2025-01-03')
     const row = rowOf(html, 'UST10Y')

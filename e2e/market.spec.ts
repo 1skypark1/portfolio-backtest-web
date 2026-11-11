@@ -264,6 +264,29 @@ test.describe('the 시장 요약', () => {
     expect(await color(sp1d)).not.toBe(await color(page.getByTestId('market-summary-value-UST10Y')))
   })
 
+  test('a price that did not change is the same flat colour in the summary and the table, and not the neutral ink of a 금리 자산', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-11-11T03:00:00Z'))
+    const assets = fifteenAssets()
+    const base = assets.find((a) => a.id === 'SP500')!
+    // A price that has not moved in the whole span: every period change is 0.
+    const still = { ...base, id: 'STILL', name: '변화 없는 자산', levels: base.dates.map(() => 100) }
+    await page.route('**/data/market.json', (route) => route.fulfill({ json: { schemaVersion: 1, generatedAt: '2026-11-10T23:00:00+00:00', staleAfterTradingDays: 3, assets: [still, ...assets] } }))
+    await page.goto('/#/market')
+    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    const color = (locator: import('@playwright/test').Locator) => locator.evaluate((el) => getComputedStyle(el).color)
+    const summaryValue = page.getByTestId('market-summary-value-STILL')
+    await expect(summaryValue).toHaveText('0.00%')
+    await expect(summaryValue).toHaveClass(/tone-flat/)
+    const flat = await color(summaryValue)
+    const cells = page.getByTestId('market-row-STILL').locator('td[data-label] > .mkt__chg')
+    expect(await cells.count()).toBeGreaterThan(0)
+    for (const cell of await cells.all()) {
+      await expect(cell).toHaveText('0.00%')
+      expect(await color(cell)).toBe(flat)
+    }
+    expect(flat).not.toBe(await color(page.getByTestId('market-summary-value-UST10Y')))
+  })
+
   test('names the 기준일 and how many assets are on another date; the count by date is behind the "?"', async ({ page }) => {
     await page.goto('/#/market')
     await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })

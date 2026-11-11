@@ -31,7 +31,7 @@ const STATE_TEXT: Record<HomeState, { glyph: string; title: string; detail: stri
   plan: { glyph: '●', title: '계획 있음', detail: '검토할 계획이 있습니다. 리밸런스 탭에서 확인하고 토스 앱에서 직접 냅니다.' },
   executing: { glyph: '◐', title: '실행 중', detail: '모든 다리가 묶였습니다.', help: ['묶인 주문이 모두 체결되고 대사가 이상 없으면 완료됩니다. 그동안 새 계획은 나오지 않습니다.'] },
   idle: { glyph: '✓', title: '할 일 없음', detail: '지금 검토할 계획이 없습니다.' },
-  unknown: { glyph: '…', title: '확인하는 중', detail: '계획을 읽는 중이거나 읽지 못했습니다. 읽지 못했다면 아래 오류 상자에서 다시 시도하세요.' },
+  unknown: { glyph: '…', title: '확인하는 중', detail: '계획을 읽는 중이거나 읽지 못했습니다. 읽지 못했다면 오류 메시지의 “다시 시도” 버튼을 누르세요.' },
 }
 
 export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'): void }) {
@@ -151,7 +151,7 @@ export function HomeView({ status, account, plan, target, reload, ui, onOpenTab,
               </li>
             ))}
           </ul>
-          <p>재개는 Mac에서만 할 수 있습니다. 아래 값은 마지막으로 읽은 값입니다.</p>
+          <p>재개는 Mac에서만 할 수 있습니다. “평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.</p>
         </div>
       ) : null}
 

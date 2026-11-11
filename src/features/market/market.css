@@ -100,13 +100,14 @@
   color: var(--ink-3);
 }
 
-/* A period change takes its look from changeLook (summaryModel.ts), as the 시장 요약 does: a 금리 자산 in the plain ink of the summary's
-   numbers, a row that failed a market check in the muted ink of the summary's 확인 필요 numbers (summary.css), neither red nor blue. */
-.mkt__chg[data-look='rate'] {
+/* A period change takes its look from changeLook and its class from lookClass (summaryModel.ts), in the table's cells and in the 시장 요약's
+   numbers alike, so this is the one place those two colours are set: a 금리 자산 in plain ink, a row that failed a market check in the muted
+   ink of a 확인 필요 number, neither red nor blue. A price in its sign (flat too) is the app-wide .tone-* of src/styles/shell.css. */
+.chg--rate {
   color: var(--ink);
 }
 
-.mkt__chg[data-look='review'] {
+.chg--review {
   color: var(--ink-2);
 }
 

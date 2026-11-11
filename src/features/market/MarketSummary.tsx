@@ -6,7 +6,7 @@ import { useMemo, useRef, type KeyboardEvent } from 'react'
 import { HelpTip } from '../../components/HelpTip'
 import { plain } from '../../lib/format'
 import type { MarketRow } from '../../lib/market'
-import { asOfMix, MARKET_PERIODS, summarizeByPeriod, type AsOfMix, type MarketPeriod, type SummaryBlock, type SummaryEntry } from './summaryModel'
+import { asOfMix, lookClass, MARKET_PERIODS, summarizeByPeriod, type AsOfMix, type MarketPeriod, type SummaryBlock, type SummaryEntry } from './summaryModel'
 import './summary.css'
 
 const monthDay = (iso: string): string => iso.slice(5)
@@ -145,7 +145,8 @@ function EntryRow({ entry, latest }: { entry: SummaryEntry; latest: string | nul
       <span className="rk__track" aria-hidden="true">
         {share === null ? null : <span className="rk__bar" style={{ left: `${left.toFixed(2)}%`, width: `${width.toFixed(2)}%` }} />}
       </span>
-      <span className={`rk__val${entry.look === 'up' || entry.look === 'down' ? ` tone-${entry.look}` : ''}`} data-testid={`market-summary-value-${row.id}`}>
+      {/* A missing change is a dash, not a change of 0: it takes no colour. */}
+      <span className={entry.value === null ? 'rk__val' : `rk__val ${lookClass(entry.look)}`} data-testid={`market-summary-value-${row.id}`}>
         {entry.text}
       </span>
       <PositionMark position={entry.position} low={row.low52} high={row.high52} />

@@ -221,10 +221,6 @@
   white-space: nowrap;
 }
 
-.rk__row[data-look='review'] .rk__val {
-  color: var(--ink-2);
-}
-
 /* 52주 위치: a hairline with a mark, never coloured. Blank (dashed, no mark) when the series is shorter than 52 weeks. */
 .rk__pos {
   position: relative;
