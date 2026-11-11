@@ -5,6 +5,7 @@
 
 시작점: [README](README.md), [현재 상태](docs/progress.md), [구현 계약](docs/CONTRACT.md). 작업에 필요한 링크만 따라간다.
 개발 흐름은 `mattpocock-skills` 원본 스킬을 따른다(길잡이 `/mattpocock-skills:ask-matt`). 스킬 본문은 고치지 않는다. 스킬이 이름으로 부르는 스킬(`code-review` 등)은 `mattpocock-skills:` 버전이다. 그 위에 얹는 프로젝트 층(역할, 라우팅, 게이트 대응, 병합, 브랜치)은 [프로세스](docs/harness/process.md)에 있고, 이 파일이 우선한다.
+Agent skills 설정(Codex는 이 파일만 읽는다): 이슈 트래커 GitHub Issues `docs/agents/issue-tracker.md`, 라벨 `docs/agents/triage-labels.md`, 도메인 문서 `docs/agents/domain.md`(single-context). `CLAUDE.md`에 같은 블록이 있다.
 우선순위: 데이터 신뢰성 → 계산 정확성 → UI 완성도 → 부가 기능. 저장소 기록(이 저장소의 GitHub Issues 포함)만으로 새 세션이 이어받을 수 있어야 한다.
 
 ## 권한
@@ -27,6 +28,8 @@
 
 **에이전트가 하지 않는 일:** 실주문, 키 등록·열람·취급, 주문 무장, 소유자 대신 로그인. 이것들은 소유자가 자기 터미널, 증권사 화면, 패스키 승인으로만 일으킨다. 승인된 주문을 게이트웨이가 보내는 것은 소유자가 일으킨 실행이다.
 
+Paradev 워크스페이스의 세션은 권한 확인과 샌드박스 없이 돈다. 아무것도 묻지 않으므로 위 승인 항목과 소유자 전용 명령 앞에서 스스로 멈추고 보고한다. `pkill`·`killall`은 같은 기기의 다른 워커 프로세스까지 죽이므로 훅이 거부한다. 자기가 시작한 프로세스는 `kill <pid>`로 멈춘다.
+
 force push와 이력 재작성은 금지한다. 관련 없는 작업과 검증된 결과를 보존한다.
 
 ## 게이트
@@ -39,7 +42,7 @@ force push와 이력 재작성은 금지한다. 관련 없는 작업과 검증�
 
 ## 모델과 effort
 
-모든 세션과, 정의 파일에 모델이 고정되지 않은 서브에이전트는 호출과 브리프에 model과 effort를 적는다. [라우팅 표](docs/harness/process.md#모델과-effort-라우팅)에서 고르고, 호출자 설정을 물려받게 두지 않는다(F1). `model`과 `effort`가 없는 세션 시작은 프로젝트 훅이 도는 곳에서 `.claude/hooks/require-model-effort.mjs`가 거부한다. 구현자의 effort는 [라우팅 상태](docs/harness/routing-state.md)의 현재 값(까다로우면 한 단계 위)을 쓰고, 병합 보고마다 [적응 규칙](docs/harness/process.md#effort-적응-규칙)으로 갱신한다.
+모든 세션과, 정의 파일에 모델이 고정되지 않은 서브에이전트는 호출과 브리프에 model과 effort를 적는다. [라우팅 표](docs/harness/process.md#모델과-effort-라우팅)에서 고르고, 호출자 설정을 물려받게 두지 않는다(F1). `model`과 `effort`가 없는 세션 시작은 프로젝트 훅이 도는 곳에서 `.claude/hooks/require-model-effort.mjs`가 거부한다. 데스크톱 `start_session`뿐 아니라 Bash의 `superset|paradev workspaces create`와 `agents create`(`--agent` 있음. 이어 가기·포크·`--agent superset`은 제외)도 검사한다. 구현자의 effort는 [라우팅 상태](docs/harness/routing-state.md)의 현재 값(까다로우면 한 단계 위)을 쓰고, 병합 보고마다 [적응 규칙](docs/harness/process.md#effort-적응-규칙)으로 갱신한다.
 
 독립적인 일은 요청받지 않아도 나눈다. 읽기 전용 조사와 독립 검토는 곧바로 서브에이전트에 맡기고, 긴 독립 구현은 세션 카드로 제안한다(F2).
 
