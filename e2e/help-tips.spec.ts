@@ -209,6 +209,13 @@ for (const { name, width, height } of WIDTHS) {
       await expect(page.getByTestId('ledger-state')).toContainText('마지막 대사')
       await hidden(page, '거래 비용 가정이 낙관적이라는 뜻입니다')
       await opens(page, '체결과 시뮬레이션 가정 설명', '거래 비용 가정이 낙관적이라는 뜻입니다')
+      // The fill rows sit below this card in one column and beside it from 1440 (#40), so the note names their card, not a
+      // direction (#44).
+      await page.getByRole('button', { name: '체결과 시뮬레이션 가정 설명', exact: true }).click()
+      await expect(pop(page)).toContainText('“사건” 목록의 체결 줄도 같은 부호입니다')
+      await expect(pop(page)).not.toContainText(/아래|위의|왼쪽|오른쪽/)
+      await expect(page.getByTestId('log-entries').locator('.acct-card__title')).toHaveText('사건')
+      await page.keyboard.press('Escape')
       expect(await overflowOffenders(page)).toEqual([])
     })
 
