@@ -2,6 +2,18 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-12: #46 지휘 기록, 마지막 code-review, 카드 셋 (지휘 세션, Claude Opus 5.5)
+
+- 소유자가 `/implement-spec 46`을 쳤다. #46은 명세이자 티켓 하나이고 막는 티켓이 없어 워커 하나(React UI, Sonnet high, 배너 "Sonnet 5.5 with high effort" 확인)를 열었다. 감시는 9분 한도로 두 번 다시 걸었고, 세 번째에 #46이 닫혔다(`0ca85d4`). 보관 세 조건(`Closes #46`이 `main`에 있음, 브랜치에 남은 커밋 0, 작업 트리 깨끗) 확인 뒤 보관했다.
+- routing-state(B): React UI #46 결함(차단 1, 수정 권장 8) → 연속 결함 1, Sonnet high 유지. 한 번 더 결함이면 Opus high로 승격.
+- 마지막 code-review(`3540ad4...0ca85d4`, reviewer Opus high 두 축): Standards 차단 0·수정 권장 5(요약 줄표 판정이 `MarketSummary.tsx`에 따로 있음, `.chg--*`가 요약이 불러오지 않는 `market.css`에 있음, 블록 없는 `.chg--*` 이름, `HomeScreen.test.tsx`의 `HelpTip` mock·`text()`가 `RebalanceScreen.test.tsx`와 중복, 위치어 정규식이 vitest와 e2e에 따로 있음). Spec 차단 0·수정 권장 3(정지 중 계좌를 못 읽으면 새 문장이 화면에 없는 세 카드를 가리킴, 금리·확인 필요 줄 색 회귀를 e2e 계산된 색으로 보지 않음, 줄표 판정이 두 곳). 수락 기준은 모두 충족으로 봤다.
+- 7단계(마지막 수정): 차단이 없고 지적이 워커가 남긴 카드와 겹쳐, 마지막 수정 워커를 열지 않고 아래 카드에 합쳤다. 소유자가 워커 화면에 "카드 셋 만들어줘"를 적어 둔 것을 지휘 세션이 받아 처리했다.
+- 카드(새로 발견한 일, 열지 않음):
+  ① 홈 정지 안내: "재개는 Mac에서만 할 수 있습니다."가 상태 줄과 안내에 두 번 나온다("되풀이" 규칙 위반, 이전부터). 정지 중 계좌를 읽지 못하면 안내가 화면에 없는 "평가액"·"평가액 추이"·"비중과 밴드"를 가리킨다(`HomeScreen.tsx:154`, 세 카드는 `account.status === 'ready'`일 때만). 이 상태의 시험이 없다.
+  ② 시장 색 표시 마무리: 줄표 색이 요약(가격이면 색 없음)과 표(`.mkt__none`, `--ink-3`)에서 다르고, 요약 줄표 판정이 `MarketSummary.tsx`의 `entry.value === null && entry.look === 'flat'` 분기로 `lookClass` 밖에 있다. `.chg--rate`·`.chg--review`는 `market.css`에 있어 요약 혼자 그리면 색이 빠진다. `.chg--*`는 블록이 없는 이름이다. 금리·확인 필요 줄 색 회귀를 e2e 계산된 색으로 보지 않는다.
+  ③ 다른 화면의 위치어 "아래": `MarketChart.tsx:86-87`, `RebalanceScreen.tsx:26`, `ReliabilityPanel.tsx:327,480`, `ConfigTransfer.tsx:26`, `PortfolioEditor.tsx:191`(1440 2단에서 어긋나는지 미확인). 함께: 위치어 정규식(`HomeScreen.test.tsx`의 `WHERE`, `e2e/help-tips.spec.ts`의 `where`)과 `HelpTip` mock·`text()` 시험 도우미를 한 곳으로.
+- 마찰과 결정: 마찰 없음. 결정: 차단 0인 마지막 code-review의 수정 권장은 겹치는 카드에 합치고 마지막 수정 워커를 열지 않았다(소유자가 카드를 요청).
+
 ## 2026-11-12: #46 시장 0 변화 줄 색과 색 표시 한 곳, 홈 위치어 정리 (구현 세션, Claude Sonnet 5.5 high)
 
 - 색 판정 → 표시를 모은 곳: 판정은 그대로 `changeLook`, 판정 → 클래스는 `summaryModel.ts`의 `lookClass` 하나(`up/down/flat`은 앱 전체 `.tone-*`, `rate`·`review`는 `.chg--rate`·`.chg--review`). 요약 숫자(`MarketSummary.tsx`)와 표 기간 칸(`MarketScreen.tsx`)이 둘 다 이 함수를 쓴다. `market.css`의 `.mkt__chg[data-look]` 두 규칙과 `summary.css`의 `.rk__row[data-look='review'] .rk__val`을 `market.css`의 `.chg--*` 두 규칙 하나로 합쳤다(같은 색: `--ink`, `--ink-2`). 막대 칠(`.rk__bar`)은 글자색이 아니라 그대로 뒀다. 계산 값은 바꾸지 않았다. 바뀐 색은 요약의 변화 0 가격 숫자 하나(기본 글자색 → `--flat`)다. 값이 없는 줄표는 가격이면 색 없이(전과 같다), 금리·확인 필요 줄이면 그 줄의 색(전과 같다).
