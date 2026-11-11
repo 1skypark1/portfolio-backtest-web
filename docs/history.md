@@ -2,6 +2,18 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-11: #43 시장 표의 금리·확인 필요 줄 색과 "시장 요약" 용어 (구현 세션, Claude Opus 5.5 high)
+
+- GLOSSARY·설계 문서: GLOSSARY "시장 요약"의 변화를 "가격 자산이면 가격 기준 변화율(%), 금리 자산이면 금리 수준의 bp 변화"로 고쳤다. `docs/design/screen-structure.md` "시장 본문"의 색 줄에 같은 단위를 적고, 표의 기간 열도 요약과 같은 규칙 하나로 칠한다는 줄을 더했다.
+- 만든 것: 요약이 쓰던 줄 모양 판정을 `summaryModel.ts`의 `changeLook(value, row)`(형 `ChangeLook`, 예전 `SummaryLook`) 하나로 모았다. 확인 필요(`row.check.state === 'needsReview'`)가 종류보다 앞서고, 금리는 `rate`(중립), 가격은 부호(`changeTone`)다. 요약의 `block`과 표의 기간 칸(`MarketScreen.tsx`의 `Change`)이 함께 쓴다. 표 칸은 `mkt__chg`와 `data-look`을 달고, 금리는 요약 숫자와 같은 `--ink`, 확인 필요는 요약 확인 필요 숫자와 같은 `--ink-2`다(`market.css`). 표의 "확인 필요" 표시·배지·사유 "?"와 계산 값, `src/lib/format.ts`의 `tone`은 그대로다.
+- 테스트: 단위 시험 4건(`MarketScreen.test.tsx`: 금리 줄 6열 모두 중립, 확인 필요 가격 줄 6열 무색과 표시 유지, 확인 필요 금리 줄, 가격 정상 줄 상승·하락·0 × 6열 회귀). 앞의 셋은 바꾸기 전 표 코드에서 실패하는 것을 확인했고 회귀 시험은 전후 모두 통과한다. e2e 1건(`market.spec.ts`: 표의 UST10Y·USDKRW 기간 칸의 계산된 글자색 = 요약 숫자 색, S&P500 1D는 `tone-down`). 워크스페이스 e2e `market.spec.ts`·`help-tips.spec.ts` 101건 통과.
+- 게이트: 워크스페이스 `check` 통과(vitest 946·건너뜀 43, cargo 통과·실데이터 하니스 4/4 건너뜀, pytest 920·건너뜀 30, 도구 197·건너뜀 0. 실데이터가 없어서). 원본 체크아웃(`cb6a95d`, 트리 `d04a998`)에서 `check` 통과: vitest 987·건너뜀 2(`check:data`가 돌리는 wasm↔native 등), cargo 통과, 실데이터 하니스 4/4(5개 중 1개는 요청 안 됨), pytest 950·건너뜀 0, 도구 197·건너뜀 0. UI만 바뀌어 `check:data`는 해당하지 않는다. 전체 e2e·cargo-deny·`build:public`·gitleaks는 `merge-lock.sh push`가 돌렸다.
+- 캡처(저장소 밖, 커밋 안 함): `~/Projects/portfolio-backtest-web/.runtime/workers/43/shots/` 아래 `before/`(코드 변경 전)와 `after/`, 각각 `402-*`(402×874)와 `1440-*`(1440×900)의 `full`·`table`·`row-UST10Y`·`row-SILVER`. 15개 합성 시장 자산(`fifteenAssets`, 캡처용으로 은을 확인 필요로 바꿈)이고 실제 데이터가 아니다. 전에는 미국 국채 10년의 bp와 은(확인 필요)의 %가 빨강·파랑이었고, 뒤에는 둘 다 부호 색이 없다.
+- 보지 못한 것: 실제 `market.json`으로 그린 화면, 다크 테마(토큰만 썼다), 실제 iPhone.
+- 1차 검토(reviewer Opus high, Standards·Spec): 차단 0, 수정 권장 0. 판단 항목 중 고친 것: 시험의 기간 목록을 `MARKET_PERIODS`에서 가져오고 줄·칸 도우미를 두 묶음이 함께 쓰게, `Change`가 읽는 `kind`·`check`만 받게, `summaryModel.ts` 머리 주석. 고치지 않은 것: look을 클래스로 바꾸는 분기가 요약(`MarketSummary.tsx`)과 표에 따로 있고 확인 필요 색 CSS가 두 파일에 있는 것. 합치면 0 변화 가격 줄의 색이 한쪽에서 바뀐다(아래).
+- 범위 밖에서 본 것(후속 후보): 변화가 0인 가격 줄은 요약과 표 모두 `flat`이지만 요약 숫자는 기본 글자색(`--ink`), 표는 `tone-flat`(`--flat`)이다. 원래부터 있던 차이이고 티켓이 가격 줄은 "지금처럼"이라 두었다.
+- 마찰과 결정: 마찰 없음. 결정: 확인 필요가 금리보다 앞선다(요약과 같은 순서).
+
 ## 2026-11-11: #37–#42 카드 정리, 티켓 #43·#44 (지휘 세션, Claude Opus 5.5)
 
 - 소유자가 지휘 기록의 카드 다섯 개를 `/to-tickets`로 티켓만 만들라고 했다(구현 없음). 코드와 계약에 대어 본 결과:

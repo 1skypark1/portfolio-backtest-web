@@ -7,6 +7,7 @@ import type { MarketLoad } from '../../data/loadMarket'
 import type { MarketFile, MarketSeries } from '../../lib/market'
 import { hashForRoute, routeFromHash } from '../../router/router'
 import { MarketView } from './MarketScreen'
+import { MARKET_PERIODS } from './summaryModel'
 
 function series(over: Partial<MarketSeries> & Pick<MarketSeries, 'id'>): MarketSeries {
   return {
@@ -21,6 +22,13 @@ function series(over: Partial<MarketSeries> & Pick<MarketSeries, 'id'>): MarketS
     check: { state: 'ok', reasons: [], ran: ['source'] },
     ...over,
   }
+}
+
+/** Every weekday from `from` to `to`, both included. */
+function weekdays(from: string, to: string): string[] {
+  const out: string[] = []
+  for (let day = Date.parse(from); day <= Date.parse(to); day += 86_400_000) if (![0, 6].includes(new Date(day).getUTCDay())) out.push(new Date(day).toISOString().slice(0, 10))
+  return out
 }
 
 const ready = (assets: MarketSeries[]): MarketLoad => ({ status: 'ready', file: { schemaVersion: 1, generatedAt: '2025-01-03T22:00:00+00:00', staleAfterTradingDays: 3, assets } satisfies MarketFile })
@@ -183,9 +191,51 @@ describe('the stale-data banner', () => {
 })
 
 
+/** The table's period columns, 1D to 1Y. */
+const PERIODS = MARKET_PERIODS.map((p) => p.label)
+/** One table row's markup, up to its end. */
+const tableRow = (html: string, id: string) => html.slice(html.indexOf(`data-testid="market-row-${id}"`)).split('</tr>')[0]!
+/** The opening tag of the change inside one period cell of a row. */
+const changeTag = (rowHtml: string, label: string) => new RegExp(`data-label="${label}"[^>]*>(<span[^>]*>)`).exec(rowHtml)?.[1]
+
+describe('the colour of a period change in the table', () => {
+  const dates = weekdays('2023-12-01', '2025-01-03')
+  const rising = (over: Partial<MarketSeries> & Pick<MarketSeries, 'id'>) => series({ dates, levels: dates.map((_, i) => 100 + i), ...over })
+  const view = (assets: MarketSeries[]) => renderToString(<MarketView state={ready(assets)} today={FRESH} />)
+
+  it('draws a row that failed a market check without the colour of a rise or a fall, and keeps its 확인 필요 mark', () => {
+    const flagged = rising({ id: 'SP500', check: { state: 'needsReview', reasons: ['하루 변동이 상한 15%를 넘음'], ran: ['dailyMove'] } })
+    const html = tableRow(view([flagged]), 'SP500')
+    for (const label of PERIODS) {
+      expect(changeTag(html, label), label).toContain('data-look="review"')
+      expect(changeTag(html, label), label).not.toMatch(/tone-/)
+    }
+    expect(html).toContain('data-testid="market-flag-SP500"')
+    expect(html).toContain('data-testid="market-badge-SP500"')
+  })
+
+  it('draws a failed check without colour on a 금리 자산 too: the check outranks the kind', () => {
+    const flagged = rising({ id: 'UST10Y', kind: 'rate', group: '금리', check: { state: 'needsReview', reasons: ['원천 파일이 없음'], ran: ['source'] } })
+    for (const label of PERIODS) expect(changeTag(tableRow(view([flagged]), 'UST10Y'), label), label).toContain('data-look="review"')
+  })
+
+  it('still draws a sound price in the colour of its sign: a rise red, a fall blue, no change neutral', () => {
+    const html = view([
+      rising({ id: 'UP' }),
+      series({ id: 'DOWN', dates, levels: dates.map((_, i) => 1000 - i) }),
+      series({ id: 'SAME', dates, levels: dates.map(() => 100) }),
+    ])
+    for (const label of PERIODS) {
+      expect(changeTag(tableRow(html, 'UP'), label), label).toContain('tone-up')
+      expect(changeTag(tableRow(html, 'DOWN'), label), label).toContain('tone-down')
+      expect(changeTag(tableRow(html, 'SAME'), label), label).toContain('tone-flat')
+    }
+  })
+})
+
 describe('a 금리 자산 row', () => {
   const rate = series({ id: 'UST10Y', name: '미국 국채 10년', group: '금리', kind: 'rate', dates: ['2024-12-31', '2025-01-02', '2025-01-03'], levels: [4.2, 4.25, 4.38] })
-  const row = (html: string, id: string) => html.slice(html.indexOf(`data-testid="market-row-${id}"`)).split('</tr>')[0]!
+  const row = tableRow
 
   it('shows the level in percent and its changes in bp, and a dash where a ratio would stand', () => {
     const html = row(renderToString(<MarketView state={ready([series({ id: 'SP500' }), rate])} today={FRESH} />), 'UST10Y')
@@ -195,6 +245,17 @@ describe('a 금리 자산 row', () => {
     expect(html).not.toMatch(/tone-\w+">[+−]?[\d.]+%</) // no percent change is drawn for a 금리 자산
     expect(html).toContain('금리 자산에는 쓰지 않는 지표입니다') // 고점 대비 ×2, 최대 낙폭, 변동성
     expect((html.match(/금리 자산에는 쓰지 않는 지표입니다/g) ?? []).length).toBe(4)
+  })
+
+  it('draws every period change in the neutral look of the summary, never in the colour of a rise or a fall', () => {
+    // A rate that rose every weekday for more than a year: every period is a rise, which a price would draw red.
+    const dates = weekdays('2023-12-01', '2025-01-03')
+    const rising = series({ id: 'UST10Y', name: '미국 국채 10년', group: '금리', kind: 'rate', dates, levels: dates.map((_, i) => 4 + i * 0.01) })
+    const html = row(renderToString(<MarketView state={ready([series({ id: 'SP500' }), rising])} today={FRESH} />), 'UST10Y')
+    for (const label of PERIODS) {
+      expect(changeTag(html, label), label).toContain('data-look="rate"')
+      expect(changeTag(html, label), label).not.toMatch(/tone-/)
+    }
   })
 
   it('shows a fall as a minus and keeps its 52주 range', () => {

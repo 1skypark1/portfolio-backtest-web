@@ -1,6 +1,7 @@
 // What the 시장 요약 (GLOSSARY) draws, and the text both the summary and the table write a change with. Pure: every number comes from
 // summarizeMarketAsset (src/lib/market.ts) and every order from sortMarketRows, so the summary and the table cannot disagree.
-// No verdict: a bar's length is the size of the chosen period's change, its colour is only the sign of a price.
+// No verdict: a bar's length is the size of the chosen period's change; its colour (changeLook, which the table's period cells use too)
+// is only the sign of a price, neutral for a 금리 자산 and none for a row that failed a market check.
 
 import { signedPct, tone, type Tone } from '../../lib/format'
 import { sortMarketRows, type MarketKind, type MarketRow, type MarketSortKey } from '../../lib/market'
@@ -37,16 +38,24 @@ export function changeTone(value: number, kind: MarketKind): Tone {
 }
 
 /**
- * How a row is drawn. `up`/`down`/`flat` are a price's sign; `rate` is neutral grey (a rate rising is neither good nor bad);
- * `review` has no colour at all, because a number that failed a market check must not be coloured as if it were sound.
+ * How a period change is drawn, in the 시장 요약 and in the table alike. `up`/`down`/`flat` are a price's sign; `rate` is neutral
+ * (a rate rising is neither good nor bad); `review` has no colour at all, because a number that failed a market check must not be
+ * coloured as if it were sound. A failed check outranks the kind.
  */
-export type SummaryLook = Tone | 'rate' | 'review'
+export type ChangeLook = Tone | 'rate' | 'review'
+
+/** The one colour rule of a period change: the summary's bars and numbers and the table's period cells all take their look from here. */
+export function changeLook(value: number | null, row: Pick<MarketRow, 'kind' | 'check'>): ChangeLook {
+  if (row.check.state === 'needsReview') return 'review'
+  if (row.kind === 'rate') return 'rate'
+  return value === null ? 'flat' : changeTone(value, row.kind)
+}
 
 export interface SummaryEntry {
   row: MarketRow
   value: number | null
   text: string
-  look: SummaryLook
+  look: ChangeLook
   /** The change as a signed share of the block's scale, -1 to 1; null when there is no value. */
   share: number | null
   /** 52주 위치, 0 to 1; null (blank, never estimated) when the series is too short for a 52-week range. */
@@ -77,13 +86,11 @@ function block(kind: MarketKind, ranked: readonly MarketRow[], key: MarketSortKe
   const scale = values.some((v) => v !== null) ? niceMax(largest > 0 ? largest : 1e-9) : null
   const entries = ranked.map((row, i): SummaryEntry => {
     const value = values[i]!
-    const review = row.check.state === 'needsReview'
-    const look: SummaryLook = review ? 'review' : kind === 'rate' ? 'rate' : value === null ? 'flat' : changeTone(value, kind)
     return {
       row,
       value,
       text: changeText(value, kind),
-      look,
+      look: changeLook(value, row),
       share: value === null || scale === null ? null : Math.max(-1, Math.min(1, value / scale)),
       position: row.rangePosition,
     }
