@@ -10,27 +10,30 @@
 |---|---|---|
 | 계획 | `/grill-with-docs` → (필요하면 `/handoff`↔`/prototype`) → `/to-spec` → `/to-tickets` | 지휘 세션 Opus high(열린 설계 xhigh). grill부터 tickets까지 한 창에서 진행 |
 | 탐색 | 각 스킬 안의 탐색 | scout은 위치 찾기·로그 요약 유틸리티 |
-| 구현 | 티켓마다 `/implement`, 또는 `/implement-spec`. 둘 다 안에서 `/tdd` | 세션 model·effort는 [`routing-state.md`](routing-state.md) |
+| 구현 | 티켓마다 `/implement`, 또는 `/implement-spec`. 둘 다 안에서 `/tdd` | 티켓마다 [티켓 세션](#세션과-라우팅)(Paradev 워크스페이스 워커). model·effort는 [`routing-state.md`](routing-state.md) |
 | 자체 검증 | implement의 "full test suite" | `npm run check`, 데이터·엔진 변경이면 원본 체크아웃에서 `check:data` |
 | 독립 검토 | `mattpocock-skills:code-review` 두 축(Standards, Spec) | 두 축은 [`reviewer`](../../.claude/agents/reviewer.md)로 돈다. 데이터·계산 경로는 그 뒤 data-auditor |
 | 수정과 재검토 | code-review 지적을 고친다 | data-auditor 차단만 같은 검토자가 다시 확인 |
 | 소유자 보고 | — | 병합 보고(결과·근거·한계·마찰과 결정) |
 | 회고 | `/retro` | friction-log·history 기록, routing-state 갱신 누락 확인 |
 
-진입로: `/triage`(다른 사람이 만든 이슈), `/diagnosing-bugs`(어려운 버그), `/wayfinder`(한 세션에 안 들어가는 큰 일), `/improve-codebase-architecture`(유지보수). 원본의 사용자 호출 스킬(`disable-model-invocation: true`: to-spec, to-tickets, implement, implement-spec, triage, retro, grill-with-docs, wayfinder, handoff 등)은 소유자가 자기 창에서 직접 친다. 지휘 세션이 연 세션에서는 슬래시 명령이 펼쳐지지 않는다(`start_session` 첫 줄도 `send_message`도, F23). 그런 세션은 플러그인 캐시의 SKILL.md(`~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/<묶음>/<이름>/SKILL.md`)를 읽고, 소유자가 그 명령을 친 것처럼 브리프의 인자로 그대로 따른다(2026-11-06 소유자 결정).
+진입로: `/triage`(다른 사람이 만든 이슈), `/diagnosing-bugs`(어려운 버그), `/wayfinder`(한 세션에 안 들어가는 큰 일), `/improve-codebase-architecture`(유지보수). 원본의 사용자 호출 스킬(`disable-model-invocation: true`: to-spec, to-tickets, implement, implement-spec, triage, retro, grill-with-docs, wayfinder, handoff 등)은 소유자가 자기 창에서 직접 친다. 지휘 세션이 연 세션에서는 슬래시 명령이 펼쳐지지 않는다(데스크톱 `start_session` 첫 줄도 `send_message`도, F23. Paradev `--prompt`와 `terminals send`에서는 확인하지 않았다). 그래서 워커는 [브리프 틀](worker-brief.md)대로 플러그인 캐시의 SKILL.md(`~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/<묶음>/<이름>/SKILL.md`)를 읽고, 소유자가 그 명령을 친 것처럼 브리프의 인자로 그대로 따른다(2026-11-06 소유자 결정).
 
 ### 세션과 라우팅
 
-- **여러 세션이 필요한 작업**: to-spec·to-tickets 뒤 티켓마다 새 세션을 연다. 원본의 티켓 사이 `/clear` 자리를 이 새 세션이 맡는다. 지휘 세션에서 `/clear` 뒤 구현하면 routing-state가 아니라 지휘 세션 모델로 돈다(F22). 세션은 routing-state 값으로 열고 [이중 확인](#모델과-effort-라우팅)을 한다. 브리프는 첫 턴 model·effort 확인으로 시작하고, "`~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/engineering/implement/SKILL.md`를 읽고 `/mattpocock-skills:implement #N`을 받은 것처럼 그대로 따르라"를 적는다. 그 뒤에 프로젝트 층을 붙인다: 게이트 대응, 검토 전 수용 기준 표, [병합](#구현-세션의-병합) 절차, history 판정 줄. 수용 기준 표는 code-review를 부르기 전에 이슈의 수용 기준마다 증거(파일:줄 또는 시험 이름)를 적고 빠진 것이 없는지 보는 단계이고, 표는 보고에 넣는다(#12 첫 묶음에서 Spec (a) 부분 구현 차단 5건, 이 단계를 넣은 #24–#26에서 0건). 티켓 내용은 되풀이하지 않는다(티켓이 context pointer다). SKILL.md가 부르는 모델 호출 스킬(`tdd`, `code-review`)은 Skill 도구로 `mattpocock-skills:` 이름을 써서 부른다.
+- **여러 세션이 필요한 작업**: to-spec·to-tickets 뒤 티켓마다 **티켓 세션**을 연다. 티켓 세션은 지휘 세션이 `superset` CLI로 여는 Paradev 워크스페이스 워커다([시작부터 보관까지](#paradev-워크스페이스)). 데스크톱 앱에서 지휘할 때만 `start_session` 세션을 쓴다([데스크톱 앱 예비 경로](#데스크톱-앱-예비-경로)). 원본의 티켓 사이 `/clear` 자리를 이 새 세션이 맡는다. 지휘 세션에서 `/clear` 뒤 구현하면 routing-state가 아니라 지휘 세션 모델로 돈다(F22). 세션은 routing-state 값으로 열고 시작 직후 [배너로 확인](#paradev-워크스페이스)한다. 브리프는 [워커 브리프 틀](worker-brief.md)로 쓴다. 틀은 "`~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/engineering/implement/SKILL.md`를 읽고 `/mattpocock-skills:implement #N`을 받은 것처럼 그대로 따르라"로 시작하고, 프로젝트 층을 붙인다: 소유자 전용 명령 목록, 게이트 대응, 검토 전 수용 기준 표, [병합](#구현-세션의-병합) 절차, history 판정 줄, 결과 블록. 수용 기준 표는 code-review를 부르기 전에 이슈의 수용 기준마다 증거(파일:줄 또는 시험 이름)를 적고 빠진 것이 없는지 보는 단계이고, 표는 보고에 넣는다(#12 첫 묶음에서 Spec (a) 부분 구현 차단 5건, 이 단계를 넣은 #24–#26에서 0건). 티켓 내용은 되풀이하지 않는다(티켓이 context pointer다). SKILL.md가 부르는 모델 호출 스킬(`tdd`, `code-review`)은 Skill 도구로 `mattpocock-skills:` 이름을 써서 부른다.
 - **한 세션에 들어가는 작업**: 원본대로 spec·tickets 없이 같은 창에서 `/implement`로 이어 간다. 지휘 세션의 모델로 돌므로 [B 계수](#effort-적응-규칙)에 넣지 않고 판정만 history에 적는다.
+- **`/implement-spec` 읽기** (2026-11-11 소유자 지적, F40): 원본의 구현 서브에이전트와 마지막 수정 구현자는 **티켓 세션**으로 읽는다. 통합 브랜치는 만들지 않고 `main`으로 읽는다. 병합 서브에이전트도 쓰지 않는다. 티켓 세션마다 [병합 락](#구현-세션의-병합)으로 `main`에 스스로 병합·push하고, 그 마지막 커밋의 `Closes #N`이 티켓을 닫는다. 원본의 단계는 이렇게 옮긴다: 1(과제 그래프 읽기)은 지휘 세션, 2(탐색)는 아래 표의 탐색 서브에이전트, 3(통합 브랜치)은 없음, 4·6(frontier의 구현자)은 막는 티켓이 닫힌 턴에 여는 티켓 세션, 5(병합)는 각 티켓 세션의 병합, 7(마지막 code-review와 수정)은 지휘 세션이 명세 범위(명세 시작의 `main` SHA부터)를 code-review하고 그 지적을 새 티켓 세션 하나("명세 #N 마지막 수정")에 맡기는 것, 8(마무리)은 명세 이슈를 소유자 결정으로 닫는 것([트래커와 커밋](#트래커와-커밋)), 9(정리)는 [보관](#paradev-워크스페이스)이다. Agent 도구 서브에이전트는 scout, reviewer, data-auditor, 조사에만 쓴다. 티켓을 서브에이전트로 구현하지 않는다(같은 체크아웃을 나누고, 소유자가 화면으로 보거나 넘겨받을 수 없고, 지휘 세션의 컴팩션과 함께 사라진다).
 - **서브에이전트 라우팅**: 원본 스킬은 서브에이전트의 모델을 정하지 않으므로 아래 값을 호출에 적는다.
 
-| 스킬의 서브에이전트 | 정의 | model, effort |
+| 스킬의 서브에이전트 | 이 저장소에서 | model, effort |
 |---|---|---|
-| code-review Standards·Spec | `reviewer` | Opus high(정의 고정) |
-| implement-spec 구현 | general-purpose | 티켓 단위의 routing-state 값 |
-| implement-spec 병합·탐색, research | general-purpose | Sonnet medium |
-| 데이터·계산 경로 감사(code-review 뒤) | `data-auditor` | Fable high(정의 고정) |
+| code-review Standards·Spec | `reviewer` 서브에이전트 | Opus high(정의 고정) |
+| implement-spec 구현자, 마지막 수정 구현자 | 티켓 세션(Paradev 워크스페이스 워커). 서브에이전트가 아니다 | 티켓 단위의 routing-state 값 |
+| implement-spec 병합 | 쓰지 않는다. 티켓 세션이 스스로 병합한다 | — |
+| implement-spec 탐색, research | general-purpose 서브에이전트 | Sonnet medium |
+| 위치 찾기, 로그 요약 | `scout` 서브에이전트 | Haiku low(정의 고정) |
+| 데이터·계산 경로 감사(code-review 뒤) | `data-auditor` 서브에이전트 | Fable high(정의 고정) |
 
 ### 게이트와 검토
 
@@ -38,7 +41,7 @@
 - 데이터·엔진 티켓의 red·green은 원본 체크아웃이나 건너뛰지 않는 픽스처로 관찰하고, 건너뛴 테스트 수를 보고한다(워크트리는 실데이터 테스트를 건너뛴다, F17).
 - [`CONTRACT.md`](../CONTRACT.md)는 규범 문서다. 계산을 바꾸는 명세는 해당 절의 변경을 함께 정한다.
 - **판정 대응**: 차단 = Spec (a) 누락·부분 구현, (c) 잘못 구현, AGENTS.md·CONTRACT.md 규칙 위반. 수정 권장 = 그 밖의 문서화된 규칙 위반(hard violation), Spec (b) 범위 밖 구현. 냄새(judgement call)는 세지 않는다. data-auditor 결과는 그 형식(차단·수정 권장) 그대로 더한다.
-- **판정 횟수**: `main` 병합 한 번을 1회 판정으로 센다. implement-spec은 통합 브랜치 끝의 code-review 한 번이 1회이고, 단위는 바뀐 줄이 가장 많은 단위다.
+- **판정 횟수**: `main` 병합 한 번을 1회 판정으로 센다. implement-spec도 티켓 세션마다 자기 병합이 1회다. 명세 끝의 code-review는 그 뒤 "마지막 수정" 세션의 병합에 붙여 1회로 세고, 단위는 바뀐 줄이 가장 많은 단위다.
 
 ### 트래커와 커밋
 
@@ -47,7 +50,7 @@
 - 커밋은 중간에 `Refs #티켓`, 그 티켓의 마지막 커밋에 `Closes #티켓`을 적는다. 명세 이슈는 소유자 결정으로 닫는다. `ops/merge-lock.sh push`는 `Refs #N`만 있고 `Closes #N`이 없는 push에 경고한다. 이슈는 그 커밋이 `main`에 push될 때 닫힌다. 그 전에 `gh issue close`로 닫지 않는다. code-review의 고정점은 `main`이다.
 - PR을 열지 않고 [병합](#구현-세션의-병합) 절차를 쓴다. CI는 병합 게이트가 아니다(F19, #27).
 - `docs/progress.md`는 진행 중인 명세 이슈를 가리키기만 한다.
-- 오래 남을 결과는 이슈, ADR, 커밋에 둔다. `/handoff`(`$TMPDIR`)와 implement-spec의 탐색 노트는 저장소 밖에 남는다.
+- 오래 남을 결과는 이슈, ADR, 커밋에 둔다. `/handoff`(`$TMPDIR`)와 implement-spec의 탐색 노트, 워커 브리프(`.runtime/workers/`)는 저장소 밖에 남는다.
 
 ### 도메인 문서
 
@@ -66,8 +69,8 @@
 
 | 역할 | 하는 일 | 위치, 모델 |
 |---|---|---|
-| 지휘 | 소유자와 대화, grill·spec·tickets, 기록, 통합, 같은 창 구현 | 메인 세션. 소유자가 Opus high(열린 설계 xhigh)로 연다 |
-| 구현자 | 티켓 하나의 `/implement`, implement-spec의 구현 서브에이전트 | 새 세션이나 서브에이전트, routing-state 값 |
+| 지휘 | 소유자와 대화, grill·spec·tickets, 브리프, 워커 열기·감시·조종·보관, 기록, 같은 창 구현 | 메인 세션(Paradev 터미널). 소유자가 Opus high(열린 설계 xhigh)로 연다 |
+| 구현자 | 티켓 하나의 `/implement`(implement-spec의 구현자와 마지막 수정 구현자 포함) | 티켓 세션(Paradev 워크스페이스 워커, 데스크톱 예비 경로에서는 `start_session` 세션), routing-state 값 |
 | scout | 위치 찾기, 긴 출력 요약, 형식 확인 | [`scout`](../../.claude/agents/scout.md), Haiku low |
 | reviewer | code-review 두 축, 그 밖의 새 컨텍스트 검토 | [`reviewer`](../../.claude/agents/reviewer.md), Opus high |
 | data-auditor | 데이터 보존과 계산 정확성 읽기 전용 감사 | [`data-auditor`](../../.claude/agents/data-auditor.md), Fable high |
@@ -85,14 +88,13 @@
 
 - 호출과 브리프에 model과 effort를 적는다. 정의 파일에 `inherit`를 쓰지 않는다.
 - effort 조정은 아래 [적응 규칙](#effort-적응-규칙)을 따른다.
-- 한도: Fable 한도가 차면 같은 작업을 Opus 같은 effort로 잇고 회고에 적는다. Fable을 headless로 돌리지 않는다. 구독 사용량이 한도에 가까우면 한 단계 낮춘다. 단 Fable의 데이터 감사는 위 대체 규칙으로만 옮긴다.
+- 한도: Fable 한도가 차면 같은 작업을 Opus 같은 effort로 잇고 회고에 적는다. Fable을 headless로 돌리지 않는다. Paradev 워커는 터미널에서 도는 대화형 세션이라 headless가 아니므로 Fable 워커를 열어도 된다. 구독 사용량이 한도에 가까우면 한 단계 낮춘다. 단 Fable의 데이터 감사는 위 대체 규칙으로만 옮긴다.
 - 지휘 세션이 라우팅에 없는 모델이면 한 줄로 알리고 전환을 제안한다. 답이 없으면 계속하되 자기 일은 조율과 기록으로 줄인다.
-- `start_session`은 호출자보다 높은 모델을 무시하고 effort도 호출자 이하만 받는다. 소유자는 지휘 세션을 상위 모델로 연다(2026-11-05 결정). 그래도 지휘 세션이 더 낮으면 모델이 고정된 서브에이전트에 맡기거나 아래 확인과 변경으로 맞춘다.
-- 구현자 브리프의 effort는 [`routing-state.md`](routing-state.md)의 현재 값을 적는다(까다로우면 한 단계 위). 시작한 세션의 모델·effort는 `start_session` 직후 `get_session`으로 확인하고, 라우팅과 다르면 `set_session_model`·`set_session_effort`로 맞춘 뒤 다시 확인한다(이중 확인). 이 도구들은 호출자보다 높은 값도 받는다. 첫 턴은 호출자 수준의 설정으로 돈다. 그래서 브리프 맨 앞에 "첫 턴에 `get_session(\"self\")`로 model·effort를 확인하고, 라우팅과 다르면 아무 작업도 하지 말고 멈춰라"를 넣는다. 지휘 세션은 `get_session`, `set_session_*`로 맞춘 뒤 `SendMessage`로 작업을 이어 가게 한다. 도구 승인창을 없애려면 소유자가 `.claude/settings.json`의 allow에 세 도구를 넣는다(에이전트가 권한 설정을 바꾸는 것은 자동 모드 분류기가 막았다). 앱이 더 비싼 모델 전환에 거는 자체 확인은 이 설정으로 끌 수 없다.
+- 구현자 브리프의 effort는 [`routing-state.md`](routing-state.md)의 현재 값을 적는다(까다로우면 한 단계 위). 워커 시작 명령에 `--model`과 `--effort`를 적고(없으면 훅이 거부한다), 시작 직후 워커 터미널의 배너로 실제 값을 확인한다. 다르면 그 터미널을 닫고 고친 값으로 다시 시작한다([Paradev 워크스페이스](#paradev-워크스페이스)의 모델 확인). **미확인**: 지휘 세션보다 높은 모델의 워커(예: Opus 지휘 세션이 연 Fable 워커). 데스크톱 `start_session`은 호출자보다 높은 값을 낮췄다. `superset` 시작이 그러는지는 아직 보지 못했으니 처음 열 때 배너로 확인하고 결과를 history에 적는다. 데스크톱 앱에서 지휘할 때의 확인 절차는 [데스크톱 앱 예비 경로](#데스크톱-앱-예비-경로)에 있다.
 
 ### effort 적응 규칙
 
-조정 대상은 **구현자의 effort만**이다. 구현 세션과 구현 서브에이전트가 여기에 든다(소유자 결정의 "구현 세션"을 역할 서브에이전트가 아닌 구현자 전체로 읽었다). 역할 서브에이전트(reviewer Opus high, data-auditor Fable high, scout)와 Opus로 라우팅되는 설계·계약 세션은 고정한다(2026-11-06 소유자 결정). 새 도구나 자동화는 두지 않는다. 공식 문서도 자동 적응이 아니라 사용자가 eval로 조정하라고 한다.
+조정 대상은 **구현자의 effort만**이다. 티켓 세션(과 2026-11-11 전의 구현 서브에이전트)이 여기에 든다(소유자 결정의 "구현 세션"을 역할 서브에이전트가 아닌 구현자 전체로 읽었다). 역할 서브에이전트(reviewer Opus high, data-auditor Fable high, scout)와 Opus로 라우팅되는 설계·계약 세션은 고정한다(2026-11-06 소유자 결정). 새 도구나 자동화는 두지 않는다. 공식 문서도 자동 적응이 아니라 사용자가 eval로 조정하라고 한다.
 
 사다리: Sonnet medium → Sonnet high → Opus high. 하한은 Sonnet medium, 상한은 Opus high다. 라우팅 표의 "까다로우면 high"(승격·되돌림·잠금·중단 처리)는 단위의 현재 값보다 한 단계 위로 읽는다(상한 안에서).
 
@@ -100,15 +102,15 @@
 
 - 트리거: 같은 구현자가 게이트나 자체 검증에 근거 없이 2회 실패한다. 또는 독립 검토의 차단을 고친 뒤 재검토에서 새 차단이 나온다. 구현자는 이때 작업을 멈추고 지휘 세션에 보고한다. 브리프에 이 지시를 넣는다([병합](#구현-세션의-병합) 참고).
 - 순서: ① 브리프와 컨텍스트(프롬프트, 도구, 기록)를 먼저 점검하고 다시 쓴다. ② 그 단위가 상태표에서 내려간 상태(현재 값이 직전 값보다 낮음)면 직전 값으로 복원한다. ③ 아니면 사다리를 한 단계 올린다. ④ 상한(Opus high)에서도 막히면 라우팅 표의 "Opus 2회 실패" 행대로 Fable high로 옮기고 소유자에게 알린다. ②~④는 history에 한 줄 남긴다.
-- 올릴 때는 이어 가던 세션의 effort를 바꾸지 않는다. 다시 쓴 브리프와 새 값으로 새 세션(또는 새 서브에이전트)을 시작하고, 위의 이중 확인(`get_session`, `set_session_*`)으로 맞춘다. effort를 바꾸면 캐시가 무효가 된다.
+- 올릴 때는 이어 가던 세션의 effort를 바꾸지 않는다. 다시 쓴 브리프와 새 값으로 새 워커를 시작하고 배너로 확인한다. 같은 워크스페이스에서 이어 가려면 멈춘 워커 터미널을 닫고 `superset agents create`로 새 값의 에이전트를 연다(작업 트리와 커밋은 그대로 남는다). 새 워크스페이스가 필요하면 멈춘 것은 [보관 조건](#paradev-워크스페이스)이 맞지 않으므로 소유자 승인 없이 보관하지 않는다. effort를 바꾸면 캐시가 무효가 된다.
 - A는 그 작업에만 적용한다. 상태표의 현재 effort는 바꾸지 않는다. A가 일어난 작업은 B에서 결함 1회로 센다.
 - 작업 안에서는 내리지 않는다. 예외는 위의 한도 규칙이다. 한도 때문에 낮춘 것은 일시적이고 상태표와 연속 횟수에 영향이 없으며, A보다 한도 규칙이 먼저다. 한도 때문에 올릴 수 없으면 멈추고 소유자에게 보고한다.
 
 **B. 범위 단위 적응 (양방향, 병합 때).** [`routing-state.md`](routing-state.md)로 운영한다.
 
-- 갱신 시점: 지휘 세션이 구현자의 병합 보고(구현 세션의 보고, 서브에이전트의 결과)를 받을 때마다 상태표를 갱신한다. 병렬 작업은 `main`에 들어간 순서로 센다. 회고(`/retro`)에서는 빠진 갱신이 없는지 확인한다.
+- 갱신 시점: 지휘 세션이 구현자의 병합 보고(티켓 세션의 결과 블록과 history 항목)를 받을 때마다 상태표를 갱신한다. 병렬 작업은 `main`에 들어간 순서로 센다. 회고(`/retro`)에서는 빠진 갱신이 없는지 확인한다.
 - 단위(겹치지 않는다): Rust 크레이트(`pbl-engine`, `pbl-core`, `pbl-wasm`을 뺀 `crates/pbl*`), React UI(`src/`, `e2e/`), 문서·계약·하네스(`docs/`, `.claude/`, `AGENTS.md`, `CLAUDE.md`, `GLOSSARY.md`, `.out-of-scope/`), 엔진·계산·데이터(그 밖의 모든 경로: `pbl-engine`, `pbl-core`, `pbl-wasm`, `scripts/`, `tools/`, `vectors/`, `public/`, `.github/`, 루트 설정). 여러 단위에 걸친 작업은 바뀐 줄 수(추가+삭제)가 가장 큰 단위 하나에 센다.
-- 판정은 그 작업의 1차 독립 검토(`mattpocock-skills:code-review` 두 축과 data-auditor 합산)로 하고, 지적은 [판정 대응](#게이트와-검토)으로 센다(2026-11-06 소유자 결정. 연속 횟수는 그대로 잇는다). **무결함** = 차단 0 그리고 수정 권장 2건 이하. **결함** = 차단 1건 이상. 그 밖은 **중간**이다. 판정할 수 있도록 history에 "1차 검토: 차단 N, 수정 권장 N"을 적는다. 구현 세션은 직접 적고, 서브에이전트 결과는 지휘 세션이 적는다(공유 파일 충돌, F3·F10).
+- 판정은 그 작업의 1차 독립 검토(`mattpocock-skills:code-review` 두 축과 data-auditor 합산)로 하고, 지적은 [판정 대응](#게이트와-검토)으로 센다(2026-11-06 소유자 결정. 연속 횟수는 그대로 잇는다). **무결함** = 차단 0 그리고 수정 권장 2건 이하. **결함** = 차단 1건 이상. 그 밖은 **중간**이다. 판정할 수 있도록 history에 "1차 검토: 차단 N, 수정 권장 N"을 적는다. 티켓 세션이 자기 병합 push에 직접 적는다(공유 파일을 한 작성자만 쓰도록, F3·F10).
 - 무결함은 연속 결함을, 결함은 연속 무결함을 0으로 되돌린다. 중간은 둘 다 0으로 되돌린다.
 - 강등: 같은 단위에서 무결함이 연속 2회면 다음 작업부터 한 단계 내린다(하한 안에서).
 - 승격: 같은 단위에서 결함이 연속 2회면 다음 작업부터 한 단계 올린다(상한 안에서). 상한(Opus high)에서 연속 결함 2회면 올릴 단계가 없으므로, 그 단위의 다음 작업 전에 명세·브리프를 점검하고 history에 한 줄 남긴다. 연속 횟수는 그대로 세고, 상한에서 결함이 이어지는 동안 작업마다 같은 점검을 한다.
@@ -120,7 +122,7 @@
 
 ## 구현 세션의 병합
 
-소유자 지시(2026-11-05): 구현 세션은 게이트와 독립 검토를 통과하면 소유자 확인 없이 자기 브랜치를 `main`에 병합·push한다. 지휘 세션은 세션을 시작할 때 브리프에 이 단계를 넣는다: 원본 체크아웃에서 `npm run check`(데이터·엔진 변경이면 `check:data`까지), 병합, progress·history 갱신(history에 "1차 검토: 차단 N, 수정 권장 N")을 같은 push에 담아 **한 번만** push. 병합 판정은 `ops/merge-lock.sh push`의 로컬 게이트가 하고, push는 CI를 돌리지 않는다(2026-11-09 소유자 결정, F19, #27). 그래서 push 뒤에 기다리거나 확인할 실행이 없고, history에는 CI 실행 번호 대신 게이트 결과(건너뛴 테스트 수 포함)를 적는다. 병합마다 CI 실행 번호를 적던 m6/review.md의 규칙은 이것으로 바뀐다. `.github/workflows/ci.yml`을 바꾼 병합만 그 뒤에 [수동 실행](#ci-확인과-업데이트-잠금) 한 번으로 확인하고, 결과는 문서 전용 push 한 번으로 history에 올린다. 병렬 세션의 병합 락은 `ops/merge-lock.sh`로만 다룬다(F18): `acquire <내 브랜치> [--wait 초]`로 잡고, 원본 체크아웃에서 `push <내 브랜치>`로 push하고, `release <내 브랜치>`로 놓는다. 문서만 바꾼 브랜치(지휘 세션의 기록, 수동 CI 결과 줄)는 자기 워크트리에서 커밋한 뒤 `ops/merge-lock.sh docs <내 브랜치>` 한 번으로 잡기·병합·push·놓기를 한다. 원본 체크아웃의 `main`에는 일반 커밋을 만들지 않는다. `.githooks/pre-commit`이 거부한다(F34). `push`는 `main`에 내 브랜치에 없는 커밋이 있으면 거부하고, CI의 검사를 먼저 로컬에서 돌린다(F31, #27): 모든 push에 gitleaks(`origin/main..main`), 코드 push(`ops/paths.sh`의 문서 전용 경로 밖을 바꾼 push)에는 이 트리의 `check` 통과 표시와 e2e·cargo-deny·`build:public`(뒤에 `dist/data`가 남으면 거부), 데이터·엔진 경로에는 `check:data` 통과 표시까지. CI에만 남는 것은 깨끗한 Linux 설치, 전체 이력 gitleaks, 도구 버전 고정(gitleaks 8.30.1 해시, cargo-deny 0.20.2)이다. 표시는 원본 체크아웃에서, 추적 파일이 HEAD와 같고 문서 밖의 추적되지 않은 파일이 없는 상태로, 시작과 끝의 트리가 같게 통과한 게이트만 남긴다(`ops/gate-stamp.sh`). 게이트 뒤의 문서 전용 커밋(history 줄)은 표시를 그대로 둔다. 코드가 바뀌면 게이트를 다시 돌린다. 맨 `git push`로 `main`에 보내면 pre-push 훅(`.githooks/pre-push`)이 거부한다. 훅은 원본 체크아웃에서 한 번 켜 둔다(`git config core.hooksPath .githooks`). 잡지 못했으면 놓지 않는다. 남이 잡은 락이나 소유자 이름이 없는 락은 지우지 말고 지휘 세션에 알린다. 원본 체크아웃의 ff 병합이 실패하면 거기서 멈춘다. 근거 없는 실패가 2회이거나 재검토에서 새 차단이 나오면 작업을 멈추고 보고한다([A](#effort-적응-규칙)). 지휘 세션은 병합 보고를 받으면 `routing-state.md`를 갱신한다. 실패하거나 AGENTS.md의 승인 항목에 걸리면 병합하지 않고 보고한다.
+소유자 지시(2026-11-05): 구현 세션(티켓 세션)은 게이트와 독립 검토를 통과하면 소유자 확인 없이 자기 브랜치를 `main`에 병합·push한다. 통합 브랜치는 없다(F40). [브리프 틀](worker-brief.md)의 "게이트와 병합"이 이 단계를 담는다: 원본 체크아웃에서 `npm run check`(데이터·엔진 변경이면 `check:data`까지), 병합, progress·history 갱신(history에 "1차 검토: 차단 N, 수정 권장 N")을 같은 push에 담아 **한 번만** push. 병합 판정은 `ops/merge-lock.sh push`의 로컬 게이트가 하고, push는 CI를 돌리지 않는다(2026-11-09 소유자 결정, F19, #27). 그래서 push 뒤에 기다리거나 확인할 실행이 없고, history에는 CI 실행 번호 대신 게이트 결과(건너뛴 테스트 수 포함)를 적는다. 병합마다 CI 실행 번호를 적던 m6/review.md의 규칙은 이것으로 바뀐다. `.github/workflows/ci.yml`을 바꾼 병합만 그 뒤에 [수동 실행](#ci-확인과-업데이트-잠금) 한 번으로 확인하고, 결과는 문서 전용 push 한 번으로 history에 올린다. 병렬 세션의 병합 락은 `ops/merge-lock.sh`로만 다룬다(F18): `acquire <내 브랜치> [--wait 초]`로 잡고, 원본 체크아웃에서 `push <내 브랜치>`로 push하고, `release <내 브랜치>`로 놓는다. 문서만 바꾼 브랜치(지휘 세션의 기록, 수동 CI 결과 줄)는 자기 워크트리에서 커밋한 뒤 `ops/merge-lock.sh docs <내 브랜치>` 한 번으로 잡기·병합·push·놓기를 한다. 원본 체크아웃의 `main`에는 일반 커밋을 만들지 않는다. `.githooks/pre-commit`이 거부한다(F34). `push`는 `main`에 내 브랜치에 없는 커밋이 있으면 거부하고, CI의 검사를 먼저 로컬에서 돌린다(F31, #27): 모든 push에 gitleaks(`origin/main..main`), 코드 push(`ops/paths.sh`의 문서 전용 경로 밖을 바꾼 push)에는 이 트리의 `check` 통과 표시와 e2e·cargo-deny·`build:public`(뒤에 `dist/data`가 남으면 거부), 데이터·엔진 경로에는 `check:data` 통과 표시까지. CI에만 남는 것은 깨끗한 Linux 설치, 전체 이력 gitleaks, 도구 버전 고정(gitleaks 8.30.1 해시, cargo-deny 0.20.2)이다. 표시는 원본 체크아웃에서, 추적 파일이 HEAD와 같고 문서 밖의 추적되지 않은 파일이 없는 상태로, 시작과 끝의 트리가 같게 통과한 게이트만 남긴다(`ops/gate-stamp.sh`). 게이트 뒤의 문서 전용 커밋(history 줄)은 표시를 그대로 둔다. 코드가 바뀌면 게이트를 다시 돌린다. 맨 `git push`로 `main`에 보내면 pre-push 훅(`.githooks/pre-push`)이 거부한다. 훅은 원본 체크아웃에서 한 번 켜 둔다(`git config core.hooksPath .githooks`). 잡지 못했으면 놓지 않는다. 남이 잡은 락이나 소유자 이름이 없는 락은 지우지 말고 지휘 세션에 알린다. 원본 체크아웃의 ff 병합이 실패하면 거기서 멈춘다. 근거 없는 실패가 2회이거나 재검토에서 새 차단이 나오면 작업을 멈추고 보고한다([A](#effort-적응-규칙)). 지휘 세션은 병합 보고를 받으면 `routing-state.md`를 갱신한다. 실패하거나 AGENTS.md의 승인 항목에 걸리면 병합하지 않고 보고한다.
 
 ### CI 확인과 업데이트 잠금
 
@@ -135,13 +137,23 @@
 
 ## 소유자 부재 중 진행
 
-소유자 지시(2026-11-07): 소유자가 지켜보지 않아도 계획된 세션은 지휘 세션이 알아서 연다.
-- **여는 것**: 승인된 명세의 티켓 중 막는 티켓이 모두 닫힌 것(frontier), `main` CI 수정 세션, 소유자가 이미 승인한 카드. 함께 풀린 티켓은 파일 묶음이 겹치지 않으면 동시에 연다. 병합 순서는 병합 락이 맞춘다.
+소유자 지시(2026-11-07): 소유자가 지켜보지 않아도 계획된 세션은 지휘 세션이 알아서 연다. 2026-11-11부터(명세 #32) 지휘 세션은 Paradev 터미널에서 돌고 워커를 `superset` CLI로 연다. 아래 "방법"이 그 경로이고, 데스크톱 앱에서 지휘할 때는 [데스크톱 앱 예비 경로](#데스크톱-앱-예비-경로)를 따른다. 여는 것, 열지 않는 것, 멈출 때는 두 경로가 같다.
+- **여는 것**: 승인된 명세의 티켓 중 막는 티켓이 모두 닫힌 것(frontier), `main` CI 수정 세션, 소유자가 이미 승인한 카드. 함께 풀린 티켓은 파일 묶음이 겹치지 않으면 같은 턴에 동시에 연다. 병합 순서는 병합 락이 맞춘다.
 - **열지 않는 것**: 새로 발견한 일(카드로만 남긴다), `ready-for-human` 티켓, AGENTS.md 승인 항목에 걸리는 일.
-- **방법**: 연 세션이 턴을 끝내면 앱이 지휘 세션을 다시 깨운다(side-sessions 이벤트). 그때 병합 보고를 확인하고 routing-state를 갱신한 뒤 다음 frontier를 연다. 이벤트가 이어지면 앱이 깨우기를 멈추므로, 세션을 열거나 시작 메시지를 보낸 턴의 끝에 `ops/frontier-watch.sh <명세>`를 백그라운드로 돌린다. 하위 이슈가 닫히거나, `main` CI 실행이 성공이 아닌 결론(취소 제외)으로 끝나거나, 그 뒤 다시 통과하면 종료해 지휘 세션을 깨운다. 성공 뒤의 성공(예약 실행의 건너뛰기 포함)으로는 깨우지 않는다. 그 알림 턴에서 세션은 열 수 없지만 대기 세션에 시작 메시지는 보낼 수 있다. 매번 `get_session`으로 model·effort를 확인한다. 지휘 세션은 keep-awake를 요청하고, 소유자는 앱을 켜 두고 전원을 연결해 둔다. 세션은 소유자 메시지로 시작된 턴이나 그 뒤에 이어진 side-sessions 이벤트 턴에서만 열린다. 백그라운드 명령 알림 턴과 예약 실행 턴에서는 열 수 없다(F25). 그래서 소유자 턴에서 세션을 열 일이 있으면, 게이트를 백그라운드로 돌리고 턴을 끝내지 않는다. 그 턴 안에서 먼저 세션을 열거나 게이트를 포그라운드로 돌린다.
-- **미리 열기**(2026-11-07 소유자 제안): to-tickets 뒤 소유자 턴에서 남은 티켓 세션을 모두 연다. 차례가 오지 않은 세션은 대기 브리프(0단계 model·effort 확인만 하고 멈춤)로 연다. 차례가 오면 지휘 세션이 `SendMessage`로 `시작: #N`(필요하면 바뀐 effort)을 보낸다. 시작 메시지를 받은 세션은 `origin/main`을 merge하고, 막는 티켓이 닫혔는지 확인한 뒤 진행한다. effort를 바꿔야 하면 보내기 전에 `set_session_effort`로 맞춘다. `main` CI 수정용 대기 세션도 하나 같이 열어 둔다(시작 메시지에 실패한 실행 번호를 담는다). 세션 시작과 달리 메시지 보내기는 알림 턴에서도 된다고 보고 이렇게 한다. 처음 쓸 때 확인한다. 소유자 승인(2026-11-07): 앞으로 모든 티켓 묶음에 이렇게 한다. 카드가 필요한 것은 나중에 새로 생긴 작업뿐이다. 그래서 소유자 메시지 없이 이벤트가 여러 번 이어져 앱이 깨우기를 멈추면, 진행은 소유자의 다음 메시지까지 기다린다.
-- **기다릴 때**: 브리프에 적는다. 소유자 행동(키 저장, 설치, 승인)을 기다리는 세션은 확인하러 돌지 않고 지휘 세션의 메시지를 기다린다. 명령을 기다릴 때는 감시를 하나만 둔다. 턴을 끝낼 때마다 지휘 세션이 깨어나기 때문이다(F31).
+- **방법**: 막는 티켓이 닫힌 그 턴에 워커를 연다. 소유자 턴이든 백그라운드 명령 알림 턴이든 상관없다. CLI 시작은 평범한 Bash 호출이라 데스크톱 앱의 제약(F25)이 없다(2026-11-11: #35 워커가 #34 감시의 알림 턴에서 열렸다). 그래서 미리 열기, 대기 브리프, `시작: #N` 메시지, 시작 뒤의 `get_session` 확인은 쓰지 않는다. 연 뒤에는 [감시](#paradev-워크스페이스)를 백그라운드로 하나 건다. 감시가 끝나 깨어나면 결과 블록과 `gh`로 병합을 확인하고, routing-state를 갱신하고, 끝난 워커를 보관하고, 새 frontier를 열고, 기다리는 워커 전부에 감시를 다시 건다. `main` CI 결과는 `ops/frontier-watch.sh <명세>`가 계속 맡는다(주 1회 예약 실행과 수동 실행이 실패하거나 다시 통과하면 끝난다). 둘을 같이 걸어도 된다. 소유자는 Mac가 잠들지 않게 두고(시스템 설정) Paradev를 켜 둔다. keep-awake 요청(F33)은 데스크톱 앱의 도구라 이 경로에는 없다.
+- **사용량 한도**: Paradev의 Claude Code CLI 세션은 사용량 한도에 걸리면 열린 터미널에서 기다렸다가 한도가 풀리면 스스로 이어 간다. 지휘 세션과 워커 모두 같다([공식 문서](https://code.claude.com/docs/en/interactive-mode.md#wait-for-a-usage-limit-to-reset), 다른 프로젝트에서 2026-11-10 확인. 이 저장소에서는 아직 겪지 않았다). 자동 이어 가기가 세 번을 넘거나, 한도가 풀리는 동안 기기가 30분쯤 넘게 잠들었으면 멈춘 채 남는다. 그때 소유자가 그 터미널에서 한 번 이어 준다(Enter). 주간 한도는 기다리거나 사지 않고 보고한다. 추가 사용량은 켜거나 사지 않는다. 자동 이어 가기는 어떤 승인도 대신하지 않는다.
+- **기다릴 때**: 브리프에 적는다. 소유자 행동(키 저장, 설치, 승인)을 기다리는 워커는 확인하러 돌지 않고 턴을 끝내 지휘 세션의 메시지를 기다린다. 지휘 세션은 감시를 하나만 둔다. 턴을 끝낼 때마다 지휘 세션이 깨어나기 때문이다(F31). 화면을 주기적으로 읽거나 cron·Monitor로 돌지 않는다.
 - **멈출 때**: [A](#effort-적응-규칙)에 걸림(근거 없는 실패 2회, 재검토의 새 차단), 승인 항목, 수정 세션 한 번 뒤에도 `main` CI 실패, `check:data` 실패. 이때 다음 세션을 열지 않고 휴대폰 알림을 한 번 보낸다. 소유자가 다시 보면 그동안의 병합, CI, 멈춘 이유를 요약한다.
+
+### 데스크톱 앱 예비 경로
+
+Paradev 이전의 절차다. 소유자가 데스크톱 앱에서 지휘해야 할 때만 쓴다. Paradev 경로에서는 쓰지 않는다.
+
+- **세션 시작**: `start_session`에 model과 effort를 적는다(훅이 거부한다). `start_session`은 호출자보다 높은 모델을 무시하고 effort도 호출자 이하만 받는다. 소유자는 지휘 세션을 상위 모델로 연다(2026-11-05 결정). 그래도 지휘 세션이 더 낮으면 모델이 고정된 서브에이전트에 맡기거나 아래 확인과 변경으로 맞춘다.
+- **이중 확인**: 시작한 세션의 모델·effort는 `start_session` 직후 `get_session`으로 확인하고, 라우팅과 다르면 `set_session_model`·`set_session_effort`로 맞춘 뒤 다시 확인한다. 이 도구들은 호출자보다 높은 값도 받는다. 첫 턴은 호출자 수준의 설정으로 돈다. 그래서 브리프 맨 앞에 "첫 턴에 `get_session(\"self\")`로 model·effort를 확인하고, 라우팅과 다르면 아무 작업도 하지 말고 멈춰라"를 넣는다. 지휘 세션은 `get_session`, `set_session_*`로 맞춘 뒤 `SendMessage`로 작업을 이어 가게 한다. 도구 승인창을 없애려면 소유자가 `.claude/settings.json`의 allow에 세 도구를 넣는다(에이전트가 권한 설정을 바꾸는 것은 자동 모드 분류기가 막았다). 앱이 더 비싼 모델 전환에 거는 자체 확인은 이 설정으로 끌 수 없다. effort를 올려 새 세션을 열 때도 같은 확인을 한다.
+- **깨우기**: 연 세션이 턴을 끝내면 앱이 지휘 세션을 다시 깨운다(side-sessions 이벤트). 그때 병합 보고를 확인하고 routing-state를 갱신한 뒤 다음 frontier를 연다. 이벤트가 이어지면 앱이 깨우기를 멈추므로, 세션을 열거나 시작 메시지를 보낸 턴의 끝에 `ops/frontier-watch.sh <명세>`를 백그라운드로 돌린다. 하위 이슈가 닫히거나, `main` CI 실행이 성공이 아닌 결론(취소 제외)으로 끝나거나, 그 뒤 다시 통과하면 종료해 지휘 세션을 깨운다. 성공 뒤의 성공(예약 실행의 건너뛰기 포함)으로는 깨우지 않는다. 그 알림 턴에서 세션은 열 수 없지만 대기 세션에 시작 메시지는 보낼 수 있다. 매번 `get_session`으로 model·effort를 확인한다. 세션은 소유자 메시지로 시작된 턴이나 그 뒤에 이어진 side-sessions 이벤트 턴에서만 열린다. 백그라운드 명령 알림 턴과 예약 실행 턴에서는 열 수 없다(F25). 그래서 소유자 턴에서 세션을 열 일이 있으면, 게이트를 백그라운드로 돌리고 턴을 끝내지 않는다. 그 턴 안에서 먼저 세션을 열거나 게이트를 포그라운드로 돌린다.
+- **미리 열기**(2026-11-07 소유자 제안): to-tickets 뒤 소유자 턴에서 남은 티켓 세션을 모두 연다. 차례가 오지 않은 세션은 대기 브리프(0단계 model·effort 확인만 하고 멈춤)로 연다. 차례가 오면 지휘 세션이 `SendMessage`로 `시작: #N`(필요하면 바뀐 effort)을 보낸다. 시작 메시지를 받은 세션은 `origin/main`을 merge하고, 막는 티켓이 닫혔는지 확인한 뒤 진행한다. effort를 바꿔야 하면 보내기 전에 `set_session_effort`로 맞춘다. `main` CI 수정용 대기 세션도 하나 같이 열어 둔다(시작 메시지에 실패한 실행 번호를 담는다). 소유자 승인(2026-11-07): 데스크톱 경로에서는 모든 티켓 묶음에 이렇게 한다. 소유자 메시지 없이 이벤트가 여러 번 이어져 앱이 깨우기를 멈추면, 진행은 소유자의 다음 메시지까지 기다린다.
+- **잠들지 않기**: 지휘 세션은 keep-awake를 요청하고(F33), 소유자는 앱을 켜 두고 전원을 연결해 둔다.
 
 ## 작업 위치와 병렬
 
@@ -149,9 +161,9 @@
 |---|---|---|
 | 지휘 세션 직접 | 결정, 소유자 대화, 기록, 통합, 한두 파일 수정 | 긴 출력과 대량 읽기는 맡긴다 |
 | 서브에이전트 | 독립 탐색, 새 컨텍스트 검토, 계획 중 조사 | model, effort, 파일 범위를 적고 요약만 받는다 |
-| 세션 | 긴 독립 구현, 서로 다른 파일의 병렬 작업 | 파일 묶음마다 작성자는 하나다 |
+| 티켓 세션 | 명세의 티켓마다, 긴 독립 구현, 서로 다른 파일의 병렬 작업, 소유자가 지켜볼 일 | Paradev 워크스페이스 하나에 워커 하나([Paradev 워크스페이스](#paradev-워크스페이스)). 파일 묶음마다 작성자는 하나다. 스스로 병합한다 |
 
-작업을 시작할 때 지휘 세션이 스스로 독립 조각으로 나눈다(F2). 읽기 전용 조사와 검토는 곧바로 서브에이전트에 맡기고, 긴 독립 구현은 세션 카드로 제안한다. 소유자가 병렬을 요청할 필요가 없어야 한다.
+작업을 시작할 때 지휘 세션이 스스로 독립 조각으로 나눈다(F2). 읽기 전용 조사와 검토는 곧바로 서브에이전트에 맡긴다. 명세의 티켓은 막는 티켓이 닫힌 턴에 티켓 세션으로 연다. 그 밖의 긴 독립 구현은 소유자 승인 뒤 같은 방식으로 열고, 승인 전에는 카드로 제안한다(데스크톱 경로에서는 세션 카드). 소유자가 병렬을 요청할 필요가 없어야 한다.
 
 시각이 얽힌 버그(컷오프, 마감, 체결 관측, 재시작)는 조사 브리프에서 사건 순서를 실제 점검 일정([CONTRACT](../CONTRACT.md) R2와 P11의 정기 점검, 장 마감 뒤 점검, 재시작 탐침)으로 한 줄씩 재현하게 하고, 판정 함수의 분기 순서까지 따라간 결과로 단정한다(F38).
 
@@ -163,7 +175,7 @@
 
 ## 브랜치
 
-- `main`과 작업용 `claude/*`만 쓴다. implement-spec의 통합 브랜치는 `claude/<명세-slug>`다. 하네스가 만드는 임시 브랜치(`worktree-agent-*`)는 로컬 전용이고 push·병합하지 않는다. 게이트와 검토를 통과하면 에이전트가 `main`에 병합·push한다.
+- `main`과 작업용 `claude/*`만 쓴다. 티켓 세션의 브랜치는 `claude/<N>-<slug>`다. implement-spec도 통합 브랜치를 만들지 않는다(F40). 하네스가 만드는 임시 브랜치(`worktree-agent-*`)는 로컬 전용이고 push·병합하지 않는다. 게이트와 검토를 통과하면 에이전트가 `main`에 병합·push한다.
 - force push와 이력 재작성은 금지한다.
 - 배포를 시작할 때 `develop` 분리를 다시 판단한다.
 
@@ -175,7 +187,7 @@
 
 ## Paradev 워크스페이스
 
-소유자는 Mac의 Paradev에서 개발한다(2026-11-11 지시, 명세 [#32](https://github.com/1skypark1/portfolio-backtest-web/issues/32)). 워크스페이스는 `~/.paradev/worktrees/` 아래의 워크트리 하나와 그 터미널들이다. 이 절은 수명주기와 포트(#33), 워커 시작 훅과 권한(#34)을 다룬다. 감시, 보관 조건은 #35–#36이 채운다.
+소유자는 Mac의 Paradev에서 개발한다(2026-11-11 지시, 명세 [#32](https://github.com/1skypark1/portfolio-backtest-web/issues/32)). 워크스페이스는 `~/.paradev/worktrees/` 아래의 워크트리 하나와 그 터미널들이다. 이 절은 수명주기와 포트(#33), 워커 시작 훅과 권한(#34), 워커의 시작·모델 확인·감시·조종·보관(#35, [아래](#워커-시작부터-보관까지))을 다룬다. Codex 워커는 #36이 채운다.
 
 - **수명주기** ([`.paradev/config.toml`](../../.paradev/config.toml). 워크스페이스는 자기 브랜치의 설정을 읽는다):
   - 설치: `npm ci`, Python 3.12 venv(`/opt/homebrew/bin/python3.12`), `requirements.txt`.
@@ -192,7 +204,49 @@
   - [`.claude/hooks/refuse-pattern-kill.mjs`](../../.claude/hooks/refuse-pattern-kill.mjs)가 `pkill`·`killall`을 거부한다. 이름 패턴이 같은 기기의 다른 워커 프로세스까지 죽이기 때문이다. 자기가 시작한 PID는 `kill <pid>`로 멈춘다(백그라운드 시작은 `$!`, 포트는 `lsof -ti :<포트>`). 따옴표 안의 언급과 `kill <pid>`는 통과한다. `pkill` 훅의 명령줄 읽기는 [`shell-commands.mjs`](../../.claude/hooks/shell-commands.mjs)가 맡아 `bash -c` 문자열 안까지 본다. 모델·effort 훅은 따로 가리는 방식이라 `bash -c` 문자열 안의 시작은 못 본다. 알려진 빈틈(둘 다 실수를 막는 장치라 받아들였다): `--model ''`처럼 빈 값은 값으로 센다, `timeout 5 pkill x`·`stdbuf`·`watch`·`eval` 접두사와 `p\kill`은 `pkill` 훅이 못 본다.
   - 둘 다 실수를 막는 장치이지 경계가 아니다. `permissions.allow`·`deny`는 바꾸지 않았다.
 - **권한 우회:** Paradev 세션은 권한 확인과 샌드박스 없이 돈다(배너 `bypass permissions on`). 2026-11-11 탐침(Haiku low 워크스페이스, #34)에서 해가 없는 deny 대상 `git clean -n`이 이 모드에서도 deny로 막혔다. 그래서 deny 목록을 따로 거부하는 훅은 두지 않았다. 확인한 것은 이 한 항목이다. 목록의 나머지(`pbl …`, `update_data … --accept-restatement` 등)는 같은 deny 규칙이라 같게 동작한다고 보지만 하나씩 돌려 보지는 않았다. 승인 항목과 소유자 전용 명령 앞에서는 deny와 상관없이 스스로 멈춘다([AGENTS.md](../../AGENTS.md#권한)).
-- **브랜치와 병합:** 워크스페이스는 `main`에서 자른다. CLI로 만들 때는 `--local`을 붙인다(없으면 계정에 따라 클라우드에 만들어진다): `superset workspaces create --local --project <id> --name … --branch claude/<slug> --skip-branch-prefix`. 보관은 `superset workspaces archive <id> --local`이고 폴더를 커밋하지 않은 변경과 함께 지운다. 브랜치는 남는다. 병합은 기존 [병합 락과 pre-push 훅](#구현-세션의-병합)을 그대로 쓴다.
+- **브랜치와 병합:** 워크스페이스는 `main`에서 자른다(`--base-branch main`). 브랜치는 `claude/<N>-<slug>`이고 Paradev의 접두사는 `--skip-branch-prefix`로 건너뛴다. CLI로 만들 때는 늘 `--local`을 붙인다(없으면 계정에 따라 클라우드에 만들어진다). 보관은 `superset workspaces archive <id> --local`이고 폴더를 커밋하지 않은 변경과 함께 지운다. 브랜치는 남는다. 병합은 기존 [병합 락과 pre-push 훅](#구현-세션의-병합)을 그대로 쓴다.
+
+### 워커: 시작부터 보관까지
+
+지휘 세션이 티켓 세션 하나를 다루는 순서다(#35. 다른 프로젝트의 "Ticket sessions"를 옮겨 이 저장소의 `main` 직접 병합, 병합 락, 원본 체크아웃 데이터 게이트에 맞췄다). `<id>`는 워크스페이스 id, `<term>`은 워커의 에이전트 터미널 id다. 모든 `superset` 명령에 `--local`을 붙인다.
+
+1. **브리프:** [워커 브리프 틀](worker-brief.md)로 지휘 세션 체크아웃의 무시된 `.runtime/workers/<N>/brief.md`를 쓴다. 기준 SHA는 그때의 `main`(원본 체크아웃에서 `git fetch origin main` 뒤 `git rev-parse --short main`)이다. 모델과 effort는 [라우팅](#모델과-effort-라우팅)과 [`routing-state.md`](routing-state.md)에서 고른다(Claude `haiku|sonnet|opus|fable`, Fable 워커도 된다).
+2. **시작:** 막는 티켓이 모두 닫힌 그 턴에 연다. 함께 풀린 티켓은 같은 턴에 각각 연다.
+   ```sh
+   superset workspaces create --local --project <프로젝트 id> \
+     --name "#<N> <제목>" --branch claude/<N>-<slug> --base-branch main --skip-branch-prefix \
+     --agent claude --model <모델> --effort <effort> \
+     --prompt "Read <브리프 절대 경로> and follow it." --json
+   ```
+   프로젝트 id는 `superset projects list --json`의 `portfolio-backtest-web`이다. `--model`이나 `--effort`가 없으면 [훅](#paradev-워크스페이스)이 거부한다. 결과의 `workspace.id`가 `<id>`, `agents[0].sessionId`가 `<term>`이다(`terminals[0]`은 "Workspace Setup" 터미널). 둘을 지휘 세션의 메시지에 적어 둔다. setup(설치, 포트 블록)이 끝난 뒤에 에이전트가 뜨므로 배너는 1~2분 뒤에 읽힌다. setup이 실패하면 에이전트 터미널이 생기지 않는다. 감시가 대기 한도 뒤에 멈춘 것으로 보고하고, 원인은 "Workspace Setup" 터미널에 있다.
+3. **모델 확인:** `superset terminals read --workspace <id> --terminal <term> --local --max-lines 40 --json`의 배너에 "<모델> with <effort> effort"가 있다(2026-11-11: "Haiku 5.5 with low effort", "Sonnet 5.5 with high effort", "Opus 5.5 with high effort"). 아직 없으면 1분 뒤 다시 읽는다. 라우팅과 다르면 `superset terminals close --workspace <id> --terminal <term> --local`로 닫고, 고친 값으로 `superset agents create --workspace <id> --local --agent claude --model <모델> --effort <effort> --prompt "Read <브리프 절대 경로> and follow it." --json`을 부른 뒤 새 `sessionId`로 다시 확인한다. **미확인**: 지휘 세션보다 높은 모델의 워커가 그대로 열리는지(데스크톱 `start_session`은 낮췄다). 처음 열 때 배너로 확인하고 history에 적는다.
+4. **감시:** 기다리는 워커 전부를 백그라운드 명령 하나로 건다. 지휘 세션 체크아웃에서 돌린다(`--until-closed`는 그 체크아웃의 `origin` 저장소에서 이슈를 읽는다).
+   ```sh
+   node tools/worker-watch.mjs --workspace <id> [--workspace <id2> …] \
+     --until-closed <N> [--until-closed <N2> …] --settle 600 --skip-stopped --timeout 540
+   ```
+   [`tools/worker-watch.mjs`](../../tools/worker-watch.mjs)는 `superset snapshot --json`만 읽고(멈춘 워커의 화면과 기록도 읽는다) 아무것도 쓰거나 보내지 않는다. 워크스페이스는 에이전트가 starting·working이면 도는 중, 에이전트 터미널이 아직 없으면 대기, 에이전트가 모두 idle·blocked·exited면 멈춤, 스냅숏에 없으면 사라짐이다.
+   - 종료 코드: **0** 멈춤(`now:` 줄이 무엇이 어떻게 멈췄는지, `was:` 줄이 그 전에 돌던 모습을, `result:` 줄이 결과 블록을, `closed: #N` 줄이 닫힌 이슈를 적는다), **3** 시간 초과, **1** 첫 읽기 실패나 연속 10회 실패(`superset`·`gh`를 고친다. 그냥 다시 걸지 않는다), **2** 잘못된 사용.
+   - `--settle 600`: 에이전트가 모두 idle이어도 600초 동안 다시 돌지 않아야 멈춤으로 센다. 워커는 자기 reviewer를 백그라운드로 기다리는 동안 idle이 된다. blocked, exited, 사라짐은 바로 보고한다.
+   - 결과 블록: idle 워커의 화면(마지막 60줄)이 결과 블록(마지막 키 `next_step`)으로 끝나면 정착 시간을 기다리지 않고 `result:` 줄과 함께 바로 보고한다. 화면에 없으면 본 대화 기록(`superset agents read`)의 마지막 블록이 워커의 답이고 결과 블록으로 끝나는지 본다. 화면이 서브에이전트(reviewer) 보기로 남아 있으면 `terminals read`가 본 대화가 아니라 그 화면을 주기 때문이다(#34에서 지휘 세션이 봤다).
+   - `--until-closed <N>`: 티켓 이슈가 닫히면(병합 push의 `Closes #N`) 끝난다. `--all-closed`를 더하면 나열한 이슈가 모두 닫혀야 끝난다(멈춘 워커는 그래도 바로 보고한다). `--skip-stopped`: 첫 읽기에서 이미 멈춘 워크스페이스(처리한 것)는 빼고 나머지만 기다린다. `--settle`과 함께면 결과 블록이 보이는 idle 워커만 뺀다.
+   - `--pending-limit`(기본 900초): 그동안 에이전트 터미널이 생기지 않으면 멈춘 것으로 보고한다.
+   - 시간 한도: Claude Code의 백그라운드 Bash는 10분쯤에서 끊긴다(2026-11-11 지휘 세션이 #34 감시에서 봤다). 그래서 `--timeout 540`을 주고, 3으로 끝나면 워커 상태를 한 번 보고 다시 건다. 기본값(21600초)은 끊기지 않는 셸에서만 쓴다.
+   - 깨어나면: `now:`·`result:` 줄의 워커 화면(`superset terminals read … --max-lines 240`)과 결과 블록, `gh issue view <N> --json state`, `docs/history.md` 맨 위 항목을 읽는다. 화면이 서브에이전트 보기라 결과가 안 보이면 `superset agents read --workspace <id> --terminal <term> --local --json`(본 대화 기록)이나 저장소 기록(history 항목, 이슈 상태)으로 판정한다. 그 뒤 routing-state를 갱신하고, 보관하고, 새 frontier를 열고, 아직 기다리는 워커 전부에 감시를 다시 건다(답이나 수리를 보낸 워커는 남기고, 끝난 워커는 뺀다). 화면을 주기적으로 읽거나 cron·Monitor를 쓰지 않는다.
+5. **조종:** 답, 진행 지시, 수리 지시는 같은 워커 터미널로 보낸다. 컨텍스트가 그대로 남는다.
+   ```sh
+   superset terminals send --workspace <id> --terminal <term> --local --text "<지시>" --wait --until working --timeout 120 --json
+   ```
+   `--wait --until working`은 워커가 받아 돌기 시작할 때까지 기다린다. 그 뒤에 감시를 다시 건다. 기다리지 않고 바로 걸면 아직 idle인 워커의 지난 결과 블록을 감시가 새 결과로 읽을 수 있다. 긴 지시는 파일(`.runtime/workers/<N>/repair-<k>.md`)로 쓰고 경로를 보낸다. 중단은 `--keys esc`다(`ctrl+c`는 쓰지 않는다). 소유자는 앱에서 어느 워커든 보고 직접 넘겨받는다(`superset terminals attach`도 된다).
+6. **컴팩션 뒤 id 되찾기:** `superset workspaces list --local --json`에서 이름 `#<N> …`으로 `<id>`를, `superset terminals list --workspace <id> --local --json`에서 에이전트 터미널로 `<term>`을 찾는다. 브리프 경로는 `.runtime/workers/<N>/brief.md`다.
+7. **보관:** `--until-closed`는 push 직후에 끝난다. 그때 워커는 아직 락을 놓거나 마지막 메시지를 쓰는 중일 수 있으니 먼저 `superset agents wait --workspace <id> --terminal <term> --local --until idle --timeout 600 --json`으로 턴이 끝나기를 기다린다. 보관은 폴더를 커밋하지 않은 변경과 함께 지우고, 새 워커의 브랜치는 첫 커밋 전에는 병합된 것처럼 보인다. 그래서 세 조건이 모두 맞을 때만 보관한다:
+   1. 그 티켓의 `Closes #<N>` 커밋이 `main`에 있다(원본 체크아웃에서 `git fetch origin main` 뒤 `git log origin/main --oneline --grep "Closes #<N>"`가 한 줄 이상).
+   2. 브랜치에 `main`으로 가지 않은 커밋이 없다(`git rev-list --count origin/main..claude/<N>-<slug>`가 `0`).
+   3. 작업 트리가 깨끗하다(`git -C <워크트리> status --porcelain`이 빈 출력. 워크트리는 `~/.paradev/worktrees/portfolio-backtest-web/claude/<N>-<slug>`).
+
+   맞으면 `superset workspaces archive <id> --local --json` → `node tools/paradev-workspace.mjs status`에서 그 블록이 사라졌는지 확인 → 병합된 브랜치를 `git branch -d claude/<N>-<slug>`로 지운다(`-D`는 쓰지 않는다). 하나라도 맞지 않는 워크스페이스는 소유자 승인 없이 보관하지 않는다. 탐침처럼 커밋이 없는 워크스페이스는 1번이 해당 없음이고, 2번은 그 기준 브랜치에 대해 본다.
+
+2026-11-11 탐침(#35, Haiku low, 기준 `claude/35-worker-watch`): 위 2·3·4·5·7을 실제로 돌렸다. 결과는 [history](../history.md)에 있다.
 
 ## 같은 체크아웃의 다른 세션
 
