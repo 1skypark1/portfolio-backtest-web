@@ -1,0 +1,62 @@
+# 워커 브리프 틀
+
+티켓 하나, 워커 하나, 워크스페이스 하나. 지휘 세션은 티켓의 막는 티켓이 모두 닫힌 턴에 아래 펜스 **안쪽**(펜스 줄은 빼고)을 브리프 파일로 옮기고 `<…>` 칸을 채운 뒤 워커를 연다([프로세스 "Paradev 워크스페이스"](process.md#paradev-워크스페이스)의 시작 명령).
+
+- 위치: 지휘 세션 체크아웃의 무시된 `.runtime/workers/<N>/brief.md`(원본 체크아웃이면 `~/Projects/portfolio-backtest-web/.runtime/workers/<N>/brief.md`). 저장소에는 커밋하지 않는다. 워커에는 `--prompt "Read <브리프 절대 경로> and follow it."`로 건넨다(따옴표 안의 `~`는 펼쳐지지 않으니 `$HOME`을 펼친 절대 경로를 쓴다).
+- 워커의 워크트리, 브랜치, 기준은 워크스페이스를 만든 뒤에야 정해진다. 그래서 브리프에는 브랜치 이름과 쓰는 시점의 `main` SHA를 적고, 워커가 둘 다 확인한다(고정 규칙의 체크아웃 줄).
+- 티켓이 context pointer다. 티켓과 명세의 내용을 브리프에 되풀이하지 않는다. 티켓에 없는 사실(지휘 세션이 실제로 본 것, 다른 티켓과의 경계)만 "맥락"에 적는다.
+- 수리 지시(검토 지적, 게이트 실패, 답)는 새 브리프 없이 같은 워커 터미널로 보낸다(`superset terminals send`). 길면 같은 틀의 "수리" 브리프를 `.runtime/workers/<N>/repair-<k>.md`에 쓰고 그 경로를 보낸다.
+- Claude와 Codex 공용이다. Codex 워커의 차이(설정 로드, 역할, 커밋과 병합의 미확인)는 #36이 채운다. 그 전에는 Claude 워커에만 쓴다.
+- 첫 실사용은 #35의 브리프다(`.runtime/workers/35/brief.md`). #34의 브리프는 이 틀이 생기기 전에 같은 모양으로 쓰였다.
+
+```markdown
+# 티켓 #<N>: <제목> (<new | repair>), <Claude | Codex> <모델> <effort>
+
+너는 Portfolio Backtest Lab의 티켓 하나를 맡은 워커다. 지휘 세션이 이 터미널의 배너로 모델과 effort를 확인하고, 이 터미널로 메시지를 보낼 수 있다. 답이 필요하면 그렇게 말하고 턴을 끝낸다. 소유자가 이 화면을 볼 수 있다.
+
+## 따를 스킬
+
+`~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/engineering/implement/SKILL.md`를 읽고 `/mattpocock-skills:implement #<N>`을 받은 것처럼 그대로 따른다. 그 스킬이 부르는 `tdd`와 `code-review`는 Skill 도구로 `mattpocock-skills:tdd`, `mattpocock-skills:code-review`를 부른다. code-review의 두 축은 `reviewer` 서브에이전트(Opus high 고정)로 돌리고 고정점은 `main`이다. 티켓이 context pointer다: `gh issue view <N> --json number,title,body,comments`, 상위 명세 `gh issue view <명세> --json body,comments`.
+
+## 고정 규칙
+
+- 먼저 읽는다: `AGENTS.md`, `docs/harness/process.md`(특히 "게이트와 검토", "트래커와 커밋", "구현 세션의 병합", "Paradev 워크스페이스"), <이 티켓에 필요한 그 밖의 절, history 항목, 마찰 번호>.
+- 체크아웃: 지금 시작한 디렉터리(Paradev 워크스페이스의 워크트리), 브랜치 `claude/<N>-<slug>`, 기준은 `main` `<짧은 SHA>`. `git log -1 main`이 다르면 `main`을 merge하고 그 SHA를 기준으로 쓴다. 다른 체크아웃의 파일을 고치지 않는다(아래 병합 단계의 원본 체크아웃 명령만 예외).
+- 이 세션은 권한 확인 없이 돈다(`--dangerously-skip-permissions`). 그래서 AGENTS.md의 승인 항목 앞에서는 스스로 멈추고 보고한다. 아래는 소유자만 실행하는 명령이다. 어떤 경로로도(함수 직접 호출 포함) 실행하지 않는다:
+  - `update_data.py`의 `--accept-restatement`, `--init-baseline`
+  - `pbl resume`, `pbl ack`, `pbl resolve`, `pbl key import`, `pbl passkey enroll`, `pbl passkey revoke`, `pbl ledger init`, `pbl arm`
+  - 실주문, 키 등록·열람·취급, 주문 무장, 소유자 대신 로그인
+- 하지 않는 것: force push, 이력 재작성, `data/` 파일 삭제, 데이터 업데이트 실행(지휘 세션이 브리프에 따로 맡긴 경우만 원본 체크아웃에서 `--incremental`), 전역 설정과 다른 프로젝트 변경, 클라우드 워크스페이스 생성(`superset workspaces create`에는 늘 `--local`), `pkill`·`killall`(자기가 시작한 PID만 `kill <pid>`).
+- 검사나 훅이 막으면 우회하지 않는다. 식별자나 문자열을 꾸며 검사를 통과시키지 않는다. 막는 이유를 보고한다.
+- 테스트 이름, 커밋 메시지, 셸 명령에 위 소유자 전용 명령 문자열과 `git clean`을 그대로 넣으면 deny 패턴에 걸릴 수 있다. 그런 글은 파일로 쓰고(`git commit -F`, `--body-file`, `--prompt "$(cat 파일)"`) 넘긴다.
+- 파일 범위: <이 티켓이 쓰는 디렉터리와 그 테스트. 병렬 워커와 겹치는 문서 절은 한 워커에만 준다>. 그 밖을 고쳐야 하면 `risks`에 이유를 적는다.
+- 문서는 한국어, 코드와 주석과 커밋 메시지는 영어. 커밋은 중간에 `Refs #<N>`, 마지막 커밋에 `Closes #<N>`, 끝줄 `Co-Authored-By: <워커 모델 이름> <noreply@anthropic.com>`.
+- 멈춤 규칙: 게이트나 자체 검증이 근거 없이 2회 실패, 재검토에서 새 차단, 승인 항목, `check:data` 실패 → 병합하지 않고 락을 놓은 뒤 `blocked`나 `failed`로 보고한다.
+
+## 맥락
+
+- <티켓에 없는, 이 워커에 필요한 사실만. 파일:줄 포인터로. 없으면 "없음">
+
+## 탐침
+
+<실제 워크스페이스나 원본 체크아웃에서 확인할 것이 수락 기준에 있으면 그 절차. 없으면 "없음">
+
+## 게이트와 병합
+
+1. 워크스페이스에서: 대상 테스트를 자주, `npm run check`를 끝에 한 번. 워크스페이스의 `check`는 실데이터 테스트를 건너뛴 채 통과하니 건너뛴 수를 적는다. 데이터·엔진 변경의 red·green은 원본 체크아웃이나 건너뛰지 않는 픽스처로 본다.
+2. code-review 전에 수용 기준 표를 쓴다: 티켓의 수락 기준마다 증거(파일:줄 또는 테스트 이름)나 "없음". 빈 줄을 먼저 채운다.
+3. code-review 두 축. 지적을 고치고, 차단이 있었으면 같은 축의 새 reviewer에게 지적과 수정 diff를 주어 다시 확인받는다. <데이터·계산 경로면: 그 뒤 `data-auditor`(Fable high 고정)>.
+4. 병합(process.md "구현 세션의 병합" 그대로): `bash ~/Projects/portfolio-backtest-web/ops/merge-lock.sh acquire claude/<N>-<slug> --wait 1800` → 원본 체크아웃(`~/Projects/portfolio-backtest-web`, `main`)에서 `git fetch origin main`, `git merge --ff-only claude/<N>-<slug>`(안 되면 네 브랜치에 `main`을 merge한 뒤 다시) → 자동 업데이트 잠금을 기다린 뒤(process.md "CI 확인과 업데이트 잠금"의 while 문) 원본 체크아웃에서 `npm run check`<, 데이터·엔진 경로면 `npm run check:data`> → 네 워크트리에서 `docs/progress.md`와 `docs/history.md`를 갱신해 커밋(`Closes #<N>`)하고 원본 체크아웃에서 다시 `--ff-only` → `bash ops/merge-lock.sh push claude/<N>-<slug>`(한 번만) → `release`. `cargo`를 못 찾으면 `. "$HOME/.cargo/env"`.
+5. 기록(같은 push에 담는다): `docs/progress.md`(현재 상태만), `docs/history.md` 맨 위 새 항목(만든 것, 테스트 수, 게이트 결과와 건너뛴 수, 탐침 결과, 보지 못한 것, "1차 검토: 차단 N, 수정 권장 N"), <결정 기록, 마찰 기록 등 이 티켓이 바꾸는 기록>.
+
+## 마지막 메시지
+
+터미널 끝에 fenced JSON 블록 하나로 낸다(지휘 세션의 감시가 이 블록을 읽는다). 키 순서: `status`(done | blocked | failed), `summary`, `branch`, `head`, `changed_files`, `checks`(명령, 결과, 건너뛴 수), `acceptance`(수락 기준 → 증거), `reviews`(축, 범위, 차단 수, 수정 권장 수), <`probe`(탐침이 있으면)>, `blockers`, `risks`, `next_step`. 마지막 키는 반드시 `next_step`이다. 블록 뒤에는 아무것도 쓰지 않는다.
+```
+
+## 칸 채우기
+
+- 모델과 effort: [라우팅 표](process.md#모델과-effort-라우팅)와 [`routing-state.md`](routing-state.md)의 현재 값(까다로우면 한 단계 위). 제목 줄과 시작 명령의 `--model`·`--effort`가 같아야 한다. 지휘 세션은 시작 직후 배너로 확인한다.
+- 기준 SHA: 브리프를 쓰는 시점의 `git rev-parse --short main`(원본 체크아웃, `git fetch origin main` 뒤).
+- 결과 블록: 감시 도구(`tools/worker-watch.mjs`)는 마지막 키 `next_step` 줄과 그 뒤의 닫는 `}`로 블록을 알아본다. 키 순서를 바꾸거나 블록 뒤에 글을 붙이면 감시가 결과를 못 보고 정착 시간까지 기다린다.
+- 수리: 제목의 `new`를 `repair`로 바꾸고, "맥락"에 지적(검토 축, 파일:줄, 내용)과 그 지적이 나온 HEAD를 적는다. 나머지 칸은 그대로다.
