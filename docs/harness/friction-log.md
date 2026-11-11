@@ -289,6 +289,8 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
   4. 진단은 임시 오버레이 스크립트(`public/`에 두고 `index.html`이 부르고 커밋하지 않음)로 `innerHeight`, `100vh/lvh/svh/dvh`, `fixed` 높이, 탭바 위치를 화면에 찍었다. 이것이 없었다면 812/874를 못 봤다.
   5. iPhone 시뮬레이터에서 키보드는 텍스트 이름칸이 아니라 숫자 입력칸을 눌러야 떴다. iPad는 기본으로 키보드가 뜬다.
   교훈: 화면 위치를 정하는 변경은 `100dvh`나 `position:fixed`를 믿지 말고 시뮬레이터에서 `innerHeight`와 그려진 모양을 둘 다 본다. 홈 화면 앱의 레이아웃 뷰포트와 그려지는 영역이 어긋날 수 있다. 앞으로 UI 브리프의 검증 단계에 이 절차를 넣는다.
+- Seen: 2026-11-11(#38). 소유자가 홈 화면 앱의 모든 탭에서 맨 위 첫 줄이 흐리다고 알렸다(Safari 탭은 정상). #28의 절차 그대로 시뮬레이터에서 재현했다. 새 사실: ① 흐림은 앱 CSS가 아니라 iOS가 상태바 아래 가장자리에 거는 띠이고 안전 영역 아래 8pt까지 닿는다(여백 +8 흐림, +16 선명). ② 홈 화면 앱의 상태바 스타일(웹 클립 `WebClipStatusBarStyle`과 `index.html` 메타)을 바꿔도 그림이 같았다. 허용 값은 `UIWebClipStatusBarStyle` + `Default`, `LegacyBlack`, `LegacyBlackTranslucent`, `LightContent`, `DarkContent`, `Hidden`이다(시뮬레이터 런타임의 dyld 캐시 문자열). ③ 이 지휘·워커 세션에는 `mcp__Claude_Code_iOS_Simulator__control`이 없고, Xcode 27에는 Simulator.app 대신 DeviceHub.app이 있다. DeviceHub 창에 보낸 합성 마우스 클릭(CGEvent)은 기기에 닿지 않았다. 그래서 탭을 누르지 않고 열었다: #28이 남긴 웹 클립(`~/Library/Developer/CoreSimulator/Devices/<udid>/data/Library/WebClips/*.webclip/Info.plist`)의 `URL`을 `http://localhost:<포트>/#/<탭>`으로 바꿔 `xcrun simctl launch <udid> com.apple.webapp`로 연다(해시 라우팅이라 탭이 바뀐다). 클립의 시작 URL 포트는 #28 때의 5199였으므로 개발 서버를 5199로 띄웠다. iPad는 같은 방식으로 이미 있던 클립을 쓴다. 끝나면 `URL`을 원래대로 돌린다.
+- 결정: 흐림 띠를 비껴가는 위 여백을 홈 화면 앱에서만 더한다(`shell.css`). 한계: 크기가 다른 기기(안전 영역이 다른 iPhone, iPad)의 띠 높이가 안전 영역에 비례하는지는 iPhone 16 Pro와 iPad Pro 11"에서만 봤다. 키보드를 연 채 스크롤하는 #28의 증상은 탭 없이 키보드를 띄울 수 없어 다시 보지 못했다.
 
 ## F38. 계획 정산 규칙이 컷오프, 마감, 체결 관측의 시간 순서를 시험하지 않았다 (2026-11-09)
 

@@ -59,6 +59,19 @@
   grid-template: "view" minmax(0, 1fr) "nav" auto / minmax(0, 1fr);
 }
 
+/*
+ * iOS blurs the top edge of the home-screen app (a soft band under the status bar, the scroll edge effect), and the band
+ * runs below the safe area: a first line 8pt under it is still soft, 16pt is sharp (iOS 27.2 simulator, #38). It is
+ * not the status bar style (black-translucent, black and the web clip's own setting all gave the same picture) and the
+ * app has no blur of its own, so the only fix is to start the content below the band. Only the home-screen app has it;
+ * a Safari tab has no status bar under the page. Set after the .shell rule above so it wins on source order.
+ */
+@media (display-mode: standalone) {
+  .shell {
+    padding-top: calc(var(--safe-t) + 16px);
+  }
+}
+
 .view {
   grid-area: view;
   min-width: 0;

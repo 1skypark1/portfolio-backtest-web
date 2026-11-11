@@ -63,6 +63,37 @@ test('the home-screen app rule makes the frame as tall as the whole screen and k
   expect(rules['html, body']).toContain('overflow: hidden')
 })
 
+// iOS draws a soft blur over the top edge of the home-screen app, from the status bar down to about 16pt below it (#38,
+// measured in the simulator: a first line 8pt below the safe area is still soft, 16pt is sharp). Chromium cannot be put
+// in standalone mode, so the standalone `.shell` rule is lifted out of its media query and applied here.
+const EDGE_CLEARANCE = 16
+
+test('in the home-screen app every tab starts below the top-edge blur, not at the status bar', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await ready(page)
+  await withStatusBar(page)
+  const shellRule = await page.evaluate(() => {
+    for (const sheet of Array.from(document.styleSheets)) {
+      for (const rule of Array.from(sheet.cssRules)) {
+        if (!(rule instanceof CSSMediaRule) || !rule.conditionText.includes('display-mode')) continue
+        for (const inner of Array.from(rule.cssRules)) {
+          if (inner instanceof CSSStyleRule && inner.selectorText === '.shell') return inner.cssText
+        }
+      }
+    }
+    return null
+  })
+  expect(shellRule, 'a .shell rule inside the display-mode media query').not.toBeNull()
+  await page.addStyleTag({ content: shellRule! })
+  for (const tab of ['market', 'home', 'rebalance', 'log']) {
+    await page.getByTestId(`tab-${tab}`).click()
+    expect(await topOf(page, '.view'), tab).toBe(STATUS_BAR + EDGE_CLEARANCE)
+  }
+  // The tab bar is not moved by it: the frame is the same height, the extra space comes out of the view.
+  const navBottom = await page.locator('.nav').evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
+  expect(navBottom).toBe(844)
+})
+
 const SIZES = [
   { width: 390, height: 844 },
   { width: 820, height: 1180 },
