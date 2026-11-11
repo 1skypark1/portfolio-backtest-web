@@ -2,6 +2,12 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-11: `m6-install-5` 설치 (소유자, owner-steps L4)
+
+- 소유자가 L4를 마쳤다. 처음에 L절 31번을 그대로 따라 `m6-install-2`를 체크아웃해 owner-steps가 K절까지만 보였다(그 태그의 파일). 빌드 전이라 지휘 세션이 원본 체크아웃을 `m6-install-5`로 바꿨다.
+- 48번: `ledger verify` 차이 0, `shadow verify` 차이 0. `shadow report --redacted`: 오류 0, 막힘은 `RATE_LIMITED`·`MARKET_CLOSED`·`STALE_QUOTE`뿐, 재현 차이 0. 49번: 소유자가 폰에서 확인할 것을 모두 확인했다고 알렸다.
+- 열린 점: `RATE_LIMITED`가 늘었다. 미룸 처리라 동작은 맞지만 늘어난 이유는 아직 보지 않았다.
+
 ## 2026-11-11: `m6-install-5` 준비 (지휘 세션, Claude Opus 5.5)
 
 - 소유자가 "수정한 것이 앱에 안 보인다"고 했다. 설치한 앱은 게이트웨이가 태그 빌드의 `dist`를 서빙하므로(`/usr/local/lib/pbl/dist`) #38·#40·#41·#42의 화면 변경은 새 태그로 다시 설치해야 보인다.

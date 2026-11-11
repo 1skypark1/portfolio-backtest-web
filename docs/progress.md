@@ -19,7 +19,7 @@
 
 **문서 전용 push 분류([#37](https://github.com/1skypark1/portfolio-backtest-web/issues/37)):** 완료(2026-11-11). `.claude/settings.json`만 바꾼 push도 `check` 통과 표시를 요구한다. [`ops/docs-only-guard.test.mjs`](../ops/docs-only-guard.test.mjs)가 `check`에서, 게이트가 돌리는 코드가 문서 전용 파일을 문자열 경로로 가리키면 실패한다. 예외 목록은 `ops/paths.sh`의 `docs_only_path` 한 곳에만 있고 허용 목록은 없다(F31).
 
-**설치 앱 업그레이드(소유자 대기):** #38·#40·#41·#42의 화면 변경은 태그 `m6-install-5`로 다시 설치해야 앱에 보인다. 게이트웨이 코드는 `m6-install-4`와 같다. 순서는 [owner-steps L4](m6/owner-steps.md#l4-네-번째-업그레이드-m6-install-5-화면-변경)(L3을 안 했으면 L3 대신 L4, 그 뒤 L3의 확인).
+**설치 앱 업그레이드:** 완료(2026-11-11, 소유자, [owner-steps L4](m6/owner-steps.md#l4-네-번째-업그레이드-m6-install-5-화면-변경)). 설치한 앱이 `m6-install-5`이고 #38·#40·#41·#42의 화면 변경이 보인다. 게이트웨이 코드는 `m6-install-4`와 같다.
 
 **2026-11-09 소유자 지적 세 건(진행 순서대로):**
 - [#27](https://github.com/1skypark1/portfolio-backtest-web/issues/27) CI를 주 1회와 수동 실행으로 바꾸고, 병합 판정은 로컬 게이트가 맡는다: 완료(2026-11-09). 첫 예약 실행은 11-16 월요일이다.
