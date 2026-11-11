@@ -7,18 +7,15 @@ import type { Resource } from './useResource'
 
 export { errorText }
 
-/** The explanation of a card's title, opened from a "?" beside it (#42): `title` names what it explains, `paragraphs` are the sentences. */
-export type Help = Pick<HelpTipProps, 'title' | 'paragraphs' | 'align'>
-
-export function Card({ title, children, testId, aside, help }: { title?: string; children: ReactNode; testId?: string; aside?: ReactNode; help?: Help }) {
+export function Card({ title, children, testId, aside, help }: { title?: string; children: ReactNode; testId?: string; aside?: ReactNode; help?: HelpTipProps }) {
   return (
     <section className="acct-card" data-testid={testId}>
       {title ? (
         <div className="acct-card__head">
-          <span className="acct-card__name">
+          <div className="title-tip">
             <h2 className="acct-card__title">{title}</h2>
             {help ? <HelpTip {...help} /> : null}
-          </span>
+          </div>
           {aside}
         </div>
       ) : null}

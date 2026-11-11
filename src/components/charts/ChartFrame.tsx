@@ -19,7 +19,7 @@ export interface ChartFrameProps {
   title: string
   /** What the chart shows and how to read it, in plain Korean. It opens from the "?" beside the title (#42); the pinned display keeps it in its disclosure. */
   explanation: ReactNode
-  /** More paragraphs for the same "?": how to read the legend, what a mark means. Facts and warnings do not belong here. */
+  /** More paragraphs for the same "?": how to read the legend, what a mark means. Facts and warnings do not belong here. Not shown by the pinned display (`compact`). */
   more?: readonly ReactNode[]
   /** A fact about what is drawn ("the portfolio shown now"). It stays on the screen. */
   shown?: ReactNode
@@ -76,7 +76,7 @@ export function ChartFrame({ title, explanation, more, shown, option, emptyMessa
   return (
     <section className={compact ? 'chart-frame chart-frame--compact' : wide ? 'plate chart-frame chart-frame--wide' : 'plate chart-frame'} data-testid={testId} aria-label={title}>
       <header className="chart-frame__head">
-        <div className="chart-frame__name">
+        <div className="title-tip">
           <h3 className="chart-frame__title">{title}</h3>
           {compact ? null : <HelpTip title={title} paragraphs={[explanation, ...(more ?? [])]} />}
         </div>

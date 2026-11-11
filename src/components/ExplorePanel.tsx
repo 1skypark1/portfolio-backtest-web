@@ -33,6 +33,7 @@ import { MISSING, pct, ratio, sharePct, weightText } from '../lib/format'
 import { buildOptions, toEnginePortfolio } from '../state/currency'
 import { useStore } from '../state/store'
 import { NumberField, Segmented } from './controls'
+import { HelpTip } from './HelpTip'
 import { useRun } from './RunContext'
 import '../styles/explore.css'
 
@@ -311,10 +312,17 @@ export function ExplorePanel() {
 
   return (
     <section className="plate panel explore" aria-label="탐색" data-testid="explore-panel">
-      <h2 className="panel__title">탐색</h2>
-      <p className="explore__lead">
-        <strong>{active.name}</strong>에서 고른 종목의 비중만 바꿔 가며 같은 조건으로 다시 계산합니다. 최고안 하나를 내지 않고, 전체 기간·표본 외·실제 데이터만의 순위를 나란히 보여 줍니다.
-      </p>
+      <div className="title-tip">
+        <h2 className="panel__title">탐색</h2>
+        <HelpTip
+          title="탐색"
+          paragraphs={[
+            <>
+              <strong>{active.name}</strong>에서 고른 종목의 비중만 바꿔 가며 같은 조건으로 다시 계산합니다. 최고안 하나를 내지 않고, 전체 기간·표본 외·실제 데이터만의 순위를 나란히 보여 줍니다.
+            </>,
+          ]}
+        />
+      </div>
       {countBounds(active.bounds) > 0 ? (
         <p className="explore__note" data-testid="explore-bounds-note">
           탐색은 종목별 상하한을 적용하지 않습니다. 후보도 지금 구성(walk-forward의 기준)도 상하한 없이, 허용범위(±%p)만으로 계산합니다.

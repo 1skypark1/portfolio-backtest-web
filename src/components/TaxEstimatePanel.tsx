@@ -25,23 +25,26 @@ export function TaxEstimatePanel() {
   return (
     <section className="plate panel tax" aria-labelledby="tax-title" data-testid="tax-estimate">
       <header className="results__head">
+        <div className="title-tip">
         <h2 className="panel__title" id="tax-title">
           <span className="series-dot" style={{ background: seriesColorVar(draft?.colorSlot ?? 0) }} aria-hidden="true" />
           세금 추정 <span className="tax__badge" data-testid="tax-badge">추정</span>
+        </h2>
           <HelpTip
             title="세금 추정"
             paragraphs={[
-              KRW_NOTE,
               '세금이 음수인 칸은 환급입니다. 손실 매도로 같은 해 이미 낸 세금이 줄면 돌려받은 것으로 계산하며, 한 해의 세금 합은 그 해 연말 세액과 같습니다.',
               FIFO_NOTE,
             ]}
           />
-        </h2>
+        </div>
         <p className="results__period">{active.portfolioName}</p>
       </header>
       <p className="tax__lead" data-testid="tax-lead">
         <strong>추정입니다.</strong> 한국 양도소득세를 단순하게 따라 한 값이라 실제 신고 세액과 다릅니다. 양도세율 {estimate.ratePct}%, 연 공제 {krwText(estimate.deductionKrw)}, 분배금 원천징수 {estimate.withholdingPct}%로 계산했습니다.
       </p>
+      {/* A limit on how to read every figure below (nominal won, no inflation adjustment): it stays on the screen. */}
+      <p className="note">{KRW_NOTE}</p>
 
       <div className="scroll-x" tabIndex={0} role="region" aria-label="연도별 세금 추정">
         <table className="data-table data-table--sticky tax__table" data-testid="tax-table">

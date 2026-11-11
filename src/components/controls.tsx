@@ -4,9 +4,6 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { groupWhileTyping, withCommas } from '../lib/numberInput'
 import { HelpTip, type HelpTipProps } from './HelpTip'
 
-/** The explanation of a control's name, opened from a "?" beside the name (#42). `title` names what it explains. */
-export type FieldHelp = Pick<HelpTipProps, 'title' | 'paragraphs' | 'align'>
-
 function parseNumber(text: string): number | null {
   const cleaned = text.replace(/,/g, '').trim()
   if (cleaned === '') return null
@@ -37,7 +34,8 @@ interface NumberFieldProps {
   integer?: boolean
   testId?: string
   className?: string
-  help?: FieldHelp
+  /** The explanation of the control's name, opened from a "?" beside the name (#42). `title` names what it explains. */
+  help?: HelpTipProps
 }
 
 /**
@@ -92,7 +90,7 @@ export function NumberField({ value, onCommit, onClear, placeholder, label, hide
   return (
     <div className={className ? `field ${className}` : 'field'}>
       {help && !hideLabel ? (
-        <div className="field__head">
+        <div className="title-tip">
           <label htmlFor={id} className="field__label">
             {label}
           </label>
@@ -159,7 +157,8 @@ interface SelectFieldProps<T extends string> {
   options: readonly { id: T; label: string }[]
   onChange(value: T): void
   testId?: string
-  help?: FieldHelp
+  /** The explanation of the control's name, opened from a "?" beside the name (#42). `title` names what it explains. */
+  help?: HelpTipProps
 }
 
 /** A labelled native select for a setting with a few named choices. */
@@ -167,7 +166,7 @@ export function SelectField<T extends string>({ label, value, options, onChange,
   const id = useId()
   return (
     <div className="field">
-      <div className="field__head">
+      <div className="title-tip">
         <label htmlFor={id} className="field__label">
           {label}
         </label>
@@ -192,13 +191,14 @@ interface SegmentedProps<T extends string> {
   onChange(value: T): void
   wrap?: boolean
   testId?: string
-  help?: FieldHelp
+  /** The explanation of the control's name, opened from a "?" beside the name (#42). `title` names what it explains. */
+  help?: HelpTipProps
 }
 
 export function Segmented<T extends string>({ label, hideLabel, value, options, onChange, wrap, testId, help }: SegmentedProps<T>) {
   const name = useId()
   return (
-    <fieldset className="segmented-group" data-testid={testId}>
+    <fieldset className="segmented-group" data-testid={testId} aria-label={help && !hideLabel ? label : undefined}>
       <legend className={hideLabel ? 'visually-hidden' : 'field__label'}>
         {label}
         {help && !hideLabel ? <> <HelpTip {...help} /></> : null}
@@ -220,16 +220,15 @@ interface SwitchProps {
   checked: boolean
   onChange(checked: boolean): void
   disabled?: boolean
-  /** A fact or warning about the switch that stays on screen. An explanation goes in `help`. */
-  note?: ReactNode
-  help?: FieldHelp
+  /** The explanation of the control's name, opened from a "?" beside the name (#42). `title` names what it explains. */
+  help?: HelpTipProps
   testId?: string
 }
 
-export function Switch({ label, checked, onChange, disabled, note, help, testId }: SwitchProps) {
+export function Switch({ label, checked, onChange, disabled, help, testId }: SwitchProps) {
   return (
     <div className="switch-row">
-      <div className="switch-row__head">
+      <div className="title-tip">
         <label className={disabled ? 'switch switch--off' : 'switch'}>
           <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.currentTarget.checked)} data-testid={testId} />
           <span className="switch__track" aria-hidden="true" />
@@ -237,7 +236,6 @@ export function Switch({ label, checked, onChange, disabled, note, help, testId 
         </label>
         {help ? <HelpTip {...help} /> : null}
       </div>
-      {note ? <p className="note">{note}</p> : null}
     </div>
   )
 }

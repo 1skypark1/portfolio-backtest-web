@@ -299,11 +299,13 @@ function ContributionForm({ gateway }: { gateway: Gateway }) {
       }}
     >
       <div className="acct-card__head">
-        <span className="acct-card__name">
+        <div className="title-tip">
           <h2 className="acct-card__title">추가 자금 계산</h2>
           <HelpTip title="추가 자금 계산" paragraphs={['넣을 달러로 무엇을 몇 주 살지 미리 계산합니다. 목표보다 덜 가진 종목부터 채우는 부족분 우선(shortfall) 방식이고, 마지막 관측을 쓰며 주문을 내지는 않습니다.']} />
-        </span>
+        </div>
       </div>
+      {/* The one fragment of the explanation that says what this does not do stays on the screen (an order is never placed here). */}
+      <p className="acct-muted">주문을 내지는 않습니다.</p>
       <label className="field">
         <span className="field__label">추가할 달러</span>
         <span className="field__box acct-input">

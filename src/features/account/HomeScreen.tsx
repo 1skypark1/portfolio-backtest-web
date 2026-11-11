@@ -195,7 +195,7 @@ export function HomeView({ status, account, plan, target, reload, ui, onOpenTab,
                     <li className="acct-position" key={p.symbol} data-testid="position-row" data-symbol={p.symbol} data-band={p.band}>
                       <div className="acct-position__head">
                         <span className="acct-position__symbol">{p.symbol}</span>
-                        <span className="acct-position__tail">
+                        <span className="title-tip">
                           <span className="acct-position__band" data-band={p.band}>
                             {bandLabel(p.band)}
                           </span>

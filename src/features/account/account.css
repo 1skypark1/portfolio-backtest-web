@@ -89,13 +89,6 @@
   gap: var(--space-2);
 }
 
-.acct-card__name {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
 .acct-card__title {
   margin: 0;
   font-size: var(--text-lg);
@@ -331,7 +324,6 @@
   margin: 0;
 }
 
-
 .acct-row__full {
   flex: 1 1 100%;
 }
@@ -368,12 +360,6 @@
 .acct-position__symbol {
   font-size: var(--text-lg);
   font-weight: 650;
-}
-
-.acct-position__tail {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
 }
 
 .acct-position__band {
@@ -621,12 +607,6 @@
 
 .acct-dialog__in {
   min-width: 0;
-}
-
-.acct-dialog__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
 }
 
 .acct-target-rows {

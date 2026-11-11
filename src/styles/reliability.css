@@ -223,6 +223,12 @@
   color: var(--ink-2);
 }
 
+.level-legend__meaning {
+  display: block;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+}
+
 .level-legend li[data-empty="true"] {
   opacity: 0.6;
 }

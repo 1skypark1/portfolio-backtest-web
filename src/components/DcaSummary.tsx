@@ -17,16 +17,16 @@ export function DcaSummary() {
   if (conversion.monthlyAmount <= 0) return null
   return (
     <section className="plate panel" aria-labelledby="dca-title" data-testid="dca-summary" data-mode="dca">
-      <h2 className="panel__title title-tip" id="dca-title">
-        <span>적립식 요약</span>
-        <HelpTip
+      <div className="title-tip">
+<h2 className="panel__title" id="dca-title">적립식 요약</h2>
+<HelpTip
           title="적립식 요약"
           paragraphs={[
             '평가액이 늘어난 데는 넣은 돈도 포함됩니다. TWR은 납입 시점과 무관한 포트폴리오 자체의 연 수익률이고, MWR은 언제 얼마를 넣었는지까지 반영한 내 돈의 연 수익률(XIRR)입니다.',
             ...(state.settings.real ? ['투자원금, 평가액, 평가손익은 모두 시작일 물가 기준으로 환산한 값이라 투자원금이 실제 납입 합계와 다릅니다.'] : []),
           ]}
         />
-      </h2>
+</div>
       <div className="scroll-x" tabIndex={0} role="region" aria-label="적립식 요약">
         <table className="data-table data-table--sticky">
           <thead>

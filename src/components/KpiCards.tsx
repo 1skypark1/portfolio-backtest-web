@@ -79,10 +79,10 @@ function ContributionTable({ result, money, tickerOf }: { result: BacktestResult
   const total = Object.values(result.contributionUsd).reduce((a, b) => a + b, 0) + result.contributionCash
   return (
     <>
-    <p className="subsection-title title-tip">
-      <span>자산별 수익 기여: {result.portfolioName}</span>
+    <div className="title-tip">
+      <p className="subsection-title">자산별 수익 기여: {result.portfolioName}</p>
       <HelpTip title="자산별 수익 기여" paragraphs={['일별 손익의 합으로 계산하며 비용과 세금은 빼기 전입니다.']} />
-    </p>
+    </div>
     <div className="scroll-x" tabIndex={0} role="region" aria-label="자산별 수익 기여">
       <table className="data-table data-table--compact" data-testid="contribution-table">
         <caption className="visually-hidden">

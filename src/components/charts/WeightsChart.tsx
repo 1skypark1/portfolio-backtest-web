@@ -55,7 +55,7 @@ function RebalanceTable({ result, labels, money }: EventTableProps) {
   return (
     <div style={{ display: 'grid', gap: 6 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+        <span className="title-tip">
           <strong style={{ fontSize: 'var(--text-sm)', fontWeight: 620 }}>리밸런싱 내역 (최신순)</strong>
           <HelpTip title="리밸런싱 내역" paragraphs={[`적용 규칙은 "${ruleLabel(result.rebalanceRule)}"이고, 처음 매수와 매월 납입은 리밸런싱으로 세지 않습니다. 비중은 그날 종가 기준입니다.`]} />
         </span>

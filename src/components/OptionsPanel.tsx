@@ -2,6 +2,7 @@
 
 import { compactAmount, fullAmount, fxRate, plain } from '../lib/format'
 import { useStore } from '../state/store'
+import type { Conversion } from '../state/currency'
 import type { Currency } from '../state/types'
 import type { ContributionPolicy, TaxMode } from '../state/types'
 import { NumberField, Segmented, SelectField, Switch } from './controls'
@@ -24,8 +25,6 @@ const TAX_MODE_OPTIONS: readonly { id: TaxMode; label: string }[] = [
 
 /** A typing slip beyond this is refused with a message instead of running as a real amount. */
 const MAX_AMOUNT = 1_000_000_000_000
-
-type Conversion = ReturnType<typeof useRun>['view']['conversion']
 
 /** What the currency settings mean for the numbers, for the "?" beside 「환율 변동 반영」 (#42): the basis, and why the switch may be off. */
 function fxHelp(c: Conversion): string[] {

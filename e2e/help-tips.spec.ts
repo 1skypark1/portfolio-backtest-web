@@ -51,6 +51,7 @@ async function hidden(page: Page, ...texts: string[]): Promise<void> {
 
 const WIDTHS = [
   { name: 'phone 402', width: 402, height: 874 },
+  { name: 'tablet 820', width: 820, height: 1000 },
   { name: 'desktop 1440', width: 1440, height: 900 },
 ]
 
@@ -111,9 +112,10 @@ for (const { name, width, height } of WIDTHS) {
       const dialog = page.getByTestId('target-dialog')
       await expect(dialog.getByTestId('target-from-current')).toContainText('지금 적용 중인 목표로 채웠습니다.')
       await expect(dialog.getByTestId('target-sum')).toBeVisible()
-      await hidden(page, '제안할 때마다 패스키 확인이 한 번 더 필요합니다', '상하한을 비우면 밴드 폭을 씁니다')
+      // What the owner is asked to do with the filled-in values stays; how the proposal works opens from the "?".
+      await expect(dialog.getByTestId('target-from-current')).toContainText('상하한을 비우면 밴드 폭을 씁니다')
+      await hidden(page, '제안할 때마다 패스키 확인이 한 번 더 필요합니다')
       await opens(page, '목표 변경 설명', '제안할 때마다 패스키 확인이 한 번 더 필요합니다')
-      await opens(page, '채워진 값 설명', '상하한을 비우면 밴드 폭을 씁니다')
       // Esc went to the "?" and left the window open.
       await expect(dialog).toBeVisible()
       await page.keyboard.press('Escape')
@@ -175,6 +177,7 @@ for (const { name, width, height } of WIDTHS) {
       await start(page, gw)
       await openTab(page, 'rebalance')
       await expect(page.getByTestId('no-plan')).toContainText('지금 검토할 계획이 없습니다.')
+      await expect(page.getByTestId('contribution-form')).toContainText('주문을 내지는 않습니다.')
       await hidden(page, '장이 열려 있는 동안 계획이 나옵니다', '넣을 달러로 무엇을 몇 주 살지')
       await opens(page, '계획이 나오는 때 설명', '장이 열려 있는 동안 계획이 나옵니다')
       await opens(page, '추가 자금 계산 설명', '넣을 달러로 무엇을 몇 주 살지')
@@ -318,7 +321,7 @@ for (const { name, width, height } of WIDTHS) {
       await hidden(page, '시작일 환율로 고정해 원화로 바꿔 보여 줍니다', '적립식 요약이 결과 맨 위에 생깁니다', '실행 시점:')
       await opens(page, '환율 변동 반영 설명', '시작일 환율로 고정해 원화로 바꿔 보여 줍니다')
       await opens(page, '월 납입금 설명', '적립식 요약이 결과 맨 위에 생깁니다')
-      await opens(page, '실행 시점과 비용 반영 설명', /실행 시점: .*\n?.*비용 반영:/s)
+      await opens(page, '리밸런싱 설명', /실행 시점: .*\n?.*비용 반영:/s)
 
       // The note of a switch appears with the state it explains, and as a "?".
       await page.locator('label.switch', { hasText: '분배금 재투자' }).click()
@@ -363,7 +366,8 @@ for (const { name, width, height } of WIDTHS) {
       // The facts of the reliability panel stay: the shares, the checks.
       await expect(page.getByTestId('reliability-panel')).toBeVisible()
       await expect(page.locator('.level-legend__name').first()).toBeVisible()
-      await expect(page.locator('.level-legend__meaning')).toHaveCount(0)
+      // What a level means includes its limits ("실제 상품의 성과가 아닙니다"): that stays on the screen.
+      await expect(page.locator('.level-legend__meaning').first()).toBeVisible()
     })
 
     test('the detail charts open how to read them from the "?" beside the title; the pinned display keeps its disclosure', async ({ page }) => {
@@ -389,6 +393,14 @@ for (const { name, width, height } of WIDTHS) {
       await expect(page.getByRole('button', { name: '낙폭 설명' })).toHaveCount(0)
     })
 
+    test('the exploration panel opens what it does from a "?" and keeps its limits and plan on the screen', async ({ page }) => {
+      await openLab(page)
+      await openPanel(page, 'exp')
+      await expect(page.getByTestId('explore-plan')).toContainText('후보')
+      await hidden(page, '최고안 하나를 내지 않고')
+      await opens(page, '탐색 설명', '최고안 하나를 내지 않고')
+    })
+
     test('the korea tax estimate keeps its estimate sentence, the withholding limit and the assumptions, and opens the readings from "?"', async ({ page }) => {
       await openLab(page)
       await openPanel(page, 'cond')
@@ -399,8 +411,8 @@ for (const { name, width, height } of WIDTHS) {
       await expect(page.getByTestId('tax-lead')).toContainText('추정입니다.')
       await expect(page.getByTestId('tax-withholding-note')).toBeVisible()
       await expect(page.getByTestId('tax-assumptions').locator('li')).not.toHaveCount(0)
+      await expect(page.getByTestId('tax-estimate')).toContainText('물가 보정(실질)도 하지 않습니다.')
       await hidden(page, '세금이 음수인 칸은 환급입니다', '선입선출은 같은 거래를 다시 계산한 참고 값입니다')
-      await opens(page, '세금 추정 설명', /명목 원화/)
       await page.getByRole('button', { name: '세금 추정 설명' }).click()
       await expect(pop(page)).toContainText('세금이 음수인 칸은 환급입니다')
       await expect(pop(page)).toContainText('선입선출은 같은 거래를 다시 계산한 참고 값입니다')

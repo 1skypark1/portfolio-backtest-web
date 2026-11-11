@@ -27,10 +27,6 @@ describe('a control with a "?"', () => {
     expect(renderToString(<NumberField label="월 납입금" hideLabel value={0} onCommit={() => {}} help={help} />)).not.toContain('tip__btn')
     expect(renderToString(<Segmented label="통화" hideLabel value="a" options={[{ id: 'a', label: 'A' }]} onChange={() => {}} help={help} />)).not.toContain('tip__btn')
   })
-
-  it('keeps a note that is a fact or a warning on the screen', () => {
-    expect(renderToString(<Switch label="재투자" checked onChange={() => {}} note="지금 꺼 둔 이유입니다." help={help} />)).toContain('지금 꺼 둔 이유입니다.')
-  })
 })
 
 describe('a chart frame', () => {

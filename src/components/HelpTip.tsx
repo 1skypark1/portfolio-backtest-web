@@ -66,9 +66,14 @@ export function HelpTip({ title, paragraphs, align = 'start' }: HelpTipProps) {
   }, [open, close])
   // Measured before the first paint of the open popover (it opens rightwards from the "?"); a closed one starts rightwards again.
   useLayoutEffect(() => {
-    if (!open) return setFlip(false)
+    if (!open) {
+      setFlip(false)
+      return
+    }
     const pop = wrap.current?.querySelector<HTMLElement>('.tip__pop')
-    if (align === 'start' && pop) setFlip(pop.getBoundingClientRect().right > document.documentElement.clientWidth - 4)
+    // The phone sheet is fixed to both edges: there is nothing to flip.
+    if (align !== 'start' || !pop || getComputedStyle(pop).position === 'fixed') return
+    setFlip(pop.getBoundingClientRect().right > document.documentElement.clientWidth - 4)
   }, [open, align])
   const panel = `${id}-panel`
   const classes = ['tip', align === 'start' ? '' : `tip--${align}`, flip ? 'tip--flip' : ''].filter(Boolean).join(' ')
