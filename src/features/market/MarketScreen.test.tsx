@@ -202,7 +202,7 @@ const tableRow = (html: string, id: string) => html.slice(html.indexOf(`data-tes
 const changeTag = (rowHtml: string, label: string) => new RegExp(`data-label="${label}"[^>]*>(<span[^>]*>)`).exec(rowHtml)?.[1]
 
 describe('the colour of a period change in the table', () => {
-  const risingSeries = (over: Partial<MarketSeries> & Pick<MarketSeries, 'id'>) => series({ dates, levels: dates.map((_, i) => 100 + i), ...over })
+  const risingSeries = (over: Partial<MarketSeries> & Pick<MarketSeries, 'id'>) => series({ dates: YEAR_WEEKDAYS, levels: YEAR_WEEKDAYS.map((_, i) => 100 + i), ...over })
   const view = (assets: MarketSeries[]) => renderToString(<MarketView state={ready(assets)} today={FRESH} />)
 
   it('draws a row that failed a market check without the colour of a rise or a fall, and keeps its 확인 필요 mark', () => {
@@ -224,8 +224,8 @@ describe('the colour of a period change in the table', () => {
   it('still draws a sound price in the colour of its sign: a rise red, a fall blue, no change neutral', () => {
     const html = view([
       risingSeries({ id: 'UP' }),
-      series({ id: 'DOWN', dates, levels: dates.map((_, i) => 1000 - i) }),
-      series({ id: 'SAME', dates, levels: dates.map(() => 100) }),
+      series({ id: 'DOWN', dates: YEAR_WEEKDAYS, levels: YEAR_WEEKDAYS.map((_, i) => 1000 - i) }),
+      series({ id: 'SAME', dates: YEAR_WEEKDAYS, levels: YEAR_WEEKDAYS.map(() => 100) }),
     ])
     for (const label of PERIODS) {
       expect(changeTag(tableRow(html, 'UP'), label), label).toContain('tone-up')
@@ -250,7 +250,7 @@ describe('a 금리 자산 row', () => {
 
   it('draws every period change in the neutral look of the summary, never in the colour of a rise or a fall', () => {
     // A rate that rose every weekday for more than a year: every period is a rise, which a price would draw red.
-    const risingRate = series({ id: 'UST10Y', name: '미국 국채 10년', group: '금리', kind: 'rate', dates, levels: dates.map((_, i) => 4 + i * 0.01) })
+    const risingRate = series({ id: 'UST10Y', name: '미국 국채 10년', group: '금리', kind: 'rate', dates: YEAR_WEEKDAYS, levels: YEAR_WEEKDAYS.map((_, i) => 4 + i * 0.01) })
     const html = tableRow(renderToString(<MarketView state={ready([series({ id: 'SP500' }), risingRate])} today={FRESH} />), 'UST10Y')
     for (const label of PERIODS) {
       expect(changeTag(html, label), label).toContain('data-look="rate"')
