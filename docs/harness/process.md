@@ -169,9 +169,25 @@
 
 ## 워크트리
 
-- 워크트리에는 `.venv`, `node_modules`, 실제 데이터가 없다. 설치해도 실제 데이터 테스트를 조용히 건너뛰어 `check`가 통과하므로, 데이터·엔진 변경의 근거가 되지 못한다.
-- `update_data.py`와 `check:data`는 원본 체크아웃에서만 돌린다. 워크트리에는 기준선이 없어 업데이트가 실패한다.
+- Paradev 워크스페이스에는 `.venv`와 `node_modules`가 있고 실제 데이터만 없다([아래](#paradev-워크스페이스)). 그 밖의 워크트리(데스크톱 앱 세션의 `.claude/worktrees/`, 손으로 만든 것)에는 셋 다 없다. 어느 쪽이든 실제 데이터 테스트를 조용히 건너뛰어 `check`가 통과하므로, 데이터·엔진 변경의 근거가 되지 못한다. 건너뛴 수를 보고한다.
+- `update_data.py`와 `check:data`는 원본 체크아웃에서만 돌린다. 워크스페이스와 워크트리에는 기준선이 없어 업데이트가 실패한다.
 - 데이터·엔진 변경은 원본 체크아웃에서 로컬 병합하고, `check`와 `check:data`를 통과한 뒤에 push한다.
+
+## Paradev 워크스페이스
+
+소유자는 Mac의 Paradev에서 개발한다(2026-11-11 지시, 명세 [#32](https://github.com/1skypark1/portfolio-backtest-web/issues/32)). 워크스페이스는 `~/.paradev/worktrees/` 아래의 워크트리 하나와 그 터미널들이다. 이 절은 수명주기와 포트만 다룬다(#33). 워커 시작, 감시, 보관 조건은 #34–#36이 채운다.
+
+- **수명주기** ([`.paradev/config.toml`](../../.paradev/config.toml). 워크스페이스는 자기 브랜치의 설정을 읽는다):
+  - 설치: `npm ci`, Python 3.12 venv(`/opt/homebrew/bin/python3.12`), `requirements.txt`.
+  - setup: `node tools/paradev-workspace.mjs setup`. 원본 체크아웃의 무시된 로컬 Claude 설정(`.claude/settings.local.json`)을 있으면 복사하고(이미 있으면 덮어쓰지 않는다), 포트 블록을 예약한다.
+  - Run 버튼: `npm run dev`. 그 워크스페이스의 포트로 뜬다.
+  - 보관: `node tools/paradev-workspace.mjs archive`. 워크트리에 남은 프로세스를 멈추고([`tools/worktree-processes.mjs`](../../tools/worktree-processes.mjs)) 블록을 반납한다. 명령줄이 워크트리 경로를 가리키는 프로세스와, 부모를 잃은 채 워크트리 안에서 도는 프로세스가 대상이다. 셸, 에이전트, 편집기와 자기 조상은 건드리지 않는다.
+  - 원본 체크아웃에서 setup이나 archive를 돌리면 아무것도 하지 않는다.
+- **포트:** Paradev는 포트를 주지 않는다. 블록은 10개 단위이고 5600에서 시작한다(5600–5609, 5610–5619, … 5999까지). 블록의 첫 포트가 dev 서버, 둘째가 E2E 미리보기이고 나머지는 비워 둔다. setup이 워크스페이스의 `.runtime/paradev.env`에 `PBL_DEV_PORT`와 `PBL_E2E_PORT`를 쓰고, `vite.config.ts`와 `playwright.config.ts`가 [`tools/workspace-ports.mjs`](../../tools/workspace-ports.mjs)로 읽는다. 순서는 환경 변수, 이 파일, 기본값(5173, 4173)이다. 원본 체크아웃에는 파일이 없어 5173과 4173 그대로이고, `PBL_E2E_PORT`는 계속 우선한다. 워크스페이스의 dev 서버는 자기 포트가 쓰이고 있으면 옆 포트로 옮기지 않고 실패한다(옆은 E2E 포트다).
+- **레지스트리:** 원본 체크아웃의 무시된 `.runtime/paradev/ports.json`이다. `node tools/paradev-workspace.mjs status`가 예약을 나열한다. 사라진 워크트리의 블록은 다음 setup이나 archive 때 정리된다. 예약할 때 블록의 포트 중 하나라도 쓰이고 있으면 그 블록을 건너뛴다. 같은 기기의 다른 프로젝트는 5400부터 같은 방식으로 나눠 주고 그 범위도 5999까지다. 그쪽 워크스페이스가 21개를 넘기 전에는 겹치지 않고, 넘더라도 쓰이고 있는 포트는 건너뛴다(쓰이지 않는 예약은 서로 보지 못한다).
+- **실제 데이터는 넣지 않는다.** 생성 시점에 멈춘 사본이 데이터·엔진 변경의 근거로 쓰이지 않게 하려는 것이다. 워크스페이스의 `npm run check`는 실제 데이터 테스트를 건너뛴 채 통과하므로 건너뛴 수를 보고하고, 데이터·엔진 변경의 검증과 `check:data`, 데이터 업데이트는 지금처럼 원본 체크아웃에서 한다([워크트리](#워크트리)). Rust `target/`도 워크스페이스마다 따로라 첫 `check`는 전체 빌드를 한다.
+- **로컬 전용:** 클라우드 워크스페이스 설정(`[setup.cloud]`)과 Paradev 포트 설정(`[ports.*]`)은 두지 않는다. 저장소를 밖으로 올리는 일은 AGENTS.md 승인 항목이다. 개인 덮어쓰기는 원본 체크아웃의 무시된 `.paradev/config.local.toml`에 둔다.
+- **브랜치와 병합:** 워크스페이스는 `main`에서 자른다. 병합은 기존 [병합 락과 pre-push 훅](#구현-세션의-병합)을 그대로 쓴다.
 
 ## 같은 체크아웃의 다른 세션
 
