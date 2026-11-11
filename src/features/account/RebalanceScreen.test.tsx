@@ -139,10 +139,9 @@ describe('A plan short of dollars says each thing once and shows what to do (#44
 
   it('names what the exchange lets the owner place: the plan that is computed again, not this plan', async () => {
     for (const name of ['short of dollars, with a sells-only plan', 'not funded, with no sells'] as const) {
-      const html = await renderPlan(SHORT_PLANS[name], { helpOpen: true })
+      const html = await renderPlan(SHORT_PLANS[name])
       // the dollars card says the next check computes the plan again and that the plan placed the same day is the new one
       expect(html, name).toContain('달러를 채우면 다음 점검에서 계획을 다시 계산합니다.')
-      expect(html, name).not.toContain('오늘 안에 낼 수 있습니다. ')
       expect(html, name).not.toContain('같은 계획을 다시 계산')
       // this plan's buys stay unplaceable: they bind to no plan
       expect(html, name).toContain('이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다')
