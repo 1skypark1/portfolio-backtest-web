@@ -22,7 +22,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const exec = promisify(execFile);
 export const keepNames = new Set([
-  'code', 'codex', 'claude', 'terminal', 'iterm', 'iterm2', 'zsh', 'bash', 'sh', 'fish', 'pwsh',
+  'code', 'codex', 'claude', 'terminal', 'iterm', 'iterm2', 'zsh', 'bash', 'sh', 'fish',
   'login', 'sshd', 'finder', 'tmux', 'screen', 'launchd', 'systemd', 'init', 'kernel_task', 'kthreadd',
   'windowserver', 'electron', 'vim', 'nvim', 'vi', 'emacs', 'nano', 'less', 'cursor', 'zed', 'idea', 'webstorm',
   'pycharm', 'superset', 'paradev',

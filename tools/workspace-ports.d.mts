@@ -8,3 +8,4 @@ export const DEFAULT_E2E_PORT: number
 export const WORKSPACE_ENV: string
 export function devPort(options?: PortOptions): number
 export function e2ePort(options?: PortOptions): number
+export function inWorkspace(options?: Pick<PortOptions, 'file'>): boolean

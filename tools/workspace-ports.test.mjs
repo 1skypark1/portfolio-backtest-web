@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { WORKSPACE_ENV, devPort, e2ePort } from './workspace-ports.mjs';
+import { WORKSPACE_ENV, devPort, e2ePort, inWorkspace } from './workspace-ports.mjs';
 
 function withFile(text, run) {
   const dir = mkdtempSync(join(tmpdir(), 'workspace-ports-'));
@@ -52,4 +52,17 @@ test('an environment value that is not a port is an error, never a silent defaul
     assert.throws(() => e2ePort({ env: { PBL_E2E_PORT: 'abc' }, file }), /PBL_E2E_PORT="abc" is not a port/);
     assert.throws(() => devPort({ env: { PBL_DEV_PORT: '70000' }, file }), /PBL_DEV_PORT="70000" is not a port/);
   });
+});
+
+test('a port in the workspace file that is not a port is an error naming the file', () => {
+  withFile('PBL_DEV_PORT=99999\nPBL_E2E_PORT=56x1\n', (file) => {
+    assert.throws(() => devPort({ env: {}, file }), /PBL_DEV_PORT="99999" in .*paradev\.env is not a port/);
+    assert.throws(() => e2ePort({ env: {}, file }), /PBL_E2E_PORT="56x1" in .*paradev\.env is not a port/);
+    assert.equal(e2ePort({ env: { PBL_E2E_PORT: '4180' }, file }), 4180, 'the environment still wins');
+  });
+});
+
+test('only a checkout with the workspace file counts as a workspace', () => {
+  withFile('PBL_DEV_PORT=5610\n', (file) => assert.equal(inWorkspace({ file }), true));
+  withFile(null, (file) => assert.equal(inWorkspace({ file }), false));
 });

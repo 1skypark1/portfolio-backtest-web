@@ -1,8 +1,9 @@
-/** Temporary directories only: no test here reads the real registry or reserves from it, and none stops a process. */
+/** Temporary directories only: no test here reads the real registry or reserves from it. The CLI test runs the real
+ * archive cleanup, which finds nothing to stop under its temporary directory. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
@@ -213,4 +214,13 @@ test('the personal override, the workspace env file and the port registry are ig
   }
   const shared = spawnSync('git', ['check-ignore', '-q', '.paradev/config.toml'], { cwd: repo });
   assert.equal(shared.status, 1, 'the shared .paradev/config.toml is tracked');
+});
+
+test('a workspace path given through a symlink is recorded by its real path', (t) => {
+  const dir = scratch(t);
+  mkdirSync(join(dir, 'main'));
+  mkdirSync(join(dir, 'real-ws'));
+  symlinkSync(join(dir, 'real-ws'), join(dir, 'link-ws'));
+  const where = locate({ SUPERSET_ROOT_PATH: join(dir, 'main'), SUPERSET_WORKSPACE_PATH: join(dir, 'link-ws') });
+  assert.equal(where.workspace, join(dir, 'real-ws'));
 });

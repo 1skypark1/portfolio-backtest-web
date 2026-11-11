@@ -18,7 +18,7 @@
  * the current directory are used. In the original checkout itself nothing is copied or reserved: it keeps 5173 and 4173.
  */
 import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync,
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync,
   writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -172,8 +172,9 @@ function git(cwd, ...args) {
 /** Without Paradev's variables the worktree is git's top level (never a subfolder) and the original checkout is the
  * one holding the git common dir. */
 export function locate(env = process.env, cwd = process.cwd()) {
-  const workspace = resolve(env.SUPERSET_WORKSPACE_PATH || git(cwd, 'rev-parse', '--show-toplevel'));
-  const root = resolve(env.SUPERSET_ROOT_PATH
+  // Real paths: lsof and /proc report a process's working directory without symlinks (tools/worktree-processes.mjs).
+  const workspace = realpathSync(env.SUPERSET_WORKSPACE_PATH || git(cwd, 'rev-parse', '--show-toplevel'));
+  const root = realpathSync(env.SUPERSET_ROOT_PATH
     || dirname(git(workspace, 'rev-parse', '--path-format=absolute', '--git-common-dir')));
   return { workspace, root, registryDir: join(root, REGISTRY_DIR), isMain: workspace === root };
 }
@@ -183,8 +184,7 @@ async function main(command) {
     console.error('Usage: node tools/paradev-workspace.mjs setup|archive|status');
     return 2;
   }
-  const where = locate();
-  const { workspace, root, registryDir, isMain } = where;
+  const { workspace, root, registryDir, isMain } = locate();
   if (command === 'status') {
     const registry = readRegistry(join(registryDir, 'ports.json'));
     const rows = Object.entries(registry.blocks).sort(([, a], [, b]) => a.base - b.base);
