@@ -1,0 +1,136 @@
+/* HelpTip: a "?" whose explanation is hidden until pressed. The mark is 16px, the press area 44px. Below 768 (the app container's width)
+   the explanation is a sheet rising from the bottom edge; from 768 it is a popover beside the "?". Colours come from tokens.css only. */
+
+.tip {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.tip__btn {
+  all: unset;
+  position: relative;
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1.4px solid var(--ink-3);
+  border-radius: 50%;
+  color: var(--ink-3);
+  font-size: 10px;
+  font-weight: 750;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* The mark stays small; the area that takes the press is 44px. */
+.tip__btn::before {
+  content: '';
+  position: absolute;
+  inset: -14px;
+}
+
+.tip__btn[aria-expanded='true'] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--inverse-ink);
+}
+
+.tip__btn:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.tip__scrim {
+  display: none;
+}
+
+.tip__pop {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 8px);
+  left: -10px;
+  display: grid;
+  gap: var(--space-2);
+  width: min(340px, calc(100cqw - 32px));
+  padding: var(--space-4);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-plate);
+  background: var(--panel);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  line-height: 1.55;
+  text-align: left;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.tip--end .tip__pop {
+  right: -10px;
+  left: auto;
+}
+
+.tip__title {
+  display: block;
+  color: var(--ink);
+  font-size: var(--text-md);
+  font-weight: 650;
+}
+
+.tip__p {
+  display: block;
+}
+
+.tip__close {
+  justify-self: end;
+}
+
+@container app (max-width: 767px) {
+  .tip {
+    position: static;
+  }
+
+  .tip__scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 29;
+    background: rgba(0, 0, 0, 0.38);
+  }
+
+  .tip__pop {
+    position: fixed;
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    max-height: 80%;
+    overflow-y: auto;
+    padding: var(--space-5) calc(var(--space-5) + var(--safe-r)) calc(var(--space-5) + var(--safe-b)) calc(var(--space-5) + var(--safe-l));
+    border: 0;
+    border-radius: 18px 18px 0 0;
+    font-size: var(--text-md);
+  }
+
+  .tip--end .tip__pop {
+    right: 0;
+    left: 0;
+  }
+
+  .tip__title {
+    font-size: var(--text-lg);
+  }
+
+  .tip__close {
+    justify-self: stretch;
+    min-height: 48px;
+    font-size: var(--text-md);
+  }
+}

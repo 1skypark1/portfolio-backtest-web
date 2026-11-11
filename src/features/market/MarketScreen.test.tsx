@@ -89,7 +89,9 @@ describe('MarketView states', () => {
       <MarketView today={FRESH} state={ready([series({ id: 'NDX', name: '나스닥100', dates: [], levels: [], check: { state: 'needsReview', reasons: ['원천 파일이 없음: yahoo/NDX.parquet'], ran: ['source'] } })])} />,
     )
     expect(html).toContain('data-testid="market-flag-NDX"')
-    expect(html).toContain('확인 필요: 원천 파일이 없음: yahoo/NDX.parquet')
+    expect(html).toMatch(/data-testid="market-flag-NDX"[^>]*>확인 필요/)
+    expect(html).toContain('나스닥100 확인 필요 사유 설명') // the reason itself is behind the "?", not spread on the screen
+    expect(html).not.toContain('원천 파일이 없음: yahoo/NDX.parquet')
     expect(html).not.toMatch(/\d\.\d\d%/)
     expect(html).not.toContain('data-testid="market-badge-NDX"') // no number to put it beside
   })
@@ -98,7 +100,9 @@ describe('MarketView states', () => {
     const check = { state: 'needsReview' as const, reasons: ['하루 변동이 상한 15%를 넘음: 2025-01-02 +20.0%', '기준일 2025-01-03에서 4거래일 지남(기준 3거래일)'], ran: ['source', 'empty', 'positive', 'dailyMove', 'freshness'] }
     const html = renderToString(<MarketView today={FRESH} state={ready([series({ id: 'SP500', name: 'S&P500', check })])} />)
     expect(html).toMatch(/data-testid="market-row-SP500" data-review="true"/)
-    expect(html).toContain('확인 필요: 하루 변동이 상한 15%를 넘음: 2025-01-02 +20.0%, 기준일 2025-01-03에서 4거래일 지남(기준 3거래일)')
+    // The reasons are behind the "?" (and in the badge's title); the 확인 필요 mark itself stays on the row.
+    expect(html).toContain('title="하루 변동이 상한 15%를 넘음: 2025-01-02 +20.0%, 기준일 2025-01-03에서 4거래일 지남(기준 3거래일)"')
+    expect(html).toMatch(/data-testid="market-flag-SP500"[^>]*>확인 필요/)
     // The badge sits in the 현재가 cell, next to the number it qualifies, and the numbers are still drawn.
     expect(html).toMatch(/103\.02[\s\S]*?data-testid="market-badge-SP500"[^>]*>확인 필요</)
     expect(html).toMatch(/\+1\.00%/)
@@ -115,17 +119,21 @@ describe('MarketView states', () => {
     expect(html.match(/mkt__none/g)?.length).toBe(10) // 1D, 1W, 1M, 3M, YTD, 1Y, 52주 고점 대비, 52주 범위, 변동성, 스파크라인
   })
 
-  it('says what 기준 the numbers are on in the header, and notes the dividend on the SCHD row only', () => {
+  it('says what 기준 the numbers are on in the header (for a screen reader), and notes the dividend on the SCHD row only, behind a "?"', () => {
     const html = renderToString(<MarketView state={ready([series({ id: 'SCHD', group: 'ETF' }), series({ id: 'SP500' })])} today={FRESH} />)
     expect(html).toMatch(/<caption[^>]*><strong>가격 기준<\/strong>/)
     expect(html.match(/data-testid="market-note-/g)?.length).toBe(1)
-    expect(html).toMatch(/market-row-SCHD[\s\S]*?market-note-SCHD[\s\S]*?분배금을 더하지 않은 가격 기준[\s\S]*?market-row-SP500/)
+    expect(html).toMatch(/market-row-SCHD[\s\S]*?market-note-SCHD[^>]*>배당 제외[\s\S]*?SCHD 배당 제외 설명[\s\S]*?market-row-SP500/)
+    expect(html).toMatch(/<caption[^>]*visually-hidden/) // the caption stays for screen readers only
+    expect(html).not.toContain('배당을 포함한 총수익보다') // the sentence opens only from the "?"
+
   })
 
-  it('offers every metric column as a sort button and marks the default order', () => {
+  it('offers every metric column as a sort button and marks the default order: 1M, high to low', () => {
     const html = renderToString(<MarketView state={ready([series({ id: 'SP500' })])} today={FRESH} />)
     for (const key of ['change1d', 'change1w', 'change1m', 'change3m', 'ytd', 'change1y', 'fromPeak', 'fromHigh52', 'rangePosition', 'ytdMaxDrawdown', 'volatility']) expect(html).toContain(`data-testid="market-sort-${key}"`)
-    expect(html).not.toContain('aria-sort="descending"')
+    expect(html.match(/aria-sort="descending"/g)?.length).toBe(1)
+    expect(html).toMatch(/aria-sort="descending"[^>]*>\s*<button[^>]*data-testid="market-sort-change1m"/)
   })
 
   it('draws the 52-week range bar and the sparkline once the data has a year, and no colour verdict', () => {
@@ -194,5 +202,103 @@ describe('a 금리 자산 row', () => {
     const html = renderToString(<MarketView state={ready([fell])} today={FRESH} />)
     expect(html).toContain('−10bp')
     expect(html).toContain('data-testid="market-range-UST2Y"')
+  })
+})
+
+describe('the 시장 요약 above the table', () => {
+  const rate = series({ id: 'UST10Y', name: '미국 국채 10년', group: '금리', kind: 'rate', levels: [4.2, 4.25, 4.38] })
+  // Config order A, B, C; by 1D the order is C (+1.00%), A (0.00%), B (−1.00%).
+  const A = series({ id: 'A', name: '에이', levels: [100, 100, 100] })
+  const B = series({ id: 'B', name: '비', levels: [100, 102, 100.98] })
+  const C = series({ id: 'C', name: '씨', levels: [100, 102, 103.02] })
+  const view = (assets: MarketSeries[], today = FRESH) => renderToString(<MarketView state={ready(assets)} today={today} />)
+  const summary = (html: string) => html.slice(html.indexOf('data-testid="market-summary"'), html.indexOf('data-testid="market-table"'))
+  const rowOf = (html: string, id: string) => html.slice(html.indexOf(`data-testid="market-summary-row-${id}"`)).split('</li>')[0]!
+
+  it('sits above the table with the six period chips, 1M chosen', () => {
+    const html = view([C, A, B])
+    expect(html.indexOf('data-testid="market-summary"')).toBeGreaterThan(0)
+    expect(html.indexOf('data-testid="market-summary"')).toBeLessThan(html.indexOf('data-testid="market-table"'))
+    for (const label of ['1D', '1W', '1M', '3M', 'YTD', '1Y']) expect(html).toContain(`data-testid="market-period-${label}"`)
+    expect(html.match(/role="radio"[^>]*aria-checked="true"/g)?.length).toBe(1)
+    expect(html).toMatch(/aria-checked="true"[^>]*data-testid="market-period-1M"/)
+  })
+
+  it('opens the table high to low on the chosen period, not in the config order', () => {
+    const html = view([A, B, C])
+    expect(html).toMatch(/aria-sort="descending"[^>]*>\s*<button[^>]*data-testid="market-sort-change1m"/)
+    expect(html).toContain('자산별 표')
+  })
+
+  it('draws every asset once, prices and 금리 자산 in two blocks, each in the table order for its period', () => {
+    const html = view([A, B, C, rate])
+    const s = summary(html)
+    expect(s.match(/data-testid="market-summary-row-/g)?.length).toBe(4)
+    expect(s.indexOf('market-summary-block-price')).toBeLessThan(s.indexOf('market-summary-block-rate'))
+    expect(s.indexOf('market-summary-row-UST10Y')).toBeGreaterThan(s.indexOf('market-summary-block-rate'))
+  })
+
+  it("writes the same number as the same asset's 1M cell in the table, in percent for a price and bp for a 금리 자산", () => {
+    // 1M reaches back to 2024-12-02 from 2025-01-03: 110 / 100 = +10.00%, 95 / 100 = −5.00%, 4.25 − 4.00 = +25bp.
+    const dates = ['2024-11-01', '2024-12-02', '2025-01-03']
+    const html = view([
+      series({ id: 'UP', dates, levels: [100, 100, 110] }),
+      series({ id: 'DOWN', dates, levels: [100, 100, 95] }),
+      series({ id: 'NEW', dates: ['2025-01-03'], levels: [5] }),
+      series({ id: 'UST10Y', kind: 'rate', group: '금리', dates, levels: [4.0, 4.0, 4.25] }),
+    ])
+    const inSummary = (id: string) => new RegExp(`data-testid="market-summary-value-${id}"[^>]*>([^<]*)<`).exec(html)?.[1]
+    const inTable = (id: string) => new RegExp(`data-testid="market-row-${id}"[\\s\\S]*?data-label="1M"[^>]*>(?:<span[^>]*>)?([^<]*)<`).exec(html)?.[1]
+    for (const [id, text] of [['UP', '+10.00%'], ['DOWN', '−5.00%'], ['UST10Y', '+25bp'], ['NEW', '—']] as const) {
+      expect(inSummary(id)).toBe(text)
+      expect(inTable(id)).toBe(text)
+    }
+  })
+
+  it('shows a 금리 자산 in bp and grey, never in the colour of a rise or a fall', () => {
+    const html = view([A, rate], '2025-01-03')
+    const row = rowOf(html, 'UST10Y')
+    expect(row).toContain('data-look="rate"')
+    expect(row).not.toMatch(/tone-(up|down)/)
+  })
+
+  it('marks a row that failed a market check 확인 필요 and takes the colour off its number', () => {
+    const flagged = series({ id: 'SP500', name: 'S&P500', check: { state: 'needsReview', reasons: ['하루 변동이 상한 15%를 넘음'], ran: ['dailyMove'] } })
+    const row = rowOf(view([flagged, A]), 'SP500')
+    expect(row).toContain('data-look="review"')
+    expect(row).toContain('data-testid="market-summary-flag-SP500"')
+    expect(row).toContain('확인 필요')
+    expect(row).not.toMatch(/tone-(up|down)/)
+    expect(rowOf(view([flagged, A]), 'A')).not.toContain('확인 필요')
+  })
+
+  it('leaves 52주 위치 blank for a series shorter than 52 weeks, and marks it for one that has it', () => {
+    const long = series({ id: 'LONG', dates: ['2024-01-02', '2024-06-03', '2024-09-02', '2025-03-04'], levels: [50, 200, 100, 150] })
+    const html = renderToString(<MarketView state={ready([long, A])} today="2025-03-04" />)
+    expect(rowOf(html, 'LONG')).toContain('data-position="50"')
+    expect(rowOf(html, 'A')).toContain('data-position="none"')
+    expect(rowOf(html, 'A')).toContain('52주 위치 없음')
+  })
+
+  it('says which 기준일 the summary is on and how many assets are on another, and keeps the per-date detail behind a "?"', () => {
+    const old = series({ id: 'OLD', name: '옛', dates: ['2024-12-31', '2025-01-02'], levels: [100, 101] })
+    const html = view([A, old])
+    expect(html).toMatch(/기준일 <b[^>]*>2025-01-03<\/b> · 다른 날짜 1개/)
+    expect(html).toContain('기준일 설명')
+    expect(html).toMatch(/data-testid="market-summary-row-OLD"[\s\S]*?01-02/) // the other date next to the name
+    expect(html).not.toContain('2025-01-02: 1개') // the count per date opens from the "?"
+    expect(view([A, B])).not.toContain('다른 날짜')
+  })
+
+  it('keeps the explanations out of the screen until a "?" is pressed', () => {
+    const html = view([A, B, C, rate, series({ id: 'SCHD', group: 'ETF' })])
+    for (const sentence of ['배당을 포함한 총수익보다', '막대 길이는', '금리가 오르내리는 것은', '열 머리로 바꾼 정렬']) expect(html).not.toContain(sentence)
+    expect(html).toContain('aria-expanded="false"')
+    expect(html).not.toContain('role="dialog"')
+  })
+
+  it('says nothing of strong or weak, and no signal', () => {
+    const html = view([A, B, C, rate])
+    for (const word of ['강세', '약세', '매수', '매도', '신호', '과열']) expect(html).not.toContain(word)
   })
 })

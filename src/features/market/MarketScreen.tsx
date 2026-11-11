@@ -1,12 +1,16 @@
-// The 시장 tab: one row per market asset with the latest close, its 기준일, the period returns, 고점 대비, the 52주 range, this year's 최대 낙폭, 3-month volatility and a 1-year sparkline. The numbers
-// come from the pure summary in src/lib/market.ts; this file only draws them. Plain facts: no signals, no advice.
+// The 시장 tab: the 시장 요약 (ranked bars of the chosen period) on top, then one row per market asset with the latest close, its 기준일, the period returns,
+// 고점 대비, the 52주 range, this year's 최대 낙폭, 3-month volatility and a 1-year sparkline. The numbers come from the pure summary in
+// src/lib/market.ts; this file only draws them. Plain facts: no signals, no advice. Explanations open from a "?" (HelpTip).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import '../account/account.css'
 import './market.css'
 import { loadMarket, type MarketLoad } from '../../data/loadMarket'
-import { pct, plain, signedPct, tone } from '../../lib/format'
+import { HelpTip } from '../../components/HelpTip'
+import { pct, plain, signedPct } from '../../lib/format'
 import { MarketChart } from './MarketChart'
+import { MarketSummary } from './MarketSummary'
+import { changeText, changeTone, DEFAULT_PERIOD, periodKey, type MarketPeriod } from './summaryModel'
 import { marketStaleness, sortMarketRows, summarizeMarketAsset, type MarketRow, type MarketSeries, type MarketSortKey, type SortDirection } from '../../lib/market'
 
 const UPDATE_COMMAND = '.venv/bin/python scripts/update_data.py --incremental'
@@ -64,10 +68,29 @@ export function MarketView({ state, today = utcToday() }: { state: MarketLoad | 
             표시할 시장 자산이 없습니다.
           </p>
         ) : (
-          <MarketTable rows={rows} series={state.file.assets} />
+          <MarketBody rows={rows} series={state.file.assets} />
         )}
       </div>
     </div>
+  )
+}
+
+type TableSort = { key: MarketSortKey; direction: SortDirection } | null
+
+/** The summary and the table under it. The period chosen in the summary sorts the table high to low on that period; a column header then
+ * sorts the table alone, and the period stays where it is (one direction: summary to table). */
+function MarketBody({ rows, series }: { rows: readonly MarketRow[]; series: readonly MarketSeries[] }) {
+  const [period, setPeriod] = useState<MarketPeriod>(DEFAULT_PERIOD)
+  const [sort, setSort] = useState<TableSort>({ key: periodKey(DEFAULT_PERIOD), direction: 'desc' })
+  const choose = (next: MarketPeriod): void => {
+    setPeriod(next)
+    setSort({ key: periodKey(next), direction: 'desc' })
+  }
+  return (
+    <>
+      <MarketSummary rows={rows} period={period} onPeriod={choose} />
+      <MarketTable rows={rows} series={series} period={period} sort={sort} onSort={setSort} />
+    </>
   )
 }
 
@@ -93,7 +116,14 @@ const NUMBER_COLUMNS: readonly Column[] = [
   { key: 'volatility', label: '변동성 3M' },
 ]
 
-function MarketTable({ rows, series }: { rows: readonly MarketRow[]; series: readonly MarketSeries[] }) {
+/** What the heading above the table says the order is: "1M 높은 순", "52주 범위 낮은 순", or the config order. */
+function sortText(sort: TableSort): string {
+  if (sort === null) return '설정 순서'
+  const label = NUMBER_COLUMNS.find((c) => c.key === sort.key)?.label ?? sort.key
+  return `${label} ${sort.direction === 'desc' ? '높은' : '낮은'} 순`
+}
+
+function MarketTable({ rows, series, period, sort, onSort }: { rows: readonly MarketRow[]; series: readonly MarketSeries[]; period: MarketPeriod; sort: TableSort; onSort(sort: TableSort): void }) {
   const [openId, setOpenId] = useState<string | null>(null)
   const detail = useRef<HTMLElement>(null)
   const opened = series.find((s) => s.id === openId) ?? null
@@ -115,15 +145,14 @@ function MarketTable({ rows, series }: { rows: readonly MarketRow[]; series: rea
     return () => window.removeEventListener('keydown', onKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened])
-  const [sort, setSort] = useState<{ key: MarketSortKey; direction: SortDirection } | null>(null)
   const shown = useMemo(() => sortMarketRows(rows, sort?.key ?? null, sort?.direction ?? 'desc'), [rows, sort])
   // First press sorts high to low, the second low to high, the third returns to the config order.
-  const press = (key: MarketSortKey) =>
-    setSort((now) => (now?.key !== key ? { key, direction: 'desc' } : now.direction === 'desc' ? { key, direction: 'asc' } : null))
+  const press = (key: MarketSortKey): void => onSort(sort?.key !== key ? { key, direction: 'desc' } : sort.direction === 'desc' ? { key, direction: 'asc' } : null)
+  const chosenKey = periodKey(period)
   const header = (column: Column) => {
     const active = sort?.key === column.key ? sort.direction : null
     return (
-      <th key={column.key} scope="col" className="mkt__th" aria-sort={active === null ? 'none' : active === 'asc' ? 'ascending' : 'descending'}>
+      <th key={column.key} scope="col" className={column.key === chosenKey ? 'mkt__th is-period' : 'mkt__th'} aria-sort={active === null ? 'none' : active === 'asc' ? 'ascending' : 'descending'}>
         <button type="button" className={column.label.length <= 4 ? 'mkt__sort mkt__sort--short' : 'mkt__sort'} data-testid={`market-sort-${column.key}`} onClick={() => press(column.key)}>
           {column.label}
           <span aria-hidden="true" className="mkt__arrow">
@@ -143,8 +172,20 @@ function MarketTable({ rows, series }: { rows: readonly MarketRow[]; series: rea
           <MarketChart key={opened.id} series={opened} />
         </section>
       ) : null}
+      <h2 className="mkt__tbl-head">
+        <span>자산별 표</span>
+        <small data-testid="market-table-order">{sortText(sort)}</small>
+        <HelpTip
+          title="자산별 표"
+          paragraphs={[
+            '가격 기준(분배금을 더하지 않은 종가의 변화)입니다. 줄마다 그 자산의 통화와 기준일로 보입니다.',
+            '열 머리를 누르면 그 열로 정렬합니다(높은 순, 낮은 순, 원래 순서). 위의 기간을 바꾸면 이 표도 그 기간 높은 순으로 바뀌고, 열 머리로 바꾼 정렬은 표에만 적용됩니다.',
+            '금리 자산(미국 국채 금리, 금리차)은 수준(%)과 변화(bp)로 보이고 고점 대비·최대 낙폭·변동성은 쓰지 않습니다.',
+          ]}
+        />
+      </h2>
       <table className="data-table mkt__table" data-testid="market-table">
-        <caption className="data-table__caption">
+        <caption className="data-table__caption visually-hidden">
           <strong>가격 기준</strong>입니다(분배금을 더하지 않은 종가의 변화). 금리 자산(미국 국채 금리, 금리차)은 수준(%)과 변화(bp)로 보이고 고점 대비·최대 낙폭·변동성은 쓰지 않습니다. 줄마다 그 자산의 통화와 기준일로 보입니다. 열 머리를 누르면 정렬합니다.
         </caption>
         <thead>
@@ -163,7 +204,7 @@ function MarketTable({ rows, series }: { rows: readonly MarketRow[]; series: rea
         </thead>
         <tbody>
           {shown.map((row) => (
-            <MarketRowView key={row.id} row={row} selected={row.id === openId} onOpen={() => (row.id === openId ? close() : setOpenId(row.id))} />
+            <MarketRowView key={row.id} row={row} chosenKey={chosenKey} selected={row.id === openId} onOpen={() => (row.id === openId ? close() : setOpenId(row.id))} />
           ))}
         </tbody>
       </table>
@@ -171,16 +212,10 @@ function MarketTable({ rows, series }: { rows: readonly MarketRow[]; series: rea
   )
 }
 
-/** A 금리 자산 changes in bp, a price in percent. `value` is already in the unit of `kind` (src/lib/market.ts). */
-function bp(value: number): string {
-  const rounded = Math.round(value * 10) / 10
-  return `${rounded > 0 ? '+' : rounded < 0 ? '−' : ''}${Math.abs(rounded).toLocaleString('en-US', { maximumFractionDigits: 1 })}bp`
-}
-
 function Change({ value, kind }: { value: number | null; kind: MarketRow['kind'] }) {
   if (value === null) return <span className="mkt__none" title="비교할 종가가 모자랍니다">—</span>
-  // The colour follows the number as shown: a change that rounds to 0bp is not drawn up or down.
-  return <span className={`tone-${tone(kind === 'rate' ? Math.round(value * 10) / 10 : value)}`}>{kind === 'rate' ? bp(value) : signedPct(value)}</span>
+  // The colour follows the number as shown (summaryModel.ts writes it, as the summary does): a change that rounds to 0bp is not drawn up or down.
+  return <span className={`tone-${changeTone(value, kind)}`}>{changeText(value, kind)}</span>
 }
 
 /** A ratio of a level (고점 대비, 최대 낙폭, 변동성) means nothing for a 금리 자산: the cell says so instead of staying blank. */
@@ -225,9 +260,11 @@ function Sparkline({ values }: { values: readonly number[] }) {
   )
 }
 
-function MarketRowView({ row, selected, onOpen }: { row: MarketRow; selected: boolean; onOpen(): void }) {
+function MarketRowView({ row, chosenKey, selected, onOpen }: { row: MarketRow; chosenKey: MarketSortKey; selected: boolean; onOpen(): void }) {
   const review = row.check.state === 'needsReview'
   const reasons = row.check.reasons.join(', ')
+  // The column of the period chosen in the summary is tinted, so the link from the chips to the table shows.
+  const period = (key: MarketSortKey) => (key === chosenKey ? { className: 'is-period' } : {})
   return (
     <tr data-testid={`market-row-${row.id}`} data-review={review ? 'true' : undefined} data-selected={selected ? 'true' : undefined} className="mkt__row" onClick={onOpen}>
       <th scope="row" className="mkt__name">
@@ -238,12 +275,20 @@ function MarketRowView({ row, selected, onOpen }: { row: MarketRow; selected: bo
         <span className="mkt__sub">{row.asOf === null ? '' : `기준일 ${row.asOf}`}</span>
         {review ? (
           <span className="mkt__flag" data-testid={`market-flag-${row.id}`}>
-            {`확인 필요${reasons === '' ? '' : `: ${reasons}`}`}
+            확인 필요
+            <HelpTip
+              title={`${row.name} 확인 필요 사유`}
+              paragraphs={[
+                reasons === '' ? '시장 검사에 걸렸습니다.' : `시장 검사에서 걸렸습니다: ${reasons}.`,
+                '값은 그대로 보이지만 믿기 전에 확인이 필요합니다. 백테스트 데이터에는 영향이 없습니다.',
+              ]}
+            />
           </span>
         ) : null}
         {DIVIDEND_NOTE_IDS.includes(row.id) ? (
           <span className="mkt__sub" data-testid={`market-note-${row.id}`}>
-            분배금을 더하지 않은 가격 기준이라 배당을 포함한 총수익보다 낮게 보입니다.
+            배당 제외
+            <HelpTip title={`${row.name} 배당 제외`} paragraphs={['분배금을 더하지 않은 가격 기준이라 배당을 포함한 총수익보다 낮게 보입니다.']} />
           </span>
         ) : null}
       </th>
@@ -261,12 +306,12 @@ function MarketRowView({ row, selected, onOpen }: { row: MarketRow; selected: bo
           </>
         )}
       </td>
-      <td data-label="1D"><Change value={row.change1d} kind={row.kind} /></td>
-      <td data-label="1W"><Change value={row.change1w} kind={row.kind} /></td>
-      <td data-label="1M"><Change value={row.change1m} kind={row.kind} /></td>
-      <td data-label="3M"><Change value={row.change3m} kind={row.kind} /></td>
-      <td data-label="YTD"><Change value={row.ytd} kind={row.kind} /></td>
-      <td data-label="1Y"><Change value={row.change1y} kind={row.kind} /></td>
+      <td data-label="1D"{...period('change1d')}><Change value={row.change1d} kind={row.kind} /></td>
+      <td data-label="1W"{...period('change1w')}><Change value={row.change1w} kind={row.kind} /></td>
+      <td data-label="1M"{...period('change1m')}><Change value={row.change1m} kind={row.kind} /></td>
+      <td data-label="3M"{...period('change3m')}><Change value={row.change3m} kind={row.kind} /></td>
+      <td data-label="YTD"{...period('ytd')}><Change value={row.ytd} kind={row.kind} /></td>
+      <td data-label="1Y"{...period('change1y')}><Change value={row.change1y} kind={row.kind} /></td>
       <td data-label="전고점 대비">{row.kind === 'rate' ? <NotForRate /> : <FromHigh value={row.fromPeak} date={row.peakDate} />}</td>
       <td data-label="52주 고점 대비">{row.kind === 'rate' ? <NotForRate /> : <FromHigh value={row.fromHigh52} date={row.high52Date} />}</td>
       <td data-label="52주 범위"><RangeBar row={row} /></td>

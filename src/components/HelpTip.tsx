@@ -1,0 +1,90 @@
+// A "?" beside a name: the explanation stays hidden until it is pressed (owner, 2026-11-11: long sentences spread on the screen are not tidy).
+// A bottom sheet with a 닫기 button on a phone-width app, a popover beside the "?" from 768. One is open at a time; a press outside, the
+// Escape key or 닫기 closes it and Escape/닫기 give the focus back to the "?". Any tab can use it: pass the name and the paragraphs.
+//
+// The body is phrasing content only (`<span>`), so the "?" may sit inside a heading, a paragraph, a table cell or a button's row.
+
+import { useCallback, useEffect, useId, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import './helpTip.css'
+
+// Which "?" is open. Module-level so opening one closes another without the callers knowing about each other.
+let openId: string | null = null
+const listeners = new Set<() => void>()
+const setOpenId = (id: string | null): void => {
+  openId = id
+  listeners.forEach((listener) => listener())
+}
+const subscribe = (listener: () => void): (() => void) => {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+export interface HelpTipProps {
+  /** What the "?" explains, as the heading of the explanation and the name of the button ("<title> 설명"). */
+  title: string
+  /** One entry per paragraph. */
+  paragraphs: readonly ReactNode[]
+  /** `end` opens the popover leftwards, for a "?" near the right edge. A phone sheet spans the width either way. */
+  align?: 'start' | 'end'
+  testId?: string
+}
+
+export function HelpTip({ title, paragraphs, align = 'start', testId }: HelpTipProps) {
+  const id = useId()
+  const open = useSyncExternalStore(subscribe, () => openId === id, () => false)
+  const button = useRef<HTMLButtonElement>(null)
+  const wrap = useRef<HTMLSpanElement>(null)
+  const close = useCallback(
+    (giveFocusBack: boolean) => {
+      setOpenId(openId === id ? null : openId)
+      if (giveFocusBack) button.current?.focus()
+    },
+    [id],
+  )
+  // A "?" that unmounts while open (the tab changes, the row goes) must not leave the module believing it is open.
+  useEffect(() => () => (openId === id ? setOpenId(null) : undefined), [id])
+  useEffect(() => {
+    if (!open) return
+    wrap.current?.querySelector<HTMLElement>('.tip__close')?.focus()
+    const onPress = (event: PointerEvent): void => {
+      if (event.target instanceof Node && !wrap.current?.contains(event.target)) close(false)
+    }
+    // Capture, and preventDefault: an open chart that closes on Escape must not close with the explanation.
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      close(true)
+    }
+    document.addEventListener('pointerdown', onPress)
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      document.removeEventListener('pointerdown', onPress)
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [open, close])
+  const panel = `${id}-panel`
+  return (
+    // A press inside must not reach a row that opens a chart on click.
+    <span ref={wrap} className={`tip${align === 'end' ? ' tip--end' : ''}`} onClick={(event) => event.stopPropagation()}>
+      <button ref={button} type="button" className="tip__btn" data-testid={testId} aria-label={`${title} 설명`} aria-expanded={open} aria-controls={open ? panel : undefined} onClick={() => (open ? close(true) : setOpenId(id))}>
+        ?
+      </button>
+      {open ? (
+        <>
+          <span className="tip__scrim" onClick={() => close(true)} />
+          <span id={panel} className="tip__pop" role="dialog" aria-label={title} data-testid={testId === undefined ? undefined : `${testId}-body`}>
+            <span className="tip__title">{title}</span>
+            {paragraphs.map((paragraph, i) => (
+              <span key={i} className="tip__p">
+                {paragraph}
+              </span>
+            ))}
+            <button type="button" className="btn tip__close" onClick={() => close(true)}>
+              닫기
+            </button>
+          </span>
+        </>
+      ) : null}
+    </span>
+  )
+}
