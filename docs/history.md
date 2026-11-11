@@ -2,6 +2,20 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-12: #46 시장 0 변화 줄 색과 색 표시 한 곳, 홈 위치어 정리 (구현 세션, Claude Sonnet 5.5 high)
+
+- 색 판정 → 표시를 모은 곳: 판정은 그대로 `changeLook`, 판정 → 클래스는 `summaryModel.ts`의 `lookClass` 하나(`up/down/flat`은 앱 전체 `.tone-*`, `rate`·`review`는 `.chg--rate`·`.chg--review`). 요약 숫자(`MarketSummary.tsx`)와 표 기간 칸(`MarketScreen.tsx`)이 둘 다 이 함수를 쓴다. `market.css`의 `.mkt__chg[data-look]` 두 규칙과 `summary.css`의 `.rk__row[data-look='review'] .rk__val`을 `market.css`의 `.chg--*` 두 규칙 하나로 합쳤다(같은 색: `--ink`, `--ink-2`). 막대 칠(`.rk__bar`)은 글자색이 아니라 그대로 뒀다. 계산 값은 바꾸지 않았다. 바뀐 색은 요약의 변화 0 가격 숫자 하나(기본 글자색 → `--flat`)다. 값이 없는 줄표는 가격이면 색 없이(전과 같다), 금리·확인 필요 줄이면 그 줄의 색(전과 같다).
+- 홈 문장, 원문 → 새 문장:
+  - 확인하는 중: "읽지 못했다면 아래 오류 상자에서 다시 시도하세요." → "읽지 못했다면 오류 메시지의 “다시 시도” 버튼을 누르세요." (오류 상자에는 제목이 없고 메시지와 "다시 시도" 버튼이 보인다.)
+  - 정지 안내: "아래 값은 마지막으로 읽은 값입니다." → "“평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다." (정지 중 계좌 값을 보이는 세 카드의 제목.) 둘 다 경고·사실이라 화면에 둔다.
+- 만든 것(시험): vitest `summaryModel.test.ts` +1(`lookClass`), `MarketScreen.test.tsx` +3(변화 0 요약 색과 줄표, 확인 필요·금리 줄표의 색, 요약·표 같은 클래스), `HomeScreen.test.tsx` +3(`HelpTip`을 연 채 위치어 검사, 이름이 화면에 있음) 그리고 정지 문장 시험 수정. e2e `market.spec.ts` +1(요약과 표의 계산된 글자색이 같고 금리 줄의 색과 다름), `help-tips.spec.ts` +4(1439·1440 × 확인하는 중·정지) 그리고 정지 문장 수정. 새 시험은 바꾸기 전 코드에서 실패하는 것을 확인했다(vitest 3건 빨강).
+- 게이트: 워크스페이스 `check` 통과(vitest 963·건너뜀 43, cargo 통과, pytest 920·건너뜀 30, 도구 197·건너뜀 0. 실데이터가 없어서. 이 값은 줄표 수정 전). 워크스페이스 e2e(`market`·`help-tips`·`account`·`account-session`·`layout`) 213건 통과. 원본 체크아웃(`main`에 이 브랜치를 ff 병합한 뒤, 트리 `33fa88c0b132`) `check` 통과: vitest 1005·건너뜀 2, 실데이터 하니스 4/4, pytest 통과, 도구 197·건너뜀 0. 전체 e2e·cargo-deny·`build:public`·gitleaks는 `merge-lock.sh push`가 돌린다. UI 문구·색만 바뀌어 `check:data`는 해당하지 않는다.
+- 캡처(저장소 밖, 커밋 안 함): `~/Projects/portfolio-backtest-web/.runtime/workers/46/shots/before/`와 `after/`. 시장(`market-402`, `market-1440`, 변화 없는 가짜 자산 줄 포함), 홈 확인하는 중(`home-unknown-*`), 홈 정지(`home-halted-*`) × 402·1440. e2e 픽스처와 가짜 계좌이고 스크립트는 같은 폴더의 `zz-shots-46.spec.ts`다.
+- 보지 못한 것: 실제 데이터로 그린 시장 화면, 실제 계좌, 실제 iPhone, 다크 테마(`--flat`은 다크 값이 있으나 눈으로 못 봤다), 402에서 표의 0 변화 칸(표는 카드로 쌓여 캡처 첫 화면에 그 줄이 없다. 계산된 글자색 비교 e2e로 확인).
+- 1차 검토(reviewer Opus high, Standards·Spec): 차단 1, 수정 권장 8. 차단(Spec): 값이 없는 확인 필요 줄의 요약 줄표가 흐린 색을 잃었다. 고쳤고(`MarketSummary.tsx`) 새 reviewer가 재확인해 차단 0이다. 수정 권장 중 고친 것: 설계 문서에 색 규칙·줄표 규칙 기록, `summaryModel.ts` 주석. 안 고친 것: 정지 안내의 "재개는 Mac에서만 할 수 있습니다."가 상태 줄과 안내에 두 번(이전부터, 지휘 세션 카드), 계좌를 못 읽었을 때 정지 안내가 없는 카드를 가리킴(이전부터), 오류 상자가 여럿일 때 "다시 시도"가 여럿(이전과 같음), 요약 줄표(색 없음)와 표 줄표(`--ink-3`)가 다름(이전부터), e2e에 값 없는 확인 필요 줄의 계산된 색 비교 없음.
+- 범위 밖(고치지 않음, 지휘 세션 카드): `MarketChart.tsx:86-87`, `RebalanceScreen.tsx:26`("아래 계획은…"), `ReliabilityPanel.tsx:327,480`, `ConfigTransfer.tsx:26`, `PortfolioEditor.tsx:191`의 "아래". 1440 2단에서 어긋나 보이는지는 확인하지 않았다.
+- 마찰과 결정: 마찰 없음. 결정: 없음.
+
 ## 2026-11-12: 카드 셋을 티켓 #46 하나로 (지휘 세션, 소유자 결정)
 
 - 소유자가 `/to-tickets`로 #43·#44 뒤 카드 셋(홈 위치어 "아래", 변화 0 가격 줄의 요약·표 색 차이, 색 표시가 요약과 표에 따로 있음)을 티켓으로 만들라고 했다. 지휘 세션은 둘(시장 색, 홈 위치어)로 나눈 안을 냈고, 소유자가 하나로 합치라고 했다: [#46](https://github.com/1skypark1/portfolio-backtest-web/issues/46), `ready-for-agent`, 막는 티켓 없음.
