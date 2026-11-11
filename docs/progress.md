@@ -15,6 +15,8 @@
 
 ## 다음 할 일
 
+**Paradev 워크스페이스 전환(2026-11-11 소유자 지시):** 명세 [#32](https://github.com/1skypark1/portfolio-backtest-web/issues/32), 티켓 #33 → #34 → #35 → #36(막는 순서). 구현 전이다. #33부터 지금의 흐름으로 구현한다.
+
 **2026-11-09 소유자 지적 세 건(진행 순서대로):**
 - [#27](https://github.com/1skypark1/portfolio-backtest-web/issues/27) CI를 주 1회와 수동 실행으로 바꾸고, 병합 판정은 로컬 게이트가 맡는다: 완료(2026-11-09). 첫 예약 실행은 11-16 월요일이다.
 - [#29](https://github.com/1skypark1/portfolio-backtest-web/issues/29) CLS 다리의 완료: 완료(2026-11-09, 태그 `m6-install-3`). 모든 다리가 묶인 계획은 M6에서도 `EXECUTING`(실행 중)이 되어 컷오프를 넘기고, 묶인 주문이 모두 체결되고 대사가 맞으면 `DONE`, 하나라도 덜 체결된 채 끝나면 `EXPIRED`다. 컷오프 뒤에 낸 주문은 묶지 않는다. 실행 중에는 새 계획을 내지 않는다([ADR 0002](adr/0002-bound-plan-executes-past-cutoff.md), CONTRACT §8.5 P11·P13). 소유자는 M(수동 두 건) 전에 [owner-steps](m6/owner-steps.md) L2로 `m6-install-3`에 올리고 `shadow verify`를 본다(L을 아직 안 했으면 L 대신 L2만).
