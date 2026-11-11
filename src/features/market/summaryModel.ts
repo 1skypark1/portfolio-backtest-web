@@ -48,7 +48,7 @@ export type ChangeLook = Tone | 'rate' | 'review'
 export function changeLook(value: number | null, row: Pick<MarketRow, 'kind' | 'check'>): ChangeLook {
   if (row.check.state === 'needsReview') return 'review'
   if (row.kind === 'rate') return 'rate'
-  // Only the summary reaches the null branch (a bar with no value); the table draws a dash for a missing change before it asks for a look.
+  // Only the summary reaches the null branch (a bar with no value; its dash is drawn without a tone, MarketSummary.tsx); the table draws a dash for a missing change before it asks for a look.
   return value === null ? 'flat' : changeTone(value, row.kind)
 }
 

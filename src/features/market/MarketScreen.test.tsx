@@ -335,6 +335,16 @@ describe('the 시장 요약 above the table', () => {
     expect(rowOf(html, 'NEW')).toContain('class="rk__val"') // no change is not a change of 0: the dash keeps the plain ink
   })
 
+  it('keeps the ink of a 확인 필요 row and of a 금리 자산 on its dash, where there is no change to show', () => {
+    const short = ['2025-01-03']
+    const html = view([
+      series({ id: 'SP500', dates: short, levels: [5], check: { state: 'needsReview', reasons: ['하루 변동이 상한 15%를 넘음'], ran: ['dailyMove'] } }),
+      series({ id: 'UST10Y', kind: 'rate', group: '금리', dates: short, levels: [4] }),
+    ])
+    expect(rowOf(html, 'SP500')).toContain('class="rk__val chg--review"')
+    expect(rowOf(html, 'UST10Y')).toContain('class="rk__val chg--rate"')
+  })
+
   it('writes every look in the same class as the table does: one rule for the number in both places', () => {
     const rising = (id: string, over: Partial<MarketSeries> = {}) => series({ id, dates: YEAR_WEEKDAYS, levels: YEAR_WEEKDAYS.map((_, i) => 100 + i), ...over })
     const html = view([
