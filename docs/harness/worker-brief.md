@@ -56,7 +56,7 @@
 
 ## 칸 채우기
 
-- Codex 칸(Codex 워커일 때. 제외 목록에 걸린 티켓은 Codex에 보내지 않는다, [프로세스](process.md#codex-워커)): 제목은 `Codex gpt-6.1-sol <medium|high>`, 시작 명령은 `--agent codex --model gpt-6.1-sol --effort <effort>`, 브랜치는 `codex/<N>-<slug>`(고정 규칙의 체크아웃 줄과 병합 단계의 `claude/<N>-<slug>`를 모두 바꾼다). "따를 스킬"은 Skill 도구가 없으므로 `implement`, `tdd`, `code-review`의 SKILL.md를 같은 스킬 루트에서 파일로 읽어 따르게 쓰고, code-review의 두 축은 `reviewer` 역할(Sol high, 새 컨텍스트)로 돌리게 쓴다. 커밋 끝줄은 `Co-Authored-By: Codex <noreply@openai.com>`로 바꾼다. 고정 규칙의 "권한 확인 없이 돈다" 줄은 Codex 플래그로 바꿔 넣고(`--dangerously-bypass-approvals-and-sandbox`), 소유자 전용 명령 목록은 그대로 넣는다. Codex에는 deny와 훅이 걸리지 않기 때문이다. 결과 블록 형식은 같다.
+- Codex 칸(Codex 워커일 때. 제외 목록에 걸린 티켓은 Codex에 보내지 않는다, [프로세스](process.md#codex-워커)): 제목은 `Codex gpt-6.1-sol <medium|high>`, 시작 명령은 `--agent codex --model gpt-6.1-sol --effort <effort>`, 브랜치는 `codex/<N>-<slug>`(고정 규칙의 체크아웃 줄과 병합 단계의 `claude/<N>-<slug>`를 모두 바꾼다). "따를 스킬"은 Skill 도구가 없으므로 `implement`, `tdd`, `code-review`의 SKILL.md를 같은 스킬 루트에서 파일로 읽어 따르게 쓰고, code-review의 두 축은 `reviewer` 역할(Sol high, 새 컨텍스트)로 돌리게 쓴다. 커밋 끝줄은 `Co-Authored-By: Codex <noreply@openai.com>`로 바꾼다. 고정 규칙의 "권한 확인 없이 돈다" 줄은 Codex 플래그로 바꿔 넣고(`--dangerously-bypass-approvals-and-sandbox`), 소유자 전용 명령 목록은 그대로 넣는다. "데이터 업데이트 실행" 예외는 빼고(Codex에는 데이터 업데이트가 없다), "티켓이 제외 목록(엔진 크레이트, `scripts/`, `vectors/`, `public/`, 계산 계약, 게이트웨이·장부·주문·키 경로, `update_data.py`)에 닿으면 멈추고 보고하라"를 고정 규칙에 더한다. 역할 지시문을 최상위 워커가 읽는지는 미확인이라 브리프가 같은 규칙을 직접 말해야 한다. Codex에는 deny와 훅이 걸리지 않기 때문이다. 결과 블록 형식은 같다.
 
 - 모델과 effort: [라우팅 표](process.md#모델과-effort-라우팅)와 [`routing-state.md`](routing-state.md)의 현재 값(까다로우면 한 단계 위). 제목 줄과 시작 명령의 `--model`·`--effort`가 같아야 한다. 지휘 세션은 시작 직후 배너로 확인한다.
 - 기준 SHA: 브리프를 쓰는 시점의 `git rev-parse --short origin/main`(원본 체크아웃, `git fetch origin main` 뒤).

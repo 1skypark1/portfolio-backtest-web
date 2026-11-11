@@ -208,7 +208,7 @@ Paradev 이전의 절차다. 소유자가 데스크톱 앱에서 지휘해야 �
   - 둘 다 실수를 막는 장치이지 경계가 아니다. `permissions.allow`·`deny`는 바꾸지 않았다.
 - **권한 우회:** Paradev 세션은 권한 확인과 샌드박스 없이 돈다(배너 `bypass permissions on`). 2026-11-11 탐침(Haiku low 워크스페이스, #34)에서 해가 없는 deny 대상 `git clean -n`이 이 모드에서도 deny로 막혔다. 그래서 deny 목록을 따로 거부하는 훅은 두지 않았다. 확인한 것은 이 한 항목이다. 목록의 나머지(`pbl …`, `update_data … --accept-restatement` 등)는 같은 deny 규칙이라 같게 동작한다고 보지만 하나씩 돌려 보지는 않았다. 승인 항목과 소유자 전용 명령 앞에서는 deny와 상관없이 스스로 멈춘다([AGENTS.md](../../AGENTS.md#권한)).
 - **사용량 한도와 Fable:** 워커와 지휘 세션은 Paradev 터미널의 Claude Code CLI라 사용량 한도에 걸리면 그 터미널에서 기다렸다가 스스로 이어 간다. 세 번 넘게 이어 갔거나 기기가 잠들었으면 소유자가 한 번 이어 준다(자세한 것은 [소유자 부재 중 진행](#소유자-부재-중-진행)의 사용량 한도). 감시는 그동안 워커를 working이나 idle로 볼 수 있으니, 깨어났을 때 화면에 한도 대기 문구가 있으면 수리하지 않는다. 결과 블록 없이 idle인 그 워커는 감시를 걸 때마다 정착 시간 뒤 다시 보고되므로, 한도가 풀리는 시각까지는 목록에서 뺀다(감시에는 `--workspace`가 하나는 있어야 하므로 그 워커만 남았으면 넣어 두고 정착 시간마다의 깨어남을 받아들인다). Paradev 터미널은 headless가 아니므로 Fable 워커를 열어도 된다(지휘 세션보다 높은 모델이라 열리는지는 미확인, 1단계).
-- **브랜치와 병합:** 워크스페이스는 `main`에서 자른다(`--base-branch main`). 브랜치는 `claude/<N>-<slug>`이고 Paradev의 접두사는 `--skip-branch-prefix`로 건너뛴다. CLI로 만들 때는 늘 `--local`을 붙인다(없으면 계정에 따라 클라우드에 만들어진다). 보관은 `superset workspaces archive <id> --local`이고 폴더를 커밋하지 않은 변경과 함께 지운다. 브랜치는 남는다. 병합은 기존 [병합 락과 pre-push 훅](#구현-세션의-병합)을 그대로 쓴다.
+- **브랜치와 병합:** 워크스페이스는 `main`에서 자른다(`--base-branch main`). 브랜치는 `claude/<N>-<slug>`(Codex 워커는 `codex/<N>-<slug>`, [아래](#codex-워커))이고 Paradev의 접두사는 `--skip-branch-prefix`로 건너뛴다. CLI로 만들 때는 늘 `--local`을 붙인다(없으면 계정에 따라 클라우드에 만들어진다). 보관은 `superset workspaces archive <id> --local`이고 폴더를 커밋하지 않은 변경과 함께 지운다. 브랜치는 남는다. 병합은 기존 [병합 락과 pre-push 훅](#구현-세션의-병합)을 그대로 쓴다.
 
 ### 워커: 시작부터 보관까지
 
@@ -262,7 +262,7 @@ Paradev 이전의 절차다. 소유자가 데스크톱 앱에서 지휘해야 �
 - **시작:** [시작 명령](#워커-시작부터-보관까지)에서 `--agent codex --model gpt-6.1-sol --effort <medium|high>`로 바꾸고 브랜치는 `codex/<N>-<slug>`다(`--base-branch main`, `--skip-branch-prefix`, `--local`은 그대로). 모델·effort 훅이 Codex 시작도 같게 검사한다. Paradev의 Codex 프리셋은 권한 확인과 훅 신뢰 확인을 건너뛴다(`codex --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust`). 배너 확인은 `terminals read`로 하고 형식은 Claude와 다르다(탐침 결과는 [history](../history.md)).
 - **브리프:** [브리프 틀](worker-brief.md)의 Codex 칸을 쓴다. Codex에는 Skill 도구가 없으므로 SKILL.md를 파일로 읽고 `tdd`·`code-review`도 같은 스킬 루트의 SKILL.md를 읽어 따른다. code-review의 두 축은 Codex `reviewer` 역할(Sol high, 새 컨텍스트)로 돌린다. 권한 확인이 없다는 점과 결과 블록 형식은 Claude 워커와 같다. 병합 단계에서 `claude/<N>-<slug>`가 `codex/<N>-<slug>`로 바뀌는 것 말고는 [병합](#구현-세션의-병합)도 같다. 시작부터 보관까지의 나머지 차이: 3단계 배너는 Claude의 "with <effort> effort"가 아니라 Codex 화면의 "OpenAI Codex (v…)"와 하단 "GPT-6.1-Sol <effort>"다(`terminals wait`의 `--match`는 `GPT-6.1-Sol`). 배너가 라우팅과 다르면 닫고 `agents create --agent codex --model gpt-6.1-sol --effort <effort>`로 다시 연다. 7단계 보관은 `<접두사>`가 `codex`다.
 - **기록:** [effort 적응 규칙](#effort-적응-규칙)과 [`routing-state.md`](routing-state.md)는 Claude 구현자만 다룬다. Codex 결과는 병합 보고와 history("1차 검토: 차단 N, 수정 권장 N"과 함께 `Codex Sol <effort>`)에 적고 연속 횟수에는 넣지 않는다. 쌓이면 소유자와 라우팅을 다시 판단한다.
-- **미확인(첫 실제 Codex 티켓에서 확인):** Codex 워커의 커밋과 병합 락을 거친 push, 워커가 `reviewer` 역할을 불러 code-review 두 축을 도는 것, 지휘 세션보다 높은 모델의 워커. 탐침(#36)은 시작, 설정 로드, 배너, 감시만 봤고 커밋과 병합은 하지 않았다.
+- **미확인(첫 실제 Codex 티켓에서 확인):** Codex 워커의 커밋과 병합 락을 거친 push, 워커가 `reviewer` 역할을 불러 code-review 두 축을 도는 것, 최상위 Codex 워커가 `implementer` 역할 지시문(제외 목록에 걸리면 멈추는 규칙 포함)을 읽는지(탐침은 `config.toml`의 로드만 봤다. 그래서 같은 멈춤 규칙을 브리프의 Codex 칸에도 넣는다), 지휘 세션보다 높은 모델의 워커. 탐침(#36)은 시작, 설정 로드, 배너, 감시만 봤고 커밋과 병합은 하지 않았다.
 
 ## 같은 체크아웃의 다른 세션
 
