@@ -41,7 +41,8 @@ pending longer than --pending-limit. A workspace already stopped at the first re
 --interval: positive seconds between reads (default 15; fractions accepted).
 --timeout: nonnegative seconds to wait after the first read (default 21600, six hours). A Claude Code background
      command is cut off after about ten minutes: there pass --timeout 540 and run it again on exit 3.
---pending-limit: nonnegative seconds a workspace may have no agent terminal (default 900; 0 = no limit).
+--pending-limit: nonnegative seconds a workspace may have no agent terminal (default 900; 0 = no limit). Counted within one
+     run, like --settle: keep it below --timeout.
 --settle S: nonnegative seconds a workspace whose agents are all idle must stay idle, without running in between,
      before it counts as stopped (default 0 = at once). Use it for a worker that goes idle while its own background
      reviewer runs. Blocked, exited and gone workspaces still report at once. Idle time is counted within one run (a new

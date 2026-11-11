@@ -1,6 +1,6 @@
 # 워커 브리프 틀
 
-티켓 하나, 워커 하나, 워크스페이스 하나. 지휘 세션은 티켓의 막는 티켓이 모두 닫힌 턴에 아래 펜스 **안쪽**(펜스 줄은 빼고)을 브리프 파일로 옮기고 `<…>` 칸을 채운 뒤 워커를 연다([프로세스 "Paradev 워크스페이스"](process.md#paradev-워크스페이스)의 시작 명령).
+티켓 하나, 워커 하나, 워크스페이스 하나. 지휘 세션은 티켓의 막는 티켓이 모두 닫힌 턴에 아래 펜스 **안쪽**(펜스 줄은 빼고)을 브리프 파일로 옮기고 `<…>` 칸을 채운 뒤 워커를 연다([프로세스 "워커: 시작부터 보관까지"](process.md#워커-시작부터-보관까지)의 시작 명령).
 
 - 위치: 지휘 세션 체크아웃의 무시된 `.runtime/workers/<N>/brief.md`(원본 체크아웃이면 `~/Projects/portfolio-backtest-web/.runtime/workers/<N>/brief.md`). 저장소에는 커밋하지 않는다. 워커에는 `--prompt "Read <브리프 절대 경로> and follow it."`로 건넨다(따옴표 안의 `~`는 펼쳐지지 않으니 `$HOME`을 펼친 절대 경로를 쓴다).
 - 워커의 워크트리, 브랜치, 기준은 워크스페이스를 만든 뒤에야 정해진다. 그래서 브리프에는 브랜치 이름과 쓰는 시점의 `main` SHA를 적고, 워커가 둘 다 확인한다(고정 규칙의 체크아웃 줄).
@@ -21,7 +21,7 @@
 ## 고정 규칙
 
 - 먼저 읽는다: `AGENTS.md`, `docs/harness/process.md`(특히 "게이트와 검토", "트래커와 커밋", "구현 세션의 병합", "Paradev 워크스페이스"), <이 티켓에 필요한 그 밖의 절, history 항목, 마찰 번호>.
-- 체크아웃: 지금 시작한 디렉터리(Paradev 워크스페이스의 워크트리), 브랜치 `claude/<N>-<slug>`, 기준은 `main` `<짧은 SHA>`. `git log -1 main`이 다르면 `main`을 merge하고 그 SHA를 기준으로 쓴다. 다른 체크아웃의 파일을 고치지 않는다(아래 병합 단계의 원본 체크아웃 명령만 예외).
+- 체크아웃: 지금 시작한 디렉터리(Paradev 워크스페이스의 워크트리), 브랜치 `claude/<N>-<slug>`, 기준은 `main` `<짧은 SHA>`. `git fetch origin main` 뒤 `git log -1 origin/main`이 다르면 `origin/main`을 merge하고 그 SHA를 기준으로 쓴다. 다른 체크아웃의 파일을 고치지 않는다(아래 병합 단계의 원본 체크아웃 명령만 예외).
 - 이 세션은 권한 확인 없이 돈다(`--dangerously-skip-permissions`). 그래서 AGENTS.md의 승인 항목 앞에서는 스스로 멈추고 보고한다. 아래는 소유자만 실행하는 명령이다. 어떤 경로로도(함수 직접 호출 포함) 실행하지 않는다:
   - `update_data.py`의 `--accept-restatement`, `--init-baseline`
   - `pbl resume`, `pbl ack`, `pbl resolve`, `pbl key import`, `pbl passkey enroll`, `pbl passkey revoke`, `pbl ledger init`, `pbl arm`
@@ -51,12 +51,12 @@
 
 ## 마지막 메시지
 
-터미널 끝에 fenced JSON 블록 하나로 낸다(지휘 세션의 감시가 이 블록을 읽는다). 키 순서: `status`(done | blocked | failed), `summary`, `branch`, `head`, `changed_files`, `checks`(명령, 결과, 건너뛴 수), `acceptance`(수락 기준 → 증거), `reviews`(축, 범위, 차단 수, 수정 권장 수), <`probe`(탐침이 있으면)>, `blockers`, `risks`, `next_step`. 마지막 키는 반드시 `next_step`이다. 블록 뒤에는 아무것도 쓰지 않는다.
+터미널 끝에 fenced JSON 블록 하나로 낸다(지휘 세션의 감시가 이 블록을 읽는다). 키 순서: `status`(done | blocked | failed), `summary`, `branch`, `head`, `changed_files`, `checks`(명령, 결과, 건너뛴 수), `acceptance`(수락 기준 → 증거), `reviews`(축, 범위, 차단 수, 수정 권장 수), <`probe`(탐침이 있으면)>, `blockers`, `risks`, `next_step`. 마지막 키는 반드시 `next_step`이다. 키마다 한 줄씩 쓰는 여러 줄 JSON으로 내고(`"next_step": …` 줄 다음 줄이 닫는 `}` 하나), 블록 뒤에는 아무것도 쓰지 않는다.
 ```
 
 ## 칸 채우기
 
 - 모델과 effort: [라우팅 표](process.md#모델과-effort-라우팅)와 [`routing-state.md`](routing-state.md)의 현재 값(까다로우면 한 단계 위). 제목 줄과 시작 명령의 `--model`·`--effort`가 같아야 한다. 지휘 세션은 시작 직후 배너로 확인한다.
 - 기준 SHA: 브리프를 쓰는 시점의 `git rev-parse --short origin/main`(원본 체크아웃, `git fetch origin main` 뒤).
-- 결과 블록: 감시 도구(`tools/worker-watch.mjs`)는 마지막 키 `next_step` 줄과 그 뒤의 닫는 `}`로 블록을 알아본다. 키 순서를 바꾸거나 블록 뒤에 글을 붙이면 감시가 결과를 못 보고 정착 시간까지 기다린다.
+- 결과 블록: 감시 도구(`tools/worker-watch.mjs`)는 줄 맨 앞(공백 뒤)의 `"next_step":`와 몇 줄 안의 닫는 `}` 줄로 블록을 알아본다. 한 줄 JSON, 마지막 키가 `next_step`이 아닌 블록, 블록 뒤에 글을 붙인 경우는 감시가 결과를 못 보고 정착 시간까지 기다린다.
 - 수리: 제목의 `new`를 `repair`로 바꾸고, "맥락"에 지적(검토 축, 파일:줄, 내용)과 그 지적이 나온 HEAD를 적는다. 나머지 칸은 그대로다.
