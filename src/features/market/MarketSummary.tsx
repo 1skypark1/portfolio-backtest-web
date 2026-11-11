@@ -36,9 +36,9 @@ function PeriodChips({ period, onPeriod }: { period: MarketPeriod; onPeriod(peri
     if (step === 0) return
     event.preventDefault()
     const at = MARKET_PERIODS.findIndex((p) => p.label === period)
-    const next = MARKET_PERIODS[(at + step + MARKET_PERIODS.length) % MARKET_PERIODS.length]!.label
-    onPeriod(next)
-    requestAnimationFrame(() => group.current?.querySelector<HTMLElement>(`[data-testid="market-period-${next}"]`)?.focus())
+    const to = (at + step + MARKET_PERIODS.length) % MARKET_PERIODS.length
+    onPeriod(MARKET_PERIODS[to]!.label)
+    requestAnimationFrame(() => group.current?.querySelectorAll<HTMLElement>('[role="radio"]')[to]?.focus())
   }
   return (
     <div ref={group} className="chips" role="radiogroup" aria-label="기간" onKeyDown={onKeyDown}>
@@ -156,7 +156,7 @@ function EntryRow({ entry, latest }: { entry: SummaryEntry; latest: string | nul
 /** 52주 위치: a hairline with a mark, never coloured. Blank (a dashed line, no mark) when the series is too short; it is not estimated. */
 function PositionMark({ position, low, high }: { position: number | null; low: number | null; high: number | null }) {
   if (position === null || low === null || high === null) {
-    return <span className="rk__pos rk__pos--none" role="img" aria-label="52주 위치 없음" data-position="none" title="52주 시계열이 모자라 52주 위치가 없습니다" />
+    return <span className="rk__pos rk__pos--none" role="img" aria-label="52주 위치 없음" data-position="none" title="52주 위치가 없습니다(52주 시계열이 모자라거나 52주 고점과 저점이 같습니다)" />
   }
   const percent = Math.round(position * 100)
   return (

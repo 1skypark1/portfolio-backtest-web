@@ -224,10 +224,14 @@ describe('the 시장 요약 above the table', () => {
     expect(html).toMatch(/aria-checked="true"[^>]*data-testid="market-period-1M"/)
   })
 
-  it('opens the table high to low on the chosen period, not in the config order', () => {
-    const html = view([A, B, C])
+  it('opens the table high to low on the chosen period (1M), not in the config order', () => {
+    const dates = ['2024-11-01', '2024-12-02', '2025-01-03']
+    // Config order A, B, C; 1M (against 2024-12-02) is 0.00%, −5.00%, +10.00%.
+    const html = view([series({ id: 'A', dates, levels: [100, 100, 100] }), series({ id: 'B', dates, levels: [100, 100, 95] }), series({ id: 'C', dates, levels: [100, 100, 110] })])
+    const table = html.slice(html.indexOf('data-testid="market-table"'))
+    expect([...table.matchAll(/data-testid="market-row-(\w+)"/g)].map((m) => m[1])).toEqual(['C', 'A', 'B'])
     expect(html).toMatch(/aria-sort="descending"[^>]*>\s*<button[^>]*data-testid="market-sort-change1m"/)
-    expect(html).toContain('자산별 표')
+    expect(html).toContain('1M 높은 순')
   })
 
   it('draws every asset once, prices and 금리 자산 in two blocks, each in the table order for its period', () => {

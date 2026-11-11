@@ -347,7 +347,7 @@ test.describe('the "?" on a phone', () => {
     const tip = page.getByRole('button', { name: '가격 기준 변화 설명' })
     const box = (await tip.boundingBox())!
     expect(box.width).toBe(16)
-    // 15px beyond the mark, on its side, still opens it (the 44px area).
+    // 12px beyond the mark, on its side, still opens it (the 44px area reaches 14px).
     await page.mouse.click(box.x + box.width + 12, box.y + 8)
     await expect(page.getByRole('dialog', { name: '가격 기준 변화' })).toBeVisible()
   })
@@ -387,3 +387,10 @@ for (const width of [320, 390, 768, 820, 1023, 1024, 1440, 1920]) {
     }
   })
 }
+
+test('the period chips are a thumb-size target on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 402, height: 874 })
+  await page.goto('/#/market')
+  await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+  for (const label of ['1D', '1M', '1Y']) expect((await page.getByTestId(`market-period-${label}`).boundingBox())!.height).toBeGreaterThanOrEqual(44)
+})

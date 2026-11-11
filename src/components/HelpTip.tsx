@@ -27,10 +27,9 @@ export interface HelpTipProps {
   /** `end` opens the popover leftwards, for a "?" near the right edge; `end-wide` only from 1024, for a "?" that is at the right edge only
    * in the two-column layout. A phone sheet spans the width either way. */
   align?: 'start' | 'end' | 'end-wide'
-  testId?: string
 }
 
-export function HelpTip({ title, paragraphs, align = 'start', testId }: HelpTipProps) {
+export function HelpTip({ title, paragraphs, align = 'start' }: HelpTipProps) {
   const id = useId()
   const open = useSyncExternalStore(subscribe, () => openId === id, () => false)
   const button = useRef<HTMLButtonElement>(null)
@@ -67,13 +66,13 @@ export function HelpTip({ title, paragraphs, align = 'start', testId }: HelpTipP
   return (
     // A press inside must not reach a row that opens a chart on click.
     <span ref={wrap} className={align === 'start' ? 'tip' : `tip tip--${align}`} onClick={(event) => event.stopPropagation()}>
-      <button ref={button} type="button" className="tip__btn" data-testid={testId} aria-label={`${title} 설명`} aria-expanded={open} aria-controls={open ? panel : undefined} onClick={() => (open ? close(true) : setOpenId(id))}>
+      <button ref={button} type="button" className="tip__btn" aria-label={`${title} 설명`} aria-expanded={open} aria-controls={open ? panel : undefined} onClick={() => (open ? close(true) : setOpenId(id))}>
         ?
       </button>
       {open ? (
         <>
           <span className="tip__scrim" onClick={() => close(true)} />
-          <span id={panel} className="tip__pop" role="dialog" aria-label={title} data-testid={testId === undefined ? undefined : `${testId}-body`}>
+          <span id={panel} className="tip__pop" role="dialog" aria-label={title}>
             <span className="tip__title">{title}</span>
             {paragraphs.map((paragraph, i) => (
               <span key={i} className="tip__p">
