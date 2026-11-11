@@ -26,10 +26,10 @@ export function TaxEstimatePanel() {
     <section className="plate panel tax" aria-labelledby="tax-title" data-testid="tax-estimate">
       <header className="results__head">
         <div className="title-tip">
-        <h2 className="panel__title" id="tax-title">
-          <span className="series-dot" style={{ background: seriesColorVar(draft?.colorSlot ?? 0) }} aria-hidden="true" />
-          세금 추정 <span className="tax__badge" data-testid="tax-badge">추정</span>
-        </h2>
+          <h2 className="panel__title" id="tax-title">
+            <span className="series-dot" style={{ background: seriesColorVar(draft?.colorSlot ?? 0) }} aria-hidden="true" />
+            세금 추정 <span className="tax__badge" data-testid="tax-badge">추정</span>
+          </h2>
           <HelpTip
             title="세금 추정"
             paragraphs={[

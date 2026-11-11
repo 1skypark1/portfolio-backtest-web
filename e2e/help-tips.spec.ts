@@ -356,7 +356,8 @@ for (const { name, width, height } of WIDTHS) {
       await expect(page.getByTestId('contribution-table').locator('caption')).toHaveClass(/visually-hidden/)
       await hidden(page, '소수 첫째 자리까지 반올림하므로 합이 100%에서', '엑셀에서 한글이 깨지지 않도록')
       await opens(page, '자산별 수익 기여 설명', '일별 손익의 합으로 계산하며 비용과 세금은 빼기 전입니다')
-      await opens(page, '분석 신뢰도 설명', '숫자를 읽기 전에 확인하세요')
+      // The reliability panel's lead asks the reader to act on the trust of the numbers: it stays on the screen.
+      await expect(page.getByTestId('reliability-panel')).toContainText('숫자를 읽기 전에 확인하세요')
       await opens(page, '데이터 수준별 비율 설명', '소수 첫째 자리까지 반올림하므로 합이 100%에서')
       await opens(page, '종목별 데이터 수준 타임라인 설명', '삼각형 표시는 출처가 주의를 적어 둔 구간')
       await opens(page, '구간별 출처와 주석 설명', '주석은 데이터 파일에 적힌 그대로입니다')

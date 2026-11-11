@@ -106,9 +106,9 @@ export function RebalanceControls() {
   return (
     <section className="plate panel" aria-labelledby="rebalance-title" data-testid="rebalance-controls">
       <div className="title-tip">
-<h2 className="panel__title" id="rebalance-title">리밸런싱</h2>
-<HelpTip title="리밸런싱" paragraphs={timingParagraphs(ruleTiming(rule))} />
-</div>
+        <h2 className="panel__title" id="rebalance-title">리밸런싱</h2>
+        <HelpTip title="리밸런싱" paragraphs={timingParagraphs(ruleTiming(rule))} />
+      </div>
       <RuleEditor rule={rule} label="공통 규칙" onChange={(next) => next && dispatch({ type: 'setSettings', patch: { rebalance: next } })} />
       <button type="button" className="btn btn--quiet btn--block" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
         {showAll ? '규칙별 설명 닫기' : '모든 규칙의 시점 비교'}

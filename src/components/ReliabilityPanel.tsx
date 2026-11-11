@@ -287,12 +287,12 @@ function LevelOverview({ result }: { result: BacktestResult }) {
   return (
     <div className="rel__block">
       <div className="title-tip">
-<h3 className="subsection-title">데이터 수준별 비율</h3>
-<HelpTip
+        <h3 className="subsection-title">데이터 수준별 비율</h3>
+        <HelpTip
           title="데이터 수준별 비율"
           paragraphs={['각 종목의 수익률 일수에 목표 비중을 곱해 합친 비율입니다. 소수 첫째 자리까지 반올림하므로 합이 100%에서 0.1%p쯤 어긋날 수 있습니다.']}
         />
-</div>
+      </div>
       <LevelBar shares={shares} label={`${result.portfolioName}의 데이터 수준: ${shareSentence(shares)}`} minLabelShare={0.12} />
       <ul className="level-legend" aria-label="데이터 수준 설명">
         {DATA_LEVELS.map((level) => (
@@ -321,12 +321,12 @@ function Timelines({ result, manifest }: { result: BacktestResult; manifest: Man
   return (
     <div className="rel__block">
       <div className="title-tip">
-<h3 className="subsection-title">종목별 데이터 수준 타임라인</h3>
-<HelpTip
+        <h3 className="subsection-title">종목별 데이터 수준 타임라인</h3>
+        <HelpTip
           title="종목별 데이터 수준 타임라인"
           paragraphs={[`${result.start}부터 ${result.end}까지 종목마다 어느 구간이 어떤 데이터인지 보여 줍니다. 삼각형 표시는 출처가 주의를 적어 둔 구간이고, 내용은 아래 출처 표에 그대로 있습니다.`]}
         />
-</div>
+      </div>
       <ol className="timeline" data-testid="reliability-timelines">
         {timelines.map((line) => (
           <TimelineRow key={line.assetId} line={line} manifest={manifest} ticks={ticks} showAxis={line === timelines[timelines.length - 1]} />
@@ -380,9 +380,9 @@ function SourceTable({ result, manifest }: { result: BacktestResult; manifest: M
   return (
     <div className="rel__block">
       <div className="title-tip">
-<h3 className="subsection-title">구간별 출처와 주석</h3>
-<HelpTip title="구간별 출처와 주석" paragraphs={[`${result.portfolioName}에 쓰인 모든 데이터 구간입니다. 사용 구간은 수익률이 실제로 적용된 날짜이고, 주석은 데이터 파일에 적힌 그대로입니다.`]} />
-</div>
+        <h3 className="subsection-title">구간별 출처와 주석</h3>
+        <HelpTip title="구간별 출처와 주석" paragraphs={[`${result.portfolioName}에 쓰인 모든 데이터 구간입니다. 사용 구간은 수익률이 실제로 적용된 날짜이고, 주석은 데이터 파일에 적힌 그대로입니다.`]} />
+      </div>
       <div className="scroll-x" tabIndex={0} role="region" aria-label="구간별 출처 표">
         <table className="data-table data-table--wrap" data-testid="source-table">
           <caption className="visually-hidden">{result.portfolioName}의 구간별 데이터 출처와 주석</caption>
@@ -649,15 +649,15 @@ function Sensitivity({ activeId }: { activeId: string }) {
   return (
     <div className="rel__block" data-testid="sensitivity">
       <div className="title-tip">
-<h3 className="subsection-title">대체지표 민감도: SCHD와 SCHD_ALT_DVY</h3>
-<HelpTip
+        <h3 className="subsection-title">대체지표 민감도: SCHD와 SCHD_ALT_DVY</h3>
+        <HelpTip
           title="대체지표 민감도"
           paragraphs={[
             `SCHD의 실제 이전 구간은 뮤추얼펀드 VDIGX로 채웠습니다. 같은 포트폴리오에서 이 종목만 SCHD_ALT_DVY로 바꿔 다시 계산한 값입니다.${split.sharedThrough && split.altFrom ? ` SCHD_ALT_DVY는 ${split.sharedThrough}까지 SCHD와 똑같이 ${split.sharedLabel}을 쓰고, ${split.altFrom}부터 ${split.altLabel}로 잇습니다. 그래서 ${split.sharedThrough}까지는 두 값이 갈리지 않습니다.` : ''} 기간, 리밸런싱, 비용 등 나머지 조건은 그대로입니다. 두 값이 많이 다르면 결과가 대체지표 선택에 좌우된다는 뜻입니다.`,
             '차이는 SCHD로 이은 값에서 SCHD_ALT_DVY로 이은 값을 뺀 것입니다. 금액은 화면과 같은 통화입니다.',
           ]}
         />
-</div>
+      </div>
       {sameSeries ? (
         <p className="note" role="status">
           <StatusIcon kind="good" /> {active.name}은 분석 구간 전체가 실제 SCHD 실적이어서 두 열이 같습니다.
@@ -746,12 +746,12 @@ function OverlapReports({ result, manifest }: { result: BacktestResult; manifest
   return (
     <div className="rel__block" data-testid="overlap-reports">
       <div className="title-tip">
-<h3 className="subsection-title">중첩 구간 오차</h3>
-<HelpTip
+        <h3 className="subsection-title">중첩 구간 오차</h3>
+        <HelpTip
           title="중첩 구간 오차"
           paragraphs={['실제 상품과 대체 시계열이 함께 있던 기간에 둘이 얼마나 벌어졌는지 측정한 값입니다. 측정만 했고 대체 구간을 보정하는 데 쓰지 않았습니다. 수익률 차는 ‘대’ 앞의 시계열에서 뒤의 시계열을 뺀 연환산 값입니다.']}
         />
-</div>
+      </div>
       {reports.length === 0 ? (
         <p className="note">이 포트폴리오의 종목에는 중첩 구간 리포트가 없습니다.</p>
       ) : (
@@ -935,12 +935,11 @@ export function ReliabilityPanel() {
 
   const header = (
     <header className="rel__head">
-      <div className="title-tip">
-        <h2 className="panel__title" id={TITLE_ID} tabIndex={-1}>
-          분석 신뢰도
-        </h2>
-        <HelpTip title="분석 신뢰도" paragraphs={['이 결과가 실제 상품의 성과에 얼마나 기대고 있는지, 나머지는 무엇으로 채웠는지 보여 줍니다. 숫자를 읽기 전에 확인하세요.']} />
-      </div>
+      <h2 className="panel__title" id={TITLE_ID} tabIndex={-1}>
+        분석 신뢰도
+      </h2>
+      {/* "숫자를 읽기 전에 확인하세요" asks the reader to act on the trust of the numbers: it stays on the screen (the rule's 애매하면 남긴다). */}
+      <p className="rel__lede">이 결과가 실제 상품의 성과에 얼마나 기대고 있는지, 나머지는 무엇으로 채웠는지 보여 줍니다. 숫자를 읽기 전에 확인하세요.</p>
     </header>
   )
 

@@ -244,6 +244,13 @@
   gap: var(--space-1);
 }
 
+.rel__lede {
+  margin: 0;
+  max-width: 72ch;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
 .rel__picker {
   display: flex;
   flex-wrap: wrap;
