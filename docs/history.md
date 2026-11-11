@@ -8,6 +8,7 @@
 - 바꾼 것: `tools/paradev-workspace.mjs`의 `FIRST_PORT`·`LAST_PORT`와 그 테스트(범위를 숫자로 고정하는 테스트 포함), `.paradev/config.toml` 주석, 프로세스·결정(3, 5)·마찰 F39(Seen 2)·progress. #33 1차 검토의 차단 1(스토리 5 부분 구현)은 이것으로 풀렸다. 명세 #32의 "5600"은 이슈 댓글로 정정했다.
 - 검토: 상수와 문서만 바꾼 좁은 후속이라 새 독립 검토는 받지 않았다. 계수에 넣지 않는다.
 - 게이트(원본 체크아웃, 트리 `cb370cb6ef0a`): `check` 통과(vitest 944·건너뜀 2(`check:data`가 돌린다), pytest 950, 도구 124·건너뜀 0), `check:data` 통과(`calendar.fresh` 1거래일, 대조 371건 차이 0, wasm↔native 차이 0). e2e·cargo-deny·`build:public`·gitleaks는 `merge-lock.sh push`가 돌렸다.
+- 탐침(push 뒤, `main` `3860a2f`): 에이전트 없는 로컬 워크스페이스를 만들어 setup이 블록 6100–6109(`PBL_DEV_PORT=6100`, `PBL_E2E_PORT=6101`)를 예약하는 것을 봤고, 보관 뒤 레지스트리가 비었다. 그 안의 `check`는 다시 돌리지 않았다(앞선 탐침과 코드가 같고 숫자만 다르다).
 - 아래 두 항목(같은 날 병합과 탐침)의 5600 숫자는 옮기기 전 값이다.
 
 ## 2026-11-11: #33 병합 뒤 워크스페이스 탐침 (같은 창, Claude Fable 5.2)
