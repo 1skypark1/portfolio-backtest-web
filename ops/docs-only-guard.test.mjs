@@ -2,8 +2,8 @@
 // push that changes docs-only paths, so code a gate runs that reads such a file lets that push break the next
 // `npm run check`. This scans every tracked code file that is not itself docs-only (tests, their helpers, e2e support,
 // scripts and crates the tests call) for string literals that name a tracked repo file, and fails when ops/paths.sh
-// calls one of them docs-only. It is static: a path built from a variable in the middle, read from file contents, or
-// listed from a directory is not seen. There is no exception list: a fixture a test writes into a temp directory uses
+// calls one of them docs-only. It is static: a path built from a variable in the middle, read from file contents,
+// listed from a directory, or written unquoted in a shell script is not seen. There is no exception list: a fixture a test writes into a temp directory uses
 // a name that is not a tracked file (ops/merge-lock.test.mjs uses docs/log.md, not docs/history.md).
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -55,13 +55,16 @@ function fixedPart(text) {
 /**
  * Candidate repo paths a file names: each literal, and each run of literals joined by `,`, `/` or `+` (so
  * `join(root, 'docs', 'x.md')` and `ROOT / "docs" / "x.md"` read as `docs/x.md`). Every candidate is resolved from
- * the repo root and from the file's own directory (`new URL('../x', import.meta.url)`).
+ * the repo root, from the file's own directory (`new URL('../x', import.meta.url)`) and, in a crate, from the crate
+ * root (`Path::new(env!("CARGO_MANIFEST_DIR")).join("../../x")`).
  */
 export function namedPaths(file, src) {
   const lits = literals(file, src)
   const out = []
+  const crate = file.match(/^crates\/[^/]+/)?.[0]
+  const bases = ['.', posix.dirname(file), ...(crate ? [crate] : [])]
   const addCandidate = (literal) => {
-    for (const path of [posix.normalize(literal), posix.join(posix.dirname(file), literal)]) out.push({ literal, path })
+    for (const base of bases) out.push({ literal, path: posix.join(base, literal) })
   }
   for (let i = 0; i < lits.length; i++) {
     let joined = fixedPart(lits[i].text)
@@ -106,6 +109,8 @@ test('the literal scan finds repo paths the way code writes them', () => {
     ['tests/test_a.py', 'PROJECT_ROOT / "docs" / "CONTRACT.md"', 'docs/CONTRACT.md'],
     ['tests/test_a.py', 'open(f"{ROOT}/docs/a.md")', 'docs/a.md'],
     ['ops/a.sh', 'cat "$root/docs/a.md"', 'docs/a.md'],
+    ['crates/x/tests/a.rs', 'Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/a.md")', 'docs/a.md'],
+    ['crates/x/tests/a.rs', 'concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/a.md")', 'docs/a.md'],
   ]
   for (const [file, src, want] of cases) assert.ok(paths(file, src).includes(want), `${src} -> ${want}`)
   assert.ok(!paths('tests/test_a.py', '# see `docs/a.md`').includes('docs/a.md'), 'backticks are not Python strings')

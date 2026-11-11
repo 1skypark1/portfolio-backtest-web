@@ -240,7 +240,7 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 - 한계: 표시와 훅은 실수를 막는 장치이지 경계가 아니다(환경 변수나 `--no-verify`로 훅을 넘을 수 있다). CI에서만 도는 것이 남았다: 공개 빌드(`build:public`), `npm ci`의 lock 일치, 고정 버전 gitleaks(로컬은 brew 버전).
 - Status: 변경함. 다음 스펙에서 `main` 실패가 다시 CI 전용 검사에서 나오면 다시 연다.
 - Seen: 2026-11-11(#36 검토의 범위 밖 지적 S3, 티켓 #37). 같은 구멍의 재발이다. 처음 메울 때 `docs/CONTRACT.md`와 `.claude/hooks/`를 손으로 예외에 넣었는데, 그 뒤 #34가 `.claude/settings.json`을 읽는 도구 테스트 둘을 더했고 분류는 그대로였다. 이 파일만 바꾼 push는 gitleaks만 거쳐 `main`에 들어가 다음 `check`를 깨뜨릴 수 있었다(임시 클론에서 고치기 전 규칙으로 재현: "docs-only push, gitleaks only"로 push됨).
-- 결정(#37): `.claude/settings.json`을 코드로 센다. 손으로 맞추는 목록이 또 어긋나지 않게 [`ops/docs-only-guard.test.mjs`](../../ops/docs-only-guard.test.mjs)를 더했다. `check`의 도구 테스트로 돌며, 문서 전용이 아닌 추적 코드 파일의 문자열 리터럴이 가리키는 저장소 파일을 `ops/paths.sh`의 `docs_only_path`에 물어 문서 전용이면 실패한다. 규칙은 `ops/paths.sh` 한 곳에만 있고 허용 목록은 없다([결정](../decisions.md#문서-전용-push-분류와-재발-가드-2026-11-11-37)). 한계: 정적 검사라 실행 중에 만든 경로와 디렉터리 나열은 보지 못한다.
+- 결정(#37): `.claude/settings.json`을 코드로 센다. 손으로 맞추는 목록이 또 어긋나지 않게 [`ops/docs-only-guard.test.mjs`](../../ops/docs-only-guard.test.mjs)를 더했다. `check`의 도구 테스트로 돌며, 문서 전용이 아닌 추적 코드 파일의 문자열 리터럴이 가리키는 저장소 파일을 `ops/paths.sh`의 `docs_only_path`에 물어 문서 전용이면 실패한다. 규칙은 `ops/paths.sh` 한 곳에만 있고 허용 목록은 없다([결정](../decisions.md#문서-전용-push-분류와-재발-가드-2026-11-11-37)). 한계: 정적 검사라 중간에 변수가 낀 경로, 파일 내용에서 뽑은 경로, 디렉터리 나열, 셸의 따옴표 없는 경로는 보지 못한다.
 - Status: 변경함(2026-11-11, #37). 문서 전용 push가 다시 `check`를 깨뜨리면, 가드가 왜 못 봤는지부터 적고 다시 연다.
 
 ## F32. 고정 시계 시험이 벽시계로 만든 주문을 써서 날짜가 지나자 실패했다 (2026-11-08)
