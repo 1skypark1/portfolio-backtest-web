@@ -32,6 +32,20 @@
 | 7 | 설치는 `/opt/homebrew/bin/python3.12` 절대 경로를 쓴다 | `test:py`의 안내(F26)와 같다. 이 Mac 전용 설정이다 |
 | 8 | 프로세스 정리는 다른 프로젝트의 `tools/processes.mjs`에서 Windows 분기와 실행기 추적을 뺀 [`tools/worktree-processes.mjs`](../tools/worktree-processes.mjs)다. 복사하는 파일은 `.claude/settings.local.json` 하나다 | 이 저장소는 macOS와 Linux CI만 쓴다. `.env`류는 이 저장소에 없고 실제 데이터는 넣지 않는다 |
 
+## Codex 워커 (2026-11-11, #36)
+
+소유자 결정은 명세 [#32](https://github.com/1skypark1/portfolio-backtest-web/issues/32)의 Q4("Codex도 옮긴다")와 라우팅이다. 아래 1~3은 그 결정이고, 4~7은 구현하며 정한 것이다. 문서는 [프로세스](harness/process.md#codex-워커)에 있다.
+
+| # | 결정 | 이유 |
+|---|---|---|
+| 1 | (소유자) Codex는 워커로만 쓴다. 지휘와 데이터 감사(`data-auditor`)는 Claude에 둔다 | Sol을 Fable과 같게 보지 않는다 |
+| 2 | (소유자) 좁고 수락 기준이 분명한 티켓은 Sol medium(잠금·승격·되돌림은 high). 데이터·엔진·계산, 게이트웨이·장부·주문·키, 데이터 업데이트 티켓은 Claude에 남고 둘 다 해당하면 제외가 이긴다 | Codex에는 Claude의 deny와 훅이 걸리지 않는다 |
+| 3 | (소유자) 브랜치 `codex/<N>-<slug>`를 규칙과 AGENTS.md 자율 범위에 넣는다. Paradev 밖 Codex 실행기는 옮기지 않는다 | |
+| 4 | 역할은 implementer(Sol medium), reviewer(Sol high), scout(Luna high). 다른 프로젝트의 `security_reviewer`는 옮기지 않는다 | 이 저장소의 보안·데이터 검토는 Fable `data-auditor`와 내장 `/security-review`다 |
+| 5 | 샌드박스 설정은 다른 프로젝트와 같게 두되 `[windows]` 절은 뺀다(macOS와 Linux만 쓴다) | Paradev의 Codex 프리셋은 승인과 샌드박스를 어차피 우회한다. 그래서 금지 항목은 지시문에 적는다 |
+| 6 | 지시문에 소유자 전용 명령 전체와 `pkill` 금지를 적는다. `tools/codex-config.test.mjs`가 설정, 역할 셋, 금지 항목, 다른 프로젝트 잔재 없음을 본다 | 이 지시문이 Codex에서는 유일한 장치라 빠지면 눈에 띄어야 한다 |
+| 7 | effort 적응(B)과 `routing-state.md`는 Claude 구현자만 센다. Sol 결과는 병합 보고와 history에 적는다 | Sol의 결함을 Claude 사다리에 섞으면 사다리가 틀어진다 |
+
 ## mattpocock-skills 도입 (2026-11-06)
 
 소유자가 Matt Pocock의 방법론을 원형 그대로 쓰려고 `mattpocock-skills` 1.3.1을 설치했다. 원본 setup 절차를 밟으며 받은 답이다. 프로젝트 층은 [프로세스](harness/process.md#개발-흐름)에 있다.
