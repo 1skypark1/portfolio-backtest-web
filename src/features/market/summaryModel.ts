@@ -1,6 +1,7 @@
 // What the 시장 요약 (GLOSSARY) draws, and the text both the summary and the table write a change with. Pure: every number comes from
 // summarizeMarketAsset (src/lib/market.ts) and every order from sortMarketRows, so the summary and the table cannot disagree.
-// No verdict: a bar's length is the size of the chosen period's change, its colour is only the sign of a price.
+// No verdict: a bar's length is the size of the chosen period's change; its colour (changeLook, which the table's period cells use too)
+// is only the sign of a price, neutral for a 금리 자산 and none for a row that failed a market check.
 
 import { signedPct, tone, type Tone } from '../../lib/format'
 import { sortMarketRows, type MarketKind, type MarketRow, type MarketSortKey } from '../../lib/market'

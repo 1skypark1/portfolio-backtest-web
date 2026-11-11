@@ -212,7 +212,7 @@ function MarketTable({ rows, series, period, sort, onSort }: { rows: readonly Ma
   )
 }
 
-function Change({ value, row }: { value: number | null; row: MarketRow }) {
+function Change({ value, row }: { value: number | null; row: Pick<MarketRow, 'kind' | 'check'> }) {
   if (value === null) return <span className="mkt__none" title="비교할 종가가 모자랍니다">—</span>
   // The look comes from the rule the 시장 요약 uses (summaryModel.ts changeLook): a price's sign, a 금리 자산 neutral, a failed check uncoloured.
   const look = changeLook(value, row)
