@@ -2,6 +2,15 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-11: #33 병합 뒤 워크스페이스 탐침 (같은 창, Claude Fable 5.2)
+
+- `main` `015cebb`에서 에이전트 없는 로컬 워크스페이스를 만들었다: `superset workspaces create --local --project <id> --name "#33 probe" --branch claude/33-probe --skip-branch-prefix`. `--local`이 없으면 계정에 따라 클라우드에 만들어지므로 늘 붙인다. 워크트리는 `~/.paradev/worktrees/portfolio-backtest-web/claude/33-probe`에 생겼다.
+- setup: 끝났다. `.venv`, `node_modules`, `.claude/settings.local.json`이 있고 `data/normalized`와 `public/data`는 없다. 블록은 5600–5609(`PBL_DEV_PORT=5600`, `PBL_E2E_PORT=5601`)이고 `status`가 나열했다. 원본 체크아웃의 `git status`는 깨끗했다(`.runtime/`은 무시된다). `status`의 이름 칸은 폴더 이름(`33-probe`)이었다. setup 환경에 `SUPERSET_WORKSPACE_NAME`이 없다.
+- 그 안의 `npm run check`: 통과. vitest 903(건너뜀 43: 실데이터 41, `wasmCases` 결과 쓰기 2), cargo 통과(실데이터 하니스 4건은 돌지 않고 "REAL-DATA TESTS SKIPPED: 4 of 4"를 찍는다), pytest 920(건너뜀 30), 도구 124(건너뜀 0). 통과 표시는 남지 않는다(`gate-stamp: worktree run, no check stamp`). 원본 체크아웃의 같은 트리는 vitest 944·pytest 950이었으므로 워크스페이스는 실데이터 테스트 75건(vitest 41, pytest 30, cargo 4)을 건너뛴다.
+- Run과 보관: 워크스페이스에서 `npm run dev`를 터미널과 떼어 띄웠고 5600에서 응답했다. `superset workspaces archive <id> --local` 뒤 워크트리 폴더가 없어졌고, 5600의 dev 서버가 멈췄고, 레지스트리가 비었다(`No reserved port blocks.`). 브랜치 `claude/33-probe`는 남아서 지웠다(커밋 없음).
+- 보지 않은 것: 앱의 Run 버튼(같은 `npm run dev`다), 워크스페이스에서의 E2E 실행(포트 읽기는 테스트와 `playwright test --list`로만 확인), 두 워크스페이스를 동시에 만든 경우(테스트로만 확인).
+- 수락 기준 6개를 모두 채웠다. #33을 닫는다.
+
 ## 2026-11-11: #33 Paradev 워크스페이스 수명주기 병합 (같은 창 구현, Claude Fable 5.2)
 
 - 소유자가 지휘 창에서 `/implement #33`을 직접 쳤다. 티켓 라우팅은 Opus high였지만 같은 창 구현이라 이 창의 모델(Fable)로 돌았고 B 계수에 넣지 않는다(판정만 적는다).

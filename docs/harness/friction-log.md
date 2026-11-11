@@ -301,4 +301,4 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 
 - Seen: 2026-11-11. 소유자가 Paradev로 개발하려 했지만 이 저장소에는 워크스페이스 설정이 없었다. 새 워크스페이스에는 `node_modules`와 `.venv`가 없어 `npm run check`가 돌지 않고, dev 5173과 E2E 4173이 고정이라 워커 둘이 동시에 돌리면 부딪힌다(E2E는 `PBL_E2E_PORT`를 손으로 줘야 했다, F11과 같은 뿌리). 보관한 워크스페이스의 dev 서버가 남는 것도 막을 장치가 없었다.
 - 결정: 하네스 변경([#33](https://github.com/1skypark1/portfolio-backtest-web/issues/33)). `.paradev/config.toml`이 설치·setup·Run·보관을 정의하고, `tools/paradev-workspace.mjs`가 포트 블록(5600부터 10개씩)을 예약·반납하며, dev 서버와 Playwright가 워크스페이스의 포트를 읽는다. 실제 데이터는 넣지 않는다([프로세스](process.md#paradev-워크스페이스), [결정](../decisions.md#paradev-워크스페이스-수명주기-2026-11-11-33)).
-- Status: 구현함(#33). 실제 워크스페이스 확인(setup, 블록, 그 안의 `check`, 보관 뒤 반납)은 병합 뒤 탐침으로 하고 history에 적는다.
+- Status: 구현함(#33). 실제 워크스페이스에서 확인했다(2026-11-11: setup, 블록 5600–5609, 그 안의 `check` 통과와 실데이터 75건 건너뜀, 보관 뒤 dev 서버 정지와 반납. [이력](../history.md)).
