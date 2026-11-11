@@ -76,6 +76,13 @@
   left: auto;
 }
 
+@container app (min-width: 1024px) {
+  .tip--end-wide .tip__pop {
+    right: -10px;
+    left: auto;
+  }
+}
+
 .tip__title {
   display: block;
   color: var(--ink);

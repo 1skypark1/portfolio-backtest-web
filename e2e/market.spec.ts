@@ -370,3 +370,20 @@ test.describe('fifteen assets on a phone', () => {
     expect(await overflowOffenders(page)).toEqual([])
   })
 })
+
+for (const width of [320, 390, 768, 820, 1023, 1024, 1440, 1920]) {
+  test(`every "?" opens inside the screen at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/#/market')
+    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    for (const name of ['가격 기준 변화 설명', '금리 변화 설명', '기준일 설명', '자산별 표 설명', '나스닥100 확인 필요 사유 설명']) {
+      const tip = page.getByRole('button', { name })
+      await tip.scrollIntoViewIfNeeded()
+      await tip.click()
+      const box = (await page.getByRole('dialog').boundingBox())!
+      expect(box.x, name).toBeGreaterThanOrEqual(-0.5)
+      expect(box.x + box.width, name).toBeLessThanOrEqual(width + 0.5)
+      await page.keyboard.press('Escape')
+    }
+  })
+}

@@ -24,8 +24,9 @@ export interface HelpTipProps {
   title: string
   /** One entry per paragraph. */
   paragraphs: readonly ReactNode[]
-  /** `end` opens the popover leftwards, for a "?" near the right edge. A phone sheet spans the width either way. */
-  align?: 'start' | 'end'
+  /** `end` opens the popover leftwards, for a "?" near the right edge; `end-wide` only from 1024, for a "?" that is at the right edge only
+   * in the two-column layout. A phone sheet spans the width either way. */
+  align?: 'start' | 'end' | 'end-wide'
   testId?: string
 }
 
@@ -65,7 +66,7 @@ export function HelpTip({ title, paragraphs, align = 'start', testId }: HelpTipP
   const panel = `${id}-panel`
   return (
     // A press inside must not reach a row that opens a chart on click.
-    <span ref={wrap} className={`tip${align === 'end' ? ' tip--end' : ''}`} onClick={(event) => event.stopPropagation()}>
+    <span ref={wrap} className={align === 'start' ? 'tip' : `tip tip--${align}`} onClick={(event) => event.stopPropagation()}>
       <button ref={button} type="button" className="tip__btn" data-testid={testId} aria-label={`${title} 설명`} aria-expanded={open} aria-controls={open ? panel : undefined} onClick={() => (open ? close(true) : setOpenId(id))}>
         ?
       </button>

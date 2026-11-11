@@ -87,7 +87,7 @@ function Block({ block, mix, period }: { block: SummaryBlock; mix: AsOfMix; peri
         <span>{title}</span>
         <HelpTip
           title={rate ? '금리 변화' : '가격 기준 변화'}
-          align={rate ? 'end' : 'start'}
+          align={rate ? 'end-wide' : 'start'}
           paragraphs={[
             ...(rate ? RATE_HELP : PRICE_HELP),
             block.scaleText === null
