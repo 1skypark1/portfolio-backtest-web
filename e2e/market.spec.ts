@@ -1,7 +1,8 @@
-// The 시장 tab on the synthetic market fixture (e2e/fixtures/write-fixture.mjs): it opens from the address, draws one row
-// per market asset with its own currency and 기준일, explains an absent file, and never scrolls sideways.
+// The 시장 tab on the synthetic market fixture (e2e/fixtures/write-fixture.mjs): it opens from the address, draws the 시장 요약 and one row
+// per market asset with its own currency and 기준일, explains an absent file, and never scrolls sideways. Explanations open from a "?".
 
 import { expect, test } from './fixtures'
+import { fifteenAssets } from './fixtures/fifteen-assets'
 import { overflowOffenders } from './overflow'
 
 test('opens from #/market between 홈 and 리밸런스 and shows each asset on its own 기준일', async ({ page }) => {
@@ -28,7 +29,10 @@ test('marks a row that failed a check beside its numbers, and warns that the dat
   const krw = page.getByTestId('market-row-USDKRW')
   await expect(krw.getByTestId('market-badge-USDKRW')).toHaveText('확인 필요')
   await expect(krw).toContainText('1,456.03')
-  await expect(page.getByTestId('market-flag-USDKRW')).toContainText('하루 변동이 상한')
+  await expect(page.getByTestId('market-flag-USDKRW')).toContainText('확인 필요')
+  await expect(page.getByTestId('market-flag-USDKRW')).not.toContainText('하루 변동이 상한') // the reason is behind its "?"
+  await page.getByRole('button', { name: '원/달러 확인 필요 사유 설명' }).click()
+  await expect(page.getByRole('dialog', { name: '원/달러 확인 필요 사유' })).toContainText('하루 변동이 상한')
   await expect(page.getByTestId('market-row-SP500').getByText('확인 필요')).toHaveCount(0)
   // The fixture's latest 기준일 is in March 2025, long past the limit.
   await expect(page.getByTestId('market-stale')).toContainText('가장 최근 기준일 2025-03-04')
@@ -78,7 +82,8 @@ test('a column header sorts high to low, then low to high, then back to the conf
   await page.goto('/#/market')
   await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
   const order = () => page.locator('[data-testid^="market-row-"]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-testid')!.slice('market-row-'.length)))
-  const configOrder = await order()
+  // The table opens high to low on the summary's period (1M), not in the config order.
+  await expect(page.getByTestId('market-sort-change1m').locator('xpath=..')).toHaveAttribute('aria-sort', 'descending')
   const button = page.getByTestId('market-sort-ytd')
   await button.click()
   await expect(button.locator('xpath=..')).toHaveAttribute('aria-sort', 'descending')
@@ -95,7 +100,8 @@ test('a column header sorts high to low, then low to high, then back to the conf
   expect(asc.slice(0, -2)).toEqual(desc.slice(0, -2).reverse())
   await button.click()
   await expect(button.locator('xpath=..')).toHaveAttribute('aria-sort', 'none')
-  expect(await order()).toEqual(configOrder)
+  expect(await order()).toEqual(['SP500', 'KOSPI', 'NDX', 'UST10Y', 'USDKRW']) // the config order of the fixture
+  await expect(page.getByTestId('market-table-order')).toHaveText('설정 순서')
 })
 
 test('shows the sparkline and says 가격 기준 in the table header', async ({ page }) => {
@@ -166,3 +172,201 @@ for (const width of [320, 390]) {
     expect(await overflowOffenders(page)).toEqual([])
   })
 }
+
+// ---------------------------------------------------------------------------------------------------------------- 시장 요약
+
+const summaryRows = (page: import('@playwright/test').Page) => page.locator('[data-testid^="market-summary-row-"]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-testid')!.slice('market-summary-row-'.length)))
+const tableRows = (page: import('@playwright/test').Page) => page.locator('[data-testid^="market-row-"]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-testid')!.slice('market-row-'.length)))
+
+test.describe('the 시장 요약', () => {
+  test('sits above the table, opens on 1M and shows prices apart from the 금리 자산', async ({ page }) => {
+    await page.goto('/#/market')
+    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    const summary = page.getByTestId('market-summary')
+    await expect(summary).toBeVisible()
+    expect((await summary.boundingBox())!.y).toBeLessThan((await page.getByTestId('market-table').boundingBox())!.y)
+    await expect(page.getByTestId('market-period-1M')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('market-summary-block-price')).toContainText('가격 · 1M 높은 순')
+    await expect(page.getByTestId('market-summary-block-rate')).toContainText('금리 · 1M 높은 순')
+    expect(await page.getByTestId('market-summary-block-rate').locator('[data-testid^="market-summary-row-"]').count()).toBe(1)
+    await expect(page.getByTestId('market-summary-row-UST10Y')).toContainText('bp')
+  })
+
+  test('writes each asset\'s number as the table does, for every period', async ({ page }) => {
+    await page.goto('/#/market')
+    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    for (const label of ['1D', '1W', '1M', '3M', 'YTD', '1Y']) {
+      await page.getByTestId(`market-period-${label}`).click()
+      for (const id of await tableRows(page)) {
+        const inSummary = (await page.getByTestId(`market-summary-value-${id}`).textContent())!.trim()
+        const inTable = (await page.getByTestId(`market-row-${id}`).locator(`td[data-label="${label}"]`).textContent())!.trim()
+        expect(inSummary, `${id} ${label}`).toBe(inTable)
+      }
+    }
+  })
+
+  test('a period chip sorts the table on that period; a column header then sorts the table alone', async ({ page }) => {
+    await page.goto('/#/market')
+    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    await page.getByTestId('market-period-YTD').click()
+    await expect(page.getByTestId('market-period-YTD')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('market-summary-block-price')).toContainText('가격 · YTD 높은 순')
+    await expect(page.getByTestId('market-sort-ytd').locator('xpath=..')).toHaveAttribute('aria-sort', 'descending')
+    await expect(page.getByTestId('market-table-order')).toHaveText('YTD 높은 순')
+    // The summary's price order is the table's price order.
+    const priceRows = (await summaryRows(page)).filter((id) => id !== 'UST10Y')
+    expect((await tableRows(page)).filter((id) => id !== 'UST10Y')).toEqual(priceRows)
+    // A header press changes the table only: the chip stays where it was.
+    await page.getByTestId('market-sort-change3m').click()
+    await expect(page.getByTestId('market-table-order')).toHaveText('3M 높은 순')
+    await expect(page.getByTestId('market-period-YTD')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('market-summary-block-price')).toContainText('가격 · YTD 높은 순')
+    // The arrow keys move the chip.
+    await page.getByTestId('market-period-YTD').focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(page.getByTestId('market-period-1Y')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('market-period-1Y')).toBeFocused()
+  })
+
+  test('marks a row that failed a check without colour, shows a 금리 자산 in grey bp, and leaves a short series\' 52주 위치 blank', async ({ page }) => {
+    await page.goto('/#/market')
+    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    const ndx = page.getByTestId('market-summary-row-NDX')
+    await expect(ndx).toHaveAttribute('data-look', 'review')
+    await expect(ndx.getByTestId('market-summary-flag-NDX')).toHaveText('확인 필요')
+    const krw = page.getByTestId('market-summary-row-USDKRW') // failed a check but keeps its numbers
+    await expect(krw).toHaveAttribute('data-look', 'review')
+    await expect(krw.getByTestId('market-summary-value-USDKRW')).not.toHaveClass(/tone-(up|down)/)
+    await expect(page.getByTestId('market-summary-row-UST10Y')).toHaveAttribute('data-look', 'rate')
+    await expect(page.getByTestId('market-summary-row-SP500').locator('[data-position]')).toHaveAttribute('data-position', 'none') // three closes: no 52-week range
+    await expect(page.getByTestId('market-summary-row-KOSPI').locator('[data-position]')).not.toHaveAttribute('data-position', 'none')
+  })
+
+  test('names the 기준일 and how many assets are on another date; the count by date is behind the "?"', async ({ page }) => {
+    await page.goto('/#/market')
+    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    const line = page.getByTestId('market-summary-asof')
+    await expect(line).toContainText('기준일 2025-03-04 · 다른 날짜')
+    await expect(line).not.toContainText('2025-02-28: ')
+    await line.getByRole('button', { name: '기준일 설명' }).click()
+    await expect(page.getByRole('dialog', { name: '기준일' })).toContainText('2025-02-28: 1개')
+  })
+})
+
+// ---------------------------------------------------------------------------------------------------------------- "?" help
+
+test.describe('the "?" explanations', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  const priceTip = (page: import('@playwright/test').Page) => page.getByRole('button', { name: '가격 기준 변화 설명' })
+
+  test('stay hidden until pressed, then open beside the "?" and close with Escape, giving the focus back', async ({ page }) => {
+    await page.goto('/#/market')
+    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(priceTip(page)).toHaveAttribute('aria-expanded', 'false')
+    await priceTip(page).click()
+    const dialog = page.getByRole('dialog', { name: '가격 기준 변화' })
+    await expect(dialog).toContainText('분배금을 더하지 않은 종가')
+    await expect(dialog).toContainText('막대 길이는')
+    await expect(priceTip(page)).toHaveAttribute('aria-expanded', 'true')
+    const popover = (await dialog.boundingBox())!
+    const mark = (await priceTip(page).boundingBox())!
+    expect(popover.y).toBeGreaterThan(mark.y) // below the "?", a popover and not a sheet
+    expect(popover.y).toBeLessThan(mark.y + 60)
+    expect(popover.x + popover.width).toBeLessThanOrEqual(1440)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(priceTip(page)).toBeFocused()
+  })
+
+  test('one is open at a time, a press outside closes it, and the 닫기 button closes it', async ({ page }) => {
+    await page.goto('/#/market')
+    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    await priceTip(page).click()
+    await page.getByRole('button', { name: '금리 변화 설명' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(1)
+    await expect(page.getByRole('dialog', { name: '금리 변화' })).toContainText('회색')
+    await page.getByRole('heading', { name: '시장' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await priceTip(page).click()
+    await page.getByRole('dialog').getByRole('button', { name: '닫기' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(priceTip(page)).toBeFocused()
+  })
+
+  test('a "?" in a table row does not open that row\'s chart, and Escape closes it before an open chart', async ({ page }) => {
+    await page.goto('/#/market')
+    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    await page.getByRole('button', { name: '나스닥100 확인 필요 사유 설명' }).click()
+    await expect(page.getByRole('dialog', { name: '나스닥100 확인 필요 사유' })).toContainText('원천 파일이 없음')
+    await expect(page.getByTestId('market-detail')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await page.getByTestId('market-row-KOSPI').click()
+    await expect(page.getByTestId('market-detail')).toBeVisible()
+    await priceTip(page).click()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByTestId('market-detail')).toBeVisible() // the chart waited for its own Escape
+  })
+
+  test('the table\'s "?" holds the caption, and the heading says the order', async ({ page }) => {
+    await page.goto('/#/market')
+    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId('market-table-order')).toHaveText('1M 높은 순')
+    await page.getByRole('button', { name: '자산별 표 설명' }).click()
+    await expect(page.getByRole('dialog', { name: '자산별 표' })).toContainText('열 머리를 누르면')
+  })
+})
+
+test.describe('the "?" on a phone', () => {
+  test.use({ viewport: { width: 402, height: 874 } })
+
+  test('opens as a sheet from the bottom edge with a 닫기 button, over the tab bar, and a press outside closes it', async ({ page }) => {
+    await page.goto('/#/market')
+    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    await page.getByRole('button', { name: '가격 기준 변화 설명' }).click()
+    const dialog = page.getByRole('dialog', { name: '가격 기준 변화' })
+    await expect(dialog).toBeVisible()
+    const box = (await dialog.boundingBox())!
+    expect(box.x).toBe(0)
+    expect(box.width).toBe(402)
+    expect(Math.round(box.y + box.height)).toBe(874) // flush with the bottom edge
+    const nav = (await page.getByTestId('nav').boundingBox())!
+    expect(box.y).toBeLessThan(nav.y) // it covers the tab bar
+    // The 닫기 button is the thumb-size one.
+    expect((await dialog.getByRole('button', { name: '닫기' }).boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    expect(await overflowOffenders(page)).toEqual([])
+    await page.mouse.click(200, 60) // the dimmed area above the sheet
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+
+  test('the mark is 16px and takes the press in a 44px area', async ({ page }) => {
+    await page.goto('/#/market')
+    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    const tip = page.getByRole('button', { name: '가격 기준 변화 설명' })
+    const box = (await tip.boundingBox())!
+    expect(box.width).toBe(16)
+    // 15px beyond the mark, on its side, still opens it (the 44px area).
+    await page.mouse.click(box.x + box.width + 12, box.y + 8)
+    await expect(page.getByRole('dialog', { name: '가격 기준 변화' })).toBeVisible()
+  })
+})
+
+// ---------------------------------------------------------------------------------------------------------------- fifteen assets
+
+test.describe('fifteen assets on a phone', () => {
+  test.use({ viewport: { width: 402, height: 874 } })
+
+  test('the whole 시장 요약 ends above the first screen\'s bottom (the tab bar), without scrolling', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-11-11T03:00:00Z')) // the file is one day old: no stale-data banner above the summary
+    await page.route('**/data/market.json', (route) => route.fulfill({ json: { schemaVersion: 1, generatedAt: '2026-11-10T23:00:00+00:00', staleAfterTradingDays: 3, assets: fifteenAssets() } }))
+    await page.goto('/#/market')
+    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('[data-testid^="market-summary-row-"]')).toHaveCount(15)
+    const box = (await page.getByTestId('market-summary').boundingBox())!
+    const nav = (await page.getByTestId('nav').boundingBox())!
+    expect(box.y + box.height).toBeLessThan(nav.y - 8)
+    expect(await overflowOffenders(page)).toEqual([])
+  })
+})
