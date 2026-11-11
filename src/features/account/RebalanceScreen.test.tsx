@@ -9,15 +9,12 @@ import { PlanView } from './RebalanceScreen'
 
 /** The example plan in `state`, with every leg bound when it is executing (P13), read through the adapter. */
 async function renderPlan(state: string, funded = true, withSellsOnly = true): Promise<string> {
-  const raw = structuredClone(rawExamples.plan)
-  raw.plan.state = state
-  raw.plan.funded = funded
-  if (!withSellsOnly) raw.plan.alternatives = []
-  if (state === 'EXECUTING') for (const leg of raw.plan.legs) leg.match = 'matched'
-  const gateway = createMemoryGateway({ ...examples, plan: raw })
-  const plan = await gateway.getPlansCurrent()
-  if (!plan) throw new Error('no plan')
-  return renderToString(<PlanView gateway={gateway} plan={plan} halted={false} onChanged={() => {}} />)
+  return renderRaw((p) => {
+    p.state = state
+    p.funded = funded
+    if (!withSellsOnly) p.alternatives = []
+    if (state === 'EXECUTING') for (const leg of p.legs) leg.match = 'matched'
+  })
 }
 
 type RawPlan = (typeof rawExamples.plan)['plan']
@@ -92,14 +89,14 @@ describe('A plan short of dollars says each thing once and shows what to do (#44
   }
 
   it('says each part of the way out in one place: the dollars card has the two ways, the manual steps what to place', async () => {
-    for (const change of Object.values(SHORT_PLANS).slice(0, 2)) {
-      const html = await renderRaw(change)
+    for (const [name, binds] of [['short of dollars, with a sells-only plan', 1], ['not funded, with no sells', 0]] as const) {
+      const html = await renderRaw(SHORT_PLANS[name]!)
       // after the exchange, the next check computes the plan again
-      expect(count(html, '다음 점검에서')).toBe(1)
+      expect(count(html, '다음 점검에서'), name).toBe(1)
       // the buys come as a new plan once the sale money can be used
-      expect(count(html, '매도 대금을 쓸 수 있게 된 뒤')).toBe(1)
-      // sells placed in the Toss app bind to the sells-only plan
-      expect(count(html, '그 계획에 묶')).toBeLessThanOrEqual(1)
+      expect(count(html, '매도 대금을 쓸 수 있게 된 뒤'), name).toBe(1)
+      // sells placed in the Toss app bind to the sells-only plan, when there is one
+      expect(count(html, '그 계획에 묶'), name).toBe(binds)
     }
   })
 
@@ -110,7 +107,7 @@ describe('A plan short of dollars says each thing once and shows what to do (#44
     // the dollars card: the short and both ways out, and where the sells are placed
     for (const shown of ['달러 부족 — 이 계획의 매수는 지금 충당되지 않습니다', '환전하기.', '같은 날 처리되면 오늘 안에 낼 수 있습니다', '매도만 먼저.', '매도만 하는 계획이 따로 있습니다(충당됨)', '내는 법은 “토스 앱에서 직접 내기”에 있습니다', '매도 대금을 쓸 수 있게 된 뒤의 점검에서 매수 계획이 새로 나옵니다']) expect(html).toContain(shown)
     // the manual steps: what not to place and what it would do, what to place, and the way back to the two ways out
-    for (const shown of ['이 계획의 매수 주문은 아직 내지 않습니다', '달러가 부족한 계획에는 아무 주문도 묶이지 않고, 이 계획은 컷오프 뒤 첫 점검에서 만료됩니다', '이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다', '할 수 있는 일은 “달러” 카드에 있습니다', '매도는 따로 있는 “매도만” 계획으로 토스 앱에서 낼 수 있습니다', '주문 목록의 매도 줄에도 “묶임”으로 보입니다', '실행 중에는 새 계획이 나오지 않습니다', '컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다']) expect(html).toContain(shown)
+    for (const shown of ['이 계획의 매수 주문은 아직 내지 않습니다', '달러가 부족한 계획에는 아무 주문도 묶이지 않고, 이 계획은 컷오프 뒤 첫 점검에서 만료됩니다', '이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다', '할 수 있는 일은 “달러” 카드에 있습니다', '매도는 따로 있는 “매도만” 계획으로 토스 앱에서 낼 수 있습니다', '여기 보이는 계획의 매도 줄에도 “묶임”으로 보입니다', '실행 중에는 새 계획이 나오지 않습니다', '컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다']) expect(html).toContain(shown)
   })
 
   it('not funded with no sells: each buy row, the exchange, no sells-only plan, and what not to place', async () => {
@@ -123,12 +120,12 @@ describe('A plan short of dollars says each thing once and shows what to do (#44
 
   it('sells only: place the list as it is, before the cutoff, and nothing about a short', async () => {
     const html = await renderRaw(SHORT_PLANS['sells only']!)
-    expect(html).toContain('주문 목록의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다')
+    expect(html).toContain('이 계획의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다')
     expect(html).toContain('컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다')
     for (const absent of ['data-testid="plan-funding"', 'data-testid="leg-unfunded"', 'data-testid="manual-unfunded"']) expect(html).not.toContain(absent)
   })
 
-  it('points at cards by name, never by where they sit: from 1440 the steps are beside the list, not under it (#40)', async () => {
+  it('points at what is on the screen by name, never by where it sits: from 1440 the steps are beside the list, not under it (#40)', async () => {
     for (const change of Object.values(SHORT_PLANS)) {
       const html = await renderRaw(change)
       for (const where of ['위 주문 목록', '이 목록', '아래', '왼쪽', '오른쪽']) expect(html).not.toContain(where)

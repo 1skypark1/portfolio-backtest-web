@@ -221,11 +221,11 @@ export function PlanView({ gateway, plan, halted, onChanged, sideEnd }: { gatewa
           <Card title="토스 앱에서 직접 내기" testId="manual-guide" help={plan.funded ? { title: '낸 뒤에 일어나는 일', paragraphs: AFTER_PLACING_HELP } : undefined}>
             <p className="acct-value">이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.</p>
             <ol className="acct-steps">
-              {/* Cards are named, not placed: from 1440 these steps sit beside the list and the dollars card (#40, #44). What the
+              {/* Cards are named by their visible titles, not placed: from 1440 these steps sit beside the list and the dollars card (#40, #44). What the
                   short leaves the owner to do (exchange, or the sells first, and when the buys come back) is said once, in the
                   dollars card; these steps say what to place and what not to. */}
               {plan.funded ? (
-                <li>주문 목록의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.</li>
+                <li>이 계획의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.</li>
               ) : (
                 <li data-testid="manual-unfunded">
                   이 계획의 매수 주문은 아직 내지 않습니다. 달러가 부족한 계획에는 아무 주문도 묶이지 않고, 이 계획은 컷오프 뒤 첫 점검에서 만료됩니다. 이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다. 할 수 있는 일은 “달러” 카드에 있습니다.
@@ -233,7 +233,7 @@ export function PlanView({ gateway, plan, halted, onChanged, sideEnd }: { gatewa
               )}
               {!plan.funded && sellsOnly ? (
                 <li data-testid="manual-sells-only">
-                  매도는 따로 있는 “매도만” 계획으로 토스 앱에서 낼 수 있습니다. 매도는 그 계획에 묶이고(주문 목록의 매도 줄에도 “묶임”으로 보입니다), 다 묶이면 그 계획이 실행 중이 되었다가 체결되고 대사가 이상 없으면 완료됩니다. 실행 중에는 새 계획이 나오지 않습니다.
+                  매도는 따로 있는 “매도만” 계획으로 토스 앱에서 낼 수 있습니다. 매도는 그 계획에 묶이고(여기 보이는 계획의 매도 줄에도 “묶임”으로 보입니다), 다 묶이면 그 계획이 실행 중이 되었다가 체결되고 대사가 이상 없으면 완료됩니다. 실행 중에는 새 계획이 나오지 않습니다.
                 </li>
               ) : null}
               <li>
