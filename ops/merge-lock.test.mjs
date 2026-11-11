@@ -166,7 +166,7 @@ test('a data push also needs a check:data stamp', () => {
 })
 
 test('a docs-only push runs gitleaks and needs no stamp, e2e or cargo-deny', () => {
-  const r = ahead('docs/history.md')
+  const r = ahead('docs/log.md')
   const p = r.lock('push', 'claude/a')
   assert.equal(p.status, 0, p.stderr)
   assert.match(p.stdout, /docs-only push/)
@@ -210,7 +210,7 @@ test('a public build that leaves dist/data behind stops the push (#27)', () => {
 })
 
 test('the pre-push hook refuses a direct push to main and lets the helper and branches through', () => {
-  const r = ahead('docs/history.md')
+  const r = ahead('docs/log.md')
   r.git(r.work, 'config', 'core.hooksPath', hooksDir)
   const direct = r.run(r.work, 'git', ['push', 'origin', 'main'])
   assert.notEqual(direct.status, 0)
@@ -263,7 +263,7 @@ test('gate-stamp writes nothing from a linked worktree', () => {
 test('a stamp still counts after a docs-only commit, but not after a code commit', () => {
   const r = ahead('src/app.ts')
   r.stamp('check')
-  r.commitOn('claude/a', 'docs/history.md', 'claude/a')
+  r.commitOn('claude/a', 'docs/log.md', 'claude/a')
   r.git(r.work, 'merge', '-q', '--ff-only', 'claude/a')
   assert.equal(r.lock('push', 'claude/a').status, 0, 'the history line after the gate keeps the stamp valid')
 
@@ -321,6 +321,20 @@ test('.claude/hooks counts as code, since a tools test reads it', () => {
   assert.match(r.lock('push', 'claude/a').stderr, /no passing `npm run check`/)
 })
 
+test('.claude/settings.json counts as code, since two tools tests read it (#37)', () => {
+  const r = ahead('.claude/settings.json')
+  assert.match(r.lock('push', 'claude/a').stderr, /no passing `npm run check`/)
+})
+
+test('other .claude files and docs/ records stay docs-only (#37)', () => {
+  for (const file of ['.claude/agents/x.md', 'docs/notes.md', 'docs/harness/notes.md']) {
+    const r = ahead(file)
+    const p = r.lock('push', 'claude/a')
+    assert.equal(p.status, 0, `${file}: ${p.stderr}`)
+    assert.match(p.stdout, /docs-only push/, file)
+  }
+})
+
 test('the pre-commit hook refuses a plain commit on main and lets branches and merge commits through (F34)', () => {
   const r = repo()
   r.git(r.work, 'config', 'core.hooksPath', hooksDir)
@@ -374,11 +388,11 @@ function session(r, branch, file) {
 
 test('docs merges a docs-only branch into main, pushes it and gives the lock back', () => {
   const r = repo()
-  const wt = session(r, 'claude/d', 'docs/history.md')
+  const wt = session(r, 'claude/d', 'docs/log.md')
   const out = r.run(wt, 'bash', [script, 'docs', 'claude/d', '--wait', '0'])
   assert.equal(out.status, 0, out.stderr)
   assert.equal(r.git(r.origin, 'rev-parse', 'main'), r.git(r.work, 'rev-parse', 'main'))
-  assert.equal(r.git(r.work, 'show', 'main:docs/history.md'), 'docs/history.md')
+  assert.equal(r.git(r.work, 'show', 'main:docs/log.md'), 'docs/log.md')
   assert.equal(r.lock('status').stdout.trim(), 'free')
 })
 
