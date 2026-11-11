@@ -2,6 +2,12 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-11: `m6-install-5` 준비 (지휘 세션, Claude Opus 5.5)
+
+- 소유자가 "수정한 것이 앱에 안 보인다"고 했다. 설치한 앱은 게이트웨이가 태그 빌드의 `dist`를 서빙하므로(`/usr/local/lib/pbl/dist`) #38·#40·#41·#42의 화면 변경은 새 태그로 다시 설치해야 보인다.
+- 태그 `m6-install-5`를 이 커밋에 올린다. `m6-install-4..m6-install-5`에서 `crates/`·`Cargo.toml`·`Cargo.lock`·`rust-toolchain.toml` 차이는 0이고, 바뀐 것은 `src/`·`index.html`·`e2e/`·도구·문서다. 게이트(`check`, e2e, `build:public`)는 #42 병합 push에서 통과했다.
+- owner-steps에 [L4](m6/owner-steps.md#l4-네-번째-업그레이드-m6-install-5-화면-변경)를 더했다. L3을 안 했으면 L3 대신 L4를 하고 L3의 확인(43~46번)을 그대로 한다.
+
 ## 2026-11-11: #37–#42 지휘 기록, 판정과 라우팅 (지휘 세션, Claude Opus 5.5)
 
 - 소유자가 `/implement-spec #37~41`로 맡겼다. 상위 명세 없이 티켓 다섯이고 막는 관계는 #39 → #40·#41이다. frontier #37(Opus high), #38(Sonnet high), #39(Opus high, 프로토타입)를 한 턴에 열었고, #39에서 소유자가 B를 고른 뒤 #41(Sonnet high)을 열었다. #40(Sonnet high)은 #38과 앱 셸 스타일·`e2e/shell-frame.spec.ts`가 겹쳐 #38 병합 직후 열었다. 소유자가 #39에서 앱 전체 "?" 설명 방식을 요청해 카드로 올렸고 승인받아 [#42](https://github.com/1skypark1/portfolio-backtest-web/issues/42)를 만들었다(#41에 막힘). #42는 #40과 계좌 화면 파일이 겹쳐 #40 병합 뒤 열었다. 여섯 워커 모두 배너가 라우팅과 맞았고, 병합된 다섯은 보관 세 조건을 확인한 뒤 보관했다. #39는 커밋 없이 이슈 댓글로 결정을 남겨 지휘 세션이 닫았다. 시안 페이지는 `.runtime/prototypes/39/`(커밋·게시 없음).
