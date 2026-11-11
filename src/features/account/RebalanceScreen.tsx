@@ -136,9 +136,11 @@ export function PlanView({ gateway, plan, halted, onChanged, sideEnd }: { gatewa
                   <p className="acct-leg__match" data-match={leg.match}>
                     {MATCH_LABEL[leg.match] ?? leg.match}
                   </p>
+                  {/* A label on every buy row, like the match label above it: the sentences about the short are said once, in the
+                      dollars card and the manual steps (#44). */}
                   {!plan.funded && leg.side === 'BUY' ? (
                     <p className="acct-leg__warn" data-testid="leg-unfunded">
-                      달러가 부족해 이 매수는 지금 내지 않습니다.
+                      달러 부족 · 지금 내지 않음
                     </p>
                   ) : null}
                 </li>
@@ -192,7 +194,7 @@ export function PlanView({ gateway, plan, halted, onChanged, sideEnd }: { gatewa
                   <li>
                     <strong>매도만 먼저.</strong>{' '}
                     {sellsOnly
-                      ? `매도만 하는 계획이 따로 있습니다(${sellsOnly.funded ? '충당됨' : '충당 안 됨'}). 토스 앱에서 낸 매도는 그 계획에 묶입니다. 매도 대금을 쓸 수 있게 된 뒤의 점검에서 매수 계획이 새로 나옵니다.`
+                      ? `매도만 하는 계획이 따로 있습니다(${sellsOnly.funded ? '충당됨' : '충당 안 됨'}). 내는 법은 “토스 앱에서 직접 내기”에 있습니다. 매도 대금을 쓸 수 있게 된 뒤의 점검에서 매수 계획이 새로 나옵니다.`
                       : '매도만 하는 계획은 지금 없습니다. 매도 대금을 쓸 수 있게 된 뒤의 점검에서 매수 계획이 새로 나옵니다.'}
                   </li>
                 </ol>
@@ -219,16 +221,19 @@ export function PlanView({ gateway, plan, halted, onChanged, sideEnd }: { gatewa
           <Card title="토스 앱에서 직접 내기" testId="manual-guide" help={plan.funded ? { title: '낸 뒤에 일어나는 일', paragraphs: AFTER_PLACING_HELP } : undefined}>
             <p className="acct-value">이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.</p>
             <ol className="acct-steps">
+              {/* Cards are named, not placed: from 1440 these steps sit beside the list and the dollars card (#40, #44). What the
+                  short leaves the owner to do (exchange, or the sells first, and when the buys come back) is said once, in the
+                  dollars card; these steps say what to place and what not to. */}
               {plan.funded ? (
-                <li>위 주문 목록의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.</li>
+                <li>주문 목록의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.</li>
               ) : (
                 <li data-testid="manual-unfunded">
-                  달러가 부족하니 이 계획의 매수 주문은 아직 내지 않습니다. 달러가 부족한 계획에는 아무 주문도 묶이지 않고, 이 계획은 컷오프 뒤 첫 점검에서 만료됩니다. 이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다. 환전한 뒤 다음 점검에서 새로 나오는 계획을 기다립니다.
+                  이 계획의 매수 주문은 아직 내지 않습니다. 달러가 부족한 계획에는 아무 주문도 묶이지 않고, 이 계획은 컷오프 뒤 첫 점검에서 만료됩니다. 이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다. 할 수 있는 일은 “달러” 카드에 있습니다.
                 </li>
               )}
               {!plan.funded && sellsOnly ? (
                 <li data-testid="manual-sells-only">
-                  매도는 따로 있는 “매도만” 계획으로 토스 앱에서 낼 수 있습니다. 매도는 그 계획에 묶이고(이 목록의 매도 줄에도 “묶임”으로 보입니다), 다 묶이면 그 계획이 실행 중이 되었다가 체결되고 대사가 이상 없으면 완료됩니다. 실행 중에는 새 계획이 나오지 않고, 매수는 매도 대금을 쓸 수 있게 된 뒤의 점검에서 새 계획으로 나옵니다.
+                  매도는 따로 있는 “매도만” 계획으로 토스 앱에서 낼 수 있습니다. 매도는 그 계획에 묶이고(주문 목록의 매도 줄에도 “묶임”으로 보입니다), 다 묶이면 그 계획이 실행 중이 되었다가 체결되고 대사가 이상 없으면 완료됩니다. 실행 중에는 새 계획이 나오지 않습니다.
                 </li>
               ) : null}
               <li>

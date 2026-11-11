@@ -149,7 +149,7 @@ for (const { name, width, height } of WIDTHS) {
       const gw = freshGateway()
       await start(page, gw)
       await openTab(page, 'rebalance')
-      await expect(page.getByTestId('leg-unfunded')).toContainText('내지 않습니다')
+      await expect(page.getByTestId('leg-unfunded')).toContainText('지금 내지 않음')
       await expect(page.getByTestId('plan-funding')).toContainText('달러 부족')
       await expect(page.getByTestId('plan-funding')).toContainText('환전하기')
       await expect(page.getByTestId('plan-funding')).toContainText('매도만 먼저')

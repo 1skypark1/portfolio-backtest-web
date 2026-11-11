@@ -459,7 +459,7 @@ test.describe('rebalance', () => {
     await expect(leg).toHaveAttribute('data-match', 'none')
     await expect(page.getByTestId('manual-guide')).toContainText('토스 앱')
     // A buy that is not covered is not to be placed: the leg and the guide both say so.
-    await expect(page.getByTestId('leg-unfunded')).toContainText('내지 않습니다')
+    await expect(page.getByTestId('leg-unfunded')).toContainText('지금 내지 않음')
     await expect(page.getByTestId('manual-unfunded')).toContainText('아직 내지 않습니다')
     await expect(page.getByTestId('plan-after')).toContainText('AAA')
     // The note on the denominator opens from the "?" on the card (#42).
