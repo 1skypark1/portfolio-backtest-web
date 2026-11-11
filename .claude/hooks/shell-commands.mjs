@@ -5,7 +5,7 @@
  * skipped, and a call counts only at a command position: after VAR=value assignments and the prefixes env, nohup, exec,
  * command, builtin, time, sudo, doas, xargs, nice, `!`, `{` and shell keywords (if, then, do, else, elif, while, until; with
  * their flags), and after find's -exec/-execdir/-ok/-okdir. Words inside quotes are arguments of whatever precedes them, so
- * `git commit -m "use sed -i"` passes. With `shellStrings`, the script of `bash -c`, `sh -c`, `zsh -c` and `dash -c` (also in a
+ * `git commit -m "never run pkill"` passes. With `shellStrings`, the script of `bash -c`, `sh -c`, `zsh -c` and `dash -c` (also in a
  * cluster such as -lc) is read the same way. Not parsed: backticks inside double quotes, `$(…)` inside double quotes. A command
  * it cannot parse (an unterminated quote) matches nothing. */
 

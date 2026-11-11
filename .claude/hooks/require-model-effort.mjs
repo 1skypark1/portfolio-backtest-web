@@ -44,7 +44,7 @@ function mask(command) {
 
 // A start at a command position: line start, after ; & | ( { ! or then/do/else, after optional VAR=value and
 // env/nohup/exec/command/time/xargs/sudo prefixes and a path. Token classes stop at separators, so the scan stays
-// linear on long lines (review 2026-11-10). Not detected: a start inside a quoted `bash -c` string or backticks.
+// linear on long lines (tested in require-model-effort.test.mjs). Not detected: a start inside a quoted `bash -c` string or backticks.
 const PARADEV_START = /(?:^|[;&|(\n{!]|(?<=[\s;&|(])(?:then|do|else)(?=[ \t]))[ \t]*(?:(?:[A-Za-z_]\w*=[^\s;&|({!]*|env|nohup|exec|command|time|xargs|sudo)[ \t]+)*(?:[^\s;&|({!]*\/)?(?:superset|paradev)[ \t]+(?:workspaces|agents)[ \t]+create\b/g;
 const flag = (segment, name) => new RegExp(`(?:^|\\s)--${name}(?:=|\\s+)(?!-)\\S`).test(segment);
 
