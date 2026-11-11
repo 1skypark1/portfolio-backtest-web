@@ -2,23 +2,34 @@
 // (docs/CONTRACT.md §8.5 P11, P13; ADR 0002). Server rendering is enough: nothing here waits on the browser.
 
 import { renderToString } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createMemoryGateway } from '../../api/memoryGateway'
 import { examples, rawExamples } from '../../test-support/gatewayExamples'
 import { PlanView } from './RebalanceScreen'
 
-/** The example plan in `state`, with every leg bound when it is executing (P13), read through the adapter. */
-async function renderPlan(state: string, funded = true, withSellsOnly = true): Promise<string> {
-  return renderRaw((p) => {
-    p.state = state
-    p.funded = funded
-    if (!withSellsOnly) p.alternatives = []
-    if (state === 'EXECUTING') for (const leg of p.legs) leg.match = 'matched'
-  })
-}
+// A "?" keeps its text out of the markup until it is opened. `render(..., { helpOpen: true })` renders every "?" opened, so the
+// sentences behind it are read like the rest of the screen; every other render keeps the real, closed "?".
+const tips = vi.hoisted(() => ({ open: false }))
+vi.mock('../../components/HelpTip', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../components/HelpTip')>()
+  return {
+    ...real,
+    HelpTip: (props: import('../../components/HelpTip').HelpTipProps) =>
+      tips.open ? (
+        <span data-testid="help-open">
+          {props.paragraphs.map((paragraph, i) => (
+            <span key={i}>{paragraph}</span>
+          ))}
+        </span>
+      ) : (
+        <real.HelpTip {...props} />
+      ),
+  }
+})
 
 type RawPlan = (typeof rawExamples.plan)['plan']
 type RawLeg = RawPlan['legs'][number]
+type PlanChange = (p: RawPlan) => void
 
 const leg = (legNo: number, symbol: string, side: 'BUY' | 'SELL', qty: number): RawLeg => ({
   ...rawExamples.plan.plan.legs[0]!,
@@ -28,11 +39,21 @@ const leg = (legNo: number, symbol: string, side: 'BUY' | 'SELL', qty: number): 
   qty,
 })
 
+/** The example plan in `state`, with every leg bound when it is executing (P13). */
+const inState =
+  (state: string, { funded = true, withSellsOnly = true }: { funded?: boolean; withSellsOnly?: boolean } = {}): PlanChange =>
+  (p) => {
+    p.state = state
+    p.funded = funded
+    if (!withSellsOnly) p.alternatives = []
+    if (state === 'EXECUTING') for (const l of p.legs) l.match = 'matched'
+  }
+
 /**
  * The three plans a short of dollars leads to (#44), from the canonical example: a full plan short of dollars with its
  * sells-only plan beside it, one with no sells (so no sells-only plan), and the sells-only plan itself once it is the plan shown.
  */
-const SHORT_PLANS: Record<string, (p: RawPlan) => void> = {
+const SHORT_PLANS = {
   'short of dollars, with a sells-only plan': (p) => {
     p.legs = [leg(1, 'AAA', 'BUY', 3), leg(2, 'BBB', 'BUY', 2), leg(3, 'CCC', 'SELL', 4)]
   },
@@ -46,15 +67,21 @@ const SHORT_PLANS: Record<string, (p: RawPlan) => void> = {
     p.legs = [leg(1, 'CCC', 'SELL', 4)]
     p.alternatives = []
   },
-}
+} as const satisfies Record<string, PlanChange>
 
-async function renderRaw(change: (p: RawPlan) => void): Promise<string> {
+/** The plan card for the example plan changed by `change`, read through the adapter. */
+async function renderPlan(change: PlanChange, { helpOpen = false }: { helpOpen?: boolean } = {}): Promise<string> {
   const raw = structuredClone(rawExamples.plan)
   change(raw.plan)
   const gateway = createMemoryGateway({ ...examples, plan: raw })
   const plan = await gateway.getPlansCurrent()
   if (!plan) throw new Error('no plan')
-  return renderToString(<PlanView gateway={gateway} plan={plan} halted={false} onChanged={() => {}} />)
+  tips.open = helpOpen
+  try {
+    return renderToString(<PlanView gateway={gateway} plan={plan} halted={false} onChanged={() => {}} />)
+  } finally {
+    tips.open = false
+  }
 }
 
 /** The sentences the screen shows (a "?" keeps its text out of the markup until it is opened), each ending in "다.". */
@@ -77,20 +104,20 @@ const count = (html: string, phrase: string): number => html.split(phrase).lengt
 describe('A plan short of dollars says each thing once and shows what to do (#44)', () => {
   for (const [name, change] of Object.entries(SHORT_PLANS)) {
     it(`no sentence appears twice: ${name}`, async () => {
-      const html = await renderRaw(change)
+      const html = await renderPlan(change)
       expect(sentences(html).length).toBeGreaterThan(3)
       expect(repeated(sentences(html))).toEqual([])
     })
   }
   for (const state of ['PROPOSED', 'EXECUTING']) {
     it(`no sentence appears twice on a funded plan: ${state}`, async () => {
-      expect(repeated(sentences(await renderPlan(state)))).toEqual([])
+      expect(repeated(sentences(await renderPlan(inState(state))))).toEqual([])
     })
   }
 
   it('says each part of the way out in one place: the dollars card has the two ways, the manual steps what to place', async () => {
     for (const [name, binds] of [['short of dollars, with a sells-only plan', 1], ['not funded, with no sells', 0]] as const) {
-      const html = await renderRaw(SHORT_PLANS[name]!)
+      const html = await renderPlan(SHORT_PLANS[name])
       // after the exchange, the next check computes the plan again
       expect(count(html, '다음 점검에서'), name).toBe(1)
       // the buys come as a new plan once the sale money can be used
@@ -101,17 +128,29 @@ describe('A plan short of dollars says each thing once and shows what to do (#44
   })
 
   it('short of dollars with a sells-only plan: each buy row, both ways out, and what to place and not to place', async () => {
-    const html = await renderRaw(SHORT_PLANS['short of dollars, with a sells-only plan']!)
+    const html = await renderPlan(SHORT_PLANS['short of dollars, with a sells-only plan'])
     expect(count(html, 'data-testid="leg-unfunded"')).toBe(2)
     expect(count(html, '달러 부족 · 지금 내지 않음')).toBe(2)
     // the dollars card: the short and both ways out, and where the sells are placed
-    for (const shown of ['달러 부족 — 이 계획의 매수는 지금 충당되지 않습니다', '환전하기.', '같은 날 처리되면 오늘 안에 낼 수 있습니다', '매도만 먼저.', '매도만 하는 계획이 따로 있습니다(충당됨)', '내는 법은 “토스 앱에서 직접 내기”에 있습니다', '매도 대금을 쓸 수 있게 된 뒤의 점검에서 매수 계획이 새로 나옵니다']) expect(html).toContain(shown)
+    for (const shown of ['달러 부족 — 이 계획의 매수는 지금 충당되지 않습니다', '환전하기.', '같은 날 처리되면 다시 계산되어 새로 나온 계획을 오늘 안에 낼 수 있습니다', '매도만 먼저.', '매도만 하는 계획이 따로 있습니다(충당됨)', '내는 법은 “토스 앱에서 직접 내기”에 있습니다', '매도 대금을 쓸 수 있게 된 뒤의 점검에서 매수 계획이 새로 나옵니다']) expect(html).toContain(shown)
     // the manual steps: what not to place and what it would do, what to place, and the way back to the two ways out
     for (const shown of ['이 계획의 매수 주문은 아직 내지 않습니다', '달러가 부족한 계획에는 아무 주문도 묶이지 않고, 이 계획은 컷오프 뒤 첫 점검에서 만료됩니다', '이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다', '할 수 있는 일은 “달러” 카드에 있습니다', '매도는 따로 있는 “매도만” 계획으로 토스 앱에서 낼 수 있습니다', '여기 보이는 계획의 매도 줄에도 “묶임”으로 보입니다', '실행 중에는 새 계획이 나오지 않습니다', '컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다']) expect(html).toContain(shown)
   })
 
+  it('names what the exchange lets the owner place: the plan that is computed again, not this plan', async () => {
+    for (const name of ['short of dollars, with a sells-only plan', 'not funded, with no sells'] as const) {
+      const html = await renderPlan(SHORT_PLANS[name], { helpOpen: true })
+      // the dollars card says the next check computes the plan again and that the plan placed the same day is the new one
+      expect(html, name).toContain('달러를 채우면 다음 점검에서 계획을 다시 계산합니다.')
+      expect(html, name).not.toContain('오늘 안에 낼 수 있습니다. ')
+      expect(html, name).not.toContain('같은 계획을 다시 계산')
+      // this plan's buys stay unplaceable: they bind to no plan
+      expect(html, name).toContain('이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다')
+    }
+  })
+
   it('not funded with no sells: each buy row, the exchange, no sells-only plan, and what not to place', async () => {
-    const html = await renderRaw(SHORT_PLANS['not funded, with no sells']!)
+    const html = await renderPlan(SHORT_PLANS['not funded, with no sells'])
     expect(count(html, '달러 부족 · 지금 내지 않음')).toBe(2)
     for (const shown of ['환전하기.', '매도만 하는 계획은 지금 없습니다', '이 계획의 매수 주문은 아직 내지 않습니다', '할 수 있는 일은 “달러” 카드에 있습니다']) expect(html).toContain(shown)
     expect(html).not.toContain('data-testid="manual-sells-only"')
@@ -119,15 +158,18 @@ describe('A plan short of dollars says each thing once and shows what to do (#44
   })
 
   it('sells only: place the list as it is, before the cutoff, and nothing about a short', async () => {
-    const html = await renderRaw(SHORT_PLANS['sells only']!)
+    const html = await renderPlan(SHORT_PLANS['sells only'])
     expect(html).toContain('이 계획의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다')
     expect(html).toContain('컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다')
     for (const absent of ['data-testid="plan-funding"', 'data-testid="leg-unfunded"', 'data-testid="manual-unfunded"']) expect(html).not.toContain(absent)
   })
 
   it('points at what is on the screen by name, never by where it sits: from 1440 the steps are beside the list, not under it (#40)', async () => {
-    for (const change of Object.values(SHORT_PLANS)) {
-      const html = await renderRaw(change)
+    // every "?" is rendered opened, so the sentences behind it (the funded plan's "what happens after you place it") are read too
+    const changes = [...Object.values(SHORT_PLANS), inState('PROPOSED'), inState('EXECUTING')]
+    for (const change of changes) {
+      const html = await renderPlan(change, { helpOpen: true })
+      expect(html).toContain('data-testid="help-open"')
       for (const where of ['위 주문 목록', '이 목록', '아래', '왼쪽', '오른쪽']) expect(html).not.toContain(where)
     }
   })
@@ -135,7 +177,7 @@ describe('A plan short of dollars says each thing once and shows what to do (#44
 
 describe('The plan card', () => {
   it('shows an executing plan as executing, waiting for its fills past the cutoff, with nothing to skip', async () => {
-    const html = await renderPlan('EXECUTING')
+    const html = await renderPlan(inState('EXECUTING'))
     expect(html).toContain('data-state="EXECUTING"')
     expect(html).toContain('실행 중')
     expect(html).toContain('data-testid="plan-executing"')
@@ -145,7 +187,7 @@ describe('The plan card', () => {
 
   it('names the cutoff as the cutoff, never as the close', async () => {
     for (const state of ['PROPOSED', 'EXECUTING']) {
-      const html = await renderPlan(state)
+      const html = await renderPlan(inState(state))
       expect(html).toContain('컷오프')
       expect(html).not.toContain('마감 시각')
     }
@@ -153,7 +195,7 @@ describe('The plan card', () => {
 
   it('tells the owner that an unfunded plan binds nothing, and that sells bind to the sells-only plan when there is one (#30)', async () => {
     // P13: only funded plans are binding candidates
-    const html = await renderPlan('PROPOSED', false)
+    const html = await renderPlan(inState('PROPOSED', { funded: false }))
     expect(html).toContain('data-testid="manual-unfunded"')
     expect(html).toContain('아무 주문도 묶이지 않고')
     expect(html).toContain('어느 계획에도 묶이지 않습니다')
@@ -165,13 +207,13 @@ describe('The plan card', () => {
     expect(html).not.toContain('낸 뒤에 일어나는 일 설명')
 
     // an unfunded plan with no sells (no `sellsOnly` is made): nothing about a sells-only plan
-    const alone = await renderPlan('PROPOSED', false, false)
+    const alone = await renderPlan(inState('PROPOSED', { funded: false, withSellsOnly: false }))
     expect(alone).toContain('아무 주문도 묶이지 않고')
     expect(alone).not.toContain('data-testid="manual-sells-only"')
     expect(alone).not.toContain('“매도만” 계획')
 
     // a funded plan has its binding steps, behind the "?" on the card (#42): the Toss instruction stays on the screen
-    const funded = await renderPlan('PROPOSED')
+    const funded = await renderPlan(inState('PROPOSED'))
     expect(funded).toContain('낸 뒤에 일어나는 일 설명')
     expect(funded).toContain('그대로 토스 앱에서 냅니다')
     expect(funded).not.toContain('“묶임”으로 바뀝니다')
@@ -179,7 +221,7 @@ describe('The plan card', () => {
   })
 
   it('keeps the explanations behind a "?" and the facts and warnings on the screen (#42)', async () => {
-    const html = await renderPlan('PROPOSED', false)
+    const html = await renderPlan(inState('PROPOSED', { funded: false }))
     // behind a "?": the denominator of the weights, what skipping does, the early-close note of the cutoff
     for (const name of ['변경 후 비중 설명', '건너뛰기 설명', '컷오프 설명']) expect(html).toContain(name)
     for (const hidden of ['분모가 달라', '같은 이유와 같은 이탈 종목이면', '조기 마감일은']) expect(html).not.toContain(hidden)
@@ -188,7 +230,7 @@ describe('The plan card', () => {
   })
 
   it('says only the fact on an executing plan and opens the rest from the "?" beside its state (#42)', async () => {
-    const html = await renderPlan('EXECUTING')
+    const html = await renderPlan(inState('EXECUTING'))
     expect(html).toContain('모든 다리가 묶였습니다.')
     expect(html).toContain('실행 중 설명')
     expect(html).not.toContain('컷오프(')
@@ -196,7 +238,7 @@ describe('The plan card', () => {
   })
 
   it('puts the plan, its dollars and the weights after it in the main column, and the manual steps, skip and the aside in the side column (#40)', async () => {
-    const html = await renderPlan('PROPOSED')
+    const html = await renderPlan(inState('PROPOSED'))
     const main = html.indexOf('acct-col--main')
     const side = html.indexOf('acct-col--side')
     expect(main).toBeGreaterThan(-1)
@@ -215,7 +257,7 @@ describe('The plan card', () => {
   })
 
   it('shows a proposed plan with its cutoff and the skip button', async () => {
-    const html = await renderPlan('PROPOSED')
+    const html = await renderPlan(inState('PROPOSED'))
     expect(html).toContain('검토 대기')
     expect(html).toContain('data-testid="skip-button"')
     expect(html).not.toContain('data-testid="plan-executing"')

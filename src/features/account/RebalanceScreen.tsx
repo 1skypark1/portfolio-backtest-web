@@ -55,7 +55,7 @@ export function RebalanceScreen() {
 
 // The note under the weights after a plan, opened from the "?" on the card (#42).
 const AFTER_PLACING_HELP = [
-  '낸 뒤 다음 점검에서 주문이 이 목록과 맞으면 “묶임”으로 바뀝니다. 수량이 다르면 “수량이 다름”으로 보입니다.',
+  '낸 뒤 다음 점검에서 주문이 이 계획과 맞으면 “묶임”으로 바뀝니다. 수량이 다르면 “수량이 다름”으로 보입니다.',
   '모든 다리가 묶이면 계획은 “실행 중”이 되고, 컷오프가 지나도 만료되지 않습니다. 묶인 주문이 모두 체결되고 대사가 이상 없으면 완료됩니다. 종가에 체결되면 마감 뒤 점검에서 완료됩니다.',
   '묶인 주문이 체결되지 않거나 일부만 체결된 채 끝나면, 또는 컷오프까지 일부 다리만 묶이면 계획은 만료됩니다. 실행 중에는 새 계획이 나오지 않습니다.',
 ] as const
@@ -189,7 +189,7 @@ export function PlanView({ gateway, plan, halted, onChanged, sideEnd }: { gatewa
                 <p className="acct-funding__title">달러 부족 — 이 계획의 매수는 지금 충당되지 않습니다</p>
                 <ol className="acct-steps">
                   <li>
-                    <strong>환전하기.</strong> 달러를 채우면 다음 점검에서 같은 계획을 다시 계산합니다. 같은 날 처리되면 오늘 안에 낼 수 있습니다.
+                    <strong>환전하기.</strong> 달러를 채우면 다음 점검에서 계획을 다시 계산합니다. 같은 날 처리되면 다시 계산되어 새로 나온 계획을 오늘 안에 낼 수 있습니다.
                   </li>
                   <li>
                     <strong>매도만 먼저.</strong>{' '}
