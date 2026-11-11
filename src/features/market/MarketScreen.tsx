@@ -10,7 +10,7 @@ import { HelpTip } from '../../components/HelpTip'
 import { pct, plain, signedPct } from '../../lib/format'
 import { MarketChart } from './MarketChart'
 import { MarketSummary } from './MarketSummary'
-import { changeText, changeTone, DEFAULT_PERIOD, periodKey, type MarketPeriod } from './summaryModel'
+import { changeLook, changeText, DEFAULT_PERIOD, periodKey, type MarketPeriod } from './summaryModel'
 import { marketStaleness, sortMarketRows, summarizeMarketAsset, type MarketRow, type MarketSeries, type MarketSortKey, type SortDirection } from '../../lib/market'
 
 const UPDATE_COMMAND = '.venv/bin/python scripts/update_data.py --incremental'
@@ -212,10 +212,15 @@ function MarketTable({ rows, series, period, sort, onSort }: { rows: readonly Ma
   )
 }
 
-function Change({ value, kind }: { value: number | null; kind: MarketRow['kind'] }) {
+function Change({ value, row }: { value: number | null; row: MarketRow }) {
   if (value === null) return <span className="mkt__none" title="비교할 종가가 모자랍니다">—</span>
-  // The colour follows the number as shown (summaryModel.ts writes it, as the summary does): a change that rounds to 0bp is not drawn up or down.
-  return <span className={`tone-${changeTone(value, kind)}`}>{changeText(value, kind)}</span>
+  // The look comes from the rule the 시장 요약 uses (summaryModel.ts changeLook): a price's sign, a 금리 자산 neutral, a failed check uncoloured.
+  const look = changeLook(value, row)
+  return (
+    <span className={look === 'rate' || look === 'review' ? 'mkt__chg' : `mkt__chg tone-${look}`} data-look={look}>
+      {changeText(value, row.kind)}
+    </span>
+  )
 }
 
 /** A ratio of a level (고점 대비, 최대 낙폭, 변동성) means nothing for a 금리 자산: the cell says so instead of staying blank. */
@@ -306,12 +311,12 @@ function MarketRowView({ row, chosenKey, selected, onOpen }: { row: MarketRow; c
           </>
         )}
       </td>
-      <td data-label="1D"{...period('change1d')}><Change value={row.change1d} kind={row.kind} /></td>
-      <td data-label="1W"{...period('change1w')}><Change value={row.change1w} kind={row.kind} /></td>
-      <td data-label="1M"{...period('change1m')}><Change value={row.change1m} kind={row.kind} /></td>
-      <td data-label="3M"{...period('change3m')}><Change value={row.change3m} kind={row.kind} /></td>
-      <td data-label="YTD"{...period('ytd')}><Change value={row.ytd} kind={row.kind} /></td>
-      <td data-label="1Y"{...period('change1y')}><Change value={row.change1y} kind={row.kind} /></td>
+      <td data-label="1D"{...period('change1d')}><Change row={row} value={row.change1d} /></td>
+      <td data-label="1W"{...period('change1w')}><Change row={row} value={row.change1w} /></td>
+      <td data-label="1M"{...period('change1m')}><Change row={row} value={row.change1m} /></td>
+      <td data-label="3M"{...period('change3m')}><Change row={row} value={row.change3m} /></td>
+      <td data-label="YTD"{...period('ytd')}><Change row={row} value={row.ytd} /></td>
+      <td data-label="1Y"{...period('change1y')}><Change row={row} value={row.change1y} /></td>
       <td data-label="전고점 대비">{row.kind === 'rate' ? <NotForRate /> : <FromHigh value={row.fromPeak} date={row.peakDate} />}</td>
       <td data-label="52주 고점 대비">{row.kind === 'rate' ? <NotForRate /> : <FromHigh value={row.fromHigh52} date={row.high52Date} />}</td>
       <td data-label="52주 범위"><RangeBar row={row} /></td>

@@ -242,6 +242,28 @@ test.describe('the 시장 요약', () => {
     await expect(page.getByTestId('market-summary-row-KOSPI').locator('[data-position]')).not.toHaveAttribute('data-position', 'none')
   })
 
+  test('the table draws a 금리 자산 and a row that failed a check in the colour the summary draws them, and a sound price in its sign', async ({ page }) => {
+    await page.goto('/#/market')
+    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    const color = (locator: import('@playwright/test').Locator) => locator.evaluate((el) => getComputedStyle(el).color)
+    const tableChanges = (id: string) => page.getByTestId(`market-row-${id}`).locator('td[data-label] > .mkt__chg')
+    for (const [id, look] of [['UST10Y', 'rate'], ['USDKRW', 'review']] as const) {
+      const summaryColor = await color(page.getByTestId(`market-summary-value-${id}`))
+      const cells = tableChanges(id)
+      expect(await cells.count(), id).toBeGreaterThan(0)
+      for (const cell of await cells.all()) {
+        await expect(cell).toHaveAttribute('data-look', look)
+        await expect(cell).not.toHaveClass(/tone-/)
+        expect(await color(cell), id).toBe(summaryColor)
+      }
+    }
+    // A sound price keeps the colour of its sign: S&P500 fell on 1D (−1.22%), drawn apart from the neutral ink of a 금리 자산.
+    const sp1d = page.getByTestId('market-row-SP500').locator('td[data-label="1D"] > .mkt__chg')
+    await expect(sp1d).toHaveText('−1.22%')
+    await expect(sp1d).toHaveClass(/tone-down/)
+    expect(await color(sp1d)).not.toBe(await color(page.getByTestId('market-summary-value-UST10Y')))
+  })
+
   test('names the 기준일 and how many assets are on another date; the count by date is behind the "?"', async ({ page }) => {
     await page.goto('/#/market')
     await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
