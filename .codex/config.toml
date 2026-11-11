@@ -1,0 +1,18 @@
+# Project-level Codex settings for Portfolio Backtest Lab (read by Codex workers in Paradev workspaces).
+# Codex is used as a ticket worker only; see docs/harness/process.md ("Codex 워커").
+model = "gpt-6.1-sol"
+model_reasoning_effort = "medium"
+approval_policy = "on-request"
+approvals_reviewer = "auto_review"
+sandbox_mode = "workspace-write"
+web_search = "disabled"
+default_permissions = ":workspace"
+
+[sandbox_workspace_write]
+network_access = true
+exclude_tmpdir_env_var = true
+exclude_slash_tmp = true
+
+[shell_environment_policy]
+inherit = "core"
+ignore_default_excludes = false
