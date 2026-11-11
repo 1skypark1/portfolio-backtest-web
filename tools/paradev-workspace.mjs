@@ -7,13 +7,13 @@
  *
  * setup copies the ignored local Claude settings (`.claude/settings.local.json`) from the original checkout, only when
  * present and never over an existing file. Nothing else is copied: the real data stays in the original checkout, where
- * the data gates run (AGENTS.md). It then reserves a block of ten ports (5600-5609, 5610-5619, ... up to 5999) for the
+ * the data gates run (AGENTS.md). It then reserves a block of ten ports (6100-6109, 6110-6119, ... up to 6299) for the
  * workspace and writes them to `<worktree>/.runtime/paradev.env`, which tools/workspace-ports.mjs reads: the first port
  * is the dev server, the second the E2E preview. Paradev assigns no ports itself. The registry is
  * `<original checkout>/.runtime/paradev/ports.json`: ignored and project-local, never shared Paradev state. archive
  * stops processes left in the worktree (tools/worktree-processes.mjs) and releases the block. Blocks of worktrees that
- * no longer exist are pruned on every write. other-project on the same machine hands out 5400 upward the same way; a
- * block is only reserved when none of its ports answers or is bound, so a port in use there is skipped here.
+ * no longer exist are pruned on every write. The range lies outside the 5400-5999 that another project hands out the same
+ * way on this machine, clear of X11 (6000-6063), Redis (6379) and the ports browsers refuse (6000, 6566, 6665-6669).
  * Paradev sets SUPERSET_ROOT_PATH (original checkout) and SUPERSET_WORKSPACE_PATH; without them the git common dir and
  * the current directory are used. In the original checkout itself nothing is copied or reserved: it keeps 5173 and 4173.
  */
@@ -25,9 +25,9 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
-export const FIRST_PORT = 5600;
+export const FIRST_PORT = 6100;
 export const BLOCK = 10;
-export const LAST_PORT = 5999;
+export const LAST_PORT = 6299;
 export const ENV_FILE = join('.runtime', 'paradev.env');
 export const REGISTRY_DIR = join('.runtime', 'paradev');
 const COPY_FILES = [join('.claude', 'settings.local.json')];

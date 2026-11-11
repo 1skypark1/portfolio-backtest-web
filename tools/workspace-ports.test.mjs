@@ -18,9 +18,9 @@ test('the workspace file is the checkout\'s own .runtime/paradev.env', () => {
 });
 
 test('with the workspace file, dev and E2E use the ports it names', () => {
-  withFile('# ports 5610-5619\nPBL_DEV_PORT=5610\nPBL_E2E_PORT=5611\n', (file) => {
-    assert.equal(devPort({ env: {}, file }), 5610);
-    assert.equal(e2ePort({ env: {}, file }), 5611);
+  withFile('# ports 6110-6119\nPBL_DEV_PORT=6110\nPBL_E2E_PORT=6111\n', (file) => {
+    assert.equal(devPort({ env: {}, file }), 6110);
+    assert.equal(e2ePort({ env: {}, file }), 6111);
   });
 });
 
@@ -32,17 +32,17 @@ test('without the file the original checkout keeps 5173 and 4173', () => {
 });
 
 test('a file without a port line leaves that port at its default', () => {
-  withFile('# nothing here\nPORT=1\nPBL_DEV_PORT=5620\n', (file) => {
-    assert.equal(devPort({ env: {}, file }), 5620);
+  withFile('# nothing here\nPORT=1\nPBL_DEV_PORT=6120\n', (file) => {
+    assert.equal(devPort({ env: {}, file }), 6120);
     assert.equal(e2ePort({ env: {}, file }), 4173);
   });
 });
 
 test('the environment wins over the workspace file', () => {
-  withFile('PBL_DEV_PORT=5610\nPBL_E2E_PORT=5611\n', (file) => {
+  withFile('PBL_DEV_PORT=6110\nPBL_E2E_PORT=6111\n', (file) => {
     assert.equal(e2ePort({ env: { PBL_E2E_PORT: '4999' }, file }), 4999);
     assert.equal(devPort({ env: { PBL_DEV_PORT: '5999' }, file }), 5999);
-    assert.equal(devPort({ env: { PBL_E2E_PORT: '4999' }, file }), 5610, 'each variable overrides only its own port');
+    assert.equal(devPort({ env: { PBL_E2E_PORT: '4999' }, file }), 6110, 'each variable overrides only its own port');
   });
   withFile(null, (file) => assert.equal(e2ePort({ env: { PBL_E2E_PORT: '4180' }, file }), 4180));
 });
@@ -63,6 +63,6 @@ test('a port in the workspace file that is not a port is an error naming the fil
 });
 
 test('only a checkout with the workspace file counts as a workspace', () => {
-  withFile('PBL_DEV_PORT=5610\n', (file) => assert.equal(inWorkspace({ file }), true));
+  withFile('PBL_DEV_PORT=6110\n', (file) => assert.equal(inWorkspace({ file }), true));
   withFile(null, (file) => assert.equal(inWorkspace({ file }), false));
 });

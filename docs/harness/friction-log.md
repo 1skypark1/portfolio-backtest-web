@@ -300,5 +300,6 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 ## F39. Paradev 워크스페이스에서 게이트가 돌지 않고 포트가 부딪힌다 (2026-11-11)
 
 - Seen: 2026-11-11. 소유자가 Paradev로 개발하려 했지만 이 저장소에는 워크스페이스 설정이 없었다. 새 워크스페이스에는 `node_modules`와 `.venv`가 없어 `npm run check`가 돌지 않고, dev 5173과 E2E 4173이 고정이라 워커 둘이 동시에 돌리면 부딪힌다(E2E는 `PBL_E2E_PORT`를 손으로 줘야 했다, F11과 같은 뿌리). 보관한 워크스페이스의 dev 서버가 남는 것도 막을 장치가 없었다.
-- 결정: 하네스 변경([#33](https://github.com/1skypark1/portfolio-backtest-web/issues/33)). `.paradev/config.toml`이 설치·setup·Run·보관을 정의하고, `tools/paradev-workspace.mjs`가 포트 블록(5600부터 10개씩)을 예약·반납하며, dev 서버와 Playwright가 워크스페이스의 포트를 읽는다. 실제 데이터는 넣지 않는다([프로세스](process.md#paradev-워크스페이스), [결정](../decisions.md#paradev-워크스페이스-수명주기-2026-11-11-33)).
-- Status: 구현함(#33). 실제 워크스페이스에서 확인했다(2026-11-11: setup, 블록 5600–5609, 그 안의 `check` 통과와 실데이터 75건 건너뜀, 보관 뒤 dev 서버 정지와 반납. [이력](../history.md)).
+- 결정: 하네스 변경([#33](https://github.com/1skypark1/portfolio-backtest-web/issues/33)). `.paradev/config.toml`이 설치·setup·Run·보관을 정의하고, `tools/paradev-workspace.mjs`가 포트 블록(6100부터 10개씩)을 예약·반납하며, dev 서버와 Playwright가 워크스페이스의 포트를 읽는다. 실제 데이터는 넣지 않는다([프로세스](process.md#paradev-워크스페이스), [결정](../decisions.md#paradev-워크스페이스-수명주기-2026-11-11-33)).
+- Seen: 2026-11-11(2). 처음 고른 범위 5600–5999가 다른 프로젝트의 5400–5999와 겹쳤다. 명세의 "겹치지 않기를"(스토리 5)을 시작 번호만 다르게 잡아 놓고 그쪽 범위의 끝을 확인하지 않았다(grill과 구현 모두). Spec 검토가 잡았고, 소유자가 이쪽 번호를 옮기라고 했다. 6100–6299로 옮겼다. 다른 도구와 자원을 나눠 쓰는 값은 상대의 범위 전체를 확인한다.
+- Status: 구현함(#33). 실제 워크스페이스에서 확인했다(2026-11-11: setup, 블록 5600–5609(옮기기 전), 그 안의 `check` 통과와 실데이터 75건 건너뜀, 보관 뒤 dev 서버 정지와 반납. [이력](../history.md)).

@@ -10,7 +10,7 @@ run = [
   ".venv/bin/pip install -r requirements.txt",
 ]
 
-[setup]                       # copy the local Claude settings, reserve a 10-port block (5600 upward)
+[setup]                       # copy the local Claude settings, reserve a 10-port block (6100-6299)
 run = ["node tools/paradev-workspace.mjs setup"]
 
 [terminals.dev]               # the Run button; the port comes from .runtime/paradev.env (tools/workspace-ports.mjs)

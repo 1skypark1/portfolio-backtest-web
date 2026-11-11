@@ -30,8 +30,9 @@ function cli(command, { root, workspace, name }) {
   return spawnSync(process.execPath, [tool, command], { cwd: workspace, env, encoding: 'utf8' });
 }
 
-test('the blocks start at 5600, ten ports each', () => {
-  assert.equal(FIRST_PORT, 5600);
+test('the blocks are ten ports each, 6100-6299: outside the 5400-5999 of another project on the same machine', () => {
+  assert.equal(FIRST_PORT, 6100);
+  assert.equal(LAST_PORT, 6299);
   assert.equal(BLOCK, 10);
 });
 
@@ -64,14 +65,14 @@ test('setup tolerates an original checkout without local Claude settings', (t) =
 test('reserve hands out the lowest free block, is idempotent and skips taken or busy blocks', async (t) => {
   const registryDir = join(scratch(t), 'registry');
   const a = await reserve({ registryDir, workspace: '/w/a', probe: free, exists: always });
-  assert.equal(a.base, 5600);
+  assert.equal(a.base, 6100);
   assert.equal(a.reused, false);
   const again = await reserve({ registryDir, workspace: '/w/a', probe: free, exists: always });
-  assert.equal(again.base, 5600);
+  assert.equal(again.base, 6100);
   assert.equal(again.reused, true);
-  const busy = new Set([5610]);
+  const busy = new Set([6110]);
   const b = await reserve({ registryDir, workspace: '/w/b', probe: async (base) => !busy.has(base), exists: always });
-  assert.equal(b.base, 5620, 'the taken block and the listening block are skipped');
+  assert.equal(b.base, 6120, 'the taken block and the listening block are skipped');
   assert.deepEqual(Object.keys(readRegistry(join(registryDir, 'ports.json')).blocks).sort(), ['/w/a', '/w/b']);
 });
 
@@ -79,7 +80,7 @@ test('two workspaces set up at the same moment never share a block', async (t) =
   const registryDir = join(scratch(t), 'registry');
   const blocks = await Promise.all(['a', 'b', 'c', 'd'].map((name) =>
     reserve({ registryDir, workspace: `/w/${name}`, probe: free, exists: always })));
-  assert.deepEqual(blocks.map((block) => block.base).sort(), [5600, 5610, 5620, 5630]);
+  assert.deepEqual(blocks.map((block) => block.base).sort(), [6100, 6110, 6120, 6130]);
 });
 
 test('reserve drops the block of a worktree that is gone and hands its ports out again', async (t) => {
@@ -87,7 +88,7 @@ test('reserve drops the block of a worktree that is gone and hands its ports out
   await reserve({ registryDir, workspace: '/w/gone', probe: free, exists: always });
   const next = await reserve({ registryDir, workspace: '/w/new', probe: free, exists: (path) => path !== '/w/gone' });
   assert.deepEqual(next.pruned, ['/w/gone']);
-  assert.equal(next.base, 5600);
+  assert.equal(next.base, 6100);
   assert.deepEqual(Object.keys(readRegistry(join(registryDir, 'ports.json')).blocks), ['/w/new']);
 });
 
@@ -103,11 +104,11 @@ test('release gives back only this workspace\'s block and reports a missing bloc
   await reserve({ registryDir, workspace: '/w/a', probe: free, exists: always });
   await reserve({ registryDir, workspace: '/w/b', probe: free, exists: always });
   const released = await release({ registryDir, workspace: '/w/a', exists: always });
-  assert.equal(released.base, 5600);
+  assert.equal(released.base, 6100);
   assert.deepEqual(Object.keys(readRegistry(join(registryDir, 'ports.json')).blocks), ['/w/b']);
   assert.equal(await release({ registryDir, workspace: '/w/a', exists: always }), null);
   const c = await reserve({ registryDir, workspace: '/w/c', probe: free, exists: always });
-  assert.equal(c.base, 5600, 'the released block is handed out again');
+  assert.equal(c.base, 6100, 'the released block is handed out again');
 });
 
 test('a stale lock is taken over; a live one times out with the lock path', async (t) => {
@@ -130,9 +131,9 @@ test('a corrupt registry fails with a fix hint instead of being overwritten', (t
 
 test('the env file it writes gives dev the first port of the block and E2E the second', (t) => {
   const file = join(scratch(t), 'paradev.env');
-  writeFileSync(file, envText(5630));
-  assert.equal(devPort({ env: {}, file }), 5630);
-  assert.equal(e2ePort({ env: {}, file }), 5631);
+  writeFileSync(file, envText(6130));
+  assert.equal(devPort({ env: {}, file }), 6130);
+  assert.equal(e2ePort({ env: {}, file }), 6131);
 });
 
 test('blockFree sees a listener anywhere in the block, including a wildcard one', async (t) => {
@@ -157,7 +158,7 @@ test('the CLI sets a workspace up, lists it, and archive gives the block back', 
   assert.match(setup.stdout, /Copied from .*: \.claude\/settings\.local\.json/);
   assert.ok(existsSync(join(workspace, '.claude', 'settings.local.json')));
   const { base } = readRegistry(registry).blocks[workspace];
-  assert.ok(base >= 5600 && base <= 5990 && base % 10 === 0, `block base ${base}`);
+  assert.ok(base >= 6100 && base <= 6290 && base % 10 === 0, `block base ${base}`);
   assert.equal(readFileSync(join(workspace, '.runtime', 'paradev.env'), 'utf8'), envText(base));
   assert.match(setup.stdout, new RegExp(`Reserved ports ${base}-${base + 9}`));
 
