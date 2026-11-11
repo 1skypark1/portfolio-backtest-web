@@ -323,7 +323,10 @@ test('.claude/hooks counts as code, since a tools test reads it', () => {
 
 test('.claude/settings.json counts as code, since two tools tests read it (#37)', () => {
   const r = ahead('.claude/settings.json')
-  assert.match(r.lock('push', 'claude/a').stderr, /no passing `npm run check`/)
+  const p = r.lock('push', 'claude/a')
+  assert.equal(p.status, 1)
+  assert.match(p.stderr, /no passing `npm run check`/)
+  assert.notEqual(r.git(r.origin, 'rev-parse', 'main'), r.git(r.work, 'rev-parse', 'main'))
 })
 
 test('other .claude files and docs/ records stay docs-only (#37)', () => {
