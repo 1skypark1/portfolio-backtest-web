@@ -239,6 +239,9 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 - 검토(새 컨텍스트 reviewer): 차단 1(병합 순서의 history 커밋이 트리를 바꿔 표시가 항상 어긋남), 수정 권장 6(추적되지 않은 코드 파일, 동시 실행의 시작 트리, 더러운 체크아웃의 e2e, 좁은 데이터 경로, 트리 차이 없는 커밋의 gitleaks 생략, 이름 변경 분류). 모두 반영하고 시험을 더했다.
 - 한계: 표시와 훅은 실수를 막는 장치이지 경계가 아니다(환경 변수나 `--no-verify`로 훅을 넘을 수 있다). CI에서만 도는 것이 남았다: 공개 빌드(`build:public`), `npm ci`의 lock 일치, 고정 버전 gitleaks(로컬은 brew 버전).
 - Status: 변경함. 다음 스펙에서 `main` 실패가 다시 CI 전용 검사에서 나오면 다시 연다.
+- Seen: 2026-11-11(#36 검토의 범위 밖 지적 S3, 티켓 #37). 같은 구멍의 재발이다. 처음 메울 때 `docs/CONTRACT.md`와 `.claude/hooks/`를 손으로 예외에 넣었는데, 그 뒤 #34가 `.claude/settings.json`을 읽는 도구 테스트 둘을 더했고 분류는 그대로였다. 이 파일만 바꾼 push는 gitleaks만 거쳐 `main`에 들어가 다음 `check`를 깨뜨릴 수 있었다(임시 클론에서 고치기 전 규칙으로 재현: "docs-only push, gitleaks only"로 push됨).
+- 결정(#37): `.claude/settings.json`을 코드로 센다. 손으로 맞추는 목록이 또 어긋나지 않게 [`ops/docs-only-guard.test.mjs`](../../ops/docs-only-guard.test.mjs)를 더했다. `check`의 도구 테스트로 돌며, 문서 전용이 아닌 추적 코드 파일의 문자열 리터럴이 가리키는 저장소 파일을 `ops/paths.sh`의 `docs_only_path`에 물어 문서 전용이면 실패한다. 규칙은 `ops/paths.sh` 한 곳에만 있고 허용 목록은 없다([결정](../decisions.md#문서-전용-push-분류와-재발-가드-2026-11-11-37)). 한계: 정적 검사라 중간에 변수가 낀 경로, 파일 내용에서 뽑은 경로, 디렉터리 나열, 셸의 따옴표 없는 경로는 보지 못한다.
+- Status: 변경함(2026-11-11, #37). 문서 전용 push가 다시 `check`를 깨뜨리면, 가드가 왜 못 봤는지부터 적고 다시 연다.
 
 ## F32. 고정 시계 시험이 벽시계로 만든 주문을 써서 날짜가 지나자 실패했다 (2026-11-08)
 
@@ -282,13 +285,15 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 
 - Seen: 2026-11-09. 소유자가 iPhone 홈 화면 앱의 모든 탭에서 화면 전체가 위로 밀린 것을 캡처로 보였다. 처음 열 때부터 그렇다. 홈 화면 앱 파일과 safe-area 토큰은 2026-11-05에 들어갔지만, 검증은 Playwright의 폰 크기뿐이었다. Playwright는 standalone 모드와 safe-area를 재현하지 못한다(`docs/overnight-report.md:26`에 미확인으로 적혀 있었다). 이 Mac에는 Xcode가 없어 시뮬레이터도 쓸 수 없었다.
 - 결정: Xcode를 설치해 확인한다(2026-11-09 소유자 결정). 화면 위치를 바꾸는 변경은 iOS 시뮬레이터의 홈 화면 앱으로 확인한다. 첫 적용은 [#28](https://github.com/1skypark1/portfolio-backtest-web/issues/28)이다.
-- Status: 해결(2026-11-09, #28). 시뮬레이터 절차가 실제로 돌았고 소유자의 증상을 그대로 재현했다. 절차:
+- Status: 해결(2026-11-09, #28; 위쪽 흐림 띠는 2026-11-11 #38). 시뮬레이터 절차가 실제로 돌았고 소유자의 증상을 그대로 재현했다. 절차:
   1. `npm ci`가 있는 워크트리에서 `npx vite --host 127.0.0.1 --port <포트>`(원본의 `node_modules`를 링크하면 React가 둘이 되어 빈 화면). 실데이터는 `public/data`를 링크한다(`.git/info/exclude`에 넣어 커밋을 막는다).
   2. `mcp__Claude_Code_iOS_Simulator__control`의 `attach`, `open_url http://localhost:<포트>/`로 Safari에서 열고, 메뉴 → 공유 → 위로 스와이프 → "홈 화면에 추가" → "추가". 첫 로딩은 몇 초 걸린다.
   3. 홈 화면 앱 아이콘을 눌러 연다. 다시 열 때는 `xcrun simctl terminate <udid> com.apple.webapp` 뒤 `xcrun simctl launch <udid> com.apple.webapp`. 캡처는 `xcrun simctl io <udid> screenshot <경로>`(도구의 screenshot은 `scale`을 무시하고 큼).
   4. 진단은 임시 오버레이 스크립트(`public/`에 두고 `index.html`이 부르고 커밋하지 않음)로 `innerHeight`, `100vh/lvh/svh/dvh`, `fixed` 높이, 탭바 위치를 화면에 찍었다. 이것이 없었다면 812/874를 못 봤다.
   5. iPhone 시뮬레이터에서 키보드는 텍스트 이름칸이 아니라 숫자 입력칸을 눌러야 떴다. iPad는 기본으로 키보드가 뜬다.
   교훈: 화면 위치를 정하는 변경은 `100dvh`나 `position:fixed`를 믿지 말고 시뮬레이터에서 `innerHeight`와 그려진 모양을 둘 다 본다. 홈 화면 앱의 레이아웃 뷰포트와 그려지는 영역이 어긋날 수 있다. 앞으로 UI 브리프의 검증 단계에 이 절차를 넣는다.
+- Seen: 2026-11-11(#38). 소유자가 홈 화면 앱의 모든 탭에서 맨 위 첫 줄이 흐리다고 알렸다(Safari 탭은 정상). #28의 절차 그대로 시뮬레이터에서 재현했다. 새 사실: ① 흐림은 앱 CSS가 아니라 iOS가 상태바 아래 가장자리에 거는 띠이고 안전 영역 아래 8pt를 넘어서까지 닿는다(여백 +8은 흐림, +16은 선명, 그 사이는 재지 않았다). ② 홈 화면 앱의 상태바 스타일(웹 클립 `WebClipStatusBarStyle`과 `index.html` 메타)을 바꿔도 그림이 같았다. 허용 값은 `UIWebClipStatusBarStyle` + `Default`, `LegacyBlack`, `LegacyBlackTranslucent`, `LightContent`, `DarkContent`, `Hidden`이다(시뮬레이터 런타임의 dyld 캐시 문자열). ③ 이 지휘·워커 세션에는 `mcp__Claude_Code_iOS_Simulator__control`이 없고, Xcode 27에는 Simulator.app 대신 DeviceHub.app이 있다. DeviceHub 창에 보낸 합성 마우스 클릭(CGEvent)은 기기에 닿지 않았다. 그래서 탭을 누르지 않고 열었다: #28이 남긴 웹 클립(`~/Library/Developer/CoreSimulator/Devices/<udid>/data/Library/WebClips/*.webclip/Info.plist`)의 `URL`을 `http://localhost:<포트>/#/<탭>`으로 바꿔 `xcrun simctl launch <udid> com.apple.webapp`로 연다(해시 라우팅이라 탭이 바뀐다). 클립의 시작 URL 포트는 #28 때의 5199였으므로 개발 서버를 5199로 띄웠다. iPad는 같은 방식으로 이미 있던 클립을 쓴다. 끝나면 `URL`을 원래대로 돌린다.
+- 결정: 흐림 띠를 비껴가는 위 여백을 홈 화면 앱에서 안전 영역이 있을 때만 더한다(`shell.css`, `min(16px, var(--safe-t))`. 데스크톱 설치 앱도 standalone이라 안전 영역이 0이면 더하지 않게 했다. 검토가 짚음). 한계: 크기가 다른 기기(안전 영역이 다른 iPhone, iPad)의 띠 높이가 안전 영역에 비례하는지는 iPhone 16 Pro와 iPad Pro 11"에서만 봤다. 키보드를 연 채 스크롤하는 #28의 증상은 탭 없이 키보드를 띄울 수 없어 다시 보지 못했다.
 
 ## F38. 계획 정산 규칙이 컷오프, 마감, 체결 관측의 시간 순서를 시험하지 않았다 (2026-11-09)
 
