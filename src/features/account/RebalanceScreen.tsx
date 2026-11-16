@@ -5,6 +5,7 @@
 import { useState, type ReactNode } from 'react'
 import type { Contribution, Gateway, Plan } from '../../api/gateway'
 import { HelpTip } from '../../components/HelpTip'
+import { RESUME_ON_MAC } from './haltMessage'
 import { calculateContribution, skipPlan } from './accountActions'
 import { MATCH_LABEL, TIF_LABEL, VARIANT_LABEL, codeLabel, sideLabel, sideTone } from './labels'
 import { kst, pctText, usd } from './money'
@@ -57,7 +58,7 @@ export function RebalanceScreen() {
 export function HaltedNote({ planShown }: { planShown: boolean }) {
   return (
     <div className="acct-notice" data-testid="rebalance-halted">
-      정지 중입니다. {planShown ? '화면에 보이는 계획은 정지 전에 나온 것으로 참고용입니다. ' : ''}재개는 Mac에서만 할 수 있습니다.
+      정지 중입니다. {planShown ? '화면에 보이는 계획은 정지 전에 나온 것으로 참고용입니다. ' : ''}{RESUME_ON_MAC}
     </div>
   )
 }

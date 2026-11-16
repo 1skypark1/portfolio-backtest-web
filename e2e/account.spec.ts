@@ -4,6 +4,7 @@
 
 import type { Page } from '@playwright/test'
 import { addVirtualAuthenticator, callsTo, freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
+import { setHalted } from './fixtures/account/halted'
 import { examples } from './fixtures/account/examples.mjs'
 import { expect, test } from './fixtures'
 import { overflowOffenders } from './overflow'
@@ -230,7 +231,7 @@ test.describe('home', () => {
 
   test('a halt shows the code, the old values as last read, and no way to resume from the phone', async ({ page }) => {
     const gw = freshGateway()
-    gw.status = { ...gw.status, halted: true, haltCodes: ['OWNER_HALT', 'UNKNOWN_ORDER'], haltedAt: '2000-01-03T15:00:00.000Z', haltedBy: 'owner-mac' }
+    setHalted(gw, { haltCodes: ['OWNER_HALT', 'UNKNOWN_ORDER'], haltedBy: 'owner-mac' })
     await start(page, gw)
     await openTab(page, 'home')
     await expect(page.getByTestId('home-status')).toHaveAttribute('data-state', 'halted')
@@ -538,7 +539,7 @@ test.describe('rebalance', () => {
 
   test('during a halt the plan is for reference only', async ({ page }) => {
     const gw = freshGateway()
-    gw.status = { ...gw.status, halted: true, haltCodes: ['OWNER_HALT'], haltedBy: 'owner-phone', haltedAt: '2000-01-03T15:00:00.000Z' }
+    setHalted(gw)
     await start(page, gw)
     await openTab(page, 'rebalance')
     await expect(page.getByTestId('rebalance-halted')).toContainText('참고용')
