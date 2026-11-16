@@ -568,17 +568,19 @@ def supplement_windows(registry: dict, used: dict):
     """(asset, supplement source id, applied dates inside that chain segment) for each segment of a supplemented series.
 
     A segment covers the days after the previous segment's end through its own end, inclusive.
+    A supplemented series without its record in supplementsApplied raises KeyError: a missing record is not "nothing applied".
     """
     ids = supplement_ids(registry, used)
-    applied = used["supplementsApplied"]  # a missing record must fail, not read as "nothing applied"
+    applied = used["supplementsApplied"]
     for asset_id, asset in registry["assets"].items():
         start = ""
         for seg in asset["chain"]:
             end = seg.get("end", "9999-12-31")
             series_id = seg.get("series")
-            dates = [row["date"] for row in applied.get(series_id, []) if start < row["date"] <= end]
-            for source_id in sorted(ids.get(series_id, ())):
-                yield asset_id, source_id, dates
+            if series_id in ids:
+                dates = [row["date"] for row in applied[series_id] if start < row["date"] <= end]
+                for source_id in sorted(ids[series_id]):
+                    yield asset_id, source_id, dates
             start = end
 
 
@@ -672,16 +674,22 @@ def test_m5_supplement_source_mismatch_is_named_either_way(supplemented_build, e
     assert supplement_source_mismatches(registry, used, manifest) == expected
 
 
+def test_m5_a_missing_supplement_record_is_not_read_as_nothing_applied(supplemented_build):
+    registry, used, manifest = published_supplement_state(supplemented_build)
+    del used["supplementsApplied"]["DVY"]
+    with pytest.raises(KeyError, match="DVY"):
+        supplement_source_mismatches(registry, used, manifest)
+
+
 @needs_real_data
 def test_m5_real_supplement_sources_match_what_was_applied():
     """Issue #50: whether Yahoo still lacks an issuer distribution changes from run to run, so the real data is held to
     the rule (CONTRACT: a supplement source is listed iff it fed that asset's chain), not to one day's answer."""
     used = read_json(REAL_ROOT.normalized_dir / "sources_used.json")
     manifest = read_json(REAL_ROOT.public_data_dir / "manifest.json")
-    # The rule is not checked vacuously: both issuer supplements sit on a chain and the run recorded what it applied.
+    # Not vacuous: the two supplements #50 names sit on a chain. Every supplemented series must have its record (KeyError).
     chained = {(asset_id, source_id) for asset_id, source_id, _ in supplement_windows(REAL_REGISTRY, used)}
     assert {("SGOV", "ishares:SGOV"), ("SCHD_ALT_DVY", "ishares:DVY")} <= chained
-    assert {"SGOV", "DVY"} <= used["supplementsApplied"].keys()
     assert supplement_source_mismatches(REAL_REGISTRY, used, manifest) == []
 
 
