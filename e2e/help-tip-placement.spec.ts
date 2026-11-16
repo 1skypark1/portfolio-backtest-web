@@ -50,9 +50,14 @@ async function opensWhole(page: Page, tip: Locator, text: string | RegExp): Prom
   expect(box.y, name).toBeGreaterThanOrEqual(area.y - 0.5)
   expect(box.y + box.height, name).toBeLessThanOrEqual(area.y + area.height + 0.5)
   expect(box.y, name).toBeGreaterThanOrEqual(display.y + display.height - 0.5)
-  // Everything the box holds can be read: either it is not cut, or what does not fit scrolls inside it.
-  const inside = await pop.evaluate((element) => ({ scroll: element.scrollHeight, client: element.clientHeight, overflow: getComputedStyle(element).overflowY }))
-  if (inside.scroll > inside.client + 1) expect(inside.overflow, name).toBe('auto')
+  // Everything the box holds can be read: the title and 닫기 are in it, and paragraphs that do not fit a capped box scroll inside it.
+  for (const part of [pop.locator('.tip__title'), pop.locator('.tip__close')]) {
+    const r = (await part.boundingBox())!
+    expect(r.y, name).toBeGreaterThanOrEqual(box.y - 0.5)
+    expect(r.y + r.height, name).toBeLessThanOrEqual(box.y + box.height + 0.5)
+  }
+  const body = await pop.locator('.tip__body').evaluate((element) => ({ scroll: element.scrollHeight, client: element.clientHeight, overflow: getComputedStyle(element).overflowY }))
+  if (body.scroll > body.client + 1) expect(body.overflow, name).toBe('auto')
   // Esc closes it and gives the focus back to the "?", as everywhere else.
   await page.keyboard.press('Escape')
   await expect(pop, name).toHaveCount(0)

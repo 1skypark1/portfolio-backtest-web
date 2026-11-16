@@ -1,7 +1,7 @@
 // Where an open "?" popover goes (#54). A popover sits in the flow of its scroll area (the lab results, a panel, a screen), so the area
 // clips it: under the lab's pinned display at 1440 a "?" scrolled near the top opened a box whose upper part was cut off by the results
 // area. On opening, the area scrolls by the least amount that shows the whole box, and the "?" too when both fit; a box taller than the
-// visible part is capped to it and scrolls inside. The clipping area never reaches over the pinned display, so neither does the box.
+// visible part is capped to it and its paragraphs scroll inside. The area never reaches over the pinned display, so neither does the box.
 
 /** A vertical span on the screen, in CSS pixels from the top of the viewport. */
 export interface Span {
@@ -17,21 +17,22 @@ export interface Placement {
 }
 
 /** The clear space kept between the box (or the "?") and the edge of the visible part. */
-export const MARGIN = 8
+const MARGIN = 8
 
 /** The least scroll that brings `box` (and `mark`, the "?", when both fit) inside `visible`, MARGIN clear of its edges. */
 export function placeInView({ visible, mark, box }: { visible: Span; mark: Span; box: Span }): Placement {
   const height = visible.bottom - visible.top
-  const room = height - 2 * MARGIN
+  const room = Math.max(height - 2 * MARGIN, 0)
   const maxHeight = box.bottom - box.top > room ? room : null
   const bottom = (maxHeight === null ? box.bottom : box.top + maxHeight) + MARGIN
-  const withMark = Math.min(mark.top, box.top) - MARGIN
-  const top = bottom - withMark <= height ? withMark : box.top - MARGIN
+  const topWithMark = Math.min(mark.top, box.top) - MARGIN
+  const top = bottom - topWithMark <= height ? topWithMark : box.top - MARGIN
   const scrollBy = top < visible.top ? top - visible.top : bottom > visible.bottom ? bottom - visible.bottom : 0
   return { scrollBy, maxHeight }
 }
 
-/** The nearest ancestor that scrolls vertically, or null when only the page does. */
+/** The nearest ancestor that scrolls vertically, or null when only the page does. A sideways scroller (`.scroll-x`) computes as one
+ * too, which is one more reason a "?" never sits inside it (docs/design/screen-structure.md). */
 function scrollAreaOf(element: HTMLElement): HTMLElement | null {
   for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) {
     const { overflowY } = getComputedStyle(node)
