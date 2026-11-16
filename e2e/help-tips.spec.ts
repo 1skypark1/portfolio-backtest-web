@@ -489,8 +489,8 @@ test.describe('Home names what it points at, at 1439 and 1440', () => {
           await expect(note).toContainText('OWNER_HALT')
           await expect(page.locator('.tip__pop')).toHaveCount(0)
           expect((await note.innerText()).match(where)).toBeNull()
-          expect((await page.getByTestId('home').innerText()).match(/재개는 Mac에서만 할 수 있습니다\./g)).toHaveLength(1)
           const home = page.getByTestId('home')
+          expect((await home.innerText()).match(/재개는 Mac에서만 할 수 있습니다\./g)).toHaveLength(1)
           if (account === 'read') {
             await expect(note).toContainText('“평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.')
             await expect(page.getByTestId('home-total').getByText('평가액', { exact: true })).toBeVisible()
