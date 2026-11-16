@@ -2,6 +2,8 @@
 
 The frames go through the real apply_corrections and apply_supplement, as build_bundle runs them.
 """
+import datetime as dt
+
 import pandas as pd
 
 from pipeline.normalize import apply_corrections, apply_supplement, with_total_returns
@@ -138,3 +140,14 @@ def test_an_issuer_distribution_whose_only_match_is_on_the_first_row_fails():
     passed, detail = check(yahoo({DAYS[0]: 0.30}), issuer({DAYS[2]: 0.30}))
     assert not passed
     assert f"{DAYS[2]}(기록 없음)" in detail
+
+
+def test_an_update_that_falls_back_to_the_stored_issuer_page_passes_and_says_it_was_not_received(project):
+    # The daily incremental run keeps yesterday's issuer page when today's is blocked: still compared, and said so.
+    adapters = fake_adapters(FakeMarket())
+    adapters["ishares_distributions"].values["SGOV"] = adapters["ishares_distributions"].values["SGOV"].iloc[0:0]
+    assert run_update("incremental", root=project.root, adapters=adapters, now=NOW + dt.timedelta(days=1), log=lambda *_: None) == 0
+    result = issuer_checks(project)["series.SGOV.issuer_distributions"]
+    assert result["passed"]
+    assert "받지 못함" in result["detail"] and "저장본" in result["detail"]
+    assert "받지 못함" not in issuer_checks(project)["series.DVY.issuer_distributions"]["detail"]

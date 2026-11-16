@@ -594,7 +594,14 @@ def _check_issuer_compare(report: Report, bundle: Bundle, layout: Layout, series
         report.add(name, True, "발행사 분배 공시를 받지 못함: 비교하지 못함")
         return
     issuer = read_raw(layout.raw_dir, entry["sourceKey"], entry["symbol"])[0]
-    report.add(name, *check_issuer_distributions(bundle.raw[series_id], issuer))
+    passed, detail = check_issuer_distributions(bundle.raw[series_id], issuer)
+    if entry.get("staleCache"):
+        # The same owner decision: today's page did not arrive, so the stored one is compared and the detail says so.
+        record = bundle.raw[series_id]
+        after = int(((record["dividend"] + record["capital_gain"] > 0) & (record["date"] > issuer["date"].max())).sum())
+        detail = (f"이번 갱신에서 발행사 분배 공시를 받지 못함: {str(entry.get('retrievedAt') or '')[:10]} 저장본과 비교, "
+                  f"저장본 마지막 공시 {issuer['date'].max()} 뒤 기록 {after}건은 대조하지 못함; {detail}")
+    report.add(name, passed, detail)
 
 
 def _check_assets(report: Report, bundle: Bundle, layout: Layout, stored: pd.DataFrame, segments_all: pd.DataFrame, distributions: pd.DataFrame) -> None:
