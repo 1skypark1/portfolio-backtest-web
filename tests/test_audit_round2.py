@@ -570,7 +570,7 @@ def supplement_windows(registry: dict, used: dict):
     A segment covers the days after the previous segment's end through its own end, inclusive.
     """
     ids = supplement_ids(registry, used)
-    applied = used.get("supplementsApplied", {})
+    applied = used["supplementsApplied"]  # a missing record must fail, not read as "nothing applied"
     for asset_id, asset in registry["assets"].items():
         start = ""
         for seg in asset["chain"]:
@@ -582,8 +582,9 @@ def supplement_windows(registry: dict, used: dict):
             start = end
 
 
-def supplement_source_mismatches(registry: dict, used: dict, manifest: dict) -> list[str]:
-    """Where an asset's dataSources disagree with the rule: a supplement source is listed iff it fed that asset's chain."""
+def supplement_source_mismatches(registry: dict, used: dict, manifest: dict) -> list[tuple[str, str, list[str]]]:
+    """(asset, source id, applied dates) wherever dataSources breaks the rule: a supplement source is listed iff it fed
+    that asset's chain. Empty dates mean the source is listed with nothing applied; otherwise it is missing."""
     fed: dict[tuple[str, str], list[str]] = {}
     for asset_id, source_id, dates in supplement_windows(registry, used):
         fed.setdefault((asset_id, source_id), []).extend(dates)
@@ -594,8 +595,7 @@ def supplement_source_mismatches(registry: dict, used: dict, manifest: dict) -> 
         for source_id in every_id:
             dates = fed.get((asset_id, source_id), [])
             if bool(dates) != (source_id in listed):
-                why = f"applied {', '.join(dates)} but not listed" if dates else "listed with nothing applied in the chain"
-                found.append(f"{asset_id}: {source_id} ({why})")
+                found.append((asset_id, source_id, dates))
     return found
 
 
@@ -618,54 +618,58 @@ def supplemented_build(tmp_path_factory):
     return layout
 
 
-def test_m5_supplement_sources_match_what_was_applied_with_and_without_a_supplement(supplemented_build, built):
-    registry, used, manifest = published_supplement_state(supplemented_build)
-    assert used["supplementsApplied"]["SGOV"] and "ishares:SGOV" in manifest["assets"]["SGOV"]["dataSources"]
-    assert supplement_source_mismatches(registry, used, manifest) == []
-    registry, used, manifest = published_supplement_state(built)
-    assert not any(used["supplementsApplied"].values())
-    assert all(not s.startswith("ishares:") for a in manifest["assets"].values() for s in a["dataSources"])
+@pytest.mark.parametrize("build, sgov_listed", [("supplemented_build", True), ("built", False)])
+def test_m5_supplement_sources_match_what_was_applied_with_and_without_a_supplement(request, build, sgov_listed):
+    registry, used, manifest = published_supplement_state(request.getfixturevalue(build))
+    assert bool(used["supplementsApplied"]["SGOV"]) is sgov_listed
+    assert ("ishares:SGOV" in manifest["assets"]["SGOV"]["dataSources"]) is sgov_listed
     assert supplement_source_mismatches(registry, used, manifest) == []
 
 
-def _drop_listed_sgov(registry, used, manifest):
+def drop_listed_sgov(registry, used, manifest):
     manifest["assets"]["SGOV"]["dataSources"].remove("ishares:SGOV")
 
 
-def _list_sgov_on_spy(registry, used, manifest):
+def list_sgov_on_spy(registry, used, manifest):
     manifest["assets"]["SPY"]["dataSources"].append("ishares:SGOV")
 
 
-def _list_unapplied_dvy(registry, used, manifest):
+def list_unapplied_dvy(registry, used, manifest):
     manifest["assets"]["SCHD_ALT_DVY"]["dataSources"].append("ishares:DVY")
 
 
-def _forget_applied_sgov(registry, used, manifest):
+def forget_applied_sgov(registry, used, manifest):
     used["supplementsApplied"]["SGOV"] = []
 
 
-def _apply_sgov_inside_the_tbill_segment(registry, used, manifest):
+def apply_sgov_on_the_tbill_end(registry, used, manifest):
     # The tbill segment ends 2020-06-01 inclusive, so a supplement dated then never fed the SGOV asset.
     used["supplementsApplied"]["SGOV"] = [{"date": "2020-06-01", "amount": 0.01}]
 
 
-def _apply_dvy_inside_its_segment(registry, used, manifest):
-    used["supplementsApplied"]["DVY"] = [{"date": "2005-03-01", "amount": 0.4}]
+def apply_dvy_on_its_segment_end(registry, used, manifest):
+    # SCHD_ALT_DVY uses DVY through 2011-10-20 inclusive.
+    used["supplementsApplied"]["DVY"] = [{"date": "2011-10-20", "amount": 0.4}]
+
+
+def apply_dvy_on_the_vdigx_end(registry, used, manifest):
+    # 2003-11-07 still belongs to the VDIGX segment, so this DVY supplement fed no asset and nothing should list it.
+    used["supplementsApplied"]["DVY"] = [{"date": "2003-11-07", "amount": 0.4}]
 
 
 @pytest.mark.parametrize("edit, expected", [
-    (_drop_listed_sgov, ["SGOV: ishares:SGOV"]),
-    (_list_sgov_on_spy, ["SPY: ishares:SGOV"]),
-    (_list_unapplied_dvy, ["SCHD_ALT_DVY: ishares:DVY"]),
-    (_forget_applied_sgov, ["SGOV: ishares:SGOV"]),
-    (_apply_sgov_inside_the_tbill_segment, ["SGOV: ishares:SGOV"]),
-    (_apply_dvy_inside_its_segment, ["SCHD_ALT_DVY: ishares:DVY"]),
+    (drop_listed_sgov, [("SGOV", "ishares:SGOV", ["2021-02-01"])]),
+    (list_sgov_on_spy, [("SPY", "ishares:SGOV", [])]),
+    (list_unapplied_dvy, [("SCHD_ALT_DVY", "ishares:DVY", [])]),
+    (forget_applied_sgov, [("SGOV", "ishares:SGOV", [])]),
+    (apply_sgov_on_the_tbill_end, [("SGOV", "ishares:SGOV", [])]),
+    (apply_dvy_on_its_segment_end, [("SCHD_ALT_DVY", "ishares:DVY", ["2011-10-20"])]),
+    (apply_dvy_on_the_vdigx_end, []),
 ])
 def test_m5_supplement_source_mismatch_is_named_either_way(supplemented_build, edit, expected):
     registry, used, manifest = published_supplement_state(supplemented_build)
     edit(registry, used, manifest)
-    found = supplement_source_mismatches(registry, used, manifest)
-    assert [m.split(" (")[0] for m in found] == expected, found
+    assert supplement_source_mismatches(registry, used, manifest) == expected
 
 
 @needs_real_data
@@ -674,8 +678,10 @@ def test_m5_real_supplement_sources_match_what_was_applied():
     the rule (CONTRACT: a supplement source is listed iff it fed that asset's chain), not to one day's answer."""
     used = read_json(REAL_ROOT.normalized_dir / "sources_used.json")
     manifest = read_json(REAL_ROOT.public_data_dir / "manifest.json")
+    # The rule is not checked vacuously: both issuer supplements sit on a chain and the run recorded what it applied.
     chained = {(asset_id, source_id) for asset_id, source_id, _ in supplement_windows(REAL_REGISTRY, used)}
-    assert {("SGOV", "ishares:SGOV"), ("SCHD_ALT_DVY", "ishares:DVY")} <= chained  # the rule is not checked vacuously
+    assert {("SGOV", "ishares:SGOV"), ("SCHD_ALT_DVY", "ishares:DVY")} <= chained
+    assert {"SGOV", "DVY"} <= used["supplementsApplied"].keys()
     assert supplement_source_mismatches(REAL_REGISTRY, used, manifest) == []
 
 
