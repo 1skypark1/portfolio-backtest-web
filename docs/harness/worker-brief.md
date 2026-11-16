@@ -6,7 +6,7 @@
 - 워커의 워크트리, 브랜치, 기준은 워크스페이스를 만든 뒤에야 정해진다. 그래서 브리프에는 브랜치 이름과 쓰는 시점의 `main` SHA를 적고, 워커가 둘 다 확인한다(고정 규칙의 체크아웃 줄).
 - 티켓이 context pointer다. 티켓과 명세의 내용을 브리프에 되풀이하지 않는다. 티켓에 없는 사실(지휘 세션이 실제로 본 것, 다른 티켓과의 경계)만 "맥락"에 적는다.
 - 수리 지시(검토 지적, 게이트 실패, 답)는 새 브리프 없이 같은 워커 터미널로 보낸다(`superset terminals send`). 길면 같은 틀의 "수리" 브리프를 `.runtime/workers/<N>/repair-<k>.md`에 쓰고 그 경로를 보낸다.
-- Claude와 Codex 공용이다. Codex 워커는 아래 "Codex 칸"을 따라 칸을 바꾼다. Codex 워커의 커밋과 병합 락을 거친 push는 **미확인**이다(첫 실제 Codex 티켓에서 확인).
+- Claude와 Codex 공용이다. Codex 워커는 아래 "Codex 칸"을 따라 칸을 바꾼다. Codex 워커의 커밋과 병합 락을 거친 push는 #55에서 확인했다(2026-11-17).
 - 첫 실사용은 #35의 브리프다(`.runtime/workers/35/brief.md`). #34의 브리프는 이 틀이 생기기 전에 같은 모양으로 쓰였다.
 
 ```markdown
@@ -59,6 +59,7 @@
 - Codex 칸(Codex 워커일 때. 제외 목록에 걸린 티켓은 Codex에 보내지 않는다, [프로세스](process.md#codex-워커)): 제목은 `Codex gpt-6.1-sol <medium|high>`, 시작 명령은 `--agent codex --model gpt-6.1-sol --effort <effort>`, 브랜치는 `codex/<N>-<slug>`(고정 규칙의 체크아웃 줄과 병합 단계의 `claude/<N>-<slug>`를 모두 바꾼다). "따를 스킬"은 Skill 도구가 없으므로 `implement`, `tdd`, `code-review`의 SKILL.md를 같은 스킬 루트에서 파일로 읽어 따르게 쓰고, code-review의 두 축은 `reviewer` 역할(Sol high, 새 컨텍스트)로 돌리게 쓴다. 커밋 끝줄은 `Co-Authored-By: Codex <noreply@openai.com>`로 바꾼다. 고정 규칙의 "권한 확인 없이 돈다" 줄은 Codex 플래그로 바꿔 넣고(`--dangerously-bypass-approvals-and-sandbox`), 소유자 전용 명령 목록은 그대로 넣는다. "데이터 업데이트 실행" 예외는 빼고(Codex 워커는 데이터 업데이트를 하지 않는다), "티켓이 제외 목록(엔진 크레이트, `scripts/`, `vectors/`, `public/`, 계산 계약, 게이트웨이·장부·주문·키 경로, `update_data.py`, `ops/`의 자동 업데이트 스크립트)에 닿으면 멈추고 보고하라"를 고정 규칙에 더한다. 역할 지시문을 최상위 워커가 읽는지는 미확인이라 브리프가 같은 규칙을 직접 말해야 한다. 이 모든 줄이 필요한 이유는 Codex에 Claude의 deny와 훅이 걸리지 않기 때문이다. Codex에는 deny와 훅이 걸리지 않기 때문이다. 결과 블록 형식은 같다.
 
 - 모델과 effort: [라우팅 표](process.md#모델과-effort-라우팅)와 [`routing-state.md`](routing-state.md)의 현재 값(까다로우면 한 단계 위). 제목 줄과 시작 명령의 `--model`·`--effort`가 같아야 한다. 지휘 세션은 시작 직후 배너로 확인한다.
+- 다른 티켓의 브리프를 복사해 고쳐 쓰면, 시작 명령 전에 `grep -n '#<옛 번호>'`로 남은 번호를 확인한다(F47).
 - 기준 SHA: 브리프를 쓰는 시점의 `git rev-parse --short origin/main`(원본 체크아웃, `git fetch origin main` 뒤).
 - 결과 블록: 감시 도구(`tools/worker-watch.mjs`)는 줄 맨 앞(공백 뒤)의 `"next_step":`와 몇 줄 안의 닫는 `}` 줄로 블록을 알아본다. 한 줄 JSON, 마지막 키가 `next_step`이 아닌 블록, 블록 뒤에 글을 붙인 경우는 감시가 결과를 못 보고 정착 시간까지 기다린다.
 - 수리: 제목의 `new`를 `repair`로 바꾸고, "맥락"에 지적(검토 축, 파일:줄, 내용)과 그 지적이 나온 HEAD를 적는다. 나머지 칸은 그대로다.
