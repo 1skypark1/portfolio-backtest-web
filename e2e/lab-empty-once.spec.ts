@@ -13,7 +13,9 @@ const ENGINE_MESSAGE = '엔진이 이 조합을 계산하지 못했습니다.'
 const FAILING_WORKER = `self.onmessage = (e) => { const m = e.data; if (m.type === 'run' || m.type === 'compare') self.postMessage({ type: 'error', id: m.id, message: ${JSON.stringify(ENGINE_MESSAGE)} }) }
 self.postMessage({ type: 'ready' })`
 
-const CHART_TITLES = ['누적 자산 성장', '낙폭', '연도별 수익률', '수익률 대 위험', '자산 상관관계', '월간 수익률', '비중 변동']
+/** The pinned chart a phone shows first; a wide display shows it beside 낙폭. */
+const GROWTH_TITLE = '누적 자산 성장'
+const DETAIL_TITLES = ['연도별 수익률', '수익률 대 위험', '자산 상관관계', '월간 수익률', '비중 변동', '이동 수익률과 변동성']
 
 type Case = 'no portfolio' | 'engine error' | 'failed portfolio'
 
@@ -28,14 +30,14 @@ async function openLab(page: Page, kind: Case): Promise<void> {
   }
   await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false')
   await openPanel(page, 'comp')
-  const delete_ = page.getByTestId('delete-portfolio')
+  const deleteButtons = page.getByTestId('delete-portfolio')
   if (kind === 'failed portfolio') {
     // One portfolio left, with every asset taken out: the engine refuses it, so nothing is calculated.
-    while ((await delete_.count()) > 1) await delete_.first().click()
+    while ((await deleteButtons.count()) > 1) await deleteButtons.first().click()
     const removers = page.locator('.card').first().getByRole('button', { name: /빼기$/ })
     while ((await removers.count()) > 0) await removers.first().click()
   } else {
-    while ((await delete_.count()) > 0) await delete_.first().click()
+    while ((await deleteButtons.count()) > 0) await deleteButtons.first().click()
   }
   await expect(page.getByTestId('reliability-line')).toContainText(NO_RESULT_LEAD)
   await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false')
@@ -120,12 +122,12 @@ for (const { name, width, height, wide } of WIDTHS) {
         await expect(page.getByTestId('reliability-line').locator('b')).toHaveText(lead)
         await expect(page.getByText(REASON_IS_IN_THE_RESULT_LINE)).toHaveCount(1)
         // The frames are still there, by title, with nothing drawn and nothing said in them.
-        for (const title of CHART_TITLES.slice(2)) await expect(results.getByRole('region', { name: title, exact: true })).toBeVisible()
+        for (const title of DETAIL_TITLES) await expect(results.getByRole('region', { name: title, exact: true })).toBeVisible()
         await expect(page.locator('.chart-frame__empty')).toHaveCount(0)
         await expect(page.locator('.chart-frame canvas')).toHaveCount(0)
         await openPanel(page, 'comp')
         // The pinned display keeps its frame too (a phone names it by the 성장·낙폭 switch instead of a title).
-        await expect(page.getByTestId('display-charts').getByRole('region', { name: CHART_TITLES[0], exact: true })).toBeVisible()
+        await expect(page.getByTestId('display-charts').getByRole('region', { name: GROWTH_TITLE, exact: true })).toBeVisible()
       })
     }
 

@@ -23,7 +23,7 @@ export interface ChartFrameProps {
   more?: readonly ReactNode[]
   /** A fact about what is drawn ("the portfolio shown now"). It stays on the screen. */
   shown?: ReactNode
-  /** The drawing. `null` shows `emptyMessage` in the same space. */
+  /** The drawing. `null` shows `emptyMessage` in the same space, or nothing when that is `null`. */
   option: EChartsOption | null
   /** Why there is no drawing. `null` when no portfolio was calculated: the frame keeps its title and says nothing, because the
    * results say it once for every chart (`NOTHING_TO_DRAW`, #53). Left out, a generic sentence. */

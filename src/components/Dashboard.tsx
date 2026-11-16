@@ -88,7 +88,8 @@ export function DisplayCharts({ kind }: { kind: 'growth' | 'drawdown' }) {
 }
 
 /** The charts under "more detail": a two-column wall that does not leave holes (V2). With no calculated portfolio the frames keep
- * their titles and say nothing; this says why once for all of them, the pinned two included (#53). */
+ * their titles and say nothing; this says why once for the six here. The pinned two sit under the reliability line, which states it
+ * on every screen (#53). */
 export function Dashboard() {
   const { view } = useRun()
   const { chartTheme } = useTheme()
