@@ -6,7 +6,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { createMemoryGateway } from '../../api/memoryGateway'
 import { examples, rawExamples } from '../../test-support/gatewayExamples'
 import { helpTips } from '../../test-support/helpTipMock'
-import { placeWordsIn, screenText } from '../../test-support/screenText'
+import { count, placeWordsIn, screenText } from '../../test-support/screenText'
+import { RESUME_ON_MAC } from './haltMessage'
 import { HaltedNote, PlanView, RebalanceScreen } from './RebalanceScreen'
 import { SessionContext, type SessionValue } from './session'
 
@@ -80,7 +81,6 @@ function sentences(html: string): string[] {
 }
 
 const repeated = (list: string[]): string[] => [...new Set(list.filter((s, i) => list.indexOf(s) !== i))]
-const count = (html: string, phrase: string): number => html.split(phrase).length - 1
 
 describe('A plan short of dollars says each thing once and shows what to do (#44)', () => {
   for (const [name, change] of Object.entries(SHORT_PLANS)) {
@@ -245,9 +245,6 @@ describe('The plan card', () => {
 })
 
 describe('The halt note names the plan by what is on the screen, never by where it sits (#49)', () => {
-  const RESUME = '재개는 Mac에서만 할 수 있습니다.'
-  const count = (haystack: string, needle: string) => haystack.split(needle).length - 1
-
   it('says the plan is from before the halt only when a plan is drawn, and says nothing of a plan otherwise', () => {
     const drawn = screenText(renderToString(<HaltedNote planShown />))
     expect(drawn).toContain('정지 중입니다.')
@@ -261,7 +258,7 @@ describe('The halt note names the plan by what is on the screen, never by where 
     for (const planShown of [true, false]) {
       const text = screenText(renderToString(<HaltedNote planShown={planShown} />))
       expect(placeWordsIn(text), `planShown ${planShown}`).toEqual([])
-      expect(count(text, RESUME), `planShown ${planShown}`).toBe(1)
+      expect(count(text, RESUME_ON_MAC), `planShown ${planShown}`).toBe(1)
     }
   })
 
@@ -279,7 +276,7 @@ describe('The halt note names the plan by what is on the screen, never by where 
     expect(html).toContain('data-testid="rebalance-halted"')
     const text = screenText(html)
     expect(text).not.toContain('화면에 보이는 계획')
-    expect(count(text, RESUME)).toBe(1)
+    expect(count(text, RESUME_ON_MAC)).toBe(1)
     expect(placeWordsIn(text)).toEqual([])
     // With a plan, the card the note names is the one drawn.
     const plan = await renderPlan(inState('PROPOSED'))

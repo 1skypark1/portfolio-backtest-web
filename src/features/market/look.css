@@ -14,7 +14,8 @@
 }
 
 /* A price with no change to show (too few closes), as a dash: the faded ink of a missing value, not the 0-change colour of a real 0.
-   The table's other dashes (52주, 변동성, 스파크라인, not-for-a-rate cells) are .mkt__none in market.css, the same --ink-3: change both together. */
+   The table's other dashes (52주, 변동성, 스파크라인, not-for-a-rate cells) share this rule. */
+.mkt__none,
 .look-none {
   color: var(--ink-3);
 }

@@ -4,12 +4,14 @@
 
 import type { Locator, Page } from '@playwright/test'
 import { callsTo, freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
+import { setHalted } from './fixtures/account/halted'
 import { examples } from './fixtures/account/examples.mjs'
 import { expect, test } from './fixtures'
 import { fifteenAssets } from './fixtures/fifteen-assets'
 import { overflowOffenders } from './overflow'
+import { RESUME_ON_MAC } from '../src/features/account/haltMessage'
 import { REASON_IS_IN_THE_RESULT_LINE } from '../src/components/resultLine'
-import { placeWordsIn } from '../src/test-support/screenText'
+import { count, placeWordsIn } from '../src/test-support/screenText'
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 
@@ -100,13 +102,13 @@ for (const { name, width, height } of WIDTHS) {
       await openTab(page, 'home')
       await page.getByTestId('halt-button').click()
       // The confirmation asks a question: it is not an explanation.
-      await expect(page.getByRole('group', { name: '주문 정지 확인' })).toContainText('재개는 Mac에서만 할 수 있습니다. 정지할까요?')
+      await expect(page.getByRole('group', { name: '주문 정지 확인' })).toContainText(`${RESUME_ON_MAC} 정지할까요?`)
       await page.getByTestId('halt-confirm').click()
       await expect(page.getByTestId('halted-note')).toContainText('“평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.')
-      await expect(page.getByTestId('home-status')).toContainText('새 계획을 내지 않습니다. 재개는 Mac에서만 할 수 있습니다.')
+      await expect(page.getByTestId('home-status')).toContainText(`새 계획을 내지 않습니다. ${RESUME_ON_MAC}`)
       await expect(page.getByTestId('home-total')).toContainText('마지막으로 읽은 값')
       // The one sentence is said once on the whole screen, not again in the note (#47).
-      expect(((await page.getByTestId('home').innerText()).match(/재개는 Mac에서만 할 수 있습니다\./g) ?? []).length).toBe(1)
+      expect(count(await page.getByTestId('home').innerText(), RESUME_ON_MAC)).toBe(1)
     })
 
     test('the target window opens its how-it-works text from a "?", and Esc closes only the "?"', async ({ page }) => {
@@ -195,10 +197,10 @@ for (const { name, width, height } of WIDTHS) {
 
     test('a halt keeps the reference-only warning on the screen', async ({ page }) => {
       const gw = freshGateway()
-      gw.status = { ...gw.status, halted: true, haltCodes: ['OWNER_HALT'], haltedAt: '2000-01-03T15:00:00.000Z', haltedBy: 'owner-phone' }
+      setHalted(gw)
       await start(page, gw)
       await openTab(page, 'rebalance')
-      await expect(page.getByTestId('rebalance-halted')).toContainText('화면에 보이는 계획은 정지 전에 나온 것으로 참고용입니다. 재개는 Mac에서만 할 수 있습니다.')
+      await expect(page.getByTestId('rebalance-halted')).toContainText(`화면에 보이는 계획은 정지 전에 나온 것으로 참고용입니다. ${RESUME_ON_MAC}`)
     })
   })
 
@@ -479,7 +481,7 @@ test.describe('Home names what it points at, at 1439 and 1440', () => {
       for (const account of ['read', 'loading', 'failed'] as const) {
         test(`a halt with the account ${account} names only cards that are on the screen`, async ({ page }) => {
           const gw = freshGateway()
-          gw.status = { ...gw.status, halted: true, haltCodes: ['OWNER_HALT'], haltedAt: '2000-01-03T15:00:00.000Z', haltedBy: 'owner-phone' }
+          setHalted(gw)
           if (account === 'failed') gw.force.set('GET /api/v1/account', { status: 502 })
           await start(page, gw)
           // An answer that never comes keeps the account "being read".
@@ -491,7 +493,7 @@ test.describe('Home names what it points at, at 1439 and 1440', () => {
           await expect(page.locator('.tip__pop')).toHaveCount(0)
           expect(placeWordsIn(await note.innerText())).toEqual([])
           const home = page.getByTestId('home')
-          expect((await home.innerText()).match(/재개는 Mac에서만 할 수 있습니다\./g)).toHaveLength(1)
+          expect(count(await home.innerText(), RESUME_ON_MAC)).toBe(1)
           if (account === 'read') {
             await expect(note).toContainText('“평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.')
             await expect(page.getByTestId('home-total').getByText('평가액', { exact: true })).toBeVisible()
@@ -517,13 +519,12 @@ test.describe('The other screens name what they point at, at 1439 and 1440', () 
   for (const width of [1439, 1440]) {
     test.describe(`${width}`, () => {
       test.use({ viewport: { width, height: 1400 } })
-      const RESUME = /재개는 Mac에서만 할 수 있습니다\./g
 
       // The rebalance halt note says the plan is from before the halt only when a plan is drawn, and says it once.
       for (const state of ['a plan', 'no plan', 'a plan that could not be read'] as const) {
         test(`the rebalance halt note with ${state} names no place and points only at a plan that is drawn`, async ({ page }) => {
           const gw = freshGateway()
-          gw.status = { ...gw.status, halted: true, haltCodes: ['OWNER_HALT'], haltedAt: '2000-01-03T15:00:00.000Z', haltedBy: 'owner-phone' }
+          setHalted(gw)
           if (state === 'no plan') gw.plan = clone(examples.plansNone)
           if (state === 'a plan that could not be read') gw.force.set('GET /api/v1/plans/current', { status: 502 })
           await start(page, gw)
@@ -532,7 +533,7 @@ test.describe('The other screens name what they point at, at 1439 and 1440', () 
           await expect(note).toBeVisible()
           await expect(page.locator('.tip__pop')).toHaveCount(0)
           expect(placeWordsIn(await note.innerText())).toEqual([])
-          expect(((await page.getByTestId('rebalance').innerText()).match(RESUME) ?? []).length).toBe(1)
+          expect(count(await page.getByTestId('rebalance').innerText(), RESUME_ON_MAC)).toBe(1)
           if (state === 'a plan') {
             await expect(note).toContainText('화면에 보이는 계획은 정지 전에 나온 것으로 참고용입니다.')
             await expect(page.getByTestId('plan')).toBeVisible()

@@ -8,7 +8,8 @@ import { createGatewaySession, type Phase } from '../../api/gatewaySession'
 import { createMemoryGateway } from '../../api/memoryGateway'
 import { examples, examplesNoPlan, rawExamples } from '../../test-support/gatewayExamples'
 import { helpTips } from '../../test-support/helpTipMock'
-import { placeWordsIn, screenText as text } from '../../test-support/screenText'
+import { count, placeWordsIn, screenText as text } from '../../test-support/screenText'
+import { RESUME_ON_MAC } from './haltMessage'
 import { AccountView } from './AccountScreen'
 import { HomeView, type HomeViewProps } from './HomeScreen'
 import { SessionContext, type SessionValue } from './session'
@@ -120,7 +121,7 @@ describe('Home on the example answers', () => {
     const halted = createMemoryGateway(examples)
     await halted.postHalt()
     const haltedHtml = await renderHome(halted)
-    expect(haltedHtml).toContain('재개는 Mac에서만 할 수 있습니다.')
+    expect(haltedHtml).toContain(RESUME_ON_MAC)
     expect(haltedHtml).toContain('“평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.')
     expect(await renderHome(createMemoryGateway(examples))).toContain('리밸런스 탭에서 두 가지 길을 확인하세요.')
   })
@@ -240,8 +241,6 @@ describe('Home points at what is on the screen by name, never by where it sits (
 })
 
 describe('A halt says each thing once, and points only at cards that are on the screen (#47)', () => {
-  const RESUME = '재개는 Mac에서만 할 수 있습니다.'
-  const count = (haystack: string, needle: string) => haystack.split(needle).length - 1
   const note = (html: string) => html.slice(html.indexOf('data-testid="halted-note"'), html.indexOf('</div>', html.indexOf('data-testid="halted-note"')))
   const halted = async () => {
     const gw = createMemoryGateway(examples)
@@ -253,7 +252,7 @@ describe('A halt says each thing once, and points only at cards that are on the 
     describe(`account ${account}`, () => {
       it('says that only the Mac resumes once on the screen, the sentences behind every "?" included', async () => {
         const html = await renderHome(await halted(), idle, { account, helpOpen: true })
-        expect(count(text(html), RESUME)).toBe(1)
+        expect(count(text(html), RESUME_ON_MAC)).toBe(1)
       })
 
       it('keeps the note on the screen, not behind a "?", and names no place', async () => {
