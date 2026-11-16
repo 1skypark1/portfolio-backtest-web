@@ -44,7 +44,11 @@ const handlers: HomeViewProps['on'] = {
 }
 
 /** Reads what Home reads, through the adapter, and renders Home from it. `planError` is a plan that could not be read. */
-async function renderHome(gw: Gateway, ui: HomeViewProps['ui'] = idle, { planError = false, helpOpen = false }: { planError?: boolean; helpOpen?: boolean } = {}): Promise<string> {
+async function renderHome(
+  gw: Gateway,
+  ui: HomeViewProps['ui'] = idle,
+  { planError = false, helpOpen = false, account: accountState = 'ready' }: { planError?: boolean; helpOpen?: boolean; account?: 'ready' | 'loading' | 'error' } = {},
+): Promise<string> {
   const [status, account, plan, target] = await Promise.all([gw.getStatus(), gw.getAccount(), gw.getPlansCurrent(), gw.getTarget()])
   const reload = { account: noop, plan: noop, target: noop }
   // The target dialog on the page reads through the session.
@@ -55,7 +59,7 @@ async function renderHome(gw: Gateway, ui: HomeViewProps['ui'] = idle, { planErr
       <SessionContext.Provider value={value}>
         <HomeView
           status={status}
-          account={{ status: 'ready', data: account }}
+          account={accountState === 'ready' ? { status: 'ready', data: account } : accountState === 'loading' ? { status: 'loading' } : { status: 'error', error: new GatewayError(502, 'HTTP_502') }}
           plan={planError ? { status: 'error', error: new GatewayError(502, 'HTTP_502') } : { status: 'ready', data: plan }}
           target={{ status: 'ready', data: target }}
           reload={reload}
@@ -251,5 +255,47 @@ describe('Home points at what is on the screen by name, never by where it sits (
       noWhere(await renderHome(createMemoryGateway({ ...examples, plan }), idle, { helpOpen: true }), name)
     }
     noWhere(await renderHome(createMemoryGateway(examplesNoPlan), idle, { helpOpen: true }), 'idle')
+  })
+})
+
+describe('A halt says each thing once, and points only at cards that are on the screen (#47)', () => {
+  const WHERE = [/(^|[\s>])(위|아래)(\s|에|의|쪽)/, /이 목록/, /왼쪽/, /오른쪽/]
+  const text = (html: string) => html.replace(/<[^>]+>/g, '\n').replace(/&quot;/g, '"')
+  const RESUME = '재개는 Mac에서만 할 수 있습니다.'
+  const count = (haystack: string, needle: string) => haystack.split(needle).length - 1
+  const note = (html: string) => html.slice(html.indexOf('data-testid="halted-note"'), html.indexOf('</div>', html.indexOf('data-testid="halted-note"')))
+  const halted = async () => {
+    const gw = createMemoryGateway(examples)
+    await gw.postHalt()
+    return gw
+  }
+
+  for (const account of ['ready', 'loading', 'error'] as const) {
+    describe(`account ${account}`, () => {
+      it('says that only the Mac resumes once on the screen, the sentences behind every "?" included', async () => {
+        const html = await renderHome(await halted(), idle, { account, helpOpen: true })
+        expect(count(text(html), RESUME)).toBe(1)
+      })
+
+      it('keeps the note on the screen, not behind a "?", and names no place', async () => {
+        const html = await renderHome(await halted(), idle, { account })
+        expect(html).toContain('data-testid="halted-note"')
+        expect(html).toContain('OWNER_HALT')
+        for (const where of WHERE) expect(text(html), String(where)).not.toMatch(where)
+      })
+
+      it('names only cards that are drawn: every quoted name in the note is a title on the screen', async () => {
+        const html = await renderHome(await halted(), idle, { account })
+        const named = [...text(note(html)).matchAll(/“([^”]+)”/g)].map((m) => m[1]!)
+        for (const name of named) expect(html, name).toMatch(new RegExp(`(<p class="acct-label">|<h2[^>]*>)${name}</`))
+        // Only a read account draws the three cards the note is about.
+        expect(named).toEqual(account === 'ready' ? ['평가액', '평가액 추이', '비중과 밴드'] : [])
+      })
+    })
+  }
+
+  it('keeps the note\'s sentence about the last read values as it was when the account is read (#46)', async () => {
+    const html = await renderHome(await halted())
+    expect(text(note(html))).toContain('“평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.')
   })
 })
