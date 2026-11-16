@@ -26,6 +26,9 @@ GOLD_MONTHLY_TOLERANCE = 0.03
 GOLD_REFERENCE_TOLERANCE = 0.025
 STORED_TOLERANCE = 1e-7
 DUPLICATE_AMOUNT_DAYS = 20
+# Issuer amount against the record: Yahoo rounds to three decimals and sometimes two (SGOV 2026-11-02 0.33 for 0.328581).
+ISSUER_AMOUNT_ABS_TOLERANCE = 0.002
+ISSUER_AMOUNT_REL_TOLERANCE = 0.02
 HISTORY_RETURN_TOLERANCE = 1e-4
 HISTORY_RISKFREE_TOLERANCE = 1e-8  # a one-basis-point change in DTB3 moves one day's return by about 2.8e-7
 HISTORY_FX_TOLERANCE = 1e-4  # relative: about 0.13 won
@@ -255,20 +258,23 @@ def fiscal_window(year: int, end_month: int) -> tuple[str, str]:
     return start.isoformat(), (next_start - dt.timedelta(days=1)).isoformat()
 
 
+def _unmatched_reason(day: str, first: str, rows: set[str]) -> str:
+    if day == first:
+        return "첫 행"
+    return "Yahoo 행 없음" if day not in rows else "기록 없음"
+
+
 def check_issuer_distributions(record: pd.DataFrame, issuer: pd.DataFrame) -> tuple[bool, str]:
     """Every issuer-published distribution inside the record's rows is in the record the chain uses, at the issuer's amount.
 
     record is the series after registry corrections and the issuer supplement (Bundle.raw). An event is the same
     distribution under the supplement's own rule (normalize.apply_supplement), so the two never disagree on what is missing.
     The first row has no previous close, so an event there never enters a return and does not count.
-    Amounts may differ by max(0.002, 2%): Yahoo rounds to three decimals and sometimes two.
     """
     rows = record.reset_index(drop=True)
     days = pd.to_datetime(rows["date"])
     paid = rows["dividend"] + rows["capital_gain"]
     events = paid.index[(paid > 0) & (paid.index > 0)]
-    supplemented = rows["supplemented"] if "supplemented" in rows else pd.Series(False, index=rows.index)
-    corrected = rows["corrected"] if "corrected" in rows else pd.Series(False, index=rows.index)
     first, last = str(rows["date"].iloc[0]), str(rows["date"].iloc[-1])
     inside = issuer[(issuer["date"] >= first) & (issuer["date"] <= last)]
     on_rows = set(rows["date"])
@@ -279,13 +285,13 @@ def check_issuer_distributions(record: pd.DataFrame, issuer: pd.DataFrame) -> tu
         same = (distance <= pd.Timedelta(days=SUPPLEMENT_MATCH_DAYS)) | (
             (distance <= pd.Timedelta(days=SUPPLEMENT_AMOUNT_MATCH_DAYS)) & (gap <= SUPPLEMENT_AMOUNT_TOLERANCE * row.amount))
         if not same.any():
-            missing.append(f"{row.date}({'첫 행' if row.date == first else 'Yahoo 행 없음' if row.date not in on_rows else '기록 없음'})")
+            missing.append(f"{row.date}({_unmatched_reason(row.date, first, on_rows)})")
             continue
         best = events[same][int(np.argmin(gap[same]))]
-        if gap[same].min() > max(0.002, 0.02 * row.amount):
+        if gap[same].min() > max(ISSUER_AMOUNT_ABS_TOLERANCE, ISSUER_AMOUNT_REL_TOLERANCE * row.amount):
             # A reviewed registry correction set this amount from its own source: the registry explains the difference.
-            (explained if corrected[best] else differs).append(f"{row.date} 발행사 {row.amount:.6f} 기록 {paid[best]:.6f}")
-        if supplemented[best]:
+            (explained if rows.at[best, "corrected"] else differs).append(f"{row.date} 발행사 {row.amount:.6f} 기록 {paid[best]:.6f}")
+        if rows.at[best, "supplemented"]:
             filled.append(f"{row.date} ${row.amount:.6f}")
         elif rows.at[best, "date"] != row.date:
             moved.append(f"{row.date}→{rows.at[best, 'date']}")
@@ -293,9 +299,10 @@ def check_issuer_distributions(record: pd.DataFrame, issuer: pd.DataFrame) -> tu
     def counted(items: list[str], limit: int) -> str:
         return f"{len(items)} {_preview(items, limit)}".strip()
 
+    tolerance = f"max({ISSUER_AMOUNT_ABS_TOLERANCE:g}, {ISSUER_AMOUNT_REL_TOLERANCE * 100:g}%)"
     detail = (f"발행사 {len(issuer)}건 중 Yahoo 구간({first}~{last}) 안 {len(inside)}건: Yahoo·정정 기록 {len(inside) - len(missing) - len(filled)}"
               f"(다른 날짜 {counted(moved, 4)}), 보강 {counted(filled, 6)}, 반영 안 됨 {counted(missing, 6)}; "
-              f"금액 차이(허용 max(0.002, 2%)) {counted(differs, 5)}, 정정으로 설명 {counted(explained, 5)}")
+              f"금액 차이(허용 {tolerance}) {counted(differs, 5)}, 정정으로 설명 {counted(explained, 5)}")
     return not missing and not differs, detail
 
 

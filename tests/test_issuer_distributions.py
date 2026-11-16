@@ -102,10 +102,11 @@ def issuer_checks(layout) -> dict[str, dict]:
 
 def test_a_build_whose_issuer_and_yahoo_agree_passes(built):
     found = issuer_checks(built)
-    assert set(found) == {"series.SGOV.issuer_distributions", "series.DVY.issuer_distributions"}
-    for check in found.values():
-        assert check["passed"], check["detail"]
-        assert "반영 안 됨 0" in check["detail"] and "금액 차이(허용 max(0.002, 2%)) 0" in check["detail"]
+    supplemented = [sid for sid, cfg in read_json(built.registry_path)["series"].items() if "distributionSupplement" in cfg]
+    assert supplemented and set(found) == {f"series.{sid}.issuer_distributions" for sid in supplemented}
+    for result in found.values():
+        assert result["passed"], result["detail"]
+        assert "반영 안 됨 0" in result["detail"] and "금액 차이(허용 max(0.002, 2%)) 0" in result["detail"]
 
 
 def test_a_build_where_yahoo_misstates_an_issuer_amount_fails(tmp_path):
@@ -127,6 +128,13 @@ def test_a_build_without_the_issuer_page_passes_and_says_it_was_not_received(tmp
     adapters = fake_adapters(FakeMarket())
     adapters["ishares_distributions"].values["SGOV"] = adapters["ishares_distributions"].values["SGOV"].iloc[0:0]
     assert run_update("full", root=tmp_path, adapters=adapters, now=NOW, log=lambda *_: None, init_baseline=True) == 0
-    check = issuer_checks(layout)["series.SGOV.issuer_distributions"]
-    assert check["passed"]
-    assert "받지 못함" in check["detail"]
+    result = issuer_checks(layout)["series.SGOV.issuer_distributions"]
+    assert result["passed"]
+    assert "받지 못함" in result["detail"]
+
+
+def test_an_issuer_distribution_whose_only_match_is_on_the_first_row_fails():
+    # Yahoo's event on the first row is within three days, so the supplement skips, yet it never enters a return.
+    passed, detail = check(yahoo({DAYS[0]: 0.30}), issuer({DAYS[2]: 0.30}))
+    assert not passed
+    assert f"{DAYS[2]}(기록 없음)" in detail
