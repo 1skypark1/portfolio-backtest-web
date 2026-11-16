@@ -1,5 +1,6 @@
 /* HelpTip: a "?" whose explanation is hidden until pressed. The mark is 16px, the press area 44px. Below 768 (the app container's width)
-   the explanation is a sheet rising from the bottom edge; from 768 it is a popover beside the "?". Colours come from tokens.css only. */
+   the explanation is a sheet rising from the bottom edge; from 768 it is a popover below the "?", which its scroll area brings into view
+   on opening (helpTipPlacement.ts). Colours come from tokens.css only. */
 
 .tip {
   position: relative;
@@ -56,6 +57,9 @@
   display: grid;
   gap: var(--space-2);
   width: min(340px, calc(100cqw - 32px));
+  /* HelpTip caps a box taller than the visible part of its scroll area (helpTipPlacement.ts); the rest scrolls inside. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-4);
   border: 1px solid var(--rule-strong);
   border-radius: var(--radius-plate);
