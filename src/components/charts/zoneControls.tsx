@@ -124,8 +124,13 @@ export function useChartZoom(dates: readonly string[]): ChartZoom {
   return { read, version, settled, onEvents, shortcuts, active, apply, zoomed, reset }
 }
 
+/** Whether the period buttons are drawn: "전체" alone is no choice, so a series that covers none of the history windows has none. */
+export function hasPeriodButtons(zoom: ChartZoom): boolean {
+  return zoom.shortcuts.length >= 2
+}
+
 export function PeriodShortcuts({ zoom }: { zoom: ChartZoom }) {
-  if (zoom.shortcuts.length < 2) return null
+  if (!hasPeriodButtons(zoom)) return null
   return <Segmented label="기간 확대" hideLabel value={zoom.active} options={zoom.shortcuts} onChange={zoom.apply} wrap />
 }
 

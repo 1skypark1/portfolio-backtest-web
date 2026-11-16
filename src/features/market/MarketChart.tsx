@@ -7,7 +7,7 @@ import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate
 import { ChartFrame, type ChartTable } from '../../components/charts/ChartFrame'
 import { FULL_RANGE } from '../../components/charts/chartZoneText'
 import { chartIndices, rangeToIndices } from '../../components/charts/dataZones'
-import { NARROW_QUERY, PeriodShortcuts, useChartZoom, useMediaQuery } from '../../components/charts/zoneControls'
+import { NARROW_QUERY, PeriodShortcuts, hasPeriodButtons, useChartZoom, useMediaQuery } from '../../components/charts/zoneControls'
 import { useTheme } from '../../lib/theme'
 import type { MarketSeries } from '../../lib/market'
 import { axisBounds, isRateSeries, levelText, tableRows } from './marketChartData'
@@ -78,7 +78,7 @@ export function MarketChart({ series }: { series: MarketSeries }) {
   const table = useMemo<ChartTable>(() => ({ columns: ['날짜', rate ? '금리(%)' : `종가(${series.currency})`], rows: tableRows(dates, series.levels, rate) }), [dates, series.levels, series.currency, rate])
 
   // The sentence about the period buttons is said only while they are drawn: a short series has fewer than two shortcuts and no buttons.
-  const periodNote = zoom.shortcuts.length >= 2 ? '기간 버튼은 확대만 합니다. ' : ''
+  const periodNote = hasPeriodButtons(zoom) ? '차트의 기간 버튼은 확대만 합니다. ' : ''
 
   return (
     <ChartFrame

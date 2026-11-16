@@ -265,7 +265,7 @@ describe('The halt note names the plan by what is on the screen, never by where 
     }
   })
 
-  it('is the warning on the screen while halted, and keeps the plan it names drawn: the note is not behind a "?"', async () => {
+  it('is on the screen while halted, not behind a "?", and does not name a plan the server render has not drawn', async () => {
     const gateway = createMemoryGateway(examples)
     await gateway.postHalt()
     const status = await gateway.getStatus()

@@ -11,7 +11,7 @@ import { ChartFrame, type ChartTable } from './ChartFrame'
 import { FULL_RANGE, zoneScope } from './chartZoneText'
 import { chartIndices, computeDataZones, drawdownFloor, indexOfDate, rangeToIndices, seriesLegend, uniqueNames, yearlyMinimum, zoneAt, ZONE_LABEL, zoneMarks, zonesForRuns } from './dataZones'
 import type { ChartProps } from './types'
-import { NARROW_QUERY, PeriodShortcuts, useChartZoom, useMediaQuery, ZoneNote } from './zoneControls'
+import { NARROW_QUERY, PeriodShortcuts, hasPeriodButtons, useChartZoom, useMediaQuery, ZoneNote } from './zoneControls'
 
 interface TooltipPoint {
   seriesName: string
@@ -183,7 +183,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
       wide
       compact={compact}
       title="낙폭"
-      explanation={`직전 고점 대비 얼마나 내려와 있는지입니다. 0%는 고점, 낮을수록 깊은 하락이고, 점은 각 포트폴리오의 가장 깊은 지점입니다. ${zoom.shortcuts.length >= 2 ? '기간 버튼은 확대만 하며, ' : ''}값은 그래프와 표의 계산 결과 그대로입니다.`}
+      explanation={`직전 고점 대비 얼마나 내려와 있는지입니다. 0%는 고점, 낮을수록 깊은 하락이고, 점은 각 포트폴리오의 가장 깊은 지점입니다. ${hasPeriodButtons(zoom) ? '차트의 기간 버튼은 확대만 하며, ' : ''}값은 그래프와 표의 계산 결과 그대로입니다.`}
       option={option}
       emptyMessage={emptyMessage}
       height={compact ? undefined : narrow ? 320 : 360}

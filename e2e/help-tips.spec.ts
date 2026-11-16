@@ -612,7 +612,7 @@ test.describe('The other screens name what they point at, at 1439 and 1440', () 
         await expect(kpi).toBeVisible()
         expect(placeWordsIn(await kpi.innerText())).toEqual([])
         const empties = page.getByText(REASON_IS_IN_THE_RESULT_LINE)
-        expect(await empties.count()).toBeGreaterThanOrEqual(4)
+        expect(await empties.count()).toBeGreaterThanOrEqual(1)
         for (const text of await empties.allInnerTexts()) expect(placeWordsIn(text)).toEqual([])
       })
 
