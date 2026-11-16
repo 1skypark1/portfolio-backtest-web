@@ -151,7 +151,9 @@ export function HomeView({ status, account, plan, target, reload, ui, onOpenTab,
               </li>
             ))}
           </ul>
-          <p>재개는 Mac에서만 할 수 있습니다. “평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.</p>
+          {/* That only the Mac resumes is said once, in the state line above. The three cards are drawn only when the account was read,
+              so a note that names them is shown only then: while it is read or could not be, there is no value to call the last read one. */}
+          {account.status === 'ready' ? <p>“평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.</p> : null}
         </div>
       ) : null}
 

@@ -99,9 +99,11 @@ for (const { name, width, height } of WIDTHS) {
       // The confirmation asks a question: it is not an explanation.
       await expect(page.getByRole('group', { name: '주문 정지 확인' })).toContainText('재개는 Mac에서만 할 수 있습니다. 정지할까요?')
       await page.getByTestId('halt-confirm').click()
-      await expect(page.getByTestId('halted-note')).toContainText('재개는 Mac에서만 할 수 있습니다. “평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.')
+      await expect(page.getByTestId('halted-note')).toContainText('“평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.')
       await expect(page.getByTestId('home-status')).toContainText('새 계획을 내지 않습니다. 재개는 Mac에서만 할 수 있습니다.')
       await expect(page.getByTestId('home-total')).toContainText('마지막으로 읽은 값')
+      // The one sentence is said once on the whole screen, not again in the note (#47).
+      expect(((await page.getByTestId('home').innerText()).match(/재개는 Mac에서만 할 수 있습니다\./g) ?? []).length).toBe(1)
     })
 
     test('the target window opens its how-it-works text from a "?", and Esc closes only the "?"', async ({ page }) => {
@@ -471,18 +473,39 @@ test.describe('Home names what it points at, at 1439 and 1440', () => {
         await expect(error.getByRole('button', { name: '다시 시도' })).toBeVisible()
       })
 
-      test('a halt names the cards whose values are the last read ones, and they are there', async ({ page }) => {
-        const gw = freshGateway()
-        gw.status = { ...gw.status, halted: true, haltCodes: ['OWNER_HALT'], haltedAt: '2000-01-03T15:00:00.000Z', haltedBy: 'owner-phone' }
-        await start(page, gw)
-        await openTab(page, 'home')
-        const note = page.getByTestId('halted-note')
-        await expect(note).toContainText('“평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.')
-        expect((await note.innerText()).match(where)).toBeNull()
-        await expect(page.getByTestId('home-total').getByText('평가액', { exact: true })).toBeVisible()
-        await expect(page.getByRole('heading', { name: '평가액 추이' })).toBeVisible()
-        await expect(page.getByRole('heading', { name: '비중과 밴드' })).toBeVisible()
-      })
+      // The note names the three cards only when the account was read, since only then are they drawn (#47). It stays on the screen
+      // (no "?") in all three cases, and the one sentence about resuming is not repeated in it.
+      for (const account of ['read', 'loading', 'failed'] as const) {
+        test(`a halt with the account ${account} names only cards that are on the screen`, async ({ page }) => {
+          const gw = freshGateway()
+          gw.status = { ...gw.status, halted: true, haltCodes: ['OWNER_HALT'], haltedAt: '2000-01-03T15:00:00.000Z', haltedBy: 'owner-phone' }
+          if (account === 'failed') gw.force.set('GET /api/v1/account', { status: 502 })
+          await start(page, gw)
+          // An answer that never comes keeps the account "being read".
+          if (account === 'loading') await page.route('**/api/v1/account', () => new Promise<void>(() => {}))
+          await openTab(page, 'home')
+          const note = page.getByTestId('halted-note')
+          await expect(note).toBeVisible()
+          await expect(note).toContainText('OWNER_HALT')
+          await expect(page.locator('.tip__pop')).toHaveCount(0)
+          expect((await note.innerText()).match(where)).toBeNull()
+          expect((await page.getByTestId('home').innerText()).match(/재개는 Mac에서만 할 수 있습니다\./g)).toHaveLength(1)
+          const home = page.getByTestId('home')
+          if (account === 'read') {
+            await expect(note).toContainText('“평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.')
+            await expect(page.getByTestId('home-total').getByText('평가액', { exact: true })).toBeVisible()
+            await expect(home.getByRole('heading', { name: '평가액 추이' })).toBeVisible()
+            await expect(home.getByRole('heading', { name: '비중과 밴드' })).toBeVisible()
+          } else {
+            if (account === 'loading') await expect(home).toContainText('계좌을(를) 읽는 중입니다.')
+            else await expect(page.getByTestId('gateway-error').first()).toBeVisible()
+            await expect(note).not.toContainText('평가액')
+            await expect(note).not.toContainText('비중과 밴드')
+            await expect(page.getByTestId('home-total')).toHaveCount(0)
+          }
+          expect(await overflowOffenders(page)).toEqual([])
+        })
+      }
     })
   }
 })
