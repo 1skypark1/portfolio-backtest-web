@@ -96,10 +96,6 @@
   color: var(--status-warning);
 }
 
-.mkt__none {
-  color: var(--ink-3);
-}
-
 .mkt__th {
   min-width: 0;
 }

@@ -3,6 +3,7 @@
 
 import type { Page } from '@playwright/test'
 import { examples } from './examples.mjs'
+import { setHalted } from './halted'
 
 export interface Call {
   method: string
@@ -107,7 +108,7 @@ export async function useGateway(page: Page, gw: FakeGateway): Promise<void> {
         return json(gw.logPages[Math.min(asked - 1, gw.logPages.length - 1)])
       }
       case 'POST /api/v1/halt':
-        gw.status = { ...gw.status, halted: true, haltCodes: ['OWNER_HALT'], haltedAt: '2000-01-03T15:00:00.000Z', haltedBy: 'owner-phone' }
+        setHalted(gw)
         return none()
       case 'POST /api/v1/auth/logout':
         gw.session = false
