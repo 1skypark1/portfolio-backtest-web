@@ -18,6 +18,7 @@ from pipeline.io_utils import read_raw
 from pipeline.normalize import align_rows, apply_corrections, with_total_returns
 from pipeline.overlap import overlap_report
 from pipeline.run import recover_interrupted_promote, run_update
+from pipeline.sources import default_adapters
 from pipeline.sources.base import FetchResult, SourceAdapter, SourceError
 from pipeline.sources.yahoo import YahooChartAdapter, parse_chart
 from pipeline.validation import (
@@ -551,9 +552,145 @@ def test_m5_whole_series_on_a_fallback_is_reported(tmp_path):
     assert "TBILL3M" in detail and "CPI" in detail
 
 
+def supplement_ids(registry: dict, used: dict) -> dict[str, set[str]]:
+    """Issuer supplement source ids per series: what the registry asks for and what the run recorded."""
+    adapters = default_adapters()
+    ids: dict[str, set[str]] = {}
+    for series_id, cfg in registry["series"].items():
+        if spec := cfg.get("distributionSupplement"):
+            ids.setdefault(series_id, set()).add(f"{adapters[spec['adapter']].source_id}:{spec['symbol']}")
+    for series_id, entries in used["series"].items():
+        ids.setdefault(series_id, set()).update(e["sourceId"] for e in entries if e["role"] == "supplement")
+    return ids
+
+
+def supplement_windows(registry: dict, used: dict):
+    """(asset, supplement source id, applied dates inside that chain segment) for each segment of a supplemented series.
+
+    A segment covers the days after the previous segment's end through its own end, inclusive.
+    A supplemented series without its record in supplementsApplied raises KeyError: a missing record is not "nothing applied".
+    """
+    ids = supplement_ids(registry, used)
+    applied = used["supplementsApplied"]
+    for asset_id, asset in registry["assets"].items():
+        start = ""
+        for seg in asset["chain"]:
+            end = seg.get("end", "9999-12-31")
+            series_id = seg.get("series")
+            if series_id in ids:
+                dates = [row["date"] for row in applied[series_id] if start < row["date"] <= end]
+                for source_id in sorted(ids[series_id]):
+                    yield asset_id, source_id, dates
+            start = end
+
+
+def supplement_source_mismatches(registry: dict, used: dict, manifest: dict) -> list[tuple[str, str, list[str]]]:
+    """(asset, source id, applied dates) wherever dataSources breaks the rule: a supplement source is listed iff it fed
+    that asset's chain. Empty dates mean the source is listed with nothing applied; otherwise it is missing."""
+    fed: dict[tuple[str, str], list[str]] = {}
+    for asset_id, source_id, dates in supplement_windows(registry, used):
+        fed.setdefault((asset_id, source_id), []).extend(dates)
+    every_id = sorted(set().union(*supplement_ids(registry, used).values()))
+    found = []
+    for asset_id in registry["assets"]:
+        listed = set(manifest["assets"][asset_id]["dataSources"])
+        for source_id in every_id:
+            dates = fed.get((asset_id, source_id), [])
+            if bool(dates) != (source_id in listed):
+                found.append((asset_id, source_id, dates))
+    return found
+
+
+def published_supplement_state(layout: Layout) -> tuple[dict, dict, dict]:
+    """The registry, sources_used.json and manifest.json of one build, as the invariant below reads them."""
+    return read_json(layout.registry_path), read_json(layout.normalized_dir / "sources_used.json"), read_json(layout.public_data_dir / "manifest.json")
+
+
+@pytest.fixture(scope="module")
+def supplemented_build(tmp_path_factory):
+    """A full build where Yahoo lost one SGOV dividend that the issuer page still has, so the supplement is applied."""
+    root = tmp_path_factory.mktemp("supplemented")
+    layout = new_project(root)
+    market = FakeMarket()
+    adapters = fake_adapters(market)  # before the change below, so the issuer page keeps the dividend
+    sgov = market.frames["SGOV"]
+    last_ex = sgov.loc[(sgov["dividend"] > 0) & (sgov["date"] <= "2021-02-01"), "date"].max()
+    sgov.loc[sgov["date"] == last_ex, "dividend"] = 0.0
+    assert run_update("full", root=root, adapters=adapters, now=NOW, log=quiet, init_baseline=True) == 0
+    return layout
+
+
+@pytest.mark.parametrize("build, sgov_listed", [("supplemented_build", True), ("built", False)])
+def test_m5_supplement_sources_match_what_was_applied_with_and_without_a_supplement(request, build, sgov_listed):
+    registry, used, manifest = published_supplement_state(request.getfixturevalue(build))
+    assert bool(used["supplementsApplied"]["SGOV"]) is sgov_listed
+    assert ("ishares:SGOV" in manifest["assets"]["SGOV"]["dataSources"]) is sgov_listed
+    assert supplement_source_mismatches(registry, used, manifest) == []
+
+
+def drop_listed_sgov(registry, used, manifest):
+    manifest["assets"]["SGOV"]["dataSources"].remove("ishares:SGOV")
+
+
+def list_sgov_on_spy(registry, used, manifest):
+    manifest["assets"]["SPY"]["dataSources"].append("ishares:SGOV")
+
+
+def list_unapplied_dvy(registry, used, manifest):
+    manifest["assets"]["SCHD_ALT_DVY"]["dataSources"].append("ishares:DVY")
+
+
+def forget_applied_sgov(registry, used, manifest):
+    used["supplementsApplied"]["SGOV"] = []
+
+
+def apply_sgov_on_the_tbill_end(registry, used, manifest):
+    # The tbill segment ends 2020-06-01 inclusive, so a supplement dated then never fed the SGOV asset.
+    used["supplementsApplied"]["SGOV"] = [{"date": "2020-06-01", "amount": 0.01}]
+
+
+def apply_dvy_on_its_segment_end(registry, used, manifest):
+    # SCHD_ALT_DVY uses DVY through 2011-10-20 inclusive.
+    used["supplementsApplied"]["DVY"] = [{"date": "2011-10-20", "amount": 0.4}]
+
+
+def apply_dvy_on_the_vdigx_end(registry, used, manifest):
+    # 2003-11-07 still belongs to the VDIGX segment, so this DVY supplement fed no asset and nothing should list it.
+    used["supplementsApplied"]["DVY"] = [{"date": "2003-11-07", "amount": 0.4}]
+
+
+@pytest.mark.parametrize("edit, expected", [
+    (drop_listed_sgov, [("SGOV", "ishares:SGOV", ["2021-02-01"])]),
+    (list_sgov_on_spy, [("SPY", "ishares:SGOV", [])]),
+    (list_unapplied_dvy, [("SCHD_ALT_DVY", "ishares:DVY", [])]),
+    (forget_applied_sgov, [("SGOV", "ishares:SGOV", [])]),
+    (apply_sgov_on_the_tbill_end, [("SGOV", "ishares:SGOV", [])]),
+    (apply_dvy_on_its_segment_end, [("SCHD_ALT_DVY", "ishares:DVY", ["2011-10-20"])]),
+    (apply_dvy_on_the_vdigx_end, []),
+])
+def test_m5_supplement_source_mismatch_is_named_either_way(supplemented_build, edit, expected):
+    registry, used, manifest = published_supplement_state(supplemented_build)
+    edit(registry, used, manifest)
+    assert supplement_source_mismatches(registry, used, manifest) == expected
+
+
+def test_m5_a_missing_supplement_record_is_not_read_as_nothing_applied(supplemented_build):
+    registry, used, manifest = published_supplement_state(supplemented_build)
+    del used["supplementsApplied"]["DVY"]
+    with pytest.raises(KeyError, match="DVY"):
+        supplement_source_mismatches(registry, used, manifest)
+
+
 @needs_real_data
-def test_m5_real_sgov_lists_ishares():
-    assert "ishares:SGOV" in read_json(REAL_ROOT.public_data_dir / "manifest.json")["assets"]["SGOV"]["dataSources"]
+def test_m5_real_supplement_sources_match_what_was_applied():
+    """Issue #50: whether Yahoo still lacks an issuer distribution changes from run to run, so the real data is held to
+    the rule (CONTRACT: a supplement source is listed iff it fed that asset's chain), not to one day's answer."""
+    used = read_json(REAL_ROOT.normalized_dir / "sources_used.json")
+    manifest = read_json(REAL_ROOT.public_data_dir / "manifest.json")
+    # Not vacuous: the two supplements #50 names sit on a chain. Every supplemented series must have its record (KeyError).
+    chained = {(asset_id, source_id) for asset_id, source_id, _ in supplement_windows(REAL_REGISTRY, used)}
+    assert {("SGOV", "ishares:SGOV"), ("SCHD_ALT_DVY", "ishares:DVY")} <= chained
+    assert supplement_source_mismatches(REAL_REGISTRY, used, manifest) == []
 
 
 # --- M6: manifest and segment metadata ---
