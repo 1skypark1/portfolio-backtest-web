@@ -338,10 +338,16 @@ F1과 F2는 다른 프로젝트에서 이미 겪은 마찰을 이 프로젝트�
 
 - Seen: 2026-11-11(#39). `bypass permissions on`인 Paradev 워커가 heredoc 안의 파이썬 문자열 치환만 하는 명령에서 "Dangerous rm operation not ruled out" 확인창을 띄우고 멈췄다(명령에 실제 `rm`은 없었다). 확인창은 약 2분 뒤 자동으로 막히게 되어 있어, 소유자 부재 중이면 워커가 거부를 받고 다른 길을 찾았을 것이다. 지휘 세션이 감시의 `blocked` 보고로 보고, 명령을 읽은 뒤 `terminals send`로 승인했다.
 - 결정: 지휘 세션은 `blocked` 워커의 화면을 읽고, 확인창의 명령이 그 워커의 파일 범위 안에서 무해하면 승인한다. 승인 항목이나 범위 밖 명령이면 거부하고 보고한다. 브리프에 "긴 heredoc 편집 대신 Edit·Write 도구를 쓴다"를 넣을지는 재발하면 판단한다.
-- Status: 기록함(재발 1회 기준 대기).
+- Status: 재발. 결정대로 고치는 티켓 [#52](https://github.com/1skypark1/portfolio-backtest-web/issues/52)를 만들었다(ready-for-agent, 아직 열지 않음).
 
 ## F45. 리밸런스 한 열 순서 e2e가 계획 카드가 그려지기 전에 위치를 읽어 한 번 실패했다 (2026-11-16)
 
-- Seen: 2026-11-16(#48 병합 push). `e2e/layout.spec.ts`의 "rebalance keeps its one-column order below 1440"가 `contribution-form`만 기다린 뒤 `plan`·`plan-dollars` 등 여섯 요소의 위치를 읽는다. 병합 push의 전체 e2e에서 한 번 `querySelector(...)`가 null이어서 실패했고(266 통과·1 실패), 같은 시험을 원본 체크아웃에서 세 번 따로 돌리자 모두 통과했다. #48은 리밸런스 화면을 건드리지 않았다.
+- Seen: 2026-11-16(#48 병합 push), 2026-11-16(#49 워크스페이스 e2e, `check` 동시 실행 중 한 번, 다시 돌리자 통과). `e2e/layout.spec.ts`의 "rebalance keeps its one-column order below 1440"가 `contribution-form`만 기다린 뒤 `plan`·`plan-dollars` 등 여섯 요소의 위치를 읽는다. 병합 push의 전체 e2e에서 한 번 `querySelector(...)`가 null이어서 실패했고(266 통과·1 실패), 같은 시험을 원본 체크아웃에서 세 번 따로 돌리자 모두 통과했다. #48은 리밸런스 화면을 건드리지 않았다.
 - 결정: 시험을 이 티켓에서 고치지 않는다(범위 밖). 재발하면 여섯 요소가 모두 보일 때까지 기다리게 고친다.
 - Status: 기록함(재발 1회 기준 대기).
+
+## F46. 실데이터 시험이 그날의 데이터 사실을 고정해 무관한 병합을 막았다 (2026-11-16)
+
+- Seen: 2026-11-16(#47·#48 병합). `tests/test_audit_round2.py::test_m5_real_sgov_lists_ishares`가 "SGOV 출처에 `ishares:SGOV`가 있다"를 단정했다. 11-16 자동 업데이트에서 Yahoo가 SGOV 분배를 모두 가져 iShares 보강이 0건이 되자, 코드는 설계대로 출처를 뺐고 원본 체크아웃 `check`가 실패해 UI 티켓 둘의 병합이 멈췄다.
+- 결정(소유자, 2026-11-16): 실데이터 시험은 바뀔 수 있는 사실 대신 규칙(불변식)을 본다. #50이 "적용된 보강 ⟺ 출처 목록"으로 바꿨다. 새 실데이터 시험을 쓸 때 같은 기준을 쓴다.
+- Status: 해결(#50).
