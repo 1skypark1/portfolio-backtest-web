@@ -14,6 +14,18 @@
 - 1차 검토(reviewer Opus high, Standards·Spec): 차단 0, 수정 권장 4(Standards 2, Spec 2: 기록, 소스 정규식 시험 과다). 고친 것: 기록(이 항목과 progress), 시험의 색 값·서식 고정 제거와 한계 주석, `lookClass`를 `Record`로, 주석 정정과 `.mkt__none`과의 짝 표시. 사소(e2e 도우미 중복, 확인 필요 줄표와 `--flat` 같은 값 등)는 그대로 뒀다.
 - 마찰과 결정: 마찰 없음. 결정: 줄표 색은 `--ink-3`, 표의 금리·확인 필요 줄표는 그 줄의 색으로 맞췄다(위).
 
+## 2026-11-16: #50 실데이터 SGOV 출처 시험을 보강 불변식으로 (구현 세션, Claude Opus 5.5 high)
+
+- 원인: 2026-11-16 08:00 자동 업데이트에서 Yahoo SGOV 분배가 iShares 공시를 모두 갖게 되어 `apply_supplement`가 보강을 0건 적용했고(`supplementsApplied.SGOV == []`), `_chain_source_ids`는 설계대로 `ishares:SGOV`를 SGOV 출처에서 뺐다. `test_m5_real_sgov_lists_ishares`가 "보강이 있다"는 그날의 사실을 고정해 둬서 맞는 데이터에서 실패했고 #47·#48 병합을 막았다. 코드는 바꿀 것이 없었다.
+- 시험이 이제 보는 불변식(소유자 결정, CONTRACT `AssetMeta.dataSources` 주석): 보강 출처(레지스트리 `distributionSupplement`와 `sources_used.json`의 supplement 항목)는 그 자산의 체인 구간(앞 구간 끝 다음 날부터 자기 끝까지, 끝 포함) 안에 적용된 보강이 있으면 반드시, 없으면 절대 `dataSources`에 없다. 모든 자산 × 모든 보강 출처를 본다(SGOV, DVY, 엉뚱한 자산에 붙은 출처). 보강이 선언된 시계열의 `supplementsApplied` 기록이 없으면 "적용 없음"으로 읽지 않고 실패한다.
+- 만든 것(`tests/test_audit_round2.py`만): 도우미 `supplement_ids`·`supplement_windows`·`supplement_source_mismatches`(어긋남을 `(자산, 출처, 적용 날짜)`로), 픽스처 `supplemented_build`(Yahoo가 SGOV 분배 하나를 잃은 빌드). 시험: 보강 있음·없음 빌드 각각 통과(2), 깨지는 경우 7(출처 빠짐, SPY에 SGOV 출처, 적용 없는 DVY 출처, 적용 기록 지움, tbill 끝 2020-06-01은 SGOV에 안 씀, DVY 구간 끝 2011-10-20은 씀, VDIGX 끝 2003-11-07은 안 씀), 기록 누락 KeyError(1), 실데이터 불변식(옛 `test_m5_real_sgov_lists_ishares` 대체). 기존 픽스처 시험 `test_m5_supplement_source_is_listed_on_the_asset_that_used_it`는 그대로다. 변이 확인: 구간 경계를 `start <= date < end`로 뒤집으면 경계 시험 3개가, 기록 읽기를 `.get(…, [])`로 되돌리면 KeyError 시험이 실패했다.
+- 탐침(원본 체크아웃, 읽기 전용: 시험 파일을 scratchpad에 복사해 `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=<원본> pytest -p no:cacheprovider --rootdir=<scratchpad>`): 병합 전 `main`의 `test_m5_real_sgov_lists_ishares`는 실패(AssertionError, 빨강), 새 실데이터 시험은 통과(건너뜀 아님). 실데이터를 메모리에서만 바꾸면 두 방향 모두 잡았다(SGOV에 출처 추가 → "listed with nothing applied", 2026-11-02 적용 기록 추가 → "applied but not listed"). 원본 체크아웃 파일 변경 0.
+- 게이트: 워크스페이스 `check` 통과(vitest 964·건너뜀 43, pytest 927·건너뜀 30, 도구 197·건너뜀 0; 실데이터 시험을 건너뛰므로 근거 아님). 원본 체크아웃(병합 뒤 `36528b2`) `check` 통과: vitest 1005·건너뜀 2(wasm 대조, `check:data`가 돌린다), cargo 통과(실데이터 하니스 4 통과·건너뜀 0), pytest 960·건너뜀 0, 도구 197·건너뜀 0. `check:data` 통과: 데이터 검사 316건 실패 0, 대조 371건 Rust↔Python 차이 0, wasm↔native 371건 차이 0.
+- 1차 검토: 차단 0, 수정 권장 0(reviewer Opus high 두 축. Standards는 냄새만: 문자열로 돌려주는 어긋남, 밑줄 이름, 두 빌드를 한 시험에. Spec은 경계 한쪽만 고정, `supplementsApplied` 누락을 못 잡음. 모두 반영). data-auditor(Fable high): 차단 0, 수정 권장 1(공허 방지가 SGOV·DVY만 하드코딩 → 보강 시계열 전부를 키로 읽게 고침). 감사 결론: 데이터 신뢰성 보호는 약해지지 않았다. 누락 분배는 승격 전에 `check_unrecorded_distribution`(SGOV 하락·40일·50일 간격, DVY 115일 간격)이 막는다. 남는 틈(분배가 가격의 0.15% 미만이고 iShares 수신도 죽으면 최신 1건이 최대 약 10일 빠진 채 게시)은 옛 시험도 우연히만 잡던 것이다.
+- 보지 못한 것: 실데이터에서 "보강 있음" 쪽(지금 보강 0건이라 픽스처로만 봤다). CONTRACT 주석은 "쓰였으면 포함" 한 방향만 적는다(역방향은 코드·시험·소유자 결정이 근거, 문구 보강은 선택).
+- 후속 카드(data-auditor, 파이프라인 동작 변경이라 범위 밖): `issuer_distributions`(`pipeline/validation.py` 536행 근처)를 정보성에서 실제 검사로. 레지스트리가 보강을 선언했는데 수신 항목이 없음, 발행사 날짜에 Yahoo 분배도 보강 적용도 없음(`normalize.py:167`이 조용히 건너뜀), 같은 날 금액 다름이 지금은 모두 통과한다.
+- 마찰과 결정: 마찰 없음. 결정: 실데이터 시험을 원본 체크아웃에서 읽기 전용으로 돌리려고 시험 파일을 scratchpad에 복사해 원본 코드·데이터를 가리키게 했다.
+
 ## 2026-11-16: #46 카드 셋을 티켓 #47–#49로 (지휘 세션, 소유자 결정)
 
 - 소유자가 `/to-tickets`로 #46 뒤 카드 셋을 카드마다 티켓 하나로 만들라고 했다. 지휘 세션이 막힘 관계를 제안했고 소유자가 그대로 채택했다("이대로"). 셋 다 `ready-for-agent`다.
