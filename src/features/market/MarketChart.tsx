@@ -77,14 +77,17 @@ export function MarketChart({ series }: { series: MarketSeries }) {
 
   const table = useMemo<ChartTable>(() => ({ columns: ['날짜', rate ? '금리(%)' : `종가(${series.currency})`], rows: tableRows(dates, series.levels, rate) }), [dates, series.levels, series.currency, rate])
 
+  // The sentence about the period buttons is said only while they are drawn: a short series has fewer than two shortcuts and no buttons.
+  const periodNote = zoom.shortcuts.length >= 2 ? '기간 버튼은 확대만 합니다. ' : ''
+
   return (
     <ChartFrame
       wide
       title={`${series.name} 종가`}
       explanation={
         rate
-          ? '가격이 아니라 금리 수준(%)입니다. 이 자산의 시장 시계열 전체이며, 아래 기간 버튼은 확대만 합니다. 확대한 뒤에는 「원래대로」나 더블클릭으로 돌아옵니다.'
-          : `이 자산의 시장 시계열 전체(${series.currency} 종가, 가격 기준)입니다. 아래 기간 버튼은 확대만 합니다. 확대한 뒤에는 「원래대로」나 더블클릭으로 돌아옵니다.`
+          ? `가격이 아니라 금리 수준(%)입니다. 이 자산의 시장 시계열 전체입니다. ${periodNote}확대한 뒤에는 「원래대로」나 더블클릭으로 돌아옵니다.`
+          : `이 자산의 시장 시계열 전체(${series.currency} 종가, 가격 기준)입니다. ${periodNote}확대한 뒤에는 「원래대로」나 더블클릭으로 돌아옵니다.`
       }
       option={option}
       emptyMessage="그릴 종가가 모자랍니다(2개 미만)."

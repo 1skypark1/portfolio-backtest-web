@@ -41,10 +41,15 @@ import { HelpTip } from './HelpTip'
 import { useComparisonRun } from '../state/useComparisonRun'
 import { StatusIcon } from './controls'
 import { useRun } from './RunContext'
+import { ENGINE_ERROR_LEAD, NO_RESULT_LEAD } from './resultLine'
 import '../styles/reliability.css'
 
 const PANEL_ID = 'reliability'
 const TITLE_ID = 'reliability-title'
+
+// Headings that other sentences of the panel name ("“구간별 출처와 주석”에 그대로 있습니다"), so a sentence and its heading are one string.
+const SOURCES_TITLE = '구간별 출처와 주석'
+const SENSITIVITY_TITLE = '대체지표 민감도: SCHD와 SCHD_ALT_DVY'
 
 /* ------------------------------------------------------------------ shared pieces */
 
@@ -212,7 +217,7 @@ export function ReliabilityLine({ onEvidence }: { onEvidence(): void }) {
       <div className="trust trust--bad" data-testid="reliability-line" data-error="true" role="alert">
         <StatusIcon kind="critical" />
         <p className="trust__text">
-          <b>계산하지 못했습니다.</b> {view.error}
+          <b>{ENGINE_ERROR_LEAD}</b> {view.error}
         </p>
       </div>
     )
@@ -223,7 +228,7 @@ export function ReliabilityLine({ onEvidence }: { onEvidence(): void }) {
       <div className="trust trust--bad" data-testid="reliability-line" role="status">
         <StatusIcon kind="warning" />
         <p className="trust__text">
-          <b>결과가 없습니다.</b> {view.failures[0]?.message ?? '구성에서 비중과 기간을 확인하세요.'}
+          <b>{NO_RESULT_LEAD}</b> {view.failures[0]?.message ?? '구성에서 비중과 기간을 확인하세요.'}
         </p>
       </div>
     )
@@ -324,7 +329,7 @@ function Timelines({ result, manifest }: { result: BacktestResult; manifest: Man
         <h3 className="subsection-title">종목별 데이터 수준 타임라인</h3>
         <HelpTip
           title="종목별 데이터 수준 타임라인"
-          paragraphs={[`${result.start}부터 ${result.end}까지 종목마다 어느 구간이 어떤 데이터인지 보여 줍니다. 삼각형 표시는 출처가 주의를 적어 둔 구간이고, 내용은 아래 출처 표에 그대로 있습니다.`]}
+          paragraphs={[`${result.start}부터 ${result.end}까지 종목마다 어느 구간이 어떤 데이터인지 보여 줍니다. 삼각형 표시는 출처가 주의를 적어 둔 구간이고, 내용은 “${SOURCES_TITLE}”에 그대로 있습니다.`]}
         />
       </div>
       <ol className="timeline" data-testid="reliability-timelines">
@@ -380,8 +385,8 @@ function SourceTable({ result, manifest }: { result: BacktestResult; manifest: M
   return (
     <div className="rel__block">
       <div className="title-tip">
-        <h3 className="subsection-title">구간별 출처와 주석</h3>
-        <HelpTip title="구간별 출처와 주석" paragraphs={[`${result.portfolioName}에 쓰인 모든 데이터 구간입니다. 사용 구간은 수익률이 실제로 적용된 날짜이고, 주석은 데이터 파일에 적힌 그대로입니다.`]} />
+        <h3 className="subsection-title">{SOURCES_TITLE}</h3>
+        <HelpTip title={SOURCES_TITLE} paragraphs={[`${result.portfolioName}에 쓰인 모든 데이터 구간입니다. 사용 구간은 수익률이 실제로 적용된 날짜이고, 주석은 데이터 파일에 적힌 그대로입니다.`]} />
       </div>
       <div className="scroll-x" tabIndex={0} role="region" aria-label="구간별 출처 표">
         <table className="data-table data-table--wrap" data-testid="source-table">
@@ -477,7 +482,7 @@ function DividendProxyNotice({ result, manifest, only }: { result: BacktestResul
                 {id}의 {first.usedStart} ~ {last.usedEnd} 구간은 실제 {id} 성과도, 공식 지수 성과도 아닙니다
               </span>
             </h4>
-            <p>이 구간은 {sourceLabels.join(', ')}의 수익률로 대신 채웠습니다. 아래 대체지표 민감도에서 다른 대체지표로 바꿨을 때 결과가 얼마나 달라지는지 볼 수 있습니다.</p>
+            <p>이 구간은 {sourceLabels.join(', ')}의 수익률로 대신 채웠습니다. “{SENSITIVITY_TITLE}”에서 다른 대체지표로 바꿨을 때 결과가 얼마나 달라지는지 볼 수 있습니다.</p>
             {note ? <VerbatimQuote text={note} cite={`데이터 주석 (${id})`} /> : null}
             {cautions.length > 0 ? (
               <ul>
@@ -638,7 +643,7 @@ function Sensitivity({ activeId }: { activeId: string }) {
   if (rows.length === 0) {
     return (
       <div className="rel__block">
-        <h3 className="subsection-title">대체지표 민감도: SCHD와 SCHD_ALT_DVY</h3>
+        <h3 className="subsection-title">{SENSITIVITY_TITLE}</h3>
         <p className="note">SCHD를 담은 포트폴리오가 없어 비교하지 않았습니다. SCHD나 SCHD_ALT_DVY를 담으면 이 종목만 서로 바꿔 같은 조건으로 다시 계산한 결과가 여기에 나옵니다.</p>
       </div>
     )
@@ -649,7 +654,7 @@ function Sensitivity({ activeId }: { activeId: string }) {
   return (
     <div className="rel__block" data-testid="sensitivity">
       <div className="title-tip">
-        <h3 className="subsection-title">대체지표 민감도: SCHD와 SCHD_ALT_DVY</h3>
+        <h3 className="subsection-title">{SENSITIVITY_TITLE}</h3>
         <HelpTip
           title="대체지표 민감도"
           paragraphs={[

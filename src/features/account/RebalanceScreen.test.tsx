@@ -6,8 +6,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { createMemoryGateway } from '../../api/memoryGateway'
 import { examples, rawExamples } from '../../test-support/gatewayExamples'
 import { helpTips } from '../../test-support/helpTipMock'
-import { screenText } from '../../test-support/screenText'
-import { PlanView } from './RebalanceScreen'
+import { placeWordsIn, screenText } from '../../test-support/screenText'
+import { HaltedNote, PlanView, RebalanceScreen } from './RebalanceScreen'
+import { SessionContext, type SessionValue } from './session'
 
 // With `helpTips.open` every "?" renders opened, so the sentences behind it are read like the rest of the screen (src/test-support/helpTipMock.tsx).
 vi.mock('../../components/HelpTip', async (importOriginal) => (await import('../../test-support/helpTipMock')).mockHelpTip(await importOriginal()))
@@ -240,5 +241,48 @@ describe('The plan card', () => {
     expect(html).toContain('검토 대기')
     expect(html).toContain('data-testid="skip-button"')
     expect(html).not.toContain('data-testid="plan-executing"')
+  })
+})
+
+describe('The halt note names the plan by what is on the screen, never by where it sits (#49)', () => {
+  const RESUME = '재개는 Mac에서만 할 수 있습니다.'
+  const count = (haystack: string, needle: string) => haystack.split(needle).length - 1
+
+  it('says the plan is from before the halt only when a plan is drawn, and says nothing of a plan otherwise', () => {
+    const drawn = screenText(renderToString(<HaltedNote planShown />))
+    expect(drawn).toContain('정지 중입니다.')
+    expect(drawn).toContain('화면에 보이는 계획은 정지 전에 나온 것으로 참고용입니다.')
+    const none = screenText(renderToString(<HaltedNote planShown={false} />))
+    expect(none).toContain('정지 중입니다.')
+    expect(none).not.toContain('계획')
+  })
+
+  it('names no place and says that only the Mac resumes once, with or without a plan', () => {
+    for (const planShown of [true, false]) {
+      const text = screenText(renderToString(<HaltedNote planShown={planShown} />))
+      expect(placeWordsIn(text), `planShown ${planShown}`).toEqual([])
+      expect(count(text, RESUME), `planShown ${planShown}`).toBe(1)
+    }
+  })
+
+  it('is the warning on the screen while halted, and keeps the plan it names drawn: the note is not behind a "?"', async () => {
+    const gateway = createMemoryGateway(examples)
+    await gateway.postHalt()
+    const status = await gateway.getStatus()
+    const value: SessionValue = { status, gateway, reload: async () => {}, expire: () => {}, signOut: async () => {} }
+    // A server render has not read the plan yet: no plan is drawn, so the note does not name one, and the one sentence about resuming is there.
+    const html = renderToString(
+      <SessionContext.Provider value={value}>
+        <RebalanceScreen />
+      </SessionContext.Provider>,
+    )
+    expect(html).toContain('data-testid="rebalance-halted"')
+    const text = screenText(html)
+    expect(text).not.toContain('화면에 보이는 계획')
+    expect(count(text, RESUME)).toBe(1)
+    expect(placeWordsIn(text)).toEqual([])
+    // With a plan, the card the note names is the one drawn.
+    const plan = await renderPlan(inState('PROPOSED'))
+    expect(plan).toContain('data-testid="plan"')
   })
 })

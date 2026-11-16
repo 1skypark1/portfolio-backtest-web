@@ -6,7 +6,9 @@ import type { Locator, Page } from '@playwright/test'
 import { callsTo, freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
 import { examples } from './fixtures/account/examples.mjs'
 import { expect, test } from './fixtures'
+import { fifteenAssets } from './fixtures/fifteen-assets'
 import { overflowOffenders } from './overflow'
+import { REASON_IS_IN_THE_RESULT_LINE } from '../src/components/resultLine'
 import { placeWordsIn } from '../src/test-support/screenText'
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
@@ -196,7 +198,7 @@ for (const { name, width, height } of WIDTHS) {
       gw.status = { ...gw.status, halted: true, haltCodes: ['OWNER_HALT'], haltedAt: '2000-01-03T15:00:00.000Z', haltedBy: 'owner-phone' }
       await start(page, gw)
       await openTab(page, 'rebalance')
-      await expect(page.getByTestId('rebalance-halted')).toContainText('아래 계획은 정지 전에 나온 것으로 참고용입니다. 재개는 Mac에서만 할 수 있습니다.')
+      await expect(page.getByTestId('rebalance-halted')).toContainText('화면에 보이는 계획은 정지 전에 나온 것으로 참고용입니다. 재개는 Mac에서만 할 수 있습니다.')
     })
   })
 
@@ -328,9 +330,9 @@ for (const { name, width, height } of WIDTHS) {
       await expect(page.getByTestId('conversion')).toContainText('환율')
       await expect(page.getByTestId('options-panel')).toContainText('거래비용 0으로 계산합니다.')
       await expect(page.getByTestId('options-panel')).toContainText('세금은 제외했습니다.')
-      await hidden(page, '시작일 환율로 고정해 원화로 바꿔 보여 줍니다', '적립식 요약이 결과 맨 위에 생깁니다', '실행 시점:')
+      await hidden(page, '시작일 환율로 고정해 원화로 바꿔 보여 줍니다', '“적립식 요약”이 결과에 생깁니다', '실행 시점:')
       await opens(page, '환율 변동 반영 설명', '시작일 환율로 고정해 원화로 바꿔 보여 줍니다')
-      await opens(page, '월 납입금 설명', '적립식 요약이 결과 맨 위에 생깁니다')
+      await opens(page, '월 납입금 설명', '“적립식 요약”이 결과에 생깁니다')
       await opens(page, '리밸런싱 설명', /실행 시점: .*\n?.*비용 반영:/s)
 
       // The note of a switch appears with the state it explains, and as a "?".
@@ -505,6 +507,149 @@ test.describe('Home names what it points at, at 1439 and 1440', () => {
           expect(await overflowOffenders(page)).toEqual([])
         })
       }
+    })
+  }
+})
+
+// #49: the sentences of the other screens name what they point at by its visible title, button or label, never by a place ("above",
+// "below"): from 1440 the cards sit in two columns, so a place can be wrong. The named thing is on the screen at both sides of the switch.
+test.describe('The other screens name what they point at, at 1439 and 1440', () => {
+  for (const width of [1439, 1440]) {
+    test.describe(`${width}`, () => {
+      test.use({ viewport: { width, height: 1400 } })
+      const RESUME = /재개는 Mac에서만 할 수 있습니다\./g
+
+      // The rebalance halt note says the plan is from before the halt only when a plan is drawn, and says it once.
+      for (const state of ['a plan', 'no plan', 'a plan that could not be read'] as const) {
+        test(`the rebalance halt note with ${state} names no place and points only at a plan that is drawn`, async ({ page }) => {
+          const gw = freshGateway()
+          gw.status = { ...gw.status, halted: true, haltCodes: ['OWNER_HALT'], haltedAt: '2000-01-03T15:00:00.000Z', haltedBy: 'owner-phone' }
+          if (state === 'no plan') gw.plan = clone(examples.plansNone)
+          if (state === 'a plan that could not be read') gw.force.set('GET /api/v1/plans/current', { status: 502 })
+          await start(page, gw)
+          await openTab(page, 'rebalance')
+          const note = page.getByTestId('rebalance-halted')
+          await expect(note).toBeVisible()
+          await expect(page.locator('.tip__pop')).toHaveCount(0)
+          expect(placeWordsIn(await note.innerText())).toEqual([])
+          expect(((await page.getByTestId('rebalance').innerText()).match(RESUME) ?? []).length).toBe(1)
+          if (state === 'a plan') {
+            await expect(note).toContainText('화면에 보이는 계획은 정지 전에 나온 것으로 참고용입니다.')
+            await expect(page.getByTestId('plan')).toBeVisible()
+          } else {
+            await expect(note).not.toContainText('계획')
+            await expect(page.getByTestId(state === 'no plan' ? 'no-plan' : 'gateway-error').first()).toBeVisible()
+          }
+        })
+      }
+
+      test('the market detail chart says the period buttons only zoom while they are drawn, and the table names the summary\'s buttons', async ({ page }) => {
+        // The period buttons are windows of history (2000–2002, 2008–2009, 2020, 2022): a series that covers one has them, and the sentence names them.
+        await page.goto('/#/market')
+        await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+        await page.getByTestId('market-row-KOSPI').click()
+        const chart = page.getByTestId('market-detail-chart')
+        await expect(chart.locator('canvas').first()).toBeVisible({ timeout: 20_000 })
+        await expect(chart.getByRole('group', { name: '기간 확대' }).locator('.segmented__item').nth(1)).toBeVisible()
+        await opens(page, '코스피 종가 설명', '기간 버튼은 확대만 합니다')
+        await page.getByRole('button', { name: '코스피 종가 설명', exact: true }).click()
+        expect(placeWordsIn(await pop(page).innerText())).toEqual([])
+        await page.keyboard.press('Escape')
+        // The market table's "?" names the period buttons of the summary the same way.
+        await page.getByRole('button', { name: '자산별 표 설명', exact: true }).click()
+        await expect(pop(page)).toContainText('기간 버튼을 바꾸면')
+        expect(placeWordsIn(await pop(page).innerText())).toEqual([])
+        await expect(page.getByRole('radiogroup', { name: '기간' }).getByRole('radio').first()).toBeVisible()
+      })
+
+      test('a series that covers none of those windows has no period buttons, and its chart does not mention them', async ({ page }) => {
+        await page.route('**/data/market.json', (route) => route.fulfill({ json: { schemaVersion: 1, generatedAt: '2026-11-10T23:00:00+00:00', staleAfterTradingDays: 3, assets: fifteenAssets() } }))
+        await page.goto('/#/market')
+        await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+        await page.getByTestId('market-row-SP500').click()
+        const chart = page.getByTestId('market-detail-chart')
+        await expect(chart.locator('canvas').first()).toBeVisible({ timeout: 20_000 })
+        await expect(chart.getByRole('group', { name: '기간 확대' })).toHaveCount(0)
+        await opens(page, 'S&P500 종가 설명', '이 자산의 시장 시계열 전체')
+        await page.getByRole('button', { name: 'S&P500 종가 설명', exact: true }).click()
+        await expect(pop(page)).not.toContainText('기간 버튼')
+      })
+
+      test('an empty portfolio and an empty list name the search box and the add select by what they show', async ({ page }) => {
+        await openLab(page)
+        await openPanel(page, 'comp')
+        const card = page.locator('.card').first()
+        const removers = card.getByRole('button', { name: /빼기$/ })
+        while ((await removers.count()) > 0) await removers.first().click()
+        const note = card.getByText('칸에서 종목을 추가하세요.')
+        await expect(note).toBeVisible()
+        expect(placeWordsIn(await note.innerText())).toEqual([])
+        const search = card.getByTestId('asset-search')
+        await expect(search).toBeVisible()
+        await expect(note).toContainText(`“${await search.getAttribute('placeholder')}”`)
+
+        const delete_ = page.getByTestId('delete-portfolio')
+        while ((await delete_.count()) > 0) await delete_.first().click()
+        const empty = page.locator('.rack__empty')
+        await expect(empty).toContainText('“포트폴리오 추가”에서 프리셋을 고르거나 “빈 포트폴리오”를 고르세요.')
+        expect(placeWordsIn(await empty.innerText())).toEqual([])
+        // The select shows the name the sentence gives, and offers the blank portfolio it names.
+        const add = page.getByTestId('add-portfolio')
+        await expect(add).toBeVisible()
+        await expect(add.locator('option').first()).toHaveText('포트폴리오 추가')
+        await expect(add.locator('option', { hasText: '빈 포트폴리오' })).toHaveCount(1)
+      })
+
+      test('with nothing calculated, the charts and the results card say where the reason is by the words it starts with', async ({ page }) => {
+        await openLab(page)
+        await openPanel(page, 'comp')
+        const delete_ = page.getByTestId('delete-portfolio')
+        while ((await delete_.count()) > 0) await delete_.first().click()
+        await openPanel(page, 'res')
+        // The reliability line is the thing the sentences name: it starts with the words they quote.
+        await expect(page.getByTestId('reliability-line')).toContainText('결과가 없습니다.')
+        const kpi = page.getByTestId('results').getByTestId('kpi-empty')
+        await expect(kpi).toBeVisible()
+        expect(placeWordsIn(await kpi.innerText())).toEqual([])
+        const empties = page.getByText(REASON_IS_IN_THE_RESULT_LINE)
+        expect(await empties.count()).toBeGreaterThanOrEqual(4)
+        for (const text of await empties.allInnerTexts()) expect(placeWordsIn(text)).toEqual([])
+      })
+
+      test('the sources and sensitivity headings the reliability panel names are on the screen', async ({ page }) => {
+        await openLab(page)
+        await openPanel(page, 'comp')
+        const card = page.locator('.card').first()
+        await card.getByTestId('asset-search').fill('SCHD')
+        await page.getByRole('option').filter({ hasText: 'SCHD' }).first().dispatchEvent('mousedown')
+        const fill = card.getByTestId('fill-remainder')
+        if (await fill.isVisible()) await fill.click()
+        await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false', { timeout: 20_000 })
+        await openPanel(page, 'res')
+        const panel = page.getByTestId('reliability-panel')
+        await expect(panel.getByRole('heading', { name: '구간별 출처와 주석' })).toBeVisible()
+        await expect(panel.getByRole('heading', { name: '대체지표 민감도: SCHD와 SCHD_ALT_DVY' })).toBeVisible()
+        await opens(page, '종목별 데이터 수준 타임라인 설명', '“구간별 출처와 주석”에 그대로 있습니다')
+        const notice = page.getByTestId('notice-SCHD')
+        await expect(notice).toContainText('“대체지표 민감도: SCHD와 SCHD_ALT_DVY”에서 다른 대체지표로')
+        expect(placeWordsIn(await notice.innerText())).toEqual([])
+      })
+
+      test('a share link that could not be copied names the box that shows the address', async ({ page }) => {
+        await page.addInitScript(() => {
+          Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('denied')) }, configurable: true })
+        })
+        await openLab(page)
+        await openPanel(page, 'res')
+        await page.getByTestId('share-link').scrollIntoViewIfNeeded()
+        await page.getByTestId('share-link').click()
+        const transfer = page.getByTestId('config-transfer')
+        await expect(transfer).toContainText('클립보드에 복사하지 못했습니다. “공유 링크” 칸의 주소를 직접 복사하세요.')
+        expect(placeWordsIn(await transfer.innerText())).toEqual([])
+        // The box shows the name the message gives and holds the address.
+        await expect(transfer.locator('.config-transfer__url-label')).toHaveText('공유 링크')
+        await expect(transfer.getByLabel('공유 링크')).toHaveValue(/#config=/)
+      })
     })
   }
 })

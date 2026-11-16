@@ -169,7 +169,7 @@ const ComparisonTable = memo(function ComparisonTable({ results, failures, draft
           ))}
         </tbody>
       </table>
-      {failures.length > 0 ? <p className="note data-table__excluded">비교에서 제외: {failures.map((f) => f.name).join(', ')}. 이유는 위에 적었습니다.</p> : null}
+      {failures.length > 0 ? <p className="note data-table__excluded">비교에서 제외: {failures.map((f) => f.name).join(', ')}. 이유는 제외된 포트폴리오 이름으로 시작하는 오류 안내에 적혀 있습니다.</p> : null}
     </div>
   )
 })
@@ -185,7 +185,7 @@ export function KpiCards() {
     return (
       <section className="plate panel" data-testid="kpi-empty">
         <h2 className="panel__title">결과</h2>
-        <p className="note">계산된 포트폴리오가 없습니다. 위의 안내대로 비중을 100%로 맞추거나 조건을 바꾸면 바로 계산합니다.</p>
+        <p className="note">계산된 포트폴리오가 없습니다. 비중을 100%로 맞추거나 조건을 바꾸면 바로 계산합니다.</p>
       </section>
     )
   }

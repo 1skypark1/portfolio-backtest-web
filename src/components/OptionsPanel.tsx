@@ -100,7 +100,7 @@ export function OptionsPanel() {
           suffix={settings.inputCurrency === 'KRW' ? '원' : '달러'}
           onCommit={(monthlyAmount) => set({ monthlyAmount })}
           testId="monthly-amount"
-          help={settings.monthlyAmount <= 0 ? { title: '월 납입금', paragraphs: ['월 납입금을 넣으면 투자원금, 평가액, TWR, MWR을 나눠 보여 주는 적립식 요약이 결과 맨 위에 생깁니다.'] } : undefined}
+          help={settings.monthlyAmount <= 0 ? { title: '월 납입금', paragraphs: ['월 납입금을 넣으면 투자원금, 평가액, TWR, MWR을 나눠 보여 주는 “적립식 요약”이 결과에 생깁니다.'] } : undefined}
         />
       </div>
       <p className="note amount-hint">

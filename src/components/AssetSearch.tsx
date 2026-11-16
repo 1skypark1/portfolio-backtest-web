@@ -12,6 +12,9 @@ export function assetMatches(meta: AssetMeta, query: string): boolean {
   return [meta.id, meta.ticker, meta.nameKo, meta.displayName, meta.index, meta.productType, ...aliasesOf(meta.id)].some((text) => normalizeSearch(text).includes(needle))
 }
 
+/** What the search box shows while it is empty; the empty-portfolio note names the box by it. */
+export const ASSET_SEARCH_PLACEHOLDER = '종목 추가: 티커, 이름, 지수로 검색'
+
 interface AssetSearchProps {
   assets: readonly AssetMeta[]
   excluded: ReadonlySet<string>
@@ -44,7 +47,7 @@ export function AssetSearch({ assets, excluded, onPick, testId }: AssetSearchPro
         className="asset-search__input"
         type="search"
         role="combobox"
-        placeholder="종목 추가: 티커, 이름, 지수로 검색"
+        placeholder={ASSET_SEARCH_PLACEHOLDER}
         aria-label="종목 검색"
         aria-expanded={open}
         aria-controls={listId}

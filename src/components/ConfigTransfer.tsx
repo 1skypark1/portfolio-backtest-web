@@ -9,6 +9,9 @@ import { useRun } from './RunContext'
 
 const MAX_IMPORT_BYTES = 2_000_000
 
+// The name the address box shows, and the failure message names it, so the two are one string.
+const SHARE_URL_LABEL = '공유 링크'
+
 export function ConfigTransfer() {
   const { state, dispatch } = useStore()
   const { data } = useRun()
@@ -23,7 +26,7 @@ export function ConfigTransfer() {
       await navigator.clipboard.writeText(url)
       setMessage({ kind: 'good', text: '공유 링크를 복사했습니다. 링크에는 포트폴리오와 조건이 들어 있고 금융 데이터는 들어 있지 않습니다.' })
     } catch {
-      setMessage({ kind: 'critical', text: '클립보드에 복사하지 못했습니다. 아래 링크를 직접 복사하세요.' })
+      setMessage({ kind: 'critical', text: `클립보드에 복사하지 못했습니다. “${SHARE_URL_LABEL}” 칸의 주소를 직접 복사하세요.` })
     }
   }
 
@@ -78,7 +81,12 @@ export function ConfigTransfer() {
           <span>{message.text}</span>
         </p>
       ) : null}
-      {shareUrl ? <input className="config-transfer__url" readOnly value={shareUrl} aria-label="공유 링크" onFocus={(e) => e.currentTarget.select()} /> : null}
+      {shareUrl ? (
+        <label className="config-transfer__url-field">
+          <span className="config-transfer__url-label">{SHARE_URL_LABEL}</span>
+          <input className="config-transfer__url" readOnly value={shareUrl} onFocus={(e) => e.currentTarget.select()} />
+        </label>
+      ) : null}
     </div>
   )
 }

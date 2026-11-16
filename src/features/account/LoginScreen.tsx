@@ -121,7 +121,7 @@ export function LoginScreen({ onSignedIn, notice = '' }: { onSignedIn(): void; n
         </button>
         {enrolled ? (
           <p className="acct-ok" role="status" data-testid="enroll-done">
-            등록을 요청했습니다. Mac에서 승인하세요. Mac 터미널의 지문이 <strong data-testid="enroll-fingerprint">{enrolled}</strong>와 같을 때만 yes를 입력합니다. 승인한 뒤 위의 “패스키로 로그인”을 누르세요.
+            등록을 요청했습니다. Mac에서 승인하세요. Mac 터미널의 지문이 <strong data-testid="enroll-fingerprint">{enrolled}</strong>와 같을 때만 yes를 입력합니다. 승인한 뒤 “패스키로 로그인”을 누르세요.
           </p>
         ) : null}
       </form>

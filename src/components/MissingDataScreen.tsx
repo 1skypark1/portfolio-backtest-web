@@ -32,7 +32,7 @@ export function MissingDataScreen({ baseUrl, problems, invalid, onLoaded }: { ba
         {invalid ? (
           <>
             <p>
-              받은 데이터 파일이 손상됐거나 검사를 통과하지 못했습니다. 잘못된 숫자를 보여 주지 않도록 결과를 만들지 않았습니다. 아래 이유를 확인하고, 데이터를 다시 만들거나 같은 실행에서 만든 <code>dataset.json</code>과 <code>manifest.json</code>을 고르세요.
+              받은 데이터 파일이 손상됐거나 검사를 통과하지 못했습니다. 잘못된 숫자를 보여 주지 않도록 결과를 만들지 않았습니다. 이 화면에 적힌 이유를 확인하고, 데이터를 다시 만들거나 같은 실행에서 만든 <code>dataset.json</code>과 <code>manifest.json</code>을 고르세요.
             </p>
             <ul className="missing__errors" role="alert" data-testid="data-check-failures">
               {problems.map((problem) => (
@@ -83,10 +83,10 @@ export function MissingDataScreen({ baseUrl, problems, invalid, onLoaded }: { ba
         <section className="missing__way">
           <h2 className="subsection-title">데이터 주소 지정</h2>
           <p>
-            두 파일을 올린 주소를 빌드할 때 <code>VITE_DATA_BASE_URL</code>로 지정하세요. {invalid ? '지금 쓰는 주소는 아래와 같습니다.' : '지금은 아래 주소에서 찾아봤지만 파일을 받지 못했습니다.'}
+            두 파일을 올린 주소를 빌드할 때 <code>VITE_DATA_BASE_URL</code>로 지정하세요.
           </p>
           <p className="missing__url">
-            <code>{baseUrl}</code>
+            {invalid ? '지금 쓰는 주소' : '찾아봤지만 파일을 받지 못한 주소'}: <code>{baseUrl}</code>
           </p>
           {!invalid && problems.length > 0 ? (
             <details className="missing__details">

@@ -422,7 +422,7 @@ export function ExplorePanel() {
         <>
           {shown.sig !== signature ? (
             <p className="explore__note" data-testid="explore-outdated">
-              아래 결과는 이전 조건의 것입니다. 다시 실행하면 지금 조건으로 바뀝니다.
+              탐색 결과는 이전 조건의 것입니다. 다시 실행하면 지금 조건으로 바뀝니다.
             </p>
           ) : null}
           {shown.kind === 'grid' ? <GridResults result={shown.result} objective={shown.objective} /> : <WalkResults result={shown.result} objective={shown.objective} />}

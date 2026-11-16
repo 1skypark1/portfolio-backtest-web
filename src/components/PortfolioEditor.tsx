@@ -11,7 +11,7 @@ import { useStore } from '../state/store'
 import { MAX_PORTFOLIOS } from '../state/types'
 import type { Action, PortfolioDraft, PresetDefinition } from '../state/types'
 import { isWeightValid, totalWeight } from '../state/weights'
-import { AssetSearch } from './AssetSearch'
+import { ASSET_SEARCH_PLACEHOLDER, AssetSearch } from './AssetSearch'
 import { NumberField, StatusIcon } from './controls'
 import { RuleEditor } from './RebalanceControls'
 import { useRun } from './RunContext'
@@ -19,6 +19,10 @@ import { ScaleSlider, WeightBar } from './WeightBar'
 import type { RebalanceRule } from '../engine/types'
 
 const BLANK = 'blank'
+
+// The name the add-portfolio select shows when closed, and the empty-list note names it, so the two are one string.
+const ADD_PORTFOLIO_LABEL = '포트폴리오 추가'
+const BLANK_PORTFOLIO_LABEL = '빈 포트폴리오'
 
 /** A preset select that resets after each pick, because it is an action rather than a value. */
 function PresetSelect({ label, onPick, offerBlank, testId }: { label: string; onPick(preset: PresetDefinition | null): void; offerBlank?: boolean; testId?: string }) {
@@ -45,7 +49,7 @@ function PresetSelect({ label, onPick, offerBlank, testId }: { label: string; on
         }}
       >
         <option value="">{label}</option>
-        {offerBlank ? <option value={BLANK}>빈 포트폴리오</option> : null}
+        {offerBlank ? <option value={BLANK}>{BLANK_PORTFOLIO_LABEL}</option> : null}
         <optgroup label="기본 프리셋">
           {BUILTIN_PRESETS.map((preset, index) => (
             <option key={preset.name} value={`b:${index}`}>
@@ -188,7 +192,7 @@ const PortfolioCard = memo(function PortfolioCard({ portfolio, active, hidden, c
 
       {collapsed ? null : (
         <div className="card__body">
-          {portfolio.assets.length === 0 ? <p className="note">아래 검색창에서 종목을 추가하세요.</p> : null}
+          {portfolio.assets.length === 0 ? <p className="note">“{ASSET_SEARCH_PLACEHOLDER}” 칸에서 종목을 추가하세요.</p> : null}
           <ul className="asset-rows">
             {portfolio.assets.map((asset) => {
               const meta = assets[asset.id]
@@ -282,13 +286,13 @@ export function PortfolioEditor() {
           포트폴리오 <span className="section-title__count">{portfolios.length}/{MAX_PORTFOLIOS}</span>
         </h2>
         <div className="rack__add">
-          <PresetSelect label={full ? `${MAX_PORTFOLIOS}개까지 비교할 수 있습니다` : '포트폴리오 추가'} offerBlank testId="add-portfolio" onPick={(preset) => (full ? undefined : dispatch(preset ? { type: 'addPortfolio', id: newId('p'), preset } : { type: 'addPortfolio', id: newId('p') }))} />
+          <PresetSelect label={full ? `${MAX_PORTFOLIOS}개까지 비교할 수 있습니다` : ADD_PORTFOLIO_LABEL} offerBlank testId="add-portfolio" onPick={(preset) => (full ? undefined : dispatch(preset ? { type: 'addPortfolio', id: newId('p'), preset } : { type: 'addPortfolio', id: newId('p') }))} />
         </div>
       </header>
 
       {portfolios.length === 0 ? (
         <div className="plate rack__empty">
-          <p>비교할 포트폴리오가 없습니다. 위 목록에서 프리셋을 고르거나 빈 포트폴리오를 추가하세요.</p>
+          <p>비교할 포트폴리오가 없습니다. “{ADD_PORTFOLIO_LABEL}”에서 프리셋을 고르거나 “{BLANK_PORTFOLIO_LABEL}”를 고르세요.</p>
         </div>
       ) : null}
 

@@ -21,11 +21,7 @@ export function RebalanceScreen() {
   return (
     <div className="acct-stack" data-testid="rebalance">
       <h1 className="acct-h1">리밸런스</h1>
-      {status.halted ? (
-        <div className="acct-notice" data-testid="rebalance-halted">
-          정지 중입니다. 아래 계획은 정지 전에 나온 것으로 참고용입니다. 재개는 Mac에서만 할 수 있습니다.
-        </div>
-      ) : null}
+      {status.halted ? <HaltedNote planShown={plan.state.status === 'ready' && plan.state.data !== null} /> : null}
       {plan.state.status !== 'ready' ? (
         <Columns
           main={
@@ -49,6 +45,19 @@ export function RebalanceScreen() {
           side={contribution}
         />
       )}
+    </div>
+  )
+}
+
+/**
+ * The warning while orders are halted: it stays on the screen. It says the plan is from before the halt only when a plan is drawn, and
+ * names it as the plan "on the screen" (the plan card has no title of its own: its first line is the plan's state, which changes), never
+ * by where it sits (#49, the wording #47 gave the home halt note). The sentence about resuming is said once, here.
+ */
+export function HaltedNote({ planShown }: { planShown: boolean }) {
+  return (
+    <div className="acct-notice" data-testid="rebalance-halted">
+      정지 중입니다. {planShown ? '화면에 보이는 계획은 정지 전에 나온 것으로 참고용입니다. ' : ''}재개는 Mac에서만 할 수 있습니다.
     </div>
   )
 }

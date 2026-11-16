@@ -6,6 +6,7 @@ import { memo, useMemo, useState } from 'react'
 import type { EChartsOption } from 'echarts'
 import { compactAmount, fullAmount } from '../../lib/format'
 import { Segmented } from '../controls'
+import { REASON_IS_IN_THE_RESULT_LINE } from '../resultLine'
 import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle, zoomControls } from './chartBase'
 import { ChartFrame, type ChartTable } from './ChartFrame'
 import { chartIndices, computeDataZones, logAxisBounds, prefersLog, rangeToIndices, seriesLegend, uniqueNames, yearEndIndices, zoneAt, ZONE_LABEL, zoneMarks, zonesForRuns } from './dataZones'
@@ -163,7 +164,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
   }, [visibleResults, names, zones, money])
 
   const emptyMessage =
-    results.length === 0 ? '계산에 성공한 포트폴리오가 없습니다. 화면 위쪽의 신뢰도 줄에서 사유를 확인하세요.' : '모든 포트폴리오가 숨겨져 있습니다. 포트폴리오 카드의 색 점을 눌러 다시 켜세요.'
+    results.length === 0 ? `계산에 성공한 포트폴리오가 없습니다. ${REASON_IS_IN_THE_RESULT_LINE}` : '모든 포트폴리오가 숨겨져 있습니다. 포트폴리오 카드의 색 점을 눌러 다시 켜세요.'
 
   return (
     <ChartFrame
@@ -176,7 +177,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
           {scale === 'log'
             ? '로그 눈금이라 같은 비율의 변화는 어느 시기에나 같은 높이로 보입니다.'
             : '선형 눈금이라 금액 차이가 그대로 높이 차이로 보입니다.'}{' '}
-          {touch ? '그래프를 끌면 구간을 옮기고, 아래 막대로 확대합니다.' : '그래프를 끌면 구간을 옮기고, Ctrl을 누른 채 휠을 돌리거나 아래 막대로 확대합니다.'}
+          {touch ? '그래프를 끌면 구간을 옮기고, 구간 막대로 확대합니다.' : '그래프를 끌면 구간을 옮기고, Ctrl을 누른 채 휠을 돌리거나 구간 막대로 확대합니다.'}
         </>
       }
       option={option}
