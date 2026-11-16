@@ -69,17 +69,11 @@ describe('failure state (no successful portfolio)', () => {
     ['monthly', MonthlyHeatmap],
     ['correlation', CorrelationHeatmap],
     ['weights', WeightsChart],
-  ] as const)('%s says why there is nothing to draw', (_name, Chart) => {
+  ] as const)('%s says why there is nothing to draw, and points at the result line by what it starts with', (_name, Chart) => {
     const html = renderToString(<Chart {...props({})} />)
     expect(html).toContain('계산에 성공한 포트폴리오가 없어')
-  })
-
-  it('every chart points at the result line by what it starts with, the weights chart too', () => {
-    for (const Chart of [MonthlyHeatmap, CorrelationHeatmap, WeightsChart]) {
-      const html = renderToString(<Chart {...props({})} />)
-      expect(html).toContain(REASON_IS_IN_THE_RESULT_LINE)
-      expect(html).not.toContain('실행 상태 안내')
-    }
+    expect(html).toContain(REASON_IS_IN_THE_RESULT_LINE)
+    expect(html).not.toContain('실행 상태 안내')
   })
 })
 

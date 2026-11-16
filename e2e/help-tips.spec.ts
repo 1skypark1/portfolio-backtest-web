@@ -544,7 +544,7 @@ test.describe('The other screens name what they point at, at 1439 and 1440', () 
       }
 
       test('the market detail chart says its period buttons only zoom, and the table names the summary\'s periods by their letters', async ({ page }) => {
-        // The chart's period buttons are windows of history ("전체", 2000–2002, 2008–2009, 2020, 2022): a series that covers one has them, and the sentence names them by "전체".
+        // The chart's period buttons are “전체” and the windows of history (2000–2002, 2008–2009, 2020, 2022): a series that covers one window has them, and the sentence names them by “전체”.
         await page.goto('/#/market')
         await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
         await page.getByTestId('market-row-KOSPI').click()
@@ -557,9 +557,9 @@ test.describe('The other screens name what they point at, at 1439 and 1440', () 
         await page.getByRole('button', { name: '코스피 종가 설명', exact: true }).click()
         expect(placeWordsIn(await pop(page).innerText())).toEqual([])
         await page.keyboard.press('Escape')
-        // The market table's "?" names the summary's period choice by the letters on it, and those letters are on the screen, apart from the chart's.
+        // The market table's "?" names the summary's period choice by the term and the letters on it. The table's own column heads carry the same letters, so the term is what tells them apart; the chart's buttons are “전체” and years.
         await page.getByRole('button', { name: '자산별 표 설명', exact: true }).click()
-        await expect(pop(page)).toContainText('기간 “1D”·“1W”·“1M”·“3M”·“YTD”·“1Y” 중 하나를 고르면 이 표도')
+        await expect(pop(page)).toContainText('시장 요약의 기간 “1D”·“1W”·“1M”·“3M”·“YTD”·“1Y” 중 하나를 고르면 이 표도')
         await expect(pop(page)).not.toContainText('가격·금리 요약')
         expect(placeWordsIn(await pop(page).innerText())).toEqual([])
         const chips = page.getByRole('radiogroup', { name: '기간' }).getByRole('radio')
