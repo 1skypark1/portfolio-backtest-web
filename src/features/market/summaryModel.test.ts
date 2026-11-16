@@ -2,8 +2,8 @@
 // colour, and how the 기준일 mix reads. Numbers come from summarizeMarketAsset; nothing here recomputes a change.
 
 import { describe, expect, it } from 'vitest'
-import { sortMarketRows, summarizeMarketAsset, type MarketSeries } from '../../lib/market'
-import { asOfMix, bpText, changeText, DEFAULT_PERIOD, lookClass, MARKET_PERIODS, periodKey, summarizeByPeriod, type ChangeLook } from './summaryModel'
+import { sortMarketRows, summarizeMarketAsset, type MarketRow, type MarketSeries } from '../../lib/market'
+import { asOfMix, bpText, changeLook, changeText, DEFAULT_PERIOD, lookClass, MARKET_PERIODS, periodKey, summarizeByPeriod, type ChangeLook } from './summaryModel'
 
 function series(over: Partial<MarketSeries> & Pick<MarketSeries, 'id'>): MarketSeries {
   return {
@@ -23,9 +23,29 @@ function series(over: Partial<MarketSeries> & Pick<MarketSeries, 'id'>): MarketS
 const rows = (list: MarketSeries[]) => list.map(summarizeMarketAsset)
 
 describe('lookClass', () => {
-  it('is the one place a look becomes a class: a price in its sign (flat included), a 금리 자산 and a failed check in their own', () => {
-    const classes: Record<ChangeLook, string> = { up: 'tone-up', down: 'tone-down', flat: 'tone-flat', rate: 'chg--rate', review: 'chg--review' }
+  it('is the one place a look becomes a class: a price in its sign (flat included), a 금리 자산, a failed check and a missing price in their own', () => {
+    const classes: Record<ChangeLook, string> = { up: 'tone-up', down: 'tone-down', flat: 'tone-flat', rate: 'look-rate', review: 'look-review', none: 'look-none' }
     for (const [look, expected] of Object.entries(classes)) expect(lookClass(look as ChangeLook), look).toBe(expected)
+  })
+})
+
+describe('changeLook', () => {
+  const ok: { check: MarketRow['check'] } = { check: { state: 'ok', reasons: [], ran: [] } }
+  const flagged: { check: MarketRow['check'] } = { check: { state: 'needsReview', reasons: ['x'], ran: [] } }
+
+  it('decides a missing value in the same function as a value: a price has no look of a sign, a 금리 자산 and a failed check keep their row\'s', () => {
+    expect(changeLook(null, { kind: 'price', ...ok })).toBe('none')
+    expect(changeLook(null, { kind: 'rate', ...ok })).toBe('rate')
+    expect(changeLook(null, { kind: 'price', ...flagged })).toBe('review')
+    expect(changeLook(null, { kind: 'rate', ...flagged })).toBe('review')
+  })
+
+  it('is the sign of a price, neutral for a 금리 자산, and a failed check outranks both', () => {
+    expect(changeLook(0.01, { kind: 'price', ...ok })).toBe('up')
+    expect(changeLook(-0.01, { kind: 'price', ...ok })).toBe('down')
+    expect(changeLook(0, { kind: 'price', ...ok })).toBe('flat')
+    expect(changeLook(0.04, { kind: 'rate', ...ok })).toBe('rate') // 0.04bp rounds to 0 and is still a 금리 자산
+    expect(changeLook(0.01, { kind: 'price', ...flagged })).toBe('review')
   })
 })
 
@@ -94,7 +114,7 @@ describe('summarizeByPeriod', () => {
     const short = rows([series({ id: 'NEW', dates: ['2025-01-03'], levels: [5] }), series({ id: 'A' })])
     const entry = summarizeByPeriod(short, '1D').price.entries
     expect(entry.map((e) => e.row.id)).toEqual(['A', 'NEW'])
-    expect(entry[1]).toMatchObject({ value: null, text: '—', share: null, look: 'flat' })
+    expect(entry[1]).toMatchObject({ value: null, text: '—', share: null, look: 'none' })
   })
 
   it('sizes the bars to a round scale at or above the largest move, as a signed share of it', () => {

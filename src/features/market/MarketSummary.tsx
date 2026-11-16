@@ -7,6 +7,7 @@ import { HelpTip } from '../../components/HelpTip'
 import { plain } from '../../lib/format'
 import type { MarketRow } from '../../lib/market'
 import { asOfMix, lookClass, MARKET_PERIODS, summarizeByPeriod, type AsOfMix, type MarketPeriod, type SummaryBlock, type SummaryEntry } from './summaryModel'
+import './look.css'
 import './summary.css'
 
 const monthDay = (iso: string): string => iso.slice(5)
@@ -145,8 +146,8 @@ function EntryRow({ entry, latest }: { entry: SummaryEntry; latest: string | nul
       <span className="rk__track" aria-hidden="true">
         {share === null ? null : <span className="rk__bar" style={{ left: `${left.toFixed(2)}%`, width: `${width.toFixed(2)}%` }} />}
       </span>
-      {/* A missing change is a dash, not a change of 0: a price's dash takes no colour (a 확인 필요 or 금리 row's dash keeps that row's ink). */}
-      <span className={entry.value === null && entry.look === 'flat' ? 'rk__val' : `rk__val ${lookClass(entry.look)}`} data-testid={`market-summary-value-${row.id}`}>
+      {/* A missing change is a dash, not a change of 0: its look comes from changeLook like any other (a price's dash is faded, a 확인 필요 or 금리 row's dash is that row's ink). */}
+      <span className={`rk__val ${lookClass(entry.look)}`} data-testid={`market-summary-value-${row.id}`}>
         {entry.text}
       </span>
       <PositionMark position={entry.position} low={row.low52} high={row.high52} />
