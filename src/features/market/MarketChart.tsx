@@ -3,7 +3,7 @@
 
 import { useMemo } from 'react'
 import type { EChartsOption } from 'echarts'
-import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle, zoomControls } from '../../components/charts/chartBase'
+import { baseOption, crosshair, dateToUtc, hasZoomSlider, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle, zoomControls, ZOOM_SLIDER_NAME } from '../../components/charts/chartBase'
 import { ChartFrame, type ChartTable } from '../../components/charts/ChartFrame'
 import { FULL_RANGE } from '../../components/charts/chartZoneText'
 import { chartIndices, rangeToIndices } from '../../components/charts/dataZones'
@@ -79,6 +79,8 @@ export function MarketChart({ series }: { series: MarketSeries }) {
 
   // The sentence about the period buttons is said only while they are drawn: a short series has fewer than two shortcuts and no buttons.
   const periodNote = hasPeriodButtons(zoom) ? '차트의 “전체” 같은 기간 버튼은 확대만 합니다. ' : ''
+  // The slider is named on the screen (ChartFrame), and drawn only with the chart.
+  const sliderNote = hasZoomSlider(option) ? `“${ZOOM_SLIDER_NAME}”의 양 끝을 끌어 확대합니다. ` : ''
 
   return (
     <ChartFrame
@@ -86,8 +88,8 @@ export function MarketChart({ series }: { series: MarketSeries }) {
       title={`${series.name} 종가`}
       explanation={
         rate
-          ? `가격이 아니라 금리 수준(%)입니다. 이 자산의 시장 시계열 전체입니다. ${periodNote}확대한 뒤에는 「원래대로」나 더블클릭으로 돌아옵니다.`
-          : `이 자산의 시장 시계열 전체(${series.currency} 종가, 가격 기준)입니다. ${periodNote}확대한 뒤에는 「원래대로」나 더블클릭으로 돌아옵니다.`
+          ? `가격이 아니라 금리 수준(%)입니다. 이 자산의 시장 시계열 전체입니다. ${periodNote}${sliderNote}확대한 뒤에는 「원래대로」나 더블클릭으로 돌아옵니다.`
+          : `이 자산의 시장 시계열 전체(${series.currency} 종가, 가격 기준)입니다. ${periodNote}${sliderNote}확대한 뒤에는 「원래대로」나 더블클릭으로 돌아옵니다.`
       }
       option={option}
       emptyMessage="그릴 종가가 모자랍니다(2개 미만)."

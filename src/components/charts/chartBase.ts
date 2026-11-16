@@ -82,14 +82,19 @@ export function crosshair(theme: ChartTheme) {
   return { type: 'line' as const, lineStyle: { color: theme.axisLine, width: 1, type: 'solid' as const }, label: { show: false } }
 }
 
-/** Zoom that leaves touch scrolling to the page: wheel with ctrl, plus a slider along the bottom. */
+/** The visible name of the zoom slider. ChartFrame draws it beside the slider and explanations call the slider by it (#56). */
+export const ZOOM_SLIDER_NAME = '확대 범위'
+
+/** The zoom slider's place in the canvas, in px. Its left edge leaves room for `ZOOM_SLIDER_NAME` in the same row. */
+export const ZOOM_SLIDER = { left: 68, right: 16, bottom: 4, height: 18 } as const
+
+/** Zoom that leaves touch scrolling to the page: wheel with ctrl, plus a slider along the bottom with its name on its left. */
 export function zoomControls(theme: ChartTheme) {
   return [
     { type: 'inside' as const, zoomOnMouseWheel: 'ctrl' as const, moveOnMouseWheel: false, moveOnMouseMove: true, preventDefaultMouseMove: false },
     {
       type: 'slider' as const,
-      height: 18,
-      bottom: 4,
+      ...ZOOM_SLIDER,
       borderColor: theme.gridLine,
       fillerColor: 'rgba(127,127,127,0.12)',
       handleStyle: { color: theme.axisText, borderColor: theme.axisText },
@@ -99,4 +104,11 @@ export function zoomControls(theme: ChartTheme) {
       textStyle: { color: theme.axisText },
     },
   ]
+}
+
+/** Whether the option draws a zoom slider, which is what `ZOOM_SLIDER_NAME` names. */
+export function hasZoomSlider(option: EChartsOption | null): boolean {
+  const zooms = option?.dataZoom
+  if (!zooms) return false
+  return (Array.isArray(zooms) ? zooms : [zooms]).some((z) => z.type === 'slider')
 }

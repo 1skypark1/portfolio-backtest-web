@@ -7,7 +7,7 @@ import type { EChartsOption } from 'echarts'
 import { signedPct, pct } from '../../lib/format'
 import { useStore } from '../../state/store'
 import { annualMatrix, initialWindowStart, partialYears, withAlpha } from './annualData'
-import { baseOption, tooltipRows, valueAxisStyle, zoomControls } from './chartBase'
+import { baseOption, hasZoomSlider, tooltipRows, valueAxisStyle, zoomControls, ZOOM_SLIDER_NAME } from './chartBase'
 import { ChartFrame } from './ChartFrame'
 import type { ChartProps } from './types'
 import { ReplacedNote, useReplacedSummary } from './zoneControls'
@@ -159,7 +159,7 @@ export const AnnualChart = memo(function AnnualChart({ results, visibleResults, 
     <ChartFrame
       wide
       title="연도별 수익률"
-      explanation="달력연도별 수익률입니다. 첫해와 마지막 해는 부분 기간일 수 있어 속이 빈 점선 막대로 구분합니다."
+      explanation={`달력연도별 수익률입니다. 첫해와 마지막 해는 부분 기간일 수 있어 속이 빈 점선 막대로 구분합니다.${hasZoomSlider(option) ? ` “${ZOOM_SLIDER_NAME}”의 양 끝을 끌어 보이는 연도를 고릅니다.` : ''}`}
       option={option}
       emptyMessage={emptyMessage}
       height={340}

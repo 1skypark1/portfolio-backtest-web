@@ -11,12 +11,21 @@ import { ChartFrame, type ChartTable } from './ChartFrame'
 import { chartIndices, computeDataZones, logAxisBounds, prefersLog, rangeToIndices, seriesLegend, uniqueNames, yearEndIndices, zoneAt, ZONE_LABEL, zoneMarks, zonesForRuns } from './dataZones'
 import { FULL_RANGE, zoneScope } from './chartZoneText'
 import type { ChartProps } from './types'
-import { COARSE_POINTER_QUERY, NARROW_QUERY, PeriodShortcuts, useChartZoom, useMediaQuery, ZoneNote } from './zoneControls'
+import { COARSE_POINTER_QUERY, hasPeriodButtons, NARROW_QUERY, PeriodShortcuts, useChartZoom, useMediaQuery, ZoneNote } from './zoneControls'
 
 /** End-of-line value labels are drawn only for a few lines, on a wide screen, where they cannot collide. */
 const END_LABEL_MAX_SERIES = 4
 
 type Scale = 'log' | 'linear'
+
+/**
+ * How to zoom and move, saying only what this screen offers. The pinned display draws no zoom slider (see `dataZoom` below), so this
+ * names none: dragging moves, a mouse zooms with Ctrl and the wheel, and the chart's period buttons zoom when they are drawn (#56).
+ */
+function zoomSentence(touch: boolean, periodButtons: boolean): string {
+  if (touch) return periodButtons ? '그래프를 끌면 구간을 옮기고, 차트의 기간 버튼으로 확대합니다.' : '그래프를 끌면 구간을 옮깁니다.'
+  return periodButtons ? '그래프를 끌면 구간을 옮기고, Ctrl을 누른 채 휠을 돌리거나 차트의 기간 버튼으로 확대합니다.' : '그래프를 끌면 구간을 옮기고, Ctrl을 누른 채 휠을 돌려 확대합니다.'
+}
 
 interface TooltipPoint {
   seriesName: string
@@ -176,7 +185,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
           {scale === 'log'
             ? '로그 눈금이라 같은 비율의 변화는 어느 시기에나 같은 높이로 보입니다.'
             : '선형 눈금이라 금액 차이가 그대로 높이 차이로 보입니다.'}{' '}
-          {touch ? '그래프를 끌면 구간을 옮기고, 구간 막대로 확대합니다.' : '그래프를 끌면 구간을 옮기고, Ctrl을 누른 채 휠을 돌리거나 구간 막대로 확대합니다.'}
+          {zoomSentence(touch, hasPeriodButtons(zoom))}
         </>
       }
       option={option}

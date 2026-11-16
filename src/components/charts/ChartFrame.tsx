@@ -5,6 +5,7 @@ import { lazy, Suspense, useCallback, useRef, useState, type ReactNode } from 'r
 import type { EChartsOption } from 'echarts'
 import { downloadDataUrl, safeFilename } from '../../lib/export'
 import { HelpTip } from '../HelpTip'
+import { hasZoomSlider, ZOOM_SLIDER_NAME } from './chartBase'
 import type { EChartEvents, EChartInstance } from './EChart'
 
 const EChart = lazy(() => import('./EChart'))
@@ -133,6 +134,13 @@ export function ChartFrame({ title, explanation, more, shown, option, emptyMessa
             >
               원래대로
             </button>
+          ) : null}
+          {hasZoomSlider(option) ? (
+            // The slider is drawn on the canvas and has no text of its own. This names it in the room the slider leaves on its
+            // left, so an explanation can call it by what the screen shows (#56). Its visible text is its accessible name.
+            <span className="chart-frame__zoom-name" data-testid="zoom-slider-name">
+              {ZOOM_SLIDER_NAME}
+            </span>
           ) : null}
           <Suspense fallback={<div className="chart-frame__loading">그래프 도구를 불러오는 중입니다.</div>}>
             <EChart option={option} onEvents={onEvents} onReady={onReady} ariaLabel={`${title} 그래프`} />
