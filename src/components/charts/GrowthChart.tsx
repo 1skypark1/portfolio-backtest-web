@@ -6,7 +6,6 @@ import { memo, useMemo, useState } from 'react'
 import type { EChartsOption } from 'echarts'
 import { compactAmount, fullAmount } from '../../lib/format'
 import { Segmented } from '../controls'
-import { REASON_IS_IN_THE_RESULT_LINE } from '../resultLine'
 import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle, zoomControls } from './chartBase'
 import { ChartFrame, type ChartTable } from './ChartFrame'
 import { chartIndices, computeDataZones, logAxisBounds, prefersLog, rangeToIndices, seriesLegend, uniqueNames, yearEndIndices, zoneAt, ZONE_LABEL, zoneMarks, zonesForRuns } from './dataZones'
@@ -164,7 +163,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
   }, [visibleResults, names, zones, money])
 
   const emptyMessage =
-    results.length === 0 ? `계산에 성공한 포트폴리오가 없습니다. ${REASON_IS_IN_THE_RESULT_LINE}` : '모든 포트폴리오가 숨겨져 있습니다. 포트폴리오 카드의 색 점을 눌러 다시 켜세요.'
+    results.length === 0 ? null : '모든 포트폴리오가 숨겨져 있습니다. 포트폴리오 카드의 색 점을 눌러 다시 켜세요.'
 
   return (
     <ChartFrame

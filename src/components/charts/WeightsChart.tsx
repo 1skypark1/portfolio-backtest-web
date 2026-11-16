@@ -11,7 +11,6 @@ import { ruleLabel } from '../../lib/rules'
 import type { Money } from '../../lib/format'
 import { baseOption, crosshair, dateToUtc, escapeHtml, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle } from './chartBase'
 import { HelpTip } from '../HelpTip'
-import { REASON_IS_IN_THE_RESULT_LINE } from '../resultLine'
 import { ChartFrame, type ChartTable } from './ChartFrame'
 import { ChartNote, PortfolioPicker, periodNotes, useElementWidth, WidthProbe } from './HeatmapParts'
 import { CASH_ID, eventKeepIndices, MANY_MARKERS, nearestEventIndex, eventsTouchCash, latestEvents, markerStyle, TICK_PCT, triggerLabel, weightColumns, yearEndIndices } from './weightsModel'
@@ -227,7 +226,7 @@ export const WeightsChart = memo(function WeightsChart({ results, activeResult, 
       shown={activeResult ? <>지금 보여 주는 포트폴리오: <strong>{activeResult.portfolioName}</strong></> : null}
       more={option && events.length > 0 ? [`그래프 안의 세로선은 리밸런싱을 실행한 날(${events.length}회)입니다.${events.length > MANY_MARKERS ? ' 횟수가 많아 세로선을 짧게 표시했습니다.' : ''} 마우스를 올리면 그날의 이전·이후 비중과 비용이 나옵니다.`] : undefined}
       option={option}
-      emptyMessage={activeResult ? (columns.length === 1 ? '종목이 하나뿐이라 비중이 늘 100%입니다. 그릴 내용이 없습니다.' : '비중을 그릴 수 있는 기간이 아닙니다. 기간을 늘려 보세요.') : `계산에 성공한 포트폴리오가 없어 그릴 수 없습니다. ${REASON_IS_IN_THE_RESULT_LINE}`}
+      emptyMessage={activeResult ? (columns.length === 1 ? '종목이 하나뿐이라 비중이 늘 100%입니다. 그릴 내용이 없습니다.' : '비중을 그릴 수 있는 기간이 아닙니다. 기간을 늘려 보세요.') : null}
       height={320}
       controls={<PortfolioPicker results={results} activeId={activeResult?.portfolioId ?? null} onSelect={onSelectPortfolio} />}
       table={table}

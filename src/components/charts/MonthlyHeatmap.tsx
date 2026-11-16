@@ -5,7 +5,6 @@
 import { memo, useMemo } from 'react'
 import type { EChartsOption } from 'echarts'
 import { pct, signedPct } from '../../lib/format'
-import { REASON_IS_IN_THE_RESULT_LINE } from '../resultLine'
 import { baseOption, tooltipRows } from './chartBase'
 import { ChartFrame, type ChartTable } from './ChartFrame'
 import { ChartNote, DivergingLegend, PortfolioPicker, periodNotes, useElementWidth, WidthProbe } from './HeatmapParts'
@@ -121,7 +120,7 @@ export const MonthlyHeatmap = memo(function MonthlyHeatmap({ results, activeResu
   const hasPartial = grid.cells.some((c) => c.partial)
   const notes = periodNotes(activeResult)
   const replaced = useReplacedSummary(activeRuns, dataset, manifest)
-  const emptyMessage = activeResult ? '월간 수익률이 계산될 만큼 기간이 길지 않습니다. 기간을 늘려 보세요.' : `계산에 성공한 포트폴리오가 없어 그릴 수 없습니다. ${REASON_IS_IN_THE_RESULT_LINE}`
+  const emptyMessage = activeResult ? '월간 수익률이 계산될 만큼 기간이 길지 않습니다. 기간을 늘려 보세요.' : null
 
   return (
     <ChartFrame

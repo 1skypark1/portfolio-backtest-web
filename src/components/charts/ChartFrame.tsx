@@ -25,7 +25,9 @@ export interface ChartFrameProps {
   shown?: ReactNode
   /** The drawing. `null` shows `emptyMessage` in the same space. */
   option: EChartsOption | null
-  emptyMessage?: string
+  /** Why there is no drawing. `null` when no portfolio was calculated: the frame keeps its title and says nothing, because the
+   * results say it once for every chart (`NOTHING_TO_DRAW`, #53). Left out, a generic sentence. */
+  emptyMessage?: string | null
   /** Canvas height in px, including the axis band. */
   height?: number
   /** Chart-specific toggles, shown right of the title. */
@@ -136,7 +138,7 @@ export function ChartFrame({ title, explanation, more, shown, option, emptyMessa
             <EChart option={option} onEvents={onEvents} onReady={onReady} ariaLabel={`${title} 그래프`} />
           </Suspense>
         </div>
-      ) : (
+      ) : emptyMessage === null ? null : (
         <div className="chart-frame__empty" style={compact ? undefined : { minHeight: Math.min(height, 200) }}>
           {emptyMessage ?? '표시할 데이터가 없습니다.'}
         </div>

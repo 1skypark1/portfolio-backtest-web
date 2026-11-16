@@ -16,6 +16,7 @@ import { RollingChart } from './charts/RollingChart'
 import type { ChartProps } from './charts/types'
 import { WeightsChart } from './charts/WeightsChart'
 import { useRun } from './RunContext'
+import { NOTHING_TO_DRAW } from './resultLine'
 import { seriesColorVar } from '../lib/palette'
 
 /** The display container is 640 wide when this box, which has the page gutters inside it, is about 592. */
@@ -86,13 +87,19 @@ export function DisplayCharts({ kind }: { kind: 'growth' | 'drawdown' }) {
   )
 }
 
-/** The charts under "more detail": a two-column wall that does not leave holes (V2). */
+/** The charts under "more detail": a two-column wall that does not leave holes (V2). With no calculated portfolio the frames keep
+ * their titles and say nothing; this says why once for all of them, the pinned two included (#53). */
 export function Dashboard() {
   const { view } = useRun()
   const { chartTheme } = useTheme()
   const props = useChartProps(chartTheme, false)
   return (
     <section className="dashboard" aria-label="더 자세한 그래프" data-stale={view.isStale} data-testid="dashboard">
+      {view.results.length === 0 ? (
+        <p className="note" data-testid="dashboard-empty">
+          {NOTHING_TO_DRAW}
+        </p>
+      ) : null}
       <div className="chart-grid">
         <AnnualChart {...props} />
         <RiskReturnChart {...props} />

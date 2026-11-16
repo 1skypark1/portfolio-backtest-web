@@ -6,7 +6,6 @@ import { memo, useMemo, useState } from 'react'
 import type { EChartsOption } from 'echarts'
 import { pct } from '../../lib/format'
 import { useStore } from '../../state/store'
-import { REASON_IS_IN_THE_RESULT_LINE } from '../resultLine'
 import { Segmented } from '../controls'
 import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle } from './chartBase'
 import { ChartFrame } from './ChartFrame'
@@ -103,8 +102,8 @@ export const RollingChart = memo(function RollingChart({ results, visibleResults
   const first = visibleResults[0] ?? results[0]
   const windowDays = first ? rollingOf(first, span).window : 0
 
-  let emptyMessage = '표시할 데이터가 없습니다.'
-  if (results.length === 0) emptyMessage = `계산에 성공한 포트폴리오가 없습니다. ${REASON_IS_IN_THE_RESULT_LINE}`
+  let emptyMessage: string | null = '표시할 데이터가 없습니다.'
+  if (results.length === 0) emptyMessage = null
   else if (visibleResults.length === 0) emptyMessage = '모든 포트폴리오를 숨겼습니다. 포트폴리오 카드의 색 점을 눌러 다시 켜세요.'
   else if (availability.withData.length === 0 && first) {
     // The range is shorter than the window, so no month-end has a full window behind it.

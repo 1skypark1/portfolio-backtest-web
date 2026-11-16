@@ -1,13 +1,19 @@
-// Smoke tests for the empty, failure and single-asset states of the three charts. Server rendering is enough: the
+// Smoke tests for the empty, failure and single-asset states of the charts. Server rendering is enough: the
 // drawing itself is lazy-loaded client code, and in these states there is no drawing to load.
 
 import { renderToString } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { BacktestResult } from '../../engine/types'
+import { StoreProvider } from '../../state/store'
 import { REASON_IS_IN_THE_RESULT_LINE } from '../resultLine'
 import type { ChartProps } from './types'
+import { AnnualChart } from './AnnualChart'
 import { CorrelationHeatmap } from './CorrelationHeatmap'
+import { DrawdownChart } from './DrawdownChart'
+import { GrowthChart } from './GrowthChart'
 import { MonthlyHeatmap } from './MonthlyHeatmap'
+import { RiskReturnChart } from './RiskReturnChart'
+import { RollingChart } from './RollingChart'
 import { WeightsChart } from './WeightsChart'
 
 const theme = {
@@ -66,14 +72,26 @@ function bareResult(over: Partial<BacktestResult> = {}): BacktestResult {
 
 describe('failure state (no successful portfolio)', () => {
   it.each([
-    ['monthly', MonthlyHeatmap],
+    ['growth', GrowthChart],
+    ['drawdown', DrawdownChart],
+    ['annual', AnnualChart],
+    ['risk-return', RiskReturnChart],
     ['correlation', CorrelationHeatmap],
+    ['monthly', MonthlyHeatmap],
     ['weights', WeightsChart],
-  ] as const)('%s says why there is nothing to draw, and points at the result line by what it starts with', (_name, Chart) => {
-    const html = renderToString(<Chart {...props({})} />)
-    expect(html).toContain('계산에 성공한 포트폴리오가 없어')
-    expect(html).toContain(REASON_IS_IN_THE_RESULT_LINE)
-    expect(html).not.toContain('실행 상태 안내')
+    ['rolling', RollingChart],
+  ] as const)('%s keeps its title and says nothing: the results say why once for every chart (#53)', (_name, Chart) => {
+    // Some charts read the period settings from the store.
+    const html = renderToString(
+      <StoreProvider knownAssets={new Set()}>
+        <Chart {...props({})} />
+      </StoreProvider>,
+    )
+    expect(html).toContain('chart-frame__title')
+    expect(html).not.toContain('chart-frame__empty')
+    expect(html).not.toContain('계산에 성공한')
+    expect(html).not.toContain(REASON_IS_IN_THE_RESULT_LINE)
+    expect(html).not.toContain('표시할 데이터가 없습니다')
   })
 })
 
