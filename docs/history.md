@@ -2,6 +2,14 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-16: #46 카드 셋을 티켓 #47–#49로 (지휘 세션, 소유자 결정)
+
+- 소유자가 `/to-tickets`로 #46 뒤 카드 셋을 카드마다 티켓 하나로 만들라고 했다. 지휘 세션이 막힘 관계를 제안했고 소유자가 그대로 채택했다("이대로"). 셋 다 `ready-for-agent`다.
+  - [#47](https://github.com/1skypark1/portfolio-backtest-web/issues/47) 홈 정지 안내: 같은 문장 한 번, 없는 카드를 가리키지 않기. 막는 티켓 없음.
+  - [#48](https://github.com/1skypark1/portfolio-backtest-web/issues/48) 시장 색 표시 마무리: 줄표 색 하나, 판정 한 곳, 색 규칙 자리. 막는 티켓 없음.
+  - [#49](https://github.com/1skypark1/portfolio-backtest-web/issues/49) 다른 화면의 위치어 "아래"를 보이는 이름으로, 위치어 검사와 시험 도우미를 한 곳으로. #47이 막는다(GitHub 의존성). 둘 다 홈 시험 파일을 고치고, 리밸런스 정지 안내를 #47의 홈 정지 안내 표현과 맞춰야 하기 때문이다.
+- 상위 명세 이슈는 없다(#46은 닫힘). 구현은 소유자가 `/clear` 뒤 새 창에서 진행한다. frontier는 #47·#48이다.
+
 ## 2026-11-12: #46 지휘 기록, 마지막 code-review, 카드 셋 (지휘 세션, Claude Opus 5.5)
 
 - 소유자가 `/implement-spec 46`을 쳤다. #46은 명세이자 티켓 하나이고 막는 티켓이 없어 워커 하나(React UI, Sonnet high, 배너 "Sonnet 5.5 with high effort" 확인)를 열었다. 감시는 9분 한도로 두 번 다시 걸었고, 세 번째에 #46이 닫혔다(`0ca85d4`). 보관 세 조건(`Closes #46`이 `main`에 있음, 브랜치에 남은 커밋 0, 작업 트리 깨끗) 확인 뒤 보관했다.
