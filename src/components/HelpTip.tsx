@@ -5,6 +5,7 @@
 // The body is phrasing content only (`<span>`), so the "?" may sit inside a heading, a paragraph, a table cell or a button's row.
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { fitInView } from './helpTipPlacement'
 import './helpTip.css'
 
 // Which "?" is open. Module-level so opening one closes another without the callers knowing about each other.
@@ -47,7 +48,9 @@ export function HelpTip({ title, paragraphs, align = 'start' }: HelpTipProps) {
   useEffect(() => () => (openId === id ? setOpenId(null) : undefined), [id])
   useEffect(() => {
     if (!open) return
-    wrap.current?.querySelector<HTMLElement>('.tip__close')?.focus()
+    // Without scrolling: the layout effect below already placed the box, and a focus scroll would move it (#54). 닫기 is outside the
+    // part of the box that scrolls, so it is in sight.
+    wrap.current?.querySelector<HTMLElement>('.tip__close')?.focus({ preventScroll: true })
     const onPress = (event: PointerEvent): void => {
       if (event.target instanceof Node && !wrap.current?.contains(event.target)) close(false)
     }
@@ -71,9 +74,11 @@ export function HelpTip({ title, paragraphs, align = 'start' }: HelpTipProps) {
       return
     }
     const pop = wrap.current?.querySelector<HTMLElement>('.tip__pop')
-    // The phone sheet is fixed to both edges: there is nothing to flip.
-    if (align !== 'start' || !pop || getComputedStyle(pop).position === 'fixed') return
-    setFlip(pop.getBoundingClientRect().right > document.documentElement.clientWidth - 4)
+    // The phone sheet is fixed to both edges and the bottom: there is nothing to flip or to bring into view.
+    if (!pop || !button.current || getComputedStyle(pop).position === 'fixed') return
+    if (align === 'start') setFlip(pop.getBoundingClientRect().right > document.documentElement.clientWidth - 4)
+    // Flipping moves the box sideways only, so its height and top are already final.
+    fitInView(pop, button.current)
   }, [open, align])
   const panel = `${id}-panel`
   const classes = ['tip', align === 'start' ? '' : `tip--${align}`, flip ? 'tip--flip' : ''].filter(Boolean).join(' ')
@@ -88,11 +93,14 @@ export function HelpTip({ title, paragraphs, align = 'start' }: HelpTipProps) {
           <span className="tip__scrim" onClick={() => close(true)} />
           <span id={panel} className="tip__pop" role="dialog" aria-label={title}>
             <span className="tip__title">{title}</span>
-            {paragraphs.map((paragraph, i) => (
-              <span key={i} className="tip__p">
-                {paragraph}
-              </span>
-            ))}
+            {/* Only the paragraphs scroll in a capped box (#54): the title and 닫기 stay in sight. */}
+            <span className="tip__body">
+              {paragraphs.map((paragraph, i) => (
+                <span key={i} className="tip__p">
+                  {paragraph}
+                </span>
+              ))}
+            </span>
             <button type="button" className="btn tip__close" onClick={() => close(true)}>
               닫기
             </button>

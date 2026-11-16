@@ -7,7 +7,6 @@ import type { EChartsOption } from 'echarts'
 import { baseOption, escapeHtml, tooltipRows } from './chartBase'
 import { ChartFrame, type ChartTable } from './ChartFrame'
 import { Segmented } from '../controls'
-import { REASON_IS_IN_THE_RESULT_LINE } from '../resultLine'
 import { ChartNote, DivergingLegend, PortfolioPicker, periodNotes, useElementWidth, WidthProbe } from './HeatmapParts'
 import { coefficientText, correlationView, divergingFill, readableText, unionAssetIds, type CorrelationCell } from './heatmapMath'
 import type { ChartProps } from './types'
@@ -167,7 +166,8 @@ export const CorrelationHeatmap = memo(function CorrelationHeatmap({ results, vi
   const monthsText = range ? (range.min === range.max ? `${range.min}개월` : `${range.min}~${range.max}개월`) : null
   const notes = periodNotes(activeResult)
 
-  let emptyMessage = `계산에 성공한 포트폴리오가 없어 그릴 수 없습니다. ${REASON_IS_IN_THE_RESULT_LINE}`
+  // No calculated portfolio: say nothing here, the results say it once (#53).
+  let emptyMessage: string | null | undefined = activeResult ? undefined : null
   if (activeResult && view) {
     if (view.assetIds.length < 2) emptyMessage = canWiden ? '이 포트폴리오는 자산이 하나뿐이라 상관을 볼 수 없습니다. “비교 중인 모든 자산”을 고르면 다른 포트폴리오의 자산과 함께 봅니다.' : '자산이 하나뿐이라 상관을 볼 수 없습니다. 자산을 둘 이상 담은 포트폴리오에서 볼 수 있습니다.'
     else if (!view.hasOffDiagonal) emptyMessage = '관측이 2개월 미만이거나 월간 수익률이 일정해 상관을 계산할 수 없습니다. 기간을 늘려 보세요.'

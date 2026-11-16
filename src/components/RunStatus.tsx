@@ -3,7 +3,6 @@
 import { useStore } from '../state/store'
 import { StatusIcon } from './controls'
 import { useRun } from './RunContext'
-import { ENGINE_ERROR_LEAD } from './resultLine'
 
 /** What happens next after a failed run. Without an earlier result there is no "previous result" on screen to point at. */
 export function runErrorHint(hasPreviousResult: boolean): string {
@@ -54,9 +53,9 @@ export function RunStatus({ showNotice = true }: { showNotice?: boolean }) {
       {view.error ? (
         <div className="run-status__row run-status__row--critical" data-testid="run-error">
           <StatusIcon kind="critical" />
-          <p>
-            <strong>{ENGINE_ERROR_LEAD}</strong> {view.error} {runErrorHint(view.runs > 0)}
-          </p>
+          {/* What failed and why is the reliability line's "계산하지 못했습니다. <error>", on the lab screen in every layout; said here
+              too it would be the same sentence twice (#53). This row says what the screen shows now and what happens next. */}
+          <p>{runErrorHint(view.runs > 0)}</p>
         </div>
       ) : null}
       {view.failures.map((failure) => (

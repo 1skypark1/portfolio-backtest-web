@@ -6,7 +6,6 @@ import { memo, useEffect, useMemo, useState } from 'react'
 import type { EChartsOption } from 'echarts'
 import { signedPct, pct } from '../../lib/format'
 import { useStore } from '../../state/store'
-import { REASON_IS_IN_THE_RESULT_LINE } from '../resultLine'
 import { annualMatrix, initialWindowStart, partialYears, withAlpha } from './annualData'
 import { baseOption, tooltipRows, valueAxisStyle, zoomControls } from './chartBase'
 import { ChartFrame } from './ChartFrame'
@@ -137,7 +136,7 @@ export const AnnualChart = memo(function AnnualChart({ results, visibleResults, 
 
   const emptyMessage =
     results.length === 0
-      ? `계산에 성공한 포트폴리오가 없습니다. ${REASON_IS_IN_THE_RESULT_LINE}`
+      ? null
       : visibleResults.length === 0
         ? '모든 포트폴리오를 숨겼습니다. 포트폴리오 카드의 색 점을 눌러 다시 켜세요.'
         : '선택한 구간에 연도별 수익률이 없습니다. 기간을 늘려 보세요.'

@@ -618,11 +618,13 @@ test.describe('The other screens name what they point at, at 1439 and 1440', () 
         const kpi = page.getByTestId('results').getByTestId('kpi-empty')
         await expect(kpi).toBeVisible()
         expect(placeWordsIn(await kpi.innerText())).toEqual([])
-        // The weights chart names it like the other charts, not by a name the screen does not have ("실행 상태 안내").
-        await expect(page.getByTestId('chart-weights')).toContainText(REASON_IS_IN_THE_RESULT_LINE)
-        await expect(page.getByTestId('chart-weights')).not.toContainText('실행 상태 안내')
+        // The charts say nothing; the results say it once for all of them (#53, e2e/lab-empty-once.spec.ts), not by a name the
+        // screen does not have ("실행 상태 안내").
+        await expect(page.getByTestId('chart-weights')).not.toContainText(REASON_IS_IN_THE_RESULT_LINE)
+        await expect(page.getByTestId('dashboard-empty')).toContainText(REASON_IS_IN_THE_RESULT_LINE)
+        await expect(page.getByTestId('results')).not.toContainText('실행 상태 안내')
         const empties = page.getByText(REASON_IS_IN_THE_RESULT_LINE)
-        expect(await empties.count()).toBeGreaterThanOrEqual(1)
+        await expect(empties).toHaveCount(1)
         for (const text of await empties.allInnerTexts()) expect(placeWordsIn(text)).toEqual([])
       })
 

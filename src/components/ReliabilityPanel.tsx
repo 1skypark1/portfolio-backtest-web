@@ -906,7 +906,7 @@ function EmptyState() {
       <p>
         {actualOnly && view.failures.some((f) => f.reason === 'no_actual_data')
           ? '실제 ETF 데이터만 쓰는 모드에서는 선택한 모든 종목에 실제 실적이 있어야 합니다. 없는 종목이 있으면 가짜 값을 채우지 않고 결과를 만들지 않습니다.'
-          : '계산된 포트폴리오가 없습니다. 비중 합이 100%인지, 기간에 거래일이 있는지 확인하세요.'}
+          : '비중 합이 100%인지, 기간에 거래일이 있는지 확인하세요.'}
       </p>
       {view.failures.length > 0 ? (
         <ul>

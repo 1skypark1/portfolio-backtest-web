@@ -5,7 +5,6 @@
 import { memo, useMemo } from 'react'
 import type { EChartsOption } from 'echarts'
 import { pct } from '../../lib/format'
-import { REASON_IS_IN_THE_RESULT_LINE } from '../resultLine'
 import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle, zoomControls } from './chartBase'
 import { ChartFrame, type ChartTable } from './ChartFrame'
 import { FULL_RANGE, zoneScope } from './chartZoneText'
@@ -176,7 +175,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
   }, [visibleResults, names])
 
   const emptyMessage =
-    results.length === 0 ? `계산에 성공한 포트폴리오가 없습니다. ${REASON_IS_IN_THE_RESULT_LINE}` : '모든 포트폴리오가 숨겨져 있습니다. 포트폴리오 카드의 색 점을 눌러 다시 켜세요.'
+    results.length === 0 ? null : '모든 포트폴리오가 숨겨져 있습니다. 포트폴리오 카드의 색 점을 눌러 다시 켜세요.'
 
   return (
     <ChartFrame
