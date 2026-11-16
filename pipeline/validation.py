@@ -16,7 +16,8 @@ import pandas as pd
 from .build_frontend import _segments_for, build_manifest
 from .config import DATA_LEVELS, Layout, load_registry
 from .io_utils import atomic_write_parquet, read_raw
-from .normalize import Bundle, align_rows, build_bundle, carry_asof, read_used, splits_after, stitch_scalar
+from .normalize import (SUPPLEMENT_AMOUNT_MATCH_DAYS, SUPPLEMENT_AMOUNT_TOLERANCE, SUPPLEMENT_MATCH_DAYS, Bundle, align_rows, build_bundle, carry_asof,
+                        read_used, splits_after, stitch_scalar)
 from .nyse_calendar import last_complete_session, sessions
 
 DRIFT_TOLERANCE = 1e-5
@@ -252,6 +253,50 @@ def fiscal_window(year: int, end_month: int) -> tuple[str, str]:
     start = dt.date(year if end_month == 12 else year - 1, end_month % 12 + 1, 1)
     next_start = dt.date(year + (end_month == 12), end_month % 12 + 1, 1)
     return start.isoformat(), (next_start - dt.timedelta(days=1)).isoformat()
+
+
+def check_issuer_distributions(record: pd.DataFrame, issuer: pd.DataFrame) -> tuple[bool, str]:
+    """Every issuer-published distribution inside the record's rows is in the record the chain uses, at the issuer's amount.
+
+    record is the series after registry corrections and the issuer supplement (Bundle.raw). An event is the same
+    distribution under the supplement's own rule (normalize.apply_supplement), so the two never disagree on what is missing.
+    The first row has no previous close, so an event there never enters a return and does not count.
+    Amounts may differ by max(0.002, 2%): Yahoo rounds to three decimals and sometimes two.
+    """
+    rows = record.reset_index(drop=True)
+    days = pd.to_datetime(rows["date"])
+    paid = rows["dividend"] + rows["capital_gain"]
+    events = paid.index[(paid > 0) & (paid.index > 0)]
+    supplemented = rows["supplemented"] if "supplemented" in rows else pd.Series(False, index=rows.index)
+    corrected = rows["corrected"] if "corrected" in rows else pd.Series(False, index=rows.index)
+    first, last = str(rows["date"].iloc[0]), str(rows["date"].iloc[-1])
+    inside = issuer[(issuer["date"] >= first) & (issuer["date"] <= last)]
+    on_rows = set(rows["date"])
+    missing, differs, explained, filled, moved = [], [], [], [], []
+    for row in inside.itertuples():
+        distance = (days[events] - pd.Timestamp(row.date)).abs().to_numpy()
+        gap = (paid[events] - row.amount).abs().to_numpy()
+        same = (distance <= pd.Timedelta(days=SUPPLEMENT_MATCH_DAYS)) | (
+            (distance <= pd.Timedelta(days=SUPPLEMENT_AMOUNT_MATCH_DAYS)) & (gap <= SUPPLEMENT_AMOUNT_TOLERANCE * row.amount))
+        if not same.any():
+            missing.append(f"{row.date}({'첫 행' if row.date == first else 'Yahoo 행 없음' if row.date not in on_rows else '기록 없음'})")
+            continue
+        best = events[same][int(np.argmin(gap[same]))]
+        if gap[same].min() > max(0.002, 0.02 * row.amount):
+            # A reviewed registry correction set this amount from its own source: the registry explains the difference.
+            (explained if corrected[best] else differs).append(f"{row.date} 발행사 {row.amount:.6f} 기록 {paid[best]:.6f}")
+        if supplemented[best]:
+            filled.append(f"{row.date} ${row.amount:.6f}")
+        elif rows.at[best, "date"] != row.date:
+            moved.append(f"{row.date}→{rows.at[best, 'date']}")
+
+    def counted(items: list[str], limit: int) -> str:
+        return f"{len(items)} {_preview(items, limit)}".strip()
+
+    detail = (f"발행사 {len(issuer)}건 중 Yahoo 구간({first}~{last}) 안 {len(inside)}건: Yahoo·정정 기록 {len(inside) - len(missing) - len(filled)}"
+              f"(다른 날짜 {counted(moved, 4)}), 보강 {counted(filled, 6)}, 반영 안 됨 {counted(missing, 6)}; "
+              f"금액 차이(허용 max(0.002, 2%)) {counted(differs, 5)}, 정정으로 설명 {counted(explained, 5)}")
+    return not missing and not differs, detail
 
 
 def check_filed_distributions(raw: pd.DataFrame, filed: dict) -> tuple[bool, str]:
@@ -537,21 +582,12 @@ def _check_issuer_compare(report: Report, bundle: Bundle, layout: Layout, series
     entry = next((e for e in bundle.used["series"].get(series_id, []) if e["role"] == "supplement"), None)
     name = f"series.{series_id}.issuer_distributions"
     if entry is None:
-        # Not fatal on its own: unrecorded_distribution, distribution_cadence and the published-return checks cover a missing dividend.
-        report.add(name, True, "발행사 분배 공시를 받지 못해 비교하지 못함")
+        # Owner decision 2026-11-16: a blocked issuer page must not stop the daily update, so this passes and says so.
+        # unrecorded_distribution catches a missing dividend before promotion.
+        report.add(name, True, "발행사 분배 공시를 받지 못함: 비교하지 못함")
         return
     issuer = read_raw(layout.raw_dir, entry["sourceKey"], entry["symbol"])[0]
-    applied = bundle.supplements.get(series_id) or []
-    original = read_raw(layout.raw_dir, bundle.primary(series_id)[0]["sourceKey"], bundle.primary(series_id)[0]["symbol"])[0]
-    recorded = original[(original["dividend"] > 0)].set_index("date")["dividend"]
-    amounts = issuer.set_index("date")["amount"]
-    common = recorded.index.intersection(amounts.index)
-    differs = [d for d in common if abs(recorded[d] - amounts[d]) > max(0.002, 0.02 * amounts[d])]
-    report.add(
-        name, True,
-        f"발행사 {len(amounts)}건, Yahoo {len(recorded)}건, 같은 날짜 {len(common)}건, 금액 차이 {len(differs)} {_preview(differs, 5)}; "
-        f"Yahoo 미반영으로 보완 {len(applied)} {_preview([a['date'] + ' $' + format(a['amount'], '.6f') for a in applied], 6)}",
-    )
+    report.add(name, *check_issuer_distributions(bundle.raw[series_id], issuer))
 
 
 def _check_assets(report: Report, bundle: Bundle, layout: Layout, stored: pd.DataFrame, segments_all: pd.DataFrame, distributions: pd.DataFrame) -> None:
