@@ -41,11 +41,11 @@ function changeTone(value: number, kind: MarketKind): Tone {
  * How a period change is drawn, in the 시장 요약 and in the table alike. `up`/`down`/`flat` are a price's sign; `rate` is neutral
  * (a rate rising is neither good nor bad); `review` has no colour at all, because a number that failed a market check must not be
  * coloured as if it were sound; `none` is a price with no change to show (its dash is faded, and is not the `flat` of a real 0).
- * A failed check outranks the kind, and a missing value keeps the look of its row's kind (a 금리 자산 or 확인 필요 dash is that row's ink).
+ * A failed check outranks the kind. A missing value keeps its row's look when that is `rate` or `review` (the dash is that row's ink); a price's becomes `none`.
  */
 export type ChangeLook = Tone | 'rate' | 'review' | 'none'
 
-/** The one colour rule of a period change, missing value included: the summary's numbers and the table's period cells all take their look from here. */
+/** The one colour rule of a period change, missing value included: the summary's bars and numbers and the table's period cells all take their look from here. */
 export function changeLook(value: number | null, row: Pick<MarketRow, 'kind' | 'check'>): ChangeLook {
   if (row.check.state === 'needsReview') return 'review'
   if (row.kind === 'rate') return 'rate'
@@ -58,7 +58,17 @@ export function changeLook(value: number | null, row: Pick<MarketRow, 'kind' | '
  * which the summary and the table both import.
  */
 export function lookClass(look: ChangeLook): string {
-  return look === 'up' || look === 'down' || look === 'flat' ? `tone-${look}` : `look-${look}`
+  return LOOK_CLASS[look]
+}
+
+/** Every look has its class here, so a new look is a compile error until it is given one. */
+const LOOK_CLASS: Record<ChangeLook, string> = {
+  up: 'tone-up',
+  down: 'tone-down',
+  flat: 'tone-flat',
+  rate: 'look-rate',
+  review: 'look-review',
+  none: 'look-none',
 }
 
 export interface SummaryEntry {

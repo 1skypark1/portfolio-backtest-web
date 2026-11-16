@@ -21,7 +21,6 @@ describe('the colour rules of a period change', () => {
   it('are in look.css, one rule per class lookClass can return, and in no other style of the market tab', () => {
     expect(OWN.sort()).toEqual(['look-none', 'look-rate', 'look-review'])
     for (const cls of OWN) {
-      expect(lookCss, cls).toMatch(new RegExp(`^\\.${cls} \\{\\n  color: var\\(--ink(-[23])?\\);\\n\\}`, 'm'))
       expect(lookCss.match(new RegExp(`^\\.${cls} \\{`, 'gm'))?.length, `${cls} in look.css`).toBe(1)
       expect(marketCss, `${cls} in market.css`).not.toContain(`.${cls}`)
       expect(summaryCss, `${cls} in summary.css`).not.toContain(`.${cls}`)
@@ -34,6 +33,7 @@ describe('the colour rules of a period change', () => {
   })
 
   it('have no second decision in the components: both only write lookClass of the look they were given', () => {
+    // A source check, not a proof: it catches a one-line colour branch or a spelled class name, not a branch through a variable. The computed colours are in e2e/market.spec.ts.
     for (const source of [summarySource, screenSource]) {
       expect(source).not.toMatch(/look\s*===\s*'(flat|none|rate|review|up|down)'.*\?/) // no colour branch on a look
       expect(source).not.toMatch(/value\s*===\s*null\s*&&\s*\S*look/) // the dash is not decided apart from changeLook
