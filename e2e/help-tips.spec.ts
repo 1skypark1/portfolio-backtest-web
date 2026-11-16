@@ -7,6 +7,7 @@ import { callsTo, freshGateway, useGateway, type FakeGateway } from './fixtures/
 import { examples } from './fixtures/account/examples.mjs'
 import { expect, test } from './fixtures'
 import { overflowOffenders } from './overflow'
+import { placeWordsIn } from '../src/test-support/screenText'
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 
@@ -457,8 +458,6 @@ test.describe('Home names what it points at, at 1439 and 1440', () => {
   for (const width of [1439, 1440]) {
     test.describe(`${width}`, () => {
       test.use({ viewport: { width, height: 1200 } })
-      const where = /(^|\s)(위|아래)(\s|에|의|쪽)|이 목록|왼쪽|오른쪽/
-
       test('while the plan is not known, the retry is the error message\'s own "다시 시도" button', async ({ page }) => {
         const gw = freshGateway()
         gw.force.set('GET /api/v1/plans/current', { status: 502 })
@@ -467,7 +466,7 @@ test.describe('Home names what it points at, at 1439 and 1440', () => {
         const status = page.getByTestId('home-status')
         await expect(status).toContainText('확인하는 중')
         await expect(status).toContainText('읽지 못했다면 오류 메시지의 “다시 시도” 버튼을 누르세요.')
-        expect((await status.innerText()).match(where)).toBeNull()
+        expect(placeWordsIn(await status.innerText())).toEqual([])
         const error = page.getByTestId('gateway-error')
         await expect(error).toBeVisible()
         await expect(error.getByRole('button', { name: '다시 시도' })).toBeVisible()
@@ -488,7 +487,7 @@ test.describe('Home names what it points at, at 1439 and 1440', () => {
           await expect(note).toBeVisible()
           await expect(note).toContainText('OWNER_HALT')
           await expect(page.locator('.tip__pop')).toHaveCount(0)
-          expect((await note.innerText()).match(where)).toBeNull()
+          expect(placeWordsIn(await note.innerText())).toEqual([])
           const home = page.getByTestId('home')
           expect((await home.innerText()).match(/재개는 Mac에서만 할 수 있습니다\./g)).toHaveLength(1)
           if (account === 'read') {

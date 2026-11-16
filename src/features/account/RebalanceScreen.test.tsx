@@ -5,27 +5,12 @@ import { renderToString } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { createMemoryGateway } from '../../api/memoryGateway'
 import { examples, rawExamples } from '../../test-support/gatewayExamples'
+import { helpTips } from '../../test-support/helpTipMock'
+import { screenText } from '../../test-support/screenText'
 import { PlanView } from './RebalanceScreen'
 
-// A "?" keeps its text out of the markup until it is opened. `render(..., { helpOpen: true })` renders every "?" opened, so the
-// sentences behind it are read like the rest of the screen; every other render keeps the real, closed "?".
-const tips = vi.hoisted(() => ({ open: false }))
-vi.mock('../../components/HelpTip', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../components/HelpTip')>()
-  return {
-    ...real,
-    HelpTip: (props: import('../../components/HelpTip').HelpTipProps) =>
-      tips.open ? (
-        <span data-testid="help-open">
-          {props.paragraphs.map((paragraph, i) => (
-            <span key={i}>{paragraph}</span>
-          ))}
-        </span>
-      ) : (
-        <real.HelpTip {...props} />
-      ),
-  }
-})
+// With `helpTips.open` every "?" renders opened, so the sentences behind it are read like the rest of the screen (src/test-support/helpTipMock.tsx).
+vi.mock('../../components/HelpTip', async (importOriginal) => (await import('../../test-support/helpTipMock')).mockHelpTip(await importOriginal()))
 
 type RawPlan = (typeof rawExamples.plan)['plan']
 type RawLeg = RawPlan['legs'][number]
@@ -76,22 +61,17 @@ async function renderPlan(change: PlanChange, { helpOpen = false }: { helpOpen?:
   const gateway = createMemoryGateway({ ...examples, plan: raw })
   const plan = await gateway.getPlansCurrent()
   if (!plan) throw new Error('no plan')
-  tips.open = helpOpen
+  helpTips.open = helpOpen
   try {
     return renderToString(<PlanView gateway={gateway} plan={plan} halted={false} onChanged={() => {}} />)
   } finally {
-    tips.open = false
+    helpTips.open = false
   }
 }
 
 /** The sentences the screen shows (a "?" keeps its text out of the markup until it is opened), each ending in "다.". */
 function sentences(html: string): string[] {
-  const text = html
-    .replace(/<[^>]+>/g, '\n')
-    .replace(/&quot;/g, '"')
-    .replace(/&#x27;/g, "'")
-    .replace(/&amp;/g, '&')
-  return text
+  return screenText(html)
     .split('\n')
     .flatMap((block) => block.match(/[^.]*?다\./g) ?? [])
     .map((s) => s.trim())

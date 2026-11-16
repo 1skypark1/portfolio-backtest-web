@@ -7,29 +7,14 @@ import { GatewayError, type Gateway } from '../../api/gateway'
 import { createGatewaySession, type Phase } from '../../api/gatewaySession'
 import { createMemoryGateway } from '../../api/memoryGateway'
 import { examples, examplesNoPlan, rawExamples } from '../../test-support/gatewayExamples'
+import { helpTips } from '../../test-support/helpTipMock'
+import { placeWordsIn, screenText as text } from '../../test-support/screenText'
 import { AccountView } from './AccountScreen'
 import { HomeView, type HomeViewProps } from './HomeScreen'
 import { SessionContext, type SessionValue } from './session'
 
-// A "?" keeps its text out of the markup until it is opened. With `tips.open` every "?" renders opened, so the sentences behind it
-// are read like the rest of the screen; every other render keeps the real, closed "?".
-const tips = vi.hoisted(() => ({ open: false }))
-vi.mock('../../components/HelpTip', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../components/HelpTip')>()
-  return {
-    ...real,
-    HelpTip: (props: import('../../components/HelpTip').HelpTipProps) =>
-      tips.open ? (
-        <span data-testid="help-open">
-          {props.paragraphs.map((paragraph, i) => (
-            <span key={i}>{paragraph}</span>
-          ))}
-        </span>
-      ) : (
-        <real.HelpTip {...props} />
-      ),
-  }
-})
+// With `helpTips.open` every "?" renders opened, so the sentences behind it are read like the rest of the screen (src/test-support/helpTipMock.tsx).
+vi.mock('../../components/HelpTip', async (importOriginal) => (await import('../../test-support/helpTipMock')).mockHelpTip(await importOriginal()))
 
 const noop = (): void => {}
 const idle = { confirmHalt: false, confirmCancel: false, targetOpen: false, busy: false, problem: '' }
@@ -53,7 +38,7 @@ async function renderHome(
   const reload = { account: noop, plan: noop, target: noop }
   // The target dialog on the page reads through the session.
   const value: SessionValue = { status, gateway: gw, reload: async () => {}, expire: noop, signOut: async () => {} }
-  tips.open = helpOpen
+  helpTips.open = helpOpen
   try {
     return renderToString(
       <SessionContext.Provider value={value}>
@@ -70,7 +55,7 @@ async function renderHome(
       </SessionContext.Provider>,
     )
   } finally {
-    tips.open = false
+    helpTips.open = false
   }
 }
 
@@ -219,11 +204,7 @@ describe('Home after the session expired (X5)', () => {
 
 describe('Home points at what is on the screen by name, never by where it sits (#46)', () => {
   // From 1440 the cards sit in two columns and the error box is no longer under the values it belongs to, so "above" and "below" can be wrong.
-  const WHERE = [/(^|[\s>])(위|아래)(\s|에|의|쪽)/, /이 목록/, /왼쪽/, /오른쪽/]
-  const text = (html: string) => html.replace(/<[^>]+>/g, '\n').replace(/&quot;/g, '"')
-  const noWhere = (html: string, name: string) => {
-    for (const where of WHERE) expect(text(html), `${name}: ${where}`).not.toMatch(where)
-  }
+  const noWhere = (html: string, name: string) => expect(placeWordsIn(text(html)), name).toEqual([])
 
   it('says where to retry by the error message\'s own button, and that button is on the screen', async () => {
     const html = await renderHome(createMemoryGateway(examples), idle, { planError: true, helpOpen: true })
@@ -259,8 +240,6 @@ describe('Home points at what is on the screen by name, never by where it sits (
 })
 
 describe('A halt says each thing once, and points only at cards that are on the screen (#47)', () => {
-  const WHERE = [/(^|[\s>])(위|아래)(\s|에|의|쪽)/, /이 목록/, /왼쪽/, /오른쪽/]
-  const text = (html: string) => html.replace(/<[^>]+>/g, '\n').replace(/&quot;/g, '"')
   const RESUME = '재개는 Mac에서만 할 수 있습니다.'
   const count = (haystack: string, needle: string) => haystack.split(needle).length - 1
   const note = (html: string) => html.slice(html.indexOf('data-testid="halted-note"'), html.indexOf('</div>', html.indexOf('data-testid="halted-note"')))
@@ -281,7 +260,7 @@ describe('A halt says each thing once, and points only at cards that are on the 
         const html = await renderHome(await halted(), idle, { account })
         expect(html).toContain('data-testid="halted-note"')
         expect(html).toContain('OWNER_HALT')
-        for (const where of WHERE) expect(text(html), String(where)).not.toMatch(where)
+        expect(placeWordsIn(text(html))).toEqual([])
       })
 
       it('names only cards that are drawn: every quoted name in the note is a title on the screen', async () => {
