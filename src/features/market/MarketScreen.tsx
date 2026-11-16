@@ -4,6 +4,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import '../account/account.css'
+import './look.css'
 import './market.css'
 import { loadMarket, type MarketLoad } from '../../data/loadMarket'
 import { HelpTip } from '../../components/HelpTip'
@@ -213,11 +214,10 @@ function MarketTable({ rows, series, period, sort, onSort }: { rows: readonly Ma
 }
 
 function Change({ value, row }: { value: number | null; row: Pick<MarketRow, 'kind' | 'check'> }) {
-  if (value === null) return <span className="mkt__none" title="비교할 종가가 모자랍니다">—</span>
-  // The look comes from the rule the 시장 요약 uses (summaryModel.ts changeLook): a price's sign, a 금리 자산 neutral, a failed check uncoloured.
+  // The look comes from the rule the 시장 요약 uses (summaryModel.ts changeLook), a missing value included: a price's sign, a 금리 자산 neutral, a failed check uncoloured, a price's dash faded.
   const look = changeLook(value, row)
   return (
-    <span className={`mkt__chg ${lookClass(look)}`} data-look={look}>
+    <span className={`mkt__chg ${lookClass(look)}`} data-look={look} title={value === null ? '비교할 종가가 모자랍니다' : undefined}>
       {changeText(value, row.kind)}
     </span>
   )

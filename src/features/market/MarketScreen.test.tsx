@@ -127,7 +127,8 @@ describe('MarketView states', () => {
 
   it('shows — where a window is longer than the data', () => {
     const html = renderToString(<MarketView state={ready([series({ id: 'NEW', dates: ['2025-01-03'], levels: [5] })])} today={FRESH} />)
-    expect(html.match(/mkt__none/g)?.length).toBe(10) // 1D, 1W, 1M, 3M, YTD, 1Y, 52주 고점 대비, 52주 범위, 변동성, 스파크라인
+    expect(html.match(/mkt__none/g)?.length).toBe(4) // 52주 고점 대비, 52주 범위, 변동성, 스파크라인
+    expect(tableRow(html, 'NEW').match(/data-look="none"/g)?.length).toBe(6) // 1D, 1W, 1M, 3M, YTD, 1Y: a period change's dash is drawn by the one colour rule
   })
 
   it('says what 기준 the numbers are on in the header (for a screen reader), and notes the dividend on the SCHD row only, behind a "?"', () => {
@@ -320,7 +321,7 @@ describe('the 시장 요약 above the table', () => {
     }
   })
 
-  it('draws a price that did not change in the flat colour, as the table does, and a missing value as a plain dash', () => {
+  it('draws a price that did not change in the flat colour, as the table does, and a missing value as a faded dash', () => {
     // 1M reaches back to 2024-12-02 from 2025-01-03.
     const dates = ['2024-11-01', '2024-12-02', '2025-01-03']
     const html = view([
@@ -332,17 +333,19 @@ describe('the 시장 요약 above the table', () => {
     expect(rowOf(html, 'SAME')).toContain('class="rk__val tone-flat"')
     expect(rowOf(html, 'DOWN')).toContain('class="rk__val tone-down"')
     expect(rowOf(html, 'UP')).toContain('class="rk__val tone-up"')
-    expect(rowOf(html, 'NEW')).toContain('class="rk__val"') // no change is not a change of 0: the dash keeps the plain ink
+    expect(rowOf(html, 'NEW')).toContain('class="rk__val look-none"') // no change is not a change of 0: the dash is faded, not the flat of a real 0
   })
 
-  it('keeps the ink of a 확인 필요 row and of a 금리 자산 on its dash, where there is no change to show', () => {
+  it('keeps the ink of a 확인 필요 row and of a 금리 자산 on its dash, where there is no change to show, in the summary and the table alike', () => {
     const short = ['2025-01-03']
     const html = view([
       series({ id: 'SP500', dates: short, levels: [5], check: { state: 'needsReview', reasons: ['하루 변동이 상한 15%를 넘음'], ran: ['dailyMove'] } }),
       series({ id: 'UST10Y', kind: 'rate', group: '금리', dates: short, levels: [4] }),
     ])
-    expect(rowOf(html, 'SP500')).toContain('class="rk__val chg--review"')
-    expect(rowOf(html, 'UST10Y')).toContain('class="rk__val chg--rate"')
+    expect(rowOf(html, 'SP500')).toContain('class="rk__val look-review"')
+    expect(rowOf(html, 'UST10Y')).toContain('class="rk__val look-rate"')
+    expect(changeTag(tableRow(html, 'SP500'), '1M')).toContain('look-review')
+    expect(changeTag(tableRow(html, 'UST10Y'), '1M')).toContain('look-rate')
   })
 
   it('writes every look in the same class as the table does: one rule for the number in both places', () => {
@@ -356,10 +359,26 @@ describe('the 시장 요약 above the table', () => {
     ])
     const summaryClass = (id: string) => new RegExp(`class="([^"]*)" data-testid="market-summary-value-${id}"`).exec(html)?.[1]
     const tableClass = (id: string) => /class="mkt__chg ?([^"]*)"/.exec(changeTag(tableRow(html, id), '1M') ?? '')?.[1]
-    const expected = { UP: 'tone-up', DOWN: 'tone-down', SAME: 'tone-flat', UST10Y: 'chg--rate', SP500: 'chg--review' }
+    const expected = { UP: 'tone-up', DOWN: 'tone-down', SAME: 'tone-flat', UST10Y: 'look-rate', SP500: 'look-review' }
     for (const [id, cls] of Object.entries(expected)) {
       expect(summaryClass(id), `summary ${id}`).toBe(`rk__val ${cls}`)
       expect(tableClass(id), `table ${id}`).toBe(cls)
+    }
+  })
+
+  it('writes a missing change in the same class in the summary and the table, for a price, a 금리 자산 and a failed check', () => {
+    const short = ['2025-01-03']
+    const html = view([
+      series({ id: 'NEW', dates: short, levels: [5] }),
+      series({ id: 'UST10Y', kind: 'rate', group: '금리', dates: short, levels: [4] }),
+      series({ id: 'SP500', dates: short, levels: [5], check: { state: 'needsReview', reasons: ['하루 변동이 상한 15%를 넘음'], ran: ['dailyMove'] } }),
+    ])
+    const summaryClass = (id: string) => new RegExp(`class="([^"]*)" data-testid="market-summary-value-${id}"`).exec(html)?.[1]
+    const tableClass = (id: string) => /class="mkt__chg ?([^"]*)"/.exec(changeTag(tableRow(html, id), '1M') ?? '')?.[1]
+    for (const [id, cls] of Object.entries({ NEW: 'look-none', UST10Y: 'look-rate', SP500: 'look-review' })) {
+      expect(summaryClass(id), `summary ${id}`).toBe(`rk__val ${cls}`)
+      expect(tableClass(id), `table ${id}`).toBe(cls)
+      expect(changeTag(tableRow(html, id), '1M'), `table ${id}`).toContain('title="비교할 종가가 모자랍니다"')
     }
   })
 

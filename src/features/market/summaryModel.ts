@@ -1,7 +1,7 @@
 // What the 시장 요약 (GLOSSARY) draws, and the text both the summary and the table write a change with. Pure: every number comes from
 // summarizeMarketAsset (src/lib/market.ts) and every order from sortMarketRows, so the summary and the table cannot disagree.
 // No verdict: a bar's length is the size of the chosen period's change; its colour (changeLook, which the table's period cells use too)
-// is only the sign of a price, neutral for a 금리 자산 and none for a row that failed a market check.
+// is only the sign of a price, neutral for a 금리 자산 and none for a row that failed a market check; a price with no value is a faded dash.
 
 import { signedPct, tone, type Tone } from '../../lib/format'
 import { sortMarketRows, type MarketKind, type MarketRow, type MarketSortKey } from '../../lib/market'
@@ -40,24 +40,35 @@ function changeTone(value: number, kind: MarketKind): Tone {
 /**
  * How a period change is drawn, in the 시장 요약 and in the table alike. `up`/`down`/`flat` are a price's sign; `rate` is neutral
  * (a rate rising is neither good nor bad); `review` has no colour at all, because a number that failed a market check must not be
- * coloured as if it were sound. A failed check outranks the kind.
+ * coloured as if it were sound; `none` is a price with no change to show (its dash is faded, and is not the `flat` of a real 0).
+ * A failed check outranks the kind. A missing value keeps its row's look when that is `rate` or `review` (the dash is that row's ink); a price's becomes `none`.
  */
-export type ChangeLook = Tone | 'rate' | 'review'
+export type ChangeLook = Tone | 'rate' | 'review' | 'none'
 
-/** The one colour rule of a period change: the summary's bars and numbers and the table's period cells all take their look from here. */
+/** The one colour rule of a period change, missing value included: the summary's bars and numbers and the table's period cells all take their look from here. */
 export function changeLook(value: number | null, row: Pick<MarketRow, 'kind' | 'check'>): ChangeLook {
   if (row.check.state === 'needsReview') return 'review'
   if (row.kind === 'rate') return 'rate'
-  // Only the summary reaches the null branch (a bar with no value; its dash is drawn without a tone, MarketSummary.tsx); the table draws a dash for a missing change before it asks for a look.
-  return value === null ? 'flat' : changeTone(value, row.kind)
+  return value === null ? 'none' : changeTone(value, row.kind)
 }
 
 /**
  * The class that draws a look, for the summary's numbers and the table's period cells alike (the one place a look becomes a colour).
- * A price takes the app-wide tone class of its sign, flat included (`--flat`, src/styles/shell.css); the other two are in market.css.
+ * A price takes the app-wide tone class of its sign, flat included (`--flat`, src/styles/shell.css); the other three are in look.css,
+ * which the summary and the table both import.
  */
 export function lookClass(look: ChangeLook): string {
-  return look === 'rate' || look === 'review' ? `chg--${look}` : `tone-${look}`
+  return LOOK_CLASS[look]
+}
+
+/** Every look has its class here, so a new look is a compile error until it is given one. */
+const LOOK_CLASS: Record<ChangeLook, string> = {
+  up: 'tone-up',
+  down: 'tone-down',
+  flat: 'tone-flat',
+  rate: 'look-rate',
+  review: 'look-review',
+  none: 'look-none',
 }
 
 export interface SummaryEntry {

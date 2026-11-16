@@ -1,0 +1,20 @@
+/* The colours of a period change that are not a price's sign, written once. A change takes its look from changeLook and its class from
+   lookClass (summaryModel.ts); the 시장 요약's numbers (MarketSummary.tsx) and the table's period cells (MarketScreen.tsx) both import this
+   file, so a summary drawn on its own carries these rules too. A price in its sign (flat too) is the app-wide .tone-* of src/styles/shell.css.
+   Independent utilities like .tone-*, named after the look: nothing here belongs to a block. */
+
+/* A 금리 자산: plain ink, neither red nor blue (a rate rising is neither good nor bad). */
+.look-rate {
+  color: var(--ink);
+}
+
+/* A row that failed a market check: the muted ink of a 확인 필요 number, no sign colour. */
+.look-review {
+  color: var(--ink-2);
+}
+
+/* A price with no change to show (too few closes), as a dash: the faded ink of a missing value, not the 0-change colour of a real 0.
+   The table's other dashes (52주, 변동성, 스파크라인, not-for-a-rate cells) are .mkt__none in market.css, the same --ink-3: change both together. */
+.look-none {
+  color: var(--ink-3);
+}

@@ -287,6 +287,48 @@ test.describe('the 시장 요약', () => {
     expect(flat).not.toBe(await color(page.getByTestId('market-summary-value-UST10Y')))
   })
 
+  for (const width of [402, 1440]) test(`a value that is missing is drawn in the colour of its row: a price faded alike in the summary and the table, a 금리 자산 and a 확인 필요 row in their own ink (${width})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 })
+    await page.clock.setFixedTime(new Date('2026-11-11T03:00:00Z'))
+    const assets = fifteenAssets()
+    const base = assets.find((a) => a.id === 'SP500')!
+    // Three closes: every period but 1D has no value, so its cells are dashes. One price, one 금리 자산, one price that failed a check.
+    const short = (id: string, kind: 'price' | 'rate', check?: object) => ({ ...base, id, name: id, kind, group: kind === 'rate' ? '금리' : '지수', dates: base.dates.slice(-3), levels: [100, 101, 102], ...(check ? { check } : {}) })
+    const flagged = { state: 'needsReview', reasons: ['capture'], ran: ['source'] }
+    const withShort = [short('DASHP', 'price'), short('DASHR', 'rate'), short('DASHV', 'price', flagged), { ...base, id: 'REVV', name: 'REVV', check: flagged }, ...assets]
+    await page.route('**/data/market.json', (route) => route.fulfill({ json: { schemaVersion: 1, generatedAt: '2026-11-10T23:00:00+00:00', staleAfterTradingDays: 3, assets: withShort } }))
+    await page.goto('/#/market')
+    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    const color = (locator: import('@playwright/test').Locator) => locator.evaluate((el) => getComputedStyle(el).color)
+    // The ink a token resolves to in the theme the page is in, measured on a probe, so the test does not copy a colour value.
+    const token = (name: string) => page.evaluate((n) => {
+      const probe = document.createElement('span')
+      probe.style.color = `var(${n})`
+      document.body.append(probe)
+      const resolved = getComputedStyle(probe).color
+      probe.remove()
+      return resolved
+    }, name)
+    const cell = (id: string, label: string) => page.getByTestId(`market-row-${id}`).locator(`td[data-label="${label}"] > .mkt__chg`)
+    for (const [id, ink] of [['DASHP', '--ink-3'], ['DASHR', '--ink'], ['DASHV', '--ink-2']] as const) {
+      const summary = page.getByTestId(`market-summary-value-${id}`)
+      await expect(summary, id).toHaveText('—')
+      for (const label of ['1W', '1M', '3M', 'YTD', '1Y']) {
+        await expect(cell(id, label), `${id} ${label}`).toHaveText('—')
+        expect(await color(cell(id, label)), `${id} ${label}`).toBe(await token(ink))
+      }
+      expect(await color(summary), id).toBe(await token(ink))
+    }
+    // A dash is not the colour of a real 0 change (the flat of a price that did not move).
+    expect(await color(page.getByTestId('market-summary-value-DASHP'))).not.toBe(await token('--flat'))
+    // The numbers of a 금리 자산 (UST10Y) and a failed check (REVV) keep their ink, with a value to show.
+    expect(await color(page.getByTestId('market-summary-value-UST10Y'))).toBe(await token('--ink'))
+    expect(await color(cell('UST10Y', '1M'))).toBe(await token('--ink'))
+    expect(await color(page.getByTestId('market-summary-value-REVV'))).toBe(await token('--ink-2'))
+    expect(await color(cell('REVV', '1M'))).toBe(await token('--ink-2'))
+    await expect(cell('REVV', '1M')).not.toHaveText('—')
+  })
+
   test('names the 기준일 and how many assets are on another date; the count by date is behind the "?"', async ({ page }) => {
     await page.goto('/#/market')
     await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })

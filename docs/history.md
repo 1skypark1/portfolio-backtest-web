@@ -2,6 +2,18 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-16: #48 시장 색 표시 마무리: 줄표 색 하나, 판정 한 곳, 색 규칙 자리 (구현 세션, Claude Sonnet 5.5 high)
+
+- 줄표 색: 값이 없는 가격 줄의 줄표를 요약과 표 모두 흐린 글자(`--ink-3`)로 맞췄다. 근거는 설계 문서(`screen-structure.md` 시장 본문)의 규칙이다. 값이 없는 칸은 표에서 흐린 글자이고, 값 없음은 변화 0이 아니므로 0 변화 색(`--flat`)도 기본 글자색도 아니어야 한다. 전에는 요약이 색 없이(기본 글자색 `rgb(18,23,27)`), 표가 `--ink-3`(`rgb(99,110,118)`)이었다. 금리·확인 필요 줄의 줄표는 그 줄의 색이다(`--ink`, `--ink-2`). 표의 줄표가 전에는 이 두 줄에서도 `--ink-3`이어서, 요약과 같은 한 경로로 얻게 하면서 표의 금리·확인 필요 줄 줄표가 그 줄의 색으로 바뀌었다(티켓의 "지금처럼 그 줄의 색"은 요약 쪽 동작이다). 표의 다른 줄표(52주, 변동성, 낙폭, 스파크라인, 금리에 쓰지 않는 지표)는 `.mkt__none` 그대로다.
+- 판정 → 클래스: 값이 없는 경우를 `changeLook`이 맡는다(가격은 새 판정 `none`, 금리·확인 필요는 그 줄의 판정). `lookClass`는 `Record<ChangeLook, string>` 하나다. 요약의 `entry.value === null && entry.look === 'flat'` 분기를 지웠고 표는 값이 없을 때 따로 줄표를 그리지 않고 같은 `Change`가 `title`만 더해 그린다.
+- 색 규칙의 자리: `src/features/market/look.css`(새 파일)에 `.look-rate`(`--ink`), `.look-review`(`--ink-2`), `.look-none`(`--ink-3`). `tone-*`처럼 블록 없는 독립 유틸리티 이름이다(`chg--*`는 지웠다). `MarketSummary.tsx`와 `MarketScreen.tsx`가 둘 다 직접 import한다. `market.css`의 `.chg--*` 두 규칙은 삭제했다. 요약 막대 색(`summary.css`)과 앱 전체 `.tone-*`(`shell.css`)는 그대로다. 요약의 `data-look`은 값 없는 가격 줄에서 `flat` → `none`으로 바뀐다.
+- 만든 것: vitest `look.test.ts` 3건 신규(규칙이 `look.css`에 한 번, 요약·표가 둘 다 import, 컴포넌트에 색 분기·클래스 이름 없음), `summaryModel.test.ts` +2(`changeLook`)와 `lookClass` 수정, `MarketScreen.test.tsx` +1(값 없는 줄의 요약·표 같은 클래스)와 수정 4건, e2e `market.spec.ts` +2(402·1440: 값 없는 가격·금리·확인 필요 줄과 값 있는 금리·확인 필요 줄의 계산된 글자색을 토큰 값과 비교).
+- 게이트: 워크스페이스 `check` 통과(vitest 970·건너뜀 43, cargo 통과, pytest 920·건너뜀 30, 도구 197·건너뜀 0. 실데이터가 없어서). `market` e2e 47건 통과. 원본 체크아웃(`main`에 이 브랜치를 ff 병합한 뒤, #47·#50 병합 포함, 트리 `2084f6178196`) `check` 통과: vitest 1021·건너뜀 2, 실데이터 하니스 4/4, pytest 960 통과·건너뜀 0, 도구 197·건너뜀 0. 처음 병합하려던 때는 #50 전이라 실데이터 pytest 1건(`test_m5_real_sgov_lists_ishares`, SGOV 출처)이 실패해 멈췄고, #50이 불변식으로 바꾼 뒤 이어 병합했다. 전체 e2e·cargo-deny·`build:public`·gitleaks는 `merge-lock.sh push`가 돌린다. UI 색만 바뀌어 `check:data`는 해당하지 않는다.
+- 캡처(저장소 밖, 커밋 안 함): `~/Projects/portfolio-backtest-web/.runtime/workers/48/shots/before/`와 `after/`의 `market-402.png`, `market-1440.png`(값 없는 가격·금리·확인 필요 줄을 캡처 스크립트 안에서 만든 e2e 픽스처, 스크립트는 같은 폴더의 `zz-shots-48.spec.ts`). 계산된 글자색 전후: 가격 줄표 요약 `rgb(18,23,27)` → `rgb(99,110,118)`, 표 줄표는 가격 `rgb(99,110,118)` 그대로, 금리 `rgb(99,110,118)` → `rgb(18,23,27)`, 확인 필요 `rgb(99,110,118)` → `rgb(69,79,87)`.
+- 보지 못한 것: 실제 데이터로 그린 시장 화면, 다크 테마(토큰은 다크 값이 있으나 눈으로 못 봤다), 실제 iPhone. 확인 필요 줄의 줄표(`--ink-2`)는 변화 0 색(`--flat`)과 같은 값이다(숫자도 전부터 그랬고 "확인 필요" 표시가 구분한다).
+- 1차 검토(reviewer Opus high, Standards·Spec): 차단 0, 수정 권장 4(Standards 2, Spec 2: 기록, 소스 정규식 시험 과다). 고친 것: 기록(이 항목과 progress), 시험의 색 값·서식 고정 제거와 한계 주석, `lookClass`를 `Record`로, 주석 정정과 `.mkt__none`과의 짝 표시. 사소(e2e 도우미 중복, 확인 필요 줄표와 `--flat` 같은 값 등)는 그대로 뒀다.
+- 마찰과 결정: 마찰 없음. 결정: 줄표 색은 `--ink-3`, 표의 금리·확인 필요 줄표는 그 줄의 색으로 맞췄다(위).
+
 ## 2026-11-16: #47 홈 정지 안내: 같은 문장 한 번, 없는 카드를 가리키지 않기 (구현 세션, Claude Sonnet 5.5 high)
 
 - 바꾼 문장(`HomeScreen.tsx`의 정지 안내 `halted-note`만 바뀌었고, 상태 줄 `STATE_TEXT.halted.detail`은 그대로다):
