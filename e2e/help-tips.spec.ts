@@ -543,23 +543,29 @@ test.describe('The other screens name what they point at, at 1439 and 1440', () 
         })
       }
 
-      test('the market detail chart says the period buttons only zoom while they are drawn, and the table names the summary\'s buttons', async ({ page }) => {
-        // The period buttons are windows of history (2000–2002, 2008–2009, 2020, 2022): a series that covers one has them, and the sentence names them.
+      test('the market detail chart says its period buttons only zoom, and the table names the summary\'s periods by their letters', async ({ page }) => {
+        // The chart's period buttons are windows of history ("전체", 2000–2002, 2008–2009, 2020, 2022): a series that covers one has them, and the sentence names them by "전체".
         await page.goto('/#/market')
         await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
         await page.getByTestId('market-row-KOSPI').click()
         const chart = page.getByTestId('market-detail-chart')
         await expect(chart.locator('canvas').first()).toBeVisible({ timeout: 20_000 })
-        await expect(chart.getByRole('group', { name: '기간 확대' }).locator('.segmented__item').nth(1)).toBeVisible()
-        await opens(page, '코스피 종가 설명', '차트의 기간 버튼은 확대만 합니다')
+        const chartButtons = chart.getByRole('group', { name: '기간 확대' })
+        await expect(chartButtons.locator('.segmented__item').nth(1)).toBeVisible()
+        await expect(chartButtons.getByText('전체', { exact: true })).toBeVisible()
+        await opens(page, '코스피 종가 설명', '차트의 “전체” 같은 기간 버튼은 확대만 합니다')
         await page.getByRole('button', { name: '코스피 종가 설명', exact: true }).click()
         expect(placeWordsIn(await pop(page).innerText())).toEqual([])
         await page.keyboard.press('Escape')
-        // The market table's "?" names the period buttons of the summary the same way.
+        // The market table's "?" names the summary's period choice by the letters on it, and those letters are on the screen, apart from the chart's.
         await page.getByRole('button', { name: '자산별 표 설명', exact: true }).click()
-        await expect(pop(page)).toContainText('가격·금리 요약의 기간 버튼을 바꾸면')
+        await expect(pop(page)).toContainText('기간 “1D”·“1W”·“1M”·“3M”·“YTD”·“1Y” 중 하나를 고르면 이 표도')
+        await expect(pop(page)).not.toContainText('가격·금리 요약')
         expect(placeWordsIn(await pop(page).innerText())).toEqual([])
-        await expect(page.getByRole('radiogroup', { name: '기간' }).getByRole('radio').first()).toBeVisible()
+        const chips = page.getByRole('radiogroup', { name: '기간' }).getByRole('radio')
+        await expect(chips).toHaveText(['1D', '1W', '1M', '3M', 'YTD', '1Y'])
+        await expect(chips.first()).toBeVisible()
+        await expect(chips.last()).toBeVisible()
       })
 
       test('a series that covers none of those windows has no period buttons, and its chart does not mention them', async ({ page }) => {
@@ -611,6 +617,9 @@ test.describe('The other screens name what they point at, at 1439 and 1440', () 
         const kpi = page.getByTestId('results').getByTestId('kpi-empty')
         await expect(kpi).toBeVisible()
         expect(placeWordsIn(await kpi.innerText())).toEqual([])
+        // The weights chart names it like the other charts, not by a name the screen does not have ("실행 상태 안내").
+        await expect(page.getByTestId('chart-weights')).toContainText(REASON_IS_IN_THE_RESULT_LINE)
+        await expect(page.getByTestId('chart-weights')).not.toContainText('실행 상태 안내')
         const empties = page.getByText(REASON_IS_IN_THE_RESULT_LINE)
         expect(await empties.count()).toBeGreaterThanOrEqual(1)
         for (const text of await empties.allInnerTexts()) expect(placeWordsIn(text)).toEqual([])

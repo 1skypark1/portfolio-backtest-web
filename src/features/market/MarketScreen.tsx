@@ -11,8 +11,11 @@ import { HelpTip } from '../../components/HelpTip'
 import { pct, plain, signedPct } from '../../lib/format'
 import { MarketChart } from './MarketChart'
 import { MarketSummary } from './MarketSummary'
-import { changeLook, changeText, DEFAULT_PERIOD, lookClass, periodKey, type MarketPeriod } from './summaryModel'
+import { changeLook, changeText, DEFAULT_PERIOD, lookClass, MARKET_PERIODS, periodKey, type MarketPeriod } from './summaryModel'
 import { marketStaleness, sortMarketRows, summarizeMarketAsset, type MarketRow, type MarketSeries, type MarketSortKey, type SortDirection } from '../../lib/market'
+
+/** The period chips of the 시장 요약 by the letters on them (“1D”·“1W”·…): that is all the reader sees of them, so the table's "?" points at those. */
+const SUMMARY_PERIODS = MARKET_PERIODS.map((p) => `“${p.label}”`).join('·')
 
 const UPDATE_COMMAND = '.venv/bin/python scripts/update_data.py --incremental'
 
@@ -180,7 +183,7 @@ function MarketTable({ rows, series, period, sort, onSort }: { rows: readonly Ma
           title="자산별 표"
           paragraphs={[
             '가격 기준(분배금을 더하지 않은 종가의 변화)입니다. 줄마다 그 자산의 통화와 기준일로 보입니다.',
-            '열 머리를 누르면 그 열로 정렬합니다(높은 순, 낮은 순, 원래 순서). 가격·금리 요약의 기간 버튼을 바꾸면 이 표도 그 기간 높은 순으로 바뀌고, 열 머리로 바꾼 정렬은 표에만 적용됩니다.',
+            `열 머리를 누르면 그 열로 정렬합니다(높은 순, 낮은 순, 원래 순서). 기간 ${SUMMARY_PERIODS} 중 하나를 고르면 이 표도 그 기간 높은 순으로 바뀌고, 열 머리로 바꾼 정렬은 표에만 적용됩니다.`,
             '금리 자산(미국 국채 금리, 금리차)은 수준(%)과 변화(bp)로 보이고 고점 대비·최대 낙폭·변동성은 쓰지 않습니다.',
           ]}
         />

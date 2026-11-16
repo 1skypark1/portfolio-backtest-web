@@ -169,7 +169,7 @@ export const CorrelationHeatmap = memo(function CorrelationHeatmap({ results, vi
 
   let emptyMessage = `계산에 성공한 포트폴리오가 없어 그릴 수 없습니다. ${REASON_IS_IN_THE_RESULT_LINE}`
   if (activeResult && view) {
-    if (view.assetIds.length < 2) emptyMessage = canWiden ? '이 포트폴리오는 자산이 하나뿐이라 상관을 볼 수 없습니다. "비교 중인 모든 자산"을 고르면 다른 포트폴리오의 자산과 함께 봅니다.' : '자산이 하나뿐이라 상관을 볼 수 없습니다. 자산을 둘 이상 담은 포트폴리오에서 볼 수 있습니다.'
+    if (view.assetIds.length < 2) emptyMessage = canWiden ? '이 포트폴리오는 자산이 하나뿐이라 상관을 볼 수 없습니다. “비교 중인 모든 자산”을 고르면 다른 포트폴리오의 자산과 함께 봅니다.' : '자산이 하나뿐이라 상관을 볼 수 없습니다. 자산을 둘 이상 담은 포트폴리오에서 볼 수 있습니다.'
     else if (!view.hasOffDiagonal) emptyMessage = '관측이 2개월 미만이거나 월간 수익률이 일정해 상관을 계산할 수 없습니다. 기간을 늘려 보세요.'
   }
 

@@ -684,7 +684,8 @@ def test_m5_a_missing_supplement_record_is_not_read_as_nothing_applied(supplemen
 @needs_real_data
 def test_m5_real_supplement_sources_match_what_was_applied():
     """Issue #50: whether Yahoo still lacks an issuer distribution changes from run to run, so the real data is held to
-    the rule (CONTRACT: a supplement source is listed iff it fed that asset's chain), not to one day's answer."""
+    the rule, not to one day's answer. The rule: a supplement source that fed an asset's chain is listed (CONTRACT, the
+    `sources` line of Manifest); the other direction, listed only if it fed the chain, is the owner's decision on #50."""
     used = read_json(REAL_ROOT.normalized_dir / "sources_used.json")
     manifest = read_json(REAL_ROOT.public_data_dir / "manifest.json")
     # Not vacuous: the two supplements #50 names sit on a chain. Every supplemented series must have its record (KeyError).

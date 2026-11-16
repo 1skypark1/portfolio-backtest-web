@@ -4,6 +4,7 @@
 import { renderToString } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { BacktestResult } from '../../engine/types'
+import { REASON_IS_IN_THE_RESULT_LINE } from '../resultLine'
 import type { ChartProps } from './types'
 import { CorrelationHeatmap } from './CorrelationHeatmap'
 import { MonthlyHeatmap } from './MonthlyHeatmap'
@@ -72,6 +73,14 @@ describe('failure state (no successful portfolio)', () => {
     const html = renderToString(<Chart {...props({})} />)
     expect(html).toContain('계산에 성공한 포트폴리오가 없어')
   })
+
+  it('every chart points at the result line by what it starts with, the weights chart too', () => {
+    for (const Chart of [MonthlyHeatmap, CorrelationHeatmap, WeightsChart]) {
+      const html = renderToString(<Chart {...props({})} />)
+      expect(html).toContain(REASON_IS_IN_THE_RESULT_LINE)
+      expect(html).not.toContain('실행 상태 안내')
+    }
+  })
 })
 
 describe('thin results', () => {
@@ -93,6 +102,8 @@ describe('thin results', () => {
     const other = bareResult({ portfolioId: 'p2', correlation: { assetIds: ['QQQ', 'GLD'], months: 12, matrix: [[1, 0.2], [0.2, 1]] } })
     const html = renderToString(<CorrelationHeatmap {...props({ results: [active, other], visibleResults: [active, other], activeResult: active })} />)
     expect(html).toContain('비교 중인 모든 자산')
+    // Quoted as “ ” like every other pointer in the screen texts, not with straight quotes.
+    expect(html).toContain('“비교 중인 모든 자산”을 고르면')
   })
 
   it('correlation reports an uncomputable matrix instead of drawing grey cells', () => {

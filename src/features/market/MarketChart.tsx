@@ -78,7 +78,7 @@ export function MarketChart({ series }: { series: MarketSeries }) {
   const table = useMemo<ChartTable>(() => ({ columns: ['날짜', rate ? '금리(%)' : `종가(${series.currency})`], rows: tableRows(dates, series.levels, rate) }), [dates, series.levels, series.currency, rate])
 
   // The sentence about the period buttons is said only while they are drawn: a short series has fewer than two shortcuts and no buttons.
-  const periodNote = hasPeriodButtons(zoom) ? '차트의 기간 버튼은 확대만 합니다. ' : ''
+  const periodNote = hasPeriodButtons(zoom) ? '차트의 “전체” 같은 기간 버튼은 확대만 합니다. ' : ''
 
   return (
     <ChartFrame
