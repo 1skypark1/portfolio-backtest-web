@@ -21,9 +21,10 @@ type Scale = 'log' | 'linear'
 /**
  * How to zoom and move, saying only what this screen offers. The pinned display draws no zoom slider (see `dataZoom` below), so this
  * names none: dragging moves, a mouse zooms with Ctrl and the wheel, and the chart's period buttons zoom when they are drawn (#56).
+ * A touch screen without period buttons has no zoom this sentence can name, and dragging the full range moves nothing: no sentence.
  */
 function zoomSentence(touch: boolean, periodButtons: boolean): string {
-  if (touch) return periodButtons ? '그래프를 끌면 구간을 옮기고, 차트의 기간 버튼으로 확대합니다.' : '그래프를 끌면 구간을 옮깁니다.'
+  if (touch) return periodButtons ? '그래프를 끌면 구간을 옮기고, 차트의 기간 버튼으로 확대합니다.' : ''
   return periodButtons ? '그래프를 끌면 구간을 옮기고, Ctrl을 누른 채 휠을 돌리거나 차트의 기간 버튼으로 확대합니다.' : '그래프를 끌면 구간을 옮기고, Ctrl을 누른 채 휠을 돌려 확대합니다.'
 }
 

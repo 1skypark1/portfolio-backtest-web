@@ -149,7 +149,6 @@ describe('the pinned growth chart, which draws no slider', () => {
     ['a mouse, with period buttons', false, withButtons, '그래프를 끌면 구간을 옮기고, Ctrl을 누른 채 휠을 돌리거나 차트의 기간 버튼으로 확대합니다.'],
     ['a mouse, without period buttons', false, withoutButtons, '그래프를 끌면 구간을 옮기고, Ctrl을 누른 채 휠을 돌려 확대합니다.'],
     ['a touch screen, with period buttons', true, withButtons, '그래프를 끌면 구간을 옮기고, 차트의 기간 버튼으로 확대합니다.'],
-    ['a touch screen, without period buttons', true, withoutButtons, '그래프를 끌면 구간을 옮깁니다.'],
   ])('with %s says only what that screen can do', (_name, touch, results, sentence) => {
     if (touch) asTouchScreen()
     const html = renderToString(<GrowthChart {...props(results, { compact: true })} />)
@@ -157,6 +156,15 @@ describe('the pinned growth chart, which draws no slider', () => {
     expect(html).not.toContain('막대')
     expect(html).not.toContain(NAME)
     expect(html).not.toContain(LABEL)
+  })
+
+  it('on a touch screen without period buttons says nothing about zooming or moving, since nothing there zooms', () => {
+    asTouchScreen()
+    const html = renderToString(<GrowthChart {...props(withoutButtons, { compact: true })} />)
+    expect(html).toContain('눈금이라')
+    expect(html).not.toContain('끌면')
+    expect(html).not.toContain('확대')
+    expect(html).not.toContain(NAME)
   })
 
   it('the pinned drawdown chart neither draws nor mentions a slider', () => {
