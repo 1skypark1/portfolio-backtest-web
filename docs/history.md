@@ -2,6 +2,21 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-17: #55 시험 도우미 중복과 시장 빈 칸 색 규칙 한 곳으로 (구현 세션, Codex Sol medium)
+
+- 만든 것: 정지 문장은 `src/features/account/haltMessage.ts`의 `RESUME_ON_MAC` 하나를 홈 상태 줄·정지 확인·리밸런스 안내와 시험이 함께 쓴다. 문자열 세기는 기존 `src/test-support/screenText.ts`의 `count` 하나를 단위 시험과 e2e가 함께 쓴다. e2e 정지 상태는 `e2e/fixtures/account/halted.ts`의 `setHalted` 하나로 모았고, 미리 정지한 시나리오와 가짜 POST 정지 처리기 모두 쓴다. 두 정지 코드·owner-mac 시나리오는 옵션으로 원래 값을 보존한다.
+- 시장 색: `.look-none`·`.mkt__none`을 `look.css`의 그룹 선택자 한 규칙으로 묶고 `market.css`의 중복 선언과 “함께 바꾸라” 주석을 지웠다. 클래스 이름·화면 글자·계산·색 값은 그대로다.
+- 시험 수 전후: HomeScreen 26→26, RebalanceScreen 21→21, help-tips e2e 83→83, account e2e 53→53, market e2e 47→47. 시험 이름 변경 없음. 대상 네 파일의 시험 선언/단언(`expect` 호출, 반복 실행 횟수와 구분)은 Home 19/64→19/64, Rebalance 18/74→18/74, help-tips 30/163→30/163, account 53/265→53/265. Home 선언 수에는 `it.each` 1곳을 포함한다(최초 단순 검색의 직접 `it(...)`는 18곳). 실제 시험 수는 매개변수화·루프·폭별 생성 때문에 선언 수와 다르다. 정규식의 정확 문장 출현 횟수 1을 같은 비중첩 문자열 셈으로 바꿨으며 단언을 빼거나 약하게 하지 않았다.
+- 리터럴 검색 결과: `rg -n '재개는 Mac에서만 할 수 있습니다' src/features/account e2e/help-tips.spec.ts e2e/account.spec.ts`는 `haltMessage.ts:1` 1건(대상 시험 파일 0건). `rg -n 'halted: true' e2e`는 `fixtures/account/halted.ts:5` 1건. 문자열 세기 함수 정의는 `screenText.ts:32` 한 곳(두 시험 체계 공용).
+- 수용 기준 근거: 문장 상수 `haltMessage.ts:1`, 문자열 세기 `screenText.ts:32`, 상태 도우미 `e2e/fixtures/account/halted.ts:4`, 색 규칙 `look.css:18`, 기존 정지 시험의 같은 이름·같은 단언 수와 아래 게이트. 별도 수용 기준 표와 원시 로그는 `.runtime/workers/55/acceptance.md`에 있다(원본 체크아웃, 저장소 밖).
+- 색 비교: 402·1439·1440에서 변경 전후 계산된 색 기록이 완전히 같고, 시장 전체 화면 PNG도 세 폭 모두 바이트 단위로 같다(`shots/screenshot-comparison.json`). 요약·표의 값 없는 가격 줄표 `rgb(99,110,118)`, 금리 줄표 `rgb(18,23,27)`, 확인 필요 줄표 `rgb(69,79,87)`. 표의 52주·변동성·금리에 쓰지 않는 칸도 `rgb(99,110,118)` 그대로다. 최초 픽스처에는 스파크라인 줄표가 없어 단일 종가 픽스처를 더 만들고 원래 두 CSS 선언을 브라우저에서 주입·제거해 비교했다(소스 변경 없음): 세 폭에서 각 3칸, 같은 `rgb(99,110,118)`.
+- 게이트: 워크스페이스 최종 `check` 통과(vitest 987·건너뜀 43, cargo 통과·실데이터 하니스 4건 건너뜀, pytest 930·건너뜀 30, 도구 197·건너뜀 0; 실데이터 없음).. 관련 e2e는 전후 각 183 통과·건너뜀 0(별도 색 캡처 3건을 더하면 186), 스파크라인 색 비교 3 통과·건너뜀 0. Spec 수정 후 관련 e2e도 183 통과·건너뜀 0.. 원본 체크아웃 main ff 병합 뒤 `check` 통과(트리 `0f3857b89579`): vitest 1028·건너뜀 2(별도 데이터 대조용), cargo 통과·실데이터 하니스 4 통과·건너뜀 0·요청 안 함 1, pytest 960·건너뜀 0, 도구 197·건너뜀 0.. 전체 e2e·cargo-deny·build:public·gitleaks는 `merge-lock.sh push`가 돌린다. 데이터·엔진 변경이 아니어서 `check:data` 해당 없음.
+- 캡처(커밋하지 않음): `~/Projects/portfolio-backtest-web/.runtime/workers/55/shots/before/market-{402,1439,1440}.png`, `after/market-{402,1439,1440}.png`, `sparkline/sparkline-{original,current}-{402,1439,1440}.png`. 원시 로그·색 비교 JSON·임시 캡처 스크립트도 같은 worker55 폴더에 둔다.
+- 보지 못한 것: 실제 시장 데이터·실제 계좌·실제 iPhone·다크 테마. 합성 픽스처와 Chromium에서만 확인했다.
+- 1차 검토(reviewer Sol high, 새 컨텍스트 Standards·Spec): 차단 1, 수정 권장 0. Standards 0/0, Spec 1/0(가짜 POST 정지 처리기에 상태 리터럴이 남음). 같은 도우미를 쓰도록 고쳤고 새 Spec reviewer가 재확인해 차단 0·수정 권장 0이다.
+- Codex 첫 실제 티켓 확인: 브리프와 `.codex/agents/implementer.toml`의 제외·소유자 전용 명령 지시문을 읽고 준수했다(런타임 자동 주입 여부는 별도 증명하지 않음). Codex 커밋과 `reviewer` 역할의 Sol high 두 축·새 컨텍스트 재검토 실행 확인. 병합 락을 거친 push는 이 기록이 담긴 원격 main 커밋으로 확인한다. 지휘 세션보다 높은 모델의 워커 실행은 이 티켓 대상 아님.
+- 마찰과 결정: 의미 있는 새 마찰 없음. 임시 스파크라인 캡처 코드의 DOM 타입 오류를 `parentNode.removeChild`로 고쳐 재실행 성공(제품 코드와 무관). 결정: 시험 체계별 중복 도우미 대신 기존 순수 시험 지원 모듈을 두 체계가 함께 쓰며, 기존 두 CSS 클래스 이름도 보존한다.
+
 ## 2026-11-16: #47–#51 지휘 기록, 마지막 code-review, 카드 (지휘 세션, Claude Opus 5.5)
 
 - 소유자가 `/implement-spec 47,48,49`를 쳤다. 상위 명세 이슈는 없다. frontier #47·#48을 같은 턴에 워커로 열었고(React UI, Sonnet high, 배너 둘 다 "Sonnet 5.5 with high effort" 확인), #47이 닫힌 턴에 #49를 열었다(같은 값, 배너 확인).

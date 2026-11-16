@@ -4,6 +4,7 @@
 import { useState } from 'react'
 import { HelpTip } from '../../components/HelpTip'
 import type { Account, Plan, Status, TargetState, TargetView } from '../../api/gateway'
+import { RESUME_ON_MAC } from './haltMessage'
 import { PushToggle } from './PushToggle'
 import { Curve, RangeBar } from './parts'
 import { HALTED_BY_LABEL, bandLabel, codeLabel } from './labels'
@@ -26,7 +27,7 @@ export function homeState(status: Status, plan: Plan | null | undefined): HomeSt
 
 /** `help` is the part of the line that explains how it ends (not a fact about now): it opens from a "?" after the line. */
 const STATE_TEXT: Record<HomeState, { glyph: string; title: string; detail: string; help?: readonly string[] }> = {
-  halted: { glyph: '■', title: '정지 중', detail: '새 계획을 내지 않습니다. 재개는 Mac에서만 할 수 있습니다.' },
+  halted: { glyph: '■', title: '정지 중', detail: `새 계획을 내지 않습니다. ${RESUME_ON_MAC}` },
   short: { glyph: '!', title: '달러 부족', detail: '계획은 있지만 매수에 쓸 달러가 모자랍니다. 리밸런스 탭에서 두 가지 길을 확인하세요.' },
   plan: { glyph: '●', title: '계획 있음', detail: '검토할 계획이 있습니다. 리밸런스 탭에서 확인하고 토스 앱에서 직접 냅니다.' },
   executing: { glyph: '◐', title: '실행 중', detail: '모든 다리가 묶였습니다.', help: ['묶인 주문이 모두 체결되고 대사가 이상 없으면 완료됩니다. 그동안 새 계획은 나오지 않습니다.'] },
@@ -289,7 +290,7 @@ export function HomeView({ status, account, plan, target, reload, ui, onOpenTab,
               {!status.halted ? (
                 ui.confirmHalt ? (
                   <div className="acct-confirm" role="group" aria-label="주문 정지 확인">
-                    <p>주문을 정지하면 새 계획을 내지 않습니다. 재개는 Mac에서만 할 수 있습니다. 정지할까요?</p>
+                    <p>주문을 정지하면 새 계획을 내지 않습니다. {RESUME_ON_MAC} 정지할까요?</p>
                     <div className="acct-actions">
                       <button
                         type="button"

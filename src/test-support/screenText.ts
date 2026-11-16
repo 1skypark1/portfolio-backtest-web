@@ -27,3 +27,8 @@ export function screenText(html: string): string {
     .replace(/&gt;/g, '>')
     .replace(/&amp;/g, '&')
 }
+
+/** Count non-overlapping occurrences of a sentence or markup fragment. */
+export function count(text: string, phrase: string): number {
+  return text.split(phrase).length - 1
+}
