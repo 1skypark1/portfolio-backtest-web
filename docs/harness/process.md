@@ -214,8 +214,8 @@ Paradev 이전의 절차다. 소유자가 데스크톱 앱에서 지휘해야 �
 
 지휘 세션이 티켓 세션 하나를 다루는 순서다(#35. 다른 프로젝트의 "Ticket sessions"를 옮겨 이 저장소의 `main` 직접 병합, 병합 락, 원본 체크아웃 데이터 게이트에 맞췄다). `<id>`는 워크스페이스 id, `<term>`은 워커의 에이전트 터미널 id다. `workspaces`·`terminals`·`agents` 명령에는 `--local`을 붙인다(`snapshot`과 `projects list`에는 그 플래그가 없고 이 기기를 읽는다).
 
-1. **브리프:** [워커 브리프 틀](worker-brief.md)로 지휘 세션 체크아웃의 무시된 `.runtime/workers/<N>/brief.md`를 쓴다. 기준 SHA는 그때의 `main`(원본 체크아웃에서 `git fetch origin main` 뒤 `git rev-parse --short origin/main`)이다. 모델과 effort는 [라우팅](#모델과-effort-라우팅)과 [`routing-state.md`](routing-state.md)에서 고른다(Claude `haiku|sonnet|opus|fable`. Fable 워커는 정책상 허용이다. 지휘 세션보다 높은 모델이 열리는지는 3단계에 적었다).
-2. **시작:** 막는 티켓이 모두 닫힌 그 턴에 연다. 함께 풀린 티켓은 같은 턴에 각각 연다. 시작 명령 앞에 `test -s <브리프 절대 경로> &&`를 두어 브리프 없이 워커가 열리지 않게 한다(F41).
+1. **브리프:** [워커 브리프 틀](worker-brief.md)로 지휘 세션 체크아웃의 무시된 `.runtime/workers/<N>/brief.md`를 쓴다. 생성기 `node tools/worker-brief.mjs new …`가 틀을 읽어 정해진 칸을 채우고 사람이 쓸 칸을 알린다([칸 채우기](worker-brief.md#칸-채우기)). 기준 SHA는 그때의 `main`(원본 체크아웃에서 `git fetch origin main` 뒤 `git rev-parse --short origin/main`)이다. 모델과 effort는 [라우팅](#모델과-effort-라우팅)과 [`routing-state.md`](routing-state.md)에서 고른다(Claude `haiku|sonnet|opus|fable`. Fable 워커는 정책상 허용이다. 지휘 세션보다 높은 모델이 열리는지는 3단계에 적었다).
+2. **시작:** 막는 티켓이 모두 닫힌 그 턴에 연다. 함께 풀린 티켓은 같은 턴에 각각 연다. 시작 명령 앞에 `test -s <브리프 절대 경로> &&`를 두어 브리프 없이 워커가 열리지 않게 한다(F41). 그 전에 시작 명령을 파일로 쓰고 `node tools/worker-brief.mjs check --brief <브리프> --command-file <그 파일>`이 0으로 끝나야 연다(제목·모델·effort·번호·브랜치 일치와 남은 칸, F47).
    ```sh
    superset workspaces create --local --project <프로젝트 id> \
      --name "#<N> <제목>" --branch claude/<N>-<slug> --base-branch main --skip-branch-prefix \

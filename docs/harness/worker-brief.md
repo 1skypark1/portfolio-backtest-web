@@ -1,6 +1,6 @@
 # 워커 브리프 틀
 
-티켓 하나, 워커 하나, 워크스페이스 하나. 지휘 세션은 티켓의 막는 티켓이 모두 닫힌 턴에 아래 펜스 **안쪽**(펜스 줄은 빼고)을 브리프 파일로 옮기고 `<…>` 칸을 채운 뒤 워커를 연다([프로세스 "워커: 시작부터 보관까지"](process.md#워커-시작부터-보관까지)의 시작 명령).
+티켓 하나, 워커 하나, 워크스페이스 하나. 지휘 세션은 티켓의 막는 티켓이 모두 닫힌 턴에 아래 펜스 **안쪽**(펜스 줄은 빼고)을 브리프 파일로 옮기고 `<…>` 칸을 채운 뒤 워커를 연다. 옮기기와 입력으로 정해지는 칸은 생성기가, 시작 전 확인은 검사가 맡는다(아래 "칸 채우기"의 생성기와 검사). 여는 순서는 [프로세스 "워커: 시작부터 보관까지"](process.md#워커-시작부터-보관까지)의 시작 명령).
 
 - 위치: 지휘 세션 체크아웃의 무시된 `.runtime/workers/<N>/brief.md`(원본 체크아웃이면 `~/Projects/portfolio-backtest-web/.runtime/workers/<N>/brief.md`). 저장소에는 커밋하지 않는다. 워커에는 `--prompt "Read <브리프 절대 경로> and follow it."`로 건넨다(따옴표 안의 `~`는 펼쳐지지 않으니 `$HOME`을 펼친 절대 경로를 쓴다).
 - 워커의 워크트리, 브랜치, 기준은 워크스페이스를 만든 뒤에야 정해진다. 그래서 브리프에는 브랜치 이름과 쓰는 시점의 `main` SHA를 적고, 워커가 둘 다 확인한다(고정 규칙의 체크아웃 줄).
@@ -56,10 +56,23 @@
 
 ## 칸 채우기
 
-- Codex 칸(Codex 워커일 때. 제외 목록에 걸린 티켓은 Codex에 보내지 않는다, [프로세스](process.md#codex-워커)): 제목은 `Codex gpt-6.1-sol <medium|high>`, 시작 명령은 `--agent codex --model gpt-6.1-sol --effort <effort>`, 브랜치는 `codex/<N>-<slug>`(고정 규칙의 체크아웃 줄과 병합 단계의 `claude/<N>-<slug>`를 모두 바꾼다). "따를 스킬"은 Skill 도구가 없으므로 `implement`, `tdd`, `code-review`의 SKILL.md를 같은 스킬 루트에서 파일로 읽어 따르게 쓰고, code-review의 두 축은 `reviewer` 역할(Sol high, 새 컨텍스트)로 돌리게 쓴다. 커밋 끝줄은 `Co-Authored-By: Codex <noreply@openai.com>`로 바꾼다. 고정 규칙의 "권한 확인 없이 돈다" 줄은 Codex 플래그로 바꿔 넣고(`--dangerously-bypass-approvals-and-sandbox`), 소유자 전용 명령 목록은 그대로 넣는다. "데이터 업데이트 실행" 예외는 빼고(Codex 워커는 데이터 업데이트를 하지 않는다), "티켓이 제외 목록(엔진 크레이트, `scripts/`, `vectors/`, `public/`, 계산 계약, 게이트웨이·장부·주문·키 경로, `update_data.py`, `ops/`의 자동 업데이트 스크립트)에 닿으면 멈추고 보고하라"를 고정 규칙에 더한다. 역할 지시문을 최상위 워커가 읽는지는 미확인이라 브리프가 같은 규칙을 직접 말해야 한다. 이 모든 줄이 필요한 이유는 Codex에 Claude의 deny와 훅이 걸리지 않기 때문이다. Codex에는 deny와 훅이 걸리지 않기 때문이다. 결과 블록 형식은 같다.
+- 생성기와 검사(#61): `node tools/worker-brief.mjs new --number <N> --slug <slug> --agent claude|codex --model <모델> --effort <effort> --base <짧은 SHA> --out .runtime/workers/<N>/brief.md`가 위 틀을 읽어 브리프를 쓴다. 입력으로 정해지는 칸(제목의 모델·effort, 번호, 브랜치, 기준 SHA, 커밋 끝줄, 아래 Codex 줄)만 채우고, 나머지는 `⟦채울 칸: …⟧`로 남겨 줄 번호와 함께 알린다. 제목은 `gh issue view <N>`로 읽고 `--title`로 줄 수도 있다. 상위 명세는 `--spec <명세>`다. 있는 파일은 `--force` 없이 덮어쓰지 않는다. 모델 이름표(`opus`↔"Opus 5.5" 등)와 근거는 도구의 `MODELS`에 있다.
+- 시작 전 검사: 칸을 채운 뒤 시작 명령을 `.runtime/workers/<N>/start.sh`에 쓰고, `node tools/worker-brief.mjs check --brief <브리프> --command-file <그 파일> [--allow <다른 번호,…>]`가 0으로 끝난 뒤에 그 명령을 Bash로 그대로 부른다(파일을 `bash`로 돌리지 않는다. 모델·effort 훅이 명령을 봐야 한다). 검사 다섯이 틀린 점을 `경로:줄:`로 적는다: `title-command`(제목의 에이전트·모델·effort와 `--agent`·`--model`·`--effort`), `ticket-number`(F47. 틀이 번호를 두는 자리는 제목의 번호여야 하고, 그 밖의 `#N`·`workers/N`은 `--allow`로 밝힌다), `model-name`(`Co-Authored-By`의 모델이 제목의 모델), `slots`(남은 `⟦채울 칸: …⟧`와 `<…>` 칸), `command`(`--branch`가 브리프의 브랜치, `--prompt`와 `test -s`가 브리프 절대 경로). 빈 브리프는 2로 끝나므로 F41의 `test -s`도 겸한다. 다른 티켓의 브리프를 복사해 고쳐 쓴 브리프도 같은 검사를 거친다.
+- Codex 칸(Codex 워커일 때. 제외 목록에 걸린 티켓은 Codex에 보내지 않는다, [프로세스](process.md#codex-워커)): 생성기와 시작 명령에 `--agent codex --model gpt-6.1-sol --effort <medium|high>`를 준다. 생성기는 제목을 `Codex gpt-6.1-sol <effort>`로, 브랜치를 `codex/<N>-<slug>`로(체크아웃 줄과 병합 단계 모두), 커밋 끝줄을 `Co-Authored-By: Codex <noreply@openai.com>`로 쓰고, 아래 블록의 줄로 틀의 줄을 바꾼다. 같은 `##` 절에서 `- ` 줄은 첫 세 낱말이 같은 틀의 줄을 바꾸고 짝이 없으면 앞 줄 뒤에 들어가며, 문단은 그 절의 한 문단을 바꾼다. 짝을 찾지 못하면 생성기가 실패하므로, 틀의 줄 머리를 고치면 이 블록도 같이 고친다. 이 줄들이 필요한 이유: Codex에는 Skill 도구가 없고(SKILL.md를 파일로 읽고, code-review 두 축은 `reviewer` 역할 Sol high), Claude의 deny와 훅이 걸리지 않으며(금지 항목을 브리프가 직접 말한다. 역할 지시문을 최상위 워커가 읽는지는 미확인이다), Codex 워커는 데이터 업데이트를 하지 않는다. 결과 블록 형식은 같다.
 
-- 모델과 effort: [라우팅 표](process.md#모델과-effort-라우팅)와 [`routing-state.md`](routing-state.md)의 현재 값(까다로우면 한 단계 위). 제목 줄과 시작 명령의 `--model`·`--effort`가 같아야 한다. 지휘 세션은 시작 직후 배너로 확인한다.
-- 다른 티켓의 브리프를 복사해 고쳐 쓰면, 시작 명령 전에 `grep -n '#<옛 번호>'`로 남은 번호를 확인한다(F47).
+```markdown
+## 따를 스킬
+
+Skill 도구가 없으므로 `~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/engineering/implement/SKILL.md`를 파일로 읽고 `/mattpocock-skills:implement #<N>`을 받은 것처럼 그대로 따른다. 그 스킬이 부르는 `tdd`와 `code-review`도 같은 스킬 루트의 SKILL.md(`~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/engineering/tdd/SKILL.md`, `~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/engineering/code-review/SKILL.md`)를 파일로 읽어 따른다. code-review의 두 축(Standards, Spec)은 `reviewer` 역할(Sol high, 새 컨텍스트)로 돌리고 고정점은 `main`이다. 티켓이 context pointer다: `gh issue view <N> --json number,title,body,comments`, 상위 명세 `gh issue view <명세> --json body,comments`.
+
+## 고정 규칙
+
+- 이 세션은 승인과 샌드박스 없이 돈다(`--dangerously-bypass-approvals-and-sandbox`). Claude의 deny와 훅이 걸리지 않으므로 아래 금지 항목이 유일한 장치다. AGENTS.md의 승인 항목 앞에서는 스스로 멈추고 보고한다. 아래는 소유자만 실행하는 명령이다. 어떤 경로로도(함수 직접 호출 포함) 실행하지 않는다:
+- 하지 않는 것: force push, 이력 재작성, `data/` 파일 삭제, 데이터 업데이트 실행(어떤 경우에도), 전역 설정과 다른 프로젝트 변경, 클라우드 워크스페이스 생성(`superset workspaces create`에는 늘 `--local`), `pkill`·`killall`(자기가 시작한 PID만 `kill <pid>`).
+- 티켓이 제외 목록(엔진 크레이트, `scripts/`, `vectors/`, `public/`, 계산 계약, 게이트웨이·장부·주문·키 경로, `update_data.py`, `ops/`의 자동 업데이트 스크립트)에 닿으면 멈추고 보고한다.
+```
+
+- 모델과 effort: [라우팅 표](process.md#모델과-effort-라우팅)와 [`routing-state.md`](routing-state.md)의 현재 값(까다로우면 한 단계 위). 제목과 시작 명령이 같은지는 시작 전 검사(`title-command`)가 본다. 지휘 세션은 시작 직후 배너로 확인한다.
 - 기준 SHA: 브리프를 쓰는 시점의 `git rev-parse --short origin/main`(원본 체크아웃, `git fetch origin main` 뒤).
 - 결과 블록: 감시 도구(`tools/worker-watch.mjs`)는 줄 맨 앞(공백 뒤)의 `"next_step":`와 몇 줄 안의 닫는 `}` 줄로 블록을 알아본다. 한 줄 JSON, 마지막 키가 `next_step`이 아닌 블록, 블록 뒤에 글을 붙인 경우는 감시가 결과를 못 보고 정착 시간까지 기다린다.
 - 수리: 제목의 `new`를 `repair`로 바꾸고, "맥락"에 지적(검토 축, 파일:줄, 내용)과 그 지적이 나온 HEAD를 적는다. 나머지 칸은 그대로다.
