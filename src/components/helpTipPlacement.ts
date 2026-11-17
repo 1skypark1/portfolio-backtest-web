@@ -59,3 +59,32 @@ export function fitInView(box: HTMLElement, mark: HTMLElement): void {
   if (maxHeight !== null) box.style.maxHeight = `${maxHeight}px`
   if (scrollBy !== 0) (area ?? window).scrollBy({ top: scrollBy, behavior: 'instant' })
 }
+
+/** A horizontal span on the screen, in CSS pixels from the left of the viewport. */
+export interface Run {
+  left: number
+  right: number
+}
+
+/** The clear space kept between a box and the left or right edge of the screen. */
+const EDGE = 4
+/** How far the box reaches past its "?" on the side it is anchored to (`left`/`right: -10px` in helpTip.css). */
+const OVERHANG = 10
+
+/**
+ * Which side of its "?" an open box goes (#59). `box` is laid out on the side its `align` gave it. From 1024 it is up to 480px wide, so
+ * a "?" can be too far right for a box that opens rightwards and too far left for one that opens leftwards. Returns the side to force
+ * when the box runs past an edge and the other side keeps it on the screen, else null: it stays where it is.
+ */
+export function sideFor({ box, mark, viewport }: { box: Run; mark: Run; viewport: number }): 'left' | 'right' | null {
+  const fits = (run: Run): boolean => run.left >= EDGE && run.right <= viewport - EDGE
+  if (fits(box)) return null
+  const width = box.right - box.left
+  const opensRightwards = Math.abs(box.left - (mark.left - OVERHANG)) <= Math.abs(box.right - (mark.right + OVERHANG))
+  if (opensRightwards) {
+    const right = mark.right + OVERHANG
+    return fits({ left: right - width, right }) ? 'left' : null
+  }
+  const left = mark.left - OVERHANG
+  return fits({ left, right: left + width }) ? 'right' : null
+}

@@ -1,6 +1,6 @@
 /* HelpTip: a "?" whose explanation is hidden until pressed. The mark is 16px, the press area 44px. Below 768 (the app container's width)
    the explanation is a sheet rising from the bottom edge; from 768 it is a popover below the "?", which its scroll area brings into view
-   on opening (helpTipPlacement.ts). Colours come from tokens.css only. */
+   on opening (helpTipPlacement.ts). The popover is at most 340px wide, and 480px from 1024 (#59). Colours come from tokens.css only. */
 
 .tip {
   position: relative;
@@ -76,7 +76,7 @@
 }
 
 .tip--end .tip__pop,
-.tip--flip .tip__pop {
+.tip--left .tip__pop {
   right: -10px;
   left: auto;
 }
@@ -86,6 +86,18 @@
     right: -10px;
     left: auto;
   }
+
+  /* The room a wide screen has: a long explanation is read in fewer lines, so it fits the area it scrolls in (the monthly returns one
+     at 1440x900). HelpTip moves a box that would leave the screen to the other side of its "?" (helpTipPlacement.ts sideFor). */
+  .tip__pop {
+    width: min(480px, calc(100cqw - 32px));
+  }
+}
+
+/* After the aligned rules, so the side HelpTip forced wins over `align`. */
+.tip--right .tip__pop {
+  left: -10px;
+  right: auto;
 }
 
 .tip__title {
@@ -141,7 +153,8 @@
   }
 
   .tip--end .tip__pop,
-  .tip--flip .tip__pop {
+  .tip--left .tip__pop,
+  .tip--right .tip__pop {
     right: 0;
     left: 0;
   }
