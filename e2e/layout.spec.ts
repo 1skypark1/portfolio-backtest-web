@@ -357,14 +357,21 @@ test.describe('wide desktop', () => {
   test('rebalance keeps its one-column order below 1440, on the phone and the iPad', async ({ page }) => {
     for (const width of [390, 820, 1439]) {
       await useGateway(page, freshGateway())
+      await page.route('**/api/v1/plans/current', async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+        await route.fallback()
+      })
       await page.setViewportSize({ width, height: 1000 })
       await open(page)
       await page.getByTestId('tab-rebalance').click()
-      await expect(page.getByTestId('contribution-form')).toBeVisible()
+      for (const id of ['plan', 'plan-dollars', 'plan-after', 'manual-guide', 'skip-button', 'contribution-form']) {
+        await expect(page.getByTestId(id)).toBeVisible()
+      }
       const tops = await page.evaluate(() =>
         ['plan', 'plan-dollars', 'plan-after', 'manual-guide', 'skip-button', 'contribution-form'].map((id) => document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect().top),
       )
       expect(tops, `at ${width}`).toEqual([...tops].sort((a, b) => a - b))
+      await page.unroute('**/api/v1/plans/current')
     }
   })
 
