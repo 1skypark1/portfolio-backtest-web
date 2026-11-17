@@ -154,7 +154,7 @@ def test_an_update_that_falls_back_to_the_stored_issuer_page_passes_and_says_it_
     result = issuer_checks(project)["series.SGOV.issuer_distributions"]
     assert result["passed"]
     assert "받지 못함" in result["detail"] and "저장본" in result["detail"]
-    assert "마지막 공시 뒤" in result["detail"] and "대조하지 못함" in result["detail"]
+    assert "대조하지 못함: 첫 공시 전" in result["detail"] and "마지막 공시 뒤" in result["detail"]
     assert "받지 못함" not in issuer_checks(project)["series.DVY.issuer_distributions"]["detail"]
 
 
@@ -215,10 +215,10 @@ def test_yahoo_distributions_outside_the_published_span_pass_and_are_counted():
     # The issuer list updates late, and a stored page used on a day the issuer page did not arrive ends earlier still.
     after = check(yahoo({DAYS[5]: 0.30, DAYS[25]: 0.30}), issuer({DAYS[5]: 0.30}))
     assert after[0], after[1]
-    assert "첫 공시 전 0건·마지막 공시 뒤 1건은 대조하지 못함" in after[1]
+    assert f"대조하지 못함: 첫 공시 전 0건, 마지막 공시 뒤 1 {DAYS[25]} $0.300000" in after[1]
     before = check(yahoo({DAYS[5]: 0.30, DAYS[25]: 0.30}), issuer({DAYS[25]: 0.30}))
     assert before[0], before[1]
-    assert "첫 공시 전 1건·마지막 공시 뒤 0건은 대조하지 못함" in before[1]
+    assert "대조하지 못함: 첫 공시 전 1건, 마지막 공시 뒤 0" in before[1]
 
 
 def test_a_yahoo_distribution_on_the_first_row_is_not_checked_backward():
@@ -252,7 +252,7 @@ def test_a_record_after_the_stored_issuer_page_passes_and_is_counted(project):
     assert run_update("incremental", root=project.root, adapters=adapters, now=later, log=lines.append) == 0, lines[-5:]
     detail = issuer_checks(project)["series.SGOV.issuer_distributions"]["detail"]
     assert "저장본" in detail and "공시 구간(2020-06-02~2021-02-01)" in detail
-    assert "첫 공시 전 0건·마지막 공시 뒤 1건은 대조하지 못함" in detail
+    assert "대조하지 못함: 첫 공시 전 0건, 마지막 공시 뒤 1 2021-03-01 $0.205700" in detail
 
 
 def test_a_second_issuer_distribution_on_the_same_day_is_not_added_on_top_and_fails():
@@ -262,5 +262,29 @@ def test_a_second_issuer_distribution_on_the_same_day_is_not_added_on_top_and_fa
     record = chain_record(yahoo({day: 0.30}), published)
     assert not record["supplemented"].any() and record["dividend"].sum() == pytest.approx(0.30)
     passed, detail = check_issuer_distributions(record, published)
+    assert not passed
+    assert f"반영 안 됨 1 {day}(그날 기록은 다른 분배와 짝)" in detail
+
+
+def test_an_issuer_distribution_after_yahoo_s_last_row_does_not_take_the_record_of_one_inside():
+    # Yahoo's last bar is DAYS[-1] with a record that is the issuer's DAYS[-5] distribution dated late. The issuer has
+    # already listed the next one, a day past Yahoo's last bar: it must not take the record and leave DAYS[-5] to be
+    # supplemented on top of it.
+    late, inside, upcoming = DAYS[-1], DAYS[-5], "2026-10-13"
+    published = issuer({inside: 0.30, upcoming: 0.30})
+    record = chain_record(yahoo({late: 0.30}), published)
+    assert not record["supplemented"].any() and record["dividend"].sum() == pytest.approx(0.30)
+    passed, detail = check(yahoo({late: 0.30}), published)
+    assert passed, detail
+    assert f"다른 날짜 1 {inside}→{late}" in detail
+
+
+def test_two_issuer_distributions_on_a_day_yahoo_has_not_recorded_are_not_both_written_to_it():
+    day = DAYS[10]
+    published = pd.DataFrame({"date": [day, day], "amount": [0.30, 0.05]})
+    supplemented, applied = apply_supplement(apply_corrections(yahoo(), None)[0], published)
+    assert applied == [{"date": day, "amount": 0.30}]
+    assert supplemented["dividend"].sum() == pytest.approx(0.30)
+    passed, detail = check(yahoo(), published)
     assert not passed
     assert f"반영 안 됨 1 {day}(그날 기록은 다른 분배와 짝)" in detail

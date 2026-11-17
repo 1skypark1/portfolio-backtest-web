@@ -266,18 +266,18 @@ def _unmatched_reason(day: str, first: str, rows: set[str], paid_days: set[str])
     return "그날 기록은 다른 분배와 짝" if day in paid_days else "기록 없음"
 
 
-def _unpaired_events(rows: pd.DataFrame, paid: pd.Series, paired: set[int], issuer: pd.DataFrame) -> tuple[int, list[str], int, int]:
+def _unpaired_events(rows: pd.DataFrame, paid: pd.Series, paired: set[int], issuer: pd.DataFrame) -> tuple[int, list[str], int, list[str]]:
     """Recorded events past the first row against the issuer: (events, unpaired inside the published span, before it, after it)."""
     events = [i for i in paid.index[paid > 0] if i > 0]
     first_published = str(issuer["date"].min()) if len(issuer) else None
     last_published = str(issuer["date"].max()) if len(issuer) else None
-    unpaired, before, after = [], 0, 0
+    unpaired, before, after = [], 0, []
     for i in events:
         if i in paired:
             continue
         date = rows.at[i, "date"]
         if last_published is None or date > last_published:
-            after += 1
+            after.append(f"{date} ${paid[i]:.6f}")  # named: the issuer list catches up later, and these are what it must find
         elif date < first_published:
             before += 1
         else:
@@ -327,8 +327,8 @@ def check_issuer_distributions(record: pd.DataFrame, issuer: pd.DataFrame) -> tu
     detail = (f"발행사 {len(issuer)}건 중 Yahoo 구간({first}~{last}) 안 {inside}건: Yahoo·정정 기록 {inside - len(missing) - len(filled)}"
               f"(다른 날짜 {counted(moved, 4)}), 보강 {counted(filled, 6)}, 반영 안 됨 {counted(missing, 6)}; "
               f"금액 차이(허용 {tolerance}) {counted(differs, 5)}; "
-              f"기록 {events}건 중 발행사 공시 구간({span}) 안 짝 없음 {counted(unpaired, 6)}, "
-              f"첫 공시 전 {before}건·마지막 공시 뒤 {after}건은 대조하지 못함")
+              f"기록 {events}건 중 발행사 공시 구간({span}) 안 짝 없음 {counted(unpaired, 6)}; "
+              f"대조하지 못함: 첫 공시 전 {before}건, 마지막 공시 뒤 {counted(after, 4)}")
     return not missing and not differs and not unpaired, detail
 
 

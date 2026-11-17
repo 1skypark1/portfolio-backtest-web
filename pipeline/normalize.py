@@ -148,13 +148,18 @@ def pair_distributions(record: pd.DataFrame, issuer: pd.DataFrame) -> dict[int, 
     wide window an amount within PAIR_AMOUNT_TOLERANCE, then any amount, each nearest first. Each side pairs once,
     so one event never stands for two issuer distributions, and an event far off in amount but still unpaired counts as
     the same distribution (a wrong amount, not a second payment). The supplement and the issuer check both pair here.
+    An issuer distribution after the record's last row pairs with nothing: Yahoo dates late, not early, so letting it
+    take an event would leave that event's own distribution to be supplemented on top of it.
     """
     rows = record.reset_index(drop=True)
+    last = rows["date"].iloc[-1] if len(rows) else ""
     paid = (rows["dividend"] + rows["capital_gain"]).to_numpy(dtype=float)
     events = np.flatnonzero(paid > 0)
     days = pd.to_datetime(rows["date"]).to_numpy()[events]
     candidates = []
     for k, (date, amount) in enumerate(zip(issuer["date"], issuer["amount"])):
+        if date > last:
+            continue
         distance = np.abs((days - np.datetime64(pd.Timestamp(date))) // np.timedelta64(1, "D"))
         gap = np.abs(paid[events] - amount)
         for j in np.flatnonzero(distance <= PAIR_WINDOW_DAYS):
@@ -176,14 +181,13 @@ def apply_supplement(raw: pd.DataFrame, supplement: pd.DataFrame | None) -> tupl
     if supplement is None or supplement.empty:
         return df, []
     pairs = pair_distributions(df, supplement)
-    paid = df["dividend"] + df["capital_gain"]
     positions = {day: i for i, day in enumerate(df["date"])}
     applied = []
     for k, (date, amount) in enumerate(zip(supplement["date"], supplement["amount"])):
         i = positions.get(date)
         # Nearest pairs first, so an event on an issuer date pairs with that date. Only a second issuer row on the same
-        # date finds the day taken: it is not added on top, and the issuer check fails it.
-        if k in pairs or i is None or i == 0 or paid.iat[i] > 0:
+        # date finds the day taken, by Yahoo or by the first one filled here: it is not added on top, and the check fails it.
+        if k in pairs or i is None or i == 0 or df.at[i, "dividend"] + df.at[i, "capital_gain"] > 0:
             continue
         df.at[i, "dividend"] = amount
         df.at[i, "supplemented"] = True
