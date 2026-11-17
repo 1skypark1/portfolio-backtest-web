@@ -176,3 +176,21 @@ test.describe('402 phone', () => {
     await close(page)
   })
 })
+
+test.describe('1440 then a phone width, with a box open', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test('a box that slid into a lab panel is the whole-width sheet once the app narrows', async ({ page }) => {
+    await start(page)
+    const cond = page.locator('.panelbar [data-p="cond"]')
+    if (await cond.isVisible()) await cond.click()
+    const box = await open(page, page.getByRole('button', { name: '리밸런싱 설명', exact: true }).first(), false)
+    // In the 400px panel the 480px box is the panel's width less its margins, and it slid to stay inside it.
+    expect(box.width).toBeLessThan(480)
+    await page.setViewportSize({ width: 402, height: 874 })
+    await expect(pop(page)).toHaveCSS('position', 'fixed')
+    const sheet = (await pop(page).boundingBox())!
+    expect(sheet.x).toBe(0)
+    expect(sheet.width).toBe(402)
+  })
+})

@@ -4,7 +4,7 @@
 //
 // The body is phrasing content only (`<span>`), so the "?" may sit inside a heading, a paragraph, a table cell or a button's row.
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { fitInView, placeAcross, visibleAcross, type Across } from './helpTipPlacement'
 import './helpTip.css'
 
@@ -96,7 +96,7 @@ export function HelpTip({ title, paragraphs, align = 'start' }: HelpTipProps) {
       {open ? (
         <>
           <span className="tip__scrim" onClick={() => close(true)} />
-          <span id={panel} className="tip__pop" role="dialog" aria-label={title} style={across.shift ? { translate: `${across.shift}px` } : undefined}>
+          <span id={panel} className="tip__pop" role="dialog" aria-label={title} style={across.shift ? ({ '--tip-shift': `${across.shift}px` } as CSSProperties) : undefined}>
             <span className="tip__title">{title}</span>
             {/* Only the paragraphs scroll in a capped box (#54): the title and 닫기 stay in sight. */}
             <span className="tip__body">

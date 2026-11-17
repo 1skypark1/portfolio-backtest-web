@@ -60,6 +60,8 @@
   flex-direction: column;
   gap: var(--space-2);
   width: min(340px, calc(100cqw - 32px));
+  /* How far HelpTip slid the box sideways into the part of the screen it is drawn in (--tip-shift, set inline; helpTipPlacement.ts). */
+  translate: var(--tip-shift, 0);
   padding: var(--space-4);
   border: 1px solid var(--rule-strong);
   border-radius: var(--radius-plate);
@@ -88,7 +90,7 @@
   }
 
   /* The room a wide screen has: a long explanation is read in fewer lines, so it fits the area it scrolls in (the monthly returns one
-     at 1440x900). HelpTip moves a box that would leave the screen to the other side of its "?" (helpTipPlacement.ts sideFor). */
+     at 1440x900). HelpTip moves a box that would leave the screen to the other side of its "?" (helpTipPlacement.ts placeAcross). */
   .tip__pop {
     width: min(480px, calc(100cqw - 32px));
   }
@@ -145,6 +147,7 @@
     bottom: 0;
     left: 0;
     width: auto;
+    translate: none;
     max-height: 80%;
     padding: var(--space-5) calc(var(--space-5) + var(--safe-r)) calc(var(--space-5) + var(--safe-b)) calc(var(--space-5) + var(--safe-l));
     border: 0;
