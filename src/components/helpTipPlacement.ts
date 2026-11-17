@@ -1,4 +1,4 @@
-// Where an open "?" popover goes (#54). A popover sits in the flow of its scroll area (the lab results, a panel, a screen), so the area
+// Where an open "?" popover goes: up or down in its scroll area (#54) and to which side of its "?" (#59). A popover sits in the flow of its scroll area (the lab results, a panel, a screen), so the area
 // clips it: under the lab's pinned display at 1440 a "?" scrolled near the top opened a box whose upper part was cut off by the results
 // area. On opening, the area scrolls by the least amount that shows the whole box, and the "?" too when both fit; a box taller than the
 // visible part is capped to it and its paragraphs scroll inside. The area never reaches over the pinned display, so neither does the box.
@@ -60,31 +60,55 @@ export function fitInView(box: HTMLElement, mark: HTMLElement): void {
   if (scrollBy !== 0) (area ?? window).scrollBy({ top: scrollBy, behavior: 'instant' })
 }
 
+/** The side of its "?" a box opens on. */
+export type Side = 'left' | 'right'
+
 /** A horizontal span on the screen, in CSS pixels from the left of the viewport. */
 export interface Run {
   left: number
   right: number
 }
 
-/** The clear space kept between a box and the left or right edge of the screen. */
+export interface Across {
+  /** The side to force, or null: the side the box was laid out on. */
+  side: Side | null
+  /** How far to slide the box sideways (negative: left) once on that side. */
+  shift: number
+}
+
+/** The clear space kept between a box and the left or right edge of the visible part. */
 const EDGE = 4
 /** How far the box reaches past its "?" on the side it is anchored to (`left`/`right: -10px` in helpTip.css). */
 const OVERHANG = 10
 
 /**
- * Which side of its "?" an open box goes (#59). `box` is laid out on the side its `align` gave it. From 1024 it is up to 480px wide, so
- * a "?" can be too far right for a box that opens rightwards and too far left for one that opens leftwards. Returns the side to force
- * when the box runs past an edge and the other side keeps it on the screen, else null: it stays where it is.
+ * Where an open box goes sideways (#59). `box` is laid out on the side its `align` gave it, `visible` is the part of the screen the
+ * box is drawn in: the viewport less what a scroll area (a lab panel, the results) clips on the left or right. From 1024 the box is up
+ * to 480px wide, so a "?" can be too far right for a box that opens rightwards and too far left for one that opens leftwards. The
+ * other side of the "?" is taken when the box runs past an edge there and fits on it; when it fits on neither (a "?" in the middle of
+ * a narrow panel) it keeps its side and slides into the visible part, under its "?", which it does not cover.
  */
-export function sideFor({ box, mark, viewport }: { box: Run; mark: Run; viewport: number }): 'left' | 'right' | null {
-  const fits = (run: Run): boolean => run.left >= EDGE && run.right <= viewport - EDGE
-  if (fits(box)) return null
+export function placeAcross({ box, mark, visible }: { box: Run; mark: Run; visible: Run }): Across {
+  const room = { left: visible.left + EDGE, right: visible.right - EDGE }
+  const fits = (run: Run): boolean => run.left >= room.left && run.right <= room.right
+  if (fits(box)) return { side: null, shift: 0 }
   const width = box.right - box.left
   const opensRightwards = Math.abs(box.left - (mark.left - OVERHANG)) <= Math.abs(box.right - (mark.right + OVERHANG))
-  if (opensRightwards) {
-    const right = mark.right + OVERHANG
-    return fits({ left: right - width, right }) ? 'left' : null
+  const other: Run = opensRightwards ? { left: mark.right + OVERHANG - width, right: mark.right + OVERHANG } : { left: mark.left - OVERHANG, right: mark.left - OVERHANG + width }
+  if (fits(other)) return { side: opensRightwards ? 'left' : 'right', shift: 0 }
+  const left = Math.max(room.left, Math.min(box.left, room.right - width))
+  return { side: null, shift: left - box.left }
+}
+
+/** The part of the screen the sides of `element` can be drawn in: the viewport, less what an ancestor that clips sideways cuts off. */
+export function visibleAcross(element: HTMLElement): Run {
+  const visible = { left: 0, right: document.documentElement.clientWidth }
+  for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) {
+    const { overflowX } = getComputedStyle(node)
+    if (overflowX === 'visible') continue
+    const left = node.getBoundingClientRect().left + node.clientLeft
+    visible.left = Math.max(visible.left, left)
+    visible.right = Math.min(visible.right, left + node.clientWidth)
   }
-  const left = mark.left - OVERHANG
-  return fits({ left, right: left + width }) ? 'right' : null
+  return visible
 }

@@ -5,7 +5,7 @@
 // The body is phrasing content only (`<span>`), so the "?" may sit inside a heading, a paragraph, a table cell or a button's row.
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { fitInView, sideFor } from './helpTipPlacement'
+import { fitInView, placeAcross, visibleAcross, type Across } from './helpTipPlacement'
 import './helpTip.css'
 
 // Which "?" is open. Module-level so opening one closes another without the callers knowing about each other.
@@ -20,13 +20,15 @@ const subscribe = (listener: () => void): (() => void) => {
   return () => listeners.delete(listener)
 }
 
+const NOT_MOVED: Across = { side: null, shift: 0 }
+
 export interface HelpTipProps {
   /** What the "?" explains, as the heading of the explanation and the name of the button ("<title> 설명"). */
   title: string
   /** One entry per paragraph. */
   paragraphs: readonly ReactNode[]
   /** `end` opens the popover leftwards, for a "?" near the right edge; `end-wide` only from 1024, for a "?" that is at the right edge only
-   * in the two-column layout. A phone sheet spans the width either way. A popover that would run past an edge of the screen
+   * in the two-column layout. A phone sheet spans the width either way. A popover that would run past an edge of the part of the screen it is drawn in
    * on its side opens on the other side on its own, so a "?" in a column that is not at a known place needs no `align`. */
   align?: 'start' | 'end' | 'end-wide'
 }
@@ -36,8 +38,8 @@ export function HelpTip({ title, paragraphs, align = 'start' }: HelpTipProps) {
   const open = useSyncExternalStore(subscribe, () => openId === id, () => false)
   const button = useRef<HTMLButtonElement>(null)
   const wrap = useRef<HTMLSpanElement>(null)
-  // The side the box is forced to when the side its `align` gave it would run past an edge of the screen; null: as `align` says.
-  const [side, setSide] = useState<'left' | 'right' | null>(null)
+  // Where the box goes sideways when the side its `align` gave it would run past an edge of what is visible (helpTipPlacement.ts).
+  const [across, setAcross] = useState<Across>(NOT_MOVED)
   const close = useCallback(
     (giveFocusBack: boolean) => {
       setOpenId(openId === id ? null : openId)
@@ -71,20 +73,20 @@ export function HelpTip({ title, paragraphs, align = 'start' }: HelpTipProps) {
   // Measured before the first paint of the open popover (on the side its `align` gives it); a closed one goes back to that side.
   useLayoutEffect(() => {
     if (!open) {
-      setSide(null)
+      setAcross(NOT_MOVED)
       return
     }
     const pop = wrap.current?.querySelector<HTMLElement>('.tip__pop')
-    // The phone sheet is fixed to both edges and the bottom: there is nothing to flip or to bring into view.
+    // The phone sheet is fixed to both edges and the bottom: there is no side to choose and nothing to bring into view.
     if (!pop || !button.current || getComputedStyle(pop).position === 'fixed') return
     const { left, right } = pop.getBoundingClientRect()
     const mark = button.current.getBoundingClientRect()
-    setSide(sideFor({ box: { left, right }, mark: { left: mark.left, right: mark.right }, viewport: document.documentElement.clientWidth }))
-    // Changing the side moves the box sideways only, so its height and top are already final.
+    setAcross(placeAcross({ box: { left, right }, mark: { left: mark.left, right: mark.right }, visible: visibleAcross(pop) }))
+    // Changing the side or sliding moves the box sideways only, so its height and top are already final.
     fitInView(pop, button.current)
   }, [open, align])
   const panel = `${id}-panel`
-  const classes = ['tip', align === 'start' ? '' : `tip--${align}`, side ? `tip--${side}` : ''].filter(Boolean).join(' ')
+  const classes = ['tip', align === 'start' ? '' : `tip--${align}`, across.side ? `tip--${across.side}` : ''].filter(Boolean).join(' ')
   return (
     // A press inside must not reach a row that opens a chart on click.
     <span ref={wrap} className={classes} onClick={(event) => event.stopPropagation()}>
@@ -94,7 +96,7 @@ export function HelpTip({ title, paragraphs, align = 'start' }: HelpTipProps) {
       {open ? (
         <>
           <span className="tip__scrim" onClick={() => close(true)} />
-          <span id={panel} className="tip__pop" role="dialog" aria-label={title}>
+          <span id={panel} className="tip__pop" role="dialog" aria-label={title} style={across.shift ? { translate: `${across.shift}px` } : undefined}>
             <span className="tip__title">{title}</span>
             {/* Only the paragraphs scroll in a capped box (#54): the title and 닫기 stay in sight. */}
             <span className="tip__body">

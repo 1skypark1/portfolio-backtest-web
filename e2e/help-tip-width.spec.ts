@@ -49,6 +49,14 @@ async function close(page: Page): Promise<void> {
   await expect(pop(page)).toHaveCount(0)
 }
 
+/** Each corner of the open box (6px in, inside its rounded corner) is drawn by the box itself: no scroll area clips it and nothing is over it (a box inside the viewport can still be cut by an area). */
+const cornersShown = (page: Page): Promise<boolean> =>
+  pop(page).evaluate((box) => {
+    const { left, right, top, bottom } = box.getBoundingClientRect()
+    const points: Array<[number, number]> = [[left + 6, top + 6], [right - 6, top + 6], [left + 6, bottom - 6], [right - 6, bottom - 6]]
+    return points.every(([x, y]) => box.contains(document.elementFromPoint(x, y)))
+  })
+
 /** The explanation's paragraphs show all of it, without a scrollbar of their own. */
 const bodyScrolls = (page: Page): Promise<boolean> => pop(page).locator('.tip__body').evaluate((el) => el.scrollHeight > el.clientHeight + 1)
 
@@ -73,7 +81,8 @@ for (const touch of MOUSE_AND_TOUCH) {
         expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5)
         expect(box.y).toBeGreaterThanOrEqual(area.y - 0.5)
         expect(box.y + box.height).toBeLessThanOrEqual(area.y + area.height + 0.5)
-        // A: the monthly returns text (not the longest one, 대체지표 민감도, which still scrolls here) is read without a scrollbar at 1440×900.
+        // The monthly returns text, which the ticket names, is read without a scrollbar at 1440×900. (The longest one, 대체지표 민감도, still
+        // scrolls there at 480px: 273px of text in about 245px; not this ticket's.)
         if (width === 1440) expect(await bodyScrolls(page)).toBe(false)
         await close(page)
       })
@@ -97,6 +106,7 @@ for (const touch of MOUSE_AND_TOUCH) {
             expect(box.x + box.width, `${surface} ${name}`).toBeLessThanOrEqual(width + 0.5)
             expect(box.y, `${surface} ${name}`).toBeGreaterThanOrEqual(-0.5)
             expect(box.y + box.height, `${surface} ${name}`).toBeLessThanOrEqual(height + 0.5)
+            expect(await cornersShown(page), `${surface} ${name}`).toBe(true)
             await close(page)
             seen.add(`${surface} ${name}`)
           }
@@ -125,28 +135,31 @@ for (const touch of MOUSE_AND_TOUCH) {
   }
 }
 
-test.describe('820×1000, between 768 and 1023', () => {
-  test.use({ viewport: { width: 820, height: 1000 } })
+for (const width of [768, 820, 1023]) {
+  test.describe(`${width}×1000, between 768 and 1023`, () => {
+    test.use({ viewport: { width, height: 1000 } })
 
-  test('the popover keeps its 340px', async ({ page }) => {
-    await start(page)
-    await monthlyResults(page)
-    const box = await open(page, page.getByRole('button', { name: '월간 수익률 설명', exact: true }), false)
-    expect(box.width).toBeCloseTo(340, 0)
-    expect(box.x + box.width).toBeLessThanOrEqual(820.5)
-    await close(page)
-  })
+    test('the popover keeps its 340px', async ({ page }) => {
+      await start(page)
+      await monthlyResults(page)
+      const box = await open(page, page.getByRole('button', { name: '월간 수익률 설명', exact: true }), false)
+      expect(box.width).toBeCloseTo(340, 0)
+      expect(box.x).toBeGreaterThanOrEqual(-0.5)
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5)
+      await close(page)
+    })
 
-  test('so does a "?" in the market summary that is at the right edge only from 1024', async ({ page }) => {
-    await start(page)
-    await page.getByTestId('tab-market').click()
-    const box = await open(page, page.getByRole('button', { name: '금리 변화 설명', exact: true }), false)
-    expect(box.width).toBeCloseTo(340, 0)
-    expect(box.x).toBeGreaterThanOrEqual(-0.5)
-    expect(box.x + box.width).toBeLessThanOrEqual(820.5)
-    await close(page)
+    test('so does a "?" in the market summary that is at the right edge only from 1024', async ({ page }) => {
+      await start(page)
+      await page.getByTestId('tab-market').click()
+      const box = await open(page, page.getByRole('button', { name: '금리 변화 설명', exact: true }), false)
+      expect(box.width).toBeCloseTo(340, 0)
+      expect(box.x).toBeGreaterThanOrEqual(-0.5)
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5)
+      await close(page)
+    })
   })
-})
+}
 
 test.describe('402 phone', () => {
   test.use({ viewport: { width: 402, height: 874 }, hasTouch: true })
