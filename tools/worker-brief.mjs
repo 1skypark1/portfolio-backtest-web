@@ -10,7 +10,9 @@
  * new: fills the slots the six inputs decide (title model and effort, number, branch, base SHA, commit trailer, Codex
  * lines) and the title; --spec fills the parent spec slot (optional like --title: it is known when the brief is written
  * and has no input of its own). Every other slot becomes a ⟦채울 칸: …⟧ mark, listed with its line.
- * check: five checks (CHECKS), each problem printed as path:line: [check] message.
+ * check: five checks (CHECKS), each problem printed as path:line: [check] message. The command is the step 2 start
+ * (`superset workspaces create … --branch …`) or the step 3 restart in the same workspace (`superset agents create
+ * --workspace …`, which has no --branch: the workspace already has it).
  * Exit 0: written, or no problem; 1: problems (check), a failed read of the template or title, an existing --out without
  * --force; 2: bad usage, or an unreadable or empty brief or command file (an empty brief is F41's `test -s` failing).
  */
@@ -20,23 +22,30 @@ import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { repoFromRemote } from './worker-watch.mjs';
 
+const AGENT_WORD = { claude: 'Claude', codex: 'Codex' };
+/** The commit trailer's author for an agent and a model name: "Claude <name> <noreply@anthropic.com>" (the template's
+ * address), or "Codex <noreply@openai.com>" for any Codex model (the Codex 칸 of worker-brief.md). The one place that
+ * rule lives; MODELS and the model-name check both take it from here. */
+const trailerFor = (agent, name) => (agent === 'codex' ? 'Codex <noreply@openai.com>' : `Claude ${name} <noreply@anthropic.com>`);
+const model = (agent, name) => ({ agent, name, trailer: trailerFor(agent, name) });
+
 /** Model flag → the names a brief writes. `name` goes in the title after the agent word; `trailer` is the commit
  * trailer's author. Sources: banners "Haiku 5.5 / Sonnet 5.5 / Opus 5.5 with … effort" (process.md "워커: 시작부터
  * 보관까지" step 3); "Claude Fable 5.2" in history.md headings; the Codex 칸 of worker-brief.md for `gpt-6.1-sol`
  * (title "Codex gpt-6.1-sol", trailer "Codex <noreply@openai.com>"); the template's anthropic trailer address. */
 export const MODELS = {
-  haiku: { agent: 'claude', name: 'Haiku 5.5', trailer: 'Claude Haiku 5.5 <noreply@anthropic.com>' },
-  sonnet: { agent: 'claude', name: 'Sonnet 5.5', trailer: 'Claude Sonnet 5.5 <noreply@anthropic.com>' },
-  opus: { agent: 'claude', name: 'Opus 5.5', trailer: 'Claude Opus 5.5 <noreply@anthropic.com>' },
-  fable: { agent: 'claude', name: 'Fable 5.2', trailer: 'Claude Fable 5.2 <noreply@anthropic.com>' },
-  'gpt-6.1-sol': { agent: 'codex', name: 'gpt-6.1-sol', trailer: 'Codex <noreply@openai.com>' },
+  haiku: model('claude', 'Haiku 5.5'),
+  sonnet: model('claude', 'Sonnet 5.5'),
+  opus: model('claude', 'Opus 5.5'),
+  fable: model('claude', 'Fable 5.2'),
+  'gpt-6.1-sol': model('codex', 'gpt-6.1-sol'),
 };
-const AGENT_WORD = { claude: 'Claude', codex: 'Codex' };
 
 const BRANCH_SLOT = 'claude/<N>-<slug>'; // the template writes every branch this way; a Codex brief takes codex/
 const MARK = (text) => `⟦채울 칸: ${text}⟧`;
-const MARK_RE = /⟦채울 칸: [^⟧]*⟧/;
+const MARKS = /⟦채울 칸: [^⟧]*⟧/g;
 const HANGUL = /[ㄱ-ㆎ가-힣]/;
+const POSITIVE = /^[1-9]\d*$/;
 
 /** The bodies of the ```markdown fences in a document, in order. */
 function fences(doc) {
@@ -46,16 +55,16 @@ function fences(doc) {
 /** Fill a template's slots. A slot the inputs decide is filled; a slot left for the conductor (any `<…>` holding Korean
  * text) becomes a visible ⟦채울 칸: …⟧ mark; an ASCII `<…>` (`<pid>`, an e-mail address) is literal text. */
 function fill(text, inputs) {
-  const model = MODELS[inputs.model];
+  const { name, trailer } = MODELS[inputs.model];
   let out = text;
   if (inputs.agent === 'codex') out = out.replaceAll(BRANCH_SLOT, 'codex/<N>-<slug>');
   const values = {
-    '<워커 모델 이름> <noreply@anthropic.com>': model.trailer,
+    '<워커 모델 이름> <noreply@anthropic.com>': trailer,
     '<N>': String(inputs.number),
     '<제목>': inputs.title,
     '<new | repair>': 'new',
     '<Claude | Codex>': AGENT_WORD[inputs.agent],
-    '<모델>': model.name,
+    '<모델>': name,
     '<effort>': inputs.effort,
     '<slug>': inputs.slug,
     '<짧은 SHA>': inputs.base,
@@ -66,7 +75,7 @@ function fill(text, inputs) {
     Object.hasOwn(values, whole) ? values[whole] : HANGUL.test(inner ?? '') ? MARK(inner) : whole);
 }
 
-const lead = (line) => line.trim().split(/\s+/).slice(0, 3).join(' ');
+const firstWords = (line) => line.trim().split(/\s+/).slice(0, 3).join(' ');
 const isItem = (line) => line.startsWith('- ');
 const isParagraph = (line) => line.trim() !== '' && !line.startsWith('#') && !/^\s*-\s|^\d+\.\s/.test(line);
 
@@ -80,28 +89,28 @@ function mergeCodex(template, block) {
   let section = '';
   for (const line of lines) { if (line.startsWith('## ')) section = line; sectionOf.push(section); }
   section = '';
-  let last = -1;
+  let previous = -1; // the index of the Codex line placed last in this section
   for (const line of block.split('\n')) {
-    if (line.startsWith('## ')) { section = line; last = -1; continue; }
+    if (line.startsWith('## ')) { section = line; previous = -1; continue; }
     if (!line.trim()) continue;
-    const here = (i) => sectionOf[i] === section;
-    let at;
+    const inSection = (i) => sectionOf[i] === section;
+    let replaced;
     if (isItem(line)) {
-      at = lines.findIndex((other, i) => here(i) && isItem(other) && lead(other) === lead(line));
-      if (at < 0) {
-        if (last < 0) throw new Error(`Codex block: no template line to follow for "${line.slice(0, 40)}" under ${section || 'the title'}`);
-        lines.splice(last + 1, 0, line);
-        sectionOf.splice(last + 1, 0, section);
-        last += 1;
+      replaced = lines.findIndex((other, i) => inSection(i) && isItem(other) && firstWords(other) === firstWords(line));
+      if (replaced < 0) {
+        if (previous < 0) throw new Error(`Codex block: no template line to follow for "${line.slice(0, 40)}" under ${section || 'the title'}`);
+        lines.splice(previous + 1, 0, line);
+        sectionOf.splice(previous + 1, 0, section);
+        previous += 1;
         continue;
       }
     } else if (isParagraph(line)) {
-      const paragraphs = lines.map((other, i) => (here(i) && isParagraph(other) ? i : -1)).filter((i) => i >= 0);
+      const paragraphs = lines.map((other, i) => (inSection(i) && isParagraph(other) ? i : -1)).filter((i) => i >= 0);
       if (paragraphs.length !== 1) throw new Error(`Codex block: ${section || 'the title'} has ${paragraphs.length} paragraphs, not one`);
-      [at] = paragraphs;
+      [replaced] = paragraphs;
     } else throw new Error(`Codex block: cannot place "${line.slice(0, 40)}"`);
-    lines[at] = line;
-    last = at;
+    lines[replaced] = line;
+    previous = replaced;
   }
   return lines.join('\n');
 }
@@ -120,12 +129,14 @@ export function render(doc, inputs) {
 export const CHECKS = ['title-command', 'ticket-number', 'model-name', 'slots', 'command'];
 const TRAILER = /Co-Authored-By: ([^<`\n]+?) <([^>\n]+)>/g;
 const SLOT = /<([^<>\n]*)>/g;
+const LEFT = new RegExp(`${MARKS.source}|${SLOT.source}`, 'g'); // what the slots check reports: a mark or a template slot
 const lineAt = (text, index) => text.slice(0, index).split('\n').length;
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** The word before a position and the token it ends (`view `, `acquire claude/`, "브랜치 `"), and what lies before that. */
-const nearLeft = (left) => {
-  const near = /(?:\S+\s+)?\S*$/.exec(left)[0];
-  return { near, rest: left.slice(0, left.length - near.length) };
+/** Split the text before a position into the word before it with the token it ends (`view `, `acquire claude/`,
+ * "브랜치 `") and what lies before that. */
+const splitBefore = (left) => {
+  const prefix = /(?:\S+\s+)?\S*$/.exec(left)[0];
+  return { prefix, lineStart: left.slice(0, left.length - prefix.length) };
 };
 
 /** The title line's pattern, read from the template's `# ` line: named groups number, agent, model, effort. */
@@ -139,10 +150,10 @@ function titlePattern(template) {
 /** The brief's branch pattern, read from the template's first `claude/<N>-<slug>` (the checkout line): group 1 is the branch. */
 function branchPattern(template) {
   const line = template.split('\n').find((l) => l.includes(BRANCH_SLOT)) ?? '';
-  const at = line.indexOf(BRANCH_SLOT);
-  const { near } = nearLeft(line.slice(0, at));
-  const after = line.charAt(at + BRANCH_SLOT.length);
-  return new RegExp(`${escape(near)}((?:claude|codex)/\\d+-[a-z0-9-]+)${escape(after)}`);
+  const slotIndex = line.indexOf(BRANCH_SLOT);
+  const { prefix } = splitBefore(line.slice(0, slotIndex));
+  const after = line.charAt(slotIndex + BRANCH_SLOT.length);
+  return new RegExp(`${escape(prefix)}((?:claude|codex)/\\d+-[a-z0-9-]+)${escape(after)}`);
 }
 
 /** Where the template puts the ticket number, as regexes with the number as group 1: for each `<N>`, the word before it
@@ -158,12 +169,12 @@ export function numberPositions(doc) {
   const found = new Map();
   for (const line of blocks.join('\n').split('\n')) {
     for (const match of line.matchAll(/<N>/g)) {
-      const { near, rest } = nearLeft(line.slice(0, match.index));
-      const head = (/^[#\s]*$/.test(rest) ? `^${escape(rest)}` : '') + escape(near).replace(/claude\//g, '(?:claude|codex)/') + '(\\d+)';
+      const { prefix, lineStart } = splitBefore(line.slice(0, match.index));
+      const head = (/^[#\s]*$/.test(lineStart) ? `^${escape(lineStart)}` : '') + escape(prefix).replace(/claude\//g, '(?:claude|codex)/') + '(\\d+)';
       const right = line.slice(match.index + 3).split('<')[0];
       let regex = new RegExp(head, 'gm');
       for (let k = 1; !onlyOnes(regex) && k <= right.length; k += 1) regex = new RegExp(head + escape(right.slice(0, k)), 'gm');
-      if (!onlyOnes(regex)) throw new Error(`worker-brief.md: cannot tell the ticket number after "${near}" from another slot; reword one of them`);
+      if (!onlyOnes(regex)) throw new Error(`worker-brief.md: cannot tell the ticket number after "${prefix}" from another slot; reword one of them`);
       found.set(regex.source, regex);
     }
   }
@@ -187,8 +198,9 @@ function words(text) {
   return out;
 }
 
-/** The flags of the start command (`--name value` or `--name=value`) with the line of each, the start's own line, and
- * the path of a `test -s` before it. */
+/** The flags of the start command (`--name value` or `--name=value`) with the line of each, the start's own line, what
+ * it creates (`workspaces` for the step 2 start, `agents` for the step 3 restart, null for neither), and the path of a
+ * `test -s` before it. */
 function parseCommand(text) {
   const list = words(text);
   const flags = {};
@@ -203,12 +215,13 @@ function parseCommand(text) {
   return {
     flags,
     startLine: create >= 0 ? lineAt(text, list[create].at) : 1,
+    creates: create >= 0 ? list[create - 1].text : null,
     tested: testS >= 0 && list[testS + 1] ? { value: list[testS + 1].text, line: lineAt(text, list[testS + 1].at) } : null,
   };
 }
 
 /** The brief's title: its line, number, agent word, model name, effort and model flag (null when the name is unknown). */
-function readTitle(template, briefLines) {
+function parseTitle(template, briefLines) {
   const index = briefLines.findIndex((line) => line.startsWith('# '));
   const match = titlePattern(template).exec(briefLines[index] ?? '');
   if (!match) return { line: Math.max(index + 1, 1), parsed: false };
@@ -218,9 +231,9 @@ function readTitle(template, briefLines) {
 }
 
 /** title-command: the title's agent, model and effort are the start command's. */
-function checkTitleCommand({ doc, title, cmd, add }) {
+function checkTitleCommand({ template, title, cmd, add }) {
   if (!title.parsed) {
-    const line = (fences(doc)[0] ?? '').split('\n').find((l) => l.startsWith('# '));
+    const line = template.split('\n').find((l) => l.startsWith('# '));
     add('brief', title.line, 'title-command', `the title does not follow the template's title line "${line}"`);
     return;
   }
@@ -259,19 +272,21 @@ function checkTicketNumber({ doc, brief, command, allow, title, add }) {
   }
 }
 
-/** model-name: the brief has a Co-Authored-By trailer and it names the title's model; when the title's model is unknown,
- * the trailer is compared with the start command's (otherwise title-command ties the command to the title). */
+/** model-name: the brief has a Co-Authored-By trailer and it is the one trailerFor gives the title's agent and model;
+ * when the title's model is unknown, the trailer is also compared with the start command's (otherwise title-command
+ * ties the command to the title). */
 function checkModelName({ brief, title, cmd, add }) {
   if (!title.parsed) return;
   const trailers = [...brief.matchAll(TRAILER)];
   if (!trailers.length) add('brief', title.line, 'model-name', 'the brief has no `Co-Authored-By: … <…>` trailer to name the model');
-  const author = title.agent === 'Codex' ? 'Codex' : `${title.agent} ${title.model}`;
+  const agent = Object.keys(AGENT_WORD).find((key) => AGENT_WORD[key] === title.agent);
+  const expected = agent && trailerFor(agent, title.model);
   const { flags } = cmd;
   for (const match of trailers) {
     const trailer = `${match[1]} <${match[2]}>`;
     const line = lineAt(brief, match.index);
-    if (match[1] !== author || (title.flag && trailer !== MODELS[title.flag].trailer))
-      add('brief', line, 'model-name', `the trailer names "${trailer}", but the title says ${title.agent} ${title.model}${title.flag ? ` (${MODELS[title.flag].trailer})` : ''}`);
+    if (trailer !== expected)
+      add('brief', line, 'model-name', `the trailer names "${trailer}", but the title says ${title.agent} ${title.model}${title.flag ? ` (${expected})` : ''}`);
     const commandModel = MODELS[flags.model?.value];
     if (!title.flag && commandModel && trailer !== commandModel.trailer)
       add('command', flags.model.line, 'model-name', `--model ${flags.model.value} is "${commandModel.trailer}", but the brief's trailer (line ${line}) says "${trailer}"`);
@@ -283,16 +298,19 @@ function checkModelName({ brief, title, cmd, add }) {
 /** slots: no ⟦채울 칸: …⟧ mark and no template slot (`<…>` holding Korean text) is left. */
 function checkSlots({ briefLines, add }) {
   briefLines.forEach((line, i) => {
-    for (const match of line.matchAll(new RegExp(`${MARK_RE.source}|${SLOT.source}`, 'g')))
+    for (const match of line.matchAll(LEFT))
       if (match[0].startsWith('⟦') || HANGUL.test(match[1])) add('brief', i + 1, 'slots', `unfilled: ${match[0]}`);
   });
 }
 
-/** command: the start command opens this brief (its `--prompt` and any `test -s` name the brief's path) on its branch. */
-function checkCommand({ doc, brief, briefPath, cmd, add }) {
+/** command: the start command opens this brief (its `--prompt` and any `test -s` name the brief's path) on its branch.
+ * The step 3 restart (`agents create --workspace …`) runs in a workspace that already has its branch, so it needs no
+ * --branch; one it does give is compared. */
+function checkCommand({ template, brief, briefPath, cmd, add }) {
   const { flags, startLine, tested } = cmd;
-  const branch = branchPattern(fences(doc)[0] ?? '').exec(brief)?.[1];
-  if (branch && flags.branch?.value !== branch)
+  const branch = branchPattern(template).exec(brief)?.[1];
+  const needsBranch = cmd.creates !== 'agents' || flags.branch;
+  if (branch && needsBranch && flags.branch?.value !== branch)
     add('command', flags.branch?.line ?? startLine, 'command', `--branch ${flags.branch?.value ?? '(none)'}, but the brief says ${branch}`);
   if (!briefPath) return;
   if (!flags.prompt?.value?.includes(briefPath)) add('command', flags.prompt?.line ?? startLine, 'command', `--prompt does not name ${briefPath}`);
@@ -305,8 +323,9 @@ function checkCommand({ doc, brief, briefPath, cmd, add }) {
 export function check({ doc, brief, command, allow = [], briefPath }) {
   const problems = [];
   const briefLines = brief.split('\n');
+  const template = fences(doc)[0] ?? '';
   const context = {
-    doc, brief, briefLines, command, allow, briefPath, cmd: parseCommand(command), title: readTitle(fences(doc)[0] ?? '', briefLines),
+    doc, template, brief, briefLines, command, allow, briefPath, cmd: parseCommand(command), title: parseTitle(template, briefLines),
     add: (file, line, name, message) => problems.push({ file, line, check: name, message }),
   };
   for (const run of [checkTitleCommand, checkTicketNumber, checkModelName, checkSlots, checkCommand]) run(context);
@@ -328,12 +347,13 @@ new: write a worker brief from the template in docs/harness/worker-brief.md. The
   --title: the ticket title; without it, read with \`gh issue view N --json title\`. --spec M: the parent spec issue
      (else its slot is left to fill). --out: write there (creating its directory) and list the slots; without it, print
      the brief. An existing --out file is not overwritten without --force.
-check: before the start command, check the brief and that command (the \`superset workspaces create …\` text, given
-     inline or as a file): title-command (the title's agent, model and effort are --agent, --model, --effort),
+check: before the start command, check the brief and that command (the \`superset workspaces create …\` text, or the
+     restart in the same workspace, \`superset agents create --workspace …\` with no --branch; given inline or as a
+     file): title-command (the title's agent, model and effort are --agent, --model, --effort),
      ticket-number (the template's number positions hold the title's number, F47; any other #N or workers/N in the brief
      or the command needs --allow N), model-name (the Co-Authored-By trailer names the title's model), slots (no
-     ⟦채울 칸: …⟧ mark or <…> template slot is left), command (--branch is the brief's branch; --prompt and any
-     \`test -s\` name the brief's absolute path). Prints each problem as path:line: [check] message.
+     ⟦채울 칸: …⟧ mark or <…> template slot is left), command (--branch, required except on a restart, is the brief's
+     branch; --prompt and any \`test -s\` name the brief's absolute path). Prints each problem as path:line: [check] message.
 Exit: new 0 written; check 0 clean, 1 problems; 1 a failed read (title, template) or an existing --out; 2 bad usage or
      an unreadable or empty brief or command file.
 --help: show this help and exit 0.`;
@@ -341,11 +361,11 @@ Exit: new 0 written; check 0 clean, 1 problems; 1 a failed read (title, template
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const CODEX_EFFORTS = ['medium', 'high']; // Sol medium, high for locking, promotion or rollback (process.md "Codex 워커")
 const VALID = {
-  number: (v) => /^[1-9]\d*$/.test(v), spec: (v) => /^[1-9]\d*$/.test(v), slug: (v) => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(v),
+  number: (v) => POSITIVE.test(v), spec: (v) => POSITIVE.test(v), slug: (v) => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(v),
   agent: (v) => v in AGENT_WORD, model: (v) => Object.hasOwn(MODELS, v), effort: (v) => EFFORTS.includes(v),
   base: (v) => /^[0-9a-f]{7,40}$/.test(v), title: (v) => v.trim() !== '' && !v.includes('\n'), out: (v) => v !== '',
   brief: (v) => v !== '', command: (v) => v.trim() !== '', 'command-file': (v) => v !== '',
-  allow: (v) => /^[1-9]\d*(?:,[1-9]\d*)*$/.test(v),
+  allow: (v) => v.split(',').every((n) => POSITIVE.test(n)),
 };
 const OPTIONS = {
   new: { required: ['number', 'slug', 'agent', 'model', 'effort', 'base'], optional: ['title', 'spec', 'out'], switches: ['force'] },
@@ -388,51 +408,47 @@ function readIssueTitle(number) {
   return title;
 }
 
-const slotLines = (text) => text.split('\n').flatMap((line, i) => [...line.matchAll(new RegExp(MARK_RE.source, 'g'))].map((m) => ({ line: i + 1, mark: m[0] })));
+const slotLines = (text) => text.split('\n').flatMap((line, i) => [...line.matchAll(MARKS)].map((m) => ({ line: i + 1, mark: m[0] })));
 
-/** The reads and writes are injectable so tests need neither `gh` nor the repository's files. */
-export async function main(argv, { readDoc = readDocFile, readTitle = readIssueTitle, log = console.log, error = console.error } = {}) {
-  if (argv.length === 1 && argv[0] === '--help') { log(HELP); return 0; }
-  const parsed = parse(argv);
-  if (!parsed) { error(HELP); return 2; }
-  const { mode, values } = parsed;
-  let doc;
-  try { doc = readDoc(); } catch (cause) { error(`worker-brief: cannot read the template: ${cause.message}`); return 1; }
-
-  if (mode === 'new') {
-    const out = values.out && resolve(values.out);
-    if (out && existsSync(out) && !values.force) { error(`worker-brief: ${out} exists; pass --force to overwrite it`); return 1; }
-    let title = values.title;
-    if (title === undefined) {
-      try { title = await readTitle(Number(values.number)); }
-      catch (cause) { error(`worker-brief: cannot read the title of #${values.number} (${cause.message}); pass --title`); return 1; }
-    }
-    let brief;
-    try { brief = render(doc, { ...values, number: Number(values.number), spec: values.spec && Number(values.spec), title }); }
-    catch (cause) { error(`worker-brief: ${cause.message}`); return 1; }
-    const slots = slotLines(brief);
-    if (out) {
-      mkdirSync(dirname(out), { recursive: true });
-      writeFileSync(out, brief);
-      log([`wrote ${out}; fill ${slots.length} slots, then run check:`, ...slots.map((s) => `${out}:${s.line}: ${s.mark}`)].join('\n'));
-    } else {
-      log(brief);
-      error([`fill ${slots.length} slots, then run check:`, ...slots.map((s) => `line ${s.line}: ${s.mark}`)].join('\n'));
-    }
-    return 0;
+/** `new`: write (or print) the brief and list the slots left to fill. */
+async function runNew(doc, values, { readTitle, log, error }) {
+  const out = values.out && resolve(values.out);
+  if (out && existsSync(out) && !values.force) { error(`worker-brief: ${out} exists; pass --force to overwrite it`); return 1; }
+  let title = values.title;
+  if (title === undefined) {
+    try { title = await readTitle(Number(values.number)); }
+    catch (cause) { error(`worker-brief: cannot read the title of #${values.number} (${cause.message}); pass --title`); return 1; }
   }
+  let brief;
+  try { brief = render(doc, { ...values, number: Number(values.number), spec: values.spec && Number(values.spec), title }); }
+  catch (cause) { error(`worker-brief: ${cause.message}`); return 1; }
+  const slots = slotLines(brief);
+  if (out) {
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, brief);
+    log([`wrote ${out}; fill ${slots.length} slots, then run check:`, ...slots.map((s) => `${out}:${s.line}: ${s.mark}`)].join('\n'));
+  } else {
+    log(brief);
+    error([`fill ${slots.length} slots, then run check:`, ...slots.map((s) => `line ${s.line}: ${s.mark}`)].join('\n'));
+  }
+  return 0;
+}
 
-  const read = (path) => {
-    const text = readFileSync(path, 'utf8');
-    if (!text.trim()) throw new Error('empty file');
-    return text;
-  };
+/** A file's text; an empty file is an error (an empty brief is F41's `test -s` failing). */
+function readNonEmpty(path) {
+  const text = readFileSync(path, 'utf8');
+  if (!text.trim()) throw new Error('empty file');
+  return text;
+}
+
+/** `check`: print each problem of the brief and its start command, or ok. */
+function runCheck(doc, values, { log, error }) {
   const briefPath = resolve(values.brief);
   let brief, command;
-  try { brief = read(briefPath); } catch (cause) { error(`worker-brief: cannot read ${briefPath}: ${cause.message}`); return 2; }
+  try { brief = readNonEmpty(briefPath); } catch (cause) { error(`worker-brief: cannot read ${briefPath}: ${cause.message}`); return 2; }
   if (values.command !== undefined) command = values.command;
   else {
-    try { command = read(values['command-file']); } catch (cause) { error(`worker-brief: cannot read ${values['command-file']}: ${cause.message}`); return 2; }
+    try { command = readNonEmpty(values['command-file']); } catch (cause) { error(`worker-brief: cannot read ${values['command-file']}: ${cause.message}`); return 2; }
   }
   const allow = values.allow ? values.allow.split(',').map(Number) : [];
   let problems;
@@ -445,6 +461,18 @@ export async function main(argv, { readDoc = readDocFile, readTitle = readIssueT
   }
   log([...problems.map((p) => `${label[p.file]}:${p.line}: [${p.check}] ${p.message}`), `${problems.length} problem${problems.length === 1 ? '' : 's'}`].join('\n'));
   return 1;
+}
+
+/** The reads and writes are injectable so tests need neither `gh` nor the repository's files. `readTitle` reads the
+ * ticket's title from the issue tracker (`new` without --title). */
+export async function main(argv, { readDoc = readDocFile, readTitle = readIssueTitle, log = console.log, error = console.error } = {}) {
+  if (argv.length === 1 && argv[0] === '--help') { log(HELP); return 0; }
+  const parsed = parse(argv);
+  if (!parsed) { error(HELP); return 2; }
+  const { mode, values } = parsed;
+  let doc;
+  try { doc = readDoc(); } catch (cause) { error(`worker-brief: cannot read the template: ${cause.message}`); return 1; }
+  return mode === 'new' ? runNew(doc, values, { readTitle, log, error }) : runCheck(doc, values, { log, error });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

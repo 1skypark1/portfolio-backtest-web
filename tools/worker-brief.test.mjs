@@ -120,7 +120,8 @@ test('the Claude and Codex briefs differ only in the agent lines', () => {
 });
 
 // ---- check: the brief and the start command it will be launched with.
-const filled = (text) => text.replace(/⟦채울 칸: [^⟧]*⟧/g, 'x');
+const MARK = /⟦채울 칸: ([^⟧]*)⟧/g; // a slot left for the conductor; group 1 is its text
+const filled = (text) => text.replace(MARK, 'x');
 const BRIEF_PATH = '/w/.runtime/workers/61/brief.md';
 const start = ({ agent = 'claude', model = 'opus', effort = 'high', branch = 'claude/61-brief-generator', name = '#61 브리프 생성기', path = BRIEF_PATH } = {}) => [
   `test -s ${path} && superset workspaces create --local --project 9d5f1c2e-0000-4000-8000-000000000001 \\`,
@@ -266,7 +267,7 @@ test('check prints each problem as path:line and exits 1; a clean pair exits 0; 
 // ---- The real template, docs/harness/worker-brief.md. Expected values are literals read off that document.
 const REAL = readFileSync(new URL('../docs/harness/worker-brief.md', import.meta.url), 'utf8');
 const realInputs = { ...inputs, title: '브리프 생성기와 시작 전 검사' };
-const marks = (text) => [...text.matchAll(/⟦채울 칸: ([^⟧]*)⟧/g)].map((m) => m[1]);
+const marks = (text) => [...text.matchAll(MARK)].map((m) => m[1]);
 
 test('real template: a Claude brief fills the fixed lines and leaves the nine human slots', () => {
   const brief = render(REAL, realInputs);
@@ -355,4 +356,18 @@ test('a Codex worker takes medium or high effort only', async () => {
 test('a number position the template cannot tell from another slot fails loudly instead of misfiring', () => {
   const ambiguous = '```markdown\n# 티켓 #<N>: <제목> (<new | repair>), <Claude | Codex> <모델> <effort>\n\n- `view <N>`\n- `view <명세>`\n```\n';
   assert.throws(() => numberPositions(ambiguous), /cannot tell the ticket number after "`view " from another slot/);
+});
+
+// ---- #63: the restart command of process.md "워커: 시작부터 보관까지" step 3 (the workspace already has the branch).
+const restart = ({ model = 'opus', effort = 'high', path = BRIEF_PATH, branch } = {}) =>
+  `superset agents create --workspace 1f0c2d3e-0000-4000-8000-000000000000 --local --agent claude --model ${model} --effort ${effort}`
+  + `${branch ? ` --branch ${branch}` : ''} --prompt "Read ${path} and follow it." --json`;
+
+test('command: the step 3 restart command (agents create, no --branch) passes; its other flags are still checked', () => {
+  assert.deepEqual(run(good, restart()), []);
+  assert.deepEqual(run(good, restart({ effort: 'medium' })), ['command:1 title-command']);
+  assert.deepEqual(run(good, restart({ path: '/w/.runtime/workers/61/old.md' })), ['command:1 command']);
+  assert.deepEqual(run(good, restart({ branch: 'claude/61-other' })), ['command:1 command'], 'a --branch it does give is compared');
+  assert.deepEqual(run(good, start().replace(' --branch claude/61-brief-generator', '')), ['command:1 command'],
+    'a workspaces create without --branch still fails');
 });
