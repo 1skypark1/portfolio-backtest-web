@@ -14,6 +14,7 @@ Agent skills 설정(Codex는 이 파일만 읽는다): 이슈 트래커 GitHub I
 
 **승인 필요:**
 - 레지스트리의 검토·면제 항목(`reviewed*`, `externalCheckWaiver`, `*Exceptions`) 추가
+- 레지스트리 분배 정정(`distributionCorrections`)의 추가·변경
 - CI 검사의 면제(`deny.toml`의 `ignore`·`exceptions`, `.gitleaksignore`, `#gitleaks:allow`) 추가
 - `data/` 아래 파일 삭제
 - 공개 배포, 저장소 공개 전환
