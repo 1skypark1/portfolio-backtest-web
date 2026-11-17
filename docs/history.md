@@ -2,6 +2,20 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-18: #63 #61·#62 마지막 수정 (티켓 세션, Claude Opus 5.5 high)
+
+- 티켓 [#63](https://github.com/1skypark1/portfolio-backtest-web/issues/63): `/implement-spec 61,62`의 마지막 code-review(고정점 `5fb30a1`) 지적. 지휘 세션이 생성기(`tools/worker-brief.mjs new`)로 만든 첫 브리프로 열렸다.
+- 고친 것(#61 Spec): `check`의 `command` 검사가 `--branch`를 늘 요구해 3단계 재시작 명령을 검사하지 못했다. 이제 `agents create`에 `--workspace`가 있으면 재시작으로 보고 `--branch`를 요구하지 않는다(주면 비교한다). `--prompt`·`--agent`·`--model`·`--effort` 검사는 그대로다. 도움말과 `worker-brief.md` "시작 전 검사"에 적었다.
+- 고친 것(#61 판단 사항, 모두 고쳤다): 브리프 제목을 읽는 함수는 `parseTitle`(`main`의 `readTitle`은 이슈 제목 읽기만). 짧은 이름은 `firstWords`, `inSection`, `replaced`, `previous`, `splitBefore`(`prefix`, `lineStart`), `readNonEmpty`. 틀은 `check`에서 한 번만 뽑고, 표지 정규식(`MARKS`, `UNFILLED`), 양의 정수(`POSITIVE`), 시험의 표지(`SLOT_MARK`)를 한 곳에 뒀다. 끝줄 규칙은 `trailerFor` 한 곳에서 `MODELS`와 `model-name`이 함께 쓴다. `main`은 `runNew`/`runCheck`로 나눴다.
+- 동작이 하나 엄격해졌다: 제목의 모델이 `MODELS`에 없을 때 `model-name`이 끝줄의 이름만이 아니라 주소까지 `trailerFor`의 값과 비교한다(그 제목은 `title-command`가 이미 실패시킨다). 시험을 따로 두었다.
+- 고친 것(#62 Spec): #62 항목에 F34(2026-11-08)·F31(2026-11-07, #27은 2026-11-09)·#37(2026-11-11) 날짜를 붙이고, m6 문장이 본문에 거의 그대로 남은 것과 절 전체가 4337→4605바이트로 늘어난 것(잰 범위를 함께 적었다. 티켓의 4584는 다른 범위로 잰 값으로 본다)을 사실대로 적었다. 앵커를 가리키는 곳은 줄 번호 대신 "`process.md` 안의 링크"로 묶었다. 그 항목 끝에 날짜를 적은 정정 줄이 있다. `process.md`는 고치지 않았다(규칙은 그대로).
+- 시험: `tools/worker-brief.test.mjs` 22건에서 24건(재시작 명령, 끝줄 주소). 기존 22건은 그대로 통과.
+- 게이트: 워크스페이스 `npm run check` 통과(vitest 1018 통과·43 건너뜀, cargo 743·0 무시, pytest 953·30 건너뜀, 도구 221·0. 건너뛴 것은 실데이터가 없어서다). 원본 체크아웃 `npm run check` 통과(vitest 1059·2 건너뜀(wasm↔native, `check:data` 몫), cargo 743, pytest 983·0, 도구 222·0)와 `npm run check:data` 통과(엔진 대조 371건 차이 0, wasm↔native 371건 차이 0). `tools/*`가 `check:data` 경로라 돌렸다.
+- 탐침: 이 티켓 브리프(`.runtime/workers/63/brief.md`)에 3단계 모양의 재시작 명령(`superset agents create --workspace ID --local --agent claude --model opus --effort high --prompt "Read … and follow it." --json`, `--allow 61,62`)으로 검사를 돌렸다. 고치기 전 도구는 `--branch (none)`으로 1, 고친 뒤는 0, `--effort medium`으로 바꾸면 `title-command`로 1.
+- 보지 못한 것: 실제 재시작(배너가 다른 경우)에 검사를 쓴 적은 아직 없다. 재시작 판정은 `agents create`와 `--workspace`만 보고 그 id가 맞는 워크스페이스인지는 보지 않는다.
+- 이번에 고치지 않은 것: #61 항목의 push 뒤 정정(`fcd2106`)과 그 커밋이 `Refs`로 끝난 순서(티켓대로, 이력 재작성 금지).
+- 1차 검토: 차단 0, 수정 권장 2(Standards 1: 정정 줄과 본문의 문구가 다름. Spec 1: 절 크기의 잰 범위가 "다음 `##`"가 아니라 다음 `###` 앞까지. 둘 다 고쳤다). 판단은 Standards 6, Spec 3이고 모두 반영했다(Standards: 절 크기 범위(Spec 수정 권장과 같은 것), #63 항목 없음(이 항목), 이름 `model`·`LEFT`, 에이전트 낱말 역조회, `needsBranch`의 섞인 식, 시험 표지 이름. Spec: 끝줄 주소 비교가 엄격해짐(시험과 위 기록), 재시작 판정에 `--workspace` 없음, 정정 문구). 차단이 없어 재검토는 하지 않았다.
+
 ## 2026-11-18: #61 브리프 생성기와 시작 전 검사 (티켓 세션, Claude Opus 5.5 high)
 
 - 만든 것: `tools/worker-brief.mjs`. `new`는 `docs/harness/worker-brief.md`의 첫 펜스(틀)를 읽어 입력 여섯 개(번호, slug, claude|codex, 모델, effort, 기준 SHA)와 제목으로 정해지는 칸만 채운다. 나머지 `<…>` 칸(한글이 든 칸)은 `⟦채울 칸: …⟧`로 남기고 줄 번호와 함께 알린다. `check`는 브리프와 시작 명령(파일 또는 인자)을 받아 검사 다섯(`title-command`, `ticket-number`, `model-name`, `slots`, `command`)의 지적을 `경로:줄:`로 적고 종료 코드(0 깨끗함, 1 지적 있음, 2 사용 오류나 빈 브리프)로 답한다. 모델 이름표(`opus`↔"Opus 5.5", `fable`↔"Fable 5.2", `gpt-6.1-sol`↔"Codex gpt-6.1-sol"과 끝줄 `Codex <noreply@openai.com>`)는 도구의 `MODELS`에 있고, 근거(배너 문구, history 제목, Codex 칸)는 주석에 적었다.
