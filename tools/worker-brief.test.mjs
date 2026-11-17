@@ -245,7 +245,7 @@ test('check prints each problem as path:line and exits 1; a clean pair exits 0; 
     writeFileSync(command, start({ path: brief }));
     let result = await cli(['check', '--brief', brief, '--command-file', command]);
     assert.equal(result.code, 0, result.stdout);
-    assert.equal(result.stdout, `ok: ${brief} (#61) and its start command pass ${CHECKS.join(', ')}`);
+    assert.equal(result.stdout, `ok: ${brief} and its start command pass ${CHECKS.join(', ')}`);
     result = await cli(['check', '--brief', brief, '--command', start({ path: brief, effort: 'low', name: '#62 x' }), '--allow', '53']);
     assert.equal(result.code, 1);
     assert.equal(result.stdout, ['command:2: [ticket-number] #62 is not this ticket (#61); fix it, or pass --allow 62 if the brief means that ticket',
@@ -304,7 +304,7 @@ test('real template: a Codex brief differs from the Claude brief only in the age
 });
 
 test('real template: the ticket number positions come from the template and the Codex block', () => {
-  assert.deepEqual(numberPositions(REAL).map((regex) => regex.source), ['^# 티켓 #(\\d+)', '`\\/mattpocock-skills:implement #(\\d+)', 'view (\\d+)',
+  assert.deepEqual(numberPositions(REAL).map((regex) => regex.source), ['^# 티켓 #(\\d+)', '`\\/mattpocock-skills:implement #(\\d+)', 'view (\\d+) --json n',
     '브랜치 `(?:claude|codex)\\/(\\d+)', '`Refs #(\\d+)', '`Closes #(\\d+)', 'acquire (?:claude|codex)\\/(\\d+)',
     '--ff-only (?:claude|codex)\\/(\\d+)', '커밋\\(`Closes #(\\d+)', 'push (?:claude|codex)\\/(\\d+)', 'release (?:claude|codex)\\/(\\d+)']);
 });
@@ -328,4 +328,26 @@ test('CLI: help, and new and check on the real template without gh', () => {
     assert.equal(checked.stdout.trim().split('\n').at(-1), '9 problems');
     assert.match(checked.stdout, /:7: \[slots\] unfilled: ⟦채울 칸: 명세⟧/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---- First review (Standards and Spec): a parent spec number, a missing trailer, the command model with an unknown title.
+test('ticket-number: the parent spec in the skill line is not a number position (a --spec brief passes its own check)', () => {
+  assert.deepEqual(run(filled(render(DOC, { ...inputs, spec: 32 }))), []);
+  const briefWithSpec = filled(render(REAL, { ...realInputs, spec: 32 }));
+  assert.deepEqual(check({ doc: REAL, brief: briefWithSpec, command: start(), briefPath: BRIEF_PATH }), []);
+  const stale = briefWithSpec.replace('gh issue view 61 --json number', 'gh issue view 53 --json number');
+  assert.deepEqual(check({ doc: REAL, brief: stale, command: start(), allow: [53], briefPath: BRIEF_PATH }).map((p) => `${p.line} ${p.check}`), ['7 ticket-number']);
+});
+
+test('model-name: a brief without a Co-Authored-By trailer fails; with an unknown title the command model is compared', () => {
+  assert.deepEqual(run(good.replace(/, 끝줄 `Co-Authored-By: [^`]*`/, '')), ['brief:1 model-name']);
+  const unknown = good.replace('Claude Opus 5.5 high', 'Claude Opus high');
+  assert.deepEqual(run(unknown, start({ model: 'sonnet' })), ['brief:1 title-command', 'brief:14 model-name', 'command:3 model-name']);
+});
+
+test('a Codex worker takes medium or high effort only', async () => {
+  const argv = ['new', '--number', '61', '--slug', 's', '--agent', 'codex', '--model', 'gpt-6.1-sol', '--title', 't', '--base', '5fb30a1', '--effort'];
+  assert.equal((await cli([...argv, 'low'])).code, 2);
+  assert.equal((await cli([...argv, 'xhigh'])).code, 2);
+  assert.equal((await cli([...argv, 'high'])).code, 0);
 });
