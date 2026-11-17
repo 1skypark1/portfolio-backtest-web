@@ -33,6 +33,7 @@ export const MODELS = {
 };
 const AGENT_WORD = { claude: 'Claude', codex: 'Codex' };
 
+const BRANCH_SLOT = 'claude/<N>-<slug>'; // the template writes every branch this way; a Codex brief takes codex/
 const MARK = (text) => `⟦채울 칸: ${text}⟧`;
 const MARK_RE = /⟦채울 칸: [^⟧]*⟧/;
 const HANGUL = /[ㄱ-ㆎ가-힣]/;
@@ -47,7 +48,7 @@ function fences(doc) {
 function fill(text, inputs) {
   const model = MODELS[inputs.model];
   let out = text;
-  if (inputs.agent === 'codex') out = out.replaceAll('claude/<N>-<slug>', 'codex/<N>-<slug>');
+  if (inputs.agent === 'codex') out = out.replaceAll(BRANCH_SLOT, 'codex/<N>-<slug>');
   const values = {
     '<워커 모델 이름> <noreply@anthropic.com>': model.trailer,
     '<N>': String(inputs.number),
@@ -137,10 +138,10 @@ function titlePattern(template) {
 
 /** The brief's branch pattern, read from the template's first `claude/<N>-<slug>` (the checkout line): group 1 is the branch. */
 function branchPattern(template) {
-  const line = template.split('\n').find((l) => l.includes('claude/<N>-<slug>')) ?? '';
-  const at = line.indexOf('claude/<N>-<slug>');
+  const line = template.split('\n').find((l) => l.includes(BRANCH_SLOT)) ?? '';
+  const at = line.indexOf(BRANCH_SLOT);
   const { near } = nearLeft(line.slice(0, at));
-  const after = line.slice(at + 'claude/<N>-<slug>'.length, at + 'claude/<N>-<slug>'.length + 1);
+  const after = line.charAt(at + BRANCH_SLOT.length);
   return new RegExp(`${escape(near)}((?:claude|codex)/\\d+-[a-z0-9-]+)${escape(after)}`);
 }
 
@@ -162,6 +163,7 @@ export function numberPositions(doc) {
       const right = line.slice(match.index + 3).split('<')[0];
       let regex = new RegExp(head, 'gm');
       for (let k = 1; !onlyOnes(regex) && k <= right.length; k += 1) regex = new RegExp(head + escape(right.slice(0, k)), 'gm');
+      if (!onlyOnes(regex)) throw new Error(`worker-brief.md: cannot tell the ticket number after "${near}" from another slot; reword one of them`);
       found.set(regex.source, regex);
     }
   }
@@ -216,8 +218,12 @@ function readTitle(template, briefLines) {
 }
 
 /** title-command: the title's agent, model and effort are the start command's. */
-function checkTitleCommand({ title, cmd, add }) {
-  if (!title.parsed) { add('brief', title.line, 'title-command', 'the title does not follow the template\'s title line ("# 티켓 #<N>: <제목> (new|repair), <Claude|Codex> <모델> <effort>")'); return; }
+function checkTitleCommand({ doc, title, cmd, add }) {
+  if (!title.parsed) {
+    const line = (fences(doc)[0] ?? '').split('\n').find((l) => l.startsWith('# '));
+    add('brief', title.line, 'title-command', `the title does not follow the template's title line "${line}"`);
+    return;
+  }
   if (!title.flag) add('brief', title.line, 'title-command', `the title's model "${title.agent} ${title.model}" is not one of: ${Object.values(MODELS).map((m) => `${AGENT_WORD[m.agent]} ${m.name}`).join(', ')}`);
   const { flags } = cmd;
   const missing = ['agent', 'model', 'effort'].filter((name) => !flags[name]?.value);

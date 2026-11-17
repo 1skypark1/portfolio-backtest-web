@@ -351,3 +351,8 @@ test('a Codex worker takes medium or high effort only', async () => {
   assert.equal((await cli([...argv, 'xhigh'])).code, 2);
   assert.equal((await cli([...argv, 'high'])).code, 0);
 });
+
+test('a number position the template cannot tell from another slot fails loudly instead of misfiring', () => {
+  const ambiguous = '```markdown\n# 티켓 #<N>: <제목> (<new | repair>), <Claude | Codex> <모델> <effort>\n\n- `view <N>`\n- `view <명세>`\n```\n';
+  assert.throws(() => numberPositions(ambiguous), /cannot tell the ticket number after "`view " from another slot/);
+});
