@@ -7,7 +7,7 @@ import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { main } from './worker-watch.mjs';
+import { main, run } from './worker-watch.mjs';
 import * as watcher from './worker-watch.mjs';
 
 const ws = (id, terminals, extra = {}) => ({ id, name: `#${id}`, branch: `claude/${id}`, terminals, ...extra });
@@ -558,7 +558,7 @@ test('CLI with a fake superset: a worker going from working to idle exits 0 with
   const bin = fakeBin(t, { snapshots: [w1('working'), w1('working'), w1('idle')] });
   const result = await runCli(bin, ['--workspace', 'w1', ...FAST]);
   assert.equal(result.code, 0, result.stderr);
-  assert.equal(result.stdout, 'was: #w1 (claude/w1) claude t1 working\nnow: #w1 (claude/w1) claude t1 idle');
+  assert.equal(result.stdout, 'was: #w1 (claude/w1) claude t1 working\nnow: #w1 (claude/w1) claude t1 idle\nexit=0');
   assert.deepEqual([...new Set(bin.calls())], ['snapshot --json'], 'without --settle no screen or transcript is read');
 });
 
@@ -576,21 +576,38 @@ test('CLI with a fake superset: a failed snapshot read exits 1, bad usage exits 
   let result = await runCli(bin, ['--workspace', 'w1', ...FAST]);
   assert.equal(result.code, 1);
   assert.match(result.stderr, /cannot read the Paradev snapshot: superset snapshot failed: superset: not logged in/);
+  assert.equal(result.stdout, 'exit=1');
   bin = fakeBin(t, { snapshots: [w1('working')] });
   result = await runCli(bin, ['--workspace', 'w1', '--interval', '0']);
   assert.equal(result.code, 2);
+  assert.equal(result.stdout, 'exit=2');
   assert.deepEqual(bin.calls(), []);
   result = await runCli(bin, ['--workspace', 'w1', '--interval', '0.05', '--timeout', '0.2']);
   assert.equal(result.code, 3);
   assert.match(result.stderr, /no workspace stopped in 0.2s/);
+  assert.equal(result.stdout, 'exit=3', 'the timeout code is in the output, where a trailing echo cannot hide it');
 });
 
 test('CLI with a fake gh: --until-closed reads the issue in this checkout\'s origin repository and exits 0 when it is closed', async (t) => {
   const bin = fakeBin(t, { snapshots: [w1('working')], issueState: 'CLOSED' });
   const result = await runCli(bin, ['--workspace', 'w1', ...FAST, '--until-closed', '35']);
   assert.equal(result.code, 0, result.stderr);
-  assert.equal(result.stdout, 'closed: #35');
+  assert.equal(result.stdout, 'closed: #35\nexit=0');
   const origin = spawnSync('git', ['remote', 'get-url', 'origin'], { cwd: repoRoot, encoding: 'utf8' });
   const repo = watcher.repoFromRemote(origin.stdout);
   assert.deepEqual(bin.ghCalls(), [watcher.issueViewArgs(35, repo).join(' ')]);
+});
+
+test('run ends stdout with exit=N for each code and returns the code', async () => {
+  const lines = [];
+  const code = await run(['--workspace', 'w1', '--interval', '0.001', '--timeout', '0.01'], {
+    readSnapshot: () => snap(ws('w1', [agent('t1', 'working')])), readTerminal: () => '', readTranscript: () => '',
+    readIssue: () => { throw new Error('no issue is watched here'); }, log: (line) => lines.push(line), error: () => {},
+  });
+  assert.equal(code, 3);
+  assert.deepEqual(lines, ['exit=3']);
+  lines.length = 0;
+  const done = await run(['--workspace', 'w1'], { readSnapshot: () => snap(ws('w1', [agent('t1', 'idle')])), readTerminal: () => '', readTranscript: () => '', log: (line) => lines.push(line), error: () => {} });
+  assert.equal(done, 0);
+  assert.deepEqual(lines, ['now: #w1 (claude/w1) claude t1 idle', 'exit=0']);
 });

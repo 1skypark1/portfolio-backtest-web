@@ -28,6 +28,7 @@
  * the conductor ran #34). Only idle workspaces are read; a failed read means no result seen.
  * Exit 0: a workspace is stopped or gone or an issue is closed, at the first read too (now: lines; was: for one seen
  * running; closed: lines); 3: timeout; 1: first read failed or 10 reads in a row failed; 2: usage.
+ * The CLI also ends its stdout with an `exit=N` line carrying that code (`run`), whatever follows the command in the shell.
  */
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -60,6 +61,7 @@ A workspace that is idle while --settle runs and that shows a result JSON (the b
      ends in it, or else when its main transcript (\`superset agents read\`) does. Only idle workspaces are read.
 Exit 0: a workspace stopped or is gone, or an issue is closed (now: lines; was: lines for one seen running; closed: #N lines);
      3: none stopped before timeout; 1: first read failed or 10 reads in a row failed; 2: bad usage.
+The last stdout line is \`exit=N\`, the exit code, so a pipe or a trailing \`; echo\` cannot hide a timeout (3).
 --help: show this help and exit 0.`;
 
 const RUNNING = new Set(['starting', 'working']);
@@ -292,6 +294,15 @@ export async function main(argv, { readSnapshot: read = readSnapshot, readIssue 
   return 3;
 }
 
+/** Run `main` and end its stdout with an `exit=N` line, so the exit code survives a pipe or a trailing `; echo` that would
+ * otherwise mask it (a timeout, exit 3, read as 0). Stderr messages (timeout, failed reads) keep their own stream. */
+export async function run(argv, deps = {}) {
+  const log = deps.log ?? console.log;
+  const code = await main(argv, { ...deps, log });
+  log(`exit=${code}`);
+  return code;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.exitCode = await main(process.argv.slice(2));
+  process.exitCode = await run(process.argv.slice(2));
 }
