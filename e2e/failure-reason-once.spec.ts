@@ -130,6 +130,8 @@ for (const { width, height, wide } of WIDTHS) {
       expect(await lineText(page)).toBe(`${NO_RESULT_LEAD} ${REASON_IS_ON_THE_CARD}`)
       await openPanel(page, 'res')
       await expect(page.getByTestId('results').getByText(NOTHING_TO_DRAW)).toHaveCount(1)
+      expect(((await page.getByTestId('lab').innerText()).split(NOTHING_TO_DRAW).length - 1)).toBe(1)
+      expect(((await page.getByTestId('lab').innerText()).split(`${NO_RESULT_LEAD} ${REASON_IS_ON_THE_CARD}`).length - 1)).toBe(1)
       await expect(page.getByTestId('reliability-empty').locator('li')).toHaveCount(0)
     })
 
@@ -144,6 +146,9 @@ for (const { width, height, wide } of WIDTHS) {
       expect(await occurrences(page, wide, reason)).toEqual(onTheCardOnly)
       await expect(page.getByTestId('run-failure')).toHaveCount(0)
       expect(await lineText(page)).toBe(`마지막 결과를 흐리게 표시 중. ${REASON_IS_ON_THE_CARD}`)
+      // The dimmed table still shows every portfolio, so it does not say any was left out.
+      await openPanel(page, 'res')
+      await expect(page.getByTestId('results').locator('.data-table__excluded')).toHaveCount(0)
     })
 
     test('engine error is as before #53: the line holds the error once, the status says what happens next', async ({ page }) => {

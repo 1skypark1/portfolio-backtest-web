@@ -59,7 +59,6 @@ export function RunStatus({ showNotice = true }: { showNotice?: boolean }) {
           <p>{runErrorHint(view.runs > 0)}</p>
         </div>
       ) : null}
-      {/* A failed portfolio's reason is on its own card, not here (#60). */}
       {view.warnings.map((warning) => (
         <div key={`${warning.code}|${warning.message}`} className="run-status__row run-status__row--warning" data-testid="run-warning" data-code={warning.code}>
           <StatusIcon kind="warning" />

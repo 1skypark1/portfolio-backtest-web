@@ -41,7 +41,7 @@ import { HelpTip } from './HelpTip'
 import { useComparisonRun } from '../state/useComparisonRun'
 import { StatusIcon } from './controls'
 import { useRun } from './RunContext'
-import { ENGINE_ERROR_LEAD, NO_RESULT_LEAD, REASON_IS_ON_THE_CARD, excludedSegment } from './resultLine'
+import { EDITOR_TAB_LABEL, ENGINE_ERROR_LEAD, NO_RESULT_LEAD, REASON_IS_ON_THE_CARD, excludedSegment } from './resultLine'
 import '../styles/reliability.css'
 
 const PANEL_ID = 'reliability'
@@ -158,10 +158,11 @@ export function ReliabilitySummary() {
   if (preview) {
     if (preview.results.length === 0) {
       canSwitch = false
-      // The reason an actual-only run could not be made belongs here only when it is about actual data. A weight or limit that fails every
-      // run is on the portfolio's card (#60), and the same text here would put it on the screen a second time.
-      const noActual = preview.failures.find((f) => f.reason === 'no_actual_data')
-      previewHint = `실제 데이터만으로는 결과를 만들 수 없습니다. ${noActual ? noActual.message : '비중이나 한도를 먼저 고치세요.'}`
+      // A reason that is already on a portfolio's card (a weight or limit that fails every run, as when the last result is held) is not
+      // written here a second time (#60). One that is on no card (no actual data, a start the data cannot cover) still is.
+      const onCards = new Set(view.failures.map((f) => f.message))
+      const own = preview.failures.find((f) => f.reason === 'no_actual_data') ?? preview.failures.find((f) => !onCards.has(f.message))
+      previewHint = `실제 데이터만으로는 결과를 만들 수 없습니다. ${own ? own.message : `“${EDITOR_TAB_LABEL}”에서 비중이나 한도를 먼저 고치세요.`}`
     } else {
       // Only the portfolios this switch itself drops. One already failing for its weights is said elsewhere.
       const excluded = preview.failures.filter((f) => f.reason === 'no_actual_data').length
@@ -231,7 +232,7 @@ export function ReliabilityLine({ onEvidence }: { onEvidence(): void }) {
       <div className="trust trust--bad" data-testid="reliability-line" role="status">
         <StatusIcon kind="warning" />
         <p className="trust__text">
-          <b>{NO_RESULT_LEAD}</b> {view.failures.length > 0 ? REASON_IS_ON_THE_CARD : '구성에서 비중과 기간을 확인하세요.'}
+          <b>{NO_RESULT_LEAD}</b> {view.failures.length > 0 ? REASON_IS_ON_THE_CARD : `“${EDITOR_TAB_LABEL}”에서 비중과 기간을 확인하세요.`}
         </p>
       </div>
     )

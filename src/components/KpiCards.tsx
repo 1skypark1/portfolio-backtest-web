@@ -202,7 +202,7 @@ export function KpiCards() {
         </p>
       </header>
       <h3 className="subsection-title">포트폴리오 비교</h3>
-      <ComparisonTable results={results} failures={failures} drafts={state.portfolios} money={money} activeId={active.portfolioId} onSelect={(id) => dispatch({ type: 'setActive', id })} />
+      <ComparisonTable results={results} failures={view.held ? [] : failures} drafts={state.portfolios} money={money} activeId={active.portfolioId} onSelect={(id) => dispatch({ type: 'setActive', id })} />
       <ContributionTable result={active} money={money} tickerOf={(id) => { const meta = data.manifest.assets[id]; return meta && meta.ticker !== id ? meta.nameKo : (meta?.ticker ?? id) }} />
     </section>
   )
