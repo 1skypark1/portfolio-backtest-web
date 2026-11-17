@@ -120,8 +120,8 @@ test('the Claude and Codex briefs differ only in the agent lines', () => {
 });
 
 // ---- check: the brief and the start command it will be launched with.
-const MARK = /⟦채울 칸: ([^⟧]*)⟧/g; // a slot left for the conductor; group 1 is its text
-const filled = (text) => text.replace(MARK, 'x');
+const SLOT_MARK = /⟦채울 칸: ([^⟧]*)⟧/g; // a slot left for the conductor; group 1 is its text
+const filled = (text) => text.replace(SLOT_MARK, 'x');
 const BRIEF_PATH = '/w/.runtime/workers/61/brief.md';
 const start = ({ agent = 'claude', model = 'opus', effort = 'high', branch = 'claude/61-brief-generator', name = '#61 브리프 생성기', path = BRIEF_PATH } = {}) => [
   `test -s ${path} && superset workspaces create --local --project 9d5f1c2e-0000-4000-8000-000000000001 \\`,
@@ -267,7 +267,7 @@ test('check prints each problem as path:line and exits 1; a clean pair exits 0; 
 // ---- The real template, docs/harness/worker-brief.md. Expected values are literals read off that document.
 const REAL = readFileSync(new URL('../docs/harness/worker-brief.md', import.meta.url), 'utf8');
 const realInputs = { ...inputs, title: '브리프 생성기와 시작 전 검사' };
-const marks = (text) => [...text.matchAll(MARK)].map((m) => m[1]);
+const marks = (text) => [...text.matchAll(SLOT_MARK)].map((m) => m[1]);
 
 test('real template: a Claude brief fills the fixed lines and leaves the nine human slots', () => {
   const brief = render(REAL, realInputs);
@@ -370,4 +370,15 @@ test('command: the step 3 restart command (agents create, no --branch) passes; i
   assert.deepEqual(run(good, restart({ branch: 'claude/61-other' })), ['command:1 command'], 'a --branch it does give is compared');
   assert.deepEqual(run(good, start().replace(' --branch claude/61-brief-generator', '')), ['command:1 command'],
     'a workspaces create without --branch still fails');
+  assert.deepEqual(run(good, restart().replace(/ --workspace \S+/, '')), ['command:1 command'], 'an agents create without --workspace is no restart');
+});
+
+test('model-name: the whole trailer, address included, is the one the title\'s agent and model give (one trailer rule)', () => {
+  assert.deepEqual(run(good.replace('Claude Opus 5.5 <noreply@anthropic.com>', 'Claude Opus 5.5 <noreply@example.com>')), ['brief:14 model-name']);
+  const unknown = good.replace('Claude Opus 5.5 high', 'Claude Opus high');
+  // A title model outside MODELS: the trailer it gives passes model-name for the brief (the command's opus still differs).
+  assert.deepEqual(run(unknown.replace('Claude Opus 5.5 <noreply@anthropic.com>', 'Claude Opus <noreply@anthropic.com>')),
+    ['brief:1 title-command', 'command:3 model-name']);
+  assert.deepEqual(run(unknown.replace('Claude Opus 5.5 <noreply@anthropic.com>', 'Claude Opus <noreply@example.com>')),
+    ['brief:1 title-command', 'brief:14 model-name', 'command:3 model-name'], 'the address is compared too');
 });

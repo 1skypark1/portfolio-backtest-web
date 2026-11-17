@@ -27,18 +27,18 @@ const AGENT_WORD = { claude: 'Claude', codex: 'Codex' };
  * address), or "Codex <noreply@openai.com>" for any Codex model (the Codex 칸 of worker-brief.md). The one place that
  * rule lives; MODELS and the model-name check both take it from here. */
 const trailerFor = (agent, name) => (agent === 'codex' ? 'Codex <noreply@openai.com>' : `Claude ${name} <noreply@anthropic.com>`);
-const model = (agent, name) => ({ agent, name, trailer: trailerFor(agent, name) });
+const modelEntry = (agent, name) => ({ agent, name, trailer: trailerFor(agent, name) });
 
 /** Model flag → the names a brief writes. `name` goes in the title after the agent word; `trailer` is the commit
  * trailer's author. Sources: banners "Haiku 5.5 / Sonnet 5.5 / Opus 5.5 with … effort" (process.md "워커: 시작부터
  * 보관까지" step 3); "Claude Fable 5.2" in history.md headings; the Codex 칸 of worker-brief.md for `gpt-6.1-sol`
  * (title "Codex gpt-6.1-sol", trailer "Codex <noreply@openai.com>"); the template's anthropic trailer address. */
 export const MODELS = {
-  haiku: model('claude', 'Haiku 5.5'),
-  sonnet: model('claude', 'Sonnet 5.5'),
-  opus: model('claude', 'Opus 5.5'),
-  fable: model('claude', 'Fable 5.2'),
-  'gpt-6.1-sol': model('codex', 'gpt-6.1-sol'),
+  haiku: modelEntry('claude', 'Haiku 5.5'),
+  sonnet: modelEntry('claude', 'Sonnet 5.5'),
+  opus: modelEntry('claude', 'Opus 5.5'),
+  fable: modelEntry('claude', 'Fable 5.2'),
+  'gpt-6.1-sol': modelEntry('codex', 'gpt-6.1-sol'),
 };
 
 const BRANCH_SLOT = 'claude/<N>-<slug>'; // the template writes every branch this way; a Codex brief takes codex/
@@ -129,7 +129,7 @@ export function render(doc, inputs) {
 export const CHECKS = ['title-command', 'ticket-number', 'model-name', 'slots', 'command'];
 const TRAILER = /Co-Authored-By: ([^<`\n]+?) <([^>\n]+)>/g;
 const SLOT = /<([^<>\n]*)>/g;
-const LEFT = new RegExp(`${MARKS.source}|${SLOT.source}`, 'g'); // what the slots check reports: a mark or a template slot
+const UNFILLED = new RegExp(`${MARKS.source}|${SLOT.source}`, 'g'); // what the slots check reports: a mark or a template slot
 const lineAt = (text, index) => text.slice(0, index).split('\n').length;
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Split the text before a position into the word before it with the token it ends (`view `, `acquire claude/`,
@@ -220,14 +220,16 @@ function parseCommand(text) {
   };
 }
 
-/** The brief's title: its line, number, agent word, model name, effort and model flag (null when the name is unknown). */
+/** The brief's title: its line, number, agent word and its key (`claude`, `codex`; undefined for another word), model
+ * name, effort and model flag (null when the name is unknown). */
 function parseTitle(template, briefLines) {
   const index = briefLines.findIndex((line) => line.startsWith('# '));
   const match = titlePattern(template).exec(briefLines[index] ?? '');
   if (!match) return { line: Math.max(index + 1, 1), parsed: false };
   const { number, agent, model, effort } = match.groups;
   const flag = Object.entries(MODELS).find(([, m]) => AGENT_WORD[m.agent] === agent && m.name === model)?.[0] ?? null;
-  return { line: index + 1, parsed: true, number: Number(number), agent, model, effort, flag };
+  const agentKey = Object.keys(AGENT_WORD).find((key) => AGENT_WORD[key] === agent);
+  return { line: index + 1, parsed: true, number: Number(number), agent, agentKey, model, effort, flag };
 }
 
 /** title-command: the title's agent, model and effort are the start command's. */
@@ -279,8 +281,7 @@ function checkModelName({ brief, title, cmd, add }) {
   if (!title.parsed) return;
   const trailers = [...brief.matchAll(TRAILER)];
   if (!trailers.length) add('brief', title.line, 'model-name', 'the brief has no `Co-Authored-By: … <…>` trailer to name the model');
-  const agent = Object.keys(AGENT_WORD).find((key) => AGENT_WORD[key] === title.agent);
-  const expected = agent && trailerFor(agent, title.model);
+  const expected = title.agentKey && trailerFor(title.agentKey, title.model);
   const { flags } = cmd;
   for (const match of trailers) {
     const trailer = `${match[1]} <${match[2]}>`;
@@ -298,18 +299,19 @@ function checkModelName({ brief, title, cmd, add }) {
 /** slots: no ⟦채울 칸: …⟧ mark and no template slot (`<…>` holding Korean text) is left. */
 function checkSlots({ briefLines, add }) {
   briefLines.forEach((line, i) => {
-    for (const match of line.matchAll(LEFT))
+    for (const match of line.matchAll(UNFILLED))
       if (match[0].startsWith('⟦') || HANGUL.test(match[1])) add('brief', i + 1, 'slots', `unfilled: ${match[0]}`);
   });
 }
 
 /** command: the start command opens this brief (its `--prompt` and any `test -s` name the brief's path) on its branch.
  * The step 3 restart (`agents create --workspace …`) runs in a workspace that already has its branch, so it needs no
- * --branch; one it does give is compared. */
+ * --branch; one it does give is compared. An `agents create` without --workspace is not a restart. */
 function checkCommand({ template, brief, briefPath, cmd, add }) {
   const { flags, startLine, tested } = cmd;
   const branch = branchPattern(template).exec(brief)?.[1];
-  const needsBranch = cmd.creates !== 'agents' || flags.branch;
+  const restart = cmd.creates === 'agents' && Boolean(flags.workspace?.value);
+  const needsBranch = !restart || Boolean(flags.branch);
   if (branch && needsBranch && flags.branch?.value !== branch)
     add('command', flags.branch?.line ?? startLine, 'command', `--branch ${flags.branch?.value ?? '(none)'}, but the brief says ${branch}`);
   if (!briefPath) return;
