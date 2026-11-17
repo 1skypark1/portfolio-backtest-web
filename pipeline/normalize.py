@@ -11,9 +11,9 @@ import pandas as pd
 from .config import Layout
 from .io_utils import read_raw
 
-SUPPLEMENT_MATCH_DAYS = 3
-SUPPLEMENT_AMOUNT_MATCH_DAYS = 10
-SUPPLEMENT_AMOUNT_TOLERANCE = 0.25
+PAIR_ANY_AMOUNT_DAYS = 3
+PAIR_WINDOW_DAYS = 10
+PAIR_AMOUNT_TOLERANCE = 0.25
 CORRECTION_MATCH_DAYS = 5
 CORRECTION_AMOUNT_TOLERANCE = 0.05
 
@@ -140,35 +140,58 @@ def apply_corrections(raw: pd.DataFrame, corrections: list[dict] | None, shares_
     return df, results
 
 
-def apply_supplement(raw: pd.DataFrame, supplement: pd.DataFrame | None) -> tuple[pd.DataFrame, list[dict]]:
-    """Add issuer-published distributions that Yahoo has not recorded. The raw cache stays exactly as Yahoo sent it.
+def pair_distributions(record: pd.DataFrame, issuer: pd.DataFrame) -> dict[int, int]:
+    """One-to-one pairs of issuer-published distributions and recorded events: issuer row position -> record row position.
 
-    A Yahoo event within SUPPLEMENT_MATCH_DAYS is the same distribution whatever its amount. Further away, up to
-    SUPPLEMENT_AMOUNT_MATCH_DAYS, it is the same only if the amount is close: Yahoo sometimes dates an event late.
+    An event within PAIR_WINDOW_DAYS of an issuer distribution can be the same distribution: Yahoo sometimes
+    dates an event late. Closer candidates pair first: within PAIR_ANY_AMOUNT_DAYS whatever the amount, then within the
+    wide window an amount within PAIR_AMOUNT_TOLERANCE, then any amount, each nearest first. Each side pairs once,
+    so one event never stands for two issuer distributions, and an event far off in amount but still unpaired counts as
+    the same distribution (a wrong amount, not a second payment). The supplement and the issuer check both pair here.
+    An issuer distribution after the record's last row pairs with nothing: Yahoo dates late, not early, so letting it
+    take an event would leave that event's own distribution to be supplemented on top of it.
     """
+    rows = record.reset_index(drop=True)
+    last = rows["date"].iloc[-1] if len(rows) else ""
+    paid = (rows["dividend"] + rows["capital_gain"]).to_numpy(dtype=float)
+    events = np.flatnonzero(paid > 0)
+    days = pd.to_datetime(rows["date"]).to_numpy()[events]
+    candidates = []
+    for k, (date, amount) in enumerate(zip(issuer["date"], issuer["amount"])):
+        if date > last:
+            continue
+        distance = np.abs((days - np.datetime64(pd.Timestamp(date))) // np.timedelta64(1, "D"))
+        gap = np.abs(paid[events] - amount)
+        for j in np.flatnonzero(distance <= PAIR_WINDOW_DAYS):
+            tier = 0 if distance[j] <= PAIR_ANY_AMOUNT_DAYS else 1 if gap[j] <= PAIR_AMOUNT_TOLERANCE * amount else 2
+            candidates.append((tier, int(distance[j]), float(gap[j]), k, int(events[j])))
+    pairs: dict[int, int] = {}
+    taken: set[int] = set()
+    for _, _, _, k, i in sorted(candidates):
+        if k not in pairs and i not in taken:
+            pairs[k] = i
+            taken.add(i)
+    return pairs
+
+
+def apply_supplement(raw: pd.DataFrame, supplement: pd.DataFrame | None) -> tuple[pd.DataFrame, list[dict]]:
+    """Add issuer-published distributions that pair with no Yahoo event (pair_distributions). The raw cache stays exactly as Yahoo sent it."""
     df = raw.reset_index(drop=True).copy()
     df["supplemented"] = False
     if supplement is None or supplement.empty:
         return df, []
-    days = pd.to_datetime(df["date"])
-    paid = df["dividend"] + df["capital_gain"]
-    recorded = paid[paid > 0]
+    pairs = pair_distributions(df, supplement)
     positions = {day: i for i, day in enumerate(df["date"])}
     applied = []
-    for row in supplement.itertuples():
-        ex_date = pd.Timestamp(row.date)
-        distance = (days[recorded.index] - ex_date).abs()
-        if (distance <= pd.Timedelta(days=SUPPLEMENT_MATCH_DAYS)).any():
+    for k, (date, amount) in enumerate(zip(supplement["date"], supplement["amount"])):
+        i = positions.get(date)
+        # Nearest pairs first, so an event on an issuer date pairs with that date. Only a second issuer row on the same
+        # date finds the day taken, by Yahoo or by the first one filled here: it is not added on top, and the check fails it.
+        if k in pairs or i is None or i == 0 or df.at[i, "dividend"] + df.at[i, "capital_gain"] > 0:
             continue
-        wide = recorded[distance <= pd.Timedelta(days=SUPPLEMENT_AMOUNT_MATCH_DAYS)]
-        if (abs(wide - row.amount) <= SUPPLEMENT_AMOUNT_TOLERANCE * row.amount).any():
-            continue
-        i = positions.get(row.date)
-        if i is None or i == 0:
-            continue
-        df.at[i, "dividend"] = row.amount
+        df.at[i, "dividend"] = amount
         df.at[i, "supplemented"] = True
-        applied.append({"date": row.date, "amount": float(row.amount)})
+        applied.append({"date": date, "amount": float(amount)})
     return df, applied
 
 

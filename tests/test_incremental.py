@@ -153,10 +153,12 @@ def test_merge_detects_split_dividend_and_return_changes():
 def test_supplement_adds_only_what_yahoo_lacks():
     days = ["2024-01-08", "2024-01-09", "2024-01-10", "2024-01-11"]
     raw = bars(days, [100.0, 100.0, 99.8, 99.8], dividends=[0, 0.1, 0, 0])
+    # Yahoo's 01-09 record is the issuer's 01-09 distribution, dated a day off or not: nothing is double-counted.
+    for date in ("2024-01-09", "2024-01-10"):
+        assert apply_supplement(raw, pd.DataFrame({"date": [date], "amount": [0.1]}))[1] == []
+    # One record pairs with one issuer distribution (#58): the issuer's second, a day later, is what Yahoo lacks.
     supplement = pd.DataFrame({"date": ["2024-01-09", "2024-01-10"], "amount": [0.1, 0.2]})
-    out, applied = apply_supplement(raw, supplement)
-    # 01-09 is within the match window of Yahoo's record, and 01-10 is too: nothing is double-counted.
-    assert applied == []
+    assert apply_supplement(raw, supplement)[1] == [{"date": "2024-01-10", "amount": 0.2}]
     far = pd.DataFrame({"date": ["2024-01-10"], "amount": [0.2]})
     out, applied = apply_supplement(bars(days, [100.0, 100.0, 99.8, 99.8]), far)
     assert applied == [{"date": "2024-01-10", "amount": 0.2}]

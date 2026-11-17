@@ -41,7 +41,7 @@ import { HelpTip } from './HelpTip'
 import { useComparisonRun } from '../state/useComparisonRun'
 import { StatusIcon } from './controls'
 import { useRun } from './RunContext'
-import { ENGINE_ERROR_LEAD, NO_RESULT_LEAD } from './resultLine'
+import { EDITOR_TAB_LABEL, ENGINE_ERROR_LEAD, NO_RESULT_LEAD, REASON_IS_ON_THE_CARD, excludedSegment } from './resultLine'
 import '../styles/reliability.css'
 
 const PANEL_ID = 'reliability'
@@ -158,7 +158,11 @@ export function ReliabilitySummary() {
   if (preview) {
     if (preview.results.length === 0) {
       canSwitch = false
-      previewHint = `실제 데이터만으로는 결과를 만들 수 없습니다. ${(preview.failures.find((f) => f.reason === 'no_actual_data') ?? preview.failures[0])?.message ?? '선택한 종목 중 실제 실적이 없는 종목이 있습니다.'}`
+      // A reason that is already on a portfolio's card (a weight or limit that fails every run, as when the last result is held) is not
+      // written here a second time (#60). One that is on no card (no actual data, a start the data cannot cover) still is.
+      const onCards = new Set(view.failures.map((f) => f.message))
+      const own = preview.failures.find((f) => f.reason === 'no_actual_data') ?? preview.failures.find((f) => !onCards.has(f.message))
+      previewHint = `실제 데이터만으로는 결과를 만들 수 없습니다. ${own ? own.message : `“${EDITOR_TAB_LABEL}”에서 비중이나 한도를 먼저 고치세요.`}`
     } else {
       // Only the portfolios this switch itself drops. One already failing for its weights is said elsewhere.
       const excluded = preview.failures.filter((f) => f.reason === 'no_actual_data').length
@@ -209,7 +213,7 @@ export function ReliabilitySummary() {
 export function ReliabilityLine({ onEvidence }: { onEvidence(): void }) {
   const { view } = useRun()
   const active = useActiveResult()
-  const problems = view.failures.length
+  const excluded = view.failures.map((f) => f.name)
 
   // The engine itself failed: say so here, where the eye already is, and keep whatever was on screen before.
   if (view.error) {
@@ -228,7 +232,7 @@ export function ReliabilityLine({ onEvidence }: { onEvidence(): void }) {
       <div className="trust trust--bad" data-testid="reliability-line" role="status">
         <StatusIcon kind="warning" />
         <p className="trust__text">
-          <b>{NO_RESULT_LEAD}</b> {view.failures[0]?.message ?? '구성에서 비중과 기간을 확인하세요.'}
+          <b>{NO_RESULT_LEAD}</b> {view.failures.length > 0 ? REASON_IS_ON_THE_CARD : `“${EDITOR_TAB_LABEL}”에서 비중과 기간을 확인하세요.`}
         </p>
       </div>
     )
@@ -241,13 +245,13 @@ export function ReliabilityLine({ onEvidence }: { onEvidence(): void }) {
       <p className="trust__text">
         {view.held ? (
           <>
-            <b>마지막 결과를 흐리게 표시 중.</b> {view.failures[0]?.message ?? '비중 합이 100%가 아닙니다.'}
+            <b>마지막 결과를 흐리게 표시 중.</b> {REASON_IS_ON_THE_CARD}
           </>
         ) : (
           <>
             <b data-testid="trust-share">실제 데이터 {sharePct(actual, 0)}</b>
             {replaced === 0 ? ', 전 구간이 실제 상품 실적' : `, 대체·합성 ${sharePct(replaced, 0)}`}
-            {problems > 0 ? ` · 제외 ${problems}개` : ''}
+            {excluded.length > 0 ? ` · ${excludedSegment(excluded)}` : ''}
           </>
         )}
       </p>
@@ -908,15 +912,6 @@ function EmptyState() {
           ? '실제 ETF 데이터만 쓰는 모드에서는 선택한 모든 종목에 실제 실적이 있어야 합니다. 없는 종목이 있으면 가짜 값을 채우지 않고 결과를 만들지 않습니다.'
           : '비중 합이 100%인지, 기간에 거래일이 있는지 확인하세요.'}
       </p>
-      {view.failures.length > 0 ? (
-        <ul>
-          {view.failures.map((f) => (
-            <li key={f.portfolioId}>
-              <strong>{f.name}</strong>: {f.message}
-            </li>
-          ))}
-        </ul>
-      ) : null}
       <p>
         데이터는 {data.manifest.dataThrough}까지 있습니다.
       </p>
