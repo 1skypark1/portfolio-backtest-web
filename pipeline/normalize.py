@@ -11,9 +11,9 @@ import pandas as pd
 from .config import Layout
 from .io_utils import read_raw
 
-SUPPLEMENT_MATCH_DAYS = 3
-SUPPLEMENT_AMOUNT_MATCH_DAYS = 10
-SUPPLEMENT_AMOUNT_TOLERANCE = 0.25
+PAIR_ANY_AMOUNT_DAYS = 3
+PAIR_WINDOW_DAYS = 10
+PAIR_AMOUNT_TOLERANCE = 0.25
 CORRECTION_MATCH_DAYS = 5
 CORRECTION_AMOUNT_TOLERANCE = 0.05
 
@@ -143,9 +143,9 @@ def apply_corrections(raw: pd.DataFrame, corrections: list[dict] | None, shares_
 def pair_distributions(record: pd.DataFrame, issuer: pd.DataFrame) -> dict[int, int]:
     """One-to-one pairs of issuer-published distributions and recorded events: issuer row position -> record row position.
 
-    An event within SUPPLEMENT_AMOUNT_MATCH_DAYS of an issuer distribution can be the same distribution: Yahoo sometimes
-    dates an event late. Closer candidates pair first: within SUPPLEMENT_MATCH_DAYS whatever the amount, then within the
-    wide window an amount within SUPPLEMENT_AMOUNT_TOLERANCE, then any amount, each nearest first. Each side pairs once,
+    An event within PAIR_WINDOW_DAYS of an issuer distribution can be the same distribution: Yahoo sometimes
+    dates an event late. Closer candidates pair first: within PAIR_ANY_AMOUNT_DAYS whatever the amount, then within the
+    wide window an amount within PAIR_AMOUNT_TOLERANCE, then any amount, each nearest first. Each side pairs once,
     so one event never stands for two issuer distributions, and an event far off in amount but still unpaired counts as
     the same distribution (a wrong amount, not a second payment). The supplement and the issuer check both pair here.
     """
@@ -157,8 +157,8 @@ def pair_distributions(record: pd.DataFrame, issuer: pd.DataFrame) -> dict[int, 
     for k, (date, amount) in enumerate(zip(issuer["date"], issuer["amount"])):
         distance = np.abs((days - np.datetime64(pd.Timestamp(date))) // np.timedelta64(1, "D"))
         gap = np.abs(paid[events] - amount)
-        for j in np.flatnonzero(distance <= SUPPLEMENT_AMOUNT_MATCH_DAYS):
-            tier = 0 if distance[j] <= SUPPLEMENT_MATCH_DAYS else 1 if gap[j] <= SUPPLEMENT_AMOUNT_TOLERANCE * amount else 2
+        for j in np.flatnonzero(distance <= PAIR_WINDOW_DAYS):
+            tier = 0 if distance[j] <= PAIR_ANY_AMOUNT_DAYS else 1 if gap[j] <= PAIR_AMOUNT_TOLERANCE * amount else 2
             candidates.append((tier, int(distance[j]), float(gap[j]), k, int(events[j])))
     pairs: dict[int, int] = {}
     taken: set[int] = set()
@@ -181,7 +181,8 @@ def apply_supplement(raw: pd.DataFrame, supplement: pd.DataFrame | None) -> tupl
     applied = []
     for k, (date, amount) in enumerate(zip(supplement["date"], supplement["amount"])):
         i = positions.get(date)
-        # Nearest pairs first, so an event on an issuer date always pairs with that date: an unpaired row is empty.
+        # Nearest pairs first, so an event on an issuer date pairs with that date. Only a second issuer row on the same
+        # date finds the day taken: it is not added on top, and the issuer check fails it.
         if k in pairs or i is None or i == 0 or paid.iat[i] > 0:
             continue
         df.at[i, "dividend"] = amount

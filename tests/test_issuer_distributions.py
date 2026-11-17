@@ -239,3 +239,28 @@ def test_a_build_where_yahoo_records_a_distribution_the_issuer_does_not_publish_
     assert run_update("full", root=tmp_path, adapters=adapters, now=NOW, log=lambda *_: None, init_baseline=True) == 1
     failed = {c["name"]: c["detail"] for c in read_json(layout.reports_dir / "last_run.json")["failedChecks"]}
     assert f"안 짝 없음 1 {extra} $0.010000" in failed["series.SGOV.issuer_distributions"]
+
+
+def test_a_record_after_the_stored_issuer_page_passes_and_is_counted(project):
+    # Today's issuer page is blocked, so the stored one (last publication 2021-02-01) is compared. Yahoo has since
+    # recorded the 2021-03-01 distribution: past the stored page, so counted and not failed.
+    market = FakeMarket(last_bar="2021-03-04")
+    adapters = fake_adapters(market)
+    adapters["ishares_distributions"].values["SGOV"] = adapters["ishares_distributions"].values["SGOV"].iloc[0:0]
+    later = dt.datetime(2021, 3, 4, 22, 0, tzinfo=dt.timezone.utc)
+    lines: list[str] = []
+    assert run_update("incremental", root=project.root, adapters=adapters, now=later, log=lines.append) == 0, lines[-5:]
+    detail = issuer_checks(project)["series.SGOV.issuer_distributions"]["detail"]
+    assert "저장본" in detail and "공시 구간(2020-06-02~2021-02-01)" in detail
+    assert "첫 공시 전 0건·마지막 공시 뒤 1건은 대조하지 못함" in detail
+
+
+def test_a_second_issuer_distribution_on_the_same_day_is_not_added_on_top_and_fails():
+    # Two issuer rows on one date and one Yahoo record: the record pairs once, and the day is not filled twice.
+    day = DAYS[10]
+    published = pd.DataFrame({"date": [day, day], "amount": [0.30, 0.05]})
+    record = chain_record(yahoo({day: 0.30}), published)
+    assert not record["supplemented"].any() and record["dividend"].sum() == pytest.approx(0.30)
+    passed, detail = check_issuer_distributions(record, published)
+    assert not passed
+    assert f"반영 안 됨 1 {day}(그날 기록은 다른 분배와 짝)" in detail

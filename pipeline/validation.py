@@ -258,10 +258,31 @@ def fiscal_window(year: int, end_month: int) -> tuple[str, str]:
     return start.isoformat(), (next_start - dt.timedelta(days=1)).isoformat()
 
 
-def _unmatched_reason(day: str, first: str, rows: set[str]) -> str:
+def _unmatched_reason(day: str, first: str, rows: set[str], paid_days: set[str]) -> str:
     if day == first:
         return "첫 행"
-    return "Yahoo 행 없음" if day not in rows else "기록 없음"
+    if day not in rows:
+        return "Yahoo 행 없음"
+    return "그날 기록은 다른 분배와 짝" if day in paid_days else "기록 없음"
+
+
+def _unpaired_events(rows: pd.DataFrame, paid: pd.Series, paired: set[int], issuer: pd.DataFrame) -> tuple[int, list[str], int, int]:
+    """Recorded events past the first row against the issuer: (events, unpaired inside the published span, before it, after it)."""
+    events = [i for i in paid.index[paid > 0] if i > 0]
+    first_published = str(issuer["date"].min()) if len(issuer) else None
+    last_published = str(issuer["date"].max()) if len(issuer) else None
+    unpaired, before, after = [], 0, 0
+    for i in events:
+        if i in paired:
+            continue
+        date = rows.at[i, "date"]
+        if last_published is None or date > last_published:
+            after += 1
+        elif date < first_published:
+            before += 1
+        else:
+            unpaired.append(f"{date} ${paid[i]:.6f}")
+    return len(events), unpaired, before, after
 
 
 def check_issuer_distributions(record: pd.DataFrame, issuer: pd.DataFrame) -> tuple[bool, str]:
@@ -278,49 +299,35 @@ def check_issuer_distributions(record: pd.DataFrame, issuer: pd.DataFrame) -> tu
     paid = rows["dividend"] + rows["capital_gain"]
     first, last = str(rows["date"].iloc[0]), str(rows["date"].iloc[-1])
     pairs = pair_distributions(rows, issuer)
-    on_rows = set(rows["date"])
+    on_rows, paid_days = set(rows["date"]), set(rows.loc[paid > 0, "date"])
     inside = 0
     missing, differs, filled, moved = [], [], [], []
     for k, (date, amount) in enumerate(zip(issuer["date"], issuer["amount"])):
         if not first <= date <= last:
             continue
         inside += 1
-        best = pairs.get(k)
-        if best is None or best == 0:
-            missing.append(f"{date}({_unmatched_reason(date, first, on_rows)})")
+        paired = pairs.get(k)
+        if paired is None or paired == 0:
+            missing.append(f"{date}({_unmatched_reason(date, first, on_rows, paid_days)})")
             continue
-        if abs(paid[best] - amount) > max(ISSUER_AMOUNT_ABS_TOLERANCE, ISSUER_AMOUNT_REL_TOLERANCE * amount):
-            corrected = " 정정" if rows.at[best, "corrected"] else ""
-            differs.append(f"{date} 발행사 {amount:.6f} 기록{corrected} {paid[best]:.6f}")
-        if rows.at[best, "supplemented"]:
+        if abs(paid[paired] - amount) > max(ISSUER_AMOUNT_ABS_TOLERANCE, ISSUER_AMOUNT_REL_TOLERANCE * amount):
+            corrected = " 정정" if rows.at[paired, "corrected"] else ""
+            differs.append(f"{date} 발행사 {amount:.6f} 기록{corrected} {paid[paired]:.6f}")
+        if rows.at[paired, "supplemented"]:
             filled.append(f"{date} ${amount:.6f}")
-        elif rows.at[best, "date"] != date:
-            moved.append(f"{date}→{rows.at[best, 'date']}")
-
-    paired = set(pairs.values())
-    events = [i for i in paid.index[paid > 0] if i > 0]
-    published = (str(issuer["date"].min()), str(issuer["date"].max())) if len(issuer) else None
-    unpaired, before, after = [], 0, 0
-    for i in events:
-        if i in paired:
-            continue
-        date = rows.at[i, "date"]
-        if published is None or date > published[1]:
-            after += 1
-        elif date < published[0]:
-            before += 1
-        else:
-            unpaired.append(f"{date} ${paid[i]:.6f}")
+        elif rows.at[paired, "date"] != date:
+            moved.append(f"{date}→{rows.at[paired, 'date']}")
+    events, unpaired, before, after = _unpaired_events(rows, paid, set(pairs.values()), issuer)
 
     def counted(items: list[str], limit: int) -> str:
         return f"{len(items)} {_preview(items, limit)}".strip()
 
     tolerance = f"max({ISSUER_AMOUNT_ABS_TOLERANCE:g}, {ISSUER_AMOUNT_REL_TOLERANCE * 100:g}%)"
-    span = f"{published[0]}~{published[1]}" if published else "없음"
+    span = f"{issuer['date'].min()}~{issuer['date'].max()}" if len(issuer) else "없음"
     detail = (f"발행사 {len(issuer)}건 중 Yahoo 구간({first}~{last}) 안 {inside}건: Yahoo·정정 기록 {inside - len(missing) - len(filled)}"
               f"(다른 날짜 {counted(moved, 4)}), 보강 {counted(filled, 6)}, 반영 안 됨 {counted(missing, 6)}; "
               f"금액 차이(허용 {tolerance}) {counted(differs, 5)}; "
-              f"기록 {len(events)}건 중 발행사 공시 구간({span}) 안 짝 없음 {counted(unpaired, 6)}, "
+              f"기록 {events}건 중 발행사 공시 구간({span}) 안 짝 없음 {counted(unpaired, 6)}, "
               f"첫 공시 전 {before}건·마지막 공시 뒤 {after}건은 대조하지 못함")
     return not missing and not differs and not unpaired, detail
 
