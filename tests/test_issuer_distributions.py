@@ -1,10 +1,12 @@
-"""series.<id>.issuer_distributions: every issuer-published distribution reaches the record the chain uses, at the issuer's amount.
+"""series.<id>.issuer_distributions: the record the chain uses and the issuer's distributions pair one to one, at the issuer's amount.
 
-The frames go through the real apply_corrections and apply_supplement, as build_bundle runs them.
+The frames go through the real apply_corrections and apply_supplement, as build_bundle runs them, so the supplement and
+the check are seen pairing the same way.
 """
 import datetime as dt
 
 import pandas as pd
+import pytest
 
 from pipeline.normalize import apply_corrections, apply_supplement, with_total_returns
 from pipeline.run import run_update
@@ -68,7 +70,8 @@ def test_a_distribution_yahoo_records_or_the_supplement_fills_passes():
     for name, (raw, published) in cases.items():
         passed, detail = check(raw, published)
         assert passed, (name, detail)
-    assert check(yahoo(), issuer({day: 0.30}))[1].count(day) == 1  # the supplemented day is named once
+    forward = check(yahoo(), issuer({day: 0.30}))[1].split(";")[0]
+    assert forward.count(day) == 1  # the supplemented day is named once
 
 
 def test_an_amount_off_by_more_than_the_tolerance_fails_on_either_side_of_the_floor():
@@ -81,17 +84,18 @@ def test_an_amount_off_by_more_than_the_tolerance_fails_on_either_side_of_the_fl
         assert day in detail
 
 
-def test_an_amount_difference_a_registry_correction_explains_passes_and_is_named():
+def test_an_amount_a_registry_correction_set_fails_when_it_differs_from_the_issuer():
+    # Owner decision 2026-11-17: no correction exemption where the issuer publishes. The issuer's amount wins.
     day = DAYS[10]
-    # Yahoo's wrong amount is removed by a reviewed correction, and the supplement then fills the issuer's.
+    # Yahoo's wrong amount is removed by a reviewed correction, and the supplement then fills the issuer's: no difference.
     removed = check(yahoo({day: 0.45}), issuer({day: 0.30}), [{"action": "remove", "date": day, "amount": 0.45}])
     assert removed[0], removed[1]
-    # A reviewed correction set the amount from a filing that disagrees with the issuer page: the registry explains it.
+    # A correction that set an amount the issuer does not publish fails, and the detail says the row was corrected.
     added = check(yahoo(), issuer({day: 0.30}), [{"action": "add", "date": day, "amount": 0.33}])
-    assert added[0], added[1]
-    assert f"정정으로 설명 1 {day}" in added[1]
-    # Without the correction the same difference fails.
-    assert not check(yahoo({day: 0.33}), issuer({day: 0.30}))[0]
+    assert not added[0]
+    assert f"금액 차이(허용 max(0.002, 2%)) 1 {day} 발행사 0.300000 기록 정정 0.330000" in added[1]
+    # A correction within the tolerance passes.
+    assert check(yahoo(), issuer({day: 0.30}), [{"action": "add", "date": day, "amount": 0.301}])[0]
 
 
 # --- In a full build ---
@@ -150,4 +154,88 @@ def test_an_update_that_falls_back_to_the_stored_issuer_page_passes_and_says_it_
     result = issuer_checks(project)["series.SGOV.issuer_distributions"]
     assert result["passed"]
     assert "받지 못함" in result["detail"] and "저장본" in result["detail"]
+    assert "마지막 공시 뒤" in result["detail"] and "대조하지 못함" in result["detail"]
     assert "받지 못함" not in issuer_checks(project)["series.DVY.issuer_distributions"]["detail"]
+
+
+# --- One-to-one pairing (#58): the supplement and the check pair the same way ---
+
+
+def test_one_record_pairs_with_one_of_two_nearby_issuer_distributions_and_the_supplement_fills_the_other():
+    # December pair: the issuer pays twice a day apart, Yahoo records only the first.
+    day, extra = DAYS[10], DAYS[11]
+    record = chain_record(yahoo({day: 0.30}), issuer({day: 0.30, extra: 0.05}))
+    assert record.loc[record["supplemented"], "date"].tolist() == [extra]
+    assert record["dividend"].sum() == pytest.approx(0.35)
+    passed, detail = check(yahoo({day: 0.30}), issuer({day: 0.30, extra: 0.05}))
+    assert passed, detail
+    assert f"보강 1 {extra}" in detail
+
+
+def test_the_second_of_two_nearby_issuer_distributions_on_a_day_yahoo_has_no_row_for_fails():
+    day, extra = DAYS[10], DAYS[11]
+    days = [d for d in DAYS if d != extra]
+    passed, detail = check(yahoo({day: 0.30}, days=days), issuer({day: 0.30, extra: 0.05}))
+    assert not passed
+    assert f"반영 안 됨 1 {extra}(Yahoo 행 없음)" in detail
+
+
+def test_a_late_yahoo_record_far_off_in_amount_is_the_same_distribution_and_fails_on_the_amount():
+    # Six calendar days late and 50% off: before #58 the supplement added the issuer's 0.30 as well, counting it twice.
+    day, late = DAYS[10], DAYS[14]
+    record = chain_record(yahoo({late: 0.45}), issuer({day: 0.30}))
+    assert not record["supplemented"].any()
+    assert record["dividend"].sum() == pytest.approx(0.45)
+    passed, detail = check(yahoo({late: 0.45}), issuer({day: 0.30}))
+    assert not passed
+    assert f"금액 차이(허용 max(0.002, 2%)) 1 {day} 발행사 0.300000 기록 0.450000" in detail
+    assert f"다른 날짜 1 {day}→{late}" in detail
+
+
+# --- Backward: every recorded event inside the issuer's published span pairs with an issuer distribution ---
+
+
+def test_a_yahoo_distribution_the_issuer_does_not_publish_fails_inside_the_published_span():
+    # DAYS[15] is two weeks from both issuer distributions, so it pairs with neither.
+    published = issuer({DAYS[5]: 0.30, DAYS[25]: 0.30})
+    passed, detail = check(yahoo({DAYS[5]: 0.30, DAYS[15]: 0.20, DAYS[25]: 0.30}), published)
+    assert not passed
+    assert f"안 짝 없음 1 {DAYS[15]} $0.200000" in detail
+    assert "반영 안 됨 0" in detail and "금액 차이(허용 max(0.002, 2%)) 0" in detail
+
+
+def test_a_correction_that_adds_a_distribution_the_issuer_does_not_publish_fails():
+    published = issuer({DAYS[5]: 0.30, DAYS[25]: 0.30})
+    passed, detail = check(yahoo({DAYS[5]: 0.30, DAYS[25]: 0.30}), published, [{"action": "add", "date": DAYS[15], "amount": 0.20}])
+    assert not passed
+    assert f"안 짝 없음 1 {DAYS[15]} $0.200000" in detail
+
+
+def test_yahoo_distributions_outside_the_published_span_pass_and_are_counted():
+    # The issuer list updates late, and a stored page used on a day the issuer page did not arrive ends earlier still.
+    after = check(yahoo({DAYS[5]: 0.30, DAYS[25]: 0.30}), issuer({DAYS[5]: 0.30}))
+    assert after[0], after[1]
+    assert "첫 공시 전 0건·마지막 공시 뒤 1건은 대조하지 못함" in after[1]
+    before = check(yahoo({DAYS[5]: 0.30, DAYS[25]: 0.30}), issuer({DAYS[25]: 0.30}))
+    assert before[0], before[1]
+    assert "첫 공시 전 1건·마지막 공시 뒤 0건은 대조하지 못함" in before[1]
+
+
+def test_a_yahoo_distribution_on_the_first_row_is_not_checked_backward():
+    # It never enters a return, so it is neither a reflected issuer distribution nor an extra one.
+    passed, detail = check(yahoo({DAYS[0]: 0.30, DAYS[20]: 0.30}), issuer({"2026-08-03": 0.30, DAYS[20]: 0.30}))
+    assert passed, detail
+    assert "기록 1건 중" in detail
+
+
+def test_a_build_where_yahoo_records_a_distribution_the_issuer_does_not_publish_fails(tmp_path):
+    layout = new_project(tmp_path)
+    market = FakeMarket()
+    adapters = fake_adapters(market)  # the issuer page keeps only the true distributions
+    sgov = market.frames["SGOV"]
+    extra = "2020-12-17"  # mid-way between the fake market's 2020-12-01 and 2021-01-04 distributions
+    assert extra in set(sgov["date"]) and not sgov.loc[(sgov["date"] >= "2020-12-02") & (sgov["date"] <= "2021-01-01"), "dividend"].any()
+    sgov.loc[sgov["date"] == extra, "dividend"] = 0.01
+    assert run_update("full", root=tmp_path, adapters=adapters, now=NOW, log=lambda *_: None, init_baseline=True) == 1
+    failed = {c["name"]: c["detail"] for c in read_json(layout.reports_dir / "last_run.json")["failedChecks"]}
+    assert f"안 짝 없음 1 {extra} $0.010000" in failed["series.SGOV.issuer_distributions"]

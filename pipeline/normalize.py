@@ -140,35 +140,53 @@ def apply_corrections(raw: pd.DataFrame, corrections: list[dict] | None, shares_
     return df, results
 
 
-def apply_supplement(raw: pd.DataFrame, supplement: pd.DataFrame | None) -> tuple[pd.DataFrame, list[dict]]:
-    """Add issuer-published distributions that Yahoo has not recorded. The raw cache stays exactly as Yahoo sent it.
+def pair_distributions(record: pd.DataFrame, issuer: pd.DataFrame) -> dict[int, int]:
+    """One-to-one pairs of issuer-published distributions and recorded events: issuer row position -> record row position.
 
-    A Yahoo event within SUPPLEMENT_MATCH_DAYS is the same distribution whatever its amount. Further away, up to
-    SUPPLEMENT_AMOUNT_MATCH_DAYS, it is the same only if the amount is close: Yahoo sometimes dates an event late.
+    An event within SUPPLEMENT_AMOUNT_MATCH_DAYS of an issuer distribution can be the same distribution: Yahoo sometimes
+    dates an event late. Closer candidates pair first: within SUPPLEMENT_MATCH_DAYS whatever the amount, then within the
+    wide window an amount within SUPPLEMENT_AMOUNT_TOLERANCE, then any amount, each nearest first. Each side pairs once,
+    so one event never stands for two issuer distributions, and an event far off in amount but still unpaired counts as
+    the same distribution (a wrong amount, not a second payment). The supplement and the issuer check both pair here.
     """
+    rows = record.reset_index(drop=True)
+    paid = (rows["dividend"] + rows["capital_gain"]).to_numpy(dtype=float)
+    events = np.flatnonzero(paid > 0)
+    days = pd.to_datetime(rows["date"]).to_numpy()[events]
+    candidates = []
+    for k, (date, amount) in enumerate(zip(issuer["date"], issuer["amount"])):
+        distance = np.abs((days - np.datetime64(pd.Timestamp(date))) // np.timedelta64(1, "D"))
+        gap = np.abs(paid[events] - amount)
+        for j in np.flatnonzero(distance <= SUPPLEMENT_AMOUNT_MATCH_DAYS):
+            tier = 0 if distance[j] <= SUPPLEMENT_MATCH_DAYS else 1 if gap[j] <= SUPPLEMENT_AMOUNT_TOLERANCE * amount else 2
+            candidates.append((tier, int(distance[j]), float(gap[j]), k, int(events[j])))
+    pairs: dict[int, int] = {}
+    taken: set[int] = set()
+    for _, _, _, k, i in sorted(candidates):
+        if k not in pairs and i not in taken:
+            pairs[k] = i
+            taken.add(i)
+    return pairs
+
+
+def apply_supplement(raw: pd.DataFrame, supplement: pd.DataFrame | None) -> tuple[pd.DataFrame, list[dict]]:
+    """Add issuer-published distributions that pair with no Yahoo event (pair_distributions). The raw cache stays exactly as Yahoo sent it."""
     df = raw.reset_index(drop=True).copy()
     df["supplemented"] = False
     if supplement is None or supplement.empty:
         return df, []
-    days = pd.to_datetime(df["date"])
+    pairs = pair_distributions(df, supplement)
     paid = df["dividend"] + df["capital_gain"]
-    recorded = paid[paid > 0]
     positions = {day: i for i, day in enumerate(df["date"])}
     applied = []
-    for row in supplement.itertuples():
-        ex_date = pd.Timestamp(row.date)
-        distance = (days[recorded.index] - ex_date).abs()
-        if (distance <= pd.Timedelta(days=SUPPLEMENT_MATCH_DAYS)).any():
+    for k, (date, amount) in enumerate(zip(supplement["date"], supplement["amount"])):
+        i = positions.get(date)
+        # Nearest pairs first, so an event on an issuer date always pairs with that date: an unpaired row is empty.
+        if k in pairs or i is None or i == 0 or paid.iat[i] > 0:
             continue
-        wide = recorded[distance <= pd.Timedelta(days=SUPPLEMENT_AMOUNT_MATCH_DAYS)]
-        if (abs(wide - row.amount) <= SUPPLEMENT_AMOUNT_TOLERANCE * row.amount).any():
-            continue
-        i = positions.get(row.date)
-        if i is None or i == 0:
-            continue
-        df.at[i, "dividend"] = row.amount
+        df.at[i, "dividend"] = amount
         df.at[i, "supplemented"] = True
-        applied.append({"date": row.date, "amount": float(row.amount)})
+        applied.append({"date": date, "amount": float(amount)})
     return df, applied
 
 

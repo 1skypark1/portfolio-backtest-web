@@ -16,7 +16,7 @@ import pandas as pd
 from .build_frontend import _segments_for, build_manifest
 from .config import DATA_LEVELS, Layout, load_registry
 from .io_utils import atomic_write_parquet, read_raw
-from .normalize import (SUPPLEMENT_AMOUNT_MATCH_DAYS, SUPPLEMENT_AMOUNT_TOLERANCE, SUPPLEMENT_MATCH_DAYS, Bundle, align_rows, build_bundle, carry_asof,
+from .normalize import (Bundle, align_rows, build_bundle, carry_asof, pair_distributions,
                         read_used, splits_after, stitch_scalar)
 from .nyse_calendar import last_complete_session, sessions
 
@@ -265,45 +265,64 @@ def _unmatched_reason(day: str, first: str, rows: set[str]) -> str:
 
 
 def check_issuer_distributions(record: pd.DataFrame, issuer: pd.DataFrame) -> tuple[bool, str]:
-    """Every issuer-published distribution inside the record's rows is in the record the chain uses, at the issuer's amount.
+    """The record the chain uses and the issuer's distributions pair one to one, at the issuer's amount.
 
-    record is the series after registry corrections and the issuer supplement (Bundle.raw). An event is the same
-    distribution under the supplement's own rule (normalize.apply_supplement), so the two never disagree on what is missing.
-    The first row has no previous close, so an event there never enters a return and does not count.
+    record is the series after registry corrections and the issuer supplement (Bundle.raw). Pairs come from
+    normalize.pair_distributions, the supplement's own pairing, so the two never disagree on what is missing.
+    Forward: every issuer distribution inside the record's rows pairs with an event, within the amount tolerance even when
+    a registry correction set that amount (the issuer wins). Backward: every event inside the issuer's published span
+    pairs with an issuer distribution; events before the first or after the last publication are counted, not failed.
+    The first row has no previous close, so an event there never enters a return: it neither reflects nor is checked.
     """
     rows = record.reset_index(drop=True)
-    days = pd.to_datetime(rows["date"])
     paid = rows["dividend"] + rows["capital_gain"]
-    events = paid.index[(paid > 0) & (paid.index > 0)]
     first, last = str(rows["date"].iloc[0]), str(rows["date"].iloc[-1])
-    inside = issuer[(issuer["date"] >= first) & (issuer["date"] <= last)]
+    pairs = pair_distributions(rows, issuer)
     on_rows = set(rows["date"])
-    missing, differs, explained, filled, moved = [], [], [], [], []
-    for row in inside.itertuples():
-        distance = (days[events] - pd.Timestamp(row.date)).abs().to_numpy()
-        gap = (paid[events] - row.amount).abs().to_numpy()
-        same = (distance <= pd.Timedelta(days=SUPPLEMENT_MATCH_DAYS)) | (
-            (distance <= pd.Timedelta(days=SUPPLEMENT_AMOUNT_MATCH_DAYS)) & (gap <= SUPPLEMENT_AMOUNT_TOLERANCE * row.amount))
-        if not same.any():
-            missing.append(f"{row.date}({_unmatched_reason(row.date, first, on_rows)})")
+    inside = 0
+    missing, differs, filled, moved = [], [], [], []
+    for k, (date, amount) in enumerate(zip(issuer["date"], issuer["amount"])):
+        if not first <= date <= last:
             continue
-        best = events[same][int(np.argmin(gap[same]))]
-        if gap[same].min() > max(ISSUER_AMOUNT_ABS_TOLERANCE, ISSUER_AMOUNT_REL_TOLERANCE * row.amount):
-            # A reviewed registry correction set this amount from its own source: the registry explains the difference.
-            (explained if rows.at[best, "corrected"] else differs).append(f"{row.date} 발행사 {row.amount:.6f} 기록 {paid[best]:.6f}")
+        inside += 1
+        best = pairs.get(k)
+        if best is None or best == 0:
+            missing.append(f"{date}({_unmatched_reason(date, first, on_rows)})")
+            continue
+        if abs(paid[best] - amount) > max(ISSUER_AMOUNT_ABS_TOLERANCE, ISSUER_AMOUNT_REL_TOLERANCE * amount):
+            corrected = " 정정" if rows.at[best, "corrected"] else ""
+            differs.append(f"{date} 발행사 {amount:.6f} 기록{corrected} {paid[best]:.6f}")
         if rows.at[best, "supplemented"]:
-            filled.append(f"{row.date} ${row.amount:.6f}")
-        elif rows.at[best, "date"] != row.date:
-            moved.append(f"{row.date}→{rows.at[best, 'date']}")
+            filled.append(f"{date} ${amount:.6f}")
+        elif rows.at[best, "date"] != date:
+            moved.append(f"{date}→{rows.at[best, 'date']}")
+
+    paired = set(pairs.values())
+    events = [i for i in paid.index[paid > 0] if i > 0]
+    published = (str(issuer["date"].min()), str(issuer["date"].max())) if len(issuer) else None
+    unpaired, before, after = [], 0, 0
+    for i in events:
+        if i in paired:
+            continue
+        date = rows.at[i, "date"]
+        if published is None or date > published[1]:
+            after += 1
+        elif date < published[0]:
+            before += 1
+        else:
+            unpaired.append(f"{date} ${paid[i]:.6f}")
 
     def counted(items: list[str], limit: int) -> str:
         return f"{len(items)} {_preview(items, limit)}".strip()
 
     tolerance = f"max({ISSUER_AMOUNT_ABS_TOLERANCE:g}, {ISSUER_AMOUNT_REL_TOLERANCE * 100:g}%)"
-    detail = (f"발행사 {len(issuer)}건 중 Yahoo 구간({first}~{last}) 안 {len(inside)}건: Yahoo·정정 기록 {len(inside) - len(missing) - len(filled)}"
+    span = f"{published[0]}~{published[1]}" if published else "없음"
+    detail = (f"발행사 {len(issuer)}건 중 Yahoo 구간({first}~{last}) 안 {inside}건: Yahoo·정정 기록 {inside - len(missing) - len(filled)}"
               f"(다른 날짜 {counted(moved, 4)}), 보강 {counted(filled, 6)}, 반영 안 됨 {counted(missing, 6)}; "
-              f"금액 차이(허용 {tolerance}) {counted(differs, 5)}, 정정으로 설명 {counted(explained, 5)}")
-    return not missing and not differs, detail
+              f"금액 차이(허용 {tolerance}) {counted(differs, 5)}; "
+              f"기록 {len(events)}건 중 발행사 공시 구간({span}) 안 짝 없음 {counted(unpaired, 6)}, "
+              f"첫 공시 전 {before}건·마지막 공시 뒤 {after}건은 대조하지 못함")
+    return not missing and not differs and not unpaired, detail
 
 
 def check_filed_distributions(raw: pd.DataFrame, filed: dict) -> tuple[bool, str]:
@@ -597,10 +616,8 @@ def _check_issuer_compare(report: Report, bundle: Bundle, layout: Layout, series
     passed, detail = check_issuer_distributions(bundle.raw[series_id], issuer)
     if entry.get("staleCache"):
         # The same owner decision: today's page did not arrive, so the stored one is compared and the detail says so.
-        record = bundle.raw[series_id]
-        after = int(((record["dividend"] + record["capital_gain"] > 0) & (record["date"] > issuer["date"].max())).sum())
-        detail = (f"이번 갱신에서 발행사 분배 공시를 받지 못함: {str(entry.get('retrievedAt') or '')[:10]} 저장본과 비교, "
-                  f"저장본 마지막 공시 {issuer['date'].max()} 뒤 기록 {after}건은 대조하지 못함; {detail}")
+        # Events after the stored page's last publication are counted in the detail, not failed.
+        detail = f"이번 갱신에서 발행사 분배 공시를 받지 못함: {str(entry.get('retrievedAt') or '')[:10]} 저장본과 비교; {detail}"
     report.add(name, passed, detail)
 
 

@@ -700,11 +700,22 @@ def test_supplement_does_not_double_count_a_late_yahoo_date():
 
 
 def test_supplement_still_fills_a_different_distribution_nearby():
+    # The issuer publishes both; Yahoo's one record pairs with the one on its own day, and the other is filled (#58).
+    days = list(pd.bdate_range("2026-10-01", periods=8).strftime("%Y-%m-%d"))
+    raw = bars([100.0] * 8, dividends=[0, 0, 0, 0, 0, 0, 0.30, 0], start="2026-10-01").assign(corrected=False)
+    out, applied = apply_supplement(raw, pd.DataFrame({"date": [days[1], days[6]], "amount": [0.10, 0.30]}))
+    assert applied == [{"date": days[1], "amount": 0.10}]
+    assert out["dividend"].sum() == pytest.approx(0.40)
+
+
+def test_supplement_does_not_add_a_lone_issuer_distribution_yahoo_records_late_at_another_amount():
+    # Owner decision 2026-11-17 (#58): an unpaired record within ten days is the same distribution whatever its amount,
+    # so the issuer check fails on the amount instead of the supplement counting the payment twice.
     days = list(pd.bdate_range("2026-10-01", periods=8).strftime("%Y-%m-%d"))
     raw = bars([100.0] * 8, dividends=[0, 0, 0, 0, 0, 0, 0.30, 0], start="2026-10-01").assign(corrected=False)
     out, applied = apply_supplement(raw, pd.DataFrame({"date": [days[1]], "amount": [0.10]}))
-    assert applied == [{"date": days[1], "amount": 0.10}]
-    assert out["dividend"].sum() == pytest.approx(0.40)
+    assert applied == []
+    assert out["dividend"].sum() == pytest.approx(0.30)
 
 
 # --- R1-10 ---
