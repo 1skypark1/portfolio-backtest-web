@@ -23,12 +23,13 @@ import { Segmented } from '../controls'
 import { DisplayReadouts } from './DisplayReadouts'
 import { DataFreshness } from './DataFreshness'
 import { GearIcon } from './icons'
+import { EDITOR_TAB_LABEL } from '../resultLine'
 import { BREAKPOINTS } from './useAppWidth'
 
 export type PanelId = 'comp' | 'cond' | 'exp' | 'res'
 
 const PANEL_KEYS: readonly { id: PanelId; label: string }[] = [
-  { id: 'comp', label: '구성' },
+  { id: 'comp', label: EDITOR_TAB_LABEL },
   { id: 'cond', label: '조건' },
   { id: 'exp', label: '탐색' },
   { id: 'res', label: '결과' },

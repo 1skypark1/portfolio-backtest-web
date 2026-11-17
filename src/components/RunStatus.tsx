@@ -1,4 +1,5 @@
-// What this run did not do or changed, in words. A portfolio is never dropped from the comparison silently.
+// What this run did not do or changed, in words. A portfolio is never dropped from the comparison silently: its card says why it was
+// left out and the reliability line names it (#60), so this row does not say it a third time.
 
 import { useStore } from '../state/store'
 import { StatusIcon } from './controls'
@@ -46,7 +47,7 @@ export function RunStatus({ showNotice = true }: { showNotice?: boolean }) {
   const { view } = useRun()
   const { state } = useStore()
   const notice = showNotice ? state.notice : null
-  if (!notice && !view.error && view.failures.length === 0 && view.warnings.length === 0) return null
+  if (!notice && !view.error && view.warnings.length === 0) return null
   return (
     <div className="run-status" data-testid="run-status" aria-live="polite">
       {notice ? <NoticeRow /> : null}
@@ -58,14 +59,7 @@ export function RunStatus({ showNotice = true }: { showNotice?: boolean }) {
           <p>{runErrorHint(view.runs > 0)}</p>
         </div>
       ) : null}
-      {view.failures.map((failure) => (
-        <div key={failure.portfolioId} className="run-status__row run-status__row--critical" data-testid="run-failure" data-reason={failure.reason}>
-          <StatusIcon kind="critical" />
-          <p>
-            <strong>{failure.name}</strong>: {failure.message}
-          </p>
-        </div>
-      ))}
+      {/* A failed portfolio's reason is on its own card, not here (#60). */}
       {view.warnings.map((warning) => (
         <div key={`${warning.code}|${warning.message}`} className="run-status__row run-status__row--warning" data-testid="run-warning" data-code={warning.code}>
           <StatusIcon kind="warning" />

@@ -9,6 +9,7 @@ import type { PortfolioFailure } from '../state/runComparison'
 import { useStore } from '../state/store'
 import type { PortfolioDraft } from '../state/types'
 import { HelpTip } from './HelpTip'
+import { EXCLUDED_TABLE_NOTE } from './resultLine'
 import { useRun } from './RunContext'
 
 function extremeYear(result: BacktestResult, pickBest: boolean): string {
@@ -169,7 +170,7 @@ const ComparisonTable = memo(function ComparisonTable({ results, failures, draft
           ))}
         </tbody>
       </table>
-      {failures.length > 0 ? <p className="note data-table__excluded">비교에서 제외: {failures.map((f) => f.name).join(', ')}. 이유는 제외된 포트폴리오 이름으로 시작하는 오류 안내에 적혀 있습니다.</p> : null}
+      {failures.length > 0 ? <p className="note data-table__excluded">{EXCLUDED_TABLE_NOTE}</p> : null}
     </div>
   )
 })
