@@ -1,42 +1,55 @@
-import { useEffect, useEffectEvent, useRef } from 'react'
+import { useEffect, useEffectEvent, useReducer, useRef } from 'react'
+import { advanceForegroundRevalidation, initialForegroundRevalidation } from './foregroundRevalidation'
 
 export const revalidationFetch: typeof fetch = (input, init) => fetch(input, { ...init, cache: 'no-cache' })
 
-type RevalidationStatus = 'disabled' | 'loading' | 'ready'
-
-export function useForegroundRevalidation(status: RevalidationStatus, revalidate: (fetcher: typeof fetch) => Promise<void>) {
+export function useForegroundRevalidation(
+  { enabled, requestInProgress }: { enabled: boolean; requestInProgress: boolean },
+  revalidate: (fetcher: typeof fetch) => Promise<void>,
+) {
   const run = useEffectEvent(revalidate)
-  const lastCheck = useRef(-Infinity)
-  const pending = useRef(false)
+  const state = useRef(initialForegroundRevalidation)
+  const activeSignal = useRef<AbortSignal | null>(null)
+  const [revision, reconsider] = useReducer((current: number) => current + 1, 0)
+
   useEffect(() => {
-    if (status === 'disabled') {
-      pending.current = false
-      return
-    }
+    if (!enabled) return
     const controller = new AbortController()
-    let busy = false
-    const fetcher: typeof fetch = (input, init) => revalidationFetch(input, { ...init, signal: controller.signal })
+    activeSignal.current = controller.signal
     const onVisibility = (): void => {
-      if (document.visibilityState !== 'visible' || busy) return
-      // Finish the first load before checking, so it cannot overwrite the outcome of a later request.
-      if (status === 'loading') {
-        pending.current = true
-        return
-      }
-      pending.current = false
-      // Wall time includes time spent asleep. A clock set backward should allow a new check.
-      const now = Date.now()
-      const elapsed = now - lastCheck.current
-      if (elapsed >= 0 && elapsed < 60_000) return
-      lastCheck.current = now
-      busy = true
-      void run(fetcher).finally(() => { busy = false })
+      if (document.visibilityState !== 'visible') return
+      state.current = advanceForegroundRevalidation(state.current, { type: 'returned' })
+      reconsider()
     }
     document.addEventListener('visibilitychange', onVisibility)
-    if (pending.current) onVisibility()
     return () => {
       document.removeEventListener('visibilitychange', onVisibility)
       controller.abort()
+      activeSignal.current = null
+      state.current = advanceForegroundRevalidation(state.current, { type: 'disabled' })
     }
-  }, [status])
+  }, [enabled])
+
+  // Start only after React commits the result of the preceding request, so the check sees the latest data.
+  useEffect(() => {
+    const signal = activeSignal.current
+    if (!signal) return
+    const previous = state.current
+    state.current = advanceForegroundRevalidation(previous, {
+      type: 'check',
+      now: Date.now(),
+      visible: document.visibilityState === 'visible',
+      requestInProgress,
+    })
+    if (previous.checking || !state.current.checking) return
+
+    const fetcher: typeof fetch = (input, init) => revalidationFetch(input, { ...init, signal })
+    void run(fetcher).catch(() => {
+      // Keep displaying the last usable data if a check fails.
+    }).finally(() => {
+      if (signal.aborted) return
+      state.current = advanceForegroundRevalidation(state.current, { type: 'settled' })
+      reconsider()
+    })
+  }, [enabled, requestInProgress, revision])
 }

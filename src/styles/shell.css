@@ -962,3 +962,9 @@ b {
 .display > .data-update {
   padding-inline: calc(var(--gutter) + var(--lead)) calc(var(--gutter) + var(--safe-r));
 }
+
+@container app (max-width: 767px) {
+  .data-update {
+    min-height: 44px;
+  }
+}

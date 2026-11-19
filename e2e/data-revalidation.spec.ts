@@ -92,6 +92,64 @@ for (const width of [402, 768, 1024, 1440]) {
       expect([marketReads, manifestReads, datasetReads]).toEqual([2, 2, 1])
     })
 
+    test('lab checks one pending return after an automatic check or a manual reload settles', async ({ page }) => {
+      await page.clock.install({ time: MONDAY })
+      const { dataset, manifest } = buildFixture()
+      const latest = '2025-03-11T12:00:00Z'
+      let releaseCheck!: () => void
+      const heldCheck = new Promise<void>((resolve) => { releaseCheck = resolve })
+      let releaseReload!: () => void
+      const heldReload = new Promise<void>((resolve) => { releaseReload = resolve })
+      let manifestReads = 0
+      let datasetReads = 0
+      await page.route('**/data/manifest.json', async (route) => {
+        const read = ++manifestReads
+        if (read === 2) {
+          await heldCheck
+          return route.abort('internetdisconnected')
+        }
+        const generatedAt = read === 1 ? SUNDAY : read <= 4 ? MONDAY : latest
+        return route.fulfill({ json: { ...manifest, generatedAt } })
+      })
+      await page.route('**/data/dataset.json', async (route) => {
+        const read = ++datasetReads
+        if (read === 2) await heldReload
+        return route.fulfill({ json: { ...dataset, generatedAt: read === 1 ? SUNDAY : MONDAY } })
+      })
+
+      await page.goto('/#/lab')
+      await expect(finalValue(page)).toBeVisible()
+      await foreground(page)
+      try {
+        await expect.poll(() => manifestReads).toBe(2)
+        await nextCheck(page)
+        await foreground(page)
+        await foreground(page)
+        expect(manifestReads).toBe(2)
+      } finally {
+        releaseCheck()
+      }
+      await expect(notice(page)).toHaveCount(1)
+
+      const reload = notice(page).getByRole('button', { name: '다시 불러오기' })
+      await reload.click()
+      try {
+        await expect.poll(() => [manifestReads, datasetReads]).toEqual([4, 2])
+        await expect(reload).toBeDisabled()
+        await nextCheck(page)
+        await foreground(page)
+        await foreground(page)
+        expect(manifestReads).toBe(4)
+      } finally {
+        releaseReload()
+      }
+      await expect.poll(() => manifestReads).toBe(5)
+      await expect(notice(page)).toHaveCount(1)
+      await expect(reload).toBeEnabled()
+      await foreground(page)
+      expect([manifestReads, datasetReads]).toEqual([5, 2])
+    })
+
     test('market keeps its selection and zoom through a changed generation and keeps old values offline', async ({ page }) => {
       await page.clock.install({ time: MONDAY })
       const { readFileSync } = process.getBuiltinModule('node:fs')

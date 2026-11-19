@@ -321,6 +321,24 @@ async function openPanel(page: Page, key: 'comp' | 'cond' | 'exp' | 'res'): Prom
   if (await button.isVisible()) await button.click()
 }
 
+test('the stale-data help mark takes the press in its 44px area on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 402, height: 874 })
+  await page.clock.setFixedTime(new Date('2026-11-09T00:00:00Z'))
+  await openLab(page)
+  const tip = page.getByRole('button', { name: '굳은 데이터 설명', exact: true })
+  await tip.scrollIntoViewIfNeeded()
+  const box = (await tip.boundingBox())!
+  expect(box.width).toBe(16)
+  const centerX = box.x + box.width / 2
+  const centerY = box.y + box.height / 2
+  const dialog = page.getByRole('dialog', { name: '굳은 데이터', exact: true })
+  for (const [dx, dy] of [[-21.5, 0], [21.5, 0], [0, -21.5], [0, 21.5]] as const) {
+    await page.mouse.click(centerX + dx, centerY + dy)
+    await expect(dialog, `press at offset ${dx}, ${dy}`).toBeVisible()
+    await dialog.getByRole('button', { name: '닫기' }).click()
+  }
+})
+
 for (const { name, width, height } of WIDTHS) {
   test.describe(`lab, ${name}`, () => {
     test.use({ viewport: { width, height } })

@@ -17,8 +17,7 @@ export function useMarketData(open: boolean): MarketLoad | null {
     return () => { current = false }
   }, [visited])
 
-  const checkStatus = !visited ? 'disabled' : load === null ? 'loading' : 'ready'
-  useForegroundRevalidation(checkStatus, async (fetcher) => {
+  useForegroundRevalidation({ enabled: visited, requestInProgress: load === null }, async (fetcher) => {
     const result = await loadMarket(undefined, fetcher)
     if (result.status !== 'ready') return
     setLoad((current) => current?.status === 'ready' && current.file.generatedAt === result.file.generatedAt ? current : result)
