@@ -9,6 +9,7 @@
 - 공식 가이던스(effort 문서, 2026-11-19 확인): Sonnet 5.5 에이전트형 코딩은 `medium`으로 시작해 어려우면 `high`, `low`는 채팅용. Haiku 5.5는 `medium`으로 시작, `low`는 긴 에이전트 프롬프트에서 확인을 건너뛴다. Opus 5.5는 `medium`이 기본이고 Opus 5 `high`와 같거나 낫다(모델 설정 문서). Fable 5.2는 `high`로 시작. Sol은 공식 문서를 찾지 않았다(다른 프로젝트 표의 값을 낮췄다).
 - 바꾼 것: `docs/harness/process.md`(라우팅 표, effort 적응 규칙: B를 분류 기록으로 바꾸고 A는 유지, Codex 워커 절의 제외 목록 삭제와 보완책), `AGENTS.md`, `docs/harness/routing-state.md`(단위 표 → 기록 표), `routing-state-backfill.md`(쓰이지 않는다는 머리말), `worker-brief.md`, `tools/worker-brief.mjs`(Codex effort low 허용), `.claude/hooks/require-model-effort.mjs`, `.claude/agents/data-auditor.md`(Opus), `scout.md`(medium), `.codex/`(config와 implementer Sol low, scout Luna medium, `data-auditor.toml` 추가), 관련 시험.
 - 보완책(제외 목록 삭제): 데이터·엔진·게이트웨이·장부·주문·키 경로 티켓은 `check:data`와 `data-auditor`를 필수로 하고, 브리프의 소유자 전용 명령 금지는 그대로다. Codex에는 Claude의 deny와 훅이 걸리지 않는다는 위험은 남는다.
+- 1차 검토(reviewer Opus high, 새 컨텍스트): 차단 2(Codex 데이터 업데이트 금지가 문서마다 달랐음, Codex 워커에 data-auditor 필수 단계가 전달되지 않음), 수정 권장 6. 모두 고쳤고, 재검토(새 reviewer)는 차단 0, 수정 권장 3(데이터 업데이트 티켓 문구, 감사 줄의 Opus 고정 문구와 감사 범위·체크리스트)과 선택 6이었고 ROADMAP.md의 M6·M7 검토 칸 옛 값(Opus high + Fable high)만 남기고 반영했다.
 - 실험: 앞선 "Opus medium" 값(아래 항목)은 이 표로 대체됐다. 일반 구현을 Sol low로 돌리는 것은 확인하지 못했다. 첫 티켓들의 1차 검토 결과를 `routing-state.md` 기록 표에 쌓아 본다. 시작한 티켓은 아직 없다.
 
 ## 2026-11-19: 구현자 effort 한 단계 하향 실험 (지휘 세션, Claude Sonnet 5.5)

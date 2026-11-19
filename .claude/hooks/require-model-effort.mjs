@@ -15,7 +15,7 @@ export const ROUTING = [
   'Haiku medium: finding code and records, summarizing logs and pytest output, link and format checks.',
   'Sonnet medium: ordinary implementation, tests, bug fixes, UI; Sonnet high for hard tickets (money, concurrency, data, engine, gateway, ledger, keys, locking, promotion, rollback, ambiguous specs).',
   'Opus high: planning, decomposition, CONTRACT design (xhigh when open), design and plan reviews.',
-  'Opus high also runs code review and data, calculation and security audits. Fable high only when Opus high failed twice or the owner assigns it.',
+  'Opus high also runs code review and data, calculation and security audits. Fable high only for an implementer stuck twice at Opus high, or when the owner assigns it.',
 ].join(' ');
 
 /** The command with backslash-newlines joined, `#` comments dropped and every quoted string replaced by `Q`, so

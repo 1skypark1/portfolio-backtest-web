@@ -41,6 +41,7 @@ test('every role points at this repository\'s documents and bans the owner-only 
   assert.match(impl, /data-auditor/, 'implementer names the data-auditor step');
   assert.doesNotMatch(impl, /unless the brief hands/, 'a Codex worker never runs a data update');
   assert.match(read('.codex/agents/data-auditor.toml'), /Read only/);
+  assert.match(read('.codex/agents/data-auditor.toml'), /order arming or passkey-approval bypass/);
   for (const doc of impl.match(/docs\/[\w./-]+\.md/g)) assert.ok(existsSync(root + doc), `${doc} is missing`);
 });
 
