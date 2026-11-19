@@ -7,14 +7,6 @@ import { generatedAtTime } from './generatedAge'
 import type { Manifest } from './types'
 import { revalidationFetch, useForegroundRevalidation } from './useForegroundRevalidation'
 
-async function readUpdatedLab(fetcher: typeof fetch) {
-  const result = await loadData(dataBaseUrl(), fetcher)
-  if (result.status !== 'ready') return null
-  const { dataset, manifest } = result.data
-  // A publish can replace the two files between requests, even when the market cutoff stayed the same.
-  return dataset.generatedAt === manifest.generatedAt && Number.isFinite(generatedAtTime(manifest.generatedAt)) ? result : null
-}
-
 export function useLabData() {
   const [load, setLoad] = useState<LoadResult | null>(null)
   useEffect(() => {
@@ -37,8 +29,8 @@ export function useLabData() {
   const canCheck = load !== null && (load.status !== 'ready' || served !== null)
   useForegroundRevalidation(canCheck && !reloading, async (fetcher) => {
     if (!served) {
-      const recovered = await readUpdatedLab(fetcher)
-      if (recovered) setLoad((current) => current?.status === 'ready' ? current : recovered)
+      const recovered = await loadData(undefined, fetcher)
+      if (recovered.status === 'ready') setLoad((current) => current?.status === 'ready' ? current : recovered)
       return
     }
     const result = await fetchJson(`${dataBaseUrl()}manifest.json`, fetcher)
@@ -54,8 +46,8 @@ export function useLabData() {
     reloadInProgress.current = true
     setReloading(true)
     try {
-      const result = await readUpdatedLab(revalidationFetch)
-      if (!result || result.data.manifest.generatedAt === served.manifest.generatedAt) return
+      const result = await loadData(undefined, revalidationFetch)
+      if (result.status !== 'ready' || result.data.manifest.generatedAt === served.manifest.generatedAt) return
       setLoad((current) => current?.status === 'ready' && current.data === served ? result : current)
     } finally {
       reloadInProgress.current = false

@@ -4,10 +4,11 @@ import { dataBaseUrl, loadData, loadLocalFiles, manifestError, pairError, parseD
 import type { Manifest } from './types'
 
 const dates = ['2020-01-02', '2020-01-03', '2020-01-06']
-const dataset = () => makeDataset({ dates, assets: { A: [null, 0.1, 0] } })
+const generatedAt = '2020-01-06T09:00:00Z'
+const dataset = () => ({ ...makeDataset({ dates, assets: { A: [null, 0.1, 0] } }), generatedAt })
 const manifest = (): Manifest => ({
   schemaVersion: 1,
-  generatedAt: 'x',
+  generatedAt,
   dataThrough: '2020-01-06',
   firstDate: '2020-01-02',
   dataMode: 'local',

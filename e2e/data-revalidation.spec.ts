@@ -137,6 +137,7 @@ for (const width of [402, 768, 1024, 1440]) {
       await page.clock.install({ time: MONDAY })
       const fixture = buildFixture()
       const dataset = fixture.dataset as unknown as Dataset
+      dataset.generatedAt = SUNDAY
       fixture.manifest.generatedAt = SUNDAY
       let manifestReads = 0
       let datasetReads = 0
@@ -253,6 +254,25 @@ for (const width of [402, 768, 1024, 1440]) {
       await expect(page.getByTestId('market-table')).toBeVisible()
       await page.getByTestId('tab-lab').click()
       await expect(finalValue(page)).toBeVisible()
+      await expect(notice(page)).toHaveCount(0)
+    })
+
+    test('lab recovers on return after the first load received different generations for the same close', async ({ page }) => {
+      const fixture = buildFixture()
+      const dataset = fixture.dataset as unknown as Dataset
+      dataset.generatedAt = SUNDAY
+      fixture.manifest.generatedAt = MONDAY
+      await page.route('**/data/dataset.json', (route) => route.fulfill({ json: dataset }))
+      await page.route('**/data/manifest.json', (route) => route.fulfill({ json: fixture.manifest }))
+
+      await page.goto('/#/lab')
+      await expect(page.getByTestId('missing-data')).toBeVisible()
+      await expect(finalValue(page)).toHaveCount(0)
+
+      dataset.generatedAt = MONDAY
+      await foreground(page)
+      await expect(finalValue(page)).toBeVisible()
+      await expect(freshness(page)).toContainText(FIXTURE_LAST_DATE)
       await expect(notice(page)).toHaveCount(0)
     })
 

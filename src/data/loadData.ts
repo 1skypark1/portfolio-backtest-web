@@ -2,6 +2,7 @@
 // is an expected state with its own screen rather than an error.
 
 import { datasetShapeError, EngineUnavailableError } from './datasetCheck'
+import { generatedAtTime } from './generatedAge'
 import type { Dataset } from '../engine/types'
 import type { Manifest } from './types'
 
@@ -139,6 +140,14 @@ async function readServedData(baseUrl: string, fetcher: typeof fetch): Promise<L
   const parsed = await parseData(dataset.value, manifest.value)
   if ('engineError' in parsed) return { status: 'unavailable', kind: 'engine', message: parsed.engineError }
   if ('problems' in parsed) return { status: 'missing', baseUrl, problems: parsed.problems, invalid: true }
+  const { generatedAt } = parsed.data.manifest
+  if (!Number.isFinite(generatedAtTime(generatedAt))) {
+    return { status: 'missing', baseUrl, problems: ['manifest.json의 생성 시각이 올바른 UTC 시각이 아닙니다.'], invalid: true }
+  }
+  // A publish can replace the two files between requests, even when the market cutoff stayed the same.
+  if (parsed.data.dataset.generatedAt !== generatedAt) {
+    return { status: 'missing', baseUrl, problems: ['dataset.json과 manifest.json의 생성 시각이 다릅니다. 앱에 다시 돌아오면 서버 파일을 재확인합니다.'], invalid: true }
+  }
   return { status: 'ready', data: { ...parsed.data, origin: 'served' } }
 }
 
