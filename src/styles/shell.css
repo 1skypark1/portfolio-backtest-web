@@ -950,3 +950,15 @@ b {
   min-height: var(--touch);
   min-width: var(--touch);
 }
+
+.data-update {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  font-size: var(--text-sm);
+}
+
+.display > .data-update {
+  padding-inline: calc(var(--gutter) + var(--lead)) calc(var(--gutter) + var(--safe-r));
+}

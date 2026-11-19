@@ -992,7 +992,12 @@ export function ReliabilityPanel() {
             { label: '데이터 모드', value: rowOf('데이터 모드') },
             {
               label: '데이터 최종 갱신',
-              value: `${manifest.dataThrough}까지, 파일 생성 ${manifest.generatedAt.slice(0, 10)}${data.origin === 'local-file' ? ', 직접 불러온 파일' : ''}`,
+              value: (
+                <>
+                  {manifest.dataThrough}까지, 생성 시각 <time dateTime={manifest.generatedAt}>{manifest.generatedAt}</time>
+                  {data.origin === 'local-file' ? ', 직접 불러온 파일' : ''}
+                </>
+              ),
             },
             { label: '리밸런싱 정책', value: ruleLabel(active.rebalanceRule) },
             { label: '배당 재투자', value: settings.reinvestDistributions ? '재투자' : '재투자하지 않음' },

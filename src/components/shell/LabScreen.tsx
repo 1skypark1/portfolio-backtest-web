@@ -21,6 +21,7 @@ import { NoticeBar, RunStatus } from '../RunStatus'
 import { useRun } from '../RunContext'
 import { Segmented } from '../controls'
 import { DisplayReadouts } from './DisplayReadouts'
+import { NewDataNotice, StaleDataWarning, type DataUpdate } from './DataUpdateNotice'
 import { DataFreshness } from './DataFreshness'
 import { GearIcon } from './icons'
 import { EDITOR_TAB_LABEL } from '../resultLine'
@@ -47,11 +48,12 @@ const CHART_OPTIONS = [
 
 interface Props {
   data: LoadedData
+  update: DataUpdate | null
   appWidth: number
   onOpenSettings(): void
 }
 
-export function LabScreen({ data, appWidth, onOpenSettings }: Props) {
+export function LabScreen({ data, update, appWidth, onOpenSettings }: Props) {
   const { state, dispatch } = useStore()
   const { view } = useRun()
   const [panel, setPanel] = useState<PanelId>('comp')
@@ -95,6 +97,8 @@ export function LabScreen({ data, appWidth, onOpenSettings }: Props) {
     <div className="lab" data-panel={editing} data-folded={!sideBySide && panel === 'res'} data-stale={view.isStale} data-engine-mode={view.mode} data-runs={view.runs} data-round-trip-ms={view.roundTripMs ?? undefined} data-engine-ms={view.roundTripMs === null ? undefined : view.elapsedMs} data-testid="lab">
       <h1 className="visually-hidden">실험실</h1>
       <section className="display" data-surface="dark" aria-label="결과 화면부" data-testid="display">
+        {data.origin === 'served' ? <StaleDataWarning generatedAt={data.manifest.generatedAt} /> : null}
+        {update ? <NewDataNotice {...update} /> : null}
         <div className="display__bar">
           <DataFreshness data={data} />
           <button type="button" className="display__gear" onClick={onOpenSettings} aria-label="설정 열기" data-testid="open-settings-phone">

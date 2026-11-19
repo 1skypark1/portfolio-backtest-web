@@ -1,0 +1,249 @@
+import type { Page } from '@playwright/test'
+import type { Dataset } from '../src/engine/types'
+import type { MarketFile } from '../src/lib/market'
+import { expect, test } from './fixtures'
+import { buildFixture, FIXTURE_LAST_DATE } from './fixtures/make-fixture'
+
+declare const process: {
+  env: Record<string, string | undefined>
+  getBuiltinModule(name: 'node:fs'): { readFileSync(path: string, encoding: 'utf8'): string }
+}
+
+const FRIDAY_CLOSE = '2025-03-07'
+const SUNDAY = '2025-03-09T12:00:00Z'
+const MONDAY = '2025-03-10T12:00:00Z'
+const STALE = '2025-03-05T09:00:00Z'
+const NEW_LAB_CLOSE = '2015-01-02'
+
+function foreground(page: Page) {
+  // The browser runner has a single page. Deliver the same visibility events as hiding the app and returning to it.
+  return page.evaluate(async () => {
+    const state = Object.getOwnPropertyDescriptor(document, 'visibilityState')
+    for (const visibilityState of ['hidden', 'visible']) {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: visibilityState })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    if (state) Object.defineProperty(document, 'visibilityState', state)
+    else Reflect.deleteProperty(document, 'visibilityState')
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  })
+}
+
+function nextCheck(page: Page) {
+  return page.clock.fastForward(60_000)
+}
+
+const warning = (page: Page) => page.getByTestId('stale-data-warning').filter({ visible: true })
+const notice = (page: Page) => page.getByTestId('new-data-notice')
+const freshness = (page: Page) => page.getByTestId('display').getByTestId('data-freshness')
+const finalValue = (page: Page) => page.getByTestId('kpi-final').locator('.read__value')
+
+for (const width of [402, 768, 1024, 1440]) {
+  test.describe(`foreground data at ${width}px`, () => {
+    test.use({ viewport: { width, height: 900 } })
+
+    test('market keeps its selection and zoom through a changed generation and keeps old values offline', async ({ page }) => {
+      await page.clock.install({ time: MONDAY })
+      const { readFileSync } = process.getBuiltinModule('node:fs')
+      const file = JSON.parse(readFileSync(`${process.env.PBL_E2E_FIXTURE_DIR}/market.json`, 'utf8')) as MarketFile
+      const sp500 = file.assets[0]!
+      const kospi = file.assets[1]!
+      sp500.dates[2] = FRIDAY_CLOSE
+      file.generatedAt = SUNDAY
+      let offline = false
+      let reads = 0
+      await page.route('**/data/market.json', (route) => {
+        reads++
+        return offline ? route.abort('internetdisconnected') : route.fulfill({ json: file })
+      })
+      const row = page.getByTestId('market-row-SP500')
+      await page.goto('/#/market')
+      await expect(row).toContainText('5,778.15')
+      await expect(row).toContainText(FRIDAY_CLOSE)
+      await expect(warning(page)).toHaveCount(0)
+
+      await page.getByTestId('market-period-YTD').click()
+      await page.getByTestId('market-open-KOSPI').click()
+      const chart = page.getByTestId('market-detail-chart')
+      await chart.getByRole('radio', { name: '2022' }).click({ force: true })
+      await expect(chart.getByTestId('zoom-reset')).toBeVisible()
+
+      // Changed bytes with the same generation must be ignored.
+      sp500.levels[2] = 6000
+      const same = page.waitForResponse('**/data/market.json')
+      await foreground(page)
+      await same
+      await expect(row).toContainText('5,778.15')
+      await foreground(page)
+      expect(reads).toBe(2)
+
+      file.generatedAt = STALE
+      sp500.dates.push('2025-03-10')
+      sp500.levels.push(6123.45)
+      kospi.dates.push('2025-03-05')
+      kospi.levels.push(2600)
+      await nextCheck(page)
+      await foreground(page)
+      await expect(row).toContainText('6,123.45')
+      await expect(row).toContainText('2025-03-10')
+      await expect(page.getByTestId('market-period-YTD')).toBeChecked()
+      await expect(chart.getByRole('radio', { name: '2022' })).toBeChecked()
+      await expect(chart.getByTestId('zoom-reset')).toBeVisible()
+      await expect(warning(page)).toHaveCount(1)
+      await expect(warning(page)).toContainText('서버 데이터가 5일 전 것입니다')
+      await expect(page.getByText('생성 시각이 3일을 넘게 지났습니다.', { exact: false })).toHaveCount(0)
+      await warning(page).getByRole('button', { name: '굳은 데이터 설명' }).click()
+      await expect(page.getByRole('dialog', { name: '굳은 데이터' })).toContainText('생성 시각이 3일을 넘게 지났습니다.')
+      await page.keyboard.press('Escape')
+
+      offline = true
+      await nextCheck(page)
+      const failure = page.waitForEvent('requestfailed', (request) => request.url().endsWith('/market.json'))
+      await foreground(page)
+      await failure
+      await expect(row).toContainText('6,123.45')
+      await expect(page.getByTestId('market-unreadable')).toHaveCount(0)
+      await expect(warning(page)).toHaveCount(1)
+
+      offline = false
+      file.generatedAt = MONDAY
+      await nextCheck(page)
+      await foreground(page)
+      await expect(warning(page)).toHaveCount(0)
+      expect(reads).toBe(5)
+    })
+
+    test('lab offers one reload, keeps results and edits until success, and clears the stale warning', async ({ page }) => {
+      await page.clock.install({ time: MONDAY })
+      const fixture = buildFixture()
+      const dataset = fixture.dataset as unknown as Dataset
+      fixture.manifest.generatedAt = SUNDAY
+      let manifestReads = 0
+      let datasetReads = 0
+      let offline = false
+      await page.route('**/data/manifest.json', (route) => {
+        manifestReads++
+        return offline ? route.abort('internetdisconnected') : route.fulfill({ json: fixture.manifest })
+      })
+      await page.route('**/data/dataset.json', (route) => {
+        datasetReads++
+        return offline ? route.abort('internetdisconnected') : route.fulfill({ json: dataset })
+      })
+      await page.goto('/#/lab')
+      await expect(finalValue(page)).toBeVisible()
+      const name = page.getByTestId('portfolio-name').first()
+      await name.fill('편집 중인 포트폴리오')
+      await name.press('Tab')
+      await expect(page.getByTestId('kpi-headline')).toContainText('편집 중인 포트폴리오')
+      await page.locator('.panelbar [data-p="cond"]').click()
+      const rebalance = page.getByTestId('rebalance-controls').getByTestId('rule-select')
+      await rebalance.selectOption('semiannual')
+      await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false')
+      const before = await finalValue(page).innerText()
+      await expect(freshness(page)).toContainText(FIXTURE_LAST_DATE)
+      await expect(warning(page)).toHaveCount(0)
+
+      const same = page.waitForResponse('**/data/manifest.json')
+      await foreground(page)
+      await same
+      await foreground(page)
+      expect(manifestReads).toBe(2)
+      expect(datasetReads).toBe(1)
+      await expect(notice(page)).toHaveCount(0)
+      await expect(finalValue(page)).toHaveText(before)
+
+      fixture.manifest.generatedAt = STALE
+      dataset.generatedAt = STALE
+      fixture.manifest.dataThrough = NEW_LAB_CLOSE
+      dataset.dates.push(NEW_LAB_CLOSE)
+      dataset.fx.usdkrw.push(dataset.fx.usdkrw.at(-1)!)
+      dataset.riskFree.returns.push(0)
+      for (const [id, series] of Object.entries(dataset.assets)) {
+        series.returns.push(id === 'QQQM' ? 0.25 : 0)
+        const lastSegment = series.segments.at(-1)!
+        if (lastSegment.end === FIXTURE_LAST_DATE) lastSegment.end = NEW_LAB_CLOSE
+      }
+      await nextCheck(page)
+      await foreground(page)
+      await expect(notice(page)).toHaveCount(1)
+      await expect(notice(page)).toContainText('새 데이터가 있습니다.')
+      await expect(warning(page)).toHaveCount(0)
+      await expect(finalValue(page)).toHaveText(before)
+      expect(datasetReads).toBe(1)
+
+      const reload = notice(page).getByRole('button', { name: '다시 불러오기' })
+      offline = true
+      await nextCheck(page)
+      const failure = page.waitForEvent('requestfailed', (request) => request.url().endsWith('/manifest.json'))
+      await foreground(page)
+      await failure
+      await reload.click()
+      await expect.poll(() => datasetReads).toBe(2)
+      await expect(reload).toBeEnabled()
+      await expect(finalValue(page)).toHaveText(before)
+      await expect(notice(page)).toHaveCount(1)
+      await expect(page.getByTestId('missing-data')).toHaveCount(0)
+
+      offline = false
+      // A same-date publish can expose the new manifest before the matching dataset.
+      dataset.generatedAt = SUNDAY
+      await reload.click()
+      await expect.poll(() => datasetReads).toBe(3)
+      await expect(reload).toBeEnabled()
+      await expect(notice(page)).toHaveCount(1)
+      await expect(finalValue(page)).toHaveText(before)
+
+      dataset.generatedAt = STALE
+      await reload.click()
+      await expect(notice(page)).toHaveCount(0)
+      await expect(finalValue(page)).not.toHaveText(before)
+      const updated = await finalValue(page).innerText()
+      await expect(freshness(page)).toContainText(NEW_LAB_CLOSE)
+      await expect(rebalance).toHaveValue('semiannual')
+      await page.locator('.panelbar [data-p="comp"]').click()
+      await expect(name).toHaveValue('편집 중인 포트폴리오')
+      await expect(warning(page)).toHaveCount(1)
+      await expect(warning(page)).toContainText('서버 데이터가 5일 전 것입니다')
+
+      fixture.manifest.generatedAt = MONDAY
+      dataset.generatedAt = MONDAY
+      await nextCheck(page)
+      await foreground(page)
+      await expect(notice(page)).toHaveCount(1)
+      await expect(warning(page)).toHaveCount(1)
+      await reload.click()
+      await expect(notice(page)).toHaveCount(0)
+      await expect(warning(page)).toHaveCount(0)
+      await expect(finalValue(page)).toHaveText(updated)
+      expect(datasetReads).toBe(5)
+      await page.getByRole('button', { name: '근거', exact: true }).click()
+      await expect(page.locator(`time[datetime="${MONDAY}"]`)).toHaveText(MONDAY)
+    })
+
+    test('directly imported data has no warning or foreground revalidation', async ({ page }) => {
+      await page.clock.install({ time: '2026-11-19T12:00:00Z' })
+      let manifestReads = 0
+      let datasetReads = 0
+      await page.route('**/data/manifest.json', (route) => {
+        manifestReads++
+        return route.fulfill({ status: 404 })
+      })
+      await page.route('**/data/dataset.json', (route) => {
+        datasetReads++
+        return route.fulfill({ status: 404 })
+      })
+      await page.goto('/#/lab')
+      await expect(page.getByTestId('missing-data')).toBeVisible()
+      const dir = process.env.PBL_E2E_FIXTURE_DIR!
+      await page.getByTestId('data-files').setInputFiles([`${dir}/dataset.json`, `${dir}/manifest.json`])
+      await expect(finalValue(page)).toBeVisible()
+      await expect(freshness(page)).toContainText('직접 불러온 파일')
+      await nextCheck(page)
+      await foreground(page)
+      await expect(warning(page)).toHaveCount(0)
+      await expect(notice(page)).toHaveCount(0)
+      expect(manifestReads).toBe(1)
+      expect(datasetReads).toBe(1)
+    })
+  })
+}

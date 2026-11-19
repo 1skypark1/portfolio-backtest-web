@@ -10,17 +10,22 @@ import { useBacktest } from '../state/useBacktest'
 import { MissingDataScreen } from './MissingDataScreen'
 import { RunContext } from './RunContext'
 import { UnavailableScreen } from './UnavailableScreen'
+import type { DataUpdate } from './shell/DataUpdateNotice'
 import { LabScreen } from './shell/LabScreen'
 
-interface Props {
-  load: LoadResult | null
-  onLoaded(data: LoadedData): void
-  share: ShareRequest | null
+interface LabViewProps {
+  update: DataUpdate | null
   appWidth: number
   onOpenSettings(): void
 }
 
-export function LabTab({ load, onLoaded, share, appWidth, onOpenSettings }: Props) {
+interface Props extends LabViewProps {
+  load: LoadResult | null
+  onLoaded(data: LoadedData): void
+  share: ShareRequest | null
+}
+
+export function LabTab({ load, onLoaded, share, ...viewProps }: Props) {
   if (!load) {
     return (
       <div className="splash" role="status">
@@ -30,20 +35,20 @@ export function LabTab({ load, onLoaded, share, appWidth, onOpenSettings }: Prop
   }
   if (load.status === 'unavailable') return <UnavailableScreen kind={load.kind} message={load.message} />
   if (load.status === 'missing') return <MissingDataScreen baseUrl={load.baseUrl} problems={load.problems} invalid={load.invalid} onLoaded={onLoaded} />
-  return <LabWorkbench data={load.data} share={share} appWidth={appWidth} onOpenSettings={onOpenSettings} />
+  return <LabWorkbench data={load.data} share={share} {...viewProps} />
 }
 
-function LabWorkbench({ data, share, appWidth, onOpenSettings }: { data: LoadedData; share: ShareRequest | null; appWidth: number; onOpenSettings(): void }) {
+function LabWorkbench({ data, share, ...viewProps }: LabViewProps & { data: LoadedData; share: ShareRequest | null }) {
   const knownAssets = useMemo(() => new Set(Object.keys(data.dataset.assets)), [data.dataset])
   return (
     <StoreProvider knownAssets={knownAssets} share={share}>
-      <LabRun data={data} appWidth={appWidth} onOpenSettings={onOpenSettings} />
+      <LabRun data={data} {...viewProps} />
     </StoreProvider>
   )
 }
 
 // One run feeds everything under it, so the display, the panels and the detail charts always agree.
-function LabRun({ data, appWidth, onOpenSettings }: { data: LoadedData; appWidth: number; onOpenSettings(): void }) {
+function LabRun({ data, ...viewProps }: LabViewProps & { data: LoadedData }) {
   const { state } = useStore()
   const view = useBacktest(data.dataset, state.portfolios, state.settings)
   const money = useMemo(() => createMoney(view.conversion.displayCurrency, view.conversion.factor), [view.conversion.displayCurrency, view.conversion.factor])
@@ -58,7 +63,7 @@ function LabRun({ data, appWidth, onOpenSettings }: { data: LoadedData; appWidth
   }
   return (
     <RunContext.Provider value={run}>
-      <LabScreen data={data} appWidth={appWidth} onOpenSettings={onOpenSettings} />
+      <LabScreen data={data} {...viewProps} />
     </RunContext.Provider>
   )
 }

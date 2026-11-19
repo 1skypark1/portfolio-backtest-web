@@ -17,7 +17,7 @@ import { isAccountTab } from '../router/tabs'
 export { daysSince } from './shell/DataFreshness'
 
 export function AppShell() {
-  const { load, setLoad } = useLabData()
+  const { load, setLoad, update } = useLabData()
   // The address names the tab (`#/rebalance`), so a notification can open a screen and Back returns to the last tab.
   const [tab, setTab] = useState<TabId>(initialTab)
   // A share link waits here until the lab, which owns the configuration, is open to take it.
@@ -45,7 +45,7 @@ export function AppShell() {
         <main className="view">
           {/* The lab stays mounted behind another tab, so coming back finds the panel, chart and zoom as they were. */}
           <div className="view__pane" hidden={tab !== 'lab'}>
-            <LabTab load={load} onLoaded={(data) => setLoad({ status: 'ready', data })} share={share} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />
+            <LabTab load={load} update={update} onLoaded={(data) => setLoad({ status: 'ready', data })} share={share} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />
           </div>
           {tab === 'market' && !current.locked ? <MarketScreen /> : null}
           {isAccountTab(tab) && !current.locked ? <AccountScreen tab={tab} onOpenTab={select} /> : null}

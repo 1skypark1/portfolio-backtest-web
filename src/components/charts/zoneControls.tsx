@@ -67,24 +67,27 @@ export interface ChartZoom {
 
 /**
  * Zoom position kept outside React state so a drag does not rebuild the chart option, yet survives the rebuilds that a
- * log/linear toggle or a theme change cause. A new date range (the reader changed the period) starts over at the full range.
+ * log/linear toggle or a theme change cause. A new date range starts at the full range, except when the market
+ * adds observations around a range the reader can still inspect.
  */
-export function useChartZoom(dates: readonly string[]): ChartZoom {
+export function useChartZoom(dates: readonly string[], { keepZoomOnExtension = false } = {}): ChartZoom {
   const first = dates[0] ?? ''
   const last = dates[dates.length - 1] ?? ''
-  const rangeKey = `${first}|${last}`
   const range = useRef<ZoomRange | null>(null)
   const [version, setVersion] = useState(0)
   const [settled, setSettled] = useState<ZoomRange | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
   const [active, setActive] = useState<ShortcutId | null>('all')
-  const [seen, setSeen] = useState(rangeKey)
-  if (seen !== rangeKey) {
-    setSeen(rangeKey)
-    range.current = null
-    setSettled(null)
-    setActive('all')
+  const [seen, setSeen] = useState({ first, last })
+  if (first !== seen.first || last !== seen.last) {
+    setSeen({ first, last })
+    const extended = keepZoomOnExtension && seen.first !== '' && first <= seen.first && last >= seen.last
+    if (!extended) {
+      range.current = null
+      setSettled(null)
+      setActive('all')
+    }
   }
 
   const shortcuts = useMemo(() => {

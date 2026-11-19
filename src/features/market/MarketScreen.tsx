@@ -7,6 +7,8 @@ import '../account/account.css'
 import './look.css'
 import './market.css'
 import { loadMarket, type MarketLoad } from '../../data/loadMarket'
+import { useForegroundRevalidation } from '../../data/useForegroundRevalidation'
+import { StaleDataWarning } from '../../components/shell/DataUpdateNotice'
 import { HelpTip } from '../../components/HelpTip'
 import { pct, plain, signedPct } from '../../lib/format'
 import { MarketChart } from './MarketChart'
@@ -25,7 +27,9 @@ const UPDATE_COMMAND = '.venv/bin/python scripts/update_data.py --incremental'
 /** Today as the screen counts it: the UTC date, like the freshness line of the lab, so the viewer's time zone cannot move a day. */
 const utcToday = () => new Date().toISOString().slice(0, 10)
 
-export function MarketScreen({ load = () => loadMarket() }: { load?: () => Promise<MarketLoad> }) {
+const readMarket = (fetcher?: typeof fetch) => loadMarket(undefined, fetcher)
+
+export function MarketScreen({ load = readMarket }: { load?: typeof readMarket }) {
   const [state, setState] = useState<MarketLoad | null>(null)
   useEffect(() => {
     let current = true
@@ -38,6 +42,11 @@ export function MarketScreen({ load = () => loadMarket() }: { load?: () => Promi
     // Opened once per visit to the tab: the tab is unmounted when another one is chosen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  useForegroundRevalidation(state?.status === 'ready', async (fetcher) => {
+    const result = await load(fetcher)
+    if (result.status !== 'ready') return
+    setState((current) => current?.status === 'ready' && current.file.generatedAt !== result.file.generatedAt ? result : current)
+  })
   return <MarketView state={state} />
 }
 
@@ -49,6 +58,7 @@ export function MarketView({ state, today = utcToday() }: { state: MarketLoad | 
     <div className="acct mkt" data-testid="market">
       <div className="acct__in">
         <h1 className="acct-h1">시장</h1>
+        {state?.status === 'ready' ? <StaleDataWarning generatedAt={state.file.generatedAt} /> : null}
         {stale === null ? null : (
           <p className="mkt__stale" role="status" data-testid="market-stale">
             {`가장 최근 기준일 ${stale.asOf}, ${stale.behind}거래일 지남(기준 ${stale.limit}거래일)`}
@@ -135,8 +145,8 @@ function MarketTable({ rows, series, period, sort, onSort }: { rows: readonly Ma
   const detail = useRef<HTMLElement>(null)
   const opened = series.find((s) => s.id === openId) ?? null
   useEffect(() => {
-    if (opened) detail.current?.scrollIntoView?.({ block: 'nearest' })
-  }, [opened])
+    if (openId) detail.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [openId])
   // Closing hands focus back to the row's name button, which the chart's own controls would otherwise drop to the page.
   const close = (): void => {
     const id = openId
