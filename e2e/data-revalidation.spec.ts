@@ -42,6 +42,56 @@ for (const width of [402, 768, 1024, 1440]) {
   test.describe(`foreground data at ${width}px`, () => {
     test.use({ viewport: { width, height: 900 } })
 
+    test('market and lab revalidate a return while their first responses are pending', async ({ page }) => {
+      await page.clock.install({ time: MONDAY })
+      const { readFileSync } = process.getBuiltinModule('node:fs')
+      const initialMarket = JSON.parse(readFileSync(`${process.env.PBL_E2E_FIXTURE_DIR}/market.json`, 'utf8')) as MarketFile
+      initialMarket.generatedAt = SUNDAY
+      const sp500 = initialMarket.assets[0]!
+      const updatedSp500 = { ...sp500, dates: [...sp500.dates, '2025-03-10'], levels: [...sp500.levels, 6123.45] }
+      const market = { ...initialMarket, generatedAt: MONDAY, assets: [updatedSp500, ...initialMarket.assets.slice(1)] }
+      const { dataset, manifest } = buildFixture()
+      manifest.generatedAt = SUNDAY
+      let releaseInitial!: () => void
+      const initialResponse = new Promise<void>((resolve) => { releaseInitial = resolve })
+      let marketReads = 0
+      let manifestReads = 0
+      let datasetReads = 0
+      await page.route('**/data/market.json', async (route) => {
+        if (++marketReads === 1) {
+          await initialResponse
+          return route.fulfill({ json: initialMarket })
+        }
+        return route.fulfill({ json: market })
+      })
+      await page.route('**/data/manifest.json', async (route) => {
+        if (++manifestReads === 1) {
+          await initialResponse
+          return route.fulfill({ json: manifest })
+        }
+        return route.fulfill({ json: { ...manifest, generatedAt: MONDAY } })
+      })
+      await page.route('**/data/dataset.json', (route) => {
+        datasetReads++
+        return route.fulfill({ json: { ...dataset, generatedAt: SUNDAY } })
+      })
+
+      await page.goto('/#/market')
+      try {
+        await expect.poll(() => [marketReads, manifestReads]).toEqual([1, 1])
+        await foreground(page)
+        await foreground(page)
+      } finally {
+        releaseInitial()
+      }
+      await expect(page.getByTestId('market-row-SP500')).toContainText('6,123.45')
+      await page.getByTestId('tab-lab').click()
+      await expect(finalValue(page)).toBeVisible()
+      await expect(notice(page)).toHaveCount(1)
+      await foreground(page)
+      expect([marketReads, manifestReads, datasetReads]).toEqual([2, 2, 1])
+    })
+
     test('market keeps its selection and zoom through a changed generation and keeps old values offline', async ({ page }) => {
       await page.clock.install({ time: MONDAY })
       const { readFileSync } = process.getBuiltinModule('node:fs')

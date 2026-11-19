@@ -26,8 +26,9 @@ export function useLabData() {
   const [reloading, setReloading] = useState(false)
   const reloadInProgress = useRef(false)
 
-  const canCheck = load !== null && (load.status !== 'ready' || served !== null)
-  useForegroundRevalidation(canCheck && !reloading, async (fetcher) => {
+  const canCheck = load?.status !== 'ready' || served !== null
+  const checkStatus = !canCheck || reloading ? 'disabled' : load === null ? 'loading' : 'ready'
+  useForegroundRevalidation(checkStatus, async (fetcher) => {
     if (!served) {
       const recovered = await loadData(undefined, fetcher)
       if (recovered.status === 'ready') setLoad((current) => current?.status === 'ready' ? current : recovered)
