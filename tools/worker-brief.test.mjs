@@ -77,11 +77,11 @@ test('a Claude brief fills the six inputs and the title, and marks the human slo
   ].join('\n'));
 });
 
-const codex = { ...inputs, agent: 'codex', model: 'gpt-6.1-sol', effort: 'medium', spec: 32 };
+const codex = { ...inputs, agent: 'codex', model: 'gpt-6.2-sol', effort: 'medium', spec: 32 };
 
 test('a Codex brief takes the Codex block lines in place of the template lines and the codex/ branch', () => {
   assert.equal(render(DOC, codex), [
-    '# 티켓 #61: 브리프 생성기 (new), Codex gpt-6.1-sol medium',
+    '# 티켓 #61: 브리프 생성기 (new), Codex gpt-6.2-sol medium',
     '',
     '## 따를 스킬',
     '',
@@ -108,7 +108,7 @@ test('the Claude and Codex briefs differ only in the agent lines', () => {
   const claudeLines = render(DOC, inputs).split('\n'), codexLines = render(DOC, { ...codex, effort: 'high', spec: undefined }).split('\n');
   const changed = codexLines.filter((line) => !claudeLines.includes(line));
   assert.deepEqual(changed, [
-    '# 티켓 #61: 브리프 생성기 (new), Codex gpt-6.1-sol high',
+    '# 티켓 #61: 브리프 생성기 (new), Codex gpt-6.2-sol high',
     'Skill 도구가 없으므로 `implement #61`을 파일로 읽는다.',
     '- 체크아웃: 브랜치 `codex/61-brief-generator`, 기준은 `main` `5fb30a1`.',
     '- 이 세션은 승인 없이 돈다.',
@@ -136,7 +136,7 @@ const good = filled(render(DOC, inputs));
 test('a filled brief and its own start command pass every check', () => {
   assert.deepEqual(run(good), []);
   const codexBrief = filled(render(DOC, codex));
-  assert.deepEqual(run(codexBrief, start({ agent: 'codex', model: 'gpt-6.1-sol', effort: 'medium', branch: 'codex/61-brief-generator' })), []);
+  assert.deepEqual(run(codexBrief, start({ agent: 'codex', model: 'gpt-6.2-sol', effort: 'medium', branch: 'codex/61-brief-generator' })), []);
 });
 
 test('title-command: the start command must name the title\'s agent, model and effort', () => {
@@ -227,7 +227,7 @@ test('new without --out prints the brief; a failed title read exits 1', async ()
 test('bad usage exits 2 without reading anything', async () => {
   const without = (flag) => { const i = NEW.indexOf(flag); return [...NEW.slice(0, i), ...NEW.slice(i + 2)]; };
   const set = (flag, value) => NEW.map((word, i) => (NEW[i - 1] === flag ? value : word));
-  for (const argv of [[], ['new'], ['other'], without('--base'), without('--slug'), set('--model', 'gpt-6.1-sol'),
+  for (const argv of [[], ['new'], ['other'], without('--base'), without('--slug'), set('--model', 'gpt-6.2-sol'),
     set('--agent', 'codex'), set('--model', 'gpt-6.1-terra'), set('--effort', 'huge'), set('--base', 'main'),
     set('--slug', 'Brief_Generator'), set('--number', '0'), [...NEW, '--spec', 'x'], [...NEW, '--unknown', '1'],
     ['check', '--brief', 'b.md'], ['check', '--command', 'x'], ['check', '--brief', 'b.md', '--command', 'x', '--allow', 'a']]) {
@@ -290,14 +290,14 @@ test('real template: a Claude brief fills the fixed lines and leaves the nine hu
 
 test('real template: a Codex brief differs from the Claude brief only in the agent lines', () => {
   const claudeLines = render(REAL, realInputs).split('\n');
-  const brief = render(REAL, { ...realInputs, agent: 'codex', model: 'gpt-6.1-sol' });
+  const brief = render(REAL, { ...realInputs, agent: 'codex', model: 'gpt-6.2-sol' });
   const only = brief.split('\n').filter((line) => !claudeLines.includes(line));
   const starts = ['# 티켓 #61: 브리프 생성기와 시작 전 검사 (', 'Skill 도구가 없으므로 `~/.claude/pl', '- 체크아웃: 지금 시작한 디렉터리(Paradev ',
     '- 이 세션은 승인과 샌드박스 없이 돈다(`--d', '- 하지 않는 것: force push, 이력', '- 티켓이 제외 목록(엔진 크레이트, `scr',
     '- 문서는 한국어, 코드와 주석과 커밋 메시지는 영', '4. 병합(process.md "구현 세션의 병합'];
   assert.deepEqual(only.map((line, i) => line.startsWith(starts[i]) ? starts[i] : line), starts);
   assert.equal(brief.split('\n').length, claudeLines.length + 1, 'the exclusion line is the one added line');
-  assert.match(brief, /^# 티켓 #61: .* \(new\), Codex gpt-6\.1-sol high$/m);
+  assert.match(brief, /^# 티켓 #61: .* \(new\), Codex gpt-6\.2-sol high$/m);
   assert.match(brief, /`Co-Authored-By: Codex <noreply@openai\.com>`/);
   assert.match(brief, /데이터 업데이트 실행\(어떤 경우에도\)/);
   assert.match(brief, /  - `pbl resume`, `pbl ack`/, 'the owner-only list stays under the Codex permission line');
@@ -315,16 +315,16 @@ test('CLI: help, and new and check on the real template without gh', () => {
   const cmd = (...args) => spawnSync(process.execPath, [tool, ...args], { encoding: 'utf8', env: { ...process.env, PATH: '' } });
   const help = cmd('--help');
   assert.equal(help.status, 0, help.stderr);
-  assert.match(help.stdout, /gpt-6\.1-sol \(codex\)/);
+  assert.match(help.stdout, /versioned Sol model ID \(codex\)/);
   assert.equal(cmd('new').status, 2);
   const dir = mkdtempSync(join(tmpdir(), 'worker-brief-'));
   try {
     const brief = join(dir, 'brief.md');
-    const made = cmd('new', '--number', '61', '--slug', 'brief-generator', '--agent', 'codex', '--model', 'gpt-6.1-sol', '--effort', 'medium',
+    const made = cmd('new', '--number', '61', '--slug', 'brief-generator', '--agent', 'codex', '--model', 'gpt-6.2-sol', '--effort', 'medium',
       '--base', '5fb30a1', '--title', '브리프 생성기', '--out', brief);
     assert.equal(made.status, 0, made.stderr);
     const checked = cmd('check', '--brief', brief, '--command',
-      `superset workspaces create --local --name "#61 x" --branch codex/61-brief-generator --agent codex --model gpt-6.1-sol --effort medium --prompt "Read ${brief} and follow it."`);
+      `superset workspaces create --local --name "#61 x" --branch codex/61-brief-generator --agent codex --model gpt-6.2-sol --effort medium --prompt "Read ${brief} and follow it."`);
     assert.equal(checked.status, 1);
     assert.equal(checked.stdout.trim().split('\n').at(-1), '9 problems');
     assert.match(checked.stdout, /:7: \[slots\] unfilled: ⟦채울 칸: 명세⟧/);
@@ -347,7 +347,7 @@ test('model-name: a brief without a Co-Authored-By trailer fails; with an unknow
 });
 
 test('a Codex worker takes medium or high effort only', async () => {
-  const argv = ['new', '--number', '61', '--slug', 's', '--agent', 'codex', '--model', 'gpt-6.1-sol', '--title', 't', '--base', '5fb30a1', '--effort'];
+  const argv = ['new', '--number', '61', '--slug', 's', '--agent', 'codex', '--model', 'gpt-6.2-sol', '--title', 't', '--base', '5fb30a1', '--effort'];
   assert.equal((await cli([...argv, 'low'])).code, 2);
   assert.equal((await cli([...argv, 'xhigh'])).code, 2);
   assert.equal((await cli([...argv, 'high'])).code, 0);

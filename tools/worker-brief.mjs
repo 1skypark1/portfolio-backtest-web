@@ -31,15 +31,21 @@ const modelEntry = (agent, name) => ({ agent, name, trailer: trailerFor(agent, n
 
 /** Model flag → the names a brief writes. `name` goes in the title after the agent word; `trailer` is the commit
  * trailer's author. Sources: banners "Haiku 5.5 / Sonnet 5.5 / Opus 5.5 with … effort" (process.md "워커: 시작부터
- * 보관까지" step 3); "Claude Fable 5.2" in history.md headings; the Codex 칸 of worker-brief.md for `gpt-6.1-sol`
- * (title "Codex gpt-6.1-sol", trailer "Codex <noreply@openai.com>"); the template's anthropic trailer address. */
+ * 보관까지" step 3); "Claude Fable 5.2" in history.md headings; the Codex 칸 of worker-brief.md for a versioned Sol ID
+ * (title "Codex <Sol model ID>", trailer "Codex <noreply@openai.com>"); the template's anthropic trailer address. */
 export const MODELS = {
   haiku: modelEntry('claude', 'Haiku 5.5'),
   sonnet: modelEntry('claude', 'Sonnet 5.5'),
   opus: modelEntry('claude', 'Opus 5.5'),
   fable: modelEntry('claude', 'Fable 5.2'),
-  'gpt-6.1-sol': modelEntry('codex', 'gpt-6.1-sol'),
 };
+
+const SOL_ID = /^gpt-\d+(?:\.\d+)*-sol$/;
+function lookupModel(id) {
+  if (Object.hasOwn(MODELS, id)) return MODELS[id];
+  if (typeof id === 'string' && SOL_ID.test(id)) return modelEntry('codex', id);
+  return undefined;
+}
 
 const BRANCH_SLOT = 'claude/<N>-<slug>'; // the template writes every branch this way; a Codex brief takes codex/
 const MARK = (text) => `⟦채울 칸: ${text}⟧`;
@@ -55,7 +61,7 @@ function fences(doc) {
 /** Fill a template's slots. A slot the inputs decide is filled; a slot left for the conductor (any `<…>` holding Korean
  * text) becomes a visible ⟦채울 칸: …⟧ mark; an ASCII `<…>` (`<pid>`, an e-mail address) is literal text. */
 function fill(text, inputs) {
-  const { name, trailer } = MODELS[inputs.model];
+  const { name, trailer } = lookupModel(inputs.model);
   let out = text;
   if (inputs.agent === 'codex') out = out.replaceAll(BRANCH_SLOT, 'codex/<N>-<slug>');
   const values = {
@@ -227,7 +233,8 @@ function parseTitle(template, briefLines) {
   const match = titlePattern(template).exec(briefLines[index] ?? '');
   if (!match) return { line: Math.max(index + 1, 1), parsed: false };
   const { number, agent, model, effort } = match.groups;
-  const flag = Object.entries(MODELS).find(([, m]) => AGENT_WORD[m.agent] === agent && m.name === model)?.[0] ?? null;
+  const claudeFlag = Object.entries(MODELS).find(([, m]) => AGENT_WORD[m.agent] === agent && m.name === model)?.[0];
+  const flag = agent === 'Codex' && SOL_ID.test(model) ? model : claudeFlag ?? null;
   const agentKey = Object.keys(AGENT_WORD).find((key) => AGENT_WORD[key] === agent);
   return { line: index + 1, parsed: true, number: Number(number), agent, agentKey, model, effort, flag };
 }
@@ -239,7 +246,7 @@ function checkTitleCommand({ template, title, cmd, add }) {
     add('brief', title.line, 'title-command', `the title does not follow the template's title line "${line}"`);
     return;
   }
-  if (!title.flag) add('brief', title.line, 'title-command', `the title's model "${title.agent} ${title.model}" is not one of: ${Object.values(MODELS).map((m) => `${AGENT_WORD[m.agent]} ${m.name}`).join(', ')}`);
+  if (!title.flag) add('brief', title.line, 'title-command', `the title's model "${title.agent} ${title.model}" is not one of: ${Object.values(MODELS).map((m) => `${AGENT_WORD[m.agent]} ${m.name}`).join(', ')}, or a versioned Sol model ID (codex)`);
   const { flags } = cmd;
   const missing = ['agent', 'model', 'effort'].filter((name) => !flags[name]?.value);
   if (missing.length) add('command', cmd.startLine, 'title-command', `the start command has no ${missing.map((name) => `--${name}`).join(', ')}`);
@@ -288,12 +295,12 @@ function checkModelName({ brief, title, cmd, add }) {
     const line = lineAt(brief, match.index);
     if (trailer !== expected)
       add('brief', line, 'model-name', `the trailer names "${trailer}", but the title says ${title.agent} ${title.model}${title.flag ? ` (${expected})` : ''}`);
-    const commandModel = MODELS[flags.model?.value];
+    const commandModel = lookupModel(flags.model?.value);
     if (!title.flag && commandModel && trailer !== commandModel.trailer)
       add('command', flags.model.line, 'model-name', `--model ${flags.model.value} is "${commandModel.trailer}", but the brief's trailer (line ${line}) says "${trailer}"`);
   }
-  if (flags.model?.value && !MODELS[flags.model.value])
-    add('command', flags.model.line, 'model-name', `--model ${flags.model.value} is not one of: ${Object.keys(MODELS).join(', ')}`);
+  if (flags.model?.value && !lookupModel(flags.model.value))
+    add('command', flags.model.line, 'model-name', `--model ${flags.model.value} is not one of: ${Object.keys(MODELS).join(', ')}, or a versioned Sol model ID (codex)`);
 }
 
 /** slots: no ⟦채울 칸: …⟧ mark and no template slot (`<…>` holding Korean text) is left. */
@@ -344,7 +351,7 @@ new: write a worker brief from the template in docs/harness/worker-brief.md. The
      effort, the ticket number, the branch (claude/ or codex/ N-SLUG), the base SHA and the commit trailer; for codex the
      template takes the lines of the document's Codex block. Every other slot is left as a ⟦채울 칸: …⟧ mark for the
      conductor, and listed with its line.
-  --model: ${Object.entries(MODELS).map(([flag, m]) => `${flag} (${m.agent})`).join(', ')}.
+  --model: ${Object.entries(MODELS).map(([flag, m]) => `${flag} (${m.agent})`).join(', ')}, or a versioned Sol model ID (codex).
   --effort: low, medium, high, xhigh or max (codex: medium or high). --base: the short SHA of origin/main. --slug: lowercase words joined by -.
   --title: the ticket title; without it, read with \`gh issue view N --json title\`. --spec M: the parent spec issue
      (else its slot is left to fill). --out: write there (creating its directory) and list the slots; without it, print
@@ -364,7 +371,7 @@ const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const CODEX_EFFORTS = ['medium', 'high']; // Sol medium, high for locking, promotion or rollback (process.md "Codex 워커")
 const VALID = {
   number: (v) => POSITIVE.test(v), spec: (v) => POSITIVE.test(v), slug: (v) => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(v),
-  agent: (v) => v in AGENT_WORD, model: (v) => Object.hasOwn(MODELS, v), effort: (v) => EFFORTS.includes(v),
+  agent: (v) => v in AGENT_WORD, model: (v) => Boolean(lookupModel(v)), effort: (v) => EFFORTS.includes(v),
   base: (v) => /^[0-9a-f]{7,40}$/.test(v), title: (v) => v.trim() !== '' && !v.includes('\n'), out: (v) => v !== '',
   brief: (v) => v !== '', command: (v) => v.trim() !== '', 'command-file': (v) => v !== '',
   allow: (v) => v.split(',').every((n) => POSITIVE.test(n)),
@@ -389,7 +396,7 @@ function parse(argv) {
     i += 1;
   }
   if (!spec.required.every((name) => name in values)) return null;
-  if (mode === 'new' && MODELS[values.model].agent !== values.agent) return null;
+  if (mode === 'new' && lookupModel(values.model).agent !== values.agent) return null;
   if (mode === 'new' && values.agent === 'codex' && !CODEX_EFFORTS.includes(values.effort)) return null;
   if (mode === 'check' && ('command' in values) === ('command-file' in values)) return null;
   return { mode, values };

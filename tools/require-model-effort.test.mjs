@@ -56,7 +56,7 @@ test('a Paradev worker start without --model or --effort is denied', () => {
 
 test('a Paradev start with both flags, or one that cannot take them, is allowed', () => {
   assert.equal(decide(bash(`${create} --model sonnet --effort medium`)), null);
-  assert.equal(decide(bash(`${create} --model=gpt-6.1-sol --effort=high`)), null);
+  assert.equal(decide(bash(`${create} --model=gpt-6.2-sol --effort=high`)), null);
   assert.equal(decide(bash('superset workspaces create --local --project p --branch claude/x')), null);
   assert.equal(decide(bash('superset agents create --workspace w --local --agent superset --prompt p')), null);
   assert.equal(decide(bash('superset agents create --workspace w --local --agent claude --resume-session s')), null);
@@ -122,7 +122,7 @@ test('a Codex start is judged like a Claude one and the denial carries this proj
   assert.match(reason, /모델과 effort 라우팅.*F1/);
   assert.match(reason, /Codex: Sol medium \(high for locking, promotion or rollback\)/);
   assert.match(reason, /Sonnet medium/);
-  assert.equal(decide(bash(`${codex} --model gpt-6.1-sol --effort medium`)), null);
+  assert.equal(decide(bash(`${codex} --model gpt-6.2-sol --effort medium`)), null);
   assert.match(decide(bash(`${codex} --effort medium`)), /needs --model/);
 });
 

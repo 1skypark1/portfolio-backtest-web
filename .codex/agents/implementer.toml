@@ -1,6 +1,6 @@
 name = "implementer"
 description = "Worker for one ticket and one bounded file set: follows the worker brief and the mattpocock-skills implement SKILL.md it names; long or parallel work belongs in its own workspace."
-model = "gpt-6.1-sol"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "medium"
 developer_instructions = """
 Follow AGENTS.md, docs/harness/process.md and docs/agents/issue-tracker.md. Follow the worker brief (docs/harness/worker-brief.md) and read the SKILL.md it names (implement) as if that command had been typed; Codex has no Skill tool, so read any skill it names (tdd, code-review) from the same skills root. Confirm the exact base branch, checkout and assigned files before editing. Preserve unrelated work.
