@@ -213,7 +213,7 @@ async fn a_state_change_needs_the_serve_origin_and_the_marker() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_forged_serve_identity_changes_nothing() {
-    let w = start_web_with(fixed(), Some("owner@example.com")).await;
+    let w = start_web_with(fixed(), Some("owner@example.com"), None).await;
     // another login name is refused at the door
     let r = w
         .raw(
@@ -906,7 +906,9 @@ async fn the_app_is_served_without_login_under_the_policy() {
     assert_eq!(r.header("x-content-type-options"), Some("nosniff"));
     let r = w.req("GET", "/data/series.json", None, None).await;
     assert_eq!(r.status, 200);
+    assert_eq!(r.json(), serde_json::json!({"lab": true}));
     assert_eq!(r.header("content-type"), Some("application/json"));
+    assert_eq!(r.header("cache-control"), Some("no-store"));
     // the policy is on errors too
     let r = w.req("GET", "/api/v1/status", None, None).await;
     assert_eq!(r.status, 401);
@@ -925,6 +927,96 @@ async fn the_app_is_served_without_login_under_the_policy() {
     assert_eq!(
         w.req("POST", "/index.html", None, Some("{}")).await.status,
         405
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_separate_data_dir_serves_only_data_requests_without_falling_back() {
+    let data_dir = tempdir("separate-data");
+    std::fs::write(data_dir.join("series.json"), r#"{"lab":"fresh"}"#).unwrap();
+    std::fs::write(data_dir.join("index.html"), "not the app").unwrap();
+    let w = start_web_with(fixed(), None, Some(&data_dir)).await;
+
+    let series = w.req("GET", "/data/series.json", None, None).await;
+    assert_eq!(series.status, 200);
+    assert_eq!(series.json(), serde_json::json!({"lab": "fresh"}));
+    assert_eq!(series.header("content-type"), Some("application/json"));
+    assert_eq!(series.header("cache-control"), Some("no-store"));
+
+    let html = w.req("GET", "/data/index.html", None, None).await;
+    assert_eq!(html.status, 200);
+    assert_eq!(
+        html.header("content-type"),
+        Some("application/octet-stream")
+    );
+    assert_eq!(html.header("x-content-type-options"), Some("nosniff"));
+    assert_eq!(
+        html.header("content-security-policy"),
+        Some("sandbox; default-src 'none'")
+    );
+
+    let home = w.req("GET", "/", None, None).await;
+    assert_eq!(home.status, 200);
+    assert_eq!(home.text(), "<html><body>lab</body></html>");
+    assert_eq!(w.req("GET", "/series.json", None, None).await.status, 404);
+    assert_eq!(w.req("GET", "/data/", None, None).await.status, 404);
+
+    std::fs::write(w.app_dir.join("data/old.json"), "{}").unwrap();
+    let missing = w.req("GET", "/data/old.json", None, None).await;
+    assert_eq!(missing.status, 404);
+    assert_eq!(missing.header("cache-control"), Some("no-store"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_separate_data_dir_rejects_invalid_paths_and_non_files() {
+    let parent = tempdir("data-paths");
+    let data_dir = parent.join("served");
+    std::fs::create_dir_all(data_dir.join("nested")).unwrap();
+    std::fs::write(data_dir.join("nested/value.json"), "{}").unwrap();
+    std::fs::write(data_dir.join(".hidden"), "hidden fixture").unwrap();
+    std::fs::write(parent.join("marker.json"), "{}").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(parent.join("marker.json"), data_dir.join("link.json")).unwrap();
+    let w = start_web_with(fixed(), None, Some(&data_dir)).await;
+
+    assert_eq!(
+        w.req("GET", "/data/nested/value.json", None, None)
+            .await
+            .status,
+        200
+    );
+    for path in [
+        "/data/../marker.json",
+        "/data/%2e%2e/marker.json",
+        "/data/.hidden",
+        "/data/nested/",
+        "/data//nested/value.json",
+    ] {
+        assert_eq!(w.req("GET", path, None, None).await.status, 404, "{path}");
+    }
+    #[cfg(unix)]
+    assert_eq!(
+        w.req("GET", "/data/link.json", None, None).await.status,
+        404
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_data_dir_that_resolves_to_private_storage_is_skipped() {
+    let parent = tempdir("data-root-change");
+    let data_dir = parent.join("served");
+    let w = start_web_with(fixed(), None, Some(&data_dir)).await;
+    assert_eq!(
+        w.req("GET", "/data/series.json", None, None).await.status,
+        404
+    );
+
+    std::fs::write(w.h.dir.join("fixture.json"), "{}").unwrap();
+    std::os::unix::fs::symlink(&w.h.dir, &data_dir).unwrap();
+    assert_eq!(
+        w.req("GET", "/data/fixture.json", None, None).await.status,
+        404
     );
 }
 

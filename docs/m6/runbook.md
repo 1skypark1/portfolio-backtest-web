@@ -55,7 +55,14 @@ sudo -u <SVC> -H cp /usr/local/lib/pbl/settings.example.json "/Users/<SVC>/Libra
 sudo -u <SVC> -H nano "/Users/<SVC>/Library/Application Support/pbl/settings.json"
 ```
 
-`REPLACE_`로 시작하는 값을 모두 바꾼다. `origin`과 `rpId`는 같은 호스트(`<기기>.<tailnet>.ts.net`), `ownerLogin`은 Tailscale 로그인 이름, `vapidSubject`는 `mailto:` 주소다. 모르는 키를 쓰면 시작이 거부된다. 확인:
+`REPLACE_`로 시작하는 값을 모두 바꾼다. `origin`과 `rpId`는 같은 호스트(`<기기>.<tailnet>.ts.net`), `ownerLogin`은 Tailscale 로그인 이름, `vapidSubject`는 `mailto:` 주소다. 모르는 키를 쓰면 시작이 거부된다.
+
+- `dataDir`은 `/data/` 요청에 쓰는 별도 폴더다. 원본 체크아웃의 `public/data` 절대 경로로 지정하면, 게이트웨이는 매일 갱신되는 시장·실험실 데이터를 바로 읽는다. 앱 파일은 `appDir`에서 읽는다. 체크아웃을 옮기면 `dataDir`도 새 경로로 바꾼다.
+- 서비스 사용자(`<SVC>`, 기본 `pblsvc`)가 `dataDir`까지의 상위 폴더를 통과하고 데이터 파일을 읽을 수 있어야 한다. 로그인 없이 제공해도 되는 파일만 이 폴더에 둔다. 폴더나 파일이 없거나 읽을 수 없으면 요청은 404다. `dataDir` 설정을 생략하면 `appDir/data`를 사용한다.
+- 별도 폴더의 JSON은 JSON으로 응답하고, 나머지 파일은 브라우저가 실행할 수 없는 바이너리 형식으로 제공한다.
+- 요청을 처리하는 동안 `dataDir`의 상위 디렉터리가 심볼릭 링크로 바뀌는 경합은 막지 못한다. `dataDir` 경로에 쓸 수 있는 소유자 계정 권한이 전제이며 기존 `appDir` 서빙도 같은 한계가 있다([2026-11-19 소유자 결정](../decisions.md#게이트웨이-datadir의-디렉터리-교체-경합-2026-11-19-64)).
+
+자리표시자가 남았는지 확인한다.
 
 ```bash
 sudo -u <SVC> -H grep -c REPLACE_ "/Users/<SVC>/Library/Application Support/pbl/settings.json"   # 0이어야 한다

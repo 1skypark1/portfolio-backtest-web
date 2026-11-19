@@ -44,6 +44,21 @@ fn ready(tag: &str) -> std::path::PathBuf {
     dir
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn the_service_starts_when_the_configured_data_dir_is_missing() {
+    let dir = ready("nodata");
+    let data_dir = tempdir("data-dir-parent").join("not-created");
+    let path = dir.join("settings.json");
+    let mut config: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    config["dataDir"] = serde_json::json!(data_dir);
+    std::fs::write(path, config.to_string()).unwrap();
+
+    let running = run::start(opts(&dir)).await.expect("start without dataDir");
+    assert!(!data_dir.exists());
+    running.stop();
+}
+
 async fn refused(o: Options) -> Code {
     match run::start(o).await {
         Ok(r) => {

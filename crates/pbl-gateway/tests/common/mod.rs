@@ -315,10 +315,14 @@ impl Resp {
 }
 
 pub async fn start_web(scenario: Scenario) -> Web {
-    start_web_with(scenario, None).await
+    start_web_with(scenario, None, None).await
 }
 
-pub async fn start_web_with(scenario: Scenario, owner_login: Option<&str>) -> Web {
+pub async fn start_web_with(
+    scenario: Scenario,
+    owner_login: Option<&str>,
+    data_dir: Option<&std::path::Path>,
+) -> Web {
     let app_dir = tempdir("app");
     std::fs::write(app_dir.join("index.html"), "<html><body>lab</body></html>").unwrap();
     std::fs::create_dir(app_dir.join("data")).unwrap();
@@ -328,9 +332,13 @@ pub async fn start_web_with(scenario: Scenario, owner_login: Option<&str>) -> We
     if let Some(o) = owner_login {
         settings["ownerLogin"] = serde_json::json!(o);
     }
+    if let Some(dir) = data_dir {
+        settings["dataDir"] = serde_json::json!(dir);
+    }
     let h = start_with(scenario, T0, &settings.to_string()).await;
     let app = Arc::new(App {
         gw: h.gw.clone(),
+        storage_dir: h.dir.clone(),
         auth: AuthState::open(&h.dir),
         authn: Box::new(FakeAuthn::default()),
         webpush: Arc::new(WebPush::open(&h.dir)),

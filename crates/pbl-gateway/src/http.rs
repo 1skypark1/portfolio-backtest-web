@@ -23,11 +23,16 @@ use pbl_account::target::Target;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::fs::{File, Metadata};
+use std::io::Read;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path as FsPath, PathBuf};
 use std::sync::Arc;
 
 pub struct App {
     pub gw: Arc<Gateway>,
+    /// Canonical path to the gateway's private storage.
+    pub storage_dir: PathBuf,
     pub auth: AuthState,
     pub authn: Box<dyn Authn>,
     pub webpush: Arc<WebPush>,
@@ -62,6 +67,7 @@ fn bad(word: &'static str) -> ApiErr {
 pub const CSP: &str = "default-src 'self'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'; \
 style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self'; object-src 'none'; base-uri 'none'; \
 form-action 'self'; frame-ancestors 'none'";
+const DATA_CSP: &str = "sandbox; default-src 'none'";
 
 fn header_str<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
     h.get(name).and_then(|v| v.to_str().ok())
@@ -80,6 +86,7 @@ async fn guard(State(app): State<Arc<App>>, req: Request, next: Next) -> Respons
         _ => true,
     };
     let is_api = req.uri().path().starts_with("/api/");
+    let is_data = req.uri().path().starts_with(DATA_PREFIX);
     let state_change = !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
     let origin = header_str(h, "origin");
     let origin_ok = match origin {
@@ -93,7 +100,12 @@ async fn guard(State(app): State<Arc<App>>, req: Request, next: Next) -> Respons
         next.run(req).await
     };
     let hd = resp.headers_mut();
-    hd.insert("content-security-policy", HeaderValue::from_static(CSP));
+    let policy = if is_data && s.data_dir.is_some() {
+        DATA_CSP
+    } else {
+        CSP
+    };
+    hd.insert("content-security-policy", HeaderValue::from_static(policy));
     hd.insert(
         "x-content-type-options",
         HeaderValue::from_static("nosniff"),
@@ -104,7 +116,7 @@ async fn guard(State(app): State<Arc<App>>, req: Request, next: Next) -> Respons
         HeaderValue::from_static("same-origin"),
     );
     hd.insert("x-frame-options", HeaderValue::from_static("DENY"));
-    if is_api {
+    if is_api || is_data {
         hd.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
     resp
@@ -478,32 +490,58 @@ fn content_type(path: &FsPath) -> &'static str {
     }
 }
 
-/// Maps a request path to a file under `root`, or `None`. Refuses anything that could leave `root`: parent segments,
+/// Opens a request path under `root`, returning the verified handle and resolved path for MIME selection. Refuses parent segments,
 /// absolute or backslash forms, percent escapes, NUL, dot files, and symlinks that resolve outside.
-pub fn resolve_static(root: &FsPath, request_path: &str) -> Option<PathBuf> {
-    if request_path.contains(['%', '\\', '\0']) || request_path.starts_with("//") {
+fn resolve_static(root: &FsPath, request_path: &str) -> Option<(File, PathBuf)> {
+    let rel = request_path.strip_prefix('/').unwrap_or(request_path);
+    resolve_file(root, if rel.is_empty() { "index.html" } else { rel }, None)
+}
+
+fn resolve_file(root: &FsPath, rel: &str, private_dir: Option<&FsPath>) -> Option<(File, PathBuf)> {
+    if rel.is_empty() || rel.contains(['%', '\\', '\0']) {
         return None;
     }
-    let rel = request_path.trim_start_matches('/');
-    let rel = if rel.is_empty() { "index.html" } else { rel };
-    let mut out = root.to_path_buf();
+    let mut relative = PathBuf::new();
     for c in FsPath::new(rel).components() {
         match c {
-            Component::Normal(seg) => {
-                let s = seg.to_str()?;
-                if s.starts_with('.') {
-                    return None;
-                }
-                out.push(seg);
-            }
+            Component::Normal(seg) if !seg.to_str()?.starts_with('.') => relative.push(seg),
             _ => return None,
         }
     }
-    let real = out.canonicalize().ok()?;
-    let root_real = root.canonicalize().ok()?;
-    (real.starts_with(&root_real) && real.is_file()).then_some(real)
+    let root = root.canonicalize().ok()?;
+    // A separate data root can appear or change after startup. Check it before serving each request.
+    if private_dir.is_some_and(|dir| root.starts_with(dir) || dir.starts_with(&root)) {
+        return None;
+    }
+    let request = root.join(relative);
+    let initial = request.canonicalize().ok()?;
+    // Avoid opening a path already known to be outside the root or to name a non-regular file.
+    if !initial.starts_with(&root) || !initial.is_file() {
+        return None;
+    }
+    let file = File::open(initial).ok()?;
+    let resolved = verified_static_path(&root, &request, &file.metadata().ok()?)?;
+    Some((file, resolved))
 }
 
+fn verified_static_path(root: &FsPath, request: &FsPath, opened: &Metadata) -> Option<PathBuf> {
+    if !opened.is_file() || opened.len() > MAX_STATIC {
+        return None;
+    }
+    let resolved = request.canonicalize().ok()?;
+    if !resolved.starts_with(root) {
+        return None;
+    }
+    // Inspect the named inode without following a new symlink at the leaf, then recheck the path.
+    let named = resolved.symlink_metadata().ok()?;
+    (named.is_file()
+        && named.dev() == opened.dev()
+        && named.ino() == opened.ino()
+        && request.canonicalize().ok()? == resolved)
+        .then_some(resolved)
+}
+
+const DATA_PREFIX: &str = "/data/";
 const MAX_STATIC: u64 = 32 * 1024 * 1024;
 
 async fn static_files(State(app): State<Arc<App>>, req: Request) -> Response {
@@ -514,28 +552,38 @@ async fn static_files(State(app): State<Arc<App>>, req: Request) -> Response {
     if !matches!(*req.method(), Method::GET | Method::HEAD) {
         return ApiErr(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed").into_response();
     }
-    let Some(root) = app.gw.settings.app_dir.as_ref().map(PathBuf::from) else {
+    let settings = &app.gw.settings;
+    let separate_data = settings
+        .data_dir
+        .as_deref()
+        .zip(path.strip_prefix(DATA_PREFIX));
+    let file = match separate_data {
+        Some((root, rel)) => resolve_file(root, rel, Some(&app.storage_dir)),
+        None => settings
+            .app_dir
+            .as_deref()
+            .and_then(|root| resolve_static(FsPath::new(root), &path)),
+    };
+    let Some((file, resolved)) = file else {
         return ApiErr(StatusCode::NOT_FOUND, "not_found").into_response();
     };
-    let Some(file) = resolve_static(&root, &path) else {
+    let mut bytes = Vec::new();
+    if file.take(MAX_STATIC + 1).read_to_end(&mut bytes).is_err() || bytes.len() as u64 > MAX_STATIC
+    {
         return ApiErr(StatusCode::NOT_FOUND, "not_found").into_response();
-    };
-    match std::fs::metadata(&file) {
-        Ok(m) if m.len() <= MAX_STATIC => {}
-        _ => return ApiErr(StatusCode::NOT_FOUND, "not_found").into_response(),
     }
-    let Ok(bytes) = std::fs::read(&file) else {
-        return ApiErr(StatusCode::NOT_FOUND, "not_found").into_response();
-    };
     let mut resp = Response::new(if *req.method() == Method::HEAD {
         Body::empty()
     } else {
         Body::from(bytes)
     });
-    resp.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static(content_type(&file)),
-    );
+    // The separately updated data root must not supply executable content at the app's origin.
+    let media_type = match (separate_data, content_type(&resolved)) {
+        (Some(_), media_type) if media_type != "application/json" => "application/octet-stream",
+        (_, media_type) => media_type,
+    };
+    resp.headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static(media_type));
     resp.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     resp
@@ -606,6 +654,26 @@ mod tests {
         ] {
             assert!(resolve_static(&root, bad).is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn an_opened_file_must_match_the_resolved_path() {
+        let root = tree();
+        let path = root.join("data/x.json");
+        let mut opened = File::open(&path).unwrap();
+        let meta = opened.metadata().unwrap();
+        assert_eq!(
+            verified_static_path(&root, &path, &meta),
+            Some(path.clone())
+        );
+
+        let replacement = root.join("replacement.json");
+        std::fs::write(&replacement, "[]").unwrap();
+        std::fs::rename(&replacement, &path).unwrap();
+        assert_eq!(verified_static_path(&root, &path, &meta), None);
+        let mut bytes = String::new();
+        opened.read_to_string(&mut bytes).unwrap();
+        assert_eq!(bytes, "{}");
     }
 
     #[test]

@@ -301,6 +301,7 @@ pub async fn start(mut opts: Options) -> Result<Running, Code> {
     }
     let app = Arc::new(App {
         gw: gw.clone(),
+        storage_dir: dir.clone(),
         auth,
         authn: Box::new(authn),
         webpush: push,
