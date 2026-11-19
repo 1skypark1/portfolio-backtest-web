@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { dataBaseUrl, fetchJson, loadData, manifestError, type LoadResult } from './loadData'
 import { generatedAtTime } from './generatedAge'
 import type { Manifest } from './types'
+import { newDataAvailable } from './foregroundRevalidation'
 import { revalidationFetch, useForegroundRevalidation } from './useForegroundRevalidation'
 
 export function useLabData() {
@@ -22,7 +23,8 @@ export function useLabData() {
     }
   }, [])
   const served = load?.status === 'ready' && load.data.origin === 'served' ? load.data : null
-  const [updateFor, setUpdateFor] = useState<Manifest | null>(null)
+  // Latest server generation seen by a check or a reload; the notice compares it with the screen when rendering.
+  const [observed, setObserved] = useState<string | null>(null)
   const [reloading, setReloading] = useState(false)
   const reloadInProgress = useRef(false)
 
@@ -36,23 +38,23 @@ export function useLabData() {
     const result = await fetchJson(`${dataBaseUrl()}manifest.json`, fetcher)
     if (!('value' in result) || manifestError(result.value) !== null) return
     const { generatedAt } = result.value as Manifest
-    if (generatedAt !== served.manifest.generatedAt && Number.isFinite(generatedAtTime(generatedAt))) {
-      setUpdateFor(served.manifest)
-    }
+    if (Number.isFinite(generatedAtTime(generatedAt))) setObserved(generatedAt)
   })
 
   const reload = async (): Promise<void> => {
-    if (!served || updateFor !== served.manifest || reloadInProgress.current) return
+    if (!served || !newDataAvailable(served.manifest.generatedAt, observed) || reloadInProgress.current) return
     reloadInProgress.current = true
     setReloading(true)
     try {
       const result = await loadData(undefined, revalidationFetch)
-      if (result.status !== 'ready' || result.data.manifest.generatedAt === served.manifest.generatedAt) return
+      if (result.status !== 'ready') return
+      setObserved(result.data.manifest.generatedAt)
+      if (result.data.manifest.generatedAt === served.manifest.generatedAt) return
       setLoad((current) => current?.status === 'ready' && current.data === served ? result : current)
     } finally {
       reloadInProgress.current = false
       setReloading(false)
     }
   }
-  return { load, setLoad, update: served !== null && updateFor === served.manifest ? { reload, reloading } : null }
+  return { load, setLoad, update: served !== null && newDataAvailable(served.manifest.generatedAt, observed) ? { reload, reloading } : null }
 }

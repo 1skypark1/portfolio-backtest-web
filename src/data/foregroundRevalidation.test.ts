@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { advanceForegroundRevalidation, initialForegroundRevalidation } from './foregroundRevalidation'
+import { advanceForegroundRevalidation, initialForegroundRevalidation, newDataAvailable } from './foregroundRevalidation'
 
 function revalidation() {
   let state = initialForegroundRevalidation
@@ -70,5 +70,33 @@ describe('foreground revalidation', () => {
     app.advanceTime(60_000)
     app.returnToApp()
     expect(app.check()).toBe(true)
+  })
+})
+
+describe('new data notice decision', () => {
+  const A = '2025-03-09T12:00:00Z'
+  const B = '2025-03-10T12:00:00Z'
+  const C = '2025-03-11T12:00:00Z'
+
+  it('offers a reload only while the newest seen generation differs from the screen', () => {
+    expect(newDataAvailable(A, null)).toBe(false)
+    expect(newDataAvailable(A, A)).toBe(false)
+    expect(newDataAvailable(A, B)).toBe(true)
+  })
+
+  it('re-decides at apply time: a check from A that finds C still offers a reload after a reload applied B', () => {
+    let observed: string | null = B // A manual reload fetched B while a check that started at A was in flight.
+    let displayed = A
+    expect(newDataAvailable(displayed, observed)).toBe(true)
+    displayed = B // The reload applied B.
+    expect(newDataAvailable(displayed, observed)).toBe(false)
+    observed = C // The slower check from A answers with C.
+    expect(newDataAvailable(displayed, observed)).toBe(true)
+    displayed = C
+    expect(newDataAvailable(displayed, observed)).toBe(false)
+  })
+
+  it('does not offer a reload when a late answer only reports the generation now on screen', () => {
+    expect(newDataAvailable(B, B)).toBe(false)
   })
 })

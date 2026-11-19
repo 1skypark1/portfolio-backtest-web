@@ -33,3 +33,10 @@ export function advanceForegroundRevalidation(state: ForegroundRevalidation, eve
     }
   }
 }
+
+// The newest server generation the app has seen, from an automatic check or from a manual reload. Both paths record
+// into it, and whether to offer a reload is decided against the generation on screen at render time, never against
+// the one a check started from: a reload that lands while a check is in flight changes what is on screen.
+export function newDataAvailable(displayed: string, observed: string | null): boolean {
+  return observed !== null && observed !== displayed
+}

@@ -241,6 +241,59 @@ for (const width of [402, 768, 1024, 1440]) {
       expect(reads).toBe(6)
     })
 
+    test('lab offers a reload for a newer generation found by a check that a manual reload overtook', async ({ page }) => {
+      await page.clock.install({ time: MONDAY })
+      const { dataset, manifest } = buildFixture()
+      const newest = '2025-03-11T12:00:00Z'
+      let serverGeneration = SUNDAY
+      let releaseCheck!: () => void
+      const heldCheck = new Promise<void>((resolve) => { releaseCheck = resolve })
+      let manifestReads = 0
+      let datasetReads = 0
+      await page.route('**/data/manifest.json', async (route) => {
+        const read = ++manifestReads
+        if (read === 3) {
+          // The second check starts from the first generation, is answered late, and finds a newer one.
+          await heldCheck
+          return route.fulfill({ json: { ...manifest, generatedAt: newest } })
+        }
+        return route.fulfill({ json: { ...manifest, generatedAt: serverGeneration } })
+      })
+      await page.route('**/data/dataset.json', (route) => {
+        datasetReads++
+        return route.fulfill({ json: { ...dataset, generatedAt: serverGeneration } })
+      })
+
+      await page.goto('/#/lab')
+      await expect(finalValue(page)).toBeVisible()
+      const before = await finalValue(page).innerText()
+      serverGeneration = MONDAY
+      await foreground(page)
+      await expect(notice(page)).toHaveCount(1)
+      await expect.poll(() => manifestReads).toBe(2)
+
+      await nextCheck(page)
+      await foreground(page)
+      await expect.poll(() => manifestReads).toBe(3)
+      try {
+        // The manual reload applies the middle generation while the check is still waiting.
+        await notice(page).getByRole('button', { name: '다시 불러오기' }).click()
+        await expect.poll(() => datasetReads).toBe(2)
+        await expect(notice(page)).toHaveCount(0)
+        await expect(page.locator('[data-testid="lab"]')).toBeVisible()
+      } finally {
+        releaseCheck()
+      }
+      await expect(notice(page)).toHaveCount(1)
+      await expect(finalValue(page)).toHaveText(before)
+      expect(datasetReads).toBe(2)
+
+      serverGeneration = newest
+      await notice(page).getByRole('button', { name: '다시 불러오기' }).click()
+      await expect(notice(page)).toHaveCount(0)
+      expect(datasetReads).toBe(3)
+    })
+
     test('lab offers one reload, keeps results and edits until success, and clears the stale warning', async ({ page }) => {
       await page.clock.install({ time: MONDAY })
       const fixture = buildFixture()
