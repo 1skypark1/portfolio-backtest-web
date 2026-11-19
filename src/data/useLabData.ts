@@ -51,8 +51,12 @@ export function useLabData() {
     try {
       const result = await loadData(undefined, revalidationFetch)
       if (result.status !== 'ready') return
+      if (!newDataAvailable(served.manifest.generatedAt, result.data.manifest.generatedAt)) {
+        // The server no longer has anything later than the screen (for example it was restored): drop the stale notice.
+        setNewest(null)
+        return
+      }
       record(result.data.manifest.generatedAt)
-      if (!newDataAvailable(served.manifest.generatedAt, result.data.manifest.generatedAt)) return
       setLoad((current) => current?.status === 'ready' && current.data === served ? result : current)
     } finally {
       reloadInProgress.current = false

@@ -295,6 +295,27 @@ for (const width of [402, 768, 1024, 1440]) {
       expect(datasetReads).toBe(3)
     })
 
+    test('lab drops the notice when the server no longer has anything later than the screen', async ({ page }) => {
+      await page.clock.install({ time: MONDAY })
+      const { dataset, manifest } = buildFixture()
+      let serverGeneration = SUNDAY
+      let datasetReads = 0
+      await page.route('**/data/manifest.json', (route) => route.fulfill({ json: { ...manifest, generatedAt: serverGeneration } }))
+      await page.route('**/data/dataset.json', (route) => {
+        datasetReads++
+        return route.fulfill({ json: { ...dataset, generatedAt: serverGeneration } })
+      })
+      await page.goto('/#/lab')
+      await expect(finalValue(page)).toBeVisible()
+      serverGeneration = MONDAY
+      await foreground(page)
+      await expect(notice(page)).toHaveCount(1)
+      serverGeneration = SUNDAY // A restore puts the first file back.
+      await notice(page).getByRole('button', { name: '다시 불러오기' }).click()
+      await expect(notice(page)).toHaveCount(0)
+      expect(datasetReads).toBe(2)
+    })
+
     test('lab offers one reload, keeps results and edits until success, and clears the stale warning', async ({ page }) => {
       // The notice offers only a newer generation, so the update must be newer than the screen yet stale when it arrives.
       // The phone clock therefore starts a day after the first file and then moves forward four days.
