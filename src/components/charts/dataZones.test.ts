@@ -14,6 +14,7 @@ import {
   prefersLog,
   replacedSummary,
   resolveShortcut,
+  retainZoomRange,
   uniqueNames,
   valueRatio,
   yearEndIndices,
@@ -216,6 +217,26 @@ describe('parseZoomEvent', () => {
     expect(parseZoomEvent({ batch: [{ start: 5, end: 95 }] })).toEqual({ start: 5, end: 95 })
     expect(parseZoomEvent(null)).toBeNull()
     expect(parseZoomEvent({ type: 'datazoom' })).toBeNull()
+  })
+})
+
+describe('retaining a market zoom across file generations', () => {
+  it('keeps the dates selected by a slider drag as observations are added', () => {
+    const original = ['2025-01-01', '2025-01-03', '2025-01-07', '2025-01-09']
+    const expanded = [...original, '2025-01-17']
+    expect(retainZoomRange(original, expanded, { start: 25, end: 75 })).toEqual({
+      startValue: Date.parse('2025-01-03'),
+      endValue: Date.parse('2025-01-07'),
+    })
+  })
+
+  it('clips a zoom to dates still available after a correction', () => {
+    const original = ['2025-01-01', '2025-01-03', '2025-01-07', '2025-01-09']
+    const corrected = original.slice(0, -1)
+    expect(retainZoomRange(original, corrected, { startValue: Date.parse('2025-01-03'), endValue: Date.parse('2025-01-09') })).toEqual({
+      startValue: Date.parse('2025-01-03'),
+      endValue: Date.parse('2025-01-07'),
+    })
   })
 })
 

@@ -106,11 +106,31 @@ for (const width of [402, 768, 1024, 1440]) {
       await expect(warning(page)).toHaveCount(1)
 
       offline = false
+      file.generatedAt = 'invalid'
+      sp500.levels[3] = 6300
+      await nextCheck(page)
+      const invalid = page.waitForResponse('**/data/market.json')
+      await foreground(page)
+      await invalid
+      await expect(row).toContainText('6,123.45')
+      await expect(warning(page)).toHaveCount(1)
+
       file.generatedAt = MONDAY
+      kospi.dates.splice(-2)
+      kospi.levels.splice(-2)
       await nextCheck(page)
       await foreground(page)
+      await expect(row).toContainText('6,300')
+      await expect(chart.getByRole('radio', { name: '2022' })).toBeChecked()
+      await expect(chart.getByTestId('zoom-reset')).toBeVisible()
       await expect(warning(page)).toHaveCount(0)
-      expect(reads).toBe(5)
+      expect(reads).toBe(6)
+      await page.getByTestId('tab-lab').click()
+      await expect(page.getByTestId('lab')).toBeVisible()
+      await page.getByTestId('tab-market').click()
+      await expect(row).toContainText('6,300')
+      await foreground(page)
+      expect(reads).toBe(6)
     })
 
     test('lab offers one reload, keeps results and edits until success, and clears the stale warning', async ({ page }) => {
@@ -218,6 +238,22 @@ for (const width of [402, 768, 1024, 1440]) {
       expect(datasetReads).toBe(5)
       await page.getByRole('button', { name: '근거', exact: true }).click()
       await expect(page.locator(`time[datetime="${MONDAY}"]`)).toHaveText(MONDAY)
+    })
+
+    test('market and lab recover on return after the first load failed', async ({ page }) => {
+      let offline = true
+      for (const file of ['market', 'manifest', 'dataset']) {
+        await page.route(`**/data/${file}.json`, (route) => offline ? route.abort('internetdisconnected') : route.fallback())
+      }
+      await page.goto('/#/market')
+      await expect(page.getByTestId('market-unreadable')).toBeVisible()
+      await expect(page.getByTestId('missing-data')).toBeAttached()
+      offline = false
+      await foreground(page)
+      await expect(page.getByTestId('market-table')).toBeVisible()
+      await page.getByTestId('tab-lab').click()
+      await expect(finalValue(page)).toBeVisible()
+      await expect(notice(page)).toHaveCount(0)
     })
 
     test('directly imported data has no warning or foreground revalidation', async ({ page }) => {

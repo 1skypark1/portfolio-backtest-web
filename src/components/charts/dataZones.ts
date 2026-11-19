@@ -459,6 +459,23 @@ export function parseZoomEvent(params: unknown): ZoomRange | null {
   return null
 }
 
+function zoomBounds(range: ZoomRange, first: number, last: number): [number, number] {
+  if ('startValue' in range) return [range.startValue, range.endValue]
+  return [first + ((last - first) * range.start) / 100, first + ((last - first) * range.end) / 100]
+}
+
+/** A slider uses percentages of the old axis, so convert to dates before clipping to the new axis. */
+export function retainZoomRange(previousDates: readonly string[], dates: readonly string[], range: ZoomRange | null): ZoomRange | null {
+  if (!range || previousDates.length < 2 || dates.length < 2 || !isZoomed(previousDates, range)) return null
+  const [a, b] = zoomBounds(range, dateToUtc(previousDates[0]!), dateToUtc(previousDates.at(-1)!))
+  const startValue = Math.max(Math.min(a, b), dateToUtc(dates[0]!))
+  const endValue = Math.min(Math.max(a, b), dateToUtc(dates.at(-1)!))
+  const retained = { startValue, endValue }
+  if (startValue >= endValue || !isZoomed(dates, retained)) return null
+  const { from, to } = rangeToIndices(dates, retained)
+  return from < to ? retained : null
+}
+
 /** Whether a zoom shows less than the whole date extent, which is when a way back to the full range is worth offering. */
 export function isZoomed(dates: readonly string[], range: ZoomRange | null): boolean {
   if (!range || dates.length === 0) return false
@@ -475,8 +492,7 @@ export function rangeToIndices(dates: readonly string[], range: ZoomRange | null
   if (!range || last < 0) return { from: 0, to: Math.max(0, last) }
   const t0 = dateToUtc(dates[0]!)
   const t1 = dateToUtc(dates[last]!)
-  const [a, b] =
-    'startValue' in range ? [range.startValue, range.endValue] : [t0 + ((t1 - t0) * range.start) / 100, t0 + ((t1 - t0) * range.end) / 100]
+  const [a, b] = zoomBounds(range, t0, t1)
   const lowMs = Math.min(Math.max(Math.min(a, b), t0), t1)
   const highMs = Math.min(Math.max(Math.max(a, b), t0), t1)
   const from = Math.min(last, lowerBound(dates, utcToDate(lowMs)))

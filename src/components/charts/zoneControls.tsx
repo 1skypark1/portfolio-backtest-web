@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { dateToUtc } from './chartBase'
-import { allActual, isZoomed, PERIOD_SHORTCUTS, parseZoomEvent, replacedSummary, resolveShortcut, ZONE_OPACITY, zoneRows, zonesForRuns, type DataZone, type ReplacedSummary, type ZoomRange } from './dataZones'
+import { allActual, isZoomed, PERIOD_SHORTCUTS, parseZoomEvent, replacedSummary, resolveShortcut, retainZoomRange, ZONE_OPACITY, zoneRows, zonesForRuns, type DataZone, type ReplacedSummary, type ZoomRange } from './dataZones'
 import { Segmented } from '../controls'
 import type { BacktestResult, Dataset } from '../../engine/types'
 import type { Manifest } from '../../data/types'
@@ -67,10 +67,10 @@ export interface ChartZoom {
 
 /**
  * Zoom position kept outside React state so a drag does not rebuild the chart option, yet survives the rebuilds that a
- * log/linear toggle or a theme change cause. A new date range starts at the full range, except when the market
- * adds observations around a range the reader can still inspect.
+ * log/linear toggle or a theme change cause. A changed backtest period starts at the full range, while a refresh
+ * of the same market series keeps the selected dates where the new data still covers them.
  */
-export function useChartZoom(dates: readonly string[], { keepZoomOnExtension = false } = {}): ChartZoom {
+export function useChartZoom(dates: readonly string[], { keepZoomOnRefresh = false } = {}): ChartZoom {
   const first = dates[0] ?? ''
   const last = dates[dates.length - 1] ?? ''
   const range = useRef<ZoomRange | null>(null)
@@ -82,12 +82,13 @@ export function useChartZoom(dates: readonly string[], { keepZoomOnExtension = f
   const [seen, setSeen] = useState({ first, last })
   if (first !== seen.first || last !== seen.last) {
     setSeen({ first, last })
-    const extended = keepZoomOnExtension && seen.first !== '' && first <= seen.first && last >= seen.last
-    if (!extended) {
-      range.current = null
-      setSettled(null)
-      setActive('all')
-    }
+    const previousExtent = seen.first ? [seen.first, seen.last] : []
+    const next = keepZoomOnRefresh ? retainZoomRange(previousExtent, dates, range.current) : null
+    range.current = next
+    clearTimeout(timer.current)
+    setSettled(next)
+    if (!next) setActive('all')
+    else if (active && !PERIOD_SHORTCUTS.some((shortcut) => shortcut.id === active && resolveShortcut(shortcut, first, last))) setActive(null)
   }
 
   const shortcuts = useMemo(() => {

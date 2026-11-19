@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from 'react'
 import { useLabData } from '../data/useLabData'
+import { useMarketData } from '../data/useMarketData'
 import type { ShareRequest } from '../state/store'
 import { LabTab } from './LabTab'
 import { LockedScreen, Nav, TABS, type TabId } from './shell/Nav'
@@ -10,7 +11,7 @@ import { watchKeyboardClose } from './shell/scrollReset'
 import { SettingsDialog } from './shell/SettingsDialog'
 import { useAppWidth } from './shell/useAppWidth'
 import { AccountScreen } from '../features/account/AccountScreen'
-import { MarketScreen } from '../features/market/MarketScreen'
+import { MarketView } from '../features/market/MarketScreen'
 import { initialTab, openTab, useRouter } from '../router/router'
 import { isAccountTab } from '../router/tabs'
 
@@ -37,6 +38,8 @@ export function AppShell() {
   // If iOS scrolls the document for the keyboard, put it back once the keyboard is gone (see scrollReset.ts).
   useEffect(() => watchKeyboardClose(window), [])
   const current = TABS.find((t) => t.id === tab)!
+  const marketOpen = tab === 'market' && !current.locked
+  const marketLoad = useMarketData(marketOpen)
 
   return (
     <div className="app" ref={appRef} data-testid="app">
@@ -47,7 +50,7 @@ export function AppShell() {
           <div className="view__pane" hidden={tab !== 'lab'}>
             <LabTab load={load} update={update} onLoaded={(data) => setLoad({ status: 'ready', data })} share={share} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />
           </div>
-          {tab === 'market' && !current.locked ? <MarketScreen /> : null}
+          {marketOpen ? <MarketView state={marketLoad} /> : null}
           {isAccountTab(tab) && !current.locked ? <AccountScreen tab={tab} onOpenTab={select} /> : null}
           {current.locked ? <LockedScreen tab={current} /> : null}
         </main>

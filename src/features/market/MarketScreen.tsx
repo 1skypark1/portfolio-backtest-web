@@ -6,8 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import '../account/account.css'
 import './look.css'
 import './market.css'
-import { loadMarket, type MarketLoad } from '../../data/loadMarket'
-import { useForegroundRevalidation } from '../../data/useForegroundRevalidation'
+import type { MarketLoad } from '../../data/loadMarket'
 import { StaleDataWarning } from '../../components/shell/DataUpdateNotice'
 import { HelpTip } from '../../components/HelpTip'
 import { pct, plain, signedPct } from '../../lib/format'
@@ -27,30 +26,6 @@ const UPDATE_COMMAND = '.venv/bin/python scripts/update_data.py --incremental'
 /** Today as the screen counts it: the UTC date, like the freshness line of the lab, so the viewer's time zone cannot move a day. */
 const utcToday = () => new Date().toISOString().slice(0, 10)
 
-const readMarket = (fetcher?: typeof fetch) => loadMarket(undefined, fetcher)
-
-export function MarketScreen({ load = readMarket }: { load?: typeof readMarket }) {
-  const [state, setState] = useState<MarketLoad | null>(null)
-  useEffect(() => {
-    let current = true
-    void load().then((result) => {
-      if (current) setState(result)
-    })
-    return () => {
-      current = false
-    }
-    // Opened once per visit to the tab: the tab is unmounted when another one is chosen.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-  useForegroundRevalidation(state?.status === 'ready', async (fetcher) => {
-    const result = await load(fetcher)
-    if (result.status !== 'ready') return
-    setState((current) => current?.status === 'ready' && current.file.generatedAt !== result.file.generatedAt ? result : current)
-  })
-  return <MarketView state={state} />
-}
-
-/** The screen for one load state. Separate from the fetching so every state can be rendered without a network. */
 export function MarketView({ state, today = utcToday() }: { state: MarketLoad | null; today?: string }) {
   const rows = useMemo(() => (state?.status === 'ready' ? state.file.assets.map(summarizeMarketAsset) : []), [state])
   const stale = state?.status === 'ready' ? marketStaleness(state.file, today) : null

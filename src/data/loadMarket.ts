@@ -2,6 +2,7 @@
 // never reads it, and the market tab reads nothing else. A missing file is an expected state (first run, public build).
 
 import { marketFileError, type MarketFile } from '../lib/market'
+import { generatedAtTime } from './generatedAge'
 import { dataBaseUrl, fetchJson } from './loadData'
 
 export type MarketLoad =
@@ -16,5 +17,8 @@ export async function loadMarket(baseUrl = dataBaseUrl(), fetcher: typeof fetch 
   const fetched = await fetchJson(`${baseUrl}market.json`, fetcher)
   if ('problem' in fetched) return fetched.missing ? { status: 'empty' } : { status: 'unreadable', message: fetched.problem }
   const problem = marketFileError(fetched.value)
-  return problem ? { status: 'unreadable', message: problem } : { status: 'ready', file: fetched.value as MarketFile }
+  if (problem) return { status: 'unreadable', message: problem }
+  const file = fetched.value as MarketFile
+  if (!Number.isFinite(generatedAtTime(file.generatedAt))) return { status: 'unreadable', message: 'market.json의 생성 시각이 올바른 UTC 시각이 아닙니다.' }
+  return { status: 'ready', file }
 }

@@ -23,7 +23,7 @@ export function MarketChart({ series }: { series: MarketSeries }) {
   const rate = isRateSeries(series)
   const { dates } = series
   const levels = useMemo(() => Float64Array.from(series.levels), [series.levels])
-  const zoom = useChartZoom(dates, { keepZoomOnExtension: true })
+  const zoom = useChartZoom(dates, { keepZoomOnRefresh: true })
 
   const option = useMemo<EChartsOption | null>(() => {
     if (dates.length < 2) return null
