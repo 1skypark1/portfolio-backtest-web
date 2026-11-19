@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { advanceForegroundRevalidation, initialForegroundRevalidation, newDataAvailable } from './foregroundRevalidation'
+import { advanceForegroundRevalidation, initialForegroundRevalidation, newDataAvailable, newestServerGeneration } from './foregroundRevalidation'
 
 function revalidation() {
   let state = initialForegroundRevalidation
@@ -78,25 +78,42 @@ describe('new data notice decision', () => {
   const B = '2025-03-10T12:00:00Z'
   const C = '2025-03-11T12:00:00Z'
 
-  it('offers a reload only while the newest seen generation differs from the screen', () => {
+  it('offers a reload only for a generation later than the one on screen', () => {
     expect(newDataAvailable(A, null)).toBe(false)
     expect(newDataAvailable(A, A)).toBe(false)
+    expect(newDataAvailable(B, A)).toBe(false)
     expect(newDataAvailable(A, B)).toBe(true)
   })
 
-  it('re-decides at apply time: a check from A that finds C still offers a reload after a reload applied B', () => {
-    let observed: string | null = B // A manual reload fetched B while a check that started at A was in flight.
-    let displayed = A
-    expect(newDataAvailable(displayed, observed)).toBe(true)
-    displayed = B // The reload applied B.
-    expect(newDataAvailable(displayed, observed)).toBe(false)
-    observed = C // The slower check from A answers with C.
-    expect(newDataAvailable(displayed, observed)).toBe(true)
-    displayed = C
-    expect(newDataAvailable(displayed, observed)).toBe(false)
+  it('compares instants, not their spelling', () => {
+    expect(newDataAvailable('2025-03-09T12:00:00Z', '2025-03-09T12:00:00+00:00')).toBe(false)
+    expect(newDataAvailable('2025-03-09T12:00:00Z', '2025-03-09T12:00:01+00:00')).toBe(true)
   })
 
-  it('does not offer a reload when a late answer only reports the generation now on screen', () => {
-    expect(newDataAvailable(B, B)).toBe(false)
+  it('keeps the later generation whatever order the answers arrive in', () => {
+    expect(newestServerGeneration(null, B)).toBe(B)
+    expect(newestServerGeneration(B, C)).toBe(C)
+    expect(newestServerGeneration(C, B)).toBe(C)
+    expect(newestServerGeneration(B, B)).toBe(B)
+  })
+
+  it('re-decides at apply time: a check from A that finds C still offers a reload after a reload applied B', () => {
+    let newest: string | null = newestServerGeneration(null, B) // The manual reload fetched B while a check that started at A was in flight.
+    let displayed = A
+    expect(newDataAvailable(displayed, newest)).toBe(true)
+    displayed = B // The reload applied B.
+    expect(newDataAvailable(displayed, newest)).toBe(false)
+    newest = newestServerGeneration(newest, C) // The slower check from A answers with C.
+    expect(newDataAvailable(displayed, newest)).toBe(true)
+    displayed = C
+    expect(newDataAvailable(displayed, newest)).toBe(false)
+  })
+
+  it('does not offer a reload when a late answer reports a generation older than the screen, nor lose a newer one', () => {
+    let newest = newestServerGeneration(null, A) // A check from A answers late with A, after a reload applied B.
+    expect(newDataAvailable(B, newest)).toBe(false)
+    newest = newestServerGeneration(newestServerGeneration(null, C), B) // C was seen; a late answer reports B.
+    expect(newest).toBe(C)
+    expect(newDataAvailable(A, newest)).toBe(true)
   })
 })

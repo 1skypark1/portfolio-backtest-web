@@ -13,6 +13,7 @@ const FRIDAY_CLOSE = '2025-03-07'
 const SUNDAY = '2025-03-09T12:00:00Z'
 const MONDAY = '2025-03-10T12:00:00Z'
 const STALE = '2025-03-05T09:00:00Z'
+const NEWER_STALE = '2025-03-05T21:00:00Z'
 const NEW_LAB_CLOSE = '2015-01-02'
 
 function foreground(page: Page) {
@@ -295,11 +296,13 @@ for (const width of [402, 768, 1024, 1440]) {
     })
 
     test('lab offers one reload, keeps results and edits until success, and clears the stale warning', async ({ page }) => {
-      await page.clock.install({ time: MONDAY })
+      // The notice offers only a newer generation, so the update must be newer than the screen yet stale when it arrives.
+      // The phone clock therefore starts a day after the first file and then moves forward four days.
+      await page.clock.install({ time: '2025-03-06T12:00:00Z' })
       const fixture = buildFixture()
       const dataset = fixture.dataset as unknown as Dataset
-      dataset.generatedAt = SUNDAY
-      fixture.manifest.generatedAt = SUNDAY
+      dataset.generatedAt = STALE
+      fixture.manifest.generatedAt = STALE
       let manifestReads = 0
       let datasetReads = 0
       let offline = false
@@ -334,8 +337,9 @@ for (const width of [402, 768, 1024, 1440]) {
       await expect(notice(page)).toHaveCount(0)
       await expect(finalValue(page)).toHaveText(before)
 
-      fixture.manifest.generatedAt = STALE
-      dataset.generatedAt = STALE
+      await page.clock.fastForward(4 * 24 * 3600 * 1000)
+      fixture.manifest.generatedAt = NEWER_STALE
+      dataset.generatedAt = NEWER_STALE
       fixture.manifest.dataThrough = NEW_LAB_CLOSE
       dataset.dates.push(NEW_LAB_CLOSE)
       dataset.fx.usdkrw.push(dataset.fx.usdkrw.at(-1)!)
@@ -349,7 +353,9 @@ for (const width of [402, 768, 1024, 1440]) {
       await foreground(page)
       await expect(notice(page)).toHaveCount(1)
       await expect(notice(page)).toContainText('새 데이터가 있습니다.')
-      await expect(warning(page)).toHaveCount(0)
+      // The screen still shows the older file, which the moved clock has made stale.
+      await expect(warning(page)).toHaveCount(1)
+      await expect(warning(page)).toContainText('서버 데이터가 5일 전 것입니다')
       await expect(finalValue(page)).toHaveText(before)
       expect(datasetReads).toBe(1)
 
@@ -375,7 +381,7 @@ for (const width of [402, 768, 1024, 1440]) {
       await expect(notice(page)).toHaveCount(1)
       await expect(finalValue(page)).toHaveText(before)
 
-      dataset.generatedAt = STALE
+      dataset.generatedAt = NEWER_STALE
       await reload.click()
       await expect(notice(page)).toHaveCount(0)
       await expect(finalValue(page)).not.toHaveText(before)
@@ -385,7 +391,7 @@ for (const width of [402, 768, 1024, 1440]) {
       await page.locator('.panelbar [data-p="comp"]').click()
       await expect(name).toHaveValue('편집 중인 포트폴리오')
       await expect(warning(page)).toHaveCount(1)
-      await expect(warning(page)).toContainText('서버 데이터가 5일 전 것입니다')
+      await expect(warning(page)).toContainText('서버 데이터가 4일 전 것입니다')
 
       fixture.manifest.generatedAt = MONDAY
       dataset.generatedAt = MONDAY

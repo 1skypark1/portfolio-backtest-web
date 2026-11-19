@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { dataBaseUrl, fetchJson, loadData, manifestError, type LoadResult } from './loadData'
 import { generatedAtTime } from './generatedAge'
 import type { Manifest } from './types'
-import { newDataAvailable } from './foregroundRevalidation'
+import { newDataAvailable, newestServerGeneration } from './foregroundRevalidation'
 import { revalidationFetch, useForegroundRevalidation } from './useForegroundRevalidation'
 
 export function useLabData() {
@@ -23,8 +23,9 @@ export function useLabData() {
     }
   }, [])
   const served = load?.status === 'ready' && load.data.origin === 'served' ? load.data : null
-  // Latest server generation seen by a check or a reload; the notice compares it with the screen when rendering.
-  const [observed, setObserved] = useState<string | null>(null)
+  // Newest server generation seen by a check or a reload; the notice compares it with the screen when rendering.
+  const [newest, setNewest] = useState<string | null>(null)
+  const record = (generatedAt: string): void => setNewest((known) => newestServerGeneration(known, generatedAt))
   const [reloading, setReloading] = useState(false)
   const reloadInProgress = useRef(false)
 
@@ -38,23 +39,25 @@ export function useLabData() {
     const result = await fetchJson(`${dataBaseUrl()}manifest.json`, fetcher)
     if (!('value' in result) || manifestError(result.value) !== null) return
     const { generatedAt } = result.value as Manifest
-    if (Number.isFinite(generatedAtTime(generatedAt))) setObserved(generatedAt)
+    if (Number.isFinite(generatedAtTime(generatedAt))) record(generatedAt)
   })
 
+  const updateAvailable = served !== null && newDataAvailable(served.manifest.generatedAt, newest)
+
   const reload = async (): Promise<void> => {
-    if (!served || !newDataAvailable(served.manifest.generatedAt, observed) || reloadInProgress.current) return
+    if (!served || !updateAvailable || reloadInProgress.current) return
     reloadInProgress.current = true
     setReloading(true)
     try {
       const result = await loadData(undefined, revalidationFetch)
       if (result.status !== 'ready') return
-      setObserved(result.data.manifest.generatedAt)
-      if (result.data.manifest.generatedAt === served.manifest.generatedAt) return
+      record(result.data.manifest.generatedAt)
+      if (!newDataAvailable(served.manifest.generatedAt, result.data.manifest.generatedAt)) return
       setLoad((current) => current?.status === 'ready' && current.data === served ? result : current)
     } finally {
       reloadInProgress.current = false
       setReloading(false)
     }
   }
-  return { load, setLoad, update: served !== null && newDataAvailable(served.manifest.generatedAt, observed) ? { reload, reloading } : null }
+  return { load, setLoad, update: updateAvailable ? { reload, reloading } : null }
 }

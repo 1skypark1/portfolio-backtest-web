@@ -1,3 +1,5 @@
+import { generatedAtTime } from './generatedAge'
+
 export interface ForegroundRevalidation {
   lastCheckAt: number
   pendingReturn: boolean
@@ -35,8 +37,16 @@ export function advanceForegroundRevalidation(state: ForegroundRevalidation, eve
 }
 
 // The newest server generation the app has seen, from an automatic check or from a manual reload. Both paths record
-// into it, and whether to offer a reload is decided against the generation on screen at render time, never against
-// the one a check started from: a reload that lands while a check is in flight changes what is on screen.
-export function newDataAvailable(displayed: string, observed: string | null): boolean {
-  return observed !== null && observed !== displayed
+// into it, keeping the later generation, so an answer that arrives out of order cannot hide a newer one. Whether to
+// offer a reload is decided against the generation on screen when rendering, never against the one a check started
+// from: a reload that lands while a check is in flight changes what is on screen.
+export function newestServerGeneration(known: string | null, seen: string): string {
+  if (known === null) return seen
+  return generatedAtTime(seen) > generatedAtTime(known) ? seen : known
+}
+
+// Only a generation later than the one on screen is news. A late answer that reports the screen's own (or an older)
+// generation offers nothing. Instants are compared, not text, so "Z" and "+00:00" spellings of one instant agree.
+export function newDataAvailable(displayed: string, newest: string | null): boolean {
+  return newest !== null && generatedAtTime(newest) > generatedAtTime(displayed)
 }
