@@ -281,7 +281,7 @@ test('real template: a Claude brief fills the fixed lines and leaves the nine hu
     '이 티켓이 쓰는 디렉터리와 그 테스트. 병렬 워커와 겹치는 문서 절은 한 워커에만 준다',
     '티켓에 없는, 이 워커에 필요한 사실만. 파일:줄 포인터로. 없으면 "없음"',
     '실제 워크스페이스나 원본 체크아웃에서 확인할 것이 수락 기준에 있으면 그 절차. 없으면 "없음"',
-    '데이터·계산 경로면: 그 뒤 `data-auditor`(Fable high 고정)', ', 데이터·엔진 경로면 `npm run check:data`',
+    '데이터·계산 경로면: 그 뒤 `data-auditor`(Opus high 고정)', ', 데이터·엔진 경로면 `npm run check:data`',
     '결정 기록, 마찰 기록 등 이 티켓이 바꾸는 기록', '`probe`(탐침이 있으면)']);
   assert.deepEqual([...brief.matchAll(/<[^<>\n]*>/g)].map((m) => m[0]), ['<pid>', '<noreply@anthropic.com>'], 'no template slot is left unfilled or unmarked');
   assert.equal(marks(render(REAL, { ...realInputs, spec: 32 })).includes('명세'), false);
@@ -293,7 +293,7 @@ test('real template: a Codex brief differs from the Claude brief only in the age
   const brief = render(REAL, { ...realInputs, agent: 'codex', model: 'gpt-6.2-sol' });
   const only = brief.split('\n').filter((line) => !claudeLines.includes(line));
   const starts = ['# 티켓 #61: 브리프 생성기와 시작 전 검사 (', 'Skill 도구가 없으므로 `~/.claude/pl', '- 체크아웃: 지금 시작한 디렉터리(Paradev ',
-    '- 이 세션은 승인과 샌드박스 없이 돈다(`--d', '- 하지 않는 것: force push, 이력', '- 티켓이 제외 목록(엔진 크레이트, `scr',
+    '- 이 세션은 승인과 샌드박스 없이 돈다(`--d', '- 하지 않는 것: force push, 이력', '- 데이터·엔진·계산·게이트웨이·장부·주문·키',
     '- 문서는 한국어, 코드와 주석과 커밋 메시지는 영', '4. 병합(process.md "구현 세션의 병합'];
   assert.deepEqual(only.map((line, i) => line.startsWith(starts[i]) ? starts[i] : line), starts);
   assert.equal(brief.split('\n').length, claudeLines.length + 1, 'the exclusion line is the one added line');
@@ -346,10 +346,11 @@ test('model-name: a brief without a Co-Authored-By trailer fails; with an unknow
   assert.deepEqual(run(unknown, start({ model: 'sonnet' })), ['brief:1 title-command', 'brief:14 model-name', 'command:3 model-name']);
 });
 
-test('a Codex worker takes medium or high effort only', async () => {
+test('a Codex worker takes low, medium or high effort only', async () => {
   const argv = ['new', '--number', '61', '--slug', 's', '--agent', 'codex', '--model', 'gpt-6.2-sol', '--title', 't', '--base', '5fb30a1', '--effort'];
-  assert.equal((await cli([...argv, 'low'])).code, 2);
+  assert.equal((await cli([...argv, 'low'])).code, 0);
   assert.equal((await cli([...argv, 'xhigh'])).code, 2);
+  assert.equal((await cli([...argv, 'max'])).code, 2);
   assert.equal((await cli([...argv, 'high'])).code, 0);
 });
 

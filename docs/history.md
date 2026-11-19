@@ -2,6 +2,15 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-19: 모델 라우팅을 난이도별로 바꿈 (지휘 세션, Claude Sonnet 5.5)
+
+- 소유자 결정(같은 날 대화): 단위(엔진·Rust·UI·문서)별 effort 표를 없애고 다른 프로젝트처럼 난이도로 나눈다. 데이터·엔진 제외 경로(Codex)를 없앤다. 모든 줄에 Codex 열을 둔다. 그 값에서 설계·계획 리뷰만 빼고 한 단계 낮추되 공식 가이던스(effort 문서)를 넘지 않게 맞춘다.
+- 새 표: scout Haiku medium·Luna medium, 일반 구현 Sonnet medium·Sol low, 까다로운 구현 Sonnet high·Sol medium, 독립 코드 리뷰와 데이터·계산·보안 감사 Opus high·Sol high, 계획·열린 설계·설계 리뷰 Opus high(열린 설계 xhigh)·Sol high. 소유자가 추가로 정한 것: 감사는 Fable 대신 Opus, 까다로운 구현은 Opus가 아니라 Sonnet high, 리뷰는 모두 high, scout는 Haiku medium, Sol 구현은 low·medium.
+- 공식 가이던스(effort 문서, 2026-11-19 확인): Sonnet 5.5 에이전트형 코딩은 `medium`으로 시작해 어려우면 `high`, `low`는 채팅용. Haiku 5.5는 `medium`으로 시작, `low`는 긴 에이전트 프롬프트에서 확인을 건너뛴다. Opus 5.5는 `medium`이 기본이고 Opus 5 `high`와 같거나 낫다(모델 설정 문서). Fable 5.2는 `high`로 시작. Sol은 공식 문서를 찾지 않았다(다른 프로젝트 표의 값을 낮췄다).
+- 바꾼 것: `docs/harness/process.md`(라우팅 표, effort 적응 규칙: B를 분류 기록으로 바꾸고 A는 유지, Codex 워커 절의 제외 목록 삭제와 보완책), `AGENTS.md`, `docs/harness/routing-state.md`(단위 표 → 기록 표), `routing-state-backfill.md`(쓰이지 않는다는 머리말), `worker-brief.md`, `tools/worker-brief.mjs`(Codex effort low 허용), `.claude/hooks/require-model-effort.mjs`, `.claude/agents/data-auditor.md`(Opus), `scout.md`(medium), `.codex/`(config와 implementer Sol low, scout Luna medium, `data-auditor.toml` 추가), 관련 시험.
+- 보완책(제외 목록 삭제): 데이터·엔진·게이트웨이·장부·주문·키 경로 티켓은 `check:data`와 `data-auditor`를 필수로 하고, 브리프의 소유자 전용 명령 금지는 그대로다. Codex에는 Claude의 deny와 훅이 걸리지 않는다는 위험은 남는다.
+- 실험: 앞선 "Opus medium" 값(아래 항목)은 이 표로 대체됐다. 일반 구현을 Sol low로 돌리는 것은 확인하지 못했다. 첫 티켓들의 1차 검토 결과를 `routing-state.md` 기록 표에 쌓아 본다. 시작한 티켓은 아직 없다.
+
 ## 2026-11-19: 구현자 effort 한 단계 하향 실험 (지휘 세션, Claude Sonnet 5.5)
 
 - 소유자 지시: 구현 세션의 effort를 일괄 한 단계 내려 이후 티켓으로 품질과 토큰 사용량을 이전과 비교한다. 모델은 그대로 두고 effort만 낮춘다. `routing-state.md`의 세 단위(엔진·계산·데이터, Rust 크레이트, React UI)를 Opus high에서 **Opus medium**으로 바꿨다(직전 값 Opus high, 연속 횟수 0). 문서·하네스 단위는 하한(Sonnet medium)이라 그대로다. 사다리(Sonnet medium → Sonnet high → Opus high)는 고치지 않았고 이 값은 실험 값이다.

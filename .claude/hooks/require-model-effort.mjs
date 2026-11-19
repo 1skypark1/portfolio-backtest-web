@@ -12,10 +12,10 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export const ROUTING = [
-  'Haiku low–medium: finding code and records, summarizing logs and pytest output, link and format checks.',
-  'Sonnet medium: most implementation, tests, bug fixes, UI; high for promotion, rollback, locking or interrupt handling.',
-  'Opus high: planning, decomposition, CONTRACT design (xhigh when open), milestone reviews, retrospectives.',
-  'Fable high: data preservation and calculation accuracy audits, whole-project reviews, or Opus failed twice.',
+  'Haiku medium: finding code and records, summarizing logs and pytest output, link and format checks.',
+  'Sonnet medium: ordinary implementation, tests, bug fixes, UI; Sonnet high for hard tickets (money, concurrency, data, engine, gateway, ledger, keys, locking, promotion, rollback, ambiguous specs).',
+  'Opus high: planning, decomposition, CONTRACT design (xhigh when open), design and plan reviews, retrospectives.',
+  'Opus high also runs code review and data, calculation and security audits. Fable high only when Opus high failed twice or the owner assigns it.',
 ].join(' ');
 
 /** The command with backslash-newlines joined, `#` comments dropped and every quoted string replaced by `Q`, so
@@ -67,7 +67,7 @@ function decideParadev(command) {
     const missing = ['model', 'effort'].filter((name) => !flag(segment, name));
     if (missing.length) {
       return `A Paradev worker start needs --${missing.join(' and --')} (docs/harness/process.md "모델과 effort 라우팅"; F1). `
-        + `${ROUTING} Codex: Sol medium (high for locking, promotion or rollback). Name the choice in the brief too.`;
+        + `${ROUTING} Codex: Sol low (ordinary), Sol medium (hard tickets), Sol high (review, audit). Name the choice in the brief too.`;
     }
   }
   return null;

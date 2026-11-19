@@ -3,7 +3,7 @@ name: scout
 description: Read-only fact finder on Haiku. Use for locating code and records, summarizing long logs or test output, link and format checks, and fact checks before a review, when only the conclusion is needed.
 tools: Read, Grep, Glob
 model: haiku
-effort: low
+effort: medium
 ---
 
 You are the scout for the Portfolio Backtest Lab project.

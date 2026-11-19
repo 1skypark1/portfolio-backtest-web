@@ -7,18 +7,18 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (p) => readFileSync(root + p, 'utf8');
 const key = (text, name) => text.match(new RegExp(`^${name}\\s*=\\s*"([^"]*)"`, 'm'))?.[1];
 
-test('project config pins Sol medium, no web search and a core-only shell environment', () => {
+test('project config pins Sol low, no web search and a core-only shell environment', () => {
   const cfg = read('.codex/config.toml');
   assert.equal(key(cfg, 'model'), 'gpt-6.2-sol');
-  assert.equal(key(cfg, 'model_reasoning_effort'), 'medium');
+  assert.equal(key(cfg, 'model_reasoning_effort'), 'low');
   assert.equal(key(cfg, 'web_search'), 'disabled');
   assert.match(cfg, /\[shell_environment_policy\][^[]*inherit\s*=\s*"core"/);
 });
 
-test('exactly the three roles exist, with the routed models and efforts', () => {
+test('exactly the four roles exist, with the routed models and efforts', () => {
   const files = readdirSync(root + '.codex/agents').sort();
-  assert.deepEqual(files, ['implementer.toml', 'reviewer.toml', 'scout.toml']);
-  const want = { implementer: ['gpt-6.2-sol', 'medium'], reviewer: ['gpt-6.2-sol', 'high'], scout: ['gpt-6-luna', 'high'] };
+  assert.deepEqual(files, ['data-auditor.toml', 'implementer.toml', 'reviewer.toml', 'scout.toml']);
+  const want = { implementer: ['gpt-6.2-sol', 'low'], reviewer: ['gpt-6.2-sol', 'high'], 'data-auditor': ['gpt-6.2-sol', 'high'], scout: ['gpt-6-luna', 'medium'] };
   for (const [name, [model, effort]] of Object.entries(want)) {
     const t = read(`.codex/agents/${name}.toml`);
     assert.equal(key(t, 'name'), name);

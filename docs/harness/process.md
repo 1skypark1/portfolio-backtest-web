@@ -10,30 +10,30 @@
 |---|---|---|
 | 계획 | `/grill-with-docs` → (필요하면 `/handoff`↔`/prototype`) → `/to-spec` → `/to-tickets` | 지휘 세션 Opus high(열린 설계 xhigh). grill부터 tickets까지 한 창에서 진행 |
 | 탐색 | 각 스킬 안의 탐색 | scout은 위치 찾기·로그 요약 유틸리티 |
-| 구현 | 티켓마다 `/implement`, 또는 `/implement-spec`. 둘 다 안에서 `/tdd` | 티켓마다 [티켓 세션](#세션과-라우팅)(Paradev 워크스페이스 워커). model·effort는 [`routing-state.md`](routing-state.md) |
+| 구현 | 티켓마다 `/implement`, 또는 `/implement-spec`. 둘 다 안에서 `/tdd` | 티켓마다 [티켓 세션](#세션과-라우팅)(Paradev 워크스페이스 워커). model·effort는 티켓의 난이도 분류([라우팅](#모델과-effort-라우팅)), 기록은 [`routing-state.md`](routing-state.md) |
 | 자체 검증 | implement의 "full test suite" | `npm run check`, 데이터·엔진 변경이면 원본 체크아웃에서 `check:data` |
 | 독립 검토 | `mattpocock-skills:code-review` 두 축(Standards, Spec) | 두 축은 [`reviewer`](../../.claude/agents/reviewer.md)로 돈다. 데이터·계산 경로는 그 뒤 data-auditor |
 | 수정과 재검토 | code-review 지적을 고친다 | data-auditor 차단만 같은 검토자가 다시 확인 |
 | 소유자 보고 | — | 병합 보고(결과·근거·한계·마찰과 결정) |
-| 회고 | `/retro` | friction-log·history 기록, routing-state 갱신 누락 확인 |
+| 회고 | `/retro` | friction-log·history 기록, routing-state 기록 표 누락 확인 |
 
 진입로: `/triage`(다른 사람이 만든 이슈), `/diagnosing-bugs`(어려운 버그), `/wayfinder`(한 세션에 안 들어가는 큰 일), `/improve-codebase-architecture`(유지보수). 원본의 사용자 호출 스킬(`disable-model-invocation: true`: to-spec, to-tickets, implement, implement-spec, triage, retro, grill-with-docs, wayfinder, handoff 등)은 소유자가 자기 창에서 직접 친다. 데스크톱 앱에서 지휘 세션이 연 세션에서는 슬래시 명령이 펼쳐지지 않았다(`start_session` 첫 줄도 `send_message`도, F23). Paradev의 `--prompt`와 `terminals send`에서 펼쳐지는지는 **미확인**이다. 그래서 워커는 [브리프 틀](worker-brief.md)대로 플러그인 캐시의 SKILL.md(`~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/<묶음>/<이름>/SKILL.md`)를 읽고, 소유자가 그 명령을 친 것처럼 브리프의 인자로 그대로 따른다(2026-11-06 소유자 결정).
 
 ### 세션과 라우팅
 
-- **여러 세션이 필요한 작업**: to-spec·to-tickets 뒤 티켓마다 **티켓 세션**을 연다. 티켓 세션은 지휘 세션이 `superset` CLI로 여는 Paradev 워크스페이스 워커다([시작부터 보관까지](#워커-시작부터-보관까지)). 데스크톱 앱에서 지휘할 때만 `start_session` 세션을 쓴다([데스크톱 앱 예비 경로](#데스크톱-앱-예비-경로)). 원본의 티켓 사이 `/clear` 자리를 이 새 세션이 맡는다. 지휘 세션에서 `/clear` 뒤 구현하면 routing-state가 아니라 지휘 세션 모델로 돈다(F22). 세션은 routing-state 값으로 열고 시작 직후 [배너로 확인](#워커-시작부터-보관까지)한다. 브리프는 [워커 브리프 틀](worker-brief.md)로 쓴다. 틀은 "`~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/engineering/implement/SKILL.md`를 읽고 `/mattpocock-skills:implement #N`을 받은 것처럼 그대로 따르라"로 시작하고, 프로젝트 층을 붙인다: 소유자 전용 명령 목록, 게이트 대응, 검토 전 수용 기준 표, [병합](#구현-세션의-병합) 절차, history 판정 줄, 결과 블록. 수용 기준 표는 code-review를 부르기 전에 이슈의 수용 기준마다 증거(파일:줄 또는 시험 이름)를 적고 빠진 것이 없는지 보는 단계이고, 표는 보고에 넣는다(#12 첫 묶음에서 Spec (a) 부분 구현 차단 5건, 이 단계를 넣은 #24–#26에서 0건). 티켓 내용은 되풀이하지 않는다(티켓이 context pointer다). SKILL.md가 부르는 모델 호출 스킬(`tdd`, `code-review`)은 Skill 도구로 `mattpocock-skills:` 이름을 써서 부른다.
-- **한 세션에 들어가는 작업**: 원본대로 spec·tickets 없이 같은 창에서 `/implement`로 이어 간다. 지휘 세션의 모델로 돌므로 [B 계수](#effort-적응-규칙)에 넣지 않고 판정만 history에 적는다.
+- **여러 세션이 필요한 작업**: to-spec·to-tickets 뒤 티켓마다 **티켓 세션**을 연다. 티켓 세션은 지휘 세션이 `superset` CLI로 여는 Paradev 워크스페이스 워커다([시작부터 보관까지](#워커-시작부터-보관까지)). 데스크톱 앱에서 지휘할 때만 `start_session` 세션을 쓴다([데스크톱 앱 예비 경로](#데스크톱-앱-예비-경로)). 원본의 티켓 사이 `/clear` 자리를 이 새 세션이 맡는다. 지휘 세션에서 `/clear` 뒤 구현하면 난이도 분류가 아니라 지휘 세션 모델로 돈다(F22). 세션은 티켓의 난이도 값으로 열고 시작 직후 [배너로 확인](#워커-시작부터-보관까지)한다. 브리프는 [워커 브리프 틀](worker-brief.md)로 쓴다. 틀은 "`~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/engineering/implement/SKILL.md`를 읽고 `/mattpocock-skills:implement #N`을 받은 것처럼 그대로 따르라"로 시작하고, 프로젝트 층을 붙인다: 소유자 전용 명령 목록, 게이트 대응, 검토 전 수용 기준 표, [병합](#구현-세션의-병합) 절차, history 판정 줄, 결과 블록. 수용 기준 표는 code-review를 부르기 전에 이슈의 수용 기준마다 증거(파일:줄 또는 시험 이름)를 적고 빠진 것이 없는지 보는 단계이고, 표는 보고에 넣는다(#12 첫 묶음에서 Spec (a) 부분 구현 차단 5건, 이 단계를 넣은 #24–#26에서 0건). 티켓 내용은 되풀이하지 않는다(티켓이 context pointer다). SKILL.md가 부르는 모델 호출 스킬(`tdd`, `code-review`)은 Skill 도구로 `mattpocock-skills:` 이름을 써서 부른다.
+- **한 세션에 들어가는 작업**: 원본대로 spec·tickets 없이 같은 창에서 `/implement`로 이어 간다. 지휘 세션의 모델로 돌므로 [분류 기록](#effort-적응-규칙)의 표에 넣지 않고 판정만 history에 적는다.
 - **`/implement-spec` 읽기** (2026-11-11 소유자 지적, F40): 원본의 구현 서브에이전트와 마지막 수정 구현자는 **티켓 세션**으로 읽는다. 통합 브랜치는 만들지 않고 `main`으로 읽는다. 병합 서브에이전트도 쓰지 않는다. 티켓 세션마다 [병합 락](#구현-세션의-병합)으로 `main`에 스스로 병합·push하고, 그 마지막 커밋의 `Closes #N`이 티켓을 닫는다. 원본의 단계는 이렇게 옮긴다: 1(과제 그래프 읽기)은 지휘 세션, 2(탐색)는 아래 표의 탐색 서브에이전트, 3(통합 브랜치)은 없음, 4·6(frontier의 구현자)은 막는 티켓이 닫힌 턴에 여는 티켓 세션, 5(병합)는 각 티켓 세션의 병합, 7(마지막 code-review와 수정)은 지휘 세션이 명세 범위(명세 시작의 `main` SHA부터)를 code-review하고 그 지적을 새 티켓 세션 하나("명세 #N 마지막 수정")에 맡기는 것, 8(마무리)은 명세 이슈를 소유자 결정으로 닫는 것([트래커와 커밋](#트래커와-커밋)), 9(정리)는 [보관](#워커-시작부터-보관까지)이다. Agent 도구 서브에이전트는 scout, reviewer, data-auditor, 조사에만 쓴다. 티켓을 서브에이전트로 구현하지 않는다(같은 체크아웃을 나누고, 소유자가 화면으로 보거나 넘겨받을 수 없고, 지휘 세션의 컴팩션과 함께 사라진다).
 - **서브에이전트 라우팅**: 원본 스킬은 서브에이전트의 모델을 정하지 않으므로 아래 값을 호출에 적는다.
 
 | 스킬의 서브에이전트 | 이 저장소에서 (Claude) | model, effort | Codex 워커에서 |
 |---|---|---|---|
 | code-review Standards·Spec | `reviewer` 서브에이전트 | Opus high(정의 고정) | `reviewer` 역할, Sol high, 새 컨텍스트 |
-| implement-spec 구현자, 마지막 수정 구현자 | 티켓 세션(Paradev 워크스페이스 워커). 서브에이전트가 아니다 | 티켓 단위의 routing-state 값 | 좁은 티켓은 [Codex 워커](#codex-워커), Sol medium(잠금·승격·되돌림은 high) |
+| implement-spec 구현자, 마지막 수정 구현자 | 티켓 세션(Paradev 워크스페이스 워커). 서브에이전트가 아니다 | 티켓의 난이도 값(일반 Sonnet medium, 까다로움 Sonnet high) | [Codex 워커](#codex-워커) 어느 티켓이든 가능, 일반 Sol low, 까다로움 Sol medium |
 | implement-spec 병합 | 쓰지 않는다. 티켓 세션이 스스로 병합한다 | — | 같다 |
-| implement-spec 탐색, research | general-purpose 서브에이전트 | Sonnet medium | `scout` 역할(Luna high) 또는 Sol medium |
-| 위치 찾기, 로그 요약 | `scout` 서브에이전트 | Haiku low(정의 고정) | `scout` 역할, Luna high |
-| 데이터·계산 경로 감사(code-review 뒤) | `data-auditor` 서브에이전트 | Fable high(정의 고정) | 없음. Codex에 맡기지 않는다(그 티켓은 Claude에 남는다) |
+| implement-spec 탐색, research | general-purpose 서브에이전트 | Sonnet medium | `scout` 역할(Luna medium) 또는 Sol low |
+| 위치 찾기, 로그 요약 | `scout` 서브에이전트 | Haiku medium(정의 고정) | `scout` 역할, Luna medium |
+| 데이터·계산 경로 감사(code-review 뒤) | `data-auditor` 서브에이전트 | Opus high(정의 고정) | `data-auditor` 역할, Sol high |
 
 ### 게이트와 검토
 
@@ -70,58 +70,59 @@
 | 역할 | 하는 일 | 위치, 모델 |
 |---|---|---|
 | 지휘 | 소유자와 대화, grill·spec·tickets, 브리프, 워커 열기·감시·조종·보관, 기록, 같은 창 구현 | 메인 세션(Paradev 터미널). 소유자가 Opus high(열린 설계 xhigh)로 연다 |
-| 구현자 | 티켓 하나의 `/implement`(implement-spec의 구현자와 마지막 수정 구현자 포함) | 티켓 세션(Paradev 워크스페이스 워커, 데스크톱 예비 경로에서는 `start_session` 세션), routing-state 값. 좁은 티켓은 [Codex 워커](#codex-워커)(Sol medium, [`implementer`](../../.codex/agents/implementer.toml)) |
-| scout | 위치 찾기, 긴 출력 요약, 형식 확인 | [`scout`](../../.claude/agents/scout.md), Haiku low |
+| 구현자 | 티켓 하나의 `/implement`(implement-spec의 구현자와 마지막 수정 구현자 포함) | 티켓 세션(Paradev 워크스페이스 워커, 데스크톱 예비 경로에서는 `start_session` 세션), 티켓의 난이도 값. [Codex 워커](#codex-워커)(일반 Sol low, 까다로움 Sol medium, [`implementer`](../../.codex/agents/implementer.toml)) |
+| scout | 위치 찾기, 긴 출력 요약, 형식 확인 | [`scout`](../../.claude/agents/scout.md), Haiku medium |
 | reviewer | code-review 두 축, 그 밖의 새 컨텍스트 검토 | [`reviewer`](../../.claude/agents/reviewer.md), Opus high |
-| data-auditor | 데이터 보존과 계산 정확성 읽기 전용 감사 | [`data-auditor`](../../.claude/agents/data-auditor.md), Fable high. Codex에 맡기지 않는다 |
+| data-auditor | 데이터 보존과 계산 정확성 읽기 전용 감사 | [`data-auditor`](../../.claude/agents/data-auditor.md), Opus high |
 
-Codex 열: 구현자 [`implementer`](../../.codex/agents/implementer.toml)(Sol medium), reviewer [`reviewer`](../../.codex/agents/reviewer.toml)(Sol high, 새 컨텍스트), scout [`scout`](../../.codex/agents/scout.toml)(Luna high). 지휘와 data-auditor 자리는 Codex에 없다. Codex 역할은 `.codex/agents/*.toml`에서 로드되고 Claude 정의는 읽지 않는다.
+Codex 열: 구현자 [`implementer`](../../.codex/agents/implementer.toml)(Sol low, 까다로우면 medium), reviewer [`reviewer`](../../.codex/agents/reviewer.toml)(Sol high, 새 컨텍스트), data-auditor [`data-auditor`](../../.codex/agents/data-auditor.toml)(Sol high, 읽기 전용), scout [`scout`](../../.codex/agents/scout.toml)(Luna medium). 지휘 자리는 Codex에 없다. Codex 역할은 `.codex/agents/*.toml`에서 로드되고 Claude 정의는 읽지 않는다.
 
 역할 정의는 새 세션부터 로드된다. 정의가 아직 로드되지 않았으면 general-purpose 서브에이전트에 같은 지시와 model, effort를 지정한다. reviewer와 data-auditor는 Write·Edit가 막혀 있지만 Bash의 "읽기 명령만" 규칙은 지시이지 강제된 제한이 아니다.
 
 ## 모델과 effort 라우팅
 
-| 모델 | effort | 맡길 일 | 이 프로젝트의 예 |
-|---|---|---|---|
-| Haiku | low–medium | 위치 찾기, 로그 요약, 링크·형식 확인 | pytest 출력 요약, `validation.json` 실패 항목 추리기 |
-| Sonnet | medium (까다로우면 high) | 대부분의 구현, 테스트, 버그 수정, UI | React 화면, 소스 어댑터. high는 승격·되돌림·잠금·중단 처리 |
-| Opus | high (열린 설계는 xhigh) | 계획, 분해, 구조 판단, 마일스톤 검토, 회고 | `CONTRACT.md` 변경 설계, 화면 구조 |
-| Fable | high (max는 최종 탐색만) | 데이터 보존과 계산 정확성 감사, 프로젝트 전체 검토, Opus 2회 실패 | 이력 보호와 재진술 승인 경로, 연결(splice)·TWR·지표 독립 감사 |
+2026-11-19 소유자 결정: 단위(엔진, Rust, UI, 문서)별 effort 표를 없애고 다른 프로젝트처럼 **작업 난이도**로 나눈다. 다른 프로젝트 값에서 설계·계획 리뷰만 빼고 한 단계씩 낮췄고, 최근 모델의 공식 effort 가이던스(Sonnet 5.5 에이전트형 코딩은 `medium`으로 시작해 어려우면 `high`, Haiku 5.5는 `medium`으로 시작, `low`는 단순 대량 작업용)를 넘지 않게 맞췄다. 경위는 [history 2026-11-19](../history.md).
 
+| 역할 | Claude | Codex |
+|---|---|---|
+| 위치 찾기, 로그 요약 (scout) | Haiku medium | Luna medium |
+| 일반 구현, 테스트, 버그 수정, UI | Sonnet medium | Sol low |
+| 까다로운 구현 | Sonnet high | Sol medium |
+| 독립 코드 리뷰 (Standards·Spec) | Opus high | Sol high |
+| 데이터·계산·보안 감사 | Opus high | Sol high |
+| 계획, 분해, 열린 설계, 설계·계획 리뷰 | Opus high (열린 설계는 xhigh) | Sol high (열린 설계는 xhigh) |
+| 지휘, 회고 | 소유자가 연 지휘 세션 모델 | 맡기지 않는다 |
+
+- **난이도 분류:** 티켓을 쓸 때(`to-tickets`) 한 번 정하고 이슈의 "제안 라우팅"에 적는다. **까다로움** = 돈·동시성·재시도·마이그레이션, 데이터·엔진·계산 경로, 게이트웨이·장부·주문·키 경로, 잠금·승격·되돌림·중단 처리, 명세나 수락 기준이 모호한 티켓. 그 밖은 **일반**이다. 헷갈리면 까다로움으로 둔다. 분류는 Claude와 Codex에 똑같이 적용하고, 같은 티켓이면 어느 쪽 열이든 위 표의 그 줄 값을 쓴다.
+- **Codex:** 위 표의 모든 줄에 Codex 열이 있다. 지휘 세션만 Claude다. Codex에는 제외 경로가 없다([Codex 워커](#codex-워커)).
 - 호출과 브리프에 model과 effort를 적는다. 정의 파일에 `inherit`를 쓰지 않는다.
 - effort 조정은 아래 [적응 규칙](#effort-적응-규칙)을 따른다.
-- 한도: Fable 한도가 차면 같은 작업을 Opus 같은 effort로 잇고 회고에 적는다. Fable을 headless로 돌리지 않는다. Paradev 워커는 터미널에서 도는 대화형 세션이라 headless가 아니므로 Fable 워커를 열어도 된다. 구독 사용량이 한도에 가까우면 한 단계 낮춘다. 단 Fable의 데이터 감사는 위 대체 규칙으로만 옮긴다.
-- Codex(Sol): 좁고 수락 기준이 분명한 티켓은 Sol medium(잠금·승격·되돌림은 high)으로 보낼 수 있다. 데이터·엔진·계산, 게이트웨이·장부·주문·키, 데이터 업데이트 티켓은 Claude에 남고 제외가 이긴다. 규칙은 [Codex 워커](#codex-워커)에 있다.
+- **Fable:** 표에는 없다. 에스컬레이션의 마지막 단계(Opus high 2회 실패)와 소유자가 지정한 경우에만 Fable high를 쓴다. Fable을 headless로 돌리지 않는다. Paradev 워커는 대화형 터미널이라 headless가 아니므로 Fable 워커를 열어도 된다. 한도: Fable 한도가 차면 같은 작업을 Opus 같은 effort로 잇고 회고에 적는다. 구독 사용량이 한도에 가까우면 구현자를 한 단계 낮춘다(감사와 설계 리뷰는 낮추지 않는다).
+- **감사는 Opus:** 데이터·계산·보안 감사(`data-auditor`)는 Opus high다. 감사를 낮추지 않는다(우선순위 1: 데이터 신뢰성).
 - 지휘 세션이 라우팅에 없는 모델이면 한 줄로 알리고 전환을 제안한다. 답이 없으면 계속하되 자기 일은 조율과 기록으로 줄인다.
-- 구현자 브리프의 effort는 [`routing-state.md`](routing-state.md)의 현재 값을 적는다(까다로우면 한 단계 위). 워커 시작 명령에 `--model`과 `--effort`를 적고(없으면 훅이 거부한다), 시작 직후 워커 터미널의 배너로 실제 값을 확인한다. 다르면 그 터미널을 닫고 고친 값으로 다시 시작한다([워커: 시작부터 보관까지](#워커-시작부터-보관까지)의 모델 확인). 지휘 세션보다 높은 모델의 워커가 열리는지는 [모델 확인](#워커-시작부터-보관까지)의 3단계에 적었다. 데스크톱 앱에서 지휘할 때의 확인 절차는 [데스크톱 앱 예비 경로](#데스크톱-앱-예비-경로)에 있다.
+- 구현자 브리프의 모델·effort는 티켓의 난이도 줄에서 가져온다. 워커 시작 명령에 `--model`과 `--effort`를 적고(없으면 훅이 거부한다), 시작 직후 워커 터미널의 배너로 실제 값을 확인한다. 다르면 그 터미널을 닫고 고친 값으로 다시 시작한다([워커: 시작부터 보관까지](#워커-시작부터-보관까지)의 모델 확인). 데스크톱 앱에서 지휘할 때의 확인 절차는 [데스크톱 앱 예비 경로](#데스크톱-앱-예비-경로)에 있다.
 
 ### effort 적응 규칙
 
-조정 대상은 **구현자의 effort만**이다. 티켓 세션(과 2026-11-11 전의 구현 서브에이전트)이 여기에 든다(소유자 결정의 "구현 세션"을 역할 서브에이전트가 아닌 구현자 전체로 읽었다). 역할 서브에이전트(reviewer Opus high, data-auditor Fable high, scout)와 Opus로 라우팅되는 설계·계약 세션은 고정한다(2026-11-06 소유자 결정). 새 도구나 자동화는 두지 않는다. 공식 문서도 자동 적응이 아니라 사용자가 eval로 조정하라고 한다.
+조정 대상은 **구현자의 effort만**이다. 티켓 세션(과 2026-11-11 전의 구현 서브에이전트)이 여기에 든다. 역할 서브에이전트(reviewer, data-auditor, scout)와 설계·계약 세션은 고정한다(2026-11-06 소유자 결정). 새 도구나 자동화는 두지 않는다. 공식 문서도 자동 적응이 아니라 사용자가 eval로 조정하라고 한다.
 
-사다리: Sonnet medium → Sonnet high → Opus high. 하한은 Sonnet medium, 상한은 Opus high다. 라우팅 표의 "까다로우면 high"(승격·되돌림·잠금·중단 처리)는 단위의 현재 값보다 한 단계 위로 읽는다(상한 안에서).
+사다리: Claude는 Sonnet medium → Sonnet high → Opus high → Fable high, Codex는 Sol low → Sol medium → Sol high다. 일반 티켓은 사다리의 낮은 칸, 까다로움 티켓은 그 위 칸에서 시작한다(위 표).
 
 **A. 작업 안 에스컬레이션 (한 방향, 그 작업에만).** 구현자가 멈춰 알리고 지휘 세션이 올린다. 세션은 자기 effort를 바꾸지 못한다(F12).
 
 - 트리거: 같은 구현자가 게이트나 자체 검증에 근거 없이 2회 실패한다. 또는 독립 검토의 차단을 고친 뒤 재검토에서 새 차단이 나온다. 구현자는 이때 작업을 멈추고 지휘 세션에 보고한다. 브리프에 이 지시를 넣는다([병합](#구현-세션의-병합) 참고).
-- 순서: ① 브리프와 컨텍스트(프롬프트, 도구, 기록)를 먼저 점검하고 다시 쓴다. ② 그 단위가 상태표에서 내려간 상태(현재 값이 직전 값보다 낮음)면 직전 값으로 복원한다. ③ 아니면 사다리를 한 단계 올린다. ④ 상한(Opus high)에서도 막히면 라우팅 표의 "Opus 2회 실패" 행대로 Fable high로 옮기고 소유자에게 알린다. ②~④는 history에 한 줄 남긴다.
+- 순서: ① 브리프와 컨텍스트(프롬프트, 도구, 기록)를 먼저 점검하고 다시 쓴다. ② 일반으로 분류했던 티켓이면 분류가 틀렸는지 본다(틀렸으면 까다로움 줄의 값으로 올린다). ③ 아니면 사다리를 한 단계 올린다(Codex 워커가 사다리 끝 Sol high에서도 막히면 같은 모델의 Claude 칸으로 옮긴다: 일반이면 Sonnet medium이 아니라 까다로움 줄의 Sonnet high). ④ Opus high에서도 막히면 Fable high로 옮기고 소유자에게 알린다. ②~④는 history에 한 줄 남긴다.
 - 올릴 때는 이어 가던 세션의 effort를 바꾸지 않는다. 다시 쓴 브리프와 새 값으로 새 워커를 시작하고 배너로 확인한다. 같은 워크스페이스에서 이어 가려면 멈춘 워커 터미널을 닫고 `superset agents create`로 새 값의 에이전트를 연다(작업 트리와 커밋은 그대로 남는다). 새 워크스페이스가 필요하면 멈춘 것은 [보관 조건](#워커-시작부터-보관까지)이 맞지 않으므로 소유자 승인 없이 보관하지 않는다. effort를 바꾸면 캐시가 무효가 된다.
-- A는 그 작업에만 적용한다. 상태표의 현재 effort는 바꾸지 않는다. A가 일어난 작업은 B에서 결함 1회로 센다.
-- 작업 안에서는 내리지 않는다. 예외는 위의 한도 규칙이다. 한도 때문에 낮춘 것은 일시적이고 상태표와 연속 횟수에 영향이 없으며, A보다 한도 규칙이 먼저다. 한도 때문에 올릴 수 없으면 멈추고 소유자에게 보고한다.
+- A는 그 작업에만 적용한다. 작업 안에서는 내리지 않는다. 예외는 위의 한도 규칙이다. 한도 때문에 낮춘 것은 일시적이고, 한도 때문에 올릴 수 없으면 멈추고 소유자에게 보고한다.
 
-**B. 범위 단위 적응 (양방향, 병합 때).** [`routing-state.md`](routing-state.md)로 운영한다.
+**B. 분류 기록 (병합 때).** 단위별 연속 횟수와 승격·강등 표는 2026-11-19에 없앴다(마지막 값은 git 이력 `7d0c850`의 `routing-state.md`). 대신 [`routing-state.md`](routing-state.md)의 기록 표에 티켓마다 한 줄을 남겨 분류와 effort가 맞았는지 본다.
 
-- 갱신 시점: 지휘 세션이 구현자의 병합 보고(티켓 세션의 결과 블록과 history 항목)를 받을 때마다 상태표를 갱신한다. 병렬 작업은 `main`에 들어간 순서로 센다. 회고(`/retro`)에서는 빠진 갱신이 없는지 확인한다.
-- 단위(겹치지 않는다): Rust 크레이트(`pbl-engine`, `pbl-core`, `pbl-wasm`을 뺀 `crates/pbl*`), React UI(`src/`, `e2e/`), 문서·계약·하네스(`docs/`, `.claude/`, `AGENTS.md`, `CLAUDE.md`, `GLOSSARY.md`, `.out-of-scope/`), 엔진·계산·데이터(그 밖의 모든 경로: `pbl-engine`, `pbl-core`, `pbl-wasm`, `scripts/`, `tools/`, `vectors/`, `public/`, `.github/`, 루트 설정). 여러 단위에 걸친 작업은 바뀐 줄 수(추가+삭제)가 가장 큰 단위 하나에 센다.
-- 판정은 그 작업의 1차 독립 검토(`mattpocock-skills:code-review` 두 축과 data-auditor 합산)로 하고, 지적은 [판정 대응](#게이트와-검토)으로 센다(2026-11-06 소유자 결정. 연속 횟수는 그대로 잇는다). **무결함** = 차단 0 그리고 수정 권장 2건 이하. **결함** = 차단 1건 이상. 그 밖은 **중간**이다. 판정할 수 있도록 history에 "1차 검토: 차단 N, 수정 권장 N"을 적는다. 티켓 세션이 자기 병합 push에 직접 적는다(공유 파일을 한 작성자만 쓰도록, F3·F10).
-- 무결함은 연속 결함을, 결함은 연속 무결함을 0으로 되돌린다. 중간은 둘 다 0으로 되돌린다.
-- 강등: 같은 단위에서 무결함이 연속 2회면 다음 작업부터 한 단계 내린다(하한 안에서).
-- 승격: 같은 단위에서 결함이 연속 2회면 다음 작업부터 한 단계 올린다(상한 안에서). 상한(Opus high)에서 연속 결함 2회면 올릴 단계가 없으므로, 그 단위의 다음 작업 전에 명세·브리프를 점검하고 history에 한 줄 남긴다. 연속 횟수는 그대로 세고, 상한에서 결함이 이어지는 동안 작업마다 같은 점검을 한다.
-- B로 effort를 바꾸면 직전 값을 적고 그 단위의 두 연속 횟수를 0으로 한다. history에 한 줄 남긴다.
-- 리셋: 같은 모델 계열의 새 버전이 나오면(예: Sonnet 5.5 → Sonnet 6) 그 단위를 라우팅 표 기본(Sonnet medium)과 연속 0으로 되돌린다. 새 모델은 다시 재야 한다. 사다리에서 Sonnet → Opus로 옮기는 것은 리셋이 아니다.
-- 세지 않는 것: 지휘 세션의 같은 창 구현([세션과 라우팅](#세션과-라우팅)), 자체 검증, 독립 검토가 없는 변경, 한 문장 변경. 한 커밋만 좁게 본 후속 검토는 강등 계수(무결함)에 넣지 않는다. 결함이면 그대로 센다(2026-11-06 소유자 결정).
-
-참고(2026-11-06 확인): [Effort](https://platform.claude.com/docs/en/build-with-claude/effort), [Choosing a model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model), [Optimizing for cost and intelligence](https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence), [Claude Code의 모델과 effort](https://claude.com/blog/claude-model-and-effort-level-in-claude-code), [Model configuration](https://code.claude.com/docs/en/model-config), [Changelog](https://code.claude.com/docs/en/changelog). 요지: 작업 중 실패에는 컨텍스트 점검 → effort ↑ → 모델 ↑, 작업 유형 단위로는 결과를 보며 시간이 지나며 내린다. 품질이 부족하면 내렸던 effort를 먼저 복원한다.
+- 갱신 시점: 지휘 세션이 구현자의 병합 보고를 받을 때마다 한 줄을 더한다(티켓, 분류, 모델·effort, 1차 검토 결과, 분류가 맞았나). 티켓 세션은 자기 history 항목에 "분류: 일반|까다로움, 1차 검토: 차단 N, 수정 권장 N"을 적는다.
+- 판정은 그 작업의 1차 독립 검토(`mattpocock-skills:code-review` 두 축과 data-auditor 합산)로 하고, 지적은 [판정 대응](#게이트와-검토)으로 센다. **무결함** = 차단 0 그리고 수정 권장 2건 이하. **결함** = 차단 1건 이상. 그 밖은 **중간**이다.
+- **분류 점검:** 일반 티켓에서 결함이 나오면 지휘 세션이 원인(분류 오류, 브리프·명세, 모델 한계)을 history에 한 줄 적는다. 분류 오류가 같은 종류로 2번 나오면 위 "난이도 분류"의 기준을 고친다. 까다로움 티켓이 연속 무결함 3번이어도 내리지 않는다(내리려면 소유자 결정).
+- 토큰: 분류별 비교가 필요할 때(소유자가 요청하면) 지휘 세션이 워커 세션 기록(`~/.claude/projects/…paradev-worktrees-…`)의 사용량 합을 재어 기록 표에 더한다. 티켓 크기가 달라 거칠게만 비교한다.
+- 리셋: 같은 모델 계열의 새 버전이 나오면(예: Sonnet 5.5 → Sonnet 6) 표의 그 모델 값을 공식 가이던스로 다시 정하고 기록 표에 한 줄 적는다.
+- 세지 않는 것: 지휘 세션의 같은 창 구현([세션과 라우팅](#세션과-라우팅)), 자체 검증, 독립 검토가 없는 변경, 한 문장 변경.
 
 ## 구현 세션의 병합
 
@@ -133,7 +134,7 @@ Codex 열: 구현자 [`implementer`](../../.codex/agents/implementer.toml)(Sol m
 - **로컬 게이트(F31, #27):** `push`는 `main`에 내 브랜치에 없는 커밋이 있으면 거부하고, CI의 검사를 먼저 로컬에서 돌린다. 모든 push에 gitleaks(`origin/main..main`), 코드 push(`ops/paths.sh`의 문서 전용 경로 밖을 바꾼 push)에는 이 트리의 `check` 통과 표시와 e2e·cargo-deny·`build:public`(뒤에 `dist/data`가 남으면 거부), 데이터·엔진 경로에는 `check:data` 통과 표시까지. CI에만 남는 것은 깨끗한 Linux 설치, 전체 이력 gitleaks, 도구 버전 고정(gitleaks 8.30.1 해시, cargo-deny 0.20.2)이다.
 - **문서 전용 경로:** `docs/`, `*.md`, `.claude/` 아래에서 게이트가 읽지 않는 파일이다. 게이트가 읽는 파일은 예외로 코드로 센다. 경로와 예외의 목록은 `ops/paths.sh`의 `docs_only_path` 한 곳에만 있다. [`ops/docs-only-guard.test.mjs`](../../ops/docs-only-guard.test.mjs)가 `check`의 도구 테스트로 돌며, 문서 전용이 아닌 추적 코드 파일(테스트와 그 도우미, e2e 지원 파일, `scripts/`, `crates/`)의 문자열 리터럴 중 저장소 파일을 가리키고 `docs_only_path`가 문서 전용이라고 하는 것이 있으면 실패한다. 실패하면 그 경로를 `docs_only_path`의 예외에 더하거나, 임시 디렉터리에 만드는 픽스처라면 추적되지 않는 이름으로 바꾼다. 정적 검사라 중간에 변수가 낀 경로, 파일 내용에서 뽑은 경로, 디렉터리 나열, 셸의 따옴표 없는 경로는 보지 못한다.
 - **통과 표시:** 표시는 원본 체크아웃에서, 추적 파일이 HEAD와 같고 문서 밖의 추적되지 않은 파일이 없는 상태로, 시작과 끝의 트리가 같게 통과한 게이트만 남긴다(`ops/gate-stamp.sh`). 게이트 뒤의 문서 전용 커밋(history 줄)은 표시를 그대로 둔다. 코드가 바뀌면 게이트를 다시 돌린다. 맨 `git push`로 `main`에 보내면 pre-push 훅(`.githooks/pre-push`)이 거부한다. 훅은 원본 체크아웃에서 한 번 켜 둔다(`git config core.hooksPath .githooks`).
-- **멈춤:** 락을 잡지 못했으면 놓지 않는다. 남이 잡은 락이나 소유자 이름이 없는 락은 지우지 말고 지휘 세션에 알린다. 원본 체크아웃의 ff 병합이 실패하면 거기서 멈춘다. 근거 없는 실패가 2회이거나 재검토에서 새 차단이 나오면 작업을 멈추고 보고한다([A](#effort-적응-규칙)). 지휘 세션은 병합 보고를 받으면 `routing-state.md`를 갱신한다. 실패하거나 AGENTS.md의 승인 항목에 걸리면 병합하지 않고 보고한다.
+- **멈춤:** 락을 잡지 못했으면 놓지 않는다. 남이 잡은 락이나 소유자 이름이 없는 락은 지우지 말고 지휘 세션에 알린다. 원본 체크아웃의 ff 병합이 실패하면 거기서 멈춘다. 근거 없는 실패가 2회이거나 재검토에서 새 차단이 나오면 작업을 멈추고 보고한다([A](#effort-적응-규칙)). 지휘 세션은 병합 보고를 받으면 `routing-state.md`의 기록 표에 한 줄을 더한다. 실패하거나 AGENTS.md의 승인 항목에 걸리면 병합하지 않고 보고한다.
 
 ### CI 확인과 업데이트 잠금
 
@@ -151,7 +152,7 @@ Codex 열: 구현자 [`implementer`](../../.codex/agents/implementer.toml)(Sol m
 소유자 지시(2026-11-07): 소유자가 지켜보지 않아도 계획된 세션은 지휘 세션이 알아서 연다. 2026-11-11부터(명세 #32) 지휘 세션은 Paradev 터미널에서 돌고 워커를 `superset` CLI로 연다. 아래 "방법"이 그 경로이고, 데스크톱 앱에서 지휘할 때는 [데스크톱 앱 예비 경로](#데스크톱-앱-예비-경로)를 따른다. 여는 것, 열지 않는 것, 멈출 때는 두 경로가 같다.
 - **여는 것**: 승인된 명세의 티켓 중 막는 티켓이 모두 닫힌 것(frontier), `main` CI 수정 세션, 소유자가 이미 승인한 카드. 함께 풀린 티켓은 파일 묶음이 겹치지 않으면 같은 턴에 동시에 연다. 병합 순서는 병합 락이 맞춘다.
 - **열지 않는 것**: 새로 발견한 일(카드로만 남긴다), `ready-for-human` 티켓, AGENTS.md 승인 항목에 걸리는 일.
-- **방법**: 막는 티켓이 닫힌 그 턴에 워커를 연다. 소유자 턴이든 백그라운드 명령 알림 턴이든 상관없다. CLI 시작은 평범한 Bash 호출이라 데스크톱 앱의 제약(F25)이 없다(2026-11-11: #35 워커가 #34 감시의 알림 턴에서 열렸다). 그래서 미리 열기, 대기 브리프, `시작: #N` 메시지, 시작 뒤의 `get_session` 확인은 쓰지 않는다. 연 뒤에는 [감시](#워커-시작부터-보관까지)를 백그라운드로 하나 건다. 감시가 끝나 깨어나면 결과 블록과 `gh`로 병합을 확인하고, routing-state를 갱신하고, 끝난 워커를 보관하고, 새 frontier를 열고, 기다리는 워커 전부에 감시를 다시 건다. `main` CI 결과는 `ops/frontier-watch.sh <명세>`가 계속 맡는다(주 1회 예약 실행과 수동 실행이 실패하거나 다시 통과하면 끝난다). 둘을 같이 걸어도 된다. 소유자는 Mac가 잠들지 않게 두고(시스템 설정) Paradev를 켜 둔다. keep-awake 요청(F33)은 데스크톱 앱의 도구라 이 경로에는 없다.
+- **방법**: 막는 티켓이 닫힌 그 턴에 워커를 연다. 소유자 턴이든 백그라운드 명령 알림 턴이든 상관없다. CLI 시작은 평범한 Bash 호출이라 데스크톱 앱의 제약(F25)이 없다(2026-11-11: #35 워커가 #34 감시의 알림 턴에서 열렸다). 그래서 미리 열기, 대기 브리프, `시작: #N` 메시지, 시작 뒤의 `get_session` 확인은 쓰지 않는다. 연 뒤에는 [감시](#워커-시작부터-보관까지)를 백그라운드로 하나 건다. 감시가 끝나 깨어나면 결과 블록과 `gh`로 병합을 확인하고, routing-state 기록 표에 한 줄을 더하고, 끝난 워커를 보관하고, 새 frontier를 열고, 기다리는 워커 전부에 감시를 다시 건다. `main` CI 결과는 `ops/frontier-watch.sh <명세>`가 계속 맡는다(주 1회 예약 실행과 수동 실행이 실패하거나 다시 통과하면 끝난다). 둘을 같이 걸어도 된다. 소유자는 Mac가 잠들지 않게 두고(시스템 설정) Paradev를 켜 둔다. keep-awake 요청(F33)은 데스크톱 앱의 도구라 이 경로에는 없다.
 - **사용량 한도**: Paradev의 Claude Code CLI 세션은 사용량 한도에 걸리면 열린 터미널에서 기다렸다가 한도가 풀리면 스스로 이어 간다. 지휘 세션과 워커 모두 같다([공식 문서](https://code.claude.com/docs/en/interactive-mode.md#wait-for-a-usage-limit-to-reset), 다른 프로젝트에서 2026-11-10 확인. 이 저장소에서는 아직 겪지 않았다). 자동 이어 가기가 세 번을 넘거나, 한도가 풀리는 동안 기기가 30분쯤 넘게 잠들었으면 멈춘 채 남는다. 그때 소유자가 그 터미널에서 한 번 이어 준다(Enter). 주간 한도는 기다리거나 사지 않고 보고한다. 추가 사용량은 켜거나 사지 않는다. 자동 이어 가기는 어떤 승인도 대신하지 않는다.
 - **기다릴 때**: 브리프에 적는다. 소유자 행동(키 저장, 설치, 승인)을 기다리는 워커는 확인하러 돌지 않고 턴을 끝내 지휘 세션의 메시지를 기다린다. 지휘 세션은 감시를 종류마다 하나만 둔다: 아직 처리하지 않은 워커 전부를 담은 `worker-watch` 하나(지휘 세션의 메시지를 기다리며 멈춘 워커는 빼고, 메시지를 보낸 뒤 다시 넣는다), 필요하면 `frontier-watch.sh` 하나. 감시가 끝날 때마다 지휘 세션이 깨어나기 때문이다(F31). 화면을 주기적으로 읽거나 cron·Monitor로 돌지 않는다.
 - **멈출 때**: [A](#effort-적응-규칙)에 걸림(근거 없는 실패 2회, 재검토의 새 차단), 승인 항목, 수정 세션 한 번 뒤에도 `main` CI 실패, `check:data` 실패. 이때 다음 세션을 열지 않고 휴대폰 알림을 한 번 보낸다(Paradev의 Claude Code CLI에는 `PushNotification` 도구가 있다. 휴대폰에 닿는지는 **미확인**이라 처음 쓸 때 확인한다). 소유자가 다시 보면 그동안의 병합, CI, 멈춘 이유를 요약한다.
@@ -162,7 +163,7 @@ Paradev 이전의 절차다. 소유자가 데스크톱 앱에서 지휘해야 �
 
 - **세션 시작**: `start_session`에 model과 effort를 적는다(훅이 거부한다). `start_session`은 호출자보다 높은 모델을 무시하고 effort도 호출자 이하만 받는다. 소유자는 지휘 세션을 상위 모델로 연다(2026-11-05 결정). 그래도 지휘 세션이 더 낮으면 모델이 고정된 서브에이전트에 맡기거나 아래 확인과 변경으로 맞춘다.
 - **이중 확인**: 시작한 세션의 모델·effort는 `start_session` 직후 `get_session`으로 확인하고, 라우팅과 다르면 `set_session_model`·`set_session_effort`로 맞춘 뒤 다시 확인한다. 이 도구들은 호출자보다 높은 값도 받는다. 첫 턴은 호출자 수준의 설정으로 돈다. 그래서 브리프 맨 앞에 "첫 턴에 `get_session(\"self\")`로 model·effort를 확인하고, 라우팅과 다르면 아무 작업도 하지 말고 멈춰라"를 넣는다. 지휘 세션은 `get_session`, `set_session_*`로 맞춘 뒤 `SendMessage`로 작업을 이어 가게 한다. 도구 승인창을 없애려면 소유자가 `.claude/settings.json`의 allow에 세 도구를 넣는다(에이전트가 권한 설정을 바꾸는 것은 자동 모드 분류기가 막았다). 앱이 더 비싼 모델 전환에 거는 자체 확인은 이 설정으로 끌 수 없다. effort를 올려 새 세션을 열 때도 같은 확인을 한다.
-- **깨우기**: 연 세션이 턴을 끝내면 앱이 지휘 세션을 다시 깨운다(side-sessions 이벤트). 그때 병합 보고를 확인하고 routing-state를 갱신한 뒤 다음 frontier를 연다. 이벤트가 이어지면 앱이 깨우기를 멈추므로, 세션을 열거나 시작 메시지를 보낸 턴의 끝에 `ops/frontier-watch.sh <명세>`를 백그라운드로 돌린다. 하위 이슈가 닫히거나, `main` CI 실행이 성공이 아닌 결론(취소 제외)으로 끝나거나, 그 뒤 다시 통과하면 종료해 지휘 세션을 깨운다. 성공 뒤의 성공(예약 실행의 건너뛰기 포함)으로는 깨우지 않는다. 그 알림 턴에서 세션은 열 수 없지만 대기 세션에 시작 메시지는 보낼 수 있다. 매번 `get_session`으로 model·effort를 확인한다. 세션은 소유자 메시지로 시작된 턴이나 그 뒤에 이어진 side-sessions 이벤트 턴에서만 열린다. 백그라운드 명령 알림 턴과 예약 실행 턴에서는 열 수 없다(F25). 그래서 소유자 턴에서 세션을 열 일이 있으면, 게이트를 백그라운드로 돌리고 턴을 끝내지 않는다. 그 턴 안에서 먼저 세션을 열거나 게이트를 포그라운드로 돌린다.
+- **깨우기**: 연 세션이 턴을 끝내면 앱이 지휘 세션을 다시 깨운다(side-sessions 이벤트). 그때 병합 보고를 확인하고 routing-state 기록 표에 한 줄을 더한 뒤 다음 frontier를 연다. 이벤트가 이어지면 앱이 깨우기를 멈추므로, 세션을 열거나 시작 메시지를 보낸 턴의 끝에 `ops/frontier-watch.sh <명세>`를 백그라운드로 돌린다. 하위 이슈가 닫히거나, `main` CI 실행이 성공이 아닌 결론(취소 제외)으로 끝나거나, 그 뒤 다시 통과하면 종료해 지휘 세션을 깨운다. 성공 뒤의 성공(예약 실행의 건너뛰기 포함)으로는 깨우지 않는다. 그 알림 턴에서 세션은 열 수 없지만 대기 세션에 시작 메시지는 보낼 수 있다. 매번 `get_session`으로 model·effort를 확인한다. 세션은 소유자 메시지로 시작된 턴이나 그 뒤에 이어진 side-sessions 이벤트 턴에서만 열린다. 백그라운드 명령 알림 턴과 예약 실행 턴에서는 열 수 없다(F25). 그래서 소유자 턴에서 세션을 열 일이 있으면, 게이트를 백그라운드로 돌리고 턴을 끝내지 않는다. 그 턴 안에서 먼저 세션을 열거나 게이트를 포그라운드로 돌린다.
 - **미리 열기**(2026-11-07 소유자 제안): to-tickets 뒤 소유자 턴에서 남은 티켓 세션을 모두 연다. 차례가 오지 않은 세션은 대기 브리프(0단계 model·effort 확인만 하고 멈춤)로 연다. 차례가 오면 지휘 세션이 `SendMessage`로 `시작: #N`(필요하면 바뀐 effort)을 보낸다. 시작 메시지를 받은 세션은 `origin/main`을 merge하고, 막는 티켓이 닫혔는지 확인한 뒤 진행한다. effort를 바꿔야 하면 보내기 전에 `set_session_effort`로 맞춘다. `main` CI 수정용 대기 세션도 하나 같이 열어 둔다(시작 메시지에 실패한 실행 번호를 담는다). 소유자 승인(2026-11-07): 데스크톱 경로에서는 모든 티켓 묶음에 이렇게 한다. 소유자 메시지 없이 이벤트가 여러 번 이어져 앱이 깨우기를 멈추면, 진행은 소유자의 다음 메시지까지 기다린다.
 - **잠들지 않기**: 지휘 세션은 keep-awake를 요청하고(F33), 소유자는 앱을 켜 두고 전원을 연결해 둔다.
 
@@ -211,7 +212,7 @@ Paradev 이전의 절차다. 소유자가 데스크톱 앱에서 지휘해야 �
 - **실제 데이터는 넣지 않는다.** 생성 시점에 멈춘 사본이 데이터·엔진 변경의 근거로 쓰이지 않게 하려는 것이다. 워크스페이스의 `npm run check`는 실제 데이터 테스트를 건너뛴 채 통과하므로(2026-11-11 탐침: vitest 41, pytest 30, cargo 실데이터 하니스 4) 건너뛴 수를 보고하고, 데이터·엔진 변경의 검증과 `check:data`, 데이터 업데이트는 지금처럼 원본 체크아웃에서 한다([워크트리](#워크트리)). Rust `target/`도 워크스페이스마다 따로라 첫 `check`는 전체 빌드를 한다.
 - **로컬 전용:** 클라우드 워크스페이스 설정(`[setup.cloud]`)과 Paradev 포트 설정(`[ports.*]`)은 두지 않는다. 저장소를 밖으로 올리는 일은 AGENTS.md 승인 항목이다. 개인 덮어쓰기는 원본 체크아웃의 무시된 `.paradev/config.local.toml`에 둔다.
 - **워커 시작 훅** (#34. 프로젝트 `.claude/settings.json`의 Bash PreToolUse, 훅은 워크스페이스에서도 돈다):
-  - [`.claude/hooks/require-model-effort.mjs`](../../.claude/hooks/require-model-effort.mjs)가 데스크톱 `start_session`에 더해 Bash의 `superset|paradev workspaces create`와 `agents create`(`--agent` 있음)에서 `--model`과 `--effort`가 둘 다 있는지 본다. 하나라도 없으면 [라우팅 표](#모델과-effort-라우팅) 요약과 Codex 줄(Sol medium, 잠금·승격·되돌림은 high)을 담아 거부한다(F1). 따옴표·주석 안의 언급은 가리고 명령 위치의 시작만 본다. 한 명령의 시작이 여럿이면 각각 판정한다. `--resume-session`·`--fork-session`과 `--agent superset`, `--agent`가 없는 `workspaces create`는 통과한다. 못 보는 것: 따옴표 안 `bash -c` 문자열이나 역따옴표 안의 시작, heredoc 본문의 아포스트로피 뒤에 오는 시작.
+  - [`.claude/hooks/require-model-effort.mjs`](../../.claude/hooks/require-model-effort.mjs)가 데스크톱 `start_session`에 더해 Bash의 `superset|paradev workspaces create`와 `agents create`(`--agent` 있음)에서 `--model`과 `--effort`가 둘 다 있는지 본다. 하나라도 없으면 [라우팅 표](#모델과-effort-라우팅) 요약과 Codex 줄(Sol low, 까다로우면 medium)을 담아 거부한다(F1). 따옴표·주석 안의 언급은 가리고 명령 위치의 시작만 본다. 한 명령의 시작이 여럿이면 각각 판정한다. `--resume-session`·`--fork-session`과 `--agent superset`, `--agent`가 없는 `workspaces create`는 통과한다. 못 보는 것: 따옴표 안 `bash -c` 문자열이나 역따옴표 안의 시작, heredoc 본문의 아포스트로피 뒤에 오는 시작.
   - [`.claude/hooks/refuse-pattern-kill.mjs`](../../.claude/hooks/refuse-pattern-kill.mjs)가 `pkill`·`killall`을 거부한다. 이름 패턴이 같은 기기의 다른 워커 프로세스까지 죽이기 때문이다. 자기가 시작한 PID는 `kill <pid>`로 멈춘다(백그라운드 시작은 `$!`, 포트는 `lsof -ti :<포트>`). 따옴표 안의 언급과 `kill <pid>`는 통과한다. `pkill` 훅의 명령줄 읽기는 [`shell-commands.mjs`](../../.claude/hooks/shell-commands.mjs)가 맡아 `bash -c` 문자열 안까지 본다. 모델·effort 훅은 따로 가리는 방식이라 `bash -c` 문자열 안의 시작은 못 본다. 알려진 빈틈(둘 다 실수를 막는 장치라 받아들였다): `--model ''`처럼 빈 값은 값으로 센다, `timeout 5 pkill x`·`stdbuf`·`watch`·`eval` 접두사와 `p\kill`은 `pkill` 훅이 못 본다.
   - 둘 다 실수를 막는 장치이지 경계가 아니다. `permissions.allow`·`deny`는 바꾸지 않았다.
 - **권한 우회:** Paradev 세션은 권한 확인과 샌드박스 없이 돈다(배너 `bypass permissions on`). 2026-11-11 탐침(Haiku low 워크스페이스, #34)에서 해가 없는 deny 대상 `git clean -n`이 이 모드에서도 deny로 막혔다. 그래서 deny 목록을 따로 거부하는 훅은 두지 않았다. 확인한 것은 이 한 항목이다. 목록의 나머지(`pbl …`, `update_data … --accept-restatement` 등)는 같은 deny 규칙이라 같게 동작한다고 보지만 하나씩 돌려 보지는 않았다. 승인 항목과 소유자 전용 명령 앞에서는 deny와 상관없이 스스로 멈춘다([AGENTS.md](../../AGENTS.md#권한)).
@@ -222,7 +223,7 @@ Paradev 이전의 절차다. 소유자가 데스크톱 앱에서 지휘해야 �
 
 지휘 세션이 티켓 세션 하나를 다루는 순서다(#35. 다른 프로젝트의 "Ticket sessions"를 옮겨 이 저장소의 `main` 직접 병합, 병합 락, 원본 체크아웃 데이터 게이트에 맞췄다). `<id>`는 워크스페이스 id, `<term>`은 워커의 에이전트 터미널 id다. `workspaces`·`terminals`·`agents` 명령에는 `--local`을 붙인다(`snapshot`과 `projects list`에는 그 플래그가 없고 이 기기를 읽는다).
 
-1. **브리프:** [워커 브리프 틀](worker-brief.md)로 지휘 세션 체크아웃의 무시된 `.runtime/workers/<N>/brief.md`를 쓴다. 생성기 `node tools/worker-brief.mjs new …`가 틀을 읽어 정해진 칸을 채우고 사람이 쓸 칸을 알린다([칸 채우기](worker-brief.md#칸-채우기)). 기준 SHA는 그때의 `main`(원본 체크아웃에서 `git fetch origin main` 뒤 `git rev-parse --short origin/main`)이다. 모델과 effort는 [라우팅](#모델과-effort-라우팅)과 [`routing-state.md`](routing-state.md)에서 고른다(Claude `haiku|sonnet|opus|fable`. Fable 워커는 정책상 허용이다. 지휘 세션보다 높은 모델이 열리는지는 3단계에 적었다).
+1. **브리프:** [워커 브리프 틀](worker-brief.md)로 지휘 세션 체크아웃의 무시된 `.runtime/workers/<N>/brief.md`를 쓴다. 생성기 `node tools/worker-brief.mjs new …`가 틀을 읽어 정해진 칸을 채우고 사람이 쓸 칸을 알린다([칸 채우기](worker-brief.md#칸-채우기)). 기준 SHA는 그때의 `main`(원본 체크아웃에서 `git fetch origin main` 뒤 `git rev-parse --short origin/main`)이다. 모델과 effort는 [라우팅](#모델과-effort-라우팅)의 난이도 줄에서 고른다(Claude `haiku|sonnet|opus|fable`. Fable 워커는 정책상 허용이다. 지휘 세션보다 높은 모델이 열리는지는 3단계에 적었다).
 2. **시작:** 막는 티켓이 모두 닫힌 그 턴에 연다. 함께 풀린 티켓은 같은 턴에 각각 연다. 시작 명령 앞에 `test -s <브리프 절대 경로> &&`를 두어 브리프 없이 워커가 열리지 않게 한다(F41). 그 전에 시작 명령을 파일로 쓰고 `node tools/worker-brief.mjs check --brief <브리프> --command-file <그 파일>`이 0으로 끝나야 연다(제목·모델·effort·번호·브랜치 일치와 남은 칸, F47).
    ```sh
    superset workspaces create --local --project <프로젝트 id> \
@@ -264,14 +265,14 @@ Paradev 이전의 절차다. 소유자가 데스크톱 앱에서 지휘해야 �
 
 ### Codex 워커
 
-지휘 세션은 좁은 티켓을 Codex(Sol) 워커에 맡길 수 있다(2026-11-11 소유자 결정, 명세 [#32](https://github.com/1skypark1/portfolio-backtest-web/issues/32), #36. 다른 프로젝트의 "Sol for narrow tickets"를 이 저장소의 제외 목록으로 옮겼다). Codex는 **워커로만** 쓴다. 지휘, 데이터 감사(Fable `data-auditor`), 마일스톤 검토는 맡기지 않는다. Sol을 Fable과 같게 보지 않는다.
+지휘 세션은 모든 난이도의 티켓을 Codex(Sol) 워커에 맡길 수 있다(2026-11-11 소유자 결정, 명세 [#32](https://github.com/1skypark1/portfolio-backtest-web/issues/32), #36. 2026-11-19 소유자 결정으로 제외 목록을 없애고 모든 라우팅 줄에 Codex 열을 두었다). 지휘와 마일스톤 총괄은 Codex에 맡기지 않는다. 역할은 구현자, reviewer, data-auditor, scout이고, 같은 줄의 Claude와 같은 일을 한다.
 
-- **보내는 티켓:** 범위가 좁고 수락 기준이 분명한 티켓. 지휘 세션이 티켓마다 판단하고 브리프에 어느 쪽인지 적는다. Sol medium이 기본이고, 잠금·승격·되돌림·중단 처리 경계는 Sol high다(Sonnet의 "까다로우면 high"와 같은 자리). Opus나 Fable로 라우팅된 일은 낮추지 않는다.
-- **Claude에 남는 티켓(제외 목록):** ① 데이터·엔진·계산 티켓(`crates/`의 엔진 크레이트 셋, `scripts/`, `vectors/`, `public/`, 계산 계약 `CONTRACT.md`의 계산 절) ② 게이트웨이·장부·주문·키 경로(`crates/pbl-gateway`, `pbl-ledger`, `pbl-account`, `pbl-toss*`, `pbl-notify`, `crates/pbl`의 키·패스키·장부·무장 명령) ③ 데이터 업데이트(`update_data.py`, 이를 부르는 `ops/`의 자동 업데이트 스크립트)를 건드리는 티켓. 둘 다 해당하면(좁은데 제외 목록에 걸리면) **제외가 이긴다**. 이유: Codex에는 Claude의 deny 목록과 훅(`.claude/settings.json`, `.claude/hooks/`)이 걸리지 않는다. 소유자 전용 명령과 승인 항목 앞에서 막아 주는 것은 `.codex/` 지시문과 브리프의 금지 항목뿐이고, 그마저 지시일 뿐 강제가 아니다.
-- **설정과 역할:** [`.codex/config.toml`](../../.codex/config.toml)(Sol medium, 웹 검색 끔, 셸에는 core 환경만, 작업공간 쓰기 샌드박스 설정. Paradev의 Codex 프리셋은 `--dangerously-bypass-approvals-and-sandbox`로 돌아 샌드박스와 승인이 실제로는 꺼진다), 역할 [`implementer`](../../.codex/agents/implementer.toml)(Sol medium), [`reviewer`](../../.codex/agents/reviewer.toml)(Sol high, 읽기 전용, 새 컨텍스트), [`scout`](../../.codex/agents/scout.toml)(Luna high, 읽기 전용). 지시문은 `AGENTS.md`·이 파일·`docs/agents/issue-tracker.md`·[브리프 틀](worker-brief.md)을 가리키고 금지 항목(실주문, 키, 소유자 전용 명령, 데이터 업데이트, 승인 항목, `pkill`)을 적는다. `tools/codex-config.test.mjs`가 설정이 이 요구대로인지 본다. Paradev 밖에서 Codex를 돌리는 실행기는 두지 않는다.
-- **시작:** [시작 명령](#워커-시작부터-보관까지)에서 `<Sol-model-ID>`를 Codex 모델 목록의 최신 Sol ID로 치환해 `--agent codex --model <Sol-model-ID> --effort <medium|high>`로 바꾸고 브랜치는 `codex/<N>-<slug>`다(`--base-branch main`, `--skip-branch-prefix`, `--local`은 그대로). 모델·effort 훅이 Codex 시작도 같게 검사한다. Paradev의 Codex 프리셋은 권한 확인과 훅 신뢰 확인을 건너뛴다(`codex --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust`). 배너 확인은 `terminals read`로 하고 형식은 Claude와 다르다(탐침 결과는 [history](../history.md)).
+- **보내는 티켓:** 지휘 세션이 티켓마다 판단하고 브리프에 어느 쪽인지 적는다. 일반 티켓은 Sol low, 까다로운 티켓(분류 기준은 [라우팅](#모델과-effort-라우팅))은 Sol medium이다. reviewer와 data-auditor는 Sol high다. 열린 설계와 설계 리뷰는 Opus 쪽에 둔다.
+- **제외 목록은 없다(2026-11-19 소유자 결정):** 데이터·엔진·계산, 게이트웨이·장부·주문·키, 데이터 업데이트 티켓도 Codex에 보낼 수 있다. Codex에는 Claude의 deny 목록과 훅(`.claude/settings.json`, `.claude/hooks/`)이 걸리지 않으므로 소유자 전용 명령과 승인 항목 앞에서 막아 주는 것은 `.codex/` 지시문과 브리프의 금지 항목뿐이고, 그마저 지시일 뿐 강제가 아니다. 그래서 보완책을 둔다: 이 경로의 티켓은 ① 원본 체크아웃의 `npm run check:data`를 병합 전에 돌리고(`ops/paths.sh`의 데이터·엔진 경로) ② 데이터·계산 경로면 `data-auditor`(Opus high, Codex면 Sol high)를 부르고 ③ 브리프의 금지 항목을 그대로 둔다. 데이터 업데이트(`update_data.py`)는 브리프가 따로 맡긴 경우에만 원본 체크아웃에서 `--incremental`을 돌린다(Claude 워커와 같다).
+- **설정과 역할:** [`.codex/config.toml`](../../.codex/config.toml)(Sol low, 웹 검색 끔, 셸에는 core 환경만, 작업공간 쓰기 샌드박스 설정. Paradev의 Codex 프리셋은 `--dangerously-bypass-approvals-and-sandbox`로 돌아 샌드박스와 승인이 실제로는 꺼진다), 역할 [`implementer`](../../.codex/agents/implementer.toml)(Sol low, 까다로우면 시작 때 medium), [`reviewer`](../../.codex/agents/reviewer.toml)(Sol high, 읽기 전용, 새 컨텍스트), [`data-auditor`](../../.codex/agents/data-auditor.toml)(Sol high, 읽기 전용), [`scout`](../../.codex/agents/scout.toml)(Luna medium, 읽기 전용). 지시문은 `AGENTS.md`·이 파일·`docs/agents/issue-tracker.md`·[브리프 틀](worker-brief.md)을 가리키고 금지 항목(실주문, 키, 소유자 전용 명령, 데이터 업데이트, 승인 항목, `pkill`)을 적는다. `tools/codex-config.test.mjs`가 설정이 이 요구대로인지 본다. Paradev 밖에서 Codex를 돌리는 실행기는 두지 않는다.
+- **시작:** [시작 명령](#워커-시작부터-보관까지)에서 `<Sol-model-ID>`를 Codex 모델 목록의 최신 Sol ID로 치환해 `--agent codex --model <Sol-model-ID> --effort <low|medium|high>`로 바꾸고 브랜치는 `codex/<N>-<slug>`다(`--base-branch main`, `--skip-branch-prefix`, `--local`은 그대로). 모델·effort 훅이 Codex 시작도 같게 검사한다. Paradev의 Codex 프리셋은 권한 확인과 훅 신뢰 확인을 건너뛴다(`codex --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust`). 배너 확인은 `terminals read`로 하고 형식은 Claude와 다르다(탐침 결과는 [history](../history.md)).
 - **브리프:** [브리프 틀](worker-brief.md)의 Codex 칸을 쓴다. Codex에는 Skill 도구가 없으므로 SKILL.md를 파일로 읽고 `tdd`·`code-review`도 같은 스킬 루트의 SKILL.md를 읽어 따른다. code-review의 두 축은 Codex `reviewer` 역할(Sol high, 새 컨텍스트)로 돌린다. 권한 확인이 없다는 점과 결과 블록 형식은 Claude 워커와 같다. 병합 단계에서 `claude/<N>-<slug>`가 `codex/<N>-<slug>`로 바뀌는 것 말고는 [병합](#구현-세션의-병합)도 같다. 시작부터 보관까지의 나머지 차이: 3단계 배너는 Claude의 "with <effort> effort"가 아니라 Codex 화면의 "OpenAI Codex (v…)"와 하단 "GPT-6.2-Sol <effort>"다(`terminals wait`의 `--match`는 선택한 Sol 모델의 표시 이름). 배너가 라우팅과 다르면 닫고 `agents create --agent codex --model <Sol-model-ID> --effort <effort>`로 다시 연다. 7단계 보관은 `<접두사>`가 `codex`다.
-- **기록:** [effort 적응 규칙](#effort-적응-규칙)과 [`routing-state.md`](routing-state.md)는 Claude 구현자만 다룬다. Codex 결과는 병합 보고와 history("1차 검토: 차단 N, 수정 권장 N"과 함께 `Codex Sol <effort>`)에 적고 연속 횟수에는 넣지 않는다. 쌓이면 소유자와 라우팅을 다시 판단한다.
+- **기록:** Codex 결과도 Claude와 같은 [분류 기록](#effort-적응-규칙)에 한 줄 더한다(병합 보고와 history의 "분류: 일반|까다로움, 1차 검토: 차단 N, 수정 권장 N"과 함께 `Codex Sol <effort>`). 일반 구현을 Sol low로 돌리는 것은 공식 가이던스로 확인하지 못했다. 첫 몇 티켓은 1차 검토 결과를 보고, 일반 티켓에서 결함이 나오면 지휘 세션이 Sol medium으로 올릴지 소유자와 판단한다.
 - **확인됨(첫 실제 Codex 티켓 #55, 2026-11-17, Sol medium):** Codex 워커의 커밋, 병합 락을 거친 push(`merge-lock.sh push`의 로컬 게이트 포함), `reviewer` 역할(Sol high)로 code-review 두 축과 새 컨텍스트 재검토. **미확인:** 최상위 Codex 워커가 `implementer` 역할 지시문을 런타임에 받는지(#55 워커는 그 파일을 스스로 읽었다고 보고했다. 그래서 같은 멈춤 규칙을 브리프의 Codex 칸에 계속 넣는다), 지휘 세션보다 높은 모델의 워커. 탐침(#36)은 시작, 설정 로드, 배너, 감시만 봤다.
 
 ## 같은 체크아웃의 다른 세션

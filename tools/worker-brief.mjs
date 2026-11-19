@@ -352,7 +352,7 @@ new: write a worker brief from the template in docs/harness/worker-brief.md. The
      template takes the lines of the document's Codex block. Every other slot is left as a ⟦채울 칸: …⟧ mark for the
      conductor, and listed with its line.
   --model: ${Object.entries(MODELS).map(([flag, m]) => `${flag} (${m.agent})`).join(', ')}, or a versioned Sol model ID (codex).
-  --effort: low, medium, high, xhigh or max (codex: medium or high). --base: the short SHA of origin/main. --slug: lowercase words joined by -.
+  --effort: low, medium, high, xhigh or max (codex: low, medium or high). --base: the short SHA of origin/main. --slug: lowercase words joined by -.
   --title: the ticket title; without it, read with \`gh issue view N --json title\`. --spec M: the parent spec issue
      (else its slot is left to fill). --out: write there (creating its directory) and list the slots; without it, print
      the brief. An existing --out file is not overwritten without --force.
@@ -368,7 +368,7 @@ Exit: new 0 written; check 0 clean, 1 problems; 1 a failed read (title, template
 --help: show this help and exit 0.`;
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-const CODEX_EFFORTS = ['medium', 'high']; // Sol medium, high for locking, promotion or rollback (process.md "Codex 워커")
+const CODEX_EFFORTS = ['low', 'medium', 'high']; // Sol low for ordinary tickets, medium for hard ones, high for review and audit (process.md "모델과 effort 라우팅")
 const VALID = {
   number: (v) => POSITIVE.test(v), spec: (v) => POSITIVE.test(v), slug: (v) => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(v),
   agent: (v) => v in AGENT_WORD, model: (v) => Boolean(lookupModel(v)), effort: (v) => EFFORTS.includes(v),

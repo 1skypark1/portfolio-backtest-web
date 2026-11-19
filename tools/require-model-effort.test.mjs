@@ -120,7 +120,7 @@ test('a Codex start is judged like a Claude one and the denial carries this proj
   const reason = decide(bash(codex));
   assert.match(reason, /needs --model and --effort/);
   assert.match(reason, /모델과 effort 라우팅.*F1/);
-  assert.match(reason, /Codex: Sol medium \(high for locking, promotion or rollback\)/);
+  assert.match(reason, /Codex: Sol low \(ordinary\), Sol medium \(hard tickets\), Sol high \(review, audit\)/);
   assert.match(reason, /Sonnet medium/);
   assert.equal(decide(bash(`${codex} --model gpt-6.2-sol --effort medium`)), null);
   assert.match(decide(bash(`${codex} --effort medium`)), /needs --model/);
