@@ -4,8 +4,9 @@
 
 ## 2026-11-19: 구현자 effort 한 단계 하향 실험 (지휘 세션, Claude Sonnet 5.5)
 
-- 소유자 지시: 구현 세션의 effort를 일괄 한 단계 내려 상위 이슈로 품질과 토큰 사용량을 이전과 비교한다. `routing-state.md`의 세 단위(엔진·계산·데이터, Rust 크레이트, React UI)를 Opus high에서 Sonnet high로 바꿨다(직전 값 Opus high, 연속 횟수 0). 문서·하네스 단위는 하한(Sonnet medium)이라 그대로다.
-- 대상: ready-for-agent는 #64(게이트웨이 `dataDir`, Rust 크레이트)와 #65(앱 복귀 재확인과 굳은 데이터 경고, React UI) 둘뿐이다. 둘을 같은 턴에 연다. 비교 결과는 이 항목 아래에 정정으로 덧붙인다.
+- 소유자 지시: 구현 세션의 effort를 일괄 한 단계 내려 이후 티켓으로 품질과 토큰 사용량을 이전과 비교한다. 모델은 그대로 두고 effort만 낮춘다. `routing-state.md`의 세 단위(엔진·계산·데이터, Rust 크레이트, React UI)를 Opus high에서 **Opus medium**으로 바꿨다(직전 값 Opus high, 연속 횟수 0). 문서·하네스 단위는 하한(Sonnet medium)이라 그대로다. 사다리(Sonnet medium → Sonnet high → Opus high)는 고치지 않았고 이 값은 실험 값이다.
+- 정정: 처음에 "Sonnet high"로 읽고 #64·#65 워커를 열었다. 소유자는 지금 티켓을 돌리라는 뜻이 아니었고 Opus medium을 말했다. 워커는 곧바로 멈추고(`esc`) 변경·커밋이 없어 보관했다. 브랜치는 지웠다. 시작한 티켓은 없다.
+- 비교 방법(다음 티켓부터): 토큰은 워커 세션 기록(`~/.claude/projects/…paradev-worktrees…`)의 사용량 합으로 재고, 품질은 1차 검토의 차단·수정 권장 수로 본다. 티켓 크기가 달라 단위별 이전 값과 거칠게만 비교한다. 상위 티켓 후보: #64(Rust), #65(React UI).
 
 ## 2026-11-18: #61·#62 명세 지휘 기록 (지휘 세션, Claude Sonnet 5.5)
 
