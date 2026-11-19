@@ -57,6 +57,7 @@
 | 5 | 샌드박스 설정은 다른 프로젝트와 같게 두되 `[windows]` 절은 뺀다(macOS와 Linux만 쓴다) | Paradev의 Codex 프리셋은 승인과 샌드박스를 어차피 우회한다. 그래서 금지 항목은 지시문에 적는다 |
 | 6 | 지시문에 소유자 전용 명령 전체와 `pkill` 금지를 적는다. `tools/codex-config.test.mjs`가 설정, 역할 셋, 금지 항목, 다른 프로젝트 잔재 없음을 본다 | 이 지시문이 Codex에서는 유일한 장치라 빠지면 눈에 띄어야 한다 |
 | 7 | effort 적응(B)과 `routing-state.md`는 Claude 구현자만 센다. Sol 결과는 병합 보고와 history에 적는다 | Sol의 결함을 Claude 사다리에 섞으면 사다리가 틀어진다 |
+| 8 | (소유자, 2026-11-19 정정) 1·2·4·7번을 바꾼다. 제외 목록을 없애 데이터·엔진·게이트웨이·장부·주문·키 티켓도 Codex에 보낸다(보완: `data-auditor` 필수, 데이터·엔진 경로는 `check:data`, Codex는 데이터 업데이트를 하지 않는다). `data-auditor`는 Opus high이고 Codex에도 `data-auditor` 역할(Sol high)이 있다. effort는 난이도별로 일반 Sol low·까다로움 Sol medium, scout Luna medium. B와 단위 표는 없애고 `routing-state.md`는 티켓별 기록 표다 | 위험은 단위가 아니라 작업의 난이도와 놓쳤을 때의 비용으로 정한다. 표는 [프로세스](harness/process.md#모델과-effort-라우팅) |
 
 ## mattpocock-skills 도입 (2026-11-06)
 

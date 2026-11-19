@@ -281,7 +281,7 @@ test('real template: a Claude brief fills the fixed lines and leaves the nine hu
     '이 티켓이 쓰는 디렉터리와 그 테스트. 병렬 워커와 겹치는 문서 절은 한 워커에만 준다',
     '티켓에 없는, 이 워커에 필요한 사실만. 파일:줄 포인터로. 없으면 "없음"',
     '실제 워크스페이스나 원본 체크아웃에서 확인할 것이 수락 기준에 있으면 그 절차. 없으면 "없음"',
-    '데이터·계산 경로면: 그 뒤 `data-auditor`(Opus high 고정)', ', 데이터·엔진 경로면 `npm run check:data`',
+    '데이터·계산·게이트웨이·장부·주문·키 경로면: 그 뒤 `data-auditor`(Claude 워커는 Opus high 서브에이전트, Codex 워커는 `data-auditor` 역할 Sol high)', ', 데이터·엔진 경로면 `npm run check:data`',
     '결정 기록, 마찰 기록 등 이 티켓이 바꾸는 기록', '`probe`(탐침이 있으면)']);
   assert.deepEqual([...brief.matchAll(/<[^<>\n]*>/g)].map((m) => m[0]), ['<pid>', '<noreply@anthropic.com>'], 'no template slot is left unfilled or unmarked');
   assert.equal(marks(render(REAL, { ...realInputs, spec: 32 })).includes('명세'), false);

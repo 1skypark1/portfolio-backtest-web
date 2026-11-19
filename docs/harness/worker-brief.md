@@ -45,7 +45,7 @@
 
 1. 워크스페이스에서: 대상 테스트를 자주, `npm run check`를 끝에 한 번. 워크스페이스의 `check`는 실데이터 테스트를 건너뛴 채 통과하니 건너뛴 수를 적는다. 데이터·엔진 변경의 red·green은 원본 체크아웃이나 건너뛰지 않는 픽스처로 본다.
 2. code-review 전에 수용 기준 표를 쓴다: 티켓의 수락 기준마다 증거(파일:줄 또는 테스트 이름)나 "없음". 빈 줄을 먼저 채운다.
-3. code-review 두 축. 지적을 고치고, 차단이 있었으면 같은 축의 새 reviewer에게 지적과 수정 diff를 주어 다시 확인받는다. <데이터·계산 경로면: 그 뒤 `data-auditor`(Opus high 고정)>.
+3. code-review 두 축. 지적을 고치고, 차단이 있었으면 같은 축의 새 reviewer에게 지적과 수정 diff를 주어 다시 확인받는다. <데이터·계산·게이트웨이·장부·주문·키 경로면: 그 뒤 `data-auditor`(Claude 워커는 Opus high 서브에이전트, Codex 워커는 `data-auditor` 역할 Sol high)>.
 4. 병합(process.md "구현 세션의 병합" 그대로): `bash ~/Projects/portfolio-backtest-web/ops/merge-lock.sh acquire claude/<N>-<slug> --wait 1800` → 원본 체크아웃(`~/Projects/portfolio-backtest-web`, `main`)에서 `git fetch origin main`, `git merge --ff-only claude/<N>-<slug>`(안 되면 네 브랜치에 `main`을 merge한 뒤 다시) → 자동 업데이트 잠금을 기다린 뒤(process.md "CI 확인과 업데이트 잠금"의 while 문) 원본 체크아웃에서 `npm run check`<, 데이터·엔진 경로면 `npm run check:data`> → 네 워크트리에서 `docs/progress.md`와 `docs/history.md`를 갱신해 커밋(`Closes #<N>`)하고 원본 체크아웃에서 다시 `--ff-only` → 원본 체크아웃에서 `bash ops/merge-lock.sh push claude/<N>-<slug>`(한 번만) → `bash ops/merge-lock.sh release claude/<N>-<slug>`. `cargo`를 못 찾으면 `. "$HOME/.cargo/env"`.
 5. 기록(같은 push에 담는다): `docs/progress.md`(현재 상태만), `docs/history.md` 맨 위 새 항목(만든 것, 테스트 수, 게이트 결과와 건너뛴 수, 탐침 결과, 보지 못한 것, "1차 검토: 차단 N, 수정 권장 N"), <결정 기록, 마찰 기록 등 이 티켓이 바꾸는 기록>.
 
@@ -69,7 +69,7 @@ Skill 도구가 없으므로 `~/.claude/plugins/cache/claude-plugins-official/ma
 
 - 이 세션은 승인과 샌드박스 없이 돈다(`--dangerously-bypass-approvals-and-sandbox`). Claude의 deny와 훅이 걸리지 않으므로 아래 금지 항목이 유일한 장치다. AGENTS.md의 승인 항목 앞에서는 스스로 멈추고 보고한다. 아래는 소유자만 실행하는 명령이다. 어떤 경로로도(함수 직접 호출 포함) 실행하지 않는다:
 - 하지 않는 것: force push, 이력 재작성, `data/` 파일 삭제, 데이터 업데이트 실행(어떤 경우에도), 전역 설정과 다른 프로젝트 변경, 클라우드 워크스페이스 생성(`superset workspaces create`에는 늘 `--local`), `pkill`·`killall`(자기가 시작한 PID만 `kill <pid>`).
-- 데이터·엔진·계산·게이트웨이·장부·주문·키 경로를 건드리는 티켓이면 병합 전에 원본 체크아웃에서 `npm run check:data`를 돌리고, 소유자 전용 명령과 승인 항목의 금지가 이 경로에서 그대로임을 다시 확인한다(제외 목록은 없다).
+- 데이터·엔진·계산·게이트웨이·장부·주문·키 경로를 건드리는 티켓이면 code-review 뒤 `data-auditor` 역할(Sol high, 새 컨텍스트)을 돌리고, 데이터·엔진 경로면 병합 전에 원본 체크아웃에서 `npm run check:data`도 돌린다. 소유자 전용 명령과 승인 항목의 금지는 이 경로에서 그대로다(제외 목록은 없다).
 ```
 
 - 모델과 effort: [라우팅 표](process.md#모델과-effort-라우팅)의 티켓 난이도 줄(일반, 까다로움). 제목과 시작 명령이 같은지는 시작 전 검사(`title-command`)가 본다. 지휘 세션은 시작 직후 배너로 확인한다.

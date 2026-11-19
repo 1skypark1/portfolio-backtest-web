@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 export const ROUTING = [
   'Haiku medium: finding code and records, summarizing logs and pytest output, link and format checks.',
   'Sonnet medium: ordinary implementation, tests, bug fixes, UI; Sonnet high for hard tickets (money, concurrency, data, engine, gateway, ledger, keys, locking, promotion, rollback, ambiguous specs).',
-  'Opus high: planning, decomposition, CONTRACT design (xhigh when open), design and plan reviews, retrospectives.',
+  'Opus high: planning, decomposition, CONTRACT design (xhigh when open), design and plan reviews.',
   'Opus high also runs code review and data, calculation and security audits. Fable high only when Opus high failed twice or the owner assigns it.',
 ].join(' ');
 
