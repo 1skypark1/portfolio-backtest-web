@@ -64,6 +64,7 @@ fn bad(word: &'static str) -> ApiErr {
 pub const CSP: &str = "default-src 'self'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'; \
 style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self'; object-src 'none'; base-uri 'none'; \
 form-action 'self'; frame-ancestors 'none'";
+const DATA_CSP: &str = "sandbox; default-src 'none'";
 
 fn header_str<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
     h.get(name).and_then(|v| v.to_str().ok())
@@ -96,7 +97,12 @@ async fn guard(State(app): State<Arc<App>>, req: Request, next: Next) -> Respons
         next.run(req).await
     };
     let hd = resp.headers_mut();
-    hd.insert("content-security-policy", HeaderValue::from_static(CSP));
+    let policy = if is_data && s.data_dir.is_some() {
+        DATA_CSP
+    } else {
+        CSP
+    };
+    hd.insert("content-security-policy", HeaderValue::from_static(policy));
     hd.insert(
         "x-content-type-options",
         HeaderValue::from_static("nosniff"),
@@ -520,11 +526,11 @@ async fn static_files(State(app): State<Arc<App>>, req: Request) -> Response {
         return ApiErr(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed").into_response();
     }
     let settings = &app.gw.settings;
-    let file = match settings
+    let separate_data = settings
         .data_dir
         .as_deref()
-        .zip(path.strip_prefix(DATA_PREFIX))
-    {
+        .zip(path.strip_prefix(DATA_PREFIX));
+    let file = match separate_data {
         Some((root, rel)) => resolve_file(root, rel, Some(&app.storage_dir)),
         None => settings
             .app_dir
@@ -546,14 +552,15 @@ async fn static_files(State(app): State<Arc<App>>, req: Request) -> Response {
     } else {
         Body::from(bytes)
     });
-    resp.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static(content_type(&file)),
-    );
-    if !path.starts_with(DATA_PREFIX) {
-        resp.headers_mut()
-            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-    }
+    // The separately updated data root must not supply executable content at the app's origin.
+    let media_type = match (separate_data, content_type(&file)) {
+        (Some(_), media_type) if media_type != "application/json" => "application/octet-stream",
+        (_, media_type) => media_type,
+    };
+    resp.headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static(media_type));
+    resp.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     resp
 }
 

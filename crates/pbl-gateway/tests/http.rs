@@ -943,6 +943,18 @@ async fn a_separate_data_dir_serves_only_data_requests_without_falling_back() {
     assert_eq!(series.header("content-type"), Some("application/json"));
     assert_eq!(series.header("cache-control"), Some("no-store"));
 
+    let html = w.req("GET", "/data/index.html", None, None).await;
+    assert_eq!(html.status, 200);
+    assert_eq!(
+        html.header("content-type"),
+        Some("application/octet-stream")
+    );
+    assert_eq!(html.header("x-content-type-options"), Some("nosniff"));
+    assert_eq!(
+        html.header("content-security-policy"),
+        Some("sandbox; default-src 'none'")
+    );
+
     let home = w.req("GET", "/", None, None).await;
     assert_eq!(home.status, 200);
     assert_eq!(home.text(), "<html><body>lab</body></html>");

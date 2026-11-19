@@ -59,6 +59,7 @@ sudo -u <SVC> -H nano "/Users/<SVC>/Library/Application Support/pbl/settings.jso
 
 - `dataDir`은 `/data/` 요청에 쓰는 별도 폴더다. 원본 체크아웃의 `public/data` 절대 경로로 지정하면, 게이트웨이는 매일 갱신되는 시장·실험실 데이터를 바로 읽는다. 앱 파일은 `appDir`에서 읽는다. 체크아웃을 옮기면 `dataDir`도 새 경로로 바꾼다.
 - 서비스 사용자(`<SVC>`, 기본 `pblsvc`)가 `dataDir`까지의 상위 폴더를 통과하고 데이터 파일을 읽을 수 있어야 한다. 로그인 없이 제공해도 되는 파일만 이 폴더에 둔다. 폴더나 파일이 없거나 읽을 수 없으면 요청은 404다. `dataDir` 설정을 생략하면 `appDir/data`를 사용한다.
+- 별도 폴더의 JSON은 JSON으로 응답하고, 나머지 파일은 브라우저가 실행할 수 없는 바이너리 형식으로 제공한다.
 
 자리표시자가 남았는지 확인한다.
 
