@@ -299,6 +299,7 @@ async fn real_web() -> (Web, Authenticator) {
     let h = start(Scenario::baseline_fixed(T0)).await;
     let app = Arc::new(App {
         gw: h.gw.clone(),
+        storage_dir: h.dir.clone(),
         auth: AuthState::open(&h.dir),
         authn: Box::new(authn()),
         webpush: Arc::new(WebPush::open(&h.dir)),

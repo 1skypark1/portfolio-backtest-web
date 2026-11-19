@@ -28,6 +28,8 @@ use std::sync::Arc;
 
 pub struct App {
     pub gw: Arc<Gateway>,
+    /// Canonical path to the gateway's private storage.
+    pub storage_dir: PathBuf,
     pub auth: AuthState,
     pub authn: Box<dyn Authn>,
     pub webpush: Arc<WebPush>,
@@ -80,6 +82,7 @@ async fn guard(State(app): State<Arc<App>>, req: Request, next: Next) -> Respons
         _ => true,
     };
     let is_api = req.uri().path().starts_with("/api/");
+    let is_data = req.uri().path().starts_with(DATA_PREFIX);
     let state_change = !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
     let origin = header_str(h, "origin");
     let origin_ok = match origin {
@@ -104,7 +107,7 @@ async fn guard(State(app): State<Arc<App>>, req: Request, next: Next) -> Respons
         HeaderValue::from_static("same-origin"),
     );
     hd.insert("x-frame-options", HeaderValue::from_static("DENY"));
-    if is_api {
+    if is_api || is_data {
         hd.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
     resp
@@ -481,29 +484,31 @@ fn content_type(path: &FsPath) -> &'static str {
 /// Maps a request path to a file under `root`, or `None`. Refuses anything that could leave `root`: parent segments,
 /// absolute or backslash forms, percent escapes, NUL, dot files, and symlinks that resolve outside.
 pub fn resolve_static(root: &FsPath, request_path: &str) -> Option<PathBuf> {
-    if request_path.contains(['%', '\\', '\0']) || request_path.starts_with("//") {
+    let rel = request_path.strip_prefix('/').unwrap_or(request_path);
+    resolve_file(root, if rel.is_empty() { "index.html" } else { rel }, None)
+}
+
+fn resolve_file(root: &FsPath, rel: &str, private_dir: Option<&FsPath>) -> Option<PathBuf> {
+    if rel.is_empty() || rel.contains(['%', '\\', '\0']) {
         return None;
     }
-    let rel = request_path.trim_start_matches('/');
-    let rel = if rel.is_empty() { "index.html" } else { rel };
-    let mut out = root.to_path_buf();
+    let mut relative = PathBuf::new();
     for c in FsPath::new(rel).components() {
         match c {
-            Component::Normal(seg) => {
-                let s = seg.to_str()?;
-                if s.starts_with('.') {
-                    return None;
-                }
-                out.push(seg);
-            }
+            Component::Normal(seg) if !seg.to_str()?.starts_with('.') => relative.push(seg),
             _ => return None,
         }
     }
-    let real = out.canonicalize().ok()?;
-    let root_real = root.canonicalize().ok()?;
-    (real.starts_with(&root_real) && real.is_file()).then_some(real)
+    let root = root.canonicalize().ok()?;
+    // A separate data root can appear or change after startup. Check it before serving each request.
+    if private_dir.is_some_and(|dir| root.starts_with(dir) || dir.starts_with(&root)) {
+        return None;
+    }
+    let real = root.join(relative).canonicalize().ok()?;
+    (real.starts_with(&root) && real.is_file()).then_some(real)
 }
 
+const DATA_PREFIX: &str = "/data/";
 const MAX_STATIC: u64 = 32 * 1024 * 1024;
 
 async fn static_files(State(app): State<Arc<App>>, req: Request) -> Response {
@@ -514,10 +519,19 @@ async fn static_files(State(app): State<Arc<App>>, req: Request) -> Response {
     if !matches!(*req.method(), Method::GET | Method::HEAD) {
         return ApiErr(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed").into_response();
     }
-    let Some(root) = app.gw.settings.app_dir.as_ref().map(PathBuf::from) else {
-        return ApiErr(StatusCode::NOT_FOUND, "not_found").into_response();
+    let settings = &app.gw.settings;
+    let file = match settings
+        .data_dir
+        .as_deref()
+        .zip(path.strip_prefix(DATA_PREFIX))
+    {
+        Some((root, rel)) => resolve_file(root, rel, Some(&app.storage_dir)),
+        None => settings
+            .app_dir
+            .as_deref()
+            .and_then(|root| resolve_static(FsPath::new(root), &path)),
     };
-    let Some(file) = resolve_static(&root, &path) else {
+    let Some(file) = file else {
         return ApiErr(StatusCode::NOT_FOUND, "not_found").into_response();
     };
     match std::fs::metadata(&file) {
@@ -536,8 +550,10 @@ async fn static_files(State(app): State<Arc<App>>, req: Request) -> Response {
         header::CONTENT_TYPE,
         HeaderValue::from_static(content_type(&file)),
     );
-    resp.headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    if !path.starts_with(DATA_PREFIX) {
+        resp.headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    }
     resp
 }
 

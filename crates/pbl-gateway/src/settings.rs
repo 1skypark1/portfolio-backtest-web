@@ -56,6 +56,9 @@ pub struct Settings {
     /// Where the built app (`dist`) is served from (W6).
     #[serde(default)]
     pub app_dir: Option<String>,
+    /// Where `/data/` files are served from, if separate from the built app.
+    #[serde(default)]
+    pub data_dir: Option<PathBuf>,
     #[serde(default)]
     pub vapid_subject: Option<String>,
 }
@@ -91,6 +94,9 @@ impl Settings {
             return Err(Code::ConfigInvalid);
         }
         if self.host().is_none() || self.rp_id.is_empty() {
+            return Err(Code::ConfigInvalid);
+        }
+        if self.data_dir.as_ref().is_some_and(|dir| !dir.is_absolute()) {
             return Err(Code::ConfigInvalid);
         }
         if !self.plan_config().is_valid()
@@ -153,6 +159,23 @@ mod tests {
         assert_eq!(s.host().as_deref(), Some("pbl.example.ts.net"));
         assert_eq!(s.session_days, 7);
         assert_eq!(s.target_wait_hours, 72);
+    }
+
+    #[test]
+    fn data_dir_is_optional_and_requires_an_absolute_path() {
+        let dir = tempdir("data-dir-settings");
+        let settings = dir.join("settings.json");
+        let mut config = serde_json::json!({"origin": "https://a.b", "rpId": "a.b"});
+        std::fs::write(&settings, config.to_string()).unwrap();
+        assert!(Settings::load(&dir).is_ok());
+
+        config["dataDir"] = serde_json::json!("public/data");
+        std::fs::write(&settings, config.to_string()).unwrap();
+        assert!(matches!(Settings::load(&dir), Err(Code::ConfigInvalid)));
+
+        config["dataDir"] = serde_json::json!(dir.join("missing"));
+        std::fs::write(&settings, config.to_string()).unwrap();
+        assert!(Settings::load(&dir).is_ok());
     }
 
     #[test]

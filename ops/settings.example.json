@@ -4,5 +4,6 @@
   "rpId": "REPLACE_MACHINE.REPLACE_TAILNET.ts.net",
   "ownerLogin": "REPLACE_TAILSCALE_LOGIN",
   "appDir": "/usr/local/lib/pbl/dist",
+  "dataDir": "REPLACE_WITH_ABSOLUTE_CHECKOUT_PUBLIC_DATA_PATH",
   "vapidSubject": "mailto:REPLACE_OWNER_EMAIL"
 }
