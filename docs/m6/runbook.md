@@ -33,7 +33,7 @@ Cargo는 소스가 그대로면 기존 `pbl` 바이너리를 재사용하므로 
 
 ```bash
 git checkout --detach refs/tags/<태그> &&
-. "$HOME/.cargo/env" &&
+{ command -v cargo >/dev/null 2>&1 || . "$HOME/.cargo/env"; } &&
 cargo clean --release -p pbl-gateway -p pbl &&
 cargo build --release --locked -p pbl-gateway -p pbl &&
 npm ci && npm run build
