@@ -49,7 +49,12 @@ ops/install.sh --service-user <SVC>
 
 plist에는 launchd가 쥘 소켓(`127.0.0.1:8787`)이 들어 있다. 다른 포트를 쓰려면 `--port <N>`을 주고, 아래 `settings.json`의 `bind`도 `127.0.0.1:<N>`으로 맞춘다. 둘이 다르면 게이트웨이가 시작을 거부한다(`START LAUNCHD_SOCKET_MISMATCH`).
 
-설치가 `Done.`을 출력하면 원래 브랜치로 돌아온다(`git checkout main`).
+`Done.`이 나오면 아래 순서로 진행한다.
+
+- **첫 설치**는 [설정 파일](#settingsjson)을 만든 뒤 [4절](#4-소유자-명령-순서) 1–3단계에서 장부 생성, 서비스 시작, Serve 설정을 차례로 마친다. 3단계 끝에서 설치를 확인한다.
+- **업그레이드와 롤백**은 [6-1절](#6-1-업그레이드)에서 필요한 설정 편집을 마치고, 2단계의 `bootout`·`bootstrap`을 완료한 뒤 3단계에서 설치를 확인한다.
+
+확인이 끝나면 원래 브랜치로 돌아온다(`git checkout main`). [확인 스크립트가 없는 이전 태그의 절차](#설치재시작-후-확인)는 확인 절에 있다.
 
 ### settings.json
 
@@ -125,6 +130,7 @@ alias pblx='sudo -u <SVC> -H /usr/local/lib/pbl/pbl'
    tailscale serve status
    ```
    `serve status`에 **Funnel이 보이면 안 된다.** 보이면 `tailscale funnel reset`(또는 `tailscale serve reset` 후 다시 설정)으로 지우고 다시 확인한다. 포트는 `settings.json`의 `bind`와 같아야 한다.
+   [설치·재시작 후 확인](#설치재시작-후-확인)을 실행한다.
 4. **키 가져오기.** 숨김 입력 두 번(client id, secret). 인자나 환경 변수로는 받지 않는다:
    ```bash
    pblx key import
@@ -206,17 +212,29 @@ tailscale serve status  # Funnel이 없는지
 
 ### 설치·재시작 후 확인
 
-새 창에서는 [`pblx` 별칭](#pblx-별칭)을 먼저 정의한다. `pblx status --redacted`가 응답하는지 보고, `tailscale serve status`에서 확인한 HTTPS 주소로 시장 데이터의 HTTP 상태를 본다.
+첫 설치는 [4절](#4-소유자-명령-순서) 1–3단계의 서비스 시작과 Serve 설정 뒤에, 업그레이드·롤백은 [6-1절](#6-1-업그레이드) 2단계의 서비스 재시작을 완료한 뒤에 확인한다. 바이너리 해시는 디스크의 설치본을 대조하므로 이 순서를 지킨다. 소유자는 [별도 Terminal.app 창](#먼저-읽는다)에서 [`pblx` 별칭](#pblx-별칭)을 정의하고 방금 빌드한 체크아웃에서 아래 명령을 실행한다. `--serve-origin`에는 `tailscale serve status`의 443 포트 HTTPS 기본 주소를 경로 없이 넣는다. 설치 때 `--bin-dir`을 지정했다면 확인에도 같은 경로를 넘긴다.
 
 ```bash
-curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' 'https://<기기>.<tailnet>.ts.net/data/market.json'
+pblx status --redacted 2>/dev/null | ops/verify-install.sh --serve-origin 'https://<기기>.<tailnet>.ts.net'
 ```
 
-데이터 파일을 읽을 수 있으면 Serve 주소는 200을 반환한다. `http://127.0.0.1:8787/data/market.json` 직접 호출에서 403(`ORIGIN_MISMATCH`)은 정상이다. 요청의 `Host`가 설정한 Serve 호스트와 달라 게이트웨이가 거절한다.
+스크립트는 바이너리 두 개의 SHA-256, 설치된 `dist/index.html`의 존재와 읽기 권한, CLI 상태의 `halted` 값, Serve의 `HEAD /` 응답(HTTP 200, HTML)을 확인한다. 네 항목 모두 `PASS`여야 한다. `service status`의 `PASS`는 상태를 읽었다는 뜻이다. `halted: true`여도 Serve가 앱을 제공할 수 있다. 첫 설치에서 키를 등록하기 전에도 이 상태가 나올 수 있다. `binaries`나 `app`에서 실패하면 빌드·설치와 `Done.` 메시지를, `service status`에서 실패하면 별칭과 서비스 시작 상태를 확인한다. `service response`에서 연결 실패나 502가 나오면 Tailscale 연결과 Serve 전달 대상, 403이면 Serve 주소와 소유자 접속 상태, 404이면 앱 설치 경로를 확인한다. 서비스 시작 문제가 의심되면 [장애 절](#7-장애)을 본다.
+
+업그레이드 확인에서 `halted: true`가 나오면 멈추고 [일상 점검](#5-일상-점검)의 가린 상태 조회로 정지 코드를 확인한다.
+
+이전 태그에 스크립트가 없으면 서비스 시작 또는 재시작을 마친 뒤 스크립트가 들어 있는 브랜치(예: `main`)로 돌아와 위 명령을 실행한다. 확인에는 방금 설치에 사용한 바이너리 두 개를 그대로 쓴다. 기본 위치가 아닌 곳에 빌드했다면 `--bin-dir`에 그 폴더의 절대 경로를 넘긴다. `sudo` 사용을 마치면 그 창에서 `sudo -k`를 실행한다.
 
 설치·재시작·확인의 기준은 이 런북이다. 이슈의 점검표는 해당 절을 가리키고 명령은 여기서 관리한다.
 
 ### 갱신 데이터 확인
+
+`dataDir` 적용 뒤 시장 파일 경로를 확인하려면 Serve 주소에서 아래처럼 HTTP 상태만 본다.
+
+```bash
+curl -q --silent --head --output /dev/null --write-out '%{http_code}\n' 'https://<기기>.<tailnet>.ts.net/data/market.json'
+```
+
+Serve에서 200이면 시장 파일에 접근할 수 있다. 404이면 파일 생성 여부와 서비스 사용자의 읽기 권한을 확인한다([데이터 경로 설정](#settingsjson)). `http://127.0.0.1:8787/data/market.json`을 직접 호출하면 `Host`가 Serve 호스트와 달라 정상 설치에서도 403(`ORIGIN_MISMATCH`)을 받는다.
 
 `dataDir`을 켠 뒤 폰의 시장 탭과 실험실에서 생성 시각과 기준일을 원본 체크아웃의 최신 갱신본과 대조하고, 서버 데이터가 오래됐다는 경고가 없는지 본다. 정규 갱신은 매일 08:00 KST다([데이터 자동 업데이트](../data-auto-update.md#확인)). 다음 갱신 뒤 앱을 열거나 백그라운드에서 돌아와 시장 값과 생성 시각이 바뀌는지 본다. 자동 재확인은 60초에 한 번이며, 실험실에서 새 데이터 안내가 뜨면 다시 불러와 새로 계산된 결과를 확인한다.
 
@@ -261,7 +279,7 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 
 1. [3절](#3-빌드와-설치)대로 새 태그를 빌드하고 설치한다. 설치 성공 메시지(`Done.`)를 확인한다. `dataDir`처럼 새 바이너리가 지원하는 설정을 추가할 때는 설치 성공 뒤에 [기존 설정을 편집](#settingsjson)한다.
 2. [6절](#6-정지와-재개)의 서비스 정지(`bootout`) 뒤 서비스 재개(`bootstrap`)를 한다. 작업이 이미 내려가 있으면 서비스 재개부터 한다. 바이너리를 덮어쓰면 `kickstart`에서 `OS_REASON_CODESIGNING`이 날 수 있다. `bootstrap`은 새 plist도 다시 읽는다.
-3. [설치·재시작 후 확인](#설치재시작-후-확인)을 따른다.
+3. `bootstrap`에 성공한 뒤 [설치·재시작 후 확인](#설치재시작-후-확인)을 따른다.
 
 ## 7. 장애
 

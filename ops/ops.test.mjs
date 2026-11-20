@@ -1,9 +1,9 @@
-// Tests for ops/install.sh and ops/canary.sh. Nothing here touches launchctl, tailscale, Keychain, a real user or a real
-// folder: install runs against a temp root (--test-root) and the canary runs against temp folders and a stub tailscale.
+// Install and verification use a temp install root, verification stubs curl, and the canary uses temp folders and
+// a stub tailscale. None of these tests needs launchctl, Keychain or a service account.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import * as cp from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,18 +11,20 @@ import { fileURLToPath } from 'node:url'
 
 const opsDir = fileURLToPath(new URL('.', import.meta.url))
 const install = join(opsDir, 'install.sh')
+const verifyInstall = join(opsDir, 'verify-install.sh')
 const canary = join(opsDir, 'canary.sh')
 const sh = (script, args, opts = {}) => spawnSync('bash', [script, ...args], { encoding: 'utf8', ...opts })
 
 test('shell syntax is valid and shellcheck is clean', () => {
-  for (const f of [install, canary]) {
+  const scripts = [install, verifyInstall, canary]
+  for (const f of scripts) {
     const r = spawnSync('bash', ['-n', f], { encoding: 'utf8' })
     assert.equal(r.status, 0, r.stderr)
   }
   // Required, not skipped: a missing shellcheck let Linux-only failures reach main (friction log F15).
   const sc = spawnSync('shellcheck', ['--version'], { encoding: 'utf8' })
   assert.equal(sc.status, 0, 'shellcheck is not installed (macOS: brew install shellcheck)')
-  const r = spawnSync('shellcheck', [install, canary], { encoding: 'utf8' })
+  const r = spawnSync('shellcheck', scripts, { encoding: 'utf8' })
   assert.equal(r.status, 0, r.stdout)
 })
 
@@ -53,6 +55,129 @@ function fixture() {
   const target = join(root, 'target')
   return { bin, dist, target, args: ['--service-user', 'pblsvc', '--bin-dir', bin, '--dist', dist, '--test-root', target] }
 }
+
+function verifyFixture() {
+  const f = fixture()
+  const lib = join(f.target, 'usr/local/lib/pbl')
+  const installed = sh(install, [...f.args, '--yes'])
+  assert.equal(installed.status, 0, installed.stderr)
+  const origin = 'https://device.tailnet.ts.net'
+  const checkWithStatus = (input, ...args) => sh(verifyInstall, [
+    '--bin-dir', f.bin, '--test-root', f.target, '--serve-origin', origin, ...args,
+  ], { input, env: { ...process.env, PATH: `${f.bin}:${process.env.PATH}` } })
+  const check = (...args) => checkWithStatus(prettyStatus(false), ...args)
+  const response = (status, type = 'text/html; charset=utf-8', exit = 0) => {
+    writeFileSync(join(f.bin, 'curl'), `#!/bin/sh
+head=0
+url=0
+for arg do
+  case "$arg" in
+    --head) head=1 ;;
+    '${origin}/') url=1 ;;
+  esac
+done
+[ "$head:$url" = 1:1 ] || exit 99
+printf '%s\\n' 'fake curl diagnostic with private input' >&2
+printf '%s\\n' '${status} ${type}'
+exit ${exit}
+`, { mode: 0o755 })
+  }
+  response(200)
+  return { check, checkWithStatus, lib, response }
+}
+
+const prettyStatus = (halted) => JSON.stringify({ halted, haltCodes: ['FAKE_PRIVATE_CODE'], headHashPrefix: 'deadbeef' }, null, 2) + '\n'
+
+test('verify-install: shows both observable halted states without exposing other status fields', () => {
+  const f = verifyFixture()
+  for (const halted of [true, false]) {
+    const r = f.checkWithStatus(prettyStatus(halted))
+    assert.equal(r.status, 0, r.stderr)
+    assert.match(r.stdout, new RegExp(`^PASS +service status: halted: ${halted}$`, 'm'))
+    assert.match(r.stdout, /^PASS +service response/m)
+    assert.doesNotMatch(r.stdout + r.stderr, /FAKE_PRIVATE_CODE|haltCodes|deadbeef/)
+  }
+})
+
+test('verify-install: rejects missing or invalid halted status and still reports the Serve response', () => {
+  const f = verifyFixture()
+  for (const input of [
+    '',
+    prettyStatus('FAKE_PRIVATE_VALUE'),
+    '{\n  "halted": false,\n  "halted": true\n}\n',
+    '{\n  "nested": {\n    "halted": true\n  }\n}\n',
+    '{\n}\n' + prettyStatus(true),
+    '  "halted": true,\n',
+  ]) {
+    const r = f.checkWithStatus(input)
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, /^FAIL +service status:.*unavailable or invalid/m)
+    assert.doesNotMatch(r.stdout + r.stderr, /FAKE_PRIVATE_VALUE|halted: (true|false)/)
+    assert.match(r.stdout, /^PASS +service response/m)
+  }
+})
+
+test('verify-install: matching binaries, installed app and HTML response pass without market data', () => {
+  const f = verifyFixture()
+  assert.equal(existsSync(join(f.lib, 'dist/data/market.json')), false)
+  const r = f.check()
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /^PASS +binaries/m)
+  assert.match(r.stdout, /^PASS +app/m)
+  assert.match(r.stdout, /^PASS +service response: \/ HTTP 200 \(HTML\)/m)
+  assert.equal(r.stderr, '')
+})
+
+for (const name of ['pbl-gateway', 'pbl']) {
+  test(`verify-install: names ${name} when its installed content differs from the build`, () => {
+    const f = verifyFixture()
+    writeFileSync(join(f.lib, name), '#!/bin/sh\nexit 1\n')
+    const r = f.check()
+    assert.equal(r.status, 1)
+    assert.ok(r.stderr.includes(`binaries: installed ${name} differs from the build`), r.stderr)
+    assert.doesNotMatch(r.stdout, /service response/)
+  })
+}
+
+test('verify-install: identifies a missing installed app', () => {
+  const f = verifyFixture()
+  renameSync(join(f.lib, 'dist'), join(f.lib, 'removed-app'))
+  const r = f.check()
+  assert.equal(r.status, 1)
+  assert.match(r.stdout, /^PASS +binaries/m)
+  assert.match(r.stderr, /^FAIL +app:/)
+  assert.doesNotMatch(r.stdout, /service response/)
+})
+
+for (const [label, status, type, exit, message] of [
+  ['transport failure', '000', '', 7, /Serve connection failed/],
+  ['host rejection', 403, 'application/json', 0, /HTTP 403/],
+  ['missing app endpoint', 404, 'application/json', 0, /HTTP 404/],
+  ['redirect', 302, 'text/html', 0, /HTTP 302/],
+  ['JSON served in place of the app shell', 200, 'application/json', 0, /expected HTML content type/],
+]) {
+  test(`verify-install: identifies ${label} as a service response failure`, () => {
+    const f = verifyFixture()
+    f.response(status, type, exit)
+    const r = f.check()
+    assert.equal(r.status, 1)
+    assert.match(r.stdout, /^PASS +app/m)
+    assert.match(r.stdout, /^PASS +service status: halted: false$/m)
+    assert.match(r.stderr, /^FAIL +service response:/)
+    assert.match(r.stderr, message)
+    assert.doesNotMatch(r.stdout + r.stderr, /private input|device\.tailnet\.ts\.net/)
+  })
+}
+
+test('verify-install: rejects a direct loopback URL or extra URL components without echoing input', () => {
+  const f = verifyFixture()
+  for (const url of ['http://127.0.0.1:8787', 'https://127.0.0.1', 'https://device.tailnet.ts.net/?private-input']) {
+    const r = f.check('--serve-origin', url)
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, /^FAIL +service response: provide a Serve HTTPS origin/)
+    assert.ok(!r.stderr.includes(url))
+  }
+})
 
 test('install: without "yes" it shows the plan and changes nothing', () => {
   const f = fixture()
@@ -313,7 +438,7 @@ test('install: the dist sync does not copy the development owner', () => {
 })
 
 test('ops files carry no secret-looking values or real names', () => {
-  for (const n of ['install.sh', 'canary.sh', 'pbl-gateway.plist.tmpl', 'settings.example.json']) {
+  for (const n of ['install.sh', 'verify-install.sh', 'canary.sh', 'pbl-gateway.plist.tmpl', 'settings.example.json']) {
     const t = readFileSync(join(opsDir, n), 'utf8')
     assert.doesNotMatch(t, /\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b(?<!127\.0\.0\.1)/, `${n}: an IPv4 address`)
     assert.doesNotMatch(t, /[A-Za-z0-9]{30,}/, `${n}: a long token-like string`)
