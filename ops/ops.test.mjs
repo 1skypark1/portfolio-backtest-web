@@ -62,17 +62,18 @@ function verifyFixture() {
   const installed = sh(install, [...f.args, '--yes'])
   assert.equal(installed.status, 0, installed.stderr)
   const origin = 'https://device.tailnet.ts.net'
-  const check = (...args) => sh(verifyInstall, [
+  const checkWithStatus = (input, ...args) => sh(verifyInstall, [
     '--bin-dir', f.bin, '--test-root', f.target, '--serve-origin', origin, ...args,
-  ], { env: { ...process.env, PATH: `${f.bin}:${process.env.PATH}` } })
-  const response = (status, type = 'application/json', exit = 0) => {
+  ], { input, env: { ...process.env, PATH: `${f.bin}:${process.env.PATH}` } })
+  const check = (...args) => checkWithStatus(prettyStatus(false), ...args)
+  const response = (status, type = 'text/html; charset=utf-8', exit = 0) => {
     writeFileSync(join(f.bin, 'curl'), `#!/bin/sh
 head=0
 url=0
 for arg do
   case "$arg" in
     --head) head=1 ;;
-    '${origin}/data/market.json') url=1 ;;
+    '${origin}/') url=1 ;;
   esac
 done
 [ "$head:$url" = 1:1 ] || exit 99
@@ -82,16 +83,48 @@ exit ${exit}
 `, { mode: 0o755 })
   }
   response(200)
-  return { check, lib, response }
+  return { check, checkWithStatus, lib, response }
 }
 
-test('verify-install: matching binaries, installed app and JSON response pass', () => {
+const prettyStatus = (halted) => JSON.stringify({ halted, haltCodes: ['FAKE_PRIVATE_CODE'], headHashPrefix: 'deadbeef' }, null, 2) + '\n'
+
+test('verify-install: shows both observable halted states without exposing other status fields', () => {
   const f = verifyFixture()
+  for (const halted of [true, false]) {
+    const r = f.checkWithStatus(prettyStatus(halted))
+    assert.equal(r.status, 0, r.stderr)
+    assert.match(r.stdout, new RegExp(`^PASS +service status: halted: ${halted}$`, 'm'))
+    assert.match(r.stdout, /^PASS +service response/m)
+    assert.doesNotMatch(r.stdout + r.stderr, /FAKE_PRIVATE_CODE|haltCodes|deadbeef/)
+  }
+})
+
+test('verify-install: rejects missing or invalid halted status and still reports the Serve response', () => {
+  const f = verifyFixture()
+  for (const input of [
+    '',
+    prettyStatus('FAKE_PRIVATE_VALUE'),
+    '{\n  "halted": false,\n  "halted": true\n}\n',
+    '{\n  "nested": {\n    "halted": true\n  }\n}\n',
+    '{\n}\n' + prettyStatus(true),
+    '  "halted": true,\n',
+  ]) {
+    const r = f.checkWithStatus(input)
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, /^FAIL +service status:.*unavailable or invalid/m)
+    assert.doesNotMatch(r.stdout + r.stderr, /FAKE_PRIVATE_VALUE|halted: (true|false)/)
+    assert.match(r.stdout, /^PASS +service response/m)
+  }
+})
+
+test('verify-install: matching binaries, installed app and HTML response pass without market data', () => {
+  const f = verifyFixture()
+  assert.equal(existsSync(join(f.lib, 'dist/data/market.json')), false)
   const r = f.check()
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /^PASS +binaries/m)
   assert.match(r.stdout, /^PASS +app/m)
-  assert.match(r.stdout, /^PASS +service response.*HTTP 200/m)
+  assert.match(r.stdout, /^PASS +service response: \/ HTTP 200 \(HTML\)/m)
   assert.equal(r.stderr, '')
 })
 
@@ -119,9 +152,9 @@ test('verify-install: identifies a missing installed app', () => {
 for (const [label, status, type, exit, message] of [
   ['transport failure', '000', '', 7, /Serve connection failed/],
   ['host rejection', 403, 'application/json', 0, /HTTP 403/],
-  ['missing market file', 404, 'application/json', 0, /HTTP 404/],
+  ['missing app endpoint', 404, 'application/json', 0, /HTTP 404/],
   ['redirect', 302, 'text/html', 0, /HTTP 302/],
-  ['HTML served in place of JSON', 200, 'text/html', 0, /expected JSON content type/],
+  ['JSON served in place of the app shell', 200, 'application/json', 0, /expected HTML content type/],
 ]) {
   test(`verify-install: identifies ${label} as a service response failure`, () => {
     const f = verifyFixture()
@@ -129,6 +162,7 @@ for (const [label, status, type, exit, message] of [
     const r = f.check()
     assert.equal(r.status, 1)
     assert.match(r.stdout, /^PASS +app/m)
+    assert.match(r.stdout, /^PASS +service status: halted: false$/m)
     assert.match(r.stderr, /^FAIL +service response:/)
     assert.match(r.stderr, message)
     assert.doesNotMatch(r.stdout + r.stderr, /private input|device\.tailnet\.ts\.net/)
