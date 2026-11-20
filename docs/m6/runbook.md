@@ -34,18 +34,20 @@ Cargo는 소스가 그대로면 기존 `pbl` 바이너리를 재사용하므로 
 ```bash
 git checkout --detach refs/tags/<태그> &&
 { command -v cargo >/dev/null 2>&1 || . "$HOME/.cargo/env"; } &&
-cargo clean --release -p pbl-gateway -p pbl &&
-cargo build --release --locked -p pbl-gateway -p pbl &&
+cargo clean --release --target-dir target -p pbl-gateway -p pbl &&
+cargo build --release --locked --target-dir target -p pbl-gateway -p pbl &&
 npm ci && npm run build
 ```
 
-빌드가 모두 성공하면 설치한다. 계획을 읽고 `yes`를 입력한다. 설치가 오래된 산출물을 거절하면 위 빌드 절차나 오류에 나온 복구 명령으로 다시 만든다.
+위 절차는 Cargo가 호스트 타깃을 자동으로 정하는 기본 빌드다. `CARGO_BUILD_TARGET`, Cargo 설정의 `build.target`, `--target`으로 타깃을 지정해 빌드할 때는 설치에 실제 출력 폴더를 `--bin-dir`로 넘긴다.
+
+빌드가 모두 성공하면 설치한다. 계획을 읽고 `yes`를 입력한다. 설치가 오래된 기본 산출물을 거절하면 위 빌드 절차로 다시 만든다. 복구 명령이 나오는 버전에서는 해당 명령을 써도 된다.
 
 ```bash
 ops/install.sh --service-user <SVC>
 ```
 
-`--bin-dir` 또는 `--dist`로 지정한 산출물이 오래됐으면, 그 경로의 산출물을 만들 때 사용한 출력 설정으로 대상 태그를 다시 빌드한다. 오류에 나온 경로에 새 산출물이 생겼는지 확인하고 같은 옵션으로 재시도한다. 기본 경로로 돌아가려면 오류의 명령으로 `target/release` 또는 `dist`를 다시 빌드하고 재시도에서 대응하는 `--bin-dir` 또는 `--dist`를 뺀다. 두 기본 경로를 모두 다시 빌드했다면 두 옵션을 모두 뺀다. `--service-user`와 지정한 `--port`는 그대로 넘긴다.
+`--bin-dir` 또는 `--dist`로 지정한 산출물이 오래됐으면, 그 경로의 산출물을 만들 때 사용한 출력 설정으로 대상 태그를 다시 빌드한다. 오류에 나온 경로에 새 산출물이 생겼는지 본 뒤 같은 옵션으로 재시도한다. 기본 경로로 돌아가려면 위 빌드 절차를 따르거나 오류에 복구 명령이 나온 경우 그 명령으로 `target/release` 또는 `dist`를 다시 빌드한다. 기본 경로의 산출물이 갱신된 것을 확인한 뒤 대응하는 `--bin-dir` 또는 `--dist`를 뺀다. `--service-user`와 지정한 `--port`는 그대로 넘긴다.
 
 이 스크립트는 `/usr/local/lib/pbl/`(root:wheel 소유, 개발 계정은 쓸 수 없다)에 바이너리·`dist`·설정 예시를 두고, `<DIR>`을 0700으로 만들고, LaunchAgent plist를 `<SVC>`의 `Library/LaunchAgents`에 둔다. 계정 생성, 설정 파일 쓰기, 장부 생성, 키, `launchctl`, `tailscale`은 하지 않는다.
 

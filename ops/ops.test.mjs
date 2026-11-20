@@ -237,7 +237,7 @@ test('install: refuses bad input before changing anything', () => {
   assert.equal(existsSync(join(f.target, 'usr')), false)
 })
 
-const rebuildRust = 'cargo clean --release -p pbl-gateway -p pbl && cargo build --release --locked -p pbl-gateway -p pbl'
+const rebuildRust = 'cargo clean --release --target-dir target -p pbl-gateway -p pbl && cargo build --release --locked --target-dir target -p pbl-gateway -p pbl'
 
 function freshnessFixture() {
   const root = mkdtempSync(join(tmpdir(), 'pbl-ops-checkout-'))
@@ -273,7 +273,7 @@ for (const [dir, name, recovery] of [
 }
 
 for (const [flag, dir, name, recovery, otherFlag, otherDir] of [
-  ['--bin-dir', 'bin', 'pbl', 'cargo clean --release --target-dir target -p pbl-gateway -p pbl && cargo build --release --locked --target-dir target -p pbl-gateway -p pbl', '--dist', 'dist'],
+  ['--bin-dir', 'bin', 'pbl', rebuildRust, '--dist', 'dist'],
   ['--dist', 'dist', 'index.html', 'npm run build', '--bin-dir', 'bin'],
 ]) {
   test(`install: stale ${flag} reports how to retry with a rebuilt default output`, () => {
@@ -289,6 +289,7 @@ for (const [flag, dir, name, recovery, otherFlag, otherDir] of [
     assert.ok(rejected.stderr.includes(`${escapedPath} is older than this checkout`), rejected.stderr)
     assert.match(rejected.stderr, /original build output settings/)
     assert.ok(rejected.stderr.split('\n').includes(`  ${recovery}`), rejected.stderr)
+    if (flag === '--bin-dir') assert.match(rejected.stderr, /implicit host target.*CARGO_BUILD_TARGET or build.target/)
     assert.ok(rejected.stderr.includes(`omit ${flag}`), rejected.stderr)
     assert.match(rejected.stderr, /keep --service-user and --port/)
     assert.equal(existsSync(join(f.target, 'usr')), false)

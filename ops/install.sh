@@ -94,27 +94,29 @@ mtime() {
 }
 
 require_fresh() {
-  local artifact="$1" recovery="$2" custom_flag="${3:-}" display_artifact
+  local artifact="$1" recovery="$2" custom_flag="${3:-}" display_artifact target_note=""
   [ -f "$artifact" ] || return 0
   [ "$(mtime "$artifact")" -ge "$checkout_ts" ] && return 0
   if [ -z "$custom_flag" ]; then
     die "$artifact is older than this checkout; from the checkout root run (runbook step 3): $recovery"
   fi
   printf -v display_artifact '%q' "$artifact"
+  if [ "$custom_flag" = --bin-dir ]; then
+    target_note=" Use Cargo's implicit host target with no CARGO_BUILD_TARGET or build.target override."
+  fi
   die "$display_artifact is older than this checkout ($custom_flag).
 Rebuild this artifact into the same directory using the original build output settings (runbook step 3).
-To rebuild the default output instead, run from the checkout root:
+To rebuild the default output, run from the checkout root.$target_note
   $recovery
-On retry, omit $custom_flag and keep --service-user and --port as before. Keep the other output option if used."
+Once the default output has been rebuilt, omit $custom_flag on retry and keep --service-user and --port as before. Keep the other output option if used."
 }
 
 # Use the HEAD file mtime so that a rollback to an older tag must be rebuilt too.
 checkout_ts="$(mtime "$(git -C "$REPO_DIR" rev-parse --absolute-git-dir)/HEAD")"
-rebuild_rust='cargo clean --release -p pbl-gateway -p pbl && cargo build --release --locked -p pbl-gateway -p pbl'
+rebuild_rust='cargo clean --release --target-dir target -p pbl-gateway -p pbl && cargo build --release --locked --target-dir target -p pbl-gateway -p pbl'
 bin_recovery_flag=""
 if [ "$bin_dir" != "$default_bin_dir" ]; then
   bin_recovery_flag=--bin-dir
-  rebuild_rust='cargo clean --release --target-dir target -p pbl-gateway -p pbl && cargo build --release --locked --target-dir target -p pbl-gateway -p pbl'
 fi
 dist_recovery_flag=""
 if [ "$dist_dir" != "$default_dist_dir" ]; then
