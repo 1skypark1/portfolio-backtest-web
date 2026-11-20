@@ -49,7 +49,7 @@ ops/install.sh --service-user <SVC>
 
 plist에는 launchd가 쥘 소켓(`127.0.0.1:8787`)이 들어 있다. 다른 포트를 쓰려면 `--port <N>`을 주고, 아래 `settings.json`의 `bind`도 `127.0.0.1:<N>`으로 맞춘다. 둘이 다르면 게이트웨이가 시작을 거부한다(`START LAUNCHD_SOCKET_MISMATCH`).
 
-설치가 `Done.`을 출력하면 원래 브랜치로 돌아온다(`git checkout main`).
+설치가 `Done.`을 출력하면 같은 태그에서 [설치·재시작 후 확인](#설치재시작-후-확인)까지 마친 뒤 원래 브랜치로 돌아온다(`git checkout main`). 첫 설치는 아래 설정과 [4절](#4-소유자-명령-순서)의 서비스 시작·Serve 설정을 먼저 마친다.
 
 ### settings.json
 
@@ -125,6 +125,7 @@ alias pblx='sudo -u <SVC> -H /usr/local/lib/pbl/pbl'
    tailscale serve status
    ```
    `serve status`에 **Funnel이 보이면 안 된다.** 보이면 `tailscale funnel reset`(또는 `tailscale serve reset` 후 다시 설정)으로 지우고 다시 확인한다. 포트는 `settings.json`의 `bind`와 같아야 한다.
+   [설치·재시작 후 확인](#설치재시작-후-확인)을 실행한다.
 4. **키 가져오기.** 숨김 입력 두 번(client id, secret). 인자나 환경 변수로는 받지 않는다:
    ```bash
    pblx key import
@@ -206,13 +207,15 @@ tailscale serve status  # Funnel이 없는지
 
 ### 설치·재시작 후 확인
 
-새 창에서는 [`pblx` 별칭](#pblx-별칭)을 먼저 정의한다. `pblx status --redacted`가 응답하는지 보고, `tailscale serve status`에서 확인한 HTTPS 주소로 시장 데이터의 HTTP 상태를 본다.
+소유자는 [별도 Terminal.app 창](#먼저-읽는다)에서 방금 빌드한 체크아웃으로 이동한 뒤 아래 명령을 실행한다. 서비스 사용자 로그인, 게이트웨이 시작, Tailscale 연결 및 Serve 설정을 먼저 확인한다. `--serve-origin`에는 `tailscale serve status`가 보여 주는 443 포트의 HTTPS 기본 주소를 경로 없이 넣는다. 설치할 때 `--bin-dir`을 넘겼다면 확인에도 같은 경로를 넘긴다. 스크립트가 없는 이전 태그로 롤백했다면 스크립트가 있는 체크아웃에서 실행하고, `--bin-dir`에 이전 태그로 방금 빌드한 바이너리 폴더의 절대 경로를 넘긴다.
 
 ```bash
-curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' 'https://<기기>.<tailnet>.ts.net/data/market.json'
+ops/verify-install.sh --serve-origin 'https://<기기>.<tailnet>.ts.net'
 ```
 
-데이터 파일을 읽을 수 있으면 Serve 주소는 200을 반환한다. `http://127.0.0.1:8787/data/market.json` 직접 호출에서 403(`ORIGIN_MISMATCH`)은 정상이다. 요청의 `Host`가 설정한 Serve 호스트와 달라 게이트웨이가 거절한다.
+스크립트는 바이너리 두 개의 SHA-256, 설치된 `dist/index.html`의 존재와 읽기 권한, 그리고 Serve의 `/data/market.json` HEAD 응답(HTTP 200, JSON)을 차례로 확인한다. 모두 `PASS`여야 한다. `binaries`나 `app`에서 실패하면 빌드·설치 단계와 설치 성공 메시지(`Done.`)를 확인한다. `service response`에서 연결에 실패하거나 502가 나오면 Tailscale 연결·Serve 전달 대상·서비스 시작 상태를 확인한다. 403이면 Serve 주소와 소유자 접속 상태를 확인한다. `http://127.0.0.1:8787/data/market.json` 직접 호출은 `Host`가 Serve 호스트와 달라 정상 설치에서도 403(`ORIGIN_MISMATCH`)을 받는다. 404이면 시장 파일이 생성됐는지와 서비스 사용자가 읽을 수 있는지 확인한다([데이터 경로 설정](#settingsjson)).
+
+HEAD 응답으로 앱이 쓰는 데이터 경로의 도달 여부를 확인한다. 업그레이드 뒤에는 같은 창에서 [`pblx` 별칭](#pblx-별칭)을 정의하고 `pblx status --redacted`도 실행해 서비스 내부 상태를 확인한다. 응답이 없으면 [장애 절](#7-장애)을 본다. `sudo` 사용을 마치면 그 창에서 `sudo -k`를 실행한다.
 
 설치·재시작·확인의 기준은 이 런북이다. 이슈의 점검표는 해당 절을 가리키고 명령은 여기서 관리한다.
 
