@@ -2,6 +2,13 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-11-20 · #68 설치와 업그레이드 절차 정정
+
+- [M6 런북](m6/runbook.md)에서 정확한 태그의 체크아웃, 두 Rust 패키지의 릴리스 재빌드, 설치 성공 확인, 설정 편집, 정지 뒤 재개를 안내한다. 기존 소유자 순서 문서와 #66 점검표는 런북을 가리킨다. 별도 Terminal.app 창 규칙을 AGENTS.md에 연결했고 마찰 F50–F55를 기록했다.
+- 셸 시험에서 오래된 `pbl`, `pbl-gateway`, `index.html` 각각을 거절하고 복구 명령을 제시했다. 별도 Cargo target에서 캐시된 CLI가 실제로 오래된 채 남아 거절되는 사례와 두 패키지의 정리·재빌드 뒤 통과를 확인했다. 선택한 태그 누락, 원격이 없는 로컬 롤백, Cargo 환경 폴백도 픽스처에서 확인했다.
+- 분류 일반, Codex Sol low. 1차 검토 차단 1, 수정 권장 0. Standards는 지적 0이고 Spec의 태그 선택 차단과 재검토의 Cargo 환경 회귀를 수정했다. 마지막 Spec 재검토 차단 0. Paradev 인증 오류로 같은 모델과 effort의 별도 로컬 워크트리 세션을 사용했다.
+- 원본 `npm run check` 통과. Vitest 1,072 통과·2 건너뜀(WASM 대조), Rust 749 통과·무시 0, pytest 983 통과·건너뜀 0, 도구 225 통과·건너뜀 0. 실제 launchd와 iPhone 확인은 소유자 이슈 #66에 남아 있다.
+
 ## 2026-11-19: 재검토 차단 범위, 티켓 분류 기록 규칙 정리 (지휘 세션, Claude Sonnet 5.5)
 
 - 소유자 지시(#64·#65 레트로 뒤 1·2번만): reviewer 정의 두 개(`.claude/agents/reviewer.md`, `.codex/agents/reviewer.toml`)와 `process.md`에 `pre-existing`·`regression`·`missed-first-pass` 표시 규칙을 더했다. `pre-existing`은 기준 커밋에서 같은 실패가 재현될 때만 쓰고, 이 변경이 처음 도달하게 만든 약점은 코드가 옛것이어도 센다. 재검토의 새 지적은 차단 등급을 잃지 않는다. data-auditor는 이 면제에서 뺐다.
