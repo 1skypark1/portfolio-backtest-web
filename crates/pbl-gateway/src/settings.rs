@@ -3,8 +3,144 @@
 use pbl_account::code::Code;
 use pbl_account::config::Config;
 use serde::{Deserialize, Serialize};
+use std::fmt;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ConfigRefusal {
+    StorageUnavailable,
+    StorageInWorkTree,
+    StoragePermissions,
+    SettingsUnreadable,
+    InvalidJson,
+    UnknownField,
+    MissingField,
+    DuplicateField,
+    InvalidValue(Option<&'static str>),
+    BindNotLoopback,
+    AppDirUnavailable,
+    AppDirOverlap,
+    LaunchdSocketMissing,
+    LaunchdSocketMismatch,
+    TokenLockUnavailable,
+    LedgerUnavailable,
+    WebauthnConfig,
+    AdminSocketUnavailable,
+    HttpSocketUnavailable,
+}
+
+impl fmt::Display for ConfigRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::StorageUnavailable => "STORAGE_UNAVAILABLE",
+            Self::StorageInWorkTree => "STORAGE_IN_WORK_TREE",
+            Self::StoragePermissions => "STORAGE_PERMISSIONS",
+            Self::SettingsUnreadable => "SETTINGS_UNREADABLE",
+            Self::InvalidJson => "INVALID_JSON",
+            Self::UnknownField => "UNKNOWN_FIELD",
+            Self::MissingField => "MISSING_FIELD",
+            Self::DuplicateField => "DUPLICATE_FIELD",
+            Self::InvalidValue(Some(field)) => return write!(f, "INVALID_VALUE field={field}"),
+            Self::InvalidValue(None) => "INVALID_VALUE",
+            Self::BindNotLoopback => "BIND_NOT_LOOPBACK field=bind",
+            Self::AppDirUnavailable => "APP_DIR_UNAVAILABLE field=appDir",
+            Self::AppDirOverlap => "APP_DIR_OVERLAP field=appDir",
+            Self::LaunchdSocketMissing => "LAUNCHD_SOCKET_MISSING",
+            Self::LaunchdSocketMismatch => "LAUNCHD_SOCKET_MISMATCH field=bind",
+            Self::TokenLockUnavailable => "TOKEN_LOCK_UNAVAILABLE",
+            Self::LedgerUnavailable => "LEDGER_UNAVAILABLE",
+            Self::WebauthnConfig => "WEBAUTHN_CONFIG",
+            Self::AdminSocketUnavailable => "ADMIN_SOCKET_UNAVAILABLE",
+            Self::HttpSocketUnavailable => "HTTP_SOCKET_UNAVAILABLE",
+        })
+    }
+}
+
+impl ConfigRefusal {
+    fn from_json(error: serde_json::Error) -> Self {
+        if !error.is_data() {
+            return Self::InvalidJson;
+        }
+        // Serde JSON exposes a data-error category, but not Serde's individual schema errors.
+        // Match only its fixed prefixes and discard the entire diagnostic.
+        let message = error.to_string();
+        if message.starts_with("unknown field `") {
+            Self::UnknownField
+        } else if message.starts_with("missing field `") {
+            Self::MissingField
+        } else if message.starts_with("duplicate field `") {
+            Self::DuplicateField
+        } else {
+            Self::InvalidValue(fields::from_marker(&message))
+        }
+    }
+}
+
+// Attach a top-level field to a value error without changing the schema or reading the value
+// again. The same literals generate the markers and the allowlist used to read them.
+mod fields {
+    use serde::de::{Deserialize, Deserializer, Error};
+
+    macro_rules! field_diagnostics {
+        ($($name:ident => $field:literal),+ $(,)?) => {
+            $(
+                pub(super) fn $name<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+                    deserializer: D,
+                ) -> Result<T, D::Error> {
+                    T::deserialize(deserializer).map_err(|error| {
+                        if is_value_error(&error.to_string()) {
+                            D::Error::custom(concat!("pbl invalid setting: ", $field, "."))
+                        } else {
+                            error
+                        }
+                    })
+                }
+            )+
+
+            pub(super) fn from_marker(message: &str) -> Option<&'static str> {
+                $(
+                    if message.starts_with(concat!("pbl invalid setting: ", $field, ".")) {
+                        return Some($field);
+                    }
+                )+
+                None
+            }
+        };
+    }
+
+    fn is_value_error(message: &str) -> bool {
+        [
+            "invalid type:",
+            "invalid value:",
+            "invalid length",
+            "number out of range",
+            // Decimal errors from the plan's monetary fields.
+            "not a decimal string",
+            "more than 6 fractional digits",
+            "amount out of range",
+        ]
+        .iter()
+        .any(|prefix| message.starts_with(prefix))
+    }
+
+    field_diagnostics! {
+        bind => "bind",
+        origin => "origin",
+        rp_id => "rpId",
+        owner_login => "ownerLogin",
+        account_seq => "accountSeq",
+        plan => "plan",
+        session_days => "sessionDays",
+        check_interval_min => "checkIntervalMin",
+        first_check_after_open_min => "firstCheckAfterOpenMin",
+        post_close_min => "postCloseMin",
+        target_wait_hours => "targetWaitHours",
+        app_dir => "appDir",
+        data_dir => "dataDir",
+        vapid_subject => "vapidSubject",
+    }
+}
 
 fn d_bind() -> String {
     "127.0.0.1:8787".to_string()
@@ -30,36 +166,47 @@ fn d_target_wait() -> u32 {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
     /// Always loopback (section 8.2); anything else makes the gateway refuse to start.
-    #[serde(default = "d_bind")]
+    #[serde(default = "d_bind", deserialize_with = "fields::bind")]
     pub bind: String,
     /// The Tailscale Serve address the app is opened at, `https://name.tailnet.ts.net`. W4 compares `Origin` and `Host` to it.
+    #[serde(deserialize_with = "fields::origin")]
     pub origin: String,
+    #[serde(deserialize_with = "fields::rp_id")]
     pub rp_id: String,
     /// The login name the Serve identity header must carry (W5). Unset means the header is not checked.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "fields::owner_login")]
     pub owner_login: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "fields::account_seq")]
     pub account_seq: Option<i64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "fields::plan")]
     pub plan: Option<Config>,
-    #[serde(default = "d_session_days")]
+    #[serde(default = "d_session_days", deserialize_with = "fields::session_days")]
     pub session_days: u32,
-    #[serde(default = "d_interval")]
+    #[serde(
+        default = "d_interval",
+        deserialize_with = "fields::check_interval_min"
+    )]
     pub check_interval_min: u32,
-    #[serde(default = "d_first")]
+    #[serde(
+        default = "d_first",
+        deserialize_with = "fields::first_check_after_open_min"
+    )]
     pub first_check_after_open_min: u32,
-    #[serde(default = "d_post")]
+    #[serde(default = "d_post", deserialize_with = "fields::post_close_min")]
     pub post_close_min: u32,
     /// T2: how long a changed target waits before it is valid, in hours.
-    #[serde(default = "d_target_wait")]
+    #[serde(
+        default = "d_target_wait",
+        deserialize_with = "fields::target_wait_hours"
+    )]
     pub target_wait_hours: u32,
     /// Where the built app (`dist`) is served from (W6).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "fields::app_dir")]
     pub app_dir: Option<String>,
     /// Where `/data/` files are served from, if separate from the built app.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "fields::data_dir")]
     pub data_dir: Option<PathBuf>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "fields::vapid_subject")]
     pub vapid_subject: Option<String>,
 }
 
@@ -81,31 +228,47 @@ impl Settings {
     }
 
     pub fn load(dir: &Path) -> Result<Settings, Code> {
-        let text =
-            std::fs::read_to_string(dir.join("settings.json")).map_err(|_| Code::ConfigInvalid)?;
-        let s: Settings = serde_json::from_str(&text).map_err(|_| Code::ConfigInvalid)?;
-        s.validate()?;
+        Self::load_with_reason(dir).map_err(|_| Code::ConfigInvalid)
+    }
+
+    pub(crate) fn load_with_reason(dir: &Path) -> Result<Settings, ConfigRefusal> {
+        let text = std::fs::read_to_string(dir.join("settings.json"))
+            .map_err(|_| ConfigRefusal::SettingsUnreadable)?;
+        let s: Settings = serde_json::from_str(&text).map_err(ConfigRefusal::from_json)?;
+        s.validate_with_reason()?;
         Ok(s)
     }
 
     pub fn validate(&self) -> Result<(), Code> {
-        let addr = self.bind_addr().ok_or(Code::ConfigInvalid)?;
+        self.validate_with_reason().map_err(|_| Code::ConfigInvalid)
+    }
+
+    fn validate_with_reason(&self) -> Result<(), ConfigRefusal> {
+        use ConfigRefusal::InvalidValue;
+        let addr = self.bind_addr().ok_or(InvalidValue(Some("bind")))?;
         if !addr.ip().is_loopback() {
-            return Err(Code::ConfigInvalid);
+            return Err(ConfigRefusal::BindNotLoopback);
         }
-        if self.host().is_none() || self.rp_id.is_empty() {
-            return Err(Code::ConfigInvalid);
+        if self.host().is_none() {
+            return Err(InvalidValue(Some("origin")));
+        }
+        if self.rp_id.is_empty() {
+            return Err(InvalidValue(Some("rpId")));
         }
         if self.data_dir.as_ref().is_some_and(|dir| !dir.is_absolute()) {
-            return Err(Code::ConfigInvalid);
+            return Err(InvalidValue(Some("dataDir")));
         }
-        if !self.plan_config().is_valid()
-            || self.session_days == 0
-            || self.session_days > 90
-            || self.check_interval_min == 0
-            || self.post_close_min == 0
-        {
-            return Err(Code::ConfigInvalid);
+        if !self.plan_config().is_valid() {
+            return Err(InvalidValue(Some("plan")));
+        }
+        if self.session_days == 0 || self.session_days > 90 {
+            return Err(InvalidValue(Some("sessionDays")));
+        }
+        if self.check_interval_min == 0 {
+            return Err(InvalidValue(Some("checkIntervalMin")));
+        }
+        if self.post_close_min == 0 {
+            return Err(InvalidValue(Some("postCloseMin")));
         }
         Ok(())
     }
@@ -114,21 +277,27 @@ impl Settings {
 /// Section 8.2 "시작 거부": the storage folder must not sit inside a git work tree and must not be readable or writable by
 /// group or others.
 pub fn check_storage(dir: &Path) -> Result<PathBuf, Code> {
-    let canon = dir.canonicalize().map_err(|_| Code::ConfigInvalid)?;
+    check_storage_with_reason(dir).map_err(|_| Code::ConfigInvalid)
+}
+
+pub(crate) fn check_storage_with_reason(dir: &Path) -> Result<PathBuf, ConfigRefusal> {
+    let canon = dir
+        .canonicalize()
+        .map_err(|_| ConfigRefusal::StorageUnavailable)?;
     for ancestor in canon.ancestors() {
         if ancestor.join(".git").exists() {
-            return Err(Code::ConfigInvalid);
+            return Err(ConfigRefusal::StorageInWorkTree);
         }
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(&canon)
-            .map_err(|_| Code::ConfigInvalid)?
+            .map_err(|_| ConfigRefusal::StorageUnavailable)?
             .permissions()
             .mode();
         if mode & 0o077 != 0 {
-            return Err(Code::ConfigInvalid);
+            return Err(ConfigRefusal::StoragePermissions);
         }
     }
     Ok(canon)

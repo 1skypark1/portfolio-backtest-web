@@ -44,6 +44,155 @@ fn ready(tag: &str) -> std::path::PathBuf {
     dir
 }
 
+fn binary_refusal_stderr(dir: &Path) -> String {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_pbl-gateway"))
+        .arg("--dir")
+        .arg(dir)
+        .env_clear()
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    String::from_utf8(output.stderr).unwrap()
+}
+
+fn assert_binary_config_refusal(dir: &Path, reason: &str) {
+    assert_eq!(
+        binary_refusal_stderr(dir),
+        format!("pbl-gateway: CONFIG_INVALID reason={reason}\n")
+    );
+}
+
+#[test]
+fn the_binary_reports_an_unknown_setting_without_echoing_it() {
+    let dir = tempdir("private-fixture-path");
+    std::fs::write(
+        dir.join("settings.json"),
+        r#"{"origin":"https://pbl.example.ts.net","rpId":"pbl.example.ts.net","ownerLogin":"fixture-owner","accountSeq":123456789,"SyntheticKeyMaterial":"fixture-secret"}"#,
+    )
+    .unwrap();
+    assert_binary_config_refusal(&dir, "UNKNOWN_FIELD");
+}
+
+#[test]
+fn the_binary_distinguishes_a_missing_setting_from_a_bad_value() {
+    let dir = tempdir("private-fixture-path");
+    let path = dir.join("settings.json");
+    std::fs::write(
+        &path,
+        r#"{"rpId":"fixture-host","ownerLogin":"fixture-owner"}"#,
+    )
+    .unwrap();
+    assert_binary_config_refusal(&dir, "MISSING_FIELD");
+
+    std::fs::write(
+        &path,
+        r#"{"origin":"https://fixture-host","rpId":"fixture-host","accountSeq":"fixture-account","ownerLogin":"fixture-owner"}"#,
+    )
+    .unwrap();
+    assert_binary_config_refusal(&dir, "INVALID_VALUE field=accountSeq");
+
+    std::fs::write(
+        &path,
+        r#"{"origin":"https://fixture-host","rpId":"fixture-host","dataDir":"fixture-relative-path"}"#,
+    )
+    .unwrap();
+    assert_binary_config_refusal(&dir, "INVALID_VALUE field=dataDir");
+}
+
+#[test]
+fn the_binary_reports_duplicate_and_nested_setting_errors_without_values() {
+    let dir = tempdir("private-fixture-path");
+    let path = dir.join("settings.json");
+    std::fs::write(
+        &path,
+        r#"{"origin":"https://fixture-host","rpId":"fixture-host","ownerLogin":"fixture-owner","ownerLogin":"fixture-other-owner"}"#,
+    )
+    .unwrap();
+    assert_binary_config_refusal(&dir, "DUPLICATE_FIELD");
+
+    let mut config = serde_json::json!({
+        "origin": "https://fixture-host",
+        "rpId": "fixture-host",
+        "plan": pbl_account::config::Config::default(),
+    });
+    config["plan"]["caps"]["SyntheticNestedSecret"] = serde_json::json!("fixture-secret");
+    std::fs::write(&path, config.to_string()).unwrap();
+    assert_binary_config_refusal(&dir, "UNKNOWN_FIELD");
+
+    config["plan"]["caps"]
+        .as_object_mut()
+        .unwrap()
+        .remove("SyntheticNestedSecret");
+    config["plan"]["feeReserveUsd"] = serde_json::json!("fixture-private-amount");
+    std::fs::write(&path, config.to_string()).unwrap();
+    assert_binary_config_refusal(&dir, "INVALID_VALUE field=plan");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_binary_reports_refusals_in_startup_order() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempdir("private-fixture-path");
+    let path = dir.join("settings.json");
+    assert_binary_config_refusal(&dir.join("fixture-absent-dir"), "STORAGE_UNAVAILABLE");
+    assert_binary_config_refusal(&dir, "SETTINGS_UNREADABLE");
+    std::fs::write(&path, br#"{"origin":"fixture-secret"#).unwrap();
+    assert_binary_config_refusal(&dir, "INVALID_JSON");
+
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o750)).unwrap();
+    assert_binary_config_refusal(&dir, "STORAGE_PERMISSIONS");
+    std::fs::create_dir(dir.join(".git")).unwrap();
+    assert_binary_config_refusal(&dir, "STORAGE_IN_WORK_TREE");
+
+    let dir = tempdir("app-dir-fixture");
+    let path = dir.join("settings.json");
+    let mut config = serde_json::json!({
+        "origin": "https://fixture-host",
+        "rpId": "fixture-host",
+        "bind": "192.0.2.1:8787",
+        "appDir": dir
+    });
+    std::fs::write(&path, config.to_string()).unwrap();
+    assert_binary_config_refusal(&dir, "BIND_NOT_LOOPBACK field=bind");
+
+    config["bind"] = serde_json::json!("127.0.0.1:0");
+    std::fs::write(&path, config.to_string()).unwrap();
+    assert_binary_config_refusal(&dir, "APP_DIR_OVERLAP field=appDir");
+
+    config["appDir"] = serde_json::json!(dir.join("fixture-absent-app"));
+    std::fs::write(&path, config.to_string()).unwrap();
+    assert_binary_config_refusal(&dir, "APP_DIR_UNAVAILABLE field=appDir");
+}
+
+#[test]
+fn a_missing_data_dir_does_not_mask_the_binary_launchd_refusal() {
+    let dir = tempdir("no-launchd-fixture");
+    let config = serde_json::json!({
+        "origin": "https://fixture-host",
+        "rpId": "fixture-host",
+        "dataDir": dir.join("fixture-absent-data")
+    });
+    std::fs::write(dir.join("settings.json"), config.to_string()).unwrap();
+
+    let stderr = binary_refusal_stderr(&dir);
+    let mut lines = stderr.lines();
+    let launchd_reason = lines
+        .next()
+        .and_then(|line| line.strip_prefix("pbl-gateway: START LAUNCHD_SOCKET_MISSING "));
+    assert!(matches!(
+        launchd_reason,
+        Some("NOT_LAUNCHD" | "NO_SUCH_SOCKET" | "ALREADY_ACTIVATED" | "UNSUPPORTED" | "OTHER")
+    ));
+    assert_eq!(
+        lines.next(),
+        Some("pbl-gateway: CONFIG_INVALID reason=LAUNCHD_SOCKET_MISSING")
+    );
+    assert_eq!(lines.next(), None);
+    assert!(!dir.join("token.lock").exists());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_service_starts_when_the_configured_data_dir_is_missing() {
     let dir = ready("nodata");

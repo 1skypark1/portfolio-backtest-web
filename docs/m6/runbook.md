@@ -265,11 +265,11 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 
 ## 7. 장애
 
-로그: `sudo tail -n 50 "/Users/<SVC>/Library/Application Support/pbl/gateway.log"` (코드 이름만 나온다. 값을 보게 되면 지휘 세션에 알린다.)
+로그: `sudo tail -n 50 "/Users/<SVC>/Library/Application Support/pbl/gateway.log"` (시작 거부 줄에는 고정 코드, 이유 범주, 해당하는 경우 프로그램에 정의된 필드명이 나온다. 설정 값이나 경로를 보게 되면 지휘 세션에 알린다.)
 
 | 증상 / 로그 | 원인 | 조치 |
 |---|---|---|
-| 서비스가 안 뜸, 로그 `CONFIG_INVALID` | 설정 오류, 새 설정 키를 옛 바이너리가 거부함, 폴더 권한(0700 아님), git 작업 트리 안, `bind`가 루프백 아님, `appDir`이 `<DIR>`과 겹침 | 새 설정 키를 추가한 직후라면 먼저 [3절](#3-빌드와-설치)의 설치 성공을 확인한다. 원인을 고치고 서비스 재개. 종료 2는 저절로 재시작되지 않는다(포트에 연결이 오면 launchd가 60초 이상 간격으로 다시 띄운다) |
+| 서비스가 안 뜸, 로그 `CONFIG_INVALID` | [시작 거부 이유](#config_invalid-이유)의 `reason=`을 확인한다. 새 설정 키를 옛 바이너리가 거부하는 경우도 있다 | 이유별 조치 뒤 [6절](#6-정지와-재개)대로 서비스를 재개한다. 새 설정 키를 추가한 직후 로그에 `CONFIG_INVALID`만 나오면 먼저 [3절](#3-빌드와-설치)의 설치 성공을 확인한다. 종료 2 뒤에는 저절로 재시작되지 않는다(포트에 연결이 오면 launchd가 60초 이상 간격으로 다시 띄운다) |
 | `OS_REASON_CODESIGNING` / `spawn failed` | 바이너리를 덮어쓴 직후 `kickstart`로 다시 시작함 | [6-1절](#6-1-업그레이드)대로 `bootout` 뒤 `bootstrap` |
 | 로그 `START LAUNCHD_SOCKET_MISSING`, 또는 `bootstrap` 실패 | launchd가 포트 소켓을 만들지 못했다(**다른 프로세스가 포트를 쥠**), 옛 plist(`NO_SUCH_SOCKET`), launchd 밖에서 직접 실행(`NOT_LAUNCHD`). `bootstrap` 실패는 이미 올라가 있는 작업일 수도 있다(4절 2의 구분) | 아래 "포트가 이미 쓰일 때". 옛 plist면 [6-1절](#6-1-업그레이드)의 서비스 재시작 |
 | 로그 `START LAUNCHD_SOCKET_MISMATCH` | plist 포트와 `settings.json`의 `bind`가 다르다 | 둘을 맞추고(`ops/install.sh --port`) 서비스 정지 뒤 재개 |
@@ -282,6 +282,29 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 | 프로세스가 없음, 로그 없이 비정상 종료(패닉 등) | `Crashed` 재시작 대상이 아니다 | 로그를 보고 서비스 재개. 원인을 모르면 지휘 세션에 알린다 |
 | 앱이 안 열림 | Serve 해제, Tailscale 끊김 | `tailscale serve status`, Tailscale 상태 |
 | `IP_NOT_ALLOWED` | 집 회선 IP 변경 | 아래 |
+
+### CONFIG_INVALID 이유
+
+| `reason=` 범주 | 조치 |
+|---|---|
+| `STORAGE_UNAVAILABLE` | 서비스의 저장 폴더 `<DIR>`가 있고 서비스 사용자가 상위 폴더를 통과할 수 있는지 확인한다. |
+| `STORAGE_IN_WORK_TREE` | 저장 폴더와 그 상위 중 `.git`이 있는 곳을 확인한다. [3절](#3-빌드와-설치)의 서비스 사용자 전용 위치에 저장 폴더를 둔다. |
+| `STORAGE_PERMISSIONS` | [4절](#4-소유자-명령-순서)의 폴더 확인 절차로 `<DIR>` 소유자와 권한을 확인하고 서비스 사용자 소유 0700으로 바로잡는다. |
+| `SETTINGS_UNREADABLE` | `<DIR>/settings.json`이 있고 서비스 사용자가 UTF-8 파일을 읽을 수 있는지 확인한다. [설정 절차](#settingsjson)를 따른다. |
+| `INVALID_JSON` | `settings.json`의 JSON 문법을 고친다. 따옴표, 쉼표, 닫는 괄호를 확인한다. |
+| `UNKNOWN_FIELD` | 새 키를 넣은 직후라면 [설치·재시작 후 확인](#설치재시작-후-확인)에서 설치본을 먼저 확인한다. 설치한 버전의 설정 예시와 대조해 오타와 미지원 키를 찾는다. |
+| `MISSING_FIELD` | 설치한 버전의 설정 예시와 비교해 `origin`, `rpId`와 지정한 `plan` 안의 필수 키가 빠졌는지 확인한다. |
+| `DUPLICATE_FIELD` | 설정과 `plan` 안에 같은 키가 반복된 곳을 찾아 각 키를 한 번만 둔다. |
+| `INVALID_VALUE` | `field=`가 있으면 해당 키의 형식과 허용 범위를 확인한다. `plan`은 내부 항목도 확인하고, `dataDir`을 지정할 때는 절대 경로를 쓴다. 필드명이 없으면 설정 전체를 설치된 예시와 대조한다. |
+| `BIND_NOT_LOOPBACK` | `bind`를 plist와 같은 루프백 주소와 포트(기본 `127.0.0.1:8787`)로 맞춘다. |
+| `APP_DIR_UNAVAILABLE` | 지정한 `appDir`이 설치된 앱의 폴더를 가리키고 서비스 사용자가 경로에 접근할 수 있는지 확인한다. |
+| `APP_DIR_OVERLAP` | 앱을 별도 설치 폴더에 두고 `appDir`과 `<DIR>`이 서로 같거나 한쪽이 다른 쪽을 포함하지 않게 한다. |
+| `LAUNCHD_SOCKET_MISSING`, `LAUNCHD_SOCKET_MISMATCH` | 위 장애 표에서 같은 이름의 `START` 행을 따른다. |
+| `TOKEN_LOCK_UNAVAILABLE` | 서비스 사용자가 `<DIR>`에 쓸 수 있는지와 `token.lock`의 종류·권한을 확인한다. |
+| `LEDGER_UNAVAILABLE` | 서비스 사용자가 기존 장부에 접근할 수 있는지와 저장 공간 상태를 확인한다. 원인을 모르면 서비스를 정지하고 지휘 세션에 알린다. |
+| `WEBAUTHN_CONFIG` | [설정 절차](#settingsjson)대로 `origin`의 HTTPS 호스트와 `rpId`를 확인한다. |
+| `ADMIN_SOCKET_UNAVAILABLE` | 서비스 사용자가 `<DIR>`에 쓸 수 있는지와 기존 게이트웨이가 관리 소켓을 사용 중인지 확인한다. `admin.sock` 자리에 일반 파일이나 링크가 있으면 지휘 세션에 알린다. |
+| `HTTP_SOCKET_UNAVAILABLE` | [설치·재시작 후 확인](#설치재시작-후-확인)에서 launchd 상태와 리스너를 확인한다. 포트가 다른 프로세스에 잡혀 있으면 아래 절을 따른다. |
 
 ### `IP_NOT_ALLOWED` 뒤
 

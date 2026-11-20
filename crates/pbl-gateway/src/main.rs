@@ -111,10 +111,10 @@ async fn main() {
         broker_factory: None,
         sockets: launchd_sockets(),
     };
-    match run::start(opts).await {
+    match run::start_with_reason(opts).await {
         Ok(running) => running.wait().await,
-        Err(code) => {
-            eprintln!("pbl-gateway: {code}");
+        Err(refusal) => {
+            eprintln!("pbl-gateway: {refusal}");
             std::process::exit(2);
         }
     }

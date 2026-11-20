@@ -14,7 +14,7 @@ use crate::http::{self, App};
 use crate::keys::KeyStore;
 use crate::push::{PushOut, WebPush};
 use crate::session::AuthState;
-use crate::settings::{self, Settings};
+use crate::settings::{self, ConfigRefusal, Settings};
 use pbl_account::code::Code;
 use pbl_account::event::{Event, SessionsRevoked};
 use pbl_toss::{ClientCredentials, HostPolicy, Secret, TokenLock, TossClient};
@@ -202,36 +202,83 @@ fn vapid(opts: &Options, subject: &str) -> Option<(pbl_notify::Sender, String)> 
 }
 
 /// Starts everything. `Err(code)` is a section 8.14 start refusal; nothing is left running.
-pub async fn start(mut opts: Options) -> Result<Running, Code> {
+pub async fn start(opts: Options) -> Result<Running, Code> {
+    start_with_reason(opts)
+        .await
+        .map_err(|refusal| refusal.code)
+}
+
+#[derive(Debug)]
+pub struct StartRefusal {
+    code: Code,
+    reason: Option<ConfigRefusal>,
+}
+
+impl std::fmt::Display for StartRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.code)?;
+        if let Some(reason) = self.reason {
+            write!(f, " reason={reason}")?;
+        }
+        Ok(())
+    }
+}
+
+impl StartRefusal {
+    fn with_config_reason(code: Code, reason: ConfigRefusal) -> Self {
+        Self {
+            code,
+            reason: (code == Code::ConfigInvalid).then_some(reason),
+        }
+    }
+}
+
+impl From<ConfigRefusal> for StartRefusal {
+    fn from(reason: ConfigRefusal) -> Self {
+        Self::with_config_reason(Code::ConfigInvalid, reason)
+    }
+}
+
+/// Starts the service with a fixed diagnostic for the binary to log on refusal.
+pub async fn start_with_reason(mut opts: Options) -> Result<Running, StartRefusal> {
     // what launchd handed over is held first, so that every refusal below drains its queue (launchd would otherwise start
     // the refusing service again each throttle interval); taken out of the options so nothing else can reach the descriptors
     let handed = crate::launchd::Taken::hold(std::mem::replace(
         &mut opts.sockets,
         Err(crate::launchd::ActivateError::AlreadyActivated),
     ));
-    let dir = settings::check_storage(&opts.dir)?;
-    let settings = Settings::load(&dir)?;
+    let dir = settings::check_storage_with_reason(&opts.dir)?;
+    let settings = Settings::load_with_reason(&dir)?;
     // the app folder is served without a login: it must not contain the storage folder (passkeys, sessions, settings) or be inside it
     if let Some(app) = settings.app_dir.as_deref() {
-        let app = std::fs::canonicalize(app).map_err(|_| Code::ConfigInvalid)?;
+        let app = std::fs::canonicalize(app).map_err(|_| ConfigRefusal::AppDirUnavailable)?;
         if app.starts_with(&dir) || dir.starts_with(&app) {
-            return Err(Code::ConfigInvalid);
+            return Err(ConfigRefusal::AppDirOverlap.into());
         }
     }
-    let want = settings.bind_addr().ok_or(Code::ConfigInvalid)?;
+    let want = settings
+        .bind_addr()
+        .ok_or(ConfigRefusal::InvalidValue(Some("bind")))?;
     let http_socket = handed
         .and_then(|t| t.check(want).map(|()| t))
         .map_err(|r| {
             crate::logline(&r.log_line());
-            Code::ConfigInvalid
+            match r {
+                crate::launchd::Refusal::Missing(_) => ConfigRefusal::LaunchdSocketMissing,
+                crate::launchd::Refusal::Mismatch => ConfigRefusal::LaunchdSocketMismatch,
+            }
         })?;
-    let lock = TokenLock::acquire(&dir.join("token.lock")).map_err(|e| match e {
-        pbl_toss::TokenLockError::Held => Code::TokenLockHeld,
-        _ => Code::ConfigInvalid,
+    let lock = TokenLock::acquire(&dir.join("token.lock")).map_err(|e| {
+        let code = match e {
+            pbl_toss::TokenLockError::Held => Code::TokenLockHeld,
+            _ => Code::ConfigInvalid,
+        };
+        StartRefusal::with_config_reason(code, ConfigRefusal::TokenLockUnavailable)
     })?;
     let core = Core::open(&dir).map_err(|e| {
-        crate::logline(&format!("START {}", e.code()));
-        e.code()
+        let code = e.code();
+        crate::logline(&format!("START {code}"));
+        StartRefusal::with_config_reason(code, ConfigRefusal::LedgerUnavailable)
     })?;
     let push = Arc::new(WebPush::open(&dir));
     if let Some(sender) = vapid(
@@ -271,8 +318,8 @@ pub async fn start(mut opts: Options) -> Result<Running, Code> {
         Ok(None) => crate::logline("START NO_KEYS"),
         Err(_) => crate::logline("START KEYCHAIN_UNAVAILABLE"),
     }
-    let authn =
-        WebauthnAuthn::new(&settings.rp_id, &settings.origin).map_err(|_| Code::ConfigInvalid)?;
+    let authn = WebauthnAuthn::new(&settings.rp_id, &settings.origin)
+        .map_err(|_| ConfigRefusal::WebauthnConfig)?;
     let auth = AuthState::open(&dir);
     // W3: every start revokes every session. A cookie taken while the port stood empty (after a reboot before the service user
     // logged in, or while the service was stopped) must not outlive the restart. The sessions go first, in memory and on disk;
@@ -306,12 +353,18 @@ pub async fn start(mut opts: Options) -> Result<Running, Code> {
         authn: Box::new(authn),
         webpush: push,
     });
-    let http_addr = http_socket.local_addr().ok_or(Code::ConfigInvalid)?;
-    let sock = admin::bind(&dir).await?;
+    let http_addr = http_socket
+        .local_addr()
+        .ok_or(ConfigRefusal::HttpSocketUnavailable)?;
+    let sock = admin::bind(&dir).await.map_err(|code| {
+        StartRefusal::with_config_reason(code, ConfigRefusal::AdminSocketUnavailable)
+    })?;
     // the last step that can refuse is done: from here the socket is served, not drained
-    let http_socket = http_socket.into_listener().ok_or(Code::ConfigInvalid)?;
-    let listener =
-        tokio::net::TcpListener::from_std(http_socket).map_err(|_| Code::ConfigInvalid)?;
+    let http_socket = http_socket
+        .into_listener()
+        .ok_or(ConfigRefusal::HttpSocketUnavailable)?;
+    let listener = tokio::net::TcpListener::from_std(http_socket)
+        .map_err(|_| ConfigRefusal::HttpSocketUnavailable)?;
     let admin_state = Arc::new(Admin {
         app: app.clone(),
         keys: wiring,
