@@ -64,6 +64,18 @@ fn assert_binary_config_refusal(dir: &Path, reason: &str) {
 }
 
 #[test]
+fn the_binary_refuses_an_unknown_argument_without_echoing_it() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_pbl-gateway"))
+        .arg("fixture-private-path-or-value")
+        .env_clear()
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert_eq!(output.stderr, b"pbl-gateway: START INVALID_ARGUMENT\n");
+}
+
+#[test]
 fn the_binary_reports_an_unknown_setting_without_echoing_it() {
     let dir = tempdir("private-fixture-path");
     std::fs::write(

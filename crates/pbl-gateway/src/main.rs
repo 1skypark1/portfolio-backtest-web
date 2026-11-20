@@ -94,8 +94,8 @@ async fn main() {
                 println!("pbl-gateway {}", env!("CARGO_PKG_VERSION"));
                 return;
             }
-            other => {
-                eprintln!("pbl-gateway: unknown argument {other}");
+            _ => {
+                pbl_gateway::logline("START INVALID_ARGUMENT");
                 std::process::exit(2);
             }
         }
