@@ -71,7 +71,7 @@ if [ ! -t 0 ] && halted="$(awk '
 ' 2>/dev/null)"; then
   pass "service status: halted: $halted"
 else
-  fail "service status: unavailable or invalid; pipe the redacted CLI status (see --help)"
+  fail "service status: unavailable or invalid. Pipe the redacted CLI status (see --help)."
   status_exit=1
 fi
 
