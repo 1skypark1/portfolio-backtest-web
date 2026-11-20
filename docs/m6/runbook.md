@@ -302,9 +302,9 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 | `LAUNCHD_SOCKET_MISSING`, `LAUNCHD_SOCKET_MISMATCH` | 위 장애 표에서 같은 이름의 `START` 행을 따른다. |
 | `TOKEN_LOCK_UNAVAILABLE` | 서비스 사용자가 `<DIR>`에 쓸 수 있는지와 `token.lock`의 종류·권한을 확인한다. |
 | `LEDGER_UNAVAILABLE` | 서비스 사용자가 기존 장부에 접근할 수 있는지와 저장 공간 상태를 확인한다. 원인을 모르면 서비스를 정지하고 지휘 세션에 알린다. |
-| `WEBAUTHN_CONFIG` | [설정 절차](#settingsjson)대로 `origin`의 HTTPS 호스트와 `rpId`를 확인한다. |
+| `WEBAUTHN_CONFIG` | [설정 절차](#settingsjson)대로 `origin`의 HTTPS 호스트와 `rpId`가 일치하는지 확인한다. |
 | `ADMIN_SOCKET_UNAVAILABLE` | 서비스 사용자가 `<DIR>`에 쓸 수 있는지와 기존 게이트웨이가 관리 소켓을 사용 중인지 확인한다. `admin.sock` 자리에 일반 파일이나 링크가 있으면 지휘 세션에 알린다. |
-| `HTTP_SOCKET_UNAVAILABLE` | [설치·재시작 후 확인](#설치재시작-후-확인)에서 launchd 상태와 리스너를 확인한다. 포트가 다른 프로세스에 잡혀 있으면 아래 절을 따른다. |
+| `HTTP_SOCKET_UNAVAILABLE` | [4절의 서비스 시작 단계](#4-소유자-명령-순서)에서 launchd 상태를 확인한다. 포트가 다른 프로세스에 잡혀 있으면 [포트 장애 절](#포트가-이미-쓰일-때-침해로-본다)을 따른다. |
 
 ### `IP_NOT_ALLOWED` 뒤
 

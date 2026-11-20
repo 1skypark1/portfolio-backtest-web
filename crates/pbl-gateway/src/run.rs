@@ -319,9 +319,15 @@ pub async fn start_with_reason(mut opts: Options) -> Result<Running, StartRefusa
         Err(_) => crate::logline("START KEYCHAIN_UNAVAILABLE"),
     }
     let authn = WebauthnAuthn::new(&settings.rp_id, &settings.origin).map_err(|_| {
-        // Identify an invalid origin on refusal while keeping the existing authentication checks.
-        if webauthn_rs::prelude::Url::parse(&settings.origin).is_err() {
+        use webauthn_rs::prelude::Url;
+
+        // Identify a malformed field on refusal while keeping the existing authentication checks.
+        if !matches!(Url::parse(&settings.origin), Ok(url) if url.domain().is_some()) {
             ConfigRefusal::InvalidValue(Some("origin"))
+        } else if !matches!(Url::parse(&format!("https://{}", settings.rp_id)),
+            Ok(url) if url.domain() == Some(settings.rp_id.as_str()))
+        {
+            ConfigRefusal::InvalidValue(Some("rpId"))
         } else {
             ConfigRefusal::WebauthnConfig
         }

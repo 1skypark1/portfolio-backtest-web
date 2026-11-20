@@ -194,22 +194,42 @@ fn a_missing_data_dir_does_not_mask_the_binary_launchd_refusal() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_invalid_origin_reports_its_field_without_the_value() {
+async fn an_invalid_webauthn_setting_reports_its_field_without_the_value() {
     let dir = ready("badorigin");
-    std::fs::write(
-        dir.join("settings.json"),
-        r#"{"origin":"https://fixture-host:bad","rpId":"fixture-host","bind":"127.0.0.1:0"}"#,
-    )
-    .unwrap();
+    for (origin, rp_id, diagnostic) in [
+        (
+            "https://fixture-host:bad",
+            "fixture-host",
+            "CONFIG_INVALID reason=INVALID_VALUE field=origin",
+        ),
+        (
+            "https://192.0.2.1",
+            "fixture-host",
+            "CONFIG_INVALID reason=INVALID_VALUE field=origin",
+        ),
+        (
+            "https://fixture-host",
+            "https://fixture-host",
+            "CONFIG_INVALID reason=INVALID_VALUE field=rpId",
+        ),
+        (
+            "https://fixture-other",
+            "fixture-host",
+            "CONFIG_INVALID reason=WEBAUTHN_CONFIG",
+        ),
+    ] {
+        std::fs::write(
+            dir.join("settings.json"),
+            format!(r#"{{"origin":"{origin}","rpId":"{rp_id}","bind":"127.0.0.1:0"}}"#),
+        )
+        .unwrap();
 
-    let refusal = run::start_with_reason(opts(&dir))
-        .await
-        .err()
-        .expect("invalid URL refuses startup");
-    assert_eq!(
-        refusal.to_string(),
-        "CONFIG_INVALID reason=INVALID_VALUE field=origin"
-    );
+        let refusal = run::start_with_reason(opts(&dir))
+            .await
+            .err()
+            .expect("invalid WebAuthn configuration refuses startup");
+        assert_eq!(refusal.to_string(), diagnostic);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
