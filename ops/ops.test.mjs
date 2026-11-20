@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import * as cp from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -41,11 +41,10 @@ test('the plist template is valid once filled and has no leftover placeholder', 
   assert.match(t, /<key>SockType<\/key>\s*<string>stream<\/string>/)
 })
 
-function fixture() {
-  const root = mkdtempSync(join(tmpdir(), 'pbl-ops-'))
-  const bin = join(root, 'bin')
+function fixture(root = mkdtempSync(join(tmpdir(), 'pbl-ops-')), binDir = 'bin') {
+  const bin = join(root, binDir)
   const dist = join(root, 'dist')
-  mkdirSync(bin)
+  mkdirSync(bin, { recursive: true })
   mkdirSync(dist)
   for (const n of ['pbl-gateway', 'pbl']) {
     writeFileSync(join(bin, n), '#!/bin/sh\nexit 0\n')
@@ -239,16 +238,27 @@ test('install: refuses bad input before changing anything', () => {
 })
 
 const rebuildRust = 'cargo clean --release -p pbl-gateway -p pbl && cargo build --release --locked -p pbl-gateway -p pbl'
+
+function freshnessFixture() {
+  const root = mkdtempSync(join(tmpdir(), 'pbl-ops-checkout-'))
+  const git = spawnSync('git', ['init', '--quiet', root], { encoding: 'utf8' })
+  assert.equal(git.status, 0, git.stderr)
+  symlinkSync(opsDir, join(root, 'ops'), 'dir')
+  const { bin, dist, target } = fixture(root, 'target/release')
+  const args = ['--service-user', 'pblsvc', '--port', '9797', '--test-root', target, '--yes']
+  return { root, bin, dist, target, install: (...extra) => sh(join(root, 'ops/install.sh'), [...args, ...extra]) }
+}
+
 for (const [dir, name, recovery] of [
   ['bin', 'pbl', rebuildRust],
   ['bin', 'pbl-gateway', rebuildRust],
   ['dist', 'index.html', 'npm run build'],
 ]) {
-  test(`install: names stale ${name} and shows how to rebuild it`, () => {
-    const f = fixture()
+  test(`install: names stale default ${name} and shows how to rebuild it`, () => {
+    const f = freshnessFixture()
     const artifact = join(f[dir], name)
     utimesSync(artifact, 1, 1)
-    const rejected = sh(install, [...f.args, '--yes'])
+    const rejected = f.install()
     assert.equal(rejected.status, 1, rejected.stdout)
     assert.ok(rejected.stderr.includes(`${artifact} is older than this checkout`), rejected.stderr)
     assert.ok(rejected.stderr.includes(recovery), rejected.stderr)
@@ -256,9 +266,37 @@ for (const [dir, name, recovery] of [
 
     const now = new Date()
     utimesSync(artifact, now, now)
-    const retried = sh(install, [...f.args, '--yes'])
+    const retried = f.install()
     assert.equal(retried.status, 0, retried.stderr)
     assert.match(retried.stdout, /^Done\./m)
+  })
+}
+
+for (const [flag, dir, name, recovery, otherFlag, otherDir] of [
+  ['--bin-dir', 'bin', 'pbl', 'cargo clean --release --target-dir target -p pbl-gateway -p pbl && cargo build --release --locked --target-dir target -p pbl-gateway -p pbl', '--dist', 'dist'],
+  ['--dist', 'dist', 'index.html', 'npm run build', '--bin-dir', 'bin'],
+]) {
+  test(`install: stale ${flag} reports how to retry with a rebuilt default output`, () => {
+    const f = freshnessFixture()
+    const custom = join(f.root, 'custom; $output')
+    cpSync(f[dir], custom, { recursive: true })
+    utimesSync(join(custom, name), 1, 1)
+    const otherOutput = [otherFlag, f[otherDir]]
+
+    const rejected = f.install(flag, custom, ...otherOutput)
+    assert.equal(rejected.status, 1, rejected.stdout)
+    const escapedPath = join(f.root, String.raw`custom\;\ \$output`, name)
+    assert.ok(rejected.stderr.includes(`${escapedPath} is older than this checkout`), rejected.stderr)
+    assert.match(rejected.stderr, /original build output settings/)
+    assert.ok(rejected.stderr.split('\n').includes(`  ${recovery}`), rejected.stderr)
+    assert.ok(rejected.stderr.includes(`omit ${flag}`), rejected.stderr)
+    assert.match(rejected.stderr, /keep --service-user and --port/)
+    assert.equal(existsSync(join(f.target, 'usr')), false)
+
+    const retried = f.install(...otherOutput)
+    assert.equal(retried.status, 0, retried.stderr)
+    assert.match(retried.stdout, /^Done\./m)
+    assert.match(retried.stdout, /127\.0\.0\.1:9797/)
   })
 }
 

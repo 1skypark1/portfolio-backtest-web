@@ -39,11 +39,13 @@ cargo build --release --locked -p pbl-gateway -p pbl &&
 npm ci && npm run build
 ```
 
-빌드가 모두 성공하면 설치한다. 계획을 읽고 `yes`를 입력한다. 설치가 오래된 산출물을 거절하면 위 빌드 절차대로 다시 만든다. 복구 명령이 출력되는 버전에서는 그 명령을 써도 된다. `--bin-dir` 또는 `--dist`를 쓸 때는 다시 빌드한 산출물이 있는 경로를 넘긴다.
+빌드가 모두 성공하면 설치한다. 계획을 읽고 `yes`를 입력한다. 설치가 오래된 산출물을 거절하면 위 빌드 절차나 오류에 나온 복구 명령으로 다시 만든다.
 
 ```bash
 ops/install.sh --service-user <SVC>
 ```
+
+`--bin-dir` 또는 `--dist`로 지정한 산출물이 오래됐으면, 그 경로의 산출물을 만들 때 사용한 출력 설정으로 대상 태그를 다시 빌드한다. 오류에 나온 경로에 새 산출물이 생겼는지 확인하고 같은 옵션으로 재시도한다. 기본 경로로 돌아가려면 오류의 명령으로 `target/release` 또는 `dist`를 다시 빌드하고 재시도에서 대응하는 `--bin-dir` 또는 `--dist`를 뺀다. 두 기본 경로를 모두 다시 빌드했다면 두 옵션을 모두 뺀다. `--service-user`와 지정한 `--port`는 그대로 넘긴다.
 
 이 스크립트는 `/usr/local/lib/pbl/`(root:wheel 소유, 개발 계정은 쓸 수 없다)에 바이너리·`dist`·설정 예시를 두고, `<DIR>`을 0700으로 만들고, LaunchAgent plist를 `<SVC>`의 `Library/LaunchAgents`에 둔다. 계정 생성, 설정 파일 쓰기, 장부 생성, 키, `launchctl`, `tailscale`은 하지 않는다.
 
@@ -212,7 +214,7 @@ tailscale serve status  # Funnel이 없는지
 
 ### 설치·재시작 후 확인
 
-첫 설치는 [4절](#4-소유자-명령-순서) 1–3단계의 서비스 시작과 Serve 설정 뒤에, 업그레이드·롤백은 [6-1절](#6-1-업그레이드) 2단계의 서비스 재시작을 완료한 뒤에 확인한다. 바이너리 해시는 디스크의 설치본을 대조하므로 이 순서를 지킨다. 소유자는 [별도 Terminal.app 창](#먼저-읽는다)에서 [`pblx` 별칭](#pblx-별칭)을 정의하고 방금 빌드한 체크아웃에서 아래 명령을 실행한다. `--serve-origin`에는 `tailscale serve status`의 443 포트 HTTPS 기본 주소를 경로 없이 넣는다. 설치 때 `--bin-dir`을 지정했다면 확인에도 같은 경로를 넘긴다.
+첫 설치는 [4절](#4-소유자-명령-순서) 1–3단계의 서비스 시작과 Serve 설정 뒤에, 업그레이드·롤백은 [6-1절](#6-1-업그레이드) 2단계의 서비스 재시작 뒤에 최종 확인한다. 소유자는 [별도 Terminal.app 창](#먼저-읽는다)에서 [`pblx` 별칭](#pblx-별칭)을 정의하고 방금 빌드한 체크아웃에서 아래 명령을 실행한다. `--serve-origin`에는 `tailscale serve status`의 443 포트 HTTPS 기본 주소를 경로 없이 넣는다. 설치 때 `--bin-dir`을 지정했다면 확인에도 같은 경로를 넘긴다.
 
 ```bash
 pblx status --redacted 2>/dev/null | ops/verify-install.sh --serve-origin 'https://<기기>.<tailnet>.ts.net'
@@ -222,7 +224,17 @@ pblx status --redacted 2>/dev/null | ops/verify-install.sh --serve-origin 'https
 
 업그레이드 확인에서 `halted: true`가 나오면 멈추고 [일상 점검](#5-일상-점검)의 가린 상태 조회로 정지 코드를 확인한다.
 
-이전 태그에 스크립트가 없으면 서비스 시작 또는 재시작을 마친 뒤 스크립트가 들어 있는 브랜치(예: `main`)로 돌아와 위 명령을 실행한다. 확인에는 방금 설치에 사용한 바이너리 두 개를 그대로 쓴다. 기본 위치가 아닌 곳에 빌드했다면 `--bin-dir`에 그 폴더의 절대 경로를 넘긴다. `sudo` 사용을 마치면 그 창에서 `sudo -k`를 실행한다.
+대상 태그에 스크립트가 없으면 빌드 산출물을 보존한 채 스크립트가 있는 브랜치(예: `main`)로 돌아와 확인한다. 스크립트가 들어 있는 별도 체크아웃에서도 확인할 수 있다. 두 경우 모두 `--bin-dir`에 방금 설치에 쓴 바이너리 두 개가 들어 있는 폴더의 절대 경로를 넘긴다. `sudo` 사용을 마치면 그 창에서 `sudo -k`를 실행한다.
+
+#### 시작 거부 중 설치본 확인
+
+게이트웨이가 시작을 거부하면 같은 스크립트에 빈 입력을 넘겨 디스크의 설치본부터 확인한다. `--bin-dir`은 위와 같은 기준으로 넘긴다.
+
+```bash
+ops/verify-install.sh --serve-origin 'https://<기기>.<tailnet>.ts.net' </dev/null
+```
+
+`binaries`의 `PASS`는 설치된 두 바이너리가 빌드와 일치함을, `app`의 `PASS`는 설치된 `dist/index.html`을 읽을 수 있음을 뜻한다. 입력이 비어 있으므로 `service status`는 실패하고, 게이트웨이가 응답하지 않으면 `service response`도 실패한다. 스크립트가 실패로 끝나도 앞서 나온 `binaries`와 `app` 결과로 설치본을 판정한다. [시작 거부 원인](#config_invalid-이유)을 바로잡아 재시작이 성공하면 위 `pblx status` 파이프 명령으로 상태와 Serve 응답까지 확인한다.
 
 설치·재시작·확인의 기준은 이 런북이다. 이슈의 점검표는 해당 절을 가리키고 명령은 여기서 관리한다.
 
@@ -277,9 +289,9 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 
 ## 6-1. 업그레이드
 
-1. [3절](#3-빌드와-설치)대로 새 태그를 빌드하고 설치한다. 설치 성공 메시지(`Done.`)를 확인한다. `dataDir`처럼 새 바이너리가 지원하는 설정을 추가할 때는 설치 성공 뒤에 [기존 설정을 편집](#settingsjson)한다.
+1. [3절](#3-빌드와-설치)대로 대상 태그를 빌드하고 설치한다. 설치 성공 메시지(`Done.`)를 확인한 뒤, 재시작 전에 기존 `settings.json`을 대상 태그의 설정 예시(`ops/settings.example.json`, 설치본 `/usr/local/lib/pbl/settings.example.json`)와 대조한다. [기존 설정 편집](#settingsjson) 절차로 지원하는 키와 필수 항목을 맞춘다. 기존 비공개 설정값은 지원되는 항목에 그대로 두고 Keychain의 키는 보존한다. `dataDir`을 모르는 이전 태그로 롤백할 때는 `dataDir` 항목을 제거한다. 해당 태그는 `appDir/data`를 사용하므로 설치한 앱에 필요한 데이터가 있는지 확인한다.
 2. [6절](#6-정지와-재개)의 서비스 정지(`bootout`) 뒤 서비스 재개(`bootstrap`)를 한다. 작업이 이미 내려가 있으면 서비스 재개부터 한다. 바이너리를 덮어쓰면 `kickstart`에서 `OS_REASON_CODESIGNING`이 날 수 있다. `bootstrap`은 새 plist도 다시 읽는다.
-3. `bootstrap`에 성공한 뒤 [설치·재시작 후 확인](#설치재시작-후-확인)을 따른다.
+3. [설치·재시작 후 확인](#설치재시작-후-확인)으로 설치본, 상태, Serve 응답을 확인한다. `bootstrap` 뒤 게이트웨이가 시작을 거부하면 [시작 거부 중 설치본 확인](#시작-거부-중-설치본-확인)부터 따른다.
 
 ## 7. 장애
 
@@ -287,7 +299,7 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 
 | 증상 / 로그 | 원인 | 조치 |
 |---|---|---|
-| 서비스가 안 뜸, 로그 `CONFIG_INVALID` | [시작 거부 이유](#config_invalid-이유)의 `reason=`을 확인한다. 새 설정 키를 옛 바이너리가 거부하는 경우도 있다 | 이유별 조치 뒤 [6절](#6-정지와-재개)대로 서비스를 재개한다. 새 설정 키를 추가한 직후 로그에 `CONFIG_INVALID`만 나오면 먼저 [3절](#3-빌드와-설치)의 설치 성공을 확인한다. 종료 2 뒤에는 저절로 재시작되지 않는다(포트에 연결이 오면 launchd가 60초 이상 간격으로 다시 띄운다) |
+| 서비스가 안 뜸, 로그 `CONFIG_INVALID` | [시작 거부 이유](#config_invalid-이유)의 `reason=`을 확인한다. 새 설정 키를 옛 바이너리가 거부하는 경우도 있다 | 새 설정 키를 추가한 직후 로그에 `CONFIG_INVALID`만 나오면 [시작 거부 중 설치본 확인](#시작-거부-중-설치본-확인)부터 따른다. 이유별 조치 뒤 [6절](#6-정지와-재개)대로 서비스를 재개한다. 종료 2 뒤에는 저절로 재시작되지 않는다(포트에 연결이 오면 launchd가 60초 이상 간격으로 다시 띄운다) |
 | `OS_REASON_CODESIGNING` / `spawn failed` | 바이너리를 덮어쓴 직후 `kickstart`로 다시 시작함 | [6-1절](#6-1-업그레이드)대로 `bootout` 뒤 `bootstrap` |
 | 로그 `START LAUNCHD_SOCKET_MISSING`, 또는 `bootstrap` 실패 | launchd가 포트 소켓을 만들지 못했다(**다른 프로세스가 포트를 쥠**), 옛 plist(`NO_SUCH_SOCKET`), launchd 밖에서 직접 실행(`NOT_LAUNCHD`). `bootstrap` 실패는 이미 올라가 있는 작업일 수도 있다(4절 2의 구분) | 아래 "포트가 이미 쓰일 때". 옛 plist면 [6-1절](#6-1-업그레이드)의 서비스 재시작 |
 | 로그 `START LAUNCHD_SOCKET_MISMATCH` | plist 포트와 `settings.json`의 `bind`가 다르다 | 둘을 맞추고(`ops/install.sh --port`) 서비스 정지 뒤 재개 |
@@ -310,7 +322,7 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 | `STORAGE_PERMISSIONS` | [4절](#4-소유자-명령-순서)의 폴더 확인 절차로 `<DIR>` 소유자와 권한을 확인하고 서비스 사용자 소유 0700으로 바로잡는다. |
 | `SETTINGS_UNREADABLE` | `<DIR>/settings.json`이 있고 서비스 사용자가 UTF-8 파일을 읽을 수 있는지 확인한다. [설정 절차](#settingsjson)를 따른다. |
 | `INVALID_JSON` | `settings.json`의 JSON 문법을 고친다. 따옴표, 쉼표, 닫는 괄호를 확인한다. |
-| `UNKNOWN_FIELD` | 새 키를 넣은 직후라면 [설치·재시작 후 확인](#설치재시작-후-확인)에서 설치본을 먼저 확인한다. 설치한 버전의 설정 예시와 대조해 오타와 미지원 키를 찾는다. |
+| `UNKNOWN_FIELD` | [시작 거부 중 설치본 확인](#시작-거부-중-설치본-확인)에서 `binaries`와 `app`을 먼저 확인한다. 대상 태그의 설정 예시와 대조해 오타와 미지원 키를 [기존 설정 편집](#settingsjson) 절차로 고친다. 재시작이 성공하면 [설치·재시작 후 확인](#설치재시작-후-확인)으로 상태와 Serve 응답까지 확인한다. |
 | `MISSING_FIELD` | 설치한 버전의 설정 예시와 비교해 `origin`, `rpId`와 지정한 `plan` 안의 필수 키가 빠졌는지 확인한다. |
 | `DUPLICATE_FIELD` | 설정과 `plan` 안에 같은 키가 반복된 곳을 찾아 각 키를 한 번만 둔다. |
 | `INVALID_VALUE` | `field=`가 있으면 해당 키의 형식과 허용 범위를 확인한다. `plan`은 내부 항목도 확인하고, `dataDir`을 지정할 때는 절대 경로를 쓴다. 필드명이 없으면 설정 전체를 설치된 예시와 대조한다. |
