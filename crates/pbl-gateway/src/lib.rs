@@ -2,7 +2,8 @@
 //!
 //! # Logging
 //! `pbl-account` types print account data in `Debug`; nothing here logs them. A log line carries a code, an event number or
-//! a hash prefix ([`pbl_account::canon::prefix8`]) and nothing else (section 8.2).
+//! a hash prefix ([`pbl_account::canon::prefix8`]). A start refusal may also identify a configured field by a
+//! fixed name alongside its reason code (section 8.2).
 #![forbid(unsafe_code)]
 
 pub mod admin;

@@ -318,8 +318,14 @@ pub async fn start_with_reason(mut opts: Options) -> Result<Running, StartRefusa
         Ok(None) => crate::logline("START NO_KEYS"),
         Err(_) => crate::logline("START KEYCHAIN_UNAVAILABLE"),
     }
-    let authn = WebauthnAuthn::new(&settings.rp_id, &settings.origin)
-        .map_err(|_| ConfigRefusal::WebauthnConfig)?;
+    let authn = WebauthnAuthn::new(&settings.rp_id, &settings.origin).map_err(|_| {
+        // Identify an invalid origin on refusal while keeping the existing authentication checks.
+        if webauthn_rs::prelude::Url::parse(&settings.origin).is_err() {
+            ConfigRefusal::InvalidValue(Some("origin"))
+        } else {
+            ConfigRefusal::WebauthnConfig
+        }
+    })?;
     let auth = AuthState::open(&dir);
     // W3: every start revokes every session. A cookie taken while the port stood empty (after a reboot before the service user
     // logged in, or while the service was stopped) must not outlive the restart. The sessions go first, in memory and on disk;

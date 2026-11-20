@@ -194,6 +194,25 @@ fn a_missing_data_dir_does_not_mask_the_binary_launchd_refusal() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_invalid_origin_reports_its_field_without_the_value() {
+    let dir = ready("badorigin");
+    std::fs::write(
+        dir.join("settings.json"),
+        r#"{"origin":"https://fixture-host:bad","rpId":"fixture-host","bind":"127.0.0.1:0"}"#,
+    )
+    .unwrap();
+
+    let refusal = run::start_with_reason(opts(&dir))
+        .await
+        .err()
+        .expect("invalid URL refuses startup");
+    assert_eq!(
+        refusal.to_string(),
+        "CONFIG_INVALID reason=INVALID_VALUE field=origin"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_service_starts_when_the_configured_data_dir_is_missing() {
     let dir = ready("nodata");
     let data_dir = tempdir("data-dir-parent").join("not-created");
