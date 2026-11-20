@@ -27,16 +27,18 @@
 
 ## 3. 빌드와 설치
 
-**원본 체크아웃**(평소 쓰는 저장소 폴더)에서 릴리스 태그를 받아 빌드한다. 새로 clone한 폴더에서 빌드하면 실험실 데이터(`public/data`, 커밋하지 않는다)가 없어 `dist/data`가 비고 폰의 실험실 탭이 빈다. 설치 스크립트는 HEAD가 정확한 태그이고 트리가 깨끗하고(커밋하지 않는 데이터는 상관없다) 산출물이 그 커밋보다 새로울 때만 진행한다. wasm 타깃과 `wasm-bindgen` CLI 0.2.130이 필요하다([AGENTS.md](../../AGENTS.md) 게이트 항목). 빌드가 끝나면 원래 브랜치로 돌아온다(`git checkout main`).
+**원본 체크아웃**(평소 쓰는 저장소 폴더)에서 릴리스 태그를 받아 빌드한다. 새로 clone한 폴더에서 빌드하면 실험실 데이터(`public/data`, 커밋하지 않는다)가 없어 `dist/data`가 비고 폰의 실험실 탭이 빈다. 설치 스크립트는 HEAD가 정확한 태그이고 트리가 깨끗하고(커밋하지 않는 데이터는 상관없다) 산출물 수정 시각이 현재 체크아웃의 HEAD 파일 수정 시각 이상일 때 진행한다. wasm 타깃과 `wasm-bindgen` CLI 0.2.130이 필요하다([AGENTS.md](../../AGENTS.md) 게이트 항목).
+
+Cargo는 소스가 그대로면 기존 `pbl` 바이너리를 재사용하므로 파일의 수정 시각도 그대로다. 태그를 체크아웃한 뒤 두 패키지의 릴리스 산출물을 지우고 다시 빌드한다. 이전 태그로 롤백할 때도 같은 절차를 따른다.
 
 ```bash
-git checkout <태그>
+git fetch origin --tags && git checkout <태그>
 . "$HOME/.cargo/env"
-cargo build --release --locked -p pbl-gateway -p pbl
+cargo clean --release -p pbl-gateway -p pbl && cargo build --release --locked -p pbl-gateway -p pbl
 npm ci && npm run build
 ```
 
-설치. 계획을 먼저 보여 주고 `yes`를 입력해야 진행한다. 다시 실행해도 같은 상태로 수렴한다:
+빌드가 모두 성공하면 설치한다. 계획을 읽고 `yes`를 입력한다. 설치가 산출물을 거절하면 출력에 나온 명령으로 해당 산출물을 다시 빌드한다. `--bin-dir` 또는 `--dist`를 쓸 때는 다시 빌드한 산출물이 있는 경로를 넘긴다.
 
 ```bash
 ops/install.sh --service-user <SVC>
@@ -46,9 +48,11 @@ ops/install.sh --service-user <SVC>
 
 plist에는 launchd가 쥘 소켓(`127.0.0.1:8787`)이 들어 있다. 다른 포트를 쓰려면 `--port <N>`을 주고, 아래 `settings.json`의 `bind`도 `127.0.0.1:<N>`으로 맞춘다. 둘이 다르면 게이트웨이가 시작을 거부한다(`START LAUNCHD_SOCKET_MISMATCH`).
 
+설치가 `Done.`을 출력하면 원래 브랜치로 돌아온다(`git checkout main`).
+
 ### settings.json
 
-`<DIR>/settings.json`을 `<SVC>`로 만든다. 예시는 `/usr/local/lib/pbl/settings.example.json`이다.
+처음 설치할 때 `<DIR>/settings.json`을 `<SVC>`로 만든다. 예시는 `/usr/local/lib/pbl/settings.example.json`이다. 기존 설정을 수정할 때는 편집 명령만 실행한다.
 
 ```bash
 sudo -u <SVC> -H cp /usr/local/lib/pbl/settings.example.json "/Users/<SVC>/Library/Application Support/pbl/settings.json"
@@ -68,7 +72,9 @@ sudo -u <SVC> -H nano "/Users/<SVC>/Library/Application Support/pbl/settings.jso
 sudo -u <SVC> -H grep -c REPLACE_ "/Users/<SVC>/Library/Application Support/pbl/settings.json"   # 0이어야 한다
 ```
 
-이후 명령에서 쓸 별칭(소유자 터미널, 별도 Terminal.app 창. 끝나면 `sudo -k`):
+### `pblx` 별칭
+
+별도 Terminal.app 창을 열 때마다 첫 `pblx` 명령 전에 아래 별칭을 정의한다. `<SVC>`는 실제 서비스 사용자 이름으로 바꾼다. 작업을 마치면 그 창에서 `sudo -k`를 실행한다.
 
 ```bash
 alias pblx='sudo -u <SVC> -H /usr/local/lib/pbl/pbl'
@@ -160,7 +166,7 @@ pblx resume --codes UNKNOWN_ORDER
 1. `<SVC>`에서 소유자 계정으로 전환하고 화면을 잠근 뒤에도 `pblx status`가 응답한다.
 2. 재부팅 → 부팅 때 잠금 해제 → `<SVC>` 로그인 → 소유자 전환 뒤에 서비스가 저절로 올라온다(`pblx status`).
 3. 시작을 거부당하는 상태(예: 장부를 만들기 전 첫 로그인)에서 launchd가 서비스를 저절로 반복해서 다시 시작하지 않는다(`gateway.log`에 시작 시도 한 번의 거부 줄만 있다). 단, 포트에 연결이 오면(폰이 앱을 열거나 카나리가 묻으면) launchd가 다시 띄운다. 그때마다 거부 줄이 하나 늘고, 간격은 60초 이상이다. 이것은 정상이다.
-4. 서비스가 떠 있는 동안과 `kickstart -k` 직후 모두 카나리의 포트 항목이 `held by launchd or the service user only`로 나온다.
+4. 서비스가 떠 있는 동안과 [6절](#6-정지와-재개)의 같은 바이너리와 plist로 재시작한 직후 모두 카나리의 포트 항목이 `held by launchd or the service user only`로 나온다.
 5. 주말이나 휴일에 설치했다면, 다음 거래일 아침에 `pblx shadow report --redacted`가 `calendar-unreadable` 없이 나온다.
 6. 첫 실제 장 마감 뒤 점검이 지나면, 기록 탭의 종가 대비 차이(체결이 있을 때)나 `gateway.log`의 종가 줄이 토스 화면의 그날 종가와 같은지 손으로 한 번 대조한다(일봉 날짜 해석, 가정 A21).
 
@@ -185,6 +191,18 @@ tailscale serve status  # Funnel이 없는지
 ```
 
 `--redacted` 출력만 에이전트에게 준다. 실제 출력은 주지 않는다(D1).
+
+### 설치·재시작 후 확인
+
+새 창에서는 [`pblx` 별칭](#pblx-별칭)을 먼저 정의한다. `pblx status --redacted`가 응답하는지 보고, `tailscale serve status`에서 확인한 HTTPS 주소로 시장 데이터의 HTTP 상태를 본다.
+
+```bash
+curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' 'https://<기기>.<tailnet>.ts.net/data/market.json'
+```
+
+데이터 파일을 읽을 수 있으면 Serve 주소는 200을 반환한다. `http://127.0.0.1:8787/data/market.json` 직접 호출에서 403(`ORIGIN_MISMATCH`)은 정상이다. 요청의 `Host`가 설정한 Serve 호스트와 달라 게이트웨이가 거절한다.
+
+설치·재시작·확인의 기준은 이 런북이다. 이슈의 점검표는 해당 절을 가리키고 명령은 여기서 관리한다.
 
 ## 6. 정지와 재개
 
@@ -219,13 +237,15 @@ sudo launchctl enable gui/$(id -u <SVC>)/local.pbl.gateway     # disable했을 �
 sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/local.pbl.gateway.plist"
 ```
 
+**같은 바이너리와 plist로 재시작:** 두 파일을 교체하지 않았고 작업이 이미 launchd에 등록된 상태라면, 설정만 바꾼 경우처럼 `sudo launchctl kickstart -k gui/$(id -u <SVC>)/local.pbl.gateway`로 다시 띄울 수 있다. 업그레이드에는 [6-1절](#6-1-업그레이드)의 순서를 적용한다.
+
 **정지 상태(HALT) 해제:** 서비스가 떠 있고 `status`가 정지 코드를 보일 때다. 원인을 본 뒤 `pblx resume --codes <CODE>`(코드별 조치는 CONTRACT §8.14). 조사 없이 resume하지 않는다. `OWNER_HALT`는 소유자가 건 정지이고 섀도 오류가 아니다.
 
 ## 6-1. 업그레이드
 
-새 태그를 받아 3절 빌드와 `ops/install.sh`를 다시 돌린다. 돌고 있는 프로세스는 옛 바이너리를 쓰므로 끝에 `sudo launchctl kickstart -k gui/$(id -u <SVC>)/local.pbl.gateway`로 다시 시작하고 `pblx status`를 본다.
-
-**plist가 바뀐 업그레이드**(설치 스크립트가 `plist exists: it is replaced`를 보였고 내용이 달라졌을 때. 소켓을 더한 SEC1 수정이 그렇다)는 `kickstart`로 반영되지 않는다. launchd는 올릴 때 읽은 plist를 계속 쓴다. 6절 서비스 정지(`bootout`) 뒤 서비스 재개(`bootstrap`)를 한다. 옛 plist로 새 바이너리가 뜨면 소켓이 없어 시작을 거부한다(`START LAUNCHD_SOCKET_MISSING NO_SUCH_SOCKET`).
+1. [3절](#3-빌드와-설치)대로 새 태그를 빌드하고 설치한다. 설치 성공 메시지(`Done.`)를 확인한다. `dataDir`처럼 새 바이너리가 지원하는 설정을 추가할 때는 설치 성공 뒤에 [기존 설정을 편집](#settingsjson)한다.
+2. [6절](#6-정지와-재개)의 서비스 정지(`bootout`) 뒤 서비스 재개(`bootstrap`)를 한다. 작업이 이미 내려가 있으면 서비스 재개부터 한다. 바이너리를 덮어쓰면 `kickstart`에서 `OS_REASON_CODESIGNING`이 날 수 있다. `bootstrap`은 새 plist도 다시 읽는다.
+3. [설치·재시작 후 확인](#설치재시작-후-확인)을 따른다.
 
 ## 7. 장애
 
@@ -233,8 +253,9 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 
 | 증상 / 로그 | 원인 | 조치 |
 |---|---|---|
-| 서비스가 안 뜸, 로그 `CONFIG_INVALID` | 설정 오류, 폴더 권한(0700 아님), git 작업 트리 안, `bind`가 루프백 아님, `appDir`이 `<DIR>`과 겹침 | 원인을 고치고 서비스 재개. 종료 2는 저절로 재시작되지 않는다(포트에 연결이 오면 launchd가 60초 이상 간격으로 다시 띄운다) |
-| 로그 `START LAUNCHD_SOCKET_MISSING`, 또는 `bootstrap` 실패 | launchd가 포트 소켓을 만들지 못했다(**다른 프로세스가 포트를 쥠**), 옛 plist(`NO_SUCH_SOCKET`), launchd 밖에서 직접 실행(`NOT_LAUNCHD`). `bootstrap` 실패는 이미 올라가 있는 작업일 수도 있다(4절 2의 구분) | 아래 "포트가 이미 쓰일 때". 옛 plist면 6-1 plist가 바뀐 업그레이드 |
+| 서비스가 안 뜸, 로그 `CONFIG_INVALID` | 설정 오류, 새 설정 키를 옛 바이너리가 거부함, 폴더 권한(0700 아님), git 작업 트리 안, `bind`가 루프백 아님, `appDir`이 `<DIR>`과 겹침 | 새 설정 키를 추가한 직후라면 먼저 [3절](#3-빌드와-설치)의 설치 성공을 확인한다. 원인을 고치고 서비스 재개. 종료 2는 저절로 재시작되지 않는다(포트에 연결이 오면 launchd가 60초 이상 간격으로 다시 띄운다) |
+| `OS_REASON_CODESIGNING` / `spawn failed` | 바이너리를 덮어쓴 직후 `kickstart`로 다시 시작함 | [6-1절](#6-1-업그레이드)대로 `bootout` 뒤 `bootstrap` |
+| 로그 `START LAUNCHD_SOCKET_MISSING`, 또는 `bootstrap` 실패 | launchd가 포트 소켓을 만들지 못했다(**다른 프로세스가 포트를 쥠**), 옛 plist(`NO_SUCH_SOCKET`), launchd 밖에서 직접 실행(`NOT_LAUNCHD`). `bootstrap` 실패는 이미 올라가 있는 작업일 수도 있다(4절 2의 구분) | 아래 "포트가 이미 쓰일 때". 옛 plist면 [6-1절](#6-1-업그레이드)의 서비스 재시작 |
 | 로그 `START LAUNCHD_SOCKET_MISMATCH` | plist 포트와 `settings.json`의 `bind`가 다르다 | 둘을 맞추고(`ops/install.sh --port`) 서비스 정지 뒤 재개 |
 | `LEDGER_MISSING` | 장부 없음(L8) | 4단계 1. 옛 장부를 잃었다면 새로 만들고 섀도 기간을 다시 센다 |
 | `TOKEN_LOCK_HELD` | 같은 기기에 게이트웨이가 하나 더 있음 | 다른 쪽을 끈다 |
@@ -251,7 +272,7 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 읽기가 멈춘 상태다. **순서를 지킨다:**
 
 1. 토스 화면에서 현재 집 회선 IP를 허용 IP에 등록한다(반영 시간은 실측 없음).
-2. 서비스를 다시 시작한다: `sudo launchctl kickstart -k gui/$(id -u <SVC>)/local.pbl.gateway`
+2. [6절](#6-정지와-재개)의 같은 바이너리와 plist로 재시작 절차를 따른다.
 3. `pblx status`로 정지 코드를 확인한 뒤 `pblx resume --codes <status에 나온 코드 전부>`
 
 정지는 게이트웨이 안의 래치라 **재시작으로만 풀린다.** 그래서 IP가 반영되기 전에 resume하면 다시 래치되고, 그 뒤의 resume은 모두 `read-failed`로 끝난다. 그때는 **2번 재시작부터 다시** 한다(반영을 기다린 뒤). 재시작 없이 resume만 되풀이하지 않는다.
@@ -288,7 +309,7 @@ launchd가 포트를 쥐는 것은 plist가 올라가 있는 동안뿐이다. �
 
 1. 토스 화면에서 새 키를 발급한다(화면 경로는 M5에 기록 없음). 새 키에도 허용 IP가 적용되는지 확인한다.
 2. `pblx key import`로 새 값을 넣는다. 서비스가 떠 있으면 `refused: - stored-restart-required`가 나온다. **실패가 아니다.** 새 키는 Keychain에 저장됐고 다음 시작에 쓰인다(시험으로 확인한 동작).
-3. 서비스를 다시 시작한다: `sudo launchctl kickstart -k gui/$(id -u <SVC>)/local.pbl.gateway`
+3. [6절](#6-정지와-재개)의 같은 바이너리와 plist로 재시작 절차를 따른다.
 4. `pblx status`와 `pblx toss shape-check`로 정상 점검을 확인한다. 옛 키가 이미 만료돼 `AUTH_INVALID`로 정지해 있었다면 재시작 뒤 `pblx resume --codes AUTH_INVALID --confirm-single-issuer`를 한다.
 5. 옛 키를 토스에서 폐기한다. 새 발급일을 달력에 적는다.
 

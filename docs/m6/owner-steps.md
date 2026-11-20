@@ -22,33 +22,12 @@
 
 ## C. 빌드
 
-7. Terminal.app 새 창(이하 "창")에서 평소 쓰는 저장소 폴더로 간다.
-
-   ```bash
-   cd ~/Projects/portfolio-backtest-web
-   git fetch origin --tags
-   git checkout m6-install-1
-   . "$HOME/.cargo/env"
-   cargo build --release --locked -p pbl-gateway -p pbl
-   npm ci && npm run build
-   ```
-
-   - 오류가 나면 멈춤.
+7. Terminal.app 새 창에서 [런북 3절](runbook.md#3-빌드와-설치)에 따라 원본 체크아웃에서 `m6-install-1`을 빌드한다. 오류가 나면 멈춘다.
 
 ## D. 설치
 
-8. 같은 창에서:
-
-   ```bash
-   ops/install.sh --service-user pblsvc
-   ```
-
-   - 계획이 나오면 읽고 `yes`를 입력한다. 거절 문구가 나오면 멈춤.
-9. 저장소를 원래 브랜치로 돌린다.
-
-   ```bash
-   git checkout main
-   ```
+8. 같은 창에서 [런북 3절](runbook.md#3-빌드와-설치)에 따라 설치한다. 거절 문구가 나오면 멈춘다.
+9. 설치 성공을 확인한 뒤 런북에 따라 원래 브랜치로 돌아온다.
 
 ## E. 설정 파일
 
@@ -71,11 +50,7 @@
     sudo -u pblsvc -H grep -c REPLACE_ "/Users/pblsvc/Library/Application Support/pbl/settings.json"
     ```
 
-13. 별칭을 만든다(이 창에서만 유효하다. 창을 새로 열면 다시 친다).
-
-    ```bash
-    alias pblx='sudo -u pblsvc -H /usr/local/lib/pbl/pbl'
-    ```
+13. 새 창마다 [런북의 `pblx` 별칭](runbook.md#pblx-별칭)을 정의한다.
 
 ## F. 장부와 서비스
 
@@ -204,30 +179,8 @@
 
 설치한 앱(`m6-install-1`)을 main과 같은 코드(`m6-install-2`)로 올린다. 장부와 섀도 집계는 그대로 이어 간다. 설정 파일, plist, 장부 형식은 바뀌지 않았다. 미국 장이 닫힌 **주말**에 하면 놓친 점검이 생기지 않는다.
 
-31. Terminal.app 새 창에서:
-
-    ```bash
-    cd ~/Projects/portfolio-backtest-web
-    git fetch origin --tags
-    git checkout m6-install-2
-    . "$HOME/.cargo/env"
-    cargo build --release --locked -p pbl-gateway -p pbl
-    npm ci && npm run build
-    ops/install.sh --service-user pblsvc
-    ```
-
-    - 빌드 오류가 나면 멈춤. 계획이 나오면 읽고 `yes`. 거절 문구가 나오면 멈춤(`the working tree is not clean`이면 `git status`에 나온 파일 이름만 채팅에 알린다).
-32. 서비스를 새 바이너리로 다시 띄우고 저장소를 main으로 돌린다.
-
-    ```bash
-    sudo launchctl kickstart -k gui/$(id -u pblsvc)/local.pbl.gateway
-    alias pblx='sudo -u pblsvc -H /usr/local/lib/pbl/pbl'
-    pblx status --redacted
-    git checkout main
-    sudo -k
-    ```
-
-    - `status`가 응답하지 않거나 정지 코드가 있으면 출력을 채팅에 붙여 넣고 멈춤.
+31. Terminal.app 새 창에서 [런북 3절](runbook.md#3-빌드와-설치)대로 `m6-install-2`를 빌드하고 설치한다. 오류가 나면 멈춘다.
+32. [런북 6-1절](runbook.md#6-1-업그레이드)에 따라 서비스를 다시 띄우고 응답을 확인한다. 상태가 응답하지 않거나 정지 코드가 있으면 가린 출력만 채팅에 붙여 넣고 멈춘다.
 33. 새 코드로 옛 장부를 재현해 본다. 출력(`--redacted`)을 채팅에 붙여 넣는다.
 
     ```bash
@@ -243,13 +196,7 @@
 
 M절의 수동 실행 전에 앱을 `m6-install-3`으로 올린다. 모든 다리가 묶인 계획이 컷오프를 넘겨도 만료되지 않고 "실행 중"이 되었다가, 체결되면 "완료"가 되는 수정이 들어 있다([ADR 0002](../adr/0002-bound-plan-executes-past-cutoff.md)). 장부, 섀도 집계, 설정 파일, plist, 장부 형식은 그대로다. L을 아직 하지 않았으면 L을 건너뛰고 이 절만 하면 된다(`m6-install-3`에 L의 변경이 모두 들어 있다).
 
-35. L절 31~32번을 같은 순서로 하되, 31번의 `git checkout m6-install-2` 대신 아래를 친다.
-
-    ```bash
-    git checkout m6-install-3
-    ```
-
-    - 멈춤 조건은 31~32번과 같다.
+35. L절 31~32번을 같은 순서로 하되, 빌드할 태그는 `m6-install-3`으로 바꾼다. 멈춤 조건은 31~32번과 같다.
 36. L절 33번을 그대로 하고 출력(`--redacted`)을 채팅에 붙여 넣는다.
     - `shadow verify`에 재현 차이가 없으면 섀도 집계는 그대로 이어 센다. 섀도 동안에는 묶인 주문이 없으므로 차이가 없어야 한다.
     - 재현 차이가 하나라도 있으면 멈춤. 그때는 L절과 같은 규칙으로 섀도를 다시 셀지 함께 정한다.
@@ -278,13 +225,7 @@ M절의 수동 실행 전에 앱을 `m6-install-3`으로 올린다. 모든 다�
 - 고치는 것: 게이트웨이가 토스 장 캘린더를 날짜 없이 불러 한국 날짜의 달력을 받았다. 그래서 한국 자정부터 뉴욕 자정(겨울 14:00)까지 정기 점검, 컷오프, 마감 뒤 점검이 빠지고 5분 탐침이 돌았으며, M절의 수동 체결의 종가 대비 차이가 장중 일봉 값으로 기록됐다. 새 판은 뉴욕 날짜를 명시하고, 마감 전에 쓴 종가 차이는 믿지 않고 확정 종가로 다시 채운다.
 - **시한: R8 지평 안.** 그 체결의 종가 차이는 다시 채우는 기한이 있다(R8 지평). 미루지 말고, 기한을 넘기면 그 값은 빈 값으로 남는다(평균에서 빠진다).
 
-42. L절 31~32번을 같은 순서로 하되, 31번의 `git checkout m6-install-2` 대신 아래를 친다.
-
-    ```bash
-    git checkout m6-install-4
-    ```
-
-    - 멈춤 조건은 31~32번과 같다.
+42. L절 31~32번을 같은 순서로 하되, 빌드할 태그는 `m6-install-4`로 바꾼다. 멈춤 조건은 31~32번과 같다.
 43. L절 33번을 그대로 하고 출력(`--redacted`)을 채팅에 붙여 넣는다. `shadow verify`의 재현 차이는 0이어야 한다. 하나라도 있으면 멈춤.
 44. L절 34번을 그대로 한다. 기록 탭에서 M절의 수동 체결의 종가 대비가 확정 종가 기준 값으로 바뀌었는지 본다. 재시작 탐침이 바로 다시 채운다. 다르면 화면을 채팅에 붙여 넣고 멈춤.
 
@@ -316,13 +257,7 @@ M절의 수동 실행 전에 앱을 `m6-install-3`으로 올린다. 모든 다�
 - **L3을 이미 했으면:** 47~49번만 한다.
 - **언제:** 미국 정규장 점검이 없는 때. 겨울 기준 한국 시간 07:00~23:20쯤(점검은 23:40쯤~05:00와 06:30쯤 마감 뒤 점검), 또는 주말. 다시 띄우는 데 몇 초면 되고 재시작 탐침이 곧바로 상태를 읽는다.
 
-47. L절 31~32번을 같은 순서로 하되, 31번의 `git checkout m6-install-2` 대신 아래를 친다.
-
-    ```bash
-    git checkout m6-install-5
-    ```
-
-    - 멈춤 조건은 31~32번과 같다.
+47. L절 31~32번을 같은 순서로 하되, 빌드할 태그는 `m6-install-5`로 바꾼다. 멈춤 조건은 31~32번과 같다.
 48. L절 33번을 그대로 하고 출력(`--redacted`)을 채팅에 붙여 넣는다. 게이트웨이 코드가 `m6-install-4`와 같으므로 `shadow verify`의 재현 차이는 0이어야 한다. 하나라도 있으면 멈춤.
 49. 폰에서 홈 화면 앱을 완전히 닫았다가 다시 연다(새 화면 파일을 받는다. 앱을 지우고 다시 추가할 필요는 없다). 로그인 화면이 나오면 패스키로 로그인한다. 다음을 본다. 다르면 그 화면을 채팅에 붙여 넣는다.
     - 모든 탭의 맨 위 첫 줄이 흐리지 않고, 상태바와 조금 떨어져 있다.

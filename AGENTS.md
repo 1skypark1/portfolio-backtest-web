@@ -26,6 +26,7 @@ Agent skills 설정(Codex는 이 파일만 읽는다): 이슈 트래커 GitHub I
 소유자 tailnet 기기로의 전달(Tailscale Serve)은 외부 전송으로 보지 않는다. Funnel은 공개 경로이므로 쓰지 않는다.
 
 **소유자만 실행:** `--accept-restatement`, `--init-baseline`, `pbl resume`, `pbl ack`, `pbl resolve`, `pbl key import`, `pbl passkey enroll`, `pbl passkey revoke`, `pbl ledger init`, (M7) `pbl arm`. 에이전트는 검사 결과와 근거를 정리해 주고, 소유자가 터미널에서 직접 실행한다. `.claude/settings.json`의 deny는 실수를 막는 장치이지 경계가 아니다. 다른 경로로 같은 효과를 내는 것(함수 직접 호출 포함)도 금지다.
+소유자 명령과 `sudo`는 [운영 런북의 창 규칙](docs/m6/runbook.md#먼저-읽는다)에 따라 별도 Terminal.app 창에서 실행하도록 안내하고, 작업이 끝나면 그 창에서 `sudo -k`를 실행하도록 알린다.
 
 **에이전트가 하지 않는 일:** 실주문, 키 등록·열람·취급, 주문 무장, 소유자 대신 로그인. 이것들은 소유자가 자기 터미널, 증권사 화면, 패스키 승인으로만 일으킨다. 승인된 주문을 게이트웨이가 보내는 것은 소유자가 일으킨 실행이다.
 

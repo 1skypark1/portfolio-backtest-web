@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import * as cp from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -112,6 +112,30 @@ test('install: refuses bad input before changing anything', () => {
   assert.notEqual(noDist.status, 0)
   assert.equal(existsSync(join(f.target, 'usr')), false)
 })
+
+const rebuildRust = 'cargo clean --release -p pbl-gateway -p pbl && cargo build --release --locked -p pbl-gateway -p pbl'
+for (const [dir, name, recovery] of [
+  ['bin', 'pbl', rebuildRust],
+  ['bin', 'pbl-gateway', rebuildRust],
+  ['dist', 'index.html', 'npm run build'],
+]) {
+  test(`install: names stale ${name} and shows how to rebuild it`, () => {
+    const f = fixture()
+    const artifact = join(f[dir], name)
+    utimesSync(artifact, 1, 1)
+    const rejected = sh(install, [...f.args, '--yes'])
+    assert.equal(rejected.status, 1, rejected.stdout)
+    assert.ok(rejected.stderr.includes(`${artifact} is older than this checkout`), rejected.stderr)
+    assert.ok(rejected.stderr.includes(recovery), rejected.stderr)
+    assert.equal(existsSync(join(f.target, 'usr')), false)
+
+    const now = new Date()
+    utimesSync(artifact, now, now)
+    const retried = sh(install, [...f.args, '--yes'])
+    assert.equal(retried.status, 0, retried.stderr)
+    assert.match(retried.stdout, /^Done\./m)
+  })
+}
 
 function stubTailscale(dir, json) {
   const p = join(dir, 'tailscale')

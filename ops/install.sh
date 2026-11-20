@@ -76,16 +76,36 @@ own() { # chown to the service user unless testing
 }
 
 # ---- preconditions (no changes yet) ---------------------------------------
-# Section 8.2 "deployment": only a tagged, clean checkout built after its commit is installed.
+# Section 8.2 "deployment": only a tagged, clean checkout built after checkout is installed.
 if [ -z "$test_root" ]; then
   git -C "$REPO_DIR" describe --exact-match --tags HEAD >/dev/null 2>&1 || die "HEAD is not an exact release tag; check out the tag first (runbook step 3)"
   [ -z "$(git -C "$REPO_DIR" status --porcelain)" ] || die "the working tree is not clean; check out the tag in a clean copy"
-  # the checkout time (HEAD file), not the commit time: a rollback to an older tag must be rebuilt too
-  commit_ts="$(stat -f %m "$(git -C "$REPO_DIR" rev-parse --absolute-git-dir)/HEAD")"
-  for f in "$bin_dir/pbl-gateway" "$bin_dir/pbl" "$dist_dir/index.html"; do
-    [ -f "$f" ] || continue
-    [ "$(stat -f %m "$f")" -ge "$commit_ts" ] || die "$f is older than this checkout; rebuild"
-  done
+fi
+
+mtime() {
+  # Linux runs the same freshness check in the test-root harness.
+  if [ -n "$test_root" ] && [ "$(uname -s)" = "Linux" ]; then
+    stat -c %Y "$1"
+  else
+    stat -f %m "$1"
+  fi
+}
+
+require_fresh() {
+  local artifact="$1" recovery="$2"
+  [ -f "$artifact" ] || return 0
+  [ "$(mtime "$artifact")" -ge "$checkout_ts" ] ||
+    die "$artifact is older than this checkout; from the checkout root run (runbook step 3): $recovery"
+}
+
+# Use the HEAD file mtime so that a rollback to an older tag must be rebuilt too.
+checkout_ts="$(mtime "$(git -C "$REPO_DIR" rev-parse --absolute-git-dir)/HEAD")"
+rebuild_rust='cargo clean --release -p pbl-gateway -p pbl && cargo build --release --locked -p pbl-gateway -p pbl'
+require_fresh "$bin_dir/pbl-gateway" "$rebuild_rust"
+require_fresh "$bin_dir/pbl" "$rebuild_rust"
+require_fresh "$dist_dir/index.html" 'npm run build'
+
+if [ -z "$test_root" ]; then
   for lib_parent in /usr/local "$(dirname "$LIB")"; do
     if [ -d "$lib_parent" ] && { [ "$(stat -f %Su "$lib_parent")" != "root" ] || [ -n "$(find "$lib_parent" -maxdepth 0 -perm -020 -o -maxdepth 0 -perm -002)" ]; }; then
       die "$lib_parent is not root-owned or is group/other-writable; the install path must not be writable by a normal account"
@@ -106,7 +126,7 @@ case "$store$lib" in *"|"*) die "unsupported character in a path" ;; esac
 cat <<EOF
 This will, for service user '$svc_user':
 
-  0. check HEAD is an exact tag, the tree is clean and the build is newer than the commit
+  0. check HEAD is an exact tag, the tree is clean and the build is at least as recent as the checkout
   1. copy pbl-gateway and pbl            -> $lib/ (root-owned, 0755)
   2. sync the built app (dist)           -> $lib/dist/ (replaces that folder's contents; everything under $lib/ becomes root:wheel)
   3. copy settings.example.json          -> $lib/settings.example.json
