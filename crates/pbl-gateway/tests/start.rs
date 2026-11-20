@@ -64,15 +64,24 @@ fn assert_binary_config_refusal(dir: &Path, reason: &str) {
 }
 
 #[test]
+#[cfg(unix)]
 fn the_binary_refuses_an_unknown_argument_without_echoing_it() {
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_pbl-gateway"))
-        .arg("fixture-private-path-or-value")
-        .env_clear()
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(2));
-    assert!(output.stdout.is_empty());
-    assert_eq!(output.stderr, b"pbl-gateway: START INVALID_ARGUMENT\n");
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    for arg in [
+        OsStr::new("fixture-private-path-or-value"),
+        OsStr::from_bytes(b"fixture-private-path-or-value\xff"),
+    ] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_pbl-gateway"))
+            .arg(arg)
+            .env_clear()
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+        assert_eq!(output.stderr, b"pbl-gateway: START INVALID_ARGUMENT\n");
+    }
 }
 
 #[test]

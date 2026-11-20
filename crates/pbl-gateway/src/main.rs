@@ -83,10 +83,17 @@ fn launchd_sockets() -> Result<Vec<OwnedFd>, ActivateError> {
     Err(ActivateError::Unsupported)
 }
 
+fn invalid_argument() -> ! {
+    pbl_gateway::logline("START INVALID_ARGUMENT");
+    std::process::exit(2);
+}
+
 #[tokio::main]
 async fn main() {
     let mut dir: Option<PathBuf> = None;
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.into_string().unwrap_or_else(|_| invalid_argument()));
     while let Some(a) = args.next() {
         match a.as_str() {
             "--dir" => dir = args.next().map(PathBuf::from),
@@ -94,10 +101,7 @@ async fn main() {
                 println!("pbl-gateway {}", env!("CARGO_PKG_VERSION"));
                 return;
             }
-            _ => {
-                pbl_gateway::logline("START INVALID_ARGUMENT");
-                std::process::exit(2);
-            }
+            _ => invalid_argument(),
         }
     }
     let Some(dir) = dir.or_else(run::default_dir) else {
