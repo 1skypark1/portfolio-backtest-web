@@ -29,16 +29,17 @@
 
 **원본 체크아웃**(평소 쓰는 저장소 폴더)에서 릴리스 태그를 받아 빌드한다. 새로 clone한 폴더에서 빌드하면 실험실 데이터(`public/data`, 커밋하지 않는다)가 없어 `dist/data`가 비고 폰의 실험실 탭이 빈다. 설치 스크립트는 HEAD가 정확한 태그이고 트리가 깨끗하고(커밋하지 않는 데이터는 상관없다) 산출물 수정 시각이 현재 체크아웃의 HEAD 파일 수정 시각 이상일 때 진행한다. wasm 타깃과 `wasm-bindgen` CLI 0.2.130이 필요하다([AGENTS.md](../../AGENTS.md) 게이트 항목).
 
-Cargo는 소스가 그대로면 기존 `pbl` 바이너리를 재사용하므로 파일의 수정 시각도 그대로다. 태그를 체크아웃한 뒤 두 패키지의 릴리스 산출물을 지우고 다시 빌드한다. 이전 태그로 롤백할 때도 같은 절차를 따른다.
+Cargo는 소스가 그대로면 기존 `pbl` 바이너리를 재사용하므로 파일의 수정 시각도 그대로다. 태그를 체크아웃한 뒤 두 패키지의 릴리스 산출물을 지우고 다시 빌드한다. 이전 태그로 롤백할 때도 같은 절차를 따른다. 선택한 태그가 로컬에 없으면 먼저 `git fetch origin --tags`로 받아 둔다.
 
 ```bash
-git fetch origin --tags && git checkout <태그>
-. "$HOME/.cargo/env"
-cargo clean --release -p pbl-gateway -p pbl && cargo build --release --locked -p pbl-gateway -p pbl
+git checkout --detach refs/tags/<태그> &&
+. "$HOME/.cargo/env" &&
+cargo clean --release -p pbl-gateway -p pbl &&
+cargo build --release --locked -p pbl-gateway -p pbl &&
 npm ci && npm run build
 ```
 
-빌드가 모두 성공하면 설치한다. 계획을 읽고 `yes`를 입력한다. 설치가 산출물을 거절하면 출력에 나온 명령으로 해당 산출물을 다시 빌드한다. `--bin-dir` 또는 `--dist`를 쓸 때는 다시 빌드한 산출물이 있는 경로를 넘긴다.
+빌드가 모두 성공하면 설치한다. 계획을 읽고 `yes`를 입력한다. 설치가 오래된 산출물을 거절하면 위 빌드 절차대로 다시 만든다. 복구 명령이 출력되는 버전에서는 그 명령을 써도 된다. `--bin-dir` 또는 `--dist`를 쓸 때는 다시 빌드한 산출물이 있는 경로를 넘긴다.
 
 ```bash
 ops/install.sh --service-user <SVC>
@@ -52,10 +53,15 @@ plist에는 launchd가 쥘 소켓(`127.0.0.1:8787`)이 들어 있다. 다른 포
 
 ### settings.json
 
-처음 설치할 때 `<DIR>/settings.json`을 `<SVC>`로 만든다. 예시는 `/usr/local/lib/pbl/settings.example.json`이다. 기존 설정을 수정할 때는 편집 명령만 실행한다.
+처음 설치할 때 `<DIR>/settings.json`을 `<SVC>`로 만든다. 예시는 `/usr/local/lib/pbl/settings.example.json`이다.
 
 ```bash
-sudo -u <SVC> -H cp /usr/local/lib/pbl/settings.example.json "/Users/<SVC>/Library/Application Support/pbl/settings.json"
+sudo -u <SVC> -H cp -n /usr/local/lib/pbl/settings.example.json "/Users/<SVC>/Library/Application Support/pbl/settings.json"
+```
+
+설정 파일을 편집한다. 업그레이드에서 기존 설정을 바꿀 때는 이 단계부터 따른다.
+
+```bash
 sudo -u <SVC> -H nano "/Users/<SVC>/Library/Application Support/pbl/settings.json"
 ```
 
@@ -65,6 +71,12 @@ sudo -u <SVC> -H nano "/Users/<SVC>/Library/Application Support/pbl/settings.jso
 - 서비스 사용자(`<SVC>`, 기본 `pblsvc`)가 `dataDir`까지의 상위 폴더를 통과하고 데이터 파일을 읽을 수 있어야 한다. 로그인 없이 제공해도 되는 파일만 이 폴더에 둔다. 폴더나 파일이 없거나 읽을 수 없으면 요청은 404다. `dataDir` 설정을 생략하면 `appDir/data`를 사용한다.
 - 별도 폴더의 JSON은 JSON으로 응답하고, 나머지 파일은 브라우저가 실행할 수 없는 바이너리 형식으로 제공한다.
 - 요청을 처리하는 동안 `dataDir`의 상위 디렉터리가 심볼릭 링크로 바뀌는 경합은 막지 못한다. `dataDir` 경로에 쓸 수 있는 소유자 계정 권한이 전제이며 기존 `appDir` 서빙도 같은 한계가 있다([2026-11-19 소유자 결정](../decisions.md#게이트웨이-datadir의-디렉터리-교체-경합-2026-11-19-64)).
+
+`dataDir`을 켜면 재시작 전에 서비스 계정이 시장 파일을 읽을 수 있는지 확인한다. `<dataDir>`은 방금 설정한 절대 경로로 바꾼다. `OK`가 나오면 된다.
+
+```bash
+sudo -u <SVC> test -r "<dataDir>/market.json" && echo OK
+```
 
 자리표시자가 남았는지 확인한다.
 
@@ -203,6 +215,10 @@ curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' 'http
 데이터 파일을 읽을 수 있으면 Serve 주소는 200을 반환한다. `http://127.0.0.1:8787/data/market.json` 직접 호출에서 403(`ORIGIN_MISMATCH`)은 정상이다. 요청의 `Host`가 설정한 Serve 호스트와 달라 게이트웨이가 거절한다.
 
 설치·재시작·확인의 기준은 이 런북이다. 이슈의 점검표는 해당 절을 가리키고 명령은 여기서 관리한다.
+
+### 갱신 데이터 확인
+
+`dataDir`을 켠 뒤 폰의 시장 탭과 실험실에서 생성 시각과 기준일을 원본 체크아웃의 최신 갱신본과 대조하고, 서버 데이터가 오래됐다는 경고가 없는지 본다. 정규 갱신은 매일 08:00 KST다([데이터 자동 업데이트](../data-auto-update.md#확인)). 다음 갱신 뒤 앱을 열거나 백그라운드에서 돌아와 시장 값과 생성 시각이 바뀌는지 본다. 자동 재확인은 60초에 한 번이며, 실험실에서 새 데이터 안내가 뜨면 다시 불러와 새로 계산된 결과를 확인한다.
 
 ## 6. 정지와 재개
 
