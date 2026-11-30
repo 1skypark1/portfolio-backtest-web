@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Merge lock for parallel sessions (friction log F18). The lock is a directory in the git common dir with an `owner`
 # file naming the branch that took it. Only that branch may release it, and `push` refuses commits on main that did not
-# come from that branch. `push` is the merge gate (#27: CI runs weekly and on demand only), so it runs every CI step but
+# come from that branch. `push` is the merge gate (#27, F19: CI runs by hand only), so it runs every CI step but
 # the clean Linux install and the full-history secret scan:
 #   every push           gitleaks over origin/main..main
 #   a code push          a `check` stamp for HEAD's tree (ops/gate-stamp.sh), `npm run test:e2e`, cargo-deny and
@@ -45,6 +45,21 @@ need_owner() {
 # shellcheck source=ops/paths.sh
 . "$(dirname "$0")/paths.sh"
 
+# The local gate stands in for CI (F19), so it runs the tool versions CI pins (.github/workflows/ci.yml; ops/ci-workflow
+# .test.mjs keeps the two equal). shellcheck's version is checked by the `check` stamp itself (ops/ops.test.mjs). A newer
+# release, say after `brew upgrade`, stops the push: Homebrew has no older versions, so move the pin (process.md "CI 확인과
+# 업데이트 잠금" lists the files). The tests' stubs read these two lines.
+gitleaks_version=8.30.1
+cargo_deny_version=0.20.2
+
+need_version() {
+  local tool="$1" want="$2" have="$3"
+  if [ "$have" != "$want" ]; then
+    echo "merge-lock: $tool is ${have:-unknown}, not the $want CI pins; move the pin in ops/merge-lock.sh and .github/workflows/ci.yml together (process.md \"CI 확인과 업데이트 잠금\"); not pushing" >&2
+    exit 1
+  fi
+}
+
 # A stamp counts for the pushed tree when only docs-only paths changed since the stamped tree (the history line that
 # follows the gate in the merge order, process.md).
 need_stamp() {
@@ -74,14 +89,17 @@ preflight() {
   done <<< "$files"
 
   command -v gitleaks >/dev/null || { echo "merge-lock: gitleaks is not installed (brew install gitleaks)" >&2; exit 1; }
+  need_version gitleaks "$gitleaks_version" "$(gitleaks version 2>/dev/null || true)"
   gitleaks git --redact --no-banner --log-opts="origin/main..main" . || { echo "merge-lock: gitleaks found a secret; not pushing" >&2; exit 1; }
   [ "$code" = 1 ] || { echo "merge-lock: docs-only push, gitleaks only"; return 0; }
+  # Before the long steps, so a version drift stops the push at once. `cargo deny` is what runs below, so ask it.
+  command -v cargo-deny >/dev/null || { echo "merge-lock: cargo-deny is not installed (cargo install cargo-deny --version $cargo_deny_version --locked)" >&2; exit 1; }
+  need_version cargo-deny "$cargo_deny_version" "$(cargo deny --version 2>/dev/null | sed -n 's/^cargo-deny //p' || true)"
 
   tree="$(git rev-parse 'main^{tree}')"
   need_stamp "$tree" check
   if [ "$touches_data" = 1 ]; then need_stamp "$tree" check-data; fi
   npm run test:e2e || { echo "merge-lock: e2e failed; not pushing" >&2; exit 1; }
-  command -v cargo-deny >/dev/null || { echo "merge-lock: cargo-deny is not installed (cargo install cargo-deny --version 0.20.2 --locked)" >&2; exit 1; }
   cargo deny --locked check || { echo "merge-lock: cargo-deny failed; not pushing" >&2; exit 1; }
   # The public build must not ship the data (CONTRACT.md: build:public removes dist/data). The check guards the npm
   # script itself, so an edit that drops the removal stops the push. It leaves dist/ without data; ops/install.sh is

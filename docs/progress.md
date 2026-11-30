@@ -11,7 +11,7 @@
 - **로드맵:** [M0](ROADMAP.md#마일스톤), D, M1, M2 완료. M4a(UI 셸)는 병합했고 M4a, M4b(탐색·walk-forward)는 병합했다. 원본 체크아웃 게이트(M4b 병합 뒤): `check` vitest 617(건너뜀 1: wasm↔native, `check:data`가 돌린다)·cargo·pytest 528·도구 9, `check:data`는 UI만 바뀌어 생략. 탐색 시간: 후보 286개 × 5구간 1.1초, walk-forward 6,048회 1.3초(실제 데이터, [이력](history.md)). M3(엔진 규칙: 종목별 상하한, 부족분 우선 납입, 한국 세제 추정)는 구현을 마쳤다([설계](m3/README.md), [변이 결과](m3-mutation-results.md)). `main`에 병합했다(2026-11-05, `1bb9aaf`). 원본 체크아웃 게이트: `check` vitest 648(건너뜀 1: wasm↔native, `check:data`가 돌린다)·cargo(엔진 단위 48, 골든 15, 불변식 56, internals 8, 실데이터 4/4)·pytest 692·도구 통과, `check:data` 대조 365건 Rust↔Python 차이 0, wasm↔native 4/4. M3 뒤 UI 작은 수정(프리셋 상하한, CSV 상하한 열, 환급 표기, korea 세율 기억)은 [이력](history.md)에 있다. M2 잔여 처리 뒤 게이트(원본 체크아웃): `check` vitest 663(건너뜀 1: wasm↔native, `check:data`가 돌린다)·cargo(엔진 단위 49, 골든 15, 불변식 56, internals 9, 실데이터 4/4)·pytest 697·도구 통과, 건너뜀 0(위 1건 제외). `check:data` 대조 371건(365 + 6) Rust↔Python 차이 0(rolling·`partial` 포함), wasm↔native 4/4. M5는 소유자 실측을 마쳤다([결과](m5/results.md)). M6 설계는 [결정 기록](decisions.md)에서 채택했다.
 - **하네스:** git과 게이트, 기록, 역할, 훅을 2026-11-04에 준비했다. 초기 준비가 끝난 것이고, 장기 개선이 입증된 것은 아니다.
 - **개발 흐름:** 2026-11-06부터 `mattpocock-skills` 1.3.1 원본 스킬(grill-with-docs → to-spec → to-tickets → 티켓마다 `/implement`, 검토는 `mattpocock-skills:code-review`)을 쓴다. 명세와 티켓은 GitHub Issues에 있다. 프로젝트 층은 [프로세스](harness/process.md#개발-흐름)에 있다. 첫 기능 티켓 #4에서 처음 끝까지 돌렸다(2026-11-06, [이력](history.md)).
-- **원격:** 비공개 `1skypark1/portfolio-backtest-web`, 브랜치 `main`. 병합 판정은 로컬 게이트(`ops/merge-lock.sh push`)가 한다. CI는 주 1회 예약 실행(월요일 08:17 KST쯤, `main`이 그대로면 건너뜀)과 수동 실행만 한다([#27](https://github.com/1skypark1/portfolio-backtest-web/issues/27), F19).
+- **원격:** 비공개 `1skypark1/portfolio-backtest-web`, 브랜치 `main`. 병합 판정은 로컬 게이트(`ops/merge-lock.sh push`)가 한다. CI는 수동 실행만 있고, 릴리스 태그 설치 전과 `ci.yml`을 바꾼 병합 뒤에만 돌린다(2026-11-30 소유자 결정, F19). 새 티켓 세션은 CI가 아니라 원본 `main`의 로컬 게이트 결과를 따른다.
 
 ## 다음 할 일
 
@@ -33,7 +33,7 @@
 **설치 앱 업그레이드:** 완료(2026-11-11, 소유자, [owner-steps L4](m6/owner-steps.md#l4-네-번째-업그레이드-m6-install-5-화면-변경)). 설치한 앱이 `m6-install-5`이고 #38·#40·#41·#42의 화면 변경이 보인다. 게이트웨이 코드는 `m6-install-4`와 같다.
 
 **2026-11-09 소유자 지적 세 건(진행 순서대로):**
-- [#27](https://github.com/1skypark1/portfolio-backtest-web/issues/27) CI를 주 1회와 수동 실행으로 바꾸고, 병합 판정은 로컬 게이트가 맡는다: 완료(2026-11-09). 첫 예약 실행은 11-16 월요일이다.
+- [#27](https://github.com/1skypark1/portfolio-backtest-web/issues/27) CI를 주 1회와 수동 실행으로 바꾸고, 병합 판정은 로컬 게이트가 맡는다: 완료(2026-11-09). 예약 실행은 2026-11-30에 없앴다(F19).
 - [#29](https://github.com/1skypark1/portfolio-backtest-web/issues/29) CLS 다리의 완료: 완료(2026-11-09, 태그 `m6-install-3`). 모든 다리가 묶인 계획은 M6에서도 `EXECUTING`(실행 중)이 되어 컷오프를 넘기고, 묶인 주문이 모두 체결되고 대사가 맞으면 `DONE`, 하나라도 덜 체결된 채 끝나면 `EXPIRED`다. 컷오프 뒤에 낸 주문은 묶지 않는다. 실행 중에는 새 계획을 내지 않는다([ADR 0002](adr/0002-bound-plan-executes-past-cutoff.md), CONTRACT §8.5 P11·P13). 소유자는 M(수동 두 건) 전에 [owner-steps](m6/owner-steps.md) L2로 `m6-install-3`에 올리고 `shadow verify`를 본다(L을 아직 안 했으면 L 대신 L2만).
 - [#30](https://github.com/1skypark1/portfolio-backtest-web/issues/30) 미충당 계획의 수동 매도: 완료(2026-11-09, 태그 없음). 묶기 후보는 충당된(`funded=true`) 계획뿐이다(CONTRACT §8.5 P13). 달러가 부족한 리밸런싱에서 소유자가 매도만 내면 매도는 `sellsOnly`에 묶여 실행 중을 거쳐 완료되고, 미충당 `full`은 묶이지 않은 채 컷오프 뒤 첫 점검에서 만료된다. 미충당 계획의 매수는 어느 계획에도 묶이지 않는다(`EXTERNAL_ORDER`). 납입(`buysOnly`)은 늘 충당이라 owner-steps M은 그대로다. 설치 반영은 다음 업그레이드에 넣는다(owner-steps L2 끝).
 - [#28](https://github.com/1skypark1/portfolio-backtest-web/issues/28) iPhone 홈 화면 앱에서 화면이 위로 밀린다: 완료(2026-11-09). iOS 시뮬레이터(iPhone 16 Pro, standalone)에서 재현하고 고쳤다. 홈 화면 앱에서 iOS는 `100%`, `100dvh`, `position:fixed`를 모두 화면에서 상태바를 뺀 높이(812/874)로 잡고, 그 밖은 탭바 아래 배경 띠로 남는다. 그래서 결정한 `fixed; inset:0`만으로는 띠가 안 없어지고, standalone에서는 `absolute`와 `100lvh`로 전체 높이를 그린다. 상단 safe-area는 `.shell` 한 곳이 받고, 키보드가 닫히면 스크롤을 0으로 되돌린다([`scrollReset.ts`](../src/components/shell/scrollReset.ts)). iPad 레일 위에는 상태바 높이의 배경 띠가 생긴다(소유자가 보고 판단). 실제 폰 확인은 소유자가 한 번 앱을 열어 본다(선택).
@@ -109,7 +109,7 @@ M6 설계 결정 D1~D12, M4a 팔레트·슬라이더·점선·기본 테마, 세
 - **CI는 실제 데이터를 검사하지 못한다.** 합성 데이터 테스트까지만 증명한다. 깨끗한 클론에서 pytest 30건을 포함한 실제 데이터 테스트를 건너뛴다. 실제 데이터 검증은 로컬 `npm run check:data`의 몫이다.
 - **E2E는 `npm run check`에 없다.** 합성 픽스처의 Playwright 34건(완료 흐름 1, 레이아웃·창 크기)은 `npm run test:e2e`가 돌린다. 코드 push마다 `merge-lock.sh push`가, 그리고 CI가 돌린다. 입력 지연 실측(`perf:e2e`)은 CI에 넣지 않았다. WebKit(iPad)은 아직 보지 못했다.
 - **deny는 문자열 패턴이다.** `.claude/settings.json`의 소유자 전용 명령 패턴은 커밋 메시지와 `grep`의 같은 문구, `cargo test -p pbl ack` 같은 시험 필터도 막는다. 시험 이름과 커밋 문구에서 이 문자열을 피하거나 메시지를 파일로 넘긴다. 실행 중인 세션에는 다시 시작할 때까지 적용되지 않는다.
-- **CI는 병합 게이트가 아니다.** 로컬 게이트가 놓친 Linux 전용 실패나 전체 이력 비밀은 다음 예약 실행(최대 1주 뒤)에야 드러난다. 로컬 gitleaks·cargo-deny는 설치만 확인하고 버전은 CI만 고정한다.
+- **CI는 병합 게이트가 아니다.** 로컬 게이트가 놓친 Linux 전용 실패나 전체 이력 비밀은 다음 릴리스 전 CI 실행에서야 드러난다. 도구 버전(shellcheck 0.11.0, gitleaks 8.30.1, cargo-deny 0.20.2)은 로컬 게이트와 CI가 같은 값으로 고정한다.
 - **주문 기능 빌드 금지는 아직 CI 주석뿐이다.** 주문 코드가 처음 생길 때 강제한다(로드맵 "선행 변경").
 - **Rust PATH:** rustup 설치 전에 시작한 셸에서는 `cargo`를 못 찾는다. `. "$HOME/.cargo/env"`로 잡는다.
 - **커밋이 GitHub 계정에 연결되지 않는다.** 자동 신원을 쓰기 때문이며, 다른 프로젝트와 같은 상태다.

@@ -14,6 +14,9 @@ const install = join(opsDir, 'install.sh')
 const verifyInstall = join(opsDir, 'verify-install.sh')
 const canary = join(opsDir, 'canary.sh')
 const sh = (script, args, opts = {}) => spawnSync('bash', [script, ...args], { encoding: 'utf8', ...opts })
+// The one shellcheck version every gate uses. CI downloads the same one (ci.yml, ops/ci-workflow.test.mjs): the runner's
+// older shellcheck flagged lines 0.11.0 passes, so main went red on CI only (friction log F15).
+const shellcheckVersion = '0.11.0'
 
 test('shell syntax is valid and shellcheck is clean', () => {
   const scripts = [install, verifyInstall, canary]
@@ -24,6 +27,7 @@ test('shell syntax is valid and shellcheck is clean', () => {
   // Required, not skipped: a missing shellcheck let Linux-only failures reach main (friction log F15).
   const sc = spawnSync('shellcheck', ['--version'], { encoding: 'utf8' })
   assert.equal(sc.status, 0, 'shellcheck is not installed (macOS: brew install shellcheck)')
+  assert.match(sc.stdout, new RegExp(`^version: ${shellcheckVersion.replace(/\./g, '\\.')}$`, 'm'), `shellcheck must be ${shellcheckVersion}, the version CI pins`)
   const r = spawnSync('shellcheck', scripts, { encoding: 'utf8' })
   assert.equal(r.status, 0, r.stdout)
 })

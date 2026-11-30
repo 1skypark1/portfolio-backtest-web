@@ -50,8 +50,9 @@ for name in pbl-gateway pbl; do
 done
 pass "binaries: installed pbl-gateway and pbl match the build (SHA-256)"
 
-[ -d "$lib/dist" ] && [ -f "$lib/dist/index.html" ] && [ -r "$lib/dist/index.html" ] ||
+if ! { [ -d "$lib/dist" ] && [ -f "$lib/dist/index.html" ] && [ -r "$lib/dist/index.html" ]; }; then
   die "app: installed dist/index.html is missing or unreadable"
+fi
 pass "app: installed dist/index.html is readable"
 
 # Match only the top-level boolean in the CLI's pretty-printed status object.

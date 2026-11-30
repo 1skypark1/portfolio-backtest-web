@@ -1,6 +1,6 @@
 // Tests for ops/merge-lock.sh, ops/gate-stamp.sh and .githooks/pre-push (friction log F18, F31). Everything runs in temp
-// git repos with a local bare origin. gitleaks, npm and cargo are stubs on PATH that log their calls, so nothing real
-// runs and the tests work where those tools are missing.
+// git repos with a local bare origin. gitleaks, npm, cargo and cargo-deny are stubs on PATH that log their calls, so
+// nothing real runs and the tests work where those tools are missing.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
@@ -14,13 +14,22 @@ const stampScript = fileURLToPath(new URL('gate-stamp.sh', import.meta.url))
 const pathsScript = fileURLToPath(new URL('paths.sh', import.meta.url))
 const hooksDir = fileURLToPath(new URL('../.githooks', import.meta.url))
 
+// The pinned versions, read from merge-lock.sh so moving a pin there needs no edit here.
+const lockSource = readFileSync(script, 'utf8')
+const pinned = (name) => lockSource.match(new RegExp(`^${name}=(\\S+)$`, 'm'))[1]
+
 function stubs(root, tools) {
   const bin = join(root, 'bin')
   const log = join(root, 'calls.log')
   mkdirSync(bin)
   for (const tool of tools) {
-    const exitVar = `STUB_${tool.toUpperCase().replace('-', '_')}_EXIT`
-    writeFileSync(join(bin, tool), `#!/bin/sh\necho "${tool} $*" >> "${log}"\nexit "\${${exitVar}:-0}"\n`)
+    const name = tool.toUpperCase().replace('-', '_')
+    // `gitleaks version` and `cargo deny --version` print the pinned version unless STUB_<TOOL>_VERSION says otherwise.
+    const versionLine = {
+      gitleaks: `case "$1" in version) echo "\${STUB_GITLEAKS_VERSION:-${pinned('gitleaks_version')}}"; exit 0 ;; esac\n`,
+      cargo: `case "$1 $2" in "deny --version") echo "cargo-deny \${STUB_CARGO_DENY_VERSION:-${pinned('cargo_deny_version')}}"; exit 0 ;; esac\n`,
+    }[tool] ?? ''
+    writeFileSync(join(bin, tool), `#!/bin/sh\n${versionLine}echo "${tool} $*" >> "${log}"\nexit "\${STUB_${name}_EXIT:-0}"\n`)
     chmodSync(join(bin, tool), 0o755)
   }
   return { bin, log }
@@ -314,6 +323,20 @@ test('a missing cargo-deny stops a code push with its install line', () => {
   const p = r.lock('push', 'claude/a')
   assert.equal(p.status, 1)
   assert.match(p.stderr, /cargo-deny is not installed/)
+})
+
+test('a gitleaks or cargo-deny version other than the CI pin stops the push (F19)', () => {
+  const docs = ahead('docs/log.md')
+  const leaks = docs.run(docs.work, 'bash', [script, 'push', 'claude/a'], { STUB_GITLEAKS_VERSION: '8.31.0' })
+  assert.equal(leaks.status, 1)
+  assert.match(leaks.stderr, /gitleaks is 8\.31\.0, not the 8\.30\.1 CI pins/)
+  assert.notEqual(docs.git(docs.origin, 'rev-parse', 'main'), docs.git(docs.work, 'rev-parse', 'main'))
+  const code = ahead('src/app.ts')
+  code.stamp('check')
+  const deny = code.run(code.work, 'bash', [script, 'push', 'claude/a'], { STUB_CARGO_DENY_VERSION: '0.21.0' })
+  assert.equal(deny.status, 1)
+  assert.match(deny.stderr, /cargo-deny is 0\.21\.0, not the 0\.20\.2 CI pins/)
+  assert.doesNotMatch(code.calls(), /^cargo deny /m)
 })
 
 test('.claude/hooks counts as code, since a tools test reads it', () => {
