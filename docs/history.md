@@ -9,6 +9,8 @@
 - 원본 체크아웃이 11-20 설치 때의 태그 `m6-install-6-local`(`3996ab2`, 같은 커밋)에 남아 있어, 런북대로 `main`으로 되돌린 뒤 병합했다.
 - 1차 검토(reviewer, Opus high, 새 컨텍스트): 차단 0, 수정 권장 3. 롤백·기존 태그의 CI, 남은 예전 문구, `brew upgrade` 뒤 안내를 반영했다. 선택 5도 반영했다. 재검토는 차단 0, 수정 권장 0이었고, 선택 3(시험의 고정 버전 하드코딩, 순서 단언, 문구)도 반영했다.
 - 원본 `npm run check` 통과. Vitest 1,072 통과·2 건너뜀(WASM 대조), Rust 756 통과·무시 0, pytest 983 통과·건너뜀 0, 도구 233 통과·건너뜀 0.
+- 첫 `merge-lock.sh push`(e2e 393 통과)에서 cargo-deny advisories가 오늘 나온 RUSTSEC-2026-0592(`url` 2.5.8의 `Url::origin()` 스택 오버플로)로 거부했다. 로컬 게이트가 CI 대신 새 권고를 잡은 첫 사례다. `cargo update -p url --precise 2.5.9`로 `Cargo.lock`만 바꿨다(`url` 2.5.9, `form_urlencoded` 1.2.3, `pbl-gateway`만 닿는다). data-auditor(Opus high): 차단 0, 수정 권장 0. 이 설정에서는 WebAuthn origin 대조가 scheme 비교에서 `blob:`을 먼저 거부하므로 원래 닿지 않았다. 선택 1(`blob:`·`blob:blob:` origin 거부 시험 추가)은 범위 밖이라 남긴다.
+- `Cargo.lock` 변경 뒤 원본 `npm run check` 다시 통과(같은 수, 건너뜀은 Vitest 2만), `npm run check:data` 통과(엔진 대조 371건, 297 ok와 실패 기대 74).
 - 보지 못한 것: 바뀐 `ci.yml`의 실제 실행. 11월 Actions 분이 다 차서 12-01 09시(KST) 뒤 `gh workflow run ci.yml --ref main` 한 번으로 확인한다.
 
 ## 2026-11-20 · #73 명세 #67 최종 검토 반영
