@@ -1,4 +1,4 @@
-# cargo-deny policy, run in CI. No git or unknown-registry dependencies, no yanked crates, permissive licenses only.
+# cargo-deny policy, run by ops/merge-lock.sh push and ops/release-check.sh. No git or unknown-registry dependencies, no yanked crates, permissive licenses only.
 [advisories]
 version = 2
 yanked = "deny"

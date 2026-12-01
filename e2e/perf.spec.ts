@@ -1,5 +1,5 @@
 // Input latency of the Rust engine in the Worker, measured in Chromium (docs/ROADMAP.md M2: "입력 지연 실측").
-// Not a pass/fail gate and not part of `npm run test:e2e` or CI: run it with `npm run perf:e2e` (PBL_PERF=1).
+// Not a pass/fail gate and not part of `npm run test:e2e` or any gate: run it with `npm run perf:e2e` (PBL_PERF=1).
 //
 //   npm run perf:e2e                                              the synthetic fixture (e2e/fixtures, 2000-2014)
 //   PBL_REAL_DATA_DIR=/path/to/public/data npm run perf:e2e       the real dataset.json + manifest.json, read only

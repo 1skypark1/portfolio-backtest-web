@@ -17,7 +17,7 @@ serde_json = { version = "1.0.145", default-features = false, features = ["std",
 sha2 = "0.11.1"
 serde_json_canonicalizer = "0.4.1"
 rusqlite = { version = "0.41.1", features = ["bundled"] }
-# TLS: the OS library via native-tls (Security.framework on macOS, OpenSSL on the Linux CI runner). ureq's "rustls" feature pulls
+# TLS: the OS library via native-tls (Security.framework on macOS, OpenSSL on Linux). ureq's "rustls" feature pulls
 # webpki-roots (CDLA-Permissive-2.0) and "platform-verifier" pulls webpki-root-certs for android/wasm targets; neither is in
 # deny.toml, so the roots come from the OS. The caller must set both TlsProvider::NativeTls and RootCerts::PlatformVerifier in ureq's TlsConfig (the default
 # RootCerts::WebPki panics without the webpki feature).

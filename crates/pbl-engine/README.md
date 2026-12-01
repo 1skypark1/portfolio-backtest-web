@@ -103,7 +103,7 @@ cargo run --release --locked -p pbl-engine --bin run_cases -- \
 
 ## 알려진 한계
 
-- `cargo deny`는 이 환경에 설치되어 있지 않아 돌리지 못했다. `cargo metadata`로 본 라이선스는 전부 MIT·Apache-2.0·BSL-1.0 OR Apache-2.0(ryu)·Unlicense OR MIT(memchr)·`(MIT OR Apache-2.0) AND Unicode-3.0`(unicode-ident)이고 와일드카드 의존은 없다. CI에서 확인이 필요하다.
+- `cargo deny`는 이 환경에 설치되어 있지 않아 돌리지 못했다. `cargo metadata`로 본 라이선스는 전부 MIT·Apache-2.0·BSL-1.0 OR Apache-2.0(ryu)·Unlicense OR MIT(memchr)·`(MIT OR Apache-2.0) AND Unicode-3.0`(unicode-ident)이고 와일드카드 의존은 없다. 지금은 `ops/merge-lock.sh push`가 돌린다.
 - `PeriodReturn.partial`과 Rolling은 독립 계산기와 대조되지 않는다(`verify_engine.py` 프로토콜에 없다). 불변식도 자기 자신과의 일관성과 유한성만 본다.
 - Worker 연동과 UI는 `crates/pbl-wasm`과 `src/engine-client`의 일이다. 날짜는 `Vec<String>`으로 나가 메타 JSON에 실린다(typed array 접근자는 숫자 시계열만).
 - `tests/realdata.rs`의 TS 출력 대조는 `data/verification/engine_output_ts.json`이 있을 때만 돈다. TS 엔진과 `scripts/run_engine_cases.ts`를 지웠으므로 그 파일은 더 만들 수 없는 고정된 기록이다.

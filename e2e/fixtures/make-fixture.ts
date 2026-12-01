@@ -1,5 +1,5 @@
 // Deterministic synthetic dataset.json + manifest.json for the E2E specs (docs/CONTRACT.md §3, schemaVersion 1).
-// The numbers are made up from a seeded PRNG: the real data is never needed, so CI can run with none.
+// The numbers are made up from a seeded PRNG: the real data is never needed, so a clone without it can run the specs.
 // Pure on purpose (no Node imports, so `npm run typecheck` covers it). `write-fixture.mjs` puts the two files on disk:
 // Playwright does it in globalSetup, or run `node e2e/fixtures/write-fixture.mjs [outDir]` by hand.
 

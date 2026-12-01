@@ -53,8 +53,8 @@ test('a ticket that closes ends the watch and is printed', () => {
   assert.equal(r.stdout, 'was: #13 open\nchanged: #13 closed\n')
 })
 
-// main CI runs by hand only and its session watches it (F19), so the watcher reads the tickets and nothing else.
-test('the watcher reads only the spec tickets, never main CI', () => {
+// There is no CI to watch (F19): the watcher reads the tickets and nothing else.
+test('the watcher reads only the spec tickets, never workflow runs', () => {
   const r = watch([open, { tickets: '#13 closed\n#14 open\n' }])
   assert.equal(r.status, 0, r.stderr)
   assert.doesNotMatch(r.gh, /run list|actions/)

@@ -27,7 +27,7 @@ npm run build:wasm
 
 `tools/build-wasm.mjs`가 `cargo build --release --locked --target wasm32-unknown-unknown -p pbl-wasm`을 돌리고, `wasm-bindgen --target web --out-dir src/wasm/pkg --out-name pbl_wasm`으로 JS 글루를 만든다(결과는 gitignore). CLI 버전이 0.2.130이 아니면 설치 명령과 함께 멈춘다. `wasm-opt`는 PATH에 있을 때만 쓴다. 입력 `.wasm`이 바뀌지 않았으면 wasm-bindgen 단계를 건너뛴다.
 
-`rust-toolchain.toml`이 `wasm32-unknown-unknown` 타깃을 선언하므로 `rustup toolchain install`이 설치한다. wasm-bindgen CLI는 `cargo install wasm-bindgen-cli --version 0.2.130 --locked`(CI는 `taiki-e/install-action`의 해시 고정 바이너리).
+`rust-toolchain.toml`이 `wasm32-unknown-unknown` 타깃을 선언하므로 `rustup toolchain install`이 설치한다. wasm-bindgen CLI는 `cargo install wasm-bindgen-cli --version 0.2.130 --locked`.
 
 크기(release, `wasm-opt` 없음): `.wasm` 약 480 KB, gzip 약 150 KB.
 

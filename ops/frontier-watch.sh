@@ -4,8 +4,7 @@
 # orchestrator even after the app has stopped waking it for side-session events.
 #
 #   ops/frontier-watch.sh <spec issue> [--interval SECONDS] [--timeout SECONDS]
-# Watches the open/closed state of every sub-issue of the spec. main CI is not watched: it runs by hand only, and the
-# session that starts a run watches it (process.md "CI 확인과 업데이트 잠금"). A failed `gh` read skips that round.
+# Watches the open/closed state of every sub-issue of the spec. A failed `gh` read skips that round.
 # Exit 0: something changed (`changed:` new lines, `was:` old ones). Exit 3: nothing changed before the timeout (default
 # 6 hours). Exit 1: the first read failed, or 10 reads in a row failed. Exit 2: usage.
 set -euo pipefail

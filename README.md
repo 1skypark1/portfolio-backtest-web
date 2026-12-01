@@ -42,7 +42,7 @@ npm run check:data
 npm run perf:e2e
 ```
 
-`perf:e2e`는 Chromium에서 입력 지연을 잰다(합성 픽스처, `PBL_REAL_DATA_DIR=<public/data 경로>`를 주면 실제 데이터를 읽기 전용으로 쓴다). `npm run test:e2e`와 CI에는 들어가지 않는다([e2e/perf.spec.ts](e2e/perf.spec.ts)).
+`perf:e2e`는 Chromium에서 입력 지연을 잰다(합성 픽스처, `PBL_REAL_DATA_DIR=<public/data 경로>`를 주면 실제 데이터를 읽기 전용으로 쓴다). `npm run test:e2e`와 게이트에는 들어가지 않는다([e2e/perf.spec.ts](e2e/perf.spec.ts)).
 
 ## 문서
 

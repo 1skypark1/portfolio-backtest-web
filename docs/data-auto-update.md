@@ -55,7 +55,7 @@
 
 ## FRED API 키 (소유자 한 번)
 
-FRED의 키 없는 `fredgraph.csv` 주소는 이 Mac의 Python이 연결하면 시간 초과가 나서([F28](harness/friction-log.md)) 업데이트는 FRED 공식 API(`api.stlouisfed.org/fred/series/observations`)를 쓴다. 키가 없으면 어댑터가 예전 `fredgraph.csv` 경로로 돌아간다(테스트와 CI는 키 없이 그 경로를 쓴다).
+FRED의 키 없는 `fredgraph.csv` 주소는 이 Mac의 Python이 연결하면 시간 초과가 나서([F28](harness/friction-log.md)) 업데이트는 FRED 공식 API(`api.stlouisfed.org/fred/series/observations`)를 쓴다. 키가 없으면 어댑터가 예전 `fredgraph.csv` 경로로 돌아간다(테스트는 키 없이 그 경로를 쓴다).
 
 1. https://fredaccount.stlouisfed.org/apikeys 에서 무료 키를 만든다.
 2. 터미널에서 Keychain에 넣는다. 값은 프롬프트로 받으므로 셸 기록에 남지 않는다.

@@ -249,7 +249,7 @@ test('gate-stamp stamps the tree only when it is clean and unchanged from begin 
   r.git(r.work, 'checkout', '-q', '--', 'a')
 
   writeFileSync(join(r.work, 'stray.ts'), 'x\n')
-  assert.match(gate(), /not clean/, 'an untracked code file can make CI differ from the local run')
+  assert.match(gate(), /not clean/, 'an untracked code file can make the local run differ from the commit')
   assert.ok(!stamped())
 
   r.run(r.work, 'rm', ['stray.ts'])
@@ -325,20 +325,20 @@ test('a missing cargo-deny stops a code push with its install line', () => {
   assert.match(p.stderr, /cargo-deny is not installed/)
 })
 
-test('a gitleaks or cargo-deny version other than the CI pin stops the push (F19)', () => {
+test('a gitleaks or cargo-deny version other than the pin stops the push (F19)', () => {
   const esc = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const gitleaks = pinned('gitleaks_version')
   const docs = ahead('docs/log.md')
   const leaks = docs.run(docs.work, 'bash', [script, 'push', 'claude/a'], { STUB_GITLEAKS_VERSION: `${gitleaks}-other` })
   assert.equal(leaks.status, 1)
-  assert.match(leaks.stderr, new RegExp(`gitleaks is ${esc(gitleaks)}-other, not the ${esc(gitleaks)} CI pins`))
+  assert.match(leaks.stderr, new RegExp(`gitleaks is ${esc(gitleaks)}-other, not the pinned ${esc(gitleaks)}`))
   assert.notEqual(docs.git(docs.origin, 'rev-parse', 'main'), docs.git(docs.work, 'rev-parse', 'main'))
   const cargoDeny = pinned('cargo_deny_version')
   const code = ahead('src/app.ts')
   code.stamp('check')
   const deny = code.run(code.work, 'bash', [script, 'push', 'claude/a'], { STUB_CARGO_DENY_VERSION: `${cargoDeny}-other` })
   assert.equal(deny.status, 1)
-  assert.match(deny.stderr, new RegExp(`cargo-deny is ${esc(cargoDeny)}-other, not the ${esc(cargoDeny)} CI pins`))
+  assert.match(deny.stderr, new RegExp(`cargo-deny is ${esc(cargoDeny)}-other, not the pinned ${esc(cargoDeny)}`))
   // Checked before the long steps: neither e2e nor cargo-deny ran.
   assert.doesNotMatch(code.calls(), /^npm run test:e2e/m)
   assert.doesNotMatch(code.calls(), /^cargo deny /m)

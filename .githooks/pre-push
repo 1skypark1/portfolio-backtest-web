@@ -5,7 +5,7 @@ set -euo pipefail
 
 while read -r _local_ref _local_sha remote_ref _remote_sha; do
   if [ "$remote_ref" = refs/heads/main ] && [ "${PBL_MERGE_LOCK_PUSH:-}" != 1 ]; then
-    echo "pre-push: push main with ops/merge-lock.sh push <branch> (it holds the lock and runs the CI checks first)" >&2
+    echo "pre-push: push main with ops/merge-lock.sh push <branch> (it holds the lock and runs the gate first)" >&2
     exit 1
   fi
 done
