@@ -2,6 +2,14 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-12-01 · 수동 CI 확인: 바뀐 단계는 통과, e2e 3건 실패 (Claude Sonnet 5.5)
+
+- 2026-11-30 `ci.yml` 변경의 확인으로 `main` `4be76d4`에 수동 실행 [46547806742](https://github.com/1skypark1/portfolio-backtest-web/actions/runs/46547806742)을 한 번 돌렸다. 결과는 **실패**이고 25분 10초 걸렸다(제한 30분, 도구 캐시 없음).
+- 바뀐 워크플로는 돌았다. 전체 이력 gitleaks, shellcheck 0.11.0 내려받기와 해시 확인, 도구 캐시 저장, cargo-deny·wasm-bindgen 버전 확인, `check`가 통과했다. Vitest 1,031 통과·43 건너뜀, Rust 756 통과·무시 0, pytest 953 통과·30 건너뜀, 도구 233 통과·건너뜀 0.
+- 실패: e2e 390 통과, 3 실패. `help-tip-width.spec.ts`의 1440×900 마우스·터치 "monthly returns popover"는 팝업 본문에 스크롤이 생겼고(86행), `layout.spec.ts`의 "home is one column below 1440"은 주 열 첫 카드의 왼쪽 위치가 0이었다(기대 278, 343행). 같은 코드의 11-30 로컬 게이트 e2e는 393 통과였다. 원인은 확인하지 않았다([F57](harness/friction-log.md)).
+- 보지 못한 것: e2e 뒤라 건너뛴 CI의 cargo-deny와 `build:public` 단계, 도구 캐시가 있을 때의 경로. 재실행은 하지 않았다(F19).
+- 문서만 바뀌어 `check`는 해당하지 않는다. 마찰과 결정: F57 신규, F19 Status 갱신. 수정은 소유자 결정을 기다린다.
+
 ## 2026-11-30 · CI는 수동 실행만, main 판정은 로컬 게이트 (Claude Opus 5.5)
 
 - 원인: 예약 실행 45107669637(11-23)과 46352171854(11-30)가 같은 커밋 `3996ab2`에서 실패했다. runner의 기본 shellcheck가 `ops/verify-install.sh` 53행을 SC2015로 잡았고, 로컬 0.11.0은 깨끗했다(F15, 11-09와 같은 버전 차이). 예약 실행이 직전 성공 커밋만 건너뛰어 같은 커밋을 두 번 돌렸다. 11-16 실패는 e2e F45(#52에서 해결)였다.
