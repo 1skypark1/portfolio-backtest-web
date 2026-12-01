@@ -31,7 +31,7 @@ e2e/                          Playwright(playwright.config.ts의 testDir). 합�
 ```
 
 Python: `.venv` (`/opt/homebrew/bin/python3.12 -m venv .venv`). 의존성은 `requirements.txt`.
-Rust: 버전은 `rust-toolchain.toml`에 고정한다. 의존성 정책은 `deny.toml`이고 로컬에서 검사한다(`ops/merge-lock.sh push`의 코드 push, `ops/release-check.sh`). 게이트는 주문 기능을 빌드하지 않는다(`--features`·`--all-features`를 넘기지 않는다).
+Rust: 버전은 `rust-toolchain.toml`에 고정한다. 의존성 정책은 `deny.toml`이고 로컬에서 검사한다(`ops/merge-lock.sh push`의 코드 push, `ops/release-check.sh`). 게이트와 릴리스 전 확인은 주문 기능을 빌드하지 않는다(`--features`·`--all-features`를 넘기지 않는다).
 쓰기는 원자적으로(임시 파일 → `os.replace`). 업데이트 실패 시 기존 `data/normalized`, `public/data` 유지.
 업데이트는 `data/.update.lock`으로 한 번에 하나만 돈다(죽은 프로세스의 잠금은 넘겨받는다). 중단(Ctrl-C, SIGTERM 포함)되면 승격 중이던 파일을 모두 되돌리고, 필수 파일이 빠진 스테이지는 승격하지 않는다. SIGKILL처럼 프로세스가 스스로 되돌릴 수 없으면 `data/.promote_journal.json`이 남고, 다음 실행이 스테이지를 지우기 전에 이 일지로 모든 파일을 복구한다. 일지가 남아 있는 동안 `validate_data.py`는 실패한다(`artifacts.no_interrupted_promote`).
 

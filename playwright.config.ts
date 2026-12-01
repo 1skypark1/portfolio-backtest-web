@@ -8,6 +8,7 @@ declare const process: { env: Record<string, string | undefined> }
 // else 4173.
 const port = e2ePort()
 
+// The preview never slides to the next port (--strictPort): the specs would then be served by whatever holds this one.
 // A preview server that is already listening on the port is NOT reused unless PBL_E2E_REUSE=1: it may serve the build of
 // another worktree or an older commit, and the specs would then pass or fail against code that is not in this checkout.
 // Set PBL_E2E_REUSE=1 only for a quick local loop against a server you started from this checkout yourself.
@@ -22,5 +23,5 @@ export default defineConfig({
   // Writes the synthetic dataset the specs serve (e2e/fixtures.ts); the real data is never used.
   globalSetup: './e2e/global-setup.mjs',
   use: { baseURL: `http://localhost:${port}` },
-  webServer: { command: `npm run build && npm run preview -- --port ${port}`, port, reuseExistingServer },
+  webServer: { command: `npm run build && npm run preview -- --port ${port} --strictPort`, port, reuseExistingServer },
 })
