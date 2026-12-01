@@ -2,6 +2,15 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-12-01 · CI 삭제, 릴리스 태그는 이 Mac의 새 클론에서 확인 (Claude Sonnet 5.5)
+
+- 소유자 결정: "OS가 달라서 CI가 실패한다면 CI를 할 이유가 있는가"라는 물음에, 설치처는 macOS이고 11-09 로컬 게이트 도입 뒤 CI가 제품 버그를 잡은 기록이 없어 삭제를 권했고 잃는 것(전체 이력 비밀 검사, 빈 환경 설치, Linux 동작 확인, 이 Mac 밖의 독립 확인)을 알린 뒤 승인받았다(F19, F57). 아래 F57의 e2e 3건은 고치지 않았다.
+- `.github/workflows/ci.yml`과 `ops/ci-workflow.test.mjs`를 지웠다. 앞의 둘은 새 `ops/release-check.sh <태그>`가 맡는다: 태그의 새 클론에서 이 저장소 모든 ref의 gitleaks(태그에 커밋된 설정), venv·`npm ci`, `check`, e2e, cargo-deny, `build:public`. 런북 §3, process.md "릴리스 전 확인과 업데이트 잠금", CONTRACT(의존성 검사 위치, 게이트와 릴리스 전 확인은 주문 기능을 빌드하지 않는다), AGENTS.md(승인 항목의 이름만, 범위 그대로), ROADMAP, progress를 고쳤다.
+- 1차 검토(reviewer, Opus high, 새 컨텍스트): 차단 2, 수정 권장 2, 선택 4. 차단은 클론의 e2e가 원본 게이트와 같은 4173 포트를 써 남의 빌드를 검사할 수 있던 것과 F15 Status의 옛 내용이다. 고친 것: 클론은 4273 포트, e2e preview는 `--strictPort`, 검사는 클론에서 커밋된 설정으로, 호출 셸의 `PBL_*`·`GITLEAKS_*` 제거, 추적 파일이 바뀌면 실패, 실패 종료 코드 1, 태그를 찾기 전에 fetch. 선택 4건도 모두 반영했다. 재검토는 하지 않았고 테스트와 실제 실행으로 확인했다.
+- `release-check.sh`를 `f29323a`와 `db7b3c9`에 실제로 돌려 통과했다. `db7b3c9`: 678개 커밋 비밀 없음, 클론의 Vitest 1,031 통과·43 건너뜀, Rust 756 통과·무시 0, pytest 953 통과·30 건너뜀(실제 데이터), 도구 239 통과·건너뜀 0, e2e 393 통과, 클론 삭제 확인.
+- 원본 `npm run check` 통과: Vitest 1,072 통과·2 건너뜀(WASM 대조), Rust 756 통과·무시 0, pytest 983 통과·건너뜀 0, 도구 239 통과·건너뜀 0. `npm run check:data` 통과(Rust·wasm 대조 371건 차이 0).
+- 보지 못한 것: 새 릴리스 태그에 대한 `release-check.sh` 실행(태그를 만들지 않았다), Linux 동작.
+
 ## 2026-12-01 · 수동 CI 확인: 바뀐 단계는 통과, e2e 3건 실패 (Claude Sonnet 5.5)
 
 - 2026-11-30 `ci.yml` 변경의 확인으로 `main` `4be76d4`에 수동 실행 [46547806742](https://github.com/1skypark1/portfolio-backtest-web/actions/runs/46547806742)을 한 번 돌렸다. 결과는 **실패**이고 25분 10초 걸렸다(제한 30분, 도구 캐시 없음).
