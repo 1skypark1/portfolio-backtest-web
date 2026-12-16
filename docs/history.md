@@ -13,7 +13,8 @@
 - 첫 `merge-lock.sh push`(e2e 393 통과)에서 cargo-deny가 거부했다. `Cargo.lock`만 올렸다(면제 없음): `serde_json` 1.0.145 → 1.0.157(RUSTSEC-2026-0649·0650·0659), `p521` 0.14.0 → 0.14.1과 `ecdsa` 0.17.1(RUSTSEC-2026-0662), yank된 `pin-project-lite` 0.2.17 → 0.2.19.
 - data-auditor(Opus high): 차단 0, 수정 권장 1, 선택 2. 실수 표기는 절댓값 1e16 이상의 지수에만 `+`가 붙고, 장부 해시·저장된 패스키·섀도 재현은 새 버전에서 그대로 맞는다(합성 자료). 수정 권장은 옛 잠금으로 빌드한 게이트웨이의 결함이다: 로그인 없는 `/api/v1/auth/verify` 요청 하나(약 27KB의 깊은 JSON)로 프로세스가 죽는다(RUSTSEC-2026-0650). 새 잠금은 400으로 거절한다. `m6-install-6`과 `m6-install-6-local`의 잠금이 1.0.145라 새 설치 태그가 필요하다([progress](progress.md)). 선택(회귀 시험, 매니페스트 하한)은 하지 않았다.
 - `Cargo.lock` 변경 뒤 원본 `npm run check`(같은 수)와 `npm run check:data`(371건 차이 0)를 다시 통과했다.
-- 보지 못한 것: 실제 설치본의 바이너리 버전, 실제 장부로 한 호환 확인, Orca가 부르는 setup·archive(push 뒤 시험한다).
+- 보지 못한 것: 실제 설치본의 바이너리 버전, 실제 장부로 한 호환 확인, 워커 에이전트까지 붙인 `worker-start`(아래 시험은 워크트리만 열었다).
+- push 뒤 시험: `orca worktree create --base-branch develop --setup run`이 `97e33fa`에서 열려 `node_modules`, `.venv`, 포트 6110–6119를 갖췄고, pre-push 훅이 락 없는 `develop` push를 거부했다. `orca worktree rm --run-hooks --delete-branch`가 블록을 반납하고 워크트리와 브랜치를 지웠다. GitHub 기본 브랜치와 로컬 `origin/HEAD`는 `develop`이다.
 
 ## 2026-12-01 · CI 삭제, 릴리스 태그는 이 Mac의 새 클론에서 확인 (Claude Sonnet 5.5)
 
