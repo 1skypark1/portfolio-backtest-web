@@ -2,6 +2,15 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-12-17 · `develop` 분리와 Orca 워크트리 수명주기 (Claude Opus 5.5)
+
+- 소유자 지시: 전역 규칙 `~/.claude/rules/orca-delegation.md`를 바꾸지 말고 저장소를 규칙에 맞춘다. 규칙은 워커를 `--base-branch develop --setup run`으로 여는데 이 저장소에는 `develop`도 `orca.yaml`도 없었다.
+- `develop`을 `5008ca9`에서 만들었다. 통합 브랜치이자 GitHub 기본 브랜치이고 원본 체크아웃도 `develop`에 둔다. `main`은 릴리스한 코드만 두고 설치를 마친 릴리스 태그로만 옮긴다([결정](decisions.md), [브랜치](harness/process.md#브랜치)).
+- 병합 락, pre-commit·pre-push 훅, 브리프 틀과 생성기, AGENTS.md, process.md, 런북을 `develop` 기준으로 옮겼다. `core.hooksPath`는 원본 체크아웃의 절대 경로로 바꿨다. `orca.yaml`은 Paradev 설정과 같은 단계를 돌리고, 둘이 어긋나면 도구 테스트가 실패한다.
+- 1차 검토(reviewer, Opus high, 새 컨텍스트): 차단 0, 수정 권장 3, 선택 5. 수정 권장은 `main`을 되감거나 태그 없이 옮기는 push를 훅이 통과시킨 것, 상대 경로 `core.hooksPath` 탓에 옛 커밋의 워크트리가 옛 훅을 쓰는 것, 브리프 틀이 Orca 워크트리와 맞지 않는 것이다. 모두 고쳤고 재검토 없이 테스트로 확인했다. 선택도 반영했다.
+- 원본 `npm run check` 통과: Vitest 1072 통과·2 건너뜀, Rust 756 통과·무시 0, pytest 983 통과·건너뜀 0, 도구 242 통과·건너뜀 0. `npm run check:data` 통과(Rust·wasm 대조 371건 차이 0). 워크트리의 `check`도 통과했다(Vitest 43, pytest 30 건너뜀: 실제 데이터).
+- `orca.yaml`의 setup 줄은 이 워크트리에서 직접 돌려 확인했다(포트 6100–6109).
+
 ## 2026-12-01 · CI 삭제, 릴리스 태그는 이 Mac의 새 클론에서 확인 (Claude Sonnet 5.5)
 
 - 소유자 결정: "OS가 달라서 CI가 실패한다면 CI를 할 이유가 있는가"라는 물음에, 설치처는 macOS이고 11-09 로컬 게이트 도입 뒤 CI가 제품 버그를 잡은 기록이 없어 삭제를 권했고 잃는 것(전체 이력 비밀 검사, 빈 환경 설치, Linux 동작 확인, 이 Mac 밖의 독립 확인)을 알린 뒤 승인받았다(F19, F57). 아래 F57의 e2e 3건은 고치지 않았다.
