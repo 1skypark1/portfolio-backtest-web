@@ -46,7 +46,7 @@ force push와 이력 재작성은 금지한다. 관련 없는 작업과 검증�
 
 모든 세션과, 정의 파일에 모델이 고정되지 않은 서브에이전트는 호출과 브리프에 model과 effort를 적는다. [라우팅 표](docs/harness/process.md#모델과-effort-라우팅)에서 고르고, 호출자 설정을 물려받게 두지 않는다(F1). Orca 워커의 값은 소유자의 전역 규칙이 정한다([Orca 세션](docs/harness/process.md#orca-세션)). `model`과 `effort`가 없는 세션 시작은 프로젝트 훅이 도는 곳에서 `.claude/hooks/require-model-effort.mjs`가 거부한다. 데스크톱 `start_session`뿐 아니라 Bash의 `superset|paradev workspaces create`와 `agents create`(`--agent` 있음. 이어 가기·포크·`--agent superset`은 제외)도 검사한다. 구현자의 모델과 effort는 티켓의 난이도 분류(일반·까다로움)에 따라 [라우팅 표](docs/harness/process.md#모델과-effort-라우팅)에서 고르고, 병합 보고마다 [분류 기록](docs/harness/routing-state.md)에 한 줄을 더한다([적응 규칙](docs/harness/process.md#effort-적응-규칙)).
 
-Codex(Sol)는 지휘와 회고를 뺀 모든 라우팅 줄(구현자, reviewer, data-auditor, scout, 설계·계획)에 쓴다. 제외 경로는 없다(2026-11-19 소유자 결정). 데이터·엔진·계산·게이트웨이·장부·주문·키 경로 티켓은 `data-auditor`를 필수로 하고(데이터·엔진 경로는 `check:data`도), Codex 워커는 데이터 업데이트를 하지 않는다([라우팅](docs/harness/process.md#codex-워커)). Codex에는 Claude의 deny와 훅이 걸리지 않으므로 소유자 전용 명령과 승인 항목은 지시문과 브리프의 금지 항목이 유일한 장치다. 프로젝트 설정과 역할은 `.codex/`에 있다.
+Codex(Sol)는 지휘와 회고를 뺀 모든 라우팅 줄(구현자, reviewer, data-auditor, scout, 설계·계획)에 쓴다. 제외 경로는 없다(2026-11-19 소유자 결정). 데이터·엔진·계산·게이트웨이·장부·주문·키 경로 티켓은 `data-auditor`를 필수로 하고(데이터·엔진 경로는 `check:data`도), Codex 워커는 데이터 업데이트를 하지 않는다([라우팅](docs/harness/process.md#codex-워커)). Codex에는 Claude의 deny와 훅이 걸리지 않으므로 소유자 전용 명령과 승인 항목은 지시문과 브리프의 금지 항목이 유일한 장치다. 프로젝트 설정과 역할은 `.codex/`에 있다. Gemini 좌석(`agy`)은 워크트리에서만 돌리고, 가드는 `.agents/hooks.json`이 건다([Gemini 좌석](docs/harness/process.md#gemini-좌석)).
 
 독립적인 일은 요청받지 않아도 나눈다. 읽기 전용 조사와 독립 검토는 곧바로 서브에이전트에 맡기고, 긴 독립 구현은 세션 카드로 제안한다(F2).
 

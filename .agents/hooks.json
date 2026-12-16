@@ -1,0 +1,16 @@
+{
+  "project-guards": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ../.claude/hooks/agy-hook.mjs",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}
