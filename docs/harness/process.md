@@ -134,14 +134,14 @@ Codex 열: 구현자 [`implementer`](../../.codex/agents/implementer.toml)(Sol l
 - **락:** 병렬 세션의 병합 락은 `ops/merge-lock.sh`로만 다룬다(F18): `acquire <내 브랜치> [--wait 초]`로 잡고, 원본 체크아웃에서 `push <내 브랜치>`로 push하고, `release <내 브랜치>`로 놓는다. 문서만 바꾼 브랜치(지휘 세션의 기록)는 자기 워크트리에서 커밋한 뒤 `ops/merge-lock.sh docs <내 브랜치>` 한 번으로 잡기·병합·push·놓기를 한다. 원본 체크아웃의 `develop`에는 일반 커밋을 만들지 않는다. `.githooks/pre-commit`이 거부한다(F34).
 - **로컬 게이트(F31, #27):** `push`는 `develop`에 내 브랜치에 없는 커밋이 있으면 거부하고, 검사를 먼저 돌린다. 모든 push에 gitleaks(`origin/develop..develop`), 코드 push(`ops/paths.sh`의 문서 전용 경로 밖을 바꾼 push)에는 이 트리의 `check` 통과 표시와 e2e·cargo-deny·`build:public`(뒤에 `dist/data`가 남으면 거부), 데이터·엔진 경로에는 `check:data` 통과 표시까지. 도구 버전은 고정한다: push는 gitleaks 8.30.1·cargo-deny 0.20.2가 아니면 거부하고, `check`는 shellcheck 0.11.0이 아니면 실패한다(F15, F19). 전체 이력 gitleaks와 새 클론에서의 설치는 [릴리스 전 확인](#릴리스-전-확인과-업데이트-잠금)이 맡는다. Linux에서의 동작은 확인하지 않는다.
 - **문서 전용 경로:** `docs/`, `*.md`, `.claude/` 아래에서 게이트가 읽지 않는 파일이다. 게이트가 읽는 파일은 예외로 코드로 센다. 경로와 예외의 목록은 `ops/paths.sh`의 `docs_only_path` 한 곳에만 있다. [`ops/docs-only-guard.test.mjs`](../../ops/docs-only-guard.test.mjs)가 `check`의 도구 테스트로 돌며, 문서 전용이 아닌 추적 코드 파일(테스트와 그 도우미, e2e 지원 파일, `scripts/`, `crates/`)의 문자열 리터럴 중 저장소 파일을 가리키고 `docs_only_path`가 문서 전용이라고 하는 것이 있으면 실패한다. 실패하면 그 경로를 `docs_only_path`의 예외에 더하거나, 임시 디렉터리에 만드는 픽스처라면 추적되지 않는 이름으로 바꾼다. 정적 검사라 중간에 변수가 낀 경로, 파일 내용에서 뽑은 경로, 디렉터리 나열, 셸의 따옴표 없는 경로는 보지 못한다.
-- **통과 표시:** 표시는 원본 체크아웃에서, 추적 파일이 HEAD와 같고 문서 밖의 추적되지 않은 파일이 없는 상태로, 시작과 끝의 트리가 같게 통과한 게이트만 남긴다(`ops/gate-stamp.sh`). 게이트 뒤의 문서 전용 커밋(history 줄)은 표시를 그대로 둔다. 코드가 바뀌면 게이트를 다시 돌린다. 맨 `git push`로 `develop`에 보내면 pre-push 훅(`.githooks/pre-push`)이 거부한다. 훅은 원본 체크아웃에서 한 번 켜 둔다(`git config core.hooksPath .githooks`).
+- **통과 표시:** 표시는 원본 체크아웃에서, 추적 파일이 HEAD와 같고 문서 밖의 추적되지 않은 파일이 없는 상태로, 시작과 끝의 트리가 같게 통과한 게이트만 남긴다(`ops/gate-stamp.sh`). 게이트 뒤의 문서 전용 커밋(history 줄)은 표시를 그대로 둔다. 코드가 바뀌면 게이트를 다시 돌린다. 맨 `git push`로 `develop`에 보내면 pre-push 훅(`.githooks/pre-push`)이 거부한다. 훅은 원본 체크아웃에서 절대 경로로 한 번 켜 둔다(`git config core.hooksPath "$PWD/.githooks"`). 상대 경로로 켜면 옛 커밋에서 자른 워크트리가 `develop`을 지키지 않는 옛 훅을 쓴다.
 - **멈춤:** 락을 잡지 못했으면 놓지 않는다. 남이 잡은 락이나 소유자 이름이 없는 락은 지우지 말고 지휘 세션에 알린다. 원본 체크아웃의 ff 병합이 실패하면 거기서 멈춘다. 근거 없는 실패가 2회이거나 재검토에서 새 차단이 나오면 작업을 멈추고 보고한다([A](#effort-적응-규칙)). 지휘 세션은 병합 보고를 받으면 `routing-state.md`의 기록 표에 한 줄을 더한다. 실패하거나 AGENTS.md의 승인 항목에 걸리면 병합하지 않고 보고한다.
 
 ### 릴리스 전 확인과 업데이트 잠금
 
 2026-12-01 소유자 결정(F19, F57): CI를 없앴다. 설치해서 쓰는 곳은 macOS이고 CI는 Linux에서 검사했으며, 비공개 저장소의 Actions 분이 모자랐다. 저장소 공개, Linux 배포, 다른 사람의 합류가 생기면 다시 검토한다. 지운 워크플로는 git 이력의 `.github/workflows/ci.yml`에 있다.
 - `develop`의 상태는 로컬 게이트가 판정한다. `develop`에 들어가는 push는 모두 `ops/merge-lock.sh push`를 통과한다. 원본 체크아웃의 `develop`에서 `check`(데이터·엔진 경로를 건드렸으면 `check:data`도)가 실패하면 지휘 세션이 바로 수정 세션을 열고, 고칠 때까지 새 티켓 세션은 열지 않는다.
-- **새 릴리스 태그 설치 전**: 소유자에게 [설치](../m6/runbook.md#3-빌드와-설치)를 안내하기 전에 원본 체크아웃에서 `ops/release-check.sh <태그>`를 통과시킨다. 태그를 `/tmp`의 새 클론에 받아 이 저장소의 모든 ref(로컬·원격 브랜치, 태그, stash)의 전체 이력을 그 태그에 커밋된 gitleaks 설정으로 검사한 뒤, 새 venv와 `npm ci`, `check`, e2e, cargo-deny, `build:public`을 돌린다. 호출한 셸의 `PBL_*`·`GITLEAKS_*` 변수는 지우고 e2e는 원본 게이트와 다른 포트(4273)를 쓰며, 검사가 추적 파일을 바꾸면 실패한다. 추적하지 않는 파일이나 예전 산출물에 기대는 변경은 여기서 드러난다. 전역 도구와 내려받기 캐시는 같이 쓰고, 클론에는 실제 데이터가 없어 실제 데이터 테스트를 건너뛴다(건너뛴 수를 보고한다). 실패하면 설치를 안내하지 않고, 고친 `develop`에서 새 태그를 만든다. 다른 티켓 진행은 막지 않는다. 이미 설치한 적이 있는 태그로의 롤백에는 돌리지 않는다. 로컬 게이트가 못 잡은 실패가 나오면 그 차이를 게이트에 더할지 판단해 friction-log에 남긴다.
+- **새 릴리스 태그 설치 전**: 소유자에게 [설치](../m6/runbook.md#3-빌드와-설치)를 안내하기 전에 원본 체크아웃에서 `ops/release-check.sh <태그>`를 통과시킨다. 태그를 `/tmp`의 새 클론에 받아 이 저장소의 모든 ref(로컬·원격 브랜치, 태그, stash)의 전체 이력을 그 태그에 커밋된 gitleaks 설정으로 검사한 뒤, 새 venv와 `npm ci`, `check`, e2e, cargo-deny, `build:public`을 돌린다. 호출한 셸의 `PBL_*`·`GITLEAKS_*` 변수는 지우고 e2e는 원본 게이트와 다른 포트(4273)를 쓰며, 검사가 추적 파일을 바꾸면 실패한다. 추적하지 않는 파일이나 예전 산출물에 기대는 변경은 여기서 드러난다. 전역 도구와 내려받기 캐시는 같이 쓰고, 클론에는 실제 데이터가 없어 실제 데이터 테스트를 건너뛴다(건너뛴 수를 보고한다). 실패하면 설치를 안내하지 않고, 고친 `develop`에서 새 태그를 만든다. 소유자가 설치와 확인을 마치면 `main`을 그 태그로 옮긴다([브랜치](#브랜치)). 다른 티켓 진행은 막지 않는다. 이미 설치한 적이 있는 태그로의 롤백에는 돌리지 않는다. 로컬 게이트가 못 잡은 실패가 나오면 그 차이를 게이트에 더할지 판단해 friction-log에 남긴다.
 - shellcheck 0.11.0은 필수다. 없거나 버전이 다르면 `ops/*.test.mjs`가 실패한다(macOS `brew install shellcheck`).
 - gitleaks 8.30.1(`brew install gitleaks`)과 cargo-deny 0.20.2(`cargo install cargo-deny --version 0.20.2 --locked`)도 필수다. `ops/merge-lock.sh push`가 e2e와 함께 돌리고, 버전이 다르면 push를 거부한다(F27, F30, F31).
 - `brew upgrade` 등으로 도구 버전이 바뀌어 게이트가 멈추면(gitleaks는 문서 전용 push도 멈춘다) 고정 버전을 올린다. Homebrew에는 예전 버전이 없으므로 내리는 길은 쓰지 않는다. shellcheck는 `ops/ops.test.mjs`의 `shellcheckVersion`, gitleaks·cargo-deny는 `ops/merge-lock.sh`의 두 줄이다(`ops/release-check.sh`와 테스트 스텁이 그 두 줄을 읽는다). 예방책으로 `brew pin shellcheck gitleaks`가 있지만 전역 설정이라 소유자 승인 항목이다.
@@ -191,7 +191,7 @@ Paradev 이전의 절차다. 소유자가 데스크톱 앱에서 지휘해야 �
 - force push와 이력 재작성은 금지한다.
 - 긴 수명의 브랜치는 둘이다(2026-12-17 소유자 지시로 `develop`을 나눴다. 구조는 다른 프로젝트와 같다).
   - `develop`: 통합 브랜치이자 GitHub 기본 브랜치다. 작업 브랜치는 여기서 자르고 병합 락으로 여기에 병합한다. 원본 체크아웃은 늘 `develop`에 있다. `Closes #N`은 기본 브랜치에 들어갈 때 이슈를 닫으므로 기본 브랜치를 바꾸지 않는다.
-  - `main`: 릴리스한 코드만 둔다. 소유자가 새 릴리스 태그를 설치하고 확인을 마치면 에이전트가 그 태그로 fast-forward한다(원본 체크아웃에서 `git push origin '<태그>^{commit}:refs/heads/main'`). 직접 커밋하지 않는다. `.githooks/pre-push`는 `origin/develop`에 없는 커밋을 `main`에 보내는 push와 두 브랜치의 삭제를 거부한다.
+  - `main`: 릴리스한 코드만 둔다. 소유자가 새 릴리스 태그를 설치하고 확인을 마치면 에이전트가 그 태그로 fast-forward한다(원본 체크아웃에서 `git push origin '<태그>^{commit}:refs/heads/main'`). 직접 커밋하지 않는다. `.githooks/pre-push`는 `main`을 `origin/develop`에 있고 태그가 붙은 커밋으로 앞으로만 옮기게 하고, 두 브랜치의 삭제를 거부한다.
 
 ## 워크트리
 
@@ -282,9 +282,10 @@ Paradev 이전의 절차다. 소유자가 데스크톱 앱에서 지휘해야 �
 지휘 세션이 Orca 안에서 돌 때 구현 단위를 Orca 워커에 넘기는 규칙은 소유자의 전역 규칙 `~/.claude/rules/orca-delegation.md`다. 시작 명령, 모델과 effort, 동시 실행, 정리는 거기서 정하고 여기서 되풀이하지 않는다. 이 절은 그 규칙이 이 저장소에서 기대는 것만 적는다(2026-12-17 소유자 지시: 규칙은 그대로 두고 저장소를 맞춘다).
 
 - **기준 브랜치:** `develop`([브랜치](#브랜치)). 규칙의 `--base-branch develop`이 그대로 맞는다.
-- **setup과 archive** ([`orca.yaml`](../../orca.yaml)): Paradev와 같은 설치, 로컬 Claude 설정 복사, 포트 블록 예약이고 레지스트리와 `.runtime/paradev.env`도 같이 쓴다([포트](#paradev-워크스페이스)). setup은 `--setup run`을 줄 때만, archive는 `orca worktree rm … --run-hooks`일 때만 돈다. `node_modules`나 `.runtime/paradev.env`가 없는 워크트리는 setup이 돌지 않은 것이니 `orca.yaml`의 setup 줄을 그 안에서 직접 돌린다.
+- **setup과 archive** ([`orca.yaml`](../../orca.yaml)): Paradev와 같은 설치, 로컬 Claude 설정 복사, 포트 블록 예약이고 레지스트리와 `.runtime/paradev.env`도 같이 쓴다([포트](#paradev-워크스페이스)). setup은 `--setup run`을 줄 때만, archive는 `orca worktree rm … --run-hooks`일 때만 돈다. Orca는 archive를 원본 체크아웃의 `orca.yaml`에서 읽으므로(다른 프로젝트 ADR 0009), 원본이 이 파일이 없는 옛 태그에 있으면 지우기 전에 워크트리에서 `node tools/paradev-workspace.mjs archive`를 직접 돌린다. `node_modules`나 `.runtime/paradev.env`가 없는 워크트리는 setup이 돌지 않은 것이니 `orca.yaml`의 setup 줄을 그 안에서 직접 돌린다.
 - **모델과 effort:** 전역 규칙이 가리키는 값을 쓴다. [라우팅 표](#모델과-effort-라우팅)보다 우선한다. `require-model-effort.mjs`는 `orca` 시작 명령을 검사하지 않으므로 `--model`과 `--effort`를 빠뜨리지 않았는지 지휘 세션이 본다. `codex …`·`agy …` 값의 구현자는 규칙대로 시작하지 않고 소유자에게 보고한다.
-- **게이트와 병합:** Paradev 워커와 같다. 실제 데이터가 없으므로 데이터·엔진 변경의 근거는 원본 체크아웃에서 얻고, 병합은 [병합 락](#구현-세션의-병합)으로 한다. 누가 병합하는지는 스킬이나 브리프가 정한다.
+- **브리프:** 스킬이 쓴 브리프를 그대로 쓴다(전역 규칙). [워커 브리프 틀](worker-brief.md)로 쓸 때는 두 칸을 바꾼다: 위치는 "Orca 워크트리", 브랜치는 `claude/<N>-<slug>` 대신 워커가 `git branch --show-current`로 읽은 이름(병합 락과 `--ff-only`에도 그 이름). `tools/worker-brief.mjs check`와 `tools/worker-watch.mjs`는 Paradev 시작 명령과 화면만 읽으므로 쓰지 않는다. 끝남은 Orca의 `worker_done`이 알린다.
+- **게이트와 병합:** Paradev 워커와 같고, 티켓 병합은 [분류 기록](routing-state.md)에도 실제로 쓴 모델과 effort로 한 줄을 더한다. 실제 데이터가 없으므로 데이터·엔진 변경의 근거는 원본 체크아웃에서 얻고, 병합은 [병합 락](#구현-세션의-병합)으로 한다. 누가 병합하는지는 스킬이나 브리프가 정한다.
 - **권한:** 승인 항목과 소유자 전용 명령 앞에서 스스로 멈춘다([AGENTS.md](../../AGENTS.md#권한)).
 
 ## 같은 체크아웃의 다른 세션

@@ -229,16 +229,25 @@ test('the pre-push hook refuses a direct push to develop and lets the helper and
   assert.equal(r.git(r.origin, 'rev-parse', 'develop'), r.git(r.work, 'rev-parse', 'develop'))
 })
 
-test('the pre-push hook lets main take only commits that are on origin/develop, and neither branch is deleted', () => {
+test('the pre-push hook lets main move only forward to a tagged commit on origin/develop, and neither branch is deleted', () => {
   const r = ahead('docs/log.md')
   r.git(r.work, 'config', 'core.hooksPath', hooksDir)
   const early = r.run(r.work, 'git', ['push', 'origin', 'develop:main'])
   assert.notEqual(early.status, 0)
   assert.match(early.stderr, /already on origin\/develop/)
   assert.equal(r.lock('push', 'claude/a').status, 0)
+  const untagged = r.run(r.work, 'git', ['push', 'origin', 'develop:main'])
+  assert.notEqual(untagged.status, 0)
+  assert.match(untagged.stderr, /only to a release tag/)
+  r.git(r.work, 'tag', 'v0', 'develop~1')
+  r.git(r.work, 'tag', 'v1', 'develop')
   const released = r.run(r.work, 'git', ['push', 'origin', 'develop:main'])
   assert.equal(released.status, 0, released.stderr)
   assert.equal(r.git(r.origin, 'rev-parse', 'main'), r.git(r.origin, 'rev-parse', 'develop'))
+  const rewind = r.run(r.work, 'git', ['push', '--force', 'origin', 'v0:refs/heads/main'])
+  assert.notEqual(rewind.status, 0)
+  assert.match(rewind.stderr, /only forward/)
+  assert.equal(r.git(r.origin, 'rev-parse', 'main'), r.git(r.work, 'rev-parse', 'v1'))
   for (const branch of ['main', 'develop']) {
     const gone = r.run(r.work, 'git', ['push', 'origin', `:${branch}`], { PBL_MERGE_LOCK_PUSH: '1' })
     assert.notEqual(gone.status, 0)

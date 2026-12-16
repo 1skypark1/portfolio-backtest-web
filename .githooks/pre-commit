@@ -2,7 +2,7 @@
 # Refuses a plain commit on develop or main (friction log F34). Work is committed on its own branch; develop moves only
 # by merging that branch in the original checkout under ops/merge-lock.sh, and main only by fast-forward to a release
 # (docs/harness/process.md "브랜치"). Concluding a merge (MERGE_HEAD present) passes, so a merge commit on develop still
-# works. Enabled with the pre-push hook: git config core.hooksPath .githooks
+# works. Enabled together with the pre-push hook (docs/harness/process.md "구현 세션의 병합").
 set -euo pipefail
 
 current="$(git branch --show-current)"

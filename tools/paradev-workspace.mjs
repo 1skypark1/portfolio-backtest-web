@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Paradev workspace lifecycle, run by `.paradev/config.toml` (#33, spec #32).
+/** Paradev and Orca workspace lifecycle, run by `.paradev/config.toml` (#33, spec #32) and `orca.yaml`.
  *
  *   node tools/paradev-workspace.mjs setup     in a new workspace's worktree, after the install step
  *   node tools/paradev-workspace.mjs archive   before Paradev removes the worktree
@@ -14,7 +14,8 @@
  * stops processes left in the worktree (tools/worktree-processes.mjs) and releases the block. Blocks of worktrees that
  * no longer exist are pruned on every write. The range lies outside the 5400-5999 that another project hands out the same
  * way on this machine, clear of X11 (6000-6063), Redis (6379) and the ports browsers refuse (6000, 6566, 6665-6669).
- * Paradev sets SUPERSET_ROOT_PATH (original checkout) and SUPERSET_WORKSPACE_PATH; without them the git common dir and
+ * Paradev sets SUPERSET_ROOT_PATH (original checkout) and SUPERSET_WORKSPACE_PATH, Orca sets ORCA_ROOT_PATH and
+ * ORCA_WORKTREE_PATH; without them the git common dir and
  * the current directory are used. In the original checkout itself nothing is copied or reserved: it keeps 5173 and 4173.
  */
 import { execFileSync } from 'node:child_process';
@@ -169,12 +170,12 @@ function git(cwd, ...args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 }
 
-/** Without Paradev's variables the worktree is git's top level (never a subfolder) and the original checkout is the
+/** Without Paradev's or Orca's variables the worktree is git's top level (never a subfolder) and the original checkout is the
  * one holding the git common dir. */
 export function locate(env = process.env, cwd = process.cwd()) {
   // Real paths: lsof and /proc report a process's working directory without symlinks (tools/worktree-processes.mjs).
-  const workspace = realpathSync(env.SUPERSET_WORKSPACE_PATH || git(cwd, 'rev-parse', '--show-toplevel'));
-  const root = realpathSync(env.SUPERSET_ROOT_PATH
+  const workspace = realpathSync(env.SUPERSET_WORKSPACE_PATH || env.ORCA_WORKTREE_PATH || git(cwd, 'rev-parse', '--show-toplevel'));
+  const root = realpathSync(env.SUPERSET_ROOT_PATH || env.ORCA_ROOT_PATH
     || dirname(git(workspace, 'rev-parse', '--path-format=absolute', '--git-common-dir')));
   return { workspace, root, registryDir: join(root, REGISTRY_DIR), isMain: workspace === root };
 }

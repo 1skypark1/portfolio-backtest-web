@@ -208,6 +208,17 @@ test('.paradev/config.toml installs, sets up, runs dev and archives, local only'
   assert.doesNotMatch(config, /update_data|data\/(raw|normalized)|public\/data/, 'the real data is never put in a workspace');
 });
 
+test("Orca's variables name the worktree and the original checkout when Paradev's are absent", (t) => {
+  const dir = scratch(t);
+  for (const name of ['root', 'ws', 'other']) mkdirSync(join(dir, name));
+  const orca = { ORCA_ROOT_PATH: join(dir, 'root'), ORCA_WORKTREE_PATH: join(dir, 'ws') };
+  const where = locate(orca, join(dir, 'root'));
+  assert.equal(where.workspace, realpathSync(join(dir, 'ws')));
+  assert.equal(where.root, realpathSync(join(dir, 'root')));
+  assert.equal(where.isMain, false);
+  assert.equal(locate({ ...orca, SUPERSET_WORKSPACE_PATH: join(dir, 'other') }).workspace, realpathSync(join(dir, 'other')));
+});
+
 test('orca.yaml runs the same install, setup and archive steps as .paradev/config.toml', () => {
   const config = readFileSync(join(repo, '.paradev', 'config.toml'), 'utf8');
   const section = (name) => new RegExp(`^\\[${name}\\][^\\n]*\\n((?:(?!\\[)[^\\n]*\\n?)*)`, 'm').exec(config)[1];
