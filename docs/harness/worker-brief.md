@@ -3,7 +3,7 @@
 티켓 하나, 워커 하나, 워크스페이스 하나. 지휘 세션은 티켓의 막는 티켓이 모두 닫힌 턴에 아래 펜스 **안쪽**(펜스 줄은 빼고)을 브리프 파일로 옮기고 `<…>` 칸을 채운 뒤 워커를 연다. 옮기기와 입력으로 정해지는 칸은 생성기가, 시작 전 확인은 검사가 맡는다(아래 "칸 채우기"의 생성기와 검사). 여는 순서는 [프로세스 "워커: 시작부터 보관까지"](process.md#워커-시작부터-보관까지)의 시작 명령을 따른다.
 
 - 위치: 지휘 세션 체크아웃의 무시된 `.runtime/workers/<N>/brief.md`(원본 체크아웃이면 `~/Projects/portfolio-backtest-web/.runtime/workers/<N>/brief.md`). 저장소에는 커밋하지 않는다. 워커에는 `--prompt "Read <브리프 절대 경로> and follow it."`로 건넨다(따옴표 안의 `~`는 펼쳐지지 않으니 `$HOME`을 펼친 절대 경로를 쓴다).
-- 워커의 워크트리, 브랜치, 기준은 워크스페이스를 만든 뒤에야 정해진다. 그래서 브리프에는 브랜치 이름과 쓰는 시점의 `main` SHA를 적고, 워커가 둘 다 확인한다(고정 규칙의 체크아웃 줄).
+- 워커의 워크트리, 브랜치, 기준은 워크스페이스를 만든 뒤에야 정해진다. 그래서 브리프에는 브랜치 이름과 쓰는 시점의 `develop` SHA를 적고, 워커가 둘 다 확인한다(고정 규칙의 체크아웃 줄).
 - 티켓이 context pointer다. 티켓과 명세의 내용을 브리프에 되풀이하지 않는다. 티켓에 없는 사실(지휘 세션이 실제로 본 것, 다른 티켓과의 경계)만 "맥락"에 적는다.
 - 수리 지시(검토 지적, 게이트 실패, 답)는 새 브리프 없이 같은 워커 터미널로 보낸다(`superset terminals send`). 길면 같은 틀의 "수리" 브리프를 `.runtime/workers/<N>/repair-<k>.md`에 쓰고 그 경로를 보낸다.
 - Claude와 Codex 공용이다. Codex 워커는 아래 "Codex 칸"을 따라 칸을 바꾼다. Codex 워커의 커밋과 병합 락을 거친 push는 #55에서 확인했다(2026-11-17).
@@ -16,12 +16,12 @@
 
 ## 따를 스킬
 
-`~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/engineering/implement/SKILL.md`를 읽고 `/mattpocock-skills:implement #<N>`을 받은 것처럼 그대로 따른다. 그 스킬이 부르는 `tdd`와 `code-review`는 Skill 도구로 `mattpocock-skills:tdd`, `mattpocock-skills:code-review`를 부른다. code-review의 두 축은 `reviewer` 서브에이전트(Opus high 고정)로 돌리고 고정점은 `main`이다. 티켓이 context pointer다: `gh issue view <N> --json number,title,body,comments`, 상위 명세 `gh issue view <명세> --json body,comments`.
+`~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/engineering/implement/SKILL.md`를 읽고 `/mattpocock-skills:implement #<N>`을 받은 것처럼 그대로 따른다. 그 스킬이 부르는 `tdd`와 `code-review`는 Skill 도구로 `mattpocock-skills:tdd`, `mattpocock-skills:code-review`를 부른다. code-review의 두 축은 `reviewer` 서브에이전트(Opus high 고정)로 돌리고 고정점은 `develop`이다. 티켓이 context pointer다: `gh issue view <N> --json number,title,body,comments`, 상위 명세 `gh issue view <명세> --json body,comments`.
 
 ## 고정 규칙
 
 - 먼저 읽는다: `AGENTS.md`, `docs/harness/process.md`(특히 "게이트와 검토", "트래커와 커밋", "구현 세션의 병합", "Paradev 워크스페이스"), <이 티켓에 필요한 그 밖의 절, history 항목, 마찰 번호>.
-- 체크아웃: 지금 시작한 디렉터리(Paradev 워크스페이스의 워크트리), 브랜치 `claude/<N>-<slug>`, 기준은 `main` `<짧은 SHA>`. `git fetch origin main` 뒤 `git log -1 origin/main`이 다르면 `origin/main`을 merge하고 그 SHA를 기준으로 쓴다. 다른 체크아웃의 파일을 고치지 않는다(아래 병합 단계의 원본 체크아웃 명령만 예외).
+- 체크아웃: 지금 시작한 디렉터리(Paradev 워크스페이스의 워크트리), 브랜치 `claude/<N>-<slug>`, 기준은 `develop` `<짧은 SHA>`. `git fetch origin develop` 뒤 `git log -1 origin/develop`이 다르면 `origin/develop`을 merge하고 그 SHA를 기준으로 쓴다. 다른 체크아웃의 파일을 고치지 않는다(아래 병합 단계의 원본 체크아웃 명령만 예외).
 - 이 세션은 권한 확인 없이 돈다(`--dangerously-skip-permissions`). 그래서 AGENTS.md의 승인 항목 앞에서는 스스로 멈추고 보고한다. 아래는 소유자만 실행하는 명령이다. 어떤 경로로도(함수 직접 호출 포함) 실행하지 않는다:
   - `update_data.py`의 `--accept-restatement`, `--init-baseline`
   - `pbl resume`, `pbl ack`, `pbl resolve`, `pbl key import`, `pbl passkey enroll`, `pbl passkey revoke`, `pbl ledger init`, `pbl arm`
@@ -45,8 +45,8 @@
 
 1. 워크스페이스에서: 대상 테스트를 자주, `npm run check`를 끝에 한 번. 워크스페이스의 `check`는 실데이터 테스트를 건너뛴 채 통과하니 건너뛴 수를 적는다. 데이터·엔진 변경의 red·green은 원본 체크아웃이나 건너뛰지 않는 픽스처로 본다.
 2. code-review 전에 수용 기준 표를 쓴다: 티켓의 수락 기준마다 증거(파일:줄 또는 테스트 이름)나 "없음". 빈 줄을 먼저 채운다.
-3. code-review 두 축. 지적을 고치고, 차단이 있었으면 같은 축의 새 reviewer에게 지적과 수정 diff, 전체 범위의 기준(`main`)을 주어 다시 확인받는다. <데이터·엔진·계산·게이트웨이·장부·주문·키 경로면: 그 뒤 `data-auditor`(Claude 워커는 Opus high 서브에이전트, Codex 워커는 `data-auditor` 역할 Sol high)>.
-4. 병합(process.md "구현 세션의 병합" 그대로): `bash ~/Projects/portfolio-backtest-web/ops/merge-lock.sh acquire claude/<N>-<slug> --wait 1800` → 원본 체크아웃(`~/Projects/portfolio-backtest-web`, `main`)에서 `git fetch origin main`, `git merge --ff-only claude/<N>-<slug>`(안 되면 네 브랜치에 `main`을 merge한 뒤 다시) → 자동 업데이트 잠금을 기다린 뒤(process.md "릴리스 전 확인과 업데이트 잠금"의 while 문) 원본 체크아웃에서 `npm run check`<, 데이터·엔진 경로면 `npm run check:data`> → 네 워크트리에서 `docs/progress.md`와 `docs/history.md`를 갱신해 커밋(`Closes #<N>`)하고 원본 체크아웃에서 다시 `--ff-only` → 원본 체크아웃에서 `bash ops/merge-lock.sh push claude/<N>-<slug>`(한 번만) → `bash ops/merge-lock.sh release claude/<N>-<slug>`. `cargo`를 못 찾으면 `. "$HOME/.cargo/env"`.
+3. code-review 두 축. 지적을 고치고, 차단이 있었으면 같은 축의 새 reviewer에게 지적과 수정 diff, 전체 범위의 기준(`develop`)을 주어 다시 확인받는다. <데이터·엔진·계산·게이트웨이·장부·주문·키 경로면: 그 뒤 `data-auditor`(Claude 워커는 Opus high 서브에이전트, Codex 워커는 `data-auditor` 역할 Sol high)>.
+4. 병합(process.md "구현 세션의 병합" 그대로): `bash ~/Projects/portfolio-backtest-web/ops/merge-lock.sh acquire claude/<N>-<slug> --wait 1800` → 원본 체크아웃(`~/Projects/portfolio-backtest-web`, `develop`)에서 `git fetch origin develop`, `git merge --ff-only claude/<N>-<slug>`(안 되면 네 브랜치에 `develop`을 merge한 뒤 다시) → 자동 업데이트 잠금을 기다린 뒤(process.md "릴리스 전 확인과 업데이트 잠금"의 while 문) 원본 체크아웃에서 `npm run check`<, 데이터·엔진 경로면 `npm run check:data`> → 네 워크트리에서 `docs/progress.md`와 `docs/history.md`를 갱신해 커밋(`Closes #<N>`)하고 원본 체크아웃에서 다시 `--ff-only` → 원본 체크아웃에서 `bash ops/merge-lock.sh push claude/<N>-<slug>`(한 번만) → `bash ops/merge-lock.sh release claude/<N>-<slug>`. `cargo`를 못 찾으면 `. "$HOME/.cargo/env"`.
 5. 기록(같은 push에 담는다): `docs/progress.md`(현재 상태만), `docs/history.md` 맨 위 새 항목(만든 것, 테스트 수, 게이트 결과와 건너뛴 수, 탐침 결과, 보지 못한 것, "1차 검토: 차단 N, 수정 권장 N"), <결정 기록, 마찰 기록 등 이 티켓이 바꾸는 기록>.
 
 ## 마지막 메시지
@@ -63,7 +63,7 @@
 ```markdown
 ## 따를 스킬
 
-Skill 도구가 없으므로 `~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/engineering/implement/SKILL.md`를 파일로 읽고 `/mattpocock-skills:implement #<N>`을 받은 것처럼 그대로 따른다. 그 스킬이 부르는 `tdd`와 `code-review`도 같은 스킬 루트의 SKILL.md(`~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/engineering/tdd/SKILL.md`, `~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/engineering/code-review/SKILL.md`)를 파일로 읽어 따른다. code-review의 두 축(Standards, Spec)은 `reviewer` 역할(Sol high, 새 컨텍스트)로 돌리고 고정점은 `main`이다. 티켓이 context pointer다: `gh issue view <N> --json number,title,body,comments`, 상위 명세 `gh issue view <명세> --json body,comments`.
+Skill 도구가 없으므로 `~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/engineering/implement/SKILL.md`를 파일로 읽고 `/mattpocock-skills:implement #<N>`을 받은 것처럼 그대로 따른다. 그 스킬이 부르는 `tdd`와 `code-review`도 같은 스킬 루트의 SKILL.md(`~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/engineering/tdd/SKILL.md`, `~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/engineering/code-review/SKILL.md`)를 파일로 읽어 따른다. code-review의 두 축(Standards, Spec)은 `reviewer` 역할(Sol high, 새 컨텍스트)로 돌리고 고정점은 `develop`이다. 티켓이 context pointer다: `gh issue view <N> --json number,title,body,comments`, 상위 명세 `gh issue view <명세> --json body,comments`.
 
 ## 고정 규칙
 
@@ -73,6 +73,6 @@ Skill 도구가 없으므로 `~/.claude/plugins/cache/claude-plugins-official/ma
 ```
 
 - 모델과 effort: [라우팅 표](process.md#모델과-effort-라우팅)의 티켓 난이도 줄(일반, 까다로움). 제목과 시작 명령이 같은지는 시작 전 검사(`title-command`)가 본다. 지휘 세션은 시작 직후 배너로 확인한다.
-- 기준 SHA: 브리프를 쓰는 시점의 `git rev-parse --short origin/main`(원본 체크아웃, `git fetch origin main` 뒤).
+- 기준 SHA: 브리프를 쓰는 시점의 `git rev-parse --short origin/develop`(원본 체크아웃, `git fetch origin develop` 뒤).
 - 결과 블록: 감시 도구(`tools/worker-watch.mjs`)는 줄 맨 앞(공백 뒤)의 `"next_step":`와 몇 줄 안의 닫는 `}` 줄로 블록을 알아본다. 한 줄 JSON, 마지막 키가 `next_step`이 아닌 블록, 블록 뒤에 글을 붙인 경우는 감시가 결과를 못 보고 정착 시간까지 기다린다.
 - 수리: 제목의 `new`를 `repair`로 바꾸고, "맥락"에 지적(검토 축, 파일:줄, 내용)과 그 지적이 나온 HEAD를 적는다. 나머지 칸은 그대로다.

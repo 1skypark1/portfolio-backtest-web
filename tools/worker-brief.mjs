@@ -352,7 +352,7 @@ new: write a worker brief from the template in docs/harness/worker-brief.md. The
      template takes the lines of the document's Codex block. Every other slot is left as a ⟦채울 칸: …⟧ mark for the
      conductor, and listed with its line.
   --model: ${Object.entries(MODELS).map(([flag, m]) => `${flag} (${m.agent})`).join(', ')}, or a versioned Sol model ID (codex).
-  --effort: low, medium, high, xhigh or max (codex: low, medium or high). --base: the short SHA of origin/main. --slug: lowercase words joined by -.
+  --effort: low, medium, high, xhigh or max (codex: low, medium or high). --base: the short SHA of origin/develop. --slug: lowercase words joined by -.
   --title: the ticket title; without it, read with \`gh issue view N --json title\`. --spec M: the parent spec issue
      (else its slot is left to fill). --out: write there (creating its directory) and list the slots; without it, print
      the brief. An existing --out file is not overwritten without --force.

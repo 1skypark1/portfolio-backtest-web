@@ -22,7 +22,7 @@ const DOC = [
   '## 고정 규칙',
   '',
   '- 먼저 읽는다: `AGENTS.md`, <이 티켓에 필요한 절>.',
-  '- 체크아웃: 브랜치 `claude/<N>-<slug>`, 기준은 `main` `<짧은 SHA>`.',
+  '- 체크아웃: 브랜치 `claude/<N>-<slug>`, 기준은 `develop` `<짧은 SHA>`.',
   '- 이 세션은 권한 확인 없이 돈다.',
   '  - 소유자 전용',
   '- 하지 않는 것: 데이터 업데이트(맡긴 경우만), `kill <pid>`.',
@@ -64,7 +64,7 @@ test('a Claude brief fills the six inputs and the title, and marks the human slo
     '## 고정 규칙',
     '',
     '- 먼저 읽는다: `AGENTS.md`, ⟦채울 칸: 이 티켓에 필요한 절⟧.',
-    '- 체크아웃: 브랜치 `claude/61-brief-generator`, 기준은 `main` `5fb30a1`.',
+    '- 체크아웃: 브랜치 `claude/61-brief-generator`, 기준은 `develop` `5fb30a1`.',
     '- 이 세션은 권한 확인 없이 돈다.',
     '  - 소유자 전용',
     '- 하지 않는 것: 데이터 업데이트(맡긴 경우만), `kill <pid>`.',
@@ -90,7 +90,7 @@ test('a Codex brief takes the Codex block lines in place of the template lines a
     '## 고정 규칙',
     '',
     '- 먼저 읽는다: `AGENTS.md`, ⟦채울 칸: 이 티켓에 필요한 절⟧.',
-    '- 체크아웃: 브랜치 `codex/61-brief-generator`, 기준은 `main` `5fb30a1`.',
+    '- 체크아웃: 브랜치 `codex/61-brief-generator`, 기준은 `develop` `5fb30a1`.',
     '- 이 세션은 승인 없이 돈다.',
     '  - 소유자 전용',
     '- 하지 않는 것: 데이터 업데이트(어떤 경우에도), `kill <pid>`.',
@@ -110,7 +110,7 @@ test('the Claude and Codex briefs differ only in the agent lines', () => {
   assert.deepEqual(changed, [
     '# 티켓 #61: 브리프 생성기 (new), Codex gpt-6.2-sol high',
     'Skill 도구가 없으므로 `implement #61`을 파일로 읽는다.',
-    '- 체크아웃: 브랜치 `codex/61-brief-generator`, 기준은 `main` `5fb30a1`.',
+    '- 체크아웃: 브랜치 `codex/61-brief-generator`, 기준은 `develop` `5fb30a1`.',
     '- 이 세션은 승인 없이 돈다.',
     '- 하지 않는 것: 데이터 업데이트(어떤 경우에도), `kill <pid>`.',
     '- 제외 목록에 닿으면 멈춘다.',
@@ -125,7 +125,7 @@ const filled = (text) => text.replace(SLOT_MARK, 'x');
 const BRIEF_PATH = '/w/.runtime/workers/61/brief.md';
 const start = ({ agent = 'claude', model = 'opus', effort = 'high', branch = 'claude/61-brief-generator', name = '#61 브리프 생성기', path = BRIEF_PATH } = {}) => [
   `test -s ${path} && superset workspaces create --local --project 9d5f1c2e-0000-4000-8000-000000000001 \\`,
-  `  --name "${name}" --branch ${branch} --base-branch main --skip-branch-prefix \\`,
+  `  --name "${name}" --branch ${branch} --base-branch develop --skip-branch-prefix \\`,
   `  --agent ${agent} --model ${model} --effort ${effort} \\`,
   `  --prompt "Read ${path} and follow it." --json`,
 ].join('\n');
@@ -273,7 +273,7 @@ test('real template: a Claude brief fills the fixed lines and leaves the nine hu
   const brief = render(REAL, realInputs);
   const lines = brief.split('\n');
   assert.equal(lines[0], '# 티켓 #61: 브리프 생성기와 시작 전 검사 (new), Claude Opus 5.5 high');
-  assert.ok(lines.includes('- 체크아웃: 지금 시작한 디렉터리(Paradev 워크스페이스의 워크트리), 브랜치 `claude/61-brief-generator`, 기준은 `main` `5fb30a1`. `git fetch origin main` 뒤 `git log -1 origin/main`이 다르면 `origin/main`을 merge하고 그 SHA를 기준으로 쓴다. 다른 체크아웃의 파일을 고치지 않는다(아래 병합 단계의 원본 체크아웃 명령만 예외).'));
+  assert.ok(lines.includes('- 체크아웃: 지금 시작한 디렉터리(Paradev 워크스페이스의 워크트리), 브랜치 `claude/61-brief-generator`, 기준은 `develop` `5fb30a1`. `git fetch origin develop` 뒤 `git log -1 origin/develop`이 다르면 `origin/develop`을 merge하고 그 SHA를 기준으로 쓴다. 다른 체크아웃의 파일을 고치지 않는다(아래 병합 단계의 원본 체크아웃 명령만 예외).'));
   assert.ok(lines.includes('- 문서는 한국어, 코드와 주석과 커밋 메시지는 영어. 커밋은 중간에 `Refs #61`, 마지막 커밋에 `Closes #61`, 끝줄 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.'));
   assert.match(brief, /`\/mattpocock-skills:implement #61`을 받은 것처럼/);
   assert.match(brief, /merge-lock\.sh acquire claude\/61-brief-generator --wait 1800/);

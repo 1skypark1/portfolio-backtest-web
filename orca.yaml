@@ -1,0 +1,12 @@
+# Orca worktree lifecycle (docs/harness/process.md "Orca 세션"). The same steps as .paradev/config.toml: install, copy the
+# local Claude settings, reserve a 10-port block (6100-6299); archive stops leftovers and releases the block.
+# Setup runs only with `--setup run`, archive only with `orca worktree rm --run-hooks`.
+# Local worktrees only: a cloud or VM environment uploads the repository, which needs the owner's approval (AGENTS.md).
+scripts:
+  setup: |
+    npm ci
+    /opt/homebrew/bin/python3.12 -m venv .venv
+    .venv/bin/pip install -r requirements.txt
+    node tools/paradev-workspace.mjs setup
+  archive: |
+    node tools/paradev-workspace.mjs archive

@@ -48,31 +48,31 @@ function repo(tools = ['gitleaks', 'npm', 'cargo', 'cargo-deny']) {
   }
   const origin = join(root, 'origin.git')
   const work = join(root, 'work')
-  git(root, 'init', '-q', '--bare', '-b', 'main', origin)
+  git(root, 'init', '-q', '--bare', '-b', 'develop', origin)
   git(root, 'clone', '-q', origin, work)
-  git(work, 'checkout', '-q', '-b', 'main')
+  git(work, 'checkout', '-q', '-b', 'develop')
   writeFileSync(join(work, 'a'), '1\n')
   git(work, 'add', 'a')
   git(work, 'commit', '-q', '-m', 'init')
-  git(work, 'push', '-q', 'origin', 'main')
+  git(work, 'push', '-q', 'origin', 'develop')
   const lock = (...args) => run(work, 'bash', [script, ...args])
   const calls = () => (existsSync(log) ? readFileSync(log, 'utf8') : '')
   const stamp = (gate) => {
     mkdirSync(join(work, '.git', 'pbl-gates'), { recursive: true })
     writeFileSync(join(work, '.git', 'pbl-gates', `${git(work, 'rev-parse', 'HEAD^{tree}')}.${gate}`), 'x\n')
   }
-  const commitOn = (branch, file, base = 'main') => {
+  const commitOn = (branch, file, base = 'develop') => {
     git(work, 'checkout', '-q', '-B', branch, base)
     mkdirSync(join(work, file, '..'), { recursive: true })
     writeFileSync(join(work, file), file + '\n')
     git(work, 'add', file)
     git(work, 'commit', '-q', '-m', file)
-    git(work, 'checkout', '-q', 'main')
+    git(work, 'checkout', '-q', 'develop')
   }
   return { root, bin, work, origin, run, git, lock, calls, stamp, commitOn, lockDir: join(work, '.git', 'm6-merge.lock') }
 }
 
-/** A repo whose main is one ff-merged commit ahead of origin, with the lock held by claude/a. */
+/** A repo whose develop is one ff-merged commit ahead of origin, with the lock held by claude/a. */
 function ahead(file, tools) {
   const r = repo(tools)
   r.commitOn('claude/a', file)
@@ -118,7 +118,7 @@ test('a lock without an owner file cannot be released by the helper', () => {
   assert.ok(existsSync(lockDir))
 })
 
-test('push needs the lock and main checked out', () => {
+test('push needs the lock and develop checked out', () => {
   const r = repo()
   r.commitOn('claude/a', 'b')
   r.git(r.work, 'merge', '-q', '--ff-only', 'claude/a')
@@ -126,10 +126,10 @@ test('push needs the lock and main checked out', () => {
 
   assert.equal(r.lock('acquire', 'claude/a').status, 0)
   r.git(r.work, 'checkout', '-q', 'claude/a')
-  assert.match(r.lock('push', 'claude/a').stderr, /main checked out/)
+  assert.match(r.lock('push', 'claude/a').stderr, /develop checked out/)
 })
 
-test('push refuses commits on main that did not come from the lock holder', () => {
+test('push refuses commits on develop that did not come from the lock holder', () => {
   const r = repo()
   r.commitOn('claude/other', 'x')
   r.commitOn('claude/a', 'b')
@@ -141,7 +141,7 @@ test('push refuses commits on main that did not come from the lock holder', () =
   assert.equal(p.status, 1)
   assert.match(p.stderr, /not on claude\/a/)
   assert.match(p.stderr, / x$/m)
-  assert.notEqual(r.git(r.origin, 'rev-parse', 'main'), r.git(r.work, 'rev-parse', 'main'))
+  assert.notEqual(r.git(r.origin, 'rev-parse', 'develop'), r.git(r.work, 'rev-parse', 'develop'))
 })
 
 test('a code push needs a check stamp for the tree being pushed', () => {
@@ -149,7 +149,7 @@ test('a code push needs a check stamp for the tree being pushed', () => {
   const p = r.lock('push', 'claude/a')
   assert.equal(p.status, 1)
   assert.match(p.stderr, /no passing `npm run check`/)
-  assert.notEqual(r.git(r.origin, 'rev-parse', 'main'), r.git(r.work, 'rev-parse', 'main'))
+  assert.notEqual(r.git(r.origin, 'rev-parse', 'develop'), r.git(r.work, 'rev-parse', 'develop'))
 })
 
 test('a code push with a check stamp runs gitleaks, e2e, cargo-deny and the public build, then pushes', () => {
@@ -157,11 +157,11 @@ test('a code push with a check stamp runs gitleaks, e2e, cargo-deny and the publ
   r.stamp('check')
   const p = r.lock('push', 'claude/a')
   assert.equal(p.status, 0, p.stderr)
-  assert.match(r.calls(), /^gitleaks git --redact --no-banner --log-opts=origin\/main\.\.main \.$/m)
+  assert.match(r.calls(), /^gitleaks git --redact --no-banner --log-opts=origin\/develop\.\.develop \.$/m)
   assert.match(r.calls(), /^npm run test:e2e$/m)
   assert.match(r.calls(), /^cargo deny --locked check$/m)
   assert.match(r.calls(), /^npm run build:public$/m)
-  assert.equal(r.git(r.origin, 'rev-parse', 'main'), r.git(r.work, 'rev-parse', 'main'))
+  assert.equal(r.git(r.origin, 'rev-parse', 'develop'), r.git(r.work, 'rev-parse', 'develop'))
 })
 
 test('a data push also needs a check:data stamp', () => {
@@ -197,7 +197,7 @@ test('a gitleaks finding or a failing e2e stops the push', () => {
   const e2e = r.run(r.work, 'bash', [script, 'push', 'claude/a'], { STUB_NPM_EXIT: '1' })
   assert.equal(e2e.status, 1)
   assert.match(e2e.stderr, /e2e failed/)
-  assert.notEqual(r.git(r.origin, 'rev-parse', 'main'), r.git(r.work, 'rev-parse', 'main'))
+  assert.notEqual(r.git(r.origin, 'rev-parse', 'develop'), r.git(r.work, 'rev-parse', 'develop'))
 })
 
 test('a public build that leaves dist/data behind stops the push (#27)', () => {
@@ -209,7 +209,7 @@ test('a public build that leaves dist/data behind stops the push (#27)', () => {
   const left = r.lock('push', 'claude/a')
   assert.equal(left.status, 1)
   assert.match(left.stderr, /dist\/data/)
-  assert.notEqual(r.git(r.origin, 'rev-parse', 'main'), r.git(r.work, 'rev-parse', 'main'))
+  assert.notEqual(r.git(r.origin, 'rev-parse', 'develop'), r.git(r.work, 'rev-parse', 'develop'))
 
   r.run(r.work, 'rm', ['-rf', 'dist'])
   writeFileSync(join(r.bin, 'npm'), `#!/bin/sh\n[ "$2" = build:public ] && exit 1\nexit 0\n`)
@@ -218,15 +218,32 @@ test('a public build that leaves dist/data behind stops the push (#27)', () => {
   assert.match(broken.stderr, /public build failed/)
 })
 
-test('the pre-push hook refuses a direct push to main and lets the helper and branches through', () => {
+test('the pre-push hook refuses a direct push to develop and lets the helper and branches through', () => {
   const r = ahead('docs/log.md')
   r.git(r.work, 'config', 'core.hooksPath', hooksDir)
-  const direct = r.run(r.work, 'git', ['push', 'origin', 'main'])
+  const direct = r.run(r.work, 'git', ['push', 'origin', 'develop'])
   assert.notEqual(direct.status, 0)
   assert.match(direct.stderr, /ops\/merge-lock\.sh push/)
   assert.equal(r.run(r.work, 'git', ['push', 'origin', 'claude/a']).status, 0)
   assert.equal(r.lock('push', 'claude/a').status, 0)
-  assert.equal(r.git(r.origin, 'rev-parse', 'main'), r.git(r.work, 'rev-parse', 'main'))
+  assert.equal(r.git(r.origin, 'rev-parse', 'develop'), r.git(r.work, 'rev-parse', 'develop'))
+})
+
+test('the pre-push hook lets main take only commits that are on origin/develop, and neither branch is deleted', () => {
+  const r = ahead('docs/log.md')
+  r.git(r.work, 'config', 'core.hooksPath', hooksDir)
+  const early = r.run(r.work, 'git', ['push', 'origin', 'develop:main'])
+  assert.notEqual(early.status, 0)
+  assert.match(early.stderr, /already on origin\/develop/)
+  assert.equal(r.lock('push', 'claude/a').status, 0)
+  const released = r.run(r.work, 'git', ['push', 'origin', 'develop:main'])
+  assert.equal(released.status, 0, released.stderr)
+  assert.equal(r.git(r.origin, 'rev-parse', 'main'), r.git(r.origin, 'rev-parse', 'develop'))
+  for (const branch of ['main', 'develop']) {
+    const gone = r.run(r.work, 'git', ['push', 'origin', `:${branch}`], { PBL_MERGE_LOCK_PUSH: '1' })
+    assert.notEqual(gone.status, 0)
+    assert.match(gone.stderr, /not deleted/)
+  }
 })
 
 test('gate-stamp stamps the tree only when it is clean and unchanged from begin to end', () => {
@@ -237,7 +254,7 @@ test('gate-stamp stamps the tree only when it is clean and unchanged from begin 
   const stamped = () => existsSync(join(r.work, '.git', 'pbl-gates', `${r.git(r.work, 'rev-parse', 'HEAD^{tree}')}.check`))
 
   const start = r.run(r.work, 'bash', [stampScript, 'begin', 'check']).stdout.trim()
-  r.commitOn('main', 'moved', 'main')
+  r.commitOn('develop', 'moved', 'develop')
   assert.match(r.run(r.work, 'bash', [stampScript, 'end', 'check', start]).stderr, /HEAD moved/)
   assert.ok(!stamped())
   assert.match(r.run(r.work, 'bash', [stampScript, 'end', 'check']).stderr, /HEAD moved/, 'end without a start tree stamps nothing')
@@ -289,7 +306,7 @@ test('a move from code to docs is a code change', () => {
   mkdirSync(join(r.work, 'docs'), { recursive: true })
   r.git(r.work, 'mv', 'src/x.ts', 'docs/x.ts')
   r.git(r.work, 'commit', '-q', '-m', 'move')
-  r.git(r.work, 'checkout', '-q', 'main')
+  r.git(r.work, 'checkout', '-q', 'develop')
   r.git(r.work, 'merge', '-q', '--ff-only', 'claude/a')
   assert.match(r.lock('push', 'claude/a').stderr, /no passing `npm run check`/)
 })
@@ -300,7 +317,7 @@ test('commits that cancel out still go through gitleaks', () => {
   r.git(r.work, 'checkout', '-q', 'claude/a')
   r.git(r.work, 'rm', '-q', 'src/leak.ts')
   r.git(r.work, 'commit', '-q', '-m', 'remove')
-  r.git(r.work, 'checkout', '-q', 'main')
+  r.git(r.work, 'checkout', '-q', 'develop')
   r.git(r.work, 'merge', '-q', '--ff-only', 'claude/a')
   assert.equal(r.lock('acquire', 'claude/a').status, 0)
   const p = r.run(r.work, 'bash', [script, 'push', 'claude/a'], { STUB_GITLEAKS_EXIT: '1' })
@@ -332,7 +349,7 @@ test('a gitleaks or cargo-deny version other than the pin stops the push (F19)',
   const leaks = docs.run(docs.work, 'bash', [script, 'push', 'claude/a'], { STUB_GITLEAKS_VERSION: `${gitleaks}-other` })
   assert.equal(leaks.status, 1)
   assert.match(leaks.stderr, new RegExp(`gitleaks is ${esc(gitleaks)}-other, not the pinned ${esc(gitleaks)}`))
-  assert.notEqual(docs.git(docs.origin, 'rev-parse', 'main'), docs.git(docs.work, 'rev-parse', 'main'))
+  assert.notEqual(docs.git(docs.origin, 'rev-parse', 'develop'), docs.git(docs.work, 'rev-parse', 'develop'))
   const cargoDeny = pinned('cargo_deny_version')
   const code = ahead('src/app.ts')
   code.stamp('check')
@@ -354,7 +371,7 @@ test('.claude/settings.json counts as code, since two tools tests read it (#37)'
   const p = r.lock('push', 'claude/a')
   assert.equal(p.status, 1)
   assert.match(p.stderr, /no passing `npm run check`/)
-  assert.notEqual(r.git(r.origin, 'rev-parse', 'main'), r.git(r.work, 'rev-parse', 'main'))
+  assert.notEqual(r.git(r.origin, 'rev-parse', 'develop'), r.git(r.work, 'rev-parse', 'develop'))
 })
 
 test('other .claude files and docs/ records stay docs-only (#37)', () => {
@@ -366,7 +383,7 @@ test('other .claude files and docs/ records stay docs-only (#37)', () => {
   }
 })
 
-test('the pre-commit hook refuses a plain commit on main and lets branches and merge commits through (F34)', () => {
+test('the pre-commit hook refuses a plain commit on develop or main and lets branches and merge commits through (F34)', () => {
   const r = repo()
   r.git(r.work, 'config', 'core.hooksPath', hooksDir)
   writeFileSync(join(r.work, 'b'), 'b\n')
@@ -374,15 +391,17 @@ test('the pre-commit hook refuses a plain commit on main and lets branches and m
   const direct = r.run(r.work, 'git', ['commit', '-q', '-m', 'b'])
   assert.notEqual(direct.status, 0)
   assert.match(direct.stderr, /merge-lock/)
+  r.git(r.work, 'checkout', '-q', '-b', 'main')
+  assert.match(r.run(r.work, 'git', ['commit', '-q', '-m', 'b']).stderr, /merge-lock/)
   r.git(r.work, 'checkout', '-q', '-b', 'claude/b')
   writeFileSync(join(r.work, 'a'), 'b\n')
   r.git(r.work, 'add', 'a')
   r.git(r.work, 'commit', '-q', '-m', 'b')
-  // A conflicting merge into main is concluded with `git commit`, which runs the hook with MERGE_HEAD present.
-  r.git(r.work, 'checkout', '-q', '-b', 'claude/c', 'main')
+  // A conflicting merge into develop is concluded with `git commit`, which runs the hook with MERGE_HEAD present.
+  r.git(r.work, 'checkout', '-q', '-b', 'claude/c', 'develop')
   writeFileSync(join(r.work, 'a'), 'c\n')
   r.git(r.work, 'commit', '-q', '-am', 'c')
-  r.git(r.work, 'checkout', '-q', 'main')
+  r.git(r.work, 'checkout', '-q', 'develop')
   r.git(r.work, 'merge', '-q', '--ff-only', 'claude/b')
   assert.notEqual(r.run(r.work, 'git', ['merge', '-q', '--no-edit', 'claude/c']).status, 0)
   writeFileSync(join(r.work, 'a'), 'c\n')
@@ -394,13 +413,13 @@ test('the pre-commit hook refuses a plain commit on main and lets branches and m
 test('push warns when a ticket is referred to but never closed, and not when it is', () => {
   const r = ahead('docs/a.md')
   r.git(r.work, 'commit', '-q', '--allow-empty', '-m', 'Work on the thing\n\nRefs #7')
-  r.git(r.work, 'branch', '-f', 'claude/a', 'main')
+  r.git(r.work, 'branch', '-f', 'claude/a', 'develop')
   const open = r.lock('push', 'claude/a')
   assert.equal(open.status, 0, open.stderr)
   assert.match(open.stderr, /#7 \(Refs\) but never closes it/)
   r.git(r.work, 'commit', '-q', '--allow-empty', '-m', 'More\n\nRefs #8')
   r.git(r.work, 'commit', '-q', '--allow-empty', '-m', 'Finish\n\nCloses #8')
-  r.git(r.work, 'branch', '-f', 'claude/a', 'main')
+  r.git(r.work, 'branch', '-f', 'claude/a', 'develop')
   const closed = r.lock('push', 'claude/a')
   assert.equal(closed.status, 0, closed.stderr)
   assert.doesNotMatch(closed.stderr, /never closes/)
@@ -409,7 +428,7 @@ test('push warns when a ticket is referred to but never closed, and not when it 
 /** A linked worktree on `branch` with one commit touching `file`, as a session has. */
 function session(r, branch, file) {
   const wt = join(r.root, branch.replace('/', '-'))
-  r.git(r.work, 'worktree', 'add', '-q', '-b', branch, wt, 'main')
+  r.git(r.work, 'worktree', 'add', '-q', '-b', branch, wt, 'develop')
   mkdirSync(join(wt, file, '..'), { recursive: true })
   writeFileSync(join(wt, file), file + '\n')
   r.git(wt, 'add', file)
@@ -417,13 +436,13 @@ function session(r, branch, file) {
   return wt
 }
 
-test('docs merges a docs-only branch into main, pushes it and gives the lock back', () => {
+test('docs merges a docs-only branch into develop, pushes it and gives the lock back', () => {
   const r = repo()
   const wt = session(r, 'claude/d', 'docs/log.md')
   const out = r.run(wt, 'bash', [script, 'docs', 'claude/d', '--wait', '0'])
   assert.equal(out.status, 0, out.stderr)
-  assert.equal(r.git(r.origin, 'rev-parse', 'main'), r.git(r.work, 'rev-parse', 'main'))
-  assert.equal(r.git(r.work, 'show', 'main:docs/log.md'), 'docs/log.md')
+  assert.equal(r.git(r.origin, 'rev-parse', 'develop'), r.git(r.work, 'rev-parse', 'develop'))
+  assert.equal(r.git(r.work, 'show', 'develop:docs/log.md'), 'docs/log.md')
   assert.equal(r.lock('status').stdout.trim(), 'free')
 })
 
@@ -434,54 +453,54 @@ test('docs refuses a branch with code and takes no lock', () => {
   assert.notEqual(out.status, 0)
   assert.match(out.stderr, /more than docs/)
   assert.equal(r.lock('status').stdout.trim(), 'free')
-  assert.notEqual(r.git(r.origin, 'rev-parse', 'main'), r.git(wt, 'rev-parse', 'HEAD'))
+  assert.notEqual(r.git(r.origin, 'rev-parse', 'develop'), r.git(wt, 'rev-parse', 'HEAD'))
 })
 
-test('docs waits for nobody: a held lock stops it without touching main', () => {
+test('docs waits for nobody: a held lock stops it without touching develop', () => {
   const r = repo()
   const wt = session(r, 'claude/f', 'docs/x.md')
   assert.equal(r.lock('acquire', 'claude/other').status, 0)
-  const before = r.git(r.work, 'rev-parse', 'main')
+  const before = r.git(r.work, 'rev-parse', 'develop')
   const out = r.run(wt, 'bash', [script, 'docs', 'claude/f', '--wait', '0'])
   assert.notEqual(out.status, 0)
-  assert.equal(r.git(r.work, 'rev-parse', 'main'), before)
+  assert.equal(r.git(r.work, 'rev-parse', 'develop'), before)
   assert.equal(r.lock('status').stdout.trim(), 'claude/other')
 })
 
-test('docs stops before the lock when the branch does not contain origin/main, and main stays equal to origin', () => {
+test('docs stops before the lock when the branch does not contain origin/develop, and develop stays equal to origin', () => {
   const r = repo()
   const behind = session(r, 'claude/g', 'docs/g.md')
   const ahead2 = session(r, 'claude/h', 'docs/h.md')
   assert.equal(r.run(ahead2, 'bash', [script, 'docs', 'claude/h', '--wait', '0']).status, 0)
   const out = r.run(behind, 'bash', [script, 'docs', 'claude/g', '--wait', '0'])
   assert.notEqual(out.status, 0)
-  assert.match(out.stderr, /does not contain origin\/main/)
+  assert.match(out.stderr, /does not contain origin\/develop/)
   assert.equal(r.lock('status').stdout.trim(), 'free')
-  assert.equal(r.git(r.work, 'rev-parse', 'main'), r.git(r.origin, 'rev-parse', 'main'))
-  // After merging origin/main in its worktree the same branch goes through by fast-forward.
-  r.git(behind, 'merge', '-q', '--no-edit', 'origin/main')
+  assert.equal(r.git(r.work, 'rev-parse', 'develop'), r.git(r.origin, 'rev-parse', 'develop'))
+  // After merging origin/develop in its worktree the same branch goes through by fast-forward.
+  r.git(behind, 'merge', '-q', '--no-edit', 'origin/develop')
   assert.equal(r.run(behind, 'bash', [script, 'docs', 'claude/g', '--wait', '0']).status, 0)
-  assert.equal(r.git(r.origin, 'rev-parse', 'main'), r.git(behind, 'rev-parse', 'HEAD'))
+  assert.equal(r.git(r.origin, 'rev-parse', 'develop'), r.git(behind, 'rev-parse', 'HEAD'))
 })
 
-test('docs leaves an original checkout that is not on main untouched and releases the lock', () => {
+test('docs leaves an original checkout that is not on develop untouched and releases the lock', () => {
   const r = repo()
   const wt = session(r, 'claude/i', 'docs/i.md')
   r.git(r.work, 'checkout', '-q', '-b', 'scratch')
   const before = r.git(r.work, 'rev-parse', 'HEAD')
   const out = r.run(wt, 'bash', [script, 'docs', 'claude/i', '--wait', '0'])
   assert.notEqual(out.status, 0)
-  assert.match(out.stderr, /not on main/)
+  assert.match(out.stderr, /not on develop/)
   assert.equal(r.git(r.work, 'rev-parse', 'HEAD'), before)
   assert.equal(r.lock('status').stdout.trim(), 'free')
 })
 
-test('a failed docs push puts main back at origin and releases the lock', () => {
+test('a failed docs push puts develop back at origin and releases the lock', () => {
   const r = repo()
   const wt = session(r, 'claude/j', 'docs/j.md')
   const out = r.run(wt, 'bash', [script, 'docs', 'claude/j', '--wait', '0'], { STUB_GITLEAKS_EXIT: '1' })
   assert.notEqual(out.status, 0)
   assert.match(out.stderr, /back at/)
-  assert.equal(r.git(r.work, 'rev-parse', 'main'), r.git(r.origin, 'rev-parse', 'main'))
+  assert.equal(r.git(r.work, 'rev-parse', 'develop'), r.git(r.origin, 'rev-parse', 'develop'))
   assert.equal(r.lock('status').stdout.trim(), 'free')
 })

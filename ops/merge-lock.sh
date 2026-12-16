@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Merge lock for parallel sessions (friction log F18). The lock is a directory in the git common dir with an `owner`
-# file naming the branch that took it. Only that branch may release it, and `push` refuses commits on main that did not
+# file naming the branch that took it. Only that branch may release it, and `push` refuses commits on develop that did not
 # come from that branch. `push` is the merge gate, and there is no other (#27, F19: there is no CI).
 # It runs:
-#   every push           gitleaks over origin/main..main
+#   every push           gitleaks over origin/develop..develop
 #   a code push          a `check` stamp for HEAD's tree (ops/gate-stamp.sh), `npm run test:e2e`, cargo-deny and
 #                        `npm run build:public` with no dist/data left behind
 #   data or engine paths a `check-data` stamp as well
 # A code push changes a path outside docs-only (ops/paths.sh).
-# The pre-push hook (.githooks/pre-push) refuses a push to main that does not come from here.
+# The pre-push hook (.githooks/pre-push) refuses a push to develop that does not come from here.
 #
 #   ops/merge-lock.sh acquire <branch> [--wait SECONDS]   take the lock (exit 1 if another branch holds it)
-#   ops/merge-lock.sh push <branch>                       run in the original checkout on main: check, then push main
+#   ops/merge-lock.sh push <branch>                       run in the original checkout on develop: check, then push develop
 #   ops/merge-lock.sh release <branch>                    give the lock back (refused for any other branch)
 #   ops/merge-lock.sh status                              print the holder, or "free"
 #   ops/merge-lock.sh docs <branch> [--wait SECONDS]      a docs-only branch in one step: acquire, merge, push, release
@@ -75,13 +75,13 @@ need_stamp() {
 
 preflight() {
   local files f code=0 touches_data=0 tree
-  [ -n "$(git rev-list origin/main..main)" ] || return 0
+  [ -n "$(git rev-list origin/develop..develop)" ] || return 0
   if [ "$(clean_tree)" = dirty ]; then
     echo "merge-lock: the checkout is not clean, so e2e would not test the commit; not pushing" >&2
     git status --short >&2
     exit 1
   fi
-  files="$(git -c core.quotePath=false diff --no-renames --name-only origin/main main)"
+  files="$(git -c core.quotePath=false diff --no-renames --name-only origin/develop develop)"
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     docs_only_path "$f" || code=1
@@ -90,13 +90,13 @@ preflight() {
 
   command -v gitleaks >/dev/null || { echo "merge-lock: gitleaks is not installed (brew install gitleaks)" >&2; exit 1; }
   need_version gitleaks "$gitleaks_version" "$(gitleaks version 2>/dev/null || true)"
-  gitleaks git --redact --no-banner --log-opts="origin/main..main" . || { echo "merge-lock: gitleaks found a secret; not pushing" >&2; exit 1; }
+  gitleaks git --redact --no-banner --log-opts="origin/develop..develop" . || { echo "merge-lock: gitleaks found a secret; not pushing" >&2; exit 1; }
   [ "$code" = 1 ] || { echo "merge-lock: docs-only push, gitleaks only"; return 0; }
   # Before the long steps, so a version drift stops the push at once. `cargo deny` is what runs below, so ask it.
   command -v cargo-deny >/dev/null || { echo "merge-lock: cargo-deny is not installed (cargo install cargo-deny --version $cargo_deny_version --locked)" >&2; exit 1; }
   need_version cargo-deny "$cargo_deny_version" "$(cargo deny --version 2>/dev/null | sed -n 's/^cargo-deny //p' || true)"
 
-  tree="$(git rev-parse 'main^{tree}')"
+  tree="$(git rev-parse 'develop^{tree}')"
   need_stamp "$tree" check
   if [ "$touches_data" = 1 ]; then need_stamp "$tree" check-data; fi
   npm run test:e2e || { echo "merge-lock: e2e failed; not pushing" >&2; exit 1; }
@@ -112,11 +112,11 @@ preflight() {
 }
 
 # Ticket commits say `Refs #N` along the way and `Closes #N` on the last one (process.md "트래커와 커밋"); GitHub closes
-# the issue when that commit reaches main. A push that refers to a ticket and never closes it gets a warning, since a
+# the issue when that commit reaches develop. A push that refers to a ticket and never closes it gets a warning, since a
 # ticket left open holds back the tickets it blocks.
 ticket_warning() {
   local msgs refs closes n
-  msgs="$(git log --format=%B origin/main..main)"
+  msgs="$(git log --format=%B origin/develop..develop)"
   refs="$(grep -oiE 'refs #[0-9]+' <<< "$msgs" | grep -oE '[0-9]+' | sort -u || true)"
   closes="$(grep -oiE '(close[sd]?|fix(e[sd])?|resolve[sd]?) #[0-9]+' <<< "$msgs" | grep -oE '[0-9]+' | sort -u || true)"
   for n in $refs; do
@@ -124,27 +124,27 @@ ticket_warning() {
   done
 }
 
-# `docs` needs a branch that already contains origin/main and changes only docs-only paths, so main moves by
+# `docs` needs a branch that already contains origin/develop and changes only docs-only paths, so develop moves by
 # fast-forward and never gains a merge commit that is on neither side (the next `push` would call it foreign).
 docs_branch_ready() {
-  if ! git merge-base --is-ancestor origin/main "$branch"; then
-    echo "merge-lock: $branch does not contain origin/main; merge origin/main into it in its worktree, then run docs again" >&2
+  if ! git merge-base --is-ancestor origin/develop "$branch"; then
+    echo "merge-lock: $branch does not contain origin/develop; merge origin/develop into it in its worktree, then run docs again" >&2
     exit 1
   fi
-  if ! docs_only_between origin/main "$branch"; then
+  if ! docs_only_between origin/develop "$branch"; then
     echo "merge-lock: $branch changes more than docs; use acquire, the gates and push (process.md)" >&2
     exit 1
   fi
 }
 
-# Fast-forwards main in the original checkout to $branch and pushes it, under the lock. Every step checks its own
-# result: the caller runs this in an `if`, where bash turns `set -e` off. A failed push puts main back where it was
-# (`reset --keep` only moves our own fast-forward and refuses to touch local changes), so the next holder finds main
+# Fast-forwards develop in the original checkout to $branch and pushes it, under the lock. Every step checks its own
+# result: the caller runs this in an `if`, where bash turns `set -e` off. A failed push puts develop back where it was
+# (`reset --keep` only moves our own fast-forward and refuses to touch local changes), so the next holder finds develop
 # equal to origin.
 docs_merge_push() {
   local origin_checkout="$1" self="$2" before
-  if [ "$(git -C "$origin_checkout" branch --show-current)" != main ]; then
-    echo "merge-lock: the original checkout $origin_checkout is not on main; not merging" >&2
+  if [ "$(git -C "$origin_checkout" branch --show-current)" != develop ]; then
+    echo "merge-lock: the original checkout $origin_checkout is not on develop; not merging" >&2
     return 1
   fi
   if [ "$(cd "$origin_checkout" && clean_tree)" = dirty ]; then
@@ -152,19 +152,19 @@ docs_merge_push() {
     git -C "$origin_checkout" status --short >&2
     return 1
   fi
-  git -C "$origin_checkout" fetch -q origin main || return 1
+  git -C "$origin_checkout" fetch -q origin develop || return 1
   docs_branch_ready_or_return || return 1
-  if ! git -C "$origin_checkout" merge -q --ff-only origin/main; then
-    echo "merge-lock: main in the original checkout has commits origin does not; tell the orchestrator" >&2
+  if ! git -C "$origin_checkout" merge -q --ff-only origin/develop; then
+    echo "merge-lock: develop in the original checkout has commits origin does not; tell the orchestrator" >&2
     return 1
   fi
   before="$(git -C "$origin_checkout" rev-parse HEAD)" || return 1
   git -C "$origin_checkout" merge -q --ff-only "$branch" || return 1
   if (cd "$origin_checkout" && bash "$self" push "$branch"); then return 0; fi
   if git -C "$origin_checkout" reset -q --keep "$before"; then
-    echo "merge-lock: not pushed; main in the original checkout is back at ${before:0:12}" >&2
+    echo "merge-lock: not pushed; develop in the original checkout is back at ${before:0:12}" >&2
   else
-    echo "merge-lock: not pushed, and main in the original checkout could not go back to ${before:0:12}; tell the orchestrator" >&2
+    echo "merge-lock: not pushed, and develop in the original checkout could not go back to ${before:0:12}; tell the orchestrator" >&2
   fi
   return 1
 }
@@ -204,28 +204,28 @@ case "$cmd" in
   push)
     need_branch
     need_owner
-    if [ "$(git branch --show-current)" != main ]; then
-      echo "merge-lock: run push in the original checkout with main checked out" >&2
+    if [ "$(git branch --show-current)" != develop ]; then
+      echo "merge-lock: run push in the original checkout with develop checked out" >&2
       exit 1
     fi
-    git fetch -q origin main
-    foreign="$(git rev-list main ^origin/main ^"$branch")"
+    git fetch -q origin develop
+    foreign="$(git rev-list develop ^origin/develop ^"$branch")"
     if [ -n "$foreign" ]; then
-      echo "merge-lock: main has commits that are not on $branch; not pushing:" >&2
+      echo "merge-lock: develop has commits that are not on $branch; not pushing:" >&2
       # shellcheck disable=SC2086 # one sha per word
       git log --oneline --no-walk $foreign >&2
       exit 1
     fi
     preflight
     ticket_warning
-    PBL_MERGE_LOCK_PUSH=1 git push origin main
+    PBL_MERGE_LOCK_PUSH=1 git push origin develop
     ;;
   docs)
     need_branch
     wait=600
     if [ "${3:-}" = "--wait" ]; then wait="${4:?--wait needs seconds}"; fi
     git rev-parse -q --verify "refs/heads/$branch" >/dev/null || { echo "merge-lock: no local branch $branch" >&2; exit 1; }
-    git fetch -q origin main
+    git fetch -q origin develop
     docs_branch_ready
     self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
     origin_checkout="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"

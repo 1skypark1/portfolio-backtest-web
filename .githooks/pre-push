@@ -1,11 +1,22 @@
 #!/usr/bin/env bash
-# Refuses a push to main that does not come from `ops/merge-lock.sh push` (friction log F18, F31). Branch pushes pass.
-# Enabled once per clone: git config core.hooksPath .githooks
+# Refuses a push to develop that does not come from `ops/merge-lock.sh push` (friction log F18, F31), and a push to main
+# of anything that is not already on origin/develop: main holds released code only and moves by fast-forward to a release
+# tag (docs/harness/process.md "브랜치"), so every commit on it went through the develop gate. Neither branch may be
+# deleted. Other branches pass. Enabled once per clone: git config core.hooksPath .githooks
 set -euo pipefail
 
-while read -r _local_ref _local_sha remote_ref _remote_sha; do
-  if [ "$remote_ref" = refs/heads/main ] && [ "${PBL_MERGE_LOCK_PUSH:-}" != 1 ]; then
-    echo "pre-push: push main with ops/merge-lock.sh push <branch> (it holds the lock and runs the gate first)" >&2
+while read -r _local_ref local_sha remote_ref _remote_sha; do
+  case "$remote_ref" in refs/heads/develop|refs/heads/main) ;; *) continue ;; esac
+  if [[ "$local_sha" =~ ^0+$ ]]; then
+    echo "pre-push: $remote_ref is not deleted (docs/harness/process.md)" >&2
+    exit 1
+  fi
+  if [ "$remote_ref" = refs/heads/develop ] && [ "${PBL_MERGE_LOCK_PUSH:-}" != 1 ]; then
+    echo "pre-push: push develop with ops/merge-lock.sh push <branch> (it holds the lock and runs the gate first)" >&2
+    exit 1
+  fi
+  if [ "$remote_ref" = refs/heads/main ] && ! git merge-base --is-ancestor "$local_sha" refs/remotes/origin/develop; then
+    echo "pre-push: main takes only commits that are already on origin/develop; land the work on develop first (docs/harness/process.md)" >&2
     exit 1
   fi
 done

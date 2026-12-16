@@ -27,7 +27,7 @@
    ```bash
    cd ~/Projects/portfolio-backtest-web && git status -sb
    ```
-   첫 줄이 `## main...origin/main`이면 된다. 설치된 게이트웨이는 `/usr/local/lib/pbl`의 설치본으로 돌기 때문에 이 체크아웃과 무관하다.
+   첫 줄이 `## develop...origin/develop`이면 된다. 설치된 게이트웨이는 `/usr/local/lib/pbl`의 설치본으로 돌기 때문에 이 체크아웃과 무관하다.
 2. 계획만 본다(dry run, 아무것도 쓰지 않는다).
    ```bash
    ops/install-auto-update.sh

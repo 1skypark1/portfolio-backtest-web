@@ -208,6 +208,17 @@ test('.paradev/config.toml installs, sets up, runs dev and archives, local only'
   assert.doesNotMatch(config, /update_data|data\/(raw|normalized)|public\/data/, 'the real data is never put in a workspace');
 });
 
+test('orca.yaml runs the same install, setup and archive steps as .paradev/config.toml', () => {
+  const config = readFileSync(join(repo, '.paradev', 'config.toml'), 'utf8');
+  const section = (name) => new RegExp(`^\\[${name}\\][^\\n]*\\n((?:(?!\\[)[^\\n]*\\n?)*)`, 'm').exec(config)[1];
+  const commands = (name) => [...section(name).matchAll(/"([^"\n]+)"/g)].map((m) => m[1]);
+  const orca = readFileSync(join(repo, 'orca.yaml'), 'utf8');
+  const script = (name) => new RegExp(`^  ${name}: \\|\\n((?:    [^\\n]*\\n?)+)`, 'm').exec(orca)[1].trim().split(/\n\s*/);
+  assert.deepEqual(script('setup'), [...commands('install'), ...commands('setup')]);
+  assert.deepEqual(script('archive'), commands('archive'));
+  assert.doesNotMatch(orca, /environmentRecipes/, 'no cloud or VM environment');
+});
+
 test('the personal override, the workspace env file and the port registry are ignored by git', () => {
   for (const path of ['.paradev/config.local.toml', '.runtime/paradev.env', '.runtime/paradev/ports.json']) {
     const run = spawnSync('git', ['check-ignore', '-q', path], { cwd: repo });
