@@ -244,6 +244,7 @@ impl Gateway {
             (now, reads)
         };
         if reads.stopped && !ignore_stops {
+            self.send_notifications(notify);
             return CheckReport {
                 skipped: true,
                 ..Default::default()
@@ -254,6 +255,7 @@ impl Gateway {
             // no keys yet: nothing can be read. Not an error and not worth a durable CHECK every beat; the scheduler is told
             // so it asks again in five minutes
             self.sched.lock().unwrap().record(kind, now, None, false);
+            self.send_notifications(notify);
             return CheckReport {
                 codes: vec![Code::BrokerUnavailable],
                 skipped: true,

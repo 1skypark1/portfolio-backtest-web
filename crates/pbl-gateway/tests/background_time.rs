@@ -6,7 +6,7 @@ mod common;
 
 use common::*;
 use pbl_account::code::Code;
-use pbl_account::event::{Event, SessionsRevoked};
+use pbl_account::event::{Event, Halt, HaltBy, SessionsRevoked};
 use pbl_account::time::Millis;
 use pbl_gateway::clock::{GwClock, ManualGwClock};
 use pbl_gateway::core::Core;
@@ -196,6 +196,31 @@ async fn a_stop_that_waited_writes_the_held_back_halt() {
     stopped.await.unwrap();
 
     halt_written_at(&gw, T0 + WAIT);
+}
+
+/// H6: the check that writes the halt announces it, also when it goes no further: the reads are stopped (H3), or there is no broker.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_that_makes_no_read_announces_the_halt_it_wrote() {
+    for reads_stopped in [true, false] {
+        let h = start(fixed()).await;
+        if reads_stopped {
+            let halt = Halt {
+                codes: vec![Code::IpNotAllowed],
+                by: HaltBy::System,
+                order_ids: None,
+            };
+            let mut core = h.gw.core.lock().unwrap();
+            core.commit(Millis(T0), &Event::Halt(halt)).unwrap();
+        } else {
+            *h.gw.broker.write().unwrap() = None;
+        }
+        hold_back_a_halt(&mut h.gw.core.lock().unwrap());
+
+        assert!(h.check(CheckKind::Regular).await.skipped);
+
+        assert_eq!(h.count("NOTIFY_SENT"), 1);
+        assert_eq!(h.push.kinds(), vec![Kind::Attention], "{reads_stopped}");
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
