@@ -93,6 +93,7 @@ pub struct PendingTarget {
 /// What the first reconcile saw on the lists when it stopped at orders (L8). The holdings may have lacked these fills (R7).
 #[derive(Clone, Debug)]
 pub struct FirstHalt {
+    /// The time of its observation, which the waits run from.
     pub at: Millis,
     /// The filled quantity per order. The ledger does not say when an order was filled.
     pub fills: BTreeMap<String, u64>,
@@ -685,7 +686,7 @@ impl LedgerView {
         // no other reconcile has this code
         if r.codes.contains(&Code::UnknownOrder) {
             self.first_halt = Some(FirstHalt {
-                at,
+                at: self.seen_at(at),
                 fills: self.order_fills.clone(),
             });
         }
