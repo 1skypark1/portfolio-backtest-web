@@ -18,6 +18,11 @@
 - 넓힘의 시험: `crates/pbl-gateway/tests/request_time.rs` 8개. 요청이 잠금을 기다리는 동안 10초 늦은 이벤트를 쓴다. 등록과 승인은 기다리는 동안 만료도 지나게 한다. 모두 고치기 전에 실패했다(등록 알림은 기록과 발송이 빠지고 나머지는 `LEDGER_WRITE_FAILED`).
 - 남긴 것(소유자 요청이 아님, `engine.rs`와 `run.rs`): `tick`과 점검 시작의 밀린 정지 쓰기, 읽기에 실패한 점검의 기록, 종료 때의 밀린 정지 쓰기도 잠금 전에 시각을 잰다. #107의 브랜치도 이 자리는 바꾸지 않았다. 시작 때의 쓰기는 다른 작업이 돌기 전이라 해당하지 않는다.
 - 넓힌 뒤 검사: `npm run check` 통과: Vitest 1031 통과·43 건너뜀, Rust 863 통과·무시 0, pytest 954 통과·30 건너뜀, 도구 315 통과·건너뜀 0.
+- 1차 검토: 차단 0, 수정 권장 1. 재개가 첫 잠금을 기다리는 동안 늦게 온 정지가 잠금을 먼저 잡으면, 재개가 그 정지까지 센 수를 읽어 정지를 풀었다(검토자가 재현).
+- 검토 반영: 정지 요청의 수를 `Gateway`의 원자 값으로 옮기고, 재개는 어떤 잠금보다 먼저 그 수를 읽는다(고침 1의 "첫 확인 때"를 대신한다). 늘리기와 비교는 전처럼 `core` 잠금 안에서 한다. 재개를 시작(`begin_resume`, 잠금 없음)과 실행(`ResumeRequest::run`)으로 나눠, 정지가 잠금을 쥔 동안 재개가 이미 시작됐다는 것을 시험이 확인할 수 있다.
+- 반영의 시험: `a_halt_that_gets_the_lock_before_a_resume_that_began_earlier_refuses_it`. 순서가 정해져 있어 시간에 기대지 않고, 고치기 전에 매번 실패했다.
+- 남긴 것(밀린 정지 쓰기, 실패한 점검의 기록, 종료)은 [#110](https://github.com/1skypark1/portfolio-backtest-web/issues/110)이 다룬다.
+- 반영 뒤 검사(`develop`의 #96을 합친 뒤): `cargo test --locked -p pbl-gateway` 412 통과·무시 0, clippy와 fmt 통과. 나머지는 PR의 CI가 돈다.
 
 ## 2026-12-18 · #96 나누어 돌아온 체결의 기다림 (Claude Opus 5.5 high, Orca 워커)
 
