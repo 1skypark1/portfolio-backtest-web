@@ -404,6 +404,19 @@ test('a commit message cannot imitate the scanner\'s markers to hide what follow
   assert.match(out.stderr, /a\.md line 1/)
 })
 
+test('an anchored pattern on a path or a ref name does not make the refusal print it', () => {
+  const r = repo()
+  writeFileSync(r.blocklist, `^${WORD}\\.md$\n^refs/heads/claude/${WORD}$\n`)
+  r.git(r.work, 'checkout', '-q', '-b', `claude/${WORD}`)
+  r.commit(`${WORD}.md`, 'fine\n')
+  r.commit('other.md', 'fine\n')
+  const out = r.push('origin', `claude/${WORD}`)
+  assert.notEqual(out.status, 0)
+  assert.ok(!out.stderr.includes(WORD), out.stderr)
+  assert.match(out.stderr, /ref #1: ref name/)
+  assert.match(out.stderr, /path of changed file #1/)
+})
+
 test('a destination whose refs cannot be listed refuses the push', () => {
   const r = repo()
   r.git(r.work, 'checkout', '-q', '-b', 'claude/l')

@@ -27,13 +27,21 @@ trap 'rm -rf "$tmp"' EXIT
 
 # A finding is kept twice, in step: the full place, and a safe one that names no path or ref. The full place is printed
 # unless it matches the word list itself (a file or branch named after a listed word would print the value).
+# $3 is the path in the finding ("" if none), $4 the ref name. Whether a place is unsafe is decided on those two alone, so
+# an anchored pattern (^name$) is judged against the name and not against the sentence around it.
 findings="$tmp/findings"
 findings_safe="$tmp/findings-safe"
+findings_name="$tmp/findings-name"
+findings_ref="$tmp/findings-ref"
 : > "$findings"
 : > "$findings_safe"
+: > "$findings_name"
+: > "$findings_ref"
 add_finding() {
   printf '%s\n' "$1" >> "$findings"
   printf '%s\n' "$2" >> "$findings_safe"
+  printf '%s\n' "${3:-}" >> "$findings_name"
+  printf '%s\n' "${4:-$remote_ref}" >> "$findings_ref"
 }
 
 refuse() {
@@ -86,15 +94,14 @@ elif [ -f "$here/../.gitleaks.toml" ]; then
   gitleaks_common+=(--config "$here/../.gitleaks.toml") # a worktree cut before the project's rules existed
 fi
 
-# The refs the destination has, as commit shas this clone also has. Everything reachable from them is not new.
+# The refs the destination has, as commit shas this clone also has. Everything reachable from them is not new. A tip this
+# clone lacks cannot be used, so a clone that is behind the remote scans more than needed and may refuse: git fetch fixes it.
 remote_tips=()
-if ! remote_refs="$(git ls-remote "$remote_url" 2>/dev/null)"; then
-  refuse "cannot list the refs of the destination, so the new commits are unknown; not pushing"
-fi
-while IFS=$'\t' read -r sha _; do
-  [ -n "$sha" ] || continue
-  if git cat-file -e "$sha^{commit}" 2>/dev/null; then remote_tips+=("$sha"); fi
-done <<< "$remote_refs"
+git ls-remote "$remote_url" > "$tmp/remote-refs" || refuse "cannot list the refs of the destination, so the new commits are unknown; not pushing"
+cut -f1 "$tmp/remote-refs" | sed 's/$/^{commit}/' | git cat-file --batch-check > "$tmp/remote-tips" 2>/dev/null || true
+while read -r sha type _; do
+  [ "$type" = commit ] && remote_tips+=("$sha")
+done < "$tmp/remote-tips"
 
 # Runs gitleaks and records what it found. $1 is `commits` or `messages`; the rest are the gitleaks arguments.
 run_gitleaks() {
@@ -107,32 +114,34 @@ run_gitleaks() {
       [ -n "$line" ] || continue
       rule="${line%% *}"; rest="${line#* }"; place="${rest%% commit *}"; sha="${rest##* commit }"
       if [ "$kind" = messages ]; then
-        add_finding "  $remote_ref: gitleaks rule $rule in a commit message" "  ref #$ref_no: gitleaks rule $rule in a commit message"
+        add_finding "  $remote_ref: gitleaks rule $rule in a commit message" "  ref #$ref_no: gitleaks rule $rule in a commit message" ""
       else
-        add_finding "  $remote_ref: gitleaks rule $rule at $place in commit ${sha:0:12}" "  ref #$ref_no: gitleaks rule $rule in commit ${sha:0:12}"
+        add_finding "  $remote_ref: gitleaks rule $rule at $place in commit ${sha:0:12}" "  ref #$ref_no: gitleaks rule $rule in commit ${sha:0:12}" "${place%:*}"
       fi
     done < "$tmp/report"
-    [ -s "$tmp/report" ] || add_finding "  $remote_ref: gitleaks found a secret" "  ref #$ref_no: gitleaks found a secret"
+    [ -s "$tmp/report" ] || add_finding "  $remote_ref: gitleaks found a secret" "  ref #$ref_no: gitleaks found a secret" ""
   elif [ "$rc" -ne 0 ]; then
     refuse "gitleaks failed (exit $rc), so ref #$ref_no is not checked; not pushing"
   fi
 }
 
-# Records the place of every line of $tmp/texts that matches the list. $tmp/locs and $tmp/safe are in step with it.
+# Records the place of every line of $tmp/texts that matches the list. $tmp/locs, $tmp/safe and $tmp/names are in step with it.
 scan_texts() {
   [ -s "$tmp/texts" ] || return 0
   list_hits "$tmp/texts" > "$tmp/hits"
   [ -s "$tmp/hits" ] || return 0
-  awk 'FILENAME == ARGV[1] { loc[FNR] = $0; next } FILENAME == ARGV[2] { safe[FNR] = $0; next } { print loc[$1] "\t" safe[$1] }' \
-    "$tmp/locs" "$tmp/safe" "$tmp/hits" > "$tmp/pairs"
-  while IFS=$'\t' read -r full safe; do add_finding "$full" "$safe"; done < "$tmp/pairs"
+  awk 'FILENAME == ARGV[1] { loc[FNR] = $0; next } FILENAME == ARGV[2] { safe[FNR] = $0; next } FILENAME == ARGV[3] { name[FNR] = $0; next } { print loc[$1] "\t" safe[$1] "\t" name[$1] }' \
+    "$tmp/locs" "$tmp/safe" "$tmp/names" "$tmp/hits" > "$tmp/pairs"
+  while IFS=$'\t' read -r full safe name; do add_finding "$full" "$safe" "$name"; done < "$tmp/pairs"
 }
 
-# Appends one text to check, with the place to print for it and the place to print when the first would show a value.
+# Appends one text to check, with the place to print for it, the place to print when the first would show a value, and
+# the path it names ("" if none).
 add_text() {
   printf '%s\n' "$1" >> "$tmp/texts"
   printf '%s\n' "$2" >> "$tmp/locs"
   printf '%s\n' "$3" >> "$tmp/safe"
+  printf '%s\n' "${4:-}" >> "$tmp/names"
 }
 
 # git's pre-push lines are read up front: nothing started below may consume them. A push with nothing to send gives none.
@@ -169,7 +178,7 @@ while read -r _local_ref local_sha remote_ref _remote_sha; do
   fi
 
   [ -n "$patterns" ] || continue
-  : > "$tmp/texts"; : > "$tmp/locs"; : > "$tmp/safe"
+  : > "$tmp/texts"; : > "$tmp/locs"; : > "$tmp/safe"; : > "$tmp/names"
   add_text "$remote_ref" "  $remote_ref: ref name" "  ref #$ref_no: ref name"
 
   if [ "$(git cat-file -t "$local_sha" 2>/dev/null)" = tag ]; then
@@ -185,20 +194,21 @@ while read -r _local_ref local_sha remote_ref _remote_sha; do
     git -c core.quotePath=false log --no-color --text --no-ext-diff --no-textconv --no-renames -U0 --cc \
       --format="${mark}C %H"$'\n'"${mark}A %an <%ae>"$'\n'"${mark}K %cn <%ce>"$'\n'"${mark}M"$'\n%B\n'"${mark}D" "${range[@]}" \
       | LC_ALL=C tr -d '\000' > "$tmp/log" || refuse "cannot read the commits ref #$ref_no would add; not pushing"
-    LC_ALL=C awk -v mark="$mark" -v ref="$remote_ref" -v refno="$ref_no" -v texts="$tmp/texts" -v locs="$tmp/locs" -v safe="$tmp/safe" '
-      function emit(where, safewhere, text) {
+    LC_ALL=C awk -v mark="$mark" -v ref="$remote_ref" -v refno="$ref_no" -v texts="$tmp/texts" -v locs="$tmp/locs" -v safe="$tmp/safe" -v names="$tmp/names" '
+      function emit(where, safewhere, text, name) {
+        print name >> names
         print text >> texts
         print "  " ref ": commit " short " " where >> locs
         print "  ref #" refno ": commit " short " " safewhere >> safe
       }
       # The path of a file the commit adds or changes is reported once its header is known not to be a deletion.
-      function flush() { if (pend) emit("path " path, "path of changed file #" fileno, path); pend = 0 }
+      function flush() { if (pend) emit("path " path, "path of changed file #" fileno, path, path); pend = 0 }
       index($0, mark "C ") == 1 { flush(); short = substr($0, length(mark) + 4, 12); sect = "hdr"; fileno = 0; next }
-      index($0, mark "A ") == 1 { emit("author", "author", substr($0, length(mark) + 3)); next }
-      index($0, mark "K ") == 1 { emit("committer", "committer", substr($0, length(mark) + 3)); next }
+      index($0, mark "A ") == 1 { emit("author", "author", substr($0, length(mark) + 3), ""); next }
+      index($0, mark "K ") == 1 { emit("committer", "committer", substr($0, length(mark) + 3), ""); next }
       $0 == mark "M" { sect = "msg"; next }
       $0 == mark "D" { sect = "diff"; inhunk = 0; pend = 0; next }
-      sect == "msg" { emit("message", "message", $0); next }
+      sect == "msg" { emit("message", "message", $0, ""); next }
       sect != "diff" { next }
       /^diff --git / {
         flush(); inhunk = 0; fileno++; pend = 1
@@ -222,7 +232,7 @@ while read -r _local_ref local_sha remote_ref _remote_sha; do
         head = substr($0, 1, np); added = 1; removed = 0
         for (i = 1; i <= np; i++) { c = substr(head, i, 1); if (c != "+") added = 0; if (c == "-") removed = 1 }
         if (!removed) lineno++
-        if (added) emit("file " path " line " lineno, "changed file #" fileno " line " lineno, substr($0, np + 1))
+        if (added) emit("file " path " line " lineno, "changed file #" fileno " line " lineno, substr($0, np + 1), path)
       }
       END { flush() }
     ' "$tmp/log" || refuse "cannot scan the commits ref #$ref_no would add; not pushing"
@@ -232,14 +242,17 @@ while read -r _local_ref local_sha remote_ref _remote_sha; do
 done <<< "$refs"
 
 if [ -s "$findings" ]; then
-  # Print the full place, except where it would print a listed word: there the safe place stands in.
+  # Print the full place, except where its path or ref name is on the list: there the safe place stands in.
   : > "$tmp/unsafe"
-  if [ -n "$patterns" ]; then list_hits "$findings" > "$tmp/unsafe"; fi
+  if [ -n "$patterns" ]; then
+    { list_hits "$findings_name"; list_hits "$findings_ref"; } | sort -un > "$tmp/unsafe"
+  fi
   {
     echo "pre-push: refused. This push would publish content that must not leave this machine:"
     awk 'FILENAME == ARGV[1] { unsafe[$1] = 1; next } FILENAME == ARGV[2] { full[FNR] = $0; next } { print (FNR in unsafe) ? $0 : full[FNR] }' \
       "$tmp/unsafe" "$findings" "$findings_safe" | sort -u
     echo "pre-push: fix or rewrite the commits above (the values are not printed), then push again. The word list is $blocklist; a gitleaks rule is in .gitleaks.toml."
+    echo "pre-push: if those commits are already on the remote, this clone is behind it: git fetch, then push again."
   } >&2
   exit 1
 fi
