@@ -69,7 +69,7 @@ pub fn order_window(view: &dyn LedgerState, now: Millis) -> OrderWindow {
         .creation_trading_date()
         .unwrap_or_else(|| nytime::ny_date(now));
     let last = view.reconcile_mark().map(|r| nytime::ny_date(r.at));
-    let open = view.oldest_live_order_at().map(nytime::ny_date);
+    let open = view.oldest_live_order_day();
     let from = closed_query_from(last, open, creation);
     let today_kst = TradingDate::parse(&nytime::kst_date_string(now)).unwrap_or(from);
     let covering = nytime::date_of_day(nytime::day_number(from) - 1);

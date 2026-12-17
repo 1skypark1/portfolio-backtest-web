@@ -197,14 +197,12 @@ pub trait LedgerState {
     fn pending_target(&self) -> Option<&PendingTarget>;
     fn effective_target(&self) -> Option<&Target>;
     fn has_unknown_orders(&self) -> bool;
-    /// When the oldest order that is not final was placed (or recorded, when its time is not known) (R4).
-    fn oldest_live_order_at(&self) -> Option<Millis>;
+    /// The New York day of the oldest order that is not final (R4).
+    fn oldest_live_order_day(&self) -> Option<TradingDate>;
     /// The KST day on which the oldest order was placed whose fill, as the lists last showed it, is not the baseline's or not in
     /// the baseline at all (R4). The next `RECONCILE` takes every such fill into the baseline, so there is none after it.
     fn oldest_unbaselined_order_kst_day(&self) -> Option<TradingDate>;
-    /// The KST day on which an order was placed (R4). The ledger has no order time for an order matched to a plan: its day here is
-    /// the plan's New York day (P13), which is its KST day or the one before (the day it was recorded, when the plan is not known
-    /// either). `None` when the ledger does not know the order.
+    /// The KST day of an order (R4). `None` when the ledger does not know the order.
     fn order_kst_day(&self, order_id: &str) -> Option<TradingDate>;
     /// R5 without `POSITION_ACK`.
     fn position_unexplained(&self) -> bool;
@@ -321,6 +319,18 @@ impl LedgerView {
     fn matched_plan_day(&self, order_id: &str) -> Option<TradingDate> {
         let (plan_id, _) = self.matched_leg_of(order_id)?;
         self.plans.get(plan_id).map(|p| p.trading_date)
+    }
+
+    /// The day an order was placed on (R4), where `day_of` gives the day of a time in the zone that the caller counts in. The
+    /// ledger has no order time for an order matched to a plan: its day is the plan's New York day (P13), which is its KST day or the
+    /// one before. With neither it is the day the order was recorded.
+    fn order_day(&self, o: &OrderRec, day_of: impl Fn(Millis) -> TradingDate) -> TradingDate {
+        match o.ordered_at {
+            Some(at) => day_of(at),
+            None => self
+                .matched_plan_day(&o.order_id)
+                .unwrap_or_else(|| day_of(o.recorded_at)),
+        }
     }
 
     pub fn halted(&self) -> bool {
@@ -798,11 +808,11 @@ impl LedgerState for LedgerView {
         LedgerView::has_unknown_orders(self)
     }
 
-    fn oldest_live_order_at(&self) -> Option<Millis> {
+    fn oldest_live_order_day(&self) -> Option<TradingDate> {
         self.orders
             .values()
             .filter(|o| !o.tracked.state.is_terminal())
-            .map(|o| o.ordered_at.unwrap_or(o.recorded_at))
+            .map(|o| self.order_day(o, crate::nytime::ny_date))
             .min()
     }
 
@@ -816,15 +826,10 @@ impl LedgerState for LedgerView {
     }
 
     fn order_kst_day(&self, order_id: &str) -> Option<TradingDate> {
-        let kst_day =
-            |at| TradingDate::parse(&crate::nytime::kst_date_string(at)).expect("kst date");
         let order = self.orders.get(order_id)?;
-        Some(match order.ordered_at {
-            Some(at) => kst_day(at),
-            None => self
-                .matched_plan_day(order_id)
-                .unwrap_or_else(|| kst_day(order.recorded_at)),
-        })
+        Some(self.order_day(order, |at| {
+            TradingDate::parse(&crate::nytime::kst_date_string(at)).expect("kst date")
+        }))
     }
 
     fn position_unexplained(&self) -> bool {
