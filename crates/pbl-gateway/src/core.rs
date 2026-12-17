@@ -228,7 +228,10 @@ impl Core {
     /// Tries to write the halts that were raised while the ledger could not take them. Returns true when they are in the ledger,
     /// also when only the anchor of that write failed: they are not written again, and the failed anchor is a halt of its own
     /// unless the ledger has that one in force. Halts that the ledger refuses stay in memory for the next try.
+    /// An anchor that is still behind is tried again first, also when no halt is held back: then no other write may come for long.
     pub fn flush_system_halts(&mut self, now: Millis) -> bool {
+        // a failure adds nothing: the write that left the anchor behind has raised its halt
+        let _ = self.ledger.retry_anchor();
         let pending: Vec<Code> = self.memory_halts.iter().copied().collect();
         if pending.is_empty() {
             return false;

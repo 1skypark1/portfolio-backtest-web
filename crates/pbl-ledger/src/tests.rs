@@ -1250,6 +1250,30 @@ fn an_anchor_failure_after_a_batch_commit_keeps_the_whole_batch() {
     l.verify().unwrap();
 }
 
+#[test]
+fn a_failed_anchor_write_is_retried_without_an_event() {
+    let t = Tmp::new();
+    let mut l = fresh(&t);
+    let anchored = || parse_anchor(&fs::read_to_string(t.path().join(ANCHOR_FILE)).unwrap());
+    let genesis = l.tip();
+    fs::create_dir(t.path().join(ANCHOR_TMP)).unwrap();
+    l.append(T0 + 1, "CHECK", 1, b"{}").unwrap_err();
+    l.append_all(T0 + 2, &batch3()).unwrap_err();
+    assert_eq!(l.retry_anchor().unwrap_err().code(), "LEDGER_WRITE_FAILED");
+    assert_eq!(anchored(), Some(genesis));
+
+    fs::remove_dir(t.path().join(ANCHOR_TMP)).unwrap();
+    let tip = l.tip();
+    l.retry_anchor().unwrap();
+    assert_eq!((tip.0, l.tip()), (5, tip));
+    assert_eq!(anchored(), Some(tip));
+
+    // nothing is behind any more, so the anchor is left alone
+    fs::remove_file(t.path().join(ANCHOR_FILE)).unwrap();
+    l.retry_anchor().unwrap();
+    assert!(!t.path().join(ANCHOR_FILE).exists());
+}
+
 const BATCH_KILL_CHILD_ENV: &str = "PBL_LEDGER_BATCH_KILL_CHILD_DIR";
 const KILL_BATCH: u64 = 3;
 

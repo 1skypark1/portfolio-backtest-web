@@ -8,9 +8,11 @@ use pbl_account::code::Code;
 use pbl_account::event::{Event, Halt, HaltBy, Resume, SessionsRevoked};
 use pbl_account::time::Millis;
 use pbl_gateway::clock::GwClock;
+use pbl_gateway::core::Core;
 use pbl_gateway::schedule::CheckKind;
 use pbl_notify::Kind;
 use pbl_toss_fake::Scenario;
+use std::path::{Path, PathBuf};
 
 /// The first millisecond the ledger cannot hold (year 10000): any write at this time is refused before anything is written.
 const BEYOND_LEDGER: Millis = Millis(253_402_300_800_000);
@@ -176,4 +178,48 @@ async fn a_resume_waits_for_the_anchor() {
     }
     assert!(!core.view.halted());
     assert_eq!(core.memory_halt_codes(), [Code::LedgerWriteFailed]);
+}
+
+/// The ledger's files as they are now, to put back later: a database that lost its newest events.
+fn database(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    ["ledger.db", "ledger.db-wal"]
+        .map(|name| dir.join(name))
+        .into_iter()
+        .filter(|path| path.exists())
+        .map(|path| (path.clone(), std::fs::read(path).unwrap()))
+        .collect()
+}
+
+/// The anchor is what shows that the newest events are missing (L5). Once the disk is well again the next beat brings it up to
+/// the last event, and that adds no event.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_beat_after_the_anchor_recovers_protects_what_was_written_without_it() {
+    let h = idle().await;
+    let before_the_halt = database(&h.dir);
+    refuse_a_write(&h);
+    block_anchor(&h);
+    for _ in 0..4 {
+        h.gw.tick();
+        h.advance(15_000);
+    }
+    let written = h.kinds();
+    assert_eq!(written[written.len() - 2..], ["HALT", "NOTIFY_SENT"]);
+
+    unblock_anchor(&h);
+    h.gw.tick();
+
+    assert_eq!(h.kinds(), written);
+    let dir = h.dir.clone();
+    drop(h);
+    for (path, bytes) in before_the_halt {
+        std::fs::write(path, bytes).unwrap();
+    }
+    match Core::open(&dir) {
+        Err(e) => assert_eq!(e.code(), Code::LedgerAnchorMismatch),
+        Ok(core) => panic!(
+            "opened without the halt: halted={} lag={}",
+            core.is_halted(),
+            core.anchor_lag()
+        ),
+    }
 }
