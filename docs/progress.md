@@ -15,7 +15,7 @@
 
 ## 다음 할 일
 
-**공개 저장소 전환([명세 #78](https://github.com/1skypark1/portfolio-backtest-web/issues/78), [ADR 0003](adr/0003-publish-from-a-rewritten-repository.md)):** 전환과 공개를 끝냈다(#79~#84, 2026-12-17, [이력](history.md)). 남은 것: ① [#85](https://github.com/1skypark1/portfolio-backtest-web/issues/85) 로컬 병합 게이트(`ops/merge-lock.sh`, 통과 도장)를 없애고 지침을 PR 흐름으로 다시 쓴다. ② 이 Mac의 옛 이력과 원문이 남은 폴더 삭제(`~/Documents/pbl-private/`의 `old-git-*`와 작업 폴더, 남은 옛 워크트리 폴더). 절차서 11단계이고 되돌릴 수 없어 **며칠 써 본 뒤 소유자 승인**이 필요하다.
+**공개 저장소 전환([명세 #78](https://github.com/1skypark1/portfolio-backtest-web/issues/78), [ADR 0003](adr/0003-publish-from-a-rewritten-repository.md)):** 전환과 공개를 끝냈다(#79~#84, 2026-12-17, [이력](history.md)). [#85](https://github.com/1skypark1/portfolio-backtest-web/issues/85)(로컬 병합 게이트를 없애고 PR 흐름으로)는 브랜치에 구현했고 검토, PR, `check:data`, 병합이 남았다. 그 뒤 남는 것: 이 Mac의 옛 이력과 원문이 남은 폴더 삭제(`~/Documents/pbl-private/`의 `old-git-*`와 작업 폴더, 남은 옛 워크트리 폴더). 절차서 11단계이고 되돌릴 수 없어 **며칠 써 본 뒤 소유자 승인**이 필요하다.
 
 **push 전 유출 검사([#79](https://github.com/1skypark1/portfolio-backtest-web/issues/79)):** 병합했다(2026-12-17). pre-push 훅이 모든 브랜치와 태그의 새 커밋을 gitleaks와 저장소 밖 단어 목록으로 검사한다([프로세스](harness/process.md#구현-세션의-병합)). 활성 목록 `~/Documents/pbl-private/push-blocklist.txt`는 전환 때 켰다. gitignore는 키·인증서·로그·CSV·압축·덤프와 `private/`를 무시하고, MIT LICENSE와 README 라이선스 줄을 넣었다.
 
@@ -36,7 +36,7 @@
 
 **Paradev 워크스페이스 전환(2026-11-11 소유자 지시):** 명세 [#32](https://github.com/1skypark1/portfolio-backtest-web/issues/32), 티켓 #33 → #34 → #35 → #36(막는 순서). #33(수명주기: 설치, 포트 블록 6100–6299, 보관)은 병합하고 실제 워크스페이스로 확인했다(2026-11-11, [이력](history.md)). 새 워크스페이스는 `.venv`와 `node_modules`를 갖고 열리며 실제 데이터만 없다([프로세스](harness/process.md#paradev-워크스페이스)). #34(워커 시작 훅과 권한 탐침)도 병합했다(2026-11-11): 훅이 `superset|paradev workspaces create`·`agents create`의 model·effort 누락을 거부하고 `pkill`·`killall`을 거부하며, 탐침에서 우회 모드의 deny가 `git clean -n`을 막았다([이력](history.md)). #35(감시·조종·보관, 브리프 틀, 프로세스 재작성)도 병합했다(2026-11-11): 지휘 세션은 [`tools/worker-watch.mjs`](../tools/worker-watch.mjs)로 워커를 기다리고, 워커 시작부터 보관까지는 [프로세스 "워커: 시작부터 보관까지"](harness/process.md#워커-시작부터-보관까지), 브리프는 [틀](harness/worker-brief.md)을 쓴다. `/implement-spec`의 구현자는 티켓 세션이고 통합 브랜치는 없다(F40). #36(Codex 워커)도 병합했다(2026-11-11): [`.codex/`](../.codex/) 설정과 역할 셋, 라우팅(좁은 티켓만 Sol, 제외 목록이 이긴다), `codex/*` 브랜치, 브리프 틀의 Codex 칸, 탐침(신뢰 프롬프트 없음, 프로젝트 설정 로드, 배너 "GPT-6.1-Sol medium")이다. **티켓 넷 완료. 명세 #32를 닫는 것은 소유자 결정이다. 미확인 항목(Codex 워커의 커밋과 병합, 지휘 세션보다 높은 모델의 워커)은 첫 실제 티켓에서 확인한다.** 포트 범위는 다른 프로젝트(5400–5999)와 겹치지 않는다.
 
-**문서 전용 push 분류([#37](https://github.com/1skypark1/portfolio-backtest-web/issues/37)):** 완료(2026-11-11). `.claude/settings.json`만 바꾼 push도 `check` 통과 표시를 요구한다. [`ops/docs-only-guard.test.mjs`](../ops/docs-only-guard.test.mjs)가 `check`에서, 게이트가 돌리는 코드가 문서 전용 파일을 문자열 경로로 가리키면 실패한다. 예외 목록은 `ops/paths.sh`의 `docs_only_path` 한 곳에만 있고 허용 목록은 없다(F31).
+**바꾼 경로별 CI([#85](https://github.com/1skypark1/portfolio-backtest-web/issues/85)):** PR은 바꾼 경로가 필요로 하는 검사만 돌고 `develop` push는 모두 돈다. 지도는 `ops/paths.sh`의 `ci_checks` 한 곳이고 [`ops/docs-only-guard.test.mjs`](../ops/docs-only-guard.test.mjs)가 검사가 읽는 파일이 지도에서 빠지면 실패한다([CI](harness/ci.md#바꾼-경로별-검사)). 병합 락·로컬 게이트·`check` 통과 표시는 없앴고, 원본 체크아웃은 [`ops/original-checkout.sh`](../ops/original-checkout.sh)로만 옮긴다.
 
 **설치 앱 업그레이드:** 완료(2026-11-11, 소유자, [owner-steps L4](m6/owner-steps.md#l4-네-번째-업그레이드-m6-install-5-화면-변경)). 설치한 앱이 `m6-install-5`이고 #38·#40·#41·#42의 화면 변경이 보인다. 게이트웨이 코드는 `m6-install-4`와 같다.
 
@@ -117,7 +117,8 @@ M6 설계 결정 D1~D12, M4a 팔레트·슬라이더·점선·기본 테마, 세
 - **새 클론은 실제 데이터를 검사하지 못한다.** `ops/release-check.sh`의 클론은 합성 데이터 테스트까지만 증명하고 실제 데이터 테스트를 건너뛴다. 실제 데이터 검증은 로컬 `npm run check:data`의 몫이다.
 - **E2E는 `npm run check`에 없다.** 합성 픽스처의 Playwright 34건(완료 흐름 1, 레이아웃·창 크기)은 `npm run test:e2e`가 돌린다. PR과 `develop` push마다 CI의 `macos`가, 릴리스 태그 설치 전에는 `release-check.sh`가 돌린다. 입력 지연 실측(`perf:e2e`)은 게이트에 넣지 않았다. WebKit(iPad)은 아직 보지 못했다.
 - **deny는 문자열 패턴이다.** `.claude/settings.json`의 소유자 전용 명령 패턴은 커밋 메시지와 `grep`의 같은 문구, `cargo test -p pbl ack` 같은 시험 필터도 막는다. 시험 이름과 커밋 문구에서 이 문자열을 피하거나 메시지를 파일로 넘긴다. 실행 중인 세션에는 다시 시작할 때까지 적용되지 않는다.
-- **CI와 로컬 게이트가 함께 있다(#85까지).** `check:data`는 이 Mac의 원본 체크아웃에서만 돌고 CI는 그 상태만 확인한다. `data-gate` 상태가 올라오지 않으면 같은 이름의 job으로 필수 검사가 채워질 수 있다([CI](harness/ci.md)). 전체 이력 비밀 검사는 CI의 `secrets`가, 새 클론 설치는 릴리스 전 확인이 맡는다.
+- **병합 판정은 CI와 `check:data`다.** `check:data`는 이 Mac의 원본 체크아웃에서만 돌고 CI는 그 상태만 확인한다. 실제 데이터 시험(vitest·pytest·엔진 하니스)은 데이터·엔진 PR의 `check:data`에서만 돈다. `data-gate` 상태가 올라오지 않으면 같은 이름의 job이 필수 검사를 채울 수 있어, 그런 job은 시험이 막고 병합 절차가 상태를 먼저 본다([CI](harness/ci.md#data-gate-상태-확인)). 전체 이력 비밀 검사는 CI의 `secrets`가, 새 클론 설치는 릴리스 전 확인이 맡는다.
+- **자동 업데이트는 원본 체크아웃의 브랜치를 보지 않는다.** `check:data`가 PR 커밋을 체크아웃한 동안 08:00 업데이트가 시작하면 그 커밋의 파이프라인 코드로 돈다. `check-data`는 시작 전에 이미 도는 업데이트만 기다린다. #85 전의 임시 순서에도 같은 틈이 있었고 아직 고치지 않았다.
 - **주문 기능 빌드 금지는 아직 문서 규칙뿐이다.** 주문 코드가 처음 생길 때 강제한다(로드맵 "선행 변경").
 - **Rust PATH:** rustup 설치 전에 시작한 셸에서는 `cargo`를 못 찾는다. `. "$HOME/.cargo/env"`로 잡는다.
 - **커밋이 GitHub 계정에 연결되지 않는다.** 자동 신원을 쓰기 때문이며, 다른 프로젝트와 같은 상태다.

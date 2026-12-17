@@ -161,7 +161,9 @@ test('every check is in CI, on its runner, behind the output of ops/ci-scope.sh 
     const all = steps(job(ci, name))
     // The checkout brings both parents of the merge commit, and the choice comes before anything that depends on it.
     assert.match(all[0], /actions\/checkout@[\s\S]*fetch-depth: 2$/m, `${name}: checkout`)
-    assert.match(all[1], /id: scope\n {8}run: bash ops\/ci-scope\.sh "\$GITHUB_EVENT_NAME" >> "\$GITHUB_OUTPUT"\n/, `${name}: scope step`)
+    // Only a pull request asks. A develop push and a manual run leave every output empty, so every step runs, and no
+    // broken copy of the script can narrow them.
+    assert.match(all[1], /id: scope\n {8}if: github\.event_name == 'pull_request'\n {8}run: bash ops\/ci-scope\.sh "\$GITHUB_EVENT_NAME" >> "\$GITHUB_OUTPUT"\n/, `${name}: scope step`)
     const seen = []
     for (const step of all.slice(2)) {
       // `!= 'false'`, not `== 'true'`: an output that is not there runs the step.

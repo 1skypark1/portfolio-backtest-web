@@ -2,6 +2,17 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-12-17 · #85 로컬 병합 게이트를 CI로 바꿈 (Claude Sonnet 5.5 high, Orca 워커)
+
+- CI: PR은 바꾼 경로가 필요로 하는 검사만 돌고(`ops/ci-scope.sh`, 지도는 기준 브랜치 `ops/paths.sh`의 `ci_checks`), `develop` push와 수동 실행은 모두 돈다. 필수 검사 이름 넷은 그대로이고 job은 건너뛰지 않는다. step만 고르고, 출력이 정확히 `false`일 때만 뺀다. 비공개 저장소에서 job을 건너뛰던 조건은 `ci.yml`과 `data-gate.yml`에서 지웠다(건너뛰면 통과로 센다).
+- 없앤 것: `ops/merge-lock.sh`(락, `push`, `docs`)와 그 시험, `npm run check`의 통과 표시, pre-push의 `PBL_MERGE_LOCK_PUSH` 예외, pre-commit의 병합 커밋 예외, `Refs`만 있는 push 경고.
+- 남긴 것: push 전 유출 검사, `check:data`의 트리 통과 표시(상태 게시가 읽는다), 원본 체크아웃의 상호 배제. 새 `ops/original-checkout.sh`(`check-data`, `pull`, `status`, `release`)가 옛 락 디렉터리를 그대로 쓰고, 실패·Ctrl-C·SIGTERM에도 `develop`으로 되돌리고 락을 놓는다(#84에서 남은 1번).
+- `check:data`에 vitest, pytest, 엔진 실데이터 하니스를 더했다. 원본 체크아웃의 `check`를 없애면 실데이터 시험이 병합 전에 돌 곳이 없기 때문이다.
+- 가짜 `data-gate` job(남은 3번): 설정이나 새 장치 없이, 어떤 워크플로에도 그 이름의 job을 금지하는 시험과 자동 병합 전 상태 확인으로 둔다([CI](harness/ci.md#data-gate-상태-확인)).
+- 트래커 문서에 외부인 이슈 절차를 더했다. 워커 브리프 틀과 프로세스는 워크트리의 `check` 한 번, CI, 원본의 `check:data`로 바뀌어 같은 전체 검사를 두 번 시키지 않는다.
+- 검사: `npm run check` 통과: Vitest 1031 통과·43 건너뜀, Rust 838 통과·무시 0, pytest 953 통과·30 건너뜀, 도구 304 통과·건너뜀 0(건너뜀은 워크트리에 실제 데이터가 없어서다). 빌드 산출물이 없는 새 클론에서 `test:tools`와 `test:py`만 따로 돌려도 통과했다(좁혀진 CI의 모양). `gitleaks` 범위 검사 0건. `check:data`, 독립 검토, PR은 지휘 세션이 한다.
+- 보지 못한 것: 새 `ci.yml`의 실제 러너 실행(PR에서 처음 돈다. 이 PR은 `.github/`와 `ops/paths.sh`를 바꿔 모든 검사를 돌린다), 문서만 바꾼 PR의 실행(병합 뒤 첫 기록 PR에서 본다), 실제 데이터 위의 새 `check:data`와 `original-checkout.sh`. 수락 기준 1("CI로 PR이 병합됐다, 데이터 경로 PR 포함")은 이 PR이 `package.json`을 바꿔 데이터 경로이므로 병합되면 채워진다.
+
 ## 2026-12-17 · #84 저장소 전환과 공개 (지휘 세션, Claude Opus 5.5와 Sonnet 5.5)
 
 - 절차서대로 옛 저장소의 이름을 `portfolio-backtest-web-private`로 바꾸고, 다시 쓴 이력과 이슈 96개를 새 저장소에 올린 뒤 소유자 승인을 받아 공개했다. 원본 체크아웃의 `.git`을 새 이력으로 바꿨다. 옛 워크트리는 연결이 끊겨 Orca 목록에서 사라졌다(폴더는 남음, 커밋하지 않은 변경 없음).

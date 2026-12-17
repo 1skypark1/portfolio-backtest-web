@@ -5,8 +5,8 @@
 # docs/harness/ci.md lists the required check names and the repository settings this file relies on.
 #
 # A pull request runs the checks its changed paths need (ops/ci-scope.sh, which asks `ci_checks` of the base branch's
-# ops/paths.sh); a develop push and a manual run run all of them. The narrowing is per step: every job always runs and
-# reports. No job may have a job-level `if`, a `needs` or a path filter, since a skipped job counts as passed for a
+# ops/paths.sh); a develop push and a manual run run all of them, without asking the script. The narrowing is per step:
+# every job always runs and reports. No job may have a job-level `if`, a `needs` or a path filter, since a skipped job counts as passed for a
 # required check (a job whose `needs` failed is skipped too). A step runs unless its output is exactly 'false'.
 #
 # Outside contributors: this runs on `pull_request`, never `pull_request_target`, so a fork's code gets a read-only token
@@ -75,6 +75,7 @@ jobs:
       # hence two commits. A failure here fails the job.
       - name: Choose the checks
         id: scope
+        if: github.event_name == 'pull_request'
         run: bash ops/ci-scope.sh "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
       # The runner image ships an older shellcheck that flags lines 0.11.0 passes (F15). The tool tests require the
       # pinned version (ops/ops.test.mjs), so it goes first on PATH, hash-checked.
@@ -166,6 +167,7 @@ jobs:
       # hence two commits. A failure here fails the job.
       - name: Choose the checks
         id: scope
+        if: github.event_name == 'pull_request'
         run: bash ops/ci-scope.sh "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: steps.scope.outputs.macos != 'false'
