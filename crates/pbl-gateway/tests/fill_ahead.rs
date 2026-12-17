@@ -1,5 +1,5 @@
 //! Section 8.9 R7: a listed fill whose share the holdings do not show yet is waited for, also when it got into the baseline without
-//! a wait, with a `RECONCILE` that could not be put off (finding F8, issue #90).
+//! a wait, with a `RECONCILE` that could not be put off (finding F8, issue #90) or with an order ack (finding F10, issue #92).
 
 mod common;
 
@@ -171,4 +171,54 @@ async fn a_restart_ends_the_wait_for_a_fill_in_the_baseline() {
     let (h, _) = a_fill_behind_a_mismatch(true).await;
     let h = h.restart();
     resume(&h, Code::ReconcileMismatch).await.unwrap();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// the order ack (O10)
+
+/// The first reconcile stopped at a live order without a fill (L8).
+async fn stopped_at_a_live_order() -> (Harness, String) {
+    let h = started().await;
+    let id = h.ctl.inject_manual_order("SPY", "BUY", 2, "500.00");
+    h.advance(1_000);
+    assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(false));
+    assert_eq!(h.halt_codes(), vec![Code::UnknownOrder]);
+    h.advance(10_000);
+    (h, id)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fill_that_an_order_ack_sees_first_is_waited_for() {
+    let (h, id) = stopped_at_a_live_order().await;
+    fill_on_the_lists_only(&h, &id, 1);
+    ack_order(&h, &id).await;
+    let refused = resume(&h, Code::UnknownOrder).await;
+    assert_eq!(reason(refused), "reconcile-not-ok");
+    h.advance(119_000);
+    let refused = resume(&h, Code::UnknownOrder).await;
+    assert_eq!(reason(refused), "reconcile-not-ok");
+    h.advance(1_000);
+    resume(&h, Code::UnknownOrder).await.unwrap();
+}
+
+/// The control: the ack shows no fill that the ledger did not know.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_order_ack_without_a_new_fill_waits_for_nothing() {
+    let (h, id) = stopped_at_a_live_order().await;
+    ack_order(&h, &id).await;
+    resume(&h, Code::UnknownOrder).await.unwrap();
+}
+
+/// A check waits for a fill, and the owner acks its order. The baseline has the fill from then on, and the rest of the wait stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_order_ack_does_not_end_a_wait_that_runs() {
+    let (h, id) = stopped_at_a_live_order().await;
+    fill_on_the_lists_only(&h, &id, 1);
+    assert!(h.check(CheckKind::Probe).await.reconcile_deferred);
+    h.advance(60_000);
+    ack_order(&h, &id).await;
+    let refused = resume(&h, Code::UnknownOrder).await;
+    assert_eq!(reason(refused), "reconcile-not-ok");
+    h.advance(60_000);
+    resume(&h, Code::UnknownOrder).await.unwrap();
 }

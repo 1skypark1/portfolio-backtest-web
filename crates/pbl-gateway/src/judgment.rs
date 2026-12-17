@@ -947,6 +947,18 @@ fn track_late_orders(
     late.retain(|id, _| missed.contains_key(id) || waits.get(id).is_some_and(|w| w.runs(cfg, now)));
 }
 
+/// Starts the wait for the fill that the lists show of an order (R7). A wait that the order has for this fill already goes on.
+pub(crate) fn wait_for_fill(waits: &mut BTreeMap<String, FillWait>, b: &BrokerOrder, now: Millis) {
+    let seen = FillWait {
+        filled_qty: b.filled_qty,
+        since: now,
+    };
+    let wait = waits.entry(b.order_id.clone()).or_insert(seen);
+    if b.filled_qty > wait.filled_qty {
+        *wait = seen;
+    }
+}
+
 /// Starts, keeps or ends the wait of each listed fill that the holdings may lack (R7). A fill is ahead of the holdings when it is
 /// new since the baseline and the holdings of its symbol moved by less than the fills say. Its wait ends early only when the
 /// holdings show the share. Once a `RECONCILE` (written for another reason) or an order ack has taken the fill into the baseline,
@@ -972,14 +984,7 @@ fn track_fill_waits(
         b.filled_qty > baseline.fill_of(b) && behind
     };
     for b in orders.iter().filter(|b| ahead(b)) {
-        let seen = FillWait {
-            filled_qty: b.filled_qty,
-            since: now,
-        };
-        let wait = waits.entry(b.order_id.clone()).or_insert(seen);
-        if b.filled_qty > wait.filled_qty {
-            *wait = seen;
-        }
+        wait_for_fill(waits, b, now);
     }
     waits.retain(|id, w| {
         let listed = orders.iter().find(|b| b.order_id == *id);

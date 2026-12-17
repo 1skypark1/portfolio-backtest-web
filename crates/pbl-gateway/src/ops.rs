@@ -4,6 +4,7 @@
 
 use crate::core::Core;
 use crate::engine::{CheckReport, Gateway};
+use crate::judgment::{ack_window, wait_for_fill};
 use crate::schedule::CheckKind;
 use pbl_account::code::Code;
 use pbl_account::event::{
@@ -184,7 +185,7 @@ impl Gateway {
             (
                 targets,
                 core.view.orders.get(order_id).cloned(),
-                crate::judgment::ack_window(&core.view, order_id, now),
+                ack_window(&core.view, order_id, now),
             )
         };
         if targets.is_empty() {
@@ -225,6 +226,17 @@ impl Gateway {
                 plan_id: None,
                 leg_no: None,
             }));
+        }
+        // The ack moves the baseline to this fill. What the ledger did not know of it, as the last listed fill or in the baseline, may
+        // be missing from the holdings, and the next check could not see that (R7). Noted before the commit: if that fails, the wait
+        // only delays the next reconcile.
+        if let Some(b) = seen {
+            let listed = core.view.order_fills.get(order_id).copied();
+            let baseline = core.view.baseline.as_ref();
+            let in_baseline = baseline.and_then(|b| b.order_fills.get(order_id)).copied();
+            if b.filled_qty > listed.min(in_baseline).unwrap_or(0) {
+                wait_for_fill(&mut self.fill_waits.lock().unwrap(), b, now);
+            }
         }
         // the halts' codes are read before the commit; neither the rebase nor an ack changes them
         for seq in targets {
