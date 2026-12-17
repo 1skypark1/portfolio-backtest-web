@@ -2,6 +2,21 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-12-17 · #80 PR CI와 check:data 상태, 작업 이슈 잠금 (Claude Sonnet 5.5 high, Orca 워커)
+
+- 한 일: 공개 전환용 CI 파일을 만들었다. 저장소가 비공개인 동안 모든 job이 건너뛰어지고(`github.event.repository.private == false`), 로컬 병합 게이트(`ops/merge-lock.sh`)는 그대로다(없애는 것은 #85). 문서는 [`docs/harness/ci.md`](harness/ci.md): 필수 검사 이름, 저장소 설정, 신뢰 경계, #84에서 볼 목록.
+  - `.github/workflows/ci.yml`: `secrets`(gitleaks 8.30.1, 전체 이력), `linux`(타입 검사, vitest, pytest, 도구 테스트, cargo-deny, 공개 빌드와 `dist/data` 없음), `macos`(`test:rust`, e2e). 액션은 모두 SHA로 고정하고 권한은 `contents: read`뿐이다. 옛 CI의 버전·해시·캐시를 가져왔다.
+  - `.github/workflows/data-gate.yml`: 데이터·엔진 경로(`ops/paths.sh`의 `data_path` 한 곳, 기준 브랜치의 사본)를 바꾼 PR은 소유자 계정이 올린 `check-data` 상태(설명의 트리가 머리 커밋의 트리와 같아야 한다)가 있어야 `data-gate` 커밋 상태가 success가 된다. `pull_request_target`(과 PR 번호를 받는 `workflow_dispatch`)에서 돌고 PR의 코드는 받지도 돌리지도 않는다. `statuses: write`는 이 job만 가진다.
+  - `.github/workflows/lock-owner-issues.yml`: 소유자가 연 이슈를 잠근다(`issues: write`만).
+  - `ops/post-check-data-status.sh`: 원본 체크아웃에서 그 커밋의 트리에 정확히 맞는 `check-data` 통과 표시가 있을 때만 상태를 올리고, 그 커밋의 열린 PR마다 `data-gate`를 다시 돌리게 한다. 워크트리와 GitHub가 아닌 원격은 거부한다. `ops/paths.sh`의 문서 전용 목록에 `docs/harness/ci.md`를 예외로 더했다(시험이 읽는다).
+  - `ops/ci-workflow.test.mjs` 24개(워크플로의 구조, 고정, 권한, 로컬 게이트와의 대응, 고정 버전, `data-gate`와 상태 스크립트의 셸을 가짜 `gh`로, jq 필터를 샘플 JSON으로). 파일을 일부러 망가뜨려 시험이 실제로 잡는지 봤다.
+- 결정(지휘 세션, 2026-12-17): 재검토에서 PR이 자기 `ci.yml`에 이름이 `data-gate`인 가짜 job을 더하면 필수 검사를 속일 수 있다는 지적이 나왔다. `data-gate`를 job이 아니라 기준 브랜치의 워크플로가 올리는 커밋 상태로 바꿨다. GitHub 문서가 "검사와 커밋 상태의 이름이 같으면 필수일 때 둘 다 통과해야 한다"고 한다(링크는 ci.md). 쓰기 권한이 있는 브랜치는 막지 못한다는 신뢰 경계를 ci.md에 적었다.
+- 분류: 까다로움(게이트). 1차 검토: 차단 2, 수정 권장 1. Standards 차단 1(시험 픽스처 `README.md`가 추적 파일이라 docs-only 가드가 실패했다. 새 파일이 추적되기 전에는 가려져 워크트리의 `check`가 통과했었다), 냄새 4건은 세지 않았다. Spec 차단 1(PR이 자기 `ci.yml`에서 `data-gate`를 고쳐 통과시킬 수 있음), 수정 권장 1(상태를 올릴 때 아직 도는 실행은 재실행되지 않음). 그 밖의 사소한 지적(주석 한 줄, 도구 캐시 한계, 문서의 옛 SHA, 범위 밖의 `workflow_dispatch`·자동 병합 권고·재실행)은 고치거나 문서에 적었다. 재검토 1: 첫 차단은 고쳐졌고 새 차단 1(위 가짜 동명 job, 분류 missed-first-pass)이 나와 지휘 세션에 보고했고, 위 결정대로 고쳤다. 재검토 2(새 reviewer): 차단 0, 비차단 3(머리 커밋 API 읽기 실패 때 상태가 없을 수 있음, 오류 상태 주석, 문서의 옛 재실행 설명)을 고쳤다. data-auditor는 데이터·엔진 경로가 아니라 돌리지 않았다.
+- 게이트: 워크트리 `check` 통과(vitest 1031 통과·43 건너뜀, cargo 779 통과·무시 0, pytest 953 통과·30 건너뜀(실제 데이터), 도구 275 통과·건너뜀 0). 원본 체크아웃 `npm run check` 통과(vitest 1072 통과·2 건너뜀, cargo 779 통과·무시 0, pytest 983 통과·건너뜀 0, 도구 275 통과·건너뜀 0). 데이터·엔진 경로(`ops/paths.sh`의 `data_path`)를 바꾸지 않아 `check:data`는 돌리지 않았다.
+- 보지 못한 것: **워크플로를 한 번도 실행하지 않았다.** 비공개 저장소이고 Actions 분이 한정돼서다. 실제 러너에서의 `taiki-e/install-action`(macOS의 `wasm-bindgen-cli`), Linux의 `npm run test:tools`(2026-12-01 뒤 추가된 시험은 Linux에서 돌린 적이 없다), GitHub macOS 러너의 e2e(F57의 3건), 가짜 동명 job이 실제로 막히는지, `pull_request_target`에서 `github.sha`가 어느 브랜치인지, 포크 커밋에서 `commits/<sha>/pulls`가 PR을 돌려주는지는 #84가 본다(목록은 ci.md). 필수 검사 이름은 공개 뒤에 건다(비공개인 동안은 상태가 올라오지 않는다).
+- 남는 위험: PR은 자기 `ci.yml`의 `secrets`·`linux`·`macos`와 `.gitleaks.toml`·`deny.toml`을 고칠 수 있다. 검토로 막는다(외부 PR은 실행 승인과 병합 전에 사람이 `.github/`를 본다). 쓰기 권한이 있는 브랜치는 `data-gate`를 막지 못한다. `cargo-deny`·`wasm-bindgen-cli`는 실행마다 받는다(F35형 장애에 약하다).
+- 마찰: [F58](harness/friction-log.md)(새 파일이 추적되기 전에는 docs-only 가드가 못 본다), [F59](harness/friction-log.md)(push 전 gitleaks가 캐시 키 줄을 비밀값으로 읽어, 원격에 올린 적 없는 커밋을 새 브랜치에 그 줄 없이 다시 만들었다. 면제는 더하지 않았고 캐시 키에서 해시를 뺐다). 결정: 위 `data-gate` 커밋 상태, 새 브랜치로 다시 만들기(지휘 세션). `data-gate` 수정 뒤의 재검토는 차단 0이었다.
+
 ## 2026-12-17 · #81 현재 파일에서 실계좌 기록과 개인 흔적 제거 (Claude Sonnet 5.5 high, Orca 워커)
 
 - 한 일: 명세 #78의 "지울 것"을 현재 트리에서 지웠다. 값은 이 기록에 적지 않는다(목록은 저장소 밖 `~/Documents/pbl-private/redaction-patterns.txt`).
