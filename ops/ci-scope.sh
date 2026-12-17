@@ -42,13 +42,13 @@ if [ "$1" = pull_request ] && git rev-parse -q --verify 'HEAD^2' >/dev/null; the
 fi
 
 # true when one of the names in $1 was chosen.
-any() {
+needs_any() {
   local name
   for name in $1; do
     case " ${chosen//$'\n'/ } " in *" $name "*) echo true; return 0 ;; esac
   done
   echo false
 }
-for name in $checks; do echo "$name=$(any "$name")"; done
-echo "linux=$(any "$linux_checks")"
-echo "macos=$(any "$macos_checks")"
+for name in $checks; do echo "$name=$(needs_any "$name")"; done
+echo "linux=$(needs_any "$linux_checks")"
+echo "macos=$(needs_any "$macos_checks")"

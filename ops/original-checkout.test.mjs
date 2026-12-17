@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -45,20 +45,24 @@ echo "gh $* branch=$(git branch --show-current)" >> "${log}"
   }
   git(root, 'init', '-q', '-b', 'develop', work)
   for (const s of scripts) copyFileSync(here(s), join(work, 'ops', s))
-  writeFileSync(join(work, '.gitignore'), 'data/\n')
+  writeFileSync(join(work, '.gitignore'), 'data/\npublic/data/\n')
   writeFileSync(join(work, 'a'), '1\n')
   git(work, 'add', '-A')
   git(work, 'commit', '-q', '-m', 'init')
   git(work, 'remote', 'add', 'origin', GITHUB)
-  /** A commit on its own branch, made in a linked worktree as a session makes it. Returns [sha, worktree]. */
+  /** A commit on its own branch, made in a linked worktree as a session makes it. Returns [sha, worktree]. A function
+   * instead of files changes the worktree and the index itself. */
   const session = (branch, files) => {
     const wt = join(root, branch.replace('/', '-'))
     git(work, 'worktree', 'add', '-q', '-b', branch, wt, 'develop')
-    for (const [file, content] of Object.entries(files)) {
-      mkdirSync(join(wt, file, '..'), { recursive: true })
-      writeFileSync(join(wt, file), content)
+    if (typeof files === 'function') files(wt)
+    else {
+      for (const [file, content] of Object.entries(files)) {
+        mkdirSync(join(wt, file, '..'), { recursive: true })
+        writeFileSync(join(wt, file), content)
+      }
+      git(wt, 'add', '-A')
     }
-    git(wt, 'add', '-A')
     git(wt, 'commit', '-q', '-m', branch)
     return [git(wt, 'rev-parse', 'HEAD'), wt]
   }
@@ -66,13 +70,21 @@ echo "gh $* branch=$(git branch --show-current)" >> "${log}"
   const co = (args, extra = {}, cwd = work) => run(cwd, 'bash', [script, ...args], extra)
   const calls = () => (existsSync(log) ? readFileSync(log, 'utf8') : '')
   const lockDir = join(work, '.git', 'm6-merge.lock')
-  /** develop checked out, unchanged and nobody holding the checkout. */
+  const updateLock = join(work, 'data', '.update.lock')
+  /** An ignored file of the original checkout, as the real data is: its only copy. */
+  const real = (file, content = 'the only copy\n') => {
+    mkdirSync(join(work, file, '..'), { recursive: true })
+    writeFileSync(join(work, file), content)
+    return () => assert.equal(readFileSync(join(work, file), 'utf8'), content, `${file} was touched`)
+  }
+  /** develop checked out, unchanged, and nobody holding the checkout or keeping the data update out. */
   const atRest = (head) => {
     assert.equal(git(work, 'branch', '--show-current'), 'develop')
     if (head) assert.equal(git(work, 'rev-parse', 'HEAD'), head)
     assert.ok(!existsSync(lockDir), 'the lock must be given back')
+    assert.ok(!existsSync(updateLock), 'the data update lock must be removed')
   }
-  return { root, work, run, git, session, script, co, calls, lockDir, atRest }
+  return { root, work, run, git, session, script, co, calls, lockDir, updateLock, real, atRest }
 }
 
 test('shell syntax is valid and shellcheck is clean', () => {
@@ -148,6 +160,7 @@ test('when develop cannot be checked out again, the lock is kept and the way out
   assert.ok(existsSync(r.lockDir), 'another session must not take a checkout in this state')
   const holder = readFileSync(join(r.lockDir, 'owner'), 'utf8').trim()
   assert.ok(out.stderr.includes(`release '${holder}'`), out.stderr)
+  assert.equal(readFileSync(r.updateLock, 'utf8').trim(), '1')
   r.git(r.work, 'checkout', '-q', '-f', 'develop')
   assert.equal(r.co(['release', holder]).status, 0)
   r.atRest()
@@ -214,21 +227,168 @@ test('a held checkout is not touched, and only its holder\'s name releases it', 
   assert.ok(existsSync(r.lockDir))
 })
 
-test('check-data waits for a waiting lock and for a running data update', async () => {
-  const r = repo()
-  const [sha] = r.session('claude/a', { 'scripts/a.py': 'x\n' })
-  const update = spawn('sleep', ['2'], { stdio: 'ignore' })
+/** Runs the script while another process holds the data update lock for two seconds. */
+async function duringAnUpdate(r, args) {
+  mkdirSync(join(r.work, 'data'), { recursive: true })
+  // Like the pipeline, it removes its own lock when it ends.
+  const update = spawn('sh', ['-c', 'sleep 2; rm -f "$0"', r.updateLock], { stdio: 'ignore' })
   const done = new Promise((resolve) => update.on('exit', resolve))
-  mkdirSync(join(r.work, 'data'))
-  writeFileSync(join(r.work, 'data', '.update.lock'), `${update.pid}\n`)
+  writeFileSync(r.updateLock, `${update.pid}`)
   // spawnSync would block the event loop that reaps `sleep`, so run the script asynchronously.
-  const child = spawn('bash', [r.script, 'check-data', sha], { cwd: r.work, env: { ...process.env, PATH: `${join(r.root, 'bin')}:/usr/bin:/bin`, PBL_GH: join(r.root, 'bin', 'gh'), PBL_UPDATE_POLL: '1' } })
+  const env = { ...process.env, PATH: `${join(r.root, 'bin')}:/usr/bin:/bin`, PBL_GH: join(r.root, 'bin', 'gh'), PBL_UPDATE_POLL: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' }
+  const child = spawn('bash', [r.script, ...args], { cwd: r.work, env })
   let err = ''
   child.stderr.on('data', (d) => { err += d })
   const code = await new Promise((resolve) => child.on('exit', resolve))
   await done
   assert.equal(code, 0, err)
   assert.match(err, new RegExp(`waiting for the data update \\(pid ${update.pid}\\)`))
+}
+
+/** develop's next commit on a bare origin, made in a worktree as a merged pull request would leave it. */
+function onOrigin(r, files) {
+  const origin = join(r.root, 'origin.git')
+  r.git(r.root, 'init', '-q', '--bare', '-b', 'develop', origin)
+  r.git(r.work, 'remote', 'set-url', 'origin', origin)
+  r.git(r.work, 'push', '-q', 'origin', 'develop')
+  const [sha, wt] = r.session('claude/merged', files)
+  r.git(wt, 'push', '-q', 'origin', 'HEAD:develop')
+  return [sha, wt]
+}
+
+test('check-data and pull wait for a running data update', async () => {
+  const r = repo()
+  const [sha] = r.session('claude/a', { 'scripts/a.py': 'x\n' })
+  await duringAnUpdate(r, ['check-data', sha])
+  r.atRest()
+  const [merged] = onOrigin(r, { b: 'x\n' })
+  await duringAnUpdate(r, ['pull'])
+  r.atRest(merged)
+})
+
+test('the data update is kept out while the checkout is away from develop: its lock holds the script\'s pid', () => {
+  const r = repo()
+  const [sha] = r.session('claude/a', { 'scripts/a.py': 'x\n' })
+  // The pipeline takes over a lock whose process is gone (pipeline/run.py), so the pid must be a live one.
+  const out = r.co(['check-data', sha], { STUB_CHECK: 'cp data/.update.lock data/seen; kill -0 "$(cat data/.update.lock)" || exit 7' })
+  assert.equal(out.status, 0, out.stderr)
+  const pid = readFileSync(join(r.work, 'data', 'seen'), 'utf8').trim()
+  assert.match(r.calls(), new RegExp(` holder=check-data ${sha.slice(0, 12)} pid ${pid}$`, 'm'))
+  r.atRest()
+
+  // pull changes the files too.
+  const [merged] = onOrigin(r, { b: 'x\n' })
+  writeFileSync(join(r.work, '.git', 'hooks', 'post-merge'), '#!/bin/sh\ncp data/.update.lock data/seen-by-pull\n', { mode: 0o755 })
+  r.git(r.work, 'config', 'core.hooksPath', join(r.work, '.git', 'hooks'))
+  assert.equal(r.co(['pull']).status, 0)
+  assert.match(readFileSync(join(r.work, 'data', 'seen-by-pull'), 'utf8'), /^\d+\n$/)
+  r.atRest(merged)
+})
+
+test('a data update lock that no running update holds is neither taken nor removed', () => {
+  for (const content of ['999999999', '', 'garbage', '1']) {
+    const r = repo()
+    const [sha] = r.session('claude/a', { 'scripts/a.py': 'x\n' })
+    onOrigin(r, { b: 'x\n' })
+    const develop = r.git(r.work, 'rev-parse', 'HEAD')
+    mkdirSync(join(r.work, 'data'))
+    writeFileSync(r.updateLock, content)
+    for (const args of [['check-data', sha], ['pull']]) {
+      const out = r.co(args, { PBL_UPDATE_POLL: '0' })
+      assert.equal(out.status, 1, `${JSON.stringify(content)} ${args[0]}: ${out.stderr}`)
+      assert.match(out.stderr, /\.update\.lock/)
+      assert.equal(readFileSync(r.updateLock, 'utf8'), content, 'not ours to remove')
+      assert.equal(r.git(r.work, 'rev-parse', 'HEAD'), develop)
+      assert.ok(!existsSync(r.lockDir))
+    }
+    assert.equal(r.calls(), '', 'nothing ran')
+  }
+})
+
+test('a commit that tracks an ignored path is refused before anything moves, and the real file stays', () => {
+  const tracked = {
+    'data/raw/spy.parquet': (r, wt) => {
+      mkdirSync(join(wt, 'data', 'raw'), { recursive: true })
+      writeFileSync(join(wt, 'data', 'raw', 'spy.parquet'), 'from the branch\n')
+      r.git(wt, 'add', '-f', 'data/raw/spy.parquet')
+    },
+    'public/data/dataset.json': (r, wt) => {
+      mkdirSync(join(wt, 'public', 'data'), { recursive: true })
+      writeFileSync(join(wt, 'public', 'data', 'dataset.json'), 'from the branch\n')
+      r.git(wt, 'add', '-f', 'public/data/dataset.json')
+    },
+    // git quotes such a name unless asked for NUL-separated output, and the quoted form matches no rule.
+    'data/raw/a"b': (r, wt) => {
+      const blob = r.git(wt, 'hash-object', '-w', join(wt, 'a'))
+      r.git(wt, 'update-index', '--add', '--cacheinfo', `100644,${blob},data/raw/a"b`)
+    },
+    // On the Mac's disk, which ignores case, this is the same file as data/raw/spy.parquet.
+    'DATA/raw/spy.parquet': (r, wt) => {
+      const blob = r.git(wt, 'hash-object', '-w', join(wt, 'a'))
+      r.git(wt, 'update-index', '--add', '--cacheinfo', `100644,${blob},DATA/raw/spy.parquet`)
+    },
+  }
+  for (const [path, add] of Object.entries(tracked)) {
+    const r = repo()
+    r.git(r.work, 'config', 'core.ignorecase', 'true')
+    const kept = r.real(path.toLowerCase().startsWith('data') ? 'data/raw/spy.parquet' : path)
+    const [sha, wt] = onOrigin(r, (at) => add(r, at))
+    const develop = r.git(r.work, 'rev-parse', 'HEAD')
+    for (const args of [['check-data', sha], ['pull']]) {
+      const out = r.co(args)
+      assert.equal(out.status, 1, `${path} ${args[0]}: ${out.stderr}`)
+      assert.match(out.stderr, /ignore/)
+      assert.ok(out.stderr.includes(path), out.stderr)
+      kept()
+      r.atRest(develop)
+    }
+    assert.equal(r.calls(), '', 'nothing ran')
+    assert.equal(r.git(wt, 'rev-parse', 'HEAD'), sha)
+  }
+})
+
+test('git itself is told not to overwrite ignored files, for what the path check cannot see', () => {
+  const r = repo()
+  const kept = r.real('public/data/dataset.json')
+  // A symlink in the place of the directory above the ignored ones matches no ignore rule.
+  const [sha] = onOrigin(r, (wt) => {
+    symlinkSync('/nowhere', join(wt, 'public'))
+    r.git(wt, 'add', 'public')
+  })
+  const develop = r.git(r.work, 'rev-parse', 'HEAD')
+  for (const args of [['check-data', sha], ['pull']]) {
+    const out = r.co(args)
+    assert.notEqual(out.status, 0, args[0])
+    kept()
+    r.atRest(develop)
+  }
+  assert.equal(r.calls(), '')
+})
+
+test('switching back never overwrites an ignored file: it fails loudly and keeps the data update out', () => {
+  const r = repo()
+  // The branch stops tracking `a` and ignores it, and the check leaves a file there.
+  const [sha] = r.session('claude/a', (wt) => {
+    r.git(wt, 'rm', '-q', 'a')
+    writeFileSync(join(wt, '.gitignore'), 'data/\npublic/data/\na\n')
+    r.git(wt, 'add', '.gitignore')
+  })
+  const out = r.co(['check-data', sha], { STUB_CHECK: 'echo the only copy > a' })
+  assert.notEqual(out.status, 0)
+  assert.equal(readFileSync(join(r.work, 'a'), 'utf8'), 'the only copy\n')
+  assert.match(out.stderr, /COULD NOT SWITCH BACK TO DEVELOP/)
+  assert.ok(existsSync(r.lockDir), 'another session must not take a checkout in this state')
+  // launchd's pid never ends, so the daily update stays out until someone repairs the checkout.
+  assert.equal(readFileSync(r.updateLock, 'utf8').trim(), '1')
+  const holder = readFileSync(join(r.lockDir, 'owner'), 'utf8').trim()
+  assert.ok(out.stderr.includes(`release '${holder}'`), out.stderr)
+
+  const early = r.co(['release', holder])
+  assert.equal(early.status, 1, 'not while the checkout is still away from develop')
+  assert.ok(existsSync(r.updateLock) && existsSync(r.lockDir))
+  r.run(r.work, 'rm', ['a'])
+  r.git(r.work, 'switch', '-q', 'develop')
+  assert.equal(r.co(['release', holder]).status, 0)
   r.atRest()
 })
 

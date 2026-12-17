@@ -11,6 +11,13 @@
 # out and clean, and give both back however they end: a failed check, a failed post, Ctrl-C and SIGTERM included. Only a
 # SIGKILL or a failed switch back to develop leaves the lock; `status` names the holder. --wait is how long to wait for
 # the lock (default 0). PBL_UPDATE_POLL sets the seconds between looks at a held lock or a running data update.
+#
+# The real data lives here as ignored files, and the daily update runs here on whatever is checked out. So:
+#   - a commit that tracks a path the ignore rules cover is refused, and git is told never to overwrite an ignored file;
+#   - while the files change, or are not develop's, this script holds the update's own lock (data/.update.lock,
+#     pipeline/run.py) with its pid. It waits for a running update, and it neither takes nor removes a lock it did not
+#     create. When develop cannot be checked out again, the lock is left at pid 1, which the update reads as running,
+#     until `release` finds develop back.
 set -euo pipefail
 
 usage() { sed -n 's/^#   ops/ops/p' "${BASH_SOURCE[0]}" >&2; exit 2; }
@@ -24,6 +31,8 @@ original="$(git -C "$here" worktree list --porcelain | sed -n '1s/^worktree //p'
 lock="$common/m6-merge.lock"
 me=""
 detached=""
+# Relative to the original checkout, where every command below runs.
+update_lock=data/.update.lock
 
 # shellcheck source=ops/paths.sh
 . "$here/paths.sh"
@@ -39,8 +48,34 @@ give_back() { rm -f "$lock/owner"; rmdir "$lock"; }
 
 restore() {
   [ -n "$detached" ] || return 0
-  git switch -q develop || return 1
+  git switch -q --no-overwrite-ignore develop || return 1
   detached=""
+}
+
+# Waits for a running data update and then keeps the next one out. Created with O_EXCL (noclobber), as the pipeline does.
+hold_update_lock() {
+  local pid tries=0
+  mkdir -p data
+  until (set -o noclobber; echo "$$" > "$update_lock") 2>/dev/null; do
+    pid="$(cat "$update_lock" 2>/dev/null || true)"
+    if [[ "$pid" =~ ^[0-9]+$ ]] && [ "$pid" != 1 ] && kill -0 "$pid" 2>/dev/null; then
+      tries=0
+      echo "original-checkout: waiting for the data update (pid $pid)" >&2
+    else
+      # A lock being written reads as empty for a moment, so look a few times before giving up.
+      tries=$((tries + 1))
+      if [ "$tries" -ge 3 ]; then
+        echo "original-checkout: $original/$update_lock belongs to no running update (it reads '$pid'); nothing done. A dead update's lock is taken over by the next update; remove it by hand only when you know none is running." >&2
+        exit 1
+      fi
+    fi
+    sleep "${PBL_UPDATE_POLL:-30}"
+  done
+}
+
+# Only the lock this run created: the one that holds its pid.
+free_update_lock() {
+  if [ "$(cat "$update_lock" 2>/dev/null || true)" = "$$" ]; then rm -f "$update_lock"; fi
 }
 
 # The EXIT trap of a run that holds the lock (shellcheck does not see a trap set in another function).
@@ -50,9 +85,13 @@ finish() {
   trap '' INT TERM HUP
   trap - EXIT
   if restore; then
+    free_update_lock
     give_back
   else
-    echo "original-checkout: could not switch $original back to develop, so the lock is kept. Fix the checkout, then: ops/original-checkout.sh release '$me'" >&2
+    echo 1 > "$update_lock"
+    echo "original-checkout: COULD NOT SWITCH BACK TO DEVELOP. $original is still on the commit under check." >&2
+    echo "  The checkout lock is kept, and $update_lock is left at pid 1 so the daily update does not run this code." >&2
+    echo "  Repair the checkout (git switch develop), then: ops/original-checkout.sh release '$me'" >&2
     status=1
   fi
   exit "$status"
@@ -86,23 +125,33 @@ take() {
   fi
 }
 
-# The daily data update runs in this checkout (docs/data-auto-update.md): do not measure data that is being rewritten.
-wait_for_update() {
-  local pid
-  while [ -f data/.update.lock ] && pid="$(cat data/.update.lock)" && kill -0 "$pid" 2>/dev/null; do
-    echo "original-checkout: waiting for the data update (pid $pid)" >&2
-    sleep "${PBL_UPDATE_POLL:-30}"
-  done
+# A commit that tracks a path the ignore rules cover (data/, public/data/ ...) would replace the real file there, and the
+# way back would delete it. --no-index asks the rules of this checkout even for a path the commit tracks.
+refuse_ignored() {
+  local found code=0
+  git ls-tree -r "$1" > /dev/null # an unreadable tree stops here, not hidden in the pipeline below
+  # NUL-separated, so that git quotes no name.
+  found="$(git ls-tree -r -z --name-only "$1" | git check-ignore --no-index -z --stdin | tr '\0' '\n')" || code=$?
+  [ "$code" != 1 ] || return 0
+  if [ "$code" = 0 ]; then
+    echo "original-checkout: $1 tracks paths that the ignore rules cover, which would overwrite real files here; nothing done:" >&2
+    printf '%s\n' "$found" >&2
+  else
+    echo "original-checkout: could not check $1 against the ignore rules; nothing done" >&2
+  fi
+  exit 1
 }
 
 check_data() {
   local sha="$1" code=0
   take "check-data ${sha:0:12} pid $$" "$2"
-  wait_for_update
+  refuse_ignored "$sha"
+  hold_update_lock
   detached=1
-  git switch -q --detach "$sha"
+  git switch -q --no-overwrite-ignore --detach "$sha"
   npm run check:data || code=$?
   restore || exit 1
+  free_update_lock
   [ "$code" = 0 ] || exit "$code"
   # Posted with the script of develop, not of the commit just checked, and while no other session can move the checkout.
   if ! bash ops/post-check-data-status.sh "$sha"; then
@@ -114,7 +163,9 @@ check_data() {
 pull() {
   take "pull pid $$" "$1"
   git fetch -q origin develop
-  git merge -q --ff-only origin/develop
+  refuse_ignored origin/develop
+  hold_update_lock
+  git merge -q --ff-only --no-overwrite-ignore origin/develop
 }
 
 main() {
@@ -131,6 +182,15 @@ main() {
       if [ "$(holder)" != "$1" ]; then
         echo "original-checkout: held by $(holder), not $1" >&2
         exit 1
+      fi
+      # The update block a failed switch back left: lifted only once develop is back.
+      cd "$original"
+      if [ "$(cat "$update_lock" 2>/dev/null || true)" = 1 ]; then
+        if [ "$(git branch --show-current)" != develop ] || [ "$(clean_tree)" = dirty ]; then
+          echo "original-checkout: $original is not a clean develop yet; repair it first" >&2
+          exit 1
+        fi
+        rm -f "$update_lock"
       fi
       give_back
       echo "original-checkout: released by $1"

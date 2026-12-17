@@ -737,6 +737,13 @@ def test_second_update_says_why_it_did_not_start(project):
     assert any("업데이트 시작하지 않음" in line and "다른 업데이트가 실행 중" in line for line in lines)
 
 
+def test_lock_left_at_pid_one_keeps_the_update_out(project):
+    # ops/original-checkout.sh leaves this when it cannot switch the original checkout back to develop.
+    project.lock_path.write_text("1", encoding="utf-8")
+    assert run_update("incremental", root=project.root, adapters=fake_adapters(FakeMarket(last_bar="2021-02-02")), now=LATER, log=quiet) == 1
+    assert project.lock_path.read_text(encoding="utf-8") == "1"
+
+
 def test_lock_from_a_dead_process_is_taken_over(project):
     project.lock_path.write_text("99999999", encoding="utf-8")
     assert run_update("incremental", root=project.root, adapters=fake_adapters(FakeMarket(last_bar="2021-02-02")), now=LATER, log=quiet) == 0

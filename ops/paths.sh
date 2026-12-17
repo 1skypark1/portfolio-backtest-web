@@ -23,6 +23,11 @@ data_path() {
   case "$1" in
     pipeline/*|scripts/*|data/*|vectors/*|tests/*|tools/*|public/*|src/engine-client/*) return 0 ;;
     crates/pbl-engine/*|crates/pbl-core/*|crates/pbl-wasm/*) return 0 ;;
+    # What the real-data tests of src/ cover: they run only in check:data (ops/data-path.test.mjs follows their imports).
+    src/engine/*|src/test-support/engine.ts|src/test-support/fixtures.ts) return 0 ;;
+    src/lib/dates.ts|src/lib/format.ts|src/lib/reliability.ts|src/lib/reliability.test.ts) return 0 ;;
+    src/state/currency.ts|src/state/defaults.ts|src/state/period.ts|src/state/types.ts|src/state/weights.ts) return 0 ;;
+    src/state/runComparison.ts|src/state/runComparison.test.ts) return 0 ;;
     requirements.txt|package.json|package-lock.json|Cargo.toml|Cargo.lock|rust-toolchain.toml) return 0 ;;
     *) return 1 ;;
   esac
@@ -63,8 +68,6 @@ ci_checks() {
   case "$1" in
     crates/pbl-gateway/api/*) echo 'typecheck vitest e2e rust tools' ;;
     crates/pbl/*|crates/pbl-account/*|crates/pbl-gateway/*|crates/pbl-ledger/*|crates/pbl-notify/*|crates/pbl-toss/*|crates/pbl-toss-fake/*) echo 'rust tools' ;;
-    # The result types the engine and pytest check against.
-    src/engine/*) echo "$every" ;;
     src/*) echo 'typecheck vitest build e2e tools' ;;
     e2e/*) echo 'typecheck e2e tools' ;;
     ops/*|.githooks/*|.claude/settings.json|.claude/hooks/*|.codex/*|.agents/*|.paradev/*|orca.yaml) echo tools ;;

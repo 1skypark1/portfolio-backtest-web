@@ -25,7 +25,7 @@ gitdir="$(git rev-parse --path-format=absolute --git-dir)"
 
 if [ "$gitdir" != "$common" ]; then
   if [ "$phase" = begin ]; then echo worktree
-  else echo "gate-stamp: worktree run, no $gate stamp (push needs the gate from the original checkout)" >&2
+  else echo "gate-stamp: worktree run, no $gate stamp (the check-data status needs ops/original-checkout.sh check-data)" >&2
   fi
   exit 0
 fi
