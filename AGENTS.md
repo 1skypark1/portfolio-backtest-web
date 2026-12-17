@@ -10,7 +10,7 @@ Agent skills 설정(Codex는 이 파일만 읽는다): 이슈 트래커 GitHub I
 
 ## 권한
 
-**자율:** 로컬 작업, 테스트, 커밋, `claude/*`·`codex/*`·`1skypark1/*`(Orca) 브랜치 작업, 게이트와 검토를 통과한 뒤 `develop`에 병합·push, 설치를 마친 릴리스 태그로 `main` fast-forward([브랜치](docs/harness/process.md#브랜치)), 필요할 때 원본 체크아웃에서 `scripts/update_data.py --incremental`·`--full`.
+**자율:** 로컬 작업, 테스트, 커밋, `claude/*`·`codex/*`·`1skypark1/*`(Orca) 브랜치 작업, 검사와 검토를 통과한 뒤 PR로 `develop`에 병합([병합](docs/harness/process.md#구현-세션의-병합)), 설치를 마친 릴리스 태그로 `main` fast-forward([브랜치](docs/harness/process.md#브랜치)), 필요할 때 원본 체크아웃에서 `scripts/update_data.py --incremental`·`--full`.
 
 **승인 필요:**
 - 레지스트리의 검토·면제 항목(`reviewed*`, `externalCheckWaiver`, `*Exceptions`) 추가
@@ -39,8 +39,8 @@ force push와 이력 재작성은 금지한다. 관련 없는 작업과 검증�
 - `npm run check`: 타입 검사, vitest, cargo(fmt, clippy, test), pytest, 도구 테스트. 모든 변경에 실행하고 건너뛴 테스트 수를 보고한다. `cargo`를 못 찾으면 `. "$HOME/.cargo/env"`로 PATH를 잡는다. 브라우저 엔진(wasm)은 `typecheck`·`test`·`build`가 `npm run build:wasm`으로 먼저 만든다. `wasm32-unknown-unknown` 타깃(`rust-toolchain.toml`)과 `wasm-bindgen` CLI 0.2.130(`cargo install wasm-bindgen-cli --version 0.2.130 --locked`)이 필요하다.
 - `npm run check:data`: 실제 데이터 검증과 엔진 대조(Rust `run_cases` ↔ Python 계산기). 데이터·엔진 변경에 실행한다. 데이터가 5거래일 넘게 밀리면 `calendar.fresh`로 실패하므로 먼저 `--incremental`을 돌린다.
 - Paradev 워크스페이스와 setup을 돌린 Orca 워크트리에는 `.venv`와 `node_modules`가 있고 실제 데이터만 없다([프로세스](docs/harness/process.md#paradev-워크스페이스)). 그 밖의 워크트리에는 셋 다 없다. 어느 쪽이든 실제 데이터 테스트를 조용히 건너뛰어 `check`가 통과하므로, 워크스페이스와 워크트리의 결과는 데이터·엔진 변경의 근거가 되지 못한다. 건너뛴 수를 보고한다.
-- `update_data.py`와 `check:data`는 원본 체크아웃에서만 돌린다. 워크스페이스와 워크트리에는 기준선이 없어 업데이트가 실패한다.
-- 데이터·엔진 변경은 원본 체크아웃에서 로컬 병합하고, `check`와 `check:data`를 통과한 뒤에 push한다.
+- `update_data.py`와 `check:data`는 원본 체크아웃에서만 돌린다. 워크스페이스와 워크트리에는 기준선이 없어 업데이트가 실패한다. PR 커밋의 `check:data`는 `ops/original-checkout.sh check-data <커밋>`으로 돌린다.
+- 병합은 PR, 필수 CI, 자동 병합이다. 전체 검사는 CI가 하고 로컬에서는 `check`를 한 번만 돌린다. 데이터·엔진 변경은 `check:data` 상태가 올라온 뒤에 병합된다. 자동 병합을 걸기 전에 `data-gate` 상태를 확인한다([CI](docs/harness/ci.md#data-gate-상태-확인)).
 
 ## 모델과 effort
 

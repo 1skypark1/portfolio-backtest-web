@@ -41,7 +41,7 @@
    ```bash
    launchctl print gui/$(id -u)/local.pbl.update | head -20
    ```
-5. (선택) 아침을 기다리지 않고 한 번 돌려 본다. 지휘 세션이 원본 체크아웃에서 병합 중이 아닐 때 한다. 1~3분 뒤 로그 끝에 `OK exit=0`이 있으면 된다.
+5. (선택) 아침을 기다리지 않고 한 번 돌려 본다. 원본 체크아웃을 `check:data`가 쓰고 있지 않을 때(`ops/original-checkout.sh status`가 `free`) 한다. 1~3분 뒤 로그 끝에 `OK exit=0`이 있으면 된다.
    ```bash
    launchctl kickstart gui/$(id -u)/local.pbl.update
    ```

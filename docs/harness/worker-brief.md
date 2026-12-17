@@ -6,7 +6,7 @@
 - 워커의 워크트리, 브랜치, 기준은 워크스페이스를 만든 뒤에야 정해진다. 그래서 브리프에는 브랜치 이름과 쓰는 시점의 `develop` SHA를 적고, 워커가 둘 다 확인한다(고정 규칙의 체크아웃 줄).
 - 티켓이 context pointer다. 티켓과 명세의 내용을 브리프에 되풀이하지 않는다. 티켓에 없는 사실(지휘 세션이 실제로 본 것, 다른 티켓과의 경계)만 "맥락"에 적는다.
 - 수리 지시(검토 지적, 게이트 실패, 답)는 새 브리프 없이 같은 워커 터미널로 보낸다(`superset terminals send`). 길면 같은 틀의 "수리" 브리프를 `.runtime/workers/<N>/repair-<k>.md`에 쓰고 그 경로를 보낸다.
-- Claude와 Codex 공용이다. Codex 워커는 아래 "Codex 칸"을 따라 칸을 바꾼다. Codex 워커의 커밋과 병합 락을 거친 push는 #55에서 확인했다(2026-11-17).
+- Claude와 Codex 공용이다. Codex 워커는 아래 "Codex 칸"을 따라 칸을 바꾼다. Codex 워커의 커밋과 push는 #55에서 확인했다(2026-11-17).
 - 첫 실사용은 #35의 브리프다(`.runtime/workers/35/brief.md`). #34의 브리프는 이 틀이 생기기 전에 같은 모양으로 쓰였다.
 
 ```markdown
@@ -31,7 +31,7 @@
 - 테스트 이름, 커밋 메시지, 셸 명령에 위 소유자 전용 명령 문자열과 `git clean`을 그대로 넣으면 deny 패턴에 걸릴 수 있다. 그런 글은 파일로 쓰고(`git commit -F`, `--body-file`, `--prompt "$(cat 파일)"`) 넘긴다.
 - 파일 범위: <이 티켓이 쓰는 디렉터리와 그 테스트. 병렬 워커와 겹치는 문서 절은 한 워커에만 준다>. 그 밖을 고쳐야 하면 `risks`에 이유를 적는다.
 - 문서는 한국어, 코드와 주석과 커밋 메시지는 영어. 커밋은 중간에 `Refs #<N>`, 마지막 커밋에 `Closes #<N>`, 끝줄 `Co-Authored-By: <워커 모델 이름> <noreply@anthropic.com>`.
-- 멈춤 규칙: 게이트나 자체 검증이 근거 없이 2회 실패, 재검토에서 새 차단, 승인 항목, `check:data` 실패 → 병합하지 않고 락을 놓은 뒤 `blocked`나 `failed`로 보고한다.
+- 멈춤 규칙: 게이트나 자체 검증이 근거 없이 2회 실패, 재검토에서 새 차단, 승인 항목, `check:data` 실패 → 병합하지 않고(자동 병합을 걸었으면 끄고) `blocked`나 `failed`로 보고한다.
 
 ## 맥락
 
@@ -43,13 +43,13 @@
 
 ## 게이트와 병합
 
-2026-12-17부터 `develop`은 PR로만 바뀐다. process.md "구현 세션의 병합"의 첫 항목이 아래 4의 `merge-lock.sh` 순서보다 우선한다.
+process.md "구현 세션의 병합"을 따른다. `develop`은 PR로만 바뀌고 병합 판정은 PR의 필수 CI다. 전체 검사는 아래 1에서 한 번만 직접 돌린다.
 
-1. 워크스페이스에서: 대상 테스트를 자주, `npm run check`를 끝에 한 번. 워크스페이스의 `check`는 실데이터 테스트를 건너뛴 채 통과하니 건너뛴 수를 적는다. 데이터·엔진 변경의 red·green은 원본 체크아웃이나 건너뛰지 않는 픽스처로 본다.
+1. 워크스페이스에서: 대상 테스트를 자주, `npm run check`를 끝에 한 번. 워크스페이스의 `check`는 실데이터 테스트를 건너뛴 채 통과하니 건너뛴 수를 적는다. 데이터·엔진 변경의 red·green은 원본 체크아웃이나 건너뛰지 않는 픽스처로 본다. `cargo`를 못 찾으면 `. "$HOME/.cargo/env"`.
 2. code-review 전에 수용 기준 표를 쓴다: 티켓의 수락 기준마다 증거(파일:줄 또는 테스트 이름)나 "없음". 빈 줄을 먼저 채운다.
 3. code-review 두 축. 지적을 고치고, 차단이 있었으면 같은 축의 새 reviewer에게 지적과 수정 diff, 전체 범위의 기준(`develop`)을 주어 다시 확인받는다. <데이터·엔진·계산·게이트웨이·장부·주문·키 경로면: 그 뒤 `data-auditor`(Claude 워커는 Opus high 서브에이전트, Codex 워커는 `data-auditor` 역할 Sol high)>.
-4. 병합(process.md "구현 세션의 병합" 그대로): `bash ~/Projects/portfolio-backtest-web/ops/merge-lock.sh acquire claude/<N>-<slug> --wait 1800` → 원본 체크아웃(`~/Projects/portfolio-backtest-web`, `develop`)에서 `git fetch origin develop`, `git merge --ff-only claude/<N>-<slug>`(안 되면 네 브랜치에 `develop`을 merge한 뒤 다시) → 자동 업데이트 잠금을 기다린 뒤(process.md "릴리스 전 확인과 업데이트 잠금"의 while 문) 원본 체크아웃에서 `npm run check`<, 데이터·엔진 경로면 `npm run check:data`> → 네 워크트리에서 `docs/progress.md`와 `docs/history.md`를 갱신해 커밋(`Closes #<N>`)하고 원본 체크아웃에서 다시 `--ff-only` → 원본 체크아웃에서 `bash ops/merge-lock.sh push claude/<N>-<slug>`(한 번만) → `bash ops/merge-lock.sh release claude/<N>-<slug>`. `cargo`를 못 찾으면 `. "$HOME/.cargo/env"`.
-5. 기록(같은 push에 담는다): `docs/progress.md`(현재 상태만), `docs/history.md` 맨 위 새 항목(만든 것, 테스트 수, 게이트 결과와 건너뛴 수, 탐침 결과, 보지 못한 것, "1차 검토: 차단 N, 수정 권장 N"), <결정 기록, 마찰 기록 등 이 티켓이 바꾸는 기록>.
+4. 기록(PR에 담는다): `docs/progress.md`(현재 상태만), `docs/history.md` 맨 위 새 항목(만든 것, 테스트 수, 검사 결과와 건너뛴 수, 탐침 결과, 보지 못한 것, "1차 검토: 차단 N, 수정 권장 N"), <결정 기록, 마찰 기록 등 이 티켓이 바꾸는 기록>. `Closes #<N>`으로 커밋한다.
+5. 병합(process.md "구현 세션의 병합" 그대로): `git fetch origin develop`, `git merge origin/develop` → `git push -u origin claude/<N>-<slug>` → `gh pr create --base develop` → <데이터·엔진 경로면: `bash ~/Projects/portfolio-backtest-web/ops/original-checkout.sh check-data "$(git rev-parse HEAD)" --wait 1800` →> `data-gate` 상태가 `success`인지 확인(`gh api "repos/{owner}/{repo}/commits/$(git rev-parse HEAD)/statuses" --jq '[.[] | select(.context == "data-gate")] | first | .state'`) → `gh pr merge --auto --merge --match-head-commit "$(git rev-parse HEAD)" --author-email "$(git config user.email)"`(자동 병합 뒤 다시 push하려면 먼저 `gh pr merge --disable-auto`) → `gh pr checks --watch`, `gh pr view --json state,mergeCommit`로 병합 확인 → `bash ~/Projects/portfolio-backtest-web/ops/original-checkout.sh pull --wait 1800` → 병합 커밋의 `develop` CI를 `gh run watch`로 지켜본다.
 
 ## 마지막 메시지
 
