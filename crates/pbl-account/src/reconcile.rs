@@ -45,6 +45,9 @@ impl BrokerOrder {
 pub struct LedgerOrder {
     pub order_id: String,
     pub tracked: Tracked,
+    /// The filled quantity that the order lists last showed, as far as the ledger says. After a mismatch it is the one that
+    /// `RECONCILE.unrecordedFills` names, and not the one in `tracked`.
+    pub listed_fill: u64,
     /// When the ledger first recorded it, for the listing grace (R7).
     pub recorded_at: Millis,
 }
@@ -333,6 +336,27 @@ pub fn missed_orders(baseline: &Baseline, broker: &[BrokerOrder]) -> BTreeMap<St
     out
 }
 
+/// `RECONCILE.unrecordedFills`: the fill of each listed order that gets no order event with this reconcile (`recorded` names the
+/// others), unless it is the last listed fill that the ledger knew (`ledger` is empty at the first reconcile, L8). The holdings
+/// are compared with what the lists show now, so the next baseline must take these, or the same fill explains a second change
+/// (R5).
+fn unrecorded_fills(
+    broker: &[BrokerOrder],
+    ledger: &[LedgerOrder],
+    recorded: &BTreeSet<&str>,
+) -> BTreeMap<String, u64> {
+    let known: BTreeMap<&str, u64> = ledger
+        .iter()
+        .map(|l| (l.order_id.as_str(), l.listed_fill))
+        .collect();
+    broker
+        .iter()
+        .filter(|b| !recorded.contains(b.order_id.as_str()))
+        .filter(|b| known.get(b.order_id.as_str()) != Some(&b.filled_qty))
+        .map(|b| (b.order_id.clone(), b.filled_qty))
+        .collect()
+}
+
 /// R5: the holdings change per symbol must equal the net fills. Returns every symbol that moved or filled, with the
 /// change and the part the fills explain.
 pub fn explain_positions(
@@ -451,6 +475,15 @@ pub fn reconcile(input: &ReconcileInput<'_>) -> ReconcileOutput {
         }
         None => (Vec::new(), Decimal::ZERO),
     };
+    let moved = order_check.updates.iter().map(|(id, _)| id.as_str());
+    let first_seen = classified.iter().filter_map(|c| match c {
+        Classified::Candidate { .. } => None,
+        Classified::ManualMatched { order_id, .. }
+        | Classified::ManualDifferent { order_id, .. }
+        | Classified::External { order_id } => Some(order_id.as_str()),
+    });
+    let recorded: BTreeSet<&str> = moved.chain(first_seen).collect();
+    let unrecorded = unrecorded_fills(input.broker_orders, input.ledger_orders, &recorded);
     ReconcileOutput {
         event: ReconcileEvent {
             snapshot_hash: input.snapshot_hash.clone(),
@@ -458,6 +491,7 @@ pub fn reconcile(input: &ReconcileInput<'_>) -> ReconcileOutput {
             codes,
             positions,
             cash_delta_usd: cash,
+            unrecorded_fills: unrecorded,
         },
         order_check,
         classified,
@@ -508,6 +542,7 @@ pub fn first_reconcile(
     }
     targets.sort_by(|a, b| a.order_id.cmp(&b.order_id));
     let ids: Vec<String> = targets.iter().map(|b| b.order_id.clone()).collect();
+    let mut recorded: BTreeSet<&str> = BTreeSet::new();
     let mut events = vec![Event::Halt(Halt {
         codes: vec![Code::UnknownOrder],
         by: HaltBy::System,
@@ -515,6 +550,7 @@ pub fn first_reconcile(
     })];
     for b in &targets {
         if !already_external.contains(&b.order_id) {
+            recorded.insert(&b.order_id);
             let state = crate::order::observed_state(&b.observed()).unwrap_or(OrderState::Accepted);
             events.push(Event::ExternalOrder(ExternalOrder {
                 order_id: b.order_id.clone(),
@@ -533,6 +569,7 @@ pub fn first_reconcile(
         codes: vec![Code::UnknownOrder],
         positions: Vec::new(),
         cash_delta_usd: Decimal::ZERO,
+        unrecorded_fills: unrecorded_fills(broker, &[], &recorded),
     }));
     Some(FirstReconcile {
         targets: ids,
@@ -578,6 +615,7 @@ mod tests {
                 state,
                 filled_qty: filled,
             },
+            listed_fill: filled,
             recorded_at: t(rec),
         }
     }
@@ -1170,6 +1208,66 @@ mod tests {
             snapshot_hash: "aa".repeat(32),
         });
         assert!(first.event.ok);
+    }
+
+    /// R5: the event names a listed fill when no order event with it records the fill and it is not the last one the ledger knew.
+    #[test]
+    fn r5_the_event_names_the_listed_fills_that_the_ledger_did_not_know() {
+        let at = "2000-01-03T13:00:00.000Z";
+        let order =
+            |id: &str, filled: u64, list: ListKind| bo(id, "AAA", Side::Buy, 5, filled, list, at);
+        let known = |id: &str, state: OrderState, filled: u64| lo(id, state, filled, at);
+        let mut back = known("BACK", OrderState::ClosedUnfilled, 0);
+        back.listed_fill = 1; // an earlier mismatch showed a fill
+        let ledger = [
+            known("SAME", OrderState::ClosedPartial, 2),
+            known("MOVED", OrderState::Partial, 1),
+            known("CLOSED", OrderState::ClosedUnfilled, 0),
+            known("TAKEN", OrderState::Partial, 3),
+            known("GONE", OrderState::Accepted, 0),
+            back,
+        ];
+        let intended = [Candidate {
+            symbol: "AAA".into(),
+            side: Side::Buy,
+            qty: 5,
+            limit_price_usd: None,
+            intended_at: t("2000-01-03T15:00:00.000Z"),
+        }];
+        let mut candidate = order("CAND", 4, ListKind::Open);
+        candidate.ordered_at = t("2000-01-03T15:01:00.000Z");
+        let broker = [
+            order("SAME", 2, ListKind::Closed),
+            order("MOVED", 2, ListKind::Open),
+            order("CLOSED", 1, ListKind::Closed),
+            order("TAKEN", 2, ListKind::Open),
+            order("BACK", 0, ListKind::Closed),
+            order("NEW", 3, ListKind::Closed),
+            candidate,
+        ];
+        let out = reconcile(&ReconcileInput {
+            now: t("2000-01-03T16:00:00.000Z"),
+            config: &Config::default(),
+            ledger_orders: &ledger,
+            candidates: &intended,
+            plans: &[],
+            matched_legs: &BTreeSet::new(),
+            broker_orders: &broker,
+            baseline: Some(&base()),
+            holdings_now: &BTreeMap::new(),
+            usd_cash_now: Decimal::ZERO,
+            snapshot_hash: "aa".repeat(32),
+        });
+        let named: Vec<(&str, u64)> = out
+            .event
+            .unrecorded_fills
+            .iter()
+            .map(|(id, filled)| (id.as_str(), *filled))
+            .collect();
+        assert_eq!(
+            named,
+            [("BACK", 0), ("CAND", 4), ("CLOSED", 1), ("TAKEN", 2)]
+        );
     }
 
     #[test]

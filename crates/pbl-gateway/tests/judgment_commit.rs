@@ -130,6 +130,7 @@ fn world(tag: &str) -> (Core, Vec<Event>) {
                 codes: vec![],
                 positions: vec![],
                 cash_delta_usd: Decimal::ZERO,
+                unrecorded_fills: BTreeMap::new(),
             }),
             Event::PlanProposed(Box::new(PlanProposed {
                 plan: plan(&base_hash),
@@ -272,6 +273,7 @@ fn r8_a_fill_row_and_its_later_close_fold_the_same_live_and_after_a_restart() {
                 codes: vec![],
                 positions: vec![],
                 cash_delta_usd: Decimal::ZERO,
+                unrecorded_fills: BTreeMap::new(),
             }),
         ],
     )

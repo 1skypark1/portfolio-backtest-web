@@ -232,8 +232,8 @@ pub fn judge_observation(
 pub struct LateOrder {
     /// The fill it first showed, which counts as part of the baseline holdings. Any more came after the baseline (R5).
     pub filled_qty: u64,
-    /// When it first showed that fill: the holdings get `listGraceSec` to catch up with it. `None` when there is nothing to wait
-    /// for: it showed no fill, or the check that made the baseline had it on the lists (L8 does not record every order).
+    /// When it first showed that fill: the holdings get `listGraceSec` to catch up with it. `None` when it showed no fill, so there
+    /// is nothing to wait for.
     pub waiting_since: Option<Millis>,
 }
 
@@ -403,13 +403,6 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
             attention(view, now, &mut j);
             j.reconcile_ok = Some(false);
             j.unexplained_since = since;
-            // only the targets are recorded; the other listed orders were seen with this baseline too, so none of them is late
-            let seen = |b: &BrokerOrder| LateOrder {
-                filled_qty: b.filled_qty,
-                waiting_since: None,
-            };
-            let listed = lists.orders.iter();
-            j.late_orders = listed.map(|b| (b.order_id.clone(), seen(b))).collect();
             return j;
         }
     }
