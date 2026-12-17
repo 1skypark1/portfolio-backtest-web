@@ -82,6 +82,17 @@ pub fn order_window(view: &dyn LedgerState, now: Millis) -> OrderWindow {
     }
 }
 
+/// O10: the window an order ack reads the closed list in. That of a check, reaching back to the day of the order it names as
+/// well: an order that is too old for a check's window must not look like one that the broker does not have.
+pub fn ack_window(view: &dyn LedgerState, order_id: &str, now: Millis) -> OrderWindow {
+    let mut window = order_window(view, now);
+    if let Some(day) = view.order_kst_day(order_id) {
+        // both are YYYY-MM-DD
+        window.from_kst = window.from_kst.min(day.to_string());
+    }
+    window
+}
+
 /// What a check reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reads {

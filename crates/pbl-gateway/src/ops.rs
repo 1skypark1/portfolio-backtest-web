@@ -169,8 +169,8 @@ impl Gateway {
     }
 
     /// O10: the owner accepts what the broker shows for one order. The ledger's view of it is rebased to the broker's current
-    /// list (an order the broker no longer lists becomes `ABSENT`), then every halt that named it gets its `ORDER_ACK`. The rebase
-    /// and the acks are one transaction.
+    /// lists, read back to the day of the order (an order that they no longer show becomes `ABSENT`), then every halt that named it
+    /// gets its `ORDER_ACK`. The rebase and the acks are one transaction.
     pub fn ack_order(&self, order_id: &str) -> Result<(), Refusal> {
         // one reader/writer of the order state at a time: a check that read its lists before this rebase must not commit after it
         let _gate = self.check_gate.lock().unwrap();
@@ -184,7 +184,7 @@ impl Gateway {
             (
                 targets,
                 core.view.orders.get(order_id).cloned(),
-                crate::judgment::order_window(&core.view, now),
+                crate::judgment::ack_window(&core.view, order_id, now),
             )
         };
         if targets.is_empty() {

@@ -200,10 +200,12 @@ pub trait LedgerState {
     /// When the oldest order that is not final was placed (or recorded, when its time is not known) (R4).
     fn oldest_live_order_at(&self) -> Option<Millis>;
     /// The KST day on which the oldest order was placed whose fill, as the lists last showed it, is not the baseline's or not in
-    /// the baseline at all (R4). The next `RECONCILE` takes every such fill into the baseline, so there is none after it. The ledger
-    /// has no order time for an order matched to a plan: its day here is the plan's New York day (P13), which is its KST day or the
-    /// one before (the day it was recorded, when the plan is not known either).
+    /// the baseline at all (R4). The next `RECONCILE` takes every such fill into the baseline, so there is none after it.
     fn oldest_unbaselined_order_kst_day(&self) -> Option<TradingDate>;
+    /// The KST day on which an order was placed (R4). The ledger has no order time for an order matched to a plan: its day here is
+    /// the plan's New York day (P13), which is its KST day or the one before (the day it was recorded, when the plan is not known
+    /// either). `None` when the ledger does not know the order.
+    fn order_kst_day(&self, order_id: &str) -> Option<TradingDate>;
     /// R5 without `POSITION_ACK`.
     fn position_unexplained(&self) -> bool;
     fn reconcile_mark(&self) -> Option<ReconcileMark>;
@@ -799,18 +801,23 @@ impl LedgerState for LedgerView {
 
     fn oldest_unbaselined_order_kst_day(&self) -> Option<TradingDate> {
         let baseline_fill = |id: &str| self.baseline.as_ref().and_then(|b| b.order_fills.get(id));
+        self.orders
+            .keys()
+            .filter(|id| baseline_fill(id) != self.order_fills.get(*id))
+            .filter_map(|id| self.order_kst_day(id))
+            .min()
+    }
+
+    fn order_kst_day(&self, order_id: &str) -> Option<TradingDate> {
         let kst_day =
             |at| TradingDate::parse(&crate::nytime::kst_date_string(at)).expect("kst date");
-        self.orders
-            .values()
-            .filter(|o| baseline_fill(&o.order_id) != self.order_fills.get(&o.order_id))
-            .map(|o| match o.ordered_at {
-                Some(at) => kst_day(at),
-                None => self
-                    .matched_plan_day(&o.order_id)
-                    .unwrap_or_else(|| kst_day(o.recorded_at)),
-            })
-            .min()
+        let order = self.orders.get(order_id)?;
+        Some(match order.ordered_at {
+            Some(at) => kst_day(at),
+            None => self
+                .matched_plan_day(order_id)
+                .unwrap_or_else(|| kst_day(order.recorded_at)),
+        })
     }
 
     fn position_unexplained(&self) -> bool {
