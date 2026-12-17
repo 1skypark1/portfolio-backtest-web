@@ -394,6 +394,7 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
         if let Some(fr) = first_reconcile(
             creation_date,
             &lists.orders,
+            &lists.seen_open,
             view.external_order_ids(),
             hash.to_string(),
         ) {

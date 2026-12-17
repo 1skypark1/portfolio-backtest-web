@@ -21,37 +21,6 @@ fn reported(h: &Harness, symbol: &str) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn f2_an_order_read_on_both_lists_does_not_explain_a_change_twice() {
-    let h = start(Scenario::baseline_fixed(T0)).await;
-    h.gw.propose_target(target_3()).unwrap();
-    h.past_first_reconcile_grace();
-    h.check(CheckKind::Probe).await;
-    h.advance(1_000);
-    let id = h.ctl.inject_manual_order("SPY", "BUY", 2, "500.00");
-    h.advance(60_000);
-    assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(true));
-
-    // one share of the order fills, and one more share arrives with no order
-    h.ctl.fill_order(&id, 1, "500.00");
-    h.ctl.transfer_in("SPY", 1, "500.00");
-    // the third order-list read of a check is the OPEN list of `Broker::orders`; the order closes before CLOSED is read
-    h.ctl.reset_counts();
-    h.ctl.add_hook("/api/v1/orders", 3, false, move |c| {
-        c.close_order(&id);
-    });
-    h.advance(60_000);
-    h.check(CheckKind::Probe).await;
-
-    h.advance(30 * 60_000);
-    let r = h.check(CheckKind::Regular).await;
-    assert!(
-        r.proposed.is_empty() || reported(&h, "SPY"),
-        "a plan was proposed from a SPY transfer that the doubled fill explained away: {:?}",
-        r.proposed
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn f4_a_fill_found_in_a_mismatch_does_not_explain_a_later_change() {
     let h = start(Scenario::baseline_fixed(T0)).await;
     h.gw.propose_target(target_3()).unwrap();

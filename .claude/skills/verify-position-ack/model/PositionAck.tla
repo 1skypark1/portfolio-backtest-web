@@ -29,8 +29,9 @@ Broken == {
   "order-ack-lifts-block",        \* HaltState::apply: an ORDER_ACK clears position_unexplained
   "gate-ignores-block",           \* plan::gate or LedgerState::position_unexplained: the block is not seen
   "baseline-not-read",            \* LedgerState::baseline answers None: every reconcile is a first one
+  "failed-write-no-halt",         \* Core::commit_all: a failed write raises no memory halt
   "late-fill-loss-explains",      \* track_late_orders: a late fill that the lists take back explains a loss of the holdings
-  "failed-write-no-halt"          \* Core::commit_all: a failed write raises no memory halt
+  "lists-not-merged"              \* Broker::orders: an order read on OPEN and then on CLOSED stays there twice
 }
 Variants == {"f4-open", "fixed"} \cup Broken
 ASSUME Variant \in Variants
@@ -66,7 +67,8 @@ VARIABLES
   memHalt,     \* Core.memory_halts is not empty
   pc,          \* where the holder of check_gate is; "idle" when the gate is free
   obs,         \* the observation of the running check
-  seenFill, seenClosed,  \* the order lists that the running check or order ack read
+  seenFill, seenClosed,  \* the order's row of the lists that the running check or order ack read
+  secondRowFill,   \* the fills of its second row; NotListed when there is none (always, except in "lists-not-merged")
   deferred,    \* CheckReport.reconcile_deferred
   firstSeen,   \* Gateway.late_orders: the fills that the order first showed; NotListed unless the baseline missed it
   (* bookkeeping of the rules; not in the code *)
@@ -77,7 +79,7 @@ VARIABLES
 broker == <<moved, placed, holdFill, listFill, listClosed, wentBack>>
 order == <<orderFill, orderState>>
 ledger == <<order, base, lastSnap, lastOk, blocked, halted, ackDue>>
-check == <<pc, obs, seenFill, seenClosed, deferred>>
+check == <<pc, obs, seenFill, seenClosed, secondRowFill, deferred>>
 ghosts == <<unacked, reported, accepted>>
 vars == <<broker, ledger, memHalt, check, firstSeen, ghosts>>
 
@@ -94,7 +96,7 @@ Init ==
   /\ base = [snap |-> NoObs, orderFill |-> NotListed]
   /\ lastSnap = NoObs /\ lastOk = TRUE
   /\ blocked = FALSE /\ halted = FALSE /\ ackDue = FALSE /\ memHalt = FALSE
-  /\ pc = "idle" /\ obs = NoObs /\ seenFill = NotListed /\ seenClosed = FALSE /\ deferred = FALSE
+  /\ pc = "idle" /\ obs = NoObs /\ seenFill = NotListed /\ seenClosed = FALSE /\ secondRowFill = NotListed /\ deferred = FALSE
   /\ firstSeen = NotListed
   /\ unacked = FALSE /\ reported = NoNews /\ accepted = NoNews
 
@@ -149,19 +151,35 @@ CoreFree == pc \notin {"reconcile", "plan"}
 (* Gateway::run_check_inner *)
 CheckReadsHoldings ==  \* broker.observe
   /\ pc = "idle" /\ pc' = "holdings-read" /\ obs' = Observation
-  /\ UNCHANGED <<firstSeen, broker, ledger, memHalt, seenFill, seenClosed, deferred, ghosts>>
+  /\ UNCHANGED <<firstSeen, broker, ledger, memHalt, seenFill, seenClosed, secondRowFill, deferred, ghosts>>
 
-CheckReadsLists ==  \* broker.orders. One step here; the code reads OPEN, then CLOSED (finding F2 in SKILL.md is outside the model)
-  /\ pc = "holdings-read" /\ pc' = "lists-read" /\ seenFill' = listFill /\ seenClosed' = listClosed
+(* Broker::orders: OPEN and CLOSED are two reads, and the broker can move the order between them. The later row replaces the
+   earlier one. *)
+ReadsOpen ==
+  /\ seenFill' = IF listClosed THEN NotListed ELSE listFill
+  /\ seenClosed' = FALSE /\ secondRowFill' = NotListed
+ReadsClosed ==
+  IF listClosed
+  THEN /\ seenFill' = listFill /\ seenClosed' = TRUE
+       /\ secondRowFill' = IF Variant = "lists-not-merged" THEN seenFill ELSE NotListed
+  ELSE UNCHANGED <<seenFill, seenClosed, secondRowFill>>
+
+CheckReadsOpen ==  \* broker.orders, the OPEN list
+  /\ pc = "holdings-read" /\ pc' = "open-read" /\ ReadsOpen
+  /\ UNCHANGED <<firstSeen, broker, ledger, memHalt, obs, deferred, ghosts>>
+
+CheckReadsClosed ==  \* broker.orders, the CLOSED list to its end
+  /\ pc = "open-read" /\ pc' = "lists-read" /\ ReadsClosed
   /\ UNCHANGED <<firstSeen, broker, ledger, memHalt, obs, deferred, ghosts>>
 
 EndCheck ==
-  /\ pc' = "idle" /\ obs' = NoObs /\ seenFill' = NotListed /\ seenClosed' = FALSE /\ deferred' = FALSE
+  /\ pc' = "idle" /\ obs' = NoObs /\ seenFill' = NotListed /\ seenClosed' = FALSE /\ secondRowFill' = NotListed
+  /\ deferred' = FALSE
 
 CheckReadsHoldingsAgain ==  \* broker.holding_quantities and the comparison of judge_observation
   /\ pc = "lists-read"
   /\ IF SameHoldings(Observation, obs)
-     THEN pc' = "observed" /\ UNCHANGED <<obs, seenFill, seenClosed, deferred>>  \* broker.closes is read here, unlocked
+     THEN pc' = "observed" /\ UNCHANGED <<obs, seenFill, seenClosed, secondRowFill, deferred>>  \* broker.closes is read here, unlocked
      ELSE EndCheck                                                               \* SNAPSHOT_INCONSISTENT
   /\ UNCHANGED <<firstSeen, broker, ledger, memHalt, ghosts>>
 
@@ -171,7 +189,7 @@ CheckWritesSnapshot ==  \* process takes the core lock and commits SNAPSHOT
        /\ lastSnap' = IF InForce(c) THEN obs ELSE lastSnap
        /\ memHalt' = MemHaltAfter(c)
        /\ IF c = "ok"
-          THEN pc' = "reconcile" /\ UNCHANGED <<obs, seenFill, seenClosed, deferred>>
+          THEN pc' = "reconcile" /\ UNCHANGED <<obs, seenFill, seenClosed, secondRowFill, deferred>>
           ELSE EndCheck
   /\ UNCHANGED <<firstSeen, broker, order, base, lastOk, blocked, halted, ackDue, ghosts>>
 
@@ -196,12 +214,13 @@ FirstSeen ==
   ELSE LET first == IF firstSeen # NotListed THEN firstSeen ELSE IF orderFill # NotListed THEN orderFill ELSE seenFill
        IN IF seenFill < first /\ Variant # "late-fill-loss-explains" THEN seenFill ELSE first  \* a fill that the lists take back explains nothing
 
-(* reconcile::fill_deltas against the baseline with the late orders *)
-Explained(s) ==
-  IF s # OrderSymbol \/ seenFill = NotListed THEN 0
-  ELSE seenFill - (IF base.orderFill # NotListed THEN base.orderFill
-                   ELSE IF ~base.snap.placed THEN 0
-                   ELSE FirstSeen)
+(* reconcile::fill_deltas against the baseline with the late orders: the sum over the rows *)
+RowDelta(fill) ==
+  IF fill = NotListed THEN 0
+  ELSE fill - (IF base.orderFill # NotListed THEN base.orderFill
+               ELSE IF ~base.snap.placed THEN 0
+               ELSE FirstSeen)
+Explained(s) == IF s = OrderSymbol THEN RowDelta(seenFill) + RowDelta(secondRowFill) ELSE 0
 
 (* reconcile::explain_positions: the symbols whose change the fills do not explain *)
 Unexplained ==
@@ -268,7 +287,7 @@ CheckReconciles ==  \* judge_reconcile with defer_unexplained, committed as one 
                      ELSE UNCHANGED <<base, lastOk, blocked, ghosts>>
                   /\ UNCHANGED lastSnap
   /\ pc' = "plan"
-  /\ UNCHANGED <<broker, obs, seenFill, seenClosed>>
+  /\ UNCHANGED <<broker, obs, seenFill, seenClosed, secondRowFill>>
 
 (* plan::gate with the context of judge_plan. The age of the reconcile mark is taken as fresh. *)
 GateOpen ==
@@ -298,9 +317,13 @@ OwnerAcksPosition ==  \* Gateway::ack_position: takes the core lock but not chec
           ELSE UNCHANGED <<base, blocked, unacked, accepted>>
   /\ UNCHANGED <<firstSeen, broker, order, lastSnap, lastOk, halted, ackDue, check, reported>>
 
-OwnerAckOrderReads ==  \* Gateway::ack_order up to broker.orders; holds check_gate
+OwnerAckOrderReadsOpen ==  \* Gateway::ack_order up to the OPEN list of broker.orders; holds check_gate
   /\ pc = "idle" /\ ackDue
-  /\ pc' = "ack-order" /\ seenFill' = listFill /\ seenClosed' = listClosed
+  /\ pc' = "ack-open" /\ ReadsOpen
+  /\ UNCHANGED <<firstSeen, broker, ledger, memHalt, obs, deferred, ghosts>>
+
+OwnerAckOrderReadsClosed ==
+  /\ pc = "ack-open" /\ pc' = "ack-order" /\ ReadsClosed
   /\ UNCHANGED <<firstSeen, broker, ledger, memHalt, obs, deferred, ghosts>>
 
 OwnerAckOrderCommits ==  \* the O10 rebase and the ORDER_ACKs, one transaction
@@ -339,18 +362,18 @@ Restart ==  \* a crash at any point, then Core::open: the ledger is folded again
 Next ==
   \/ \E s \in Symbols : BrokerMovesHolding(s)
   \/ OwnerPlacesOrder \/ HoldingsShowFill \/ ListsShowOrder \/ ListsCloseOrder \/ ListsContradict
-  \/ CheckReadsHoldings \/ CheckReadsLists \/ CheckReadsHoldingsAgain \/ CheckWritesSnapshot \/ CheckReconciles \/ CheckEnds
-  \/ OwnerAcksPosition \/ OwnerAckOrderReads \/ OwnerAckOrderCommits \/ OwnerResumes
+  \/ CheckReadsHoldings \/ CheckReadsOpen \/ CheckReadsClosed \/ CheckReadsHoldingsAgain \/ CheckWritesSnapshot \/ CheckReconciles \/ CheckEnds
+  \/ OwnerAcksPosition \/ OwnerAckOrderReadsOpen \/ OwnerAckOrderReadsClosed \/ OwnerAckOrderCommits \/ OwnerResumes
   \/ AnotherWriteFails \/ HaltIsFlushed \/ Restart
 
 Spec == Init /\ [][Next]_vars
 
 -----------------------------------------------------------------------------
 TypeOK ==
-  /\ moved \in Moves /\ holdFill \in 0..OrderQty /\ {listFill, orderFill, seenFill, firstSeen, base.orderFill} \subseteq Fill
+  /\ moved \in Moves /\ holdFill \in 0..OrderQty /\ {listFill, orderFill, seenFill, secondRowFill, firstSeen, base.orderFill} \subseteq Fill
   /\ orderState \in {"none", "live", "filled", "closed", "absent"}
   /\ {placed, listClosed, wentBack, lastOk, blocked, halted, ackDue, memHalt, seenClosed, deferred, unacked} \subseteq BOOLEAN
-  /\ pc \in {"idle", "holdings-read", "lists-read", "observed", "reconcile", "plan", "ack-order"}
+  /\ pc \in {"idle", "holdings-read", "open-read", "lists-read", "observed", "reconcile", "plan", "ack-open", "ack-order"}
   /\ {base.snap.moved, lastSnap.moved, obs.moved, reported.moved, accepted.moved} \subseteq Moves
 
 NothingNew(o, fill, known) == o.moved = known.moved /\ NoNewFill(o.fill, Listed(fill, known), known)

@@ -95,13 +95,15 @@ const STEPS = {
   ListsCloseOrder: 'the order moves to the CLOSED list',
   ListsContradict: 'the order lists take a fill back, drop the order or change a closed one',
   CheckReadsHoldings: 'a check starts and reads the holdings (run_check_inner, broker.observe)',
-  CheckReadsLists: 'the check reads the order lists (broker.orders)',
+  CheckReadsOpen: 'the check reads the OPEN list (broker.orders)',
+  CheckReadsClosed: 'the check reads the CLOSED list (broker.orders)',
   CheckReadsHoldingsAgain: 'the check reads the holdings again and compares (judge_observation)',
   CheckWritesSnapshot: 'the check takes the core lock and commits SNAPSHOT (process)',
   CheckReconciles: 'the check reconciles (judge_reconcile): a report, or a wait under R7',
   CheckEnds: 'the plan phase ends and the check is recorded (finish_check)',
   OwnerAcksPosition: 'the owner runs `pbl ack --position` (ack_position)',
-  OwnerAckOrderReads: 'the owner runs `pbl ack <orderId>`; the lists are read (ack_order)',
+  OwnerAckOrderReadsOpen: 'the owner runs `pbl ack <orderId>`; the OPEN list is read (ack_order)',
+  OwnerAckOrderReadsClosed: 'the order ack reads the CLOSED list (ack_order)',
   OwnerAckOrderCommits: 'the order is rebased and acked (ack_order)',
   OwnerResumes: 'the owner resumes (resume)',
   AnotherWriteFails: 'another ledger write fails and halts in memory (commit_all)',
@@ -123,7 +125,7 @@ function printTrace(out, rule) {
     for (const m of text.split(/\n\n/)[0].matchAll(/^\/\\ (\w+) = ([\s\S]*?)(?=\n\/\\ |$(?![\s\S]))/gm)) vars[m[1]] = m[2].replace(/\s+/g, ' ')
     if (i > 0) {
       console.log(`    ${i}. ${STEPS[text.match(/^\w+/)[0]] ?? text.match(/^\w+/)[0]}`)
-      const diff = Object.keys(vars).filter((k) => vars[k] !== before[k] && !['pc', 'obs', 'lastSnap', 'base', 'seenFill', 'seenClosed', 'firstSeen'].includes(k))
+      const diff = Object.keys(vars).filter((k) => vars[k] !== before[k] && !['pc', 'obs', 'lastSnap', 'base', 'seenFill', 'seenClosed', 'secondRowFill', 'firstSeen'].includes(k))
       if (diff.length) console.log(`       ${diff.map((k) => `${k} = ${vars[k]}`).join('; ')}`)
     }
     before = vars

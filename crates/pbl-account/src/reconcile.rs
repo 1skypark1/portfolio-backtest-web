@@ -479,7 +479,8 @@ pub fn first_reconcile_due(
 }
 
 /// L8: what to commit when a new ledger meets orders it cannot tell apart from its own. Targets are every open order and
-/// every order made on or after the creation trading day, whether or not the ledger has its `orderId`.
+/// every order made on or after the creation trading day, whether or not the ledger has its `orderId`. `seen_open` holds the
+/// orders that the OPEN list showed in this check: one of them is a target even when its latest row is on CLOSED.
 #[derive(Debug, PartialEq, Eq)]
 pub struct FirstReconcile {
     pub targets: Vec<String>,
@@ -490,12 +491,17 @@ pub struct FirstReconcile {
 pub fn first_reconcile(
     creation_date: TradingDate,
     broker: &[BrokerOrder],
+    seen_open: &BTreeSet<String>,
     already_external: &BTreeSet<String>,
     snapshot_hash: String,
 ) -> Option<FirstReconcile> {
     let mut targets: Vec<&BrokerOrder> = broker
         .iter()
-        .filter(|b| b.list == ListKind::Open || b.trading_date >= creation_date)
+        .filter(|b| {
+            b.list == ListKind::Open
+                || seen_open.contains(&b.order_id)
+                || b.trading_date >= creation_date
+        })
         .collect();
     if targets.is_empty() {
         return None;
@@ -1198,7 +1204,14 @@ mod tests {
                 "1999-12-30T15:00:00.000Z",
             ),
         ];
-        let fr = first_reconcile(creation, &broker, &BTreeSet::new(), "aa".repeat(32)).unwrap();
+        let fr = first_reconcile(
+            creation,
+            &broker,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            "aa".repeat(32),
+        )
+        .unwrap();
         assert_eq!(fr.targets, vec!["NEW1".to_string(), "OPEN1".to_string()]);
         let kinds: Vec<&str> = fr.events.iter().map(|e| e.kind()).collect();
         assert_eq!(
@@ -1220,6 +1233,7 @@ mod tests {
         let again = first_reconcile(
             creation,
             &broker,
+            &BTreeSet::new(),
             &["NEW1".to_string()].into(),
             "aa".repeat(32),
         )
@@ -1234,8 +1248,37 @@ mod tests {
         );
         // Nothing to worry about: no events.
         assert!(
-            first_reconcile(creation, &broker[2..], &BTreeSet::new(), "aa".repeat(32)).is_none()
+            first_reconcile(
+                creation,
+                &broker[2..],
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+                "aa".repeat(32)
+            )
+            .is_none()
         );
+    }
+
+    #[test]
+    fn l8_an_order_seen_open_is_a_target_on_closed_too() {
+        let old = bo(
+            "OLD1",
+            "CCC",
+            Side::Buy,
+            1,
+            1,
+            ListKind::Closed,
+            "1999-12-30T15:00:00.000Z",
+        );
+        let fr = first_reconcile(
+            day("2000-01-03"),
+            &[old],
+            &["OLD1".to_string()].into(),
+            &BTreeSet::new(),
+            "aa".repeat(32),
+        )
+        .unwrap();
+        assert_eq!(fr.targets, vec!["OLD1".to_string()]);
     }
 
     #[test]
