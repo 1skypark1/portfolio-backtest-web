@@ -16,7 +16,7 @@ description: 설명되지 않는 보유 변화(POSITION_UNEXPLAINED)의 보고·
 node .claude/skills/verify-position-ack/check.mjs
 ```
 
-2분 안에 끝난다. `--deep`은 두 주짜리 주문과 다른 변화를 함께 보며 몇 분 더 걸린다. 첫 실행은 TLC 1.7.4와 Java 21(약 50MB)을 체크섬을 확인해 `.runtime/formal/`(커밋 안 함)에 받는다. macOS 전용이고 실제 데이터와 계좌는 쓰지 않는다.
+2분 안팎에 끝난다. `--deep`은 두 주짜리 주문과 다른 변화를 함께 보며 몇 분 더 걸린다. 첫 실행은 TLC 1.7.4와 Java 21(약 50MB)을 체크섬을 확인해 `.runtime/formal/`(커밋 안 함)에 받는다. macOS 전용이고 실제 데이터와 계좌는 쓰지 않는다.
 
 | 종료 코드 | 뜻 | 할 일 |
 |---|---|---|
