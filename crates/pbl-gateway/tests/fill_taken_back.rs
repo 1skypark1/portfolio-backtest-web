@@ -356,6 +356,48 @@ async fn a_fill_that_comes_back_after_the_holdings_followed_waits_again() {
     }
 }
 
+/// The lists take back two shares and show them again one at a time, with the holdings one step behind. The last share has a wait of its
+/// own as well, and a later check that sees it again does not start that wait over.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fill_that_comes_back_in_steps_waits_for_each_step() {
+    for side in SIDES {
+        let h = started().await;
+        let id = h.ctl.inject_manual_order("SPY", side, 3, "500.00");
+        h.ctl.fill_order(&id, 3, "500.00");
+        h.advance(1_000);
+        h.check(CheckKind::Probe).await;
+        accept_everything(&h, &id).await;
+
+        let held = h.ctl.holding_qty("SPY");
+        let mut in_holdings = 3;
+        for shown in [1, 2, 3] {
+            h.advance(50_000);
+            h.ctl.fill_order(&id, shown, "500.00");
+            // the holdings are where the lists were one step ago
+            let behind = if side == "BUY" {
+                in_holdings - 3
+            } else {
+                3 - in_holdings
+            };
+            h.ctl.set_holding("SPY", held + behind, "480.00");
+            in_holdings = shown;
+            h.check(CheckKind::Probe).await;
+            accept_everything(&h, &id).await;
+        }
+        // the return to 2 was first seen 50 s before the return to 3
+        for _ in 0..7 {
+            h.advance(11_000);
+            h.check(CheckKind::Probe).await;
+            accept_everything(&h, &id).await;
+            refused_any(&h).await;
+        }
+        h.advance(42_000);
+        refused_any(&h).await;
+        h.advance(1_000);
+        accepted(&h).await;
+    }
+}
+
 /// An ack is the first to see that the fill came back, after a check or an ack saw it go.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_fill_that_an_ack_sees_come_back_waits_again() {

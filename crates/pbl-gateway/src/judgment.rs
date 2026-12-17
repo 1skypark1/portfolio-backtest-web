@@ -1046,8 +1046,8 @@ pub(crate) fn note_listed_fill(
     }
 }
 
-/// Whether the lists show more of the order than a take-back left: one that still has its wait, or one that only an ack saw, which the
-/// ledger knows from a baseline that still has the fill (R5).
+/// Whether the lists show more of the order than a take-back left: one that still has its wait, or whose first share back has one (a fill
+/// can come back in steps), or one that only an ack saw, which the ledger knows from a baseline that still has the fill (R5).
 fn came_back(
     waits: &FillWaits,
     order_id: &str,
@@ -1058,7 +1058,7 @@ fn came_back(
     let waited_for = waits.get(order_id).is_some_and(|of_order| {
         of_order
             .range(..filled_qty)
-            .any(|(_, w)| w.began_for == ListedChange::TakenBack)
+            .any(|(_, w)| w.began_for != ListedChange::NewFill)
     });
     waited_for
         || (last_listed.is_some_and(|last| last < filled_qty)
