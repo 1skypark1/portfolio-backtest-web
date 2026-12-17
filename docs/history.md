@@ -2,6 +2,14 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-12-17 · Gemini 좌석과 가드 (Claude Opus 5.5)
+
+- 소유자 지시로 전역 pstack 설정의 Gemini 좌석(`agy`)이 이 저장소에서도 돈다. `.agents/hooks.json`이 `.claude/hooks/agy-hook.mjs`를 도구 호출마다 돌려 `settings.json`의 deny 목록과 Bash 훅 둘을 적용하고, 좌석을 실제 데이터가 없는 워크트리로 한정한다([프로세스](harness/process.md#gemini-좌석)).
+- 1차 검토(reviewer, Opus high, 새 컨텍스트): 차단 2, 수정 권장 7. 차단은 agy 1.5.25부터 훅 오류가 거부가 아니라 허용인 것(1.5.22 탐침을 근거로 삼았다)과 테스트의 문서 파일 이름이다. 재검토(같은 검토자): 차단 해결, 새 차단 0, 수정 권장 3(regression 2, missed-first-pass 1). 모두 고치고 테스트로 확인했다.
+- 실제 좌석 탐침(agy 1.5.32): 일반 호출은 통과, `pkill`·`~/.ssh`·원본 `data/`는 거부, 훅을 일부러 고장 낸 워크트리에서는 모두 거부. 재검토 뒤의 마지막 수정은 실제 좌석이 아니라 테스트로만 확인했다.
+- 원본 `npm run check` 통과: Vitest 1072 통과·2 건너뜀, Rust 756 통과·무시 0, pytest 983 통과·건너뜀 0, 도구 251 통과·건너뜀 0. `npm run check:data` 통과(371건 차이 0).
+- 저장소 밖에서 본 것(고치지 않음): 다른 프로젝트의 `agy-hook.mjs`도 오류를 exit 1로 내 같은 문제가 있다. 전역 `agy-seat.sh`의 모델 목록 확인은 `grep -q`와 `pipefail` 때문에 간헐적으로 좌석을 탈락시킨다.
+
 ## 2026-12-17 · `develop` 분리와 Orca 워크트리 수명주기 (Claude Opus 5.5)
 
 - 소유자 지시: 전역 규칙 `~/.claude/rules/orca-delegation.md`를 바꾸지 말고 저장소를 규칙에 맞춘다. 규칙은 워커를 `--base-branch develop --setup run`으로 여는데 이 저장소에는 `develop`도 `orca.yaml`도 없었다.
