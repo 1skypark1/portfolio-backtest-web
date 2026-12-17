@@ -190,6 +190,16 @@ pub async fn start_full_on(
     }
 }
 
+/// Writes an event that changes nothing, at the gateway's time.
+pub fn write_config(gw: &Gateway, core: &mut Core) {
+    let config = gw.settings.plan_config();
+    core.commit(
+        gw.clock.now(),
+        &Event::ConfigSet(pbl_account::event::ConfigSet { config }),
+    )
+    .unwrap();
+}
+
 impl Harness {
     /// The service stops and starts again on the same folder and the same fake broker: the ledger is reopened and folded, a new
     /// broker client takes the token lock. What a restart keeps is what the ledger holds.
@@ -276,12 +286,7 @@ impl Harness {
             // time for the request to reach the lock; a slower thread can only make a test weaker, never fail it
             std::thread::sleep(std::time::Duration::from_millis(200));
             self.advance(wait_ms);
-            let config = self.gw.settings.plan_config();
-            core.commit(
-                self.clock.now(),
-                &Event::ConfigSet(pbl_account::event::ConfigSet { config }),
-            )
-            .unwrap();
+            write_config(&self.gw, &mut core);
             drop(core);
             t.join().unwrap()
         })
