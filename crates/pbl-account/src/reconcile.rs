@@ -392,7 +392,8 @@ fn to_i64(x: u64) -> i64 {
     i64::try_from(x).unwrap_or(i64::MAX / 4)
 }
 
-/// The first day the CLOSED-list query reads from (R4): the earlier of the previous reconcile's trading day and the
+/// The first New York day the CLOSED-list query covers (R4), before the caller turns it into KST days and reaches back to the
+/// orders whose listed fill is not in the baseline yet: the earlier of the previous reconcile's trading day and the
 /// earliest non-final ledger order's day; with no previous reconcile, the ledger's creation day (L8). Never open-ended:
 /// leaving `from` out reads the whole account history.
 pub fn closed_query_from(

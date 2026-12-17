@@ -1942,6 +1942,105 @@ fn r4_a_live_order_older_than_the_last_reconcile_widens_the_window_back_to_its_d
     );
 }
 
+/// `X1` as an external order of 1999-12-30 in New York and 1999-12-31 in Seoul, closed with `filled` of 5 shares.
+fn old_closed_order(filled: u64) -> Event {
+    Event::ExternalOrder(ExternalOrder {
+        order_id: "X1".into(),
+        symbol: "AAA".into(),
+        side: Side::Buy,
+        qty: 5,
+        filled_qty: filled,
+        state: OrderState::ClosedPartial,
+        ordered_at: t("1999-12-30T15:00:00.000Z"),
+    })
+}
+
+fn window_from(view: &LedgerView) -> String {
+    order_window(view, t("2000-01-05T14:30:00.000Z")).from_kst
+}
+
+#[test]
+fn r4_an_order_whose_fill_is_not_in_the_baseline_widens_the_window_to_its_kst_day_and_no_further() {
+    let mut view = reconciled(
+        &[("AAA", 5)],
+        vec![("2000-01-03T14:40:00.000Z", old_closed_order(2))],
+    );
+    assert_eq!(window_from(&view), "1999-12-31");
+
+    // the next reconcile takes the fill into the baseline
+    let snap = snapshot_at("2000-01-03T15:00:00.000Z", &[("AAA", 5)]);
+    for ev in [snapshot_event(&snap), ok_reconcile(&snap)] {
+        view.apply(view.head_seq + 1, t("2000-01-03T15:00:00.000Z"), &ev);
+    }
+    assert_eq!(window_from(&view), "2000-01-02");
+}
+
+#[test]
+fn r4_the_fill_of_a_mismatch_is_in_the_baseline_and_does_not_hold_the_window_open() {
+    let mut view = reconciled(
+        &[("AAA", 5)],
+        vec![("2000-01-03T14:40:00.000Z", old_closed_order(2))],
+    );
+    let snap = snapshot_at("2000-01-03T15:00:00.000Z", &[("AAA", 6)]);
+    let mismatch = Event::Reconcile(ReconcileEvent {
+        snapshot_hash: hash_of(&snap),
+        ok: false,
+        codes: vec![Code::ReconcileMismatch],
+        positions: vec![],
+        cash_delta_usd: Decimal::ZERO,
+        unrecorded_fills: BTreeMap::from([("X1".to_string(), 3)]),
+    });
+    for ev in [snapshot_event(&snap), mismatch] {
+        view.apply(view.head_seq + 1, t("2000-01-03T15:00:00.000Z"), &ev);
+    }
+    assert_eq!(view.orders["X1"].tracked.filled_qty, 2, "not acked yet");
+    assert_eq!(window_from(&view), "2000-01-02");
+}
+
+/// The ledger has no order time for an order matched to a plan (P13): it was placed on the plan's day.
+#[test]
+fn r4_a_matched_order_widens_the_window_to_the_day_of_its_plan() {
+    // first recorded at 01:00 in Seoul on the 4th; the order itself may be from before midnight
+    let recorded = "2000-01-03T16:00:00.000Z";
+    let observed = |state, filled| {
+        Event::OrderObserved(OrderObserved {
+            order_id: "M1".into(),
+            origin: Origin::Manual,
+            symbol: "AAA".into(),
+            side: Side::Buy,
+            qty: 3,
+            filled_qty: filled,
+            state,
+            avg_fill_price_usd: None,
+            plan_id: Some("PL1".into()),
+            leg_no: Some(1),
+        })
+    };
+    let matched = Event::ManualMatched(pbl_account::event::ManualMatched {
+        order_id: "M1".into(),
+        plan_id: "PL1".into(),
+        leg_no: 1,
+    });
+    let plan = Event::PlanProposed(Box::new(PlanProposed {
+        plan: plan_with_leg("PL1", "AAA", 3, "100"),
+    }));
+    let later = "2000-01-06T15:00:00.000Z";
+    let snap = snapshot_at(later, &[("AAA", 5)]);
+    let view = reconciled(
+        &[("AAA", 5)],
+        vec![
+            ("2000-01-03T14:40:00.000Z", plan),
+            (recorded, observed(OrderState::Accepted, 0)),
+            (recorded, matched),
+            (later, snapshot_event(&snap)),
+            (later, ok_reconcile(&snap)),
+            (later, observed(OrderState::Filled, 3)),
+        ],
+    );
+    let w = order_window(&view, t("2000-01-06T15:10:00.000Z"));
+    assert_eq!(w.from_kst, "2000-01-03");
+}
+
 #[test]
 fn r4_before_any_reconcile_the_window_starts_a_day_before_the_creation_day() {
     let view = fold(&[genesis()]);

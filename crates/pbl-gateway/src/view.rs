@@ -199,6 +199,9 @@ pub trait LedgerState {
     fn has_unknown_orders(&self) -> bool;
     /// When the oldest order that is not final was placed (or recorded, when its time is not known) (R4).
     fn oldest_live_order_at(&self) -> Option<Millis>;
+    /// The KST day on which the oldest order was placed whose fill, as the lists last showed it, is not the baseline's or not in
+    /// the baseline at all (R4). The next `RECONCILE` takes every such fill into the baseline, so there is none after it.
+    fn oldest_unsettled_order_kst_day(&self) -> Option<TradingDate>;
     /// R5 without `POSITION_ACK`.
     fn position_unexplained(&self) -> bool;
     fn reconcile_mark(&self) -> Option<ReconcileMark>;
@@ -308,6 +311,12 @@ impl LedgerView {
             .iter()
             .find(|(_, oid)| *oid == order_id)
             .map(|((plan_id, leg_no), _)| (plan_id.as_str(), *leg_no))
+    }
+
+    /// The trading day of the plan an order is matched to: the New York day the order was placed on (P13).
+    fn matched_plan_day(&self, order_id: &str) -> Option<TradingDate> {
+        let (plan_id, _) = self.matched_leg_of(order_id)?;
+        self.plans.get(plan_id).map(|p| p.trading_date)
     }
 
     pub fn halted(&self) -> bool {
@@ -705,11 +714,7 @@ impl LedgerState for LedgerView {
             .get(&rec.order_id)
             .and_then(|o| o.ordered_at)
             .map(crate::nytime::ny_date)
-            .or_else(|| {
-                self.matched_leg_of(&rec.order_id)
-                    .and_then(|(plan_id, _)| self.plans.get(plan_id))
-                    .map(|p| p.trading_date)
-            })?;
+            .or_else(|| self.matched_plan_day(&rec.order_id))?;
         (order_day == seen).then_some(seen)
     }
 
@@ -787,6 +792,23 @@ impl LedgerState for LedgerView {
             .values()
             .filter(|o| !o.tracked.state.is_terminal())
             .map(|o| o.ordered_at.unwrap_or(o.recorded_at))
+            .min()
+    }
+
+    fn oldest_unsettled_order_kst_day(&self) -> Option<TradingDate> {
+        let settled = |id: &str| self.baseline.as_ref().and_then(|b| b.order_fills.get(id));
+        let kst_day =
+            |at| TradingDate::parse(&crate::nytime::kst_date_string(at)).expect("kst date");
+        self.orders
+            .values()
+            .filter(|o| settled(&o.order_id) != self.order_fills.get(&o.order_id))
+            .map(|o| match o.ordered_at {
+                Some(at) => kst_day(at),
+                // an order matched to a plan has no time here; its KST day is the plan's New York day or the next
+                None => self
+                    .matched_plan_day(&o.order_id)
+                    .unwrap_or_else(|| kst_day(o.recorded_at)),
+            })
             .min()
     }
 
