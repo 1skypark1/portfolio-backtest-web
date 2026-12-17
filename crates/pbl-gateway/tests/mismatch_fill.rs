@@ -128,6 +128,8 @@ async fn a_fill_that_the_lists_take_back_explains_only_its_own_share() {
     mismatch(&h, &id, 1).await;
 
     h.ctl.fill_order(&id, 0, "500.00");
+    // the holdings get their time to follow a fill that the lists took back, also when they seem to have followed (R7)
+    assert!(half_an_hour_later(&h).await.reconcile_deferred);
     half_an_hour_later(&h).await;
     assert!(!reported(&h, "SPY"));
     assert_eq!(unrecorded(&h), BTreeMap::from([(id, 0)]));
@@ -179,9 +181,10 @@ async fn a_cleared_mismatch_is_planned_with_and_replays_without_a_difference() {
 }
 
 /// O10: the order counts from what the broker shows at the ack. Here the lists are back at the fill that the ledger always had, so
-/// the ack writes no `ORDER_OBSERVED`, and the fill of the mismatch must not stay in the baseline.
+/// the ack writes no `ORDER_OBSERVED`. The ack did not look at the holdings, so the fill taken back is compared with them as at a
+/// check: they get their time to follow (R7), then they are reported (R5). After that report the fill of the mismatch is gone.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_order_ack_moves_the_baseline_to_the_fill_the_lists_show_then() {
+async fn an_order_ack_leaves_the_fill_that_the_lists_took_back_to_the_next_reconcile() {
     let (h, id) = closed_order(0).await;
     // only the lists show the fill; the owner accepts the position report that comes with it
     let show = |filled: i64| {
@@ -198,8 +201,18 @@ async fn an_order_ack_moves_the_baseline_to_the_fill_the_lists_show_then() {
     show(0);
     h.advance(120_000); // the holdings had their time to show the fill of the mismatch (R7)
     let observed = h.count("ORDER_OBSERVED");
-    clear(&h, &id).await;
+    let (gw, order) = (h.gw.clone(), id.clone());
+    tokio::task::spawn_blocking(move || gw.ack_order(&order).unwrap())
+        .await
+        .unwrap();
     assert_eq!(h.count("ORDER_OBSERVED"), observed);
+    assert!(h.check(CheckKind::Regular).await.reconcile_deferred);
+    assert_eq!(half_an_hour_later(&h).await.reconcile_ok, Some(false));
+    h.gw.ack_position().unwrap();
+    let gw = h.gw.clone();
+    tokio::task::spawn_blocking(move || gw.resume(&[Code::ReconcileMismatch], false).unwrap())
+        .await
+        .unwrap();
     // the RECONCILE of the resume
     assert!(
         unrecorded(&h).is_empty(),

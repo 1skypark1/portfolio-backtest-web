@@ -620,16 +620,28 @@ impl LedgerView {
                 // them, and there the old fill quantity would make the same change reappear as an unexplained position.
                 // (Assumption: the order's fills between the baseline and the ack are the broker's, and no other change of the same symbol
                 // cancels them exactly.)
+                // A fill that the lists took back since the baseline stays in the baseline: the ack did not look at the holdings, so the
+                // next check compares the two, and holdings that did not follow are reported (R5, R7). After a `RECONCILE` that saw the
+                // lists take it back the baseline has the lower fill already.
                 // An order that the lists do not show has no such quantity. Its fills stay as the lists last showed them, for they have
                 // explained their holding change: when the order comes back with them, they must not explain another one.
                 let acked = self.orders.get(&a.order_id).map(|o| o.tracked);
                 if acked.is_none_or(|t| t.state != OrderState::Absent) {
-                    let baseline = self.baseline.as_mut().map(|b| &mut b.order_fills);
-                    for fills in baseline.into_iter().chain([&mut self.order_fills]) {
-                        match acked {
-                            Some(t) => fills.insert(a.order_id.clone(), t.filled_qty),
-                            None => fills.remove(&a.order_id),
-                        };
+                    let in_baseline = self.baseline.as_mut().map(|b| &mut b.order_fills);
+                    match acked.map(|t| t.filled_qty) {
+                        Some(filled) => {
+                            if let Some(fills) = in_baseline {
+                                let fill = fills.entry(a.order_id.clone()).or_default();
+                                *fill = filled.max(*fill);
+                            }
+                            self.order_fills.insert(a.order_id.clone(), filled);
+                        }
+                        None => {
+                            if let Some(fills) = in_baseline {
+                                fills.remove(&a.order_id);
+                            }
+                            self.order_fills.remove(&a.order_id);
+                        }
                     }
                 }
             }

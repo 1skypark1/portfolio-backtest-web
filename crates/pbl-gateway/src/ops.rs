@@ -5,7 +5,7 @@
 use crate::broker::ReadFail;
 use crate::core::Core;
 use crate::engine::{CheckReport, Gateway};
-use crate::judgment::{ack_window, wait_for_fill};
+use crate::judgment::{ack_window, note_listed_fill};
 use crate::schedule::CheckKind;
 use pbl_account::code::Code;
 use pbl_account::event::{
@@ -243,17 +243,24 @@ impl Gateway {
                 leg_no: None,
             }));
         }
-        // The ack moves the baseline to this fill. What the ledger did not know of it, as the last listed fill or in the baseline, may
-        // be missing from the holdings, and the next check could not see that (R7). Noted before the commit: if that fails, the wait
-        // only delays the next reconcile.
+        // The ack can be the first to see this fill: more than the ledger knew, as the last listed fill or in the baseline, or less,
+        // when the lists took some of it back. The holdings may not show the change yet (R7). Noted before the commit: if that
+        // fails, the wait only delays the next reconcile.
         if let Some(b) = seen {
             let listed = core.view.order_fills.get(order_id).copied();
             let baseline = core.view.baseline.as_ref();
             let in_baseline = baseline.and_then(|b| b.order_fills.get(order_id)).copied();
-            if b.filled_qty > listed.min(in_baseline).unwrap_or(0) {
-                let mut waits = self.fill_waits.lock().unwrap();
-                wait_for_fill(&mut waits, order_id, b.filled_qty, now);
-            }
+            let mut waits = self.fill_waits.lock().unwrap();
+            let is_new = b.filled_qty > listed.min(in_baseline).unwrap_or(0);
+            note_listed_fill(
+                &mut waits,
+                order_id,
+                b.filled_qty,
+                listed,
+                in_baseline,
+                is_new,
+                now,
+            );
         }
         // the halts' codes are read before the commit; neither the rebase nor an ack changes them
         for seq in targets {
