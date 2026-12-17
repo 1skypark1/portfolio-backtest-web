@@ -389,7 +389,7 @@ pub struct ReconcileInput<'a> {
     /// `(planId, legNo)` already matched by `MANUAL_MATCHED` events.
     pub matched_legs: &'a BTreeSet<(String, u32)>,
     pub broker_orders: &'a [BrokerOrder],
-    /// The previous reconcile's observation, or the baseline a `POSITION_ACK` set. `None` makes this observation the first.
+    /// The previous reconcile's observation. `None` makes this observation the first.
     pub baseline: Option<&'a Baseline>,
     pub holdings_now: &'a BTreeMap<String, u64>,
     pub usd_cash_now: Decimal,

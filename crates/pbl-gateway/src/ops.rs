@@ -135,18 +135,21 @@ impl Gateway {
         )
     }
 
-    /// R5: accept the latest observation as the new baseline.
+    /// R5: the owner accepts the changes that `POSITION_UNEXPLAINED` reported, so plans are made again. The `RECONCILE` that
+    /// reported them already is the baseline. The ack does not move it: the latest `SNAPSHOT` can hold a change that still waits
+    /// under R7 and that no `RECONCILE` has reported, and that change must stay visible to the next check. The event names no
+    /// observation for the same reason.
     pub fn ack_position(&self) -> Result<(), Refusal> {
         let now = self.clock.now();
         let mut core = self.core.lock().unwrap();
-        let Some((hash, _, _)) = core.view.last_snapshot.clone() else {
+        if core.view.last_snapshot.is_none() {
             return refuse(None, "no-observation");
-        };
+        }
         commit_action(
             &mut core,
             now,
             &[Event::PositionAck(PositionAck {
-                snapshot_hash: Some(hash),
+                snapshot_hash: None,
             })],
         )
     }

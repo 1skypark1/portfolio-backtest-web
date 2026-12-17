@@ -581,14 +581,9 @@ impl LedgerView {
                 self.last_resume_at = Some(at);
                 self.resumes.push((seq, at));
             }
-            Event::PositionAck(a) => {
-                self.halt.apply(seq, at, ev);
-                if let Some(h) = &a.snapshot_hash
-                    && let Some(s) = self.snapshot_by_hash(h).cloned()
-                {
-                    self.baseline = Some(self.make_baseline(&s));
-                }
-            }
+            // R5: the ack lifts the block and leaves the baseline at the last `RECONCILE`. Older ledgers name the last `SNAPSHOT`
+            // here, which may hold a change that no `RECONCILE` reported, so the name is not followed for them either.
+            Event::PositionAck(_) => self.halt.apply(seq, at, ev),
             Event::PasskeyEnrolled(c) => {
                 self.credentials.insert(c.credential_id.clone(), false);
             }
