@@ -49,7 +49,7 @@ TLC는 모델을 읽고 Rust 코드는 읽지 않는다. 스크립트는 코드�
 
 ### 발견의 기록
 
-지금 깨지는 채로 기록된 설정은 없고 열린 발견도 없다(2026-12-17). F1~F11(#74~#77, #86, #88~#93)을 모두 고쳤고, 옛 동작은 `crates/pbl-gateway/tests/`의 회귀 시험으로 남아 있다.
+지금 깨지는 채로 기록된 설정은 없다(2026-12-17). F1~F11(#74~#77, #86, #88~#93)을 모두 고쳤고, 옛 동작은 `crates/pbl-gateway/tests/`의 회귀 시험으로 남아 있다.
 
 | 발견 | 옛 동작을 잡는 것 |
 |---|---|
@@ -57,6 +57,12 @@ TLC는 모델을 읽고 Rust 코드는 읽지 않는다. 스크립트는 코드�
 | F3 #76, F8 #90, F10 #92 보유를 기다리지 않는 체결 | 시험만(`late_fill.rs`, `fill_ahead.rs`). 모델은 이 기다림을 보지 않는다(5절) |
 | F6 #88 주문 ack의 조회 창 | 시험만(`ack_window.rs`). ack가 주문을 놓쳐도 #89 뒤로는 세 규칙이 깨지지 않는다. `ABSENT`라는 기록이 틀릴 뿐이다 |
 | F9 #91 연속 변화의 대기 시각, F11 #93 묶인 주문의 주문일 | 시험만(`second_change.rs`, `matched_window.rs`). 둘 다 거짓 양성이고 모델에는 시각과 날짜가 없다 |
+
+**열린 발견(2026-12-17).** 전부터 있던 결함이고 **이 검사가 통과해도 남아 있다.** 모델의 범위 밖이라 설정으로 두지 않았다(첫 대사, 정확한 상쇄, 보유를 기다리는지는 5절이 뺀 것이다).
+
+- #94: 첫 대사가 기준선에 넣은 체결은 보유를 기다리지 않는다.
+- #95: 주문 ack가 기다리는 보유 변화를 지울 수 있다(같은 수량의 반대 변화).
+- #96: 목록이 되돌린 체결은 보유를 기다리지 않는다.
 
 **고치지 않고 열어 둘 때:** 이슈를 만들고, 지금 코드를 말하는 설정을 `check.mjs`의 `runs`에 깨지는 규칙(`breaks`)과 함께 더하고, 이 절에 순서를 적는다. 규칙을 적은 재현 시험은 고칠 때까지 실패하므로 `crates/`에 커밋하지 않고 이슈에 붙인다.
 **고치면:** 모델을 2절대로 새 코드에 맞추고 옛 동작을 `Broken`으로 옮긴다. 그 설정과 이 절의 문단을 지우고, 재현 시험은 회귀 시험으로 남긴다.
@@ -66,14 +72,14 @@ TLC는 모델을 읽고 Rust 코드는 읽지 않는다. 스크립트는 코드�
 `sync`는 모델이 코드를 맞게 말한다고 마지막으로 확인한 커밋이다. `check.mjs`가 이 블록을 읽어 그 커밋과 지금 작업 트리를 파일마다 비교한다(시험 모듈, 한 줄을 다 쓰는 주석, 줄바꿈은 무시). 콜론 뒤는 모델이 말하는 함수다.
 
 ```coverage
-sync 9cd2569744daa46500dd5417c60f22cd2ab30f80
+sync a6f16527d13b089c2a2c187c95ad13cb84a6ee16
 crates/pbl-gateway/src/ops.rs: ack_position ack_order resume commit_action
 crates/pbl-gateway/src/engine.rs: run_check_inner process reconcile_phase record_plan finish_check commit_list
 crates/pbl-gateway/src/core.rs: open commit_all all_halt_codes flush_system_halts
 crates/pbl-gateway/src/judgment.rs: order_window ack_window judge_observation judge_reconcile judge_plan defer_unexplained track_late_orders track_fill_waits wait_for_fill
 crates/pbl-gateway/src/view.rs: apply apply_reconcile make_baseline snapshot_by_hash baseline position_unexplained reconcile_mark ledger_orders order_kst_day oldest_live_order_day oldest_unbaselined_order_kst_day
 crates/pbl-gateway/src/broker.rs: observe orders holding_quantities
-crates/pbl-account/src/reconcile.rs: check_ledger_orders fill_deltas missed_orders unrecorded_fills explain_positions closed_query_from reconcile
+crates/pbl-account/src/reconcile.rs: check_ledger_orders fill_of fill_deltas missed_orders unrecorded_fills explain_positions closed_query_from reconcile
 crates/pbl-account/src/event.rs: ReconcileEvent PositionAck OrderAck
 crates/pbl-account/src/halt.rs: apply is_halted codes pending_acks ack_targets mismatch_halt resume_check
 crates/pbl-account/src/order.rs: observed_state apply_observation rebase is_terminal
