@@ -158,7 +158,7 @@ impl Running {
         {
             let mut core = self.gw.core.lock().unwrap();
             let now = self.gw.clock.now(); // under the lock, like the actions in `ops`
-            core.flush_system_halts(now);
+            core.flush_system_halts(now); // the next start announces it (H6)
         }
         crate::logline("STOPPED");
         self.stop();
@@ -389,6 +389,9 @@ pub async fn start_with_reason(mut opts: Options) -> Result<Running, StartRefusa
     tasks.push(tokio::spawn(admin::serve(admin_state, sock, dir.clone())));
     let beat_gw = gw.clone();
     tasks.push(tokio::spawn(async move {
+        // here and not before the sockets are served: a slow push service must not hold the start up
+        let g = beat_gw.clone();
+        let _ = tokio::task::spawn_blocking(move || g.announce_halt_left_by_the_stop()).await;
         let mut tick = tokio::time::interval(BEAT);
         loop {
             tick.tick().await;

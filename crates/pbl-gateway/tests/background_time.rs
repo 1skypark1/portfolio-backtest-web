@@ -6,16 +6,17 @@ mod common;
 
 use common::*;
 use pbl_account::code::Code;
-use pbl_account::event::{Event, Halt, HaltBy, SessionsRevoked};
+use pbl_account::event::{Event, Halt, HaltBy, NotifySent, SessionsRevoked};
 use pbl_account::time::Millis;
 use pbl_gateway::clock::{GwClock, ManualGwClock};
 use pbl_gateway::core::Core;
 use pbl_gateway::engine::Gateway;
 use pbl_gateway::keys::MemoryKeyStore;
-use pbl_gateway::run::{self, Options};
+use pbl_gateway::run::{self, Options, Running};
 use pbl_gateway::schedule::CheckKind;
 use pbl_notify::Kind;
 use pbl_toss_fake::{Fault, Scenario};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
@@ -157,26 +158,35 @@ async fn a_check_that_waited_writes_the_held_back_halt_before_it_reads() {
     assert_eq!(h.push.kinds(), vec![Kind::Attention]);
 }
 
-/// The last chance of a held-back halt: what is not written here is lost with the process.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_stop_that_waited_writes_the_held_back_halt() {
-    let dir = tempdir("stop");
+/// The folder of a service without a broker.
+fn service_folder(name: &str) -> PathBuf {
+    let dir = tempdir(name);
     std::fs::write(
         dir.join("settings.json"),
         r#"{"origin":"https://pbl.example.ts.net","rpId":"pbl.example.ts.net","bind":"127.0.0.1:0"}"#,
     )
     .unwrap();
     create_ledger(&dir, T0);
-    let clock = Arc::new(ManualGwClock::new(T0));
-    let running = run::start(Options {
-        dir,
+    dir
+}
+
+async fn serve(dir: &Path, clock: &Arc<ManualGwClock>) -> Result<Running, Code> {
+    run::start(Options {
+        dir: dir.to_path_buf(),
         keys: Arc::new(MemoryKeyStore::default()),
         clock: clock.clone(),
         broker_factory: None,
         sockets: handed_socket(),
     })
     .await
-    .unwrap();
+}
+
+/// The last chance of a held-back halt: what is not written here is lost with the process.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_that_waited_writes_the_held_back_halt() {
+    let dir = service_folder("stop");
+    let clock = Arc::new(ManualGwClock::new(T0));
+    let running = serve(&dir, &clock).await.unwrap();
     let gw = running.gw.clone();
     // the first beat is over once it has noted its check (there is no broker); the next one is 15 s away
     while gw.sched.lock().unwrap().last_attempt.is_none() {
@@ -307,4 +317,83 @@ async fn a_halt_of_a_failed_read_that_the_ledger_refuses_is_held_back_too() {
     let h = h.restart();
     assert_eq!(sorted(h.halt_codes()), sorted(both));
     assert_eq!(h.gw.reads_stopped(), Some(Code::IpNotAllowed));
+}
+
+fn kinds_in(gw: &Gateway) -> Vec<String> {
+    let events = gw.core.lock().unwrap().log_events(0, 10_000).unwrap();
+    events
+        .iter()
+        .map(|(_, _, e)| e.kind().to_string())
+        .collect()
+}
+
+/// H6: a stop does not wait for a push service, so the next start announces the halt that the stop wrote.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_next_start_announces_the_halt_that_a_stop_wrote() {
+    let dir = service_folder("next");
+    let clock = Arc::new(ManualGwClock::new(T0));
+    let running = serve(&dir, &clock).await.unwrap();
+    let gw = running.gw.clone();
+    while gw.sched.lock().unwrap().last_attempt.is_none() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    hold_back_a_halt(&mut gw.core.lock().unwrap());
+    running.shutdown().await;
+    assert_eq!(kinds_in(&gw).pop().unwrap(), "HALT");
+    drop(gw);
+
+    let mut tries = 0;
+    let running = loop {
+        match serve(&dir, &clock).await {
+            Ok(r) => break r,
+            // the stopped service lets go of its locks a moment later
+            Err(e) => assert!(tries < 40, "{e}"),
+        }
+        tries += 1;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+
+    while running.gw.sched.lock().unwrap().last_attempt.is_none() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let kinds = kinds_in(&running.gw);
+    let halt = kinds.iter().position(|k| *k == "HALT").unwrap();
+    assert!(
+        kinds[halt..].iter().any(|k| k == "NOTIFY_SENT"),
+        "{kinds:?}"
+    );
+    running.stop();
+}
+
+/// Only a system halt that nobody was told of is announced, and once. Returns what the starts sent.
+async fn announced_by_starts(by: HaltBy, told_before: bool, starts: usize) -> Vec<Kind> {
+    let mut h = start(fixed()).await;
+    {
+        let mut core = h.gw.core.lock().unwrap();
+        let halt = Halt {
+            codes: vec![Code::LedgerWriteFailed],
+            by,
+            order_ids: None,
+        };
+        core.commit(Millis(T0), &Event::Halt(halt)).unwrap();
+        if told_before {
+            let k = Kind::Attention.key().to_string();
+            core.commit(Millis(T0), &Event::NotifySent(NotifySent { k }))
+                .unwrap();
+        }
+    }
+    for _ in 0..starts {
+        h.advance(7 * 3_600_000); // past the 6 h of N4
+        h = h.restart();
+        h.gw.announce_halt_left_by_the_stop();
+    }
+    h.push.kinds()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_announces_a_system_halt_that_nobody_was_told_of_once() {
+    let told = [Kind::Attention];
+    assert_eq!(announced_by_starts(HaltBy::System, false, 2).await, told);
+    assert_eq!(announced_by_starts(HaltBy::System, true, 1).await, []);
+    assert_eq!(announced_by_starts(HaltBy::OwnerMac, false, 1).await, []);
 }

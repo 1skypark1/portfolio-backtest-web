@@ -19,7 +19,7 @@ use crate::schedule::{CheckKind, SchedState, Timing};
 use crate::settings::Settings;
 use pbl_account::code::Code;
 use pbl_account::config::Config;
-use pbl_account::event::{Event, NotifySent};
+use pbl_account::event::{Event, HaltBy, NotifySent};
 use pbl_account::ids;
 use pbl_account::snapshot::Snapshot;
 use pbl_account::time::{Millis, TradingDate};
@@ -136,6 +136,25 @@ impl Gateway {
         {
             let mut core = self.core.lock().unwrap();
             self.queue_notify(&mut core, &mut notify, Notify::Attention, now);
+        }
+        self.send_notifications(notify);
+    }
+
+    /// H6: announces a system halt in force that no attention notice has followed. That is how the ledger looks when the stop wrote a
+    /// halt that was held back: it does not wait for a push service. Called once at the start.
+    pub fn announce_halt_left_by_the_stop(&self) {
+        let mut notify = Vec::new();
+        {
+            let mut core = self.core.lock().unwrap();
+            let now = self.clock.now(); // under the lock, like the actions in `ops`
+            let told = core.view.notify_sent.get(Notify::Attention.key());
+            let halts = &core.view.halt.halts;
+            if halts
+                .iter()
+                .any(|h| h.by == HaltBy::System && told.is_none_or(|t| h.at > *t))
+            {
+                self.queue_notify(&mut core, &mut notify, Notify::Attention, now);
+            }
         }
         self.send_notifications(notify);
     }
