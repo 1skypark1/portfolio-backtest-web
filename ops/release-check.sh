@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Release check: run on a new release tag before the owner installs it (docs/harness/process.md "릴리스 전 확인과 업데이트
-# 잠금"). It does what the push gate in the original checkout cannot show (there is no CI; friction log F19, F57):
+# 잠금"). It does what the CI of a pull request and of develop does not (friction log F19, F57):
 #   the secret scan over the whole history of this repository, every local and fetched ref, with the gitleaks config and
 #   ignore file committed at <ref>
-#   a fresh clone at <ref>: new venv, `npm ci`, `npm run check`, e2e, cargo-deny and the public build, so nothing that
-#   exists only in a working checkout (untracked or ignored files, old build outputs) can make it pass
-# Like the gate, no step passes --features or --all-features, so order features are never built (docs/CONTRACT.md).
+#   a fresh clone at <ref> on the owner's Mac: new venv, `npm ci`, `npm run check`, e2e, cargo-deny and the public build,
+#   all of them whatever changed, so nothing that exists only in a working checkout can make it pass
+# Like CI, no step passes --features or --all-features, so order features are never built (docs/CONTRACT.md).
 # Global tools and download caches (cargo, npm, pip, Playwright browsers) are shared with the working checkouts, and the
 # clone has no real data, so the real-data tests are skipped there. Nothing is installed, committed or pushed.
 #
@@ -29,7 +29,7 @@ python="${PBL_PYTHON:-/opt/homebrew/bin/python3.12}"
 # rewrite a file instead of checking it.
 for name in $(compgen -e | grep -E '^(PBL_|GITLEAKS_)' || true); do unset "$name"; done
 unset CARGO_TARGET_DIR
-# Not the 4173 of the original checkout, whose push gate may run e2e at the same time.
+# Not the 4173 of the original checkout, which may be serving the app or running e2e at the same time.
 export PBL_E2E_PORT=4273
 
 # Before the ref is looked up: remote branches and tags this checkout has not seen yet count too.
@@ -44,12 +44,12 @@ if ! command -v cargo >/dev/null 2>&1 && [ -f "$HOME/.cargo/env" ]; then
   . "$HOME/.cargo/env"
 fi
 
-# The same pins as the push gate, read from it so there is one place to move them.
-pinned() { sed -n "s/^$1=//p" "$here/merge-lock.sh"; }
+# The pins CI downloads (ops/tool-versions.sh), read as text: this script runs before any file of <ref> is trusted.
+pinned() { sed -n "s/^$1=//p" "$here/tool-versions.sh"; }
 need_version() {
   local tool="$1" want="$2" have="$3"
   if [ -z "$want" ] || [ "$have" != "$want" ]; then
-    echo "release-check: $tool is ${have:-missing}, not the pinned ${want:-(no pin found)} (ops/merge-lock.sh)" >&2
+    echo "release-check: $tool is ${have:-missing}, not the pinned ${want:-(no pin found)} (ops/tool-versions.sh)" >&2
     exit 1
   fi
 }

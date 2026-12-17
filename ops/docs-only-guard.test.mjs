@@ -1,10 +1,11 @@
-// Guard for the docs-only push class in ops/paths.sh (friction log F31, #37). merge-lock.sh runs only gitleaks on a
-// push that changes docs-only paths, so code a gate runs that reads such a file lets that push break the next
-// `npm run check`. This scans every tracked code file that is not itself docs-only (tests, their helpers, e2e support,
-// scripts and crates the tests call) for string literals that name a tracked repo file, and fails when ops/paths.sh
-// calls one of them docs-only. It is static: a path built from a variable in the middle, read from file contents,
-// listed from a directory, or written unquoted in a shell script is not seen. There is no exception list: a fixture a test writes into a temp directory uses
-// a name that is not a tracked file (ops/merge-lock.test.mjs uses docs/log.md, not docs/history.md).
+// Guard for the path classes of ops/paths.sh (friction log F31, #37, #85). A pull request runs only the checks
+// `ci_checks` gives its changed paths, so code that reads a file whose change would not run it lets that pull request
+// merge and break develop. This scans every tracked code file that is not itself docs-only (tests, their helpers, e2e
+// support, scripts and crates the tests call) for string literals that name a tracked repo file, and fails when the map
+// does not give that file the check that runs the reader. It is static: a path built from a variable in the middle, read
+// from file contents, listed from a directory, or written unquoted in a shell script is not seen (the full run of develop
+// after every merge catches those). There is no exception list: a fixture a test writes into a temp directory uses a name
+// that is not a tracked file (ops/ci-scope.test.mjs uses docs/log.md, not docs/history.md).
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -29,7 +30,32 @@ function docsOnly(paths) {
   return new Set(r.stdout.split('\n').filter(Boolean))
 }
 
-/** Code the gates may run: every tracked code file outside the docs-only paths. */
+/** `ci_checks` of each path, asked of the shell function itself. */
+function ciChecks(paths) {
+  const script = 'source "$0" && declare -F ci_checks >/dev/null || exit 2; for p in "$@"; do c="$(ci_checks "$p")"; printf "%s\\t%s\\n" "$p" "$c"; done'
+  const r = spawnSync('bash', ['-c', script, pathsScript, ...paths], { encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  return new Map(r.stdout.split('\n').filter(Boolean).map((l) => {
+    const [path, checks] = l.split('\t')
+    return [path, checks.split(' ').filter(Boolean)]
+  }))
+}
+
+/** The checks that run a code file, so a change of what it reads must select them. */
+function runners(file) {
+  if (/^src\/.*\.test\.tsx?$/.test(file)) return ['vitest']
+  // Helpers of the vitest and e2e tests; the public build does not include them.
+  if (file.startsWith('src/test-support/')) return ['vitest', 'e2e']
+  if (file.startsWith('src/')) return ['vitest', 'build', 'e2e']
+  if (file.startsWith('e2e/') || file === 'playwright.config.ts') return ['e2e']
+  if (file === 'vite.config.ts') return ['vitest', 'build', 'e2e']
+  if (/^(tests|pipeline|scripts)\//.test(file)) return ['pytest']
+  if (file.startsWith('crates/')) return ['rust']
+  if (/^(tools|ops|\.claude|\.githooks)\//.test(file)) return ['tools']
+  return []
+}
+
+/** Code the checks may run: every tracked code file outside the docs-only paths. */
 function scannedFiles() {
   const code = tracked.filter((f) => CODE.test(f))
   const docs = docsOnly(code)
@@ -77,19 +103,18 @@ export function namedPaths(file, src) {
   return out
 }
 
-/** Every (code file, literal, repo path) where scanned code names a tracked docs-only file. */
-function docsOnlyReads() {
+/** Every (code file, literal, repo path) where scanned code names a tracked file. */
+function reads() {
   const hits = []
   for (const file of scannedFiles()) {
     for (const n of namedPaths(file, readFileSync(root + file, 'utf8'))) {
       if (trackedSet.has(n.path)) hits.push({ file, ...n })
     }
   }
-  const docs = docsOnly([...new Set(hits.map((h) => h.path))])
-  return hits.filter((h) => docs.has(h.path))
+  return hits
 }
 
-test('the scan reaches the code of every gate: tools, ops, vitest, pytest, e2e and cargo', () => {
+test('the scan reaches the code of every check: tools, ops, vitest, pytest, e2e and cargo', () => {
   const files = scannedFiles()
   for (const dir of ['tools/', 'ops/', 'src/', 'tests/', 'e2e/', 'scripts/', 'crates/']) {
     assert.ok(files.some((f) => f.startsWith(dir)), `nothing scanned under ${dir}`)
@@ -116,12 +141,19 @@ test('the literal scan finds repo paths the way code writes them', () => {
   assert.ok(!paths('tests/test_a.py', '# see `docs/a.md`').includes('docs/a.md'), 'backticks are not Python strings')
 })
 
-test('no code a gate runs reads a file that a docs-only push may change', () => {
+test('every file a check reads selects that check when it changes', () => {
+  const hits = reads()
+  const checks = ciChecks([...new Set(hits.map((h) => h.path))])
+  const missing = hits.flatMap((h) =>
+    runners(h.file)
+      .filter((r) => !checks.get(h.path).includes(r))
+      .map((r) => `${h.file}: '${h.literal}' -> ${h.path} does not run ${r}`),
+  )
   assert.deepEqual(
-    docsOnlyReads().map((h) => `${h.file}: '${h.literal}' -> ${h.path}`),
+    [...new Set(missing)],
     [],
-    'these files are docs-only in ops/paths.sh, so a push changing only them skips the gate that reads them. ' +
-      'Make the path code in docs_only_path, or, for a fixture the test writes into a temp directory, use a name ' +
-      'that is not a tracked file.',
+    'a pull request that changes only these files would skip the check that reads them. Give the path that check in ' +
+      'ci_checks (ops/paths.sh), or, for a fixture the test writes into a temp directory, use a name that is not a ' +
+      'tracked file.',
   )
 })

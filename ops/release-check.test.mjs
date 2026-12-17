@@ -9,9 +9,9 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const script = fileURLToPath(new URL('release-check.sh', import.meta.url))
-const lockScript = fileURLToPath(new URL('merge-lock.sh', import.meta.url))
-const lockSource = readFileSync(lockScript, 'utf8')
-const pinned = (name) => lockSource.match(new RegExp(`^${name}=(\\S+)$`, 'm'))[1]
+const versionsScript = fileURLToPath(new URL('tool-versions.sh', import.meta.url))
+const versionsSource = readFileSync(versionsScript, 'utf8')
+const pinned = (name) => versionsSource.match(new RegExp(`^${name}=(\\S+)$`, 'm'))[1]
 
 /** A repo with the script in ops/, a tag `v1` on a pushed commit and one later commit. */
 function repo() {
@@ -51,7 +51,7 @@ if [ "$*" = "run build:public" ] && [ -n "\${STUB_LEAVES_DATA:-}" ]; then mkdir 
   git(work, 'checkout', '-q', '-b', 'main')
   mkdirSync(join(work, 'ops'))
   copyFileSync(script, join(work, 'ops', 'release-check.sh'))
-  copyFileSync(lockScript, join(work, 'ops', 'merge-lock.sh'))
+  copyFileSync(versionsScript, join(work, 'ops', 'tool-versions.sh'))
   writeFileSync(join(work, 'a'), 'tagged\n')
   git(work, 'add', '.')
   git(work, 'commit', '-q', '-m', 'release')

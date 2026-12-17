@@ -12,9 +12,8 @@
 # ops/post-check-data-status.sh: it takes a pull request number and reads the head commit through the API). That trigger
 # is safe only because nothing of the pull request is checked out or run: the checkout is the base branch's own commit
 # (`github.sha`), the pull request is read through the API, and every value that comes from it goes through `env`.
-# ops/ci-workflow.test.mjs fails if that changes. `statuses: write` is given to this job only. Skipped while the
-# repository is private, like ci.yml (so the status is never posted then: require `data-gate` only after the
-# repository is public).
+# ops/ci-workflow.test.mjs fails if that changes. `statuses: write` is given to this job only. It runs on every pull
+# request, whatever it changes, and posts success when no data or engine path changed.
 name: data-gate
 
 on:
@@ -36,7 +35,6 @@ concurrency:
 jobs:
   gate:
     name: data-gate-run
-    if: ${{ github.event.repository.private == false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

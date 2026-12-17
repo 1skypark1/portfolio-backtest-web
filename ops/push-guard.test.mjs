@@ -47,7 +47,6 @@ function repo({ realGitleaks = false, withStub = true } = {}) {
     GIT_COMMITTER_NAME: 't',
     GIT_COMMITTER_EMAIL: 't@example.com',
   }
-  delete env.PBL_MERGE_LOCK_PUSH
   const run = (cwd, cmd, args, extra = {}) => spawnSync(cmd, args, { cwd, encoding: 'utf8', env: { ...env, ...extra } })
   const git = (cwd, ...args) => {
     const r = run(cwd, 'git', args)
@@ -214,7 +213,7 @@ test('content a merge commit brings in from another branch is not counted, but w
   r.commit('shared.txt', 'main\n', 'main change')
   r.git(r.work, 'checkout', '-q', 'develop')
   r.git(r.work, 'merge', '-q', '--ff-only', 'claude/main2')
-  assert.equal(r.run(r.work, 'git', ['push', 'origin', 'develop'], { PBL_MERGE_LOCK_PUSH: '1' }).status, 0, 'develop reaches origin before the list exists')
+  r.git(r.work, 'push', '-q', '--no-verify', 'origin', 'develop') // as a merged pull request leaves origin
   writeFileSync(r.blocklist, `${WORD}\n`)
   r.git(r.work, 'checkout', '-q', '-b', 'claude/m')
   const merge = r.run(r.work, 'git', ['merge', '-q', 'claude/side'])
@@ -298,7 +297,7 @@ test('gitleaks missing, failing or finding something refuses the push, with the 
   assert.match(r.calls(), /gitleaks stdin /, 'the commit messages go to gitleaks too')
 })
 
-test('a push to develop keeps its old rule and goes through the check too', () => {
+test('a push to develop is refused by the branch rule, before the leak check', () => {
   const r = repo()
   r.git(r.work, 'checkout', '-q', '-b', 'claude/a')
   r.commit('docs/x.md', 'fine\n')
@@ -306,15 +305,8 @@ test('a push to develop keeps its old rule and goes through the check too', () =
   r.git(r.work, 'merge', '-q', '--ff-only', 'claude/a')
   const direct = r.push('origin', 'develop')
   assert.notEqual(direct.status, 0)
-  assert.match(direct.stderr, /ops\/merge-lock\.sh push/)
-  writeFileSync(r.blocklist, `${WORD}\n`)
-  r.git(r.work, 'checkout', '-q', '-b', 'claude/b')
-  r.commit('docs/y.md', `${WORD}\n`)
-  r.git(r.work, 'checkout', '-q', 'develop')
-  r.git(r.work, 'merge', '-q', '--ff-only', 'claude/b')
-  const viaLock = r.run(r.work, 'git', ['push', 'origin', 'develop'], { PBL_MERGE_LOCK_PUSH: '1' })
-  assert.notEqual(viaLock.status, 0, 'the lock helper does not exempt a push from the word list')
-  assert.match(viaLock.stderr, /docs\/y\.md/)
+  assert.match(direct.stderr, /pull request/)
+  assert.equal(r.calls(), '', 'nothing is scanned for a push that is refused anyway')
 })
 
 test('a push with nothing new to send passes: git gives the hook no lines', () => {

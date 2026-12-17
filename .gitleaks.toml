@@ -1,4 +1,4 @@
-# gitleaks configuration (ops/merge-lock.sh push and ops/release-check.sh). Extends the default rules and only adds rules for this project's live-account
+# gitleaks configuration (CI, .githooks/push-leak-check.sh and ops/release-check.sh). Extends the default rules and only adds rules for this project's live-account
 # secrets (docs/CONTRACT.md section 8). There is no allowlist here: an exemption needs the owner's approval (AGENTS.md).
 title = "portfolio-backtest-web"
 

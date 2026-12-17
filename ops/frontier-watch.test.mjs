@@ -53,7 +53,7 @@ test('a ticket that closes ends the watch and is printed', () => {
   assert.equal(r.stdout, 'was: #13 open\nchanged: #13 closed\n')
 })
 
-// There is no CI to watch (F19): the watcher reads the tickets and nothing else.
+// The watcher reads the tickets and nothing else: a failed run on develop is the orchestrator's to look at (F19, #85).
 test('the watcher reads only the spec tickets, never workflow runs', () => {
   const r = watch([open, { tickets: '#13 closed\n#14 open\n' }])
   assert.equal(r.status, 0, r.stderr)
