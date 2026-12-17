@@ -24,7 +24,7 @@
 use crate::broker::{FillInfo, Observation, OrderLists, ReadFail};
 use crate::nytime;
 use crate::schedule::{DayFacts, due_reason};
-use crate::view::{LedgerState, OrderRec, breached_set};
+use crate::view::{LedgerState, LedgerView, OrderRec, breached_set};
 use pbl_account::canon;
 use pbl_account::code::{Code, Kind as CodeKind};
 use pbl_account::config::Config;
@@ -42,7 +42,7 @@ use pbl_account::plan::{
 };
 use pbl_account::plan_state::{PlanState, expired_at, should_announce, superseded_by};
 use pbl_account::reconcile::{
-    Baseline, BrokerOrder, Classified, LedgerOrder, PlanView, ReconcileInput, closed_query_from,
+    Baseline, BrokerOrder, Classified, PlanView, ReconcileInput, closed_query_from,
     first_reconcile, first_reconcile_due, missed_orders, plan_fully_matched, reconcile,
 };
 use pbl_account::snapshot::{OpenOrder, Side, Snapshot};
@@ -58,9 +58,14 @@ pub struct OrderWindow {
     pub to_kst: String,
 }
 
-/// R4: the window of the closed-list query. From the earlier of the last reconcile's day and the oldest live order's day (the
-/// creation day before any reconcile), never open-ended; widened by a day on each side so the New York trading days are
-/// covered. It also reaches back to every order whose listed fill is not in the baseline yet: a check that waits (R7) must read
+/// How many days before the ledger's creation day the closed list is read until there is a `RECONCILE`. An order placed before that
+/// day can fill just before the first check, which must see it (R7). An order placed after the last close before a long weekend fills
+/// four days later; a week leaves room for one more closed day or two.
+const FIRST_LOOKBACK_DAYS: i64 = 7;
+
+/// R4: the window of the closed-list query. From the earlier of the last reconcile's day and the oldest live order's day
+/// ([`FIRST_LOOKBACK_DAYS`] before the creation day until there is a reconcile), never open-ended; widened by a day on each side so
+/// the New York trading days are covered. It also reaches back to every order whose listed fill is not in the baseline yet: a check that waits (R7) must read
 /// that order again, or the next one takes the fill as settled without its share. That bound is the order's own KST day (the
 /// plan's day for an order matched to a plan), with no day added. An order that only this bound brings into view is then never
 /// older than the bound, so it cannot widen the window again and start one wait after another.
@@ -70,7 +75,8 @@ pub fn order_window(view: &dyn LedgerState, now: Millis) -> OrderWindow {
         .unwrap_or_else(|| nytime::ny_date(now));
     let last = view.reconcile_mark().map(|r| nytime::ny_date(r.at));
     let open = view.oldest_live_order_day();
-    let from = closed_query_from(last, open, creation);
+    let before_any = nytime::date_of_day(nytime::day_number(creation) - FIRST_LOOKBACK_DAYS);
+    let from = closed_query_from(last, open, before_any);
     let today_kst = TradingDate::parse(&nytime::kst_date_string(now)).unwrap_or(from);
     let covering = nytime::date_of_day(nytime::day_number(from) - 1);
     let unbaselined = view.oldest_unbaselined_order_kst_day();
@@ -255,6 +261,9 @@ pub type FillWaits = BTreeMap<String, BTreeMap<u64, FillWait>>;
 pub struct FillWait {
     pub since: Millis,
     pub began_for: ListedChange,
+    /// An earlier fill of the symbol may still reach the holdings as a change that R5 counts for this one, so holdings that add up
+    /// do not end this wait.
+    pub ambiguous: bool,
 }
 
 /// What the lists did when a [`FillWait`] began.
@@ -478,6 +487,14 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
             view.external_order_ids(),
             hash.to_string(),
         ) {
+            note_first_fills(
+                view,
+                creation_date,
+                &fr.targets,
+                lists,
+                now,
+                &mut j.fill_waits,
+            );
             // `HALT`, `EXTERNAL_ORDER`s, `RECONCILE`: designed to be safe when only a prefix reaches the ledger, and now all or none
             j.events = fr.events;
             attention(view, now, &mut j);
@@ -485,6 +502,8 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
             j.unexplained_waits = waits;
             return j;
         }
+        // nothing to stop at: the regular reconcile below is the first one, and a fill that waits puts it off
+        note_first_fills(view, creation_date, &[], lists, now, &mut j.fill_waits);
     }
 
     let ledger_orders = view.ledger_orders();
@@ -530,8 +549,8 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
     if let Some(b) = &baseline {
         let positions = &out.event.positions;
         track_fill_waits(
+            view,
             b,
-            &ledger_orders,
             &lists.orders,
             positions,
             cfg,
@@ -1004,6 +1023,7 @@ fn wait_for_fill(waits: &mut FillWaits, order_id: &str, filled_qty: u64, now: Mi
         let wait = FillWait {
             since: now,
             began_for: ListedChange::NewFill,
+            ambiguous: false,
         };
         of_order.insert(filled_qty, wait);
     }
@@ -1033,6 +1053,7 @@ pub(crate) fn note_listed_fill(
         of_order.entry(filled_qty).or_insert(FillWait {
             since: now,
             began_for: ListedChange::TakenBack,
+            ambiguous: false,
         });
     } else if came_back(waits, order_id, filled_qty, last_listed, in_baseline) {
         let of_order = waits.entry(order_id.to_string()).or_default();
@@ -1040,10 +1061,68 @@ pub(crate) fn note_listed_fill(
         of_order.entry(filled_qty).or_insert(FillWait {
             since: now,
             began_for: ListedChange::Returned,
+            ambiguous: false,
         });
     } else if ahead {
         wait_for_fill(waits, order_id, filled_qty, now);
     }
+}
+
+/// Takes the fills that the first reconcile (L8) sees into the waits (R7). It has no baseline, so nothing says whether the holdings
+/// have them: the fill of every order that it stops at waits, also one that the holdings have already. So does the fill of an older
+/// order, unless the broker says that it was filled before the day the ledger was created. The first reconcile comes `listGraceSec`
+/// after that or later, so the holdings have had their time for such a fill.
+fn note_first_fills(
+    view: &dyn LedgerState,
+    creation_date: TradingDate,
+    targets: &[String],
+    lists: &OrderLists,
+    now: Millis,
+    waits: &mut FillWaits,
+) {
+    let ledger_orders = view.ledger_orders();
+    for b in &lists.orders {
+        // the ledger knows the order when the first reconcile runs again
+        let last_listed = ledger_orders
+            .iter()
+            .find(|l| l.order_id == b.order_id)
+            .map(|l| l.listed_fill);
+        let filled_day = lists.fills.get(&b.order_id).and_then(|i| i.filled_day);
+        let may_lag = b.filled_qty > 0
+            && (targets.contains(&b.order_id) || filled_day.is_none_or(|d| d >= creation_date));
+        note_listed_fill(
+            waits,
+            &b.order_id,
+            b.filled_qty,
+            last_listed,
+            None,
+            may_lag,
+            now,
+        );
+    }
+}
+
+/// The waits that a starting gateway takes over from the ledger (R7): those of a first reconcile that stopped at orders less than
+/// `listGraceSec` ago. The ledger does not say which of its fills were old ones, so each of them has the rest of the wait. A fill that
+/// the lists have taken back since has none: what they show next has a wait of its own ([`note_listed_fill`]).
+pub fn fill_waits_at_start(view: &LedgerView, cfg: &Config, now: Millis) -> FillWaits {
+    let Some(first) = view.first_halt.as_ref() else {
+        return FillWaits::new();
+    };
+    if !in_grace(first.at, cfg, now) {
+        return FillWaits::new();
+    }
+    let wait = FillWait {
+        since: first.at,
+        began_for: ListedChange::NewFill,
+        ambiguous: false,
+    };
+    let still_listed = |id: &str, qty: u64| view.order_fills.get(id).is_some_and(|&q| q >= qty);
+    let filled = first.fills.iter().filter(|(_, qty)| **qty > 0);
+    filled
+        .filter(|(id, qty)| still_listed(id, **qty))
+        .map(|(id, &qty)| (id.clone(), BTreeMap::from([(qty, wait)])))
+        .collect()
 }
 
 /// Whether the lists show more of the order than a take-back left: one that still has its wait, or whose first share back has one (a fill
@@ -1081,12 +1160,14 @@ fn taken_back(waits: &FillWaits, order_id: &str, filled_qty: u64, known: u64) ->
 /// The wait for a new fill ends early when the holdings moved by exactly what the fills say: holdings that went past it may still have
 /// to give back a share that was taken back. Once the baseline has the fill, from a `RECONCILE` written for another reason or from the
 /// ack of a new fill, R5 cannot see any more that the holdings lag, so the wait runs to the end of `listGraceSec`.
+/// The share of such a fill looks like that of any other fill of the symbol. So a new fill that the lists show before a check has seen
+/// the end of that wait has its whole wait too, also when the holdings seem to have it already ([`FillWait::ambiguous`]).
 ///
 /// The wait for a take-back never ends early, and neither does the one for a fill that came back. The sum of the changes can add up by a
 /// transfer, or by a trade that is not listed yet, while the holdings have not followed.
 fn track_fill_waits(
+    view: &dyn LedgerState,
     baseline: &Baseline,
-    ledger_orders: &[LedgerOrder],
     orders: &[BrokerOrder],
     positions: &[PositionRow],
     cfg: &Config,
@@ -1100,13 +1181,39 @@ fn track_fill_waits(
             .find(|p| p.symbol == b.symbol)
             .map_or(0, |p| p.explained_qty - p.delta_qty)
     };
-    let ahead = |b: &BrokerOrder| {
+    let lacking = |b: &BrokerOrder| {
         b.filled_qty > baseline.fill_of(b)
             && match b.side {
                 Side::Buy => missing(b) > 0,
                 Side::Sell => missing(b) < 0,
             }
     };
+    let listed = |id: &str| orders.iter().find(|b| b.order_id == id);
+    // holdings that add up do not say that they have the share of this fill
+    let unclear = |id: &str, qty: u64, w: &FillWait| {
+        w.ambiguous
+            || w.began_for != ListedChange::NewFill
+            || listed(id).is_none_or(|b| qty <= baseline.fill_of(b))
+    };
+    // an order that neither the lists nor the ledger have any more can be of any symbol
+    let may_be_of = |id: &str, symbol: &str| match listed(id) {
+        Some(b) => b.symbol == symbol,
+        None => view.order(id).is_none_or(|o| o.symbol == symbol),
+    };
+    let unclear_symbols: BTreeSet<&str> = orders
+        .iter()
+        .map(|b| b.symbol.as_str())
+        .filter(|symbol| {
+            waits.iter().any(|(id, of_order)| {
+                may_be_of(id, symbol) && of_order.iter().any(|(&qty, w)| unclear(id, qty, w))
+            })
+        })
+        .collect();
+    let ahead = |b: &BrokerOrder| {
+        lacking(b)
+            || (unclear_symbols.contains(b.symbol.as_str()) && b.filled_qty > baseline.fill_of(b))
+    };
+    let ledger_orders = view.ledger_orders();
     let last_listed: BTreeMap<&str, u64> = ledger_orders
         .iter()
         .map(|l| (l.order_id.as_str(), l.listed_fill))
@@ -1125,16 +1232,18 @@ fn track_fill_waits(
         );
     }
     waits.retain(|id, of_order| {
-        let listed = orders.iter().find(|b| b.order_id == *id);
+        let listed = listed(id);
+        let in_unclear = listed.is_some_and(|b| unclear_symbols.contains(b.symbol.as_str()));
         // a fill still ahead, or a take-back that no `RECONCILE` has yet, keeps its first sight, or it would wait again at every check
         let unsettled =
-            listed.is_some_and(|b| ahead(b) || Some(b.filled_qty) < last(b).max(in_baseline(b)));
+            listed.is_some_and(|b| lacking(b) || Some(b.filled_qty) < last(b).max(in_baseline(b)));
         of_order.retain(|&qty, w| {
-            let caught_up = w.began_for == ListedChange::NewFill
-                && listed.is_some_and(|b| {
-                    baseline.fill_of(b) < qty && qty <= b.filled_qty && missing(b) == 0
-                });
-            unsettled || (in_grace(w.since, cfg, now) && !caught_up)
+            w.ambiguous |= in_unclear;
+            let caught_up = !unclear(id, qty, w)
+                && listed.is_some_and(|b| qty <= b.filled_qty && missing(b) == 0);
+            // an ambiguous fill keeps its first sight too, until a `RECONCILE` has it
+            let kept = w.ambiguous && listed.is_some_and(|b| baseline.fill_of(b) < qty);
+            unsettled || kept || (in_grace(w.since, cfg, now) && !caught_up)
         });
         !of_order.is_empty()
     });

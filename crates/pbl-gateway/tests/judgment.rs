@@ -1160,17 +1160,14 @@ fn r5_more_of_a_late_fill_is_a_change_since_the_baseline() {
         run.next(j, "2000-01-03T15:02:00.000Z", &[("AAA", held)]);
         run.lists.orders = vec![late_order(5)];
         let j = run.judge();
-        if explained {
-            assert_eq!(j.reconcile_ok, Some(true));
-            continue;
-        }
-        assert!(j.deferred, "the holdings lack the 3: R7");
+        // 3 more shares in the holdings can have the first 2 among them, so the rest has its wait either way (R7)
+        assert!(j.deferred);
         run.next(j, "2000-01-03T15:04:00.000Z", &[("AAA", held)]);
-        assert_eq!(run.judge().reconcile_ok, Some(false), "and then R5");
+        assert_eq!(run.judge().reconcile_ok, Some(explained), "and then R5");
     }
 }
 
-/// Each share that the lists show first has its own wait: the holdings that catch up with the later one say nothing of the first.
+/// Each share that the lists show first has its own wait. One share that arrives can be of either fill, so it ends neither wait.
 #[test]
 fn r7_more_of_a_late_fill_does_not_end_the_wait_for_the_first_of_it() {
     let view = reconciled(&[("AAA", 5)], vec![]);
@@ -1187,6 +1184,9 @@ fn r7_more_of_a_late_fill_does_not_end_the_wait_for_the_first_of_it() {
     let j = run.judge();
     assert!(j.deferred, "the first 2 were seen 20 s ago");
     run.next(j, "2000-01-03T15:02:00.000Z", &[("AAA", 6)]);
+    let j = run.judge();
+    assert!(j.deferred, "the third was seen 110 s ago");
+    run.next(j, "2000-01-03T15:02:10.000Z", &[("AAA", 6)]);
     assert_eq!(run.judge().reconcile_ok, Some(true));
 }
 
@@ -1370,6 +1370,13 @@ fn l8_an_order_the_first_reconcile_listed_is_not_late_afterwards() {
         broker_order("O1", "BBB", Side::Buy, 3, 0, "2000-01-03T14:01:00.000Z"),
         yesterday,
     ];
+    run.lists.fills.insert(
+        "X0".into(),
+        FillInfo {
+            filled_day: Some(day("2000-01-02")),
+            ..fill_info("101")
+        },
+    );
     run.view
         .apply(run.view.head_seq + 1, run.now, &snapshot_event(&run.snap));
     let j = run.judge();
@@ -1388,6 +1395,77 @@ fn l8_an_order_the_first_reconcile_listed_is_not_late_afterwards() {
     run.next(j, "2000-01-03T14:05:30.000Z", &[("AAA", 5)]);
     let j = run.judge();
     assert_eq!(j.reconcile_ok, Some(true), "the owner can resume (H4)");
+}
+
+/// A new ledger and one order from the day before, filled, on the CLOSED list. The broker says `filled_day` of the fill.
+fn first_reconcile_with_an_older_fill(filled_day: Option<&str>) -> Run {
+    let mut run = Run::new(
+        fold(&[genesis()]),
+        &[("AAA", 5)],
+        "2000-01-03T14:05:00.000Z",
+    );
+    let mut older = late_order(5);
+    older.ordered_at = t("2000-01-02T15:00:00.000Z");
+    older.trading_date = day("2000-01-02");
+    let info = FillInfo {
+        filled_day: filled_day.map(day),
+        ..fill_info("101")
+    };
+    run.lists.fills.insert(older.order_id.clone(), info);
+    run.lists.orders = vec![older];
+    run
+}
+
+#[test]
+fn l8_an_older_fill_waits_unless_the_broker_says_it_is_from_before_the_ledger() {
+    for (filled_day, waits) in [
+        (None, true),
+        (Some("2000-01-03"), true),
+        (Some("2000-01-02"), false),
+    ] {
+        let j = first_reconcile_with_an_older_fill(filled_day).judge();
+        assert_eq!(j.deferred, waits, "{filled_day:?}");
+        assert_eq!(
+            kinds(&j).contains(&"RECONCILE".into()),
+            !waits,
+            "{filled_day:?}"
+        );
+    }
+}
+
+/// The ledger took nothing of the first reconcile (a failed write), so it runs again with the waits of the first try.
+#[test]
+fn l8_a_first_reconcile_that_runs_again_keeps_the_wait_and_sees_a_take_back() {
+    for (shown, waits_from) in [(2, "14:05:00"), (1, "14:06:00"), (0, "14:06:00")] {
+        let mut run = Run::new(
+            fold(&[genesis()]),
+            &[("AAA", 5)],
+            "2000-01-03T14:05:00.000Z",
+        );
+        let target = |filled| {
+            broker_order(
+                "O1",
+                "AAA",
+                Side::Buy,
+                3,
+                filled,
+                "2000-01-03T14:01:00.000Z",
+            )
+        };
+        run.lists.orders = vec![target(2)];
+        run.fill_waits = run.judge().fill_waits;
+
+        run.now = t("2000-01-03T14:06:00.000Z");
+        run.lists.orders = vec![target(shown)];
+        let j = run.judge();
+        assert_eq!(j.reconcile_ok, Some(false));
+        let of_order: Vec<_> = j.fill_waits["O1"]
+            .iter()
+            .map(|(q, w)| (*q, w.since))
+            .collect();
+        let since = t(&format!("2000-01-03T{waits_from}.000Z"));
+        assert_eq!(of_order, [(shown, since)]);
+    }
 }
 
 #[test]
@@ -2383,12 +2461,13 @@ fn r4_a_matched_order_widens_the_window_to_the_day_of_its_plan() {
 }
 
 #[test]
-fn r4_before_any_reconcile_the_window_starts_a_day_before_the_creation_day() {
+fn r4_before_any_reconcile_the_window_covers_the_week_before_the_creation_day() {
+    // created on 2000-01-03: seven days, and one for the New York trading days
     let view = fold(&[genesis()]);
     let w = order_window(&view, t(TAKEN));
     assert_eq!(
         (w.from_kst.as_str(), w.to_kst.as_str()),
-        ("2000-01-02", "2000-01-04")
+        ("1999-12-26", "2000-01-04")
     );
 }
 

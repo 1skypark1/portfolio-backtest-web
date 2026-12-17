@@ -786,7 +786,8 @@ async fn push_subscriptions_are_validated() {
 async fn the_log_pages_and_filters_without_leaking_ids() {
     let w = start_web(f26_fixed()).await;
     w.h.past_first_reconcile_grace();
-    for _ in 0..16 {
+    // the first fill is waited for (R7), and a waiting check writes two events only
+    for _ in 0..26 {
         w.h.check(CheckKind::Probe).await;
         w.h.advance(1_000);
     }
