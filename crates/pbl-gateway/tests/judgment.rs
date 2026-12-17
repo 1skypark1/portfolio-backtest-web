@@ -1944,14 +1944,18 @@ fn r4_a_live_order_older_than_the_last_reconcile_widens_the_window_back_to_its_d
 
 /// `X1` as an external order of 1999-12-30 in New York and 1999-12-31 in Seoul, closed with `filled` of 5 shares.
 fn old_closed_order(filled: u64) -> Event {
+    closed_order("X1", filled, "1999-12-30T15:00:00.000Z")
+}
+
+fn closed_order(id: &str, filled: u64, ordered_at: &str) -> Event {
     Event::ExternalOrder(ExternalOrder {
-        order_id: "X1".into(),
+        order_id: id.into(),
         symbol: "AAA".into(),
         side: Side::Buy,
         qty: 5,
         filled_qty: filled,
         state: OrderState::ClosedPartial,
-        ordered_at: t("1999-12-30T15:00:00.000Z"),
+        ordered_at: t(ordered_at),
     })
 }
 
@@ -1973,6 +1977,26 @@ fn r4_an_order_whose_fill_is_not_in_the_baseline_widens_the_window_to_its_kst_da
         view.apply(view.head_seq + 1, t("2000-01-03T15:00:00.000Z"), &ev);
     }
     assert_eq!(window_from(&view), "2000-01-02");
+}
+
+#[test]
+fn r4_the_window_starts_at_the_earliest_of_its_bounds() {
+    let recorded = "2000-01-04T15:00:00.000Z";
+    // a waiting order of today does not move the start past the day before the last reconcile
+    let today = closed_order("X2", 2, "2000-01-04T14:40:00.000Z");
+    let view = reconciled(&[("AAA", 5)], vec![(recorded, today.clone())]);
+    assert_eq!(window_from(&view), "2000-01-02");
+
+    // of several waiting orders the oldest counts, in whichever order they are recorded: the 29th and the 31st in Seoul
+    let older = closed_order("X3", 2, "1999-12-28T15:00:00.000Z");
+    for orders in [
+        [old_closed_order(2), older.clone(), today.clone()],
+        [today, older, old_closed_order(2)],
+    ] {
+        let orders = orders.into_iter().map(|e| (recorded, e)).collect();
+        let view = reconciled(&[("AAA", 5)], orders);
+        assert_eq!(window_from(&view), "1999-12-29");
+    }
 }
 
 #[test]
