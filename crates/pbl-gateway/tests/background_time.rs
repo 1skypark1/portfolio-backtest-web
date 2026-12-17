@@ -270,3 +270,41 @@ async fn a_held_back_halt_stays_in_force_until_the_clock_is_right() {
         vec![Code::ClockSkew, Code::LedgerWriteFailed]
     );
 }
+
+/// The ledger refuses the record of a read that failed with a halt. The halt is held back like the ledger's own: the reads stop
+/// (H3) at once, and the beat writes both once the ledger takes writes again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_halt_of_a_failed_read_that_the_ledger_refuses_is_held_back_too() {
+    let h = start(fixed()).await;
+    let today = pbl_gateway::nytime::ny_date(h.clock.now());
+    h.gw.sched.lock().unwrap().learn(today, None, None); // a holiday
+    let before = h.events().len();
+    h.ctl.add_fault(Fault::ip_not_allowed().on_path(READS[1].0));
+    let clock = h.clock.clone();
+    h.ctl
+        .add_hook(READS[1].0, 1, false, move |_| clock.advance(-WAIT));
+    let both = vec![Code::IpNotAllowed, Code::ClockSkew];
+    let sorted = |mut codes: Vec<Code>| {
+        codes.sort();
+        codes
+    };
+
+    h.check(CheckKind::Regular).await;
+
+    assert_eq!(sorted(h.halt_codes()), sorted(both.clone()));
+    assert_eq!(h.gw.reads_stopped(), Some(Code::IpNotAllowed));
+    assert_eq!(h.events().len(), before);
+    h.ctl.clear_faults();
+    let seen = h.ctl.requests().len();
+    assert!(h.check(CheckKind::Regular).await.skipped);
+    assert_eq!(h.ctl.requests().len(), seen);
+
+    h.clock.advance(WAIT);
+    h.gw.tick();
+    assert_eq!(h.kinds().split_off(before), ["HALT", "NOTIFY_SENT"]);
+    assert!(h.gw.core.lock().unwrap().memory_halt_codes().is_empty());
+    assert_eq!(h.push.kinds(), vec![Kind::Attention]);
+    let h = h.restart();
+    assert_eq!(sorted(h.halt_codes()), sorted(both));
+    assert_eq!(h.gw.reads_stopped(), Some(Code::IpNotAllowed));
+}

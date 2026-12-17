@@ -357,6 +357,9 @@ impl Gateway {
         let judged = judge_read_failure(&core.view, &core.all_halt_codes(), fail, now);
         if commit_judged(&mut core, now, &judged.events) {
             notify.extend(judged.notify);
+        } else {
+            // the halt of the read is held back beside the ledger's own, so the reads stop (H3) although nothing is written
+            core.hold_back_halts(&judged.halted_by_check);
         }
         CheckReport {
             codes: judged.codes,
