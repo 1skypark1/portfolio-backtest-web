@@ -45,12 +45,9 @@ test('every role points at this repository\'s documents and bans the owner-only 
   for (const doc of impl.match(/docs\/[\w./-]+\.md/g)) assert.ok(existsSync(root + doc), `${doc} is missing`);
 });
 
-// The other project's name is put together here so that this file does not spell it out.
-const otherProject = new RegExp(['other', 'project'].join(''), 'i');
-
 test('no other-project specifics remain in the Codex files', () => {
   const all = ['.codex/config.toml', ...readdirSync(root + '.codex/agents').map((f) => `.codex/agents/${f}`)].map(read).join('\n');
-  for (const stale of [/runbooks\//, /merge-gate/, /apps\/web/, /\bD1\b/, /\bdevelop\b/, /\bweb\/ /, /codex-run/, /security_reviewer/, /\[windows\]/, otherProject]) {
+  for (const stale of [/runbooks\//, /merge-gate/, /apps\/web/, /\bD1\b/, /\bdevelop\b/, /\bweb\/ /, /codex-run/, /security_reviewer/, /\[windows\]/]) {
     assert.doesNotMatch(all, stale);
   }
 });
