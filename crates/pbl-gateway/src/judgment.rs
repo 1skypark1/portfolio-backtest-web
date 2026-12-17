@@ -1003,12 +1003,12 @@ pub(crate) fn wait_for_taken_back(
 
 /// Starts, keeps or ends the wait of each listed fill that the holdings may not show (R7). The lists are ahead of the holdings when
 /// an order's fill is not the baseline's and the holdings of its symbol did not move as far that way as the fills say: up for a new
-/// fill, down for one that the lists took back (the other way round for a sell). A wait ends early only when the holdings
-/// moved by exactly what the fills say: holdings that are past a fill may still have to follow a share that was taken back. Once the baseline has the fill, from a `RECONCILE` written for another reason or from the ack of a new fill, R5 cannot see
-/// any more that the holdings lag, so the wait runs to the end of `listGraceSec`.
+/// fill, down for one that the lists took back (the other way round for a sell). A fill below the one that the lists last showed
+/// (`ledger_orders`) always starts a wait, because the holdings can have a share that the baseline never saw on the lists.
 ///
-/// A fill below the one that the lists last showed (`ledger_orders`) always starts a wait. The baseline may never have had the fill
-/// on its lists although the holdings have the share.
+/// A wait ends early only when the holdings moved by exactly what the fills say: holdings that went past it may still have to give
+/// back a share that was taken back. Once the baseline has the fill, from a `RECONCILE` written for another reason or from the ack of
+/// a new fill, R5 cannot see any more that the holdings lag, so the wait runs to the end of `listGraceSec`.
 fn track_fill_waits(
     baseline: &Baseline,
     ledger_orders: &[LedgerOrder],
