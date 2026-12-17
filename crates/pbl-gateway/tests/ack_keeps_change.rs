@@ -272,21 +272,3 @@ async fn a_share_that_the_holdings_showed_before_the_lists_is_reported_once() {
         assert!(!position_unexplained(&h));
     }
 }
-
-/// A documented limit of R7, the same as for a fill that was taken back: after the ack the order leaves the lists. The wait runs, but no
-/// check sees the fill, so holdings that never got the share are not reported.
-#[tokio::test(flavor = "multi_thread")]
-async fn an_order_that_leaves_the_lists_after_the_ack_is_waited_for_but_not_reported() {
-    for side in SIDES {
-        let (h, id) = stopped_at_a_live_order(side).await;
-        h.ctl.fill_order(&id, 3, "500.00");
-        transfer(&h, -signed(side, 3));
-        ack_order(&h, &id).await;
-        assert!(h.ctl.remove_order(&id));
-        h.advance(119_000);
-        refused(&h).await;
-        h.advance(1_000);
-        resume(&h).await.unwrap();
-        assert!(!position_unexplained(&h), "{side}");
-    }
-}

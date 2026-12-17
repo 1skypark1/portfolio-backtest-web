@@ -120,8 +120,8 @@ async fn a_fill_taken_back_in_a_mismatch_does_not_explain_a_later_loss() {
     assert!(reported(&h, "SPY"));
 }
 
-/// The lists and the holdings go back together to what the order events say. The RECONCILE names that fill too, so the fill taken
-/// back does not explain a later loss.
+/// The lists and the holdings go back together to what the order events say. An order event of the check that sees it says so, so the
+/// fill taken back does not explain a later loss.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_fill_that_the_lists_take_back_explains_only_its_own_share() {
     let (h, id) = closed_order(0).await;
@@ -132,7 +132,12 @@ async fn a_fill_that_the_lists_take_back_explains_only_its_own_share() {
     assert!(half_an_hour_later(&h).await.reconcile_deferred);
     half_an_hour_later(&h).await;
     assert!(!reported(&h, "SPY"));
-    assert_eq!(unrecorded(&h), BTreeMap::from([(id, 0)]));
+    assert!(unrecorded(&h).is_empty());
+    let orders = h.events().into_iter().filter_map(|(_, _, e)| match e {
+        Event::OrderObserved(o) if o.order_id == id => Some(o.filled_qty),
+        _ => None,
+    });
+    assert_eq!(orders.collect::<Vec<_>>(), [0], "once");
 
     h.ctl.transfer_in("SPY", -1, "500.00");
     // no mismatch stands now, so the change waits for the lists once (R7)

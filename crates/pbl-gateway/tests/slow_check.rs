@@ -212,3 +212,69 @@ async fn the_account_of_a_slow_check_goes_stale_by_its_observation() {
     h.advance(1);
     assert_eq!(pbl_gateway::api::account(&h.gw)["stale"], true);
 }
+
+/// The lists show the order filled, and the holdings do not move.
+fn only_the_lists_show(h: &Harness, side: &str) -> String {
+    let before = h.ctl.holding_qty("SPY");
+    let id = h.ctl.inject_manual_order("SPY", side, 1, "500.00");
+    h.ctl.fill_order(&id, 1, "500.00");
+    h.ctl.set_holding("SPY", before, "480.00");
+    id
+}
+
+async fn ack_and_resume(h: &Harness, id: &str) -> Result<(), &'static str> {
+    let (gw, id) = (h.gw.clone(), id.to_string());
+    tokio::task::spawn_blocking(move || {
+        if !gw.ack_list().is_empty() {
+            gw.ack_order(&id).unwrap();
+        }
+        let resumed = gw.resume(&[Code::UnknownOrder], false);
+        resumed.map(|_| ()).map_err(|r| r.reason)
+    })
+    .await
+    .unwrap()
+}
+
+/// R7 (issue #104): the lists are read after the holdings, so a fill is first seen when they have arrived. The holdings have their whole
+/// `listGraceSec` from then on, also after a restart, which takes the time from the ledger.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_wait_for_a_fill_starts_when_the_lists_have_arrived() {
+    for side in ["BUY", "SELL"] {
+        for restart in [false, true] {
+            let mut h = start(Scenario::baseline_fixed(T0)).await;
+            h.gw.propose_target(target_3()).unwrap();
+            h.past_first_reconcile_grace();
+            let id = only_the_lists_show(&h, side);
+            h.advance(1_000);
+            let observed = h.clock_ms();
+            slow_read(&h, LATER_READS[1], |_| {});
+            assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(false));
+            if restart {
+                h = h.restart();
+            }
+            h.advance(observed + SLOW + 119_999 - h.clock_ms());
+            let r = ack_and_resume(&h, &id).await;
+            assert_eq!(r, Err("reconcile-not-ok"), "{side} {restart}");
+            h.advance(1);
+            ack_and_resume(&h, &id).await.unwrap();
+        }
+    }
+}
+
+/// The same for a fill of an older order that the baseline missed (#76): one that a regular check sees first.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_wait_for_a_late_fill_starts_when_the_lists_have_arrived() {
+    let h = reconciled().await;
+    let id = only_the_lists_show(&h, "BUY");
+    h.ctl
+        .edit_order(&id, |o| o.ordered_at_ms -= 2 * HALF_AN_HOUR);
+    let observed = h.clock_ms();
+    slow_read(&h, LATER_READS[1], |_| {});
+    assert!(h.check(CheckKind::Regular).await.reconcile_deferred);
+
+    h.advance(observed + SLOW + 119_999 - h.clock_ms());
+    assert!(h.check(CheckKind::Regular).await.reconcile_deferred);
+    h.advance(1);
+    let r = h.check(CheckKind::Regular).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{r:?}");
+}

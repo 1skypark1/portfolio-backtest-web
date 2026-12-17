@@ -199,7 +199,7 @@ impl Gateway {
             (
                 targets,
                 core.view.orders.get(order_id).cloned(),
-                ack_window(&core.view, order_id, now),
+                ack_window(&core.view, &self.fill_waits.lock().unwrap(), order_id, now),
             )
         };
         if targets.is_empty() {

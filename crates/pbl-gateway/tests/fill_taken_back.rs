@@ -692,24 +692,7 @@ async fn a_second_take_back_to_the_same_fill_has_its_own_wait() {
     }
 }
 
-/// A documented limit of R7 (issue #104): after an ack that is the first to see the take-back the order leaves the lists. The wait
-/// runs, but no check sees the lower fill any more, so the share that the holdings still have is not reported.
-#[tokio::test(flavor = "multi_thread")]
-async fn an_order_that_leaves_the_lists_after_the_ack_is_waited_for_but_not_reported() {
-    for side in SIDES {
-        let (h, id) = stopped_at_two_of_three(side).await;
-        only_the_lists_show(&h, &id, 1);
-        ack_order(&h, &id).await;
-        assert!(h.ctl.remove_order(&id));
-        h.advance(119_000);
-        refused(&h, Code::UnknownOrder).await;
-        h.advance(1_000);
-        resume(&h, Code::UnknownOrder).await.unwrap();
-        assert!(!position_unexplained(&h), "{side}");
-    }
-}
-
-/// The same when the holdings seem to have followed: the ledger still knows that the baseline has more than the lists show.
+/// A restart when the holdings seem to have followed: the ledger still knows that the baseline has more than the lists show.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restart_does_not_take_holdings_that_add_up_for_a_wait_that_is_over() {
     for side in SIDES {

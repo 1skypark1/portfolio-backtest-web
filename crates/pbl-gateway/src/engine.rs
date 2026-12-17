@@ -243,7 +243,8 @@ impl Gateway {
             if core.flush_system_halts(now) {
                 self.queue_notify(&mut core, &mut notify, Notify::Attention, now);
             }
-            judge_reads(&core.view, &core.all_halt_codes(), now)
+            let waits = self.fill_waits.lock().unwrap();
+            judge_reads(&core.view, &core.all_halt_codes(), &waits, now)
         };
         if reads.stopped && !ignore_stops {
             return CheckReport {
@@ -311,8 +312,9 @@ impl Gateway {
                 return report;
             }
         };
-        // the order lists were read after the holdings, so the holdings are read once more, after the lists (P2)
         let mut lists = lists;
+        lists.read_at = self.clock.now();
+        // the order lists were read after the holdings, so the holdings are read once more, after the lists (P2)
         let holdings_again = match broker.holding_quantities() {
             Ok(h) => h,
             Err(f) => {
