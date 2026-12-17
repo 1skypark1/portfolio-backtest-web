@@ -92,7 +92,7 @@ pub fn account(gw: &Gateway) -> Value {
     let stale_after = i64::from(gw.settings.check_interval_min) * 2 * 60_000;
     let core = gw.core.lock().unwrap();
     let v = &core.view;
-    let Some((_, snap, at)) = v.last_snapshot.as_ref() else {
+    let Some((_, snap, _)) = v.last_snapshot.as_ref() else {
         return json!({
             "asOf": Value::Null, "stale": true, "totalUsd": "0.00", "totalKrw": "0.00", "fxUsdKrw": "0.00",
             "cashUsd": "0.00", "cashKrw": "0.00", "positions": [], "curve": []
@@ -171,7 +171,7 @@ pub fn account(gw: &Gateway) -> Value {
         .collect();
     json!({
         "asOf": ts(snap.taken_at),
-        "stale": now.0 - at.0 > stale_after,
+        "stale": now.0 - snap.taken_at.0 > stale_after,
         "totalUsd": money(total),
         "totalKrw": money(Decimal::from_micros(total_krw).unwrap_or(Decimal::ZERO)),
         "fxUsdKrw": money(snap.fx_usd_krw),

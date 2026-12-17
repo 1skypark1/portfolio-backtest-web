@@ -123,6 +123,30 @@ async fn the_last_day_is_counted_only_after_it_has_closed() {
     );
 }
 
+/// A check that the Mac slept through is recorded on the next day (issue #107). It saw the day before, and only that day is checked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_recorded_on_the_next_day_counts_for_the_day_it_saw() {
+    let h = start(long_token(T0)).await;
+    h.gw.propose_target(target_3()).unwrap();
+    h.past_first_reconcile_grace();
+    h.check(CheckKind::Regular).await; // Nov 4, the install day
+    let clock = h.clock.clone();
+    // the third read of the holdings is the last one after the observation; 14 hours pass before it is answered
+    h.ctl.add_hook("/api/v1/holdings", 3, false, move |ctl| {
+        clock.advance(14 * 3_600_000);
+        ctl.advance_clock_ms(14 * 3_600_000);
+    });
+    check_at(&h, t("2026-11-05T20:00:00.000Z")).await; // 15:00 in New York
+
+    let now = t("2026-11-06T22:00:00.000Z");
+    let counted = |days: &[TradingDay]| {
+        let r = report(&h, now, days, Some(0));
+        (r.checks_expected, r.checks_done, r.errors)
+    };
+    assert_eq!(counted(&[nov(5)]), (1, 1, 0), "seen on Nov 5");
+    assert_eq!(counted(&[nov(6)]), (1, 0, 1), "nothing seen on Nov 6");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_replay_that_could_not_run_is_an_error_not_zero() {
     let h = start(long_token(T0)).await;

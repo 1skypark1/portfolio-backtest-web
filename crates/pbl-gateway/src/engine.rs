@@ -374,20 +374,24 @@ impl Gateway {
         notify: &mut Vec<Notify>,
     ) -> CheckReport {
         let mut report = CheckReport::default();
+        // The check judges by the time of its observation and records at the time it writes (L6): the reads after the observation can
+        // be slow, and an event of the owner meanwhile is then later than the observation. A clock that went back during those
+        // reads does not date the record before the observation, so the ledger still sees the next event run back.
         let now = obs.snapshot.taken_at;
+        let at = self.clock.now().max(now);
 
         // T2
-        let _ = commit_list(core, now, &judge_target(&core.view, now));
+        let _ = commit_list(core, at, &judge_target(&core.view, now));
 
         let stamped = match judge_observation(&obs, holdings_again, cfg) {
             Ok(s) => s,
             Err(code) => {
                 // nothing is recorded from this observation, the next check reads again
                 report.codes.push(code);
-                return self.finish_check(core, now, report);
+                return self.finish_check(core, at, report);
             }
         };
-        if core.commit(now, &stamped.record()).is_err() {
+        if core.commit(at, &stamped.record()).is_err() {
             report.halted_by_check = core.memory_halt_codes();
             return report;
         }
@@ -397,14 +401,24 @@ impl Gateway {
             snapshot: snap,
             hash,
         } = stamped;
-        let recon = self.reconcile_phase(core, cfg, &snap, &hash, &lists, now, notify, &mut report);
+        let recon = self.reconcile_phase(
+            core,
+            cfg,
+            &snap,
+            &hash,
+            &lists,
+            now,
+            at,
+            notify,
+            &mut report,
+        );
         report.reconcile_ok = recon;
 
         // ---- plan states that follow the broker's lists (P11, P13), read with the reconcile in force; a failure is a memory
         // halt (L3) and the next check settles again
         let _ = commit_list(
             core,
-            now,
+            at,
             &judge_settlement(&core.view, now, recon == Some(true)),
         );
 
@@ -425,23 +439,23 @@ impl Gateway {
             },
             &mut new_id,
         );
-        record_plan(core, judged, now, &mut report, notify);
-        self.finish_check(core, now, report)
+        record_plan(core, judged, at, &mut report, notify);
+        self.finish_check(core, at, report)
     }
 
-    fn finish_check(&self, core: &mut Core, now: Millis, mut report: CheckReport) -> CheckReport {
+    fn finish_check(&self, core: &mut Core, at: Millis, mut report: CheckReport) -> CheckReport {
         let check = check_record(
             &report.codes,
             report.plan_hash.clone(),
             report.forced_plan_hash.clone(),
         );
         report.codes = check.codes.clone();
-        let _ = core.commit(now, &Event::Check(check));
+        let _ = core.commit(at, &Event::Check(check));
         report
     }
 
     /// The reconcile (R2, R9, L8): the judgment decides, one ledger transaction records it. Returns `Some(ok)` when a reconcile
-    /// ran to its end.
+    /// ran to its end. `now` is the observation's time and `at` the record's.
     #[allow(clippy::too_many_arguments)]
     fn reconcile_phase(
         &self,
@@ -451,6 +465,7 @@ impl Gateway {
         hash: &str,
         lists: &OrderLists,
         now: Millis,
+        at: Millis,
         notify: &mut Vec<Notify>,
         report: &mut CheckReport,
     ) -> Option<bool> {
@@ -475,7 +490,7 @@ impl Gateway {
             report.reconcile_deferred = true;
             report.codes.push(Code::ReconcileStale);
         }
-        if !commit_list(core, now, &judged.events) {
+        if !commit_list(core, at, &judged.events) {
             // nothing of the list is in the ledger; the failure is in memory as a halt (L3)
             return None;
         }
@@ -490,7 +505,7 @@ impl Gateway {
 fn record_plan(
     core: &mut Core,
     judged: PlanJudgment,
-    now: Millis,
+    at: Millis,
     report: &mut CheckReport,
     notify: &mut Vec<Notify>,
 ) {
@@ -498,7 +513,7 @@ fn record_plan(
     report.halted_by_check.extend(judged.halted_by_check);
     report.plan_hash = judged.plan_hash;
     report.forced_plan_hash = judged.forced_plan_hash;
-    if commit_judged(core, now, &judged.events) {
+    if commit_judged(core, at, &judged.events) {
         report.proposed = judged.proposed;
         notify.extend(judged.notify);
     }
