@@ -2,6 +2,7 @@
 //! Every change is a ledger event; the in-memory view follows the commit, never the other way round. The events of one owner
 //! action are one ledger transaction (section 8.11 L3), written by [`commit_action`].
 
+use crate::broker::ReadFail;
 use crate::core::Core;
 use crate::engine::{CheckReport, Gateway};
 use crate::judgment::{ack_window, wait_for_fill};
@@ -201,12 +202,18 @@ impl Gateway {
         let Some(broker) = self.broker.read().unwrap().clone() else {
             return refuse(Some(Code::BrokerUnavailable), "no-broker");
         };
+        let read_failed = |f: ReadFail| Refusal {
+            code: Some(f.code()),
+            reason: "read-failed",
+        };
+        // like a check: before the first one after a start the broker client holds no token
+        let token = self.token.lock().unwrap().clone();
+        if let Some(t) = token {
+            t.authenticate().map_err(read_failed)?;
+        }
         let lists = broker
             .orders(&window.from_kst, &window.to_kst, &*self.clock)
-            .map_err(|f| Refusal {
-                code: Some(f.code()),
-                reason: "read-failed",
-            })?;
+            .map_err(read_failed)?;
         let seen = lists.orders.iter().find(|b| b.order_id == order_id);
         let tracked = rebase(seen.map(|b| b.observed()).as_ref()).map_err(|_| Refusal {
             code: Some(Code::ReconcileMismatch),
