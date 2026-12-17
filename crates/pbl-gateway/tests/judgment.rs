@@ -1210,6 +1210,116 @@ fn r5_a_late_fill_that_the_lists_take_back_explains_no_change() {
     );
 }
 
+/// The holdings may have had the shares of a late fill all along, so they get their time to follow it down (R7), also when the sum of
+/// the fills says that nothing changed since the baseline.
+#[test]
+fn r7_a_late_fill_that_the_lists_take_back_is_waited_for() {
+    let view = reconciled(&[("AAA", 5)], vec![]);
+    let mut run = Run::new(view, &[("AAA", 5)], "2000-01-03T15:00:00.000Z");
+    run.lists.orders = vec![late_order(2)];
+    let j = run.judge();
+    assert!(j.deferred);
+
+    // the first wait is nearly over
+    run.next(j, "2000-01-03T15:01:50.000Z", &[("AAA", 5)]);
+    run.lists.orders = vec![late_order(1)];
+    let j = run.judge();
+    assert_eq!(j.reconcile_ok, Some(false), "a mismatch is not put off");
+
+    run.next(j, "2000-01-03T15:03:49.000Z", &[("AAA", 5)]);
+    rebased(&mut run);
+    let j = run.judge();
+    assert!(j.deferred, "taken back 119 s ago");
+    run.next(j, "2000-01-03T15:03:50.000Z", &[("AAA", 5)]);
+    assert_eq!(run.judge().reconcile_ok, Some(true));
+}
+
+/// An order placed after the baseline of `reconciled` and closed with `filled` of 5 shares.
+fn closed_newer_order(filled: u64) -> BrokerOrder {
+    let mut b = late_order(filled);
+    b.ordered_at = t("2000-01-03T14:40:00.000Z");
+    b.list = ListKind::Closed;
+    b
+}
+
+/// What the ack of the one order on the lists writes for it.
+fn rebased(run: &mut Run) {
+    let b = &run.lists.orders[0];
+    let ev = Event::OrderObserved(OrderObserved {
+        order_id: b.order_id.clone(),
+        origin: Origin::External,
+        symbol: b.symbol.clone(),
+        side: b.side,
+        qty: b.qty,
+        filled_qty: b.filled_qty,
+        state: pbl_account::order::observed_state(&b.observed()).unwrap(),
+        avg_fill_price_usd: None,
+        plan_id: None,
+        leg_no: None,
+    });
+    run.view.apply(run.view.head_seq + 1, run.now, &ev);
+}
+
+/// The lists go back to a quantity that has been waited for on the way up. That wait says nothing of the holdings coming down.
+#[test]
+fn r7_a_take_back_does_not_use_the_wait_of_an_earlier_fill_of_the_same_quantity() {
+    let view = reconciled(&[("AAA", 5)], vec![]);
+    let mut run = Run::new(view, &[("AAA", 5)], "2000-01-03T15:00:00.000Z");
+    let open = |run: &mut Run, filled: u64| {
+        let mut b = closed_newer_order(filled);
+        b.list = ListKind::Open;
+        run.lists.orders = vec![b];
+    };
+    open(&mut run, 1);
+    let j = run.judge();
+    assert!(j.deferred);
+    run.next(j, "2000-01-03T15:01:30.000Z", &[("AAA", 5)]);
+    open(&mut run, 2);
+    let j = run.judge();
+    assert!(j.deferred);
+
+    // both shares arrive, and the lists take one back
+    run.next(j, "2000-01-03T15:01:40.000Z", &[("AAA", 7)]);
+    open(&mut run, 1);
+    let j = run.judge();
+    assert_eq!(j.reconcile_ok, Some(false));
+
+    run.next(j, "2000-01-03T15:03:39.000Z", &[("AAA", 7)]);
+    rebased(&mut run);
+    let j = run.judge();
+    assert!(j.deferred, "taken back 119 s ago, first seen 219 s ago");
+    run.next(j, "2000-01-03T15:03:40.000Z", &[("AAA", 7)]);
+    assert_eq!(run.judge().reconcile_ok, Some(true));
+}
+
+/// The fill that was taken back comes back, and a second mismatch takes it into the baseline at once. The holdings may have followed
+/// it down, so its first sight from before does not count.
+#[test]
+fn r7_a_fill_that_comes_back_does_not_use_the_wait_from_before_it_was_taken_back() {
+    let view = reconciled(&[("AAA", 5)], vec![]);
+    let mut run = Run::new(view, &[("AAA", 5)], "2000-01-03T15:00:00.000Z");
+    run.lists.orders = vec![closed_newer_order(2)];
+    let j = run.judge();
+    assert!(j.deferred);
+    run.next(j, "2000-01-03T15:01:00.000Z", &[("AAA", 6)]);
+    run.lists.orders = vec![closed_newer_order(1)];
+    let j = run.judge();
+    assert_eq!(j.reconcile_ok, Some(false));
+
+    run.next(j, "2000-01-03T15:01:10.000Z", &[("AAA", 6)]);
+    rebased(&mut run);
+    run.lists.orders = vec![closed_newer_order(2)];
+    let j = run.judge();
+    assert_eq!(j.reconcile_ok, Some(false), "a closed order changed");
+
+    run.next(j, "2000-01-03T15:03:09.000Z", &[("AAA", 6)]);
+    rebased(&mut run);
+    let j = run.judge();
+    assert!(j.deferred, "it came back 119 s ago");
+    run.next(j, "2000-01-03T15:03:10.000Z", &[("AAA", 6)]);
+    assert_eq!(run.judge().reconcile_ok, Some(true));
+}
+
 #[test]
 fn r5_a_restart_keeps_the_fill_the_ledger_recorded_of_a_late_order() {
     let view = reconciled(&[("AAA", 5)], vec![]);

@@ -111,6 +111,10 @@ async fn f27_a_fill_that_shrinks_halts_with_a_mismatch() {
     assert_eq!(refusal.reason, "unacked-orders");
     ack(&h, &id).await.unwrap();
     assert!(h.gw.ack_list().is_empty());
+    // the holdings get `listGraceSec` to follow a fill that the lists took back, also when they seem to have followed (R7)
+    let refusal = resume(&h, &[Code::ReconcileMismatch]).await.unwrap_err();
+    assert_eq!(refusal.reason, "reconcile-not-ok");
+    h.advance(120_000);
     resume(&h, &[Code::ReconcileMismatch]).await.unwrap();
     assert!(h.halt_codes().is_empty());
     for _ in 0..2 {
