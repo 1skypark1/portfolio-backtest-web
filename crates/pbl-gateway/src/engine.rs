@@ -204,16 +204,17 @@ impl Gateway {
     /// What the scheduler does on each beat: write halts the ledger could not take earlier, and run the check that is due.
     /// Returns the kind it ran.
     pub fn tick(&self) -> Option<CheckKind> {
-        let now = self.clock.now();
         let cfg = self.config();
         let mut notify = Vec::new();
-        {
+        let now = {
             let mut core = self.core.lock().unwrap();
+            let now = self.clock.now(); // under the lock, like the actions in `ops`
             if core.flush_system_halts(now) {
                 // H6: a halt that was held back by the ledger is announced when it is finally written
                 self.queue_notify(&mut core, &mut notify, Notify::Attention, now);
             }
-        }
+            now
+        };
         self.send_notifications(notify);
         let due = self.sched.lock().unwrap().due(now, &self.timing(&cfg));
         if let Some(kind) = due {
@@ -231,15 +232,16 @@ impl Gateway {
     /// is the one read H3 otherwise forbids.
     pub(crate) fn run_check_inner(&self, kind: CheckKind, ignore_stops: bool) -> CheckReport {
         let _gate = self.check_gate.lock().unwrap();
-        let now = self.clock.now();
         let mut notify = Vec::new();
 
-        let reads = {
+        let (now, reads) = {
             let mut core = self.core.lock().unwrap();
+            let now = self.clock.now(); // under the lock, like the actions in `ops`
             if core.flush_system_halts(now) {
                 self.queue_notify(&mut core, &mut notify, Notify::Attention, now);
             }
-            judge_reads(&core.view, &core.all_halt_codes(), now)
+            let reads = judge_reads(&core.view, &core.all_halt_codes(), now);
+            (now, reads)
         };
         if reads.stopped && !ignore_stops {
             return CheckReport {
@@ -348,8 +350,8 @@ impl Gateway {
 
     /// A read that failed: the judgment decides, one ledger transaction records it.
     fn fail_check(&self, fail: ReadFail, notify: &mut Vec<Notify>) -> CheckReport {
-        let now = self.clock.now();
         let mut core = self.core.lock().unwrap();
+        let now = self.clock.now(); // under the lock, like the actions in `ops`
         let judged = judge_read_failure(&core.view, &core.all_halt_codes(), fail, now);
         if commit_judged(&mut core, now, &judged.events) {
             notify.extend(judged.notify);

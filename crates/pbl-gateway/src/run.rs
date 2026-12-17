@@ -156,8 +156,8 @@ impl Running {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         {
-            let now = self.gw.clock.now();
             let mut core = self.gw.core.lock().unwrap();
+            let now = self.gw.clock.now(); // under the lock, like the actions in `ops`
             core.flush_system_halts(now);
         }
         crate::logline("STOPPED");
