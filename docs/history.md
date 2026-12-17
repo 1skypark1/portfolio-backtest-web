@@ -2,6 +2,10 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-12-17 · #80 병합 뒤 정정: ci 실행 기록 (Claude Sonnet 5.5 high, Orca 워커)
+
+- 아래 #80 항목의 "워크플로를 한 번도 실행하지 않았다"는 병합 시점까지의 일이다. `develop` push(`cdede10`)가 `ci` 실행(49996725273)을 만들었고, 저장소가 비공개라 `secrets`·`linux`·`macos`가 모두 건너뛰어졌다(결론 skipped, 러너에서 돈 job 없음). 여기서 본 것은 GitHub가 `ci.yml`을 받아들이고 비공개 건너뛰기가 동작한다는 것까지다. 각 job의 단계, `data-gate.yml`(PR 이벤트가 없었다), `lock-owner-issues.yml`(이슈를 열지 않았다)은 여전히 #84가 처음 본다. `docs/harness/ci.md`의 "아직 한 번도 실행하지 않았다"도 같은 뜻으로 읽는다.
+
 ## 2026-12-17 · #80 PR CI와 check:data 상태, 작업 이슈 잠금 (Claude Sonnet 5.5 high, Orca 워커)
 
 - 한 일: 공개 전환용 CI 파일을 만들었다. 저장소가 비공개인 동안 모든 job이 건너뛰어지고(`github.event.repository.private == false`), 로컬 병합 게이트(`ops/merge-lock.sh`)는 그대로다(없애는 것은 #85). 문서는 [`docs/harness/ci.md`](harness/ci.md): 필수 검사 이름, 저장소 설정, 신뢰 경계, #84에서 볼 목록.
