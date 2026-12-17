@@ -2,6 +2,7 @@
 //! Every change is a ledger event; the in-memory view follows the commit, never the other way round. The events of one owner
 //! action are one ledger transaction (section 8.11 L3), written by [`commit_action`].
 
+use crate::broker::ReadFail;
 use crate::core::Core;
 use crate::engine::{CheckReport, Gateway};
 use crate::judgment::{ack_window, note_listed_fill};
@@ -201,18 +202,26 @@ impl Gateway {
         let Some(broker) = self.broker.read().unwrap().clone() else {
             return refuse(Some(Code::BrokerUnavailable), "no-broker");
         };
+        let read_failed = |f: ReadFail| Refusal {
+            code: Some(f.code()),
+            reason: "read-failed",
+        };
+        // like a check: before the first one after a start the broker client holds no token
+        let token = self.token.lock().unwrap().clone();
+        if let Some(t) = token {
+            t.authenticate().map_err(read_failed)?;
+        }
         let lists = broker
             .orders(&window.from_kst, &window.to_kst, &*self.clock)
-            .map_err(|f| Refusal {
-                code: Some(f.code()),
-                reason: "read-failed",
-            })?;
+            .map_err(read_failed)?;
         let seen = lists.orders.iter().find(|b| b.order_id == order_id);
         let tracked = rebase(seen.map(|b| b.observed()).as_ref()).map_err(|_| Refusal {
             code: Some(Code::ReconcileMismatch),
             reason: "order-unreadable",
         })?;
         let mut core = self.core.lock().unwrap();
+        // the reads can be slow: the ack is recorded, and a fill waits (R7), from now and not from the request
+        let now = self.clock.now();
         let mut events = Vec::with_capacity(targets.len() + 1);
         if rec.as_ref().is_none_or(|r| r.tracked != tracked) {
             // the symbol/side/quantity come from the broker's row, or from the ledger's when the broker no longer lists it
@@ -284,7 +293,6 @@ impl Gateway {
         codes: &[Code],
         confirm_single_issuer: bool,
     ) -> Result<CheckReport, Refusal> {
-        let now = self.clock.now();
         let all_true = ResumeChecks {
             chain_ok: true,
             reconcile_ok: true,
@@ -320,6 +328,8 @@ impl Gateway {
             );
         }
         let mut core = self.core.lock().unwrap();
+        // after the check, whose events have the time of its reads
+        let now = self.clock.now();
         // the write test is its own decision, not part of the RESUME transaction: its result is one of the conditions judged
         // below, and it stays on the ledger when the resume is refused (section 8.11 L3, section 8.14 `LEDGER_WRITE_FAILED`)
         let write_ok = {
