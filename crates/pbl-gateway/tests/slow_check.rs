@@ -95,7 +95,7 @@ async fn a_slow_check_plans_by_its_observation_and_is_recorded_when_it_writes() 
         }
     }
     let core = h.gw.core.lock().unwrap();
-    assert!(core.view.checks.last().unwrap().open);
+    assert!(core.view.checks.last().unwrap().open_day.is_some());
     assert_eq!(pbl_gateway::shadow::replay(&core).unwrap().diffs, 0);
 }
 
@@ -196,7 +196,7 @@ async fn a_check_slower_than_five_minutes_still_counts_for_the_shadow_day() {
 
     assert_eq!(report.reconcile_ok, Some(true), "{report:?}");
     let core = h.gw.core.lock().unwrap();
-    assert!(core.view.checks.last().unwrap().open);
+    assert!(core.view.checks.last().unwrap().open_day.is_some());
 }
 
 /// The account screen goes stale by the age of what was seen, not of its record.

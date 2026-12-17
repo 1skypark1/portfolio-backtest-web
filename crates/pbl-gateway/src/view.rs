@@ -51,8 +51,9 @@ pub struct ReconcileRec {
 pub struct CheckRec {
     pub seq: u64,
     pub at: Millis,
-    /// The check followed an observation taken while the regular session was open (a day counts as checked only then).
-    pub open: bool,
+    /// The trading day of the observation that the check followed, when the regular session was open then (a day counts as checked
+    /// only then). `at` can be on a later day: a check that the Mac slept through is recorded when it wakes.
+    pub open_day: Option<TradingDate>,
     pub codes: Vec<Code>,
     pub plan_hash: Option<String>,
     pub forced_plan_hash: Option<String>,
@@ -464,9 +465,10 @@ impl LedgerView {
             Event::Check(c) => self.checks.push(CheckRec {
                 seq,
                 at,
-                open: self.last_snapshot.as_ref().is_some_and(|(_, s, written)| {
-                    s.session.state == pbl_account::snapshot::SessionState::Open
-                        && at.0 - written.0 <= 300_000
+                open_day: self.last_snapshot.as_ref().and_then(|(_, s, written)| {
+                    let open = s.session.state == pbl_account::snapshot::SessionState::Open
+                        && at.0 - written.0 <= 300_000;
+                    open.then_some(s.trading_date)
                 }),
                 codes: c.codes.clone(),
                 plan_hash: c.plan_hash.clone(),
