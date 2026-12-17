@@ -42,10 +42,13 @@ fn commit_action(core: &mut Core, now: Millis, events: &[Event]) -> Result<(), R
 }
 
 impl Gateway {
-    /// H2: the owner halts, from the phone (a session) or the Mac. Idempotent while an `OWNER_HALT` is already in force.
+    /// H2: the owner halts, from the phone (a session) or the Mac. While an `OWNER_HALT` is already in force no event is added,
+    /// but a resume that is under way is still refused ([`Gateway::resume`]).
     pub fn owner_halt(&self, by: HaltBy) -> Result<(), Refusal> {
-        let now = self.clock.now();
         let mut core = self.core.lock().unwrap();
+        // under the lock: whoever held it may have written a later event while the halt waited
+        let now = self.clock.now();
+        core.owner_halt_requests += 1;
         if core.all_halt_codes().contains(&Code::OwnerHalt) {
             return Ok(());
         }
@@ -280,7 +283,9 @@ impl Gateway {
     }
 
     /// H4/H5: lift a halt. Refuses before it touches the broker when the request itself cannot pass; then makes the one read
-    /// and the new reconcile the conditions ask for, and commits `RESUME` only if every condition holds.
+    /// and the new reconcile the conditions ask for, and commits `RESUME` only if every condition holds. A halt that the owner
+    /// asks for after the first look at the state wins: either it is seen under the lock that the `RESUME` is committed in, and
+    /// the resume is refused, or it gets that lock after the commit and is a new `HALT`.
     pub fn resume(
         &self,
         codes: &[Code],
@@ -295,10 +300,11 @@ impl Gateway {
             write_test_ok: true,
             clock_ok: true,
         };
-        {
+        let halt_requests = {
             let core = self.core.lock().unwrap();
             resume_check(&core.view.halt, codes, &all_true).map_err(map_refusal)?;
-        }
+            core.owner_halt_requests
+        };
         // H5: one new token, and only with the owner's confirmation
         if codes.contains(&Code::AuthInvalid) {
             let token = self.token.lock().unwrap().clone();
@@ -321,6 +327,9 @@ impl Gateway {
             );
         }
         let mut core = self.core.lock().unwrap();
+        if core.owner_halt_requests != halt_requests {
+            return refuse(Some(Code::OwnerHalt), "halted-meanwhile");
+        }
         // after the check, whose events have the time of its reads
         let now = self.clock.now();
         // the write test is its own decision, not part of the RESUME transaction: its result is one of the conditions judged

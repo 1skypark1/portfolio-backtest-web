@@ -55,6 +55,9 @@ pub struct Core {
     /// Halt codes raised while the ledger could not take the event (write failure, clock skew). They count as a halt in
     /// every gate until [`Core::flush_system_halts`] manages to commit them (H1 needs the ledger to remember).
     memory_halts: BTreeSet<Code>,
+    /// How many times the owner asked for a halt since the start, the repeated ones that write no event included. A resume
+    /// compares it to see a halt that came after it began (H4). In memory: a restart ends the resume too.
+    pub(crate) owner_halt_requests: u64,
     anchor_lag: u64,
     /// The events after the anchor all carry one `ts`, the shape of one batch, so a lag above one is taken as the crash between
     /// a batch's commit and its anchor write (DA7). A heuristic: several commits of one check share their `now`, so a tail of
@@ -102,6 +105,7 @@ impl Core {
             ledger,
             view,
             memory_halts: BTreeSet::new(),
+            owner_halt_requests: 0,
             anchor_lag: report.anchor_lag,
             anchor_tail_is_one_commit,
         })

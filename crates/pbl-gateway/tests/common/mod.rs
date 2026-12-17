@@ -147,7 +147,7 @@ impl GwClock for OneShotClock {
     }
 }
 
-async fn start_full_on(
+pub async fn start_full_on(
     scenario: Scenario,
     now_ms: i64,
     settings_text: &str,
