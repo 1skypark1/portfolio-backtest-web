@@ -1,5 +1,5 @@
 //! The order lists of one check (section 8.9 R4, R5). OPEN and the pages of CLOSED are separate reads, so an order that moves
-//! between them is read more than once (issue #75, finding F2 of the verify-position-ack skill).
+//! between them is read more than once (issue #75).
 
 mod common;
 
