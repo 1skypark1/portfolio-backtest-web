@@ -35,7 +35,7 @@ TLC는 모델을 읽고 Rust 코드는 읽지 않는다. 스크립트는 코드�
 4. 다시 검사한다. `rest`가 깨지면 3절로 간다. 지나가면 새로 넣은 방어를 뺀 변형을 `Broken`에 더하고, 그 변형이 실패하는 것을 본다.
 5. 모델이 새 코드를 그대로 말한다고 확인한 뒤에만, 코드 변경을 커밋하고 4절의 `sync`를 그 커밋으로 옮긴다. 확인하지 않았으면 옮기지 않고 그렇게 보고한다.
 
-규칙(`NoChangeAbsorbedUnreported`, `NoPlanOnUnacceptedChange`, `NoPlanWhileReportUnacked`)을 약하게 고쳐 통과시키지 않는다. 규칙을 바꾸려면 CONTRACT §8.9가 먼저 바뀌어야 한다.
+규칙(`NoChangeAbsorbedUnreported`, `NoPlanOnUnacceptedChange`, `NoPlanWhileReportUnacked`, `BaselineIsOneReconcile`)을 약하게 고쳐 통과시키지 않는다. 규칙을 바꾸려면 CONTRACT §8.9가 먼저 바뀌어야 한다.
 
 ## 3. 깨진 결과를 읽는다
 
@@ -49,20 +49,17 @@ TLC는 모델을 읽고 Rust 코드는 읽지 않는다. 스크립트는 코드�
 
 ### 발견의 기록
 
-지금 깨지는 채로 기록된 설정은 없다(2026-12-18). F1~F11(#74~#77, #86, #88~#93)과 #94, #96을 모두 고쳤고, 옛 동작은 `crates/pbl-gateway/tests/`의 회귀 시험으로 남아 있다.
+지금 깨지는 채로 기록된 설정은 없다(2026-12-18). F1~F11(#74~#77, #86, #88~#93)과 #94, #95, #96을 모두 고쳤고, 옛 동작은 `crates/pbl-gateway/tests/`의 회귀 시험으로 남아 있다.
 
 | 발견 | 옛 동작을 잡는 것 |
 |---|---|
 | F1 #74, F2 #75, F4 #77, F5 #86, F7 #89 | `Broken` 변형과 시험 |
 | #96 목록이 되돌린 체결 | ack가 기준선을 낮추던 것은 `Broken` 변형과 시험(`fill_taken_back.rs`). 보유를 기다리는지는 시험만 |
+| #95 주문 ack가 기준선에 올린 체결 | `Broken` 변형(`order-ack-absorbs-new-fill`)과 시험(`ack_keeps_change.rs`). 이 변형은 `BaselineIsOneReconcile`만 깬다. 나머지 세 규칙은 정확한 상쇄와 앞선 체결을 세지 않는다(5절) |
 | F3 #76, F8 #90, F10 #92 보유를 기다리지 않는 체결 | 시험만(`late_fill.rs`, `fill_ahead.rs`). 모델은 이 기다림을 보지 않는다(5절) |
 | #94 첫 대사가 본 체결 | 시험만(`first_fill.rs`). 모델은 첫 대사 뒤에서 시작하고 이 기다림을 보지 않는다(5절) |
 | F6 #88 주문 ack의 조회 창 | 시험만(`ack_window.rs`). ack가 주문을 놓쳐도 #89 뒤로는 세 규칙이 깨지지 않는다. `ABSENT`라는 기록이 틀릴 뿐이다 |
 | F9 #91 연속 변화의 대기 시각, F11 #93 묶인 주문의 주문일 | 시험만(`second_change.rs`, `matched_window.rs`). 둘 다 거짓 양성이고 모델에는 시각과 날짜가 없다 |
-
-**열린 발견(2026-12-18).** 전부터 있던 결함이고 **이 검사가 통과해도 남아 있다.** 모델의 범위 밖이라 설정으로 두지 않았다(정확한 상쇄는 5절이 뺀 것이다).
-
-- #95: 주문 ack가 기다리는 보유 변화를 지울 수 있다(같은 수량의 반대 변화).
 
 **고치지 않고 열어 둘 때:** 이슈를 만들고, 지금 코드를 말하는 설정을 `check.mjs`의 `runs`에 깨지는 규칙(`breaks`)과 함께 더하고, 이 절에 순서를 적는다. 규칙을 적은 재현 시험은 고칠 때까지 실패하므로 `crates/`에 커밋하지 않고 이슈에 붙인다.
 **고치면:** 모델을 2절대로 새 코드에 맞추고 옛 동작을 `Broken`으로 옮긴다. 그 설정과 이 절의 문단을 지우고, 재현 시험은 회귀 시험으로 남긴다.
@@ -96,10 +93,12 @@ crates/pbl-account/src/plan.rs: gate make_plan
 
 **가정:**
 - 첫 대사(L8)는 이미 OK로 끝났다. 그래서 첫 대사가 기록하지 않은 주문의 체결을 `RECONCILE`에 적는 부분과 첫 대사가 본 체결의 기다림(#94, 재시작 포함)은 보지 않는다(`tests/judgment.rs`의 `l8_…`와 `tests/first_fill.rs`가 본다).
-- 분할·이체와 체결이 같은 종목에서 정확히 상쇄되지 않는다. R5는 합만 비교하므로 상쇄는 원래 보지 못한다.
+- 분할·이체와 체결이 같은 종목에서 정확히 상쇄되지 않는다. R5는 합만 비교하므로 상쇄는 원래 보지 못한다. ack가 상쇄를 만들지 않는지는 `BaselineIsOneReconcile`이 본다.
 - CLOSED 목록의 여러 페이지는 한 번에 읽힌다. 페이지 사이에 겹친 주문은 `tests/order_lists.rs`가 본다.
 - 쓰기에 실패하면 메모리 정지가 선다. 이벤트를 인코딩하지 못한 실패(`CommitError::Encode`)만 예외인데, 실제로 일어나는 입력을 찾지 못해 뺐다.
 - R7의 대기는 어느 점검에서든 끝날 수 있다. 재개(H4)는 주문 ack만 조건으로 두고, 대사의 신선도는 늘 충족으로 본다. 셋 다 코드보다 넓게 허용한다.
+
+**기준선의 짝(R5, #95):** `BaselineIsOneReconcile`은 기준선의 체결이 그 보유를 읽은 `RECONCILE`까지 목록이 마지막으로 보여 준 값인지 본다. ack가 기준선의 체결만 옮기면 깨진다. 상쇄나 따라오지 않는 보유가 실제로 보고되는지는 모델이 보지 않고 `tests/ack_keeps_change.rs`가 본다. 이 규칙은 다른 변형의 원래 깨짐을 가리지 않도록 그 변형들에서는 빼고 돌린다.
 
 **검사하지 않는 것:** 목록이 보유보다 앞선 체결을 기다리는지(R7. 모델은 이 기다림이 다른 규칙을 깨지 않는지만 보고, 기다림을 빼도 실패하지 않는다. `tests/late_fill.rs`, `tests/fill_ahead.rs`, `tests/fill_taken_back.rs`, `tests/first_fill.rs`, `tests/query_window.rs`, `tests/judgment.rs`의 `r7_…`·`r5_…`가 본다), 조회 창의 날짜 계산(모델에는 날짜가 없다. `tests/query_window.rs`, `tests/ack_window.rs`, `tests/matched_window.rs`와 `tests/judgment.rs`의 `r4_…`가 본다), 보고가 제때 나오는지(대기가 끝나지 않는 버그는 계획도 막으므로 이 규칙을 깨지 않는다. `tests/recheck.rs`와 `tests/second_change.rs`가 본다), 이미 나온 계획을 그 뒤의 변화가 무효로 하는지, 계획의 수량 계산, 수동 주문 묶기(P13), H4의 재개 조건, 장부 파일의 내구성, 거짓 양성. 소유자가 무엇을 보고 ack했는지도 보지 않는다. `AckPosition` 요청에 무엇을 받아들이는지가 없어서, 소유자가 확인한 뒤 ack하기 전에 새 보고가 나오면 그것도 함께 받아들여진다.
 

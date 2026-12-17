@@ -1,5 +1,5 @@
-//! Section 8.9 R7: a listed fill whose share the holdings do not show yet is waited for, also when it got into the baseline without
-//! a wait, with a `RECONCILE` that could not be put off (finding F8, issue #90) or with an order ack (finding F10, issue #92).
+//! Section 8.9 R7: a listed fill whose share the holdings do not show yet is waited for, also when a `RECONCILE` that could not be put
+//! off took it into the baseline (finding F8, issue #90), and when an order ack is the first to see it (finding F10, issue #92).
 
 mod common;
 
@@ -226,7 +226,17 @@ async fn a_fill_that_an_order_ack_sees_first_is_waited_for() {
     let refused = resume(&h, Code::UnknownOrder).await;
     assert_eq!(reason(refused), "reconcile-not-ok");
     h.advance(1_000);
-    resume(&h, Code::UnknownOrder).await.unwrap();
+    reported_and_accepted(&h).await;
+}
+
+/// The wait is over and the holdings never got the share. The baseline lacks the fill, also after the ack, so that is reported (issue
+/// #95), and the resume goes through once the owner has accepted it.
+async fn reported_and_accepted(h: &Harness) {
+    let refused = resume(h, Code::UnknownOrder).await;
+    assert_eq!(reason(refused), "reconcile-not-ok");
+    assert!(position_unexplained(h));
+    h.gw.ack_position().unwrap();
+    resume(h, Code::UnknownOrder).await.unwrap();
 }
 
 /// The control: the ack shows no fill that the ledger did not know.
@@ -237,7 +247,7 @@ async fn an_order_ack_without_a_new_fill_waits_for_nothing() {
     resume(&h, Code::UnknownOrder).await.unwrap();
 }
 
-/// A check waits for a fill, and the owner acks its order. The baseline has the fill from then on, and the rest of the wait stays.
+/// A check waits for a fill, and the owner acks its order. The ack neither ends the wait nor starts it over.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_order_ack_does_not_end_a_wait_that_runs() {
     let (h, id) = stopped_at_a_live_order().await;
@@ -248,5 +258,5 @@ async fn an_order_ack_does_not_end_a_wait_that_runs() {
     let refused = resume(&h, Code::UnknownOrder).await;
     assert_eq!(reason(refused), "reconcile-not-ok");
     h.advance(60_000);
-    resume(&h, Code::UnknownOrder).await.unwrap();
+    reported_and_accepted(&h).await;
 }

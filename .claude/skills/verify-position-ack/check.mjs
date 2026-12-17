@@ -117,6 +117,8 @@ const RULES = {
   NoPlanOnUnacceptedChange: 'this check proposes a plan from holdings with a change the owner was not told of or did not accept',
   NoPlanWhileReportUnacked: 'this check proposes a plan although a POSITION_UNEXPLAINED report has no ack yet',
 }
+/** Of the state between checks, so a broken variant can break it long before one of RULES: only its own variants are run with it. */
+const BASELINE_RULE = 'BaselineIsOneReconcile'
 
 function printTrace(out, rule) {
   const states = out.split(/^State \d+: </m).slice(1)
@@ -131,7 +133,7 @@ function printTrace(out, rule) {
     }
     before = vars
   })
-  console.log(`    => ${RULES[rule] ?? rule}`)
+  console.log(`    => ${RULES[rule] ?? (rule === BASELINE_RULE ? 'the baseline now has a fill that its RECONCILE did not see beside the holdings of that RECONCILE' : rule)}`)
 }
 
 /** Runs one config. Returns the broken invariant's name, or null when every invariant holds. */
@@ -169,7 +171,11 @@ const runs = [
   ...(deep ? [{ name: 'rest-deep', cfg: set(rest, 'OrderQty', 2), breaks: [], say: 'rest with a two-share order and other changes' }] : []),
   { name: 'reach', cfg: only(rest, 'NeverPlansAfterAck'), breaks: ['NeverPlansAfterAck'], say: 'a plan after an ack can be reached, so the rules do not hold emptily' },
   // `orElse` is tried when the first config holds: a defect may need the other changes
-  ...variants.map((v) => ({ name: `broken-${v}`, cfg: set(shares, 'Variant', `"${v}"`), orElse: set(rest, 'Variant', `"${v}"`), breaks: rules, say: 'a broken variant must fail' })),
+  ...variants.map((v) => {
+    const own = v === 'order-ack-absorbs-new-fill' // none of RULES sees this one
+    const broken = (cfg) => set(own ? only(cfg, BASELINE_RULE) : cfg.replace(`INVARIANT ${BASELINE_RULE}\n`, ''), 'Variant', `"${v}"`)
+    return { name: `broken-${v}`, cfg: broken(shares), orElse: broken(rest), breaks: own ? [BASELINE_RULE] : rules, say: 'a broken variant must fail' }
+  }),
 ]
 
 let differs = false
