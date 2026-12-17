@@ -181,7 +181,7 @@ pblx ack <orderId>          # 소유자가 낸 주문이면 하나씩
 pblx resume --codes UNKNOWN_ORDER
 ```
 
-`resume`은 `status`에 나온 정지 코드를 모두, 쉼표로 이어서 받는다(`--codes A,B`). 보유 불일치(`POSITION_UNEXPLAINED`)는 `pblx ack --position`으로 따로 확인한다. 첫 대사의 `UNKNOWN_ORDER`는 섀도 오류로 세지 않는다. 그 밖의 정지는 오류다(섀도 절).
+`resume`은 `status`에 나온 정지 코드를 모두, 쉼표로 이어서 받는다(`--codes A,B`). 보유 불일치(`POSITION_UNEXPLAINED`)는 `pblx ack --position`으로 따로 확인한다. 보고된 변화가 없으면 거절한다. `refused: RECONCILE_STALE still-waiting`은 변화를 봤지만 아직 기다리는 중이라는 뜻이므로 다음 점검 뒤에 다시 본다. `refused: - nothing-reported`는 확인할 것이 없다는 뜻이다. 첫 대사의 `UNKNOWN_ORDER`는 섀도 오류로 세지 않는다. 그 밖의 정지는 오류다(섀도 절).
 
 ### 첫날 실측 (D3 확정용)
 

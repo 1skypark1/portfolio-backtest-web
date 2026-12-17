@@ -333,6 +333,19 @@ impl LedgerView {
         }
     }
 
+    /// R7: the last check put its reconcile off. It wrote its `SNAPSHOT` without a `RECONCILE` and recorded `RECONCILE_STALE`.
+    pub fn reconcile_waits(&self) -> bool {
+        let stale = self
+            .checks
+            .last()
+            .is_some_and(|c| c.codes.contains(&Code::ReconcileStale));
+        let unreconciled = match (&self.last_snapshot, &self.last_reconcile) {
+            (Some((_, _, seen)), Some(r)) => r.at < *seen,
+            _ => false,
+        };
+        stale && unreconciled
+    }
+
     pub fn halted(&self) -> bool {
         self.halt.is_halted()
     }

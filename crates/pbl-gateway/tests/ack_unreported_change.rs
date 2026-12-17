@@ -5,6 +5,7 @@
 mod common;
 
 use common::*;
+use pbl_account::code::Code;
 use pbl_account::event::{Event, PositionAck};
 use pbl_account::time::Millis;
 use pbl_gateway::schedule::CheckKind;
@@ -64,23 +65,59 @@ async fn an_ack_does_not_accept_a_change_that_no_reconcile_reported() {
     assert!(!r.proposed.is_empty(), "{:?}", r.codes);
 }
 
+/// Issue #87: an ack needs a report to accept. Otherwise it is refused, writes nothing and says whether a change is still waiting.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_ack_with_nothing_reported_accepts_nothing() {
+async fn an_ack_with_nothing_reported_is_refused_and_says_why() {
     let h = start(Scenario::baseline_fixed(T0)).await;
     h.gw.propose_target(target_3()).unwrap();
     h.past_first_reconcile_grace();
     assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(true));
+    let refusal = |h: &Harness| {
+        let before = h.events().len();
+        let r = h.gw.ack_position().expect_err("nothing was reported");
+        assert_eq!(h.events().len(), before, "a refusal writes nothing");
+        (r.code, r.reason)
+    };
+    assert_eq!(refusal(&h), (None, "nothing-reported"));
 
     h.ctl.apply_split("SPY", 2);
     h.advance(60_000);
     assert!(h.check(CheckKind::Regular).await.reconcile_deferred);
-    h.gw.ack_position().unwrap();
+    let waiting = (Some(Code::ReconcileStale), "still-waiting");
+    assert_eq!(refusal(&h), waiting);
 
+    // the ledger says so too, not only the memory
+    let h = h.restart();
+    assert_eq!(refusal(&h), waiting);
+
+    // the refused ack accepted nothing: the change is reported, and then the ack is taken, once
+    h.advance(30 * 60_000);
+    assert!(h.check(CheckKind::Regular).await.reconcile_deferred);
     h.advance(30 * 60_000);
     let r = h.check(CheckKind::Regular).await;
     assert!(r.proposed.is_empty(), "{:?}", r.proposed);
     assert_eq!(r.reconcile_ok, Some(false), "{:?}", r.codes);
     assert!(reported(&h, "SPY"));
+    h.gw.ack_position().unwrap();
+    assert_eq!(refusal(&h), (None, "nothing-reported"));
+}
+
+/// A mismatch stops the plan with `RECONCILE_STALE` as well, but no position change waits then.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ack_after_a_mismatch_alone_does_not_speak_of_a_waiting_change() {
+    let h = start(Scenario::baseline_fixed(T0)).await;
+    h.gw.propose_target(target_3()).unwrap();
+    h.past_first_reconcile_grace();
+    assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(true));
+    h.advance(1_000);
+    let gone = h.ctl.inject_manual_order("TLT", "BUY", 1, "90.00");
+    h.advance(30 * 60_000);
+    assert_eq!(h.check(CheckKind::Regular).await.reconcile_ok, Some(true));
+    h.ctl.remove_order(&gone);
+    h.advance(30 * 60_000);
+    assert_eq!(h.check(CheckKind::Regular).await.reconcile_ok, Some(false));
+    let r = h.gw.ack_position().expect_err("nothing was reported");
+    assert_eq!((r.code, r.reason), (None, "nothing-reported"));
 }
 
 /// Ledgers written before issue #74 hold acks that name the last `SNAPSHOT`, which could be one of a waiting check. A restart

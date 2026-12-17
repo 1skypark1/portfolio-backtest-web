@@ -146,6 +146,13 @@ impl Gateway {
         if core.view.last_snapshot.is_none() {
             return refuse(None, "no-observation");
         }
+        if !core.view.halt.position_unexplained {
+            return if core.view.reconcile_waits() {
+                refuse(Some(Code::ReconcileStale), "still-waiting")
+            } else {
+                refuse(None, "nothing-reported")
+            };
+        }
         commit_action(
             &mut core,
             now,
