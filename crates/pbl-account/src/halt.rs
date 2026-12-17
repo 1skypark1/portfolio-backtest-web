@@ -441,6 +441,7 @@ mod tests {
                 codes,
                 positions: vec![],
                 cash_delta_usd: Decimal::ZERO,
+                unrecorded_fills: std::collections::BTreeMap::new(),
             })
         };
         let s = fold(&[rec(vec![Code::PositionUnexplained])]);

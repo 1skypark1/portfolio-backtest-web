@@ -16,6 +16,7 @@ use crate::target::Target;
 use crate::time::{Millis, TradingDate};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 pub const CURRENT_VERSION: u16 = 1;
 
@@ -75,6 +76,11 @@ pub struct ReconcileEvent {
     pub codes: Vec<Code>,
     pub positions: Vec<PositionRow>,
     pub cash_delta_usd: Decimal,
+    /// `orderId → filled quantity` of the orders whose fill on the order lists no order event says (R5): an order of a
+    /// `RECONCILE_MISMATCH`, or one that the first reconcile does not record (L8). The next baseline takes these fills. Left out
+    /// when there are none, so that a gateway from before this field, which refuses it, still reads every other `RECONCILE`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub unrecorded_fills: BTreeMap<String, u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -387,6 +393,7 @@ mod tests {
                     explained_by: vec!["O1".to_string()],
                 }],
                 cash_delta_usd: Decimal::parse("-1.5").unwrap(),
+                unrecorded_fills: [("O1".to_string(), 1)].into(),
             }),
             Event::NotifySent(NotifySent {
                 k: "attention".into(),
@@ -531,6 +538,29 @@ mod tests {
         assert_eq!(
             String::from_utf8(bytes).unwrap(),
             r#"{"by":"owner-mac","codes":["UNKNOWN_ORDER"]}"#
+        );
+    }
+
+    /// A `RECONCILE` has the same bytes as before `unrecordedFills` unless it names a fill, so a gateway from before the field
+    /// reads every ledger whose checks met no such order, and an older ledger reads as one that names none.
+    #[test]
+    fn a_reconcile_names_unrecorded_fills_only_when_there_are_some() {
+        let old =
+            br#"{"cashDeltaUsd":"0","codes":[],"ok":true,"positions":[],"snapshotHash":"aa"}"#;
+        let e = Event::from_parts("RECONCILE", 1, old).unwrap();
+        let Event::Reconcile(mut r) = e.clone() else {
+            panic!("{e:?}")
+        };
+        assert!(r.unrecorded_fills.is_empty());
+        assert_eq!(e.to_parts().unwrap().2, old);
+
+        r.unrecorded_fills.insert("O1".into(), 2);
+        let new = br#"{"cashDeltaUsd":"0","codes":[],"ok":true,"positions":[],"snapshotHash":"aa","unrecordedFills":{"O1":2}}"#;
+        assert_eq!(Event::Reconcile(r).to_parts().unwrap().2, new);
+        let empty = br#"{"cashDeltaUsd":"0","codes":[],"ok":true,"positions":[],"snapshotHash":"aa","unrecordedFills":{}}"#;
+        assert_eq!(
+            Event::from_parts("RECONCILE", 1, empty),
+            Err(EventError::NotCanonical)
         );
     }
 

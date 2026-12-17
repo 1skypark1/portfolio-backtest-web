@@ -143,6 +143,7 @@ fn ok_reconcile(s: &Snapshot) -> Event {
         codes: vec![],
         positions: vec![],
         cash_delta_usd: Decimal::ZERO,
+        unrecorded_fills: BTreeMap::new(),
     })
 }
 
@@ -471,6 +472,56 @@ fn r5_a_listed_order_missing_after_the_grace_halts_before_the_reconcile() {
     assert_eq!(r.codes, [Code::ReconcileMismatch]);
     assert_eq!(j.reconcile_ok, Some(false));
     assert_eq!(j.notify, [Notify::Attention]);
+}
+
+/// Ledgers written before `unrecordedFills`: the baseline after a mismatch has the fill of the order events, as it did when they were
+/// written, and the order ack moves it to what the broker showed.
+#[test]
+fn r5_a_mismatch_of_an_older_ledger_folds_as_before() {
+    let order = |filled: u64, state: OrderState| {
+        Event::OrderObserved(OrderObserved {
+            order_id: "O1".into(),
+            origin: Origin::External,
+            symbol: "AAA".into(),
+            side: Side::Buy,
+            qty: 3,
+            filled_qty: filled,
+            state,
+            avg_fill_price_usd: None,
+            plan_id: None,
+            leg_no: None,
+        })
+    };
+    let seen = snapshot_at("2000-01-03T15:00:00.000Z", &[("AAA", 6)]);
+    let mut old = ok_reconcile(&seen);
+    if let Event::Reconcile(r) = &mut old {
+        r.ok = false;
+        r.codes = vec![Code::ReconcileMismatch];
+    }
+    let at = "2000-01-03T15:00:00.000Z";
+    let mut view = reconciled(
+        &[("AAA", 5)],
+        vec![
+            (
+                "2000-01-03T14:35:00.000Z",
+                order(0, OrderState::ClosedUnfilled),
+            ),
+            (at, snapshot_event(&seen)),
+            (at, old),
+        ],
+    );
+    let fill = |v: &LedgerView| v.baseline.as_ref().unwrap().order_fills["O1"];
+    assert_eq!(fill(&view), 0);
+
+    let ack = Event::OrderAck(pbl_account::event::OrderAck {
+        order_id: "O1".into(),
+        code: Code::ReconcileMismatch,
+        halt_seq: 5,
+    });
+    for ev in [order(1, OrderState::ClosedPartial), ack] {
+        view.apply(view.head_seq + 1, t("2000-01-03T15:05:00.000Z"), &ev);
+    }
+    assert_eq!(fill(&view), 1);
 }
 
 #[test]
@@ -1008,10 +1059,14 @@ fn l8_an_order_the_first_reconcile_listed_is_not_late_afterwards() {
     assert_eq!(j.reconcile_ok, Some(false));
     assert_eq!(kinds(&j)[..2], ["HALT", "EXTERNAL_ORDER"]);
 
-    // a first reconcile whose commit was lost runs again: only what the last one listed counts as seen
-    run.late_orders = j.late_orders.clone();
-    run.late_orders.insert("LOST".into(), j.late_orders["X0"]);
-    assert!(!run.judge().late_orders.contains_key("LOST"));
+    let Some(Event::Reconcile(r)) = j.events.iter().find(|e| e.kind() == "RECONCILE") else {
+        panic!("{:?}", kinds(&j))
+    };
+    assert_eq!(r.unrecorded_fills, BTreeMap::from([("X0".into(), 5)]));
+    assert!(
+        j.late_orders.is_empty(),
+        "the ledger says it, so a restart keeps it"
+    );
 
     run.next(j, "2000-01-03T14:05:30.000Z", &[("AAA", 5)]);
     let j = run.judge();
@@ -1124,6 +1179,7 @@ fn matched_order_partly_filled() -> LedgerView {
                     codes: vec![],
                     positions: vec![],
                     cash_delta_usd: Decimal::ZERO,
+                    unrecorded_fills: BTreeMap::new(),
                 }),
             ),
         ],
