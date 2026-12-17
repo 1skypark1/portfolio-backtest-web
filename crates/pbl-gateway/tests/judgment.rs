@@ -869,7 +869,7 @@ impl Run {
 }
 
 #[test]
-fn r7_a_late_late_orders_to_the_end_of_the_grace_and_no_longer() {
+fn r7_a_late_fill_waits_to_the_end_of_the_grace_and_no_longer() {
     let view = reconciled(&[("AAA", 5)], vec![]);
     let mut run = Run::new(view, &[("AAA", 5)], "2000-01-03T15:00:00.000Z");
     run.lists.orders = vec![late_order(5)];
@@ -1014,7 +1014,7 @@ fn l8_an_order_the_first_reconcile_listed_is_not_late_afterwards() {
 }
 
 #[test]
-fn r7_a_late_late_orders_once_even_when_another_wait_holds_the_reconcile() {
+fn r7_a_late_fill_waits_once_even_when_another_wait_holds_the_reconcile() {
     let view = reconciled(&[("AAA", 5), ("BBB", 5)], vec![]);
     let mut run = Run::new(view, &[("AAA", 5), ("BBB", 5)], "2000-01-03T15:00:00.000Z");
     run.lists.orders = vec![late_order(5)];
