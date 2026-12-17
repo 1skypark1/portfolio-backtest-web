@@ -15,7 +15,7 @@
 
 ## 다음 할 일
 
-**보유 변화 대사의 열린 결함 네 건(2026-12-17, 소유자 결정 대기):** 설명되지 않는 보유 변화가 보고 없이 기준선에 들어가거나(F1·F2·F4), 목록에만 있는 체결을 뺀 수량으로(F3) 계획이 나올 수 있다. 모두 실제 게이트웨이에서 재현된다. 순서와 수정 제안은 [`verify-position-ack`](../.claude/skills/verify-position-ack/SKILL.md) 3절에 있다. 고치기 전에는 `RECONCILE_STALE`이 떠 있을 때 `pbl ack --position`을 실행하지 않는 것이 F1을 피하는 방법이다.
+**보유 변화 대사의 열린 결함 네 건([F1 #74](https://github.com/1skypark1/portfolio-backtest-web/issues/74), [F2 #75](https://github.com/1skypark1/portfolio-backtest-web/issues/75), [F3 #76](https://github.com/1skypark1/portfolio-backtest-web/issues/76), [F4 #77](https://github.com/1skypark1/portfolio-backtest-web/issues/77)):** 이슈로만 올려 두고 아직 고치지 않는다(소유자 결정, 2026-12-17). 소유자가 시작하라고 할 때까지 구현 세션을 열지 않는다. 설명되지 않는 보유 변화가 보고 없이 기준선에 들어가거나(F1·F2·F4), 목록에만 있는 체결을 뺀 수량으로(F3) 계획이 나올 수 있다. 모두 실제 게이트웨이에서 재현된다. 순서와 수정 제안은 [`verify-position-ack`](../.claude/skills/verify-position-ack/SKILL.md) 3절에 있다. 고치기 전에는 `RECONCILE_STALE`이 떠 있을 때 `pbl ack --position`을 실행하지 않는 것이 F1을 피하는 방법이다.
 
 **게이트웨이 새 설치 태그 필요(2026-12-17):** `m6-install-6`까지의 게이트웨이는 `serde_json` 1.0.145(RUSTSEC-2026-0650)로 빌드돼, tailnet 기기나 로컬 프로세스가 보낸 로그인 없는 요청 하나로 죽을 수 있다(launchd가 60초 간격으로 재시작, 인증 우회나 키 노출은 아님). `develop`의 `Cargo.lock`은 고쳤다. 새 릴리스 태그, `ops/release-check.sh`, 소유자 재설치가 남았다([이력](history.md)). 소유자 결정(2026-12-17): 다음 릴리스 직전에 한다. 그때 전역 `~/.claude/scripts/agy-seat.sh`의 간헐적 좌석 탈락(모델 목록을 `pipefail` 아래 `grep -q`로 확인)도 함께 고친다.
 
