@@ -43,7 +43,7 @@ use pbl_account::plan::{
 use pbl_account::plan_state::{PlanState, expired_at, should_announce, superseded_by};
 use pbl_account::reconcile::{
     BrokerOrder, Classified, PlanView, ReconcileInput, closed_query_from, first_reconcile,
-    first_reconcile_due, plan_fully_matched, reconcile,
+    first_reconcile_due, missed_orders, plan_fully_matched, reconcile,
 };
 use pbl_account::snapshot::{OpenOrder, Side, Snapshot};
 use pbl_account::target::Rule;
@@ -227,13 +227,14 @@ pub fn judge_observation(
     Ok(Stamped { snapshot, hash })
 }
 
-/// The wait of a fill that may be missing from the holdings (R7).
+/// An order that the baseline did not see although it was placed before it, as it was first seen (R5, R7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FillWait {
-    /// The filled quantity the wait is for. More of it starts the wait over: the holdings may lack the new part only.
+pub struct LateOrder {
+    /// The fill it first showed, which counts as part of the baseline holdings. Any more came after the baseline (R5).
     pub filled_qty: u64,
-    /// When the lists first showed it.
-    pub since: Millis,
+    /// When it first showed that fill: the holdings get `listGraceSec` to catch up with it. `None` when there is nothing to wait
+    /// for: it showed no fill, or the check that made the baseline had it on the lists (L8 does not record every order).
+    pub waiting_since: Option<Millis>,
 }
 
 /// Everything the reconcile judgment decides from.
@@ -247,8 +248,8 @@ pub struct ReconcileJudgmentInput<'a> {
     pub now: Millis,
     /// When a position change that the lists do not explain was first seen, per symbol (R7). Kept in memory by the caller.
     pub unexplained_since: &'a BTreeMap<String, Millis>,
-    /// The fills waited for because the holdings may not have them yet, per order (R7). Kept in memory by the caller.
-    pub fill_waits: &'a BTreeMap<String, FillWait>,
+    /// The late orders seen so far, per order id (R5, R7). Kept in memory by the caller.
+    pub late_orders: &'a BTreeMap<String, LateOrder>,
 }
 
 /// The reconcile judgment's answer.
@@ -265,8 +266,8 @@ pub struct ReconcileJudgment {
     pub deferred: bool,
     /// The wait start of each symbol after this judgment (R7).
     pub unexplained_since: BTreeMap<String, Millis>,
-    /// The wait of each order's fill after this judgment (R7).
-    pub fill_waits: BTreeMap<String, FillWait>,
+    /// The late orders after this judgment (R5, R7).
+    pub late_orders: BTreeMap<String, LateOrder>,
 }
 
 /// R8: the basis points `avg` is away from `reference`.
@@ -375,11 +376,11 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
         lists,
         now,
         unexplained_since,
-        fill_waits,
+        late_orders,
     } = *input;
     let mut since = unexplained_since.clone();
     let mut j = ReconcileJudgment {
-        fill_waits: fill_waits.clone(),
+        late_orders: late_orders.clone(),
         ..ReconcileJudgment::default()
     };
 
@@ -401,6 +402,14 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
             attention(view, now, &mut j);
             j.reconcile_ok = Some(false);
             j.unexplained_since = since;
+            // only the targets are recorded; the other listed orders were seen with this baseline too, so none of them is late
+            for b in &lists.orders {
+                let seen = LateOrder {
+                    filled_qty: b.filled_qty,
+                    waiting_since: None,
+                };
+                j.late_orders.insert(b.order_id.clone(), seen);
+            }
             return j;
         }
     }
@@ -417,6 +426,14 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
         .iter()
         .map(|h| (h.symbol.clone(), h.qty))
         .collect();
+    let holdings_may_lag = track_late_orders(view, &lists.orders, cfg, now, &mut j.late_orders);
+    let baseline = view.baseline().map(|b| {
+        let mut b = b.clone();
+        for (id, o) in &j.late_orders {
+            b.order_fills.entry(id.clone()).or_insert(o.filled_qty);
+        }
+        b
+    });
     let mut out = reconcile(&ReconcileInput {
         now,
         config: cfg,
@@ -425,7 +442,7 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
         plans: &plans,
         matched_legs: view.matched_legs(),
         broker_orders: &lists.orders,
-        baseline: view.baseline(),
+        baseline: baseline.as_ref(),
         holdings_now: &holdings_now,
         usd_cash_now: snap.cash.usd_buying_power,
         snapshot_hash: hash.to_string(),
@@ -508,8 +525,7 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
     // `listGraceSec` has passed since it was first seen; only then it is `POSITION_UNEXPLAINED`. A fill of an order from before the
     // baseline waits the same way, for the holdings. While one waits, nothing is written as the reconcile and no plan is made
     // (`RECONCILE_STALE`).
-    let fills_wait = wait_for_holdings(&out.late_fills, cfg, now, &mut j.fill_waits);
-    if defer_unexplained(&mut out.event, fills_wait, cfg, now, &mut since) {
+    if defer_unexplained(&mut out.event, holdings_may_lag, cfg, now, &mut since) {
         j.deferred = true;
     } else {
         j.reconcile_ok = Some(out.event.ok);
@@ -855,39 +871,46 @@ fn attention(view: &dyn LedgerState, now: Millis, j: &mut ReconcileJudgment) {
     queue_notice(view, Notify::Attention, now, &mut j.events, &mut j.notify);
 }
 
-/// Starts, keeps or ends the wait of each late fill, and returns whether one is still inside its wait. After the wait the fill
-/// counts as part of the baseline holdings, as [`pbl_account::reconcile::fill_deltas`] takes it.
-fn wait_for_holdings(
-    late: &BTreeMap<String, u64>,
+/// Notes each late order as it is first seen, forgets those that are late no more, and returns whether the holdings may still
+/// lack a fill that one of them first showed (R7).
+fn track_late_orders(
+    view: &dyn LedgerState,
+    orders: &[BrokerOrder],
     cfg: &Config,
     now: Millis,
-    waits: &mut BTreeMap<String, FillWait>,
+    late: &mut BTreeMap<String, LateOrder>,
 ) -> bool {
-    let grace_ms = i64::from(cfg.list_grace_sec) * 1000;
-    for (id, &filled_qty) in late {
-        let first = FillWait {
-            filled_qty,
-            since: now,
-        };
-        let w = waits.entry(id.clone()).or_insert(first);
-        if filled_qty > w.filled_qty {
-            *w = first;
-        }
+    let missed = view
+        .baseline()
+        .map(|b| missed_orders(b, orders))
+        .unwrap_or_default();
+    for (id, &shown) in &missed {
+        let order = late.entry(id.clone()).or_insert_with(|| {
+            // after a restart the ledger still knows what an earlier check saw
+            let filled_qty = view.order(id).map_or(shown, |o| o.tracked.filled_qty);
+            LateOrder {
+                filled_qty,
+                waiting_since: (filled_qty > 0).then_some(now),
+            }
+        });
+        // A fill that the lists take back (O9) was never on the baseline's lists: it explains no change of the holdings.
+        order.filled_qty = order.filled_qty.min(shown);
     }
+    let grace_ms = i64::from(cfg.list_grace_sec) * 1000;
+    let waits = |o: &LateOrder| o.waiting_since.is_some_and(|t| now.0 - t.0 < grace_ms);
     // A `RECONCILE` written for another reason (a mismatch, a change out of its wait) takes the order into its baseline while the
-    // holdings may still lack the fill, so a running wait outlives it. A wait that is over is kept while the fill is late, or it
-    // would start again at every check.
-    let running = |w: &FillWait| now.0 - w.since.0 < grace_ms;
-    waits.retain(|id, w| late.contains_key(id) || running(w));
-    waits.values().any(running)
+    // holdings may still lack the fill, so a running wait outlives it. An order whose wait is over is kept while it is late, or it
+    // would wait again at every check.
+    late.retain(|id, o| missed.contains_key(id) || waits(o));
+    late.values().any(waits)
 }
 
 /// Starts, keeps or ends the wait of each unexplained symbol. When nothing else is wrong, every unexplained symbol is still
-/// inside its wait and there is something to wait for (such a symbol, or a late fill: `fills_wait`), the event is emptied (it is
+/// inside its wait and there is something to wait for (such a symbol, or a late fill: `holdings_may_lag`), the event is emptied (it is
 /// not written) and `true` is returned.
 fn defer_unexplained(
     ev: &mut ReconcileEvent,
-    fills_wait: bool,
+    holdings_may_lag: bool,
     cfg: &Config,
     now: Millis,
     since: &mut BTreeMap<String, Millis>,
@@ -909,7 +932,7 @@ fn defer_unexplained(
     // fill does not hold that reconcile back either: it must say it is not OK (H4), and the fill's own wait goes on.
     let alone = ev.codes.iter().all(|c| *c == Code::PositionUnexplained);
     let waiting = alone
-        && (fills_wait || !unexplained.is_empty())
+        && (holdings_may_lag || !unexplained.is_empty())
         && since.values().all(|t| now.0 - t.0 < grace_ms);
     if waiting {
         ev.codes.clear();

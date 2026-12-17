@@ -123,7 +123,7 @@ function printTrace(out, rule) {
     for (const m of text.split(/\n\n/)[0].matchAll(/^\/\\ (\w+) = ([\s\S]*?)(?=\n\/\\ |$(?![\s\S]))/gm)) vars[m[1]] = m[2].replace(/\s+/g, ' ')
     if (i > 0) {
       console.log(`    ${i}. ${STEPS[text.match(/^\w+/)[0]] ?? text.match(/^\w+/)[0]}`)
-      const diff = Object.keys(vars).filter((k) => vars[k] !== before[k] && !['pc', 'obs', 'lastSnap', 'base', 'seenFill', 'seenClosed'].includes(k))
+      const diff = Object.keys(vars).filter((k) => vars[k] !== before[k] && !['pc', 'obs', 'lastSnap', 'base', 'seenFill', 'seenClosed', 'firstSeen'].includes(k))
       if (diff.length) console.log(`       ${diff.map((k) => `${k} = ${vars[k]}`).join('; ')}`)
     }
     before = vars

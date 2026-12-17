@@ -88,28 +88,28 @@ sync d6daf580165b94ac2398dae2f80c280798731ace
 crates/pbl-gateway/src/ops.rs: ack_position ack_order resume commit_action
 crates/pbl-gateway/src/engine.rs: run_check_inner process reconcile_phase record_plan finish_check commit_list
 crates/pbl-gateway/src/core.rs: open commit_all all_halt_codes flush_system_halts
-crates/pbl-gateway/src/judgment.rs: judge_observation judge_reconcile judge_plan defer_unexplained wait_for_holdings
+crates/pbl-gateway/src/judgment.rs: judge_observation judge_reconcile judge_plan defer_unexplained track_late_orders
 crates/pbl-gateway/src/view.rs: apply apply_reconcile make_baseline snapshot_by_hash baseline position_unexplained reconcile_mark ledger_orders
 crates/pbl-gateway/src/broker.rs: observe orders holding_quantities
-crates/pbl-account/src/reconcile.rs: check_ledger_orders fill_deltas late_fills explain_positions reconcile
+crates/pbl-account/src/reconcile.rs: check_ledger_orders fill_deltas missed_orders explain_positions reconcile
 crates/pbl-account/src/halt.rs: apply is_halted codes pending_acks ack_targets mismatch_halt resume_check
 crates/pbl-account/src/order.rs: observed_state apply_observation rebase is_terminal
 crates/pbl-account/src/plan.rs: gate make_plan
 ```
 
-이 파일들 밖의 변경은 잡지 못한다. 다른 파일이 `LedgerView`의 `baseline`·`last_snapshot`·`last_reconcile`·`order_fills`, `HaltState`의 `position_unexplained`, `Gateway`의 `unexplained_since`를 쓰거나 읽기 시작하면, 또는 `event.rs`에서 `RECONCILE`·`POSITION_ACK`·`ORDER_ACK`의 형식이 바뀌면 2절을 직접 시작하고 그 파일을 이 블록에 더한다.
+이 파일들 밖의 변경은 잡지 못한다. 다른 파일이 `LedgerView`의 `baseline`·`last_snapshot`·`last_reconcile`·`order_fills`, `HaltState`의 `position_unexplained`, `Gateway`의 `unexplained_since`·`late_orders`를 쓰거나 읽기 시작하면, 또는 `event.rs`에서 `RECONCILE`·`POSITION_ACK`·`ORDER_ACK`의 형식이 바뀌면 2절을 직접 시작하고 그 파일을 이 블록에 더한다.
 
 ## 5. 범위
 
 **검사하는 것:** 두 종목(QQQ, SPY), 종목마다 주문 없는 변화 한 번(장애 없이는 두 번), SPY 수동 매수 하나(한 주. 두 주짜리는 주문 없는 변화 없이 보고, `--deep`은 함께 본다), 목록이 체결을 되돌리거나 주문을 잃거나 닫힌 주문을 바꾸는 일 한 번. 주문의 체결은 목록에 늦게 나오거나 끝내 나오지 않을 수 있다. 재시작과 쓰기 실패(기록 안 됨, 앵커만 실패)는 몇 번이든 일어난다. 점검, ack, 재개 횟수에 제한이 없다.
 
 **가정:**
-- 첫 대사(L8)는 이미 OK로 끝났다.
+- 첫 대사(L8)는 이미 OK로 끝났다. 그래서 첫 대사가 본 주문을 `late_orders`에 적어 두는 부분은 보지 않는다(`tests/judgment.rs`의 `l8_…`가 본다).
 - 분할·이체와 체결이 같은 종목에서 정확히 상쇄되지 않는다. R5는 합만 비교하므로 상쇄는 원래 보지 못한다.
 - OPEN과 CLOSED 목록은 한 번에 읽힌다(F2).
 - 쓰기에 실패하면 메모리 정지가 선다. 이벤트를 인코딩하지 못한 실패(`CommitError::Encode`)만 예외인데, 실제로 일어나는 입력을 찾지 못해 뺐다.
 - R7의 대기는 어느 점검에서든 끝날 수 있다. 재개(H4)는 주문 ack만 조건으로 두고, 대사의 신선도는 늘 충족으로 본다. 셋 다 코드보다 넓게 허용한다.
 
-**검사하지 않는 것:** 목록이 보유보다 앞선 체결을 기다리는지(R7. 모델은 이 기다림이 다른 규칙을 깨지 않는지만 보고, 기다림을 빼도 실패하지 않는다. `tests/late_fill.rs`와 `tests/judgment.rs`의 `r7_…`가 본다), 보고가 제때 나오는지(대기가 끝나지 않는 버그는 계획도 막으므로 이 규칙을 깨지 않는다. `tests/recheck.rs`가 본다), 이미 나온 계획을 그 뒤의 변화가 무효로 하는지, 계획의 수량 계산, 수동 주문 묶기(P13), H4의 재개 조건, 장부 파일의 내구성, 거짓 양성. 소유자가 무엇을 보고 ack했는지도 보지 않는다. `AckPosition` 요청에 무엇을 받아들이는지가 없어서, 소유자가 확인한 뒤 ack하기 전에 새 보고가 나오면 그것도 함께 받아들여진다.
+**검사하지 않는 것:** 목록이 보유보다 앞선 체결을 기다리는지(R7. 모델은 이 기다림이 다른 규칙을 깨지 않는지만 보고, 기다림을 빼도 실패하지 않는다. `tests/late_fill.rs`와 `tests/judgment.rs`의 `r7_…`·`r5_…`가 본다), 보고가 제때 나오는지(대기가 끝나지 않는 버그는 계획도 막으므로 이 규칙을 깨지 않는다. `tests/recheck.rs`가 본다), 이미 나온 계획을 그 뒤의 변화가 무효로 하는지, 계획의 수량 계산, 수동 주문 묶기(P13), H4의 재개 조건, 장부 파일의 내구성, 거짓 양성. 소유자가 무엇을 보고 ack했는지도 보지 않는다. `AckPosition` 요청에 무엇을 받아들이는지가 없어서, 소유자가 확인한 뒤 ack하기 전에 새 보고가 나오면 그것도 함께 받아들여진다.
 
 이 검사의 통과는 이 모델의 통과이지 게이트웨이 전체의 통과가 아니다. `npm run check`를 대신하지 않고 그 안에서 돌지도 않는다.

@@ -10,7 +10,7 @@ use crate::broker::{Broker, Observation, OrderLists, ReadFail};
 use crate::clock::GwClock;
 use crate::core::Core;
 use crate::judgment::{
-    FillWait, PlanJudgment, PlanJudgmentInput, ReconcileJudgmentInput, Stamped, check_record,
+    LateOrder, PlanJudgment, PlanJudgmentInput, ReconcileJudgmentInput, Stamped, check_record,
     closes_to_ask, judge_observation, judge_plan, judge_read_failure, judge_reads, judge_reconcile,
     judge_settlement, judge_target, may_notify,
 };
@@ -81,8 +81,8 @@ pub struct Gateway {
     /// When a position change that the lists do not explain was first seen, per symbol (R5 with R7). In memory: a restart starts the
     /// wait over, which only delays the verdict.
     unexplained_since: Mutex<BTreeMap<String, Millis>>,
-    /// The fills that the holdings may not have yet, per order (R7). In memory like `unexplained_since`.
-    fill_waits: Mutex<BTreeMap<String, FillWait>>,
+    /// The orders that the baseline did not see although they are older, as first seen (R5, R7). In memory like `unexplained_since`.
+    late_orders: Mutex<BTreeMap<String, LateOrder>>,
 }
 
 pub fn random<const N: usize>() -> [u8; N] {
@@ -108,7 +108,7 @@ impl Gateway {
             sched: Mutex::new(SchedState::default()),
             check_gate: Mutex::new(()),
             unexplained_since: Mutex::new(BTreeMap::new()),
-            fill_waits: Mutex::new(BTreeMap::new()),
+            late_orders: Mutex::new(BTreeMap::new()),
         }
     }
 
@@ -444,7 +444,7 @@ impl Gateway {
         report: &mut CheckReport,
     ) -> Option<bool> {
         let since = self.unexplained_since.lock().unwrap().clone();
-        let fill_waits = self.fill_waits.lock().unwrap().clone();
+        let late_orders = self.late_orders.lock().unwrap().clone();
         let judged = judge_reconcile(&ReconcileJudgmentInput {
             view: &core.view,
             config: cfg,
@@ -453,10 +453,10 @@ impl Gateway {
             lists,
             now,
             unexplained_since: &since,
-            fill_waits: &fill_waits,
+            late_orders: &late_orders,
         });
         *self.unexplained_since.lock().unwrap() = judged.unexplained_since;
-        *self.fill_waits.lock().unwrap() = judged.fill_waits;
+        *self.late_orders.lock().unwrap() = judged.late_orders;
         if judged.deferred {
             report.reconcile_deferred = true;
             report.codes.push(Code::ReconcileStale);
