@@ -27,7 +27,7 @@ GitHub의 `develop` 규칙 세트에서 필수로 지정할 이름이다. `secre
 
 로컬 게이트의 모든 검사(`npm run check`의 다섯 단계, e2e, cargo-deny, 공개 빌드, gitleaks)가 위에 있고, `ops/ci-workflow.test.mjs`가 `npm run check`나 `merge-lock.sh`가 검사를 바꾸면 실패해 둘의 차이를 막는다. 건너뛰어진 job은 필수 검사로 통과 처리되지만, `data-gate`는 상태라서 job이 건너뛰어지면(비공개) 올라오지 않아 필수로 걸어 두면 대기 상태에 머문다. 그래서 규칙 세트의 필수 검사는 저장소를 공개한 뒤에 건다.
 
-CI에 없는 것: `check:data`(실제 데이터가 필요하다, 아래), `perf:e2e`(공유 러너의 시간은 증거가 못 된다), 주문 기능 빌드(어떤 단계도 `--features`를 넘기지 않는다).
+CI에 없는 것: `check:data`(실제 데이터가 필요하다, 아래), `perf:e2e`(공유 러너의 시간은 증거가 못 된다), 주문 기능 빌드(어떤 단계도 `--features`를 넘기지 않는다), pre-push 훅의 저장소 밖 단어 목록 검사(#79, `.githooks/push-leak-check.sh`: 목록이 소유자 기기에만 있다. CI는 gitleaks만 돌린다).
 
 ## check:data 상태
 
