@@ -614,7 +614,8 @@ impl LedgerView {
             codes: r.codes.clone(),
         };
         self.has_reconcile = true;
-        // The listed fills that the ledger did not know: the holdings were compared with them, so the baseline takes them too. An older ledger has none here, and its baseline takes the fills of the order events.
+        // The listed fills that the ledger did not know: the holdings were compared with them, so the baseline takes them too. An
+        // older ledger has none here, and its baseline takes the fills of the order events.
         self.order_fills.extend(
             r.unrecorded_fills
                 .iter()
