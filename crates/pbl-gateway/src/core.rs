@@ -52,8 +52,9 @@ pub struct Core {
     dir: PathBuf,
     ledger: Ledger,
     pub view: LedgerView,
-    /// Halt codes raised while the ledger could not take the event (write failure, clock skew). They count as a halt in
-    /// every gate until [`Core::flush_system_halts`] manages to commit them (H1 needs the ledger to remember).
+    /// Halt codes raised while the ledger could not take the event (write failure, clock skew), and the halt of a failed read that
+    /// it refused ([`Core::hold_back_halts`]). They count as a halt in every gate until [`Core::flush_system_halts`] manages to
+    /// commit them (H1 needs the ledger to remember).
     memory_halts: BTreeSet<Code>,
     anchor_lag: u64,
     /// The events after the anchor all carry one `ts`, the shape of one batch, so a lag above one is taken as the crash between
@@ -178,6 +179,13 @@ impl Core {
                 Err(CommitError::Failed(code))
             }
         }
+    }
+
+    /// Keeps halts that the ledger refused in force in memory, like the failure that [`Core::commit_all`] raised for them. Not for
+    /// a halt that names orders: [`Core::flush_system_halts`] writes the codes alone, and without its orders such a halt cannot be
+    /// lifted (L8, O10).
+    pub fn hold_back_halts(&mut self, codes: &[Code]) {
+        self.memory_halts.extend(codes);
     }
 
     pub fn memory_halt_codes(&self) -> Vec<Code> {

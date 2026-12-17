@@ -19,7 +19,7 @@ use crate::schedule::{CheckKind, SchedState, Timing};
 use crate::settings::Settings;
 use pbl_account::code::Code;
 use pbl_account::config::Config;
-use pbl_account::event::{Event, NotifySent};
+use pbl_account::event::{Event, HaltBy, NotifySent};
 use pbl_account::ids;
 use pbl_account::snapshot::Snapshot;
 use pbl_account::time::{Millis, TradingDate};
@@ -144,6 +144,25 @@ impl Gateway {
         self.send_notifications(notify);
     }
 
+    /// H6: announces a system halt in force that no attention notice has followed. That is how the ledger looks when the stop wrote a
+    /// halt that was held back: it does not wait for a push service. Called once at the start.
+    pub fn announce_halt_left_by_the_stop(&self) {
+        let mut notify = Vec::new();
+        {
+            let mut core = self.core.lock().unwrap();
+            let now = self.clock.now(); // under the lock, like the actions in `ops`
+            let told = core.view.notify_sent.get(Notify::Attention.key());
+            let halts = &core.view.halt.halts;
+            if halts
+                .iter()
+                .any(|h| h.by == HaltBy::System && told.is_none_or(|t| h.at > *t))
+            {
+                self.queue_notify(&mut core, &mut notify, Notify::Attention, now);
+            }
+        }
+        self.send_notifications(notify);
+    }
+
     pub fn set_broker(&self, broker: Arc<Broker>, token: Option<Arc<dyn TokenControl>>) {
         *self.broker.write().unwrap() = Some(broker);
         *self.token.lock().unwrap() = token;
@@ -208,16 +227,17 @@ impl Gateway {
     /// What the scheduler does on each beat: write halts the ledger could not take earlier, and run the check that is due.
     /// Returns the kind it ran.
     pub fn tick(&self) -> Option<CheckKind> {
-        let now = self.clock.now();
         let cfg = self.config();
         let mut notify = Vec::new();
-        {
+        let now = {
             let mut core = self.core.lock().unwrap();
+            let now = self.clock.now(); // under the lock, like the actions in `ops`
             if core.flush_system_halts(now) {
                 // H6: a halt that was held back by the ledger is announced when it is finally written
                 self.queue_notify(&mut core, &mut notify, Notify::Attention, now);
             }
-        }
+            now
+        };
         self.send_notifications(notify);
         let due = self.sched.lock().unwrap().due(now, &self.timing(&cfg));
         if let Some(kind) = due {
@@ -235,17 +255,19 @@ impl Gateway {
     /// is the one read H3 otherwise forbids.
     pub(crate) fn run_check_inner(&self, kind: CheckKind, ignore_stops: bool) -> CheckReport {
         let _gate = self.check_gate.lock().unwrap();
-        let now = self.clock.now();
         let mut notify = Vec::new();
 
-        let reads = {
+        let (now, reads) = {
             let mut core = self.core.lock().unwrap();
+            let now = self.clock.now(); // under the lock, like the actions in `ops`
             if core.flush_system_halts(now) {
                 self.queue_notify(&mut core, &mut notify, Notify::Attention, now);
             }
-            judge_reads(&core.view, &core.all_halt_codes(), now)
+            let reads = judge_reads(&core.view, &core.all_halt_codes(), now);
+            (now, reads)
         };
         if reads.stopped && !ignore_stops {
+            self.send_notifications(notify);
             return CheckReport {
                 skipped: true,
                 ..Default::default()
@@ -256,6 +278,7 @@ impl Gateway {
             // no keys yet: nothing can be read. Not an error and not worth a durable CHECK every beat; the scheduler is told
             // so it asks again in five minutes
             self.sched.lock().unwrap().record(kind, now, None, false);
+            self.send_notifications(notify);
             return CheckReport {
                 codes: vec![Code::BrokerUnavailable],
                 skipped: true,
@@ -352,11 +375,14 @@ impl Gateway {
 
     /// A read that failed: the judgment decides, one ledger transaction records it.
     fn fail_check(&self, fail: ReadFail, notify: &mut Vec<Notify>) -> CheckReport {
-        let now = self.clock.now();
         let mut core = self.core.lock().unwrap();
+        let now = self.clock.now(); // under the lock, like the actions in `ops`
         let judged = judge_read_failure(&core.view, &core.all_halt_codes(), fail, now);
         if commit_judged(&mut core, now, &judged.events) {
             notify.extend(judged.notify);
+        } else {
+            // the halt of the read is held back beside the ledger's own, so the reads stop (H3) although nothing is written
+            core.hold_back_halts(&judged.halted_by_check);
         }
         CheckReport {
             codes: judged.codes,
