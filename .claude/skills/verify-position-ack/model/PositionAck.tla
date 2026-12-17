@@ -196,12 +196,16 @@ Unexplained ==
   IF Variant = "baseline-not-read" THEN {}
   ELSE {s \in Symbols : Holding(obs, s) - Holding(base.snap, s) # Explained(s)}
 
+(* reconcile::late_fills with judgment::wait_for_holdings: the order was placed before the baseline and shows a fill. Wider than the
+   code, which waits only for a fill that the baseline did not see when it first showed. *)
+LateFill == base.snap.placed /\ Shares(seenFill) > 0
+
 (* The order's fills as the lists show them. An order that is off the lists keeps the fills that were known of it. *)
 Listed(fill, known) == IF fill = NotListed THEN known.listed ELSE fill
 
 (* Holdings with `held` fills, read with the lists showing `listed`, hold no change of the order's shares that the lists leave
    unexplained: nothing changed, or the holdings moved by the same shares as the lists, or every share that came in has its fill on
-   the lists. Lists that run ahead of the holdings are no holding change; they are outside the rules (finding F3 in SKILL.md). *)
+   the lists. Lists that run ahead of the holdings are no holding change; they are outside the rules (SKILL.md, section 5). *)
 NoNewFill(held, listed, known) ==
   \/ held = known.fill
   \/ held - known.fill = listed - known.listed
@@ -220,7 +224,7 @@ CheckReconciles ==  \* judge_reconcile with defer_unexplained, committed as one 
   /\ pc = "reconcile"
   /\ \E finding \in FindingChoices, c \in Commits :
      (* R7: the wait of each symbol can end at any check, because listGraceSec and the time between checks are left open *)
-     \E waiting \in IF Unexplained # {} /\ ~finding THEN BOOLEAN ELSE {FALSE} :
+     \E waiting \in IF (Unexplained # {} \/ LateFill) /\ ~finding THEN BOOLEAN ELSE {FALSE} :
        LET written == ~waiting \/ Variant = "wait-writes-reconcile"
            verdict == IF waiting \/ (Variant = "mismatch-hides-position" /\ finding) THEN {} ELSE Unexplained
            ok == verdict = {} /\ ~finding

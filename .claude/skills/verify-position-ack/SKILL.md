@@ -55,9 +55,9 @@ TLC는 모델을 읽고 Rust 코드는 읽지 않는다. 스크립트는 코드�
 
 ### 열린 발견 (2026-12-17)
 
-이슈: F1 #74, F2 #75, F3 #76, F4 #77. 소유자 지시로 고치는 중이다(2026-12-17). 여기 남은 문단이 아직 열린 발견이다.
+이슈: F1 #74, F2 #75, F4 #77. 소유자 지시로 고치는 중이다(2026-12-17). 여기 남은 문단이 아직 열린 발견이다.
 
-네 건 모두 실제 게이트웨이에서 재현된다. `replay_position_ack.rs`의 `f1_…`부터 `f4_…`까지가 그 순서이고, 고쳐지기 전에는 실패한다.
+모두 실제 게이트웨이에서 재현된다. `replay_position_ack.rs`의 `f<번호>_…`가 그 순서이고, 고쳐지기 전에는 실패한다.
 
 **F1. ack가 보고되지 않은 변화까지 받아들인다.** 모델의 `code`가 찍는다. `pbl ack --position`이 보고된 변화가 아니라 마지막 `SNAPSHOT`을 기준선으로 삼는다(`ops.rs`의 `ack_position`). R7로 기다리는 점검도 `SNAPSHOT`은 쓰므로, 아직 보고되지 않은 변화가 ack에 딸려 들어간다.
 
@@ -69,8 +69,6 @@ TLC는 모델을 읽고 Rust 코드는 읽지 않는다. 스크립트는 코드�
 QQQ 없이 2의 대기 중에 ack해도 같다. 제안: ack가 차단만 풀고 기준선은 건드리지 않는다(`RECONCILE`이 이미 자기 관측을 기준선으로 남긴다). 실제 코드에서 시험해 보니 `f1_…`이 통과하고 `pbl-gateway`·`pbl` 시험은 `tests/rules.rs`의 `p12_a_skipped_plan_is_not_announced_again_until_the_breached_set_changes` 하나만 깨졌다. 그 시험이 대기 중 ack를 준비 단계의 지름길로 쓰므로, 대기를 넘긴 뒤 ack하도록 함께 고친다.
 
 **F2. 두 목록에 겹쳐 읽힌 체결이 두 번 세어진다.** 모델 밖이다. `Broker::orders`는 OPEN을 읽고 나서 CLOSED를 읽고, 같은 주문을 합치지 않는다. 그 사이에 주문이 닫히면 `fill_deltas`가 그 체결을 두 번 더한다. 같은 종목에 설명되지 않는 변화가 정확히 그만큼 있으면 보고 없이 묻히고 계획이 나온다. 수량이 맞지 않으면 `POSITION_UNEXPLAINED`가 나므로 막히는 쪽이다(설명된 수량은 틀린다).
-
-**F3. 목록이 보유보다 앞서도 계획이 나온다.** 이 규칙 밖이지만 R5의 "보유 변화 = 체결 변화의 합"에는 어긋난다. 직전 대사보다 먼저 낸 주문이 그 대사 뒤에야 체결로 목록에 나오면(첫 대사만이 아니라 언제든), `fill_deltas`는 그 체결이 기준선 보유에 이미 들어 있다고 본다. 보유에 아직 없어도 대사는 OK이고, 체결된 주식을 뺀 수량으로 계획이 나온다. CONTRACT R7의 "한계"는 거짓 양성 쪽만 적고 있다.
 
 **F4. 불일치 때 본 체결이 다음 변화도 설명한다.** 모델의 `code-mismatch`가 찍는다. 닫힌 주문에 체결이 새로 나오거나 목록이 체결을 되돌리면 `RECONCILE_MISMATCH`로 멈추고, 장부의 체결 수(`order_fills`)와 기준선의 체결 수는 옛 값으로 남는다. 다음 점검은 같은 체결을 다시 변화로 세므로, 그사이 같은 종목에 주문 없이 생긴 같은 방향, 같은 수량의 변화가 보고 없이 묻힌다. 불일치를 ack하고 재개하면 계획이 나온다. 제안: `RECONCILE`의 기준선에 장부의 값이 아니라 그때 목록에서 본 체결 수를 넣는다. 지금 `RECONCILE` 이벤트에는 그 값이 없으므로 장부에도 남겨야 한다. 메모리의 뷰만 고치면 재시작할 때 옛 값으로 돌아간다(모델의 `fixed`는 장부에 남는다고 본다). 모델에서만 확인했고 Rust로는 시험하지 않았다.
 
@@ -90,10 +88,10 @@ sync 8328b6a1e1b816f1748f42c3f6a629ed1134d41f
 crates/pbl-gateway/src/ops.rs: ack_position ack_order resume commit_action
 crates/pbl-gateway/src/engine.rs: run_check_inner process reconcile_phase record_plan finish_check commit_list
 crates/pbl-gateway/src/core.rs: open commit_all all_halt_codes flush_system_halts
-crates/pbl-gateway/src/judgment.rs: judge_observation judge_reconcile judge_plan defer_unexplained
+crates/pbl-gateway/src/judgment.rs: judge_observation judge_reconcile judge_plan defer_unexplained wait_for_holdings
 crates/pbl-gateway/src/view.rs: apply apply_reconcile make_baseline snapshot_by_hash baseline position_unexplained reconcile_mark ledger_orders
 crates/pbl-gateway/src/broker.rs: observe orders holding_quantities
-crates/pbl-account/src/reconcile.rs: check_ledger_orders fill_deltas explain_positions reconcile
+crates/pbl-account/src/reconcile.rs: check_ledger_orders fill_deltas late_fills explain_positions reconcile
 crates/pbl-account/src/halt.rs: apply is_halted codes pending_acks ack_targets mismatch_halt resume_check
 crates/pbl-account/src/order.rs: observed_state apply_observation rebase is_terminal
 crates/pbl-account/src/plan.rs: gate make_plan
@@ -112,6 +110,6 @@ crates/pbl-account/src/plan.rs: gate make_plan
 - 쓰기에 실패하면 메모리 정지가 선다. 이벤트를 인코딩하지 못한 실패(`CommitError::Encode`)만 예외인데, 실제로 일어나는 입력을 찾지 못해 뺐다.
 - R7의 대기는 어느 점검에서든 끝날 수 있다. 재개(H4)는 주문 ack만 조건으로 두고, 대사의 신선도는 늘 충족으로 본다. 셋 다 코드보다 넓게 허용한다.
 
-**검사하지 않는 것:** 목록이 보유보다 앞선 상태(F3), 보고가 제때 나오는지(대기가 끝나지 않는 버그는 계획도 막으므로 이 규칙을 깨지 않는다. `tests/recheck.rs`가 본다), 이미 나온 계획을 그 뒤의 변화가 무효로 하는지, 계획의 수량 계산, 수동 주문 묶기(P13), H4의 재개 조건, 장부 파일의 내구성, 거짓 양성. 소유자가 무엇을 보고 ack했는지도 보지 않는다. `AckPosition` 요청에 무엇을 받아들이는지가 없어서, 소유자가 확인한 뒤 ack하기 전에 새 보고가 나오면 그것도 함께 받아들여진다.
+**검사하지 않는 것:** 목록이 보유보다 앞선 체결을 기다리는지(R7. 모델은 이 기다림이 다른 규칙을 깨지 않는지만 보고, 기다림을 빼도 실패하지 않는다. `tests/late_fill.rs`와 `tests/judgment.rs`의 `r7_…`가 본다), 보고가 제때 나오는지(대기가 끝나지 않는 버그는 계획도 막으므로 이 규칙을 깨지 않는다. `tests/recheck.rs`가 본다), 이미 나온 계획을 그 뒤의 변화가 무효로 하는지, 계획의 수량 계산, 수동 주문 묶기(P13), H4의 재개 조건, 장부 파일의 내구성, 거짓 양성. 소유자가 무엇을 보고 ack했는지도 보지 않는다. `AckPosition` 요청에 무엇을 받아들이는지가 없어서, 소유자가 확인한 뒤 ack하기 전에 새 보고가 나오면 그것도 함께 받아들여진다.
 
 이 검사의 통과는 이 모델의 통과이지 게이트웨이 전체의 통과가 아니다. `npm run check`를 대신하지 않고 그 안에서 돌지도 않는다.

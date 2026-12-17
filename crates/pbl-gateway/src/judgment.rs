@@ -227,6 +227,15 @@ pub fn judge_observation(
     Ok(Stamped { snapshot, hash })
 }
 
+/// The wait of a fill that may be missing from the holdings (R7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FillWait {
+    /// The filled quantity the wait is for. More of it starts the wait over: the holdings may lack the new part only.
+    pub filled_qty: u64,
+    /// When the lists first showed it.
+    pub since: Millis,
+}
+
 /// Everything the reconcile judgment decides from.
 pub struct ReconcileJudgmentInput<'a> {
     pub view: &'a dyn LedgerState,
@@ -238,6 +247,8 @@ pub struct ReconcileJudgmentInput<'a> {
     pub now: Millis,
     /// When a position change that the lists do not explain was first seen, per symbol (R7). Kept in memory by the caller.
     pub unexplained_since: &'a BTreeMap<String, Millis>,
+    /// The fills waited for because the holdings may not have them yet, per order (R7). Kept in memory by the caller.
+    pub fill_waits: &'a BTreeMap<String, FillWait>,
 }
 
 /// The reconcile judgment's answer.
@@ -249,10 +260,13 @@ pub struct ReconcileJudgment {
     pub notify: Vec<Notify>,
     /// `Some(ok)` when a reconcile ran to its end (R9): the first reconcile counts as a failed one.
     pub reconcile_ok: Option<bool>,
-    /// A holding change that no listed order explains yet is waited for (R7): no `RECONCILE` is in `events`.
+    /// A holding change that no listed order explains yet, or a fill that the holdings may not have yet, is waited for (R7): no
+    /// `RECONCILE` is in `events`.
     pub deferred: bool,
     /// The wait start of each symbol after this judgment (R7).
     pub unexplained_since: BTreeMap<String, Millis>,
+    /// The wait of each order's fill after this judgment (R7).
+    pub fill_waits: BTreeMap<String, FillWait>,
 }
 
 /// R8: the basis points `avg` is away from `reference`.
@@ -361,9 +375,13 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
         lists,
         now,
         unexplained_since,
+        fill_waits,
     } = *input;
     let mut since = unexplained_since.clone();
-    let mut j = ReconcileJudgment::default();
+    let mut j = ReconcileJudgment {
+        fill_waits: fill_waits.clone(),
+        ..ReconcileJudgment::default()
+    };
 
     if !view.has_reconciled() {
         let created = view.created_at().unwrap_or(now);
@@ -487,9 +505,11 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
         attention(view, now, &mut j);
     }
     // R5 with R7: a holding change that no listed order explains may be an order the list has not caught up with. It waits until
-    // `listGraceSec` has passed since it was first seen; only then it is `POSITION_UNEXPLAINED`. While it waits, nothing is
-    // written as the reconcile and no plan is made (`RECONCILE_STALE`).
-    if defer_unexplained(&mut out.event, cfg, now, &mut since) {
+    // `listGraceSec` has passed since it was first seen; only then it is `POSITION_UNEXPLAINED`. A fill of an order from before the
+    // baseline waits the same way, for the holdings. While one waits, nothing is written as the reconcile and no plan is made
+    // (`RECONCILE_STALE`).
+    let fills_wait = wait_for_holdings(&out.late_fills, cfg, now, &mut j.fill_waits);
+    if defer_unexplained(&mut out.event, fills_wait, cfg, now, &mut since) {
         j.deferred = true;
     } else {
         j.reconcile_ok = Some(out.event.ok);
@@ -835,10 +855,39 @@ fn attention(view: &dyn LedgerState, now: Millis, j: &mut ReconcileJudgment) {
     queue_notice(view, Notify::Attention, now, &mut j.events, &mut j.notify);
 }
 
-/// Starts, keeps or ends the wait of each unexplained symbol. When the position change is the only thing wrong and every
-/// unexplained symbol is still inside its wait, the event is emptied (it is not written) and `true` is returned.
+/// Starts, keeps or ends the wait of each late fill, and returns whether one is still inside its wait. After the wait the fill
+/// counts as part of the baseline holdings, as [`pbl_account::reconcile::fill_deltas`] takes it.
+fn wait_for_holdings(
+    late: &BTreeMap<String, u64>,
+    cfg: &Config,
+    now: Millis,
+    waits: &mut BTreeMap<String, FillWait>,
+) -> bool {
+    let grace_ms = i64::from(cfg.list_grace_sec) * 1000;
+    for (id, &filled_qty) in late {
+        let first = FillWait {
+            filled_qty,
+            since: now,
+        };
+        let w = waits.entry(id.clone()).or_insert(first);
+        if filled_qty > w.filled_qty {
+            *w = first;
+        }
+    }
+    // A `RECONCILE` written for another reason (a mismatch, a change out of its wait) takes the order into its baseline while the
+    // holdings may still lack the fill, so a running wait outlives it. A wait that is over is kept while the fill is late, or it
+    // would start again at every check.
+    let running = |w: &FillWait| now.0 - w.since.0 < grace_ms;
+    waits.retain(|id, w| late.contains_key(id) || running(w));
+    waits.values().any(running)
+}
+
+/// Starts, keeps or ends the wait of each unexplained symbol. When nothing else is wrong, every unexplained symbol is still
+/// inside its wait and there is something to wait for (such a symbol, or a late fill: `fills_wait`), the event is emptied (it is
+/// not written) and `true` is returned.
 fn defer_unexplained(
     ev: &mut ReconcileEvent,
+    fills_wait: bool,
     cfg: &Config,
     now: Millis,
     since: &mut BTreeMap<String, Millis>,
@@ -856,10 +905,12 @@ fn defer_unexplained(
         since.entry((*s).clone()).or_insert(now);
     }
     // Only when the position change is all that is wrong. With another code in the same reconcile (a mismatch) that reconcile
-    // is written, it becomes the next baseline, and a change left out of its codes would be absorbed without a verdict.
-    let alone = ev.codes == [Code::PositionUnexplained];
-    let waiting =
-        alone && !unexplained.is_empty() && since.values().all(|t| now.0 - t.0 < grace_ms);
+    // is written, it becomes the next baseline, and a change left out of its codes would be absorbed without a verdict. A late
+    // fill does not hold that reconcile back either: it must say it is not OK (H4), and the fill's own wait goes on.
+    let alone = ev.codes.iter().all(|c| *c == Code::PositionUnexplained);
+    let waiting = alone
+        && (fills_wait || !unexplained.is_empty())
+        && since.values().all(|t| now.0 - t.0 < grace_ms);
     if waiting {
         ev.codes.clear();
         ev.ok = true;

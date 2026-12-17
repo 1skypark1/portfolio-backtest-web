@@ -7,8 +7,8 @@ use pbl_account::code::Code;
 use pbl_account::config::{Caps, Config};
 use pbl_account::event::{
     CheckEvent, ErrorEvent, Event, ExternalOrder, FillObserved, Genesis, Halt, HaltBy, NotifySent,
-    OrderObserved, PlanProposed, PlanStateEvent, ReconcileEvent, SnapshotEvent, TargetProposed,
-    TargetRef,
+    OrderObserved, PlanProposed, PlanStateEvent, PositionAck, ReconcileEvent, SnapshotEvent,
+    TargetProposed, TargetRef,
 };
 use pbl_account::money::Decimal;
 use pbl_account::order::{ListKind, OrderState, Origin};
@@ -22,7 +22,7 @@ use pbl_account::target::{Policy, Rule, Target, TargetAsset};
 use pbl_account::time::{Millis, TradingDate};
 use pbl_gateway::broker::{FillInfo, Observation, OrderLists, ReadFail};
 use pbl_gateway::judgment::{
-    CloseAsk, PlanJudgment, PlanJudgmentInput, ReconcileJudgment, ReconcileJudgmentInput,
+    CloseAsk, FillWait, PlanJudgment, PlanJudgmentInput, ReconcileJudgment, ReconcileJudgmentInput,
     check_record, closes_to_ask, judge_observation, judge_plan, judge_read_failure, judge_reads,
     judge_reconcile, judge_settlement, judge_target, order_window,
 };
@@ -182,6 +182,7 @@ struct Run {
     lists: OrderLists,
     now: Millis,
     since: BTreeMap<String, Millis>,
+    fill_waits: BTreeMap<String, FillWait>,
 }
 
 impl Run {
@@ -192,6 +193,7 @@ impl Run {
             lists: OrderLists::default(),
             now: t(now),
             since: BTreeMap::new(),
+            fill_waits: BTreeMap::new(),
         }
     }
 
@@ -206,6 +208,7 @@ impl Run {
             lists: &self.lists,
             now: self.now,
             unexplained_since: &self.since,
+            fill_waits: &self.fill_waits,
         })
     }
 
@@ -833,6 +836,146 @@ fn r7_a_list_that_catches_up_ends_the_wait_without_a_verdict() {
     assert_eq!(j.reconcile_ok, Some(true));
     assert_eq!(kinds(&j), ["FILL_OBSERVED", "EXTERNAL_ORDER", "RECONCILE"]);
     assert!(j.unexplained_since.is_empty());
+}
+
+/// The order `X1`, placed before the baseline that did not see it, now listed with `filled` of 5 shares.
+fn late_order(filled: u64) -> BrokerOrder {
+    broker_order(
+        "X1",
+        "AAA",
+        Side::Buy,
+        5,
+        filled,
+        "2000-01-03T14:29:00.000Z",
+    )
+}
+
+impl Run {
+    /// The next judgment at `now`: the events and waits of the last one are in force.
+    fn next(&mut self, j: ReconcileJudgment, now: &str, held: &[(&str, u64)]) {
+        for ev in &j.events {
+            self.view.apply(self.view.head_seq + 1, self.now, ev);
+        }
+        self.since = j.unexplained_since;
+        self.fill_waits = j.fill_waits;
+        self.now = t(now);
+        self.snap = snapshot_at(now, held);
+        self.view.apply(
+            self.view.head_seq + 1,
+            self.now,
+            &snapshot_event(&self.snap),
+        );
+    }
+}
+
+#[test]
+fn r7_a_late_fill_waits_to_the_end_of_the_grace_and_no_longer() {
+    let view = reconciled(&[("AAA", 5)], vec![]);
+    let mut run = Run::new(view, &[("AAA", 5)], "2000-01-03T15:00:00.000Z");
+    run.lists.orders = vec![late_order(5)];
+    let j = run.judge();
+    assert!(j.deferred);
+    assert_eq!(j.reconcile_ok, None);
+    assert_eq!(kinds(&j), ["EXTERNAL_ORDER"]);
+
+    run.next(j, "2000-01-03T15:01:59.000Z", &[("AAA", 5)]);
+    let j = run.judge();
+    assert!(j.deferred);
+    assert!(j.events.is_empty());
+
+    run.next(j, "2000-01-03T15:02:00.000Z", &[("AAA", 5)]);
+    let j = run.judge();
+    assert_eq!(j.reconcile_ok, Some(true));
+    assert_eq!(kinds(&j), ["RECONCILE"]);
+
+    run.next(j, "2000-01-03T15:02:01.000Z", &[("AAA", 5)]);
+    let j = run.judge();
+    assert_eq!(j.reconcile_ok, Some(true), "the baseline has the order now");
+    assert!(j.fill_waits.is_empty());
+}
+
+#[test]
+fn r7_only_a_fill_of_an_order_older_than_the_baseline_waits() {
+    let view = reconciled(&[("AAA", 5)], vec![]);
+    let mut run = Run::new(view, &[("AAA", 5)], "2000-01-03T15:00:00.000Z");
+    run.lists.orders = vec![late_order(0)];
+    assert_eq!(run.judge().reconcile_ok, Some(true), "no fill, no wait");
+
+    // placed after the baseline: the fill counts in full and explains the holding
+    let mut newer = late_order(5);
+    newer.ordered_at = t("2000-01-03T14:30:00.001Z");
+    run.lists.orders = vec![newer];
+    run.snap = snapshot_at("2000-01-03T15:00:00.000Z", &[("AAA", 10)]);
+    assert_eq!(run.judge().reconcile_ok, Some(true));
+}
+
+#[test]
+fn r7_more_of_a_late_fill_starts_the_wait_over() {
+    let view = reconciled(&[("AAA", 5)], vec![]);
+    let mut run = Run::new(view, &[("AAA", 5)], "2000-01-03T15:00:00.000Z");
+    run.lists.orders = vec![late_order(2)];
+    let j = run.judge();
+    run.next(j, "2000-01-03T15:02:00.000Z", &[("AAA", 5)]);
+    run.lists.orders = vec![late_order(5)];
+    let j = run.judge();
+    assert!(j.deferred, "three of the shares were first seen now");
+    run.next(j, "2000-01-03T15:04:00.000Z", &[("AAA", 5)]);
+    assert_eq!(run.judge().reconcile_ok, Some(true));
+}
+
+#[test]
+fn r7_a_late_fill_waits_once_even_when_another_wait_holds_the_reconcile() {
+    let view = reconciled(&[("AAA", 5), ("BBB", 5)], vec![]);
+    let mut run = Run::new(view, &[("AAA", 5), ("BBB", 5)], "2000-01-03T15:00:00.000Z");
+    run.lists.orders = vec![late_order(5)];
+    let j = run.judge();
+    assert!(j.deferred);
+
+    // the late fill had its time; BBB moves now and holds the reconcile back
+    run.next(j, "2000-01-03T15:02:00.000Z", &[("AAA", 5), ("BBB", 6)]);
+    let j = run.judge();
+    assert!(j.deferred);
+
+    // BBB is back: nothing is left to wait for
+    run.next(j, "2000-01-03T15:03:00.000Z", &[("AAA", 5), ("BBB", 5)]);
+    assert_eq!(run.judge().reconcile_ok, Some(true));
+}
+
+#[test]
+fn r7_a_change_out_of_its_wait_is_reported_while_a_late_fill_still_waits() {
+    let view = reconciled(&[("AAA", 5), ("BBB", 5)], vec![]);
+    let held = [("AAA", 5), ("BBB", 8)];
+    let mut run = Run::new(view, &held, "2000-01-03T15:00:00.000Z");
+    let j = run.judge();
+    assert!(j.deferred);
+
+    run.next(j, "2000-01-03T15:02:00.000Z", &held);
+    run.lists.orders = vec![late_order(5)];
+    let j = run.judge();
+    assert_eq!(
+        j.reconcile_ok,
+        Some(false),
+        "a wait does not hold a verdict"
+    );
+    let Some(Event::Reconcile(r)) = j.events.last() else {
+        panic!("{:?}", kinds(&j))
+    };
+    assert_eq!(r.codes, [Code::PositionUnexplained]);
+
+    // the owner accepts BBB at once; AAA's holding still has its time
+    run.next(j, "2000-01-03T15:03:00.000Z", &held);
+    let hash = hash_of(&run.snap);
+    run.view.apply(
+        run.view.head_seq + 1,
+        run.now,
+        &Event::PositionAck(PositionAck {
+            snapshot_hash: Some(hash),
+        }),
+    );
+    let j = run.judge();
+    assert!(j.deferred);
+    run.next(j, "2000-01-03T15:04:00.000Z", &held);
+    assert_eq!(run.judge().reconcile_ok, Some(true));
 }
 
 /// A ledger with plan `PL1` (3 AAA at reference 100) whose leg is matched to the manual order `M1`, 1 share filled at 100.5.

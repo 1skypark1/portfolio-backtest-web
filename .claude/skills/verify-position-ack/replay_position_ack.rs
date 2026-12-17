@@ -1,4 +1,4 @@
-//! Findings F1 to F4 (SKILL.md) on the real gateway. Copy this file to crates/pbl-gateway/tests/ to run it, and delete the copy
+//! The open findings of SKILL.md on the real gateway. Copy this file to crates/pbl-gateway/tests/ to run it, and delete the copy
 //! afterwards. The tests state the rule, so each fails while its finding is open.
 
 mod common;
@@ -80,33 +80,6 @@ async fn f2_an_order_read_on_both_lists_does_not_explain_a_change_twice() {
     assert!(
         r.proposed.is_empty() || reported(&h, "SPY"),
         "a plan was proposed from a SPY transfer that the doubled fill explained away: {:?}",
-        r.proposed
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn f3_a_fill_that_the_holdings_do_not_show_yet_is_not_planned_over() {
-    // the order is placed before the first reconcile and reaches the lists after it
-    let h = start(Scenario::baseline_fixed(T0).with_toggles(|t| {
-        t.a9_list_delay_ms = 90_000;
-        t.a9_delay_applies_to_detail = true;
-    }))
-    .await;
-    h.gw.propose_target(target_3()).unwrap();
-    h.past_first_reconcile_grace();
-    let id = h.ctl.inject_manual_order("SPY", "BUY", 1, "500.00");
-    h.advance(1_000);
-    assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(true));
-
-    // the lists show the order filled; the holdings do not have the share yet
-    let before = h.ctl.holding_qty("SPY");
-    h.ctl.fill_order(&id, 1, "500.00");
-    h.ctl.set_holding("SPY", before, "480.00");
-    h.advance(30 * 60_000);
-    let r = h.check(CheckKind::Regular).await;
-    assert!(
-        r.proposed.is_empty(),
-        "a plan was proposed from holdings without the filled share: {:?}",
         r.proposed
     );
 }

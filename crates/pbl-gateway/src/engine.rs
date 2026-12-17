@@ -10,8 +10,8 @@ use crate::broker::{Broker, Observation, OrderLists, ReadFail};
 use crate::clock::GwClock;
 use crate::core::Core;
 use crate::judgment::{
-    PlanJudgment, PlanJudgmentInput, ReconcileJudgmentInput, Stamped, check_record, closes_to_ask,
-    judge_observation, judge_plan, judge_read_failure, judge_reads, judge_reconcile,
+    FillWait, PlanJudgment, PlanJudgmentInput, ReconcileJudgmentInput, Stamped, check_record,
+    closes_to_ask, judge_observation, judge_plan, judge_read_failure, judge_reads, judge_reconcile,
     judge_settlement, judge_target, may_notify,
 };
 use crate::push::PushOut;
@@ -61,8 +61,8 @@ pub struct CheckReport {
     pub forced_plan_hash: Option<String>,
     /// `Some(ok)` when a reconcile ran to its end (R9).
     pub reconcile_ok: Option<bool>,
-    /// A holding change that the order lists do not explain yet is waited for (R5, R7): no `RECONCILE` was written and no plan is
-    /// made from this check. The check carries `RECONCILE_STALE`.
+    /// A holding change that the order lists do not explain yet, or a fill that the holdings may not have yet, is waited for (R5,
+    /// R7): no `RECONCILE` was written and no plan is made from this check. The check carries `RECONCILE_STALE`.
     pub reconcile_deferred: bool,
     pub halted_by_check: Vec<Code>,
     /// No read was made (reads were stopped by H3, or nothing to read with).
@@ -81,6 +81,8 @@ pub struct Gateway {
     /// When a position change that the lists do not explain was first seen, per symbol (R5 with R7). In memory: a restart starts the
     /// wait over, which only delays the verdict.
     unexplained_since: Mutex<BTreeMap<String, Millis>>,
+    /// The fills that the holdings may not have yet, per order (R7). In memory like `unexplained_since`.
+    fill_waits: Mutex<BTreeMap<String, FillWait>>,
 }
 
 pub fn random<const N: usize>() -> [u8; N] {
@@ -106,6 +108,7 @@ impl Gateway {
             sched: Mutex::new(SchedState::default()),
             check_gate: Mutex::new(()),
             unexplained_since: Mutex::new(BTreeMap::new()),
+            fill_waits: Mutex::new(BTreeMap::new()),
         }
     }
 
@@ -441,6 +444,7 @@ impl Gateway {
         report: &mut CheckReport,
     ) -> Option<bool> {
         let since = self.unexplained_since.lock().unwrap().clone();
+        let fill_waits = self.fill_waits.lock().unwrap().clone();
         let judged = judge_reconcile(&ReconcileJudgmentInput {
             view: &core.view,
             config: cfg,
@@ -449,8 +453,10 @@ impl Gateway {
             lists,
             now,
             unexplained_since: &since,
+            fill_waits: &fill_waits,
         });
         *self.unexplained_since.lock().unwrap() = judged.unexplained_since;
+        *self.fill_waits.lock().unwrap() = judged.fill_waits;
         if judged.deferred {
             report.reconcile_deferred = true;
             report.codes.push(Code::ReconcileStale);

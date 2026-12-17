@@ -300,7 +300,8 @@ pub struct Fills {
 }
 
 /// Net fill change per symbol since the baseline, signed by side. An order not in the baseline counts in full only if
-/// it was created after the baseline; an older one had its fills in the baseline holdings already.
+/// it was created after the baseline; an older one is taken to have had its fills in the baseline holdings already, which
+/// [`late_fills`] lets the caller wait for first.
 pub fn fill_deltas(baseline: &Baseline, broker: &[BrokerOrder]) -> BTreeMap<String, Fills> {
     let mut out: BTreeMap<String, Fills> = BTreeMap::new();
     for b in broker {
@@ -317,6 +318,20 @@ pub fn fill_deltas(baseline: &Baseline, broker: &[BrokerOrder]) -> BTreeMap<Stri
         }
     }
     out
+}
+
+/// R7: the orders, with their filled quantity, that the baseline did not see although they were placed before it, and that
+/// now show a fill. One observation cannot tell whether the baseline holdings had that fill or still have to catch up with it.
+pub fn late_fills(baseline: &Baseline, broker: &[BrokerOrder]) -> BTreeMap<String, u64> {
+    broker
+        .iter()
+        .filter(|b| {
+            b.filled_qty > 0
+                && b.ordered_at <= baseline.at
+                && !baseline.order_fills.contains_key(&b.order_id)
+        })
+        .map(|b| (b.order_id.clone(), b.filled_qty))
+        .collect()
 }
 
 /// R5: the holdings change per symbol must equal the net fills. Returns every symbol that moved or filled, with the
@@ -401,6 +416,8 @@ pub struct ReconcileOutput {
     pub event: ReconcileEvent,
     pub order_check: OrderCheck,
     pub classified: Vec<Classified>,
+    /// The fills that may be missing from the holdings ([`late_fills`], R7).
+    pub late_fills: BTreeMap<String, u64>,
 }
 
 pub fn reconcile(input: &ReconcileInput<'_>) -> ReconcileOutput {
@@ -447,6 +464,10 @@ pub fn reconcile(input: &ReconcileInput<'_>) -> ReconcileOutput {
         },
         order_check,
         classified,
+        late_fills: input
+            .baseline
+            .map(|base| late_fills(base, input.broker_orders))
+            .unwrap_or_default(),
     }
 }
 

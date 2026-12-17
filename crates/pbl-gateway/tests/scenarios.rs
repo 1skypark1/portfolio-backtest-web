@@ -324,10 +324,8 @@ async fn f11_many_closed_orders_are_read_across_pages_without_a_mismatch() {
     let h = reconciled(fixed()).await;
     let ids = sc::f11_stage(&h.ctl, 130);
     h.advance(60_000);
+    h.ctl.reset_counts();
     let r = h.check(CheckKind::Probe).await;
-    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
-    assert_eq!(h.count("EXTERNAL_ORDER"), ids.len());
-    assert!(h.halt_codes().is_empty());
     let pages = h
         .ctl
         .requests_to("/api/v1/orders")
@@ -338,6 +336,13 @@ async fn f11_many_closed_orders_are_read_across_pages_without_a_mismatch() {
         pages >= 2,
         "130 closed rows need more than one page of 100 (the gateway asks for 100 a page)"
     );
+    // most of them were placed before the baseline and show filled: one wait for the holdings (R7), then the reconcile is OK
+    assert!(r.reconcile_deferred, "{:?}", r);
+    h.advance(121_000);
+    let r = h.check(CheckKind::Probe).await;
+    assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
+    assert_eq!(h.count("EXTERNAL_ORDER"), ids.len());
+    assert!(h.halt_codes().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -1043,8 +1043,13 @@ async fn f11_orders_that_are_not_listed_yet_raise_no_mismatch_and_appear_later()
     assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
     assert_eq!(h.count("EXTERNAL_ORDER"), 0);
     assert!(h.halt_codes().is_empty());
-    // after the delay they are listed, recorded once, and still explain nothing wrongly
+    // after the delay they are listed, recorded once, and still explain nothing wrongly. They are older than the baseline and show
+    // filled, so the holdings get one wait to catch up (R7)
     h.advance(11 * 60_000);
+    let r = h.check(CheckKind::Probe).await;
+    assert!(r.reconcile_deferred, "{:?}", r);
+    assert_eq!(h.count("EXTERNAL_ORDER"), ids.len());
+    h.advance(121_000);
     let r = h.check(CheckKind::Probe).await;
     assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
     assert_eq!(h.count("EXTERNAL_ORDER"), ids.len());
@@ -1267,9 +1272,13 @@ async fn f11_paging_and_the_listing_delay_together() {
     };
     let before = closed_reads(&h);
     let r = h.check(CheckKind::Probe).await;
+    let pages = closed_reads(&h) - before;
+    assert!(pages >= 2, "130 closed rows need more than one page of 100");
+    // filled and older than the baseline: one wait for the holdings (R7), then the reconcile is OK
+    assert!(r.reconcile_deferred, "{:?}", r);
+    h.advance(121_000);
+    let r = h.check(CheckKind::Probe).await;
     assert_eq!(r.reconcile_ok, Some(true), "{:?}", r);
     assert_eq!(h.count("EXTERNAL_ORDER"), ids.len());
     assert!(h.halt_codes().is_empty());
-    let pages = closed_reads(&h) - before;
-    assert!(pages >= 2, "130 closed rows need more than one page of 100");
 }
