@@ -262,9 +262,9 @@ pub struct FillWait {
 pub enum ListedChange {
     /// They showed more of the order filled.
     NewFill,
-    /// They took a fill back, and have not shown more than this since.
+    /// They took a fill back.
     TakenBack,
-    /// They took a fill back and showed more again later. When they take it back once more, that is another take-back.
+    /// They showed a fill again that they had taken back.
     Returned,
 }
 
@@ -1009,27 +1009,22 @@ fn wait_for_fill(waits: &mut FillWaits, order_id: &str, filled_qty: u64, now: Mi
     }
 }
 
-/// Takes the fill that the lists show of an order into its waits (R7). `known` is the most that the ledger has seen on the lists or in
-/// the baseline, and `ahead` says whether the holdings may lack a new fill.
+/// Takes the fill that the lists show of an order into its waits (R7). `last_listed` is what the ledger last saw on the lists,
+/// `in_baseline` what the baseline has, and `ahead` says whether the holdings may lack a new fill.
 ///
-/// Less than was known, or than an earlier check waited for, is a take-back (O9). Its wait begins when the take-back is first seen and
-/// goes on for as long as the lists show no more than that, also when a check or an ack sees it again before any `RECONCILE` has it.
-/// The waits for what was taken back end with it: the new one outlasts them, and the same fill is a new one when it comes back.
+/// Less than was known, or than an earlier check waited for, is a take-back (O9). More than a take-back left is a fill that came back.
+/// Each has a wait of its own from when it is first seen, also when a check or an ack sees it again before any `RECONCILE` has it. It
+/// replaces the waits for what the lists showed before: it outlasts them.
 pub(crate) fn note_listed_fill(
     waits: &mut FillWaits,
     order_id: &str,
     filled_qty: u64,
-    known: u64,
+    last_listed: Option<u64>,
+    in_baseline: Option<u64>,
     ahead: bool,
     now: Millis,
 ) {
-    if let Some(of_order) = waits.get_mut(order_id) {
-        for (_, w) in of_order.range_mut(..filled_qty) {
-            if w.began_for == ListedChange::TakenBack {
-                w.began_for = ListedChange::Returned;
-            }
-        }
-    }
+    let known = last_listed.max(in_baseline).unwrap_or(0);
     if taken_back(waits, order_id, filled_qty, known) {
         let of_order = waits.entry(order_id.to_string()).or_default();
         of_order.retain(|&qty, w| {
@@ -1039,9 +1034,35 @@ pub(crate) fn note_listed_fill(
             since: now,
             began_for: ListedChange::TakenBack,
         });
+    } else if came_back(waits, order_id, filled_qty, last_listed, in_baseline) {
+        let of_order = waits.entry(order_id.to_string()).or_default();
+        of_order.retain(|_, w| w.began_for != ListedChange::TakenBack);
+        of_order.entry(filled_qty).or_insert(FillWait {
+            since: now,
+            began_for: ListedChange::Returned,
+        });
     } else if ahead {
         wait_for_fill(waits, order_id, filled_qty, now);
     }
+}
+
+/// Whether the lists show more of the order than a take-back left: one that still has its wait, or one that only an ack saw, which the
+/// ledger knows from a baseline that still has the fill (R5).
+fn came_back(
+    waits: &FillWaits,
+    order_id: &str,
+    filled_qty: u64,
+    last_listed: Option<u64>,
+    in_baseline: Option<u64>,
+) -> bool {
+    let waited_for = waits.get(order_id).is_some_and(|of_order| {
+        of_order
+            .range(..filled_qty)
+            .any(|(_, w)| w.began_for == ListedChange::TakenBack)
+    });
+    waited_for
+        || (last_listed.is_some_and(|last| last < filled_qty)
+            && in_baseline.is_some_and(|b| filled_qty <= b))
 }
 
 /// Whether the lists showed more of the order before: to the ledger (`known`), or to a check that only waited for it.
@@ -1055,14 +1076,14 @@ fn taken_back(waits: &FillWaits, order_id: &str, filled_qty: u64, known: u64) ->
 
 /// Starts, keeps or ends the wait of each listed fill that the holdings may not show (R7). The lists are ahead of the holdings when an
 /// order has a fill that the baseline lacks and the holdings of its symbol did not move as far that way as the fills say: up for a buy,
-/// down for a sell. A fill that the lists took back always waits ([`note_listed_fill`]).
+/// down for a sell. A fill that the lists took back, and one that came back, always waits ([`note_listed_fill`]).
 ///
 /// The wait for a new fill ends early when the holdings moved by exactly what the fills say: holdings that went past it may still have
 /// to give back a share that was taken back. Once the baseline has the fill, from a `RECONCILE` written for another reason or from the
 /// ack of a new fill, R5 cannot see any more that the holdings lag, so the wait runs to the end of `listGraceSec`.
 ///
-/// The wait for a take-back never ends early. The sum of the changes can add up by a transfer, or by a trade that is not listed yet,
-/// while the holdings still have the share.
+/// The wait for a take-back never ends early, and neither does the one for a fill that came back. The sum of the changes can add up by a
+/// transfer, or by a trade that is not listed yet, while the holdings have not followed.
 fn track_fill_waits(
     baseline: &Baseline,
     ledger_orders: &[LedgerOrder],
@@ -1090,17 +1111,24 @@ fn track_fill_waits(
         .iter()
         .map(|l| (l.order_id.as_str(), l.listed_fill))
         .collect();
-    let known = |b: &BrokerOrder| {
-        let last = last_listed.get(b.order_id.as_str()).copied();
-        last.unwrap_or(0).max(baseline.fill_of(b))
-    };
+    let last = |b: &BrokerOrder| last_listed.get(b.order_id.as_str()).copied();
+    let in_baseline = |b: &BrokerOrder| baseline.order_fills.get(&b.order_id).copied();
     for b in orders {
-        note_listed_fill(waits, &b.order_id, b.filled_qty, known(b), ahead(b), now);
+        note_listed_fill(
+            waits,
+            &b.order_id,
+            b.filled_qty,
+            last(b),
+            in_baseline(b),
+            ahead(b),
+            now,
+        );
     }
     waits.retain(|id, of_order| {
         let listed = orders.iter().find(|b| b.order_id == *id);
         // a fill still ahead, or a take-back that no `RECONCILE` has yet, keeps its first sight, or it would wait again at every check
-        let unsettled = listed.is_some_and(|b| ahead(b) || b.filled_qty < known(b));
+        let unsettled =
+            listed.is_some_and(|b| ahead(b) || Some(b.filled_qty) < last(b).max(in_baseline(b)));
         of_order.retain(|&qty, w| {
             let caught_up = w.began_for == ListedChange::NewFill
                 && listed.is_some_and(|b| {

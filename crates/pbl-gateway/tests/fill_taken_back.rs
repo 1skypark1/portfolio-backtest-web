@@ -53,6 +53,35 @@ async fn refused(h: &Harness, code: Code) {
     );
 }
 
+/// A resume with every halt code in force.
+async fn try_resume(h: &Harness) -> Result<CheckReport, Refusal> {
+    let (gw, codes) = (h.gw.clone(), h.halt_codes());
+    tokio::task::spawn_blocking(move || gw.resume(&codes, false))
+        .await
+        .unwrap()
+}
+
+async fn refused_any(h: &Harness) {
+    assert_eq!(
+        try_resume(h).await.expect_err("refused").reason,
+        "reconcile-not-ok"
+    );
+}
+
+async fn accepted(h: &Harness) {
+    try_resume(h).await.unwrap();
+}
+
+/// The owner acks the order and the position, as far as there is something to ack.
+async fn accept_everything(h: &Harness, id: &str) {
+    if !h.gw.ack_list().is_empty() {
+        ack_order(h, id).await;
+    }
+    if position_unexplained(h) {
+        h.gw.ack_position().unwrap();
+    }
+}
+
 fn position_unexplained(h: &Harness) -> bool {
     h.gw.core.lock().unwrap().view.halt.position_unexplained
 }
@@ -281,24 +310,128 @@ async fn a_fill_that_comes_back_after_a_mismatch_waits_again() {
 }
 
 /// The fill comes back before any check looked at the take-back that an ack accepted. The holdings never moved, so nothing is
-/// unexplained: the rest of the wait runs and no report is made.
+/// unexplained, but the lists moved again: the fill that came back has a whole wait of its own.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_fill_that_comes_back_after_an_ack_waits_out_the_rest() {
+async fn a_fill_that_comes_back_after_an_ack_waits_again() {
     for side in SIDES {
-        let h = started().await;
-        let id = h.ctl.inject_manual_order("SPY", side, 3, "500.00");
-        h.ctl.fill_order(&id, 2, "500.00");
-        h.advance(1_000);
-        h.check(CheckKind::Probe).await;
-        h.advance(10_000);
+        let (h, id) = stopped_at_two_of_three(side).await;
         only_the_lists_show(&h, &id, 1);
         ack_order(&h, &id).await;
+        h.advance(110_000);
         only_the_lists_show(&h, &id, 2);
-        h.advance(119_000);
-        refused(&h, Code::UnknownOrder).await;
+        h.check(CheckKind::Probe).await;
+        ack_order(&h, &id).await;
+        h.advance(60_000);
+        h.check(CheckKind::Probe).await; // sees the same return, which does not start the wait over
+        h.advance(59_000);
+        refused_any(&h).await;
         h.advance(1_000);
-        resume(&h, Code::UnknownOrder).await.unwrap();
+        accepted(&h).await;
         assert!(!position_unexplained(&h), "{side}");
+    }
+}
+
+/// The holdings followed the take-back that an ack saw first, and then the fill comes back. The owner accepts the order and the share
+/// that left, and the holdings still get their time for the share that came back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fill_that_comes_back_after_the_holdings_followed_waits_again() {
+    for side in SIDES {
+        let (h, id) = stopped_at_two_of_three(side).await;
+        only_the_lists_show(&h, &id, 1);
+        ack_order(&h, &id).await;
+        h.advance(50_000);
+        the_holdings_follow(&h, side);
+        h.advance(60_000);
+        only_the_lists_show(&h, &id, 2);
+        assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(false));
+        assert!(position_unexplained(&h), "{side}");
+        ack_order(&h, &id).await;
+        h.gw.ack_position().unwrap();
+        h.advance(11_000);
+        refused_any(&h).await;
+        h.advance(108_000);
+        refused_any(&h).await;
+        h.advance(1_000);
+        accepted(&h).await;
+    }
+}
+
+/// An ack is the first to see that the fill came back, after a check or an ack saw it go.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fill_that_an_ack_sees_come_back_waits_again() {
+    for (side, check_saw_it_go) in [
+        ("BUY", false),
+        ("SELL", false),
+        ("BUY", true),
+        ("SELL", true),
+    ] {
+        let (h, id) = stopped_at_two_of_three(side).await;
+        h.ctl.fill_order(&id, 1, "500.00"); // the holdings follow
+        if check_saw_it_go {
+            h.check(CheckKind::Probe).await;
+        }
+        h.advance(110_000);
+        only_the_lists_show(&h, &id, 2);
+        ack_order(&h, &id).await;
+        h.advance(119_000);
+        refused_any(&h).await;
+    }
+}
+
+/// A restart forgets the take-back that an ack saw, and the ledger still knows that the baseline has more than the ack saw.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fill_that_comes_back_after_a_restart_waits_again() {
+    for side in SIDES {
+        let (h, id) = stopped_at_two_of_three(side).await;
+        h.ctl.fill_order(&id, 1, "500.00"); // the holdings follow
+        ack_order(&h, &id).await;
+        let h = h.restart();
+        only_the_lists_show(&h, &id, 2);
+        h.check(CheckKind::Probe).await;
+        ack_order(&h, &id).await;
+        h.gw.ack_position().unwrap();
+        h.advance(119_000);
+        refused_any(&h).await;
+        h.advance(1_000);
+        accepted(&h).await;
+    }
+}
+
+/// Every change of flapping lists starts a wait. When they stop, the last wait is the only one left, whichever way they stop, whether
+/// or not the holdings follow, and however many checks look meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn lists_that_stop_flapping_let_the_resume_through() {
+    for side in SIDES {
+        for flaps in [4, 5] {
+            for holdings_follow in [false, true] {
+                let (h, id) = stopped_at_two_of_three(side).await;
+                for i in 0..flaps {
+                    let shown = if i % 2 == 0 { 1 } else { 2 };
+                    if holdings_follow {
+                        h.ctl.fill_order(&id, shown, "500.00");
+                    } else {
+                        only_the_lists_show(&h, &id, shown);
+                    }
+                    h.check(CheckKind::Probe).await;
+                    h.advance(30_000);
+                    accept_everything(&h, &id).await;
+                }
+                let case = format!("{side}, {flaps} flaps, holdings follow: {holdings_follow}");
+                // the last change was seen 30 s ago
+                for _ in 0..8 {
+                    h.advance(10_000);
+                    h.check(CheckKind::Probe).await;
+                    accept_everything(&h, &id).await;
+                }
+                h.advance(9_000);
+                refused_any(&h).await;
+                h.advance(1_000);
+                h.check(CheckKind::Probe).await;
+                accept_everything(&h, &id).await;
+                let r = try_resume(&h).await;
+                assert!(r.is_ok(), "{case}: {r:?}");
+            }
+        }
     }
 }
 
