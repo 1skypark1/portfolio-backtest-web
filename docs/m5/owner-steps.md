@@ -299,10 +299,11 @@
 
 37. iPhone에서 Device Check 앱을 삭제하고, 설정의 암호 항목에서 실험용 패스키를 지운다.
 
-38. 기록을 원본 체크아웃으로 옮기고 키트 워크트리를 치운다. 지금 `results.md`는 키트 안에 있다.
+38. 기록을 저장소 밖 폴더로 옮기고 키트 워크트리를 치운다. 지금 `results.md`는 키트 안에 있다. 실계좌 결과는 저장소에 들어가지 않는다([ADR 0003](../adr/0003-publish-from-a-rewritten-repository.md)).
 
     ```bash
-    cp ~/Projects/pbl-m5-kit/docs/m5/results.md ~/Projects/portfolio-backtest-web/docs/m5/results.md
+    mkdir -p ~/Documents/pbl-private
+    cp ~/Projects/pbl-m5-kit/docs/m5/results.md ~/Documents/pbl-private/m5-results.md
     rm ~/Projects/pbl-m5-kit/docs/m5/results.md
     cd ~/Projects/portfolio-backtest-web
     git -C ../pbl-m5-kit status --short --ignored
@@ -320,4 +321,4 @@
     curl -4 -s https://api.ipify.org; echo
     ```
 
-40. 에이전트에게 `results.md`를 커밋하라고 말한다.
+40. 에이전트에게 `~/Documents/pbl-private/m5-results.md`의 값 없는 요약(상태 코드, 필드 이름, 일치·차이 표시)만 알려 준다. 파일은 커밋하지 않는다.

@@ -2,9 +2,14 @@
 # Refuses a push to develop that does not come from `ops/merge-lock.sh push` (friction log F18, F31), and a push to main
 # that is not a fast-forward to a tagged commit already on origin/develop: main holds released code only
 # (docs/harness/process.md "브랜치"), so every commit on it went through the develop gate. Neither branch may be deleted.
-# Other branches and tags pass. Enabled once per clone with the original checkout's absolute path, so a worktree cut from
-# an older commit runs this version too (docs/harness/process.md "구현 세션의 병합").
+# Every pushed branch and tag, new or existing, then goes through .githooks/push-leak-check.sh (gitleaks and the word
+# list outside the repository: #79, docs/adr/0003-publish-from-a-rewritten-repository.md). Enabled once per clone with
+# the original checkout's absolute path, so a worktree cut from an older commit runs this version too
+# (docs/harness/process.md "구현 세션의 병합").
 set -euo pipefail
+
+# The pushed refs are read once and handed to the leak check after the branch rules below pass.
+refs="$(cat)"
 
 while read -r _local_ref local_sha remote_ref remote_sha; do
   case "$remote_ref" in refs/heads/develop|refs/heads/main) ;; *) continue ;; esac
@@ -29,4 +34,6 @@ while read -r _local_ref local_sha remote_ref remote_sha; do
     echo "pre-push: main moves only to a release tag (docs/harness/process.md)" >&2
     exit 1
   fi
-done
+done <<< "$refs"
+
+"$(dirname "${BASH_SOURCE[0]}")/push-leak-check.sh" "${1:-}" <<< "$refs"

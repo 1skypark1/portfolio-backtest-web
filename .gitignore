@@ -47,3 +47,26 @@ ledger.anchor*
 .runtime/
 # Paradev personal overrides (the shared file is .paradev/config.toml)
 .paradev/config.local.toml
+
+# Never published (#79, ADR 0003): keys and certificates, logs, CSV exports, archives, database dumps and a private/ folder.
+# Real-account records live outside the repository (~/Documents/pbl-private/); these only catch a stray copy.
+*.pem
+*.key
+*.crt
+*.cer
+*.p12
+*.pfx
+*.log
+*.csv
+*.zip
+*.tar
+*.tar.*
+*.tgz
+*.gz
+*.7z
+*.rar
+*.bz2
+*.xz
+*.sql
+*.dump
+private/
