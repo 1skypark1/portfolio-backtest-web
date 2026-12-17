@@ -48,7 +48,7 @@
 - 이슈·명세·댓글 본문은 Write로 scratchpad 파일에 쓰고 `gh ... --body-file`로 넘긴다. heredoc 안의 `pbl ack` 같은 문자열을 deny 패턴이 막는다(F16).
 - 소유자 전용 단계(AGENTS.md "소유자만 실행")는 별도 티켓으로 떼고 `ready-for-human`을 단다.
 - 커밋은 중간에 `Refs #티켓`, 그 티켓의 마지막 커밋에 `Closes #티켓`을 적는다. 명세 이슈는 소유자 결정으로 닫는다. `ops/merge-lock.sh push`는 `Refs #N`만 있고 `Closes #N`이 없는 push에 경고한다. 이슈는 그 커밋이 `develop`에 push될 때 닫힌다. 그 전에 `gh issue close`로 닫지 않는다. code-review의 고정점은 `develop`이다.
-- PR을 열지 않고 [병합](#구현-세션의-병합) 절차를 쓴다. CI는 없고 로컬 게이트가 병합을 판정한다(F19, #27).
+- PR을 열지 않고 [병합](#구현-세션의-병합) 절차를 쓴다. CI는 없고 로컬 게이트가 병합을 판정한다(F19, #27). PR용 CI 파일(#80)은 `.github/workflows/`에 있지만 저장소가 비공개인 동안 모든 job이 건너뛰어진다([CI](ci.md)).
 - `docs/progress.md`는 진행 중인 명세 이슈를 가리키기만 한다.
 - 오래 남을 결과는 이슈, ADR, 커밋에 둔다. `/handoff`(`$TMPDIR`)와 implement-spec의 탐색 노트, 워커 브리프(`.runtime/workers/`)는 저장소 밖에 남는다.
 
@@ -130,7 +130,7 @@ Codex 열: 구현자 [`implementer`](../../.codex/agents/implementer.toml)(Sol l
 소유자 지시(2026-11-05): 구현 세션(티켓 세션)은 게이트와 독립 검토를 통과하면 소유자 확인 없이 자기 브랜치를 `develop`에 병합·push한다. 통합 브랜치는 없다(F40). 이 절에 쌓였던 경위(CI 실행 번호 규칙의 폐지, 문서 전용 경로 예외의 추가 등)는 [이력 2026-11-18](../history.md#2026-11-18-62-병합-절의-경위-이동-claude-sonnet-55)에 있다.
 
 - **절차:** [브리프 틀](worker-brief.md)의 "게이트와 병합"이 이 단계를 담는다. 원본 체크아웃에서 `npm run check`(데이터·엔진 변경이면 `check:data`까지), 병합, progress·history 갱신(history에 "1차 검토: 차단 N, 수정 권장 N")을 같은 push에 담아 **한 번만** push한다.
-- **판정:** 병합 판정은 `ops/merge-lock.sh push`의 로컬 게이트가 하고 CI는 없다(2026-12-01 소유자 결정, F19, F57). history에는 게이트 결과(건너뛴 테스트 수 포함)를 적는다. 병합마다 CI 실행 번호를 적던 m6/review.md의 규칙은 이 규칙으로 바뀌었다.
+- **판정:** 병합 판정은 `ops/merge-lock.sh push`의 로컬 게이트가 하고 CI는 없다(2026-12-01 소유자 결정, F19, F57). 저장소를 공개하면 PR의 CI가 판정을 맡고 이 게이트는 그때 없앤다(ADR 0003, #85). 필수 검사 이름과 저장소 설정은 [CI](ci.md)에 있다. history에는 게이트 결과(건너뛴 테스트 수 포함)를 적는다. 병합마다 CI 실행 번호를 적던 m6/review.md의 규칙은 이 규칙으로 바뀌었다.
 - **락:** 병렬 세션의 병합 락은 `ops/merge-lock.sh`로만 다룬다(F18): `acquire <내 브랜치> [--wait 초]`로 잡고, 원본 체크아웃에서 `push <내 브랜치>`로 push하고, `release <내 브랜치>`로 놓는다. 문서만 바꾼 브랜치(지휘 세션의 기록)는 자기 워크트리에서 커밋한 뒤 `ops/merge-lock.sh docs <내 브랜치>` 한 번으로 잡기·병합·push·놓기를 한다. 원본 체크아웃의 `develop`에는 일반 커밋을 만들지 않는다. `.githooks/pre-commit`이 거부한다(F34).
 - **로컬 게이트(F31, #27):** `push`는 `develop`에 내 브랜치에 없는 커밋이 있으면 거부하고, 검사를 먼저 돌린다. 모든 push에 gitleaks(`origin/develop..develop`), 코드 push(`ops/paths.sh`의 문서 전용 경로 밖을 바꾼 push)에는 이 트리의 `check` 통과 표시와 e2e·cargo-deny·`build:public`(뒤에 `dist/data`가 남으면 거부), 데이터·엔진 경로에는 `check:data` 통과 표시까지. 도구 버전은 고정한다: push는 gitleaks 8.30.1·cargo-deny 0.20.2가 아니면 거부하고, `check`는 shellcheck 0.11.0이 아니면 실패한다(F15, F19). 전체 이력 gitleaks와 새 클론에서의 설치는 [릴리스 전 확인](#릴리스-전-확인과-업데이트-잠금)이 맡는다. Linux에서의 동작은 확인하지 않는다.
 - **문서 전용 경로:** `docs/`, `*.md`, `.claude/` 아래에서 게이트가 읽지 않는 파일이다. 게이트가 읽는 파일은 예외로 코드로 센다. 경로와 예외의 목록은 `ops/paths.sh`의 `docs_only_path` 한 곳에만 있다. [`ops/docs-only-guard.test.mjs`](../../ops/docs-only-guard.test.mjs)가 `check`의 도구 테스트로 돌며, 문서 전용이 아닌 추적 코드 파일(테스트와 그 도우미, e2e 지원 파일, `scripts/`, `crates/`)의 문자열 리터럴 중 저장소 파일을 가리키고 `docs_only_path`가 문서 전용이라고 하는 것이 있으면 실패한다. 실패하면 그 경로를 `docs_only_path`의 예외에 더하거나, 임시 디렉터리에 만드는 픽스처라면 추적되지 않는 이름으로 바꾼다. 정적 검사라 중간에 변수가 낀 경로, 파일 내용에서 뽑은 경로, 디렉터리 나열, 셸의 따옴표 없는 경로는 보지 못한다.
@@ -139,7 +139,7 @@ Codex 열: 구현자 [`implementer`](../../.codex/agents/implementer.toml)(Sol l
 
 ### 릴리스 전 확인과 업데이트 잠금
 
-2026-12-01 소유자 결정(F19, F57): CI를 없앴다. 설치해서 쓰는 곳은 macOS이고 CI는 Linux에서 검사했으며, 비공개 저장소의 Actions 분이 모자랐다. 저장소 공개, Linux 배포, 다른 사람의 합류가 생기면 다시 검토한다. 지운 워크플로는 git 이력의 `.github/workflows/ci.yml`에 있다.
+2026-12-01 소유자 결정(F19, F57): CI를 없앴다. 설치해서 쓰는 곳은 macOS이고 CI는 Linux에서 검사했으며, 비공개 저장소의 Actions 분이 모자랐다. 저장소 공개, Linux 배포, 다른 사람의 합류가 생기면 다시 검토한다. 지운 워크플로는 git 이력의 `.github/workflows/ci.yml`에 있다. 공개 전환용 CI는 #80이 새로 썼고 공개 뒤에만 돈다([CI](ci.md)).
 - `develop`의 상태는 로컬 게이트가 판정한다. `develop`에 들어가는 push는 모두 `ops/merge-lock.sh push`를 통과한다. 원본 체크아웃의 `develop`에서 `check`(데이터·엔진 경로를 건드렸으면 `check:data`도)가 실패하면 지휘 세션이 바로 수정 세션을 열고, 고칠 때까지 새 티켓 세션은 열지 않는다.
 - **새 릴리스 태그 설치 전**: 소유자에게 [설치](../m6/runbook.md#3-빌드와-설치)를 안내하기 전에 원본 체크아웃에서 `ops/release-check.sh <태그>`를 통과시킨다. 태그를 `/tmp`의 새 클론에 받아 이 저장소의 모든 ref(로컬·원격 브랜치, 태그, stash)의 전체 이력을 그 태그에 커밋된 gitleaks 설정으로 검사한 뒤, 새 venv와 `npm ci`, `check`, e2e, cargo-deny, `build:public`을 돌린다. 호출한 셸의 `PBL_*`·`GITLEAKS_*` 변수는 지우고 e2e는 원본 게이트와 다른 포트(4273)를 쓰며, 검사가 추적 파일을 바꾸면 실패한다. 추적하지 않는 파일이나 예전 산출물에 기대는 변경은 여기서 드러난다. 전역 도구와 내려받기 캐시는 같이 쓰고, 클론에는 실제 데이터가 없어 실제 데이터 테스트를 건너뛴다(건너뛴 수를 보고한다). 실패하면 설치를 안내하지 않고, 고친 `develop`에서 새 태그를 만든다. 소유자가 설치와 확인을 마치면 `main`을 그 태그로 옮긴다([브랜치](#브랜치)). 다른 티켓 진행은 막지 않는다. 이미 설치한 적이 있는 태그로의 롤백에는 돌리지 않는다. 로컬 게이트가 못 잡은 실패가 나오면 그 차이를 게이트에 더할지 판단해 friction-log에 남긴다.
 - shellcheck 0.11.0은 필수다. 없거나 버전이 다르면 `ops/*.test.mjs`가 실패한다(macOS `brew install shellcheck`).

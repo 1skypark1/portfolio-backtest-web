@@ -1,0 +1,114 @@
+# `data-gate`: a pull request that changes a data or engine path needs a `check-data` commit status from the owner's Mac
+# (ADR 0003, #78, #80; docs/harness/ci.md).
+#
+# This workflow posts a commit status named `data-gate` on the pull request's head commit, and THAT status is the
+# required check, not a check run. A pull request runs its own copy of ci.yml and can add a job named `data-gate` there,
+# but GitHub requires every check run and every commit status of a required name to pass ("If a check and a commit
+# status have the same name, both must pass when that name is required": docs.github.com, Troubleshooting required
+# status checks), so a fake check run cannot stand in for the status this workflow posts. The job's own name differs from
+# the status context for the same reason.
+#
+# It runs on `pull_request_target`, so GitHub runs the copy on the BASE branch, and on `workflow_dispatch` (the re-run of
+# ops/post-check-data-status.sh: it takes a pull request number and reads the head commit through the API). That trigger
+# is safe only because nothing of the pull request is checked out or run: the checkout is the base branch's own commit
+# (`github.sha`), the pull request is read through the API, and every value that comes from it goes through `env`.
+# ops/ci-workflow.test.mjs fails if that changes. `statuses: write` is given to this job only. Skipped while the
+# repository is private, like ci.yml (so the status is never posted then: require `data-gate` only after the
+# repository is public).
+name: data-gate
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number to judge again
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: data-gate-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: data-gate-run
+    if: ${{ github.event.repository.private == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: ops/paths.sh
+          sparse-checkout-cone-mode: false
+      - name: Judge the pull request and post the data-gate status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          PR_EVENT: ${{ github.event.pull_request.number }}
+          PR_INPUT: ${{ inputs.pr }}
+          HEAD_EVENT: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          # shellcheck source=ops/paths.sh
+          . ops/paths.sh
+          pr="${PR_EVENT:-$PR_INPUT}"
+          [[ "$pr" =~ ^[0-9]+$ ]] || { echo "::error::not a pull request number"; exit 1; }
+          # The status goes to the commit the event names first, so a failure of the API read below still leaves a status
+          # (a missing one would let a fake check run of the same name stand alone). A dispatch has no event commit: it
+          # posts after the API read, and its pull request already has the status from its first run.
+          head_sha="$HEAD_EVENT"
+          post() { gh api --method POST "repos/$REPO/statuses/$head_sha" -f "state=$1" -f context=data-gate -f "description=${2:0:130}" -f "target_url=$RUN_URL" > /dev/null; }
+          # A failure after the first post leaves an error status. A failing post leaves the pending one: it blocks a merge too.
+          trap 'if [ -n "$head_sha" ]; then post error "data-gate stopped before it could judge; see the run" || true; fi' ERR
+          [ -z "$head_sha" ] || post pending "data-gate is judging this commit"
+          # The head commit now, whatever the event said: a push after the event gets its own run and its own status.
+          api_sha="$(gh api "repos/$REPO/pulls/$pr" --jq .head.sha)"
+          if [ "$api_sha" != "$head_sha" ]; then
+            head_sha="$api_sha"
+            post pending "data-gate is judging this commit"
+          fi
+          done_with() { echo "$2"; post "$1" "$2"; [ "$1" = success ] || exit 1; exit 0; }
+          # Old and new names, so moving a file out of a data path counts. The API lists at most 3000 files: more is
+          # treated as touching data.
+          files="$(gh api --paginate "repos/$REPO/pulls/$pr/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)')"
+          count="$(grep -c . <<< "$files" || true)"
+          touches=0
+          if [ "$count" -ge 3000 ]; then
+            echo "3000 files or more: assuming the pull request touches data or engine paths"
+            touches=1
+          fi
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            if data_path "$f"; then
+              echo "data or engine path: $f"
+              touches=1
+            fi
+          done <<< "$files"
+          if [ "$touches" = 0 ]; then
+            done_with success "no data or engine path changed; check:data is not required"
+          fi
+          tree="$(gh api "repos/$REPO/git/commits/$head_sha" --jq .tree.sha)"
+          # Newest first. Only the status of this head commit counts: a status never carries over to another commit.
+          row="$(gh api "repos/$REPO/commits/$head_sha/statuses?per_page=100" --jq '[.[] | select(.context == "check-data")] | first // empty | [.state, .creator.login, .description] | @tsv')"
+          if [ -z "$row" ]; then
+            echo "::error::no check-data status on $head_sha. Run npm run check:data in the original checkout, then ops/post-check-data-status.sh (docs/harness/ci.md)"
+            done_with failure "no check-data status on this commit; run check:data and ops/post-check-data-status.sh"
+          fi
+          IFS=$'\t' read -r state creator description <<< "$row"
+          if [ "$state" != success ] || [ "$creator" != "$OWNER" ] || [ "$description" != "check:data passed on tree $tree" ]; then
+            echo "::error::the check-data status on $head_sha is not a success from $OWNER for tree $tree (state $state, creator $creator, description: $description)"
+            done_with failure "the check-data status is not a success from the owner for this commit's tree"
+          fi
+          done_with success "check:data passed on tree $tree"

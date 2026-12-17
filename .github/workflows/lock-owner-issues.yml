@@ -1,0 +1,30 @@
+# Locks every issue the repository owner opens (ADR 0003, #78, #80). The owner's issues are the work orders of agents
+# that run without permission prompts, so a comment from anyone else must never land in one. A locked issue takes
+# comments from the owner and collaborators with write access only. An outside contributor's issue stays open for
+# comments until the owner checks it and re-files it as a work issue (docs/harness/ci.md).
+#
+# It runs on the `issues` event, which carries no code from outside, and checks nothing out. Like the other workflow it
+# skips while the repository is private. ops/ci-workflow.test.mjs pins the shape of this file.
+name: lock-owner-issues
+
+on:
+  issues:
+    types: [opened]
+
+permissions: {}
+
+jobs:
+  lock:
+    name: lock
+    if: ${{ github.event.repository.private == false && github.event.issue.user.login == github.repository_owner && !github.event.issue.locked }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Lock the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: gh api --method PUT "repos/$REPO/issues/$NUMBER/lock"

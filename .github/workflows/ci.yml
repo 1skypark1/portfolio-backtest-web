@@ -1,0 +1,166 @@
+# The merge gate for pull requests and for develop (ADR 0003, #78, #80). It carries every check of the local gate
+# (`npm run check`, e2e, cargo-deny, the public build, the secret scan), split over runners: the browser flow and the
+# Rust tests run on macOS (the install target; friction log F57: three e2e specs failed on Linux only), the rest on
+# Linux. `npm run check:data` needs the real data and stays local: `data-gate.yml` only asks for its status.
+# docs/harness/ci.md lists the required check names and the repository settings this file relies on.
+#
+# Every job skips while the repository is private (`github.event.repository.private`): Actions minutes are limited there
+# (F19). A skipped job counts as passed for a required check, so nothing here gates a merge until the repository is
+# public, and the local gate (ops/merge-lock.sh) stays the gate until #85.
+#
+# Outside contributors: this runs on `pull_request`, never `pull_request_target`, so a fork's code gets a read-only token
+# and no secrets. The workflow of an outside PR still waits for the owner's approval each time (repository setting).
+# A pull request runs its own copy of this file, so it can change what these jobs check: the owner reads every change of
+# `.github/` and `ops/` before merging (docs/harness/ci.md). The one check a pull request must not be able to change,
+# `data-gate`, is in its own workflow on `pull_request_target`. ops/ci-workflow.test.mjs pins the shape of both files.
+name: ci
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+# Least privilege: jobs that need more say so themselves.
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels the older run; develop runs always finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The whole history, every commit of the merge result.
+  secrets:
+    name: secrets
+    if: ${{ github.event.repository.private == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Restore the gitleaks download
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pbl-tools
+          key: pbl-tool-cache-gitleaks-8.30.1
+      - name: Secret scan (gitleaks 8.30.1)
+        run: |
+          mkdir -p ~/.cache/pbl-tools
+          tarball=~/.cache/pbl-tools/gitleaks_8.30.1_linux_x64.tar.gz
+          if [ ! -f "$tarball" ]; then
+            curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$tarball" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          fi
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $tarball" | sha256sum -c -
+          tar -xzf "$tarball" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --verbose --no-banner .
+
+  # Typecheck, vitest, pytest and the tool tests (the Linux share of `npm run check`), the public build and cargo-deny.
+  linux:
+    name: linux
+    if: ${{ github.event.repository.private == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The runner image ships an older shellcheck that flags lines 0.11.0 passes (F15). The tool tests require the
+      # pinned version (ops/ops.test.mjs), so it goes first on PATH, hash-checked.
+      - name: Restore the shellcheck download
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pbl-tools
+          key: pbl-tool-cache-shellcheck-0.11.0
+      - name: shellcheck 0.11.0
+        run: |
+          mkdir -p ~/.cache/pbl-tools
+          tarball=~/.cache/pbl-tools/shellcheck-v0.11.0.linux.x86_64.tar.xz
+          if [ ! -f "$tarball" ]; then
+            curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$tarball" https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz
+          fi
+          echo "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198  $tarball" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/shellcheck"
+          tar -xJf "$tarball" -C "$RUNNER_TEMP/shellcheck" --strip-components=1 shellcheck-v0.11.0/shellcheck
+          "$RUNNER_TEMP/shellcheck/shellcheck" --version | grep -qx 'version: 0.11.0'
+          echo "$RUNNER_TEMP/shellcheck" >> "$GITHUB_PATH"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      # The browser engine builds for wasm32 only here (typecheck, vitest and the public build run `npm run build:wasm`),
+      # so the native-tls system libraries (libssl-dev) the old Linux CI installed for the Rust tests are not needed.
+      # The Rust tests run on macOS, which uses its own TLS.
+      - name: Install Rust (version from rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: false
+      # Prebuilt, hash-checked binaries from the action's manifest. The wasm-bindgen version must equal the
+      # `wasm-bindgen = "=0.2.130"` pin in crates/pbl-wasm/Cargo.toml: `npm run build:wasm` checks it.
+      - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 # v2.90.0
+        with:
+          tool: cargo-deny@0.20.2,wasm-bindgen-cli@0.2.130
+          fallback: none
+      - name: Install
+        run: |
+          npm ci
+          python -m venv .venv
+          .venv/bin/pip install -r requirements.txt
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests (vitest)
+        run: npm test
+      - name: Python tests
+        run: npm run test:py
+      - name: Tool tests
+        run: npm run test:tools
+      - name: Dependency policy (cargo-deny)
+        run: cargo deny --locked check
+      - name: Public build
+        run: |
+          npm run build:public
+          # CONTRACT.md: the public build never ships the data.
+          test ! -e dist/data
+
+  # The Rust tests and the browser flow, on the platform the app is installed on.
+  macos:
+    name: macos
+    if: ${{ github.event.repository.private == false }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install Rust (version from rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: false
+      - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 # v2.90.0
+        with:
+          tool: wasm-bindgen-cli@0.2.130
+          fallback: none
+      - name: Install
+        run: npm ci
+      - name: Rust tests (fmt, clippy, test)
+        run: npm run test:rust
+      # The specs serve a generated fixture (e2e/fixtures): no real data, no secrets. The Playwright version comes from
+      # package-lock.json, so the browser build is pinned with it.
+      - name: Install Playwright browser (chromium only)
+        run: npx playwright install chromium
+      - name: E2E (Playwright, synthetic fixture)
+        run: npm run test:e2e
