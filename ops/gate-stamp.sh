@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Records that a gate passed on one tree, for `ops/merge-lock.sh push` (friction log F31).
+# Records that a gate passed on one tree, for ops/post-check-data-status.sh, which posts it to the commit (friction log
+# F31, #85). `npm run check:data` is the gate that stamps: it is the one check CI cannot run.
 #
-#   start=$(bash ops/gate-stamp.sh begin <gate>)    first step of `npm run check` / `npm run check:data`
+#   start=$(bash ops/gate-stamp.sh begin <gate>)    first step of `npm run check:data`
 #   bash ops/gate-stamp.sh end <gate> "$start"      last step, reached only when every step before it passed
 #
 # begin prints the tree it saw and end gets it back as an argument, so each run is paired with its own start (no
@@ -24,7 +25,7 @@ gitdir="$(git rev-parse --path-format=absolute --git-dir)"
 
 if [ "$gitdir" != "$common" ]; then
   if [ "$phase" = begin ]; then echo worktree
-  else echo "gate-stamp: worktree run, no $gate stamp (push needs the gate from the original checkout)" >&2
+  else echo "gate-stamp: worktree run, no $gate stamp (the check-data status needs ops/original-checkout.sh check-data)" >&2
   fi
   exit 0
 fi

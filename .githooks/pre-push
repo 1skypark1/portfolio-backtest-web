@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Refuses a push to develop that does not come from `ops/merge-lock.sh push` (friction log F18, F31), and a push to main
-# that is not a fast-forward to a tagged commit already on origin/develop: main holds released code only
-# (docs/harness/process.md "브랜치"), so every commit on it went through the develop gate. Neither branch may be deleted.
+# Refuses every push to develop, which changes only through a pull request (friction log F18, F31, #85), and a push to
+# main that is not a fast-forward to a tagged commit already on origin/develop: main holds released code only
+# (docs/harness/process.md "브랜치"), so every commit on it passed develop's required checks. Neither branch may be deleted.
 # Every pushed branch and tag, new or existing, then goes through .githooks/push-leak-check.sh (gitleaks and the word
 # list outside the repository: #79, docs/adr/0003-publish-from-a-rewritten-repository.md). Enabled once per clone with
 # the original checkout's absolute path, so a worktree cut from an older commit runs this version too
@@ -17,11 +17,10 @@ while read -r _local_ref local_sha remote_ref remote_sha; do
     echo "pre-push: $remote_ref is not deleted (docs/harness/process.md)" >&2
     exit 1
   fi
-  if [ "$remote_ref" = refs/heads/develop ] && [ "${PBL_MERGE_LOCK_PUSH:-}" != 1 ]; then
-    echo "pre-push: push develop with ops/merge-lock.sh push <branch> (it holds the lock and runs the gate first)" >&2
+  if [ "$remote_ref" = refs/heads/develop ]; then
+    echo "pre-push: develop changes only through a pull request; push your own branch and open one (docs/harness/process.md)" >&2
     exit 1
   fi
-  [ "$remote_ref" = refs/heads/main ] || continue
   if ! git merge-base --is-ancestor "$local_sha" refs/remotes/origin/develop 2>/dev/null; then
     echo "pre-push: main takes only commits that are already on origin/develop; run git fetch origin, or land the work on develop first (docs/harness/process.md)" >&2
     exit 1

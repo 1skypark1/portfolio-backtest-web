@@ -1,12 +1,12 @@
-// Tests for the GitHub workflows and ops/post-check-data-status.sh (#80, ADR 0003). The workflows are never run here:
-// the repository is private and Actions minutes are limited, so the real run is checked on the public repository (#84).
-// What can be checked locally is checked: the shape of each file (triggers, permissions, pins, the private skip), that
-// every check of the local gate is in CI, that the pinned tool versions are the local gate's, and the shell of the
-// `data-gate` job and of the status script, which run here against stubbed `gh` calls and real git repositories.
+// Tests for the GitHub workflows and ops/post-check-data-status.sh (#80, #85, ADR 0003). The workflows are never run
+// here. What can be checked locally is checked: the shape of each file (triggers, permissions, pins, that no check job can
+// be skipped), that every check is in CI behind its ops/ci-scope.sh output, that the pinned tool versions are the ones
+// ops/ names, and the shell of the `data-gate` job and of the status script, which run here against stubbed `gh` calls and
+// real git repositories. ops/ci-scope.test.mjs tests which paths select which check.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -73,10 +73,27 @@ test('ci.yml runs on pull requests, develop pushes and by hand, and never on pul
   assert.deepEqual(keys(block(ci, 'jobs:'), 2), jobNames)
 })
 
-test('every job skips while the repository is private', () => {
-  for (const [file, source] of Object.entries(workflows)) {
-    for (const name of keys(block(source, 'jobs:'), 2)) {
-      assert.match(job(source, name), /^ {4}if: \$\{\{ github\.event\.repository\.private == false( && [^\n]+)? \}\}$/m, `${file} ${name} has no private skip`)
+// A skipped job counts as passed for a required check, so no job behind a required check may be skippable: not by a
+// job-level `if`, not by `needs` (a job whose dependency failed or was cancelled is skipped), not by a path filter (that
+// one leaves the check waiting instead).
+test('no check job can be skipped, and no path filter leaves a required check waiting', () => {
+  for (const [file, source, name] of [...jobNames.map((n) => ['ci.yml', ci, n]), ['data-gate.yml', gateWf, 'gate']]) {
+    assert.doesNotMatch(job(source, name), /^ {4}(if|needs):/m, `${file} ${name} can be skipped`)
+  }
+  for (const [file, source] of Object.entries(workflows)) assert.doesNotMatch(uncommented(block(source, 'on:').join('\n')), /paths(-ignore)?:/, `${file} has a path filter`)
+})
+
+test('no job anywhere is named data-gate: the required check of that name is the commit status', () => {
+  const dir = here('../.github/workflows')
+  const files = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f))
+  assert.deepEqual(files.sort(), Object.keys(workflows).sort(), 'a new workflow file must be added to these tests')
+  for (const file of files) {
+    const source = uncommented(readFileSync(join(dir, file), 'utf8'))
+    for (const id of keys(block(source, 'jobs:'), 2)) {
+      assert.notEqual(id.toLowerCase(), 'data-gate', `${file}: a job id is data-gate`)
+      const name = /^ {4}name: (.*)$/m.exec(job(source, id))?.[1] ?? id
+      assert.notEqual(name.replace(/^["']|["']$/g, '').trim().toLowerCase(), 'data-gate', `${file}: job ${id} is named data-gate`)
+      assert.doesNotMatch(name, /\$\{\{/, `${file}: job ${id} has a computed name, which could turn out to be data-gate`)
     }
   }
 })
@@ -122,33 +139,77 @@ test('the lock workflow locks only issues the repository owner opens, on the iss
   assert.match(lock, /gh api --method PUT "repos\/\$REPO\/issues\/\$NUMBER\/lock"/)
 })
 
-test('every check of the local gate is in CI, on the runner the ticket names', () => {
+/** The steps of a job, each as its own text. */
+const steps = (text) => text.split(/^ {6}- /m).slice(1)
+/** The outputs ops/ci-scope.sh writes, asked of the script itself (a develop push runs every check). */
+function scopeOutputs() {
+  const r = spawnSync('bash', [here('ci-scope.sh'), 'push'], { cwd: here('..'), encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  return r.stdout.split('\n').filter(Boolean).map((l) => l.split('=')[0])
+}
+
+test('every check is in CI, on its runner, behind the output of ops/ci-scope.sh that selects it', () => {
   const pkg = JSON.parse(read('../package.json'))
   const inCheck = [...pkg.scripts.check.matchAll(/npm (?:run )?([\w:.-]+)/g)].map((m) => m[1])
   assert.deepEqual(inCheck, ['typecheck', 'test', 'test:rust', 'test:py', 'test:tools'], 'npm run check changed: change ci.yml with it')
-  const merge = read('merge-lock.sh')
-  // What `ops/merge-lock.sh push` runs on top of `check`.
-  for (const cmd of ['npm run test:e2e', 'cargo deny --locked check', 'npm run build:public']) assert.ok(merge.includes(cmd), `merge-lock.sh no longer runs ${cmd}`)
-  const runs = (name) => runScripts(job(ci, name)).map((r) => r.script).join('\n')
-  const onLinux = runs('linux')
-  for (const npm of ['typecheck', 'test:py', 'test:tools', 'build:public']) assert.match(onLinux, new RegExp(`^npm run ${npm}$`, 'm'), `linux lacks npm run ${npm}`)
-  assert.match(onLinux, /^npm test$/m, 'linux lacks npm test')
-  assert.match(onLinux, /^cargo deny --locked check$/m)
-  assert.match(onLinux, /^test ! -e dist\/data$/m, 'the public build must be checked for dist/data')
-  const onMac = runs('macos')
-  for (const npm of ['test:rust', 'test:e2e']) assert.match(onMac, new RegExp(`^npm run ${npm}$`, 'm'), `macos lacks npm run ${npm}`)
-  assert.match(job(ci, 'macos'), /runs-on: macos-\d+/)
-  assert.doesNotMatch(onLinux, /test:rust|test:e2e/)
-  assert.doesNotMatch(onMac, /test:py|test:tools|cargo deny/)
-  assert.match(runs('secrets'), /gitleaks" git --redact --verbose --no-banner \.$/m)
-  assert.match(job(ci, 'secrets'), /fetch-depth: 0/, 'the scan reads the whole history')
-  for (const name of ['secrets', 'linux']) assert.match(job(ci, name), /runs-on: ubuntu-\d+\.\d+/)
+  const expected = {
+    linux: { 'npm run typecheck': 'typecheck', 'npm test': 'vitest', 'npm run test:py': 'pytest', 'npm run test:tools': 'tools', 'cargo deny --locked check': 'deny', 'npm run build:public': 'build' },
+    macos: { 'npm run test:rust': 'rust', 'npm run test:e2e': 'e2e', 'npx playwright install chromium': 'e2e' },
+  }
+  const gated = []
+  for (const [name, checks] of Object.entries(expected)) {
+    const all = steps(job(ci, name))
+    // The checkout brings both parents of the merge commit, and the choice comes before anything that depends on it.
+    assert.match(all[0], /actions\/checkout@[\s\S]*fetch-depth: 2$/m, `${name}: checkout`)
+    // Only a pull request asks. A develop push and a manual run leave every output empty, so every step runs, and no
+    // broken copy of the script can narrow them.
+    assert.match(all[1], /id: scope\n {8}if: github\.event_name == 'pull_request'\n {8}run: bash ops\/ci-scope\.sh "\$GITHUB_EVENT_NAME" >> "\$GITHUB_OUTPUT"\n/, `${name}: scope step`)
+    const seen = []
+    for (const step of all.slice(2)) {
+      // `!= 'false'`, not `== 'true'`: an output that is not there runs the step.
+      const cond = /^ {8}if: steps\.scope\.outputs\.(\w+) != 'false'$/m.exec(step)
+      assert.ok(cond, `${name}: a step without its condition: ${step.split('\n')[0]}`)
+      gated.push(cond[1])
+      const command = Object.keys(checks).find((c) => new RegExp(`(^|run: )\\s*${c}$`, 'm').test(step))
+      if (command) { assert.equal(cond[1], checks[command], `${name}: ${command}`); seen.push(command) }
+      else assert.equal(cond[1], name, `${name}: a setup step runs when the job has something to run: ${step.split('\n')[0]}`)
+    }
+    assert.deepEqual(seen.sort(), Object.keys(checks).sort(), `${name} lacks a check`)
+    assert.match(job(ci, name), name === 'macos' ? /runs-on: macos-\d+/ : /runs-on: ubuntu-\d+\.\d+/)
+  }
+  assert.deepEqual([...new Set(gated)].sort(), scopeOutputs().sort(), 'every output of ci-scope.sh gates a step, and no other name')
+  assert.match(job(ci, 'linux'), /^ +test ! -e dist\/data$/m, 'the public build must be checked for dist/data')
+  // The secret scan has no condition: it runs for every change.
+  const secrets = job(ci, 'secrets')
+  assert.doesNotMatch(secrets, /^ +if:|ci-scope/m)
+  assert.match(secrets, /gitleaks" git --redact --verbose --no-banner \.$/m)
+  assert.match(secrets, /fetch-depth: 0/, 'the scan reads the whole history')
+  assert.match(secrets, /runs-on: ubuntu-\d+\.\d+/)
 })
 
-test('CI pins the tool versions the local gate pins', () => {
-  const merge = read('merge-lock.sh')
-  const gitleaks = merge.match(/^gitleaks_version=(\S+)$/m)[1]
-  const cargoDeny = merge.match(/^cargo_deny_version=(\S+)$/m)[1]
+test('every develop commit gets its own full run: no newer push drops a queued one', () => {
+  assert.deepEqual(block(ci, 'concurrency:'), [
+    '  group: ci-${{ github.event.pull_request.number || github.sha }}',
+    "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+  ])
+})
+
+test('check:data, the one check CI cannot run, also runs the tests that need the real data', () => {
+  const { scripts } = JSON.parse(read('../package.json'))
+  const chain = scripts['check:data'].split(' && ')
+  for (const step of ['npm test', 'npm run test:py', 'PBL_REQUIRE_REAL_DATA=1 cargo test --release --locked -p pbl-engine --test realdata']) {
+    assert.ok(chain.includes(step), `check:data does not run ${step}`)
+  }
+  // It still stamps the tree it passed on, for ops/post-check-data-status.sh; `check` leaves no stamp.
+  assert.match(chain[0], /gate-stamp\.sh begin check-data/)
+  assert.match(chain.at(-1), /gate-stamp\.sh end check-data/)
+  assert.doesNotMatch(scripts.check, /gate-stamp/)
+})
+
+test('CI pins the tool versions that ops/ names', () => {
+  const versions = read('tool-versions.sh')
+  const gitleaks = versions.match(/^gitleaks_version=(\S+)$/m)[1]
+  const cargoDeny = versions.match(/^cargo_deny_version=(\S+)$/m)[1]
   const shellcheck = read('ops.test.mjs').match(/const shellcheckVersion = '([^']+)'/)[1]
   const bindgen = read('../tools/build-wasm.mjs').match(/WASM_BINDGEN_VERSION = '([^']+)'/)[1]
   const escapeDots = (v) => v.replace(/\./g, '\\.')
@@ -217,7 +278,7 @@ esac
 const goodRow = `success\towner\tcheck:data passed on tree ${TREE}`
 
 test('data-gate: a pull request with no data or engine path posts pending, then success, and reads no status', () => {
-  const r = gateRun({ files: ['docs/harness/ci.md', 'src/App.tsx', '.github/workflows/ci.yml', 'ops/merge-lock.sh'] })
+  const r = gateRun({ files: ['docs/harness/ci.md', 'src/App.tsx', '.github/workflows/ci.yml', 'ops/original-checkout.sh'] })
   assert.equal(r.status, 0, r.out)
   assert.deepEqual(r.posts.map((p) => p[0]), ['pending', 'success'])
   assert.match(r.posts[1][1], /check:data is not required/)

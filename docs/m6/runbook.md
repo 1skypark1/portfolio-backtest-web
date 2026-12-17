@@ -33,7 +33,10 @@
 
 Cargo는 소스가 그대로면 기존 `pbl` 바이너리를 재사용하므로 파일의 수정 시각도 그대로다. 태그를 체크아웃한 뒤 두 패키지의 릴리스 산출물을 지우고 다시 빌드한다. 이전 태그로 롤백할 때도 같은 절차를 따른다. 선택한 태그가 로컬에 없으면 먼저 `git fetch origin --tags`로 받아 둔다.
 
+시작하기 전에 원본 체크아웃을 쓰는 검사가 없는지 본다. 첫 줄의 `status`가 `free`가 아니면 아래 명령은 거기서 멈춘다. 누가 잡고 있는지 에이전트에게 확인한 뒤 끝나고 다시 한다([원본 체크아웃](../harness/process.md#원본-체크아웃)).
+
 ```bash
+[ "$(ops/original-checkout.sh status)" = free ] &&
 git checkout --detach refs/tags/<태그> &&
 { command -v cargo >/dev/null 2>&1 || . "$HOME/.cargo/env"; } &&
 cargo clean --release --target-dir target -p pbl-gateway -p pbl &&

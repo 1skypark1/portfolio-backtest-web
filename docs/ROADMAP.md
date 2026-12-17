@@ -185,7 +185,7 @@ v1에서 뺀 것: 주문 정정, 소수·금액 주문, 세금 로트별 대사.
 
 - **AGENTS.md(M0 완료):** 실주문, 키, 무장, 대리 로그인을 에이전트가 하지 않는 일로 추가. 계좌·장부 데이터의 커밋과 외부 전송을 승인 항목에 추가. 소유자 tailnet 기기로의 전달은 외부 전송으로 보지 않는다고 명시. 게이트에 cargo 추가.
 - **CONTRACT.md(코드보다 먼저):** §1 `crates/`, 엔진 위치, E2E 경로는 M0에서 고쳤다. §4 밴드·납입·세금은 M3이나 M6 중 먼저 시작하는 쪽의 코드보다 먼저 고친다(`pbl-core`를 공유한다). §8 계획·승인·주문 상태·대사는 M6 코드보다 먼저 M6 S0a에서 기록했다.
-- **게이트:** 무비밀 유지. `rust-toolchain.toml`, cargo test·clippy·deny, 비밀 스캔은 M0에서, 합성 픽스처 Playwright와 wasm 빌드는 M2에서 CI에 넣었다. CI는 2026-12-01에 없앴고(F19, F57) 같은 검사를 로컬 게이트와 `ops/release-check.sh`가 한다.
+- **게이트:** 무비밀 유지. `rust-toolchain.toml`, cargo test·clippy·deny, 비밀 스캔은 M0에서, 합성 픽스처 Playwright와 wasm 빌드는 M2에서 CI에 넣었다. CI는 2026-12-01에 없앴다가(F19, F57) 2026-12-17 공개 전환과 함께 다시 병합 판정이 됐다([ci.md](harness/ci.md), #85). 릴리스 전 확인은 `ops/release-check.sh`가 한다.
 - **주문 기능 빌드 금지:** 지금은 문서 규칙뿐이다(`CONTRACT.md`). 크레이트 하나가 기능을 켜면 feature unification으로 `--workspace` 빌드에 함께 들어가므로, 주문 코드가 처음 생길 때 워크스페이스 분리나 `cargo tree -e features` 검사로 강제한다.
 - **WASM:** `wasm-bindgen` CLI를 직접 쓰고 단일 스레드 Worker로 시작한다. `wasm-pack`은 유지 상태가 불확실하고, `wasm-bindgen-rayon`은 nightly와 COOP/COEP가 필요하다.
 

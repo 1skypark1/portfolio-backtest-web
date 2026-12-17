@@ -276,13 +276,13 @@ test('real template: a Claude brief fills the fixed lines and leaves the nine hu
   assert.ok(lines.includes('- 체크아웃: 지금 시작한 디렉터리(Paradev 워크스페이스의 워크트리), 브랜치 `claude/61-brief-generator`, 기준은 `develop` `91f7635`. `git fetch origin develop` 뒤 `git log -1 origin/develop`이 다르면 `origin/develop`을 merge하고 그 SHA를 기준으로 쓴다. 다른 체크아웃의 파일을 고치지 않는다(아래 병합 단계의 원본 체크아웃 명령만 예외).'));
   assert.ok(lines.includes('- 문서는 한국어, 코드와 주석과 커밋 메시지는 영어. 커밋은 중간에 `Refs #61`, 마지막 커밋에 `Closes #61`, 끝줄 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.'));
   assert.match(brief, /`\/mattpocock-skills:implement #61`을 받은 것처럼/);
-  assert.match(brief, /merge-lock\.sh acquire claude\/61-brief-generator --wait 1800/);
+  assert.match(brief, /`git push -u origin claude\/61-brief-generator`/);
   assert.deepEqual(marks(brief), ['명세', '이 티켓에 필요한 그 밖의 절, history 항목, 마찰 번호',
     '이 티켓이 쓰는 디렉터리와 그 테스트. 병렬 워커와 겹치는 문서 절은 한 워커에만 준다',
     '티켓에 없는, 이 워커에 필요한 사실만. 파일:줄 포인터로. 없으면 "없음"',
     '실제 워크스페이스나 원본 체크아웃에서 확인할 것이 수락 기준에 있으면 그 절차. 없으면 "없음"',
-    '데이터·엔진·계산·게이트웨이·장부·주문·키 경로면: 그 뒤 `data-auditor`(Claude 워커는 Opus high 서브에이전트, Codex 워커는 `data-auditor` 역할 Sol high)', ', 데이터·엔진 경로면 `npm run check:data`',
-    '결정 기록, 마찰 기록 등 이 티켓이 바꾸는 기록', '`probe`(탐침이 있으면)']);
+    '데이터·엔진·계산·게이트웨이·장부·주문·키 경로면: 그 뒤 `data-auditor`(Claude 워커는 Opus high 서브에이전트, Codex 워커는 `data-auditor` 역할 Sol high)', '결정 기록, 마찰 기록 등 이 티켓이 바꾸는 기록',
+    '데이터·엔진 경로면: `bash ~/Projects/portfolio-backtest-web/ops/original-checkout.sh check-data "$(git rev-parse HEAD)" --wait 1800` →', '`probe`(탐침이 있으면)']);
   assert.deepEqual([...brief.matchAll(/<[^<>\n]*>/g)].map((m) => m[0]), ['<pid>', '<noreply@anthropic.com>'], 'no template slot is left unfilled or unmarked');
   assert.equal(marks(render(REAL, { ...realInputs, spec: 32 })).includes('명세'), false);
   assert.match(render(REAL, { ...realInputs, spec: 32 }), /상위 명세 `gh issue view 32 --json body,comments`/);
@@ -294,7 +294,7 @@ test('real template: a Codex brief differs from the Claude brief only in the age
   const only = brief.split('\n').filter((line) => !claudeLines.includes(line));
   const starts = ['# 티켓 #61: 브리프 생성기와 시작 전 검사 (', 'Skill 도구가 없으므로 `~/.claude/pl', '- 체크아웃: 지금 시작한 디렉터리(Paradev ',
     '- 이 세션은 승인과 샌드박스 없이 돈다(`--d', '- 하지 않는 것: force push, 이력', '- 데이터·엔진·계산·게이트웨이·장부·주문·키',
-    '- 문서는 한국어, 코드와 주석과 커밋 메시지는 영', '4. 병합(process.md "구현 세션의 병합'];
+    '- 문서는 한국어, 코드와 주석과 커밋 메시지는 영', '5. 병합(process.md "구현 세션의 병합'];
   assert.deepEqual(only.map((line, i) => line.startsWith(starts[i]) ? starts[i] : line), starts);
   assert.equal(brief.split('\n').length, claudeLines.length + 1, 'the exclusion line is the one added line');
   assert.match(brief, /^# 티켓 #61: .* \(new\), Codex gpt-6\.2-sol high$/m);
@@ -306,8 +306,7 @@ test('real template: a Codex brief differs from the Claude brief only in the age
 
 test('real template: the ticket number positions come from the template and the Codex block', () => {
   assert.deepEqual(numberPositions(REAL).map((regex) => regex.source), ['^# 티켓 #(\\d+)', '`\\/mattpocock-skills:implement #(\\d+)', 'view (\\d+) --json n',
-    '브랜치 `(?:claude|codex)\\/(\\d+)', '`Refs #(\\d+)', '`Closes #(\\d+)', 'acquire (?:claude|codex)\\/(\\d+)',
-    '--ff-only (?:claude|codex)\\/(\\d+)', '커밋\\(`Closes #(\\d+)', 'push (?:claude|codex)\\/(\\d+)', 'release (?:claude|codex)\\/(\\d+)']);
+    '브랜치 `(?:claude|codex)\\/(\\d+)', '`Refs #(\\d+)', '`Closes #(\\d+)', 'origin (?:claude|codex)\\/(\\d+)']);
 });
 
 test('CLI: help, and new and check on the real template without gh', () => {
