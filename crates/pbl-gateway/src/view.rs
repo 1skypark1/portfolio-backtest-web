@@ -88,6 +88,14 @@ pub struct PendingTarget {
     pub effective_at: Millis,
 }
 
+/// What the first reconcile saw on the lists when it stopped at orders (L8). The holdings may have lacked these fills (R7).
+#[derive(Clone, Debug)]
+pub struct FirstHalt {
+    pub at: Millis,
+    /// The filled quantity per order. The ledger does not say when an order was filled.
+    pub fills: BTreeMap<String, u64>,
+}
+
 #[derive(Clone, Default)]
 pub struct LedgerView {
     pub head_seq: u64,
@@ -117,6 +125,8 @@ pub struct LedgerView {
     pub baseline: Option<Baseline>,
     pub last_reconcile: Option<ReconcileRec>,
     pub has_reconcile: bool,
+    /// The first reconcile, when it stopped at orders (L8).
+    pub first_halt: Option<FirstHalt>,
     pub reconciles: Vec<ReconcileRec>,
     pub checks: Vec<CheckRec>,
     pub fills: Vec<FillRec>,
@@ -673,6 +683,13 @@ impl LedgerView {
                 .iter()
                 .map(|(id, filled)| (id.clone(), *filled)),
         );
+        // no other reconcile has this code
+        if r.codes.contains(&Code::UnknownOrder) {
+            self.first_halt = Some(FirstHalt {
+                at,
+                fills: self.order_fills.clone(),
+            });
+        }
         // Every reconcile, including one that stopped at the first-reconcile rule (L8), is the baseline of the next: what it saw is
         // what the next one is compared with. Whether an unexplained change is accepted is the owner's (`POSITION_ACK`).
         if let Some(s) = self.snapshot_by_hash(&r.snapshot_hash).cloned() {

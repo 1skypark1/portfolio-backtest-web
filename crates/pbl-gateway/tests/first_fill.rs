@@ -1,0 +1,304 @@
+//! Section 8.9 R7 at the first reconcile (L8, issue #94): it has no baseline to compare with, so one look cannot tell whether the
+//! holdings have a fill that the order lists show. The holdings get `listGraceSec` to catch up with it, as with any other fill.
+
+mod common;
+
+use common::*;
+use pbl_account::code::Code;
+use pbl_gateway::engine::CheckReport;
+use pbl_gateway::ops::Refusal;
+use pbl_gateway::schedule::CheckKind;
+use pbl_toss_fake::Scenario;
+
+const SIDES: [&str; 2] = ["BUY", "SELL"];
+
+async fn started() -> Harness {
+    let h = start(Scenario::baseline_fixed(T0)).await;
+    h.gw.propose_target(target_3()).unwrap();
+    h.past_first_reconcile_grace();
+    h
+}
+
+/// The lists show the order filled up to `filled`, and the holdings do not move.
+fn only_the_lists_show(h: &Harness, id: &str, filled: i64) {
+    let before = h.ctl.holding_qty("SPY");
+    h.ctl.fill_order(id, filled, "500.00");
+    h.ctl.set_holding("SPY", before, "480.00");
+}
+
+/// The holdings move by one share of a `side` order.
+fn the_holdings_follow(h: &Harness, side: &str) {
+    let held = h.ctl.holding_qty("SPY");
+    let moved = if side == "BUY" { 1 } else { -1 };
+    h.ctl.set_holding("SPY", held + moved, "480.00");
+}
+
+async fn ack_order(h: &Harness, id: &str) {
+    let (gw, id) = (h.gw.clone(), id.to_string());
+    tokio::task::spawn_blocking(move || gw.ack_order(&id).unwrap())
+        .await
+        .unwrap()
+}
+
+async fn resume(h: &Harness) -> Result<CheckReport, Refusal> {
+    let gw = h.gw.clone();
+    tokio::task::spawn_blocking(move || gw.resume(&[Code::UnknownOrder], false))
+        .await
+        .unwrap()
+}
+
+async fn refused(h: &Harness) {
+    let refusal = resume(h).await.expect_err("refused");
+    assert_eq!(refusal.reason, "reconcile-not-ok");
+}
+
+fn position_unexplained(h: &Harness) -> bool {
+    h.gw.core.lock().unwrap().view.halt.position_unexplained
+}
+
+/// The first reconcile stops at an order of today with one share filled, which only the lists show.
+async fn stopped_at_a_fill(side: &str) -> (Harness, String) {
+    let h = started().await;
+    let id = h.ctl.inject_manual_order("SPY", side, 1, "500.00");
+    only_the_lists_show(&h, &id, 1);
+    h.advance(1_000);
+    assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(false));
+    assert_eq!(h.halt_codes(), vec![Code::UnknownOrder]);
+    (h, id)
+}
+
+/// The order of the issue: the owner acks and resumes ten seconds later, while the holdings lack the share.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fill_that_halts_the_first_reconcile_holds_the_resume_back() {
+    for side in SIDES {
+        let (h, id) = stopped_at_a_fill(side).await;
+        h.advance(10_000);
+        ack_order(&h, &id).await;
+        refused(&h).await;
+        assert_eq!(h.count("PLAN_PROPOSED"), 0, "{side}");
+        // the ack did not start the wait over: it runs from the first reconcile
+        h.advance(109_000);
+        refused(&h).await;
+        h.advance(1_000);
+        resume(&h).await.unwrap();
+        assert!(!position_unexplained(&h), "{side}");
+    }
+}
+
+/// The wait outlives the process: the ledger has the first reconcile's time and fills, so a restart neither ends the wait nor starts
+/// it over, whether the owner acks before or after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_inside_the_wait_keeps_the_rest_of_it() {
+    for (side, ack_first) in [
+        ("BUY", true),
+        ("SELL", true),
+        ("BUY", false),
+        ("SELL", false),
+    ] {
+        let (h, id) = stopped_at_a_fill(side).await;
+        h.advance(10_000);
+        if ack_first {
+            ack_order(&h, &id).await;
+        }
+        let h = h.restart();
+        if !ack_first {
+            ack_order(&h, &id).await;
+        }
+        refused(&h).await;
+        h.advance(109_000);
+        refused(&h).await;
+        h.advance(1_000);
+        resume(&h).await.unwrap();
+    }
+}
+
+const DAY_MS: i64 = 86_400_000;
+const HALF_AN_HOUR: i64 = 30 * 60_000;
+
+/// An order placed the day before the ledger was created, filled just now. It is on the CLOSED list only, so it does not stop the
+/// first reconcile (L8). The holdings lack its share.
+fn older_order_filled_now(h: &Harness, side: &str) -> String {
+    let id = h.ctl.inject_manual_order("SPY", side, 1, "500.00");
+    h.ctl.edit_order(&id, |o| o.ordered_at_ms -= DAY_MS);
+    only_the_lists_show(h, &id, 1);
+    id
+}
+
+/// The first reconcile stops at another order, which has no fill. The older one is in `RECONCILE.unrecordedFills`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_fill_of_an_order_that_is_no_target_holds_the_resume_back() {
+    for side in SIDES {
+        let h = started().await;
+        older_order_filled_now(&h, side);
+        let target = h.ctl.inject_manual_order("TLT", "BUY", 1, "90.00");
+        h.advance(1_000);
+        assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(false));
+        assert_eq!(h.gw.ack_list().len(), 1, "{side}");
+        h.advance(10_000);
+        ack_order(&h, &target).await;
+        refused(&h).await;
+        h.advance(110_000);
+        resume(&h).await.unwrap();
+    }
+}
+
+/// The control: the older order was filled the day before too. The holdings had longer than `listGraceSec` for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_old_fill_of_an_order_that_is_no_target_does_not_hold_the_resume_back() {
+    let h = started().await;
+    let id = older_order_filled_now(&h, "BUY");
+    h.ctl
+        .edit_order(&id, |o| o.filled_at_ms = Some(T0 - DAY_MS + 60_000));
+    let target = h.ctl.inject_manual_order("TLT", "BUY", 1, "90.00");
+    h.advance(1_000);
+    assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(false));
+    ack_order(&h, &target).await;
+    resume(&h).await.unwrap();
+}
+
+/// Nothing stops the first reconcile, and the same check would make a plan. The fill puts both off until the wait is over.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_fill_puts_off_a_first_reconcile_that_nothing_halts() {
+    for (side, restart) in [
+        ("BUY", false),
+        ("SELL", false),
+        ("BUY", true),
+        ("SELL", true),
+    ] {
+        let mut h = started().await;
+        older_order_filled_now(&h, side);
+        h.advance(1_000);
+        let r = h.check(CheckKind::Regular).await;
+        assert!(r.reconcile_deferred, "{side}: {r:?}");
+        assert!(r.codes.contains(&Code::ReconcileStale), "{side}: {r:?}");
+        assert_eq!((h.count("RECONCILE"), h.count("PLAN_PROPOSED")), (0, 0));
+        assert!(h.halt_codes().is_empty(), "{side}");
+
+        if restart {
+            // no `RECONCILE` has the fill yet, so the wait starts over
+            h.advance(60_000);
+            h = h.restart();
+            assert!(h.check(CheckKind::Regular).await.reconcile_deferred);
+        }
+        h.advance(60_000);
+        assert!(h.check(CheckKind::Regular).await.reconcile_deferred);
+        // the holdings catch up, and the first baseline has the share: there is nothing to report
+        the_holdings_follow(&h, side);
+        h.advance(60_000);
+        let r = h.check(CheckKind::Regular).await;
+        assert_eq!(r.reconcile_ok, Some(true), "{side}: {r:?}");
+        assert!(r.plan_hash.is_some(), "{side}: {r:?}");
+        h.advance(HALF_AN_HOUR);
+        let r = h.check(CheckKind::Regular).await;
+        assert_eq!(r.reconcile_ok, Some(true), "{side}: {r:?}");
+    }
+}
+
+/// The controls: no order at all, and an older order whose fill is from the day before. The first reconcile is as quick as ever.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_first_reconcile_without_a_new_fill_waits_for_nothing() {
+    for old_order in [false, true] {
+        let h = started().await;
+        if old_order {
+            let id = older_order_filled_now(&h, "BUY");
+            h.ctl
+                .edit_order(&id, |o| o.filled_at_ms = Some(T0 - DAY_MS + 60_000));
+        }
+        h.advance(1_000);
+        let r = h.check(CheckKind::Regular).await;
+        assert_eq!(r.reconcile_ok, Some(true), "{r:?}");
+        assert!(r.plan_hash.is_some(), "{r:?}");
+    }
+}
+
+/// The share arrives inside the wait. The baseline has its fill already, so no order explains the change: it is reported like any
+/// other one, and no plan is made before the owner has accepted it.
+#[tokio::test(flavor = "multi_thread")]
+async fn holdings_that_catch_up_inside_the_wait_are_reported() {
+    for side in SIDES {
+        let (h, id) = stopped_at_a_fill(side).await;
+        h.advance(10_000);
+        ack_order(&h, &id).await;
+        the_holdings_follow(&h, side);
+        refused(&h).await;
+        h.advance(120_000);
+        refused(&h).await;
+        assert!(position_unexplained(&h), "{side}");
+        h.gw.ack_position().unwrap();
+        resume(&h).await.unwrap();
+        assert_eq!(h.count("PLAN_PROPOSED"), 0, "{side}");
+    }
+}
+
+/// The service died between the events of the first reconcile (an older ledger wrote them one by one), so it runs again on an order
+/// that the ledger knows. The fill is in `RECONCILE.unrecordedFills`, and it waits all the same, also after one more restart.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_first_reconcile_that_runs_again_waits_too() {
+    use pbl_account::event::{Event, ExternalOrder, Halt, HaltBy};
+    use pbl_account::order::OrderState;
+    use pbl_account::snapshot::Side;
+    let h = started().await;
+    let id = h.ctl.inject_manual_order("SPY", "BUY", 1, "500.00");
+    only_the_lists_show(&h, &id, 1);
+    {
+        let now = h.gw.clock.now();
+        let halt = Event::Halt(Halt {
+            codes: vec![Code::UnknownOrder],
+            by: HaltBy::System,
+            order_ids: Some(vec![id.clone()]),
+        });
+        let order = Event::ExternalOrder(ExternalOrder {
+            order_id: id.clone(),
+            symbol: "SPY".into(),
+            side: Side::Buy,
+            qty: 1,
+            filled_qty: 1,
+            state: OrderState::Filled,
+            ordered_at: now,
+        });
+        let mut core = h.gw.core.lock().unwrap();
+        core.commit_all(now, &[halt, order]).unwrap();
+    }
+    let h = h.restart();
+    h.advance(1_000);
+    assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(false));
+    let h = h.restart();
+    h.advance(10_000);
+    ack_order(&h, &id).await;
+    refused(&h).await;
+    h.advance(110_000);
+    resume(&h).await.unwrap();
+}
+
+/// The control: the first reconcile stops at a live order without a fill. There is nothing to wait for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_halt_without_a_fill_does_not_hold_the_resume_back() {
+    let h = started().await;
+    let id = h.ctl.inject_manual_order("SPY", "BUY", 1, "500.00");
+    h.advance(1_000);
+    assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(false));
+    let h = h.restart();
+    ack_order(&h, &id).await;
+    resume(&h).await.unwrap();
+}
+
+/// The cost: the holdings had the share all along, which one look cannot tell. The fill waits once, and nothing is reported.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fill_that_the_holdings_have_already_waits_once() {
+    for side in SIDES {
+        let h = started().await;
+        let id = h.ctl.inject_manual_order("SPY", side, 1, "500.00");
+        h.ctl.fill_order(&id, 1, "500.00"); // moves the holdings too
+        h.advance(1_000);
+        assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(false));
+        ack_order(&h, &id).await;
+        h.advance(119_000);
+        refused(&h).await;
+        h.advance(1_000);
+        resume(&h).await.unwrap();
+        assert!(!position_unexplained(&h), "{side}");
+        h.advance(HALF_AN_HOUR);
+        let r = h.check(CheckKind::Regular).await;
+        assert!(r.plan_hash.is_some(), "{side}: {r:?}");
+    }
+}

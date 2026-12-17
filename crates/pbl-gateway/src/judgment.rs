@@ -24,7 +24,7 @@
 use crate::broker::{FillInfo, Observation, OrderLists, ReadFail};
 use crate::nytime;
 use crate::schedule::{DayFacts, due_reason};
-use crate::view::{LedgerState, OrderRec, breached_set};
+use crate::view::{LedgerState, LedgerView, OrderRec, breached_set};
 use pbl_account::canon;
 use pbl_account::code::{Code, Kind as CodeKind};
 use pbl_account::config::Config;
@@ -478,6 +478,14 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
             view.external_order_ids(),
             hash.to_string(),
         ) {
+            note_first_fills(
+                view,
+                creation_date,
+                &fr.targets,
+                lists,
+                now,
+                &mut j.fill_waits,
+            );
             // `HALT`, `EXTERNAL_ORDER`s, `RECONCILE`: designed to be safe when only a prefix reaches the ledger, and now all or none
             j.events = fr.events;
             attention(view, now, &mut j);
@@ -485,6 +493,8 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
             j.unexplained_waits = waits;
             return j;
         }
+        // nothing to stop at: the regular reconcile below is the first one, and a fill that waits puts it off
+        note_first_fills(view, creation_date, &[], lists, now, &mut j.fill_waits);
     }
 
     let ledger_orders = view.ledger_orders();
@@ -1044,6 +1054,62 @@ pub(crate) fn note_listed_fill(
     } else if ahead {
         wait_for_fill(waits, order_id, filled_qty, now);
     }
+}
+
+/// Takes the fills that the first reconcile (L8) sees into the waits (R7). It has no baseline, so nothing says whether the holdings
+/// have them: the fill of every order that it stops at waits, also one that the holdings have already. So does the fill of an older
+/// order, unless the broker says that it was filled before the day the ledger was created. The first reconcile comes `listGraceSec`
+/// after that or later, so the holdings have had their time for such a fill.
+fn note_first_fills(
+    view: &dyn LedgerState,
+    creation_date: TradingDate,
+    targets: &[String],
+    lists: &OrderLists,
+    now: Millis,
+    waits: &mut FillWaits,
+) {
+    let ledger_orders = view.ledger_orders();
+    for b in &lists.orders {
+        // the ledger knows the order when the first reconcile runs again
+        let last_listed = ledger_orders
+            .iter()
+            .find(|l| l.order_id == b.order_id)
+            .map(|l| l.listed_fill);
+        let filled_day = lists.fills.get(&b.order_id).and_then(|i| i.filled_day);
+        let may_lag = b.filled_qty > 0
+            && (targets.contains(&b.order_id) || filled_day.is_none_or(|d| d >= creation_date));
+        note_listed_fill(
+            waits,
+            &b.order_id,
+            b.filled_qty,
+            last_listed,
+            None,
+            may_lag,
+            now,
+        );
+    }
+}
+
+/// The waits that a starting gateway takes over from the ledger (R7): those of a first reconcile that stopped at orders less than
+/// `listGraceSec` ago. The ledger does not say which of its fills were old ones, so each of them has the rest of the wait. A fill that
+/// the lists have taken back since has none: what they show next has a wait of its own ([`note_listed_fill`]).
+pub fn fill_waits_at_start(view: &LedgerView, cfg: &Config, now: Millis) -> FillWaits {
+    let Some(first) = view.first_halt.as_ref() else {
+        return FillWaits::new();
+    };
+    if !in_grace(first.at, cfg, now) {
+        return FillWaits::new();
+    }
+    let wait = FillWait {
+        since: first.at,
+        began_for: ListedChange::NewFill,
+    };
+    let still_listed = |id: &str, qty: u64| view.order_fills.get(id).is_some_and(|&q| q >= qty);
+    let filled = first.fills.iter().filter(|(_, qty)| **qty > 0);
+    filled
+        .filter(|(id, qty)| still_listed(id, **qty))
+        .map(|(id, &qty)| (id.clone(), BTreeMap::from([(qty, wait)])))
+        .collect()
 }
 
 /// Whether the lists show more of the order than a take-back left: one that still has its wait, or whose first share back has one (a fill
