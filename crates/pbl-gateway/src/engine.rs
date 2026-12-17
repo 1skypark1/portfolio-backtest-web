@@ -10,7 +10,7 @@ use crate::broker::{Broker, Observation, OrderLists, ReadFail};
 use crate::clock::GwClock;
 use crate::core::Core;
 use crate::judgment::{
-    ChangeWait, FillWait, PlanJudgment, PlanJudgmentInput, ReconcileJudgmentInput, Stamped,
+    ChangeWait, FillWaits, PlanJudgment, PlanJudgmentInput, ReconcileJudgmentInput, Stamped,
     check_record, closes_to_ask, judge_observation, judge_plan, judge_read_failure, judge_reads,
     judge_reconcile, judge_settlement, judge_target, may_notify,
 };
@@ -83,9 +83,9 @@ pub struct Gateway {
     unexplained_waits: Mutex<BTreeMap<String, ChangeWait>>,
     /// The orders that the baseline did not see although they are older, with the fill each first showed (R5). In memory.
     late_orders: Mutex<BTreeMap<String, u64>>,
-    /// The listed fills that the holdings may lack, per order id (R7). In memory. A restart starts the wait of a fill that the
+    /// The listed fills that the holdings may lack (R7). In memory. A restart starts the wait of a fill that the
     /// baseline does not have over. The wait of a fill that is in the baseline already is lost (the limits of R7).
-    pub(crate) fill_waits: Mutex<BTreeMap<String, FillWait>>,
+    pub(crate) fill_waits: Mutex<FillWaits>,
 }
 
 pub fn random<const N: usize>() -> [u8; N] {

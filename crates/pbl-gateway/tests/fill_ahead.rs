@@ -165,6 +165,34 @@ async fn holdings_that_catch_up_before_a_reconcile_end_the_wait() {
     assert_eq!(r.reconcile_ok, Some(true), "{r:?}");
 }
 
+/// The baseline has the first share of two, and the second one shows on the lists while the first is waited for. One share arrives. It
+/// explains the second fill, but nothing says that the first one is in the holdings.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fill_that_grows_does_not_end_the_wait_for_its_first_share() {
+    let h = started().await;
+    assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(true));
+    h.advance(1_000);
+    let gone = h.ctl.inject_manual_order("TLT", "BUY", 1, "90.00");
+    assert_eq!(check_after(&h, HALF_AN_HOUR).await.reconcile_ok, Some(true));
+    h.ctl.remove_order(&gone);
+    h.advance(HALF_AN_HOUR - 10_000);
+    let bought = h.ctl.inject_manual_order("SPY", "BUY", 2, "500.00");
+    fill_on_the_lists_only(&h, &bought, 1);
+    assert_eq!(check_after(&h, 10_000).await.reconcile_ok, Some(false));
+    h.advance(10_000);
+    ack_order(&h, &gone).await;
+    h.gw.ack_position().unwrap();
+
+    fill_on_the_lists_only(&h, &bought, 2);
+    assert!(check_after(&h, 10_000).await.reconcile_deferred);
+    holdings_get(&h, 1);
+    h.advance(10_000);
+    let refused = resume(&h, Code::ReconcileMismatch).await;
+    assert_eq!(reason(refused), "reconcile-not-ok");
+    h.advance(90_000);
+    resume(&h, Code::ReconcileMismatch).await.unwrap();
+}
+
 /// The limit of R7: the wait is in memory, so a restart after the fill got into the baseline ends it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restart_ends_the_wait_for_a_fill_in_the_baseline() {

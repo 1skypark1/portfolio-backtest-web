@@ -86,13 +86,23 @@ async fn an_ack_with_nothing_reported_is_refused_and_says_why() {
     let waiting = (Some(Code::ReconcileStale), "still-waiting");
     assert_eq!(refusal(&h), waiting);
 
+    // a check that could not read the broker says nothing of the change, so it still waits
+    h.ctl
+        .add_fault(pbl_toss_fake::Fault::server_error().times(50));
+    h.advance(10_000);
+    let r = h.check(CheckKind::Regular).await;
+    assert!(!r.codes.contains(&Code::ReconcileStale), "{:?}", r.codes);
+    h.ctl.clear_faults();
+    assert_eq!(refusal(&h), waiting);
+
     // the ledger says so too, not only the memory
     let h = h.restart();
     assert_eq!(refusal(&h), waiting);
 
     // the refused ack accepted nothing: the change is reported, and then the ack is taken, once
     h.advance(30 * 60_000);
-    assert!(h.check(CheckKind::Regular).await.reconcile_deferred);
+    let r = h.check(CheckKind::Regular).await;
+    assert!(r.reconcile_deferred, "{r:?}");
     h.advance(30 * 60_000);
     let r = h.check(CheckKind::Regular).await;
     assert!(r.proposed.is_empty(), "{:?}", r.proposed);

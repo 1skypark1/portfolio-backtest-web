@@ -242,7 +242,8 @@ impl Gateway {
             let baseline = core.view.baseline.as_ref();
             let in_baseline = baseline.and_then(|b| b.order_fills.get(order_id)).copied();
             if b.filled_qty > listed.min(in_baseline).unwrap_or(0) {
-                wait_for_fill(&mut self.fill_waits.lock().unwrap(), b, now);
+                let mut waits = self.fill_waits.lock().unwrap();
+                wait_for_fill(&mut waits, order_id, b.filled_qty, now);
             }
         }
         // the halts' codes are read before the commit; neither the rebase nor an ack changes them

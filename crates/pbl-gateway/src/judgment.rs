@@ -245,19 +245,10 @@ pub fn judge_observation(
     Ok(Stamped { snapshot, hash })
 }
 
-/// A listed fill whose share the holdings may not show yet (R7). They get `listGraceSec` from its first sight to catch up.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FillWait {
-    /// The filled quantity of the order when the wait began. More of it is a new share with a wait of its own.
-    pub filled_qty: u64,
-    pub since: Millis,
-}
-
-impl FillWait {
-    fn runs(&self, cfg: &Config, now: Millis) -> bool {
-        in_grace(self.since, cfg, now)
-    }
-}
+/// The listed fills that the holdings may not show yet (R7): per order id, each filled quantity that the lists showed, with the time
+/// it was first seen. The holdings get `listGraceSec` from then on to catch up with it. Every quantity has its own wait, because the
+/// holdings that catch up with a later share say nothing of an earlier one.
+pub type FillWaits = BTreeMap<String, BTreeMap<u64, Millis>>;
 
 /// R7: less than `listGraceSec` has passed since `since`.
 fn in_grace(since: Millis, cfg: &Config, now: Millis) -> bool {
@@ -268,9 +259,9 @@ fn in_grace(since: Millis, cfg: &Config, now: Millis) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChangeWait {
     pub since: Millis,
-    /// The quantity that was not explained.
-    pub unexplained_qty: i64,
-    /// The quantity that the lists explained.
+    /// How far the holdings had moved.
+    pub delta_qty: i64,
+    /// How much of it the lists explained.
     pub explained_qty: i64,
     /// The baseline that both were counted from.
     pub baseline_at: Millis,
@@ -281,18 +272,21 @@ pub struct ChangeWait {
 
 impl ChangeWait {
     /// Whether the change that this wait began for is settled, so what is unexplained now came after it: the lists have explained
-    /// as much since, or it was reported (a `RECONCILE` moved the baseline) and the owner has accepted the report.
+    /// as much since, the holdings have moved back by as much (they caught up with a fill that the lists showed first), or it was
+    /// reported (a `RECONCILE` moved the baseline) and the owner has accepted the report.
     fn settled(&self, row: &PositionRow, baseline_at: Millis, report_open: bool) -> bool {
         if baseline_at != self.baseline_at {
             return !report_open;
         }
-        let explained_since = row.explained_qty - self.explained_qty;
-        if self.unexplained_qty > 0 {
-            explained_since >= self.unexplained_qty
-        } else {
-            explained_since <= self.unexplained_qty
-        }
+        let unexplained = self.delta_qty - self.explained_qty;
+        let covers =
+            |moved: i64| moved.signum() == unexplained.signum() && moved.abs() >= unexplained.abs();
+        covers(row.explained_qty - self.explained_qty) || covers(self.delta_qty - row.delta_qty)
     }
+}
+
+fn any_in_grace(waits: &BTreeMap<u64, Millis>, cfg: &Config, now: Millis) -> bool {
+    waits.values().any(|since| in_grace(*since, cfg, now))
 }
 
 /// Everything the reconcile judgment decides from.
@@ -309,8 +303,8 @@ pub struct ReconcileJudgmentInput<'a> {
     /// The late orders seen so far: the orders that the baseline did not see although they are older, with the fill each first
     /// showed. That fill counts as part of the baseline holdings; any more came after the baseline (R5). Kept in memory by the caller.
     pub late_orders: &'a BTreeMap<String, u64>,
-    /// The listed fills that the holdings may lack, per order id (R7). Kept in memory by the caller.
-    pub fill_waits: &'a BTreeMap<String, FillWait>,
+    /// The listed fills that the holdings may lack (R7). Kept in memory by the caller.
+    pub fill_waits: &'a FillWaits,
 }
 
 /// The reconcile judgment's answer.
@@ -325,12 +319,12 @@ pub struct ReconcileJudgment {
     /// A holding change that no listed order explains yet, or a fill that the holdings may not have yet, is waited for (R7): no
     /// `RECONCILE` is in `events`.
     pub deferred: bool,
-    /// The wait start of each symbol after this judgment (R7).
+    /// The position changes that the lists do not explain after this judgment (R7).
     pub unexplained_waits: BTreeMap<String, ChangeWait>,
     /// The late orders after this judgment (R5).
     pub late_orders: BTreeMap<String, u64>,
     /// The listed fills that the holdings may lack after this judgment (R7).
-    pub fill_waits: BTreeMap<String, FillWait>,
+    pub fill_waits: FillWaits,
 }
 
 /// R8: the basis points `avg` is away from `reference`.
@@ -516,7 +510,7 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
         let positions = &out.event.positions;
         track_fill_waits(b, &lists.orders, positions, cfg, now, &mut j.fill_waits);
     }
-    let holdings_may_lag = j.fill_waits.values().any(|w| w.runs(cfg, now));
+    let holdings_may_lag = j.fill_waits.values().any(|w| any_in_grace(w, cfg, now));
 
     let by_id: BTreeMap<&str, &BrokerOrder> = lists
         .orders
@@ -949,7 +943,7 @@ fn track_late_orders(
     cfg: &Config,
     now: Millis,
     late: &mut BTreeMap<String, u64>,
-    waits: &mut BTreeMap<String, FillWait>,
+    waits: &mut FillWaits,
 ) {
     let missed = view
         .baseline()
@@ -960,13 +954,7 @@ fn track_late_orders(
             // after a restart the ledger still knows what an earlier check saw
             let filled_qty = view.order(id).map_or(shown, |o| o.tracked.filled_qty);
             if filled_qty > 0 {
-                waits.insert(
-                    id.clone(),
-                    FillWait {
-                        filled_qty,
-                        since: now,
-                    },
-                );
+                wait_for_fill(waits, id, filled_qty, now);
             }
             filled_qty
         });
@@ -975,18 +963,16 @@ fn track_late_orders(
     }
     // An order that drops off the lists during its wait is the same one when it comes back, and an order whose wait is over is kept
     // while it is late, or it would wait again at every check.
-    late.retain(|id, _| missed.contains_key(id) || waits.get(id).is_some_and(|w| w.runs(cfg, now)));
+    late.retain(|id, _| {
+        missed.contains_key(id) || waits.get(id).is_some_and(|w| any_in_grace(w, cfg, now))
+    });
 }
 
-/// Starts the wait for the fill that the lists show of an order (R7). A wait that the order has for this fill already goes on.
-pub(crate) fn wait_for_fill(waits: &mut BTreeMap<String, FillWait>, b: &BrokerOrder, now: Millis) {
-    let seen = FillWait {
-        filled_qty: b.filled_qty,
-        since: now,
-    };
-    let wait = waits.entry(b.order_id.clone()).or_insert(seen);
-    if b.filled_qty > wait.filled_qty {
-        *wait = seen;
+/// Starts the wait for the fill that the lists show of an order (R7). A wait that the order has for as much of it or more goes on.
+pub(crate) fn wait_for_fill(waits: &mut FillWaits, order_id: &str, filled_qty: u64, now: Millis) {
+    let of_order = waits.entry(order_id.to_string()).or_default();
+    if of_order.range(filled_qty..).next().is_none() {
+        of_order.insert(filled_qty, now);
     }
 }
 
@@ -1000,7 +986,7 @@ fn track_fill_waits(
     positions: &[PositionRow],
     cfg: &Config,
     now: Millis,
-    waits: &mut BTreeMap<String, FillWait>,
+    waits: &mut FillWaits,
 ) {
     let ahead = |b: &BrokerOrder| {
         let missing = positions
@@ -1015,15 +1001,19 @@ fn track_fill_waits(
         b.filled_qty > baseline.fill_of(b) && behind
     };
     for b in orders.iter().filter(|b| ahead(b)) {
-        wait_for_fill(waits, b, now);
+        wait_for_fill(waits, &b.order_id, b.filled_qty, now);
     }
-    waits.retain(|id, w| {
+    waits.retain(|id, of_order| {
         let listed = orders.iter().find(|b| b.order_id == *id);
-        let caught_up = |b: &BrokerOrder| {
-            baseline.fill_of(b) < w.filled_qty && w.filled_qty <= b.filled_qty && !ahead(b)
+        let caught_up = |b: &BrokerOrder, qty: u64| {
+            baseline.fill_of(b) < qty && qty <= b.filled_qty && !ahead(b)
         };
         // a fill still ahead keeps its first sight, or it would wait again at every check
-        listed.is_some_and(ahead) || (w.runs(cfg, now) && !listed.is_some_and(caught_up))
+        of_order.retain(|&qty, since| {
+            listed.is_some_and(ahead)
+                || (in_grace(*since, cfg, now) && !listed.is_some_and(|b| caught_up(b, qty)))
+        });
+        !of_order.is_empty()
     });
 }
 
@@ -1050,7 +1040,7 @@ fn defer_unexplained(
     for (symbol, row) in &unexplained {
         let seen = |restarted| ChangeWait {
             since: now,
-            unexplained_qty: row.delta_qty - row.explained_qty,
+            delta_qty: row.delta_qty,
             explained_qty: row.explained_qty,
             baseline_at,
             restarted,

@@ -22,7 +22,7 @@ use pbl_account::target::{Policy, Rule, Target, TargetAsset};
 use pbl_account::time::{Millis, TradingDate};
 use pbl_gateway::broker::{FillInfo, Observation, OrderLists, ReadFail};
 use pbl_gateway::judgment::{
-    ChangeWait, CloseAsk, FillWait, PlanJudgment, PlanJudgmentInput, ReconcileJudgment,
+    ChangeWait, CloseAsk, FillWaits, PlanJudgment, PlanJudgmentInput, ReconcileJudgment,
     ReconcileJudgmentInput, check_record, closes_to_ask, judge_observation, judge_plan,
     judge_read_failure, judge_reads, judge_reconcile, judge_settlement, judge_target, order_window,
 };
@@ -184,7 +184,7 @@ struct Run {
     now: Millis,
     unexplained_waits: BTreeMap<String, ChangeWait>,
     late_orders: BTreeMap<String, u64>,
-    fill_waits: BTreeMap<String, FillWait>,
+    fill_waits: FillWaits,
 }
 
 impl Run {
@@ -970,6 +970,36 @@ fn r7_the_wait_starts_over_when_the_lists_explain_the_change_it_began_for() {
     }
 }
 
+/// The mirror image: the lists show a fill first, and the holdings settle it. What is unexplained then is a later change, whether the
+/// lists or the holdings show that one first.
+#[test]
+fn r7_the_wait_starts_over_when_the_holdings_settle_the_change_it_began_for() {
+    for (side, first, held, listed) in [
+        (Side::Buy, 5, 6, 2),
+        (Side::Buy, 5, 7, 1),
+        (Side::Sell, 5, 4, 2),
+        (Side::Sell, 5, 3, 1),
+    ] {
+        let view = reconciled(&[("AAA", 5)], vec![]);
+        let mut run = Run::new(view, &[("AAA", first)], "2000-01-03T15:00:00.000Z");
+        let order = |f| broker_order("X1", "AAA", side, 5, f, "2000-01-03T14:59:50.000Z");
+        run.lists.orders = vec![order(1)];
+        let j = run.judge();
+        assert!(j.deferred);
+
+        run.next(j, "2000-01-03T15:30:00.000Z", &[("AAA", held)]);
+        run.lists.orders = vec![order(listed)];
+        let j = run.judge();
+        assert!(j.deferred, "{side:?}, {held} held with {listed} listed");
+        run.next(j, "2000-01-03T16:00:00.000Z", &[("AAA", held)]);
+        assert_eq!(
+            run.judge().reconcile_ok,
+            Some(false),
+            "and then it is reported"
+        );
+    }
+}
+
 /// The order `X1`, placed before the baseline that did not see it, now listed with `filled` of 5 shares.
 fn late_order(filled: u64) -> BrokerOrder {
     broker_order(
@@ -1028,7 +1058,7 @@ fn r7_a_late_fill_waits_to_the_end_of_the_grace_and_no_longer() {
 }
 
 #[test]
-fn r7_only_a_fill_of_an_order_older_than_the_baseline_waits() {
+fn r7_an_older_order_without_a_fill_and_a_newer_one_that_the_holdings_show_wait_for_nothing() {
     let view = reconciled(&[("AAA", 5)], vec![]);
     let mut run = Run::new(view, &[("AAA", 5)], "2000-01-03T15:00:00.000Z");
     run.lists.orders = vec![late_order(0)];
@@ -1115,6 +1145,26 @@ fn r5_more_of_a_late_fill_is_a_change_since_the_baseline() {
         run.next(j, "2000-01-03T15:04:00.000Z", &[("AAA", held)]);
         assert_eq!(run.judge().reconcile_ok, Some(false), "and then R5");
     }
+}
+
+/// Each share that the lists show first has its own wait: the holdings that catch up with the later one say nothing of the first.
+#[test]
+fn r7_more_of_a_late_fill_does_not_end_the_wait_for_the_first_of_it() {
+    let view = reconciled(&[("AAA", 5)], vec![]);
+    let mut run = Run::new(view, &[("AAA", 5)], "2000-01-03T15:00:00.000Z");
+    run.lists.orders = vec![late_order(2)];
+    let j = run.judge();
+    assert!(j.deferred);
+    run.next(j, "2000-01-03T15:00:10.000Z", &[("AAA", 5)]);
+    run.lists.orders = vec![late_order(3)];
+    let j = run.judge();
+    assert!(j.deferred);
+
+    run.next(j, "2000-01-03T15:00:20.000Z", &[("AAA", 6)]);
+    let j = run.judge();
+    assert!(j.deferred, "the first 2 were seen 20 s ago");
+    run.next(j, "2000-01-03T15:02:00.000Z", &[("AAA", 6)]);
+    assert_eq!(run.judge().reconcile_ok, Some(true));
 }
 
 #[test]

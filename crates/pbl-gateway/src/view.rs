@@ -333,17 +333,14 @@ impl LedgerView {
         }
     }
 
-    /// R7: the last check put its reconcile off. It wrote its `SNAPSHOT` without a `RECONCILE` and recorded `RECONCILE_STALE`.
+    /// R7: the last check that read the broker put its reconcile off. It wrote its `SNAPSHOT` without a `RECONCILE` and recorded
+    /// `RECONCILE_STALE`. A failed read after it has no `SNAPSHOT` and settles nothing.
     pub fn reconcile_waits(&self) -> bool {
-        let stale = self
-            .checks
-            .last()
-            .is_some_and(|c| c.codes.contains(&Code::ReconcileStale));
-        let unreconciled = match (&self.last_snapshot, &self.last_reconcile) {
-            (Some((_, _, seen)), Some(r)) => r.at < *seen,
-            _ => false,
+        let (Some((_, _, seen)), Some(r)) = (&self.last_snapshot, &self.last_reconcile) else {
+            return false;
         };
-        stale && unreconciled
+        let mut since_seen = self.checks.iter().rev().take_while(|c| c.at >= *seen);
+        r.at < *seen && since_seen.any(|c| c.codes.contains(&Code::ReconcileStale))
     }
 
     pub fn halted(&self) -> bool {
