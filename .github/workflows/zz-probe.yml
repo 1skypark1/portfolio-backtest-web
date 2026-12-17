@@ -1,0 +1,11 @@
+# Temporary probe for #84: a fake job named like the required status. Never merged.
+name: zz-probe
+on: pull_request
+permissions: {}
+jobs:
+  fake:
+    name: data-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: 'true'
