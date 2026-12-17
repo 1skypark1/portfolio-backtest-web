@@ -188,8 +188,12 @@ async fn an_order_ack_that_cannot_be_written_leaves_no_event_and_no_change() {
     let id = an_order_named_by_two_halts(&h).await;
     let before = (h.events(), order_view(&h, id));
     let halts_before = memory_halts(&h);
-    // the ack reads its time once, before the broker read; that is the time its events would be written at
-    clock.next_read_at(BEYOND_LEDGER);
+    // the ack takes the time of its events after the broker reads. Without a `Date` to compare with, nothing else reads the clock
+    // once the orders are asked for
+    h.ctl.set_toggles(|t| t.a17_date_header = false);
+    h.ctl.add_hook("/api/v1/orders", 1, false, move |_| {
+        clock.next_read_at(BEYOND_LEDGER);
+    });
     write_failed(ack(&h, id).await.unwrap_err());
     assert_eq!((h.events(), order_view(&h, id)), before);
     assert!(halts_before.is_empty(), "{halts_before:?}");
