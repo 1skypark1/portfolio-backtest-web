@@ -21,7 +21,7 @@
 - 이슈로 남긴 것(전부터 있던 결함, 새로 찾은 것은 고치지 않는다는 소유자 결정): [#94](https://github.com/1skypark1/portfolio-backtest-web/issues/94) 첫 대사가 기준선에 넣은 체결은 기다리지 않는다, [#95](https://github.com/1skypark1/portfolio-backtest-web/issues/95) 주문 ack가 같은 수량의 반대 변화를 지울 수 있다, [#96](https://github.com/1skypark1/portfolio-backtest-web/issues/96) 목록이 되돌린 체결은 기다리지 않는다. 셋 다 CONTRACT에 한계로 적었고, 런북은 첫 대사의 ack 뒤 2분을 기다리게 한다.
 - 남은 한계: 기다림은 메모리에 있어, 이미 기준선에 든 체결은 재시작하면 남은 기다림을 잃는다(R7, 시험으로 고정). 반영 지연과 `from`의 뜻(가정 A9)은 가짜 브로커로만 봤다. 실제 계좌, 장부, 설치본은 보지 않았다.
 - 작은 것: §8.11 L8에는 OPEN에서 본 뒤 닫힌 주문(`seen_open`, #75)도 첫 대사의 대상이라는 말이 아직 없다. 이번에도 §8.11은 바꾸지 않았다.
-- 검사: `cargo test`(`pbl-account`, `pbl-gateway`, `pbl`) 524 통과·실패 0·무시 0, clippy 통과, `check.mjs` 종료 코드 0. 데이터 경로를 바꾸지 않아 `check:data`는 돌리지 않았다.
+- 검사: `cargo test`(`pbl-account`, `pbl-gateway`, `pbl`) 524 통과·실패 0·무시 0, clippy 통과, `check.mjs` 종료 코드 0. 병합 때 원본 `npm run check` 통과: Vitest 1072 통과·2 건너뜀, Rust 838 통과·무시 0, pytest 983 통과·건너뜀 0, 도구 299 통과·건너뜀 0. 데이터 경로를 바꾸지 않아 `check:data`는 돌리지 않았다.
 - 마찰: 없음.
 
 ## 2026-12-17 · F1~F5(#74~#77, #86)를 합친 마지막 검토 (지휘 세션, Claude Opus 5.5)
