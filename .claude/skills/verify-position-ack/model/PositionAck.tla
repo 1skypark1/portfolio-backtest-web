@@ -34,6 +34,7 @@ Broken == {
   "unlisted-order-loses-fill",    \* apply_reconcile: an order that is off the lists goes back to the fill of the order events
   "window-forgets-waiting-fill",  \* order_window: a closed order whose fill the baseline lacks can be too old to be read (F5, #86)
   "order-ack-absorbs-take-back",  \* LedgerView::apply: the ack of an order takes a fill that the lists took back out of the baseline (#96)
+  "order-ack-absorbs-new-fill",   \* LedgerView::apply: the ack of an order puts a fill that the lists show since into the baseline (#95)
   "absent-ack-empties-baseline"   \* LedgerView::apply: the ack of an order off the lists sets its baseline fill to zero (F7, #89)
 }
 ASSUME Variant \in {"code"} \cup Broken
@@ -78,13 +79,14 @@ VARIABLES
   unacked,     \* a RECONCILE with POSITION_UNEXPLAINED follows the last POSITION_ACK
   reported,    \* the holdings as the owner was last told of them, or as the lists explained them
   accepted,    \* the same, as of the owner's last ack
-  lastShown    \* the order's fills as the lists last showed them to a check or order ack that wrote them down (R5); 0 before that
+  lastShown,   \* the order's fills as the lists last showed them to a check or order ack that wrote them down (R5); 0 before that
+  baseShown    \* lastShown as of the last RECONCILE, the one that the baseline's holdings are from
 
 broker == <<moved, placed, holdFill, listFill, listClosed, wentBack>>
 order == <<orderFill, listedFill, orderState>>
 ledger == <<order, base, lastSnap, lastOk, blocked, halted, ackDue>>
 check == <<pc, obs, seenFill, seenClosed, secondRowFill, deferred>>
-ghosts == <<unacked, reported, accepted, lastShown>>
+ghosts == <<unacked, reported, accepted, lastShown, baseShown>>
 vars == <<broker, ledger, memHalt, check, firstSeen, ghosts>>
 
 None == [s \in Symbols |-> 0]
@@ -102,7 +104,7 @@ Init ==
   /\ blocked = FALSE /\ halted = FALSE /\ ackDue = FALSE /\ memHalt = FALSE
   /\ pc = "idle" /\ obs = NoObs /\ seenFill = NotListed /\ seenClosed = FALSE /\ secondRowFill = NotListed /\ deferred = FALSE
   /\ firstSeen = NotListed
-  /\ unacked = FALSE /\ reported = NoNews /\ accepted = NoNews /\ lastShown = 0
+  /\ unacked = FALSE /\ reported = NoNews /\ accepted = NoNews /\ lastShown = 0 /\ baseShown = 0
 
 -----------------------------------------------------------------------------
 (* The broker. Holdings and order lists move independently (assumption A9), and a list may never catch up (A10). *)
@@ -309,10 +311,11 @@ CheckReconciles ==  \* judge_reconcile with defer_unexplained, committed as one 
                           /\ blocked' = IF verdict # {} THEN TRUE
                                         ELSE IF Variant = "clean-reconcile-lifts-block" /\ ok THEN FALSE
                                         ELSE blocked
+                          /\ baseShown' = lastShown'
                           /\ unacked' = (unacked \/ verdict # {})
                           /\ reported' = Update(reported, verdict)
                           /\ accepted' = IF unacked' THEN accepted ELSE Update(accepted, {})
-                     ELSE UNCHANGED <<base, lastOk, blocked, unacked, reported, accepted>>
+                     ELSE UNCHANGED <<base, lastOk, blocked, unacked, reported, accepted, baseShown>>
                   /\ UNCHANGED lastSnap
   /\ pc' = "plan"
   /\ UNCHANGED <<broker, obs, seenFill, seenClosed, secondRowFill>>
@@ -343,7 +346,7 @@ OwnerAcksPosition ==  \* Gateway::ack_position: takes the core lock but not chec
                /\ unacked' = FALSE
                /\ accepted' = reported
           ELSE UNCHANGED <<base, blocked, unacked, accepted>>
-  /\ UNCHANGED <<firstSeen, broker, order, lastSnap, lastOk, halted, ackDue, check, reported, lastShown>>
+  /\ UNCHANGED <<firstSeen, broker, order, lastSnap, lastOk, halted, ackDue, check, reported, lastShown, baseShown>>
 
 OwnerAckOrderReadsOpen ==  \* Gateway::ack_order up to the OPEN list of broker.orders; holds check_gate
   /\ pc = "idle" /\ ackDue
@@ -354,9 +357,6 @@ OwnerAckOrderReadsClosed ==
   /\ pc = "ack-open" /\ pc' = "ack-order" /\ ReadsClosed(FALSE)
   /\ UNCHANGED <<firstSeen, broker, ledger, memHalt, obs, deferred, ghosts>>
 
-TakenBack == seenFill # NotListed /\ seenFill < base.orderFill  \* the lists took a fill back that the baseline has
-Accept(known) == IF TakenBack \/ seenFill = NotListed THEN known.listed ELSE seenFill
-
 OwnerAckOrderCommits ==  \* the O10 rebase and the ORDER_ACKs, one transaction
   /\ pc = "ack-order"
   /\ \E c \in Commits :
@@ -364,23 +364,23 @@ OwnerAckOrderCommits ==  \* the O10 rebase and the ORDER_ACKs, one transaction
        /\ IF InForce(c)
           THEN /\ orderFill' = Shares(seenFill)
                /\ orderState' = IF seenFill = NotListed THEN "absent" ELSE StateOf(seenFill, seenClosed)
-               (* An order off the lists keeps the fill that they last showed, in the baseline too. A fill that the lists took back
-                  since the baseline stays in the baseline (#96): the next check compares it with the holdings. *)
-               /\ IF seenFill = NotListed /\ Variant # "absent-ack-empties-baseline"
-                  THEN UNCHANGED <<listedFill, base>>
-                  ELSE /\ listedFill' = Shares(seenFill)
-                       /\ base' = [base EXCEPT !.orderFill =
-                                    IF TakenBack /\ Variant # "order-ack-absorbs-take-back" THEN @ ELSE Shares(seenFill)]
+               (* An order off the lists keeps the fill that they last showed. *)
+               /\ listedFill' = IF seenFill = NotListed /\ Variant # "absent-ack-empties-baseline" THEN listedFill ELSE Shares(seenFill)
+               (* The baseline stays with the last RECONCILE, whether the lists showed more since (#95) or less (#96), or the order is off
+                  them (#89): the next check compares the fills with the holdings. *)
+               /\ base' = [base EXCEPT !.orderFill =
+                            IF \/ Variant = "absent-ack-empties-baseline" /\ seenFill = NotListed
+                               \/ Variant = "order-ack-absorbs-take-back" /\ seenFill # NotListed /\ seenFill < @
+                               \/ Variant = "order-ack-absorbs-new-fill" /\ seenFill > @
+                            THEN Shares(seenFill) ELSE @]
                /\ ackDue' = FALSE
                /\ blocked' = (blocked /\ Variant # "order-ack-lifts-block")
-               (* The owner accepts the fills of the order as the lists show them; off the lists there is nothing new to accept. What a
-                  fill that was taken back does to the holdings nobody has looked at yet. *)
-               /\ reported' = [reported EXCEPT !.listed = Accept(reported)]
-               /\ accepted' = [accepted EXCEPT !.listed = Accept(accepted)]
+               (* The owner accepts the order as the lists show it. What its fills did to the holdings nobody has looked at yet, so
+                  what the owner was told of them, and accepted, stays as it was. *)
                /\ lastShown' = Listed(seenFill)
-          ELSE UNCHANGED <<order, base, ackDue, blocked, reported, accepted, lastShown>>
+          ELSE UNCHANGED <<order, base, ackDue, blocked, lastShown>>
   /\ EndCheck
-  /\ UNCHANGED <<firstSeen, broker, lastSnap, lastOk, halted, unacked>>
+  /\ UNCHANGED <<firstSeen, broker, lastSnap, lastOk, halted, unacked, reported, accepted, baseShown>>
 
 OwnerResumes ==  \* Gateway::resume. Allowed more often than the code allows it: only the per-order acks are asked for here.
   /\ CoreFree /\ halted /\ ~ackDue
@@ -412,7 +412,7 @@ Spec == Init /\ [][Next]_vars
 
 -----------------------------------------------------------------------------
 TypeOK ==
-  /\ moved \in Moves /\ {holdFill, lastShown} \subseteq 0..OrderQty /\ {listFill, orderFill, listedFill, seenFill, secondRowFill, firstSeen, base.orderFill} \subseteq Fill
+  /\ moved \in Moves /\ {holdFill, lastShown, baseShown} \subseteq 0..OrderQty /\ {listFill, orderFill, listedFill, seenFill, secondRowFill, firstSeen, base.orderFill} \subseteq Fill
   /\ orderState \in {"none", "live", "filled", "closed", "absent"}
   /\ {placed, listClosed, wentBack, lastOk, blocked, halted, ackDue, memHalt, seenClosed, deferred, unacked} \subseteq BOOLEAN
   /\ pc \in {"idle", "holdings-read", "open-read", "lists-read", "observed", "reconcile", "plan", "ack-open", "ack-order"}
@@ -422,6 +422,11 @@ NothingNew(o, listed, known) == o.moved = known.moved /\ NoNewFill(o.fill, liste
 
 (* A change that no RECONCILE has reported never becomes part of the baseline: from then on no check could see it. *)
 NoChangeAbsorbedUnreported == NothingNew(base.snap, IF base.orderFill = NotListed THEN reported.listed ELSE base.orderFill, reported)
+
+(* The baseline has the holdings and the fills of one RECONCILE: the order's fill in it is what the lists had last shown by then. With
+   a later fill beside the older holdings, holdings that do not follow that fill, or a change that it cancels, are lost. The other
+   rules cannot see that: they leave lists that run ahead, and changes that cancel a fill exactly, out (SKILL.md, section 5). *)
+BaselineIsOneReconcile == Shares(base.orderFill) = baseShown
 
 (* A plan is made only from holdings whose every unexplained change was reported and then accepted by the owner. *)
 NoPlanOnUnacceptedChange == PlansNow => NothingNew(obs, Listed(seenFill), accepted)

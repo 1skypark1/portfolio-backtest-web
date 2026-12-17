@@ -478,9 +478,11 @@ fn r5_a_listed_order_missing_after_the_grace_halts_before_the_reconcile() {
 }
 
 /// Ledgers written before `unrecordedFills`: the baseline after a mismatch has the fill of the order events, as it did when they were
-/// written, and the order ack moves it to what the broker showed.
+/// written. The order ack leaves it there (O10). Such a ledger cannot say that the holdings had the fill already, so the next
+/// check reads the order, finds its fill without a change of the holdings and reports that once (issue #95): a false report, not a
+/// lost one.
 #[test]
-fn r5_a_mismatch_of_an_older_ledger_folds_as_before() {
+fn r5_a_mismatch_of_an_older_ledger_is_reported_once_after_the_ack() {
     let order = |filled: u64, state: OrderState| {
         Event::OrderObserved(OrderObserved {
             order_id: "O1".into(),
@@ -524,7 +526,24 @@ fn r5_a_mismatch_of_an_older_ledger_folds_as_before() {
     for ev in [order(1, OrderState::ClosedPartial), ack] {
         view.apply(view.head_seq + 1, t("2000-01-03T15:05:00.000Z"), &ev);
     }
-    assert_eq!(fill(&view), 1);
+    assert_eq!(fill(&view), 0);
+    assert_eq!(view.order_fills["O1"], 1);
+
+    let mut run = Run::new(view, &[("AAA", 6)], "2000-01-03T15:10:00.000Z");
+    let mut listed = closed_newer_order(1);
+    (listed.order_id, listed.qty) = ("O1".into(), 3);
+    run.lists.orders = vec![listed];
+    let j = run.judge();
+    assert!(j.deferred);
+    run.next(j, "2000-01-03T15:12:00.000Z", &[("AAA", 6)]);
+    let j = run.judge();
+    let Some(Event::Reconcile(r)) = j.events.last() else {
+        panic!("{:?}", kinds(&j))
+    };
+    assert_eq!(r.codes, [Code::PositionUnexplained]);
+    run.next(j, "2000-01-03T15:12:10.000Z", &[("AAA", 6)]);
+    assert_eq!(fill(&run.view), 1, "from its RECONCILE");
+    assert_eq!(run.judge().reconcile_ok, Some(true));
 }
 
 /// The `ORDER_ACK` of an order that the lists do not show has the same form in every ledger, and an older one folds with the same

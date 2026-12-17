@@ -1158,8 +1158,8 @@ fn taken_back(waits: &FillWaits, order_id: &str, filled_qty: u64, known: u64) ->
 /// down for a sell. A fill that the lists took back, and one that came back, always waits ([`note_listed_fill`]).
 ///
 /// The wait for a new fill ends early when the holdings moved by exactly what the fills say: holdings that went past it may still have
-/// to give back a share that was taken back. Once the baseline has the fill, from a `RECONCILE` written for another reason or from the
-/// ack of a new fill, R5 cannot see any more that the holdings lag, so the wait runs to the end of `listGraceSec`.
+/// to give back a share that was taken back. Once the baseline has the fill, from a `RECONCILE` written for another reason, R5 cannot
+/// see any more that the holdings lag, so the wait runs to the end of `listGraceSec`. An order ack puts no fill there (O10).
 /// The share of such a fill looks like that of any other fill of the symbol. So a new fill that the lists show before a check has seen
 /// the end of that wait has its whole wait too, also when the holdings seem to have it already ([`FillWait::ambiguous`]).
 ///

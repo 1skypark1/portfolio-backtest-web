@@ -625,35 +625,19 @@ impl LedgerView {
             }
             Event::OrderAck(a) => {
                 self.halt.apply(seq, at, ev);
-                // O10: the owner accepted what the broker shows for this order, so the next reconcile counts its fills from the
-                // rebased quantity. The baseline's holdings already are the broker's (they were read with the mismatch), and so are its
-                // fills when the `RECONCILE` names them. The ack moves them to what the lists show now; an older ledger does not name
-                // them, and there the old fill quantity would make the same change reappear as an unexplained position.
-                // (Assumption: the order's fills between the baseline and the ack are the broker's, and no other change of the same symbol
-                // cancels them exactly.)
-                // A fill that the lists took back since the baseline stays in the baseline: the ack did not look at the holdings, so the
-                // next check compares the two, and holdings that did not follow are reported (R5, R7). After a `RECONCILE` that saw the
-                // lists take it back the baseline has the lower fill already.
-                // An order that the lists do not show has no such quantity. Its fills stay as the lists last showed them, for they have
-                // explained their holding change: when the order comes back with them, they must not explain another one.
-                let acked = self.orders.get(&a.order_id).map(|o| o.tracked);
-                if acked.is_none_or(|t| t.state != OrderState::Absent) {
-                    let in_baseline = self.baseline.as_mut().map(|b| &mut b.order_fills);
-                    match acked.map(|t| t.filled_qty) {
-                        Some(filled) => {
-                            if let Some(fills) = in_baseline {
-                                let fill = fills.entry(a.order_id.clone()).or_default();
-                                *fill = filled.max(*fill);
-                            }
-                            self.order_fills.insert(a.order_id.clone(), filled);
-                        }
-                        None => {
-                            if let Some(fills) = in_baseline {
-                                fills.remove(&a.order_id);
-                            }
-                            self.order_fills.remove(&a.order_id);
-                        }
-                    }
+                // O10: the owner accepted what the broker shows for this order, so that is the fill that the lists last showed, also
+                // when the ledger had the same one and the rebase wrote no event. An order that the lists do not show (`ABSENT`)
+                // keeps the fill that they last showed.
+                // The baseline stays what the last `RECONCILE` saw (R5). The ack did not look at the holdings, so whether they moved
+                // with a fill that came or was taken back since is for the next check to compare: a fill that the ack put into the
+                // baseline would hide holdings that did not follow, or a change of the other way that cancels it. After a
+                // `RECONCILE` that saw the fill the baseline has it already. Where an older ledger does not name that fill
+                // (`unrecordedFills`), it counts once more until the next `RECONCILE`, and the holdings are reported.
+                if let Some(o) = self.orders.get(&a.order_id)
+                    && o.tracked.state != OrderState::Absent
+                {
+                    self.order_fills
+                        .insert(a.order_id.clone(), o.tracked.filled_qty);
                 }
             }
             Event::Resume(_) => {
