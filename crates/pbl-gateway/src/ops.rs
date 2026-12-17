@@ -220,6 +220,8 @@ impl Gateway {
             reason: "order-unreadable",
         })?;
         let mut core = self.core.lock().unwrap();
+        // the reads can be slow: the ack is recorded, and a fill waits (R7), from now and not from the request
+        let now = self.clock.now();
         let mut events = Vec::with_capacity(targets.len() + 1);
         if rec.as_ref().is_none_or(|r| r.tracked != tracked) {
             // the symbol/side/quantity come from the broker's row, or from the ledger's when the broker no longer lists it
@@ -284,7 +286,6 @@ impl Gateway {
         codes: &[Code],
         confirm_single_issuer: bool,
     ) -> Result<CheckReport, Refusal> {
-        let now = self.clock.now();
         let all_true = ResumeChecks {
             chain_ok: true,
             reconcile_ok: true,
@@ -320,6 +321,8 @@ impl Gateway {
             );
         }
         let mut core = self.core.lock().unwrap();
+        // after the check, whose events have the time of its reads
+        let now = self.clock.now();
         // the write test is its own decision, not part of the RESUME transaction: its result is one of the conditions judged
         // below, and it stays on the ledger when the resume is refused (section 8.11 L3, section 8.14 `LEDGER_WRITE_FAILED`)
         let write_ok = {

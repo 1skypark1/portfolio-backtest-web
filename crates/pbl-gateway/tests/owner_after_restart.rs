@@ -7,12 +7,14 @@ use common::*;
 use pbl_account::code::Code;
 use pbl_account::event::HaltBy;
 use pbl_account::order::OrderState;
-use pbl_gateway::engine::CheckReport;
+use pbl_gateway::engine::{CheckReport, Gateway};
 use pbl_gateway::ops::Refusal;
 use pbl_gateway::schedule::CheckKind;
 use pbl_toss_fake::{Fault, Scenario};
 
 const HALF_AN_HOUR: i64 = 30 * 60_000;
+/// Over the 5 s by which the ledger lets a time run back, under the broker client's timeout.
+const SLOW: i64 = 10_000;
 
 async fn reconciled() -> Harness {
     let h = start(Scenario::baseline_fixed(T0)).await;
@@ -154,10 +156,8 @@ async fn an_ack_while_reads_are_stopped_asks_for_no_token_after_a_restart() {
     assert!(h.ctl.requests().is_empty());
 }
 
-/// R7: a share that was filled while the service was down, and that the holdings lack at the ack, is waited for. No plan is made
-/// from holdings without it.
-#[tokio::test(flavor = "multi_thread")]
-async fn an_ack_before_the_first_check_still_waits_for_the_holdings() {
+/// A mismatch whose order fills a second share while the service is down. The lists show that share and the holdings do not yet.
+async fn restarted_with_a_fill_ahead_of_the_holdings() -> (Harness, String) {
     let h = reconciled().await;
     let id = h.ctl.inject_manual_order("SPY", "BUY", 2, "500.00");
     h.ctl.close_order(&id);
@@ -168,11 +168,16 @@ async fn an_ack_before_the_first_check_still_waits_for_the_holdings() {
     h.check(CheckKind::Regular).await;
     assert_eq!(h.halt_codes(), vec![Code::ReconcileMismatch]);
 
-    // the lists show the second share and the holdings do not yet
     h.ctl.fill_order(&id, 2, "500.00");
     h.ctl.transfer_in("SPY", -1, "500.00");
     h.advance(HALF_AN_HOUR);
-    let h = h.restart();
+    (h.restart(), id)
+}
+
+/// R7: that share is waited for after the ack. No plan is made from holdings without it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ack_before_the_first_check_still_waits_for_the_holdings() {
+    let (h, id) = restarted_with_a_fill_ahead_of_the_holdings().await;
     let plans = h.count("PLAN_PROPOSED");
     ack_order(&h, &id).await.unwrap();
     h.advance(1_000);
@@ -180,4 +185,59 @@ async fn an_ack_before_the_first_check_still_waits_for_the_holdings() {
     let refusal = resume(&h, Code::ReconcileMismatch).await.unwrap_err();
     assert_eq!(refusal.reason, "reconcile-not-ok");
     assert_eq!(h.count("PLAN_PROPOSED"), plans);
+}
+
+/// The answer to the first request under `path` takes `SLOW` to arrive, and `meanwhile` happens at the end of that time.
+fn slow_answer(h: &Harness, path: &str, meanwhile: impl Fn(&Gateway) + Send + Sync + 'static) {
+    let (gw, clock) = (h.gw.clone(), h.clock.clone());
+    h.ctl.add_hook(path, 1, false, move |ctl| {
+        clock.advance(SLOW);
+        ctl.advance_clock_ms(SLOW);
+        meanwhile(&gw);
+    });
+}
+
+/// The ledger refuses an event more than 5 s older than its last one and halts with `CLOCK_SKEW` (L6). An ack whose read is slow is
+/// recorded at the time it is written, so a halt of the owner during the read is not such a later event.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_read_does_not_date_the_ack_before_a_halt_made_meanwhile() {
+    for path in ["/oauth2/token", "/api/v1/orders"] {
+        let (h, id) = mismatched().await;
+        let h = h.restart();
+        slow_answer(&h, path, |gw| gw.owner_halt(HaltBy::OwnerMac).unwrap());
+
+        assert_eq!(ack_order(&h, &id).await, Ok(()), "{path}");
+
+        let halts = h.halt_codes();
+        assert_eq!(halts.len(), 2, "{path}: {halts:?}");
+        assert!(halts.contains(&Code::OwnerHalt) && halts.contains(&Code::ReconcileMismatch));
+        assert_eq!(h.gw.ack_list(), vec![], "{path}");
+    }
+}
+
+/// R7: the wait for the holdings counts from when the lists showed the fill, not from when the owner asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_wait_of_an_acked_fill_starts_when_the_slow_read_shows_it() {
+    let (h, id) = restarted_with_a_fill_ahead_of_the_holdings().await;
+    slow_answer(&h, "/api/v1/orders", |_| {});
+    ack_order(&h, &id).await.unwrap();
+
+    h.advance(115_000); // under listGraceSec (120 s) since the read, over it since the request
+    let refusal = resume(&h, Code::ReconcileMismatch).await.unwrap_err();
+    assert_eq!(refusal.reason, "reconcile-not-ok");
+}
+
+/// The resume writes after its own check, whose events carry the time of the slow read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_read_does_not_date_the_resume_before_its_own_check() {
+    let h = reconciled().await;
+    h.gw.owner_halt(HaltBy::OwnerMac).unwrap();
+    h.advance(1_000);
+    let h = h.restart();
+    slow_answer(&h, "/api/v1/holdings", |_| {});
+
+    let resumed = resume(&h, Code::OwnerHalt).await;
+
+    assert!(resumed.is_ok(), "{resumed:?}");
+    assert!(h.halt_codes().is_empty(), "{:?}", h.halt_codes());
 }
