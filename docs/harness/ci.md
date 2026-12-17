@@ -93,7 +93,7 @@ gh api "repos/{owner}/{repo}/check-runs/<job id>/annotations" --jq '.[].message'
 
 `The job was not acquired by Runner of type hosted even after multiple attempts`가 있어야 한다. 이 주석이 없으면 실제로 돌고 실패했거나 다른 이유로 취소된 것이므로, 원인을 알기 전에는 다시 돌리지 않는다.
 
-- `secrets`, `linux`, `macos`: 실행이 끝난 뒤 `gh run rerun <run id> --failed`(run id는 링크의 `/runs/` 뒤 숫자). 통과한 job은 다시 돌지 않는다.
+- `secrets`, `linux`, `macos`: 실행이 끝난 뒤 주석을 읽은 그 job만 다시 돌린다: `gh run rerun --job <job id>`. `--failed`는 쓰지 않는다. 실제로 돌고 실패한 다른 job까지 다시 돌린다. 다시 돌면 job id가 바뀌므로 다음 확인 때는 링크에서 새로 읽는다.
 - `data-gate`: 상태가 없거나 바뀌지 않는다. `data-gate-run` job의 주석을 같은 방법으로 보고(`gh run list --workflow data-gate.yml`, `gh run view <run id> --json jobs`로 job id를 찾는다) `gh workflow run data-gate.yml -f pr=<N>`으로 다시 판정하게 한다.
 - 빈 커밋을 올려 다시 돌리지 않는다. 머리가 바뀌어 `check-data` 상태가 따라오지 않는다.
 - 같은 머리에서 검사마다 두 번까지 다시 돌린다. 매번 주석을 다시 확인한다. 그래도 러너를 받지 못하면 병합하지 않고 보고한다.
