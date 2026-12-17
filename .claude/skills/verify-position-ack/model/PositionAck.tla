@@ -144,11 +144,14 @@ HoldingsFollowTakeBack ==  \* the share of a fill that the lists took back, or o
 
 -----------------------------------------------------------------------------
 (* Core::commit_all: "ok"; "lost" wrote nothing and raised a memory halt; "unanchored" is in the ledger and in the view, and
-   raised a memory halt because the anchor write failed. *)
+   raised a memory halt because the anchor write failed, unless the ledger has that halt in force already
+   (raise_write_failure). Halts have no codes here, so with any halt in force both can happen. *)
 Commits == IF Faults THEN {"ok", "lost", "unanchored"} ELSE {"ok"}
 InForce(c) == c # "lost"
 MemHaltAfter(c) ==
-  memHalt \/ c = "unanchored" \/ (c = "lost" /\ Variant # "failed-write-no-halt")
+  IF memHalt \/ (c = "lost" /\ Variant # "failed-write-no-halt") THEN {TRUE}
+  ELSE IF c = "unanchored" THEN {TRUE} \cup (IF halted THEN {FALSE} ELSE {})
+  ELSE {FALSE}
 
 AnotherWriteFails ==  \* any other commit that fails: CHECK, plan events, the owner's other actions
   /\ Faults /\ ~memHalt /\ memHalt' = TRUE
@@ -205,7 +208,7 @@ CheckWritesSnapshot ==  \* process takes the core lock and commits SNAPSHOT
   /\ pc = "observed"
   /\ \E c \in Commits :
        /\ lastSnap' = IF InForce(c) THEN obs ELSE lastSnap
-       /\ memHalt' = MemHaltAfter(c)
+       /\ memHalt' \in MemHaltAfter(c)
        /\ IF c = "ok"
           THEN pc' = "reconcile" /\ UNCHANGED <<obs, seenFill, seenClosed, secondRowFill, deferred>>
           ELSE EndCheck
@@ -292,7 +295,7 @@ CheckReconciles ==  \* judge_reconcile with defer_unexplained, committed as one 
                         ELSE listedFill
        IN /\ deferred' = waiting
           /\ firstSeen' \in NextFirstSeen
-          /\ memHalt' = MemHaltAfter(c)
+          /\ memHalt' \in MemHaltAfter(c)
           /\ IF ~InForce(c)
              THEN UNCHANGED <<ledger, ghosts>>
              ELSE /\ orderFill' = newFill
@@ -336,7 +339,7 @@ CheckEnds ==  \* judge_plan, record_plan, finish_check
 OwnerAcksPosition ==  \* Gateway::ack_position: takes the core lock but not check_gate; refused when no report is in force (#87)
   /\ CoreFree /\ blocked
   /\ \E c \in Commits :
-       /\ memHalt' = MemHaltAfter(c)
+       /\ memHalt' \in MemHaltAfter(c)
        /\ IF InForce(c)
           THEN /\ base' = IF Variant = "ack-takes-last-snapshot" THEN [snap |-> lastSnap, orderFill |-> listedFill] ELSE base
                /\ blocked' = FALSE
@@ -357,7 +360,7 @@ OwnerAckOrderReadsClosed ==
 OwnerAckOrderCommits ==  \* the O10 rebase and the ORDER_ACKs, one transaction
   /\ pc = "ack-order"
   /\ \E c \in Commits :
-       /\ memHalt' = MemHaltAfter(c)
+       /\ memHalt' \in MemHaltAfter(c)
        /\ IF InForce(c)
           THEN /\ orderFill' = Shares(seenFill)
                /\ orderState' = IF seenFill = NotListed THEN "absent" ELSE StateOf(seenFill, seenClosed)
