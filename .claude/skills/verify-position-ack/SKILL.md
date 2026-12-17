@@ -1,6 +1,6 @@
 ---
 name: verify-position-ack
-description: 설명되지 않는 보유 변화(POSITION_UNEXPLAINED)의 보고·대기·ack 순서를 TLA+ 모델로 검사한다(CONTRACT §8.9 R5·R7). crates/pbl-gateway나 crates/pbl-account에서 대사(reconcile), 목록 지연 대기(listGraceSec, unexplained_since), `pbl ack --position`과 `pbl ack <orderId>`, 대사 기준선(baseline), 계획 게이트, 메모리 정지(memory_halts)를 바꾸거나 검토할 때 쓴다.
+description: 설명되지 않는 보유 변화(POSITION_UNEXPLAINED)의 보고·대기·ack 순서를 TLA+ 모델로 검사한다(CONTRACT §8.9 R5·R7). crates/pbl-gateway나 crates/pbl-account에서 대사(reconcile), 목록 지연 대기(listGraceSec, unexplained_since), `pbl ack --position`과 `pbl ack <orderId>`, 대사 기준선(baseline), CLOSED 조회 창(order_window), 계획 게이트, 메모리 정지(memory_halts)를 바꾸거나 검토할 때 쓴다.
 ---
 
 # 보유 변화 ack 검증
@@ -64,7 +64,7 @@ crates/pbl-gateway/src/ops.rs: ack_position ack_order resume commit_action
 crates/pbl-gateway/src/engine.rs: run_check_inner process reconcile_phase record_plan finish_check commit_list
 crates/pbl-gateway/src/core.rs: open commit_all all_halt_codes flush_system_halts
 crates/pbl-gateway/src/judgment.rs: order_window judge_observation judge_reconcile judge_plan defer_unexplained track_late_orders
-crates/pbl-gateway/src/view.rs: apply apply_reconcile make_baseline snapshot_by_hash baseline position_unexplained reconcile_mark ledger_orders oldest_live_order_at oldest_unsettled_order_kst_day
+crates/pbl-gateway/src/view.rs: apply apply_reconcile make_baseline snapshot_by_hash baseline position_unexplained reconcile_mark ledger_orders oldest_live_order_at oldest_unbaselined_order_kst_day
 crates/pbl-gateway/src/broker.rs: observe orders holding_quantities
 crates/pbl-account/src/reconcile.rs: check_ledger_orders fill_deltas missed_orders unrecorded_fills explain_positions closed_query_from reconcile
 crates/pbl-account/src/event.rs: ReconcileEvent PositionAck OrderAck

@@ -61,9 +61,9 @@ pub struct OrderWindow {
 /// R4: the window of the closed-list query. From the earlier of the last reconcile's day and the oldest live order's day (the
 /// creation day before any reconcile), never open-ended; widened by a day on each side so the New York trading days are
 /// covered. It also reaches back to every order whose listed fill is not in the baseline yet: a check that waits (R7) must read
-/// that order again, or the next one takes the fill as settled without its share. That bound is the order's own KST day, with no
-/// day added. An order that only this bound brings into view is then never older than the bound, so it cannot widen the window
-/// again and start one wait after another.
+/// that order again, or the next one takes the fill as settled without its share. That bound is the order's own KST day (the
+/// plan's day for an order matched to a plan), with no day added. An order that only this bound brings into view is then never
+/// older than the bound, so it cannot widen the window again and start one wait after another.
 pub fn order_window(view: &dyn LedgerState, now: Millis) -> OrderWindow {
     let creation = view
         .creation_trading_date()
@@ -73,9 +73,11 @@ pub fn order_window(view: &dyn LedgerState, now: Millis) -> OrderWindow {
     let from = closed_query_from(last, open, creation);
     let today_kst = TradingDate::parse(&nytime::kst_date_string(now)).unwrap_or(from);
     let covering = nytime::date_of_day(nytime::day_number(from) - 1);
-    let unsettled = view.oldest_unsettled_order_kst_day();
+    let unbaselined = view.oldest_unbaselined_order_kst_day();
     OrderWindow {
-        from_kst: unsettled.map_or(covering, |d| d.min(covering)).to_string(),
+        from_kst: unbaselined
+            .map_or(covering, |d| d.min(covering))
+            .to_string(),
         to_kst: nytime::date_of_day(nytime::day_number(today_kst) + 1).to_string(),
     }
 }

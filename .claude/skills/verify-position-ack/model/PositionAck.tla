@@ -157,7 +157,7 @@ CheckReadsHoldings ==  \* broker.observe
 (* Broker::orders: OPEN and CLOSED are two reads, and the broker can move the order between them. The later row replaces the
    earlier one. The CLOSED list is read from a day on (order_window, R4): early enough for every order placed after the last
    reconcile, for every order that is live in the ledger and for every order whose last listed fill is not the baseline's
-   (oldest_unsettled_order_kst_day). Any other closed order can be too old for one read and back on a later one, when the window
+   (oldest_unbaselined_order_kst_day). Any other closed order can be too old for one read and back on a later one, when the window
    gets wider again. *)
 ReadsOpen ==
   /\ seenFill' = IF listClosed THEN NotListed ELSE listFill
