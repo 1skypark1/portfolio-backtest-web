@@ -63,6 +63,7 @@ VARIABLES
   orderFill,   \* OrderRec.tracked.filled_qty, what the order events say; NotListed when the ledger does not know the order
   listedFill,  \* LedgerView.order_fills, what the lists last showed: the order events but ABSENT, and RECONCILE.unrecordedFills
   orderState,  \* its OrderState: "none", "live" (ACCEPTED, PARTIAL), "filled", "closed" (CLOSED_*), "absent"
+  firstFill,   \* OrderRec.first_shown_fill, the fill of the order event that first recorded the order
   base,        \* LedgerView.baseline
   lastSnap,    \* LedgerView.last_snapshot
   lastOk,      \* LedgerView.last_reconcile.ok
@@ -86,7 +87,7 @@ VARIABLES
   baseShown    \* lastShown as of the last RECONCILE, the one that the baseline's holdings are from
 
 broker == <<moved, placed, holdFill, listFill, listClosed, wentBack, gone>>
-order == <<orderFill, listedFill, orderState>>
+order == <<orderFill, listedFill, orderState, firstFill>>
 ledger == <<order, base, lastSnap, lastOk, blocked, halted, ackDue>>
 check == <<pc, obs, seenFill, seenClosed, secondRowFill, deferred>>
 ghosts == <<unacked, reported, accepted, lastShown, baseShown>>
@@ -101,7 +102,7 @@ NoNews == [moved |-> None, fill |-> 0, listed |-> 0]
 
 Init ==
   /\ moved = None /\ placed = FALSE /\ holdFill = 0 /\ listFill = NotListed /\ listClosed = FALSE /\ wentBack = FALSE /\ gone = FALSE
-  /\ orderFill = NotListed /\ listedFill = NotListed /\ orderState = "none"
+  /\ orderFill = NotListed /\ listedFill = NotListed /\ orderState = "none" /\ firstFill = NotListed
   /\ base = [snap |-> NoObs, orderFill |-> NotListed]
   /\ lastSnap = NoObs /\ lastOk = TRUE
   /\ blocked = FALSE /\ halted = FALSE /\ ackDue = FALSE /\ memHalt = FALSE
@@ -241,12 +242,18 @@ FindingChoices ==
 LastRow == IF seenFill = NotListed /\ Variant # "unlisted-fill-not-compared" THEN listedFill ELSE seenFill
 
 (* judgment::track_late_orders: an order that was placed before the baseline and that the baseline did not see counts in it with the
-   fills that it first showed. After a restart the ledger still has the fills of an earlier check. *)
+   fills that it first showed. After a restart the ledger still has them: the fill of the order event that first recorded the order,
+   and not the fill that the order events recorded last (#121). *)
 Missed == base.orderFill = NotListed /\ base.snap.placed /\ LastRow # NotListed
 FirstSeen ==
   IF ~Missed THEN NotListed
-  ELSE LET first == IF firstSeen # NotListed THEN firstSeen ELSE IF orderFill # NotListed THEN orderFill ELSE LastRow
+  ELSE LET first == IF firstSeen # NotListed THEN firstSeen
+                    ELSE IF orderFill # NotListed THEN firstFill
+                    ELSE LastRow
        IN IF LastRow < first /\ Variant # "late-fill-loss-explains" THEN LastRow ELSE first  \* a fill that the lists take back explains nothing
+
+(* LedgerView::apply: the first order event of the order sets its first fill, and later ones keep it *)
+FirstFillAfter(fill) == IF firstFill = NotListed THEN Shares(fill) ELSE firstFill
 
 (* reconcile::fill_deltas against the baseline with the late orders: the sum over the rows *)
 RowDelta(fill) ==
@@ -316,6 +323,7 @@ CheckReconciles ==  \* judge_reconcile with defer_unexplained, committed as one 
              ELSE /\ orderFill' = newFill
                   /\ listedFill' = newListed
                   /\ orderState' = IF recorded THEN StateOf(seenFill, seenClosed) ELSE orderState
+                  /\ firstFill' = IF recorded THEN FirstFillAfter(seenFill) ELSE firstFill
                   /\ halted' = (halted \/ finding)
                   /\ ackDue' = (ackDue \/ finding)
                   /\ lastShown' = Listed(seenFill)
@@ -379,6 +387,7 @@ OwnerAckOrderCommits ==  \* the O10 rebase and the ORDER_ACKs, one transaction
        /\ IF InForce(c)
           THEN /\ orderFill' = Shares(seenFill)
                /\ orderState' = IF seenFill = NotListed THEN "absent" ELSE StateOf(seenFill, seenClosed)
+               /\ firstFill' = FirstFillAfter(seenFill)
                (* An order off the lists keeps the fill that they last showed. *)
                /\ listedFill' = IF seenFill = NotListed /\ Variant # "absent-ack-empties-baseline" THEN listedFill ELSE Shares(seenFill)
                (* The baseline stays with the last RECONCILE, whether the lists showed more since (#95) or less (#96), or the order is off
@@ -414,7 +423,7 @@ Restart ==  \* a crash at any point, then Core::open: the ledger is folded again
   /\ IF Variant = "listed-fill-not-in-ledger"
      THEN base' = [base EXCEPT !.orderFill = IF @ = NotListed THEN @ ELSE orderFill] /\ listedFill' = orderFill
      ELSE UNCHANGED <<base, listedFill>>
-  /\ UNCHANGED <<broker, orderFill, orderState, lastSnap, lastOk, blocked, halted, ackDue, ghosts>>
+  /\ UNCHANGED <<broker, orderFill, orderState, firstFill, lastSnap, lastOk, blocked, halted, ackDue, ghosts>>
 
 Next ==
   \/ \E s \in Symbols : BrokerMovesHolding(s)
@@ -427,7 +436,7 @@ Spec == Init /\ [][Next]_vars
 
 -----------------------------------------------------------------------------
 TypeOK ==
-  /\ moved \in Moves /\ {holdFill, lastShown, baseShown} \subseteq 0..OrderQty /\ {listFill, orderFill, listedFill, seenFill, secondRowFill, firstSeen, base.orderFill} \subseteq Fill
+  /\ moved \in Moves /\ {holdFill, lastShown, baseShown} \subseteq 0..OrderQty /\ {listFill, orderFill, listedFill, seenFill, secondRowFill, firstSeen, firstFill, base.orderFill} \subseteq Fill
   /\ orderState \in {"none", "live", "filled", "closed", "absent"}
   /\ {placed, listClosed, wentBack, gone, lastOk, blocked, halted, ackDue, memHalt, seenClosed, deferred, unacked} \subseteq BOOLEAN
   /\ pc \in {"idle", "holdings-read", "open-read", "lists-read", "observed", "reconcile", "plan", "ack-open", "ack-order"}

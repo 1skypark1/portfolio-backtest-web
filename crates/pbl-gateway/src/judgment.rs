@@ -1076,8 +1076,10 @@ fn track_late_orders(
         .unwrap_or_default();
     for (id, &filled) in &missed {
         let first_shown = late.entry(id.clone()).or_insert_with(|| {
-            // after a restart the ledger still knows what an earlier check saw
-            let filled_qty = view.order(id).map_or(filled, |o| o.tracked.filled_qty);
+            // After a restart the ledger still knows the fill that the order first showed, and not only the one that it has now: a
+            // fill that came later must not count as the baseline's (#121). A check that saw the lists take some of it back wrote a
+            // RECONCILE (O9), so the order is late no more.
+            let filled_qty = view.order(id).map_or(filled, |o| o.first_shown_fill);
             if filled_qty > 0 {
                 wait_for_fill(waits, id, filled_qty, shown.at);
             }
