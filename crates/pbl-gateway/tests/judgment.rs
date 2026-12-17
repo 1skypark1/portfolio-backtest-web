@@ -1210,6 +1210,42 @@ fn r5_a_late_fill_that_the_lists_take_back_explains_no_change() {
     );
 }
 
+/// The holdings may have had the shares of a late fill all along, so they get their time to follow it down (R7), also when the sum of
+/// the fills says that nothing changed since the baseline.
+#[test]
+fn r7_a_late_fill_that_the_lists_take_back_is_waited_for() {
+    let view = reconciled(&[("AAA", 5)], vec![]);
+    let mut run = Run::new(view, &[("AAA", 5)], "2000-01-03T15:00:00.000Z");
+    run.lists.orders = vec![late_order(2)];
+    let j = run.judge();
+    assert!(j.deferred);
+
+    // the first wait is nearly over
+    run.next(j, "2000-01-03T15:01:50.000Z", &[("AAA", 5)]);
+    run.lists.orders = vec![late_order(1)];
+    let j = run.judge();
+    assert_eq!(j.reconcile_ok, Some(false), "a mismatch is not put off");
+
+    let ack = Event::OrderObserved(OrderObserved {
+        order_id: "X1".into(),
+        origin: Origin::External,
+        symbol: "AAA".into(),
+        side: Side::Buy,
+        qty: 5,
+        filled_qty: 1,
+        state: OrderState::Partial,
+        avg_fill_price_usd: None,
+        plan_id: None,
+        leg_no: None,
+    });
+    run.next(j, "2000-01-03T15:03:49.000Z", &[("AAA", 5)]);
+    run.view.apply(run.view.head_seq + 1, run.now, &ack);
+    let j = run.judge();
+    assert!(j.deferred, "taken back 119 s ago");
+    run.next(j, "2000-01-03T15:03:50.000Z", &[("AAA", 5)]);
+    assert_eq!(run.judge().reconcile_ok, Some(true));
+}
+
 #[test]
 fn r5_a_restart_keeps_the_fill_the_ledger_recorded_of_a_late_order() {
     let view = reconciled(&[("AAA", 5)], vec![]);

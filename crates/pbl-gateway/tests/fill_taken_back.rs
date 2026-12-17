@@ -1,0 +1,340 @@
+//! Section 8.9 R7 when the order lists take a fill back (issue #96): the holdings get `listGraceSec` to follow, whether a check or
+//! an order ack is the first to see it. Holdings that do not follow are reported (R5).
+
+mod common;
+
+use common::*;
+use pbl_account::code::Code;
+use pbl_gateway::engine::CheckReport;
+use pbl_gateway::ops::Refusal;
+use pbl_gateway::schedule::CheckKind;
+use pbl_toss_fake::Scenario;
+
+const HALF_AN_HOUR: i64 = 30 * 60_000;
+const SIDES: [&str; 2] = ["BUY", "SELL"];
+
+async fn check_after(h: &Harness, ms: i64) -> CheckReport {
+    h.advance(ms);
+    h.check(CheckKind::Regular).await
+}
+
+/// The lists show the order filled up to `filled`, and the holdings do not move.
+fn only_the_lists_show(h: &Harness, id: &str, filled: i64) {
+    let before = h.ctl.holding_qty("SPY");
+    h.ctl.fill_order(id, filled, "500.00");
+    h.ctl.set_holding("SPY", before, "480.00");
+}
+
+/// The holdings follow the lists, which took one share of a `side` order back.
+fn the_holdings_follow(h: &Harness, side: &str) {
+    let held = h.ctl.holding_qty("SPY");
+    let moved = if side == "BUY" { -1 } else { 1 };
+    h.ctl.set_holding("SPY", held + moved, "480.00");
+}
+
+async fn ack_order(h: &Harness, id: &str) {
+    let (gw, id) = (h.gw.clone(), id.to_string());
+    tokio::task::spawn_blocking(move || gw.ack_order(&id).unwrap())
+        .await
+        .unwrap()
+}
+
+async fn resume(h: &Harness, code: Code) -> Result<CheckReport, Refusal> {
+    let gw = h.gw.clone();
+    tokio::task::spawn_blocking(move || gw.resume(&[code], false))
+        .await
+        .unwrap()
+}
+
+async fn refused(h: &Harness, code: Code) {
+    assert_eq!(
+        resume(h, code).await.expect_err("refused").reason,
+        "reconcile-not-ok"
+    );
+}
+
+fn position_unexplained(h: &Harness) -> bool {
+    h.gw.core.lock().unwrap().view.halt.position_unexplained
+}
+
+async fn started() -> Harness {
+    let h = start(Scenario::baseline_fixed(T0)).await;
+    h.gw.propose_target(target_3()).unwrap();
+    h.past_first_reconcile_grace();
+    h
+}
+
+/// An order that ended with two of three shares filled, on the lists and in the holdings, and a ledger that knows it from a clean
+/// check.
+async fn two_of_three_filled(side: &str) -> (Harness, String) {
+    let h = started().await;
+    assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(true));
+    h.advance(1_000);
+    let id = h.ctl.inject_manual_order("SPY", side, 3, "500.00");
+    h.ctl.fill_order(&id, 2, "500.00");
+    h.ctl.close_order(&id);
+    assert_eq!(check_after(&h, HALF_AN_HOUR).await.reconcile_ok, Some(true));
+    (h, id)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fill_that_a_check_sees_taken_back_is_waited_for_and_reported() {
+    for side in SIDES {
+        let (h, id) = two_of_three_filled(side).await;
+        only_the_lists_show(&h, &id, 1);
+        let r = check_after(&h, HALF_AN_HOUR).await;
+        assert_eq!(r.reconcile_ok, Some(false), "{side}");
+        assert_eq!(h.halt_codes(), vec![Code::ReconcileMismatch]);
+        assert!(position_unexplained(&h), "{side}: reported at once");
+
+        h.advance(10_000);
+        ack_order(&h, &id).await;
+        h.gw.ack_position().unwrap();
+        refused(&h, Code::ReconcileMismatch).await;
+        h.advance(109_000);
+        refused(&h, Code::ReconcileMismatch).await;
+        // `listGraceSec` has passed since the check saw it; the ack did not start the wait over
+        h.advance(1_000);
+        resume(&h, Code::ReconcileMismatch).await.unwrap();
+        let r = check_after(&h, 10_000).await;
+        assert!(r.plan_hash.is_some(), "{side}: {r:?}");
+    }
+}
+
+/// An order that ended with two of three shares filled, on the lists and in the holdings. The first reconcile stopped at it (L8), so
+/// an ack can be the first to see what the lists do next.
+async fn stopped_at_two_of_three(side: &str) -> (Harness, String) {
+    let h = started().await;
+    let id = h.ctl.inject_manual_order("SPY", side, 3, "500.00");
+    h.ctl.fill_order(&id, 2, "500.00");
+    h.ctl.close_order(&id);
+    h.advance(1_000);
+    assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(false));
+    assert_eq!(h.halt_codes(), vec![Code::UnknownOrder]);
+    h.advance(10_000);
+    (h, id)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fill_that_an_order_ack_sees_taken_back_is_waited_for() {
+    for side in SIDES {
+        let (h, id) = stopped_at_two_of_three(side).await;
+        only_the_lists_show(&h, &id, 1);
+        ack_order(&h, &id).await;
+        refused(&h, Code::UnknownOrder).await;
+        h.advance(119_000);
+        refused(&h, Code::UnknownOrder).await;
+        assert!(!position_unexplained(&h), "{side}: still inside the wait");
+    }
+}
+
+/// Nobody has told the owner that the holdings still have what the lists took back, so the end of the wait does.
+#[tokio::test(flavor = "multi_thread")]
+async fn holdings_that_never_follow_a_fill_taken_back_at_an_ack_are_reported() {
+    for side in SIDES {
+        let (h, id) = stopped_at_two_of_three(side).await;
+        only_the_lists_show(&h, &id, 1);
+        ack_order(&h, &id).await;
+        refused(&h, Code::UnknownOrder).await;
+        h.advance(120_000);
+        refused(&h, Code::UnknownOrder).await;
+        assert!(position_unexplained(&h), "{side}");
+        h.gw.ack_position().unwrap();
+        resume(&h, Code::UnknownOrder).await.unwrap();
+    }
+}
+
+/// The control: the holdings already followed when the ack saw it, so the next check explains them and waits for nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn holdings_that_followed_before_the_ack_are_explained() {
+    for side in SIDES {
+        let (h, id) = stopped_at_two_of_three(side).await;
+        h.ctl.fill_order(&id, 1, "500.00"); // moves the holdings too
+        ack_order(&h, &id).await;
+        resume(&h, Code::UnknownOrder).await.unwrap();
+        assert!(!position_unexplained(&h), "{side}");
+        let r = check_after(&h, 10_000).await;
+        assert!(r.plan_hash.is_some(), "{side}: {r:?}");
+    }
+}
+
+/// The same when a check sees it.
+#[tokio::test(flavor = "multi_thread")]
+async fn holdings_that_followed_before_the_check_do_not_hold_the_resume_back() {
+    for side in SIDES {
+        let (h, id) = two_of_three_filled(side).await;
+        h.ctl.fill_order(&id, 1, "500.00");
+        let r = check_after(&h, HALF_AN_HOUR).await;
+        assert_eq!(r.reconcile_ok, Some(false), "{side}");
+        assert!(!position_unexplained(&h), "{side}");
+        ack_order(&h, &id).await;
+        resume(&h, Code::ReconcileMismatch).await.unwrap();
+    }
+}
+
+/// The holdings follow during the wait that an ack started: the lists explain the change, and nothing is reported.
+#[tokio::test(flavor = "multi_thread")]
+async fn holdings_that_follow_after_the_ack_end_the_wait() {
+    for side in SIDES {
+        let (h, id) = stopped_at_two_of_three(side).await;
+        only_the_lists_show(&h, &id, 1);
+        ack_order(&h, &id).await;
+        refused(&h, Code::UnknownOrder).await;
+        the_holdings_follow(&h, side);
+        h.advance(10_000);
+        resume(&h, Code::UnknownOrder).await.unwrap();
+        assert!(!position_unexplained(&h), "{side}");
+    }
+}
+
+/// A check took the lower fill into the baseline, and then the holdings follow. No order explains that any more, so it has its own
+/// wait and report, as when the holdings catch up with a new fill (issue #90).
+#[tokio::test(flavor = "multi_thread")]
+async fn holdings_that_follow_after_the_mismatch_are_a_change_of_their_own() {
+    for side in SIDES {
+        let (h, id) = two_of_three_filled(side).await;
+        only_the_lists_show(&h, &id, 1);
+        check_after(&h, HALF_AN_HOUR).await;
+        ack_order(&h, &id).await;
+        h.gw.ack_position().unwrap();
+        the_holdings_follow(&h, side);
+        refused(&h, Code::ReconcileMismatch).await;
+        h.advance(120_000);
+        refused(&h, Code::ReconcileMismatch).await;
+        assert!(position_unexplained(&h), "{side}");
+        h.gw.ack_position().unwrap();
+        resume(&h, Code::ReconcileMismatch).await.unwrap();
+    }
+}
+
+/// A check waits for a third share that only the lists show when they take it back, and the second one with it. The wait for the
+/// take-back runs from when it was seen, and not from the first sight of the third share.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fill_taken_back_while_an_increase_waits_has_its_own_wait() {
+    for (side, acked_first) in [
+        ("BUY", false),
+        ("SELL", false),
+        ("BUY", true),
+        ("SELL", true),
+    ] {
+        let h = started().await;
+        let id = h.ctl.inject_manual_order("SPY", side, 3, "500.00");
+        h.ctl.fill_order(&id, 2, "500.00");
+        h.advance(1_000);
+        h.check(CheckKind::Probe).await;
+        h.advance(10_000);
+        only_the_lists_show(&h, &id, 3);
+        assert!(h.check(CheckKind::Probe).await.reconcile_deferred);
+
+        h.advance(100_000);
+        only_the_lists_show(&h, &id, 1);
+        let codes = if acked_first {
+            vec![Code::UnknownOrder]
+        } else {
+            assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(false));
+            h.gw.ack_position().unwrap();
+            h.halt_codes()
+        };
+        ack_order(&h, &id).await;
+        let try_resume = |codes: Vec<Code>| {
+            let gw = h.gw.clone();
+            tokio::task::spawn_blocking(move || gw.resume(&codes, false).map(|_| ()))
+        };
+        h.advance(30_000); // the wait for the third share would be over
+        let r = try_resume(codes.clone()).await.unwrap();
+        assert_eq!(r.unwrap_err().reason, "reconcile-not-ok", "{side}");
+        h.advance(120_000);
+        let r = try_resume(codes.clone()).await.unwrap();
+        // without a check before the ack nobody has reported the holdings yet
+        assert_eq!(r.is_err(), acked_first, "{side}");
+        if acked_first {
+            assert!(position_unexplained(&h), "{side}");
+        }
+    }
+}
+
+/// The fill comes back while the holdings are waited for after a check saw it go. The lists are ahead of the baseline again, so it is
+/// a new fill with a whole wait of its own, and holdings that never moved are reported.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fill_that_comes_back_after_a_mismatch_waits_again() {
+    for side in SIDES {
+        let (h, id) = two_of_three_filled(side).await;
+        only_the_lists_show(&h, &id, 1);
+        check_after(&h, HALF_AN_HOUR).await;
+        h.gw.ack_position().unwrap();
+        h.advance(110_000);
+        only_the_lists_show(&h, &id, 2);
+        ack_order(&h, &id).await;
+        h.advance(119_000);
+        refused(&h, Code::ReconcileMismatch).await;
+    }
+}
+
+/// The fill comes back before any check looked at the take-back that an ack accepted. The holdings never moved, so nothing is
+/// unexplained: the rest of the wait runs and no report is made.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fill_that_comes_back_after_an_ack_waits_out_the_rest() {
+    for side in SIDES {
+        let h = started().await;
+        let id = h.ctl.inject_manual_order("SPY", side, 3, "500.00");
+        h.ctl.fill_order(&id, 2, "500.00");
+        h.advance(1_000);
+        h.check(CheckKind::Probe).await;
+        h.advance(10_000);
+        only_the_lists_show(&h, &id, 1);
+        ack_order(&h, &id).await;
+        only_the_lists_show(&h, &id, 2);
+        h.advance(119_000);
+        refused(&h, Code::UnknownOrder).await;
+        h.advance(1_000);
+        resume(&h, Code::UnknownOrder).await.unwrap();
+        assert!(!position_unexplained(&h), "{side}");
+    }
+}
+
+/// A `RECONCILE` written for another order takes the lower fill into the baseline while the wait that the ack started runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mismatch_of_another_order_does_not_end_the_wait_for_a_take_back() {
+    for side in SIDES {
+        let h = started().await;
+        let other = h.ctl.inject_manual_order("TLT", "BUY", 1, "90.00");
+        let id = h.ctl.inject_manual_order("SPY", side, 3, "500.00");
+        h.ctl.fill_order(&id, 2, "500.00");
+        h.advance(1_000);
+        h.check(CheckKind::Probe).await;
+        h.advance(200_000);
+        ack_order(&h, &other).await;
+        only_the_lists_show(&h, &id, 1);
+        ack_order(&h, &id).await;
+        h.advance(10_000);
+        h.ctl.remove_order(&other);
+        assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(false));
+        assert!(position_unexplained(&h), "{side}");
+        ack_order(&h, &other).await;
+        h.gw.ack_position().unwrap();
+        let try_resume = || {
+            let (gw, codes) = (h.gw.clone(), h.halt_codes());
+            tokio::task::spawn_blocking(move || gw.resume(&codes, false).map(|_| ()))
+        };
+        h.advance(109_000);
+        let r = try_resume().await.unwrap();
+        assert_eq!(r.unwrap_err().reason, "reconcile-not-ok", "{side}");
+        h.advance(1_000);
+        try_resume().await.unwrap().unwrap();
+    }
+}
+
+/// The wait is in memory. A restart before any `RECONCILE` took the lower fill in starts it over, because the baseline still has the
+/// fill that was taken back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_after_the_ack_starts_the_wait_over() {
+    let (h, id) = stopped_at_two_of_three("BUY").await;
+    only_the_lists_show(&h, &id, 1);
+    ack_order(&h, &id).await;
+    h.advance(119_000);
+    let h = h.restart();
+    refused(&h, Code::UnknownOrder).await;
+    h.advance(119_000);
+    refused(&h, Code::UnknownOrder).await;
+    assert!(!position_unexplained(&h));
+}
