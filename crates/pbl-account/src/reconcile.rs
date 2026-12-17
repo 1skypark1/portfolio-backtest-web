@@ -336,8 +336,8 @@ pub fn missed_orders(baseline: &Baseline, broker: &[BrokerOrder]) -> BTreeMap<St
     out
 }
 
-/// The fills on the lists that no order event says: of each listed order that gets no event with this reconcile (`recorded` names
-/// the others) and that the ledger does not already have with this fill. The holdings are compared with what the lists show
+/// `RECONCILE.unrecordedFills`: the fill of each listed order that gets no order event with this reconcile (`recorded` names the
+/// others), unless it is the last listed fill that the ledger knew. The holdings are compared with what the lists show
 /// now, so the next baseline must take these, or the same fill explains a second change (R5).
 fn unrecorded_fills(
     broker: &[BrokerOrder],
@@ -482,7 +482,7 @@ pub fn reconcile(input: &ReconcileInput<'_>) -> ReconcileOutput {
         | Classified::External { order_id } => Some(order_id.as_str()),
     });
     let recorded: BTreeSet<&str> = moved.chain(first_seen).collect();
-    let unrecorded_fills = unrecorded_fills(input.broker_orders, input.ledger_orders, &recorded);
+    let unrecorded = unrecorded_fills(input.broker_orders, input.ledger_orders, &recorded);
     ReconcileOutput {
         event: ReconcileEvent {
             snapshot_hash: input.snapshot_hash.clone(),
@@ -490,7 +490,7 @@ pub fn reconcile(input: &ReconcileInput<'_>) -> ReconcileOutput {
             codes,
             positions,
             cash_delta_usd: cash,
-            unrecorded_fills,
+            unrecorded_fills: unrecorded,
         },
         order_check,
         classified,
@@ -1209,9 +1209,9 @@ mod tests {
         assert!(first.event.ok);
     }
 
-    /// R5: the event names a listed fill when no order event with it says the fill and the ledger does not have it already.
+    /// R5: the event names a listed fill when no order event with it records the fill and it is not the last one the ledger knew.
     #[test]
-    fn r5_the_event_names_the_fills_that_no_order_event_says() {
+    fn r5_the_event_names_the_listed_fills_that_the_ledger_did_not_know() {
         let at = "2000-01-03T13:00:00.000Z";
         let order =
             |id: &str, filled: u64, list: ListKind| bo(id, "AAA", Side::Buy, 5, filled, list, at);

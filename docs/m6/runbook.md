@@ -297,7 +297,7 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 2. [6절](#6-정지와-재개)의 서비스 정지(`bootout`) 뒤 서비스 재개(`bootstrap`)를 한다. 작업이 이미 내려가 있으면 서비스 재개부터 한다. 바이너리를 덮어쓰면 `kickstart`에서 `OS_REASON_CODESIGNING`이 날 수 있다. `bootstrap`은 새 plist도 다시 읽는다.
 3. [설치·재시작 후 확인](#설치재시작-후-확인)으로 설치본, 상태, Serve 응답을 확인한다. `bootstrap` 뒤 게이트웨이가 시작을 거부하면 [시작 거부 중 설치본 확인](#시작-거부-중-설치본-확인)부터 따른다.
 
-**장부 형식과 롤백(#77):** #77 뒤의 게이트웨이는 주문 불일치(`RECONCILE_MISMATCH`)를 본 대사와, 장부를 만들기 전의 옛 주문이 목록에 있던 새 장부의 첫 대사에 새 필드(`unrecordedFills`)를 쓴다. 그런 행이 하나라도 있는 장부를 #77 전 태그의 바이너리로 열면 시작을 거부하고 로그에 `START LEDGER_CHAIN_BROKEN`이 나온다. **장부가 손상된 것이 아니다.** `pblx ledger init --recover`를 하지 않는다(멀쩡한 이력을 버리게 된다). `pblx ledger verify --offline`이 통과하면 이 경우이니 #77 뒤의 태그를 다시 설치한다. 장부는 그대로 이어진다. 그런 행이 없는 장부는 전처럼 롤백할 수 있다.
+**장부 형식과 롤백(#77):** #77 뒤의 게이트웨이는 주문 불일치(`RECONCILE_MISMATCH`)를 본 대사와, 장부를 만들기 전의 옛 주문이 목록에 있던 새 장부의 첫 대사에 새 형식(`v` 2, `unrecordedFills`)을 쓴다. 그런 행이 하나라도 있는 장부를 #77 전 태그의 바이너리로 열면 시작을 거부하고 로그에 `START LEDGER_CHAIN_BROKEN`이 나온다. **장부가 손상된 것이 아니다.** `pblx ledger init --recover`를 하지 않는다(멀쩡한 이력을 버리게 된다). `pblx ledger verify --offline`이 통과하면 이 경우이니 #77 뒤의 태그를 다시 설치한다. 장부는 그대로 이어진다. 그런 행이 없는 장부는 전처럼 롤백할 수 있다.
 
 ## 7. 장애
 

@@ -103,8 +103,8 @@ pub struct LedgerView {
     pub plans: BTreeMap<String, PlanRec>,
     pub skip: Option<SkipMemory>,
     pub orders: BTreeMap<String, OrderRec>,
-    /// The filled quantity that the order lists last showed, per order: from the order events and, for the orders whose fill they
-    /// do not say, from `RECONCILE.unrecordedFills`. The next baseline takes these (R5). What the ledger holds as the order's own
+    /// The filled quantity that the order lists last showed, per order: from the order events and from
+    /// `RECONCILE.unrecordedFills`, whichever came last. The next baseline takes these (R5). What the ledger holds as the order's own
     /// fill is in `orders`.
     pub order_fills: BTreeMap<String, u64>,
     pub external_ids: BTreeSet<String>,
@@ -165,7 +165,7 @@ pub trait LedgerState {
     fn order(&self, order_id: &str) -> Option<&OrderRec>;
     /// The orders the ledger holds, as the reconcile compares them with the broker's lists.
     fn ledger_orders(&self) -> Vec<LedgerOrder>;
-    /// The filled quantity the ledger last recorded for an order; 0 when none.
+    /// The filled quantity that the order events last recorded for an order; 0 when none.
     fn recorded_fill_qty(&self, order_id: &str) -> u64;
     /// What the previous reconcile saw (R5).
     fn baseline(&self) -> Option<&Baseline>;
@@ -614,8 +614,7 @@ impl LedgerView {
             codes: r.codes.clone(),
         };
         self.has_reconcile = true;
-        // The fills that the lists showed and no order event says: the holdings were compared with them, so the baseline takes them
-        // too. An older ledger has none here, and its baseline takes the fills of the order events.
+        // The listed fills that the ledger did not know: the holdings were compared with them, so the baseline takes them too. An older ledger has none here, and its baseline takes the fills of the order events.
         self.order_fills.extend(
             r.unrecorded_fills
                 .iter()
