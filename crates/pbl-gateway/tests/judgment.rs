@@ -22,9 +22,9 @@ use pbl_account::target::{Policy, Rule, Target, TargetAsset};
 use pbl_account::time::{Millis, TradingDate};
 use pbl_gateway::broker::{FillInfo, Observation, OrderLists, ReadFail};
 use pbl_gateway::judgment::{
-    CloseAsk, FillWait, PlanJudgment, PlanJudgmentInput, ReconcileJudgment, ReconcileJudgmentInput,
-    check_record, closes_to_ask, judge_observation, judge_plan, judge_read_failure, judge_reads,
-    judge_reconcile, judge_settlement, judge_target, order_window,
+    ChangeWait, CloseAsk, FillWait, PlanJudgment, PlanJudgmentInput, ReconcileJudgment,
+    ReconcileJudgmentInput, check_record, closes_to_ask, judge_observation, judge_plan,
+    judge_read_failure, judge_reads, judge_reconcile, judge_settlement, judge_target, order_window,
 };
 use pbl_gateway::view::LedgerView;
 use pbl_notify::Kind as Notify;
@@ -182,7 +182,7 @@ struct Run {
     snap: Snapshot,
     lists: OrderLists,
     now: Millis,
-    since: BTreeMap<String, Millis>,
+    unexplained_waits: BTreeMap<String, ChangeWait>,
     late_orders: BTreeMap<String, u64>,
     fill_waits: BTreeMap<String, FillWait>,
 }
@@ -194,7 +194,7 @@ impl Run {
             snap: snapshot_at(now, held),
             lists: OrderLists::default(),
             now: t(now),
-            since: BTreeMap::new(),
+            unexplained_waits: BTreeMap::new(),
             late_orders: BTreeMap::new(),
             fill_waits: BTreeMap::new(),
         }
@@ -210,7 +210,7 @@ impl Run {
             snapshot_hash: &hash,
             lists: &self.lists,
             now: self.now,
-            unexplained_since: &self.since,
+            unexplained_waits: &self.unexplained_waits,
             late_orders: &self.late_orders,
             fill_waits: &self.fill_waits,
         })
@@ -410,15 +410,15 @@ fn r5_a_change_the_lists_do_not_explain_is_waited_for_then_judged() {
     assert!(j.deferred);
     assert_eq!(j.reconcile_ok, None);
     assert!(j.events.is_empty());
-    assert_eq!(j.unexplained_since["AAA"], run.now);
+    assert_eq!(j.unexplained_waits["AAA"].since, run.now);
 
     // still inside listGraceSec (120 s): the wait is kept, from the first sighting
     let first_seen = run.now;
-    run.since = j.unexplained_since;
+    run.unexplained_waits = j.unexplained_waits;
     run.now = t("2000-01-03T15:01:59.000Z");
     let j = run.judge();
     assert!(j.deferred);
-    assert_eq!(j.unexplained_since["AAA"], first_seen);
+    assert_eq!(j.unexplained_waits["AAA"].since, first_seen);
 
     // the grace has passed: the change is POSITION_UNEXPLAINED and the reconcile is written
     run.now = t("2000-01-03T15:02:00.000Z");
@@ -429,14 +429,14 @@ fn r5_a_change_the_lists_do_not_explain_is_waited_for_then_judged() {
         panic!()
     };
     assert_eq!(r.codes, [Code::PositionUnexplained]);
-    assert_eq!(j.unexplained_since["AAA"], first_seen);
+    assert_eq!(j.unexplained_waits["AAA"].since, first_seen);
 
     // once the lists explain it (or it reverses) the wait starts over the next time
     run.snap = snapshot_at("2000-01-03T15:03:00.000Z", &[("AAA", 5)]);
-    run.since = j.unexplained_since;
+    run.unexplained_waits = j.unexplained_waits;
     run.now = t("2000-01-03T15:03:00.000Z");
     let j = run.judge();
-    assert!(j.unexplained_since.is_empty());
+    assert!(j.unexplained_waits.is_empty());
     assert_eq!(j.reconcile_ok, Some(true));
 }
 
@@ -824,19 +824,21 @@ fn r7_each_symbol_waits_from_its_own_first_sighting_and_the_first_one_out_of_gra
     let aaa_seen = run.now;
 
     // BBB changes a minute later: its wait starts then, AAA keeps its start
-    run.since = j.unexplained_since;
+    run.unexplained_waits = j.unexplained_waits;
     run.snap = snapshot_at("2000-01-03T15:01:00.000Z", &[("AAA", 8), ("BBB", 6)]);
     run.now = t("2000-01-03T15:01:00.000Z");
     let j = run.judge();
     assert!(j.deferred);
     let bbb_seen = run.now;
-    assert_eq!(
-        j.unexplained_since,
-        BTreeMap::from([("AAA".to_string(), aaa_seen), ("BBB".to_string(), bbb_seen)])
-    );
+    let since: Vec<_> = j
+        .unexplained_waits
+        .iter()
+        .map(|(symbol, w)| (symbol.as_str(), w.since))
+        .collect();
+    assert_eq!(since, [("AAA", aaa_seen), ("BBB", bbb_seen)]);
 
     // AAA's grace is over while BBB's is not: the wait ends for both, one reconcile judges both
-    run.since = j.unexplained_since;
+    run.unexplained_waits = j.unexplained_waits;
     run.snap = snapshot_at("2000-01-03T15:02:00.000Z", &[("AAA", 8), ("BBB", 6)]);
     run.now = t("2000-01-03T15:02:00.000Z");
     let j = run.judge();
@@ -854,7 +856,7 @@ fn r7_each_symbol_waits_from_its_own_first_sighting_and_the_first_one_out_of_gra
         .collect();
     assert_eq!(unexplained, ["AAA", "BBB"]);
     assert_eq!(
-        j.unexplained_since["BBB"], bbb_seen,
+        j.unexplained_waits["BBB"].since, bbb_seen,
         "the start stays while the change does"
     );
 }
@@ -895,7 +897,7 @@ fn r7_does_not_wait_when_the_same_reconcile_has_another_code() {
         [Code::ReconcileMismatch, Code::PositionUnexplained]
     );
     // the wait start is still recorded: the next reconcile compares with this one's baseline
-    assert_eq!(j.unexplained_since["AAA"], run.now);
+    assert_eq!(j.unexplained_waits["AAA"].since, run.now);
 }
 
 #[test]
@@ -903,13 +905,13 @@ fn r7_a_restart_forgets_the_wait_and_starts_it_again() {
     let view = reconciled(&[("AAA", 5)], vec![]);
     let mut run = Run::new(view, &[("AAA", 8)], "2000-01-03T15:10:00.000Z");
     // the change was first seen ten minutes ago, before a restart that emptied the memory
-    run.since = BTreeMap::new();
+    run.unexplained_waits = BTreeMap::new();
     let j = run.judge();
     assert!(
         j.deferred,
         "only the verdict is late: the wait starts at the first check after the restart"
     );
-    assert_eq!(j.unexplained_since["AAA"], run.now);
+    assert_eq!(j.unexplained_waits["AAA"].since, run.now);
 }
 
 #[test]
@@ -920,7 +922,7 @@ fn r7_a_list_that_catches_up_ends_the_wait_without_a_verdict() {
     assert!(j.deferred);
 
     // the next check lists the order that bought the 3 shares
-    run.since = j.unexplained_since;
+    run.unexplained_waits = j.unexplained_waits;
     run.now = t("2000-01-03T15:01:00.000Z");
     run.snap = snapshot_at("2000-01-03T15:01:00.000Z", &[("AAA", 8)]);
     run.lists.orders = vec![broker_order(
@@ -936,7 +938,36 @@ fn r7_a_list_that_catches_up_ends_the_wait_without_a_verdict() {
     assert!(!j.deferred);
     assert_eq!(j.reconcile_ok, Some(true));
     assert_eq!(kinds(&j), ["FILL_OBSERVED", "EXTERNAL_ORDER", "RECONCILE"]);
-    assert!(j.unexplained_since.is_empty());
+    assert!(j.unexplained_waits.is_empty());
+}
+
+/// Two buys (or two sells) of 2 shares, each in the holdings before the lists show it. The second one waits from its own first
+/// sight, and only when the lists have explained all of the first one.
+#[test]
+fn r7_the_wait_starts_over_when_the_lists_explain_the_change_it_began_for() {
+    for (side, first, second) in [(Side::Buy, 7, 9), (Side::Sell, 3, 1)] {
+        for (listed, waits) in [(2, true), (1, false)] {
+            let view = reconciled(&[("AAA", 5)], vec![]);
+            let mut run = Run::new(view, &[("AAA", first)], "2000-01-03T15:00:00.000Z");
+            let j = run.judge();
+            assert!(j.deferred);
+
+            run.next(j, "2000-01-03T15:30:00.000Z", &[("AAA", second)]);
+            run.lists.orders = vec![broker_order(
+                "X1",
+                "AAA",
+                side,
+                2,
+                listed,
+                "2000-01-03T14:59:50.000Z",
+            )];
+            let j = run.judge();
+            assert_eq!(j.deferred, waits, "{side:?} with {listed} of 2 listed");
+            if waits {
+                assert_eq!(j.unexplained_waits["AAA"].since, run.now);
+            }
+        }
+    }
 }
 
 /// The order `X1`, placed before the baseline that did not see it, now listed with `filled` of 5 shares.
@@ -957,7 +988,7 @@ impl Run {
         for ev in &j.events {
             self.view.apply(self.view.head_seq + 1, self.now, ev);
         }
-        self.since = j.unexplained_since;
+        self.unexplained_waits = j.unexplained_waits;
         self.late_orders = j.late_orders;
         self.fill_waits = j.fill_waits;
         self.now = t(now);
@@ -1426,7 +1457,7 @@ fn the_judgment_is_a_function_of_its_input() {
     )];
     let (a, b) = (run.judge(), run.judge());
     assert_eq!(a.events, b.events);
-    assert_eq!(a.unexplained_since, b.unexplained_since);
+    assert_eq!(a.unexplained_waits, b.unexplained_waits);
 }
 
 // ---- plan settlement (P11, P13)

@@ -172,7 +172,7 @@ fn world(tag: &str) -> (Core, Vec<Event>) {
         snapshot_hash: &hash,
         lists: &lists,
         now,
-        unexplained_since: &BTreeMap::new(),
+        unexplained_waits: &BTreeMap::new(),
         late_orders: &BTreeMap::new(),
         fill_waits: &BTreeMap::new(),
     });
@@ -316,7 +316,7 @@ fn r8_a_fill_row_and_its_later_close_fold_the_same_live_and_after_a_restart() {
             snapshot_hash: &hash,
             lists: &lists,
             now,
-            unexplained_since: &BTreeMap::new(),
+            unexplained_waits: &BTreeMap::new(),
             late_orders: &BTreeMap::new(),
             fill_waits: &BTreeMap::new(),
         });

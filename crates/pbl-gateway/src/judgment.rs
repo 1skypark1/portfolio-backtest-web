@@ -264,6 +264,37 @@ fn in_grace(since: Millis, cfg: &Config, now: Millis) -> bool {
     now.0 - since.0 < i64::from(cfg.list_grace_sec) * 1000
 }
 
+/// A position change of one symbol that the lists do not explain, as it was when its wait began (R5, R7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChangeWait {
+    pub since: Millis,
+    /// The quantity that was not explained.
+    pub unexplained_qty: i64,
+    /// The quantity that the lists explained.
+    pub explained_qty: i64,
+    /// The baseline that both were counted from.
+    pub baseline_at: Millis,
+    /// The wait began again for a later change. It does so only once until a check finds nothing unexplained for the symbol, so a
+    /// change that no order explains cannot hide behind one lagging order after the other.
+    pub restarted: bool,
+}
+
+impl ChangeWait {
+    /// Whether the change that this wait began for is settled, so what is unexplained now came after it: the lists have explained
+    /// as much since, or it was reported (a `RECONCILE` moved the baseline) and the owner has accepted the report.
+    fn settled(&self, row: &PositionRow, baseline_at: Millis, report_open: bool) -> bool {
+        if baseline_at != self.baseline_at {
+            return !report_open;
+        }
+        let explained_since = row.explained_qty - self.explained_qty;
+        if self.unexplained_qty > 0 {
+            explained_since >= self.unexplained_qty
+        } else {
+            explained_since <= self.unexplained_qty
+        }
+    }
+}
+
 /// Everything the reconcile judgment decides from.
 pub struct ReconcileJudgmentInput<'a> {
     pub view: &'a dyn LedgerState,
@@ -273,8 +304,8 @@ pub struct ReconcileJudgmentInput<'a> {
     pub snapshot_hash: &'a str,
     pub lists: &'a OrderLists,
     pub now: Millis,
-    /// When a position change that the lists do not explain was first seen, per symbol (R7). Kept in memory by the caller.
-    pub unexplained_since: &'a BTreeMap<String, Millis>,
+    /// The position changes that the lists do not explain, per symbol (R7). Kept in memory by the caller.
+    pub unexplained_waits: &'a BTreeMap<String, ChangeWait>,
     /// The late orders seen so far: the orders that the baseline did not see although they are older, with the fill each first
     /// showed. That fill counts as part of the baseline holdings; any more came after the baseline (R5). Kept in memory by the caller.
     pub late_orders: &'a BTreeMap<String, u64>,
@@ -295,7 +326,7 @@ pub struct ReconcileJudgment {
     /// `RECONCILE` is in `events`.
     pub deferred: bool,
     /// The wait start of each symbol after this judgment (R7).
-    pub unexplained_since: BTreeMap<String, Millis>,
+    pub unexplained_waits: BTreeMap<String, ChangeWait>,
     /// The late orders after this judgment (R5).
     pub late_orders: BTreeMap<String, u64>,
     /// The listed fills that the holdings may lack after this judgment (R7).
@@ -407,11 +438,11 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
         snapshot_hash: hash,
         lists,
         now,
-        unexplained_since,
+        unexplained_waits,
         late_orders,
         fill_waits,
     } = *input;
-    let mut since = unexplained_since.clone();
+    let mut waits = unexplained_waits.clone();
     let mut j = ReconcileJudgment {
         late_orders: late_orders.clone(),
         fill_waits: fill_waits.clone(),
@@ -421,7 +452,7 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
     if !view.has_reconciled() {
         let created = view.created_at().unwrap_or(now);
         if !first_reconcile_due(false, created, now, cfg) {
-            j.unexplained_since = since;
+            j.unexplained_waits = waits;
             return j;
         }
         let creation_date = view.creation_trading_date().unwrap_or(snap.trading_date);
@@ -436,7 +467,7 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
             j.events = fr.events;
             attention(view, now, &mut j);
             j.reconcile_ok = Some(false);
-            j.unexplained_since = since;
+            j.unexplained_waits = waits;
             return j;
         }
     }
@@ -564,14 +595,14 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
     // `listGraceSec` has passed since it was first seen; only then it is `POSITION_UNEXPLAINED`. A listed fill that the holdings may
     // lack waits the same way. While one waits, nothing is written as the reconcile and no plan is made
     // (`RECONCILE_STALE`).
-    if defer_unexplained(&mut out.event, holdings_may_lag, cfg, now, &mut since) {
+    if defer_unexplained(view, &mut out.event, holdings_may_lag, cfg, now, &mut waits) {
         j.deferred = true;
     } else {
         j.reconcile_ok = Some(out.event.ok);
         j.events.push(Event::Reconcile(out.event));
     }
     close_updates(view, &lists.closes, now, &mut j.events);
-    j.unexplained_since = since;
+    j.unexplained_waits = waits;
     j
 }
 
@@ -1000,22 +1031,36 @@ fn track_fill_waits(
 /// inside its wait and there is something to wait for (such a symbol, or a listed fill: `holdings_may_lag`), the event is emptied (it
 /// is not written) and `true` is returned.
 fn defer_unexplained(
+    view: &dyn LedgerState,
     ev: &mut ReconcileEvent,
     holdings_may_lag: bool,
     cfg: &Config,
     now: Millis,
-    since: &mut BTreeMap<String, Millis>,
+    waits: &mut BTreeMap<String, ChangeWait>,
 ) -> bool {
-    let unexplained: BTreeSet<&String> = ev
+    let unexplained: BTreeMap<&str, &PositionRow> = ev
         .positions
         .iter()
         .filter(|r| r.delta_qty != r.explained_qty)
-        .map(|r| &r.symbol)
+        .map(|r| (r.symbol.as_str(), r))
         .collect();
     // a symbol that is explained now starts over the next time
-    since.retain(|s, _| unexplained.contains(s));
-    for s in &unexplained {
-        since.entry((*s).clone()).or_insert(now);
+    waits.retain(|s, _| unexplained.contains_key(s.as_str()));
+    let baseline_at = view.baseline().map_or(now, |b| b.at);
+    for (symbol, row) in &unexplained {
+        let seen = |restarted| ChangeWait {
+            since: now,
+            unexplained_qty: row.delta_qty - row.explained_qty,
+            explained_qty: row.explained_qty,
+            baseline_at,
+            restarted,
+        };
+        let wait = waits
+            .entry((*symbol).to_string())
+            .or_insert_with(|| seen(false));
+        if !wait.restarted && wait.settled(row, baseline_at, view.position_unexplained()) {
+            *wait = seen(true);
+        }
     }
     // Only when the position change is all that is wrong. With another code in the same reconcile (a mismatch) that reconcile
     // is written, it becomes the next baseline, and a change left out of its codes would be absorbed without a verdict. A listed
@@ -1023,7 +1068,7 @@ fn defer_unexplained(
     let alone = ev.codes.iter().all(|c| *c == Code::PositionUnexplained);
     let waiting = alone
         && (holdings_may_lag || !unexplained.is_empty())
-        && since.values().all(|t| in_grace(*t, cfg, now));
+        && waits.values().all(|w| in_grace(w.since, cfg, now));
     if waiting {
         ev.codes.clear();
         ev.ok = true;
