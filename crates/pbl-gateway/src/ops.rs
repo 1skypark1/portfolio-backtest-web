@@ -1,6 +1,9 @@
 //! What the owner (on the phone or at the Mac) can do to the state: halt, resume, ack, skip, targets.
 //! Every change is a ledger event; the in-memory view follows the commit, never the other way round. The events of one owner
 //! action are one ledger transaction (section 8.11 L3), written by [`commit_action`].
+//!
+//! An action takes the time of its events after it has the core lock: whoever held the lock before may have written a later event,
+//! and the ledger takes an earlier time for a clock that ran back (L6).
 
 use crate::broker::ReadFail;
 use crate::core::Core;
@@ -17,6 +20,7 @@ use pbl_account::order::{Origin, rebase};
 use pbl_account::plan_state::{PlanState, transition};
 use pbl_account::target::Target;
 use pbl_account::time::Millis;
+use std::sync::atomic::Ordering;
 
 /// A request that was understood and refused. `reason` is a fixed identifier (never free text with data in it).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,10 +46,12 @@ fn commit_action(core: &mut Core, now: Millis, events: &[Event]) -> Result<(), R
 }
 
 impl Gateway {
-    /// H2: the owner halts, from the phone (a session) or the Mac. Idempotent while an `OWNER_HALT` is already in force.
+    /// H2: the owner halts, from the phone (a session) or the Mac. While an `OWNER_HALT` is already in force no event is added,
+    /// but a resume that is under way is still refused ([`Gateway::resume`]).
     pub fn owner_halt(&self, by: HaltBy) -> Result<(), Refusal> {
-        let now = self.clock.now();
         let mut core = self.core.lock().unwrap();
+        let now = self.clock.now();
+        self.owner_halt_requests.fetch_add(1, Ordering::SeqCst);
         if core.all_halt_codes().contains(&Code::OwnerHalt) {
             return Ok(());
         }
@@ -62,8 +68,8 @@ impl Gateway {
 
     /// P12: the owner skips a plan. Only a `PROPOSED` plan can be skipped (P11).
     pub fn skip_plan(&self, plan_id: &str) -> Result<(), Refusal> {
-        let now = self.clock.now();
         let mut core = self.core.lock().unwrap();
+        let now = self.clock.now();
         let Some(rec) = core.view.plans.get(plan_id) else {
             return refuse(None, "unknown-plan");
         };
@@ -92,8 +98,8 @@ impl Gateway {
             Ok(h) => pbl_account::canon::hex(&h),
             Err(_) => return refuse(Some(Code::ConfigInvalid), "invalid-target"),
         };
-        let now = self.clock.now();
         let mut core = self.core.lock().unwrap();
+        let now = self.clock.now();
         if core.view.target.as_ref().is_some_and(|(h, _)| *h == hash) {
             return refuse(None, "target-unchanged");
         }
@@ -123,8 +129,8 @@ impl Gateway {
 
     /// T2: a waiting change can be cancelled from the phone.
     pub fn cancel_pending_target(&self) -> Result<(), Refusal> {
-        let now = self.clock.now();
         let mut core = self.core.lock().unwrap();
+        let now = self.clock.now();
         let Some(p) = core.view.pending.clone() else {
             return refuse(None, "nothing-pending");
         };
@@ -142,8 +148,8 @@ impl Gateway {
     /// that no `RECONCILE` has reported, and that change must stay visible to the next check. The event names no observation for
     /// the same reason. Without a report in force there is nothing to accept: the ack is refused and says whether a change waits.
     pub fn ack_position(&self) -> Result<(), Refusal> {
-        let now = self.clock.now();
         let mut core = self.core.lock().unwrap();
+        let now = self.clock.now();
         if core.view.last_snapshot.is_none() {
             return refuse(None, "no-observation");
         }
@@ -286,10 +292,28 @@ impl Gateway {
         commit_action(&mut core, now, &events)
     }
 
-    /// H4/H5: lift a halt. Refuses before it touches the broker when the request itself cannot pass; then makes the one read
-    /// and the new reconcile the conditions ask for, and commits `RESUME` only if every condition holds.
+    /// H4/H5: lift a halt. [`Gateway::begin_resume`] and [`ResumeRequest::run`] in one call.
     pub fn resume(
         &self,
+        codes: &[Code],
+        confirm_single_issuer: bool,
+    ) -> Result<CheckReport, Refusal> {
+        self.begin_resume().run(codes, confirm_single_issuer)
+    }
+
+    /// The moment a resume begins. It takes no lock, so that a resume which has to wait for one has begun before a halt that
+    /// overtakes it there. A halt that the owner asks for from here on wins: either it is seen under the lock that the `RESUME` is
+    /// committed in, and the resume is refused, or it gets that lock after the commit and is a new `HALT`.
+    pub fn begin_resume(&self) -> ResumeRequest<'_> {
+        ResumeRequest {
+            gw: self,
+            halt_requests: self.owner_halt_requests.load(Ordering::SeqCst),
+        }
+    }
+
+    fn run_resume(
+        &self,
+        halt_requests: u64,
         codes: &[Code],
         confirm_single_issuer: bool,
     ) -> Result<CheckReport, Refusal> {
@@ -328,6 +352,9 @@ impl Gateway {
             );
         }
         let mut core = self.core.lock().unwrap();
+        if self.owner_halt_requests.load(Ordering::SeqCst) != halt_requests {
+            return refuse(Some(Code::OwnerHalt), "halted-meanwhile");
+        }
         // after the check, whose events have the time of its reads
         let now = self.clock.now();
         // the write test is its own decision, not part of the RESUME transaction: its result is one of the conditions judged
@@ -363,6 +390,22 @@ impl Gateway {
             })],
         )?;
         Ok(report)
+    }
+}
+
+/// A resume that has begun and holds no lock yet.
+pub struct ResumeRequest<'a> {
+    gw: &'a Gateway,
+    /// [`Gateway::owner_halt_requests`] when it began.
+    halt_requests: u64,
+}
+
+impl ResumeRequest<'_> {
+    /// Refuses before it touches the broker when the request itself cannot pass; then makes the one read and the new reconcile the
+    /// conditions ask for, and commits `RESUME` only if every condition holds.
+    pub fn run(self, codes: &[Code], confirm_single_issuer: bool) -> Result<CheckReport, Refusal> {
+        self.gw
+            .run_resume(self.halt_requests, codes, confirm_single_issuer)
     }
 }
 

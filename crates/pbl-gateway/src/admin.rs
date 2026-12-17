@@ -49,8 +49,9 @@ fn from_refusal(r: crate::ops::Refusal) -> Response {
 /// Activates the passkey waiting for approval when `fingerprint` is the one the owner was shown (SEC2). The ledger records it
 /// before it can be used; a revoked credential is not brought back.
 pub fn approve_enrollment(app: &App, fingerprint: &str) -> Response {
-    let now = app.gw.clock.now();
-    let cred = match app.auth.take_pending(fingerprint, now.0) {
+    // the expiry is judged at the time of the request, not after a wait for the core lock
+    let asked_at = app.gw.clock.now();
+    let cred = match app.auth.take_pending(fingerprint, asked_at.0) {
         Ok(c) => c,
         Err(reason) => return refused(None, reason),
     };
@@ -59,6 +60,7 @@ pub fn approve_enrollment(app: &App, fingerprint: &str) -> Response {
     }
     {
         let mut core = app.gw.core.lock().unwrap();
+        let now = app.gw.clock.now(); // under the lock, like the actions in `ops`
         if core
             .commit(
                 now,
@@ -208,6 +210,7 @@ impl Admin {
                     return refused(None, "unknown-credential");
                 }
                 let mut core = gw.core.lock().unwrap();
+                let now = gw.clock.now(); // under the lock, like the actions in `ops`
                 match core.commit(now, &Event::PasskeyRevoked(CredentialRef { credential_id })) {
                     Ok(_) => Response::Ok {},
                     Err(_) => refused(Some(Code::LedgerWriteFailed), "ledger-write-failed"),
@@ -216,6 +219,7 @@ impl Admin {
             Request::SessionsRevoke {} => {
                 self.app.auth.clear_sessions();
                 let mut core = gw.core.lock().unwrap();
+                let now = gw.clock.now();
                 match core.commit(now, &Event::SessionsRevoked(SessionsRevoked {})) {
                     Ok(_) => Response::Ok {},
                     Err(_) => refused(Some(Code::LedgerWriteFailed), "ledger-write-failed"),
