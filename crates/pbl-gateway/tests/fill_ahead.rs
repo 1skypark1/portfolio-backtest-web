@@ -166,7 +166,7 @@ async fn holdings_that_catch_up_before_a_reconcile_end_the_wait() {
 }
 
 /// The baseline has the first share of two, and the second one shows on the lists while the first is waited for. One share arrives. It
-/// explains the second fill, but nothing says that the first one is in the holdings.
+/// explains the second fill, but it can be the first one's, so each fill has its whole wait.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_fill_that_grows_does_not_end_the_wait_for_its_first_share() {
     let h = started().await;
@@ -190,6 +190,9 @@ async fn a_fill_that_grows_does_not_end_the_wait_for_its_first_share() {
     let refused = resume(&h, Code::ReconcileMismatch).await;
     assert_eq!(reason(refused), "reconcile-not-ok");
     h.advance(90_000);
+    let refused = resume(&h, Code::ReconcileMismatch).await;
+    assert_eq!(reason(refused), "reconcile-not-ok");
+    h.advance(20_000);
     resume(&h, Code::ReconcileMismatch).await.unwrap();
 }
 

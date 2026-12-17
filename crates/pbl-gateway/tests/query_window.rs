@@ -213,16 +213,16 @@ async fn the_window_is_narrow_again_once_the_fill_is_in_the_baseline() {
 #[tokio::test(flavor = "multi_thread")]
 async fn old_orders_that_a_wider_window_shows_are_waited_for_once_together() {
     let h = started().await;
-    // a filled order on each day from Monday to Thursday of last week, all in the holdings
-    for days in 6..=9 {
+    // a filled order on each of four days before the first window, all in the holdings
+    for days in 10..=13 {
         let id = order_of(&h, days, 1);
         h.ctl.fill_order(&id, 1, "500.00");
     }
     assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(true));
     assert_eq!(h.count("EXTERNAL_ORDER"), 0, "they are outside the window");
 
-    // a live order of that Friday shows up
-    order_of(&h, 5, 1);
+    // a live order of the day after them shows up
+    order_of(&h, 9, 1);
     assert_eq!(check_after(&h, HALF_AN_HOUR).await.reconcile_ok, Some(true));
 
     let r = check_after(&h, HALF_AN_HOUR).await;
