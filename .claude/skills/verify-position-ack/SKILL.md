@@ -84,7 +84,7 @@ QQQ 없이 2의 대기 중에 ack해도 같다. 제안: ack가 차단만 풀고 
 `sync`는 모델이 코드를 맞게 말한다고 마지막으로 확인한 커밋이다. `check.mjs`가 이 블록을 읽어 그 커밋과 지금 작업 트리를 파일마다 비교한다(시험 모듈, 한 줄을 다 쓰는 주석, 줄바꿈은 무시). 콜론 뒤는 모델이 말하는 함수다.
 
 ```coverage
-sync 8328b6a1e1b816f1748f42c3f6a629ed1134d41f
+sync d6daf580165b94ac2398dae2f80c280798731ace
 crates/pbl-gateway/src/ops.rs: ack_position ack_order resume commit_action
 crates/pbl-gateway/src/engine.rs: run_check_inner process reconcile_phase record_plan finish_check commit_list
 crates/pbl-gateway/src/core.rs: open commit_all all_halt_codes flush_system_halts
