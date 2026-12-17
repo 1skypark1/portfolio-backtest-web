@@ -84,9 +84,9 @@ pub struct ReconcileEvent {
     /// `orderId → filled quantity`: the fills on the order lists that differ from the last ones the ledger knew, and that no order
     /// event of the same decision records (R5). They are of an order of a `RECONCILE_MISMATCH` (also when the lists go back to the
     /// fill of its order event), or of a candidate (R4), which the ledger does not hold and which is named at every reconcile. The
-    /// first reconcile (L8) does not compare with the ledger: it names every listed order that it writes no `EXTERNAL_ORDER` for,
-    /// also one already recorded. The next baseline takes these fills. Left out when there are none, so that a gateway from before
-    /// this field still reads every other `RECONCILE`.
+    /// first reconcile, when it has targets (L8), does not compare with the ledger: it names every listed order that it writes no
+    /// `EXTERNAL_ORDER` for, also one already recorded. The next baseline takes these fills. Left out when there are none, so that a
+    /// gateway from before this field still reads every other `RECONCILE`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub unrecorded_fills: BTreeMap<String, u64>,
 }
