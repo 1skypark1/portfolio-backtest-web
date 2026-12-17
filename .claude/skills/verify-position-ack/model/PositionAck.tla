@@ -15,12 +15,13 @@ CONSTANTS
   MaxMoves,     \* changes without any order (split, transfer) per symbol
   OrderQty,     \* shares of the manual order
   Faults,       \* TRUE: the process can crash and a ledger write can fail at any point
-  Variant       \* "code" is the code as it is; the other values are listed in Variants
+  Variant       \* "f4-open" is the code as it is; the other values are listed in Variants
 
-(* "fixed" is the code with the findings F1 and F4 of SKILL.md removed: POSITION_ACK lifts the block and leaves the baseline
-   alone, and a RECONCILE with a mismatch puts the fills that it saw into the baseline, not the older ones of the ledger.
-   "f4-open" has only the first of the two. Every broken variant is built on "fixed", so that no finding is the reason it fails. *)
+(* "fixed" is the code with the finding F4 of SKILL.md removed: a RECONCILE with a mismatch puts the fills that it saw into the
+   baseline, not the older ones of the ledger. Every broken variant is built on "fixed", so that no finding is the reason it
+   fails. *)
 Broken == {
+  "ack-takes-last-snapshot",      \* Gateway::ack_position: the last SNAPSHOT becomes the baseline, reported or not (#74)
   "clean-reconcile-lifts-block",  \* HaltState::apply: a clean RECONCILE clears position_unexplained
   "mismatch-hides-position",      \* reconcile(): POSITION_UNEXPLAINED left out when RECONCILE_MISMATCH is there
   "wait-writes-reconcile",        \* judge_reconcile: the emptied RECONCILE is written during the R7 wait
@@ -30,7 +31,7 @@ Broken == {
   "baseline-not-read",            \* LedgerState::baseline answers None: every reconcile is a first one
   "failed-write-no-halt"          \* Core::commit_all: a failed write raises no memory halt
 }
-Variants == {"code", "f4-open", "fixed"} \cup Broken
+Variants == {"f4-open", "fixed"} \cup Broken
 ASSUME Variant \in Variants
 ASSUME OrderSymbol \in Symbols /\ Faults \in BOOLEAN
 
@@ -236,7 +237,7 @@ CheckReconciles ==  \* judge_reconcile with defer_unexplained, committed as one 
                   /\ ackDue' = (ackDue \/ finding)
                   /\ IF written
                      THEN /\ base' = [snap |-> obs,
-                                      orderFill |-> IF finding /\ seenFill # NotListed /\ Variant \notin {"code", "f4-open"}
+                                      orderFill |-> IF finding /\ seenFill # NotListed /\ Variant # "f4-open"
                                                     THEN seenFill ELSE newFill]
                           /\ lastOk' = ok
                           /\ blocked' = IF verdict # {} THEN TRUE
@@ -271,7 +272,7 @@ OwnerAcksPosition ==  \* Gateway::ack_position: takes the core lock but not chec
   /\ \E c \in Commits :
        /\ memHalt' = MemHaltAfter(c)
        /\ IF InForce(c)
-          THEN /\ base' = IF Variant = "code" THEN [snap |-> lastSnap, orderFill |-> orderFill] ELSE base
+          THEN /\ base' = IF Variant = "ack-takes-last-snapshot" THEN [snap |-> lastSnap, orderFill |-> orderFill] ELSE base
                /\ blocked' = FALSE
                /\ unacked' = FALSE
                /\ accepted' = reported
