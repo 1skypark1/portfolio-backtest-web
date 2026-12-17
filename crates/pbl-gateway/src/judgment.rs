@@ -281,7 +281,10 @@ impl ChangeWait {
         let unexplained = self.delta_qty - self.explained_qty;
         let covers =
             |moved: i64| moved.signum() == unexplained.signum() && moved.abs() >= unexplained.abs();
-        covers(row.explained_qty - self.explained_qty) || covers(self.delta_qty - row.delta_qty)
+        // the wait began with a fill on the lists that the holdings lacked, and not with a change that no order explains
+        let fill_came_first = covers(-self.explained_qty);
+        covers(row.explained_qty - self.explained_qty)
+            || (fill_came_first && covers(self.delta_qty - row.delta_qty))
     }
 }
 

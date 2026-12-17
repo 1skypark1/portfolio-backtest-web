@@ -1000,6 +1000,29 @@ fn r7_the_wait_starts_over_when_the_holdings_settle_the_change_it_began_for() {
     }
 }
 
+/// A transfer is not settled by an order the other way: no fill was on the lists first, so the holdings did not catch up with one.
+#[test]
+fn r7_an_order_the_other_way_does_not_start_the_wait_of_a_transfer_over() {
+    for (side, transferred) in [(Side::Buy, 4), (Side::Sell, 6)] {
+        let view = reconciled(&[("AAA", 5)], vec![]);
+        let mut run = Run::new(view, &[("AAA", transferred)], "2000-01-03T15:00:00.000Z");
+        let j = run.judge();
+        assert!(j.deferred);
+
+        // the lists and the holdings both show the order by the next check
+        run.next(j, "2000-01-03T15:30:00.000Z", &[("AAA", 5)]);
+        run.lists.orders = vec![broker_order(
+            "X1",
+            "AAA",
+            side,
+            1,
+            1,
+            "2000-01-03T15:20:00.000Z",
+        )];
+        assert_eq!(run.judge().reconcile_ok, Some(false), "{side:?}");
+    }
+}
+
 /// The order `X1`, placed before the baseline that did not see it, now listed with `filled` of 5 shares.
 fn late_order(filled: u64) -> BrokerOrder {
     broker_order(
