@@ -2,6 +2,17 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-12-17 · #79 push 전 유출 검사, gitignore 보강, MIT 라이선스 (Claude Sonnet 5.5 high, Orca 워커)
+
+- 한 일: pre-push 훅이 `develop`·`main` 규칙을 지난 모든 ref(새 브랜치, 기존 브랜치, 태그)의 새 커밋을 `.githooks/push-leak-check.sh`로 검사한다. ① gitleaks: 커밋 변경과 커밋 메시지. 없거나 실패하거나 찾으면 거부. ② 저장소 밖 단어 목록(`PBL_PUSH_BLOCKLIST`, 기본 `~/Documents/pbl-private/push-blocklist.txt`): 추가된 줄, 바뀐 파일 경로, 커밋 메시지, 작성자·커미터, 주석 태그 메시지, ref 이름. 목록이 없으면 경고하고 gitleaks만 돈다. 목록을 읽을 수 없거나 패턴이 깨졌으면 거부한다. 거부 문구는 커밋과 위치만 알리고, 경로나 ref 이름 자체가 목록에 걸리면 번호로만 알린다.
+- 새 커밋의 정의: `git ls-remote`가 알려 주는 원격 ref에서 닿지 않는 커밋. 로컬 원격 추적 ref는 믿지 않는다(1차 검토에서 오래된 추적 ref가 옛 이력을 가리는 것을 재현했다). 원격보다 뒤처진 클론은 더 많이 검사해 거부할 수 있고 문구가 `git fetch`를 권한다.
+- 그 밖에: `.gitignore`에 키·인증서·로그·CSV·압축·덤프와 `private/`, 추적 파일이 걸리지 않는다는 시험. MIT `LICENSE`와 README 라이선스 줄. M5 소유자 순서와 런북에서 실계좌 결과를 남기는 줄만 저장소 밖 폴더(`~/Documents/pbl-private/m5-results.md`)를 가리키게 고쳤다. `ops/paths.sh`에 `README.md`를 코드 예외로 더했다(`ops/push-guard.test.mjs`가 라이선스 줄을 읽어, 문서 전용 가드가 요구했다). `ops/merge-lock.test.mjs`는 소유자의 실제 목록을 읽지 않도록 `PBL_PUSH_BLOCKLIST`를 임시 경로로 둔다.
+- 하지 않은 것(소유자 결정): pre-commit 검사, AGENTS.md와 검토 항목의 실계좌 기록 규칙. **활성 목록 파일은 만들지 않았다.** 지금 켜면 진행 중인 다른 워커의 push가 막히므로 지휘 세션이 전환 때 만든다. 훅은 원본 체크아웃의 절대 경로로 모든 워크트리에 걸려 있어 이 병합 순간부터 다른 워커의 push에도 적용된다(목록이 없는 동안은 gitleaks만이고, 시험 24개 중 새 브랜치·기존 브랜치·최신 상태·`--tags` push가 통과한다).
+- 시험: `ops/push-guard.test.mjs` 24개(임시 저장소와 bare origin에서 실제 `git push`, 실제 gitleaks 포함). 1차 검토 뒤에 더한 것: 보낼 것이 없는 push(git이 훅에 빈 입력을 준다), 오래된 추적 ref, 빈 파일·공백 경로·삭제 파일, UTF-8이 아닌 줄과 NUL, 메시지의 표지 흉내, 닻 패턴, ls-remote 실패.
+- 분류: 까다로움(가드·훅), 1차 검토: 차단 3, 수정 권장 9(두 축의 같은 지적은 한 번만 센다). Standards 차단 1(보낼 것이 없는 push가 거부됨, 이 변경이 만든 회귀), 수정 권장 9(공백 경로·빈 파일, 다른 시험이 소유자 목록을 읽음, 전역 gitignore 영향, 문구·잉여 변수·중복 등). Spec 차단 3(오래된 추적 ref, 비UTF-8 줄, 같은 빈 입력 회귀)과 경미 5. 모두 고쳤다. 재검토(새 reviewer): 차단 0, 권장 5. 권장 중 닻 패턴으로 경로가 출력되는 것, ls-remote 오류 숨김, `cat-file` 한 번씩 실행, `git fetch` 안내는 고쳤고, C 로케일에서 한글 대괄호 패턴이 바이트 클래스로 바뀌는 것은 받아들였다(거부 쪽으로만 틀린다).
+- 원본이 아닌 Orca 워크트리의 `npm run check` 통과(병합 전): Vitest 1031 통과·43 건너뜀, Rust 779 통과·무시 0, pytest 953 통과·30 건너뜀(실제 데이터), 도구 275 통과·건너뜀 0. 병합 게이트는 원본 체크아웃의 `ops/merge-lock.sh push`가 돌리고, 통과해야 push된다(결과는 병합 보고에 있다).
+- 보지 못한 것·남은 위험: `git push --no-verify`는 훅 전체를 건너뛴다(실수를 막는 장치이고 경계가 아니다). gitleaks가 PATH에 없는 셸에서는 모든 push가 거부된다(의도). 이진 파일은 텍스트로 읽지만 압축 파일 안은 보지 않는다. 단어 목록을 켠 뒤 옛 이력이 있는 저장소에서 새 브랜치를 올리면 옛 이력 전체가 걸려 거부된다(전환의 의도된 효과). 실제 목록으로 한 시험은 없다(목록이 아직 없다).
+
 ## 2026-12-17 · #81 현재 파일에서 실계좌 기록과 개인 흔적 제거 (Claude Sonnet 5.5 high, Orca 워커)
 
 - 한 일: 명세 #78의 "지울 것"을 현재 트리에서 지웠다. 값은 이 기록에 적지 않는다(목록은 저장소 밖 `~/Documents/pbl-private/redaction-patterns.txt`).
