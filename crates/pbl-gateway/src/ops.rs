@@ -135,10 +135,10 @@ impl Gateway {
         )
     }
 
-    /// R5: the owner accepts the changes that `POSITION_UNEXPLAINED` reported, so plans are made again. The `RECONCILE` that
-    /// reported them already is the baseline. The ack does not move it: the latest `SNAPSHOT` can hold a change that still waits
-    /// under R7 and that no `RECONCILE` has reported, and that change must stay visible to the next check. The event names no
-    /// observation for the same reason.
+    /// R5: the owner accepts the changes that `POSITION_UNEXPLAINED` reported, so plans are made again. The last `RECONCILE`
+    /// already is the baseline. The ack does not move it: the latest `SNAPSHOT` can hold a change that still waits under R7 and
+    /// that no `RECONCILE` has reported, and that change must stay visible to the next check. The event names no observation for
+    /// the same reason. Before the first observation nothing can have been reported, so the ack is refused.
     pub fn ack_position(&self) -> Result<(), Refusal> {
         let now = self.clock.now();
         let mut core = self.core.lock().unwrap();
