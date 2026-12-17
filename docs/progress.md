@@ -15,7 +15,7 @@
 
 ## 다음 할 일
 
-**게이트웨이 새 설치 태그 필요(2026-12-17):** `m6-install-6`까지의 게이트웨이는 `serde_json` 1.0.145(RUSTSEC-2026-0650)로 빌드돼, tailnet 기기나 로컬 프로세스가 보낸 로그인 없는 요청 하나로 죽을 수 있다(launchd가 60초 간격으로 재시작, 인증 우회나 키 노출은 아님). `develop`의 `Cargo.lock`은 고쳤다. 새 릴리스 태그, `ops/release-check.sh`, 소유자 재설치가 남았다([이력](history.md)).
+**게이트웨이 새 설치 태그 필요(2026-12-17):** `m6-install-6`까지의 게이트웨이는 `serde_json` 1.0.145(RUSTSEC-2026-0650)로 빌드돼, tailnet 기기나 로컬 프로세스가 보낸 로그인 없는 요청 하나로 죽을 수 있다(launchd가 60초 간격으로 재시작, 인증 우회나 키 노출은 아님). `develop`의 `Cargo.lock`은 고쳤다. 새 릴리스 태그, `ops/release-check.sh`, 소유자 재설치가 남았다([이력](history.md)). 소유자 결정(2026-12-17): 다음 릴리스 직전에 한다. 그때 전역 `~/.claude/scripts/agy-seat.sh`의 간헐적 좌석 탈락(모델 목록을 `pipefail` 아래 `grep -q`로 확인)도 함께 고친다.
 
 **게이트웨이 데이터 폴더([#64](https://github.com/1skypark1/portfolio-backtest-web/issues/64)):** `dataDir`을 설정하면 `/data/` 요청에 원본 체크아웃의 갱신 데이터를 제공한다. 경로 설정과 소유자가 수용한 경합은 [M6 런북](m6/runbook.md#settingsjson)에 있다. 설치와 실제 설정 반영은 [#66](https://github.com/1skypark1/portfolio-backtest-web/issues/66)에서 소유자가 진행한다.
 
