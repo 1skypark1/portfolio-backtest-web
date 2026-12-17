@@ -103,6 +103,9 @@ pub struct LedgerView {
     pub plans: BTreeMap<String, PlanRec>,
     pub skip: Option<SkipMemory>,
     pub orders: BTreeMap<String, OrderRec>,
+    /// The filled quantity that the order lists last showed, per order: from the order events and from
+    /// `RECONCILE.unrecordedFills`, whichever came last. The next baseline takes these (R5). What the ledger holds as the order's own
+    /// fill is in `orders`.
     pub order_fills: BTreeMap<String, u64>,
     pub external_ids: BTreeSet<String>,
     pub matched_legs: BTreeSet<(String, u32)>,
@@ -162,7 +165,7 @@ pub trait LedgerState {
     fn order(&self, order_id: &str) -> Option<&OrderRec>;
     /// The orders the ledger holds, as the reconcile compares them with the broker's lists.
     fn ledger_orders(&self) -> Vec<LedgerOrder>;
-    /// The filled quantity the ledger last recorded for an order; 0 when none.
+    /// The filled quantity that the order events last recorded for an order; 0 when none.
     fn recorded_fill_qty(&self, order_id: &str) -> u64;
     /// What the previous reconcile saw (R5).
     fn baseline(&self) -> Option<&Baseline>;
@@ -561,19 +564,18 @@ impl LedgerView {
             Event::OrderAck(a) => {
                 self.halt.apply(seq, at, ev);
                 // O10: the owner accepted what the broker shows for this order, so the next reconcile counts its fills from the
-                // rebased quantity. The baseline's holdings already are the broker's (they were read with the mismatch); keeping the
-                // old fill quantity would make the same change reappear as an unexplained position.
+                // rebased quantity. The baseline's holdings already are the broker's (they were read with the mismatch), and so are its
+                // fills when the `RECONCILE` names them. The ack moves them to what the lists show now; an older ledger does not name
+                // them, and there the old fill quantity would make the same change reappear as an unexplained position.
                 // (Assumption: the order's fills between the baseline and the ack are the broker's, and no other change of the same symbol
                 // cancels them exactly.)
-                if let Some(b) = self.baseline.as_mut() {
-                    match self.order_fills.get(&a.order_id) {
-                        Some(q) => {
-                            b.order_fills.insert(a.order_id.clone(), *q);
-                        }
-                        None => {
-                            b.order_fills.remove(&a.order_id);
-                        }
-                    }
+                let rebased = self.orders.get(&a.order_id).map(|o| o.tracked.filled_qty);
+                let baseline = self.baseline.as_mut().map(|b| &mut b.order_fills);
+                for fills in baseline.into_iter().chain([&mut self.order_fills]) {
+                    match rebased {
+                        Some(q) => fills.insert(a.order_id.clone(), q),
+                        None => fills.remove(&a.order_id),
+                    };
                 }
             }
             Event::Resume(_) => {
@@ -612,6 +614,13 @@ impl LedgerView {
             codes: r.codes.clone(),
         };
         self.has_reconcile = true;
+        // The listed fills that the ledger did not know: the holdings were compared with them, so the baseline takes them too. An
+        // older ledger has none here, and its baseline takes the fills of the order events.
+        self.order_fills.extend(
+            r.unrecorded_fills
+                .iter()
+                .map(|(id, filled)| (id.clone(), *filled)),
+        );
         // Every reconcile, including one that stopped at the first-reconcile rule (L8), is the baseline of the next: what it saw is
         // what the next one is compared with. Whether an unexplained change is accepted is the owner's (`POSITION_ACK`).
         if let Some(s) = self.snapshot_by_hash(&r.snapshot_hash).cloned() {
@@ -657,13 +666,20 @@ impl LedgerState for LedgerView {
             .map(|o| LedgerOrder {
                 order_id: o.order_id.clone(),
                 tracked: o.tracked,
+                listed_fill: self
+                    .order_fills
+                    .get(&o.order_id)
+                    .copied()
+                    .unwrap_or(o.tracked.filled_qty),
                 recorded_at: o.recorded_at,
             })
             .collect()
     }
 
     fn recorded_fill_qty(&self, order_id: &str) -> u64 {
-        self.order_fills.get(order_id).copied().unwrap_or(0)
+        self.orders
+            .get(order_id)
+            .map_or(0, |o| o.tracked.filled_qty)
     }
 
     fn baseline(&self) -> Option<&Baseline> {

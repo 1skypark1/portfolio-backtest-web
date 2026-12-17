@@ -16,8 +16,14 @@ use crate::target::Target;
 use crate::time::{Millis, TradingDate};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
+/// The version of every payload except the `RECONCILE` below.
 pub const CURRENT_VERSION: u16 = 1;
+
+/// A `RECONCILE` with `unrecordedFills` (section 8.3: a new field raises the version of its kind). Without the field it is still
+/// written as version 1.
+pub const RECONCILE_WITH_FILLS_VERSION: u16 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -75,6 +81,14 @@ pub struct ReconcileEvent {
     pub codes: Vec<Code>,
     pub positions: Vec<PositionRow>,
     pub cash_delta_usd: Decimal,
+    /// `orderId → filled quantity`: the fills on the order lists that differ from the last ones the ledger knew, and that no order
+    /// event of the same decision records (R5). They are of an order of a `RECONCILE_MISMATCH` (also when the lists go back to the
+    /// fill of its order event), or of a candidate (R4), which the ledger does not hold and which is named at every reconcile. The
+    /// first reconcile, when it has targets (L8), does not compare with the ledger: it names every listed order that it writes no
+    /// `EXTERNAL_ORDER` for, also one already recorded. The next baseline takes these fills. Left out when there are none, so that a
+    /// gateway from before this field still reads every other `RECONCILE`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub unrecorded_fills: BTreeMap<String, u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -297,7 +311,12 @@ macro_rules! kinds {
             pub fn kind(&self) -> &str {
                 match self { $( Event::$var(_) => $name, )* Event::Reserved(r) => &r.kind }
             }
-            pub fn version(&self) -> u16 { CURRENT_VERSION }
+            pub fn version(&self) -> u16 {
+                match self {
+                    Event::Reconcile(r) if !r.unrecorded_fills.is_empty() => RECONCILE_WITH_FILLS_VERSION,
+                    _ => CURRENT_VERSION,
+                }
+            }
             /// `(kind, v, JCS payload)`.
             pub fn to_parts(&self) -> Result<(String, u16, Vec<u8>), EventError> {
                 let bytes = match self {
@@ -307,17 +326,23 @@ macro_rules! kinds {
                 Ok((self.kind().to_string(), self.version(), bytes))
             }
             pub fn from_parts(kind: &str, v: u16, payload: &[u8]) -> Result<Event, EventError> {
-                if v != CURRENT_VERSION {
+                let known = v == CURRENT_VERSION || (kind == "RECONCILE" && v == RECONCILE_WITH_FILLS_VERSION);
+                if !known {
                     return Err(EventError::UnsupportedVersion { kind: kind.to_string(), v });
                 }
-                match kind {
+                let event = match kind {
                     $( $name => Ok(Event::$var(parse::<$ty>(payload)?.into())), )*
                     k if RESERVED_KINDS.contains(&k) => {
                         let payload_v: serde_json::Value = parse(payload)?;
                         Ok(Event::Reserved(Reserved { kind: k.to_string(), payload: payload_v }))
                     }
                     other => Err(EventError::UnknownKind(other.to_string())),
+                }?;
+                // the payload has exactly the fields of its version
+                if event.version() != v {
+                    return Err(EventError::Payload);
                 }
+                Ok(event)
             }
             pub const KINDS: &'static [&'static str] = &[ $( $name, )* ];
         }
@@ -387,6 +412,7 @@ mod tests {
                     explained_by: vec!["O1".to_string()],
                 }],
                 cash_delta_usd: Decimal::parse("-1.5").unwrap(),
+                unrecorded_fills: [("O1".to_string(), 1)].into(),
             }),
             Event::NotifySent(NotifySent {
                 k: "attention".into(),
@@ -531,6 +557,44 @@ mod tests {
         assert_eq!(
             String::from_utf8(bytes).unwrap(),
             r#"{"by":"owner-mac","codes":["UNKNOWN_ORDER"]}"#
+        );
+    }
+
+    /// A `RECONCILE` has the same bytes and version as before `unrecordedFills` unless it names a fill, so a gateway from before the
+    /// field reads every ledger whose checks met no such order, and an older ledger reads as one that names none.
+    #[test]
+    fn a_reconcile_names_unrecorded_fills_only_when_there_are_some() {
+        let old =
+            br#"{"cashDeltaUsd":"0","codes":[],"ok":true,"positions":[],"snapshotHash":"aa"}"#;
+        let e = Event::from_parts("RECONCILE", 1, old).unwrap();
+        let Event::Reconcile(mut r) = e.clone() else {
+            panic!("{e:?}")
+        };
+        assert!(r.unrecorded_fills.is_empty());
+        assert_eq!(e.to_parts().unwrap(), ("RECONCILE".into(), 1, old.to_vec()));
+
+        r.unrecorded_fills.insert("O1".into(), 2);
+        let new = br#"{"cashDeltaUsd":"0","codes":[],"ok":true,"positions":[],"snapshotHash":"aa","unrecordedFills":{"O1":2}}"#;
+        let e = Event::Reconcile(r);
+        assert_eq!(e.to_parts().unwrap(), ("RECONCILE".into(), 2, new.to_vec()));
+        assert_eq!(Event::from_parts("RECONCILE", 2, new), Ok(e));
+        // each version has exactly its own fields
+        assert_eq!(
+            Event::from_parts("RECONCILE", 1, new),
+            Err(EventError::Payload)
+        );
+        assert_eq!(
+            Event::from_parts("RECONCILE", 2, old),
+            Err(EventError::Payload)
+        );
+        assert!(matches!(
+            Event::from_parts("RECONCILE", 3, new),
+            Err(EventError::UnsupportedVersion { v: 3, .. })
+        ));
+        let empty = br#"{"cashDeltaUsd":"0","codes":[],"ok":true,"positions":[],"snapshotHash":"aa","unrecordedFills":{}}"#;
+        assert_eq!(
+            Event::from_parts("RECONCILE", 2, empty),
+            Err(EventError::NotCanonical)
         );
     }
 
