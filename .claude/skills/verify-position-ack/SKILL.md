@@ -49,19 +49,19 @@ TLC는 모델을 읽고 Rust 코드는 읽지 않는다. 스크립트는 코드�
 
 ### 발견의 기록
 
-지금 깨지는 채로 기록된 설정은 없다(2026-12-17). F1~F11(#74~#77, #86, #88~#93)과 #96을 모두 고쳤고, 옛 동작은 `crates/pbl-gateway/tests/`의 회귀 시험으로 남아 있다.
+지금 깨지는 채로 기록된 설정은 없다(2026-12-18). F1~F11(#74~#77, #86, #88~#93)과 #94, #96을 모두 고쳤고, 옛 동작은 `crates/pbl-gateway/tests/`의 회귀 시험으로 남아 있다.
 
 | 발견 | 옛 동작을 잡는 것 |
 |---|---|
 | F1 #74, F2 #75, F4 #77, F5 #86, F7 #89 | `Broken` 변형과 시험 |
 | #96 목록이 되돌린 체결 | ack가 기준선을 낮추던 것은 `Broken` 변형과 시험(`fill_taken_back.rs`). 보유를 기다리는지는 시험만 |
 | F3 #76, F8 #90, F10 #92 보유를 기다리지 않는 체결 | 시험만(`late_fill.rs`, `fill_ahead.rs`). 모델은 이 기다림을 보지 않는다(5절) |
+| #94 첫 대사가 본 체결, 앞의 체결이 기다리는 동안 나온 새 체결 | 시험만(`first_fill.rs`). 모델은 첫 대사 뒤에서 시작하고 이 기다림을 보지 않는다(5절) |
 | F6 #88 주문 ack의 조회 창 | 시험만(`ack_window.rs`). ack가 주문을 놓쳐도 #89 뒤로는 세 규칙이 깨지지 않는다. `ABSENT`라는 기록이 틀릴 뿐이다 |
 | F9 #91 연속 변화의 대기 시각, F11 #93 묶인 주문의 주문일 | 시험만(`second_change.rs`, `matched_window.rs`). 둘 다 거짓 양성이고 모델에는 시각과 날짜가 없다 |
 
-**열린 발견(2026-12-17).** 전부터 있던 결함이고 **이 검사가 통과해도 남아 있다.** 모델의 범위 밖이라 설정으로 두지 않았다(첫 대사, 정확한 상쇄, 보유를 기다리는지는 5절이 뺀 것이다).
+**열린 발견(2026-12-18).** 전부터 있던 결함이고 **이 검사가 통과해도 남아 있다.** 모델의 범위 밖이라 설정으로 두지 않았다(정확한 상쇄는 5절이 뺀 것이다).
 
-- #94: 첫 대사가 기준선에 넣은 체결은 보유를 기다리지 않는다.
 - #95: 주문 ack가 기다리는 보유 변화를 지울 수 있다(같은 수량의 반대 변화).
 
 **고치지 않고 열어 둘 때:** 이슈를 만들고, 지금 코드를 말하는 설정을 `check.mjs`의 `runs`에 깨지는 규칙(`breaks`)과 함께 더하고, 이 절에 순서를 적는다. 규칙을 적은 재현 시험은 고칠 때까지 실패하므로 `crates/`에 커밋하지 않고 이슈에 붙인다.
@@ -72,11 +72,11 @@ TLC는 모델을 읽고 Rust 코드는 읽지 않는다. 스크립트는 코드�
 `sync`는 모델이 코드를 맞게 말한다고 마지막으로 확인한 커밋이다. `check.mjs`가 이 블록을 읽어 그 커밋과 지금 작업 트리를 파일마다 비교한다(시험 모듈, 한 줄을 다 쓰는 주석, 줄바꿈은 무시). 콜론 뒤는 모델이 말하는 함수다.
 
 ```coverage
-sync 03c5565b575159e5a4c0c1d4842ab3cf85594c71
+sync d5f589c8dbefaad5b3c6bec738a98e19229ffbf7
 crates/pbl-gateway/src/ops.rs: ack_position ack_order resume commit_action
 crates/pbl-gateway/src/engine.rs: run_check_inner process reconcile_phase record_plan finish_check commit_list
 crates/pbl-gateway/src/core.rs: open commit_all all_halt_codes flush_system_halts
-crates/pbl-gateway/src/judgment.rs: order_window ack_window judge_observation judge_reconcile judge_plan defer_unexplained track_late_orders track_fill_waits note_listed_fill taken_back came_back wait_for_fill
+crates/pbl-gateway/src/judgment.rs: order_window ack_window judge_observation judge_reconcile judge_plan defer_unexplained track_late_orders track_fill_waits note_listed_fill note_first_fills fill_waits_at_start taken_back came_back wait_for_fill
 crates/pbl-gateway/src/view.rs: apply apply_reconcile make_baseline snapshot_by_hash baseline position_unexplained reconcile_mark ledger_orders order_kst_day oldest_live_order_day oldest_unbaselined_order_kst_day
 crates/pbl-gateway/src/broker.rs: observe orders holding_quantities
 crates/pbl-account/src/reconcile.rs: check_ledger_orders fill_of fill_deltas missed_orders unrecorded_fills explain_positions closed_query_from reconcile
@@ -95,12 +95,12 @@ crates/pbl-account/src/plan.rs: gate make_plan
 **목록의 마지막 값(R5):** 모델은 `RECONCILE`이나 주문 이벤트로 적힌 값을 목록이 마지막으로 보여 준 값으로 본다. 기다리기만 한 점검이 본 값은 장부에 없다. 그래서 되돌려졌다가 장부가 알던 수량으로 다시 나온 체결은, 기다리는 동안 다른 옛 주문이 끝나 조회 창이 좁아지면 보이지 않게 될 수 있고, 이 검사는 그 순서를 깨진 것으로 세지 않는다(CONTRACT §8.9 R7의 한계).
 
 **가정:**
-- 첫 대사(L8)는 이미 OK로 끝났다. 그래서 첫 대사가 기록하지 않은 주문의 체결을 `RECONCILE`에 적는 부분은 보지 않는다(`tests/judgment.rs`의 `l8_…`가 본다).
+- 첫 대사(L8)는 이미 OK로 끝났다. 그래서 첫 대사가 기록하지 않은 주문의 체결을 `RECONCILE`에 적는 부분과 첫 대사가 본 체결의 기다림(#94, 재시작 포함)은 보지 않는다(`tests/judgment.rs`의 `l8_…`와 `tests/first_fill.rs`가 본다).
 - 분할·이체와 체결이 같은 종목에서 정확히 상쇄되지 않는다. R5는 합만 비교하므로 상쇄는 원래 보지 못한다.
 - CLOSED 목록의 여러 페이지는 한 번에 읽힌다. 페이지 사이에 겹친 주문은 `tests/order_lists.rs`가 본다.
 - 쓰기에 실패하면 메모리 정지가 선다. 이벤트를 인코딩하지 못한 실패(`CommitError::Encode`)만 예외인데, 실제로 일어나는 입력을 찾지 못해 뺐다.
 - R7의 대기는 어느 점검에서든 끝날 수 있다. 재개(H4)는 주문 ack만 조건으로 두고, 대사의 신선도는 늘 충족으로 본다. 셋 다 코드보다 넓게 허용한다.
 
-**검사하지 않는 것:** 목록이 보유보다 앞선 체결을 기다리는지(R7. 모델은 이 기다림이 다른 규칙을 깨지 않는지만 보고, 기다림을 빼도 실패하지 않는다. `tests/late_fill.rs`, `tests/fill_ahead.rs`, `tests/fill_taken_back.rs`, `tests/query_window.rs`, `tests/judgment.rs`의 `r7_…`·`r5_…`가 본다), 조회 창의 날짜 계산(모델에는 날짜가 없다. `tests/query_window.rs`, `tests/ack_window.rs`, `tests/matched_window.rs`와 `tests/judgment.rs`의 `r4_…`가 본다), 보고가 제때 나오는지(대기가 끝나지 않는 버그는 계획도 막으므로 이 규칙을 깨지 않는다. `tests/recheck.rs`와 `tests/second_change.rs`가 본다), 이미 나온 계획을 그 뒤의 변화가 무효로 하는지, 계획의 수량 계산, 수동 주문 묶기(P13), H4의 재개 조건, 장부 파일의 내구성, 거짓 양성. 소유자가 무엇을 보고 ack했는지도 보지 않는다. `AckPosition` 요청에 무엇을 받아들이는지가 없어서, 소유자가 확인한 뒤 ack하기 전에 새 보고가 나오면 그것도 함께 받아들여진다.
+**검사하지 않는 것:** 목록이 보유보다 앞선 체결을 기다리는지(R7. 모델은 이 기다림이 다른 규칙을 깨지 않는지만 보고, 기다림을 빼도 실패하지 않는다. `tests/late_fill.rs`, `tests/fill_ahead.rs`, `tests/fill_taken_back.rs`, `tests/first_fill.rs`, `tests/query_window.rs`, `tests/judgment.rs`의 `r7_…`·`r5_…`가 본다), 조회 창의 날짜 계산(모델에는 날짜가 없다. `tests/query_window.rs`, `tests/ack_window.rs`, `tests/matched_window.rs`와 `tests/judgment.rs`의 `r4_…`가 본다), 보고가 제때 나오는지(대기가 끝나지 않는 버그는 계획도 막으므로 이 규칙을 깨지 않는다. `tests/recheck.rs`와 `tests/second_change.rs`가 본다), 이미 나온 계획을 그 뒤의 변화가 무효로 하는지, 계획의 수량 계산, 수동 주문 묶기(P13), H4의 재개 조건, 장부 파일의 내구성, 거짓 양성. 소유자가 무엇을 보고 ack했는지도 보지 않는다. `AckPosition` 요청에 무엇을 받아들이는지가 없어서, 소유자가 확인한 뒤 ack하기 전에 새 보고가 나오면 그것도 함께 받아들여진다.
 
 이 검사의 통과는 이 모델의 통과이지 게이트웨이 전체의 통과가 아니다. `npm run check`를 대신하지 않고 그 안에서 돌지도 않는다.

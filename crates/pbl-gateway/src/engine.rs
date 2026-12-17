@@ -11,8 +11,8 @@ use crate::clock::GwClock;
 use crate::core::{CommitError, Core};
 use crate::judgment::{
     ChangeWait, FillWaits, PlanJudgment, PlanJudgmentInput, ReconcileJudgmentInput, Stamped,
-    check_record, closes_to_ask, judge_observation, judge_plan, judge_read_failure, judge_reads,
-    judge_reconcile, judge_settlement, judge_target, may_notify,
+    check_record, closes_to_ask, fill_waits_at_start, judge_observation, judge_plan,
+    judge_read_failure, judge_reads, judge_reconcile, judge_settlement, judge_target, may_notify,
 };
 use crate::push::PushOut;
 use crate::schedule::{CheckKind, SchedState, Timing};
@@ -90,7 +90,8 @@ pub struct Gateway {
     /// The orders that the baseline did not see although they are older, with the fill each first showed (R5). In memory.
     late_orders: Mutex<BTreeMap<String, u64>>,
     /// The listed fills that the holdings may lack (R7). In memory. A restart starts the wait of a fill that the
-    /// baseline does not have over. The wait of a fill that is in the baseline already is lost (the limits of R7).
+    /// baseline does not have over. The wait of a fill that is in the baseline already is lost (the limits of R7), except for the
+    /// fills of the first reconcile ([`fill_waits_at_start`]).
     pub(crate) fill_waits: Mutex<FillWaits>,
 }
 
@@ -107,6 +108,9 @@ impl Gateway {
         clock: Arc<dyn GwClock>,
         push: Arc<dyn PushOut>,
     ) -> Gateway {
+        let cfg = core.view.config.clone();
+        let cfg = cfg.unwrap_or_else(|| settings.plan_config());
+        let fill_waits = fill_waits_at_start(&core.view, &cfg, clock.now());
         Gateway {
             core: Mutex::new(core),
             owner_halt_requests: AtomicU64::new(0),
@@ -119,7 +123,7 @@ impl Gateway {
             check_gate: Mutex::new(()),
             unexplained_waits: Mutex::new(BTreeMap::new()),
             late_orders: Mutex::new(BTreeMap::new()),
-            fill_waits: Mutex::new(BTreeMap::new()),
+            fill_waits: Mutex::new(fill_waits),
         }
     }
 
