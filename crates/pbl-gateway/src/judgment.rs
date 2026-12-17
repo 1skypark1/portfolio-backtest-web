@@ -72,7 +72,7 @@ const FIRST_LOOKBACK_DAYS: i64 = 7;
 ///
 /// An order with a wait in `waits` is read until that wait is over in the same way, also when the baseline has its fill already: what
 /// the lists do with it meanwhile has a wait of its own. The ledger does not know the day of one that only the first reconcile saw
-/// (L8), so the window stays where that one had it.
+/// (L8) and that only the baseline has, so the window stays where that reconcile had it.
 pub fn order_window(view: &dyn LedgerState, waits: &FillWaits, now: Millis) -> OrderWindow {
     let creation = view
         .creation_trading_date()
@@ -83,9 +83,13 @@ pub fn order_window(view: &dyn LedgerState, waits: &FillWaits, now: Millis) -> O
     let from = closed_query_from(last, open, before_any);
     let today_kst = TradingDate::parse(&nytime::kst_date_string(now)).unwrap_or(from);
     let covering = |day| nytime::date_of_day(nytime::day_number(day) - 1);
-    let waiting = waits.keys().map(|id| {
-        view.order_kst_day(id)
-            .unwrap_or_else(|| covering(before_any))
+    let in_baseline = |id: &String| {
+        view.baseline()
+            .is_some_and(|b| b.order_fills.contains_key(id))
+    };
+    let waiting = waits.keys().filter_map(|id| {
+        let day = view.order_kst_day(id);
+        day.or_else(|| in_baseline(id).then(|| covering(before_any)))
     });
     OrderWindow {
         from_kst: waiting

@@ -206,7 +206,10 @@ async fn a_fill_that_a_waiting_check_saw_is_compared_after_the_order_left_the_li
                 if follow {
                     the_holdings_move(&h, signed(side, 1));
                 }
-                let r = check_after(&h, 120_000).await;
+                // holdings that add up do not end the wait: an order that left the lists may have lost its fill
+                let r = check_after(&h, 100_000).await;
+                assert!(r.reconcile_deferred, "{case}: {r:?}");
+                let r = check_after(&h, 20_000).await;
                 assert_eq!(r.reconcile_ok, Some(follow), "{case}: {r:?}");
                 assert_eq!(position_unexplained(&h), !follow, "{case}");
                 assert_eq!(r.plan_hash.is_some(), follow, "{case}");
@@ -298,5 +301,36 @@ async fn an_old_order_is_read_as_long_as_its_fill_waits() {
         let queries = h.ctl.requests().into_iter().rev().map(|r| r.query);
         let closed = queries.into_iter().find(|q| q.contains("status=CLOSED"));
         assert!(closed.unwrap().contains("from=2026-11-03"), "{side}");
+    }
+}
+
+/// The same for an order that only the first reconcile saw (L8): it did not stop at it, so the ledger has its fill and not its day.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_order_of_the_first_reconcile_is_read_as_long_as_its_fill_waits() {
+    for restart in [false, true] {
+        let mut h = started().await;
+        let older = h.ctl.inject_manual_order("SPY", "BUY", 1, "500.00");
+        h.ctl.edit_order(&older, |o| o.ordered_at_ms -= 5 * DAY_MS);
+        only_the_lists_show(&h, &older, 1);
+        let target = h.ctl.inject_manual_order("TLT", "BUY", 1, "90.00");
+        assert_eq!(check_after(&h, 1_000).await.reconcile_ok, Some(false));
+        assert_eq!(h.gw.ack_list().len(), 1);
+        ack_order(&h, &target).await;
+        if restart {
+            h = h.restart();
+        }
+        h.advance(60_000);
+        only_the_lists_show(&h, &older, 0);
+        refused(&h).await;
+        h.advance(60_000); // the wait for the first sight is over
+        refused(&h).await;
+        h.advance(60_000);
+        refused(&h).await;
+        assert!(
+            position_unexplained(&h),
+            "{restart}: the lists took it back"
+        );
+        h.gw.ack_position().unwrap();
+        resume(&h).await.unwrap();
     }
 }

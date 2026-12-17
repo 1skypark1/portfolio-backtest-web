@@ -32,10 +32,11 @@ Broken == {
   "mismatch-keeps-ledger-fill",   \* apply_reconcile: after a mismatch the baseline has the fill of the order events (F4, #77)
   "listed-fill-not-in-ledger",    \* RECONCILE without unrecordedFills: the listed fill is in the view only and a restart loses it
   "unlisted-order-loses-fill",    \* apply_reconcile: an order that is off the lists goes back to the fill of the order events
-  "window-forgets-waiting-fill",  \* order_window: a closed order whose fill the baseline lacks can be too old to be read (F5, #86)
   "order-ack-absorbs-take-back",  \* LedgerView::apply: the ack of an order takes a fill that the lists took back out of the baseline (#96)
   "order-ack-absorbs-new-fill",   \* LedgerView::apply: the ack of an order puts a fill that the lists show since into the baseline (#95)
-  "absent-ack-empties-baseline"   \* LedgerView::apply: the ack of an order off the lists sets its baseline fill to zero (F7, #89)
+  "absent-ack-empties-baseline",  \* LedgerView::apply: the ack of an order off the lists sets its baseline fill to zero (F7, #89)
+  "waiting-check-forgets-fill",   \* check_ledger_orders: no order event when the lists are back at the ledger's own fill (#104)
+  "unlisted-fill-not-compared"    \* judge_reconcile: unlisted_orders is empty, R5 leaves an order that is off the lists out (#104)
 }
 ASSUME Variant \in {"code"} \cup Broken
 ASSUME OrderSymbol \in Symbols /\ Faults \in BOOLEAN
@@ -57,6 +58,7 @@ VARIABLES
   listFill,    \* its fills as the order lists show them; NotListed when it is on neither list
   listClosed,  \* it is on the CLOSED list
   wentBack,    \* the lists contradicted themselves (once)
+  gone,        \* the closed order dropped off the lists for good; listFill and listClosed stay as they last were
   (* the ledger: survives a crash *)
   orderFill,   \* OrderRec.tracked.filled_qty, what the order events say; NotListed when the ledger does not know the order
   listedFill,  \* LedgerView.order_fills, what the lists last showed: the order events but ABSENT, and RECONCILE.unrecordedFills
@@ -79,10 +81,11 @@ VARIABLES
   unacked,     \* a RECONCILE with POSITION_UNEXPLAINED follows the last POSITION_ACK
   reported,    \* the holdings as the owner was last told of them, or as the lists explained them
   accepted,    \* the same, as of the owner's last ack
-  lastShown,   \* the order's fills as the lists last showed them to a check or order ack that wrote them down (R5); 0 before that
+  lastShown,   \* the order's fills as the lists last showed them to a check or order ack whose events are in the ledger (R5), also
+               \* to a check that only waited; 0 before that
   baseShown    \* lastShown as of the last RECONCILE, the one that the baseline's holdings are from
 
-broker == <<moved, placed, holdFill, listFill, listClosed, wentBack>>
+broker == <<moved, placed, holdFill, listFill, listClosed, wentBack, gone>>
 order == <<orderFill, listedFill, orderState>>
 ledger == <<order, base, lastSnap, lastOk, blocked, halted, ackDue>>
 check == <<pc, obs, seenFill, seenClosed, secondRowFill, deferred>>
@@ -97,7 +100,7 @@ SameHoldings(a, b) == \A s \in Symbols : Holding(a, s) = Holding(b, s)
 NoNews == [moved |-> None, fill |-> 0, listed |-> 0]
 
 Init ==
-  /\ moved = None /\ placed = FALSE /\ holdFill = 0 /\ listFill = NotListed /\ listClosed = FALSE /\ wentBack = FALSE
+  /\ moved = None /\ placed = FALSE /\ holdFill = 0 /\ listFill = NotListed /\ listClosed = FALSE /\ wentBack = FALSE /\ gone = FALSE
   /\ orderFill = NotListed /\ listedFill = NotListed /\ orderState = "none"
   /\ base = [snap |-> NoObs, orderFill |-> NotListed]
   /\ lastSnap = NoObs /\ lastOk = TRUE
@@ -112,35 +115,39 @@ Init ==
 BrokerMovesHolding(s) ==  \* a split or a transfer: no order
   /\ moved[s] < MaxMoves
   /\ moved' = [moved EXCEPT ![s] = @ + 1]
-  /\ UNCHANGED <<firstSeen, placed, holdFill, listFill, listClosed, wentBack, ledger, memHalt, check, ghosts>>
+  /\ UNCHANGED <<firstSeen, gone, placed, holdFill, listFill, listClosed, wentBack, ledger, memHalt, check, ghosts>>
 
 OwnerPlacesOrder ==
   /\ ~placed /\ placed' = TRUE
-  /\ UNCHANGED <<firstSeen, moved, holdFill, listFill, listClosed, wentBack, ledger, memHalt, check, ghosts>>
+  /\ UNCHANGED <<firstSeen, gone, moved, holdFill, listFill, listClosed, wentBack, ledger, memHalt, check, ghosts>>
 
 HoldingsShowFill ==
   /\ placed /\ holdFill < OrderQty /\ holdFill' = holdFill + 1
-  /\ UNCHANGED <<firstSeen, moved, placed, listFill, listClosed, wentBack, ledger, memHalt, check, ghosts>>
+  /\ UNCHANGED <<firstSeen, gone, moved, placed, listFill, listClosed, wentBack, ledger, memHalt, check, ghosts>>
 
 ListsShowOrder ==  \* the order appears on the OPEN list, or one more of its fills shows
   /\ placed /\ listFill < OrderQty /\ ~listClosed /\ listFill' = listFill + 1
-  /\ UNCHANGED <<firstSeen, moved, placed, holdFill, listClosed, wentBack, ledger, memHalt, check, ghosts>>
+  /\ UNCHANGED <<firstSeen, gone, moved, placed, holdFill, listClosed, wentBack, ledger, memHalt, check, ghosts>>
 
 ListsCloseOrder ==
   /\ listFill # NotListed /\ ~listClosed /\ listClosed' = TRUE
-  /\ UNCHANGED <<firstSeen, moved, placed, holdFill, listFill, wentBack, ledger, memHalt, check, ghosts>>
+  /\ UNCHANGED <<firstSeen, gone, moved, placed, holdFill, listFill, wentBack, ledger, memHalt, check, ghosts>>
 
 ListsContradict ==  \* O9 broken: a fill is taken back, the order vanishes, or a closed order opens again or fills on
-  /\ listFill # NotListed /\ ~wentBack /\ wentBack' = TRUE
+  /\ listFill # NotListed /\ ~gone /\ ~wentBack /\ wentBack' = TRUE
   /\ \/ listFill' \in NotListed..(listFill - 1) /\ listClosed' = (listClosed /\ listFill' # NotListed)
      \/ listClosed /\ listClosed' = FALSE /\ listFill' = listFill
      \/ listClosed /\ listFill < OrderQty /\ listFill' = listFill + 1 /\ listClosed' = TRUE
   /\ holdFill' \in {holdFill} \cup (IF holdFill > 0 THEN {holdFill - 1} ELSE {})
-  /\ UNCHANGED <<firstSeen, moved, placed, ledger, memHalt, check, ghosts>>
+  /\ UNCHANGED <<firstSeen, moved, placed, gone, ledger, memHalt, check, ghosts>>
+
+ListsDropOrder ==  \* a closed order leaves the lists, which R3 allows; what it filled stays as it was
+  /\ listClosed /\ ~gone /\ gone' = TRUE
+  /\ UNCHANGED <<firstSeen, moved, placed, holdFill, listFill, listClosed, wentBack, ledger, memHalt, check, ghosts>>
 
 HoldingsFollowTakeBack ==  \* the share of a fill that the lists took back, or of an order that vanished, leaves the holdings later
   /\ wentBack /\ holdFill > Shares(listFill) /\ holdFill' = holdFill - 1
-  /\ UNCHANGED <<firstSeen, moved, placed, listFill, listClosed, wentBack, ledger, memHalt, check, ghosts>>
+  /\ UNCHANGED <<firstSeen, gone, moved, placed, listFill, listClosed, wentBack, ledger, memHalt, check, ghosts>>
 
 -----------------------------------------------------------------------------
 (* Core::commit_all: "ok"; "lost" wrote nothing and raised a memory halt; "unanchored" is in the ledger and in the view, and
@@ -166,20 +173,22 @@ CheckReadsHoldings ==  \* broker.observe
 (* Broker::orders: OPEN and CLOSED are two reads, and the broker can move the order between them. The later row replaces the
    earlier one. The CLOSED list is read from a day on (order_window, R4): early enough for every order placed after the last
    reconcile, for every order that is live in the ledger and for every order whose last listed fill is not the baseline's
-   (oldest_unbaselined_order_kst_day). Any other closed order can be too old for one read and back on a later one, when the window
-   gets wider again. An order ack reads back to the day of its order as well (ack_window, O10), so it finds every closed order. *)
+   (oldest_unbaselined_order_kst_day). Any other closed order can be too old for one read and back on a later one, when the window gets
+   wider again. The code also reads back to an order whose fill waits (fill_waits, #104). The model has no such wait to look at and
+   lets the order be too old then, which allows more than the code does. An order ack reads back to the day of its order as well
+   (ack_window, O10), so it finds every closed order. *)
 TooOldForCheck ==
   /\ base.snap.placed /\ orderState # "live"
-  /\ listedFill = base.orderFill \/ Variant = "window-forgets-waiting-fill"
+  /\ listedFill = base.orderFill
 
 ReadsOpen ==
   /\ seenFill' = IF listClosed THEN NotListed ELSE listFill
   /\ seenClosed' = FALSE /\ secondRowFill' = NotListed
 ReadsClosed(tooOld) ==
-  \/ /\ listClosed
+  \/ /\ listClosed /\ ~gone
      /\ seenFill' = listFill /\ seenClosed' = TRUE
      /\ secondRowFill' = IF Variant = "lists-not-merged" THEN seenFill ELSE NotListed
-  \/ /\ ~listClosed \/ tooOld
+  \/ /\ ~listClosed \/ gone \/ tooOld
      /\ UNCHANGED <<seenFill, seenClosed, secondRowFill>>
 
 CheckReadsOpen ==  \* broker.orders, the OPEN list
@@ -224,13 +233,17 @@ FindingChoices ==
          {seenFill # orderFill \/ StateOf(seenFill, seenClosed) # orderState}
     [] orderState = "absent" /\ seenFill # NotListed -> {TRUE}
 
+(* judgment::LastShown: the order's row of the lists or, when it is off them, the fills that they last showed (unlisted_orders). The
+   code leaves an unlisted order out whose last listed fill is the baseline's: its delta is nothing. *)
+LastRow == IF seenFill = NotListed /\ Variant # "unlisted-fill-not-compared" THEN listedFill ELSE seenFill
+
 (* judgment::track_late_orders: an order that was placed before the baseline and that the baseline did not see counts in it with the
    fills that it first showed. After a restart the ledger still has the fills of an earlier check. *)
-Missed == base.orderFill = NotListed /\ base.snap.placed /\ seenFill # NotListed
+Missed == base.orderFill = NotListed /\ base.snap.placed /\ LastRow # NotListed
 FirstSeen ==
   IF ~Missed THEN NotListed
-  ELSE LET first == IF firstSeen # NotListed THEN firstSeen ELSE IF orderFill # NotListed THEN orderFill ELSE seenFill
-       IN IF seenFill < first /\ Variant # "late-fill-loss-explains" THEN seenFill ELSE first  \* a fill that the lists take back explains nothing
+  ELSE LET first == IF firstSeen # NotListed THEN firstSeen ELSE IF orderFill # NotListed THEN orderFill ELSE LastRow
+       IN IF LastRow < first /\ Variant # "late-fill-loss-explains" THEN LastRow ELSE first  \* a fill that the lists take back explains nothing
 
 (* reconcile::fill_deltas against the baseline with the late orders: the sum over the rows *)
 RowDelta(fill) ==
@@ -238,7 +251,7 @@ RowDelta(fill) ==
   ELSE fill - (IF base.orderFill # NotListed THEN base.orderFill
                ELSE IF ~base.snap.placed THEN 0
                ELSE FirstSeen)
-Explained(s) == IF s = OrderSymbol THEN RowDelta(seenFill) + RowDelta(secondRowFill) ELSE 0
+Explained(s) == IF s = OrderSymbol THEN RowDelta(LastRow) + RowDelta(secondRowFill) ELSE 0
 
 (* reconcile::explain_positions: the symbols whose change the fills do not explain *)
 Unexplained ==
@@ -249,9 +262,9 @@ Unexplained ==
    than the code, which waits only for a fill that a missed order first showed, that runs ahead of the holdings, that the lists took
    back or that an order ack saw first. It goes on when the order drops off the lists or its fill gets into the baseline meanwhile. *)
 FillMayLead == placed
-(* Off the lists, the entry stays while its wait runs and is dropped after it. *)
+(* Off the lists and not in the ledger (its event was not written), the entry stays while its wait runs and is dropped after it. *)
 NextFirstSeen ==
-  IF seenFill = NotListed /\ base.orderFill = NotListed THEN {firstSeen, NotListed} ELSE {FirstSeen}
+  IF LastRow = NotListed /\ base.orderFill = NotListed THEN {firstSeen, NotListed} ELSE {FirstSeen}
 
 (* The order's fills as the lists show them. An order that is off the lists keeps the fills that they last showed (R5). *)
 Listed(fill) == IF fill = NotListed THEN lastShown ELSE fill
@@ -282,9 +295,11 @@ CheckReconciles ==  \* judge_reconcile with defer_unexplained, committed as one 
        LET written == ~waiting \/ Variant = "wait-writes-reconcile"
            verdict == IF waiting \/ (Variant = "mismatch-hides-position" /\ finding) THEN {} ELSE Unexplained
            ok == verdict = {} /\ ~finding
-           (* ORDER_OBSERVED or EXTERNAL_ORDER is written: the order is new to the ledger or moved legally *)
+           (* ORDER_OBSERVED or EXTERNAL_ORDER is written: the order is new to the ledger, moved legally, or is back at the ledger's own
+              fill after the lists showed another one *)
            recorded == ~finding /\ seenFill # NotListed
-                       /\ (seenFill # orderFill \/ StateOf(seenFill, seenClosed) # orderState)
+                       /\ \/ seenFill # orderFill \/ StateOf(seenFill, seenClosed) # orderState
+                          \/ seenFill # listedFill /\ Variant # "waiting-check-forgets-fill"
            newFill == IF recorded THEN seenFill ELSE orderFill
            (* a RECONCILE names the listed fill when no order event says it (unrecorded_fills) *)
            newListed == IF recorded \/ (written /\ seenFill # NotListed) THEN seenFill
@@ -300,7 +315,7 @@ CheckReconciles ==  \* judge_reconcile with defer_unexplained, committed as one 
                   /\ orderState' = IF recorded THEN StateOf(seenFill, seenClosed) ELSE orderState
                   /\ halted' = (halted \/ finding)
                   /\ ackDue' = (ackDue \/ finding)
-                  /\ lastShown' = IF recorded \/ written THEN Listed(seenFill) ELSE lastShown
+                  /\ lastShown' = Listed(seenFill)
                   /\ IF written
                      THEN /\ base' = [snap |-> obs,
                                       orderFill |-> IF Variant = "mismatch-keeps-ledger-fill" THEN newFill ELSE newListed]
@@ -400,7 +415,7 @@ Restart ==  \* a crash at any point, then Core::open: the ledger is folded again
 
 Next ==
   \/ \E s \in Symbols : BrokerMovesHolding(s)
-  \/ OwnerPlacesOrder \/ HoldingsShowFill \/ ListsShowOrder \/ ListsCloseOrder \/ ListsContradict \/ HoldingsFollowTakeBack
+  \/ OwnerPlacesOrder \/ HoldingsShowFill \/ ListsShowOrder \/ ListsCloseOrder \/ ListsContradict \/ ListsDropOrder \/ HoldingsFollowTakeBack
   \/ CheckReadsHoldings \/ CheckReadsOpen \/ CheckReadsClosed \/ CheckReadsHoldingsAgain \/ CheckWritesSnapshot \/ CheckReconciles \/ CheckEnds
   \/ OwnerAcksPosition \/ OwnerAckOrderReadsOpen \/ OwnerAckOrderReadsClosed \/ OwnerAckOrderCommits \/ OwnerResumes
   \/ AnotherWriteFails \/ HaltIsFlushed \/ Restart
@@ -411,7 +426,7 @@ Spec == Init /\ [][Next]_vars
 TypeOK ==
   /\ moved \in Moves /\ {holdFill, lastShown, baseShown} \subseteq 0..OrderQty /\ {listFill, orderFill, listedFill, seenFill, secondRowFill, firstSeen, base.orderFill} \subseteq Fill
   /\ orderState \in {"none", "live", "filled", "closed", "absent"}
-  /\ {placed, listClosed, wentBack, lastOk, blocked, halted, ackDue, memHalt, seenClosed, deferred, unacked} \subseteq BOOLEAN
+  /\ {placed, listClosed, wentBack, gone, lastOk, blocked, halted, ackDue, memHalt, seenClosed, deferred, unacked} \subseteq BOOLEAN
   /\ pc \in {"idle", "holdings-read", "open-read", "lists-read", "observed", "reconcile", "plan", "ack-open", "ack-order"}
   /\ {base.snap.moved, lastSnap.moved, obs.moved, reported.moved, accepted.moved} \subseteq Moves
 

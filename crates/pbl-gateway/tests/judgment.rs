@@ -2403,7 +2403,15 @@ fn r4_an_order_whose_fill_waits_widens_the_window_to_its_kst_day_until_the_wait_
     );
     let at = t("2000-01-03T15:00:00.000Z");
     let snap = snapshot_at("2000-01-03T15:00:00.000Z", &[("AAA", 5)]);
-    for ev in [snapshot_event(&snap), ok_reconcile(&snap)] {
+    let reconcile = Event::Reconcile(ReconcileEvent {
+        snapshot_hash: hash_of(&snap),
+        ok: true,
+        codes: vec![],
+        positions: vec![],
+        cash_delta_usd: Decimal::ZERO,
+        unrecorded_fills: BTreeMap::from([("L8".to_string(), 2)]),
+    });
+    for ev in [snapshot_event(&snap), reconcile] {
         view.apply(view.head_seq + 1, at, &ev);
     }
     let window = |ids: &[&str]| {
@@ -2422,6 +2430,8 @@ fn r4_an_order_whose_fill_waits_widens_the_window_to_its_kst_day_until_the_wait_
     assert_eq!(window(&["X1"]), "1999-12-31");
     // an order that only the first reconcile saw (L8): the ledger has no day for it, so as far back as that one read
     assert_eq!(window(&["X1", "L8"]), "1999-12-26");
+    // one that the ledger has nothing of, because the write failed, must not open the window back to the start of the ledger
+    assert_eq!(window(&["LOST"]), "2000-01-02");
 }
 
 #[test]
