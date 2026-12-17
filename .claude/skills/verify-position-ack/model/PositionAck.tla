@@ -1,0 +1,350 @@
+---------------------------- MODULE PositionAck ----------------------------
+(* Contract section 8.9 R5 and R7: a holding change that the order lists do not explain is reported to the owner as
+   POSITION_UNEXPLAINED, and no plan is made from it until the owner accepts it with POSITION_ACK.
+
+   The model is the order of steps in crates/pbl-gateway and crates/pbl-account: one check reading the broker while the owner,
+   the broker and a crash act in between. Each action names the code it stands for. SKILL.md in the folder above lists the
+   covered functions, the bounds and what is left out.
+
+   The model starts on a ledger whose first RECONCILE (L8) was clean. *)
+EXTENDS Integers, TLC
+
+CONSTANTS
+  Symbols,      \* symbols the account holds
+  OrderSymbol,  \* the symbol of the one manual order
+  MaxMoves,     \* changes without any order (split, transfer) per symbol
+  OrderQty,     \* shares of the manual order
+  Faults,       \* TRUE: the process can crash and a ledger write can fail at any point
+  Variant       \* "code" is the code as it is; the other values are listed in Variants
+
+(* "fixed" is the code with the findings F1 and F4 of SKILL.md removed: POSITION_ACK lifts the block and leaves the baseline
+   alone, and a RECONCILE with a mismatch puts the fills that it saw into the baseline, not the older ones of the ledger.
+   "f4-open" has only the first of the two. Every broken variant is built on "fixed", so that no finding is the reason it fails. *)
+Broken == {
+  "clean-reconcile-lifts-block",  \* HaltState::apply: a clean RECONCILE clears position_unexplained
+  "mismatch-hides-position",      \* reconcile(): POSITION_UNEXPLAINED left out when RECONCILE_MISMATCH is there
+  "wait-writes-reconcile",        \* judge_reconcile: the emptied RECONCILE is written during the R7 wait
+  "plan-during-wait",             \* judge_plan: reconcile_deferred no longer removes the reconcile mark
+  "order-ack-lifts-block",        \* HaltState::apply: an ORDER_ACK clears position_unexplained
+  "gate-ignores-block",           \* plan::gate or LedgerState::position_unexplained: the block is not seen
+  "baseline-not-read",            \* LedgerState::baseline answers None: every reconcile is a first one
+  "failed-write-no-halt"          \* Core::commit_all: a failed write raises no memory halt
+}
+Variants == {"code", "f4-open", "fixed"} \cup Broken
+ASSUME Variant \in Variants
+ASSUME OrderSymbol \in Symbols /\ Faults \in BOOLEAN
+
+(* A change without an order is worth more shares than the order has, so the two never add up to nothing. R5 compares sums, and
+   a change that fills of the same symbol cancel exactly is invisible to it by design. *)
+MoveSize == 10 * (OrderQty + 1)
+
+NotListed == -1
+Fill == NotListed..OrderQty
+Moves == [Symbols -> 0..MaxMoves]
+Shares(fill) == IF fill = NotListed THEN 0 ELSE fill
+
+VARIABLES
+  (* the broker *)
+  moved,       \* moved[s]: changes of s without an order so far
+  placed,      \* the manual order exists
+  holdFill,    \* its fills as the holdings show them
+  listFill,    \* its fills as the order lists show them; NotListed when it is on neither list
+  listClosed,  \* it is on the CLOSED list
+  wentBack,    \* the lists contradicted themselves (once)
+  (* the ledger: survives a crash *)
+  orderFill,   \* LedgerView.order_fills of the order; NotListed when the ledger does not know it
+  orderState,  \* its OrderState: "none", "live" (ACCEPTED, PARTIAL), "filled", "closed" (CLOSED_*), "absent"
+  base,        \* LedgerView.baseline
+  lastSnap,    \* LedgerView.last_snapshot
+  lastOk,      \* LedgerView.last_reconcile.ok
+  blocked,     \* HaltState.position_unexplained
+  halted,      \* HaltState.halts is not empty
+  ackDue,      \* HaltState.pending_acks is not empty
+  (* memory: lost in a crash *)
+  memHalt,     \* Core.memory_halts is not empty
+  pc,          \* where the holder of check_gate is; "idle" when the gate is free
+  obs,         \* the observation of the running check
+  seenFill, seenClosed,  \* the order lists that the running check or order ack read
+  deferred,    \* CheckReport.reconcile_deferred
+  (* bookkeeping of the rules; not in the code *)
+  unacked,     \* a RECONCILE with POSITION_UNEXPLAINED follows the last POSITION_ACK
+  reported,    \* the holdings as the owner was last told of them, or as the lists explained them
+  accepted     \* the same, as of the owner's last ack
+
+broker == <<moved, placed, holdFill, listFill, listClosed, wentBack>>
+order == <<orderFill, orderState>>
+ledger == <<order, base, lastSnap, lastOk, blocked, halted, ackDue>>
+check == <<pc, obs, seenFill, seenClosed, deferred>>
+ghosts == <<unacked, reported, accepted>>
+vars == <<broker, ledger, memHalt, check, ghosts>>
+
+None == [s \in Symbols |-> 0]
+NoObs == [moved |-> None, fill |-> 0, placed |-> FALSE]
+Observation == [moved |-> moved, fill |-> holdFill, placed |-> placed]
+Holding(o, s) == MoveSize * o.moved[s] + (IF s = OrderSymbol THEN o.fill ELSE 0)
+SameHoldings(a, b) == \A s \in Symbols : Holding(a, s) = Holding(b, s)
+NoNews == [moved |-> None, fill |-> 0, listed |-> 0]
+
+Init ==
+  /\ moved = None /\ placed = FALSE /\ holdFill = 0 /\ listFill = NotListed /\ listClosed = FALSE /\ wentBack = FALSE
+  /\ orderFill = NotListed /\ orderState = "none"
+  /\ base = [snap |-> NoObs, orderFill |-> NotListed]
+  /\ lastSnap = NoObs /\ lastOk = TRUE
+  /\ blocked = FALSE /\ halted = FALSE /\ ackDue = FALSE /\ memHalt = FALSE
+  /\ pc = "idle" /\ obs = NoObs /\ seenFill = NotListed /\ seenClosed = FALSE /\ deferred = FALSE
+  /\ unacked = FALSE /\ reported = NoNews /\ accepted = NoNews
+
+-----------------------------------------------------------------------------
+(* The broker. Holdings and order lists move independently (assumption A9), and a list may never catch up (A10). *)
+
+BrokerMovesHolding(s) ==  \* a split or a transfer: no order
+  /\ moved[s] < MaxMoves
+  /\ moved' = [moved EXCEPT ![s] = @ + 1]
+  /\ UNCHANGED <<placed, holdFill, listFill, listClosed, wentBack, ledger, memHalt, check, ghosts>>
+
+OwnerPlacesOrder ==
+  /\ ~placed /\ placed' = TRUE
+  /\ UNCHANGED <<moved, holdFill, listFill, listClosed, wentBack, ledger, memHalt, check, ghosts>>
+
+HoldingsShowFill ==
+  /\ placed /\ holdFill < OrderQty /\ holdFill' = holdFill + 1
+  /\ UNCHANGED <<moved, placed, listFill, listClosed, wentBack, ledger, memHalt, check, ghosts>>
+
+ListsShowOrder ==  \* the order appears on the OPEN list, or one more of its fills shows
+  /\ placed /\ listFill < OrderQty /\ ~listClosed /\ listFill' = listFill + 1
+  /\ UNCHANGED <<moved, placed, holdFill, listClosed, wentBack, ledger, memHalt, check, ghosts>>
+
+ListsCloseOrder ==
+  /\ listFill # NotListed /\ ~listClosed /\ listClosed' = TRUE
+  /\ UNCHANGED <<moved, placed, holdFill, listFill, wentBack, ledger, memHalt, check, ghosts>>
+
+ListsContradict ==  \* O9 broken: a fill is taken back, the order vanishes, or a closed order opens again or fills on
+  /\ listFill # NotListed /\ ~wentBack /\ wentBack' = TRUE
+  /\ \/ listFill' \in NotListed..(listFill - 1) /\ listClosed' = (listClosed /\ listFill' # NotListed)
+     \/ listClosed /\ listClosed' = FALSE /\ listFill' = listFill
+     \/ listClosed /\ listFill < OrderQty /\ listFill' = listFill + 1 /\ listClosed' = TRUE
+  /\ holdFill' \in {holdFill} \cup (IF holdFill > 0 THEN {holdFill - 1} ELSE {})
+  /\ UNCHANGED <<moved, placed, ledger, memHalt, check, ghosts>>
+
+-----------------------------------------------------------------------------
+(* Core::commit_all: "ok"; "lost" wrote nothing and raised a memory halt; "unanchored" is in the ledger and in the view, and
+   raised a memory halt because the anchor write failed. *)
+Commits == IF Faults THEN {"ok", "lost", "unanchored"} ELSE {"ok"}
+InForce(c) == c # "lost"
+MemHaltAfter(c) ==
+  memHalt \/ c = "unanchored" \/ (c = "lost" /\ Variant # "failed-write-no-halt")
+
+AnotherWriteFails ==  \* any other commit that fails: CHECK, plan events, the owner's other actions
+  /\ Faults /\ ~memHalt /\ memHalt' = TRUE
+  /\ UNCHANGED <<broker, ledger, check, ghosts>>
+
+(* Gateway::process holds the core lock from the SNAPSHOT commit to the end of the plan phase; nothing but a crash and the
+   broker can happen there. *)
+CoreFree == pc \notin {"reconcile", "plan"}
+
+(* Gateway::run_check_inner *)
+CheckReadsHoldings ==  \* broker.observe
+  /\ pc = "idle" /\ pc' = "holdings-read" /\ obs' = Observation
+  /\ UNCHANGED <<broker, ledger, memHalt, seenFill, seenClosed, deferred, ghosts>>
+
+CheckReadsLists ==  \* broker.orders. One step here; the code reads OPEN, then CLOSED (finding F2 in SKILL.md is outside the model)
+  /\ pc = "holdings-read" /\ pc' = "lists-read" /\ seenFill' = listFill /\ seenClosed' = listClosed
+  /\ UNCHANGED <<broker, ledger, memHalt, obs, deferred, ghosts>>
+
+EndCheck ==
+  /\ pc' = "idle" /\ obs' = NoObs /\ seenFill' = NotListed /\ seenClosed' = FALSE /\ deferred' = FALSE
+
+CheckReadsHoldingsAgain ==  \* broker.holding_quantities and the comparison of judge_observation
+  /\ pc = "lists-read"
+  /\ IF SameHoldings(Observation, obs)
+     THEN pc' = "observed" /\ UNCHANGED <<obs, seenFill, seenClosed, deferred>>  \* broker.closes is read here, unlocked
+     ELSE EndCheck                                                               \* SNAPSHOT_INCONSISTENT
+  /\ UNCHANGED <<broker, ledger, memHalt, ghosts>>
+
+CheckWritesSnapshot ==  \* process takes the core lock and commits SNAPSHOT
+  /\ pc = "observed"
+  /\ \E c \in Commits :
+       /\ lastSnap' = IF InForce(c) THEN obs ELSE lastSnap
+       /\ memHalt' = MemHaltAfter(c)
+       /\ IF c = "ok"
+          THEN pc' = "reconcile" /\ UNCHANGED <<obs, seenFill, seenClosed, deferred>>
+          ELSE EndCheck
+  /\ UNCHANGED <<broker, order, base, lastOk, blocked, halted, ackDue, ghosts>>
+
+(* order::observed_state *)
+StateOf(fill, closed) == IF fill = OrderQty THEN "filled" ELSE IF closed THEN "closed" ELSE "live"
+
+(* reconcile::check_ledger_orders with order::apply_observation. A missing order inside listGraceSec is no finding, so a missing
+   live order may go either way. *)
+FindingChoices ==
+  CASE orderState = "none" -> {FALSE}
+    [] orderState # "none" /\ seenFill = NotListed -> IF orderState = "live" THEN {TRUE, FALSE} ELSE {FALSE}
+    [] orderState = "live" /\ seenFill # NotListed -> {seenFill < orderFill}
+    [] orderState \in {"filled", "closed"} /\ seenFill # NotListed ->
+         {seenFill # orderFill \/ StateOf(seenFill, seenClosed) # orderState}
+    [] orderState = "absent" /\ seenFill # NotListed -> {TRUE}
+
+(* reconcile::fill_deltas against the baseline *)
+Explained(s) ==
+  IF s # OrderSymbol \/ seenFill = NotListed THEN 0
+  ELSE seenFill - (IF base.orderFill # NotListed THEN base.orderFill
+                   ELSE IF ~base.snap.placed THEN 0
+                   ELSE seenFill)
+
+(* reconcile::explain_positions: the symbols whose change the fills do not explain *)
+Unexplained ==
+  IF Variant = "baseline-not-read" THEN {}
+  ELSE {s \in Symbols : Holding(obs, s) - Holding(base.snap, s) # Explained(s)}
+
+(* The order's fills as the lists show them. An order that is off the lists keeps the fills that were known of it. *)
+Listed(fill, known) == IF fill = NotListed THEN known.listed ELSE fill
+
+(* Holdings with `held` fills, read with the lists showing `listed`, hold no change of the order's shares that the lists leave
+   unexplained: nothing changed, or the holdings moved by the same shares as the lists, or every share that came in has its fill on
+   the lists. Lists that run ahead of the holdings are no holding change; they are outside the rules (finding F3 in SKILL.md). *)
+NoNewFill(held, listed, known) ==
+  \/ held = known.fill
+  \/ held - known.fill = listed - known.listed
+  \/ held = listed
+  \/ known.fill < held /\ held <= listed
+
+(* The picture `known` after a RECONCILE that named the symbols in `verdict`. Fills that need no verdict join it without one. This
+   looks at the broker's truth and not at what the code judged, so a change that the code misses stays out of it. *)
+Update(known, verdict) ==
+  LET listed == Listed(seenFill, known)
+      fills == OrderSymbol \in verdict \/ NoNewFill(obs.fill, listed, known)
+  IN [moved |-> [s \in Symbols |-> IF s \in verdict THEN obs.moved[s] ELSE known.moved[s]],
+      fill |-> IF fills THEN obs.fill ELSE known.fill,
+      listed |-> IF fills THEN listed ELSE known.listed]
+
+CheckReconciles ==  \* judge_reconcile with defer_unexplained, committed as one list in reconcile_phase
+  /\ pc = "reconcile"
+  /\ \E finding \in FindingChoices, c \in Commits :
+     (* R7: the wait of each symbol can end at any check, because listGraceSec and the time between checks are left open *)
+     \E waiting \in IF Unexplained # {} /\ ~finding THEN BOOLEAN ELSE {FALSE} :
+       LET written == ~waiting \/ Variant = "wait-writes-reconcile"
+           verdict == IF waiting \/ (Variant = "mismatch-hides-position" /\ finding) THEN {} ELSE Unexplained
+           ok == verdict = {} /\ ~finding
+           known == finding \/ seenFill = NotListed   \* no ORDER_OBSERVED is written
+           newFill == IF known THEN orderFill ELSE seenFill
+       IN /\ deferred' = waiting
+          /\ memHalt' = MemHaltAfter(c)
+          /\ IF ~InForce(c)
+             THEN UNCHANGED <<ledger, ghosts>>
+             ELSE /\ orderFill' = newFill
+                  /\ orderState' = IF known THEN orderState ELSE StateOf(seenFill, seenClosed)
+                  /\ halted' = (halted \/ finding)
+                  /\ ackDue' = (ackDue \/ finding)
+                  /\ IF written
+                     THEN /\ base' = [snap |-> obs,
+                                      orderFill |-> IF finding /\ seenFill # NotListed /\ Variant \notin {"code", "f4-open"}
+                                                    THEN seenFill ELSE newFill]
+                          /\ lastOk' = ok
+                          /\ blocked' = IF verdict # {} THEN TRUE
+                                        ELSE IF Variant = "clean-reconcile-lifts-block" /\ ok THEN FALSE
+                                        ELSE blocked
+                          /\ unacked' = (unacked \/ verdict # {})
+                          /\ reported' = Update(reported, verdict)
+                          /\ accepted' = IF unacked' THEN accepted ELSE Update(accepted, {})
+                     ELSE UNCHANGED <<base, lastOk, blocked, ghosts>>
+                  /\ UNCHANGED lastSnap
+  /\ pc' = "plan"
+  /\ UNCHANGED <<broker, obs, seenFill, seenClosed>>
+
+(* plan::gate with the context of judge_plan. The age of the reconcile mark is taken as fresh. *)
+GateOpen ==
+  /\ ~halted /\ ~memHalt
+  /\ ~blocked \/ Variant = "gate-ignores-block"
+  /\ lastOk
+  /\ ~deferred \/ Variant = "plan-during-wait"
+
+PlansNow == pc = "plan" /\ GateOpen  \* this check proposes a plan from obs
+
+CheckEnds ==  \* judge_plan, record_plan, finish_check
+  /\ pc = "plan" /\ EndCheck
+  /\ UNCHANGED <<broker, ledger, memHalt, ghosts>>
+
+-----------------------------------------------------------------------------
+(* The owner, at the Mac. *)
+
+OwnerAcksPosition ==  \* Gateway::ack_position: takes the core lock but not check_gate, and has no precondition on blocked
+  /\ CoreFree
+  /\ \E c \in Commits :
+       /\ memHalt' = MemHaltAfter(c)
+       /\ IF InForce(c)
+          THEN /\ base' = IF Variant = "code" THEN [snap |-> lastSnap, orderFill |-> orderFill] ELSE base
+               /\ blocked' = FALSE
+               /\ unacked' = FALSE
+               /\ accepted' = reported
+          ELSE UNCHANGED <<base, blocked, unacked, accepted>>
+  /\ UNCHANGED <<broker, order, lastSnap, lastOk, halted, ackDue, check, reported>>
+
+OwnerAckOrderReads ==  \* Gateway::ack_order up to broker.orders; holds check_gate
+  /\ pc = "idle" /\ ackDue
+  /\ pc' = "ack-order" /\ seenFill' = listFill /\ seenClosed' = listClosed
+  /\ UNCHANGED <<broker, ledger, memHalt, obs, deferred, ghosts>>
+
+OwnerAckOrderCommits ==  \* the O10 rebase and the ORDER_ACKs, one transaction
+  /\ pc = "ack-order"
+  /\ \E c \in Commits :
+       /\ memHalt' = MemHaltAfter(c)
+       /\ IF InForce(c)
+          THEN /\ orderFill' = Shares(seenFill)
+               /\ orderState' = IF seenFill = NotListed THEN "absent" ELSE StateOf(seenFill, seenClosed)
+               /\ base' = [base EXCEPT !.orderFill = Shares(seenFill)]
+               /\ ackDue' = FALSE
+               /\ blocked' = (blocked /\ Variant # "order-ack-lifts-block")
+               (* the owner accepts the fills of the order as the lists show them *)
+               /\ reported' = [reported EXCEPT !.listed = Shares(seenFill)]
+               /\ accepted' = [accepted EXCEPT !.listed = Shares(seenFill)]
+          ELSE UNCHANGED <<order, base, ackDue, blocked, reported, accepted>>
+  /\ EndCheck
+  /\ UNCHANGED <<broker, lastSnap, lastOk, halted, unacked>>
+
+OwnerResumes ==  \* Gateway::resume. Allowed more often than the code allows it: only the per-order acks are asked for here.
+  /\ CoreFree /\ halted /\ ~ackDue
+  /\ halted' = FALSE
+  /\ UNCHANGED <<broker, order, base, lastSnap, lastOk, blocked, ackDue, memHalt, check, ghosts>>
+
+-----------------------------------------------------------------------------
+(* The process. *)
+
+HaltIsFlushed ==  \* Core::flush_system_halts
+  /\ CoreFree /\ memHalt /\ memHalt' = FALSE /\ halted' = TRUE
+  /\ UNCHANGED <<broker, order, base, lastSnap, lastOk, blocked, ackDue, check, ghosts>>
+
+Restart ==  \* a crash at any point, then Core::open: the ledger is folded again, the memory is gone
+  /\ Faults /\ memHalt' = FALSE /\ EndCheck
+  /\ UNCHANGED <<broker, ledger, ghosts>>
+
+Next ==
+  \/ \E s \in Symbols : BrokerMovesHolding(s)
+  \/ OwnerPlacesOrder \/ HoldingsShowFill \/ ListsShowOrder \/ ListsCloseOrder \/ ListsContradict
+  \/ CheckReadsHoldings \/ CheckReadsLists \/ CheckReadsHoldingsAgain \/ CheckWritesSnapshot \/ CheckReconciles \/ CheckEnds
+  \/ OwnerAcksPosition \/ OwnerAckOrderReads \/ OwnerAckOrderCommits \/ OwnerResumes
+  \/ AnotherWriteFails \/ HaltIsFlushed \/ Restart
+
+Spec == Init /\ [][Next]_vars
+
+-----------------------------------------------------------------------------
+TypeOK ==
+  /\ moved \in Moves /\ holdFill \in 0..OrderQty /\ {listFill, orderFill, seenFill, base.orderFill} \subseteq Fill
+  /\ orderState \in {"none", "live", "filled", "closed", "absent"}
+  /\ {placed, listClosed, wentBack, lastOk, blocked, halted, ackDue, memHalt, seenClosed, deferred, unacked} \subseteq BOOLEAN
+  /\ pc \in {"idle", "holdings-read", "lists-read", "observed", "reconcile", "plan", "ack-order"}
+  /\ {base.snap.moved, lastSnap.moved, obs.moved, reported.moved, accepted.moved} \subseteq Moves
+
+NothingNew(o, fill, known) == o.moved = known.moved /\ NoNewFill(o.fill, Listed(fill, known), known)
+
+(* A change that no RECONCILE has reported never becomes part of the baseline: from then on no check could see it. *)
+NoChangeAbsorbedUnreported == NothingNew(base.snap, base.orderFill, reported)
+
+(* A plan is made only from holdings whose every unexplained change was reported and then accepted by the owner. *)
+NoPlanOnUnacceptedChange == PlansNow => NothingNew(obs, seenFill, accepted)
+
+(* After a report no plan is made until the owner acks, even when the lists explain the change later. *)
+NoPlanWhileReportUnacked == PlansNow => ~unacked
+
+(* Not a rule: reachability. TLC must find this one false, or the rules above hold only because no plan is ever made. *)
+NeverPlansAfterAck == ~(PlansNow /\ \E s \in Symbols : accepted.moved[s] > 0 /\ obs.moved[s] = accepted.moved[s])
+=============================================================================
