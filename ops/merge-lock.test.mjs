@@ -40,6 +40,8 @@ function repo(tools = ['gitleaks', 'npm', 'cargo', 'cargo-deny']) {
   const { bin, log } = stubs(root, tools)
   const env = { ...process.env, PATH: `${bin}:/usr/bin:/bin`, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' }
   delete env.PBL_MERGE_LOCK_PUSH
+  // The pre-push hook also reads the owner's word list; these tests must not depend on it (#79).
+  env.PBL_PUSH_BLOCKLIST = join(root, 'no-word-list.txt')
   const run = (cwd, cmd, args, extra = {}) => spawnSync(cmd, args, { cwd, encoding: 'utf8', env: { ...env, ...extra } })
   const git = (cwd, ...args) => {
     const r = run(cwd, 'git', args)

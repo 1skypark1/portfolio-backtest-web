@@ -2,15 +2,16 @@
 # Path classes shared by ops/merge-lock.sh, ops/gate-stamp.sh and the `data-gate` workflow (.github/workflows/data-gate.yml) (friction log F31). Sourced, not run.
 
 # Paths no gate reads: docs/, *.md and .claude/, except docs/CONTRACT.md (pytest reads it), docs/harness/worker-brief.md
-# (tools/worker-brief.mjs reads its template, and its test renders it), docs/harness/ci.md (ops/ci-workflow.test.mjs
-# checks that it names the required checks), .claude/settings.json
+# (tools/worker-brief.mjs reads its template, and its test renders it), README.md (ops/push-guard.test.mjs checks its
+# license line, #79), docs/harness/ci.md (ops/ci-workflow.test.mjs checks that it names the required checks),
+# .claude/settings.json
 # (tools/require-model-effort.test.mjs, tools/refuse-pattern-kill.test.mjs and tools/agy-hook.test.mjs) and .claude/hooks/ (the same tests run
 # the hooks). A push that changes only these runs gitleaks and no other gate (merge-lock.sh). This case is the only
 # list: ops/docs-only-guard.test.mjs fails when code a gate runs names a docs-only file, so a new read is added here
 # (friction log F31, #37).
 docs_only_path() {
   case "$1" in
-    docs/CONTRACT.md|docs/harness/worker-brief.md|docs/harness/ci.md|.claude/settings.json|.claude/hooks/*) return 1 ;;
+    docs/CONTRACT.md|docs/harness/worker-brief.md|README.md|docs/harness/ci.md|.claude/settings.json|.claude/hooks/*) return 1 ;;
     docs/*|*.md|.claude/*) return 0 ;;
     *) return 1 ;;
   esac

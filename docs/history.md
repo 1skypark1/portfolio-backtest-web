@@ -17,6 +17,28 @@
 - 남는 위험: PR은 자기 `ci.yml`의 `secrets`·`linux`·`macos`와 `.gitleaks.toml`·`deny.toml`을 고칠 수 있다. 검토로 막는다(외부 PR은 실행 승인과 병합 전에 사람이 `.github/`를 본다). 쓰기 권한이 있는 브랜치는 `data-gate`를 막지 못한다. `cargo-deny`·`wasm-bindgen-cli`는 실행마다 받는다(F35형 장애에 약하다).
 - 마찰: [F58](harness/friction-log.md)(새 파일이 추적되기 전에는 docs-only 가드가 못 본다), [F59](harness/friction-log.md)(push 전 gitleaks가 캐시 키 줄을 비밀값으로 읽어, 원격에 올린 적 없는 커밋을 새 브랜치에 그 줄 없이 다시 만들었다. 면제는 더하지 않았고 캐시 키에서 해시를 뺐다). 결정: 위 `data-gate` 커밋 상태, 새 브랜치로 다시 만들기(지휘 세션). `data-gate` 수정 뒤의 재검토는 차단 0이었다.
 
+## 2026-12-17 · #79 push 전 유출 검사, gitignore 보강, MIT 라이선스 (Claude Sonnet 5.5 high, Orca 워커)
+
+- 한 일: pre-push 훅이 `develop`·`main` 규칙을 지난 모든 ref(새 브랜치, 기존 브랜치, 태그)의 새 커밋을 `.githooks/push-leak-check.sh`로 검사한다. ① gitleaks: 커밋 변경과 커밋 메시지. 없거나 실패하거나 찾으면 거부. ② 저장소 밖 단어 목록(`PBL_PUSH_BLOCKLIST`, 기본 `~/Documents/pbl-private/push-blocklist.txt`): 추가된 줄, 바뀐 파일 경로, 커밋 메시지, 작성자·커미터, 주석 태그 메시지, ref 이름. 목록이 없으면 경고하고 gitleaks만 돈다. 목록을 읽을 수 없거나 패턴이 깨졌으면 거부한다. 거부 문구는 커밋과 위치만 알리고, 경로나 ref 이름 자체가 목록에 걸리면 번호로만 알린다.
+- 새 커밋의 정의: `git ls-remote`가 알려 주는 원격 ref에서 닿지 않는 커밋. 로컬 원격 추적 ref는 믿지 않는다(1차 검토에서 오래된 추적 ref가 옛 이력을 가리는 것을 재현했다). 원격보다 뒤처진 클론은 더 많이 검사해 거부할 수 있고 문구가 `git fetch`를 권한다.
+- 그 밖에: `.gitignore`에 키·인증서·로그·CSV·압축·덤프와 `private/`, 추적 파일이 걸리지 않는다는 시험. MIT `LICENSE`와 README 라이선스 줄. M5 소유자 순서와 런북에서 실계좌 결과를 남기는 줄만 저장소 밖 폴더(`~/Documents/pbl-private/m5-results.md`)를 가리키게 고쳤다. `ops/paths.sh`에 `README.md`를 코드 예외로 더했다(`ops/push-guard.test.mjs`가 라이선스 줄을 읽어, 문서 전용 가드가 요구했다). `ops/merge-lock.test.mjs`는 소유자의 실제 목록을 읽지 않도록 `PBL_PUSH_BLOCKLIST`를 임시 경로로 둔다.
+- 하지 않은 것(소유자 결정): pre-commit 검사, AGENTS.md와 검토 항목의 실계좌 기록 규칙. **활성 목록 파일은 만들지 않았다.** 지금 켜면 진행 중인 다른 워커의 push가 막히므로 지휘 세션이 전환 때 만든다. 훅은 원본 체크아웃의 절대 경로로 모든 워크트리에 걸려 있어 이 병합 순간부터 다른 워커의 push에도 적용된다(목록이 없는 동안은 gitleaks만이고, 시험 24개 중 새 브랜치·기존 브랜치·최신 상태·`--tags` push가 통과한다).
+- 시험: `ops/push-guard.test.mjs` 24개(임시 저장소와 bare origin에서 실제 `git push`, 실제 gitleaks 포함). 1차 검토 뒤에 더한 것: 보낼 것이 없는 push(git이 훅에 빈 입력을 준다), 오래된 추적 ref, 빈 파일·공백 경로·삭제 파일, UTF-8이 아닌 줄과 NUL, 메시지의 표지 흉내, 닻 패턴, ls-remote 실패.
+- 분류: 까다로움(가드·훅), 1차 검토: 차단 3, 수정 권장 9(두 축의 같은 지적은 한 번만 센다). Standards 차단 1(보낼 것이 없는 push가 거부됨, 이 변경이 만든 회귀), 수정 권장 9(공백 경로·빈 파일, 다른 시험이 소유자 목록을 읽음, 전역 gitignore 영향, 문구·잉여 변수·중복 등). Spec 차단 3(오래된 추적 ref, 비UTF-8 줄, 같은 빈 입력 회귀)과 경미 5. 모두 고쳤다. 재검토(새 reviewer): 차단 0, 권장 5. 권장 중 닻 패턴으로 경로가 출력되는 것, ls-remote 오류 숨김, `cat-file` 한 번씩 실행, `git fetch` 안내는 고쳤고, C 로케일에서 한글 대괄호 패턴이 바이트 클래스로 바뀌는 것은 받아들였다(거부 쪽으로만 틀린다).
+- 원본 체크아웃 `npm run check` 통과(#81 두 번째 병합까지 합친 `develop` 위): Vitest 1072 통과·2 건너뜀, Rust 779 통과·무시 0, pytest 983 통과·건너뜀 0, 도구 275 통과·건너뜀 0(실제 데이터 검사 4/4 통과). 데이터·엔진 경로를 바꾸지 않아 `check:data`는 돌리지 않았다. 워크트리의 `check`도 통과했다(Vitest 43·pytest 30 건너뜀: 실제 데이터). 병합 게이트의 나머지(e2e, cargo-deny, `build:public`, gitleaks)는 `ops/merge-lock.sh push`가 돌리고 통과해야 push된다.
+- 보지 못한 것·남은 위험: `git push --no-verify`는 훅 전체를 건너뛴다(실수를 막는 장치이고 경계가 아니다). gitleaks가 PATH에 없는 셸에서는 모든 push가 거부된다(의도). 이진 파일은 텍스트로 읽지만 압축 파일 안은 보지 않는다. 단어 목록을 켠 뒤 옛 이력이 있는 저장소에서 새 브랜치를 올리면 옛 이력 전체가 걸려 거부된다(전환의 의도된 효과). 실제 목록으로 한 시험은 없다(목록이 아직 없다).
+## 2026-12-17 · #81 다시 열어 두 번째로 읽고 남은 것 제거 (Claude Sonnet 5.5 high, Orca 워커)
+
+- 계기: 지휘가 #81을 다시 열었다. 추적된 모든 `.md`를 읽기 전용 에이전트가 처음부터 끝까지 읽어 단어 목록에 안 잡힌 문장을 찾았다. 값은 이 기록에 적지 않는다.
+- 한 일(다섯 묶음, 값 없이 범주만): ① Actions 사용량·한도·남은 분·프로젝트별 몫(friction-log F19, process.md, 이 파일의 11월 항목). 결정과 이유, "비공개 저장소의 분이 모자랐다"만 남겼다. ② 실계좌 활동의 시점과 건수(첫 리밸런싱 시기와 주기, 주문·체결 건수, 시한으로 날짜가 거꾸로 나오는 문장). 완료 조건의 통과·실패, 버그 원인과 고침, 일반 절차는 남겼다(`docs/progress.md`, `docs/m6/owner-steps.md` L2·M·L3, 이 파일의 2026-11-09~11-11 항목). ③ 기기 앞의 시각과 습관(`docs/m5/results.md`의 시각은 날짜만, `docs/m6/review.md`는 사람 없이). ④ 키 발급일과 유효 기간이 한 줄에 붙은 조합. ⑤ 기기 설정 상태(`docs/ROADMAP.md`)와 실제 프로젝트 식별자(`docs/harness/process.md`, `tools/worker-brief.test.mjs`는 가짜 id).
+- 같은 사실이 되풀이된 다른 줄도 고쳤다. `develop`에는 4dd141b 뒤에 들어온 문서가 없었다.
+- 단어 목록에 새 표현을 더했다(저장소 밖). 현재 트리 검색은 0건이다. 과거 커밋과 이슈는 그대로다([#82](https://github.com/1skypark1/portfolio-backtest-web/issues/82)).
+- 앞 항목 정정: 위 #81 항목의 "설치 시각과 업그레이드 주말은 남겼다"는 틀렸다. 이번에 그 시각도 지웠다(그 항목의 "한계와 위험" 줄은 고쳐 둠).
+- 1차 검토: 차단 1, 수정 권장 3. `reviewer`(Opus high, 새 컨텍스트) Spec 축이 지시 목록을 줄 단위로 대조했다. 차단은 상의 항목에 남은 체결 건수 하나, 수정 권장은 같은 항목의 주말 표현, 되풀이된 `RATE_LIMITED` 횟수, 앞 항목의 틀린 문장이다. 모두 고쳤다.
+- 게이트: 문서 전용 push(`ops/merge-lock.sh docs`)다. 워크트리에서 `node --test tools/worker-brief.test.mjs` 24건 통과·건너뜀 0(가짜 id로 바꾼 시험).
+- 한계와 위험: 목록으로는 새 표현을 못 잡는다. 시험 이름의 가짜 날짜와 건수 단어는 그대로 뒀다. 실행 횟수와 실행당 시간 같은 원인 설명은 월 합계가 아니라서 남겼다.
+- 마찰: 없음. 결정: 없음.
+
 ## 2026-12-17 · #81 현재 파일에서 실계좌 기록과 개인 흔적 제거 (Claude Sonnet 5.5 high, Orca 워커)
 
 - 한 일: 명세 #78의 "지울 것"을 현재 트리에서 지웠다. 값은 이 기록에 적지 않는다(목록은 저장소 밖 `~/Documents/pbl-private/redaction-patterns.txt`).
