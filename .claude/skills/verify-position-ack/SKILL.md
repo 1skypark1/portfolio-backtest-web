@@ -75,7 +75,7 @@ QQQ 없이 2의 대기 중에 ack해도 같다. 제안: ack가 차단만 풀고 
 **발견을 고치면** 검사는 종료 코드 3을 낸다. 모델은 저절로 바뀌지 않으므로 `code`와 `code-mismatch`는 그대로 깨진다.
 
 - 고친 방법이 모델의 `fixed`와 다르면 `fixed`를 먼저 새 코드에 맞춘다.
-- F1: `"code"`를 `Variants`에서 `Broken`으로 옮기고 옛 동작을 말하는 이름으로 바꾼다(모델의 세 곳). `check.mjs`의 `code` 줄을 지운다.
+- F1: `"code"`를 `Variants`에서 `Broken`으로 옮기고 `OwnerAcksPosition`에서 옛 동작을 말하는 이름으로 바꾼다. `CheckReconciles`의 `{"code", "f4-open"}`에서는 이름을 바꾸지 말고 뺀다. 남겨 두면 F4 때문에 깨져 F1을 보지 못한다. `check.mjs`의 `code` 줄을 지운다.
 - F4: `"f4-open"`도 같은 방법으로 옮기고 `check.mjs`의 `code-mismatch` 줄을 지운다.
 - 해당 문단을 지우고, 재현 시험은 `crates/pbl-gateway/tests/`로 옮겨 회귀 시험으로 남긴다.
 

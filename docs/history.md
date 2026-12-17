@@ -2,6 +2,14 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-12-17 · 보유 변화 ack의 형식 검증 스킬과 게이트웨이 결함 네 건 (Claude Opus 5.5)
+
+- 소유자가 `/pstack:create-formal-verification-skill`을 실행했다. CONTRACT §8.9 R5·R7(설명되지 않는 보유 변화는 보고되고 ack된 뒤에만 계획에 쓰인다)을 대상으로 골라 TLA+ 모델과 프로젝트 스킬 [`verify-position-ack`](../.claude/skills/verify-position-ack/SKILL.md)를 만들었다. 검사는 명령 하나이고, 체크섬으로 고정한 TLC와 Java를 `.runtime/formal/`에 받는다. 전역 설치와 제품 코드 변경은 없다.
+- 결함 네 건(F1~F4, 스킬 3절)을 찾았고 모두 가짜 브로커를 붙인 실제 게이트웨이에서 잘못된 계획이 나오는 것까지 재현했다. 고치지 않았다(소유자 결정 대기).
+- 검사 결과: F1·F4를 고친 변형은 정한 범위의 모든 순서에서 규칙을 지키고, 고장 낸 변형 8개는 모두 실패한다. 실제 코드를 일부러 깨뜨린 변경 두 개(`halt.rs`, `view.rs`)를 스크립트가 종료 코드 3으로 잡았고 되돌렸다.
+- 1차 검토(pstack 좌석: Opus medium, Codex gpt-6.3-astra medium, Gemini Neon medium): 규칙이 목록에 없는 주문의 체결을 빼먹은 것, 덮는 코드 목록의 구멍, 고친 뒤 안내의 오류가 차단이었다. 이를 고치다가 F4가 나왔다. 재검토와 수정 확인까지 세 차례 돌렸고, 마지막 지적(F1 이전 안내) 하나는 재검토 없이 시험으로 확인했다.
+- 보지 못한 것: 실제 계좌와 장부, F4 수정안의 Rust 시험, F2·F3의 모델 검사(둘은 모델 밖이다).
+
 ## 2026-12-17 · Gemini 좌석과 가드 (Claude Opus 5.5)
 
 - 소유자 지시로 전역 pstack 설정의 Gemini 좌석(`agy`)이 이 저장소에서도 돈다. `.agents/hooks.json`이 `.claude/hooks/agy-hook.mjs`를 도구 호출마다 돌려 `settings.json`의 deny 목록과 Bash 훅 둘을 적용하고, 좌석을 실제 데이터가 없는 워크트리로 한정한다([프로세스](harness/process.md#gemini-좌석)).
