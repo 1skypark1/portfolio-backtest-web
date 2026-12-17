@@ -37,7 +37,8 @@ echo "gh $* branch=$(git branch --show-current)" >> "${log}"
     GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com',
   }
   delete env.STUB_CHECK
-  const run = (cwd, cmd, args, extra = {}) => spawnSync(cmd, args, { cwd, encoding: 'utf8', env: { ...env, ...extra } })
+  // The timeout turns a script that never ends into a failed test.
+  const run = (cwd, cmd, args, extra = {}) => spawnSync(cmd, args, { cwd, encoding: 'utf8', timeout: 30_000, env: { ...env, ...extra } })
   const git = (cwd, ...args) => {
     const r = run(cwd, 'git', args)
     assert.equal(r.status, 0, r.stderr)
@@ -259,11 +260,79 @@ function onOrigin(r, files) {
 test('check-data and pull wait for a running data update', async () => {
   const r = repo()
   const [sha] = r.session('claude/a', { 'scripts/a.py': 'x\n' })
-  await duringAnUpdate(r, ['check-data', sha])
+  await duringAnUpdate(r, ['check-data', sha, '--wait', '30'])
   r.atRest()
   const [merged] = onOrigin(r, { b: 'x\n' })
-  await duringAnUpdate(r, ['pull'])
+  await duringAnUpdate(r, ['pull', '--wait', '30'])
   r.atRest(merged)
+})
+
+/** A process that outlives the test's runs and holds the data update lock: a hung update, or a program that got its pid. */
+function updateThatNeverEnds(t, r) {
+  const update = spawn('sleep', ['60'], { stdio: 'ignore' })
+  t.after(() => update.kill())
+  mkdirSync(join(r.work, 'data'), { recursive: true })
+  writeFileSync(r.updateLock, `${update.pid}`)
+  return update.pid
+}
+
+test('check-data and pull stop waiting for a data update at the --wait deadline, and leave its lock alone', (t) => {
+  const r = repo()
+  const [sha] = r.session('claude/a', { 'scripts/a.py': 'x\n' })
+  onOrigin(r, { b: 'x\n' })
+  const develop = r.git(r.work, 'rev-parse', 'HEAD')
+  const pid = updateThatNeverEnds(t, r)
+  // No --wait means no waiting. The poll is longer than the wait, so a full sleep would overrun the deadline.
+  for (const args of [['check-data', sha], ['check-data', sha, '--wait', '1'], ['pull'], ['pull', '--wait', '1']]) {
+    const start = Date.now()
+    const out = r.co(args, { PBL_UPDATE_POLL: '20' })
+    assert.equal(out.status, 1, `${args}: ${out.stderr}`)
+    assert.ok(Date.now() - start < 15_000, `${args}: waited past the deadline`)
+    assert.match(out.stderr, new RegExp(`data update \\(pid ${pid}\\) still holds .*\\.update\\.lock.*nothing done`), `${args}`)
+    assert.equal(readFileSync(r.updateLock, 'utf8'), `${pid}`, 'not ours to remove')
+    assert.ok(!existsSync(r.lockDir), `${args}: the checkout lock must be given back`)
+    assert.equal(r.git(r.work, 'branch', '--show-current'), 'develop')
+    assert.equal(r.git(r.work, 'rev-parse', 'HEAD'), develop)
+  }
+  assert.equal(r.calls(), '', 'nothing ran')
+})
+
+test('the wait for the checkout and the wait for a data update share one deadline', (t) => {
+  const r = repo()
+  const [sha] = r.session('claude/a', { 'scripts/a.py': 'x\n' })
+  updateThatNeverEnds(t, r)
+  mkdirSync(r.lockDir)
+  writeFileSync(join(r.lockDir, 'owner'), 'claude/old\n')
+  // The other session gives the checkout back after 4 of the 6 seconds. A wait of its own for the update would make 10.
+  spawn('sh', ['-c', 'sleep 4; rm -rf "$0"', r.lockDir], { stdio: 'ignore' })
+  const start = Date.now()
+  const out = r.co(['check-data', sha, '--wait', '6'])
+  const took = Date.now() - start
+  assert.equal(out.status, 1, out.stderr)
+  assert.match(out.stderr, /still holds .*\.update\.lock/, 'it got the checkout and then waited for the update')
+  assert.ok(took < 9_000, `took ${took} ms`)
+  assert.ok(!existsSync(r.lockDir))
+})
+
+test('a dead update\'s lock that happens to carry the script\'s own pid is not taken for its own', () => {
+  const r = repo()
+  const [sha] = r.session('claude/a', { 'scripts/a.py': 'x\n' })
+  onOrigin(r, { b: 'x\n' })
+  mkdirSync(join(r.work, 'data'), { recursive: true })
+  // exec keeps the pid, so the script starts as the process the lock names.
+  const samePid = (args) => r.run(r.work, 'bash', ['-c', 'echo $$ > data/.update.lock; exec bash "$@"', 'sh', r.script, ...args])
+  for (const args of [['check-data', sha], ['check-data', sha, '--wait', '2'], ['pull']]) {
+    const out = samePid(args)
+    assert.equal(out.status, 1, out.stderr)
+    assert.match(out.stderr, /belongs to no running update/, `${args}`)
+    assert.ok(existsSync(r.updateLock), `${args}: not ours to remove`)
+    assert.ok(!existsSync(r.lockDir))
+  }
+  // The same when the run stops before it looks at the update lock.
+  writeFileSync(join(r.work, 'stray.ts'), 'x\n')
+  assert.match(samePid(['pull']).stderr, /not clean/)
+  assert.ok(existsSync(r.updateLock), 'not ours to remove')
+  assert.equal(r.calls(), '', 'nothing ran')
 })
 
 test('the data update is kept out while the checkout is away from develop: its lock holds the script\'s pid', () => {
@@ -422,6 +491,16 @@ test('wrong usage prints the commands and exits 2', () => {
   }
   r.atRest()
   assert.equal(r.calls(), '')
+})
+
+test('a poll that is not whole seconds is refused before anything is taken', () => {
+  const r = repo()
+  for (const poll of ['0.5', 'x', '-1']) {
+    const out = r.co(['pull', '--wait', '60'], { PBL_UPDATE_POLL: poll })
+    assert.equal(out.status, 2, `${poll}: ${out.stderr}`)
+    assert.match(out.stderr, /PBL_UPDATE_POLL/)
+    r.atRest()
+  }
 })
 
 test('gate-stamp stamps the tree only when it is clean and unchanged from begin to end', () => {

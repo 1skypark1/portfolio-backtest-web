@@ -9,8 +9,9 @@
 #
 # It works on the original checkout wherever it is called from. check-data and pull take the lock, need develop checked
 # out and clean, and give both back however they end: a failed check, a failed post, Ctrl-C and SIGTERM included. Only a
-# SIGKILL or a failed switch back to develop leaves the lock; `status` names the holder. --wait is how long to wait for
-# the lock (default 0). PBL_UPDATE_POLL sets the seconds between looks at a held lock or a running data update.
+# SIGKILL or a failed switch back to develop leaves the lock; `status` names the holder. --wait is how long to wait, in
+# all, for the lock and for a running data update (default 0: not at all). At its end the run fails with nothing done.
+# PBL_UPDATE_POLL sets the whole seconds between looks at either.
 #
 # The real data lives here as ignored files, and the daily update runs here on whatever is checked out. So:
 #   - a commit that tracks a path the ignore rules cover is refused, and git is told never to overwrite an ignored file;
@@ -31,6 +32,9 @@ original="$(git -C "$here" worktree list --porcelain | sed -n '1s/^worktree //p'
 lock="$common/m6-merge.lock"
 me=""
 detached=""
+deadline=0
+# Set once an update lock with this run's pid can only be one this run made.
+claimed=""
 # Relative to the original checkout, where every command below runs.
 update_lock=data/.update.lock
 
@@ -52,29 +56,51 @@ restore() {
   detached=""
 }
 
-# Waits for a running data update and then keeps the next one out. Created with O_EXCL (noclobber), as the pipeline does.
+past_deadline() { [ "$(date +%s)" -ge "$deadline" ]; }
+
+# Sleeps $1 seconds (PBL_UPDATE_POLL when set), but not past the deadline.
+nap() {
+  local poll="${PBL_UPDATE_POLL:-$1}" left
+  left=$((deadline - $(date +%s)))
+  [ "$left" -ge 0 ] || left=0
+  [ "$poll" -le "$left" ] || poll="$left"
+  sleep "$poll"
+}
+
+refuse_dead_lock() {
+  echo "original-checkout: $original/$update_lock belongs to no running update (it reads '$1'); nothing done. A dead update's lock is taken over by the next update; remove it by hand only when you know none is running." >&2
+  exit 1
+}
+
+# Waits for a running data update, up to the deadline that take set, and then keeps the next one out. Created with O_EXCL
+# (noclobber), as the pipeline does.
 hold_update_lock() {
   local pid tries=0
   mkdir -p data
+  if [ "$(cat "$update_lock" 2>/dev/null || true)" = "$$" ]; then refuse_dead_lock "$$"; fi
+  claimed=1
   until (set -o noclobber; echo "$$" > "$update_lock") 2>/dev/null; do
     pid="$(cat "$update_lock" 2>/dev/null || true)"
     if [[ "$pid" =~ ^[0-9]+$ ]] && [ "$pid" != 1 ] && kill -0 "$pid" 2>/dev/null; then
       tries=0
-      echo "original-checkout: waiting for the data update (pid $pid)" >&2
-    else
-      # A lock being written reads as empty for a moment, so look a few times before giving up.
-      tries=$((tries + 1))
-      if [ "$tries" -ge 3 ]; then
-        echo "original-checkout: $original/$update_lock belongs to no running update (it reads '$pid'); nothing done. A dead update's lock is taken over by the next update; remove it by hand only when you know none is running." >&2
+      if past_deadline; then
+        echo "original-checkout: the data update (pid $pid) still holds $original/$update_lock at the end of --wait; nothing done. Run again with a longer --wait. If that pid is no data update (ps -p $pid), report it to the owner: the daily update is stuck on this lock too." >&2
         exit 1
       fi
+      echo "original-checkout: waiting for the data update (pid $pid)" >&2
+    else
+      # A lock being written reads as empty for a moment, so look a few times before giving up, also at the deadline,
+      # where a nap takes no time.
+      tries=$((tries + 1))
+      [ "$tries" -lt 3 ] || refuse_dead_lock "$pid"
     fi
-    sleep "${PBL_UPDATE_POLL:-30}"
+    nap 30
   done
 }
 
-# Only the lock this run created: the one that holds its pid.
+# Only the lock this run created: the one that holds its pid, and not a dead update's that had the same pid.
 free_update_lock() {
+  [ -n "$claimed" ] || return 0
   if [ "$(cat "$update_lock" 2>/dev/null || true)" = "$$" ]; then rm -f "$update_lock"; fi
 }
 
@@ -97,16 +123,16 @@ finish() {
   exit "$status"
 }
 
-# Takes the lock as $1, waiting up to $2 seconds, and needs develop checked out and clean.
+# Takes the lock as $1 and needs develop checked out and clean. Sets the deadline, $2 seconds from now, that this wait and
+# the one for a data update share.
 take() {
-  local deadline
   deadline=$(( $(date +%s) + $2 ))
   while ! mkdir "$lock" 2>/dev/null; do
-    if [ "$(date +%s)" -ge "$deadline" ]; then
+    if past_deadline; then
       echo "original-checkout: held by $(holder); not taken" >&2
       exit 1
     fi
-    sleep "${PBL_UPDATE_POLL:-10}"
+    nap 10
   done
   me="$1"
   trap finish EXIT
@@ -205,6 +231,10 @@ main() {
       if [ "$#" != 0 ]; then
         if [ "$#" != 2 ] || [ "$1" != --wait ] || ! [[ "$2" =~ ^[0-9]+$ ]]; then usage; fi
         wait="$2"
+      fi
+      if ! [[ "${PBL_UPDATE_POLL:-0}" =~ ^[0-9]+$ ]]; then
+        echo "original-checkout: PBL_UPDATE_POLL must be whole seconds, not '$PBL_UPDATE_POLL'" >&2
+        exit 2
       fi
       if [ "$cmd" = check-data ]; then
         # Read where the caller stands, so `HEAD` is the caller's HEAD.

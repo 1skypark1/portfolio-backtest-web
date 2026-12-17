@@ -24,7 +24,7 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
 4. 새 이슈가 triage 라벨을 받고 워커가 구현하는 티켓이 된다. 외부인의 이슈에는 `ready-for-agent`를 붙이지 않고 워커에게 티켓으로 넘기지 않는다.
 5. 원본에는 소유자가 답을 달라고 할 때 새 이슈 번호나 바꾸지 않는 이유를 답한다.
 
-외부인의 PR은 자동 병합하지 않는다. 소유자가 CI 실행을 하나씩 승인하고 diff를 읽는다(`.github/`와 `ops/`는 승인 전에)([CI](../harness/ci.md)).
+외부인의 PR은 에이전트가 병합하지 않는다. 소유자가 CI 실행을 하나씩 승인하고 diff를 읽는다(`.github/`와 `ops/`는 승인 전에)([CI](../harness/ci.md)).
 
 ## Pull requests as a triage surface
 
