@@ -90,7 +90,7 @@ test('the original checkout\'s real data is refused however the path is written'
 
 test('ordinary review calls pass', () => {
   for (const root of [worktree, nested]) {
-    for (const command of ['git diff 5008ca9..HEAD', 'git log origin/develop..HEAD -- src/engine', "rg -n 'public/data' src", 'kill 123',
+    for (const command of ['git diff ad13f32..HEAD', 'git log origin/develop..HEAD -- src/engine', "rg -n 'public/data' src", 'kill 123',
       'cat data/registry/assets.json', "sed -n '1,20p' src/a.ts | grep -v '// x'", 'open https://example.com/data/x', 'ls ..', 'ls /',
       "awk '$1 ~ /pass/' out.txt", 'if [[ "$a" =~ ^x ]]; then ls; fi', "perl -ne 'print if $_ =~ /x/' a.txt", "grep x a | awk '$1 ~ /b/'"]) {
       assert.equal(shell(command, root), null, command);

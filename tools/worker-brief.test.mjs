@@ -51,7 +51,7 @@ const DOC = [
   '',
 ].join('\n');
 
-const inputs = { number: 61, slug: 'brief-generator', agent: 'claude', model: 'opus', effort: 'high', base: '5fb30a1', title: '브리프 생성기' };
+const inputs = { number: 61, slug: 'brief-generator', agent: 'claude', model: 'opus', effort: 'high', base: '91f7635', title: '브리프 생성기' };
 
 test('a Claude brief fills the six inputs and the title, and marks the human slots', () => {
   assert.equal(render(DOC, inputs), [
@@ -64,7 +64,7 @@ test('a Claude brief fills the six inputs and the title, and marks the human slo
     '## 고정 규칙',
     '',
     '- 먼저 읽는다: `AGENTS.md`, ⟦채울 칸: 이 티켓에 필요한 절⟧.',
-    '- 체크아웃: 브랜치 `claude/61-brief-generator`, 기준은 `develop` `5fb30a1`.',
+    '- 체크아웃: 브랜치 `claude/61-brief-generator`, 기준은 `develop` `91f7635`.',
     '- 이 세션은 권한 확인 없이 돈다.',
     '  - 소유자 전용',
     '- 하지 않는 것: 데이터 업데이트(맡긴 경우만), `kill <pid>`.',
@@ -90,7 +90,7 @@ test('a Codex brief takes the Codex block lines in place of the template lines a
     '## 고정 규칙',
     '',
     '- 먼저 읽는다: `AGENTS.md`, ⟦채울 칸: 이 티켓에 필요한 절⟧.',
-    '- 체크아웃: 브랜치 `codex/61-brief-generator`, 기준은 `develop` `5fb30a1`.',
+    '- 체크아웃: 브랜치 `codex/61-brief-generator`, 기준은 `develop` `91f7635`.',
     '- 이 세션은 승인 없이 돈다.',
     '  - 소유자 전용',
     '- 하지 않는 것: 데이터 업데이트(어떤 경우에도), `kill <pid>`.',
@@ -110,7 +110,7 @@ test('the Claude and Codex briefs differ only in the agent lines', () => {
   assert.deepEqual(changed, [
     '# 티켓 #61: 브리프 생성기 (new), Codex gpt-6.2-sol high',
     'Skill 도구가 없으므로 `implement #61`을 파일로 읽는다.',
-    '- 체크아웃: 브랜치 `codex/61-brief-generator`, 기준은 `develop` `5fb30a1`.',
+    '- 체크아웃: 브랜치 `codex/61-brief-generator`, 기준은 `develop` `91f7635`.',
     '- 이 세션은 승인 없이 돈다.',
     '- 하지 않는 것: 데이터 업데이트(어떤 경우에도), `kill <pid>`.',
     '- 제외 목록에 닿으면 멈춘다.',
@@ -190,7 +190,7 @@ async function cli(argv, { titles = {}, files = {} } = {}) {
   });
   return { code, stdout: stdout.join('\n'), stderr: stderr.join('\n'), titleReads };
 }
-const NEW = ['new', '--number', '61', '--slug', 'brief-generator', '--agent', 'claude', '--model', 'opus', '--effort', 'high', '--base', '5fb30a1'];
+const NEW = ['new', '--number', '61', '--slug', 'brief-generator', '--agent', 'claude', '--model', 'opus', '--effort', 'high', '--base', '91f7635'];
 
 test('new writes the brief, lists the slots left to fill, and never overwrites one', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'worker-brief-'));
@@ -273,7 +273,7 @@ test('real template: a Claude brief fills the fixed lines and leaves the nine hu
   const brief = render(REAL, realInputs);
   const lines = brief.split('\n');
   assert.equal(lines[0], '# 티켓 #61: 브리프 생성기와 시작 전 검사 (new), Claude Opus 5.5 high');
-  assert.ok(lines.includes('- 체크아웃: 지금 시작한 디렉터리(Paradev 워크스페이스의 워크트리), 브랜치 `claude/61-brief-generator`, 기준은 `develop` `5fb30a1`. `git fetch origin develop` 뒤 `git log -1 origin/develop`이 다르면 `origin/develop`을 merge하고 그 SHA를 기준으로 쓴다. 다른 체크아웃의 파일을 고치지 않는다(아래 병합 단계의 원본 체크아웃 명령만 예외).'));
+  assert.ok(lines.includes('- 체크아웃: 지금 시작한 디렉터리(Paradev 워크스페이스의 워크트리), 브랜치 `claude/61-brief-generator`, 기준은 `develop` `91f7635`. `git fetch origin develop` 뒤 `git log -1 origin/develop`이 다르면 `origin/develop`을 merge하고 그 SHA를 기준으로 쓴다. 다른 체크아웃의 파일을 고치지 않는다(아래 병합 단계의 원본 체크아웃 명령만 예외).'));
   assert.ok(lines.includes('- 문서는 한국어, 코드와 주석과 커밋 메시지는 영어. 커밋은 중간에 `Refs #61`, 마지막 커밋에 `Closes #61`, 끝줄 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.'));
   assert.match(brief, /`\/mattpocock-skills:implement #61`을 받은 것처럼/);
   assert.match(brief, /merge-lock\.sh acquire claude\/61-brief-generator --wait 1800/);
@@ -321,7 +321,7 @@ test('CLI: help, and new and check on the real template without gh', () => {
   try {
     const brief = join(dir, 'brief.md');
     const made = cmd('new', '--number', '61', '--slug', 'brief-generator', '--agent', 'codex', '--model', 'gpt-6.2-sol', '--effort', 'medium',
-      '--base', '5fb30a1', '--title', '브리프 생성기', '--out', brief);
+      '--base', '91f7635', '--title', '브리프 생성기', '--out', brief);
     assert.equal(made.status, 0, made.stderr);
     const checked = cmd('check', '--brief', brief, '--command',
       `superset workspaces create --local --name "#61 x" --branch codex/61-brief-generator --agent codex --model gpt-6.2-sol --effort medium --prompt "Read ${brief} and follow it."`);
@@ -347,7 +347,7 @@ test('model-name: a brief without a Co-Authored-By trailer fails; with an unknow
 });
 
 test('a Codex worker takes low, medium or high effort only', async () => {
-  const argv = ['new', '--number', '61', '--slug', 's', '--agent', 'codex', '--model', 'gpt-6.2-sol', '--title', 't', '--base', '5fb30a1', '--effort'];
+  const argv = ['new', '--number', '61', '--slug', 's', '--agent', 'codex', '--model', 'gpt-6.2-sol', '--title', 't', '--base', '91f7635', '--effort'];
   assert.equal((await cli([...argv, 'low'])).code, 0);
   assert.equal((await cli([...argv, 'xhigh'])).code, 2);
   assert.equal((await cli([...argv, 'max'])).code, 2);

@@ -1,6 +1,6 @@
 # M4b 검토 지적
 
-탐색·walk-forward(`d03cdc0`)에 대한 새 컨텍스트의 읽기 전용 검토(reviewer, Opus high, 범위 `c2dd01c..d03cdc0`)의 지적과 처리다. 검토자가 직접 돌린 것: 단위 11/11, `tsc`, e2e 8/8, `crates/`·CONTRACT·`engine-client` diff 없음 확인. 보지 않은 것: 실제 데이터, `check:data`, pytest, `perf-explore` 실행, Safari·실기기, 스크린리더.
+탐색·walk-forward(`68a3d28`)에 대한 새 컨텍스트의 읽기 전용 검토(reviewer, Opus high, 범위 `da8a563..68a3d28`)의 지적과 처리다. 검토자가 직접 돌린 것: 단위 11/11, `tsc`, e2e 8/8, `crates/`·CONTRACT·`engine-client` diff 없음 확인. 보지 않은 것: 실제 데이터, `check:data`, pytest, `perf-explore` 실행, Safari·실기기, 스크린리더.
 
 | # | 등급 | 지적 | 처리 |
 |---|---|---|---|

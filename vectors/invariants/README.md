@@ -1,7 +1,7 @@
 # 돈 회계 불변식 스위트 (M1)
 
 손으로 계산한 정답 없이 **돈 회계 버그를 잡는** 테스트 벡터다. 정답 숫자 대신 결과 안의 항등식, 입력을 바꿨을 때의 대칭성, 단순한 재생 오라클을 쓴다. 손계산 골든은 `vectors/golden/`(다른 세션), Python 독립 계산기 대조는 `scripts/verify_engine.py`가 맡는다.
-M2의 `crates/pbl-engine`이 같은 파일을 읽어 불변식을 확인한다(러너 `crates/pbl-engine/tests/invariants.rs`). 아래의 TS 러너와 생성기는 M1 시점의 기록이다. TS 엔진은 M2에서 제거했고 `cases.json`은 고정 파일이며 생성기는 git 이력(`e0916e3`까지)에만 있다.
+M2의 `crates/pbl-engine`이 같은 파일을 읽어 불변식을 확인한다(러너 `crates/pbl-engine/tests/invariants.rs`). 아래의 TS 러너와 생성기는 M1 시점의 기록이다. TS 엔진은 M2에서 제거했고 `cases.json`은 고정 파일이며 생성기는 git 이력(`5113c40`까지)에만 있다.
 
 | 파일 | 내용 |
 |---|---|
@@ -20,7 +20,7 @@ cargo test -p pbl-engine --test invariants
 실패하면 `INV-07 [c042-D02] value[17]: actual … expected …`처럼 불변식 번호, 케이스 id, 어디가 어긋났는지가 바로 나온다.
 마지막 `summary` 테스트는 불변식별 적용 케이스 수와 허용오차 사용량의 최댓값을 `cargo test -p pbl-engine --test invariants -- --nocapture`로 보여 준다. 같은 테스트가 "기대한 위반만 정확히 났는가"(예기치 않은 위반 0, 기대 위반이 모두 확인됨)도 단언한다.
 
-`cases.json`은 고정 파일이다. M1의 생성기는 TS 엔진과 함께 제거했고 git 이력(`e0916e3`까지)에만 있다. 케이스를 바꿔야 하면 새 케이스를 파일에 더하고 이유를 기록한다.
+`cases.json`은 고정 파일이다. M1의 생성기는 TS 엔진과 함께 제거했고 git 이력(`5113c40`까지)에만 있다. 케이스를 바꿔야 하면 새 케이스를 파일에 더하고 이유를 기록한다.
 
 ## cases.json
 

@@ -23,7 +23,7 @@ history는 검토 결과를 대개 "처리 N건"으로만 적었다. 그래서 �
 | React UI | M4b (Sonnet) | 차단 4, 수정 권장 6 | 결함 |
 | React UI | M3 뒤 UI 작은 수정 (medium) | 차단 0, 지적 1 | 무결함 |
 | 문서·계약·하네스 | M6 S0c (medium) | 차단 1, 권고 8 | 결함 |
-| Rust 크레이트 | M6 S0b 뼈대 (high) | 검토는 있었다(`d019cc2`, `aea3e81`). history에 결과가 없다 | 세지 않음 |
+| Rust 크레이트 | M6 S0b 뼈대 (high) | 검토는 있었다(`73e133b`, `4adf7cd`). history에 결과가 없다 | 세지 않음 |
 | Rust 크레이트 | M6 S7 `pbl-notify` (medium) | 차단 0, 처리 6건(추정) | 중간 |
 | Rust 크레이트 | M6 S3 `pbl-ledger` (high) | 차단 0, 처리 약 10건(추정) | 중간 |
 | Rust 크레이트 | M6 S5 `pbl-toss-fake` (medium) | 차단 0, 처리 6건(추정) | 중간 |
