@@ -112,19 +112,32 @@ for (const screen of SCREENS) {
       const chart = await openAnnual(page)
       await nameBesideSlider(chart)
       await explanationNamesSlider(page, '연도별 수익률 설명', `“${ZOOM_SLIDER_NAME}”의 양 끝을 끌어 보이는 연도를 고릅니다.`)
-      // Dragging an end changes the years drawn. Pictures with the pointer off the canvas, so a hover is not what differs.
+      // Dragging an end changes the years drawn, seen in the axis labels and the slider at the foot of the canvas. Each picture is
+      // scrolled to the same place first and clipped from the page: a picture of the element scrolls by itself, which leaves a
+      // point found earlier beside the slider and puts a different part of the chart under the pinned display (friction log F60).
+      // The pointer is off the canvas and the chart at rest, so neither a hover nor its fading out is what differs.
       const canvas = chart.locator('canvas').first()
-      const end = await handle(chart, 'end')
-      const away = async (): Promise<void> => {
-        if (!screen.touch) await page.mouse.move(end.x, end.y - 400)
+      const foot = async () => {
+        await canvas.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+        const box = (await canvas.boundingBox())!
+        return page.screenshot({ clip: { x: box.x, y: box.y + box.height - 120, width: box.width, height: 120 } })
       }
-      await away()
-      await page.waitForTimeout(400)
-      const before = await canvas.screenshot()
-      await expect.poll(async () => before.equals(await canvas.screenshot())).toBe(true)
-      await drag(page, end, -80)
-      await away()
-      await expect.poll(async () => before.equals(await canvas.screenshot())).toBe(false)
+      const atRest = async () => {
+        if (!screen.touch) await page.mouse.move(0, 0)
+        await page.waitForTimeout(400)
+        let last = await foot()
+        await expect
+          .poll(async () => {
+            const previous = last
+            last = await foot()
+            return previous.equals(last)
+          })
+          .toBe(true)
+        return last
+      }
+      const before = await atRest()
+      await drag(page, await handle(chart, 'end'), -80)
+      expect(before.equals(await atRest())).toBe(false)
     })
 
     test('the annual chart with twelve years or fewer has no slider, no name and no sentence about it', async ({ page }) => {
