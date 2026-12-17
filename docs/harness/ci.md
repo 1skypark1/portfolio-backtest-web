@@ -64,13 +64,41 @@ PR 실행만 검사를 줄인다(2026-12-17 소유자 결정). `develop` push(�
 필수 검사는 이름만 본다. 같은 이름의 job(check run)이 있으면 `data-gate` **상태**가 없어도 그 자리가 채워진다(#84에서 확인). 막는 것은 둘이다.
 
 1. `ops/ci-workflow.test.mjs`가 어떤 워크플로에도 id나 `name`이 `data-gate`인 job을 두지 못하게 한다(계산식 이름 포함). 워크플로를 바꾼 PR은 모든 검사를 돌리므로 `linux`가 실패한다. 그런 job이 없으면 상태가 없는 PR은 필수 검사가 대기에 머문다.
-2. 병합 절차는 자동 병합을 걸기 **전에** 머리 커밋의 상태를 직접 본다. 자동 병합은 필수 검사의 이름만 기다리므로 이 확인을 대신하지 않는다.
+2. 병합 절차는 필수 검사 넷이 통과한 것을 읽은 뒤, 병합하기 **전에** 머리 커밋의 상태를 직접 본다. 필수 검사 기다리기와 GitHub의 병합 판정은 이름만 보므로 이 확인을 대신하지 않는다.
 
 ```bash
+gh pr checks <N> --required --watch
+gh pr checks <N> --required --json name,bucket --jq '(map(.name) | unique) == ["data-gate","linux","macos","secrets"] and all(.[]; .bucket == "pass")'
 gh api "repos/{owner}/{repo}/commits/<PR 머리 SHA>/statuses" --jq '[.[] | select(.context == "data-gate")] | first | .state'
+gh pr merge <N> --merge --match-head-commit <PR 머리 SHA> --author-email "$(git config user.email)"
 ```
 
-`success`가 아니면(비어 있으면 워크플로가 돌지 않은 것이다) 자동 병합을 걸지 않는다. **결정(2026-12-17, #85):** 더 막는 설정이나 장치(전용 GitHub 앱, 규칙 세트의 상태 소스 고정)는 두지 않는다. 위 둘을 모두 뚫으려면 쓰기 권한으로 시험까지 고쳐야 하고, 그 권한은 [신뢰 경계](#신뢰-경계) 밖이다.
+둘째가 `true`, 셋째가 `success`를 출력했을 때만 넷째를 돌린다. 셋째가 `success`가 아니면(비어 있으면 워크플로가 돌지 않은 것이다) 병합하지 않는다.
+
+- 첫 명령은 기다리기만 한다. 종료 코드 0은 통과의 증거가 아니다(#101에서 `macos`가 통과하지 못했는데 0으로 끝났다). 둘째는 필수 검사 넷이 모두 있고 모두 `pass`일 때만 `true`다. 필수 검사 이름을 바꾸면 이 명령도 바꾼다.
+- `--required`를 뺀 `gh pr checks`는 쓰지 않는다. `check-data` 상태를 올리기 전에 돈 옛 `data-gate-run` job의 실패가 남아 있어, 필수 검사가 모두 통과해도 실패로 끝난다(#101).
+- `--match-head-commit`은 본 커밋만 병합하게 한다. 그 사이 머리가 바뀌면 GitHub이 거부한다.
+- 자동 병합은 쓰지 않는다. 이 저장소의 계정에서는 GitHub이 거부한다(#101에서 확인, #102). 규칙을 건너뛰는 `--admin`도 쓰지 않는다.
+
+**결정(2026-12-17, #85):** 더 막는 설정이나 장치(전용 GitHub 앱, 규칙 세트의 상태 소스 고정)는 두지 않는다. 위 둘을 모두 뚫으려면 쓰기 권한으로 시험까지 고쳐야 하고, 그 권한은 [신뢰 경계](#신뢰-경계) 밖이다.
+
+### 러너를 받지 못한 실패
+
+GitHub에 빈 러너가 없으면 job이 돌지 못한 채 15분 뒤 취소되고 로그가 없다(#101의 `macos`). 이때만 코드를 바꾸지 않고 다시 돌린다. 먼저 job의 주석을 읽는다. job id는 검사 링크의 `/job/` 뒤 숫자다.
+
+```bash
+gh pr checks <N> --required --json name,bucket,link
+gh api "repos/{owner}/{repo}/check-runs/<job id>/annotations" --jq '.[].message'
+```
+
+`The job was not acquired by Runner of type hosted even after multiple attempts`가 있어야 한다. 이 주석이 없으면 실제로 돌고 실패했거나 다른 이유로 취소된 것이므로, 원인을 알기 전에는 다시 돌리지 않는다.
+
+- `secrets`, `linux`, `macos`: 실행이 끝난 뒤 주석을 읽은 그 job만 다시 돌린다: `gh run rerun --job <job id>`. `--failed`는 쓰지 않는다. 실제로 돌고 실패한 다른 job까지 다시 돌린다. 다시 돌면 job id가 바뀌므로 다음 확인 때는 링크에서 새로 읽는다.
+- `data-gate`: 상태가 없거나 바뀌지 않는다. `data-gate-run` job의 주석을 같은 방법으로 보고(`gh run list --workflow data-gate.yml`, `gh run view <run id> --json jobs`로 job id를 찾는다) `gh workflow run data-gate.yml -f pr=<N>`으로 다시 판정하게 한다.
+- 빈 커밋을 올려 다시 돌리지 않는다. 머리가 바뀌어 `check-data` 상태가 따라오지 않는다.
+- 같은 머리에서 검사마다 두 번까지 다시 돌린다. 매번 주석을 다시 확인한다. 그래도 러너를 받지 못하면 병합하지 않고 보고한다.
+
+다시 돌린 뒤에는 위 첫 명령부터 밟는다.
 
 ## 신뢰 경계
 
@@ -94,7 +122,7 @@ gh api "repos/{owner}/{repo}/commits/<PR 머리 SHA>/statuses" --jq '[.[] | sele
   - Workflow permissions: **Read repository contents and packages permissions**. "Allow GitHub Actions to create and approve pull requests"는 끈다. 워크플로가 쓰기 권한을 쓰는 곳은 `lock-owner-issues`의 `issues: write`와 `data-gate.yml`의 `statuses: write` 둘이다.
   - Actions permissions: **Require actions to be pinned to a full-length commit SHA**를 켠다. 워크플로의 모든 액션은 이미 SHA로 고정돼 있다(`# vX.Y.Z` 주석). 올릴 때는 SHA와 주석을 함께 바꾸고 `ops/ci-workflow.test.mjs`를 돌린다.
 - **Settings → Actions → Policies**: GitHub은 2026-12-02부터 공개 저장소의 `pull_request_target`을 기본으로 차단한다. 정책 **data-gate: allow pull_request_target**이 `.github/workflows/data-gate.yml` 한 파일에만 `pull_request_target`과 `workflow_dispatch`를 허용한다(2026-12-17 소유자 승인). 이 정책이 없거나 파일 이름을 바꾸면 PR의 `data-gate` 실행이 `startup_failure`로 끝나고 상태가 올라오지 않는다.
-- **Settings → General → Pull Requests**: **Allow auto-merge**를 켠다. 자동 병합은 소유자의 PR(에이전트가 올린 것 포함)에만, [data-gate 상태 확인](#data-gate-상태-확인) 뒤에 건다. 외부인의 PR은 소유자가 diff를 읽고 직접 병합한다.
+- **Settings → General → Pull Requests**: **Allow auto-merge**는 켜져 있지만 쓰지 않는다([병합 명령](#data-gate-상태-확인)). 외부인의 PR은 소유자가 diff를 읽고 직접 병합한다.
 - **Settings → Rules → Rulesets**, 대상 `develop`
   - **Require a pull request before merging**.
   - **Require status checks to pass**: `secrets`, `linux`, `macos`, `data-gate`. `data-gate`는 커밋 상태이므로 검사 소스는 "any source"로 둔다. "Require branches to be up to date before merging"은 켠다(상태가 머리 커밋 기준이므로, 기준이 앞서면 새 머리에서 다시 통과해야 한다).
