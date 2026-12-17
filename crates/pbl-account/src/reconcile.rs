@@ -337,8 +337,9 @@ pub fn missed_orders(baseline: &Baseline, broker: &[BrokerOrder]) -> BTreeMap<St
 }
 
 /// `RECONCILE.unrecordedFills`: the fill of each listed order that gets no order event with this reconcile (`recorded` names the
-/// others), unless it is the last listed fill that the ledger knew (`ledger` is empty at the first reconcile, L8). The holdings are compared with what the lists show
-/// now, so the next baseline must take these, or the same fill explains a second change (R5).
+/// others), unless it is the last listed fill that the ledger knew (`ledger` is empty at the first reconcile, L8). The holdings
+/// are compared with what the lists show now, so the next baseline must take these, or the same fill explains a second change
+/// (R5).
 fn unrecorded_fills(
     broker: &[BrokerOrder],
     ledger: &[LedgerOrder],
