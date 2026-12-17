@@ -307,7 +307,8 @@ async fn a_fill_that_comes_back_after_a_mismatch_waits_again() {
         h.advance(119_000);
         refused(&h, Code::ReconcileMismatch).await;
         assert!(!position_unexplained(&h), "{side}");
-        h.advance(1_000);
+        // that check was the first to see that the holdings lack it
+        h.advance(120_000);
         refused(&h, Code::ReconcileMismatch).await;
         assert!(position_unexplained(&h), "{side}");
     }
