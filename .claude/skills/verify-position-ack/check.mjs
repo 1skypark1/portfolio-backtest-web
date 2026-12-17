@@ -150,30 +150,35 @@ rmSync(stage, { recursive: true, force: true })
 mkdirSync(stage, { recursive: true })
 const spec = readFileSync(join(here, 'model/PositionAck.tla'), 'utf8')
 copyFileSync(join(here, 'model/PositionAck.tla'), join(stage, 'PositionAck.tla'))
-const code = readFileSync(join(here, 'model/code.cfg'), 'utf8')
 const rest = readFileSync(join(here, 'model/rest.cfg'), 'utf8')
 const set = (cfg, key, value) => cfg.replace(new RegExp(`(  ${key} = ).*`), `$1${value}`)
 const variants = [...spec.match(/Broken == \{([\s\S]*?)\n\}/)[1].matchAll(/^ {2}"([^"]+)"/gm)].map((m) => m[1])
 
+const only = (cfg, rule) => cfg.replace(/INVARIANT[\s\S]*INVARIANT \w+/, `INVARIANT ${rule}`)
+const shares = set(set(rest, 'MaxMoves', 0), 'OrderQty', 2) // a two-share order and no other change
+
 const rules = Object.keys(RULES)
 const runs = [
   // `breaks` is the recorded result: the rules of which one must break, or none. TypeOK breaking is never the recorded one.
-  { name: 'code', cfg: code, breaks: ['NoPlanOnUnacceptedChange'], say: 'the code as it is: finding F1', trace: true },
-  { name: 'code-mismatch', cfg: set(set(set(set(rest, 'Variant', '"f4-open"'), 'MaxMoves', 0), 'OrderQty', 2), 'Faults', 'FALSE'), breaks: ['NoChangeAbsorbedUnreported'], say: 'the code with only F1 fixed: finding F4', trace: true },
+  { name: 'code', cfg: only(set(set(rest, 'Variant', '"code"'), 'Faults', 'FALSE'), 'NoPlanOnUnacceptedChange'), breaks: ['NoPlanOnUnacceptedChange'], say: 'the code as it is: finding F1', trace: true },
+  { name: 'code-mismatch', cfg: set(set(shares, 'Variant', '"f4-open"'), 'Faults', 'FALSE'), breaks: ['NoChangeAbsorbedUnreported'], say: 'the code with only F1 fixed: finding F4', trace: true },
   { name: 'rest', cfg: rest, breaks: [], say: 'the code with F1 and F4 fixed, crashes and failed writes included' },
-  { name: 'rest-two-shares', cfg: set(set(rest, 'MaxMoves', 0), 'OrderQty', 2), breaks: [], say: 'rest with a two-share order and no other change' },
+  { name: 'rest-two-shares', cfg: shares, breaks: [], say: 'rest with a two-share order and no other change' },
   { name: 'rest-two-moves', cfg: set(set(rest, 'MaxMoves', 2), 'Faults', 'FALSE'), breaks: [], say: 'rest with two changes per symbol, no crash' },
   ...(deep ? [{ name: 'rest-deep', cfg: set(rest, 'OrderQty', 2), breaks: [], say: 'rest with a two-share order and other changes' }] : []),
-  { name: 'reach', cfg: rest.replace(/INVARIANT[\s\S]*INVARIANT \w+/, 'INVARIANT NeverPlansAfterAck'), breaks: ['NeverPlansAfterAck'], say: 'a plan after an ack can be reached, so the rules do not hold emptily' },
-  ...variants.map((v) => ({ name: `broken-${v}`, cfg: set(rest, 'Variant', `"${v}"`), breaks: rules, say: 'a broken variant must fail' })),
+  { name: 'reach', cfg: only(rest, 'NeverPlansAfterAck'), breaks: ['NeverPlansAfterAck'], say: 'a plan after an ack can be reached, so the rules do not hold emptily' },
+  // `orElse` is tried when the first config holds: a defect may need the other changes
+  ...variants.map((v) => ({ name: `broken-${v}`, cfg: set(shares, 'Variant', `"${v}"`), orElse: set(rest, 'Variant', `"${v}"`), breaks: rules, say: 'a broken variant must fail' })),
 ]
 
 let differs = false
 for (const run of runs) {
   const start = Date.now()
-  let r = tlc(bin, run.name, run.cfg, run.trace ? '1' : 'auto')
+  let cfg = run.cfg
+  let r = tlc(bin, run.name, cfg, run.trace ? '1' : 'auto')
+  if (!r.broken && run.orElse) r = tlc(bin, run.name, (cfg = run.orElse), 'auto')
   const recorded = r.broken ? run.breaks.includes(r.broken) : run.breaks.length === 0
-  if (!recorded && r.broken) r = tlc(bin, run.name, run.cfg, '1') // one worker finds a shortest path
+  if (!recorded && r.broken) r = tlc(bin, run.name, cfg, '1') // one worker finds a shortest path
   const states = [...r.out.matchAll(/(\d+) distinct states found/g)].at(-1)?.[1]
   console.log(`${recorded ? 'as recorded' : 'DIFFERENT  '}  ${run.name}: ${r.broken ? `${r.broken} breaks` : 'every rule holds'} (${run.say}; ${states ?? '?'} states, ${((Date.now() - start) / 1000).toFixed(0)} s)`)
   if (r.broken && (run.trace || !recorded)) printTrace(r.out, r.broken)

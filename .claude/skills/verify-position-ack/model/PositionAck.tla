@@ -205,7 +205,6 @@ Listed(fill, known) == IF fill = NotListed THEN known.listed ELSE fill
 NoNewFill(held, listed, known) ==
   \/ held = known.fill
   \/ held - known.fill = listed - known.listed
-  \/ held = listed
   \/ known.fill < held /\ held <= listed
 
 (* The picture `known` after a RECONCILE that named the symbols in `verdict`. Fills that need no verdict join it without one. This
