@@ -162,8 +162,7 @@ const shares = set(set(rest, 'MaxMoves', 0), 'OrderQty', 2) // a two-share order
 const rules = Object.keys(RULES)
 const runs = [
   // `breaks` is the recorded result: the rules of which one must break, or none. TypeOK breaking is never the recorded one.
-  { name: 'code-mismatch', cfg: set(set(shares, 'Variant', '"f4-open"'), 'Faults', 'FALSE'), breaks: ['NoChangeAbsorbedUnreported'], say: 'the code as it is: finding F4', trace: true },
-  { name: 'rest', cfg: rest, breaks: [], say: 'the code with F4 fixed, crashes and failed writes included' },
+  { name: 'rest', cfg: rest, breaks: [], say: 'the code as it is, crashes and failed writes included' },
   { name: 'rest-two-shares', cfg: shares, breaks: [], say: 'rest with a two-share order and no other change' },
   { name: 'rest-two-moves', cfg: set(set(rest, 'MaxMoves', 2), 'Faults', 'FALSE'), breaks: [], say: 'rest with two changes per symbol, no crash' },
   ...(deep ? [{ name: 'rest-deep', cfg: set(rest, 'OrderQty', 2), breaks: [], say: 'rest with a two-share order and other changes' }] : []),
@@ -176,13 +175,13 @@ let differs = false
 for (const run of runs) {
   const start = Date.now()
   let cfg = run.cfg
-  let r = tlc(bin, run.name, cfg, run.trace ? '1' : 'auto')
+  let r = tlc(bin, run.name, cfg, 'auto')
   if (!r.broken && run.orElse) r = tlc(bin, run.name, (cfg = run.orElse), 'auto')
   const recorded = r.broken ? run.breaks.includes(r.broken) : run.breaks.length === 0
   if (!recorded && r.broken) r = tlc(bin, run.name, cfg, '1') // one worker finds a shortest path
   const states = [...r.out.matchAll(/(\d+) distinct states found/g)].at(-1)?.[1]
   console.log(`${recorded ? 'as recorded' : 'DIFFERENT  '}  ${run.name}: ${r.broken ? `${r.broken} breaks` : 'every rule holds'} (${run.say}; ${states ?? '?'} states, ${((Date.now() - start) / 1000).toFixed(0)} s)`)
-  if (r.broken && (run.trace || !recorded)) printTrace(r.out, r.broken)
+  if (r.broken && !recorded) printTrace(r.out, r.broken)
   differs ||= !recorded
 }
 rmSync(join(stage, 'states'), { recursive: true, force: true })

@@ -297,6 +297,8 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 2. [6절](#6-정지와-재개)의 서비스 정지(`bootout`) 뒤 서비스 재개(`bootstrap`)를 한다. 작업이 이미 내려가 있으면 서비스 재개부터 한다. 바이너리를 덮어쓰면 `kickstart`에서 `OS_REASON_CODESIGNING`이 날 수 있다. `bootstrap`은 새 plist도 다시 읽는다.
 3. [설치·재시작 후 확인](#설치재시작-후-확인)으로 설치본, 상태, Serve 응답을 확인한다. `bootstrap` 뒤 게이트웨이가 시작을 거부하면 [시작 거부 중 설치본 확인](#시작-거부-중-설치본-확인)부터 따른다.
 
+**장부 형식과 롤백(#77):** #77 뒤의 게이트웨이는 주문 불일치(`RECONCILE_MISMATCH`)를 본 대사와, 장부를 만들기 전의 옛 주문이 목록에 있던 새 장부의 첫 대사에 새 필드(`unrecordedFills`)를 쓴다. 그런 행이 하나라도 있는 장부를 #77 전 태그의 바이너리로 열면 시작을 거부하고 로그에 `START LEDGER_CHAIN_BROKEN`이 나온다. **장부가 손상된 것이 아니다.** `pblx ledger init --recover`를 하지 않는다(멀쩡한 이력을 버리게 된다). `pblx ledger verify --offline`이 통과하면 이 경우이니 #77 뒤의 태그를 다시 설치한다. 장부는 그대로 이어진다. 그런 행이 없는 장부는 전처럼 롤백할 수 있다.
+
 ## 7. 장애
 
 로그: `sudo tail -n 50 "/Users/<SVC>/Library/Application Support/pbl/gateway.log"` (시작 거부 줄에는 고정 코드, 이유 범주, 해당하는 경우 프로그램에 정의된 필드명이 나온다. 설정 값이나 경로를 보게 되면 지휘 세션에 알린다.)
@@ -309,7 +311,7 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 | 로그 `START LAUNCHD_SOCKET_MISMATCH` | plist 포트와 `settings.json`의 `bind`가 다르다 | 둘을 맞추고(`ops/install.sh --port`) 서비스 정지 뒤 재개 |
 | `LEDGER_MISSING` | 장부 없음(L8) | 4단계 1. 옛 장부를 잃었다면 새로 만들고 섀도 기간을 다시 센다 |
 | `TOKEN_LOCK_HELD` | 같은 기기에 게이트웨이가 하나 더 있음 | 다른 쪽을 끈다 |
-| `LEDGER_CHAIN_BROKEN`, `LEDGER_ANCHOR_MISMATCH` | 장부 손상 | 조사 뒤 게이트웨이를 멈추고 `pblx ledger init --recover --trading-date YYYY-MM-DD`(옛 파일은 `ledger.broken-*`로 읽기 전용 보관되고 지워지지 않는다. 도중에 실패하면 폴더를 보고 다시 돌린다). 섀도 기간은 다시 센다 |
+| `LEDGER_CHAIN_BROKEN`, `LEDGER_ANCHOR_MISMATCH` | 장부 손상. 이전 태그로 롤백한 직후의 `LEDGER_CHAIN_BROKEN`은 새 장부 형식 때문일 수 있다([6-1절](#6-1-업그레이드)) | 롤백 직후면 6-1절부터 본다. 아니면 조사 뒤 게이트웨이를 멈추고 `pblx ledger init --recover --trading-date YYYY-MM-DD`(옛 파일은 `ledger.broken-*`로 읽기 전용 보관되고 지워지지 않는다. 도중에 실패하면 폴더를 보고 다시 돌린다). 섀도 기간은 다시 센다 |
 | 로그 `START NO_KEYS` | 키 미등록 | 4절 4단계 |
 | 로그 `START KEYCHAIN_UNAVAILABLE` | `<SVC>` 세션이 없거나 Keychain이 잠김 | `<SVC>`로 로그인 상태를 확인하고 서비스 재개 |
 | 정전·재부팅 뒤 안 뜸 | FileVault 잠금 해제 전(D4) | 2절 3 |
