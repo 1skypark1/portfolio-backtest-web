@@ -75,6 +75,10 @@ jobs:
           [ -z "$head_sha" ] || post pending "data-gate is judging this commit"
           # The head commit now, whatever the event said: a push after the event gets its own run and its own status.
           api_sha="$(gh api "repos/$REPO/pulls/$pr" --jq .head.sha)"
+          if ! [[ "$api_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::the head commit of the pull request could not be read"
+            false
+          fi
           if [ "$api_sha" != "$head_sha" ]; then
             head_sha="$api_sha"
             post pending "data-gate is judging this commit"

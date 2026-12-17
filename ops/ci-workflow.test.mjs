@@ -206,11 +206,13 @@ esac
   })
   const log = (() => { try { return readFileSync(join(dir, 'gh.log'), 'utf8') } catch { return '' } })()
   // The statuses the job posted, in order: [state, description].
-  const posts = log.split('\n').filter((l) => l.includes('--method POST')).map((l) => {
-    assert.match(l, new RegExp(`^api --method POST repos/o/r/statuses/${HEAD} -f state=\\w+ -f context=data-gate -f description=.* -f target_url=https://example\\.test/run/1$`), 'a status goes to the head commit, with the data-gate context')
+  const postLines = log.split('\n').filter((l) => l.includes('--method POST'))
+  const posts = postLines.map((l) => {
+    assert.match(l, /^api --method POST repos\/o\/r\/statuses\/[0-9a-f]{40} -f state=\w+ -f context=data-gate -f description=.* -f target_url=https:\/\/example\.test\/run\/1$/, 'a status has the data-gate context')
     return [/-f state=(\w+)/.exec(l)[1], /-f description=(.*) -f target_url=/.exec(l)[1]]
   })
-  return { status: r.status, out: r.stdout + r.stderr, log, posts }
+  const shas = postLines.map((l) => /statuses\/([0-9a-f]{40})/.exec(l)[1])
+  return { status: r.status, out: r.stdout + r.stderr, log, posts, shas }
 }
 const goodRow = `success\towner\tcheck:data passed on tree ${TREE}`
 
@@ -284,6 +286,15 @@ test('data-gate: whatever fails leaves an error status, and a failed status post
   const r = gateRun({ files: ['scripts/a.py'], row: goodRow, stub: { treeFail: '1' } })
   assert.notEqual(r.status, 0)
   assert.deepEqual(r.posts.map((p) => p[0]), ['pending', 'error'])
+  // The pull request moved on since the event: the event's commit stays pending, the head commit gets the verdict.
+  const moved = gateRun({ files: ['docs/a.md'], env: { HEAD_EVENT: 'c'.repeat(40) } })
+  assert.equal(moved.status, 0, moved.out)
+  assert.deepEqual(moved.posts.map((p) => p[0]), ['pending', 'pending', 'success'])
+  assert.deepEqual(moved.shas, ['c'.repeat(40), HEAD, HEAD])
+  // A dispatch has no event commit: a failed head read posts nothing, and nothing turns green.
+  const noEventHead = gateRun({ files: ['docs/a.md'], env: { PR_EVENT: '', PR_INPUT: '12', HEAD_EVENT: '' }, stub: { headFail: '1' } })
+  assert.notEqual(noEventHead.status, 0)
+  assert.deepEqual(noEventHead.posts, [])
   // Even when the API read of the head commit fails, the commit of the event already has a status.
   const noHead = gateRun({ files: ['docs/a.md'], stub: { headFail: '1' } })
   assert.notEqual(noHead.status, 0)
