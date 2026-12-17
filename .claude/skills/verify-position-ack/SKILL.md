@@ -59,7 +59,7 @@ TLC는 모델을 읽고 Rust 코드는 읽지 않는다. 스크립트는 코드�
 | #104 기다리던 점검이 본 체결, 목록에서 빠진 주문의 체결 | `Broken` 변형 둘(`waiting-check-forgets-fill`, `unlisted-fill-not-compared`)과 시험(`unlisted_fill.rs`). 기다리는 동안의 조회 창과 기다림의 시작 시각은 시험만(`unlisted_fill.rs`, `slow_check.rs`) |
 | F3 #76, F8 #90, F10 #92 보유를 기다리지 않는 체결 | 시험만(`late_fill.rs`, `fill_ahead.rs`). 모델은 이 기다림을 보지 않는다(5절) |
 | #94 첫 대사가 본 체결, 앞의 체결이 기다리는 동안 나온 새 체결 | 시험만(`first_fill.rs`). 모델은 첫 대사 뒤에서 시작하고 이 기다림을 보지 않는다(5절) |
-| F5 #86 체결이 기준선에 없는 주문의 조회 창 | 시험만(`query_window.rs`). 창이 그 주문을 놓쳐도 #104 뒤로는 R5가 마지막 목록 값으로 비교하므로 규칙이 깨지지 않는다. 변형 `window-forgets-waiting-fill`은 그래서 뺐다(2026-12-18) |
+| F5 #86 체결이 기준선에 없는 주문의 조회 창 | 시험만(`query_window.rs`의 재시작 시험과 `judgment.rs`의 `r4_…`). 창이 그 주문을 놓쳐도 #104 뒤로는 R5가 마지막 목록 값으로 비교하므로 규칙이 깨지지 않는다. 변형 `window-forgets-waiting-fill`은 그래서 뺐다(2026-12-18) |
 | F6 #88 주문 ack의 조회 창 | 시험만(`ack_window.rs`). ack가 주문을 놓쳐도 #89 뒤로는 세 규칙이 깨지지 않는다. `ABSENT`라는 기록이 틀릴 뿐이다 |
 | F9 #91 연속 변화의 대기 시각, F11 #93 묶인 주문의 주문일 | 시험만(`second_change.rs`, `matched_window.rs`). 둘 다 거짓 양성이고 모델에는 시각과 날짜가 없다 |
 

@@ -334,3 +334,24 @@ async fn an_older_order_of_the_first_reconcile_is_read_as_long_as_its_fill_waits
         resume(&h).await.unwrap();
     }
 }
+
+/// The wait for a take-back of an order that left the lists is over, and a fill of another symbol keeps the checks from writing a
+/// `RECONCILE` a little longer. The next check does not take the same take-back for a new one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_take_back_of_an_order_that_left_the_lists_is_waited_for_once() {
+    for side in SIDES {
+        let h = left_the_lists_after_an_ack(side, 2, 1).await;
+        the_holdings_move(&h, signed(side, -1));
+        assert!(check_after(&h, 60_000).await.reconcile_deferred, "{side}");
+        let held = h.ctl.holding_qty("TLT");
+        let other = h.ctl.inject_manual_order("TLT", "BUY", 1, "90.00");
+        h.ctl.fill_order(&other, 1, "90.00");
+        h.ctl.set_holding("TLT", held, "90.00");
+        assert!(check_after(&h, 10_000).await.reconcile_deferred, "{side}");
+        assert!(check_after(&h, 60_000).await.reconcile_deferred, "{side}");
+        h.ctl.set_holding("TLT", held + 1, "90.00");
+        let r = check_after(&h, 10_000).await;
+        assert_eq!(r.reconcile_ok, Some(true), "{side}: {r:?}");
+        assert!(!position_unexplained(&h), "{side}");
+    }
+}
