@@ -36,4 +36,4 @@ while read -r _local_ref local_sha remote_ref remote_sha; do
   fi
 done <<< "$refs"
 
-"$(dirname "${BASH_SOURCE[0]}")/push-leak-check.sh" "${1:-}" <<< "$refs"
+"$(dirname "${BASH_SOURCE[0]}")/push-leak-check.sh" "${1:-}" "${2:-}" <<< "$refs"
