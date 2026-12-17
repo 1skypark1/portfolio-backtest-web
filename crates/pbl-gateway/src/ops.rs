@@ -4,7 +4,7 @@
 
 use crate::core::Core;
 use crate::engine::{CheckReport, Gateway};
-use crate::judgment::{ack_window, wait_for_fill, wait_for_taken_back};
+use crate::judgment::{ack_window, note_listed_fill};
 use crate::schedule::CheckKind;
 use pbl_account::code::Code;
 use pbl_account::event::{
@@ -242,11 +242,9 @@ impl Gateway {
             let baseline = core.view.baseline.as_ref();
             let in_baseline = baseline.and_then(|b| b.order_fills.get(order_id)).copied();
             let mut waits = self.fill_waits.lock().unwrap();
-            if listed.max(in_baseline).is_some_and(|f| b.filled_qty < f) {
-                wait_for_taken_back(&mut waits, order_id, b.filled_qty, now);
-            } else if b.filled_qty > listed.min(in_baseline).unwrap_or(0) {
-                wait_for_fill(&mut waits, order_id, b.filled_qty, now);
-            }
+            let known = listed.max(in_baseline).unwrap_or(0);
+            let is_new = b.filled_qty > listed.min(in_baseline).unwrap_or(0);
+            note_listed_fill(&mut waits, order_id, b.filled_qty, known, is_new, now);
         }
         // the halts' codes are read before the commit; neither the rebase nor an ack changes them
         for seq in targets {

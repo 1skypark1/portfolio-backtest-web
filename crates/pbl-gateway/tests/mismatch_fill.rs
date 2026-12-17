@@ -128,6 +128,8 @@ async fn a_fill_that_the_lists_take_back_explains_only_its_own_share() {
     mismatch(&h, &id, 1).await;
 
     h.ctl.fill_order(&id, 0, "500.00");
+    // the holdings get their time to follow a fill that the lists took back, also when they seem to have followed (R7)
+    assert!(half_an_hour_later(&h).await.reconcile_deferred);
     half_an_hour_later(&h).await;
     assert!(!reported(&h, "SPY"));
     assert_eq!(unrecorded(&h), BTreeMap::from([(id, 0)]));

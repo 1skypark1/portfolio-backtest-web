@@ -144,13 +144,17 @@ async fn holdings_that_never_follow_a_fill_taken_back_at_an_ack_are_reported() {
     }
 }
 
-/// The control: the holdings already followed when the ack saw it, so the next check explains them and waits for nothing.
+/// The control: the holdings already followed when the ack saw it. The sum could also add up by another change, so the wait runs its
+/// full time, and then nothing is reported.
 #[tokio::test(flavor = "multi_thread")]
 async fn holdings_that_followed_before_the_ack_are_explained() {
     for side in SIDES {
         let (h, id) = stopped_at_two_of_three(side).await;
         h.ctl.fill_order(&id, 1, "500.00"); // moves the holdings too
         ack_order(&h, &id).await;
+        h.advance(119_000);
+        refused(&h, Code::UnknownOrder).await;
+        h.advance(1_000);
         resume(&h, Code::UnknownOrder).await.unwrap();
         assert!(!position_unexplained(&h), "{side}");
         let r = check_after(&h, 10_000).await;
@@ -160,7 +164,7 @@ async fn holdings_that_followed_before_the_ack_are_explained() {
 
 /// The same when a check sees it.
 #[tokio::test(flavor = "multi_thread")]
-async fn holdings_that_followed_before_the_check_do_not_hold_the_resume_back() {
+async fn holdings_that_followed_before_the_check_are_explained() {
     for side in SIDES {
         let (h, id) = two_of_three_filled(side).await;
         h.ctl.fill_order(&id, 1, "500.00");
@@ -168,20 +172,26 @@ async fn holdings_that_followed_before_the_check_do_not_hold_the_resume_back() {
         assert_eq!(r.reconcile_ok, Some(false), "{side}");
         assert!(!position_unexplained(&h), "{side}");
         ack_order(&h, &id).await;
+        h.advance(119_000);
+        refused(&h, Code::ReconcileMismatch).await;
+        h.advance(1_000);
         resume(&h, Code::ReconcileMismatch).await.unwrap();
+        assert!(!position_unexplained(&h), "{side}");
     }
 }
 
-/// The holdings follow during the wait that an ack started: the lists explain the change, and nothing is reported.
+/// The holdings follow during the wait that an ack started: the wait still runs its full time, and nothing is reported.
 #[tokio::test(flavor = "multi_thread")]
-async fn holdings_that_follow_after_the_ack_end_the_wait() {
+async fn holdings_that_follow_after_the_ack_are_explained() {
     for side in SIDES {
         let (h, id) = stopped_at_two_of_three(side).await;
         only_the_lists_show(&h, &id, 1);
         ack_order(&h, &id).await;
         refused(&h, Code::UnknownOrder).await;
         the_holdings_follow(&h, side);
-        h.advance(10_000);
+        h.advance(119_000);
+        refused(&h, Code::UnknownOrder).await;
+        h.advance(1_000);
         resume(&h, Code::UnknownOrder).await.unwrap();
         assert!(!position_unexplained(&h), "{side}");
     }
@@ -337,4 +347,225 @@ async fn a_restart_after_the_ack_starts_the_wait_over() {
     h.advance(119_000);
     refused(&h, Code::UnknownOrder).await;
     assert!(!position_unexplained(&h));
+}
+
+/// The holdings move by one share of their own, up or down, and no list shows why.
+fn the_holdings_move(h: &Harness, shares: i64) {
+    let held = h.ctl.holding_qty("SPY");
+    h.ctl.set_holding("SPY", held + shares, "480.00");
+}
+
+/// Another trade moves the holdings by as much as the take-back would, and its order is not listed yet. The sum of the changes adds up,
+/// but the share that was taken back is still there, so the wait runs on until the order shows.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_trade_of_the_same_size_does_not_end_the_wait() {
+    for (side, other) in [("BUY", "SELL"), ("SELL", "BUY")] {
+        let (h, id) = stopped_at_two_of_three(side).await;
+        only_the_lists_show(&h, &id, 1);
+        ack_order(&h, &id).await;
+        the_holdings_move(&h, if side == "BUY" { -1 } else { 1 });
+        h.advance(10_000);
+        refused(&h, Code::UnknownOrder).await;
+
+        let traded = h.ctl.inject_manual_order("SPY", other, 1, "500.00");
+        only_the_lists_show(&h, &traded, 1);
+        h.advance(110_000);
+        refused(&h, Code::UnknownOrder).await;
+        h.advance(120_000);
+        refused(&h, Code::UnknownOrder).await;
+        assert!(position_unexplained(&h), "{side}: one share too many");
+    }
+}
+
+/// A transfer of the same size was already waiting as an unexplained change when the ack saw the take-back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_transfer_that_waits_already_does_not_stand_for_the_holdings_that_follow() {
+    for side in SIDES {
+        let (h, id) = stopped_at_two_of_three(side).await;
+        the_holdings_follow(&h, side); // a transfer, as far as anyone knows
+        assert!(h.check(CheckKind::Probe).await.reconcile_deferred);
+        only_the_lists_show(&h, &id, 1);
+        h.advance(10_000);
+        ack_order(&h, &id).await;
+        refused(&h, Code::UnknownOrder).await;
+        // the share that was taken back leaves too, and now there is one change too many
+        the_holdings_follow(&h, side);
+        h.advance(119_000);
+        refused(&h, Code::UnknownOrder).await;
+        h.advance(120_000);
+        refused(&h, Code::UnknownOrder).await;
+        assert!(position_unexplained(&h), "{side}");
+    }
+}
+
+/// The lists show a fill of an order that the ledger has without one (a mismatch) and take it back before the owner acks anything. The
+/// take-back is what the ledger has, so it is no mismatch and no check writes it down. It is one take-back all the same, with one wait.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_take_back_that_is_no_mismatch_is_waited_for_once() {
+    for (side, ack_meanwhile) in [
+        ("BUY", false),
+        ("SELL", false),
+        ("BUY", true),
+        ("SELL", true),
+    ] {
+        let h = started().await;
+        assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(true));
+        h.advance(1_000);
+        let id = h.ctl.inject_manual_order("SPY", side, 3, "500.00");
+        h.ctl.close_order(&id);
+        assert_eq!(check_after(&h, HALF_AN_HOUR).await.reconcile_ok, Some(true));
+        only_the_lists_show(&h, &id, 1);
+        assert_eq!(
+            check_after(&h, HALF_AN_HOUR).await.reconcile_ok,
+            Some(false)
+        );
+        h.gw.ack_position().unwrap();
+
+        h.advance(HALF_AN_HOUR);
+        only_the_lists_show(&h, &id, 0);
+        assert!(h.check(CheckKind::Regular).await.reconcile_deferred);
+        assert!(check_after(&h, 60_000).await.reconcile_deferred);
+        if ack_meanwhile {
+            ack_order(&h, &id).await;
+        }
+        assert_eq!(check_after(&h, 60_000).await.reconcile_ok, Some(false));
+        assert!(position_unexplained(&h), "{side}: the wait is over");
+        h.gw.ack_position().unwrap();
+        if !ack_meanwhile {
+            ack_order(&h, &id).await;
+        }
+        resume(&h, Code::ReconcileMismatch).await.unwrap();
+    }
+}
+
+/// The same take-back, and a fill of another symbol that only the lists show keeps the checks from writing a `RECONCILE` when its wait
+/// is over. The next check does not take it for a new one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_take_back_that_is_no_mismatch_does_not_wait_again_behind_another_wait() {
+    for side in SIDES {
+        let h = started().await;
+        assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(true));
+        h.advance(1_000);
+        let id = h.ctl.inject_manual_order("SPY", side, 3, "500.00");
+        h.ctl.close_order(&id);
+        assert_eq!(check_after(&h, HALF_AN_HOUR).await.reconcile_ok, Some(true));
+        h.ctl.fill_order(&id, 1, "500.00"); // moves the holdings too
+        let r = check_after(&h, HALF_AN_HOUR).await;
+        assert_eq!(r.reconcile_ok, Some(false));
+
+        h.advance(HALF_AN_HOUR);
+        h.ctl.fill_order(&id, 0, "500.00");
+        assert!(h.check(CheckKind::Regular).await.reconcile_deferred);
+        h.advance(60_000);
+        let held = h.ctl.holding_qty("TLT");
+        let other = h.ctl.inject_manual_order("TLT", "BUY", 1, "90.00");
+        h.ctl.fill_order(&other, 1, "90.00");
+        h.ctl.set_holding("TLT", held, "90.00");
+        assert!(h.check(CheckKind::Regular).await.reconcile_deferred);
+        assert!(check_after(&h, 70_000).await.reconcile_deferred);
+        h.ctl.set_holding("TLT", held + 1, "90.00");
+        let r = check_after(&h, 10_000).await;
+        assert_eq!(r.reconcile_ok, Some(true), "{side}: {r:?}");
+    }
+}
+
+/// The lists go back and forth. The second take-back is a new one: the holdings can have followed the fill that came back in between.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_take_back_to_the_same_fill_has_its_own_wait() {
+    for (side, acked_first) in [
+        ("BUY", false),
+        ("SELL", false),
+        ("BUY", true),
+        ("SELL", true),
+    ] {
+        let (h, id) = stopped_at_two_of_three(side).await;
+        only_the_lists_show(&h, &id, 1);
+        if acked_first {
+            ack_order(&h, &id).await;
+        } else {
+            h.check(CheckKind::Probe).await;
+            h.gw.ack_position().unwrap();
+        }
+        h.advance(50_000);
+        only_the_lists_show(&h, &id, 2);
+        h.check(CheckKind::Probe).await;
+        h.advance(50_000);
+        only_the_lists_show(&h, &id, 1);
+        h.check(CheckKind::Probe).await;
+        if !h.gw.ack_list().is_empty() {
+            ack_order(&h, &id).await;
+        }
+        let try_resume = || {
+            let (gw, codes) = (h.gw.clone(), h.halt_codes());
+            tokio::task::spawn_blocking(move || gw.resume(&codes, false).map(|_| ()))
+        };
+        h.advance(119_000); // the first take-back was seen 219 s ago
+        if position_unexplained(&h) {
+            h.gw.ack_position().unwrap();
+        }
+        let r = try_resume().await.unwrap();
+        assert_eq!(
+            r.unwrap_err().reason,
+            "reconcile-not-ok",
+            "{side} {acked_first}"
+        );
+    }
+}
+
+/// A documented limit of R7 (issue #104): after an ack that is the first to see the take-back the order leaves the lists. The wait
+/// runs, but no check sees the lower fill any more, so the share that the holdings still have is not reported.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_order_that_leaves_the_lists_after_the_ack_is_waited_for_but_not_reported() {
+    for side in SIDES {
+        let (h, id) = stopped_at_two_of_three(side).await;
+        only_the_lists_show(&h, &id, 1);
+        ack_order(&h, &id).await;
+        assert!(h.ctl.remove_order(&id));
+        h.advance(119_000);
+        refused(&h, Code::UnknownOrder).await;
+        h.advance(1_000);
+        resume(&h, Code::UnknownOrder).await.unwrap();
+        assert!(!position_unexplained(&h), "{side}");
+    }
+}
+
+/// The same when the holdings seem to have followed: the ledger still knows that the baseline has more than the lists show.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_does_not_take_holdings_that_add_up_for_a_wait_that_is_over() {
+    for side in SIDES {
+        let (h, id) = stopped_at_two_of_three(side).await;
+        only_the_lists_show(&h, &id, 1);
+        ack_order(&h, &id).await;
+        the_holdings_follow(&h, side); // or another change of the same size
+        h.advance(10_000);
+        let h = h.restart();
+        refused(&h, Code::UnknownOrder).await;
+        h.advance(120_000);
+        resume(&h, Code::UnknownOrder).await.unwrap();
+        assert!(!position_unexplained(&h), "{side}");
+    }
+}
+
+/// The lists take back one of two new fills that the baseline never had, and the holdings have as much as the lists show then. That
+/// share can be the one that still goes away.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_fill_that_is_taken_back_in_part_waits_its_full_time() {
+    for side in SIDES {
+        let h = started().await;
+        assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(true));
+        h.advance(1_000);
+        let id = h.ctl.inject_manual_order("SPY", side, 3, "500.00");
+        only_the_lists_show(&h, &id, 2);
+        assert!(h.check(CheckKind::Probe).await.reconcile_deferred);
+        h.advance(10_000);
+        only_the_lists_show(&h, &id, 1);
+        the_holdings_move(&h, if side == "BUY" { 1 } else { -1 });
+        assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(false));
+        assert!(!position_unexplained(&h), "{side}");
+        ack_order(&h, &id).await;
+        h.advance(119_000);
+        refused(&h, Code::ReconcileMismatch).await;
+        h.advance(1_000);
+        resume(&h, Code::ReconcileMismatch).await.unwrap();
+    }
 }
