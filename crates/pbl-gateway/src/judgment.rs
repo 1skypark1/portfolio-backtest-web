@@ -403,13 +403,12 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
             j.reconcile_ok = Some(false);
             j.unexplained_since = since;
             // only the targets are recorded; the other listed orders were seen with this baseline too, so none of them is late
-            for b in &lists.orders {
-                let seen = LateOrder {
-                    filled_qty: b.filled_qty,
-                    waiting_since: None,
-                };
-                j.late_orders.insert(b.order_id.clone(), seen);
-            }
+            let seen = |b: &BrokerOrder| LateOrder {
+                filled_qty: b.filled_qty,
+                waiting_since: None,
+            };
+            let listed = lists.orders.iter();
+            j.late_orders = listed.map(|b| (b.order_id.clone(), seen(b))).collect();
             return j;
         }
     }

@@ -1008,6 +1008,11 @@ fn l8_an_order_the_first_reconcile_listed_is_not_late_afterwards() {
     assert_eq!(j.reconcile_ok, Some(false));
     assert_eq!(kinds(&j)[..2], ["HALT", "EXTERNAL_ORDER"]);
 
+    // a first reconcile whose commit was lost runs again: only what the last one listed counts as seen
+    run.late_orders = j.late_orders.clone();
+    run.late_orders.insert("LOST".into(), j.late_orders["X0"]);
+    assert!(!run.judge().late_orders.contains_key("LOST"));
+
     run.next(j, "2000-01-03T14:05:30.000Z", &[("AAA", 5)]);
     let j = run.judge();
     assert_eq!(j.reconcile_ok, Some(true), "the owner can resume (H4)");

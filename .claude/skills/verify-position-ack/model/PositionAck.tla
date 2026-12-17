@@ -208,8 +208,11 @@ Unexplained ==
   ELSE {s \in Symbols : Holding(obs, s) - Holding(base.snap, s) # Explained(s)}
 
 (* The wait of track_late_orders for a fill that the holdings may lack. Wider than the code, which waits only for the fill that a
-   missed order first showed. *)
-LateFill == base.snap.placed /\ Shares(seenFill) > 0
+   missed order first showed, and goes on waiting when the order drops off the lists or gets into the baseline meanwhile. *)
+LateFill == base.snap.placed
+(* Off the lists, the entry stays while its wait runs and is dropped after it. *)
+NextFirstSeen ==
+  IF seenFill = NotListed /\ base.orderFill = NotListed THEN {firstSeen, NotListed} ELSE {FirstSeen}
 
 (* The order's fills as the lists show them. An order that is off the lists keeps the fills that were known of it. *)
 Listed(fill, known) == IF fill = NotListed THEN known.listed ELSE fill
@@ -242,7 +245,7 @@ CheckReconciles ==  \* judge_reconcile with defer_unexplained, committed as one 
            known == finding \/ seenFill = NotListed   \* no ORDER_OBSERVED is written
            newFill == IF known THEN orderFill ELSE seenFill
        IN /\ deferred' = waiting
-          /\ firstSeen' = FirstSeen
+          /\ firstSeen' \in NextFirstSeen
           /\ memHalt' = MemHaltAfter(c)
           /\ IF ~InForce(c)
              THEN UNCHANGED <<ledger, ghosts>>
