@@ -180,11 +180,11 @@ alias pblx='sudo -u <SVC> -H /usr/local/lib/pbl/pbl'
 ```bash
 pblx status                 # 정지 코드를 본다
 pblx ack --list             # 알 수 없는 주문 목록
-pblx ack <orderId>          # 소유자가 낸 주문이면 하나씩. 오늘 체결된 주문이면 2분 뒤에 재개한다(#94)
+pblx ack <orderId>          # 소유자가 낸 주문이면 하나씩
 pblx resume --codes UNKNOWN_ORDER
 ```
 
-`resume`은 `status`에 나온 정지 코드를 모두, 쉼표로 이어서 받는다(`--codes A,B`). 보유 불일치(`POSITION_UNEXPLAINED`)는 `pblx ack --position`으로 따로 확인한다. 보고된 변화가 없으면 거절한다. `refused: RECONCILE_STALE still-waiting`은 보유 변화나, 목록에만 보이는 체결이나, 목록이 되돌린 체결을 보유가 따라오기를 아직 기다리는 중이라는 뜻이므로 다음 점검 뒤에 다시 본다. `refused: - nothing-reported`는 받아들일 보고가 없다는 뜻이다. 이때도 `resume`이 `reconcile-not-ok`로 거절되면 목록에만 보이거나 목록이 되돌린 체결을 기다리는 중일 수 있으니 2분 뒤에 다시 한다. 목록이 되돌린 체결은 보유가 이미 따라온 것으로 보여도 2분을 다 기다린다. 되돌린 체결이 다시 보이면 그때부터 또 2분이다. 목록이 되돌린 체결을 ack했는데 보유가 2분 안에 따라오지 않으면 `POSITION_UNEXPLAINED`가 나온다. 토스 화면의 보유를 확인하고 `pblx ack --position`을 한 뒤 재개한다. 첫 대사의 `UNKNOWN_ORDER`는 섀도 오류로 세지 않는다. 그 밖의 정지는 오류다(섀도 절).
+`resume`은 `status`에 나온 정지 코드를 모두, 쉼표로 이어서 받는다(`--codes A,B`). 보유 불일치(`POSITION_UNEXPLAINED`)는 `pblx ack --position`으로 따로 확인한다. 보고된 변화가 없으면 거절한다. `refused: RECONCILE_STALE still-waiting`은 보유 변화나, 목록에만 보이는 체결이나, 목록이 되돌린 체결을 보유가 따라오기를 아직 기다리는 중이라는 뜻이므로 다음 점검 뒤에 다시 본다. `refused: - nothing-reported`는 받아들일 보고가 없다는 뜻이다. 이때도 `resume`이 `reconcile-not-ok`로 거절되면 목록에만 보이거나 목록이 되돌린 체결을 기다리는 중일 수 있으니 2분 뒤에 다시 한다. 목록이 되돌린 체결은 보유가 이미 따라온 것으로 보여도 2분을 다 기다린다. 되돌린 체결이 다시 보이면 그때부터 또 2분이다. 목록이 되돌린 체결을 ack했는데 보유가 2분 안에 따라오지 않으면 `POSITION_UNEXPLAINED`가 나온다. 토스 화면의 보유를 확인하고 `pblx ack --position`을 한 뒤 재개한다. 첫 대사의 주문에 체결이 있으면 게이트웨이가 그 대사부터 2분 동안 재개를 스스로 막는다(보유에 이미 들어온 체결도 같다, #94). ack한 뒤 따로 시간을 잴 필요는 없고, `reconcile-not-ok`로 거절되면 2분 뒤에 다시 한다. 첫 대사의 `UNKNOWN_ORDER`는 섀도 오류로 세지 않는다. 그 밖의 정지는 오류다(섀도 절).
 
 ### 첫날 실측 (D3 확정용)
 

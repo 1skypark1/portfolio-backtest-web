@@ -151,6 +151,8 @@
       pblx resume --codes UNKNOWN_ORDER
       ```
 
+      `resume`이 `reconcile-not-ok`로 거절되면 2분 뒤에 `resume`만 다시 한다(체결이 보유에 들어오기를 기다리는 중이다). 그래도 거절되면 [런북](runbook.md#설치한-날의-첫-대사-l8-d5-보충)을 본다.
+
     - 그 밖의 코드면 `--redacted` 출력을 채팅에 붙여 넣고 멈춤.
 
 ## J. 첫날 실측 (채팅에 한 줄씩 알려 주면 된다)

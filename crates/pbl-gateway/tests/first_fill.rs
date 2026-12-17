@@ -302,3 +302,16 @@ async fn a_fill_that_the_holdings_have_already_waits_once() {
         assert!(r.plan_hash.is_some(), "{side}: {r:?}");
     }
 }
+
+/// The price of putting the first reconcile off: it has not happened yet, so an order that the owner places meanwhile stops it (L8).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_order_placed_while_the_first_reconcile_is_put_off_stops_it() {
+    let h = started().await;
+    older_order_filled_now(&h, "BUY");
+    h.advance(1_000);
+    assert!(h.check(CheckKind::Regular).await.reconcile_deferred);
+    h.ctl.inject_manual_order("TLT", "BUY", 1, "90.00");
+    h.advance(HALF_AN_HOUR);
+    assert_eq!(h.check(CheckKind::Regular).await.reconcile_ok, Some(false));
+    assert_eq!(h.halt_codes(), vec![Code::UnknownOrder]);
+}
