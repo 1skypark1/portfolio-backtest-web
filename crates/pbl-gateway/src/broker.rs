@@ -224,6 +224,8 @@ fn fill_info(o: &pbl_toss::Order) -> FillInfo {
 pub struct OrderLists {
     pub orders: Vec<BrokerOrder>,
     pub fills: BTreeMap<String, FillInfo>,
+    /// Every order the OPEN list showed, also one whose row is now the later CLOSED one (L8).
+    pub seen_open: BTreeSet<String>,
     /// Official closes (A21) of the days a fill may be compared with, by `(symbol, trading day)`. Filled in by the check only
     /// when the close exists, i.e. after the day's close; empty otherwise.
     pub closes: BTreeMap<(String, TradingDate), Decimal>,
@@ -598,7 +600,9 @@ impl Broker {
         let acct = self.account(&mut skew)?;
         let mut rows: BTreeMap<String, BrokerOrder> = BTreeMap::new();
         let mut fills: BTreeMap<String, FillInfo> = BTreeMap::new();
+        let mut seen_open: BTreeSet<String> = BTreeSet::new();
         for o in self.open_orders(acct, &mut skew)? {
+            seen_open.insert(o.order_id.clone());
             fills.insert(o.order_id.clone(), fill_info(&o));
             rows.insert(o.order_id.clone(), order_to_broker(&o, ListKind::Open)?);
         }
@@ -620,6 +624,7 @@ impl Broker {
                 return Ok(OrderLists {
                     orders: rows.into_values().collect(),
                     fills,
+                    seen_open,
                     closes: BTreeMap::new(),
                 });
             }

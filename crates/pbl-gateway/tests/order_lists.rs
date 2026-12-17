@@ -4,6 +4,7 @@
 mod common;
 
 use common::*;
+use pbl_account::code::Code;
 use pbl_account::event::Event;
 use pbl_account::money::Decimal;
 use pbl_account::order::ListKind;
@@ -120,4 +121,25 @@ async fn an_order_on_two_pages_of_closed_is_kept_once_as_the_later_page_shows_it
         lists.fills[&ids[0]].avg_price,
         Some(Decimal::parse("500.00").unwrap())
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_order_seen_open_by_the_first_reconcile_halts_it_even_when_closed_shows_it_next() {
+    // placed on the trading day before the ledger was created: only being open makes it a target (L8)
+    let h = start(Scenario::baseline_fixed(T0)).await;
+    let day_before = T0 - 20 * 3_600_000;
+    let id = h
+        .ctl
+        .inject_order(OrderSpec::pending("SPY", "BUY", 1, "500.00", day_before));
+    h.past_first_reconcile_grace();
+    // the third order-list read of a check is the OPEN list of `Broker::orders`; the order closes before CLOSED is read
+    let closing = id.clone();
+    h.ctl.add_hook("/api/v1/orders", 3, false, move |c| {
+        c.close_order(&closing);
+    });
+    let r = h.check(CheckKind::Probe).await;
+    assert_eq!(r.reconcile_ok, Some(false));
+    assert!(h.halt_codes().contains(&Code::UnknownOrder));
+    let pending: Vec<String> = h.gw.ack_list().into_iter().map(|(id, _)| id).collect();
+    assert_eq!(pending, vec![id]);
 }
