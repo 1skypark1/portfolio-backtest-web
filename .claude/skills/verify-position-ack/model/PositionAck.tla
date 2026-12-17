@@ -31,7 +31,8 @@ Broken == {
   "lists-not-merged",             \* Broker::orders: an order read on OPEN and then on CLOSED stays there twice
   "mismatch-keeps-ledger-fill",   \* apply_reconcile: after a mismatch the baseline has the fill of the order events (F4, #77)
   "listed-fill-not-in-ledger",    \* RECONCILE without unrecordedFills: the listed fill is in the view only and a restart loses it
-  "unlisted-order-loses-fill"     \* apply_reconcile: an order that is off the lists goes back to the fill of the order events
+  "unlisted-order-loses-fill",    \* apply_reconcile: an order that is off the lists goes back to the fill of the order events
+  "window-forgets-waiting-fill"   \* order_window: a closed order whose fill the baseline lacks can be too old to be read (F5, #86)
 }
 ASSUME Variant \in {"code"} \cup Broken
 ASSUME OrderSymbol \in Symbols /\ Faults \in BOOLEAN
@@ -155,9 +156,9 @@ CheckReadsHoldings ==  \* broker.observe
 
 (* Broker::orders: OPEN and CLOSED are two reads, and the broker can move the order between them. The later row replaces the
    earlier one. The CLOSED list is read from a day on (order_window, R4): early enough for every order placed after the last
-   reconcile and for every order that is live in the ledger. Any other closed order can be too old for one read and back on a later
-   one, when the window gets wider again. Narrower than the code: here that happens only once the baseline has the fill that the
-   ledger has (SKILL.md, section 5). *)
+   reconcile, for every order that is live in the ledger and for every order whose last listed fill is not the baseline's
+   (oldest_unsettled_order_kst_day). Any other closed order can be too old for one read and back on a later one, when the window
+   gets wider again. *)
 ReadsOpen ==
   /\ seenFill' = IF listClosed THEN NotListed ELSE listFill
   /\ seenClosed' = FALSE /\ secondRowFill' = NotListed
@@ -165,7 +166,8 @@ ReadsClosed ==
   \/ /\ listClosed
      /\ seenFill' = listFill /\ seenClosed' = TRUE
      /\ secondRowFill' = IF Variant = "lists-not-merged" THEN seenFill ELSE NotListed
-  \/ /\ ~listClosed \/ (base.snap.placed /\ orderState # "live" /\ listedFill = base.orderFill)
+  \/ /\ ~listClosed \/ (base.snap.placed /\ orderState # "live"
+                        /\ (listedFill = base.orderFill \/ Variant = "window-forgets-waiting-fill"))
      /\ UNCHANGED <<seenFill, seenClosed, secondRowFill>>
 
 CheckReadsOpen ==  \* broker.orders, the OPEN list
