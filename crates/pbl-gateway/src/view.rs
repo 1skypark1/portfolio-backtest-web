@@ -31,6 +31,7 @@ pub struct OrderRec {
     pub order_id: String,
     pub origin: Origin,
     pub tracked: Tracked,
+    /// When the ledger first recorded it: for an order that a check saw, the time of that observation ([`LedgerView::seen_at`]).
     pub recorded_at: Millis,
     pub symbol: String,
     pub side: Side,
@@ -396,6 +397,15 @@ impl LedgerView {
         }
     }
 
+    /// When what an event of time `at` records was seen. The events of one check have one time, that of their writing, which slow
+    /// reads can put after the observation (L6); its `SNAPSHOT` comes first and names the observation's time.
+    fn seen_at(&self, at: Millis) -> Millis {
+        match &self.last_snapshot {
+            Some((_, s, written)) if *written == at => s.taken_at,
+            _ => at,
+        }
+    }
+
     pub fn apply(&mut self, seq: u64, at: Millis, ev: &Event) {
         self.head_seq = seq;
         match ev {
@@ -454,9 +464,9 @@ impl LedgerView {
             Event::Check(c) => self.checks.push(CheckRec {
                 seq,
                 at,
-                open: self.last_snapshot.as_ref().is_some_and(|(_, s, _)| {
+                open: self.last_snapshot.as_ref().is_some_and(|(_, s, written)| {
                     s.session.state == pbl_account::snapshot::SessionState::Open
-                        && at.0 - s.taken_at.0 <= 300_000
+                        && at.0 - written.0 <= 300_000
                 }),
                 codes: c.codes.clone(),
                 plan_hash: c.plan_hash.clone(),
@@ -507,7 +517,10 @@ impl LedgerView {
                     self.order_fills.insert(o.order_id.clone(), o.filled_qty);
                 }
                 let prev_ordered = self.orders.get(&o.order_id).and_then(|r| r.ordered_at);
-                let recorded_at = self.orders.get(&o.order_id).map_or(at, |r| r.recorded_at);
+                let recorded_at = self
+                    .orders
+                    .get(&o.order_id)
+                    .map_or_else(|| self.seen_at(at), |r| r.recorded_at);
                 self.orders.insert(
                     o.order_id.clone(),
                     OrderRec {
@@ -582,7 +595,7 @@ impl LedgerView {
                             state: e.state,
                             filled_qty: e.filled_qty,
                         },
-                        recorded_at: at,
+                        recorded_at: self.seen_at(at),
                         symbol: e.symbol.clone(),
                         side: e.side,
                         qty: e.qty,

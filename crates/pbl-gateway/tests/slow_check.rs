@@ -6,9 +6,11 @@ mod common;
 use common::*;
 use pbl_account::code::Code;
 use pbl_account::event::{Event, HaltBy};
+use pbl_account::snapshot::Side;
 use pbl_gateway::engine::Gateway;
 use pbl_gateway::schedule::CheckKind;
 use pbl_toss_fake::Scenario;
+use std::sync::Arc;
 
 const HALF_AN_HOUR: i64 = 30 * 60_000;
 /// Over the 5 s by which the ledger lets a time run back (L6), under the broker client's timeout.
@@ -37,11 +39,12 @@ fn slow_read(
     (path, nth): (&str, u64),
     meanwhile: impl Fn(&Gateway) + Send + Sync + 'static,
 ) {
-    let (gw, clock) = (h.gw.clone(), h.clock.clone());
+    // weak, so that the hook does not keep the ledger of a service that is started again
+    let (gw, clock) = (Arc::downgrade(&h.gw), h.clock.clone());
     h.ctl.add_hook(path, nth, false, move |ctl| {
         clock.advance(SLOW);
         ctl.advance_clock_ms(SLOW);
-        meanwhile(&gw);
+        meanwhile(&gw.upgrade().unwrap());
     });
 }
 
@@ -135,4 +138,77 @@ async fn a_clock_that_goes_back_during_a_check_still_halts() {
     h.check(CheckKind::Regular).await;
     assert!(h.gw.owner_halt(HaltBy::OwnerMac).is_err());
     assert_eq!(h.halt_codes(), vec![Code::ClockSkew]);
+}
+
+/// R7: an order that leaves the lists is a mismatch `listGraceSec` after the observation that saw it, although the slow check
+/// recorded it later. The same holds for an external order and one matched to a plan, and after a restart.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_grace_of_an_order_recorded_by_a_slow_check_starts_at_its_observation() {
+    for matched in [false, true] {
+        let h = reconciled().await;
+        let id = if matched {
+            h.check(CheckKind::Regular).await;
+            h.advance(HALF_AN_HOUR);
+            let leg = {
+                let core = h.gw.core.lock().unwrap();
+                core.view.plans.values().next().unwrap().plan.legs[0].clone()
+            };
+            let side = if leg.side == Side::Buy { "BUY" } else { "SELL" };
+            let price = leg.limit_price_usd.to_string();
+            h.ctl
+                .inject_manual_order(&leg.symbol, side, leg.qty as i64, &price)
+        } else {
+            h.ctl.inject_manual_order("TLT", "BUY", 1, "90.00")
+        };
+        let observed = h.clock_ms();
+        slow_read(&h, LATER_READS[0], |_| {});
+        let report = h.check(CheckKind::Regular).await;
+        assert_eq!(report.reconcile_ok, Some(true), "{matched}: {report:?}");
+        assert_eq!(h.count("MANUAL_MATCHED"), usize::from(matched));
+        h.ctl.remove_order(&id);
+        let h = h.restart();
+
+        h.advance(observed + 119_999 - h.clock_ms()); // listGraceSec is 120 s
+        let report = h.check(CheckKind::Probe).await;
+        assert_eq!(report.reconcile_ok, Some(true), "{matched}: {report:?}");
+        h.advance(1);
+        let plans = h.count("PLAN_PROPOSED");
+        let report = h.check(CheckKind::Regular).await;
+
+        assert_eq!(report.reconcile_ok, Some(false), "{matched}: {report:?}");
+        assert_eq!(h.halt_codes(), vec![Code::ReconcileMismatch], "{matched}");
+        assert_eq!(h.count("PLAN_PROPOSED"), plans, "{matched}");
+    }
+}
+
+/// D5: a check that saw the open session counts for its day however long its reads took.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_slower_than_five_minutes_still_counts_for_the_shadow_day() {
+    let h = reconciled().await;
+    let (clock, ctl) = (h.clock.clone(), h.ctl.clone());
+    // the holdings again: the lists' `Date` would tell a clock that far off
+    slow_read(&h, LATER_READS[2], move |_| {
+        clock.advance(300_000);
+        ctl.advance_clock_ms(300_000);
+    });
+
+    let report = h.check(CheckKind::Regular).await;
+
+    assert_eq!(report.reconcile_ok, Some(true), "{report:?}");
+    let core = h.gw.core.lock().unwrap();
+    assert!(core.view.checks.last().unwrap().open);
+}
+
+/// The account screen goes stale by the age of what was seen, not of its record.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_account_of_a_slow_check_goes_stale_by_its_observation() {
+    let h = reconciled().await;
+    let observed = h.clock_ms();
+    slow_read(&h, LATER_READS[0], |_| {});
+    h.check(CheckKind::Regular).await;
+
+    h.advance(observed + 2 * HALF_AN_HOUR - h.clock_ms()); // two check intervals
+    assert_eq!(pbl_gateway::api::account(&h.gw)["stale"], false);
+    h.advance(1);
+    assert_eq!(pbl_gateway::api::account(&h.gw)["stale"], true);
 }

@@ -48,7 +48,7 @@ pub struct LedgerOrder {
     /// The filled quantity that the order lists last showed, as far as the ledger says. After a mismatch it is the one that
     /// `RECONCILE.unrecordedFills` names, and not the one in `tracked`.
     pub listed_fill: u64,
-    /// When the ledger first recorded it, for the listing grace (R7).
+    /// When the ledger first saw it (the observation of the check that recorded it), for the listing grace (R7).
     pub recorded_at: Millis,
 }
 
