@@ -8,7 +8,7 @@
 //! ([`crate::schedule`]) and the flush of halts the ledger could not take earlier ([`Core::flush_system_halts`]).
 use crate::broker::{Broker, Observation, OrderLists, ReadFail};
 use crate::clock::GwClock;
-use crate::core::Core;
+use crate::core::{CommitError, Core};
 use crate::judgment::{
     ChangeWait, FillWaits, PlanJudgment, PlanJudgmentInput, ReconcileJudgmentInput, Stamped,
     check_record, closes_to_ask, judge_observation, judge_plan, judge_read_failure, judge_reads,
@@ -207,7 +207,8 @@ impl Gateway {
             let ev = Event::NotifySent(NotifySent {
                 k: kind.key().to_string(),
             });
-            if core.commit(now, &ev).is_ok() {
+            // in the ledger it blocks the next notice (N4), also when its anchor failed, so this one has to go out
+            if commit_list(core, now, &[ev]) {
                 out.push(kind);
             }
         }
@@ -417,8 +418,14 @@ impl Gateway {
                 return self.finish_check(core, at, report);
             }
         };
-        if core.commit(at, &stamped.record()).is_err() {
+        if let Err(e) = core.commit(at, &stamped.record()) {
             report.halted_by_check = core.memory_halt_codes();
+            // not held back in memory when only the anchor failed and the ledger has this halt already
+            if let CommitError::Failed(code) = e
+                && !report.halted_by_check.contains(&code)
+            {
+                report.halted_by_check.push(code);
+            }
             return report;
         }
 
