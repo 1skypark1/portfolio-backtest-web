@@ -273,7 +273,7 @@ fn set_candles(
 /// The world of a fill night: four funds at a quarter each, no holdings, dollars to invest. Started at 23:00 KST on Monday
 /// 2026-11-16; returns after the 00:10 KST check that saw the four orders filled.
 async fn the_fill_night() -> Harness {
-    let start = kst("2026-11-09T23:00");
+    let start = kst("2026-11-16T23:00");
     let mut s = scenario(start);
     s.holdings.clear();
     s.candles.clear();
@@ -297,7 +297,7 @@ async fn the_fill_night() -> Harness {
     })
     .unwrap();
     h.past_first_reconcile_grace();
-    run_until(&h, kst("2026-11-09T23:40")).await;
+    run_until(&h, kst("2026-11-16T23:40")).await;
     let plan =
         h.gw.core
             .lock()
@@ -320,7 +320,7 @@ async fn the_fill_night() -> Harness {
         let price = FILLS.iter().find(|f| f.0 == leg.symbol).unwrap().1;
         h.ctl.fill_order(&id, leg.qty as i64, price);
     }
-    let run = run_until(&h, kst("2026-11-10T00:10")).await;
+    let run = run_until(&h, kst("2026-11-17T00:10")).await;
     assert_eq!(
         run.last(),
         Some(&(kst("2026-11-17T00:10"), CheckKind::Regular))
