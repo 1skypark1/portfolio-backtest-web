@@ -4,7 +4,7 @@
 
 ## 개발 흐름
 
-`mattpocock-skills` 1.3.1(마켓플레이스 sha `49dd158`)의 원본 스킬 절차를 기본으로 쓴다. 이 절은 그 위에 얹는 프로젝트 층만 적는다. 원본과 이 절이 부딪히면 이 절, 이 절과 AGENTS.md가 부딪히면 AGENTS.md를 따른다. 플러그인을 업데이트하면 setup을 verify 요청으로 다시 돌려 `docs/agents/*.md`와 seed의 드리프트를 보고, 이 절의 대응을 다시 확인한다. `docs/agents/*.md`는 seed 영어 원문을 그대로 두는 예외다(seed 비교로 검증하기 때문이다). seed에 없는 이 저장소의 절은 `issue-tracker.md`의 "Outside contributors' issues" 하나다(#85).
+`mattpocock-skills` 1.3.1(마켓플레이스 sha `49dd158`)의 원본 스킬 절차를 기본으로 쓴다. 이 절은 그 위에 얹는 프로젝트 층만 적는다. 원본과 이 절이 부딪히면 이 절, 이 절과 AGENTS.md가 부딪히면 AGENTS.md를 따른다. 플러그인을 업데이트하면 setup을 verify 요청으로 다시 돌려 `docs/agents/*.md`와 seed의 드리프트를 보고, 이 절의 대응을 다시 확인한다. `docs/agents/*.md`는 seed 영어 원문을 그대로 두는 예외다(seed 비교로 검증하기 때문이다). seed에 없는 이 저장소의 절은 `issue-tracker.md`의 "외부인의 이슈" 하나다(#85).
 
 | 기존 단계 | 원본 스킬 | 남는 프로젝트 층 |
 |---|---|---|
@@ -147,9 +147,11 @@ Codex 열: 구현자 [`implementer`](../../.codex/agents/implementer.toml)(Sol l
 
 원본 체크아웃은 하나뿐이고 병렬 세션이 같이 쓴다. `check:data`와 병합 뒤의 `pull`처럼 그것을 옮기는 일은 [`ops/original-checkout.sh`](../../ops/original-checkout.sh)로만 한다(F18). 어느 워크트리에서 불러도 원본 체크아웃에서 돈다.
 
-- `check-data <커밋> [--wait 초]`: 락을 잡고, 원본이 깨끗한 `develop`인지 보고, 자동 업데이트 잠금(`data/.update.lock`)을 기다린 뒤 그 커밋에서 `check:data`를 돌리고 상태를 올린다. 성공, 실패, Ctrl-C, SIGTERM 어느 쪽이든 `develop`으로 되돌리고 락을 놓는다.
+- `check-data <커밋> [--wait 초]`: 락을 잡고, 원본이 깨끗한 `develop`인지 보고, 그 커밋에서 `check:data`를 돌리고 상태를 올린다. 성공, 실패, Ctrl-C, SIGTERM 어느 쪽이든 `develop`으로 되돌리고 락을 놓는다.
 - `pull [--wait 초]`: 같은 락 안에서 `develop`을 `origin/develop`으로 fast-forward한다. ff가 안 되면 원본 `develop`에 다른 커밋이 있는 것이니 지휘 세션에 알린다.
-- `status`는 락을 잡은 쪽을 보여 준다. SIGKILL이나 `develop`으로 되돌리기 실패 뒤에만 락이 남는다. 체크아웃을 깨끗한 `develop`으로 고친 뒤 `release '<status가 보여 준 이름>'`. 남이 돌리고 있을 수 있는 락은 지우지 말고 지휘 세션에 알린다.
+- `check-data`와 `pull`은 파일을 바꾸기 전에 자동 업데이트 잠금(`data/.update.lock`)을 자기 pid로 만들어 `develop`으로 돌아올 때까지 잡는다. 도는 업데이트가 있으면 끝날 때까지 기다리고, 그 사이 시작한 업데이트는 `다른 업데이트가 실행 중`으로 끝난다(다음 날 실행이 따라잡는다). 남의 잠금은 가져가지도 지우지도 않는다. 도는 프로세스가 없는 잠금이 보이면 아무것도 하지 않고 거부한다.
+- **무시 파일 보호:** 실제 데이터는 원본의 무시 파일이다. 무시 규칙에 걸리는 경로를 추적하는 커밋은 거부하고, git에도 무시 파일을 덮어쓰지 않게 한다(`--no-overwrite-ignore`).
+- `status`는 락을 잡은 쪽을 보여 준다. SIGKILL이나 `develop`으로 되돌리기 실패 뒤에만 락이 남는다. 되돌리기에 실패하면 `COULD NOT SWITCH BACK TO DEVELOP`을 출력하고 업데이트 잠금을 pid 1로 남겨 업데이트를 막는다. 체크아웃을 깨끗한 `develop`으로 고친 뒤 `release '<status가 보여 준 이름>'`(업데이트 잠금도 같이 푼다). 남이 돌리고 있을 수 있는 락은 지우지 말고 지휘 세션에 알린다.
 
 ### 릴리스 전 확인과 업데이트 잠금
 
@@ -284,7 +286,7 @@ Paradev 이전의 절차다. 소유자가 데스크톱 앱에서 지휘해야 �
 지휘 세션은 모든 난이도의 티켓을 Codex(Sol) 워커에 맡길 수 있다(2026-11-11 소유자 결정, 명세 [#32](https://github.com/1skypark1/portfolio-backtest-web/issues/32), #36. 2026-11-19 소유자 결정으로 제외 목록을 없애고 모든 라우팅 줄에 Codex 열을 두었다). 지휘와 회고는 Codex에 맡기지 않는다. 역할은 구현자, reviewer, data-auditor, scout이고, 같은 줄의 Claude와 같은 일을 한다.
 
 - **보내는 티켓:** 지휘 세션이 티켓마다 판단하고 브리프에 어느 쪽인지 적는다. 일반 티켓은 Sol low, 까다로운 티켓(분류 기준은 [라우팅](#모델과-effort-라우팅))은 Sol medium이다. reviewer와 data-auditor는 Sol high다. 열린 설계와 설계·계획 리뷰는 지휘 세션이 Opus로 맡고, Codex로 돌리면 Sol high(열린 설계는 xhigh)다.
-- **제외 목록은 없다(2026-11-19 소유자 결정):** 데이터·엔진·계산, 게이트웨이·장부·주문·키 티켓과 데이터 업데이트 코드(`update_data.py`, `ops/`의 자동 업데이트 스크립트)를 바꾸는 티켓도 Codex에 보낼 수 있다. Codex에는 Claude의 deny 목록과 훅(`.claude/settings.json`, `.claude/hooks/`)이 걸리지 않으므로 소유자 전용 명령과 승인 항목 앞에서 막아 주는 것은 `.codex/` 지시문과 브리프의 금지 항목뿐이고, 그마저 지시일 뿐 강제가 아니다. 그래서 보완책을 둔다: 이 경로의 티켓은 ① code-review 뒤 `data-auditor`(Claude는 Opus high 서브에이전트, Codex는 Sol high 역할)를 필수로 부르고(승인 경계·비밀·이력 보호 점검 포함) ② 데이터·엔진 경로(`ops/paths.sh`의 `data_path`)면 원본 체크아웃의 `npm run check:data`도 병합 전에 돌리고 ③ 브리프의 금지 항목을 그대로 둔다. **Codex 워커는 데이터 업데이트(`update_data.py`)를 하지 않는다.** 업데이트 실행이 필요한 단계는 지휘 세션이 원본 체크아웃에서 `--incremental`로 맡는다.
+- **제외 목록은 없다(2026-11-19 소유자 결정):** 데이터·엔진·계산, 게이트웨이·장부·주문·키 티켓과 데이터 업데이트 코드(`update_data.py`, `ops/`의 자동 업데이트 스크립트)를 바꾸는 티켓도 Codex에 보낼 수 있다. Codex에는 Claude의 deny 목록과 훅(`.claude/settings.json`, `.claude/hooks/`)이 걸리지 않으므로 소유자 전용 명령과 승인 항목 앞에서 막아 주는 것은 `.codex/` 지시문과 브리프의 금지 항목뿐이고, 그마저 지시일 뿐 강제가 아니다. 그래서 보완책을 둔다: 이 경로의 티켓은 ① code-review 뒤 `data-auditor`(Claude는 Opus high 서브에이전트, Codex는 Sol high 역할)를 필수로 부르고(승인 경계·비밀·이력 보호 점검 포함) ② 데이터·엔진 경로(`ops/paths.sh`의 `data_path`)면 병합 전에 `ops/original-checkout.sh check-data <커밋>`도 돌리고(원본 체크아웃에서 `check:data`를 돌리고 상태를 올린다) ③ 브리프의 금지 항목을 그대로 둔다. **Codex 워커는 데이터 업데이트(`update_data.py`)를 하지 않는다.** 업데이트 실행이 필요한 단계는 지휘 세션이 원본 체크아웃에서 `--incremental`로 맡는다.
 - **설정과 역할:** [`.codex/config.toml`](../../.codex/config.toml)(Sol low, 웹 검색 끔, 셸에는 core 환경만, 작업공간 쓰기 샌드박스 설정. Paradev의 Codex 프리셋은 `--dangerously-bypass-approvals-and-sandbox`로 돌아 샌드박스와 승인이 실제로는 꺼진다), 역할 [`implementer`](../../.codex/agents/implementer.toml)(Sol low, 까다로우면 시작 때 medium), [`reviewer`](../../.codex/agents/reviewer.toml)(Sol high, 읽기 전용, 새 컨텍스트), [`data-auditor`](../../.codex/agents/data-auditor.toml)(Sol high, 읽기 전용), [`scout`](../../.codex/agents/scout.toml)(Luna medium, 읽기 전용). 지시문은 `AGENTS.md`·이 파일·`docs/agents/issue-tracker.md`·[브리프 틀](worker-brief.md)을 가리키고 금지 항목(실주문, 키, 소유자 전용 명령, 데이터 업데이트, 승인 항목, `pkill`)을 적는다. `tools/codex-config.test.mjs`가 설정이 이 요구대로인지 본다. Paradev 밖에서 Codex를 돌리는 실행기는 두지 않는다.
 - **시작:** [시작 명령](#워커-시작부터-보관까지)에서 `<Sol-model-ID>`를 Codex 모델 목록의 최신 Sol ID로 치환해 `--agent codex --model <Sol-model-ID> --effort <low|medium|high>`로 바꾸고 브랜치는 `codex/<N>-<slug>`다(`--base-branch develop`, `--skip-branch-prefix`, `--local`은 그대로). 모델·effort 훅이 Codex 시작도 같게 검사한다. Paradev의 Codex 프리셋은 권한 확인과 훅 신뢰 확인을 건너뛴다(`codex --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust`). 배너 확인은 `terminals read`로 하고 형식은 Claude와 다르다(탐침 결과는 [history](../history.md)).
 - **브리프:** [브리프 틀](worker-brief.md)의 Codex 칸을 쓴다. Codex에는 Skill 도구가 없으므로 SKILL.md를 파일로 읽고 `tdd`·`code-review`도 같은 스킬 루트의 SKILL.md를 읽어 따른다. code-review의 두 축은 Codex `reviewer` 역할(Sol high, 새 컨텍스트)로 돌린다. 권한 확인이 없다는 점과 결과 블록 형식은 Claude 워커와 같다. 병합 단계에서 `claude/<N>-<slug>`가 `codex/<N>-<slug>`로 바뀌는 것 말고는 [병합](#구현-세션의-병합)도 같다. 시작부터 보관까지의 나머지 차이: 3단계 배너는 Claude의 "with <effort> effort"가 아니라 Codex 화면의 "OpenAI Codex (v…)"와 하단 "GPT-6.2-Sol <effort>"다(`terminals wait`의 `--match`는 선택한 Sol 모델의 표시 이름). 배너가 라우팅과 다르면 닫고 `agents create --agent codex --model <Sol-model-ID> --effort <effort>`로 다시 연다. 7단계 보관은 `<접두사>`가 `codex`다.

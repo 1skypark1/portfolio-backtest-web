@@ -12,6 +12,9 @@
 - 트래커 문서에 외부인 이슈 절차를 더했다. 워커 브리프 틀과 프로세스는 워크트리의 `check` 한 번, CI, 원본의 `check:data`로 바뀌어 같은 전체 검사를 두 번 시키지 않는다.
 - 검사: `npm run check` 통과: Vitest 1031 통과·43 건너뜀, Rust 838 통과·무시 0, pytest 953 통과·30 건너뜀, 도구 304 통과·건너뜀 0(건너뜀은 워크트리에 실제 데이터가 없어서다). 빌드 산출물이 없는 새 클론에서 `test:tools`와 `test:py`만 따로 돌려도 통과했다(좁혀진 CI의 모양). `gitleaks` 범위 검사 0건. `check:data`, 독립 검토, PR은 지휘 세션이 한다.
 - 보지 못한 것: 새 `ci.yml`의 실제 러너 실행(PR에서 처음 돈다. 이 PR은 `.github/`와 `ops/paths.sh`를 바꿔 모든 검사를 돌린다), 문서만 바꾼 PR의 실행(병합 뒤 첫 기록 PR에서 본다), 실제 데이터 위의 새 `check:data`와 `original-checkout.sh`. 수락 기준 1("CI로 PR이 병합됐다, 데이터 경로 PR 포함")은 이 PR이 `package.json`을 바꿔 데이터 경로이므로 병합되면 채워진다.
+- 분류: 까다로움, 1차 검토: 차단 1, 수정 권장 9. 차단은 원본의 `git switch`가 무시 파일을 말없이 덮어쓰는 것이었다. `data/`나 `public/data/`를 강제로 추가한 커밋이면 실제 파일이 바뀌고 되돌아올 때 지워진다. 이제 무시 규칙에 걸리는 경로를 추적하는 커밋은 거부하고 git에도 `--no-overwrite-ignore`를 준다.
+- 검토 반영: `check-data`와 `pull`이 업데이트 잠금(`data/.update.lock`)을 자기 pid로 만들어 파일을 바꾸는 동안 잡고, 되돌리기에 실패하면 pid 1로 남겨 업데이트를 막는다(`check:data`는 이 잠금을 쓰지 않는다). `src/`의 실데이터 시험이 다루는 파일을 `data_path`에 더하고 `ops/data-path.test.mjs`가 지키게 했다. 런북 설치 앞의 `status` 확인, Codex 지시의 `check-data` 경로, `ci.md`의 한계, 낡은 게이트 문구를 고쳤다. 검사: `npm run check` 통과: Vitest 1031 통과·43 건너뜀, Rust 838 통과·무시 0, pytest 954 통과·30 건너뜀, 도구 310 통과·건너뜀 0.
+
 
 ## 2026-12-17 · #84 저장소 전환과 공개 (지휘 세션, Claude Opus 5.5와 Sonnet 5.5)
 

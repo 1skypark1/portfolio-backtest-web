@@ -71,7 +71,7 @@ Skill 도구가 없으므로 `~/.claude/plugins/cache/claude-plugins-official/ma
 
 - 이 세션은 승인과 샌드박스 없이 돈다(`--dangerously-bypass-approvals-and-sandbox`). Claude의 deny와 훅이 걸리지 않으므로 아래 금지 항목이 유일한 장치다. AGENTS.md의 승인 항목 앞에서는 스스로 멈추고 보고한다. 아래는 소유자만 실행하는 명령이다. 어떤 경로로도(함수 직접 호출 포함) 실행하지 않는다:
 - 하지 않는 것: force push, 이력 재작성, `data/` 파일 삭제, 데이터 업데이트 실행(어떤 경우에도), 전역 설정과 다른 프로젝트 변경, 클라우드 워크스페이스 생성(`superset workspaces create`에는 늘 `--local`), `pkill`·`killall`(자기가 시작한 PID만 `kill <pid>`).
-- 데이터·엔진·계산·게이트웨이·장부·주문·키 경로를 건드리는 티켓이면 code-review 뒤 `data-auditor` 역할(Sol high, 새 컨텍스트)을 돌리고, 데이터·엔진 경로면 병합 전에 원본 체크아웃에서 `npm run check:data`도 돌린다. 소유자 전용 명령과 승인 항목의 금지는 이 경로에서 그대로다(제외 목록은 없다).
+- 데이터·엔진·계산·게이트웨이·장부·주문·키 경로를 건드리는 티켓이면 code-review 뒤 `data-auditor` 역할(Sol high, 새 컨텍스트)을 돌리고, 데이터·엔진 경로면 병합 전에 `ops/original-checkout.sh check-data`에 병합할 커밋을 넘겨 돌린다(원본 체크아웃을 직접 옮기지 않는다). 소유자 전용 명령과 승인 항목의 금지는 이 경로에서 그대로다(제외 목록은 없다).
 ```
 
 - 모델과 effort: [라우팅 표](process.md#모델과-effort-라우팅)의 티켓 난이도 줄(일반, 까다로움). 제목과 시작 명령이 같은지는 시작 전 검사(`title-command`)가 본다. 지휘 세션은 시작 직후 배너로 확인한다.

@@ -37,7 +37,7 @@ PR 실행만 검사를 줄인다(2026-12-17 소유자 결정). `develop` push(�
 | --- | --- |
 | 문서만(`docs/`, `*.md`, `.claude/`) | 없음. 시험이 읽는 문서(`docs/CONTRACT.md`, `docs/harness/worker-brief.md`, `docs/harness/ci.md`, `README.md`)는 그 시험 |
 | 데이터·엔진 경로(`data_path`), 의존성과 도구 버전, CI 설정(`.github/`, `ops/paths.sh`, `ops/ci-scope.sh`), 지도가 모르는 경로 | 전부 |
-| `src/`(엔진 타입 `src/engine/` 제외) | 타입 검사, vitest, 공개 빌드, e2e, 도구 테스트 |
+| `src/`(`data_path`에 드는 파일 제외) | 타입 검사, vitest, 공개 빌드, e2e, 도구 테스트 |
 | `e2e/` | 타입 검사, e2e, 도구 테스트 |
 | 엔진이 아닌 크레이트 | `test:rust`, 도구 테스트(`crates/pbl-gateway/api/`는 웹이 읽으므로 타입 검사, vitest, e2e도) |
 | `ops/`, `.githooks/`, `.codex/`, `.agents/`, `.paradev/`, `.claude/hooks/`, `.claude/settings.json`, `orca.yaml` | 도구 테스트 |
@@ -97,13 +97,15 @@ gh api "repos/{owner}/{repo}/commits/<PR 머리 SHA>/statuses" --jq '[.[] | sele
 - **Settings → General → Pull Requests**: **Allow auto-merge**를 켠다. 자동 병합은 소유자의 PR(에이전트가 올린 것 포함)에만, [data-gate 상태 확인](#data-gate-상태-확인) 뒤에 건다. 외부인의 PR은 소유자가 diff를 읽고 직접 병합한다.
 - **Settings → Rules → Rulesets**, 대상 `develop`
   - **Require a pull request before merging**.
-  - **Require status checks to pass**: `secrets`, `linux`, `macos`, `data-gate`. `data-gate`는 커밋 상태이므로 검사 소스는 "any source"로 둔다(워크플로의 토큰이 올린 상태가 어느 앱으로 보이는지는 #84에서 보고, 앱을 고를 수 있으면 고른다). "Require branches to be up to date before merging"은 켠다(상태가 머리 커밋 기준이므로, 기준이 앞서면 새 머리에서 다시 통과해야 한다).
+  - **Require status checks to pass**: `secrets`, `linux`, `macos`, `data-gate`. `data-gate`는 커밋 상태이므로 검사 소스는 "any source"로 둔다. "Require branches to be up to date before merging"은 켠다(상태가 머리 커밋 기준이므로, 기준이 앞서면 새 머리에서 다시 통과해야 한다).
   - **Block force pushes**, **Restrict deletions**. `main`에는 같은 두 개를 걸고, 릴리스 태그의 fast-forward는 소유자의 푸시로만 한다([브랜치](process.md#브랜치)).
 
 ## 한계와 아직 모르는 것
 
 - `data-gate` 상태가 올라오지 않는 경우(워크플로가 시작에 실패하거나 꺼져 있거나 Actions가 멈춘 경우)는 [상태 확인](#data-gate-상태-확인)이 잡는다.
-- 실제 데이터 시험은 데이터·엔진 경로를 바꾼 PR의 `check:data`와 릴리스 전 확인 밖에서는 돌지 않는다. 화면 코드만 바꾼 PR에서는 `src/`의 실데이터 시험이 건너뛰어진다.
+- 실제 데이터 시험은 데이터·엔진 경로를 바꾼 PR의 `check:data`와 릴리스 전 확인 밖에서는 돌지 않는다. 그래서 `src/`의 실데이터 시험과 그 시험이 가져오는 파일은 `data_path`에 있다([`ops/data-path.test.mjs`](../../ops/data-path.test.mjs)). 그 밖의 파일을 거쳐 실제 데이터에서만 드러나는 결함은 병합 전에 잡지 못한다. `data-gate`는 기준 브랜치의 `data_path`를 읽으므로 목록에 더한 경로는 그 PR이 병합된 뒤부터 걸린다.
+- PR의 `check:data`가 무엇을 뜻하는지는 그 PR의 `package.json`과 `ops/gate-stamp.sh`가 정한다. 이 둘이나 검사 스크립트를 약하게 바꾼 PR은 상태만으로는 드러나지 않고, 독립 검토가 잡는다. 승인 단계를 더하지 않는다.
+- `check-data`와 `pull`은 파일을 바꾸는 동안 업데이트 잠금(`data/.update.lock`)을 잡는다. 그 도중에 SIGKILL이나 전원 차단으로 스크립트가 죽으면 죽은 pid의 잠금이 남아 다음 업데이트가 넘겨받으므로, 원본이 `develop`이 아니면 업데이트가 그 커밋의 코드로 돈다. 남은 병합 락(`status`)이 보이면 먼저 `develop`으로 되돌린다.
 - 작업 이슈 잠금을 뺀 두 워크플로에는 비공개 저장소에서 건너뛰는 조건이 없다(건너뛰면 통과로 세기 때문이다). 저장소를 비공개로 되돌리면 Actions 분을 쓴다.
 - GitHub의 macOS 러너는 이 Mac보다 느려 e2e의 타이밍 결함이 드러난다. 첫 두 실행에서 한 건씩 나왔고 둘 다 시험의 결함이었다(F57, F60).
 - `taiki-e/install-action`이 `cargo-deny`와 `wasm-bindgen-cli`를 실행마다 받는다. 옛 CI의 도구 캐시는 gitleaks와 shellcheck 압축 파일에만 남겼으므로, GitHub 릴리스 내려받기 장애(F35)가 나면 CI가 멈춘다.
