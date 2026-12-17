@@ -1,6 +1,6 @@
 # CI: 필수 검사, check:data 상태, 작업 이슈 잠금
 
-공개 저장소 전환([ADR 0003](../adr/0003-publish-from-a-rewritten-repository.md), #78)에서 병합 판정을 PR의 CI로 옮기기 위한 파일들이다(#80). **저장소가 비공개인 동안 모든 job은 건너뛰어지고**(`github.event.repository.private == false`), 병합 판정은 아직 로컬 게이트(`ops/merge-lock.sh`)다([프로세스](process.md#구현-세션의-병합)). 로컬 게이트를 없애는 것은 #85다. 공개 저장소에서 실제로 통과하는 것을 보는 것은 #84이고, 이 문서의 워크플로는 아직 한 번도 실행하지 않았다.
+공개 저장소 전환([ADR 0003](../adr/0003-publish-from-a-rewritten-repository.md), #78)에서 병합 판정을 PR의 CI로 옮기기 위한 파일들이다(#80). 저장소는 2026-12-17에 공개됐고, `develop`은 PR로만 바뀌며 아래 필수 검사 넷을 통과해야 병합된다. 비공개 저장소에서는 모든 job이 건너뛰어진다(`github.event.repository.private == false`). 로컬 게이트(`ops/merge-lock.sh`)를 없애고 절차를 PR 흐름으로 다시 쓰는 것은 #85이고, 그때까지의 순서는 [프로세스](process.md#구현-세션의-병합)에 있다. 첫 실행에서 본 것은 [아래](#84에서-본-것-2026-12-17)에 있다.
 
 ## 파일
 
@@ -54,7 +54,7 @@ CI에 없는 것: `check:data`(실제 데이터가 필요하다, 아래), `perf:
 
 `lock-owner-issues`는 저장소 소유자가 이슈를 열면 그 이슈를 잠근다(`issues: write`만 가진다. 코드를 체크아웃하지 않는다). 소유자의 이슈는 권한 확인 없이 도는 에이전트의 작업 지시이므로, 외부인의 댓글이 그 안에 들어가면 안 된다. 잠긴 이슈에는 소유자와 쓰기 권한이 있는 협업자만 댓글을 단다. 외부인의 이슈는 잠기지 않는다. 소유자가 읽고 확인한 뒤 새 작업 이슈로 옮겨 적는다. 이 워크플로는 `opened`만 보므로 이미 열린 이슈는 잠그지 않는다(전환 때 다시 만드는 이슈는 저장소가 비공개일 때 만들어 이 워크플로가 건너뛰므로, 복사 도구가 잠근다).
 
-## 저장소 설정 (공개 전환 때 소유자가 한다)
+## 저장소 설정 (2026-12-17에 적용)
 
 워크플로 파일로는 정할 수 없는 설정이다. 설정 변경은 소유자의 승인 항목이다(AGENTS.md).
 
@@ -63,6 +63,7 @@ CI에 없는 것: `check:data`(실제 데이터가 필요하다, 아래), `perf:
   - 같은 곳의 "Send write tokens to workflows from fork pull requests"와 "Send secrets and variables to workflows from fork pull requests"는 **끈다**(기본값). `ci.yml`은 `pull_request`만 쓰고 비밀값을 읽지 않는다. `pull_request_target`은 `data-gate.yml` 하나만 쓴다([신뢰 경계](#신뢰-경계)). 이 트리거는 외부인 PR의 실행 승인과 상관없이 돌지만 기준 커밋의 코드로 API만 읽고 상태를 올린다.
   - Workflow permissions: **Read repository contents and packages permissions**. "Allow GitHub Actions to create and approve pull requests"는 끈다. 워크플로가 쓰기 권한을 쓰는 곳은 `lock-owner-issues`의 `issues: write`와 `data-gate.yml`의 `statuses: write` 둘이다.
   - Actions permissions: **Require actions to be pinned to a full-length commit SHA**를 켠다. 워크플로의 모든 액션은 이미 SHA로 고정돼 있다(`# vX.Y.Z` 주석). 올릴 때는 SHA와 주석을 함께 바꾸고 `ops/ci-workflow.test.mjs`를 돌린다.
+- **Settings → Actions → Policies**: GitHub은 2026-12-02부터 공개 저장소의 `pull_request_target`을 기본으로 차단한다. 정책 **data-gate: allow pull_request_target**이 `.github/workflows/data-gate.yml` 한 파일에만 `pull_request_target`과 `workflow_dispatch`를 허용한다(2026-12-17 소유자 승인). 이 정책이 없거나 파일 이름을 바꾸면 PR의 `data-gate` 실행이 `startup_failure`로 끝나고 상태가 올라오지 않는다.
 - **Settings → General → Pull Requests**: **Allow auto-merge**를 켠다. 자동 병합은 소유자의 PR(에이전트가 올린 것 포함)에만 건다. 외부인의 PR은 소유자가 diff를 읽고 직접 병합한다.
 - **Settings → Rules → Rulesets**, 대상 `develop`
   - **Require a pull request before merging**.
@@ -71,21 +72,24 @@ CI에 없는 것: `check:data`(실제 데이터가 필요하다, 아래), `perf:
 
 ## 한계와 아직 모르는 것
 
-- 워크플로를 실행한 적이 없다. 문법은 Ruby의 YAML 파서로, 구조와 고정은 `ops/ci-workflow.test.mjs`로, `data-gate`와 상태 스크립트의 셸은 가짜 `gh`로 확인했다. 실제 러너에서의 동작(`taiki-e/install-action`이 `wasm-bindgen-cli`를 macOS에서 받는지, Linux에서 `npm run test:tools`가 통과하는지, macOS 러너의 e2e)은 #84에서 처음 본다. Linux에서 도구 테스트를 돌린 마지막 기록은 2026-12-01이고, 그 뒤 추가된 테스트는 Linux에서 돌린 적이 없다.
-- F57의 e2e 3건은 macOS에서는 통과했지만, GitHub의 macOS 러너(글꼴, 화면 크기)에서의 결과는 모른다.
+- **`data-gate` 상태가 없으면 가짜 job이 필수 검사를 채운다.** 워크플로가 시작에 실패하거나 꺼져 있거나 Actions가 멈춘 경우다. 병합 전에 머리 커밋에 `data-gate` **상태**가 있는지 본다(`gh api repos/<저장소>/commits/<sha>/statuses`).
+- GitHub의 macOS 러너는 이 Mac보다 느려 e2e의 타이밍 결함이 드러난다. 첫 두 실행에서 한 건씩 나왔고 둘 다 시험의 결함이었다(F57, F60).
 - `taiki-e/install-action`이 `cargo-deny`와 `wasm-bindgen-cli`를 실행마다 받는다. 옛 CI의 도구 캐시는 gitleaks와 shellcheck 압축 파일에만 남겼으므로, GitHub 릴리스 내려받기 장애(F35)가 나면 CI가 멈춘다.
 - `data-gate`는 상태를 올린 계정이 소유자의 로그인인지만 본다. 소유자 계정의 토큰이 있는 곳에서는 누구나 올릴 수 있다. 그 토큰은 이 Mac의 `gh`에만 둔다.
 - 저장소를 조직으로 옮기면 `github.repository_owner`가 조직 이름이 되어 `data-gate`와 `lock-owner-issues`의 비교가 맞지 않는다. 그때 바꾼다.
 
 
-## #84에서 실제로 볼 것
+## #84에서 본 것 (2026-12-17)
 
-공개 저장소에서 처음 돌릴 때 아래를 확인하고 결과를 이 문서에 적는다.
+| 항목 | 결과 |
+| --- | --- |
+| 첫 실행의 도구 설치, Linux `npm run test:tools` | 통과. macOS의 `taiki-e/install-action`이 `wasm-bindgen-cli`를 받았다 |
+| macOS e2e | 첫 두 실행에서 392 통과·1 실패(F57, F60). 시험을 고친 뒤 통과했고, 병합 뒤 `develop` push의 실행도 통과했다 |
+| `pull_request_target` | 기본 차단으로 `startup_failure`. 위 Actions 정책을 더한 뒤 통과(F61). 수동 실행은 정책 전에도 됐다 |
+| `data-gate` 상태 | PR 머리 커밋에 붙는다. 올린 계정은 `github-actions[bot]`이고, 필수 검사의 소스는 "any source"다. 판정 전에 `pending`이 먼저 올라온다 |
+| 가짜 동명 job, 진짜 상태가 failure | 병합 막힘(`BLOCKED`) |
+| 가짜 동명 job, 진짜 상태 없음(워크플로를 잠깐 끄고) | **막히지 않음(`CLEAN`).** 위 [한계](#한계와-아직-모르는-것) |
+| `check-data` 게시 뒤 재판정 | `data-gate`가 success로 바뀌고 병합 가능해졌다(PR #98, 병합하지 않고 닫음) |
+| `lock-owner-issues` | 소유자가 연 이슈가 열리자 잠겼다(#99) |
 
-- **가짜 동명 job:** `data-gate`라는 이름의 job(항상 성공)을 `ci.yml`에 더하고 데이터 경로를 바꾼 PR이, 진짜 `data-gate` 상태가 failure일 때 병합되지 않는다. [신뢰 경계](#신뢰-경계)의 전제가 실제로 맞는지 보는 항목이다. 진짜 상태가 아직 없을 때(`pending`이거나 올라오기 전)도 같은 PR이 병합되지 않는지 본다. 상태가 전혀 없고 가짜 검사만 초록이면 그 이름의 필수 조건이 가짜만으로 채워질 수 있어, `data-gate.yml`은 이벤트의 머리 커밋에 `pending`부터 올린다.
-- `pull_request_target`의 `data-gate` 상태가 PR 머리 커밋에 붙고(상태를 올린 계정과 앱이 무엇으로 보이는지 포함), PR 화면의 필수 검사 목록에 이름 `data-gate`로 나타난다.
-- `pull_request_target`에서 워크플로 파일과 `github.sha`가 PR의 기준 브랜치가 아니라 저장소의 기본 브랜치(`develop`)의 것인지(문서의 "기준 브랜치"가 `develop`을 목표로 하는 PR에서만 맞는다), 포크 PR의 커밋에서 `commits/<sha>/pulls`가 열린 PR을 돌려주는지(아니면 재판정은 `gh workflow run`을 손으로 한다).
-- `ops/post-check-data-status.sh`가 올린 `check-data` 뒤의 `workflow_dispatch` 재판정이 PR 머리 커밋의 `data-gate`를 success로 바꾼다.
-- 포크 PR(또는 읽기 전용 토큰의 PR)에서 `ci.yml`이 비밀값 없이 돌고 실행 승인을 기다린다.
-- 첫 실행의 `taiki-e/install-action`(macOS의 `wasm-bindgen-cli`), Linux의 `npm run test:tools`, macOS의 e2e 결과.
-- `lock-owner-issues`가 소유자가 연 이슈를 잠그고 외부인의 이슈는 잠그지 않는다.
+**보지 못한 것:** 두 번째 계정이 필요한 둘(포크 PR의 실행 승인과 `commits/<sha>/pulls`, 외부인 이슈가 잠기지 않는 것), 그리고 `data-gate`가 `develop`이 아닌 기준의 PR에서 읽는 커밋.
