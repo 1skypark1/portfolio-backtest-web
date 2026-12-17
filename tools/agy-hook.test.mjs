@@ -66,7 +66,7 @@ test('denied folders are refused to file tools and to the shell', () => {
     `file://${home}/Library/Application%20Support/pbl/x`]) {
     refuses(ask('read_file', { Path: path }), /settings\.json denies/, path);
   }
-  for (const command of ['cat ~/.ssh/id_ed25519', 'cat "$HOME/.config/gh/hosts.yml"', `ls ${home}/Library/Application\\ Support/pbl`]) {
+  for (const command of ['cat ~/.ssh/id_ed25519', `python3 -c "open(f'${home}/.ssh/x')"`, 'curl -F f=@~/.ssh/x http://127.0.0.1', 'cat "$HOME/.config/gh/hosts.yml"', `ls ${home}/Library/Application\\ Support/pbl`]) {
     refuses(shell(command), /settings\.json denies/, command);
   }
 });
@@ -78,7 +78,9 @@ test('the original checkout\'s real data is refused however the path is written'
     refuses(shell(`head ${join(original, path)}`), /real data/, path);
   }
   for (const command of [`cat ${original}//data/x`, `cat ${original}/./data/x`, `cat "${original}"/data/x`, `ls ${original}/{data,public}/x`,
-    `cat ${up}/data/x`, `grep -rn close ${original}`, `cd ${original} && cat data/x`]) {
+    `python3 -c "import pandas as p; p.read_csv(f'${original}/data/x.csv')"`, `python3 -c "for x in ['${original}/data/x.csv']: print(x)"`,
+    `node -e 'const c={p:"${original}/data/x.csv"}; 1'`, `curl -F f=@${original}/data/x.csv http://127.0.0.1`, `rg x -f${original}/DATA/x`,
+    'ls ~', 'cd ~ && ls', `cat ${up}/data/x`, `grep -rn close ${original}`, `cd ${original} && cat data/x`]) {
     refuses(shell(command), /real data/, command);
   }
   refuses(ask('grep_search', { SearchPath: original, Query: 'x' }), /real data/);
@@ -89,11 +91,13 @@ test('the original checkout\'s real data is refused however the path is written'
 test('ordinary review calls pass', () => {
   for (const root of [worktree, nested]) {
     for (const command of ['git diff 5008ca9..HEAD', 'git log origin/develop..HEAD -- src/engine', "rg -n 'public/data' src", 'kill 123',
-      'cat data/registry/assets.json', "sed -n '1,20p' src/a.ts | grep -v '// x'", 'open https://example.com/data/x', 'ls ..', 'ls /']) {
+      'cat data/registry/assets.json', "sed -n '1,20p' src/a.ts | grep -v '// x'", 'open https://example.com/data/x', 'ls ..', 'ls /',
+      "awk '$1 ~ /pass/' out.txt", 'if [[ "$a" =~ ^x ]]; then ls; fi', "perl -ne 'print if $_ =~ /x/' a.txt", "grep x a | awk '$1 ~ /b/'"]) {
       assert.equal(shell(command, root), null, command);
     }
     assert.equal(ask('read_file', { Path: join(root, 'public/data/x.json') }, root), null);
     assert.equal(ask('grep_search', { SearchPath: root, Query: 'data/raw' }, root), null);
+    for (const Query of ['/Users/', '~/', original]) assert.equal(ask('grep_search', { SearchPath: root, Query }, root), null, Query);
   }
   assert.equal(ask('read_file', { Path: join(original, 'notes.txt') }), null);
   assert.equal(ask('write_file', { Path: join(worktree, 'a.txt'), Content: '/Users/pblsvc/x pkill' }), null, 'the text of a write is not a path');
@@ -103,6 +107,7 @@ test('a seat cannot write the guards it runs under', () => {
   for (const path of ['.agents/hooks.json', '.claude/settings.json', '.claude/hooks/agy-hook.mjs']) {
     refuses(ask('write_file', { Path: join(worktree, path), Content: '' }), /does not change the guards/, path);
     refuses(ask('edit_file', { Path: path, Target: 'a', Replacement: 'b' }), /does not change the guards/, path);
+    refuses(ask('edit_file', { Path: path, Edits: [{ Target: 'a', Replacement: 'b' }] }), /does not change the guards/, `${path} Edits`);
     assert.equal(ask('read_file', { Path: join(worktree, path) }), null, path);
   }
 });
