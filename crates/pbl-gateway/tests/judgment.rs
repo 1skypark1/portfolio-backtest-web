@@ -1227,7 +1227,7 @@ fn r7_a_late_fill_that_the_lists_take_back_is_waited_for() {
     assert_eq!(j.reconcile_ok, Some(false), "a mismatch is not put off");
 
     run.next(j, "2000-01-03T15:03:49.000Z", &[("AAA", 5)]);
-    rebased(&mut run, 1);
+    rebased(&mut run);
     let j = run.judge();
     assert!(j.deferred, "taken back 119 s ago");
     run.next(j, "2000-01-03T15:03:50.000Z", &[("AAA", 5)]);
@@ -1242,16 +1242,17 @@ fn closed_newer_order(filled: u64) -> BrokerOrder {
     b
 }
 
-/// What an order ack writes for `X1` when the lists show `filled` of 5 shares.
-fn rebased(run: &mut Run, filled: u64) {
+/// What the ack of the one order on the lists writes for it.
+fn rebased(run: &mut Run) {
+    let b = &run.lists.orders[0];
     let ev = Event::OrderObserved(OrderObserved {
-        order_id: "X1".into(),
+        order_id: b.order_id.clone(),
         origin: Origin::External,
-        symbol: "AAA".into(),
-        side: Side::Buy,
-        qty: 5,
-        filled_qty: filled,
-        state: OrderState::ClosedPartial,
+        symbol: b.symbol.clone(),
+        side: b.side,
+        qty: b.qty,
+        filled_qty: b.filled_qty,
+        state: pbl_account::order::observed_state(&b.observed()).unwrap(),
         avg_fill_price_usd: None,
         plan_id: None,
         leg_no: None,
@@ -1284,7 +1285,7 @@ fn r7_a_take_back_does_not_use_the_wait_of_an_earlier_fill_of_the_same_quantity(
     assert_eq!(j.reconcile_ok, Some(false));
 
     run.next(j, "2000-01-03T15:03:39.000Z", &[("AAA", 7)]);
-    rebased(&mut run, 1);
+    rebased(&mut run);
     let j = run.judge();
     assert!(j.deferred, "taken back 119 s ago, first seen 219 s ago");
     run.next(j, "2000-01-03T15:03:40.000Z", &[("AAA", 7)]);
@@ -1306,13 +1307,13 @@ fn r7_a_fill_that_comes_back_does_not_use_the_wait_from_before_it_was_taken_back
     assert_eq!(j.reconcile_ok, Some(false));
 
     run.next(j, "2000-01-03T15:01:10.000Z", &[("AAA", 6)]);
-    rebased(&mut run, 1);
+    rebased(&mut run);
     run.lists.orders = vec![closed_newer_order(2)];
     let j = run.judge();
     assert_eq!(j.reconcile_ok, Some(false), "a closed order changed");
 
     run.next(j, "2000-01-03T15:03:09.000Z", &[("AAA", 6)]);
-    rebased(&mut run, 2);
+    rebased(&mut run);
     let j = run.judge();
     assert!(j.deferred, "it came back 119 s ago");
     run.next(j, "2000-01-03T15:03:10.000Z", &[("AAA", 6)]);
