@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -483,6 +483,10 @@ test('post-check-data-status: refuses in a worktree and for a remote that is not
   assert.equal(elsewhere.log, '')
   assert.equal(run(['no-such-ref']).status, 1)
   assert.equal(run(['a', 'b']).status, 2)
+})
+
+test('post-check-data-status: is executable, so the call ci.md names works', () => {
+  assert.notEqual(statSync(statusScript).mode & 0o111, 0)
 })
 
 test('post-check-data-status: shellcheck is clean', () => {
