@@ -30,8 +30,8 @@ use pbl_account::code::{Code, Kind as CodeKind};
 use pbl_account::config::Config;
 use pbl_account::event::{
     CheckEvent, ErrorEvent, Event, ExternalOrder, FillObserved, Halt, HaltBy, ManualMatched,
-    NotifySent, OrderObserved, PlanProposed, PlanStateEvent, ReconcileEvent, SnapshotEvent,
-    TargetRef,
+    NotifySent, OrderObserved, PlanProposed, PlanStateEvent, PositionRow, ReconcileEvent,
+    SnapshotEvent, TargetRef,
 };
 use pbl_account::halt::mismatch_halt;
 use pbl_account::money::Decimal;
@@ -42,8 +42,8 @@ use pbl_account::plan::{
 };
 use pbl_account::plan_state::{PlanState, expired_at, should_announce, superseded_by};
 use pbl_account::reconcile::{
-    BrokerOrder, Classified, PlanView, ReconcileInput, closed_query_from, first_reconcile,
-    first_reconcile_due, missed_orders, plan_fully_matched, reconcile,
+    Baseline, BrokerOrder, Classified, PlanView, ReconcileInput, closed_query_from,
+    first_reconcile, first_reconcile_due, missed_orders, plan_fully_matched, reconcile,
 };
 use pbl_account::snapshot::{OpenOrder, Side, Snapshot};
 use pbl_account::target::Rule;
@@ -245,14 +245,23 @@ pub fn judge_observation(
     Ok(Stamped { snapshot, hash })
 }
 
-/// An order that the baseline did not see although it was placed before it, as it was first seen (R5, R7).
+/// A listed fill whose share the holdings may not show yet (R7). They get `listGraceSec` from its first sight to catch up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LateOrder {
-    /// The fill it first showed, which counts as part of the baseline holdings. Any more came after the baseline (R5).
+pub struct FillWait {
+    /// The filled quantity of the order when the wait began. More of it is a new share with a wait of its own.
     pub filled_qty: u64,
-    /// When it first showed that fill: the holdings get `listGraceSec` to catch up with it. `None` when it showed no fill, so there
-    /// is nothing to wait for.
-    pub waiting_since: Option<Millis>,
+    pub since: Millis,
+}
+
+impl FillWait {
+    fn runs(&self, cfg: &Config, now: Millis) -> bool {
+        in_grace(self.since, cfg, now)
+    }
+}
+
+/// R7: less than `listGraceSec` has passed since `since`.
+fn in_grace(since: Millis, cfg: &Config, now: Millis) -> bool {
+    now.0 - since.0 < i64::from(cfg.list_grace_sec) * 1000
 }
 
 /// Everything the reconcile judgment decides from.
@@ -266,8 +275,11 @@ pub struct ReconcileJudgmentInput<'a> {
     pub now: Millis,
     /// When a position change that the lists do not explain was first seen, per symbol (R7). Kept in memory by the caller.
     pub unexplained_since: &'a BTreeMap<String, Millis>,
-    /// The late orders seen so far, per order id (R5, R7). Kept in memory by the caller.
-    pub late_orders: &'a BTreeMap<String, LateOrder>,
+    /// The late orders seen so far: the orders that the baseline did not see although they are older, with the fill each first
+    /// showed. That fill counts as part of the baseline holdings; any more came after the baseline (R5). Kept in memory by the caller.
+    pub late_orders: &'a BTreeMap<String, u64>,
+    /// The listed fills that the holdings may lack, per order id (R7). Kept in memory by the caller.
+    pub fill_waits: &'a BTreeMap<String, FillWait>,
 }
 
 /// The reconcile judgment's answer.
@@ -284,8 +296,10 @@ pub struct ReconcileJudgment {
     pub deferred: bool,
     /// The wait start of each symbol after this judgment (R7).
     pub unexplained_since: BTreeMap<String, Millis>,
-    /// The late orders after this judgment (R5, R7).
-    pub late_orders: BTreeMap<String, LateOrder>,
+    /// The late orders after this judgment (R5).
+    pub late_orders: BTreeMap<String, u64>,
+    /// The listed fills that the holdings may lack after this judgment (R7).
+    pub fill_waits: BTreeMap<String, FillWait>,
 }
 
 /// R8: the basis points `avg` is away from `reference`.
@@ -395,10 +409,12 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
         now,
         unexplained_since,
         late_orders,
+        fill_waits,
     } = *input;
     let mut since = unexplained_since.clone();
     let mut j = ReconcileJudgment {
         late_orders: late_orders.clone(),
+        fill_waits: fill_waits.clone(),
         ..ReconcileJudgment::default()
     };
 
@@ -437,11 +453,18 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
         .iter()
         .map(|h| (h.symbol.clone(), h.qty))
         .collect();
-    let holdings_may_lag = track_late_orders(view, &lists.orders, cfg, now, &mut j.late_orders);
+    track_late_orders(
+        view,
+        &lists.orders,
+        cfg,
+        now,
+        &mut j.late_orders,
+        &mut j.fill_waits,
+    );
     let baseline = view.baseline().map(|b| {
         let mut b = b.clone();
-        for (id, o) in &j.late_orders {
-            b.order_fills.entry(id.clone()).or_insert(o.filled_qty);
+        for (id, first_shown) in &j.late_orders {
+            b.order_fills.entry(id.clone()).or_insert(*first_shown);
         }
         b
     });
@@ -458,6 +481,11 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
         usd_cash_now: snap.cash.usd_buying_power,
         snapshot_hash: hash.to_string(),
     });
+    if let Some(b) = &baseline {
+        let positions = &out.event.positions;
+        track_fill_waits(b, &lists.orders, positions, cfg, now, &mut j.fill_waits);
+    }
+    let holdings_may_lag = j.fill_waits.values().any(|w| w.runs(cfg, now));
 
     let by_id: BTreeMap<&str, &BrokerOrder> = lists
         .orders
@@ -533,8 +561,8 @@ pub fn judge_reconcile(input: &ReconcileJudgmentInput<'_>) -> ReconcileJudgment 
         attention(view, now, &mut j);
     }
     // R5 with R7: a holding change that no listed order explains may be an order the list has not caught up with. It waits until
-    // `listGraceSec` has passed since it was first seen; only then it is `POSITION_UNEXPLAINED`. A fill of an order from before the
-    // baseline waits the same way, for the holdings. While one waits, nothing is written as the reconcile and no plan is made
+    // `listGraceSec` has passed since it was first seen; only then it is `POSITION_UNEXPLAINED`. A listed fill that the holdings may
+    // lack waits the same way. While one waits, nothing is written as the reconcile and no plan is made
     // (`RECONCILE_STALE`).
     if defer_unexplained(&mut out.event, holdings_may_lag, cfg, now, &mut since) {
         j.deferred = true;
@@ -882,43 +910,90 @@ fn attention(view: &dyn LedgerState, now: Millis, j: &mut ReconcileJudgment) {
     queue_notice(view, Notify::Attention, now, &mut j.events, &mut j.notify);
 }
 
-/// Notes each late order as it is first seen, forgets those that are late no more, and returns whether the holdings may still
-/// lack a fill that one of them first showed (R7).
+/// Notes each late order as it is first seen and forgets those that are late no more. A late order that first shows with a fill
+/// starts a wait (R7): one observation cannot tell whether the baseline holdings had that share.
 fn track_late_orders(
     view: &dyn LedgerState,
     orders: &[BrokerOrder],
     cfg: &Config,
     now: Millis,
-    late: &mut BTreeMap<String, LateOrder>,
-) -> bool {
+    late: &mut BTreeMap<String, u64>,
+    waits: &mut BTreeMap<String, FillWait>,
+) {
     let missed = view
         .baseline()
         .map(|b| missed_orders(b, orders))
         .unwrap_or_default();
     for (id, &shown) in &missed {
-        let order = late.entry(id.clone()).or_insert_with(|| {
+        let first_shown = late.entry(id.clone()).or_insert_with(|| {
             // after a restart the ledger still knows what an earlier check saw
             let filled_qty = view.order(id).map_or(shown, |o| o.tracked.filled_qty);
-            LateOrder {
-                filled_qty,
-                waiting_since: (filled_qty > 0).then_some(now),
+            if filled_qty > 0 {
+                waits.insert(
+                    id.clone(),
+                    FillWait {
+                        filled_qty,
+                        since: now,
+                    },
+                );
             }
+            filled_qty
         });
         // A fill that the lists take back (O9) was never on the baseline's lists: it explains no change of the holdings.
-        order.filled_qty = order.filled_qty.min(shown);
+        *first_shown = (*first_shown).min(shown);
     }
-    let grace_ms = i64::from(cfg.list_grace_sec) * 1000;
-    let waits = |o: &LateOrder| o.waiting_since.is_some_and(|t| now.0 - t.0 < grace_ms);
-    // A `RECONCILE` written for another reason (a mismatch, a change out of its wait) takes the order into its baseline while the
-    // holdings may still lack the fill, so a running wait outlives it. An order whose wait is over is kept while it is late, or it
-    // would wait again at every check.
-    late.retain(|id, o| missed.contains_key(id) || waits(o));
-    late.values().any(waits)
+    // An order that drops off the lists during its wait is the same one when it comes back, and an order whose wait is over is kept
+    // while it is late, or it would wait again at every check.
+    late.retain(|id, _| missed.contains_key(id) || waits.get(id).is_some_and(|w| w.runs(cfg, now)));
+}
+
+/// Starts, keeps or ends the wait of each listed fill that the holdings may lack (R7). A fill is ahead of the holdings when it is
+/// new since the baseline and the holdings of its symbol moved by less than the fills say. Its wait ends early only when the
+/// holdings show the share. Once a `RECONCILE` (written for another reason) or an order ack has taken the fill into the baseline,
+/// R5 cannot see any more that the share is missing, so the wait runs to the end of `listGraceSec`.
+fn track_fill_waits(
+    baseline: &Baseline,
+    orders: &[BrokerOrder],
+    positions: &[PositionRow],
+    cfg: &Config,
+    now: Millis,
+    waits: &mut BTreeMap<String, FillWait>,
+) {
+    let ahead = |b: &BrokerOrder| {
+        let missing = positions
+            .iter()
+            .find(|p| p.symbol == b.symbol)
+            .map_or(0, |p| p.explained_qty - p.delta_qty);
+        let behind = if b.side == Side::Buy {
+            missing > 0
+        } else {
+            missing < 0
+        };
+        b.filled_qty > baseline.fill_of(b) && behind
+    };
+    for b in orders.iter().filter(|b| ahead(b)) {
+        let seen = FillWait {
+            filled_qty: b.filled_qty,
+            since: now,
+        };
+        let wait = waits.entry(b.order_id.clone()).or_insert(seen);
+        if b.filled_qty > wait.filled_qty {
+            *wait = seen;
+        }
+    }
+    waits.retain(|id, w| {
+        let listed = orders.iter().find(|b| b.order_id == *id);
+        let caught_up = |b: &BrokerOrder| {
+            baseline.fill_of(b) < w.filled_qty && w.filled_qty <= b.filled_qty && !ahead(b)
+        };
+        // a fill still ahead keeps its first sight, or it would wait again at every check
+        listed.is_some_and(ahead) || (w.runs(cfg, now) && !listed.is_some_and(caught_up))
+    });
 }
 
 /// Starts, keeps or ends the wait of each unexplained symbol. When nothing else is wrong, every unexplained symbol is still
-/// inside its wait and there is something to wait for (such a symbol, or a late fill: `holdings_may_lag`), the event is emptied (it is
-/// not written) and `true` is returned.
+/// inside its wait and there is something to wait for (such a symbol, or a listed fill: `holdings_may_lag`), the event is emptied (it
+/// is not written) and `true` is returned.
 fn defer_unexplained(
     ev: &mut ReconcileEvent,
     holdings_may_lag: bool,
@@ -926,7 +1001,6 @@ fn defer_unexplained(
     now: Millis,
     since: &mut BTreeMap<String, Millis>,
 ) -> bool {
-    let grace_ms = i64::from(cfg.list_grace_sec) * 1000;
     let unexplained: BTreeSet<&String> = ev
         .positions
         .iter()
@@ -939,12 +1013,12 @@ fn defer_unexplained(
         since.entry((*s).clone()).or_insert(now);
     }
     // Only when the position change is all that is wrong. With another code in the same reconcile (a mismatch) that reconcile
-    // is written, it becomes the next baseline, and a change left out of its codes would be absorbed without a verdict. A late
+    // is written, it becomes the next baseline, and a change left out of its codes would be absorbed without a verdict. A listed
     // fill does not hold that reconcile back either: it must say it is not OK (H4), and the fill's own wait goes on.
     let alone = ev.codes.iter().all(|c| *c == Code::PositionUnexplained);
     let waiting = alone
         && (holdings_may_lag || !unexplained.is_empty())
-        && since.values().all(|t| now.0 - t.0 < grace_ms);
+        && since.values().all(|t| in_grace(*t, cfg, now));
     if waiting {
         ev.codes.clear();
         ev.ok = true;

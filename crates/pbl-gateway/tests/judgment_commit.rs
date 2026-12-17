@@ -174,6 +174,7 @@ fn world(tag: &str) -> (Core, Vec<Event>) {
         now,
         unexplained_since: &BTreeMap::new(),
         late_orders: &BTreeMap::new(),
+        fill_waits: &BTreeMap::new(),
     });
     let kinds: Vec<_> = judged.events.iter().map(|e| e.kind()).collect();
     assert_eq!(
@@ -317,6 +318,7 @@ fn r8_a_fill_row_and_its_later_close_fold_the_same_live_and_after_a_restart() {
             now,
             unexplained_since: &BTreeMap::new(),
             late_orders: &BTreeMap::new(),
+            fill_waits: &BTreeMap::new(),
         });
         core.commit_all(now, &judged.events).unwrap();
         judged

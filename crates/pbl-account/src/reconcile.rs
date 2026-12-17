@@ -295,6 +295,19 @@ pub struct Baseline {
     pub order_fills: BTreeMap<String, u64>,
 }
 
+impl Baseline {
+    /// The fill of a listed order that the baseline holdings count as theirs. An order that is not in the baseline has none of it
+    /// there when it was created after the baseline; an older one had its fills in the baseline holdings already, as far as the
+    /// caller does not know better and adds what it first saw of the order to the baseline ([`missed_orders`]).
+    pub fn fill_of(&self, b: &BrokerOrder) -> u64 {
+        match self.order_fills.get(&b.order_id) {
+            Some(f) => *f,
+            None if b.ordered_at > self.at => 0,
+            None => b.filled_qty,
+        }
+    }
+}
+
 /// Net fill change of one symbol and the orders it comes from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Fills {
@@ -302,18 +315,11 @@ pub struct Fills {
     pub orders: Vec<String>,
 }
 
-/// Net fill change per symbol since the baseline, signed by side. An order not in the baseline counts in full only if
-/// it was created after the baseline; an older one had its fills in the baseline holdings already, as far as the caller does
-/// not know better and adds what it first saw of the order to the baseline ([`missed_orders`]).
+/// Net fill change per symbol since the baseline ([`Baseline::fill_of`]), signed by side.
 pub fn fill_deltas(baseline: &Baseline, broker: &[BrokerOrder]) -> BTreeMap<String, Fills> {
     let mut out: BTreeMap<String, Fills> = BTreeMap::new();
     for b in broker {
-        let before = match baseline.order_fills.get(&b.order_id) {
-            Some(f) => *f,
-            None if b.ordered_at > baseline.at => 0,
-            None => b.filled_qty,
-        };
-        let moved = to_i64(b.filled_qty) - to_i64(before);
+        let moved = to_i64(b.filled_qty) - to_i64(baseline.fill_of(b));
         if moved != 0 {
             let e = out.entry(b.symbol.clone()).or_default();
             e.net += if b.side == Side::Buy { moved } else { -moved };

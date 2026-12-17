@@ -43,8 +43,7 @@ async fn closed_after_it_was_recorded(days: i64) -> CheckReport {
 
     h.ctl.close_order(&id);
     h.advance(30 * 60_000);
-    let r = check(&h).await;
-    r
+    check(&h).await
 }
 
 #[tokio::test(flavor = "multi_thread")]

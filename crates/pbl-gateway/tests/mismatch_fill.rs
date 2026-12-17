@@ -196,6 +196,7 @@ async fn an_order_ack_moves_the_baseline_to_the_fill_the_lists_show_then() {
     h.gw.ack_position().unwrap();
 
     show(0);
+    h.advance(120_000); // the holdings had their time to show the fill of the mismatch (R7)
     let observed = h.count("ORDER_OBSERVED");
     clear(&h, &id).await;
     assert_eq!(h.count("ORDER_OBSERVED"), observed);
