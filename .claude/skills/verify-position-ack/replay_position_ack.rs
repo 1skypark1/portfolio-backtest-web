@@ -1,4 +1,4 @@
-//! Findings F1 to F4 (SKILL.md) on the real gateway. Copy this file to crates/pbl-gateway/tests/ to run it, and delete the copy
+//! The open findings of SKILL.md on the real gateway. Copy this file to crates/pbl-gateway/tests/ to run it, and delete the copy
 //! afterwards. The tests state the rule, so each fails while its finding is open.
 
 mod common;
@@ -49,37 +49,6 @@ async fn f1_an_ack_does_not_accept_a_change_that_no_reconcile_reported() {
     assert!(
         r.proposed.is_empty() || reported(&h, "SPY"),
         "a plan was proposed from the SPY split, which no RECONCILE reported: {:?}",
-        r.proposed
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn f2_an_order_read_on_both_lists_does_not_explain_a_change_twice() {
-    let h = start(Scenario::baseline_fixed(T0)).await;
-    h.gw.propose_target(target_3()).unwrap();
-    h.past_first_reconcile_grace();
-    h.check(CheckKind::Probe).await;
-    h.advance(1_000);
-    let id = h.ctl.inject_manual_order("SPY", "BUY", 2, "500.00");
-    h.advance(60_000);
-    assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(true));
-
-    // one share of the order fills, and one more share arrives with no order
-    h.ctl.fill_order(&id, 1, "500.00");
-    h.ctl.transfer_in("SPY", 1, "500.00");
-    // the third order-list read of a check is the OPEN list of `Broker::orders`; the order closes before CLOSED is read
-    h.ctl.reset_counts();
-    h.ctl.add_hook("/api/v1/orders", 3, false, move |c| {
-        c.close_order(&id);
-    });
-    h.advance(60_000);
-    h.check(CheckKind::Probe).await;
-
-    h.advance(30 * 60_000);
-    let r = h.check(CheckKind::Regular).await;
-    assert!(
-        r.proposed.is_empty() || reported(&h, "SPY"),
-        "a plan was proposed from a SPY transfer that the doubled fill explained away: {:?}",
         r.proposed
     );
 }

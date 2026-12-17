@@ -219,7 +219,7 @@ fn fill_info(o: &pbl_toss::Order) -> FillInfo {
     }
 }
 
-/// The lists as read: the reconcile rows plus the fill details by order id.
+/// The lists as read: the reconcile rows, one per order id, plus the fill details of the same reading by order id.
 #[derive(Clone, Debug, Default)]
 pub struct OrderLists {
     pub orders: Vec<BrokerOrder>,
@@ -585,7 +585,9 @@ impl Broker {
         Ok(out)
     }
 
-    /// The CLOSED list from `from` (KST day) to `to`, to the end (R4, R9: a list not read to the end is not used).
+    /// The OPEN list, then the CLOSED list from `from` (KST day) to `to`, to the end (R4, R9: a list not read to the end is not
+    /// used). These are separate reads, so an order that closes between them is on both, and one can also be on two pages of
+    /// CLOSED. The latest reading of an order replaces the earlier ones: its fills count once (R5).
     pub fn orders(
         &self,
         from_kst: &str,
@@ -594,10 +596,11 @@ impl Broker {
     ) -> Result<OrderLists, ReadFail> {
         let mut skew = SkewCheck::new(clock);
         let acct = self.account(&mut skew)?;
-        let mut out = OrderLists::default();
+        let mut rows: BTreeMap<String, BrokerOrder> = BTreeMap::new();
+        let mut fills: BTreeMap<String, FillInfo> = BTreeMap::new();
         for o in self.open_orders(acct, &mut skew)? {
-            out.fills.insert(o.order_id.clone(), fill_info(&o));
-            out.orders.push(order_to_broker(&o, ListKind::Open)?);
+            fills.insert(o.order_id.clone(), fill_info(&o));
+            rows.insert(o.order_id.clone(), order_to_broker(&o, ListKind::Open)?);
         }
         let mut cursor: Option<String> = None;
         for _ in 0..200 {
@@ -609,12 +612,16 @@ impl Broker {
             debug_assert!(q.status == QueryStatus::Closed);
             let page = skew.track(self.api.orders(acct, &q))?.value;
             for o in &page.orders {
-                out.fills.insert(o.order_id.clone(), fill_info(o));
-                out.orders.push(order_to_broker(o, ListKind::Closed)?);
+                fills.insert(o.order_id.clone(), fill_info(o));
+                rows.insert(o.order_id.clone(), order_to_broker(o, ListKind::Closed)?);
             }
             if !page.has_next {
                 skew.finish()?;
-                return Ok(out);
+                return Ok(OrderLists {
+                    orders: rows.into_values().collect(),
+                    fills,
+                    closes: BTreeMap::new(),
+                });
             }
             cursor = page.next_cursor.clone();
             if cursor.is_none() {
