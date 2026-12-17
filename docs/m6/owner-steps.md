@@ -151,7 +151,16 @@
       pblx resume --codes UNKNOWN_ORDER
       ```
 
-      `resume`이 `reconcile-not-ok`로 거절되면 2분 뒤에 `resume`만 다시 한다(체결이 보유에 들어오기를 기다리는 중이다). 그래도 거절되면 [런북](runbook.md#설치한-날의-첫-대사-l8-d5-보충)을 본다.
+      설치한 태그가 `m6-install-7` 이하이고 그 주문이 체결됐으면, `ack` 뒤 2분을 기다렸다가 `resume`을 한다(그 뒤 태그는 게이트웨이가 스스로 막는다).
+
+      `resume`이 `reconcile-not-ok`로 거절되면 2분 뒤에 `resume`만 다시 한다(체결이 보유에 들어오기를 기다리는 중이다). 또 거절되면 토스 앱에서 보유 수량이 내 주문대로인지 확인하고 아래를 한다. 수량이 다르면 ack하지 않고 멈춘다.
+
+      ```bash
+      pblx ack --position
+      pblx resume --codes UNKNOWN_ORDER
+      ```
+
+      그래도 거절되면 [런북](runbook.md#설치한-날의-첫-대사-l8-d5-보충)을 본다.
 
     - 그 밖의 코드면 `--redacted` 출력을 채팅에 붙여 넣고 멈춤.
 
