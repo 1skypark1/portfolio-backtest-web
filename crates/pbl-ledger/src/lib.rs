@@ -10,6 +10,7 @@
 
 use rusqlite::{Connection, OpenFlags, params};
 use sha2::{Digest, Sha256};
+use std::cell::Cell;
 use std::fmt;
 use std::fs;
 use std::io::Write;
@@ -542,6 +543,10 @@ pub struct Ledger {
     conn: Connection,
     dir: PathBuf,
     tip: Tip,
+    /// The last event whose commit returned, when its anchor write failed: what [`Ledger::retry_anchor`] still has to write. An
+    /// event whose commit reported an error is not taken, also when it is in the file: it may not survive a power loss (L3), and an
+    /// anchor ahead of the ledger refuses the next start.
+    unanchored: Cell<Option<(u64, Hash)>>,
 }
 
 /// What `open` found, for the gateway to log.
@@ -659,6 +664,7 @@ impl Ledger {
                 hash,
                 ts_ms: now_ms,
             },
+            unanchored: Cell::new(None),
         })
     }
 
@@ -758,6 +764,7 @@ impl Ledger {
                 conn,
                 dir: dir.to_path_buf(),
                 tip,
+                unanchored: Cell::new(None),
             },
             report,
         ))
@@ -801,10 +808,25 @@ impl Ledger {
         }
         let aseq = check_anchor(&self.dir, &self.conn, &tip)?;
         if aseq != tip.seq {
-            write_anchor(&self.dir, tip.seq, &tip.hash)
-                .map_err(|e| LedgerError::WriteFailed(format!("anchor: {e}")))?;
+            self.anchor(tip.seq, tip.hash)?;
         }
         Ok(())
+    }
+
+    /// Writes the anchor (L5), and remembers the event for [`Ledger::retry_anchor`] when that fails.
+    fn anchor(&self, seq: u64, hash: Hash) -> Result<(), LedgerError> {
+        let written = write_anchor(&self.dir, seq, &hash);
+        self.unanchored.set(written.is_err().then_some((seq, hash)));
+        written.map_err(|e| LedgerError::WriteFailed(format!("anchor: {e}")))
+    }
+
+    /// Tries the anchor write that failed after the last commit again. It adds no event, and it does nothing when the anchor is not
+    /// behind. Until it succeeds, the loss of the events after the anchor would go unseen at the next `open`.
+    pub fn retry_anchor(&self) -> Result<(), LedgerError> {
+        match self.unanchored.get() {
+            Some((seq, hash)) => self.anchor(seq, hash),
+            None => Ok(()),
+        }
     }
 
     /// Append one event (L2, L3, L5, L6). The event time is the later of `now_ms` and the previous event's time; a clock more
@@ -922,8 +944,7 @@ impl Ledger {
             hash: last_hash,
             ts_ms: ms,
         };
-        write_anchor(&self.dir, last_seq, &last_hash)
-            .map_err(|e| LedgerError::WriteFailed(format!("anchor: {e}")))?;
+        self.anchor(last_seq, last_hash)?;
         Ok(stored)
     }
 
