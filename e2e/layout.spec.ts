@@ -318,6 +318,10 @@ test.describe('wide desktop', () => {
     await open(page)
     await page.getByTestId(`tab-${tab}`).click()
     await expect(page.locator('.acct-col--side')).toBeVisible()
+    // A card still being read is a loading line that the answer replaces: measured while it is being replaced, it is a
+    // detached element at 0,0 (friction log F57).
+    await expect(page.locator('.acct-cols').getByText('읽는 중입니다')).toHaveCount(0)
+    // Only now can a failed read have drawn its box.
     await expect(page.getByTestId('gateway-error')).toHaveCount(0)
     // The wrappers are display: contents below 1440 (no box of their own), so the columns are measured by their first card.
     const main = await rect(page, '.acct-col--main > *')
