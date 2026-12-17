@@ -2,6 +2,32 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-12-17 · #80 PR CI와 check:data 상태, 작업 이슈 잠금 (Claude Sonnet 5.5 high, Orca 워커)
+
+- 한 일: 공개 전환용 CI 파일을 만들었다. 저장소가 비공개인 동안 모든 job이 건너뛰어지고(`github.event.repository.private == false`), 로컬 병합 게이트(`ops/merge-lock.sh`)는 그대로다(없애는 것은 #85). 문서는 [`docs/harness/ci.md`](harness/ci.md): 필수 검사 이름, 저장소 설정, 신뢰 경계, #84에서 볼 목록.
+  - `.github/workflows/ci.yml`: `secrets`(gitleaks 8.30.1, 전체 이력), `linux`(타입 검사, vitest, pytest, 도구 테스트, cargo-deny, 공개 빌드와 `dist/data` 없음), `macos`(`test:rust`, e2e). 액션은 모두 SHA로 고정하고 권한은 `contents: read`뿐이다. 옛 CI의 버전·해시·캐시를 가져왔다.
+  - `.github/workflows/data-gate.yml`: 데이터·엔진 경로(`ops/paths.sh`의 `data_path` 한 곳, 기준 브랜치의 사본)를 바꾼 PR은 소유자 계정이 올린 `check-data` 상태(설명의 트리가 머리 커밋의 트리와 같아야 한다)가 있어야 `data-gate` 커밋 상태가 success가 된다. `pull_request_target`(과 PR 번호를 받는 `workflow_dispatch`)에서 돌고 PR의 코드는 받지도 돌리지도 않는다. `statuses: write`는 이 job만 가진다.
+  - `.github/workflows/lock-owner-issues.yml`: 소유자가 연 이슈를 잠근다(`issues: write`만).
+  - `ops/post-check-data-status.sh`: 원본 체크아웃에서 그 커밋의 트리에 정확히 맞는 `check-data` 통과 표시가 있을 때만 상태를 올리고, 그 커밋의 열린 PR마다 `data-gate`를 다시 돌리게 한다. 워크트리와 GitHub가 아닌 원격은 거부한다. `ops/paths.sh`의 문서 전용 목록에 `docs/harness/ci.md`를 예외로 더했다(시험이 읽는다).
+  - `ops/ci-workflow.test.mjs` 24개(워크플로의 구조, 고정, 권한, 로컬 게이트와의 대응, 고정 버전, `data-gate`와 상태 스크립트의 셸을 가짜 `gh`로, jq 필터를 샘플 JSON으로). 파일을 일부러 망가뜨려 시험이 실제로 잡는지 봤다.
+- 결정(지휘 세션, 2026-12-17): 재검토에서 PR이 자기 `ci.yml`에 이름이 `data-gate`인 가짜 job을 더하면 필수 검사를 속일 수 있다는 지적이 나왔다. `data-gate`를 job이 아니라 기준 브랜치의 워크플로가 올리는 커밋 상태로 바꿨다. GitHub 문서가 "검사와 커밋 상태의 이름이 같으면 필수일 때 둘 다 통과해야 한다"고 한다(링크는 ci.md). 쓰기 권한이 있는 브랜치는 막지 못한다는 신뢰 경계를 ci.md에 적었다.
+- 분류: 까다로움(게이트). 1차 검토: 차단 2, 수정 권장 1. Standards 차단 1(시험 픽스처 `README.md`가 추적 파일이라 docs-only 가드가 실패했다. 새 파일이 추적되기 전에는 가려져 워크트리의 `check`가 통과했었다), 냄새 4건은 세지 않았다. Spec 차단 1(PR이 자기 `ci.yml`에서 `data-gate`를 고쳐 통과시킬 수 있음), 수정 권장 1(상태를 올릴 때 아직 도는 실행은 재실행되지 않음). 그 밖의 사소한 지적(주석 한 줄, 도구 캐시 한계, 문서의 옛 SHA, 범위 밖의 `workflow_dispatch`·자동 병합 권고·재실행)은 고치거나 문서에 적었다. 재검토 1: 첫 차단은 고쳐졌고 새 차단 1(위 가짜 동명 job, 분류 missed-first-pass)이 나와 지휘 세션에 보고했고, 위 결정대로 고쳤다. 재검토 2(새 reviewer): 차단 0, 비차단 3(머리 커밋 API 읽기 실패 때 상태가 없을 수 있음, 오류 상태 주석, 문서의 옛 재실행 설명)을 고쳤다. data-auditor는 데이터·엔진 경로가 아니라 돌리지 않았다.
+- 게이트: 원본 체크아웃 `npm run check` 통과(#79·#81까지 합친 `develop` 위의 최종 트리): Vitest 1072 통과·2 건너뜀, Rust 779 통과·무시 0, pytest 983 통과·건너뜀 0, 도구 299 통과·건너뜀 0. 앞서 워크트리의 `check`도 통과했다(Vitest 43, pytest 30 건너뜀: 실제 데이터). 데이터·엔진 경로(`ops/paths.sh`의 `data_path`)를 바꾸지 않아 `check:data`는 돌리지 않았다.
+- 재검토 뒤의 고침: 비차단 지적을 고친 부분(pending 선게시, 캐시 키 이름)을 좁은 범위로 새 reviewer에게 보였다. 차단 0, 비차단 3(옮겨 간 머리 커밋과 머리 읽기 실패의 시험, 머리 SHA 형식 확인)을 고쳤다. `origin/develop`(#79의 push 검사)과의 `ops/paths.sh` 문서 전용 예외 충돌은 두 예외(`README.md`, `docs/harness/ci.md`)를 모두 두었다.
+- 보지 못한 것: **워크플로를 한 번도 실행하지 않았다.** 비공개 저장소이고 Actions 분이 한정돼서다. 실제 러너에서의 `taiki-e/install-action`(macOS의 `wasm-bindgen-cli`), Linux의 `npm run test:tools`(2026-12-01 뒤 추가된 시험은 Linux에서 돌린 적이 없다), GitHub macOS 러너의 e2e(F57의 3건), 가짜 동명 job이 실제로 막히는지, `pull_request_target`에서 `github.sha`가 어느 브랜치인지, 포크 커밋에서 `commits/<sha>/pulls`가 PR을 돌려주는지는 #84가 본다(목록은 ci.md). 필수 검사 이름은 공개 뒤에 건다(비공개인 동안은 상태가 올라오지 않는다).
+- 남는 위험: PR은 자기 `ci.yml`의 `secrets`·`linux`·`macos`와 `.gitleaks.toml`·`deny.toml`을 고칠 수 있다. 검토로 막는다(외부 PR은 실행 승인과 병합 전에 사람이 `.github/`를 본다). 쓰기 권한이 있는 브랜치는 `data-gate`를 막지 못한다. `cargo-deny`·`wasm-bindgen-cli`는 실행마다 받는다(F35형 장애에 약하다).
+- 마찰: [F58](harness/friction-log.md)(새 파일이 추적되기 전에는 docs-only 가드가 못 본다), [F59](harness/friction-log.md)(push 전 gitleaks가 캐시 키 줄을 비밀값으로 읽어, 원격에 올린 적 없는 커밋을 새 브랜치에 그 줄 없이 다시 만들었다. 면제는 더하지 않았고 캐시 키에서 해시를 뺐다). 결정: 위 `data-gate` 커밋 상태, 새 브랜치로 다시 만들기(지휘 세션). `data-gate` 수정 뒤의 재검토는 차단 0이었다.
+
+## 2026-12-17 · #79 push 전 유출 검사, gitignore 보강, MIT 라이선스 (Claude Sonnet 5.5 high, Orca 워커)
+
+- 한 일: pre-push 훅이 `develop`·`main` 규칙을 지난 모든 ref(새 브랜치, 기존 브랜치, 태그)의 새 커밋을 `.githooks/push-leak-check.sh`로 검사한다. ① gitleaks: 커밋 변경과 커밋 메시지. 없거나 실패하거나 찾으면 거부. ② 저장소 밖 단어 목록(`PBL_PUSH_BLOCKLIST`, 기본 `~/Documents/pbl-private/push-blocklist.txt`): 추가된 줄, 바뀐 파일 경로, 커밋 메시지, 작성자·커미터, 주석 태그 메시지, ref 이름. 목록이 없으면 경고하고 gitleaks만 돈다. 목록을 읽을 수 없거나 패턴이 깨졌으면 거부한다. 거부 문구는 커밋과 위치만 알리고, 경로나 ref 이름 자체가 목록에 걸리면 번호로만 알린다.
+- 새 커밋의 정의: `git ls-remote`가 알려 주는 원격 ref에서 닿지 않는 커밋. 로컬 원격 추적 ref는 믿지 않는다(1차 검토에서 오래된 추적 ref가 옛 이력을 가리는 것을 재현했다). 원격보다 뒤처진 클론은 더 많이 검사해 거부할 수 있고 문구가 `git fetch`를 권한다.
+- 그 밖에: `.gitignore`에 키·인증서·로그·CSV·압축·덤프와 `private/`, 추적 파일이 걸리지 않는다는 시험. MIT `LICENSE`와 README 라이선스 줄. M5 소유자 순서와 런북에서 실계좌 결과를 남기는 줄만 저장소 밖 폴더(`~/Documents/pbl-private/m5-results.md`)를 가리키게 고쳤다. `ops/paths.sh`에 `README.md`를 코드 예외로 더했다(`ops/push-guard.test.mjs`가 라이선스 줄을 읽어, 문서 전용 가드가 요구했다). `ops/merge-lock.test.mjs`는 소유자의 실제 목록을 읽지 않도록 `PBL_PUSH_BLOCKLIST`를 임시 경로로 둔다.
+- 하지 않은 것(소유자 결정): pre-commit 검사, AGENTS.md와 검토 항목의 실계좌 기록 규칙. **활성 목록 파일은 만들지 않았다.** 지금 켜면 진행 중인 다른 워커의 push가 막히므로 지휘 세션이 전환 때 만든다. 훅은 원본 체크아웃의 절대 경로로 모든 워크트리에 걸려 있어 이 병합 순간부터 다른 워커의 push에도 적용된다(목록이 없는 동안은 gitleaks만이고, 시험 24개 중 새 브랜치·기존 브랜치·최신 상태·`--tags` push가 통과한다).
+- 시험: `ops/push-guard.test.mjs` 24개(임시 저장소와 bare origin에서 실제 `git push`, 실제 gitleaks 포함). 1차 검토 뒤에 더한 것: 보낼 것이 없는 push(git이 훅에 빈 입력을 준다), 오래된 추적 ref, 빈 파일·공백 경로·삭제 파일, UTF-8이 아닌 줄과 NUL, 메시지의 표지 흉내, 닻 패턴, ls-remote 실패.
+- 분류: 까다로움(가드·훅), 1차 검토: 차단 3, 수정 권장 9(두 축의 같은 지적은 한 번만 센다). Standards 차단 1(보낼 것이 없는 push가 거부됨, 이 변경이 만든 회귀), 수정 권장 9(공백 경로·빈 파일, 다른 시험이 소유자 목록을 읽음, 전역 gitignore 영향, 문구·잉여 변수·중복 등). Spec 차단 3(오래된 추적 ref, 비UTF-8 줄, 같은 빈 입력 회귀)과 경미 5. 모두 고쳤다. 재검토(새 reviewer): 차단 0, 권장 5. 권장 중 닻 패턴으로 경로가 출력되는 것, ls-remote 오류 숨김, `cat-file` 한 번씩 실행, `git fetch` 안내는 고쳤고, C 로케일에서 한글 대괄호 패턴이 바이트 클래스로 바뀌는 것은 받아들였다(거부 쪽으로만 틀린다).
+- 원본 체크아웃 `npm run check` 통과(#81 두 번째 병합까지 합친 `develop` 위): Vitest 1072 통과·2 건너뜀, Rust 779 통과·무시 0, pytest 983 통과·건너뜀 0, 도구 275 통과·건너뜀 0(실제 데이터 검사 4/4 통과). 데이터·엔진 경로를 바꾸지 않아 `check:data`는 돌리지 않았다. 워크트리의 `check`도 통과했다(Vitest 43·pytest 30 건너뜀: 실제 데이터). 병합 게이트의 나머지(e2e, cargo-deny, `build:public`, gitleaks)는 `ops/merge-lock.sh push`가 돌리고 통과해야 push된다.
+- 보지 못한 것·남은 위험: `git push --no-verify`는 훅 전체를 건너뛴다(실수를 막는 장치이고 경계가 아니다). gitleaks가 PATH에 없는 셸에서는 모든 push가 거부된다(의도). 이진 파일은 텍스트로 읽지만 압축 파일 안은 보지 않는다. 단어 목록을 켠 뒤 옛 이력이 있는 저장소에서 새 브랜치를 올리면 옛 이력 전체가 걸려 거부된다(전환의 의도된 효과). 실제 목록으로 한 시험은 없다(목록이 아직 없다).
 ## 2026-12-17 · #81 다시 열어 두 번째로 읽고 남은 것 제거 (Claude Sonnet 5.5 high, Orca 워커)
 
 - 계기: 지휘가 #81을 다시 열었다. 추적된 모든 `.md`를 읽기 전용 에이전트가 처음부터 끝까지 읽어 단어 목록에 안 잡힌 문장을 찾았다. 값은 이 기록에 적지 않는다.

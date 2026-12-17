@@ -73,7 +73,7 @@ M5는 소유자가 직접 실행하는 마일스톤이다([ROADMAP](../ROADMAP.m
   npm test
   ```
 
-  **`claude/m5-kit` 브랜치는 쓰지 않는다.** 첫 커밋에 멈춰 있어 `--reveal`과 강화된 프로브 가드가 없다. 이미 그 브랜치로 만든 워크트리는 그 안에서 `git fetch origin`과 `git checkout --detach origin/main`을 한 뒤 `npm ci`와 `npm test`를 다시 돌린다. 워크트리의 `out/`과 `toss-read/config.local.json`은 워크트리 안에 남는다. **`results.md`는 워크트리 안이 아니라 원본 체크아웃의 `docs/m5/results.md`(또는 별도 `claude/*` 브랜치)에 쓴다.** 워크트리를 치울 때 안에 둔 기록이 사라지지 않게 하기 위해서다.
+  **`claude/m5-kit` 브랜치는 쓰지 않는다.** 첫 커밋에 멈춰 있어 `--reveal`과 강화된 프로브 가드가 없다. 이미 그 브랜치로 만든 워크트리는 그 안에서 `git fetch origin`과 `git checkout --detach origin/main`을 한 뒤 `npm ci`와 `npm test`를 다시 돌린다. 워크트리의 `out/`과 `toss-read/config.local.json`은 워크트리 안에 남는다. **`results.md`는 워크트리 안이 아니라 저장소 밖 `~/Documents/pbl-private/m5-results.md`에 쓴다.** 워크트리를 치울 때 안에 둔 기록이 사라지지 않게 하고, 실계좌 결과가 git에 올라갈 길을 없애기 위해서다.
 
   `tools/m5-probe`의 테스트는 루트 `npm run check`에 들어가지 않는다. 이 폴더에서 `npm test`로 따로 돌린다.
 
@@ -448,7 +448,7 @@ c는 패스키가 iCloud 키체인에 들어 있어 컨텍스트와 무관하게
      rm -rf device-check/.state out
      ```
 
-     워크트리로 받았다면, 필요한 기록이 원본 체크아웃의 `docs/m5/results.md`(또는 별도 `claude/*` 브랜치)에 옮겨졌는지 먼저 확인한 뒤 워크트리를 치운다(원본 체크아웃의 브랜치는 건드리지 않는다). 남은 파일을 눈으로 확인한다.
+     워크트리로 받았다면, 필요한 기록이 저장소 밖 `~/Documents/pbl-private/m5-results.md`에 옮겨졌는지 먼저 확인한 뒤 워크트리를 치운다(원본 체크아웃의 브랜치는 건드리지 않는다). 남은 파일을 눈으로 확인한다.
 
      ```bash
      cd <저장소 위치>
@@ -479,7 +479,7 @@ c는 패스키가 iCloud 키체인에 들어 있어 컨텍스트와 무관하게
 
 ## 부록 A. `results.md` 양식
 
-아래를 원본 체크아웃(또는 별도 `claude/*` 브랜치)의 `docs/m5/results.md`로 복사해 채운다. 워크트리 안에서 채우지 않는다. 빈 칸은 빈 채로 두지 말고 "측정 안 함"과 이유를 적는다. 키·토큰·금액·IP(해시나 지문 포함)·계좌 식별자·실제 장비 이름과 tailnet 이름·푸시 구독 주소는 쓰지 않는다. 장비 이름은 `host-a.<tailnet>.ts.net`처럼 가린다. 값이 아닌 필드 이름, 상태 코드, 횟수, 시간만 쓴다.
+아래를 저장소 밖 `~/Documents/pbl-private/m5-results.md`로 복사해 채운다. 워크트리 안에서 채우지 않는다. 빈 칸은 빈 채로 두지 말고 "측정 안 함"과 이유를 적는다. 키·토큰·금액·IP(해시나 지문 포함)·계좌 식별자·실제 장비 이름과 tailnet 이름·푸시 구독 주소는 쓰지 않는다. 장비 이름은 `host-a.<tailnet>.ts.net`처럼 가린다. 값이 아닌 필드 이름, 상태 코드, 횟수, 시간만 쓴다.
 
 ````markdown
 # M5 결과
