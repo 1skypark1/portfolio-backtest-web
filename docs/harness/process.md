@@ -292,11 +292,11 @@ Paradev 이전의 절차다. 소유자가 데스크톱 앱에서 지휘해야 �
 
 소유자의 전역 pstack 설정에 있는 `agy …` 값은 Antigravity CLI로 도는 Gemini 좌석이다. 실행기는 `~/.claude/scripts/agy-seat.sh`이고 [`.agents/hooks.json`](../../.agents/hooks.json)이 없는 폴더에서는 시작하지 않는다(2026-12-17 소유자 지시로 더했다).
 
-- **가드:** agy는 `.claude/settings.json`도 그 훅도 읽지 않는다. 그래서 [`.claude/hooks/agy-hook.mjs`](../../.claude/hooks/agy-hook.mjs)가 도구 호출마다 그 deny 목록과 Bash 훅 둘(모델·effort, `pkill`)을 적용한다. deny 목록은 `settings.json` 한 곳에만 있고, 읽지 못하는 모양의 규칙이 생기면 호출을 모두 거부한다. 판단할 수 없는 호출도 거부한다.
-- **실제 데이터:** 좌석이 읽은 것은 Google로 간다. 일간 시계열의 외부 전송은 승인 항목이므로 좌석은 실제 데이터가 없는 워크트리에서만 돈다. 원본 체크아웃에서는 모든 호출을 거부하고, 워크트리에서도 원본의 `data/`와 `public/data` 경로를 거부한다. 좌석의 폴더 인자에는 늘 워크트리를 준다.
-- **한계:** 실수를 막는 장치이지 경계가 아니다. 셸 변수나 `cd`로 만든 경로는 보지 못한다. 브리프에도 금지 항목을 적는다.
+- **가드:** agy는 `.claude/settings.json`도 그 훅도 읽지 않는다. 그래서 [`.claude/hooks/agy-hook.mjs`](../../.claude/hooks/agy-hook.mjs)가 도구 호출마다 그 deny 목록과 Bash 훅 둘(모델·effort, `pkill`)을 적용한다. deny 목록은 `settings.json` 한 곳에만 있다. agy는 1.5.25부터 훅이 오류로 끝나면 호출을 **허용**한다. 그래서 훅은 판단할 수 없는 호출과 읽지 못하는 모양의 deny 규칙을 종료 코드 0의 deny로 거부하고, `node`가 뜨지 않으면 등록된 명령이 직접 deny를 낸다. 시간 초과(60초)만은 막지 못한다. 좌석은 자기 가드 파일(`.agents/`, `.claude/settings.json`, `.claude/hooks/`)을 도구로 쓰지 못한다.
+- **실제 데이터:** 좌석이 읽은 것은 Google로 간다. 일간 시계열의 외부 전송은 승인 항목이므로 좌석은 실제 데이터가 없는 워크트리에서만 돈다. 원본 체크아웃에서는 모든 호출을 거부하고, 워크트리에서도 원본의 `data/`·`public/`·`dist/`와, 재귀로 읽으면 그것까지 닿는 원본 루트와 그 상위 폴더를 거부한다. 좌석의 폴더 인자에는 늘 워크트리를 준다. Gemini 한도가 0%면 실행기가 같은 폴더에서 Codex로 바꿔 돌리고 그때는 이 훅이 걸리지 않으므로, 워크트리를 주는 것이 두 경우 모두의 장치다.
+- **한계:** 실수를 막는 장치이지 경계가 아니다. 셸 변수, 글롭, 심볼릭 링크, 명령 안의 `cd`로 만든 경로, 셸로 가드 파일을 고치는 명령, `BypassSandbox` 인자는 보지 못한다. 브리프에도 금지 항목을 적는다.
 - **구현자로는 쓰지 않는다.** Orca의 `agy …` 구현자는 [Orca 세션](#orca-세션)대로 시작하지 않는다.
-- 2026-12-17 탐침(agy 1.5.32, gemini-4-neon medium, 읽기 좌석): `git log`와 `AGENTS.md` 읽기는 통과했고 `pkill`, `~/.ssh`, 원본 `data/` 읽기는 거부됐다.
+- 2026-12-17 탐침(agy 1.5.32, gemini-4-neon medium, 읽기 좌석): `git log`와 `AGENTS.md` 읽기는 통과했고 `pkill`, `~/.ssh`, 원본 `data/` 읽기는 거부됐다. 훅이 읽지 못하는 deny 규칙을 넣은 임시 워크트리에서는 모든 호출이 거부됐다. 실행기가 "does not list"로 빠지는 일이 간헐적으로 있다. 다시 부르면 된다.
 
 ## 같은 체크아웃의 다른 세션
 

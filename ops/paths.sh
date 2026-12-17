@@ -3,7 +3,7 @@
 
 # Paths no gate reads: docs/, *.md and .claude/, except docs/CONTRACT.md (pytest reads it), docs/harness/worker-brief.md
 # (tools/worker-brief.mjs reads its template, and its test renders it), .claude/settings.json
-# (tools/require-model-effort.test.mjs and tools/refuse-pattern-kill.test.mjs) and .claude/hooks/ (the same tests run
+# (tools/require-model-effort.test.mjs, tools/refuse-pattern-kill.test.mjs and tools/agy-hook.test.mjs) and .claude/hooks/ (the same tests run
 # the hooks). A push that changes only these runs gitleaks and no other gate (merge-lock.sh). This case is the only
 # list: ops/docs-only-guard.test.mjs fails when code a gate runs names a docs-only file, so a new read is added here
 # (friction log F31, #37).

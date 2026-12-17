@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ../.claude/hooks/agy-hook.mjs",
+            "command": "node ../.claude/hooks/agy-hook.mjs || printf '%s' '{\"decision\":\"deny\",\"reason\":\"agy-hook.mjs did not run, so no call is allowed. Report it to the owner.\"}'",
             "timeout": 60
           }
         ]

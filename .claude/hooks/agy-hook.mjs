@@ -3,15 +3,17 @@
  * (docs/harness/process.md "Gemini 좌석"). agy reads neither .claude/settings.json nor its hooks, so this applies both:
  *   - the `permissions.deny` list of .claude/settings.json, read from that file so there is one list
  *   - the Bash hooks require-model-effort.mjs and refuse-pattern-kill.mjs
- *   - no call in a checkout that is not a linked worktree, and none that names the original checkout's data/ or
- *     public/data: the seat sends what it reads to Google, and the real series leave this Mac only with the owner's
- *     approval (AGENTS.md)
+ *   - no call in a checkout that is not a linked worktree, and none that names the original checkout itself, a folder
+ *     above it, or its data/, public/ or dist/: the seat sends what it reads to Google, and the real series leave this
+ *     Mac only with the owner's approval (AGENTS.md)
+ *   - no write to the files that make up this guard
  *
- * agy sends `{ hookEventName, cwd, toolCall: { name, args } }` on stdin and reads `{ decision: 'deny', reason }` on stdout;
- * no output lets the call run and a nonzero exit refuses it. So whatever this file cannot judge, it refuses (exit 1).
- * `run_command` (`CommandLine`) is judged as Bash. Every string argument of any other tool, except the text a write or
- * edit carries, is judged as a path. Like the deny list itself it stops mistakes and is not a boundary: a path built by
- * a shell variable or `cd` is not seen. */
+ * agy sends `{ hookEventName, cwd, toolCall: { name, args } }` on stdin and reads `{ decision: 'deny', reason }` on stdout.
+ * Since agy 1.5.25 a hook that fails (nonzero exit, timeout, bad JSON) lets the call run. So whatever this file cannot
+ * judge it denies with exit 0, and the registered command prints a deny itself when node does not run at all.
+ * A shell command is judged as Bash and each of its words that holds a slash as a path; every string argument of any
+ * other tool, except the text a write or edit carries, is judged as a path. Like the deny list itself it stops mistakes
+ * and is not a boundary: a path built by a shell variable, a glob, a symlink or `cd` inside the command is not seen. */
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -21,23 +23,43 @@ import { decide as modelEffort } from './require-model-effort.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TEXT_ARGS = new Set(['Content', 'Target', 'Replacement', 'toolSummary']);
+const GUARD_FILES = ['.agents', '.claude/settings.json', '.claude/settings.local.json', '.claude/hooks'];
 
-const globToRegExp = (glob) => new RegExp(`^${glob.split(/\*+/).map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\S]*')}$`);
+/** Whether `path` is `folder` or lies in it. macOS file names ignore case, so this does too. */
+const within = (path, folder) => `${path}/`.toLowerCase().startsWith(`${folder}/`.toLowerCase());
 
-/** The deny list split into command globs and path globs (`~/x` and `//x` made absolute). Any other rule shape is an
- * error when it names Bash, Read or Edit, so a new rule is never skipped in silence. */
+/** Whether the pieces occur in `text` in this order (a `*piece*piece*` glob, in linear time). */
+function inOrder(text, pieces) {
+  let at = 0;
+  for (const piece of pieces) {
+    const found = text.indexOf(piece, at);
+    if (found < 0) return false;
+    at = found + piece.length;
+  }
+  return true;
+}
+
+/** The deny list split into command globs (`*a*b*`) and folders (`~/x/**`, `//x/**`; a `*` inside stands for one name).
+ * Any other rule except an MCP tool's is an error, so a rule this file cannot apply is never skipped in silence. */
 export function denyRules(settings, home = homedir()) {
-  const commands = [], paths = [];
+  const commands = [], folders = [];
   for (const rule of settings.permissions.deny) {
     const [, tool, glob] = /^(Bash|Read|Edit)\((.+)\)$/s.exec(rule) ?? [];
-    if (tool === 'Bash') commands.push({ rule, test: globToRegExp(glob) });
-    else if (tool && /^(~\/|\/\/)/.test(glob)) {
-      const path = glob.startsWith('~/') ? join(home, glob.slice(2)) : glob.slice(1);
-      paths.push({ rule, test: globToRegExp(path), folder: path.replace(/\/\*\*$/, '') });
-    } else if (/^(Bash|Read|Edit)\b/.test(rule)) throw new Error(`cannot read the deny rule ${rule}`);
+    if (tool === 'Bash' && /^\*.*[^:]\*$/s.test(glob)) commands.push({ rule, pieces: glob.split('*').filter(Boolean) });
+    else if ((tool === 'Read' || tool === 'Edit') && /^(~\/|\/\/)[^?[\]{}]*[^/*]\/\*\*$/.test(glob)) {
+      const path = glob.slice(0, -3);
+      const names = (path.startsWith('~/') ? join(home, path.slice(2)) : path.slice(1)).split('/');
+      if (names.some((name) => name !== '*' && name.includes('*'))) throw new Error(`cannot read the deny rule ${rule}`);
+      folders.push({ rule, names });
+    } else if (!rule.startsWith('mcp__')) throw new Error(`cannot read the deny rule ${rule}`);
   }
-  return { commands, paths };
+  return { commands, folders };
 }
+
+const inFolder = (path, names) => {
+  const parts = path.toLowerCase().split('/');
+  return names.every((name, i) => (name === '*' ? Boolean(parts[i]) : parts[i] === name.toLowerCase()));
+};
 
 /** The original checkout of a linked worktree, or null when `root` is not one (its .git is a directory). */
 export function originalCheckout(root) {
@@ -46,50 +68,70 @@ export function originalCheckout(root) {
   return dirname(dirname(dirname(resolve(root, readFileSync(git, 'utf8').replace(/^gitdir:\s*/, '').trim()))));
 }
 
+/** Every string in a tool's arguments, with the name of the argument that holds it. */
 function* strings(value, key = '') {
-  if (TEXT_ARGS.has(key)) return;
-  if (typeof value === 'string') yield value;
+  if (typeof value === 'string') yield [key, value];
   else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) yield* strings(v, Array.isArray(value) ? key : k);
 }
 
 /** The reason to refuse an agy event, or null. */
-export function refusal(event, { rules, original, home = homedir() }) {
+export function refusal(event, { rules, original, root = ROOT, home = homedir() }) {
+  if (event.hookEventName !== 'PreToolUse') throw new Error(`unknown event ${event.hookEventName}`);
   if (original === null) {
     return 'An Antigravity seat runs only in a linked worktree, which has no real data (docs/harness/process.md "Gemini 좌석").';
   }
   const { name, args = {} } = event.toolCall;
+  if (typeof name !== 'string') throw new Error('a tool call without a name');
+  if (name === 'run_command' && typeof args.CommandLine !== 'string') throw new Error('run_command without a CommandLine');
   const denied = (rule) => `.claude/settings.json denies this (${rule}); see AGENTS.md "권한". Do not reach it another way.`;
-  const data = [join(original, 'data'), join(original, 'public', 'data')];
-  const dataReason = 'The original checkout\'s real data does not leave this Mac without the owner\'s approval (AGENTS.md "권한").';
-  if (name === 'run_command') {
-    const command = args.CommandLine;
-    if (typeof command !== 'string') throw new Error('run_command without a CommandLine');
+  let cwd = typeof event.cwd === 'string' && event.cwd ? event.cwd : root;
+  if (typeof args.Cwd === 'string' && args.Cwd) cwd = resolve(cwd, args.Cwd);
+
+  const judgePath = (text) => {
+    let local = text;
+    if (/^file:\/\//i.test(text)) { try { local = decodeURIComponent(text.slice(7)); } catch { local = text.slice(7); } }
+    const path = resolve(cwd, local.replace(/^~(?=\/|$)/, home));
+    for (const { rule, names } of rules.folders) if (inFolder(path, names)) return denied(rule);
+    if ((path !== '/' && within(original, path)) || ['data', 'public', 'dist'].some((folder) => within(path, join(original, folder)))) {
+      return 'The original checkout holds the real data, which does not leave this Mac without the owner\'s approval (AGENTS.md "권한"). Read the worktree\'s own copy of the file.';
+    }
+    return null;
+  };
+  const judgeCommand = (command) => {
+    const spaced = command.replace(/[ \t]+/g, ' ');
+    for (const { rule, pieces } of rules.commands) if (inOrder(command, pieces) || inOrder(spaced, pieces)) return denied(rule);
+    const plain = command.replace(/\\(.)/g, '$1').replace(/["']/g, '').replace(/(^|[\s=:])(?:\$HOME|\$\{HOME\})(?=\/|\s|$)/g, '$1~');
+    for (const word of plain.split(/[\s;|&()<>=,{}`]+/)) {
+      if (!word.includes('/') && word !== '..' && word !== '~') continue;
+      const reason = judgePath(word);
+      if (reason) return reason;
+    }
     const bash = { tool_name: 'Bash', tool_input: { command } };
-    for (const { rule, test } of rules.commands) if (test.test(command)) return denied(rule);
-    const plain = command.replace(/\\ /g, ' ').replace(/(^|[\s"'=:])(?:~|\$HOME|\$\{HOME\})(?=\/)/g, (_, before) => before + home);
-    for (const { rule, folder } of rules.paths) if (!folder.includes('*') && plain.includes(folder)) return denied(rule);
-    if (data.some((folder) => plain.includes(folder))) return dataReason;
     return modelEffort(bash) ?? patternKill(bash);
-  }
-  const cwd = typeof event.cwd === 'string' && event.cwd ? event.cwd : ROOT;
-  for (const text of strings(args)) {
-    const path = resolve(cwd, text.replace(/^file:\/\//, '').replace(/^~(?=\/)/, home));
-    for (const { rule, test, folder } of rules.paths) if (test.test(path) || path === folder) return denied(rule);
-    if (data.some((folder) => path === folder || path.startsWith(`${folder}/`))) return dataReason;
+  };
+
+  const writes = 'Content' in args || 'Replacement' in args;
+  const inside = judgePath(cwd);
+  if (inside) return inside;
+  for (const [key, text] of strings(args)) {
+    if (TEXT_ARGS.has(key)) continue;
+    const reason = key === 'CommandLine' || /command/i.test(name) ? judgeCommand(text) : judgePath(text);
+    if (reason) return reason;
+    if (writes && GUARD_FILES.some((file) => within(resolve(cwd, text), join(root, file)))) {
+      return 'A seat does not change the guards it runs under (.agents/, .claude/settings.json, .claude/hooks/); report the change you want.';
+    }
   }
   return null;
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+  let reason;
   try {
     const event = JSON.parse(readFileSync(0, 'utf8'));
-    if (event.hookEventName === 'PreToolUse') {
-      const rules = denyRules(JSON.parse(readFileSync(join(ROOT, '.claude', 'settings.json'), 'utf8')));
-      const reason = refusal(event, { rules, original: originalCheckout(ROOT) });
-      if (reason) process.stdout.write(JSON.stringify({ decision: 'deny', reason }));
-    }
+    const rules = denyRules(JSON.parse(readFileSync(join(ROOT, '.claude', 'settings.json'), 'utf8')));
+    reason = refusal(event, { rules, original: originalCheckout(ROOT) });
   } catch (error) {
-    console.error(`agy-hook: could not judge this call (${error.message}); refused. Report it to the owner.`);
-    process.exit(1);
+    reason = `agy-hook could not judge this call (${error.message}), so it is refused. Report it to the owner.`;
   }
+  if (reason) process.stdout.write(JSON.stringify({ decision: 'deny', reason }));
 }
