@@ -115,7 +115,7 @@ M6 설계 결정 D1~D12, M4a 팔레트·슬라이더·점선·기본 테마, 세
 - **데이터는 git이 지켜 주지 않는다.** 사람이 검토한 이력 기준선(`data/normalized/history_baseline*.parquet`)과 원본 캐시는 GitHub에 올라가지 않아 이 Mac이 유일한 사본이다. 소유자 결정으로 외장 디스크 백업은 하지 않는다. 잃으면 업데이트가 멈출 뿐 값을 되살리지는 못한다.
 - **소량 수치의 권리는 확인하지 않았다.** 공개 저장소에도 그대로 두는 것은 소유자 결정(#78)이고, 법적 판단은 아니다.
 - **새 클론은 실제 데이터를 검사하지 못한다.** `ops/release-check.sh`의 클론은 합성 데이터 테스트까지만 증명하고 실제 데이터 테스트를 건너뛴다. 실제 데이터 검증은 로컬 `npm run check:data`의 몫이다.
-- **E2E는 `npm run check`에 없다.** 합성 픽스처의 Playwright 34건(완료 흐름 1, 레이아웃·창 크기)은 `npm run test:e2e`가 돌린다. 코드 push마다 `merge-lock.sh push`가, 릴리스 태그 설치 전에는 `release-check.sh`가 돌린다. 입력 지연 실측(`perf:e2e`)은 게이트에 넣지 않았다. WebKit(iPad)은 아직 보지 못했다.
+- **E2E는 `npm run check`에 없다.** 합성 픽스처의 Playwright 34건(완료 흐름 1, 레이아웃·창 크기)은 `npm run test:e2e`가 돌린다. PR과 `develop` push마다 CI의 `macos`가, 릴리스 태그 설치 전에는 `release-check.sh`가 돌린다. 입력 지연 실측(`perf:e2e`)은 게이트에 넣지 않았다. WebKit(iPad)은 아직 보지 못했다.
 - **deny는 문자열 패턴이다.** `.claude/settings.json`의 소유자 전용 명령 패턴은 커밋 메시지와 `grep`의 같은 문구, `cargo test -p pbl ack` 같은 시험 필터도 막는다. 시험 이름과 커밋 문구에서 이 문자열을 피하거나 메시지를 파일로 넘긴다. 실행 중인 세션에는 다시 시작할 때까지 적용되지 않는다.
 - **CI와 로컬 게이트가 함께 있다(#85까지).** `check:data`는 이 Mac의 원본 체크아웃에서만 돌고 CI는 그 상태만 확인한다. `data-gate` 상태가 올라오지 않으면 같은 이름의 job으로 필수 검사가 채워질 수 있다([CI](harness/ci.md)). 전체 이력 비밀 검사는 CI의 `secrets`가, 새 클론 설치는 릴리스 전 확인이 맡는다.
 - **주문 기능 빌드 금지는 아직 문서 규칙뿐이다.** 주문 코드가 처음 생길 때 강제한다(로드맵 "선행 변경").
