@@ -542,10 +542,11 @@ async fn a_fill_that_has_waited_does_not_wait_again_for_the_next_one() {
     }
 }
 
-/// The first check reads the holdings again for ten seconds, so the ledger has its `RECONCILE` ten seconds after the observation
-/// (L6). The wait runs from the observation, with or without a restart.
+/// The first check reads the holdings again for ten seconds after the lists, so the ledger has its `RECONCILE` ten seconds after the
+/// fill was seen (L6). The wait runs from when the lists had been read. After a restart only the time of the record is known, so it
+/// is those ten seconds longer, never shorter.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_slow_first_reconcile_waits_from_its_observation() {
+async fn a_slow_first_reconcile_does_not_wait_shorter_after_a_restart() {
     const SLOW: i64 = 10_000;
     for restart in [false, true] {
         let h = started().await;
@@ -561,7 +562,7 @@ async fn a_slow_first_reconcile_waits_from_its_observation() {
         assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(false));
         ack_order(&h, &id).await;
         let h = if restart { h.restart() } else { h };
-        h.advance(119_000 - SLOW);
+        h.advance(if restart { 119_000 } else { 119_000 - SLOW });
         refused(&h).await;
         h.advance(1_000);
         resume(&h)

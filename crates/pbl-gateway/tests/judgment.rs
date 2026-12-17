@@ -22,9 +22,10 @@ use pbl_account::target::{Policy, Rule, Target, TargetAsset};
 use pbl_account::time::{Millis, TradingDate};
 use pbl_gateway::broker::{FillInfo, Observation, OrderLists, ReadFail};
 use pbl_gateway::judgment::{
-    ChangeWait, CloseAsk, FillWaits, PlanJudgment, PlanJudgmentInput, ReconcileJudgment,
-    ReconcileJudgmentInput, check_record, closes_to_ask, judge_observation, judge_plan,
-    judge_read_failure, judge_reads, judge_reconcile, judge_settlement, judge_target, order_window,
+    ChangeWait, CloseAsk, FillWait, FillWaits, ListedChange, PlanJudgment, PlanJudgmentInput,
+    ReconcileJudgment, ReconcileJudgmentInput, check_record, closes_to_ask, judge_observation,
+    judge_plan, judge_read_failure, judge_reads, judge_reconcile, judge_settlement, judge_target,
+    order_window,
 };
 use pbl_gateway::view::LedgerView;
 use pbl_notify::Kind as Notify;
@@ -649,7 +650,7 @@ fn r8_a_close_that_arrives_later_is_added_to_the_fill_row_written_before() {
         diff_vs_close_bp: None,
     });
     let view = reconciled(
-        &[("AAA", 7)],
+        &[("AAA", 5)],
         vec![
             ("2000-01-03T14:50:00.000Z", ext),
             ("2000-01-03T14:50:00.000Z", fill),
@@ -2331,7 +2332,7 @@ fn r4_the_closed_list_window_starts_a_day_before_the_last_reconcile_and_ends_a_d
  {
     // reconciled on 2000-01-03 (New York); now is 2000-01-05 23:30 in Seoul
     let view = reconciled(&[("AAA", 5)], vec![]);
-    let w = order_window(&view, t("2000-01-05T14:30:00.000Z"));
+    let w = order_window(&view, &FillWaits::new(), t("2000-01-05T14:30:00.000Z"));
     assert_eq!(
         (w.from_kst.as_str(), w.to_kst.as_str()),
         ("2000-01-02", "2000-01-06")
@@ -2351,7 +2352,7 @@ fn r4_a_live_order_older_than_the_last_reconcile_widens_the_window_back_to_its_d
     });
     let view = reconciled(&[("AAA", 5)], vec![("2000-01-03T14:40:00.000Z", live)]);
     assert_eq!(
-        order_window(&view, t("2000-01-05T14:30:00.000Z")).from_kst,
+        order_window(&view, &FillWaits::new(), t("2000-01-05T14:30:00.000Z")).from_kst,
         "1999-12-29"
     );
 }
@@ -2374,7 +2375,7 @@ fn closed_order(id: &str, filled: u64, ordered_at: &str) -> Event {
 }
 
 fn window_from(view: &LedgerView) -> String {
-    order_window(view, t("2000-01-05T14:30:00.000Z")).from_kst
+    order_window(view, &FillWaits::new(), t("2000-01-05T14:30:00.000Z")).from_kst
 }
 
 #[test]
@@ -2391,6 +2392,46 @@ fn r4_an_order_whose_fill_is_not_in_the_baseline_widens_the_window_to_its_kst_da
         view.apply(view.head_seq + 1, t("2000-01-03T15:00:00.000Z"), &ev);
     }
     assert_eq!(window_from(&view), "2000-01-02");
+}
+
+/// The baseline has the fill, so the ledger alone does not hold the window open.
+#[test]
+fn r4_an_order_whose_fill_waits_widens_the_window_to_its_kst_day_until_the_wait_is_over() {
+    let mut view = reconciled(
+        &[("AAA", 5)],
+        vec![("2000-01-03T14:40:00.000Z", old_closed_order(2))],
+    );
+    let at = t("2000-01-03T15:00:00.000Z");
+    let snap = snapshot_at("2000-01-03T15:00:00.000Z", &[("AAA", 5)]);
+    let reconcile = Event::Reconcile(ReconcileEvent {
+        snapshot_hash: hash_of(&snap),
+        ok: true,
+        codes: vec![],
+        positions: vec![],
+        cash_delta_usd: Decimal::ZERO,
+        unrecorded_fills: BTreeMap::from([("L8".to_string(), 2)]),
+    });
+    for ev in [snapshot_event(&snap), reconcile] {
+        view.apply(view.head_seq + 1, at, &ev);
+    }
+    let window = |ids: &[&str]| {
+        let wait = FillWait {
+            since: at,
+            began_for: ListedChange::NewFill,
+            ambiguous: false,
+        };
+        let waits: FillWaits = ids
+            .iter()
+            .map(|id| (id.to_string(), BTreeMap::from([(2, wait)])))
+            .collect();
+        order_window(&view, &waits, t("2000-01-05T14:30:00.000Z")).from_kst
+    };
+    assert_eq!(window(&[]), "2000-01-02");
+    assert_eq!(window(&["X1"]), "1999-12-31");
+    // an order that only the first reconcile saw (L8): the ledger has no day for it, so as far back as that one read
+    assert_eq!(window(&["X1", "L8"]), "1999-12-26");
+    // one that the ledger has nothing of, because the write failed, must not open the window back to the start of the ledger
+    assert_eq!(window(&["LOST"]), "2000-01-02");
 }
 
 #[test]
@@ -2475,7 +2516,7 @@ fn r4_a_matched_order_widens_the_window_to_the_day_of_its_plan() {
             (later, observed(OrderState::Filled, 3)),
         ],
     );
-    let w = order_window(&view, t("2000-01-06T15:10:00.000Z"));
+    let w = order_window(&view, &FillWaits::new(), t("2000-01-06T15:10:00.000Z"));
     assert_eq!(w.from_kst, "2000-01-03");
 }
 
@@ -2483,7 +2524,7 @@ fn r4_a_matched_order_widens_the_window_to_the_day_of_its_plan() {
 fn r4_before_any_reconcile_the_window_covers_the_week_before_the_creation_day() {
     // created on 2000-01-03: seven days, and one for the New York trading days
     let view = fold(&[genesis()]);
-    let w = order_window(&view, t(TAKEN));
+    let w = order_window(&view, &FillWaits::new(), t(TAKEN));
     assert_eq!(
         (w.from_kst.as_str(), w.to_kst.as_str()),
         ("1999-12-26", "2000-01-04")
@@ -2493,15 +2534,26 @@ fn r4_before_any_reconcile_the_window_covers_the_week_before_the_creation_day() 
 #[test]
 fn h3_reads_stop_for_a_halt_that_stops_reads_and_otherwise_read_the_target_symbols() {
     let (view, _) = planning_world(vec![]);
-    let reads = judge_reads(&view, &[], t(TAKEN));
+    let reads = judge_reads(&view, &[], &FillWaits::new(), t(TAKEN));
     assert!(!reads.stopped);
     assert_eq!(reads.symbols, ["AAA", "BBB"]);
-    assert_eq!(reads.window, order_window(&view, t(TAKEN)));
-    assert!(judge_reads(&view, &[Code::AuthInvalid], t(TAKEN)).stopped);
-    assert!(judge_reads(&view, &[Code::IpNotAllowed], t(TAKEN)).stopped);
-    assert!(!judge_reads(&view, &[Code::PositionUnexplained], t(TAKEN)).stopped);
+    assert_eq!(
+        reads.window,
+        order_window(&view, &FillWaits::new(), t(TAKEN))
+    );
+    assert!(judge_reads(&view, &[Code::AuthInvalid], &FillWaits::new(), t(TAKEN)).stopped);
+    assert!(judge_reads(&view, &[Code::IpNotAllowed], &FillWaits::new(), t(TAKEN)).stopped);
     assert!(
-        judge_reads(&fold(&[genesis()]), &[], t(TAKEN))
+        !judge_reads(
+            &view,
+            &[Code::PositionUnexplained],
+            &FillWaits::new(),
+            t(TAKEN)
+        )
+        .stopped
+    );
+    assert!(
+        judge_reads(&fold(&[genesis()]), &[], &FillWaits::new(), t(TAKEN))
             .symbols
             .is_empty()
     );

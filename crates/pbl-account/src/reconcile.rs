@@ -64,7 +64,9 @@ pub enum Finding {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OrderCheck {
-    /// Orders whose state moved legally, with the new state.
+    /// Orders that get an order event, with the state it records: those that moved legally, and those that the lists show with the
+    /// ledger's own fill again after they last showed another one (a mismatch). Without the event only a `RECONCILE` would say so,
+    /// and a check that waits (R7) writes none.
     pub updates: Vec<(String, Tracked)>,
     pub findings: Vec<(String, Finding)>,
 }
@@ -84,7 +86,7 @@ pub fn check_ledger_orders(
         match by_id.get(l.order_id.as_str()) {
             Some(b) => match apply_observation(Some(l.tracked), &b.observed()) {
                 Ok(next) => {
-                    if next != l.tracked {
+                    if next != l.tracked || b.filled_qty != l.listed_fill {
                         out.updates.push((l.order_id.clone(), next));
                     }
                 }
@@ -316,7 +318,10 @@ pub struct Fills {
 }
 
 /// Net fill change per symbol since the baseline ([`Baseline::fill_of`]), signed by side.
-pub fn fill_deltas(baseline: &Baseline, broker: &[BrokerOrder]) -> BTreeMap<String, Fills> {
+pub fn fill_deltas<'a>(
+    baseline: &Baseline,
+    broker: impl IntoIterator<Item = &'a BrokerOrder>,
+) -> BTreeMap<String, Fills> {
     let mut out: BTreeMap<String, Fills> = BTreeMap::new();
     for b in broker {
         let moved = to_i64(b.filled_qty) - to_i64(baseline.fill_of(b));
@@ -330,10 +335,13 @@ pub fn fill_deltas(baseline: &Baseline, broker: &[BrokerOrder]) -> BTreeMap<Stri
 }
 
 /// The orders that the baseline did not see although they were placed before it, with the fill they show now.
-pub fn missed_orders(baseline: &Baseline, broker: &[BrokerOrder]) -> BTreeMap<String, u64> {
+pub fn missed_orders<'a>(
+    baseline: &Baseline,
+    broker: impl IntoIterator<Item = &'a BrokerOrder>,
+) -> BTreeMap<String, u64> {
     let mut out: BTreeMap<String, u64> = BTreeMap::new();
     for b in broker
-        .iter()
+        .into_iter()
         .filter(|b| b.ordered_at <= baseline.at && !baseline.order_fills.contains_key(&b.order_id))
     {
         let filled = out.entry(b.order_id.clone()).or_default();
@@ -434,6 +442,9 @@ pub struct ReconcileInput<'a> {
     /// `(planId, legNo)` already matched by `MANUAL_MATCHED` events.
     pub matched_legs: &'a BTreeSet<(String, u32)>,
     pub broker_orders: &'a [BrokerOrder],
+    /// Orders of the ledger that the lists do not show now, as they last showed them. Only R5 reads them: their fill is compared with
+    /// the baseline's like that of a listed order, because the next baseline takes it.
+    pub unlisted_orders: &'a [BrokerOrder],
     /// The previous reconcile's observation. `None` makes this observation the first.
     pub baseline: Option<&'a Baseline>,
     pub holdings_now: &'a BTreeMap<String, u64>,
@@ -473,7 +484,8 @@ pub fn reconcile(input: &ReconcileInput<'_>) -> ReconcileOutput {
     }
     let (positions, cash) = match input.baseline {
         Some(base) => {
-            let fills = fill_deltas(base, input.broker_orders);
+            let last_shown = input.broker_orders.iter().chain(input.unlisted_orders);
+            let fills = fill_deltas(base, last_shown);
             let rows = explain_positions(base, input.holdings_now, &fills);
             if rows.iter().any(|r| r.delta_qty != r.explained_qty) {
                 codes.push(Code::PositionUnexplained);
@@ -1182,6 +1194,7 @@ mod tests {
                 plans: &[],
                 matched_legs: &BTreeSet::new(),
                 broker_orders: &[],
+                unlisted_orders: &[],
                 baseline: Some(&b),
                 holdings_now: holdings,
                 usd_cash_now: Decimal::parse("90").unwrap(),
@@ -1209,6 +1222,7 @@ mod tests {
             plans: &[],
             matched_legs: &BTreeSet::new(),
             broker_orders: &[],
+            unlisted_orders: &[],
             baseline: None,
             holdings_now: &moved,
             usd_cash_now: Decimal::ZERO,
@@ -1260,6 +1274,7 @@ mod tests {
             plans: &[],
             matched_legs: &BTreeSet::new(),
             broker_orders: &broker,
+            unlisted_orders: &[],
             baseline: Some(&base()),
             holdings_now: &BTreeMap::new(),
             usd_cash_now: Decimal::ZERO,
@@ -1271,10 +1286,15 @@ mod tests {
             .iter()
             .map(|(id, filled)| (id.as_str(), *filled))
             .collect();
-        assert_eq!(
-            named,
-            [("BACK", 0), ("CAND", 4), ("CLOSED", 1), ("TAKEN", 2)]
-        );
+        assert_eq!(named, [("CAND", 4), ("CLOSED", 1), ("TAKEN", 2)]);
+        // the lists are back at the ledger's own fill: an order event says so, also when no `RECONCILE` is written (R7)
+        let events: Vec<&str> = out
+            .order_check
+            .updates
+            .iter()
+            .map(|(id, _)| id.as_str())
+            .collect();
+        assert_eq!(events, ["MOVED", "BACK"]);
     }
 
     #[test]

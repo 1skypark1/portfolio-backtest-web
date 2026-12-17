@@ -229,6 +229,8 @@ pub struct OrderLists {
     /// Official closes (A21) of the days a fill may be compared with, by `(symbol, trading day)`. Filled in by the check only
     /// when the close exists, i.e. after the day's close; empty otherwise.
     pub closes: BTreeMap<(String, TradingDate), Decimal>,
+    /// When the last page had arrived, so every fill in `orders` had been seen (R7). Filled in by the check.
+    pub read_at: Millis,
 }
 
 fn order_to_broker(o: &pbl_toss::Order, list: ListKind) -> Result<BrokerOrder, ReadFail> {
@@ -626,6 +628,7 @@ impl Broker {
                     fills,
                     seen_open,
                     closes: BTreeMap::new(),
+                    read_at: Millis::default(),
                 });
             }
             cursor = page.next_cursor.clone();

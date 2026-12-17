@@ -145,6 +145,8 @@ async fn after_a_restart_the_order_is_still_read_until_its_share_arrives() {
     let r = check_after(&h, 10_000).await;
     assert!(r.reconcile_deferred, "{r:?}");
     assert_eq!(r.plan_hash, None);
+    // no wait is in memory when this check asks for the lists; placed on 2026-10-26 in Seoul
+    assert_eq!(closed_read_from(&h), "2026-10-26");
 
     holdings_get(&h, 1);
     let r = check_after(&h, HALF_AN_HOUR).await;
