@@ -1059,14 +1059,10 @@ fn r7_a_change_out_of_its_wait_is_reported_while_a_late_fill_still_waits() {
 
     // the owner accepts BBB at once; AAA's holding still has its time
     run.next(j, "2000-01-03T15:03:00.000Z", &held);
-    let hash = hash_of(&run.snap);
-    run.view.apply(
-        run.view.head_seq + 1,
-        run.now,
-        &Event::PositionAck(PositionAck {
-            snapshot_hash: Some(hash),
-        }),
-    );
+    let ack = Event::PositionAck(PositionAck {
+        snapshot_hash: None,
+    });
+    run.view.apply(run.view.head_seq + 1, run.now, &ack);
     let j = run.judge();
     assert!(j.deferred);
     run.next(j, "2000-01-03T15:04:00.000Z", &held);

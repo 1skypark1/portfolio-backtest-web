@@ -137,15 +137,12 @@ async fn p12_a_skipped_plan_is_not_announced_again_until_the_breached_set_change
     // SPY far above its band as well: a different set, so it is announced again
     h.ctl.set_holding("SPY", 40, "480");
     h.advance(30 * 60_000);
-    let r = h.check(CheckKind::Probe).await; // the holding change needs a reconcile baseline first
-    assert!(
-        r.codes.is_empty()
-            || r.codes.contains(&Code::PositionUnexplained)
-            || r.codes.contains(&Code::ReconcileStale),
-        "{:?}",
-        r.codes
-    );
-    h.gw.ack_position().ok();
+    // the holding change has no order: it waits (R7), is reported, and the owner accepts it
+    assert!(h.check(CheckKind::Probe).await.reconcile_deferred);
+    h.advance(30 * 60_000);
+    assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(false));
+    assert!(h.gw.core.lock().unwrap().view.halt.position_unexplained);
+    h.gw.ack_position().unwrap();
     h.advance(30 * 60_000);
     let r = h.check(CheckKind::Regular).await;
     assert_eq!(r.proposed.len().min(1), 1, "{:?}", r.codes);
