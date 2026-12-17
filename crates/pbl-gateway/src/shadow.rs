@@ -252,8 +252,10 @@ pub fn report(core: &Core, now: Millis, days: &[TradingDay], replay_diffs: Optio
     for c in v.checks.iter().filter(|c| in_window(c.at)) {
         count_blocks(c, &mut blocks);
         // a probe before the open or a look after the close reads the broker but does not plan: it does not make the day checked
-        if c.open && !c.codes.iter().any(|x| INCOMPLETE.contains(x)) {
-            done_days.insert(nytime::ny_date(c.at));
+        if let Some(day) = c.open_day
+            && !c.codes.iter().any(|x| INCOMPLETE.contains(x))
+        {
+            done_days.insert(day);
         }
     }
     // D5 supplement 2: the first day is the first trading day that opens after the start (an install on a Korean morning is an
