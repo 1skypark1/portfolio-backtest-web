@@ -232,6 +232,38 @@ fn count_checks(core: &pbl_gateway::core::Core) -> usize {
         .count()
 }
 
+/// The resume begins while a halt has the lock, so it waits for the lock at its very first look at the state. The halt finds an
+/// `OWNER_HALT` in force and adds no event. When the resume gets the lock, the halt is already over, and it still wins.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_halt_that_gets_the_lock_before_a_resume_that_began_earlier_refuses_it() {
+    let (h, clock) = halted_with_a_step_clock().await;
+    let resuming: Arc<Mutex<Option<JoinHandle<_>>>> = Arc::default();
+    let (gw, out) = (h.gw.clone(), resuming.clone());
+    // the halt reads the clock once, under the lock: there the resume begins, and the halt goes on only after that
+    let begin_a_resume = move || {
+        assert!(gw.core.try_lock().is_err(), "the halt holds the lock");
+        let (begun, has_begun) = std::sync::mpsc::channel();
+        *out.lock().unwrap() = Some(std::thread::spawn(move || {
+            let request = gw.begin_resume();
+            begun.send(()).unwrap();
+            request.run(&[Code::OwnerHalt], false)
+        }));
+        let waited = has_begun.recv_timeout(std::time::Duration::from_secs(30));
+        waited.expect("a resume begins without waiting for the lock");
+    };
+    clock.arm(1, Box::new(begin_a_resume));
+
+    assert_eq!(h.gw.owner_halt(HaltBy::OwnerPhone), Ok(()));
+
+    let resuming = resuming.lock().unwrap().take().unwrap();
+    let resumed = tokio::task::spawn_blocking(move || resuming.join().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resumed.err(), Some(halted_meanwhile()));
+    assert_eq!(h.halt_codes(), vec![Code::OwnerHalt]);
+    assert_eq!(h.count("RESUME"), 0);
+}
+
 /// The real token control, which runs something once while a resume gets its one new token (H5). That is before the check, and the
 /// resume holds no lock.
 struct AtReissue {

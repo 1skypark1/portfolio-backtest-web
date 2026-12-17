@@ -20,6 +20,7 @@ use pbl_account::order::{Origin, rebase};
 use pbl_account::plan_state::{PlanState, transition};
 use pbl_account::target::Target;
 use pbl_account::time::Millis;
+use std::sync::atomic::Ordering;
 
 /// A request that was understood and refused. `reason` is a fixed identifier (never free text with data in it).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,7 +51,7 @@ impl Gateway {
     pub fn owner_halt(&self, by: HaltBy) -> Result<(), Refusal> {
         let mut core = self.core.lock().unwrap();
         let now = self.clock.now();
-        core.owner_halt_requests += 1;
+        self.owner_halt_requests.fetch_add(1, Ordering::SeqCst);
         if core.all_halt_codes().contains(&Code::OwnerHalt) {
             return Ok(());
         }
@@ -291,12 +292,28 @@ impl Gateway {
         commit_action(&mut core, now, &events)
     }
 
-    /// H4/H5: lift a halt. Refuses before it touches the broker when the request itself cannot pass; then makes the one read
-    /// and the new reconcile the conditions ask for, and commits `RESUME` only if every condition holds. A halt that the owner
-    /// asks for after the first look at the state wins: either it is seen under the lock that the `RESUME` is committed in, and
-    /// the resume is refused, or it gets that lock after the commit and is a new `HALT`.
+    /// H4/H5: lift a halt. [`Gateway::begin_resume`] and [`ResumeRequest::run`] in one call.
     pub fn resume(
         &self,
+        codes: &[Code],
+        confirm_single_issuer: bool,
+    ) -> Result<CheckReport, Refusal> {
+        self.begin_resume().run(codes, confirm_single_issuer)
+    }
+
+    /// The moment a resume begins. It takes no lock, so that a resume which has to wait for one has begun before a halt that
+    /// overtakes it there. A halt that the owner asks for from here on wins: either it is seen under the lock that the `RESUME` is
+    /// committed in, and the resume is refused, or it gets that lock after the commit and is a new `HALT`.
+    pub fn begin_resume(&self) -> ResumeRequest<'_> {
+        ResumeRequest {
+            gw: self,
+            halt_requests: self.owner_halt_requests.load(Ordering::SeqCst),
+        }
+    }
+
+    fn run_resume(
+        &self,
+        halt_requests: u64,
         codes: &[Code],
         confirm_single_issuer: bool,
     ) -> Result<CheckReport, Refusal> {
@@ -309,11 +326,10 @@ impl Gateway {
             write_test_ok: true,
             clock_ok: true,
         };
-        let halt_requests = {
+        {
             let core = self.core.lock().unwrap();
             resume_check(&core.view.halt, codes, &all_true).map_err(map_refusal)?;
-            core.owner_halt_requests
-        };
+        }
         // H5: one new token, and only with the owner's confirmation
         if codes.contains(&Code::AuthInvalid) {
             let token = self.token.lock().unwrap().clone();
@@ -336,7 +352,7 @@ impl Gateway {
             );
         }
         let mut core = self.core.lock().unwrap();
-        if core.owner_halt_requests != halt_requests {
+        if self.owner_halt_requests.load(Ordering::SeqCst) != halt_requests {
             return refuse(Some(Code::OwnerHalt), "halted-meanwhile");
         }
         // after the check, whose events have the time of its reads
@@ -374,6 +390,22 @@ impl Gateway {
             })],
         )?;
         Ok(report)
+    }
+}
+
+/// A resume that has begun and holds no lock yet.
+pub struct ResumeRequest<'a> {
+    gw: &'a Gateway,
+    /// [`Gateway::owner_halt_requests`] when it began.
+    halt_requests: u64,
+}
+
+impl ResumeRequest<'_> {
+    /// Refuses before it touches the broker when the request itself cannot pass; then makes the one read and the new reconcile the
+    /// conditions ask for, and commits `RESUME` only if every condition holds.
+    pub fn run(self, codes: &[Code], confirm_single_issuer: bool) -> Result<CheckReport, Refusal> {
+        self.gw
+            .run_resume(self.halt_requests, codes, confirm_single_issuer)
     }
 }
 

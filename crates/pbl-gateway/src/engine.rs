@@ -25,6 +25,7 @@ use pbl_account::snapshot::Snapshot;
 use pbl_account::time::{Millis, TradingDate};
 use pbl_notify::Kind as Notify;
 use std::collections::BTreeMap;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, RwLock};
 
 /// What the owner's `--confirm-single-issuer` unlocks: one new token (H5).
@@ -71,6 +72,11 @@ pub struct CheckReport {
 
 pub struct Gateway {
     pub core: Mutex<Core>,
+    /// How many times the owner asked for a halt since the start, the repeated ones that write no event included. A resume
+    /// compares it to see a halt that came after it began (H4). It changes and is compared under the `core` lock, but a resume
+    /// reads it first without that lock, as a halt can get the lock before a resume that waits for it. In memory: a restart ends
+    /// the resume too.
+    pub(crate) owner_halt_requests: AtomicU64,
     pub broker: RwLock<Option<Arc<Broker>>>,
     pub token: Mutex<Option<Arc<dyn TokenControl>>>,
     pub clock: Arc<dyn GwClock>,
@@ -103,6 +109,7 @@ impl Gateway {
     ) -> Gateway {
         Gateway {
             core: Mutex::new(core),
+            owner_halt_requests: AtomicU64::new(0),
             broker: RwLock::new(None),
             token: Mutex::new(None),
             clock,
