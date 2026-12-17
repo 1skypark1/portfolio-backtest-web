@@ -32,7 +32,8 @@ Broken == {
   "mismatch-keeps-ledger-fill",   \* apply_reconcile: after a mismatch the baseline has the fill of the order events (F4, #77)
   "listed-fill-not-in-ledger",    \* RECONCILE without unrecordedFills: the listed fill is in the view only and a restart loses it
   "unlisted-order-loses-fill",    \* apply_reconcile: an order that is off the lists goes back to the fill of the order events
-  "window-forgets-waiting-fill"   \* order_window: a closed order whose fill the baseline lacks can be too old to be read (F5, #86)
+  "window-forgets-waiting-fill",  \* order_window: a closed order whose fill the baseline lacks can be too old to be read (F5, #86)
+  "absent-ack-empties-baseline"   \* LedgerView::apply: the ack of an order off the lists sets its baseline fill to zero (F7, #89)
 }
 ASSUME Variant \in {"code"} \cup Broken
 ASSUME OrderSymbol \in Symbols /\ Faults \in BOOLEAN
@@ -56,7 +57,7 @@ VARIABLES
   wentBack,    \* the lists contradicted themselves (once)
   (* the ledger: survives a crash *)
   orderFill,   \* OrderRec.tracked.filled_qty, what the order events say; NotListed when the ledger does not know the order
-  listedFill,  \* LedgerView.order_fills, what the lists last showed: the order events and RECONCILE.unrecordedFills
+  listedFill,  \* LedgerView.order_fills, what the lists last showed: the order events but ABSENT, and RECONCILE.unrecordedFills
   orderState,  \* its OrderState: "none", "live" (ACCEPTED, PARTIAL), "filled", "closed" (CLOSED_*), "absent"
   base,        \* LedgerView.baseline
   lastSnap,    \* LedgerView.last_snapshot
@@ -158,16 +159,19 @@ CheckReadsHoldings ==  \* broker.observe
    earlier one. The CLOSED list is read from a day on (order_window, R4): early enough for every order placed after the last
    reconcile, for every order that is live in the ledger and for every order whose last listed fill is not the baseline's
    (oldest_unbaselined_order_kst_day). Any other closed order can be too old for one read and back on a later one, when the window
-   gets wider again. *)
+   gets wider again. An order ack reads back to the day of its order as well (ack_window, O10), so it finds every closed order. *)
+TooOldForCheck ==
+  /\ base.snap.placed /\ orderState # "live"
+  /\ listedFill = base.orderFill \/ Variant = "window-forgets-waiting-fill"
+
 ReadsOpen ==
   /\ seenFill' = IF listClosed THEN NotListed ELSE listFill
   /\ seenClosed' = FALSE /\ secondRowFill' = NotListed
-ReadsClosed ==
+ReadsClosed(tooOld) ==
   \/ /\ listClosed
      /\ seenFill' = listFill /\ seenClosed' = TRUE
      /\ secondRowFill' = IF Variant = "lists-not-merged" THEN seenFill ELSE NotListed
-  \/ /\ ~listClosed \/ (base.snap.placed /\ orderState # "live"
-                        /\ (listedFill = base.orderFill \/ Variant = "window-forgets-waiting-fill"))
+  \/ /\ ~listClosed \/ tooOld
      /\ UNCHANGED <<seenFill, seenClosed, secondRowFill>>
 
 CheckReadsOpen ==  \* broker.orders, the OPEN list
@@ -175,7 +179,7 @@ CheckReadsOpen ==  \* broker.orders, the OPEN list
   /\ UNCHANGED <<firstSeen, broker, ledger, memHalt, obs, deferred, ghosts>>
 
 CheckReadsClosed ==  \* broker.orders, the CLOSED list to its end
-  /\ pc = "open-read" /\ pc' = "lists-read" /\ ReadsClosed
+  /\ pc = "open-read" /\ pc' = "lists-read" /\ ReadsClosed(TooOldForCheck)
   /\ UNCHANGED <<firstSeen, broker, ledger, memHalt, obs, deferred, ghosts>>
 
 EndCheck ==
@@ -233,9 +237,10 @@ Unexplained ==
   IF Variant = "baseline-not-read" THEN {}
   ELSE {s \in Symbols : Holding(obs, s) - Holding(base.snap, s) # Explained(s)}
 
-(* The wait of track_late_orders for a fill that the holdings may lack. Wider than the code, which waits only for the fill that a
-   missed order first showed, and goes on waiting when the order drops off the lists or gets into the baseline meanwhile. *)
-LateFill == base.snap.placed
+(* The wait for a listed fill that the holdings may lack (Gateway.fill_waits: track_late_orders, track_fill_waits, ack_order). Wider
+   than the code, which waits only for a fill that a missed order first showed, that runs ahead of the holdings or that an order ack
+   saw first. It goes on when the order drops off the lists or its fill gets into the baseline meanwhile. *)
+FillMayLead == placed
 (* Off the lists, the entry stays while its wait runs and is dropped after it. *)
 NextFirstSeen ==
   IF seenFill = NotListed /\ base.orderFill = NotListed THEN {firstSeen, NotListed} ELSE {FirstSeen}
@@ -264,7 +269,7 @@ CheckReconciles ==  \* judge_reconcile with defer_unexplained, committed as one 
   /\ pc = "reconcile"
   /\ \E finding \in FindingChoices, c \in Commits :
      (* R7: the wait of each symbol can end at any check, because listGraceSec and the time between checks are left open *)
-     \E waiting \in IF (Unexplained # {} \/ LateFill) /\ ~finding THEN BOOLEAN ELSE {FALSE} :
+     \E waiting \in IF (Unexplained # {} \/ FillMayLead) /\ ~finding THEN BOOLEAN ELSE {FALSE} :
        LET written == ~waiting \/ Variant = "wait-writes-reconcile"
            verdict == IF waiting \/ (Variant = "mismatch-hides-position" /\ finding) THEN {} ELSE Unexplained
            ok == verdict = {} /\ ~finding
@@ -317,8 +322,8 @@ CheckEnds ==  \* judge_plan, record_plan, finish_check
 -----------------------------------------------------------------------------
 (* The owner, at the Mac. *)
 
-OwnerAcksPosition ==  \* Gateway::ack_position: takes the core lock but not check_gate, and has no precondition on blocked
-  /\ CoreFree
+OwnerAcksPosition ==  \* Gateway::ack_position: takes the core lock but not check_gate; refused when no report is in force (#87)
+  /\ CoreFree /\ blocked
   /\ \E c \in Commits :
        /\ memHalt' = MemHaltAfter(c)
        /\ IF InForce(c)
@@ -335,7 +340,7 @@ OwnerAckOrderReadsOpen ==  \* Gateway::ack_order up to the OPEN list of broker.o
   /\ UNCHANGED <<firstSeen, broker, ledger, memHalt, obs, deferred, ghosts>>
 
 OwnerAckOrderReadsClosed ==
-  /\ pc = "ack-open" /\ pc' = "ack-order" /\ ReadsClosed
+  /\ pc = "ack-open" /\ pc' = "ack-order" /\ ReadsClosed(FALSE)
   /\ UNCHANGED <<firstSeen, broker, ledger, memHalt, obs, deferred, ghosts>>
 
 OwnerAckOrderCommits ==  \* the O10 rebase and the ORDER_ACKs, one transaction
@@ -343,14 +348,17 @@ OwnerAckOrderCommits ==  \* the O10 rebase and the ORDER_ACKs, one transaction
   /\ \E c \in Commits :
        /\ memHalt' = MemHaltAfter(c)
        /\ IF InForce(c)
-          THEN /\ orderFill' = Shares(seenFill) /\ listedFill' = Shares(seenFill)
+          THEN /\ orderFill' = Shares(seenFill)
                /\ orderState' = IF seenFill = NotListed THEN "absent" ELSE StateOf(seenFill, seenClosed)
-               /\ base' = [base EXCEPT !.orderFill = Shares(seenFill)]
+               (* an order off the lists keeps the fill that they last showed, in the baseline too *)
+               /\ IF seenFill = NotListed /\ Variant # "absent-ack-empties-baseline"
+                  THEN UNCHANGED <<listedFill, base>>
+                  ELSE listedFill' = Shares(seenFill) /\ base' = [base EXCEPT !.orderFill = Shares(seenFill)]
                /\ ackDue' = FALSE
                /\ blocked' = (blocked /\ Variant # "order-ack-lifts-block")
-               (* the owner accepts the fills of the order as the lists show them *)
-               /\ reported' = [reported EXCEPT !.listed = Shares(seenFill)]
-               /\ accepted' = [accepted EXCEPT !.listed = Shares(seenFill)]
+               (* the owner accepts the fills of the order as the lists show them; off the lists there is nothing new to accept *)
+               /\ reported' = [reported EXCEPT !.listed = Listed(seenFill, reported)]
+               /\ accepted' = [accepted EXCEPT !.listed = Listed(seenFill, accepted)]
           ELSE UNCHANGED <<order, base, ackDue, blocked, reported, accepted>>
   /\ EndCheck
   /\ UNCHANGED <<firstSeen, broker, lastSnap, lastOk, halted, unacked>>
