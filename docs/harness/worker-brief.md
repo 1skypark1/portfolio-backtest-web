@@ -31,7 +31,7 @@
 - 테스트 이름, 커밋 메시지, 셸 명령에 위 소유자 전용 명령 문자열과 `git clean`을 그대로 넣으면 deny 패턴에 걸릴 수 있다. 그런 글은 파일로 쓰고(`git commit -F`, `--body-file`, `--prompt "$(cat 파일)"`) 넘긴다.
 - 파일 범위: <이 티켓이 쓰는 디렉터리와 그 테스트. 병렬 워커와 겹치는 문서 절은 한 워커에만 준다>. 그 밖을 고쳐야 하면 `risks`에 이유를 적는다.
 - 문서는 한국어, 코드와 주석과 커밋 메시지는 영어. 커밋은 중간에 `Refs #<N>`, 마지막 커밋에 `Closes #<N>`, 끝줄 `Co-Authored-By: <워커 모델 이름> <noreply@anthropic.com>`.
-- 멈춤 규칙: 게이트나 자체 검증이 근거 없이 2회 실패, 재검토에서 새 차단, 승인 항목, `check:data` 실패 → 병합하지 않고(자동 병합을 걸었으면 끄고) `blocked`나 `failed`로 보고한다.
+- 멈춤 규칙: 게이트나 자체 검증이 근거 없이 2회 실패, 재검토에서 새 차단, 승인 항목, `check:data` 실패 → 병합하지 않고 `blocked`나 `failed`로 보고한다.
 
 ## 맥락
 
@@ -49,7 +49,7 @@ process.md "구현 세션의 병합"을 따른다. `develop`은 PR로만 바뀌�
 2. code-review 전에 수용 기준 표를 쓴다: 티켓의 수락 기준마다 증거(파일:줄 또는 테스트 이름)나 "없음". 빈 줄을 먼저 채운다.
 3. code-review 두 축. 지적을 고치고, 차단이 있었으면 같은 축의 새 reviewer에게 지적과 수정 diff, 전체 범위의 기준(`develop`)을 주어 다시 확인받는다. <데이터·엔진·계산·게이트웨이·장부·주문·키 경로면: 그 뒤 `data-auditor`(Claude 워커는 Opus high 서브에이전트, Codex 워커는 `data-auditor` 역할 Sol high)>.
 4. 기록(PR에 담는다): `docs/progress.md`(현재 상태만), `docs/history.md` 맨 위 새 항목(만든 것, 테스트 수, 검사 결과와 건너뛴 수, 탐침 결과, 보지 못한 것, "1차 검토: 차단 N, 수정 권장 N"), <결정 기록, 마찰 기록 등 이 티켓이 바꾸는 기록>. `Closes #<N>`으로 커밋한다.
-5. 병합(process.md "구현 세션의 병합" 그대로): `git fetch origin develop`, `git merge origin/develop` → `git push -u origin claude/<N>-<slug>` → `gh pr create --base develop` → <데이터·엔진 경로면: `bash ~/Projects/portfolio-backtest-web/ops/original-checkout.sh check-data "$(git rev-parse HEAD)" --wait 1800` →> `data-gate` 상태가 `success`인지 확인(`gh api "repos/{owner}/{repo}/commits/$(git rev-parse HEAD)/statuses" --jq '[.[] | select(.context == "data-gate")] | first | .state'`) → `gh pr merge --auto --merge --match-head-commit "$(git rev-parse HEAD)" --author-email "$(git config user.email)"`(자동 병합 뒤 다시 push하려면 먼저 `gh pr merge --disable-auto`) → `gh pr checks --watch`, `gh pr view --json state,mergeCommit`로 병합 확인 → `bash ~/Projects/portfolio-backtest-web/ops/original-checkout.sh pull --wait 1800` → 병합 커밋의 `develop` CI를 `gh run watch`로 지켜본다.
+5. 병합(process.md "구현 세션의 병합" 그대로): `git fetch origin develop`, `git merge origin/develop` → `git push -u origin claude/<N>-<slug>` → `gh pr create --base develop` → <데이터·엔진 경로면: `bash ~/Projects/portfolio-backtest-web/ops/original-checkout.sh check-data "$(git rev-parse HEAD)" --wait 1800` →> 필수 검사를 기다린다(`gh pr checks --required --watch`, 0으로 끝나야 한다) → `data-gate` 상태가 `success`인지 확인(`gh api "repos/{owner}/{repo}/commits/$(git rev-parse HEAD)/statuses" --jq '[.[] | select(.context == "data-gate")] | first | .state'`) → 둘 다 맞을 때만 `gh pr merge --merge --match-head-commit "$(git rev-parse HEAD)" --author-email "$(git config user.email)"`(자동 병합과 `--admin`은 쓰지 않는다) → `gh pr view --json state,mergeCommit`로 병합 확인 → `bash ~/Projects/portfolio-backtest-web/ops/original-checkout.sh pull --wait 1800` → 병합 커밋의 `develop` CI를 `gh run watch`로 지켜본다.
 
 ## 마지막 메시지
 

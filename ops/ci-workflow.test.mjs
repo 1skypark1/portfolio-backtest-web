@@ -566,3 +566,15 @@ test('docs/harness/ci.md lists the required checks, the status and the repositor
     assert.match(doc, setting)
   }
 })
+
+test('the merge procedure waits for the required checks, reads the data-gate status and merges the pinned head, without auto-merge', () => {
+  // GitHub refuses auto-merge on this repository's account (#102).
+  for (const path of ['../docs/harness/ci.md', '../docs/harness/worker-brief.md']) {
+    const doc = read(path)
+    assert.doesNotMatch(doc, /--auto\b|--disable-auto/, path)
+    const steps = [/gh pr checks (?:<N> )?--required --watch/, /gh api "repos\/\{owner\}\/\{repo\}\/commits\/[^"]+\/statuses" --jq '[^']*"data-gate"/, /gh pr merge (?:<N> )?--merge --match-head-commit /]
+    const at = steps.map((step) => doc.search(step))
+    assert.ok(at.every((i) => i >= 0), `${path}: a step is missing (${at})`)
+    assert.deepEqual(at, [...at].sort((a, b) => a - b), `${path}: the steps are out of order`)
+  }
+})

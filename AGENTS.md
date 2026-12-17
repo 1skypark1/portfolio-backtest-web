@@ -40,7 +40,7 @@ force push와 이력 재작성은 금지한다. 관련 없는 작업과 검증�
 - `npm run check:data`: 실제 데이터 검증과 엔진 대조(Rust `run_cases` ↔ Python 계산기). 데이터·엔진 변경에 실행한다. 데이터가 5거래일 넘게 밀리면 `calendar.fresh`로 실패하므로 먼저 `--incremental`을 돌린다.
 - Paradev 워크스페이스와 setup을 돌린 Orca 워크트리에는 `.venv`와 `node_modules`가 있고 실제 데이터만 없다([프로세스](docs/harness/process.md#paradev-워크스페이스)). 그 밖의 워크트리에는 셋 다 없다. 어느 쪽이든 실제 데이터 테스트를 조용히 건너뛰어 `check`가 통과하므로, 워크스페이스와 워크트리의 결과는 데이터·엔진 변경의 근거가 되지 못한다. 건너뛴 수를 보고한다.
 - `update_data.py`와 `check:data`는 원본 체크아웃에서만 돌린다. 워크스페이스와 워크트리에는 기준선이 없어 업데이트가 실패한다. PR 커밋의 `check:data`는 `ops/original-checkout.sh check-data <커밋>`으로 돌린다.
-- 병합은 PR, 필수 CI, 자동 병합이다. 전체 검사는 CI가 하고 로컬에서는 `check`를 한 번만 돌린다. 데이터·엔진 변경은 `check:data` 상태가 올라온 뒤에 병합된다. 자동 병합을 걸기 전에 `data-gate` 상태를 확인한다([CI](docs/harness/ci.md#data-gate-상태-확인)).
+- 병합은 PR과 필수 CI를 거친다. 전체 검사는 CI가 하고 로컬에서는 `check`를 한 번만 돌린다. 데이터·엔진 변경은 `check:data` 상태가 올라온 뒤에 병합된다. 필수 검사가 통과하고 `data-gate` 상태가 `success`인 것을 본 뒤 머리 커밋을 고정해 병합한다. 자동 병합은 쓰지 않는다([CI](docs/harness/ci.md#data-gate-상태-확인)).
 
 ## 모델과 effort
 

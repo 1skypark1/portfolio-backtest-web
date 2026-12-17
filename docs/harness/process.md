@@ -23,7 +23,7 @@
 
 - **여러 세션이 필요한 작업**: to-spec·to-tickets 뒤 티켓마다 **티켓 세션**을 연다. 티켓 세션은 지휘 세션이 `superset` CLI로 여는 Paradev 워크스페이스 워커다([시작부터 보관까지](#워커-시작부터-보관까지)). 지휘 세션이 Orca 안에서 돌면(`ORCA_TERMINAL_HANDLE`이 있음) Paradev 대신 [Orca 워커](#orca-세션)로 연다. 데스크톱 앱에서 지휘할 때만 `start_session` 세션을 쓴다([데스크톱 앱 예비 경로](#데스크톱-앱-예비-경로)). 원본의 티켓 사이 `/clear` 자리를 이 새 세션이 맡는다. 지휘 세션에서 `/clear` 뒤 구현하면 난이도 분류가 아니라 지휘 세션 모델로 돈다(F22). 세션은 티켓의 난이도 값으로 열고 시작 직후 [배너로 확인](#워커-시작부터-보관까지)한다. 브리프는 [워커 브리프 틀](worker-brief.md)로 쓴다. 틀은 "`~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/engineering/implement/SKILL.md`를 읽고 `/mattpocock-skills:implement #N`을 받은 것처럼 그대로 따르라"로 시작하고, 프로젝트 층을 붙인다: 소유자 전용 명령 목록, 게이트 대응, 검토 전 수용 기준 표, [병합](#구현-세션의-병합) 절차, history 판정 줄, 결과 블록. 수용 기준 표는 code-review를 부르기 전에 이슈의 수용 기준마다 증거(파일:줄 또는 시험 이름)를 적고 빠진 것이 없는지 보는 단계이고, 표는 보고에 넣는다(#12 첫 묶음에서 Spec (a) 부분 구현 차단 5건, 이 단계를 넣은 #24–#26에서 0건). 티켓 내용은 되풀이하지 않는다(티켓이 context pointer다). SKILL.md가 부르는 모델 호출 스킬(`tdd`, `code-review`)은 Skill 도구로 `mattpocock-skills:` 이름을 써서 부른다.
 - **한 세션에 들어가는 작업**: 원본대로 spec·tickets 없이 같은 창에서 `/implement`로 이어 간다. 지휘 세션의 모델로 돌므로 [분류 기록](#effort-적응-규칙)의 표에 넣지 않고 판정만 history에 적는다.
-- **`/implement-spec` 읽기** (2026-11-11 소유자 지적, F40): 원본의 구현 서브에이전트와 마지막 수정 구현자는 **티켓 세션**으로 읽는다. 통합 브랜치는 만들지 않고 `develop`으로 읽는다. 병합 서브에이전트도 쓰지 않는다. 티켓 세션마다 [PR과 자동 병합](#구현-세션의-병합)으로 `develop`에 스스로 병합하고, 그 마지막 커밋의 `Closes #N`이 티켓을 닫는다. 원본의 단계는 이렇게 옮긴다: 1(과제 그래프 읽기)은 지휘 세션, 2(탐색)는 아래 표의 탐색 서브에이전트, 3(통합 브랜치)은 없음, 4·6(frontier의 구현자)은 막는 티켓이 닫힌 턴에 여는 티켓 세션, 5(병합)는 각 티켓 세션의 병합, 7(마지막 code-review와 수정)은 지휘 세션이 명세 범위(명세 시작의 `develop` SHA부터)를 code-review하고 그 지적을 새 티켓 세션 하나("명세 #N 마지막 수정")에 맡기는 것, 8(마무리)은 명세 이슈를 소유자 결정으로 닫는 것([트래커와 커밋](#트래커와-커밋)), 9(정리)는 [보관](#워커-시작부터-보관까지)이다. Agent 도구 서브에이전트는 scout, reviewer, data-auditor, 조사에만 쓴다. 티켓을 서브에이전트로 구현하지 않는다(같은 체크아웃을 나누고, 소유자가 화면으로 보거나 넘겨받을 수 없고, 지휘 세션의 컴팩션과 함께 사라진다).
+- **`/implement-spec` 읽기** (2026-11-11 소유자 지적, F40): 원본의 구현 서브에이전트와 마지막 수정 구현자는 **티켓 세션**으로 읽는다. 통합 브랜치는 만들지 않고 `develop`으로 읽는다. 병합 서브에이전트도 쓰지 않는다. 티켓 세션마다 [PR](#구현-세션의-병합)으로 `develop`에 스스로 병합하고, 그 마지막 커밋의 `Closes #N`이 티켓을 닫는다. 원본의 단계는 이렇게 옮긴다: 1(과제 그래프 읽기)은 지휘 세션, 2(탐색)는 아래 표의 탐색 서브에이전트, 3(통합 브랜치)은 없음, 4·6(frontier의 구현자)은 막는 티켓이 닫힌 턴에 여는 티켓 세션, 5(병합)는 각 티켓 세션의 병합, 7(마지막 code-review와 수정)은 지휘 세션이 명세 범위(명세 시작의 `develop` SHA부터)를 code-review하고 그 지적을 새 티켓 세션 하나("명세 #N 마지막 수정")에 맡기는 것, 8(마무리)은 명세 이슈를 소유자 결정으로 닫는 것([트래커와 커밋](#트래커와-커밋)), 9(정리)는 [보관](#워커-시작부터-보관까지)이다. Agent 도구 서브에이전트는 scout, reviewer, data-auditor, 조사에만 쓴다. 티켓을 서브에이전트로 구현하지 않는다(같은 체크아웃을 나누고, 소유자가 화면으로 보거나 넘겨받을 수 없고, 지휘 세션의 컴팩션과 함께 사라진다).
 - **서브에이전트 라우팅**: 원본 스킬은 서브에이전트의 모델을 정하지 않으므로 아래 값을 호출에 적는다.
 
 | 스킬의 서브에이전트 | 이 저장소에서 (Claude) | model, effort | Codex 워커에서 |
@@ -48,7 +48,7 @@
 - 이슈·명세·댓글 본문은 Write로 scratchpad 파일에 쓰고 `gh ... --body-file`로 넘긴다. heredoc 안의 `pbl ack` 같은 문자열을 deny 패턴이 막는다(F16).
 - 소유자 전용 단계(AGENTS.md "소유자만 실행")는 별도 티켓으로 떼고 `ready-for-human`을 단다.
 - 커밋은 중간에 `Refs #티켓`, 그 티켓의 마지막 커밋에 `Closes #티켓`을 적는다. 명세 이슈는 소유자 결정으로 닫는다. 이슈는 그 커밋이 `develop`에 병합될 때 닫힌다. 그 전에 `gh issue close`로 닫지 않는다. code-review의 고정점은 `develop`이다.
-- [병합](#구현-세션의-병합)은 PR, 필수 CI, 자동 병합이다([CI](ci.md)).
+- [병합](#구현-세션의-병합)은 PR과 필수 CI를 거친다([CI](ci.md)).
 - `docs/progress.md`는 진행 중인 명세 이슈를 가리키기만 한다.
 - 오래 남을 결과는 이슈, ADR, 커밋에 둔다. `/handoff`(`$TMPDIR`)와 implement-spec의 탐색 노트, 워커 브리프(`.runtime/workers/`)는 저장소 밖에 남는다.
 
@@ -135,7 +135,10 @@ Codex 열: 구현자 [`implementer`](../../.codex/agents/implementer.toml)(Sol l
 2. **기록과 push:** progress·history(history에 "1차 검토: 차단 N, 수정 권장 N"과 건너뛴 테스트 수)를 같은 브랜치에 커밋하고, `git fetch origin develop` 뒤 `origin/develop`을 merge해 브랜치를 push한다.
 3. **PR:** `gh pr create --base develop`. 커밋 메시지와 PR 글에 세션 링크를 넣지 않는다(push 전 유출 검사가 거부한다). 이슈를 닫을 브랜치면 `Closes #N` 커밋이 있는지 본다.
 4. **`check:data`(데이터·엔진 경로만):** `bash ~/Projects/portfolio-backtest-web/ops/original-checkout.sh check-data <PR 머리 SHA> --wait 1800`. 원본 체크아웃을 그 커밋으로 옮겨 `check:data`를 돌리고 `check-data` 상태를 올린 뒤 `develop`으로 되돌린다([원본 체크아웃](#원본-체크아웃)). 실패하면 멈춘다.
-5. **병합:** 먼저 머리 커밋의 `data-gate` **상태**가 `success`인지 본다([명령과 이유](ci.md#data-gate-상태-확인)). 맞으면 `gh pr merge <N> --auto --merge --match-head-commit <PR 머리 SHA> --author-email "$(git config user.email)"`(GitHub noreply 주소여야 한다). 필수 검사가 끝나면 GitHub이 병합한다. **상태를 보기 전에는 자동 병합을 걸지 않는다.** 자동 병합을 건 뒤 다시 push해야 하면 먼저 `gh pr merge <N> --disable-auto`. `develop`이 앞서 가면 규칙 세트가 병합을 막으므로 `origin/develop`을 merge해 push하고 4부터 다시 한다.
+5. **병합:** 자동 병합은 쓰지 않는다(GitHub이 이 계정에서 거부한다, #102). 명령과 이유는 [CI](ci.md#data-gate-상태-확인)에 있다.
+   1. 필수 검사를 기다린다: `gh pr checks <N> --required --watch`(오래 걸리면 백그라운드로). 0이 아니면 병합하지 않고 실패한 검사를 본다. 예외는 둘이다. push 직후 검사가 아직 없다고 나오거나, 4 직후 `data-gate`만 실패로 보이면(재판정 전의 상태다) 잠시 뒤 다시 기다린다.
+   2. 머리 커밋의 `data-gate` **상태**가 `success`인지 본다. 아니면 병합하지 않는다.
+   3. 상태를 확인한 그 커밋에 고정해 병합한다: `gh pr merge <N> --merge --match-head-commit <PR 머리 SHA> --author-email "$(git config user.email)"`(GitHub noreply 주소여야 한다). 거부되면 `--admin`으로 넘지 않는다. `develop`이 앞서 가서 막힌 것이면 `origin/develop`을 merge해 push하고 4부터 다시 한다.
 6. **병합 뒤:** `gh pr view <N> --json state,mergeCommit`로 병합을 확인하고, `bash ~/Projects/portfolio-backtest-web/ops/original-checkout.sh pull --wait 1800`으로 원본 체크아웃을 맞추고, 병합 커밋의 `develop` CI(모든 검사)를 지켜본다: `gh run list --branch develop --commit <병합 SHA>`, `gh run watch <id> --exit-status`. 실패하면 지휘 세션에 알린다([소유자 부재 중 진행](#소유자-부재-중-진행)의 수정 세션).
 
 - **지휘 세션의 기록(문서만):** 자기 브랜치에 커밋하고 2, 3, 5, 6을 밟는다. CI는 비밀값 검사와 그 문서를 읽는 시험만 돈다. 원본 체크아웃의 `develop`에는 커밋하지 않는다. `.githooks/pre-commit`이 거부한다(F34). `develop`으로의 `git push`는 `.githooks/pre-push`와 GitHub 규칙 세트가 거부한다.
@@ -149,7 +152,7 @@ Codex 열: 구현자 [`implementer`](../../.codex/agents/implementer.toml)(Sol l
 
 - `check-data <커밋> [--wait 초]`: 락을 잡고, 원본이 깨끗한 `develop`인지 보고, 그 커밋에서 `check:data`를 돌리고 상태를 올린다. 성공, 실패, Ctrl-C, SIGTERM 어느 쪽이든 `develop`으로 되돌리고 락을 놓는다.
 - `pull [--wait 초]`: 같은 락 안에서 `develop`을 `origin/develop`으로 fast-forward한다. ff가 안 되면 원본 `develop`에 다른 커밋이 있는 것이니 지휘 세션에 알린다.
-- `check-data`와 `pull`은 파일을 바꾸기 전에 자동 업데이트 잠금(`data/.update.lock`)을 자기 pid로 만들어 `develop`으로 돌아올 때까지 잡는다. 도는 업데이트가 있으면 끝날 때까지 기다리고, 그 사이 시작한 업데이트는 `다른 업데이트가 실행 중`으로 끝난다(다음 날 실행이 따라잡는다). 남의 잠금은 가져가지도 지우지도 않는다. 도는 프로세스가 없는 잠금이 보이면 아무것도 하지 않고 거부한다.
+- `check-data`와 `pull`은 파일을 바꾸기 전에 자동 업데이트 잠금(`data/.update.lock`)을 자기 pid로 만들어 `develop`으로 돌아올 때까지 잡는다. 도는 업데이트가 있으면 기다린다. `--wait`은 락과 업데이트를 합쳐 기다리는 시간이고(기본 0, 기다리지 않음), 지나면 업데이트의 잠금은 그대로 두고 락을 놓고 실패한다(#102). 그 pid가 업데이트가 아니면(`ps -p <pid>`) 지우지 말고 소유자에게 보고한다. 매일의 업데이트도 같은 잠금에 막힌다. 스크립트가 잠금을 잡은 사이 시작한 업데이트는 `다른 업데이트가 실행 중`으로 끝난다(다음 날 실행이 따라잡는다). 남의 잠금은 가져가지도 지우지도 않는다. 도는 프로세스가 없는 잠금이 보이면 아무것도 하지 않고 거부한다.
 - **무시 파일 보호:** 실제 데이터는 원본의 무시 파일이다. 무시 규칙에 걸리는 경로를 추적하는 커밋은 거부하고, git에도 무시 파일을 덮어쓰지 않게 한다(`--no-overwrite-ignore`).
 - `status`는 락을 잡은 쪽을 보여 준다. SIGKILL이나 `develop`으로 되돌리기 실패 뒤에만 락이 남는다. 되돌리기에 실패하면 `COULD NOT SWITCH BACK TO DEVELOP`을 출력하고 업데이트 잠금을 pid 1로 남겨 업데이트를 막는다. 체크아웃을 깨끗한 `develop`으로 고친 뒤 `release '<status가 보여 준 이름>'`(업데이트 잠금도 같이 푼다). 남이 돌리고 있을 수 있는 락은 지우지 말고 지휘 세션에 알린다.
 
