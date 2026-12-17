@@ -94,6 +94,7 @@ const STEPS = {
   ListsShowOrder: 'the order, or one more fill of it, shows on the order lists',
   ListsCloseOrder: 'the order moves to the CLOSED list',
   ListsContradict: 'the order lists take a fill back, drop the order or change a closed one',
+  HoldingsFollowTakeBack: 'the share of a fill that was taken back leaves the holdings',
   CheckReadsHoldings: 'a check starts and reads the holdings (run_check_inner, broker.observe)',
   CheckReadsOpen: 'the check reads the OPEN list (broker.orders)',
   CheckReadsClosed: 'the check reads the CLOSED list (broker.orders)',
