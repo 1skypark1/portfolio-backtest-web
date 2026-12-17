@@ -292,7 +292,7 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 
 **같은 바이너리와 plist로 재시작:** 두 파일을 교체하지 않았고 작업이 이미 launchd에 등록된 상태라면, 설정만 바꾼 경우처럼 `sudo launchctl kickstart -k gui/$(id -u <SVC>)/local.pbl.gateway`로 다시 띄울 수 있다. 업그레이드에는 [6-1절](#6-1-업그레이드)의 순서를 적용한다.
 
-**정지 상태(HALT) 해제:** 서비스가 떠 있고 `status`가 정지 코드를 보일 때다. 원인을 본 뒤 `pblx resume --codes <CODE>`(코드별 조치는 CONTRACT §8.14). 조사 없이 resume하지 않는다. `OWNER_HALT`는 소유자가 건 정지이고 섀도 오류가 아니다.
+**정지 상태(HALT) 해제:** 서비스가 떠 있고 `status`가 정지 코드를 보일 때다. 원인을 본 뒤 `pblx resume --codes <CODE>`(코드별 조치는 CONTRACT §8.14). 조사 없이 resume하지 않는다. `OWNER_HALT`는 소유자가 건 정지이고 섀도 오류가 아니다. `refused: OWNER_HALT halted-meanwhile`은 재개가 도는 동안 폰이나 Mac에서 정지를 다시 눌렀다는 뜻이다. 정지는 그대로 있다. 풀려면 `status`를 다시 보고 `resume`을 다시 한다.
 
 ## 6-1. 업그레이드
 

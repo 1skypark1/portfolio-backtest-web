@@ -458,6 +458,8 @@ async fn post_enroll_verify(
     let mut out = Vec::new();
     {
         let mut core = app.gw.core.lock().unwrap();
+        // under the lock, like the actions in `ops`; the code and the passkey above are judged at the time of the request
+        let now = app.gw.clock.now();
         app.gw
             .queue_notify(&mut core, &mut out, pbl_notify::Kind::Attention, now);
     }
