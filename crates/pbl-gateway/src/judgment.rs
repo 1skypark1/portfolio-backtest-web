@@ -1003,8 +1003,8 @@ pub(crate) fn wait_for_taken_back(
 
 /// Starts, keeps or ends the wait of each listed fill that the holdings may not show (R7). The lists are ahead of the holdings when
 /// an order's fill is not the baseline's and the holdings of its symbol did not move as far that way as the fills say: up for a new
-/// fill, down for one that the lists took back (the other way round for a sell). A wait ends early only when the holdings show the
-/// change. Once the baseline has the fill, from a `RECONCILE` written for another reason or from the ack of a new fill, R5 cannot see
+/// fill, down for one that the lists took back (the other way round for a sell). A wait ends early only when the holdings
+/// moved by exactly what the fills say: holdings that are past a fill may still have to follow a share that was taken back. Once the baseline has the fill, from a `RECONCILE` written for another reason or from the ack of a new fill, R5 cannot see
 /// any more that the holdings lag, so the wait runs to the end of `listGraceSec`.
 ///
 /// A fill below the one that the lists last showed (`ledger_orders`) always starts a wait. The baseline may never have had the fill
@@ -1018,14 +1018,17 @@ fn track_fill_waits(
     now: Millis,
     waits: &mut FillWaits,
 ) {
-    let ahead = |b: &BrokerOrder| {
-        let missing = positions
+    // how far the holdings of the order's symbol still have to move to be where the fills say
+    let missing = |b: &BrokerOrder| {
+        positions
             .iter()
             .find(|p| p.symbol == b.symbol)
-            .map_or(0, |p| p.explained_qty - p.delta_qty);
+            .map_or(0, |p| p.explained_qty - p.delta_qty)
+    };
+    let ahead = |b: &BrokerOrder| {
         let still_to_come = match b.filled_qty.cmp(&baseline.fill_of(b)) {
-            Ordering::Greater => missing,
-            Ordering::Less => -missing,
+            Ordering::Greater => missing(b),
+            Ordering::Less => -missing(b),
             Ordering::Equal => 0,
         };
         if b.side == Side::Buy {
@@ -1054,7 +1057,7 @@ fn track_fill_waits(
             let before = baseline.fill_of(b);
             let moved_to =
                 (before < qty && qty <= b.filled_qty) || (b.filled_qty <= qty && qty < before);
-            moved_to && !ahead(b)
+            moved_to && missing(b) == 0
         };
         // a fill still ahead keeps its first sight, or it would wait again at every check
         of_order.retain(|&qty, since| {
