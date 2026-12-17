@@ -7,7 +7,7 @@ mod common;
 use common::*;
 use pbl_account::admin::{Request, Response};
 use pbl_account::code::Code;
-use pbl_account::event::{ConfigSet, Event, HaltBy};
+use pbl_account::event::HaltBy;
 use pbl_account::time::Millis;
 use pbl_gateway::admin::{self, Admin, KeyHandler};
 use pbl_gateway::broker::ReadFail;
@@ -91,21 +91,10 @@ async fn a_halt_during_any_read_of_a_resume_refuses_it() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_halt_that_waited_for_the_lock_has_the_time_after_the_wait() {
     let h = start(Scenario::baseline_fixed(T0)).await;
-    let halt = {
-        let mut core = h.gw.core.lock().unwrap();
-        let gw = h.gw.clone();
-        let halt = std::thread::spawn(move || gw.owner_halt(HaltBy::OwnerPhone));
-        // time for the halt to reach the lock; a slower thread can only make this test weaker, never fail it
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        h.clock.advance(10_000);
-        let config = h.gw.settings.plan_config();
-        core.commit(h.clock.now(), &Event::ConfigSet(ConfigSet { config }))
-            .unwrap();
-        halt
-    };
 
-    assert_eq!(halt.join().unwrap(), Ok(()));
+    let answer = h.held_up(10_000, || h.gw.owner_halt(HaltBy::OwnerPhone));
 
+    assert_eq!(answer, Ok(()));
     assert_eq!(h.halt_codes(), vec![Code::OwnerHalt]);
     let (_, at, _) = h.events().pop().unwrap();
     assert_eq!(at, h.clock.now());

@@ -267,6 +267,26 @@ impl Harness {
             .count()
     }
 
+    /// Runs `request` on its own thread while this one holds the state lock, lets `wait_ms` pass and an event of that later time be
+    /// written, and only then lets the request go on. Returns its answer.
+    pub fn held_up<T: Send>(&self, wait_ms: i64, request: impl FnOnce() -> T + Send) -> T {
+        std::thread::scope(|s| {
+            let mut core = self.gw.core.lock().unwrap();
+            let t = s.spawn(request);
+            // time for the request to reach the lock; a slower thread can only make a test weaker, never fail it
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            self.advance(wait_ms);
+            let config = self.gw.settings.plan_config();
+            core.commit(
+                self.clock.now(),
+                &Event::ConfigSet(pbl_account::event::ConfigSet { config }),
+            )
+            .unwrap();
+            drop(core);
+            t.join().unwrap()
+        })
+    }
+
     /// Past `listGraceSec` since the ledger was created, so the first reconcile may run (L8).
     pub fn past_first_reconcile_grace(&self) {
         self.advance(121_000);

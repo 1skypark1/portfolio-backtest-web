@@ -1,6 +1,9 @@
 //! What the owner (on the phone or at the Mac) can do to the state: halt, resume, ack, skip, targets.
 //! Every change is a ledger event; the in-memory view follows the commit, never the other way round. The events of one owner
 //! action are one ledger transaction (section 8.11 L3), written by [`commit_action`].
+//!
+//! An action takes the time of its events after it has the core lock: whoever held the lock before may have written a later event,
+//! and the ledger takes an earlier time for a clock that ran back (L6).
 
 use crate::broker::ReadFail;
 use crate::core::Core;
@@ -46,7 +49,6 @@ impl Gateway {
     /// but a resume that is under way is still refused ([`Gateway::resume`]).
     pub fn owner_halt(&self, by: HaltBy) -> Result<(), Refusal> {
         let mut core = self.core.lock().unwrap();
-        // under the lock: whoever held it may have written a later event while the halt waited
         let now = self.clock.now();
         core.owner_halt_requests += 1;
         if core.all_halt_codes().contains(&Code::OwnerHalt) {
@@ -65,8 +67,8 @@ impl Gateway {
 
     /// P12: the owner skips a plan. Only a `PROPOSED` plan can be skipped (P11).
     pub fn skip_plan(&self, plan_id: &str) -> Result<(), Refusal> {
-        let now = self.clock.now();
         let mut core = self.core.lock().unwrap();
+        let now = self.clock.now();
         let Some(rec) = core.view.plans.get(plan_id) else {
             return refuse(None, "unknown-plan");
         };
@@ -95,8 +97,8 @@ impl Gateway {
             Ok(h) => pbl_account::canon::hex(&h),
             Err(_) => return refuse(Some(Code::ConfigInvalid), "invalid-target"),
         };
-        let now = self.clock.now();
         let mut core = self.core.lock().unwrap();
+        let now = self.clock.now();
         if core.view.target.as_ref().is_some_and(|(h, _)| *h == hash) {
             return refuse(None, "target-unchanged");
         }
@@ -126,8 +128,8 @@ impl Gateway {
 
     /// T2: a waiting change can be cancelled from the phone.
     pub fn cancel_pending_target(&self) -> Result<(), Refusal> {
-        let now = self.clock.now();
         let mut core = self.core.lock().unwrap();
+        let now = self.clock.now();
         let Some(p) = core.view.pending.clone() else {
             return refuse(None, "nothing-pending");
         };
@@ -145,8 +147,8 @@ impl Gateway {
     /// that no `RECONCILE` has reported, and that change must stay visible to the next check. The event names no observation for
     /// the same reason. Without a report in force there is nothing to accept: the ack is refused and says whether a change waits.
     pub fn ack_position(&self) -> Result<(), Refusal> {
-        let now = self.clock.now();
         let mut core = self.core.lock().unwrap();
+        let now = self.clock.now();
         if core.view.last_snapshot.is_none() {
             return refuse(None, "no-observation");
         }
