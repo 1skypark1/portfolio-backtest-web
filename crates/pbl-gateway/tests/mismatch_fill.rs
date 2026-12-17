@@ -120,6 +120,25 @@ async fn a_fill_taken_back_in_a_mismatch_does_not_explain_a_later_loss() {
     assert!(reported(&h, "SPY"));
 }
 
+/// The lists and the holdings go back together to what the order events say. The RECONCILE names that fill too, so the fill taken
+/// back does not explain a later loss.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fill_that_the_lists_take_back_explains_only_its_own_share() {
+    let (h, id) = closed_order(0).await;
+    mismatch(&h, &id, 1).await;
+
+    h.ctl.fill_order(&id, 0, "500.00");
+    half_an_hour_later(&h).await;
+    assert!(!reported(&h, "SPY"));
+    assert_eq!(unrecorded(&h), BTreeMap::from([(id, 0)]));
+
+    h.ctl.transfer_in("SPY", -1, "500.00");
+    // no mismatch stands now, so the change waits for the lists once (R7)
+    assert!(half_an_hour_later(&h).await.reconcile_deferred);
+    half_an_hour_later(&h).await;
+    assert!(reported(&h, "SPY"));
+}
+
 /// A closed order may drop off the lists (R3). What they last showed of it stays its fill until they show it again.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_order_that_leaves_the_lists_and_comes_back_explains_nothing_again() {
@@ -180,6 +199,11 @@ async fn an_order_ack_moves_the_baseline_to_the_fill_the_lists_show_then() {
     let observed = h.count("ORDER_OBSERVED");
     clear(&h, &id).await;
     assert_eq!(h.count("ORDER_OBSERVED"), observed);
+    // the RECONCILE of the resume
+    assert!(
+        unrecorded(&h).is_empty(),
+        "the ack also moved the last listed fill"
+    );
     let r = half_an_hour_later(&h).await;
     assert_eq!(r.reconcile_ok, Some(true), "{:?}", r.codes);
     // the same plan as before the mismatch, so it is computed and not proposed again
