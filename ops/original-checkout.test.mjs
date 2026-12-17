@@ -493,6 +493,16 @@ test('wrong usage prints the commands and exits 2', () => {
   assert.equal(r.calls(), '')
 })
 
+test('a poll that is not whole seconds is refused before anything is taken', () => {
+  const r = repo()
+  for (const poll of ['0.5', 'x', '-1']) {
+    const out = r.co(['pull', '--wait', '60'], { PBL_UPDATE_POLL: poll })
+    assert.equal(out.status, 2, `${poll}: ${out.stderr}`)
+    assert.match(out.stderr, /PBL_UPDATE_POLL/)
+    r.atRest()
+  }
+})
+
 test('gate-stamp stamps the tree only when it is clean and unchanged from begin to end', () => {
   const r = repo()
   // The way package.json runs it: one shell, the start tree carried from begin to end in a variable.

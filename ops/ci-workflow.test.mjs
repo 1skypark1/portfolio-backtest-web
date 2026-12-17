@@ -567,14 +567,33 @@ test('docs/harness/ci.md lists the required checks, the status and the repositor
   }
 })
 
-test('the merge procedure waits for the required checks, reads the data-gate status and merges the pinned head, without auto-merge', () => {
+test('the merge procedure waits, reads every required check and the data-gate status, and merges the pinned head, without auto-merge', () => {
   // GitHub refuses auto-merge on this repository's account (#102).
   for (const path of ['../docs/harness/ci.md', '../docs/harness/worker-brief.md']) {
     const doc = read(path)
     assert.doesNotMatch(doc, /--auto\b|--disable-auto/, path)
-    const steps = [/gh pr checks (?:<N> )?--required --watch/, /gh api "repos\/\{owner\}\/\{repo\}\/commits\/[^"]+\/statuses" --jq '[^']*"data-gate"/, /gh pr merge (?:<N> )?--merge --match-head-commit /]
+    const results = /gh pr checks (?:<N> )?--required --json name,bucket --jq '([^']+)'/
+    const steps = [/gh pr checks (?:<N> )?--required --watch/, results, /gh api "repos\/\{owner\}\/\{repo\}\/commits\/[^"]+\/statuses" --jq '[^']*"data-gate"/, /gh pr merge (?:<N> )?--merge --match-head-commit /]
     const at = steps.map((step) => doc.search(step))
     assert.ok(at.every((i) => i >= 0), `${path}: a step is missing (${at})`)
     assert.deepEqual(at, [...at].sort((a, b) => a - b), `${path}: the steps are out of order`)
+
+    // The watch exited 0 on #101 with macos not passed, so the documented filter decides: true only when all four passed.
+    const verdict = (checks) => {
+      const r = spawnSync('jq', ['-r', results.exec(doc)[1]], { input: JSON.stringify(checks), encoding: 'utf8' })
+      assert.equal(r.status, 0, r.stderr)
+      return r.stdout.trim()
+    }
+    const passed = requiredChecks.map((name) => ({ name, bucket: 'pass' }))
+    assert.equal(verdict(passed), 'true', path)
+    assert.equal(verdict([...passed].reverse()), 'true', `${path}: in any order`)
+    for (const name of requiredChecks) {
+      assert.equal(verdict(passed.filter((c) => c.name !== name)), 'false', `${path}: ${name} is missing`)
+      for (const bucket of ['fail', 'cancel', 'pending', 'skipping']) {
+        assert.equal(verdict(passed.map((c) => (c.name === name ? { name, bucket } : c))), 'false', `${path}: ${name} is ${bucket}`)
+        assert.equal(verdict([...passed, { name, bucket }]), 'false', `${path}: a second ${name} is ${bucket}`)
+      }
+    }
+    assert.equal(verdict([]), 'false', path)
   }
 })

@@ -232,6 +232,10 @@ main() {
         if [ "$#" != 2 ] || [ "$1" != --wait ] || ! [[ "$2" =~ ^[0-9]+$ ]]; then usage; fi
         wait="$2"
       fi
+      if ! [[ "${PBL_UPDATE_POLL:-0}" =~ ^[0-9]+$ ]]; then
+        echo "original-checkout: PBL_UPDATE_POLL must be whole seconds, not '$PBL_UPDATE_POLL'" >&2
+        exit 2
+      fi
       if [ "$cmd" = check-data ]; then
         # Read where the caller stands, so `HEAD` is the caller's HEAD.
         sha="$(git rev-parse -q --verify "$ref^{commit}")" || { echo "original-checkout: no commit $ref here; git fetch it first" >&2; exit 1; }
