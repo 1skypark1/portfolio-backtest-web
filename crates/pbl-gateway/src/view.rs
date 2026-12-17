@@ -482,7 +482,10 @@ impl LedgerView {
                 }
             }
             Event::OrderObserved(o) => {
-                self.order_fills.insert(o.order_id.clone(), o.filled_qty);
+                // `ABSENT` is what the owner accepted for an order that the lists do not show (O10): they showed no new fill
+                if o.state != OrderState::Absent {
+                    self.order_fills.insert(o.order_id.clone(), o.filled_qty);
+                }
                 let prev_ordered = self.orders.get(&o.order_id).and_then(|r| r.ordered_at);
                 let recorded_at = self.orders.get(&o.order_id).map_or(at, |r| r.recorded_at);
                 self.orders.insert(
@@ -582,13 +585,17 @@ impl LedgerView {
                 // them, and there the old fill quantity would make the same change reappear as an unexplained position.
                 // (Assumption: the order's fills between the baseline and the ack are the broker's, and no other change of the same symbol
                 // cancels them exactly.)
-                let rebased = self.orders.get(&a.order_id).map(|o| o.tracked.filled_qty);
-                let baseline = self.baseline.as_mut().map(|b| &mut b.order_fills);
-                for fills in baseline.into_iter().chain([&mut self.order_fills]) {
-                    match rebased {
-                        Some(q) => fills.insert(a.order_id.clone(), q),
-                        None => fills.remove(&a.order_id),
-                    };
+                // An order that the lists do not show has no such quantity. Its fills stay as the lists last showed them, for they have
+                // explained their holding change: when the order comes back with them, they must not explain another one.
+                let acked = self.orders.get(&a.order_id).map(|o| o.tracked);
+                if acked.is_none_or(|t| t.state != OrderState::Absent) {
+                    let baseline = self.baseline.as_mut().map(|b| &mut b.order_fills);
+                    for fills in baseline.into_iter().chain([&mut self.order_fills]) {
+                        match acked {
+                            Some(t) => fills.insert(a.order_id.clone(), t.filled_qty),
+                            None => fills.remove(&a.order_id),
+                        };
+                    }
                 }
             }
             Event::Resume(_) => {

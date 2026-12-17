@@ -524,6 +524,53 @@ fn r5_a_mismatch_of_an_older_ledger_folds_as_before() {
     assert_eq!(fill(&view), 1);
 }
 
+/// The `ORDER_ACK` of an order that the lists do not show has the same form in every ledger, and an older one folds with the same
+/// meaning: the fill that the lists last showed stays in the baseline (O10).
+#[test]
+fn r5_an_absent_order_of_an_older_ledger_keeps_its_listed_fill_in_the_baseline() {
+    let order = |filled: u64, state: OrderState| {
+        Event::OrderObserved(OrderObserved {
+            order_id: "O1".into(),
+            origin: Origin::External,
+            symbol: "AAA".into(),
+            side: Side::Buy,
+            qty: 3,
+            filled_qty: filled,
+            state,
+            avg_fill_price_usd: None,
+            plan_id: None,
+            leg_no: None,
+        })
+    };
+    let at = "2000-01-03T15:00:00.000Z";
+    let seen = snapshot_at(at, &[("AAA", 6)]);
+    let mut mismatch = ok_reconcile(&seen);
+    if let Event::Reconcile(r) = &mut mismatch {
+        r.ok = false;
+        r.codes = vec![Code::ReconcileMismatch];
+    }
+    let ack = Event::OrderAck(pbl_account::event::OrderAck {
+        order_id: "O1".into(),
+        code: Code::ReconcileMismatch,
+        halt_seq: 5,
+    });
+    let acked = "2000-01-03T15:05:00.000Z";
+    let view = reconciled(
+        &[("AAA", 5)],
+        vec![
+            ("2000-01-03T14:35:00.000Z", order(1, OrderState::Partial)),
+            (at, snapshot_event(&seen)),
+            (at, mismatch),
+            (acked, order(0, OrderState::Absent)),
+            (acked, ack),
+        ],
+    );
+    let tracked = view.orders["O1"].tracked;
+    assert_eq!((tracked.state, tracked.filled_qty), (OrderState::Absent, 0));
+    assert_eq!(view.baseline.as_ref().unwrap().order_fills["O1"], 1);
+    assert_eq!(view.order_fills["O1"], 1);
+}
+
 #[test]
 fn n4_an_attention_notice_sent_a_moment_ago_is_not_queued_again() {
     let view = reconciled(
