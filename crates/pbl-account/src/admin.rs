@@ -58,7 +58,7 @@ pub enum Request {
     AckOrder {
         order_id: String,
     },
-    /// Accept the current holdings as the new baseline (R5).
+    /// Accept the holding changes reported as `POSITION_UNEXPLAINED` (R5).
     AckPosition {},
     /// Import the broker credentials into the service user's Keychain, never to a file or a log.
     KeyImport {

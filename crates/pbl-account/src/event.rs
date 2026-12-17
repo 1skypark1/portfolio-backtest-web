@@ -177,7 +177,8 @@ pub struct Resume {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PositionAck {
-    /// The observation the owner accepted as the new baseline, so the ledger alone shows which one it was.
+    /// Older ledgers only: the latest observation at the time of the ack. Not written any more and not read by the fold (R5): what
+    /// the owner accepted is what the `RECONCILE`s before this event reported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snapshot_hash: Option<String>,
 }

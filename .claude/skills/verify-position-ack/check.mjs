@@ -162,9 +162,8 @@ const shares = set(set(rest, 'MaxMoves', 0), 'OrderQty', 2) // a two-share order
 const rules = Object.keys(RULES)
 const runs = [
   // `breaks` is the recorded result: the rules of which one must break, or none. TypeOK breaking is never the recorded one.
-  { name: 'code', cfg: only(set(set(rest, 'Variant', '"code"'), 'Faults', 'FALSE'), 'NoPlanOnUnacceptedChange'), breaks: ['NoPlanOnUnacceptedChange'], say: 'the code as it is: finding F1', trace: true },
-  { name: 'code-mismatch', cfg: set(set(shares, 'Variant', '"f4-open"'), 'Faults', 'FALSE'), breaks: ['NoChangeAbsorbedUnreported'], say: 'the code with only F1 fixed: finding F4', trace: true },
-  { name: 'rest', cfg: rest, breaks: [], say: 'the code with F1 and F4 fixed, crashes and failed writes included' },
+  { name: 'code-mismatch', cfg: set(set(shares, 'Variant', '"f4-open"'), 'Faults', 'FALSE'), breaks: ['NoChangeAbsorbedUnreported'], say: 'the code as it is: finding F4', trace: true },
+  { name: 'rest', cfg: rest, breaks: [], say: 'the code with F4 fixed, crashes and failed writes included' },
   { name: 'rest-two-shares', cfg: shares, breaks: [], say: 'rest with a two-share order and no other change' },
   { name: 'rest-two-moves', cfg: set(set(rest, 'MaxMoves', 2), 'Faults', 'FALSE'), breaks: [], say: 'rest with two changes per symbol, no crash' },
   ...(deep ? [{ name: 'rest-deep', cfg: set(rest, 'OrderQty', 2), breaks: [], say: 'rest with a two-share order and other changes' }] : []),

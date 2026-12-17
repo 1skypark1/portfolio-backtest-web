@@ -2,6 +2,19 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-12-17 · #74 보유 변화 ack가 대사의 기준선을 옮기지 않는다 (Claude Opus 5.5)
+
+- 결함(F1): `pbl ack --position`이 마지막 `SNAPSHOT`을 새 기준선으로 삼았다. R7로 기다리는 점검도 `SNAPSHOT`은 쓰므로, 보고되지 않은 변화가 ack에 딸려 들어가고 다음 점검이 그 수량으로 계획을 냈다.
+- 고친 것: ack는 막음(`position_unexplained`)만 푼다. 기준선은 마지막 `RECONCILE`의 관측 그대로다. CONTRACT §8.9 R5의 ack 문장과, 옛 동작을 적은 주석(`ops.rs`, `pbl-account`의 `event.rs`·`reconcile.rs`·`admin.rs`)을 맞췄다.
+- `POSITION_ACK`의 `snapshotHash`: 필드는 남기고 더는 쓰지 않으며, 접을 때도 읽지 않는다. 남기는 이유는 옛 장부의 행을 읽어야 하기 때문이다(모르는 필드는 거부한다). 쓰지 않는 이유는 둘이다. 무엇을 받아들였는지는 그 앞의 `RECONCILE`들이 말한다. 그리고 이 값이 없으면 옛 바이너리도 기준선을 옮기지 않으므로, 롤백해도 새 장부를 같은 뜻으로 읽는다(태그의 소스로 확인했고 옛 바이너리를 돌리지는 않았다).
+- 옛 장부: 다시 접으면 ack의 해시를 따르지 않는다. 차이는 ack 뒤에 `RECONCILE`이 아직 없을 때만 남고, 그때는 대기 중이던 변화가 다시 기다린 뒤 보고된다(업그레이드 직후 ack를 한 번 더 요구할 수 있다). 이미 `RECONCILE`에 흡수된 변화는 되살아나지 않는다. 섀도 재현은 기준선을 읽지 않아 차이 0이다(시험).
+- 시험: `crates/pbl-gateway/tests/ack_unreported_change.rs` 3개. 재현 시험은 고치기 전 코드에서 실패했고, 옛 장부 시험은 `view.rs`의 변경만 되돌리면 실패한다. `tests/rules.rs`의 p12 시험은 대기를 넘겨 보고된 뒤 ack하도록 고쳤다.
+- 모델: 옛 동작을 고장 변형 `ack-takes-last-snapshot`으로 옮기고 `sync`를 `33ebb6e`로 옮겼다. `check.mjs` 종료 코드 0: `code-mismatch`는 F4 때문에 기록대로 깨지고, `rest` 세 설정은 지켜지고, 고장 변형 9개는 모두 실패한다. `--deep`의 `rest-deep`도 지켜진다.
+- 분류: 까다로움, 1차 검토: 차단 0, 수정 권장 1(`admin.rs`의 옛 주석, 두 축이 같은 지적). 고쳤다. data-auditor(Opus high): 차단 0, 수정 권장 0, 선택 2.
+- 남긴 것(data-auditor 선택): 보고된 변화가 없을 때 ack해도 `ok`가 나오고 아무 효과가 없다. 안전한 쪽이지만 소유자가 받아들였다고 오해할 수 있다. 거절로 바꿀지는 정하지 않았다.
+- 원본 `npm run check` 통과: Vitest 1072 통과·2 건너뜀, Rust 759 통과·무시 0, pytest 983 통과·건너뜀 0, 도구 251 통과·건너뜀 0. 데이터 경로를 바꾸지 않아 `check:data`는 돌리지 않았다. 워크트리의 `check`도 통과했다(Vitest 43, pytest 30 건너뜀: 실제 데이터).
+- 탐침: 없음. 보지 못한 것: 실제 계좌와 장부, 설치본, 옛 바이너리로 새 장부를 여는 실행. 불일치를 거쳐야 나오는 다른 결함은 F4가 고쳐질 때까지 모델이 가린다.
+
 ## 2026-12-17 · 보유 변화 ack의 형식 검증 스킬과 게이트웨이 결함 네 건 (Claude Opus 5.5)
 
 - 소유자가 `/pstack:create-formal-verification-skill`을 실행했다. CONTRACT §8.9 R5·R7(설명되지 않는 보유 변화는 보고되고 ack된 뒤에만 계획에 쓰인다)을 대상으로 골라 TLA+ 모델과 프로젝트 스킬 [`verify-position-ack`](../.claude/skills/verify-position-ack/SKILL.md)를 만들었다. 검사는 명령 하나이고, 체크섬으로 고정한 TLC와 Java를 `.runtime/formal/`에 받는다. 전역 설치와 제품 코드 변경은 없다.

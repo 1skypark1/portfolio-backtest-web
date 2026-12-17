@@ -1,4 +1,4 @@
-//! The open findings of SKILL.md on the real gateway. Copy this file to crates/pbl-gateway/tests/ to run it, and delete the copy
+//! The open findings (SKILL.md) on the real gateway. Copy this file to crates/pbl-gateway/tests/ to run it, and delete the copy
 //! afterwards. The tests state the rule, so each fails while its finding is open.
 
 mod common;
@@ -18,39 +18,6 @@ fn reported(h: &Harness, symbol: &str) -> bool {
             .any(|p| p.symbol == symbol && p.delta_qty != p.explained_qty),
         _ => false,
     })
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn f1_an_ack_does_not_accept_a_change_that_no_reconcile_reported() {
-    let h = start(Scenario::baseline_fixed(T0)).await;
-    h.gw.propose_target(target_3()).unwrap();
-    h.past_first_reconcile_grace();
-    assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(true));
-
-    // a transfer of QQQ is seen, waits out the grace and is reported
-    h.ctl.transfer_in("QQQ", 3, "400.00");
-    h.advance(60_000);
-    assert!(h.check(CheckKind::Regular).await.reconcile_deferred);
-    h.advance(30 * 60_000);
-    h.check(CheckKind::Regular).await;
-    assert!(reported(&h, "QQQ"));
-
-    // SPY splits; the next check sees it for the first time and waits (R7): SNAPSHOT is written, RECONCILE is not
-    h.ctl.apply_split("SPY", 2);
-    h.advance(30 * 60_000);
-    assert!(h.check(CheckKind::Regular).await.reconcile_deferred);
-    assert!(!reported(&h, "SPY"));
-
-    // the owner accepts the QQQ change
-    h.gw.ack_position().unwrap();
-
-    h.advance(30 * 60_000);
-    let r = h.check(CheckKind::Regular).await;
-    assert!(
-        r.proposed.is_empty() || reported(&h, "SPY"),
-        "a plan was proposed from the SPY split, which no RECONCILE reported: {:?}",
-        r.proposed
-    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
