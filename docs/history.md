@@ -2,6 +2,12 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-12-18 · `m6-install-8` 설치 (소유자, Claude Sonnet 5.5)
+
+- 태그 `m6-install-8`(`82cc2f6`)을 만들고 `ops/release-check.sh`를 통과시켰다: Vitest 1031 통과·43 건너뜀, cargo 실패 없음·무시 0, pytest 954 통과·30 건너뜀, 도구 315 통과, e2e 393 통과, gitleaks, cargo-deny, `build:public`.
+- 소유자가 설치하고 재시작했다. `verify-install.sh`는 `binaries`, `app`, `service response`가 `PASS`, `service status`가 한 번 `FAIL`이었다. 이어서 따로 실행한 `pbl status --redacted`는 정상이었다(정지 없음, 체인·대사 정상). `FAIL`의 원인은 확인하지 못했다(명령이 `2>/dev/null`로 오류를 숨겼다).
+- `main`을 `m6-install-8`로 fast-forward했다.
+
 ## 2026-12-18 · 밤사이 버그 처리 (지휘 세션, Claude Opus 5.5)
 
 - 소유자가 자는 동안 묻지 말고 버그 이슈를 처리하라고 했다. 병합: #102, #105, #96, #107, #109, #110, #94, #115, #95, #104, #121(PR #103~#122). 단위마다 Orca 워커(Opus 5.5 high)가 시험부터 쓰고, 독립 `reviewer` 또는 `data-auditor`가 최종 상태에서 차단 0을 확인했다. 병합마다 `develop`의 전체 CI가 통과했다. 단위별 결과는 [라우팅 기록](harness/routing-state.md)에 있다.
