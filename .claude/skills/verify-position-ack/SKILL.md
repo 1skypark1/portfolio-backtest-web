@@ -49,7 +49,7 @@ TLC는 모델을 읽고 Rust 코드는 읽지 않는다. 스크립트는 코드�
 
 ### 발견의 기록
 
-지금 깨지는 채로 기록된 설정은 없다(2026-12-18). F1~F11(#74~#77, #86, #88~#93)과 #94, #95, #96, #104를 모두 고쳤고, 옛 동작은 `crates/pbl-gateway/tests/`의 회귀 시험으로 남아 있다.
+지금 깨지는 채로 기록된 설정은 없다(2026-12-18). F1~F11(#74~#77, #86, #88~#93)과 #94, #95, #96, #104, #121을 모두 고쳤고, 옛 동작은 `crates/pbl-gateway/tests/`의 회귀 시험으로 남아 있다.
 
 | 발견 | 옛 동작을 잡는 것 |
 |---|---|
@@ -58,6 +58,7 @@ TLC는 모델을 읽고 Rust 코드는 읽지 않는다. 스크립트는 코드�
 | #95 주문 ack가 기준선에 올린 체결 | `Broken` 변형(`order-ack-absorbs-new-fill`)과 시험(`ack_keeps_change.rs`). 이 변형은 `BaselineIsOneReconcile`만 깬다. 나머지 세 규칙은 정확한 상쇄와 앞선 체결을 세지 않는다(5절) |
 | #104 기다리던 점검이 본 체결, 목록에서 빠진 주문의 체결 | `Broken` 변형 둘(`waiting-check-forgets-fill`, `unlisted-fill-not-compared`)과 시험(`unlisted_fill.rs`). 기다리는 동안의 조회 창과 기다림의 시작 시각은 시험만(`unlisted_fill.rs`, `slow_check.rs`) |
 | F3 #76, F8 #90, F10 #92 보유를 기다리지 않는 체결 | 시험만(`late_fill.rs`, `fill_ahead.rs`). 모델은 이 기다림을 보지 않는다(5절) |
+| #121 재시작 뒤 늦게 나온 주문을 지금의 체결로 비교한 것 | 시험만(`late_order_restart.rs`). 모델은 장부가 남기는 첫 체결(`firstFill`)로 맞췄지만, 옛 동작을 변형으로 돌려도 규칙이 깨지지 않는다. 보유가 따라오지 않은 늘어난 체결은 보유 변화가 아니어서 5절의 범위 밖이다 |
 | #94 첫 대사가 본 체결, 앞의 체결이 기다리는 동안 나온 새 체결 | 시험만(`first_fill.rs`). 모델은 첫 대사 뒤에서 시작하고 이 기다림을 보지 않는다(5절) |
 | F5 #86 체결이 기준선에 없는 주문의 조회 창 | 시험만(`query_window.rs`의 재시작 시험과 `judgment.rs`의 `r4_…`). 창이 그 주문을 놓쳐도 #104 뒤로는 R5가 마지막 목록 값으로 비교하므로 규칙이 깨지지 않는다. 변형 `window-forgets-waiting-fill`은 그래서 뺐다(2026-12-18) |
 | F6 #88 주문 ack의 조회 창 | 시험만(`ack_window.rs`). ack가 주문을 놓쳐도 #89 뒤로는 세 규칙이 깨지지 않는다. `ABSENT`라는 기록이 틀릴 뿐이다 |
@@ -71,7 +72,7 @@ TLC는 모델을 읽고 Rust 코드는 읽지 않는다. 스크립트는 코드�
 `sync`는 모델이 코드를 맞게 말한다고 마지막으로 확인한 커밋이다. `check.mjs`가 이 블록을 읽어 그 커밋과 지금 작업 트리를 파일마다 비교한다(시험 모듈, 한 줄을 다 쓰는 주석, 줄바꿈은 무시). 콜론 뒤는 모델이 말하는 함수다.
 
 ```coverage
-sync cee2635b77bdb9e5bf8457f25a64096f192cec41
+sync be8c1969209839115a9260d15c2adbca1b1deca4
 crates/pbl-gateway/src/ops.rs: ack_position ack_order resume commit_action
 crates/pbl-gateway/src/engine.rs: run_check_inner process reconcile_phase record_plan finish_check commit_list
 crates/pbl-gateway/src/core.rs: open commit_all all_halt_codes flush_system_halts

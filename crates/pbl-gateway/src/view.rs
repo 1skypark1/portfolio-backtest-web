@@ -37,6 +37,8 @@ pub struct OrderRec {
     pub side: Side,
     pub qty: u64,
     pub ordered_at: Option<Millis>,
+    /// The fill of the order event that first recorded it: for a late order, the fill that it first showed (R5, #121).
+    pub first_shown_fill: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -530,6 +532,10 @@ impl LedgerView {
                     self.order_fills.insert(o.order_id.clone(), o.filled_qty);
                 }
                 let prev_ordered = self.orders.get(&o.order_id).and_then(|r| r.ordered_at);
+                let first_shown_fill = self
+                    .orders
+                    .get(&o.order_id)
+                    .map_or(o.filled_qty, |r| r.first_shown_fill);
                 let recorded_at = self
                     .orders
                     .get(&o.order_id)
@@ -548,6 +554,7 @@ impl LedgerView {
                         side: o.side,
                         qty: o.qty,
                         ordered_at: prev_ordered,
+                        first_shown_fill,
                     },
                 );
             }
@@ -599,6 +606,10 @@ impl LedgerView {
             Event::ExternalOrder(e) => {
                 self.external_ids.insert(e.order_id.clone());
                 self.order_fills.insert(e.order_id.clone(), e.filled_qty);
+                let first_shown_fill = self
+                    .orders
+                    .get(&e.order_id)
+                    .map_or(e.filled_qty, |r| r.first_shown_fill);
                 self.orders.insert(
                     e.order_id.clone(),
                     OrderRec {
@@ -613,6 +624,7 @@ impl LedgerView {
                         side: e.side,
                         qty: e.qty,
                         ordered_at: Some(e.ordered_at),
+                        first_shown_fill,
                     },
                 );
             }
