@@ -149,13 +149,19 @@ def _scalar_frames() -> dict[str, pd.DataFrame]:
     return {**yields, "dtb3": dtb3, "fx": fx, "krw": krw, "mirror": mirror, "gc": gc, "cpi": cpi, "monthly_gold": monthly_gold}
 
 
+STOCK_SYMBOLS = ("AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META", "TSLA", "BRK-B")
+
+
+STOCK_IDS = [*STOCK_SYMBOLS[:-1], "BRKB"]  # an id has no hyphen (CONTRACT 9.2)
+
+
 def _market_only_frames() -> dict[str, pd.DataFrame]:
     """Closes for the symbols only the market stage fetches (CONTRACT 9.2 `fetch`). Bitcoin trades on weekends, like the real one."""
     rng = np.random.default_rng(11)
     days = sessions("1999-11-01", "2021-03-31")
     every_day = [d.strftime("%Y-%m-%d") for d in pd.date_range("2014-09-17", "2021-03-31")]
     frames = {}
-    for symbol, start, base, dates in (("^KS11", "1999-11-01", 1000.0, days), ("^KQ11", "2000-10-16", 700.0, days), ("SI=F", "2000-08-30", 5.0, days), ("DX-Y.NYB", "1999-11-01", 90.0, days), ("BTC-USD", "2014-09-17", 400.0, every_day)):
+    for symbol, start, base, dates in (*((symbol, "1999-11-01", 100.0, days) for symbol in STOCK_SYMBOLS), ("^KS11", "1999-11-01", 1000.0, days), ("^KQ11", "2000-10-16", 700.0, days), ("SI=F", "2000-08-30", 5.0, days), ("DX-Y.NYB", "1999-11-01", 90.0, days), ("BTC-USD", "2014-09-17", 400.0, every_day)):
         kept = [d for d in dates if d >= start]
         frames[symbol] = pd.DataFrame({"date": kept, "value": np.round(base * np.cumprod(1 + rng.normal(0, 0.003, len(kept))), 2)})
     return frames

@@ -1,4 +1,4 @@
-// The 시장 tab: the 시장 요약 (ranked bars of the chosen period) on top, then one row per market asset with the latest close, its 기준일, the period returns,
+// The 시장 tab: the 개별 주식 시세 (CONTRACT 9.8) on top, then the 시장 요약 (ranked bars of the chosen period), then one row per market asset with the latest close, its 기준일, the period returns,
 // 고점 대비, the 52주 range, this year's 최대 낙폭, 3-month volatility and a 1-year sparkline. The numbers come from the pure summary in
 // src/lib/market.ts; this file only draws them. Plain facts: no signals, no advice. Explanations open from a "?" (HelpTip).
 
@@ -12,6 +12,9 @@ import { HelpTip } from '../../components/HelpTip'
 import { pct, plain, signedPct } from '../../lib/format'
 import { MarketChart } from './MarketChart'
 import { MarketSummary } from './MarketSummary'
+import { Sparkline } from './Sparkline'
+import { StockQuotes } from './StockQuotes'
+import { STOCK_GROUP, stockQuotes } from './stockModel'
 import { changeLook, changeText, DEFAULT_PERIOD, lookClass, MARKET_PERIODS, periodKey, type MarketPeriod } from './summaryModel'
 import { marketStaleness, sortMarketRows, summarizeMarketAsset, type MarketRow, type MarketSeries, type MarketSortKey, type SortDirection } from '../../lib/market'
 
@@ -55,12 +58,8 @@ export function MarketView({ state, today = utcToday() }: { state: MarketLoad | 
             <p className="mkt__notice-title">시장 시계열 파일을 읽지 못했습니다.</p>
             <p className="acct-muted">{state.message}</p>
           </section>
-        ) : rows.length === 0 ? (
-          <p className="acct-muted" data-testid="market-no-assets">
-            표시할 시장 자산이 없습니다.
-          </p>
         ) : (
-          <MarketBody rows={rows} series={state.file.assets} />
+          <MarketBody rows={rows} series={state.file.assets} today={today} staleAfter={state.file.staleAfterTradingDays} />
         )}
       </div>
     </div>
@@ -69,20 +68,72 @@ export function MarketView({ state, today = utcToday() }: { state: MarketLoad | 
 
 type TableSort = { key: MarketSortKey; direction: SortDirection } | null
 
-/** The summary and the table under it. The period chosen in the summary sorts the table high to low on that period; a column header then
- * sorts the table alone, and the period stays where it is (one direction: summary to table). */
-function MarketBody({ rows, series }: { rows: readonly MarketRow[]; series: readonly MarketSeries[] }) {
+/** Which asset's chart is open, and from where: the chart opens beside what opened it, and closing hands the focus back to it. */
+type Opened = { id: string; from: 'quote' | 'table' } | null
+
+/** The stock quotes, the summary and the table under it. The period chosen in the summary sorts the table high to low on that period; a column
+ * header then sorts the table alone, and the period stays where it is (one direction: summary to table). */
+function MarketBody({ rows, series, today, staleAfter }: { rows: readonly MarketRow[]; series: readonly MarketSeries[]; today: string; staleAfter: number }) {
   const [period, setPeriod] = useState<MarketPeriod>(DEFAULT_PERIOD)
   const [sort, setSort] = useState<TableSort>({ key: periodKey(DEFAULT_PERIOD), direction: 'desc' })
+  const [opened, setOpened] = useState<Opened>(null)
   const choose = (next: MarketPeriod): void => {
     setPeriod(next)
     setSort({ key: periodKey(next), direction: 'desc' })
   }
+  const quotes = useMemo(() => stockQuotes(series, today, staleAfter), [series, today, staleAfter])
+  // The 시장 요약 is about the market as a whole: the single stocks have their own block above it (CONTRACT 9.8).
+  const marketRows = useMemo(() => rows.filter((r) => r.group !== STOCK_GROUP), [rows])
+  // Closing hands focus back to the button that opened the chart, which the chart's own controls would otherwise drop to the page.
+  const close = (): void => {
+    const from = opened
+    setOpened(null)
+    if (from !== null) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-testid="market-${from.from === 'quote' ? 'quote-' : ''}open-${from.id}"]`)?.focus())
+  }
+  // The same stock sits in the quotes and in the table: only the place that opened it is pressed and closes it; the other moves the chart to itself.
+  const openIdIn = (from: 'quote' | 'table'): string | null => (opened?.from === from ? opened.id : null)
+  const toggle = (id: string, from: 'quote' | 'table'): void => (openIdIn(from) === id ? close() : setOpened({ id, from }))
+  const openedSeries = series.find((s) => s.id === opened?.id) ?? null
+  const detail = openedSeries ? <Detail key={`${opened?.from}-${openedSeries.id}`} series={openedSeries} onClose={close} /> : null
   return (
     <>
-      <MarketSummary rows={rows} period={period} onPeriod={choose} />
-      <MarketTable rows={rows} series={series} period={period} sort={sort} onSort={setSort} />
+      <StockQuotes quotes={quotes} openId={openIdIn('quote')} onOpen={(id) => toggle(id, 'quote')} />
+      {opened?.from === 'quote' ? detail : null}
+      {rows.length === 0 ? (
+        <p className="acct-muted" data-testid="market-no-assets">
+          표시할 시장 자산이 없습니다.
+        </p>
+      ) : (
+        <>
+          <MarketSummary rows={marketRows} period={period} onPeriod={choose} />
+          {opened?.from === 'table' ? detail : null}
+          <MarketTable rows={rows} period={period} sort={sort} onSort={setSort} openId={openIdIn('table')} onOpen={(id) => toggle(id, 'table')} />
+        </>
+      )}
     </>
+  )
+}
+
+/** The detail chart of one asset. 닫기 or Escape closes it. */
+function Detail({ series, onClose }: { series: MarketSeries; onClose(): void }) {
+  const section = useRef<HTMLElement>(null)
+  useEffect(() => {
+    section.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [])
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && !event.defaultPrevented) onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+  return (
+    <section ref={section} id="market-detail" className="mkt__detail" data-testid="market-detail" aria-label={`${series.name} 상세 차트`}>
+      <button type="button" className="btn btn--quiet mkt__detail-close" data-testid="market-detail-close" onClick={onClose}>
+        닫기
+      </button>
+      <MarketChart series={series} />
+    </section>
   )
 }
 
@@ -115,28 +166,7 @@ function sortText(sort: TableSort): string {
   return `${label} ${sort.direction === 'desc' ? '높은' : '낮은'} 순`
 }
 
-function MarketTable({ rows, series, period, sort, onSort }: { rows: readonly MarketRow[]; series: readonly MarketSeries[]; period: MarketPeriod; sort: TableSort; onSort(sort: TableSort): void }) {
-  const [openId, setOpenId] = useState<string | null>(null)
-  const detail = useRef<HTMLElement>(null)
-  const opened = series.find((s) => s.id === openId) ?? null
-  useEffect(() => {
-    if (openId) detail.current?.scrollIntoView?.({ block: 'nearest' })
-  }, [openId])
-  // Closing hands focus back to the row's name button, which the chart's own controls would otherwise drop to the page.
-  const close = (): void => {
-    const id = openId
-    setOpenId(null)
-    if (id !== null) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-testid="market-open-${id}"]`)?.focus())
-  }
-  useEffect(() => {
-    if (!opened) return
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape' && !event.defaultPrevented) close()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [opened])
+function MarketTable({ rows, period, sort, onSort, openId, onOpen }: { rows: readonly MarketRow[]; period: MarketPeriod; sort: TableSort; onSort(sort: TableSort): void; openId: string | null; onOpen(id: string): void }) {
   const shown = useMemo(() => sortMarketRows(rows, sort?.key ?? null, sort?.direction ?? 'desc'), [rows, sort])
   // First press sorts high to low, the second low to high, the third returns to the config order.
   const press = (key: MarketSortKey): void => onSort(sort?.key !== key ? { key, direction: 'desc' } : sort.direction === 'desc' ? { key, direction: 'asc' } : null)
@@ -156,14 +186,6 @@ function MarketTable({ rows, series, period, sort, onSort }: { rows: readonly Ma
   }
   return (
     <div className="mkt__table-wrap">
-      {opened ? (
-        <section ref={detail} id="market-detail" className="mkt__detail" data-testid="market-detail" aria-label={`${opened.name} 상세 차트`}>
-          <button type="button" className="btn btn--quiet mkt__detail-close" data-testid="market-detail-close" onClick={close}>
-            닫기
-          </button>
-          <MarketChart key={opened.id} series={opened} />
-        </section>
-      ) : null}
       <h2 className="mkt__tbl-head">
         <span>자산별 표</span>
         <small data-testid="market-table-order">{sortText(sort)}</small>
@@ -196,7 +218,7 @@ function MarketTable({ rows, series, period, sort, onSort }: { rows: readonly Ma
         </thead>
         <tbody>
           {shown.map((row) => (
-            <MarketRowView key={row.id} row={row} chosenKey={chosenKey} selected={row.id === openId} onOpen={() => (row.id === openId ? close() : setOpenId(row.id))} />
+            <MarketRowView key={row.id} row={row} chosenKey={chosenKey} selected={row.id === openId} onOpen={() => onOpen(row.id)} />
           ))}
         </tbody>
       </table>
@@ -241,18 +263,6 @@ function RangeBar({ row }: { row: MarketRow }) {
       </span>
       <span className="mkt__sub">{`${(row.rangePosition * 100).toFixed(0)}%`}</span>
     </span>
-  )
-}
-
-function Sparkline({ values }: { values: readonly number[] }) {
-  if (values.length < 2) return <span className="mkt__none">—</span>
-  const min = Math.min(...values)
-  const span = Math.max(...values) - min
-  const points = values.map((v, i) => `${((i / (values.length - 1)) * 100).toFixed(2)},${(span === 0 ? 12 : 22 - ((v - min) / span) * 20).toFixed(2)}`).join(' ')
-  return (
-    <svg className="mkt__spark" viewBox="0 0 100 24" preserveAspectRatio="none" role="img" aria-label="최근 1년 종가 추이">
-      <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-    </svg>
   )
 }
 

@@ -6,7 +6,6 @@
   display: grid;
   gap: var(--space-3);
   min-width: 0;
-  margin-top: var(--space-3);
 }
 
 .sum__bar {
@@ -93,6 +92,11 @@
 
 .rk__block {
   min-width: 0;
+  padding: var(--space-3) var(--space-3) var(--space-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-plate);
+  background: var(--panel);
+  box-shadow: var(--plate-edge);
 }
 
 .rk__title {
@@ -272,8 +276,12 @@
 @container app (min-width: 1024px) {
   .rk {
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    gap: var(--space-6);
+    gap: var(--space-4);
     align-items: start;
+  }
+
+  .rk__block {
+    padding: var(--space-4);
   }
 
   .rk__row,
@@ -299,9 +307,10 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: var(--space-5) 0 0;
-  font-size: var(--text-md);
-  font-weight: 650;
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  letter-spacing: -0.012em;
 }
 
 .mkt__tbl-head small {

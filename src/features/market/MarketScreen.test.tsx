@@ -7,6 +7,7 @@ import type { MarketLoad } from '../../data/loadMarket'
 import type { MarketFile, MarketSeries } from '../../lib/market'
 import { hashForRoute, routeFromHash } from '../../router/router'
 import { MarketView } from './MarketScreen'
+import { US_STOCKS } from './stockModel'
 import { MARKET_PERIODS } from './summaryModel'
 
 function series(over: Partial<MarketSeries> & Pick<MarketSeries, 'id'>): MarketSeries {
@@ -427,5 +428,64 @@ describe('the 시장 요약 above the table', () => {
   it('says nothing of strong or weak, and no signal', () => {
     const html = view([A, B, C, rate])
     for (const word of ['강세', '약세', '매수', '매도', '신호', '과열']) expect(html).not.toContain(word)
+  })
+})
+
+describe('the 빅테크 · 버크셔 quotes', () => {
+  const stock = (id: string, over: Partial<MarketSeries> = {}) => series({ id, name: id, group: '미국 주식', dates: ['2025-01-02', '2025-01-03'], levels: [200, 201.5], ...over })
+  const view = (assets: MarketSeries[], today = FRESH) => renderToString(<MarketView state={ready(assets)} today={today} />)
+  const quote = (html: string, id: string) => html.slice(html.indexOf(`data-testid="market-quote-${id}"`)).split('</li>')[0]!
+
+  it('sits on top and lists all eight, a stock the file does not carry saying so', () => {
+    const html = view([stock('AAPL'), series({ id: 'SP500' })])
+    expect(html.indexOf('data-testid="market-quotes"')).toBeLessThan(html.indexOf('data-testid="market-summary"'))
+    expect([...html.matchAll(/data-testid="market-quote-([A-Z]+)"/g)].map((m) => m[1])).toEqual(US_STOCKS.map((s) => s.id))
+    expect(quote(html, 'MSFT')).toContain('data-status="missing"')
+    expect(quote(html, 'MSFT')).toContain('자료 없음')
+    expect(quote(html, 'BRKB')).toContain('BRK.B')
+  })
+
+  it('shows the USD close, the change in dollars and percent, and both dates', () => {
+    const q = quote(view([stock('AAPL')]), 'AAPL')
+    expect(q).toContain('$201.50')
+    expect(q).toContain('+$1.50 (+0.75%)')
+    expect(q).toContain('01-03 (금) 종가 · 01-02 (목) 대비')
+    expect(q).toContain('tone-up')
+    expect(q).toContain('data-status="ok"')
+  })
+
+  it('writes a fall with a real minus, and takes the colour off a row that failed a check while keeping its numbers', () => {
+    expect(quote(view([stock('TSLA', { levels: [200, 190] })]), 'TSLA')).toContain('−$10.00 (−5.00%)')
+    const q = quote(view([stock('TSLA', { check: { state: 'needsReview', reasons: ['하루 변동이 상한을 넘음'], ran: ['dailyMove'] } })]), 'TSLA')
+    expect(q).toContain('$201.50')
+    expect(q).toContain('확인 필요')
+    expect(q).toContain('look-review')
+    expect(q).not.toMatch(/tone-(up|down)/)
+  })
+
+  it('says per stock how old it is, even while another asset keeps the banner away', () => {
+    // 2025-01-09 is four trading days after Friday 01-03. 비트코인 closed that day, so the banner above stays silent.
+    const html = view([stock('AAPL'), series({ id: 'BTC', dates: ['2025-01-09'], levels: [1] })], '2025-01-09')
+    expect(html).not.toContain('data-testid="market-stale"')
+    expect(quote(html, 'AAPL')).toContain('4거래일 지남')
+  })
+
+  it('marks a stock whose close is from an earlier date than the other stocks', () => {
+    const html = view([stock('AAPL'), stock('MSFT', { dates: ['2024-12-31', '2025-01-02'], levels: [1, 2] })])
+    expect(quote(html, 'MSFT')).toContain('이전 날짜')
+    expect(quote(html, 'AAPL')).not.toContain('이전 날짜')
+  })
+
+  it('leaves the change a dash with a single close', () => {
+    const q = quote(view([stock('AAPL', { dates: ['2025-01-03'], levels: [5] })]), 'AAPL')
+    expect(q).toContain('$5.00')
+    expect(q).toMatch(/data-testid="market-quote-change-AAPL"[^>]*>—</)
+  })
+
+  it('keeps the single stocks out of the 시장 요약 and in the table', () => {
+    const html = view([stock('AAPL'), series({ id: 'SP500' })])
+    expect(html).not.toContain('data-testid="market-summary-row-AAPL"')
+    expect(html).toContain('data-testid="market-summary-row-SP500"')
+    expect(html).toContain('data-testid="market-row-AAPL"')
   })
 })

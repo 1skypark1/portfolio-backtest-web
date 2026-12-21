@@ -1,0 +1,244 @@
+/* The 빅테크 · 버크셔 block (CONTRACT 9.8). One list in a panel on a phone (a stock per row), cards from 768 wide. Colours come from
+   tokens.css; the sign colours of a change are the app-wide .tone-* and look.css. */
+
+.quotes {
+  min-width: 0;
+}
+
+.quotes__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: var(--space-3);
+}
+
+.quotes__unit {
+  margin: 0 0 0 auto;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+}
+
+.quotes__list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0 var(--space-4);
+  list-style: none;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-plate);
+  background: var(--panel);
+}
+
+.quote {
+  min-width: 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.quote:last-child {
+  border-bottom: 0;
+}
+
+.quote__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 56px auto;
+  grid-template-areas:
+    'id spark price'
+    'id spark chg'
+    'date date date';
+  align-items: center;
+  column-gap: var(--space-3);
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-3) 0;
+}
+
+.quote__open {
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--radius-well);
+}
+
+.quote__open:hover {
+  background: var(--hover);
+}
+
+.quote__open:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+
+.quote__open[aria-pressed='true'] {
+  background: var(--well);
+}
+
+.quote__id {
+  grid-area: id;
+  display: grid;
+  min-width: 0;
+}
+
+.quote__ticker {
+  font-size: var(--text-lg);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.quote__company {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  /* A long name wraps at its spaces; "anywhere" only breaks a word that cannot fit, so it never runs into the next column. */
+  overflow-wrap: anywhere;
+}
+
+.quote__spark {
+  grid-area: spark;
+  color: var(--ink-3);
+}
+
+.quote__spark .mkt__spark {
+  width: 100%;
+  margin: 0;
+}
+
+.quote__price,
+.quote__chg,
+.quote__none {
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.quote__price {
+  grid-area: price;
+  font-size: var(--text-lg);
+  font-weight: 650;
+}
+
+.quote__chg {
+  grid-area: chg;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.quote__date {
+  grid-area: date;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.quote--missing .quote__body {
+  grid-template-areas: 'id spark price';
+}
+
+.quote__none {
+  grid-area: price;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.quote__flags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding-bottom: var(--space-3);
+  color: var(--status-warning);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.quote--missing .quote__flags {
+  color: var(--ink-3);
+  font-weight: 500;
+}
+
+/* The narrowest phones: a large change leaves no room for three columns, so the spark moves under the name. */
+@container app (max-width: 359px) {
+  .quote__body {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'id price'
+      'spark chg'
+      'date date';
+  }
+
+  .quote__spark {
+    width: 56px;
+  }
+
+  .quote--missing .quote__body {
+    grid-template-areas: 'id price';
+  }
+}
+
+@container app (min-width: 768px) {
+  .quotes__list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .quote,
+  .quote:last-child {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-plate);
+    background: var(--panel);
+    box-shadow: var(--plate-edge);
+  }
+
+  .quote__body {
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr) 88px;
+    grid-template-areas:
+      'id spark'
+      'price price'
+      'chg chg'
+      'date date';
+    align-content: start;
+    row-gap: 2px;
+    padding: var(--space-4);
+    border-radius: var(--radius-plate);
+  }
+
+  .quote__price,
+  .quote__chg,
+  .quote__none {
+    justify-self: start;
+  }
+
+  .quote__price {
+    margin-top: var(--space-2);
+    font-size: var(--text-2xl);
+    letter-spacing: -0.02em;
+  }
+
+  .quote__date {
+    margin-top: var(--space-1);
+  }
+
+  .quote--missing .quote__body {
+    grid-template-areas:
+      'id spark'
+      'price price';
+  }
+
+  .quote__flags {
+    padding: 0 var(--space-4) var(--space-3);
+  }
+}
+
+@container app (min-width: 1200px) {
+  .quotes__list {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
