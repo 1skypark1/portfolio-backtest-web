@@ -18,7 +18,7 @@ from pipeline.market import MarketConfigError, build_market_file, check_market_c
 from pipeline.run import run_update
 from pipeline.sources import default_adapters
 from pipeline.sources.base import FetchResult, SourceAdapter, SourceError
-from tests.conftest import NOW, FakeMarket, fake_adapters, hash_tree, read_json
+from tests.conftest import NOW, STOCK_IDS, STOCK_SYMBOLS, FakeMarket, fake_adapters, hash_tree, read_json
 
 NEW_IDS = ["KOSPI", "KOSDAQ", "SILVER", "BTC", "DXY"]
 SYMBOLS = {"KOSPI": "^KS11", "KOSDAQ": "^KQ11", "SILVER": "SI=F", "BTC": "BTC-USD", "DXY": "DX-Y.NYB"}
@@ -104,11 +104,25 @@ def test_the_shipped_config_has_the_five_new_assets_fetched_from_yahoo_with_thei
         assert asset["source"]["fetch"]["adapter"] == "yahoo_value" and asset["source"]["fetch"].get("session", "nyse") == {"BTC": "utcDay", "SILVER": "futures", "DXY": "futures"}.get(asset_id, "nyse")  # noqa: E501
         assert asset["source"]["fetch"]["adapter"] == "yahoo_value" and asset["source"]["column"] == "value"
         assert 0 < asset["maxDailyMove"] < 1  # a limit of its own, written in the file
-    assert [a["id"] for a in config["assets"] if a["kind"] == "price"] == ["SP500", "NDX", "KOSPI", "KOSDAQ", "GOLD", "SILVER", "BTC", "USDKRW", "DXY", "SCHD"]  # the 금리 자산 between them are test_market_rates
+    assert [a["id"] for a in config["assets"] if a["kind"] == "price"] == ["SP500", "NDX", "KOSPI", "KOSDAQ", "GOLD", "SILVER", "BTC", "USDKRW", "DXY", "SCHD", *STOCK_IDS]  # the 금리 자산 between them are test_market_rates
     assert by_id["KOSPI"]["currency"] == "KRW" and by_id["KOSDAQ"]["currency"] == "KRW" and by_id["BTC"]["currency"] == "USD"
     # Assets the backtest stage already fetches are not fetched again.
     for asset_id in ("SP500", "NDX", "GOLD", "USDKRW", "SCHD"):
         assert "fetch" not in by_id[asset_id]["source"]
+
+
+def test_the_eight_single_stocks_are_usd_price_assets_fetched_from_yahoo_and_kept_out_of_the_backtest():
+    config = shipped()
+    stocks = [a for a in config["assets"] if a["group"] == "미국 주식"]
+    assert [a["id"] for a in stocks] == STOCK_IDS
+    assert [a["source"]["symbol"] for a in stocks] == list(STOCK_SYMBOLS)
+    assert [a["name"] for a in stocks] == [*STOCK_IDS[:-1], "BRK.B"]
+    for asset in stocks:
+        assert asset["currency"] == "USD" and asset["kind"] == "price"
+        assert asset["source"]["raw"] == "yahoo" and asset["source"]["column"] == "value"
+        assert asset["source"]["fetch"] == {"adapter": "yahoo_value"}  # the default session is nyse
+    registry = json.loads((PROJECT_ROOT / "data" / "registry" / "assets.json").read_text(encoding="utf-8"))
+    assert not set(STOCK_IDS) & set(registry["assets"]) and not set(STOCK_SYMBOLS) & set(registry["series"])
 
 
 def test_bitcoin_annualises_over_365_days_and_no_other_asset_overrides_the_default():
@@ -179,6 +193,8 @@ def frames_for(last_weekday: str = "2026-11-05") -> dict[str, pd.DataFrame]:
     every_day = [d.strftime("%Y-%m-%d") for d in pd.date_range("2026-10-26", "2026-11-06")]
     out = {s: pd.DataFrame({"date": weekdays, "value": [100.0 + i for i in range(len(weekdays))]}) for s in ("^KS11", "^KQ11", "SI=F", "DX-Y.NYB")}
     out["BTC-USD"] = pd.DataFrame({"date": every_day, "value": [67000.0 + 10 * i for i in range(len(every_day))]})
+    for symbol in STOCK_SYMBOLS:
+        out[symbol] = out["^KS11"]
     return out
 
 
@@ -203,7 +219,7 @@ def test_the_stage_fetches_the_five_new_assets_into_a_cache_of_its_own_and_puts_
     layout = market_project(tmp_path)
     adapter = Scripted(frames_for())
     ok, _, doc, record = stage(layout, adapter)
-    assert ok and sorted(s for s, _, _ in adapter.calls) == sorted(SYMBOLS.values())
+    assert ok and sorted(s for s, _, _ in adapter.calls) == sorted([*SYMBOLS.values(), *STOCK_SYMBOLS])
     assets = by_id(doc)
     for asset_id in NEW_IDS:
         assert asset_id in assets and assets[asset_id]["dates"] and assets[asset_id]["levels"]
@@ -398,7 +414,7 @@ def backtest_outputs(layout):
 def test_a_full_update_fetches_the_new_assets_into_the_stage_cache_and_the_file(built):
     doc = read_json(built.market_path)
     assets = by_id(doc)
-    assert [a["id"] for a in doc["assets"] if a["kind"] == "price"] == ["SP500", "NDX", "KOSPI", "KOSDAQ", "GOLD", "SILVER", "BTC", "USDKRW", "DXY", "SCHD"]
+    assert [a["id"] for a in doc["assets"] if a["kind"] == "price"] == ["SP500", "NDX", "KOSPI", "KOSDAQ", "GOLD", "SILVER", "BTC", "USDKRW", "DXY", "SCHD", *STOCK_IDS]
     for asset_id in NEW_IDS:
         assert assets[asset_id]["dates"] and assets[asset_id]["check"]["state"] == "ok", assets[asset_id]["check"]
         assert raw_paths(built.root / "data" / "market_raw", "yahoo", SYMBOLS[asset_id])[0].is_file()
@@ -410,7 +426,7 @@ def test_a_full_update_fetches_the_new_assets_into_the_stage_cache_and_the_file(
 def test_a_later_update_does_not_sweep_the_stage_cache_away(project):
     cache = project.root / "data" / "market_raw"
     before = {k: v for k, v in hash_tree(cache).items() if k.endswith(".parquet")}
-    assert len(before) == 9  # five Yahoo series and the four FRED yields
+    assert len(before) == 17  # five Yahoo series, the eight stocks and the four FRED yields
     assert update(project) == 0
     after = hash_tree(cache)
     assert set(before) <= set(after)  # promotion replaces data/raw and data/normalized wholesale, not this folder

@@ -17,6 +17,7 @@ export function MarketSummary({ rows, period, onPeriod }: { rows: readonly Marke
   const mix = useMemo(() => asOfMix(rows), [rows])
   return (
     <section className="sum" aria-label="시장 요약" data-testid="market-summary">
+      <h2 className="mkt__section-title">시장 요약</h2>
       <div className="sum__bar">
         <PeriodChips period={period} onPeriod={onPeriod} />
         <AsOfLine mix={mix} />
@@ -84,7 +85,7 @@ function Block({ block, mix, period }: { block: SummaryBlock; mix: AsOfMix; peri
   const title = `${name} · ${period} 높은 순`
   return (
     <section className="rk__block" aria-label={title} data-testid={`market-summary-block-${block.kind}`}>
-      <h2 className="rk__title">
+      <h3 className="rk__title">
         <span>{title}</span>
         <HelpTip
           title={rate ? '금리 변화' : '가격 기준 변화'}
@@ -96,7 +97,7 @@ function Block({ block, mix, period }: { block: SummaryBlock; mix: AsOfMix; peri
               : `막대 길이는 이 기간에서 가장 크게 움직인 자산(±${block.scaleText})에 맞춘 길이입니다. 52주 위치 선은 왼쪽 끝이 저점, 오른쪽 끝이 고점입니다.`,
           ]}
         />
-      </h2>
+      </h3>
       <ul className="rk__rows">
         {block.entries.map((entry) => (
           <EntryRow key={entry.row.id} entry={entry} latest={mix.latest} />

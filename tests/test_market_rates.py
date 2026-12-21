@@ -14,7 +14,7 @@ from pipeline.config import PROJECT_ROOT, Layout
 from pipeline.market import MarketConfigError, check_market_config, load_market_config, run_market_stage
 from pipeline.sources import default_adapters
 from pipeline.sources.base import SourceError
-from tests.conftest import read_json
+from tests.conftest import STOCK_IDS, read_json
 
 NOW_RATES = dt.datetime(2026, 11, 6, 22, 0, tzinfo=dt.timezone.utc)  # Friday
 RATE_IDS = ["UST2Y", "UST5Y", "UST10Y", "UST30Y"]
@@ -94,7 +94,7 @@ def test_a_missing_observation_is_left_out_and_never_read_as_a_zero():
 def test_the_shipped_config_has_four_fred_yields_and_a_spread_between_the_indices_and_gold():
     config = shipped()
     ids = [a["id"] for a in config["assets"]]
-    assert ids == ["SP500", "NDX", "KOSPI", "KOSDAQ", *RATE_IDS, "UST_SPREAD", "GOLD", "SILVER", "BTC", "USDKRW", "DXY", "SCHD"]
+    assert ids == ["SP500", "NDX", "KOSPI", "KOSDAQ", *RATE_IDS, "UST_SPREAD", "GOLD", "SILVER", "BTC", "USDKRW", "DXY", "SCHD", *STOCK_IDS]
     assets = by_id(config)
     for asset_id in RATE_IDS:
         asset = assets[asset_id]

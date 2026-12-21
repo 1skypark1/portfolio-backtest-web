@@ -17,7 +17,7 @@ from pipeline.io_utils import raw_paths, write_raw
 import pipeline.run as run_module
 from pipeline.market import MarketConfigError, build_market_file, load_market_config, run_market_stage, trading_days_after
 from pipeline.run import run_update
-from tests.conftest import NOW, FakeMarket, fake_adapters, hash_tree, new_project, read_json  # noqa: F401
+from tests.conftest import NOW, STOCK_IDS, FakeMarket, fake_adapters, hash_tree, new_project, read_json  # noqa: F401
 
 quiet = lambda *_: None  # noqa: E731
 STAMP = "2021-01-05T22:00:00+00:00"
@@ -382,7 +382,7 @@ def backtest_outputs(layout):
 
 def test_an_update_writes_the_market_file_from_the_raw_cache_it_just_promoted(built):
     doc = read_json(built.market_path)
-    assert [a["id"] for a in doc["assets"] if a["kind"] == "price"] == ["SP500", "NDX", "KOSPI", "KOSDAQ", "GOLD", "SILVER", "BTC", "USDKRW", "DXY", "SCHD"]
+    assert [a["id"] for a in doc["assets"] if a["kind"] == "price"] == ["SP500", "NDX", "KOSPI", "KOSDAQ", "GOLD", "SILVER", "BTC", "USDKRW", "DXY", "SCHD", *STOCK_IDS]
     by_id = {a["id"]: a for a in doc["assets"]}
     schd = pd.read_parquet(built.raw_dir / "yahoo" / "SCHD.parquet")
     assert by_id["SCHD"]["dates"] == list(schd["date"]) and by_id["SCHD"]["levels"] == pytest.approx(list(schd["close"]), abs=5e-7)

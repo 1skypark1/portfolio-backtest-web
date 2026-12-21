@@ -374,7 +374,7 @@ test.describe('the "?" explanations', () => {
     await page.getByRole('button', { name: '금리 변화 설명' }).click()
     await expect(page.getByRole('dialog')).toHaveCount(1)
     await expect(page.getByRole('dialog', { name: '금리 변화' })).toContainText('회색')
-    await page.getByRole('heading', { name: '시장' }).click()
+    await page.getByRole('heading', { name: '시장', exact: true }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await priceTip(page).click()
     await page.getByRole('dialog').getByRole('button', { name: '닫기' }).click()
@@ -432,6 +432,7 @@ test.describe('the "?" on a phone', () => {
     await page.goto('/#/market')
     await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
     const tip = page.getByRole('button', { name: '가격 기준 변화 설명' })
+    await tip.scrollIntoViewIfNeeded() // the 빅테크 · 버크셔 quotes stand above the summary
     const box = (await tip.boundingBox())!
     expect(box.width).toBe(16)
     // 12px beyond the mark, on its side, still opens it (the 44px area reaches 14px).
@@ -445,7 +446,7 @@ test.describe('the "?" on a phone', () => {
 test.describe('fifteen assets on a phone', () => {
   test.use({ viewport: { width: 402, height: 874 } })
 
-  test('the whole 시장 요약 ends above the first screen\'s bottom (the tab bar), without scrolling', async ({ page }) => {
+  test('the 빅테크 · 버크셔 quotes come first, and the whole 시장 요약 still fits in one screen above the tab bar', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-11-11T03:00:00Z')) // the file is one day old: no stale-data banner above the summary
     await page.route('**/data/market.json', (route) => route.fulfill({ json: { schemaVersion: 1, generatedAt: '2026-11-10T23:00:00+00:00', staleAfterTradingDays: 3, assets: fifteenAssets() } }))
     await page.goto('/#/market')
@@ -453,7 +454,8 @@ test.describe('fifteen assets on a phone', () => {
     await expect(page.locator('[data-testid^="market-summary-row-"]')).toHaveCount(15)
     const box = (await page.getByTestId('market-summary').boundingBox())!
     const nav = (await page.getByTestId('nav').boundingBox())!
-    expect(box.y + box.height).toBeLessThan(nav.y - 8)
+    expect((await page.getByTestId('market-quotes').boundingBox())!.y).toBeLessThan(box.y)
+    expect(box.height).toBeLessThan(nav.y - 8)
     expect(await overflowOffenders(page)).toEqual([])
   })
 })
@@ -480,4 +482,40 @@ test('the period chips are a thumb-size target on a phone', async ({ page }) => 
   await page.goto('/#/market')
   await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
   for (const label of ['1D', '1M', '1Y']) expect((await page.getByTestId(`market-period-${label}`).boundingBox())!.height).toBeGreaterThanOrEqual(44)
+})
+
+// ---------------------------------------------------------------------------------------------------------------- 빅테크 · 버크셔
+
+test.describe('the 빅테크 · 버크셔 quotes', () => {
+  const withStocks = async (page: import('@playwright/test').Page) => {
+    await page.clock.setFixedTime(new Date('2026-11-11T03:00:00Z'))
+    const assets = fifteenAssets()
+    const base = assets.find((a) => a.id === 'SP500')!
+    // Seven of the eight: BRK.B is left out, as in a file made before the config had it.
+    const stocks = ['AAPL', 'MSFT', 'NVDA', 'GOOGL', 'AMZN', 'META', 'TSLA'].map((id) => ({ ...base, id, name: id, group: '미국 주식' }))
+    await page.route('**/data/market.json', (route) => route.fulfill({ json: { schemaVersion: 1, generatedAt: '2026-11-10T23:00:00+00:00', staleAfterTradingDays: 3, assets: [...assets, ...stocks] } }))
+    await page.goto('/#/market')
+    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+  }
+
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    test(`lists eight with no sideways overflow at ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await withStocks(page)
+      await expect(page.locator('[data-testid^="market-quote-"][data-status]')).toHaveCount(8)
+      await expect(page.getByTestId('market-quote-BRKB')).toContainText('자료 없음')
+      expect(await overflowOffenders(page)).toEqual([])
+    })
+  }
+
+  test('a stock opens its chart from the keyboard, and Escape closes it and returns the focus', async ({ page }) => {
+    await withStocks(page)
+    const open = page.getByTestId('market-quote-open-NVDA')
+    await open.focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByTestId('market-detail-chart')).toContainText('NVDA 종가')
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('market-detail')).toHaveCount(0)
+    await expect(open).toBeFocused()
+  })
 })
