@@ -171,7 +171,7 @@ async fn a_number_is_not_given_again_after_a_delete() {
     let (w, c) = web().await;
     let old = version_of(&put(&w, &c, 0, r#"{"a":1}"#).await);
     assert_eq!(delete(&w, &c, old).await.status, 204);
-    w.h.advance(1);
+    // the gateway's clock has not moved
     let new = version_of(&put(&w, &c, 0, r#"{"a":2}"#).await);
     assert!(
         new > old,
@@ -421,4 +421,46 @@ async fn plan_answers_are_not_cached() {
     ] {
         assert_eq!(r.header("cache-control"), Some("no-store"), "{}", r.status);
     }
+}
+
+/// Every line the process writes while the plan is saved, refused and failing: the test runs itself again as a child to
+/// read its stderr.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_process_log_carries_codes_and_never_the_plan() {
+    const NAME: &str = "the_process_log_carries_codes_and_never_the_plan";
+    const CHILD: &str = "PBL_TEST_LIFE_PLAN_LOG_CHILD";
+    const MARK: &str = "LIFE-MARKER-log-5c2e";
+    if std::env::var_os(CHILD).is_none() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([NAME, "--exact", "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let text = [out.stdout, out.stderr].concat();
+        let text = String::from_utf8_lossy(&text);
+        assert!(out.status.success(), "{text}");
+        for code in ["LIFE_PLAN_UNREADABLE", "LIFE_PLAN_WRITE_FAILED"] {
+            assert!(
+                text.contains(code),
+                "the child did not get that far: {text}"
+            );
+        }
+        assert!(!text.contains(MARK), "the log carries the plan");
+        return;
+    }
+    let (w, c) = web().await;
+    let plan = format!("{{\"salary\":\"{MARK}\"}}");
+    let v = version_of(&put(&w, &c, 0, &plan).await);
+    put(&w, &c, 0, &plan).await;
+    put(&w, &c, v, &format!("[\"{MARK}\"]")).await;
+    std::fs::create_dir(w.h.dir.join("life-plan.json.tmp")).unwrap();
+    refused(&put(&w, &c, v, &plan).await, 500, "life-plan-write-failed");
+    // a broken file that holds the content: a parse error must not quote it
+    std::fs::write(
+        w.h.dir.join("life-plan.json"),
+        format!("{{\"version\":{MARK}"),
+    )
+    .unwrap();
+    refused(&get(&w, &c).await, 500, "life-plan-unreadable");
+    w.req("POST", "/api/v1/halt", Some(&c), None).await;
 }

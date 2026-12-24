@@ -39,8 +39,9 @@ pub enum LifePlanError {
 
 pub struct LifePlan {
     dir: PathBuf,
-    /// Held across "compare the version, then write": of two writes made against one version only one succeeds.
-    lock: Mutex<()>,
+    /// The last number given. Held across "compare the version, then write": of two writes made against one version only one
+    /// succeeds.
+    last: Mutex<u64>,
 }
 
 impl LifePlan {
@@ -48,12 +49,12 @@ impl LifePlan {
     pub fn new(dir: &Path) -> LifePlan {
         LifePlan {
             dir: dir.to_path_buf(),
-            lock: Mutex::new(()),
+            last: Mutex::new(0),
         }
     }
 
-    fn locked(&self) -> MutexGuard<'_, ()> {
-        self.lock.lock().unwrap_or_else(PoisonError::into_inner)
+    fn locked(&self) -> MutexGuard<'_, u64> {
+        self.last.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn read(&self) -> Result<Option<Saved>, LifePlanError> {
@@ -67,15 +68,18 @@ impl LifePlan {
             return Err(LifePlanError::TooLarge);
         }
         let plan = object_text(plan).ok_or(LifePlanError::NotAnObject)?;
-        let _guard = self.locked();
+        let mut last = self.locked();
         let current = self.load()?.map_or(0, |s| s.version);
         if current != base {
             return Err(LifePlanError::Conflict);
         }
-        // past the clock as well as past the last save, so a number is not used again after a delete
+        // past the clock as well as every earlier number, so a number is not used again after a delete
         let version = current
+            .max(*last)
             .saturating_add(1)
             .max(u64::try_from(now_ms).unwrap_or(0));
+        // counted before the write: a failed folder sync can leave the new file in place
+        *last = version;
         self.replace(&format!("{HEAD}{version}{MID}{plan}}}"))
             .map_err(|_| LifePlanError::WriteFailed)?;
         Ok(version)

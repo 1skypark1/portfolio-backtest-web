@@ -329,7 +329,7 @@ async fn post_subscribe(
 // ---------------------------------------------------------------------------------------------------------------
 // the life plan (W8): its own file, never the ledger, so nothing here can halt or delay a check
 
-fn life_err(e: LifePlanError) -> ApiErr {
+fn life_plan_err(e: LifePlanError) -> ApiErr {
     match e {
         LifePlanError::Conflict => ApiErr(StatusCode::CONFLICT, "version-conflict"),
         LifePlanError::NotAnObject => bad("invalid_plan"),
@@ -353,7 +353,7 @@ fn version_param(q: &HashMap<String, String>) -> Result<u64, ApiErr> {
 }
 
 /// File work off the async threads.
-async fn on_life_plan<T: Send + 'static>(
+async fn life_plan_blocking<T: Send + 'static>(
     app: &App,
     work: impl FnOnce(&LifePlan) -> Result<T, LifePlanError> + Send + 'static,
 ) -> Result<T, ApiErr> {
@@ -361,12 +361,12 @@ async fn on_life_plan<T: Send + 'static>(
     tokio::task::spawn_blocking(move || work(&store))
         .await
         .map_err(|_| ApiErr(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL"))?
-        .map_err(life_err)
+        .map_err(life_plan_err)
 }
 
 async fn get_life_plan(State(app): State<Arc<App>>, h: HeaderMap) -> Result<Response, ApiErr> {
     require_session(&app, &h)?;
-    let (version, plan) = match on_life_plan(&app, LifePlan::read).await? {
+    let (version, plan) = match life_plan_blocking(&app, LifePlan::read).await? {
         Some(saved) => (saved.version, saved.plan),
         None => (0, "null".to_string()),
     };
@@ -387,9 +387,9 @@ async fn put_life_plan(
     require_session(&app, &h)?;
     let base = version_param(&q)?;
     // the router's own body limit is above the plan's, so a body it refuses is too large a plan
-    let body = body.map_err(|_| life_err(LifePlanError::TooLarge))?;
+    let body = body.map_err(|_| life_plan_err(LifePlanError::TooLarge))?;
     let now = app.gw.clock.now().0;
-    let version = on_life_plan(&app, move |p| p.write(base, &body, now)).await?;
+    let version = life_plan_blocking(&app, move |p| p.write(base, &body, now)).await?;
     Ok(json_ok(json!({"version": version})))
 }
 
@@ -400,7 +400,7 @@ async fn delete_life_plan(
 ) -> Result<Response, ApiErr> {
     require_session(&app, &h)?;
     let base = version_param(&q)?;
-    on_life_plan(&app, move |p| p.delete(base)).await?;
+    life_plan_blocking(&app, move |p| p.delete(base)).await?;
     Ok(no_content())
 }
 

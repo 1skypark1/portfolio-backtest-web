@@ -264,6 +264,9 @@ async fn redacted_answers_carry_codes_counts_and_times_only() {
     let s = start_admin(sc2).await;
     s.w.h.past_first_reconcile_grace();
     s.w.h.check(CheckKind::Regular).await;
+    // a saved life plan (W8) is in no diagnostic
+    let plan = br#"{"salary":"LIFE-MARKER-diag-91d4"}"#;
+    s.w.app.life_plan.write(0, plan, T0).unwrap();
     let mut text = String::new();
     for req in [
         Request::Status { redacted: true },
@@ -272,7 +275,7 @@ async fn redacted_answers_carry_codes_counts_and_times_only() {
         text.push_str(&serde_json::to_string(&s.call(req).await).unwrap());
     }
     let mut markers = s.w.h.ctl.canaries();
-    markers.extend(["FAKE-ORD", "SPY", "QQQ", "TLT", "FAKE-ACCT"].map(String::from));
+    markers.extend(["FAKE-ORD", "SPY", "QQQ", "TLT", "FAKE-ACCT", "LIFE-MARKER"].map(String::from));
     for m in &markers {
         assert!(!text.contains(m.as_str()), "marker in a redacted answer");
     }
