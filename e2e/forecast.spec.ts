@@ -64,6 +64,16 @@ test('is the tab right after 실험실 and shows probability, interval, the lowe
   await expect(page.getByTestId('fc-inflation')).toHaveValue('2')
 })
 
+test('computes without a gateway and says that nothing is saved', async ({ page }) => {
+  // the preview server has no gateway: the API answers with the app's own page
+  await openForecast(page)
+  await expect(page.getByTestId('forecast-save-status')).toContainText('게이트웨이에 연결하지 못해 저장되지 않습니다')
+  await fillPlan(page)
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+  await expect(page.getByTestId('fc-save')).toBeDisabled()
+  await expect(page.getByTestId('forecast-save-unsaved')).toBeVisible()
+})
+
 test('keeps its copy of the portfolio when the lab changes, and the lab keeps computing', async ({ page }) => {
   const workers: string[] = []
   page.on('worker', (worker) => workers.push(worker.url()))
