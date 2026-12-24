@@ -24,14 +24,14 @@ import {
 export const SCHEMA_VERSION = 1
 
 /** Far above what the gateway takes (32 KiB); only keeps a wrong file from being parsed. */
-const MAX_FILE_CHARS = 256 * 1024
+export const MAX_FILE_SIZE = 256 * 1024
 
 /** A portfolio's name is not part of the document, so a loaded one is called this. */
 export const LOADED_PORTFOLIO_NAME = '저장한 비중'
 
-export type ReadOutcome =
-  | { kind: 'form'; form: ForecastForm; paths: string[] }
-  | { kind: 'refused'; reason: 'not-a-plan' | 'newer' | 'unsupported'; paths: string[] }
+export type Refusal = 'not-a-plan' | 'newer' | 'unsupported'
+
+export type ReadOutcome = { kind: 'form'; form: ForecastForm; paths: string[] } | { kind: 'refused'; reason: Refusal; paths: string[] }
 
 // ------------------------------------------------------------------------------------------------------- writing
 
@@ -220,6 +220,23 @@ function list<T extends { id: string }>(r: Reader, root: Obj, key: string, prefi
   return items
 }
 
+const RULE_KEYS: Record<RebalanceRule['kind'], string[]> = {
+  none: ['kind'],
+  calendar: ['kind', 'period'],
+  interval: ['kind', 'months'],
+  band: ['kind', 'bandPct', 'policy'],
+  composite: ['kind', 'bandPct', 'policy'],
+}
+
+/** A key the form has no place for inside the copied portfolio: the document is not opened, like any other (§10.16 7). */
+function unheldInPortfolio(r: Reader, growth: Obj, path: string): void {
+  const { rebalance, bounds } = growth
+  if (isObj(rebalance) && typeof rebalance.kind === 'string' && Object.hasOwn(RULE_KEYS, rebalance.kind)) {
+    if (!only(rebalance, RULE_KEYS[rebalance.kind as RebalanceRule['kind']])) r.unheld.push(`${path}.rebalance`)
+  }
+  if (isObj(bounds) && Object.values(bounds).some((b) => isObj(b) && !only(b, ['minPct', 'maxPct']))) r.unheld.push(`${path}.bounds`)
+}
+
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 const only = (o: Obj, keys: readonly string[]) => Object.keys(o).every((k) => keys.includes(k))
 
@@ -248,6 +265,7 @@ function readBounds(value: unknown): Record<string, Bounds> | null {
 /** The copied portfolio is one cell on screen: any part of it that cannot be used empties the whole of it. */
 function readPortfolio(r: Reader, growth: Obj, path: string): PortfolioCopy | null {
   const { weights, rebalance, bounds } = growth
+  unheldInPortfolio(r, growth, path)
   if (weights === undefined && rebalance === undefined && bounds === undefined) return null
   const rule = readRule(rebalance)
   const limits = bounds === undefined ? undefined : readBounds(bounds)
@@ -271,7 +289,9 @@ function readAsset(r: Reader, value: unknown, path: string): AssetDraft | null {
   const growthPath = `${path}.growth`
   const growthKind = isObj(o.growth) ? o.growth.kind : undefined
   if (growthKind === 'portfolio' || growthKind === 'proxy' || growthKind === 'fixed') asset.growthKind = growthKind
-  const growth = object(r, o.growth, growthPath, GROWTH_KEYS[asset.growthKind])
+  // of a kind that cannot be read, any kind's keys are known ones: the kind is the wrong cell
+  const knownKind = growthKind === asset.growthKind
+  const growth = object(r, o.growth, growthPath, knownKind ? GROWTH_KEYS[asset.growthKind] : Object.values(GROWTH_KEYS).flat())
   if (growth) {
     oneOf(r, growth, growthPath, 'kind', ['portfolio', 'proxy', 'fixed'], 'portfolio')
     if (asset.growthKind === 'portfolio') asset.portfolio = readPortfolio(r, growth, growthPath)
@@ -286,6 +306,8 @@ function readAsset(r: Reader, value: unknown, path: string): AssetDraft | null {
       const c = object(r, o.contribution, where, ['monthlyKrw', 'growthPct', 'source'])
       if (c) {
         asset.contributionKrw = maybeNumber(r, c, where, 'monthlyKrw')
+        // without its amount the block means nothing, and the next save would leave it out
+        if (!('monthlyKrw' in c)) r.wrong.push(`${where}.monthlyKrw`)
         asset.contributionGrowthPct = maybeNumber(r, c, where, 'growthPct')
         asset.contributionSource = oneOf(r, c, where, 'source', ['household', 'employer'], 'household')
       }
@@ -310,7 +332,7 @@ function readFlow(r: Reader, value: unknown, path: string, income: boolean): Flo
 }
 
 export function readDocument(value: unknown): ReadOutcome {
-  const refused = (reason: 'not-a-plan' | 'newer' | 'unsupported', paths: string[] = []): ReadOutcome => ({ kind: 'refused', reason, paths })
+  const refused = (reason: Refusal, paths: string[] = []): ReadOutcome => ({ kind: 'refused', reason, paths })
   if (!isObj(value) || value.kind !== 'life-plan') return refused('not-a-plan')
   const version = value.schemaVersion
   if (typeof version !== 'number' || !Number.isInteger(version) || version < SCHEMA_VERSION) return refused('not-a-plan')
@@ -357,6 +379,7 @@ export function readDocument(value: unknown): ReadOutcome {
     const m = object(r, value.monthlyInvestment, 'monthlyInvestment', ['amountKrw', 'growthPct'])
     if (m) {
       form.monthlyInvestmentKrw = maybeNumber(r, m, 'monthlyInvestment', 'amountKrw')
+      if (!('amountKrw' in m)) r.wrong.push('monthlyInvestment.amountKrw')
       form.monthlyInvestmentGrowthPct = maybeNumber(r, m, 'monthlyInvestment', 'growthPct')
     }
   }
@@ -370,7 +393,7 @@ export function readDocument(value: unknown): ReadOutcome {
 /** A file the owner picked. A parse error is reported without its message, which would quote the content. */
 export function parseDocumentText(source: string): ReadOutcome {
   const notAPlan: ReadOutcome = { kind: 'refused', reason: 'not-a-plan', paths: [] }
-  if (source.length > MAX_FILE_CHARS) return notAPlan
+  if (source.length > MAX_FILE_SIZE) return notAPlan
   let value: unknown
   try {
     value = JSON.parse(source)

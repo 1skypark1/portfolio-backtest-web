@@ -119,13 +119,35 @@ describe('a wrong value in a known field (10.16 6): the document opens, the cell
     for (const mutate of [
       (d: Record<string, any>) => (d.assets[0].growth.weights = { SPY: '60' }),
       (d: Record<string, any>) => (d.assets[0].growth.rebalance = { kind: 'weekly' }),
-      (d: Record<string, any>) => (d.assets[0].growth.rebalance.extra = 1),
-      (d: Record<string, any>) => (d.assets[0].growth.bounds = { SPY: { other: 1 } }),
     ]) {
       const { form, paths } = change(mutate)
       expect(form.assets[0]!.portfolio).toBeNull()
       expect(paths).toEqual(['assets[0].growth'])
     }
+  })
+
+  it('an unknown key inside the copied portfolio is not opened', () => {
+    for (const [mutate, path] of [
+      [(d: Record<string, any>) => (d.assets[0].growth.rebalance.extra = 1), 'assets[0].growth.rebalance'],
+      [(d: Record<string, any>) => (d.assets[0].growth.bounds = { SPY: { other: 1 } }), 'assets[0].growth.bounds'],
+    ] as const) {
+      const value = JSON.parse(documentText(FULL_FORM, '2026-12')) as Record<string, any>
+      mutate(value)
+      expect(readDocument(value)).toEqual({ kind: 'refused', reason: 'unsupported', paths: [path] })
+    }
+  })
+
+  it('names the missing amount of a block that means nothing without it', () => {
+    const { paths } = change((d) => {
+      delete d.assets[1].contribution.monthlyKrw
+      d.monthlyInvestment = { growthPct: 3 }
+    })
+    expect(paths).toEqual(['assets[1].contribution.monthlyKrw', 'monthlyInvestment.amountKrw'])
+  })
+
+  it('opens a document whose growth kind cannot be read, and names the cell', () => {
+    const { paths } = change((d) => (d.assets[0].growth = { kind: 'fixd', annualRatePct: 3 }))
+    expect(paths).toEqual(['assets[0].growth.kind'])
   })
 
   it('a value out of range stays on screen for the engine to refuse at its field', () => {

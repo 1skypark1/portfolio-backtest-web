@@ -1,11 +1,11 @@
 // Where the life plan is kept: save to the gateway, delete there, and export to or import from a file. What to offer is
 // decided by the save state (planSync.ts); the two "are you sure" steps are the only state of this component.
 
-import { useState, type ChangeEvent } from 'react'
+import { useRef, useState, type ChangeEvent } from 'react'
 import { StatusIcon } from '../../components/controls'
 import { downloadBlob } from '../../lib/export'
-import { exportFilename, parseDocumentText, type ReadOutcome } from './planDocument'
-import { canSave, deletable, isDirty, localText, type SyncEvent, type SyncState } from './planSync'
+import { exportFilename, MAX_FILE_SIZE, parseDocumentText, type ReadOutcome } from './planDocument'
+import { canSave, deletable, localText, replaceNeedsAsking, type SyncEvent, type SyncState } from './planSync'
 import { noteText, saveStatus, showsUnsavedLine, UNSAVED_TEXT } from './saveText'
 
 interface Props {
@@ -13,9 +13,6 @@ interface Props {
   send(event: SyncEvent): void
   onLogin(): void
 }
-
-/** Larger than any plan the gateway takes; a bigger file is not read at all. */
-const MAX_FILE_BYTES = 256 * 1024
 
 type Imported = Extract<ReadOutcome, { kind: 'form' }>
 
@@ -26,6 +23,9 @@ export function SaveBar({ state, send, onLogin }: Props) {
   const note = noteText(state.note)
   const { link, op, other } = state
   const version = deletable(state)
+  // reading a file takes a moment; what is typed meanwhile counts
+  const latest = useRef(state)
+  latest.current = state
   const choosing = link === 'ready' && op === null && other !== null
 
   const exportFile = () => {
@@ -44,10 +44,10 @@ export function SaveBar({ state, send, onLogin }: Props) {
     input.value = ''
     if (!file) return
     setImported(null)
-    const outcome: ReadOutcome = file.size > MAX_FILE_BYTES ? { kind: 'refused', reason: 'not-a-plan', paths: [] } : parseDocumentText(await file.text())
+    const outcome: ReadOutcome = file.size > MAX_FILE_SIZE ? { kind: 'refused', reason: 'not-a-plan', paths: [] } : parseDocumentText(await file.text())
     if (outcome.kind === 'refused') send({ type: 'importRefused', reason: outcome.reason, paths: outcome.paths })
-    // what is on screen and nowhere else is replaced only after a yes
-    else if (isDirty(state)) setImported(outcome)
+    // what is on screen and not known to be kept elsewhere is replaced only after a yes
+    else if (replaceNeedsAsking(latest.current)) setImported(outcome)
     else replace(outcome)
   }
 
@@ -115,7 +115,7 @@ export function SaveBar({ state, send, onLogin }: Props) {
 
       {version !== null && confirmDelete ? (
         <div className="forecast-save__confirm" data-testid="forecast-delete-confirm">
-          <p className="note">게이트웨이에 저장한 계획을 지웁니다. 되돌릴 수 없습니다. 이 화면의 입력은 남습니다.</p>
+          <p className="note">게이트웨이에 저장한 인생 계획을 지웁니다. 되돌릴 수 없습니다. 이 화면의 입력은 남습니다.</p>
           <div className="forecast-actions">
             <button
               type="button"
@@ -137,7 +137,7 @@ export function SaveBar({ state, send, onLogin }: Props) {
 
       {imported ? (
         <div className="forecast-save__confirm" data-testid="forecast-import-confirm">
-          <p className="note">저장하지 않은 입력이 있습니다. 파일 내용으로 바꿉니다.</p>
+          <p className="note">저장됐다고 확인되지 않은 입력이 있습니다. 파일 내용으로 바꿉니다.</p>
           <div className="forecast-actions">
             <button type="button" className="btn" data-testid="fc-import-yes" onClick={() => replace(imported)}>
               바꾸기

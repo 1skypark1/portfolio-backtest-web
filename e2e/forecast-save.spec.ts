@@ -12,7 +12,8 @@ declare const Buffer: { from(text: string): unknown }
 const ASSET = '123456789'
 const INCOME = '7654321'
 const LIVING = '3333333'
-const SECRETS = [ASSET, INCOME, LIVING, '123,456,789', '7,654,321', '3,333,333']
+/** Every amount a test types, as typed and as shown. */
+const SECRETS = [ASSET, INCOME, LIVING, '222222222', '333333999', '444444444', '555555555', '666666666'].flatMap((v) => [v, Number(v).toLocaleString('en-US')])
 
 let executable = ''
 let gateway: RealGateway
@@ -154,7 +155,7 @@ test('two devices: a change elsewhere stops the save, and the owner loads or ove
   const phone = await device()
   await logIn(phone.page)
   await openForecast(phone.page)
-  await expect(status(phone.page)).toContainText('저장한 계획이 없습니다')
+  await expect(status(phone.page)).toContainText('저장한 인생 계획이 없습니다')
   await fillPlan(phone.page)
   const result = await successLine(phone.page)
   await save(phone.page)
@@ -184,6 +185,16 @@ test('two devices: a change elsewhere stops the save, and the owner loads or ove
   await phone.page.getByTestId('fc-take').click()
   await expect(amount(phone.page)).toHaveValue('444,444,444')
   await expect(status(phone.page)).toHaveText('저장됨')
+  await phone.page.getByTestId('tab-lab').click()
+  await phone.context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await phone.page.getByTestId('share-link').click()
+  const link = await phone.page.evaluate(() => navigator.clipboard.readText())
+  const shared = await phone.page.evaluate((hash) => {
+    const base64 = hash.slice(hash.indexOf('=') + 1).replace(/-/g, '+').replace(/_/g, '/')
+    return new TextDecoder().decode(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)))
+  }, link.slice(link.indexOf('#')))
+  expect(shared).toContain('portfolios')
+  for (const secret of SECRETS) expect(shared).not.toContain(secret)
   await expectNothingKept(phone)
   await expectNothingKept(mac)
 })
@@ -200,10 +211,12 @@ test('what was typed before logging in is not replaced by the saved plan without
   await type(mac.page, 'fc-asset-a1-amount', '666666666')
   await logIn(mac.page)
   await openForecast(mac.page)
-  await expect(status(mac.page)).toContainText('저장된 계획이 있습니다')
+  await expect(status(mac.page)).toContainText('저장된 인생 계획이 있습니다')
   await expect(amount(mac.page)).toHaveValue('666,666,666')
   await mac.page.getByTestId('fc-take').click()
   await expect(amount(mac.page)).toHaveValue('123,456,789')
+  await expectNothingKept(phone)
+  await expectNothingKept(mac)
 })
 
 test('a save with no answer, an edit during a save and an ended session lose nothing', async () => {
@@ -239,6 +252,7 @@ test('a save with no answer, an edit during a save and an ended session lose not
   await expect(status(one.page)).toContainText('로그인이 끝났습니다')
   await expect(amount(one.page)).toHaveValue('333,333,999')
   expect(gateway.savedPlan()).toContain('222222222')
+  await expectNothingKept(one)
 })
 
 test('deleting asks once and leaves nothing on the gateway', async () => {
@@ -257,6 +271,7 @@ test('deleting asks once and leaves nothing on the gateway', async () => {
   expect(gateway.savedPlan()).toBeNull()
   await expect(amount(one.page)).toHaveValue('123,456,789')
   await expect(one.page.getByTestId('fc-delete')).toHaveCount(0)
+  await expectNothingKept(one)
 })
 
 test('an exported file imports to the same result, and a wrong or newer file changes nothing', async () => {
@@ -279,8 +294,8 @@ test('an exported file imports to the same result, and a wrong or newer file cha
 
   for (const [name, text, reason] of [
     ['newer.json', '{"kind":"life-plan","schemaVersion":99}', '더 새로운 앱'],
-    ['other.json', `{"cash":${ASSET}}`, '인생 계획 파일이 아닙니다'],
-    ['broken.json', `{"kind":"life-plan",${LIVING}`, '인생 계획 파일이 아닙니다'],
+    ['other.json', `{"cash":${ASSET}}`, '인생 계획이 아닙니다'],
+    ['broken.json', `{"kind":"life-plan",${LIVING}`, '인생 계획이 아닙니다'],
   ] as const) {
     await other.page.getByTestId('fc-import').setInputFiles(file(name, text))
     await expect(other.page.getByTestId('forecast-save-note')).toContainText(reason)

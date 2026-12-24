@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { documentText, isPristine } from './planDocument'
 import { EMPTY_FORM } from './planModel'
-import { canSave, deletable, initialState, isSaved, localText, step, type Request, type SyncEvent, type SyncState } from './planSync'
+import { canSave, deletable, initialState, isSaved, localText, outstanding, step, type Request, type SyncEvent, type SyncState } from './planSync'
 
 const MONTH = '2026-12'
 /** 0 is the untouched form. */
@@ -49,10 +49,12 @@ function handle(w: World, request: Request): [World, Answer] {
   ]
 }
 
+const CODES: Record<number, string> = { 401: 'SESSION_REQUIRED', 409: 'version-conflict', 500: 'life-plan-write-failed' }
+
 function eventOf(request: Request, answer: Answer): SyncEvent {
   const { id } = request
   if (answer === 'deleted') return { type: 'deleted', id }
-  if ('status' in answer) return { type: 'failed', id, failure: { status: answer.status, code: answer.status === 401 ? 'SESSION_REQUIRED' : 'version-conflict' } }
+  if ('status' in answer) return { type: 'failed', id, failure: { status: answer.status, code: CODES[answer.status]! } }
   if ('saved' in answer) return { type: 'saved', id, version: answer.saved }
   return { type: 'got', id, snapshot: { version: answer.version, plan: answer.text === null ? null : JSON.parse(answer.text) } }
 }
@@ -82,6 +84,7 @@ function apply(w: World, event: SyncEvent, trail: () => string): World {
     if (!known.includes(request.version)) fail('a write names a version nobody chose')
   }
   if (event.type === 'save' && request && before.other) fail('saving did not stop for the choice')
+  if (before.locked && request?.type === 'put') fail('a document that is not opened was written over')
   // 4. Every operation that begins sends its request.
   if (after.op && after.op.id !== before.op?.id && request?.id !== after.op.id) fail('an operation with no request')
 
@@ -104,6 +107,10 @@ function check(w: World, trail: () => string): void {
   ] satisfies SyncEvent[]) {
     if (step(s, event)[0] !== s) fail(`a late "${event.type}" answer was taken`)
   }
+  // shown as empty and sure of it: no write of this screen's can still create a file
+  if (!s.op && !s.other && s.link === 'ready' && s.base?.version === 0 && outstanding(s).length === 0) {
+    if (w.net.some((n) => n.answer === null && n.request.type === 'put' && n.request.version === 0)) fail('nothing saved, but an earlier first save can still arrive')
+  }
   if (!isSaved(s)) return
   const stored = w.history[s.base!.version]
   if (stored?.text !== localText(s)) fail('"저장됨" for something the gateway did not take')
@@ -118,6 +125,10 @@ function moves(w: World, bounds: Bounds): [string, (trail: () => string) => Worl
     if (textOf(cash) !== localText(w.client)) click({ type: 'edit', update: (f) => ({ ...f, asOf: MONTH, cashKrw: cash }) }, `edit ${cash}`)
   }
   const s = w.client
+  // an import of the content the other device also writes, and of one nobody else has
+  for (const cash of [0, 2]) {
+    if (textOf(cash) !== localText(s)) click({ type: 'replace', form: form(cash), paths: [] }, `import ${cash}`)
+  }
   if (roomToSend && !s.op) {
     click({ type: 'check' }, 'check')
     if (canSave(s)) click({ type: 'save' }, 'save')
@@ -141,6 +152,19 @@ function moves(w: World, bounds: Bounds): [string, (trail: () => string) => Worl
           return { ...next, net: waited ? next.net.map((m, j) => (j === i ? { request: n.request, answer } : m)) : rest }
         },
       ])
+      if (n.request.type !== 'get') {
+        // the gateway says it could not write, having written (the folder sync failed) or not
+        for (const applied of [true, false]) {
+          out.push([
+            `gateway fails ${n.request.type}#${n.request.id}${applied ? ' after writing' : ''}`,
+            () => {
+              const next = applied ? handle(w, n.request)[0] : w
+              const waited = next.client.op?.id === n.request.id
+              return { ...next, net: waited ? next.net.map((m, j) => (j === i ? { request: n.request, answer: { status: 500 } } : m)) : rest }
+            },
+          ])
+        }
+      }
     } else {
       out.push([`deliver ${n.request.type}#${n.request.id}`, (trail) => apply({ ...w, net: rest }, eventOf(n.request, n.answer!), trail)])
     }
@@ -223,7 +247,15 @@ const world = (cash: number, saved: number | null): World => ({
   sent: 0,
 })
 
+const NEWER = '{"kind":"life-plan","schemaVersion":2}'
+const lockedWorld = (cash: number): World => ({ ...world(cash, 1), server: { version: 1, text: NEWER }, history: { 1: { by: 'other', text: NEWER } } })
+
 describe('every order of events', () => {
+  it('a saved document that is not opened', () => {
+    expect(explore(lockedWorld(2), BOUNDS)).toBeGreaterThan(1000)
+  }, 120_000)
+
+
   it.each([
     ['nothing saved, an untouched form', 0, null],
     ['something saved, an untouched form', 0, 1],

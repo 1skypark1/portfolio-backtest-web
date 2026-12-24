@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { documentText } from './planDocument'
 import { EMPTY_FORM, type ForecastForm } from './planModel'
-import { canSave, deletable, initialState, isDirty, isSaved, step, type Request, type SyncEvent, type SyncState } from './planSync'
+import { canSave, deletable, initialState, isDirty, isSaved, outstanding, replaceNeedsAsking, step, type Request, type SyncEvent, type SyncState } from './planSync'
 
 const MONTH = '2026-12'
 const cash = (cashKrw: number): ForecastForm => ({ ...EMPTY_FORM, asOf: MONTH, cashKrw })
@@ -274,6 +274,48 @@ describe('deleting', () => {
     expect([cashOf(s), s.state.other, isSaved(s.state)]).toEqual([100, { version: 0, text: null }, false])
     s.send({ type: 'keep' })
     expect([s.state.other, s.state.base?.version, canSave(s.state)]).toEqual([null, 0, true])
+  })
+})
+
+describe('what a late or lost write leaves behind', () => {
+  it('a first save that may still arrive is remembered after a later save and a delete', () => {
+    const s = screen()
+    s.send({ type: 'check' })
+    s.got(0, null)
+    s.type(7)
+    s.send({ type: 'save' })
+    s.fail(0, 'timeout')
+    s.got(0, null)
+    s.send({ type: 'save' })
+    s.saved(8)
+    // nothing with base 0 can arrive while something is saved
+    expect([isSaved(s.state), outstanding(s.state).length]).toEqual([true, 0])
+    s.send({ type: 'delete' })
+    s.send({ type: 'deleted', id: s.last().id })
+    // the version is 0 again: the first write can still create the file
+    expect(outstanding(s.state)).toHaveLength(1)
+  })
+
+  it('asks before content is replaced that is not known to be kept', () => {
+    const s = inStep()
+    expect(replaceNeedsAsking(s.state)).toBe(false)
+    s.send({ type: 'check' })
+    s.got(0, null) // deleted elsewhere: the screen may hold the last copy
+    expect(isDirty(s.state)).toBe(false)
+    expect(replaceNeedsAsking(s.state)).toBe(true)
+    expect(replaceNeedsAsking(screen().state)).toBe(false)
+  })
+
+  it('keeps the cells a load could not read named through a re-read and an edit', () => {
+    const s = screen()
+    s.send({ type: 'check' })
+    const plan = { ...(planOf(100) as Record<string, unknown>), inflationPct: 'x' }
+    s.send({ type: 'got', id: s.last().id, snapshot: { version: 5, plan } })
+    expect(s.state.note).toEqual({ kind: 'loaded', paths: ['inflationPct'] })
+    s.type(101)
+    s.send({ type: 'check' })
+    s.send({ type: 'got', id: s.last().id, snapshot: { version: 5, plan } })
+    expect(s.state.note).toEqual({ kind: 'loaded', paths: ['inflationPct'] })
   })
 })
 
