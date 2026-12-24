@@ -41,7 +41,7 @@ interface Props {
 export function TaxPanel({ result, plan, unit }: Props) {
   const { main, lowered } = result.base
   if (!main.tax || !lowered.tax) return null
-  const money = (value: number) => `${compactAmount(value, 'KRW')}원`
+  const money = (value: number) => compactAmount(value, 'KRW')
   const total = main.tax[unit].totalKrw
   const assumed = result.base.warnings.find((w) => w.code === 'cost_basis_assumed')
   return (

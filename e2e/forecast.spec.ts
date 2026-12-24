@@ -501,3 +501,74 @@ test('says there is nothing to be a multiple of when the plan spends nothing', a
   await expect(page.getByTestId('forecast-fi-nobasis')).toContainText('기준이 없습니다', { timeout: 30_000 })
   await expect(page.getByTestId('forecast-fi')).not.toContainText('끝 나이까지 닿지 않음')
 })
+
+// ------------------------------------------------------------------ what the first screens of real data showed (#136)
+
+test('writes each amount of the tax table with its unit once, and the assumption about cost once', async ({ page }) => {
+  await openForecast(page)
+  await fillPlan(page)
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+  await expect(page.getByTestId('forecast-tax')).toContainText('원')
+  expect(await page.getByTestId('forecast').textContent()).not.toContain('원원')
+  await expect(page.getByTestId('forecast-results').getByText('취득가를 적지 않은 투자자산은')).toHaveCount(1)
+})
+
+test('shows every column of the table of ages on a 1440px screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openForecast(page)
+  await fillPlan(page)
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+  const hidden = await page.getByTestId('forecast-table').evaluate((table) => {
+    const box = table.parentElement!
+    return box.scrollWidth - box.clientWidth
+  })
+  expect(hidden).toBeLessThanOrEqual(1)
+})
+
+/** Where every text of the last drawing of each canvas was put, in CSS pixels. */
+async function recordCanvasText(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const drawn = new WeakMap<HTMLCanvasElement, Map<string, { x: number; y: number }>>()
+    const of = (canvas: HTMLCanvasElement) => drawn.get(canvas) ?? drawn.set(canvas, new Map()).get(canvas)!
+    const proto = CanvasRenderingContext2D.prototype
+    const { fillText, clearRect } = proto
+    proto.fillText = function (text, x, y, maxWidth) {
+      const t = this.getTransform()
+      of(this.canvas).set(String(text), { x: (t.a * x + t.e) / devicePixelRatio, y: (t.d * y + t.f) / devicePixelRatio })
+      return maxWidth === undefined ? fillText.call(this, text, x, y) : fillText.call(this, text, x, y, maxWidth)
+    }
+    proto.clearRect = function (x, y, w, h) {
+      if (w >= this.canvas.width / devicePixelRatio && h >= this.canvas.height / devicePixelRatio) drawn.get(this.canvas)?.clear()
+      return clearRect.call(this, x, y, w, h)
+    }
+    Object.assign(window, {
+      canvasText: (canvas: HTMLCanvasElement) => [...(drawn.get(canvas) ?? [])].map(([text, at]) => ({ text, ...at })),
+    })
+  })
+}
+
+/** The smallest vertical distance between two amounts of the chart's value axis, and how many it draws. */
+const amountAxis = (page: Page) =>
+  page.getByTestId('forecast-chart').locator('canvas').first().evaluate((canvas) => {
+    const read = (window as unknown as { canvasText(c: HTMLCanvasElement): { text: string; y: number }[] }).canvasText
+    const ys = read(canvas as HTMLCanvasElement).filter((t) => t.text.endsWith('원')).map((t) => t.y).sort((a, b) => a - b)
+    return { count: ys.length, gap: Math.min(Infinity, ...ys.slice(1).map((y, i) => y - ys[i]!)) }
+  })
+
+test('keeps the amounts of the value axis apart on a short 320px phone, and leaves room for the inputs', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 })
+  await recordCanvasText(page)
+  await openForecast(page)
+  await fillPlan(page)
+  // Amounts that spread the log axis over several decades.
+  await type(page, 'fc-asset-a1-amount', '10000000000')
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+  await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
+  for (const scale of ['로그', '선형']) {
+    await page.getByTestId('forecast-scale').getByRole('radio', { name: scale }).check({ force: true })
+    await expect.poll(async () => (await amountAxis(page)).count).toBeGreaterThanOrEqual(2)
+    await expect.poll(async () => (await amountAxis(page)).gap).toBeGreaterThanOrEqual(12)
+  }
+  const pane = (await page.locator('.forecast .panels').boundingBox())!
+  expect(pane.height).toBeGreaterThanOrEqual(44)
+})

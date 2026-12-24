@@ -290,6 +290,8 @@ const METHOD = [
 function Details({ last, points, unit, search, searchStale, theme }: { last: ForecastView['last']; points: readonly ChartPoint[]; unit: Unit; search: SearchView; searchStale: boolean; theme: ChartTheme }) {
   const result = last?.result ?? null
   const table = result ? forecastTable(points) : null
+  // The tax panel states the assumption about cost beside the tax it affects, so it is not repeated here.
+  const warnings = result?.base.warnings.filter((w) => w.code !== 'cost_basis_assumed' || !result.base.main.tax) ?? []
   return (
     <>
       {last && result ? (
@@ -311,7 +313,7 @@ function Details({ last, points, unit, search, searchStale, theme }: { last: For
           ))}
         </ul>
         {last && !last.plan.tax ? <p className="note">세금 계산을 껐습니다. 결과는 세금을 내기 전 값입니다.</p> : null}
-        {result?.base.warnings.map((warning) => (
+        {warnings.map((warning) => (
           <p key={warning.code} className="note forecast-warning">
             <StatusIcon kind="warning" /> {warning.message}
           </p>

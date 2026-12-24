@@ -28,6 +28,16 @@
   font-size: var(--text-sm);
 }
 
+/* The table of ages has a dozen columns: they keep to their content so that a wide screen shows all of them. */
+.forecast .data-table thead th {
+  min-width: 0;
+}
+
+.forecast .data-table th,
+.forecast .data-table td {
+  padding-right: var(--space-2);
+}
+
 .forecast-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -153,7 +163,12 @@
 @media (max-height: 740px) {
   @container app (max-width: 359px) {
     .lab.forecast .display-charts {
-      --plot-h: 82px;
+      --plot-h: 98px;
+    }
+
+    /* Its line is what the plot needs; "읽는 법" under the chart says the same. */
+    .forecast-legend {
+      display: none;
     }
 
     /* The two intervals on one line each. */
