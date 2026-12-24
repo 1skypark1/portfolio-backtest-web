@@ -328,7 +328,6 @@ describe('what a late or lost write leaves behind', () => {
     s.send({ type: 'check' })
     s.got(10, 1)
     expect([cashOf(s), s.state.other?.version, canSave(s.state)]).toEqual([3, 10, false])
-    s.send({ type: 'keep' })
   })
 
   it('a first save seen to have arrived is not doubted after a delete', () => {

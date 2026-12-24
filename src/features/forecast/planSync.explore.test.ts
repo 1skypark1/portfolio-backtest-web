@@ -296,21 +296,38 @@ function keyOf(w: World): string {
   ])
 }
 
+/** What is kept of a key to know a world again. The deeper bounds hold millions of worlds, too many to keep their keys. */
+function markOf(key: string): string {
+  if (!DEEPER) return key
+  let a = 0x811c9dc5
+  let b = 0x01000193
+  for (let i = 0; i < key.length; i++) {
+    const c = key.charCodeAt(i)
+    a = Math.imul(a ^ c, 0x01000193)
+    b = Math.imul(b ^ c, 0x5bd1e995) ^ (b >>> 15)
+  }
+  return `${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`
+}
+
+/** The moves that led to a world, newest first. */
+type Trail = { label: string; before: Trail } | null
+const textOfTrail = (trail: Trail): string => (trail === null ? '' : `${textOfTrail(trail.before)}\n  ${trail.label}`)
+
 function explore(start: World, bounds: Bounds): number {
-  const seen = new Set<string>([keyOf(start)])
+  const seen = new Set<string>([markOf(keyOf(start))])
   // breadth first, so that a failure is reported with a shortest trail
-  let layer: { world: World; trail: string[] }[] = [{ world: start, trail: [] }]
+  let layer: { world: World; trail: Trail }[] = [{ world: start, trail: null }]
   while (layer.length > 0) {
     const next: typeof layer = []
     for (const { world, trail } of layer) {
       for (const [label, make] of moves(world, bounds)) {
-        const text = () => [...trail, label].join('\n  ')
+        const text = () => textOfTrail({ label, before: trail })
         const after = make(text)
         check(after, text)
-        const key = keyOf(after)
+        const key = markOf(keyOf(after))
         if (seen.has(key)) continue
         seen.add(key)
-        next.push({ world: after, trail: [...trail, label] })
+        next.push({ world: after, trail: { label, before: trail } })
       }
     }
     layer = next

@@ -22,7 +22,7 @@ function fakeService(name) {
   const file = join(work, `${name}.mjs`)
   writeFileSync(
     file,
-    `#!${process.execPath}
+    `#!/usr/bin/env node
 import { mkdirSync, rmSync, writeFileSync, writeSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -66,9 +66,14 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGKILL']) {
   test(`${signal} to the runner's process group leaves no storage folder`, async () => {
     const temporary = mkdtempSync(join(work, 'tmp-'))
     const { child, storage } = await runner(fakeService('pbl-e2e-0123456789abcdef'), temporary)
-    assert.ok(existsSync(storage))
-    process.kill(-child.pid, signal)
-    assert.ok(await gone(storage), `${storage} stayed`)
+    try {
+      assert.ok(existsSync(storage))
+      process.kill(-child.pid, signal)
+      assert.ok(await gone(storage), `${storage} stayed`)
+    } finally {
+      // a runner that is still there would hold the test run open
+      if (child.exitCode === null && child.signalCode === null) process.kill(-child.pid, 'SIGKILL')
+    }
   })
 }
 

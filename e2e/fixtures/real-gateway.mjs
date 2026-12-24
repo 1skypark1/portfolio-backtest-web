@@ -87,6 +87,8 @@ function logFile() {
  * one request: 'drop' forwards it and never answers, a promise forwards it and answers when the promise resolves.
  */
 export async function startGateway(executable, dataDir) {
+  // before the service starts: a failure here leaves nothing running
+  const tls = certificate()
   const log = logFile()
   const child = spawn(executable, [join(root, 'dist'), dataDir], { detached: true, stdio: ['pipe', 'pipe', log.fd] })
   const exited = new Promise((done) => child.once('exit', done))
@@ -99,7 +101,6 @@ export async function startGateway(executable, dataDir) {
   const [, port, , storage] = (await read()).split(' ')
 
   const faults = []
-  const tls = certificate()
   const proxy = https.createServer({ key: tls.key, cert: tls.cert }, (request, response) => {
     const at = faults.findIndex((f) => f.method === request.method && request.url.startsWith(f.path))
     const fault = at < 0 ? null : faults.splice(at, 1)[0]
