@@ -162,7 +162,11 @@ export function Inputs({ form, onChange, errors, lab, choices }: Props) {
             choices={choices}
             tickerOf={tickerOf}
             onChange={(patch) => assets.change(item.id, patch)}
-            onRemove={() => assets.remove(item.id)}
+            onRemove={() => {
+              assets.remove(item.id)
+              // The next item added may take this id; it must not inherit the choice.
+              if (form.surplusAssetId === item.id) onChange({ surplusAssetId: null })
+            }}
           />
         ))}
         <div className="forecast-actions">
