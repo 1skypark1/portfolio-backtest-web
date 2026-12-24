@@ -2,6 +2,14 @@
 
 최신순이다. 바뀔 때마다 맨 위에 추가하고, 지난 항목은 고치지 않는다(정정은 날짜를 적어 새로 쓴다). 현재 상태는 [progress](progress.md)에 있다.
 
+## 2026-12-25 · 리밸런스 화면이 친 금액을 잃던 결함 (Claude Opus 5.6, 지휘 세션)
+
+- 원인: 추가 자금 폼이 계획을 읽는 동안과 읽은 뒤에 화면 트리의 다른 자리에 있어, 계획이 도착하면 새로 만들어지고 그 사이에 친 금액이 사라졌다. 전망(#127)과 무관한 옛 결함이고, PR #143의 macOS CI에서 `account.spec.ts`의 "an amount that buys nothing says so"가 느린 러너에서 이 틈에 걸려 드러났다.
+- 고친 것: 폼의 상태를 `RebalanceScreen`이 갖는다(`useContribution`). 계획을 붙잡아 둔 채 금액을 치는 e2e를 먼저 써서 실패를 보고 고쳤다. 포커스는 계획이 도착할 때 여전히 풀린다.
+- 검사: 타입 검사, `src/features/account` 단위 시험, `account.spec.ts`와 `account-session.spec.ts` 59건 통과(이 Mac). 전체는 CI가 돌린다. 독립 검토는 명세 전체 검토에서 함께 받는다.
+- 함께 옮긴 것: 전망 대조의 사례를 `data/verification/`에서 `vectors/forecast-crosscheck/cases.json`으로. 원본 체크아웃의 `check-data`는 무시 규칙에 걸리는 경로를 추적하는 커밋을 거절하는데, 새 예외 줄은 `develop`에 먼저 있어야 해서 별도 PR(#144)이 필요했다. 무시되지 않는 폴더라 예외가 필요 없고 #144는 병합하지 않고 닫았다.
+- 마찰: `data/verification/`에 새로 추적하는 파일은 한 PR로 넣을 수 없다. 새 사례 파일은 `vectors/`에 둔다.
+
 ## 2026-12-24 · #130 전망의 독립 대조 (Claude Sonnet 5.6 medium, 클라우드 워커)
 
 - 만든 것: 계약만 읽고 쓴 Python 계산기(`scripts/verify_forecast.py`, 1단계)와 그 사례 51개·CLI, `run_cases --forecast`, WASM 결과를 쓰는 `wasmForecastCases.test.ts`, `check:data`의 여섯 단계(계산기, 두 엔진, 세 방향 비교), 실제 데이터 크기의 합성 대조(`tests/test_forecast_crosscheck.py`), [전망의 독립 대조](forecast-crosscheck.md). 시험은 `tests/test_verify_forecast.py` 148건(1단계)과 대조 3건이다.

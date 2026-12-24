@@ -747,7 +747,7 @@ fn run() -> Result<(), String> {
             ));
         }
         return run_forecast_cases(
-            &argument("cases", "data/verification/forecast_cases.json"),
+            &argument("cases", "vectors/forecast-crosscheck/cases.json"),
             &argument("data", "public/data/dataset.json"),
             &argument("out", "data/verification/forecast_output_rust.json"),
         );

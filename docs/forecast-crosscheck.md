@@ -4,7 +4,7 @@
 
 | 무엇 | 어디 |
 |---|---|
-| 사례(계획, 옵션, 데이터셋 변형, 기대 종류) | `build_cases()` → `data/verification/forecast_cases.json` |
+| 사례(계획, 옵션, 데이터셋 변형, 기대 종류) | `build_cases()` → `vectors/forecast-crosscheck/cases.json` |
 | 네이티브 엔진 | `run_cases -- --forecast` |
 | WASM 엔진 | `src/engine-client/scenarios/wasmForecastCases.test.ts` |
 | 비교(§10.15, §10.18의 13) | `verify_forecast.py --compare` |
