@@ -176,7 +176,7 @@ function Comparison({ view, unit, theme }: { view: ScenarioView; unit: Unit; the
             <h3 className="forecast-crash__title">{scenario.name}: 이 구간의 수익률</h3>
             <p className="note">
               원/달러 {signedPct(outcome.crash.fxChange, 1)}. 환율 효과는 원화 수익률에서 달러 수익률을 뺀 값이고, 양수면 원화 약세가 손실을 줄였다는 뜻입니다.
-              {crash.fx === 'flat' ? ' 이 시나리오는 환율 변화를 넣지 않았고, 아래 원화 값은 실제 환율로 낸 것입니다.' : ''}
+              {crash.fx === 'flat' ? ' 이 시나리오는 환율 변화를 넣지 않았지만, 표의 원화 값은 실제 환율로 낸 것입니다.' : ''}
             </p>
             {outcome.crash.assets.length === 0 ? (
               <p className="note">ETF 자산이 없어 구간 수익률이 없습니다.</p>
