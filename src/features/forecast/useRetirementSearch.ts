@@ -31,16 +31,21 @@ interface State {
   answered: { key: string; dataset: Dataset } | null
   /** The last failure, and the plan it was for: it says nothing about any other plan. */
   failed: { key: string; message: string } | null
+  wipes: number
 }
 
-const NOTHING: State = { last: null, answered: null, failed: null }
+const NOTHING: State = { last: null, answered: null, failed: null, wipes: 0 }
 
 /**
  * `plan` is the plan on screen, and `answered` says that the forecast has already answered it: a plan the engine refuses
- * is not searched, and the first result never waits for this.
+ * is not searched, and the first result never waits for this. `wipes` moves when the plan is taken off the screen
+ * (planSync.ts): the ages found for it are dropped with it.
  */
-export function useRetirementSearch(dataset: Dataset, plan: LifePlan | null, answered: boolean): SearchView {
-  const [state, setState] = useState<State>(NOTHING)
+export function useRetirementSearch(dataset: Dataset, plan: LifePlan | null, answered: boolean, wipes = 0): SearchView {
+  const [kept, setState] = useState<State>(NOTHING)
+  // dropped during this render, as in useForecast
+  const state = kept.wipes === wipes ? kept : { ...NOTHING, wipes }
+  if (state !== kept) setState(state)
   const key = plan === null ? null : JSON.stringify(plan)
   const current = key !== null && state.answered?.key === key && state.answered.dataset === dataset
   useEffect(() => {
@@ -57,7 +62,7 @@ export function useRetirementSearch(dataset: Dataset, plan: LifePlan | null, ans
           const { outcome } = reply
           if (outcome.status === 'ok') {
             const { main, lowered } = outcome.base
-            setState({ last: { main: main.retirement!, lowered: lowered.retirement!, plan: asked }, answered: { key, dataset }, failed: null })
+            setState((previous) => ({ ...previous, last: { main: main.retirement!, lowered: lowered.retirement!, plan: asked }, answered: { key, dataset }, failed: null }))
           } else setState((previous) => ({ ...previous, failed: { key, message: outcome.message } }))
         })
         .catch((error: unknown) => {

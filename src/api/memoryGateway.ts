@@ -9,6 +9,7 @@ import {
   type Contribution,
   type FillsSummary,
   type Gateway,
+  type LifePlanSnapshot,
   type LogPage,
   type Plan,
   type PushSubscriptionJson,
@@ -52,6 +53,9 @@ export function createMemoryGateway(examples: GatewayExamples): MemoryGateway {
   let target: TargetState = readers.target(clone(examples.target))
   const failures = new Map<string, GatewayError[]>()
   const holds = new Map<string, Promise<void>[]>()
+  let lifePlan: LifePlanSnapshot = { version: 0, plan: null }
+  // a version is never given twice, also after a delete (life_plan.rs)
+  let saves = 0
   const calls: string[] = []
 
   async function enter(name: keyof Gateway, arg?: unknown): Promise<void> {
@@ -153,6 +157,21 @@ export function createMemoryGateway(examples: GatewayExamples): MemoryGateway {
     },
     async postSubscribe(_subscription: PushSubscriptionJson): Promise<void> {
       await enter('postSubscribe')
+    },
+    async getLifePlan(): Promise<LifePlanSnapshot> {
+      await enter('getLifePlan')
+      return clone(lifePlan)
+    },
+    async putLifePlan(base: number, plan: object): Promise<{ version: number }> {
+      await enter('putLifePlan', base)
+      if (base !== lifePlan.version) throw new GatewayError(409, 'version-conflict')
+      lifePlan = { version: (saves += 1), plan: clone(plan) }
+      return { version: lifePlan.version }
+    },
+    async deleteLifePlan(base: number): Promise<void> {
+      await enter('deleteLifePlan', base)
+      if (base !== lifePlan.version) throw new GatewayError(409, 'version-conflict')
+      lifePlan = { version: 0, plan: null }
     },
   }
   return gateway

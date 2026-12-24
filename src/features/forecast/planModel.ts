@@ -55,6 +55,8 @@ export interface AssetDraft {
 }
 
 export interface ForecastForm {
+  /** 'YYYY-MM' the amounts are the values of, as a saved or imported plan says; `null` is the current month. */
+  asOf: string | null
   currentAge: number | null
   currentAgeMonths: number
   retirementAge: number | null
@@ -72,17 +74,35 @@ export interface ForecastForm {
   surplusAssetId: string | null
   /** `null` invests everything that is left. */
   monthlyInvestmentKrw: number | null
+  /** Not edited on this screen, like the two above. */
+  monthlyInvestmentGrowthPct: number | null
   incomes: FlowDraft[]
   expenses: FlowDraft[]
 }
 
 export const FORECAST_OPTIONS = { paths: 5000, seed: 20261224 }
 
-/** Ids are unique within their own list (CONTRACT 10.4): the number after the highest one in use. */
-export function nextId(prefix: string, items: readonly { id: string }[]): string {
-  const used = items.map((item) => (item.id.startsWith(prefix) ? Number(item.id.slice(prefix.length)) : 0))
-  return `${prefix}${Math.max(0, ...used.filter(Number.isFinite)) + 1}`
+/**
+ * Gives ids that are not in `taken` and adds each to it, counting on from the highest ordinary number there. A number too
+ * large to count with (an id written by hand) is left out of the counting; `taken` still keeps it from being given.
+ */
+export function idGiver(prefix: string, taken: Set<string>): () => string {
+  let last = 0
+  for (const id of taken) {
+    const digits = id.startsWith(prefix) ? id.slice(prefix.length) : ''
+    if (/^\d{1,9}$/.test(digits)) last = Math.max(last, Number(digits))
+  }
+  return () => {
+    let id: string
+    do id = `${prefix}${(last += 1)}`
+    while (taken.has(id))
+    taken.add(id)
+    return id
+  }
 }
+
+/** Ids are unique within their own list (CONTRACT 10.4). */
+export const nextId = (prefix: string, items: readonly { id: string }[]): string => idGiver(prefix, new Set(items.map((item) => item.id)))()
 
 const START: BoundDraft = { mode: 'none', age: null }
 
@@ -116,6 +136,7 @@ export function newExpense(expenses: readonly FlowDraft[]): FlowDraft {
 
 /** One item of each, so that a first visitor only has to fill in amounts. */
 export const EMPTY_FORM: ForecastForm = {
+  asOf: null,
   currentAge: null,
   currentAgeMonths: 0,
   retirementAge: null,
@@ -129,6 +150,7 @@ export const EMPTY_FORM: ForecastForm = {
   assets: [newAsset([], 'investment')],
   surplusAssetId: null,
   monthlyInvestmentKrw: null,
+  monthlyInvestmentGrowthPct: null,
   incomes: [newIncome([], 'work')],
   expenses: [newExpense([])],
 }
@@ -191,6 +213,19 @@ function boundOf(draft: BoundDraft): AgeBound | undefined {
   if (draft.mode === 'retirement') return 'retirement'
   if (draft.mode === 'age' && draft.age !== null) return draft.age
   return undefined
+}
+
+/**
+ * Moves a plan's month to `month`: the age moves by the months in between, the amounts stay as typed (the owner is told to
+ * check them). The amounts of a saved plan are values of the month it was made in.
+ */
+export function moveToMonth(form: ForecastForm, month: string): ForecastForm {
+  if (form.asOf === null) return form
+  const index = (m: string) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7))
+  const later = index(month) - index(form.asOf)
+  if (form.currentAge === null || later <= 0) return { ...form, asOf: month }
+  const months = form.currentAge * 12 + form.currentAgeMonths + later
+  return { ...form, asOf: month, currentAge: Math.floor(months / 12), currentAgeMonths: months % 12 }
 }
 
 /** The plan of a complete and consistent form; `asOf` is the month the amounts are the values of. */
@@ -302,7 +337,9 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
       cash: { amountKrw: form.cashKrw, annualRatePct: form.cashRatePct },
       assets,
       ...(surplus ? { surplusAssetId: surplus.id } : {}),
-      ...(form.monthlyInvestmentKrw === null ? {} : { monthlyInvestment: { amountKrw: form.monthlyInvestmentKrw } }),
+      ...(form.monthlyInvestmentKrw === null
+        ? {}
+        : { monthlyInvestment: { amountKrw: form.monthlyInvestmentKrw, ...(form.monthlyInvestmentGrowthPct === null ? {} : { growthPct: form.monthlyInvestmentGrowthPct }) } }),
       incomes,
       expenses,
     },
