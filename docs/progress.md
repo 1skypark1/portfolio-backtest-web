@@ -15,6 +15,8 @@
 
 ## 다음 할 일
 
+**전망 탭([명세 #127](https://github.com/1skypark1/portfolio-backtest-web/issues/127), [ADR 0004](adr/0004-forecast-by-resampling-history.md), [ADR 0005](adr/0005-life-plan-outside-the-ledger.md)):** 인생 계획 하나로 은퇴 가능 시점과 미래 자산을 계산하는 새 탭이다. 명세와 티켓만 있고 구현은 시작하지 않았다. 바로 시작할 수 있는 티켓은 [#128](https://github.com/1skypark1/portfolio-backtest-web/issues/128)(계산 계약)과 [#137](https://github.com/1skypark1/portfolio-backtest-web/issues/137)(게이트웨이 저장)이다. 계산은 #128 → #129 → #130 → #131 → #132 → #133 → #134 → #135 순서이고 #136은 #133 뒤다. 화면 저장(#138)은 #131과 #137 뒤, 계좌 가져오기(#139)는 #131 뒤다. 마지막 [#140](https://github.com/1skypark1/portfolio-backtest-web/issues/140)은 소유자의 설치와 확인이다.
+
 **공개 저장소 전환([명세 #78](https://github.com/1skypark1/portfolio-backtest-web/issues/78), [ADR 0003](adr/0003-publish-from-a-rewritten-repository.md)):** 전환과 공개를 끝냈다(#79~#84, 2026-12-17, [이력](history.md)). [#85](https://github.com/1skypark1/portfolio-backtest-web/issues/85)(로컬 병합 게이트를 없애고 PR 흐름으로)도 병합했다(2026-12-17). 남은 것: 이 Mac의 옛 이력과 원문이 남은 폴더 삭제(`~/Documents/pbl-private/`의 `old-git-*`와 작업 폴더, 남은 옛 워크트리 폴더). 절차서 11단계이고 되돌릴 수 없어 **며칠 써 본 뒤 소유자 승인**이 필요하다.
 
 **push 전 유출 검사([#79](https://github.com/1skypark1/portfolio-backtest-web/issues/79)):** 병합했다(2026-12-17). pre-push 훅이 모든 브랜치와 태그의 새 커밋을 gitleaks와 저장소 밖 단어 목록으로 검사한다([프로세스](harness/process.md#구현-세션의-병합)). 활성 목록 `~/Documents/pbl-private/push-blocklist.txt`는 전환 때 켰다. gitignore는 키·인증서·로그·CSV·압축·덤프와 `private/`를 무시하고, MIT LICENSE와 README 라이선스 줄을 넣었다.
