@@ -153,11 +153,32 @@ pub struct FinancialIndependence {
     pub p75_step: Option<usize>,
 }
 
+/// The tax one path paid over all its steps, as percentiles over the paths (10.10 item 5). The percentiles of the three
+/// kinds need not add up to the percentile of the total.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaxTotals {
+    pub withholding_krw: Bands,
+    pub capital_gains_tax_krw: Bands,
+    pub pension_tax_krw: Bands,
+    pub total_krw: Bands,
+}
+
+/// The tax paid, in nominal won and in today's money.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TaxPaid {
+    pub nominal: TaxTotals,
+    pub real: TaxTotals,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Run {
     pub success: Probability,
     pub rows: Vec<Row>,
     pub fi: FinancialIndependence,
+    /// Only when the plan has `tax`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tax: Option<TaxPaid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub retirement: Option<RetirementSearch>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -244,7 +265,7 @@ fn forecast(
     })
 }
 
-/// 10.10. The codes of the fields this scope cannot take yet (tax) are not reachable.
+/// 10.10.
 fn warnings(plan: &input::Plan, months: usize) -> Vec<ForecastWarning> {
     let mut out = Vec::new();
     let mut add = |code, message: &str| {
@@ -260,6 +281,24 @@ fn warnings(plan: &input::Plan, months: usize) -> Vec<ForecastWarning> {
             "short_history",
             "과거 재추출의 재료가 10년보다 짧습니다. 결과를 믿기 어렵습니다.",
         );
+    }
+    if plan.tax.is_some() {
+        add(
+            "tax_is_estimate",
+            "세금은 추정입니다. 실제 세금과 다를 수 있습니다.",
+        );
+        let assumed = plan.assets.iter().any(|item| {
+            !item.is_pension()
+                && item.amount > 0.0
+                && item.cost_basis.is_none()
+                && matches!(item.growth, input::Growth::Mix { .. })
+        });
+        if assumed {
+            add(
+                "cost_basis_assumed",
+                "취득가를 적지 않은 투자자산은 지금 평가액이 취득가라고 보고, 지금까지의 차익이 없다고 계산했습니다.",
+            );
+        }
     }
     for item in &plan.assets {
         use crate::simulate::Rule;

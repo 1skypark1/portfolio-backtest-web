@@ -63,6 +63,8 @@ pub struct Item {
     /// `Some` only for a pension: the age it can be taken out at.
     pub access_age: Option<i64>,
     pub contribution: Option<Contribution>,
+    /// What an investment cost in total; without it the start is at cost.
+    pub cost_basis: Option<f64>,
 }
 
 impl Item {
@@ -83,6 +85,15 @@ impl Item {
 pub struct Cap {
     pub amount: f64,
     pub growth_pct: Option<f64>,
+}
+
+/// The tax settings, the rates as fractions.
+#[derive(Debug, Clone, Copy)]
+pub struct Tax {
+    pub gains_rate: f64,
+    pub deduction: f64,
+    pub withholding: f64,
+    pub pension_rate: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -107,6 +118,8 @@ pub struct Plan {
     pub fi_multiple: f64,
     pub incomes: Vec<Flow>,
     pub expenses: Vec<Flow>,
+    /// `None` computes no tax at all.
+    pub tax: Option<Tax>,
     /// Every dataset asset with a positive weight, in the order the plan first names it.
     pub asset_ids: Vec<String>,
 }
@@ -426,7 +439,8 @@ pub fn plan(value: &Value, dataset: &PreparedDataset) -> Checked<Plan> {
     };
     let incomes = flows(o, "incomes", true)?;
     let expenses = flows(o, "expenses", false)?;
-    for key in ["tax", "housing", "scenarios"] {
+    let tax = map.get("tax").map(|value| read_tax(o, value)).transpose()?;
+    for key in ["housing", "scenarios"] {
         if map.contains_key(key) {
             return Err(o.closed(key));
         }
@@ -469,7 +483,40 @@ pub fn plan(value: &Value, dataset: &PreparedDataset) -> Checked<Plan> {
         fi_multiple,
         incomes,
         expenses,
+        tax,
         asset_ids,
+    })
+}
+
+fn read_tax<'a>(plan: Object<'a, '_>, value: &'a Value) -> Checked<Tax> {
+    let (map, path) = plan.child("tax", value)?;
+    let t = Object {
+        map,
+        path: &path,
+        ..plan
+    };
+    // A rate of 100 % or more would leave nothing of a sale to pay with.
+    let rate = |key: &str| -> Checked<f64> {
+        match t.field(key, 0.0, 100.0)? {
+            100.0 => Err(t.refuse(key, format!("{}은(는) 100보다 작아야 합니다.", t.at(key)))),
+            pct => Ok(pct / 100.0),
+        }
+    };
+    let gains_rate = rate("capitalGainsPct")?;
+    let deduction = t.field("deductionKrw", 0.0, MAX_AMOUNT)?;
+    let withholding = rate("withholdingPct")?;
+    let pension_rate = rate("pensionPct")?;
+    t.no_others(&[
+        "capitalGainsPct",
+        "deductionKrw",
+        "withholdingPct",
+        "pensionPct",
+    ])?;
+    Ok(Tax {
+        gains_rate,
+        deduction,
+        withholding,
+        pension_rate,
     })
 }
 
@@ -488,7 +535,7 @@ fn asset<'a>(
     };
     let amount = item.field("amountKrw", 0.0, MAX_AMOUNT)?;
     let growth = growth(item, asset_ids, dataset)?;
-    let (mut access_age, mut contribution) = (None, None);
+    let (mut access_age, mut contribution, mut cost_basis) = (None, None, None);
     if pension {
         access_age = Some(item.integer_field("accessAge", 0.0, 120.0)?);
         if let Some(value) = item.map.get("contribution") {
@@ -504,9 +551,7 @@ fn asset<'a>(
             "contribution",
         ])?;
     } else {
-        if item.map.contains_key("costBasisKrw") {
-            return Err(item.closed("costBasisKrw"));
-        }
+        cost_basis = item.optional("costBasisKrw", 0.0, MAX_AMOUNT)?;
         item.no_others(&["id", "name", "kind", "amountKrw", "growth", "costBasisKrw"])?;
     }
     Ok(Item {
@@ -514,6 +559,7 @@ fn asset<'a>(
         growth,
         access_age,
         contribution,
+        cost_basis,
     })
 }
 

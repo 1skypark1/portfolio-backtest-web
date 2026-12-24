@@ -15,6 +15,8 @@ pub struct Months {
 pub struct Factors<'a> {
     pub asset_ids: &'a [String],
     pub growth: Vec<Vec<f64>>,
+    /// `yields[m][a] = Y_a(m)`, the month's distributions as a share of the price (only tax reads it).
+    pub yields: Vec<Vec<f64>>,
     pub labels: Vec<String>,
 }
 
@@ -148,9 +150,24 @@ impl Months {
                     .collect()
             })
             .collect();
+        let yields = self
+            .rows
+            .iter()
+            .map(|&(p, e)| {
+                asset_ids
+                    .iter()
+                    .map(|id| {
+                        dataset.asset(id).map_or(0.0, |a| {
+                            a.yields[p + 1..=e].iter().fold(1.0, |g, y| g * (1.0 + y)) - 1.0
+                        })
+                    })
+                    .collect()
+            })
+            .collect();
         Ok(Factors {
             asset_ids,
             growth,
+            yields,
             labels: self.labels.clone(),
         })
     }
