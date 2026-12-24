@@ -82,7 +82,8 @@ test('keeps its copy of the portfolio when the lab changes, and the lab keeps co
   await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
   const copy = await page.getByTestId('fc-asset-a1-portfolio-copy').textContent()
   const success = await page.getByTestId('forecast-success').textContent()
-  expect(workers).toHaveLength(2)
+  // The lab's, the forecast's and, once it starts, the retirement search's.
+  await expect.poll(() => workers.length).toBeGreaterThanOrEqual(3)
 
   await page.getByTestId('tab-lab').click()
   const weights = page.getByTestId('portfolio-card').first().getByTestId('weight-input')
@@ -314,7 +315,10 @@ for (const viewport of VIEWPORTS) {
       }).map((el) => el.textContent),
     )
     expect(clipped).toEqual([])
-    // The chart and the probability are on the first screen.
+    // The earliest retirement age, the chart and the probability are on the first screen.
+    await expect(page.getByTestId('forecast-earliest')).toBeInViewport()
+    await expect(page.getByTestId('forecast-earliest')).not.toHaveText('찾는 중', { timeout: 60_000 })
+    await expect(page.getByTestId('forecast-earliest')).toBeInViewport()
     const probability = (await page.getByTestId('forecast-success').boundingBox())!
     expect(probability.y + probability.height).toBeLessThanOrEqual(viewport.height)
     await expect(page.getByTestId('forecast-chart').locator('canvas').first()).toBeInViewport()
@@ -323,7 +327,148 @@ for (const viewport of VIEWPORTS) {
     if (await result.isVisible()) {
       await result.click()
       await expect(page.getByTestId('forecast-results')).toBeVisible()
+      await expect(page.getByTestId('forecast-age-chart').locator('canvas').first()).toBeVisible()
+      await expect(page.getByTestId('forecast-fi')).toContainText('25배')
       expect(await overflowOffenders(page), 'result panel').toEqual([])
+      await page.getByTestId('forecast-age-chart').getByRole('button', { name: '표로 보기' }).click()
+      expect(await overflowOffenders(page), 'table of retirement ages').toEqual([])
     }
+  })
+}
+
+const earliest = (page: Page) => page.getByTestId('forecast-earliest')
+
+test('says when retirement becomes possible, with the run 2 %p lower, and shows the success rate of every age', async ({ page }) => {
+  await openForecast(page)
+  await fillPlan(page)
+  await expect(earliest(page)).toContainText('세부터', { timeout: 60_000 })
+  await expect(page.getByTestId('forecast-earliest-lowered')).toContainText('−2%p')
+  await expect(page.getByTestId('forecast-earliest-lowered')).toContainText('기준 90%')
+  await expect(page.getByTestId('forecast-readout')).toContainText('55세 은퇴 때')
+  const found = (await earliest(page).textContent())!.match(/(\d+)세부터/)![1]!
+
+  await page.getByTestId('forecast-age-chart').getByRole('button', { name: '표로 보기' }).click()
+  const rows = page.getByTestId('forecast-age-chart').locator('tbody tr')
+  await expect(rows).toHaveCount(95 - 35)
+  // Every rate comes with the error from the number of paths.
+  await expect(rows.first().locator('td, th').nth(2)).toContainText('~')
+  // The answer is the first age of the table at or above the threshold.
+  const rates = await rows.evaluateAll((trs) => trs.map((tr) => [tr.children[0]!.textContent!, parseFloat(tr.children[1]!.textContent!)] as const))
+  expect(rates.find(([, rate]) => rate >= 90)![0]).toBe(`${found}세`)
+
+  // Nothing reaches a higher bar than these paths can give, and a lower one comes no later.
+  await type(page, 'fc-threshold', '0.1')
+  await expect(page.getByTestId('forecast-earliest-lowered')).toContainText('기준 0.1%', { timeout: 60_000 })
+  await expect(page.getByTestId('forecast-answer')).toHaveAttribute('data-stale', 'false')
+
+  await expect(page.getByTestId('forecast-fi')).toContainText('절반')
+  await expect(page.getByTestId('forecast-limits')).toContainText('이른 은퇴에는 낙관적')
+  await type(page, 'fc-fi-multiple', '1000')
+  await expect(page.getByTestId('forecast-fi')).toContainText('1000배', { timeout: 30_000 })
+  await expect(page.getByTestId('forecast-fi')).toContainText('끝 나이까지 닿지 않음')
+  // No sentence picks an age or a mix for the owner.
+  await expect(page.getByTestId('forecast')).not.toContainText(/권장|추천|바람직|좋습니다|하세요\?/)
+})
+
+test('says that now already works, and that no age reaches the threshold', async ({ page }) => {
+  await openForecast(page)
+  await fillPlan(page)
+  await type(page, 'fc-asset-a1-amount', '100000000000')
+  await expect(earliest(page)).toHaveText('지금 바로 가능', { timeout: 60_000 })
+  await type(page, 'fc-asset-a1-amount', '1000000')
+  await type(page, 'fc-expense-e1-amount', '100000000')
+  await expect(earliest(page)).toHaveText('90% 이상인 나이 없음', { timeout: 60_000 })
+})
+
+test('says that a monthly investment has nowhere to go, and that a pension past the end age is never drawn', async ({ page }) => {
+  await openForecast(page)
+  await fillPlan(page)
+  await expect(page.getByTestId('fc-no-investment')).toHaveCount(0)
+  await page.getByTestId('fc-asset-a1-remove').click()
+  await type(page, 'fc-monthly-investment', '500000')
+  await expect(page.getByTestId('fc-no-investment')).toContainText('월 투자액은 쓰이지 않습니다')
+  await page.getByTestId('fc-add-pension').click()
+  await type(page, 'fc-asset-a1-access', '94')
+  await expect(page.getByTestId('fc-asset-a1-never-opens')).toHaveCount(0)
+  await type(page, 'fc-asset-a1-access', '95')
+  await expect(page.getByTestId('fc-asset-a1-never-opens')).toContainText('지출에 쓰이지 않습니다')
+})
+
+test('shows the first result while the retirement search is still running, and dims an earlier answer while the next one is found', async ({ page }) => {
+  await page.goto('/')
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
+  // The forecast's worker asks for the engine first; the search's worker is held back, so its answer stays pending.
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let asked = 0
+  await page.route('**/*.wasm', async (route) => {
+    asked += 1
+    if (asked > 1) await held
+    await route.fallback()
+  })
+  await page.getByTestId('tab-forecast').click()
+  await fillPlan(page)
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+  await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false')
+  await expect(earliest(page)).toHaveText('찾는 중')
+  release()
+  await expect(earliest(page)).toContainText('세', { timeout: 60_000 })
+  const answer = page.getByTestId('forecast-answer')
+  await expect(answer).toHaveAttribute('data-stale', 'false')
+  const found = await earliest(page).textContent()
+
+  // An incomplete plan cannot be searched: the answer stays, dimmed.
+  await type(page, 'fc-asset-a1-amount', '')
+  await expect(answer).toHaveAttribute('data-stale', 'true')
+  await expect(earliest(page)).toHaveText(found!)
+  await type(page, 'fc-asset-a1-amount', ASSET)
+  await expect(answer).toHaveAttribute('data-stale', 'false', { timeout: 60_000 })
+})
+
+test('says on the first line that the search failed, and drops that once the plan on screen has an answer again', async ({ page }) => {
+  // Lets the test kill the search's worker when it is next asked.
+  await page.addInitScript(() => {
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (this: Worker, message: { options?: { retirementSearch?: boolean } }, ...rest: unknown[]) {
+      if (message?.options?.retirementSearch && (window as { failSearch?: boolean }).failSearch) setTimeout(() => this.dispatchEvent(new ErrorEvent('error', { message: 'killed by the test' })))
+      else (post as (...args: unknown[]) => void).call(this, message, ...rest)
+    } as typeof post
+  })
+  await openForecast(page)
+  await fillPlan(page)
+  await expect(earliest(page)).toContainText('세', { timeout: 60_000 })
+  await expect(page.getByTestId('forecast-answer')).toHaveAttribute('data-stale', 'false')
+  const found = await earliest(page).textContent()
+
+  await page.evaluate(() => ((window as { failSearch?: boolean }).failSearch = true))
+  await type(page, 'fc-asset-a1-amount', '1000000')
+  await expect(earliest(page)).toHaveText('계산하지 못했습니다', { timeout: 30_000 })
+  await type(page, 'fc-asset-a1-amount', ASSET)
+  await expect(earliest(page)).toHaveText(found!, { timeout: 30_000 })
+  await expect(page.getByTestId('forecast-search').getByRole('alert')).toHaveCount(0)
+})
+
+for (const viewport of [VIEWPORTS[0], VIEWPORTS[1]]) {
+  test(`does not move the chart when the retirement answer arrives at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await page.goto('/')
+    await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    let asked = 0
+    await page.route('**/*.wasm', async (route) => {
+      asked += 1
+      if (asked > 1) await held
+      await route.fallback()
+    })
+    await page.getByTestId('tab-forecast').click()
+    await fillPlan(page)
+    await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+    await expect(earliest(page)).toHaveText('찾는 중')
+    const chart = page.getByTestId('forecast-chart')
+    const before = (await chart.boundingBox())!
+    release()
+    await expect(earliest(page)).toContainText('세', { timeout: 60_000 })
+    expect((await chart.boundingBox())!.y).toBe(before.y)
   })
 }

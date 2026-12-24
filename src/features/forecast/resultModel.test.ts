@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ForecastResult, ForecastRow } from '../../engine/forecastTypes'
-import { chartPoints, intervalText, logAxis, materialText, nothingToLower, probabilityText, type ChartPoint } from './resultModel'
+import { arrivalText, chartPoints, earliestText, intervalText, logAxis, materialText, nothingToLower, probabilityText, type ChartPoint } from './resultModel'
 
 const bands = (v: number) => ({ p5: v, p25: v, p50: v, p75: v, p95: v })
 const row = (step: number, ageMonths: number, priceLevel: number, value: number): ForecastRow => ({
@@ -65,5 +65,24 @@ describe('the log axis', () => {
 
   it('has nothing to draw when everything is zero', () => {
     expect(logAxis([point('지금', 0)], 'spendable')).toBeNull()
+  })
+})
+
+describe('the retirement age and the milestone', () => {
+  const search = (earliestAge: number | null) => ({ thresholdPct: 90, earliestAge, byAge: [] })
+
+  it('says the earliest age, that now already works, or that no age reaches the threshold', () => {
+    expect(earliestText(search(47), 40)).toBe('47세부터')
+    expect(earliestText(search(40), 40)).toBe('지금 바로 가능')
+    expect(earliestText(search(null), 40)).toBe('90% 이상인 나이 없음')
+  })
+
+  it('states the age at the point a share of paths arrives, from the plan’s age in months', () => {
+    // 40 years and 5 months: point 19 is the 42nd birthday, point 18 the month before.
+    const plan = { currentAge: 40, currentAgeMonths: 5 }
+    expect(arrivalText(19, plan)).toBe('42세')
+    expect(arrivalText(18, plan)).toBe('41세')
+    expect(arrivalText(0, plan)).toBe('지금 이미')
+    expect(arrivalText(null, plan)).toBe('끝 나이까지 닿지 않음')
   })
 })

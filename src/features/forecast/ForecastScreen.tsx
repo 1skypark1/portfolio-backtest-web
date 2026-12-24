@@ -16,7 +16,7 @@ import { StaleDataWarning } from '../../components/shell/DataUpdateNotice'
 import { GearIcon } from '../../components/shell/icons'
 import { BREAKPOINTS } from '../../components/shell/useAppWidth'
 import { UnavailableScreen } from '../../components/UnavailableScreen'
-import { useTheme } from '../../lib/theme'
+import { useTheme, type ChartTheme } from '../../lib/theme'
 import type { LabPortfolios } from '../../state/types'
 import { ForecastChart, forecastTable } from './ForecastChart'
 import { Inputs, type FieldErrors } from './ForecastInputs'
@@ -24,7 +24,9 @@ import { buildPlan, failureKey, monthOf, moveToMonth, type PlanState } from './p
 import { SaveBar } from './SaveBar'
 import { chartPoints, chartSeries, intervalText, logAxis, materialText, nothingToLower, probabilityText, BAND_KEYS, type ChartPoint, type ChartView, type LogAxis, type Scale, type Unit } from './resultModel'
 import { compactAmount } from '../../lib/format'
+import { EarliestAge, IndependencePanel, RetirementPanel } from './RetirementPanel'
 import { useForecast, type ForecastView } from './useForecast'
+import { useRetirementSearch, type SearchView } from './useRetirementSearch'
 import { useSavedPlan } from './useSavedPlan'
 
 interface Props {
@@ -94,9 +96,12 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
   const [emptied, setEmptied] = useState<{ generation: number; keys: ReadonlySet<string> }>({ generation: 0, keys: new Set() })
   const touched: ReadonlySet<string> = emptied.generation === generation ? emptied.keys : new Set()
   const setTouched = (change: (keys: ReadonlySet<string>) => ReadonlySet<string>) => setEmptied({ generation, keys: change(touched) })
-  const { displayTheme } = useTheme()
+  const { chartTheme, displayTheme } = useTheme()
   const planState = useMemo(() => buildPlan(form, asOf), [form, asOf])
-  const view = useForecast(data.dataset, planState.status === 'ready' ? planState.plan : null, saved.wipes)
+  const plan = planState.status === 'ready' ? planState.plan : null
+  const view = useForecast(data.dataset, plan, saved.wipes)
+  // Searched once the forecast has answered this very plan, so the first result never waits for it.
+  const search = useRetirementSearch(data.dataset, plan, view.last !== null && !view.stale && !view.computing && view.failure === null, saved.wipes)
   const result = view.last?.result ?? null
   const points = useMemo(() => (result ? chartPoints(result, unit) : []), [result, unit])
   // Log once the values differ by enough to flatten the early decades, unless the owner chose.
@@ -145,7 +150,7 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
           </button>
         </div>
         <div className="display__fixed" data-stale={view.stale}>
-          <Readout planState={planState} view={view} />
+          <Readout planState={planState} view={view} search={search} />
         </div>
         <div className="display__charts" data-stale={view.stale}>
           <div className="display__chartbar">
@@ -219,7 +224,7 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
       {sideBySide || panel === 'result' ? (
         <div className="lab-results" id="fc-panel-result" role={sideBySide ? undefined : 'tabpanel'} aria-labelledby={sideBySide ? undefined : 'fc-key-result'} data-testid="forecast-results">
           <div className="lab-results__in">
-            <Details last={view.last} points={points} unit={unit} />
+            <Details last={view.last} points={points} unit={unit} search={search} searchStale={view.stale} theme={chartTheme} />
           </div>
         </div>
       ) : null}
@@ -227,7 +232,7 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
   )
 }
 
-function Readout({ planState, view }: { planState: PlanState; view: ForecastView }) {
+function Readout({ planState, view, search }: { planState: PlanState; view: ForecastView; search: SearchView }) {
   const last = view.last
   const problem =
     view.error !== null ? (
@@ -249,8 +254,9 @@ function Readout({ planState, view }: { planState: PlanState; view: ForecastView
     ) : null
   return (
     <div className="read forecast-read" data-testid="forecast-readout" aria-live="polite">
+      {last ? <EarliestAge search={search} stale={view.stale} /> : null}
       <div className="read__who">
-        <span className="read__name">돈이 떨어지지 않을 확률</span>
+        <span className="read__name">{last ? `${last.plan.retirementAge}세 은퇴 때 ` : ''}돈이 떨어지지 않을 확률</span>
         <HelpTip
           title="성공 확률"
           paragraphs={[
@@ -297,6 +303,7 @@ const LIMITS = [
   '−2%p 결과는 ETF의 수익률만 낮춥니다. 초단기 국채(SGOV), 고정 수익률, 현금은 낮추지 않으므로 비중이 크면 덜 나빠 보입니다.',
   '고정 수익률 자산과 현금은 오르내림이 없어 위험이 작게 보입니다.',
   '거래비용, 호가 차이, 환전 비용과 세금은 계산하지 않습니다.',
+  '경제적 자유의 25배는 미국의 30년 은퇴를 기준으로 한 어림값이라 이른 은퇴에는 낙관적입니다.',
 ]
 
 const METHOD = [
@@ -304,11 +311,17 @@ const METHOD = [
   '데이터가 갱신되면 뽑는 달이 달라져 같은 입력의 결과도 조금 바뀝니다.',
 ]
 
-function Details({ last, points, unit }: { last: ForecastView['last']; points: readonly ChartPoint[]; unit: Unit }) {
+function Details({ last, points, unit, search, searchStale, theme }: { last: ForecastView['last']; points: readonly ChartPoint[]; unit: Unit; search: SearchView; searchStale: boolean; theme: ChartTheme }) {
   const result = last?.result ?? null
   const table = result ? forecastTable(points) : null
   return (
     <>
+      {last && result ? (
+        <>
+          <RetirementPanel search={{ ...search, stale: search.stale || searchStale }} theme={theme} />
+          <IndependencePanel fi={result.base.main.fi} lowered={result.base.lowered.fi} plan={last.plan} />
+        </>
+      ) : null}
       <section className="plate panel" aria-label="재료와 한계" data-testid="forecast-limits">
         <h2 className="panel__title">
           재료와 한계

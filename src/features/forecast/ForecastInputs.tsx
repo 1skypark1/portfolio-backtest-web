@@ -7,6 +7,7 @@ import { NumberField, SelectField, StatusIcon } from '../../components/controls'
 import type { LabPortfolios } from '../../state/types'
 import {
   copyPortfolio,
+  appliesAtAnotherAge,
   DEFAULT_INCOME_NAMES,
   fieldKey,
   neverApplies,
@@ -163,6 +164,7 @@ export function Inputs({ form, onChange, errors, lab, choices }: Props) {
           <AssetCard
             key={item.id}
             item={item}
+            endAge={form.endAge}
             errors={errors}
             lab={lab}
             choices={choices}
@@ -207,6 +209,11 @@ export function Inputs({ form, onChange, errors, lab, choices }: Props) {
             ],
           }}
         />
+        {investments.length === 0 ? (
+          <p className="note forecast-warning" data-testid="fc-no-investment">
+            <StatusIcon kind="warning" /> 투자자산이 없어 월 투자액은 쓰이지 않습니다. 남는 돈은 연금 납입이 있으면 그 뒤에 모두 현금에 쌓입니다.
+          </p>
+        ) : null}
         {investments.length > 1 ? (
           <SelectField
             label="남는 돈을 넣을 투자자산"
@@ -235,6 +242,30 @@ export function Inputs({ form, onChange, errors, lab, choices }: Props) {
           onCommit={(v) => onChange({ returnAdjustPct: v })}
           testId="fc-adjust"
           help={{ title: '기대수익률 조정', paragraphs: ['과거에서 뽑은 수익률에 연 배수로 곱합니다. 연 8%에서 −2를 넣으면 6%가 아니라 5.84%가 됩니다. 초단기 국채(SGOV), 고정 수익률, 현금에는 적용하지 않습니다.'] }}
+        />
+        <NumberField
+          label="은퇴 가능 판정 확률"
+          suffix="%"
+          min={0.1}
+          max={100}
+          decimals={1}
+          value={form.successThresholdPct}
+          onCommit={(v) => onChange({ successThresholdPct: v })}
+          error={errors.of('successThresholdPct')}
+          testId="fc-threshold"
+          help={{ title: '은퇴 가능 판정 확률', paragraphs: ['끝 나이까지 돈이 떨어지지 않은 경로가 이 비율 이상인 가장 이른 은퇴 나이를 은퇴 가능 시점으로 봅니다.'] }}
+        />
+        <NumberField
+          label="경제적 자유 배수"
+          suffix="배"
+          min={0.1}
+          max={1000}
+          decimals={1}
+          value={form.fiMultiple}
+          onCommit={(v) => onChange({ fiMultiple: v })}
+          error={errors.of('fiMultiple')}
+          testId="fc-fi-multiple"
+          help={{ title: '경제적 자유 배수', paragraphs: ['투자자산이 연 지출의 몇 배에 닿는 때를 이정표로 볼지 정합니다.'] }}
         />
       </section>
     </>
@@ -340,7 +371,10 @@ function FlowCard({ list, item, form, errors, onChange, onRemove }: { list: 'inc
       </div>
       {neverApplies(item, form) ? (
         <p className="note forecast-warning" data-testid={`${testId}-empty`}>
-          <StatusIcon kind="warning" /> 지금 나이, 은퇴 나이, 끝 나이로는 해당하는 달이 없어 계산에 들어가지 않습니다.
+          <StatusIcon kind="warning" />{' '}
+          {appliesAtAnotherAge(item, form)
+            ? '정한 은퇴 나이로는 해당하는 달이 없어 그 확률에 들어가지 않습니다. 은퇴를 옮기는 은퇴 가능 시점과 경제적 자유에는 들어갈 수 있습니다.'
+            : '지금 나이, 은퇴 나이, 끝 나이로는 해당하는 달이 없어 계산에 들어가지 않습니다.'}
         </p>
       ) : null}
     </div>
@@ -349,6 +383,7 @@ function FlowCard({ list, item, form, errors, onChange, onRemove }: { list: 'inc
 
 interface AssetCardProps {
   item: AssetDraft
+  endAge: number
   errors: FieldErrors
   lab: LabPortfolios | null
   choices: readonly AssetChoice[]
@@ -357,7 +392,7 @@ interface AssetCardProps {
   onRemove(): void
 }
 
-function AssetCard({ item, errors, lab, choices, tickerOf, onChange, onRemove }: AssetCardProps) {
+function AssetCard({ item, endAge, errors, lab, choices, tickerOf, onChange, onRemove }: AssetCardProps) {
   const key = (field: string) => fieldKey('asset', item.id, field)
   const testId = `fc-asset-${item.id}`
   const portfolios = lab?.portfolios ?? []
@@ -473,6 +508,11 @@ function AssetCard({ item, errors, lab, choices, tickerOf, onChange, onRemove }:
             error={errors.of(key('accessAge'))}
             testId={`${testId}-access`}
           />
+          {item.accessAge !== null && item.accessAge >= endAge ? (
+            <p className="note forecast-warning" data-testid={`${testId}-never-opens`}>
+              <StatusIcon kind="warning" /> 끝 나이({endAge}세) 이상이라 이 연금은 지출에 쓰이지 않습니다.
+            </p>
+          ) : null}
           <NumberField
             label="은퇴 전까지 월 납입"
             suffix="원"

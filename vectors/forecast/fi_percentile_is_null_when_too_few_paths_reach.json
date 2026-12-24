@@ -1,0 +1,61 @@
+{
+  "id": "fi_percentile_is_null_when_too_few_paths_reach",
+  "description": "닿은 경로가 NN%에 못 미치면 pNNStep은 null이다. 닿지 않은 경로도 분모에 든다.",
+  "tags": ["ticket-132"],
+  "derivation": [
+    "앞 골든과 같은 8경로(s = [1, 2, 0, 2, 1, 1, 0, 1]). 배수 35라 기준 4,200,000, 1.5배가 네 번(5,062,500) 필요하다.",
+    "네 번째 1.5배는 s = 0이 걸음 10, s = 2가 걸음 11, s = 1이 걸음 12(= T)라 판정하지 않는다.",
+    "reachedPaths = 4, p25 = 10, p50 = 11, p75 = null(4·100 < 75·8). 닿은 경로끼리만 백분위를 내면 p75가 11이 된다."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-03", "2023-01-31", "2023-02-28", "2023-03-31", "2023-04-28", "2023-05-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0, 0.5, 0, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-03", "end": "2023-05-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-03"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 60,
+    "currentAgeMonths": 0,
+    "endAge": 61,
+    "retirementAge": 61,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 35,
+    "cash": {"amountKrw": 100000000, "annualRatePct": 0},
+    "assets": [
+      {
+        "id": "etf",
+        "name": "etf",
+        "kind": "investment",
+        "amountKrw": 1000000,
+        "growth": {"kind": "portfolio", "weights": {"A": 100}, "rebalance": {"kind": "none"}}
+      }
+    ],
+    "incomes": [],
+    "expenses": [{"id": "living", "name": "living", "monthlyKrw": 10000}]
+  },
+  "options": {"paths": 8, "seed": 4},
+  "expected": {
+    "status": "ok",
+    "base": {
+      "main": {
+        "success": {"successes": 8, "paths": 8, "value": 1, "low95": 0.6755924351161198, "high95": 1},
+        "fi": {"multiple": 35, "reachedPaths": 4, "p25Step": 10, "p50Step": 11, "p75Step": null}
+      }
+    }
+  }
+}

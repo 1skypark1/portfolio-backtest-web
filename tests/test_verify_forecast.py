@@ -250,7 +250,10 @@ def test_the_result_has_no_key_a_later_ticket_opens() -> None:
     result = run_ok(synthetic_dataset(), life_plan())
     assert result["scenarios"] == []
     assert set(result["base"]) == {"status", "scenarioId", "main", "lowered", "warnings"}
-    assert set(result["base"]["main"]) == {"success", "rows"}
+    assert set(result["base"]["main"]) == {"success", "rows", "fi"}
+    assert set(run_ok(synthetic_dataset(), life_plan(), retirementSearch=False)["base"]["main"]) == {"success", "rows", "fi"}
+    searched = run_ok(synthetic_dataset(), life_plan(), retirementSearch=True)["base"]
+    assert set(searched["main"]) == set(searched["lowered"]) == {"success", "rows", "fi", "retirement"}
 
 
 def test_lowered_is_two_points_below_the_entered_adjustment() -> None:
@@ -291,6 +294,87 @@ def test_gaps_list_assets_in_plan_order_then_the_exchange_rate() -> None:
         ("B", dates[10], dates[10], 1),
         ("usdkrw", dates[2], dates[2], 1),
     ]
+
+
+# ---------------------------------------------------------------- 10.12 retirement search, 10.13 financial independence
+
+
+def searched_plan(**changes) -> dict:
+    """A plan whose candidate ages end both ways: some paths of some candidates run out of money."""
+    plan = life_plan(expenses=[{"id": "l", "name": "l", "monthlyKrw": 900_000},
+                               {"id": "r", "name": "r", "monthlyKrw": 500_000, "from": "retirement"}])
+    plan["incomes"][0]["monthlyKrw"] = 2_000_000
+    plan["assets"].append({"id": "irp", "name": "irp", "kind": "pension", "amountKrw": 10_000_000, "accessAge": 44,
+                           "growth": {"kind": "proxy", "assetId": "B"},
+                           "contribution": {"monthlyKrw": 200_000, "source": "employer"}})
+    plan.update(changes)
+    return plan
+
+
+@pytest.mark.parametrize("threshold", [25, 62.5, 100])
+def test_each_candidate_is_the_run_of_that_retirement_age(threshold: float) -> None:
+    dataset, plan = synthetic_dataset(), searched_plan(successThresholdPct=threshold)
+    result = run_ok(dataset, plan, retirementSearch=True)
+    mixed = 0
+    for name in ("main", "lowered"):
+        search = result["base"][name]["retirement"]
+        assert search["thresholdPct"] == threshold
+        assert [entry["age"] for entry in search["byAge"]] == [40, 41, 42, 43, 44]  # currentAge .. endAge - 1
+        for entry in search["byAge"]:
+            alone = run_ok(dataset, {**plan, "retirementAge": entry["age"]})["base"][name]
+            assert entry["success"] == alone["success"]
+            mixed += 0 < entry["success"]["successes"] < 40
+        enough = [e["age"] for e in search["byAge"] if e["success"]["successes"] * 100 >= threshold * 40]
+        assert search["earliestAge"] == (enough[0] if enough else None)
+    assert mixed > 0
+
+
+def test_the_search_leaves_the_rest_of_the_result_as_it_was() -> None:
+    dataset, plan = synthetic_dataset(), searched_plan()
+    plain = run_ok(dataset, plan, tracePaths=[0, 3])
+    searched = run_ok(dataset, plan, tracePaths=[0, 3], retirementSearch=True)
+    for name in ("main", "lowered"):
+        del searched["base"][name]["retirement"]
+    assert searched == plain
+    # The plan's own retirement age is one of the candidates it replaces, so it does not change the answer.
+    other = run_ok(dataset, {**plan, "retirementAge": 45}, retirementSearch=True)
+    assert other["base"]["main"]["retirement"] == run_ok(dataset, plan, retirementSearch=True)["base"]["main"]["retirement"]
+
+
+@pytest.mark.parametrize("multiple,reaching", [(2.5, 40), (3, 31), (6, 0)])
+def test_independence_matches_the_path_by_path_walk(multiple: float, reaching: int) -> None:
+    dataset = synthetic_dataset()
+    plan = searched_plan(fiMultiple=multiple, endAge=47, expenses=[
+        {"id": "l", "name": "l", "monthlyKrw": 900_000},
+        {"id": "r", "name": "r", "monthlyKrw": 500_000, "from": "retirement"},
+        {"id": "s", "name": "s", "monthlyKrw": 700_000, "to": "retirement"},
+        {"id": "c", "name": "c", "monthlyKrw": 400_000, "from": 42, "to": 44, "growthPct": 9},
+    ])
+    result = run_ok(dataset, plan)
+    ctx = build_context(plan, {"paths": 40, "seed": 11}, build_material(dataset, plan))
+
+    def spending(t: int) -> float:
+        """U(t+1) of this plan, written out: step t+1 with the retirement at point t."""
+        step = t + 1
+        age_42, age_44 = 12 * 42 - ctx.m0 + 1, 12 * 44 - ctx.m0 + 1
+        level = (1 + plan["inflationPct"] / 100) ** (step / 12)
+        total = 900_000 * level + 500_000 * level
+        return total + (400_000 * 1.09 ** (step / 12) if age_42 <= step < age_44 else 0)
+
+    for name, adjust in (("main", 1), ("lowered", -1)):
+        first = []
+        for path in range(ctx.paths):
+            for state in simulate_path(ctx, path, adjust):
+                invested = sum(state.holdings[0])  # the only investment item
+                if state.step < ctx.horizon and not state.failed_step and invested >= multiple * 12 * spending(state.step) * (1 - 1e-12):
+                    first.append(state.step)
+                    break
+        fi = result["base"][name]["fi"]
+        assert fi["multiple"] == multiple and fi["reachedPaths"] == len(first)
+        for percent in (25, 50, 75):
+            expected = next((t for t in sorted(first) if sum(x <= t for x in first) * 100 >= percent * ctx.paths), None)
+            assert fi[f"p{percent}Step"] == expected
+    assert result["base"]["main"]["fi"]["reachedPaths"] == reaching
 
 
 # ---------------------------------------------------------------- 10.4 reasons, paths and order
@@ -406,7 +490,15 @@ def test_the_first_fault_of_a_plan(changes: list, reason: str, path: str) -> Non
     ({"paths": 20001, "seed": 1}, "invalid_options", "options.paths"),
     ({"paths": 1, "seed": 2**53}, "invalid_options", "options.seed"),
     ({"paths": 1, "seed": 1, "scenarioIds": []}, "unsupported_field", "options.scenarioIds"),
-    ({"paths": 1, "seed": 1, "retirementSearch": False}, "unsupported_field", "options.retirementSearch"),
+    ({"paths": 1, "seed": 1, "retirementSearch": None}, "invalid_options", "options.retirementSearch"),
+    ({"paths": 1, "seed": 1, "retirementSearch": 0}, "invalid_options", "options.retirementSearch"),
+    ({"paths": 1, "seed": 1, "retirementSearch": "true"}, "invalid_options", "options.retirementSearch"),
+    ({"paths": 1, "seed": -1, "retirementSearch": None}, "invalid_options", "options.seed"),
+    ({"paths": 1, "seed": 1, "scenarioIds": [], "retirementSearch": 1}, "unsupported_field", "options.scenarioIds"),
+    ({"paths": 1, "seed": 1, "retirementSearch": 1, "cashflow": True}, "invalid_options", "options.retirementSearch"),
+    ({"paths": 1, "seed": 1, "retirementSearch": True, "cashflow": True}, "unsupported_field", "options.cashflow"),
+    ({"paths": 1, "seed": 1, "retirementSearch": 1, "tracePaths": None}, "invalid_options", "options.retirementSearch"),
+    ({"extra": 1, "paths": 1, "seed": 1, "retirementSearch": 1}, "invalid_options", "options.retirementSearch"),
     ({"paths": 1, "seed": 1, "cashflow": None}, "unsupported_field", "options.cashflow"),
     ({"paths": 1, "seed": 1, "tracePaths": None}, "invalid_options", "options.tracePaths"),
     ({"paths": 200, "seed": 1, "tracePaths": list(range(101))}, "invalid_options", "options.tracePaths"),

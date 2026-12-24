@@ -1,0 +1,72 @@
+{
+  "id": "fi_one_ulp_below_the_target_counts",
+  "description": "기준의 (1 − 1e-12)은 정확히 같은 값이 배정밀도의 마지막 자리로 갈리지 않게 한다.",
+  "tags": ["ticket-132"],
+  "derivation": [
+    "지출 124,834, 배수 1이라 기준 1,498,008·(1 − 1e-12). 투자자산 1,498,008을 ETF 셋에 15:15:70으로 나눈다(수익률 0).",
+    "배정밀도로 1,498,008 × 0.15 + 1,498,008 × 0.15 + 1,498,008 × 0.7 = 1,498,007.9999999998이다. 마지막 인수가 있으면 점 0에서 닿고, 없으면 닿지 않는다."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-03", "2023-01-31", "2023-02-28", "2023-03-31", "2023-04-28", "2023-05-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0, 0, 0, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-03", "end": "2023-05-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-03"
+      },
+      "B": {
+        "returns": [null, 0, 0, 0, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-03", "end": "2023-05-01", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-01-03"
+      },
+      "C": {
+        "returns": [null, 0, 0, 0, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-03", "end": "2023-05-01", "level": "ACTUAL_ETF", "sourceId": "golden:C", "sourceLabel": "C"}],
+        "actualFrom": "2023-01-03"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 60,
+    "currentAgeMonths": 0,
+    "endAge": 61,
+    "retirementAge": 61,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 1,
+    "cash": {"amountKrw": 10000000, "annualRatePct": 0},
+    "assets": [
+      {
+        "id": "etf",
+        "name": "etf",
+        "kind": "investment",
+        "amountKrw": 1498008,
+        "growth": {"kind": "portfolio", "weights": {"A": 15, "B": 15, "C": 70}, "rebalance": {"kind": "none"}}
+      }
+    ],
+    "incomes": [],
+    "expenses": [{"id": "living", "name": "living", "monthlyKrw": 124834}]
+  },
+  "options": {"paths": 2, "seed": 20261224},
+  "expected": {
+    "status": "ok",
+    "base": {
+      "main": {
+        "success": {"successes": 2, "paths": 2, "value": 1, "low95": 0.3423802275066531, "high95": 1},
+        "fi": {"multiple": 1, "reachedPaths": 2, "p25Step": 0, "p50Step": 0, "p75Step": 0}
+      }
+    }
+  }
+}

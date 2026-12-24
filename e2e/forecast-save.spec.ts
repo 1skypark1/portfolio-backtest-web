@@ -290,6 +290,7 @@ test('logging out takes a saved plan off the forecast screen, and leaves an unsa
   await openForecast(one.page)
   await fillPlan(one.page)
   await successLine(one.page)
+  await expect(one.page.getByTestId('forecast-earliest')).not.toHaveText('찾는 중', { timeout: 20_000 })
   await save(one.page)
 
   await logOut(one.page)
@@ -299,6 +300,8 @@ test('logging out takes a saved plan off the forecast screen, and leaves an unsa
   // the figures computed from it go too
   await expect(one.page.getByTestId('forecast-success')).toHaveCount(0)
   await expect(one.page.getByTestId('forecast-table')).toHaveCount(0)
+  await expect(one.page.getByTestId('forecast-earliest')).toHaveCount(0)
+  await expect(one.page.getByTestId('forecast-fi')).toHaveCount(0)
   const left = `${await onScreen(one.page)}\n${await exported(one.page)}`
   for (const secret of SECRETS) expect(left).not.toContain(secret)
   expect(gateway.savedPlan()).toContain(ASSET)
@@ -317,6 +320,31 @@ test('logging out takes a saved plan off the forecast screen, and leaves an unsa
   await expect(status(one.page)).toContainText('그대로')
   await expect(amount(one.page)).toHaveValue('222,222,222')
   await expectNothingKept(one)
+})
+
+test('a plan typed after a logout never shows the ages found for the plan that was removed', async () => {
+  const { page } = await device()
+  await logIn(page)
+  await openForecast(page)
+  await fillPlan(page)
+  await expect(page.getByTestId('forecast-earliest')).toContainText('세', { timeout: 20_000 })
+  await save(page)
+  await logOut(page)
+  await openForecast(page)
+  await expect(status(page)).toContainText('화면에서 지웠습니다')
+  // everything the line of the earliest age says from here on
+  await page.evaluate(() => {
+    const seen: string[] = []
+    ;(window as unknown as { __seen: string[] }).__seen = seen
+    new MutationObserver(() => {
+      const text = document.querySelector('[data-testid="forecast-earliest"]')?.textContent
+      if (text && text !== seen.at(-1)) seen.push(text)
+    }).observe(document.body, { childList: true, subtree: true, characterData: true })
+  })
+  await fillPlan(page, '1')
+  await expect(page.getByTestId('forecast-answer')).toHaveAttribute('data-stale', 'false', { timeout: 20_000 })
+  const seen = await page.evaluate(() => (window as unknown as { __seen: string[] }).__seen)
+  expect(seen[0]).toBe('찾는 중')
 })
 
 test('deleting asks once and leaves nothing on the gateway', async () => {

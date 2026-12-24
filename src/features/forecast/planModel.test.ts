@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PortfolioDraft } from '../../state/types'
-import { buildPlan, copyPortfolio, EMPTY_FORM, failureKey, fieldKey, monthOf, neverApplies, newAsset, newExpense, newIncome, nextId, portfolioSummary, type ForecastForm } from './planModel'
+import { appliesAtAnotherAge, buildPlan, copyPortfolio, EMPTY_FORM, failureKey, fieldKey, monthOf, neverApplies, newAsset, newExpense, newIncome, nextId, portfolioSummary, type ForecastForm } from './planModel'
 
 const draft: PortfolioDraft = {
   id: 'p', name: 'SPY 60 / SGOV 40', nameIsAuto: true, colorSlot: 0,
@@ -118,6 +118,9 @@ describe('the lists', () => {
     expect(neverApplies({ ...living, from: age(20), to: age(30) }, at(60))).toBe(true)
     expect(neverApplies({ ...living, from: { mode: 'retirement', age: null } }, at(95))).toBe(true)
     expect(neverApplies({ ...living, from: age(60), to: age(50) }, at(55))).toBe(false) // refused at the field
+    // A later retirement age would count the first, and no age counts the second.
+    expect(appliesAtAnotherAge(untilRetirement, at(55))).toBe(true)
+    expect(appliesAtAnotherAge({ ...living, to: age(40) }, at(55))).toBe(false)
   })
 
   it('leaves a new pension without an access age and asks for blank cash', () => {

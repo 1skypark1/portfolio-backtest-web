@@ -1,0 +1,70 @@
+{
+  "id": "retirement_household_contribution_follows_the_candidate",
+  "description": "본인 납입은 후보의 은퇴 걸음 전까지다. 계획의 은퇴 나이가 더 이르더라도 후보까지 넣는다.",
+  "tags": ["ticket-132"],
+  "derivation": [
+    "T = 36. 현금 1,000,000, 근로소득 300,000, 지출 100,000, 잠긴 연금(accessAge 100)에 본인 납입 150,000. 계획의 은퇴 나이는 60이다.",
+    "후보 a는 w = 12(a − 60)달 동안 현금에 50,000씩 쌓고 그 뒤 100,000씩 쓴다. 1,000,000 + 50,000w − 100,000(36 − w) ≥ 0 → w ≥ 18.",
+    "60, 61은 실패, 62는 성공. 납입을 계획의 은퇴(60)에 두면 w ≥ 9라 61도 성공한다."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-03", "2023-01-31", "2023-02-28", "2023-03-31", "2023-04-28", "2023-05-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0, 0, 0, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-03", "end": "2023-05-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-03"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 60,
+    "currentAgeMonths": 0,
+    "endAge": 63,
+    "retirementAge": 60,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 1,
+    "cash": {"amountKrw": 1000000, "annualRatePct": 0},
+    "assets": [
+      {
+        "id": "irp",
+        "name": "irp",
+        "kind": "pension",
+        "amountKrw": 0,
+        "growth": {"kind": "fixed", "annualRatePct": 0},
+        "accessAge": 100,
+        "contribution": {"monthlyKrw": 150000, "source": "household"}
+      }
+    ],
+    "incomes": [{"id": "salary", "name": "월급", "kind": "work", "monthlyKrw": 300000}],
+    "expenses": [{"id": "living", "name": "living", "monthlyKrw": 100000}]
+  },
+  "options": {"paths": 2, "seed": 20261224, "retirementSearch": true},
+  "expected": {
+    "status": "ok",
+    "base": {
+      "main": {
+        "retirement": {
+          "thresholdPct": 90,
+          "earliestAge": 62,
+          "byAge": [
+            {"age": 60, "success": {"successes": 0, "paths": 2, "value": 0, "low95": 0, "high95": 0.6576197724933469}},
+            {"age": 61, "success": {"successes": 0, "paths": 2, "value": 0, "low95": 0, "high95": 0.6576197724933469}},
+            {"age": 62, "success": {"successes": 2, "paths": 2, "value": 1, "low95": 0.3423802275066531, "high95": 1}}
+          ]
+        }
+      }
+    }
+  }
+}

@@ -103,6 +103,19 @@ export class EngineClient {
     return next
   }
 
+  /**
+   * Abandons what is running or waiting: those requests resolve as stale, and the next one starts a fresh worker. A
+   * computation cannot be interrupted any other way, and one for a plan that is gone would hold up the one that follows.
+   */
+  cancel(): void {
+    const { inflight } = this
+    const waiting = [...this.waiting.values()]
+    this.inflight = null
+    this.waiting.clear()
+    if (inflight) this.discardTransport()
+    for (const request of inflight ? [inflight, ...waiting] : waiting) request.resolve({ status: 'stale' })
+  }
+
   dispose(): void {
     this.drop('계산 엔진을 종료했습니다.')
   }

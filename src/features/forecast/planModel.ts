@@ -63,8 +63,9 @@ export interface ForecastForm {
   endAge: number
   inflationPct: number
   returnAdjustPct: number
-  /** Not edited on this screen; kept so that a loaded plan is saved as it was. */
+  /** The success rate a retirement age needs to count as possible. */
   successThresholdPct: number
+  /** Years of spending in investments that count as financial independence. */
   fiMultiple: number
   cashKrw: number | null
   cashRatePct: number
@@ -331,7 +332,6 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
       retirementAge,
       inflationPct: form.inflationPct,
       returnAdjustPct: form.returnAdjustPct,
-      // Checked by the engine and used from #132.
       successThresholdPct: form.successThresholdPct,
       fiMultiple: form.fiMultiple,
       cash: { amountKrw: form.cashKrw, annualRatePct: form.cashRatePct },
@@ -367,6 +367,16 @@ export function neverApplies(item: FlowDraft, form: Pick<ForecastForm, 'currentA
   let last = Math.min(12 * endAge - months, (step(to) ?? Infinity) - 1)
   if (item.kind === 'work') last = Math.min(last, retirement - 1)
   return 12 * endAge > months && first > last
+}
+
+/** Whether another retirement age would count it: the search and the independence milestone move retirement. */
+export function appliesAtAnotherAge(item: FlowDraft, form: Pick<ForecastForm, 'currentAge' | 'currentAgeMonths' | 'endAge'>): boolean {
+  const { currentAge, endAge } = form
+  if (currentAge === null || endAge === null) return false
+  for (let retirementAge = currentAge; retirementAge < endAge; retirementAge += 1) {
+    if (!neverApplies(item, { ...form, retirementAge })) return true
+  }
+  return false
 }
 
 /** Where the engine's refusal (`assets[1].growth.weights`, `incomes[0].to`) belongs on screen. */

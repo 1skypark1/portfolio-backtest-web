@@ -1,0 +1,71 @@
+{
+  "id": "retirement_threshold_met_exactly",
+  "description": "기준은 successes·100 ≥ successThresholdPct·paths로 견준다.",
+  "tags": ["ticket-132"],
+  "derivation": [
+    "재료 배수 (0.5, 1, 1), T = 12, 4경로, seed 3: 시작 달 s = [0, 1, 2, 1]. 후보는 60 하나다.",
+    "ETF 8,200,000에서 월 100,000을 판다. 끝까지 가려면 100,000·Σ 1/F_t 이상이 필요하다: s = 0은 9,000,000, s = 1은 6,000,000, s = 2는 7,500,000.",
+    "s = 0인 경로 하나만 실패해 3/4. 본 계산(은퇴하지 않음, 월급 = 지출)은 4/4.",
+    "3·100 ≥ 75·4는 참(같음)이라 earliestAge 60. '>'로 견주면 null이 된다."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-03", "2023-01-31", "2023-02-28", "2023-03-31", "2023-04-28", "2023-05-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0, -0.5, 0, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-03", "end": "2023-05-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-03"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 60,
+    "currentAgeMonths": 0,
+    "endAge": 61,
+    "retirementAge": 61,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 75,
+    "fiMultiple": 1,
+    "cash": {"amountKrw": 0, "annualRatePct": 0},
+    "assets": [
+      {
+        "id": "etf",
+        "name": "etf",
+        "kind": "investment",
+        "amountKrw": 8200000,
+        "growth": {"kind": "portfolio", "weights": {"A": 100}, "rebalance": {"kind": "none"}}
+      }
+    ],
+    "incomes": [{"id": "salary", "name": "월급", "kind": "work", "monthlyKrw": 100000}],
+    "expenses": [{"id": "living", "name": "living", "monthlyKrw": 100000}]
+  },
+  "options": {"paths": 4, "seed": 3, "retirementSearch": true},
+  "expected": {
+    "status": "ok",
+    "base": {
+      "main": {
+        "success": {"successes": 4, "paths": 4, "value": 1, "low95": 0.5101091635454027, "high95": 1},
+        "retirement": {
+          "thresholdPct": 75,
+          "earliestAge": 60,
+          "byAge": [
+            {
+              "age": 60,
+              "success": {"successes": 3, "paths": 4, "value": 0.75, "low95": 0.3006418425824019, "high95": 0.9544127391902995}
+            }
+          ]
+        }
+      }
+    }
+  }
+}

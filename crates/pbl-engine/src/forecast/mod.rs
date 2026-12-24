@@ -123,10 +123,43 @@ pub struct Trace {
     pub steps: Vec<TraceStep>,
 }
 
+/// One candidate retirement age and the share of paths that last to the end age with it (10.12).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AgeSuccess {
+    pub age: i64,
+    pub success: Probability,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RetirementSearch {
+    pub threshold_pct: f64,
+    /// The first candidate that reaches the threshold; `None` when no candidate does.
+    pub earliest_age: Option<i64>,
+    pub by_age: Vec<AgeSuccess>,
+}
+
+/// When the investments first cover `multiple` years of spending (10.13). A step is a point of the plan.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FinancialIndependence {
+    pub multiple: f64,
+    pub reached_paths: usize,
+    #[serde(rename = "p25Step")]
+    pub p25_step: Option<usize>,
+    #[serde(rename = "p50Step")]
+    pub p50_step: Option<usize>,
+    #[serde(rename = "p75Step")]
+    pub p75_step: Option<usize>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Run {
     pub success: Probability,
     pub rows: Vec<Row>,
+    pub fi: FinancialIndependence,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retirement: Option<RetirementSearch>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub traces: Option<Vec<Trace>>,
 }
@@ -184,7 +217,7 @@ fn forecast(
     let plan = input::plan(plan, dataset)?;
     let months = material::Months::of(dataset)?;
     let factors = months.factors(dataset, &plan.asset_ids)?;
-    let timeline = simulate::Timeline::new(&plan);
+    let timeline = simulate::Timeline::new(&plan, plan.retirement_age);
     let run = |adjust_pct: f64| {
         simulate::run(&simulate::Input {
             plan: &plan,
