@@ -308,6 +308,20 @@ Paradev 이전의 절차다. 소유자가 데스크톱 앱에서 지휘해야 �
 - **게이트와 병합:** Paradev 워커와 같고, 티켓 병합은 [분류 기록](routing-state.md)에도 실제로 쓴 모델과 effort로 한 줄을 더한다. 실제 데이터가 없으므로 데이터·엔진 변경의 근거는 원본 체크아웃에서 얻고, 병합은 [PR 절차](#구현-세션의-병합)로 한다. 누가 병합하는지는 스킬이나 브리프가 정한다.
 - **권한:** 승인 항목과 소유자 전용 명령 앞에서 스스로 멈춘다([AGENTS.md](../../AGENTS.md#권한)).
 
+## 클라우드 세션
+
+소유자의 Mac에 부하를 주면 안 될 때 티켓 하나를 Claude 클라우드 세션에 맡긴다(2026-12-24 소유자 지시, 명세 [#127](https://github.com/1skypark1/portfolio-backtest-web/issues/127)). 저장소가 공개라 코드는 이미 밖에 있다. 실제 데이터와 계좌 데이터는 클라우드에 올리지 않는다(AGENTS.md 승인 항목 그대로다).
+
+- **환경:** 이 저장소의 환경은 `pbw-cloud`다. `Default` 환경은 다른 프로젝트의 것이라 고치지도 쓰지도 않는다. `/remote-env`는 전역 설정을 바꾸므로 쓰지 않고, 시작할 때만 `--settings`로 환경을 준다. 환경 id는 `/schedule`의 환경 목록에 있다. 도구 버전은 `.github/workflows/ci.yml`과 같다.
+  ```sh
+  claude --cloud "$(cat <브리프>)" --model claude-sonnet-5-6 --effort medium \
+    --settings '{"remote":{"defaultEnvironmentId":"<pbw-cloud의 id>"}}'
+  ```
+  터미널에서만 연다(브라우저 탭을 열지 않는다). 세션 링크는 커밋과 PR에 적지 않는다.
+- **나누는 일:** 클라우드는 구현, 자체 검사, 두 축 검토와 데이터 감사까지 한다. Mac의 지휘 세션은 결과를 읽고 유출 검사, PR, 실제 데이터 `check:data`, 화면 확인, 병합을 한다. 데이터·엔진 티켓은 이어지는 둘을 한 PR로 묶어 `check:data`를 한 번만 돌린다.
+- **브랜치:** 지휘 세션이 `1skypark1/*` 브랜치를 먼저 push하고, 워커는 그 브랜치와 끝 표시(`claude/done-<N>`, 막히면 `claude/blocked-<N>`)에만 push한다. 지휘 세션은 표시를 기다리고, 처리한 표시는 지운다. 이어지는 말은 `claude -p "<말>" --cloud <세션 id>`로 보낸다.
+- **한계:** 컨테이너는 Linux이고 root다. 도구 시험 30건 안팎, Rust 권한 시험 2건, e2e 2건은 기준 커밋에서도 실패하므로 macOS CI가 판정한다. 실제 데이터 시험은 건너뛰므로 그 통과는 데이터·엔진 변경의 근거가 아니다.
+
 ## Gemini 좌석
 
 소유자의 전역 pstack 설정에 있는 `agy …` 값은 Antigravity CLI로 도는 Gemini 좌석이다. 실행기는 `~/.claude/scripts/agy-seat.sh`이고 [`.agents/hooks.json`](../../.agents/hooks.json)이 없는 폴더에서는 시작하지 않는다(2026-12-17 소유자 지시로 더했다).
