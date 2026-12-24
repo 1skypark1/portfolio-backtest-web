@@ -102,13 +102,22 @@ describe('buildPlan', () => {
 })
 
 describe('the lists', () => {
-  it('knows an item that retirement leaves with no month', () => {
-    const item = { ...living, from: { mode: 'age', age: 60 } as const, to: { mode: 'retirement', age: null } as const }
-    expect(neverApplies(item, 55)).toBe(true)
-    expect(neverApplies(item, 65)).toBe(false)
-    expect(neverApplies({ ...work, from: { mode: 'age', age: 60 } }, 55)).toBe(true)
-    expect(neverApplies(work, 55)).toBe(false)
-    expect(neverApplies({ ...living, from: { mode: 'age', age: 60 }, to: { mode: 'age', age: 50 } }, 55)).toBe(false)
+  it('knows an item the plan has no month for', () => {
+    const at = (retirementAge: number, currentAge = 40, endAge = 95) => ({ currentAge, currentAgeMonths: 0, retirementAge, endAge })
+    const age = (value: number) => ({ mode: 'age', age: value }) as const
+    const untilRetirement = { ...living, from: age(60), to: { mode: 'retirement', age: null } as const }
+    expect(neverApplies(untilRetirement, at(55))).toBe(true)
+    expect(neverApplies(untilRetirement, at(65))).toBe(false)
+    expect(neverApplies({ ...work, from: age(60) }, at(55))).toBe(true)
+    expect(neverApplies(work, at(55))).toBe(false)
+    expect(neverApplies(work, at(40))).toBe(true) // retiring now
+    expect(neverApplies({ ...living, to: age(40) }, at(60))).toBe(true) // over already
+    expect(neverApplies({ ...living, to: age(41) }, at(60))).toBe(false)
+    expect(neverApplies({ ...living, from: age(95) }, at(60))).toBe(true) // starts at the end age
+    expect(neverApplies({ ...living, from: age(94) }, at(60))).toBe(false)
+    expect(neverApplies({ ...living, from: age(20), to: age(30) }, at(60))).toBe(true)
+    expect(neverApplies({ ...living, from: { mode: 'retirement', age: null } }, at(95))).toBe(true)
+    expect(neverApplies({ ...living, from: age(60), to: age(50) }, at(55))).toBe(false) // refused at the field
   })
 
   it('leaves a new pension without an access age and asks for blank cash', () => {

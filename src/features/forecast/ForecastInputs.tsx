@@ -117,7 +117,7 @@ export function Inputs({ form, onChange, errors, lab, choices }: Props) {
             key={item.id}
             list="income"
             item={item}
-            retirementAge={form.retirementAge}
+            form={form}
             errors={errors}
             onChange={(patch) => incomes.change(item.id, patch)}
             onRemove={() => incomes.remove(item.id)}
@@ -140,7 +140,7 @@ export function Inputs({ form, onChange, errors, lab, choices }: Props) {
           />
         </h2>
         {form.expenses.map((item) => (
-          <FlowCard key={item.id} list="expense" item={item} retirementAge={form.retirementAge} errors={errors} onChange={(patch) => expenses.change(item.id, patch)} onRemove={() => expenses.remove(item.id)} />
+          <FlowCard key={item.id} list="expense" item={item} form={form} errors={errors} onChange={(patch) => expenses.change(item.id, patch)} onRemove={() => expenses.remove(item.id)} />
         ))}
         <button type="button" className="btn" data-testid="fc-add-expense" onClick={() => onChange((f) => ({ expenses: [...f.expenses, newExpense(f.expenses)] }))}>
           지출 추가
@@ -290,7 +290,7 @@ function BoundField({ side, bound, onChange, onTouch, error, testId }: { side: '
   )
 }
 
-function FlowCard({ list, item, retirementAge, errors, onChange, onRemove }: { list: 'income' | 'expense'; item: FlowDraft; retirementAge: number | null; errors: FieldErrors; onChange(patch: Partial<FlowDraft>): void; onRemove(): void }) {
+function FlowCard({ list, item, form, errors, onChange, onRemove }: { list: 'income' | 'expense'; item: FlowDraft; form: ForecastForm; errors: FieldErrors; onChange(patch: Partial<FlowDraft>): void; onRemove(): void }) {
   const key = (field: string) => fieldKey(list, item.id, field)
   const testId = `fc-${list}-${item.id}`
   const amount = errors.of(key('monthlyKrw'))
@@ -338,9 +338,9 @@ function FlowCard({ list, item, retirementAge, errors, onChange, onRemove }: { l
         <BoundField side="from" bound={item.from} onChange={(from) => onChange({ from })} onTouch={() => errors.touch(key('from'))} error={errors.of(key('from'))} testId={`${testId}-from`} />
         <BoundField side="to" bound={item.to} onChange={(to) => onChange({ to })} onTouch={() => errors.touch(key('to'))} error={errors.of(key('to'))} testId={`${testId}-to`} />
       </div>
-      {neverApplies(item, retirementAge) ? (
+      {neverApplies(item, form) ? (
         <p className="note forecast-warning" data-testid={`${testId}-empty`}>
-          <StatusIcon kind="warning" /> 지금 은퇴 나이로는 해당하는 달이 없어 계산에 들어가지 않습니다.
+          <StatusIcon kind="warning" /> 지금 나이, 은퇴 나이, 끝 나이로는 해당하는 달이 없어 계산에 들어가지 않습니다.
         </p>
       ) : null}
     </div>

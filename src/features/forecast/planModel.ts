@@ -305,19 +305,26 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
 }
 
 /**
- * Whether retirement leaves the item's age range empty: an end before a start, which the contract takes as no months
- * (10.4), so the screen says so instead of leaving the item out silently.
+ * Whether the engine would count the item in no month of the plan (10.4): the range is over already, starts after the end
+ * age, or retirement leaves it empty. The contract takes that without complaint, so the screen says it, since a spending
+ * left out silently makes the result look better than it is.
  */
-export function neverApplies(item: FlowDraft, retirementAge: number | null): boolean {
-  if (retirementAge === null) return false
-  const age = (bound: BoundDraft) => (bound.mode === 'retirement' ? retirementAge : bound.mode === 'age' ? bound.age : null)
-  const from = age(item.from)
-  // Work income stops at retirement whatever its end says.
-  const to = item.kind === 'work' ? Math.min(age(item.to) ?? retirementAge, retirementAge) : age(item.to)
-  // Two bounds of one kind that are out of order are refused at the field, whatever the retirement age.
-  const { from: start, to: end } = item
-  const refused = (start.mode === 'retirement' && end.mode === 'retirement') || (start.mode === 'age' && end.mode === 'age' && start.age !== null && end.age !== null && end.age <= start.age)
-  return !refused && from !== null && to !== null && to <= from
+export function neverApplies(item: FlowDraft, form: Pick<ForecastForm, 'currentAge' | 'currentAgeMonths' | 'retirementAge' | 'endAge'>): boolean {
+  const { currentAge, currentAgeMonths, retirementAge, endAge } = form
+  if (currentAge === null || retirementAge === null || endAge === null) return false
+  // Two bounds of one kind that are out of order are refused at the field instead.
+  const { from, to } = item
+  if (from.mode === 'retirement' && to.mode === 'retirement') return false
+  if (from.mode === 'age' && to.mode === 'age' && from.age !== null && to.age !== null && to.age <= from.age) return false
+
+  const months = 12 * currentAge + currentAgeMonths
+  const firstStepOf = (age: number) => 12 * age - months + 1
+  const retirement = Math.max(1, firstStepOf(retirementAge))
+  const step = (bound: BoundDraft) => (bound.mode === 'retirement' ? retirement : bound.mode === 'age' && bound.age !== null ? firstStepOf(bound.age) : null)
+  const first = Math.max(1, step(from) ?? 1)
+  let last = Math.min(12 * endAge - months, (step(to) ?? Infinity) - 1)
+  if (item.kind === 'work') last = Math.min(last, retirement - 1)
+  return 12 * endAge > months && first > last
 }
 
 /** Where the engine's refusal (`assets[1].growth.weights`, `incomes[0].to`) belongs on screen. */

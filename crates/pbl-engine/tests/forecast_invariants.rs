@@ -705,3 +705,30 @@ fn a_null_gap_names_the_first_and_last_row_of_its_run() {
         json!([{ "series": "asset", "id": "A", "start": "2000-11-28", "end": "2001-01-28", "days": 3 }])
     );
 }
+
+#[test]
+fn the_employers_money_is_bought_after_the_months_return() {
+    let (data, mut plan) = still();
+    let mut work = pension("work", 1_000_000, 65);
+    work["growth"] = json!({ "kind": "fixed", "annualRatePct": 12 });
+    work["contribution"] = json!({ "monthlyKrw": 100_000, "source": "employer" });
+    plan["retirementAge"] = json!(52);
+    plan["assets"] = json!([work]);
+    let held = balances(&trace(&data, &plan)[1]).1[0];
+    let expected = 1_000_000.0 * 1.12_f64.powf(1.0 / 12.0) + 100_000.0;
+    assert!((held - expected).abs() < 1e-6, "{held} != {expected}");
+}
+
+#[test]
+fn a_later_item_warns_like_the_first_one() {
+    let (data, mut plan) = still();
+    let mut fixed = investment("f", 100);
+    fixed["growth"] = json!({ "kind": "fixed", "annualRatePct": 3 });
+    let mut proxy = investment("p", 100);
+    proxy["growth"] = json!({ "kind": "proxy", "assetId": "B" });
+    plan["assets"] = json!([investment("a", 100), fixed, proxy]);
+    let result = run(&data, &plan, &json!({ "paths": 1, "seed": 1 }));
+    let codes = codes(&result);
+    assert!(codes.contains(&"fixed_return"), "{codes:?}");
+    assert!(codes.contains(&"proxy_asset"), "{codes:?}");
+}
