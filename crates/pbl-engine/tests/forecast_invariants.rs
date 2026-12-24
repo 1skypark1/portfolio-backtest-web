@@ -855,10 +855,11 @@ fn the_search_is_every_candidate_run_on_its_own() {
     for (name, mut plan) in search_plans() {
         // A crash at retirement moves with the candidate, and must still change nothing before it (#134).
         plan["scenarios"] = json!([{ "id": "s1", "name": "crash", "changes": {
-            "crash": { "at": "retirement", "kind": "custom", "drop": 0.4, "months": 7 }
+            "crash": { "at": "retirement", "kind": "custom", "dropPct": 40, "months": 7 }
         } }]);
         let result = run(&data, &plan, &searched);
         assert_eq!(result["status"], "ok", "{name}: {result}");
+        assert_eq!(result["scenarios"][0]["status"], "ok", "{name}: {result}");
         for at in ["/base", "/scenarios/0"] {
             let current = plan["currentAge"].as_i64().expect("age");
             let end = plan["endAge"].as_i64().expect("age");
