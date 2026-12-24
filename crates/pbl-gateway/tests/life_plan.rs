@@ -215,6 +215,7 @@ async fn only_a_json_object_within_the_size_is_saved() {
         "{}{}",
         "{} x",
         "{\"a\":1e999}",
+        "{\"a\":\"\\ud800\"}",
     ] {
         refused(&put(&w, &c, 0, body).await, 400, "invalid_plan");
     }
