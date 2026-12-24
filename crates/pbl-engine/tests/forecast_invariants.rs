@@ -848,7 +848,7 @@ fn search_plans() -> Vec<(&'static str, Value)> {
 fn the_search_is_every_candidate_run_on_its_own() {
     let data = bumpy_paying();
     // With the cash flow, which reads the state the search also walks (#136).
-    let options = json!({ "paths": 60, "seed": 11, "cashflow": true });
+    let options = json!({ "paths": 60, "seed": 11, "cashflow": true, "scenarioIds": ["s1"] });
     let mut searched = options.clone();
     searched["retirementSearch"] = json!(true);
     let mut mixed = 0;
