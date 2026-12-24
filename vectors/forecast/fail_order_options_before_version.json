@@ -1,6 +1,6 @@
 {
   "id": "fail_order_options_before_version",
-  "description": "위반이 둘이면 순서가 앞선 것만 돌려준다: 옵션은 계획의 버전보다 먼저다.",
+  "description": "위반이 둘이면 순서가 앞선 것만 돌려준다: 옵션은 인생 계획의 버전보다 먼저다.",
   "tags": ["ticket-129", "failure"],
   "derivation": ["paths = 0(1 이상이어야 한다)과 schemaVersion = 2. 판정 순서 2(옵션)가 3(버전)보다 앞선다."],
   "dataset": {

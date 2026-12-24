@@ -1,8 +1,8 @@
 {
   "id": "fail_order_plan_before_material",
-  "description": "은퇴 나이가 끝 나이보다 크면 거절한다. 계획의 위반은 재료 부족보다 먼저다.",
+  "description": "은퇴 나이가 끝 나이보다 크면 거절한다. 인생 계획의 위반은 재료 부족보다 먼저다.",
   "tags": ["ticket-129", "failure"],
-  "derivation": ["retirementAge 61 > endAge 60(같은 것은 된다). 데이터셋도 재료가 0달이지만 판정 순서 4(계획)가 5(재료)보다 앞선다."],
+  "derivation": ["retirementAge 61 > endAge 60(같은 것은 된다). 데이터셋도 재료가 0달이지만 판정 순서 4(인생 계획)가 5(재료)보다 앞선다."],
   "dataset": {
     "schemaVersion": 1,
     "generatedAt": "golden-vector",

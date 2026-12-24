@@ -2,7 +2,7 @@
   "id": "fail_order_declared_fields_before_unknown_key",
   "description": "객체 안에서 선언된 필드를 깊이 우선으로 다 본 뒤에 선언에 없는 키를 본다.",
   "tags": ["ticket-129", "failure"],
-  "derivation": ["계획의 맨 앞에 모르는 키 note가 있고 expenses[0].monthlyKrw가 −1이다. 선언된 필드 expenses가 먼저이므로 음수 금액이 첫 위반이다. 입력 순서로 보면 note가 된다."],
+  "derivation": ["인생 계획의 맨 앞에 모르는 키 note가 있고 expenses[0].monthlyKrw가 −1이다. 선언된 필드 expenses가 먼저이므로 음수 금액이 첫 위반이다. 입력 순서로 보면 note가 된다."],
   "dataset": {
     "schemaVersion": 1,
     "generatedAt": "golden-vector",
