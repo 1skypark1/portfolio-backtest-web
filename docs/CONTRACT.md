@@ -1130,7 +1130,7 @@ interface MarketSeries {
 
 인생 계획 하나로 앞으로의 재무 상태를 계산한다. 용어는 [GLOSSARY "전망"](../GLOSSARY.md#전망)을 따른다. 이 절만 읽고 엔진을 보지 않아도 같은 숫자를 낼 수 있어야 한다. 필드나 규칙을 바꾸려면 이 절을 먼저 고친다.
 
-> **구현 상태:** #130까지 있다(`crates/pbl-engine/src/forecast`, wasm `Engine.forecast`, 전망 탭). #129(포트폴리오 하나, 월 저축, 은퇴 후 생활비) → #130(독립 계산기 대조) → #131(여러 항목) → #132(은퇴 가능 시점) → #133(세금) → #134(시나리오, 폭락) → #135(주택), #136(현금흐름) 순서로 구현한다. 아직 계산하지 못하는 필드가 입력에 있으면 무시하지 않고 `unsupported_field`로 거절한다(§10.4).
+> **구현 상태:** #131까지 있다(`crates/pbl-engine/src/forecast`, wasm `Engine.forecast`, 전망 탭). #129(포트폴리오 하나, 월 저축, 은퇴 후 생활비) → #130(독립 계산기 대조) → #131(여러 항목) → #132(은퇴 가능 시점) → #133(세금) → #134(시나리오, 폭락) → #135(주택), #136(현금흐름) 순서로 구현한다. 아직 계산하지 못하는 필드가 입력에 있으면 무시하지 않고 `unsupported_field`로 거절한다(§10.4).
 
 ### 10.1 범위와 단위
 
@@ -1601,8 +1601,12 @@ interface YearFlows { incomeKrw: number; spendingKrw: number; loanKrw: number; h
 
 14. **빈 `bounds`.** `bounds_unused`는 §4 해석 확정 12.2처럼 `minPct`나 `maxPct`가 하나라도 있을 때만 낸다. `bounds: {}`와 `{"SPY": {}}`는 경고가 없다.
 15. **유한성 검사의 범위.** 돌려주는 결과에 든 숫자(행의 `priceLevel`과 백분위, `steps`의 값)만 본다. 결과에 나오지 않는 경로 상태는 보지 않는다. 하나라도 유한하지 않으면 `non_finite_result`다.
-16. **아직 열지 않은 `kind` 값**(`pension`, `proxy`, `fixed`)의 `unsupported_field`는 `….kind`의 경로다. 그 항목의 뒤 필드는 보지 않는다. 둘째 `assets` 항목은 내용을 보지 않고 `assets[1]`이다.
+16. **아직 열지 않은 `kind` 값**의 `unsupported_field`는 `….kind`의 경로다. 그 항목의 뒤 필드는 보지 않는다. #129에서 `pension`, `proxy`, `fixed`와 둘째 `assets` 항목(`assets[1]`)에 쓴 규칙이고, #131이 열면서 지금은 해당하는 값이 없다.
 17. **기본 `surplusAssetId`.** 없고 `investment` 항목도 없으면 남는 돈은 모두 현금이다.
+
+18은 여러 항목(#131)에서 정했다.
+
+18. **회사 납입의 금액**도 본인 납입처럼 `monthlyKrw × g(t)`다(§10.3의 7). §10.6 단계 2가 식을 되풀이하지 않았을 뿐이다. 인상률이 없으면 물가와 같이 오른다.
 
 ### 10.19 한계와 가정
 

@@ -136,6 +136,75 @@ def test_every_path_and_step_matches_the_path_by_path_walk(rule: dict, bounds: d
     assert 0 < failed < ctx.paths
 
 
+def several_items() -> list[dict]:
+    """Two investments and two pensions, one of them locked until near the end, with both kinds of contribution."""
+    def portfolio(weights: dict, rule: dict) -> dict:
+        return {"kind": "portfolio", "weights": weights, "rebalance": rule}
+
+    def paid(monthly: int, source: str) -> dict:
+        return {"monthlyKrw": monthly, "source": source}
+
+    return [
+        {"id": "late", "name": "late", "kind": "pension", "amountKrw": 15_000_000, "accessAge": 44,
+         "growth": portfolio({"A": 40, "B": 60}, {"kind": "band", "bandPct": 3, "policy": "partial"}),
+         "contribution": paid(100_000, "household")},
+        {"id": "etf", "name": "etf", "kind": "investment", "amountKrw": 25_000_000,
+         "growth": portfolio({"A": 70, "SGOV": 30}, {"kind": "calendar", "period": "annual"})},
+        {"id": "open", "name": "open", "kind": "pension", "amountKrw": 5_000_000, "accessAge": 40,
+         "growth": {"kind": "fixed", "annualRatePct": 3}, "contribution": paid(150_000, "employer")},
+        {"id": "one", "name": "one", "kind": "investment", "amountKrw": 5_000_000,
+         "growth": {"kind": "proxy", "assetId": "B"}},
+    ]
+
+
+def test_several_items_match_the_path_by_path_walk() -> None:
+    plan = life_plan(assets=several_items(), surplusAssetId="one",
+                     expenses=[{"id": "l", "name": "l", "monthlyKrw": 4_100_000, "from": "retirement"}])
+    dataset = synthetic_dataset()
+    ctx = build_context(plan, {"paths": 40, "seed": 11}, build_material(dataset, plan))
+    states = list(simulate(ctx, plan["returnAdjustPct"]))
+    failed = 0
+    for path in range(ctx.paths):
+        for together, alone in zip(states, simulate_path(ctx, path, plan["returnAdjustPct"]), strict=True):
+            assert together.cash[path] == pytest.approx(alone.cash, rel=1e-12, abs=1e-6)
+            for i in range(len(ctx.items)):
+                assert list(together.holdings[i][path]) == pytest.approx(alone.holdings[i], rel=1e-12, abs=1e-6)
+                assert together.principal[i][path] == pytest.approx(alone.principal[i], rel=1e-12, abs=1e-6)
+            assert together.failed_step[path] == alone.failed_step
+        failed += alone.failed_step > 0
+    assert 0 < failed < ctx.paths
+
+
+def test_a_proxy_is_the_same_numbers_as_that_etf_alone() -> None:
+    plan = life_plan()
+    plan["assets"][0]["growth"] = {"kind": "portfolio", "weights": {"A": 100}, "rebalance": {"kind": "none"}}
+    proxied = copy.deepcopy(plan)
+    proxied["assets"][0]["growth"] = {"kind": "proxy", "assetId": "A"}
+    dataset = synthetic_dataset()
+    whole, proxy = run_ok(dataset, plan, tracePaths=[0]), run_ok(dataset, proxied, tracePaths=[0])
+    assert whole["base"]["main"] == proxy["base"]["main"] and whole["base"]["lowered"] == proxy["base"]["lowered"]
+    codes = [{warning["code"] for warning in result["base"]["warnings"]} for result in (whole, proxy)]
+    assert codes[1] == codes[0] | {"proxy_asset"}
+
+
+def test_money_adds_up_with_several_items() -> None:
+    # A flat market, no interest: what the items and cash gain is what came in, less what went out, plus the employer's money.
+    dataset = synthetic_dataset()
+    for series in dataset["assets"].values():
+        series["returns"] = [None] + [0] * (len(dataset["dates"]) - 1)
+    dataset["fx"]["usdkrw"] = [1200] * len(dataset["dates"])
+    items = several_items()
+    items[2]["growth"] = {"kind": "fixed", "annualRatePct": 0}
+    plan = life_plan(assets=items, inflationPct=0, returnAdjustPct=0, cash={"amountKrw": 3_000_000, "annualRatePct": 0})
+    steps = run_ok(dataset, plan, tracePaths=[0])["base"]["main"]["traces"][0]["steps"]
+    for before, after in zip(steps, steps[1:]):
+        if after["netWorthKrw"] == 0:
+            break
+        employer = 150_000 if after["step"] < 32 else 0  # retirement at 43 is step 32
+        assert after["netWorthKrw"] - before["netWorthKrw"] == pytest.approx(
+            after["inflowKrw"] - after["outflowKrw"] + employer, abs=0.01)
+
+
 # ---------------------------------------------------------------- 10.6, 10.10 edges the goldens leave out
 
 
@@ -275,14 +344,34 @@ PLAN_FAULTS = [
     ([change("expenses.0", [])], "invalid_plan", "expenses[0]"),
     ([change("surplusAssetId", "other")], "invalid_plan", "surplusAssetId"),
     ([change("monthlyInvestment", None)], "invalid_plan", "monthlyInvestment"),
-    # fields a later ticket opens, at their turn and whatever their value
-    ([change("assets", [life_plan()["assets"][0], None])], "unsupported_field", "assets[1]"),
-    ([change("assets.0.kind", "pension")], "unsupported_field", "assets[0].kind"),
+    # several items and the branches of 10.2
+    ([change("assets", [life_plan()["assets"][0], None])], "invalid_plan", "assets[1]"),
+    ([change("assets", [life_plan()["assets"][0], life_plan()["assets"][0]])], "invalid_plan", "assets[1].id"),
+    ([change("assets.0.kind", "pension")], "invalid_plan", "assets[0].accessAge"),
     ([change("assets.0.kind", "house")], "invalid_plan", "assets[0].kind"),
-    ([change(f"{GROWTH}.kind", "fixed")], "unsupported_field", "assets[0].growth.kind"),
-    ([change(f"{GROWTH}.kind", "proxy")], "unsupported_field", "assets[0].growth.kind"),
+    ([change(f"{GROWTH}.kind", "fixed")], "invalid_plan", "assets[0].growth.annualRatePct"),
+    ([change(f"{GROWTH}.kind", "proxy")], "invalid_plan", "assets[0].growth.assetId"),
+    ([change(GROWTH, {"kind": "proxy", "assetId": "Z"})], "unknown_asset", "assets[0].growth.assetId"),
+    ([change(GROWTH, {"kind": "proxy", "assetId": 1})], "invalid_plan", "assets[0].growth.assetId"),
+    ([change(GROWTH, {"kind": "proxy", "assetId": "A", "weights": {}})], "invalid_plan", "assets[0].growth.weights"),
+    ([change(GROWTH, {"kind": "fixed", "annualRatePct": 51})], "invalid_plan", "assets[0].growth.annualRatePct"),
+    ([change(GROWTH, {"kind": "fixed", "annualRatePct": 1, "assetId": "A"})], "invalid_plan", "assets[0].growth.assetId"),
+    ([change("assets.0.kind", "pension"), change("assets.0.accessAge", 121)], "invalid_plan", "assets[0].accessAge"),
+    ([change("assets.0.kind", "pension"), change("assets.0.costBasisKrw", 1)], "invalid_plan", "assets[0].accessAge"),
+    ([change("assets.0.kind", "pension"), change("assets.0.accessAge", 55), change("assets.0.costBasisKrw", 1)],
+     "invalid_plan", "assets[0].costBasisKrw"),
+    ([change("assets.0.kind", "pension"), change("assets.0.accessAge", 55), change("assets.0.contribution", {"monthlyKrw": 1})],
+     "invalid_plan", "assets[0].contribution.source"),
+    ([change("assets.0.kind", "pension"), change("assets.0.accessAge", 55),
+      change("assets.0.contribution", {"monthlyKrw": 1, "source": "household", "growthPct": None})],
+     "invalid_plan", "assets[0].contribution.growthPct"),
+    ([change("assets.0.contribution", {"monthlyKrw": 1, "source": "household"})], "invalid_plan", "assets[0].contribution"),
+    ([change("assets.0.kind", "pension"), change("assets.0.accessAge", 55), change("surplusAssetId", "etf")],
+     "invalid_plan", "surplusAssetId"),
+    # fields a later ticket opens, at their turn and whatever their value
     ([change("assets.0.costBasisKrw", None)], "unsupported_field", "assets[0].costBasisKrw"),
     ([change("assets.0.accessAge", 55)], "invalid_plan", "assets[0].accessAge"),
+    ([change("assets.0.accessAge", 55), change("assets.0.costBasisKrw", 1)], "unsupported_field", "assets[0].costBasisKrw"),
     ([change("tax", None)], "unsupported_field", "tax"),
     ([change("housing", False), change("note", 1)], "unsupported_field", "housing"),
     ([change("scenarios", [])], "unsupported_field", "scenarios"),
