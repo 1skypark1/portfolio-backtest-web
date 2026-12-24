@@ -41,6 +41,42 @@ describe('the forecast through the engine boundary', () => {
     await expect(replaced).resolves.toEqual({ status: 'stale' })
   })
 
+  it('can abandon a running forecast: it resolves as stale and the next one starts a fresh worker', async () => {
+    const host = fakeHost()
+    const client = new EngineClient({ transport: host.factory })
+    const running = client.forecast(dataset, plan, options)
+    const behind = client.forecast(dataset, plan, options)
+    client.cancel()
+    await expect(running).resolves.toEqual({ status: 'stale' })
+    await expect(behind).resolves.toEqual({ status: 'stale' })
+    expect(host.transports[0]!.terminated).toBe(true)
+    void client.forecast(dataset, plan, options)
+    expect(host.transports).toHaveLength(2)
+    expect(host.transports[1]!.posted.map((m) => m.type)).toEqual(['load', 'forecast'])
+  })
+
+  it('keeps an idle worker when there is nothing to abandon', async () => {
+    const host = fakeHost()
+    const client = new EngineClient({ transport: host.factory })
+    const first = client.forecast(dataset, plan, options)
+    host.reply({ type: 'forecasted', id: 1, outcome: {} as never })
+    await first
+    client.cancel()
+    expect(host.transports[0]!.terminated).toBe(false)
+  })
+
+  it('searches the retirement ages and states when the investments cover the multiple', async () => {
+    const client = new EngineClient({ transport: inProcessTransport(), mode: 'in-process' })
+    const reply = await client.forecast(dataset, plan, { ...options, retirementSearch: true })
+    if (reply.status !== 'ok' || reply.outcome.status !== 'ok') throw new Error('expected a result')
+    const { main, lowered } = reply.outcome.base
+    expect(main.retirement?.byAge.map((c) => c.age)).toEqual([40, 41])
+    expect(main.retirement?.thresholdPct).toBe(90)
+    expect(main.retirement?.byAge[1]!.success).toEqual(main.success)
+    expect(lowered.retirement?.byAge).toHaveLength(2)
+    expect(main.fi.multiple).toBe(25)
+  })
+
   it('has its own worker, so a lab run does not wait for a running forecast', async () => {
     const forecastHost = fakeHost()
     const labHost = fakeHost()

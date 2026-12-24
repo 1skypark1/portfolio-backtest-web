@@ -1,0 +1,65 @@
+{
+  "id": "fi_target_is_the_spending_of_the_next_step",
+  "description": "기준의 U는 점 t가 아니라 걸음 t+1의 지출이다.",
+  "tags": ["ticket-132"],
+  "derivation": [
+    "M0 = 720, T = 24, step(61) = 13. 지출은 생활비 100,000과 61세 전까지의 100,000(걸음 1~12).",
+    "투자자산은 고정 0% 1,500,000 그대로이고 지출은 현금이 낸다. 배수 1.",
+    "U(t+1) = 200,000 (t ≤ 11, 기준 2,400,000), 100,000 (t ≥ 12, 기준 1,200,000). U(12)는 걸음 12의 200,000이 아니라 점 12에서 U(13) = 100,000이다.",
+    "처음 닿는 점은 12, 두 경로 모두. p25 = p50 = p75 = 12."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-03", "2023-01-31", "2023-02-28", "2023-03-31", "2023-04-28", "2023-05-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0, 0, 0, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-03", "end": "2023-05-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-03"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 60,
+    "currentAgeMonths": 0,
+    "endAge": 62,
+    "retirementAge": 62,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 1,
+    "cash": {"amountKrw": 10000000, "annualRatePct": 0},
+    "assets": [
+      {
+        "id": "deposit",
+        "name": "deposit",
+        "kind": "investment",
+        "amountKrw": 1500000,
+        "growth": {"kind": "fixed", "annualRatePct": 0}
+      }
+    ],
+    "incomes": [],
+    "expenses": [
+      {"id": "living", "name": "living", "monthlyKrw": 100000},
+      {"id": "until61", "name": "until61", "monthlyKrw": 100000, "to": 61}
+    ]
+  },
+  "options": {"paths": 2, "seed": 20261224},
+  "expected": {
+    "status": "ok",
+    "base": {
+      "main": {
+        "success": {"successes": 2, "paths": 2, "value": 1, "low95": 0.3423802275066531, "high95": 1},
+        "fi": {"multiple": 1, "reachedPaths": 2, "p25Step": 12, "p50Step": 12, "p75Step": 12}
+      }
+    }
+  }
+}

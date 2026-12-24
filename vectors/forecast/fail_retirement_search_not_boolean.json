@@ -1,0 +1,49 @@
+{
+  "id": "fail_retirement_search_not_boolean",
+  "description": "retirementSearch는 불리언이다.",
+  "tags": ["ticket-132", "failure"],
+  "derivation": ["1은 true가 아니다."],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-03", "2023-01-31", "2023-02-28", "2023-03-31", "2023-04-28", "2023-05-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0, 0, 0, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-03", "end": "2023-05-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-03"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 60,
+    "currentAgeMonths": 0,
+    "endAge": 62,
+    "retirementAge": 62,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 1,
+    "cash": {"amountKrw": 10000000, "annualRatePct": 0},
+    "assets": [
+      {
+        "id": "deposit",
+        "name": "deposit",
+        "kind": "investment",
+        "amountKrw": 1000000,
+        "growth": {"kind": "fixed", "annualRatePct": 0}
+      }
+    ],
+    "incomes": [],
+    "expenses": [{"id": "living", "name": "living", "monthlyKrw": 100000}]
+  },
+  "options": {"paths": 2, "seed": 1, "retirementSearch": 1},
+  "expected": {"status": "failure", "reason": "invalid_options", "path": "options.retirementSearch"}
+}

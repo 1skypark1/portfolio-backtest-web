@@ -51,6 +51,7 @@
 
 .forecast .display__chartbar .segmented-group {
   flex: none;
+  max-width: 100%;
 }
 
 /* Beside the unit switch where there is room, on its own line where there is not. */
@@ -70,4 +71,117 @@
 
 .forecast-limits li + li {
   margin-top: var(--space-1);
+}
+
+.forecast-item {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+}
+
+.forecast-item__head {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.forecast-item__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+}
+
+.forecast-item__kind {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+
+.forecast-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.forecast .forecast-viewpick {
+  flex: none;
+  width: auto;
+}
+
+.forecast-clipped {
+  margin: 0;
+  padding: 0 var(--space-4) var(--space-2);
+  font-size: var(--text-xs);
+  line-height: 16px;
+  color: var(--ink-2);
+}
+
+/* The first line of the answer. The value is large; the run with 2 %p less sits beside it, or under it on a phone. */
+.forecast-answer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-2);
+  margin-bottom: 2px;
+}
+
+/* Its own line from the start, so that the answer arriving does not move what is below. */
+.forecast-answer > .forecast-read__detail {
+  flex-basis: 100%;
+}
+
+.forecast-answer__value {
+  font-size: 22px;
+  line-height: 28px;
+  font-variant-numeric: tabular-nums;
+}
+
+.forecast-answer[data-stale='true'] > strong,
+.forecast-answer[data-stale='true'] > .forecast-read__detail,
+.forecast-search[data-stale='true'] .chart-frame {
+  opacity: 0.6;
+}
+
+/*
+ * On a short, narrow phone the two probabilities, the chart controls and the chart leave the input pane a few dozen
+ * pixels. The plot gives up height there; the frame stays.
+ */
+@media (max-height: 740px) {
+  @container app (max-width: 359px) {
+    .lab.forecast .display-charts {
+      --plot-h: 82px;
+    }
+
+    /* The two intervals on one line each. */
+    .forecast-read__cells .forecast-read__detail {
+      font-size: 11px;
+    }
+
+    .forecast-clipped {
+      padding-bottom: 0;
+    }
+
+    /* One line for the answer; the threshold is in its "?" and beside the chart of ages. */
+    .forecast-answer {
+      column-gap: 4px;
+      margin-bottom: 0;
+    }
+
+    .forecast-answer__value {
+      font-size: 16px;
+      line-height: 20px;
+    }
+
+    .forecast-answer > .forecast-read__detail {
+      flex-basis: auto;
+    }
+
+    .forecast-answer__bar {
+      display: none;
+    }
+  }
 }

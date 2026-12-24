@@ -1,0 +1,49 @@
+{
+  "id": "fail_proxy_with_weights",
+  "description": "proxy에 붙은 weights는 다른 갈래의 필드라 모르는 키(invalid_plan)다.",
+  "tags": ["ticket-131", "failure"],
+  "derivation": ["weights의 이유(invalid_weights)는 portfolio의 것이다."],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-03", "2023-01-31", "2023-02-28", "2023-03-31", "2023-04-28", "2023-05-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.5, 0.01, 0.01, 0.01, -0.5],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-03", "end": "2023-05-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-03"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1300, 1300, 1300, 1300, 2000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 50,
+    "currentAgeMonths": 9,
+    "endAge": 52,
+    "retirementAge": 52,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {"amountKrw": 0, "annualRatePct": 0},
+    "assets": [
+      {
+        "id": "a",
+        "name": "a",
+        "kind": "investment",
+        "amountKrw": 1000000,
+        "growth": {"kind": "proxy", "assetId": "A", "weights": {"A": 100}}
+      }
+    ],
+    "incomes": [],
+    "expenses": []
+  },
+  "options": {"paths": 2, "seed": 20261224},
+  "expected": {"status": "failure", "reason": "invalid_plan", "path": "assets[0].growth.weights"}
+}

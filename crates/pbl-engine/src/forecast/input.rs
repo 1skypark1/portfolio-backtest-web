@@ -31,21 +31,51 @@ pub struct Flow {
     pub work: bool,
 }
 
-/// An investment item. `assets` indexes [`Plan::asset_ids`]; `target` and `bounds` are aligned with it.
+/// What a pension item adds every month before retirement (10.6).
+#[derive(Debug, Clone)]
+pub struct Contribution {
+    pub amount: f64,
+    pub growth_pct: Option<f64>,
+    /// Paid by the employer on top of the income; otherwise by the household out of what is left.
+    pub employer: bool,
+}
+
+/// How an item grows. A `proxy` is a mix of one asset.
+#[derive(Debug, Clone)]
+pub enum Growth {
+    /// `assets` indexes [`Plan::asset_ids`]; `target` and `bounds` are aligned with it.
+    Mix {
+        assets: Vec<usize>,
+        target: Vec<f64>,
+        bounds: Vec<AssetBounds>,
+        rule: Rule,
+        proxy: bool,
+    },
+    /// A fixed nominal yearly return, without an exchange rate or a return adjustment.
+    Fixed { annual_rate_pct: f64 },
+}
+
+/// One `assets` item: an investment, or a pension (which has an `access_age`).
 #[derive(Debug, Clone)]
 pub struct Item {
     pub amount: f64,
-    pub assets: Vec<usize>,
-    pub target: Vec<f64>,
-    pub bounds: Vec<AssetBounds>,
-    pub rule: Rule,
+    pub growth: Growth,
+    /// `Some` only for a pension: the age it can be taken out at.
+    pub access_age: Option<i64>,
+    pub contribution: Option<Contribution>,
 }
 
 impl Item {
-    pub fn has_bounds(&self) -> bool {
-        self.bounds
-            .iter()
-            .any(|b| b.min_pct.is_some() || b.max_pct.is_some())
+    pub fn is_pension(&self) -> bool {
+        self.access_age.is_some()
+    }
+
+    /// The target weight of every holding of the item; a fixed item is one holding.
+    pub fn target(&self) -> &[f64] {
+        match &self.growth {
+            Growth::Mix { target, .. } => target,
+            Growth::Fixed { .. } => &[1.0],
+        }
     }
 }
 
@@ -71,6 +101,10 @@ pub struct Plan {
     /// The item surplus money is invested in.
     pub surplus: Option<usize>,
     pub monthly_investment: Option<Cap>,
+    /// The share of successful paths a retirement age needs (10.12).
+    pub success_threshold_pct: f64,
+    /// Financial independence: investments worth this many years of spending (10.13).
+    pub fi_multiple: f64,
     pub incomes: Vec<Flow>,
     pub expenses: Vec<Flow>,
     /// Every dataset asset with a positive weight, in the order the plan first names it.
@@ -81,6 +115,8 @@ pub struct Plan {
 pub struct Options {
     pub paths: usize,
     pub seed: u64,
+    /// Also run every candidate retirement age (10.12).
+    pub retirement_search: bool,
     pub trace_paths: Option<Vec<usize>>,
 }
 
@@ -230,10 +266,20 @@ pub fn options(value: &Value) -> Checked<Options> {
     };
     let paths = o.integer_field("paths", 1.0, 20_000.0)? as usize;
     let seed = o.integer_field("seed", 0.0, MAX_SAFE_INTEGER)? as u64;
-    for key in ["scenarioIds", "retirementSearch", "cashflow"] {
-        if map.contains_key(key) {
-            return Err(o.closed(key));
-        }
+    if map.contains_key("scenarioIds") {
+        return Err(o.closed("scenarioIds"));
+    }
+    let retirement_search = match map.get("retirementSearch") {
+        None => false,
+        Some(value) => value.as_bool().ok_or_else(|| {
+            o.refuse(
+                "retirementSearch",
+                "options.retirementSearch는 참이나 거짓이어야 합니다.",
+            )
+        })?,
+    };
+    if map.contains_key("cashflow") {
+        return Err(o.closed("cashflow"));
     }
     let trace_paths = match map.get("tracePaths") {
         None => None,
@@ -262,6 +308,7 @@ pub fn options(value: &Value) -> Checked<Options> {
     Ok(Options {
         paths,
         seed,
+        retirement_search,
         trace_paths,
     })
 }
@@ -312,12 +359,14 @@ pub fn plan(value: &Value, dataset: &PreparedDataset) -> Checked<Plan> {
     let retirement_age = o.integer_field("retirementAge", current_age as f64, end_age as f64)?;
     let inflation_pct = o.field("inflationPct", -50.0, 50.0)?;
     let return_adjust_pct = o.field("returnAdjustPct", -20.0, 20.0)?;
-    for (key, max) in [("successThresholdPct", 100.0), ("fiMultiple", 1000.0)] {
-        // Checked here and used from #132.
-        if o.field(key, 0.0, max)? == 0.0 {
-            return Err(o.refuse(key, format!("{key}은(는) 0보다 커야 합니다.")));
+    let positive = |key: &str, max: f64| -> Checked<f64> {
+        match o.field(key, 0.0, max)? {
+            0.0 => Err(o.refuse(key, format!("{key}은(는) 0보다 커야 합니다."))),
+            value => Ok(value),
         }
-    }
+    };
+    let success_threshold_pct = positive("successThresholdPct", 100.0)?;
+    let fi_multiple = positive("fiMultiple", 1000.0)?;
     let (cash, cash_path) = o.child("cash", o.required("cash")?)?;
     let cash = Object {
         map: cash,
@@ -337,9 +386,6 @@ pub fn plan(value: &Value, dataset: &PreparedDataset) -> Checked<Plan> {
         .enumerate()
     {
         let key = format!("assets[{i}]");
-        if i > 0 {
-            return Err(o.closed(&key));
-        }
         let (map, path) = o.child(&key, item)?;
         let item = Object {
             map,
@@ -349,11 +395,12 @@ pub fn plan(value: &Value, dataset: &PreparedDataset) -> Checked<Plan> {
         assets.push(asset(item, &mut ids, &mut asset_ids, dataset)?);
     }
     let surplus = match map.get("surplusAssetId") {
-        None => (!assets.is_empty()).then_some(0),
+        None => assets.iter().position(|item: &Item| !item.is_pension()),
         Some(value) => Some(
             value
                 .as_str()
                 .and_then(|id| ids.iter().position(|known| *known == id))
+                .filter(|&at| !assets[at].is_pension())
                 .ok_or_else(|| {
                     o.refuse(
                         "surplusAssetId",
@@ -418,6 +465,8 @@ pub fn plan(value: &Value, dataset: &PreparedDataset) -> Checked<Plan> {
         assets,
         surplus,
         monthly_investment,
+        success_threshold_pct,
+        fi_multiple,
         incomes,
         expenses,
         asset_ids,
@@ -432,12 +481,69 @@ fn asset<'a>(
 ) -> Checked<Item> {
     item.id(ids)?;
     item.text("name")?;
-    match item.text("kind")? {
-        "investment" => {}
-        "pension" => return Err(item.closed("kind")),
+    let pension = match item.text("kind")? {
+        "investment" => false,
+        "pension" => true,
         _ => return Err(item.refuse("kind", "kind는 investment나 pension이어야 합니다.")),
-    }
+    };
     let amount = item.field("amountKrw", 0.0, MAX_AMOUNT)?;
+    let growth = growth(item, asset_ids, dataset)?;
+    let (mut access_age, mut contribution) = (None, None);
+    if pension {
+        access_age = Some(item.integer_field("accessAge", 0.0, 120.0)?);
+        if let Some(value) = item.map.get("contribution") {
+            contribution = Some(read_contribution(item, value)?);
+        }
+        item.no_others(&[
+            "id",
+            "name",
+            "kind",
+            "amountKrw",
+            "growth",
+            "accessAge",
+            "contribution",
+        ])?;
+    } else {
+        if item.map.contains_key("costBasisKrw") {
+            return Err(item.closed("costBasisKrw"));
+        }
+        item.no_others(&["id", "name", "kind", "amountKrw", "growth", "costBasisKrw"])?;
+    }
+    Ok(Item {
+        amount,
+        growth,
+        access_age,
+        contribution,
+    })
+}
+
+fn read_contribution<'a>(item: Object<'a, '_>, value: &'a Value) -> Checked<Contribution> {
+    let (map, path) = item.child("contribution", value)?;
+    let c = Object {
+        map,
+        path: &path,
+        ..item
+    };
+    let amount = c.field("monthlyKrw", 0.0, MAX_AMOUNT)?;
+    let growth_pct = c.optional("growthPct", -50.0, 50.0)?;
+    let employer = match c.text("source")? {
+        "household" => false,
+        "employer" => true,
+        _ => return Err(c.refuse("source", "source는 household나 employer여야 합니다.")),
+    };
+    c.no_others(&["monthlyKrw", "growthPct", "source"])?;
+    Ok(Contribution {
+        amount,
+        growth_pct,
+        employer,
+    })
+}
+
+fn growth<'a>(
+    item: Object<'a, '_>,
+    asset_ids: &mut Vec<String>,
+    dataset: &PreparedDataset,
+) -> Checked<Growth> {
     let (map, path) = item.child("growth", item.required("growth")?)?;
     let growth = Object {
         map,
@@ -445,22 +551,49 @@ fn asset<'a>(
         ..item
     };
     match growth.text("kind")? {
-        "portfolio" => {}
-        "proxy" | "fixed" => return Err(growth.closed("kind")),
-        _ => {
-            return Err(growth.refuse("kind", "kind는 portfolio, proxy, fixed 중 하나여야 합니다."));
+        "portfolio" => {
+            let mix = portfolio(growth, asset_ids, dataset)?;
+            growth.no_others(&["kind", "weights", "rebalance", "bounds"])?;
+            Ok(mix)
         }
+        "proxy" => {
+            let id = growth.text("assetId")?;
+            if dataset.asset(id).is_none() {
+                return Err(ForecastFailure::new(
+                    Reason::UnknownAsset,
+                    Some(&growth.at("assetId")),
+                    format!("데이터셋에 없는 자산입니다: {id}"),
+                ));
+            }
+            let asset = use_asset(asset_ids, id);
+            growth.no_others(&["kind", "assetId"])?;
+            Ok(Growth::Mix {
+                assets: vec![asset],
+                target: vec![1.0],
+                bounds: parse_bounds(&None, &[id.to_string()], &[100.0])
+                    .map_err(|message| growth.refuse("assetId", message))?,
+                rule: Rule::None,
+                proxy: true,
+            })
+        }
+        "fixed" => {
+            let annual_rate_pct = growth.field("annualRatePct", -50.0, 50.0)?;
+            growth.no_others(&["kind", "annualRatePct"])?;
+            Ok(Growth::Fixed { annual_rate_pct })
+        }
+        _ => Err(growth.refuse("kind", "kind는 portfolio, proxy, fixed 중 하나여야 합니다.")),
     }
-    let portfolio = portfolio(growth, asset_ids, dataset)?;
-    growth.no_others(&["kind", "weights", "rebalance", "bounds"])?;
-    if item.map.contains_key("costBasisKrw") {
-        return Err(item.closed("costBasisKrw"));
-    }
-    item.no_others(&["id", "name", "kind", "amountKrw", "growth", "costBasisKrw"])?;
-    Ok(Item {
-        amount,
-        ..portfolio
-    })
+}
+
+/// The index of `id` among the used assets, adding it the first time the plan names it.
+fn use_asset(asset_ids: &mut Vec<String>, id: &str) -> usize {
+    asset_ids
+        .iter()
+        .position(|known| known == id)
+        .unwrap_or_else(|| {
+            asset_ids.push(id.to_string());
+            asset_ids.len() - 1
+        })
 }
 
 /// `weights`, then the assets, then `rebalance`, then `bounds`, with the reasons of the backtest (10.4).
@@ -468,7 +601,7 @@ fn portfolio(
     growth: Object<'_, '_>,
     asset_ids: &mut Vec<String>,
     dataset: &PreparedDataset,
-) -> Checked<Item> {
+) -> Checked<Growth> {
     let refuse = |reason, key: &str, message: String| {
         ForecastFailure::new(reason, Some(&growth.at(key)), message)
     };
@@ -509,24 +642,13 @@ fn portfolio(
     let percents: Vec<f64> = held.iter().map(|(_, w)| w / sum * 100.0).collect();
     let bounds = parse_bounds(&growth.map.get("bounds").cloned(), &names, &percents)
         .map_err(|message| refuse(Reason::InvalidBounds, "bounds", message))?;
-    let assets = names
-        .iter()
-        .map(|id| {
-            asset_ids
-                .iter()
-                .position(|known| known == id)
-                .unwrap_or_else(|| {
-                    asset_ids.push(id.clone());
-                    asset_ids.len() - 1
-                })
-        })
-        .collect();
-    Ok(Item {
-        amount: 0.0,
+    let assets = names.iter().map(|id| use_asset(asset_ids, id)).collect();
+    Ok(Growth::Mix {
         assets,
         target: held.iter().map(|(_, w)| w / sum).collect(),
         bounds,
         rule,
+        proxy: false,
     })
 }
 

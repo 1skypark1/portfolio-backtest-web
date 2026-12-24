@@ -1,0 +1,64 @@
+{
+  "id": "fi_from_retirement_starts_at_the_judged_point",
+  "description": "'retirement'부터인 지출은 계획이 은퇴하지 않아도 U(t+1)에 든다.",
+  "tags": ["ticket-132"],
+  "derivation": [
+    "T = 24, 계획은 은퇴하지 않는다. 생활비 100,000과 'retirement'부터의 여가비 200,000.",
+    "U(t+1) = 300,000, 기준 3,600,000. 투자자산 2,000,000은 어느 점에서도 닿지 않는다.",
+    "계획의 은퇴를 쓰면 U = 100,000이라 점 0에서 닿는다."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-03", "2023-01-31", "2023-02-28", "2023-03-31", "2023-04-28", "2023-05-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0, 0, 0, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-03", "end": "2023-05-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-03"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 60,
+    "currentAgeMonths": 0,
+    "endAge": 62,
+    "retirementAge": 62,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 1,
+    "cash": {"amountKrw": 100000000, "annualRatePct": 0},
+    "assets": [
+      {
+        "id": "deposit",
+        "name": "deposit",
+        "kind": "investment",
+        "amountKrw": 2000000,
+        "growth": {"kind": "fixed", "annualRatePct": 0}
+      }
+    ],
+    "incomes": [],
+    "expenses": [
+      {"id": "living", "name": "living", "monthlyKrw": 100000},
+      {"id": "leisure", "name": "leisure", "monthlyKrw": 200000, "from": "retirement"}
+    ]
+  },
+  "options": {"paths": 2, "seed": 20261224},
+  "expected": {
+    "status": "ok",
+    "base": {
+      "main": {
+        "success": {"successes": 2, "paths": 2, "value": 1, "low95": 0.3423802275066531, "high95": 1},
+        "fi": {"multiple": 1, "reachedPaths": 0, "p25Step": null, "p50Step": null, "p75Step": null}
+      }
+    }
+  }
+}

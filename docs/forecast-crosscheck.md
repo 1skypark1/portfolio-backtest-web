@@ -15,7 +15,7 @@
 
 ## 사례를 더하는 법 (#131~#136)
 
-1. 계산기에 규칙을 더한다. 계약만 읽고 `forecast/`의 계산 소스(`input.rs`, `material.rs`, `simulate.rs`, `stats.rs`)는 보지 않는다. `CLOSED`(또는 `open_now`)에서 여는 키를 빼고, §10의 절 순서대로 `simulate_path`와 `simulate` 둘 다에 넣는다. #129 범위에 묶인 곳도 함께 푼다: 둘째 투자자산을 막는 `index > 0` 검사와, 남는 돈이 `holdings[0]`에만 가는 두 곳.
+1. 계산기에 규칙을 더한다. 계약만 읽고 `forecast/`의 계산 소스(`input.rs`, `material.rs`, `simulate.rs`, `stats.rs`)는 보지 않는다. `CLOSED`(또는 `open_now`)에서 여는 키를 빼고, §10의 절 순서대로 `simulate_path`와 `simulate` 둘 다에 넣는다.
 2. `build_cases()`에 `add(...)`를 더한다. 자산 id는 레지스트리의 것을 쓰고 금액은 지어낸다. 실제 시계열 값은 적지 않는다. 밴드나 상하한의 경계에 정확히 걸리는 입력은 쓰지 않는다(§10.15). 새 거절은 `refused(...)`로 더한다.
 3. 여는 필드를 닫힌 필드로 쓰던 거절 사례(`closed_*`)는 아직 닫힌 필드로 바꾼다. 남은 닫힌 필드가 없으면 지운다.
 4. `.venv/bin/python scripts/verify_forecast.py --write-cases`로 JSON을 다시 만든다(안 만들면 pytest가 실패한다).

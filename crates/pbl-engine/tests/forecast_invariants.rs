@@ -297,31 +297,12 @@ fn what_later_tickets_open_is_refused_in_its_place() {
             "scenarios",
         ),
         (
-            with(plan(), "/assets/0/kind", json!("pension")),
-            options(),
-            "assets[0].kind",
-        ),
-        (
-            with(plan(), "/assets/0/growth/kind", json!("fixed")),
-            options(),
-            "assets[0].growth.kind",
-        ),
-        (
-            with(plan(), "/assets/0/growth/kind", json!("proxy")),
-            options(),
-            "assets[0].growth.kind",
-        ),
-        (
             with(plan(), "/assets/0/costBasisKrw", json!(1)),
             options(),
             "assets[0].costBasisKrw",
         ),
     ];
-    let mut two = plan();
-    let second = two["assets"][0].clone();
-    two["assets"].as_array_mut().expect("assets").push(second);
-    cases.push((two, options(), "assets[1]"));
-    for key in ["scenarioIds", "retirementSearch", "cashflow"] {
+    for key in ["scenarioIds", "cashflow"] {
         cases.push((
             plan(),
             with(options(), &format!("/{key}"), json!(false)),
@@ -345,13 +326,290 @@ fn what_later_tickets_open_is_refused_in_its_place() {
         );
         assert_eq!(result["path"], json!(path), "{result}");
     }
-    // A key of the other kind of item is not a later ticket's: it is refused as unknown, after the declared fields.
-    let odd = with(plan(), "/assets/0/accessAge", json!(60));
-    let result = run(&data, &odd, &options());
+}
+
+/// A market that never moves, no inflation, and no income or expense: the plan below is only what a test adds.
+fn still() -> (PreparedDataset, Value) {
+    let data = dataset(&[0.0; 40], &[1000.0; 40]);
+    let plan = json!({
+        "kind": "life-plan", "schemaVersion": 1, "asOf": "2026-12",
+        "currentAge": 50, "currentAgeMonths": 0, "endAge": 52, "retirementAge": 50,
+        "inflationPct": 0, "returnAdjustPct": 0, "successThresholdPct": 90, "fiMultiple": 25,
+        "cash": { "amountKrw": 0, "annualRatePct": 0 },
+        "assets": [], "incomes": [], "expenses": [],
+    });
+    (data, plan)
+}
+
+fn investment(id: &str, amount: u64) -> Value {
+    json!({ "id": id, "name": id, "kind": "investment", "amountKrw": amount,
+        "growth": { "kind": "portfolio", "weights": { "B": 100 }, "rebalance": { "kind": "none" } } })
+}
+
+fn pension(id: &str, amount: u64, access: u32) -> Value {
+    json!({ "id": id, "name": id, "kind": "pension", "amountKrw": amount, "accessAge": access,
+        "growth": { "kind": "portfolio", "weights": { "B": 100 }, "rebalance": { "kind": "none" } } })
+}
+
+fn expense(monthly: u64) -> Value {
+    json!({ "id": "x", "name": "x", "monthlyKrw": monthly })
+}
+
+fn trace(data: &PreparedDataset, plan: &Value) -> Vec<Value> {
+    let result = run(
+        data,
+        plan,
+        &json!({ "paths": 1, "seed": 1, "tracePaths": [0] }),
+    );
+    result["base"]["main"]["traces"][0]["steps"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{result}"))
+        .clone()
+}
+
+fn codes(result: &Value) -> Vec<&str> {
+    result["base"]["warnings"]
+        .as_array()
+        .expect("warnings")
+        .iter()
+        .map(|w| w["code"].as_str().expect("code"))
+        .collect()
+}
+
+fn balances(step: &Value) -> (f64, Vec<f64>) {
+    (
+        step["cashKrw"].as_f64().expect("cash"),
+        step["assetsKrw"]
+            .as_array()
+            .expect("assets")
+            .iter()
+            .map(|v| v.as_f64().expect("value"))
+            .collect(),
+    )
+}
+
+#[test]
+fn money_is_taken_from_cash_then_investments_then_open_pensions_in_input_order() {
+    let (data, mut plan) = still();
+    // The first pension is open from the start and listed before the investments, but is still the last to be used.
+    plan["cash"]["amountKrw"] = json!(100);
+    plan["assets"] = json!([
+        pension("p", 100, 50),
+        investment("a", 100),
+        investment("b", 100)
+    ]);
+    plan["expenses"] = json!([expense(150)]);
+    let steps = trace(&data, &plan);
+    assert_eq!(balances(&steps[1]), (0.0, vec![100.0, 50.0, 100.0]));
+    assert_eq!(balances(&steps[2]), (0.0, vec![100.0, 0.0, 0.0]));
+    assert_eq!(balances(&steps[3]), (0.0, vec![0.0, 0.0, 0.0]));
+    assert_eq!(
+        run(
+            &data,
+            &plan,
+            &json!({ "paths": 1, "seed": 1, "tracePaths": [0] })
+        )["base"]["main"]["traces"][0]["failedStep"],
+        json!(3)
+    );
+}
+
+#[test]
+fn a_locked_pension_counts_in_net_worth_only_and_cannot_stop_a_failure() {
+    let (data, mut plan) = still();
+    plan["cash"]["amountKrw"] = json!(250);
+    plan["assets"] = json!([pension("p", 1000, 51)]);
+    plan["expenses"] = json!([expense(100)]);
+    let result = run(
+        &data,
+        &plan,
+        &json!({ "paths": 1, "seed": 1, "tracePaths": [0] }),
+    );
+    let trace = &result["base"]["main"]["traces"][0];
+    assert_eq!(trace["failedStep"], json!(3), "{result}");
+    let first = &rows(&result)[0];
+    assert_eq!(first["spendableKrw"]["p50"], json!(250.0));
+    assert_eq!(first["netWorthKrw"]["p50"], json!(1250.0));
+    assert_eq!(first["investmentKrw"]["p50"], json!(0.0));
+}
+
+#[test]
+fn a_pension_opens_in_the_step_that_starts_at_its_access_age() {
+    let (data, mut plan) = still();
+    plan["cash"]["amountKrw"] = json!(1200);
+    plan["assets"] = json!([pension("p", 1000, 51)]);
+    plan["expenses"] = json!([expense(100)]);
+    let steps = trace(&data, &plan);
+    // Step 13 starts at exactly 51 years, the first that may sell it; the cash lasted exactly 12 months.
+    assert_eq!(balances(&steps[12]), (0.0, vec![1000.0]));
+    assert_eq!(balances(&steps[13]), (0.0, vec![900.0]));
+    let result = run(&data, &plan, &json!({ "paths": 1, "seed": 1 }));
+    // Spendable at point 12 (the 51st birthday) already includes the pension: it can be taken in the next step.
+    assert_eq!(rows(&result)[1]["spendableKrw"]["p50"], json!(1000.0));
+}
+
+#[test]
+fn contributions_stop_at_retirement_and_only_the_employer_adds_in_a_month_with_nothing_left() {
+    let (data, mut plan) = still();
+    plan["retirementAge"] = json!(51);
+    plan["cash"]["amountKrw"] = json!(10_000);
+    let mut own = pension("own", 0, 65);
+    own["contribution"] = json!({ "monthlyKrw": 300, "source": "household" });
+    let mut work = pension("work", 0, 65);
+    work["contribution"] = json!({ "monthlyKrw": 50, "source": "employer" });
+    plan["assets"] = json!([own, work, investment("a", 0)]);
+    plan["incomes"] = json!([{ "id": "w", "name": "w", "kind": "work", "monthlyKrw": 200 }]);
+    plan["expenses"] = json!([expense(100)]);
+    let steps = trace(&data, &plan);
+    // Income 200, spending 100: the household pension takes the 100 left (not 300), nothing is left to invest.
+    assert_eq!(balances(&steps[1]), (10_000.0, vec![100.0, 50.0, 0.0]));
+    assert_eq!(steps[1]["inflowKrw"], json!(200.0));
+    assert_eq!(steps[1]["outflowKrw"], json!(100.0));
+    // Step 13 is retired: no income, no contribution, spending from cash.
+    assert_eq!(balances(&steps[13]), (9_900.0, vec![1200.0, 600.0, 0.0]));
+
+    // With less income than spending, the employer still pays in and the household does not.
+    plan["incomes"][0]["monthlyKrw"] = json!(60);
+    let steps = trace(&data, &plan);
+    assert_eq!(balances(&steps[1]), (9_960.0, vec![0.0, 50.0, 0.0]));
+}
+
+#[test]
+fn household_contributions_come_before_the_monthly_investment_and_the_rest_stays_in_cash() {
+    let (data, mut plan) = still();
+    plan["retirementAge"] = json!(52);
+    let mut own = pension("own", 0, 65);
+    own["contribution"] = json!({ "monthlyKrw": 30, "source": "household" });
+    plan["assets"] = json!([own, investment("a", 0), investment("b", 0)]);
+    plan["surplusAssetId"] = json!("b");
+    plan["monthlyInvestment"] = json!({ "amountKrw": 50 });
+    plan["incomes"] = json!([{ "id": "w", "name": "w", "kind": "work", "monthlyKrw": 100 }]);
+    let steps = trace(&data, &plan);
+    assert_eq!(balances(&steps[2]), (40.0, vec![60.0, 0.0, 100.0]));
+}
+
+#[test]
+fn a_fixed_return_compounds_without_the_return_adjustment_or_the_exchange_rate() {
+    let fx: Vec<f64> = (0..40).map(|i| [1000.0, 1200.0][i % 2]).collect();
+    let data = dataset(&[0.3; 40], &fx);
+    let (_, mut plan) = still();
+    plan["assets"] = json!([{ "id": "d", "name": "d", "kind": "investment", "amountKrw": 1_000_000,
+        "growth": { "kind": "fixed", "annualRatePct": 3 } }]);
+    let result = run(&data, &plan, &json!({ "paths": 5, "seed": 2 }));
+    for name in ["main", "lowered"] {
+        let last = result["base"][name]["rows"]
+            .as_array()
+            .expect("rows")
+            .last()
+            .expect("row");
+        let want = 1_000_000.0 * 1.03_f64.powf(2.0);
+        for band in ["p5", "p95"] {
+            let got = last["spendableKrw"][band].as_f64().expect("band");
+            assert!((got - want).abs() < 1e-6, "{name} {got} != {want}");
+        }
+    }
+    assert!(codes(&result).contains(&"fixed_return"), "{result}");
+}
+
+#[test]
+fn a_proxy_is_one_asset_held_whole_with_a_warning() {
+    let data = bumpy();
+    let proxy = with(
+        plan(),
+        "/assets/0/growth",
+        json!({ "kind": "proxy", "assetId": "A" }),
+    );
+    let whole = with(
+        plan(),
+        "/assets/0/growth",
+        json!({ "kind": "portfolio", "weights": { "A": 100 }, "rebalance": { "kind": "none" } }),
+    );
+    let a = run(&data, &proxy, &options());
+    let b = run(&data, &whole, &options());
+    assert_eq!(a["base"]["main"], b["base"]["main"]);
+    assert_eq!(a["base"]["lowered"], b["base"]["lowered"]);
+    assert!(codes(&a).contains(&"proxy_asset"), "{a}");
+    assert!(!codes(&b).contains(&"proxy_asset"), "{b}");
+}
+
+#[test]
+fn a_proxy_of_an_unknown_asset_is_refused_where_it_is_named() {
+    let data = bumpy();
+    let plan = with(
+        plan(),
+        "/assets/0/growth",
+        json!({ "kind": "proxy", "assetId": "ZZZ" }),
+    );
+    let result = run(&data, &plan, &options());
     assert_eq!(
         (&result["reason"], &result["path"]),
-        (&json!("invalid_plan"), &json!("assets[0].accessAge"))
+        (&json!("unknown_asset"), &json!("assets[0].growth.assetId"))
     );
+}
+
+#[test]
+fn a_pension_field_is_checked_in_its_place() {
+    let data = bumpy();
+    let base = |item: Value| with(plan(), "/assets/0", item);
+    let mut no_age = pension("p", 1, 60);
+    no_age.as_object_mut().expect("object").remove("accessAge");
+    let mut source = pension("p", 1, 60);
+    source["contribution"] = json!({ "monthlyKrw": 1, "source": "me" });
+    let mut cost = pension("p", 1, 60);
+    cost["costBasisKrw"] = json!(1);
+    let mut old = investment("a", 1);
+    old["accessAge"] = json!(60);
+    for (item, path) in [
+        (no_age, "assets[0].accessAge"),
+        (source, "assets[0].contribution.source"),
+        (cost, "assets[0].costBasisKrw"),
+        (old, "assets[0].accessAge"),
+    ] {
+        let result = run(&data, &base(item), &options());
+        assert_eq!(
+            (&result["reason"], &result["path"]),
+            (&json!("invalid_plan"), &json!(path))
+        );
+    }
+    let named = with(base(pension("p", 1, 60)), "/surplusAssetId", json!("p"));
+    let result = run(&data, &named, &options());
+    assert_eq!(result["path"], json!("surplusAssetId"), "{result}");
+}
+
+#[test]
+fn money_balances_every_step_with_several_items_and_contributions() {
+    let (data, mut plan) = still();
+    plan["retirementAge"] = json!(51);
+    plan["cash"] = json!({ "amountKrw": 5_000_000, "annualRatePct": 0 });
+    let mut own = pension("own", 1_000_000, 51);
+    own["contribution"] = json!({ "monthlyKrw": 200_000, "source": "household" });
+    let mut work = pension("work", 2_000_000, 60);
+    work["contribution"] = json!({ "monthlyKrw": 100_000, "growthPct": 3, "source": "employer" });
+    plan["assets"] = json!([investment("a", 3_000_000), own, work]);
+    plan["incomes"] = json!([{ "id": "w", "name": "w", "kind": "work", "monthlyKrw": 600_000 }]);
+    plan["expenses"] = json!([expense(500_000)]);
+    let steps = trace(&data, &plan);
+    let total = |s: &Value| {
+        let (cash, items) = balances(s);
+        cash + items.iter().sum::<f64>()
+    };
+    for (i, pair) in steps.windows(2).enumerate() {
+        let (before, after) = (&pair[0], &pair[1]);
+        let t = (i + 1) as f64;
+        let n = |v: &Value| v.as_f64().expect("number");
+        // Returns are zero here, so only the flows and the employer's money move the total.
+        let employer = if i < 12 {
+            100_000.0 * 1.03_f64.powf(t / 12.0)
+        } else {
+            0.0
+        };
+        let want = total(before) + n(&after["inflowKrw"]) - n(&after["outflowKrw"]) + employer;
+        assert!(
+            (total(after) - want).abs() < 1e-6,
+            "step {}: {} != {want}",
+            i + 1,
+            total(after)
+        );
+    }
 }
 
 #[test]
@@ -446,4 +704,332 @@ fn a_null_gap_names_the_first_and_last_row_of_its_run() {
         result["gaps"],
         json!([{ "series": "asset", "id": "A", "start": "2000-11-28", "end": "2001-01-28", "days": 3 }])
     );
+}
+
+#[test]
+fn the_employers_money_is_bought_after_the_months_return() {
+    let (data, mut plan) = still();
+    let mut work = pension("work", 1_000_000, 65);
+    work["growth"] = json!({ "kind": "fixed", "annualRatePct": 12 });
+    work["contribution"] = json!({ "monthlyKrw": 100_000, "source": "employer" });
+    plan["retirementAge"] = json!(52);
+    plan["assets"] = json!([work]);
+    let held = balances(&trace(&data, &plan)[1]).1[0];
+    let expected = 1_000_000.0 * 1.12_f64.powf(1.0 / 12.0) + 100_000.0;
+    assert!((held - expected).abs() < 1e-6, "{held} != {expected}");
+}
+
+#[test]
+fn a_later_item_warns_like_the_first_one() {
+    let (data, mut plan) = still();
+    let mut fixed = investment("f", 100);
+    fixed["growth"] = json!({ "kind": "fixed", "annualRatePct": 3 });
+    let mut proxy = investment("p", 100);
+    proxy["growth"] = json!({ "kind": "proxy", "assetId": "B" });
+    plan["assets"] = json!([investment("a", 100), fixed, proxy]);
+    let result = run(&data, &plan, &json!({ "paths": 1, "seed": 1 }));
+    let codes = codes(&result);
+    assert!(codes.contains(&"fixed_return"), "{codes:?}");
+    assert!(codes.contains(&"proxy_asset"), "{codes:?}");
+}
+
+// ------------------------------------------------------------------ retirement search and financial independence (#132)
+
+/// Plans that make a candidate's later steps differ in every way the search shares a prefix across.
+fn search_plans() -> Vec<(&'static str, Value)> {
+    let base = |rule: Value, retirement_bound: bool| {
+        let mut plan = with(plan(), "/assets/0/growth/rebalance", rule);
+        plan = with(plan, "/currentAge", json!(50));
+        plan = with(plan, "/retirementAge", json!(55));
+        plan = with(plan, "/endAge", json!(62));
+        plan = with(plan, "/cash/amountKrw", json!(20_000_000));
+        if retirement_bound {
+            plan = with(
+                plan,
+                "/incomes",
+                json!([
+                    { "id": "work", "name": "work", "kind": "work", "monthlyKrw": 4_000_000 },
+                    { "id": "gig", "name": "gig", "kind": "other", "monthlyKrw": 500_000, "from": "retirement", "to": 60 },
+                    { "id": "nps", "name": "nps", "kind": "pension", "monthlyKrw": 700_000, "from": 58 },
+                ]),
+            );
+            plan = with(
+                plan,
+                "/expenses",
+                json!([
+                    { "id": "pre", "name": "pre", "monthlyKrw": 2_000_000, "to": "retirement" },
+                    { "id": "post", "name": "post", "monthlyKrw": 2_600_000, "from": "retirement" },
+                ]),
+            );
+        }
+        plan
+    };
+    let band = json!({ "kind": "band", "bandPct": 3, "policy": "partial" });
+    let mut pension_item = pension("pen", 30_000_000, 56);
+    pension_item["contribution"] = json!({ "monthlyKrw": 300_000, "source": "household" });
+    let mut employer = pension("irp", 10_000_000, 55);
+    employer["contribution"] = json!({ "monthlyKrw": 200_000, "source": "employer" });
+    let pensions = with(
+        base(band.clone(), true),
+        "/assets",
+        json!([plan()["assets"][0].clone(), pension_item, employer,]),
+    );
+    let pensions = with(
+        pensions,
+        "/monthlyInvestment",
+        json!({ "amountKrw": 600_000 }),
+    );
+    // Ends broke for most candidates, some before their own retirement.
+    let broke = with(
+        base(json!({ "kind": "interval", "months": 5 }), true),
+        "/incomes/0/monthlyKrw",
+        json!(1_000_000),
+    );
+    let composite = json!({ "kind": "composite", "bandPct": 4, "policy": "full" });
+    // Broke before retiring, and only then does a pension start that would carry the household: a path that
+    // broke stays broke for every later candidate.
+    let revived = |end: u32| {
+        let mut plan = with(plan(), "/assets", json!([]));
+        plan = with(plan, "/currentAge", json!(40));
+        plan = with(plan, "/currentAgeMonths", json!(0));
+        plan = with(plan, "/retirementAge", json!(43));
+        plan = with(plan, "/endAge", json!(end));
+        plan = with(plan, "/inflationPct", json!(0));
+        plan = with(plan, "/cash/amountKrw", json!(0));
+        plan = with(
+            plan,
+            "/incomes",
+            json!([
+                { "id": "work", "name": "work", "kind": "work", "monthlyKrw": 1_000_000 },
+                { "id": "nps", "name": "nps", "kind": "pension", "monthlyKrw": 2_000_000, "from": 42 },
+            ]),
+        );
+        with(
+            plan,
+            "/expenses",
+            json!([
+                { "id": "living", "name": "living", "monthlyKrw": 900_000 },
+                { "id": "gap", "name": "gap", "monthlyKrw": 5_000_000, "from": 41, "to": 42 },
+            ]),
+        )
+    };
+    vec![
+        ("revived", revived(60)),
+        ("revived-short", revived(44)),
+        ("band", base(band, true)),
+        (
+            "calendar",
+            base(json!({ "kind": "calendar", "period": "quarterly" }), false),
+        ),
+        ("composite", base(composite, true)),
+        ("pensions", pensions),
+        ("broke", broke),
+    ]
+}
+
+#[test]
+fn the_search_is_every_candidate_run_on_its_own() {
+    let data = bumpy();
+    let options = json!({ "paths": 60, "seed": 11 });
+    let mut searched = options.clone();
+    searched["retirementSearch"] = json!(true);
+    let mut mixed = 0;
+    for (name, plan) in search_plans() {
+        let result = run(&data, &plan, &searched);
+        assert_eq!(result["status"], "ok", "{name}: {result}");
+        let current = plan["currentAge"].as_i64().expect("age");
+        let end = plan["endAge"].as_i64().expect("age");
+        for which in ["main", "lowered"] {
+            let by_age = result["base"][which]["retirement"]["byAge"]
+                .as_array()
+                .expect("byAge");
+            assert_eq!(by_age.len() as i64, end - current, "{name} {which}");
+        }
+        let mut earliest = [None, None];
+        for (i, age) in (current..end).enumerate() {
+            let own = run(
+                &data,
+                &with(plan.clone(), "/retirementAge", json!(age)),
+                &options,
+            );
+            for (w, which) in ["main", "lowered"].into_iter().enumerate() {
+                let found = &result["base"][which]["retirement"]["byAge"][i];
+                assert_eq!(found["age"], json!(age), "{name}");
+                assert_eq!(
+                    found["success"], own["base"][which]["success"],
+                    "{name} {which} {age}"
+                );
+                let successes = own["base"][which]["success"]["successes"]
+                    .as_u64()
+                    .expect("count");
+                if successes > 0 && successes < 60 {
+                    mixed += 1;
+                }
+                if earliest[w].is_none() && successes * 100 >= 90 * 60 {
+                    earliest[w] = Some(age);
+                }
+            }
+        }
+        for (w, which) in ["main", "lowered"].into_iter().enumerate() {
+            let found = &result["base"][which]["retirement"];
+            assert_eq!(found["thresholdPct"], json!(90.0), "{name}");
+            assert_eq!(found["earliestAge"], json!(earliest[w]), "{name} {which}");
+        }
+        // The search changes nothing else.
+        let alone = run(&data, &plan, &options);
+        assert_eq!(
+            result["base"]["main"]["rows"], alone["base"]["main"]["rows"],
+            "{name}"
+        );
+        assert!(alone["base"]["main"].get("retirement").is_none(), "{name}");
+    }
+    // Otherwise the comparison would only have seen certain success and certain failure.
+    assert!(
+        mixed >= 10,
+        "only {mixed} candidates had paths on both sides"
+    );
+}
+
+#[test]
+fn the_threshold_compares_counts_and_the_earliest_age_is_the_first_that_reaches_it() {
+    let (data, plan) = still();
+    // Nothing moves: 120M of cash against 1M a month from retirement, and 1M of work income before it.
+    let plan = with(plan, "/assets", json!([]));
+    let plan = with(plan, "/cash/amountKrw", json!(120_000_000));
+    let plan = with(plan, "/currentAge", json!(50));
+    let plan = with(plan, "/endAge", json!(65));
+    let plan = with(plan, "/retirementAge", json!(65));
+    let plan = with(
+        plan,
+        "/incomes",
+        json!([{ "id": "w", "name": "w", "kind": "work", "monthlyKrw": 1_000_000 }]),
+    );
+    let plan = with(
+        plan,
+        "/expenses",
+        json!([{ "id": "e", "name": "e", "monthlyKrw": 1_000_000 }]),
+    );
+    let options = json!({ "paths": 4, "seed": 1, "retirementSearch": true });
+    let result = run(&data, &plan, &options);
+    let search = &result["base"]["main"]["retirement"];
+    // 120 months of spending are covered: retiring at 55 leaves exactly 120 months to 65.
+    assert_eq!(search["earliestAge"], json!(55));
+    assert_eq!(search["byAge"][4]["success"]["successes"], json!(0));
+    assert_eq!(search["byAge"][5]["success"]["successes"], json!(4));
+    // None reaches it: nothing to draw on and nothing earned.
+    let none = with(plan.clone(), "/cash/amountKrw", json!(0));
+    let none = with(none, "/incomes", json!([]));
+    let result = run(&data, &none, &options);
+    assert_eq!(
+        result["base"]["main"]["retirement"]["earliestAge"],
+        Value::Null
+    );
+    // Enough for the whole life: retiring now already works.
+    let rich = with(plan, "/cash/amountKrw", json!(1_000_000_000));
+    let result = run(&data, &rich, &options);
+    assert_eq!(
+        result["base"]["main"]["retirement"]["earliestAge"],
+        json!(50)
+    );
+}
+
+#[test]
+fn financial_independence_is_the_first_point_the_investments_cover_the_multiple() {
+    let data = bumpy();
+    let plan = with(plan(), "/fiMultiple", json!(8));
+    let plan = with(plan, "/incomes/0/monthlyKrw", json!(6_000_000));
+    let plan = with(plan, "/currentAge", json!(45));
+    let plan = with(plan, "/endAge", json!(62));
+    let plan = with(plan, "/retirementAge", json!(52));
+    let plan = with(plan, "/inflationPct", json!(3));
+    let plan = with(
+        plan,
+        "/assets",
+        json!([plan_assets_first(), pension("pen", 900_000_000, 55)]),
+    );
+    let plan = with(
+        plan,
+        "/expenses",
+        json!([
+            { "id": "pre", "name": "pre", "monthlyKrw": 4_000_000, "to": "retirement" },
+            { "id": "post", "name": "post", "monthlyKrw": 1_500_000, "from": "retirement" },
+            { "id": "late", "name": "late", "monthlyKrw": 500_000, "from": 58 },
+        ]),
+    );
+    let paths: Vec<usize> = (0..40).collect();
+    let options = json!({ "paths": 40, "seed": 5, "tracePaths": paths });
+    let result = run(&data, &plan, &options);
+    let steps = 12 * (62 - 45) - 3;
+    // U(t+1): retirement at step t+1, so "from retirement" counts and "until retirement" does not.
+    let needed = |t: usize| {
+        let step = t + 1;
+        let inflation = 1.03_f64.powf(step as f64 / 12.0);
+        let age_months = 12 * 45 + 3 + step - 1;
+        let late = if age_months >= 12 * 58 {
+            500_000.0
+        } else {
+            0.0
+        };
+        8.0 * 12.0 * ((1_500_000.0 + late) * inflation)
+    };
+    for which in ["main", "lowered"] {
+        let traces = result["base"][which]["traces"].as_array().expect("traces");
+        let mut firsts: Vec<usize> = Vec::new();
+        for trace in traces {
+            let first = trace["steps"].as_array().expect("steps").iter().find(|s| {
+                let t = s["step"].as_u64().expect("step") as usize;
+                t < steps
+                    && trace["failedStep"].as_u64() != Some(t as u64)
+                    && s["assetsKrw"][0].as_f64().expect("value") >= needed(t) * (1.0 - 1e-12)
+            });
+            if let Some(step) = first {
+                firsts.push(step["step"].as_u64().expect("step") as usize);
+            }
+        }
+        firsts.sort_unstable();
+        let at = |pct: usize| {
+            firsts
+                .iter()
+                .enumerate()
+                .find(|(i, _)| (i + 1) * 100 >= pct * 40)
+                .map(|(_, &t)| t)
+        };
+        let fi = &result["base"][which]["fi"];
+        assert_eq!(fi["multiple"], json!(8.0), "{which}");
+        assert_eq!(fi["reachedPaths"], json!(firsts.len()), "{which}");
+        for (key, pct) in [("p25Step", 25), ("p50Step", 50), ("p75Step", 75)] {
+            assert_eq!(fi[key], json!(at(pct)), "{which} {key}");
+        }
+        assert!(
+            at(25).is_some(),
+            "the case must reach the multiple on some paths"
+        );
+    }
+    // With nothing to spend there is nothing to reach.
+    let free = with(plan, "/expenses", json!([]));
+    let result = run(&data, &free, &options);
+    assert_eq!(result["base"]["main"]["fi"]["reachedPaths"], json!(0));
+    assert_eq!(result["base"]["main"]["fi"]["p25Step"], Value::Null);
+}
+
+fn plan_assets_first() -> Value {
+    plan()["assets"][0].clone()
+}
+
+#[test]
+fn the_search_option_is_a_boolean_read_in_its_place() {
+    let data = bumpy();
+    for bad in [json!(null), json!(1), json!("true"), json!([])] {
+        let mut options = options();
+        options["retirementSearch"] = bad.clone();
+        options["cashflow"] = json!(true);
+        let result = run(&data, &plan(), &options);
+        assert_eq!(result["reason"], "invalid_options", "{bad}");
+        assert_eq!(result["path"], "options.retirementSearch", "{bad}");
+    }
+    let mut off = options();
+    off["retirementSearch"] = json!(false);
+    let result = run(&data, &plan(), &off);
+    assert_eq!(result["status"], "ok");
+    assert!(result["base"]["main"].get("retirement").is_none());
 }

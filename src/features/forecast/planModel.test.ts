@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PortfolioDraft } from '../../state/types'
-import { buildPlan, copyPortfolio, EMPTY_FORM, monthOf, portfolioSummary, type ForecastForm } from './planModel'
+import { appliesAtAnotherAge, buildPlan, copyPortfolio, EMPTY_FORM, failureKey, fieldKey, monthOf, neverApplies, newAsset, newExpense, newIncome, nextId, portfolioSummary, type ForecastForm } from './planModel'
 
 const draft: PortfolioDraft = {
   id: 'p', name: 'SPY 60 / SGOV 40', nameIsAuto: true, colorSlot: 0,
@@ -28,33 +28,115 @@ describe('copyPortfolio', () => {
   })
 })
 
-const filled: ForecastForm = {
-  ...EMPTY_FORM, currentAge: 40, retirementAge: 55, assetKrw: 1e8, monthlySavingKrw: 2e6, monthlyLivingKrw: 3e6,
-  portfolio: copyPortfolio(draft, { kind: 'none' }),
+const portfolio = copyPortfolio(draft, { kind: 'none' })
+const invest = { ...newAsset([], 'investment'), amountKrw: 1e8, portfolio }
+const work = { ...newIncome([], 'work'), monthlyKrw: 4e6 }
+const living = { ...newExpense([]), monthlyKrw: 3e6 }
+const filled: ForecastForm = { ...EMPTY_FORM, currentAge: 40, retirementAge: 55, assets: [invest], incomes: [work], expenses: [living] }
+
+const planOf = (form: ForecastForm) => {
+  const state = buildPlan(form, '2026-12')
+  if (state.status !== 'ready') throw new Error(JSON.stringify(state))
+  return state.plan
 }
 
 describe('buildPlan', () => {
-  it('names what is still empty', () => {
-    expect(buildPlan(EMPTY_FORM, '2026-12')).toEqual({ status: 'incomplete', missing: ['지금 나이', '은퇴 나이', '투자자산', '월 저축액', '은퇴 후 월 생활비', '포트폴리오'] })
+  it('names what is still empty and marks each field', () => {
+    const state = buildPlan(EMPTY_FORM, '2026-12')
+    expect(state).toMatchObject({ status: 'incomplete', missing: ['지금 나이', '은퇴 나이', '투자자산 금액', '투자자산 포트폴리오', '근로소득 금액', '생활비 금액'] })
+    expect(Object.keys(state.blank)).toContain(fieldKey('asset', 'a1', 'amountKrw'))
   })
 
-  it('refuses ages that cannot be, in the words of the screen', () => {
-    expect(buildPlan({ ...filled, retirementAge: 30 }, '2026-12')).toMatchObject({ status: 'invalid', message: expect.stringContaining('은퇴 나이') })
-    expect(buildPlan({ ...filled, endAge: 40 }, '2026-12')).toMatchObject({ status: 'invalid', message: expect.stringContaining('끝 나이') })
+  it('refuses ages that cannot be, at the field', () => {
+    expect(buildPlan({ ...filled, retirementAge: 30 }, '2026-12')).toMatchObject({ status: 'invalid', invalid: { retirementAge: expect.stringContaining('은퇴 나이') } })
+    expect(buildPlan({ ...filled, endAge: 40 }, '2026-12')).toMatchObject({ status: 'invalid', invalid: { endAge: expect.stringContaining('끝 나이') } })
   })
 
-  it('saves until retirement and spends from it, with no cash account', () => {
-    const state = buildPlan(filled, '2026-12')
-    if (state.status !== 'ready') throw new Error(state.status)
-    expect(state.plan.incomes).toEqual([{ id: 'saving', name: '월 저축', kind: 'work', monthlyKrw: 2e6 }])
-    expect(state.plan.expenses).toEqual([{ id: 'living', name: '은퇴 후 생활비', monthlyKrw: 3e6, from: 'retirement' }])
-    expect(state.plan.cash).toEqual({ amountKrw: 0, annualRatePct: 0 })
-    expect(state.plan.inflationPct).toBe(2)
-    expect(state.plan.assets[0]!.growth).toEqual({ kind: 'portfolio', weights: { SPY: 60, SGOV: 40 }, rebalance: { kind: 'none' }, bounds: { SPY: { maxPct: 70 } } })
+  it('refuses an item that ends no later than it starts, at its end field', () => {
+    for (const [from, to] of [[60, 60], [60, 55]] as const) {
+      const state = buildPlan({ ...filled, expenses: [{ ...living, from: { mode: 'age', age: from }, to: { mode: 'age', age: to } }] }, '2026-12')
+      expect(state).toMatchObject({ status: 'invalid', invalid: { [fieldKey('expense', 'e1', 'to')]: '끝은 시작보다 뒤여야 합니다.' } })
+    }
+    const both = { mode: 'retirement', age: null } as const
+    expect(buildPlan({ ...filled, incomes: [{ ...work, from: both, to: both }] }, '2026-12').status).toBe('invalid')
+  })
+
+  it('takes incomes, age ranges of spending and the assets as typed, and invests everything by default', () => {
+    const plan = planOf({
+      ...filled,
+      incomes: [work, { ...newIncome([work], 'pension'), monthlyKrw: 1e6, from: { mode: 'age', age: 65 } }],
+      expenses: [{ ...living, to: { mode: 'retirement', age: null } }],
+    })
+    expect(plan.incomes).toEqual([
+      { id: 'i1', name: '근로소득', kind: 'work', monthlyKrw: 4e6 },
+      { id: 'i2', name: '국민연금', kind: 'pension', monthlyKrw: 1e6, from: 65 },
+    ])
+    expect(plan.expenses).toEqual([{ id: 'e1', name: '생활비', monthlyKrw: 3e6, to: 'retirement' }])
+    expect(plan.cash).toEqual({ amountKrw: 0, annualRatePct: 0 })
+    expect(plan.monthlyInvestment).toBeUndefined()
+    expect(plan.surplusAssetId).toBeUndefined()
+    expect(plan.assets[0]!.growth).toEqual({ kind: 'portfolio', weights: { SPY: 60, SGOV: 40 }, rebalance: { kind: 'none' }, bounds: { SPY: { maxPct: 70 } } })
+  })
+
+  it('takes a pension with its access age and monthly payment, and the other two ways of growing', () => {
+    const pension = { ...newAsset([invest], 'pension'), amountKrw: 5e7, growthKind: 'fixed' as const, ratePct: 3, accessAge: 55, contributionKrw: 3e5, contributionSource: 'employer' as const }
+    const proxy = { ...newAsset([invest, pension], 'investment'), amountKrw: 1e7, growthKind: 'proxy' as const, proxyId: 'SPY' }
+    const plan = planOf({ ...filled, assets: [invest, pension, proxy], surplusAssetId: proxy.id, monthlyInvestmentKrw: 1e6, cashKrw: 2e7, cashRatePct: 2 })
+    expect(plan.assets.slice(1)).toEqual([
+      { id: 'a2', name: '연금자산', kind: 'pension', amountKrw: 5e7, growth: { kind: 'fixed', annualRatePct: 3 }, accessAge: 55, contribution: { monthlyKrw: 3e5, source: 'employer' } },
+      { id: 'a3', name: '투자자산', kind: 'investment', amountKrw: 1e7, growth: { kind: 'proxy', assetId: 'SPY' } },
+    ])
+    expect(plan.surplusAssetId).toBe('a3')
+    expect(plan.monthlyInvestment).toEqual({ amountKrw: 1e6 })
+    expect(plan.cash).toEqual({ amountKrw: 2e7, annualRatePct: 2 })
+  })
+
+  it('takes a plan without any asset, and no surplus item the list no longer holds', () => {
+    expect(planOf({ ...filled, assets: [], surplusAssetId: 'a9' }).assets).toEqual([])
   })
 
   it('takes the month from the clock it is given', () => {
     expect(monthOf(new Date('2026-12-24T23:00:00Z'))).toBe('2026-12')
     expect(monthOf(new Date('2026-12-31T15:00:00Z'))).toBe('2027-01') // already the new year in Seoul
+  })
+})
+
+describe('the lists', () => {
+  it('knows an item the plan has no month for', () => {
+    const at = (retirementAge: number, currentAge = 40, endAge = 95) => ({ currentAge, currentAgeMonths: 0, retirementAge, endAge })
+    const age = (value: number) => ({ mode: 'age', age: value }) as const
+    const untilRetirement = { ...living, from: age(60), to: { mode: 'retirement', age: null } as const }
+    expect(neverApplies(untilRetirement, at(55))).toBe(true)
+    expect(neverApplies(untilRetirement, at(65))).toBe(false)
+    expect(neverApplies({ ...work, from: age(60) }, at(55))).toBe(true)
+    expect(neverApplies(work, at(55))).toBe(false)
+    expect(neverApplies(work, at(40))).toBe(true) // retiring now
+    expect(neverApplies({ ...living, to: age(40) }, at(60))).toBe(true) // over already
+    expect(neverApplies({ ...living, to: age(41) }, at(60))).toBe(false)
+    expect(neverApplies({ ...living, from: age(95) }, at(60))).toBe(true) // starts at the end age
+    expect(neverApplies({ ...living, from: age(94) }, at(60))).toBe(false)
+    expect(neverApplies({ ...living, from: age(20), to: age(30) }, at(60))).toBe(true)
+    expect(neverApplies({ ...living, from: { mode: 'retirement', age: null } }, at(95))).toBe(true)
+    expect(neverApplies({ ...living, from: age(60), to: age(50) }, at(55))).toBe(false) // refused at the field
+    // A later retirement age would count the first, and no age counts the second.
+    expect(appliesAtAnotherAge(untilRetirement, at(55))).toBe(true)
+    expect(appliesAtAnotherAge({ ...living, to: age(40) }, at(55))).toBe(false)
+  })
+
+  it('leaves a new pension without an access age and asks for blank cash', () => {
+    expect(newAsset([], 'pension').accessAge).toBeNull()
+    expect(buildPlan({ ...filled, cashKrw: null }, '2026-12')).toMatchObject({ status: 'incomplete', missing: ['현금'] })
+  })
+
+  it('gives each new item an id no other of its list has', () => {
+    expect(nextId('e', [{ id: 'e1' }, { id: 'e3' }])).toBe('e4')
+    expect(nextId('e', [])).toBe('e1')
+  })
+
+  it('places an engine refusal at the field it names', () => {
+    expect(failureKey('assets[0].growth.weights', filled)).toBe(fieldKey('asset', 'a1', 'portfolio'))
+    expect(failureKey('incomes[0].to', filled)).toBe(fieldKey('income', 'i1', 'to'))
+    expect(failureKey('retirementAge', filled)).toBe('retirementAge')
+    expect(failureKey(null, filled)).toBeNull()
   })
 })

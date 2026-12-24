@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ForecastResult, ForecastRow } from '../../engine/forecastTypes'
-import { chartPoints, intervalText, materialText, nothingToLower, probabilityText } from './resultModel'
+import { arrivalText, chartPoints, earliestText, intervalText, logAxis, materialText, nothingToLower, probabilityText, type ChartPoint } from './resultModel'
 
 const bands = (v: number) => ({ p5: v, p25: v, p50: v, p75: v, p95: v })
 const row = (step: number, ageMonths: number, priceLevel: number, value: number): ForecastRow => ({
@@ -25,11 +25,64 @@ describe('the result as the screen reads it', () => {
   })
 
   it('knows when there is nothing to lower', () => {
-    expect(nothingToLower({ SGOV: 100 })).toBe(true)
-    expect(nothingToLower({ SGOV: 50, SPY: 50 })).toBe(false)
+    const mix = (weights: Record<string, number>) => ({ growth: { kind: 'portfolio' as const, weights, rebalance: { kind: 'none' as const } } })
+    expect(nothingToLower([mix({ SGOV: 100 }), { growth: { kind: 'fixed', annualRatePct: 3 } }, { growth: { kind: 'proxy', assetId: 'SGOV' } }])).toBe(true)
+    expect(nothingToLower([mix({ SGOV: 50, SPY: 50 })])).toBe(false)
+    expect(nothingToLower([{ growth: { kind: 'proxy', assetId: 'SPY' } }])).toBe(false)
   })
 
   it('states the material and its limit', () => {
     expect(materialText({ firstMonth: '2000-02', lastMonth: '2026-11', months: 322 })).toBe('재료 2000-02~2026-11, 322개월(약 27년). 미국 자산 중심입니다.')
+  })
+})
+
+describe('the log axis', () => {
+  const point = (label: string, v: number, p5 = v): ChartPoint => ({ label, bands: { p5, p25: v, p50: v, p75: v, p95: v }, loweredMedian: v, investment: bands(v), principalMedian: v, netWorthMedian: v, failedPaths: 0 })
+
+  it('starts below the smallest value and says nothing is clipped', () => {
+    const axis = logAxis([point('지금', 1e8), point('41세', 3e9)], 'spendable')!
+    expect(axis.min).toBeLessThanOrEqual(1e8)
+    expect(axis.clippedFrom).toBeNull()
+  })
+
+  it('names the first age with a zero, which a log axis cannot draw', () => {
+    const axis = logAxis([point('지금', 1e8), point('41세', 2e8, 0), point('42세', 3e8, 0)], 'spendable')!
+    expect(axis.min).toBeGreaterThan(0)
+    expect(axis.clippedFrom).toBe('41세')
+  })
+
+  it('does not stretch down to the last few won of a failing path', () => {
+    const axis = logAxis([point('지금', 1e9), point('41세', 1e9, 3)], 'spendable')!
+    expect(axis.min).toBeGreaterThanOrEqual(1e5)
+    expect(axis.clippedFrom).toBe('41세')
+  })
+
+  it('keeps the starting amount on the axis however high the top climbs', () => {
+    const axis = logAxis([point('지금', 1e8), point('90세', 5e12)], 'spendable')!
+    expect(axis.min).toBeLessThanOrEqual(1e8)
+    expect(axis.clippedFrom).toBeNull()
+  })
+
+  it('has nothing to draw when everything is zero', () => {
+    expect(logAxis([point('지금', 0)], 'spendable')).toBeNull()
+  })
+})
+
+describe('the retirement age and the milestone', () => {
+  const search = (earliestAge: number | null) => ({ thresholdPct: 90, earliestAge, byAge: [] })
+
+  it('says the earliest age, that now already works, or that no age reaches the threshold', () => {
+    expect(earliestText(search(47), 40)).toBe('47세부터')
+    expect(earliestText(search(40), 40)).toBe('지금 바로 가능')
+    expect(earliestText(search(null), 40)).toBe('90% 이상인 나이 없음')
+  })
+
+  it('states the age at the point a share of paths arrives, from the plan’s age in months', () => {
+    // 40 years and 5 months: point 19 is the 42nd birthday, point 18 the month before.
+    const plan = { currentAge: 40, currentAgeMonths: 5 }
+    expect(arrivalText(19, plan)).toBe('42세')
+    expect(arrivalText(18, plan)).toBe('41세')
+    expect(arrivalText(0, plan)).toBe('지금 이미')
+    expect(arrivalText(null, plan)).toBe('끝 나이까지 닿지 않음')
   })
 })

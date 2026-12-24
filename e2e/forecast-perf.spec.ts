@@ -22,11 +22,11 @@ test('@perf forecast: time of 5,000 paths and the lab while it runs', async ({ p
   await page.goto('/')
   await page.waitForSelector('[data-testid="display"]', { timeout: 60_000 })
   await page.getByTestId('tab-forecast').click()
-  for (const [id, value] of [['fc-current-age', '30'], ['fc-retirement-age', '55'], ['fc-asset', '100000000'], ['fc-saving', '1500000'], ['fc-living', '3000000']] as const) {
+  for (const [id, value] of [['fc-current-age', '30'], ['fc-retirement-age', '55'], ['fc-asset-a1-amount', '100000000'], ['fc-income-i1-amount', '4500000'], ['fc-expense-e1-amount', '3000000']] as const) {
     await page.getByTestId(id).fill(value)
     await page.getByTestId(id).press('Tab')
   }
-  await page.getByTestId('fc-portfolio').selectOption({ index: 1 })
+  await page.getByTestId('fc-asset-a1-portfolio').selectOption({ index: 1 })
   // Start a second lab calculation while the forecast (30 to 95 years old) is still running.
   await page.getByTestId('tab-lab').click()
   const lab = page.getByTestId('lab')
@@ -40,6 +40,26 @@ test('@perf forecast: time of 5,000 paths and the lab while it runs', async ({ p
   await page.getByTestId('tab-forecast').click()
   await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 240_000 })
   await expect(forecast).toHaveAttribute('data-stale', 'false', { timeout: 240_000 })
+  const answer = page.getByTestId('forecast-answer')
+  const searchStarted = Date.now()
+  await expect(answer).toHaveAttribute('data-stale', 'false', { timeout: 240_000 })
+  await expect(page.getByTestId('forecast-earliest')).not.toHaveText('찾는 중', { timeout: 240_000 })
+  console.log(`[${REAL_DIR ? 'real data' : 'fixture'}] retirement search shown ${Date.now() - searchStarted} ms after the first result: ${await page.getByTestId('forecast-earliest').textContent()}`)
+  // A change while a search is running: the new first result does not wait for it, and the screen keeps answering.
+  const change = async (value: string) => {
+    await page.getByTestId('fc-end-age').fill(value)
+    await page.getByTestId('fc-end-age').press('Tab')
+  }
+  await change('96')
+  await expect(forecast).toHaveAttribute('data-stale', 'false', { timeout: 240_000 })
+  await page.waitForTimeout(800) // past the debounce: the search for 96 is running
+  const searchRunning = (await answer.getAttribute('data-stale')) === 'true'
+  const editStarted = Date.now()
+  await change('97')
+  await expect(forecast).toHaveAttribute('data-stale', 'false', { timeout: 240_000 })
+  console.log(`first result of a change made ${searchRunning ? 'during' : 'after'} a search: ${Date.now() - editStarted} ms`)
+  await expect(answer).toHaveAttribute('data-stale', 'false', { timeout: 240_000 })
+  console.log(`its search: ${Date.now() - editStarted} ms after the change`)
   console.log(
     `[${REAL_DIR ? 'real data' : 'fixture'}] forecast round trip: ${await forecast.getAttribute('data-elapsed-ms')} ms; lab run during it: ${labMs} ms (forecast still running when it finished: ${labDuringForecast})`,
   )

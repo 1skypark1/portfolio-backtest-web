@@ -36,13 +36,15 @@ interface NumberFieldProps {
   className?: string
   /** The explanation of the control's name, opened from a "?" beside the name (#42). `title` names what it explains. */
   help?: HelpTipProps
+  /** Why the caller cannot use the committed value (or the empty field), shown under the field. */
+  error?: string | null
 }
 
 /**
  * Keeps what is typed as text and commits each valid value at once, so results follow the keystrokes. Text that does
  * not parse or is out of range stays on screen with a message, and the last valid value keeps running until blur.
  */
-export function NumberField({ value, onCommit, onClear, placeholder, label, hideLabel, min = 0, max, decimals, suffix, grouped, integer, testId, className, help }: NumberFieldProps) {
+export function NumberField({ value, onCommit, onClear, placeholder, label, hideLabel, min = 0, max, decimals, suffix, grouped, integer, testId, className, help, error }: NumberFieldProps) {
   const id = useId()
   const display = (v: number | null): string => (v === null ? '' : grouped ? groupedText(v) : String(v))
   const [text, setText] = useState(display(value))
@@ -66,6 +68,7 @@ export function NumberField({ value, onCommit, onClear, placeholder, label, hide
     caret.current = null
   }, [focused, text])
 
+  const bad = problem !== null || !!error
   const check = (parsed: number | null): string | null => {
     if (parsed === null) return '숫자를 입력하세요.'
     if (parsed < min) return `${min} 이상이어야 합니다.`
@@ -101,7 +104,7 @@ export function NumberField({ value, onCommit, onClear, placeholder, label, hide
           {label}
         </label>
       )}
-      <div className={problem ? 'field__box field__box--bad' : 'field__box'}>
+      <div className={bad ? 'field__box field__box--bad' : 'field__box'}>
         <input
           ref={input}
           id={id}
@@ -112,7 +115,8 @@ export function NumberField({ value, onCommit, onClear, placeholder, label, hide
           value={text}
           placeholder={placeholder}
           data-testid={testId}
-          aria-invalid={problem !== null}
+          aria-invalid={bad}
+          aria-describedby={bad ? `${id}-problem` : undefined}
           onFocus={() => {
             selectAll.current = true
             setFocused(true)
@@ -143,8 +147,12 @@ export function NumberField({ value, onCommit, onClear, placeholder, label, hide
         {suffix ? <span className="field__suffix">{suffix}</span> : null}
       </div>
       {problem ? (
-        <p className="field__problem" role="alert">
+        <p className="field__problem" role="alert" id={`${id}-problem`}>
           {problem} 지금은 {value === null ? '값 없이' : `직전 값 ${display(value)}으로`} 계산합니다.
+        </p>
+      ) : error ? (
+        <p className="field__problem" role="alert" id={`${id}-problem`}>
+          {error}
         </p>
       ) : null}
     </div>

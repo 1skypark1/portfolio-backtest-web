@@ -2,8 +2,8 @@
 """Independent reference calculator for docs/CONTRACT.md section 10 (the forecast).
 
 Written from the contract text and the goldens in vectors/forecast, not from the engine, so that a disagreement
-points at an ambiguity or a bug. The sections below follow the order of section 10. Only what ticket #129 opens is
-computed (10.4 table); every other field is `unsupported_field`, and a later ticket opens its own entry of CLOSED.
+points at an ambiguity or a bug. The sections below follow the order of section 10. Only what tickets #129, #131 and
+#132 open is computed (10.4 table); every other field is `unsupported_field`, and a later ticket opens its own entry of CLOSED.
 
     python scripts/verify_forecast.py --write-cases   regenerate vectors/forecast-crosscheck/cases.json from build_cases()
     python scripts/verify_forecast.py                 run the cases on public/data, write forecast_output_py.json
@@ -17,6 +17,7 @@ How a later ticket adds cases: docs/forecast-crosscheck.md.
 
 The month of section 10.6 is written twice: `simulate_path` walks one path in the contract's order and is the slow
 reading to check against; `simulate` walks all paths at once with numpy and is what `run_forecast` uses.
+The retirement search (10.12) is its plain definition: `simulate` once for every candidate age, with nothing shared.
 """
 
 from __future__ import annotations
@@ -48,7 +49,6 @@ OUTPUT_RUST_PATH = ROOT / "data" / "verification" / "forecast_output_rust.json"
 # Keys the contract declares and no ticket has opened yet (10.4 table), by path without indices.
 CLOSED = {
     "options.scenarioIds": "#134",
-    "options.retirementSearch": "#132",
     "options.cashflow": "#136",
     "assets.costBasisKrw": "#133",
     "tax": "#133",
@@ -195,11 +195,14 @@ def check_options(options: Any) -> None:
             require(number not in seen, f"{path}[{i}]", "duplicate", reason)
             seen.add(number)
 
+    def boolean(value: Any, path: str) -> None:
+        require(isinstance(value, bool), path, "not true or false", reason)
+
     check_object(options, "options", [
         Field("paths", whole_in(1, 20000, reason)),
         Field("seed", whole_in(0, 2**53 - 1, reason)),
         Field("scenarioIds", unchecked, optional=True),
-        Field("retirementSearch", unchecked, optional=True),
+        Field("retirementSearch", boolean, optional=True),
         Field("cashflow", unchecked, optional=True),
         Field("tracePaths", trace_paths, optional=True),
     ], reason=reason, closed_as="options")
@@ -217,7 +220,19 @@ def check_version(plan: Any) -> None:
 
 def check_growth(value: Any, path: str, dataset: dict) -> None:
     require(isinstance(value, dict), path, "not an object")
-    one_of("portfolio", "proxy", "fixed", open_now=("portfolio",))(value.get("kind"), f"{path}.kind")
+    one_of("portfolio", "proxy", "fixed")(value.get("kind"), f"{path}.kind")
+
+    # A field of another branch is an unknown key (10.18 11).
+    if value["kind"] == "proxy":
+        def proxied(asset: Any, where: str) -> None:
+            text(asset, where)
+            require(asset in dataset["assets"], where, "not in the dataset", "unknown_asset")
+
+        check_object(value, path, [Field("kind", unchecked), Field("assetId", proxied)])
+        return
+    if value["kind"] == "fixed":
+        check_object(value, path, [Field("kind", unchecked), Field("annualRatePct", annual_rate)])
+        return
 
     # Each of the three has its own reason and a path that stops at its name (10.4, 10.18 6).
     weights = value.get("weights")
@@ -261,18 +276,27 @@ def check_plan(plan: dict, dataset: dict) -> None:
 
     asset_ids: set[str] = set()
 
+    def contribution(value: Any, path: str) -> None:
+        check_object(value, path, [
+            Field("monthlyKrw", money),
+            Field("growthPct", annual_rate, optional=True),
+            Field("source", one_of("household", "employer")),
+        ])
+
     def asset(item: Any, path: str, index: int) -> None:
-        if index > 0:
-            raise Failure("unsupported_field", path, "more than one asset is opened by #131")
         require(isinstance(item, dict), path, "not an object")
-        # `accessAge` and `contribution` belong to a pension, so on an investment they are unknown keys (10.18 11).
+        # Each kind has its own fields; those of the other kind are unknown keys, refused last (10.18 11).
+        if item.get("kind") == "pension":
+            own = [Field("accessAge", whole_in(0, 120)), Field("contribution", contribution, optional=True)]
+        else:
+            own = [Field("costBasisKrw", unchecked, optional=True)]
         check_object(item, path, [
             Field("id", unique_id(asset_ids)),
             Field("name", text),
-            Field("kind", one_of("investment", "pension", open_now=("investment",))),
+            Field("kind", one_of("investment", "pension")),
             Field("amountKrw", money),
             Field("growth", lambda value, where: check_growth(value, where, dataset)),
-            Field("costBasisKrw", unchecked, optional=True),
+            *own,
         ], closed_as="assets")
 
     def surplus(value: Any, path: str) -> None:
@@ -361,10 +385,19 @@ class Material:
     fx: np.ndarray  # E of each material month; ones when the plan uses no asset
 
 
+def target_weights(growth: dict) -> dict[str, float]:
+    """The ETFs of one item with their weights as entered. A proxy is one ETF (10.2); a fixed rate uses none."""
+    if growth["kind"] == "fixed":
+        return {}
+    if growth["kind"] == "proxy":
+        return {growth["assetId"]: 100.0}
+    return growth["weights"]
+
+
 def used_assets(plan: dict) -> list[str]:
     used: list[str] = []
     for item in plan["assets"]:
-        for asset, weight in item["growth"]["weights"].items():
+        for asset, weight in target_weights(item["growth"]).items():
             if weight > 0 and asset not in used:
                 used.append(asset)
     return used
@@ -428,11 +461,17 @@ def draw(seed: int, path: int, block: int, months: int) -> int:
 
 @dataclass
 class Item:
-    assets: list[str]  # held assets (weight above 0) in input order
-    weights: list[float]  # target shares of those assets
+    kind: str  # 'investment' or 'pension'
+    assets: list[str]  # held ETFs (weight above 0) in input order; none for a fixed rate
+    weights: list[float]  # target shares of the columns of this item (a fixed rate has the one column)
+    fixed_factor: float | None  # monthly factor of a fixed rate, None for ETFs
     amount: float
     rule: dict
     limits: list[tuple[float | None, float | None]]
+    access_age: int  # age a pension can be drawn at; 0 for an investment
+    access_step: int  # step(accessAge), the first step that may draw it
+    employer: bool  # whose money the contribution is
+    contribution: list[float]  # of each step, 0 from the retirement step on; index 0 unused
 
 
 @dataclass
@@ -446,10 +485,13 @@ class Context:
     horizon: int  # T
     as_of: int  # month index of asOf
     items: list[Item]
+    surplus: int | None  # the item that takes what is left of a month (surplusAssetId, else the first investment)
     cash: float
     cash_factor: float
     inflow: list[float]  # I of each step, index 0 unused
     outflow: list[float]  # O of each step
+    fi_multiple: float
+    spending_if_retired: list[float]  # U(t+1) of each point t from 0 to T-1: step t+1 had the retirement been at point t
     investment_cap: list[float]  # monthlyInvestment of each step, infinity without it
     price: list[float]  # P(t) of each point
     blocks: list[list[int]]  # s of each block of each path
@@ -471,27 +513,28 @@ def build_context(plan: dict, options: dict, material: Material) -> Context:
     retirement_step = max(1, 12 * int(plan["retirementAge"]) - m0 + 1)
     price = [(1 + plan["inflationPct"] / 100) ** (t / 12) for t in range(horizon + 1)]
 
-    def step_of(bound: Any) -> int:
-        return retirement_step if bound == "retirement" else 12 * int(bound) - m0 + 1
+    def step_of(bound: Any, retire: int = retirement_step) -> int:
+        return retire if bound == "retirement" else 12 * int(bound) - m0 + 1
 
     def raised(entry: dict, amount_key: str, t: int) -> float:
         level = (1 + entry["growthPct"] / 100) ** (t / 12) if "growthPct" in entry else price[t]
         return entry[amount_key] * level
 
-    def present(entry: dict, t: int) -> bool:
-        if "from" in entry and t < step_of(entry["from"]):
+    def present(entry: dict, t: int, retire: int) -> bool:
+        if "from" in entry and t < step_of(entry["from"], retire):
             return False
-        if "to" in entry and t >= step_of(entry["to"]):
+        if "to" in entry and t >= step_of(entry["to"], retire):
             return False
-        return entry.get("kind") != "work" or t < retirement_step
+        return entry.get("kind") != "work" or t < retire
 
-    def total(entries: list[dict], t: int) -> float:
-        return sum_in_order(raised(entry, "monthlyKrw", t) for entry in entries if present(entry, t))
+    def total(entries: list[dict], t: int, retire: int = retirement_step) -> float:
+        return sum_in_order(raised(entry, "monthlyKrw", t) for entry in entries if present(entry, t, retire))
 
     items = []
     for item in plan["assets"]:
         growth = item["growth"]
-        weights = growth["weights"]
+        fixed = growth["kind"] == "fixed"
+        weights = target_weights(growth)
         everything = sum_in_order(weights.values())
         held = [asset for asset, weight in weights.items() if weight > 0]
         bounds = growth.get("bounds") or {}
@@ -499,7 +542,29 @@ def build_context(plan: dict, options: dict, material: Material) -> Context:
         for asset in held:
             entry = bounds.get(asset) or {}
             limits.append(tuple(None if entry.get(side) is None else entry[side] / 100 for side in ("minPct", "maxPct")))
-        items.append(Item(held, [weights[a] / everything for a in held], float(item["amountKrw"]), growth["rebalance"], limits))
+        paid_in = item.get("contribution")
+        access_age = int(item.get("accessAge", 0))
+        items.append(Item(
+            kind=item["kind"],
+            assets=held,
+            weights=[1.0] if fixed else [weights[a] / everything for a in held],
+            fixed_factor=monthly_factor(growth["annualRatePct"]) if fixed else None,
+            amount=float(item["amountKrw"]),
+            rule=growth["rebalance"] if growth["kind"] == "portfolio" else {"kind": "none"},
+            limits=[(None, None)] if fixed else limits,
+            access_age=access_age,
+            access_step=step_of(access_age),
+            employer=paid_in is not None and paid_in["source"] == "employer",
+            contribution=[0.0, *(
+                raised(paid_in, "monthlyKrw", t) if paid_in is not None and t < retirement_step else 0.0
+                for t in range(1, horizon + 1)
+            )],
+        ))
+
+    investments = [i for i, item in enumerate(plan["assets"]) if item["kind"] == "investment"]
+    surplus = next((i for i in investments if plan["assets"][i]["id"] == plan.get("surplusAssetId")), None)
+    if surplus is None and investments:
+        surplus = investments[0]
 
     cap = plan.get("monthlyInvestment")
     seed, paths = int(options["seed"]), int(options["paths"])
@@ -512,10 +577,14 @@ def build_context(plan: dict, options: dict, material: Material) -> Context:
         horizon=horizon,
         as_of=month_index(plan["asOf"]),
         items=items,
+        surplus=surplus,
         cash=float(plan["cash"]["amountKrw"]),
         cash_factor=monthly_factor(plan["cash"]["annualRatePct"]),
         inflow=[0.0, *(total(plan["incomes"], t) for t in range(1, horizon + 1))],
         outflow=[0.0, *(total(plan["expenses"], t) for t in range(1, horizon + 1))],
+        fi_multiple=plan["fiMultiple"],
+        # 10.13: 'retirement' is t+1 here, whatever the plan's own retirement age. #135 adds rent, upkeep and the loan.
+        spending_if_retired=[total(plan["expenses"], t + 1, t + 1) for t in range(horizon)],
         investment_cap=[0.0, *(math.inf if cap is None else raised(cap, "amountKrw", t) for t in range(1, horizon + 1))],
         price=price,
         blocks=[[draw(seed, k, b, n) for b in range(math.ceil(horizon / 12))] for k in range(paths)],
@@ -529,6 +598,19 @@ def price_factor(ctx: Context, asset: str, month: int, adjust_pct: float) -> flo
     """F of one ETF for one material month: G, the exchange rate, and the adjustment (never on SGOV)."""
     factor = ctx.material.growth[asset][month] * ctx.material.fx[month]
     return factor if asset == "SGOV" else factor * monthly_factor(adjust_pct)
+
+
+def item_factors(ctx: Context, item: Item, month: int, adjust_pct: float) -> list[float]:
+    """Step 1 for one item: a fixed rate takes no exchange rate and no adjustment."""
+    if item.fixed_factor is not None:
+        return [item.fixed_factor]
+    return [float(price_factor(ctx, asset, month, adjust_pct)) for asset in item.assets]
+
+
+def withdrawal_order(ctx: Context, step: int) -> list[int]:
+    """Step 5 after the cash: investments in input order, then the pensions that are open by this step."""
+    investments = [i for i, item in enumerate(ctx.items) if item.kind == "investment"]
+    return investments + [i for i, item in enumerate(ctx.items) if item.kind == "pension" and item.access_step <= step]
 
 
 def rebalance_due(rule: dict, step: int, calendar_month: int) -> str:
@@ -553,7 +635,7 @@ class State:
     step: int
     cash: Any
     holdings: list  # per item, per held asset
-    principal: list  # per item
+    principal: list  # per item; stays 0 for a pension, which has no invested principal
     failed_step: Any  # 0 while the path has not failed
 
 
@@ -561,15 +643,22 @@ def initial_holdings(item: Item) -> list[float]:
     return [item.amount * weight for weight in item.weights]
 
 
+def initial_principal(item: Item) -> float:
+    return item.amount if item.kind == "investment" else 0.0
+
+
 def simulate_path(ctx: Context, path: int, adjust_pct: float) -> Iterator[State]:
     """One path, one step at a time, in the order of 10.6."""
     cash = ctx.cash
     holdings = [initial_holdings(item) for item in ctx.items]
-    principal = [item.amount for item in ctx.items]
+    principal = [initial_principal(item) for item in ctx.items]
     failed_step = 0
 
     def state(t: int) -> State:
         return State(t, cash, [list(h) for h in holdings], list(principal), failed_step)
+
+    def buy(i: int, amount: float) -> None:
+        holdings[i] = [h + amount * w for h, w in zip(holdings[i], ctx.items[i].weights)]
 
     yield state(0)
     for t in range(1, ctx.horizon + 1):
@@ -580,24 +669,33 @@ def simulate_path(ctx: Context, path: int, adjust_pct: float) -> Iterator[State]
         # 1. returns
         cash *= ctx.cash_factor
         for i, item in enumerate(ctx.items):
-            holdings[i] = [h * float(price_factor(ctx, asset, month, adjust_pct)) for h, asset in zip(holdings[i], item.assets)]
-        # 2, 3. money in and out
+            holdings[i] = [h * f for h, f in zip(holdings[i], item_factors(ctx, item, month, adjust_pct))]
+        # 2. the employer's pension money goes straight into its item, whatever the month brings
+        for i, item in enumerate(ctx.items):
+            if item.employer:
+                buy(i, item.contribution[t])
+        # 3. money in and out
         left = ctx.inflow[t] - ctx.outflow[t]
         if left >= 0:
-            # 4. invest up to the cap into the first investment item, the rest stays cash
-            if ctx.items:
+            # 4. household pension money in item order, then the investment up to the cap, the rest stays cash
+            for i, item in enumerate(ctx.items):
+                if not item.employer:
+                    paid = min(item.contribution[t], left)
+                    buy(i, paid)
+                    left -= paid
+            if ctx.surplus is not None:
                 bought = min(ctx.investment_cap[t], left)
-                holdings[0] = [h + bought * w for h, w in zip(holdings[0], ctx.items[0].weights)]
-                principal[0] += bought
+                buy(ctx.surplus, bought)
+                principal[ctx.surplus] += bought
                 left -= bought
             cash += left
         else:
-            # 5. cash, then the investment items
+            # 5. cash, then the investments, then the open pensions
             short = -left
             used = min(cash, short)
             cash -= used
             short -= used
-            for i in range(len(ctx.items)):
+            for i in withdrawal_order(ctx, t):
                 value = sum_in_order(holdings[i])
                 if short <= 0 or value <= 0:
                     continue
@@ -681,9 +779,9 @@ def simulate(ctx: Context, adjust_pct: float) -> Iterator[State]:
     paths = ctx.paths
     cash = np.full(paths, ctx.cash)
     holdings = [np.tile(initial_holdings(item), (paths, 1)) for item in ctx.items]
-    principal = [np.full(paths, item.amount) for item in ctx.items]
+    principal = [np.full(paths, initial_principal(item)) for item in ctx.items]
     failed_step = np.zeros(paths, dtype=np.int64)
-    factors = [np.array([[price_factor(ctx, asset, m, adjust_pct) for asset in item.assets] for m in range(len(ctx.material.months))]) for item in ctx.items]
+    factors = [np.array([item_factors(ctx, item, m, adjust_pct) for m in range(len(ctx.material.months))]) for item in ctx.items]
     starts = np.array(ctx.blocks, dtype=np.int64)
 
     yield State(0, cash, holdings, principal, failed_step)
@@ -692,13 +790,22 @@ def simulate(ctx: Context, adjust_pct: float) -> Iterator[State]:
         cash = cash * ctx.cash_factor
         holdings = [h * factor[month] for h, factor in zip(holdings, factors)]
         principal = list(principal)
+        for i, item in enumerate(ctx.items):
+            if item.employer:
+                holdings[i] = holdings[i] + item.contribution[t] * np.array(item.weights)
         left = ctx.inflow[t] - ctx.outflow[t]
         short = np.zeros(paths)
         if left >= 0:
-            if ctx.items:
+            # What a month leaves is the same on every path, so these stay plain numbers.
+            for i, item in enumerate(ctx.items):
+                if not item.employer:
+                    paid = min(item.contribution[t], left)
+                    holdings[i] = holdings[i] + paid * np.array(item.weights)
+                    left -= paid
+            if ctx.surplus is not None:
                 bought = min(ctx.investment_cap[t], left)
-                holdings[0] = holdings[0] + bought * np.array(ctx.items[0].weights)
-                principal[0] = principal[0] + bought
+                holdings[ctx.surplus] = holdings[ctx.surplus] + bought * np.array(ctx.items[ctx.surplus].weights)
+                principal[ctx.surplus] = principal[ctx.surplus] + bought
                 left -= bought
             cash = cash + left
         else:
@@ -706,9 +813,9 @@ def simulate(ctx: Context, adjust_pct: float) -> Iterator[State]:
             used = np.minimum(cash, short)
             cash = cash - used
             short = short - used
-            for i, item in enumerate(ctx.items):
+            for i in withdrawal_order(ctx, t):
                 value = np.zeros(paths)
-                for a in range(len(item.assets)):
+                for a in range(len(ctx.items[i].weights)):
                     value = value + holdings[i][:, a]
                 selling = (short > 0) & (value > 0)
                 everything = selling & (value <= short)
@@ -747,6 +854,36 @@ def probability(successes: int, paths: int) -> dict[str, Any]:
     return {"successes": successes, "paths": paths, "value": q, "low95": max(0.0, middle - half), "high95": min(1.0, middle + half)}
 
 
+def independence(multiple: float, paths: int, reached_by_point: list[int]) -> dict[str, Any]:
+    """10.13 from the number of paths that have reached the target by each point 0..T-1."""
+    def first_point(percent: int) -> int | None:
+        return next((t for t, count in enumerate(reached_by_point) if count * 100 >= percent * paths), None)
+
+    return {
+        "multiple": multiple,
+        "reachedPaths": reached_by_point[-1],
+        "p25Step": first_point(25),
+        "p50Step": first_point(50),
+        "p75Step": first_point(75),
+    }
+
+
+def retirement_search(plan: dict, options: dict, material: Material, adjust_pct: float) -> dict[str, Any]:
+    """10.12 as defined: the whole plan, on the same paths, once for every candidate retirement age."""
+    threshold = plan["successThresholdPct"]
+    by_age = []
+    earliest = None
+    for age in range(int(plan["currentAge"]), int(plan["endAge"])):
+        ctx = build_context({**plan, "retirementAge": age}, options, material)
+        for state in simulate(ctx, adjust_pct):
+            pass  # only the last point says which paths made it
+        successes = int(np.count_nonzero(state.failed_step == 0))
+        if earliest is None and successes * 100 >= threshold * ctx.paths:
+            earliest = age
+        by_age.append({"age": age, "success": probability(successes, ctx.paths)})
+    return {"thresholdPct": threshold, "earliestAge": earliest, "byAge": by_age}
+
+
 def run_once(ctx: Context, adjust_pct: float, trace_paths: list[int] | None) -> dict[str, Any]:
     traces = [
         {
@@ -758,6 +895,8 @@ def run_once(ctx: Context, adjust_pct: float, trace_paths: list[int] | None) -> 
         for k in trace_paths or []
     ]
     rows = []
+    reached = np.zeros(ctx.paths, dtype=bool)  # 10.13: the target has been met at some point so far
+    reached_by_point = []
     for state in simulate(ctx, adjust_pct):
         t = state.step
         investment = np.zeros(ctx.paths)
@@ -768,9 +907,23 @@ def run_once(ctx: Context, adjust_pct: float, trace_paths: list[int] | None) -> 
             for a in range(holdings.shape[1]):
                 value = value + holdings[:, a]
             values.append(value)
-            investment = investment + value
             principal = principal + paid_in
-        total = state.cash + investment  # #131 adds pensions, #135 homes and deposits
+        for item, value in zip(ctx.items, values):
+            if item.kind == "investment":
+                investment = investment + value
+        if t < ctx.horizon:
+            spending = ctx.spending_if_retired[t]
+            if spending > 0:
+                need = ctx.fi_multiple * 12 * spending * (1 - 1e-12)
+                reached = reached | ((state.failed_step == 0) & (investment >= need))
+            reached_by_point.append(int(np.count_nonzero(reached)))
+        spendable = state.cash + investment
+        net_worth = state.cash  # #135 adds homes and deposits and takes off the loan
+        for item, value in zip(ctx.items, values):
+            net_worth = net_worth + value
+            # A pension can be spent at point t once the age there has reached accessAge (10.6).
+            if item.kind == "pension" and ctx.m0 + t >= 12 * item.access_age:
+                spendable = spendable + value
         if t == 0 or (ctx.m0 + t) % 12 == 0:
             rows.append({
                 "step": t,
@@ -778,10 +931,10 @@ def run_once(ctx: Context, adjust_pct: float, trace_paths: list[int] | None) -> 
                 "ageMonths": ctx.m0 + t,
                 "priceLevel": ctx.price[t],
                 "failedPaths": int(np.count_nonzero(state.failed_step)),
-                "spendableKrw": bands(total),
+                "spendableKrw": bands(spendable),
                 "investmentKrw": bands(investment),
                 "principalKrw": bands(principal),
-                "netWorthKrw": bands(total),
+                "netWorthKrw": bands(net_worth),
             })
         for trace in traces:
             k = trace["path"]
@@ -797,10 +950,14 @@ def run_once(ctx: Context, adjust_pct: float, trace_paths: list[int] | None) -> 
                 "taxKrw": 0.0,
                 "cashKrw": float(state.cash[k]),
                 "assetsKrw": [float(value[k]) for value in values],
-                "spendableKrw": float(total[k]),
-                "netWorthKrw": float(total[k]),
+                "spendableKrw": float(spendable[k]),
+                "netWorthKrw": float(net_worth[k]),
             })
-    run: dict[str, Any] = {"success": probability(int(np.count_nonzero(state.failed_step == 0)), ctx.paths), "rows": rows}
+    run: dict[str, Any] = {
+        "success": probability(int(np.count_nonzero(state.failed_step == 0)), ctx.paths),
+        "rows": rows,
+        "fi": independence(ctx.fi_multiple, ctx.paths, reached_by_point),
+    }
     if trace_paths is not None:
         run["traces"] = traces
     return run
@@ -810,6 +967,11 @@ def warnings_for(ctx: Context, plan: dict) -> list[dict]:
     codes = []
     if len(ctx.material.months) < 120:
         codes.append(("short_history", "the material is shorter than 120 months"))
+    growth = [item["growth"]["kind"] for item in plan["assets"]]
+    if "fixed" in growth:
+        codes.append(("fixed_return", "a fixed rate shows no risk"))
+    if "proxy" in growth:
+        codes.append(("proxy_asset", "one ETF stands in for what is held"))
     rules = [item.rule["kind"] for item in ctx.items]
     if "band" in rules:
         codes.append(("band_month_end", "the band is checked at month ends"))
@@ -842,6 +1004,13 @@ def run_forecast(dataset: Any, plan: Any, options: Any) -> dict[str, Any]:
             material = build_material(dataset, plan)
             ctx = build_context(plan, options, material)
             trace_paths = [int(k) for k in options["tracePaths"]] if "tracePaths" in options else None
+
+            def run_at(adjust_pct: float) -> dict[str, Any]:
+                run = run_once(ctx, adjust_pct, trace_paths)
+                if options.get("retirementSearch", False):
+                    run["retirement"] = retirement_search(plan, options, material, adjust_pct)
+                return run
+
             result = {
                 "status": "ok",
                 "paths": ctx.paths,
@@ -850,8 +1019,8 @@ def run_forecast(dataset: Any, plan: Any, options: Any) -> dict[str, Any]:
                 "base": {
                     "status": "ok",
                     "scenarioId": None,
-                    "main": run_once(ctx, plan["returnAdjustPct"], trace_paths),
-                    "lowered": run_once(ctx, plan["returnAdjustPct"] - 2, trace_paths),
+                    "main": run_at(plan["returnAdjustPct"]),
+                    "lowered": run_at(plan["returnAdjustPct"] - 2),
                     "warnings": warnings_for(ctx, plan),
                 },
                 "scenarios": [],
@@ -1027,6 +1196,125 @@ def build_cases() -> list[dict]:
     add("empty_trace_paths", plan(), trace=[])
     add("zero_weight_unknown_asset", plan(portfolio({"ZZZ": 0, "SPY": 55, "SGOV": 45}, rules["band_full"])))
 
+    # Several items, pensions, proxies and fixed rates (#131).
+    def invest(item_id: str, amount: float, growth: dict | None = None, **more: Any) -> dict:
+        return {"id": item_id, "name": item_id, "kind": "investment", "amountKrw": amount,
+                "growth": growth or portfolio({"SPY": 100}), **more}
+
+    def pension(item_id: str, amount: float, access: int, growth: dict | None = None, pay: float | None = None,
+                source: str = "household", rise: float | None = None) -> dict:
+        item: dict[str, Any] = {"id": item_id, "name": item_id, "kind": "pension", "amountKrw": amount,
+                                "growth": growth or portfolio({"SPY": 100}), "accessAge": access}
+        if pay is not None:
+            item["contribution"] = {"monthlyKrw": pay, "source": source, **({} if rise is None else {"growthPct": rise})}
+        return item
+
+    def fixed(rate: float) -> dict:
+        return {"kind": "fixed", "annualRatePct": rate}
+
+    def proxy(asset: str) -> dict:
+        return {"kind": "proxy", "assetId": asset}
+
+    def spending(monthly: float, **more: Any) -> list[dict]:
+        return [{"id": "living", "name": "생활비", "monthlyKrw": monthly, **more}]
+
+    def salary(monthly: float, **more: Any) -> list[dict]:
+        return [{"id": "salary", "name": "월급", "kind": "work", "monthlyKrw": monthly, **more}]
+
+    # Cash, then the investments in input order, then the open pensions in input order. A pension comes first in the list.
+    add("items_withdrawal_order", plan(retirementAge=42, cash={"amountKrw": 10_000_000, "annualRatePct": 2}, assets=[
+        pension("irp", 40_000_000, 40, proxy("SPY")), invest("first", 30_000_000),
+        pension("late", 40_000_000, 52, fixed(4)), invest("second", 30_000_000, fixed(3)),
+        pension("saver", 40_000_000, 45, portfolio({"QQQ": 60, "SGOV": 40}, rules["annual"])),
+    ], expenses=spending(3_000_000)), trace=[0, 1, 5, 19])
+    add("items_withdrawal_reaches_every_pension", plan(retirementAge=42, endAge=58, assets=[
+        invest("first", 80_000_000, fixed(1)), pension("late", 200_000_000, 50, proxy("SCHD")),
+        invest("second", 80_000_000, proxy("GLD")), pension("open", 80_000_000, 41, fixed(2)),
+    ], expenses=spending(2_800_000)), trace=[0, 1, 2, 3, 57])
+    # A locked pension grows and counts in net worth, but it cannot pay: the early retirement fails.
+    add("locked_pension_runs_out", plan(retirementAge=41, assets=[
+        invest("small", 30_000_000, portfolio(MIXED_WEIGHTS, rules["quarterly"])),
+        pension("locked", 2_000_000_000, 60, fixed(5)),
+    ], expenses=spending(2_500_000)))
+    # step(55) = 13 for someone who is exactly 54. 12.5 months of cash reaches it, 11.5 months fails one step before.
+    for name, cash in (("opens_in_time", 12_500_000), ("opens_too_late", 11_500_000)):
+        add(f"pension_{name}", plan(
+            currentAge=54, currentAgeMonths=0, retirementAge=54, endAge=57, inflationPct=0,
+            cash={"amountKrw": cash, "annualRatePct": 0}, incomes=[], expenses=spending(1_000_000),
+            assets=[pension("irp", 30_000_000, 55, fixed(0))]), paths=3, trace=[0, 2])
+    # Spendable and net worth have their own percentiles; the second pension opens part way through.
+    add("pension_percentiles", plan(retirementAge=50, endAge=58, assets=[
+        invest("etf", 100_000_000, portfolio(MIXED_WEIGHTS, rules["monthly"])),
+        pension("volatile", 80_000_000, 60, portfolio({"QLD": 100})),
+        pension("sooner", 60_000_000, 48, portfolio({"SPY": 50, "GLD": 50}, rules["semiannual"])),
+    ]), paths=500, trace=[0, 7, 499])
+
+    # Contributions: the household's money comes out of what is left, in item order, before the investment.
+    add("contributions_household_and_employer", plan(
+        incomes=salary(4_000_000, growthPct=3), monthlyInvestment={"amountKrw": 200_000},
+        assets=[pension("first", 10_000_000, 55, pay=700_000, rise=1), invest("etf", 50_000_000),
+                pension("company", 20_000_000, 55, fixed(3), pay=500_000, source="employer", rise=4),
+                pension("second", 0, 60, proxy("QQQ"), pay=500_000)]), trace=[0, 1, 57])
+    add("contributions_limited_by_what_is_left", plan(
+        assets=[pension("first", 0, 55, pay=900_000), pension("second", 0, 55, fixed(2), pay=900_000, rise=8),
+                invest("etf", 10_000_000)]), trace=[0])
+    # Deficits while working: the employer still pays, the household does not, and nothing is sold to pay a contribution.
+    add("employer_pays_in_a_deficit_month", plan(
+        incomes=salary(2_000_000), expenses=spending(2_300_000), cash={"amountKrw": 80_000_000, "annualRatePct": 1},
+        assets=[pension("own", 5_000_000, 55, fixed(0), pay=300_000),
+                pension("company", 0, 55, proxy("SPY"), pay=400_000, source="employer")]), trace=[0, 1])
+    # The employer's money is in the pension before the withdrawal of the same step: open it covers the gap, locked not.
+    for name, access in (("open", 40), ("locked", 45)):
+        add(f"employer_money_and_the_same_step_{name}", plan(
+            inflationPct=0, cash={"amountKrw": 0, "annualRatePct": 0}, incomes=salary(1_000_000),
+            expenses=spending(1_200_000), endAge=43, retirementAge=43,
+            assets=[pension("company", 0, access, fixed(0), pay=500_000, source="employer")]), paths=3, trace=[0])
+    add("contributions_none_when_retired_now", plan(retirementAge=40, assets=[
+        pension("own", 200_000_000, 40, pay=500_000), pension("company", 100_000_000, 40, pay=500_000, source="employer")]))
+    add("contribution_without_investment_item", plan(assets=[pension("own", 0, 55, proxy("VOO"), pay=600_000)]))
+
+    # Where the surplus goes with several items.
+    three = [pension("irp", 30_000_000, 55, fixed(2)), invest("first", 30_000_000),
+             invest("second", 30_000_000, proxy("QQQ"))]
+    add("surplus_default_is_the_first_investment", plan(assets=three))
+    add("surplus_named_second_investment", plan(assets=three, surplusAssetId="second",
+                                                monthlyInvestment={"amountKrw": 900_000, "growthPct": 0}))
+    add("surplus_named_fixed_investment", plan(assets=[invest("first", 10_000_000), invest("deposit", 0, fixed(3.5))],
+                                               surplusAssetId="deposit"))
+
+    # A fixed rate: no exchange rate and no return adjustment, on either side of zero.
+    add("fixed_growth_and_adjustment", plan(returnAdjustPct=5, assets=[
+        invest("deposit", 50_000_000, fixed(6)), invest("etf", 50_000_000),
+        pension("falling", 50_000_000, 45, fixed(-3))], expenses=spending(3_400_000)))
+    # Only fixed rates: no asset is used, so neither the exchange rate nor any return is looked at.
+    add("fixed_only_needs_no_series", plan(
+        returnAdjustPct=-2, assets=[invest("deposit", 50_000_000, fixed(3)), pension("irp", 50_000_000, 50, fixed(4), pay=300_000)]),
+        paths=20, trace=[0, 19], mutations=[{"path": ["fx", "usdkrw", i], "value": None} for i in (0, 20, 400, 401)]
+        + [{"path": ["assets", "SPY", "returns", i], "value": None} for i in (100, 101)])
+    # A proxy is the same numbers as 100% of that ETF with no rebalancing; only the warning differs.
+    for name, growth in (("proxy", proxy("SPY")), ("portfolio", portfolio({"SPY": 100}))):
+        add(f"one_etf_as_{name}", plan(growth, returnAdjustPct=1))
+    add("proxy_sgov_is_not_adjusted", plan(proxy("SGOV"), returnAdjustPct=7))
+
+    # Every item rebalances by its own rule, after its own purchases and sales.
+    add("rebalance_per_item", plan(retirementAge=45, endAge=62, surplusAssetId="band", assets=[
+        invest("calendar", 60_000_000, portfolio(MIXED_WEIGHTS, rules["annual"], {"SPY": {"maxPct": 60}})),
+        invest("band", 60_000_000, portfolio(MIXED_WEIGHTS, rules["band_partial"])),
+        pension("composite", 60_000_000, 55, portfolio(MIXED_WEIGHTS, rules["composite_full"]), pay=300_000),
+        pension("interval", 60_000_000, 60, portfolio({"QLD": 50, "SGOV": 50}, rules["interval5"]), pay=200_000,
+                source="employer"),
+        invest("none", 60_000_000, portfolio(MIXED_WEIGHTS))], expenses=spending(3_500_000)), trace=[0, 1, 2, 57])
+    add("twenty_items", plan(assets=[
+        *(invest(f"i{n}", 5_000_000, proxy("SPY") if n % 2 else fixed(n / 4)) for n in range(10)),
+        *(pension(f"p{n}", 5_000_000, 44 + n, pay=50_000, source="household" if n % 2 else "employer") for n in range(10))],
+        expenses=spending(3_800_000)), paths=20, trace=[0])
+    add("default_size_items", plan(endAge=95, retirementAge=55, surplusAssetId="etf", assets=[
+        invest("etf", 100_000_000, portfolio(MIXED_WEIGHTS, rules["composite_partial"])),
+        invest("deposit", 30_000_000, fixed(3)),
+        pension("irp", 40_000_000, 55, portfolio({"SPY": 60, "SGOV": 40}, rules["annual"]), pay=500_000),
+        pension("company", 50_000_000, 60, proxy("SCHD"), pay=400_000, source="employer", rise=3)]),
+        paths=DEFAULT_PATHS, trace=[0, 1, 2499, 4999])
+
     # Refusals, with their reason, path and gaps.
     def refused(case_id: str, expect: str, the_plan: Any = None, **rest: Any) -> None:
         add(case_id, plan() if the_plan is None else the_plan, expect, paths=2, trace=None, **rest)
@@ -1034,10 +1322,9 @@ def build_cases() -> list[dict]:
     refused("no_paths", "invalid_options", options={"paths": 0, "seed": 1})
     refused("options_unknown_key", "invalid_options", options={"paths": 2, "seed": 1, "note": 1})
     refused("trace_path_twice", "invalid_options", options={"paths": 2, "seed": 1, "tracePaths": [1, 0, 1]})
-    refused("closed_option", "unsupported_field", options={"paths": 2, "seed": 1, "retirementSearch": False})
+    refused("closed_option", "unsupported_field", options={"paths": 2, "seed": 1, "cashflow": False})
     refused("closed_tax", "unsupported_field", plan(tax={}))
-    refused("closed_second_asset", "unsupported_field", plan(assets=[plan()["assets"][0], {}]))
-    refused("closed_growth", "unsupported_field", plan({"kind": "fixed", "annualRatePct": 3}))
+    refused("closed_cost_basis", "unsupported_field", plan(assets=[invest("a", 1, costBasisKrw=1)]))
     refused("newer_version", "unsupported_version", plan(schemaVersion=2))
     refused("first_unknown_key_in_input_order", "invalid_plan", plan(zeta=1, alpha=2))
     refused("declared_field_before_unknown_key", "invalid_plan", plan(note=1, expenses=[{"id": "a", "name": "a", "monthlyKrw": -1}]))
@@ -1050,12 +1337,66 @@ def build_cases() -> list[dict]:
     refused("bad_rule", "invalid_rule", plan(portfolio({"SPY": 100}, {"kind": "interval", "months": 0})))
     refused("bad_bounds", "invalid_bounds", plan(portfolio(MIXED_WEIGHTS, rules["band_full"], {"SPY": {"maxPct": 39}})))
 
+    def item_refused(case_id: str, expect: str, *items: Any, **changes: Any) -> None:
+        refused(case_id, expect, plan(assets=list(items), **changes))
+
+    def without(item: dict, key: str) -> dict:
+        return {name: value for name, value in item.items() if name != key}
+
+    irp = pension("irp", 1, 55)
+    item_refused("item_not_an_object", "invalid_plan", invest("a", 1), [])
+    item_refused("second_item_empty", "invalid_plan", invest("a", 1), {})
+    item_refused("item_kind_unknown", "invalid_plan", {**irp, "kind": "house"})
+    item_refused("first_faulty_item_first", "invalid_plan", invest("a", -1), invest("b", 1, portfolio({"ZZZ": 100})))
+    item_refused("second_item_weights", "invalid_weights", invest("a", 1), pension("b", 1, 55, portfolio({"SPY": 99})))
+    item_refused("same_id_on_both_kinds", "invalid_plan", invest("a", 1), pension("a", 1, 55))
+    item_refused("twenty_one_items", "invalid_plan", *({} for _ in range(21)))
+    item_refused("pension_without_access_age", "invalid_plan", without(irp, "accessAge"))
+    item_refused("access_age_null", "invalid_plan", {**irp, "accessAge": None})
+    item_refused("access_age_not_whole", "invalid_plan", {**irp, "accessAge": 55.5})
+    item_refused("access_age_over_120", "invalid_plan", {**irp, "accessAge": 121})
+    item_refused("growth_before_access_age", "unknown_asset", without({**irp, "growth": proxy("ZZZ")}, "accessAge"))
+    item_refused("access_age_before_cost_basis", "invalid_plan", without({**irp, "costBasisKrw": 1}, "accessAge"))
+    item_refused("pension_with_cost_basis", "invalid_plan", {**irp, "costBasisKrw": 1})
+    item_refused("investment_with_access_age", "invalid_plan", invest("a", 1, accessAge=55))
+    item_refused("investment_with_contribution", "invalid_plan", invest("a", 1, contribution={"monthlyKrw": 1, "source": "household"}))
+    item_refused("closed_cost_basis_before_access_age", "unsupported_field", invest("a", 1, accessAge=55, costBasisKrw=1))
+
+    paying = {"monthlyKrw": 1, "source": "household"}
+    for name, value in (
+        ("null", None), ("not_an_object", 5), ("without_amount", {"source": "bank"}), ("without_source", {"monthlyKrw": 1}),
+        ("bad_source", {**paying, "source": "company"}), ("rise_out_of_range", {**paying, "growthPct": 51}),
+        ("unknown_key", {**paying, "to": 60}),
+    ):
+        item_refused(f"contribution_{name}", "invalid_plan", {"note": 1, **irp, "contribution": value})
+
+    for name, expect, growth in (
+        ("proxy_unknown_asset", "unknown_asset", {**proxy("ZZZ"), "note": 1}),
+        ("proxy_without_asset", "invalid_plan", {"kind": "proxy"}),
+        ("proxy_asset_not_a_string", "invalid_plan", {"kind": "proxy", "assetId": 3}),
+        ("proxy_with_weights", "invalid_plan", {**proxy("SPY"), "weights": {"SPY": 100}}),
+        ("proxy_with_a_rule", "invalid_plan", {**proxy("SPY"), "rebalance": {"kind": "none"}}),
+        ("fixed_without_rate", "invalid_plan", {"kind": "fixed"}),
+        ("fixed_rate_out_of_range", "invalid_plan", fixed(-50.5)),
+        ("fixed_with_asset", "invalid_plan", {**fixed(1), "assetId": "SPY"}),
+        ("portfolio_with_asset", "invalid_plan", {**portfolio({"SPY": 100}), "assetId": "SPY"}),
+    ):
+        item_refused(f"growth_{name}", expect, pension("irp", 1, 55, growth))
+    item_refused("surplus_names_a_pension", "invalid_plan", invest("a", 1), irp, surplusAssetId="irp")
+    item_refused("surplus_names_nothing", "invalid_plan", irp, surplusAssetId="other")
+
     def holes(*path: Any, rows: range) -> list[dict]:
         return [{"path": [*path, i], "value": None} for i in rows]
 
     refused("gaps_in_plan_order", "null_gap", plan(portfolio({"QQQ": 50, "SPY": 50})), mutations=[
         *holes("assets", "SPY", "returns", rows=range(100, 103)), *holes("assets", "QQQ", "returns", rows=range(500, 501)),
         *holes("assets", "QQQ", "returns", rows=range(900, 902)), *holes("fx", "usdkrw", rows=range(2000, 2030))])
+    # Gaps follow the order the ETFs first appear in, across items; a zero weight does not count as appearing.
+    refused("gaps_across_items", "null_gap", plan(assets=[
+        invest("a", 1, portfolio({"GLD": 0, "SPY": 100})), pension("b", 1, 55, proxy("GLD")), invest("c", 1, fixed(1)),
+        invest("d", 0, portfolio({"QQQ": 50, "SPY": 50}))]), mutations=[
+        *holes("assets", "QQQ", "returns", rows=range(100, 101)), *holes("assets", "GLD", "returns", rows=range(200, 202)),
+        *holes("assets", "SPY", "returns", rows=range(300, 301)), *holes("fx", "usdkrw", rows=range(2000, 2030))])
     two_months = ["2000-01-03", "2000-02-01"]
     refused("no_material", "insufficient_history", mutations=[
         {"path": ["dates"], "value": two_months},
@@ -1068,6 +1409,119 @@ def build_cases() -> list[dict]:
     refused("broken_dataset", "invalid_dataset", mutations=[{"path": ["assets", "SPY", "returns", 5], "value": -2}])
     add("overflow", plan(), "non_finite_result", paths=40, trace=None,
         mutations=[{"path": ["assets", "SPY", "returns", i], "value": 1e300} for i in (200, 201)])
+
+    # Financial independence (#132): every case above already compares `fi`; these put one rule each to the test.
+    def money(amount: float) -> dict:
+        return {"amountKrw": amount, "annualRatePct": 0}
+
+    def flat(monthly: float, **changes: Any) -> dict:
+        """No prices, no interest, one fixed-rate item: the point where the target is met is the same on every path."""
+        base: dict[str, Any] = {"inflationPct": 0, "cash": money(500_000_000), "incomes": [], "fiMultiple": 1,
+                                "assets": [invest("deposit", 2_000_000, fixed(0))], "expenses": spending(monthly)}
+        base.update(changes)
+        return plan(**base)
+
+    add("fi_next_step_spending", flat(100_000, assets=[invest("deposit", 1_500_000, fixed(0))],
+                                      expenses=[*spending(100_000), {"id": "care", "name": "care", "monthlyKrw": 100_000, "to": 42}]),
+        paths=3, trace=[0])
+    # 'retirement' is the judged point plus one, on both ends, whatever the plan's retirement age.
+    add("fi_spending_to_retirement", flat(100_000, expenses=[
+        *spending(100_000), {"id": "work", "name": "work", "monthlyKrw": 500_000, "to": "retirement"}]), paths=3, trace=[0])
+    add("fi_spending_from_retirement", flat(100_000, expenses=[
+        *spending(100_000), {"id": "later", "name": "later", "monthlyKrw": 200_000, "from": "retirement"}]), paths=3, trace=[0])
+    add("fi_investment_items_only", flat(100_000, assets=[
+        invest("a", 500_000, fixed(0)), invest("b", 400_000, fixed(0)), pension("open", 5_000_000, 40, fixed(0))]),
+        paths=3, trace=[0])
+    add("fi_sums_investment_items", flat(100_000, assets=[invest("a", 700_000, fixed(0)), invest("b", 700_000, fixed(0))]),
+        paths=3, trace=[0])
+    # T is 12: 100,000 a month from nothing first holds the target of about 1,150,000 at point T, which is not judged.
+    add("fi_only_at_the_last_point", flat(100_000, currentAgeMonths=0, endAge=41, retirementAge=41, cash=money(0),
+                                         fiMultiple=0.9583333333333334, assets=[invest("deposit", 0, fixed(0))],
+                                         incomes=salary(200_000)), paths=3, trace=[0])
+    # Three shares of 1,498,008 add up to one ulp less than 12 x 124,834: only the 1 - 1e-12 of 10.13 reaches it.
+    add("fi_one_ulp_below", flat(124_834, assets=[invest("etf", 1_498_008, portfolio({"SPY": 15, "QQQ": 15, "SGOV": 70}))]),
+        paths=3, trace=[0])
+    add("fi_reached_then_failed", flat(1_000_000, fiMultiple=0.1, cash=money(0), endAge=42, retirementAge=42), paths=3, trace=[0])
+    add("fi_no_spending_until_later", flat(100_000, expenses=spending(100_000, **{"from": 43})), paths=3, trace=[0])
+    add("fi_no_spending_at_all", flat(100_000, expenses=[], fiMultiple=1000), paths=3, trace=[0])
+    add("fi_income_stays_in", flat(100_000, assets=[invest("deposit", 1_000_000, fixed(0))], monthlyInvestment={"amountKrw": 0},
+                                   incomes=[{"id": "p", "name": "p", "kind": "pension", "monthlyKrw": 60_000}]),
+        paths=3, trace=[0])
+    # The target itself: 25 x 12 x 3,000,000 is what is held, so the 1 - 1e-12 of 10.13 is all that is between them.
+    add("fi_exactly_the_multiple", flat(3_000_000, fiMultiple=25, assets=[invest("deposit", 900_000_000, fixed(0))]),
+        paths=3, trace=[0])
+    # Paths reach at different points, some never: pNNStep counts all paths.
+    add("fi_spread_over_paths", plan(portfolio({"QLD": 60, "SPY": 40}, rules["annual"]), fiMultiple=9, endAge=60,
+                                     retirementAge=55, returnAdjustPct=-1,
+                                     expenses=[{"id": "living", "name": "생활비", "monthlyKrw": 2_200_000},
+                                               {"id": "school", "name": "학비", "monthlyKrw": 900_000, "to": 47, "growthPct": 6}]),
+        paths=160, trace=[0, 1, 57])
+
+    # The retirement search (#132). Each candidate age is a whole run, twice, so these are short and have few paths.
+    def searched(case_id: str, the_plan: dict, paths: int = 40, trace: list[int] | None = None, search: bool = True,
+                 seed: int = DEFAULT_SEED) -> None:
+        options: dict[str, Any] = {"paths": paths, "seed": seed, "retirementSearch": search}
+        if trace is not None:
+            options["tracePaths"] = trace
+        add(case_id, the_plan, options=options)
+
+    def short(**changes: Any) -> dict:
+        base: dict[str, Any] = {"endAge": 48, "retirementAge": 46, "cash": money(5_000_000)}
+        base.update(changes)
+        return plan(**base)
+
+    mixed = portfolio(MIXED_WEIGHTS, rules["composite_partial"])
+    searched("retirement_search_mixed", short(amount=200_000_000, growth=mixed), paths=80, trace=[0, 57])
+    searched("retirement_search_off", short(amount=200_000_000, growth=mixed), search=False)
+    # successes*100 >= pct*paths at equality: fixed rates, so every path of a candidate ends alike.
+    searched("retirement_search_every_path_needed", flat(
+        100_000, endAge=45, retirementAge=45, successThresholdPct=100, cash=money(3_000_000), assets=[],
+        incomes=salary(200_000)), paths=3)
+    searched("retirement_search_none", short(amount=1_000_000, expenses=spending(9_000_000), successThresholdPct=1))
+    searched("retirement_search_possible_now", short(amount=900_000_000, retirementAge=48))
+    # A later candidate fails while an earlier one holds: the bridge income is there only for who retires before 41.
+    searched("retirement_search_later_candidate_fails", flat(
+        100_000, endAge=44, retirementAge=44, cash=money(1_000_000), assets=[], incomes=[
+            *salary(200_000),
+            {"id": "bridge", "name": "bridge", "kind": "other", "monthlyKrw": 600_000, "from": "retirement", "to": 41}]),
+        paths=3)
+    # The household pays into a locked pension up to the candidate, not up to the plan's own retirement (now).
+    searched("retirement_search_household_contribution", flat(
+        100_000, endAge=43, retirementAge=40, cash=money(1_050_000), incomes=salary(300_000),
+        assets=[pension("irp", 0, 100, fixed(0), pay=150_000)]), paths=3)
+    # Everything that hangs on the candidate at once, with a locked pension and both contributions.
+    searched("retirement_search_moves_what_hangs_on_it", short(
+        currentAgeMonths=7, successThresholdPct=60, amount=60_000_000, growth=None,
+        incomes=[*salary(4_000_000, growthPct=3), {"id": "after", "name": "after", "kind": "other", "monthlyKrw": 800_000,
+                                                   "from": "retirement", "to": 45},
+                 {"id": "public", "name": "public", "kind": "pension", "monthlyKrw": 700_000, "from": 46}],
+        expenses=[*spending(2_000_000), {"id": "work", "name": "work", "monthlyKrw": 900_000, "to": "retirement"},
+                  {"id": "later", "name": "later", "monthlyKrw": 500_000, "from": "retirement", "growthPct": 4}]),
+        trace=[0])
+    searched("retirement_search_pensions", short(amount=20_000_000, successThresholdPct=80, assets=[
+        invest("etf", 40_000_000, proxy("SPY")),
+        pension("locked", 100_000_000, 45, proxy("QQQ"), pay=800_000),
+        pension("company", 30_000_000, 43, fixed(3), pay=500_000, source="employer", rise=5)],
+        expenses=spending(2_800_000)))
+    searched("retirement_search_lowered_apart", short(amount=170_000_000, growth=portfolio({"SPY": 100}), endAge=50,
+                                                      returnAdjustPct=8, successThresholdPct=75,
+                                                      expenses=spending(2_700_000)), paths=80)
+    # One month left: the only candidate is the current age, and its step(a) is before step 1.
+    searched("retirement_search_one_month", short(currentAgeMonths=11, endAge=41, retirementAge=41), paths=3)
+
+    refused("retirement_search_null", "invalid_options", options={"paths": 2, "seed": 1, "retirementSearch": None})
+    refused("retirement_search_not_boolean", "invalid_options", options={"paths": 2, "seed": 1, "retirementSearch": 1})
+    refused("seed_before_retirement_search", "invalid_options", options={"retirementSearch": "true", "seed": -1, "paths": 2})
+    refused("retirement_search_before_trace_paths", "invalid_options",
+            options={"paths": 2, "seed": 1, "tracePaths": [5], "retirementSearch": "true"})
+    refused("retirement_search_before_unknown_key", "invalid_options",
+            options={"note": 1, "paths": 2, "seed": 1, "retirementSearch": 0})
+    refused("retirement_search_before_closed_cashflow", "invalid_options",
+            options={"paths": 2, "seed": 1, "retirementSearch": 0, "cashflow": True})
+    refused("closed_scenarios_before_retirement_search", "unsupported_field",
+            options={"paths": 2, "seed": 1, "scenarioIds": [], "retirementSearch": 0})
+    refused("retirement_search_before_plan", "invalid_options", plan(note=1),
+            options={"paths": 2, "seed": 1, "retirementSearch": []})
     return cases
 
 

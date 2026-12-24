@@ -123,10 +123,43 @@ pub struct Trace {
     pub steps: Vec<TraceStep>,
 }
 
+/// One candidate retirement age and the share of paths that last to the end age with it (10.12).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AgeSuccess {
+    pub age: i64,
+    pub success: Probability,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RetirementSearch {
+    pub threshold_pct: f64,
+    /// The first candidate that reaches the threshold; `None` when no candidate does.
+    pub earliest_age: Option<i64>,
+    pub by_age: Vec<AgeSuccess>,
+}
+
+/// When the investments first cover `multiple` years of spending (10.13). A step is a point of the plan.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FinancialIndependence {
+    pub multiple: f64,
+    pub reached_paths: usize,
+    #[serde(rename = "p25Step")]
+    pub p25_step: Option<usize>,
+    #[serde(rename = "p50Step")]
+    pub p50_step: Option<usize>,
+    #[serde(rename = "p75Step")]
+    pub p75_step: Option<usize>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Run {
     pub success: Probability,
     pub rows: Vec<Row>,
+    pub fi: FinancialIndependence,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retirement: Option<RetirementSearch>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub traces: Option<Vec<Trace>>,
 }
@@ -184,7 +217,7 @@ fn forecast(
     let plan = input::plan(plan, dataset)?;
     let months = material::Months::of(dataset)?;
     let factors = months.factors(dataset, &plan.asset_ids)?;
-    let timeline = simulate::Timeline::new(&plan);
+    let timeline = simulate::Timeline::new(&plan, plan.retirement_age);
     let run = |adjust_pct: f64| {
         simulate::run(&simulate::Input {
             plan: &plan,
@@ -211,7 +244,7 @@ fn forecast(
     })
 }
 
-/// 10.10. The codes of the fields this scope cannot take yet (`fixed_return`, `proxy_asset`, tax) are not reachable.
+/// 10.10. The codes of the fields this scope cannot take yet (tax) are not reachable.
 fn warnings(plan: &input::Plan, months: usize) -> Vec<ForecastWarning> {
     let mut out = Vec::new();
     let mut add = |code, message: &str| {
@@ -230,7 +263,26 @@ fn warnings(plan: &input::Plan, months: usize) -> Vec<ForecastWarning> {
     }
     for item in &plan.assets {
         use crate::simulate::Rule;
-        match item.rule {
+        let input::Growth::Mix {
+            rule,
+            bounds,
+            proxy,
+            ..
+        } = &item.growth
+        else {
+            add(
+                "fixed_return",
+                "고정 수익률 자산은 오르내림이 빠져 위험이 작게 보입니다.",
+            );
+            continue;
+        };
+        if *proxy {
+            add(
+                "proxy_asset",
+                "대체 가정: 데이터가 없는 자산을 ETF 하나로 대신해 계산했습니다.",
+            );
+        }
+        match rule {
             Rule::Band { .. } => add(
                 "band_month_end",
                 "밴드 규칙은 월말에만 판정하고 실행합니다. 달 안의 이탈은 보이지 않습니다.",
@@ -241,8 +293,11 @@ fn warnings(plan: &input::Plan, months: usize) -> Vec<ForecastWarning> {
             ),
             _ => {}
         }
-        let banded = matches!(item.rule, Rule::Band { .. } | Rule::Composite { .. });
-        if !banded && item.has_bounds() {
+        let banded = matches!(rule, Rule::Band { .. } | Rule::Composite { .. });
+        let bounded = bounds
+            .iter()
+            .any(|b| b.min_pct.is_some() || b.max_pct.is_some());
+        if !banded && bounded {
             add(
                 "bounds_unused",
                 "종목별 상하한은 밴드·복합 규칙에서만 쓰입니다. 이 규칙에서는 적용하지 않았습니다.",
