@@ -1,0 +1,253 @@
+//! The forecast ("전망"): a life plan projected month by month over resampled history (docs/CONTRACT.md section 10).
+//!
+//! [`run_forecast`] takes the plan and the options as loose JSON, because which violation is reported first depends on
+//! the declared field order (10.4). It never returns a partial result.
+
+use serde::Serialize;
+
+use crate::dataset::PreparedDataset;
+
+mod input;
+mod material;
+mod simulate;
+mod stats;
+
+pub use stats::{Bands, Probability};
+
+/// Why a forecast was refused (10.4). The values the current scope cannot produce (`crash_unavailable`) are not here yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ForecastFailureReason {
+    InvalidDataset,
+    InvalidOptions,
+    UnsupportedVersion,
+    InvalidPlan,
+    UnsupportedField,
+    InvalidWeights,
+    UnknownAsset,
+    InvalidRule,
+    InvalidBounds,
+    InsufficientHistory,
+    NullGap,
+    NonFiniteResult,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GapSeries {
+    Asset,
+    Fx,
+}
+
+/// One run of null rows inside the material; `id` is an asset id or `usdkrw`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MaterialGap {
+    pub series: GapSeries,
+    pub id: String,
+    pub start: String,
+    pub end: String,
+    pub days: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ForecastFailure {
+    pub reason: ForecastFailureReason,
+    pub path: Option<String>,
+    pub message: String,
+    pub gaps: Vec<MaterialGap>,
+}
+
+impl ForecastFailure {
+    pub(crate) fn new(
+        reason: ForecastFailureReason,
+        path: Option<&str>,
+        message: impl Into<String>,
+    ) -> Self {
+        ForecastFailure {
+            reason,
+            path: path.map(String::from),
+            message: message.into(),
+            gaps: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Material {
+    pub first_month: String,
+    pub last_month: String,
+    pub months: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ForecastWarning {
+    pub code: &'static str,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Row {
+    pub step: usize,
+    pub month: String,
+    pub age_months: i64,
+    pub price_level: f64,
+    pub failed_paths: usize,
+    pub spendable_krw: Bands,
+    pub investment_krw: Bands,
+    pub principal_krw: Bands,
+    pub net_worth_krw: Bands,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TraceStep {
+    pub step: usize,
+    pub material: Option<String>,
+    pub inflow_krw: f64,
+    pub outflow_krw: f64,
+    pub tax_krw: f64,
+    pub cash_krw: f64,
+    pub assets_krw: Vec<f64>,
+    pub spendable_krw: f64,
+    pub net_worth_krw: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Trace {
+    pub path: usize,
+    pub block_starts: Vec<usize>,
+    pub failed_step: Option<usize>,
+    pub steps: Vec<TraceStep>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Run {
+    pub success: Probability,
+    pub rows: Vec<Row>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub traces: Option<Vec<Trace>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScenarioRun {
+    pub status: &'static str,
+    pub scenario_id: Option<String>,
+    /// The plan's own `returnAdjustPct`.
+    pub main: Run,
+    /// `returnAdjustPct` minus two percentage points, always computed with it.
+    pub lowered: Run,
+    pub warnings: Vec<ForecastWarning>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ForecastResult {
+    pub paths: usize,
+    pub seed: u64,
+    pub material: Material,
+    pub base: ScenarioRun,
+    /// Empty until scenarios open (#134).
+    pub scenarios: Vec<ScenarioRun>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "status", rename_all = "lowercase")]
+pub enum ForecastOutcome {
+    Ok(Box<ForecastResult>),
+    Failure(Box<ForecastFailure>),
+}
+
+/// How far `lowered` moves `returnAdjustPct`.
+const LOWERED_BY_PCT: f64 = 2.0;
+
+pub fn run_forecast(
+    dataset: &PreparedDataset,
+    plan: &serde_json::Value,
+    options: &serde_json::Value,
+) -> ForecastOutcome {
+    match forecast(dataset, plan, options) {
+        Ok(result) => ForecastOutcome::Ok(Box::new(result)),
+        Err(failure) => ForecastOutcome::Failure(Box::new(failure)),
+    }
+}
+
+fn forecast(
+    dataset: &PreparedDataset,
+    plan: &serde_json::Value,
+    options: &serde_json::Value,
+) -> Result<ForecastResult, ForecastFailure> {
+    // 10.4: the dataset is already checked (`PreparedDataset`), then options, version and plan, then the material.
+    let options = input::options(options)?;
+    let plan = input::plan(plan, dataset)?;
+    let months = material::Months::of(dataset)?;
+    let factors = months.factors(dataset, &plan.asset_ids)?;
+    let timeline = simulate::Timeline::new(&plan);
+    let run = |adjust_pct: f64| {
+        simulate::run(&simulate::Input {
+            plan: &plan,
+            timeline: &timeline,
+            factors: &factors,
+            options: &options,
+            adjust_pct,
+        })
+    };
+    let main = run(plan.return_adjust_pct)?;
+    let lowered = run(plan.return_adjust_pct - LOWERED_BY_PCT)?;
+    Ok(ForecastResult {
+        paths: options.paths,
+        seed: options.seed,
+        material: months.summary(),
+        base: ScenarioRun {
+            status: "ok",
+            scenario_id: None,
+            main,
+            lowered,
+            warnings: warnings(&plan, months.len()),
+        },
+        scenarios: Vec::new(),
+    })
+}
+
+/// 10.10. The codes of the fields this scope cannot take yet (`fixed_return`, `proxy_asset`, tax) are not reachable.
+fn warnings(plan: &input::Plan, months: usize) -> Vec<ForecastWarning> {
+    let mut out = Vec::new();
+    let mut add = |code, message: &str| {
+        if !out.iter().any(|w: &ForecastWarning| w.code == code) {
+            out.push(ForecastWarning {
+                code,
+                message: String::from(message),
+            });
+        }
+    };
+    if months < 120 {
+        add(
+            "short_history",
+            "과거 재추출의 재료가 10년보다 짧습니다. 결과를 믿기 어렵습니다.",
+        );
+    }
+    for item in &plan.assets {
+        use crate::simulate::Rule;
+        match item.rule {
+            Rule::Band { .. } => add(
+                "band_month_end",
+                "밴드 규칙은 월말에만 판정하고 실행합니다. 달 안의 이탈은 보이지 않습니다.",
+            ),
+            Rule::Composite { .. } => add(
+                "composite_month_end",
+                "복합 규칙은 월말에만 판정하고, 1·7월 복원은 6·12월 말로 옮깁니다.",
+            ),
+            _ => {}
+        }
+        let banded = matches!(item.rule, Rule::Band { .. } | Rule::Composite { .. });
+        if !banded && item.has_bounds() {
+            add(
+                "bounds_unused",
+                "종목별 상하한은 밴드·복합 규칙에서만 쓰입니다. 이 규칙에서는 적용하지 않았습니다.",
+            );
+        }
+    }
+    out
+}

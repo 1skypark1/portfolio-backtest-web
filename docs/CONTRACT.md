@@ -1116,7 +1116,7 @@ interface MarketSeries {
 
 인생 계획 하나로 앞으로의 재무 상태를 계산한다. 용어는 [GLOSSARY "전망"](../GLOSSARY.md#전망)을 따른다. 이 절만 읽고 엔진을 보지 않아도 같은 숫자를 낼 수 있어야 한다. 필드나 규칙을 바꾸려면 이 절을 먼저 고친다.
 
-> **구현 상태:** 계약만 있다. #129(포트폴리오 하나, 월 저축, 은퇴 후 생활비) → #130(독립 계산기 대조) → #131(여러 항목) → #132(은퇴 가능 시점) → #133(세금) → #134(시나리오, 폭락) → #135(주택), #136(현금흐름) 순서로 구현한다. 아직 계산하지 못하는 필드가 입력에 있으면 무시하지 않고 `unsupported_field`로 거절한다(§10.4).
+> **구현 상태:** #129까지 있다(`crates/pbl-engine/src/forecast`, wasm `Engine.forecast`, 전망 탭). #129(포트폴리오 하나, 월 저축, 은퇴 후 생활비) → #130(독립 계산기 대조) → #131(여러 항목) → #132(은퇴 가능 시점) → #133(세금) → #134(시나리오, 폭락) → #135(주택), #136(현금흐름) 순서로 구현한다. 아직 계산하지 못하는 필드가 입력에 있으면 무시하지 않고 `unsupported_field`로 거절한다(§10.4).
 
 ### 10.1 범위와 단위
 
@@ -1128,7 +1128,7 @@ interface MarketSeries {
 ### 10.2 입력
 
 ```ts
-// Rust: run_forecast(&PreparedDataset, plan, &ForecastOptions) -> ForecastOutcome
+// Rust: run_forecast(&PreparedDataset, plan_json, options_json) -> ForecastOutcome (10.4의 판정 순서 때문에 둘 다 JSON 값)
 // 브라우저: wasm `Engine.forecast(plan_json, options_json)`(src/engine-client). 실험실과 다른 Worker에서 돈다
 runForecast(dataset, plan: LifePlan, options: ForecastOptions): ForecastResult | ForecastFailure
 
@@ -1581,6 +1581,13 @@ interface YearFlows { incomeKrw: number; spendingKrw: number; loanKrw: number; h
 
 12. **`tracePaths: []`** 이면 `traces`는 `[]`이고, 옵션이 없을 때만 `traces`가 없다.
 13. **허용 오차는 필드로 고른다.** JSON에 `1`로 적혀 있어도 `value`나 `priceLevel`은 수의 허용 오차를 쓴다. 정확히 비교하는 정수 필드는 `step`, `path`(경로 번호), `paths`, `seed`, `months`, `ageMonths`, `failedPaths`, `failedStep`, `successes`, `purchaseShortfallPaths`, `reachedPaths`, `pNNStep`, `earliestAge`, `age`, `year`, `days`, `blockStarts`다.
+
+14~17은 첫 엔진(#129)에서 정했다.
+
+14. **빈 `bounds`.** `bounds_unused`는 §4처럼 `minPct`나 `maxPct`가 하나라도 있을 때만 낸다. `bounds: {}`는 경고가 없다.
+15. **유한성 검사의 범위.** 백분위에 가려지는 NaN·무한대가 있으므로, 행에 들어가는 경로별 값(기록을 요청한 경로는 `steps`의 값도)을 모두 본다. 하나라도 유한하지 않으면 `non_finite_result`다.
+16. **아직 열지 않은 `kind` 값**(`pension`, `proxy`, `fixed`)의 `unsupported_field`는 `….kind`의 경로다. 그 항목의 뒤 필드는 보지 않는다. 둘째 `assets` 항목은 내용을 보지 않고 `assets[1]`이다.
+17. **기본 `surplusAssetId`.** 없고 `investment` 항목도 없으면 남는 돈은 모두 현금이다.
 
 ### 10.19 한계와 가정
 

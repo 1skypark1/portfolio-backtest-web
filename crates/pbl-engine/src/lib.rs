@@ -1,4 +1,4 @@
-//! Portfolio backtest engine, written from docs/CONTRACT.md sections 2-4.
+//! Portfolio backtest engine, written from docs/CONTRACT.md sections 2-4; [`forecast`] follows section 10.
 //!
 //! * [`PreparedDataset`] validates a dataset once (CONTRACT "데이터셋 검사") and is read-only afterwards, so one instance
 //!   serves any number of runs.
@@ -13,6 +13,7 @@
 pub mod calendar;
 pub mod dataset;
 pub mod engine;
+pub mod forecast;
 pub mod metrics;
 pub mod rebalance;
 pub mod simulate;
@@ -22,4 +23,5 @@ pub mod types;
 
 pub use dataset::{DatasetError, PreparedDataset};
 pub use engine::{compare_backtests, run_backtest};
+pub use forecast::{ForecastOutcome, run_forecast};
 pub use types::*;
