@@ -63,11 +63,13 @@ export interface SyncState {
   other: Stored | null
   /** The gateway holds a document that is not opened, and so is not written over. */
   locked: { version: number; reason: Refusal; paths: string[] } | null
-  /**
-   * Writes that got no answer: each could still arrive while the gateway is at its `base`. `text` null is a delete. A
-   * write with base 0 (nothing saved) is kept for good, because the version is 0 again after every delete.
-   */
+  /** Writes that got no answer: each could still arrive while the gateway is at `base`. `text` null is a delete. */
   pending: { base: number; text: string | null }[]
+  /**
+   * First saves (base 0) not seen to have arrived. The version is 0 again after every delete, so they are remembered
+   * past everything else, and count only while nothing is saved.
+   */
+  firsts: string[]
   op: Op | null
   seq: number
   note: Note | null
@@ -91,7 +93,7 @@ export type Request = { type: 'get'; id: number } | { type: 'put'; id: number; v
 export type Step = [SyncState, Request | null]
 
 export function initialState(month: string, form: ForecastForm = EMPTY_FORM): SyncState {
-  return { form, month, generation: 0, link: 'unchecked', base: null, other: null, locked: null, pending: [], op: null, seq: 0, note: null }
+  return { form, month, generation: 0, link: 'unchecked', base: null, other: null, locked: null, pending: [], firsts: [], op: null, seq: 0, note: null }
 }
 
 export const localText = (state: SyncState): string => documentText(state.form, state.month)
@@ -101,21 +103,21 @@ export function isDirty(state: SyncState): boolean {
   return state.base !== null && state.base.text !== null ? localText(state) !== state.base.text : !isPristine(state.form)
 }
 
-/** The unanswered writes that could still arrive, the gateway being where the screen last saw it. */
-export const outstanding = (state: SyncState): SyncState['pending'] => state.pending.filter((w) => w.base === (state.base?.version ?? 0))
+/** Whether a write with no answer could still change what the gateway holds. */
+export const isUnsure = (state: SyncState): boolean => state.pending.length > 0 || (state.base?.version === 0 && state.firsts.length > 0)
 
 /** Whether taking other content over the screen's needs a yes: what is typed is not known to be kept anywhere. */
 export const replaceNeedsAsking = (state: SyncState): boolean => !isPristine(state.form) && !isSaved(state)
 
 export function isSaved(state: SyncState): boolean {
   const { link, op, base, other, locked } = state
-  return link === 'ready' && op === null && other === null && locked === null && outstanding(state).length === 0 && base !== null && base.text !== null && base.text === localText(state)
+  return link === 'ready' && op === null && other === null && locked === null && !isUnsure(state) && base !== null && base.text !== null && base.text === localText(state)
 }
 
 export function canSave(state: SyncState): boolean {
   const { link, op, base, other, locked } = state
   if (link !== 'ready' || op !== null || other !== null || locked !== null || base === null) return false
-  return isDirty(state) || outstanding(state).length > 0
+  return isDirty(state) || isUnsure(state)
 }
 
 /** The version a delete would name, or null when there is nothing to delete or the owner has to choose first. */
@@ -161,8 +163,8 @@ export function step(state: SyncState, event: SyncEvent): Step {
     case 'saved': {
       const op = state.op
       if (op?.id !== event.id || op.kind !== 'save') return [state, null]
-      // Every earlier write but a first save (base 0) names an older version now, so none of those can arrive any more.
-      return [{ ...state, link: 'ready', op: null, base: { version: event.version, text: op.text }, other: null, locked: null, pending: state.pending.filter((w) => w.base === 0), note: null }, null]
+      // Every earlier write named an older version now, so none of them can arrive while something is saved.
+      return [{ ...state, link: 'ready', op: null, base: { version: event.version, text: op.text }, other: null, locked: null, pending: [], note: null }, null]
     }
     case 'deleted':
       if (state.op?.id !== event.id || state.op.kind !== 'delete') return [state, null]
@@ -212,23 +214,26 @@ function failed(state: SyncState, op: Op, failure: Failure): Step {
   const unknown = failure.status !== 409
   const id = state.seq + 1
   const pending = unknown ? [...state.pending, { base: op.base, text: op.kind === 'save' ? op.text : null }] : state.pending
-  return [{ ...state, pending, seq: id, op: { id, kind: 'verify', after: op.kind, base: op.base } }, { type: 'get', id }]
+  const firsts = unknown && op.kind === 'save' && op.base === 0 ? [...state.firsts, op.text] : state.firsts
+  return [{ ...state, pending, firsts, seq: id, op: { id, kind: 'verify', after: op.kind, base: op.base } }, { type: 'get', id }]
 }
 
 /** The gateway was read: decide what that means for the screen. */
 function resolve(state: SyncState, op: Op, snapshot: Snapshot): SyncState {
   const stored: Stored = { version: snapshot.version, text: snapshot.plan === null ? null : JSON.stringify(snapshot.plan) }
   // Is this what one of the unanswered writes would have left behind?
-  // only a write that could have arrived from where the screen last saw the gateway: a remembered first save does not
-  // make another device's equal content this screen's
-  const ours = outstanding(state).some((w) => w.base !== stored.version && w.text === stored.text)
-  const pending = state.pending.filter((w) => w.base === stored.version || w.base === 0)
+  // a remembered first save explains new content only where the screen last saw nothing saved
+  const fromNothing = (state.base?.version ?? 0) === 0
+  const arrivedFirst = fromNothing && stored.text !== null && state.firsts.includes(stored.text)
+  const ours = arrivedFirst || state.pending.some((w) => w.base !== stored.version && w.text === stored.text)
+  const pending = state.pending.filter((w) => w.base === stored.version)
+  const firsts = arrivedFirst ? state.firsts.filter((text) => text !== stored.text) : state.firsts
   let note: Note | null = null
   // reading again on showing the screen must not wipe what the last load or import had to say
   if (op.kind === 'check') note = state.note?.kind === 'importRefused' ? state.note : pathsNote(state.note)
   else if (op.kind === 'verify' && stored.version === op.base) note = { kind: op.after === 'save' ? 'saveFailed' : 'deleteFailed', code: null }
   else if (op.kind === 'verify' && op.after === 'delete' && stored.text === null) note = { kind: 'deleted' }
-  const next: SyncState = { ...state, link: 'ready', op: null, pending, note, locked: null }
+  const next: SyncState = { ...state, link: 'ready', op: null, pending, firsts, note, locked: null }
 
   const read = snapshot.plan === null ? null : readDocument(snapshot.plan)
   if (read?.kind === 'refused') return { ...next, other: null, locked: { version: stored.version, reason: read.reason, paths: read.paths } }

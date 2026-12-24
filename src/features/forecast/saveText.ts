@@ -2,7 +2,7 @@
 // paths: nothing the owner typed or a file wrote is repeated.
 
 import type { Refusal } from './planDocument'
-import { isDirty, isSaved, outstanding, type Note, type SyncState } from './planSync'
+import { isDirty, isSaved, isUnsure, type Note, type SyncState } from './planSync'
 
 export type Tone = 'ok' | 'warning' | 'critical' | 'muted'
 
@@ -27,7 +27,7 @@ const status = (key: string, tone: Tone, text: string): SaveStatus => ({ key, to
 export function saveStatus(state: SyncState): SaveStatus {
   const { op, link, locked, other, base, note } = state
   if (op) return status(`busy-${op.kind}`, 'muted', BUSY[op.kind]!)
-  const unsure = outstanding(state).length > 0 ? ' 마지막 요청이 반영됐는지 확인하지 못했습니다.' : ''
+  const unsure = isUnsure(state) ? ' 마지막 요청이 반영됐는지 확인하지 못했습니다.' : ''
   if (link === 'anon') return status('anon', 'warning', '로그인하지 않아 저장되지 않습니다. 이 화면을 닫으면 입력이 사라집니다.')
   if (link === 'expired') return status('expired', 'warning', `로그인이 끝났습니다. 저장되지 않습니다. 입력은 이 화면에 그대로 있습니다.${unsure}`)
   if (link === 'offline') return status('offline', 'warning', `게이트웨이에 연결하지 못해 저장되지 않습니다. 입력과 계산은 그대로 됩니다.${unsure}`)
@@ -41,7 +41,7 @@ export function saveStatus(state: SyncState): SaveStatus {
   }
   if (note?.kind === 'saveFailed') return status('save-failed', 'critical', saveFailedText(note.code))
   if (note?.kind === 'deleteFailed') return status('delete-failed', 'critical', `지우지 못했습니다${note.code ? `(${note.code})` : ''}.`)
-  if (outstanding(state).length > 0) return status('unsure', 'warning', '마지막 요청이 반영됐는지 확인하지 못했습니다. 저장을 눌러 다시 저장하세요.')
+  if (isUnsure(state)) return status('unsure', 'warning', '마지막 요청이 반영됐는지 확인하지 못했습니다. 저장을 눌러 다시 저장하세요.')
   if (isSaved(state)) return status('saved', 'ok', '저장됨')
   if (isDirty(state)) return status('unsaved', 'warning', UNSAVED_TEXT)
   return status('none', 'muted', '저장한 인생 계획이 없습니다.')

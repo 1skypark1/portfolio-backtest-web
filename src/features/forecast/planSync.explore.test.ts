@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { documentText, isPristine } from './planDocument'
 import { EMPTY_FORM } from './planModel'
-import { canSave, deletable, initialState, isSaved, localText, outstanding, step, type Request, type SyncEvent, type SyncState } from './planSync'
+import { canSave, deletable, initialState, isSaved, localText, isUnsure, step, type Request, type SyncEvent, type SyncState } from './planSync'
 
 const MONTH = '2026-12'
 /** 0 is the untouched form. */
@@ -108,8 +108,10 @@ function check(w: World, trail: () => string): void {
     if (step(s, event)[0] !== s) fail(`a late "${event.type}" answer was taken`)
   }
   // shown as empty and sure of it: no write of this screen's can still create a file
-  if (!s.op && !s.other && s.link === 'ready' && s.base?.version === 0 && outstanding(s).length === 0) {
-    if (w.net.some((n) => n.answer === null && n.request.type === 'put' && n.request.version === 0)) fail('nothing saved, but an earlier first save can still arrive')
+  if (!s.op && !s.other && s.link === 'ready' && s.base?.version === 0 && !isUnsure(s)) {
+    // Not to be told apart from it: another device saving the very same content looks like that write having arrived.
+    const lookedArrived = (body: string) => Object.values(w.history).some((h) => h.by === 'other' && h.text === body)
+    if (w.net.some((n) => n.answer === null && n.request.type === 'put' && n.request.version === 0 && !lookedArrived(n.request.body))) fail('nothing saved, but an earlier first save can still arrive')
   }
   if (!isSaved(s)) return
   const stored = w.history[s.base!.version]

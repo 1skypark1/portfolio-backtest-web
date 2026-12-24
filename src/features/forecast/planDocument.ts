@@ -278,7 +278,9 @@ function readPortfolio(r: Reader, growth: Obj, path: string): PortfolioCopy | nu
 
 function readAsset(r: Reader, value: unknown, path: string): AssetDraft | null {
   const kind = isObj(value) && value.kind === 'pension' ? 'pension' : 'investment'
-  const o = object(r, value, path, kind === 'pension' ? PENSION_KEYS : ASSET_KEYS, kind === 'investment' ? LATER_ASSET : [])
+  // of a kind that cannot be read, a pension's keys are known ones too: the kind is the wrong cell
+  const knownAssetKind = isObj(value) && value.kind === kind
+  const o = object(r, value, path, kind === 'pension' || !knownAssetKind ? PENSION_KEYS : ASSET_KEYS, kind === 'investment' ? LATER_ASSET : [])
   if (!o) return null
   const asset = newAsset([], kind)
   asset.id = typeof o.id === 'string' ? o.id : ''

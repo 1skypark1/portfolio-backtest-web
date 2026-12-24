@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { documentText } from './planDocument'
 import { EMPTY_FORM, type ForecastForm } from './planModel'
-import { canSave, deletable, initialState, isDirty, isSaved, outstanding, replaceNeedsAsking, step, type Request, type SyncEvent, type SyncState } from './planSync'
+import { canSave, deletable, initialState, isDirty, isSaved, isUnsure, replaceNeedsAsking, step, type Request, type SyncEvent, type SyncState } from './planSync'
 
 const MONTH = '2026-12'
 const cash = (cashKrw: number): ForecastForm => ({ ...EMPTY_FORM, asOf: MONTH, cashKrw })
@@ -289,11 +289,11 @@ describe('what a late or lost write leaves behind', () => {
     s.send({ type: 'save' })
     s.saved(8)
     // nothing with base 0 can arrive while something is saved
-    expect([isSaved(s.state), outstanding(s.state).length]).toEqual([true, 0])
+    expect([isSaved(s.state), isUnsure(s.state)]).toEqual([true, false])
     s.send({ type: 'delete' })
     s.send({ type: 'deleted', id: s.last().id })
     // the version is 0 again: the first write can still create the file
-    expect(outstanding(s.state)).toHaveLength(1)
+    expect(isUnsure(s.state)).toBe(true)
   })
 
   it('does not take another device’s equal content for a remembered first save', () => {
@@ -310,6 +310,49 @@ describe('what a late or lost write leaves behind', () => {
     s.send({ type: 'check' })
     s.got(7, 1) // another device saves the first content again
     expect([cashOf(s), s.state.note?.kind]).toEqual([1, 'updated'])
+  })
+
+  it('stops for another device that saves the first content again, once the first save was seen', () => {
+    const s = screen()
+    s.send({ type: 'check' })
+    s.got(0, null)
+    s.type(1)
+    s.send({ type: 'save' })
+    s.fail(0, 'timeout')
+    s.got(8, 1)
+    s.type(2)
+    s.send({ type: 'save' })
+    s.saved(9)
+    s.type(3)
+    s.send({ type: 'check' })
+    s.got(10, 1)
+    expect([cashOf(s), s.state.other?.version, canSave(s.state)]).toEqual([3, 10, false])
+    s.send({ type: 'keep' })
+  })
+
+  it('a first save seen to have arrived is not doubted after a delete', () => {
+    const s = screen()
+    s.send({ type: 'check' })
+    s.got(0, null)
+    s.type(1)
+    s.send({ type: 'save' })
+    s.fail(0, 'timeout')
+    s.got(8, 1)
+    s.send({ type: 'delete' })
+    s.send({ type: 'deleted', id: s.last().id })
+    expect(isUnsure(s.state)).toBe(false)
+  })
+
+  it('knows its own overwrite when the answer is lost and more is typed', () => {
+    const s = inStep()
+    s.type(1)
+    s.send({ type: 'check' })
+    s.got(6, 200)
+    s.send({ type: 'overwrite' })
+    s.fail(0, 'timeout')
+    s.type(3)
+    s.got(7, 1)
+    expect([cashOf(s), s.state.other, s.state.base?.version]).toEqual([3, null, 7])
   })
 
   it('asks before content is replaced that is not known to be kept', () => {

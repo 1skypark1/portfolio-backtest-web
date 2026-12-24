@@ -150,6 +150,11 @@ describe('a wrong value in a known field (10.16 6): the document opens, the cell
     expect(paths).toEqual(['assets[0].growth.kind'])
   })
 
+  it('opens a document whose asset kind cannot be read, and names the cell', () => {
+    const { paths } = change((d) => (d.assets[1].kind = 'pensoin'))
+    expect(paths).toEqual(['assets[1].kind'])
+  })
+
   it('a value out of range stays on screen for the engine to refuse at its field', () => {
     const { form, paths } = change((d) => (d.retirementAge = 7))
     expect([form.retirementAge, paths]).toEqual([7, []])
