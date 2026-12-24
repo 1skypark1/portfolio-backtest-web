@@ -303,6 +303,7 @@ impl Harness {
 
 use pbl_gateway::authn::{Authn, AuthnError, LoginOk, StoredCred};
 use pbl_gateway::http::{App, router};
+use pbl_gateway::life_plan::LifePlan;
 use pbl_gateway::push::WebPush;
 use pbl_gateway::session::AuthState;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -367,6 +368,7 @@ pub async fn start_web_with(
         auth: AuthState::open(&h.dir),
         authn: Box::new(FakeAuthn::default()),
         webpush: Arc::new(WebPush::open(&h.dir)),
+        life_plan: Arc::new(LifePlan::new(&h.dir)),
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
