@@ -43,16 +43,19 @@ UI 쪽은 `src/state/backtestSession.ts`(React 밖 상태), `backtestView.ts`(�
 메인 -> 워커  { type: 'load', dataset }                       워커당 한 번(데이터셋 객체가 바뀔 때만 다시)
               { type: 'run', id, drafts, settings }          요청 번호 id
               { type: 'compare', id, jobs }                  날 비교 여러 건(통화 환산·기간 논리 없음)
+              { type: 'forecast', id, plan, options }        전망 한 번(CONTRACT §10). plan·options는 JSON 값 그대로
 워커 -> 메인  { type: 'ready' }                                스크립트가 떴다는 신호
               { type: 'result', id, run: ComparisonRun }
               { type: 'compared', id, results: CompareResult[] }   jobs와 같은 순서
+              { type: 'forecasted', id, outcome }             ForecastOutcome(ok 또는 failure)
               { type: 'error', id, message }                  그 요청만 실패. 워커는 계속 쓴다
 ```
 
 - 데이터셋은 메인 스레드에서 동결돼 있다. structured clone은 동결 객체를 받아 동결되지 않은 사본을 만들므로 그대로 postMessage한다. 워커는 그것을 JSON으로 바꿔 wasm에 올린다.
 - 워커는 요청을 도착 순서대로 하나씩 처리한다(`load`가 비동기여도 그 뒤의 `run`은 기다린다. wasm 초기화는 `load`에서 한다).
 - 클라이언트는 한 번에 하나만 보내고 채널당 하나만 대기시킨다. 슬라이더를 끄는 동안 워커에 요청이 쌓이지 않고, 대기 중에 밀려난 요청은 `{ status: 'stale' }`로 끝난다. 이미 적용한 것보다 오래된 응답도 `stale`이다.
-- 채널: `main`(화면의 계산)이 먼저, 나머지(`preview`, `sensitivity`)는 그 뒤.
+- 채널: `main`(화면의 계산)이 먼저, 나머지(`preview`, `sensitivity`, `forecast`)는 그 뒤.
+- 전망은 `getForecastClient()`의 **두 번째 워커**가 받는다(제한 시간 120초). 5,000경로를 도는 동안에도 실험실의 `getEngineClient()` 워커는 기다리지 않는다(`forecast.test.ts`, `e2e/forecast.spec.ts`).
 - `compare`는 SCHD 민감도처럼 화면이 직접 옵션(시작·종료일 포함)을 정하는 곳이 쓴다. 한 요청에 여러 건을 담아 왕복 한 번에 끝낸다. 한 건짜리 비교는 단일 실행과 같은 값이다(`crates/pbl-engine/tests/single_equals_run.rs`가 152+32건으로 확인).
 - 워커가 죽거나(`onerror`, `onmessageerror`) `timeoutMs`(기본 30초) 안에 답이 없으면 그 요청은 거절되고 워커를 새로 띄운다(다음 요청에서 데이터셋을 다시 보낸다). 화면은 이전 결과를 흐리게 두고 신뢰도 줄과 실행 상태에 `view.error`를 보인다.
 - wasm이 트랩(`unreachable`, 메모리 부족)으로 죽으면 그 인스턴스는 다시 쓰지 않는다. 엔진이 `EngineCrashedError`를 던지고, 호스트가 `fatal` 오류 응답을 보내고, 클라이언트가 워커를 버린다. 다음 요청은 새 워커를 띄우고 데이터셋을 다시 보낸다. 엔진은 입력 때문에 패닉하지 않는다는 계약이라 이 길은 닿지 않아야 한다. 인-프로세스 전송에서는 wasm 모듈 인스턴스를 스레드 안에서 공유하고 글루가 모듈을 다시 만들지 않으므로(새 `Engine`을 만들어도 모듈은 그대로다) 그 충돌은 최종이다. 클라이언트는 이후 요청을 "페이지를 새로 고쳐 주세요"로 거절한다(`client.ts`).

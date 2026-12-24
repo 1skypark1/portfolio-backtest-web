@@ -1228,13 +1228,14 @@ interface ForecastOptions {
 interface ForecastFailure { status: 'failure'; reason: ForecastFailureReason; path: string | null;
   message: string; gaps: NullGap[] }       // null_gap에서만 비어 있지 않다
 interface NullGap { series: 'asset' | 'fx'; id: string; start: string; end: string; days: number }
-                                           // 재료 구간 안에서 이어진 null 한 덩어리. id는 자산 id 또는 'usdkrw', days는 행 수
+                                           // 재료 구간 안에서 이어진 null 한 덩어리. id는 자산 id 또는 'usdkrw', days는 행 수.
+                                           // start와 end는 그 덩어리의 첫 행과 마지막 행의 날짜(YYYY-MM-DD)다
 type ForecastFailureReason = 'invalid_dataset' | 'invalid_options' | 'unsupported_version' | 'invalid_plan'
   | 'unsupported_field' | 'invalid_weights' | 'unknown_asset' | 'invalid_rule' | 'invalid_bounds'
   | 'insufficient_history' | 'null_gap' | 'crash_unavailable' | 'non_finite_result';
 ```
 
-부분 결과는 없다. 첫 위반 하나만 돌려준다. `path`는 그 값의 위치이고 `assets[1].growth.weights`처럼 점과 `[i]`로 쓴다. 옵션의 위반은 `options.paths`처럼 `options.`로 시작한다. 데이터 쪽 이유(`invalid_dataset`, `insufficient_history`, `null_gap`, `non_finite_result`)는 `null`이다.
+부분 결과는 없다. 첫 위반 하나만 돌려준다. `path`는 그 값의 위치이고(아직 열지 않은 `kind` 값처럼 닫힌 것이 값이면 객체가 아니라 그 값이 있는 필드다: `assets[0].kind`, `assets[0].growth.kind`), `assets[1].growth.weights`처럼 점과 `[i]`로 쓴다. 옵션의 위반은 `options.paths`처럼 `options.`로 시작한다. 데이터 쪽 이유(`invalid_dataset`, `insufficient_history`, `null_gap`, `non_finite_result`)는 `null`이다.
 
 판정 순서:
 
@@ -1244,7 +1245,7 @@ type ForecastFailureReason = 'invalid_dataset' | 'invalid_options' | 'unsupporte
 4. 기본 계획. **§10.2에 적힌 필드 순서로 깊이 우선**이다. 객체 하나에서는 선언된 필드를 차례로(없음, 형식, 범위, 관계 순), 그다음 선언에 없는 키를 입력 순서로 본다. 구현하지 않은 필드와 값은 그 필드의 차례에 `unsupported_field`다(아래 표).
 5. 재료(`insufficient_history`, §10.5), 기본 계획이 쓰는 자산과 환율의 null(`null_gap`).
 6. 고른 시나리오를 `scenarioIds` 순서로: `changes`를 얹은 인생 계획을 4와 같이 검사하고(마지막에 `crash`), `null_gap`, `crash_unavailable`(역사 구간의 달이 재료에 없음. `path`는 `….crash.episode`)을 본다. `path`는 `scenarios[i].changes.`에 필드 경로를 붙인다. 위반한 필드가 `changes`에 없고 기본 계획에서 온 것이어도 같다.
-7. 계산 뒤 유한성(`non_finite_result`). 결과의 숫자에 NaN이나 무한대가 있으면 실패다.
+7. 계산 뒤 유한성(`non_finite_result`). 결과의 숫자에 NaN이나 무한대가 있으면 실패다. **돌려주는 결과에 든 숫자만** 본다(`tracePaths`의 기록도 결과에 든다). 백분위에 가려져 결과에 나오지 않는 경로의 상태는 보지 않는다.
 
 1~5의 실패는 전체의 실패다. 6과 7에서 시나리오 하나가 실패하면 그 시나리오의 자리에만 실패가 들어가고 나머지는 계산한다(§10.10). 기본 계획의 7은 전체의 실패다.
 
@@ -1361,7 +1362,7 @@ s = floor(u · N / 2^64)          // 128비트 곱의 위쪽 64비트. 나머지
 | `band` | 매 거래일 판정과 다음 날 실행을 월말 판정과 그 월말 실행으로 바꾼다. 판정식, `bounds`, `full`·`partial`은 §4 그대로 | `band_month_end` |
 | `composite` | 달력 달이 6월이나 12월이면 전체 복원(1·7월 첫 거래일 복원을 바로 앞 월말로 옮긴 것), 다른 달은 `band`와 같다 | `composite_month_end` |
 
-`partial`에서 이탈하지 않은 자산의 평가액 합이 0이면 목표 비중에 비례해 나눈다. 모든 자산이 이탈했으면 `full`과 같다. `band`·`composite`가 아닌 규칙에 `bounds`가 있으면 `bounds_unused`다. 달 안에서만 벗어났다가 돌아온 이탈은 보이지 않는다.
+`partial`에서 이탈하지 않은 자산의 평가액 합이 0이면 목표 비중에 비례해 나눈다. 모든 자산이 이탈했으면 `full`과 같다. `band`·`composite`가 아닌 규칙에 실제 상하한 값(`minPct`나 `maxPct`)이 하나라도 있는 `bounds`가 있으면 `bounds_unused`다(§4 해석 확정 12.2와 같다). 달 안에서만 벗어났다가 돌아온 이탈은 보이지 않는다.
 
 ### 10.7 세금 (추정)
 
@@ -1584,8 +1585,8 @@ interface YearFlows { incomeKrw: number; spendingKrw: number; loanKrw: number; h
 
 14~17은 첫 엔진(#129)에서 정했다.
 
-14. **빈 `bounds`.** `bounds_unused`는 §4처럼 `minPct`나 `maxPct`가 하나라도 있을 때만 낸다. `bounds: {}`는 경고가 없다.
-15. **유한성 검사의 범위.** 백분위에 가려지는 NaN·무한대가 있으므로, 행에 들어가는 경로별 값(기록을 요청한 경로는 `steps`의 값도)을 모두 본다. 하나라도 유한하지 않으면 `non_finite_result`다.
+14. **빈 `bounds`.** `bounds_unused`는 §4 해석 확정 12.2처럼 `minPct`나 `maxPct`가 하나라도 있을 때만 낸다. `bounds: {}`와 `{"SPY": {}}`는 경고가 없다.
+15. **유한성 검사의 범위.** 돌려주는 결과에 든 숫자(행의 `priceLevel`과 백분위, `steps`의 값)만 본다. 결과에 나오지 않는 경로 상태는 보지 않는다. 하나라도 유한하지 않으면 `non_finite_result`다.
 16. **아직 열지 않은 `kind` 값**(`pension`, `proxy`, `fixed`)의 `unsupported_field`는 `….kind`의 경로다. 그 항목의 뒤 필드는 보지 않는다. 둘째 `assets` 항목은 내용을 보지 않고 `assets[1]`이다.
 17. **기본 `surplusAssetId`.** 없고 `investment` 항목도 없으면 남는 돈은 모두 현금이다.
 

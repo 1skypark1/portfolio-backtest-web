@@ -390,3 +390,46 @@ fn a_result_that_overflows_is_refused_instead_of_written_as_null() {
     let result = run(&data, &plan(), &json!({ "paths": 5, "seed": 1 }));
     assert_eq!(result["reason"], json!("non_finite_result"), "{result}");
 }
+
+/// 10.4 step 7: only the numbers handed back are checked. Here a path overflows only if both of its two years hold the
+/// one huge month, about one path in a hundred, so no percentile shows it and only a record of that path does.
+#[test]
+fn an_overflow_that_no_number_of_the_result_shows_is_not_a_failure() {
+    let mut returns = vec![0.0; 120];
+    returns[60] = 1e200;
+    let data = dataset(&returns, &[1000.0; 120]);
+    let plan = with(plan(), "/assets/0/growth/weights", json!({ "A": 100 }));
+    let plan = with(plan, "/currentAgeMonths", json!(0));
+    let plan = with(plan, "/endAge", json!(42));
+    let plan = with(plan, "/retirementAge", json!(42));
+    let result = run(&data, &plan, &json!({ "paths": 2000, "seed": 1 }));
+    assert_eq!(result["status"], json!("ok"), "{result}");
+    let last = rows(&result).last().expect("row");
+    assert!(last["spendableKrw"]["p95"].as_f64().expect("p95") > 1e200);
+
+    // The same paths, asked for the record of one that overflowed.
+    let overflowed = (0..2000).find(|&path| {
+        let traced = json!({ "paths": 2000, "seed": 1, "tracePaths": [path] });
+        run(&data, &plan, &traced)["reason"] == json!("non_finite_result")
+    });
+    assert!(overflowed.is_some(), "no path holds the huge month twice");
+}
+
+#[test]
+fn a_bounds_entry_without_a_limit_does_not_warn() {
+    let data = bumpy();
+    let codes = |bounds: Value| {
+        let plan = with(plan(), "/assets/0/growth/bounds", bounds);
+        let result = run(&data, &plan, &options());
+        result["base"]["warnings"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{result}"))
+            .iter()
+            .map(|w| w["code"].as_str().expect("code").to_string())
+            .collect::<Vec<_>>()
+    };
+    let unused = String::from("bounds_unused");
+    assert!(!codes(json!({})).contains(&unused));
+    assert!(!codes(json!({ "A": {} })).contains(&unused));
+    assert!(codes(json!({ "A": { "maxPct": 80 } })).contains(&unused));
+}

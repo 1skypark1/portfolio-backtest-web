@@ -189,6 +189,28 @@ fn non_finite() -> ForecastFailure {
     )
 }
 
+/// Every number the run hands back (10.4 step 7). Path states that no percentile or record shows are not looked at.
+fn is_finite(rows: &[Row], traces: &[Trace]) -> bool {
+    let finite = |values: &[f64]| values.iter().all(|v| v.is_finite());
+    let bands = |b: &stats::Bands| finite(&[b.p5, b.p25, b.p50, b.p75, b.p95]);
+    rows.iter().all(|r| {
+        r.price_level.is_finite()
+            && bands(&r.spendable_krw)
+            && bands(&r.investment_krw)
+            && bands(&r.principal_krw)
+            && bands(&r.net_worth_krw)
+    }) && traces.iter().flat_map(|t| &t.steps).all(|s| {
+        finite(&[
+            s.inflow_krw,
+            s.outflow_krw,
+            s.tax_krw,
+            s.cash_krw,
+            s.spendable_krw,
+            s.net_worth_krw,
+        ]) && finite(&s.assets_krw)
+    })
+}
+
 fn month_label(index: i64) -> String {
     format!(
         "{:04}-{:02}",
@@ -362,20 +384,8 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
         }
     }
 
-    // A NaN would sort past every percentile and hide, so the values are checked before they are ranked.
-    let finite = |values: &[f64]| values.iter().all(|v| v.is_finite());
     let traces: Vec<Trace> = traces.into_iter().flatten().collect();
-    let traced = traces.iter().flat_map(|t| &t.steps).all(|s| {
-        finite(&[s.inflow_krw, s.outflow_krw, s.cash_krw, s.spendable_krw]) && finite(&s.assets_krw)
-    });
-    if !traced
-        || !rows
-            .iter()
-            .all(|r| finite(&r.spendable) && finite(&r.investment) && finite(&r.principal))
-    {
-        return Err(non_finite());
-    }
-    let rows = timeline
+    let rows: Vec<Row> = timeline
         .row_points
         .iter()
         .zip(&mut rows)
@@ -395,6 +405,9 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
             }
         })
         .collect();
+    if !is_finite(&rows, &traces) {
+        return Err(non_finite());
+    }
     Ok(Run {
         success: stats::probability(successes, options.paths),
         rows,
