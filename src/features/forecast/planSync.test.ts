@@ -382,7 +382,7 @@ describe('a stored document that is not opened', () => {
   it.each([
     ['newer', { kind: 'life-plan', schemaVersion: 2 }],
     ['not-a-plan', {}],
-    ['unsupported', { ...(planOf(1) as object), tax: {} }],
+    ['unsupported', { ...(planOf(1) as object), housing: {} }],
   ])('%s: the input stays, nothing is written over it, and it can be deleted', (reason, plan) => {
     const s = screen(cash(7))
     s.send({ type: 'check' })

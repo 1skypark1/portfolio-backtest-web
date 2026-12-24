@@ -292,6 +292,7 @@ test('logging out takes a saved plan off the forecast screen, and leaves an unsa
   await successLine(one.page)
   await expect(one.page.getByTestId('forecast-earliest')).not.toHaveText('찾는 중', { timeout: 20_000 })
   await save(one.page)
+  for (const id of ['forecast-next12', 'forecast-years', 'forecast-tax']) await expect(one.page.getByTestId(id)).toHaveCount(1)
 
   await logOut(one.page)
   await openForecast(one.page)
@@ -302,6 +303,7 @@ test('logging out takes a saved plan off the forecast screen, and leaves an unsa
   await expect(one.page.getByTestId('forecast-table')).toHaveCount(0)
   await expect(one.page.getByTestId('forecast-earliest')).toHaveCount(0)
   await expect(one.page.getByTestId('forecast-fi')).toHaveCount(0)
+  for (const id of ['forecast-next12', 'forecast-years', 'forecast-tax']) await expect(one.page.getByTestId(id)).toHaveCount(0)
   const left = `${await onScreen(one.page)}\n${await exported(one.page)}`
   for (const secret of SECRETS) expect(left).not.toContain(secret)
   expect(gateway.savedPlan()).toContain(ASSET)
@@ -345,6 +347,29 @@ test('a plan typed after a logout never shows the ages found for the plan that w
   await expect(page.getByTestId('forecast-answer')).toHaveAttribute('data-stale', 'false', { timeout: 20_000 })
   const seen = await page.evaluate(() => (window as unknown as { __seen: string[] }).__seen)
   expect(seen[0]).toBe('찾는 중')
+})
+
+test('tax switched off and a cost basis reach another device as they were', async () => {
+  const one = await device()
+  await logIn(one.page)
+  await openForecast(one.page)
+  await fillPlan(one.page)
+  await type(one.page, 'fc-asset-a1-basis', '555555555')
+  await one.page.getByTestId('fc-tax').getByText('세금 계산').click()
+  await expect(one.page.getByTestId('fc-tax-on')).not.toBeChecked()
+  await save(one.page)
+
+  const other = await device()
+  await logIn(other.page)
+  await openForecast(other.page)
+  await expect(amount(other.page)).toHaveValue('123,456,789')
+  await expect(other.page.getByTestId('fc-tax-on')).not.toBeChecked()
+  await expect(other.page.getByTestId('fc-tax')).toContainText('세금을 빼지 않고')
+  await expect(status(other.page)).toHaveText('저장됨')
+  await other.page.getByTestId('fc-tax').getByText('세금 계산').click()
+  await expect(other.page.getByTestId('fc-asset-a1-basis')).toHaveValue('555,555,555')
+  await expectNothingKept(one)
+  await expectNothingKept(other)
 })
 
 test('deleting asks once and leaves nothing on the gateway', async () => {

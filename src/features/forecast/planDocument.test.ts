@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { documentText, exportFilename, isPristine, MAX_PLAN_BYTES, parseDocumentText, readDocument } from './planDocument'
-import { buildPlan, EMPTY_FORM, type ForecastForm } from './planModel'
+import { buildPlan, DEFAULT_TAX, EMPTY_FORM, type ForecastForm } from './planModel'
 import { FULL_FORM } from './planSample.testkit'
 
 const read = (form: ForecastForm) => readDocument(JSON.parse(documentText(form, '2026-12')))
@@ -34,6 +34,32 @@ describe('the document', () => {
     expect(outcome.form).toEqual({ ...EMPTY_FORM, asOf: '2026-12' })
   })
 
+  it('keeps the tax settings and the cost basis', () => {
+    const doc = JSON.parse(documentText(FULL_FORM, '2026-12')) as Record<string, any>
+    expect(doc.tax).toEqual({ capitalGainsPct: 20, deductionKrw: 3000000, withholdingPct: 14, pensionPct: 4.4 })
+    expect(doc.assets[0].costBasisKrw).toBe(111111111)
+    const outcome = read(FULL_FORM)
+    if (outcome.kind !== 'form') throw new Error('not read')
+    expect(outcome.form.tax).toEqual(FULL_FORM.tax)
+    expect(outcome.form.assets[0]!.costBasisKrw).toBe(111111111)
+  })
+
+  it('loads a plan with tax off as one with tax off, and keeps the cost basis typed before', () => {
+    const off = { ...FULL_FORM, tax: { ...FULL_FORM.tax, on: false } }
+    expect(JSON.parse(documentText(off, '2026-12'))).not.toHaveProperty('tax')
+    const outcome = read(off)
+    if (outcome.kind !== 'form') throw new Error('not read')
+    expect(outcome.form.tax).toEqual({ ...DEFAULT_TAX, on: false })
+    expect(outcome.form.assets[0]!.costBasisKrw).toBe(111111111)
+    expect(outcome.paths).toEqual([])
+  })
+
+  it('keeps a rate that is not filled in empty, with tax still on', () => {
+    const outcome = read({ ...EMPTY_FORM, tax: { ...EMPTY_FORM.tax, capitalGainsPct: null, deductionKrw: null, withholdingPct: null, pensionPct: null } })
+    if (outcome.kind !== 'form') throw new Error('not read')
+    expect(outcome.form.tax).toEqual({ on: true, capitalGainsPct: null, deductionKrw: null, withholdingPct: null, pensionPct: null })
+  })
+
   it('takes the month of an unsaved plan from the caller and keeps a plan’s own month', () => {
     expect(JSON.parse(documentText(EMPTY_FORM, '2026-12'))).toMatchObject({ kind: 'life-plan', schemaVersion: 1, asOf: '2026-12' })
     expect(JSON.parse(documentText(FULL_FORM, '2026-12'))).toMatchObject({ asOf: '2026-11' })
@@ -44,6 +70,9 @@ describe('the document', () => {
     expect(isPristine({ ...EMPTY_FORM, asOf: '2026-01' })).toBe(true)
     expect(isPristine({ ...EMPTY_FORM, currentAge: 30 })).toBe(false)
     expect(isPristine({ ...EMPTY_FORM, cashKrw: 1 })).toBe(false)
+    expect(isPristine({ ...EMPTY_FORM, tax: { ...EMPTY_FORM.tax, on: false } })).toBe(false)
+    expect(isPristine({ ...EMPTY_FORM, tax: { ...EMPTY_FORM.tax, pensionPct: 4.4 } })).toBe(false)
+    expect(isPristine({ ...EMPTY_FORM, assets: [{ ...EMPTY_FORM.assets[0]!, costBasisKrw: 1 }] })).toBe(false)
   })
 
   it('names the export file after the day, so that .gitignore keeps it out', () => {
@@ -72,9 +101,9 @@ describe('what is not opened (10.16 4 and 5)', () => {
   })
 
   it.each([
-    ['tax', (d: Record<string, any>) => (d.tax = {}), ['tax']],
+    ['a tax setting the screen has no field for', (d: Record<string, any>) => (d.tax.extraPct = 1), ['tax']],
     ['scenarios and housing', (d: Record<string, any>) => Object.assign(d, { scenarios: [], housing: {} }), ['housing', 'scenarios']],
-    ['a cost basis', (d: Record<string, any>) => (d.assets[0].costBasisKrw = 1), ['assets[0].costBasisKrw']],
+    ['a cost basis on a pension', (d: Record<string, any>) => (d.assets[1].costBasisKrw = 1), ['assets[1]']],
     ['an unknown key in an item (the key itself is content and is not repeated)', (d: Record<string, any>) => (d.incomes[1]['secret 12345'] = 1), ['incomes[1]']],
     ['an unknown key at the top', (d: Record<string, any>) => (d.extra = 1), ['문서']],
     ['a pension field on an investment', (d: Record<string, any>) => (d.assets[0].accessAge = 60), ['assets[0]']],
@@ -113,6 +142,18 @@ describe('a wrong value in a known field (10.16 6): the document opens, the cell
     })
     expect(paths).toEqual(['asOf', 'endAge', 'inflationPct'])
     expect([form.asOf, form.endAge, form.inflationPct]).toEqual([null, 95, 2])
+  })
+
+  it('a tax setting or a cost basis of the wrong kind is named and left empty', () => {
+    const { form, paths } = change((d) => {
+      d.tax.pensionPct = '5'
+      d.assets[0].costBasisKrw = null
+    })
+    expect(paths).toEqual(['assets[0].costBasisKrw', 'tax.pensionPct'])
+    expect([form.tax.on, form.tax.pensionPct, form.assets[0]!.costBasisKrw]).toEqual([true, null, null])
+    const broken = change((d) => (d.tax = 3))
+    expect(broken.paths).toEqual(['tax'])
+    expect(broken.form.tax).toEqual({ on: true, capitalGainsPct: null, deductionKrw: null, withholdingPct: null, pensionPct: null })
   })
 
   it('a broken portfolio is dropped as one cell', () => {

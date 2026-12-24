@@ -3,22 +3,25 @@
 //
 // Reading never loses a value silently:
 // - not a life plan, or a newer version: not opened (§10.16 4 and 5);
-// - a key the form cannot hold (tax, housing, scenarios, an unknown key): not opened, because the next save would drop it;
+// - a key the form cannot hold (housing, scenarios, an unknown key): not opened, because the next save would drop it;
 // - a wrong value in a known field: opened, the cell left empty (or at its default) and named by its path.
 // A path is made of the contract's field names and list numbers only, never of anything the document wrote.
 
 import type { Bounds, RebalanceRule } from '../../engine/types'
 import {
   DEFAULT_INCOME_NAMES,
+  DEFAULT_TAX,
   EMPTY_FORM,
   idGiver,
   newAsset,
+  TAX_FIELDS,
   type AssetDraft,
   type BoundDraft,
   type FlowDraft,
   type ForecastForm,
   type IncomeKind,
   type PortfolioCopy,
+  type TaxDraft,
 } from './planModel'
 
 export const SCHEMA_VERSION = 1
@@ -39,6 +42,8 @@ export type ReadOutcome = { kind: 'form'; form: ForecastForm; paths: string[] } 
 
 type Obj = Record<string, unknown>
 
+const TAX_KEYS = TAX_FIELDS.map(([key]) => key)
+
 /** `undefined` fields are left out by `JSON.stringify`; a `null` here is written. */
 const present = <T>(value: T | null): T | undefined => (value === null ? undefined : value)
 
@@ -58,7 +63,8 @@ function growthOf(asset: AssetDraft): Obj {
 
 function assetOf(asset: AssetDraft): Obj {
   const common = { id: asset.id, name: asset.name, kind: asset.kind, amountKrw: present(asset.amountKrw), growth: growthOf(asset) }
-  if (asset.kind === 'investment') return common
+  // written with tax off too: it is what was typed, and tax can be switched on again
+  if (asset.kind === 'investment') return { ...common, costBasisKrw: present(asset.costBasisKrw) }
   return {
     ...common,
     accessAge: present(asset.accessAge),
@@ -79,6 +85,12 @@ function flowOf(flow: FlowDraft, kind: IncomeKind | undefined): Obj {
     from: boundOf(flow.from),
     to: boundOf(flow.to),
   }
+}
+
+/** Tax off is a plan without `tax` (10.4); the rates behind a switch that is off are not part of the plan. */
+function taxOf(tax: TaxDraft): Obj | undefined {
+  if (!tax.on) return undefined
+  return Object.fromEntries(TAX_KEYS.map((key) => [key, present(tax[key])]))
 }
 
 /** The text that is saved and compared: the same form always gives the same text. `month` is the month of a new plan. */
@@ -103,6 +115,7 @@ export function documentText(form: ForecastForm, month: string): string {
       form.monthlyInvestmentKrw === null ? undefined : { amountKrw: form.monthlyInvestmentKrw, growthPct: present(form.monthlyInvestmentGrowthPct) },
     incomes: form.incomes.map((i) => flowOf(i, i.kind)),
     expenses: form.expenses.map((e) => flowOf(e, undefined)),
+    tax: taxOf(form.tax),
   })
 }
 
@@ -123,13 +136,13 @@ const isObj = (value: unknown): value is Obj => typeof value === 'object' && val
 const ROOT_KEYS = [
   'kind', 'schemaVersion', 'asOf', 'currentAge', 'currentAgeMonths', 'endAge', 'retirementAge', 'inflationPct',
   'returnAdjustPct', 'successThresholdPct', 'fiMultiple', 'cash', 'assets', 'surplusAssetId', 'monthlyInvestment',
-  'incomes', 'expenses',
+  'incomes', 'expenses', 'tax',
 ]
 /** Fields of version 1 that this screen cannot hold yet; they are named when a document has them. */
-const LATER_ROOT = ['tax', 'housing', 'scenarios']
-const LATER_ASSET = ['costBasisKrw']
-const ASSET_KEYS = ['id', 'name', 'kind', 'amountKrw', 'growth']
-const PENSION_KEYS = [...ASSET_KEYS, 'accessAge', 'contribution']
+const LATER_ROOT = ['housing', 'scenarios']
+const COMMON_ASSET_KEYS = ['id', 'name', 'kind', 'amountKrw', 'growth']
+const ASSET_KEYS = [...COMMON_ASSET_KEYS, 'costBasisKrw']
+const PENSION_KEYS = [...COMMON_ASSET_KEYS, 'accessAge', 'contribution']
 const GROWTH_KEYS: Record<AssetDraft['growthKind'], string[]> = {
   portfolio: ['kind', 'weights', 'rebalance', 'bounds'],
   proxy: ['kind', 'assetId'],
@@ -285,9 +298,10 @@ function readPortfolio(r: Reader, growth: Obj, path: string): PortfolioCopy | nu
 
 function readAsset(r: Reader, value: unknown, path: string): AssetDraft | null {
   const kind = isObj(value) && value.kind === 'pension' ? 'pension' : 'investment'
-  // of a kind that cannot be read, a pension's keys are known ones too: the kind is the wrong cell
+  // of a kind that cannot be read, either kind's keys are known ones: the kind is the wrong cell
   const knownAssetKind = isObj(value) && value.kind === kind
-  const o = object(r, value, path, kind === 'pension' || !knownAssetKind ? PENSION_KEYS : ASSET_KEYS, kind === 'investment' ? LATER_ASSET : [])
+  const keys = !knownAssetKind ? [...ASSET_KEYS, ...PENSION_KEYS] : kind === 'pension' ? PENSION_KEYS : ASSET_KEYS
+  const o = object(r, value, path, keys)
   if (!o) return null
   const asset = newAsset([], kind)
   asset.id = typeof o.id === 'string' ? o.id : ''
@@ -307,6 +321,8 @@ function readAsset(r: Reader, value: unknown, path: string): AssetDraft | null {
     else if (asset.growthKind === 'proxy') asset.proxyId = 'assetId' in growth ? text(r, growth, growthPath, 'assetId') || null : null
     else asset.ratePct = maybeNumber(r, growth, growthPath, 'annualRatePct')
   }
+
+  if (kind === 'investment') asset.costBasisKrw = maybeNumber(r, o, path, 'costBasisKrw')
 
   if (kind === 'pension') {
     asset.accessAge = maybeNumber(r, o, path, 'accessAge')
@@ -338,6 +354,15 @@ function readFlow(r: Reader, value: unknown, path: string, income: boolean): Flo
     from: bound(r, o, path, 'from'),
     to: bound(r, o, path, 'to'),
   }
+}
+
+/** No `tax` is tax off, as the engine reads it; so is a document written before there was any. */
+function readTax(r: Reader, root: Obj): TaxDraft {
+  if (!('tax' in root)) return { ...DEFAULT_TAX, on: false }
+  const tax: TaxDraft = { on: true, capitalGainsPct: null, deductionKrw: null, withholdingPct: null, pensionPct: null }
+  const o = object(r, root.tax, 'tax', TAX_KEYS)
+  if (o) for (const key of TAX_KEYS) tax[key] = maybeNumber(r, o, 'tax', key)
+  return tax
 }
 
 export function readDocument(value: unknown): ReadOutcome {
@@ -373,6 +398,7 @@ export function readDocument(value: unknown): ReadOutcome {
     monthlyInvestmentGrowthPct: null,
     incomes: [],
     expenses: [],
+    tax: DEFAULT_TAX,
   }
   const cash = object(r, value.cash, 'cash', ['amountKrw', 'annualRatePct'])
   if (cash) {
@@ -394,6 +420,8 @@ export function readDocument(value: unknown): ReadOutcome {
   }
   form.incomes = list(r, value, 'incomes', 'i', (entry, path) => readFlow(r, entry, path, true))
   form.expenses = list(r, value, 'expenses', 'e', (entry, path) => readFlow(r, entry, path, false))
+
+  form.tax = readTax(r, value)
 
   if (r.unheld.length > 0) return refused('unsupported', [...new Set(r.unheld)])
   return { kind: 'form', form, paths: r.wrong }
