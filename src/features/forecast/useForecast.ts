@@ -59,5 +59,5 @@ export function useForecast(dataset: Dataset, plan: LifePlan | null): ForecastVi
     }
   }, [dataset, key])
   const { answered, ...view } = state
-  return { ...view, stale: state.last !== null && (key === null || answered !== key) }
+  return { ...view, stale: state.last !== null && (key === null || answered !== key || state.computing) }
 }
