@@ -4,7 +4,7 @@ use pbl_core::band::breached_assets;
 use pbl_core::schedule::calendar_due;
 use pbl_core::target::{moves_nothing, post_trade_weights};
 
-use super::input::{AgeBound, Flow, Item, Options, Plan};
+use super::input::{AgeBound, Flow, Growth, Item, Options, Plan};
 use super::material::{Factors, block_start};
 use super::{ForecastFailure, ForecastFailureReason as Reason, Row, Run, Trace, TraceStep, stats};
 use crate::simulate::Rule;
@@ -24,6 +24,10 @@ pub struct Timeline {
     outflow: Vec<f64>,
     /// The most that goes into the investment item; infinite without `monthlyInvestment`.
     invest_cap: Vec<f64>,
+    /// `contributions[item][t]`: what that pension is to get in step `t` (nothing from retirement on).
+    contributions: Vec<Vec<f64>>,
+    /// The first step that may take an item out; 0 for an investment, so it is open from the start.
+    open_from: Vec<i64>,
     /// The points that get a result row: 0 and every birthday (the last one is the end age).
     row_points: Vec<usize>,
 }
@@ -72,6 +76,27 @@ impl Timeline {
                     c.amount * growth_at(c.growth_pct.unwrap_or(plan.inflation_pct), t)
                 })
             }),
+            contributions: plan
+                .assets
+                .iter()
+                .map(|item| {
+                    item.contribution.as_ref().map_or_else(Vec::new, |c| {
+                        let growth = c.growth_pct.unwrap_or(plan.inflation_pct);
+                        moving(&|t| {
+                            if (t as i64) < retirement {
+                                c.amount * growth_at(growth, t)
+                            } else {
+                                0.0
+                            }
+                        })
+                    })
+                })
+                .collect(),
+            open_from: plan
+                .assets
+                .iter()
+                .map(|item| item.access_age.map_or(0, first_step_of))
+                .collect(),
             row_points: (0..=steps)
                 .filter(|&t| t == 0 || (plan.age_months + t as i64) % 12 == 0)
                 .collect(),
@@ -88,7 +113,7 @@ pub struct Input<'a> {
     pub adjust_pct: f64,
 }
 
-/// One investment item along one path.
+/// One item along one path: an investment or a pension.
 struct Holding {
     values: Vec<f64>,
     /// `C`: the money put in, shrunk by the share sold.
@@ -101,7 +126,7 @@ impl Holding {
     }
 
     fn buy(&mut self, item: &Item, amount: f64) {
-        for (value, weight) in self.values.iter_mut().zip(&item.target) {
+        for (value, weight) in self.values.iter_mut().zip(item.target()) {
             *value += amount * weight;
         }
         self.principal += amount;
@@ -125,24 +150,33 @@ impl Holding {
     }
 
     fn rebalance(&mut self, item: &Item, step: usize, month_number: i64) {
+        let Growth::Mix {
+            target,
+            bounds,
+            rule,
+            ..
+        } = &item.growth
+        else {
+            return;
+        };
         let value = self.value();
         if value <= 0.0 {
             return;
         }
         let banded = |band: f64, full: bool| {
-            let breached = breached_assets(&self.values, value, &item.target, &item.bounds, band);
+            let breached = breached_assets(&self.values, value, target, bounds, band);
             breached.contains(&true).then(|| {
                 let held: Vec<f64> = self.values.iter().map(|h| h / value).collect();
-                post_trade_weights(&item.target, &held, (!full).then_some(&breached[..]))
+                post_trade_weights(target, &held, (!full).then_some(&breached[..]))
             })
         };
-        let restore = || Some(item.target.clone());
-        let weights = match item.rule {
+        let restore = || Some(target.clone());
+        let weights = match *rule {
             Rule::None => None,
             Rule::Calendar { step: every } => {
-                calendar_due(true, month_number, every).then(|| item.target.clone())
+                calendar_due(true, month_number, every).then(|| target.clone())
             }
-            Rule::Interval { months } => (step as i64 % months == 0).then(|| item.target.clone()),
+            Rule::Interval { months } => (step as i64 % months == 0).then(|| target.clone()),
             Rule::Band { band, full } => banded(band, full),
             // The restores on the first session of January and July move to the month end just before them.
             Rule::Composite { band, full } => {
@@ -171,6 +205,7 @@ struct Point {
     spendable: f64,
     investment: f64,
     principal: f64,
+    net_worth: f64,
 }
 
 /// The values of every path at one row point.
@@ -178,6 +213,7 @@ struct RowValues {
     spendable: Vec<f64>,
     investment: Vec<f64>,
     principal: Vec<f64>,
+    net_worth: Vec<f64>,
     failed: usize,
 }
 
@@ -235,6 +271,14 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
         .map(|id| if id == UNADJUSTED_ASSET { 1.0 } else { adjust })
         .collect();
     let cash_factor = (1.0 + plan.cash_rate_pct / 100.0).powf(1.0 / 12.0);
+    let fixed_factors: Vec<f64> = plan
+        .assets
+        .iter()
+        .map(|item| match item.growth {
+            Growth::Fixed { annual_rate_pct } => (1.0 + annual_rate_pct / 100.0).powf(1.0 / 12.0),
+            Growth::Mix { .. } => 1.0,
+        })
+        .collect();
     let blocks = timeline.steps.div_ceil(12);
     let mut rows: Vec<RowValues> = timeline
         .row_points
@@ -243,6 +287,7 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
             spendable: Vec::with_capacity(options.paths),
             investment: Vec::with_capacity(options.paths),
             principal: Vec::with_capacity(options.paths),
+            net_worth: Vec::with_capacity(options.paths),
             failed: 0,
         })
         .collect();
@@ -260,17 +305,33 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
             .assets
             .iter()
             .map(|item| Holding {
-                values: item.target.iter().map(|w| item.amount * w).collect(),
+                values: item.target().iter().map(|w| item.amount * w).collect(),
                 principal: item.amount,
             })
             .collect();
-        let point = |cash: f64, holdings: &[Holding]| {
-            let investment = holdings.iter().fold(0.0, |sum, h| sum + h.value());
-            Point {
-                spendable: cash + investment,
-                investment,
-                principal: holdings.iter().fold(0.0, |sum, h| sum + h.principal),
+        // Point `t` can spend what the next step may take out.
+        let point = |t: usize, cash: f64, holdings: &[Holding]| {
+            let mut now = Point {
+                spendable: cash,
+                net_worth: cash,
+                ..Point::default()
+            };
+            for ((item, holding), &open_from) in
+                plan.assets.iter().zip(holdings).zip(&timeline.open_from)
+            {
+                let value = holding.value();
+                now.net_worth += value;
+                if item.is_pension() {
+                    if open_from <= t as i64 + 1 {
+                        now.spendable += value;
+                    }
+                } else {
+                    now.spendable += value;
+                    now.investment += value;
+                    now.principal += holding.principal;
+                }
             }
+            now
         };
         let mut steps = Vec::new();
         let record = |steps: &mut Vec<TraceStep>,
@@ -279,7 +340,7 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
                       flows: (f64, f64),
                       cash: f64,
                       holdings: &[Holding]| {
-            let now = point(cash, holdings);
+            let now = point(t, cash, holdings);
             steps.push(TraceStep {
                 step: t,
                 material: material.map(|m| factors.labels[m].clone()),
@@ -289,7 +350,7 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
                 cash_krw: cash,
                 assets_krw: holdings.iter().map(Holding::value).collect(),
                 spendable_krw: now.spendable,
-                net_worth_krw: now.spendable,
+                net_worth_krw: now.net_worth,
             });
         };
         let mut failed_step = None;
@@ -300,11 +361,12 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
                 row.spendable.push(now.spendable);
                 row.investment.push(now.investment);
                 row.principal.push(now.principal);
+                row.net_worth.push(now.net_worth);
                 row.failed += usize::from(failed);
                 next_row += 1;
             }
         };
-        keep(&mut rows, 0, point(cash, &holdings), false);
+        keep(&mut rows, 0, point(0, cash, &holdings), false);
         if trace_at.is_some() {
             record(&mut steps, 0, None, (0.0, 0.0), cash, &holdings);
         }
@@ -317,22 +379,53 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
             let material = (block_starts[(t - 1) / 12] + (t - 1) % 12) % months;
             // 1. Returns. A distribution is already inside the total return, and untaxed it changes nothing.
             cash *= cash_factor;
-            for (item, holding) in plan.assets.iter().zip(&mut holdings) {
-                for (value, &a) in holding.values.iter_mut().zip(&item.assets) {
-                    *value *= factors.growth[material][a] * adjustments[a];
+            for ((item, holding), fixed) in
+                plan.assets.iter().zip(&mut holdings).zip(&fixed_factors)
+            {
+                match &item.growth {
+                    Growth::Mix { assets, .. } => {
+                        for (value, &a) in holding.values.iter_mut().zip(assets) {
+                            *value *= factors.growth[material][a] * adjustments[a];
+                        }
+                    }
+                    Growth::Fixed { .. } => holding.values.iter_mut().for_each(|v| *v *= fixed),
                 }
             }
-            // 2 to 5. Income, spending, then invest what is left or take out what is missing.
+            // 2. Income, and the employer's pension money, which does not pass through it.
             let (income, outflow) = (timeline.income[t], timeline.outflow[t]);
+            for ((item, holding), amounts) in plan
+                .assets
+                .iter()
+                .zip(&mut holdings)
+                .zip(&timeline.contributions)
+            {
+                if item.contribution.as_ref().is_some_and(|c| c.employer) {
+                    holding.buy(item, amounts[t]);
+                }
+            }
+            // 3 to 5. Spending, then use what is left or take out what is missing.
             let surplus = income - outflow;
             let mut failed = false;
             if surplus >= 0.0 {
-                let mut invested = 0.0;
-                if let Some(at) = plan.surplus {
-                    invested = timeline.invest_cap[t].min(surplus);
-                    holdings[at].buy(&plan.assets[at], invested);
+                let mut left = surplus;
+                for ((item, holding), amounts) in plan
+                    .assets
+                    .iter()
+                    .zip(&mut holdings)
+                    .zip(&timeline.contributions)
+                {
+                    if item.contribution.as_ref().is_some_and(|c| !c.employer) {
+                        let paid = amounts[t].min(left);
+                        holding.buy(item, paid);
+                        left -= paid;
+                    }
                 }
-                cash += surplus - invested;
+                if let Some(at) = plan.surplus {
+                    let invested = timeline.invest_cap[t].min(left);
+                    holdings[at].buy(&plan.assets[at], invested);
+                    left -= invested;
+                }
+                cash += left;
             } else {
                 let mut need = outflow - income;
                 if cash >= need {
@@ -342,8 +435,18 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
                     need -= cash;
                     cash = 0.0;
                 }
-                for holding in &mut holdings {
-                    need = holding.sell(need);
+                // Investments first, then pensions that are open, each in the order typed.
+                for pensions in [false, true] {
+                    for ((item, holding), &open_from) in plan
+                        .assets
+                        .iter()
+                        .zip(&mut holdings)
+                        .zip(&timeline.open_from)
+                    {
+                        if item.is_pension() == pensions && open_from <= t as i64 {
+                            need = holding.sell(need);
+                        }
+                    }
                 }
                 failed = need > SHORTFALL_TOLERANCE_KRW;
             }
@@ -361,7 +464,7 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
                     holding.rebalance(item, t, month_number);
                 }
             }
-            keep(&mut rows, t, point(cash, &holdings), failed);
+            keep(&mut rows, t, point(t, cash, &holdings), failed);
             if trace_at.is_some() {
                 record(
                     &mut steps,
@@ -400,8 +503,7 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
                 spendable_krw: spendable,
                 investment_krw: stats::bands(&mut values.investment),
                 principal_krw: stats::bands(&mut values.principal),
-                // Without pensions and housing the net worth is the spendable money (10.6).
-                net_worth_krw: spendable,
+                net_worth_krw: stats::bands(&mut values.net_worth),
             }
         })
         .collect();

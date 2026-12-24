@@ -211,7 +211,7 @@ fn forecast(
     })
 }
 
-/// 10.10. The codes of the fields this scope cannot take yet (`fixed_return`, `proxy_asset`, tax) are not reachable.
+/// 10.10. The codes of the fields this scope cannot take yet (tax) are not reachable.
 fn warnings(plan: &input::Plan, months: usize) -> Vec<ForecastWarning> {
     let mut out = Vec::new();
     let mut add = |code, message: &str| {
@@ -230,7 +230,26 @@ fn warnings(plan: &input::Plan, months: usize) -> Vec<ForecastWarning> {
     }
     for item in &plan.assets {
         use crate::simulate::Rule;
-        match item.rule {
+        let input::Growth::Mix {
+            rule,
+            bounds,
+            proxy,
+            ..
+        } = &item.growth
+        else {
+            add(
+                "fixed_return",
+                "고정 수익률 자산은 오르내림이 빠져 위험이 작게 보입니다.",
+            );
+            continue;
+        };
+        if *proxy {
+            add(
+                "proxy_asset",
+                "대체 가정: 데이터가 없는 자산을 ETF 하나로 대신해 계산했습니다.",
+            );
+        }
+        match rule {
             Rule::Band { .. } => add(
                 "band_month_end",
                 "밴드 규칙은 월말에만 판정하고 실행합니다. 달 안의 이탈은 보이지 않습니다.",
@@ -241,8 +260,11 @@ fn warnings(plan: &input::Plan, months: usize) -> Vec<ForecastWarning> {
             ),
             _ => {}
         }
-        let banded = matches!(item.rule, Rule::Band { .. } | Rule::Composite { .. });
-        if !banded && item.has_bounds() {
+        let banded = matches!(rule, Rule::Band { .. } | Rule::Composite { .. });
+        let bounded = bounds
+            .iter()
+            .any(|b| b.min_pct.is_some() || b.max_pct.is_some());
+        if !banded && bounded {
             add(
                 "bounds_unused",
                 "종목별 상하한은 밴드·복합 규칙에서만 쓰입니다. 이 규칙에서는 적용하지 않았습니다.",
