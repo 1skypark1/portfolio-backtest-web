@@ -572,3 +572,60 @@ test('keeps the amounts of the value axis apart on a short 320px phone, and leav
   const pane = (await page.locator('.forecast .panels').boundingBox())!
   expect(pane.height).toBeGreaterThanOrEqual(44)
 })
+
+// ------------------------------------------------------------------ cash flow (#136)
+
+/** How far a table reaches past its own box sideways. */
+const pastItsBox = (page: Page, panel: string) =>
+  page.getByTestId(panel).locator('.scroll-x').evaluate((box) => box.scrollWidth - box.clientWidth)
+
+for (const viewport of [VIEWPORTS[0], VIEWPORTS[1], VIEWPORTS[6]]) {
+  test(`shows the next twelve months and the years without scrolling sideways at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await openForecast(page)
+    await fillPlan(page)
+    // Large amounts make the widest cells.
+    await type(page, 'fc-asset-a1-amount', '99999999999')
+    await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+    const result = page.locator('#fc-key-result')
+    if (await result.isVisible()) await result.click()
+
+    const next = page.getByTestId('forecast-next12')
+    await expect(next.locator('tbody tr')).toHaveCount(12)
+    await expect(next.getByTestId('forecast-next12-window')).toContainText('2013-12~2014-11')
+    await expect(next).toContainText('원천징수 뒤')
+    const years = page.getByTestId('forecast-years')
+    await expect(years).toContainText('항목끼리 더하거나 빼도')
+    await expect(years).toContainText('은퇴')
+    await expect(years).toContainText('지출의')
+    await page.screenshot({ path: `test-results/cashflow-${viewport.width}.png`, fullPage: false })
+    const few = await years.locator('tbody tr').count()
+    expect(few).toBeLessThanOrEqual(10)
+    await years.getByTestId('forecast-years-all').click()
+    // 35 to 95: 60 years and a part of one.
+    expect(await years.locator('tbody tr').count()).toBeGreaterThan(55)
+    for (const panel of ['forecast-next12', 'forecast-years']) expect(await pastItsBox(page, panel), panel).toBeLessThanOrEqual(1)
+    expect(await overflowOffenders(page), 'cash flow').toEqual([])
+    // On a phone the unit switch is on the display, which the result panel folds away.
+    const input = page.locator('#fc-key-input')
+    if (await input.isVisible()) await input.click()
+    await page.getByTestId('forecast-unit').getByRole('radio', { name: '명목' }).check({ force: true })
+    if (await result.isVisible()) await result.click()
+    await expect(years.locator('h2')).toContainText('명목')
+  })
+}
+
+test('says which dividends are unknown, and that a cost is not used for nothing held', async ({ page }) => {
+  await openForecast(page)
+  await fillPlan(page)
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+  await page.getByTestId('fc-asset-a1-growth').selectOption('fixed')
+  await type(page, 'fc-asset-a1-rate', '3')
+  await expect(page.getByTestId('forecast-next12-unknown')).toContainText('투자자산')
+  await expect(page.getByTestId('forecast-next12').locator('tbody tr').first()).toContainText('모름')
+  await expect(page.getByTestId('forecast-years')).toContainText('배당 모름')
+  await page.getByTestId('fc-asset-a1-growth').selectOption('portfolio')
+  await expect(page.getByTestId('fc-asset-a1-basis-unused')).toHaveCount(0)
+  await type(page, 'fc-asset-a1-amount', '0')
+  await expect(page.getByTestId('fc-asset-a1-basis-unused')).toContainText('쓰이지 않습니다')
+})

@@ -80,6 +80,8 @@ export interface ForecastOptions {
   seed: number
   /** Also run every candidate retirement age (CONTRACT 10.12). */
   retirementSearch?: boolean
+  /** Also the dividends of the next twelve months and the yearly flows (CONTRACT 10.14). */
+  cashflow?: boolean
   tracePaths?: number[]
 }
 
@@ -157,6 +159,39 @@ export interface TaxPaid {
   totalKrw: Bands
 }
 
+/** One of the next twelve months; `dividends` has one entry per investment item, `null` where they are unknown. */
+export interface NextMonth {
+  step: number
+  month: string
+  incomeKrw: number
+  spendingKrw: number
+  loanKrw: number
+  housingOneOffKrw: number
+  dividends: ({ grossKrw: number; netKrw: number } | null)[]
+}
+
+/** Income, spending, loan and the one-off of housing are planned amounts; the others are medians over the paths. */
+export interface YearFlows {
+  incomeKrw: number
+  spendingKrw: number
+  loanKrw: number
+  housingOneOffKrw: number
+  dividendKrw: number | null
+  withdrawalKrw: number
+  taxKrw: number
+}
+
+export interface YearRow {
+  year: number
+  months: number
+  failedPaths: number
+  coverage: number | null
+  dividendPartial: boolean
+  nominal: YearFlows
+  real: YearFlows
+  marks: ('retirement' | 'pensionStart' | 'loanEnd')[]
+}
+
 export interface ForecastRun {
   success: Probability
   rows: ForecastRow[]
@@ -165,6 +200,8 @@ export interface ForecastRun {
   tax?: { nominal: TaxPaid; real: TaxPaid }
   /** Only with `retirementSearch`. */
   retirement?: RetirementSearch
+  /** Only with `cashflow`. */
+  years?: YearRow[]
 }
 
 export interface ForecastResult {
@@ -178,6 +215,8 @@ export interface ForecastResult {
     main: ForecastRun
     lowered: ForecastRun
     warnings: { code: string; message: string }[]
+    /** Only with `cashflow`. */
+    next12?: NextMonth[]
   }
   scenarios: never[]
 }

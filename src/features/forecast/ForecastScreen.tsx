@@ -17,6 +17,7 @@ import { BREAKPOINTS } from '../../components/shell/useAppWidth'
 import { UnavailableScreen } from '../../components/UnavailableScreen'
 import { useTheme, type ChartTheme } from '../../lib/theme'
 import type { LabPortfolios } from '../../state/types'
+import { CashflowPanels } from './CashflowPanels'
 import { ForecastChart, forecastTable } from './ForecastChart'
 import { Inputs, type FieldErrors } from './ForecastInputs'
 import { buildPlan, EMPTY_FORM, failureKey, monthOf, type ForecastForm, type PlanState } from './planModel'
@@ -298,6 +299,7 @@ function Details({ last, points, unit, search, searchStale, theme }: { last: For
         <>
           <RetirementPanel search={{ ...search, stale: search.stale || searchStale }} theme={theme} />
           <IndependencePanel fi={result.base.main.fi} lowered={result.base.lowered.fi} plan={last.plan} />
+          <CashflowPanels result={result} plan={last.plan} unit={unit} />
           <TaxPanel result={result} plan={last.plan} unit={unit} />
         </>
       ) : null}
