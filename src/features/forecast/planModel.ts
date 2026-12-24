@@ -305,8 +305,8 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
 }
 
 /**
- * Whether no month of the plan falls in the item's ages: retirement can move an end before a start, which the contract
- * takes as an empty range (10.4), so the screen says so instead of leaving the item out silently.
+ * Whether retirement leaves the item's age range empty: an end before a start, which the contract takes as no months
+ * (10.4), so the screen says so instead of leaving the item out silently.
  */
 export function neverApplies(item: FlowDraft, retirementAge: number | null): boolean {
   if (retirementAge === null) return false
@@ -314,8 +314,9 @@ export function neverApplies(item: FlowDraft, retirementAge: number | null): boo
   const from = age(item.from)
   // Work income stops at retirement whatever its end says.
   const to = item.kind === 'work' ? Math.min(age(item.to) ?? retirementAge, retirementAge) : age(item.to)
-  // Both ends at retirement are already refused.
-  const refused = item.from.mode === 'retirement' && item.to.mode === 'retirement'
+  // Two bounds of one kind that are out of order are refused at the field, whatever the retirement age.
+  const { from: start, to: end } = item
+  const refused = (start.mode === 'retirement' && end.mode === 'retirement') || (start.mode === 'age' && end.mode === 'age' && start.age !== null && end.age !== null && end.age <= start.age)
   return !refused && from !== null && to !== null && to <= from
 }
 

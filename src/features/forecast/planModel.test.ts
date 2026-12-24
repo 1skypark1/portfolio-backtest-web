@@ -108,6 +108,7 @@ describe('the lists', () => {
     expect(neverApplies(item, 65)).toBe(false)
     expect(neverApplies({ ...work, from: { mode: 'age', age: 60 } }, 55)).toBe(true)
     expect(neverApplies(work, 55)).toBe(false)
+    expect(neverApplies({ ...living, from: { mode: 'age', age: 60 }, to: { mode: 'age', age: 50 } }, 55)).toBe(false)
   })
 
   it('leaves a new pension without an access age and asks for blank cash', () => {
