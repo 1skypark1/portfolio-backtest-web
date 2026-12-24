@@ -5,6 +5,11 @@ use serde_json::{Value, json};
 
 /// Monthly rows from 2000-01: one session per month, so material month `i` is row `i + 1`.
 fn dataset(returns: &[f64], fx: &[f64]) -> PreparedDataset {
+    dataset_paying(returns, fx, &[])
+}
+
+/// The same, with asset `A` paying the yield in each of the named rows.
+fn dataset_paying(returns: &[f64], fx: &[f64], paid: &[(usize, f64)]) -> PreparedDataset {
     let months = returns.len();
     let dates: Vec<String> = (0..months)
         .map(|m| format!("{}-{:02}-28", 2000 + m / 12, m % 12 + 1))
@@ -23,10 +28,15 @@ fn dataset(returns: &[f64], fx: &[f64]) -> PreparedDataset {
         })
     };
     let zeros = vec![0.0; months];
+    let mut paying = asset(returns);
+    paying["distributions"] = json!({
+        "i": paid.iter().map(|&(i, _)| i).collect::<Vec<_>>(),
+        "y": paid.iter().map(|&(_, y)| y).collect::<Vec<_>>(),
+    });
     PreparedDataset::from_value(&json!({
         "schemaVersion": 1,
         "dates": dates,
-        "assets": { "A": asset(returns), "B": asset(&zeros), "SGOV": asset(&zeros) },
+        "assets": { "A": paying, "B": asset(&zeros), "SGOV": asset(&zeros) },
         "riskFree": { "returns": zeros },
         "fx": { "usdkrw": fx },
         "cpi": { "months": ["2000-01"], "values": [100] },
@@ -34,15 +44,27 @@ fn dataset(returns: &[f64], fx: &[f64]) -> PreparedDataset {
     .expect("synthetic dataset")
 }
 
+/// The thirty months of [`bumpy`] with `A` paying every third month.
+fn bumpy_paying() -> PreparedDataset {
+    let paid: Vec<(usize, f64)> = (1..30).step_by(3).map(|i| (i, 0.01)).collect();
+    dataset_paying(&bumpy_returns(), &bumpy_fx(), &paid)
+}
+
+fn bumpy_returns() -> Vec<f64> {
+    (0..30)
+        .map(|i| [0.06, -0.09, 0.03, 0.11, -0.04, 0.01, -0.02][i % 7])
+        .collect()
+}
+
+fn bumpy_fx() -> Vec<f64> {
+    (0..30)
+        .map(|i| [1000.0, 1100.0, 950.0, 1200.0][i % 4])
+        .collect()
+}
+
 /// Thirty months that move in both directions, with a moving exchange rate.
 fn bumpy() -> PreparedDataset {
-    let returns: Vec<f64> = (0..30)
-        .map(|i| [0.06, -0.09, 0.03, 0.11, -0.04, 0.01, -0.02][i % 7])
-        .collect();
-    let fx: Vec<f64> = (0..30)
-        .map(|i| [1000.0, 1100.0, 950.0, 1200.0][i % 4])
-        .collect();
-    dataset(&returns, &fx)
+    dataset(&bumpy_returns(), &bumpy_fx())
 }
 
 fn plan() -> Value {
@@ -289,26 +311,18 @@ fn one_drawn_month_moves_every_asset_and_the_exchange_rate_together() {
 fn what_later_tickets_open_is_refused_in_its_place() {
     let data = bumpy();
     let mut cases = vec![
-        (with(plan(), "/tax", json!(null)), options(), "tax"),
         (with(plan(), "/housing", json!(false)), options(), "housing"),
         (
             with(plan(), "/scenarios", json!([])),
             options(),
             "scenarios",
         ),
-        (
-            with(plan(), "/assets/0/costBasisKrw", json!(1)),
-            options(),
-            "assets[0].costBasisKrw",
-        ),
     ];
-    for key in ["scenarioIds", "cashflow"] {
-        cases.push((
-            plan(),
-            with(options(), &format!("/{key}"), json!(false)),
-            key,
-        ));
-    }
+    cases.push((
+        plan(),
+        with(options(), "/scenarioIds", json!(false)),
+        "scenarioIds",
+    ));
     for (plan, options, path) in cases {
         let result = run(&data, &plan, &options);
         let path = if result["path"]
@@ -813,7 +827,37 @@ fn search_plans() -> Vec<(&'static str, Value)> {
             ]),
         )
     };
+    // Tax on (#133), born mid-year: the gains realised since January and every cost basis are part of the shared
+    // walk.
+    let taxed = |mut plan: Value| {
+        plan["currentAgeMonths"] = json!(5);
+        plan["tax"] = json!({ "capitalGainsPct": 22, "deductionKrw": 2_500_000, "withholdingPct": 15, "pensionPct": 5.5 });
+        plan
+    };
+    let monthly = json!({ "kind": "calendar", "period": "monthly" });
+    let taxed_pensions = taxed(pensions.clone());
+    let taxed_rebalanced = taxed(with(
+        with(
+            base(monthly, true),
+            "/assets/0/amountKrw",
+            json!(600_000_000),
+        ),
+        "/incomes/0/monthlyKrw",
+        json!(2_500_000),
+    ));
+    // An item that holds nothing but has a typed cost (10.18 item 26), then receives the surplus.
+    let mut empty = plan()["assets"][0].clone();
+    empty["amountKrw"] = json!(0);
+    empty["costBasisKrw"] = json!(900_000_000);
+    let empty_then_bought = taxed(with(
+        base(json!({ "kind": "none" }), true),
+        "/assets",
+        json!([empty]),
+    ));
     vec![
+        ("empty-then-bought", empty_then_bought),
+        ("taxed-pensions", taxed_pensions),
+        ("taxed-rebalanced", taxed_rebalanced),
         ("revived", revived(60)),
         ("revived-short", revived(44)),
         ("band", base(band, true)),
@@ -829,8 +873,9 @@ fn search_plans() -> Vec<(&'static str, Value)> {
 
 #[test]
 fn the_search_is_every_candidate_run_on_its_own() {
-    let data = bumpy();
-    let options = json!({ "paths": 60, "seed": 11 });
+    let data = bumpy_paying();
+    // With the cash flow, which reads the state the search also walks (#136).
+    let options = json!({ "paths": 60, "seed": 11, "cashflow": true });
     let mut searched = options.clone();
     searched["retirementSearch"] = json!(true);
     let mut mixed = 0;
@@ -1032,4 +1077,97 @@ fn the_search_option_is_a_boolean_read_in_its_place() {
     let result = run(&data, &plan(), &off);
     assert_eq!(result["status"], "ok");
     assert!(result["base"]["main"].get("retirement").is_none());
+}
+
+// ------------------------------------------------------------------ cash flow (#136)
+
+#[test]
+fn asking_for_the_cash_flow_changes_no_other_number() {
+    let data = bumpy_paying();
+    let options = json!({ "paths": 40, "seed": 3, "tracePaths": [0, 7] });
+    let mut with_flows = options.clone();
+    with_flows["cashflow"] = json!(true);
+    for (name, plan) in search_plans() {
+        let plain = run(&data, &plan, &options);
+        let mut flows = run(&data, &plan, &with_flows);
+        assert!(flows["base"]["next12"].is_array(), "{name}");
+        flows["base"]
+            .as_object_mut()
+            .expect("base")
+            .remove("next12");
+        for which in ["main", "lowered"] {
+            let run = flows["base"][which].as_object_mut().expect("run");
+            assert!(run.remove("years").is_some(), "{name}");
+        }
+        assert_eq!(flows, plain, "{name}");
+    }
+}
+
+#[test]
+fn the_years_of_one_path_add_up_its_steps() {
+    let data = bumpy_paying();
+    let options = json!({ "paths": 1, "seed": 5, "cashflow": true, "tracePaths": [0] });
+    let close = |a: f64, b: f64| (a - b).abs() <= 1e-6_f64.max(1e-9 * b.abs());
+    let mut taxed = 0;
+    for (name, plan) in search_plans() {
+        let result = run(&data, &plan, &options);
+        let main = &result["base"]["main"];
+        let steps = main["traces"][0]["steps"].as_array().expect("steps");
+        let as_of = 2026 * 12 + 11;
+        let mut first = 1;
+        for year in main["years"].as_array().expect("years") {
+            let months = year["months"].as_u64().expect("months") as usize;
+            let number = year["year"].as_i64().expect("year");
+            let held: Vec<&Value> = steps
+                .iter()
+                .filter(|s| {
+                    let t = s["step"].as_i64().expect("step");
+                    t > 0 && (as_of + t).div_euclid(12) == number
+                })
+                .collect();
+            let sum = |key: &str| {
+                held.iter()
+                    .map(|s| s[key].as_f64().expect(key))
+                    .sum::<f64>()
+            };
+            let nominal = |key: &str| year["nominal"][key].as_f64().expect(key);
+            // The trace stops at the step the path fails in, whose tax it writes as nothing.
+            assert!(close(nominal("taxKrw"), sum("taxKrw")), "{name} {number}");
+            taxed += usize::from(nominal("taxKrw") != 0.0);
+            if held.len() == months && year["failedPaths"] == json!(0) {
+                assert!(
+                    close(nominal("incomeKrw"), sum("inflowKrw")),
+                    "{name} {number}"
+                );
+                assert!(
+                    close(nominal("spendingKrw"), sum("outflowKrw")),
+                    "{name} {number}"
+                );
+            }
+            first += months;
+        }
+        let last = result["base"]["main"]["rows"].as_array().expect("rows");
+        assert_eq!(
+            json!(first - 1),
+            last.last().expect("row")["step"],
+            "{name}"
+        );
+    }
+    assert!(taxed > 0, "no year paid tax, so nothing was compared");
+}
+
+#[test]
+fn nothing_held_has_no_cost_whatever_is_typed() {
+    let data = bumpy_paying();
+    let (_, plan) = search_plans().remove(0);
+    let mut without = plan.clone();
+    without["assets"][0]
+        .as_object_mut()
+        .expect("asset")
+        .remove("costBasisKrw");
+    let options = json!({ "paths": 40, "seed": 3, "cashflow": true });
+    assert_eq!(
+        run(&data, &plan, &options)["base"],
+        run(&data, &without, &options)["base"]
+    );
 }

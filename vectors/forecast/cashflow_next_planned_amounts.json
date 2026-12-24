@@ -1,0 +1,289 @@
+{
+  "id": "cashflow_next_planned_amounts",
+  "description": "incomeKrw는 그 걸음에 있는 소득의 합(work는 은퇴 걸음 앞까지), spendingKrw는 지출의 합이다. 항목의 인상률과 물가를 따른다.",
+  "tags": [
+    "ticket-136"
+  ],
+  "derivation": [
+    "currentAgeMonths 10, retirementAge 41: M0 = 490, t_R = step(41) = 3, T = 14 → 12행.",
+    "급여(work) 3,000,000·1.12^(t/12), t < 3. 연금 200,000 고정(growthPct 0), from 41 → t ≥ 3.",
+    "지출 living 1,000,000·1.06^(t/12) 전 걸음, later 500,000·1.12^(t/12)는 t ≥ 3.",
+    "회사 납입 70만(연금 안으로 바로 간다)과 본인 납입 30만은 소득도 지출도 아니다. 투자 항목이 없으므로 dividends는 []."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2022-12-31",
+      "2023-01-31",
+      "2023-02-28"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "segments": [
+          {
+            "start": "2022-12-31",
+            "end": "2023-02-28",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2022-12-31"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 10,
+    "endAge": 42,
+    "retirementAge": 41,
+    "inflationPct": 12,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 100000000,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "company",
+        "name": "company",
+        "kind": "pension",
+        "amountKrw": 0,
+        "accessAge": 55,
+        "growth": {
+          "kind": "fixed",
+          "annualRatePct": 0
+        },
+        "contribution": {
+          "monthlyKrw": 700000,
+          "source": "employer"
+        }
+      },
+      {
+        "id": "own",
+        "name": "own",
+        "kind": "pension",
+        "amountKrw": 0,
+        "accessAge": 55,
+        "growth": {
+          "kind": "fixed",
+          "annualRatePct": 0
+        },
+        "contribution": {
+          "monthlyKrw": 300000,
+          "source": "household"
+        }
+      }
+    ],
+    "incomes": [
+      {
+        "id": "salary",
+        "name": "salary",
+        "kind": "work",
+        "monthlyKrw": 3000000
+      },
+      {
+        "id": "p",
+        "name": "p",
+        "kind": "pension",
+        "monthlyKrw": 200000,
+        "growthPct": 0,
+        "from": 41
+      }
+    ],
+    "expenses": [
+      {
+        "id": "living",
+        "name": "living",
+        "monthlyKrw": 1000000,
+        "growthPct": 6
+      },
+      {
+        "id": "later",
+        "name": "later",
+        "monthlyKrw": 500000,
+        "from": 41
+      }
+    ]
+  },
+  "options": {
+    "paths": 1,
+    "seed": 1,
+    "cashflow": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 1,
+    "material": {
+      "firstMonth": "2023-01",
+      "lastMonth": "2023-01",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        },
+        {
+          "code": "fixed_return"
+        }
+      ],
+      "next12": [
+        {
+          "step": 1,
+          "month": "2027-01",
+          "incomeKrw": 3028466.378803749,
+          "spendingKrw": 1004867.550565343,
+          "loanKrw": 0,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        },
+        {
+          "step": 2,
+          "month": "2027-02",
+          "incomeKrw": 3057202.869181564,
+          "spendingKrw": 1009758.7941791923,
+          "loanKrw": 0,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        },
+        {
+          "step": 3,
+          "month": "2027-03",
+          "incomeKrw": 200000,
+          "spendingKrw": 1529042.5185296994,
+          "loanKrw": 0,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        },
+        {
+          "step": 4,
+          "month": "2027-04",
+          "incomeKrw": 200000,
+          "spendingKrw": 1538862.2326073267,
+          "loanKrw": 0,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        },
+        {
+          "step": 5,
+          "month": "2027-05",
+          "incomeKrw": 200000,
+          "spendingKrw": 1548752.29971219,
+          "loanKrw": 0,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        },
+        {
+          "step": 6,
+          "month": "2027-06",
+          "incomeKrw": 200000,
+          "spendingKrw": 1558713.276311618,
+          "loanKrw": 0,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        },
+        {
+          "step": 7,
+          "month": "2027-07",
+          "incomeKrw": 200000,
+          "spendingKrw": 1568745.7236123693,
+          "loanKrw": 0,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        },
+        {
+          "step": 8,
+          "month": "2027-08",
+          "incomeKrw": 200000,
+          "spendingKrw": 1578850.2076029682,
+          "loanKrw": 0,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        },
+        {
+          "step": 9,
+          "month": "2027-09",
+          "incomeKrw": 200000,
+          "spendingKrw": 1589027.2990964355,
+          "loanKrw": 0,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        },
+        {
+          "step": 10,
+          "month": "2027-10",
+          "incomeKrw": 200000,
+          "spendingKrw": 1599277.573773408,
+          "loanKrw": 0,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        },
+        {
+          "step": 11,
+          "month": "2027-11",
+          "incomeKrw": 200000,
+          "spendingKrw": 1609601.6122256562,
+          "loanKrw": 0,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        },
+        {
+          "step": 12,
+          "month": "2027-12",
+          "incomeKrw": 200000,
+          "spendingKrw": 1620000,
+          "loanKrw": 0,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        }
+      ]
+    },
+    "scenarios": []
+  }
+}

@@ -1,0 +1,405 @@
+{
+  "id": "tax_retirement_search_counts_the_pension_tax",
+  "description": "은퇴 후보도 세금을 낸다. 인출세가 없으면 41세에 가능하지만 세금을 내면 42세다.",
+  "tags": [
+    "ticket-133"
+  ],
+  "derivation": [
+    "월급 100만과 생활비 100만이 36달(40~42세), 연금 2,500만. 후보 a의 생활비만 있는 달은 36, 24, 12달이다.",
+    "손에 쥐는 돈은 2,500만·0.945 = 23,625,000이라 24달(41세)에 모자라다. 42세만 성공한다."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2023-01-03",
+      "2023-01-31",
+      "2023-02-28",
+      "2023-03-01"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0.0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "segments": [
+          {
+            "start": "2023-01-03",
+            "end": "2023-03-01",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2023-01-03"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 0,
+    "endAge": 43,
+    "retirementAge": 43,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "irp",
+        "name": "irp",
+        "kind": "pension",
+        "amountKrw": 25000000,
+        "growth": {
+          "kind": "fixed",
+          "annualRatePct": 0
+        },
+        "accessAge": 40
+      }
+    ],
+    "incomes": [
+      {
+        "id": "salary",
+        "name": "salary",
+        "kind": "work",
+        "monthlyKrw": 1000000
+      }
+    ],
+    "expenses": [
+      {
+        "id": "living",
+        "name": "living",
+        "monthlyKrw": 1000000
+      }
+    ],
+    "tax": {
+      "capitalGainsPct": 22,
+      "deductionKrw": 2500000,
+      "withholdingPct": 15,
+      "pensionPct": 5.5
+    }
+  },
+  "options": {
+    "paths": 1,
+    "seed": 1,
+    "retirementSearch": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 1,
+    "material": {
+      "firstMonth": "2023-02",
+      "lastMonth": "2023-02",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        },
+        {
+          "code": "tax_is_estimate"
+        },
+        {
+          "code": "fixed_return"
+        }
+      ],
+      "main": {
+        "success": {
+          "successes": 1,
+          "paths": 1,
+          "value": 1,
+          "low95": 0.20654931437723742,
+          "high95": 1.0
+        },
+        "rows": [
+          {
+            "step": 0,
+            "month": "2026-12",
+            "ageMonths": 480,
+            "priceLevel": 1,
+            "failedPaths": 0,
+            "spendableKrw": {
+              "p5": 25000000,
+              "p25": 25000000,
+              "p50": 25000000,
+              "p75": 25000000,
+              "p95": 25000000
+            },
+            "investmentKrw": {
+              "p5": 0,
+              "p25": 0,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0
+            },
+            "principalKrw": {
+              "p5": 0,
+              "p25": 0,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0
+            },
+            "netWorthKrw": {
+              "p5": 25000000,
+              "p25": 25000000,
+              "p50": 25000000,
+              "p75": 25000000,
+              "p95": 25000000
+            }
+          },
+          {
+            "step": 12,
+            "month": "2027-12",
+            "ageMonths": 492,
+            "priceLevel": 1,
+            "failedPaths": 0,
+            "spendableKrw": {
+              "p5": 25000000,
+              "p25": 25000000,
+              "p50": 25000000,
+              "p75": 25000000,
+              "p95": 25000000
+            },
+            "investmentKrw": {
+              "p5": 0,
+              "p25": 0,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0
+            },
+            "principalKrw": {
+              "p5": 0,
+              "p25": 0,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0
+            },
+            "netWorthKrw": {
+              "p5": 25000000,
+              "p25": 25000000,
+              "p50": 25000000,
+              "p75": 25000000,
+              "p95": 25000000
+            }
+          },
+          {
+            "step": 24,
+            "month": "2028-12",
+            "ageMonths": 504,
+            "priceLevel": 1,
+            "failedPaths": 0,
+            "spendableKrw": {
+              "p5": 25000000,
+              "p25": 25000000,
+              "p50": 25000000,
+              "p75": 25000000,
+              "p95": 25000000
+            },
+            "investmentKrw": {
+              "p5": 0,
+              "p25": 0,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0
+            },
+            "principalKrw": {
+              "p5": 0,
+              "p25": 0,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0
+            },
+            "netWorthKrw": {
+              "p5": 25000000,
+              "p25": 25000000,
+              "p50": 25000000,
+              "p75": 25000000,
+              "p95": 25000000
+            }
+          },
+          {
+            "step": 36,
+            "month": "2029-12",
+            "ageMonths": 516,
+            "priceLevel": 1,
+            "failedPaths": 0,
+            "spendableKrw": {
+              "p5": 25000000,
+              "p25": 25000000,
+              "p50": 25000000,
+              "p75": 25000000,
+              "p95": 25000000
+            },
+            "investmentKrw": {
+              "p5": 0,
+              "p25": 0,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0
+            },
+            "principalKrw": {
+              "p5": 0,
+              "p25": 0,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0
+            },
+            "netWorthKrw": {
+              "p5": 25000000,
+              "p25": 25000000,
+              "p50": 25000000,
+              "p75": 25000000,
+              "p95": 25000000
+            }
+          }
+        ],
+        "tax": {
+          "nominal": {
+            "withholdingKrw": {
+              "p5": 0,
+              "p25": 0,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0
+            },
+            "capitalGainsTaxKrw": {
+              "p5": 0,
+              "p25": 0,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0
+            },
+            "pensionTaxKrw": {
+              "p5": 0,
+              "p25": 0,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0
+            },
+            "totalKrw": {
+              "p5": 0,
+              "p25": 0,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0
+            }
+          },
+          "real": {
+            "withholdingKrw": {
+              "p5": 0,
+              "p25": 0,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0
+            },
+            "capitalGainsTaxKrw": {
+              "p5": 0,
+              "p25": 0,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0
+            },
+            "pensionTaxKrw": {
+              "p5": 0,
+              "p25": 0,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0
+            },
+            "totalKrw": {
+              "p5": 0,
+              "p25": 0,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0
+            }
+          }
+        },
+        "retirement": {
+          "thresholdPct": 90,
+          "earliestAge": 42,
+          "byAge": [
+            {
+              "age": 40,
+              "success": {
+                "successes": 0,
+                "paths": 1,
+                "value": 0,
+                "low95": 0.0,
+                "high95": 0.7934506856227626
+              }
+            },
+            {
+              "age": 41,
+              "success": {
+                "successes": 0,
+                "paths": 1,
+                "value": 0,
+                "low95": 0.0,
+                "high95": 0.7934506856227626
+              }
+            },
+            {
+              "age": 42,
+              "success": {
+                "successes": 1,
+                "paths": 1,
+                "value": 1,
+                "low95": 0.20654931437723742,
+                "high95": 1.0
+              }
+            }
+          ]
+        }
+      }
+    },
+    "scenarios": []
+  }
+}

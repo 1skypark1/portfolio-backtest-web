@@ -17,7 +17,7 @@ export const FULL_FORM: ForecastForm = {
   cashKrw: 1111111,
   cashRatePct: 1.5,
   assets: [
-    { ...newAsset([], 'investment'), amountKrw: 222222222, portfolio },
+    { ...newAsset([], 'investment'), amountKrw: 222222222, portfolio, costBasisKrw: 111111111 },
     { ...newAsset([], 'pension'), id: 'a2', amountKrw: 33333333, growthKind: 'fixed', ratePct: 3, accessAge: 55, contributionKrw: 444444, contributionGrowthPct: 2, contributionSource: 'employer' },
     { ...newAsset([], 'investment'), id: 'a3', name: 'proxy item', amountKrw: 0, growthKind: 'proxy', proxyId: 'SPY' },
   ],
@@ -29,4 +29,5 @@ export const FULL_FORM: ForecastForm = {
     { ...newIncome([], 'pension'), id: 'i2', monthlyKrw: 777777, from: { mode: 'age', age: 65 }, to: { mode: 'age', age: 90 } },
   ],
   expenses: [{ ...newExpense([]), monthlyKrw: 888888, from: { mode: 'retirement', age: null }, to: { mode: 'age', age: null } }],
+  tax: { on: true, capitalGainsPct: 20, deductionKrw: 3000000, withholdingPct: 14, pensionPct: 4.4 },
 }

@@ -9,7 +9,7 @@ import { HelpTip } from '../../components/HelpTip'
 import type { FinancialIndependence, LifePlan, Probability } from '../../engine/forecastTypes'
 import { sharePct } from '../../lib/format'
 import type { ChartTheme } from '../../lib/theme'
-import { arrivalText, earliestText } from './resultModel'
+import { arrivalText, earliestText, hasIndependenceBasis } from './resultModel'
 import type { SearchView } from './useRetirementSearch'
 
 const FI_HELP = [
@@ -127,26 +127,32 @@ export function IndependencePanel({ fi, lowered, plan }: { fi: FinancialIndepend
         경제적 자유 이정표(연 지출의 {fi.multiple}배)
         <HelpTip title="경제적 자유" paragraphs={FI_HELP} />
       </h2>
-      <div className="scroll-x" tabIndex={0} role="region" aria-label="경제적 자유 표">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th scope="col">닿은 경로</th>
-              <th scope="col">입력한 가정</th>
-              <th scope="col">−2%p</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(([label, key]) => (
-              <tr key={key}>
-                <th scope="row">{label}</th>
-                <td>{arrivalText(fi[key], plan)}</td>
-                <td>{arrivalText(lowered[key], plan)}</td>
+      {hasIndependenceBasis(plan) ? (
+        <div className="scroll-x" tabIndex={0} role="region" aria-label="경제적 자유 표">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th scope="col">닿은 경로</th>
+                <th scope="col">입력한 가정</th>
+                <th scope="col">−2%p</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {rows.map(([label, key]) => (
+                <tr key={key}>
+                  <th scope="row">{label}</th>
+                  <td>{arrivalText(fi[key], plan)}</td>
+                  <td>{arrivalText(lowered[key], plan)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="note" data-testid="forecast-fi-nobasis">
+          은퇴 뒤에 나가는 지출이 없어 연 지출의 배수라는 기준이 없습니다. 은퇴 뒤의 지출을 적으면 언제 닿는지 봅니다.
+        </p>
+      )}
     </section>
   )
 }

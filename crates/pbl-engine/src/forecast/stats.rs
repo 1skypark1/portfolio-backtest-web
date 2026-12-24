@@ -34,6 +34,19 @@ pub fn bands(values: &mut [f64]) -> Bands {
     }
 }
 
+/// The same value as `bands(values).p50` without sorting it all; reorders `values`, which must not be empty.
+pub fn median(values: &mut [f64]) -> f64 {
+    let h = (values.len() - 1) * 50;
+    let (lo, rest) = (h / 100, h % 100);
+    let (_, &mut low, above) = values.select_nth_unstable_by(lo, f64::total_cmp);
+    if rest == 0 {
+        low
+    } else {
+        let next = above.iter().copied().min_by(f64::total_cmp).unwrap_or(low);
+        low + (rest as f64 / 100.0) * (next - low)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Probability {

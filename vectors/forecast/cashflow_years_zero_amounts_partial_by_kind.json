@@ -1,0 +1,196 @@
+{
+  "id": "cashflow_years_zero_amounts_partial_by_kind",
+  "description": "금액이 0인 fixed와 금액이 0인 ETF 투자자산만 있어도 종류로 정한다: dividendPartial은 true이고 dividendKrw는 null이 아니라 0이다(§10.18의 28).",
+  "tags": [
+    "ticket-136"
+  ],
+  "derivation": [
+    "T = 1. 투자자산은 0원짜리 fixed와 0원짜리 A(분배 1%). 소득이 없어 아무것도 사지 않는다. 지출 100만은 현금에서.",
+    "종류에 ETF가 있으므로 dividendKrw는 null이 아니고 가진 것이 0이라 0, coverage = 0/100만 = 0.",
+    "fixed와 ETF가 섞였으므로 dividendPartial true. next12: fixed는 null, A는 평가액 0 × 0.01 = 0."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2022-12-31",
+      "2023-01-31",
+      "2023-02-28"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [
+            1
+          ],
+          "y": [
+            0.01
+          ]
+        },
+        "segments": [
+          {
+            "start": "2022-12-31",
+            "end": "2023-02-28",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2022-12-31"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 11,
+    "endAge": 41,
+    "retirementAge": 41,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 100000000,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "d",
+        "name": "d",
+        "kind": "investment",
+        "amountKrw": 0,
+        "growth": {
+          "kind": "fixed",
+          "annualRatePct": 0
+        }
+      },
+      {
+        "id": "a",
+        "name": "a",
+        "kind": "investment",
+        "amountKrw": 0,
+        "growth": {
+          "kind": "proxy",
+          "assetId": "A"
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": [
+      {
+        "id": "e",
+        "name": "e",
+        "monthlyKrw": 1000000
+      }
+    ]
+  },
+  "options": {
+    "paths": 1,
+    "seed": 1,
+    "cashflow": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 1,
+    "material": {
+      "firstMonth": "2023-01",
+      "lastMonth": "2023-01",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        },
+        {
+          "code": "proxy_asset"
+        },
+        {
+          "code": "fixed_return"
+        }
+      ],
+      "main": {
+        "years": [
+          {
+            "year": 2027,
+            "months": 1,
+            "failedPaths": 0,
+            "coverage": 0,
+            "dividendPartial": true,
+            "nominal": {
+              "incomeKrw": 0,
+              "spendingKrw": 1000000,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 0,
+              "withdrawalKrw": 0,
+              "taxKrw": 0
+            },
+            "real": {
+              "incomeKrw": 0,
+              "spendingKrw": 1000000,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 0,
+              "withdrawalKrw": 0,
+              "taxKrw": 0
+            },
+            "marks": []
+          }
+        ]
+      },
+      "next12": [
+        {
+          "step": 1,
+          "month": "2027-01",
+          "dividends": [
+            null,
+            {
+              "grossKrw": 0,
+              "netKrw": 0
+            }
+          ]
+        }
+      ]
+    },
+    "scenarios": []
+  }
+}

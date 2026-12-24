@@ -263,6 +263,7 @@ for (const viewport of [{ width: 320, height: 700 }, { width: 390, height: 844 }
     await page.locator('#fc-key-result').click()
     await expect(page.getByTestId('forecast-limits')).toContainText('고정 수익률')
     await expect(page.getByTestId('forecast-limits')).toContainText('대체 가정')
+    await expect(page.getByTestId('forecast-tax')).toContainText('건강보험료')
     expect(await overflowOffenders(page), 'result panel').toEqual([])
     await page.locator('#fc-key-input').click()
 
@@ -472,3 +473,168 @@ for (const viewport of [VIEWPORTS[0], VIEWPORTS[1]]) {
     expect((await chart.boundingBox())!.y).toBe(before.y)
   })
 }
+
+test('shows the tax paid as an estimate, says what it assumed, and drops it all when tax is off', async ({ page }) => {
+  await openForecast(page)
+  await fillPlan(page)
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+  await expect(page.getByTestId('fc-tax-pension')).toHaveValue('5.5')
+  const tax = page.getByTestId('forecast-tax')
+  await expect(tax).toContainText('낸 세금(추정, 오늘 구매력)')
+  await expect(tax).toContainText('금융소득종합과세와 건강보험료')
+  await expect(tax).toContainText('실험실')
+  await expect(page.getByTestId('forecast-tax-basis')).toContainText('취득가를 적지 않은')
+  const assumed = await page.getByTestId('forecast-success').textContent()
+
+  // The sources of the rates are behind "?".
+  await tax.getByRole('button', { name: '세금 추정 설명' }).click()
+  await expect(page.getByText('소득세법 제129조 제1항 제5호의2')).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  // A cost basis below the amount means gains to tax, and the warning about assuming it goes.
+  await type(page, 'fc-asset-a1-basis', '1000000')
+  await expect(page.getByTestId('forecast-tax-basis')).toHaveCount(0, { timeout: 30_000 })
+
+  await page.locator('label.switch', { hasText: '세금 계산' }).click()
+  await expect(page.getByTestId('forecast-tax')).toHaveCount(0, { timeout: 30_000 })
+  await expect(page.getByTestId('fc-asset-a1-basis')).toHaveCount(0)
+  await expect(page.getByTestId('forecast-limits')).toContainText('세금 계산을 껐습니다')
+  await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
+  expect(assumed).toContain('%')
+})
+
+test('says there is nothing to be a multiple of when the plan spends nothing', async ({ page }) => {
+  await openForecast(page)
+  await fillPlan(page)
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+  await type(page, 'fc-expense-e1-amount', '0')
+  await expect(page.getByTestId('forecast-fi-nobasis')).toContainText('기준이 없습니다', { timeout: 30_000 })
+  await expect(page.getByTestId('forecast-fi')).not.toContainText('끝 나이까지 닿지 않음')
+})
+
+// ------------------------------------------------------------------ what the first screens of real data showed (#136)
+
+test('writes each amount of the tax table with its unit once, and the assumption about cost once', async ({ page }) => {
+  await openForecast(page)
+  await fillPlan(page)
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+  await expect(page.getByTestId('forecast-tax')).toContainText('원')
+  expect(await page.getByTestId('forecast').textContent()).not.toContain('원원')
+  await expect(page.getByTestId('forecast-results').getByText('취득가를 적지 않은 투자자산은')).toHaveCount(1)
+})
+
+test('shows every column of the table of ages on a 1440px screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openForecast(page)
+  await fillPlan(page)
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+  const hidden = await page.getByTestId('forecast-table').evaluate((table) => {
+    const box = table.parentElement!
+    return box.scrollWidth - box.clientWidth
+  })
+  expect(hidden).toBeLessThanOrEqual(1)
+})
+
+/** Where every text of the last drawing of each canvas was put, in CSS pixels. */
+async function recordCanvasText(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const drawn = new WeakMap<HTMLCanvasElement, Map<string, { x: number; y: number }>>()
+    const of = (canvas: HTMLCanvasElement) => drawn.get(canvas) ?? drawn.set(canvas, new Map()).get(canvas)!
+    const proto = CanvasRenderingContext2D.prototype
+    const { fillText, clearRect } = proto
+    proto.fillText = function (text, x, y, maxWidth) {
+      const t = this.getTransform()
+      of(this.canvas).set(String(text), { x: (t.a * x + t.e) / devicePixelRatio, y: (t.d * y + t.f) / devicePixelRatio })
+      return maxWidth === undefined ? fillText.call(this, text, x, y) : fillText.call(this, text, x, y, maxWidth)
+    }
+    proto.clearRect = function (x, y, w, h) {
+      if (w >= this.canvas.width / devicePixelRatio && h >= this.canvas.height / devicePixelRatio) drawn.get(this.canvas)?.clear()
+      return clearRect.call(this, x, y, w, h)
+    }
+    Object.assign(window, {
+      canvasText: (canvas: HTMLCanvasElement) => [...(drawn.get(canvas) ?? [])].map(([text, at]) => ({ text, ...at })),
+    })
+  })
+}
+
+/** The smallest vertical distance between two amounts of the chart's value axis, and how many it draws. */
+const amountAxis = (page: Page) =>
+  page.getByTestId('forecast-chart').locator('canvas').first().evaluate((canvas) => {
+    const read = (window as unknown as { canvasText(c: HTMLCanvasElement): { text: string; y: number }[] }).canvasText
+    const ys = read(canvas as HTMLCanvasElement).filter((t) => t.text.endsWith('원')).map((t) => t.y).sort((a, b) => a - b)
+    return { count: ys.length, gap: Math.min(Infinity, ...ys.slice(1).map((y, i) => y - ys[i]!)) }
+  })
+
+test('keeps the amounts of the value axis apart on a short 320px phone, and leaves room for the inputs', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 })
+  await recordCanvasText(page)
+  await openForecast(page)
+  await fillPlan(page)
+  // Amounts that spread the log axis over several decades.
+  await type(page, 'fc-asset-a1-amount', '10000000000')
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+  await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
+  for (const scale of ['로그', '선형']) {
+    await page.getByTestId('forecast-scale').getByRole('radio', { name: scale }).check({ force: true })
+    await expect.poll(async () => (await amountAxis(page)).count).toBeGreaterThanOrEqual(2)
+    await expect.poll(async () => (await amountAxis(page)).gap).toBeGreaterThanOrEqual(12)
+  }
+  const pane = (await page.locator('.forecast .panels').boundingBox())!
+  expect(pane.height).toBeGreaterThanOrEqual(44)
+})
+
+// ------------------------------------------------------------------ cash flow (#136)
+
+/** How far a table reaches past its own box sideways. */
+const pastItsBox = (page: Page, panel: string) =>
+  page.getByTestId(panel).locator('.scroll-x').evaluate((box) => box.scrollWidth - box.clientWidth)
+
+for (const viewport of [VIEWPORTS[0], VIEWPORTS[1], VIEWPORTS[6]]) {
+  test(`shows the next twelve months and the years without scrolling sideways at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await openForecast(page)
+    await fillPlan(page)
+    // Large amounts make the widest cells.
+    await type(page, 'fc-asset-a1-amount', '99999999999')
+    await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+    const result = page.locator('#fc-key-result')
+    if (await result.isVisible()) await result.click()
+
+    const next = page.getByTestId('forecast-next12')
+    await expect(next.locator('tbody tr')).toHaveCount(12)
+    await expect(next.getByTestId('forecast-next12-window')).toContainText('2013-12~2014-11')
+    await expect(next).toContainText('원천징수 뒤')
+    const years = page.getByTestId('forecast-years')
+    await expect(years).toContainText('항목끼리 더하거나 빼도')
+    await expect(years).toContainText('은퇴')
+    await expect(years).toContainText('지출의')
+    const few = await years.locator('tbody tr').count()
+    expect(few).toBeLessThanOrEqual(10)
+    await years.getByTestId('forecast-years-all').click()
+    // 35 to 95: 60 years and a part of one.
+    expect(await years.locator('tbody tr').count()).toBeGreaterThan(55)
+    for (const panel of ['forecast-next12', 'forecast-years']) expect(await pastItsBox(page, panel), panel).toBeLessThanOrEqual(1)
+    expect(await overflowOffenders(page), 'cash flow').toEqual([])
+    // On a phone the unit switch is on the display, which the result panel folds away.
+    const input = page.locator('#fc-key-input')
+    if (await input.isVisible()) await input.click()
+    await page.getByTestId('forecast-unit').getByRole('radio', { name: '명목' }).check({ force: true })
+    if (await result.isVisible()) await result.click()
+    await expect(years.locator('h2')).toContainText('명목')
+  })
+}
+
+test('says which dividends are unknown, and that a cost is not used for nothing held', async ({ page }) => {
+  await openForecast(page)
+  await fillPlan(page)
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+  await page.getByTestId('fc-asset-a1-growth').selectOption('fixed')
+  await type(page, 'fc-asset-a1-rate', '3')
+  await expect(page.getByTestId('forecast-next12-unknown')).toContainText('투자자산')
+  await expect(page.getByTestId('forecast-next12').locator('tbody tr').first()).toContainText('모름')
+  await expect(page.getByTestId('forecast-years')).toContainText('배당 모름')
+  await page.getByTestId('fc-asset-a1-growth').selectOption('portfolio')
+  await expect(page.getByTestId('fc-asset-a1-basis-unused')).toHaveCount(0)
+  await type(page, 'fc-asset-a1-amount', '0')
+  await expect(page.getByTestId('fc-asset-a1-basis-unused')).toContainText('쓰이지 않습니다')
+})

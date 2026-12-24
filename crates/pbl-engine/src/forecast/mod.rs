@@ -7,11 +7,13 @@ use serde::Serialize;
 
 use crate::dataset::PreparedDataset;
 
+mod cashflow;
 mod input;
 mod material;
 mod simulate;
 mod stats;
 
+pub use cashflow::{Dividend, NextMonth, YearFlows, YearRow};
 pub use stats::{Bands, Probability};
 
 /// Why a forecast was refused (10.4). The values the current scope cannot produce (`crash_unavailable`) are not here yet.
@@ -153,13 +155,37 @@ pub struct FinancialIndependence {
     pub p75_step: Option<usize>,
 }
 
+/// The tax one path paid over all its steps, as percentiles over the paths (10.10 item 5). The percentiles of the three
+/// kinds need not add up to the percentile of the total.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaxPaid {
+    pub withholding_krw: Bands,
+    pub capital_gains_tax_krw: Bands,
+    pub pension_tax_krw: Bands,
+    pub total_krw: Bands,
+}
+
+/// The tax paid, in nominal won and in today's money.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RunTax {
+    pub nominal: TaxPaid,
+    pub real: TaxPaid,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Run {
     pub success: Probability,
     pub rows: Vec<Row>,
     pub fi: FinancialIndependence,
+    /// Only when the plan has `tax`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tax: Option<RunTax>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub retirement: Option<RetirementSearch>,
+    /// The cash flow of every calendar year, with the `cashflow` option.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub years: Option<Vec<YearRow>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub traces: Option<Vec<Trace>>,
 }
@@ -174,6 +200,9 @@ pub struct ScenarioRun {
     /// `returnAdjustPct` minus two percentage points, always computed with it.
     pub lowered: Run,
     pub warnings: Vec<ForecastWarning>,
+    /// The next twelve months, with the `cashflow` option. Neither the return adjustment nor a path changes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next12: Option<Vec<NextMonth>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -227,6 +256,12 @@ fn forecast(
             adjust_pct,
         })
     };
+    let next12 = options
+        .cashflow
+        .then(|| cashflow::next12(&plan, &timeline, &factors, simulate::month_label));
+    if !cashflow::is_finite(next12.as_deref().unwrap_or(&[]), &[]) {
+        return Err(simulate::non_finite());
+    }
     let main = run(plan.return_adjust_pct)?;
     let lowered = run(plan.return_adjust_pct - LOWERED_BY_PCT)?;
     Ok(ForecastResult {
@@ -239,12 +274,13 @@ fn forecast(
             main,
             lowered,
             warnings: warnings(&plan, months.len()),
+            next12,
         },
         scenarios: Vec::new(),
     })
 }
 
-/// 10.10. The codes of the fields this scope cannot take yet (tax) are not reachable.
+/// 10.10.
 fn warnings(plan: &input::Plan, months: usize) -> Vec<ForecastWarning> {
     let mut out = Vec::new();
     let mut add = |code, message: &str| {
@@ -260,6 +296,24 @@ fn warnings(plan: &input::Plan, months: usize) -> Vec<ForecastWarning> {
             "short_history",
             "과거 재추출의 재료가 10년보다 짧습니다. 결과를 믿기 어렵습니다.",
         );
+    }
+    if plan.tax.is_some() {
+        add(
+            "tax_is_estimate",
+            "세금은 추정입니다. 실제 세금과 다를 수 있습니다.",
+        );
+        let assumed = plan.assets.iter().any(|item| {
+            !item.is_pension()
+                && item.amount > 0.0
+                && item.cost_basis.is_none()
+                && matches!(item.growth, input::Growth::Mix { .. })
+        });
+        if assumed {
+            add(
+                "cost_basis_assumed",
+                "취득가를 적지 않은 투자자산은 지금 평가액이 취득가라고 보고, 지금까지의 차익이 없다고 계산했습니다.",
+            );
+        }
     }
     for item in &plan.assets {
         use crate::simulate::Rule;

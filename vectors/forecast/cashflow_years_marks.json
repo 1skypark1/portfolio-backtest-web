@@ -1,0 +1,224 @@
+{
+  "id": "cashflow_years_marks",
+  "description": "marks: 은퇴 걸음의 해, 연금 소득의 step(from)과 연금자산의 step(accessAge)가 1~T인 해. 순서 retirement, pensionStart이고 한 번씩이다.",
+  "tags": [
+    "ticket-136"
+  ],
+  "derivation": [
+    "currentAgeMonths 0, M0 = 480, T = 48(2027~2030). retirementAge 42 → t_R = 25 → 2029.",
+    "연금 소득 from 40 → step 1(2027), from 42 → step 25(2029), from 없음(표시 없음). other 소득 from 41은 표시 없음.",
+    "연금자산 accessAge 40 → step 1(2027, 소득과 겹쳐도 한 번), 39 → step −11(없음), 43 → step 37(2030), 45 → step 61 > T.",
+    "2027 [pensionStart], 2028 [], 2029 [retirement, pensionStart], 2030 [pensionStart]."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2022-12-31",
+      "2023-01-31",
+      "2023-02-28"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "segments": [
+          {
+            "start": "2022-12-31",
+            "end": "2023-02-28",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2022-12-31"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 0,
+    "endAge": 44,
+    "retirementAge": 42,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "open",
+        "name": "open",
+        "kind": "pension",
+        "amountKrw": 100,
+        "accessAge": 40,
+        "growth": {
+          "kind": "fixed",
+          "annualRatePct": 0
+        }
+      },
+      {
+        "id": "past",
+        "name": "past",
+        "kind": "pension",
+        "amountKrw": 100,
+        "accessAge": 39,
+        "growth": {
+          "kind": "fixed",
+          "annualRatePct": 0
+        }
+      },
+      {
+        "id": "mid",
+        "name": "mid",
+        "kind": "pension",
+        "amountKrw": 100,
+        "accessAge": 43,
+        "growth": {
+          "kind": "fixed",
+          "annualRatePct": 0
+        }
+      },
+      {
+        "id": "late",
+        "name": "late",
+        "kind": "pension",
+        "amountKrw": 100,
+        "accessAge": 45,
+        "growth": {
+          "kind": "fixed",
+          "annualRatePct": 0
+        }
+      }
+    ],
+    "incomes": [
+      {
+        "id": "e",
+        "name": "e",
+        "kind": "pension",
+        "monthlyKrw": 1,
+        "from": 40
+      },
+      {
+        "id": "p",
+        "name": "p",
+        "kind": "pension",
+        "monthlyKrw": 1,
+        "from": 42
+      },
+      {
+        "id": "n",
+        "name": "n",
+        "kind": "pension",
+        "monthlyKrw": 1
+      },
+      {
+        "id": "o",
+        "name": "o",
+        "kind": "other",
+        "monthlyKrw": 1,
+        "from": 41
+      }
+    ],
+    "expenses": []
+  },
+  "options": {
+    "paths": 1,
+    "seed": 1,
+    "cashflow": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 1,
+    "material": {
+      "firstMonth": "2023-01",
+      "lastMonth": "2023-01",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        },
+        {
+          "code": "fixed_return"
+        }
+      ],
+      "main": {
+        "years": [
+          {
+            "year": 2027,
+            "months": 12,
+            "marks": [
+              "pensionStart"
+            ]
+          },
+          {
+            "year": 2028,
+            "months": 12,
+            "marks": []
+          },
+          {
+            "year": 2029,
+            "months": 12,
+            "marks": [
+              "retirement",
+              "pensionStart"
+            ]
+          },
+          {
+            "year": 2030,
+            "months": 12,
+            "marks": [
+              "pensionStart"
+            ]
+          }
+        ]
+      }
+    },
+    "scenarios": []
+  }
+}

@@ -152,7 +152,7 @@ fn every_forecast_golden_matches() {
             ));
         }
     }
-    assert!(ran >= 117, "only {ran} goldens ran");
+    assert!(ran >= 169, "only {ran} goldens ran");
     assert!(
         failed.is_empty(),
         "{} of {ran} goldens differ:\n{}",

@@ -4526,11 +4526,11 @@
    "options": {
     "paths": 2,
     "seed": 1,
-    "cashflow": false
+    "scenarioIds": []
    }
   },
   {
-   "id": "closed_tax",
+   "id": "closed_housing",
    "expect": "unsupported_field",
    "plan": {
     "kind": "life-plan",
@@ -4580,65 +4580,9 @@
       "monthlyKrw": 2500000
      }
     ],
-    "tax": {}
-   },
-   "options": {
-    "paths": 2,
-    "seed": 20261224
-   }
-  },
-  {
-   "id": "closed_cost_basis",
-   "expect": "unsupported_field",
-   "plan": {
-    "kind": "life-plan",
-    "schemaVersion": 1,
-    "asOf": "2026-12",
-    "currentAge": 40,
-    "currentAgeMonths": 5,
-    "endAge": 55,
-    "retirementAge": 48,
-    "inflationPct": 2,
-    "returnAdjustPct": 0,
-    "successThresholdPct": 90,
-    "fiMultiple": 25,
-    "cash": {
-     "amountKrw": 20000000,
-     "annualRatePct": 2.5
-    },
-    "assets": [
-     {
-      "id": "a",
-      "name": "a",
-      "kind": "investment",
-      "amountKrw": 1,
-      "growth": {
-       "kind": "portfolio",
-       "weights": {
-        "SPY": 100
-       },
-       "rebalance": {
-        "kind": "none"
-       }
-      },
-      "costBasisKrw": 1
-     }
-    ],
-    "incomes": [
-     {
-      "id": "salary",
-      "name": "월급",
-      "kind": "work",
-      "monthlyKrw": 4000000
-     }
-    ],
-    "expenses": [
-     {
-      "id": "living",
-      "name": "생활비",
-      "monthlyKrw": 2500000
-     }
-    ]
+    "housing": {
+     "stays": []
+    }
    },
    "options": {
     "paths": 2,
@@ -6272,8 +6216,8 @@
    }
   },
   {
-   "id": "closed_cost_basis_before_access_age",
-   "expect": "unsupported_field",
+   "id": "access_age_key_after_cost_basis",
+   "expect": "invalid_plan",
    "plan": {
     "kind": "life-plan",
     "schemaVersion": 1,
@@ -6307,6 +6251,176 @@
       },
       "accessAge": 55,
       "costBasisKrw": 1
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ]
+   },
+   "options": {
+    "paths": 2,
+    "seed": 20261224
+   }
+  },
+  {
+   "id": "cost_basis_before_access_age_key",
+   "expect": "invalid_plan",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 1,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 100
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      },
+      "accessAge": 55,
+      "costBasisKrw": -1
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ]
+   },
+   "options": {
+    "paths": 2,
+    "seed": 20261224
+   }
+  },
+  {
+   "id": "cost_basis_null",
+   "expect": "invalid_plan",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 1,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 100
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      },
+      "costBasisKrw": null
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ]
+   },
+   "options": {
+    "paths": 2,
+    "seed": 20261224
+   }
+  },
+  {
+   "id": "cost_basis_of_a_fixed_item",
+   "expect": "invalid_plan",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 1,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 1
+      },
+      "costBasisKrw": "1"
      }
     ],
     "incomes": [
@@ -10072,7 +10186,7 @@
    }
   },
   {
-   "id": "retirement_search_before_closed_cashflow",
+   "id": "retirement_search_before_cashflow",
    "expect": "invalid_options",
    "plan": {
     "kind": "life-plan",
@@ -10124,10 +10238,10 @@
     ]
    },
    "options": {
+    "cashflow": 1,
     "paths": 2,
     "seed": 1,
-    "retirementSearch": 0,
-    "cashflow": true
+    "retirementSearch": 0
    }
   },
   {
@@ -10246,6 +10360,6643 @@
     "paths": 2,
     "seed": 1,
     "retirementSearch": []
+   }
+  },
+  {
+   "id": "tax_withholding_only",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 55,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "invest",
+      "name": "투자자산",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 30,
+        "SCHD": 30,
+        "SGOV": 20,
+        "QQQ": 20
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_gains_on_withdrawals",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 48,
+    "retirementAge": 40,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 0,
+     "annualRatePct": 0
+    },
+    "assets": [
+     {
+      "id": "low",
+      "name": "low",
+      "kind": "investment",
+      "amountKrw": 400000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 40,
+        "QQQ": 20,
+        "SCHD": 15,
+        "GLD": 15,
+        "SGOV": 10
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      },
+      "costBasisKrw": 150000000
+     }
+    ],
+    "incomes": [],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 3500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 300,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_loss_after_gain_refunds",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 48,
+    "retirementAge": 40,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 0,
+     "annualRatePct": 0
+    },
+    "assets": [
+     {
+      "id": "gain",
+      "name": "gain",
+      "kind": "investment",
+      "amountKrw": 60000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SPY"
+      },
+      "costBasisKrw": 1000000
+     },
+     {
+      "id": "loss",
+      "name": "loss",
+      "kind": "investment",
+      "amountKrw": 600000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SCHD"
+      },
+      "costBasisKrw": 1200000000
+     }
+    ],
+    "incomes": [],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 6000000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_cost_above_value",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 48,
+    "retirementAge": 40,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 0,
+     "annualRatePct": 0
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 300000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 40,
+        "QQQ": 20,
+        "SCHD": 15,
+        "GLD": 15,
+        "SGOV": 10
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      },
+      "costBasisKrw": 900000000
+     }
+    ],
+    "incomes": [],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 3000000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_january_in_mid_block",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2027-05",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 48,
+    "retirementAge": 40,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 0,
+     "annualRatePct": 0
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 300000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SPY"
+      },
+      "costBasisKrw": 120000000
+     }
+    ],
+    "incomes": [],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 3000000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_deduction_passed_during_a_year",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 48,
+    "retirementAge": 40,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 0,
+     "annualRatePct": 0
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 300000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "VOO"
+      },
+      "costBasisKrw": 150000000
+     }
+    ],
+    "incomes": [],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 1100000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_rebalance_monthly",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 500000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 40,
+        "QQQ": 20,
+        "SCHD": 15,
+        "GLD": 15,
+        "SGOV": 10
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "monthly"
+       }
+      },
+      "costBasisKrw": 300000000
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_rebalance_quarterly",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 500000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 40,
+        "QQQ": 20,
+        "SCHD": 15,
+        "GLD": 15,
+        "SGOV": 10
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "quarterly"
+       }
+      },
+      "costBasisKrw": 300000000
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_rebalance_semiannual",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 500000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 40,
+        "QQQ": 20,
+        "SCHD": 15,
+        "GLD": 15,
+        "SGOV": 10
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "semiannual"
+       }
+      },
+      "costBasisKrw": 300000000
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_rebalance_annual",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 500000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 40,
+        "QQQ": 20,
+        "SCHD": 15,
+        "GLD": 15,
+        "SGOV": 10
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "annual"
+       }
+      },
+      "costBasisKrw": 300000000
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_rebalance_interval5",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 500000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 40,
+        "QQQ": 20,
+        "SCHD": 15,
+        "GLD": 15,
+        "SGOV": 10
+       },
+       "rebalance": {
+        "kind": "interval",
+        "months": 5
+       }
+      },
+      "costBasisKrw": 300000000
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_rebalance_band_full",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 500000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 40,
+        "QQQ": 20,
+        "SCHD": 15,
+        "GLD": 15,
+        "SGOV": 10
+       },
+       "rebalance": {
+        "kind": "band",
+        "bandPct": 3,
+        "policy": "full"
+       }
+      },
+      "costBasisKrw": 300000000
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_rebalance_band_partial",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 500000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 40,
+        "QQQ": 20,
+        "SCHD": 15,
+        "GLD": 15,
+        "SGOV": 10
+       },
+       "rebalance": {
+        "kind": "band",
+        "bandPct": 3,
+        "policy": "partial"
+       }
+      },
+      "costBasisKrw": 300000000
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_rebalance_composite_full",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 500000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 40,
+        "QQQ": 20,
+        "SCHD": 15,
+        "GLD": 15,
+        "SGOV": 10
+       },
+       "rebalance": {
+        "kind": "composite",
+        "bandPct": 4,
+        "policy": "full"
+       }
+      },
+      "costBasisKrw": 300000000
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_rebalance_composite_partial",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 500000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 40,
+        "QQQ": 20,
+        "SCHD": 15,
+        "GLD": 15,
+        "SGOV": 10
+       },
+       "rebalance": {
+        "kind": "composite",
+        "bandPct": 4,
+        "policy": "partial"
+       }
+      },
+      "costBasisKrw": 300000000
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_rebalance_bounds",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 500000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 40,
+        "QQQ": 20,
+        "SCHD": 15,
+        "GLD": 15,
+        "SGOV": 10
+       },
+       "rebalance": {
+        "kind": "band",
+        "bandPct": 30,
+        "policy": "partial"
+       },
+       "bounds": {
+        "SPY": {
+         "maxPct": 43
+        },
+        "QQQ": {
+         "minPct": 18
+        }
+       }
+      },
+      "costBasisKrw": 300000000
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 0,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_rebalance_at_a_loss",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 48,
+    "retirementAge": 40,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 0,
+     "annualRatePct": 0
+    },
+    "assets": [
+     {
+      "id": "gain",
+      "name": "gain",
+      "kind": "investment",
+      "amountKrw": 200000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "GLD"
+      },
+      "costBasisKrw": 1000000
+     },
+     {
+      "id": "mix",
+      "name": "mix",
+      "kind": "investment",
+      "amountKrw": 300000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 40,
+        "QQQ": 20,
+        "SCHD": 15,
+        "GLD": 15,
+        "SGOV": 10
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "monthly"
+       }
+      },
+      "costBasisKrw": 900000000
+     }
+    ],
+    "incomes": [],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2000000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_rebalance_items_share_the_year",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "first",
+      "name": "first",
+      "kind": "investment",
+      "amountKrw": 120000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 40,
+        "QQQ": 20,
+        "SCHD": 15,
+        "GLD": 15,
+        "SGOV": 10
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "monthly"
+       }
+      }
+     },
+     {
+      "id": "irp",
+      "name": "irp",
+      "kind": "pension",
+      "amountKrw": 120000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "QLD": 50,
+        "SGOV": 50
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "monthly"
+       }
+      },
+      "accessAge": 55,
+      "contribution": {
+       "monthlyKrw": 300000,
+       "source": "household"
+      }
+     },
+     {
+      "id": "second",
+      "name": "second",
+      "kind": "investment",
+      "amountKrw": 120000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "QLD": 60,
+        "SPY": 40
+       },
+       "rebalance": {
+        "kind": "band",
+        "bandPct": 3,
+        "policy": "partial"
+       }
+      },
+      "costBasisKrw": 40000000
+     },
+     {
+      "id": "third",
+      "name": "third",
+      "kind": "investment",
+      "amountKrw": 120000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "QQQ": 50,
+        "GLD": 50
+       },
+       "rebalance": {
+        "kind": "composite",
+        "bandPct": 4,
+        "policy": "full"
+       }
+      },
+      "costBasisKrw": 200000000
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_pensions_and_fixed",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 48,
+    "retirementAge": 40,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 0,
+     "annualRatePct": 0
+    },
+    "assets": [
+     {
+      "id": "deposit",
+      "name": "deposit",
+      "kind": "investment",
+      "amountKrw": 30000000,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      },
+      "costBasisKrw": 5
+     },
+     {
+      "id": "etf",
+      "name": "etf",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 40,
+        "QQQ": 20,
+        "SCHD": 15,
+        "GLD": 15,
+        "SGOV": 10
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "annual"
+       }
+      }
+     },
+     {
+      "id": "irp",
+      "name": "irp",
+      "kind": "pension",
+      "amountKrw": 200000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 60,
+        "SGOV": 40
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "annual"
+       }
+      },
+      "accessAge": 40
+     },
+     {
+      "id": "flat",
+      "name": "flat",
+      "kind": "pension",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 4
+      },
+      "accessAge": 40
+     },
+     {
+      "id": "late",
+      "name": "late",
+      "kind": "pension",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "QQQ"
+      },
+      "accessAge": 45
+     }
+    ],
+    "incomes": [],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 5000000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_contributions_then_sales",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 56,
+    "retirementAge": 44,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "own",
+      "name": "own",
+      "kind": "pension",
+      "amountKrw": 10000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "QQQ"
+      },
+      "accessAge": 55,
+      "contribution": {
+       "monthlyKrw": 600000,
+       "source": "household"
+      }
+     },
+     {
+      "id": "etf",
+      "name": "etf",
+      "kind": "investment",
+      "amountKrw": 50000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 40,
+        "QQQ": 20,
+        "SCHD": 15,
+        "GLD": 15,
+        "SGOV": 10
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "quarterly"
+       }
+      },
+      "costBasisKrw": 45000000
+     },
+     {
+      "id": "company",
+      "name": "company",
+      "kind": "pension",
+      "amountKrw": 20000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SCHD"
+      },
+      "accessAge": 45,
+      "contribution": {
+       "monthlyKrw": 500000,
+       "source": "employer",
+       "growthPct": 4
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 6000000,
+      "growthPct": 3
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 3000000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    },
+    "monthlyInvestment": {
+     "amountKrw": 1000000
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_proxy_without_cost_basis",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 48,
+    "retirementAge": 40,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 0,
+     "annualRatePct": 0
+    },
+    "assets": [
+     {
+      "id": "p",
+      "name": "p",
+      "kind": "investment",
+      "amountKrw": 200000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SPY"
+      }
+     }
+    ],
+    "incomes": [],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2000000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_no_assumed_cost",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 48,
+    "retirementAge": 40,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 0,
+     "annualRatePct": 0
+    },
+    "assets": [
+     {
+      "id": "empty",
+      "name": "empty",
+      "kind": "investment",
+      "amountKrw": 0,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 100
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     },
+     {
+      "id": "deposit",
+      "name": "deposit",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      }
+     },
+     {
+      "id": "stated",
+      "name": "stated",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 100
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      },
+      "costBasisKrw": 50000000
+     },
+     {
+      "id": "irp",
+      "name": "irp",
+      "kind": "pension",
+      "amountKrw": 50000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 100
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      },
+      "accessAge": 40
+     }
+    ],
+    "incomes": [],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 1000000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_rates_all_zero",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 48,
+    "retirementAge": 40,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 0,
+     "annualRatePct": 0
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 200000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 40,
+        "QQQ": 20,
+        "SCHD": 15,
+        "GLD": 15,
+        "SGOV": 10
+       },
+       "rebalance": {
+        "kind": "band",
+        "bandPct": 3,
+        "policy": "full"
+       }
+      },
+      "costBasisKrw": 50000000
+     },
+     {
+      "id": "irp",
+      "name": "irp",
+      "kind": "pension",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SPY"
+      },
+      "accessAge": 40
+     }
+    ],
+    "incomes": [],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 3000000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 0,
+     "deductionKrw": 0,
+     "withholdingPct": 0,
+     "pensionPct": 0
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_runs_out",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 48,
+    "retirementAge": 40,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 5000000,
+     "annualRatePct": 0
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 40,
+        "QQQ": 20,
+        "SCHD": 15,
+        "GLD": 15,
+        "SGOV": 10
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "monthly"
+       }
+      },
+      "costBasisKrw": 10000000
+     },
+     {
+      "id": "irp",
+      "name": "irp",
+      "kind": "pension",
+      "amountKrw": 80000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SPY"
+      },
+      "accessAge": 40
+     }
+    ],
+    "incomes": [],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 300,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     30,
+     60,
+     90,
+     120,
+     150,
+     180,
+     210,
+     240,
+     270
+    ]
+   }
+  },
+  {
+   "id": "tax_negative_distributions",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 48,
+    "retirementAge": 40,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 0,
+     "annualRatePct": 0
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 300000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SPY"
+      },
+      "costBasisKrw": 3000000
+     }
+    ],
+    "incomes": [],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2000000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   },
+   "mutations": [
+    {
+     "path": [
+      "assets",
+      "SPY",
+      "distributions"
+     ],
+     "value": {
+      "i": [
+       20,
+       83,
+       146,
+       209,
+       272,
+       335,
+       398,
+       461,
+       524,
+       587,
+       650,
+       713,
+       776,
+       839,
+       902,
+       965,
+       1028,
+       1091,
+       1154,
+       1217,
+       1280,
+       1343,
+       1406,
+       1469,
+       1532,
+       1595,
+       1658,
+       1721,
+       1784,
+       1847,
+       1910,
+       1973,
+       2036,
+       2099,
+       2162,
+       2225,
+       2288,
+       2351,
+       2414,
+       2477,
+       2540,
+       2603,
+       2666,
+       2729,
+       2792,
+       2855,
+       2918,
+       2981,
+       3044,
+       3107,
+       3170,
+       3233,
+       3296,
+       3359,
+       3422,
+       3485,
+       3548,
+       3611,
+       3674,
+       3737,
+       3800,
+       3863,
+       3926,
+       3989,
+       4052,
+       4115,
+       4178,
+       4241,
+       4304,
+       4367,
+       4430,
+       4493,
+       4556,
+       4619,
+       4682,
+       4745,
+       4808,
+       4871,
+       4934,
+       4997,
+       5060,
+       5123,
+       5186,
+       5249,
+       5312,
+       5375,
+       5438,
+       5501,
+       5564,
+       5627,
+       5690,
+       5753,
+       5816,
+       5879,
+       5942
+      ],
+      "y": [
+       0.004,
+       0.004,
+       -0.02,
+       0.004,
+       0.004,
+       0.004,
+       0.004,
+       -0.02,
+       0.004,
+       0.004,
+       0.004,
+       0.004,
+       -0.02,
+       0.004,
+       0.004,
+       0.004,
+       0.004,
+       -0.02,
+       0.004,
+       0.004,
+       0.004,
+       0.004,
+       -0.02,
+       0.004,
+       0.004,
+       0.004,
+       0.004,
+       -0.02,
+       0.004,
+       0.004,
+       0.004,
+       0.004,
+       -0.02,
+       0.004,
+       0.004,
+       0.004,
+       0.004,
+       -0.02,
+       0.004,
+       0.004,
+       0.004,
+       0.004,
+       -0.02,
+       0.004,
+       0.004,
+       0.004,
+       0.004,
+       -0.02,
+       0.004,
+       0.004,
+       0.004,
+       0.004,
+       -0.02,
+       0.004,
+       0.004,
+       0.004,
+       0.004,
+       -0.02,
+       0.004,
+       0.004,
+       0.004,
+       0.004,
+       -0.02,
+       0.004,
+       0.004,
+       0.004,
+       0.004,
+       -0.02,
+       0.004,
+       0.004,
+       0.004,
+       0.004,
+       -0.02,
+       0.004,
+       0.004,
+       0.004,
+       0.004,
+       -0.02,
+       0.004,
+       0.004,
+       0.004,
+       0.004,
+       -0.02,
+       0.004,
+       0.004,
+       0.004,
+       0.004,
+       -0.02,
+       0.004,
+       0.004,
+       0.004,
+       0.004,
+       -0.02,
+       0.004,
+       0.004
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "tax_real_and_nominal",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 65,
+    "retirementAge": 40,
+    "inflationPct": 9,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 0,
+     "annualRatePct": 0
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 600000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 40,
+        "QQQ": 20,
+        "SCHD": 15,
+        "GLD": 15,
+        "SGOV": 10
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "annual"
+       }
+      },
+      "costBasisKrw": 200000000
+     }
+    ],
+    "incomes": [],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2000000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 100,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
+   "id": "tax_retirement_search",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 48,
+    "retirementAge": 46,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 5000000,
+     "annualRatePct": 0
+    },
+    "assets": [
+     {
+      "id": "invest",
+      "name": "투자자산",
+      "kind": "investment",
+      "amountKrw": 200000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 40,
+        "QQQ": 20,
+        "SCHD": 15,
+        "GLD": 15,
+        "SGOV": 10
+       },
+       "rebalance": {
+        "kind": "composite",
+        "bandPct": 4,
+        "policy": "partial"
+       }
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 100000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 80,
+    "seed": 20261224,
+    "retirementSearch": true,
+    "tracePaths": [
+     0,
+     57
+    ]
+   }
+  },
+  {
+   "id": "tax_retirement_search_pensions",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 48,
+    "retirementAge": 46,
+    "inflationPct": 2,
+    "returnAdjustPct": 2,
+    "successThresholdPct": 60,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 5000000,
+     "annualRatePct": 0
+    },
+    "assets": [
+     {
+      "id": "etf",
+      "name": "etf",
+      "kind": "investment",
+      "amountKrw": 40000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SPY"
+      },
+      "costBasisKrw": 10000000
+     },
+     {
+      "id": "irp",
+      "name": "irp",
+      "kind": "pension",
+      "amountKrw": 130000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "QQQ"
+      },
+      "accessAge": 41,
+      "contribution": {
+       "monthlyKrw": 800000,
+       "source": "household"
+      }
+     },
+     {
+      "id": "company",
+      "name": "company",
+      "kind": "pension",
+      "amountKrw": 30000000,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      },
+      "accessAge": 43,
+      "contribution": {
+       "monthlyKrw": 500000,
+       "source": "employer"
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 3200000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 16.5
+    }
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "retirementSearch": true
+   }
+  },
+  {
+   "id": "default_size_tax",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 95,
+    "retirementAge": 55,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "etf",
+      "name": "etf",
+      "kind": "investment",
+      "amountKrw": 300000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 40,
+        "QQQ": 20,
+        "SCHD": 15,
+        "GLD": 15,
+        "SGOV": 10
+       },
+       "rebalance": {
+        "kind": "composite",
+        "bandPct": 4,
+        "policy": "partial"
+       }
+      },
+      "costBasisKrw": 200000000
+     },
+     {
+      "id": "deposit",
+      "name": "deposit",
+      "kind": "investment",
+      "amountKrw": 30000000,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      }
+     },
+     {
+      "id": "irp",
+      "name": "irp",
+      "kind": "pension",
+      "amountKrw": 40000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 60,
+        "SGOV": 40
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "annual"
+       }
+      },
+      "accessAge": 55,
+      "contribution": {
+       "monthlyKrw": 500000,
+       "source": "household"
+      }
+     },
+     {
+      "id": "company",
+      "name": "company",
+      "kind": "pension",
+      "amountKrw": 50000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SCHD"
+      },
+      "accessAge": 60,
+      "contribution": {
+       "monthlyKrw": 400000,
+       "source": "employer",
+       "growthPct": 3
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "surplusAssetId": "etf",
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 5000,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2499,
+     4999
+    ]
+   }
+  },
+  {
+   "id": "tax_empty_object",
+   "expect": "invalid_plan",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "invest",
+      "name": "투자자산",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 100
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {}
+   },
+   "options": {
+    "paths": 2,
+    "seed": 20261224
+   }
+  },
+  {
+   "id": "tax_missing_field_before_a_later_bad_one",
+   "expect": "invalid_plan",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "invest",
+      "name": "투자자산",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 100
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "withholdingPct": 15,
+     "pensionPct": 100
+    }
+   },
+   "options": {
+    "paths": 2,
+    "seed": 20261224
+   }
+  },
+  {
+   "id": "tax_null",
+   "expect": "invalid_plan",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "invest",
+      "name": "투자자산",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 100
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": null
+   },
+   "options": {
+    "paths": 2,
+    "seed": 20261224
+   }
+  },
+  {
+   "id": "tax_rate_of_a_hundred",
+   "expect": "invalid_plan",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "invest",
+      "name": "투자자산",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 100
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 100,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 2,
+    "seed": 20261224
+   }
+  },
+  {
+   "id": "tax_negative_rate",
+   "expect": "invalid_plan",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "invest",
+      "name": "투자자산",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 100
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": -1
+    }
+   },
+   "options": {
+    "paths": 2,
+    "seed": 20261224
+   }
+  },
+  {
+   "id": "tax_rate_as_a_string",
+   "expect": "invalid_plan",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "invest",
+      "name": "투자자산",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 100
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": "15",
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 2,
+    "seed": 20261224
+   }
+  },
+  {
+   "id": "tax_deduction_over_the_money_limit",
+   "expect": "invalid_plan",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "invest",
+      "name": "투자자산",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 100
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 10000000000001,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 2,
+    "seed": 20261224
+   }
+  },
+  {
+   "id": "tax_unknown_key",
+   "expect": "invalid_plan",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "invest",
+      "name": "투자자산",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 100
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5,
+     "year": 2027
+    }
+   },
+   "options": {
+    "paths": 2,
+    "seed": 20261224
+   }
+  },
+  {
+   "id": "tax_before_closed_housing",
+   "expect": "invalid_plan",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "invest",
+      "name": "투자자산",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 100
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": [],
+    "housing": {
+     "stays": []
+    }
+   },
+   "options": {
+    "paths": 2,
+    "seed": 20261224
+   }
+  },
+  {
+   "id": "expenses_before_tax",
+   "expect": "invalid_plan",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "invest",
+      "name": "투자자산",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 100
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": -1
+     }
+    ],
+    "tax": {}
+   },
+   "options": {
+    "paths": 2,
+    "seed": 20261224
+   }
+  },
+  {
+   "id": "cashflow_taxed",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2027-05",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 1.5,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "income",
+      "name": "income",
+      "kind": "investment",
+      "amountKrw": 150000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SCHD": 40,
+        "SPY": 30,
+        "SGOV": 30
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "annual"
+       }
+      },
+      "costBasisKrw": 90000000
+     },
+     {
+      "id": "irp",
+      "name": "irp",
+      "kind": "pension",
+      "amountKrw": 60000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 60,
+        "SGOV": 40
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "monthly"
+       }
+      },
+      "accessAge": 45,
+      "contribution": {
+       "monthlyKrw": 300000,
+       "source": "household"
+      }
+     },
+     {
+      "id": "gold",
+      "name": "gold",
+      "kind": "investment",
+      "amountKrw": 40000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "GLD"
+      }
+     },
+     {
+      "id": "deposit",
+      "name": "deposit",
+      "kind": "investment",
+      "amountKrw": 20000000,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      }
+     },
+     {
+      "id": "active",
+      "name": "active",
+      "kind": "investment",
+      "amountKrw": 50000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "VDIGX"
+      }
+     },
+     {
+      "id": "company",
+      "name": "company",
+      "kind": "pension",
+      "amountKrw": 30000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SCHD"
+      },
+      "accessAge": 50,
+      "contribution": {
+       "monthlyKrw": 400000,
+       "source": "employer"
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "surplusAssetId": "income",
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true,
+    "tracePaths": [
+     0,
+     17
+    ]
+   }
+  },
+  {
+   "id": "cashflow_untaxed",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2027-05",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 1.5,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "income",
+      "name": "income",
+      "kind": "investment",
+      "amountKrw": 150000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SCHD": 40,
+        "SPY": 30,
+        "SGOV": 30
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "annual"
+       }
+      },
+      "costBasisKrw": 90000000
+     },
+     {
+      "id": "irp",
+      "name": "irp",
+      "kind": "pension",
+      "amountKrw": 60000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 60,
+        "SGOV": 40
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "monthly"
+       }
+      },
+      "accessAge": 45,
+      "contribution": {
+       "monthlyKrw": 300000,
+       "source": "household"
+      }
+     },
+     {
+      "id": "gold",
+      "name": "gold",
+      "kind": "investment",
+      "amountKrw": 40000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "GLD"
+      }
+     },
+     {
+      "id": "deposit",
+      "name": "deposit",
+      "kind": "investment",
+      "amountKrw": 20000000,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      }
+     },
+     {
+      "id": "active",
+      "name": "active",
+      "kind": "investment",
+      "amountKrw": 50000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "VDIGX"
+      }
+     },
+     {
+      "id": "company",
+      "name": "company",
+      "kind": "pension",
+      "amountKrw": 30000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SCHD"
+      },
+      "accessAge": 50,
+      "contribution": {
+       "monthlyKrw": 400000,
+       "source": "employer"
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "surplusAssetId": "income"
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true
+   }
+  },
+  {
+   "id": "cashflow_not_asked_with_false",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2027-05",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 1.5,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "income",
+      "name": "income",
+      "kind": "investment",
+      "amountKrw": 150000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SCHD": 40,
+        "SPY": 30,
+        "SGOV": 30
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "annual"
+       }
+      },
+      "costBasisKrw": 90000000
+     },
+     {
+      "id": "irp",
+      "name": "irp",
+      "kind": "pension",
+      "amountKrw": 60000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 60,
+        "SGOV": 40
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "monthly"
+       }
+      },
+      "accessAge": 45,
+      "contribution": {
+       "monthlyKrw": 300000,
+       "source": "household"
+      }
+     },
+     {
+      "id": "gold",
+      "name": "gold",
+      "kind": "investment",
+      "amountKrw": 40000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "GLD"
+      }
+     },
+     {
+      "id": "deposit",
+      "name": "deposit",
+      "kind": "investment",
+      "amountKrw": 20000000,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      }
+     },
+     {
+      "id": "active",
+      "name": "active",
+      "kind": "investment",
+      "amountKrw": 50000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "VDIGX"
+      }
+     },
+     {
+      "id": "company",
+      "name": "company",
+      "kind": "pension",
+      "amountKrw": 30000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SCHD"
+      },
+      "accessAge": 50,
+      "contribution": {
+       "monthlyKrw": 400000,
+       "source": "employer"
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "surplusAssetId": "income",
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": false,
+    "tracePaths": [
+     0
+    ]
+   }
+  },
+  {
+   "id": "cashflow_only_fixed_investments",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2027-05",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 1.5,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "deposit",
+      "name": "deposit",
+      "kind": "investment",
+      "amountKrw": 200000000,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      }
+     },
+     {
+      "id": "irp",
+      "name": "irp",
+      "kind": "pension",
+      "amountKrw": 80000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SCHD"
+      },
+      "accessAge": 45,
+      "contribution": {
+       "monthlyKrw": 300000,
+       "source": "household"
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "surplusAssetId": "deposit",
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true
+   }
+  },
+  {
+   "id": "cashflow_no_investment_items",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "irp",
+      "name": "irp",
+      "kind": "pension",
+      "amountKrw": 80000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SCHD"
+      },
+      "accessAge": 45,
+      "contribution": {
+       "monthlyKrw": 300000,
+       "source": "household"
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true
+   }
+  },
+  {
+   "id": "cashflow_no_expenses",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2027-05",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 1.5,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "income",
+      "name": "income",
+      "kind": "investment",
+      "amountKrw": 150000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SCHD": 40,
+        "SPY": 30,
+        "SGOV": 30
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "annual"
+       }
+      },
+      "costBasisKrw": 90000000
+     },
+     {
+      "id": "irp",
+      "name": "irp",
+      "kind": "pension",
+      "amountKrw": 60000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 60,
+        "SGOV": 40
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "monthly"
+       }
+      },
+      "accessAge": 45,
+      "contribution": {
+       "monthlyKrw": 300000,
+       "source": "household"
+      }
+     },
+     {
+      "id": "gold",
+      "name": "gold",
+      "kind": "investment",
+      "amountKrw": 40000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "GLD"
+      }
+     },
+     {
+      "id": "deposit",
+      "name": "deposit",
+      "kind": "investment",
+      "amountKrw": 20000000,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      }
+     },
+     {
+      "id": "active",
+      "name": "active",
+      "kind": "investment",
+      "amountKrw": 50000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "VDIGX"
+      }
+     },
+     {
+      "id": "company",
+      "name": "company",
+      "kind": "pension",
+      "amountKrw": 30000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SCHD"
+      },
+      "accessAge": 50,
+      "contribution": {
+       "monthlyKrw": 400000,
+       "source": "employer"
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [],
+    "surplusAssetId": "income"
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true
+   }
+  },
+  {
+   "id": "cashflow_short_horizon",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 41,
+    "retirementAge": 41,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "invest",
+      "name": "투자자산",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 50,
+        "SCHD": 50
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true
+   }
+  },
+  {
+   "id": "cashflow_marks",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-09",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 52,
+    "retirementAge": 43,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "etf",
+      "name": "etf",
+      "kind": "investment",
+      "amountKrw": 400000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SPY"
+      }
+     },
+     {
+      "id": "open",
+      "name": "open",
+      "kind": "pension",
+      "amountKrw": 50000000,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      },
+      "accessAge": 40
+     },
+     {
+      "id": "irp",
+      "name": "irp",
+      "kind": "pension",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "QQQ"
+      },
+      "accessAge": 48
+     },
+     {
+      "id": "same_year",
+      "name": "same_year",
+      "kind": "pension",
+      "amountKrw": 1000000,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      },
+      "accessAge": 45
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 5000000
+     },
+     {
+      "id": "public",
+      "name": "public",
+      "kind": "pension",
+      "monthlyKrw": 800000,
+      "from": 45
+     },
+     {
+      "id": "always",
+      "name": "always",
+      "kind": "pension",
+      "monthlyKrw": 100000
+     },
+     {
+      "id": "rent",
+      "name": "rent",
+      "kind": "other",
+      "monthlyKrw": 200000,
+      "from": 47
+     },
+     {
+      "id": "early",
+      "name": "early",
+      "kind": "pension",
+      "monthlyKrw": 100000,
+      "from": 30
+     },
+     {
+      "id": "late",
+      "name": "late",
+      "kind": "pension",
+      "monthlyKrw": 100000,
+      "from": 60
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ]
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true
+   }
+  },
+  {
+   "id": "cashflow_pension_income_from_retirement",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 44,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "invest",
+      "name": "투자자산",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 100
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 5000000
+     },
+     {
+      "id": "p",
+      "name": "p",
+      "kind": "pension",
+      "monthlyKrw": 500000,
+      "from": "retirement"
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ]
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true
+   }
+  },
+  {
+   "id": "cashflow_runs_out_odd",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 54,
+    "retirementAge": 40,
+    "inflationPct": 6,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 30000000,
+     "annualRatePct": 0
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 200000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "QLD": 60,
+        "SCHD": 40
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "monthly"
+       }
+      },
+      "costBasisKrw": 10000000
+     },
+     {
+      "id": "irp",
+      "name": "irp",
+      "kind": "pension",
+      "amountKrw": 150000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SPY"
+      },
+      "accessAge": 40
+     }
+    ],
+    "incomes": [],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 4200000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 101,
+    "seed": 20261224,
+    "cashflow": true,
+    "tracePaths": [
+     0,
+     1,
+     7
+    ]
+   }
+  },
+  {
+   "id": "cashflow_runs_out_even",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 54,
+    "retirementAge": 40,
+    "inflationPct": 6,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 30000000,
+     "annualRatePct": 0
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 200000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "QLD": 60,
+        "SCHD": 40
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "monthly"
+       }
+      },
+      "costBasisKrw": 10000000
+     },
+     {
+      "id": "irp",
+      "name": "irp",
+      "kind": "pension",
+      "amountKrw": 150000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SPY"
+      },
+      "accessAge": 40
+     }
+    ],
+    "incomes": [],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 4200000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true,
+    "tracePaths": [
+     0,
+     1,
+     7
+    ]
+   }
+  },
+  {
+   "id": "cashflow_rebalancing_is_no_withdrawal",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 500000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "QLD": 50,
+        "SGOV": 50
+       },
+       "rebalance": {
+        "kind": "calendar",
+        "period": "monthly"
+       }
+      },
+      "costBasisKrw": 100000000
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 0,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true
+   }
+  },
+  {
+   "id": "cashflow_cash_covers_it",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 43,
+    "retirementAge": 40,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 500000000,
+     "annualRatePct": 0
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SCHD"
+      }
+     }
+    ],
+    "incomes": [],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true
+   }
+  },
+  {
+   "id": "cashflow_empty_investment_with_a_cost_basis",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 50,
+    "retirementAge": 42,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 0,
+     "annualRatePct": 0
+    },
+    "assets": [
+     {
+      "id": "a",
+      "name": "a",
+      "kind": "investment",
+      "amountKrw": 0,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 100
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      },
+      "costBasisKrw": 900000000
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2000000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 0,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true,
+    "tracePaths": [
+     0,
+     1,
+     2
+    ]
+   }
+  },
+  {
+   "id": "cashflow_with_retirement_search",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 48,
+    "retirementAge": 46,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 5000000,
+     "annualRatePct": 0
+    },
+    "assets": [
+     {
+      "id": "invest",
+      "name": "투자자산",
+      "kind": "investment",
+      "amountKrw": 200000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 100
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 20,
+    "seed": 20261224,
+    "cashflow": true,
+    "retirementSearch": true
+   }
+  },
+  {
+   "id": "cashflow_zero_fixed_beside_the_other_kind",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 43,
+    "retirementAge": 43,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "etf",
+      "name": "etf",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SCHD"
+      }
+     },
+     {
+      "id": "deposit",
+      "name": "deposit",
+      "kind": "investment",
+      "amountKrw": 0,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      }
+     }
+    ],
+    "incomes": [],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ]
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true
+   }
+  },
+  {
+   "id": "cashflow_zero_etf_beside_the_other_kind",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 43,
+    "retirementAge": 43,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "etf",
+      "name": "etf",
+      "kind": "investment",
+      "amountKrw": 0,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SCHD"
+      }
+     },
+     {
+      "id": "deposit",
+      "name": "deposit",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      }
+     }
+    ],
+    "incomes": [],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ]
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true
+   }
+  },
+  {
+   "id": "cashflow_zero_fixed_only",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 43,
+    "retirementAge": 43,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "deposit",
+      "name": "deposit",
+      "kind": "investment",
+      "amountKrw": 0,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      }
+     }
+    ],
+    "incomes": [],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ]
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true
+   }
+  },
+  {
+   "id": "cashflow_marks_of_nothing_paid",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 46,
+    "retirementAge": 42,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "irp",
+      "name": "irp",
+      "kind": "pension",
+      "amountKrw": 0,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      },
+      "accessAge": 45
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 5000000
+     },
+     {
+      "id": "zero",
+      "name": "zero",
+      "kind": "pension",
+      "monthlyKrw": 0,
+      "from": 41
+     },
+     {
+      "id": "empty",
+      "name": "empty",
+      "kind": "pension",
+      "monthlyKrw": 800000,
+      "from": 44,
+      "to": "retirement"
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ]
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true
+   }
+  },
+  {
+   "id": "cashflow_fewer_than_twelve_months",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 44,
+    "retirementAge": 43,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "spy",
+      "name": "spy",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SPY"
+      }
+     },
+     {
+      "id": "schd",
+      "name": "schd",
+      "kind": "investment",
+      "amountKrw": 80000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SCHD"
+      }
+     },
+     {
+      "id": "both",
+      "name": "both",
+      "kind": "investment",
+      "amountKrw": 60000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 50,
+        "SCHD": 50
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     },
+     {
+      "id": "empty",
+      "name": "empty",
+      "kind": "investment",
+      "amountKrw": 0,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SPY"
+      }
+     },
+     {
+      "id": "gold",
+      "name": "gold",
+      "kind": "investment",
+      "amountKrw": 40000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "GLD"
+      }
+     },
+     {
+      "id": "deposit",
+      "name": "deposit",
+      "kind": "investment",
+      "amountKrw": 10000000,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true,
+    "tracePaths": [
+     0
+    ]
+   },
+   "mutations": [
+    {
+     "path": [
+      "dates"
+     ],
+     "value": [
+      "2000-01-03",
+      "2000-01-14",
+      "2000-01-25",
+      "2000-02-03",
+      "2000-02-14",
+      "2000-02-25",
+      "2000-03-03",
+      "2000-03-14",
+      "2000-03-25",
+      "2000-04-03",
+      "2000-04-14",
+      "2000-04-25",
+      "2000-05-03",
+      "2000-05-14",
+      "2000-05-25",
+      "2000-06-03",
+      "2000-06-14",
+      "2000-06-25",
+      "2000-07-03",
+      "2000-07-14",
+      "2000-07-25",
+      "2000-08-03",
+      "2000-08-14",
+      "2000-08-25"
+     ]
+    },
+    {
+     "path": [
+      "assets"
+     ],
+     "value": {
+      "SPY": {
+       "returns": [
+        null,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01
+       ],
+       "distributions": {
+        "i": [
+         5,
+         8,
+         9,
+         11,
+         12,
+         18
+        ],
+        "y": [
+         0.008,
+         0.005,
+         0.01,
+         -0.002,
+         0.006,
+         0.007
+        ]
+       },
+       "actualFrom": null,
+       "segments": [
+        {
+         "start": "2000-01-03",
+         "end": "2000-08-25",
+         "level": "SYNTHETIC",
+         "sourceId": "s",
+         "sourceLabel": "s"
+        }
+       ]
+      },
+      "SCHD": {
+       "returns": [
+        null,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025
+       ],
+       "distributions": {
+        "i": [
+         7,
+         10,
+         13,
+         14,
+         19
+        ],
+        "y": [
+         -0.004,
+         0.006,
+         0.009,
+         0.003,
+         0.011
+        ]
+       },
+       "actualFrom": null,
+       "segments": [
+        {
+         "start": "2000-01-03",
+         "end": "2000-08-25",
+         "level": "SYNTHETIC",
+         "sourceId": "s",
+         "sourceLabel": "s"
+        }
+       ]
+      },
+      "GLD": {
+       "returns": [
+        null,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015
+       ],
+       "distributions": {
+        "i": [],
+        "y": []
+       },
+       "actualFrom": null,
+       "segments": [
+        {
+         "start": "2000-01-03",
+         "end": "2000-08-25",
+         "level": "SYNTHETIC",
+         "sourceId": "s",
+         "sourceLabel": "s"
+        }
+       ]
+      },
+      "SGOV": {
+       "returns": [
+        null,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0
+       ],
+       "distributions": {
+        "i": [],
+        "y": []
+       },
+       "actualFrom": null,
+       "segments": [
+        {
+         "start": "2000-01-03",
+         "end": "2000-08-25",
+         "level": "SYNTHETIC",
+         "sourceId": "s",
+         "sourceLabel": "s"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "path": [
+      "riskFree",
+      "returns"
+     ],
+     "value": [
+      null,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "path": [
+      "fx",
+      "usdkrw"
+     ],
+     "value": [
+      1000,
+      1013,
+      1026,
+      1010,
+      1023,
+      1007,
+      1020,
+      1004,
+      1017,
+      1001,
+      1014,
+      1027,
+      1011,
+      1024,
+      1008,
+      1021,
+      1005,
+      1018,
+      1002,
+      1015,
+      1028,
+      1012,
+      1025,
+      1009
+     ]
+    }
+   ]
+  },
+  {
+   "id": "cashflow_fewer_than_twelve_months_from_may",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2027-04",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 44,
+    "retirementAge": 43,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "spy",
+      "name": "spy",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SPY"
+      }
+     },
+     {
+      "id": "schd",
+      "name": "schd",
+      "kind": "investment",
+      "amountKrw": 80000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SCHD"
+      }
+     },
+     {
+      "id": "both",
+      "name": "both",
+      "kind": "investment",
+      "amountKrw": 60000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 50,
+        "SCHD": 50
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     },
+     {
+      "id": "empty",
+      "name": "empty",
+      "kind": "investment",
+      "amountKrw": 0,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SPY"
+      }
+     },
+     {
+      "id": "gold",
+      "name": "gold",
+      "kind": "investment",
+      "amountKrw": 40000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "GLD"
+      }
+     },
+     {
+      "id": "deposit",
+      "name": "deposit",
+      "kind": "investment",
+      "amountKrw": 10000000,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true
+   },
+   "mutations": [
+    {
+     "path": [
+      "dates"
+     ],
+     "value": [
+      "2000-01-03",
+      "2000-01-14",
+      "2000-01-25",
+      "2000-02-03",
+      "2000-02-14",
+      "2000-02-25",
+      "2000-03-03",
+      "2000-03-14",
+      "2000-03-25",
+      "2000-04-03",
+      "2000-04-14",
+      "2000-04-25",
+      "2000-05-03",
+      "2000-05-14",
+      "2000-05-25",
+      "2000-06-03",
+      "2000-06-14",
+      "2000-06-25",
+      "2000-07-03",
+      "2000-07-14",
+      "2000-07-25",
+      "2000-08-03",
+      "2000-08-14",
+      "2000-08-25"
+     ]
+    },
+    {
+     "path": [
+      "assets"
+     ],
+     "value": {
+      "SPY": {
+       "returns": [
+        null,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01
+       ],
+       "distributions": {
+        "i": [
+         5,
+         8,
+         9,
+         11,
+         12,
+         18
+        ],
+        "y": [
+         0.008,
+         0.005,
+         0.01,
+         -0.002,
+         0.006,
+         0.007
+        ]
+       },
+       "actualFrom": null,
+       "segments": [
+        {
+         "start": "2000-01-03",
+         "end": "2000-08-25",
+         "level": "SYNTHETIC",
+         "sourceId": "s",
+         "sourceLabel": "s"
+        }
+       ]
+      },
+      "SCHD": {
+       "returns": [
+        null,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025
+       ],
+       "distributions": {
+        "i": [
+         7,
+         10,
+         13,
+         14,
+         19
+        ],
+        "y": [
+         -0.004,
+         0.006,
+         0.009,
+         0.003,
+         0.011
+        ]
+       },
+       "actualFrom": null,
+       "segments": [
+        {
+         "start": "2000-01-03",
+         "end": "2000-08-25",
+         "level": "SYNTHETIC",
+         "sourceId": "s",
+         "sourceLabel": "s"
+        }
+       ]
+      },
+      "GLD": {
+       "returns": [
+        null,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015
+       ],
+       "distributions": {
+        "i": [],
+        "y": []
+       },
+       "actualFrom": null,
+       "segments": [
+        {
+         "start": "2000-01-03",
+         "end": "2000-08-25",
+         "level": "SYNTHETIC",
+         "sourceId": "s",
+         "sourceLabel": "s"
+        }
+       ]
+      },
+      "SGOV": {
+       "returns": [
+        null,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0
+       ],
+       "distributions": {
+        "i": [],
+        "y": []
+       },
+       "actualFrom": null,
+       "segments": [
+        {
+         "start": "2000-01-03",
+         "end": "2000-08-25",
+         "level": "SYNTHETIC",
+         "sourceId": "s",
+         "sourceLabel": "s"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "path": [
+      "riskFree",
+      "returns"
+     ],
+     "value": [
+      null,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "path": [
+      "fx",
+      "usdkrw"
+     ],
+     "value": [
+      1000,
+      1013,
+      1026,
+      1010,
+      1023,
+      1007,
+      1020,
+      1004,
+      1017,
+      1001,
+      1014,
+      1027,
+      1011,
+      1024,
+      1008,
+      1021,
+      1005,
+      1018,
+      1002,
+      1015,
+      1028,
+      1012,
+      1025,
+      1009
+     ]
+    }
+   ]
+  },
+  {
+   "id": "cashflow_no_price_ratio",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 44,
+    "retirementAge": 43,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "spy",
+      "name": "spy",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SPY"
+      }
+     },
+     {
+      "id": "schd",
+      "name": "schd",
+      "kind": "investment",
+      "amountKrw": 80000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SCHD"
+      }
+     },
+     {
+      "id": "both",
+      "name": "both",
+      "kind": "investment",
+      "amountKrw": 60000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 50,
+        "SCHD": 50
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     },
+     {
+      "id": "empty",
+      "name": "empty",
+      "kind": "investment",
+      "amountKrw": 0,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SPY"
+      }
+     },
+     {
+      "id": "gold",
+      "name": "gold",
+      "kind": "investment",
+      "amountKrw": 40000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "GLD"
+      }
+     },
+     {
+      "id": "deposit",
+      "name": "deposit",
+      "kind": "investment",
+      "amountKrw": 10000000,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true,
+    "tracePaths": [
+     0
+    ]
+   },
+   "mutations": [
+    {
+     "path": [
+      "dates"
+     ],
+     "value": [
+      "2000-01-03",
+      "2000-01-14",
+      "2000-01-25",
+      "2000-02-03",
+      "2000-02-14",
+      "2000-02-25",
+      "2000-03-03",
+      "2000-03-14",
+      "2000-03-25",
+      "2000-04-03",
+      "2000-04-14",
+      "2000-04-25",
+      "2000-05-03",
+      "2000-05-14",
+      "2000-05-25",
+      "2000-06-03",
+      "2000-06-14",
+      "2000-06-25",
+      "2000-07-03",
+      "2000-07-14",
+      "2000-07-25",
+      "2000-08-03",
+      "2000-08-14",
+      "2000-08-25"
+     ]
+    },
+    {
+     "path": [
+      "assets"
+     ],
+     "value": {
+      "SPY": {
+       "returns": [
+        null,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        -1,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01
+       ],
+       "distributions": {
+        "i": [
+         5,
+         8,
+         9,
+         11,
+         12,
+         18
+        ],
+        "y": [
+         0.008,
+         0.005,
+         0.01,
+         -0.002,
+         0.006,
+         0.007
+        ]
+       },
+       "actualFrom": null,
+       "segments": [
+        {
+         "start": "2000-01-03",
+         "end": "2000-08-25",
+         "level": "SYNTHETIC",
+         "sourceId": "s",
+         "sourceLabel": "s"
+        }
+       ]
+      },
+      "SCHD": {
+       "returns": [
+        null,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025
+       ],
+       "distributions": {
+        "i": [
+         7,
+         10,
+         13,
+         14,
+         19
+        ],
+        "y": [
+         -0.004,
+         0.006,
+         0.009,
+         0.003,
+         0.011
+        ]
+       },
+       "actualFrom": null,
+       "segments": [
+        {
+         "start": "2000-01-03",
+         "end": "2000-08-25",
+         "level": "SYNTHETIC",
+         "sourceId": "s",
+         "sourceLabel": "s"
+        }
+       ]
+      },
+      "GLD": {
+       "returns": [
+        null,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        -1,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015
+       ],
+       "distributions": {
+        "i": [],
+        "y": []
+       },
+       "actualFrom": null,
+       "segments": [
+        {
+         "start": "2000-01-03",
+         "end": "2000-08-25",
+         "level": "SYNTHETIC",
+         "sourceId": "s",
+         "sourceLabel": "s"
+        }
+       ]
+      },
+      "SGOV": {
+       "returns": [
+        null,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0
+       ],
+       "distributions": {
+        "i": [],
+        "y": []
+       },
+       "actualFrom": null,
+       "segments": [
+        {
+         "start": "2000-01-03",
+         "end": "2000-08-25",
+         "level": "SYNTHETIC",
+         "sourceId": "s",
+         "sourceLabel": "s"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "path": [
+      "riskFree",
+      "returns"
+     ],
+     "value": [
+      null,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "path": [
+      "fx",
+      "usdkrw"
+     ],
+     "value": [
+      1000,
+      1013,
+      1026,
+      1010,
+      1023,
+      1007,
+      1020,
+      1004,
+      1017,
+      1001,
+      1014,
+      1027,
+      1011,
+      1024,
+      1008,
+      1021,
+      1005,
+      1018,
+      1002,
+      1015,
+      1028,
+      1012,
+      1025,
+      1009
+     ]
+    }
+   ]
+  },
+  {
+   "id": "cashflow_payment_on_the_day_of_the_loss",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 44,
+    "retirementAge": 43,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "spy",
+      "name": "spy",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SPY"
+      }
+     },
+     {
+      "id": "schd",
+      "name": "schd",
+      "kind": "investment",
+      "amountKrw": 80000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SCHD"
+      }
+     },
+     {
+      "id": "both",
+      "name": "both",
+      "kind": "investment",
+      "amountKrw": 60000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 50,
+        "SCHD": 50
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     },
+     {
+      "id": "empty",
+      "name": "empty",
+      "kind": "investment",
+      "amountKrw": 0,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SPY"
+      }
+     },
+     {
+      "id": "gold",
+      "name": "gold",
+      "kind": "investment",
+      "amountKrw": 40000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "GLD"
+      }
+     },
+     {
+      "id": "deposit",
+      "name": "deposit",
+      "kind": "investment",
+      "amountKrw": 10000000,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ],
+    "tax": {
+     "capitalGainsPct": 22,
+     "deductionKrw": 2500000,
+     "withholdingPct": 15,
+     "pensionPct": 5.5
+    }
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true
+   },
+   "mutations": [
+    {
+     "path": [
+      "dates"
+     ],
+     "value": [
+      "2000-01-03",
+      "2000-01-14",
+      "2000-01-25",
+      "2000-02-03",
+      "2000-02-14",
+      "2000-02-25",
+      "2000-03-03",
+      "2000-03-14",
+      "2000-03-25",
+      "2000-04-03",
+      "2000-04-14",
+      "2000-04-25",
+      "2000-05-03",
+      "2000-05-14",
+      "2000-05-25",
+      "2000-06-03",
+      "2000-06-14",
+      "2000-06-25",
+      "2000-07-03",
+      "2000-07-14",
+      "2000-07-25",
+      "2000-08-03",
+      "2000-08-14",
+      "2000-08-25"
+     ]
+    },
+    {
+     "path": [
+      "assets"
+     ],
+     "value": {
+      "SPY": {
+       "returns": [
+        null,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        -1,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01
+       ],
+       "distributions": {
+        "i": [
+         14
+        ],
+        "y": [
+         0.02
+        ]
+       },
+       "actualFrom": null,
+       "segments": [
+        {
+         "start": "2000-01-03",
+         "end": "2000-08-25",
+         "level": "SYNTHETIC",
+         "sourceId": "s",
+         "sourceLabel": "s"
+        }
+       ]
+      },
+      "SCHD": {
+       "returns": [
+        null,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025
+       ],
+       "distributions": {
+        "i": [
+         7,
+         10,
+         13,
+         14,
+         19
+        ],
+        "y": [
+         -0.004,
+         0.006,
+         0.009,
+         0.003,
+         0.011
+        ]
+       },
+       "actualFrom": null,
+       "segments": [
+        {
+         "start": "2000-01-03",
+         "end": "2000-08-25",
+         "level": "SYNTHETIC",
+         "sourceId": "s",
+         "sourceLabel": "s"
+        }
+       ]
+      },
+      "GLD": {
+       "returns": [
+        null,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015
+       ],
+       "distributions": {
+        "i": [],
+        "y": []
+       },
+       "actualFrom": null,
+       "segments": [
+        {
+         "start": "2000-01-03",
+         "end": "2000-08-25",
+         "level": "SYNTHETIC",
+         "sourceId": "s",
+         "sourceLabel": "s"
+        }
+       ]
+      },
+      "SGOV": {
+       "returns": [
+        null,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0,
+        -0.02,
+        0.015,
+        -0.005,
+        -0.025,
+        0.01,
+        -0.01,
+        0.025,
+        0.005,
+        -0.015,
+        0.02,
+        0.0
+       ],
+       "distributions": {
+        "i": [],
+        "y": []
+       },
+       "actualFrom": null,
+       "segments": [
+        {
+         "start": "2000-01-03",
+         "end": "2000-08-25",
+         "level": "SYNTHETIC",
+         "sourceId": "s",
+         "sourceLabel": "s"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "path": [
+      "riskFree",
+      "returns"
+     ],
+     "value": [
+      null,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "path": [
+      "fx",
+      "usdkrw"
+     ],
+     "value": [
+      1000,
+      1013,
+      1026,
+      1010,
+      1023,
+      1007,
+      1020,
+      1004,
+      1017,
+      1001,
+      1014,
+      1027,
+      1011,
+      1024,
+      1008,
+      1021,
+      1005,
+      1018,
+      1002,
+      1015,
+      1028,
+      1012,
+      1025,
+      1009
+     ]
+    }
+   ]
+  },
+  {
+   "id": "cashflow_null",
+   "expect": "invalid_options",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "invest",
+      "name": "투자자산",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 100
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ]
+   },
+   "options": {
+    "paths": 2,
+    "seed": 1,
+    "cashflow": null
+   }
+  },
+  {
+   "id": "cashflow_not_boolean",
+   "expect": "invalid_options",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "invest",
+      "name": "투자자산",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 100
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ]
+   },
+   "options": {
+    "paths": 2,
+    "seed": 1,
+    "cashflow": 1
+   }
+  },
+  {
+   "id": "cashflow_before_trace_paths",
+   "expect": "invalid_options",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "invest",
+      "name": "투자자산",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 100
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ]
+   },
+   "options": {
+    "paths": 2,
+    "seed": 1,
+    "tracePaths": [
+     5
+    ],
+    "cashflow": "true"
+   }
+  },
+  {
+   "id": "cashflow_before_unknown_key",
+   "expect": "invalid_options",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "invest",
+      "name": "투자자산",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 100
+       },
+       "rebalance": {
+        "kind": "none"
+       }
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ]
+   },
+   "options": {
+    "note": 1,
+    "paths": 2,
+    "seed": 1,
+    "cashflow": []
    }
   }
  ]

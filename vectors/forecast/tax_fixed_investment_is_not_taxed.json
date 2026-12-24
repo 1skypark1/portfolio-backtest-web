@@ -1,0 +1,361 @@
+{
+  "id": "tax_fixed_investment_is_not_taxed",
+  "description": "fixed 투자자산은 costBasisKrw를 받고 쓰지 않는다. 팔아도 세금이 없고 X를 바꾸지 않으며, 원가가 없어도 cost_basis_assumed가 없다.",
+  "tags": [
+    "ticket-133"
+  ],
+  "derivation": [
+    "deposit(1,000만, 연 12%, 원가 0 적음)과 spare(100만, 0%, 원가 없음)를 먼저 다 판다. 둘 다 과세 없음.",
+    "남은 돈을 ETF(원가 6,000만, ρ = 0.4)에서 꺼낸다. X = 0에서 시작하므로 g = (R − 550,000)/0.912."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2023-01-03",
+      "2023-01-31",
+      "2023-02-28",
+      "2023-03-01"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0.0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "segments": [
+          {
+            "start": "2023-01-03",
+            "end": "2023-03-01",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2023-01-03"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 11,
+    "endAge": 41,
+    "retirementAge": 41,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "deposit",
+        "name": "deposit",
+        "kind": "investment",
+        "amountKrw": 10000000,
+        "growth": {
+          "kind": "fixed",
+          "annualRatePct": 12
+        },
+        "costBasisKrw": 0
+      },
+      {
+        "id": "spare",
+        "name": "spare",
+        "kind": "investment",
+        "amountKrw": 1000000,
+        "growth": {
+          "kind": "fixed",
+          "annualRatePct": 0
+        }
+      },
+      {
+        "id": "etf",
+        "name": "etf",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {
+          "kind": "portfolio",
+          "weights": {
+            "A": 100
+          },
+          "rebalance": {
+            "kind": "none"
+          }
+        },
+        "costBasisKrw": 60000000
+      }
+    ],
+    "incomes": [],
+    "expenses": [
+      {
+        "id": "living",
+        "name": "living",
+        "monthlyKrw": 20000000
+      }
+    ],
+    "tax": {
+      "capitalGainsPct": 22,
+      "deductionKrw": 2500000,
+      "withholdingPct": 15,
+      "pensionPct": 5.5
+    }
+  },
+  "options": {
+    "paths": 1,
+    "seed": 1,
+    "tracePaths": [
+      0
+    ]
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 1,
+    "material": {
+      "firstMonth": "2023-02",
+      "lastMonth": "2023-02",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        },
+        {
+          "code": "tax_is_estimate"
+        },
+        {
+          "code": "fixed_return"
+        }
+      ],
+      "main": {
+        "success": {
+          "successes": 1,
+          "paths": 1,
+          "value": 1,
+          "low95": 0.20654931437723742,
+          "high95": 1.0
+        },
+        "rows": [
+          {
+            "step": 0,
+            "month": "2026-12",
+            "ageMonths": 491,
+            "priceLevel": 1,
+            "failedPaths": 0,
+            "spendableKrw": {
+              "p5": 111000000,
+              "p25": 111000000,
+              "p50": 111000000,
+              "p75": 111000000,
+              "p95": 111000000
+            },
+            "investmentKrw": {
+              "p5": 111000000,
+              "p25": 111000000,
+              "p50": 111000000,
+              "p75": 111000000,
+              "p95": 111000000
+            },
+            "principalKrw": {
+              "p5": 111000000,
+              "p25": 111000000,
+              "p50": 111000000,
+              "p75": 111000000,
+              "p95": 111000000
+            },
+            "netWorthKrw": {
+              "p5": 111000000,
+              "p25": 111000000,
+              "p50": 111000000,
+              "p75": 111000000,
+              "p95": 111000000
+            }
+          },
+          {
+            "step": 1,
+            "month": "2027-01",
+            "ageMonths": 492,
+            "priceLevel": 1,
+            "failedPaths": 0,
+            "spendableKrw": {
+              "p5": 90838692.90498446,
+              "p25": 90838692.90498446,
+              "p50": 90838692.90498446,
+              "p75": 90838692.90498446,
+              "p95": 90838692.90498446
+            },
+            "investmentKrw": {
+              "p5": 90838692.90498446,
+              "p25": 90838692.90498446,
+              "p50": 90838692.90498446,
+              "p75": 90838692.90498446,
+              "p95": 90838692.90498446
+            },
+            "principalKrw": {
+              "p5": 90838692.90498446,
+              "p25": 90838692.90498446,
+              "p50": 90838692.90498446,
+              "p75": 90838692.90498446,
+              "p95": 90838692.90498446
+            },
+            "netWorthKrw": {
+              "p5": 90838692.90498446,
+              "p25": 90838692.90498446,
+              "p50": 90838692.90498446,
+              "p75": 90838692.90498446,
+              "p95": 90838692.90498446
+            }
+          }
+        ],
+        "tax": {
+          "nominal": {
+            "withholdingKrw": {
+              "p5": 0,
+              "p25": 0,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0
+            },
+            "capitalGainsTaxKrw": {
+              "p5": 256195.0243613673,
+              "p25": 256195.0243613673,
+              "p50": 256195.0243613673,
+              "p75": 256195.0243613673,
+              "p95": 256195.0243613673
+            },
+            "pensionTaxKrw": {
+              "p5": 0,
+              "p25": 0,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0
+            },
+            "totalKrw": {
+              "p5": 256195.0243613673,
+              "p25": 256195.0243613673,
+              "p50": 256195.0243613673,
+              "p75": 256195.0243613673,
+              "p95": 256195.0243613673
+            }
+          },
+          "real": {
+            "withholdingKrw": {
+              "p5": 0,
+              "p25": 0,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0
+            },
+            "capitalGainsTaxKrw": {
+              "p5": 256195.0243613673,
+              "p25": 256195.0243613673,
+              "p50": 256195.0243613673,
+              "p75": 256195.0243613673,
+              "p95": 256195.0243613673
+            },
+            "pensionTaxKrw": {
+              "p5": 0,
+              "p25": 0,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0
+            },
+            "totalKrw": {
+              "p5": 256195.0243613673,
+              "p25": 256195.0243613673,
+              "p50": 256195.0243613673,
+              "p75": 256195.0243613673,
+              "p95": 256195.0243613673
+            }
+          }
+        },
+        "traces": [
+          {
+            "path": 0,
+            "blockStarts": [
+              0
+            ],
+            "failedStep": null,
+            "steps": [
+              {
+                "step": 0,
+                "material": null,
+                "inflowKrw": 0,
+                "outflowKrw": 0,
+                "taxKrw": 0,
+                "cashKrw": 0,
+                "assetsKrw": [
+                  10000000,
+                  1000000,
+                  100000000
+                ],
+                "spendableKrw": 111000000,
+                "netWorthKrw": 111000000
+              },
+              {
+                "step": 1,
+                "material": "2023-02",
+                "inflowKrw": 0,
+                "outflowKrw": 20000000,
+                "taxKrw": 256195.0243613673,
+                "cashKrw": 0,
+                "assetsKrw": [
+                  0,
+                  0,
+                  90838692.90498446
+                ],
+                "spendableKrw": 90838692.90498446,
+                "netWorthKrw": 90838692.90498446
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "scenarios": []
+  }
+}

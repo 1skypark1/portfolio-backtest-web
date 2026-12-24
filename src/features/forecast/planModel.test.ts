@@ -152,3 +152,33 @@ describe('the lists', () => {
     expect(failureKey(null, filled)).toBeNull()
   })
 })
+
+describe('buildPlan: tax', () => {
+  it('turns tax on in a new plan with the contract defaults, 5.5 % for pensions', () => {
+    expect(planOf(filled).tax).toEqual({ capitalGainsPct: 22, deductionKrw: 2_500_000, withholdingPct: 15, pensionPct: 5.5 })
+  })
+
+  it('leaves the field out when tax is off, and the cost basis with it', () => {
+    const form = { ...filled, tax: { ...filled.tax, on: false }, assets: [{ ...invest, costBasisKrw: 5e7 }] }
+    const plan = planOf(form)
+    expect(plan.tax).toBeUndefined()
+    expect(plan.assets[0]).not.toHaveProperty('costBasisKrw')
+  })
+
+  it('carries the cost basis of an ETF investment only', () => {
+    expect(planOf({ ...filled, assets: [{ ...invest, costBasisKrw: 5e7 }] }).assets[0]).toMatchObject({ costBasisKrw: 5e7 })
+    expect(planOf({ ...filled, assets: [{ ...invest, costBasisKrw: 5e7, growthKind: 'fixed', ratePct: 3 }] }).assets[0]).not.toHaveProperty('costBasisKrw')
+    const pension = { ...newAsset([invest], 'pension'), amountKrw: 1e7, portfolio, accessAge: 55, costBasisKrw: 5e6 }
+    expect(planOf({ ...filled, assets: [invest, pension] }).assets[1]).not.toHaveProperty('costBasisKrw')
+  })
+
+  it('asks for an emptied rate', () => {
+    const state = buildPlan({ ...filled, tax: { ...filled.tax, pensionPct: null } }, '2026-12')
+    expect(state).toMatchObject({ status: 'incomplete', blank: { 'tax.pensionPct': expect.any(String) } })
+  })
+
+  it('places a refusal of a tax field or a cost basis on the screen', () => {
+    expect(failureKey('tax.pensionPct', filled)).toBe('tax.pensionPct')
+    expect(failureKey('assets[0].costBasisKrw', filled)).toBe(fieldKey('asset', 'a1', 'costBasisKrw'))
+  })
+})

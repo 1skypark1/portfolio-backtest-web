@@ -28,6 +28,41 @@
   font-size: var(--text-sm);
 }
 
+/* The table of ages has a dozen columns: they keep to their content so that a wide screen shows all of them. */
+.forecast .data-table thead th {
+  min-width: 0;
+}
+
+.forecast .data-table th,
+.forecast .data-table td {
+  padding-right: var(--space-2);
+}
+
+/* Two amounts to a cell, so that four columns are enough on a phone. */
+.forecast .forecast-flows th,
+.forecast .forecast-flows td {
+  vertical-align: top;
+}
+
+/* An amount stays on one line; only the words under it may wrap, between words. */
+.forecast .forecast-flows .forecast-cell__sub {
+  white-space: normal;
+  word-break: keep-all;
+}
+
+.forecast-cell__sub,
+.forecast-cell__mark {
+  display: block;
+  font-size: var(--text-xs);
+  line-height: 16px;
+  color: var(--ink-2);
+}
+
+.forecast-cell__mark {
+  font-weight: 620;
+  color: var(--ink);
+}
+
 .forecast-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -1,0 +1,219 @@
+{
+  "id": "cashflow_next_dividend_net_of_withholding",
+  "description": "netKrw는 원천징수율을 뺀 값이고 dividends는 investment 항목만 입력 순서로 낸다(연금은 자리가 없다).",
+  "tags": [
+    "ticket-136"
+  ],
+  "derivation": [
+    "step 1(2027-01)만 있다(T = 1). 재료 2023-01의 분배: A 1%, B 2%, 분배일이 e*라 곱 1.",
+    "항목 순서 irp(연금, 제외), b(2억 B), irp2(연금, 제외), a(1억 A): gross = 4,000,000과 1,000,000.",
+    "net = gross × 0.85 = 3,400,000과 850,000. 원천징수는 시뮬레이션의 평가액과 무관하게 점 0의 평가액에 건다."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2022-12-31",
+      "2023-01-31",
+      "2023-02-28"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [
+            1
+          ],
+          "y": [
+            0.01
+          ]
+        },
+        "segments": [
+          {
+            "start": "2022-12-31",
+            "end": "2023-02-28",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2022-12-31"
+      },
+      "B": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [
+            1
+          ],
+          "y": [
+            0.02
+          ]
+        },
+        "segments": [
+          {
+            "start": "2022-12-31",
+            "end": "2023-02-28",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:B",
+            "sourceLabel": "B"
+          }
+        ],
+        "actualFrom": "2022-12-31"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 11,
+    "endAge": 41,
+    "retirementAge": 41,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "irp",
+        "name": "irp",
+        "kind": "pension",
+        "amountKrw": 100000000,
+        "accessAge": 55,
+        "growth": {
+          "kind": "proxy",
+          "assetId": "A"
+        }
+      },
+      {
+        "id": "b",
+        "name": "b",
+        "kind": "investment",
+        "amountKrw": 200000000,
+        "growth": {
+          "kind": "proxy",
+          "assetId": "B"
+        }
+      },
+      {
+        "id": "irp2",
+        "name": "irp2",
+        "kind": "pension",
+        "amountKrw": 100000000,
+        "accessAge": 55,
+        "growth": {
+          "kind": "proxy",
+          "assetId": "B"
+        }
+      },
+      {
+        "id": "a",
+        "name": "a",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {
+          "kind": "proxy",
+          "assetId": "A"
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": [],
+    "tax": {
+      "capitalGainsPct": 22,
+      "deductionKrw": 0,
+      "withholdingPct": 15,
+      "pensionPct": 10
+    }
+  },
+  "options": {
+    "paths": 1,
+    "seed": 1,
+    "cashflow": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 1,
+    "material": {
+      "firstMonth": "2023-01",
+      "lastMonth": "2023-01",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        },
+        {
+          "code": "proxy_asset"
+        },
+        {
+          "code": "tax_is_estimate"
+        },
+        {
+          "code": "cost_basis_assumed"
+        }
+      ],
+      "next12": [
+        {
+          "step": 1,
+          "month": "2027-01",
+          "dividends": [
+            {
+              "grossKrw": 4000000,
+              "netKrw": 3400000
+            },
+            {
+              "grossKrw": 1000000,
+              "netKrw": 850000
+            }
+          ]
+        }
+      ]
+    },
+    "scenarios": []
+  }
+}

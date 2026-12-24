@@ -1,0 +1,212 @@
+{
+  "id": "cashflow_years_calendar_partial_ends",
+  "description": "years는 걸음의 달력 해로 묶는다. 첫 해와 마지막 해는 12개월보다 짧다. 지출이 0인 해의 coverage는 null이다.",
+  "tags": [
+    "ticket-136"
+  ],
+  "derivation": [
+    "asOf 2027-10, M0 = 480, T = 24. 걸음 1·2는 2027-11·12(2개월), 걸음 3~14는 2028(12개월), 15~24는 2029-01~10(10개월).",
+    "급여 100만(인상률 0). 지출 60만은 from 41 → step 13(2028-11)부터: 2028년 2개월, 2029년 10개월.",
+    "소득: 200만, 1,200만, 1,000만. 지출: 0, 120만, 600만. 투자 항목이 없어 배당 0(coverage 0, 지출 0인 2027은 null)."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2022-12-31",
+      "2023-01-31",
+      "2023-02-28"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "segments": [
+          {
+            "start": "2022-12-31",
+            "end": "2023-02-28",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2022-12-31"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2027-10",
+    "currentAge": 40,
+    "currentAgeMonths": 0,
+    "endAge": 42,
+    "retirementAge": 42,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [],
+    "incomes": [
+      {
+        "id": "w",
+        "name": "w",
+        "kind": "work",
+        "monthlyKrw": 1000000
+      }
+    ],
+    "expenses": [
+      {
+        "id": "e",
+        "name": "e",
+        "monthlyKrw": 600000,
+        "from": 41
+      }
+    ]
+  },
+  "options": {
+    "paths": 1,
+    "seed": 1,
+    "cashflow": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 1,
+    "material": {
+      "firstMonth": "2023-01",
+      "lastMonth": "2023-01",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        }
+      ],
+      "main": {
+        "years": [
+          {
+            "year": 2027,
+            "months": 2,
+            "failedPaths": 0,
+            "coverage": null,
+            "dividendPartial": false,
+            "nominal": {
+              "incomeKrw": 2000000,
+              "spendingKrw": 0,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 0,
+              "withdrawalKrw": 0,
+              "taxKrw": 0
+            },
+            "real": {
+              "incomeKrw": 2000000,
+              "spendingKrw": 0,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 0,
+              "withdrawalKrw": 0,
+              "taxKrw": 0
+            },
+            "marks": []
+          },
+          {
+            "year": 2028,
+            "months": 12,
+            "failedPaths": 0,
+            "coverage": 0,
+            "dividendPartial": false,
+            "nominal": {
+              "incomeKrw": 12000000,
+              "spendingKrw": 1200000,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 0,
+              "withdrawalKrw": 0,
+              "taxKrw": 0
+            },
+            "real": {
+              "incomeKrw": 12000000,
+              "spendingKrw": 1200000,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 0,
+              "withdrawalKrw": 0,
+              "taxKrw": 0
+            },
+            "marks": []
+          },
+          {
+            "year": 2029,
+            "months": 10,
+            "failedPaths": 0,
+            "coverage": 0,
+            "dividendPartial": false,
+            "nominal": {
+              "incomeKrw": 10000000,
+              "spendingKrw": 6000000,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 0,
+              "withdrawalKrw": 0,
+              "taxKrw": 0
+            },
+            "real": {
+              "incomeKrw": 10000000,
+              "spendingKrw": 6000000,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 0,
+              "withdrawalKrw": 0,
+              "taxKrw": 0
+            },
+            "marks": []
+          }
+        ]
+      }
+    },
+    "scenarios": []
+  }
+}

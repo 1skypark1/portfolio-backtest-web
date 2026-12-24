@@ -1,0 +1,197 @@
+{
+  "id": "cashflow_years_median_of_path_sums",
+  "description": "배당·인출·세금은 경로마다 그 해의 합을 낸 뒤 가운데 값을 낸다. 달마다의 가운데 값을 더하지 않는다.",
+  "tags": [
+    "ticket-136"
+  ],
+  "derivation": [
+    "재료 2023-01(분배 2%), 02, 03(분배 없음). seed가 경로 0·1·2의 첫 구간을 s = 0, 1, 2로 뽑는다. T = 2.",
+    "걸음 1·2의 재료: 경로 0 = 1월·2월, 1 = 2월·3월, 2 = 3월·1월. 해의 합 d, 0, d → 가운데 값 d = 1억·0.02/1.02.",
+    "걸음마다의 가운데 값은 두 달 모두 0이라 합치면 0이 된다."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2022-12-31",
+      "2023-01-31",
+      "2023-02-28",
+      "2023-03-31",
+      "2023-04-30"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [
+            1
+          ],
+          "y": [
+            0.02
+          ]
+        },
+        "segments": [
+          {
+            "start": "2022-12-31",
+            "end": "2023-04-30",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2022-12-31"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 10,
+    "endAge": 41,
+    "retirementAge": 41,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "a",
+        "name": "a",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {
+          "kind": "proxy",
+          "assetId": "A"
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": []
+  },
+  "options": {
+    "paths": 3,
+    "seed": 3,
+    "cashflow": true,
+    "tracePaths": [
+      0,
+      1,
+      2
+    ]
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 3,
+    "seed": 3,
+    "material": {
+      "firstMonth": "2023-01",
+      "lastMonth": "2023-03",
+      "months": 3
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        },
+        {
+          "code": "proxy_asset"
+        }
+      ],
+      "main": {
+        "years": [
+          {
+            "year": 2027,
+            "months": 2,
+            "failedPaths": 0,
+            "coverage": null,
+            "dividendPartial": false,
+            "nominal": {
+              "incomeKrw": 0,
+              "spendingKrw": 0,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 1960784.3137254901,
+              "withdrawalKrw": 0,
+              "taxKrw": 0
+            },
+            "real": {
+              "incomeKrw": 0,
+              "spendingKrw": 0,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 1960784.3137254901,
+              "withdrawalKrw": 0,
+              "taxKrw": 0
+            },
+            "marks": []
+          }
+        ],
+        "traces": [
+          {
+            "path": 0,
+            "blockStarts": [
+              0
+            ]
+          },
+          {
+            "path": 1,
+            "blockStarts": [
+              1
+            ]
+          },
+          {
+            "path": 2,
+            "blockStarts": [
+              2
+            ]
+          }
+        ]
+      }
+    },
+    "scenarios": []
+  }
+}

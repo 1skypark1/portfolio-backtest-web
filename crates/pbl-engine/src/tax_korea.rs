@@ -21,6 +21,24 @@ pub struct YearRow {
     pub dividend_krw: f64,
 }
 
+/// `f(X) = rate * max(0, X - deduction)`: the won tax on a year's cumulative realised gain.
+pub fn gain_tax(rate: f64, deduction_krw: f64, x: f64) -> f64 {
+    rate * (x - deduction_krw).max(0.0)
+}
+
+/// Realised gain in won of selling `holdings[a] - weights[a] * v` (where positive) of each asset, on a won moving
+/// average cost `basis`; `kappa` is won per unit of `holdings` (1 where they are already in won).
+pub fn realized_gain(holdings: &[f64], basis: &[f64], weights: &[f64], v: f64, kappa: f64) -> f64 {
+    let mut gain = 0.0;
+    for a in 0..holdings.len() {
+        let sold = holdings[a] - weights[a] * v;
+        if sold > 0.0 && holdings[a] > 0.0 {
+            gain += sold * (kappa - basis[a] / holdings[a]);
+        }
+    }
+    gain
+}
+
 /// What happened to the positions on one trading day, for the FIFO reference columns (interpretation 16). All
 /// per-asset vectors are in engine units and aligned with the held assets; `row` is the day offset from the start.
 #[derive(Debug, Clone, PartialEq)]
@@ -86,7 +104,7 @@ impl KoreaState {
 
     /// Won tax on a year's cumulative realised gain.
     pub fn tax_of(&self, x: f64) -> f64 {
-        self.params.rate * (x - self.params.deduction_krw).max(0.0)
+        gain_tax(self.params.rate, self.params.deduction_krw, x)
     }
 
     fn row(&mut self, year: i32) -> &mut YearRow {
@@ -136,18 +154,6 @@ impl KoreaState {
         record.paid[a] = paid;
     }
 
-    /// Realised gain in won of selling `holdings[a] - weights[a] * v` (where positive) of each asset.
-    fn realized(&self, holdings: &[f64], weights: &[f64], v: f64, kappa: f64) -> f64 {
-        let mut gain = 0.0;
-        for a in 0..holdings.len() {
-            let sold = holdings[a] - weights[a] * v;
-            if sold > 0.0 && holdings[a] > 0.0 {
-                gain += sold * (kappa - self.basis[a] / holdings[a]);
-            }
-        }
-        gain
-    }
-
     /// Solves `V' = V - c * sum|w_a V' - h_a| - tax(V')` with `tax(V') = (f(X + gain(V')) - f(X)) / kappa`.
     ///
     /// The residual `R(v) = V - cost(v) - tax(v) - v` is strictly decreasing while `c + rate < 1`, but the root can lie
@@ -169,9 +175,8 @@ impl KoreaState {
             let traded: f64 = (0..holdings.len())
                 .map(|a| (weights[a] * v - holdings[a]).abs())
                 .sum();
-            let tax = (self.tax_of(self.x + self.realized(holdings, weights, v, kappa))
-                - paid_before)
-                / kappa;
+            let gain = realized_gain(holdings, &self.basis, weights, v, kappa);
+            let tax = (self.tax_of(self.x + gain) - paid_before) / kappa;
             total - cost_rate * traded - tax - v
         };
         let mut low = 0.0;
@@ -203,7 +208,7 @@ impl KoreaState {
             self.year = year;
             self.x = 0.0;
         }
-        let gain = self.realized(holdings, weights, v, kappa);
+        let gain = realized_gain(holdings, &self.basis, weights, v, kappa);
         let tax = self.tax_of(self.x + gain) - self.tax_of(self.x);
         self.x += gain;
         let row = self.row(year);

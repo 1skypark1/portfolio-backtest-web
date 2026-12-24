@@ -56,7 +56,7 @@ export function useForecast(dataset: Dataset, plan: LifePlan | null, wipes = 0):
     const asked = JSON.parse(key) as LifePlan
     setState((previous) => ({ ...previous, failure: null, error: null, computing: true }))
     getForecastClient()
-      .forecast(dataset, asked, FORECAST_OPTIONS)
+      .forecast(dataset, asked, { ...FORECAST_OPTIONS, cashflow: true })
       .then((reply) => {
         if (!current || reply.status === 'stale') return
         const { outcome } = reply

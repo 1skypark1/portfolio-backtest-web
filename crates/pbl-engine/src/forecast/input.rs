@@ -29,6 +29,8 @@ pub struct Flow {
     pub to: Option<AgeBound>,
     /// Work income stops at retirement whatever `to` says.
     pub work: bool,
+    /// A pension income marks the year it starts (10.14).
+    pub pension: bool,
 }
 
 /// What a pension item adds every month before retirement (10.6).
@@ -63,6 +65,8 @@ pub struct Item {
     /// `Some` only for a pension: the age it can be taken out at.
     pub access_age: Option<i64>,
     pub contribution: Option<Contribution>,
+    /// What an investment cost in total; without it the start is at cost.
+    pub cost_basis: Option<f64>,
 }
 
 impl Item {
@@ -83,6 +87,15 @@ impl Item {
 pub struct Cap {
     pub amount: f64,
     pub growth_pct: Option<f64>,
+}
+
+/// The tax settings, the rates as fractions.
+#[derive(Debug, Clone, Copy)]
+pub struct Tax {
+    pub gains_rate: f64,
+    pub deduction: f64,
+    pub withholding: f64,
+    pub pension_rate: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -107,6 +120,8 @@ pub struct Plan {
     pub fi_multiple: f64,
     pub incomes: Vec<Flow>,
     pub expenses: Vec<Flow>,
+    /// `None` computes no tax at all.
+    pub tax: Option<Tax>,
     /// Every dataset asset with a positive weight, in the order the plan first names it.
     pub asset_ids: Vec<String>,
 }
@@ -117,6 +132,8 @@ pub struct Options {
     pub seed: u64,
     /// Also run every candidate retirement age (10.12).
     pub retirement_search: bool,
+    /// Also the dividends of the next twelve months and the yearly flows (10.14).
+    pub cashflow: bool,
     pub trace_paths: Option<Vec<usize>>,
 }
 
@@ -269,18 +286,19 @@ pub fn options(value: &Value) -> Checked<Options> {
     if map.contains_key("scenarioIds") {
         return Err(o.closed("scenarioIds"));
     }
-    let retirement_search = match map.get("retirementSearch") {
-        None => false,
-        Some(value) => value.as_bool().ok_or_else(|| {
-            o.refuse(
-                "retirementSearch",
-                "options.retirementSearch는 참이나 거짓이어야 합니다.",
-            )
-        })?,
+    let flag = |key: &str| -> Checked<bool> {
+        match map.get(key) {
+            None => Ok(false),
+            Some(value) => value.as_bool().ok_or_else(|| {
+                o.refuse(
+                    key,
+                    format!("{}은(는) 참이나 거짓이어야 합니다.", o.at(key)),
+                )
+            }),
+        }
     };
-    if map.contains_key("cashflow") {
-        return Err(o.closed("cashflow"));
-    }
+    let retirement_search = flag("retirementSearch")?;
+    let cashflow = flag("cashflow")?;
     let trace_paths = match map.get("tracePaths") {
         None => None,
         Some(value) => {
@@ -309,6 +327,7 @@ pub fn options(value: &Value) -> Checked<Options> {
         paths,
         seed,
         retirement_search,
+        cashflow,
         trace_paths,
     })
 }
@@ -426,7 +445,8 @@ pub fn plan(value: &Value, dataset: &PreparedDataset) -> Checked<Plan> {
     };
     let incomes = flows(o, "incomes", true)?;
     let expenses = flows(o, "expenses", false)?;
-    for key in ["tax", "housing", "scenarios"] {
+    let tax = map.get("tax").map(|value| read_tax(o, value)).transpose()?;
+    for key in ["housing", "scenarios"] {
         if map.contains_key(key) {
             return Err(o.closed(key));
         }
@@ -469,7 +489,40 @@ pub fn plan(value: &Value, dataset: &PreparedDataset) -> Checked<Plan> {
         fi_multiple,
         incomes,
         expenses,
+        tax,
         asset_ids,
+    })
+}
+
+fn read_tax<'a>(plan: Object<'a, '_>, value: &'a Value) -> Checked<Tax> {
+    let (map, path) = plan.child("tax", value)?;
+    let t = Object {
+        map,
+        path: &path,
+        ..plan
+    };
+    // A rate of 100 % or more would leave nothing of a sale to pay with.
+    let rate = |key: &str| -> Checked<f64> {
+        match t.field(key, 0.0, 100.0)? {
+            100.0 => Err(t.refuse(key, format!("{}은(는) 100보다 작아야 합니다.", t.at(key)))),
+            pct => Ok(pct / 100.0),
+        }
+    };
+    let gains_rate = rate("capitalGainsPct")?;
+    let deduction = t.field("deductionKrw", 0.0, MAX_AMOUNT)?;
+    let withholding = rate("withholdingPct")?;
+    let pension_rate = rate("pensionPct")?;
+    t.no_others(&[
+        "capitalGainsPct",
+        "deductionKrw",
+        "withholdingPct",
+        "pensionPct",
+    ])?;
+    Ok(Tax {
+        gains_rate,
+        deduction,
+        withholding,
+        pension_rate,
     })
 }
 
@@ -488,7 +541,7 @@ fn asset<'a>(
     };
     let amount = item.field("amountKrw", 0.0, MAX_AMOUNT)?;
     let growth = growth(item, asset_ids, dataset)?;
-    let (mut access_age, mut contribution) = (None, None);
+    let (mut access_age, mut contribution, mut cost_basis) = (None, None, None);
     if pension {
         access_age = Some(item.integer_field("accessAge", 0.0, 120.0)?);
         if let Some(value) = item.map.get("contribution") {
@@ -504,9 +557,7 @@ fn asset<'a>(
             "contribution",
         ])?;
     } else {
-        if item.map.contains_key("costBasisKrw") {
-            return Err(item.closed("costBasisKrw"));
-        }
+        cost_basis = item.optional("costBasisKrw", 0.0, MAX_AMOUNT)?;
         item.no_others(&["id", "name", "kind", "amountKrw", "growth", "costBasisKrw"])?;
     }
     Ok(Item {
@@ -514,6 +565,7 @@ fn asset<'a>(
         growth,
         access_age,
         contribution,
+        cost_basis,
     })
 }
 
@@ -688,11 +740,12 @@ fn flows(plan: Object<'_, '_>, key: &str, income: bool) -> Checked<Vec<Flow>> {
         };
         item.id(&mut ids)?;
         item.text("name")?;
-        let mut work = false;
+        let (mut work, mut pension) = (false, false);
         if income {
-            work = match item.text("kind")? {
-                "work" => true,
-                "pension" | "other" => false,
+            (work, pension) = match item.text("kind")? {
+                "work" => (true, false),
+                "pension" => (false, true),
+                "other" => (false, false),
                 _ => {
                     return Err(
                         item.refuse("kind", "kind는 work, pension, other 중 하나여야 합니다.")
@@ -741,6 +794,7 @@ fn flows(plan: Object<'_, '_>, key: &str, income: bool) -> Checked<Vec<Flow>> {
             from,
             to,
             work,
+            pension,
         });
     }
     Ok(out)

@@ -49,10 +49,31 @@ export interface AssetDraft {
   proxyId: string | null
   ratePct: number | null
   accessAge: number | null
+  /** What an investment cost in total; `null` takes the amount (no gain so far). */
+  costBasisKrw: number | null
   contributionKrw: number | null
   contributionGrowthPct: number | null
   contributionSource: 'household' | 'employer'
 }
+
+/** The tax settings on screen; off leaves them out of the plan. */
+export interface TaxDraft {
+  on: boolean
+  capitalGainsPct: number | null
+  deductionKrw: number | null
+  withholdingPct: number | null
+  pensionPct: number | null
+}
+
+/** The rates of a new plan, with their sources in CONTRACT 10.7 item 7. */
+export const DEFAULT_TAX: TaxDraft = { on: true, capitalGainsPct: 22, deductionKrw: 2_500_000, withholdingPct: 15, pensionPct: 5.5 }
+
+export const TAX_FIELDS = [
+  ['capitalGainsPct', '양도세율'],
+  ['deductionKrw', '양도세 기본공제'],
+  ['withholdingPct', '분배금 원천징수율'],
+  ['pensionPct', '연금 세율'],
+] as const
 
 export interface ForecastForm {
   /** 'YYYY-MM' the amounts are the values of, as a saved or imported plan says; `null` is the current month. */
@@ -78,6 +99,7 @@ export interface ForecastForm {
   monthlyInvestmentGrowthPct: number | null
   incomes: FlowDraft[]
   expenses: FlowDraft[]
+  tax: TaxDraft
 }
 
 export const FORECAST_OPTIONS = { paths: 5000, seed: 20261224 }
@@ -118,6 +140,7 @@ export function newAsset(assets: readonly AssetDraft[], kind: AssetDraft['kind']
     proxyId: null,
     ratePct: null,
     accessAge: null,
+    costBasisKrw: null,
     contributionKrw: null,
     contributionGrowthPct: null,
     contributionSource: 'household',
@@ -153,6 +176,7 @@ export const EMPTY_FORM: ForecastForm = {
   monthlyInvestmentGrowthPct: null,
   incomes: [newIncome([], 'work')],
   expenses: [newExpense([])],
+  tax: DEFAULT_TAX,
 }
 
 /** Fields only the rule of that kind has; the engine refuses any other key. */
@@ -272,7 +296,11 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
     if (draft.kind === 'pension' && draft.accessAge === null) need(key('accessAge'), `${name} 꺼낼 수 있는 나이`)
     if (draft.amountKrw === null || growth === null) continue
     const common = { id: draft.id, name, amountKrw: draft.amountKrw, growth }
-    if (draft.kind === 'investment') assets.push({ ...common, kind: 'investment' })
+    if (draft.kind === 'investment') {
+      // A fixed rate is after tax and pays none, so its cost basis would say nothing (CONTRACT 10.18 item 22).
+      const basis = form.tax.on && draft.growthKind !== 'fixed' ? draft.costBasisKrw : null
+      assets.push({ ...common, kind: 'investment', ...(basis === null ? {} : { costBasisKrw: basis }) })
+    }
     else if (draft.accessAge !== null) {
       assets.push({
         ...common,
@@ -314,6 +342,10 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
   const incomes = flows('income', form.incomes) as LifePlan['incomes']
   const expenses = flows('expense', form.expenses) as LifePlan['expenses']
 
+  if (form.tax.on) {
+    for (const [field, label] of TAX_FIELDS) if (form.tax[field] === null) need(`tax.${field}`, label)
+  }
+
   const problems = { invalid, blank }
   if (messages.length > 0) return { status: 'invalid', message: messages[0]!, ...problems }
   if (missing.length > 0 || currentAge === null || retirementAge === null || form.cashKrw === null) return { status: 'incomplete', missing, ...problems }
@@ -342,9 +374,19 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
         : { monthlyInvestment: { amountKrw: form.monthlyInvestmentKrw, ...(form.monthlyInvestmentGrowthPct === null ? {} : { growthPct: form.monthlyInvestmentGrowthPct }) } }),
       incomes,
       expenses,
+      ...taxOf(form.tax),
     },
   }
 }
+
+/** `{}` when tax is off or a rate is missing (the plan is not built then). */
+function taxOf({ on, capitalGainsPct, deductionKrw, withholdingPct, pensionPct }: TaxDraft): { tax?: LifePlan['tax'] } {
+  if (!on || capitalGainsPct === null || deductionKrw === null || withholdingPct === null || pensionPct === null) return {}
+  return { tax: { capitalGainsPct, deductionKrw, withholdingPct, pensionPct } }
+}
+
+/** The first step that starts at `age`, for someone `months` old now (CONTRACT 10.5). */
+export const firstStepOf = (age: number, months: number): number => 12 * age - months + 1
 
 /**
  * Whether the engine would count the item in no month of the plan (10.4): the range is over already, starts after the end
@@ -360,9 +402,8 @@ export function neverApplies(item: FlowDraft, form: Pick<ForecastForm, 'currentA
   if (from.mode === 'age' && to.mode === 'age' && from.age !== null && to.age !== null && to.age <= from.age) return false
 
   const months = 12 * currentAge + currentAgeMonths
-  const firstStepOf = (age: number) => 12 * age - months + 1
-  const retirement = Math.max(1, firstStepOf(retirementAge))
-  const step = (bound: BoundDraft) => (bound.mode === 'retirement' ? retirement : bound.mode === 'age' && bound.age !== null ? firstStepOf(bound.age) : null)
+  const retirement = Math.max(1, firstStepOf(retirementAge, months))
+  const step = (bound: BoundDraft) => (bound.mode === 'retirement' ? retirement : bound.mode === 'age' && bound.age !== null ? firstStepOf(bound.age, months) : null)
   const first = Math.max(1, step(from) ?? 1)
   let last = Math.min(12 * endAge - months, (step(to) ?? Infinity) - 1)
   if (item.kind === 'work') last = Math.min(last, retirement - 1)

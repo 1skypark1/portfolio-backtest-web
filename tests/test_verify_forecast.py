@@ -296,6 +296,118 @@ def test_gaps_list_assets_in_plan_order_then_the_exchange_rate() -> None:
     ]
 
 
+# ---------------------------------------------------------------- 10.7 taxes
+
+
+def with_distributions(dataset: dict) -> dict:
+    """A distribution every third row on every ETF, one of them negative."""
+    for k, series in enumerate(dataset["assets"].values()):
+        rows = list(range(2 + k, len(dataset["dates"]), 3))
+        series["distributions"] = {"i": rows, "y": [-0.004 if n % 7 == 3 else 0.012 + 0.003 * k for n in range(len(rows))]}
+    return dataset
+
+
+TAXES = {"capitalGainsPct": 22, "deductionKrw": 300_000, "withholdingPct": 15, "pensionPct": 5.5}
+
+
+def taxed_plan(**changes) -> dict:
+    """Several items with bases above and below the value, contributions, and spending that sells and sometimes fails."""
+    items = several_items()
+    items[1]["growth"]["rebalance"] = {"kind": "calendar", "period": "monthly"}
+    items[1]["costBasisKrw"] = 14_000_000
+    items[3]["costBasisKrw"] = 7_000_000
+    items.append({"id": "band", "name": "band", "kind": "investment", "amountKrw": 12_000_000,
+                  "growth": {"kind": "portfolio", "weights": {"A": 50, "B": 30, "SGOV": 20},
+                             "rebalance": {"kind": "band", "bandPct": 3, "policy": "partial"}}})
+    plan = life_plan(assets=items, surplusAssetId="one", tax=dict(TAXES),
+                     expenses=[{"id": "l", "name": "l", "monthlyKrw": 4_200_000, "from": "retirement"}])
+    plan.update(changes)
+    return plan
+
+
+@pytest.mark.parametrize("rule,bounds", RULES, ids=lambda value: json.dumps(value))
+def test_taxed_paths_match_the_path_by_path_walk(rule: dict, bounds: dict | None) -> None:
+    # The two walks solve the two equations of 10.7 differently (bisection against the straight pieces).
+    plan = taxed_plan()
+    growth = plan["assets"][4]["growth"]
+    growth["weights"], growth["rebalance"] = {"A": 50, "B": 30, "SGOV": 20}, rule
+    if bounds is not None:
+        growth["bounds"] = bounds
+    dataset = with_distributions(synthetic_dataset())
+    ctx = build_context(plan, {"paths": 40, "seed": 11}, build_material(dataset, plan))
+    states = list(simulate(ctx, plan["returnAdjustPct"]))
+    failed, kinds = 0, np.zeros(3)
+    for path in range(ctx.paths):
+        for together, alone in zip(states, simulate_path(ctx, path, plan["returnAdjustPct"]), strict=True):
+            assert together.cash[path] == pytest.approx(alone.cash, rel=1e-11, abs=1e-5)
+            for i in range(len(ctx.items)):
+                assert list(together.holdings[i][path]) == pytest.approx(alone.holdings[i], rel=1e-11, abs=1e-5)
+                assert together.principal[i][path] == pytest.approx(alone.principal[i], rel=1e-11, abs=1e-5)
+            assert list(together.paid[:, path]) == pytest.approx(alone.paid, rel=1e-9, abs=1e-5)
+            assert together.failed_step[path] == alone.failed_step
+            kinds += np.abs(alone.paid) > 0
+        failed += alone.failed_step > 0
+    assert 0 < failed < ctx.paths
+    assert all(kinds > 0)
+
+
+def test_money_adds_up_with_tax() -> None:
+    # 10.17 3 on a flat market: what cash and items gain is what came in, less what went out, plus the employer's money, less tax.
+    dataset = with_distributions(synthetic_dataset())
+    for series in dataset["assets"].values():
+        series["returns"] = [None] + [0] * (len(dataset["dates"]) - 1)
+    dataset["fx"]["usdkrw"] = [1200] * len(dataset["dates"])
+    plan = taxed_plan(inflationPct=0, returnAdjustPct=0, cash={"amountKrw": 3_000_000, "annualRatePct": 0})
+    plan["assets"][2]["growth"] = {"kind": "fixed", "annualRatePct": 0}
+    steps = run_ok(dataset, plan, tracePaths=[0])["base"]["main"]["traces"][0]["steps"]
+    taxed = 0
+    for before, after in zip(steps, steps[1:]):
+        if after["netWorthKrw"] == 0:
+            break
+        employer = 150_000 if after["step"] < 32 else 0
+        assert after["netWorthKrw"] - before["netWorthKrw"] == pytest.approx(
+            after["inflowKrw"] - after["outflowKrw"] + employer - after["taxKrw"], abs=0.02)
+        taxed += after["taxKrw"] != 0
+    assert taxed > 10
+
+
+def test_zero_rates_move_no_money() -> None:
+    # 10.17 7
+    dataset = with_distributions(synthetic_dataset())
+    zero = {"capitalGainsPct": 0, "deductionKrw": 0, "withholdingPct": 0, "pensionPct": 0}
+    untaxed = taxed_plan()
+    del untaxed["tax"]
+    plain = run_ok(dataset, untaxed, tracePaths=[0, 1, 2])
+    nothing = run_ok(dataset, taxed_plan(tax=zero), tracePaths=[0, 1, 2])
+    for name in ("main", "lowered"):
+        run_ = nothing["base"][name]
+        assert all(value == 0 for side in run_.pop("tax").values() for kind in side.values() for value in kind.values())
+        assert differences(plain["base"][name], run_, subset=False) == []
+
+
+def test_tax_is_reported_only_with_tax_settings() -> None:
+    dataset = with_distributions(synthetic_dataset())
+    assert "tax" not in run_ok(dataset, life_plan())["base"]["main"]
+    result = run_ok(dataset, life_plan(tax=dict(TAXES)))["base"]
+    for name in ("main", "lowered"):
+        assert set(result[name]["tax"]) == {"nominal", "real"}
+        assert set(result[name]["tax"]["real"]) == {"withholdingKrw", "capitalGainsTaxKrw", "pensionTaxKrw", "totalKrw"}
+    # without tax settings the distributions are already inside the total return and nothing else changes
+    untouched = run_ok(synthetic_dataset(), life_plan(), tracePaths=[0])
+    assert run_ok(dataset, life_plan(), tracePaths=[0]) == untouched
+
+
+def test_the_paid_tax_of_one_path_is_the_sum_of_its_trace() -> None:
+    dataset = with_distributions(synthetic_dataset())
+    plan = taxed_plan()
+    run_ = run_ok(dataset, plan, paths=1, tracePaths=[0])["base"]["main"]
+    steps = run_["traces"][0]["steps"]
+    assert run_["tax"]["nominal"]["totalKrw"]["p50"] == pytest.approx(sum(step["taxKrw"] for step in steps), abs=0.01)
+    level = 1 + plan["inflationPct"] / 100
+    assert run_["tax"]["real"]["totalKrw"]["p50"] == pytest.approx(
+        sum(step["taxKrw"] / level ** (step["step"] / 12) for step in steps), abs=0.01)
+
+
 # ---------------------------------------------------------------- 10.12 retirement search, 10.13 financial independence
 
 
@@ -377,6 +489,57 @@ def test_independence_matches_the_path_by_path_walk(multiple: float, reaching: i
     assert result["base"]["main"]["fi"]["reachedPaths"] == reaching
 
 
+# ---------------------------------------------------------------- 10.14 cash flow
+
+
+def test_the_cash_flow_adds_its_two_keys_and_leaves_the_rest() -> None:
+    dataset = with_distributions(synthetic_dataset())
+    plan = taxed_plan()
+    plain = run_ok(dataset, plan, tracePaths=[0])
+    assert run_ok(dataset, plan, tracePaths=[0], cashflow=False) == plain
+    asked = run_ok(dataset, plan, tracePaths=[0], cashflow=True)
+    assert len(asked["base"].pop("next12")) == 12
+    for name in ("main", "lowered"):
+        assert sum(row["months"] for row in asked["base"][name].pop("years")) == 12 * 45 - (12 * 40 + 5)
+    assert asked == plain
+
+
+@pytest.mark.parametrize("tax", [True, False], ids=["taxed", "untaxed"])
+def test_the_flows_of_every_path_match_the_path_by_path_walk(tax: bool) -> None:
+    plan = taxed_plan()
+    if not tax:
+        del plan["tax"]
+    dataset = with_distributions(synthetic_dataset())
+    ctx = build_context(plan, {"paths": 40, "seed": 11, "cashflow": True}, build_material(dataset, plan))
+    states = list(simulate(ctx, plan["returnAdjustPct"]))
+    seen = np.zeros(2)
+    for path in range(ctx.paths):
+        for together, alone in zip(states, simulate_path(ctx, path, plan["returnAdjustPct"]), strict=True):
+            assert list(together.flows[:, path]) == pytest.approx(alone.flows, rel=1e-9, abs=1e-5)
+            seen += np.abs(alone.flows) > 0
+    assert all(seen > 0)
+
+
+def test_the_years_of_one_path_are_the_sums_of_its_walk() -> None:
+    dataset = with_distributions(synthetic_dataset())
+    plan = taxed_plan(asOf="2027-05")
+    run_ = run_ok(dataset, plan, paths=1, cashflow=True)["base"]["main"]
+    ctx = build_context(plan, {"paths": 1, "seed": 11, "cashflow": True}, build_material(dataset, plan))
+    expected: dict[int, list[float]] = {}
+    for state in simulate_path(ctx, 0, plan["returnAdjustPct"]):
+        if state.step == 0:
+            continue
+        total = expected.setdefault((ctx.as_of + state.step) // 12, [0.0] * 6)
+        for k, value in enumerate((state.flows[0], state.flows[1], sum(state.paid))):
+            total[k] += value
+            total[3 + k] += value / ctx.price[state.step]
+    assert [row["year"] for row in run_["years"]] == list(expected)
+    assert [row["months"] for row in run_["years"]][0] == 7  # June to December 2027
+    for row in run_["years"]:
+        got = [row[side][key] for side in ("nominal", "real") for key in ("dividendKrw", "withdrawalKrw", "taxKrw")]
+        assert got == pytest.approx(expected[row["year"]], rel=1e-9, abs=1e-5)
+
+
 # ---------------------------------------------------------------- 10.4 reasons, paths and order
 
 
@@ -452,14 +615,21 @@ PLAN_FAULTS = [
     ([change("assets.0.contribution", {"monthlyKrw": 1, "source": "household"})], "invalid_plan", "assets[0].contribution"),
     ([change("assets.0.kind", "pension"), change("assets.0.accessAge", 55), change("surplusAssetId", "etf")],
      "invalid_plan", "surplusAssetId"),
-    # fields a later ticket opens, at their turn and whatever their value
-    ([change("assets.0.costBasisKrw", None)], "unsupported_field", "assets[0].costBasisKrw"),
+    # the cost basis and the tax settings (#133)
+    ([change("assets.0.costBasisKrw", None)], "invalid_plan", "assets[0].costBasisKrw"),
     ([change("assets.0.accessAge", 55)], "invalid_plan", "assets[0].accessAge"),
-    ([change("assets.0.accessAge", 55), change("assets.0.costBasisKrw", 1)], "unsupported_field", "assets[0].costBasisKrw"),
-    ([change("tax", None)], "unsupported_field", "tax"),
+    ([change("assets.0.accessAge", 55), change("assets.0.costBasisKrw", 1)], "invalid_plan", "assets[0].accessAge"),
+    ([change("assets.0.accessAge", 55), change("assets.0.costBasisKrw", -1)], "invalid_plan", "assets[0].costBasisKrw"),
+    ([change("tax", None)], "invalid_plan", "tax"),
+    ([change("tax", {})], "invalid_plan", "tax.capitalGainsPct"),
+    ([change("tax", {"capitalGainsPct": 22, "deductionKrw": 0, "withholdingPct": 100})], "invalid_plan", "tax.withholdingPct"),
+    ([change("tax", {"capitalGainsPct": 22, "deductionKrw": -1, "withholdingPct": 15, "pensionPct": 5})], "invalid_plan", "tax.deductionKrw"),
+    ([change("tax", {"capitalGainsPct": 22, "deductionKrw": 0, "withholdingPct": 15, "pensionPct": 5, "x": 1})], "invalid_plan", "tax.x"),
+    # fields a later ticket opens, at their turn and whatever their value
     ([change("housing", False), change("note", 1)], "unsupported_field", "housing"),
     ([change("scenarios", [])], "unsupported_field", "scenarios"),
     ([change("tax", {}), change("incomes.0.monthlyKrw", -1)], "invalid_plan", "incomes[0].monthlyKrw"),
+    ([change("tax", 1), change("housing", None)], "invalid_plan", "tax"),
     # the portfolio: weights, assets, rule, bounds, then unknown keys
     ([change("assets.0.growth", None)], "invalid_plan", "assets[0].growth"),
     ([change(f"{GROWTH}.kind", "etf")], "invalid_plan", "assets[0].growth.kind"),
@@ -496,10 +666,11 @@ def test_the_first_fault_of_a_plan(changes: list, reason: str, path: str) -> Non
     ({"paths": 1, "seed": -1, "retirementSearch": None}, "invalid_options", "options.seed"),
     ({"paths": 1, "seed": 1, "scenarioIds": [], "retirementSearch": 1}, "unsupported_field", "options.scenarioIds"),
     ({"paths": 1, "seed": 1, "retirementSearch": 1, "cashflow": True}, "invalid_options", "options.retirementSearch"),
-    ({"paths": 1, "seed": 1, "retirementSearch": True, "cashflow": True}, "unsupported_field", "options.cashflow"),
+    ({"paths": 1, "seed": 1, "retirementSearch": True, "cashflow": 1}, "invalid_options", "options.cashflow"),
+    ({"paths": 1, "seed": 1, "cashflow": "true", "tracePaths": None}, "invalid_options", "options.cashflow"),
     ({"paths": 1, "seed": 1, "retirementSearch": 1, "tracePaths": None}, "invalid_options", "options.retirementSearch"),
     ({"extra": 1, "paths": 1, "seed": 1, "retirementSearch": 1}, "invalid_options", "options.retirementSearch"),
-    ({"paths": 1, "seed": 1, "cashflow": None}, "unsupported_field", "options.cashflow"),
+    ({"paths": 1, "seed": 1, "cashflow": None}, "invalid_options", "options.cashflow"),
     ({"paths": 1, "seed": 1, "tracePaths": None}, "invalid_options", "options.tracePaths"),
     ({"paths": 200, "seed": 1, "tracePaths": list(range(101))}, "invalid_options", "options.tracePaths"),
     ({"paths": 1, "seed": 1, "extra": 1}, "invalid_options", "options.extra"),

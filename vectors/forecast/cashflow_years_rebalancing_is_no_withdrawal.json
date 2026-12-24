@@ -1,0 +1,194 @@
+{
+  "id": "cashflow_years_rebalancing_is_no_withdrawal",
+  "description": "리밸런싱의 매도는 인출이 아니다. 그 양도세는 taxKrw에 든다.",
+  "tags": [
+    "ticket-136"
+  ],
+  "derivation": [
+    "T = 1, A/B 50:50 1억(원가 0), 매월 리밸런싱. 걸음 1에 A가 2배: 1억과 5,000만.",
+    "V' = 1.5억 − 0.22·(1억 − V'/2) → V' = 1.28억/0.89, taxKrw = 1.5억 − V' = 6,179,775.280899. withdrawalKrw 0."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2022-12-31",
+      "2023-01-31",
+      "2023-02-28"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          1,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "segments": [
+          {
+            "start": "2022-12-31",
+            "end": "2023-02-28",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2022-12-31"
+      },
+      "B": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "segments": [
+          {
+            "start": "2022-12-31",
+            "end": "2023-02-28",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:B",
+            "sourceLabel": "B"
+          }
+        ],
+        "actualFrom": "2022-12-31"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 11,
+    "endAge": 41,
+    "retirementAge": 41,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "p",
+        "name": "p",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "costBasisKrw": 0,
+        "growth": {
+          "kind": "portfolio",
+          "weights": {
+            "A": 50,
+            "B": 50
+          },
+          "rebalance": {
+            "kind": "calendar",
+            "period": "monthly"
+          }
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": [],
+    "tax": {
+      "capitalGainsPct": 22,
+      "deductionKrw": 0,
+      "withholdingPct": 15,
+      "pensionPct": 10
+    }
+  },
+  "options": {
+    "paths": 1,
+    "seed": 1,
+    "cashflow": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 1,
+    "material": {
+      "firstMonth": "2023-01",
+      "lastMonth": "2023-01",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        },
+        {
+          "code": "tax_is_estimate"
+        }
+      ],
+      "main": {
+        "years": [
+          {
+            "year": 2027,
+            "months": 1,
+            "failedPaths": 0,
+            "coverage": null,
+            "dividendPartial": false,
+            "nominal": {
+              "incomeKrw": 0,
+              "spendingKrw": 0,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 0,
+              "withdrawalKrw": 0,
+              "taxKrw": 6179775.2808988765
+            },
+            "real": {
+              "incomeKrw": 0,
+              "spendingKrw": 0,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 0,
+              "withdrawalKrw": 0,
+              "taxKrw": 6179775.2808988765
+            },
+            "marks": []
+          }
+        ]
+      }
+    },
+    "scenarios": []
+  }
+}
