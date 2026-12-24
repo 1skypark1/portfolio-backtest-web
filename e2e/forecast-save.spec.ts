@@ -485,7 +485,22 @@ test('the account fills the investments only after a confirm, by reading alone, 
   expect(sent.filter((line) => !line.startsWith('GET '))).toEqual([])
   expect(gateway.savedPlan()).not.toContain('13874025')
 
+  await expect(one.page.getByTestId('fc-account-added')).toHaveCount(1)
   await save(one.page)
+  // nothing is left to remind of
+  await expect(one.page.getByTestId('fc-account-added')).toHaveCount(0)
+
+  // the session ends under an open preview, with the tab still on screen
+  await openImport(one.page)
+  const cookies = await one.context.cookies()
+  await one.context.clearCookies()
+  await one.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(one.page.getByTestId('fc-account-preview')).toHaveCount(0)
+  await expect(one.page.getByTestId('fc-account-login')).toBeVisible()
+  expect(await onScreen(one.page)).not.toContain(ACCOUNT_KRW)
+  await one.context.addCookies(cookies)
+  await one.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+
   await openImport(one.page)
   await logOut(one.page)
   await openForecast(one.page)

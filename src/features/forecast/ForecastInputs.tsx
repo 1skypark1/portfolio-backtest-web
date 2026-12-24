@@ -31,6 +31,8 @@ export interface AssetChoice {
   ticker: string
 }
 
+export const tickerIn = (choices: readonly AssetChoice[]) => (id: string) => choices.find((c) => c.id === id)?.ticker ?? id
+
 export interface FieldErrors {
   /** The reason under a field, or `null`. */
   of(key: string): string | null
@@ -66,7 +68,7 @@ const GROWTH_KINDS: readonly { id: GrowthKind; label: string }[] = [
 ]
 
 export function Inputs({ form, onChange, errors, lab, choices, accountImport }: Props) {
-  const tickerOf = (id: string) => choices.find((c) => c.id === id)?.ticker ?? id
+  const tickerOf = tickerIn(choices)
   const investments = form.assets.filter((a) => a.kind === 'investment')
   const list =
     <T extends { id: string }>(key: 'assets' | 'incomes' | 'expenses') =>

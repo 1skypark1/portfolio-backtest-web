@@ -90,6 +90,19 @@ describe('reading the valuation of the account', () => {
     expect(v.weights).toEqual({ kind: 'blocked', symbols: ['TLT', 'BIL'] })
   })
 
+  it('takes the ETF itself over a sensitivity series that shares its ticker, in either order', () => {
+    const shared = [{ id: 'SCHD_ALT', ticker: 'SCHD' }, { id: 'SCHD', ticker: 'SCHD' }]
+    for (const choices of [shared, [...shared].reverse()]) {
+      const v = readValuation(account({ positions: [position('SCHD', 1, '30.00', '30.00')] }), choices)
+      expect(v).toMatchObject({ weights: { rows: [{ assetId: 'SCHD' }] } })
+    }
+  })
+
+  it('says whether something below one won was rounded', () => {
+    expect(ready(account({ totalKrw: '5.00' })).rounded).toBe(false)
+    expect(ready(account({ totalKrw: '5.000001' })).rounded).toBe(true)
+  })
+
   it('leaves out a holding of no shares, a target not bought yet', () => {
     const v = ready(account({ positions: [position('SPY', 1, '500.00', '500.00'), position('TLT', 0, '95.00', '0.00')] }))
     expect(v.weights).toMatchObject({ kind: 'ready', rows: [{ symbol: 'SPY', weightPct: 100 }] })

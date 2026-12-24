@@ -5,12 +5,13 @@
 import { useEffect, useState } from 'react'
 import type { Account, Status } from '../../api/gateway'
 import { errorText } from '../../api/gatewaySession'
+import { HelpTip } from '../../components/HelpTip'
 import { StatusIcon, SelectField, Switch } from '../../components/controls'
 import { ruleLabel } from '../../lib/rules'
-import { codeLabel } from '../account/labels'
+import { codeLabel, HALTED_BY_LABEL } from '../account/labels'
 import { kstLong, krw, usd } from '../account/money'
-import { applyImport, importTarget, readValuation, type Valuation } from './accountImport'
-import type { AssetChoice } from './ForecastInputs'
+import { applyImport, importTarget, readValuation, type ImportChoice, type Valuation } from './accountImport'
+import { tickerIn, type AssetChoice } from './ForecastInputs'
 import { monthOf, portfolioSummary, type ForecastForm } from './planModel'
 import type { Link } from './planSync'
 import { useAccountImport } from './useAccountImport'
@@ -20,6 +21,10 @@ interface Props {
   /** Whether the forecast tab is the one on screen. */
   visible: boolean
   form: ForecastForm
+  /** The month the amounts of the life plan are values of. */
+  planMonth: string
+  /** Whether the gateway holds what is on screen. */
+  saved: boolean
   choices: readonly AssetChoice[]
   onChange(update: (form: ForecastForm) => Partial<ForecastForm>): void
   onLogin(): void
@@ -27,7 +32,7 @@ interface Props {
   onSessionEnded(): void
 }
 
-export function AccountImport({ link, visible, form, choices, onChange, onLogin, onSessionEnded }: Props) {
+export function AccountImport({ link, visible, form, planMonth, saved, choices, onChange, onLogin, onSessionEnded }: Props) {
   const { state, open, close } = useAccountImport()
   const [added, setAdded] = useState(false)
   const loggedOut = link === 'anon' || link === 'expired'
@@ -38,6 +43,10 @@ export function AccountImport({ link, visible, form, choices, onChange, onLogin,
       setAdded(false)
     }
   }, [visible, loggedOut, close])
+  // once saved, the reminder to save has nothing left to say
+  useEffect(() => {
+    if (saved) setAdded(false)
+  }, [saved])
   useEffect(() => {
     if (state.kind === 'login') onSessionEnded()
   }, [state.kind, onSessionEnded])
@@ -75,6 +84,7 @@ export function AccountImport({ link, visible, form, choices, onChange, onLogin,
           account={state.account}
           status={state.status}
           form={form}
+          planMonth={planMonth}
           choices={choices}
           onCancel={close}
           onConfirm={(choice) => {
@@ -93,7 +103,7 @@ export function AccountImport({ link, visible, form, choices, onChange, onLogin,
   )
 }
 
-const BASIS_TEXT = '취득가는 계좌에서 받지 못하므로 「취득가 합」은 직접 넣으세요. 비우면 지금까지의 차익이 없다고 봅니다.'
+const BASIS_TEXT = '취득가는 계좌에서 받지 못하므로 「취득가 합」은 직접 넣으세요.'
 
 const UNKNOWN_TEXT: Record<Extract<Valuation, { kind: 'unknown' }>['reason'], string> = {
   'never-read': '게이트웨이가 아직 계좌를 읽지 못해 평가액을 모릅니다. 잠시 뒤에 다시 시도하세요.',
@@ -105,17 +115,18 @@ interface PreviewProps {
   account: Account
   status: Status
   form: ForecastForm
+  planMonth: string
   choices: readonly AssetChoice[]
   onCancel(): void
-  onConfirm(choice: Parameters<typeof applyImport>[1]): void
+  onConfirm(choice: ImportChoice): void
 }
 
 /** What would go in, from the answers it is given. */
-export function ImportPreview({ account, status, form, choices, onCancel, onConfirm }: PreviewProps) {
+export function ImportPreview({ account, status, form, planMonth, choices, onCancel, onConfirm }: PreviewProps) {
   const [chosenId, setChosenId] = useState<string | null>(null)
   const [withWeights, setWithWeights] = useState(false)
   const valuation = readValuation(account, choices)
-  const tickerOf = (id: string) => choices.find((c) => c.id === id)?.ticker ?? id
+  const tickerOf = tickerIn(choices)
   const investments = form.assets.filter((a) => a.kind === 'investment')
   const target = importTarget(form, chosenId)
   const cancel = (
@@ -133,9 +144,10 @@ export function ImportPreview({ account, status, form, choices, onCancel, onConf
       </div>
     )
   }
-  const { amountKrw, weights } = valuation
+  const { amountKrw, rounded, weights } = valuation
   const taking = withWeights && weights.kind === 'ready' ? Object.fromEntries(weights.rows.map((r) => [r.assetId, r.weightPct])) : null
-  const otherMonth = form.asOf !== null && account.asOf !== null && form.asOf !== monthOf(new Date(account.asOf))
+  // a read with no time is unknown above, so there is one here
+  const accountMonth = monthOf(new Date(account.asOf!))
   const shown = krw(String(amountKrw))
   return (
     <div className="forecast-item" role="group" aria-label="계좌에서 가져올 값" data-testid="fc-account-preview">
@@ -144,7 +156,7 @@ export function ImportPreview({ account, status, form, choices, onCancel, onConf
       </p>
       <p className="note" data-testid="fc-account-asof">
         {kstLong(account.asOf)} (한국 시간) 기준 · 평가액 {usd(account.totalUsd)}, 환율 {account.fxUsdKrw}로 게이트웨이가 원화로 바꾼 값 {krw(account.totalKrw)}
-        {/\.0*$|^\d+$/.test(account.totalKrw) ? '' : '(1원 미만은 반올림해 넣습니다)'}
+        {rounded ? '(1원 미만은 반올림해 넣습니다)' : ''}
       </p>
       {account.stale ? (
         <p className="note forecast-warning" data-testid="fc-account-stale">
@@ -152,16 +164,25 @@ export function ImportPreview({ account, status, form, choices, onCancel, onConf
         </p>
       ) : null}
       {status.halted ? (
-        <p className="note forecast-warning" data-testid="fc-account-halted">
-          <StatusIcon kind="warning" /> 거래가 정지된 상태입니다({status.haltCodes.map(codeLabel).join(', ')}). 지금 계좌와 다를 수 있습니다.
-        </p>
+        <div className="note forecast-warning" data-testid="fc-account-halted">
+          <p>
+            <StatusIcon kind="warning" /> 거래가 정지된 상태입니다. 마지막으로 읽은 값입니다. 정지한 쪽: {status.haltedBy ? (HALTED_BY_LABEL[status.haltedBy] ?? status.haltedBy) : '알 수 없음'}
+          </p>
+          <ul className="forecast-limits">
+            {status.haltCodes.map((code) => (
+              <li key={code}>
+                <code>{code}</code> {codeLabel(code) === code ? '' : `— ${codeLabel(code)}`}
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       <p className="note" data-testid="fc-account-cash">
-        달러 현금 {usd(account.cashUsd)}는 이 금액에 들어 있고, 원화 현금 {krw(account.cashKrw)}은 들어 있지 않습니다. 「현금」 칸은 바꾸지 않으니 같은 돈이 두 번 들어가지 않게 확인하세요.
+        달러 현금 {usd(account.cashUsd)}는 이 금액에 들어 있고, 원화 현금 {krw(account.cashKrw)}은 들어 있지 않습니다. 「현금」 칸{investments.length > 1 ? '과 다른 투자자산' : ''}은 바꾸지 않으니 같은 돈이 두 번 들어가지 않게 확인하세요.
       </p>
-      {otherMonth ? (
+      {planMonth !== accountMonth ? (
         <p className="note forecast-warning" data-testid="fc-account-month">
-          <StatusIcon kind="warning" /> 이 계획의 금액은 {form.asOf} 말 기준입니다. 가져오는 값은 {monthOf(new Date(account.asOf!))}의 값입니다.
+          <StatusIcon kind="warning" /> 이 인생 계획의 금액은 {planMonth} 말 기준입니다. 가져오는 값은 {accountMonth}의 값입니다.
         </p>
       ) : null}
       {investments.length > 1 && target ? (
@@ -179,7 +200,8 @@ export function ImportPreview({ account, status, form, choices, onCancel, onConf
           : target.amountKrw === null
             ? `「${target.name}」의 지금 금액에 넣습니다.`
             : `「${target.name}」의 지금 값 ${krw(String(target.amountKrw))}을 덮어씁니다.`}
-        {investments.length > 1 ? ' 다른 투자자산은 그대로라 같은 돈이 두 번 들어가지 않게 확인하세요.' : ''} 예금, 연금 등 다른 항목은 바꾸지 않습니다.
+{' '}
+        예금, 연금 등 다른 항목은 바꾸지 않습니다.
       </p>
       {weights.kind === 'ready' ? (
         <>
@@ -192,7 +214,14 @@ export function ImportPreview({ account, status, form, choices, onCancel, onConf
             ))}
           </ul>
           <p className="note">
-            같은 시각의 보유 종목 평가액(달러)으로 나눈 비중입니다. 달러 현금은 넣지 않아, 가져온 금액 전부를 이 비중으로 굴리는 것으로 계산합니다.
+            보유 종목의 평가액으로 나눈 비중
+            <HelpTip
+              title="계좌의 비중"
+              paragraphs={[
+                '같은 시각에 읽은 보유 종목의 달러 평가액으로 나눕니다.',
+                '달러 현금은 비중에 넣지 않아, 가져온 금액 전부를 이 비중으로 굴리는 것으로 계산합니다.',
+              ]}
+            />
             {weights.dropped.length > 0 ? ` ${weights.dropped.join(', ')}은 0.01%가 안 되어 뺍니다.` : ''}
           </p>
           {taking ? (

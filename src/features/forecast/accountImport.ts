@@ -3,6 +3,7 @@
 // values, in whole micro-dollars.
 
 import type { Account } from '../../api/gateway'
+import type { AssetChoice } from './ForecastInputs'
 import { newAsset, type ForecastForm } from './planModel'
 
 /** The largest amount the plan takes (§10.4). */
@@ -29,7 +30,8 @@ export type AccountWeights =
   | { kind: 'none' }
 
 export type Valuation =
-  | { kind: 'ready'; amountKrw: number; weights: AccountWeights }
+  /** `rounded` says that something below one won was rounded away. */
+  | { kind: 'ready'; amountKrw: number; rounded: boolean; weights: AccountWeights }
   | { kind: 'unknown'; reason: 'never-read' | 'no-value' | 'too-large' }
 
 /** A non-negative money string (§8.3) in millionths; null for anything else. */
@@ -38,7 +40,7 @@ function micros(text: string): bigint | null {
   return m ? BigInt(m[1]!) * 1_000_000n + BigInt((m[2] ?? '').padEnd(6, '0')) : null
 }
 
-export function readValuation(account: Account, choices: readonly { id: string; ticker: string }[]): Valuation {
+export function readValuation(account: Account, choices: readonly AssetChoice[]): Valuation {
   const unknown = (reason: Extract<Valuation, { kind: 'unknown' }>['reason']): Valuation => ({ kind: 'unknown', reason })
   // before the first look the gateway answers zeros
   if (account.asOf === null) return unknown('never-read')
@@ -55,12 +57,17 @@ export function readValuation(account: Account, choices: readonly { id: string; 
 
   const won = (krw + 500_000n) / 1_000_000n
   if (won > MAX_KRW) return unknown('too-large')
-  return { kind: 'ready', amountKrw: Number(won), weights: weightsOf(held, choices) }
+  return { kind: 'ready', amountKrw: Number(won), rounded: krw % 1_000_000n !== 0n, weights: weightsOf(held, choices) }
 }
 
-function weightsOf(held: Account['positions'], choices: readonly { id: string; ticker: string }[]): AccountWeights {
+/** The asset of the dataset with this symbol. A ticker can be shared by a sensitivity series; the id is the ETF itself. */
+function datasetAsset(symbol: string, choices: readonly AssetChoice[]): string | undefined {
+  return (choices.find((c) => c.id === symbol && c.ticker === symbol) ?? choices.find((c) => c.ticker === symbol))?.id
+}
+
+function weightsOf(held: Account['positions'], choices: readonly AssetChoice[]): AccountWeights {
   if (held.length === 0) return { kind: 'none' }
-  const known = held.map((p) => ({ symbol: p.symbol, valueUsd: p.valueUsd, value: micros(p.valueUsd)!, assetId: choices.find((c) => c.ticker === p.symbol)?.id }))
+  const known = held.map((p) => ({ symbol: p.symbol, valueUsd: p.valueUsd, value: micros(p.valueUsd)!, assetId: datasetAsset(p.symbol, choices) }))
   const missing = known.filter((p) => p.assetId === undefined).map((p) => p.symbol)
   if (missing.length > 0) return { kind: 'blocked', symbols: missing }
 

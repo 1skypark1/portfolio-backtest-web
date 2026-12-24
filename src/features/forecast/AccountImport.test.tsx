@@ -24,7 +24,7 @@ const read = (html: string) => screenText(html.replace(/<!-- -->/g, '')).replace
 const preview = (patch: { account?: Partial<Account>; status?: Status; form?: ForecastForm } = {}) =>
   read(
     renderToString(
-      <ImportPreview account={{ ...account, ...patch.account }} status={patch.status ?? running} form={patch.form ?? FULL_FORM} choices={CHOICES} onCancel={() => {}} onConfirm={() => {}} />,
+      <ImportPreview account={{ ...account, ...patch.account }} status={patch.status ?? running} form={patch.form ?? FULL_FORM} planMonth={(patch.form ?? FULL_FORM).asOf ?? '2000-01'} choices={CHOICES} onCancel={() => {}} onConfirm={() => {}} />,
     ),
   )
 
@@ -65,11 +65,14 @@ describe('the preview before anything changes', () => {
     expect(preview()).not.toContain('오래됐습니다')
     expect(preview()).not.toContain('정지')
     expect(preview({ account: { stale: true } })).toContain('계좌 값이 오래됐습니다.')
-    expect(preview({ status: { ...status, halted: true, haltCodes: ['OWNER_HALT'] } })).toContain('거래가 정지된 상태입니다(폰이나 Mac에서 정지함).')
+    const halted = preview({ status: { ...status, halted: true, haltCodes: ['OWNER_HALT'], haltedBy: 'owner-phone' } })
+    expect(halted).toContain('거래가 정지된 상태입니다. 마지막으로 읽은 값입니다. 정지한 쪽: 폰')
+    expect(halted).toContain('OWNER_HALT — 폰이나 Mac에서 정지함')
   })
 
   it('warns when the plan states another month', () => {
-    expect(preview()).toContain('이 계획의 금액은 2026-11 말 기준입니다. 가져오는 값은 2000-01의 값입니다.')
+    expect(preview()).toContain('이 인생 계획의 금액은 2026-11 말 기준입니다. 가져오는 값은 2000-01의 값입니다.')
+    // a plan that states no month is the current one, and here the read is of that month
     expect(preview({ form: { ...FULL_FORM, asOf: null } })).not.toContain('말 기준')
   })
 
@@ -84,7 +87,7 @@ describe('the preview before anything changes', () => {
 describe('the button', () => {
   const button = (link: Link) =>
     read(
-      renderToString(<AccountImport link={link} visible form={FULL_FORM} choices={CHOICES} onChange={() => {}} onLogin={() => {}} onSessionEnded={() => {}} />),
+      renderToString(<AccountImport link={link} visible form={FULL_FORM} planMonth="2026-11" saved={false} choices={CHOICES} onChange={() => {}} onLogin={() => {}} onSessionEnded={() => {}} />),
     )
 
   it('says a login is needed without a session', () => {

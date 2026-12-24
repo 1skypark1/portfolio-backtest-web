@@ -23,6 +23,7 @@ import { CashflowPanels } from './CashflowPanels'
 import { ForecastChart, forecastTable } from './ForecastChart'
 import { Inputs, type FieldErrors } from './ForecastInputs'
 import { buildPlan, failureKey, monthOf, moveToMonth, type ForecastForm, type PlanState } from './planModel'
+import { isSaved } from './planSync'
 import { SaveBar } from './SaveBar'
 import { chartPoints, chartSeries, intervalText, logAxis, materialText, nothingToLower, probabilityText, BAND_KEYS, type ChartPoint, type ChartView, type LogAxis, type Scale, type Unit } from './resultModel'
 import { compactAmount } from '../../lib/format'
@@ -225,7 +226,7 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
             lab={lab}
             choices={choices}
             accountImport={
-              <AccountImport link={saved.link} visible={visible} form={form} choices={choices} onChange={changeForm} onLogin={onLogin} onSessionEnded={recheck} />
+              <AccountImport link={saved.link} visible={visible} form={form} planMonth={asOf} saved={isSaved(saved)} choices={choices} onChange={changeForm} onLogin={onLogin} onSessionEnded={recheck} />
             }
           />
         </div>
