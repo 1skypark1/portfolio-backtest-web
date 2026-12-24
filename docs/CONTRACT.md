@@ -1130,7 +1130,7 @@ interface MarketSeries {
 
 인생 계획 하나로 앞으로의 재무 상태를 계산한다. 용어는 [GLOSSARY "전망"](../GLOSSARY.md#전망)을 따른다. 이 절만 읽고 엔진을 보지 않아도 같은 숫자를 낼 수 있어야 한다. 필드나 규칙을 바꾸려면 이 절을 먼저 고친다.
 
-> **구현 상태:** #133까지와 #136(현금흐름)이 있다(`crates/pbl-engine/src/forecast`, wasm `Engine.forecast`, 전망 탭). #129(포트폴리오 하나, 월 저축, 은퇴 후 생활비) → #130(독립 계산기 대조) → #131(여러 항목) → #132(은퇴 가능 시점) → #133(세금) → #134(시나리오, 폭락) → #135(주택), #136(현금흐름) 순서로 구현한다(#136은 #135보다 먼저 들어왔고 대출과 집의 칸은 0이다). 아직 계산하지 못하는 필드가 입력에 있으면 무시하지 않고 `unsupported_field`로 거절한다(§10.4).
+> **구현 상태:** #134(시나리오, 폭락)까지와 #136(현금흐름)이 있다(`crates/pbl-engine/src/forecast`, wasm `Engine.forecast`, 전망 탭). #129(포트폴리오 하나, 월 저축, 은퇴 후 생활비) → #130(독립 계산기 대조) → #131(여러 항목) → #132(은퇴 가능 시점) → #133(세금) → #134(시나리오, 폭락) → #135(주택), #136(현금흐름) 순서로 구현한다(#136은 #135보다 먼저 들어왔고 대출과 집의 칸은 0이다). 아직 계산하지 못하는 필드가 입력에 있으면 무시하지 않고 `unsupported_field`로 거절한다(§10.4).
 
 ### 10.1 범위와 단위
 
@@ -1633,6 +1633,14 @@ interface YearFlows { incomeKrw: number; spendingKrw: number; loanKrw: number; h
 27. **배당 곱의 분모가 0(§10.14의 1).** 분배가 있는 날(`y_a[i] ≠ 0`)의 곱에 `1 + returns_a[j] = 0`인 날 `j`가 있을 때만 그 항목의 배당이 `null`이다. 분배가 없는 날의 항은 곱을 구하지 않고 0이다. 점 0의 평가액이 0이어도 같다.
 28. **금액이 0인 항목의 배당과 표시(§10.14의 2).** `dividendKrw`의 `null`과 `dividendPartial`은 `investment` 항목의 종류로만 정하고 금액은 보지 않는다(금액 0인 `fixed` 항목이 ETF 항목 옆에 있으면 `true`다).
 29. **`pensionStart`의 항목(§10.14의 2).** `from`이 있는 연금 소득과 모든 연금자산의 시작 걸음이 1~T이면 표시한다. 금액이 0이거나 `to`가 `from`보다 앞이어도 같다.
+
+30~34는 시나리오와 폭락(#134)에서 정했다.
+
+30. **`changes`에 있을 수 없는 키.** `kind`, `schemaVersion`, `asOf`, `currentAge`, `currentAgeMonths`, `endAge`, `scenarios`는 모르는 키와 같다. 고른 시나리오에서 10의 순서(인생 계획의 모든 필드와 `crash` 다음, 입력 순서)로 `invalid_plan`이고 `path`는 `scenarios[i].changes.<키>`다. 닫힌 `changes.housing`(#135)은 그 필드의 차례에 `unsupported_field`다.
+31. **시나리오 객체의 모르는 키**(`id`, `name`, `changes` 밖)는 고르든 고르지 않든 §10.4의 4에서 `invalid_plan`이다(`path`는 `scenarios[i].<키>`). "`changes`가 객체인지만 본다"는 `changes`의 안을 보지 않는다는 뜻이다.
+32. **`scenarioIds`의 검사.** 2개를 넘으면 `options.scenarioIds`, 문자열이 아니거나 겹치면(뒤의 것) `options.scenarioIds[i]`다. `plan.scenarios`에 없는 id는 §10.4의 4 뒤, 5 앞에서 처음 것 하나를 `options.scenarioIds[i]`로 거절한다. `id`의 글자 규칙은 여기서 따로 보지 않는다.
+33. **자산을 쓰지 않는 역사 구간.** `null_gap`은 환율을 보지 않지만(§10.5) 결과의 `fxChange`에는 그 구간의 월말 환율이 든다. 비어 있으면 §10.4의 7에 따라 그 시나리오의 자리에 `non_finite_result`다.
+34. **폭락 걸음의 분배와 기록.** 역사 구간의 걸음은 분배 `Y`, 기록의 `material`, 그해 배당(§10.14의 2)이 모두 그 구간의 달이다. 직접 입력의 걸음은 가격 배수만 바꾸고 `Y`, `material`, `SGOV`는 뽑힌 달이다. `next12`는 폭락과 무관하다(§10.14의 1).
 
 ### 10.19 한계와 가정
 
