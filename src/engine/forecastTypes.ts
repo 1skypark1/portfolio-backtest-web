@@ -68,6 +68,8 @@ export interface ExpenseItem {
 export interface ForecastOptions {
   paths: number
   seed: number
+  /** Also run every candidate retirement age (CONTRACT 10.12). */
+  retirementSearch?: boolean
   tracePaths?: number[]
 }
 
@@ -121,9 +123,28 @@ export interface ForecastRow {
   netWorthKrw: Bands
 }
 
+/** The first candidate age that reaches the threshold (`null` when none does), and every candidate's success. */
+export interface RetirementSearch {
+  thresholdPct: number
+  earliestAge: number | null
+  byAge: { age: number; success: Probability }[]
+}
+
+/** The first points at which a quarter, half and three quarters of the paths hold `multiple` years of spending. */
+export interface FinancialIndependence {
+  multiple: number
+  reachedPaths: number
+  p25Step: number | null
+  p50Step: number | null
+  p75Step: number | null
+}
+
 export interface ForecastRun {
   success: Probability
   rows: ForecastRow[]
+  fi: FinancialIndependence
+  /** Only with `retirementSearch`. */
+  retirement?: RetirementSearch
 }
 
 export interface ForecastResult {

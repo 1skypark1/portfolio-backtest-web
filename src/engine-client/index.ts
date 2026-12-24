@@ -38,6 +38,20 @@ export function getForecastClient(): EngineClient {
   return forecasting
 }
 
+let searching: EngineClient | null = null
+
+/**
+ * The retirement-age search runs apart from the forecast: it takes many times as long, and the first result of a changed
+ * plan must not wait behind it. A search for a plan that is gone is cancelled.
+ */
+export function getSearchClient(): EngineClient {
+  searching ??=
+    typeof Worker === 'undefined'
+      ? new EngineClient({ transport: inProcessTransport(), mode: 'in-process', timeoutMs: FORECAST_TIMEOUT_MS })
+      : new EngineClient({ transport: workerTransport, fallback: inProcessTransport(), timeoutMs: FORECAST_TIMEOUT_MS })
+  return searching
+}
+
 /** For tests: replace or reset the shared client. */
 export function setEngineClient(client: EngineClient | null): void {
   shared?.dispose()

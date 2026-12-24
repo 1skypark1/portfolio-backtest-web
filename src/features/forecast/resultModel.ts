@@ -1,7 +1,7 @@
 // Reads the engine's result for the screen: today's money or nominal, ages for the axis, and the facts to state.
 
 import { logAxisBounds } from '../../components/charts/dataZones'
-import type { Bands, ForecastResult, ForecastRow, Growth, Probability } from '../../engine/forecastTypes'
+import type { Bands, ForecastResult, ForecastRow, Growth, LifePlan, Probability, RetirementSearch } from '../../engine/forecastTypes'
 import { sharePct } from '../../lib/format'
 
 export type Unit = 'real' | 'nominal'
@@ -94,3 +94,11 @@ export const nothingToLower = (assets: readonly { growth: Growth }[]): boolean =
 
 export const materialText = ({ firstMonth, lastMonth, months }: ForecastResult['material']): string =>
   `재료 ${firstMonth}~${lastMonth}, ${months}개월(약 ${Math.round(months / 12)}년). 미국 자산 중심입니다.`
+
+/** The answer to "when can I retire": the earliest age that reaches the threshold, as the screen states it. */
+export const earliestText = ({ earliestAge, thresholdPct }: RetirementSearch, currentAge: number): string =>
+  earliestAge === null ? `${thresholdPct}% 이상인 나이 없음` : earliestAge === currentAge ? '지금 바로 가능' : `${earliestAge}세부터`
+
+/** The age at the point a share of the paths first covers the multiple (CONTRACT 10.13). */
+export const arrivalText = (step: number | null, { currentAge, currentAgeMonths }: Pick<LifePlan, 'currentAge' | 'currentAgeMonths'>): string =>
+  step === null ? '끝 나이까지 닿지 않음' : step === 0 ? '지금 이미' : `${Math.floor((12 * currentAge + currentAgeMonths + step) / 12)}세`

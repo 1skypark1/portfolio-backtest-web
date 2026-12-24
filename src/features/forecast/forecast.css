@@ -120,6 +120,27 @@
   color: var(--ink-2);
 }
 
+/* The first line of the answer. The value is large; the run with 2 %p less sits beside it, or under it on a phone. */
+.forecast-answer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-2);
+  margin-bottom: 2px;
+}
+
+.forecast-answer__value {
+  font-size: 22px;
+  line-height: 28px;
+  font-variant-numeric: tabular-nums;
+}
+
+.forecast-answer[data-stale='true'] > strong,
+.forecast-answer[data-stale='true'] > .forecast-read__detail,
+.forecast-search[data-stale='true'] .chart-frame {
+  opacity: 0.6;
+}
+
 /*
  * On a short, narrow phone the two probabilities, the chart controls and the chart leave the input pane a few dozen
  * pixels. The plot gives up height there; the frame stays.
@@ -127,11 +148,31 @@
 @media (max-height: 740px) {
   @container app (max-width: 359px) {
     .lab.forecast .display-charts {
-      --plot-h: 90px;
+      --plot-h: 82px;
+    }
+
+    /* The two intervals on one line each. */
+    .forecast-read__cells .forecast-read__detail {
+      font-size: 11px;
     }
 
     .forecast-clipped {
       padding-bottom: 0;
+    }
+
+    /* One line for the answer; the threshold is in its "?" and beside the chart of ages. */
+    .forecast-answer {
+      column-gap: 4px;
+      margin-bottom: 0;
+    }
+
+    .forecast-answer__value {
+      font-size: 16px;
+      line-height: 20px;
+    }
+
+    .forecast-answer__bar {
+      display: none;
     }
   }
 }

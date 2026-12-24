@@ -61,6 +61,10 @@ export interface ForecastForm {
   endAge: number
   inflationPct: number
   returnAdjustPct: number
+  /** The success rate a retirement age needs to count as possible. */
+  successThresholdPct: number
+  /** Years of spending in investments that count as financial independence. */
+  fiMultiple: number
   cashKrw: number | null
   cashRatePct: number
   assets: AssetDraft[]
@@ -118,6 +122,8 @@ export const EMPTY_FORM: ForecastForm = {
   endAge: 95,
   inflationPct: 2,
   returnAdjustPct: 0,
+  successThresholdPct: 90,
+  fiMultiple: 25,
   cashKrw: 0,
   cashRatePct: 0,
   assets: [newAsset([], 'investment')],
@@ -291,9 +297,8 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
       retirementAge,
       inflationPct: form.inflationPct,
       returnAdjustPct: form.returnAdjustPct,
-      // Checked by the engine and used from #132.
-      successThresholdPct: 90,
-      fiMultiple: 25,
+      successThresholdPct: form.successThresholdPct,
+      fiMultiple: form.fiMultiple,
       cash: { amountKrw: form.cashKrw, annualRatePct: form.cashRatePct },
       assets,
       ...(surplus ? { surplusAssetId: surplus.id } : {}),
