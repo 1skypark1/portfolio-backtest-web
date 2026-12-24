@@ -1,7 +1,10 @@
 // What the forecast screen holds and how it becomes a `LifePlan` (docs/CONTRACT.md §10.2). Pure: no clock, no storage.
 // The form lives only in React state; nothing here writes it anywhere (the owner's money stays on the screen).
+//
+// The draft stays close to the shape of the plan (lists of assets, incomes and expenses with ids), because later tickets
+// (tax, housing, saving, importing accounts) edit the same lists. A `null` is a field the owner has not filled in.
 
-import type { LifePlan } from '../../engine/forecastTypes'
+import type { AgeBound, AssetItem, Growth, LifePlan } from '../../engine/forecastTypes'
 import type { Bounds, RebalanceRule } from '../../engine/types'
 import { ruleLabel } from '../../lib/rules'
 import { weightText } from '../../lib/format'
@@ -15,34 +18,113 @@ export interface PortfolioCopy {
   bounds?: Record<string, Bounds>
 }
 
-/** `null` is a field the owner has not filled in. */
+/** `none` is "from the start" or "to the end"; `age` takes the number beside it. */
+export interface BoundDraft {
+  mode: 'none' | 'retirement' | 'age'
+  age: number | null
+}
+
+export type IncomeKind = 'work' | 'pension' | 'other'
+
+export interface FlowDraft {
+  id: string
+  name: string
+  /** Only an income has a kind that matters; an expense keeps `other`. */
+  kind: IncomeKind
+  monthlyKrw: number | null
+  growthPct: number | null
+  from: BoundDraft
+  to: BoundDraft
+}
+
+export type GrowthKind = Growth['kind']
+
+export interface AssetDraft {
+  id: string
+  name: string
+  kind: 'investment' | 'pension'
+  amountKrw: number | null
+  growthKind: GrowthKind
+  portfolio: PortfolioCopy | null
+  proxyId: string | null
+  ratePct: number | null
+  accessAge: number | null
+  contributionKrw: number | null
+  contributionGrowthPct: number | null
+  contributionSource: 'household' | 'employer'
+}
+
 export interface ForecastForm {
   currentAge: number | null
   currentAgeMonths: number
   retirementAge: number | null
   endAge: number
-  assetKrw: number | null
-  monthlySavingKrw: number | null
-  monthlyLivingKrw: number | null
   inflationPct: number
   returnAdjustPct: number
-  portfolio: PortfolioCopy | null
+  cashKrw: number
+  cashRatePct: number
+  assets: AssetDraft[]
+  /** The investment the left-over money goes to; `null` is the first one. */
+  surplusAssetId: string | null
+  /** `null` invests everything that is left. */
+  monthlyInvestmentKrw: number | null
+  incomes: FlowDraft[]
+  expenses: FlowDraft[]
 }
 
+export const FORECAST_OPTIONS = { paths: 5000, seed: 20261224 }
+
+/** Ids are unique within their own list (CONTRACT 10.4): the number after the highest one in use. */
+export function nextId(prefix: string, items: readonly { id: string }[]): string {
+  const used = items.map((item) => (item.id.startsWith(prefix) ? Number(item.id.slice(prefix.length)) : 0))
+  return `${prefix}${Math.max(0, ...used.filter(Number.isFinite)) + 1}`
+}
+
+const START: BoundDraft = { mode: 'none', age: null }
+
+export function newAsset(assets: readonly AssetDraft[], kind: AssetDraft['kind']): AssetDraft {
+  const id = nextId('a', assets)
+  return {
+    id,
+    name: kind === 'pension' ? '연금자산' : '투자자산',
+    kind,
+    amountKrw: null,
+    growthKind: 'portfolio',
+    portfolio: null,
+    proxyId: null,
+    ratePct: null,
+    accessAge: kind === 'pension' ? 55 : null,
+    contributionKrw: null,
+    contributionGrowthPct: null,
+    contributionSource: 'household',
+  }
+}
+
+export function newIncome(incomes: readonly FlowDraft[], kind: IncomeKind = 'other'): FlowDraft {
+  const name = kind === 'work' ? '근로소득' : kind === 'pension' ? '국민연금' : '그 밖의 소득'
+  return { id: nextId('i', incomes), name, kind, monthlyKrw: null, growthPct: null, from: START, to: START }
+}
+
+export function newExpense(expenses: readonly FlowDraft[]): FlowDraft {
+  return { id: nextId('e', expenses), name: '생활비', kind: 'other', monthlyKrw: null, growthPct: null, from: START, to: START }
+}
+
+/** One item of each, so that a first visitor only has to fill in amounts. */
 export const EMPTY_FORM: ForecastForm = {
   currentAge: null,
   currentAgeMonths: 0,
   retirementAge: null,
   endAge: 95,
-  assetKrw: null,
-  monthlySavingKrw: null,
-  monthlyLivingKrw: null,
   inflationPct: 2,
   returnAdjustPct: 0,
-  portfolio: null,
+  cashKrw: 0,
+  cashRatePct: 0,
+  assets: [newAsset([], 'investment')],
+  surplusAssetId: null,
+  monthlyInvestmentKrw: null,
+  incomes: [newIncome([], 'work')],
+  expenses: [newExpense([])],
 }
-
-export const FORECAST_OPTIONS = { paths: 5000, seed: 20261224 }
 
 /** Fields only the rule of that kind has; the engine refuses any other key. */
 function copyRule(rule: RebalanceRule): RebalanceRule {
@@ -81,29 +163,121 @@ export function portfolioSummary(copy: PortfolioCopy, tickerOf: (id: string) => 
   return `${parts.join(' · ')} · ${ruleLabel(copy.rebalance)}`
 }
 
+/** The key of one field on screen, so that a reason can be shown where it belongs. */
+export const fieldKey = (list: 'asset' | 'income' | 'expense', id: string, field: string): string => `${list}:${id}:${field}`
+
+export interface Problems {
+  /** Reasons that the values on screen cannot be used, by field key. */
+  invalid: Record<string, string>
+  /** Required fields that are still empty, by field key. */
+  blank: Record<string, string>
+}
+
 export type PlanState =
-  | { status: 'incomplete'; missing: string[] }
-  | { status: 'invalid'; message: string }
-  | { status: 'ready'; plan: LifePlan }
+  | ({ status: 'incomplete'; missing: string[] } & Problems)
+  | ({ status: 'invalid'; message: string } & Problems)
+  | ({ status: 'ready'; plan: LifePlan } & Problems)
+
+const BLANK = '값을 적어야 계산합니다.'
+
+function boundOf(draft: BoundDraft): AgeBound | undefined {
+  if (draft.mode === 'retirement') return 'retirement'
+  if (draft.mode === 'age' && draft.age !== null) return draft.age
+  return undefined
+}
 
 /** The plan of a complete and consistent form; `asOf` is the month the amounts are the values of. */
 export function buildPlan(form: ForecastForm, asOf: string): PlanState {
-  const { currentAge, retirementAge, endAge, assetKrw, monthlySavingKrw, monthlyLivingKrw, portfolio } = form
-  const missing = [
-    currentAge === null && '지금 나이',
-    retirementAge === null && '은퇴 나이',
-    assetKrw === null && '투자자산',
-    monthlySavingKrw === null && '월 저축액',
-    monthlyLivingKrw === null && '은퇴 후 월 생활비',
-    portfolio === null && '포트폴리오',
-  ].filter((name): name is string => name !== false)
-  if (currentAge === null || retirementAge === null || assetKrw === null || monthlySavingKrw === null || monthlyLivingKrw === null || portfolio === null) {
-    return { status: 'incomplete', missing }
+  const invalid: Record<string, string> = {}
+  const blank: Record<string, string> = {}
+  const missing: string[] = []
+  const messages: string[] = []
+  const need = (key: string, label: string) => {
+    blank[key] = BLANK
+    missing.push(label)
   }
-  if (endAge <= currentAge) return { status: 'invalid', message: '끝 나이는 지금 나이보다 커야 합니다.' }
-  if (retirementAge < currentAge || retirementAge > endAge) return { status: 'invalid', message: '은퇴 나이는 지금 나이 이상, 끝 나이 이하여야 합니다.' }
+  const refuse = (key: string, label: string, message: string) => {
+    invalid[key] = message
+    messages.push(`${label}: ${message}`)
+  }
+
+  const { currentAge, retirementAge, endAge } = form
+  if (currentAge === null) need('currentAge', '지금 나이')
+  if (retirementAge === null) need('retirementAge', '은퇴 나이')
+  if (currentAge !== null) {
+    if (endAge <= currentAge) refuse('endAge', '끝 나이', '끝 나이는 지금 나이보다 커야 합니다.')
+    else if (retirementAge !== null && (retirementAge < currentAge || retirementAge > endAge)) {
+      refuse('retirementAge', '은퇴 나이', '은퇴 나이는 지금 나이 이상, 끝 나이 이하여야 합니다.')
+    }
+  }
+
+  const assets: AssetItem[] = []
+  for (const draft of form.assets) {
+    const name = draft.name
+    const key = (field: string) => fieldKey('asset', draft.id, field)
+    if (draft.amountKrw === null) need(key('amountKrw'), `${name} 금액`)
+    let growth: Growth | null = null
+    if (draft.growthKind === 'portfolio') {
+      if (draft.portfolio === null) need(key('portfolio'), `${name} 포트폴리오`)
+      else growth = { kind: 'portfolio', weights: draft.portfolio.weights, rebalance: draft.portfolio.rebalance, ...(draft.portfolio.bounds ? { bounds: draft.portfolio.bounds } : {}) }
+    } else if (draft.growthKind === 'proxy') {
+      if (draft.proxyId === null) need(key('proxy'), `${name} 대체 ETF`)
+      else growth = { kind: 'proxy', assetId: draft.proxyId }
+    } else if (draft.ratePct === null) need(key('ratePct'), `${name} 금리`)
+    else growth = { kind: 'fixed', annualRatePct: draft.ratePct }
+    if (draft.kind === 'pension' && draft.accessAge === null) need(key('accessAge'), `${name} 꺼낼 수 있는 나이`)
+    if (draft.amountKrw === null || growth === null) continue
+    const common = { id: draft.id, name, amountKrw: draft.amountKrw, growth }
+    if (draft.kind === 'investment') assets.push({ ...common, kind: 'investment' })
+    else if (draft.accessAge !== null) {
+      assets.push({
+        ...common,
+        kind: 'pension',
+        accessAge: draft.accessAge,
+        ...(draft.contributionKrw
+          ? { contribution: { monthlyKrw: draft.contributionKrw, ...(draft.contributionGrowthPct === null ? {} : { growthPct: draft.contributionGrowthPct }), source: draft.contributionSource } }
+          : {}),
+      })
+    }
+  }
+
+  const flows = (list: 'income' | 'expense', drafts: readonly FlowDraft[]) =>
+    drafts.flatMap((draft) => {
+      const key = (field: string) => fieldKey(list, draft.id, field)
+      const name = draft.name
+      if (draft.monthlyKrw === null) need(key('monthlyKrw'), `${name} 금액`)
+      for (const side of ['from', 'to'] as const) {
+        if (draft[side].mode === 'age' && draft[side].age === null) need(key(side), `${name} ${side === 'from' ? '시작' : '끝'} 나이`)
+      }
+      const from = boundOf(draft.from)
+      const to = boundOf(draft.to)
+      if ((typeof from === 'number' && typeof to === 'number' && to <= from) || (from === 'retirement' && to === 'retirement')) {
+        refuse(key('to'), `${name} 끝`, '끝은 시작보다 뒤여야 합니다.')
+      }
+      if (draft.monthlyKrw === null) return []
+      return [
+        {
+          id: draft.id,
+          name,
+          monthlyKrw: draft.monthlyKrw,
+          ...(draft.growthPct === null ? {} : { growthPct: draft.growthPct }),
+          ...(from === undefined ? {} : { from }),
+          ...(to === undefined ? {} : { to }),
+          ...(list === 'income' ? { kind: draft.kind } : {}),
+        },
+      ]
+    })
+  const incomes = flows('income', form.incomes) as LifePlan['incomes']
+  const expenses = flows('expense', form.expenses) as LifePlan['expenses']
+
+  const problems = { invalid, blank }
+  if (messages.length > 0) return { status: 'invalid', message: messages[0]!, ...problems }
+  if (missing.length > 0 || currentAge === null || retirementAge === null) return { status: 'incomplete', missing, ...problems }
+
+  const surplus = form.assets.find((a) => a.id === form.surplusAssetId && a.kind === 'investment')
   return {
     status: 'ready',
+    ...problems,
     plan: {
       kind: 'life-plan',
       schemaVersion: 1,
@@ -117,20 +291,36 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
       // Checked by the engine and used from #132.
       successThresholdPct: 90,
       fiMultiple: 25,
-      cash: { amountKrw: 0, annualRatePct: 0 },
-      assets: [
-        {
-          id: 'invest',
-          name: portfolio.name,
-          kind: 'investment',
-          amountKrw: assetKrw,
-          growth: { kind: 'portfolio', weights: portfolio.weights, rebalance: portfolio.rebalance, ...(portfolio.bounds ? { bounds: portfolio.bounds } : {}) },
-        },
-      ],
-      incomes: [{ id: 'saving', name: '월 저축', kind: 'work', monthlyKrw: monthlySavingKrw }],
-      expenses: [{ id: 'living', name: '은퇴 후 생활비', monthlyKrw: monthlyLivingKrw, from: 'retirement' }],
+      cash: { amountKrw: form.cashKrw, annualRatePct: form.cashRatePct },
+      assets,
+      ...(surplus ? { surplusAssetId: surplus.id } : {}),
+      ...(form.monthlyInvestmentKrw === null ? {} : { monthlyInvestment: { amountKrw: form.monthlyInvestmentKrw } }),
+      incomes,
+      expenses,
     },
   }
+}
+
+/** Where the engine's refusal (`assets[1].growth.weights`, `incomes[0].to`) belongs on screen. */
+export function failureKey(path: string | null, form: ForecastForm): string | null {
+  if (path === null) return null
+  const item = /^(assets|incomes|expenses)\[(\d+)\](?:\.(.*))?$/.exec(path)
+  if (!item) return path
+  const [, list, index, rest = ''] = item
+  const drafts = list === 'assets' ? form.assets : list === 'incomes' ? form.incomes : form.expenses
+  const draft = drafts[Number(index)]
+  if (!draft) return null
+  const short = list === 'assets' ? 'asset' : list === 'incomes' ? 'income' : 'expense'
+  const field = rest.startsWith('growth.weights') || rest.startsWith('growth.rebalance') || rest.startsWith('growth.bounds')
+    ? 'portfolio'
+    : rest === 'growth.assetId'
+      ? 'proxy'
+      : rest === 'growth.annualRatePct'
+        ? 'ratePct'
+        : rest === 'contribution.monthlyKrw'
+          ? 'contributionKrw'
+          : rest
+  return fieldKey(short, draft.id, field)
 }
 
 const SEOUL_MONTH = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit' })

@@ -17,7 +17,7 @@ const VIEWPORTS = [
 
 /** Distinctive amounts, so that a leak anywhere can be searched for. */
 const ASSET = '123456789'
-const SAVING = '7654321'
+const INCOME = '7654321'
 const LIVING = '3333333'
 
 async function openForecast(page: Page): Promise<void> {
@@ -37,10 +37,10 @@ async function type(page: Page, testId: string, value: string): Promise<void> {
 async function fillPlan(page: Page): Promise<void> {
   await type(page, 'fc-current-age', '35')
   await type(page, 'fc-retirement-age', '55')
-  await type(page, 'fc-asset', ASSET)
-  await type(page, 'fc-saving', SAVING)
-  await type(page, 'fc-living', LIVING)
-  await page.getByTestId('fc-portfolio').selectOption({ index: 1 })
+  await type(page, 'fc-asset-a1-amount', ASSET)
+  await type(page, 'fc-income-i1-amount', INCOME)
+  await type(page, 'fc-expense-e1-amount', LIVING)
+  await page.getByTestId('fc-asset-a1-portfolio').selectOption({ index: 1 })
 }
 
 test('is the tab right after 실험실 and shows probability, interval, the lowered run and the chart', async ({ page }) => {
@@ -70,7 +70,7 @@ test('keeps its copy of the portfolio when the lab changes, and the lab keeps co
   await openForecast(page)
   await fillPlan(page)
   await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
-  const copy = await page.getByTestId('fc-portfolio-copy').textContent()
+  const copy = await page.getByTestId('fc-asset-a1-portfolio-copy').textContent()
   const success = await page.getByTestId('forecast-success').textContent()
   expect(workers).toHaveLength(2)
 
@@ -89,7 +89,7 @@ test('keeps its copy of the portfolio when the lab changes, and the lab keeps co
   await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
 
   await page.getByTestId('tab-forecast').click()
-  await expect(page.getByTestId('fc-portfolio-copy')).toHaveText(copy!)
+  await expect(page.getByTestId('fc-asset-a1-portfolio-copy')).toHaveText(copy!)
   await expect(page.getByTestId('forecast-success')).toHaveText(success!)
 })
 
@@ -122,11 +122,12 @@ test('keeps the last result, dimmed, under its own end age while the inputs are 
   await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
   const success = await page.getByTestId('forecast-success').textContent()
 
-  await type(page, 'fc-asset', '')
+  await type(page, 'fc-asset-a1-amount', '')
   await expect(page.getByTestId('forecast-missing')).toContainText('투자자산')
+  await expect(page.getByTestId('fc-asset-a1')).toContainText('값을 적어야 계산합니다.')
   await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'true')
   await expect(page.getByTestId('forecast-success')).toHaveText(success!)
-  await type(page, 'fc-asset', ASSET)
+  await type(page, 'fc-asset-a1-amount', ASSET)
   await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
 
   await type(page, 'fc-end-age', '50') // below the retirement age of 55
@@ -141,7 +142,7 @@ test('leaves nothing typed in storage, the address, the share link or the settin
   await fillPlan(page)
   await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
 
-  const leaks = (text: string) => [ASSET, SAVING, LIVING, '123,456,789', '7,654,321', '3,333,333', 'life-plan'].filter((needle) => text.includes(needle))
+  const leaks = (text: string) => [ASSET, INCOME, LIVING, '123,456,789', '7,654,321', '3,333,333', 'life-plan'].filter((needle) => text.includes(needle))
   const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]))
   expect(leaks(stored)).toEqual([])
   expect(leaks(decodeURIComponent(page.url()))).toEqual([])
@@ -166,8 +167,101 @@ test('leaves nothing typed in storage, the address, the share link or the settin
   await page.reload()
   await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
   await page.getByTestId('tab-forecast').click()
-  await expect(page.getByTestId('fc-asset')).toHaveValue('')
+  await expect(page.getByTestId('fc-asset-a1-amount')).toHaveValue('')
 })
+
+test('shows an end no later than its start at that field and keeps the last result dimmed', async ({ page }) => {
+  await openForecast(page)
+  await fillPlan(page)
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+  const success = await page.getByTestId('forecast-success').textContent()
+
+  await page.getByTestId('fc-expense-e1-from-mode').selectOption('age')
+  await type(page, 'fc-expense-e1-from', '60')
+  await page.getByTestId('fc-expense-e1-to-mode').selectOption('age')
+  await type(page, 'fc-expense-e1-to', '50')
+  await expect(page.getByTestId('fc-expense-e1')).toContainText('끝은 시작보다 뒤여야 합니다.')
+  await expect(page.getByTestId('forecast-invalid')).toBeVisible()
+  await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'true')
+  await expect(page.getByTestId('forecast-success')).toHaveText(success!)
+})
+
+test('invests a set amount a month and shows what was put in beside what it is worth', async ({ page }) => {
+  await openForecast(page)
+  await fillPlan(page)
+  await type(page, 'fc-monthly-investment', '1000000')
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+  await expect(page.getByTestId('forecast-table').locator('thead')).toContainText('투자 원금')
+  await page.getByTestId('forecast-view').selectOption('investment')
+  await expect(page.getByTestId('forecast-legend')).toContainText('투자 원금')
+  await expect(page.getByTestId('forecast-chart').locator('canvas').first()).toBeVisible()
+})
+
+test('says what a log axis leaves out once some paths have run out, and offers a linear one', async ({ page }) => {
+  await openForecast(page)
+  await fillPlan(page)
+  await type(page, 'fc-expense-e1-amount', '20000000') // spends far more than the plan has
+  await expect(page.getByTestId('forecast-success')).toContainText('0.0%', { timeout: 30_000 })
+  await page.getByTestId('forecast-scale').getByRole('radio', { name: '로그' }).check({ force: true })
+  await expect(page.getByTestId('forecast-clipped')).toContainText('0원이 없습니다')
+  await page.getByTestId('forecast-scale').getByRole('radio', { name: '선형' }).check({ force: true })
+  await expect(page.getByTestId('forecast-clipped')).toHaveCount(0)
+})
+
+/** A pension, a fixed-return deposit, a stand-in ETF and a second range of spending, added on the phone. */
+async function addEverything(page: Page): Promise<void> {
+  await page.getByTestId('fc-add-pension').click()
+  await type(page, 'fc-asset-a2-amount', '30000000')
+  await page.getByTestId('fc-asset-a2-portfolio').selectOption({ index: 1 })
+  await type(page, 'fc-asset-a2-contribution', '300000')
+  await page.getByTestId('fc-asset-a2-source').selectOption('employer')
+  await page.getByTestId('fc-add-asset').click()
+  await type(page, 'fc-asset-a3-amount', '20000000')
+  await page.getByTestId('fc-asset-a3-growth').selectOption('fixed')
+  await type(page, 'fc-asset-a3-rate', '3')
+  await page.getByTestId('fc-add-asset').click()
+  await type(page, 'fc-asset-a4-amount', '10000000')
+  await page.getByTestId('fc-asset-a4-growth').selectOption('proxy')
+  await page.getByTestId('fc-asset-a4-proxy').selectOption({ index: 1 })
+  await page.getByTestId('fc-add-income').click()
+  await page.getByTestId('fc-income-i2-kind').selectOption('pension')
+  await type(page, 'fc-income-i2-amount', '800000')
+  await page.getByTestId('fc-income-i2-from-mode').selectOption('age')
+  await type(page, 'fc-income-i2-from', '65')
+  await page.getByTestId('fc-add-expense').click()
+  await type(page, 'fc-expense-e2-amount', '500000')
+  await page.getByTestId('fc-expense-e2-to-mode').selectOption('retirement')
+}
+
+for (const viewport of [{ width: 320, height: 700 }, { width: 390, height: 844 }]) {
+  test(`adds, edits and deletes items on a ${viewport.width}px phone without overflow`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await openForecast(page)
+    await fillPlan(page)
+    await addEverything(page)
+    await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+    await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
+    await expect(page.getByTestId('fc-asset-a3-warning')).toContainText('위험이 작게')
+    await expect(page.getByTestId('fc-asset-a4-warning')).toContainText('대체 가정')
+    expect(await overflowOffenders(page), 'input panel').toEqual([])
+
+    await page.locator('#fc-key-result').click()
+    await expect(page.getByTestId('forecast-limits')).toContainText('고정 수익률')
+    await expect(page.getByTestId('forecast-limits')).toContainText('대체 가정')
+    expect(await overflowOffenders(page), 'result panel').toEqual([])
+    await page.locator('#fc-key-input').click()
+
+    const before = await page.getByTestId('forecast-success').textContent()
+    for (const id of ['fc-asset-a4', 'fc-asset-a3', 'fc-income-i2', 'fc-expense-e2', 'fc-asset-a2']) {
+      await page.getByTestId(`${id}-remove`).click()
+      await expect(page.getByTestId(id)).toHaveCount(0)
+    }
+    await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
+    await expect(page.getByTestId('forecast-success')).toContainText('%')
+    expect(before).toContain('%')
+    expect(await overflowOffenders(page), 'after deleting').toEqual([])
+  })
+}
 
 test('says why when the data is missing', async ({ page }) => {
   await page.route('**/data/dataset.json', (route) => route.fulfill({ status: 404, body: '' }))

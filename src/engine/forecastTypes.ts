@@ -27,20 +27,24 @@ export interface LifePlan {
   expenses: ExpenseItem[]
 }
 
-export interface AssetItem {
-  id: string
-  name: string
-  kind: 'investment'
-  amountKrw: number
-  growth: Growth
-}
+export type AssetItem =
+  | { id: string; name: string; kind: 'investment'; amountKrw: number; growth: Growth }
+  | {
+      id: string
+      name: string
+      kind: 'pension'
+      amountKrw: number
+      growth: Growth
+      /** The age it can be taken out at. */
+      accessAge: number
+      /** Paid until retirement, by the household out of what is left or by the employer on top of the income. */
+      contribution?: { monthlyKrw: number; growthPct?: number; source: 'household' | 'employer' }
+    }
 
-export interface Growth {
-  kind: 'portfolio'
-  weights: Record<string, number>
-  rebalance: RebalanceRule
-  bounds?: Record<string, Bounds>
-}
+export type Growth =
+  | { kind: 'portfolio'; weights: Record<string, number>; rebalance: RebalanceRule; bounds?: Record<string, Bounds> }
+  | { kind: 'proxy'; assetId: string }
+  | { kind: 'fixed'; annualRatePct: number }
 
 export interface IncomeItem {
   id: string

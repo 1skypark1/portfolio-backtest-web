@@ -1,6 +1,7 @@
 // Reads the engine's result for the screen: today's money or nominal, ages for the axis, and the facts to state.
 
-import type { Bands, ForecastResult, ForecastRow, Probability } from '../../engine/forecastTypes'
+import { logAxisBounds } from '../../components/charts/dataZones'
+import type { Bands, ForecastResult, ForecastRow, Growth, Probability } from '../../engine/forecastTypes'
 import { sharePct } from '../../lib/format'
 
 export type Unit = 'real' | 'nominal'
@@ -10,9 +11,46 @@ export const BAND_LABEL: Record<keyof Bands, string> = { p5: '하위 5%', p25: '
 
 export interface ChartPoint {
   label: string
+  /** Spendable money. */
   bands: Bands
   loweredMedian: number
+  /** What the investment items are worth, and the money put into them; their middle paths. */
+  investment: Bands
+  principalMedian: number
+  netWorthMedian: number
   failedPaths: number
+}
+
+/** What the chart draws: spendable money, or what the investments are worth beside the money put into them. */
+export type ChartView = 'spendable' | 'investment'
+export type Scale = 'log' | 'linear'
+
+/** The bands and the dashed line a view draws. */
+export const chartSeries = (p: ChartPoint, view: ChartView): { bands: Bands; dashed: number } =>
+  view === 'spendable' ? { bands: p.bands, dashed: p.loweredMedian } : { bands: p.investment, dashed: p.principalMedian }
+
+/** Below this share of the largest value a log axis stops; a failing path's last few won must not stretch it. */
+const LOG_SPAN = 1e-4
+
+export interface LogAxis {
+  min: number
+  max: number
+  ticks: number[]
+  /** The first point with a value under `min` (zero included), which a log axis cannot draw as it is. */
+  clippedFrom: string | null
+}
+
+/** A log axis for the drawn values; `null` when there is nothing positive to draw. */
+export function logAxis(points: readonly ChartPoint[], view: ChartView): LogAxis | null {
+  const drawn = points.map((p) => {
+    const { bands, dashed } = chartSeries(p, view)
+    return [...BAND_KEYS.map((k) => bands[k]), dashed]
+  })
+  const top = Math.max(0, ...drawn.flat())
+  const bounds = logAxisBounds([drawn.flat().filter((v) => v >= top * LOG_SPAN)])
+  if (!bounds) return null
+  const clipped = points.find((_, i) => drawn[i]!.some((v) => v < bounds.min))
+  return { ...bounds, clippedFrom: clipped?.label ?? null }
 }
 
 /** Today's purchasing power is the nominal value over the price level of the same point (CONTRACT 10.10). */
@@ -22,12 +60,18 @@ function inUnit(row: ForecastRow, value: number, unit: Unit): number {
 
 export function chartPoints(result: ForecastResult, unit: Unit): ChartPoint[] {
   const { main, lowered } = result.base
-  return main.rows.map((row, i) => ({
-    label: row.step === 0 ? '지금' : `${Math.floor(row.ageMonths / 12)}세`,
-    bands: Object.fromEntries(BAND_KEYS.map((k) => [k, inUnit(row, row.spendableKrw[k], unit)])) as unknown as Bands,
-    loweredMedian: inUnit(row, lowered.rows[i]!.spendableKrw.p50, unit),
-    failedPaths: row.failedPaths,
-  }))
+  return main.rows.map((row, i) => {
+    const bandsOf = (bands: Bands) => Object.fromEntries(BAND_KEYS.map((k) => [k, inUnit(row, bands[k], unit)])) as unknown as Bands
+    return {
+      label: row.step === 0 ? '지금' : `${Math.floor(row.ageMonths / 12)}세`,
+      bands: bandsOf(row.spendableKrw),
+      loweredMedian: inUnit(row, lowered.rows[i]!.spendableKrw.p50, unit),
+      investment: bandsOf(row.investmentKrw),
+      principalMedian: inUnit(row, row.principalKrw.p50, unit),
+      netWorthMedian: inUnit(row, row.netWorthKrw.p50, unit),
+      failedPaths: row.failedPaths,
+    }
+  })
 }
 
 export const probabilityText = (p: Probability): string => sharePct(p.value, 1)
@@ -36,7 +80,10 @@ export const probabilityText = (p: Probability): string => sharePct(p.value, 1)
 export const intervalText = (p: Probability): string => `95% 구간 ${sharePct(p.low95, 1)}~${sharePct(p.high95, 1)}`
 
 /** True when nothing is lowered: every asset is exempt, so the lowered run is the main one (CONTRACT 10.19). */
-export const nothingToLower = (weights: Record<string, number>): boolean => Object.entries(weights).every(([id, weight]) => weight === 0 || id === 'SGOV')
+export const nothingToLower = (assets: readonly { growth: Growth }[]): boolean =>
+  assets.every(({ growth }) =>
+    growth.kind === 'fixed' || (growth.kind === 'proxy' ? growth.assetId === 'SGOV' : Object.entries(growth.weights).every(([id, weight]) => weight === 0 || id === 'SGOV')),
+  )
 
 export const materialText = ({ firstMonth, lastMonth, months }: ForecastResult['material']): string =>
   `재료 ${firstMonth}~${lastMonth}, ${months}개월(약 ${Math.round(months / 12)}년). 미국 자산 중심입니다.`

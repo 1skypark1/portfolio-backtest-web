@@ -22,11 +22,11 @@ test('@perf forecast: time of 5,000 paths and the lab while it runs', async ({ p
   await page.goto('/')
   await page.waitForSelector('[data-testid="display"]', { timeout: 60_000 })
   await page.getByTestId('tab-forecast').click()
-  for (const [id, value] of [['fc-current-age', '30'], ['fc-retirement-age', '55'], ['fc-asset', '100000000'], ['fc-saving', '1500000'], ['fc-living', '3000000']] as const) {
+  for (const [id, value] of [['fc-current-age', '30'], ['fc-retirement-age', '55'], ['fc-asset-a1-amount', '100000000'], ['fc-income-i1-amount', '4500000'], ['fc-expense-e1-amount', '3000000']] as const) {
     await page.getByTestId(id).fill(value)
     await page.getByTestId(id).press('Tab')
   }
-  await page.getByTestId('fc-portfolio').selectOption({ index: 1 })
+  await page.getByTestId('fc-asset-a1-portfolio').selectOption({ index: 1 })
   // Start a second lab calculation while the forecast (30 to 95 years old) is still running.
   await page.getByTestId('tab-lab').click()
   const lab = page.getByTestId('lab')
