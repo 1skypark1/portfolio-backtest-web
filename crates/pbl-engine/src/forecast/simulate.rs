@@ -532,9 +532,8 @@ fn arrival_step(reached: &[usize], pct: usize, paths: usize) -> Option<usize> {
 fn search(input: &Input<'_>, market: &Market<'_>) -> RetirementSearch {
     let Input { plan, options, .. } = *input;
     let current_age = plan.age_months / 12;
-    let timelines: Vec<Timeline> = (current_age..plan.end_age)
-        .map(|age| Timeline::new(plan, age))
-        .collect();
+    let ages = current_age..plan.end_age;
+    let timelines: Vec<Timeline> = ages.clone().map(|age| Timeline::new(plan, age)).collect();
     let mut successes = vec![0; timelines.len()];
     let mut walked = State::initial(plan);
     let mut rest = State::initial(plan);
@@ -556,7 +555,7 @@ fn search(input: &Input<'_>, market: &Market<'_>) -> RetirementSearch {
             }
             if broke {
                 // Out of money before this retirement, so before every later one too.
-                continue;
+                break;
             }
             rest.copy_from(&walked);
             let failed = (timeline.retirement..=timeline.steps)
@@ -565,7 +564,6 @@ fn search(input: &Input<'_>, market: &Market<'_>) -> RetirementSearch {
         }
     }
     let threshold = plan.success_threshold_pct;
-    let ages = current_age..plan.end_age;
     RetirementSearch {
         threshold_pct: threshold,
         // Compared without a division, and the first one wins even if a later one falls short again.
