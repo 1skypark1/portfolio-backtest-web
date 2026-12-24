@@ -613,6 +613,53 @@ describe('a write read as not arrived, which still may', () => {
     expect([cashOf(s), noteText(s.state.note)]).toEqual([100, '게이트웨이에 저장한 인생 계획을 지웠습니다. 이 화면의 입력은 남아 있습니다.'])
   })
 
+  it('a delete read a second time still does not suggest saving', () => {
+    const s = inStep()
+    s.send({ type: 'delete' })
+    s.fail(0, 'timeout')
+    s.got(5, 100)
+    s.send({ type: 'check' })
+    s.got(5, 100)
+    expect(said(s)).toContain('지워졌는지 확인하지 못했습니다')
+    expect(said(s)).not.toContain('저장을 눌러')
+  })
+
+  it('a write the gateway answered as failed cannot arrive later, so the read after it settles it', () => {
+    const save = inStep()
+    save.type(150)
+    save.send({ type: 'save' })
+    save.fail(500, 'life-plan-write-failed')
+    save.got(5, 100)
+    expect([said(save).includes('저장하지 못했습니다(life-plan-write-failed)'), said(save).includes('확인하지'), isUnsure(save.state)]).toEqual([true, false, false])
+
+    const gone = inStep()
+    gone.send({ type: 'delete' })
+    gone.fail(500, 'life-plan-write-failed')
+    gone.got(5, 100)
+    expect([said(gone).includes('지우지 못했습니다(life-plan-write-failed)'), isUnsure(gone.state)]).toEqual([true, false])
+
+    // a first save, with the read after it failing too
+    const first = screen(cash(11))
+    first.send({ type: 'check' })
+    first.got(0, null)
+    first.send({ type: 'save' })
+    first.fail(500, 'life-plan-write-failed')
+    first.fail(0, 'network')
+    expect(isUnsure(first.state)).toBe(true)
+    first.send({ type: 'check' })
+    first.got(0, null)
+    expect([isUnsure(first.state), first.state.firsts]).toEqual([false, []])
+  })
+
+  it('and one it wrote before failing is found', () => {
+    const s = inStep()
+    s.type(150)
+    s.send({ type: 'save' })
+    s.fail(500, 'life-plan-write-failed')
+    s.got(6, 150)
+    expect(isSaved(s.state)).toBe(true)
+  })
+
   it('a save is not called failed', () => {
     const s = inStep()
     s.type(150)

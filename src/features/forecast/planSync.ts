@@ -7,6 +7,7 @@
 //   when the owner asked for it (불러오기, 가져오기); once the owner has been asked to choose, only the owner's answer;
 // - "저장됨" means the gateway answered that it holds exactly the text on screen, and no earlier write can still arrive;
 // - a write with no answer is neither done nor failed until the gateway has been read again;
+// - one the gateway answered as failed cannot arrive any more: that read settles it, whether it was written or not;
 // - such a write can explain new content only as the step from the version the gateway was last seen at, and only once;
 // - when the session ends, a plan the gateway was last known to hold as it is on screen is taken out of memory; anything
 //   else stays, and so does everything once an answer has put that knowledge in doubt.
@@ -45,7 +46,8 @@ type Op =
   | { id: number; kind: 'take'; text: string }
   | { id: number; kind: 'save'; base: number; text: string }
   | { id: number; kind: 'delete'; base: number }
-  | { id: number; kind: 'verify'; after: 'save' | 'delete'; base: number }
+  /** `code`: the gateway's answer that the write failed; null when there was no such answer. */
+  | { id: number; kind: 'verify'; after: 'save' | 'delete'; base: number; code: string | null }
 
 export type Note =
   | { kind: 'loaded' | 'updated' | 'imported' }
@@ -67,8 +69,11 @@ export interface SyncState {
   other: Stored | null
   /** The gateway holds a document that is not opened, and so is not written over. */
   locked: { version: number; reason: Refusal; paths: string[] } | null
-  /** Writes that got no answer: each could still arrive while the gateway is at `base`. `text` null is a delete. */
-  pending: { base: number; text: string | null }[]
+  /**
+   * Writes not known to have been taken or refused. `text` null is a delete. Each could still arrive while the gateway
+   * is at `base`, except an `answered` one, which is only waiting to be read.
+   */
+  pending: { base: number; text: string | null; answered?: true }[]
   /**
    * First saves (base 0) not seen to have arrived. The version is 0 again after every delete, so they are remembered
    * past everything else, and count only while nothing is saved.
@@ -252,10 +257,13 @@ function failed(state: SyncState, op: Op, failure: Failure): Step {
   if (REFUSED.has(failure.status) && failure.status !== 409) return stop({ note: { kind, code: failure.code } })
   const unknown = failure.status !== 409
   const moved = state.moved || !unknown
+  // the gateway says this after trying: the request is over, though a part of the write may have stayed (W8)
+  const code = failure.code === 'life-plan-write-failed' ? failure.code : null
   const id = state.seq + 1
-  const pending = unknown ? [...state.pending, { base: op.base, text: op.kind === 'save' ? op.text : null }] : state.pending
+  const write = { base: op.base, text: op.kind === 'save' ? op.text : null, ...(code ? { answered: true as const } : {}) }
+  const pending = unknown ? [...state.pending, write] : state.pending
   const firsts = unknown && op.kind === 'save' && op.base === 0 ? [...state.firsts, op.text] : state.firsts
-  return [{ ...state, pending, firsts, moved, seq: id, op: { id, kind: 'verify', after: op.kind, base: op.base } }, { type: 'get', id }]
+  return [{ ...state, pending, firsts, moved, seq: id, op: { id, kind: 'verify', after: op.kind, base: op.base, code } }, { type: 'get', id }]
 }
 
 /** The gateway was read: decide what that means for the screen. */
@@ -265,15 +273,20 @@ function resolve(state: SyncState, op: Op, snapshot: Snapshot): SyncState {
   const seen = lastSeen(state)
   const arrivedFirst = seen === 0 && stored.text !== null && state.firsts.includes(stored.text)
   const ours = arrivedFirst || state.pending.some((w) => w.base === seen && w.base !== stored.version && w.text === stored.text)
-  const pending = state.pending.filter((w) => w.base === stored.version)
-  // one write arrives once: of two equal ones the other is still on its way
-  const arrivedAt = arrivedFirst ? state.firsts.indexOf(stored.text!) : -1
-  const firsts = state.firsts.filter((_, at) => at !== arrivedAt)
+  const pending = state.pending.filter((w) => w.base === stored.version && !w.answered)
+  // First saves that are no longer on their way: an answered one, read now, and the one seen to arrive. Each is struck
+  // once, so of two equal ones the other is still expected.
+  const over = state.pending.filter((w) => w.answered && w.base === 0).map((w) => w.text!)
+  if (arrivedFirst && !over.includes(stored.text!)) over.push(stored.text!)
+  const firsts = over.reduce((left, text) => {
+    const at = left.indexOf(text)
+    return left.filter((_, i) => i !== at)
+  }, state.firsts)
   const gone = stored.text === null && (state.gone || seen > 0)
   let note: Note | null = null
   // reading again on showing the screen must not wipe what the last import had to say, nor a late save's while it holds
   if (op.kind === 'check') note = state.note?.kind === 'importRefused' || (state.note?.kind === 'reappeared' && stored.version === state.base?.version) ? state.note : null
-  else if (op.kind === 'verify' && stored.version === op.base) note = { kind: op.after === 'save' ? 'saveFailed' : 'deleteFailed', code: null }
+  else if (op.kind === 'verify' && stored.version === op.base) note = { kind: op.after === 'save' ? 'saveFailed' : 'deleteFailed', code: op.code }
   else if (op.kind === 'verify' && op.after === 'delete' && stored.text === null) note = deletedNote(state)
   // a delete that got no answer, found done by a later read
   if (ours && stored.text === null) note = deletedNote(state)

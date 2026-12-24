@@ -46,10 +46,7 @@ export function saveStatus(state: SyncState): SaveStatus {
   if (link === 'offline') return status('offline', 'warning', `게이트웨이에 연결하지 못해 저장되지 않습니다. 입력과 계산은 그대로 됩니다.${unsure}`)
   if (link === 'broken') return status('broken', 'critical', '게이트웨이의 저장 파일을 읽을 수 없어 저장하지 않습니다. Mac에서 파일을 확인하세요.')
   if (link === 'unchecked') return status('unchecked', 'muted', '저장된 인생 계획을 아직 확인하지 않았습니다.')
-  // no code: the read after an unanswered write found the old version, and the write may still arrive
-  const open = isUnsure(state)
-  const failure =
-    note?.kind === 'saveFailed' ? (note.code === null && open ? SAVE_UNCONFIRMED : saveFailedText(note.code)) : note?.kind === 'deleteFailed' ? (note.code === null && open ? DELETE_UNCONFIRMED : deleteFailedText(note.code)) : null
+  const failure = failureText(state)
   // what became of the last request is said beside a choice or a locked document too
   const also = failure ? ` ${failure}` : unsure
   if (locked) return status(`locked-${locked.reason}`, 'critical', `${refusalText('게이트웨이에 저장된 것', locked.reason, locked.paths)} 덮어쓰지 않습니다.${also}`)
@@ -58,12 +55,24 @@ export function saveStatus(state: SyncState): SaveStatus {
     if (base === null) return status('conflict-first', 'warning', `저장된 인생 계획이 있습니다. 지금 입력과 다릅니다.${also}`)
     return status('conflict', 'warning', `다른 기기에서 바뀌었습니다.${also}`)
   }
-  if (failure) return status(note!.kind === 'saveFailed' ? 'save-failed' : 'delete-failed', 'critical', failure)
+  if (failure) return status(note?.kind === 'saveFailed' ? 'save-failed' : 'delete-failed', 'critical', failure)
   if (mayReappear(state)) return status('may-reappear', 'warning', MAY_REAPPEAR)
   if (isUnsure(state)) return status('unsure', 'warning', '마지막 요청이 반영됐는지 확인하지 못했습니다. 저장을 눌러 다시 저장하세요.')
   if (isSaved(state)) return status('saved', 'ok', '저장됨')
   if (isDirty(state)) return status('unsaved', 'warning', UNSAVED_TEXT)
   return status('none', 'muted', '저장한 인생 계획이 없습니다.')
+}
+
+/** What is to be said of the last write, and of a delete that may still arrive; null when there is nothing. */
+function failureText(state: SyncState): string | null {
+  const { note } = state
+  // for as long as a delete may still arrive it is said, whatever was done since: saving must not be what it suggests
+  const deleting = state.pending.some((w) => w.text === null)
+  // no code: the read after an unanswered write found the old version, and the write may still arrive
+  if (note?.kind === 'saveFailed' && note.code === null && isUnsure(state) && !deleting) return SAVE_UNCONFIRMED
+  const refused = note?.kind === 'saveFailed' ? saveFailedText(note.code) : note?.kind === 'deleteFailed' ? deleteFailedText(note.code) : null
+  if (!deleting) return refused
+  return note && 'code' in note && note.code !== null ? `${refused} ${DELETE_UNCONFIRMED}` : DELETE_UNCONFIRMED
 }
 
 function saveFailedText(code: string | null): string {

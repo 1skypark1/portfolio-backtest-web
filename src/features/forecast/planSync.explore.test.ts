@@ -30,7 +30,7 @@ interface World {
   /** The screen has heard that a saved plan was gone. */
   sawGone: boolean
   /** Writes sent and not answered for: neither known to have been taken nor refused. `text` null is a delete. */
-  unanswered: { id: number; base: number; text: string | null }[]
+  unanswered: { id: number; base: number; text: string | null; failed?: boolean }[]
   counter: number
   session: boolean
   /** The gateway cannot read its file: it refuses every request. */
@@ -108,6 +108,8 @@ function apply(w: World, event: SyncEvent, trail: () => string): World {
   if (before.op?.id === ('id' in event ? event.id : undefined) && (event.type === 'got' || event.type === 'saved' || event.type === 'deleted')) moved = false
   // taken, or refused: 401 and 409 both say the gateway did not do it
   if (event.type === 'saved' || event.type === 'deleted' || (event.type === 'failed' && (event.failure.status === 401 || event.failure.status === 409))) unanswered = unanswered.filter((u) => u.id !== event.id)
+  // answered as failed: it cannot arrive any more, and the next read shows whether it was written
+  if (event.type === 'failed' && event.failure.code === 'life-plan-write-failed') unanswered = unanswered.map((u) => (u.id === event.id ? { ...u, failed: true } : u))
   let explained = false
   if (event.type === 'got' && before.op?.id === event.id) {
     const version = event.snapshot.version
@@ -120,6 +122,7 @@ function apply(w: World, event: SyncEvent, trail: () => string): World {
     }
     sawGone ||= version === 0 && observed > 0
     observed = version
+    unanswered = unanswered.filter((u) => !u.failed)
   }
   if (event.type === 'saved' && before.op?.id === event.id) observed = event.version
   if (event.type === 'deleted' && before.op?.id === event.id) {
@@ -199,6 +202,8 @@ function check(w: World, trail: () => string): void {
     const said = saveStatus(s).text
     if (/(저장하지|지우지) 못했습니다\./.test(said)) fail(`"${said}" while the write can still arrive`)
   }
+  // and with nothing left unanswered, nothing is called unconfirmed
+  if (!s.op && !s.other && s.link === 'ready' && w.unanswered.length === 0 && /확인하지 못했습니다/.test(saveStatus(s).text)) fail(`"${saveStatus(s).text}" with nothing unanswered`)
   if (!isSaved(s)) return
   const stored = w.history[s.base!.version]
   if (stored?.text !== localText(s)) fail('"저장됨" for something the gateway did not take')
@@ -293,8 +298,9 @@ function keyOf(w: World): string {
     documentText(f, MONTH),
     client,
     wipes > 0,
-    // the wording of a delete is checked
+    // the wording reads these notes
     note?.kind === 'deleted' || note?.kind === 'reappeared' ? note.kind : null,
+    note?.kind === 'saveFailed' || note?.kind === 'deleteFailed' ? [note.kind, note.code] : null,
     op && { ...op, id: 0 },
     w.server,
     w.unreadable,
@@ -305,7 +311,7 @@ function keyOf(w: World): string {
     w.observed,
     w.moved,
     w.sawGone,
-    w.unanswered.map((u) => [u.id === current, u.base, u.text]),
+    w.unanswered.map((u) => [u.id === current, u.base, u.text, u.failed]),
     w.net.map((n) => [n.request.type, n.request.id === current, 'version' in n.request ? n.request.version : 0, 'body' in n.request ? n.request.body : '', n.answer]),
     w.others,
     w.sent,
