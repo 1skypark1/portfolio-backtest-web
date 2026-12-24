@@ -101,6 +101,10 @@ pub struct Plan {
     /// The item surplus money is invested in.
     pub surplus: Option<usize>,
     pub monthly_investment: Option<Cap>,
+    /// The share of successful paths a retirement age needs (10.12).
+    pub success_threshold_pct: f64,
+    /// Financial independence: investments worth this many years of spending (10.13).
+    pub fi_multiple: f64,
     pub incomes: Vec<Flow>,
     pub expenses: Vec<Flow>,
     /// Every dataset asset with a positive weight, in the order the plan first names it.
@@ -111,6 +115,8 @@ pub struct Plan {
 pub struct Options {
     pub paths: usize,
     pub seed: u64,
+    /// Also run every candidate retirement age (10.12).
+    pub retirement_search: bool,
     pub trace_paths: Option<Vec<usize>>,
 }
 
@@ -260,10 +266,20 @@ pub fn options(value: &Value) -> Checked<Options> {
     };
     let paths = o.integer_field("paths", 1.0, 20_000.0)? as usize;
     let seed = o.integer_field("seed", 0.0, MAX_SAFE_INTEGER)? as u64;
-    for key in ["scenarioIds", "retirementSearch", "cashflow"] {
-        if map.contains_key(key) {
-            return Err(o.closed(key));
-        }
+    if map.contains_key("scenarioIds") {
+        return Err(o.closed("scenarioIds"));
+    }
+    let retirement_search = match map.get("retirementSearch") {
+        None => false,
+        Some(value) => value.as_bool().ok_or_else(|| {
+            o.refuse(
+                "retirementSearch",
+                "options.retirementSearch는 참이나 거짓이어야 합니다.",
+            )
+        })?,
+    };
+    if map.contains_key("cashflow") {
+        return Err(o.closed("cashflow"));
     }
     let trace_paths = match map.get("tracePaths") {
         None => None,
@@ -292,6 +308,7 @@ pub fn options(value: &Value) -> Checked<Options> {
     Ok(Options {
         paths,
         seed,
+        retirement_search,
         trace_paths,
     })
 }
@@ -342,12 +359,14 @@ pub fn plan(value: &Value, dataset: &PreparedDataset) -> Checked<Plan> {
     let retirement_age = o.integer_field("retirementAge", current_age as f64, end_age as f64)?;
     let inflation_pct = o.field("inflationPct", -50.0, 50.0)?;
     let return_adjust_pct = o.field("returnAdjustPct", -20.0, 20.0)?;
-    for (key, max) in [("successThresholdPct", 100.0), ("fiMultiple", 1000.0)] {
-        // Checked here and used from #132.
-        if o.field(key, 0.0, max)? == 0.0 {
-            return Err(o.refuse(key, format!("{key}은(는) 0보다 커야 합니다.")));
+    let positive = |key: &str, max: f64| -> Checked<f64> {
+        match o.field(key, 0.0, max)? {
+            0.0 => Err(o.refuse(key, format!("{key}은(는) 0보다 커야 합니다."))),
+            value => Ok(value),
         }
-    }
+    };
+    let success_threshold_pct = positive("successThresholdPct", 100.0)?;
+    let fi_multiple = positive("fiMultiple", 1000.0)?;
     let (cash, cash_path) = o.child("cash", o.required("cash")?)?;
     let cash = Object {
         map: cash,
@@ -446,6 +465,8 @@ pub fn plan(value: &Value, dataset: &PreparedDataset) -> Checked<Plan> {
         assets,
         surplus,
         monthly_investment,
+        success_threshold_pct,
+        fi_multiple,
         incomes,
         expenses,
         asset_ids,
