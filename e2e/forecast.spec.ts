@@ -381,3 +381,34 @@ test('says that a monthly investment has nowhere to go, and that a pension past 
   await type(page, 'fc-asset-a1-access', '95')
   await expect(page.getByTestId('fc-asset-a1-never-opens')).toContainText('지출에 쓰이지 않습니다')
 })
+
+test('shows the first result while the retirement search is still running, and dims an earlier answer while the next one is found', async ({ page }) => {
+  await page.goto('/')
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
+  // The forecast's worker asks for the engine first; the search's worker is held back, so its answer stays pending.
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let asked = 0
+  await page.route('**/*.wasm', async (route) => {
+    asked += 1
+    if (asked > 1) await held
+    await route.fallback()
+  })
+  await page.getByTestId('tab-forecast').click()
+  await fillPlan(page)
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+  await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false')
+  await expect(earliest(page)).toHaveText('찾는 중')
+  release()
+  await expect(earliest(page)).toContainText('세', { timeout: 60_000 })
+  const answer = page.getByTestId('forecast-answer')
+  await expect(answer).toHaveAttribute('data-stale', 'false')
+  const found = await earliest(page).textContent()
+
+  // An incomplete plan cannot be searched: the answer stays, dimmed.
+  await type(page, 'fc-asset-a1-amount', '')
+  await expect(answer).toHaveAttribute('data-stale', 'true')
+  await expect(earliest(page)).toHaveText(found!)
+  await type(page, 'fc-asset-a1-amount', ASSET)
+  await expect(answer).toHaveAttribute('data-stale', 'false', { timeout: 60_000 })
+})
