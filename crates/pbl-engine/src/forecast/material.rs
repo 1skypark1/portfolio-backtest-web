@@ -18,6 +18,16 @@ pub struct Factors<'a> {
     /// `yields[m][a] = Y_a(m)`, the month's distributions as a share of the price (only tax reads it).
     pub yields: Vec<Vec<f64>>,
     pub labels: Vec<String>,
+    /// The latest `min(12, N)` material months, for the dividends of the next twelve months (10.14 item 1).
+    pub recent: Vec<RecentMonth>,
+}
+
+/// What the distributions of one recent month would pay per won held now.
+pub struct RecentMonth {
+    /// 0 for January.
+    pub calendar_month: i64,
+    /// Per used asset; `None` when a price ratio on the way has no divisor.
+    pub paid_per_won: Vec<Option<f64>>,
 }
 
 fn short() -> ForecastFailure {
@@ -164,12 +174,55 @@ impl Months {
                     .collect()
             })
             .collect();
+        let recent = self.recent(dataset, asset_ids);
         Ok(Factors {
             asset_ids,
             growth,
             yields,
             labels: self.labels.clone(),
+            recent,
         })
+    }
+
+    /// The sum over the days of each recent month of `y_a[i]` times what that day's close was a multiple of the price at
+    /// the end of the material. A day without a distribution needs no such ratio (10.18 item 27).
+    fn recent(&self, dataset: &PreparedDataset, asset_ids: &[String]) -> Vec<RecentMonth> {
+        let end = self.rows[self.rows.len() - 1].1;
+        let first = self.rows.len().saturating_sub(12);
+        let mut out: Vec<RecentMonth> = (first..self.rows.len())
+            .map(|m| RecentMonth {
+                // The labels are `YYYY-MM`, so the month number is the last two characters.
+                calendar_month: self.labels[m][5..].parse::<i64>().unwrap_or(1) - 1,
+                paid_per_won: Vec::with_capacity(asset_ids.len()),
+            })
+            .collect();
+        for id in asset_ids {
+            // The plan check has already refused unknown ids.
+            let Some(series) = dataset.asset(id) else {
+                out.iter_mut()
+                    .for_each(|month| month.paid_per_won.push(None));
+                continue;
+            };
+            // `ratio[end - i]`: the price of row `i` over the price of row `end`.
+            let mut ratio = Some(1.0);
+            let mut ratios = vec![ratio];
+            for j in (self.rows[first].0 + 2..=end).rev() {
+                let divisor = 1.0 + series.returns[j];
+                ratio = ratio
+                    .filter(|_| divisor != 0.0)
+                    .map(|r| r * (1.0 + series.yields[j]) / divisor);
+                ratios.push(ratio);
+            }
+            for (month, &(p, e)) in out.iter_mut().zip(&self.rows[first..]) {
+                let paid = (p + 1..=e)
+                    .filter(|&i| series.yields[i] != 0.0)
+                    .try_fold(0.0, |sum, i| {
+                        Some(sum + series.yields[i] * ratios[end - i]?)
+                    });
+                month.paid_per_won.push(paid);
+            }
+        }
+        out
     }
 }
 

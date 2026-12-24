@@ -8,6 +8,7 @@ use pbl_core::band::{breached_assets, is_breached};
 use pbl_core::schedule::calendar_due;
 use pbl_core::target::{moves_nothing, post_trade_weights};
 
+use super::cashflow::{self, StepFlows, Years};
 use super::input::{AgeBound, Flow, Growth, Item, Options, Plan, Tax};
 use super::material::{Factors, block_start};
 use super::{
@@ -29,16 +30,16 @@ pub struct Timeline {
     /// `T`: the last step and point.
     pub steps: usize,
     /// `t_R`: the step that starts the retirement, `T + 1` without one.
-    retirement: usize,
+    pub retirement: usize,
     pub price_level: Vec<f64>,
-    income: Vec<f64>,
-    outflow: Vec<f64>,
+    pub income: Vec<f64>,
+    pub outflow: Vec<f64>,
     /// The most that goes into the investment item; infinite without `monthlyInvestment`.
     invest_cap: Vec<f64>,
     /// `contributions[item][t]`: what that pension is to get in step `t` (nothing from retirement on).
     contributions: Vec<Vec<f64>>,
     /// The first step that may take an item out; 0 for an investment, so it is open from the start.
-    open_from: Vec<i64>,
+    pub open_from: Vec<i64>,
     /// The points that get a result row: 0 and every birthday (the last one is the end age).
     row_points: Vec<usize>,
 }
@@ -53,13 +54,18 @@ fn first_step_of(plan: &Plan, age: i64) -> i64 {
     12 * age - plan.age_months + 1
 }
 
+/// The step an age bound stands for when the retirement starts in step `retirement`.
+pub fn bound_step(plan: &Plan, bound: AgeBound, retirement: i64) -> i64 {
+    match bound {
+        AgeBound::Age(age) => first_step_of(plan, age),
+        AgeBound::Retirement => retirement,
+    }
+}
+
 /// The items among `flows` that step `t` holds when the retirement starts in step `retirement`, summed in input order.
 fn flows_in(plan: &Plan, flows: &[Flow], t: usize, retirement: i64) -> f64 {
     let step = t as i64;
-    let bound = |b: AgeBound| match b {
-        AgeBound::Age(age) => first_step_of(plan, age),
-        AgeBound::Retirement => retirement,
-    };
+    let bound = |b: AgeBound| bound_step(plan, b, retirement);
     flows
         .iter()
         .filter(|f| {
@@ -143,12 +149,14 @@ pub struct Input<'a> {
     pub adjust_pct: f64,
 }
 
-/// The tax paid in one step, or summed over steps.
+/// What one step took: the tax paid, and the gross amount sold out of the investments and pensions. Also the tax summed
+/// over steps.
 #[derive(Clone, Copy, Default)]
 struct Paid {
     withholding: f64,
     gains: f64,
     pension: f64,
+    withdrawn: f64,
 }
 
 impl Paid {
@@ -207,7 +215,7 @@ impl Holding {
     }
 
     /// Sells up to `need` won and returns what is still missing. A worthless item is skipped and keeps its principal.
-    fn sell(&mut self, need: f64) -> f64 {
+    fn sell(&mut self, need: f64, withdrawn: &mut f64) -> f64 {
         let value = self.value();
         if value <= 0.0 || need <= 0.0 {
             return need;
@@ -215,8 +223,10 @@ impl Holding {
         if value <= need {
             self.values.fill(0.0);
             self.principal = 0.0;
+            *withdrawn += value;
             return need - value;
         }
+        *withdrawn += need;
         self.keep(1.0 - need / value);
         0.0
     }
@@ -245,17 +255,19 @@ impl Holding {
         if item.is_pension() {
             let net = value * (1.0 - tax.pension_rate);
             if net <= need {
+                paid.withdrawn += value;
                 paid.pension += value * tax.pension_rate;
                 self.keep(0.0);
                 return need - net;
             }
             let gross = need / (1.0 - tax.pension_rate);
+            paid.withdrawn += gross;
             paid.pension += gross - need;
             self.keep((1.0 - gross / value).max(0.0));
             return 0.0;
         }
         if matches!(item.growth, Growth::Fixed { .. }) {
-            return self.sell(need);
+            return self.sell(need, &mut paid.withdrawn);
         }
         let due = |x: f64| gain_tax(tax.gains_rate, tax.deduction, x);
         let cost: f64 = self.basis.iter().sum();
@@ -265,6 +277,7 @@ impl Holding {
         let after = due(*year_gain + (value - cost));
         let net = value - (after - before);
         if net <= need {
+            paid.withdrawn += value;
             paid.gains += after - before;
             *year_gain += value - cost;
             self.keep(0.0);
@@ -278,6 +291,7 @@ impl Holding {
             (need - before + tax.gains_rate * (*year_gain - tax.deduction))
                 / (1.0 - tax.gains_rate * share)
         };
+        paid.withdrawn += gross;
         let gain = gross * share;
         paid.gains += due(*year_gain + gain) - before;
         *year_gain += gain;
@@ -460,7 +474,7 @@ struct RowValues {
     failed: usize,
 }
 
-fn non_finite() -> ForecastFailure {
+pub fn non_finite() -> ForecastFailure {
     ForecastFailure::new(
         Reason::NonFiniteResult,
         None,
@@ -522,7 +536,7 @@ fn is_finite(rows: &[Row], tax: Option<&RunTax>, traces: &[Trace]) -> bool {
     })
 }
 
-fn month_label(index: i64) -> String {
+pub fn month_label(index: i64) -> String {
     format!(
         "{:04}-{:02}",
         index.div_euclid(12),
@@ -536,6 +550,15 @@ struct State {
     holdings: Vec<Holding>,
     /// `X`: the gain realised so far this calendar year, shared by every item.
     year_gain: f64,
+}
+
+/// What an investment starts having cost: what is typed, else its value. Nothing held has no cost (10.18 item 26).
+fn start_cost(item: &Item) -> f64 {
+    if item.amount == 0.0 {
+        0.0
+    } else {
+        item.cost_basis.unwrap_or(item.amount)
+    }
 }
 
 impl State {
@@ -553,7 +576,7 @@ impl State {
                         .target()
                         .iter()
                         .filter(|_| taxed)
-                        .map(|w| item.cost_basis.unwrap_or(item.amount) * w)
+                        .map(|w| start_cost(item) * w)
                         .collect(),
                     principal: item.amount,
                 })
@@ -642,6 +665,29 @@ impl<'a> Market<'a> {
     /// The material month step `t` uses on a path with these block starts.
     fn material(&self, block_starts: &[usize], t: usize) -> usize {
         (block_starts[(t - 1) / 12] + (t - 1) % 12) % self.factors.growth.len()
+    }
+
+    /// What the investments are about to be paid in a step of material month `material`, after withholding: the
+    /// distributions already inside the month's return (10.14 item 2). Asked before the step, which it does not change.
+    fn dividends(&self, state: &State, material: usize) -> f64 {
+        let rate = self.plan.tax.map_or(0.0, |tax| tax.withholding);
+        let mut total = 0.0;
+        for (item, holding) in self.plan.assets.iter().zip(&state.holdings) {
+            let Growth::Mix { assets, .. } = &item.growth else {
+                continue;
+            };
+            if item.is_pension() {
+                continue;
+            }
+            for (&value, &a) in holding.values.iter().zip(assets) {
+                let y = self.factors.yields[material][a];
+                if y != 0.0 {
+                    let distributed = (value * self.growth[material][a] * y / (1.0 + y)).max(0.0);
+                    total += distributed - distributed * rate;
+                }
+            }
+        }
+        total
     }
 
     /// Step `t`, taxed if the plan has `tax`.
@@ -773,7 +819,7 @@ impl<'a> Market<'a> {
                     if item.is_pension() == pensions && open_from <= t as i64 {
                         need = match tax {
                             Some(tax) => holding.sell_taxed(item, need, tax, year_gain, &mut paid),
-                            None => holding.sell(need),
+                            None => holding.sell(need, &mut paid.withdrawn),
                         };
                     }
                 }
@@ -902,7 +948,12 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
     // Every path's tax over all its steps: nominal, and in today's money (each step divided by its price level).
     let mut taxes: Option<[TaxValues; 2]> = plan.tax.map(|_| Default::default());
 
+    let mut years = options.cashflow.then(|| Years::new(plan, timeline));
+
     for path in 0..options.paths {
+        if let Some(years) = years.as_mut() {
+            years.start_path();
+        }
         let trace_at = wanted.iter().position(|&p| p == path);
         let block_starts = block_starts(options, path, timeline.steps, factors.growth.len());
         let mut state = State::initial(plan);
@@ -964,7 +1015,18 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
                 continue;
             }
             let material = market.material(&block_starts, t);
+            let dividend = years
+                .as_ref()
+                .map_or(0.0, |_| market.dividends(&state, material));
             let (failed, paid) = market.advance(&mut state, timeline, t, material);
+            if let Some(years) = years.as_mut().filter(|_| !failed) {
+                let flows = StepFlows {
+                    dividend,
+                    withdrawal: paid.withdrawn,
+                    tax: paid.total(),
+                };
+                years.step(t, flows, timeline.price_level[t]);
+            }
             if plan.tax.is_some() {
                 nominal.add(paid, 1.0);
                 real.add(paid, timeline.price_level[t]);
@@ -979,6 +1041,9 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
             }
         }
         successes += usize::from(failed_step.is_none());
+        if let Some(years) = years.as_mut() {
+            years.end_path(failed_step);
+        }
         if let Some([n, r]) = taxes.as_mut() {
             n.push(nominal);
             r.push(real);
@@ -1017,7 +1082,10 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
         nominal: nominal.bands(),
         real: real.bands(),
     });
-    if !is_finite(&rows, tax.as_ref(), &traces) {
+    let years = years.map(|years| years.finish(plan));
+    if !is_finite(&rows, tax.as_ref(), &traces)
+        || !cashflow::is_finite(&[], years.as_deref().unwrap_or(&[]))
+    {
         return Err(non_finite());
     }
     let arrival = |pct| arrival_step(&reached, pct, options.paths);
@@ -1033,6 +1101,7 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
             p75_step: arrival(75),
         },
         retirement: options.retirement_search.then(|| search(input, &market)),
+        years,
         traces: options.trace_paths.is_some().then_some(traces),
     })
 }

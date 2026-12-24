@@ -29,6 +29,8 @@ pub struct Flow {
     pub to: Option<AgeBound>,
     /// Work income stops at retirement whatever `to` says.
     pub work: bool,
+    /// A pension income marks the year it starts (10.14).
+    pub pension: bool,
 }
 
 /// What a pension item adds every month before retirement (10.6).
@@ -130,6 +132,8 @@ pub struct Options {
     pub seed: u64,
     /// Also run every candidate retirement age (10.12).
     pub retirement_search: bool,
+    /// Also the dividends of the next twelve months and the yearly flows (10.14).
+    pub cashflow: bool,
     pub trace_paths: Option<Vec<usize>>,
 }
 
@@ -282,18 +286,19 @@ pub fn options(value: &Value) -> Checked<Options> {
     if map.contains_key("scenarioIds") {
         return Err(o.closed("scenarioIds"));
     }
-    let retirement_search = match map.get("retirementSearch") {
-        None => false,
-        Some(value) => value.as_bool().ok_or_else(|| {
-            o.refuse(
-                "retirementSearch",
-                "options.retirementSearch는 참이나 거짓이어야 합니다.",
-            )
-        })?,
+    let flag = |key: &str| -> Checked<bool> {
+        match map.get(key) {
+            None => Ok(false),
+            Some(value) => value.as_bool().ok_or_else(|| {
+                o.refuse(
+                    key,
+                    format!("{}은(는) 참이나 거짓이어야 합니다.", o.at(key)),
+                )
+            }),
+        }
     };
-    if map.contains_key("cashflow") {
-        return Err(o.closed("cashflow"));
-    }
+    let retirement_search = flag("retirementSearch")?;
+    let cashflow = flag("cashflow")?;
     let trace_paths = match map.get("tracePaths") {
         None => None,
         Some(value) => {
@@ -322,6 +327,7 @@ pub fn options(value: &Value) -> Checked<Options> {
         paths,
         seed,
         retirement_search,
+        cashflow,
         trace_paths,
     })
 }
@@ -734,11 +740,12 @@ fn flows(plan: Object<'_, '_>, key: &str, income: bool) -> Checked<Vec<Flow>> {
         };
         item.id(&mut ids)?;
         item.text("name")?;
-        let mut work = false;
+        let (mut work, mut pension) = (false, false);
         if income {
-            work = match item.text("kind")? {
-                "work" => true,
-                "pension" | "other" => false,
+            (work, pension) = match item.text("kind")? {
+                "work" => (true, false),
+                "pension" => (false, true),
+                "other" => (false, false),
                 _ => {
                     return Err(
                         item.refuse("kind", "kind는 work, pension, other 중 하나여야 합니다.")
@@ -787,6 +794,7 @@ fn flows(plan: Object<'_, '_>, key: &str, income: bool) -> Checked<Vec<Flow>> {
             from,
             to,
             work,
+            pension,
         });
     }
     Ok(out)

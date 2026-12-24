@@ -7,11 +7,13 @@ use serde::Serialize;
 
 use crate::dataset::PreparedDataset;
 
+mod cashflow;
 mod input;
 mod material;
 mod simulate;
 mod stats;
 
+pub use cashflow::{Dividend, NextMonth, YearFlows, YearRow};
 pub use stats::{Bands, Probability};
 
 /// Why a forecast was refused (10.4). The values the current scope cannot produce (`crash_unavailable`) are not here yet.
@@ -181,6 +183,9 @@ pub struct Run {
     pub tax: Option<RunTax>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub retirement: Option<RetirementSearch>,
+    /// The cash flow of every calendar year, with the `cashflow` option.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub years: Option<Vec<YearRow>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub traces: Option<Vec<Trace>>,
 }
@@ -195,6 +200,9 @@ pub struct ScenarioRun {
     /// `returnAdjustPct` minus two percentage points, always computed with it.
     pub lowered: Run,
     pub warnings: Vec<ForecastWarning>,
+    /// The next twelve months, with the `cashflow` option. Neither the return adjustment nor a path changes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next12: Option<Vec<NextMonth>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -248,6 +256,12 @@ fn forecast(
             adjust_pct,
         })
     };
+    let next12 = options
+        .cashflow
+        .then(|| cashflow::next12(&plan, &timeline, &factors, simulate::month_label));
+    if !cashflow::is_finite(next12.as_deref().unwrap_or(&[]), &[]) {
+        return Err(simulate::non_finite());
+    }
     let main = run(plan.return_adjust_pct)?;
     let lowered = run(plan.return_adjust_pct - LOWERED_BY_PCT)?;
     Ok(ForecastResult {
@@ -260,6 +274,7 @@ fn forecast(
             main,
             lowered,
             warnings: warnings(&plan, months.len()),
+            next12,
         },
         scenarios: Vec::new(),
     })
