@@ -23,7 +23,7 @@ GitHub의 `develop` 규칙 세트에서 필수로 지정할 이름이다. `secre
 | 검사 | 러너 | 들어 있는 것 |
 | --- | --- | --- |
 | `secrets` | Linux | gitleaks 8.30.1, 병합 결과의 전체 이력 |
-| `linux` | Linux | 타입 검사, vitest, pytest, 도구 테스트(shellcheck 0.11.0), cargo-deny, 공개 빌드(`dist/data`가 없는지까지) |
+| `linux` | Linux | 타입 검사, vitest, pytest(합성 데이터의 전망 대조 포함: 네이티브 `pbl-engine` release 빌드와 wasm), 도구 테스트(shellcheck 0.11.0), cargo-deny, 공개 빌드(`dist/data`가 없는지까지) |
 | `macos` | macOS | `test:rust`(fmt, clippy, test), e2e(Playwright, 합성 픽스처) |
 | `data-gate` (커밋 상태) | `data-gate.yml`, PR만 | 데이터·엔진 경로를 바꾼 PR이면 `check-data` 상태를 요구한다. 시작할 때 `pending`, 끝에 `success`/`failure`, 판정 중 오류면 `error`를 올린다 |
 

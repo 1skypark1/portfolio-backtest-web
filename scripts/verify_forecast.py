@@ -10,7 +10,7 @@ computed (10.4 table); every other field is `unsupported_field`, and a later tic
     python scripts/verify_forecast.py --compare --engine-output <file> --engine-label <name>
                                                       diff an engine's outcomes against the calculator's (10.15, 10.18 13);
                                                       `--reference-output <file> --reference-label <name>` names another
-                                                      reference. Exit 1 on any difference.
+                                                      reference. Exit 1 on any difference, or if no traced path failed.
 
 The engine side is `run_cases --forecast` (native) and src/engine-client/scenarios/wasmForecastCases.test.ts (wasm).
 How a later ticket adds cases: docs/forecast-crosscheck.md.
@@ -983,6 +983,9 @@ def build_cases() -> list[dict]:
         add(f"rule_{name}", plan(portfolio(MIXED_WEIGHTS, rule)))
     add("rule_band_bounds", plan(portfolio(MIXED_WEIGHTS, {"kind": "band", "bandPct": 30, "policy": "partial"},
                                            {"SPY": {"maxPct": 43}, "QQQ": {"minPct": 18}})))
+    # One-sided limits in a narrow band: the side without a limit follows bandPct.
+    add("rule_band_upper_limit_only", plan(portfolio(MIXED_WEIGHTS, {"kind": "band", "bandPct": 3, "policy": "full"},
+                                                     {asset: {"maxPct": pct + 20} for asset, pct in MIXED_WEIGHTS.items()})))
     add("rule_calendar_bounds_unused", plan(portfolio(MIXED_WEIGHTS, rules["annual"], {"SPY": {"maxPct": 60}})))
 
     # The screen's size: 5,000 paths over a long life.
@@ -1006,11 +1009,11 @@ def build_cases() -> list[dict]:
     # A cap without growthPct follows prices, and leaves the rest as cash.
     add("cap_follows_prices", plan(inflationPct=4, monthlyInvestment={"amountKrw": 500_000}))
     # 10.6 step 6: a shortfall either side of 0.01 won, in the one step before 41. Cash only, no interest, no prices.
-    for name, spend, expect_success in (("under", 1000.005, True), ("over", 1000.02, False)):
+    for name, spend in (("under", 1000.005), ("over", 1000.02)):
         add(f"shortfall_{name}_a_hundredth", plan(
             assets=[], currentAgeMonths=11, inflationPct=0, cash={"amountKrw": 1000, "annualRatePct": 0}, incomes=[], endAge=42, retirementAge=42,
             expenses=[{"id": "once", "name": "once", "monthlyKrw": spend, "to": 41}]), paths=3, trace=[0])
-    add("surplus_named", plan(portfolio({"DVY": 60, "VDIGX": 40}), surplusAssetId="invest",
+    add("surplus_named", plan(portfolio({"SCHD_ALT_DVY": 60, "VDIGX": 40}), surplusAssetId="invest",
                               inflationPct=-1, returnAdjustPct=-3))
     add("retire_now_all_fail", plan(amount=1_000_000, retirementAge=40, cash={"amountKrw": 0, "annualRatePct": -2}))
     add("never_retires", plan(endAge=60, retirementAge=60))
@@ -1097,6 +1100,9 @@ def compare_results(cases: list[dict], reference: dict, engine: dict, reference_
         for case in cases:
             if case["id"] in results and outcome_kind(results[case["id"]]) != case["expect"]:
                 found.append(f"{case['id']}: {label} answered {outcome_kind(results[case['id']])}, the case expects {case['expect']}")
+    runs = [result["base"]["main"] for result in reference.values() if result.get("status") == "ok"]
+    if not any(trace["failedStep"] is not None for run in runs for trace in run.get("traces", [])):
+        found.append("no traced path failed, so the failure rule was not compared")
     for case_id in ids:
         if case_id in reference and case_id in engine:
             where = differences(reference[case_id], engine[case_id], subset=False)
@@ -1125,7 +1131,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dataset", type=Path, default=DATASET_PATH)
     parser.add_argument("--cases", type=Path, default=CASES_PATH)
     parser.add_argument("--output", type=Path, default=OUTPUT_PY_PATH)
-    parser.add_argument("--engine-output", type=Path, default=OUTPUT_RUST_PATH)
+    parser.add_argument("--engine-output", type=Path, help="required with --compare")
     parser.add_argument("--engine-label", default="rust")
     parser.add_argument("--reference-output", type=Path, default=OUTPUT_PY_PATH)
     parser.add_argument("--reference-label", default="py")
@@ -1138,6 +1144,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     cases = read_json(args.cases)["cases"]
     if args.compare:
+        if args.engine_output is None or args.engine_output.resolve() == args.reference_output.resolve():
+            parser.error("--compare needs --engine-output, another file than the reference")
         reference = read_json(args.reference_output)["results"]
         found = compare_results(cases, reference, read_json(args.engine_output)["results"], args.reference_label, args.engine_label)
         for line in found[:60]:

@@ -15,12 +15,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from scripts.verify_forecast import CASES_PATH, build_cases, main
+from scripts.verify_forecast import CASES_PATH, build_cases, compare_results, main
 
 ROOT = Path(__file__).resolve().parents[1]
-# SPY ... SGOV, the ids of the registry the matrix names; values are made up.
-SPREAD = {"SPY": 0.011, "VOO": 0.011, "QQQ": 0.016, "QQQM": 0.016, "QLD": 0.032, "SCHD": 0.010, "VDIGX": 0.009,
-          "GLD": 0.011, "GLDM": 0.011, "DVY": 0.011, "SGOV": 0.0001}
+# Exactly the assets the registry publishes, so that a case naming anything else fails here as it would on real data.
+ASSETS = list(json.loads((ROOT / "data" / "registry" / "assets.json").read_text(encoding="utf-8"))["assets"])
+SPREAD = {"QQQ": 0.016, "QQQM": 0.016, "QLD": 0.032, "SGOV": 0.0001}  # any other: 0.011
 
 
 def synthetic_dataset(seed: int = 130) -> dict:
@@ -42,7 +42,7 @@ def synthetic_dataset(seed: int = 130) -> dict:
         "schemaVersion": 1,
         "generatedAt": "synthetic",
         "dates": dates,
-        "assets": {asset: series(spread) for asset, spread in SPREAD.items()},
+        "assets": {asset: series(SPREAD.get(asset, 0.011)) for asset in ASSETS},
         "riskFree": {"returns": [None] + [0.0001] * (len(dates) - 1), "sourceId": "test", "sourceLabel": "test"},
         "fx": {"usdkrw": np.round(1100 * np.exp(np.cumsum(random.normal(0.00002, 0.005, len(dates)))), 2).tolist(), "sourceLabel": "test"},
         "cpi": {"months": ["2000-01"], "values": [100], "sourceLabel": "test", "seasonallyAdjusted": True},
@@ -62,6 +62,29 @@ def test_the_committed_cases_are_the_built_ones() -> None:
     assert json.loads(CASES_PATH.read_text(encoding="utf-8"))["cases"] == json.loads(json.dumps(build_cases()))
 
 
+def test_the_comparison_fails_on_what_it_must_not_accept(tmp_path: Path) -> None:
+    ok = {"status": "ok", "base": {"main": {"traces": [{"failedStep": 3}]}}}
+    survived = {"status": "ok", "base": {"main": {"traces": [{"failedStep": None}]}}}
+    cases = [{"id": "a", "expect": "ok"}]
+
+    def found(reference: dict, engine: dict, matrix: list = cases) -> str:
+        return "\n".join(compare_results(matrix, reference, engine, "py", "rust"))
+
+    assert found({"a": ok}, {"a": ok}) == ""
+    assert "empty" in found({}, {}, [])
+    assert "no rust outcome" in found({"a": ok}, {})
+    assert "without a case" in found({"a": ok}, {"a": ok, "b": ok})
+    assert "expects ok" in found({"a": {"status": "failure", "reason": "unknown_asset"}}, {"a": ok})
+    assert "rust against py" in found({"a": ok}, {"a": survived})
+    assert "no traced path failed" in found({"a": survived}, {"a": survived})
+    same = tmp_path / "same.json"
+    same.write_text("{}", encoding="utf-8")
+    for arguments in ([], ["--reference-output", str(same), "--engine-output", str(same)]):
+        with pytest.raises(SystemExit) as refused:
+            main(["--compare", *arguments])
+        assert refused.value.code == 2
+
+
 def test_native_and_wasm_agree_with_the_calculator_on_synthetic_data(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
     data, py, rust, wasm = (tmp_path / name for name in ("dataset.json", "py.json", "rust.json", "wasm.json"))
     data.write_text(json.dumps(synthetic_dataset()), encoding="utf-8")
@@ -69,7 +92,7 @@ def test_native_and_wasm_agree_with_the_calculator_on_synthetic_data(tmp_path: P
     run(["cargo", "run", "--release", "--locked", "-p", "pbl-engine", "--bin", "run_cases", "--",
          "--forecast", "--data", str(data), "--out", str(rust)])
     run(["node", "tools/build-wasm.mjs"])
-    run(["npx", "vitest", "run", "src/engine-client/scenarios/wasmForecastCases.test.ts"],
+    run(["npx", "--no-install", "vitest", "run", "src/engine-client/scenarios/wasmForecastCases.test.ts"],
         PBL_FORECAST_DATASET=str(data), PBL_FORECAST_WASM_OUTPUT=str(wasm))
     capsys.readouterr()
     codes = [

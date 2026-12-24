@@ -741,6 +741,11 @@ fn convert_results(cases_path: &Path, results_path: &Path, out_path: &Path) -> R
 
 fn run() -> Result<(), String> {
     if has_flag("forecast") {
+        if has_flag("full") || has_flag("from-results") {
+            return Err(String::from(
+                "--forecast cannot be combined with --full or --from-results",
+            ));
+        }
         return run_forecast_cases(
             &argument("cases", "data/verification/forecast_cases.json"),
             &argument("data", "public/data/dataset.json"),

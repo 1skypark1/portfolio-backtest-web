@@ -783,6 +783,94 @@
    }
   },
   {
+   "id": "rule_band_upper_limit_only",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 55,
+    "retirementAge": 48,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "invest",
+      "name": "투자자산",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "portfolio",
+       "weights": {
+        "SPY": 40,
+        "QQQ": 20,
+        "SCHD": 15,
+        "GLD": 15,
+        "SGOV": 10
+       },
+       "rebalance": {
+        "kind": "band",
+        "bandPct": 3,
+        "policy": "full"
+       },
+       "bounds": {
+        "SPY": {
+         "maxPct": 60
+        },
+        "QQQ": {
+         "maxPct": 40
+        },
+        "SCHD": {
+         "maxPct": 35
+        },
+        "GLD": {
+         "maxPct": 35
+        },
+        "SGOV": {
+         "maxPct": 30
+        }
+       }
+      }
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 4000000
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ]
+   },
+   "options": {
+    "paths": 200,
+    "seed": 20261224,
+    "tracePaths": [
+     0,
+     1,
+     2,
+     3,
+     57,
+     99
+    ]
+   }
+  },
+  {
    "id": "rule_calendar_bounds_unused",
    "expect": "ok",
    "plan": {
@@ -1290,7 +1378,7 @@
       "growth": {
        "kind": "portfolio",
        "weights": {
-        "DVY": 60,
+        "SCHD_ALT_DVY": 60,
         "VDIGX": 40
        },
        "rebalance": {
