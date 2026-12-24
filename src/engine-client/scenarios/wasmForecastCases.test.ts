@@ -1,4 +1,4 @@
-// The shipped wasm engine on the forecast case matrix (data/verification/forecast_cases.json, CONTRACT section 10).
+// The shipped wasm engine on the forecast case matrix (vectors/forecast-crosscheck/cases.json, CONTRACT section 10).
 //
 // It writes each outcome as the app receives it to `PBL_FORECAST_WASM_OUTPUT`. Nothing is compared here:
 // `scripts/verify_forecast.py --compare` does that against the independent calculator and the native engine, the same
@@ -17,7 +17,7 @@ import { mutated, type Mutation } from './caseMutations'
 
 declare const process: { env: Record<string, string | undefined>; stderr: { write(text: string): void } }
 
-const CASES_URL = new URL('../../../data/verification/forecast_cases.json', import.meta.url).pathname
+const CASES_URL = new URL('../../../vectors/forecast-crosscheck/cases.json', import.meta.url).pathname
 const OUTPUT = process.env.PBL_FORECAST_WASM_OUTPUT
 const DATASET = process.env.PBL_FORECAST_DATASET
 

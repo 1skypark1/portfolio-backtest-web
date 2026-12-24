@@ -5,7 +5,7 @@ Written from the contract text and the goldens in vectors/forecast, not from the
 points at an ambiguity or a bug. The sections below follow the order of section 10. Only what ticket #129 opens is
 computed (10.4 table); every other field is `unsupported_field`, and a later ticket opens its own entry of CLOSED.
 
-    python scripts/verify_forecast.py --write-cases   regenerate data/verification/forecast_cases.json from build_cases()
+    python scripts/verify_forecast.py --write-cases   regenerate vectors/forecast-crosscheck/cases.json from build_cases()
     python scripts/verify_forecast.py                 run the cases on public/data, write forecast_output_py.json
     python scripts/verify_forecast.py --compare --engine-output <file> --engine-label <name>
                                                       diff an engine's outcomes against the calculator's (10.15, 10.18 13);
@@ -41,7 +41,7 @@ from scripts.verify_engine import (  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 DATASET_PATH = ROOT / "public" / "data" / "dataset.json"
-CASES_PATH = ROOT / "data" / "verification" / "forecast_cases.json"
+CASES_PATH = ROOT / "vectors" / "forecast-crosscheck" / "cases.json"
 OUTPUT_PY_PATH = ROOT / "data" / "verification" / "forecast_output_py.json"
 OUTPUT_RUST_PATH = ROOT / "data" / "verification" / "forecast_output_rust.json"
 
