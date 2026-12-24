@@ -1,0 +1,904 @@
+#!/usr/bin/env python3
+"""Independent reference calculator for docs/CONTRACT.md section 10 (the forecast).
+
+Written from the contract text and the goldens in vectors/forecast, not from the engine, so that a disagreement
+points at an ambiguity or a bug. The sections below follow the order of section 10. Only what ticket #129 opens is
+computed (10.4 table); every other field is `unsupported_field`, and a later ticket opens its own entry of CLOSED.
+
+The month of section 10.6 is written twice: `simulate_path` walks one path in the contract's order and is the slow
+reading to check against; `simulate` walks all paths at once with numpy and is what `run_forecast` uses.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, Iterator
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+# Shared with the backtest calculator: the dataset checks and the section 4 pieces section 10 refers back to.
+from scripts.verify_engine import bounds_error, breached_assets, dataset_error, rule_error, target_holdings  # noqa: E402
+
+# Keys the contract declares and no ticket has opened yet (10.4 table), by path without indices.
+CLOSED = {
+    "options.scenarioIds": "#134",
+    "options.retirementSearch": "#132",
+    "options.cashflow": "#136",
+    "assets.costBasisKrw": "#133",
+    "tax": "#133",
+    "housing": "#135",
+    "scenarios": "#134",
+}
+NOTIONAL_EPSILON = 1e-10  # 10.6, a rebalance that moves no more than this share of the item did not happen
+SHORTFALL_LIMIT_KRW = 0.01  # 10.6 step 6
+WILSON_Z = 1.959963984540054
+MAX_MONEY = 1e13
+MASK = (1 << 64) - 1
+
+
+# ---------------------------------------------------------------- 10.4 failures and checks
+
+
+class Failure(Exception):
+    def __init__(self, reason: str, path: str | None, message: str = "", gaps: list[dict] | None = None):
+        super().__init__(f"{reason} {path} {message}")
+        self.outcome = {"status": "failure", "reason": reason, "path": path, "message": message or reason, "gaps": gaps or []}
+
+
+def is_number(value: Any) -> bool:
+    """A finite f64. A JSON integer too large for one is not a number here."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return abs(value) <= sys.float_info.max
+
+
+def refusal(check: Callable[..., str | None], *args: Any) -> str | None:
+    """A check of the backtest calculator. It raises on shapes and integers it does not expect; that is a refusal too."""
+    try:
+        return check(*args)
+    except (AttributeError, KeyError, TypeError, OverflowError) as error:
+        return f"unreadable: {error}"
+
+
+def is_whole(value: Any) -> bool:
+    return is_number(value) and (isinstance(value, int) or value.is_integer())
+
+
+Check = Callable[[Any, str], None]
+
+
+@dataclass
+class Field:
+    name: str
+    check: Check
+    optional: bool = False
+
+
+def check_object(value: Any, path: str, fields: list[Field], reason: str = "invalid_plan", closed_as: str | None = None) -> None:
+    """Declared fields in order (absent, form, range, relation), then unknown keys in input order (10.4 step 4).
+
+    `path` is the object's own path ("" for the plan); `closed_as` is its key in CLOSED when that differs.
+    """
+    if not isinstance(value, dict):
+        raise Failure(reason, path, "not an object")
+    prefix = f"{path}." if path else ""
+    closed_prefix = f"{closed_as}." if closed_as is not None else prefix
+    for field in fields:
+        where = prefix + field.name
+        if field.name not in value:
+            if not field.optional:
+                raise Failure(reason, where, "missing")
+            continue
+        if closed_prefix + field.name in CLOSED:
+            raise Failure("unsupported_field", where, f"opened by {CLOSED[closed_prefix + field.name]}")
+        field.check(value[field.name], where)
+    declared = {field.name for field in fields}
+    for key in value:
+        if key not in declared:
+            raise Failure(reason, prefix + key, "unknown key")
+
+
+def require(ok: bool, path: str, message: str, reason: str = "invalid_plan") -> None:
+    if not ok:
+        raise Failure(reason, path, message)
+
+
+def number_in(low: float, high: float, *, low_open: bool = False) -> Check:
+    def check(value: Any, path: str) -> None:
+        require(is_number(value), path, "not a finite number")
+        require((value > low if low_open else value >= low) and value <= high, path, f"outside {low}..{high}")
+
+    return check
+
+
+def whole_in(low: int, high: int, reason: str = "invalid_plan") -> Check:
+    def check(value: Any, path: str) -> None:
+        require(is_whole(value), path, "not a whole number", reason)
+        require(low <= value <= high, path, f"outside {low}..{high}", reason)
+
+    return check
+
+
+money = number_in(0, MAX_MONEY)
+annual_rate = number_in(-50, 50)
+
+
+def text(value: Any, path: str) -> None:
+    require(isinstance(value, str), path, "not a string")
+
+
+def one_of(*allowed: str, open_now: tuple[str, ...] | None = None) -> Check:
+    def check(value: Any, path: str) -> None:
+        require(isinstance(value, str) and value in allowed, path, f"not one of {allowed}")
+        if open_now is not None and value not in open_now:
+            raise Failure("unsupported_field", path, f"{value} is not implemented yet")
+
+    return check
+
+
+def unchecked(value: Any, path: str) -> None:
+    """For a field that is in CLOSED: it is refused before its value is looked at."""
+
+
+def unique_id(seen: set[str]) -> Check:
+    def check(value: Any, path: str) -> None:
+        require(isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", value) is not None, path, "not an id")
+        require(value not in seen, path, "duplicate id")
+        seen.add(value)
+
+    return check
+
+
+def check_array(value: Any, path: str, limit: int, element: Callable[[Any, str, int], None]) -> None:
+    require(isinstance(value, list), path, "not an array")
+    require(len(value) <= limit, path, f"more than {limit}")
+    for i, item in enumerate(value):
+        element(item, f"{path}[{i}]", i)
+
+
+def check_options(options: Any) -> None:
+    """10.4 step 2."""
+    reason = "invalid_options"
+
+    def trace_paths(value: Any, path: str) -> None:
+        require(isinstance(value, list), path, "not an array", reason)
+        require(len(value) <= 100, path, "more than 100", reason)
+        seen: set[int] = set()
+        for i, number in enumerate(value):
+            whole_in(0, int(options["paths"]) - 1, reason)(number, f"{path}[{i}]")
+            require(number not in seen, f"{path}[{i}]", "duplicate", reason)
+            seen.add(number)
+
+    check_object(options, "options", [
+        Field("paths", whole_in(1, 20000, reason)),
+        Field("seed", whole_in(0, 2**53 - 1, reason)),
+        Field("scenarioIds", unchecked, optional=True),
+        Field("retirementSearch", unchecked, optional=True),
+        Field("cashflow", unchecked, optional=True),
+        Field("tracePaths", trace_paths, optional=True),
+    ], reason=reason, closed_as="options")
+
+
+def check_version(plan: Any) -> None:
+    """10.4 step 3."""
+    require(isinstance(plan, dict), "", "not an object")
+    require(plan.get("kind") == "life-plan", "kind", "not a life plan")
+    version = plan.get("schemaVersion")
+    require("schemaVersion" in plan and is_whole(version), "schemaVersion", "not a whole number")
+    if version != 1:
+        raise Failure("unsupported_version", "schemaVersion")
+
+
+def check_growth(value: Any, path: str, dataset: dict) -> None:
+    require(isinstance(value, dict), path, "not an object")
+    one_of("portfolio", "proxy", "fixed", open_now=("portfolio",))(value.get("kind"), f"{path}.kind")
+
+    # Each of the three has its own reason and a path that stops at its name (10.4, 10.18 6).
+    weights = value.get("weights")
+    where = f"{path}.weights"
+    require(isinstance(weights, dict), where, "not an object", "invalid_weights")
+    require(all(is_number(w) and w >= 0 for w in weights.values()), where, "a weight is not a non-negative number", "invalid_weights")
+    held = {asset: w for asset, w in weights.items() if w > 0}
+    require(bool(held), where, "no positive weight", "invalid_weights")
+    require(abs(sum_in_order(weights.values()) - 100) <= 1e-9, where, "weights do not add up to 100", "invalid_weights")
+    for asset in held:
+        require(asset in dataset["assets"], f"{where}.{asset}", "not in the dataset", "unknown_asset")
+
+    rule = value.get("rebalance")
+    where = f"{path}.rebalance"
+    error = refusal(rule_error, rule)
+    require(error is None, where, error or "", "invalid_rule")
+    extra = {"calendar": ("period",), "interval": ("months",), "band": ("bandPct", "policy"), "composite": ("bandPct", "policy")}
+    require(set(rule) <= {"kind", *extra.get(rule["kind"], ())}, where, "unknown key in the rule", "invalid_rule")
+
+    error = refusal(bounds_error, value, held)
+    require(error is None, f"{path}.bounds", error or "", "invalid_bounds")
+
+    for key in value:
+        require(key in ("kind", "weights", "rebalance", "bounds"), f"{path}.{key}", "unknown key")
+
+
+def check_plan(plan: dict, dataset: dict) -> None:
+    """10.4 step 4, in the declared order of 10.2."""
+
+    def as_of(value: Any, path: str) -> None:
+        require(isinstance(value, str) and re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", value) is not None, path, "not YYYY-MM")
+        require("2000-01" <= value <= "2100-12", path, "outside 2000-01..2100-12")
+
+    def end_age(value: Any, path: str) -> None:
+        whole_in(0, 120)(value, path)
+        require(value > plan["currentAge"], path, "not after currentAge")
+
+    def retirement_age(value: Any, path: str) -> None:
+        whole_in(0, 120)(value, path)
+        require(plan["currentAge"] <= value <= plan["endAge"], path, "outside currentAge..endAge")
+
+    asset_ids: set[str] = set()
+
+    def asset(item: Any, path: str, index: int) -> None:
+        if index > 0:
+            raise Failure("unsupported_field", path, "more than one asset is opened by #131")
+        require(isinstance(item, dict), path, "not an object")
+        # `accessAge` and `contribution` belong to a pension, so on an investment they are unknown keys (10.18 11).
+        check_object(item, path, [
+            Field("id", unique_id(asset_ids)),
+            Field("name", text),
+            Field("kind", one_of("investment", "pension", open_now=("investment",))),
+            Field("amountKrw", money),
+            Field("growth", lambda value, where: check_growth(value, where, dataset)),
+            Field("costBasisKrw", unchecked, optional=True),
+        ], closed_as="assets")
+
+    def surplus(value: Any, path: str) -> None:
+        require(any(a["id"] == value and a["kind"] == "investment" for a in plan["assets"]), path, "not an investment asset")
+
+    def flows(kind_field: bool) -> Check:
+        def check(value: Any, path: str) -> None:
+            seen: set[str] = set()
+
+            def element(item: Any, where: str, index: int) -> None:
+                def bound(age: Any, at: str) -> None:
+                    if age != "retirement":
+                        whole_in(0, 120)(age, at)
+
+                def until(age: Any, at: str) -> None:
+                    bound(age, at)
+                    if "from" not in item:
+                        return
+                    start = item["from"]
+                    if age == "retirement" or start == "retirement":
+                        require(not (age == start), at, "from and to are both retirement")
+                    else:
+                        require(age > start, at, "not after from")
+
+                check_object(item, where, [
+                    Field("id", unique_id(seen)),
+                    Field("name", text),
+                    *([Field("kind", one_of("work", "pension", "other"))] if kind_field else []),
+                    Field("monthlyKrw", money),
+                    Field("growthPct", annual_rate, optional=True),
+                    Field("from", bound, optional=True),
+                    Field("to", until, optional=True),
+                ])
+
+            check_array(value, path, 50, element)
+
+        return check
+
+    check_object(plan, "", [
+        Field("kind", unchecked),
+        Field("schemaVersion", unchecked),
+        Field("asOf", as_of),
+        Field("currentAge", whole_in(0, 119)),
+        Field("currentAgeMonths", whole_in(0, 11)),
+        Field("endAge", end_age),
+        Field("retirementAge", retirement_age),
+        Field("inflationPct", annual_rate),
+        Field("returnAdjustPct", number_in(-20, 20)),
+        Field("successThresholdPct", number_in(0, 100, low_open=True)),
+        Field("fiMultiple", number_in(0, 1000, low_open=True)),
+        Field("cash", lambda value, path: check_object(value, path, [Field("amountKrw", money), Field("annualRatePct", annual_rate)])),
+        Field("assets", lambda value, path: check_array(value, path, 20, asset)),
+        Field("surplusAssetId", surplus, optional=True),
+        Field("monthlyInvestment", lambda value, path: check_object(value, path, [Field("amountKrw", money), Field("growthPct", annual_rate, optional=True)]), optional=True),
+        Field("incomes", flows(kind_field=True)),
+        Field("expenses", flows(kind_field=False)),
+        Field("tax", unchecked, optional=True),
+        Field("housing", unchecked, optional=True),
+        Field("scenarios", unchecked, optional=True),
+    ])
+
+
+# ---------------------------------------------------------------- 10.5 material and draws
+
+
+def sum_in_order(values) -> float:
+    """10.15: sums run front to back. `sum` would compensate on newer Pythons and round differently."""
+    total = 0.0
+    for value in values:
+        total += value
+    return total
+
+
+def month_index(month: str) -> int:
+    return int(month[:4]) * 12 + int(month[5:7]) - 1
+
+
+def month_name(index: int) -> str:
+    return f"{index // 12:04d}-{index % 12 + 1:02d}"
+
+
+@dataclass
+class Material:
+    months: list[str]
+    growth: dict[str, np.ndarray]  # asset -> won-free total return factor of each material month
+    fx: np.ndarray  # E of each material month; ones when the plan uses no asset
+
+
+def used_assets(plan: dict) -> list[str]:
+    used: list[str] = []
+    for item in plan["assets"]:
+        for asset, weight in item["growth"]["weights"].items():
+            if weight > 0 and asset not in used:
+                used.append(asset)
+    return used
+
+
+def build_material(dataset: dict, plan: dict) -> Material:
+    dates = dataset["dates"]
+    rows: dict[int, list[int]] = {}
+    for i, date in enumerate(dates):
+        rows.setdefault(month_index(date), []).append(i)
+    first, last = month_index(dates[0]), month_index(dates[-1])
+    if any(month not in rows for month in range(first, last + 1)) or last - first - 1 < 1:
+        raise Failure("insufficient_history", None, "no complete month, or a month without sessions")
+    months = list(range(first + 1, last))
+
+    used = used_assets(plan)
+    gaps: list[dict] = []
+    for asset in used:
+        returns = dataset["assets"][asset]["returns"]
+        missing = [i for month in months for i in rows[month] if returns[i] is None]
+        runs: list[list[int]] = []
+        for i in missing:
+            if runs and runs[-1][-1] == i - 1:
+                runs[-1].append(i)
+            else:
+                runs.append([i])
+        gaps += [{"series": "asset", "id": asset, "start": dates[run[0]], "end": dates[run[-1]], "days": len(run)} for run in runs]
+    usdkrw = dataset["fx"]["usdkrw"]
+    if used:
+        for month in [first, *months]:
+            end = rows[month][-1]
+            if usdkrw[end] is None:
+                gaps.append({"series": "fx", "id": "usdkrw", "start": dates[end], "end": dates[end], "days": 1})
+    if gaps:
+        raise Failure("null_gap", None, "the material has empty values", gaps)
+
+    growth = {}
+    for asset in used:
+        returns = dataset["assets"][asset]["returns"]
+        factors = []
+        for month in months:
+            factor = 1.0
+            for i in rows[month]:
+                factor *= 1 + returns[i]
+            factors.append(factor)
+        growth[asset] = np.array(factors)
+    fx = np.array([usdkrw[rows[month][-1]] / usdkrw[rows[month - 1][-1]] if used else 1.0 for month in months], dtype=float)
+    return Material([month_name(month) for month in months], growth, fx)
+
+
+def draw(seed: int, path: int, block: int, months: int) -> int:
+    """The first material month of one block of one path (SplitMix64 used as a counter)."""
+    z = (seed + (1024 * path + block + 1) * 0x9E3779B97F4A7C15) & MASK
+    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & MASK
+    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & MASK
+    return ((z ^ (z >> 31)) * months) >> 64
+
+
+# ---------------------------------------------------------------- 10.3 time, ages, raises
+
+
+@dataclass
+class Item:
+    assets: list[str]  # held assets (weight above 0) in input order
+    weights: list[float]  # target shares of those assets
+    amount: float
+    rule: dict
+    limits: list[tuple[float | None, float | None]]
+
+
+@dataclass
+class Context:
+    """Everything about a plan that does not depend on the path."""
+
+    material: Material
+    seed: int
+    paths: int
+    m0: int
+    horizon: int  # T
+    as_of: int  # month index of asOf
+    items: list[Item]
+    cash: float
+    cash_factor: float
+    inflow: list[float]  # I of each step, index 0 unused
+    outflow: list[float]  # O of each step
+    investment_cap: list[float]  # monthlyInvestment of each step, infinity without it
+    price: list[float]  # P(t) of each point
+    blocks: list[list[int]]  # s of each block of each path
+
+    def material_at(self, path: int, step: int) -> int:
+        return (self.blocks[path][(step - 1) // 12] + (step - 1) % 12) % len(self.material.months)
+
+    def calendar_month(self, step: int) -> int:
+        return (self.as_of + step) % 12 + 1
+
+
+def monthly_factor(annual_pct: float) -> float:
+    return (1 + annual_pct / 100) ** (1 / 12)
+
+
+def build_context(plan: dict, options: dict, material: Material) -> Context:
+    m0 = 12 * int(plan["currentAge"]) + int(plan["currentAgeMonths"])
+    horizon = 12 * int(plan["endAge"]) - m0
+    retirement_step = max(1, 12 * int(plan["retirementAge"]) - m0 + 1)
+    price = [(1 + plan["inflationPct"] / 100) ** (t / 12) for t in range(horizon + 1)]
+
+    def step_of(bound: Any) -> int:
+        return retirement_step if bound == "retirement" else 12 * int(bound) - m0 + 1
+
+    def raised(entry: dict, amount_key: str, t: int) -> float:
+        level = (1 + entry["growthPct"] / 100) ** (t / 12) if "growthPct" in entry else price[t]
+        return entry[amount_key] * level
+
+    def present(entry: dict, t: int) -> bool:
+        if "from" in entry and t < step_of(entry["from"]):
+            return False
+        if "to" in entry and t >= step_of(entry["to"]):
+            return False
+        return entry.get("kind") != "work" or t < retirement_step
+
+    def total(entries: list[dict], t: int) -> float:
+        return sum_in_order(raised(entry, "monthlyKrw", t) for entry in entries if present(entry, t))
+
+    items = []
+    for item in plan["assets"]:
+        growth = item["growth"]
+        weights = growth["weights"]
+        everything = sum_in_order(weights.values())
+        held = [asset for asset, weight in weights.items() if weight > 0]
+        bounds = growth.get("bounds") or {}
+        limits = []
+        for asset in held:
+            entry = bounds.get(asset) or {}
+            limits.append(tuple(None if entry.get(side) is None else entry[side] / 100 for side in ("minPct", "maxPct")))
+        items.append(Item(held, [weights[a] / everything for a in held], float(item["amountKrw"]), growth["rebalance"], limits))
+
+    cap = plan.get("monthlyInvestment")
+    seed, paths = int(options["seed"]), int(options["paths"])
+    n = len(material.months)
+    return Context(
+        material=material,
+        seed=seed,
+        paths=paths,
+        m0=m0,
+        horizon=horizon,
+        as_of=month_index(plan["asOf"]),
+        items=items,
+        cash=float(plan["cash"]["amountKrw"]),
+        cash_factor=monthly_factor(plan["cash"]["annualRatePct"]),
+        inflow=[0.0, *(total(plan["incomes"], t) for t in range(1, horizon + 1))],
+        outflow=[0.0, *(total(plan["expenses"], t) for t in range(1, horizon + 1))],
+        investment_cap=[0.0, *(math.inf if cap is None else raised(cap, "amountKrw", t) for t in range(1, horizon + 1))],
+        price=price,
+        blocks=[[draw(seed, k, b, n) for b in range(math.ceil(horizon / 12))] for k in range(paths)],
+    )
+
+
+# ---------------------------------------------------------------- 10.6 one month
+
+
+def price_factor(ctx: Context, asset: str, month: int, adjust_pct: float) -> float:
+    """F of one ETF for one material month: G, the exchange rate, and the adjustment (never on SGOV)."""
+    factor = ctx.material.growth[asset][month] * ctx.material.fx[month]
+    return factor if asset == "SGOV" else factor * monthly_factor(adjust_pct)
+
+
+def rebalance_due(rule: dict, step: int, calendar_month: int) -> str:
+    """'full' restores the target, 'band' checks the bounds, '' does nothing (10.6 table)."""
+    kind = rule["kind"]
+    if kind == "calendar":
+        months = {"monthly": range(1, 13), "quarterly": (3, 6, 9, 12), "semiannual": (6, 12), "annual": (12,)}
+        return "full" if calendar_month in months[rule["period"]] else ""
+    if kind == "interval":
+        return "full" if step % int(rule["months"]) == 0 else ""
+    if kind == "band":
+        return "band"
+    if kind == "composite":
+        return "full" if calendar_month in (6, 12) else "band"
+    return ""
+
+
+@dataclass
+class State:
+    """Point t. In `simulate_path` the numbers are floats; in `simulate` each is an array over the paths."""
+
+    step: int
+    cash: Any
+    holdings: list  # per item, per held asset
+    principal: list  # per item
+    failed_step: Any  # 0 while the path has not failed
+
+
+def initial_holdings(item: Item) -> list[float]:
+    return [item.amount * weight for weight in item.weights]
+
+
+def simulate_path(ctx: Context, path: int, adjust_pct: float) -> Iterator[State]:
+    """One path, one step at a time, in the order of 10.6."""
+    cash = ctx.cash
+    holdings = [initial_holdings(item) for item in ctx.items]
+    principal = [item.amount for item in ctx.items]
+    failed_step = 0
+
+    def state(t: int) -> State:
+        return State(t, cash, [list(h) for h in holdings], list(principal), failed_step)
+
+    yield state(0)
+    for t in range(1, ctx.horizon + 1):
+        if failed_step:
+            yield state(t)
+            continue
+        month = ctx.material_at(path, t)
+        # 1. returns
+        cash *= ctx.cash_factor
+        for i, item in enumerate(ctx.items):
+            holdings[i] = [h * float(price_factor(ctx, asset, month, adjust_pct)) for h, asset in zip(holdings[i], item.assets)]
+        # 2, 3. money in and out
+        left = ctx.inflow[t] - ctx.outflow[t]
+        if left >= 0:
+            # 4. invest up to the cap into the first investment item, the rest stays cash
+            if ctx.items:
+                bought = min(ctx.investment_cap[t], left)
+                holdings[0] = [h + bought * w for h, w in zip(holdings[0], ctx.items[0].weights)]
+                principal[0] += bought
+                left -= bought
+            cash += left
+        else:
+            # 5. cash, then the investment items
+            short = -left
+            used = min(cash, short)
+            cash -= used
+            short -= used
+            for i in range(len(ctx.items)):
+                value = sum_in_order(holdings[i])
+                if short <= 0 or value <= 0:
+                    continue
+                if value <= short:
+                    short -= value
+                    holdings[i] = [0.0] * len(holdings[i])
+                    principal[i] = 0.0
+                else:
+                    kept = 1 - short / value
+                    holdings[i] = [h * kept for h in holdings[i]]
+                    principal[i] *= kept
+                    short = 0.0
+            # 6. failure
+            if short > SHORTFALL_LIMIT_KRW:
+                failed_step = t
+                cash = 0.0
+                holdings = [[0.0] * len(h) for h in holdings]
+                principal = [0.0] * len(principal)
+                yield state(t)
+                continue
+        # 7. rebalance
+        for i, item in enumerate(ctx.items):
+            value = sum_in_order(holdings[i])
+            due = rebalance_due(item.rule, t, ctx.calendar_month(t))
+            if value <= 0 or not due:
+                continue
+            breached = None
+            if due == "band":
+                breached = breached_assets(item.weights, holdings[i], 0.0, item.rule["bandPct"], item.limits)
+                if not breached:
+                    continue
+                if item.rule["policy"] == "full":
+                    breached = None
+            after = target_holdings(item.weights, holdings[i], breached, value)
+            if sum_in_order(abs(a - h) for a, h in zip(after, holdings[i])) > NOTIONAL_EPSILON * value:
+                holdings[i] = after
+        yield state(t)
+
+
+def rebalanced(item: Item, holdings: np.ndarray, step: int, calendar_month: int) -> np.ndarray:
+    """Step 7 for every path at once; `holdings` is paths x assets."""
+    due = rebalance_due(item.rule, step, calendar_month)
+    if not due:
+        return holdings
+    value = np.zeros(len(holdings))
+    for a in range(len(item.weights)):
+        value = value + holdings[:, a]
+    alive = value > 0
+    weights = np.array(item.weights)
+    target = value[:, None] * weights
+    after = target
+    if due == "band":
+        share = holdings / np.where(alive, value, 1.0)[:, None]
+        band = item.rule["bandPct"] / 100
+        breached = np.zeros(holdings.shape, dtype=bool)
+        for a, (low, high) in enumerate(item.limits):
+            if low is None and high is None:
+                breached[:, a] = np.abs(share[:, a] - weights[a]) > band
+            else:
+                above = share[:, a] > high if high is not None else share[:, a] - weights[a] > band
+                below = share[:, a] < low if low is not None else weights[a] - share[:, a] > band
+                breached[:, a] = above | below
+        alive = alive & breached.any(axis=1)
+        if item.rule["policy"] == "partial":
+            kept_value = np.zeros(len(holdings))
+            taken = np.zeros(len(holdings))
+            for a in range(len(item.weights)):
+                kept_value = kept_value + np.where(breached[:, a], 0.0, holdings[:, a])
+                taken = taken + np.where(breached[:, a], target[:, a], 0.0)
+            shared = holdings * (value - taken)[:, None] / np.where(kept_value > 0, kept_value, 1.0)[:, None]
+            after = np.where(breached | (kept_value <= 0)[:, None], target, shared)
+    traded = np.zeros(len(holdings))
+    for a in range(len(item.weights)):
+        traded = traded + np.abs(after[:, a] - holdings[:, a])
+    moved = alive & (traded > NOTIONAL_EPSILON * value)
+    return np.where(moved[:, None], after, holdings)
+
+
+def simulate(ctx: Context, adjust_pct: float) -> Iterator[State]:
+    """All paths together. A failed path is computed on and zeroed, which leaves it at zero for good."""
+    paths = ctx.paths
+    cash = np.full(paths, ctx.cash)
+    holdings = [np.tile(initial_holdings(item), (paths, 1)) for item in ctx.items]
+    principal = [np.full(paths, item.amount) for item in ctx.items]
+    failed_step = np.zeros(paths, dtype=np.int64)
+    factors = [np.array([[price_factor(ctx, asset, m, adjust_pct) for asset in item.assets] for m in range(len(ctx.material.months))]) for item in ctx.items]
+    starts = np.array(ctx.blocks, dtype=np.int64)
+
+    yield State(0, cash, holdings, principal, failed_step)
+    for t in range(1, ctx.horizon + 1):
+        month = (starts[:, (t - 1) // 12] + (t - 1) % 12) % len(ctx.material.months)
+        cash = cash * ctx.cash_factor
+        holdings = [h * factor[month] for h, factor in zip(holdings, factors)]
+        principal = list(principal)
+        left = ctx.inflow[t] - ctx.outflow[t]
+        short = np.zeros(paths)
+        if left >= 0:
+            if ctx.items:
+                bought = min(ctx.investment_cap[t], left)
+                holdings[0] = holdings[0] + bought * np.array(ctx.items[0].weights)
+                principal[0] = principal[0] + bought
+                left -= bought
+            cash = cash + left
+        else:
+            short = np.full(paths, -left)
+            used = np.minimum(cash, short)
+            cash = cash - used
+            short = short - used
+            for i, item in enumerate(ctx.items):
+                value = np.zeros(paths)
+                for a in range(len(item.assets)):
+                    value = value + holdings[i][:, a]
+                selling = (short > 0) & (value > 0)
+                everything = selling & (value <= short)
+                kept = np.where(everything, 0.0, np.where(selling, 1 - short / np.where(value > 0, value, 1.0), 1.0))
+                holdings[i] = holdings[i] * kept[:, None]
+                principal[i] = principal[i] * kept
+                short = np.where(everything, short - value, np.where(selling, 0.0, short))
+        failed_step = np.where((failed_step == 0) & (short > SHORTFALL_LIMIT_KRW), t, failed_step)
+        alive = failed_step == 0
+        cash = np.where(alive, cash, 0.0)
+        holdings = [np.where(alive[:, None], h, 0.0) for h in holdings]
+        principal = [np.where(alive, c, 0.0) for c in principal]
+        holdings = [rebalanced(item, h, t, ctx.calendar_month(t)) for item, h in zip(ctx.items, holdings)]
+        yield State(t, cash, holdings, principal, failed_step)
+
+
+# ---------------------------------------------------------------- 10.10, 10.11 results
+
+
+def bands(values: np.ndarray) -> dict[str, float]:
+    ordered = np.sort(values)
+    result = {}
+    for p in (5, 25, 50, 75, 95):
+        h = (len(ordered) - 1) * p
+        low, rest = h // 100, h % 100
+        value = ordered[low] if rest == 0 else ordered[low] + rest / 100 * (ordered[low + 1] - ordered[low])
+        result[f"p{p}"] = float(value)
+    return result
+
+
+def probability(successes: int, paths: int) -> dict[str, Any]:
+    q, z, n = successes / paths, WILSON_Z, paths
+    d = 1 + z * z / n
+    middle = (q + z * z / (2 * n)) / d
+    half = z / d * math.sqrt(q * (1 - q) / n + z * z / (4 * n * n))
+    return {"successes": successes, "paths": paths, "value": q, "low95": max(0.0, middle - half), "high95": min(1.0, middle + half)}
+
+
+def run_once(ctx: Context, adjust_pct: float, trace_paths: list[int] | None) -> dict[str, Any]:
+    traces = [
+        {
+            "path": k,
+            "blockStarts": list(ctx.blocks[k]),
+            "failedStep": None,
+            "steps": [],
+        }
+        for k in trace_paths or []
+    ]
+    rows = []
+    for state in simulate(ctx, adjust_pct):
+        t = state.step
+        investment = np.zeros(ctx.paths)
+        principal = np.zeros(ctx.paths)
+        values = []  # of each item, the sum of its assets
+        for holdings, paid_in in zip(state.holdings, state.principal):
+            value = np.zeros(ctx.paths)
+            for a in range(holdings.shape[1]):
+                value = value + holdings[:, a]
+            values.append(value)
+            investment = investment + value
+            principal = principal + paid_in
+        total = state.cash + investment  # #131 adds pensions, #135 homes and deposits
+        if t == 0 or (ctx.m0 + t) % 12 == 0:
+            rows.append({
+                "step": t,
+                "month": month_name(ctx.as_of + t),
+                "ageMonths": ctx.m0 + t,
+                "priceLevel": ctx.price[t],
+                "failedPaths": int(np.count_nonzero(state.failed_step)),
+                "spendableKrw": bands(total),
+                "investmentKrw": bands(investment),
+                "principalKrw": bands(principal),
+                "netWorthKrw": bands(total),
+            })
+        for trace in traces:
+            k = trace["path"]
+            if trace["failedStep"] is not None:
+                continue
+            failed = int(state.failed_step[k])
+            trace["failedStep"] = failed or None
+            trace["steps"].append({
+                "step": t,
+                "material": None if t == 0 else ctx.material.months[ctx.material_at(k, t)],
+                "inflowKrw": ctx.inflow[t],
+                "outflowKrw": ctx.outflow[t],
+                "taxKrw": 0.0,
+                "cashKrw": float(state.cash[k]),
+                "assetsKrw": [float(value[k]) for value in values],
+                "spendableKrw": float(total[k]),
+                "netWorthKrw": float(total[k]),
+            })
+    run: dict[str, Any] = {"success": probability(int(np.count_nonzero(state.failed_step == 0)), ctx.paths), "rows": rows}
+    if trace_paths is not None:
+        run["traces"] = traces
+    return run
+
+
+def warnings_for(ctx: Context, plan: dict) -> list[dict]:
+    codes = []
+    if len(ctx.material.months) < 120:
+        codes.append(("short_history", "the material is shorter than 120 months"))
+    rules = [item.rule["kind"] for item in ctx.items]
+    if "band" in rules:
+        codes.append(("band_month_end", "the band is checked at month ends"))
+    if "composite" in rules:
+        codes.append(("composite_month_end", "the composite rule is moved to month ends"))
+    # READING: `bounds` with no limit in it ({} or {"A": {}}) has no effect and does not warn (section 4, 해석 확정 12).
+    if any(rule not in ("band", "composite") and any(x is not None for pair in item.limits for x in pair) for rule, item in zip(rules, ctx.items)):
+        codes.append(("bounds_unused", "bounds have no effect with this rule"))
+    return [{"code": code, "message": message} for code, message in codes]
+
+
+def all_finite(value: Any) -> bool:
+    if isinstance(value, dict):
+        return all(all_finite(v) for v in value.values())
+    if isinstance(value, list):
+        return all(all_finite(v) for v in value)
+    return not isinstance(value, float) or math.isfinite(value)
+
+
+def run_forecast(dataset: Any, plan: Any, options: Any) -> dict[str, Any]:
+    """CONTRACT 10: the whole outcome, a result or the first failure in the order of 10.4."""
+    try:
+        error = refusal(dataset_error, dataset)
+        if error is not None:
+            raise Failure("invalid_dataset", None, error)
+        check_options(options)
+        check_version(plan)
+        check_plan(plan, dataset)
+        with np.errstate(over="ignore", invalid="ignore"):
+            material = build_material(dataset, plan)
+            ctx = build_context(plan, options, material)
+            trace_paths = [int(k) for k in options["tracePaths"]] if "tracePaths" in options else None
+            result = {
+                "status": "ok",
+                "paths": ctx.paths,
+                "seed": ctx.seed,
+                "material": {"firstMonth": material.months[0], "lastMonth": material.months[-1], "months": len(material.months)},
+                "base": {
+                    "status": "ok",
+                    "scenarioId": None,
+                    "main": run_once(ctx, plan["returnAdjustPct"], trace_paths),
+                    "lowered": run_once(ctx, plan["returnAdjustPct"] - 2, trace_paths),
+                    "warnings": warnings_for(ctx, plan),
+                },
+                "scenarios": [],
+            }
+        if not all_finite(result):
+            raise Failure("non_finite_result", None)
+        return result
+    except Failure as failure:
+        return failure.outcome
+
+
+# ---------------------------------------------------------------- 10.15 comparison
+
+# Compared exactly whatever their JSON spelling (10.15, 10.18 13).
+EXACT_NUMBERS = frozenset(
+    "step path paths seed months ageMonths failedPaths failedStep successes purchaseShortfallPaths reachedPaths "
+    "p25Step p50Step p75Step earliestAge age year days blockStarts".split()
+)
+
+
+def differences(expected: Any, actual: Any, *, subset: bool = True) -> list[str]:
+    """Where `actual` departs from `expected` under 10.15. With `subset`, keys `expected` leaves out are ignored (goldens).
+
+    A failure's `message` is never compared, nor `gaps` against a golden; warnings are a set of codes.
+    """
+    found: list[str] = []
+
+    def walk(e: Any, a: Any, where: str, field: str, money_below: bool) -> None:
+        if isinstance(e, dict):
+            if not isinstance(a, dict):
+                found.append(f"{where}: {a!r} is not an object")
+                return
+            if not subset and set(e) != set(a):
+                found.append(f"{where}: keys {sorted(set(e) ^ set(a))} are on one side only")
+            for key, value in e.items():
+                if key == "message" or (key == "gaps" and subset):
+                    continue
+                if key not in a:
+                    found.append(f"{where}.{key}: missing")
+                elif key == "warnings":
+                    codes = [{w["code"] for w in side} for side in (value, a[key])]
+                    if codes[0] != codes[1]:
+                        found.append(f"{where}.{key}: {sorted(codes[1])} != {sorted(codes[0])}")
+                else:
+                    # The five percentile keys carry no meaning of their own; they take their parent's.
+                    percentile = re.fullmatch(r"p\d+", key) is not None
+                    walk(value, a[key], f"{where}.{key}", field if percentile else key, money_below or key.endswith("Krw"))
+        elif isinstance(e, list):
+            if not isinstance(a, list) or len(a) != len(e):
+                found.append(f"{where}: length differs")
+                return
+            for i, (left, right) in enumerate(zip(e, a)):
+                walk(left, right, f"{where}[{i}]", field, money_below)
+        elif is_number(e):
+            if not is_number(a):
+                found.append(f"{where}: {a!r} != {e!r}")
+                return
+            if field in EXACT_NUMBERS:
+                limit = 0.0
+            elif money_below:
+                limit = max(0.01, 1e-9 * abs(e))
+            else:
+                limit = 1e-9 * max(1.0, abs(e))
+            if not abs(a - e) <= limit:
+                found.append(f"{where}: {a!r} != {e!r}")
+        elif type(e) is not type(a) or e != a:
+            found.append(f"{where}: {a!r} != {e!r}")
+
+    walk(expected, actual, "$", "", False)
+    return found
