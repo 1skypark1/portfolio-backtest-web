@@ -556,8 +556,13 @@ fn the_search_is_every_candidate_run_on_its_own_with_tax() {
     let mut searched = options.clone();
     searched["retirementSearch"] = json!(true);
     let mut mixed = 0;
-    for (name, rule) in rules() {
+    // Born mid-year, a retirement falls in July: the gains realised since January are part of the shared walk.
+    for ((name, rule), months) in rules()
+        .into_iter()
+        .flat_map(|rule| [(rule.clone(), 0), (rule, 5)])
+    {
         let mut p = busy(rule);
+        p["currentAgeMonths"] = json!(months);
         p["incomes"][0]["monthlyKrw"] = json!(2_500_000);
         let result = run(&data, &p, &searched);
         assert_eq!(result["status"], "ok", "{name}: {result}");

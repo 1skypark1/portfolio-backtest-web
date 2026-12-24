@@ -807,7 +807,27 @@ fn search_plans() -> Vec<(&'static str, Value)> {
             ]),
         )
     };
+    // Tax on (#133), born mid-year: the gains realised since January and every cost basis are part of the shared
+    // walk.
+    let taxed = |mut plan: Value| {
+        plan["currentAgeMonths"] = json!(5);
+        plan["tax"] = json!({ "capitalGainsPct": 22, "deductionKrw": 2_500_000, "withholdingPct": 15, "pensionPct": 5.5 });
+        plan
+    };
+    let monthly = json!({ "kind": "calendar", "period": "monthly" });
+    let taxed_pensions = taxed(pensions.clone());
+    let taxed_rebalanced = taxed(with(
+        with(
+            base(monthly, true),
+            "/assets/0/amountKrw",
+            json!(600_000_000),
+        ),
+        "/incomes/0/monthlyKrw",
+        json!(2_500_000),
+    ));
     vec![
+        ("taxed-pensions", taxed_pensions),
+        ("taxed-rebalanced", taxed_rebalanced),
         ("revived", revived(60)),
         ("revived-short", revived(44)),
         ("band", base(band, true)),
