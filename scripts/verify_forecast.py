@@ -1003,6 +1003,13 @@ def build_cases() -> list[dict]:
         expenses=[{"id": "living", "name": "생활비", "monthlyKrw": 2_700_000},
                   {"id": "school", "name": "학비", "monthlyKrw": 1_200_000, "from": 41, "to": "retirement"},
                   {"id": "travel", "name": "여행", "monthlyKrw": 800_000, "from": "retirement", "to": 53}]))
+    # A cap without growthPct follows prices, and leaves the rest as cash.
+    add("cap_follows_prices", plan(inflationPct=4, monthlyInvestment={"amountKrw": 500_000}))
+    # 10.6 step 6: a shortfall either side of 0.01 won, in the one step before 41. Cash only, no interest, no prices.
+    for name, spend, expect_success in (("under", 1000.005, True), ("over", 1000.02, False)):
+        add(f"shortfall_{name}_a_hundredth", plan(
+            assets=[], currentAgeMonths=11, inflationPct=0, cash={"amountKrw": 1000, "annualRatePct": 0}, incomes=[], endAge=42, retirementAge=42,
+            expenses=[{"id": "once", "name": "once", "monthlyKrw": spend, "to": 41}]), paths=3, trace=[0])
     add("surplus_named", plan(portfolio({"DVY": 60, "VDIGX": 40}), surplusAssetId="invest",
                               inflationPct=-1, returnAdjustPct=-3))
     add("retire_now_all_fail", plan(amount=1_000_000, retirementAge=40, cash={"amountKrw": 0, "annualRatePct": -2}))
@@ -1031,6 +1038,8 @@ def build_cases() -> list[dict]:
     refused("newer_version", "unsupported_version", plan(schemaVersion=2))
     refused("first_unknown_key_in_input_order", "invalid_plan", plan(zeta=1, alpha=2))
     refused("declared_field_before_unknown_key", "invalid_plan", plan(note=1, expenses=[{"id": "a", "name": "a", "monthlyKrw": -1}]))
+    refused("declared_field_before_unknown_key_in_an_item", "invalid_plan", plan(incomes=[{"note": 1, "id": "a", "name": "a", "kind": "work", "monthlyKrw": -1}]))
+    refused("options_before_plan", "invalid_options", plan(note=1), options={"paths": 0, "seed": 1})
     refused("null_optional_field", "invalid_plan", plan(monthlyInvestment=None))
     refused("duplicate_id", "invalid_plan", plan(expenses=[{"id": "a", "name": "a", "monthlyKrw": 1}] * 2))
     refused("bad_weights", "invalid_weights", plan(portfolio({"SPY": 60, "QQQ": 30})))
