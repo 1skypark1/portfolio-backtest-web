@@ -1,0 +1,179 @@
+// The 전망 tab (issue #129) on the synthetic dataset: it sits right after 실험실, computes a plan from the typed fields and a
+// copy of a lab portfolio, keeps both forecasts on screen, and stores nothing of what was typed.
+
+import { expect, test } from './fixtures'
+import type { Page } from '@playwright/test'
+import { overflowOffenders } from './overflow'
+
+const VIEWPORTS = [
+  { width: 320, height: 700 },
+  { width: 390, height: 844 },
+  { width: 507, height: 900 },
+  { width: 694, height: 900 },
+  { width: 820, height: 1180 },
+  { width: 1180, height: 820 },
+  { width: 1440, height: 900 },
+] as const
+
+/** Distinctive amounts, so that a leak anywhere can be searched for. */
+const ASSET = '123456789'
+const SAVING = '7654321'
+const LIVING = '3333333'
+
+async function openForecast(page: Page): Promise<void> {
+  await page.goto('/')
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
+  await page.getByTestId('tab-forecast').click()
+  await expect(page.getByTestId('forecast')).toBeVisible()
+}
+
+async function type(page: Page, testId: string, value: string): Promise<void> {
+  const field = page.getByTestId(testId)
+  await field.fill(value)
+  await field.press('Tab')
+}
+
+/** Fills every required field and copies the lab's first portfolio. The input panel must be the one on screen. */
+async function fillPlan(page: Page): Promise<void> {
+  await type(page, 'fc-current-age', '35')
+  await type(page, 'fc-retirement-age', '55')
+  await type(page, 'fc-asset', ASSET)
+  await type(page, 'fc-saving', SAVING)
+  await type(page, 'fc-living', LIVING)
+  await page.getByTestId('fc-portfolio').selectOption({ index: 1 })
+}
+
+test('is the tab right after 실험실 and shows probability, interval, the lowered run and the chart', async ({ page }) => {
+  await openForecast(page)
+  const labels = await page.getByTestId('nav').locator('ul .tab__label').allTextContents()
+  expect(labels).toEqual(['홈', '시장', '리밸런스', '실험실', '전망', '기록'])
+  await expect(page.getByTestId('forecast-missing')).toContainText('지금 나이')
+  await fillPlan(page)
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+  await expect(page.getByTestId('forecast-lowered')).toContainText('%')
+  await expect(page.getByTestId('forecast-readout')).toContainText('95% 구간')
+  await expect(page.getByTestId('forecast-chart').locator('canvas').first()).toBeVisible()
+  await expect(page.getByTestId('forecast-limits')).toContainText('미국')
+  await expect(page.getByTestId('forecast-table')).toBeVisible()
+  // Today's money by default, nominal on request.
+  await expect(page.getByRole('heading', { name: /나이별 결과\(오늘 구매력/ })).toBeVisible()
+  const real = await page.getByTestId('forecast-table').textContent()
+  await page.getByTestId('forecast-unit').getByRole('radio', { name: '명목' }).check({ force: true })
+  await expect(page.getByRole('heading', { name: /나이별 결과\(명목/ })).toBeVisible()
+  expect(await page.getByTestId('forecast-table').textContent()).not.toBe(real)
+  await expect(page.getByTestId('fc-inflation')).toHaveValue('2')
+})
+
+test('keeps its copy of the portfolio when the lab changes, and the lab keeps computing', async ({ page }) => {
+  const workers: string[] = []
+  page.on('worker', (worker) => workers.push(worker.url()))
+  await openForecast(page)
+  await fillPlan(page)
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+  const copy = await page.getByTestId('fc-portfolio-copy').textContent()
+  const success = await page.getByTestId('forecast-success').textContent()
+  expect(workers).toHaveLength(2)
+
+  await page.getByTestId('tab-lab').click()
+  const weights = page.getByTestId('portfolio-card').first().getByTestId('weight-input')
+  const before = await weights.evaluateAll((inputs) => inputs.map((el) => (el as HTMLInputElement).value))
+  // Moving the weights along keeps their sum, so the lab has something new to compute.
+  const rotated = [...before.slice(1), before[0]!]
+  expect(rotated).not.toEqual(before)
+  const runs = Number(await page.getByTestId('lab').getAttribute('data-runs'))
+  for (const [i, value] of rotated.entries()) {
+    await weights.nth(i).fill(value)
+    await weights.nth(i).press('Tab')
+  }
+  await expect.poll(async () => Number(await page.getByTestId('lab').getAttribute('data-runs'))).toBeGreaterThan(runs)
+  await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
+
+  await page.getByTestId('tab-forecast').click()
+  await expect(page.getByTestId('fc-portfolio-copy')).toHaveText(copy!)
+  await expect(page.getByTestId('forecast-success')).toHaveText(success!)
+})
+
+test('leaves nothing typed in storage, the address, the share link or the settings export', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await openForecast(page)
+  await fillPlan(page)
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+
+  const leaks = (text: string) => [ASSET, SAVING, LIVING, '123,456,789', '7,654,321', '3,333,333', 'life-plan'].filter((needle) => text.includes(needle))
+  const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]))
+  expect(leaks(stored)).toEqual([])
+  expect(leaks(decodeURIComponent(page.url()))).toEqual([])
+
+  await page.getByTestId('tab-lab').click()
+  await page.getByTestId('share-link').click()
+  const link = await page.evaluate(() => navigator.clipboard.readText())
+  const shared = await page.evaluate((hash) => {
+    const base64 = hash.slice(hash.indexOf('=') + 1).replace(/-/g, '+').replace(/_/g, '/')
+    return new TextDecoder().decode(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)))
+  }, link.slice(link.indexOf('#')))
+  expect(shared).toContain('portfolios')
+  expect(leaks(shared)).toEqual([])
+  const download = page.waitForEvent('download')
+  await page.getByTestId('export-config').click()
+  const exported = await (await download).createReadStream()
+  let text = ''
+  for await (const chunk of exported) text += String(chunk)
+  expect(text).toContain('portfolios')
+  expect(leaks(text)).toEqual([])
+
+  await page.reload()
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
+  await page.getByTestId('tab-forecast').click()
+  await expect(page.getByTestId('fc-asset')).toHaveValue('')
+})
+
+test('says why when the data is missing', async ({ page }) => {
+  await page.route('**/data/dataset.json', (route) => route.fulfill({ status: 404, body: '' }))
+  await page.goto('/#/forecast')
+  await expect(page.locator('[data-testid="missing-data"]:visible')).toContainText('dataset', { timeout: 20_000 })
+})
+
+test('says why when the calculation cannot run', async ({ page }) => {
+  await page.goto('/')
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
+  // The lab's engine is up; the forecast's own worker is created on the first calculation and cannot load its module.
+  await page.route('**/*.wasm', (route) => route.abort())
+  await page.getByTestId('tab-forecast').click()
+  await fillPlan(page)
+  await expect(page.getByTestId('forecast-error')).toContainText(/\S/, { timeout: 30_000 })
+})
+
+test('says why when the engine cannot be loaded at all', async ({ page }) => {
+  await page.route('**/*.wasm', (route) => route.abort())
+  await page.goto('/#/forecast')
+  await expect(page.locator('main')).toContainText('계산 엔진을 불러오지 못했습니다', { timeout: 20_000 })
+})
+
+for (const viewport of VIEWPORTS) {
+  test(`fits six tabs and both panels at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await openForecast(page)
+    await fillPlan(page)
+    await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+    const nav = page.getByTestId('nav')
+    await expect(nav.locator('ul .tab__label')).toHaveCount(6)
+    const clipped = await nav.locator('ul .tab__label').evaluateAll((labels) =>
+      labels.filter((el) => {
+        const box = el.getBoundingClientRect()
+        return el.scrollWidth > el.clientWidth + 1 || box.left < 0 || box.right > window.innerWidth + 0.5 || box.width === 0
+      }).map((el) => el.textContent),
+    )
+    expect(clipped).toEqual([])
+    // The chart and the probability are on the first screen.
+    const probability = (await page.getByTestId('forecast-success').boundingBox())!
+    expect(probability.y + probability.height).toBeLessThanOrEqual(viewport.height)
+    await expect(page.getByTestId('forecast-chart').locator('canvas').first()).toBeInViewport()
+    expect(await overflowOffenders(page), 'input panel').toEqual([])
+    const result = page.locator('#fc-key-result')
+    if (await result.isVisible()) {
+      await result.click()
+      await expect(page.getByTestId('forecast-results')).toBeVisible()
+      expect(await overflowOffenders(page), 'result panel').toEqual([])
+    }
+  })
+}

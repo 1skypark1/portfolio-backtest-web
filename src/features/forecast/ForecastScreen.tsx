@@ -107,6 +107,9 @@ function Workbench({ data, lab, appWidth, onOpenSettings }: Omit<Props, 'load' |
         <div className="display__charts" data-stale={view.computing}>
           <div className="display__chartbar">
             <Segmented<Unit> label="금액 단위" hideLabel value={unit} options={UNITS} onChange={setUnit} testId="forecast-unit" />
+            <p className="forecast-legend" data-testid="forecast-legend">
+              선 가운데 · 진한 띠 25~75% · 옅은 띠 5~95% · 점선 −2%p 가운데
+            </p>
           </div>
           <div className="display-charts">
             <ForecastChart points={points} unit={unit} theme={displayTheme} />
