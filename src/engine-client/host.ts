@@ -36,6 +36,11 @@ export function createHost(engine: EngineApi, reply: Reply): (message: ToWorker)
       return
     }
     try {
+      if (message.type === 'forecast') {
+        if (!engine.forecast) throw new Error('이 계산 엔진은 전망을 계산하지 않습니다.')
+        reply({ type: 'forecasted', id: message.id, outcome: await engine.forecast(message.plan, message.options) }, [])
+        return
+      }
       if (message.type === 'compare') {
         const results: CompareResult[] = []
         for (const job of message.jobs) results.push(await engine.compare(job.portfolios, job.options))

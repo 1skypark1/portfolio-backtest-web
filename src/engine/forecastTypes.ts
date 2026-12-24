@@ -1,0 +1,140 @@
+// The life plan the forecast takes and what it returns (docs/CONTRACT.md §10.2, §10.10), as far as the engine computes it
+// today. Fields and rules a later ticket opens are not declared yet: the engine refuses them as `unsupported_field`.
+
+import type { Bounds, RebalanceRule } from './types'
+
+/** An age in whole years, or the moment of retirement. */
+export type AgeBound = number | 'retirement'
+
+export interface LifePlan {
+  kind: 'life-plan'
+  schemaVersion: 1
+  /** 'YYYY-MM': every amount is the value at the end of this month. */
+  asOf: string
+  currentAge: number
+  currentAgeMonths: number
+  endAge: number
+  retirementAge: number
+  inflationPct: number
+  returnAdjustPct: number
+  successThresholdPct: number
+  fiMultiple: number
+  cash: { amountKrw: number; annualRatePct: number }
+  assets: AssetItem[]
+  surplusAssetId?: string
+  monthlyInvestment?: { amountKrw: number; growthPct?: number }
+  incomes: IncomeItem[]
+  expenses: ExpenseItem[]
+}
+
+export interface AssetItem {
+  id: string
+  name: string
+  kind: 'investment'
+  amountKrw: number
+  growth: Growth
+}
+
+export interface Growth {
+  kind: 'portfolio'
+  weights: Record<string, number>
+  rebalance: RebalanceRule
+  bounds?: Record<string, Bounds>
+}
+
+export interface IncomeItem {
+  id: string
+  name: string
+  kind: 'work' | 'pension' | 'other'
+  monthlyKrw: number
+  growthPct?: number
+  from?: AgeBound
+  to?: AgeBound
+}
+
+export interface ExpenseItem {
+  id: string
+  name: string
+  monthlyKrw: number
+  growthPct?: number
+  from?: AgeBound
+  to?: AgeBound
+}
+
+export interface ForecastOptions {
+  paths: number
+  seed: number
+  tracePaths?: number[]
+}
+
+export type ForecastFailureReason =
+  | 'invalid_dataset'
+  | 'invalid_options'
+  | 'unsupported_version'
+  | 'invalid_plan'
+  | 'unsupported_field'
+  | 'invalid_weights'
+  | 'unknown_asset'
+  | 'invalid_rule'
+  | 'invalid_bounds'
+  | 'insufficient_history'
+  | 'null_gap'
+  | 'non_finite_result'
+
+export interface ForecastFailure {
+  status: 'failure'
+  reason: ForecastFailureReason
+  path: string | null
+  message: string
+  gaps: { series: 'asset' | 'fx'; id: string; start: string; end: string; days: number }[]
+}
+
+export interface Bands {
+  p5: number
+  p25: number
+  p50: number
+  p75: number
+  p95: number
+}
+
+export interface Probability {
+  successes: number
+  paths: number
+  value: number
+  low95: number
+  high95: number
+}
+
+export interface ForecastRow {
+  step: number
+  month: string
+  ageMonths: number
+  priceLevel: number
+  failedPaths: number
+  spendableKrw: Bands
+  investmentKrw: Bands
+  principalKrw: Bands
+  netWorthKrw: Bands
+}
+
+export interface ForecastRun {
+  success: Probability
+  rows: ForecastRow[]
+}
+
+export interface ForecastResult {
+  status: 'ok'
+  paths: number
+  seed: number
+  material: { firstMonth: string; lastMonth: string; months: number }
+  base: {
+    status: 'ok'
+    scenarioId: string | null
+    main: ForecastRun
+    lowered: ForecastRun
+    warnings: { code: string; message: string }[]
+  }
+  scenarios: never[]
+}
+
+export type ForecastOutcome = ForecastResult | ForecastFailure

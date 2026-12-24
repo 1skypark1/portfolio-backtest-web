@@ -9,6 +9,8 @@
 //!   shared `dates`; `Comparison::series` hands one series out as a `Float64Array` the caller owns (wasm-bindgen
 //!   copies a returned `Vec<f64>` out of linear memory, so no JS array ever views wasm memory).
 //! * `Comparison::free` (generated) releases the results; the caller frees it once it has read what it needs.
+//! * `Engine::forecast` takes a life plan and its options as JSON text and returns the whole outcome as JSON text. It is
+//!   small (percentiles per birthday, not paths), so it needs no typed arrays. A refusal is an outcome, not an error.
 //!
 //! Every function that does real work is plain Rust returning `Result<_, String>` (`try_*`) and is tested natively.
 //! The `#[wasm_bindgen]` methods only convert the `String` into a thrown `Error`.
@@ -16,7 +18,7 @@
 
 use pbl_engine::{
     BacktestFailure, BacktestOptions, BacktestResult, BacktestWarning, DAILY_SERIES, FailureReason,
-    Portfolio, PreparedDataset, ResultMeta, compare_backtests,
+    Portfolio, PreparedDataset, ResultMeta, compare_backtests, run_forecast,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -50,6 +52,18 @@ impl Engine {
         let prepared = PreparedDataset::from_json_str(dataset_json).map_err(|e| e.message)?;
         self.prepared = Some(prepared);
         Ok(())
+    }
+
+    pub fn try_forecast(&self, plan_json: &str, options_json: &str) -> Result<String, String> {
+        let Some(prepared) = &self.prepared else {
+            return Err(String::from("데이터셋이 로드되지 않았습니다."));
+        };
+        let read = |text: &str| {
+            serde_json::from_str::<serde_json::Value>(text)
+                .map_err(|e| format!("전망 요청 형식이 올바르지 않습니다: {e}"))
+        };
+        let outcome = run_forecast(prepared, &read(plan_json)?, &read(options_json)?);
+        serde_json::to_string(&outcome).map_err(|e| format!("전망 결과를 쓰지 못했습니다: {e}"))
     }
 
     pub fn try_compare(
@@ -109,6 +123,12 @@ impl Engine {
     /// Validates the dataset once and keeps it for every later `compare`.
     pub fn load(&mut self, dataset_json: &str) -> Result<(), JsError> {
         self.try_load(dataset_json).map_err(|m| JsError::new(&m))
+    }
+
+    /// The forecast of `plan_json` (CONTRACT section 10) as a `ForecastOutcome` in JSON.
+    pub fn forecast(&self, plan_json: &str, options_json: &str) -> Result<String, JsError> {
+        self.try_forecast(plan_json, options_json)
+            .map_err(|m| JsError::new(&m))
     }
 
     /// Runs a comparison on common dates. A portfolio the engine refuses is a failure inside the result, not an error;
@@ -238,6 +258,22 @@ mod tests {
         let mut engine = Engine::new();
         engine.try_load(&dataset_json()).expect("dataset loads");
         engine
+    }
+
+    #[test]
+    fn a_forecast_goes_in_as_json_and_comes_out_as_an_outcome() {
+        let engine = loaded();
+        let plan = json!({ "kind": "life-plan", "schemaVersion": 2 }).to_string();
+        let refused: Value = serde_json::from_str(
+            &engine
+                .try_forecast(&plan, &json!({ "paths": 1, "seed": 1 }).to_string())
+                .expect("outcome"),
+        )
+        .expect("json");
+        assert_eq!(refused["status"], "failure");
+        assert_eq!(refused["reason"], "unsupported_version");
+        assert!(engine.try_forecast("{", "{}").is_err());
+        assert!(Engine::new().try_forecast("{}", "{}").is_err());
     }
 
     #[test]
