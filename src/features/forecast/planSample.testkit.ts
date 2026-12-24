@@ -30,4 +30,8 @@ export const FULL_FORM: ForecastForm = {
   ],
   expenses: [{ ...newExpense([]), monthlyKrw: 888888, from: { mode: 'retirement', age: null }, to: { mode: 'age', age: null } }],
   tax: { on: true, capitalGainsPct: 20, deductionKrw: 3000000, withholdingPct: 14, pensionPct: 4.4 },
+  scenarios: [
+    { id: 's1', name: 'made up crash', crashKind: 'historical', at: { mode: 'retirement', age: null }, episode: 'covid', fx: 'flat', dropPct: null, months: null },
+    { id: 's2', name: 'typed crash', crashKind: 'custom', at: { mode: 'age', age: 60 }, episode: 'gfc', fx: 'actual', dropPct: 33, months: 9 },
+  ],
 }

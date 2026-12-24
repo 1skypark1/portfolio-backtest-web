@@ -3,7 +3,8 @@
 //
 // Reading never loses a value silently:
 // - not a life plan, or a newer version: not opened (§10.16 4 and 5);
-// - a key the form cannot hold (housing, scenarios, an unknown key): not opened, because the next save would drop it;
+// - a key the form cannot hold (housing, an unknown key, a scenario that changes something else than a crash, or more
+//   scenarios than the screen compares): not opened, because the next save would drop it;
 // - a wrong value in a known field: opened, the cell left empty (or at its default) and named by its path.
 // A path is made of the contract's field names and list numbers only, never of anything the document wrote.
 
@@ -12,8 +13,11 @@ import {
   DEFAULT_INCOME_NAMES,
   DEFAULT_TAX,
   EMPTY_FORM,
+  EPISODES,
   idGiver,
+  MAX_SCENARIOS,
   newAsset,
+  newScenario,
   TAX_FIELDS,
   type AssetDraft,
   type BoundDraft,
@@ -21,6 +25,7 @@ import {
   type ForecastForm,
   type IncomeKind,
   type PortfolioCopy,
+  type ScenarioDraft,
   type TaxDraft,
 } from './planModel'
 
@@ -87,6 +92,16 @@ function flowOf(flow: FlowDraft, kind: IncomeKind | undefined): Obj {
   }
 }
 
+/** A crash writes only the fields of its own kind; "an age, not typed yet" is written as `null`, as a bound is. */
+function scenarioOf(draft: ScenarioDraft): Obj {
+  const at = draft.at.mode === 'retirement' ? 'retirement' : draft.at.age
+  const crash =
+    draft.crashKind === 'historical'
+      ? { kind: 'historical', at, episode: draft.episode, fx: draft.fx }
+      : { kind: 'custom', at, dropPct: present(draft.dropPct), months: present(draft.months) }
+  return { id: draft.id, name: draft.name, changes: { crash } }
+}
+
 /** Tax off is a plan without `tax` (10.4); the rates behind a switch that is off are not part of the plan. */
 function taxBlock(tax: TaxDraft): Obj | undefined {
   if (!tax.on) return undefined
@@ -116,6 +131,8 @@ export function documentText(form: ForecastForm, month: string): string {
     incomes: form.incomes.map((i) => flowOf(i, i.kind)),
     expenses: form.expenses.map((e) => flowOf(e, undefined)),
     tax: taxBlock(form.tax),
+    // no scenario is no key, as in every document written before there were scenarios
+    scenarios: form.scenarios.length === 0 ? undefined : form.scenarios.map(scenarioOf),
   })
 }
 
@@ -136,10 +153,10 @@ const isObj = (value: unknown): value is Obj => typeof value === 'object' && val
 const ROOT_KEYS = [
   'kind', 'schemaVersion', 'asOf', 'currentAge', 'currentAgeMonths', 'endAge', 'retirementAge', 'inflationPct',
   'returnAdjustPct', 'successThresholdPct', 'fiMultiple', 'cash', 'assets', 'surplusAssetId', 'monthlyInvestment',
-  'incomes', 'expenses', 'tax',
+  'incomes', 'expenses', 'tax', 'scenarios',
 ]
 /** Fields of version 1 that this screen cannot hold yet; they are named when a document has them. */
-const LATER_ROOT = ['housing', 'scenarios']
+const LATER_ROOT = ['housing']
 const COMMON_ASSET_KEYS = ['id', 'name', 'kind', 'amountKrw', 'growth']
 const ASSET_KEYS = [...COMMON_ASSET_KEYS, 'costBasisKrw']
 const PENSION_KEYS = [...COMMON_ASSET_KEYS, 'accessAge', 'contribution']
@@ -356,6 +373,47 @@ function readFlow(r: Reader, value: unknown, path: string, income: boolean): Flo
   }
 }
 
+function readScenario(r: Reader, value: unknown, path: string): ScenarioDraft | null {
+  const o = object(r, value, path, ['id', 'name', 'changes'])
+  if (!o) return null
+  const scenario = newScenario([])
+  scenario.id = typeof o.id === 'string' ? o.id : ''
+  scenario.name = text(r, o, path, 'name')
+  const where = `${path}.changes`
+  if (!isObj(o.changes)) {
+    r.wrong.push(where)
+    return scenario
+  }
+  // Anything but a crash (and no crash at all) is something the form cannot write back.
+  if (!('crash' in o.changes) || !only(o.changes, ['crash'])) {
+    r.unheld.push(where)
+    return scenario
+  }
+  readCrash(r, o.changes.crash, `${where}.crash`, scenario)
+  return scenario
+}
+
+function readCrash(r: Reader, value: unknown, path: string, scenario: ScenarioDraft): void {
+  const kind = isObj(value) && value.kind === 'custom' ? 'custom' : 'historical'
+  const keys = !isObj(value) || value.kind !== kind ? ['kind', 'at', 'episode', 'fx', 'dropPct', 'months'] : kind === 'custom' ? ['kind', 'at', 'dropPct', 'months'] : ['kind', 'at', 'episode', 'fx']
+  const c = object(r, value, path, keys)
+  if (!c) return
+  scenario.crashKind = oneOf(r, c, path, 'kind', ['historical', 'custom'], 'historical')
+  if (c.at === 'retirement') scenario.at = { mode: 'retirement', age: null }
+  else {
+    scenario.at = { mode: 'age', age: null }
+    if (typeof c.at === 'number' && Number.isFinite(c.at)) scenario.at.age = c.at
+    else if (c.at !== null) r.wrong.push(`${path}.at`)
+  }
+  if (kind === 'custom') {
+    scenario.dropPct = maybeNumber(r, c, path, 'dropPct')
+    scenario.months = maybeNumber(r, c, path, 'months')
+  } else {
+    scenario.episode = oneOf(r, c, path, 'episode', EPISODES.map((e) => e.id), scenario.episode)
+    scenario.fx = oneOf(r, c, path, 'fx', ['actual', 'flat'], scenario.fx)
+  }
+}
+
 /** No `tax` is tax off, as the engine reads it; so is a document written before there was any. */
 function readTax(r: Reader, root: Obj): TaxDraft {
   if (!('tax' in root)) return { ...DEFAULT_TAX, on: false }
@@ -399,6 +457,7 @@ export function readDocument(value: unknown): ReadOutcome {
     incomes: [],
     expenses: [],
     tax: DEFAULT_TAX,
+    scenarios: [],
   }
   const cash = object(r, value.cash, 'cash', ['amountKrw', 'annualRatePct'])
   if (cash) {
@@ -422,6 +481,10 @@ export function readDocument(value: unknown): ReadOutcome {
   form.expenses = list(r, value, 'expenses', 'e', (entry, path) => readFlow(r, entry, path, false))
 
   form.tax = readTax(r, value)
+  if ('scenarios' in value) {
+    form.scenarios = list(r, value, 'scenarios', 's', (entry, path) => readScenario(r, entry, path))
+    if (form.scenarios.length > MAX_SCENARIOS) r.unheld.push('scenarios')
+  }
 
   if (r.unheld.length > 0) return refused('unsupported', [...new Set(r.unheld)])
   return { kind: 'form', form, paths: r.wrong }

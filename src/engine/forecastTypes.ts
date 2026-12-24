@@ -27,7 +27,27 @@ export interface LifePlan {
   expenses: ExpenseItem[]
   /** Without it no tax is computed (CONTRACT 10.7). */
   tax?: TaxSettings
+  /** The branches of this plan (CONTRACT 10.10): each holds only what it changes. */
+  scenarios?: Scenario[]
 }
+
+export interface Scenario {
+  id: string
+  name: string
+  changes: ScenarioChanges
+}
+
+/** Each key replaces the base plan's field as a whole; what is not named follows the base plan. */
+export type ScenarioChanges = Partial<Omit<LifePlan, 'kind' | 'schemaVersion' | 'asOf' | 'currentAge' | 'currentAgeMonths' | 'endAge' | 'scenarios'>> & {
+  crash?: Crash
+}
+
+export type CrashEpisode = 'dotcom' | 'gfc' | 'covid' | 'y2022'
+
+/** Overwrites the months from `at` on (CONTRACT 10.8). */
+export type Crash =
+  | { kind: 'historical'; at: AgeBound; episode: CrashEpisode; fx: 'actual' | 'flat' }
+  | { kind: 'custom'; at: AgeBound; dropPct: number; months: number }
 
 export interface TaxSettings {
   capitalGainsPct: number
@@ -78,6 +98,8 @@ export interface ExpenseItem {
 export interface ForecastOptions {
   paths: number
   seed: number
+  /** The scenarios of the plan to compute beside the base plan, at most two. */
+  scenarioIds?: string[]
   /** Also run every candidate retirement age (CONTRACT 10.12). */
   retirementSearch?: boolean
   /** Also the dividends of the next twelve months and the yearly flows (CONTRACT 10.14). */
@@ -97,6 +119,7 @@ export type ForecastFailureReason =
   | 'invalid_bounds'
   | 'insufficient_history'
   | 'null_gap'
+  | 'crash_unavailable'
   | 'non_finite_result'
 
 export interface ForecastFailure {
@@ -204,21 +227,33 @@ export interface ForecastRun {
   years?: YearRow[]
 }
 
+/** What the months of a historical crash did, with the real exchange rate. */
+export interface CrashReturns {
+  fxChange: number
+  assets: { assetId: string; usdReturn: number; krwReturn: number }[]
+}
+
+export interface ScenarioRun {
+  status: 'ok'
+  /** `null` is the base plan. */
+  scenarioId: string | null
+  main: ForecastRun
+  lowered: ForecastRun
+  warnings: { code: string; message: string }[]
+  /** Only for a historical crash. */
+  crash?: CrashReturns
+  /** Only with `cashflow`. */
+  next12?: NextMonth[]
+}
+
 export interface ForecastResult {
   status: 'ok'
   paths: number
   seed: number
   material: { firstMonth: string; lastMonth: string; months: number }
-  base: {
-    status: 'ok'
-    scenarioId: string | null
-    main: ForecastRun
-    lowered: ForecastRun
-    warnings: { code: string; message: string }[]
-    /** Only with `cashflow`. */
-    next12?: NextMonth[]
-  }
-  scenarios: never[]
+  base: ScenarioRun
+  /** In the order of `scenarioIds`; one that cannot be computed holds its failure. */
+  scenarios: (ScenarioRun | ForecastFailure)[]
 }
 
 export type ForecastOutcome = ForecastResult | ForecastFailure

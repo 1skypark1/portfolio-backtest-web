@@ -4,7 +4,7 @@
 // The draft stays close to the shape of the plan (lists of assets, incomes and expenses with ids), because later tickets
 // (tax, housing, saving, importing accounts) edit the same lists. A `null` is a field the owner has not filled in.
 
-import type { AgeBound, AssetItem, Growth, LifePlan } from '../../engine/forecastTypes'
+import type { AgeBound, AssetItem, CrashEpisode, Growth, LifePlan, Scenario } from '../../engine/forecastTypes'
 import type { Bounds, RebalanceRule } from '../../engine/types'
 import { ruleLabel } from '../../lib/rules'
 import { weightText } from '../../lib/format'
@@ -56,6 +56,30 @@ export interface AssetDraft {
   contributionSource: 'household' | 'employer'
 }
 
+/** A scenario on screen: a crash at a time, taken from history or typed (CONTRACT 10.8). */
+export interface ScenarioDraft {
+  id: string
+  name: string
+  crashKind: 'historical' | 'custom'
+  /** `retirement` moves with the retirement; `age` takes the number beside it. */
+  at: { mode: 'retirement' | 'age'; age: number | null }
+  episode: CrashEpisode
+  fx: 'actual' | 'flat'
+  dropPct: number | null
+  months: number | null
+}
+
+/** The base plan and two scenarios are compared side by side (spec decision 10). */
+export const MAX_SCENARIOS = 2
+
+/** The months of history each episode replaces (CONTRACT 10.8). */
+export const EPISODES: readonly { id: CrashEpisode; label: string }[] = [
+  { id: 'dotcom', label: '닷컴(2000-09~2002-09)' },
+  { id: 'gfc', label: '금융위기(2007-11~2009-02)' },
+  { id: 'covid', label: '코로나(2020-01~2020-03)' },
+  { id: 'y2022', label: '2022년(2022-01~2022-09)' },
+]
+
 /** The tax settings on screen; off leaves them out of the plan. */
 export interface TaxDraft {
   on: boolean
@@ -100,6 +124,7 @@ export interface ForecastForm {
   incomes: FlowDraft[]
   expenses: FlowDraft[]
   tax: TaxDraft
+  scenarios: ScenarioDraft[]
 }
 
 export const FORECAST_OPTIONS = { paths: 5000, seed: 20261224 }
@@ -125,6 +150,12 @@ export function idGiver(prefix: string, taken: Set<string>): () => string {
 
 /** Ids are unique within their own list (CONTRACT 10.4). */
 export const nextId = (prefix: string, items: readonly { id: string }[]): string => idGiver(prefix, new Set(items.map((item) => item.id)))()
+
+/** A financial-crisis crash at retirement with the real exchange rate (the screen's defaults, CONTRACT 10.2). */
+export function newScenario(scenarios: readonly ScenarioDraft[]): ScenarioDraft {
+  const id = nextId('s', scenarios)
+  return { id, name: `폭락 ${id.slice(1)}`, crashKind: 'historical', at: { mode: 'retirement', age: null }, episode: 'gfc', fx: 'actual', dropPct: null, months: null }
+}
 
 const START: BoundDraft = { mode: 'none', age: null }
 
@@ -177,6 +208,7 @@ export const EMPTY_FORM: ForecastForm = {
   incomes: [newIncome([], 'work')],
   expenses: [newExpense([])],
   tax: DEFAULT_TAX,
+  scenarios: [],
 }
 
 /** Fields only the rule of that kind has; the engine refuses any other key. */
@@ -217,7 +249,7 @@ export function portfolioSummary(copy: PortfolioCopy, tickerOf: (id: string) => 
 }
 
 /** The key of one field on screen, so that a reason can be shown where it belongs. */
-export const fieldKey = (list: 'asset' | 'income' | 'expense', id: string, field: string): string => `${list}:${id}:${field}`
+export const fieldKey = (list: 'asset' | 'income' | 'expense' | 'scenario', id: string, field: string): string => `${list}:${id}:${field}`
 
 export interface Problems {
   /** Reasons that the values on screen cannot be used, by field key. */
@@ -229,7 +261,8 @@ export interface Problems {
 export type PlanState =
   | ({ status: 'incomplete'; missing: string[] } & Problems)
   | ({ status: 'invalid'; message: string } & Problems)
-  | ({ status: 'ready'; plan: LifePlan } & Problems)
+  /** `plan` is the base plan alone; `scenarios` are those filled in enough to be computed beside it. */
+  | ({ status: 'ready'; plan: LifePlan; scenarios: Scenario[] } & Problems)
 
 const BLANK = '값을 적어야 계산합니다.'
 
@@ -346,6 +379,22 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
     for (const [field, label] of TAX_FIELDS) if (form.tax[field] === null) need(`tax.${field}`, label)
   }
 
+  // A scenario with an empty field is left out; it does not hold the base plan back.
+  const scenarios: Scenario[] = form.scenarios.flatMap((draft) => {
+    const key = (field: string) => fieldKey('scenario', draft.id, field)
+    let complete = true
+    const blankHere = (field: string) => {
+      blank[key(field)] = BLANK
+      complete = false
+    }
+    if (draft.at.mode === 'age' && draft.at.age === null) blankHere('at')
+    if (draft.crashKind === 'custom') {
+      if (draft.dropPct === null) blankHere('dropPct')
+      if (draft.months === null) blankHere('months')
+    }
+    return complete ? [{ id: draft.id, name: draft.name, changes: { crash: crashOf(draft) } }] : []
+  })
+
   const problems = { invalid, blank }
   if (messages.length > 0) return { status: 'invalid', message: messages[0]!, ...problems }
   if (missing.length > 0 || currentAge === null || retirementAge === null || form.cashKrw === null) return { status: 'incomplete', missing, ...problems }
@@ -354,6 +403,7 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
   return {
     status: 'ready',
     ...problems,
+    scenarios,
     plan: {
       kind: 'life-plan',
       schemaVersion: 1,
@@ -377,6 +427,12 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
       ...taxOf(form.tax),
     },
   }
+}
+
+/** The crash of a draft whose fields are filled in. */
+function crashOf({ crashKind, at, episode, fx, dropPct, months }: ScenarioDraft): NonNullable<Scenario['changes']['crash']> {
+  const when: AgeBound = at.mode === 'retirement' ? 'retirement' : at.age!
+  return crashKind === 'historical' ? { kind: 'historical', at: when, episode, fx } : { kind: 'custom', at: when, dropPct: dropPct!, months: months! }
 }
 
 /** `{}` when tax is off or a rate is missing (the plan is not built then). */

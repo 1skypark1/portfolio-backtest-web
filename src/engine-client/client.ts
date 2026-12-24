@@ -28,6 +28,7 @@ export interface ClientOptions {
 }
 
 export const MAIN_CHANNEL = 'main'
+export const FORECAST_CHANNEL = 'forecast'
 
 interface RequestBase {
   id: number
@@ -87,9 +88,8 @@ export class EngineClient {
     })
   }
 
-  /** One forecast on the `forecast` channel. A newer one resolves this one as `stale`. */
-  forecast(dataset: Dataset, plan: LifePlan, options: ForecastOptions): Promise<ForecastReply> {
-    const channel = 'forecast'
+  /** One forecast on `channel`. A newer one on the same channel resolves this one as `stale`. */
+  forecast(dataset: Dataset, plan: LifePlan, options: ForecastOptions, channel: string = FORECAST_CHANNEL): Promise<ForecastReply> {
     return new Promise((resolve, reject) => {
       this.waiting.get(channel)?.resolve({ status: 'stale' })
       this.waiting.set(channel, { kind: 'forecast', id: ++this.nextId, channel, dataset, plan, options, resolve, reject })

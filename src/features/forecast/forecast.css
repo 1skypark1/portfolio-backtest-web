@@ -238,3 +238,23 @@
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
+
+/* The comparison keeps its figures on one line each; on a phone the table scrolls sideways in its own region. */
+.forecast .forecast-compare th,
+.forecast .forecast-compare td {
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.forecast .forecast-compare thead th,
+.forecast .forecast-compare tbody th {
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.forecast-crash__title {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+}
+

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PortfolioDraft } from '../../state/types'
-import { appliesAtAnotherAge, buildPlan, copyPortfolio, EMPTY_FORM, failureKey, fieldKey, monthOf, neverApplies, newAsset, newExpense, newIncome, nextId, portfolioSummary, type ForecastForm } from './planModel'
+import { appliesAtAnotherAge, buildPlan, copyPortfolio, EMPTY_FORM, failureKey, fieldKey, monthOf, neverApplies, newAsset, newScenario, newExpense, newIncome, nextId, portfolioSummary, type ForecastForm } from './planModel'
 
 const draft: PortfolioDraft = {
   id: 'p', name: 'SPY 60 / SGOV 40', nameIsAuto: true, colorSlot: 0,
@@ -180,5 +180,35 @@ describe('buildPlan: tax', () => {
   it('places a refusal of a tax field or a cost basis on the screen', () => {
     expect(failureKey('tax.pensionPct', filled)).toBe('tax.pensionPct')
     expect(failureKey('assets[0].costBasisKrw', filled)).toBe(fieldKey('asset', 'a1', 'costBasisKrw'))
+  })
+})
+
+describe('buildPlan with scenarios', () => {
+  const build = (...scenarios: ForecastForm['scenarios']) => {
+    const state = buildPlan({ ...filled, scenarios }, '2026-12')
+    if (state.status !== 'ready') throw new Error(state.status)
+    return state
+  }
+
+  it('defaults to a financial-crisis crash at retirement with the real exchange rate', () => {
+    expect(build(newScenario([])).scenarios).toEqual([{ id: 's1', name: '폭락 1', changes: { crash: { kind: 'historical', at: 'retirement', episode: 'gfc', fx: 'actual' } } }])
+  })
+
+  it('keeps the base plan apart from its scenarios', () => {
+    expect(build(newScenario([])).plan).not.toHaveProperty('scenarios')
+    expect(build(newScenario([])).plan).toEqual(build().plan)
+  })
+
+  it('leaves out a scenario with an empty field, without holding the base plan back', () => {
+    const custom = { ...newScenario([]), crashKind: 'custom' as const, dropPct: 30 }
+    const state = build(custom, { ...newScenario([custom]), at: { mode: 'age' as const, age: 50 } })
+    expect(state.scenarios.map((s) => s.id)).toEqual(['s2'])
+    expect(state.blank).toHaveProperty([fieldKey('scenario', 's1', 'months')])
+    expect(state.blank).not.toHaveProperty([fieldKey('scenario', 's1', 'dropPct')])
+  })
+
+  it('gives the two kinds of crash only their own fields', () => {
+    const custom = { ...newScenario([]), crashKind: 'custom' as const, at: { mode: 'age' as const, age: 60 }, dropPct: 30, months: 6 }
+    expect(build(custom).scenarios[0]!.changes).toEqual({ crash: { kind: 'custom', at: 60, dropPct: 30, months: 6 } })
   })
 })
