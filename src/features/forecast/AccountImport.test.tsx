@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { readers, type Account, type Status } from '../../api/gateway'
 import { screenText } from '../../test-support/screenText'
 import { rawExamples } from '../../test-support/gatewayExamples'
-import { applyImport, readValuation } from './accountImport'
+import { applyImport, readValuation } from './accountValuation'
 import { AccountImport, ImportPreview } from './AccountImport'
 import { newAsset, type AssetDraft, type ForecastForm } from './planModel'
 import { FULL_FORM } from './planSample.testkit'
@@ -42,9 +42,23 @@ describe('the preview before anything changes', () => {
     const text = preview()
     expect(text).toContain('「투자자산」의 지금 값 ₩222,222,222을 덮어씁니다.')
     expect(text).toContain('예금, 연금 등 다른 항목은 바꾸지 않습니다.')
-    expect(text).toContain('달러 현금 $10.00는 이 금액에 들어 있고, 원화 현금 ₩100.00은 들어 있지 않습니다.')
-    expect(text).toContain('「취득가 합」은 직접 넣으세요')
+    expect(text).toContain('달러 매수 가능액 $10.00는 이 금액에 들어 있고, 원화 현금 ₩100.00은 들어 있지 않습니다.')
+    expect(text).toContain('「취득가 합」은 직접 넣으세요(세금 계산을 켜고 고정 수익률이 아닐 때 나오는 칸).')
+    // the amount holds the dollar buying power, so a cost without it would count that money as gain
+    expect(text).toContain('달러 매수 가능액이 있으면 그 원화 값도 취득가에 더해야 차익이 부풀지 않습니다.')
     expect(text).toContain('지금 적은 취득가 합 ₩111,111,111은 그대로 둡니다.')
+  })
+
+  it('warns that an open order may leave the buying power and the holdings out of step', () => {
+    expect(preview()).not.toContain('끝나지 않은 주문')
+    expect(preview({ status: { ...running, liveOrders: 2 } })).toContain('아직 끝나지 않은 주문이 2건 있어, 금액에서 그 주문만큼이 빠져 있을 수 있습니다.')
+  })
+
+  it('refuses the amount when a Korean holding is in it, and names it', () => {
+    const text = preview({ account: { positions: [...account.positions, { ...account.positions[0]!, symbol: '005930' }] } })
+    expect(text).toContain('국내 종목(005930)')
+    expect(text).not.toContain('넣기')
+    expect(text).not.toContain('₩1,000')
   })
 
   it('does not say it overwrites a field nothing was typed into', () => {
@@ -172,6 +186,17 @@ describe('every field the import changes is in the preview', () => {
       },
     ],
     [
+      'a proxy over a portfolio chosen earlier',
+      item({ growthKind: 'proxy', proxyId: 'SPY', portfolio: owned }),
+      {
+        amountKrw: AMOUNT,
+        growthKind: '굴리는 방식이 대체 ETF SPY에서 포트폴리오로 바뀝니다.',
+        'portfolio.name': '전에 골라 둔 포트폴리오 「내 배분」(SPY 100% · 허용범위 ±5%p, 전체 복원)을 덮어씁니다.',
+        'portfolio.weights': AFTER,
+        'portfolio.bounds': LOST,
+      },
+    ],
+    [
       'a portfolio with bounds',
       item({ portfolio: owned }),
       { amountKrw: AMOUNT, 'portfolio.name': '지금 비중 「내 배분」(SPY 100% · 허용범위 ±5%p, 전체 복원)을 덮어씁니다.', 'portfolio.weights': AFTER, 'portfolio.bounds': LOST },
@@ -189,7 +214,7 @@ describe('every field the import changes is in the preview', () => {
     [
       'no investment',
       { ...FULL_FORM, assets: [{ ...newAsset([], 'pension'), amountKrw: 5 }], surplusAssetId: null },
-      { 'new item': `투자자산 항목을 새로 만들어 넣습니다. 포트폴리오 「계좌 보유 비중」(${AFTER} · 리밸런싱 없음)으로 굴립니다.` },
+      { 'new item': `투자자산 항목을 새로 만들어 넣습니다. 포트폴리오 「계좌 보유 비중」(${AFTER} · 리밸런싱 없음)으로 굴립니다. 남는 돈(월 투자액까지)은 이 항목에 투자합니다.` },
     ],
     ['the amount alone, over a fixed rate', item({ growthKind: 'fixed', ratePct: 3 }), { amountKrw: AMOUNT }, false],
     ['the amount alone, over a portfolio with bounds', item({ portfolio: owned }), { amountKrw: AMOUNT }, false],
@@ -204,15 +229,29 @@ describe('every field the import changes is in the preview', () => {
       renderToString(<ImportPreview account={made} status={running} form={form} planMonth="2000-01" choices={CHOICES} takeWeights={take} onCancel={() => {}} onConfirm={() => {}} />),
     )
     for (const [field, sentence] of Object.entries(sentences)) expect(text, field).toContain(sentence)
-    if (!take) expect(text).not.toContain('바뀝니다')
+    // and nothing is said to change that does not
+    if (!('growthKind' in sentences)) expect(text).not.toContain('바뀝니다')
+    if (!('portfolio.bounds' in sentences)) expect(text).not.toContain('지워집니다')
   })
 
-  it('says that the cost basis a fixed rate left unused counts again', () => {
-    const form = item({ growthKind: 'fixed', ratePct: 3, costBasisKrw: 4000 })
-    const text = (take: boolean) =>
-      read(renderToString(<ImportPreview account={made} status={running} form={form} planMonth="2000-01" choices={CHOICES} takeWeights={take} onCancel={() => {}} onConfirm={() => {}} />))
-    expect(text(true)).toContain('지금 적은 취득가 합 ₩4,000은 그대로 둡니다. 고정 수익률에서는 쓰지 않던 이 값을 이제 세금 계산에 씁니다.')
-    expect(text(false)).not.toContain('이제 세금 계산에 씁니다')
+  const shown = (form: ForecastForm, take: boolean) =>
+    read(renderToString(<ImportPreview account={made} status={running} form={form} planMonth="2000-01" choices={CHOICES} takeWeights={take} onCancel={() => {}} onConfirm={() => {}} />))
+  const COUNTS = '지금까지 쓰지 않던 이 값을 이제 세금 계산에 씁니다.'
+
+  it('says that a cost basis left unused until now counts again: a fixed rate, or an amount of 0', () => {
+    const fixed = item({ growthKind: 'fixed', ratePct: 3, costBasisKrw: 4000 })
+    expect(shown(fixed, true)).toContain(`지금 적은 취득가 합 ₩4,000은 그대로 둡니다. ${COUNTS}`)
+    expect(shown(fixed, false)).not.toContain(COUNTS)
+    const empty = item({ amountKrw: 0, costBasisKrw: 4000 })
+    expect(shown(empty, false)).toContain(COUNTS)
+    expect(shown(empty, true)).toContain(COUNTS)
+    expect(shown(item({ costBasisKrw: 4000 }), true)).not.toContain(COUNTS)
+    expect(shown({ ...fixed, tax: { ...fixed.tax, on: false } }, true)).not.toContain(COUNTS)
+  })
+
+  it('says nothing of bounds that hold no limit', () => {
+    const form = item({ portfolio: { ...owned, bounds: { SPY: {} } } })
+    expect(shown(form, true)).not.toContain('지워집니다')
   })
 })
 

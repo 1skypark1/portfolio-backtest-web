@@ -517,6 +517,22 @@ test('the account fills the investments only after a confirm, by reading alone, 
   await expectNothingKept(one)
 })
 
+test('a confirmed amount that is not saved stays through a logout, as anything typed does', async () => {
+  const one = await device()
+  await logIn(one.page)
+  await openForecast(one.page)
+  await fillPlan(one.page)
+  await save(one.page)
+  await openImport(one.page)
+  await one.page.getByTestId('fc-account-confirm').click()
+  await expect(one.page.getByTestId('fc-account-added')).toContainText('로그아웃해도 이 화면에 남습니다')
+  await logOut(one.page)
+  await openForecast(one.page)
+  await expect(amount(one.page)).toHaveValue(ACCOUNT_KRW)
+  await expect(one.page.getByTestId('fc-account-preview')).toHaveCount(0)
+  await expectNothingKept(one)
+})
+
 test('the weights of the account can be taken too, and the forecast computes with them', async () => {
   // the service's account holds a bond ETF the dataset lacks; here the answer is one the dataset can run
   const context = await browser.newContext({ baseURL: ORIGIN, viewport: { width: 1180, height: 900 }, serviceWorkers: 'block' })

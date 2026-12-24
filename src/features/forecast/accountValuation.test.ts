@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { Account, Position } from '../../api/gateway'
-import { applyImport, readValuation, type Valuation } from './accountImport'
+import { applyImport, readValuation, type Valuation } from './accountValuation'
 import { newAsset, type ForecastForm } from './planModel'
 import { FULL_FORM } from './planSample.testkit'
 
@@ -61,6 +61,16 @@ describe('reading the valuation of the account', () => {
     ['a negative total', { totalKrw: '-1.00' }],
   ])('is unknown with %s', (_name, patch) => {
     expect(readValuation(account(patch), CHOICES)).toEqual({ kind: 'unknown', reason: 'no-value' })
+  })
+
+  it.each([['005930'], ['0126Z0'], ['Q530036']])('refuses the amount with a Korean holding (%s), whose won price the gateway adds as dollars', (symbol) => {
+    const v = readValuation(account({ positions: [position('SPY', 4, '500.00', '2000.00'), position(symbol, 1, '5000.00', '5000.00')] }), CHOICES)
+    expect(v).toEqual({ kind: 'unknown', reason: 'won-holding', symbols: [symbol] })
+  })
+
+  it('keeps a US ticker with a dot, and ignores a Korean target that is not held', () => {
+    const positions = [position('BRK.B', 1, '400.00', '400.00'), position('005930', 0, '5000.00', '0.00')]
+    expect(readValuation(account({ positions }), CHOICES)).toMatchObject({ kind: 'ready', weights: { kind: 'blocked', symbols: ['BRK.B'] } })
   })
 
   it('an account that really holds nothing is zero', () => {
