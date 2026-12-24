@@ -91,10 +91,10 @@
             "blockStarts": [2],
             "failedStep": null,
             "steps": [
-              {"step": 0, "material": null, "incomeKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [100000000], "spendableKrw": 100000000, "netWorthKrw": 100000000},
-              {"step": 1, "material": "2023-04", "incomeKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [103000000], "spendableKrw": 103000000, "netWorthKrw": 103000000},
-              {"step": 2, "material": "2023-02", "incomeKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [105060000], "spendableKrw": 105060000, "netWorthKrw": 105060000},
-              {"step": 3, "material": "2023-03", "incomeKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [104009400], "spendableKrw": 104009400, "netWorthKrw": 104009400}
+              {"step": 0, "material": null, "inflowKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [100000000], "spendableKrw": 100000000, "netWorthKrw": 100000000},
+              {"step": 1, "material": "2023-04", "inflowKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [103000000], "spendableKrw": 103000000, "netWorthKrw": 103000000},
+              {"step": 2, "material": "2023-02", "inflowKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [105060000], "spendableKrw": 105060000, "netWorthKrw": 105060000},
+              {"step": 3, "material": "2023-03", "inflowKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [104009400], "spendableKrw": 104009400, "netWorthKrw": 104009400}
             ]
           },
           {
@@ -102,10 +102,10 @@
             "blockStarts": [0],
             "failedStep": null,
             "steps": [
-              {"step": 0, "material": null, "incomeKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [100000000], "spendableKrw": 100000000, "netWorthKrw": 100000000},
-              {"step": 1, "material": "2023-02", "incomeKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [102000000], "spendableKrw": 102000000, "netWorthKrw": 102000000},
-              {"step": 2, "material": "2023-03", "incomeKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [100980000], "spendableKrw": 100980000, "netWorthKrw": 100980000},
-              {"step": 3, "material": "2023-04", "incomeKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [104009400], "spendableKrw": 104009400, "netWorthKrw": 104009400}
+              {"step": 0, "material": null, "inflowKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [100000000], "spendableKrw": 100000000, "netWorthKrw": 100000000},
+              {"step": 1, "material": "2023-02", "inflowKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [102000000], "spendableKrw": 102000000, "netWorthKrw": 102000000},
+              {"step": 2, "material": "2023-03", "inflowKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [100980000], "spendableKrw": 100980000, "netWorthKrw": 100980000},
+              {"step": 3, "material": "2023-04", "inflowKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [104009400], "spendableKrw": 104009400, "netWorthKrw": 104009400}
             ]
           }
         ]

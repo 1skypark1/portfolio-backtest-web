@@ -105,11 +105,11 @@
             "blockStarts": [2],
             "failedStep": null,
             "steps": [
-              {"step": 0, "material": null, "incomeKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [10000000], "spendableKrw": 10000000, "netWorthKrw": 10000000},
-              {"step": 1, "material": "2023-04", "incomeKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [11650000], "spendableKrw": 11650000, "netWorthKrw": 11650000},
-              {"step": 2, "material": "2023-02", "incomeKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [13576313.953488372], "spendableKrw": 13576313.953488372, "netWorthKrw": 13576313.953488372},
-              {"step": 3, "material": "2023-03", "incomeKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [15825872.482840981], "spendableKrw": 15825872.482840981, "netWorthKrw": 15825872.482840981},
-              {"step": 4, "material": "2023-04", "incomeKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [18437141.44250974], "spendableKrw": 18437141.44250974, "netWorthKrw": 18437141.44250974}
+              {"step": 0, "material": null, "inflowKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [10000000], "spendableKrw": 10000000, "netWorthKrw": 10000000},
+              {"step": 1, "material": "2023-04", "inflowKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [11650000], "spendableKrw": 11650000, "netWorthKrw": 11650000},
+              {"step": 2, "material": "2023-02", "inflowKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [13576313.953488372], "spendableKrw": 13576313.953488372, "netWorthKrw": 13576313.953488372},
+              {"step": 3, "material": "2023-03", "inflowKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [15825872.482840981], "spendableKrw": 15825872.482840981, "netWorthKrw": 15825872.482840981},
+              {"step": 4, "material": "2023-04", "inflowKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [18437141.44250974], "spendableKrw": 18437141.44250974, "netWorthKrw": 18437141.44250974}
             ]
           }
         ]
