@@ -1,0 +1,45 @@
+/* The forecast uses the lab's frame (shell.css `.lab`); this file only adds what it needs beyond it. */
+
+.forecast .display-charts {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.forecast .chart-frame--compact .chart-frame__head {
+  display: none;
+}
+
+.forecast-read__cells.read__cells {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  justify-content: initial;
+}
+
+.forecast-read__detail {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 16px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.forecast-read__problem {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.forecast-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.forecast-warning {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.forecast .panels[hidden] {
+  display: none;
+}

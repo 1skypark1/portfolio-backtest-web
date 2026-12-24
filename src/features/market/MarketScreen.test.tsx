@@ -40,7 +40,7 @@ const FRESH = '2025-01-03' // the day of the series' last close, so no banner un
 
 describe('the tab itself', () => {
   it('sits between 홈 and 리밸런스, and opens from #/market', () => {
-    expect(TABS.map((t) => t.id)).toEqual(['home', 'market', 'rebalance', 'lab', 'log'])
+    expect(TABS.map((t) => t.id)).toEqual(['home', 'market', 'rebalance', 'lab', 'forecast', 'log'])
     expect(TABS.find((t) => t.id === 'market')?.label).toBe('시장')
     expect(routeFromHash('#/market').tab).toBe('market')
     expect(hashForRoute('market')).toBe('#/market')

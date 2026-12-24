@@ -43,12 +43,14 @@ export interface ChartFrameProps {
   wide?: boolean
   /** For the pinned display: the explanation, table, export and footer fold into one disclosure under the canvas. */
   compact?: boolean
+  /** What the compact disclosure is called, when its chart has no period or scale to choose. */
+  moreLabel?: string
   /** Base of the PNG filename. Defaults to the title. */
   exportName?: string
   testId?: string
 }
 
-export function ChartFrame({ title, explanation, more, shown, option, emptyMessage, height = 320, controls, footer, table, onEvents, zoomReset, wide, compact, exportName, testId }: ChartFrameProps) {
+export function ChartFrame({ title, explanation, more, shown, option, emptyMessage, height = 320, controls, footer, table, onEvents, zoomReset, wide, compact, moreLabel = '기간 · 눈금 · 읽는 법 · 표 · 내보내기', exportName, testId }: ChartFrameProps) {
   const instance = useRef<EChartInstance | null>(null)
   const [showTable, setShowTable] = useState(false)
   const canvas = useRef<HTMLDivElement>(null)
@@ -153,7 +155,7 @@ export function ChartFrame({ title, explanation, more, shown, option, emptyMessa
       )}
       {compact ? (
         <details className="chart-frame__more">
-          <summary>기간 · 눈금 · 읽는 법 · 표 · 내보내기</summary>
+          <summary>{moreLabel}</summary>
           <div className="chart-frame__tools">
             {controls}
             {tools}

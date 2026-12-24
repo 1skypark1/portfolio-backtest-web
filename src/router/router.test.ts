@@ -39,14 +39,14 @@ describe('routeFromHash', () => {
 
 describe('the tab list', () => {
   it('is one list in the order of the navigation', () => {
-    expect(TAB_IDS).toEqual(['home', 'market', 'rebalance', 'lab', 'log'])
+    expect(TAB_IDS).toEqual(['home', 'market', 'rebalance', 'lab', 'forecast', 'log'])
     expect(TAB_DEFS.find((t) => t.id === 'market')?.label).toBe('시장')
   })
 
   it('says in one place which tabs are the account (#26)', () => {
     expect(ACCOUNT_TAB_IDS).toEqual(['home', 'rebalance', 'log'])
     expect(TAB_IDS.filter(isAccountTab)).toEqual(ACCOUNT_TAB_IDS)
-    expect(Object.fromEntries(TAB_DEFS.map((t) => [t.id, t.kind]))).toEqual({ home: 'account', market: 'market', rebalance: 'account', lab: 'lab', log: 'account' })
+    expect(Object.fromEntries(TAB_DEFS.map((t) => [t.id, t.kind]))).toEqual({ home: 'account', market: 'market', rebalance: 'account', lab: 'lab', forecast: 'forecast', log: 'account' })
   })
 
   it('covers every link the service worker opens', () => {

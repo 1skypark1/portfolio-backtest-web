@@ -30,6 +30,17 @@ export function MarketIcon() {
   )
 }
 
+export function ForecastIcon() {
+  return (
+    <Glyph>
+      <path d="M4 19h16" />
+      <path d="m4 15 5-5 4 3" />
+      <path d="M13 13c3 0 4-5 7-8" />
+      <path d="M13 13c3 0 4 1 7 2" />
+    </Glyph>
+  )
+}
+
 export function RebalanceIcon() {
   return (
     <Glyph>

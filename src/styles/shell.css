@@ -96,8 +96,8 @@
 .nav {
   grid-area: nav;
   display: grid;
-  /* One column per tab (홈, 시장, 리밸런스, 실험실, 기록). */
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  /* One column per tab (홈, 시장, 리밸런스, 실험실, 전망, 기록). */
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   background: var(--panel);
   border-top: 1px solid var(--rule);
   padding: 0 var(--safe-r) var(--safe-b) var(--safe-l);

@@ -12,6 +12,7 @@ import { SettingsDialog } from './shell/SettingsDialog'
 import { useAppWidth } from './shell/useAppWidth'
 import { AccountScreen } from '../features/account/AccountScreen'
 import { MarketView } from '../features/market/MarketScreen'
+import { ForecastScreen, type LabPortfolios } from '../features/forecast/ForecastScreen'
 import { initialTab, openTab, useRouter } from '../router/router'
 import { isAccountTab } from '../router/tabs'
 
@@ -26,6 +27,10 @@ export function AppShell() {
   // One listener for the whole address: it names the tab and may carry a share link.
   useRouter({ onTab: setTab, onShare: (hash) => setShare((prev) => ({ hash, seq: (prev?.seq ?? 0) + 1 })) })
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [labPortfolios, setLabPortfolios] = useState<LabPortfolios | null>(null)
+  // Once the forecast has been opened it stays mounted, so what was typed is still there on the way back.
+  const [forecastOpened, setForecastOpened] = useState(tab === 'forecast')
+  if (tab === 'forecast' && !forecastOpened) setForecastOpened(true)
   // Said aloud when a locked tab is chosen: the screen change alone tells a screen reader nothing.
   const [announcement, setAnnouncement] = useState('')
   const select = (next: TabId): void => {
@@ -48,8 +53,13 @@ export function AppShell() {
         <main className="view">
           {/* The lab stays mounted behind another tab, so coming back finds the panel, chart and zoom as they were. */}
           <div className="view__pane" hidden={tab !== 'lab'}>
-            <LabTab load={load} update={update} onLoaded={(data) => setLoad({ status: 'ready', data })} share={share} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />
+            <LabTab load={load} update={update} onLoaded={(data) => setLoad({ status: 'ready', data })} share={share} onPortfolios={setLabPortfolios} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />
           </div>
+          {forecastOpened ? (
+            <div className="view__pane" hidden={tab !== 'forecast'}>
+              <ForecastScreen load={load} onLoaded={(data) => setLoad({ status: 'ready', data })} lab={labPortfolios} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />
+            </div>
+          ) : null}
           {marketOpen ? <MarketView state={marketLoad} /> : null}
           {isAccountTab(tab) && !current.locked ? <AccountScreen tab={tab} onOpenTab={select} /> : null}
           {current.locked ? <LockedScreen tab={current} /> : null}
