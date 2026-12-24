@@ -1,6 +1,7 @@
-// The 전망 tab: the life plan's incomes, expenses and assets, and what the resampled history says about them. The frame is the lab's (a display that stays put, panel keys, a panel and the results), and so
-// is the data: the tab opens the dataset the lab already reads. Nothing typed here is ever stored, put in the address,
-// shared or exported; it lives in this component's state until the page is closed.
+// The 전망 tab: the life plan's incomes, expenses and assets, and what the resampled history says about them. The frame
+// is the lab's (a display that stays put, panel keys, a panel and the results), and so is the data: the tab opens the
+// dataset the lab already reads. Nothing typed here is ever stored, put in the address, shared or exported; it lives in
+// this component's state until the page is closed.
 
 import { useMemo, useState } from 'react'
 import './forecast.css'
@@ -96,6 +97,7 @@ function Workbench({ data, lab, appWidth, onOpenSettings }: Omit<Props, 'load' |
       (view.last !== null || touched.has(key) ? planState.blank[key] : undefined) ??
       (key === failedAt ? view.failure!.message : null),
     touch: (key) => setTouched((previous) => (previous.has(key) ? previous : new Set(previous).add(key))),
+    forget: (prefix) => setTouched((previous) => new Set([...previous].filter((key) => !key.startsWith(prefix)))),
   }
   // Why there is no drawing. A reason the readout already gives is not said twice.
   const emptyMessage = planState.status === 'incomplete' ? '입력을 모두 채우면 범위 차트가 나옵니다.' : null
@@ -148,11 +150,11 @@ function Workbench({ data, lab, appWidth, onOpenSettings }: Omit<Props, 'load' |
             </p>
           </div>
           <div className="display-charts">
-            <ForecastChart points={points} view={chartView} scale={scale} axis={axis} unit={unit} theme={displayTheme} emptyMessage={emptyMessage} />
+            <ForecastChart points={points} view={chartView} axis={axis} unit={unit} theme={displayTheme} emptyMessage={emptyMessage} />
           </div>
           {axis?.clippedFrom ? (
             <p className="forecast-clipped" data-testid="forecast-clipped">
-              로그 눈금에는 0원이 없습니다. {axis.clippedFrom}부터 {compactAmount(axis.min, 'KRW')} 아래는 선을 빼고 띠를 잘랐습니다.
+              {axis.clippedFrom}부터 {compactAmount(axis.min, 'KRW')} 아래(0원 포함)는 그리지 않습니다.
             </p>
           ) : null}
         </div>

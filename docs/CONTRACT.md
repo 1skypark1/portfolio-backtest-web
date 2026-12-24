@@ -1604,9 +1604,10 @@ interface YearFlows { incomeKrw: number; spendingKrw: number; loanKrw: number; h
 16. **아직 열지 않은 `kind` 값**의 `unsupported_field`는 `….kind`의 경로다. 그 항목의 뒤 필드는 보지 않는다. #129에서 `pension`, `proxy`, `fixed`와 둘째 `assets` 항목(`assets[1]`)에 쓴 규칙이고, #131이 열면서 지금은 해당하는 값이 없다.
 17. **기본 `surplusAssetId`.** 없고 `investment` 항목도 없으면 남는 돈은 모두 현금이다.
 
-18은 여러 항목(#131)에서 정했다.
+18~19는 여러 항목(#131)에서 정했다.
 
 18. **회사 납입의 금액**도 본인 납입처럼 `monthlyKrw × g(t)`다(§10.3의 7). §10.6 단계 2가 식을 되풀이하지 않았을 뿐이다. 인상률이 없으면 물가와 같이 오른다.
+19. **갈래의 다른 필드**(6과 11). 6의 "셋 안"은 `weights`, `rebalance`, `bounds` 안의 키다. `proxy`의 `weights`처럼 `growth`의 다른 갈래 필드와 `pension`의 `costBasisKrw`는 11을 따라 `invalid_plan`이고 `path`는 그 키다.
 
 ### 10.19 한계와 가정
 

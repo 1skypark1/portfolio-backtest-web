@@ -288,7 +288,7 @@ fn one_drawn_month_moves_every_asset_and_the_exchange_rate_together() {
 #[test]
 fn what_later_tickets_open_is_refused_in_its_place() {
     let data = bumpy();
-    let cases = vec![
+    let mut cases = vec![
         (with(plan(), "/tax", json!(null)), options(), "tax"),
         (with(plan(), "/housing", json!(false)), options(), "housing"),
         (
@@ -302,7 +302,6 @@ fn what_later_tickets_open_is_refused_in_its_place() {
             "assets[0].costBasisKrw",
         ),
     ];
-    let mut cases = cases;
     for key in ["scenarioIds", "retirementSearch", "cashflow"] {
         cases.push((
             plan(),

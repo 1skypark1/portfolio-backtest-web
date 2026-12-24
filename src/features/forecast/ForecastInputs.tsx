@@ -7,7 +7,9 @@ import { NumberField, SelectField, StatusIcon } from '../../components/controls'
 import type { LabPortfolios } from '../../state/types'
 import {
   copyPortfolio,
+  DEFAULT_INCOME_NAMES,
   fieldKey,
+  neverApplies,
   newAsset,
   newExpense,
   newIncome,
@@ -31,6 +33,8 @@ export interface FieldErrors {
   of(key: string): string | null
   /** A field the owner emptied, so that its blankness is reported even before the first result. */
   touch(key: string): void
+  /** Drop what was remembered about an item that is deleted: the next one added may take its id. */
+  forget(prefix: string): void
 }
 
 interface Props {
@@ -50,8 +54,6 @@ const INCOME_KINDS: readonly { id: IncomeKind; label: string }[] = [
   { id: 'other', label: '그 밖의 소득' },
 ]
 
-const DEFAULT_INCOME_NAMES: Record<IncomeKind, string> = { work: '근로소득', pension: '국민연금', other: '그 밖의 소득' }
-
 const GROWTH_KINDS: readonly { id: GrowthKind; label: string }[] = [
   { id: 'portfolio', label: '실험실 포트폴리오' },
   { id: 'proxy', label: '대체 ETF 하나' },
@@ -65,7 +67,10 @@ export function Inputs({ form, onChange, errors, lab, choices }: Props) {
     <T extends { id: string }>(key: 'assets' | 'incomes' | 'expenses') =>
     ({
       change: (id: string, patch: Partial<T>) => onChange((f) => ({ [key]: (f[key] as unknown as T[]).map((item) => (item.id === id ? { ...item, ...patch } : item)) })),
-      remove: (id: string) => onChange((f) => ({ [key]: (f[key] as unknown as T[]).filter((item) => item.id !== id) })),
+      remove: (id: string) => {
+        errors.forget(fieldKey(key === 'assets' ? 'asset' : key === 'incomes' ? 'income' : 'expense', id, ''))
+        onChange((f) => ({ [key]: (f[key] as unknown as T[]).filter((item) => item.id !== id) }))
+      },
     })
   const assets = list<AssetDraft>('assets')
   const incomes = list<FlowDraft>('incomes')
@@ -112,6 +117,7 @@ export function Inputs({ form, onChange, errors, lab, choices }: Props) {
             key={item.id}
             list="income"
             item={item}
+            retirementAge={form.retirementAge}
             errors={errors}
             onChange={(patch) => incomes.change(item.id, patch)}
             onRemove={() => incomes.remove(item.id)}
@@ -134,7 +140,7 @@ export function Inputs({ form, onChange, errors, lab, choices }: Props) {
           />
         </h2>
         {form.expenses.map((item) => (
-          <FlowCard key={item.id} list="expense" item={item} errors={errors} onChange={(patch) => expenses.change(item.id, patch)} onRemove={() => expenses.remove(item.id)} />
+          <FlowCard key={item.id} list="expense" item={item} retirementAge={form.retirementAge} errors={errors} onChange={(patch) => expenses.change(item.id, patch)} onRemove={() => expenses.remove(item.id)} />
         ))}
         <button type="button" className="btn" data-testid="fc-add-expense" onClick={() => onChange((f) => ({ expenses: [...f.expenses, newExpense(f.expenses)] }))}>
           지출 추가
@@ -211,7 +217,7 @@ export function Inputs({ form, onChange, errors, lab, choices }: Props) {
           />
         ) : null}
         <div className="forecast-grid">
-          <NumberField label="현금" suffix="원" grouped integer max={1e13} value={form.cashKrw} onCommit={(v) => onChange({ cashKrw: v })} testId="fc-cash" />
+          <NumberField label="현금" suffix="원" grouped integer max={1e13} value={form.cashKrw} onCommit={(v) => onChange({ cashKrw: v })} onClear={() => { errors.touch('cash.amountKrw'); onChange({ cashKrw: null }) }} error={errors.of('cash.amountKrw')} testId="fc-cash" />
           <NumberField label="현금 금리(세후)" suffix="%/년" min={-50} max={50} decimals={2} value={form.cashRatePct} onCommit={(v) => onChange({ cashRatePct: v })} testId="fc-cash-rate" />
         </div>
       </section>
@@ -284,7 +290,7 @@ function BoundField({ side, bound, onChange, onTouch, error, testId }: { side: '
   )
 }
 
-function FlowCard({ list, item, errors, onChange, onRemove }: { list: 'income' | 'expense'; item: FlowDraft; errors: FieldErrors; onChange(patch: Partial<FlowDraft>): void; onRemove(): void }) {
+function FlowCard({ list, item, retirementAge, errors, onChange, onRemove }: { list: 'income' | 'expense'; item: FlowDraft; retirementAge: number | null; errors: FieldErrors; onChange(patch: Partial<FlowDraft>): void; onRemove(): void }) {
   const key = (field: string) => fieldKey(list, item.id, field)
   const testId = `fc-${list}-${item.id}`
   const amount = errors.of(key('monthlyKrw'))
@@ -332,6 +338,11 @@ function FlowCard({ list, item, errors, onChange, onRemove }: { list: 'income' |
         <BoundField side="from" bound={item.from} onChange={(from) => onChange({ from })} onTouch={() => errors.touch(key('from'))} error={errors.of(key('from'))} testId={`${testId}-from`} />
         <BoundField side="to" bound={item.to} onChange={(to) => onChange({ to })} onTouch={() => errors.touch(key('to'))} error={errors.of(key('to'))} testId={`${testId}-to`} />
       </div>
+      {neverApplies(item, retirementAge) ? (
+        <p className="note forecast-warning" data-testid={`${testId}-empty`}>
+          <StatusIcon kind="warning" /> 지금 은퇴 나이로는 해당하는 달이 없어 계산에 들어가지 않습니다.
+        </p>
+      ) : null}
     </div>
   )
 }

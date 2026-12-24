@@ -9,7 +9,7 @@ import { baseOption, crosshair, tooltipRows, valueAxisStyle, timeAxisStyle } fro
 import { ChartFrame, type ChartTable } from '../../components/charts/ChartFrame'
 import { compactAmount, fullAmount } from '../../lib/format'
 import type { ChartTheme } from '../../lib/theme'
-import { BAND_KEYS, BAND_LABEL, chartSeries, type ChartPoint, type ChartView, type LogAxis, type Scale, type Unit } from './resultModel'
+import { BAND_KEYS, BAND_LABEL, chartSeries, type ChartPoint, type ChartView, type LogAxis, type Unit } from './resultModel'
 
 export const CHART_TITLE: Record<ChartView, string> = { spendable: '나이별 쓸 수 있는 자산', investment: '나이별 투자자산과 투자 원금' }
 export const DASHED_NAME: Record<ChartView, string> = { spendable: '−2%p 가운데', investment: '투자 원금 가운데' }
@@ -17,7 +17,6 @@ export const DASHED_NAME: Record<ChartView, string> = { spendable: '−2%p 가�
 interface Props {
   points: readonly ChartPoint[]
   view: ChartView
-  scale: Scale
   /** The axis of the log scale; `null` when the scale is linear or nothing positive is drawn. */
   axis: LogAxis | null
   unit: Unit
@@ -51,7 +50,7 @@ function band(points: readonly ChartPoint[], view: ChartView, floor: number, low
   ]
 }
 
-export const ForecastChart = memo(function ForecastChart({ points, view, scale, axis, unit, theme, emptyMessage }: Props) {
+export const ForecastChart = memo(function ForecastChart({ points, view, axis, unit, theme, emptyMessage }: Props) {
   const option = useMemo<EChartsOption | null>(() => {
     if (points.length === 0) return null
     const base = baseOption(theme)
@@ -107,7 +106,7 @@ export const ForecastChart = memo(function ForecastChart({ points, view, scale, 
       testId="forecast-chart"
       option={option}
       emptyMessage={emptyMessage}
-      explanation={`굵은 선은 경로의 가운데 값, 진한 띠는 하위 25%~상위 25%, 옅은 띠는 하위 5%~상위 5%입니다. ${dashedNote} 돈이 떨어진 경로는 0으로 셉니다. 금액은 ${unit === 'real' ? '오늘 구매력' : '명목'} 원이고 세로 눈금은 ${scale === 'log' ? '로그' : '선형'}입니다.`}
+      explanation={`굵은 선은 경로의 가운데 값, 진한 띠는 하위 25%~상위 25%, 옅은 띠는 하위 5%~상위 5%입니다. ${dashedNote} 돈이 떨어진 경로는 0으로 셉니다. 금액은 ${unit === 'real' ? '오늘 구매력' : '명목'} 원이고 세로 눈금은 ${axis ? '로그' : '선형'}입니다.`}
       table={option ? forecastTable(points) : undefined}
       exportName="전망-범위"
     />

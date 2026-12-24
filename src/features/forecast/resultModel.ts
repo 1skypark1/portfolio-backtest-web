@@ -29,8 +29,13 @@ export type Scale = 'log' | 'linear'
 export const chartSeries = (p: ChartPoint, view: ChartView): { bands: Bands; dashed: number } =>
   view === 'spendable' ? { bands: p.bands, dashed: p.loweredMedian } : { bands: p.investment, dashed: p.principalMedian }
 
-/** Below this share of the largest value a log axis stops; a failing path's last few won must not stretch it. */
+/**
+ * A log axis stops at this share of the largest value, so that a failing path's last few won do not stretch it. It never
+ * stops above the amount the chart starts from: the early years stay readable however high the top range climbs.
+ */
 const LOG_SPAN = 1e-4
+/** And never more than this many decades below the top, whatever the start. */
+const LOG_WIDEST = 1e-7
 
 export interface LogAxis {
   min: number
@@ -47,7 +52,9 @@ export function logAxis(points: readonly ChartPoint[], view: ChartView): LogAxis
     return [...BAND_KEYS.map((k) => bands[k]), dashed]
   })
   const top = Math.max(0, ...drawn.flat())
-  const bounds = logAxisBounds([drawn.flat().filter((v) => v >= top * LOG_SPAN)])
+  const start = points[0] ? chartSeries(points[0], view).bands.p50 : 0
+  const lowest = Math.min(top * LOG_SPAN, Math.max(start > 0 ? start : top * LOG_SPAN, top * LOG_WIDEST))
+  const bounds = logAxisBounds([drawn.flat().filter((v) => v >= lowest)])
   if (!bounds) return null
   const clipped = points.find((_, i) => drawn[i]!.some((v) => v < bounds.min))
   return { ...bounds, clippedFrom: clipped?.label ?? null }

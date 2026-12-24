@@ -57,6 +57,12 @@ describe('the log axis', () => {
     expect(axis.clippedFrom).toBe('41세')
   })
 
+  it('keeps the starting amount on the axis however high the top climbs', () => {
+    const axis = logAxis([point('지금', 1e8), point('90세', 5e12)], 'spendable')!
+    expect(axis.min).toBeLessThanOrEqual(1e8)
+    expect(axis.clippedFrom).toBeNull()
+  })
+
   it('has nothing to draw when everything is zero', () => {
     expect(logAxis([point('지금', 0)], 'spendable')).toBeNull()
   })

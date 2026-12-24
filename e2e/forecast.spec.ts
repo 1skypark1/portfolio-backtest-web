@@ -203,7 +203,7 @@ test('says what a log axis leaves out once some paths have run out, and offers a
   await type(page, 'fc-expense-e1-amount', '20000000') // spends far more than the plan has
   await expect(page.getByTestId('forecast-success')).toContainText('0.0%', { timeout: 30_000 })
   await page.getByTestId('forecast-scale').getByRole('radio', { name: '로그' }).check({ force: true })
-  await expect(page.getByTestId('forecast-clipped')).toContainText('0원이 없습니다')
+  await expect(page.getByTestId('forecast-clipped')).toContainText('그리지 않습니다')
   await page.getByTestId('forecast-scale').getByRole('radio', { name: '선형' }).check({ force: true })
   await expect(page.getByTestId('forecast-clipped')).toHaveCount(0)
 })
@@ -213,6 +213,7 @@ async function addEverything(page: Page): Promise<void> {
   await page.getByTestId('fc-add-pension').click()
   await type(page, 'fc-asset-a2-amount', '30000000')
   await page.getByTestId('fc-asset-a2-portfolio').selectOption({ index: 1 })
+  await type(page, 'fc-asset-a2-access', '60')
   await type(page, 'fc-asset-a2-contribution', '300000')
   await page.getByTestId('fc-asset-a2-source').selectOption('employer')
   await page.getByTestId('fc-add-asset').click()
@@ -243,6 +244,9 @@ for (const viewport of [{ width: 320, height: 700 }, { width: 390, height: 844 }
     await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
     await expect(page.getByTestId('fc-asset-a3-warning')).toContainText('위험이 작게')
     await expect(page.getByTestId('fc-asset-a4-warning')).toContainText('대체 가정')
+    // The pinned display leaves the input pane room for at least a field.
+    const room = await page.evaluate(() => document.querySelector('[data-testid="forecast"] .panels')!.clientHeight)
+    expect(room, 'room for the inputs').toBeGreaterThan(90)
     expect(await overflowOffenders(page), 'input panel').toEqual([])
 
     await page.locator('#fc-key-result').click()

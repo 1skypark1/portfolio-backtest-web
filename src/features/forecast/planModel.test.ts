@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PortfolioDraft } from '../../state/types'
-import { buildPlan, copyPortfolio, EMPTY_FORM, failureKey, fieldKey, monthOf, newAsset, newExpense, newIncome, nextId, portfolioSummary, type ForecastForm } from './planModel'
+import { buildPlan, copyPortfolio, EMPTY_FORM, failureKey, fieldKey, monthOf, neverApplies, newAsset, newExpense, newIncome, nextId, portfolioSummary, type ForecastForm } from './planModel'
 
 const draft: PortfolioDraft = {
   id: 'p', name: 'SPY 60 / SGOV 40', nameIsAuto: true, colorSlot: 0,
@@ -79,7 +79,7 @@ describe('buildPlan', () => {
   })
 
   it('takes a pension with its access age and monthly payment, and the other two ways of growing', () => {
-    const pension = { ...newAsset([invest], 'pension'), amountKrw: 5e7, growthKind: 'fixed' as const, ratePct: 3, contributionKrw: 3e5, contributionSource: 'employer' as const }
+    const pension = { ...newAsset([invest], 'pension'), amountKrw: 5e7, growthKind: 'fixed' as const, ratePct: 3, accessAge: 55, contributionKrw: 3e5, contributionSource: 'employer' as const }
     const proxy = { ...newAsset([invest, pension], 'investment'), amountKrw: 1e7, growthKind: 'proxy' as const, proxyId: 'SPY' }
     const plan = planOf({ ...filled, assets: [invest, pension, proxy], surplusAssetId: proxy.id, monthlyInvestmentKrw: 1e6, cashKrw: 2e7, cashRatePct: 2 })
     expect(plan.assets.slice(1)).toEqual([
@@ -102,6 +102,19 @@ describe('buildPlan', () => {
 })
 
 describe('the lists', () => {
+  it('knows an item that retirement leaves with no month', () => {
+    const item = { ...living, from: { mode: 'age', age: 60 } as const, to: { mode: 'retirement', age: null } as const }
+    expect(neverApplies(item, 55)).toBe(true)
+    expect(neverApplies(item, 65)).toBe(false)
+    expect(neverApplies({ ...work, from: { mode: 'age', age: 60 } }, 55)).toBe(true)
+    expect(neverApplies(work, 55)).toBe(false)
+  })
+
+  it('leaves a new pension without an access age and asks for blank cash', () => {
+    expect(newAsset([], 'pension').accessAge).toBeNull()
+    expect(buildPlan({ ...filled, cashKrw: null }, '2026-12')).toMatchObject({ status: 'incomplete', missing: ['현금'] })
+  })
+
   it('gives each new item an id no other of its list has', () => {
     expect(nextId('e', [{ id: 'e1' }, { id: 'e3' }])).toBe('e4')
     expect(nextId('e', [])).toBe('e1')

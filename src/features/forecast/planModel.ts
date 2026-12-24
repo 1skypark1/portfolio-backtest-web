@@ -61,7 +61,7 @@ export interface ForecastForm {
   endAge: number
   inflationPct: number
   returnAdjustPct: number
-  cashKrw: number
+  cashKrw: number | null
   cashRatePct: number
   assets: AssetDraft[]
   /** The investment the left-over money goes to; `null` is the first one. */
@@ -93,16 +93,17 @@ export function newAsset(assets: readonly AssetDraft[], kind: AssetDraft['kind']
     portfolio: null,
     proxyId: null,
     ratePct: null,
-    accessAge: kind === 'pension' ? 55 : null,
+    accessAge: null,
     contributionKrw: null,
     contributionGrowthPct: null,
     contributionSource: 'household',
   }
 }
 
+export const DEFAULT_INCOME_NAMES: Record<IncomeKind, string> = { work: '근로소득', pension: '국민연금', other: '그 밖의 소득' }
+
 export function newIncome(incomes: readonly FlowDraft[], kind: IncomeKind = 'other'): FlowDraft {
-  const name = kind === 'work' ? '근로소득' : kind === 'pension' ? '국민연금' : '그 밖의 소득'
-  return { id: nextId('i', incomes), name, kind, monthlyKrw: null, growthPct: null, from: START, to: START }
+  return { id: nextId('i', incomes), name: DEFAULT_INCOME_NAMES[kind], kind, monthlyKrw: null, growthPct: null, from: START, to: START }
 }
 
 export function newExpense(expenses: readonly FlowDraft[]): FlowDraft {
@@ -211,6 +212,8 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
     }
   }
 
+  if (form.cashKrw === null) need('cash.amountKrw', '현금')
+
   const assets: AssetItem[] = []
   for (const draft of form.assets) {
     const name = draft.name
@@ -223,7 +226,7 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
     } else if (draft.growthKind === 'proxy') {
       if (draft.proxyId === null) need(key('proxy'), `${name} 대체 ETF`)
       else growth = { kind: 'proxy', assetId: draft.proxyId }
-    } else if (draft.ratePct === null) need(key('ratePct'), `${name} 금리`)
+    } else if (draft.ratePct === null) need(key('ratePct'), `${name} 수익률`)
     else growth = { kind: 'fixed', annualRatePct: draft.ratePct }
     if (draft.kind === 'pension' && draft.accessAge === null) need(key('accessAge'), `${name} 꺼낼 수 있는 나이`)
     if (draft.amountKrw === null || growth === null) continue
@@ -272,7 +275,7 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
 
   const problems = { invalid, blank }
   if (messages.length > 0) return { status: 'invalid', message: messages[0]!, ...problems }
-  if (missing.length > 0 || currentAge === null || retirementAge === null) return { status: 'incomplete', missing, ...problems }
+  if (missing.length > 0 || currentAge === null || retirementAge === null || form.cashKrw === null) return { status: 'incomplete', missing, ...problems }
 
   const surplus = form.assets.find((a) => a.id === form.surplusAssetId && a.kind === 'investment')
   return {
@@ -299,6 +302,21 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
       expenses,
     },
   }
+}
+
+/**
+ * Whether no month of the plan falls in the item's ages: retirement can move an end before a start, which the contract
+ * takes as an empty range (10.4), so the screen says so instead of leaving the item out silently.
+ */
+export function neverApplies(item: FlowDraft, retirementAge: number | null): boolean {
+  if (retirementAge === null) return false
+  const age = (bound: BoundDraft) => (bound.mode === 'retirement' ? retirementAge : bound.mode === 'age' ? bound.age : null)
+  const from = age(item.from)
+  // Work income stops at retirement whatever its end says.
+  const to = item.kind === 'work' ? Math.min(age(item.to) ?? retirementAge, retirementAge) : age(item.to)
+  // Both ends at retirement are already refused.
+  const refused = item.from.mode === 'retirement' && item.to.mode === 'retirement'
+  return !refused && from !== null && to !== null && to <= from
 }
 
 /** Where the engine's refusal (`assets[1].growth.weights`, `incomes[0].to`) belongs on screen. */
