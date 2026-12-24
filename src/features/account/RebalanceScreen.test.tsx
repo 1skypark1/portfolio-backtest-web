@@ -9,6 +9,7 @@ import { helpTips } from '../../test-support/helpTipMock'
 import { count, placeWordsIn, screenText } from '../../test-support/screenText'
 import { RESUME_ON_MAC } from './haltMessage'
 import { HaltedNote, PlanMain, PlanSide, RebalanceScreen } from './RebalanceScreen'
+import { Columns } from './ui'
 import { SessionContext, type SessionValue } from './session'
 
 // With `helpTips.open` every "?" renders opened, so the sentences behind it are read like the rest of the screen (src/test-support/helpTipMock.tsx).
@@ -66,10 +67,7 @@ async function renderPlan(change: PlanChange, { helpOpen = false }: { helpOpen?:
   helpTips.open = helpOpen
   try {
     return renderToString(
-      <>
-        <PlanMain plan={plan} />
-        <PlanSide gateway={gateway} plan={plan} halted={false} onChanged={() => {}} />
-      </>,
+      <Columns main={<PlanMain plan={plan} />} side={<PlanSide gateway={gateway} plan={plan} halted={false} onChanged={() => {}} />} />,
     )
   } finally {
     helpTips.open = false

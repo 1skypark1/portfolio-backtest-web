@@ -601,6 +601,30 @@ test.describe('rebalance', () => {
     await expect(amount).toHaveValue('10')
     await expect(page.getByTestId('contribution-submit')).toBeEnabled()
   })
+
+  test('the amount and its result stay through a failed read, a retry and a skip', async ({ page }) => {
+    const gw = freshGateway()
+    gw.force.set('GET /api/v1/plans/current', { status: 500, body: { error: 'internal' } })
+    await start(page, gw)
+    await openTab(page, 'rebalance')
+    await expect(page.getByTestId('gateway-error')).toBeVisible()
+    await page.getByTestId('contribution-usd').fill('10')
+    await page.getByTestId('contribution-submit').click()
+    const kept = async (): Promise<void> => {
+      await expect(page.getByTestId('contribution-usd')).toHaveValue('10')
+      await expect(page.getByTestId('contribution-result')).toBeVisible()
+    }
+    await kept()
+    gw.force.delete('GET /api/v1/plans/current')
+    await page.getByTestId('retry').click()
+    await expect(page.getByTestId('plan')).toBeVisible()
+    await kept()
+    gw.plan = clone(examples.plansNone)
+    await page.getByTestId('skip-button').click()
+    await page.getByTestId('skip-confirm').click()
+    await expect(page.getByTestId('no-plan')).toBeVisible()
+    await kept()
+  })
 })
 
 test.describe('log', () => {
