@@ -1,0 +1,56 @@
+{
+  "id": "fail_order_declared_fields_before_unknown_key",
+  "description": "객체 안에서 선언된 필드를 깊이 우선으로 다 본 뒤에 선언에 없는 키를 본다.",
+  "tags": ["ticket-129", "failure"],
+  "derivation": ["인생 계획의 맨 앞에 모르는 키 note가 있고 expenses[0].monthlyKrw가 −1이다. 선언된 필드 expenses가 먼저이므로 음수 금액이 첫 위반이다. 입력 순서로 보면 note가 된다."],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-03", "2023-01-31", "2023-02-28", "2023-03-31", "2023-04-28", "2023-05-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.5, 0.01, 0.01, 0.01, -0.5],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-03", "end": "2023-05-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-03"
+      },
+      "B": {
+        "returns": [null, 0.5, 0.0, 0.0, 0.0, -0.5],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-03", "end": "2023-05-01", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-01-03"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1300, 1300, 1300, 1300, 2000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "plan": {
+    "note": "x",
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 58,
+    "currentAgeMonths": 0,
+    "endAge": 60,
+    "retirementAge": 59,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {"amountKrw": 0, "annualRatePct": 0},
+    "assets": [
+      {
+        "id": "etf",
+        "name": "ETF",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {"kind": "portfolio", "weights": {"A": 100}, "rebalance": {"kind": "none"}}
+      }
+    ],
+    "incomes": [{"id": "salary", "name": "월 저축", "kind": "work", "monthlyKrw": 2000000}],
+    "expenses": [{"id": "living", "name": "생활비", "monthlyKrw": -1, "from": "retirement"}]
+  },
+  "options": {"paths": 2, "seed": 20261224},
+  "expected": {"status": "failure", "reason": "invalid_plan", "path": "expenses[0].monthlyKrw"}
+}

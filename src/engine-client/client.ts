@@ -11,9 +11,10 @@
 //     crash in the in-process mode is final: later requests are refused until the page is reloaded (a worker, by contrast,
 //     is replaced by a fresh one with a fresh module).
 
+import type { ForecastOptions, LifePlan } from '../engine/forecastTypes'
 import type { Dataset } from '../engine/types'
 import type { PortfolioDraft, Settings } from '../state/types'
-import type { CompareJob, CompareOutcome, FromWorker, RunOutcome, Transport, TransportFactory } from './types'
+import type { CompareJob, CompareOutcome, ForecastReply, FromWorker, RunOutcome, ToWorker, Transport, TransportFactory } from './types'
 
 export interface ClientOptions {
   /** Where requests go. */
@@ -38,6 +39,7 @@ interface RequestBase {
 type Request =
   | (RequestBase & { kind: 'run'; drafts: PortfolioDraft[]; settings: Settings; resolve(outcome: RunOutcome): void })
   | (RequestBase & { kind: 'compare'; jobs: CompareJob[]; resolve(outcome: CompareOutcome): void })
+  | (RequestBase & { kind: 'forecast'; plan: LifePlan; options: ForecastOptions; resolve(outcome: ForecastReply): void })
 
 export const DEFAULT_TIMEOUT_MS = 30_000
 
@@ -85,6 +87,16 @@ export class EngineClient {
     })
   }
 
+  /** One forecast on the `forecast` channel. A newer one resolves this one as `stale`. */
+  forecast(dataset: Dataset, plan: LifePlan, options: ForecastOptions): Promise<ForecastReply> {
+    const channel = 'forecast'
+    return new Promise((resolve, reject) => {
+      this.waiting.get(channel)?.resolve({ status: 'stale' })
+      this.waiting.set(channel, { kind: 'forecast', id: ++this.nextId, channel, dataset, plan, options, resolve, reject })
+      this.pump()
+    })
+  }
+
   private takeWaiting(): Request | null {
     const next = this.waiting.get(MAIN_CHANNEL) ?? this.waiting.values().next().value ?? null
     if (next) this.waiting.delete(next.channel)
@@ -106,11 +118,7 @@ export class EngineClient {
         transport.post({ type: 'load', dataset: request.dataset })
         this.loaded = request.dataset
       }
-      transport.post(
-        request.kind === 'run'
-          ? { type: 'run', id: request.id, drafts: request.drafts, settings: request.settings }
-          : { type: 'compare', id: request.id, jobs: request.jobs },
-      )
+      transport.post(messageFor(request))
       this.arm()
     } catch (error) {
       this.fail(`계산 엔진을 시작하지 못했습니다: ${error instanceof Error ? error.message : String(error)}`)
@@ -156,6 +164,7 @@ export class EngineClient {
       this.applied.set(request.channel, message.id)
       if (request.kind === 'run' && message.type === 'result') request.resolve({ status: 'ok', run: message.run })
       else if (request.kind === 'compare' && message.type === 'compared') request.resolve({ status: 'ok', results: message.results })
+      else if (request.kind === 'forecast' && message.type === 'forecasted') request.resolve({ status: 'ok', outcome: message.outcome })
       else request.reject(new Error('계산 워커가 요청과 다른 종류의 응답을 보냈습니다.'))
     }
     this.pump()
@@ -220,5 +229,16 @@ export class EngineClient {
   private disarm(): void {
     if (this.timer !== null) clearTimeout(this.timer)
     this.timer = null
+  }
+}
+
+function messageFor(request: Request): ToWorker {
+  switch (request.kind) {
+    case 'run':
+      return { type: 'run', id: request.id, drafts: request.drafts, settings: request.settings }
+    case 'compare':
+      return { type: 'compare', id: request.id, jobs: request.jobs }
+    case 'forecast':
+      return { type: 'forecast', id: request.id, plan: request.plan, options: request.options }
   }
 }

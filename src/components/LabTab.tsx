@@ -2,8 +2,9 @@
 // failure at any of these shows here and nowhere else, so the account and market tabs open without the lab
 // (docs/CONTRACT.md §8.13 N2; the notification links must work on a phone whose engine cannot start).
 
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import type { LoadedData, LoadResult } from '../data/loadData'
+import type { LabPortfolios } from '../state/types'
 import { createMoney } from '../lib/format'
 import { StoreProvider, useStore, type ShareRequest } from '../state/store'
 import { useBacktest } from '../state/useBacktest'
@@ -23,9 +24,11 @@ interface Props extends LabViewProps {
   load: LoadResult | null
   onLoaded(data: LoadedData): void
   share: ShareRequest | null
+  /** The forecast copies a portfolio from here. */
+  onPortfolios(lab: LabPortfolios): void
 }
 
-export function LabTab({ load, onLoaded, share, ...viewProps }: Props) {
+export function LabTab({ load, onLoaded, share, onPortfolios, ...viewProps }: Props) {
   if (!load) {
     return (
       <div className="splash" role="status">
@@ -35,16 +38,27 @@ export function LabTab({ load, onLoaded, share, ...viewProps }: Props) {
   }
   if (load.status === 'unavailable') return <UnavailableScreen kind={load.kind} message={load.message} />
   if (load.status === 'missing') return <MissingDataScreen baseUrl={load.baseUrl} problems={load.problems} invalid={load.invalid} onLoaded={onLoaded} />
-  return <LabWorkbench data={load.data} share={share} {...viewProps} />
+  return <LabWorkbench data={load.data} share={share} onPortfolios={onPortfolios} {...viewProps} />
 }
 
-function LabWorkbench({ data, share, ...viewProps }: LabViewProps & { data: LoadedData; share: ShareRequest | null }) {
+function LabWorkbench({ data, share, onPortfolios, ...viewProps }: LabViewProps & { data: LoadedData; share: ShareRequest | null; onPortfolios(lab: LabPortfolios): void }) {
   const knownAssets = useMemo(() => new Set(Object.keys(data.dataset.assets)), [data.dataset])
   return (
     <StoreProvider knownAssets={knownAssets} share={share}>
+      <PortfolioHandoff onPortfolios={onPortfolios} />
       <LabRun data={data} {...viewProps} />
     </StoreProvider>
   )
+}
+
+/** Tells the shell what portfolios the lab holds, so the forecast can offer them for copying. */
+function PortfolioHandoff({ onPortfolios }: { onPortfolios(lab: LabPortfolios): void }) {
+  const { state } = useStore()
+  const { portfolios, settings } = state
+  useEffect(() => {
+    onPortfolios({ portfolios, commonRule: settings.rebalance })
+  }, [onPortfolios, portfolios, settings.rebalance])
+  return null
 }
 
 // One run feeds everything under it, so the display, the panels and the detail charts always agree.

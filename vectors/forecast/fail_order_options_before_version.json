@@ -1,0 +1,55 @@
+{
+  "id": "fail_order_options_before_version",
+  "description": "위반이 둘이면 순서가 앞선 것만 돌려준다: 옵션은 인생 계획의 버전보다 먼저다.",
+  "tags": ["ticket-129", "failure"],
+  "derivation": ["paths = 0(1 이상이어야 한다)과 schemaVersion = 2. 판정 순서 2(옵션)가 3(버전)보다 앞선다."],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-03", "2023-01-31", "2023-02-28", "2023-03-31", "2023-04-28", "2023-05-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.5, 0.01, 0.01, 0.01, -0.5],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-03", "end": "2023-05-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-03"
+      },
+      "B": {
+        "returns": [null, 0.5, 0.0, 0.0, 0.0, -0.5],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-03", "end": "2023-05-01", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-01-03"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1300, 1300, 1300, 1300, 2000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 2,
+    "asOf": "2026-12",
+    "currentAge": 58,
+    "currentAgeMonths": 0,
+    "endAge": 60,
+    "retirementAge": 59,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {"amountKrw": 0, "annualRatePct": 0},
+    "assets": [
+      {
+        "id": "etf",
+        "name": "ETF",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {"kind": "portfolio", "weights": {"A": 100}, "rebalance": {"kind": "none"}}
+      }
+    ],
+    "incomes": [{"id": "salary", "name": "월 저축", "kind": "work", "monthlyKrw": 2000000}],
+    "expenses": [{"id": "living", "name": "생활비", "monthlyKrw": 3000000, "from": "retirement"}]
+  },
+  "options": {"paths": 0, "seed": 20261224},
+  "expected": {"status": "failure", "reason": "invalid_options", "path": "options.paths"}
+}

@@ -24,7 +24,7 @@ use crate::types::{
     Rolling, TaxEstimate, TaxTotal, TaxYear, UnrealizedGain, WarningCode,
 };
 
-const WEIGHT_SUM_TOLERANCE: f64 = 1e-9;
+pub(crate) const WEIGHT_SUM_TOLERANCE: f64 = 1e-9;
 const ROLLING_3Y: usize = 756;
 const ROLLING_5Y: usize = 1260;
 
@@ -41,7 +41,7 @@ fn non_negative_finite(x: f64) -> bool {
 }
 
 /// A rule the loop can run, or the Korean reason it cannot.
-fn parse_rule(rule: &RebalanceRule) -> Result<Rule, String> {
+pub(crate) fn parse_rule(rule: &RebalanceRule) -> Result<Rule, String> {
     match rule {
         RebalanceRule::None => Ok(Rule::None),
         RebalanceRule::Calendar { period } => match PERIODS.iter().position(|p| p == period) {
@@ -156,7 +156,7 @@ const BOUNDS_TOLERANCE: f64 = 1e-9;
 
 /// Validates `Portfolio::bounds` against the held assets and their target percentages (CONTRACT section 4,
 /// interpretation 12.3). Returns the bounds aligned with `asset_ids`; an absent or empty `bounds` is all `None`.
-fn parse_bounds(
+pub(crate) fn parse_bounds(
     bounds: &Option<serde_json::Value>,
     asset_ids: &[String],
     target_pct: &[f64],

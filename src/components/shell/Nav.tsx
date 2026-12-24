@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react'
 import { TAB_DEFS, type TabId } from '../../router/tabs'
-import { GearIcon, HomeIcon, LabIcon, LogIcon, MarketIcon, RebalanceIcon } from './icons'
+import { ForecastIcon, GearIcon, HomeIcon, LabIcon, LogIcon, MarketIcon, RebalanceIcon } from './icons'
 
 export type { TabId }
 
@@ -14,7 +14,7 @@ export interface TabInfo {
   locked: boolean
 }
 
-const ICONS: Record<TabId, ReactNode> = { home: <HomeIcon />, market: <MarketIcon />, rebalance: <RebalanceIcon />, lab: <LabIcon />, log: <LogIcon /> }
+const ICONS: Record<TabId, ReactNode> = { home: <HomeIcon />, market: <MarketIcon />, rebalance: <RebalanceIcon />, lab: <LabIcon />, forecast: <ForecastIcon />, log: <LogIcon /> }
 
 export const TABS: readonly TabInfo[] = TAB_DEFS.map((t) => ({ ...t, icon: ICONS[t.id] }))
 

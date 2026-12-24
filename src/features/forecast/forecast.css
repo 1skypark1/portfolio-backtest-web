@@ -1,0 +1,73 @@
+/* The forecast uses the lab's frame (shell.css `.lab`); this file only adds what it needs beyond it. */
+
+.forecast .display-charts {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.forecast .chart-frame--compact .chart-frame__head {
+  display: none;
+}
+
+.forecast-read__cells.read__cells {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  justify-content: initial;
+}
+
+.forecast-read__detail {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 16px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.forecast-read__problem {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.forecast-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.forecast-warning {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.forecast .panels[hidden] {
+  display: none;
+}
+
+.forecast .display__chartbar {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.forecast .display__chartbar .segmented-group {
+  flex: none;
+}
+
+/* Beside the unit switch where there is room, on its own line where there is not. */
+.forecast-legend {
+  flex: 1 1 14rem;
+  margin: 0;
+  text-align: right;
+  font-size: var(--text-xs);
+  line-height: 16px;
+  color: var(--ink-2);
+}
+
+.forecast-limits {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+.forecast-limits li + li {
+  margin-top: var(--space-1);
+}

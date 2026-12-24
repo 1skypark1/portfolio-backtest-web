@@ -579,6 +579,23 @@ test.describe('rebalance', () => {
     await page.getByTestId('contribution-submit').click()
     await expect(page.getByTestId('contribution-result')).toContainText('살 수 있는')
   })
+
+  test('an amount typed before the plan arrives is still there afterwards', async ({ page }) => {
+    const gw = freshGateway()
+    await start(page, gw)
+    let release = (): void => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    await page.route('**/api/v1/plans/current', async (route) => {
+      await held
+      await route.fallback()
+    })
+    await openTab(page, 'rebalance')
+    await page.getByTestId('contribution-usd').fill('10')
+    release()
+    await expect(page.getByTestId('plan')).toBeVisible()
+    await expect(page.getByTestId('contribution-usd')).toHaveValue('10')
+    await expect(page.getByTestId('contribution-submit')).toBeEnabled()
+  })
 })
 
 test.describe('log', () => {

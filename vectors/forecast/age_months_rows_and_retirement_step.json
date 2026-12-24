@@ -1,0 +1,132 @@
+{
+  "id": "age_months_rows_and_retirement_step",
+  "description": "생일이 아닌 달에 시작한다. 행은 점 0과 생일이고, 걸음의 나이는 시작하는 점의 나이다.",
+  "tags": ["ticket-129"],
+  "derivation": [
+    "M0 = 485, T = 504 − 485 = 19, t_R = 492 − 485 + 1 = 8. 만 41세가 되는 점 7에서 시작하는 걸음 8이 은퇴의 첫 걸음이다.",
+    "행: 점 0(2026-12, 485달), 점 7(2027-07, 492달), 점 19(2028-07, 504달).",
+    "걸음 1~7에 1,000,000씩 저축: V_7 = 17,000,000. 걸음 8~19의 12번 800,000씩 꺼낸다: V_19 = 17,000,000 − 9,600,000 = 7,400,000.",
+    "수익률이 0이라 원금은 평가액과 같다. 은퇴 걸음을 7이나 9로 잡으면 V_19가 1,800,000만큼 다르다. 성공 2/2. 오차는 §10.11 Wilson 식(z = 1.959963984540054, q = 2/2, n = 2)."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-03", "2023-01-31", "2023-02-28", "2023-03-31", "2023-04-28", "2023-05-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.5, 0, 0, 0, -0.5],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-03", "end": "2023-05-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-03"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1300, 1300, 1300, 1300, 2000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 42,
+    "retirementAge": 41,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {"amountKrw": 0, "annualRatePct": 0},
+    "assets": [
+      {
+        "id": "etf",
+        "name": "ETF",
+        "kind": "investment",
+        "amountKrw": 10000000,
+        "growth": {"kind": "portfolio", "weights": {"A": 100}, "rebalance": {"kind": "none"}}
+      }
+    ],
+    "incomes": [{"id": "salary", "name": "월 저축", "kind": "work", "monthlyKrw": 1000000, "growthPct": 0}],
+    "expenses": [{"id": "living", "name": "생활비", "monthlyKrw": 800000, "from": "retirement", "growthPct": 0}]
+  },
+  "options": {"paths": 2, "seed": 20261224, "tracePaths": [0]},
+  "expected": {
+    "status": "ok",
+    "paths": 2,
+    "seed": 20261224,
+    "material": {"firstMonth": "2023-02", "lastMonth": "2023-04", "months": 3},
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [{"code": "short_history"}],
+      "main": {
+        "success": {"successes": 2, "paths": 2, "value": 1, "low95": 0.3423802275066531, "high95": 1},
+        "rows": [
+          {
+            "step": 0,
+            "month": "2026-12",
+            "ageMonths": 485,
+            "priceLevel": 1,
+            "failedPaths": 0,
+            "spendableKrw": {"p5": 10000000, "p25": 10000000, "p50": 10000000, "p75": 10000000, "p95": 10000000},
+            "investmentKrw": {"p5": 10000000, "p25": 10000000, "p50": 10000000, "p75": 10000000, "p95": 10000000},
+            "principalKrw": {"p5": 10000000, "p25": 10000000, "p50": 10000000, "p75": 10000000, "p95": 10000000},
+            "netWorthKrw": {"p5": 10000000, "p25": 10000000, "p50": 10000000, "p75": 10000000, "p95": 10000000}
+          },
+          {
+            "step": 7,
+            "month": "2027-07",
+            "ageMonths": 492,
+            "priceLevel": 1,
+            "failedPaths": 0,
+            "spendableKrw": {"p5": 17000000, "p25": 17000000, "p50": 17000000, "p75": 17000000, "p95": 17000000},
+            "investmentKrw": {"p5": 17000000, "p25": 17000000, "p50": 17000000, "p75": 17000000, "p95": 17000000},
+            "principalKrw": {"p5": 17000000, "p25": 17000000, "p50": 17000000, "p75": 17000000, "p95": 17000000},
+            "netWorthKrw": {"p5": 17000000, "p25": 17000000, "p50": 17000000, "p75": 17000000, "p95": 17000000}
+          },
+          {
+            "step": 19,
+            "month": "2028-07",
+            "ageMonths": 504,
+            "priceLevel": 1,
+            "failedPaths": 0,
+            "spendableKrw": {"p5": 7400000, "p25": 7400000, "p50": 7400000, "p75": 7400000, "p95": 7400000},
+            "investmentKrw": {"p5": 7400000, "p25": 7400000, "p50": 7400000, "p75": 7400000, "p95": 7400000},
+            "principalKrw": {"p5": 7400000, "p25": 7400000, "p50": 7400000, "p75": 7400000, "p95": 7400000},
+            "netWorthKrw": {"p5": 7400000, "p25": 7400000, "p50": 7400000, "p75": 7400000, "p95": 7400000}
+          }
+        ],
+        "traces": [
+          {
+            "path": 0,
+            "blockStarts": [2, 2],
+            "failedStep": null,
+            "steps": [
+              {"step": 0, "material": null, "inflowKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [10000000], "spendableKrw": 10000000, "netWorthKrw": 10000000},
+              {"step": 1, "material": "2023-04", "inflowKrw": 1000000, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [11000000], "spendableKrw": 11000000, "netWorthKrw": 11000000},
+              {"step": 2, "material": "2023-02", "inflowKrw": 1000000, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [12000000], "spendableKrw": 12000000, "netWorthKrw": 12000000},
+              {"step": 3, "material": "2023-03", "inflowKrw": 1000000, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [13000000], "spendableKrw": 13000000, "netWorthKrw": 13000000},
+              {"step": 4, "material": "2023-04", "inflowKrw": 1000000, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [14000000], "spendableKrw": 14000000, "netWorthKrw": 14000000},
+              {"step": 5, "material": "2023-02", "inflowKrw": 1000000, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [15000000], "spendableKrw": 15000000, "netWorthKrw": 15000000},
+              {"step": 6, "material": "2023-03", "inflowKrw": 1000000, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [16000000], "spendableKrw": 16000000, "netWorthKrw": 16000000},
+              {"step": 7, "material": "2023-04", "inflowKrw": 1000000, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [17000000], "spendableKrw": 17000000, "netWorthKrw": 17000000},
+              {"step": 8, "material": "2023-02", "inflowKrw": 0, "outflowKrw": 800000, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [16200000], "spendableKrw": 16200000, "netWorthKrw": 16200000},
+              {"step": 9, "material": "2023-03", "inflowKrw": 0, "outflowKrw": 800000, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [15400000], "spendableKrw": 15400000, "netWorthKrw": 15400000},
+              {"step": 10, "material": "2023-04", "inflowKrw": 0, "outflowKrw": 800000, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [14600000], "spendableKrw": 14600000, "netWorthKrw": 14600000},
+              {"step": 11, "material": "2023-02", "inflowKrw": 0, "outflowKrw": 800000, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [13800000], "spendableKrw": 13800000, "netWorthKrw": 13800000},
+              {"step": 12, "material": "2023-03", "inflowKrw": 0, "outflowKrw": 800000, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [13000000], "spendableKrw": 13000000, "netWorthKrw": 13000000},
+              {"step": 13, "material": "2023-04", "inflowKrw": 0, "outflowKrw": 800000, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [12200000], "spendableKrw": 12200000, "netWorthKrw": 12200000},
+              {"step": 14, "material": "2023-02", "inflowKrw": 0, "outflowKrw": 800000, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [11400000], "spendableKrw": 11400000, "netWorthKrw": 11400000},
+              {"step": 15, "material": "2023-03", "inflowKrw": 0, "outflowKrw": 800000, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [10600000], "spendableKrw": 10600000, "netWorthKrw": 10600000},
+              {"step": 16, "material": "2023-04", "inflowKrw": 0, "outflowKrw": 800000, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [9800000], "spendableKrw": 9800000, "netWorthKrw": 9800000},
+              {"step": 17, "material": "2023-02", "inflowKrw": 0, "outflowKrw": 800000, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [9000000], "spendableKrw": 9000000, "netWorthKrw": 9000000},
+              {"step": 18, "material": "2023-03", "inflowKrw": 0, "outflowKrw": 800000, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [8200000], "spendableKrw": 8200000, "netWorthKrw": 8200000},
+              {"step": 19, "material": "2023-04", "inflowKrw": 0, "outflowKrw": 800000, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [7400000], "spendableKrw": 7400000, "netWorthKrw": 7400000}
+            ]
+          }
+        ]
+      }
+    },
+    "scenarios": []
+  }
+}

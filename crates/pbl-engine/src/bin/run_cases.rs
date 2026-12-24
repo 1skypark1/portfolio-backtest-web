@@ -3,6 +3,7 @@
 //! ```text
 //! cargo run --release --locked -p pbl-engine --bin run_cases -- [--cases <path>] [--out <path>] [--data <path>] [--full]
 //! cargo run --release --locked -p pbl-engine --bin run_cases -- --from-results <path> [--cases <path>] [--out <path>]
+//! cargo run --release --locked -p pbl-engine --bin run_cases -- --forecast [--cases <path>] [--out <path>] [--data <path>]
 //! ```
 //!
 //! `--from-results <path>` does not run the engine. It reads outcomes another producer wrote (the browser tests write
@@ -14,6 +15,10 @@
 //! `--full` writes every outcome as the engine serialises it (`serde_json::to_value`: daily series, events, warnings)
 //! instead of the reduced protocol, to `engine_output_rust_full.json` unless `--out` says otherwise. It is the
 //! evidence that a change left existing results identical (docs/m3/contract-4-draft.md section 6, item 2).
+//!
+//! `--forecast` runs the forecast matrix (CONTRACT section 10, `scripts/verify_forecast.py --write-cases`) instead and
+//! writes each whole outcome as the engine serialises it, to `forecast_output_rust.json` unless `--out` says otherwise.
+//! `verify_forecast.py --compare` reads it: nothing is reduced here, so a field one side lacks is a difference.
 //!
 //! Every field of a result is either in the comparison record or named, with a reason, in [`RESULT_FIELDS`]; a test fails
 //! when a result type gains, loses or renames a field and the table does not say how the comparison treats it.
@@ -28,9 +33,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use pbl_engine::forecast::{ForecastFailure, ForecastFailureReason};
 use pbl_engine::{
     BacktestFailure, BacktestOptions, BacktestOutcome, BacktestResult, DatasetError, FailureReason,
-    PeriodReturn, Portfolio, PreparedDataset, RollingSeries, run_backtest,
+    ForecastOutcome, PeriodReturn, Portfolio, PreparedDataset, RollingSeries, run_backtest,
+    run_forecast,
 };
 use serde_json::{Map, Value, json};
 
@@ -579,22 +586,86 @@ fn run_case(
                 )));
             }
         };
-    let mutated: Result<PreparedDataset, DatasetError>;
-    let prepared = match case.get("mutations").and_then(Value::as_array) {
+    let mut mutated = None;
+    Ok(
+        match case_dataset(case, base, base_prepared, &mut mutated)? {
+            Ok(prepared) => run_backtest(prepared, &portfolio, &options),
+            Err(error) => BacktestOutcome::Failure(error.into_failure(&portfolio.id)),
+        },
+    )
+}
+
+/// The dataset a case runs on: the base one, or a mutated copy of it.
+fn case_dataset<'a>(
+    case: &Value,
+    base: &Value,
+    base_prepared: &'a Result<PreparedDataset, DatasetError>,
+    mutated: &'a mut Option<Result<PreparedDataset, DatasetError>>,
+) -> Result<&'a Result<PreparedDataset, DatasetError>, String> {
+    match case.get("mutations").and_then(Value::as_array) {
         Some(mutations) if !mutations.is_empty() => {
             let mut copy = base.clone();
             for mutation in mutations {
                 apply_mutation(&mut copy, mutation)?;
             }
-            mutated = PreparedDataset::from_value(&copy);
-            &mutated
+            Ok(mutated.insert(PreparedDataset::from_value(&copy)))
         }
-        _ => base_prepared,
-    };
-    Ok(match prepared {
-        Ok(prepared) => run_backtest(prepared, &portfolio, &options),
-        Err(error) => BacktestOutcome::Failure(error.into_failure(&portfolio.id)),
-    })
+        _ => Ok(base_prepared),
+    }
+}
+
+/// The outcome of one forecast case. The plan and the options go to the engine as they are written.
+fn run_forecast_case(
+    case: &Value,
+    base: &Value,
+    base_prepared: &Result<PreparedDataset, DatasetError>,
+) -> Result<ForecastOutcome, String> {
+    let mut mutated = None;
+    let plan = case.get("plan").ok_or("no plan")?;
+    let options = case.get("options").ok_or("no options")?;
+    Ok(
+        match case_dataset(case, base, base_prepared, &mut mutated)? {
+            Ok(prepared) => run_forecast(prepared, plan, options),
+            // What the wasm boundary answers for a dataset the engine refuses (src/engine-client/wasmEngine.ts).
+            Err(error) => ForecastOutcome::Failure(Box::new(ForecastFailure {
+                reason: ForecastFailureReason::InvalidDataset,
+                path: None,
+                message: error.to_string(),
+                gaps: Vec::new(),
+            })),
+        },
+    )
+}
+
+fn run_forecast_cases(cases_path: &Path, data_path: &Path, out_path: &Path) -> Result<(), String> {
+    let base = read_json(data_path)?;
+    let base_prepared = PreparedDataset::from_value(&base);
+    let cases_doc = read_json(cases_path)?;
+    let cases = cases_doc
+        .get("cases")
+        .and_then(Value::as_array)
+        .ok_or("the case matrix has no `cases` list")?;
+    let mut results = Vec::with_capacity(cases.len());
+    for case in cases {
+        let id = case
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or("a case has no id")?;
+        let outcome = run_forecast_case(case, &base, &base_prepared)
+            .map_err(|e| format!("case {id}: {e}"))?;
+        let record = serde_json::to_value(&outcome).map_err(|e| format!("case {id}: {e}"))?;
+        results.push((id.to_string(), record));
+    }
+    let count = results.len();
+    write_document(out_path, results)?;
+    println!("{count} forecast cases. Wrote {}", out_path.display());
+    Ok(())
+}
+
+fn read_json(path: &Path) -> Result<Value, String> {
+    let text =
+        fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    serde_json::from_str(&text).map_err(|e| format!("{} is not JSON: {e}", path.display()))
 }
 
 /// Atomically writes `{"results": {id: record}}` (temporary file, then rename).
@@ -648,17 +719,12 @@ fn convert_outcomes(
 }
 
 fn convert_results(cases_path: &Path, results_path: &Path, out_path: &Path) -> Result<(), String> {
-    let read = |path: &Path| -> Result<Value, String> {
-        let text =
-            fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-        serde_json::from_str(&text).map_err(|e| format!("{} is not JSON: {e}", path.display()))
-    };
-    let cases_doc = read(cases_path)?;
+    let cases_doc = read_json(cases_path)?;
     let cases = cases_doc
         .get("cases")
         .and_then(Value::as_array)
         .ok_or("the case matrix has no `cases` list")?;
-    let results_doc = read(results_path)?;
+    let results_doc = read_json(results_path)?;
     let outcomes = results_doc
         .get("results")
         .and_then(Value::as_object)
@@ -674,6 +740,18 @@ fn convert_results(cases_path: &Path, results_path: &Path, out_path: &Path) -> R
 }
 
 fn run() -> Result<(), String> {
+    if has_flag("forecast") {
+        if has_flag("full") || has_flag("from-results") {
+            return Err(String::from(
+                "--forecast cannot be combined with --full or --from-results",
+            ));
+        }
+        return run_forecast_cases(
+            &argument("cases", "vectors/forecast-crosscheck/cases.json"),
+            &argument("data", "public/data/dataset.json"),
+            &argument("out", "data/verification/forecast_output_rust.json"),
+        );
+    }
     let cases_path = argument("cases", "data/verification/engine_cases.json");
     let full = has_flag("full");
     let from_results = has_flag("from-results");

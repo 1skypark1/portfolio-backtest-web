@@ -108,7 +108,8 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      # The browser engine builds for wasm32 only here (typecheck, vitest and the public build run `npm run build:wasm`),
+      # The browser engine builds for wasm32 here (typecheck, vitest and the public build run `npm run build:wasm`), and
+      # pytest builds the native pbl-engine for the forecast cross-check; neither needs a system TLS library,
       # so the native-tls system libraries (libssl-dev) the old Linux CI installed for the Rust tests are not needed.
       # The Rust tests run on macOS, which uses its own TLS.
       - name: Install Rust (version from rust-toolchain.toml)

@@ -22,43 +22,18 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import type { BacktestOptions, BacktestOutcome, Dataset, Portfolio } from '../../engine/types'
 import { hasRealData, loadRealDataset } from '../../test-support/fixtures'
 import { runBacktest } from '../../test-support/engine'
+import { mutated, type Mutation } from './caseMutations'
 
 declare const process: { env: Record<string, string | undefined>; stderr: { write(text: string): void } }
 
 const CASES_URL = new URL('../../../data/verification/engine_cases.json', import.meta.url).pathname
 const RESULTS_OUTPUT = process.env.PBL_WASM_RESULTS_OUTPUT
 
-interface Mutation {
-  path: (string | number)[]
-  value?: unknown
-  delete?: boolean
-}
 interface Case {
   id: string
   portfolio: Portfolio
   options: BacktestOptions
   mutations?: Mutation[]
-}
-
-/** The same edits `run_cases` applies to a copy of the dataset: set by path, or delete. */
-function applyMutation(root: unknown, mutation: Mutation): void {
-  const { path } = mutation
-  let node = root as Record<string | number, unknown>
-  for (const key of path.slice(0, -1)) node = node[key] as Record<string | number, unknown>
-  const key = path[path.length - 1]!
-  if (Array.isArray(node)) {
-    const at = key as number
-    if (mutation.delete) node.splice(at, 1)
-    else node[at] = mutation.value ?? null
-  } else if (mutation.delete) delete node[key]
-  else node[key] = mutation.value ?? null
-}
-
-function datasetFor(base: Dataset, testCase: Case): Dataset {
-  if (!testCase.mutations || testCase.mutations.length === 0) return base
-  const copy = structuredClone(base)
-  for (const mutation of testCase.mutations) applyMutation(copy, mutation)
-  return copy
 }
 
 /** The assembled result as JSON: the engine's typed arrays become plain lists, nothing else changes. */
@@ -79,7 +54,7 @@ describe.skipIf(!hasRealData)('the shipped wasm engine on the real dataset', () 
   beforeAll(() => {
     base = loadRealDataset()
     cases = (JSON.parse(readFileSync(CASES_URL, 'utf8')) as { cases: Case[] }).cases
-    for (const testCase of cases) outcomes[testCase.id] = runBacktest(datasetFor(base, testCase), testCase.portfolio, testCase.options)
+    for (const testCase of cases) outcomes[testCase.id] = runBacktest(mutated(base, testCase.mutations), testCase.portfolio, testCase.options)
   })
 
   it('answers every case of the matrix, with a result or a named refusal and never a trap', () => {

@@ -1,0 +1,120 @@
+{
+  "id": "rebalance_band_partial",
+  "description": "partial은 이탈한 자산만 목표로 돌리고 나머지는 평가액에 비례해 나눈다. 둘이 이탈한 달도 있다.",
+  "tags": ["ticket-129"],
+  "derivation": [
+    "매달 A +30%, B +10%, C +5%. T = 4.",
+    "t = 1: 5,200,000 / 3,300,000 / 3,150,000, V = 11,650,000, 비중 44.64 / 28.33 / 27.04%. A만 이탈(+4.64 > 4, C는 −2.96). A = 4,660,000, 나머지 6,990,000을 330 : 315로 나눠 B ≈ 3,576,279.07, C ≈ 3,413,720.93.",
+    "t = 2: 6,058,000 / 3,933,906.98 / 3,584,406.98, V ≈ 13,576,313.9535, 비중 44.62 / 28.98 / 26.40%. A만 이탈. A = 0.4V, 나머지 0.6V를 B : C 비율로.",
+    "t = 3: V ≈ 15,825,872.4828, 비중 약 44.61 / 29.62 / 25.77%. A와 C가 이탈(C −4.23)하고 B만 남으므로 B는 1 − 0.4 − 0.3 = 0.3, 곧 40/30/30이 된다.",
+    "t = 4: V = V_3·(0.4·1.3 + 0.3·1.1 + 0.3·1.05) = V_3·1.165 ≈ 18,437,141.4425.",
+    "full이면 t = 2의 값이 11,650,000·1.165 = 13,572,250이 되어 다르다. 경고 band_month_end, short_history. 성공 2/2. 오차는 §10.11 Wilson 식(z = 1.959963984540054, q = 2/2, n = 2)."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-03", "2023-01-31", "2023-02-28", "2023-03-31", "2023-04-28", "2023-05-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.5, 0.3, 0.3, 0.3, -0.5],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-03", "end": "2023-05-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-03"
+      },
+      "B": {
+        "returns": [null, 0.5, 0.1, 0.1, 0.1, -0.5],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-03", "end": "2023-05-01", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-01-03"
+      },
+      "C": {
+        "returns": [null, 0.5, 0.05, 0.05, 0.05, -0.5],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-03", "end": "2023-05-01", "level": "ACTUAL_ETF", "sourceId": "golden:C", "sourceLabel": "C"}],
+        "actualFrom": "2023-01-03"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1300, 1300, 1300, 1300, 2000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 60,
+    "currentAgeMonths": 8,
+    "endAge": 61,
+    "retirementAge": 61,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {"amountKrw": 0, "annualRatePct": 0},
+    "assets": [
+      {
+        "id": "etf",
+        "name": "ETF",
+        "kind": "investment",
+        "amountKrw": 10000000,
+        "growth": {"kind": "portfolio", "weights": {"A": 40, "B": 30, "C": 30}, "rebalance": {"kind": "band", "bandPct": 4, "policy": "partial"}}
+      }
+    ],
+    "incomes": [],
+    "expenses": []
+  },
+  "options": {"paths": 2, "seed": 20261224, "tracePaths": [0]},
+  "expected": {
+    "status": "ok",
+    "paths": 2,
+    "seed": 20261224,
+    "material": {"firstMonth": "2023-02", "lastMonth": "2023-04", "months": 3},
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [{"code": "short_history"}, {"code": "band_month_end"}],
+      "main": {
+        "success": {"successes": 2, "paths": 2, "value": 1, "low95": 0.3423802275066531, "high95": 1},
+        "rows": [
+          {
+            "step": 0,
+            "month": "2026-12",
+            "ageMonths": 728,
+            "priceLevel": 1,
+            "failedPaths": 0,
+            "spendableKrw": {"p5": 10000000, "p25": 10000000, "p50": 10000000, "p75": 10000000, "p95": 10000000},
+            "investmentKrw": {"p5": 10000000, "p25": 10000000, "p50": 10000000, "p75": 10000000, "p95": 10000000},
+            "principalKrw": {"p5": 10000000, "p25": 10000000, "p50": 10000000, "p75": 10000000, "p95": 10000000},
+            "netWorthKrw": {"p5": 10000000, "p25": 10000000, "p50": 10000000, "p75": 10000000, "p95": 10000000}
+          },
+          {
+            "step": 4,
+            "month": "2027-04",
+            "ageMonths": 732,
+            "priceLevel": 1,
+            "failedPaths": 0,
+            "spendableKrw": {"p5": 18437141.44250974, "p25": 18437141.44250974, "p50": 18437141.44250974, "p75": 18437141.44250974, "p95": 18437141.44250974},
+            "investmentKrw": {"p5": 18437141.44250974, "p25": 18437141.44250974, "p50": 18437141.44250974, "p75": 18437141.44250974, "p95": 18437141.44250974},
+            "principalKrw": {"p5": 10000000, "p25": 10000000, "p50": 10000000, "p75": 10000000, "p95": 10000000},
+            "netWorthKrw": {"p5": 18437141.44250974, "p25": 18437141.44250974, "p50": 18437141.44250974, "p75": 18437141.44250974, "p95": 18437141.44250974}
+          }
+        ],
+        "traces": [
+          {
+            "path": 0,
+            "blockStarts": [2],
+            "failedStep": null,
+            "steps": [
+              {"step": 0, "material": null, "inflowKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [10000000], "spendableKrw": 10000000, "netWorthKrw": 10000000},
+              {"step": 1, "material": "2023-04", "inflowKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [11650000], "spendableKrw": 11650000, "netWorthKrw": 11650000},
+              {"step": 2, "material": "2023-02", "inflowKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [13576313.953488372], "spendableKrw": 13576313.953488372, "netWorthKrw": 13576313.953488372},
+              {"step": 3, "material": "2023-03", "inflowKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [15825872.482840981], "spendableKrw": 15825872.482840981, "netWorthKrw": 15825872.482840981},
+              {"step": 4, "material": "2023-04", "inflowKrw": 0, "outflowKrw": 0, "taxKrw": 0, "cashKrw": 0, "assetsKrw": [18437141.44250974], "spendableKrw": 18437141.44250974, "netWorthKrw": 18437141.44250974}
+            ]
+          }
+        ]
+      }
+    },
+    "scenarios": []
+  }
+}

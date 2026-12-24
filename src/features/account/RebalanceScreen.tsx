@@ -17,7 +17,9 @@ export function RebalanceScreen() {
   const session = useSession()
   const { status, gateway } = session
   const plan = useResource((signal, gw) => gw.getPlansCurrent(signal), [])
-  const contribution = <ContributionForm gateway={gateway} />
+  // Held here: the form moves to another place in the tree when the plan arrives or goes, and must not lose what was typed.
+  const contributionState = useContribution(gateway)
+  const contribution = <ContributionForm {...contributionState} />
 
   return (
     <div className="acct-stack" data-testid="rebalance">
@@ -285,12 +287,16 @@ export function PlanView({ gateway, plan, halted, onChanged, sideEnd }: { gatewa
 
 const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/
 
-function ContributionForm({ gateway }: { gateway: Gateway }) {
+function useContribution(gateway: Gateway) {
   const [text, setText] = useState('')
   const [result, setResult] = useState<Contribution | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const valid = AMOUNT.test(text.trim()) && /[1-9]/.test(text)
+
+  const type = (next: string): void => {
+    setText(next)
+    setResult(null)
+  }
 
   const run = async (): Promise<void> => {
     setBusy(true)
@@ -303,6 +309,12 @@ function ContributionForm({ gateway }: { gateway: Gateway }) {
     }
     setBusy(false)
   }
+
+  return { text, result, error, busy, type, run }
+}
+
+function ContributionForm({ text, result, error, busy, type, run }: ReturnType<typeof useContribution>) {
+  const valid = AMOUNT.test(text.trim()) && /[1-9]/.test(text)
 
   return (
     <form
@@ -328,10 +340,7 @@ function ContributionForm({ gateway }: { gateway: Gateway }) {
           <input
             className="field__input acct-input__el"
             value={text}
-            onChange={(event) => {
-              setText(event.target.value)
-              setResult(null)
-            }}
+            onChange={(event) => type(event.target.value)}
             inputMode="decimal"
             autoComplete="off"
             data-testid="contribution-usd"

@@ -1,0 +1,49 @@
+{
+  "id": "fail_order_plan_before_material",
+  "description": "은퇴 나이가 끝 나이보다 크면 거절한다. 인생 계획의 위반은 재료 부족보다 먼저다.",
+  "tags": ["ticket-129", "failure"],
+  "derivation": ["retirementAge 61 > endAge 60(같은 것은 된다). 데이터셋도 재료가 0달이지만 판정 순서 4(인생 계획)가 5(재료)보다 앞선다."],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-30", "2023-01-31", "2023-02-01", "2023-02-28"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.01, 0.01, 0.01],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-30", "end": "2023-02-28", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-30"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1300, 1300, 1300, 1300], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 58,
+    "currentAgeMonths": 0,
+    "endAge": 60,
+    "retirementAge": 61,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {"amountKrw": 0, "annualRatePct": 0},
+    "assets": [
+      {
+        "id": "etf",
+        "name": "ETF",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {"kind": "portfolio", "weights": {"A": 100}, "rebalance": {"kind": "none"}}
+      }
+    ],
+    "incomes": [{"id": "salary", "name": "월 저축", "kind": "work", "monthlyKrw": 2000000}],
+    "expenses": [{"id": "living", "name": "생활비", "monthlyKrw": 3000000, "from": "retirement"}]
+  },
+  "options": {"paths": 2, "seed": 20261224},
+  "expected": {"status": "failure", "reason": "invalid_plan", "path": "retirementAge"}
+}

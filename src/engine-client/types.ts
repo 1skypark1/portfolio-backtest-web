@@ -1,6 +1,7 @@
 // The engine seam. Everything the app needs from a backtest engine goes through this interface (the Rust/WASM engine is
 // the one adapter, wasmEngine.ts). The shared result types live in src/engine/types.ts.
 
+import type { ForecastOptions, ForecastOutcome, LifePlan } from '../engine/forecastTypes'
 import type { BacktestOptions, CompareResult, Dataset, Portfolio } from '../engine/types'
 import type { ComparisonRun } from '../state/runComparison'
 import type { PortfolioDraft, Settings } from '../state/types'
@@ -20,6 +21,8 @@ export interface EngineApi {
   /** Hands the dataset over once per engine instance. `compare` runs against the dataset loaded last. */
   load(dataset: Dataset): void | Promise<void>
   compare(portfolios: Portfolio[], options: BacktestOptions): CompareResult | Promise<CompareResult>
+  /** The forecast of one life plan over the dataset loaded last (CONTRACT section 10). A refusal is an outcome. */
+  forecast?(plan: LifePlan, options: ForecastOptions): ForecastOutcome | Promise<ForecastOutcome>
   /**
    * True when every typed array in a result owns its whole ArrayBuffer and nothing else (engine caches, WASM memory)
    * reads it, so the worker may transfer instead of copy. Leave unset when unsure: the default is a safe copy.
@@ -40,12 +43,14 @@ export type ToWorker =
   | { type: 'run'; id: number; drafts: PortfolioDraft[]; settings: Settings }
   /** Several raw comparisons in one round trip, answered in order (the SCHD sensitivity). */
   | { type: 'compare'; id: number; jobs: CompareJob[] }
+  | { type: 'forecast'; id: number; plan: LifePlan; options: ForecastOptions }
 
 export type FromWorker =
   /** The worker script ran and is listening. */
   | { type: 'ready' }
   | { type: 'result'; id: number; run: ComparisonRun }
   | { type: 'compared'; id: number; results: CompareResult[] }
+  | { type: 'forecasted'; id: number; outcome: ForecastOutcome }
   /**
    * A run that threw. `message` is ready to show. Unless one of the flags says otherwise the worker stays usable.
    * `fatal`: the engine instance crashed, so the client replaces the worker. `datasetLost`: the worker has no usable
@@ -73,3 +78,5 @@ export type RunOutcome =
   | { status: 'stale' }
 
 export type CompareOutcome = { status: 'ok'; results: CompareResult[] } | { status: 'stale' }
+
+export type ForecastReply = { status: 'ok'; outcome: ForecastOutcome } | { status: 'stale' }

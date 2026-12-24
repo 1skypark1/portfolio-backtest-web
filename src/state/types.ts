@@ -130,3 +130,9 @@ export type Action =
   | { type: 'importConfig'; config: AppConfig; message: string }
   | { type: 'undoImport' }
   | { type: 'setNotice'; notice: Notice | null }
+
+/** The lab's portfolios, as the shell hands them to the forecast. */
+export interface LabPortfolios {
+  portfolios: readonly PortfolioDraft[]
+  commonRule: RebalanceRule
+}
