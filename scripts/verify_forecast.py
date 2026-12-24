@@ -2,8 +2,8 @@
 """Independent reference calculator for docs/CONTRACT.md section 10 (the forecast).
 
 Written from the contract text and the goldens in vectors/forecast, not from the engine, so that a disagreement
-points at an ambiguity or a bug. The sections below follow the order of section 10. Only what tickets #129 and #131
-open is computed (10.4 table); every other field is `unsupported_field`, and a later ticket opens its own entry of CLOSED.
+points at an ambiguity or a bug. The sections below follow the order of section 10. Only what tickets #129, #131 and
+#132 open is computed (10.4 table); every other field is `unsupported_field`, and a later ticket opens its own entry of CLOSED.
 
     python scripts/verify_forecast.py --write-cases   regenerate vectors/forecast-crosscheck/cases.json from build_cases()
     python scripts/verify_forecast.py                 run the cases on public/data, write forecast_output_py.json
@@ -17,6 +17,7 @@ How a later ticket adds cases: docs/forecast-crosscheck.md.
 
 The month of section 10.6 is written twice: `simulate_path` walks one path in the contract's order and is the slow
 reading to check against; `simulate` walks all paths at once with numpy and is what `run_forecast` uses.
+The retirement search (10.12) is its plain definition: `simulate` once for every candidate age, with nothing shared.
 """
 
 from __future__ import annotations
@@ -48,7 +49,6 @@ OUTPUT_RUST_PATH = ROOT / "data" / "verification" / "forecast_output_rust.json"
 # Keys the contract declares and no ticket has opened yet (10.4 table), by path without indices.
 CLOSED = {
     "options.scenarioIds": "#134",
-    "options.retirementSearch": "#132",
     "options.cashflow": "#136",
     "assets.costBasisKrw": "#133",
     "tax": "#133",
@@ -195,11 +195,14 @@ def check_options(options: Any) -> None:
             require(number not in seen, f"{path}[{i}]", "duplicate", reason)
             seen.add(number)
 
+    def boolean(value: Any, path: str) -> None:
+        require(isinstance(value, bool), path, "not true or false", reason)
+
     check_object(options, "options", [
         Field("paths", whole_in(1, 20000, reason)),
         Field("seed", whole_in(0, 2**53 - 1, reason)),
         Field("scenarioIds", unchecked, optional=True),
-        Field("retirementSearch", unchecked, optional=True),
+        Field("retirementSearch", boolean, optional=True),
         Field("cashflow", unchecked, optional=True),
         Field("tracePaths", trace_paths, optional=True),
     ], reason=reason, closed_as="options")
@@ -487,6 +490,8 @@ class Context:
     cash_factor: float
     inflow: list[float]  # I of each step, index 0 unused
     outflow: list[float]  # O of each step
+    fi_multiple: float
+    spending_if_retired: list[float]  # U(t+1) of each point t from 0 to T-1: step t+1 had the retirement been at point t
     investment_cap: list[float]  # monthlyInvestment of each step, infinity without it
     price: list[float]  # P(t) of each point
     blocks: list[list[int]]  # s of each block of each path
@@ -508,22 +513,22 @@ def build_context(plan: dict, options: dict, material: Material) -> Context:
     retirement_step = max(1, 12 * int(plan["retirementAge"]) - m0 + 1)
     price = [(1 + plan["inflationPct"] / 100) ** (t / 12) for t in range(horizon + 1)]
 
-    def step_of(bound: Any) -> int:
-        return retirement_step if bound == "retirement" else 12 * int(bound) - m0 + 1
+    def step_of(bound: Any, retire: int = retirement_step) -> int:
+        return retire if bound == "retirement" else 12 * int(bound) - m0 + 1
 
     def raised(entry: dict, amount_key: str, t: int) -> float:
         level = (1 + entry["growthPct"] / 100) ** (t / 12) if "growthPct" in entry else price[t]
         return entry[amount_key] * level
 
-    def present(entry: dict, t: int) -> bool:
-        if "from" in entry and t < step_of(entry["from"]):
+    def present(entry: dict, t: int, retire: int) -> bool:
+        if "from" in entry and t < step_of(entry["from"], retire):
             return False
-        if "to" in entry and t >= step_of(entry["to"]):
+        if "to" in entry and t >= step_of(entry["to"], retire):
             return False
-        return entry.get("kind") != "work" or t < retirement_step
+        return entry.get("kind") != "work" or t < retire
 
-    def total(entries: list[dict], t: int) -> float:
-        return sum_in_order(raised(entry, "monthlyKrw", t) for entry in entries if present(entry, t))
+    def total(entries: list[dict], t: int, retire: int = retirement_step) -> float:
+        return sum_in_order(raised(entry, "monthlyKrw", t) for entry in entries if present(entry, t, retire))
 
     items = []
     for item in plan["assets"]:
@@ -577,6 +582,9 @@ def build_context(plan: dict, options: dict, material: Material) -> Context:
         cash_factor=monthly_factor(plan["cash"]["annualRatePct"]),
         inflow=[0.0, *(total(plan["incomes"], t) for t in range(1, horizon + 1))],
         outflow=[0.0, *(total(plan["expenses"], t) for t in range(1, horizon + 1))],
+        fi_multiple=plan["fiMultiple"],
+        # 10.13: 'retirement' is t+1 here, whatever the plan's own retirement age. #135 adds rent, upkeep and the loan.
+        spending_if_retired=[total(plan["expenses"], t + 1, t + 1) for t in range(horizon)],
         investment_cap=[0.0, *(math.inf if cap is None else raised(cap, "amountKrw", t) for t in range(1, horizon + 1))],
         price=price,
         blocks=[[draw(seed, k, b, n) for b in range(math.ceil(horizon / 12))] for k in range(paths)],
@@ -846,6 +854,36 @@ def probability(successes: int, paths: int) -> dict[str, Any]:
     return {"successes": successes, "paths": paths, "value": q, "low95": max(0.0, middle - half), "high95": min(1.0, middle + half)}
 
 
+def independence(multiple: float, paths: int, reached_by_point: list[int]) -> dict[str, Any]:
+    """10.13 from the number of paths that have reached the target by each point 0..T-1."""
+    def first_point(percent: int) -> int | None:
+        return next((t for t, count in enumerate(reached_by_point) if count * 100 >= percent * paths), None)
+
+    return {
+        "multiple": multiple,
+        "reachedPaths": reached_by_point[-1],
+        "p25Step": first_point(25),
+        "p50Step": first_point(50),
+        "p75Step": first_point(75),
+    }
+
+
+def retirement_search(plan: dict, options: dict, material: Material, adjust_pct: float) -> dict[str, Any]:
+    """10.12 as defined: the whole plan, on the same paths, once for every candidate retirement age."""
+    threshold = plan["successThresholdPct"]
+    by_age = []
+    earliest = None
+    for age in range(int(plan["currentAge"]), int(plan["endAge"])):
+        ctx = build_context({**plan, "retirementAge": age}, options, material)
+        for state in simulate(ctx, adjust_pct):
+            pass  # only the last point says which paths made it
+        successes = int(np.count_nonzero(state.failed_step == 0))
+        if earliest is None and successes * 100 >= threshold * ctx.paths:
+            earliest = age
+        by_age.append({"age": age, "success": probability(successes, ctx.paths)})
+    return {"thresholdPct": threshold, "earliestAge": earliest, "byAge": by_age}
+
+
 def run_once(ctx: Context, adjust_pct: float, trace_paths: list[int] | None) -> dict[str, Any]:
     traces = [
         {
@@ -857,6 +895,8 @@ def run_once(ctx: Context, adjust_pct: float, trace_paths: list[int] | None) -> 
         for k in trace_paths or []
     ]
     rows = []
+    reached = np.zeros(ctx.paths, dtype=bool)  # 10.13: the target has been met at some point so far
+    reached_by_point = []
     for state in simulate(ctx, adjust_pct):
         t = state.step
         investment = np.zeros(ctx.paths)
@@ -871,6 +911,12 @@ def run_once(ctx: Context, adjust_pct: float, trace_paths: list[int] | None) -> 
         for item, value in zip(ctx.items, values):
             if item.kind == "investment":
                 investment = investment + value
+        if t < ctx.horizon:
+            spending = ctx.spending_if_retired[t]
+            if spending > 0:
+                need = ctx.fi_multiple * 12 * spending * (1 - 1e-12)
+                reached = reached | ((state.failed_step == 0) & (investment >= need))
+            reached_by_point.append(int(np.count_nonzero(reached)))
         spendable = state.cash + investment
         net_worth = state.cash  # #135 adds homes and deposits and takes off the loan
         for item, value in zip(ctx.items, values):
@@ -907,7 +953,11 @@ def run_once(ctx: Context, adjust_pct: float, trace_paths: list[int] | None) -> 
                 "spendableKrw": float(spendable[k]),
                 "netWorthKrw": float(net_worth[k]),
             })
-    run: dict[str, Any] = {"success": probability(int(np.count_nonzero(state.failed_step == 0)), ctx.paths), "rows": rows}
+    run: dict[str, Any] = {
+        "success": probability(int(np.count_nonzero(state.failed_step == 0)), ctx.paths),
+        "rows": rows,
+        "fi": independence(ctx.fi_multiple, ctx.paths, reached_by_point),
+    }
     if trace_paths is not None:
         run["traces"] = traces
     return run
@@ -954,6 +1004,13 @@ def run_forecast(dataset: Any, plan: Any, options: Any) -> dict[str, Any]:
             material = build_material(dataset, plan)
             ctx = build_context(plan, options, material)
             trace_paths = [int(k) for k in options["tracePaths"]] if "tracePaths" in options else None
+
+            def run_at(adjust_pct: float) -> dict[str, Any]:
+                run = run_once(ctx, adjust_pct, trace_paths)
+                if options.get("retirementSearch", False):
+                    run["retirement"] = retirement_search(plan, options, material, adjust_pct)
+                return run
+
             result = {
                 "status": "ok",
                 "paths": ctx.paths,
@@ -962,8 +1019,8 @@ def run_forecast(dataset: Any, plan: Any, options: Any) -> dict[str, Any]:
                 "base": {
                     "status": "ok",
                     "scenarioId": None,
-                    "main": run_once(ctx, plan["returnAdjustPct"], trace_paths),
-                    "lowered": run_once(ctx, plan["returnAdjustPct"] - 2, trace_paths),
+                    "main": run_at(plan["returnAdjustPct"]),
+                    "lowered": run_at(plan["returnAdjustPct"] - 2),
                     "warnings": warnings_for(ctx, plan),
                 },
                 "scenarios": [],
@@ -1265,7 +1322,7 @@ def build_cases() -> list[dict]:
     refused("no_paths", "invalid_options", options={"paths": 0, "seed": 1})
     refused("options_unknown_key", "invalid_options", options={"paths": 2, "seed": 1, "note": 1})
     refused("trace_path_twice", "invalid_options", options={"paths": 2, "seed": 1, "tracePaths": [1, 0, 1]})
-    refused("closed_option", "unsupported_field", options={"paths": 2, "seed": 1, "retirementSearch": False})
+    refused("closed_option", "unsupported_field", options={"paths": 2, "seed": 1, "cashflow": False})
     refused("closed_tax", "unsupported_field", plan(tax={}))
     refused("closed_cost_basis", "unsupported_field", plan(assets=[invest("a", 1, costBasisKrw=1)]))
     refused("newer_version", "unsupported_version", plan(schemaVersion=2))
@@ -1352,6 +1409,119 @@ def build_cases() -> list[dict]:
     refused("broken_dataset", "invalid_dataset", mutations=[{"path": ["assets", "SPY", "returns", 5], "value": -2}])
     add("overflow", plan(), "non_finite_result", paths=40, trace=None,
         mutations=[{"path": ["assets", "SPY", "returns", i], "value": 1e300} for i in (200, 201)])
+
+    # Financial independence (#132): every case above already compares `fi`; these put one rule each to the test.
+    def money(amount: float) -> dict:
+        return {"amountKrw": amount, "annualRatePct": 0}
+
+    def flat(monthly: float, **changes: Any) -> dict:
+        """No prices, no interest, one fixed-rate item: the point where the target is met is the same on every path."""
+        base: dict[str, Any] = {"inflationPct": 0, "cash": money(500_000_000), "incomes": [], "fiMultiple": 1,
+                                "assets": [invest("deposit", 2_000_000, fixed(0))], "expenses": spending(monthly)}
+        base.update(changes)
+        return plan(**base)
+
+    add("fi_next_step_spending", flat(100_000, assets=[invest("deposit", 1_500_000, fixed(0))],
+                                      expenses=[*spending(100_000), {"id": "care", "name": "care", "monthlyKrw": 100_000, "to": 42}]),
+        paths=3, trace=[0])
+    # 'retirement' is the judged point plus one, on both ends, whatever the plan's retirement age.
+    add("fi_spending_to_retirement", flat(100_000, expenses=[
+        *spending(100_000), {"id": "work", "name": "work", "monthlyKrw": 500_000, "to": "retirement"}]), paths=3, trace=[0])
+    add("fi_spending_from_retirement", flat(100_000, expenses=[
+        *spending(100_000), {"id": "later", "name": "later", "monthlyKrw": 200_000, "from": "retirement"}]), paths=3, trace=[0])
+    add("fi_investment_items_only", flat(100_000, assets=[
+        invest("a", 500_000, fixed(0)), invest("b", 400_000, fixed(0)), pension("open", 5_000_000, 40, fixed(0))]),
+        paths=3, trace=[0])
+    add("fi_sums_investment_items", flat(100_000, assets=[invest("a", 700_000, fixed(0)), invest("b", 700_000, fixed(0))]),
+        paths=3, trace=[0])
+    # T is 12: 100,000 a month from nothing first holds the target of about 1,150,000 at point T, which is not judged.
+    add("fi_only_at_the_last_point", flat(100_000, currentAgeMonths=0, endAge=41, retirementAge=41, cash=money(0),
+                                         fiMultiple=0.9583333333333334, assets=[invest("deposit", 0, fixed(0))],
+                                         incomes=salary(200_000)), paths=3, trace=[0])
+    # Three shares of 1,498,008 add up to one ulp less than 12 x 124,834: only the 1 - 1e-12 of 10.13 reaches it.
+    add("fi_one_ulp_below", flat(124_834, assets=[invest("etf", 1_498_008, portfolio({"SPY": 15, "QQQ": 15, "SGOV": 70}))]),
+        paths=3, trace=[0])
+    add("fi_reached_then_failed", flat(1_000_000, fiMultiple=0.1, cash=money(0), endAge=42, retirementAge=42), paths=3, trace=[0])
+    add("fi_no_spending_until_later", flat(100_000, expenses=spending(100_000, **{"from": 43})), paths=3, trace=[0])
+    add("fi_no_spending_at_all", flat(100_000, expenses=[], fiMultiple=1000), paths=3, trace=[0])
+    add("fi_income_stays_in", flat(100_000, assets=[invest("deposit", 1_000_000, fixed(0))], monthlyInvestment={"amountKrw": 0},
+                                   incomes=[{"id": "p", "name": "p", "kind": "pension", "monthlyKrw": 60_000}]),
+        paths=3, trace=[0])
+    # The target itself: 25 x 12 x 3,000,000 is what is held, so the 1 - 1e-12 of 10.13 is all that is between them.
+    add("fi_exactly_the_multiple", flat(3_000_000, fiMultiple=25, assets=[invest("deposit", 900_000_000, fixed(0))]),
+        paths=3, trace=[0])
+    # Paths reach at different points, some never: pNNStep counts all paths.
+    add("fi_spread_over_paths", plan(portfolio({"QLD": 60, "SPY": 40}, rules["annual"]), fiMultiple=9, endAge=60,
+                                     retirementAge=55, returnAdjustPct=-1,
+                                     expenses=[{"id": "living", "name": "생활비", "monthlyKrw": 2_200_000},
+                                               {"id": "school", "name": "학비", "monthlyKrw": 900_000, "to": 47, "growthPct": 6}]),
+        paths=160, trace=[0, 1, 57])
+
+    # The retirement search (#132). Each candidate age is a whole run, twice, so these are short and have few paths.
+    def searched(case_id: str, the_plan: dict, paths: int = 40, trace: list[int] | None = None, search: bool = True,
+                 seed: int = DEFAULT_SEED) -> None:
+        options: dict[str, Any] = {"paths": paths, "seed": seed, "retirementSearch": search}
+        if trace is not None:
+            options["tracePaths"] = trace
+        add(case_id, the_plan, options=options)
+
+    def short(**changes: Any) -> dict:
+        base: dict[str, Any] = {"endAge": 48, "retirementAge": 46, "cash": money(5_000_000)}
+        base.update(changes)
+        return plan(**base)
+
+    mixed = portfolio(MIXED_WEIGHTS, rules["composite_partial"])
+    searched("retirement_search_mixed", short(amount=200_000_000, growth=mixed), paths=80, trace=[0, 57])
+    searched("retirement_search_off", short(amount=200_000_000, growth=mixed), search=False)
+    # successes*100 >= pct*paths at equality: fixed rates, so every path of a candidate ends alike.
+    searched("retirement_search_every_path_needed", flat(
+        100_000, endAge=45, retirementAge=45, successThresholdPct=100, cash=money(3_000_000), assets=[],
+        incomes=salary(200_000)), paths=3)
+    searched("retirement_search_none", short(amount=1_000_000, expenses=spending(9_000_000), successThresholdPct=1))
+    searched("retirement_search_possible_now", short(amount=900_000_000, retirementAge=48))
+    # A later candidate fails while an earlier one holds: the bridge income is there only for who retires before 41.
+    searched("retirement_search_later_candidate_fails", flat(
+        100_000, endAge=44, retirementAge=44, cash=money(1_000_000), assets=[], incomes=[
+            *salary(200_000),
+            {"id": "bridge", "name": "bridge", "kind": "other", "monthlyKrw": 600_000, "from": "retirement", "to": 41}]),
+        paths=3)
+    # The household pays into a locked pension up to the candidate, not up to the plan's own retirement (now).
+    searched("retirement_search_household_contribution", flat(
+        100_000, endAge=43, retirementAge=40, cash=money(1_050_000), incomes=salary(300_000),
+        assets=[pension("irp", 0, 100, fixed(0), pay=150_000)]), paths=3)
+    # Everything that hangs on the candidate at once, with a locked pension and both contributions.
+    searched("retirement_search_moves_what_hangs_on_it", short(
+        currentAgeMonths=7, successThresholdPct=60, amount=60_000_000, growth=None,
+        incomes=[*salary(4_000_000, growthPct=3), {"id": "after", "name": "after", "kind": "other", "monthlyKrw": 800_000,
+                                                   "from": "retirement", "to": 45},
+                 {"id": "public", "name": "public", "kind": "pension", "monthlyKrw": 700_000, "from": 46}],
+        expenses=[*spending(2_000_000), {"id": "work", "name": "work", "monthlyKrw": 900_000, "to": "retirement"},
+                  {"id": "later", "name": "later", "monthlyKrw": 500_000, "from": "retirement", "growthPct": 4}]),
+        trace=[0])
+    searched("retirement_search_pensions", short(amount=20_000_000, successThresholdPct=80, assets=[
+        invest("etf", 40_000_000, proxy("SPY")),
+        pension("locked", 100_000_000, 45, proxy("QQQ"), pay=800_000),
+        pension("company", 30_000_000, 43, fixed(3), pay=500_000, source="employer", rise=5)],
+        expenses=spending(2_800_000)))
+    searched("retirement_search_lowered_apart", short(amount=170_000_000, growth=portfolio({"SPY": 100}), endAge=50,
+                                                      returnAdjustPct=8, successThresholdPct=75,
+                                                      expenses=spending(2_700_000)), paths=80)
+    # One month left: the only candidate is the current age, and its step(a) is before step 1.
+    searched("retirement_search_one_month", short(currentAgeMonths=11, endAge=41, retirementAge=41), paths=3)
+
+    refused("retirement_search_null", "invalid_options", options={"paths": 2, "seed": 1, "retirementSearch": None})
+    refused("retirement_search_not_boolean", "invalid_options", options={"paths": 2, "seed": 1, "retirementSearch": 1})
+    refused("seed_before_retirement_search", "invalid_options", options={"retirementSearch": "true", "seed": -1, "paths": 2})
+    refused("retirement_search_before_trace_paths", "invalid_options",
+            options={"paths": 2, "seed": 1, "tracePaths": [5], "retirementSearch": "true"})
+    refused("retirement_search_before_unknown_key", "invalid_options",
+            options={"note": 1, "paths": 2, "seed": 1, "retirementSearch": 0})
+    refused("retirement_search_before_closed_cashflow", "invalid_options",
+            options={"paths": 2, "seed": 1, "retirementSearch": 0, "cashflow": True})
+    refused("closed_scenarios_before_retirement_search", "unsupported_field",
+            options={"paths": 2, "seed": 1, "scenarioIds": [], "retirementSearch": 0})
+    refused("retirement_search_before_plan", "invalid_options", plan(note=1),
+            options={"paths": 2, "seed": 1, "retirementSearch": []})
     return cases
 
 

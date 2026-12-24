@@ -1,0 +1,62 @@
+{
+  "id": "fi_percentile_step_is_the_first_point_with_enough_paths",
+  "description": "pNNStep은 그 점까지 닿은 경로 수·100 ≥ NN·paths인 가장 이른 점이다. 보간하지 않는다.",
+  "tags": ["ticket-132"],
+  "derivation": [
+    "재료 배수 (1.5, 1, 1), T = 12, 8경로, seed 4: 시작 달 s = [1, 2, 0, 2, 1, 1, 0, 1].",
+    "투자자산 1,000,000은 걸음마다 (s + t − 1) mod 3 = 0인 달에 1.5배다(지출 10,000은 현금이 낸다). 배수 16이라 기준 1,920,000, 곧 1.5배가 두 번(2,250,000) 필요하다.",
+    "두 번째 1.5배는 s = 0이 걸음 4, s = 2가 걸음 5, s = 1이 걸음 6이다. 점 4까지 2경로, 5까지 4경로, 6까지 8경로.",
+    "p25 = 4 (2·100 ≥ 25·8, 정확히 같음), p50 = 5 (4·100 ≥ 50·8), p75 = 6."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-03", "2023-01-31", "2023-02-28", "2023-03-31", "2023-04-28", "2023-05-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0, 0.5, 0, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-03", "end": "2023-05-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-03"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 60,
+    "currentAgeMonths": 0,
+    "endAge": 61,
+    "retirementAge": 61,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 16,
+    "cash": {"amountKrw": 100000000, "annualRatePct": 0},
+    "assets": [
+      {
+        "id": "etf",
+        "name": "etf",
+        "kind": "investment",
+        "amountKrw": 1000000,
+        "growth": {"kind": "portfolio", "weights": {"A": 100}, "rebalance": {"kind": "none"}}
+      }
+    ],
+    "incomes": [],
+    "expenses": [{"id": "living", "name": "living", "monthlyKrw": 10000}]
+  },
+  "options": {"paths": 8, "seed": 4},
+  "expected": {
+    "status": "ok",
+    "base": {
+      "main": {
+        "success": {"successes": 8, "paths": 8, "value": 1, "low95": 0.6755924351161198, "high95": 1},
+        "fi": {"multiple": 16, "reachedPaths": 8, "p25Step": 4, "p50Step": 5, "p75Step": 6}
+      }
+    }
+  }
+}

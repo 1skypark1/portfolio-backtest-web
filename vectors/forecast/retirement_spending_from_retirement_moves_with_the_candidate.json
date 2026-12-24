@@ -1,0 +1,59 @@
+{
+  "id": "retirement_spending_from_retirement_moves_with_the_candidate",
+  "description": "'retirement'부터인 지출은 후보의 은퇴 걸음에서 시작한다.",
+  "tags": ["ticket-132"],
+  "derivation": [
+    "T = 24. 현금 1,000,000, 근로소득 100,000, 'retirement'부터의 지출 100,000. 계획은 은퇴하지 않는다.",
+    "후보 60: 24 × 100,000 > 1,000,000 실패. 후보 61: 12달 +100,000, 12달 −100,000 → 1,000,000 성공. earliestAge = 61.",
+    "지출을 계획의 은퇴(62)에 두면 후보 60도 성공한다."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-03", "2023-01-31", "2023-02-28", "2023-03-31", "2023-04-28", "2023-05-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0, 0, 0, 0, 0],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-03", "end": "2023-05-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-03"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1000, 1000, 1000, 1000, 1000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 60,
+    "currentAgeMonths": 0,
+    "endAge": 62,
+    "retirementAge": 62,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 1,
+    "cash": {"amountKrw": 1000000, "annualRatePct": 0},
+    "assets": [],
+    "incomes": [{"id": "salary", "name": "월급", "kind": "work", "monthlyKrw": 100000}],
+    "expenses": [{"id": "later", "name": "later", "monthlyKrw": 100000, "from": "retirement"}]
+  },
+  "options": {"paths": 2, "seed": 20261224, "retirementSearch": true},
+  "expected": {
+    "status": "ok",
+    "base": {
+      "main": {
+        "retirement": {
+          "thresholdPct": 90,
+          "earliestAge": 61,
+          "byAge": [
+            {"age": 60, "success": {"successes": 0, "paths": 2, "value": 0, "low95": 0, "high95": 0.6576197724933469}},
+            {"age": 61, "success": {"successes": 2, "paths": 2, "value": 1, "low95": 0.3423802275066531, "high95": 1}}
+          ]
+        }
+      }
+    }
+  }
+}
