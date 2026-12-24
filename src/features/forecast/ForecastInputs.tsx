@@ -264,7 +264,7 @@ export function Inputs({ form, onChange, errors, lab, choices }: Props) {
           onCommit={(v) => onChange({ fiMultiple: v })}
           error={errors.of('fiMultiple')}
           testId="fc-fi-multiple"
-          help={{ title: '경제적 자유 배수', paragraphs: ['투자자산이 연 지출의 몇 배에 닿는 때를 이정표로 볼지 정합니다. 25배는 미국의 30년 은퇴를 기준으로 한 어림값이라 이른 은퇴에는 낙관적입니다.'] }}
+          help={{ title: '경제적 자유 배수', paragraphs: ['투자자산이 연 지출의 몇 배에 닿는 때를 이정표로 볼지 정합니다.'] }}
         />
       </section>
     </>

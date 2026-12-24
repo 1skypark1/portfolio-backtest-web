@@ -83,7 +83,7 @@ function Workbench({ data, lab, appWidth, onOpenSettings }: Omit<Props, 'load' |
   const [chartView, setChartView] = useState<ChartView>('spendable')
   const [chosenScale, setChosenScale] = useState<Scale | null>(null)
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
-  const { displayTheme } = useTheme()
+  const { chartTheme, displayTheme } = useTheme()
   const planState = useMemo(() => buildPlan(form, asOf), [form, asOf])
   const plan = planState.status === 'ready' ? planState.plan : null
   const view = useForecast(data.dataset, plan)
@@ -199,7 +199,7 @@ function Workbench({ data, lab, appWidth, onOpenSettings }: Omit<Props, 'load' |
       {sideBySide || panel === 'result' ? (
         <div className="lab-results" id="fc-panel-result" role={sideBySide ? undefined : 'tabpanel'} aria-labelledby={sideBySide ? undefined : 'fc-key-result'} data-testid="forecast-results">
           <div className="lab-results__in">
-            <Details last={view.last} points={points} unit={unit} search={search} searchStale={view.stale} theme={displayTheme} />
+            <Details last={view.last} points={points} unit={unit} search={search} searchStale={view.stale} theme={chartTheme} />
           </div>
         </div>
       ) : null}

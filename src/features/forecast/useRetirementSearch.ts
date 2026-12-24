@@ -20,6 +20,7 @@ export interface Searched {
 
 export interface SearchView {
   last: Searched | null
+  /** Why the search for the plan on screen failed. */
   error: string | null
   /** `last` is not the answer to the plan on screen. */
   stale: boolean
@@ -28,10 +29,11 @@ export interface SearchView {
 interface State {
   last: Searched | null
   answered: { key: string; dataset: Dataset } | null
-  error: string | null
+  /** The last failure, and the plan it was for: it says nothing about any other plan. */
+  failed: { key: string; message: string } | null
 }
 
-const NOTHING: State = { last: null, answered: null, error: null }
+const NOTHING: State = { last: null, answered: null, failed: null }
 
 /**
  * `plan` is the plan on screen, and `answered` says that the forecast has already answered it: a plan the engine refuses
@@ -47,7 +49,7 @@ export function useRetirementSearch(dataset: Dataset, plan: LifePlan | null, ans
     const asked = JSON.parse(key) as LifePlan
     const client = getSearchClient()
     const timer = setTimeout(() => {
-      setState((previous) => ({ ...previous, error: null }))
+      setState((previous) => ({ ...previous, failed: null }))
       client
         .forecast(dataset, asked, { ...FORECAST_OPTIONS, retirementSearch: true })
         .then((reply) => {
@@ -55,11 +57,11 @@ export function useRetirementSearch(dataset: Dataset, plan: LifePlan | null, ans
           const { outcome } = reply
           if (outcome.status === 'ok') {
             const { main, lowered } = outcome.base
-            setState({ last: { main: main.retirement!, lowered: lowered.retirement!, plan: asked }, answered: { key, dataset }, error: null })
-          } else setState((previous) => ({ ...previous, error: outcome.message }))
+            setState({ last: { main: main.retirement!, lowered: lowered.retirement!, plan: asked }, answered: { key, dataset }, failed: null })
+          } else setState((previous) => ({ ...previous, failed: { key, message: outcome.message } }))
         })
         .catch((error: unknown) => {
-          if (live) setState((previous) => ({ ...previous, error: error instanceof Error ? error.message : String(error) }))
+          if (live) setState((previous) => ({ ...previous, failed: { key, message: error instanceof Error ? error.message : String(error) } }))
         })
     }, DEBOUNCE_MS)
     return () => {
@@ -68,5 +70,5 @@ export function useRetirementSearch(dataset: Dataset, plan: LifePlan | null, ans
       client.cancel()
     }
   }, [dataset, key, answered, current])
-  return { last: state.last, error: state.error, stale: state.last !== null && !current }
+  return { last: state.last, error: state.failed?.key === key ? state.failed.message : null, stale: state.last !== null && !current }
 }

@@ -340,6 +340,8 @@ test('says when retirement becomes possible, with the run 2 %p lower, and shows 
   await page.getByTestId('forecast-age-chart').getByRole('button', { name: '표로 보기' }).click()
   const rows = page.getByTestId('forecast-age-chart').locator('tbody tr')
   await expect(rows).toHaveCount(95 - 35)
+  // Every rate comes with the error from the number of paths.
+  await expect(rows.first().locator('td, th').nth(2)).toContainText('~')
   // The answer is the first age of the table at or above the threshold.
   const rates = await rows.evaluateAll((trs) => trs.map((tr) => [tr.children[0]!.textContent!, parseFloat(tr.children[1]!.textContent!)] as const))
   expect(rates.find(([, rate]) => rate >= 90)![0]).toBe(`${found}세`)
@@ -411,4 +413,27 @@ test('shows the first result while the retirement search is still running, and d
   await expect(earliest(page)).toHaveText(found!)
   await type(page, 'fc-asset-a1-amount', ASSET)
   await expect(answer).toHaveAttribute('data-stale', 'false', { timeout: 60_000 })
+})
+
+test('says on the first line that the search failed, and drops that once the plan on screen has an answer again', async ({ page }) => {
+  // Lets the test kill the search's worker when it is next asked.
+  await page.addInitScript(() => {
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (this: Worker, message: { options?: { retirementSearch?: boolean } }, ...rest: unknown[]) {
+      if (message?.options?.retirementSearch && (window as { failSearch?: boolean }).failSearch) setTimeout(() => this.dispatchEvent(new ErrorEvent('error', { message: 'killed by the test' })))
+      else (post as (...args: unknown[]) => void).call(this, message, ...rest)
+    } as typeof post
+  })
+  await openForecast(page)
+  await fillPlan(page)
+  await expect(earliest(page)).toContainText('세', { timeout: 60_000 })
+  await expect(page.getByTestId('forecast-answer')).toHaveAttribute('data-stale', 'false')
+  const found = await earliest(page).textContent()
+
+  await page.evaluate(() => ((window as { failSearch?: boolean }).failSearch = true))
+  await type(page, 'fc-asset-a1-amount', '1000000')
+  await expect(earliest(page)).toHaveText('계산하지 못했습니다', { timeout: 30_000 })
+  await type(page, 'fc-asset-a1-amount', ASSET)
+  await expect(earliest(page)).toHaveText(found!, { timeout: 30_000 })
+  await expect(page.getByTestId('forecast-search').getByRole('alert')).toHaveCount(0)
 })

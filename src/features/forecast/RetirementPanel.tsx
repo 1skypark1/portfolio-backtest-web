@@ -6,7 +6,7 @@ import type { EChartsOption } from 'echarts'
 import { baseOption, crosshair, tooltipRows, valueAxisStyle, timeAxisStyle } from '../../components/charts/chartBase'
 import { ChartFrame, type ChartTable } from '../../components/charts/ChartFrame'
 import { HelpTip } from '../../components/HelpTip'
-import type { FinancialIndependence, LifePlan } from '../../engine/forecastTypes'
+import type { FinancialIndependence, LifePlan, Probability } from '../../engine/forecastTypes'
 import { sharePct } from '../../lib/format'
 import type { ChartTheme } from '../../lib/theme'
 import { arrivalText, earliestText } from './resultModel'
@@ -21,13 +21,20 @@ const FI_HELP = [
 const SEARCH_HELP = [
   '지금 나이부터 끝 나이 전까지 모든 나이를 은퇴 나이로 놓고, 같은 미래 경로로 끝까지 계산합니다.',
   '확률이 나이에 따라 늘기만 하는 것은 아닐 수 있어, 기준에 닿은 첫 나이를 말합니다. 그보다 늦은 나이가 기준에 못 미칠 수도 있습니다.',
-  '95% 구간은 판정에 쓰지 않습니다.',
+  '표의 95% 구간은 경로 수에서 오는 오차입니다. 기준에 닿았는지는 이 구간을 보지 않고 확률만으로 정합니다.',
 ]
+
+/** The error that comes from the number of paths (CONTRACT 10.11). */
+const rangeText = (p: Probability): string => `${sharePct(p.low95, 1)}~${sharePct(p.high95, 1)}`
+const rateText = (p: Probability): string => `${sharePct(p.value, 1)} (${rangeText(p)})`
 
 function searchTable(last: NonNullable<SearchView['last']>): ChartTable {
   return {
-    columns: ['은퇴 나이', '입력한 가정', '−2%p'],
-    rows: last.main.byAge.map((candidate, i) => [`${candidate.age}세`, sharePct(candidate.success.value, 1), sharePct(last.lowered.byAge[i]!.success.value, 1)]),
+    columns: ['은퇴 나이', '입력한 가정', '95% 구간', '−2%p', '−2%p 95% 구간'],
+    rows: last.main.byAge.map((candidate, i) => {
+      const lowered = last.lowered.byAge[i]!.success
+      return [`${candidate.age}세`, sharePct(candidate.success.value, 1), rangeText(candidate.success), sharePct(lowered.value, 1), rangeText(lowered)]
+    }),
   }
 }
 
@@ -50,8 +57,8 @@ function ageChart(last: NonNullable<SearchView['last']>, theme: ChartTheme): ECh
         return tooltipRows(
           `${ages[index]} 은퇴`,
           [
-            { color: main, name: '입력한 가정', value: sharePct(last.main.byAge[index]!.success.value, 1) },
-            { color: lowered, name: '−2%p', value: sharePct(last.lowered.byAge[index]!.success.value, 1) },
+            { color: main, name: '입력한 가정', value: rateText(last.main.byAge[index]!.success) },
+            { color: lowered, name: '−2%p', value: rateText(last.lowered.byAge[index]!.success) },
           ],
           theme,
         )
@@ -91,8 +98,8 @@ export function RetirementPanel({ search, theme }: { search: SearchView; theme: 
           testId="forecast-age-chart"
           option={option}
           height={220}
-          explanation={`실선은 입력한 가정, 점선은 기대수익률 −2%p, 가로 점선은 기준 ${last.main.thresholdPct}%입니다. 세로축은 끝 나이까지 돈이 떨어지지 않은 경로의 비율입니다.`}
-          more={SEARCH_HELP}
+          explanation="세로축은 끝 나이까지 돈이 떨어지지 않은 경로의 비율입니다."
+          shown={`실선 입력한 가정 · 점선 −2%p · 가로 점선 기준 ${last.main.thresholdPct}%`}
           table={searchTable(last)}
           exportName="전망-은퇴-나이"
         />
@@ -150,14 +157,19 @@ export function EarliestAge({ search, stale }: { search: SearchView; stale: bool
       <span className="read__name">은퇴 가능 시점</span>
       <HelpTip title="은퇴 가능 시점" paragraphs={[...(last ? [`성공 확률이 ${last.main.thresholdPct}% 이상인 가장 이른 은퇴 나이입니다.`] : []), ...SEARCH_HELP]} />
       <strong className="forecast-answer__value" data-testid="forecast-earliest">
-        {last ? earliestText(last.main, last.plan.currentAge) : search.error ? '계산하지 못했습니다' : '찾는 중'}
+        {search.error ? '계산하지 못했습니다' : last ? earliestText(last.main, last.plan.currentAge) : '찾는 중'}
       </strong>
-      {last ? (
-        <span className="forecast-read__detail" data-testid="forecast-earliest-lowered">
-          −2%p {earliestText(last.lowered, last.plan.currentAge)}
-          <span className="forecast-answer__bar"> · 기준 {last.main.thresholdPct}%</span>
-        </span>
-      ) : null}
+      {/* The line holds its place while the answer is being found, so that the chart below does not move. */}
+      <span className="forecast-read__detail" data-testid="forecast-earliest-lowered">
+        {last && !search.error ? (
+          <>
+            −2%p {earliestText(last.lowered, last.plan.currentAge)}
+            <span className="forecast-answer__bar"> · 기준 {last.main.thresholdPct}%</span>
+          </>
+        ) : (
+          '\u00a0'
+        )}
+      </span>
     </div>
   )
 }

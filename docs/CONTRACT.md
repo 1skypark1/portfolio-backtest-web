@@ -1263,7 +1263,7 @@ type ForecastFailureReason = 'invalid_dataset' | 'invalid_options' | 'unsupporte
 
 1~5의 실패는 전체의 실패다. 6과 7에서 시나리오 하나가 실패하면 그 시나리오의 자리에만 실패가 들어가고 나머지는 계산한다(§10.10). 기본 계획의 7은 전체의 실패다.
 
-구현이 끝나기 전의 범위. 티켓이 늘 때마다 그 줄이 열리고, 닫힌 키가 입력에 있으면 **값과 상관없이**(`false`, 빈 배열, `null`이어도) `unsupported_field`다. 옵션도 같고 `path`는 `options.retirementSearch`처럼 쓴다. 다 끝나면 이 이유는 나오지 않는다. 결과의 `fi`와 `purchaseShortfallPaths`는 여는 티켓 전에는 키가 없다. 결과의 `scenarios`는 처음부터 `[]`로 있다.
+구현이 끝나기 전의 범위. 티켓이 늘 때마다 그 줄이 열리고, 닫힌 키가 입력에 있으면 **값과 상관없이**(`false`, 빈 배열, `null`이어도) `unsupported_field`다. 옵션도 같고 `path`는 `options.cashflow`처럼 쓴다. 다 끝나면 이 이유는 나오지 않는다. 결과의 `fi`와 `purchaseShortfallPaths`는 여는 티켓 전에는 키가 없다. 결과의 `scenarios`는 처음부터 `[]`로 있다.
 
 | 티켓 | 여는 것 |
 |---|---|
