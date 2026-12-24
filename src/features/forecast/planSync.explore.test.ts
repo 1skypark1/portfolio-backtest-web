@@ -30,7 +30,7 @@ interface World {
   /** The screen has heard that a saved plan was gone. */
   sawGone: boolean
   /** Writes sent and not answered for: neither known to have been taken nor refused. `text` null is a delete. */
-  unanswered: { id: number; base: number; text: string | null; failed?: boolean }[]
+  unanswered: { id: number; base: number; text: string | null; failed?: boolean; afterDelete?: boolean }[]
   counter: number
   session: boolean
   /** The gateway cannot read its file: it refuses every request. */
@@ -111,6 +111,7 @@ function apply(w: World, event: SyncEvent, trail: () => string): World {
   // answered as failed: it cannot arrive any more, and the next read shows whether it was written
   if (event.type === 'failed' && event.failure.code === 'life-plan-write-failed') unanswered = unanswered.map((u) => (u.id === event.id ? { ...u, failed: true } : u))
   let explained = false
+  let arrivedAfterDelete = false
   if (event.type === 'got' && before.op?.id === event.id) {
     const version = event.snapshot.version
     if (version !== observed && version !== 0) {
@@ -118,6 +119,7 @@ function apply(w: World, event: SyncEvent, trail: () => string): World {
       // a write explains new content only if the gateway could still have been where the screen last saw it; it arrives once
       const found = unanswered.find((u) => (stored.by === 'client' ? u.id === stored.id : u.text === stored.text && u.base === observed))
       explained = found !== undefined && found.base === observed
+      arrivedAfterDelete = found?.afterDelete === true
       if (found) unanswered = unanswered.filter((u) => u !== found)
     }
     sawGone ||= version === 0 && observed > 0
@@ -129,9 +131,12 @@ function apply(w: World, event: SyncEvent, trail: () => string): World {
     observed = 0
     sawGone = true
   }
+  // what was sent before a delete the screen now hears of can only come back; what is sent afterwards is a new save
+  if ((event.type === 'deleted' && before.op?.id === event.id) || (event.type === 'got' && before.op?.id === event.id && event.snapshot.version === 0 && w.observed > 0)) unanswered = unanswered.map((u) => ({ ...u, afterDelete: false }))
+  if (after.note?.kind === 'reappeared' && before.note?.kind !== 'reappeared' && arrivedAfterDelete) fail('a save made after the delete called an old one coming back')
   // versions never come back, 0 apart: a write naming an older one can explain nothing any more
   unanswered = unanswered.filter((u) => u.base === 0 || u.base >= observed)
-  if (request && request.type !== 'get') unanswered = [...unanswered, { id: request.id, base: request.version, text: request.type === 'put' ? request.body : null }]
+  if (request && request.type !== 'get') unanswered = [...unanswered, { id: request.id, base: request.version, text: request.type === 'put' ? request.body : null, afterDelete: sawGone && observed === 0 }]
 
   // 1. What was typed is replaced only when there was nothing of its own in it, or the owner asked. Once the owner has been
   // asked to choose, what is on screen may be the last copy.
@@ -311,7 +316,7 @@ function keyOf(w: World): string {
     w.observed,
     w.moved,
     w.sawGone,
-    w.unanswered.map((u) => [u.id === current, u.base, u.text, u.failed]),
+    w.unanswered.map((u) => [u.id === current, u.base, u.text, u.failed, u.afterDelete]),
     w.net.map((n) => [n.request.type, n.request.id === current, 'version' in n.request ? n.request.version : 0, 'body' in n.request ? n.request.body : '', n.answer]),
     w.others,
     w.sent,

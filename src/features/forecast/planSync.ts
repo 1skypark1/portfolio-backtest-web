@@ -46,8 +46,7 @@ type Op =
   | { id: number; kind: 'take'; text: string }
   | { id: number; kind: 'save'; base: number; text: string }
   | { id: number; kind: 'delete'; base: number }
-  /** `code`: the gateway's answer that the write failed; null when there was no such answer. */
-  | { id: number; kind: 'verify'; after: 'save' | 'delete'; base: number; code: string | null }
+  | { id: number; kind: 'verify'; after: 'save' | 'delete'; base: number }
 
 export type Note =
   | { kind: 'loaded' | 'updated' | 'imported' }
@@ -71,14 +70,16 @@ export interface SyncState {
   locked: { version: number; reason: Refusal; paths: string[] } | null
   /**
    * Writes not known to have been taken or refused. `text` null is a delete. Each could still arrive while the gateway
-   * is at `base`, except an `answered` one, which is only waiting to be read.
+   * is at `base`, except one the gateway `answered` as failed (its code), which is only waiting to be read.
    */
-  pending: { base: number; text: string | null; answered?: true }[]
+  pending: { base: number; text: string | null; answered?: string }[]
   /**
    * First saves (base 0) not seen to have arrived. The version is 0 again after every delete, so they are remembered
    * past everything else, and count only while nothing is saved.
    */
   firsts: string[]
+  /** First saves sent since the plan was deleted: one of these arriving is not an old one coming back. */
+  sinceDelete: string[]
   /** A saved plan was deleted, here or elsewhere, and nothing has been saved since. */
   gone: boolean
   /**
@@ -113,7 +114,7 @@ export type Request = { type: 'get'; id: number } | { type: 'put'; id: number; v
 export type Step = [SyncState, Request | null]
 
 export function initialState(month: string, form: ForecastForm = EMPTY_FORM): SyncState {
-  return { form, month, generation: 0, link: 'unchecked', base: null, other: null, locked: null, pending: [], firsts: [], gone: false, moved: false, unread: [], wipes: 0, op: null, seq: 0, note: null }
+  return { form, month, generation: 0, link: 'unchecked', base: null, other: null, locked: null, pending: [], firsts: [], sinceDelete: [], gone: false, moved: false, unread: [], wipes: 0, op: null, seq: 0, note: null }
 }
 
 export const localText = (state: SyncState): string => documentText(state.form, state.month)
@@ -190,13 +191,13 @@ export function step(state: SyncState, event: SyncEvent): Step {
       const op = state.op
       if (op?.id !== event.id || op.kind !== 'save') return [state, null]
       // Every earlier write named an older version now, so none of them can arrive while something is saved.
-      return [{ ...state, link: 'ready', op: null, base: { version: event.version, text: op.text }, other: null, locked: null, pending: [], gone: false, moved: false, unread: [], note: null }, null]
+      return [{ ...state, link: 'ready', op: null, base: { version: event.version, text: op.text }, other: null, locked: null, pending: [], sinceDelete: [], gone: false, moved: false, unread: [], note: null }, null]
     }
     case 'deleted':
       if (state.op?.id !== event.id || state.op.kind !== 'delete') return [state, null]
       // the version is 0 again, so only an unanswered first save could still arrive
       return [
-        { ...state, link: 'ready', op: null, base: { version: 0, text: null }, other: null, locked: null, pending: state.pending.filter((w) => w.base === 0), gone: true, moved: false, note: deletedNote(state) },
+        { ...state, link: 'ready', op: null, base: { version: 0, text: null }, other: null, locked: null, pending: state.pending.filter((w) => w.base === 0), sinceDelete: [], gone: true, moved: false, note: deletedNote(state) },
         null,
       ]
     case 'failed':
@@ -258,12 +259,13 @@ function failed(state: SyncState, op: Op, failure: Failure): Step {
   const unknown = failure.status !== 409
   const moved = state.moved || !unknown
   // the gateway says this after trying: the request is over, though a part of the write may have stayed (W8)
-  const code = failure.code === 'life-plan-write-failed' ? failure.code : null
+  const write = { base: op.base, text: op.kind === 'save' ? op.text : null, ...(failure.code === 'life-plan-write-failed' ? { answered: failure.code } : {}) }
   const id = state.seq + 1
-  const write = { base: op.base, text: op.kind === 'save' ? op.text : null, ...(code ? { answered: true as const } : {}) }
   const pending = unknown ? [...state.pending, write] : state.pending
-  const firsts = unknown && op.kind === 'save' && op.base === 0 ? [...state.firsts, op.text] : state.firsts
-  return [{ ...state, pending, firsts, moved, seq: id, op: { id, kind: 'verify', after: op.kind, base: op.base, code } }, { type: 'get', id }]
+  const first = unknown && op.kind === 'save' && op.base === 0
+  const firsts = first ? [...state.firsts, op.text] : state.firsts
+  const sinceDelete = first && state.gone ? [...state.sinceDelete, op.text] : state.sinceDelete
+  return [{ ...state, pending, firsts, sinceDelete, moved, seq: id, op: { id, kind: 'verify', after: op.kind, base: op.base } }, { type: 'get', id }]
 }
 
 /** The gateway was read: decide what that means for the screen. */
@@ -286,12 +288,17 @@ function resolve(state: SyncState, op: Op, snapshot: Snapshot): SyncState {
   let note: Note | null = null
   // reading again on showing the screen must not wipe what the last import had to say, nor a late save's while it holds
   if (op.kind === 'check') note = state.note?.kind === 'importRefused' || (state.note?.kind === 'reappeared' && stored.version === state.base?.version) ? state.note : null
-  else if (op.kind === 'verify' && stored.version === op.base) note = { kind: op.after === 'save' ? 'saveFailed' : 'deleteFailed', code: op.code }
+  else if (op.kind === 'verify' && stored.version === op.base) note = { kind: op.after === 'save' ? 'saveFailed' : 'deleteFailed', code: null }
   else if (op.kind === 'verify' && op.after === 'delete' && stored.text === null) note = deletedNote(state)
   // a delete that got no answer, found done by a later read
   if (ours && stored.text === null) note = deletedNote(state)
-  if (arrivedFirst && state.gone) note = { kind: 'reappeared' }
-  const next: SyncState = { ...state, link: 'ready', op: null, pending, firsts, gone, moved: false, note, locked: null }
+  // answered as failed and not there: said with its code, by whichever read comes to see it
+  const settled = state.pending.find((w) => w.answered && w.base === stored.version)
+  if (settled) note = { kind: settled.text === null ? 'deleteFailed' : 'saveFailed', code: settled.answered! }
+  if (arrivedFirst && state.gone && !state.sinceDelete.includes(stored.text!)) note = { kind: 'reappeared' }
+  // what was sent before a delete noticed now can only come back
+  const sinceDelete = stored.text === null && seen > 0 ? [] : state.sinceDelete
+  const next: SyncState = { ...state, link: 'ready', op: null, pending, firsts, sinceDelete, gone, moved: false, note, locked: null }
 
   const read = snapshot.plan === null ? null : readDocument(snapshot.plan)
   if (read?.kind === 'refused') return { ...next, other: null, locked: { version: stored.version, reason: read.reason, paths: read.paths } }

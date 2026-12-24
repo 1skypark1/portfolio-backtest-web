@@ -651,6 +651,16 @@ describe('a write read as not arrived, which still may', () => {
     expect([isUnsure(first.state), first.state.firsts]).toEqual([false, []])
   })
 
+  it('a failure the gateway answered is still said when the read after it had to be repeated', () => {
+    const s = inStep()
+    s.send({ type: 'delete' })
+    s.fail(500, 'life-plan-write-failed')
+    s.fail(0, 'network')
+    s.send({ type: 'check' })
+    s.got(5, 100)
+    expect(said(s)).toContain('지우지 못했습니다(life-plan-write-failed)')
+  })
+
   it('and one it wrote before failing is found', () => {
     const s = inStep()
     s.type(150)
@@ -743,6 +753,23 @@ describe('a first save that may still arrive after a delete', () => {
     removed.send({ type: 'check' })
     removed.got(0, null)
     expect(saidAll(removed)).not.toContain('다시 생겼습니다')
+  })
+
+  it('a save made after the delete that arrives unanswered is not an old one coming back', () => {
+    for (const readFails of [false, true]) {
+      const s = inStep()
+      s.send({ type: 'delete' })
+      s.send({ type: 'deleted', id: s.last().id })
+      s.type(150)
+      s.send({ type: 'save' })
+      s.fail(0, 'timeout')
+      if (readFails) {
+        s.fail(0, 'network')
+        s.send({ type: 'check' })
+      }
+      s.got(6, 150)
+      expect([isSaved(s.state), saidAll(s).includes('다시 생겼습니다')]).toEqual([true, false])
+    }
   })
 
   it('a delete noticed from another device is said with the same caution', () => {
