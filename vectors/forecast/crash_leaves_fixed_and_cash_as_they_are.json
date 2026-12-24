@@ -1,0 +1,331 @@
+{
+  "id": "crash_leaves_fixed_and_cash_as_they_are",
+  "description": "폭락은 fixed 항목과 현금에 닿지 않는다.",
+  "tags": [
+    "ticket-134"
+  ],
+  "derivation": [
+    "drop 75, months 2: ETF만 F = 0.25^(1/2) = 0.5를 두 걸음 곱한다. fixed 6%는 1.06^(t/12), 현금 2.5%는 1.025^(t/12)다(§10.6의 1, §10.8의 2).",
+    "재료는 수익률 0인 한 달이라 창 밖 ETF는 그대로다."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2023-01-15",
+      "2023-02-15",
+      "2023-03-15"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "segments": [
+          {
+            "start": "2023-01-15",
+            "end": "2023-03-15",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2023-01-15"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 10,
+    "endAge": 42,
+    "retirementAge": 42,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 10000000,
+      "annualRatePct": 2.5
+    },
+    "assets": [
+      {
+        "id": "etf",
+        "name": "etf",
+        "kind": "investment",
+        "amountKrw": 40000000,
+        "growth": {
+          "kind": "portfolio",
+          "weights": {
+            "A": 100
+          },
+          "rebalance": {
+            "kind": "none"
+          }
+        }
+      },
+      {
+        "id": "dep",
+        "name": "dep",
+        "kind": "investment",
+        "amountKrw": 30000000,
+        "growth": {
+          "kind": "fixed",
+          "annualRatePct": 6
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": [],
+    "scenarios": [
+      {
+        "id": "s",
+        "name": "s",
+        "changes": {
+          "crash": {
+            "kind": "custom",
+            "at": 40,
+            "dropPct": 75,
+            "months": 2
+          }
+        }
+      }
+    ]
+  },
+  "options": {
+    "paths": 1,
+    "seed": 7,
+    "scenarioIds": [
+      "s"
+    ],
+    "tracePaths": [
+      0
+    ]
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 7,
+    "material": {
+      "firstMonth": "2023-02",
+      "lastMonth": "2023-02",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null
+    },
+    "scenarios": [
+      {
+        "status": "ok",
+        "scenarioId": "s",
+        "warnings": [
+          {
+            "code": "short_history"
+          },
+          {
+            "code": "fixed_return"
+          }
+        ],
+        "main": {
+          "success": {
+            "successes": 1,
+            "paths": 1
+          },
+          "traces": [
+            {
+              "path": 0,
+              "steps": [
+                {
+                  "step": 0,
+                  "material": null,
+                  "cashKrw": 10000000,
+                  "assetsKrw": [
+                    40000000,
+                    30000000
+                  ],
+                  "netWorthKrw": 80000000
+                },
+                {
+                  "step": 1,
+                  "material": "2023-02",
+                  "cashKrw": 10020598.362698428,
+                  "assetsKrw": [
+                    20000000,
+                    30146026.51696029
+                  ],
+                  "netWorthKrw": 60166624.87965872
+                },
+                {
+                  "step": 2,
+                  "material": "2023-02",
+                  "cashKrw": 10041239.154651443,
+                  "assetsKrw": [
+                    10000000,
+                    30292763.825375766
+                  ],
+                  "netWorthKrw": 50334002.98002721
+                },
+                {
+                  "step": 3,
+                  "material": "2023-02",
+                  "cashKrw": 10061922.46325636,
+                  "assetsKrw": [
+                    10000000,
+                    30440215.385059778
+                  ],
+                  "netWorthKrw": 50502137.84831614
+                },
+                {
+                  "step": 4,
+                  "material": "2023-02",
+                  "cashKrw": 10082648.376090523,
+                  "assetsKrw": [
+                    10000000,
+                    30588384.67266649
+                  ],
+                  "netWorthKrw": 50671033.04875701
+                },
+                {
+                  "step": 5,
+                  "material": "2023-02",
+                  "cashKrw": 10103416.980911665,
+                  "assetsKrw": [
+                    10000000,
+                    30737275.181772858
+                  ],
+                  "netWorthKrw": 50840692.16268452
+                },
+                {
+                  "step": 6,
+                  "material": "2023-02",
+                  "cashKrw": 10124228.365658293,
+                  "assetsKrw": [
+                    10000000,
+                    30886890.422961
+                  ],
+                  "netWorthKrw": 51011118.788619295
+                },
+                {
+                  "step": 7,
+                  "material": "2023-02",
+                  "cashKrw": 10145082.618450047,
+                  "assetsKrw": [
+                    10000000,
+                    31037233.923900973
+                  ],
+                  "netWorthKrw": 51182316.54235102
+                },
+                {
+                  "step": 8,
+                  "material": "2023-02",
+                  "cashKrw": 10165979.827588083,
+                  "assetsKrw": [
+                    10000000,
+                    31188309.229433943
+                  ],
+                  "netWorthKrw": 51354289.05702203
+                },
+                {
+                  "step": 9,
+                  "material": "2023-02",
+                  "cashKrw": 10186920.081555441,
+                  "assetsKrw": [
+                    10000000,
+                    31340119.901655767
+                  ],
+                  "netWorthKrw": 51527039.983211204
+                },
+                {
+                  "step": 10,
+                  "material": "2023-02",
+                  "cashKrw": 10207903.46901742,
+                  "assetsKrw": [
+                    10000000,
+                    31492669.52000099
+                  ],
+                  "netWorthKrw": 51700572.98901841
+                },
+                {
+                  "step": 11,
+                  "material": "2023-02",
+                  "cashKrw": 10228930.078821955,
+                  "assetsKrw": [
+                    10000000,
+                    31645961.68132723
+                  ],
+                  "netWorthKrw": 51874891.76014919
+                },
+                {
+                  "step": 12,
+                  "material": "2023-02",
+                  "cashKrw": 10250000,
+                  "assetsKrw": [
+                    10000000,
+                    31800000
+                  ],
+                  "netWorthKrw": 52050000
+                },
+                {
+                  "step": 13,
+                  "material": "2023-02",
+                  "cashKrw": 10271113.321765888,
+                  "assetsKrw": [
+                    10000000,
+                    31954788.107977908
+                  ],
+                  "netWorthKrw": 52225901.4297438
+                },
+                {
+                  "step": 14,
+                  "material": "2023-02",
+                  "cashKrw": 10292270.13351773,
+                  "assetsKrw": [
+                    10000000,
+                    32110329.654898312
+                  ],
+                  "netWorthKrw": 52402599.78841604
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,432 @@
+{
+  "id": "crash_does_not_touch_the_next_twelve_months",
+  "description": "next12는 폭락과 무관하다. 기본 계획과 시나리오의 next12가 같다.",
+  "tags": [
+    "ticket-134"
+  ],
+  "derivation": [
+    "재료 5달(2019-12~2020-04)의 달력 월 12, 1, 2, 3, 4만 짝이 있고 나머지 걸음의 배당은 null이다(§10.14의 1, §10.18의 3).",
+    "gross = 1억 · Y_m · Π_{m 뒤} (1 + Y_u)/(1 + r_u), net = 0.85·gross. drop 90의 custom 폭락이 있는 시나리오도 같은 값이다(§10.18의 34)."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2019-11-15",
+      "2019-12-15",
+      "2020-01-15",
+      "2020-02-15",
+      "2020-03-15",
+      "2020-04-15",
+      "2020-05-15"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          -0.05,
+          0.0001,
+          0.0502,
+          -0.0097,
+          0.0404,
+          0
+        ],
+        "distributions": {
+          "i": [
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "y": [
+            0.011,
+            0.012,
+            0.013,
+            0.014,
+            0.015
+          ]
+        },
+        "segments": [
+          {
+            "start": "2019-11-15",
+            "end": "2020-05-15",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2019-11-15"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1031,
+        1062,
+        1023,
+        1054,
+        1015,
+        1046
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2019-11"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 10,
+    "endAge": 42,
+    "retirementAge": 42,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "etf",
+        "name": "etf",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {
+          "kind": "portfolio",
+          "weights": {
+            "A": 100
+          },
+          "rebalance": {
+            "kind": "none"
+          }
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": [],
+    "tax": {
+      "capitalGainsPct": 22,
+      "deductionKrw": 2500000,
+      "withholdingPct": 15,
+      "pensionPct": 5.5
+    },
+    "scenarios": [
+      {
+        "id": "s",
+        "name": "s",
+        "changes": {
+          "crash": {
+            "kind": "custom",
+            "at": 40,
+            "dropPct": 90,
+            "months": 24
+          }
+        }
+      }
+    ]
+  },
+  "options": {
+    "paths": 1,
+    "seed": 7,
+    "scenarioIds": [
+      "s"
+    ],
+    "cashflow": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 7,
+    "material": {
+      "firstMonth": "2019-12",
+      "lastMonth": "2020-04",
+      "months": 5
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "next12": [
+        {
+          "step": 1,
+          "month": "2027-01",
+          "incomeKrw": 0,
+          "spendingKrw": 0,
+          "dividends": [
+            {
+              "grossKrw": 1156260.134020248,
+              "netKrw": 982821.1139172108
+            }
+          ]
+        },
+        {
+          "step": 2,
+          "month": "2027-02",
+          "incomeKrw": 0,
+          "spendingKrw": 0,
+          "dividends": [
+            {
+              "grossKrw": 1298614.4377858539,
+              "netKrw": 1103822.2721179756
+            }
+          ]
+        },
+        {
+          "step": 3,
+          "month": "2027-03",
+          "incomeKrw": 0,
+          "spendingKrw": 0,
+          "dividends": [
+            {
+              "grossKrw": 1365820.8381391773,
+              "netKrw": 1160947.7124183006
+            }
+          ]
+        },
+        {
+          "step": 4,
+          "month": "2027-04",
+          "incomeKrw": 0,
+          "spendingKrw": 0,
+          "dividends": [
+            {
+              "grossKrw": 1500000,
+              "netKrw": 1275000
+            }
+          ]
+        },
+        {
+          "step": 5,
+          "month": "2027-05",
+          "incomeKrw": 0,
+          "spendingKrw": 0,
+          "dividends": [
+            null
+          ]
+        },
+        {
+          "step": 6,
+          "month": "2027-06",
+          "incomeKrw": 0,
+          "spendingKrw": 0,
+          "dividends": [
+            null
+          ]
+        },
+        {
+          "step": 7,
+          "month": "2027-07",
+          "incomeKrw": 0,
+          "spendingKrw": 0,
+          "dividends": [
+            null
+          ]
+        },
+        {
+          "step": 8,
+          "month": "2027-08",
+          "incomeKrw": 0,
+          "spendingKrw": 0,
+          "dividends": [
+            null
+          ]
+        },
+        {
+          "step": 9,
+          "month": "2027-09",
+          "incomeKrw": 0,
+          "spendingKrw": 0,
+          "dividends": [
+            null
+          ]
+        },
+        {
+          "step": 10,
+          "month": "2027-10",
+          "incomeKrw": 0,
+          "spendingKrw": 0,
+          "dividends": [
+            null
+          ]
+        },
+        {
+          "step": 11,
+          "month": "2027-11",
+          "incomeKrw": 0,
+          "spendingKrw": 0,
+          "dividends": [
+            null
+          ]
+        },
+        {
+          "step": 12,
+          "month": "2027-12",
+          "incomeKrw": 0,
+          "spendingKrw": 0,
+          "dividends": [
+            {
+              "grossKrw": 1072516.7326528516,
+              "netKrw": 911639.2227549237
+            }
+          ]
+        }
+      ]
+    },
+    "scenarios": [
+      {
+        "status": "ok",
+        "scenarioId": "s",
+        "next12": [
+          {
+            "step": 1,
+            "month": "2027-01",
+            "incomeKrw": 0,
+            "spendingKrw": 0,
+            "dividends": [
+              {
+                "grossKrw": 1156260.134020248,
+                "netKrw": 982821.1139172108
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "month": "2027-02",
+            "incomeKrw": 0,
+            "spendingKrw": 0,
+            "dividends": [
+              {
+                "grossKrw": 1298614.4377858539,
+                "netKrw": 1103822.2721179756
+              }
+            ]
+          },
+          {
+            "step": 3,
+            "month": "2027-03",
+            "incomeKrw": 0,
+            "spendingKrw": 0,
+            "dividends": [
+              {
+                "grossKrw": 1365820.8381391773,
+                "netKrw": 1160947.7124183006
+              }
+            ]
+          },
+          {
+            "step": 4,
+            "month": "2027-04",
+            "incomeKrw": 0,
+            "spendingKrw": 0,
+            "dividends": [
+              {
+                "grossKrw": 1500000,
+                "netKrw": 1275000
+              }
+            ]
+          },
+          {
+            "step": 5,
+            "month": "2027-05",
+            "incomeKrw": 0,
+            "spendingKrw": 0,
+            "dividends": [
+              null
+            ]
+          },
+          {
+            "step": 6,
+            "month": "2027-06",
+            "incomeKrw": 0,
+            "spendingKrw": 0,
+            "dividends": [
+              null
+            ]
+          },
+          {
+            "step": 7,
+            "month": "2027-07",
+            "incomeKrw": 0,
+            "spendingKrw": 0,
+            "dividends": [
+              null
+            ]
+          },
+          {
+            "step": 8,
+            "month": "2027-08",
+            "incomeKrw": 0,
+            "spendingKrw": 0,
+            "dividends": [
+              null
+            ]
+          },
+          {
+            "step": 9,
+            "month": "2027-09",
+            "incomeKrw": 0,
+            "spendingKrw": 0,
+            "dividends": [
+              null
+            ]
+          },
+          {
+            "step": 10,
+            "month": "2027-10",
+            "incomeKrw": 0,
+            "spendingKrw": 0,
+            "dividends": [
+              null
+            ]
+          },
+          {
+            "step": 11,
+            "month": "2027-11",
+            "incomeKrw": 0,
+            "spendingKrw": 0,
+            "dividends": [
+              null
+            ]
+          },
+          {
+            "step": 12,
+            "month": "2027-12",
+            "incomeKrw": 0,
+            "spendingKrw": 0,
+            "dividends": [
+              {
+                "grossKrw": 1072516.7326528516,
+                "netKrw": 911639.2227549237
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

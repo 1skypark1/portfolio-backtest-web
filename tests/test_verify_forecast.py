@@ -540,6 +540,52 @@ def test_the_years_of_one_path_are_the_sums_of_its_walk() -> None:
         assert got == pytest.approx(expected[row["year"]], rel=1e-9, abs=1e-5)
 
 
+# ---------------------------------------------------------------- 10.8 crashes, 10.10 scenarios
+
+
+def long_dataset() -> dict:
+    """2000-01 to 2003-04, so that the dotcom months are in the material."""
+    return with_distributions(synthetic_dataset(months=40))
+
+
+@pytest.mark.parametrize("crash", [
+    {"kind": "historical", "at": 41, "episode": "dotcom", "fx": "actual"},
+    {"kind": "historical", "at": "retirement", "episode": "dotcom", "fx": "flat"},
+    {"kind": "custom", "at": 42, "dropPct": 60, "months": 7},
+], ids=["actual", "flat", "custom"])
+def test_crashed_paths_match_the_path_by_path_walk(crash: dict) -> None:
+    plan = {**taxed_plan(), "crash": crash}  # as a plan with a scenario's changes laid over it
+    dataset = long_dataset()
+    ctx = build_context(plan, {"paths": 40, "seed": 11, "cashflow": True}, build_material(dataset, plan))
+    states = list(simulate(ctx, plan["returnAdjustPct"]))
+    for path in range(ctx.paths):
+        for together, alone in zip(states, simulate_path(ctx, path, plan["returnAdjustPct"]), strict=True):
+            assert together.cash[path] == pytest.approx(alone.cash, rel=1e-11, abs=1e-5)
+            for i in range(len(ctx.items)):
+                assert list(together.holdings[i][path]) == pytest.approx(alone.holdings[i], rel=1e-11, abs=1e-5)
+            assert list(together.paid[:, path]) == pytest.approx(alone.paid, rel=1e-9, abs=1e-5)
+            assert list(together.flows[:, path]) == pytest.approx(alone.flows, rel=1e-9, abs=1e-5)
+            assert together.failed_step[path] == alone.failed_step
+
+
+def test_a_scenario_has_its_keys_and_only_a_historical_one_has_a_crash() -> None:
+    scenarios = [
+        {"id": "same", "name": "same", "changes": {}},
+        {"id": "own", "name": "own", "changes": {"crash": {"kind": "custom", "at": 41, "dropPct": 30, "months": 2}}},
+        {"id": "past", "name": "past", "changes": {"crash": {"kind": "historical", "at": 41, "episode": "dotcom", "fx": "flat"}}},
+    ]
+    plan = taxed_plan(scenarios=scenarios)
+    dataset = long_dataset()
+    same, own = run_ok(dataset, plan, scenarioIds=["same", "own"], tracePaths=[0], cashflow=True)["scenarios"]
+    result = run_ok(dataset, plan, scenarioIds=["past"], tracePaths=[0], cashflow=True)
+    past = result["scenarios"][0]
+    keys = {"status", "scenarioId", "main", "lowered", "warnings", "next12"}
+    assert set(same) == set(own) == keys and set(past) == keys | {"crash"} and set(result["base"]) == keys
+    # 10.17 2: without changes it is the base plan to the bit.
+    assert same == {**result["base"], "scenarioId": "same"}
+    assert past["next12"] == result["base"]["next12"]
+
+
 # ---------------------------------------------------------------- 10.4 reasons, paths and order
 
 
@@ -627,7 +673,6 @@ PLAN_FAULTS = [
     ([change("tax", {"capitalGainsPct": 22, "deductionKrw": 0, "withholdingPct": 15, "pensionPct": 5, "x": 1})], "invalid_plan", "tax.x"),
     # fields a later ticket opens, at their turn and whatever their value
     ([change("housing", False), change("note", 1)], "unsupported_field", "housing"),
-    ([change("scenarios", [])], "unsupported_field", "scenarios"),
     ([change("tax", {}), change("incomes.0.monthlyKrw", -1)], "invalid_plan", "incomes[0].monthlyKrw"),
     ([change("tax", 1), change("housing", None)], "invalid_plan", "tax"),
     # the portfolio: weights, assets, rule, bounds, then unknown keys
@@ -659,12 +704,11 @@ def test_the_first_fault_of_a_plan(changes: list, reason: str, path: str) -> Non
     ({"seed": 1}, "invalid_options", "options.paths"),
     ({"paths": 20001, "seed": 1}, "invalid_options", "options.paths"),
     ({"paths": 1, "seed": 2**53}, "invalid_options", "options.seed"),
-    ({"paths": 1, "seed": 1, "scenarioIds": []}, "unsupported_field", "options.scenarioIds"),
     ({"paths": 1, "seed": 1, "retirementSearch": None}, "invalid_options", "options.retirementSearch"),
     ({"paths": 1, "seed": 1, "retirementSearch": 0}, "invalid_options", "options.retirementSearch"),
     ({"paths": 1, "seed": 1, "retirementSearch": "true"}, "invalid_options", "options.retirementSearch"),
     ({"paths": 1, "seed": -1, "retirementSearch": None}, "invalid_options", "options.seed"),
-    ({"paths": 1, "seed": 1, "scenarioIds": [], "retirementSearch": 1}, "unsupported_field", "options.scenarioIds"),
+    ({"paths": 1, "seed": 1, "scenarioIds": None, "retirementSearch": 1}, "invalid_options", "options.scenarioIds"),
     ({"paths": 1, "seed": 1, "retirementSearch": 1, "cashflow": True}, "invalid_options", "options.retirementSearch"),
     ({"paths": 1, "seed": 1, "retirementSearch": True, "cashflow": 1}, "invalid_options", "options.cashflow"),
     ({"paths": 1, "seed": 1, "cashflow": "true", "tracePaths": None}, "invalid_options", "options.cashflow"),

@@ -1,0 +1,660 @@
+{
+  "id": "scenario_without_changes_is_the_base_plan",
+  "description": "changes가 {}이면 시나리오는 기본 계획과 같은 결과다. crash 키는 없다.",
+  "tags": [
+    "ticket-134"
+  ],
+  "derivation": [
+    "같은 계획, 같은 뽑힌 달이므로 걸음마다 V·G·E·(1 + a/100)^(1/12)(main a = 4, lowered a = 2)이 같다(§10.10)."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2019-11-15",
+      "2019-12-15",
+      "2020-01-15",
+      "2020-02-15",
+      "2020-03-15",
+      "2020-04-15",
+      "2020-05-15"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          -0.05,
+          0.0001,
+          0.0502,
+          -0.0097,
+          0.0404,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "segments": [
+          {
+            "start": "2019-11-15",
+            "end": "2020-05-15",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2019-11-15"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1031,
+        1062,
+        1023,
+        1054,
+        1015,
+        1046
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2019-11"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 10,
+    "endAge": 42,
+    "retirementAge": 42,
+    "inflationPct": 0,
+    "returnAdjustPct": 4,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "etf",
+        "name": "etf",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {
+          "kind": "portfolio",
+          "weights": {
+            "A": 100
+          },
+          "rebalance": {
+            "kind": "none"
+          }
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": [],
+    "scenarios": [
+      {
+        "id": "s",
+        "name": "s",
+        "changes": {}
+      }
+    ]
+  },
+  "options": {
+    "paths": 1,
+    "seed": 31,
+    "scenarioIds": [
+      "s"
+    ],
+    "tracePaths": [
+      0
+    ]
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 31,
+    "material": {
+      "firstMonth": "2019-12",
+      "lastMonth": "2020-04",
+      "months": 5
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "main": {
+        "success": {
+          "successes": 1,
+          "paths": 1
+        },
+        "traces": [
+          {
+            "path": 0,
+            "blockStarts": [
+              4,
+              3
+            ],
+            "failedStep": null,
+            "steps": [
+              {
+                "step": 0,
+                "material": null,
+                "assetsKrw": [
+                  100000000
+                ]
+              },
+              {
+                "step": 1,
+                "material": "2020-04",
+                "assetsKrw": [
+                  100518319.62546876
+                ]
+              },
+              {
+                "step": 2,
+                "material": "2019-12",
+                "assetsKrw": [
+                  98774976.57357511
+                ]
+              },
+              {
+                "step": 3,
+                "material": "2020-01",
+                "assetsKrw": [
+                  102088226.45636566
+                ]
+              },
+              {
+                "step": 4,
+                "material": "2020-02",
+                "assetsKrw": [
+                  103613951.09207228
+                ]
+              },
+              {
+                "step": 5,
+                "material": "2020-03",
+                "assetsKrw": [
+                  106064350.30542277
+                ]
+              },
+              {
+                "step": 6,
+                "material": "2020-04",
+                "assetsKrw": [
+                  106614102.64868172
+                ]
+              },
+              {
+                "step": 7,
+                "material": "2019-12",
+                "assetsKrw": [
+                  104765037.16709599
+                ]
+              },
+              {
+                "step": 8,
+                "material": "2020-01",
+                "assetsKrw": [
+                  108279214.12927295
+                ]
+              },
+              {
+                "step": 9,
+                "material": "2020-02",
+                "assetsKrw": [
+                  109897464.05158497
+                ]
+              },
+              {
+                "step": 10,
+                "material": "2020-03",
+                "assetsKrw": [
+                  112496464.05711436
+                ]
+              },
+              {
+                "step": 11,
+                "material": "2020-04",
+                "assetsKrw": [
+                  113079555.3082808
+                ]
+              },
+              {
+                "step": 12,
+                "material": "2019-12",
+                "assetsKrw": [
+                  111118356.01851505
+                ]
+              },
+              {
+                "step": 13,
+                "material": "2020-03",
+                "assetsKrw": [
+                  113746229.28564502
+                ]
+              },
+              {
+                "step": 14,
+                "material": "2020-04",
+                "assetsKrw": [
+                  114335798.31526321
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "lowered": {
+        "success": {
+          "successes": 1,
+          "paths": 1
+        },
+        "traces": [
+          {
+            "path": 0,
+            "blockStarts": [
+              4,
+              3
+            ],
+            "failedStep": null,
+            "steps": [
+              {
+                "step": 0,
+                "material": null,
+                "assetsKrw": [
+                  100000000
+                ]
+              },
+              {
+                "step": 1,
+                "material": "2020-04",
+                "assetsKrw": [
+                  100355795.0440527
+                ]
+              },
+              {
+                "step": 2,
+                "material": "2019-12",
+                "assetsKrw": [
+                  98455823.13527378
+                ]
+              },
+              {
+                "step": 3,
+                "material": "2020-01",
+                "assetsKrw": [
+                  101593837.95050196
+                ]
+              },
+              {
+                "step": 4,
+                "material": "2020-02",
+                "assetsKrw": [
+                  102945455.37776281
+                ]
+              },
+              {
+                "step": 5,
+                "material": "2020-03",
+                "assetsKrw": [
+                  105209659.78721
+                ]
+              },
+              {
+                "step": 6,
+                "material": "2020-04",
+                "assetsKrw": [
+                  105583990.5425976
+                ]
+              },
+              {
+                "step": 7,
+                "material": "2019-12",
+                "assetsKrw": [
+                  103585036.56131874
+                ]
+              },
+              {
+                "step": 8,
+                "material": "2020-01",
+                "assetsKrw": [
+                  106886531.27249256
+                ]
+              },
+              {
+                "step": 9,
+                "material": "2020-02",
+                "assetsKrw": [
+                  108308563.36933832
+                ]
+              },
+              {
+                "step": 10,
+                "material": "2020-03",
+                "assetsKrw": [
+                  110690725.12540472
+                ]
+              },
+              {
+                "step": 11,
+                "material": "2020-04",
+                "assetsKrw": [
+                  111084557.23962691
+                ]
+              },
+              {
+                "step": 12,
+                "material": "2019-12",
+                "assetsKrw": [
+                  108981464.55662054
+                ]
+              },
+              {
+                "step": 13,
+                "material": "2020-03",
+                "assetsKrw": [
+                  111378426.24562012
+                ]
+              },
+              {
+                "step": 14,
+                "material": "2020-04",
+                "assetsKrw": [
+                  111774705.16634592
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "warnings": [
+        {
+          "code": "short_history"
+        }
+      ]
+    },
+    "scenarios": [
+      {
+        "status": "ok",
+        "scenarioId": "s",
+        "main": {
+          "success": {
+            "successes": 1,
+            "paths": 1
+          },
+          "traces": [
+            {
+              "path": 0,
+              "blockStarts": [
+                4,
+                3
+              ],
+              "failedStep": null,
+              "steps": [
+                {
+                  "step": 0,
+                  "material": null,
+                  "assetsKrw": [
+                    100000000
+                  ]
+                },
+                {
+                  "step": 1,
+                  "material": "2020-04",
+                  "assetsKrw": [
+                    100518319.62546876
+                  ]
+                },
+                {
+                  "step": 2,
+                  "material": "2019-12",
+                  "assetsKrw": [
+                    98774976.57357511
+                  ]
+                },
+                {
+                  "step": 3,
+                  "material": "2020-01",
+                  "assetsKrw": [
+                    102088226.45636566
+                  ]
+                },
+                {
+                  "step": 4,
+                  "material": "2020-02",
+                  "assetsKrw": [
+                    103613951.09207228
+                  ]
+                },
+                {
+                  "step": 5,
+                  "material": "2020-03",
+                  "assetsKrw": [
+                    106064350.30542277
+                  ]
+                },
+                {
+                  "step": 6,
+                  "material": "2020-04",
+                  "assetsKrw": [
+                    106614102.64868172
+                  ]
+                },
+                {
+                  "step": 7,
+                  "material": "2019-12",
+                  "assetsKrw": [
+                    104765037.16709599
+                  ]
+                },
+                {
+                  "step": 8,
+                  "material": "2020-01",
+                  "assetsKrw": [
+                    108279214.12927295
+                  ]
+                },
+                {
+                  "step": 9,
+                  "material": "2020-02",
+                  "assetsKrw": [
+                    109897464.05158497
+                  ]
+                },
+                {
+                  "step": 10,
+                  "material": "2020-03",
+                  "assetsKrw": [
+                    112496464.05711436
+                  ]
+                },
+                {
+                  "step": 11,
+                  "material": "2020-04",
+                  "assetsKrw": [
+                    113079555.3082808
+                  ]
+                },
+                {
+                  "step": 12,
+                  "material": "2019-12",
+                  "assetsKrw": [
+                    111118356.01851505
+                  ]
+                },
+                {
+                  "step": 13,
+                  "material": "2020-03",
+                  "assetsKrw": [
+                    113746229.28564502
+                  ]
+                },
+                {
+                  "step": 14,
+                  "material": "2020-04",
+                  "assetsKrw": [
+                    114335798.31526321
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "lowered": {
+          "success": {
+            "successes": 1,
+            "paths": 1
+          },
+          "traces": [
+            {
+              "path": 0,
+              "blockStarts": [
+                4,
+                3
+              ],
+              "failedStep": null,
+              "steps": [
+                {
+                  "step": 0,
+                  "material": null,
+                  "assetsKrw": [
+                    100000000
+                  ]
+                },
+                {
+                  "step": 1,
+                  "material": "2020-04",
+                  "assetsKrw": [
+                    100355795.0440527
+                  ]
+                },
+                {
+                  "step": 2,
+                  "material": "2019-12",
+                  "assetsKrw": [
+                    98455823.13527378
+                  ]
+                },
+                {
+                  "step": 3,
+                  "material": "2020-01",
+                  "assetsKrw": [
+                    101593837.95050196
+                  ]
+                },
+                {
+                  "step": 4,
+                  "material": "2020-02",
+                  "assetsKrw": [
+                    102945455.37776281
+                  ]
+                },
+                {
+                  "step": 5,
+                  "material": "2020-03",
+                  "assetsKrw": [
+                    105209659.78721
+                  ]
+                },
+                {
+                  "step": 6,
+                  "material": "2020-04",
+                  "assetsKrw": [
+                    105583990.5425976
+                  ]
+                },
+                {
+                  "step": 7,
+                  "material": "2019-12",
+                  "assetsKrw": [
+                    103585036.56131874
+                  ]
+                },
+                {
+                  "step": 8,
+                  "material": "2020-01",
+                  "assetsKrw": [
+                    106886531.27249256
+                  ]
+                },
+                {
+                  "step": 9,
+                  "material": "2020-02",
+                  "assetsKrw": [
+                    108308563.36933832
+                  ]
+                },
+                {
+                  "step": 10,
+                  "material": "2020-03",
+                  "assetsKrw": [
+                    110690725.12540472
+                  ]
+                },
+                {
+                  "step": 11,
+                  "material": "2020-04",
+                  "assetsKrw": [
+                    111084557.23962691
+                  ]
+                },
+                {
+                  "step": 12,
+                  "material": "2019-12",
+                  "assetsKrw": [
+                    108981464.55662054
+                  ]
+                },
+                {
+                  "step": 13,
+                  "material": "2020-03",
+                  "assetsKrw": [
+                    111378426.24562012
+                  ]
+                },
+                {
+                  "step": 14,
+                  "material": "2020-04",
+                  "assetsKrw": [
+                    111774705.16634592
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "warnings": [
+          {
+            "code": "short_history"
+          }
+        ]
+      }
+    ]
+  }
+}

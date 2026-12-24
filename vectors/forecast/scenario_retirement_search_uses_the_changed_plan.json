@@ -1,0 +1,211 @@
+{
+  "id": "scenario_retirement_search_uses_the_changed_plan",
+  "description": "은퇴 탐색은 시나리오마다 changes를 얹은 계획으로 하고 기준도 그 계획의 것이다.",
+  "tags": [
+    "ticket-134"
+  ],
+  "derivation": [
+    "후보 40, 41, 42의 t_R = 1, 2, 14, T = 25. 모을 수 있는 돈은 3,000,000 + 300,000·(t_R − 1)이고 T까지 나갈 돈은 25·월 지출이다.",
+    "기본 계획(월 10만, 기준 90)은 40이 처음이다. 시나리오(월 15만, 기준 100)는 40, 41이 모자라 42다."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2023-01-15",
+      "2023-02-15",
+      "2023-03-15"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "segments": [
+          {
+            "start": "2023-01-15",
+            "end": "2023-03-15",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2023-01-15"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 11,
+    "endAge": 43,
+    "retirementAge": 43,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 3000000,
+      "annualRatePct": 0
+    },
+    "assets": [],
+    "incomes": [
+      {
+        "id": "w",
+        "name": "w",
+        "kind": "work",
+        "monthlyKrw": 300000
+      }
+    ],
+    "expenses": [
+      {
+        "id": "l",
+        "name": "l",
+        "monthlyKrw": 100000
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "s",
+        "name": "s",
+        "changes": {
+          "successThresholdPct": 100,
+          "expenses": [
+            {
+              "id": "l",
+              "name": "l",
+              "monthlyKrw": 150000
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "options": {
+    "paths": 2,
+    "seed": 7,
+    "scenarioIds": [
+      "s"
+    ],
+    "retirementSearch": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 2,
+    "seed": 7,
+    "material": {
+      "firstMonth": "2023-02",
+      "lastMonth": "2023-02",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "main": {
+        "retirement": {
+          "thresholdPct": 90,
+          "earliestAge": 40,
+          "byAge": [
+            {
+              "age": 40,
+              "success": {
+                "successes": 2,
+                "paths": 2,
+                "value": 1
+              }
+            },
+            {
+              "age": 41,
+              "success": {
+                "successes": 2,
+                "paths": 2,
+                "value": 1
+              }
+            },
+            {
+              "age": 42,
+              "success": {
+                "successes": 2,
+                "paths": 2,
+                "value": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    "scenarios": [
+      {
+        "status": "ok",
+        "scenarioId": "s",
+        "main": {
+          "retirement": {
+            "thresholdPct": 100,
+            "earliestAge": 42,
+            "byAge": [
+              {
+                "age": 40,
+                "success": {
+                  "successes": 0,
+                  "paths": 2,
+                  "value": 0
+                }
+              },
+              {
+                "age": 41,
+                "success": {
+                  "successes": 0,
+                  "paths": 2,
+                  "value": 0
+                }
+              },
+              {
+                "age": 42,
+                "success": {
+                  "successes": 2,
+                  "paths": 2,
+                  "value": 1
+                }
+              }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

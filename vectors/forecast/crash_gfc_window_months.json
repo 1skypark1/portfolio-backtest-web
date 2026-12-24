@@ -1,0 +1,651 @@
+{
+  "id": "crash_gfc_window_months",
+  "description": "gfc 폭락은 2007-11부터 2009-02까지 16달을 걸음 3부터 덮어쓴다. 앞뒤 걸음은 기본 계획과 같은 달이다.",
+  "tags": [
+    "ticket-134"
+  ],
+  "derivation": [
+    "재료는 고점 달 2007-10부터 끝 달 다음 달까지 18달(하루 한 행): 그달의 G = 1 + r, E = 그 행의 환율 / 앞 행의 환율.",
+    "M0 = 490, step(41) = 492 − 490 + 1 = 3, T = 26. K = 16이므로 걸음 3~18이 재료의 2007-11~2009-02(번호 1~16)이다(§10.8).",
+    "그 밖의 걸음은 기본 계획과 같이 뽑힌 달 (s + o) mod N이고(§10.5), 덮어쓰기라 밀리지 않는다. seed 11의 s는 blockStarts다.",
+    "걸음 t: V_t = V_{t−1}·G(m)·E(m). 수익 조정은 0이고 현금흐름은 없다. 결과 crash는 K달의 Π E − 1, Π G − 1, Π(G·E) − 1이다(§10.8의 3)."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2007-09-15",
+      "2007-10-15",
+      "2007-11-15",
+      "2007-12-15",
+      "2008-01-15",
+      "2008-02-15",
+      "2008-03-15",
+      "2008-04-15",
+      "2008-05-15",
+      "2008-06-15",
+      "2008-07-15",
+      "2008-08-15",
+      "2008-09-15",
+      "2008-10-15",
+      "2008-11-15",
+      "2008-12-15",
+      "2009-01-15",
+      "2009-02-15",
+      "2009-03-15",
+      "2009-04-15"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          -0.05,
+          0.0001,
+          0.0502,
+          -0.0097,
+          0.0404,
+          -0.0195,
+          0.0306,
+          -0.0293,
+          0.0208,
+          -0.0391,
+          0.011,
+          -0.0489,
+          0.0012,
+          0.0513,
+          -0.0086,
+          0.0415,
+          -0.0184,
+          0.0317,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "segments": [
+          {
+            "start": "2007-09-15",
+            "end": "2009-04-15",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2007-09-15"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1031,
+        1062,
+        1023,
+        1054,
+        1015,
+        1046,
+        1007,
+        1038,
+        1069,
+        1030,
+        1061,
+        1022,
+        1053,
+        1014,
+        1045,
+        1076,
+        1037,
+        1068,
+        1029
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2007-09"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 10,
+    "endAge": 43,
+    "retirementAge": 43,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "etf",
+        "name": "etf",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {
+          "kind": "portfolio",
+          "weights": {
+            "A": 100
+          },
+          "rebalance": {
+            "kind": "none"
+          }
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": [],
+    "scenarios": [
+      {
+        "id": "s",
+        "name": "s",
+        "changes": {
+          "crash": {
+            "kind": "historical",
+            "at": 41,
+            "episode": "gfc",
+            "fx": "actual"
+          }
+        }
+      }
+    ]
+  },
+  "options": {
+    "paths": 1,
+    "seed": 11,
+    "scenarioIds": [
+      "s"
+    ],
+    "tracePaths": [
+      0
+    ]
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 11,
+    "material": {
+      "firstMonth": "2007-10",
+      "lastMonth": "2009-03",
+      "months": 18
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "main": {
+        "success": {
+          "successes": 1,
+          "paths": 1
+        },
+        "traces": [
+          {
+            "path": 0,
+            "blockStarts": [
+              5,
+              4,
+              11
+            ],
+            "failedStep": null,
+            "steps": [
+              {
+                "step": 0,
+                "material": null,
+                "assetsKrw": [
+                  100000000
+                ]
+              },
+              {
+                "step": 1,
+                "material": "2008-03",
+                "assetsKrw": [
+                  101044630.54187192
+                ]
+              },
+              {
+                "step": 2,
+                "material": "2008-04",
+                "assetsKrw": [
+                  100253874.19704433
+                ]
+              },
+              {
+                "step": 3,
+                "material": "2008-05",
+                "assetsKrw": [
+                  100312274.31879605
+                ]
+              },
+              {
+                "step": 4,
+                "material": "2008-06",
+                "assetsKrw": [
+                  105456921.70397522
+                ]
+              },
+              {
+                "step": 5,
+                "material": "2008-07",
+                "assetsKrw": [
+                  97636634.93667941
+                ]
+              },
+              {
+                "step": 6,
+                "material": "2008-08",
+                "assetsKrw": [
+                  101681540.61569208
+                ]
+              },
+              {
+                "step": 7,
+                "material": "2008-09",
+                "assetsKrw": [
+                  93154494.03556606
+                ]
+              },
+              {
+                "step": 8,
+                "material": "2008-10",
+                "assetsKrw": [
+                  96095295.73201019
+                ]
+              },
+              {
+                "step": 9,
+                "material": "2008-11",
+                "assetsKrw": [
+                  97283318.31406
+                ]
+              },
+              {
+                "step": 10,
+                "material": "2008-12",
+                "assetsKrw": [
+                  99395248.97091149
+                ]
+              },
+              {
+                "step": 11,
+                "material": "2009-01",
+                "assetsKrw": [
+                  106591084.53612232
+                ]
+              },
+              {
+                "step": 12,
+                "material": "2009-02",
+                "assetsKrw": [
+                  100837464.2176041
+                ]
+              },
+              {
+                "step": 13,
+                "material": "2008-02",
+                "assetsKrw": [
+                  101029380.68176019
+                ]
+              },
+              {
+                "step": 14,
+                "material": "2008-03",
+                "assetsKrw": [
+                  102084764.4486259
+                ]
+              },
+              {
+                "step": 15,
+                "material": "2008-04",
+                "assetsKrw": [
+                  101285868.21074487
+                ]
+              },
+              {
+                "step": 16,
+                "material": "2008-05",
+                "assetsKrw": [
+                  101344869.49206804
+                ]
+              },
+              {
+                "step": 17,
+                "material": "2008-06",
+                "assetsKrw": [
+                  106542474.8835749
+                ]
+              },
+              {
+                "step": 18,
+                "material": "2008-07",
+                "assetsKrw": [
+                  98641687.5950383
+                ]
+              },
+              {
+                "step": 19,
+                "material": "2008-08",
+                "assetsKrw": [
+                  102728230.75170614
+                ]
+              },
+              {
+                "step": 20,
+                "material": "2008-09",
+                "assetsKrw": [
+                  94113408.40135963
+                ]
+              },
+              {
+                "step": 21,
+                "material": "2008-10",
+                "assetsKrw": [
+                  97084482.14235581
+                ]
+              },
+              {
+                "step": 22,
+                "material": "2008-11",
+                "assetsKrw": [
+                  98284733.9993602
+                ]
+              },
+              {
+                "step": 23,
+                "material": "2008-12",
+                "assetsKrw": [
+                  100418404.46240549
+                ]
+              },
+              {
+                "step": 24,
+                "material": "2009-01",
+                "assetsKrw": [
+                  107688312.56881584
+                ]
+              },
+              {
+                "step": 25,
+                "material": "2008-09",
+                "assetsKrw": [
+                  98657536.16781637
+                ]
+              },
+              {
+                "step": 26,
+                "material": "2008-10",
+                "assetsKrw": [
+                  101772063.84286916
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "scenarios": [
+      {
+        "status": "ok",
+        "scenarioId": "s",
+        "warnings": [
+          {
+            "code": "short_history"
+          }
+        ],
+        "crash": {
+          "fxChange": 0.005819592628516004,
+          "assets": [
+            {
+              "assetId": "A",
+              "usdReturn": 0.06805044549134581,
+              "krwReturn": 0.07426606399081048
+            }
+          ]
+        },
+        "main": {
+          "success": {
+            "successes": 1,
+            "paths": 1
+          },
+          "traces": [
+            {
+              "path": 0,
+              "blockStarts": [
+                5,
+                4,
+                11
+              ],
+              "failedStep": null,
+              "steps": [
+                {
+                  "step": 0,
+                  "material": null,
+                  "assetsKrw": [
+                    100000000
+                  ]
+                },
+                {
+                  "step": 1,
+                  "material": "2008-03",
+                  "assetsKrw": [
+                    101044630.54187192
+                  ]
+                },
+                {
+                  "step": 2,
+                  "material": "2008-04",
+                  "assetsKrw": [
+                    100253874.19704433
+                  ]
+                },
+                {
+                  "step": 3,
+                  "material": "2007-11",
+                  "assetsKrw": [
+                    103278624.01425879
+                  ]
+                },
+                {
+                  "step": 4,
+                  "material": "2007-12",
+                  "assetsKrw": [
+                    104480098.67362466
+                  ]
+                },
+                {
+                  "step": 5,
+                  "material": "2008-01",
+                  "assetsKrw": [
+                    106601994.4957781
+                  ]
+                },
+                {
+                  "step": 6,
+                  "material": "2008-02",
+                  "assetsKrw": [
+                    106804882.16272168
+                  ]
+                },
+                {
+                  "step": 7,
+                  "material": "2008-03",
+                  "assetsKrw": [
+                    107920598.58200379
+                  ]
+                },
+                {
+                  "step": 8,
+                  "material": "2008-04",
+                  "assetsKrw": [
+                    107076032.19971643
+                  ]
+                },
+                {
+                  "step": 9,
+                  "material": "2008-05",
+                  "assetsKrw": [
+                    107138406.38093625
+                  ]
+                },
+                {
+                  "step": 10,
+                  "material": "2008-06",
+                  "assetsKrw": [
+                    112633140.9583644
+                  ]
+                },
+                {
+                  "step": 11,
+                  "material": "2008-07",
+                  "assetsKrw": [
+                    104280692.89176719
+                  ]
+                },
+                {
+                  "step": 12,
+                  "material": "2008-08",
+                  "assetsKrw": [
+                    108600849.6358299
+                  ]
+                },
+                {
+                  "step": 13,
+                  "material": "2008-09",
+                  "assetsKrw": [
+                    99493547.58396593
+                  ]
+                },
+                {
+                  "step": 14,
+                  "material": "2008-10",
+                  "assetsKrw": [
+                    102634467.37049238
+                  ]
+                },
+                {
+                  "step": 15,
+                  "material": "2008-11",
+                  "assetsKrw": [
+                    103903333.48931721
+                  ]
+                },
+                {
+                  "step": 16,
+                  "material": "2008-12",
+                  "assetsKrw": [
+                    106158978.53872584
+                  ]
+                },
+                {
+                  "step": 17,
+                  "material": "2009-01",
+                  "assetsKrw": [
+                    113844482.2347725
+                  ]
+                },
+                {
+                  "step": 18,
+                  "material": "2009-02",
+                  "assetsKrw": [
+                    107699334.83348869
+                  ]
+                },
+                {
+                  "step": 19,
+                  "material": "2008-08",
+                  "assetsKrw": [
+                    112161119.60696423
+                  ]
+                },
+                {
+                  "step": 20,
+                  "material": "2008-09",
+                  "assetsKrw": [
+                    102755252.17442386
+                  ]
+                },
+                {
+                  "step": 21,
+                  "material": "2008-10",
+                  "assetsKrw": [
+                    105999140.9748688
+                  ]
+                },
+                {
+                  "step": 22,
+                  "material": "2008-11",
+                  "assetsKrw": [
+                    107309604.428847
+                  ]
+                },
+                {
+                  "step": 23,
+                  "material": "2008-12",
+                  "assetsKrw": [
+                    109639196.46266575
+                  ]
+                },
+                {
+                  "step": 24,
+                  "material": "2009-01",
+                  "assetsKrw": [
+                    117576654.61499734
+                  ]
+                },
+                {
+                  "step": 25,
+                  "material": "2008-09",
+                  "assetsKrw": [
+                    107716638.6812621
+                  ]
+                },
+                {
+                  "step": 26,
+                  "material": "2008-10",
+                  "assetsKrw": [
+                    111117153.89041746
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
