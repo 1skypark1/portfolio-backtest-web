@@ -40,6 +40,9 @@ export function getForecastClient(): EngineClient {
 
 let searching: EngineClient | null = null
 
+/** A search is many forecasts: many assets on a slow phone take minutes. */
+const SEARCH_TIMEOUT_MS = 600_000
+
 /**
  * The retirement-age search runs apart from the forecast: it takes many times as long, and the first result of a changed
  * plan must not wait behind it. A search for a plan that is gone is cancelled.
@@ -47,8 +50,8 @@ let searching: EngineClient | null = null
 export function getSearchClient(): EngineClient {
   searching ??=
     typeof Worker === 'undefined'
-      ? new EngineClient({ transport: inProcessTransport(), mode: 'in-process', timeoutMs: FORECAST_TIMEOUT_MS })
-      : new EngineClient({ transport: workerTransport, fallback: inProcessTransport(), timeoutMs: FORECAST_TIMEOUT_MS })
+      ? new EngineClient({ transport: inProcessTransport(), mode: 'in-process', timeoutMs: SEARCH_TIMEOUT_MS })
+      : new EngineClient({ transport: workerTransport, fallback: inProcessTransport(), timeoutMs: SEARCH_TIMEOUT_MS })
   return searching
 }
 

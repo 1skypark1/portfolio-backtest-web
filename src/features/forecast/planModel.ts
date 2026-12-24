@@ -332,6 +332,16 @@ export function neverApplies(item: FlowDraft, form: Pick<ForecastForm, 'currentA
   return 12 * endAge > months && first > last
 }
 
+/** Whether another retirement age would count it: the search and the independence milestone move retirement. */
+export function appliesAtAnotherAge(item: FlowDraft, form: Pick<ForecastForm, 'currentAge' | 'currentAgeMonths' | 'endAge'>): boolean {
+  const { currentAge, endAge } = form
+  if (currentAge === null || endAge === null) return false
+  for (let retirementAge = currentAge; retirementAge < endAge; retirementAge += 1) {
+    if (!neverApplies(item, { ...form, retirementAge })) return true
+  }
+  return false
+}
+
 /** Where the engine's refusal (`assets[1].growth.weights`, `incomes[0].to`) belongs on screen. */
 export function failureKey(path: string | null, form: ForecastForm): string | null {
   if (path === null) return null

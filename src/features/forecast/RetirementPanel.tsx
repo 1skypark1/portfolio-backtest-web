@@ -26,14 +26,16 @@ const SEARCH_HELP = [
 
 /** The error that comes from the number of paths (CONTRACT 10.11). */
 const rangeText = (p: Probability): string => `${sharePct(p.low95, 1)}~${sharePct(p.high95, 1)}`
-const rateText = (p: Probability): string => `${sharePct(p.value, 1)} (${rangeText(p)})`
+/** Two decimals: one would show 4,498 of 5,000 paths as "90.0%", which a threshold of 90 rejects. */
+const ageRate = (p: Probability): string => sharePct(p.value, 2)
+const rateText = (p: Probability): string => `${ageRate(p)} (${rangeText(p)})`
 
 function searchTable(last: NonNullable<SearchView['last']>): ChartTable {
   return {
     columns: ['은퇴 나이', '입력한 가정', '95% 구간', '−2%p', '−2%p 95% 구간'],
     rows: last.main.byAge.map((candidate, i) => {
       const lowered = last.lowered.byAge[i]!.success
-      return [`${candidate.age}세`, sharePct(candidate.success.value, 1), rangeText(candidate.success), sharePct(lowered.value, 1), rangeText(lowered)]
+      return [`${candidate.age}세`, ageRate(candidate.success), rangeText(candidate.success), ageRate(lowered), rangeText(lowered)]
     }),
   }
 }

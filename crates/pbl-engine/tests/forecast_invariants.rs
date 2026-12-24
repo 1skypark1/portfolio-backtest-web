@@ -786,7 +786,36 @@ fn search_plans() -> Vec<(&'static str, Value)> {
         json!(1_000_000),
     );
     let composite = json!({ "kind": "composite", "bandPct": 4, "policy": "full" });
+    // Broke before retiring, and only then does a pension start that would carry the household: a path that
+    // broke stays broke for every later candidate.
+    let revived = |end: u32| {
+        let mut plan = with(plan(), "/assets", json!([]));
+        plan = with(plan, "/currentAge", json!(40));
+        plan = with(plan, "/currentAgeMonths", json!(0));
+        plan = with(plan, "/retirementAge", json!(43));
+        plan = with(plan, "/endAge", json!(end));
+        plan = with(plan, "/inflationPct", json!(0));
+        plan = with(plan, "/cash/amountKrw", json!(0));
+        plan = with(
+            plan,
+            "/incomes",
+            json!([
+                { "id": "work", "name": "work", "kind": "work", "monthlyKrw": 1_000_000 },
+                { "id": "nps", "name": "nps", "kind": "pension", "monthlyKrw": 2_000_000, "from": 42 },
+            ]),
+        );
+        with(
+            plan,
+            "/expenses",
+            json!([
+                { "id": "living", "name": "living", "monthlyKrw": 900_000 },
+                { "id": "gap", "name": "gap", "monthlyKrw": 5_000_000, "from": 41, "to": 42 },
+            ]),
+        )
+    };
     vec![
+        ("revived", revived(60)),
+        ("revived-short", revived(44)),
         ("band", base(band, true)),
         (
             "calendar",

@@ -7,6 +7,7 @@ import { NumberField, SelectField, StatusIcon } from '../../components/controls'
 import type { LabPortfolios } from '../../state/types'
 import {
   copyPortfolio,
+  appliesAtAnotherAge,
   DEFAULT_INCOME_NAMES,
   fieldKey,
   neverApplies,
@@ -210,7 +211,7 @@ export function Inputs({ form, onChange, errors, lab, choices }: Props) {
         />
         {investments.length === 0 ? (
           <p className="note forecast-warning" data-testid="fc-no-investment">
-            <StatusIcon kind="warning" /> 투자자산이 없어 월 투자액은 쓰이지 않습니다. 남는 돈은 모두 현금에 쌓입니다.
+            <StatusIcon kind="warning" /> 투자자산이 없어 월 투자액은 쓰이지 않습니다. 남는 돈은 연금 납입이 있으면 그 뒤에 모두 현금에 쌓입니다.
           </p>
         ) : null}
         {investments.length > 1 ? (
@@ -370,7 +371,10 @@ function FlowCard({ list, item, form, errors, onChange, onRemove }: { list: 'inc
       </div>
       {neverApplies(item, form) ? (
         <p className="note forecast-warning" data-testid={`${testId}-empty`}>
-          <StatusIcon kind="warning" /> 지금 나이, 은퇴 나이, 끝 나이로는 해당하는 달이 없어 계산에 들어가지 않습니다.
+          <StatusIcon kind="warning" />{' '}
+          {appliesAtAnotherAge(item, form)
+            ? '정한 은퇴 나이로는 해당하는 달이 없어 그 확률에 들어가지 않습니다. 은퇴를 옮기는 은퇴 가능 시점과 경제적 자유에는 들어갈 수 있습니다.'
+            : '지금 나이, 은퇴 나이, 끝 나이로는 해당하는 달이 없어 계산에 들어가지 않습니다.'}
         </p>
       ) : null}
     </div>
