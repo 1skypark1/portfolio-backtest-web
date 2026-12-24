@@ -491,6 +491,19 @@ describe('the session ending', () => {
     expect(cashOf(s)).toBe(100)
   })
 
+  it('keeps the screen once the gateway has said it cannot read its file', () => {
+    const s = inStep()
+    s.send({ type: 'check' })
+    s.fail(500, 'life-plan-unreadable')
+    shownWithoutSession(s)
+    expect([cashOf(s), s.state.link, s.state.wipes]).toEqual([100, 'expired', 0])
+    // read again, it is known to be there and can be forgotten as before
+    s.send({ type: 'check' })
+    s.got(5, 100)
+    shownWithoutSession(s)
+    expect(s.state.wipes).toBe(1)
+  })
+
   it('removes a value typed back to the saved one while a save was refused for the session', () => {
     const s = inStep()
     s.type(150)
@@ -641,6 +654,22 @@ describe('a first save that may still arrive after a delete', () => {
     s.got(9, 11)
     expect(saidAll(s)).toContain('다시 생겼습니다')
     expect(deletable(s.state)).toBe(9)
+  })
+
+  it('the note that it came back goes once the gateway holds something else', () => {
+    const saved = deletedWithOneOnItsWay()
+    saved.send({ type: 'check' })
+    saved.got(9, 11)
+    saved.send({ type: 'check' })
+    saved.got(12, 200)
+    expect([cashOf(saved), noteText(saved.state.note)]).toEqual([200, '다른 기기에서 저장한 인생 계획을 불러왔습니다.'])
+
+    const removed = deletedWithOneOnItsWay()
+    removed.send({ type: 'check' })
+    removed.got(9, 11)
+    removed.send({ type: 'check' })
+    removed.got(0, null)
+    expect(saidAll(removed)).not.toContain('다시 생겼습니다')
   })
 
   it('a delete noticed from another device is said with the same caution', () => {

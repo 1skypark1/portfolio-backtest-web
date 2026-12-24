@@ -16,7 +16,7 @@ const MONTH = '2026-12'
 const form = (cash: number) => ({ ...EMPTY_FORM, asOf: MONTH, cashKrw: cash })
 const textOf = (cash: number) => documentText(form(cash), MONTH)
 
-type Answer = { status: number } | { version: number; text: string | null } | { saved: number } | 'deleted'
+type Answer = { status: number; code?: string } | { version: number; text: string | null } | { saved: number } | 'deleted'
 
 interface World {
   client: SyncState
@@ -33,6 +33,8 @@ interface World {
   unanswered: { id: number; base: number; text: string | null }[]
   counter: number
   session: boolean
+  /** The gateway cannot read its file: it refuses every request. */
+  unreadable: boolean
   /** Requests on their way: not yet handled by the gateway (`answer` null), or handled and not yet delivered. */
   net: { request: Request; answer: Answer | null }[]
   others: number
@@ -70,6 +72,7 @@ const lookedArrived = (w: World, body: string) => Object.values(w.history).some(
 
 function handle(w: World, { request }: InFlight): [World, Answer] {
   if (!w.session) return [w, { status: 401 }]
+  if (w.unreadable) return [w, { status: 500, code: 'life-plan-unreadable' }]
   if (request.type === 'get') return [w, { version: w.server.version, text: w.server.text }]
   if (request.version !== w.server.version) return [w, { status: 409 }]
   if (request.type === 'delete') return [{ ...w, server: { version: 0, text: null } }, 'deleted']
@@ -85,7 +88,7 @@ const CODES: Record<number, string> = { 401: 'SESSION_REQUIRED', 409: 'version-c
 function eventOf(request: Request, answer: Answer): SyncEvent {
   const { id } = request
   if (answer === 'deleted') return { type: 'deleted', id }
-  if ('status' in answer) return { type: 'failed', id, failure: { status: answer.status, code: CODES[answer.status]! } }
+  if ('status' in answer) return { type: 'failed', id, failure: { status: answer.status, code: answer.code ?? CODES[answer.status]! } }
   if ('saved' in answer) return { type: 'saved', id, version: answer.saved }
   return { type: 'got', id, snapshot: { version: answer.version, plan: answer.text === null ? null : JSON.parse(answer.text) } }
 }
@@ -100,9 +103,11 @@ function apply(w: World, event: SyncEvent, trail: () => string): World {
 
   // What the answer told the screen, and which unanswered write it shows to have arrived.
   let { observed, sawGone, unanswered, moved } = w
-  if (event.type === 'failed' && event.failure.status === 409) moved = true
+  // refused for its version, or the file cannot be read: what the gateway holds is no longer what the screen had
+  if (event.type === 'failed' && (event.failure.status === 409 || event.failure.code === 'life-plan-unreadable')) moved = true
   if (before.op?.id === ('id' in event ? event.id : undefined) && (event.type === 'got' || event.type === 'saved' || event.type === 'deleted')) moved = false
-  if (event.type === 'saved' || event.type === 'deleted' || (event.type === 'failed' && event.failure.status === 409)) unanswered = unanswered.filter((u) => u.id !== event.id)
+  // taken, or refused: 401 and 409 both say the gateway did not do it
+  if (event.type === 'saved' || event.type === 'deleted' || (event.type === 'failed' && (event.failure.status === 401 || event.failure.status === 409))) unanswered = unanswered.filter((u) => u.id !== event.id)
   let explained = false
   if (event.type === 'got' && before.op?.id === event.id) {
     const version = event.snapshot.version
@@ -131,7 +136,8 @@ function apply(w: World, event: SyncEvent, trail: () => string): World {
     const asked = before.op?.kind === 'take' && before.op.text === localText(before)
     const untouched = isPristine(before.form) && (before.base === null || before.base.text === null)
     const saved = before.base !== null && before.other === null && w.history[before.base.version]?.text === localText(before)
-    const removed = event.type === 'failed' && event.failure.status === 401 && w.history[observed]?.text === localText(before)
+    // forgotten with the session: the gateway was last seen holding this, and no write since could have changed that
+    const removed = event.type === 'failed' && event.failure.status === 401 && !moved && w.history[observed]?.text === localText(before) && !unanswered.some((u) => u.base >= observed)
     if (!asked && !untouched && !saved && !removed) fail('typed values replaced without a choice')
   }
   // 2. Another device's content never becomes what the screen is based on while the screen shows something else, unless an
@@ -141,13 +147,12 @@ function apply(w: World, event: SyncEvent, trail: () => string): World {
   }
   // 5. When the session ends, a plan the gateway holds as it is on screen does not stay there; anything else does.
   if (event.type === 'failed' && event.failure.status === 401 && before.op?.id === event.id) {
-    const held = w.server.text === localText(before) && observed === w.server.version && unanswered.length === 0
-    const gone = isPristine(after.form) && after.base === null && after.other === null && after.pending.length === 0 && after.firsts.length === 0
+    const held = !moved && !w.unreadable && w.server.text === localText(before) && observed === w.server.version && unanswered.length === 0
+    const gone = isPristine(after.form) && after.base === null && after.other === null && after.locked === null && after.pending.length === 0 && after.firsts.length === 0
     if (held && !isPristine(before.form) && !gone) fail('a saved plan stays after the session ended')
     // the screen forgot the plan, so what it had heard is forgotten with it
     if (gone) [observed, sawGone, unanswered, moved] = [0, false, [], false]
     if (localText(after) !== localText(before) && moved) fail('typed values removed after the gateway said it had moved on')
-    if (localText(after) !== localText(before) && w.net.some((n) => canArrive(n) && n.request.type !== 'get' && n.request.version === before.base?.version)) fail('typed values removed while a write could still take them away')
   }
   // 3. A write names only a version the screen was in step with, or one the owner chose to overwrite.
   if (request && request.type !== 'get') {
@@ -268,20 +273,24 @@ function moves(w: World, bounds: Bounds): [string, (trail: () => string) => Worl
       ])
     }
     if (w.server.text !== null) out.push(['another device deletes', () => ({ ...w, others: w.others + 1, server: { version: 0, text: null } })])
+    if (w.server.text !== null && !w.unreadable) out.push(['the gateway’s file becomes unreadable', () => ({ ...w, others: w.others + 1, unreadable: true })])
   }
   return out
 }
 
 /** Two worlds with the same key behave the same from here on. */
 function keyOf(w: World): string {
-  const { form: f, generation: _, seq: __, note: ___, wipes, op, ...client } = w.client
+  const { form: f, generation: _, seq: __, note, wipes, op, ...client } = w.client
   const current = op?.id
   return JSON.stringify([
     documentText(f, MONTH),
     client,
     wipes > 0,
+    // the wording of a delete is checked
+    note?.kind === 'deleted' || note?.kind === 'reappeared' ? note.kind : null,
     op && { ...op, id: 0 },
     w.server,
+    w.unreadable,
     // of a request's number only this counts: whether the screen still waits to see that write arrive
     Object.values(w.history).map((h) => [h.by, h.text, w.unanswered.some((u) => u.id === h.id)]),
     w.counter,
@@ -345,6 +354,7 @@ const world = (cash: number, saved: number | null): World => ({
   unanswered: [],
   counter: saved === null ? 0 : 1,
   session: true,
+  unreadable: false,
   net: [],
   others: 0,
   sent: 0,

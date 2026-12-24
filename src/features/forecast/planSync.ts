@@ -8,7 +8,8 @@
 // - "저장됨" means the gateway answered that it holds exactly the text on screen, and no earlier write can still arrive;
 // - a write with no answer is neither done nor failed until the gateway has been read again;
 // - such a write can explain new content only as the step from the version the gateway was last seen at, and only once;
-// - when the session ends, a plan the gateway holds as it is on screen is taken out of memory; anything else stays.
+// - when the session ends, a plan the gateway was last known to hold as it is on screen is taken out of memory; anything
+//   else stays, and so does everything once an answer has put that knowledge in doubt.
 //
 // The form is part of this state, so that replacing it and typing into it can never cross.
 
@@ -75,7 +76,10 @@ export interface SyncState {
   firsts: string[]
   /** A saved plan was deleted, here or elsewhere, and nothing has been saved since. */
   gone: boolean
-  /** A write was refused for its version and the gateway has not been read since: `base` is known to be old. */
+  /**
+   * The gateway has said that `base` is no longer to be relied on (a write refused for its version, a file it cannot
+   * read) and has not been read, or taken a write, since.
+   */
   moved: boolean
   /** Cells of the plan on screen that a load or an import could not read, until it is saved or replaced (§10.16 6). */
   unread: string[]
@@ -210,7 +214,7 @@ function forget(state: SyncState, link: Link): SyncState {
 function nothingToLose(state: SyncState, op: Op): boolean {
   const held = state.other ?? state.base
   if (state.locked !== null || held === null || held.text === null || held.text !== localText(state)) return false
-  // after a write that got no answer, or one refused for its version, what the gateway holds is not known
+  // after a write that got no answer, or an answer that put `base` in doubt, what the gateway holds is not known
   return op.kind !== 'verify' && !state.moved && !isUnsure(state)
 }
 
@@ -239,7 +243,7 @@ function failed(state: SyncState, op: Op, failure: Failure): Step {
     const link = wasOpen ? 'expired' : 'anon'
     return nothingToLose(state, op) ? [forget(state, link), null] : stop({ link })
   }
-  if (failure.code === 'life-plan-unreadable') return stop({ link: 'broken' })
+  if (failure.code === 'life-plan-unreadable') return stop({ link: 'broken', moved: true })
   if (op.kind !== 'save' && op.kind !== 'delete') {
     // The read after a write failed too: what became of the write stays unknown (`pending`).
     return stop({ link: 'offline' })
@@ -267,8 +271,8 @@ function resolve(state: SyncState, op: Op, snapshot: Snapshot): SyncState {
   const firsts = state.firsts.filter((_, at) => at !== arrivedAt)
   const gone = stored.text === null && (state.gone || seen > 0)
   let note: Note | null = null
-  // reading again on showing the screen must not wipe what the last import or a late save had to say
-  if (op.kind === 'check') note = state.note?.kind === 'importRefused' || state.note?.kind === 'reappeared' ? state.note : null
+  // reading again on showing the screen must not wipe what the last import had to say, nor a late save's while it holds
+  if (op.kind === 'check') note = state.note?.kind === 'importRefused' || (state.note?.kind === 'reappeared' && stored.version === state.base?.version) ? state.note : null
   else if (op.kind === 'verify' && stored.version === op.base) note = { kind: op.after === 'save' ? 'saveFailed' : 'deleteFailed', code: null }
   else if (op.kind === 'verify' && op.after === 'delete' && stored.text === null) note = deletedNote(state)
   if (arrivedFirst && state.gone) note = { kind: 'reappeared' }
@@ -284,7 +288,7 @@ function resolve(state: SyncState, op: Op, snapshot: Snapshot): SyncState {
     form: read!.form,
     generation: state.generation + 1,
     unread: read!.paths,
-    note: next.note?.kind === 'reappeared' ? next.note : { kind },
+    note: { kind },
   })
   if (stored.text === local || stored.version === state.base?.version) return inStep
   if (op.kind === 'take' && read && local === op.text) return adopt('loaded')
