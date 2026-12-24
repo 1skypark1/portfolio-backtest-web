@@ -58,7 +58,7 @@ export function AppShell() {
           </div>
           {forecastOpened ? (
             <div className="view__pane" hidden={tab !== 'forecast'}>
-              <ForecastScreen load={load} onLoaded={(data) => setLoad({ status: 'ready', data })} lab={labPortfolios} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} />
+              <ForecastScreen load={load} onLoaded={(data) => setLoad({ status: 'ready', data })} lab={labPortfolios} appWidth={appWidth} onOpenSettings={() => setSettingsOpen(true)} visible={tab === 'forecast'} onLogin={() => select('home')} />
             </div>
           ) : null}
           {marketOpen ? <MarketView state={marketLoad} /> : null}

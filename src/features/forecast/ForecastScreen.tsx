@@ -1,7 +1,8 @@
 // The 전망 tab: the life plan's incomes, expenses and assets, and what the resampled history says about them. The frame
 // is the lab's (a display that stays put, panel keys, a panel and the results), and so is the data: the tab opens the
-// dataset the lab already reads. Nothing typed here is ever stored, put in the address, shared or exported; it lives in
-// this component's state until the page is closed.
+// dataset the lab already reads. The plan is never put in the browser's storage, the address or a share link. It lives in
+// memory until the page is closed, and leaves only when the owner saves it to the gateway or exports it to a file
+// (planSync.ts, SaveBar.tsx).
 
 import { useMemo, useState } from 'react'
 import './forecast.css'
@@ -19,10 +20,12 @@ import { useTheme } from '../../lib/theme'
 import type { LabPortfolios } from '../../state/types'
 import { ForecastChart, forecastTable } from './ForecastChart'
 import { Inputs, type FieldErrors } from './ForecastInputs'
-import { buildPlan, EMPTY_FORM, failureKey, monthOf, type ForecastForm, type PlanState } from './planModel'
+import { buildPlan, failureKey, monthOf, moveToMonth, type PlanState } from './planModel'
+import { SaveBar } from './SaveBar'
 import { chartPoints, chartSeries, intervalText, logAxis, materialText, nothingToLower, probabilityText, BAND_KEYS, type ChartPoint, type ChartView, type LogAxis, type Scale, type Unit } from './resultModel'
 import { compactAmount } from '../../lib/format'
 import { useForecast, type ForecastView } from './useForecast'
+import { useSavedPlan } from './useSavedPlan'
 
 interface Props {
   load: LoadResult | null
@@ -30,6 +33,10 @@ interface Props {
   lab: LabPortfolios | null
   appWidth: number
   onOpenSettings(): void
+  /** Whether the tab is the one on screen: the saved plan is read again each time it is shown. */
+  visible: boolean
+  /** Opens the screen that logs in. */
+  onLogin(): void
 }
 
 export function ForecastScreen({ load, onLoaded, ...rest }: Props) {
@@ -72,15 +79,21 @@ const PANELS = [
 
 type PanelId = (typeof PANELS)[number]['id']
 
-function Workbench({ data, lab, appWidth, onOpenSettings }: Omit<Props, 'load' | 'onLoaded'> & { data: LoadedData }) {
-  const [form, setForm] = useState<ForecastForm>(EMPTY_FORM)
+function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Omit<Props, 'load' | 'onLoaded'> & { data: LoadedData }) {
+  const { state: saved, send } = useSavedPlan(visible)
+  const { form, generation } = saved
   // Read on every render: the tab stays mounted, and an app left open over a month end must not keep the old month.
-  const asOf = monthOf(new Date())
+  const month = monthOf(new Date())
+  // A saved or imported plan keeps the month its amounts are the values of.
+  const asOf = form.asOf ?? month
   const [unit, setUnit] = useState<Unit>('real')
   const [panel, setPanel] = useState<PanelId>('input')
   const [chartView, setChartView] = useState<ChartView>('spendable')
   const [chosenScale, setChosenScale] = useState<Scale | null>(null)
-  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
+  // Which emptied fields report their blankness; a plan loaded over the form starts again.
+  const [emptied, setEmptied] = useState<{ generation: number; keys: ReadonlySet<string> }>({ generation: 0, keys: new Set() })
+  const touched: ReadonlySet<string> = emptied.generation === generation ? emptied.keys : new Set()
+  const setTouched = (change: (keys: ReadonlySet<string>) => ReadonlySet<string>) => setEmptied({ generation, keys: change(touched) })
   const { displayTheme } = useTheme()
   const planState = useMemo(() => buildPlan(form, asOf), [form, asOf])
   const view = useForecast(data.dataset, planState.status === 'ready' ? planState.plan : null)
@@ -181,9 +194,20 @@ function Workbench({ data, lab, appWidth, onOpenSettings }: Omit<Props, 'load' |
 
       <div className="panels" hidden={!sideBySide && panel === 'result'}>
         <div className="panel-pane panel-pane--forecast" role="tabpanel" id="fc-panel-input" aria-labelledby="fc-key-input">
+          <SaveBar state={saved} send={send} onLogin={onLogin} />
+          {form.asOf !== null && form.asOf !== month ? (
+            <section className="plate panel" aria-label="기준 달" data-testid="forecast-asof">
+              <p className="note">금액과 나이는 {form.asOf} 말 기준입니다.</p>
+              <button type="button" className="btn" data-testid="fc-asof-move" onClick={() => send({ type: 'edit', update: (f) => moveToMonth(f, month) })}>
+                이번 달 기준으로 바꾸기(나이만 옮깁니다)
+              </button>
+            </section>
+          ) : null}
           <Inputs
+            // the fields keep the text being typed; a form replaced from outside starts them over
+            key={generation}
             form={form}
-            onChange={(patch) => setForm((previous) => ({ ...previous, ...(typeof patch === 'function' ? patch(previous) : patch) }))}
+            onChange={(patch) => send({ type: 'edit', update: (previous) => ({ ...previous, ...(typeof patch === 'function' ? patch(previous) : patch) }) })}
             errors={errors}
             lab={lab}
             choices={Object.keys(data.dataset.assets).map((id) => ({ id, ticker: data.manifest.assets[id]?.ticker ?? id }))}

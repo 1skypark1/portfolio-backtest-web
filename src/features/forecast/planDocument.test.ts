@@ -1,0 +1,153 @@
+// The saved document (docs/CONTRACT.md §10.16): the `LifePlan` JSON itself, written from the screen's form and read back.
+// Every value here is made up.
+
+import { describe, expect, it } from 'vitest'
+import { documentText, exportFilename, isPristine, parseDocumentText, readDocument } from './planDocument'
+import { buildPlan, EMPTY_FORM, type ForecastForm } from './planModel'
+import { FULL_FORM } from './planSample.testkit'
+
+const read = (form: ForecastForm) => readDocument(JSON.parse(documentText(form, '2026-12')))
+
+/** The fields a form keeps that the screen does not show (a portfolio's name, a rate behind a portfolio) are not saved. */
+const visible = (form: ForecastForm) => JSON.parse(documentText(form, '2026-12')) as unknown
+
+describe('the document', () => {
+  it('reads back what was written, field for field and result for result', () => {
+    const outcome = read(FULL_FORM)
+    expect(outcome.kind).toBe('form')
+    if (outcome.kind !== 'form') return
+    expect(outcome.paths).toEqual([])
+    expect(visible(outcome.form)).toEqual(visible(FULL_FORM))
+    // the plan the engine gets is the same one (the half-filled bound aside, which the engine never gets)
+    const complete = { ...FULL_FORM, expenses: [{ ...FULL_FORM.expenses[0]!, to: { mode: 'none' as const, age: null } }] }
+    const loaded = read(complete)
+    if (loaded.kind !== 'form') throw new Error('not read')
+    const [a, b] = [buildPlan(complete, '2026-11'), buildPlan(loaded.form, '2026-11')]
+    expect(a.status).toBe('ready')
+    expect(b).toEqual(a)
+  })
+
+  it('keeps an incomplete plan incomplete: nothing is filled in for an empty field', () => {
+    const outcome = read(EMPTY_FORM)
+    if (outcome.kind !== 'form') throw new Error('not read')
+    expect(outcome.paths).toEqual([])
+    expect(outcome.form).toEqual({ ...EMPTY_FORM, asOf: '2026-12' })
+  })
+
+  it('takes the month of an unsaved plan from the caller and keeps a plan’s own month', () => {
+    expect(JSON.parse(documentText(EMPTY_FORM, '2026-12'))).toMatchObject({ kind: 'life-plan', schemaVersion: 1, asOf: '2026-12' })
+    expect(JSON.parse(documentText(FULL_FORM, '2026-12'))).toMatchObject({ asOf: '2026-11' })
+  })
+
+  it('tells an untouched form from one with something in it', () => {
+    expect(isPristine(EMPTY_FORM)).toBe(true)
+    expect(isPristine({ ...EMPTY_FORM, asOf: '2026-01' })).toBe(true)
+    expect(isPristine({ ...EMPTY_FORM, currentAge: 30 })).toBe(false)
+    expect(isPristine({ ...EMPTY_FORM, cashKrw: 1 })).toBe(false)
+  })
+
+  it('names the export file after the day, so that .gitignore keeps it out', () => {
+    expect(exportFilename(new Date('2026-12-31T16:00:00Z'))).toBe('pbl-life-plan-2027-01-01.json')
+  })
+})
+
+describe('what is not opened (10.16 4 and 5)', () => {
+  const doc = () => JSON.parse(documentText(FULL_FORM, '2026-12')) as Record<string, unknown>
+
+  it.each([
+    ['not an object', 7],
+    ['a list', []],
+    ['no kind', { schemaVersion: 1 }],
+    ['another kind', { kind: 'backtest-config', schemaVersion: 1 }],
+    ['no version', { kind: 'life-plan' }],
+    ['a version that is text', { kind: 'life-plan', schemaVersion: '1' }],
+    ['a version that is no integer', { kind: 'life-plan', schemaVersion: 1.5 }],
+    ['a version below the first', { kind: 'life-plan', schemaVersion: 0 }],
+  ])('%s is not a life plan', (_, value) => {
+    expect(readDocument(value)).toEqual({ kind: 'refused', reason: 'not-a-plan', paths: [] })
+  })
+
+  it('a newer version is not read, not even the fields that are known', () => {
+    expect(readDocument({ ...doc(), schemaVersion: 2 })).toEqual({ kind: 'refused', reason: 'newer', paths: [] })
+  })
+
+  it.each([
+    ['tax', (d: Record<string, any>) => (d.tax = {}), ['tax']],
+    ['scenarios and housing', (d: Record<string, any>) => Object.assign(d, { scenarios: [], housing: {} }), ['housing', 'scenarios']],
+    ['a cost basis', (d: Record<string, any>) => (d.assets[0].costBasisKrw = 1), ['assets[0].costBasisKrw']],
+    ['an unknown key in an item (the key itself is content and is not repeated)', (d: Record<string, any>) => (d.incomes[1]['secret 12345'] = 1), ['incomes[1]']],
+    ['an unknown key at the top', (d: Record<string, any>) => (d.extra = 1), ['문서']],
+    ['a pension field on an investment', (d: Record<string, any>) => (d.assets[0].accessAge = 60), ['assets[0]']],
+  ])('%s: what the screen cannot hold would be lost by the next save, so it is not opened', (_, change, paths) => {
+    const value = doc()
+    change(value)
+    expect(readDocument(value)).toEqual({ kind: 'refused', reason: 'unsupported', paths })
+  })
+})
+
+describe('a wrong value in a known field (10.16 6): the document opens, the cell is left empty and named', () => {
+  const change = (mutate: (d: Record<string, any>) => void) => {
+    const value = JSON.parse(documentText(FULL_FORM, '2026-12')) as Record<string, any>
+    mutate(value)
+    const outcome = readDocument(value)
+    if (outcome.kind !== 'form') throw new Error(`refused: ${outcome.reason}`)
+    return outcome
+  }
+
+  it('text or null where a number belongs', () => {
+    const { form, paths } = change((d) => {
+      d.currentAge = '41'
+      d.assets[0].amountKrw = null
+      d.incomes[0].monthlyKrw = true
+    })
+    expect(paths).toEqual(['currentAge', 'assets[0].amountKrw', 'incomes[0].monthlyKrw'])
+    expect([form.currentAge, form.assets[0]!.amountKrw, form.incomes[0]!.monthlyKrw]).toEqual([null, null, null])
+    expect(form.retirementAge).toBe(57)
+  })
+
+  it('a field that cannot be empty takes its default and is named', () => {
+    const { form, paths } = change((d) => {
+      delete d.endAge
+      d.inflationPct = 'x'
+      d.asOf = '2026-13'
+    })
+    expect(paths).toEqual(['asOf', 'endAge', 'inflationPct'])
+    expect([form.asOf, form.endAge, form.inflationPct]).toEqual([null, 95, 2])
+  })
+
+  it('a broken portfolio is dropped as one cell', () => {
+    for (const mutate of [
+      (d: Record<string, any>) => (d.assets[0].growth.weights = { SPY: '60' }),
+      (d: Record<string, any>) => (d.assets[0].growth.rebalance = { kind: 'weekly' }),
+      (d: Record<string, any>) => (d.assets[0].growth.rebalance.extra = 1),
+      (d: Record<string, any>) => (d.assets[0].growth.bounds = { SPY: { other: 1 } }),
+    ]) {
+      const { form, paths } = change(mutate)
+      expect(form.assets[0]!.portfolio).toBeNull()
+      expect(paths).toEqual(['assets[0].growth'])
+    }
+  })
+
+  it('a value out of range stays on screen for the engine to refuse at its field', () => {
+    const { form, paths } = change((d) => (d.retirementAge = 7))
+    expect([form.retirementAge, paths]).toEqual([7, []])
+  })
+
+  it('a list that is not a list, an item that is not an object, and ids that are missing or used twice', () => {
+    const { form, paths } = change((d) => {
+      d.expenses = {}
+      d.incomes = [d.incomes[0], 3, { ...d.incomes[1], id: 'i1' }]
+    })
+    expect(paths).toEqual(['incomes[1]', 'incomes[2].id', 'expenses'])
+    expect(form.expenses).toEqual([])
+    expect(form.incomes.map((i) => i.id)).toEqual(['i1', 'i2'])
+  })
+})
+
+describe('the text of a file', () => {
+  it('reads a document and refuses anything that is not JSON without repeating it', () => {
+    expect(parseDocumentText(documentText(FULL_FORM, '2026-12')).kind).toBe('form')
+    expect(parseDocumentText('{"kind":"life-plan", 999999')).toEqual({ kind: 'refused', reason: 'not-a-plan', paths: [] })
+    expect(parseDocumentText(' '.repeat(300_000))).toEqual({ kind: 'refused', reason: 'not-a-plan', paths: [] })
+  })
+})

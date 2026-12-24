@@ -16,6 +16,9 @@ import {
   postTarget,
   enrollVerify,
   authVerify,
+  deleteLifePlan,
+  getLifePlan,
+  putLifePlan,
 } from './gateway'
 
 const status = {
@@ -197,5 +200,33 @@ describe('errors', () => {
     const error = await getStatus().catch((e: unknown) => e)
     expect(error).not.toBeInstanceOf(GatewayError)
     expect((error as DOMException).name).toBe('AbortError')
+  })
+})
+
+describe('the saved life plan', () => {
+  it('reads it, writes it over a version and deletes a version, with the marker on every change', async () => {
+    const calls = stub((c) =>
+      c.init.method === 'GET' ? json({ version: 7, plan: { kind: 'life-plan' } }) : c.init.method === 'PUT' ? json({ version: 8 }) : new Response(null, { status: 204 }),
+    )
+    expect(await getLifePlan()).toEqual({ version: 7, plan: { kind: 'life-plan' } })
+    expect(await putLifePlan(7, { b: 1, a: 2 })).toEqual({ version: 8 })
+    await deleteLifePlan(8)
+    expect(calls.map((c) => `${c.init.method} ${c.url} ${header(c, 'x-pbl-request')}`)).toEqual([
+      'GET /api/v1/life-plan null',
+      'PUT /api/v1/life-plan?version=7 1',
+      'DELETE /api/v1/life-plan?version=8 1',
+    ])
+    // the content is only ever a body, never part of an address
+    expect(calls[1]!.init.body).toBe('{"b":1,"a":2}')
+    expect(calls.every((c) => c.init.cache === 'no-store')).toBe(true)
+  })
+
+  it('takes "nothing saved" only as version 0 with a null plan', async () => {
+    stub(() => json({ version: 0, plan: null }))
+    expect(await getLifePlan()).toEqual({ version: 0, plan: null })
+    for (const body of [{ version: 0, plan: {} }, { version: 3, plan: null }, { version: 1.5, plan: {} }, { version: -1, plan: {} }, { version: 1 }, { version: 1, plan: [] }]) {
+      stub(() => json(body))
+      expect(await getLifePlan().catch((e: unknown) => e), JSON.stringify(body)).toMatchObject({ code: 'bad_response' })
+    }
   })
 })
