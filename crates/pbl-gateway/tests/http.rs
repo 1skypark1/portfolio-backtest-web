@@ -450,6 +450,25 @@ async fn responses_have_the_contract_keys() {
         &example("push-key.json"),
         &[],
     );
+    // the life plan: the gateway does not interpret it, so the example's plan is an empty object
+    assert_eq!(
+        get("/api/v1/life-plan").await,
+        example("life-plan.none.json")
+    );
+    let r = w
+        .req(
+            "PUT",
+            "/api/v1/life-plan?version=0",
+            Some(&cookie),
+            Some("{}"),
+        )
+        .await;
+    same_shape(&r.json(), &example("life-plan-saved.json"), &[]);
+    same_shape(
+        &get("/api/v1/life-plan").await,
+        &example("life-plan.json"),
+        &[],
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

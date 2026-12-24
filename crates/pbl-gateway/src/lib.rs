@@ -17,6 +17,7 @@ pub mod http;
 pub mod judgment;
 pub mod keys;
 pub mod launchd;
+pub mod life_plan;
 pub mod nytime;
 pub mod ops;
 pub mod push;

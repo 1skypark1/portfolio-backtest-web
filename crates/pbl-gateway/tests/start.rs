@@ -645,3 +645,27 @@ async fn every_start_revokes_all_sessions_and_writes_it_down() {
     assert_eq!(revoked(&second), 2);
     second.stop();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_broken_life_plan_file_does_not_hold_the_start_up() {
+    let dir = ready("plan");
+    let path = dir.join("life-plan.json");
+    std::fs::write(&path, b"{\"version\":").unwrap();
+    let running = run::start(opts(&dir)).await.expect("start");
+    running.shutdown().await;
+    assert_eq!(std::fs::read(&path).unwrap(), b"{\"version\":");
+
+    // nor does something that is not a file at all
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    for _ in 0..100 {
+        match run::start(opts(&dir)).await {
+            Ok(running) => return running.shutdown().await,
+            Err(Code::LedgerWriteFailed | Code::TokenLockHeld) => {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await
+            }
+            Err(c) => panic!("refused: {c:?}"),
+        }
+    }
+    panic!("the locks of the first start were never released");
+}

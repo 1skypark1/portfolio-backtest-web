@@ -8,10 +8,12 @@
 use crate::api;
 use crate::authn::{Authn, AuthnError};
 use crate::engine::Gateway;
+use crate::life_plan::{LifePlan, LifePlanError, MAX_PLAN};
 use crate::push::WebPush;
 use crate::session::{AuthState, COOKIE_NAME};
 use axum::Router;
-use axum::body::Body;
+use axum::body::{Body, Bytes};
+use axum::extract::rejection::BytesRejection;
 use axum::extract::{DefaultBodyLimit, Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
@@ -36,6 +38,7 @@ pub struct App {
     pub auth: AuthState,
     pub authn: Box<dyn Authn>,
     pub webpush: Arc<WebPush>,
+    pub life_plan: Arc<LifePlan>,
 }
 
 /// An answer that is not a success. The body is `{"error": "<section 8.14 code or a fixed word>"}` and nothing else.
@@ -324,6 +327,84 @@ async fn post_subscribe(
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// the life plan (W8): its own file, never the ledger, so nothing here can halt or delay a check
+
+fn life_err(e: LifePlanError) -> ApiErr {
+    match e {
+        LifePlanError::Conflict => ApiErr(StatusCode::CONFLICT, "version-conflict"),
+        LifePlanError::NotAnObject => bad("invalid_plan"),
+        LifePlanError::TooLarge => ApiErr(StatusCode::PAYLOAD_TOO_LARGE, "plan-too-large"),
+        LifePlanError::Unreadable => {
+            crate::logline("LIFE_PLAN_UNREADABLE");
+            ApiErr(StatusCode::INTERNAL_SERVER_ERROR, "life-plan-unreadable")
+        }
+        LifePlanError::WriteFailed => {
+            crate::logline("LIFE_PLAN_WRITE_FAILED");
+            ApiErr(StatusCode::INTERNAL_SERVER_ERROR, "life-plan-write-failed")
+        }
+    }
+}
+
+fn version_param(q: &HashMap<String, String>) -> Result<u64, ApiErr> {
+    q.get("version")
+        .filter(|v| v.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|v| v.parse().ok())
+        .ok_or_else(|| bad("invalid_version"))
+}
+
+/// File work off the async threads.
+async fn on_life_plan<T: Send + 'static>(
+    app: &App,
+    work: impl FnOnce(&LifePlan) -> Result<T, LifePlanError> + Send + 'static,
+) -> Result<T, ApiErr> {
+    let store = app.life_plan.clone();
+    tokio::task::spawn_blocking(move || work(&store))
+        .await
+        .map_err(|_| ApiErr(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL"))?
+        .map_err(life_err)
+}
+
+async fn get_life_plan(State(app): State<Arc<App>>, h: HeaderMap) -> Result<Response, ApiErr> {
+    require_session(&app, &h)?;
+    let (version, plan) = match on_life_plan(&app, LifePlan::read).await? {
+        Some(saved) => (saved.version, saved.plan),
+        None => (0, "null".to_string()),
+    };
+    // the stored text goes out as it came in, so it is spliced rather than re-serialised
+    Ok((
+        [(header::CONTENT_TYPE, "application/json")],
+        format!("{{\"version\":{version},\"plan\":{plan}}}"),
+    )
+        .into_response())
+}
+
+async fn put_life_plan(
+    State(app): State<Arc<App>>,
+    h: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiErr> {
+    require_session(&app, &h)?;
+    let base = version_param(&q)?;
+    // the router's own body limit is above the plan's, so a body it refuses is too large a plan
+    let body = body.map_err(|_| life_err(LifePlanError::TooLarge))?;
+    let now = app.gw.clock.now().0;
+    let version = on_life_plan(&app, move |p| p.write(base, &body, now)).await?;
+    Ok(json_ok(json!({"version": version})))
+}
+
+async fn delete_life_plan(
+    State(app): State<Arc<App>>,
+    h: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Result<Response, ApiErr> {
+    require_session(&app, &h)?;
+    let base = version_param(&q)?;
+    on_life_plan(&app, move |p| p.delete(base)).await?;
+    Ok(no_content())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // login and enrollment
 
 #[derive(Deserialize)]
@@ -591,6 +672,9 @@ async fn static_files(State(app): State<Arc<App>>, req: Request) -> Response {
     resp
 }
 
+const BODY_LIMIT: usize = 64 * 1024;
+const _: () = assert!(MAX_PLAN < BODY_LIMIT);
+
 pub fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/api/v1/status", get(get_status))
@@ -611,8 +695,14 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/enroll/verify", post(post_enroll_verify))
         .route("/api/v1/push/key", get(get_push_key))
         .route("/api/v1/push/subscribe", post(post_subscribe))
+        .route(
+            "/api/v1/life-plan",
+            get(get_life_plan)
+                .put(put_life_plan)
+                .delete(delete_life_plan),
+        )
         .fallback(static_files)
-        .layer(DefaultBodyLimit::max(64 * 1024))
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(middleware::from_fn_with_state(app.clone(), guard))
         .with_state(app)
 }
