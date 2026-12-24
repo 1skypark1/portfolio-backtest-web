@@ -58,7 +58,8 @@ const NOT_YET = '세금, 여러 소득·지출 항목, 시나리오는 아직 �
 
 function Workbench({ data, lab, appWidth, onOpenSettings }: Omit<Props, 'load' | 'onLoaded'> & { data: LoadedData }) {
   const [form, setForm] = useState<ForecastForm>(EMPTY_FORM)
-  const [asOf] = useState(() => monthOf(new Date()))
+  // Read on every render: the tab stays mounted, and an app left open over a month end must not keep the old month.
+  const asOf = monthOf(new Date())
   const [unit, setUnit] = useState<Unit>('real')
   const [panel, setPanel] = useState<PanelId>('input')
   const { displayTheme } = useTheme()

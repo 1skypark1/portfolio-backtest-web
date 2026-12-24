@@ -22,7 +22,18 @@ export interface ForecastView {
   stale: boolean
 }
 
-type State = Omit<ForecastView, 'stale'> & { answered: string | null }
+/** What the last result answers: the plan (by content) on the dataset it was computed from. */
+interface Answered {
+  key: string
+  dataset: Dataset
+}
+
+type State = Omit<ForecastView, 'stale'> & { answered: Answered | null }
+
+/** The result on screen is not the answer to what is on screen now. */
+export function isStale(state: Pick<State, 'last' | 'answered' | 'computing'>, key: string | null, dataset: Dataset): boolean {
+  return state.last !== null && (state.computing || key === null || state.answered?.key !== key || state.answered.dataset !== dataset)
+}
 
 const NOTHING: State = { last: null, failure: null, error: null, computing: false, elapsedMs: null, answered: null }
 
@@ -47,7 +58,7 @@ export function useForecast(dataset: Dataset, plan: LifePlan | null): ForecastVi
         const elapsedMs = performance.now() - started
         setState((previous) =>
           outcome.status === 'ok'
-            ? { last: { result: outcome, plan: asked }, failure: null, error: null, computing: false, elapsedMs, answered: key }
+            ? { last: { result: outcome, plan: asked }, failure: null, error: null, computing: false, elapsedMs, answered: { key, dataset } }
             : { ...previous, failure: outcome, computing: false, elapsedMs, answered: null },
         )
       })
@@ -58,6 +69,6 @@ export function useForecast(dataset: Dataset, plan: LifePlan | null): ForecastVi
       current = false
     }
   }, [dataset, key])
-  const { answered, ...view } = state
-  return { ...view, stale: state.last !== null && (key === null || answered !== key || state.computing) }
+  const { answered: _, ...view } = state
+  return { ...view, stale: isStale(state, key, dataset) }
 }
