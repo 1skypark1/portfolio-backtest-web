@@ -84,8 +84,9 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
         type: axis ? 'log' : 'value',
         ...(axis ? { logBase: 10, min: axis.min, max: axis.max, axisTick: { show: false, customValues: axis.ticks } } : {}),
         ...valueAxisStyle(theme),
-        // On a short phone the plot is a few dozen pixels high: amounts that would run into each other are left out.
-        axisLabel: { ...valueAxisStyle(theme).axisLabel, hideOverlap: true, formatter: (v: number) => compactAmount(v, 'KRW'), ...(axis ? { customValues: axis.ticks } : {}) },
+        // On a short phone the plot is a few dozen pixels high: amounts that would run into each other are left out. The
+        // line height makes the box that is compared taller than the letters, so what is left has air between it.
+        axisLabel: { ...valueAxisStyle(theme).axisLabel, hideOverlap: true, lineHeight: 14, formatter: (v: number) => compactAmount(v, 'KRW'), ...(axis ? { customValues: axis.ticks } : {}) },
       },
       series: [
         ...band(points, view, floor, 'p5', 'p95', color, 0.18),
