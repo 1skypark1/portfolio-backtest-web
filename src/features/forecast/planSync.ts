@@ -10,7 +10,7 @@
 //
 // The form is part of this state, so that replacing it and typing into it can never cross.
 
-import { documentText, isPristine, readDocument, type ReadOutcome } from './planDocument'
+import { documentText, isPristine, readDocument, type Refusal } from './planDocument'
 import { EMPTY_FORM, type ForecastForm } from './planModel'
 
 /** What the gateway holds: `plan` null means nothing is saved, and then the version is 0. */
@@ -36,8 +36,6 @@ export type Link =
   | 'offline'
   /** The gateway cannot read its own file; it refuses every request until the owner moves it. */
   | 'broken'
-
-type Refusal = Extract<ReadOutcome, { kind: 'refused' }>['reason']
 
 type Op =
   | { id: number; kind: 'check' }
@@ -221,7 +219,9 @@ function failed(state: SyncState, op: Op, failure: Failure): Step {
 function resolve(state: SyncState, op: Op, snapshot: Snapshot): SyncState {
   const stored: Stored = { version: snapshot.version, text: snapshot.plan === null ? null : JSON.stringify(snapshot.plan) }
   // Is this what one of the unanswered writes would have left behind?
-  const ours = state.pending.some((w) => w.base !== stored.version && w.text === stored.text)
+  // only a write that could have arrived from where the screen last saw the gateway: a remembered first save does not
+  // make another device's equal content this screen's
+  const ours = outstanding(state).some((w) => w.base !== stored.version && w.text === stored.text)
   const pending = state.pending.filter((w) => w.base === stored.version || w.base === 0)
   let note: Note | null = null
   // reading again on showing the screen must not wipe what the last load or import had to say

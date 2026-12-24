@@ -296,6 +296,22 @@ describe('what a late or lost write leaves behind', () => {
     expect(outstanding(s.state)).toHaveLength(1)
   })
 
+  it('does not take another device’s equal content for a remembered first save', () => {
+    const s = screen()
+    s.send({ type: 'check' })
+    s.got(0, null)
+    s.type(1)
+    s.send({ type: 'save' })
+    s.fail(0, 'timeout')
+    s.got(5, 1) // it had arrived
+    s.type(2)
+    s.send({ type: 'save' })
+    s.saved(6)
+    s.send({ type: 'check' })
+    s.got(7, 1) // another device saves the first content again
+    expect([cashOf(s), s.state.note?.kind]).toEqual([1, 'updated'])
+  })
+
   it('asks before content is replaced that is not known to be kept', () => {
     const s = inStep()
     expect(replaceNeedsAsking(s.state)).toBe(false)

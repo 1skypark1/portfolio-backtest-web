@@ -33,7 +33,7 @@ export function saveStatus(state: SyncState): SaveStatus {
   if (link === 'offline') return status('offline', 'warning', `게이트웨이에 연결하지 못해 저장되지 않습니다. 입력과 계산은 그대로 됩니다.${unsure}`)
   if (link === 'broken') return status('broken', 'critical', '게이트웨이의 저장 파일을 읽을 수 없어 저장하지 않습니다. Mac에서 파일을 확인하세요.')
   if (link === 'unchecked') return status('unchecked', 'muted', '저장된 인생 계획을 아직 확인하지 않았습니다.')
-  if (locked) return status(`locked-${locked.reason}`, 'critical', `${refusalText('게이트웨이에 저장된 것은', locked.reason, locked.paths)} 덮어쓰지 않습니다.`)
+  if (locked) return status(`locked-${locked.reason}`, 'critical', `${refusalText('게이트웨이에 저장된 것', locked.reason, locked.paths)} 덮어쓰지 않습니다.`)
   if (other) {
     if (other.text === null) return status('conflict-deleted', 'warning', '다른 기기에서 바뀌었습니다. 저장된 인생 계획이 지워졌습니다.')
     if (base === null) return status('conflict-first', 'warning', '저장된 인생 계획이 있습니다. 지금 입력과 다릅니다.')
@@ -54,9 +54,9 @@ function saveFailedText(code: string | null): string {
 
 /** Why a document is not opened; `subject` says which one. */
 function refusalText(subject: string, reason: Refusal, paths: readonly string[]): string {
-  if (reason === 'newer') return `${subject} 더 새로운 앱에서 저장한 문서라 열지 않습니다.`
-  if (reason === 'not-a-plan') return `${subject} 인생 계획이 아닙니다.`
-  return `${subject.slice(0, -1)}에 이 앱이 다루지 않는 칸이 있어 열지 않습니다: ${paths.join(', ')}.`
+  if (reason === 'newer') return `${subject}은 더 새로운 앱에서 저장한 문서라 열지 않습니다.`
+  if (reason === 'not-a-plan') return `${subject}은 인생 계획이 아닙니다.`
+  return `${subject}에 이 앱이 다루지 않는 칸이 있어 열지 않습니다: ${paths.join(', ')}.`
 }
 
 /** The line under the status about what the last load or import did. */
@@ -71,7 +71,7 @@ export function noteText(note: Note | null): string | null {
     case 'imported':
       return `파일에서 가져왔습니다.${left(note.paths)}`
     case 'importRefused':
-      return `가져오지 못했습니다. ${refusalText('파일은', note.reason, note.paths)} 지금 입력은 그대로입니다.`
+      return `가져오지 못했습니다. ${refusalText('파일', note.reason, note.paths)} 지금 입력은 그대로입니다.`
     case 'deleted':
       return '게이트웨이에 저장한 인생 계획을 지웠습니다. 이 화면의 입력은 남아 있습니다.'
     default:
