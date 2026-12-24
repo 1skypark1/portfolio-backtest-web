@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ForecastResult, ForecastRow } from '../../engine/forecastTypes'
-import { arrivalText, chartPoints, earliestText, intervalText, logAxis, materialText, nothingToLower, probabilityText, type ChartPoint } from './resultModel'
+import { arrivalText, hasIndependenceBasis, chartPoints, earliestText, intervalText, logAxis, materialText, nothingToLower, probabilityText, type ChartPoint } from './resultModel'
 
 const bands = (v: number) => ({ p5: v, p25: v, p50: v, p75: v, p95: v })
 const row = (step: number, ageMonths: number, priceLevel: number, value: number): ForecastRow => ({
@@ -84,5 +84,24 @@ describe('the retirement age and the milestone', () => {
     expect(arrivalText(18, plan)).toBe('41세')
     expect(arrivalText(0, plan)).toBe('지금 이미')
     expect(arrivalText(null, plan)).toBe('끝 나이까지 닿지 않음')
+  })
+})
+
+describe('hasIndependenceBasis', () => {
+  const at = (expenses: object[]) => ({ currentAge: 40, currentAgeMonths: 0, endAge: 50, expenses }) as never
+  const item = { id: 'e1', name: 'e', monthlyKrw: 100 }
+
+  it('is false for a plan whose spending is never part of the next month', () => {
+    expect(hasIndependenceBasis(at([]))).toBe(false)
+    expect(hasIndependenceBasis(at([{ ...item, monthlyKrw: 0 }]))).toBe(false)
+    expect(hasIndependenceBasis(at([{ ...item, to: 'retirement' }]))).toBe(false)
+    expect(hasIndependenceBasis(at([{ ...item, from: 50 }]))).toBe(false)
+    expect(hasIndependenceBasis(at([{ ...item, to: 40 }]))).toBe(false)
+  })
+
+  it('is true when any month from any retirement age costs something', () => {
+    expect(hasIndependenceBasis(at([item]))).toBe(true)
+    expect(hasIndependenceBasis(at([{ ...item, from: 'retirement' }]))).toBe(true)
+    expect(hasIndependenceBasis(at([{ ...item, from: 49 }]))).toBe(true)
   })
 })

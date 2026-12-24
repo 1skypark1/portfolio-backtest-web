@@ -23,6 +23,7 @@ import { buildPlan, EMPTY_FORM, failureKey, monthOf, type ForecastForm, type Pla
 import { chartPoints, chartSeries, intervalText, logAxis, materialText, nothingToLower, probabilityText, BAND_KEYS, type ChartPoint, type ChartView, type LogAxis, type Scale, type Unit } from './resultModel'
 import { compactAmount } from '../../lib/format'
 import { EarliestAge, IndependencePanel, RetirementPanel } from './RetirementPanel'
+import { TaxPanel } from './TaxPanel'
 import { useForecast, type ForecastView } from './useForecast'
 import { useRetirementSearch, type SearchView } from './useRetirementSearch'
 
@@ -277,7 +278,7 @@ const LIMITS = [
   '12개월씩 끊어 뽑으므로 1년 넘게 이어진 하락은 통째로 되풀이되지 않습니다.',
   '−2%p 결과는 ETF의 수익률만 낮춥니다. 초단기 국채(SGOV), 고정 수익률, 현금은 낮추지 않으므로 비중이 크면 덜 나빠 보입니다.',
   '고정 수익률 자산과 현금은 오르내림이 없어 위험이 작게 보입니다.',
-  '거래비용, 호가 차이, 환전 비용과 세금은 계산하지 않습니다.',
+  '거래비용, 호가 차이, 환전 비용은 계산하지 않습니다.',
   '경제적 자유의 25배는 미국의 30년 은퇴를 기준으로 한 어림값이라 이른 은퇴에는 낙관적입니다.',
 ]
 
@@ -295,6 +296,7 @@ function Details({ last, points, unit, search, searchStale, theme }: { last: For
         <>
           <RetirementPanel search={{ ...search, stale: search.stale || searchStale }} theme={theme} />
           <IndependencePanel fi={result.base.main.fi} lowered={result.base.lowered.fi} plan={last.plan} />
+          <TaxPanel result={result} plan={last.plan} unit={unit} />
         </>
       ) : null}
       <section className="plate panel" aria-label="재료와 한계" data-testid="forecast-limits">
@@ -308,6 +310,7 @@ function Details({ last, points, unit, search, searchStale, theme }: { last: For
             <li key={limit}>{limit}</li>
           ))}
         </ul>
+        {last && !last.plan.tax ? <p className="note">세금 계산을 껐습니다. 결과는 세금을 내기 전 값입니다.</p> : null}
         {result?.base.warnings.map((warning) => (
           <p key={warning.code} className="note forecast-warning">
             <StatusIcon kind="warning" /> {warning.message}

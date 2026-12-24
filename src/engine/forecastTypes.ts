@@ -25,10 +25,20 @@ export interface LifePlan {
   monthlyInvestment?: { amountKrw: number; growthPct?: number }
   incomes: IncomeItem[]
   expenses: ExpenseItem[]
+  /** Without it no tax is computed (CONTRACT 10.7). */
+  tax?: TaxSettings
+}
+
+export interface TaxSettings {
+  capitalGainsPct: number
+  deductionKrw: number
+  withholdingPct: number
+  pensionPct: number
 }
 
 export type AssetItem =
-  | { id: string; name: string; kind: 'investment'; amountKrw: number; growth: Growth }
+  /** `costBasisKrw` is what it cost in total; without it the start is at cost. */
+  | { id: string; name: string; kind: 'investment'; amountKrw: number; growth: Growth; costBasisKrw?: number }
   | {
       id: string
       name: string
@@ -139,10 +149,20 @@ export interface FinancialIndependence {
   p75Step: number | null
 }
 
+/** The tax one path paid over all its steps, as percentiles over the paths; the kinds need not add up to the total. */
+export interface TaxTotals {
+  withholdingKrw: Bands
+  capitalGainsTaxKrw: Bands
+  pensionTaxKrw: Bands
+  totalKrw: Bands
+}
+
 export interface ForecastRun {
   success: Probability
   rows: ForecastRow[]
   fi: FinancialIndependence
+  /** Only when the plan has `tax`. */
+  tax?: { nominal: TaxTotals; real: TaxTotals }
   /** Only with `retirementSearch`. */
   retirement?: RetirementSearch
 }

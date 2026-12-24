@@ -253,6 +253,7 @@ for (const viewport of [{ width: 320, height: 700 }, { width: 390, height: 844 }
     await page.locator('#fc-key-result').click()
     await expect(page.getByTestId('forecast-limits')).toContainText('고정 수익률')
     await expect(page.getByTestId('forecast-limits')).toContainText('대체 가정')
+    await expect(page.getByTestId('forecast-tax')).toContainText('건강보험료')
     expect(await overflowOffenders(page), 'result panel').toEqual([])
     await page.locator('#fc-key-input').click()
 
@@ -462,3 +463,41 @@ for (const viewport of [VIEWPORTS[0], VIEWPORTS[1]]) {
     expect((await chart.boundingBox())!.y).toBe(before.y)
   })
 }
+
+test('shows the tax paid as an estimate, says what it assumed, and drops it all when tax is off', async ({ page }) => {
+  await openForecast(page)
+  await fillPlan(page)
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+  await expect(page.getByTestId('fc-tax-pension')).toHaveValue('5.5')
+  const tax = page.getByTestId('forecast-tax')
+  await expect(tax).toContainText('낸 세금(추정, 오늘 구매력)')
+  await expect(tax).toContainText('금융소득종합과세와 건강보험료')
+  await expect(tax).toContainText('실험실')
+  await expect(page.getByTestId('forecast-tax-basis')).toContainText('취득가를 적지 않은')
+  const assumed = await page.getByTestId('forecast-success').textContent()
+
+  // The sources of the rates are behind "?".
+  await tax.getByRole('button', { name: '세금 추정 설명' }).click()
+  await expect(page.getByText('소득세법 제129조 제1항 제5호의2')).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  // A cost basis below the amount means gains to tax, and the warning about assuming it goes.
+  await type(page, 'fc-asset-a1-basis', '1000000')
+  await expect(page.getByTestId('forecast-tax-basis')).toHaveCount(0, { timeout: 30_000 })
+
+  await page.locator('label.switch', { hasText: '세금 계산' }).click()
+  await expect(page.getByTestId('forecast-tax')).toHaveCount(0, { timeout: 30_000 })
+  await expect(page.getByTestId('fc-asset-a1-basis')).toHaveCount(0)
+  await expect(page.getByTestId('forecast-limits')).toContainText('세금 계산을 껐습니다')
+  await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
+  expect(assumed).toContain('%')
+})
+
+test('says there is nothing to be a multiple of when the plan spends nothing', async ({ page }) => {
+  await openForecast(page)
+  await fillPlan(page)
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+  await type(page, 'fc-expense-e1-amount', '0')
+  await expect(page.getByTestId('forecast-fi-nobasis')).toContainText('기준이 없습니다', { timeout: 30_000 })
+  await expect(page.getByTestId('forecast-fi')).not.toContainText('끝 나이까지 닿지 않음')
+})

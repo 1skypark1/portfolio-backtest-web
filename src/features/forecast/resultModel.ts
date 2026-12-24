@@ -99,6 +99,24 @@ export const materialText = ({ firstMonth, lastMonth, months }: ForecastResult['
 export const earliestText = ({ earliestAge, thresholdPct }: RetirementSearch, currentAge: number): string =>
   earliestAge === null ? `${thresholdPct}% 이상인 나이 없음` : earliestAge === currentAge ? '지금 바로 가능' : `${earliestAge}세부터`
 
+/**
+ * Whether any month of any candidate retirement costs something. Without it there is no amount for the investments to be
+ * a multiple of (CONTRACT 10.13), which is not the same as never reaching it.
+ */
+export function hasIndependenceBasis({ currentAge, currentAgeMonths, endAge, expenses }: Pick<LifePlan, 'currentAge' | 'currentAgeMonths' | 'endAge' | 'expenses'>): boolean {
+  const months = 12 * currentAge + currentAgeMonths
+  const steps = 12 * endAge - months
+  const firstStepOf = (age: number) => 12 * age - months + 1
+  // The step after point t is judged as if retirement started there, so a retirement bound never leaves it out at the start
+  // and always leaves it out at the end.
+  return expenses.some(
+    ({ monthlyKrw, from, to }) =>
+      monthlyKrw > 0 &&
+      to !== 'retirement' &&
+      Math.max(1, typeof from === 'number' ? firstStepOf(from) : 1) < Math.min(steps + 1, typeof to === 'number' ? firstStepOf(to) : steps + 1),
+  )
+}
+
 /** The age at the point a share of the paths first covers the multiple (CONTRACT 10.13). */
 export const arrivalText = (step: number | null, { currentAge, currentAgeMonths }: Pick<LifePlan, 'currentAge' | 'currentAgeMonths'>): string =>
   step === null ? '끝 나이까지 닿지 않음' : step === 0 ? '지금 이미' : `${Math.floor((12 * currentAge + currentAgeMonths + step) / 12)}세`

@@ -3,7 +3,7 @@
 
 import { useId } from 'react'
 import { HelpTip } from '../../components/HelpTip'
-import { NumberField, SelectField, StatusIcon } from '../../components/controls'
+import { NumberField, SelectField, StatusIcon, Switch } from '../../components/controls'
 import type { LabPortfolios } from '../../state/types'
 import {
   copyPortfolio,
@@ -21,7 +21,9 @@ import {
   type ForecastForm,
   type GrowthKind,
   type IncomeKind,
+  type TaxDraft,
 } from './planModel'
+import { TAX_HELP } from './TaxPanel'
 
 /** The ETF choices for a stand-in, and the names on screen. */
 export interface AssetChoice {
@@ -80,7 +82,7 @@ export function Inputs({ form, onChange, errors, lab, choices }: Props) {
   return (
     <>
       <p className="note" data-testid="forecast-not-yet">
-        세금, 시나리오, 주택은 아직 계산하지 않습니다.
+        시나리오, 주택은 아직 계산하지 않습니다.
       </p>
       <section className="plate panel" aria-label="나이">
         <h2 className="panel__title">나이</h2>
@@ -165,6 +167,7 @@ export function Inputs({ form, onChange, errors, lab, choices }: Props) {
             key={item.id}
             item={item}
             endAge={form.endAge}
+            taxOn={form.tax.on}
             errors={errors}
             lab={lab}
             choices={choices}
@@ -229,6 +232,8 @@ export function Inputs({ form, onChange, errors, lab, choices }: Props) {
         </div>
       </section>
 
+      <TaxSection tax={form.tax} errors={errors} onChange={(patch) => onChange((f) => ({ tax: { ...f.tax, ...patch } }))} />
+
       <section className="plate panel" aria-label="가정">
         <h2 className="panel__title">가정</h2>
         <NumberField label="물가상승률" suffix="%/년" min={-50} max={50} decimals={2} value={form.inflationPct} onCommit={(v) => onChange({ inflationPct: v })} testId="fc-inflation" />
@@ -269,6 +274,61 @@ export function Inputs({ form, onChange, errors, lab, choices }: Props) {
         />
       </section>
     </>
+  )
+}
+
+const TAX_RATE_FIELDS = [
+  ['capitalGainsPct', '양도세율', 'fc-tax-gains'],
+  ['withholdingPct', '분배금 원천징수율', 'fc-tax-withholding'],
+  ['pensionPct', '연금 세율', 'fc-tax-pension'],
+] as const
+
+function TaxSection({ tax, errors, onChange }: { tax: TaxDraft; errors: FieldErrors; onChange(patch: Partial<TaxDraft>): void }) {
+  const clear = (field: keyof TaxDraft) => () => {
+    errors.touch(`tax.${field}`)
+    onChange({ [field]: null })
+  }
+  return (
+    <section className="plate panel" aria-label="세금" data-testid="fc-tax">
+      <h2 className="panel__title">
+        세금(추정)
+        <HelpTip title="세금 추정" paragraphs={TAX_HELP} />
+      </h2>
+      <Switch label="세금 계산" checked={tax.on} onChange={(on) => onChange({ on })} testId="fc-tax-on" />
+      {tax.on ? (
+        <div className="forecast-grid">
+          {TAX_RATE_FIELDS.map(([field, label, testId]) => (
+            <NumberField
+              key={field}
+              label={label}
+              suffix="%"
+              min={0}
+              max={99.99}
+              decimals={2}
+              value={tax[field]}
+              onCommit={(v) => onChange({ [field]: v })}
+              onClear={clear(field)}
+              error={errors.of(`tax.${field}`)}
+              testId={testId}
+            />
+          ))}
+          <NumberField
+            label="양도세 기본공제(연)"
+            suffix="원"
+            grouped
+            integer
+            max={1e13}
+            value={tax.deductionKrw}
+            onCommit={(v) => onChange({ deductionKrw: v })}
+            onClear={clear('deductionKrw')}
+            error={errors.of('tax.deductionKrw')}
+            testId="fc-tax-deduction"
+          />
+        </div>
+      ) : (
+        <p className="note">세금을 빼지 않고 계산합니다.</p>
+      )}
+    </section>
   )
 }
 
@@ -384,6 +444,8 @@ function FlowCard({ list, item, form, errors, onChange, onRemove }: { list: 'inc
 interface AssetCardProps {
   item: AssetDraft
   endAge: number
+  /** The cost basis only matters with tax. */
+  taxOn: boolean
   errors: FieldErrors
   lab: LabPortfolios | null
   choices: readonly AssetChoice[]
@@ -392,7 +454,7 @@ interface AssetCardProps {
   onRemove(): void
 }
 
-function AssetCard({ item, endAge, errors, lab, choices, tickerOf, onChange, onRemove }: AssetCardProps) {
+function AssetCard({ item, endAge, taxOn, errors, lab, choices, tickerOf, onChange, onRemove }: AssetCardProps) {
   const key = (field: string) => fieldKey('asset', item.id, field)
   const testId = `fc-asset-${item.id}`
   const portfolios = lab?.portfolios ?? []
@@ -492,6 +554,22 @@ function AssetCard({ item, endAge, errors, lab, choices, tickerOf, onChange, onR
           </p>
         </>
       )}
+      {item.kind === 'investment' && taxOn && item.growthKind !== 'fixed' ? (
+        <NumberField
+          label="취득가 합"
+          suffix="원"
+          grouped
+          integer
+          max={1e13}
+          placeholder="지금 금액(차익 없음)"
+          value={item.costBasisKrw}
+          onCommit={(v) => onChange({ costBasisKrw: v })}
+          onClear={() => onChange({ costBasisKrw: null })}
+          error={errors.of(key('costBasisKrw'))}
+          testId={`${testId}-basis`}
+          help={{ title: '취득가 합', paragraphs: ['지금 가진 것을 산 원화 금액의 합입니다. 팔 때 양도차익을 계산합니다. 비우면 지금 금액이 취득가라서 지금까지의 차익은 없다고 봅니다.'] }}
+        />
+      ) : null}
       {item.kind === 'pension' ? (
         <>
           <NumberField
