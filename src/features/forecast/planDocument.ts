@@ -1,0 +1,413 @@
+// The saved life plan (docs/CONTRACT.md §10.16): the gateway file and the export file hold the `LifePlan` JSON itself, so
+// this module writes it from the screen's form, complete or not (§10.16 6), and reads it back. Pure: no clock, no storage.
+//
+// Reading never loses a value silently:
+// - not a life plan, or a newer version: not opened (§10.16 4 and 5);
+// - a key the form cannot hold (tax, housing, scenarios, an unknown key): not opened, because the next save would drop it;
+// - a wrong value in a known field: opened, the cell left empty (or at its default) and named by its path.
+// A path is made of the contract's field names and list numbers only, never of anything the document wrote.
+
+import type { Bounds, RebalanceRule } from '../../engine/types'
+import {
+  DEFAULT_INCOME_NAMES,
+  EMPTY_FORM,
+  idGiver,
+  newAsset,
+  type AssetDraft,
+  type BoundDraft,
+  type FlowDraft,
+  type ForecastForm,
+  type IncomeKind,
+  type PortfolioCopy,
+} from './planModel'
+
+export const SCHEMA_VERSION = 1
+
+/** The largest plan the gateway takes (§8.12 W8); a larger file is not read. */
+export const MAX_PLAN_BYTES = 32 * 1024
+
+export const isTooLarge = (text: string): boolean => new TextEncoder().encode(text).length > MAX_PLAN_BYTES
+
+/** A portfolio's name is not part of the document, so a loaded one is called this. */
+export const LOADED_PORTFOLIO_NAME = '저장한 비중'
+
+export type Refusal = 'not-a-plan' | 'newer' | 'unsupported' | 'too-large'
+
+export type ReadOutcome = { kind: 'form'; form: ForecastForm; paths: string[] } | { kind: 'refused'; reason: Refusal; paths: string[] }
+
+// ------------------------------------------------------------------------------------------------------- writing
+
+type Obj = Record<string, unknown>
+
+/** `undefined` fields are left out by `JSON.stringify`; a `null` here is written. */
+const present = <T>(value: T | null): T | undefined => (value === null ? undefined : value)
+
+function boundOf(bound: BoundDraft): unknown {
+  if (bound.mode === 'none') return undefined
+  if (bound.mode === 'retirement') return 'retirement'
+  // "an age, not typed yet" has no other way to be written; the engine never gets such a plan
+  return bound.age
+}
+
+function growthOf(asset: AssetDraft): Obj {
+  if (asset.growthKind === 'proxy') return { kind: 'proxy', assetId: present(asset.proxyId) }
+  if (asset.growthKind === 'fixed') return { kind: 'fixed', annualRatePct: present(asset.ratePct) }
+  const copy = asset.portfolio
+  return { kind: 'portfolio', weights: copy?.weights, rebalance: copy?.rebalance, bounds: copy?.bounds }
+}
+
+function assetOf(asset: AssetDraft): Obj {
+  const common = { id: asset.id, name: asset.name, kind: asset.kind, amountKrw: present(asset.amountKrw), growth: growthOf(asset) }
+  if (asset.kind === 'investment') return common
+  return {
+    ...common,
+    accessAge: present(asset.accessAge),
+    contribution:
+      asset.contributionKrw === null
+        ? undefined
+        : { monthlyKrw: asset.contributionKrw, growthPct: present(asset.contributionGrowthPct), source: asset.contributionSource },
+  }
+}
+
+function flowOf(flow: FlowDraft, kind: IncomeKind | undefined): Obj {
+  return {
+    id: flow.id,
+    name: flow.name,
+    kind,
+    monthlyKrw: present(flow.monthlyKrw),
+    growthPct: present(flow.growthPct),
+    from: boundOf(flow.from),
+    to: boundOf(flow.to),
+  }
+}
+
+/** The text that is saved and compared: the same form always gives the same text. `month` is the month of a new plan. */
+export function documentText(form: ForecastForm, month: string): string {
+  const surplus = form.assets.find((a) => a.id === form.surplusAssetId && a.kind === 'investment')
+  return JSON.stringify({
+    kind: 'life-plan',
+    schemaVersion: SCHEMA_VERSION,
+    asOf: form.asOf ?? month,
+    currentAge: present(form.currentAge),
+    currentAgeMonths: form.currentAgeMonths,
+    endAge: form.endAge,
+    retirementAge: present(form.retirementAge),
+    inflationPct: form.inflationPct,
+    returnAdjustPct: form.returnAdjustPct,
+    successThresholdPct: form.successThresholdPct,
+    fiMultiple: form.fiMultiple,
+    cash: { amountKrw: present(form.cashKrw), annualRatePct: form.cashRatePct },
+    assets: form.assets.map(assetOf),
+    surplusAssetId: surplus?.id,
+    monthlyInvestment:
+      form.monthlyInvestmentKrw === null ? undefined : { amountKrw: form.monthlyInvestmentKrw, growthPct: present(form.monthlyInvestmentGrowthPct) },
+    incomes: form.incomes.map((i) => flowOf(i, i.kind)),
+    expenses: form.expenses.map((e) => flowOf(e, undefined)),
+  })
+}
+
+const EMPTY_TEXT = documentText({ ...EMPTY_FORM, asOf: null }, '')
+
+/** Nothing has been typed: loading over such a form loses nothing. */
+export const isPristine = (form: ForecastForm): boolean => documentText({ ...form, asOf: null }, '') === EMPTY_TEXT
+
+const SEOUL_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' })
+
+/** `.gitignore` blocks `pbl-life-plan*.json` (§8.12 W8): do not rename. */
+export const exportFilename = (now: Date): string => `pbl-life-plan-${SEOUL_DAY.format(now)}.json`
+
+// ------------------------------------------------------------------------------------------------------- reading
+
+const isObj = (value: unknown): value is Obj => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const ROOT_KEYS = [
+  'kind', 'schemaVersion', 'asOf', 'currentAge', 'currentAgeMonths', 'endAge', 'retirementAge', 'inflationPct',
+  'returnAdjustPct', 'successThresholdPct', 'fiMultiple', 'cash', 'assets', 'surplusAssetId', 'monthlyInvestment',
+  'incomes', 'expenses',
+]
+/** Fields of version 1 that this screen cannot hold yet; they are named when a document has them. */
+const LATER_ROOT = ['tax', 'housing', 'scenarios']
+const LATER_ASSET = ['costBasisKrw']
+const ASSET_KEYS = ['id', 'name', 'kind', 'amountKrw', 'growth']
+const PENSION_KEYS = [...ASSET_KEYS, 'accessAge', 'contribution']
+const GROWTH_KEYS: Record<AssetDraft['growthKind'], string[]> = {
+  portfolio: ['kind', 'weights', 'rebalance', 'bounds'],
+  proxy: ['kind', 'assetId'],
+  fixed: ['kind', 'annualRatePct'],
+}
+const INCOME_KEYS = ['id', 'name', 'kind', 'monthlyKrw', 'growthPct', 'from', 'to']
+const EXPENSE_KEYS = INCOME_KEYS.filter((k) => k !== 'kind')
+const MONTH = /^(20\d\d|2100)-(0[1-9]|1[0-2])$/
+const ID = /^[A-Za-z0-9_-]{1,64}$/
+
+interface Reader {
+  /** Cells whose value could not be used. */
+  wrong: string[]
+  /** Keys the form cannot hold. */
+  unheld: string[]
+}
+
+const at = (path: string, key: string) => (path === '' ? key : `${path}.${key}`)
+
+/** The object at `path`, after noting every key the form has no place for. Anything else is a wrong value. */
+function object(r: Reader, value: unknown, path: string, keys: readonly string[], later: readonly string[] = []): Obj | null {
+  if (!isObj(value)) {
+    r.wrong.push(path)
+    return null
+  }
+  for (const key of later) if (key in value) r.unheld.push(at(path, key))
+  if (Object.keys(value).some((key) => !keys.includes(key) && !later.includes(key))) r.unheld.push(path === '' ? '문서' : path)
+  return value
+}
+
+/** A number that may be left empty: absent is empty, anything but a finite number is a wrong value. */
+function maybeNumber(r: Reader, o: Obj, path: string, key: string): number | null {
+  if (!(key in o)) return null
+  const v = o[key]
+  if (typeof v === 'number' && Number.isFinite(v)) return v
+  r.wrong.push(at(path, key))
+  return null
+}
+
+/** A number the form cannot be without. */
+function number(r: Reader, o: Obj, path: string, key: string, fallback: number): number {
+  const v = o[key]
+  if (typeof v === 'number' && Number.isFinite(v)) return v
+  r.wrong.push(at(path, key))
+  return fallback
+}
+
+function text(r: Reader, o: Obj, path: string, key: string): string {
+  const v = o[key]
+  if (typeof v === 'string') return v
+  r.wrong.push(at(path, key))
+  return ''
+}
+
+function oneOf<T extends string>(r: Reader, o: Obj, path: string, key: string, allowed: readonly T[], fallback: T): T {
+  const v = o[key]
+  if (typeof v === 'string' && (allowed as readonly string[]).includes(v)) return v as T
+  r.wrong.push(at(path, key))
+  return fallback
+}
+
+function bound(r: Reader, o: Obj, path: string, key: 'from' | 'to'): BoundDraft {
+  if (!(key in o)) return { mode: 'none', age: null }
+  const v = o[key]
+  if (v === 'retirement') return { mode: 'retirement', age: null }
+  if (v === null) return { mode: 'age', age: null }
+  if (typeof v === 'number' && Number.isFinite(v)) return { mode: 'age', age: v }
+  r.wrong.push(at(path, key))
+  return { mode: 'age', age: null }
+}
+
+/** `named` are ids the document uses outside the list, which a given id must not take either. */
+function list<T extends { id: string }>(r: Reader, root: Obj, key: string, prefix: string, read: (value: unknown, path: string) => T | null, named: unknown[] = []): T[] {
+  const value = root[key]
+  if (!Array.isArray(value)) {
+    r.wrong.push(key)
+    return []
+  }
+  const written = [...named, ...value.map((entry: unknown) => (isObj(entry) ? entry.id : undefined))]
+  const give = idGiver(prefix, new Set(written.filter((id): id is string => typeof id === 'string')))
+  const used = new Set<string>()
+  const items: T[] = []
+  value.forEach((entry, index) => {
+    const path = `${key}[${index}]`
+    const item = read(entry, path)
+    if (!item) return
+    // The form edits by id, so each item needs one of its own.
+    if (!ID.test(item.id) || used.has(item.id)) {
+      r.wrong.push(`${path}.id`)
+      item.id = give()
+    }
+    used.add(item.id)
+    items.push(item)
+  })
+  return items
+}
+
+const RULE_KEYS: Record<RebalanceRule['kind'], string[]> = {
+  none: ['kind'],
+  calendar: ['kind', 'period'],
+  interval: ['kind', 'months'],
+  band: ['kind', 'bandPct', 'policy'],
+  composite: ['kind', 'bandPct', 'policy'],
+}
+
+/** A key the form has no place for inside the copied portfolio: the document is not opened, like any other (§10.16 7). */
+function unheldInPortfolio(r: Reader, growth: Obj, path: string): void {
+  const { rebalance, bounds } = growth
+  if (isObj(rebalance) && typeof rebalance.kind === 'string' && Object.hasOwn(RULE_KEYS, rebalance.kind)) {
+    if (!only(rebalance, RULE_KEYS[rebalance.kind as RebalanceRule['kind']])) r.unheld.push(`${path}.rebalance`)
+  }
+  if (isObj(bounds) && Object.values(bounds).some((b) => isObj(b) && !only(b, ['minPct', 'maxPct']))) r.unheld.push(`${path}.bounds`)
+}
+
+const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+const only = (o: Obj, keys: readonly string[]) => Object.keys(o).every((k) => keys.includes(k))
+
+function readRule(value: unknown): RebalanceRule | null {
+  if (!isObj(value)) return null
+  const { kind, period, months, bandPct, policy } = value
+  if (kind === 'none') return only(value, ['kind']) ? { kind } : null
+  if (kind === 'calendar') {
+    const periods = ['monthly', 'quarterly', 'semiannual', 'annual'] as const
+    return only(value, ['kind', 'period']) && periods.includes(period as 'monthly') ? { kind, period: period as 'monthly' } : null
+  }
+  if (kind === 'interval') return only(value, ['kind', 'months']) && isNumber(months) ? { kind, months } : null
+  if (kind === 'band' || kind === 'composite') {
+    return only(value, ['kind', 'bandPct', 'policy']) && isNumber(bandPct) && (policy === 'full' || policy === 'partial') ? { kind, bandPct, policy } : null
+  }
+  return null
+}
+
+function readBounds(value: unknown): Record<string, Bounds> | null {
+  if (!isObj(value)) return null
+  const entries = Object.entries(value)
+  const ok = entries.every(([, b]) => isObj(b) && only(b, ['minPct', 'maxPct']) && Object.values(b).every(isNumber))
+  return ok ? (Object.fromEntries(entries) as Record<string, Bounds>) : null
+}
+
+/** The copied portfolio is one cell on screen: any part of it that cannot be used empties the whole of it. */
+function readPortfolio(r: Reader, growth: Obj, path: string): PortfolioCopy | null {
+  const { weights, rebalance, bounds } = growth
+  unheldInPortfolio(r, growth, path)
+  if (weights === undefined && rebalance === undefined && bounds === undefined) return null
+  const rule = readRule(rebalance)
+  const limits = bounds === undefined ? undefined : readBounds(bounds)
+  if (!isObj(weights) || !Object.values(weights).every(isNumber) || rule === null || limits === null) {
+    r.wrong.push(path)
+    return null
+  }
+  return { name: LOADED_PORTFOLIO_NAME, weights: { ...weights } as Record<string, number>, rebalance: rule, ...(limits === undefined ? {} : { bounds: limits }) }
+}
+
+function readAsset(r: Reader, value: unknown, path: string): AssetDraft | null {
+  const kind = isObj(value) && value.kind === 'pension' ? 'pension' : 'investment'
+  // of a kind that cannot be read, a pension's keys are known ones too: the kind is the wrong cell
+  const knownAssetKind = isObj(value) && value.kind === kind
+  const o = object(r, value, path, kind === 'pension' || !knownAssetKind ? PENSION_KEYS : ASSET_KEYS, kind === 'investment' ? LATER_ASSET : [])
+  if (!o) return null
+  const asset = newAsset([], kind)
+  asset.id = typeof o.id === 'string' ? o.id : ''
+  asset.name = text(r, o, path, 'name')
+  oneOf(r, o, path, 'kind', ['investment', 'pension'], kind)
+  asset.amountKrw = maybeNumber(r, o, path, 'amountKrw')
+
+  const growthPath = `${path}.growth`
+  const growthKind = isObj(o.growth) ? o.growth.kind : undefined
+  if (growthKind === 'portfolio' || growthKind === 'proxy' || growthKind === 'fixed') asset.growthKind = growthKind
+  // of a kind that cannot be read, any kind's keys are known ones: the kind is the wrong cell
+  const knownKind = growthKind === asset.growthKind
+  const growth = object(r, o.growth, growthPath, knownKind ? GROWTH_KEYS[asset.growthKind] : Object.values(GROWTH_KEYS).flat())
+  if (growth) {
+    oneOf(r, growth, growthPath, 'kind', ['portfolio', 'proxy', 'fixed'], 'portfolio')
+    if (asset.growthKind === 'portfolio') asset.portfolio = readPortfolio(r, growth, growthPath)
+    else if (asset.growthKind === 'proxy') asset.proxyId = 'assetId' in growth ? text(r, growth, growthPath, 'assetId') || null : null
+    else asset.ratePct = maybeNumber(r, growth, growthPath, 'annualRatePct')
+  }
+
+  if (kind === 'pension') {
+    asset.accessAge = maybeNumber(r, o, path, 'accessAge')
+    if ('contribution' in o) {
+      const where = `${path}.contribution`
+      const c = object(r, o.contribution, where, ['monthlyKrw', 'growthPct', 'source'])
+      if (c) {
+        asset.contributionKrw = maybeNumber(r, c, where, 'monthlyKrw')
+        // without its amount the block means nothing, and the next save would leave it out
+        if (!('monthlyKrw' in c)) r.wrong.push(`${where}.monthlyKrw`)
+        asset.contributionGrowthPct = maybeNumber(r, c, where, 'growthPct')
+        asset.contributionSource = oneOf(r, c, where, 'source', ['household', 'employer'], 'household')
+      }
+    }
+  }
+  return asset
+}
+
+function readFlow(r: Reader, value: unknown, path: string, income: boolean): FlowDraft | null {
+  const o = object(r, value, path, income ? INCOME_KEYS : EXPENSE_KEYS)
+  if (!o) return null
+  const kind = income ? oneOf<IncomeKind>(r, o, path, 'kind', Object.keys(DEFAULT_INCOME_NAMES) as IncomeKind[], 'other') : 'other'
+  return {
+    id: typeof o.id === 'string' ? o.id : '',
+    name: text(r, o, path, 'name'),
+    kind,
+    monthlyKrw: maybeNumber(r, o, path, 'monthlyKrw'),
+    growthPct: maybeNumber(r, o, path, 'growthPct'),
+    from: bound(r, o, path, 'from'),
+    to: bound(r, o, path, 'to'),
+  }
+}
+
+export function readDocument(value: unknown): ReadOutcome {
+  const refused = (reason: Refusal, paths: string[] = []): ReadOutcome => ({ kind: 'refused', reason, paths })
+  if (!isObj(value) || value.kind !== 'life-plan') return refused('not-a-plan')
+  const version = value.schemaVersion
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < SCHEMA_VERSION) return refused('not-a-plan')
+  // Older versions would be converted here, one step at a time (§10.16 2); 1 is the first.
+  if (version > SCHEMA_VERSION) return refused('newer')
+
+  const r: Reader = { wrong: [], unheld: [] }
+  object(r, value, '', ROOT_KEYS, LATER_ROOT)
+
+  let asOf: string | null = null
+  if (typeof value.asOf === 'string' && MONTH.test(value.asOf)) asOf = value.asOf
+  else r.wrong.push('asOf')
+
+  const form: ForecastForm = {
+    asOf,
+    currentAge: maybeNumber(r, value, '', 'currentAge'),
+    currentAgeMonths: number(r, value, '', 'currentAgeMonths', EMPTY_FORM.currentAgeMonths),
+    retirementAge: maybeNumber(r, value, '', 'retirementAge'),
+    endAge: number(r, value, '', 'endAge', EMPTY_FORM.endAge),
+    inflationPct: number(r, value, '', 'inflationPct', EMPTY_FORM.inflationPct),
+    returnAdjustPct: number(r, value, '', 'returnAdjustPct', EMPTY_FORM.returnAdjustPct),
+    successThresholdPct: number(r, value, '', 'successThresholdPct', EMPTY_FORM.successThresholdPct),
+    fiMultiple: number(r, value, '', 'fiMultiple', EMPTY_FORM.fiMultiple),
+    cashKrw: null,
+    cashRatePct: EMPTY_FORM.cashRatePct,
+    assets: [],
+    surplusAssetId: null,
+    monthlyInvestmentKrw: null,
+    monthlyInvestmentGrowthPct: null,
+    incomes: [],
+    expenses: [],
+  }
+  const cash = object(r, value.cash, 'cash', ['amountKrw', 'annualRatePct'])
+  if (cash) {
+    form.cashKrw = maybeNumber(r, cash, 'cash', 'amountKrw')
+    form.cashRatePct = number(r, cash, 'cash', 'annualRatePct', EMPTY_FORM.cashRatePct)
+  }
+  form.assets = list(r, value, 'assets', 'a', (entry, path) => readAsset(r, entry, path), [value.surplusAssetId])
+  if ('surplusAssetId' in value) {
+    if (form.assets.some((a) => a.id === value.surplusAssetId && a.kind === 'investment')) form.surplusAssetId = value.surplusAssetId as string
+    else r.wrong.push('surplusAssetId')
+  }
+  if ('monthlyInvestment' in value) {
+    const m = object(r, value.monthlyInvestment, 'monthlyInvestment', ['amountKrw', 'growthPct'])
+    if (m) {
+      form.monthlyInvestmentKrw = maybeNumber(r, m, 'monthlyInvestment', 'amountKrw')
+      if (!('amountKrw' in m)) r.wrong.push('monthlyInvestment.amountKrw')
+      form.monthlyInvestmentGrowthPct = maybeNumber(r, m, 'monthlyInvestment', 'growthPct')
+    }
+  }
+  form.incomes = list(r, value, 'incomes', 'i', (entry, path) => readFlow(r, entry, path, true))
+  form.expenses = list(r, value, 'expenses', 'e', (entry, path) => readFlow(r, entry, path, false))
+
+  if (r.unheld.length > 0) return refused('unsupported', [...new Set(r.unheld)])
+  return { kind: 'form', form, paths: r.wrong }
+}
+
+/** A file the owner picked. A parse error is reported without its message, which would quote the content. */
+export function parseDocumentText(source: string): ReadOutcome {
+  const notAPlan: ReadOutcome = { kind: 'refused', reason: 'not-a-plan', paths: [] }
+  if (isTooLarge(source)) return { kind: 'refused', reason: 'too-large', paths: [] }
+  let value: unknown
+  try {
+    value = JSON.parse(source)
+  } catch {
+    return notAPlan
+  }
+  return readDocument(value)
+}

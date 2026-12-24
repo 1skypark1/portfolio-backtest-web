@@ -152,6 +152,12 @@ export interface PushSubscriptionJson {
   keys: { p256dh: string; auth: string }
 }
 
+/** The saved life plan (§8.12 W8). The gateway does not interpret it; `null` and version 0 mean nothing is saved. */
+export interface LifePlanSnapshot {
+  version: number
+  plan: object | null
+}
+
 // ------------------------------------------------------------------------------------------------------- reading
 
 type Obj = Record<string, unknown>
@@ -373,11 +379,22 @@ function readFills(v: unknown): FillsSummary {
   return out
 }
 
+const version = (o: Obj): number => {
+  const v = num(o, 'version')
+  return Number.isSafeInteger(v) && v >= 0 ? v : bad()
+}
+
+function readLifePlan(v: unknown): LifePlanSnapshot {
+  const o = obj(v)
+  const snapshot = { version: version(o), plan: o.plan === null ? null : obj(o.plan) }
+  return (snapshot.version === 0) === (snapshot.plan === null) ? snapshot : bad()
+}
+
 // -------------------------------------------------------------------------------------------------------- request
 
 const BASE = '/api/v1'
 
-async function send(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
+async function send(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   // W4: anything that changes state says so. A GET needs nothing.
   if (method !== 'GET') headers['X-PBL-Request'] = '1'
@@ -476,6 +493,17 @@ export async function getPushKey(): Promise<string> {
 
 export const postSubscribe = (subscription: PushSubscriptionJson): Promise<void> => post('/push/subscribe', subscription)
 
+export const getLifePlan = (signal?: AbortSignal): Promise<LifePlanSnapshot> => getJson('/life-plan', readLifePlan, signal)
+
+/** Saves over version `base` (0: nothing saved) and returns the new version. */
+export async function putLifePlan(base: number, plan: object, signal?: AbortSignal): Promise<{ version: number }> {
+  return { version: version(obj(await readJson(await send('PUT', `/life-plan?version=${base}`, plan, signal)))) }
+}
+
+export async function deleteLifePlan(base: number, signal?: AbortSignal): Promise<void> {
+  await send('DELETE', `/life-plan?version=${base}`, undefined, signal)
+}
+
 // ------------------------------------------------------------------------------------------------------ the seam
 
 /**
@@ -503,6 +531,9 @@ export interface Gateway {
   enrollVerify(code: string, credential: unknown): Promise<void>
   getPushKey(): Promise<string>
   postSubscribe(subscription: PushSubscriptionJson): Promise<void>
+  getLifePlan(signal?: AbortSignal): Promise<LifePlanSnapshot>
+  putLifePlan(base: number, plan: object, signal?: AbortSignal): Promise<{ version: number }>
+  deleteLifePlan(base: number, signal?: AbortSignal): Promise<void>
 }
 
 export const httpGateway: Gateway = {
@@ -524,6 +555,9 @@ export const httpGateway: Gateway = {
   enrollVerify,
   getPushKey,
   postSubscribe,
+  getLifePlan,
+  putLifePlan,
+  deleteLifePlan,
 }
 
 /** The response readers, so the in-memory adapter answers through the same checks as the HTTP one. */
@@ -535,4 +569,5 @@ export const readers = {
   fills: readFills,
   contribution: readContribution,
   log: readLog,
+  lifePlan: readLifePlan,
 }

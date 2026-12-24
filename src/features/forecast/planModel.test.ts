@@ -133,6 +133,18 @@ describe('the lists', () => {
     expect(nextId('e', [])).toBe('e1')
   })
 
+  it('gives an unused id after one written by hand, however large its number', () => {
+    for (const odd of ['a1e300', 'a9007199254740993', 'a1e3', 'aInfinity', 'a0x10']) {
+      const items = [{ id: odd }]
+      for (let i = 0; i < 3; i++) {
+        const id = nextId('a', items)
+        expect(id).toMatch(/^a\d{1,10}$/)
+        expect(items.map((item) => item.id)).not.toContain(id)
+        items.push({ id })
+      }
+    }
+  })
+
   it('places an engine refusal at the field it names', () => {
     expect(failureKey('assets[0].growth.weights', filled)).toBe(fieldKey('asset', 'a1', 'portfolio'))
     expect(failureKey('incomes[0].to', filled)).toBe(fieldKey('income', 'i1', 'to'))

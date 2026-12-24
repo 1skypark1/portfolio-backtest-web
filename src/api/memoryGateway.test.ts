@@ -30,6 +30,8 @@ const cases: [string, () => unknown, unknown][] = [
   ['fills/summary', () => readers.fills(rawExamples.fills), rawExamples.fills],
   ['contribution', () => readers.contribution(rawExamples.contribution), rawExamples.contribution],
   ['log', () => readers.log(rawExamples.log), rawExamples.log],
+  ['life-plan', () => readers.lifePlan(rawExamples.lifePlan), rawExamples.lifePlan],
+  ['life-plan (none)', () => readers.lifePlan(rawExamples.lifePlanNone), rawExamples.lifePlanNone],
 ]
 
 describe('the readers and the canonical examples', () => {
