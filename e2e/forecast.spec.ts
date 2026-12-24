@@ -437,3 +437,28 @@ test('says on the first line that the search failed, and drops that once the pla
   await expect(earliest(page)).toHaveText(found!, { timeout: 30_000 })
   await expect(page.getByTestId('forecast-search').getByRole('alert')).toHaveCount(0)
 })
+
+for (const viewport of [VIEWPORTS[0], VIEWPORTS[1]]) {
+  test(`does not move the chart when the retirement answer arrives at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await page.goto('/')
+    await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    let asked = 0
+    await page.route('**/*.wasm', async (route) => {
+      asked += 1
+      if (asked > 1) await held
+      await route.fallback()
+    })
+    await page.getByTestId('tab-forecast').click()
+    await fillPlan(page)
+    await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+    await expect(earliest(page)).toHaveText('찾는 중')
+    const chart = page.getByTestId('forecast-chart')
+    const before = (await chart.boundingBox())!
+    release()
+    await expect(earliest(page)).toContainText('세', { timeout: 60_000 })
+    expect((await chart.boundingBox())!.y).toBe(before.y)
+  })
+}
