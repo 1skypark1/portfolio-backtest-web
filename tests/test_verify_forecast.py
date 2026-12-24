@@ -348,3 +348,40 @@ def test_differences_holds_money_to_a_hundredth_of_a_won_and_counts_exactly() ->
     far = {"investmentKrw": {"p50": 100.02}, "rows": [{"step": 2, "priceLevel": 1.0 + 5e-9}], "warnings": [{"code": "b"}]}
     assert len(differences(expected, far)) == 4
     assert differences(expected, near, subset=False) != []
+
+
+# ---------------------------------------------------------------- inputs that must be refused, not crash
+
+HUGE = 10**400  # a JSON integer no f64 can hold
+
+
+@pytest.mark.parametrize("changes,reason,path", [
+    ([change(f"{GROWTH}.weights.A", HUGE)], "invalid_weights", "assets[0].growth.weights"),
+    ([change("cash.amountKrw", HUGE)], "invalid_plan", "cash.amountKrw"),
+    ([change("currentAge", HUGE)], "invalid_plan", "currentAge"),
+    ([change(f"{GROWTH}.rebalance", {"kind": "band", "bandPct": HUGE, "policy": "full"})], "invalid_rule", "assets[0].growth.rebalance"),
+    ([change(f"{GROWTH}.rebalance", {"kind": "interval", "months": HUGE})], "invalid_rule", "assets[0].growth.rebalance"),
+    ([change(f"{GROWTH}.bounds", {"A": {"maxPct": HUGE}})], "invalid_bounds", "assets[0].growth.bounds"),
+    # full-width digits are not a calendar month
+    ([change("asOf", "20２6-12")], "invalid_plan", "asOf"),
+], ids=["weight", "money", "age", "band", "interval", "bounds", "asOf"])
+def test_an_unreadable_value_is_refused(changes: list, reason: str, path: str) -> None:
+    plan = life_plan()
+    for apply in changes:
+        apply(plan)
+    result = run_forecast(synthetic_dataset(), plan, {"paths": 2, "seed": 1})
+    assert (result["status"], result["reason"], result["path"]) == ("failure", reason, path)
+
+
+@pytest.mark.parametrize("path,value", [
+    ("riskFree", [1]),
+    ("fx", [1]),
+    ("cpi", [1]),
+    ("assets.A.segments.0", None),
+    ("assets.A.returns.1", HUGE),
+], ids=["riskFree", "fx", "cpi", "segment", "return"])
+def test_a_misshapen_dataset_is_a_failure(path: str, value) -> None:
+    dataset = copy.deepcopy(synthetic_dataset())
+    change(path, value)(dataset)
+    result = run_forecast(dataset, life_plan(), {"paths": 2, "seed": 1})
+    assert (result["status"], result["reason"], result["path"]) == ("failure", "invalid_dataset", None)

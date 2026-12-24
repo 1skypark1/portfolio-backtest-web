@@ -52,9 +52,18 @@ class Failure(Exception):
 
 
 def is_number(value: Any) -> bool:
+    """A finite f64. A JSON integer too large for one is not a number here."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
-    return isinstance(value, int) or math.isfinite(value)
+    return abs(value) <= sys.float_info.max
+
+
+def refusal(check: Callable[..., str | None], *args: Any) -> str | None:
+    """A check of the backtest calculator. It raises on shapes and integers it does not expect; that is a refusal too."""
+    try:
+        return check(*args)
+    except (AttributeError, KeyError, TypeError, OverflowError) as error:
+        return f"unreadable: {error}"
 
 
 def is_whole(value: Any) -> bool:
@@ -203,12 +212,12 @@ def check_growth(value: Any, path: str, dataset: dict) -> None:
 
     rule = value.get("rebalance")
     where = f"{path}.rebalance"
-    error = rule_error(rule)
+    error = refusal(rule_error, rule)
     require(error is None, where, error or "", "invalid_rule")
     extra = {"calendar": ("period",), "interval": ("months",), "band": ("bandPct", "policy"), "composite": ("bandPct", "policy")}
     require(set(rule) <= {"kind", *extra.get(rule["kind"], ())}, where, "unknown key in the rule", "invalid_rule")
 
-    error = bounds_error(value, held)
+    error = refusal(bounds_error, value, held)
     require(error is None, f"{path}.bounds", error or "", "invalid_bounds")
 
     for key in value:
@@ -219,7 +228,7 @@ def check_plan(plan: dict, dataset: dict) -> None:
     """10.4 step 4, in the declared order of 10.2."""
 
     def as_of(value: Any, path: str) -> None:
-        require(isinstance(value, str) and re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", value) is not None, path, "not YYYY-MM")
+        require(isinstance(value, str) and re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", value) is not None, path, "not YYYY-MM")
         require("2000-01" <= value <= "2100-12", path, "outside 2000-01..2100-12")
 
     def end_age(value: Any, path: str) -> None:
@@ -803,7 +812,7 @@ def all_finite(value: Any) -> bool:
 def run_forecast(dataset: Any, plan: Any, options: Any) -> dict[str, Any]:
     """CONTRACT 10: the whole outcome, a result or the first failure in the order of 10.4."""
     try:
-        error = dataset_error(dataset)
+        error = refusal(dataset_error, dataset)
         if error is not None:
             raise Failure("invalid_dataset", None, error)
         check_options(options)
