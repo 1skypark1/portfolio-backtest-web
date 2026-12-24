@@ -3,6 +3,7 @@
 import { logAxisBounds } from '../../components/charts/dataZones'
 import type { Bands, ForecastResult, ForecastRow, Growth, LifePlan, Probability, RetirementSearch } from '../../engine/forecastTypes'
 import { sharePct } from '../../lib/format'
+import { firstStepOf } from './planModel'
 
 export type Unit = 'real' | 'nominal'
 
@@ -106,14 +107,14 @@ export const earliestText = ({ earliestAge, thresholdPct }: RetirementSearch, cu
 export function hasIndependenceBasis({ currentAge, currentAgeMonths, endAge, expenses }: Pick<LifePlan, 'currentAge' | 'currentAgeMonths' | 'endAge' | 'expenses'>): boolean {
   const months = 12 * currentAge + currentAgeMonths
   const steps = 12 * endAge - months
-  const firstStepOf = (age: number) => 12 * age - months + 1
+  const stepOf = (age: number) => firstStepOf(age, months)
   // The step after point t is judged as if retirement started there, so a retirement bound never leaves it out at the start
   // and always leaves it out at the end.
   return expenses.some(
     ({ monthlyKrw, from, to }) =>
       monthlyKrw > 0 &&
       to !== 'retirement' &&
-      Math.max(1, typeof from === 'number' ? firstStepOf(from) : 1) < Math.min(steps + 1, typeof to === 'number' ? firstStepOf(to) : steps + 1),
+      Math.max(1, typeof from === 'number' ? stepOf(from) : 1) < Math.min(steps + 1, typeof to === 'number' ? stepOf(to) : steps + 1),
   )
 }
 

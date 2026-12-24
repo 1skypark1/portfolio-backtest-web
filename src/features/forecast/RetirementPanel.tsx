@@ -150,7 +150,7 @@ export function IndependencePanel({ fi, lowered, plan }: { fi: FinancialIndepend
         </div>
       ) : (
         <p className="note" data-testid="forecast-fi-nobasis">
-          지출이 없어 연 지출의 배수라는 기준이 없습니다. 지출을 적으면 언제 닿는지 봅니다.
+          은퇴 뒤에 나가는 지출이 없어 연 지출의 배수라는 기준이 없습니다. 은퇴 뒤의 지출을 적으면 언제 닿는지 봅니다.
         </p>
       )}
     </section>

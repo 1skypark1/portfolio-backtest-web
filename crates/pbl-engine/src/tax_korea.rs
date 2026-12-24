@@ -39,52 +39,6 @@ pub fn realized_gain(holdings: &[f64], basis: &[f64], weights: &[f64], v: f64, k
     gain
 }
 
-/// The value left after trading to `weights` when the trades' costs and the tax on the realised gain come out of it:
-/// solves `V' = V - c * sum|w_a V' - h_a| - tax(V')` with `tax(V') = (f(X + gain(V')) - f(X)) / kappa`.
-///
-/// The residual `R(v) = V - cost(v) - tax(v) - v` is strictly decreasing while `c + rate < 1`, but the root can lie
-/// above `V` when a loss sale refunds tax, so the bracket is `[0, V + f(X) / kappa]` (the refund never exceeds the tax
-/// already paid this year). Plain bisection: a fixed-point iteration can fail to converge for a large loss.
-#[allow(clippy::too_many_arguments)]
-pub fn post_trade_value(
-    total: f64,
-    holdings: &[f64],
-    basis: &[f64],
-    weights: &[f64],
-    cost_rate: f64,
-    kappa: f64,
-    rate: f64,
-    deduction_krw: f64,
-    x: f64,
-) -> f64 {
-    if cost_rate == 0.0 && rate == 0.0 {
-        return total;
-    }
-    let paid_before = gain_tax(rate, deduction_krw, x);
-    let f = |v: f64| {
-        let traded: f64 = (0..holdings.len())
-            .map(|a| (weights[a] * v - holdings[a]).abs())
-            .sum();
-        let gain = realized_gain(holdings, basis, weights, v, kappa);
-        let tax = (gain_tax(rate, deduction_krw, x + gain) - paid_before) / kappa;
-        total - cost_rate * traded - tax - v
-    };
-    let mut low = 0.0;
-    let mut high = total + paid_before / kappa;
-    for _ in 0..300 {
-        let mid = 0.5 * (low + high);
-        if mid <= low || mid >= high {
-            break;
-        }
-        if f(mid) > 0.0 {
-            low = mid;
-        } else {
-            high = mid;
-        }
-    }
-    0.5 * (low + high)
-}
-
 /// What happened to the positions on one trading day, for the FIFO reference columns (interpretation 16). All
 /// per-asset vectors are in engine units and aligned with the held assets; `row` is the day offset from the start.
 #[derive(Debug, Clone, PartialEq)]
@@ -200,7 +154,11 @@ impl KoreaState {
         record.paid[a] = paid;
     }
 
-    /// The value after a trade to `weights` (see [`post_trade_value`]), with this year's running gain.
+    /// Solves `V' = V - c * sum|w_a V' - h_a| - tax(V')` with `tax(V') = (f(X + gain(V')) - f(X)) / kappa`.
+    ///
+    /// The residual `R(v) = V - cost(v) - tax(v) - v` is strictly decreasing while `c + rate < 1`, but the root can lie
+    /// above `V` when a loss sale refunds tax, so the bracket is `[0, V + f(X) / kappa]` (the refund never exceeds the
+    /// tax already paid this year). Plain bisection: a fixed-point iteration can fail to converge for a large loss.
     pub fn solve(
         &self,
         total: f64,
@@ -209,17 +167,32 @@ impl KoreaState {
         cost_rate: f64,
         kappa: f64,
     ) -> f64 {
-        post_trade_value(
-            total,
-            holdings,
-            &self.basis,
-            weights,
-            cost_rate,
-            kappa,
-            self.params.rate,
-            self.params.deduction_krw,
-            self.x,
-        )
+        if cost_rate == 0.0 && self.params.rate == 0.0 {
+            return total;
+        }
+        let paid_before = self.tax_of(self.x);
+        let f = |v: f64| {
+            let traded: f64 = (0..holdings.len())
+                .map(|a| (weights[a] * v - holdings[a]).abs())
+                .sum();
+            let gain = realized_gain(holdings, &self.basis, weights, v, kappa);
+            let tax = (self.tax_of(self.x + gain) - paid_before) / kappa;
+            total - cost_rate * traded - tax - v
+        };
+        let mut low = 0.0;
+        let mut high = total + paid_before / kappa;
+        for _ in 0..300 {
+            let mid = 0.5 * (low + high);
+            if mid <= low || mid >= high {
+                break;
+            }
+            if f(mid) > 0.0 {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        0.5 * (low + high)
     }
 
     /// Books a sale event of `date_year`: returns `(realised won, tax won)` and moves the year's running gain.

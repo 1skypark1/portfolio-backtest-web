@@ -150,7 +150,7 @@ export interface FinancialIndependence {
 }
 
 /** The tax one path paid over all its steps, as percentiles over the paths; the kinds need not add up to the total. */
-export interface TaxTotals {
+export interface TaxPaid {
   withholdingKrw: Bands
   capitalGainsTaxKrw: Bands
   pensionTaxKrw: Bands
@@ -162,7 +162,7 @@ export interface ForecastRun {
   rows: ForecastRow[]
   fi: FinancialIndependence
   /** Only when the plan has `tax`. */
-  tax?: { nominal: TaxTotals; real: TaxTotals }
+  tax?: { nominal: TaxPaid; real: TaxPaid }
   /** Only with `retirementSearch`. */
   retirement?: RetirementSearch
 }

@@ -348,6 +348,9 @@ function taxOf({ on, capitalGainsPct, deductionKrw, withholdingPct, pensionPct }
   return { tax: { capitalGainsPct, deductionKrw, withholdingPct, pensionPct } }
 }
 
+/** The first step that starts at `age`, for someone `months` old now (CONTRACT 10.5). */
+export const firstStepOf = (age: number, months: number): number => 12 * age - months + 1
+
 /**
  * Whether the engine would count the item in no month of the plan (10.4): the range is over already, starts after the end
  * age, or retirement leaves it empty. The contract takes that without complaint, so the screen says it, since a spending
@@ -362,9 +365,8 @@ export function neverApplies(item: FlowDraft, form: Pick<ForecastForm, 'currentA
   if (from.mode === 'age' && to.mode === 'age' && from.age !== null && to.age !== null && to.age <= from.age) return false
 
   const months = 12 * currentAge + currentAgeMonths
-  const firstStepOf = (age: number) => 12 * age - months + 1
-  const retirement = Math.max(1, firstStepOf(retirementAge))
-  const step = (bound: BoundDraft) => (bound.mode === 'retirement' ? retirement : bound.mode === 'age' && bound.age !== null ? firstStepOf(bound.age) : null)
+  const retirement = Math.max(1, firstStepOf(retirementAge, months))
+  const step = (bound: BoundDraft) => (bound.mode === 'retirement' ? retirement : bound.mode === 'age' && bound.age !== null ? firstStepOf(bound.age, months) : null)
   const first = Math.max(1, step(from) ?? 1)
   let last = Math.min(12 * endAge - months, (step(to) ?? Infinity) - 1)
   if (item.kind === 'work') last = Math.min(last, retirement - 1)

@@ -12,7 +12,7 @@ use super::input::{AgeBound, Flow, Growth, Item, Options, Plan, Tax};
 use super::material::{Factors, block_start};
 use super::{
     AgeSuccess, FinancialIndependence, ForecastFailure, ForecastFailureReason as Reason,
-    RetirementSearch, Row, Run, TaxPaid, TaxTotals, Trace, TraceStep, stats,
+    RetirementSearch, Row, Run, RunTax, TaxPaid, Trace, TraceStep, stats,
 };
 use crate::simulate::Rule;
 use crate::tax_korea::{gain_tax, realized_gain};
@@ -485,8 +485,8 @@ impl TaxValues {
         self.total.push(paid.total());
     }
 
-    fn bands(&mut self) -> TaxTotals {
-        TaxTotals {
+    fn bands(&mut self) -> TaxPaid {
+        TaxPaid {
             withholding_krw: stats::bands(&mut self.withholding),
             capital_gains_tax_krw: stats::bands(&mut self.gains),
             pension_tax_krw: stats::bands(&mut self.pension),
@@ -496,7 +496,7 @@ impl TaxValues {
 }
 
 /// Every number the run hands back (10.4 step 7). Path states that no percentile or record shows are not looked at.
-fn is_finite(rows: &[Row], tax: Option<&TaxPaid>, traces: &[Trace]) -> bool {
+fn is_finite(rows: &[Row], tax: Option<&RunTax>, traces: &[Trace]) -> bool {
     let finite = |values: &[f64]| values.iter().all(|v| v.is_finite());
     let bands = |b: &stats::Bands| finite(&[b.p5, b.p25, b.p50, b.p75, b.p95]);
     rows.iter().all(|r| {
@@ -1013,7 +1013,7 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
             }
         })
         .collect();
-    let tax = taxes.map(|[mut nominal, mut real]| TaxPaid {
+    let tax = taxes.map(|[mut nominal, mut real]| RunTax {
         nominal: nominal.bands(),
         real: real.bands(),
     });

@@ -157,7 +157,7 @@ pub struct FinancialIndependence {
 /// kinds need not add up to the percentile of the total.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TaxTotals {
+pub struct TaxPaid {
     pub withholding_krw: Bands,
     pub capital_gains_tax_krw: Bands,
     pub pension_tax_krw: Bands,
@@ -166,9 +166,9 @@ pub struct TaxTotals {
 
 /// The tax paid, in nominal won and in today's money.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct TaxPaid {
-    pub nominal: TaxTotals,
-    pub real: TaxTotals,
+pub struct RunTax {
+    pub nominal: TaxPaid,
+    pub real: TaxPaid,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -178,7 +178,7 @@ pub struct Run {
     pub fi: FinancialIndependence,
     /// Only when the plan has `tax`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub tax: Option<TaxPaid>,
+    pub tax: Option<RunTax>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub retirement: Option<RetirementSearch>,
     #[serde(skip_serializing_if = "Option::is_none")]
