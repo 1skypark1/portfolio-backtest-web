@@ -424,3 +424,101 @@ test('an exported file imports to the same result, and a wrong or newer file cha
   await expectNothingKept(one)
   await expectNothingKept(other)
 })
+
+// ---------------------------------------------------------------------------------------- 계좌에서 가져오기 (issue #139)
+
+/** The fake broker of the service: SPY 10 at $500, QQQ 5 at $430, TLT 20 at $95, $1,000 and ₩500,000 cash, 1,380.50. */
+const ACCOUNT_KRW = '13,874,025'
+
+/** Presses the button until the gateway has had its first look at the account. */
+async function openImport(page: Page): Promise<void> {
+  await expect(async () => {
+    const cancel = page.getByTestId('fc-account-cancel')
+    if (await cancel.count()) await cancel.click()
+    await page.getByTestId('fc-account-open').click()
+    await expect(page.getByTestId('fc-account-amount')).toBeVisible({ timeout: 2_000 })
+  }).toPass({ timeout: 30_000 })
+}
+
+test('without a login the import button says a login is needed and asks the gateway for no account', async () => {
+  const { page } = await device()
+  const asked: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('/api/v1/account')) asked.push(request.url())
+  })
+  await openForecast(page)
+  await expect(page.getByTestId('fc-account-login')).toHaveText('계좌에서 가져오기(로그인 필요)')
+  await page.getByTestId('fc-account-login').click()
+  await expect(page.getByTestId('login-button')).toBeVisible()
+  expect(asked).toEqual([])
+})
+
+test('the account fills the investments only after a confirm, by reading alone, and a logout takes the preview away', async () => {
+  const one = await device()
+  await logIn(one.page)
+  await openForecast(one.page)
+  await fillPlan(one.page)
+  await type(one.page, 'fc-cash', '222222222')
+  await save(one.page)
+  const sent: string[] = []
+  one.page.on('request', (request) => {
+    const { pathname } = new URL(request.url())
+    if (pathname.startsWith('/api/')) sent.push(`${request.method()} ${pathname}`)
+  })
+
+  await openImport(one.page)
+  await expect(one.page.getByTestId('fc-account-amount')).toHaveText(`₩${ACCOUNT_KRW}`)
+  await expect(one.page.getByTestId('fc-account-asof')).toContainText('한국 시간')
+  await expect(one.page.getByTestId('fc-account-asof')).toContainText('$10,050.00, 환율 1380.50')
+  await expect(one.page.getByTestId('fc-account-effect')).toContainText('₩123,456,789을 덮어씁니다')
+  await expect(one.page.getByTestId('fc-account-no-weights')).toContainText('TLT')
+  await expect(one.page.getByTestId('fc-account-basis')).toContainText('직접 넣으세요')
+  // nothing has changed yet
+  await expect(amount(one.page)).toHaveValue('123,456,789')
+  await expect(status(one.page)).toHaveText('저장됨')
+
+  await one.page.getByTestId('fc-account-confirm').click()
+  await expect(amount(one.page)).toHaveValue(ACCOUNT_KRW)
+  await expect(one.page.getByTestId('fc-cash')).toHaveValue('222,222,222')
+  await expect(state(one.page)).toHaveAttribute('data-state', 'unsaved')
+  expect(sent.length).toBeGreaterThan(0)
+  expect(sent.filter((line) => !line.startsWith('GET '))).toEqual([])
+  expect(gateway.savedPlan()).not.toContain('13874025')
+
+  await save(one.page)
+  await openImport(one.page)
+  await logOut(one.page)
+  await openForecast(one.page)
+  await expect(one.page.getByTestId('fc-account-preview')).toHaveCount(0)
+  await expect(one.page.getByTestId('fc-account-login')).toBeVisible()
+  expect(await onScreen(one.page)).not.toContain(ACCOUNT_KRW)
+  await expectNothingKept(one)
+})
+
+test('the weights of the account can be taken too, and the forecast computes with them', async () => {
+  // the service's account holds a bond ETF the dataset lacks; here the answer is one the dataset can run
+  const context = await browser.newContext({ baseURL: ORIGIN, viewport: { width: 1180, height: 900 }, serviceWorkers: 'block' })
+  const page = await context.newPage()
+  await addVirtualAuthenticator(page)
+  await page.route('**/api/v1/account', (route) =>
+    route.fulfill({
+      json: {
+        asOf: new Date().toISOString(), stale: true, totalUsd: '4000.00', totalKrw: '5522000.00', fxUsdKrw: '1380.50', cashUsd: '1000.00', cashKrw: '0.00', curve: [],
+        positions: [['SPY', '2000.00'], ['QQQ', '1000.00']].map(([symbol, valueUsd]) => ({
+          symbol, qty: 1, priceUsd: valueUsd, valueUsd, weightPct: 0, targetPct: 0, lowerPct: 0, upperPct: 0, band: 'untracked',
+        })),
+      },
+    }),
+  )
+  await page.goto('/')
+  await logIn(page)
+  await openForecast(page)
+  await fillPlan(page)
+  await openImport(page)
+  await expect(page.getByTestId('fc-account-stale')).toBeVisible()
+  await page.getByTestId('fc-account-preview').getByText('비중도 가져오기').click()
+  await page.getByTestId('fc-account-confirm').click()
+  await expect(page.getByTestId('fc-asset-a1-portfolio-copy')).toContainText('SPY 66.67% · QQQ 33.33%')
+  await expect(amount(page)).toHaveValue('5,522,000')
+  await successLine(page)
+})

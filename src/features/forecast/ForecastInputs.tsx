@@ -1,7 +1,7 @@
 // The input panel: the ages, and the lists of incomes, expenses and assets that make up the life plan. Every list can be
 // added to, edited and deleted here; the reasons a value cannot be used are shown under the field it belongs to.
 
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import { HelpTip } from '../../components/HelpTip'
 import { NumberField, SelectField, StatusIcon, Switch } from '../../components/controls'
 import type { LabPortfolios } from '../../state/types'
@@ -46,6 +46,8 @@ interface Props {
   errors: FieldErrors
   lab: LabPortfolios | null
   choices: readonly AssetChoice[]
+  /** 계좌에서 가져오기, at the top of the assets. */
+  accountImport?: ReactNode
 }
 
 const FIXED_WARNING = '고정 수익률은 오르내림이 빠져 위험이 작게 보입니다.'
@@ -63,7 +65,7 @@ const GROWTH_KINDS: readonly { id: GrowthKind; label: string }[] = [
   { id: 'fixed', label: '고정 수익률(예금 등)' },
 ]
 
-export function Inputs({ form, onChange, errors, lab, choices }: Props) {
+export function Inputs({ form, onChange, errors, lab, choices, accountImport }: Props) {
   const tickerOf = (id: string) => choices.find((c) => c.id === id)?.ticker ?? id
   const investments = form.assets.filter((a) => a.kind === 'investment')
   const list =
@@ -162,6 +164,7 @@ export function Inputs({ form, onChange, errors, lab, choices }: Props) {
             ]}
           />
         </h2>
+        {accountImport}
         {form.assets.map((item) => (
           <AssetCard
             key={item.id}
