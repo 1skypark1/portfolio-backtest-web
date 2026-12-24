@@ -5,8 +5,9 @@ import { describe, expect, it } from 'vitest'
 import { readers, type Account, type Status } from '../../api/gateway'
 import { screenText } from '../../test-support/screenText'
 import { rawExamples } from '../../test-support/gatewayExamples'
+import { applyImport, readValuation } from './accountImport'
 import { AccountImport, ImportPreview } from './AccountImport'
-import { newAsset, type ForecastForm } from './planModel'
+import { newAsset, type AssetDraft, type ForecastForm } from './planModel'
 import { FULL_FORM } from './planSample.testkit'
 import type { Link } from './planSync'
 
@@ -70,6 +71,28 @@ describe('the preview before anything changes', () => {
     expect(halted).toContain('OWNER_HALT — 폰이나 Mac에서 정지함')
   })
 
+  it('says once that the values are the last read ones, when the account is both old and halted', () => {
+    const text = preview({ account: { stale: true }, status: { ...status, halted: true, haltCodes: ['OWNER_HALT'], haltedBy: 'owner-phone' } })
+    expect(text).toContain('계좌 값이 오래됐습니다.')
+    expect(text).toContain('거래가 정지된 상태입니다.')
+    expect(text.split('마지막으로 읽은 값입니다.')).toHaveLength(2)
+  })
+
+  it('shows a halt although the value is not known', () => {
+    const halted: Status = { ...status, halted: true, haltCodes: ['OWNER_HALT'], haltedBy: 'owner-mac' }
+    const neverRead = preview({ account: { asOf: null, stale: true, totalKrw: '0.00' }, status: halted })
+    expect(neverRead).toContain('거래가 정지된 상태입니다. 정지한 쪽: Mac')
+    expect(neverRead).toContain('OWNER_HALT — 폰이나 Mac에서 정지함')
+    // nothing has been read, so nothing is an old or a last read value
+    expect(neverRead).not.toContain('마지막으로 읽은 값')
+    expect(neverRead).not.toContain('오래됐습니다')
+
+    const noValue = preview({ account: { stale: true, fxUsdKrw: '0.00' }, status: halted })
+    expect(noValue).toContain('평가액을 알 수 없습니다')
+    expect(noValue).toContain('거래가 정지된 상태입니다.')
+    expect(noValue).toContain('계좌 값이 오래됐습니다.')
+  })
+
   it('warns when the plan states another month', () => {
     expect(preview()).toContain('이 인생 계획의 금액은 2026-11 말 기준입니다. 가져오는 값은 2000-01의 값입니다.')
     // a plan that states no month is the current one, and here the read is of that month
@@ -81,6 +104,115 @@ describe('the preview before anything changes', () => {
     expect(text).toContain('평가액을 모릅니다')
     expect(text).not.toContain('넣기')
     expect(text).not.toContain('₩0')
+  })
+})
+
+// Ticket #139: what 「비중도 가져오기」 changes is said before it is confirmed. Each row takes the form through `applyImport`,
+// lists every field that came out different, and expects a sentence of the preview for each of them and for no other.
+describe('every field the import changes is in the preview', () => {
+  const made: Account = {
+    ...account,
+    positions: [['SPY', '2000.00'], ['AAA', '1000.00']].map(([symbol, valueUsd]) => ({ ...account.positions[0]!, symbol: symbol!, valueUsd: valueUsd! })),
+  }
+  const AFTER = 'SPY 66.67% · AAA 33.33%'
+  const rule = { kind: 'band' as const, bandPct: 5, policy: 'full' as const }
+  const owned = { name: '내 배분', weights: { SPY: 100 }, rebalance: rule, bounds: { SPY: { minPct: 10, maxPct: 70 }, AAA: { maxPct: 40 } } }
+  const item = (patch: Partial<AssetDraft>): ForecastForm => ({ ...FULL_FORM, assets: [{ ...newAsset([], 'investment'), name: '내 투자', amountKrw: 5000, ...patch }] })
+  const AMOUNT = '「내 투자」의 지금 값 ₩5,000을 덮어씁니다.'
+  const NAME = '「계좌 보유 비중」'
+  const NONE = '리밸런싱 규칙은 “리밸런싱 없음”입니다.'
+  const LOST = '종목별 상하한(SPY 10% 이상 70% 이하, AAA 40% 이하)은 지워집니다.'
+  const fresh = { 'portfolio.name': NAME, 'portfolio.weights': AFTER, 'portfolio.rebalance': NONE }
+
+  const flat = (asset: AssetDraft): Record<string, unknown> => {
+    const { portfolio, ...rest } = asset
+    return { ...rest, ...Object.fromEntries(Object.entries(portfolio ?? {}).map(([key, value]) => [`portfolio.${key}`, value])) }
+  }
+  const changed = (before: ForecastForm, after: ForecastForm): string[] => {
+    const rest = Object.keys({ ...before, ...after }).filter((key) => key !== 'assets' && JSON.stringify(before[key as keyof ForecastForm]) !== JSON.stringify(after[key as keyof ForecastForm]))
+    const assets = after.assets.flatMap((next) => {
+      const old = before.assets.find((a) => a.id === next.id)
+      if (!old) return ['new item']
+      const [a, b] = [flat(old), flat(next)]
+      return Object.keys({ ...a, ...b }).filter((key) => JSON.stringify(a[key]) !== JSON.stringify(b[key]))
+    })
+    return [...rest, ...assets].sort()
+  }
+
+  it.each<[string, ForecastForm, Record<string, string>, boolean?]>([
+    [
+      'a fixed rate',
+      item({ growthKind: 'fixed', ratePct: 3 }),
+      { amountKrw: AMOUNT, growthKind: '굴리는 방식이 고정 수익률 3%/년에서 포트폴리오로 바뀝니다. 고정 수익률은 더 쓰지 않습니다.', ...fresh },
+    ],
+    [
+      'a fixed rate not typed yet',
+      item({ growthKind: 'fixed' }),
+      { amountKrw: AMOUNT, growthKind: '굴리는 방식이 고정 수익률(아직 안 적음)에서 포트폴리오로 바뀝니다.', ...fresh },
+    ],
+    [
+      'a proxy ETF',
+      item({ growthKind: 'proxy', proxyId: 'SPY' }),
+      { amountKrw: AMOUNT, growthKind: '굴리는 방식이 대체 ETF SPY에서 포트폴리오로 바뀝니다. 대체 ETF는 더 쓰지 않습니다.', ...fresh },
+    ],
+    [
+      'a proxy not chosen yet',
+      item({ growthKind: 'proxy' }),
+      { amountKrw: AMOUNT, growthKind: '굴리는 방식이 대체 ETF(아직 안 고름)에서 포트폴리오로 바뀝니다.', ...fresh },
+    ],
+    [
+      'a fixed rate over a portfolio chosen earlier',
+      item({ growthKind: 'fixed', ratePct: 3, portfolio: owned }),
+      {
+        amountKrw: AMOUNT,
+        growthKind: '고정 수익률 3%/년에서 포트폴리오로 바뀝니다.',
+        'portfolio.name': '전에 골라 둔 포트폴리오 「내 배분」(SPY 100% · 허용범위 ±5%p, 전체 복원)을 덮어씁니다.',
+        'portfolio.weights': AFTER,
+        'portfolio.bounds': LOST,
+      },
+    ],
+    [
+      'a portfolio with bounds',
+      item({ portfolio: owned }),
+      { amountKrw: AMOUNT, 'portfolio.name': '지금 비중 「내 배분」(SPY 100% · 허용범위 ±5%p, 전체 복원)을 덮어씁니다.', 'portfolio.weights': AFTER, 'portfolio.bounds': LOST },
+    ],
+    [
+      'a portfolio not chosen yet',
+      item({}),
+      { amountKrw: AMOUNT, 'portfolio.name': '포트폴리오를 아직 고르지 않았습니다. 「계좌 보유 비중」', 'portfolio.weights': AFTER, 'portfolio.rebalance': NONE },
+    ],
+    [
+      'no amount yet',
+      item({ amountKrw: null }),
+      { amountKrw: '「내 투자」의 지금 금액에 넣습니다.', ...fresh },
+    ],
+    [
+      'no investment',
+      { ...FULL_FORM, assets: [{ ...newAsset([], 'pension'), amountKrw: 5 }], surplusAssetId: null },
+      { 'new item': `투자자산 항목을 새로 만들어 넣습니다. 포트폴리오 「계좌 보유 비중」(${AFTER} · 리밸런싱 없음)으로 굴립니다.` },
+    ],
+    ['the amount alone, over a fixed rate', item({ growthKind: 'fixed', ratePct: 3 }), { amountKrw: AMOUNT }, false],
+    ['the amount alone, over a portfolio with bounds', item({ portfolio: owned }), { amountKrw: AMOUNT }, false],
+  ])('%s', (_name, form, sentences, take = true) => {
+    const valuation = readValuation(made, CHOICES)
+    if (valuation.kind !== 'ready' || valuation.weights.kind !== 'ready') throw new Error('the made account is not readable')
+    const weights = take ? Object.fromEntries(valuation.weights.rows.map((r) => [r.assetId, r.weightPct])) : null
+    const after = applyImport(form, { targetId: null, amountKrw: valuation.amountKrw, weights })
+    expect(changed(form, after)).toEqual(Object.keys(sentences).sort())
+
+    const text = read(
+      renderToString(<ImportPreview account={made} status={running} form={form} planMonth="2000-01" choices={CHOICES} takeWeights={take} onCancel={() => {}} onConfirm={() => {}} />),
+    )
+    for (const [field, sentence] of Object.entries(sentences)) expect(text, field).toContain(sentence)
+    if (!take) expect(text).not.toContain('바뀝니다')
+  })
+
+  it('says that the cost basis a fixed rate left unused counts again', () => {
+    const form = item({ growthKind: 'fixed', ratePct: 3, costBasisKrw: 4000 })
+    const text = (take: boolean) =>
+      read(renderToString(<ImportPreview account={made} status={running} form={form} planMonth="2000-01" choices={CHOICES} takeWeights={take} onCancel={() => {}} onConfirm={() => {}} />))
+    expect(text(true)).toContain('지금 적은 취득가 합 ₩4,000은 그대로 둡니다. 고정 수익률에서는 쓰지 않던 이 값을 이제 세금 계산에 씁니다.')
+    expect(text(false)).not.toContain('이제 세금 계산에 씁니다')
   })
 })
 

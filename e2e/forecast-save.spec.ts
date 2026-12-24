@@ -485,10 +485,17 @@ test('the account fills the investments only after a confirm, by reading alone, 
   expect(sent.filter((line) => !line.startsWith('GET '))).toEqual([])
   expect(gateway.savedPlan()).not.toContain('13874025')
 
-  await expect(one.page.getByTestId('fc-account-added')).toHaveCount(1)
+  await expect(one.page.getByTestId('fc-account-added')).toContainText('저장은 「저장」을 눌러야 합니다.')
   await save(one.page)
   // nothing is left to remind of
   await expect(one.page.getByTestId('fc-account-added')).toHaveCount(0)
+
+  // taking the value that is saved already changes nothing, so there is nothing to save
+  await openImport(one.page)
+  await one.page.getByTestId('fc-account-confirm').click()
+  await expect(one.page.getByTestId('fc-account-added')).toContainText('직접 넣으세요')
+  await expect(status(one.page)).toHaveText('저장됨')
+  await expect(one.page.getByTestId('fc-account-added')).not.toContainText('「저장」')
 
   // the session ends under an open preview, with the tab still on screen
   await openImport(one.page)

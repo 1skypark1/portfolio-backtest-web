@@ -7,12 +7,15 @@ import type { Account, Status } from '../../api/gateway'
 import { errorText } from '../../api/gatewaySession'
 import { HelpTip } from '../../components/HelpTip'
 import { StatusIcon, SelectField, Switch } from '../../components/controls'
+import { weightText } from '../../lib/format'
 import { ruleLabel } from '../../lib/rules'
-import { codeLabel, HALTED_BY_LABEL } from '../account/labels'
+import type { Bounds } from '../../engine/types'
+import { haltedByText } from '../account/labels'
 import { kstLong, krw, usd } from '../account/money'
+import { HaltCodes } from '../account/parts'
 import { applyImport, importTarget, readValuation, type ImportChoice, type Valuation } from './accountImport'
 import { tickerIn, type AssetChoice } from './ForecastInputs'
-import { monthOf, portfolioSummary, type ForecastForm } from './planModel'
+import { monthOf, portfolioSummary, type AssetDraft, type ForecastForm, type PortfolioCopy } from './planModel'
 import type { Link } from './planSync'
 import { useAccountImport } from './useAccountImport'
 
@@ -96,7 +99,9 @@ export function AccountImport({ link, visible, form, planMonth, saved, choices, 
       ) : null}
       {added && !needsLogin ? (
         <p className="note" role="status" data-testid="fc-account-added">
-          계좌 평가액을 넣었습니다. {BASIS_TEXT} 저장은 「저장」을 눌러야 합니다.
+          계좌 평가액을 넣었습니다. {BASIS_TEXT}
+          {/* the same value as the saved one leaves nothing to save */}
+          {saved ? '' : ' 저장은 「저장」을 눌러야 합니다.'}
         </p>
       ) : null}
     </div>
@@ -111,20 +116,95 @@ const UNKNOWN_TEXT: Record<Extract<Valuation, { kind: 'unknown' }>['reason'], st
   'too-large': '평가액이 인생 계획이 담을 수 있는 금액(10조 원)을 넘습니다.',
 }
 
+/** The halt and the age of the values. `shown` says that there are values on screen to call the last read ones. */
+function AccountState({ account, status, shown }: { account: Account; status: Status; shown: boolean }) {
+  // nothing read yet is not an old value
+  const old = account.stale && account.asOf !== null
+  const lastRead = shown ? ' 마지막으로 읽은 값입니다.' : ''
+  return (
+    <>
+      {old ? (
+        <p className="note forecast-warning" data-testid="fc-account-stale">
+          <StatusIcon kind="warning" /> 계좌 값이 오래됐습니다.{lastRead}
+        </p>
+      ) : null}
+      {status.halted ? (
+        <div className="note forecast-warning" data-testid="fc-account-halted">
+          <p>
+            <StatusIcon kind="warning" /> 거래가 정지된 상태입니다.{old ? '' : lastRead} 정지한 쪽: {haltedByText(status.haltedBy)}
+          </p>
+          <HaltCodes codes={status.haltCodes} className="forecast-limits" />
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+const boundsText = (bounds: Record<string, Bounds>, tickerOf: (id: string) => string) =>
+  Object.entries(bounds)
+    .map(([id, { minPct, maxPct }]) =>
+      [tickerOf(id), minPct === undefined ? '' : `${weightText(minPct)}% 이상`, maxPct === undefined ? '' : `${weightText(maxPct)}% 이하`].filter(Boolean).join(' '),
+    )
+    .join(', ')
+
+const becomes = (copy: PortfolioCopy, tickerOf: (id: string) => string) => `「${copy.name}」(${portfolioSummary(copy, tickerOf)})`
+
+/** The way an item grows now, when it is not a portfolio, and what of it stops being used. */
+function otherGrowth(item: AssetDraft, tickerOf: (id: string) => string): { from: string; unused: string } {
+  if (item.growthKind === 'proxy') {
+    return item.proxyId === null ? { from: '대체 ETF(아직 안 고름)', unused: '' } : { from: `대체 ETF ${tickerOf(item.proxyId)}`, unused: ' 대체 ETF는 더 쓰지 않습니다.' }
+  }
+  return item.ratePct === null ? { from: '고정 수익률(아직 안 적음)', unused: '' } : { from: `고정 수익률 ${item.ratePct}%/년`, unused: ' 고정 수익률은 더 쓰지 않습니다.' }
+}
+
+/**
+ * What taking the weights does to an investment that is there already. `after` is what `applyImport` will write, so the
+ * sentences say the same thing as the confirm does.
+ */
+function WeightsEffect({ before, after, tickerOf }: { before: AssetDraft; after: PortfolioCopy; tickerOf: (id: string) => string }) {
+  const old = before.portfolio
+  const other = before.growthKind === 'portfolio' ? null : otherGrowth(before, tickerOf)
+  return (
+    <div data-testid="fc-account-rule">
+      {other ? (
+        <p className="note forecast-warning">
+          <StatusIcon kind="warning" /> 굴리는 방식이 {other.from}에서 포트폴리오로 바뀝니다.{other.unused}
+        </p>
+      ) : null}
+      <p className="note">
+        {old
+          ? `${other ? '전에 골라 둔 포트폴리오' : '지금 비중'} 「${old.name}」(${portfolioSummary(old, tickerOf)})을 덮어씁니다. `
+          : other
+            ? ''
+            : '포트폴리오를 아직 고르지 않았습니다. '}
+        {becomes(after, tickerOf)}이 됩니다.
+      </p>
+      {old?.bounds && Object.keys(old.bounds).length > 0 ? (
+        <p className="note forecast-warning">
+          <StatusIcon kind="warning" /> 「{old.name}」의 종목별 상하한({boundsText(old.bounds, tickerOf)})은 지워집니다.
+        </p>
+      ) : null}
+      <p className="note">리밸런싱 규칙은 “{ruleLabel(after.rebalance)}”입니다. 상하한은 가져오지 않습니다.</p>
+    </div>
+  )
+}
+
 interface PreviewProps {
   account: Account
   status: Status
   form: ForecastForm
   planMonth: string
   choices: readonly AssetChoice[]
+  /** Whether 「비중도 가져오기」 starts on. */
+  takeWeights?: boolean
   onCancel(): void
   onConfirm(choice: ImportChoice): void
 }
 
 /** What would go in, from the answers it is given. */
-export function ImportPreview({ account, status, form, planMonth, choices, onCancel, onConfirm }: PreviewProps) {
+export function ImportPreview({ account, status, form, planMonth, choices, takeWeights = false, onCancel, onConfirm }: PreviewProps) {
   const [chosenId, setChosenId] = useState<string | null>(null)
-  const [withWeights, setWithWeights] = useState(false)
+  const [withWeights, setWithWeights] = useState(takeWeights)
   const valuation = readValuation(account, choices)
   const tickerOf = tickerIn(choices)
   const investments = form.assets.filter((a) => a.kind === 'investment')
@@ -140,6 +220,7 @@ export function ImportPreview({ account, status, form, planMonth, choices, onCan
         <p className="note forecast-warning" data-testid="fc-account-unknown">
           <StatusIcon kind="warning" /> {UNKNOWN_TEXT[valuation.reason]}
         </p>
+        <AccountState account={account} status={status} shown={false} />
         <div className="forecast-actions">{cancel}</div>
       </div>
     )
@@ -149,6 +230,8 @@ export function ImportPreview({ account, status, form, planMonth, choices, onCan
   // a read with no time is unknown above, so there is one here
   const accountMonth = monthOf(new Date(account.asOf!))
   const shown = krw(String(amountKrw))
+  // the portfolio the confirm would write, taken from the same step that writes it
+  const after = taking ? importTarget(applyImport(form, { targetId: target?.id ?? null, amountKrw, weights: taking }), target?.id ?? null)!.portfolio! : null
   return (
     <div className="forecast-item" role="group" aria-label="계좌에서 가져올 값" data-testid="fc-account-preview">
       <p>
@@ -158,25 +241,7 @@ export function ImportPreview({ account, status, form, planMonth, choices, onCan
         {kstLong(account.asOf)} (한국 시간) 기준 · 평가액 {usd(account.totalUsd)}, 환율 {account.fxUsdKrw}로 게이트웨이가 원화로 바꾼 값 {krw(account.totalKrw)}
         {rounded ? '(1원 미만은 반올림해 넣습니다)' : ''}
       </p>
-      {account.stale ? (
-        <p className="note forecast-warning" data-testid="fc-account-stale">
-          <StatusIcon kind="warning" /> 계좌 값이 오래됐습니다. 마지막으로 읽은 값입니다.
-        </p>
-      ) : null}
-      {status.halted ? (
-        <div className="note forecast-warning" data-testid="fc-account-halted">
-          <p>
-            <StatusIcon kind="warning" /> 거래가 정지된 상태입니다. 마지막으로 읽은 값입니다. 정지한 쪽: {status.haltedBy ? (HALTED_BY_LABEL[status.haltedBy] ?? status.haltedBy) : '알 수 없음'}
-          </p>
-          <ul className="forecast-limits">
-            {status.haltCodes.map((code) => (
-              <li key={code}>
-                <code>{code}</code> {codeLabel(code) === code ? '' : `— ${codeLabel(code)}`}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      <AccountState account={account} status={status} shown />
       <p className="note" data-testid="fc-account-cash">
         달러 현금 {usd(account.cashUsd)}는 이 금액에 들어 있고, 원화 현금 {krw(account.cashKrw)}은 들어 있지 않습니다. 「현금」 칸{investments.length > 1 ? '과 다른 투자자산' : ''}은 바꾸지 않으니 같은 돈이 두 번 들어가지 않게 확인하세요.
       </p>
@@ -200,8 +265,8 @@ export function ImportPreview({ account, status, form, planMonth, choices, onCan
           : target.amountKrw === null
             ? `「${target.name}」의 지금 금액에 넣습니다.`
             : `「${target.name}」의 지금 값 ${krw(String(target.amountKrw))}을 덮어씁니다.`}
-{' '}
-        예금, 연금 등 다른 항목은 바꾸지 않습니다.
+
+        {target === null && after ? ` 포트폴리오 ${becomes(after, tickerOf)}으로 굴립니다.` : ''} 예금, 연금 등 다른 항목은 바꾸지 않습니다.
       </p>
       {weights.kind === 'ready' ? (
         <>
@@ -224,12 +289,7 @@ export function ImportPreview({ account, status, form, planMonth, choices, onCan
             />
             {weights.dropped.length > 0 ? ` ${weights.dropped.join(', ')}은 0.01%가 안 되어 뺍니다.` : ''}
           </p>
-          {taking ? (
-            <p className="note" data-testid="fc-account-rule">
-              {target?.growthKind === 'portfolio' && target.portfolio ? `지금 비중(${portfolioSummary(target.portfolio, tickerOf)})을 덮어씁니다. ` : ''}
-              리밸런싱 규칙은 “{ruleLabel(target?.portfolio?.rebalance ?? { kind: 'none' })}”입니다. 상하한은 가져오지 않습니다.
-            </p>
-          ) : null}
+          {target && after ? <WeightsEffect before={target} after={after} tickerOf={tickerOf} /> : null}
         </>
       ) : (
         <p className="note forecast-warning" data-testid="fc-account-no-weights">
@@ -247,6 +307,8 @@ export function ImportPreview({ account, status, form, planMonth, choices, onCan
       <p className="note" data-testid="fc-account-basis">
         {BASIS_TEXT}
         {target && target.costBasisKrw !== null ? ` 지금 적은 취득가 합 ${krw(String(target.costBasisKrw))}은 그대로 둡니다.` : ''}
+        {/* a fixed rate has no gain to tax (10.18 item 22); a portfolio has */}
+        {after && target?.growthKind === 'fixed' && target.costBasisKrw !== null && form.tax.on ? ' 고정 수익률에서는 쓰지 않던 이 값을 이제 세금 계산에 씁니다.' : ''}
       </p>
       <div className="forecast-actions">
         <button type="button" className="btn" data-testid="fc-account-confirm" onClick={() => onConfirm({ targetId: target?.id ?? null, amountKrw, weights: taking })}>
