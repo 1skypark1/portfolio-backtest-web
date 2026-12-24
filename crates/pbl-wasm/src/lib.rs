@@ -11,6 +11,7 @@
 //! * `Comparison::free` (generated) releases the results; the caller frees it once it has read what it needs.
 //! * `Engine::forecast` takes a life plan and its options as JSON text and returns the whole outcome as JSON text. It is
 //!   small (percentiles per birthday, not paths), so it needs no typed arrays. A refusal is an outcome, not an error.
+//!   The engine keeps the base plan's retirement search until another one is asked or a dataset is loaded.
 //!
 //! Every function that does real work is plain Rust returning `Result<_, String>` (`try_*`) and is tested natively.
 //! The `#[wasm_bindgen]` methods only convert the `String` into a thrown `Error`.
@@ -18,9 +19,10 @@
 
 use pbl_engine::{
     BacktestFailure, BacktestOptions, BacktestResult, BacktestWarning, DAILY_SERIES, FailureReason,
-    Portfolio, PreparedDataset, ResultMeta, compare_backtests, run_forecast,
+    Portfolio, PreparedDataset, ResultMeta, SearchCache, compare_backtests, run_forecast_cached,
 };
 use serde::Serialize;
+use std::cell::RefCell;
 use wasm_bindgen::prelude::*;
 
 /// The dataset check of `Engine::load` without keeping anything: the message that explains why the dataset cannot be
@@ -42,6 +44,8 @@ pub fn daily_series_keys() -> Vec<String> {
 #[derive(Default)]
 pub struct Engine {
     prepared: Option<PreparedDataset>,
+    /// Belongs to `prepared`; a load empties it.
+    searched: RefCell<SearchCache>,
 }
 
 impl Engine {
@@ -49,6 +53,7 @@ impl Engine {
     /// load never leaves a run answering from older numbers).
     pub fn try_load(&mut self, dataset_json: &str) -> Result<(), String> {
         self.prepared = None;
+        self.searched = RefCell::default();
         let prepared = PreparedDataset::from_json_str(dataset_json).map_err(|e| e.message)?;
         self.prepared = Some(prepared);
         Ok(())
@@ -62,7 +67,12 @@ impl Engine {
             serde_json::from_str::<serde_json::Value>(text)
                 .map_err(|e| format!("전망 요청 형식이 올바르지 않습니다: {e}"))
         };
-        let outcome = run_forecast(prepared, &read(plan_json)?, &read(options_json)?);
+        let outcome = run_forecast_cached(
+            prepared,
+            &read(plan_json)?,
+            &read(options_json)?,
+            &mut self.searched.borrow_mut(),
+        );
         serde_json::to_string(&outcome).map_err(|e| format!("전망 결과를 쓰지 못했습니다: {e}"))
     }
 

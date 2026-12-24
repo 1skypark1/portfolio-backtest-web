@@ -15,11 +15,24 @@ pub struct Months {
 pub struct Factors<'a> {
     pub asset_ids: &'a [String],
     pub growth: Vec<Vec<f64>>,
+    /// `asset_growth[m][a] = G_a(m)`, the dollar total-return multiple.
+    pub asset_growth: Vec<Vec<f64>>,
+    /// `fx_ratio[m] = E(m)`, one month end over the one before.
+    pub fx_ratio: Vec<f64>,
     /// `yields[m][a] = Y_a(m)`, the month's distributions as a share of the price (only tax reads it).
     pub yields: Vec<Vec<f64>>,
     pub labels: Vec<String>,
     /// The latest `min(12, N)` material months, for the dividends of the next twelve months (10.14 item 1).
     pub recent: Vec<RecentMonth>,
+}
+
+impl Factors<'_> {
+    /// The material numbers of the months `first ..= last`, or `None` when the material does not hold all of them. The
+    /// months run without a gap, so the two ends are enough.
+    pub fn months_between(&self, first: &str, last: &str) -> Option<std::ops::Range<usize>> {
+        let at = |month: &str| self.labels.iter().position(|label| label == month);
+        Some(at(first)?..at(last)? + 1)
+    }
 }
 
 /// What the distributions of one recent month would pay per won held now.
@@ -147,18 +160,21 @@ impl Months {
             failure.gaps = gaps;
             return Err(failure);
         }
-        let growth = self
+        let asset_growth: Vec<Vec<f64>> = self
             .rows
             .iter()
             .map(|&(p, e)| {
                 series
                     .iter()
-                    .map(|returns| {
-                        let total = returns[p + 1..=e].iter().fold(1.0, |g, r| g * (1.0 + r));
-                        total * (fx[e] / fx[p])
-                    })
+                    .map(|returns| returns[p + 1..=e].iter().fold(1.0, |g, r| g * (1.0 + r)))
                     .collect()
             })
+            .collect();
+        let fx_ratio: Vec<f64> = self.rows.iter().map(|&(p, e)| fx[e] / fx[p]).collect();
+        let growth = asset_growth
+            .iter()
+            .zip(&fx_ratio)
+            .map(|(row, e)| row.iter().map(|g| g * e).collect())
             .collect();
         let yields = self
             .rows
@@ -178,6 +194,8 @@ impl Months {
         Ok(Factors {
             asset_ids,
             growth,
+            asset_growth,
+            fx_ratio,
             yields,
             labels: self.labels.clone(),
             recent,

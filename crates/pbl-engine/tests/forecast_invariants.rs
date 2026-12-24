@@ -310,36 +310,9 @@ fn one_drawn_month_moves_every_asset_and_the_exchange_rate_together() {
 #[test]
 fn what_later_tickets_open_is_refused_in_its_place() {
     let data = bumpy();
-    let mut cases = vec![
-        (with(plan(), "/housing", json!(false)), options(), "housing"),
-        (
-            with(plan(), "/scenarios", json!([])),
-            options(),
-            "scenarios",
-        ),
-    ];
-    cases.push((
-        plan(),
-        with(options(), "/scenarioIds", json!(false)),
-        "scenarioIds",
-    ));
-    for (plan, options, path) in cases {
-        let result = run(&data, &plan, &options);
-        let path = if result["path"]
-            .as_str()
-            .is_some_and(|p| p.starts_with("options."))
-        {
-            format!("options.{path}")
-        } else {
-            path.to_string()
-        };
-        assert_eq!(
-            result["reason"],
-            json!("unsupported_field"),
-            "{path}: {result}"
-        );
-        assert_eq!(result["path"], json!(path), "{result}");
-    }
+    let result = run(&data, &with(plan(), "/housing", json!(false)), &options());
+    assert_eq!(result["reason"], json!("unsupported_field"), "{result}");
+    assert_eq!(result["path"], json!("housing"), "{result}");
 }
 
 /// A market that never moves, no inflation, and no income or expense: the plan below is only what a test adds.
