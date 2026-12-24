@@ -2,8 +2,9 @@
 """Independent reference calculator for docs/CONTRACT.md section 10 (the forecast).
 
 Written from the contract text and the goldens in vectors/forecast, not from the engine, so that a disagreement
-points at an ambiguity or a bug. The sections below follow the order of section 10. Only what tickets #129, #131 and
-#132 open is computed (10.4 table); every other field is `unsupported_field`, and a later ticket opens its own entry of CLOSED.
+points at an ambiguity or a bug. The sections below follow the order of section 10. Only what tickets #129, #131, #132
+and #133 open is computed (10.4 table); every other field is `unsupported_field`, and a later ticket opens its own entry of
+CLOSED.
 
     python scripts/verify_forecast.py --write-cases   regenerate vectors/forecast-crosscheck/cases.json from build_cases()
     python scripts/verify_forecast.py                 run the cases on public/data, write forecast_output_py.json
@@ -16,7 +17,9 @@ The engine side is `run_cases --forecast` (native) and src/engine-client/scenari
 How a later ticket adds cases: docs/forecast-crosscheck.md.
 
 The month of section 10.6 is written twice: `simulate_path` walks one path in the contract's order and is the slow
-reading to check against; `simulate` walks all paths at once with numpy and is what `run_forecast` uses.
+reading to check against; `simulate` walks all paths at once with numpy and is what `run_forecast` uses. The two tax
+equations of 10.7 are solved differently on purpose: by bisection in the slow walk, from their straight pieces in the
+other.
 The retirement search (10.12) is its plain definition: `simulate` once for every candidate age, with nothing shared.
 """
 
@@ -50,8 +53,6 @@ OUTPUT_RUST_PATH = ROOT / "data" / "verification" / "forecast_output_rust.json"
 CLOSED = {
     "options.scenarioIds": "#134",
     "options.cashflow": "#136",
-    "assets.costBasisKrw": "#133",
-    "tax": "#133",
     "housing": "#135",
     "scenarios": "#134",
 }
@@ -147,6 +148,11 @@ def whole_in(low: int, high: int, reason: str = "invalid_plan") -> Check:
 
 money = number_in(0, MAX_MONEY)
 annual_rate = number_in(-50, 50)
+
+
+def tax_rate(value: Any, path: str) -> None:
+    require(is_number(value), path, "not a finite number")
+    require(0 <= value < 100, path, "outside 0..100 (100 excluded)")
 
 
 def text(value: Any, path: str) -> None:
@@ -289,7 +295,7 @@ def check_plan(plan: dict, dataset: dict) -> None:
         if item.get("kind") == "pension":
             own = [Field("accessAge", whole_in(0, 120)), Field("contribution", contribution, optional=True)]
         else:
-            own = [Field("costBasisKrw", unchecked, optional=True)]
+            own = [Field("costBasisKrw", money, optional=True)]
         check_object(item, path, [
             Field("id", unique_id(asset_ids)),
             Field("name", text),
@@ -353,7 +359,9 @@ def check_plan(plan: dict, dataset: dict) -> None:
         Field("monthlyInvestment", lambda value, path: check_object(value, path, [Field("amountKrw", money), Field("growthPct", annual_rate, optional=True)]), optional=True),
         Field("incomes", flows(kind_field=True)),
         Field("expenses", flows(kind_field=False)),
-        Field("tax", unchecked, optional=True),
+        Field("tax", lambda value, path: check_object(value, path, [
+            Field("capitalGainsPct", tax_rate), Field("deductionKrw", money), Field("withholdingPct", tax_rate), Field("pensionPct", tax_rate),
+        ]), optional=True),
         Field("housing", unchecked, optional=True),
         Field("scenarios", unchecked, optional=True),
     ])
@@ -383,6 +391,7 @@ class Material:
     months: list[str]
     growth: dict[str, np.ndarray]  # asset -> won-free total return factor of each material month
     fx: np.ndarray  # E of each material month; ones when the plan uses no asset
+    yields: dict[str, np.ndarray]  # asset -> Y of each material month: the distributions of its rows, compounded
 
 
 def target_weights(growth: dict) -> dict[str, float]:
@@ -434,18 +443,24 @@ def build_material(dataset: dict, plan: dict) -> Material:
     if gaps:
         raise Failure("null_gap", None, "the material has empty values", gaps)
 
-    growth = {}
+    growth, yields = {}, {}
     for asset in used:
         returns = dataset["assets"][asset]["returns"]
-        factors = []
+        paid = dataset["assets"][asset]["distributions"]
+        on_row = {int(i): y for i, y in zip(paid["i"], paid["y"])}
+        factors, shares = [], []
         for month in months:
-            factor = 1.0
+            factor, share = 1.0, 1.0
             for i in rows[month]:
                 factor *= 1 + returns[i]
+                if i in on_row:
+                    share *= 1 + on_row[i]
             factors.append(factor)
+            shares.append(share - 1)
         growth[asset] = np.array(factors)
+        yields[asset] = np.array(shares)
     fx = np.array([usdkrw[rows[month][-1]] / usdkrw[rows[month - 1][-1]] if used else 1.0 for month in months], dtype=float)
-    return Material([month_name(month) for month in months], growth, fx)
+    return Material([month_name(month) for month in months], growth, fx, yields)
 
 
 def draw(seed: int, path: int, block: int, months: int) -> int:
@@ -472,6 +487,23 @@ class Item:
     access_step: int  # step(accessAge), the first step that may draw it
     employer: bool  # whose money the contribution is
     contribution: list[float]  # of each step, 0 from the retirement step on; index 0 unused
+    etf: bool  # run by a portfolio or a proxy, so it has distributions to withhold from
+    gains_taxed: bool  # an ETF investment: its sales realize gains against a cost basis (10.7 2)
+    basis: list[float]  # B of each column at point 0 (10.6); zeros where no basis is kept
+
+
+@dataclass
+class Tax:
+    """10.2 TaxSettings, the rates as fractions."""
+
+    gains: float
+    deduction: float
+    withholding: float
+    pension: float
+
+    def owed(self, realized: Any) -> Any:
+        """f(X) of 10.7 2: the capital gains tax of a year that has realized X so far. Floats or arrays."""
+        return self.gains * np.maximum(0.0, realized - self.deduction)
 
 
 @dataclass
@@ -495,6 +527,7 @@ class Context:
     investment_cap: list[float]  # monthlyInvestment of each step, infinity without it
     price: list[float]  # P(t) of each point
     blocks: list[list[int]]  # s of each block of each path
+    tax: Tax | None
 
     def material_at(self, path: int, step: int) -> int:
         return (self.blocks[path][(step - 1) // 12] + (step - 1) % 12) % len(self.material.months)
@@ -544,10 +577,13 @@ def build_context(plan: dict, options: dict, material: Material) -> Context:
             limits.append(tuple(None if entry.get(side) is None else entry[side] / 100 for side in ("minPct", "maxPct")))
         paid_in = item.get("contribution")
         access_age = int(item.get("accessAge", 0))
+        shares = [1.0] if fixed else [weights[a] / everything for a in held]
+        gains_taxed = item["kind"] == "investment" and not fixed
+        cost = float(item.get("costBasisKrw", item["amountKrw"]))
         items.append(Item(
             kind=item["kind"],
             assets=held,
-            weights=[1.0] if fixed else [weights[a] / everything for a in held],
+            weights=shares,
             fixed_factor=monthly_factor(growth["annualRatePct"]) if fixed else None,
             amount=float(item["amountKrw"]),
             rule=growth["rebalance"] if growth["kind"] == "portfolio" else {"kind": "none"},
@@ -559,6 +595,9 @@ def build_context(plan: dict, options: dict, material: Material) -> Context:
                 raised(paid_in, "monthlyKrw", t) if paid_in is not None and t < retirement_step else 0.0
                 for t in range(1, horizon + 1)
             )],
+            etf=not fixed,
+            gains_taxed=gains_taxed,
+            basis=[cost * share if gains_taxed else 0.0 for share in shares],
         ))
 
     investments = [i for i, item in enumerate(plan["assets"]) if item["kind"] == "investment"]
@@ -567,6 +606,9 @@ def build_context(plan: dict, options: dict, material: Material) -> Context:
         surplus = investments[0]
 
     cap = plan.get("monthlyInvestment")
+    rates = plan.get("tax")
+    tax = None if rates is None else Tax(
+        rates["capitalGainsPct"] / 100, float(rates["deductionKrw"]), rates["withholdingPct"] / 100, rates["pensionPct"] / 100)
     seed, paths = int(options["seed"]), int(options["paths"])
     n = len(material.months)
     return Context(
@@ -588,6 +630,7 @@ def build_context(plan: dict, options: dict, material: Material) -> Context:
         investment_cap=[0.0, *(math.inf if cap is None else raised(cap, "amountKrw", t) for t in range(1, horizon + 1))],
         price=price,
         blocks=[[draw(seed, k, b, n) for b in range(math.ceil(horizon / 12))] for k in range(paths)],
+        tax=tax,
     )
 
 
@@ -637,6 +680,7 @@ class State:
     holdings: list  # per item, per held asset
     principal: list  # per item; stays 0 for a pension, which has no invested principal
     failed_step: Any  # 0 while the path has not failed
+    paid: Any = None  # tax of this step: (distributions withheld, capital gains, pension); all 0 without tax
 
 
 def initial_holdings(item: Item) -> list[float]:
@@ -647,18 +691,58 @@ def initial_principal(item: Item) -> float:
     return item.amount if item.kind == "investment" else 0.0
 
 
+def item_yields(ctx: Context, item: Item, month: int) -> list[float]:
+    return [float(ctx.material.yields[asset][month]) for asset in item.assets] if item.etf else []
+
+
+def gross_sale(tax: Tax, need: float, realized: float, ratio: float, most: float) -> float:
+    """The g with g - [f(X + g*ratio) - f(X)] = need (10.7 3), by bisection: the left side grows strictly with g."""
+    low, high = 0.0, most
+    for _ in range(200):
+        middle = (low + high) / 2
+        if middle - float(tax.owed(realized + middle * ratio) - tax.owed(realized)) < need:
+            low = middle
+        else:
+            high = middle
+    return (low + high) / 2
+
+
+def value_after_tax(tax: Tax, holdings: list[float], basis: list[float], shares: list[float], realized: float) -> float:
+    """V' of 10.7 4 by bisection: V' = V - [f(X + gain(V')) - f(X)] on [0, V + f(X)]."""
+    value = sum_in_order(holdings)
+
+    def gain(after: float) -> float:
+        return sum_in_order((h - w * after) * (1 - b / h) for h, b, w in zip(holdings, basis, shares) if w * after < h)
+
+    low, high = 0.0, value + float(tax.owed(realized))
+    for _ in range(200):
+        middle = (low + high) / 2
+        if value - float(tax.owed(realized + gain(middle)) - tax.owed(realized)) - middle > 0:
+            low = middle
+        else:
+            high = middle
+    return (low + high) / 2
+
+
 def simulate_path(ctx: Context, path: int, adjust_pct: float) -> Iterator[State]:
     """One path, one step at a time, in the order of 10.6."""
+    tax = ctx.tax
     cash = ctx.cash
     holdings = [initial_holdings(item) for item in ctx.items]
     principal = [initial_principal(item) for item in ctx.items]
+    basis = [list(item.basis) for item in ctx.items]
+    realized = 0.0  # X, shared by every item
     failed_step = 0
+    withheld = gains = pension = 0.0
 
     def state(t: int) -> State:
-        return State(t, cash, [list(h) for h in holdings], list(principal), failed_step)
+        paid = (0.0, 0.0, 0.0) if failed_step else (withheld, gains, pension)
+        return State(t, cash, [list(h) for h in holdings], list(principal), failed_step, paid)
 
     def buy(i: int, amount: float) -> None:
         holdings[i] = [h + amount * w for h, w in zip(holdings[i], ctx.items[i].weights)]
+        if ctx.items[i].gains_taxed:
+            basis[i] = [b + amount * w for b, w in zip(basis[i], ctx.items[i].weights)]
 
     yield state(0)
     for t in range(1, ctx.horizon + 1):
@@ -666,10 +750,23 @@ def simulate_path(ctx: Context, path: int, adjust_pct: float) -> Iterator[State]
             yield state(t)
             continue
         month = ctx.material_at(path, t)
-        # 1. returns
+        withheld = gains = pension = 0.0
+        # 1. returns; a January forgets what the year before realized
+        if ctx.calendar_month(t) == 1:
+            realized = 0.0
         cash *= ctx.cash_factor
         for i, item in enumerate(ctx.items):
             holdings[i] = [h * f for h, f in zip(holdings[i], item_factors(ctx, item, month, adjust_pct))]
+            if tax is None or not item.etf:
+                continue
+            # 10.7 1: withholding on the share of the grown value that is this month's distribution
+            for a, y in enumerate(item_yields(ctx, item, month)):
+                distributed = holdings[i][a] * y / (1 + y)
+                taken = max(0.0, distributed) * tax.withholding
+                holdings[i][a] -= taken
+                withheld += taken
+                if item.gains_taxed:
+                    basis[i][a] = max(0.0, basis[i][a] + distributed - taken)
         # 2. the employer's pension money goes straight into its item, whatever the month brings
         for i, item in enumerate(ctx.items):
             if item.employer:
@@ -690,24 +787,41 @@ def simulate_path(ctx: Context, path: int, adjust_pct: float) -> Iterator[State]
                 left -= bought
             cash += left
         else:
-            # 5. cash, then the investments, then the open pensions
+            # 5. cash, then the investments, then the open pensions; what is received counts, after tax
             short = -left
             used = min(cash, short)
             cash -= used
             short -= used
             for i in withdrawal_order(ctx, t):
+                item = ctx.items[i]
                 value = sum_in_order(holdings[i])
                 if short <= 0 or value <= 0:
                     continue
-                if value <= short:
-                    short -= value
-                    holdings[i] = [0.0] * len(holdings[i])
-                    principal[i] = 0.0
+                cost = sum_in_order(basis[i])
+                if tax is not None and item.gains_taxed:
+                    everything = value - float(tax.owed(realized + value - cost) - tax.owed(realized))
+                elif tax is not None and item.kind == "pension":
+                    everything = value * (1 - tax.pension)
                 else:
-                    kept = 1 - short / value
-                    holdings[i] = [h * kept for h in holdings[i]]
-                    principal[i] *= kept
-                    short = 0.0
+                    everything = value
+                if everything <= short:
+                    sold, short = value, short - everything
+                elif tax is not None and item.gains_taxed:
+                    sold, short = gross_sale(tax, short, realized, (value - cost) / value, value), 0.0
+                elif tax is not None and item.kind == "pension":
+                    sold, short = short / (1 - tax.pension), 0.0
+                else:
+                    sold, short = short, 0.0
+                if tax is not None and item.gains_taxed:
+                    gain = value - cost if sold == value else sold * ((value - cost) / value)
+                    gains += float(tax.owed(realized + gain) - tax.owed(realized))
+                    realized += gain
+                elif tax is not None and item.kind == "pension":
+                    pension += sold * tax.pension
+                kept = 0.0 if sold == value else 1 - sold / value
+                holdings[i] = [h * kept for h in holdings[i]]
+                principal[i] *= kept
+                basis[i] = [b * kept for b in basis[i]]
             # 6. failure
             if short > SHORTFALL_LIMIT_KRW:
                 failed_step = t
@@ -730,16 +844,72 @@ def simulate_path(ctx: Context, path: int, adjust_pct: float) -> Iterator[State]
                 if item.rule["policy"] == "full":
                     breached = None
             after = target_holdings(item.weights, holdings[i], breached, value)
-            if sum_in_order(abs(a - h) for a, h in zip(after, holdings[i])) > NOTIONAL_EPSILON * value:
-                holdings[i] = after
+            if sum_in_order(abs(a - h) for a, h in zip(after, holdings[i])) <= NOTIONAL_EPSILON * value:
+                continue
+            if tax is not None and item.gains_taxed:
+                # 10.7 4: the weights after the trade stand, the value they apply to pays the tax
+                shares = [a / value for a in after]
+                worth = value_after_tax(tax, holdings[i], basis[i], shares, realized)
+                after = [w * worth for w in shares]
+                gain = sum_in_order((h - a) * (1 - b / h) for h, b, a in zip(holdings[i], basis[i], after) if a < h)
+                gains += float(tax.owed(realized + gain) - tax.owed(realized))
+                realized += gain
+                basis[i] = [b * (a / h) if a < h else b + (a - h) for h, b, a in zip(holdings[i], basis[i], after)]
+            holdings[i] = after
         yield state(t)
 
 
-def rebalanced(item: Item, holdings: np.ndarray, step: int, calendar_month: int) -> np.ndarray:
-    """Step 7 for every path at once; `holdings` is paths x assets."""
+def sales_for(tax: Tax, need: np.ndarray, realized: np.ndarray, ratio: np.ndarray) -> np.ndarray:
+    """`gross_sale` for every path, from the two straight pieces of net(g): under the deduction and over it."""
+    before = tax.owed(realized)
+    under = need - before
+    over = (need - before + tax.gains * (realized - tax.deduction)) / (1 - tax.gains * ratio)
+    return np.where(realized + under * ratio <= tax.deduction, under, over)
+
+
+def values_after_tax(tax: Tax, value: np.ndarray, holdings: np.ndarray, basis: np.ndarray, shares: np.ndarray,
+                     realized: np.ndarray) -> np.ndarray:
+    """`value_after_tax` for every path. left(v) = V - [f(X + gain(v)) - f(X)] - v falls strictly and is straight
+    between the values where an asset stops being sold (v = h/w) and where X + gain(v) crosses the deduction."""
+    ratio = 1 - basis / np.where(holdings > 0, holdings, 1.0)  # an asset worth nothing is never sold
+    before = tax.owed(realized)
+    top = value + before
+
+    def gain(v: np.ndarray) -> np.ndarray:
+        total = np.zeros(len(v))
+        for a in range(holdings.shape[1]):
+            total = total + np.maximum(0.0, holdings[:, a] - shares[:, a] * v) * ratio[:, a]
+        return total
+
+    def left(v: np.ndarray) -> np.ndarray:
+        return value - (tax.owed(realized + gain(v)) - before) - v
+
+    ends = [np.zeros(len(value)), top]
+    for a in range(holdings.shape[1]):
+        stops = np.where(shares[:, a] > 0, holdings[:, a] / np.where(shares[:, a] > 0, shares[:, a], 1.0), 0.0)
+        ends.append(np.clip(stops, 0.0, top))
+    points = np.sort(np.stack(ends, axis=1), axis=1)
+    signs = np.stack([left(points[:, j]) >= 0 for j in range(points.shape[1])], axis=1)
+    at = np.clip(signs.sum(axis=1) - 1, 0, points.shape[1] - 2)
+    rows = np.arange(len(value))
+    low, high = points[rows, at], points[rows, at + 1]
+    # the bend of f inside the piece
+    bend = tax.deduction - realized
+    gain_low, gain_high = gain(low), gain(high)
+    crosses = (gain_low - bend) * (gain_high - bend) < 0
+    where = low + np.where(crosses, (bend - gain_low) / np.where(crosses, gain_high - gain_low, 1.0), 0.0) * (high - low)
+    above = left(where) >= 0
+    low, high = np.where(crosses & above, where, low), np.where(crosses & ~above, where, high)
+    left_low, left_high = left(low), left(high)
+    fall = left_low - left_high
+    return low + np.where(fall > 0, left_low * (high - low) / np.where(fall > 0, fall, 1.0), 0.0)
+
+
+def rebalanced(item: Item, holdings: np.ndarray, step: int, calendar_month: int) -> tuple[np.ndarray, np.ndarray]:
+    """Step 7 for every path at once, before any tax: the holdings and which paths traded. `holdings` is paths x assets."""
     due = rebalance_due(item.rule, step, calendar_month)
     if not due:
-        return holdings
+        return holdings, np.zeros(len(holdings), dtype=bool)
     value = np.zeros(len(holdings))
     for a in range(len(item.weights)):
         value = value + holdings[:, a]
@@ -771,40 +941,74 @@ def rebalanced(item: Item, holdings: np.ndarray, step: int, calendar_month: int)
     for a in range(len(item.weights)):
         traded = traded + np.abs(after[:, a] - holdings[:, a])
     moved = alive & (traded > NOTIONAL_EPSILON * value)
-    return np.where(moved[:, None], after, holdings)
+    return np.where(moved[:, None], after, holdings), moved
+
+
+def row_sums(columns: np.ndarray) -> np.ndarray:
+    """Each row of a paths x assets array added front to back (10.15)."""
+    total = np.zeros(len(columns))
+    for a in range(columns.shape[1]):
+        total = total + columns[:, a]
+    return total
 
 
 def simulate(ctx: Context, adjust_pct: float) -> Iterator[State]:
     """All paths together. A failed path is computed on and zeroed, which leaves it at zero for good."""
-    paths = ctx.paths
+    paths, tax = ctx.paths, ctx.tax
     cash = np.full(paths, ctx.cash)
     holdings = [np.tile(initial_holdings(item), (paths, 1)) for item in ctx.items]
     principal = [np.full(paths, initial_principal(item)) for item in ctx.items]
+    basis = [np.tile(item.basis, (paths, 1)) for item in ctx.items]
+    realized = np.zeros(paths)  # X, shared by every item
     failed_step = np.zeros(paths, dtype=np.int64)
-    factors = [np.array([item_factors(ctx, item, m, adjust_pct) for m in range(len(ctx.material.months))]) for item in ctx.items]
+    months = range(len(ctx.material.months))
+    factors = [np.array([item_factors(ctx, item, m, adjust_pct) for m in months]) for item in ctx.items]
+    yields = [np.array([item_yields(ctx, item, m) for m in months]) if tax is not None and item.etf else None
+              for item in ctx.items]
     starts = np.array(ctx.blocks, dtype=np.int64)
 
-    yield State(0, cash, holdings, principal, failed_step)
+    def buy(i: int, amount: float) -> None:
+        bought = amount * np.array(ctx.items[i].weights)  # the same for every path
+        holdings[i] = holdings[i] + bought
+        if tax is not None and ctx.items[i].gains_taxed:
+            basis[i] = basis[i] + bought
+
+    untaxed = np.zeros((3, paths))  # what every step pays without tax; never written to
+    yield State(0, cash, list(holdings), list(principal), failed_step, untaxed)
     for t in range(1, ctx.horizon + 1):
         month = (starts[:, (t - 1) // 12] + (t - 1) % 12) % len(ctx.material.months)
+        paid = untaxed if tax is None else np.zeros((3, paths))  # withheld, capital gains, pension
+        if ctx.calendar_month(t) == 1:
+            realized = np.zeros(paths)
         cash = cash * ctx.cash_factor
         holdings = [h * factor[month] for h, factor in zip(holdings, factors)]
         principal = list(principal)
+        basis = list(basis)
+        for i, item in enumerate(ctx.items):
+            if yields[i] is None:
+                continue
+            y = yields[i][month]
+            distributed = holdings[i] * y / (1 + y)
+            taken = np.maximum(0.0, distributed) * tax.withholding
+            holdings[i] = holdings[i] - taken
+            paid[0] += row_sums(taken)
+            if item.gains_taxed:
+                basis[i] = np.maximum(0.0, basis[i] + distributed - taken)
         for i, item in enumerate(ctx.items):
             if item.employer:
-                holdings[i] = holdings[i] + item.contribution[t] * np.array(item.weights)
+                buy(i, item.contribution[t])
         left = ctx.inflow[t] - ctx.outflow[t]
         short = np.zeros(paths)
         if left >= 0:
             # What a month leaves is the same on every path, so these stay plain numbers.
             for i, item in enumerate(ctx.items):
                 if not item.employer:
-                    paid = min(item.contribution[t], left)
-                    holdings[i] = holdings[i] + paid * np.array(item.weights)
-                    left -= paid
+                    amount = min(item.contribution[t], left)
+                    buy(i, amount)
+                    left -= amount
             if ctx.surplus is not None:
                 bought = min(ctx.investment_cap[t], left)
-                holdings[ctx.surplus] = holdings[ctx.surplus] + bought * np.array(ctx.items[ctx.surplus].weights)
+                buy(ctx.surplus, bought)
                 principal[ctx.surplus] = principal[ctx.surplus] + bought
                 left -= bought
             cash = cash + left
@@ -814,22 +1018,63 @@ def simulate(ctx: Context, adjust_pct: float) -> Iterator[State]:
             cash = cash - used
             short = short - used
             for i in withdrawal_order(ctx, t):
-                value = np.zeros(paths)
-                for a in range(len(ctx.items[i].weights)):
-                    value = value + holdings[i][:, a]
+                item = ctx.items[i]
+                value = row_sums(holdings[i])
                 selling = (short > 0) & (value > 0)
-                everything = selling & (value <= short)
-                kept = np.where(everything, 0.0, np.where(selling, 1 - short / np.where(value > 0, value, 1.0), 1.0))
+                safe = np.where(value > 0, value, 1.0)
+                # what selling the whole item would bring, and what has to be sold to bring `short`
+                if tax is not None and item.gains_taxed:
+                    cost = row_sums(basis[i])
+                    ratio = (value - cost) / safe
+                    whole = value - (tax.owed(realized + value - cost) - tax.owed(realized))
+                    needed = sales_for(tax, short, realized, ratio)
+                elif tax is not None and item.kind == "pension":
+                    whole = value * (1 - tax.pension)
+                    needed = short / (1 - tax.pension)
+                else:
+                    whole, needed = value, short
+                everything = selling & (whole <= short)
+                sold = np.where(everything, value, np.where(selling, needed, 0.0))
+                if tax is not None and item.gains_taxed:
+                    gain = np.where(everything, value - cost, np.where(selling, sold * ratio, 0.0))
+                    paid[1] += tax.owed(realized + gain) - tax.owed(realized)
+                    realized = realized + gain
+                elif tax is not None and item.kind == "pension":
+                    paid[2] += sold * tax.pension
+                kept = np.where(everything, 0.0, np.where(selling, 1 - sold / safe, 1.0))
                 holdings[i] = holdings[i] * kept[:, None]
                 principal[i] = principal[i] * kept
-                short = np.where(everything, short - value, np.where(selling, 0.0, short))
+                if tax is not None and item.gains_taxed:
+                    basis[i] = basis[i] * kept[:, None]
+                short = np.where(everything, short - whole, np.where(selling, 0.0, short))
         failed_step = np.where((failed_step == 0) & (short > SHORTFALL_LIMIT_KRW), t, failed_step)
         alive = failed_step == 0
         cash = np.where(alive, cash, 0.0)
         holdings = [np.where(alive[:, None], h, 0.0) for h in holdings]
         principal = [np.where(alive, c, 0.0) for c in principal]
-        holdings = [rebalanced(item, h, t, ctx.calendar_month(t)) for item, h in zip(ctx.items, holdings)]
-        yield State(t, cash, holdings, principal, failed_step)
+        for i, item in enumerate(ctx.items):
+            h = holdings[i]
+            after, moved = rebalanced(item, h, t, ctx.calendar_month(t))
+            if tax is not None and item.gains_taxed and moved.any():
+                at = np.nonzero(moved)[0]  # only the paths that traded
+                before, cost, x = h[at], basis[i][at], realized[at]
+                value = row_sums(before)
+                shares = after[at] / value[:, None]
+                worth = values_after_tax(tax, value, before, cost, shares, x)
+                traded = shares * worth[:, None]
+                gain = row_sums(np.maximum(0.0, before - traded) * (1 - cost / np.where(before > 0, before, 1.0)))
+                paid[1][at] += tax.owed(x + gain) - tax.owed(x)
+                realized = realized.copy()
+                realized[at] = x + gain
+                kept = np.where(traded < before, traded / np.where(before > 0, before, 1.0), 1.0)
+                basis[i] = basis[i].copy()
+                basis[i][at] = cost * kept + np.maximum(0.0, traded - before)
+                after = after.copy()
+                after[at] = traded
+            holdings[i] = after
+        if tax is not None:  # what a path paid in the month it failed, and after, is not counted (10.10 5)
+            paid = np.where(alive, paid, 0.0)
+        yield State(t, cash, list(holdings), list(principal), failed_step, paid)
 
 
 # ---------------------------------------------------------------- 10.10, 10.11 results
@@ -884,6 +1129,16 @@ def retirement_search(plan: dict, options: dict, material: Material, adjust_pct:
     return {"thresholdPct": threshold, "earliestAge": earliest, "byAge": by_age}
 
 
+def tax_paid(sums: np.ndarray) -> dict[str, Any]:
+    """TaxPaid from a 3 x paths array. The total is a percentile of each path's sum, not a sum of percentiles (10.18 24)."""
+    return {
+        "withholdingKrw": bands(sums[0]),
+        "capitalGainsTaxKrw": bands(sums[1]),
+        "pensionTaxKrw": bands(sums[2]),
+        "totalKrw": bands(sums[0] + sums[1] + sums[2]),
+    }
+
+
 def run_once(ctx: Context, adjust_pct: float, trace_paths: list[int] | None) -> dict[str, Any]:
     traces = [
         {
@@ -897,8 +1152,13 @@ def run_once(ctx: Context, adjust_pct: float, trace_paths: list[int] | None) -> 
     rows = []
     reached = np.zeros(ctx.paths, dtype=bool)  # 10.13: the target has been met at some point so far
     reached_by_point = []
+    nominal = np.zeros((3, ctx.paths))  # 10.10 5: tax paid by each path, by kind
+    real = np.zeros((3, ctx.paths))  # the same, each step over its price level first
     for state in simulate(ctx, adjust_pct):
         t = state.step
+        if ctx.tax is not None:
+            nominal += state.paid
+            real += state.paid / ctx.price[t]
         investment = np.zeros(ctx.paths)
         principal = np.zeros(ctx.paths)
         values = []  # of each item, the sum of its assets
@@ -947,7 +1207,7 @@ def run_once(ctx: Context, adjust_pct: float, trace_paths: list[int] | None) -> 
                 "material": None if t == 0 else ctx.material.months[ctx.material_at(k, t)],
                 "inflowKrw": ctx.inflow[t],
                 "outflowKrw": ctx.outflow[t],
-                "taxKrw": 0.0,
+                "taxKrw": float(state.paid[0][k] + state.paid[1][k] + state.paid[2][k]),
                 "cashKrw": float(state.cash[k]),
                 "assetsKrw": [float(value[k]) for value in values],
                 "spendableKrw": float(spendable[k]),
@@ -958,6 +1218,8 @@ def run_once(ctx: Context, adjust_pct: float, trace_paths: list[int] | None) -> 
         "rows": rows,
         "fi": independence(ctx.fi_multiple, ctx.paths, reached_by_point),
     }
+    if ctx.tax is not None:
+        run["tax"] = {"nominal": tax_paid(nominal), "real": tax_paid(real)}
     if trace_paths is not None:
         run["traces"] = traces
     return run
@@ -980,6 +1242,11 @@ def warnings_for(ctx: Context, plan: dict) -> list[dict]:
     # READING: `bounds` with no limit in it ({} or {"A": {}}) has no effect and does not warn (section 4, 해석 확정 12).
     if any(rule not in ("band", "composite") and any(x is not None for pair in item.limits for x in pair) for rule, item in zip(rules, ctx.items)):
         codes.append(("bounds_unused", "bounds have no effect with this rule"))
+    if ctx.tax is not None:
+        codes.append(("tax_is_estimate", "the taxes are an estimate"))
+        if any(item.gains_taxed and "costBasisKrw" not in entry and entry["amountKrw"] > 0
+               for item, entry in zip(ctx.items, plan["assets"])):
+            codes.append(("cost_basis_assumed", "today's value is taken as what was paid"))
     return [{"code": code, "message": message} for code, message in codes]
 
 
@@ -1323,8 +1590,7 @@ def build_cases() -> list[dict]:
     refused("options_unknown_key", "invalid_options", options={"paths": 2, "seed": 1, "note": 1})
     refused("trace_path_twice", "invalid_options", options={"paths": 2, "seed": 1, "tracePaths": [1, 0, 1]})
     refused("closed_option", "unsupported_field", options={"paths": 2, "seed": 1, "cashflow": False})
-    refused("closed_tax", "unsupported_field", plan(tax={}))
-    refused("closed_cost_basis", "unsupported_field", plan(assets=[invest("a", 1, costBasisKrw=1)]))
+    refused("closed_housing", "unsupported_field", plan(housing={"stays": []}))
     refused("newer_version", "unsupported_version", plan(schemaVersion=2))
     refused("first_unknown_key_in_input_order", "invalid_plan", plan(zeta=1, alpha=2))
     refused("declared_field_before_unknown_key", "invalid_plan", plan(note=1, expenses=[{"id": "a", "name": "a", "monthlyKrw": -1}]))
@@ -1360,7 +1626,10 @@ def build_cases() -> list[dict]:
     item_refused("pension_with_cost_basis", "invalid_plan", {**irp, "costBasisKrw": 1})
     item_refused("investment_with_access_age", "invalid_plan", invest("a", 1, accessAge=55))
     item_refused("investment_with_contribution", "invalid_plan", invest("a", 1, contribution={"monthlyKrw": 1, "source": "household"}))
-    item_refused("closed_cost_basis_before_access_age", "unsupported_field", invest("a", 1, accessAge=55, costBasisKrw=1))
+    item_refused("access_age_key_after_cost_basis", "invalid_plan", invest("a", 1, accessAge=55, costBasisKrw=1))
+    item_refused("cost_basis_before_access_age_key", "invalid_plan", invest("a", 1, accessAge=55, costBasisKrw=-1))
+    item_refused("cost_basis_null", "invalid_plan", invest("a", 1, costBasisKrw=None))
+    item_refused("cost_basis_of_a_fixed_item", "invalid_plan", invest("a", 1, fixed(1), costBasisKrw="1"))
 
     paying = {"monthlyKrw": 1, "source": "household"}
     for name, value in (
@@ -1522,6 +1791,113 @@ def build_cases() -> list[dict]:
             options={"paths": 2, "seed": 1, "scenarioIds": [], "retirementSearch": 0})
     refused("retirement_search_before_plan", "invalid_options", plan(note=1),
             options={"paths": 2, "seed": 1, "retirementSearch": []})
+
+    # Taxes (#133). The dataset has distributions; the screen's rates unless a case says otherwise.
+    taxes = {"capitalGainsPct": 22, "deductionKrw": 2_500_000, "withholdingPct": 15, "pensionPct": 5.5}
+
+    def rates(**changes: Any) -> dict:
+        return {**taxes, **changes}
+
+    def retired(monthly: float, *items: Any, **changes: Any) -> dict:
+        """Retired at once on the items alone: every month sells something."""
+        base: dict[str, Any] = {"retirementAge": 40, "endAge": 48, "incomes": [], "expenses": spending(monthly),
+                                "cash": money(0), "tax": taxes, "assets": list(items)}
+        base.update(changes)
+        return plan(**base)
+
+    some = [0, 1, 2, 3, 57, 99]
+    add("tax_withholding_only", plan(portfolio({"SPY": 30, "SCHD": 30, "SGOV": 20, "QQQ": 20}), tax=taxes, retirementAge=55))
+    add("tax_gains_on_withdrawals", retired(3_500_000, invest("low", 400_000_000, portfolio(MIXED_WEIGHTS), costBasisKrw=150_000_000)),
+        paths=300)
+    # A year of gains from the first item, then losses from the second: the tax of the year comes back.
+    add("tax_loss_after_gain_refunds", retired(
+        6_000_000, invest("gain", 60_000_000, proxy("SPY"), costBasisKrw=1_000_000),
+        invest("loss", 600_000_000, proxy("SCHD"), costBasisKrw=1_200_000_000)), trace=some)
+    add("tax_cost_above_value", retired(3_000_000, invest("a", 300_000_000, portfolio(MIXED_WEIGHTS), costBasisKrw=900_000_000)))
+    # asOf in May: the first January is step 8.
+    add("tax_january_in_mid_block", retired(
+        3_000_000, invest("a", 300_000_000, proxy("SPY"), costBasisKrw=120_000_000), asOf="2027-05"))
+    # About half of each sale is gain, so the year's deduction is passed part way through the year.
+    add("tax_deduction_passed_during_a_year", retired(
+        1_100_000, invest("a", 300_000_000, proxy("VOO"), costBasisKrw=150_000_000)))
+    for name, rule in rules.items():
+        if name == "none":
+            continue
+        add(f"tax_rebalance_{name}", plan(tax=rates(deductionKrw=500_000), assets=[
+            invest("a", 500_000_000, portfolio(MIXED_WEIGHTS, rule), costBasisKrw=300_000_000)]))
+    add("tax_rebalance_bounds", plan(tax=rates(deductionKrw=0), assets=[invest("a", 500_000_000, portfolio(
+        MIXED_WEIGHTS, {"kind": "band", "bandPct": 30, "policy": "partial"}, {"SPY": {"maxPct": 43}, "QQQ": {"minPct": 18}}),
+        costBasisKrw=300_000_000)]))
+    # Gains realized by the withdrawals are paid back by rebalancing sales at a loss.
+    add("tax_rebalance_at_a_loss", retired(
+        2_000_000, invest("gain", 200_000_000, proxy("GLD"), costBasisKrw=1_000_000),
+        invest("mix", 300_000_000, portfolio(MIXED_WEIGHTS, rules["monthly"]), costBasisKrw=900_000_000)), trace=some)
+    # Items rebalance one after another on one X; the pension between them pays no gains tax.
+    add("tax_rebalance_items_share_the_year", plan(tax=taxes, assets=[
+        invest("first", 120_000_000, portfolio(MIXED_WEIGHTS, rules["monthly"])),
+        pension("irp", 120_000_000, 55, portfolio({"QLD": 50, "SGOV": 50}, rules["monthly"]), pay=300_000),
+        invest("second", 120_000_000, portfolio({"QLD": 60, "SPY": 40}, rules["band_partial"]), costBasisKrw=40_000_000),
+        invest("third", 120_000_000, portfolio({"QQQ": 50, "GLD": 50}, rules["composite_full"]), costBasisKrw=200_000_000)]),
+        trace=some)
+    add("tax_pensions_and_fixed", retired(
+        5_000_000, invest("deposit", 30_000_000, fixed(3), costBasisKrw=5),
+        invest("etf", 100_000_000, portfolio(MIXED_WEIGHTS, rules["annual"])),
+        pension("irp", 200_000_000, 40, portfolio({"SPY": 60, "SGOV": 40}, rules["annual"])),
+        pension("flat", 100_000_000, 40, fixed(4)), pension("late", 100_000_000, 45, proxy("QQQ"))), trace=some)
+    add("tax_contributions_then_sales", plan(
+        tax=taxes, retirementAge=44, endAge=56, incomes=salary(6_000_000, growthPct=3), expenses=spending(3_000_000),
+        monthlyInvestment={"amountKrw": 1_000_000}, assets=[
+            pension("own", 10_000_000, 55, proxy("QQQ"), pay=600_000),
+            invest("etf", 50_000_000, portfolio(MIXED_WEIGHTS, rules["quarterly"]), costBasisKrw=45_000_000),
+            pension("company", 20_000_000, 45, proxy("SCHD"), pay=500_000, source="employer", rise=4)]), trace=some)
+    add("tax_proxy_without_cost_basis", retired(2_000_000, invest("p", 200_000_000, proxy("SPY"))))
+    # No cost basis is assumed for an item without money, nor for a fixed rate: the warning must be absent.
+    add("tax_no_assumed_cost", retired(
+        1_000_000, invest("empty", 0), invest("deposit", 100_000_000, fixed(3)),
+        invest("stated", 100_000_000, costBasisKrw=50_000_000), pension("irp", 50_000_000, 40)))
+    add("tax_rates_all_zero", retired(
+        3_000_000, invest("a", 200_000_000, portfolio(MIXED_WEIGHTS, rules["band_full"]), costBasisKrw=50_000_000),
+        pension("irp", 100_000_000, 40, proxy("SPY")),
+        tax={"capitalGainsPct": 0, "deductionKrw": 0, "withholdingPct": 0, "pensionPct": 0}))
+    add("tax_runs_out", retired(
+        4_000_000, invest("a", 100_000_000, portfolio(MIXED_WEIGHTS, rules["monthly"]), costBasisKrw=10_000_000),
+        pension("irp", 80_000_000, 40, proxy("SPY")), cash=money(5_000_000)), paths=300, trace=list(range(0, 300, 30)))
+    # Made-up distributions, every fifth one negative, so that the cost basis goes down and reaches zero on any dataset.
+    paid_on = list(range(20, 6000, 63))
+    add("tax_negative_distributions", retired(
+        2_000_000, invest("a", 300_000_000, proxy("SPY"), costBasisKrw=3_000_000)), mutations=[
+        {"path": ["assets", "SPY", "distributions"],
+         "value": {"i": paid_on, "y": [-0.02 if k % 5 == 2 else 0.004 for k in range(len(paid_on))]}}])
+    add("tax_real_and_nominal", retired(
+        2_000_000, invest("a", 600_000_000, portfolio(MIXED_WEIGHTS, rules["annual"]), costBasisKrw=200_000_000),
+        inflationPct=9, endAge=65), paths=100)
+    searched("tax_retirement_search", short(
+        amount=200_000_000, growth=portfolio(MIXED_WEIGHTS, rules["composite_partial"]), tax=rates(deductionKrw=100_000)),
+        paths=80, trace=[0, 57])
+    searched("tax_retirement_search_pensions", short(
+        tax=rates(pensionPct=16.5), successThresholdPct=60, returnAdjustPct=2, assets=[
+            invest("etf", 40_000_000, proxy("SPY"), costBasisKrw=10_000_000),
+            pension("irp", 130_000_000, 41, proxy("QQQ"), pay=800_000),
+            pension("company", 30_000_000, 43, fixed(3), pay=500_000, source="employer")],
+        expenses=spending(3_200_000)))
+    add("default_size_tax", plan(endAge=95, retirementAge=55, surplusAssetId="etf", tax=taxes, assets=[
+        invest("etf", 300_000_000, portfolio(MIXED_WEIGHTS, rules["composite_partial"]), costBasisKrw=200_000_000),
+        invest("deposit", 30_000_000, fixed(3)),
+        pension("irp", 40_000_000, 55, portfolio({"SPY": 60, "SGOV": 40}, rules["annual"]), pay=500_000),
+        pension("company", 50_000_000, 60, proxy("SCHD"), pay=400_000, source="employer", rise=3)]),
+        paths=DEFAULT_PATHS, trace=[0, 1, 2499, 4999])
+
+    refused("tax_empty_object", "invalid_plan", plan(tax={}))
+    refused("tax_missing_field_before_a_later_bad_one", "invalid_plan", plan(
+        tax={"capitalGainsPct": 22, "withholdingPct": 15, "pensionPct": 100}))
+    refused("tax_null", "invalid_plan", plan(tax=None))
+    refused("tax_rate_of_a_hundred", "invalid_plan", plan(tax=rates(capitalGainsPct=100)))
+    refused("tax_negative_rate", "invalid_plan", plan(tax=rates(pensionPct=-1)))
+    refused("tax_rate_as_a_string", "invalid_plan", plan(tax=rates(withholdingPct="15")))
+    refused("tax_deduction_over_the_money_limit", "invalid_plan", plan(tax=rates(deductionKrw=10_000_000_000_001)))
+    refused("tax_unknown_key", "invalid_plan", plan(tax=rates(year=2027)))
+    refused("tax_before_closed_housing", "invalid_plan", plan(tax=[], housing={"stays": []}))
+    refused("expenses_before_tax", "invalid_plan", plan(tax={}, expenses=spending(-1)))
     return cases
 
 

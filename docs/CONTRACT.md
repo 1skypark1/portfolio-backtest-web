@@ -1624,6 +1624,7 @@ interface YearFlows { incomeKrw: number; spendingKrw: number; loanKrw: number; h
 22. **세금이 닿는 항목.** `fixed`인 `investment`의 `costBasisKrw`는 받고 쓰지 않는다. `fixed` 항목과 현금에는 원천징수와 양도세가 없고 `X`를 바꾸지 않는다. `cost_basis_assumed`의 "ETF로 굴리는"은 `portfolio`와 `proxy`다.
 23. **분배가 음수인 달.** `d_a < 0`이면 `w_a = 0`이고 `B_a ← max(0, B_a + d_a)`다(§10.7의 1의 식 그대로).
 24. **낸 세금의 합(§10.10의 5).** `totalKrw`는 경로마다 세 갈래의 경로별 합을 더한 값의 백분위다.
+25. **실패한 걸음의 세금(§10.10의 5).** "실패하기 전까지"는 걸음 단위다. 실패한 걸음에서 지출 전에 낸 원천징수까지 그 걸음의 세금은 하나도 세지 않는다. 추적의 그 걸음 `taxKrw`도 0이다.
 
 ### 10.19 한계와 가정
 

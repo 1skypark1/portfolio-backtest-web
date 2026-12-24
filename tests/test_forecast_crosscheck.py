@@ -21,6 +21,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # Exactly the assets the registry publishes, so that a case naming anything else fails here as it would on real data.
 ASSETS = list(json.loads((ROOT / "data" / "registry" / "assets.json").read_text(encoding="utf-8"))["assets"])
 SPREAD = {"QQQ": 0.016, "QQQM": 0.016, "QLD": 0.032, "SGOV": 0.0001}  # any other: 0.011
+# Rows between two distributions and the yield of one; an asset not named pays nothing. Without them no case withholds anything.
+PAYS = {"SPY": (63, 0.0035), "VOO": (63, 0.0035), "QQQ": (63, 0.0015), "QQQM": (63, 0.0016), "QLD": (63, 0.0004),
+        "SCHD": (63, 0.009), "SCHD_ALT_DVY": (63, 0.008), "VDIGX": (126, 0.012), "SGOV": (21, 0.004)}
 
 
 def synthetic_dataset(seed: int = 130) -> dict:
@@ -38,11 +41,19 @@ def synthetic_dataset(seed: int = 130) -> dict:
         returns = [None, *np.round(random.normal(0.0003, spread, len(dates) - 1), 8).tolist()]
         return {"returns": returns, "distributions": {"i": [], "y": []}, "segments": segments, "actualFrom": dates[0]}
 
+    def distributions(every: int, size: float) -> dict:
+        """Made without the random generator, so the returns stay what they were. Every eleventh one is negative."""
+        rows = list(range(every, len(dates), every))
+        return {"i": rows, "y": [-size / 4 if n % 11 == 7 else size for n in range(len(rows))]}
+
+    assets = {asset: series(SPREAD.get(asset, 0.011)) for asset in ASSETS}
+    for asset, paying in PAYS.items():
+        assets[asset]["distributions"] = distributions(*paying)
     return {
         "schemaVersion": 1,
         "generatedAt": "synthetic",
         "dates": dates,
-        "assets": {asset: series(SPREAD.get(asset, 0.011)) for asset in ASSETS},
+        "assets": assets,
         "riskFree": {"returns": [None] + [0.0001] * (len(dates) - 1), "sourceId": "test", "sourceLabel": "test"},
         "fx": {"usdkrw": np.round(1100 * np.exp(np.cumsum(random.normal(0.00002, 0.005, len(dates)))), 2).tolist(), "sourceLabel": "test"},
         "cpi": {"months": ["2000-01"], "values": [100], "sourceLabel": "test", "seasonallyAdjusted": True},
