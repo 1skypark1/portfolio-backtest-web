@@ -580,7 +580,7 @@ test.describe('rebalance', () => {
     await expect(page.getByTestId('contribution-result')).toContainText('살 수 있는')
   })
 
-  test('an amount typed before the plan arrives is still there afterwards', async ({ page }) => {
+  test('the plan can arrive while the amount is being typed', async ({ page }) => {
     const gw = freshGateway()
     await start(page, gw)
     let release = (): void => {}
@@ -590,10 +590,15 @@ test.describe('rebalance', () => {
       await route.fallback()
     })
     await openTab(page, 'rebalance')
-    await page.getByTestId('contribution-usd').fill('10')
+    const amount = page.getByTestId('contribution-usd')
+    await amount.click()
+    await page.keyboard.type('1')
     release()
     await expect(page.getByTestId('plan')).toBeVisible()
-    await expect(page.getByTestId('contribution-usd')).toHaveValue('10')
+    // The same field, still focused: a rebuilt form would lose the caret, and the next key with it.
+    await expect(amount).toBeFocused()
+    await page.keyboard.type('0')
+    await expect(amount).toHaveValue('10')
     await expect(page.getByTestId('contribution-submit')).toBeEnabled()
   })
 })
