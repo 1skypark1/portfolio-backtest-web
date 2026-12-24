@@ -623,25 +623,42 @@ async fn every_start_revokes_all_sessions_and_writes_it_down() {
 
     // a session made while the service was down is revoked by the next start too, and the event is written again
     AuthState::open(&dir).start_session("cred-a", T0 + 1_000, 7);
-    // `stop` aborts the tasks; the token lock (held through the admin task) and the ledger lock (held by the gateway, which the
-    // tasks share) go when the runtime drops them, a moment later, so the next start may need a retry. `start` takes the token
-    // lock first and opens the ledger second, so it is refused with TokenLockHeld until the admin task is dropped and with
-    // LedgerWriteFailed while other gateway holders remain; under load the admin task is dropped late.
-    let mut second = None;
-    for _ in 0..100 {
-        match run::start(opts(&dir)).await {
-            Ok(r) => {
-                second = Some(r);
-                break;
-            }
-            Err(Code::LedgerWriteFailed | Code::TokenLockHeld) => {
-                tokio::time::sleep(std::time::Duration::from_millis(50)).await
-            }
-            Err(c) => panic!("the second start was refused: {c:?}"),
-        }
-    }
-    let second = second.expect("the locks of the first start were never released");
+    let second = start_again(&dir).await;
     assert_eq!(second.app.auth.session_count(), 0);
     assert_eq!(revoked(&second), 2);
     second.stop();
+}
+
+/// Starts on a folder a gateway was just stopped on. `stop` aborts the tasks; the token lock (held through the admin task)
+/// and the ledger lock (held by the gateway, which the tasks share) go when the runtime drops them, a moment later, so the
+/// next start may need a retry. `start` takes the token lock first and opens the ledger second, so it is refused with
+/// TokenLockHeld until the admin task is dropped and with LedgerWriteFailed while other gateway holders remain; under load
+/// the admin task is dropped late.
+async fn start_again(dir: &Path) -> run::Running {
+    for _ in 0..100 {
+        match run::start(opts(dir)).await {
+            Ok(r) => return r,
+            Err(Code::LedgerWriteFailed | Code::TokenLockHeld) => {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await
+            }
+            Err(c) => panic!("the next start was refused: {c:?}"),
+        }
+    }
+    panic!("the locks of the earlier start were never released");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_broken_life_plan_file_does_not_hold_the_start_up() {
+    let dir = ready("plan");
+    let path = dir.join("life-plan.json");
+    std::fs::write(&path, b"{\"version\":").unwrap();
+    let running = run::start(opts(&dir)).await.expect("start");
+    running.shutdown().await;
+    assert_eq!(std::fs::read(&path).unwrap(), b"{\"version\":");
+
+    // nor does something that is not a file at all, or a temporary name that cannot be written
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    std::fs::create_dir(dir.join("life-plan.json.tmp")).unwrap();
+    start_again(&dir).await.shutdown().await;
 }

@@ -43,6 +43,12 @@ ledger.anchor*
 *.sqlite-shm
 *.sqlite-journal
 
+# The life plan (docs/CONTRACT.md section 8.12, W8): income and assets, the same class as account data. The gateway keeps it
+# outside the repo; the app exports it as pbl-life-plan-YYYY-MM-DD.json.
+pbl-life-plan*.json
+life-plan.json
+!crates/pbl-gateway/api/examples/life-plan.json
+
 # Paradev workspaces (#33): the port block of a workspace and the registry of blocks in the original checkout
 .runtime/
 # Paradev personal overrides (the shared file is .paradev/config.toml)

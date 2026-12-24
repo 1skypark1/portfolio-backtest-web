@@ -12,6 +12,7 @@ use crate::core::Core;
 use crate::engine::{Gateway, TokenControl, TossTokenControl};
 use crate::http::{self, App};
 use crate::keys::KeyStore;
+use crate::life_plan::LifePlan;
 use crate::push::{PushOut, WebPush};
 use crate::session::AuthState;
 use crate::settings::{self, ConfigRefusal, Settings};
@@ -364,6 +365,7 @@ pub async fn start_with_reason(mut opts: Options) -> Result<Running, StartRefusa
         auth,
         authn: Box::new(authn),
         webpush: push,
+        life_plan: Arc::new(LifePlan::new(&dir)),
     });
     let http_addr = http_socket
         .local_addr()

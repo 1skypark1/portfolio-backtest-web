@@ -303,6 +303,7 @@ async fn real_web() -> (Web, Authenticator) {
         auth: AuthState::open(&h.dir),
         authn: Box::new(authn()),
         webpush: Arc::new(WebPush::open(&h.dir)),
+        life_plan: Arc::new(pbl_gateway::life_plan::LifePlan::new(&h.dir)),
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
