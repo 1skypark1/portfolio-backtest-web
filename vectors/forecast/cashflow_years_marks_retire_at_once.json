@@ -1,0 +1,146 @@
+{
+  "id": "cashflow_years_marks_retire_at_once",
+  "description": "retirementAge가 지금 나이면 t_R = max(1, step) = 1이라 첫 해에 retirement다. accessAge가 이미 지난 연금은 표시하지 않는다.",
+  "tags": [
+    "ticket-136"
+  ],
+  "derivation": [
+    "currentAgeMonths 5, M0 = 485, endAge 42 → T = 19(2027 12개월, 2028 7개월). step(40) = −4.",
+    "t_R = 1 → 2027 [retirement]. accessAge 40의 step은 −4라 표시가 없다(t_R처럼 1로 올리지 않는다)."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2022-12-31",
+      "2023-01-31",
+      "2023-02-28"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "segments": [
+          {
+            "start": "2022-12-31",
+            "end": "2023-02-28",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2022-12-31"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 42,
+    "retirementAge": 40,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "irp",
+        "name": "irp",
+        "kind": "pension",
+        "amountKrw": 100,
+        "accessAge": 40,
+        "growth": {
+          "kind": "fixed",
+          "annualRatePct": 0
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": []
+  },
+  "options": {
+    "paths": 1,
+    "seed": 1,
+    "cashflow": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 1,
+    "material": {
+      "firstMonth": "2023-01",
+      "lastMonth": "2023-01",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        },
+        {
+          "code": "fixed_return"
+        }
+      ],
+      "main": {
+        "years": [
+          {
+            "year": 2027,
+            "months": 12,
+            "marks": [
+              "retirement"
+            ]
+          },
+          {
+            "year": 2028,
+            "months": 7,
+            "marks": []
+          }
+        ]
+      }
+    },
+    "scenarios": []
+  }
+}

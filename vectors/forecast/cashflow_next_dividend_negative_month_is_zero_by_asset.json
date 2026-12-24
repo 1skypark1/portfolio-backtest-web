@@ -1,0 +1,199 @@
+{
+  "id": "cashflow_next_dividend_negative_month_is_zero_by_asset",
+  "description": "max(0, …)는 자산마다 그 달의 합에 건다. 한 자산의 음수는 다른 자산의 배당을 깎지 않고, 한 달 안의 분배는 먼저 합친다.",
+  "tags": [
+    "ticket-136"
+  ],
+  "derivation": [
+    "항목: A 60%, B 40%, 1억. 재료 2023-01, 2023-02(N = 2).",
+    "1월: A −1% → 음수 → 0(곱은 0.996·1.01 등이지만 부호는 그대로), B 0. 항목 0.",
+    "2월 A: 02-10의 +1%에 뒤 행(02-28, −0.4%)의 곱 0.996, 02-28의 −0.4%는 곱 1: 0.01·0.996 − 0.004 = 0.00596, 6,000만을 곱해 357,600.",
+    "2월 B: −0.5% → 음수 → 0. 항목 357,600(A와 B를 합친 뒤 깎으면 157,600이 된다)."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2022-12-31",
+      "2023-01-31",
+      "2023-02-10",
+      "2023-02-28",
+      "2023-03-31"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [
+            1,
+            2,
+            3
+          ],
+          "y": [
+            -0.01,
+            0.01,
+            -0.004
+          ]
+        },
+        "segments": [
+          {
+            "start": "2022-12-31",
+            "end": "2023-03-31",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2022-12-31"
+      },
+      "B": {
+        "returns": [
+          null,
+          0,
+          0,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [
+            3
+          ],
+          "y": [
+            -0.005
+          ]
+        },
+        "segments": [
+          {
+            "start": "2022-12-31",
+            "end": "2023-03-31",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:B",
+            "sourceLabel": "B"
+          }
+        ],
+        "actualFrom": "2022-12-31"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 10,
+    "endAge": 41,
+    "retirementAge": 41,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "p",
+        "name": "p",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {
+          "kind": "portfolio",
+          "weights": {
+            "A": 60,
+            "B": 40
+          },
+          "rebalance": {
+            "kind": "none"
+          }
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": []
+  },
+  "options": {
+    "paths": 1,
+    "seed": 1,
+    "cashflow": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 1,
+    "material": {
+      "firstMonth": "2023-01",
+      "lastMonth": "2023-02",
+      "months": 2
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        }
+      ],
+      "next12": [
+        {
+          "step": 1,
+          "month": "2027-01",
+          "dividends": [
+            {
+              "grossKrw": 0,
+              "netKrw": 0
+            }
+          ]
+        },
+        {
+          "step": 2,
+          "month": "2027-02",
+          "dividends": [
+            {
+              "grossKrw": 357600,
+              "netKrw": 357600
+            }
+          ]
+        }
+      ]
+    },
+    "scenarios": []
+  }
+}

@@ -1,0 +1,180 @@
+{
+  "id": "cashflow_next_rows_stop_at_the_horizon",
+  "description": "next12는 min(12, T)행이다. 걸음의 달은 asOf + t.",
+  "tags": [
+    "ticket-136"
+  ],
+  "derivation": [
+    "currentAgeMonths 9, endAge 41 → M0 = 489, T = 3. 행은 2027-01~03 셋뿐이다.",
+    "소득 100, 지출 40(인상률 0, 물가 0). 분배가 없는 A: 1월은 재료에 있어 0, 2·3월은 null."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2022-12-31",
+      "2023-01-31",
+      "2023-02-28"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "segments": [
+          {
+            "start": "2022-12-31",
+            "end": "2023-02-28",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2022-12-31"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 9,
+    "endAge": 41,
+    "retirementAge": 41,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "a",
+        "name": "a",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {
+          "kind": "proxy",
+          "assetId": "A"
+        }
+      }
+    ],
+    "incomes": [
+      {
+        "id": "i",
+        "name": "i",
+        "kind": "other",
+        "monthlyKrw": 100
+      }
+    ],
+    "expenses": [
+      {
+        "id": "e",
+        "name": "e",
+        "monthlyKrw": 40
+      }
+    ]
+  },
+  "options": {
+    "paths": 1,
+    "seed": 1,
+    "cashflow": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 1,
+    "material": {
+      "firstMonth": "2023-01",
+      "lastMonth": "2023-01",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        },
+        {
+          "code": "proxy_asset"
+        }
+      ],
+      "next12": [
+        {
+          "step": 1,
+          "month": "2027-01",
+          "incomeKrw": 100,
+          "spendingKrw": 40,
+          "loanKrw": 0,
+          "housingOneOffKrw": 0,
+          "dividends": [
+            {
+              "grossKrw": 0,
+              "netKrw": 0
+            }
+          ]
+        },
+        {
+          "step": 2,
+          "month": "2027-02",
+          "incomeKrw": 100,
+          "spendingKrw": 40,
+          "loanKrw": 0,
+          "housingOneOffKrw": 0,
+          "dividends": [
+            null
+          ]
+        },
+        {
+          "step": 3,
+          "month": "2027-03",
+          "incomeKrw": 100,
+          "spendingKrw": 40,
+          "loanKrw": 0,
+          "housingOneOffKrw": 0,
+          "dividends": [
+            null
+          ]
+        }
+      ]
+    },
+    "scenarios": []
+  }
+}

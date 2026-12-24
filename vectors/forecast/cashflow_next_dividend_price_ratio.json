@@ -1,0 +1,248 @@
+{
+  "id": "cashflow_next_dividend_price_ratio",
+  "description": "앞으로 12개월의 배당은 y_i × (그날 종가 ÷ 지금 가격)이다. 곱은 분배일 다음 행부터 재료 마지막 달의 마지막 행까지의 (1+y_j)/(1+r_j)이고, 그 뒤의 행(Z달)은 넣지 않는다.",
+  "tags": [
+    "ticket-136"
+  ],
+  "derivation": [
+    "재료는 2023-02~04(N = 3), e*는 04-28 행이다. 05-01 행(r = 50%)은 곱에 들지 않는다.",
+    "3월 분배(03-10, y 2%): 곱 = (1/1.1)·(1.01/0.8)·(1/1.25) = 1.01/1.1, 배당 = 1억·0.02·1.01/1.1 = 1,836,363.636364.",
+    "4월 분배(04-14, y 1%): 곱 = 1/1.25, 배당 = 1억·0.01/1.25 = 800,000. 2월은 분배가 없어 0.",
+    "달력 월이 재료에 없는 1·5~12월은 null(§10.18의 3). tax가 없어 netKrw = grossKrw."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2023-01-31",
+      "2023-02-28",
+      "2023-03-10",
+      "2023-03-31",
+      "2023-04-14",
+      "2023-04-28",
+      "2023-05-01"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0.02,
+          0.1,
+          -0.2,
+          0.25,
+          0.5
+        ],
+        "distributions": {
+          "i": [
+            2,
+            4
+          ],
+          "y": [
+            0.02,
+            0.01
+          ]
+        },
+        "segments": [
+          {
+            "start": "2023-01-31",
+            "end": "2023-05-01",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2023-01-31"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 0,
+    "endAge": 41,
+    "retirementAge": 41,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "a",
+        "name": "a",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {
+          "kind": "proxy",
+          "assetId": "A"
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": []
+  },
+  "options": {
+    "paths": 1,
+    "seed": 1,
+    "cashflow": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 1,
+    "material": {
+      "firstMonth": "2023-02",
+      "lastMonth": "2023-04",
+      "months": 3
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        },
+        {
+          "code": "proxy_asset"
+        }
+      ],
+      "next12": [
+        {
+          "step": 1,
+          "month": "2027-01",
+          "dividends": [
+            null
+          ]
+        },
+        {
+          "step": 2,
+          "month": "2027-02",
+          "dividends": [
+            {
+              "grossKrw": 0,
+              "netKrw": 0
+            }
+          ]
+        },
+        {
+          "step": 3,
+          "month": "2027-03",
+          "dividends": [
+            {
+              "grossKrw": 1836363.6363636365,
+              "netKrw": 1836363.6363636365
+            }
+          ]
+        },
+        {
+          "step": 4,
+          "month": "2027-04",
+          "dividends": [
+            {
+              "grossKrw": 800000,
+              "netKrw": 800000
+            }
+          ]
+        },
+        {
+          "step": 5,
+          "month": "2027-05",
+          "dividends": [
+            null
+          ]
+        },
+        {
+          "step": 6,
+          "month": "2027-06",
+          "dividends": [
+            null
+          ]
+        },
+        {
+          "step": 7,
+          "month": "2027-07",
+          "dividends": [
+            null
+          ]
+        },
+        {
+          "step": 8,
+          "month": "2027-08",
+          "dividends": [
+            null
+          ]
+        },
+        {
+          "step": 9,
+          "month": "2027-09",
+          "dividends": [
+            null
+          ]
+        },
+        {
+          "step": 10,
+          "month": "2027-10",
+          "dividends": [
+            null
+          ]
+        },
+        {
+          "step": 11,
+          "month": "2027-11",
+          "dividends": [
+            null
+          ]
+        },
+        {
+          "step": 12,
+          "month": "2027-12",
+          "dividends": [
+            null
+          ]
+        }
+      ]
+    },
+    "scenarios": []
+  }
+}

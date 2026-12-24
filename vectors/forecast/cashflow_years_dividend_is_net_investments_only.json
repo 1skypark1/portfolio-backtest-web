@@ -1,0 +1,193 @@
+{
+  "id": "cashflow_years_dividend_is_net_investments_only",
+  "description": "dividendKrw는 investment 항목의 원천징수 뒤 금액이다. 연금 안의 분배는 넣지 않고 그 원천징수는 taxKrw에 든다. coverage = 배당 / 지출.",
+  "tags": [
+    "ticket-136"
+  ],
+  "derivation": [
+    "T = 1. 1억 A(투자)와 1억 A(연금), 생활비 100만은 현금 1억에서.",
+    "d = 1억·0.01/1.01, w = 0.15d. 배당 = d − w = 0.85d = 841,584.158416. taxKrw = 2w(연금 포함).",
+    "coverage = 0.85d / 100만. 현금에서 나간 100만은 인출이 아니다."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2022-12-31",
+      "2023-01-31",
+      "2023-02-28"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [
+            1
+          ],
+          "y": [
+            0.01
+          ]
+        },
+        "segments": [
+          {
+            "start": "2022-12-31",
+            "end": "2023-02-28",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2022-12-31"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 11,
+    "endAge": 41,
+    "retirementAge": 41,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 100000000,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "a",
+        "name": "a",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {
+          "kind": "proxy",
+          "assetId": "A"
+        }
+      },
+      {
+        "id": "irp",
+        "name": "irp",
+        "kind": "pension",
+        "amountKrw": 100000000,
+        "accessAge": 55,
+        "growth": {
+          "kind": "proxy",
+          "assetId": "A"
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": [
+      {
+        "id": "e",
+        "name": "e",
+        "monthlyKrw": 1000000
+      }
+    ],
+    "tax": {
+      "capitalGainsPct": 22,
+      "deductionKrw": 0,
+      "withholdingPct": 15,
+      "pensionPct": 10
+    }
+  },
+  "options": {
+    "paths": 1,
+    "seed": 1,
+    "cashflow": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 1,
+    "material": {
+      "firstMonth": "2023-01",
+      "lastMonth": "2023-01",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        },
+        {
+          "code": "proxy_asset"
+        },
+        {
+          "code": "tax_is_estimate"
+        },
+        {
+          "code": "cost_basis_assumed"
+        }
+      ],
+      "main": {
+        "years": [
+          {
+            "year": 2027,
+            "months": 1,
+            "failedPaths": 0,
+            "coverage": 0.8415841584158416,
+            "dividendPartial": false,
+            "nominal": {
+              "incomeKrw": 0,
+              "spendingKrw": 1000000,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 841584.1584158416,
+              "withdrawalKrw": 0,
+              "taxKrw": 297029.702970297
+            },
+            "real": {
+              "incomeKrw": 0,
+              "spendingKrw": 1000000,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 841584.1584158416,
+              "withdrawalKrw": 0,
+              "taxKrw": 297029.702970297
+            },
+            "marks": []
+          }
+        ]
+      }
+    },
+    "scenarios": []
+  }
+}

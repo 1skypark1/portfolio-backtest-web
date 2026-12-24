@@ -1,0 +1,229 @@
+{
+  "id": "tax_zero_amount_has_no_cost_basis",
+  "description": "금액이 0인 투자자산은 costBasisKrw가 있어도 원가 0으로 시작한다(§10.18의 26).",
+  "tags": [
+    "ticket-136"
+  ],
+  "derivation": [
+    "항목 amount 0, costBasisKrw 9억, A/B 50:50 매월 리밸런싱, 양도세 22%·공제 0. 매달 소득 1,000만이 들어간다. M0 = 490, T = 2, 재료 1개월(A +100%, B 0).",
+    "걸음 1: A 500만·B 500만을 산다(원가 각 500만). 걸음 2: A가 1,000만, B 500만에 500만씩 더 사서 A 1,500만(원가 1,000만), B 1,000만(원가 1,000만).",
+    "리밸런싱 V = 2,500만, ρ = 1/3: V' = V − 0.22·(1,500만 − V'/2)/3 → V' = 23,900,000/(1 − 0.22/6) = 24,809,688.581315, taxKrw = V − V' = 190,311.418685.",
+    "9억을 원가에 남기면 매도가 손실이라 세금이 0이 된다."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2022-12-31",
+      "2023-01-31",
+      "2023-02-28"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          1,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "segments": [
+          {
+            "start": "2022-12-31",
+            "end": "2023-02-28",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2022-12-31"
+      },
+      "B": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "segments": [
+          {
+            "start": "2022-12-31",
+            "end": "2023-02-28",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:B",
+            "sourceLabel": "B"
+          }
+        ],
+        "actualFrom": "2022-12-31"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 10,
+    "endAge": 41,
+    "retirementAge": 41,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "p",
+        "name": "p",
+        "kind": "investment",
+        "amountKrw": 0,
+        "costBasisKrw": 900000000,
+        "growth": {
+          "kind": "portfolio",
+          "weights": {
+            "A": 50,
+            "B": 50
+          },
+          "rebalance": {
+            "kind": "calendar",
+            "period": "monthly"
+          }
+        }
+      }
+    ],
+    "incomes": [
+      {
+        "id": "i",
+        "name": "i",
+        "kind": "other",
+        "monthlyKrw": 10000000
+      }
+    ],
+    "expenses": [],
+    "tax": {
+      "capitalGainsPct": 22,
+      "deductionKrw": 0,
+      "withholdingPct": 15,
+      "pensionPct": 10
+    }
+  },
+  "options": {
+    "paths": 1,
+    "seed": 1,
+    "tracePaths": [
+      0
+    ]
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 1,
+    "material": {
+      "firstMonth": "2023-01",
+      "lastMonth": "2023-01",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "warnings": [
+        {
+          "code": "short_history"
+        },
+        {
+          "code": "tax_is_estimate"
+        }
+      ],
+      "main": {
+        "traces": [
+          {
+            "path": 0,
+            "blockStarts": [
+              0
+            ],
+            "steps": [
+              {
+                "step": 0,
+                "material": null,
+                "inflowKrw": 0,
+                "outflowKrw": 0,
+                "taxKrw": 0,
+                "cashKrw": 0,
+                "assetsKrw": [
+                  0
+                ]
+              },
+              {
+                "step": 1,
+                "material": "2023-01",
+                "inflowKrw": 10000000,
+                "outflowKrw": 0,
+                "taxKrw": 0,
+                "cashKrw": 0,
+                "assetsKrw": [
+                  10000000
+                ]
+              },
+              {
+                "step": 2,
+                "material": "2023-01",
+                "inflowKrw": 10000000,
+                "outflowKrw": 0,
+                "taxKrw": 190311.4186851211,
+                "cashKrw": 0,
+                "assetsKrw": [
+                  24809688.58131488
+                ]
+              }
+            ]
+          }
+        ],
+        "tax": {
+          "nominal": {
+            "capitalGainsTaxKrw": {
+              "p5": 190311.4186851211,
+              "p25": 190311.4186851211,
+              "p50": 190311.4186851211,
+              "p75": 190311.4186851211,
+              "p95": 190311.4186851211
+            }
+          }
+        }
+      }
+    }
+  }
+}

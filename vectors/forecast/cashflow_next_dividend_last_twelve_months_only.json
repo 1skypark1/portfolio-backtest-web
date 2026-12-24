@@ -1,0 +1,315 @@
+{
+  "id": "cashflow_next_dividend_last_twelve_months_only",
+  "description": "배당은 재료의 마지막 12개월에서만 찾는다. 같은 달력 월의 더 옛 분배는 쓰지 않는다. 곱에는 뒤의 분배일이 든다.",
+  "tags": [
+    "ticket-136"
+  ],
+  "derivation": [
+    "재료는 2022-02~2023-03(N = 14)이고 마지막 12개월은 2022-04~2023-03이다. 2022-02(5%)와 2022-03(4%)은 밖이다.",
+    "1월 걸음(step 1)은 2023-01, 2월(step 2)은 2023-02: 1억·1% = 1,000,000(그 뒤에 분배가 없어 곱 1).",
+    "3월(step 3)은 2023-03: 분배 없음 0. 2022-03의 4%를 쓰면 틀린다.",
+    "5월(step 5)은 2022-05의 2%: 뒤의 2023-02 분배일이 곱 (1+0.01)/(1+0) = 1.01을 만든다. 1억·0.02·1.01 = 2,020,000."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2022-01-31",
+      "2022-02-28",
+      "2022-03-31",
+      "2022-04-30",
+      "2022-05-31",
+      "2022-06-30",
+      "2022-07-31",
+      "2022-08-31",
+      "2022-09-30",
+      "2022-10-31",
+      "2022-11-30",
+      "2022-12-31",
+      "2023-01-31",
+      "2023-02-28",
+      "2023-03-31",
+      "2023-04-30"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [
+            1,
+            2,
+            4,
+            13
+          ],
+          "y": [
+            0.05,
+            0.04,
+            0.02,
+            0.01
+          ]
+        },
+        "segments": [
+          {
+            "start": "2022-01-31",
+            "end": "2023-04-30",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2022-01-31"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 0,
+    "endAge": 41,
+    "retirementAge": 41,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "a",
+        "name": "a",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {
+          "kind": "proxy",
+          "assetId": "A"
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": []
+  },
+  "options": {
+    "paths": 1,
+    "seed": 1,
+    "cashflow": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 1,
+    "material": {
+      "firstMonth": "2022-02",
+      "lastMonth": "2023-03",
+      "months": 14
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        },
+        {
+          "code": "proxy_asset"
+        }
+      ],
+      "next12": [
+        {
+          "step": 1,
+          "month": "2027-01",
+          "dividends": [
+            {
+              "grossKrw": 0,
+              "netKrw": 0
+            }
+          ]
+        },
+        {
+          "step": 2,
+          "month": "2027-02",
+          "dividends": [
+            {
+              "grossKrw": 1000000,
+              "netKrw": 1000000
+            }
+          ]
+        },
+        {
+          "step": 3,
+          "month": "2027-03",
+          "dividends": [
+            {
+              "grossKrw": 0,
+              "netKrw": 0
+            }
+          ]
+        },
+        {
+          "step": 4,
+          "month": "2027-04",
+          "dividends": [
+            {
+              "grossKrw": 0,
+              "netKrw": 0
+            }
+          ]
+        },
+        {
+          "step": 5,
+          "month": "2027-05",
+          "dividends": [
+            {
+              "grossKrw": 2020000,
+              "netKrw": 2020000
+            }
+          ]
+        },
+        {
+          "step": 6,
+          "month": "2027-06",
+          "dividends": [
+            {
+              "grossKrw": 0,
+              "netKrw": 0
+            }
+          ]
+        },
+        {
+          "step": 7,
+          "month": "2027-07",
+          "dividends": [
+            {
+              "grossKrw": 0,
+              "netKrw": 0
+            }
+          ]
+        },
+        {
+          "step": 8,
+          "month": "2027-08",
+          "dividends": [
+            {
+              "grossKrw": 0,
+              "netKrw": 0
+            }
+          ]
+        },
+        {
+          "step": 9,
+          "month": "2027-09",
+          "dividends": [
+            {
+              "grossKrw": 0,
+              "netKrw": 0
+            }
+          ]
+        },
+        {
+          "step": 10,
+          "month": "2027-10",
+          "dividends": [
+            {
+              "grossKrw": 0,
+              "netKrw": 0
+            }
+          ]
+        },
+        {
+          "step": 11,
+          "month": "2027-11",
+          "dividends": [
+            {
+              "grossKrw": 0,
+              "netKrw": 0
+            }
+          ]
+        },
+        {
+          "step": 12,
+          "month": "2027-12",
+          "dividends": [
+            {
+              "grossKrw": 0,
+              "netKrw": 0
+            }
+          ]
+        }
+      ]
+    },
+    "scenarios": []
+  }
+}

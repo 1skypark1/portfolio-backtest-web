@@ -1,0 +1,163 @@
+{
+  "id": "cashflow_years_dividend_without_tax",
+  "description": "tax가 없어도 배당을 센다. 원천징수가 없으면 max(0, d) 그대로다.",
+  "tags": [
+    "ticket-136"
+  ],
+  "derivation": [
+    "currentAgeMonths 10, T = 2, 재료 1개월의 분배 1%, 가격 0.",
+    "평가액이 1억 그대로라 매달 d = 1억·0.01/1.01, 2027년 배당 2d = 1,980,198.019802, taxKrw 0."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2022-12-31",
+      "2023-01-31",
+      "2023-02-28"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [
+            1
+          ],
+          "y": [
+            0.01
+          ]
+        },
+        "segments": [
+          {
+            "start": "2022-12-31",
+            "end": "2023-02-28",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2022-12-31"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 10,
+    "endAge": 41,
+    "retirementAge": 41,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "a",
+        "name": "a",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {
+          "kind": "proxy",
+          "assetId": "A"
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": []
+  },
+  "options": {
+    "paths": 1,
+    "seed": 1,
+    "cashflow": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 1,
+    "material": {
+      "firstMonth": "2023-01",
+      "lastMonth": "2023-01",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        },
+        {
+          "code": "proxy_asset"
+        }
+      ],
+      "main": {
+        "years": [
+          {
+            "year": 2027,
+            "months": 2,
+            "failedPaths": 0,
+            "coverage": null,
+            "dividendPartial": false,
+            "nominal": {
+              "incomeKrw": 0,
+              "spendingKrw": 0,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 1980198.0198019801,
+              "withdrawalKrw": 0,
+              "taxKrw": 0
+            },
+            "real": {
+              "incomeKrw": 0,
+              "spendingKrw": 0,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 1980198.0198019801,
+              "withdrawalKrw": 0,
+              "taxKrw": 0
+            },
+            "marks": []
+          }
+        ]
+      }
+    },
+    "scenarios": []
+  }
+}

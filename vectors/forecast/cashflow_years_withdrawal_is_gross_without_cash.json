@@ -1,0 +1,190 @@
+{
+  "id": "cashflow_years_withdrawal_is_gross_without_cash",
+  "description": "withdrawalKrw는 투자자산과 연금에서 꺼낸 세전 금액이다. 현금에서 쓴 돈은 넣지 않는다.",
+  "tags": [
+    "ticket-136"
+  ],
+  "derivation": [
+    "T = 1. 지출 2,000만, 현금 300만, A 1,000만(원가 0, 양도세 22%·공제 0), 연금 5,000만(10%).",
+    "현금 300 → 남은 1,700. 투자 전부 팔면 받는 돈 780이라 1,000을 다 팔고 920이 남는다. 연금 g = 920/0.9 = 1,022.222222만.",
+    "withdrawalKrw = 1,000 + 1,022.222222 = 2,022.222222만. taxKrw = 220 + 102.222222 = 322.222222만."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2022-12-31",
+      "2023-01-31",
+      "2023-02-28"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "segments": [
+          {
+            "start": "2022-12-31",
+            "end": "2023-02-28",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2022-12-31"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 11,
+    "endAge": 41,
+    "retirementAge": 41,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 3000000,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "a",
+        "name": "a",
+        "kind": "investment",
+        "amountKrw": 10000000,
+        "growth": {
+          "kind": "proxy",
+          "assetId": "A"
+        },
+        "costBasisKrw": 0
+      },
+      {
+        "id": "irp",
+        "name": "irp",
+        "kind": "pension",
+        "amountKrw": 50000000,
+        "accessAge": 40,
+        "growth": {
+          "kind": "fixed",
+          "annualRatePct": 0
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": [
+      {
+        "id": "e",
+        "name": "e",
+        "monthlyKrw": 20000000
+      }
+    ],
+    "tax": {
+      "capitalGainsPct": 22,
+      "deductionKrw": 0,
+      "withholdingPct": 15,
+      "pensionPct": 10
+    }
+  },
+  "options": {
+    "paths": 1,
+    "seed": 1,
+    "cashflow": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 1,
+    "material": {
+      "firstMonth": "2023-01",
+      "lastMonth": "2023-01",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        },
+        {
+          "code": "proxy_asset"
+        },
+        {
+          "code": "fixed_return"
+        },
+        {
+          "code": "tax_is_estimate"
+        }
+      ],
+      "main": {
+        "years": [
+          {
+            "year": 2027,
+            "months": 1,
+            "failedPaths": 0,
+            "coverage": 0,
+            "dividendPartial": false,
+            "nominal": {
+              "incomeKrw": 0,
+              "spendingKrw": 20000000,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 0,
+              "withdrawalKrw": 20222222.222222224,
+              "taxKrw": 3222222.222222222
+            },
+            "real": {
+              "incomeKrw": 0,
+              "spendingKrw": 20000000,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 0,
+              "withdrawalKrw": 20222222.222222224,
+              "taxKrw": 3222222.222222222
+            },
+            "marks": []
+          }
+        ]
+      }
+    },
+    "scenarios": []
+  }
+}

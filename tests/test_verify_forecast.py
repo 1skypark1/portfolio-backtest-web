@@ -489,6 +489,57 @@ def test_independence_matches_the_path_by_path_walk(multiple: float, reaching: i
     assert result["base"]["main"]["fi"]["reachedPaths"] == reaching
 
 
+# ---------------------------------------------------------------- 10.14 cash flow
+
+
+def test_the_cash_flow_adds_its_two_keys_and_leaves_the_rest() -> None:
+    dataset = with_distributions(synthetic_dataset())
+    plan = taxed_plan()
+    plain = run_ok(dataset, plan, tracePaths=[0])
+    assert run_ok(dataset, plan, tracePaths=[0], cashflow=False) == plain
+    asked = run_ok(dataset, plan, tracePaths=[0], cashflow=True)
+    assert len(asked["base"].pop("next12")) == 12
+    for name in ("main", "lowered"):
+        assert sum(row["months"] for row in asked["base"][name].pop("years")) == 12 * 45 - (12 * 40 + 5)
+    assert asked == plain
+
+
+@pytest.mark.parametrize("tax", [True, False], ids=["taxed", "untaxed"])
+def test_the_flows_of_every_path_match_the_path_by_path_walk(tax: bool) -> None:
+    plan = taxed_plan()
+    if not tax:
+        del plan["tax"]
+    dataset = with_distributions(synthetic_dataset())
+    ctx = build_context(plan, {"paths": 40, "seed": 11, "cashflow": True}, build_material(dataset, plan))
+    states = list(simulate(ctx, plan["returnAdjustPct"]))
+    seen = np.zeros(2)
+    for path in range(ctx.paths):
+        for together, alone in zip(states, simulate_path(ctx, path, plan["returnAdjustPct"]), strict=True):
+            assert list(together.flows[:, path]) == pytest.approx(alone.flows, rel=1e-9, abs=1e-5)
+            seen += np.abs(alone.flows) > 0
+    assert all(seen > 0)
+
+
+def test_the_years_of_one_path_are_the_sums_of_its_walk() -> None:
+    dataset = with_distributions(synthetic_dataset())
+    plan = taxed_plan(asOf="2027-05")
+    run_ = run_ok(dataset, plan, paths=1, cashflow=True)["base"]["main"]
+    ctx = build_context(plan, {"paths": 1, "seed": 11, "cashflow": True}, build_material(dataset, plan))
+    expected: dict[int, list[float]] = {}
+    for state in simulate_path(ctx, 0, plan["returnAdjustPct"]):
+        if state.step == 0:
+            continue
+        total = expected.setdefault((ctx.as_of + state.step) // 12, [0.0] * 6)
+        for k, value in enumerate((state.flows[0], state.flows[1], sum(state.paid))):
+            total[k] += value
+            total[3 + k] += value / ctx.price[state.step]
+    assert [row["year"] for row in run_["years"]] == list(expected)
+    assert [row["months"] for row in run_["years"]][0] == 7  # June to December 2027
+    for row in run_["years"]:
+        got = [row[side][key] for side in ("nominal", "real") for key in ("dividendKrw", "withdrawalKrw", "taxKrw")]
+        assert got == pytest.approx(expected[row["year"]], rel=1e-9, abs=1e-5)
+
+
 # ---------------------------------------------------------------- 10.4 reasons, paths and order
 
 
@@ -615,10 +666,11 @@ def test_the_first_fault_of_a_plan(changes: list, reason: str, path: str) -> Non
     ({"paths": 1, "seed": -1, "retirementSearch": None}, "invalid_options", "options.seed"),
     ({"paths": 1, "seed": 1, "scenarioIds": [], "retirementSearch": 1}, "unsupported_field", "options.scenarioIds"),
     ({"paths": 1, "seed": 1, "retirementSearch": 1, "cashflow": True}, "invalid_options", "options.retirementSearch"),
-    ({"paths": 1, "seed": 1, "retirementSearch": True, "cashflow": True}, "unsupported_field", "options.cashflow"),
+    ({"paths": 1, "seed": 1, "retirementSearch": True, "cashflow": 1}, "invalid_options", "options.cashflow"),
+    ({"paths": 1, "seed": 1, "cashflow": "true", "tracePaths": None}, "invalid_options", "options.cashflow"),
     ({"paths": 1, "seed": 1, "retirementSearch": 1, "tracePaths": None}, "invalid_options", "options.retirementSearch"),
     ({"extra": 1, "paths": 1, "seed": 1, "retirementSearch": 1}, "invalid_options", "options.retirementSearch"),
-    ({"paths": 1, "seed": 1, "cashflow": None}, "unsupported_field", "options.cashflow"),
+    ({"paths": 1, "seed": 1, "cashflow": None}, "invalid_options", "options.cashflow"),
     ({"paths": 1, "seed": 1, "tracePaths": None}, "invalid_options", "options.tracePaths"),
     ({"paths": 200, "seed": 1, "tracePaths": list(range(101))}, "invalid_options", "options.tracePaths"),
     ({"paths": 1, "seed": 1, "extra": 1}, "invalid_options", "options.extra"),

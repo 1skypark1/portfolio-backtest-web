@@ -1,0 +1,208 @@
+{
+  "id": "cashflow_years_real_is_summed_month_by_month",
+  "description": "real은 걸음마다 P(t)로 나눈 뒤 더한다. 해의 합을 한 값으로 나누지 않는다. coverage는 명목끼리의 비다.",
+  "tags": [
+    "ticket-136"
+  ],
+  "derivation": [
+    "inflationPct 50, currentAgeMonths 0, T = 24. 급여는 growthPct 0인 100만 고정, 지출은 물가를 따라 60만·P(t).",
+    "monthlyInvestment 0이라 남는 돈은 현금이고 1억 A의 배당은 매달 d = 1억·0.01/1.01로 같다(tax 없음, 가격 0).",
+    "2027년(t 1~12): 명목 소득 1,200만, 지출 Σ 60만·1.5^(t/12), 배당 12d. 실질 소득 Σ 100만/P(t), 지출 720만, 배당 Σ d/P(t).",
+    "2028년(t 13~24) 같은 식. coverage = 12d / 명목 지출(실질끼리의 비와 다르다)."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2022-12-31",
+      "2023-01-31",
+      "2023-02-28"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [
+            1
+          ],
+          "y": [
+            0.01
+          ]
+        },
+        "segments": [
+          {
+            "start": "2022-12-31",
+            "end": "2023-02-28",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2022-12-31"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 0,
+    "endAge": 42,
+    "retirementAge": 42,
+    "inflationPct": 50,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "a",
+        "name": "a",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {
+          "kind": "proxy",
+          "assetId": "A"
+        }
+      }
+    ],
+    "incomes": [
+      {
+        "id": "w",
+        "name": "w",
+        "kind": "work",
+        "monthlyKrw": 1000000,
+        "growthPct": 0
+      }
+    ],
+    "expenses": [
+      {
+        "id": "e",
+        "name": "e",
+        "monthlyKrw": 600000
+      }
+    ],
+    "monthlyInvestment": {
+      "amountKrw": 0
+    }
+  },
+  "options": {
+    "paths": 1,
+    "seed": 1,
+    "cashflow": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 1,
+    "material": {
+      "firstMonth": "2023-01",
+      "lastMonth": "2023-01",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        },
+        {
+          "code": "proxy_asset"
+        }
+      ],
+      "main": {
+        "years": [
+          {
+            "year": 2027,
+            "months": 12,
+            "failedPaths": 0,
+            "coverage": 1.3158136345716307,
+            "dividendPartial": false,
+            "nominal": {
+              "incomeKrw": 12000000,
+              "spendingKrw": 9029537.1674575,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 11881188.118811881,
+              "withdrawalKrw": 0,
+              "taxKrw": 0
+            },
+            "real": {
+              "incomeKrw": 9699485.741619445,
+              "spendingKrw": 7200000,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 9603451.229326183,
+              "withdrawalKrw": 0,
+              "taxKrw": 0
+            },
+            "marks": []
+          },
+          {
+            "year": 2028,
+            "months": 12,
+            "failedPaths": 0,
+            "coverage": 0.8772090897144205,
+            "dividendPartial": false,
+            "nominal": {
+              "incomeKrw": 12000000,
+              "spendingKrw": 13544305.75118625,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 11881188.118811881,
+              "withdrawalKrw": 0,
+              "taxKrw": 0
+            },
+            "real": {
+              "incomeKrw": 6466323.827746296,
+              "spendingKrw": 7200000,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 6402300.819550789,
+              "withdrawalKrw": 0,
+              "taxKrw": 0
+            },
+            "marks": []
+          }
+        ]
+      }
+    },
+    "scenarios": []
+  }
+}

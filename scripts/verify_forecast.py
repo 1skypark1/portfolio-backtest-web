@@ -2,9 +2,9 @@
 """Independent reference calculator for docs/CONTRACT.md section 10 (the forecast).
 
 Written from the contract text and the goldens in vectors/forecast, not from the engine, so that a disagreement
-points at an ambiguity or a bug. The sections below follow the order of section 10. Only what tickets #129, #131, #132
-and #133 open is computed (10.4 table); every other field is `unsupported_field`, and a later ticket opens its own entry of
-CLOSED.
+points at an ambiguity or a bug. The sections below follow the order of section 10. Only what tickets #129, #131, #132,
+#133 and #136 open is computed (10.4 table); every other field is `unsupported_field`, and a later ticket opens its own entry
+of CLOSED. Housing is still closed, so the loan and the one-off housing money of 10.14 are zero and no loan ends.
 
     python scripts/verify_forecast.py --write-cases   regenerate vectors/forecast-crosscheck/cases.json from build_cases()
     python scripts/verify_forecast.py                 run the cases on public/data, write forecast_output_py.json
@@ -52,7 +52,6 @@ OUTPUT_RUST_PATH = ROOT / "data" / "verification" / "forecast_output_rust.json"
 # Keys the contract declares and no ticket has opened yet (10.4 table), by path without indices.
 CLOSED = {
     "options.scenarioIds": "#134",
-    "options.cashflow": "#136",
     "housing": "#135",
     "scenarios": "#134",
 }
@@ -209,7 +208,7 @@ def check_options(options: Any) -> None:
         Field("seed", whole_in(0, 2**53 - 1, reason)),
         Field("scenarioIds", unchecked, optional=True),
         Field("retirementSearch", boolean, optional=True),
-        Field("cashflow", unchecked, optional=True),
+        Field("cashflow", boolean, optional=True),
         Field("tracePaths", trace_paths, optional=True),
     ], reason=reason, closed_as="options")
 
@@ -392,6 +391,10 @@ class Material:
     growth: dict[str, np.ndarray]  # asset -> won-free total return factor of each material month
     fx: np.ndarray  # E of each material month; ones when the plan uses no asset
     yields: dict[str, np.ndarray]  # asset -> Y of each material month: the distributions of its rows, compounded
+    # 10.14 1: the calendar months (1..12) found in the last min(12, N) material months, and what a won held today
+    # would have been paid in each of them by asset (None when a price ratio has a zero denominator, 10.18 27).
+    trailing_months: frozenset[int]
+    trailing: dict[str, dict[int, float | None]]
 
 
 def target_weights(growth: dict) -> dict[str, float]:
@@ -460,7 +463,37 @@ def build_material(dataset: dict, plan: dict) -> Material:
         growth[asset] = np.array(factors)
         yields[asset] = np.array(shares)
     fx = np.array([usdkrw[rows[month][-1]] / usdkrw[rows[month - 1][-1]] if used else 1.0 for month in months], dtype=float)
-    return Material([month_name(month) for month in months], growth, fx, yields)
+    recent = months[-12:]
+    trailing = {asset: trailing_distributions(dataset["assets"][asset], [rows[month] for month in recent],
+                                              [month % 12 + 1 for month in recent]) for asset in used}
+    return Material([month_name(month) for month in months], growth, fx, yields,
+                    frozenset(month % 12 + 1 for month in recent), trailing)
+
+
+def trailing_distributions(series: dict, rows: list[list[int]], calendar_months: list[int]) -> dict[int, float | None]:
+    """10.14 1: for each of the last material months, the sum over its rows of y_i times the price of that day's close over
+    today's, the price ratio being the product of (1 + y_j)/(1 + r_j) over the rows after i up to the last row e*."""
+    on_row = {int(i): y for i, y in zip(series["distributions"]["i"], series["distributions"]["y"])}
+    returns, last = series["returns"], rows[-1][-1]
+    found: dict[int, float | None] = {}
+    for month_rows, calendar_month in zip(rows, calendar_months):
+        total: float | None = 0.0
+        for i in month_rows:
+            y = on_row.get(i, 0)
+            if y == 0:
+                continue  # no product is taken for a day without a distribution (10.18 27)
+            ratio = 1.0
+            for j in range(i + 1, last + 1):
+                if 1 + returns[j] == 0:
+                    ratio = None
+                    break
+                ratio *= (1 + on_row.get(j, 0)) / (1 + returns[j])
+            if ratio is None:
+                total = None
+                break
+            total += y * ratio
+        found[calendar_month] = total
+    return found
 
 
 def draw(seed: int, path: int, block: int, months: int) -> int:
@@ -528,6 +561,8 @@ class Context:
     price: list[float]  # P(t) of each point
     blocks: list[list[int]]  # s of each block of each path
     tax: Tax | None
+    cashflow: bool  # options.cashflow: the yearly table and the next twelve months of 10.14
+    marks: dict[int, list[str]]  # calendar year -> marks of 10.14, in the order of the interface
 
     def material_at(self, path: int, step: int) -> int:
         return (self.blocks[path][(step - 1) // 12] + (step - 1) % 12) % len(self.material.months)
@@ -579,7 +614,8 @@ def build_context(plan: dict, options: dict, material: Material) -> Context:
         access_age = int(item.get("accessAge", 0))
         shares = [1.0] if fixed else [weights[a] / everything for a in held]
         gains_taxed = item["kind"] == "investment" and not fixed
-        cost = float(item.get("costBasisKrw", item["amountKrw"]))
+        # 10.18 26: nothing held, nothing paid for it, whatever costBasisKrw says.
+        cost = float(item.get("costBasisKrw", item["amountKrw"])) if item["amountKrw"] > 0 else 0.0
         items.append(Item(
             kind=item["kind"],
             assets=held,
@@ -611,6 +647,15 @@ def build_context(plan: dict, options: dict, material: Material) -> Context:
         rates["capitalGainsPct"] / 100, float(rates["deductionKrw"]), rates["withholdingPct"] / 100, rates["pensionPct"] / 100)
     seed, paths = int(options["seed"]), int(options["paths"])
     n = len(material.months)
+    # 10.14 marks. A pension income without `from` starts in no year (10.18 4); #135 adds the end of a loan.
+    year_of = lambda t: (month_index(plan["asOf"]) + t) // 12
+    pension_steps = [step_of(income["from"]) for income in plan["incomes"] if income["kind"] == "pension" and "from" in income]
+    pension_steps += [item.access_step for item in items if item.kind == "pension"]
+    marks: dict[int, list[str]] = {}
+    if retirement_step <= horizon:
+        marks[year_of(retirement_step)] = ["retirement"]
+    for year in sorted({year_of(t) for t in pension_steps if 1 <= t <= horizon}):
+        marks.setdefault(year, []).append("pensionStart")
     return Context(
         material=material,
         seed=seed,
@@ -631,6 +676,8 @@ def build_context(plan: dict, options: dict, material: Material) -> Context:
         price=price,
         blocks=[[draw(seed, k, b, n) for b in range(math.ceil(horizon / 12))] for k in range(paths)],
         tax=tax,
+        cashflow=bool(options.get("cashflow", False)),
+        marks=marks,
     )
 
 
@@ -681,6 +728,9 @@ class State:
     principal: list  # per item; stays 0 for a pension, which has no invested principal
     failed_step: Any  # 0 while the path has not failed
     paid: Any = None  # tax of this step: (distributions withheld, capital gains, pension); all 0 without tax
+    # 10.14: (what the investments were paid after withholding, what was taken out of the items before tax) in this step.
+    # The first is counted only when the cash flow is asked for, or with tax.
+    flows: Any = None
 
 
 def initial_holdings(item: Item) -> list[float]:
@@ -734,10 +784,12 @@ def simulate_path(ctx: Context, path: int, adjust_pct: float) -> Iterator[State]
     realized = 0.0  # X, shared by every item
     failed_step = 0
     withheld = gains = pension = 0.0
+    dividend = drawn = 0.0
 
     def state(t: int) -> State:
         paid = (0.0, 0.0, 0.0) if failed_step else (withheld, gains, pension)
-        return State(t, cash, [list(h) for h in holdings], list(principal), failed_step, paid)
+        flows = (0.0, 0.0) if failed_step else (dividend, drawn)
+        return State(t, cash, [list(h) for h in holdings], list(principal), failed_step, paid, flows)
 
     def buy(i: int, amount: float) -> None:
         holdings[i] = [h + amount * w for h, w in zip(holdings[i], ctx.items[i].weights)]
@@ -751,21 +803,24 @@ def simulate_path(ctx: Context, path: int, adjust_pct: float) -> Iterator[State]
             continue
         month = ctx.material_at(path, t)
         withheld = gains = pension = 0.0
+        dividend = drawn = 0.0
         # 1. returns; a January forgets what the year before realized
         if ctx.calendar_month(t) == 1:
             realized = 0.0
         cash *= ctx.cash_factor
         for i, item in enumerate(ctx.items):
             holdings[i] = [h * f for h, f in zip(holdings[i], item_factors(ctx, item, month, adjust_pct))]
-            if tax is None or not item.etf:
+            if not item.etf or (tax is None and not ctx.cashflow):
                 continue
             # 10.7 1: withholding on the share of the grown value that is this month's distribution
             for a, y in enumerate(item_yields(ctx, item, month)):
                 distributed = holdings[i][a] * y / (1 + y)
-                taken = max(0.0, distributed) * tax.withholding
+                taken = 0.0 if tax is None else max(0.0, distributed) * tax.withholding
                 holdings[i][a] -= taken
                 withheld += taken
-                if item.gains_taxed:
+                if item.kind == "investment":
+                    dividend += max(0.0, distributed) - taken
+                if tax is not None and item.gains_taxed:
                     basis[i][a] = max(0.0, basis[i][a] + distributed - taken)
         # 2. the employer's pension money goes straight into its item, whatever the month brings
         for i, item in enumerate(ctx.items):
@@ -818,6 +873,7 @@ def simulate_path(ctx: Context, path: int, adjust_pct: float) -> Iterator[State]
                     realized += gain
                 elif tax is not None and item.kind == "pension":
                     pension += sold * tax.pension
+                drawn += sold
                 kept = 0.0 if sold == value else 1 - sold / value
                 holdings[i] = [h * kept for h in holdings[i]]
                 principal[i] *= kept
@@ -963,7 +1019,7 @@ def simulate(ctx: Context, adjust_pct: float) -> Iterator[State]:
     failed_step = np.zeros(paths, dtype=np.int64)
     months = range(len(ctx.material.months))
     factors = [np.array([item_factors(ctx, item, m, adjust_pct) for m in months]) for item in ctx.items]
-    yields = [np.array([item_yields(ctx, item, m) for m in months]) if tax is not None and item.etf else None
+    yields = [np.array([item_yields(ctx, item, m) for m in months]) if item.etf and (tax is not None or ctx.cashflow) else None
               for item in ctx.items]
     starts = np.array(ctx.blocks, dtype=np.int64)
 
@@ -974,10 +1030,11 @@ def simulate(ctx: Context, adjust_pct: float) -> Iterator[State]:
             basis[i] = basis[i] + bought
 
     untaxed = np.zeros((3, paths))  # what every step pays without tax; never written to
-    yield State(0, cash, list(holdings), list(principal), failed_step, untaxed)
+    yield State(0, cash, list(holdings), list(principal), failed_step, untaxed, np.zeros((2, paths)))
     for t in range(1, ctx.horizon + 1):
         month = (starts[:, (t - 1) // 12] + (t - 1) % 12) % len(ctx.material.months)
         paid = untaxed if tax is None else np.zeros((3, paths))  # withheld, capital gains, pension
+        flows = np.zeros((2, paths))  # dividends of the investments after withholding, gross amount taken out of items
         if ctx.calendar_month(t) == 1:
             realized = np.zeros(paths)
         cash = cash * ctx.cash_factor
@@ -989,8 +1046,12 @@ def simulate(ctx: Context, adjust_pct: float) -> Iterator[State]:
                 continue
             y = yields[i][month]
             distributed = holdings[i] * y / (1 + y)
-            taken = np.maximum(0.0, distributed) * tax.withholding
+            taken = np.maximum(0.0, distributed) * (0.0 if tax is None else tax.withholding)
             holdings[i] = holdings[i] - taken
+            if item.kind == "investment":
+                flows[0] += row_sums(np.maximum(0.0, distributed) - taken)
+            if tax is None:
+                continue
             paid[0] += row_sums(taken)
             if item.gains_taxed:
                 basis[i] = np.maximum(0.0, basis[i] + distributed - taken)
@@ -1041,6 +1102,7 @@ def simulate(ctx: Context, adjust_pct: float) -> Iterator[State]:
                     realized = realized + gain
                 elif tax is not None and item.kind == "pension":
                     paid[2] += sold * tax.pension
+                flows[1] += sold
                 kept = np.where(everything, 0.0, np.where(selling, 1 - sold / safe, 1.0))
                 holdings[i] = holdings[i] * kept[:, None]
                 principal[i] = principal[i] * kept
@@ -1074,7 +1136,8 @@ def simulate(ctx: Context, adjust_pct: float) -> Iterator[State]:
             holdings[i] = after
         if tax is not None:  # what a path paid in the month it failed, and after, is not counted (10.10 5)
             paid = np.where(alive, paid, 0.0)
-        yield State(t, cash, list(holdings), list(principal), failed_step, paid)
+        flows = np.where(alive, flows, 0.0)  # nor is what it was paid or took out (10.14 2)
+        yield State(t, cash, list(holdings), list(principal), failed_step, paid, flows)
 
 
 # ---------------------------------------------------------------- 10.10, 10.11 results
@@ -1139,6 +1202,100 @@ def tax_paid(sums: np.ndarray) -> dict[str, Any]:
     }
 
 
+class Years:
+    """10.14 2: the steps gathered by calendar year. Planned amounts are the same on every path; dividends, withdrawals
+    and tax are summed by path over the year and then take the middle value (10.11). Each real amount is divided by the
+    price level of its own step before it is added."""
+
+    def __init__(self, ctx: Context):
+        self.ctx = ctx
+        investments = [item for item in ctx.items if item.kind == "investment"]
+        # An unknown dividend is not zero: only fixed rates among the investments leave it unknown.
+        self.unknown = bool(investments) and not any(item.etf for item in investments)
+        self.partial = any(item.etf for item in investments) and not all(item.etf for item in investments)
+        self.rows: list[dict] = []
+        self.start()
+
+    def start(self) -> None:
+        self.months = 0
+        self.planned = np.zeros((2, 2))  # [nominal, real] x [income, spending]
+        self.summed = np.zeros((2, 3, self.ctx.paths))  # [nominal, real] x [dividend, withdrawal, tax] x path
+
+    def add(self, state: State) -> None:
+        ctx, t = self.ctx, state.step
+        month = ctx.as_of + t
+        level = ctx.price[t]
+        flows = np.stack([state.flows[0], state.flows[1], state.paid[0] + state.paid[1] + state.paid[2]])
+        planned = np.array([ctx.inflow[t], ctx.outflow[t]])  # #135: rent and upkeep join spending, deposits and homes do not
+        self.months += 1
+        self.planned[0] += planned
+        self.planned[1] += planned / level
+        self.summed[0] += flows
+        self.summed[1] += flows / level
+        if month % 12 == 11 or t == ctx.horizon:
+            self.close(month // 12, state)
+
+    def close(self, year: int, state: State) -> None:
+        def side(k: int) -> dict[str, Any]:
+            return {
+                "incomeKrw": float(self.planned[k][0]),
+                "spendingKrw": float(self.planned[k][1]),
+                "loanKrw": 0,  # #135
+                "housingOneOffKrw": 0,  # #135
+                "dividendKrw": None if self.unknown else bands(self.summed[k][0])["p50"],
+                "withdrawalKrw": bands(self.summed[k][1])["p50"],
+                "taxKrw": bands(self.summed[k][2])["p50"],
+            }
+
+        nominal = side(0)
+        spending, dividend = nominal["spendingKrw"], nominal["dividendKrw"]
+        self.rows.append({
+            "year": year,
+            "months": self.months,
+            "failedPaths": int(np.count_nonzero(state.failed_step)),
+            "coverage": None if dividend is None or spending == 0 else dividend / spending,
+            "dividendPartial": self.partial,
+            "nominal": nominal,
+            "real": side(1),
+            "marks": list(self.ctx.marks.get(year, [])),
+        })
+        self.start()
+
+
+def next_twelve(ctx: Context) -> list[dict]:
+    """10.14 1: planned money of the first steps and what the investments of point 0 would be paid, from the last twelve
+    material months. No path, no return adjustment and no crash enters."""
+    rows = []
+    for t in range(1, min(12, ctx.horizon) + 1):
+        calendar_month = ctx.calendar_month(t)
+        dividends = []
+        for item in ctx.items:
+            if item.kind != "investment":
+                continue
+            gross: float | None = 0.0
+            if not item.etf or calendar_month not in ctx.material.trailing_months:
+                gross = None
+            else:
+                for asset, held in zip(item.assets, initial_holdings(item)):
+                    paid = ctx.material.trailing[asset][calendar_month]
+                    if paid is None:
+                        gross = None
+                        break
+                    gross += max(0.0, held * paid)
+            net = None if gross is None else gross * (1 - (0.0 if ctx.tax is None else ctx.tax.withholding))
+            dividends.append(None if gross is None else {"grossKrw": gross, "netKrw": net})
+        rows.append({
+            "step": t,
+            "month": month_name(ctx.as_of + t),
+            "incomeKrw": ctx.inflow[t],
+            "spendingKrw": ctx.outflow[t],
+            "loanKrw": 0,  # #135
+            "housingOneOffKrw": 0,  # #135
+            "dividends": dividends,
+        })
+    return rows
+
+
 def run_once(ctx: Context, adjust_pct: float, trace_paths: list[int] | None) -> dict[str, Any]:
     traces = [
         {
@@ -1154,8 +1311,11 @@ def run_once(ctx: Context, adjust_pct: float, trace_paths: list[int] | None) -> 
     reached_by_point = []
     nominal = np.zeros((3, ctx.paths))  # 10.10 5: tax paid by each path, by kind
     real = np.zeros((3, ctx.paths))  # the same, each step over its price level first
+    years = Years(ctx) if ctx.cashflow else None
     for state in simulate(ctx, adjust_pct):
         t = state.step
+        if years is not None and t > 0:
+            years.add(state)
         if ctx.tax is not None:
             nominal += state.paid
             real += state.paid / ctx.price[t]
@@ -1220,6 +1380,8 @@ def run_once(ctx: Context, adjust_pct: float, trace_paths: list[int] | None) -> 
     }
     if ctx.tax is not None:
         run["tax"] = {"nominal": tax_paid(nominal), "real": tax_paid(real)}
+    if years is not None:
+        run["years"] = years.rows
     if trace_paths is not None:
         run["traces"] = traces
     return run
@@ -1292,6 +1454,8 @@ def run_forecast(dataset: Any, plan: Any, options: Any) -> dict[str, Any]:
                 },
                 "scenarios": [],
             }
+            if ctx.cashflow:
+                result["base"]["next12"] = next_twelve(ctx)
         if not all_finite(result):
             raise Failure("non_finite_result", None)
         return result
@@ -1589,7 +1753,7 @@ def build_cases() -> list[dict]:
     refused("no_paths", "invalid_options", options={"paths": 0, "seed": 1})
     refused("options_unknown_key", "invalid_options", options={"paths": 2, "seed": 1, "note": 1})
     refused("trace_path_twice", "invalid_options", options={"paths": 2, "seed": 1, "tracePaths": [1, 0, 1]})
-    refused("closed_option", "unsupported_field", options={"paths": 2, "seed": 1, "cashflow": False})
+    refused("closed_option", "unsupported_field", options={"paths": 2, "seed": 1, "scenarioIds": []})
     refused("closed_housing", "unsupported_field", plan(housing={"stays": []}))
     refused("newer_version", "unsupported_version", plan(schemaVersion=2))
     refused("first_unknown_key_in_input_order", "invalid_plan", plan(zeta=1, alpha=2))
@@ -1785,8 +1949,8 @@ def build_cases() -> list[dict]:
             options={"paths": 2, "seed": 1, "tracePaths": [5], "retirementSearch": "true"})
     refused("retirement_search_before_unknown_key", "invalid_options",
             options={"note": 1, "paths": 2, "seed": 1, "retirementSearch": 0})
-    refused("retirement_search_before_closed_cashflow", "invalid_options",
-            options={"paths": 2, "seed": 1, "retirementSearch": 0, "cashflow": True})
+    refused("retirement_search_before_cashflow", "invalid_options",
+            options={"cashflow": 1, "paths": 2, "seed": 1, "retirementSearch": 0})
     refused("closed_scenarios_before_retirement_search", "unsupported_field",
             options={"paths": 2, "seed": 1, "scenarioIds": [], "retirementSearch": 0})
     refused("retirement_search_before_plan", "invalid_options", plan(note=1),
@@ -1898,6 +2062,112 @@ def build_cases() -> list[dict]:
     refused("tax_unknown_key", "invalid_plan", plan(tax=rates(year=2027)))
     refused("tax_before_closed_housing", "invalid_plan", plan(tax=[], housing={"stays": []}))
     refused("expenses_before_tax", "invalid_plan", plan(tax={}, expenses=spending(-1)))
+
+    # Cash flow (#136). The next twelve months come from the last twelve material months, the years from the paths.
+    def flowing(case_id: str, the_plan: dict, paths: int = 40, trace: list[int] | None = None,
+                mutations: list[dict] | None = None, **more: Any) -> None:
+        options: dict[str, Any] = {"paths": paths, "seed": DEFAULT_SEED, "cashflow": True, **more}
+        if trace is not None:
+            options["tracePaths"] = trace
+        add(case_id, the_plan, options=options, mutations=mutations)
+
+    def several(**changes: Any) -> dict:
+        """Investments that pay, one that does not, a fixed rate, and two pensions; May, so both end years are short."""
+        base: dict[str, Any] = {"asOf": "2027-05", "returnAdjustPct": 1.5, "surplusAssetId": "income", "assets": [
+            invest("income", 150_000_000, portfolio({"SCHD": 40, "SPY": 30, "SGOV": 30}, rules["annual"]),
+                   costBasisKrw=90_000_000),
+            pension("irp", 60_000_000, 45, portfolio({"SPY": 60, "SGOV": 40}, rules["monthly"]), pay=300_000),
+            invest("gold", 40_000_000, proxy("GLD")), invest("deposit", 20_000_000, fixed(3)),
+            invest("active", 50_000_000, proxy("VDIGX")),
+            pension("company", 30_000_000, 50, proxy("SCHD"), pay=400_000, source="employer")]}
+        base.update(changes)
+        return plan(**base)
+
+    flowing("cashflow_taxed", several(tax=taxes), trace=[0, 17])
+    flowing("cashflow_untaxed", several())
+    flowing("cashflow_not_asked_with_false", several(tax=taxes), cashflow=False, trace=[0])
+    flowing("cashflow_only_fixed_investments", several(tax=taxes, surplusAssetId="deposit", assets=[
+        invest("deposit", 200_000_000, fixed(3)), pension("irp", 80_000_000, 45, proxy("SCHD"), pay=300_000)]))
+    flowing("cashflow_no_investment_items", plan(tax=taxes, assets=[pension("irp", 80_000_000, 45, proxy("SCHD"), pay=300_000)]))
+    flowing("cashflow_no_expenses", several(expenses=[]))
+    # 7 steps: seven rows of the next twelve, one calendar year.
+    flowing("cashflow_short_horizon", plan(portfolio({"SPY": 50, "SCHD": 50}), endAge=41, retirementAge=41, tax=taxes))
+    # Each mark in its own way: retirement, a pension income, a pension asset's access age, and one that never starts.
+    flowing("cashflow_marks", plan(
+        asOf="2026-09", retirementAge=43, endAge=52,
+        incomes=[*salary(5_000_000), {"id": "public", "name": "public", "kind": "pension", "monthlyKrw": 800_000, "from": 45},
+                 {"id": "always", "name": "always", "kind": "pension", "monthlyKrw": 100_000},
+                 {"id": "rent", "name": "rent", "kind": "other", "monthlyKrw": 200_000, "from": 47},
+                 {"id": "early", "name": "early", "kind": "pension", "monthlyKrw": 100_000, "from": 30},
+                 {"id": "late", "name": "late", "kind": "pension", "monthlyKrw": 100_000, "from": 60}],
+        assets=[invest("etf", 400_000_000, proxy("SPY")), pension("open", 50_000_000, 40, fixed(3)),
+                pension("irp", 100_000_000, 48, proxy("QQQ")), pension("same_year", 1_000_000, 45, fixed(3))]))
+    flowing("cashflow_pension_income_from_retirement", plan(retirementAge=44, incomes=[
+        *salary(5_000_000), {"id": "p", "name": "p", "kind": "pension", "monthlyKrw": 500_000, "from": "retirement"}]))
+    # Retired at once, spending that fails paths in different years: medians of each path's year, the failed ones at zero.
+    for name, count in (("odd", 101), ("even", 40)):
+        flowing(f"cashflow_runs_out_{name}", retired(
+            4_200_000, invest("a", 200_000_000, portfolio({"QLD": 60, "SCHD": 40}, rules["monthly"]), costBasisKrw=10_000_000),
+            pension("irp", 150_000_000, 40, proxy("SPY")), cash=money(30_000_000), inflationPct=6, endAge=54),
+            paths=count, trace=[0, 1, 7])
+    # Rebalancing sells and is taxed, but takes nothing out; money that stays cash is not drawn either.
+    flowing("cashflow_rebalancing_is_no_withdrawal", plan(
+        tax=rates(deductionKrw=0), expenses=[], assets=[
+            invest("a", 500_000_000, portfolio({"QLD": 50, "SGOV": 50}, rules["monthly"]), costBasisKrw=100_000_000)]))
+    flowing("cashflow_cash_covers_it", plan(
+        incomes=[], retirementAge=40, endAge=43, cash=money(500_000_000), tax=taxes,
+        assets=[invest("a", 100_000_000, proxy("SCHD"))]))
+    # Nothing held, so nothing was paid for it: costBasisKrw of an empty investment is not carried (10.18 26).
+    flowing("cashflow_empty_investment_with_a_cost_basis", plan(
+        tax=rates(deductionKrw=0), retirementAge=42, endAge=50, cash=money(0), expenses=spending(2_000_000),
+        assets=[invest("a", 0, portfolio({"SPY": 100}), costBasisKrw=900_000_000)]), trace=[0, 1, 2])
+    flowing("cashflow_with_retirement_search", short(amount=200_000_000, tax=taxes), paths=20, retirementSearch=True)
+
+    # A short material of its own, so that what the last twelve months pay can be steered. Six complete months, Feb to Jul.
+    short_dates = [f"2000-{month:02d}-{day:02d}" for month in range(1, 9) for day in (3, 14, 25)]
+
+    def made_up(paid: dict[str, dict[int, float]], broken: dict[str, int] | None = None) -> list[dict]:
+        series = {}
+        for offset, asset in enumerate(("SPY", "SCHD", "GLD", "SGOV")):
+            returns: list[float | None] = [None, *(((i * 7 + offset * 3) % 11 - 5) / 200 for i in range(1, len(short_dates)))]
+            if asset in (broken or {}):
+                returns[broken[asset]] = -1
+            rows = paid.get(asset, {})
+            series[asset] = {
+                "returns": returns, "distributions": {"i": sorted(rows), "y": [rows[i] for i in sorted(rows)]},
+                "actualFrom": None, "segments": [{"start": short_dates[0], "end": short_dates[-1], "level": "SYNTHETIC",
+                                                  "sourceId": "s", "sourceLabel": "s"}]}
+        return [
+            {"path": ["dates"], "value": short_dates}, {"path": ["assets"], "value": series},
+            {"path": ["riskFree", "returns"], "value": [None] + [0] * (len(short_dates) - 1)},
+            {"path": ["fx", "usdkrw"], "value": [1000 + (i * 13) % 29 for i in range(len(short_dates))]},
+        ]
+
+    # Row 3 * (month - 1) + 0..2. March is negative for SCHD and positive for SPY; April nets two SPY payments.
+    paid = {"SPY": {5: 0.008, 8: 0.005, 9: 0.01, 11: -0.002, 12: 0.006, 18: 0.007},
+            "SCHD": {7: -0.004, 10: 0.006, 13: 0.009, 14: 0.003, 19: 0.011}}
+
+    def holders(**changes: Any) -> dict:
+        base: dict[str, Any] = {"tax": taxes, "retirementAge": 43, "endAge": 44, "assets": [
+            invest("spy", 100_000_000, proxy("SPY")), invest("schd", 80_000_000, proxy("SCHD")),
+            invest("both", 60_000_000, portfolio({"SPY": 50, "SCHD": 50})), invest("empty", 0, proxy("SPY")),
+            invest("gold", 40_000_000, proxy("GLD")), invest("deposit", 10_000_000, fixed(3))]}
+        base.update(changes)
+        return plan(**base)
+
+    flowing("cashflow_fewer_than_twelve_months", holders(), mutations=made_up(paid), trace=[0])
+    flowing("cashflow_fewer_than_twelve_months_from_may", holders(asOf="2027-04"), mutations=made_up(paid))
+    # A day that lost everything: SPY's payments before it have no price ratio, and so has an item of nothing at all.
+    flowing("cashflow_no_price_ratio", holders(), mutations=made_up(paid, {"SPY": 14, "GLD": 10}), trace=[0])
+    # The same day, when it is the day of the payment itself: the ratio runs over the days after it only.
+    flowing("cashflow_payment_on_the_day_of_the_loss", holders(), mutations=made_up(
+        {"SPY": {14: 0.02}, "SCHD": paid["SCHD"]}, {"SPY": 14}))
+
+    refused("cashflow_null", "invalid_options", options={"paths": 2, "seed": 1, "cashflow": None})
+    refused("cashflow_not_boolean", "invalid_options", options={"paths": 2, "seed": 1, "cashflow": 1})
+    refused("cashflow_before_trace_paths", "invalid_options",
+            options={"paths": 2, "seed": 1, "tracePaths": [5], "cashflow": "true"})
+    refused("cashflow_before_unknown_key", "invalid_options", options={"note": 1, "paths": 2, "seed": 1, "cashflow": []})
     return cases
 
 

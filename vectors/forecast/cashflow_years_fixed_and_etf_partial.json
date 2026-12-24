@@ -1,0 +1,195 @@
+{
+  "id": "cashflow_years_fixed_and_etf_partial",
+  "description": "fixed와 ETF가 섞이면 ETF의 배당만 담고 dividendPartial이 true다. next12는 fixed만 null이다.",
+  "tags": [
+    "ticket-136"
+  ],
+  "derivation": [
+    "T = 1, fixed 1억 다음에 A 1억(분배 1%). 지출 100만은 현금에서.",
+    "dividendKrw = 1억·0.01/1.01 = 990,099.009901, coverage = 그 값/100만, dividendPartial true. next12: [null, 1,000,000]."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2022-12-31",
+      "2023-01-31",
+      "2023-02-28"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [
+            1
+          ],
+          "y": [
+            0.01
+          ]
+        },
+        "segments": [
+          {
+            "start": "2022-12-31",
+            "end": "2023-02-28",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2022-12-31"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 11,
+    "endAge": 41,
+    "retirementAge": 41,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 100000000,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "d",
+        "name": "d",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {
+          "kind": "fixed",
+          "annualRatePct": 0
+        }
+      },
+      {
+        "id": "a",
+        "name": "a",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {
+          "kind": "proxy",
+          "assetId": "A"
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": [
+      {
+        "id": "e",
+        "name": "e",
+        "monthlyKrw": 1000000
+      }
+    ]
+  },
+  "options": {
+    "paths": 1,
+    "seed": 1,
+    "cashflow": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 1,
+    "material": {
+      "firstMonth": "2023-01",
+      "lastMonth": "2023-01",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        },
+        {
+          "code": "proxy_asset"
+        },
+        {
+          "code": "fixed_return"
+        }
+      ],
+      "main": {
+        "years": [
+          {
+            "year": 2027,
+            "months": 1,
+            "failedPaths": 0,
+            "coverage": 0.9900990099009901,
+            "dividendPartial": true,
+            "nominal": {
+              "incomeKrw": 0,
+              "spendingKrw": 1000000,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 990099.0099009901,
+              "withdrawalKrw": 0,
+              "taxKrw": 0
+            },
+            "real": {
+              "incomeKrw": 0,
+              "spendingKrw": 1000000,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0,
+              "dividendKrw": 990099.0099009901,
+              "withdrawalKrw": 0,
+              "taxKrw": 0
+            },
+            "marks": []
+          }
+        ]
+      },
+      "next12": [
+        {
+          "step": 1,
+          "month": "2027-01",
+          "dividends": [
+            null,
+            {
+              "grossKrw": 1000000,
+              "netKrw": 1000000
+            }
+          ]
+        }
+      ]
+    },
+    "scenarios": []
+  }
+}
