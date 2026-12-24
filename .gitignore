@@ -21,6 +21,7 @@ data/reports/
 data/state/
 data/verification/*
 !data/verification/engine_cases.json
+!data/verification/forecast_cases.json
 !data/verification/filed_distributions.json
 !data/verification/plan_cases.json
 !data/verification/published_returns.json
