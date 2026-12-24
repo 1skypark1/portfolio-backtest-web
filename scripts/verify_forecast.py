@@ -5,12 +5,24 @@ Written from the contract text and the goldens in vectors/forecast, not from the
 points at an ambiguity or a bug. The sections below follow the order of section 10. Only what ticket #129 opens is
 computed (10.4 table); every other field is `unsupported_field`, and a later ticket opens its own entry of CLOSED.
 
+    python scripts/verify_forecast.py --write-cases   regenerate data/verification/forecast_cases.json from build_cases()
+    python scripts/verify_forecast.py                 run the cases on public/data, write forecast_output_py.json
+    python scripts/verify_forecast.py --compare --engine-output <file> --engine-label <name>
+                                                      diff an engine's outcomes against the calculator's (10.15, 10.18 13);
+                                                      `--reference-output <file> --reference-label <name>` names another
+                                                      reference. Exit 1 on any difference.
+
+The engine side is `run_cases --forecast` (native) and src/engine-client/scenarios/wasmForecastCases.test.ts (wasm).
+How a later ticket adds cases: docs/forecast-crosscheck.md.
+
 The month of section 10.6 is written twice: `simulate_path` walks one path in the contract's order and is the slow
 reading to check against; `simulate` walks all paths at once with numpy and is what `run_forecast` uses.
 """
 
 from __future__ import annotations
 
+import argparse
+import json
 import math
 import re
 import sys
@@ -23,7 +35,15 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 # Shared with the backtest calculator: the dataset checks and the section 4 pieces section 10 refers back to.
-from scripts.verify_engine import bounds_error, breached_assets, dataset_error, rule_error, target_holdings  # noqa: E402
+from scripts.verify_engine import (  # noqa: E402
+    bounds_error, breached_assets, dataset_error, rule_error, target_holdings, with_mutations, write_json_atomic,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+DATASET_PATH = ROOT / "public" / "data" / "dataset.json"
+CASES_PATH = ROOT / "data" / "verification" / "forecast_cases.json"
+OUTPUT_PY_PATH = ROOT / "data" / "verification" / "forecast_output_py.json"
+OUTPUT_RUST_PATH = ROOT / "data" / "verification" / "forecast_output_rust.json"
 
 # Keys the contract declares and no ticket has opened yet (10.4 table), by path without indices.
 CLOSED = {
@@ -902,3 +922,224 @@ def differences(expected: Any, actual: Any, *, subset: bool = True) -> list[str]
 
     walk(expected, actual, "$", "", False)
     return found
+
+
+# ---------------------------------------------------------------- the case matrix
+
+DEFAULT_PATHS, DEFAULT_SEED = 5000, 20261224  # 10.2, the screen's defaults
+MIXED_WEIGHTS = {"SPY": 40, "QQQ": 20, "SCHD": 15, "GLD": 15, "SGOV": 10}
+
+
+def build_cases() -> list[dict]:
+    """Plans with real asset ids and made-up money. No value of any series is in here.
+
+    `expect` is "ok" or the failure reason: a case both sides refuse for another reason (a mistyped asset) must not
+    pass. A ticket that opens a field adds its cases here and moves its refusal case to another closed field.
+    """
+    cases: list[dict] = []
+
+    def portfolio(weights: dict, rule: dict | None = None, bounds: dict | None = None) -> dict:
+        growth: dict[str, Any] = {"kind": "portfolio", "weights": dict(weights), "rebalance": rule or {"kind": "none"}}
+        if bounds is not None:
+            growth["bounds"] = bounds
+        return growth
+
+    def plan(growth: dict | None = None, amount: float = 100_000_000, **changes: Any) -> dict:
+        base = {
+            "kind": "life-plan", "schemaVersion": 1, "asOf": "2026-12", "currentAge": 40, "currentAgeMonths": 5,
+            "endAge": 55, "retirementAge": 48, "inflationPct": 2, "returnAdjustPct": 0, "successThresholdPct": 90,
+            "fiMultiple": 25, "cash": {"amountKrw": 20_000_000, "annualRatePct": 2.5},
+            "assets": [{"id": "invest", "name": "투자자산", "kind": "investment", "amountKrw": amount,
+                        "growth": growth or portfolio({"SPY": 100})}],
+            "incomes": [{"id": "salary", "name": "월급", "kind": "work", "monthlyKrw": 4_000_000}],
+            "expenses": [{"id": "living", "name": "생활비", "monthlyKrw": 2_500_000}],
+        }
+        base.update(changes)
+        return base
+
+    def add(case_id: str, the_plan: Any, expect: str = "ok", paths: int = 200, seed: int = DEFAULT_SEED,
+            trace: list[int] | None = [0, 1, 2, 3, 57, 99], mutations: list[dict] | None = None,
+            options: Any = None) -> None:
+        if options is None:
+            options = {"paths": paths, "seed": seed}
+            if trace is not None:
+                options["tracePaths"] = trace
+        case = {"id": case_id, "expect": expect, "plan": the_plan, "options": options}
+        if mutations:
+            case["mutations"] = mutations
+        cases.append(case)
+
+    # Every rebalance rule on the same several assets.
+    rules = {
+        "none": {"kind": "none"},
+        **{period: {"kind": "calendar", "period": period} for period in ("monthly", "quarterly", "semiannual", "annual")},
+        "interval5": {"kind": "interval", "months": 5},
+        "band_full": {"kind": "band", "bandPct": 3, "policy": "full"},
+        "band_partial": {"kind": "band", "bandPct": 3, "policy": "partial"},
+        "composite_full": {"kind": "composite", "bandPct": 4, "policy": "full"},
+        "composite_partial": {"kind": "composite", "bandPct": 4, "policy": "partial"},
+    }
+    for name, rule in rules.items():
+        add(f"rule_{name}", plan(portfolio(MIXED_WEIGHTS, rule)))
+    add("rule_band_bounds", plan(portfolio(MIXED_WEIGHTS, {"kind": "band", "bandPct": 30, "policy": "partial"},
+                                           {"SPY": {"maxPct": 43}, "QQQ": {"minPct": 18}})))
+    add("rule_calendar_bounds_unused", plan(portfolio(MIXED_WEIGHTS, rules["annual"], {"SPY": {"maxPct": 60}})))
+
+    # The screen's size: 5,000 paths over a long life.
+    add("default_size", plan(portfolio(MIXED_WEIGHTS, rules["composite_partial"]), endAge=95, retirementAge=60),
+        paths=DEFAULT_PATHS, trace=[0, 1, 2499, 4999])
+
+    # Money in and out.
+    heavy = [{"id": "living", "name": "생활비", "monthlyKrw": 3_000_000},
+             {"id": "care", "name": "의료비", "monthlyKrw": 1_500_000, "from": 70, "growthPct": 5}]
+    add("withdrawal_mixed", plan(portfolio({"QLD": 50, "SPY": 30, "SGOV": 20}, rules["annual"]), endAge=80,
+                                 expenses=heavy), paths=500, trace=list(range(0, 500, 25)))
+    add("flows_of_every_kind", plan(
+        portfolio({"VOO": 50, "QQQM": 30, "GLDM": 20}, rules["quarterly"]), returnAdjustPct=1.5,
+        monthlyInvestment={"amountKrw": 900_000, "growthPct": 4},
+        incomes=[{"id": "salary", "name": "월급", "kind": "work", "monthlyKrw": 4_500_000, "growthPct": 3.5},
+                 {"id": "side", "name": "부업", "kind": "other", "monthlyKrw": 500_000, "from": 42, "to": 50},
+                 {"id": "public", "name": "국민연금", "kind": "pension", "monthlyKrw": 900_000, "from": 52, "growthPct": 0}],
+        expenses=[{"id": "living", "name": "생활비", "monthlyKrw": 2_700_000},
+                  {"id": "school", "name": "학비", "monthlyKrw": 1_200_000, "from": 41, "to": "retirement"},
+                  {"id": "travel", "name": "여행", "monthlyKrw": 800_000, "from": "retirement", "to": 53}]))
+    add("surplus_named", plan(portfolio({"DVY": 60, "VDIGX": 40}), surplusAssetId="invest",
+                              inflationPct=-1, returnAdjustPct=-3))
+    add("retire_now_all_fail", plan(amount=1_000_000, retirementAge=40, cash={"amountKrw": 0, "annualRatePct": -2}))
+    add("never_retires", plan(endAge=60, retirementAge=60))
+    add("sells_everything_then_saves", plan(
+        amount=5_000_000, cash={"amountKrw": 0, "annualRatePct": 0},
+        expenses=[{"id": "once", "name": "목돈", "monthlyKrw": 9_000_000, "from": 42, "to": 43}]))
+    add("cash_only", plan(assets=[]), paths=3, trace=[0, 2])
+    add("starts_empty", plan(portfolio({"QQQ": 100}), amount=0))
+    add("last_seed", plan(portfolio({"SPY": 70, "GLD": 30}, rules["monthly"])), seed=2**53 - 1, paths=64, trace=[63, 0])
+    add("seed_zero_no_traces", plan(), seed=0, trace=None)
+    add("empty_trace_paths", plan(), trace=[])
+    add("zero_weight_unknown_asset", plan(portfolio({"ZZZ": 0, "SPY": 55, "SGOV": 45}, rules["band_full"])))
+
+    # Refusals, with their reason, path and gaps.
+    def refused(case_id: str, expect: str, the_plan: Any = None, **rest: Any) -> None:
+        add(case_id, plan() if the_plan is None else the_plan, expect, paths=2, trace=None, **rest)
+
+    refused("no_paths", "invalid_options", options={"paths": 0, "seed": 1})
+    refused("options_unknown_key", "invalid_options", options={"paths": 2, "seed": 1, "note": 1})
+    refused("trace_path_twice", "invalid_options", options={"paths": 2, "seed": 1, "tracePaths": [1, 0, 1]})
+    refused("closed_option", "unsupported_field", options={"paths": 2, "seed": 1, "retirementSearch": False})
+    refused("closed_tax", "unsupported_field", plan(tax={}))
+    refused("closed_second_asset", "unsupported_field", plan(assets=[plan()["assets"][0], {}]))
+    refused("closed_growth", "unsupported_field", plan({"kind": "fixed", "annualRatePct": 3}))
+    refused("newer_version", "unsupported_version", plan(schemaVersion=2))
+    refused("first_unknown_key_in_input_order", "invalid_plan", plan(zeta=1, alpha=2))
+    refused("declared_field_before_unknown_key", "invalid_plan", plan(note=1, expenses=[{"id": "a", "name": "a", "monthlyKrw": -1}]))
+    refused("null_optional_field", "invalid_plan", plan(monthlyInvestment=None))
+    refused("duplicate_id", "invalid_plan", plan(expenses=[{"id": "a", "name": "a", "monthlyKrw": 1}] * 2))
+    refused("bad_weights", "invalid_weights", plan(portfolio({"SPY": 60, "QQQ": 30})))
+    refused("unknown_asset", "unknown_asset", plan(portfolio({"SPY": 60, "ZZZ": 40})))
+    refused("bad_rule", "invalid_rule", plan(portfolio({"SPY": 100}, {"kind": "interval", "months": 0})))
+    refused("bad_bounds", "invalid_bounds", plan(portfolio(MIXED_WEIGHTS, rules["band_full"], {"SPY": {"maxPct": 39}})))
+
+    def holes(*path: Any, rows: range) -> list[dict]:
+        return [{"path": [*path, i], "value": None} for i in rows]
+
+    refused("gaps_in_plan_order", "null_gap", plan(portfolio({"QQQ": 50, "SPY": 50})), mutations=[
+        *holes("assets", "SPY", "returns", rows=range(100, 103)), *holes("assets", "QQQ", "returns", rows=range(500, 501)),
+        *holes("assets", "QQQ", "returns", rows=range(900, 902)), *holes("fx", "usdkrw", rows=range(2000, 2030))])
+    two_months = ["2000-01-03", "2000-02-01"]
+    refused("no_material", "insufficient_history", mutations=[
+        {"path": ["dates"], "value": two_months},
+        {"path": ["assets"], "value": {"SPY": {
+            "returns": [None, 0.01], "distributions": {"i": [], "y": []}, "actualFrom": None,
+            "segments": [{"start": two_months[0], "end": two_months[1], "level": "SYNTHETIC", "sourceId": "s", "sourceLabel": "s"}]}}},
+        {"path": ["riskFree", "returns"], "value": [None, 0]},
+        {"path": ["fx", "usdkrw"], "value": [1000, 1000]},
+    ])
+    refused("broken_dataset", "invalid_dataset", mutations=[{"path": ["assets", "SPY", "returns", 5], "value": -2}])
+    add("overflow", plan(), "non_finite_result", paths=40, trace=None,
+        mutations=[{"path": ["assets", "SPY", "returns", i], "value": 1e300} for i in (200, 201)])
+    return cases
+
+
+# ---------------------------------------------------------------- running and comparing
+
+
+def run_cases(dataset: dict, cases: list[dict]) -> dict[str, Any]:
+    results = {}
+    for case in cases:
+        used = with_mutations(dataset, case["mutations"]) if case.get("mutations") else dataset
+        results[case["id"]] = run_forecast(used, case["plan"], case["options"])
+    return results
+
+
+def outcome_kind(outcome: dict) -> str:
+    return "ok" if outcome.get("status") == "ok" else str(outcome.get("reason"))
+
+
+def compare_results(cases: list[dict], reference: dict, engine: dict, reference_label: str, engine_label: str) -> list[str]:
+    """Every case on both sides, as its `expect` says, and equal under 10.15."""
+    found: list[str] = []
+    if not cases:
+        found.append("the case matrix is empty")
+    ids = [case["id"] for case in cases]
+    for label, results in ((reference_label, reference), (engine_label, engine)):
+        for missing in [i for i in ids if i not in results]:
+            found.append(f"{missing}: no {label} outcome")
+        for extra in [i for i in results if i not in ids]:
+            found.append(f"{extra}: a {label} outcome without a case")
+        for case in cases:
+            if case["id"] in results and outcome_kind(results[case["id"]]) != case["expect"]:
+                found.append(f"{case['id']}: {label} answered {outcome_kind(results[case['id']])}, the case expects {case['expect']}")
+    for case_id in ids:
+        if case_id in reference and case_id in engine:
+            where = differences(reference[case_id], engine[case_id], subset=False)
+            found += [f"{case_id} ({engine_label} against {reference_label}): {line}" for line in where[:10]]
+    return found
+
+
+def coverage(results: dict) -> str:
+    """What the matrix actually walked on this dataset, so that an empty comparison is visible."""
+    runs = [result["base"][name] for result in results.values() if result["status"] == "ok" for name in ("main", "lowered")]
+    traces = [trace for run in runs for trace in run.get("traces", [])]
+    mixed = sum(0 < run["success"]["successes"] < run["success"]["paths"] for run in runs)
+    failed = sum(trace["failedStep"] is not None for trace in traces)
+    return (f"{len(results)} cases, {len(runs)} runs ({mixed} with both outcomes), {len(traces)} traced paths "
+            f"({failed} failed), {sum(len(trace['steps']) for trace in traces)} traced steps")
+
+
+def read_json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--write-cases", action="store_true")
+    parser.add_argument("--compare", action="store_true")
+    parser.add_argument("--dataset", type=Path, default=DATASET_PATH)
+    parser.add_argument("--cases", type=Path, default=CASES_PATH)
+    parser.add_argument("--output", type=Path, default=OUTPUT_PY_PATH)
+    parser.add_argument("--engine-output", type=Path, default=OUTPUT_RUST_PATH)
+    parser.add_argument("--engine-label", default="rust")
+    parser.add_argument("--reference-output", type=Path, default=OUTPUT_PY_PATH)
+    parser.add_argument("--reference-label", default="py")
+    args = parser.parse_args(argv)
+
+    if args.write_cases:
+        cases = build_cases()
+        write_json_atomic(args.cases, {"cases": cases})
+        print(f"wrote {len(cases)} forecast cases to {args.cases}")
+        return 0
+    cases = read_json(args.cases)["cases"]
+    if args.compare:
+        reference = read_json(args.reference_output)["results"]
+        found = compare_results(cases, reference, read_json(args.engine_output)["results"], args.reference_label, args.engine_label)
+        for line in found[:60]:
+            print(line)
+        print(f"forecast {args.engine_label} against {args.reference_label}: {len(found)} differences; {coverage(reference)}")
+        return 1 if found else 0
+    results = run_cases(read_json(args.dataset), cases)
+    write_json_atomic(args.output, {"results": results})
+    print(f"wrote {args.output}: {coverage(results)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

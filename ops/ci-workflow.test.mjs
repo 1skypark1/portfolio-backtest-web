@@ -200,6 +200,10 @@ test('check:data, the one check CI cannot run, also runs the tests that need the
   for (const step of ['npm test', 'npm run test:py', 'PBL_REQUIRE_REAL_DATA=1 cargo test --release --locked -p pbl-engine --test realdata']) {
     assert.ok(chain.includes(step), `check:data does not run ${step}`)
   }
+  // The forecast cross-check (CONTRACT section 10): calculator, native engine, wasm engine and their three comparisons.
+  const forecast = chain.filter((step) => /verify_forecast\.py|--forecast|wasmForecastCases/.test(step))
+  assert.equal(forecast.length, 6, forecast.join('\n'))
+  assert.equal(forecast.filter((step) => step.includes('--compare')).length, 3)
   // It still stamps the tree it passed on, for ops/post-check-data-status.sh; `check` leaves no stamp.
   assert.match(chain[0], /gate-stamp\.sh begin check-data/)
   assert.match(chain.at(-1), /gate-stamp\.sh end check-data/)

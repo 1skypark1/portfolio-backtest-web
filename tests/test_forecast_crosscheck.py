@@ -1,0 +1,85 @@
+"""The forecast cross-check of `npm run check:data` on a synthetic dataset, so that it also runs without the real data:
+the case matrix through the calculator, the native engine and the wasm engine, compared path by path (CONTRACT 10.15).
+
+Needs what `npm run check` needs anyway: cargo, the wasm target and `npm ci`. It does not skip without them."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from scripts.verify_forecast import CASES_PATH, build_cases, main
+
+ROOT = Path(__file__).resolve().parents[1]
+# SPY ... SGOV, the ids of the registry the matrix names; values are made up.
+SPREAD = {"SPY": 0.011, "VOO": 0.011, "QQQ": 0.016, "QQQM": 0.016, "QLD": 0.032, "SCHD": 0.010, "VDIGX": 0.009,
+          "GLD": 0.011, "GLDM": 0.011, "DVY": 0.011, "SGOV": 0.0001}
+
+
+def synthetic_dataset(seed: int = 130) -> dict:
+    """The size of the real one: every weekday from 2000-01-03 to 2026-12-21."""
+    random = np.random.default_rng(seed)
+    day, last = dt.date(2000, 1, 3), dt.date(2026, 12, 21)
+    dates = []
+    while day <= last:
+        if day.weekday() < 5:
+            dates.append(day.isoformat())
+        day += dt.timedelta(days=1)
+    segments = [{"start": dates[0], "end": dates[-1], "level": "SYNTHETIC", "sourceId": "test", "sourceLabel": "test"}]
+
+    def series(spread: float) -> dict:
+        returns = [None, *np.round(random.normal(0.0003, spread, len(dates) - 1), 8).tolist()]
+        return {"returns": returns, "distributions": {"i": [], "y": []}, "segments": segments, "actualFrom": dates[0]}
+
+    return {
+        "schemaVersion": 1,
+        "generatedAt": "synthetic",
+        "dates": dates,
+        "assets": {asset: series(spread) for asset, spread in SPREAD.items()},
+        "riskFree": {"returns": [None] + [0.0001] * (len(dates) - 1), "sourceId": "test", "sourceLabel": "test"},
+        "fx": {"usdkrw": np.round(1100 * np.exp(np.cumsum(random.normal(0.00002, 0.005, len(dates)))), 2).tolist(), "sourceLabel": "test"},
+        "cpi": {"months": ["2000-01"], "values": [100], "sourceLabel": "test", "seasonallyAdjusted": True},
+    }
+
+
+def run(command: list[str], **env: str) -> None:
+    cargo_bin = str(Path.home() / ".cargo" / "bin")
+    environment = {**os.environ, "PATH": os.pathsep.join([cargo_bin, os.environ.get("PATH", "")]), **env}
+    program = shutil.which(command[0], path=environment["PATH"])
+    assert program is not None, f"{command[0]} is not installed (AGENTS.md, 게이트)"
+    done = subprocess.run([program, *command[1:]], cwd=ROOT, env=environment, capture_output=True, text=True)
+    assert done.returncode == 0, f"{' '.join(command)}\n{done.stdout[-4000:]}\n{done.stderr[-4000:]}"
+
+
+def test_the_committed_cases_are_the_built_ones() -> None:
+    assert json.loads(CASES_PATH.read_text(encoding="utf-8"))["cases"] == json.loads(json.dumps(build_cases()))
+
+
+def test_native_and_wasm_agree_with_the_calculator_on_synthetic_data(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
+    data, py, rust, wasm = (tmp_path / name for name in ("dataset.json", "py.json", "rust.json", "wasm.json"))
+    data.write_text(json.dumps(synthetic_dataset()), encoding="utf-8")
+    assert main(["--dataset", str(data), "--output", str(py)]) == 0
+    run(["cargo", "run", "--release", "--locked", "-p", "pbl-engine", "--bin", "run_cases", "--",
+         "--forecast", "--data", str(data), "--out", str(rust)])
+    run(["node", "tools/build-wasm.mjs"])
+    run(["npx", "vitest", "run", "src/engine-client/scenarios/wasmForecastCases.test.ts"],
+        PBL_FORECAST_DATASET=str(data), PBL_FORECAST_WASM_OUTPUT=str(wasm))
+    capsys.readouterr()
+    codes = [
+        main(["--compare", "--reference-output", str(py), "--engine-output", str(rust)]),
+        main(["--compare", "--reference-output", str(py), "--engine-output", str(wasm), "--engine-label", "wasm"]),
+        main(["--compare", "--reference-output", str(rust), "--reference-label", "rust", "--engine-output", str(wasm), "--engine-label", "wasm"]),
+    ]
+    report = capsys.readouterr().out
+    assert codes == [0, 0, 0], report
+    # The matrix must walk both sides of a failure, or "no differences" says little.
+    runs = [result["base"]["main"] for result in json.loads(py.read_text(encoding="utf-8"))["results"].values() if result["status"] == "ok"]
+    assert any(0 < run_["success"]["successes"] < run_["success"]["paths"] for run_ in runs)
+    assert any(trace["failedStep"] is not None for run_ in runs for trace in run_.get("traces", []))
