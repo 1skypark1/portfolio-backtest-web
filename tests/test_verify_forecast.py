@@ -1,0 +1,350 @@
+"""The independent forecast calculator (scripts/verify_forecast.py, CONTRACT 10) against the hand-derived goldens."""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from scripts.verify_forecast import build_context, build_material, differences, draw, run_forecast, simulate, simulate_path
+
+VECTORS = sorted((Path(__file__).resolve().parent.parent / "vectors" / "forecast").glob("*.json"))
+
+
+@pytest.mark.parametrize("file", VECTORS, ids=lambda file: file.stem)
+def test_golden_vector(file: Path) -> None:
+    vector = json.loads(file.read_text(encoding="utf-8"))
+    actual = run_forecast(vector["dataset"], vector["plan"], vector["options"])
+    assert differences(vector["expected"], actual) == []
+
+
+# ---------------------------------------------------------------- 10.5 draws
+
+
+def test_draws_match_the_table_in_the_contract() -> None:
+    table = {(0, 0): (253, 2, 3), (0, 1): (301, 2, 4), (0, 2): (228, 2, 3), (1, 0): (61, 0, 0), (4999, 0): (283, 2, 4)}
+    for (path, block), expected in table.items():
+        assert tuple(draw(20261224, path, block, n) for n in (322, 3, 5)) == expected
+    assert draw(0, 0, 0, 1 << 64) == 0xE220A8397B1DCDAF
+
+
+# ---------------------------------------------------------------- synthetic inputs
+
+
+def synthetic_dataset(months: int = 14, seed: int = 3, daily: int = 3) -> dict:
+    """A few rows a month from 2000-01, two ETFs and SGOV with random returns, a moving exchange rate."""
+    random = np.random.default_rng(seed)
+    dates = [f"{2000 + m // 12:04d}-{m % 12 + 1:02d}-{day:02d}" for m in range(months) for day in range(3, 3 + daily)]
+    segments = [{"start": dates[0], "end": dates[-1], "level": "ACTUAL_ETF", "sourceId": "s", "sourceLabel": "s"}]
+
+    def series(spread: float) -> dict:
+        returns = [None, *(round(float(x), 8) for x in random.normal(0.002, spread, len(dates) - 1))]
+        return {"returns": returns, "distributions": {"i": [], "y": []}, "segments": segments, "actualFrom": dates[0]}
+
+    return {
+        "schemaVersion": 1,
+        "generatedAt": "test",
+        "dates": dates,
+        "assets": {"A": series(0.05), "B": series(0.02), "SGOV": series(0.0001)},
+        "riskFree": {"returns": [None] + [0] * (len(dates) - 1), "sourceId": "r", "sourceLabel": "r"},
+        "fx": {"usdkrw": [round(float(x), 2) for x in 1200 * np.exp(np.cumsum(random.normal(0, 0.01, len(dates))))], "sourceLabel": "f"},
+        "cpi": {"months": ["2000-01"], "values": [100], "sourceLabel": "c", "seasonallyAdjusted": True},
+    }
+
+
+def life_plan(**changes) -> dict:
+    plan = {
+        "kind": "life-plan",
+        "schemaVersion": 1,
+        "asOf": "2026-12",
+        "currentAge": 40,
+        "currentAgeMonths": 5,
+        "endAge": 45,
+        "retirementAge": 43,
+        "inflationPct": 2,
+        "returnAdjustPct": 1,
+        "successThresholdPct": 90,
+        "fiMultiple": 25,
+        "cash": {"amountKrw": 3_000_000, "annualRatePct": 2.5},
+        "assets": [
+            {
+                "id": "etf",
+                "name": "ETF",
+                "kind": "investment",
+                "amountKrw": 40_000_000,
+                "growth": {"kind": "portfolio", "weights": {"A": 50, "B": 30, "SGOV": 20}, "rebalance": {"kind": "none"}},
+            }
+        ],
+        "monthlyInvestment": {"amountKrw": 700_000},
+        "incomes": [{"id": "w", "name": "w", "kind": "work", "monthlyKrw": 1_000_000}],
+        "expenses": [{"id": "l", "name": "l", "monthlyKrw": 2_200_000, "from": "retirement"}],
+    }
+    plan.update(changes)
+    return plan
+
+
+def with_growth(plan: dict, rebalance: dict, bounds: dict | None = None) -> dict:
+    plan = copy.deepcopy(plan)
+    growth = plan["assets"][0]["growth"]
+    growth["rebalance"] = rebalance
+    if bounds is not None:
+        growth["bounds"] = bounds
+    return plan
+
+
+def run_ok(dataset: dict, plan: dict, **options) -> dict:
+    result = run_forecast(dataset, plan, {"paths": 40, "seed": 11, **options})
+    assert result["status"] == "ok", result
+    return result
+
+
+# ---------------------------------------------------------------- the vector walk against the path-by-path walk
+
+RULES = [
+    ({"kind": "none"}, None),
+    ({"kind": "calendar", "period": "monthly"}, None),
+    ({"kind": "calendar", "period": "semiannual"}, None),
+    ({"kind": "calendar", "period": "annual"}, None),
+    ({"kind": "interval", "months": 5}, None),
+    ({"kind": "band", "bandPct": 3, "policy": "full"}, None),
+    ({"kind": "band", "bandPct": 3, "policy": "partial"}, None),
+    ({"kind": "band", "bandPct": 0, "policy": "partial"}, None),
+    ({"kind": "band", "bandPct": 30, "policy": "partial"}, {"A": {"maxPct": 52}, "B": {"minPct": 29}}),
+    ({"kind": "composite", "bandPct": 4, "policy": "partial"}, None),
+]
+
+
+@pytest.mark.parametrize("rule,bounds", RULES, ids=lambda value: json.dumps(value))
+def test_every_path_and_step_matches_the_path_by_path_walk(rule: dict, bounds: dict | None) -> None:
+    # Large spending after retirement makes some paths sell everything and fail, so steps 5 and 6 are walked too.
+    plan = with_growth(life_plan(expenses=[{"id": "l", "name": "l", "monthlyKrw": 3_600_000, "from": "retirement"}]), rule, bounds)
+    dataset = synthetic_dataset()
+    options = {"paths": 40, "seed": 11}
+    ctx = build_context(plan, options, build_material(dataset, plan))
+    states = list(simulate(ctx, plan["returnAdjustPct"]))
+    failed = 0
+    for path in range(ctx.paths):
+        for together, alone in zip(states, simulate_path(ctx, path, plan["returnAdjustPct"]), strict=True):
+            assert together.cash[path] == pytest.approx(alone.cash, rel=1e-12, abs=1e-6)
+            assert list(together.holdings[0][path]) == pytest.approx(alone.holdings[0], rel=1e-12, abs=1e-6)
+            assert together.principal[0][path] == pytest.approx(alone.principal[0], rel=1e-12, abs=1e-6)
+            assert together.failed_step[path] == alone.failed_step
+        failed += alone.failed_step > 0
+    assert 0 < failed < ctx.paths
+
+
+# ---------------------------------------------------------------- 10.6, 10.10 edges the goldens leave out
+
+
+def test_adding_paths_or_years_keeps_what_was_there() -> None:
+    dataset, plan = synthetic_dataset(), with_growth(life_plan(), {"kind": "band", "bandPct": 3, "policy": "full"})
+    short = run_ok(dataset, plan, tracePaths=[0, 1])
+    more_paths = run_ok(dataset, plan, paths=90, tracePaths=[0, 1])
+    longer = run_ok(dataset, {**plan, "endAge": 47}, tracePaths=[0, 1])
+    for trace, same, extended in zip(short["base"]["main"]["traces"], more_paths["base"]["main"]["traces"], longer["base"]["main"]["traces"]):
+        assert same == trace
+        assert extended["steps"][: len(trace["steps"])] == trace["steps"]
+
+
+def test_money_adds_up_at_every_step() -> None:
+    # A flat market and no interest: what cash and assets gain is exactly what came in less what went out (10.17 3).
+    dataset = synthetic_dataset()
+    for series in dataset["assets"].values():
+        series["returns"] = [None] + [0] * (len(dataset["dates"]) - 1)
+    dataset["fx"]["usdkrw"] = [1200] * len(dataset["dates"])
+    plan = life_plan(returnAdjustPct=0, cash={"amountKrw": 3_000_000, "annualRatePct": 0})
+    steps = run_ok(dataset, plan, tracePaths=[0])["base"]["main"]["traces"][0]["steps"]
+    for before, after in zip(steps, steps[1:]):
+        if after["netWorthKrw"] == 0:
+            break
+        assert after["netWorthKrw"] - before["netWorthKrw"] == pytest.approx(after["inflowKrw"] - after["outflowKrw"], abs=0.01)
+
+
+def test_no_investment_item_keeps_everything_in_cash() -> None:
+    dataset = synthetic_dataset()
+    # The exchange rate is not looked at when the plan uses no asset (10.5).
+    dataset["fx"]["usdkrw"] = [None] * len(dataset["dates"])
+    plan = life_plan(assets=[], inflationPct=0, cash={"amountKrw": 500, "annualRatePct": 0}, expenses=[])
+    plan["incomes"][0]["monthlyKrw"] = 100
+    result = run_ok(dataset, plan, tracePaths=[0])
+    last = result["base"]["main"]["rows"][-1]
+    # Retirement at 43 is step 32, so the salary lands on steps 1..31.
+    assert last["spendableKrw"]["p50"] == 500 + 31 * 100
+    assert last["investmentKrw"]["p95"] == 0 and last["principalKrw"]["p95"] == 0
+    assert result["base"]["main"]["traces"][0]["steps"][1]["assetsKrw"] == []
+
+
+def test_the_result_has_no_key_a_later_ticket_opens() -> None:
+    result = run_ok(synthetic_dataset(), life_plan())
+    assert result["scenarios"] == []
+    assert set(result["base"]) == {"status", "scenarioId", "main", "lowered", "warnings"}
+    assert set(result["base"]["main"]) == {"success", "rows"}
+
+
+def test_lowered_is_two_points_below_the_entered_adjustment() -> None:
+    dataset, plan = synthetic_dataset(), life_plan()
+    assert run_ok(dataset, plan)["base"]["lowered"] == run_ok(dataset, {**plan, "returnAdjustPct": -1})["base"]["main"]
+
+
+@pytest.mark.parametrize("rule,bounds,codes", [
+    ({"kind": "none"}, {}, {"short_history"}),
+    ({"kind": "none"}, {"A": {}}, {"short_history"}),
+    ({"kind": "calendar", "period": "annual"}, {"A": {"maxPct": 60}}, {"short_history", "bounds_unused"}),
+    ({"kind": "composite", "bandPct": 5, "policy": "full"}, {"A": {"maxPct": 60}}, {"short_history", "composite_month_end"}),
+])
+def test_warnings(rule: dict, bounds: dict, codes: set[str]) -> None:
+    result = run_ok(synthetic_dataset(), with_growth(life_plan(), rule, bounds))
+    assert {warning["code"] for warning in result["base"]["warnings"]} == codes
+
+
+def test_an_overflowing_result_is_a_failure() -> None:
+    dataset = synthetic_dataset()
+    dataset["assets"]["A"]["returns"] = [None] + [1e200] * (len(dataset["dates"]) - 1)
+    result = run_forecast(dataset, life_plan(), {"paths": 2, "seed": 1})
+    assert (result["status"], result["reason"], result["path"]) == ("failure", "non_finite_result", None)
+
+
+def test_gaps_list_assets_in_plan_order_then_the_exchange_rate() -> None:
+    dataset = synthetic_dataset()
+    for i in (4, 5, 6, 10):
+        dataset["assets"]["B"]["returns"][i] = None
+    dataset["assets"]["A"]["returns"][7] = None
+    dataset["fx"]["usdkrw"][2] = None  # the month end before the first material month
+    result = run_forecast(dataset, life_plan(), {"paths": 2, "seed": 1})
+    dates = dataset["dates"]
+    assert result["reason"] == "null_gap"
+    assert [(g["id"], g["start"], g["end"], g["days"]) for g in result["gaps"]] == [
+        ("A", dates[7], dates[7], 1),
+        ("B", dates[4], dates[6], 3),
+        ("B", dates[10], dates[10], 1),
+        ("usdkrw", dates[2], dates[2], 1),
+    ]
+
+
+# ---------------------------------------------------------------- 10.4 reasons, paths and order
+
+
+def change(path: str, value=...):
+    """A plan with one value set at a dotted path, or removed."""
+
+    def apply(plan: dict) -> None:
+        *parents, last = [int(part) if part.isdigit() else part for part in path.split(".")]
+        node = plan
+        for part in parents:
+            node = node[part]
+        if value is ...:
+            del node[last]
+        else:
+            node[last] = value
+
+    return apply
+
+
+GROWTH = "assets.0.growth"
+PLAN_FAULTS = [
+    # version
+    ([change("kind", "plan")], "invalid_plan", "kind"),
+    ([change("kind", "plan"), change("schemaVersion", 2)], "invalid_plan", "kind"),
+    ([change("schemaVersion", 1.5)], "invalid_plan", "schemaVersion"),
+    ([change("schemaVersion", True)], "invalid_plan", "schemaVersion"),
+    ([change("schemaVersion", 2.0)], "unsupported_version", "schemaVersion"),
+    # declared order, then unknown keys
+    ([change("asOf", "1999-12"), change("currentAge", -1)], "invalid_plan", "asOf"),
+    ([change("asOf", "2026-13")], "invalid_plan", "asOf"),
+    ([change("currentAge", 40.5)], "invalid_plan", "currentAge"),
+    ([change("endAge", 40)], "invalid_plan", "endAge"),
+    ([change("retirementAge", 46)], "invalid_plan", "retirementAge"),
+    ([change("returnAdjustPct", 21)], "invalid_plan", "returnAdjustPct"),
+    ([change("successThresholdPct", 0)], "invalid_plan", "successThresholdPct"),
+    ([change("fiMultiple", 1001)], "invalid_plan", "fiMultiple"),
+    ([change("cash.amountKrw", "1")], "invalid_plan", "cash.amountKrw"),
+    ([change("cash.memo", 1), change("cash.annualRatePct", 51)], "invalid_plan", "cash.annualRatePct"),
+    ([change("cash.memo", 1)], "invalid_plan", "cash.memo"),
+    ([change("note", 1), change("expenses.0.monthlyKrw", -1)], "invalid_plan", "expenses[0].monthlyKrw"),
+    ([change("note", 1)], "invalid_plan", "note"),
+    ([change("assets", [{}] * 21)], "invalid_plan", "assets"),
+    ([change("incomes.0.kind", "salary")], "invalid_plan", "incomes[0].kind"),
+    ([change("incomes.0.from", 121)], "invalid_plan", "incomes[0].from"),
+    ([change("incomes.0.from", "later")], "invalid_plan", "incomes[0].from"),
+    ([change("incomes.0.from", "retirement"), change("incomes.0.to", "retirement")], "invalid_plan", "incomes[0].to"),
+    ([change("expenses", [{"id": "a", "name": "a", "monthlyKrw": 1}, {"id": "a", "name": 3, "monthlyKrw": 1}])], "invalid_plan", "expenses[1].id"),
+    ([change("expenses.0.id", "no spaces")], "invalid_plan", "expenses[0].id"),
+    ([change("expenses.0", [])], "invalid_plan", "expenses[0]"),
+    ([change("surplusAssetId", "other")], "invalid_plan", "surplusAssetId"),
+    ([change("monthlyInvestment", None)], "invalid_plan", "monthlyInvestment"),
+    # fields a later ticket opens, at their turn and whatever their value
+    ([change("assets", [life_plan()["assets"][0], None])], "unsupported_field", "assets[1]"),
+    ([change("assets.0.kind", "pension")], "unsupported_field", "assets[0].kind"),
+    ([change("assets.0.kind", "house")], "invalid_plan", "assets[0].kind"),
+    ([change(f"{GROWTH}.kind", "fixed")], "unsupported_field", "assets[0].growth.kind"),
+    ([change(f"{GROWTH}.kind", "proxy")], "unsupported_field", "assets[0].growth.kind"),
+    ([change("assets.0.costBasisKrw", None)], "unsupported_field", "assets[0].costBasisKrw"),
+    ([change("assets.0.accessAge", 55)], "invalid_plan", "assets[0].accessAge"),
+    ([change("tax", None)], "unsupported_field", "tax"),
+    ([change("housing", False), change("note", 1)], "unsupported_field", "housing"),
+    ([change("scenarios", [])], "unsupported_field", "scenarios"),
+    ([change("tax", {}), change("incomes.0.monthlyKrw", -1)], "invalid_plan", "incomes[0].monthlyKrw"),
+    # the portfolio: weights, assets, rule, bounds, then unknown keys
+    ([change("assets.0.growth", None)], "invalid_plan", "assets[0].growth"),
+    ([change(f"{GROWTH}.kind", "etf")], "invalid_plan", "assets[0].growth.kind"),
+    ([change(f"{GROWTH}.weights.A", -1)], "invalid_weights", "assets[0].growth.weights"),
+    ([change(f"{GROWTH}.weights", {"Z": 50, "A": 49})], "invalid_weights", "assets[0].growth.weights"),
+    ([change(f"{GROWTH}.weights", {"Z": 100}), change(f"{GROWTH}.rebalance", {})], "unknown_asset", "assets[0].growth.weights.Z"),
+    ([change(f"{GROWTH}.rebalance")], "invalid_rule", "assets[0].growth.rebalance"),
+    ([change(f"{GROWTH}.rebalance", {"kind": "none", "months": 3})], "invalid_rule", "assets[0].growth.rebalance"),
+    ([change(f"{GROWTH}.rebalance", {"kind": "band", "bandPct": -1, "policy": "full"})], "invalid_rule", "assets[0].growth.rebalance"),
+    ([change(f"{GROWTH}.bounds", None)], "invalid_bounds", "assets[0].growth.bounds"),
+    ([change(f"{GROWTH}.bounds", {"A": {"maxPct": 49}})], "invalid_bounds", "assets[0].growth.bounds"),
+    ([change(f"{GROWTH}.extra", 1)], "invalid_plan", "assets[0].growth.extra"),
+]
+
+
+@pytest.mark.parametrize("changes,reason,path", PLAN_FAULTS, ids=[f"{i}-{reason}-{path}" for i, (_, reason, path) in enumerate(PLAN_FAULTS)])
+def test_the_first_fault_of_a_plan(changes: list, reason: str, path: str) -> None:
+    plan = life_plan()
+    for apply in changes:
+        apply(plan)
+    result = run_forecast(synthetic_dataset(), plan, {"paths": 2, "seed": 1})
+    assert (result["status"], result["reason"], result["path"]) == ("failure", reason, path)
+
+
+@pytest.mark.parametrize("options,reason,path", [
+    (None, "invalid_options", "options"),
+    ({"seed": 1}, "invalid_options", "options.paths"),
+    ({"paths": 20001, "seed": 1}, "invalid_options", "options.paths"),
+    ({"paths": 1, "seed": 2**53}, "invalid_options", "options.seed"),
+    ({"paths": 1, "seed": 1, "scenarioIds": []}, "unsupported_field", "options.scenarioIds"),
+    ({"paths": 1, "seed": 1, "retirementSearch": False}, "unsupported_field", "options.retirementSearch"),
+    ({"paths": 1, "seed": 1, "cashflow": None}, "unsupported_field", "options.cashflow"),
+    ({"paths": 1, "seed": 1, "tracePaths": None}, "invalid_options", "options.tracePaths"),
+    ({"paths": 200, "seed": 1, "tracePaths": list(range(101))}, "invalid_options", "options.tracePaths"),
+    ({"paths": 1, "seed": 1, "extra": 1}, "invalid_options", "options.extra"),
+])
+def test_the_first_fault_of_the_options(options, reason: str, path: str) -> None:
+    result = run_forecast(synthetic_dataset(), life_plan(), options)
+    assert (result["status"], result["reason"], result["path"]) == ("failure", reason, path)
+
+
+def test_the_dataset_is_checked_first() -> None:
+    result = run_forecast({"schemaVersion": 2}, None, None)
+    assert (result["reason"], result["path"]) == ("invalid_dataset", None)
+
+
+def test_a_plan_that_is_not_an_object_has_an_empty_path() -> None:
+    result = run_forecast(synthetic_dataset(), [], {"paths": 1, "seed": 1})
+    assert (result["reason"], result["path"]) == ("invalid_plan", "")
+
+
+# ---------------------------------------------------------------- 10.15 the comparison itself
+
+
+def test_differences_holds_money_to_a_hundredth_of_a_won_and_counts_exactly() -> None:
+    expected = {"investmentKrw": {"p50": 100.0}, "rows": [{"step": 1, "priceLevel": 1.0}], "warnings": [{"code": "a"}]}
+    near = {"investmentKrw": {"p50": 100.009}, "rows": [{"step": 1, "priceLevel": 1.0 + 5e-10, "extra": 1}], "warnings": [{"code": "a", "message": "m"}]}
+    assert differences(expected, near) == []
+    far = {"investmentKrw": {"p50": 100.02}, "rows": [{"step": 2, "priceLevel": 1.0 + 5e-9}], "warnings": [{"code": "b"}]}
+    assert len(differences(expected, far)) == 4
+    assert differences(expected, near, subset=False) != []
