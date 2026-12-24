@@ -1111,3 +1111,469 @@ interface MarketSeries {
 - **등락 색:** §9.7의 표시 규칙과 같다(상승·하락의 색만, 신호·권고 없음).
 - **차트:** 종목을 누르면 §9.7의 상세 차트가 이 구역 아래에 열린다.
 - **시장 요약과의 관계:** 시장 요약(순위 막대)은 `미국 주식` 그룹을 빼고 지수·금리·원자재·가상자산·환율·ETF만 다룬다. 자산별 표는 8종목도 포함한다.
+
+## 10. 전망 (ADR 0004, ADR 0005)
+
+인생 계획 하나로 앞으로의 재무 상태를 계산한다. 용어는 [GLOSSARY "전망"](../GLOSSARY.md#전망)을 따른다. 이 절만 읽고 엔진을 보지 않아도 같은 숫자를 낼 수 있어야 한다. 필드나 규칙을 바꾸려면 이 절을 먼저 고친다.
+
+> **구현 상태:** 계약만 있다. #129(포트폴리오 하나, 월 저축, 은퇴 후 생활비) → #130(독립 계산기 대조) → #131(여러 항목) → #132(은퇴 가능 시점) → #133(세금) → #134(시나리오, 폭락) → #135(주택), #136(현금흐름) 순서로 구현한다. 아직 계산하지 못하는 필드가 입력에 있으면 무시하지 않고 `unsupported_field`로 거절한다(§10.4).
+
+### 10.1 범위와 단위
+
+1. 재료는 §3의 `Dataset`뿐이다. 데이터셋 스키마, 백테스트 결과, §4의 규칙을 바꾸지 않는다. 데이터셋 검사는 §4 "데이터셋 검사" 그대로다. `riskFree`와 `cpi`는 쓰지 않는다(물가는 입력값이다).
+2. 한 걸음은 한 달이다. 안에서는 모두 **명목 원화**로 계산한다. 이름이 `Krw`로 끝나는 결과는 명목 원화이고, 오늘 구매력은 그 값을 같은 행의 `priceLevel`로 나눈 값이다(§10.10).
+3. 거래비용, 호가 차이, 최종 청산세는 없다. 분배금은 받은 자산에 곧바로 재투자한다.
+4. 난수는 달을 뽑는 데만 쓴다(§10.5). 시계, 지역 설정, 시스템 난수를 읽지 않는다. 같은 데이터셋·계획·옵션이면 결과가 같다.
+
+### 10.2 입력
+
+```ts
+// Rust: run_forecast(&PreparedDataset, plan, &ForecastOptions) -> ForecastOutcome
+// 브라우저: wasm `Engine.forecast(plan_json, options_json)`(src/engine-client). 실험실과 다른 Worker에서 돈다
+runForecast(dataset, plan: LifePlan, options: ForecastOptions): ForecastResult | ForecastFailure
+
+type AgeBound = number | 'retirement';     // 만 나이(정수) 또는 은퇴하는 때
+
+interface LifePlan {
+  kind: 'life-plan'; schemaVersion: 1;     // 저장 문서의 버전(§10.16)
+  asOf: string;                            // 'YYYY-MM'. 모든 금액은 이 달 말의 값
+  currentAge: number; currentAgeMonths: number;   // 이 달 말의 만 나이와 그 뒤 지난 달 수(0~11)
+  endAge: number; retirementAge: number;
+  inflationPct: number; returnAdjustPct: number;
+  successThresholdPct: number;             // 은퇴 가능 시점의 기준. 화면 기본 90
+  fiMultiple: number;                      // 경제적 자유의 배수. 화면 기본 25
+  cash: { amountKrw: number; annualRatePct: number };   // 금리는 세후
+  assets: AssetItem[];                     // 순서가 인출 순서다
+  surplusAssetId?: string;                 // 남는 돈을 넣을 투자자산. 없으면 첫 'investment' 항목
+  monthlyInvestment?: { amountKrw: number; growthPct?: number };   // 월 투자액의 상한. 없으면 남는 돈 전부
+  incomes: IncomeItem[]; expenses: ExpenseItem[];
+  tax?: TaxSettings;                       // 없으면 세금을 계산하지 않는다
+  housing?: Housing;
+  scenarios?: Scenario[];
+}
+
+interface AssetItem {
+  id: string; name: string; kind: 'investment' | 'pension';
+  amountKrw: number; growth: Growth;
+  costBasisKrw?: number;                   // investment만. 취득가 합
+  accessAge?: number;                      // pension만, 필수. 꺼낼 수 있는 나이
+  contribution?: { monthlyKrw: number; growthPct?: number; source: 'household' | 'employer' };  // pension만. 은퇴 전까지
+}
+type Growth =
+  | { kind: 'portfolio'; weights: Record<string, number>; rebalance: RebalanceRule; bounds?: Record<string, Bounds> }  // §4와 같은 모양
+  | { kind: 'proxy'; assetId: string }     // 대체 ETF 하나
+  | { kind: 'fixed'; annualRatePct: number };   // 고정 수익률(세후)
+
+interface IncomeItem { id: string; name: string; kind: 'work' | 'pension' | 'other';
+  monthlyKrw: number; growthPct?: number; from?: AgeBound; to?: AgeBound }   // 세후 금액
+interface ExpenseItem { id: string; name: string;
+  monthlyKrw: number; growthPct?: number; from?: AgeBound; to?: AgeBound }
+interface TaxSettings { capitalGainsPct: number; deductionKrw: number; withholdingPct: number; pensionPct: number }
+
+interface Housing { stays: Stay[] }        // 사는 순서
+type Stay =
+  | { kind: 'jeonse' | 'monthlyRent'; from?: number; depositKrw: number; monthlyRentKrw: number; growthPct?: number }
+  | { kind: 'own'; from?: number; priceKrw: number; priceGrowthPct?: number; acquisitionCostPct: number;
+      holdingCostPct: number; loan?: { amountKrw: number; annualRatePct: number; months: number } };
+
+interface Scenario { id: string; name: string; changes: Changes }
+type Changes = Partial<Omit<LifePlan, 'kind'|'schemaVersion'|'asOf'|'currentAge'|'currentAgeMonths'|'endAge'|'scenarios'>>
+  & { crash?: Crash };
+type Crash =
+  | { kind: 'historical'; at: AgeBound; episode: 'dotcom'|'gfc'|'covid'|'y2022'; fx: 'actual'|'flat' }
+  | { kind: 'custom'; at: AgeBound; dropPct: number; months: number };
+
+interface ForecastOptions {
+  paths: number; seed: number;             // 화면 기본 5000, 20261224
+  scenarioIds?: string[];                  // 함께 계산할 시나리오. 0~2개
+  retirementSearch?: boolean;              // 없으면 false(§10.12)
+  cashflow?: boolean;                      // 없으면 false(§10.14)
+  tracePaths?: number[];                   // 달마다의 기록을 돌려받을 경로 번호(§10.10)
+}
+```
+
+- 화면 기본값은 새 계획을 만들 때 화면이 적어 넣는 값이다. 엔진은 필수 필드가 없을 때 기본값을 채우지 않고 거절한다.
+- 포트폴리오는 실험실에서 고른 비중과 규칙의 복사본이다. 계획은 실험실 포트폴리오의 id를 갖지 않는다.
+- `proxy`는 그 자산 100%, 리밸런싱 `none`인 `portfolio`와 같은 계산이고 `proxy_asset` 경고만 더한다.
+- 배열과 `weights`의 순서는 입력에 적힌 순서다(JSON 키 순서 보존). 비중이 0인 자산은 없는 것으로 읽는다.
+
+### 10.3 시간, 나이, 인상률
+
+`M0 = 12·currentAge + currentAgeMonths`, `T = 12·endAge − M0`이다.
+
+1. **점과 걸음.** 점 `t`(0 ≤ t ≤ T)는 `asOf`에서 `t`달 뒤의 월말이다. 걸음 `t`(1 ≤ t ≤ T)는 점 `t−1`에서 점 `t`까지이고, 돈은 모두 걸음의 끝(점 `t`)에 움직인다. 걸음 `t`의 달력 달은 `asOf + t`달이다.
+2. **나이.** 점 `t`의 나이는 `M0 + t`달이다. 걸음의 나이는 **시작하는 점**의 나이(`M0 + t − 1`달)다. 걸음 중간에 나이가 바뀌는 일은 없다.
+3. **나이가 시작하는 걸음.** 만 `a`세의 첫 걸음은 `step(a) = 12a − M0 + 1`이다. 1보다 작을 수 있다(이미 지난 나이). 은퇴하는 걸음은 `t_R = max(1, step(retirementAge))`이고 `step('retirement') = t_R`이다. 은퇴 나이가 끝 나이와 같으면 `t_R = T + 1`이라 은퇴하지 않는다.
+4. **구간.** `from`과 `to`를 가진 항목은 `step(from) ≤ t < step(to)`인 걸음에 있다. `to`는 들어가지 않는다(`to: 65`는 65세가 되기 전 달까지). `from`이 없으면 처음부터, `to`가 없으면 끝까지다. `kind: 'work'`인 소득은 여기에 `t < t_R`을 더한다.
+5. **끝.** `endAge`가 되는 점 `T`가 마지막이다. "끝 나이까지"는 그 생일까지다.
+6. **물가.** 점 `t`의 물가 수준은 `P(t) = (1 + inflationPct/100)^(t/12)`이고 `P(0) = 1`이다. 해마다 한 번이 아니라 달마다 매끄럽게 오른다.
+7. **인상률.** 입력 금액은 모두 오늘(점 0)의 금액이다. `growthPct`(집은 `priceGrowthPct`)가 없으면 물가와 같이 오르고, 있으면 **명목** 연 %다. 점 `t`의 배수는 `g(t) = (1 + growthPct/100)^(t/12)`(없으면 `P(t)`)이고, 걸음 `t`의 금액은 `입력 금액 × g(t)`다. `growthPct: 0`은 명목으로 고정된 금액이다.
+8. **연 수익률.** 연 `r`%의 한 달 배수는 `(1 + r/100)^(1/12)`다. `r/12`를 쓰지 않는다. 대출 이자만 예외다(§10.9).
+
+숫자 예시: `asOf` 2026-12, 만 40세 5개월, 은퇴 60, 끝 95이면 `M0 = 485`, `T = 655`, `t_R = 236`이다. 걸음 1은 2027-01이고, 걸음 236의 시작 점 나이가 정확히 60세(720달)다.
+
+### 10.4 실패 이유와 판정 순서
+
+```ts
+interface ForecastFailure { status: 'failure'; reason: ForecastFailureReason; path: string | null;
+  message: string; gaps: NullGap[] }       // null_gap에서만 비어 있지 않다
+interface NullGap { series: 'asset' | 'fx'; id: string; start: string; end: string; days: number }
+                                           // 재료 구간 안에서 이어진 null 한 덩어리. id는 자산 id 또는 'usdkrw', days는 행 수
+type ForecastFailureReason = 'invalid_dataset' | 'invalid_options' | 'unsupported_version' | 'invalid_plan'
+  | 'unsupported_field' | 'invalid_weights' | 'unknown_asset' | 'invalid_rule' | 'invalid_bounds'
+  | 'insufficient_history' | 'null_gap' | 'crash_unavailable' | 'non_finite_result';
+```
+
+부분 결과는 없다. 첫 위반 하나만 돌려준다. `path`는 그 값의 위치이고 `assets[1].growth.weights`처럼 점과 `[i]`로 쓴다. 옵션의 위반은 `options.paths`처럼 `options.`로 시작한다. 데이터 쪽 이유(`invalid_dataset`, `insufficient_history`, `null_gap`, `non_finite_result`)는 `null`이다.
+
+판정 순서:
+
+1. 데이터셋(`invalid_dataset`).
+2. 옵션(`invalid_options`). `scenarioIds`가 `plan.scenarios`에 있는지는 4 뒤에 보고, 없으면 `invalid_options`에 `options.scenarioIds[i]`다.
+3. 버전. 계획이 객체가 아니거나 `kind`가 다르거나 `schemaVersion`이 없거나 정수가 아니면 `invalid_plan`, 1이 아닌 정수면 `unsupported_version`이다.
+4. 기본 계획. **§10.2에 적힌 필드 순서로 깊이 우선**이다. 객체 하나에서는 선언된 필드를 차례로(없음, 형식, 범위, 관계 순), 그다음 선언에 없는 키를 입력 순서로 본다. 구현하지 않은 필드와 값은 그 필드의 차례에 `unsupported_field`다(아래 표).
+5. 재료(`insufficient_history`, §10.5), 기본 계획이 쓰는 자산과 환율의 null(`null_gap`).
+6. 고른 시나리오를 `scenarioIds` 순서로: `changes`를 얹은 계획을 4와 같이 검사하고(마지막에 `crash`), `null_gap`, `crash_unavailable`(역사 구간의 달이 재료에 없음. `path`는 `….crash.episode`)을 본다. `path`는 `scenarios[i].changes.`에 필드 경로를 붙인다. 위반한 필드가 `changes`에 없고 기본 계획에서 온 것이어도 같다.
+7. 계산 뒤 유한성(`non_finite_result`). 결과의 숫자에 NaN이나 무한대가 있으면 실패다.
+
+1~5의 실패는 전체의 실패다. 6과 7에서 시나리오 하나가 실패하면 그 시나리오의 자리에만 실패가 들어가고 나머지는 계산한다(§10.10). 기본 계획의 7은 전체의 실패다.
+
+구현이 끝나기 전의 범위. 티켓이 늘 때마다 그 줄이 열리고, 닫힌 키가 입력에 있으면 **값과 상관없이**(`false`, 빈 배열, `null`이어도) `unsupported_field`다. 옵션도 같고 `path`는 `options.retirementSearch`처럼 쓴다. 다 끝나면 이 이유는 나오지 않는다. 결과의 `fi`와 `purchaseShortfallPaths`는 여는 티켓 전에는 키가 없다. 결과의 `scenarios`는 처음부터 `[]`로 있다.
+
+| 티켓 | 여는 것 |
+|---|---|
+| #129 | 필수 필드 전부, `monthlyInvestment`, 모든 `kind`의 `incomes`와 `expenses`(`from`, `to`, `growthPct` 포함), `portfolio`로 굴리는 `investment` 하나까지, `surplusAssetId`, `tracePaths`. `fiMultiple`과 `successThresholdPct`는 검사만 한다 |
+| #131 | 여러 `assets`(둘째 항목부터 `assets[1]`), `pension`, `proxy`, `fixed` |
+| #132 | `retirementSearch`, 결과의 `fi` |
+| #133 | `tax`, `costBasisKrw` |
+| #134 | `scenarios`, `scenarioIds` |
+| #135 | `housing`, 결과의 `purchaseShortfallPaths` |
+| #136 | `cashflow` |
+
+값의 규칙(어긋나면 `invalid_plan`, 옵션이면 `invalid_options`):
+
+| 값 | 규칙 |
+|---|---|
+| 없음과 `null` | 다르다(§4와 같은 이유). 선택 필드라도 `null`이면 거절한다 |
+| 수 | 유한수. 문자열과 불리언은 수가 아니다. 정수 필드는 값이 정수면 된다(`3.0` 가능) |
+| 금액(`…Krw`) | 0 이상 1e13 이하 |
+| 연율(`inflationPct`, `growthPct`, `priceGrowthPct`, 자산과 현금의 `annualRatePct`) | −50 이상 50 이하 |
+| `returnAdjustPct` | −20 이상 20 이하 |
+| 나이 | 정수. `currentAge` 0~119, `endAge`는 `currentAge`보다 크고 120 이하, `retirementAge`는 `currentAge` 이상 `endAge` 이하, 그 밖의 나이는 0~120 |
+| `asOf` | 실제 달력 달 `YYYY-MM`, 2000-01부터 2100-12까지. 데이터셋의 날짜와 비교하지 않는다 |
+| `currentAgeMonths` | 0~11의 정수 |
+| `from`·`to` | 둘 다 수일 때 `to > from`이어야 한다(위반은 `to`). 둘 다 `'retirement'`여도 `to`의 위반이다. 하나만 `'retirement'`이면 순서를 보지 않는다. 걸음이 뒤집히면 빈 구간이다 |
+| `successThresholdPct` | 0보다 크고 100 이하 |
+| `fiMultiple` | 0보다 크고 1000 이하 |
+| 세율(`capitalGainsPct`, `withholdingPct`, `pensionPct`) | 0 이상 100 미만 |
+| `acquisitionCostPct`, `holdingCostPct` | 0 이상 100 이하 |
+| `id` | `[A-Za-z0-9_-]` 1~64자. `assets`, `incomes`, `expenses`, `scenarios` 각각의 안에서 유일(뒤에 나온 것이 위반). `name`은 문자열이면 된다 |
+| 개수 | `assets` 20, `incomes`·`expenses` 각각 50, `scenarios` 10, `stays` 10 이하. 빈 배열은 된다(`stays`는 1 이상) |
+| `kind`에 맞지 않는 필드 | `investment`의 `accessAge`·`contribution`, `pension`의 `costBasisKrw`는 거절한다. `pension`에 `accessAge`가 없으면 거절한다 |
+| `surplusAssetId` | `assets`에 있는 `investment`의 id |
+| `portfolio` | `weights`, 자산, `rebalance`, `bounds` 순으로 §4의 검사와 이유(`invalid_weights`, `unknown_asset`, `invalid_rule`, `invalid_bounds`)를 쓴다. 비중은 0 이상의 유한수, 하나 이상은 0보다 크고, `|합 − 100| ≤ 1e-9`다. `bandPct`는 0 이상의 유한수다(위쪽 한도는 없다). 둘 다 실험실 엔진이 이미 쓰는 값이라, 실험실이 받는 비중과 규칙은 여기서도 통과한다. `path`는 각각 `….growth.weights`, `….growth.weights.<자산>`, `….growth.rebalance`, `….growth.bounds`까지만 적는다. `proxy`의 없는 자산은 `….growth.assetId`에 `unknown_asset`이다 |
+| `stays` | 첫 항목만 `from`이 없을 수 있다. `from`은 `currentAge` 이상 `endAge` 미만이고 엄격히 커진다. `own`은 마지막 항목이어야 한다(파는 것은 계산하지 않는다. 위반은 다음 항목). `jeonse`의 `monthlyRentKrw`는 0이다. `from`이 없는 `own`의 `acquisitionCostPct`는 0이다. `loan`은 `amountKrw ≤ priceKrw`, `annualRatePct` 0~50, `months` 1~600 정수 |
+| `scenarios` | 고르지 않은 시나리오는 `id`, `name`과 `changes`가 객체인지만 본다. `changes`에 있을 수 없는 키는 고른 시나리오에서 거절한다 |
+| `crash` | `at`이 수이면 `currentAge` 이상 `endAge` 미만. `dropPct`는 0보다 크고 100 미만, `months`는 1~120 정수 |
+| 옵션 | `paths` 1~20000 정수, `seed` 0~2^53−1 정수, `scenarioIds` 2개 이하·중복 없음, `tracePaths` 100개 이하·중복 없음·각각 0 이상 `paths` 미만. 선언에 없는 키는 거절한다 |
+
+### 10.5 재료와 과거 재추출
+
+**재료가 되는 달.** 데이터셋의 첫 날짜가 든 달을 `A`, 마지막 날짜가 든 달을 `Z`라 하면 재료는 `A+1`달부터 `Z−1`달까지다. 전월 말의 종가가 있고, 다음 달 행이 있어 그 달의 마지막 거래일이 확인된 달이다(§4 달력 리밸런싱과 같은 원칙). 오름차순으로 번호 `0 … N−1`을 준다. `A`부터 `Z`까지 거래일이 하나도 없는 달이 있거나 `N < 1`이면 `insufficient_history`다. 2026-12-21까지의 데이터에서 `A` = 2000-01, `Z` = 2026-12이고 재료는 2000-02~2026-11, `N = 322`다.
+
+**한 달의 묶음.** 재료 달 `m`의 행이 `p+1 … e`이고 `p`가 전월의 마지막 행일 때:
+
+- 달러 총수익 배수 `G_a(m) = Π_{i=p+1}^{e} (1 + returns_a[i])`
+- 분배 배수 `Y_a(m) = Π (1 + y_a[i]) − 1`(그 달 행에 든 `distributions`만. 없으면 0). 음수일 수 있다
+- 환율 배수 `E(m) = usdkrw[e] / usdkrw[p]`
+
+한 달을 뽑으면 모든 자산의 `G`, `Y`와 `E`를 함께 쓴다. 자산마다 다른 달을 뽑지 않는다.
+
+**null.** 계획이 쓰는 자산(`weights`가 0보다 큰 자산과 `proxy` 자산)의 `returns`는 재료 구간의 모든 행에서, `usdkrw`는 재료 구간의 월말 행(첫 달의 전월 말 포함)에서 null이 아니어야 한다. 어긋나면 `null_gap`이다. 앞쪽을 잘라 맞추지 않는다(자산에 따라 재료가 달라지면 시나리오끼리 같은 경로가 아니다). 계획이 자산을 하나도 쓰지 않으면 환율도 보지 않는다. `gaps`는 자산(계획에 처음 나온 순서), 환율 순이고, 환율은 비어 있는 월말 하나가 한 항목이다(`days: 1`).
+
+**난수.** SplitMix64를 세는 방식으로 쓴다. 모든 연산은 부호 없는 64비트이고 넘치면 버린다. 경로 `k`(0부터)의 `b`번째 구간(0부터)은 `n = 1024·k + b`번째 값을 쓴다.
+
+```
+z = seed + (n + 1) · 0x9E3779B97F4A7C15
+z = (z XOR (z >> 30)) · 0xBF58476D1CE4E5B9
+z = (z XOR (z >> 27)) · 0x94D049BB133111EB
+u = z XOR (z >> 31)
+s = floor(u · N / 2^64)          // 128비트 곱의 위쪽 64비트. 나머지 연산이나 실수를 쓰지 않는다
+```
+
+`s`의 치우침은 `N/2^64` 이하라 무시한다. 다시 뽑지 않으므로 구간마다 값을 정확히 하나 쓴다. 앞 구간이나 다른 경로를 계산하지 않아도 바로 구할 수 있다.
+
+**구간.** 걸음 `t`의 구간은 `b = floor((t−1)/12)`, 그 안의 위치는 `o = (t−1) mod 12`이고, 쓰는 재료는 `(s + o) mod N`번이다. 끝에 닿으면 처음으로 이어진다. `N < 12`여도 같은 식이다.
+
+경로는 `seed`, `N`, 경로 번호, 걸음으로만 정해진다. 그래서 모든 시나리오, 은퇴 나이 후보, 낮춘 수익률이 같은 경로를 쓰고, `paths`나 `endAge`를 바꿔도 앞부분은 그대로다.
+
+확인값: `seed = 0`의 `n = 0`은 `u = 0xE220A8397B1DCDAF`다. `seed = 20261224`에서:
+
+| 경로 `k` | 구간 `b` | `u` | `s` (N = 322) | `s` (N = 3) | `s` (N = 5) |
+|---|---|---|---|---|---|
+| 0 | 0 | `0xC98C8BF3E5FE32B0` | 253 | 2 | 3 |
+| 0 | 1 | `0xEF6AE4C49C8CC2EB` | 301 | 2 | 4 |
+| 0 | 2 | `0xB596C624C2697C34` | 228 | 2 | 3 |
+| 1 | 0 | `0x3107C42AD2678722` | 61 | 0 | 0 |
+| 4999 | 0 | `0xE162D104A3C15BA7` | 283 | 2 | 4 |
+
+### 10.6 한 달의 처리 순서
+
+경로 하나에서 걸음 `t = 1 … T`를 차례로 돈다. 상태는 현금, 항목마다의 자산별 평가액 `h_a`, `investment`의 자산별 원가 `B_a`와 투자 원금 `C`, 그 해의 실현손익 누적 `X`다. 항목의 평가액은 `V = Σ h_a`다. `fixed` 항목은 자산이 하나인 항목으로 본다.
+
+**시작(점 0).** 항목의 금액을 목표 비중(`weights[a]/합`)대로 나눈다. `B_a = costBasisKrw × 비중`(없으면 `amountKrw × 비중`), `C = amountKrw`, `X = 0`이다. 올해 앞서 실현한 차익은 모른다고 본다.
+
+1. **수익.** 걸음의 달력 달이 1월이면 먼저 `X = 0`으로 되돌린다.
+   - 현금과 `fixed` 항목은 한 달 배수를 곱한다.
+   - ETF 자산은 `h_a ← h_a · F`, `F = G_a · E · (1 + returnAdjustPct/100)^(1/12)`이다. 자산 id가 `SGOV`이면 마지막 배수를 곱하지 않는다. `fixed`와 현금에도 곱하지 않는다. 폭락이 있는 걸음은 §10.8이 `F`를 바꾼다.
+   - 분배는 늘어난 뒤의 평가액에서 `d_a = h_a · Y_a/(1 + Y_a)`다. 이미 `h_a` 안에 있으므로 더하지 않는다. 조정과 폭락은 가격에 걸리고 `Y_a`는 바꾸지 않는다. 원천징수와 원가는 §10.7이다.
+2. **소득 `I`.** 이 걸음에 있는 소득 항목의 합과 돌려받는 보증금(§10.9)이다. `source: 'employer'`인 연금 납입은 `t < t_R`이면 `I`를 거치지 않고 그 항목에 목표 비중으로 넣는다.
+3. **나갈 돈 `O`.** 이 걸음에 있는 지출 항목, 월세, 보유비용, 대출 상환, 새 보증금, 집을 사는 데 드는 자기 돈의 합이다.
+4. **남는 돈** `S = I − O ≥ 0`이면 차례로 쓴다.
+   - `source: 'household'`인 연금 납입: `t < t_R`이면 항목 순서로 `min(납입액 × g(t), 남은 돈)`을 그 항목에 넣는다. 모자라면 있는 만큼만 넣고, 다음 달에 채우지 않는다. 납입 때문에 자산을 팔거나 경로가 실패하지 않는다.
+   - 투자: `min(monthlyInvestment.amountKrw × g(t), 남은 돈)`(없으면 남은 돈 전부)을 `surplusAssetId` 항목에 넣는다. 은퇴 뒤에도 같다. `investment` 항목이 없으면 넣지 않는다.
+   - 나머지는 현금에 더한다.
+   - 항목에 넣는 돈은 목표 비중으로 산다. `B_a`는 산 만큼, `C`는 넣은 만큼 늘어난다.
+5. **모자란 돈** `S < 0`이면 `R = O − I`를 차례로 꺼낸다: 현금 → `investment` 항목(입력 순서) → `step(accessAge) ≤ t`인 `pension` 항목(입력 순서). 앞의 것을 다 쓴 뒤에 다음으로 간다. 항목 안에서는 모든 자산을 같은 비율로 판다. 세금이 있으면 **세금을 낸 뒤** 받는 돈이 모자란 돈에 맞도록 판다(§10.7). 판 비율이 `q`이면 `h_a`, `B_a`, `C`가 모두 `(1 − q)`배가 된다. 다 팔면 셋 다 정확히 0이다.
+6. **실패.** 다 꺼내고도 못 채운 돈이 **0.01원을 넘으면** 그 경로는 걸음 `t`에서 실패한다. 0.01원 이하는 감당한 것이다(정확히 감당한 경로가 반올림 때문에 갈리지 않게 한다). 은퇴 전에도 같다. 실패한 걸음부터 끝까지 현금, 모든 항목(아직 꺼낼 수 없는 연금 포함), 원금, 순자산을 0으로 세고 더 계산하지 않는다. 뒤에 연금이나 소득이 시작되어도 되돌리지 않는다.
+7. **리밸런싱.** 실패하지 않았으면 항목마다 입력 순서로 한다.
+8. 점 `t`의 값을 기록한다.
+
+**쓸 수 있는 자산**(점 `t`) = 현금 + 모든 `investment` + 나이가 `accessAge`에 닿은 `pension`(`M0 + t ≥ 12·accessAge`)이다. 다음 걸음에 꺼낼 수 있는 돈과 같다. 연금 세금은 빼지 않은 금액이다. **순자산** = 현금 + 모든 항목 + 낸 보증금 + 집값 − 대출 잔액이다.
+
+**리밸런싱 규칙.** 걸음의 끝, 돈이 드나든 뒤의 평가액으로 판정하고 같은 월말에 실행한다. `V ≤ 0`인 항목은 하지 않는다. 체결액 `Σ|w_a·V − h_a|`가 `1e-10·V` 이하이면 하지 않은 것으로 본다(§4 해석 확정 8). 여기서 `w_a`는 실행 뒤 비중이다.
+
+| 실험실 규칙 | 전망의 실행 | 경고 |
+|---|---|---|
+| `none` | 하지 않는다 | |
+| `calendar` | 같다. 달력 달이 monthly 매월, quarterly 3·6·9·12월, semiannual 6·12월, annual 12월일 때 | |
+| `interval` N | `t`가 N의 배수일 때(`asOf` 달이 첫 해당 월) | |
+| `band` | 매 거래일 판정과 다음 날 실행을 월말 판정과 그 월말 실행으로 바꾼다. 판정식, `bounds`, `full`·`partial`은 §4 그대로 | `band_month_end` |
+| `composite` | 달력 달이 6월이나 12월이면 전체 복원(1·7월 첫 거래일 복원을 바로 앞 월말로 옮긴 것), 다른 달은 `band`와 같다 | `composite_month_end` |
+
+`partial`에서 이탈하지 않은 자산의 평가액 합이 0이면 목표 비중에 비례해 나눈다. 모든 자산이 이탈했으면 `full`과 같다. `band`·`composite`가 아닌 규칙에 `bounds`가 있으면 `bounds_unused`다. 달 안에서만 벗어났다가 돌아온 이탈은 보이지 않는다.
+
+### 10.7 세금 (추정)
+
+`tax`가 없으면 이 절의 금액은 모두 0이고 원가를 쓰지 않는다. 있으면 `tax_is_estimate` 경고가 붙는다.
+
+1. **분배금 원천징수.** 1단계에서 ETF 자산마다 `w_a = max(0, d_a) · withholdingPct/100`을 `h_a`에서 뺀다. `B_a ← max(0, B_a + d_a − w_a)`다(재투자는 그만큼의 매수다, §4 해석 확정 3·14.2). `pension` 항목에서도 같은 비율로 뺀다. 표시만 하는 실험실(§4 해석 확정 17)과 다르다.
+2. **양도세.** `investment` 항목의 ETF 매도에만 있다. `fixed` 항목과 현금은 세후 금리를 입력받았으므로 없고, 연금 안의 매매에도 없다. `f(X) = τ·max(0, X − deductionKrw)`, `τ = capitalGainsPct/100`이고 매도 한 번의 세금은 `f(X + Δ) − f(X)`다. `X`는 모든 항목이 함께 쓰고 달력 해마다 0에서 시작한다. 손실은 같은 해의 차익과 통산하고, 앞서 낸 세금이 줄면 그 자리에서 돌려받는다(음수 세금). 공제액은 명목으로 고정이다. §4의 이동평균·연간 통산과 같은 식이고, 금액이 이미 원화이므로 `κ = 1`이다.
+3. **인출.** 항목의 평가액이 `V`, 원가 합이 `B`이면 `g`원어치를 팔 때 실현손익은 `Δ = g·ρ`, `ρ = (V − B)/V`다(음수일 수 있다). 받는 돈은 `net(g) = g − [f(X + gρ) − f(X)]`이고 `g`에 대해 엄격히 증가한다(`τρ < 1`). `net(V) ≤ R`(§10.6의 모자란 돈)이면 다 팔고 `R`에서 `net(V)`를 뺀 채 다음 항목으로 간다. 아니면 `net(g) = R`인 유일한 `g`만큼 판다. `X`를 `Δ`만큼 옮긴다.
+4. **리밸런싱.** 거래 뒤 평가액 `V'`는 `V' = V − [f(X + Δ(V')) − f(X)]`, `Δ(V') = Σ_{w_a V' < h_a} (h_a − w_a V')·(1 − B_a/h_a)`의 유일한 해다(§4 해석 확정 15.4에서 `c = 0`, `κ = 1`. 해의 구간은 `[0, V + f(X)]`). 세금은 그 항목 안에서 낸다. 판 자산의 `B_a`는 남는 비율만큼 줄고 산 자산은 산 만큼 는다. `C`는 바뀌지 않는다.
+5. **연금 인출.** `pension`에서 `g`를 꺼내면 받는 돈은 `g·(1 − pensionPct/100)`이다. `fixed`인 연금도 같다. 세율의 화면 기본값과 출처는 #133이 정한다.
+6. **취득가.** `tax`가 있고 ETF로 굴리는 `investment`에 `costBasisKrw`가 없으며 금액이 0보다 크면 `cost_basis_assumed` 경고를 낸다. 취득가가 평가액보다 커도 된다(평가손실).
+
+숫자 예시: 한 해의 첫 매도, `V` 1억, `B` 6천만, 공제 250만, 22%에서 1,000만원이 필요하다. `ρ = 0.4`, `g = (10,000,000 − 550,000)/(1 − 0.088) = 10,361,842.1053`, 실현 4,144,736.8421, 세금 361,842.1053이다.
+
+### 10.8 폭락
+
+폭락은 시나리오의 `changes.crash`에만 있다. 시작 걸음은 `t_c = max(1, step(at))`이고, 끼워 넣는 걸음은 `t_c … t_c + K − 1`이다(`T`를 넘는 부분은 버린다). **덮어쓰기**다. 난수를 더 쓰거나 뒤로 밀지 않으므로 그 앞뒤 걸음은 기본 계획과 같은 달을 쓴다. `at: 'retirement'`는 은퇴 나이 후보를 따라 움직이고, 은퇴하지 않으면(`t_R = T + 1`) 폭락도 없다.
+
+| `episode` | 고점 달 | 첫 달 | 마지막 달 | `K` |
+|---|---|---|---|---|
+| `dotcom` | 2000-08 | 2000-09 | 2002-09 | 25 |
+| `gfc` | 2007-10 | 2007-11 | 2009-02 | 16 |
+| `covid` | 2019-12 | 2020-01 | 2020-03 | 3 |
+| `y2022` | 2021-12 | 2022-01 | 2022-09 | 9 |
+
+1. **`historical`.** 그 걸음의 재료를 표의 달로 바꾼다. 모든 ETF 자산(`SGOV` 포함)이 그 달의 `G`, `Y`, `E`를 쓴다. `fx: 'flat'`이면 `E = 1`이다. `returnAdjustPct`의 배수를 곱하지 않는다(끼워 넣은 수익률이 실제 데이터와 같아야 한다).
+2. **`custom`.** `SGOV`가 아닌 ETF 자산의 배수를 `F = (1 − dropPct/100)^(1/K)`, `K = months`로 바꾼다. **원화 총수익** 기준이고 환율과 `returnAdjustPct`를 더하지 않는다. `Y`는 뽑힌 달의 값이다. `SGOV`, `fixed`, 현금은 기본 계획과 똑같이 움직인다.
+3. 결과의 `crash`는 역사 구간에서만 있다: `fxChange = Π E − 1`, 쓰는 자산마다 `usdReturn = Π G_a − 1`, `krwReturn = Π (G_a·E) − 1`이다. `fx` 선택과 상관없이 실제 환율로 낸다. 둘의 차이가 환율이 손실을 줄인 정도다.
+
+### 10.9 주택
+
+`stays[j]`는 걸음 `s_j`에 시작해 다음 항목이 시작하기 전까지다. `from`이 있으면 `s = max(1, step(from))`이고, 첫 항목에 `from`이 없으면 이미 살고 있는 것이라 `s = 0`이다. 두 항목의 `s`가 같을 수는 없다. 첫 항목의 `from` 전에는 주거 비용이 없다(지출 항목에 넣는다). 이사하는 걸음에는 새 집의 돈만 낸다.
+
+1. **전세와 월세.** 점 `t`의 배수를 `g(t)`라 하면 계약은 `s`에 시작하고 24걸음마다 갱신한다(`s + 24, s + 48, …`). 보증금과 월세는 그 계약이 시작한 점의 배수로 정해지고 다음 갱신까지 명목으로 고정이다.
+   - `s ≥ 1`이면 걸음 `s`에 보증금 전액이 `O`에 든다. `s = 0`이면 이미 낸 것이다(현금에 넣지 않는다).
+   - 갱신하는 걸음에는 새 보증금 − 옛 보증금이 양수면 `O`, 음수면 그 크기가 `I`에 든다.
+   - 월세는 `max(1, s)`부터 마지막 걸음까지 매달 `O`에 든다. 갱신하는 걸음은 새 금액이다.
+   - 다음 항목이 시작하는 걸음에 보증금 전액이 `I`에 든다. 그 걸음이 갱신 걸음이어도 갱신하지 않는다. 끝(점 `T`)에는 돌려받지 않고 순자산에 남는다.
+2. **구매**(`s ≥ 1`). 집값은 `H(t) = priceKrw × g(t)`(`t ≥ s`)다. 대출액은 오늘 집값 기준으로 입력받아 집값과 같은 비율로 커진다: `L = loan.amountKrw × g(s)`. 걸음 `s`의 `O`에 `H(s)·(1 + acquisitionCostPct/100) − L`이 든다. 이 걸음에서 실패하면 "자금 부족"이고 `purchaseShortfallPaths`에 센다.
+3. **이미 사는 집**(`s = 0`). `priceKrw`는 지금 시세, `loan`은 지금 잔액과 남은 개월 수다. `L = loan.amountKrw`이고 들어가는 돈은 없다.
+4. **대출.** 원리금균등이다. `i = annualRatePct/1200`, `n = months`이면 월 상환액 `A = L·i/(1 − (1+i)^(−n))`(`i = 0`이면 `L/n`)이고 `s` 다음 걸음부터 `n`번 낸다. `j`번 낸 뒤의 잔액은 `L(1+i)^j − A((1+i)^j − 1)/i`(`i = 0`이면 `L − jA`)이고 `j = n`이면 정확히 0으로 둔다. 원 단위로 반올림하지 않는다. 명목으로 고정이다.
+5. **보유비용.** `s`의 다음 걸음부터 매달 `H(t)·holdingCostPct/1200`이 `O`에 든다.
+6. 집과 보증금은 쓸 수 있는 자산과 경제적 자유에 들지 않는다.
+
+숫자 예시: 4억, 연 4%, 360개월이면 `A = 1,909,661.1819`, 12번 낸 뒤 잔액 392,955,854.2670이다. 보증금 3억, 인상률 2%의 첫 갱신(24걸음 뒤)은 312,120,000이다.
+
+### 10.10 결과
+
+```ts
+interface ForecastResult {
+  status: 'ok'; paths: number; seed: number;
+  material: { firstMonth: string; lastMonth: string; months: number };
+  base: ScenarioRun;
+  scenarios: (ScenarioRun | ForecastFailure)[];   // scenarioIds 순서
+}
+interface ScenarioRun {
+  status: 'ok'; scenarioId: string | null;        // 기본 계획은 null
+  main: Run;                                      // 입력한 returnAdjustPct
+  lowered: Run;                                   // returnAdjustPct − 2. 늘 함께 낸다
+  warnings: ForecastWarning[];                    // { code, message }
+  crash?: { fxChange: number; assets: { assetId: string; usdReturn: number; krwReturn: number }[] };
+  next12?: NextMonth[];                           // cashflow: true일 때(§10.14)
+}
+interface Run {
+  success: Probability; purchaseShortfallPaths: number;
+  rows: Row[]; fi: FinancialIndependence;
+  retirement?: RetirementSearch;                  // retirementSearch: true일 때
+  years?: YearRow[];                              // cashflow: true일 때
+  traces?: Trace[];                               // tracePaths가 있을 때, 그 순서
+}
+interface Probability { successes: number; paths: number; value: number; low95: number; high95: number }
+interface Row { step: number; month: string; ageMonths: number; priceLevel: number; failedPaths: number;
+  spendableKrw: Bands; investmentKrw: Bands; principalKrw: Bands; netWorthKrw: Bands }
+interface Bands { p5: number; p25: number; p50: number; p75: number; p95: number }
+interface Trace { path: number; blockStarts: number[]; failedStep: number | null; steps: TraceStep[] }
+interface TraceStep { step: number; material: string | null; incomeKrw: number; outflowKrw: number; taxKrw: number;
+  cashKrw: number; assetsKrw: number[]; spendableKrw: number; netWorthKrw: number }
+```
+
+1. **행.** 점 0, 그 뒤 만 나이가 바뀌는 점(`M0 + t`가 12의 배수), 점 `T`(항상 생일이다)다. `month`는 `asOf + t`달이다. `investmentKrw`는 `investment` 항목의 평가액 합, `principalKrw`는 그 투자 원금 `C`의 합이다. 원금은 넣은 돈이고, 꺼내면 판 비율만큼 준다. 재투자한 분배와 세금은 원금을 바꾸지 않는다.
+2. **오늘 구매력.** `priceLevel = P(t)`이다. 같은 점의 모든 경로가 같은 값으로 나뉘므로 백분위를 낸 뒤 나누어도 같다. 물가로 두 번 나누거나 증가율에서 빼지 않는다.
+3. **실패한 경로**는 실패한 걸음부터 0으로 백분위에 들어간다. 빼고 세지 않는다. `failedPaths`는 그 점까지 실패한 경로 수다.
+4. **기록.** `blockStarts`는 구간마다의 `s`(구간 수 `ceil(T/12)`)다. 실패해도 모두 싣는다. `steps`는 점 0부터 `T`까지, 실패하면 실패한 걸음까지다. 점 0은 `material: null`이고 흐름이 0이다. `material`은 그 걸음이 실제로 쓴 재료 달('YYYY-MM', 역사 구간이면 그 달)이다. `incomeKrw`와 `outflowKrw`는 `I`와 `O`이고(사용자 연금 납입은 `O`가 아니다), `taxKrw`는 원천징수 + 양도세 + 연금 인출세다(환급은 음수). `assetsKrw`는 `assets` 순서다. 실패한 걸음은 `I`와 `O`만 계산한 값이고 `taxKrw`와 모든 잔액은 0이다.
+
+경고 코드는 집합으로 비교한다: `short_history`(`N < 120`), `fixed_return`(`fixed` 항목이 있음), `proxy_asset`, `band_month_end`, `composite_month_end`, `bounds_unused`, `tax_is_estimate`, `cost_basis_assumed`. 시나리오의 경고는 `changes`를 얹은 계획으로 낸다.
+
+**시나리오.** `changes`의 키는 기본 계획의 같은 필드를 **통째로** 바꾼다(안쪽을 합치지 않는다). 없는 키는 기본 계획을 따른다. 그래서 기본 계획을 고치면 바꾸지 않은 부분에 모두 반영되고, `changes`가 `{}`이면 결과가 기본 계획과 비트까지 같다. 선택 필드를 지우는 방법은 없다.
+
+### 10.11 백분위, 성공 확률, 오차
+
+1. **백분위.** `n`개 값을 오름차순으로 `x_0 … x_{n−1}`에 놓는다. 정수 `p`에 대해 `h = (n−1)·p`를 정수로 구하고 `lo = floor(h/100)`, `r = (h mod 100)/100`이면 값은 `x_lo + r·(x_{lo+1} − x_lo)`다(`r = 0`이면 `x_lo`). 선형 보간이고 흔히 7형이라 부른다. 동률은 결과를 바꾸지 않는다.
+2. **성공 확률.** `successes`는 점 `T`까지 실패하지 않은 경로 수, `value = successes/paths`다. 마지막 잔액이 0이어도 실패하지 않았으면 성공이다.
+3. **오차.** 경로 수에서 오는 95% 구간을 Wilson 식으로 낸다. `z = 1.959963984540054`, `q = value`, `D = 1 + z²/n`이면 가운데 `(q + z²/(2n))/D`, 반너비 `(z/D)·√(q(1−q)/n + z²/(4n²))`이고 `[0, 1]`로 자른다. 확률이 0이나 1이어도 폭이 0이 되지 않는다. 재료의 짧음이나 가정에서 오는 오차는 들어 있지 않다.
+
+숫자 예시: 4,500/5,000은 [0.8913750184, 0.9080108200], 5,000/5,000은 [0.9992322981, 1]이다.
+
+### 10.12 은퇴 가능 시점
+
+```ts
+interface RetirementSearch { thresholdPct: number; earliestAge: number | null;
+  byAge: { age: number; success: Probability }[] }
+```
+
+후보는 `currentAge`부터 `endAge − 1`까지의 모든 정수 나이다. 후보마다 `retirementAge`만 그 나이로 바꾼 계획을 같은 경로로 끝까지 계산한다(`'retirement'`에 묶인 소득, 지출, 연금 납입, 폭락이 함께 움직인다). `successes·100 ≥ successThresholdPct·paths`인 후보 가운데 **가장 이른** 나이가 `earliestAge`다. 비율로 나누지 않고 비교하고, 95% 구간은 판정에 쓰지 않는다. 확률이 나이에 따라 늘기만 한다고 가정하지 않는다. 더 늦은 후보가 기준에 못 미쳐도 결과는 같다. 빠른 탐색을 쓰더라도 이 정의의 값과 같아야 하고 `byAge`는 모든 후보를 싣는다.
+
+- 기준을 넘는 후보가 없으면 `null`이다.
+- `earliestAge = currentAge`이면 지금 바로 가능하다는 뜻이다(`t_R = 1`).
+- `lowered`는 낮춘 수익률로 따로 구한다.
+
+### 10.13 경제적 자유
+
+```ts
+interface FinancialIndependence { multiple: number; reachedPaths: number;
+  p25Step: number | null; p50Step: number | null; p75Step: number | null }
+```
+
+점 `t`(0 ≤ t ≤ T − 1)에서 `investment` 항목의 평가액 합이 `fiMultiple × 12 × U(t+1)` 이상이면 닿은 것이다. 현금, 연금, 집, 보증금은 넣지 않는다(소유자 결정 13의 "투자자산").
+
+- `U(t+1)`은 **점 `t`에서 은퇴했다면** 걸음 `t+1`에 나갈 돈이다: `'retirement'`를 `t+1`로 놓고 고른 지출 항목, 그리고 원래 일정의 월세, 보유비용, 대출 상환이다. 보증금과 집을 사는 돈은 한 번뿐이라 뺀다. 소득은 빼지 않는다. `U = 0`이면 닿은 것으로 치지 않는다.
+- 경로마다 처음 닿은 점만 본다. 뒤에 떨어져도 되돌리지 않고, 닿은 뒤 실패해도 닿은 것이다. 실패한 걸음부터는 닿을 수 없다.
+- `pNNStep`은 `(그 점까지 닿은 경로 수)·100 ≥ NN·paths`가 되는 가장 이른 점이고, 없으면 `null`이다. 보간하지 않는다.
+
+### 10.14 현금흐름
+
+```ts
+interface NextMonth { step: number; month: string; incomeKrw: number; spendingKrw: number; loanKrw: number;
+  housingOneOffKrw: number; dividends: ({ grossKrw: number; netKrw: number } | null)[] }  // investment 항목 순서
+interface YearRow { year: number; months: number; coverage: number | null;
+  nominal: YearFlows; real: YearFlows; marks: ('retirement' | 'pensionStart' | 'loanEnd')[] }
+interface YearFlows { incomeKrw: number; spendingKrw: number; loanKrw: number; housingOneOffKrw: number;
+  dividendKrw: number; withdrawalKrw: number; taxKrw: number }
+```
+
+계획된 금액은 두 표가 같다: `incomeKrw`는 소득 항목의 합(보증금 제외), `spendingKrw`는 지출 항목 + 월세 + 보유비용, `loanKrw`는 대출 상환, `housingOneOffKrw`는 집을 사는 데 든 자기 돈(§10.9의 `H(s)·(1 + 취득비용) − L`) + 낸 보증금 − 돌려받은 보증금이다. 경로가 실패해도 계획대로의 금액이다.
+
+1. **앞으로 12개월**(`min(12, T)`행). 배당은 뽑은 경로가 아니라 **최근 재료 12개월의 실제 분배**를 점 0의 보유액에 대입한다. 주식 수, 오늘 가격, 오늘 환율이 그대로라고 본다. `e*`를 재료 마지막 달의 마지막 행, `m`을 재료의 마지막 12개월 가운데 그 걸음과 달력 월(1~12)이 같은 달이라 하면, 점 0의 평가액 `h_a`의 배당은 `max(0, h_a × Σ_{i ∈ m} y_a[i] × Π_{j=i+1}^{e*} (1 + y_a[j])/(1 + returns_a[j]))`이다. 곱은 그날 종가가 지금 가격의 몇 배였는지다. 항목의 배당은 자산의 합이고 `netKrw`는 `tax.withholdingPct`를 뺀 값이다(`tax`가 없으면 `grossKrw`와 같다).
+   - 분배가 없는 달과 분배가 없는 ETF는 0이다. `fixed` 항목, `N < 12`라 짝이 되는 달이 없는 경우, 곱의 분모가 0인 경우는 `null`이다(모름이지 0이 아니다). 합계는 화면이 내고 `null`이 섞였다고 알린다.
+   - `next12`는 `returnAdjustPct`와 폭락에 영향을 받지 않는다.
+2. **해마다.** 달력 해로 묶는다. 첫 해와 마지막 해는 12개월보다 짧을 수 있다(`months`). `dividendKrw`는 `investment` 항목의 `Σ (max(0, d_a) − w_a)`, `withdrawalKrw`는 `investment`와 `pension`에서 꺼낸 세전 금액(현금 제외, 리밸런싱 제외), `taxKrw`는 §10.10의 세금이다. 이 셋은 경로마다 그 해의 합을 낸 뒤 §10.11의 가운데 값(p50)이고, 실패한 걸음부터는 0이다. 가운데 값끼리는 더해도 맞지 않을 수 있다.
+   - `real`은 걸음마다 `P(t)`로 나눈 뒤 더한다. 해의 합을 한 값으로 나누지 않는다.
+   - `coverage = nominal.dividendKrw / nominal.spendingKrw`이고 지출이 0이면 `null`이다.
+   - `marks`: `retirement`는 `t_R ≤ T`인 `t_R`이 든 해, `pensionStart`는 `kind: 'pension'`인 소득의 `step(from)`이나 연금자산의 `step(accessAge)`가 1~T에 있는 해, `loanEnd`는 마지막 상환이 1~T에 있는 해다. 위 순서로 한 번씩만 적는다.
+
+### 10.15 반올림, 합의 순서, 허용 오차
+
+1. 계산 중에는 반올림하지 않는다. 원 단위 반올림은 화면만 한다.
+2. 배정밀도(f64)로 계산한다. 합은 입력 순서로 앞에서부터 더한다(`assets`, `weights`, `incomes`, `expenses`). 경로끼리 합치는 연산은 세기와 정렬뿐이라 경로를 도는 순서나 나누는 방법이 결과를 바꾸지 않는다.
+3. 거듭제곱은 매번 식대로 구한다(`P(t)`를 앞 달 값에 곱해 쌓지 않는다).
+4. 같은 엔진은 같은 입력에 비트까지 같은 결과를 낸다. 네이티브와 WASM은 `pow`의 마지막 자리가 다를 수 있으므로 아래 허용 오차로 맞댄다.
+
+| 값 | 비교 |
+|---|---|
+| 정수(걸음, 경로 수, `blockStarts`, 나이), 문자열, `null`, 배열 길이, 실패 이유와 `path` | 정확히 |
+| 금액(`…Krw`) | 차이 ≤ `max(0.01원, 1e-9 × |기대값|)` |
+| 그 밖의 수(확률, 배수, 비율) | 차이 ≤ `1e-9 × max(1, |기대값|)` |
+
+금액의 하한 0.01원은 실패 판정(§10.6 단계 6)의 문턱과 같다. 큰 금액을 다 쓰고 남은 0 근처의 값은 상대 오차로 비교할 수 없기 때문이다.
+
+### 10.16 저장 문서와 버전
+
+저장(게이트웨이, ADR 0005)과 파일 내보내기는 같은 문서를 쓰고, 그 문서는 `LifePlan` JSON 그 자체다. 계산 옵션과 결과는 넣지 않는다. `schemaVersion`은 문서 형식의 버전이다. 게이트웨이가 동시 수정을 막으려고 주는 번호와 다른 것이고, 게이트웨이는 이 필드를 읽지 않는다.
+
+1. **올리는 때.** 이미 유효한 문서의 뜻이나 결과가 바뀌거나, 전에 거절하던 키나 값을 받게 되면 1 올린다. 선택 필드를 더하는 것도 여기에 든다: 읽는 쪽이 모르는 키를 거절하므로, 올리지 않으면 옛 앱이 새 문서를 "잘못된 입력"이라고 한다. 소유자가 쓰는 설치본이 문서를 저장하기 시작하기(#138) 전에는 버전 1을 그대로 고친다.
+2. **옛 버전 읽기.** 화면이 읽을 때 `v → v+1` 변환을 차례로 적용해 지금 버전으로 만든 뒤 엔진에 넘긴다. 엔진은 지금 버전만 받는다(`unsupported_version`). 변환은 문서만 보는 순수 함수이고, 옛 버전에서 낸 결과를 바꾸지 않는 값을 채운다. 그럴 수 없으면 바뀌는 점을 화면에 알린다. 변환 함수와 옛 문서 표본은 지우지 않고 시험에 남긴다.
+3. **읽기만으로 다시 저장하지 않는다.** 새 버전으로 바뀐 문서는 소유자가 저장할 때 쓴다.
+4. **더 새로운 버전**은 열지 않는다. "더 새로운 앱에서 저장한 문서"라고 알리고, 그 문서를 덮어쓰는 저장을 막는다. 아는 필드만 골라 읽지 않는다.
+5. **`kind`나 `schemaVersion`이 없거나 형식이 틀린 문서**는 인생 계획이 아니라고 알린다. 빈 계획으로 바꾸지 않는다.
+6. 저장 전에 엔진의 검사(§10.4의 3·4)를 통과할 필요는 없다. 읽을 때 형식이 틀린 칸은 `path`로 알린다.
+
+### 10.17 불변식
+
+골든과 별개로 구현이 지켜야 하는 성질이다. 허용 오차는 §10.15다.
+
+1. 재료의 모든 달이 같으면(수익률, 환율) 모든 경로가 같고 복리 공식과 같다.
+2. `changes: {}`인 시나리오는 기본 계획과 비트까지 같다. `retirementAge < endAge`이면 `retirementSearch`의 그 나이 후보는 본 계산의 `success`와 같다.
+3. 실패하지 않은 걸음마다 돈이 맞는다: 현금과 항목의 합의 변화 = 수익(원천징수 전) + `I` − `O` + 회사 납입 − `taxKrw`. 실패로 치지 않은 0.01원 이하의 부족만큼은 어긋날 수 있다.
+4. `paths`를 늘려도 앞 경로의 기록은 그대로다. `endAge`를 늘려도 앞 걸음은 그대로다.
+5. 세금이 없고 규칙이 `none`·`calendar`·`interval`이면, 시작 현금이나 `investment` 금액을 늘렸을 때 어느 경로도 어느 점에서도 쓸 수 있는 자산이 줄지 않고 실패가 빨라지지 않는다. 밴드 규칙과 세금에서는 판정 시점이 바뀔 수 있어 요구하지 않는다.
+6. `inflationPct`가 0이고 모든 인상률이 0이면 명목과 오늘 구매력이 같다.
+7. 세율과 `withholdingPct`가 모두 0인 `tax`는 `tax`가 없는 것과 금액이 같다.
+
+### 10.18 해석 확정
+
+손계산 골든과 독립 계산기를 쓰면서 갈린 곳과 그때 정한 규칙이다. 양쪽이 이 문장을 따른다. 1~13은 첫 골든(#128)에서 정했다.
+
+계산:
+
+1. **평가액이 0인 항목.** `V = 0`이면 팔 것이 없으므로 인출에서 건너뛰고, 원가 `B_a`와 원금 `C`는 남는다(자산이 −100%가 된 경우. 다 팔아서 0이 된 항목은 둘 다 0이다). 뒤에 다시 사면 남은 원가 위에 더한다(§4 경계 사례 "−100% 뒤 다시 매수"와 같다).
+2. **은퇴하지 않는 계획의 폭락.** `at: 'retirement'`이고 `t_R = T + 1`이면 경로에 폭락이 없지만, 재료에 그 달이 있는지는 검사하고(`crash_unavailable`) 결과의 `crash`도 싣는다. `T`에서 잘리는 폭락도 검사와 `crash`는 `K`달 전부로 한다. `crash.assets`의 순서는 계획에 처음 나온 순서다.
+3. **재료가 12개월보다 짧은 `next12`.** 재료의 마지막 `min(12, N)`개월에서 달력 월이 같은 달을 찾는다. 있으면 계산하고, 없는 달만 `null`이다.
+4. **`marks`의 `pensionStart`.** `from`이 없는 연금 소득은 시작하는 해가 없으므로 표시하지 않는다.
+
+입력 검사:
+
+5. **비중이 0인 자산**은 데이터셋에 없어도 된다. 비중 값 자체의 검사(0 이상의 유한수)는 받는다.
+6. **`growth` 안의 없음과 틀린 형식**도 그 필드의 이유를 쓴다: `weights`가 없거나 객체가 아니면 `invalid_weights`, `rebalance`가 없거나 모르는 규칙이면 `invalid_rule`, `bounds`의 `null`은 `invalid_bounds`다. 셋 안의 모르는 키도 그 필드의 이유와 경로다. `growth`나 `growth.kind`가 틀리거나 `proxy`의 `assetId`가 없거나 문자열이 아니면 `invalid_plan`이다.
+7. **옵션의 순서.** 계획과 같다: 선언된 필드를 차례로, 그다음 모르는 키.
+8. **`path`의 끝.** 없는 필드는 그 필드의 경로, 배열 원소의 위반(형식, 범위, 중복)은 `[i]`(중복은 뒤의 것), 개수의 위반은 배열의 경로다. 배열은 개수를 먼저, 그다음 원소를 앞에서부터 하나씩 형식·범위·중복 순으로 본다. `id`가 겹치면 뒤 항목의 `…[i].id`다. 계획이 객체가 아니면 빈 문자열, 옵션이 객체가 아니면 `options`다.
+9. **시나리오의 번호.** `path`의 `scenarios[i]`에서 `i`는 `plan.scenarios`의 번호다. `scenarioIds`의 번호가 아니다.
+10. **`changes`의 모르는 키**는 계획의 모든 필드와 `crash` 다음에 본다.
+11. **갈래가 있는 타입**(`AssetItem`, `Growth`, `Stay`, `Crash`, `RebalanceRule`)은 그 `kind`가 갖는 필드를 선언된 순서로 본다. 다른 갈래의 필드는 모르는 키로 보아 맨 뒤에 `invalid_plan`으로 거절한다. 그 필드를 여는 티켓이 아직이어도 같다(`investment`의 `accessAge`).
+
+결과의 모양:
+
+12. **`tracePaths: []`** 이면 `traces`는 `[]`이고, 옵션이 없을 때만 `traces`가 없다.
+13. **허용 오차는 필드로 고른다.** JSON에 `1`로 적혀 있어도 `value`나 `priceLevel`은 수의 허용 오차를 쓴다. 정확히 비교하는 정수 필드는 `step`, `path`(경로 번호), `paths`, `seed`, `months`, `ageMonths`, `failedPaths`, `failedStep`, `successes`, `purchaseShortfallPaths`, `reachedPaths`, `pNNStep`, `earliestAge`, `age`, `year`, `days`, `blockStarts`다.
+
+### 10.19 한계와 가정
+
+화면이 알려야 하는 것이다.
+
+- 재료는 미국 자산 중심의 약 27년이다. 이보다 나쁜 환경을 만들지 못하고, 30년 넘는 경로에는 같은 달이 여러 번 나온다. 끝과 처음을 잇는 자리(2026-11 → 2000-02)는 실제로 이어진 적이 없다. 2000년대 초의 대체·합성 구간(§2)도 재료에 들어 있다.
+- 데이터가 갱신되면 `N`이 바뀌어 같은 시드라도 뽑는 달이 달라진다.
+- `returnAdjustPct`는 연 배수에 곱한다: 연 수익률 `g`가 `(1+g)(1+δ) − 1`이 된다. 8%에서 −2는 5.84%다(−2.16%p).
+- 분배금을 재투자한 뒤 팔아 쓰는 것으로 계산하므로, 배당을 그대로 쓰는 사람보다 양도세가 조금 많게 나온다.
+- 세금은 양도한 달에 낸다(실제는 다음 해 5월). 첫 해의 공제는 전액 남아 있다고 본다. 금융소득종합과세, 건강보험료, 연금 납입의 세액공제와 과세 제외분, 세법 변경은 계산하지 않는다.
+- 연금 안의 분배에도 같은 원천징수율을 뺀다. 보수적인 가정이다.
+- `fixed`와 현금은 오르내림이 없어 위험이 작게 보인다.
+- 집값의 오르내림, 대출 규제, 집을 파는 것과 그 세금, 전세대출, 보증금을 못 돌려받는 경우는 없다.
+- 폭락 시나리오는 "그 시점에 반드시 온다면"이라는 조건이다. 재추출한 경로에도 폭락이 이미 들어 있다.
+- 경제적 자유의 25배는 미국의 30년 은퇴를 기준으로 한 어림값이라 이른 은퇴에는 낙관적이다.
+
+### 10.20 골든
+
+`vectors/forecast/`에 있다. 형식과 비교 규칙은 [그 README](../vectors/forecast/README.md)다. 백테스트 골든(`vectors/golden/`)의 러너가 읽지 않도록 폴더를 나눴다. 뒤의 티켓은 자기 규칙의 골든을 같은 폴더에 더한다. 작성자는 이 계약만 읽고 엔진을 보지 않는다.

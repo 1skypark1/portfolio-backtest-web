@@ -1,0 +1,55 @@
+{
+  "id": "fail_order_options_declared_order",
+  "description": "옵션도 선언된 필드를 차례로 보고 모르는 키를 마지막에 본다.",
+  "tags": ["ticket-129", "failure"],
+  "derivation": ["입력에는 모르는 키 note, 중복된 tracePaths, 음수 seed가 이 순서로 있다. 선언 순서는 paths, seed, …, tracePaths, 그다음 모르는 키이므로 seed가 첫 위반이다(§10.18의 7)."],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-03", "2023-01-31", "2023-02-28", "2023-03-31", "2023-04-28", "2023-05-01"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.5, 0.01, 0.01, 0.01, -0.5],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-03", "end": "2023-05-01", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-03"
+      },
+      "B": {
+        "returns": [null, 0.5, 0.0, 0.0, 0.0, -0.5],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-03", "end": "2023-05-01", "level": "ACTUAL_ETF", "sourceId": "golden:B", "sourceLabel": "B"}],
+        "actualFrom": "2023-01-03"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1000, 1300, 1300, 1300, 1300, 2000], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 58,
+    "currentAgeMonths": 0,
+    "endAge": 60,
+    "retirementAge": 59,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {"amountKrw": 0, "annualRatePct": 0},
+    "assets": [
+      {
+        "id": "etf",
+        "name": "ETF",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {"kind": "portfolio", "weights": {"A": 100}, "rebalance": {"kind": "none"}}
+      }
+    ],
+    "incomes": [{"id": "salary", "name": "월 저축", "kind": "work", "monthlyKrw": 2000000}],
+    "expenses": [{"id": "living", "name": "생활비", "monthlyKrw": 3000000, "from": "retirement"}]
+  },
+  "options": {"note": 1, "tracePaths": [0, 0], "seed": -1, "paths": 2},
+  "expected": {"status": "failure", "reason": "invalid_options", "path": "options.seed"}
+}

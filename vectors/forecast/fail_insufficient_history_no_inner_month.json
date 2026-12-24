@@ -1,0 +1,49 @@
+{
+  "id": "fail_insufficient_history_no_inner_month",
+  "description": "첫 달과 마지막 달 사이에 온전한 달이 없으면 거절한다.",
+  "tags": ["ticket-129", "failure"],
+  "derivation": ["A = 2023-01, Z = 2023-02. 재료는 A+1 = 02월부터 Z−1 = 01월까지라 N = 0이다. 02-28 행이 있어도 다음 달 행이 없어 마지막 거래일인지 알 수 없다.", "데이터 쪽 이유이므로 path는 null."],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": ["2023-01-30", "2023-01-31", "2023-02-01", "2023-02-28"],
+    "assets": {
+      "A": {
+        "returns": [null, 0.01, 0.01, 0.01],
+        "distributions": {"i": [], "y": []},
+        "segments": [{"start": "2023-01-30", "end": "2023-02-28", "level": "ACTUAL_ETF", "sourceId": "golden:A", "sourceLabel": "A"}],
+        "actualFrom": "2023-01-30"
+      }
+    },
+    "riskFree": {"returns": [null, 0, 0, 0], "sourceId": "golden:rf", "sourceLabel": "rf"},
+    "fx": {"usdkrw": [1300, 1300, 1300, 1300], "sourceLabel": "fx"},
+    "cpi": {"months": ["2023-01"], "values": [100], "sourceLabel": "cpi", "seasonallyAdjusted": true}
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 58,
+    "currentAgeMonths": 0,
+    "endAge": 60,
+    "retirementAge": 59,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {"amountKrw": 0, "annualRatePct": 0},
+    "assets": [
+      {
+        "id": "etf",
+        "name": "ETF",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {"kind": "portfolio", "weights": {"A": 100}, "rebalance": {"kind": "none"}}
+      }
+    ],
+    "incomes": [{"id": "salary", "name": "월 저축", "kind": "work", "monthlyKrw": 2000000}],
+    "expenses": [{"id": "living", "name": "생활비", "monthlyKrw": 3000000, "from": "retirement"}]
+  },
+  "options": {"paths": 2, "seed": 20261224},
+  "expected": {"status": "failure", "reason": "insufficient_history", "path": null}
+}
