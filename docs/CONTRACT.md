@@ -880,7 +880,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
   - **실패.** 파일이 없으면 저장본이 없는 것이다. 파일을 읽을 수 없거나 형식이 깨졌으면 `GET`, `PUT`, `DELETE`가 모두 500 `life-plan-unreadable`이고 파일을 건드리지 않는다. 빈 인생 계획으로 덮지 않는다. 소유자가 Mac에서 파일을 옮기거나 지우면 다시 비어 있는 상태가 된다. 쓰거나 지우지 못하면 500 `life-plan-write-failed`다(쓰기 실패는 저장본을 그대로 둔다. 폴더 동기화만 실패하면 쓰기는 새것이 남고 삭제는 이미 지워졌을 수 있으니 다시 읽는다). 이 파일의 실패는 정지를 만들지 않고 장부에 남기지 않는다. 로그에는 고정 코드(`LIFE_PLAN_UNREADABLE`, `LIFE_PLAN_WRITE_FAILED`)만 남긴다.
   - **거절.** `version`이 없거나 10진 정수가 아니면 400 `invalid_version`, JSON 객체가 아니면 400 `invalid_plan`, 크기를 넘으면 413 `plan-too-large`, 번호가 다르면 409 `version-conflict`다.
   - **캐시.** 응답은 다른 API와 같이 `Cache-Control: no-store`다. 서비스 워커는 응답을 가로채거나 저장하지 않는다(`public/sw.js`에는 `fetch` 처리기가 없다).
-  - **내보내기.** 화면이 파일로 내보낼 때의 이름은 `pbl-life-plan-YYYY-MM-DD.json`이다. `.gitignore`가 `pbl-life-plan*.json`을 막는다.
+  - **내보내기.** 화면이 파일로 내보낼 때의 이름은 `pbl-life-plan-YYYY-MM-DD.json`이다. `.gitignore`가 `pbl-life-plan*.json`을 막는다. 내보내는 파일은 저장 요청의 본문과 같고, 가져올 때 32768바이트를 넘는 파일은 열지 않고 지금 입력을 그대로 둔다.
 
 ### 8.13 알림
 
