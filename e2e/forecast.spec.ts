@@ -608,7 +608,6 @@ for (const viewport of [VIEWPORTS[0], VIEWPORTS[1], VIEWPORTS[6]]) {
     await expect(years).toContainText('항목끼리 더하거나 빼도')
     await expect(years).toContainText('은퇴')
     await expect(years).toContainText('지출의')
-    await page.screenshot({ path: `test-results/cashflow-${viewport.width}.png`, fullPage: false })
     const few = await years.locator('tbody tr').count()
     expect(few).toBeLessThanOrEqual(10)
     await years.getByTestId('forecast-years-all').click()

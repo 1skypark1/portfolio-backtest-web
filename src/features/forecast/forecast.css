@@ -188,12 +188,7 @@
 @media (max-height: 740px) {
   @container app (max-width: 359px) {
     .lab.forecast .display-charts {
-      --plot-h: 98px;
-    }
-
-    /* Its line is what the plot needs; "읽는 법" under the chart says the same. */
-    .forecast-legend {
-      display: none;
+      --plot-h: 82px;
     }
 
     /* The two intervals on one line each. */

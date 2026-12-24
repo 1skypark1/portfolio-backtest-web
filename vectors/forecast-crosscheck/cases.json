@@ -14889,6 +14889,233 @@
    }
   },
   {
+   "id": "cashflow_zero_fixed_beside_the_other_kind",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 43,
+    "retirementAge": 43,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "etf",
+      "name": "etf",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SCHD"
+      }
+     },
+     {
+      "id": "deposit",
+      "name": "deposit",
+      "kind": "investment",
+      "amountKrw": 0,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      }
+     }
+    ],
+    "incomes": [],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ]
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true
+   }
+  },
+  {
+   "id": "cashflow_zero_etf_beside_the_other_kind",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 43,
+    "retirementAge": 43,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "etf",
+      "name": "etf",
+      "kind": "investment",
+      "amountKrw": 0,
+      "growth": {
+       "kind": "proxy",
+       "assetId": "SCHD"
+      }
+     },
+     {
+      "id": "deposit",
+      "name": "deposit",
+      "kind": "investment",
+      "amountKrw": 100000000,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      }
+     }
+    ],
+    "incomes": [],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ]
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true
+   }
+  },
+  {
+   "id": "cashflow_zero_fixed_only",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 43,
+    "retirementAge": 43,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "deposit",
+      "name": "deposit",
+      "kind": "investment",
+      "amountKrw": 0,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      }
+     }
+    ],
+    "incomes": [],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ]
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true
+   }
+  },
+  {
+   "id": "cashflow_marks_of_nothing_paid",
+   "expect": "ok",
+   "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 5,
+    "endAge": 46,
+    "retirementAge": 42,
+    "inflationPct": 2,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+     "amountKrw": 20000000,
+     "annualRatePct": 2.5
+    },
+    "assets": [
+     {
+      "id": "irp",
+      "name": "irp",
+      "kind": "pension",
+      "amountKrw": 0,
+      "growth": {
+       "kind": "fixed",
+       "annualRatePct": 3
+      },
+      "accessAge": 45
+     }
+    ],
+    "incomes": [
+     {
+      "id": "salary",
+      "name": "월급",
+      "kind": "work",
+      "monthlyKrw": 5000000
+     },
+     {
+      "id": "zero",
+      "name": "zero",
+      "kind": "pension",
+      "monthlyKrw": 0,
+      "from": 41
+     },
+     {
+      "id": "empty",
+      "name": "empty",
+      "kind": "pension",
+      "monthlyKrw": 800000,
+      "from": 44,
+      "to": "retirement"
+     }
+    ],
+    "expenses": [
+     {
+      "id": "living",
+      "name": "생활비",
+      "monthlyKrw": 2500000
+     }
+    ]
+   },
+   "options": {
+    "paths": 40,
+    "seed": 20261224,
+    "cashflow": true
+   }
+  },
+  {
    "id": "cashflow_fewer_than_twelve_months",
    "expect": "ok",
    "plan": {

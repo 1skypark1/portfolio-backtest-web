@@ -61,7 +61,7 @@ pub struct YearRow {
 }
 
 /// For every investment item, whether its dividends are known (it holds ETFs).
-fn is_investment_etf(plan: &Plan) -> impl Iterator<Item = bool> {
+fn investments_hold_etfs(plan: &Plan) -> impl Iterator<Item = bool> {
     plan.assets
         .iter()
         .filter(|item| !item.is_pension())
@@ -250,8 +250,8 @@ impl Years {
     }
 
     pub fn finish(self, plan: &Plan) -> Vec<YearRow> {
-        let investments = is_investment_etf(plan).count();
-        let etf = is_investment_etf(plan).filter(|&etf| etf).count();
+        let investments = investments_hold_etfs(plan).count();
+        let etf = investments_hold_etfs(plan).filter(|&etf| etf).count();
         let unknown = investments > 0 && etf == 0;
         let partial = etf > 0 && etf < investments;
         self.years

@@ -2122,6 +2122,17 @@ def build_cases() -> list[dict]:
         tax=rates(deductionKrw=0), retirementAge=42, endAge=50, cash=money(0), expenses=spending(2_000_000),
         assets=[invest("a", 0, portfolio({"SPY": 100}), costBasisKrw=900_000_000)]), trace=[0, 1, 2])
     flowing("cashflow_with_retirement_search", short(amount=200_000_000, tax=taxes), paths=20, retirementSearch=True)
+    # Investments of nothing still say by their kind what is known of the dividends (10.18 28). No money comes in to fill them.
+    for name, etf, deposit in (("fixed", 100_000_000, 0), ("etf", 0, 100_000_000)):
+        flowing(f"cashflow_zero_{name}_beside_the_other_kind", plan(incomes=[], endAge=43, retirementAge=43, assets=[
+            invest("etf", etf, proxy("SCHD")), invest("deposit", deposit, fixed(3))]))
+    flowing("cashflow_zero_fixed_only", plan(incomes=[], endAge=43, retirementAge=43,
+                                             assets=[invest("deposit", 0, fixed(3))]))
+    # A pension is marked even when nothing comes of it: no money, or an interval with no step in it (10.18 29).
+    flowing("cashflow_marks_of_nothing_paid", plan(
+        retirementAge=42, endAge=46, assets=[pension("irp", 0, 45, fixed(3))],
+        incomes=[*salary(5_000_000), {"id": "zero", "name": "zero", "kind": "pension", "monthlyKrw": 0, "from": 41},
+                 {"id": "empty", "name": "empty", "kind": "pension", "monthlyKrw": 800_000, "from": 44, "to": "retirement"}]))
 
     # A short material of its own, so that what the last twelve months pay can be steered. Six complete months, Feb to Jul.
     short_dates = [f"2000-{month:02d}-{day:02d}" for month in range(1, 9) for day in (3, 14, 25)]

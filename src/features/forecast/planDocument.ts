@@ -88,7 +88,7 @@ function flowOf(flow: FlowDraft, kind: IncomeKind | undefined): Obj {
 }
 
 /** Tax off is a plan without `tax` (10.4); the rates behind a switch that is off are not part of the plan. */
-function taxOf(tax: TaxDraft): Obj | undefined {
+function taxBlock(tax: TaxDraft): Obj | undefined {
   if (!tax.on) return undefined
   return Object.fromEntries(TAX_KEYS.map((key) => [key, present(tax[key])]))
 }
@@ -115,7 +115,7 @@ export function documentText(form: ForecastForm, month: string): string {
       form.monthlyInvestmentKrw === null ? undefined : { amountKrw: form.monthlyInvestmentKrw, growthPct: present(form.monthlyInvestmentGrowthPct) },
     incomes: form.incomes.map((i) => flowOf(i, i.kind)),
     expenses: form.expenses.map((e) => flowOf(e, undefined)),
-    tax: taxOf(form.tax),
+    tax: taxBlock(form.tax),
   })
 }
 

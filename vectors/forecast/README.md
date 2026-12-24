@@ -75,4 +75,12 @@
 - **작성자:** Claude Sonnet 5.6(호출에 effort high 지정). CONTRACT, 이 폴더, 독립 계산기와 그 문서·시험만 보았고 `crates/`, `src/`, `e2e/`는 보지 않았다.
 - **유도:** `verify_forecast.py`를 가져오지 않는 별도 스크립트(저장소에 넣지 않음)가 케이스마다 손계산 식을 `fractions.Fraction`과 50자리 `decimal`로 풀었다. 29개 모두 독립 계산기와 첫 실행에 값이 맞았다(한 파일은 `material`을 빠뜨려 형식 시험만 어긋났다). 그 뒤 민감도를 위해 4개(계획 금액, 실질 값, 실패 경로, 은퇴하지 않는 `marks`)의 입력을 고쳤고 다시 맞았다.
 - **민감도:** 그럴듯한 오독 57가지를 계산기의 임시 복사본에 하나씩 넣으면 56가지는 새 골든이 하나 이상 달라지고, 57가지 모두 새 대조 사례(합성 데이터)가 잡는다. 골든이 못 잡는 하나(`cashflow: false`인데도 `next12`와 `years`를 냄)는 `expected`가 부분집합이라서다. 대조(키 집합 비교)와 `tests/test_verify_forecast.py`가 잡는다.
-- **한계:** 유도 스크립트, 계산기의 #136 부분, 오독 목록, 대조 사례를 같은 작성자가 썼다. 계약을 잘못 읽었다면 함께 틀리고, 세 번째 검산은 하지 않았다. 골든의 시장은 대부분 평평하고 나머지도 손으로 풀 수 있는 수익률뿐이다. 집과 대출(`loanKrw`, `housingOneOffKrw`, `loanEnd`)은 #135 전이라 0이거나 없다. 빈 구간인 연금 소득의 `pensionStart`와, 금액이 0인 `fixed` 투자자산이 `dividendPartial`에 드는지는 고정하지 않았다.
+- **한계:** 유도 스크립트, 계산기의 #136 부분, 오독 목록, 대조 사례를 같은 작성자가 썼다. 계약을 잘못 읽었다면 함께 틀리고, 세 번째 검산은 하지 않았다. 골든의 시장은 대부분 평평하고 나머지도 손으로 풀 수 있는 수익률뿐이다. 집과 대출(`loanKrw`, `housingOneOffKrw`, `loanEnd`)은 #135 전이라 0이거나 없다.
+- **§10.18의 28·29 보강(2026-12-24):** 위 29개 뒤에 확정된 두 해석을 고정하는 성공 파일 3개를 더해 #136은 32개(성공 29, 거절 3)다. 기존 파일은 바꾸지 않았다.
+  - `cashflow_years_zero_amounts_partial_by_kind`: 0원짜리 `fixed`와 0원짜리 ETF 투자자산만 있어도 `dividendPartial`은 `true`이고 `dividendKrw`는 `null`이 아니라 0이다.
+  - `cashflow_years_zero_fixed_only_dividend_unknown`: 0원짜리 `fixed` 투자자산 하나뿐이어도 `dividendKrw`와 `coverage`는 `null`이다.
+  - `cashflow_years_marks_nothing_paid`: 0원짜리 연금 소득, 구간이 빈 연금 소득(`to: 'retirement'`가 `from`보다 앞), 0원이고 납입도 없는 연금자산을 서로 다른 해에 `pensionStart`로 표시한다.
+  - **작성자와 유도:** Claude Sonnet 5.6의 새 컨텍스트. CONTRACT §10, 이 폴더, 독립 계산기와 그 문서·시험만 보았고 `crates/`, `src/`, `e2e/`는 열지 않았다. 기대값은 `verify_forecast.py`를 가져오지 않는 별도 스크립트(저장소에 넣지 않음)에 손으로 적었다. 독립 계산기(고치지 않음)와 엔진 러너가 3개 모두 첫 실행에 맞았다.
+  - **대조 사례:** `build_cases()`에 4개(`cashflow_zero_*` 3개, `cashflow_marks_of_nothing_paid`)를 더했다.
+  - **민감도:** 오독 10가지(0원 항목을 종류 판정에서 빼는 6가지, `pensionStart`를 빼는 4가지)를 계산기의 임시 복사본에 하나씩 넣으면 10가지 모두 새 골든과 대조 사례가 잡는다. 그 가운데 9가지는 먼저 있던 `cashflow_*` 골든이 모두 통과한다(남은 하나는 연금자산을 아예 표시하지 않는 것).
+  - **한계:** 골든, 유도, 대조 사례, 오독 목록을 같은 작성자가 썼고 세 번째 검산은 하지 않았다. 작성 전에 계산기의 해당 코드를 읽었다.

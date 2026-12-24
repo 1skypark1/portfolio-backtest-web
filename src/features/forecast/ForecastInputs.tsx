@@ -5,7 +5,7 @@ import { useId } from 'react'
 import { HelpTip } from '../../components/HelpTip'
 import { NumberField, SelectField, StatusIcon, Switch } from '../../components/controls'
 import type { LabPortfolios } from '../../state/types'
-import {
+import { DEFAULT_TAX, TAX_FIELDS,
   copyPortfolio,
   appliesAtAnotherAge,
   DEFAULT_INCOME_NAMES,
@@ -326,7 +326,9 @@ function TaxSection({ tax, errors, onChange }: { tax: TaxDraft; errors: FieldErr
           />
         </div>
       ) : (
-        <p className="note">세금을 빼지 않고 계산합니다.</p>
+        <p className="note">
+          세금을 빼지 않고 계산합니다.{TAX_FIELDS.some(([field]) => tax[field] !== DEFAULT_TAX[field]) ? ' 고친 세율과 공제는 세금을 끈 채 저장하면 남지 않습니다.' : ''}
+        </p>
       )}
     </section>
   )
@@ -555,25 +557,27 @@ function AssetCard({ item, endAge, taxOn, errors, lab, choices, tickerOf, onChan
         </>
       )}
       {item.kind === 'investment' && taxOn && item.growthKind !== 'fixed' ? (
-        <NumberField
-          label="취득가 합"
-          suffix="원"
-          grouped
-          integer
-          max={1e13}
-          placeholder="지금 금액(차익 없음)"
-          value={item.costBasisKrw}
-          onCommit={(v) => onChange({ costBasisKrw: v })}
-          onClear={() => onChange({ costBasisKrw: null })}
-          error={errors.of(key('costBasisKrw'))}
-          testId={`${testId}-basis`}
-          help={{ title: '취득가 합', paragraphs: ['지금 가진 것을 산 원화 금액의 합입니다. 팔 때 양도차익을 계산합니다. 비우면 지금 금액이 취득가라서 지금까지의 차익은 없다고 봅니다.'] }}
-        />
-      ) : null}
-      {item.kind === 'investment' && taxOn && item.growthKind !== 'fixed' && item.amountKrw === 0 ? (
-        <p className="note" data-testid={`${testId}-basis-unused`}>
-          지금 금액이 0원이라 취득가 합은 쓰이지 않습니다.
-        </p>
+        <>
+          <NumberField
+            label="취득가 합"
+            suffix="원"
+            grouped
+            integer
+            max={1e13}
+            placeholder="지금 금액(차익 없음)"
+            value={item.costBasisKrw}
+            onCommit={(v) => onChange({ costBasisKrw: v })}
+            onClear={() => onChange({ costBasisKrw: null })}
+            error={errors.of(key('costBasisKrw'))}
+            testId={`${testId}-basis`}
+            help={{ title: '취득가 합', paragraphs: ['지금 가진 것을 산 원화 금액의 합입니다. 팔 때 양도차익을 계산합니다. 비우면 지금 금액이 취득가라서 지금까지의 차익은 없다고 봅니다.'] }}
+          />
+          {item.amountKrw === 0 ? (
+            <p className="note" data-testid={`${testId}-basis-unused`}>
+              지금 금액이 0원이라 취득가 합은 쓰이지 않습니다.
+            </p>
+          ) : null}
+        </>
       ) : null}
       {item.kind === 'pension' ? (
         <>

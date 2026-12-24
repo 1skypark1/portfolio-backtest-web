@@ -1263,7 +1263,7 @@ type ForecastFailureReason = 'invalid_dataset' | 'invalid_options' | 'unsupporte
 
 1~5의 실패는 전체의 실패다. 6과 7에서 시나리오 하나가 실패하면 그 시나리오의 자리에만 실패가 들어가고 나머지는 계산한다(§10.10). 기본 계획의 7은 전체의 실패다.
 
-구현이 끝나기 전의 범위. 티켓이 늘 때마다 그 줄이 열리고, 닫힌 키가 입력에 있으면 **값과 상관없이**(`false`, 빈 배열, `null`이어도) `unsupported_field`다. 옵션도 같고 `path`는 `options.cashflow`처럼 쓴다. 다 끝나면 이 이유는 나오지 않는다. 결과의 `fi`와 `purchaseShortfallPaths`는 여는 티켓 전에는 키가 없다. 결과의 `scenarios`는 처음부터 `[]`로 있다.
+구현이 끝나기 전의 범위. 티켓이 늘 때마다 그 줄이 열리고, 닫힌 키가 입력에 있으면 **값과 상관없이**(`false`, 빈 배열, `null`이어도) `unsupported_field`다. 옵션도 같고 `path`는 `options.scenarioIds`처럼 쓴다. 다 끝나면 이 이유는 나오지 않는다. 결과의 `fi`와 `purchaseShortfallPaths`는 여는 티켓 전에는 키가 없다. 결과의 `scenarios`는 처음부터 `[]`로 있다.
 
 | 티켓 | 여는 것 |
 |---|---|
@@ -1346,7 +1346,7 @@ s = floor(u · N / 2^64)          // 128비트 곱의 위쪽 64비트. 나머지
 
 경로 하나에서 걸음 `t = 1 … T`를 차례로 돈다. 상태는 현금, 항목마다의 자산별 평가액 `h_a`, `investment`의 자산별 원가 `B_a`와 투자 원금 `C`, 그 해의 실현손익 누적 `X`다. 항목의 평가액은 `V = Σ h_a`다. `fixed` 항목은 자산이 하나인 항목으로 본다.
 
-**시작(점 0).** 항목의 금액을 목표 비중대로 나눈다: `S = Σ weights[a]`(입력 순서로 앞에서부터 더한다), `q_a = weights[a] / S`(비율을 먼저 구한다)이고 `h_a = amountKrw × q_a`다. `B_a = costBasisKrw × q_a`(없으면 `amountKrw × q_a`), `C = amountKrw`, `X = 0`이다. 올해 앞서 실현한 차익은 모른다고 본다.
+**시작(점 0).** 항목의 금액을 목표 비중대로 나눈다: `S = Σ weights[a]`(입력 순서로 앞에서부터 더한다), `q_a = weights[a] / S`(비율을 먼저 구한다)이고 `h_a = amountKrw × q_a`다. `B_a = costBasisKrw × q_a`(없으면 `amountKrw × q_a`. `amountKrw`가 0이면 0이다, §10.18의 26), `C = amountKrw`, `X = 0`이다. 올해 앞서 실현한 차익은 모른다고 본다.
 
 1. **수익.** 걸음의 달력 달이 1월이면 먼저 `X = 0`으로 되돌린다.
    - 현금과 `fixed` 항목은 한 달 배수를 곱한다.
