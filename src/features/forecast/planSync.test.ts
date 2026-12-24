@@ -598,6 +598,32 @@ describe('an open question is only answered by the owner', () => {
   })
 })
 
+describe('a write read as not arrived, which still may', () => {
+  const said = (s: { state: SyncState }) => `${saveStatus(s.state).text} ${noteText(s.state.note) ?? ''}`
+
+  it('a delete is not called failed, and is said to be done when it arrives after all', () => {
+    const s = inStep()
+    s.send({ type: 'delete' })
+    s.fail(0, 'timeout')
+    s.got(5, 100)
+    expect(said(s)).toContain('지워졌는지 확인하지 못했습니다')
+    expect(said(s)).not.toContain('지우지 못했습니다')
+    s.send({ type: 'check' })
+    s.got(0, null)
+    expect([cashOf(s), noteText(s.state.note)]).toEqual([100, '게이트웨이에 저장한 인생 계획을 지웠습니다. 이 화면의 입력은 남아 있습니다.'])
+  })
+
+  it('a save is not called failed', () => {
+    const s = inStep()
+    s.type(150)
+    s.send({ type: 'save' })
+    s.fail(0, 'timeout')
+    s.got(5, 100)
+    expect(said(s)).toContain('저장됐는지 확인하지 못했습니다')
+    expect(said(s)).not.toContain('저장하지 못했습니다')
+  })
+})
+
 describe('a failure while there is a choice or a locked document', () => {
   it('is said with the conflict', () => {
     const s = inStep()

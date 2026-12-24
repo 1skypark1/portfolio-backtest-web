@@ -26,6 +26,9 @@ export const TOO_LARGE_TEXT = '인생 계획이 32 KiB를 넘어 저장할 수 �
 /** Said instead of "deleted" or "save again" while a save that had no answer could still arrive. */
 const MAY_REAPPEAR = '지금은 저장본이 보이지 않지만, 답을 못 받은 앞선 저장이 늦게 도착하면 다시 생길 수 있습니다. 잠시 뒤 다시 확인하세요.'
 
+const SAVE_UNCONFIRMED = '저장됐는지 확인하지 못했습니다. 아직 반영되지 않았지만 요청이 늦게 도착하면 저장될 수 있습니다. 잠시 뒤 다시 확인하세요.'
+const DELETE_UNCONFIRMED = '지워졌는지 확인하지 못했습니다. 저장본이 아직 남아 있지만 요청이 늦게 도착하면 지워질 수 있습니다. 잠시 뒤 다시 확인하세요.'
+
 const status = (key: string, tone: Tone, text: string): SaveStatus => ({ key, tone, text })
 
 export function saveStatus(state: SyncState): SaveStatus {
@@ -43,7 +46,10 @@ export function saveStatus(state: SyncState): SaveStatus {
   if (link === 'offline') return status('offline', 'warning', `게이트웨이에 연결하지 못해 저장되지 않습니다. 입력과 계산은 그대로 됩니다.${unsure}`)
   if (link === 'broken') return status('broken', 'critical', '게이트웨이의 저장 파일을 읽을 수 없어 저장하지 않습니다. Mac에서 파일을 확인하세요.')
   if (link === 'unchecked') return status('unchecked', 'muted', '저장된 인생 계획을 아직 확인하지 않았습니다.')
-  const failure = note?.kind === 'saveFailed' ? saveFailedText(note.code) : note?.kind === 'deleteFailed' ? deleteFailedText(note.code) : null
+  // no code: the read after an unanswered write found the old version, and the write may still arrive
+  const open = isUnsure(state)
+  const failure =
+    note?.kind === 'saveFailed' ? (note.code === null && open ? SAVE_UNCONFIRMED : saveFailedText(note.code)) : note?.kind === 'deleteFailed' ? (note.code === null && open ? DELETE_UNCONFIRMED : deleteFailedText(note.code)) : null
   // what became of the last request is said beside a choice or a locked document too
   const also = failure ? ` ${failure}` : unsure
   if (locked) return status(`locked-${locked.reason}`, 'critical', `${refusalText('게이트웨이에 저장된 것', locked.reason, locked.paths)} 덮어쓰지 않습니다.${also}`)

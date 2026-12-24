@@ -135,9 +135,11 @@ function apply(w: World, event: SyncEvent, trail: () => string): World {
   if (event.type !== 'edit' && event.type !== 'replace' && localText(after) !== localText(before)) {
     const asked = before.op?.kind === 'take' && before.op.text === localText(before)
     const untouched = isPristine(before.form) && (before.base === null || before.base.text === null)
-    const saved = before.base !== null && before.other === null && w.history[before.base.version]?.text === localText(before)
+    // an ended session is no answer about what is stored: only `removed` can excuse a wipe
+    const sessionEnded = event.type === 'failed' && event.failure.status === 401
+    const saved = !sessionEnded && before.base !== null && before.other === null && w.history[before.base.version]?.text === localText(before)
     // forgotten with the session: the gateway was last seen holding this, and no write since could have changed that
-    const removed = event.type === 'failed' && event.failure.status === 401 && !moved && w.history[observed]?.text === localText(before) && !unanswered.some((u) => u.base >= observed)
+    const removed = sessionEnded && !moved && w.history[observed]?.text === localText(before) && !unanswered.some((u) => u.base >= observed)
     if (!asked && !untouched && !saved && !removed) fail('typed values replaced without a choice')
   }
   // 2. Another device's content never becomes what the screen is based on while the screen shows something else, unless an
@@ -150,9 +152,9 @@ function apply(w: World, event: SyncEvent, trail: () => string): World {
     const held = !moved && !w.unreadable && w.server.text === localText(before) && observed === w.server.version && unanswered.length === 0
     const gone = isPristine(after.form) && after.base === null && after.other === null && after.locked === null && after.pending.length === 0 && after.firsts.length === 0
     if (held && !isPristine(before.form) && !gone) fail('a saved plan stays after the session ended')
+    if (localText(after) !== localText(before) && moved) fail('typed values removed after the gateway said it had moved on')
     // the screen forgot the plan, so what it had heard is forgotten with it
     if (gone) [observed, sawGone, unanswered, moved] = [0, false, [], false]
-    if (localText(after) !== localText(before) && moved) fail('typed values removed after the gateway said it had moved on')
   }
   // 3. A write names only a version the screen was in step with, or one the owner chose to overwrite.
   if (request && request.type !== 'get') {
@@ -191,6 +193,11 @@ function check(w: World, trail: () => string): void {
   if (!s.op && s.link === 'ready' && w.sawGone && w.observed === 0 && w.net.some((n) => canArrive(n) && n.request.type === 'put' && n.request.version === 0 && !lookedArrived(w, n.request.body))) {
     const said = `${saveStatus(s).text} ${noteText(s.note) ?? ''}`
     if (/지웠습니다|지워졌습니다|저장을 눌러/.test(said)) fail(`"${said}" while a first save can still arrive`)
+  }
+  // a write that the gateway would still take is not called failed
+  if (!s.op && s.link === 'ready' && w.net.some((n) => canArrive(n) && n.request.type !== 'get' && n.request.version === w.server.version)) {
+    const said = saveStatus(s).text
+    if (/(저장하지|지우지) 못했습니다\./.test(said)) fail(`"${said}" while the write can still arrive`)
   }
   if (!isSaved(s)) return
   const stored = w.history[s.base!.version]

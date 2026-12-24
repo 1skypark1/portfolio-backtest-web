@@ -120,6 +120,18 @@ export async function startGateway(executable, dataDir) {
   })
   await new Promise((done) => proxy.listen(0, '127.0.0.1', done))
 
+  // a test that could not start its own service stops the previous one again
+  let stopped
+  const stop = async () => {
+    proxy.closeAllConnections()
+    proxy.close()
+    // it may have died already, and then left its folder behind
+    child.stdin.end()
+    await exited
+    removeStorage(storage)
+    closeSync(log.fd)
+  }
+
   return {
     /** Chromium arguments that open ORIGIN on this service. */
     // no proxy: the name resolves to this machine and nothing leaves it
@@ -144,14 +156,6 @@ export async function startGateway(executable, dataDir) {
     fault(method, path, action) {
       return new Promise((reached) => faults.push({ method, path, action, reached }))
     },
-    async stop() {
-      proxy.closeAllConnections()
-      proxy.close()
-      // it may have died already, and then left its folder behind
-      child.stdin.end()
-      await exited
-      removeStorage(storage)
-      closeSync(log.fd)
-    },
+    stop: () => (stopped ??= stop()),
   }
 }

@@ -211,11 +211,11 @@ function forget(state: SyncState, link: Link): SyncState {
 }
 
 /** Whether everything on screen is what the gateway was last known to hold, with no write that could change that. */
-function nothingToLose(state: SyncState, op: Op): boolean {
+function nothingToLose(state: SyncState): boolean {
   const held = state.other ?? state.base
   if (state.locked !== null || held === null || held.text === null || held.text !== localText(state)) return false
   // after a write that got no answer, or an answer that put `base` in doubt, what the gateway holds is not known
-  return op.kind !== 'verify' && !state.moved && !isUnsure(state)
+  return !state.moved && !isUnsure(state)
 }
 
 function start(state: SyncState, op: (id: number) => Op): Step {
@@ -241,7 +241,7 @@ function failed(state: SyncState, op: Op, failure: Failure): Step {
   if (failure.status === 401) {
     const wasOpen = state.link === 'ready' || state.link === 'expired' || state.base !== null || state.other !== null
     const link = wasOpen ? 'expired' : 'anon'
-    return nothingToLose(state, op) ? [forget(state, link), null] : stop({ link })
+    return nothingToLose(state) ? [forget(state, link), null] : stop({ link })
   }
   if (failure.code === 'life-plan-unreadable') return stop({ link: 'broken', moved: true })
   if (op.kind !== 'save' && op.kind !== 'delete') {
@@ -275,6 +275,8 @@ function resolve(state: SyncState, op: Op, snapshot: Snapshot): SyncState {
   if (op.kind === 'check') note = state.note?.kind === 'importRefused' || (state.note?.kind === 'reappeared' && stored.version === state.base?.version) ? state.note : null
   else if (op.kind === 'verify' && stored.version === op.base) note = { kind: op.after === 'save' ? 'saveFailed' : 'deleteFailed', code: null }
   else if (op.kind === 'verify' && op.after === 'delete' && stored.text === null) note = deletedNote(state)
+  // a delete that got no answer, found done by a later read
+  if (ours && stored.text === null) note = deletedNote(state)
   if (arrivedFirst && state.gone) note = { kind: 'reappeared' }
   const next: SyncState = { ...state, link: 'ready', op: null, pending, firsts, gone, moved: false, note, locked: null }
 

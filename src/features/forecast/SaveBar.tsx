@@ -6,7 +6,7 @@ import { useRef, useState, type ChangeEvent } from 'react'
 import { StatusIcon } from '../../components/controls'
 import { downloadBlob } from '../../lib/export'
 import { exportFilename, isTooLarge, MAX_PLAN_BYTES, parseDocumentText, type ReadOutcome } from './planDocument'
-import { canSave, deletable, localText, mayReappear, replaceNeedsAsking, type SyncEvent, type SyncState } from './planSync'
+import { canSave, deletable, isUnsure, localText, mayReappear, replaceNeedsAsking, type SyncEvent, type SyncState } from './planSync'
 import { noteText, saveStatus, showsUnsavedLine, TOO_LARGE_TEXT, UNSAVED_TEXT, unreadText } from './saveText'
 
 interface Props {
@@ -103,7 +103,7 @@ export function SaveBar({ state, send, onLogin }: Props) {
             로그인
           </button>
         ) : null}
-        {link === 'offline' || link === 'broken' || (link === 'ready' && op === null && mayReappear(state)) ? (
+        {link === 'offline' || link === 'broken' || (link === 'ready' && op === null && (mayReappear(state) || isUnsure(state))) ? (
           <button type="button" className="btn" data-testid="fc-recheck" onClick={() => send({ type: 'check' })}>
             다시 확인
           </button>
