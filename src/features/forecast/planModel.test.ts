@@ -55,5 +55,6 @@ describe('buildPlan', () => {
 
   it('takes the month from the clock it is given', () => {
     expect(monthOf(new Date('2026-12-24T23:00:00Z'))).toBe('2026-12')
+    expect(monthOf(new Date('2026-12-31T15:00:00Z'))).toBe('2027-01') // already the new year in Seoul
   })
 })

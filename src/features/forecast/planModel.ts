@@ -133,5 +133,7 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
   }
 }
 
-/** The UTC month, `YYYY-MM`. */
-export const monthOf = (now: Date): string => now.toISOString().slice(0, 7)
+const SEOUL_MONTH = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit' })
+
+/** The month in Seoul, `YYYY-MM`: the clock the account screens use. */
+export const monthOf = (now: Date): string => SEOUL_MONTH.format(now).slice(0, 7)

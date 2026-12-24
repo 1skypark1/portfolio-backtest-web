@@ -15,6 +15,7 @@ interface Props {
   points: readonly ChartPoint[]
   unit: Unit
   theme: ChartTheme
+  emptyMessage: string | null
 }
 
 export function forecastTable(points: readonly ChartPoint[]): ChartTable {
@@ -34,7 +35,7 @@ function band(points: readonly ChartPoint[], low: 'p5' | 'p25', high: 'p75' | 'p
   ]
 }
 
-export const ForecastChart = memo(function ForecastChart({ points, unit, theme }: Props) {
+export const ForecastChart = memo(function ForecastChart({ points, unit, theme, emptyMessage }: Props) {
   const option = useMemo<EChartsOption | null>(() => {
     if (points.length === 0) return null
     const base = baseOption(theme)
@@ -76,7 +77,7 @@ export const ForecastChart = memo(function ForecastChart({ points, unit, theme }
       moreLabel="읽는 법 · 표 · 내보내기"
       testId="forecast-chart"
       option={option}
-      emptyMessage="입력을 모두 채우면 범위 차트가 나옵니다."
+      emptyMessage={emptyMessage}
       explanation={`굵은 선은 경로의 가운데 값, 진한 띠는 하위 25%~상위 25%, 옅은 띠는 하위 5%~상위 5%입니다. 점선은 기대수익률을 2%p 낮춘 가운데 값입니다. 돈이 떨어진 경로는 0으로 셉니다. 금액은 ${unit === 'real' ? '오늘 구매력' : '명목'} 원입니다.`}
       table={option ? forecastTable(points) : undefined}
       exportName="전망-범위"

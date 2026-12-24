@@ -93,6 +93,48 @@ test('keeps its copy of the portfolio when the lab changes, and the lab keeps co
   await expect(page.getByTestId('forecast-success')).toHaveText(success!)
 })
 
+test('the lab computes while a forecast is still running', async ({ page }) => {
+  await page.goto('/')
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
+  // Holds the forecast's own worker back, so its answer is certainly still pending while the lab is used.
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/*.wasm', async (route) => {
+    await held
+    await route.fallback()
+  })
+  await page.getByTestId('tab-forecast').click()
+  await fillPlan(page)
+  await page.getByTestId('tab-lab').click()
+  const lab = page.getByTestId('lab')
+  const runs = Number(await lab.getAttribute('data-runs'))
+  await page.getByTestId('add-portfolio').selectOption({ index: 1 })
+  await expect.poll(async () => Number(await lab.getAttribute('data-runs'))).toBeGreaterThan(runs)
+  await expect(page.getByTestId('forecast')).toHaveAttribute('data-computing', 'true')
+  release()
+  await page.getByTestId('tab-forecast').click()
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+})
+
+test('keeps the last result, dimmed, under its own end age while the inputs are incomplete or refused', async ({ page }) => {
+  await openForecast(page)
+  await fillPlan(page)
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+  const success = await page.getByTestId('forecast-success').textContent()
+
+  await type(page, 'fc-asset', '')
+  await expect(page.getByTestId('forecast-missing')).toContainText('투자자산')
+  await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'true')
+  await expect(page.getByTestId('forecast-success')).toHaveText(success!)
+  await type(page, 'fc-asset', ASSET)
+  await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
+
+  await type(page, 'fc-end-age', '50') // below the retirement age of 55
+  await expect(page.getByTestId('forecast-invalid')).toBeVisible()
+  await expect(page.getByTestId('forecast-readout')).toContainText('95세까지')
+  await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'true')
+})
+
 test('leaves nothing typed in storage, the address, the share link or the settings export', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await openForecast(page)

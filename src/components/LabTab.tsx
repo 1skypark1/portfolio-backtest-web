@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo } from 'react'
 import type { LoadedData, LoadResult } from '../data/loadData'
-import type { LabPortfolios } from '../features/forecast/ForecastScreen'
+import type { LabPortfolios } from '../state/types'
 import { createMoney } from '../lib/format'
 import { StoreProvider, useStore, type ShareRequest } from '../state/store'
 import { useBacktest } from '../state/useBacktest'

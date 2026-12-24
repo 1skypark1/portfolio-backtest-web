@@ -433,3 +433,17 @@ fn a_bounds_entry_without_a_limit_does_not_warn() {
     assert!(!codes(json!({ "A": {} })).contains(&unused));
     assert!(codes(json!({ "A": { "maxPct": 80 } })).contains(&unused));
 }
+
+/// 10.4 `NullGap`: `start` and `end` are the dates of the first and last row of the run.
+#[test]
+fn a_null_gap_names_the_first_and_last_row_of_its_run() {
+    let mut returns = vec![0.01; 30];
+    returns[10..13].fill(f64::NAN); // written as null
+    let data = dataset(&returns, &[1000.0; 30]);
+    let result = run(&data, &plan(), &options());
+    assert_eq!(result["reason"], json!("null_gap"), "{result}");
+    assert_eq!(
+        result["gaps"],
+        json!([{ "series": "asset", "id": "A", "start": "2000-11-28", "end": "2001-01-28", "days": 3 }])
+    );
+}

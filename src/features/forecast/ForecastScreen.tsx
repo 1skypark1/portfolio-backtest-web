@@ -6,7 +6,6 @@
 import { useMemo, useState } from 'react'
 import './forecast.css'
 import type { LoadedData, LoadResult } from '../../data/loadData'
-import type { ForecastOutcome } from '../../engine/forecastTypes'
 import { HelpTip } from '../../components/HelpTip'
 import { MissingDataScreen } from '../../components/MissingDataScreen'
 import { NumberField, Segmented, StatusIcon } from '../../components/controls'
@@ -16,18 +15,11 @@ import { GearIcon } from '../../components/shell/icons'
 import { BREAKPOINTS } from '../../components/shell/useAppWidth'
 import { UnavailableScreen } from '../../components/UnavailableScreen'
 import { useTheme } from '../../lib/theme'
-import type { RebalanceRule } from '../../engine/types'
-import type { PortfolioDraft } from '../../state/types'
+import type { LabPortfolios } from '../../state/types'
 import { ForecastChart, forecastTable } from './ForecastChart'
 import { buildPlan, copyPortfolio, EMPTY_FORM, monthOf, portfolioSummary, type ForecastForm, type PlanState } from './planModel'
 import { chartPoints, intervalText, materialText, nothingToLower, probabilityText, type ChartPoint, type Unit } from './resultModel'
 import { useForecast, type ForecastView } from './useForecast'
-
-/** The lab's portfolios, as the shell hands them over. */
-export interface LabPortfolios {
-  portfolios: readonly PortfolioDraft[]
-  commonRule: RebalanceRule
-}
 
 interface Props {
   load: LoadResult | null
@@ -72,8 +64,10 @@ function Workbench({ data, lab, appWidth, onOpenSettings }: Omit<Props, 'load' |
   const { displayTheme } = useTheme()
   const planState = useMemo(() => buildPlan(form, asOf), [form, asOf])
   const view = useForecast(data.dataset, planState.status === 'ready' ? planState.plan : null)
-  const result = view.outcome?.status === 'ok' ? view.outcome : null
+  const result = view.last?.result ?? null
   const points = useMemo(() => (result ? chartPoints(result, unit) : []), [result, unit])
+  // Why there is no drawing. A reason the readout already gives is not said twice.
+  const emptyMessage = planState.status === 'incomplete' ? '입력을 모두 채우면 범위 차트가 나옵니다.' : null
 
   const sideBySide = appWidth >= BREAKPOINTS.wide
   const shown: PanelId = sideBySide ? 'input' : panel
@@ -90,7 +84,8 @@ function Workbench({ data, lab, appWidth, onOpenSettings }: Omit<Props, 'load' |
     <div
       className="lab forecast"
       data-folded={!sideBySide && panel === 'result'}
-      data-stale={view.computing}
+      data-stale={view.stale}
+      data-computing={view.computing}
       data-elapsed-ms={view.elapsedMs === null ? undefined : Math.round(view.elapsedMs)}
       data-testid="forecast"
     >
@@ -103,8 +98,10 @@ function Workbench({ data, lab, appWidth, onOpenSettings }: Omit<Props, 'load' |
             <GearIcon />
           </button>
         </div>
-        <Readout planState={planState} view={view} endAge={form.endAge} />
-        <div className="display__charts" data-stale={view.computing}>
+        <div className="display__fixed" data-stale={view.stale}>
+          <Readout planState={planState} view={view} />
+        </div>
+        <div className="display__charts" data-stale={view.stale}>
           <div className="display__chartbar">
             <Segmented<Unit> label="금액 단위" hideLabel value={unit} options={UNITS} onChange={setUnit} testId="forecast-unit" />
             <p className="forecast-legend" data-testid="forecast-legend">
@@ -112,7 +109,7 @@ function Workbench({ data, lab, appWidth, onOpenSettings }: Omit<Props, 'load' |
             </p>
           </div>
           <div className="display-charts">
-            <ForecastChart points={points} unit={unit} theme={displayTheme} />
+            <ForecastChart points={points} unit={unit} theme={displayTheme} emptyMessage={emptyMessage} />
           </div>
         </div>
       </section>
@@ -145,7 +142,7 @@ function Workbench({ data, lab, appWidth, onOpenSettings }: Omit<Props, 'load' |
       {sideBySide || panel === 'result' ? (
         <div className="lab-results" id="fc-panel-result" role={sideBySide ? undefined : 'tabpanel'} aria-labelledby={sideBySide ? undefined : 'fc-key-result'} data-testid="forecast-results">
           <div className="lab-results__in">
-            <Details outcome={view.outcome} points={points} weights={form.portfolio?.weights ?? {}} unit={unit} />
+            <Details last={view.last} points={points} unit={unit} />
           </div>
         </div>
       ) : null}
@@ -153,9 +150,26 @@ function Workbench({ data, lab, appWidth, onOpenSettings }: Omit<Props, 'load' |
   )
 }
 
-function Readout({ planState, view, endAge }: { planState: PlanState; view: ForecastView; endAge: number }) {
-  const result = view.outcome?.status === 'ok' ? view.outcome : null
-  const failure = view.outcome?.status === 'failure' ? view.outcome : null
+function Readout({ planState, view }: { planState: PlanState; view: ForecastView }) {
+  const last = view.last
+  const problem =
+    view.error !== null ? (
+      <p className="forecast-read__problem" role="alert" data-testid="forecast-error">
+        <StatusIcon kind="critical" /> {view.error}
+      </p>
+    ) : view.failure ? (
+      <p className="forecast-read__problem" role="alert" data-testid="forecast-failure">
+        <StatusIcon kind="critical" /> {view.failure.message}
+      </p>
+    ) : planState.status === 'invalid' ? (
+      <p className="forecast-read__problem" role="alert" data-testid="forecast-invalid">
+        <StatusIcon kind="warning" /> {planState.message}
+      </p>
+    ) : planState.status === 'incomplete' ? (
+      <p className="read__none" data-testid="forecast-missing">
+        {`${planState.missing.join(', ')}을(를) 채우면 계산합니다.`}
+      </p>
+    ) : null
   return (
     <div className="read forecast-read" data-testid="forecast-readout" aria-live="polite">
       <div className="read__who">
@@ -165,45 +179,30 @@ function Readout({ planState, view, endAge }: { planState: PlanState; view: Fore
           paragraphs={[
             '끝 나이가 되는 생일까지 매달 나갈 돈을 쓸 수 있는 자산과 소득으로 감당한 경로의 비율입니다.',
             '95% 구간은 경로 수(5,000개)에서 오는 오차만 담습니다. 자료가 짧거나 가정이 틀려서 생기는 오차는 들어 있지 않습니다.',
-            '“기대수익률 −2%p” 값은 모든 수익률을 연 2%p 낮춰(초단기 국채 SGOV 제외) 같은 경로로 다시 계산한 것입니다.',
+            '“기대수익률 −2%p” 값은 기대수익률 조정에서 2를 더 빼고(초단기 국채 SGOV 제외) 같은 경로로 다시 계산한 것입니다.',
           ]}
         />
-        {result ? <span className="read__period">{endAge}세까지</span> : null}
+        {view.computing && last ? <span className="read__period">계산하는 중</span> : last ? <span className="read__period">{last.plan.endAge}세까지</span> : null}
       </div>
-      {view.error !== null ? (
-        <p className="forecast-read__problem" role="alert" data-testid="forecast-error">
-          <StatusIcon kind="critical" /> {view.error}
-        </p>
-      ) : failure ? (
-        <p className="forecast-read__problem" role="alert" data-testid="forecast-failure">
-          <StatusIcon kind="critical" /> {failure.message}
-        </p>
-      ) : planState.status === 'invalid' ? (
-        <p className="forecast-read__problem" role="alert" data-testid="forecast-invalid">
-          <StatusIcon kind="warning" /> {planState.message}
-        </p>
-      ) : planState.status === 'incomplete' ? (
-        <p className="read__none" data-testid="forecast-missing">
-          {`${planState.missing.join(', ')}을(를) 채우면 계산합니다.`}
-        </p>
-      ) : result ? (
+      {problem}
+      {last ? (
         <dl className="read__cells forecast-read__cells">
           <div className="read__cell">
             <dt className="read__label">입력한 가정</dt>
             <dd className="read__value" data-testid="forecast-success">
-              {probabilityText(result.base.main.success)}
+              {probabilityText(last.result.base.main.success)}
             </dd>
-            <dd className="forecast-read__detail">{intervalText(result.base.main.success)}</dd>
+            <dd className="forecast-read__detail">{intervalText(last.result.base.main.success)}</dd>
           </div>
           <div className="read__cell">
             <dt className="read__label">기대수익률 −2%p</dt>
             <dd className="read__value" data-testid="forecast-lowered">
-              {probabilityText(result.base.lowered.success)}
+              {probabilityText(last.result.base.lowered.success)}
             </dd>
-            <dd className="forecast-read__detail">{intervalText(result.base.lowered.success)}</dd>
+            <dd className="forecast-read__detail">{intervalText(last.result.base.lowered.success)}</dd>
           </div>
         </dl>
-      ) : (
+      ) : problem ? null : (
         <p className="read__none" role="status" data-testid="forecast-computing">
           계산하는 중입니다.
         </p>
@@ -308,40 +307,51 @@ function Inputs({ form, onChange, lab, tickerOf }: { form: ForecastForm; onChang
           value={form.returnAdjustPct}
           onCommit={(v) => onChange({ returnAdjustPct: v })}
           testId="fc-adjust"
-          help={{ title: '기대수익률 조정', paragraphs: ['과거에서 뽑은 수익률에 연 %p를 더하거나 뺍니다. 초단기 국채(SGOV)에는 적용하지 않습니다.'] }}
+          help={{ title: '기대수익률 조정', paragraphs: ['과거에서 뽑은 수익률에 연 배수로 곱합니다. 연 8%에서 −2를 넣으면 6%가 아니라 5.84%가 됩니다. 초단기 국채(SGOV)에는 적용하지 않습니다.'] }}
         />
       </section>
     </>
   )
 }
 
+/** What the screen has to say about reading the numbers (CONTRACT 10.19); these stay visible. */
 const LIMITS = [
-  '자료보다 나쁜 시장 환경은 만들지 못합니다. 30년이 넘는 전망에는 같은 달이 여러 번 나옵니다.',
-  '12개월씩 이어 뽑으므로 1년 넘게 이어진 하락은 통째로 되풀이되지 않습니다.',
-  '자료 기간의 평균 수익률과 원/달러의 평균 변화가 앞으로도 되풀이된다고 봅니다.',
-  '2006년 이전 QLD는 합성 자료라 낙관적일 수 있습니다.',
+  '자료보다 나쁜 시장 환경은 만들지 못합니다. 30년이 넘는 경로에는 같은 달이 여러 번 나오고, 자료의 끝에서 처음으로 이어 뽑는 자리는 실제로 이어진 적이 없습니다.',
+  '2000년대 초의 대체·합성 구간도 재료에 들어 있습니다. 2006년 이전 QLD는 합성이고 낙관적일 가능성이 높습니다.',
+  '자료 기간의 평균 수익률과 원/달러의 평균 변화가 되풀이된다고 봅니다. 원화가 약해진 기간이면 그만큼 원화 수익률이 높게 나옵니다.',
+  '12개월씩 끊어 뽑으므로 1년 넘게 이어진 하락은 통째로 되풀이되지 않습니다.',
+  '초단기 국채(SGOV)는 낮추지 않으므로 비중이 크면 −2%p 결과가 덜 나빠 보입니다.',
   '거래비용, 호가 차이, 환전 비용과 세금은 계산하지 않습니다.',
-  '분배금은 받은 자산에 곧바로 재투자하고, 돈이 모자라면 팔아 씁니다. 리밸런싱은 월말에만 합니다.',
-  '데이터가 갱신되면 같은 입력의 결과도 조금 바뀝니다.',
 ]
 
-function Details({ outcome, points, weights, unit }: { outcome: ForecastOutcome | null; points: readonly ChartPoint[]; weights: Record<string, number>; unit: Unit }) {
-  const result = outcome?.status === 'ok' ? outcome : null
+const METHOD = [
+  '분배금은 받은 자산에 곧바로 재투자하고, 돈이 모자라면 팔아 씁니다. 리밸런싱은 월말에만 합니다.',
+  '데이터가 갱신되면 뽑는 달이 달라져 같은 입력의 결과도 조금 바뀝니다.',
+]
+
+function Details({ last, points, unit }: { last: ForecastView['last']; points: readonly ChartPoint[]; unit: Unit }) {
+  const result = last?.result ?? null
   const table = result ? forecastTable(points) : null
+  const growth = last?.plan.assets[0]?.growth
   return (
     <>
       <section className="plate panel" aria-label="재료와 한계" data-testid="forecast-limits">
         <h2 className="panel__title">
           재료와 한계
-          <HelpTip title="재료와 한계" paragraphs={LIMITS} />
+          <HelpTip title="계산 방법" paragraphs={METHOD} />
         </h2>
         <p className="note">{result ? materialText(result.material) : '미국 자산 중심의 약 27년 자료(2000년부터)를 다시 뽑아 계산합니다.'}</p>
+        <ul className="note forecast-limits">
+          {LIMITS.map((limit) => (
+            <li key={limit}>{limit}</li>
+          ))}
+        </ul>
         {result?.base.warnings.map((warning) => (
           <p key={warning.code} className="note forecast-warning">
             <StatusIcon kind="warning" /> {warning.message}
           </p>
         ))}
-        {result && nothingToLower(weights) ? <p className="note">낮출 자산이 없어 −2%p 결과가 입력한 가정과 같습니다.</p> : null}
+        {growth?.kind === 'portfolio' && nothingToLower(growth.weights) ? <p className="note">낮출 자산이 없습니다. −2%p 결과가 입력한 가정과 같습니다.</p> : null}
       </section>
       {table ? (
         <section className="plate panel" aria-label="나이별 결과">
