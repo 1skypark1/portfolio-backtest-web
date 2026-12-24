@@ -81,11 +81,27 @@ export interface ForecastForm {
 
 export const FORECAST_OPTIONS = { paths: 5000, seed: 20261224 }
 
-/** Ids are unique within their own list (CONTRACT 10.4): the number after the highest one in use. */
-export function nextId(prefix: string, items: readonly { id: string }[]): string {
-  const used = items.map((item) => (item.id.startsWith(prefix) ? Number(item.id.slice(prefix.length)) : 0))
-  return `${prefix}${Math.max(0, ...used.filter(Number.isFinite)) + 1}`
+/**
+ * Gives ids that are not in `taken` and adds each to it, counting on from the highest ordinary number there. A number too
+ * large to count with (an id written by hand) is left out of the counting; `taken` still keeps it from being given.
+ */
+export function idGiver(prefix: string, taken: Set<string>): () => string {
+  let last = 0
+  for (const id of taken) {
+    const digits = id.startsWith(prefix) ? id.slice(prefix.length) : ''
+    if (/^\d{1,9}$/.test(digits)) last = Math.max(last, Number(digits))
+  }
+  return () => {
+    let id: string
+    do id = `${prefix}${(last += 1)}`
+    while (taken.has(id))
+    taken.add(id)
+    return id
+  }
 }
+
+/** Ids are unique within their own list (CONTRACT 10.4). */
+export const nextId = (prefix: string, items: readonly { id: string }[]): string => idGiver(prefix, new Set(items.map((item) => item.id)))()
 
 const START: BoundDraft = { mode: 'none', age: null }
 

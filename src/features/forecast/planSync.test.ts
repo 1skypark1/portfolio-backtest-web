@@ -2,9 +2,10 @@
 // The amounts are made up.
 
 import { describe, expect, it } from 'vitest'
-import { documentText } from './planDocument'
+import { documentText, isPristine } from './planDocument'
 import { EMPTY_FORM, type ForecastForm } from './planModel'
 import { canSave, deletable, initialState, isDirty, isSaved, isUnsure, replaceNeedsAsking, step, type Request, type SyncEvent, type SyncState } from './planSync'
+import { noteText, saveStatus } from './saveText'
 
 const MONTH = '2026-12'
 const cash = (cashKrw: number): ForecastForm => ({ ...EMPTY_FORM, asOf: MONTH, cashKrw })
@@ -370,11 +371,11 @@ describe('what a late or lost write leaves behind', () => {
     s.send({ type: 'check' })
     const plan = { ...(planOf(100) as Record<string, unknown>), inflationPct: 'x' }
     s.send({ type: 'got', id: s.last().id, snapshot: { version: 5, plan } })
-    expect(s.state.note).toEqual({ kind: 'loaded', paths: ['inflationPct'] })
+    expect(s.state.unread).toEqual(['inflationPct'])
     s.type(101)
     s.send({ type: 'check' })
     s.send({ type: 'got', id: s.last().id, snapshot: { version: 5, plan } })
-    expect(s.state.note).toEqual({ kind: 'loaded', paths: ['inflationPct'] })
+    expect(s.state.unread).toEqual(['inflationPct'])
   })
 })
 
@@ -397,7 +398,7 @@ describe('a stored document that is not opened', () => {
     const s = screen()
     s.send({ type: 'check' })
     s.send({ type: 'got', id: s.last().id, snapshot: { version: 4, plan: { ...(planOf(1) as object), currentAge: 'x' } } })
-    expect([s.state.note, isSaved(s.state), canSave(s.state)]).toEqual([{ kind: 'loaded', paths: ['currentAge'] }, false, true])
+    expect([s.state.unread, isSaved(s.state), canSave(s.state)]).toEqual([['currentAge'], false, true])
   })
 
   it('a file the gateway cannot read stops saving', () => {
@@ -421,5 +422,284 @@ describe('importing', () => {
     s.send({ type: 'importRefused', reason: 'newer', paths: [] })
     expect(s.state.form).toBe(before)
     expect(isSaved(s.state)).toBe(true)
+  })
+})
+
+describe('the session ending', () => {
+  /** Shown again after a logout elsewhere: the screen reads the gateway and is told there is no session. */
+  const shownWithoutSession = (s: ReturnType<typeof screen>) => {
+    s.send({ type: 'check' })
+    return s.fail(401, 'SESSION_REQUIRED')
+  }
+  const cleared = (state: SyncState) => [isPristine(state.form), state.base, state.other]
+
+  it('removes a plan the gateway holds as it is on screen, and says so', () => {
+    const s = inStep()
+    const generation = s.state.generation
+    shownWithoutSession(s)
+    expect(cleared(s.state)).toEqual([true, null, null])
+    expect([s.state.link, s.state.generation, s.state.wipes]).toEqual(['expired', generation + 1, 1])
+    expect(saveStatus(s.state).text).toContain('화면에서 지웠습니다')
+    expect(saveStatus(s.state).text).not.toContain('그대로')
+    // read again after the next login
+    s.send({ type: 'check' })
+    s.got(5, 100)
+    expect([cashOf(s), isSaved(s.state)]).toEqual([100, true])
+  })
+
+  it('keeps an unsaved change, and says it is not saved', () => {
+    const s = inStep()
+    s.type(150)
+    shownWithoutSession(s)
+    expect([cashOf(s), s.state.wipes]).toEqual([150, 0])
+    expect(saveStatus(s.state).text).toMatch(/저장되지 않습니다.*그대로/)
+  })
+
+  it('keeps what is on screen while a write may or may not have arrived', () => {
+    const save = inStep()
+    save.type(150)
+    save.send({ type: 'save' })
+    save.fail(0, 'timeout')
+    save.type(100)
+    save.fail(401, 'SESSION_REQUIRED')
+    expect(cashOf(save)).toBe(100)
+    expect(saveStatus(save.state).text).toContain('확인하지 못했습니다')
+
+    const gone = inStep()
+    gone.send({ type: 'delete' })
+    gone.fail(0, 'timeout')
+    gone.fail(401, 'SESSION_REQUIRED')
+    expect(cashOf(gone)).toBe(100)
+  })
+
+  it('keeps the last copy of a plan another device deleted or replaced', () => {
+    const s = inStep()
+    s.send({ type: 'check' })
+    s.got(0, null)
+    shownWithoutSession(s)
+    expect(cashOf(s)).toBe(100)
+  })
+
+  it('keeps the screen once a refused write has said the gateway moved on', () => {
+    const s = inStep()
+    s.type(150)
+    s.send({ type: 'save' })
+    s.type(100)
+    s.fail(409, 'version-conflict')
+    s.fail(401, 'SESSION_REQUIRED')
+    expect(cashOf(s)).toBe(100)
+    shownWithoutSession(s)
+    expect(cashOf(s)).toBe(100)
+  })
+
+  it('removes a value typed back to the saved one while a save was refused for the session', () => {
+    const s = inStep()
+    s.type(150)
+    s.send({ type: 'save' })
+    s.type(100)
+    s.fail(401, 'SESSION_REQUIRED')
+    expect(cleared(s.state)).toEqual([true, null, null])
+  })
+
+  it('keeps what is typed afterwards, and no longer says it removed anything', () => {
+    const s = inStep()
+    shownWithoutSession(s)
+    s.type(7)
+    shownWithoutSession(s)
+    expect(cashOf(s)).toBe(7)
+    expect(saveStatus(s.state).text).toContain('그대로')
+  })
+
+  it('forgets the unanswered first saves with the rest', () => {
+    const s = screen(cash(11))
+    s.send({ type: 'check' })
+    s.got(0, null)
+    s.send({ type: 'save' })
+    s.fail(0, 'timeout')
+    s.got(0, null)
+    s.send({ type: 'save' })
+    s.saved(8)
+    shownWithoutSession(s)
+    expect([s.state.firsts, s.state.pending]).toEqual([[], []])
+    expect(JSON.stringify(s.state)).not.toContain('"amountKrw":11')
+  })
+})
+
+describe('what an unanswered write can explain: only the step from the version the gateway was last seen at', () => {
+  /** Nothing stored, a first save of 11 that got no answer. */
+  function lostFirst() {
+    const s = screen(cash(11))
+    s.send({ type: 'check' })
+    s.got(0, null)
+    s.send({ type: 'save' })
+    s.fail(0, 'timeout')
+    return s
+  }
+
+  it('not once another device’s content was seen instead of nothing', () => {
+    const s = lostFirst()
+    // it had arrived, and another device saved over it before the read
+    s.got(9, 200)
+    expect(s.state.other?.version).toBe(9)
+    s.type(12)
+    s.send({ type: 'check' })
+    s.got(10, 11)
+    expect([s.state.other?.version, canSave(s.state)]).toEqual([10, false])
+  })
+
+  it('once: a first save seen to arrive through 다시 저장 is not expected a second time', () => {
+    const s = inStep(11)
+    s.send({ type: 'check' })
+    s.got(0, null)
+    s.send({ type: 'overwrite' })
+    s.fail(0, 'timeout')
+    s.got(8, 11)
+    expect([s.state.firsts, isSaved(s.state)]).toEqual([[], true])
+    s.send({ type: 'delete' })
+    s.send({ type: 'deleted', id: s.last().id })
+    s.type(12)
+    s.send({ type: 'check' })
+    s.got(10, 11)
+    expect([s.state.other?.version, canSave(s.state)]).toEqual([10, false])
+  })
+
+  it('one of two equal first saves arriving leaves the other on its way', () => {
+    const s = lostFirst()
+    s.got(0, null)
+    s.send({ type: 'save' })
+    s.fail(0, 'timeout')
+    s.got(8, 11)
+    s.send({ type: 'delete' })
+    s.send({ type: 'deleted', id: s.last().id })
+    expect(isUnsure(s.state)).toBe(true)
+  })
+})
+
+describe('an open question is only answered by the owner', () => {
+  it('a later read does not replace the last copy after a delete elsewhere', () => {
+    const s = inStep()
+    s.send({ type: 'check' })
+    s.got(0, null)
+    s.send({ type: 'check' })
+    s.got(12, 200)
+    expect([cashOf(s), s.state.other?.version]).toEqual([100, 12])
+  })
+})
+
+describe('a failure while there is a choice or a locked document', () => {
+  it('is said with the conflict', () => {
+    const s = inStep()
+    s.send({ type: 'check' })
+    s.type(150)
+    s.got(9, 200)
+    s.send({ type: 'overwrite' })
+    s.fail(413, 'plan-too-large')
+    expect(saveStatus(s.state).text).toContain('다른 기기에서 바뀌었습니다')
+    expect(saveStatus(s.state).text).toContain('32 KiB')
+  })
+
+  it('is said with the locked document', () => {
+    const s = screen()
+    s.send({ type: 'check' })
+    s.send({ type: 'got', id: s.last().id, snapshot: { version: 3, plan: { kind: 'life-plan', schemaVersion: 2 } } })
+    s.send({ type: 'delete' })
+    s.fail(400, 'invalid_version')
+    expect(saveStatus(s.state).text).toContain('지우지 못했습니다(invalid_version)')
+  })
+})
+
+describe('a first save that may still arrive after a delete', () => {
+  /** A lost first save of 11, saved again, then deleted. */
+  function deletedWithOneOnItsWay() {
+    const s = screen(cash(11))
+    s.send({ type: 'check' })
+    s.got(0, null)
+    s.send({ type: 'save' })
+    s.fail(0, 'timeout')
+    s.got(0, null)
+    s.send({ type: 'save' })
+    s.saved(8)
+    s.send({ type: 'delete' })
+    s.send({ type: 'deleted', id: s.last().id })
+    return s
+  }
+  const saidAll = (s: { state: SyncState }) => `${saveStatus(s.state).text} ${noteText(s.state.note) ?? ''}`
+
+  it('is not called deleted, saving is not suggested, and reading again is', () => {
+    const s = deletedWithOneOnItsWay()
+    expect(saidAll(s)).not.toContain('지웠습니다')
+    expect(saidAll(s)).not.toContain('저장을 눌러')
+    expect(saidAll(s)).toContain('다시 확인')
+    s.send({ type: 'check' })
+    s.got(0, null)
+    expect(saidAll(s)).not.toContain('지웠습니다')
+    expect(saidAll(s)).toContain('다시 확인')
+  })
+
+  it('says the plan came back when it did', () => {
+    const s = deletedWithOneOnItsWay()
+    s.send({ type: 'check' })
+    s.got(9, 11)
+    expect(saidAll(s)).toContain('다시 생겼습니다')
+    expect(deletable(s.state)).toBe(9)
+  })
+
+  it('a delete noticed from another device is said with the same caution', () => {
+    const s = screen(cash(11))
+    s.send({ type: 'check' })
+    s.got(0, null)
+    s.send({ type: 'save' })
+    s.fail(0, 'timeout')
+    s.got(0, null)
+    s.send({ type: 'save' })
+    s.saved(8)
+    s.send({ type: 'check' })
+    s.got(0, null)
+    expect(saidAll(s)).toContain('다시 생길 수 있습니다')
+  })
+
+  it('a delete with nothing on its way says it is deleted', () => {
+    const s = inStep()
+    s.send({ type: 'delete' })
+    s.send({ type: 'deleted', id: s.last().id })
+    expect(saidAll(s)).toContain('지웠습니다')
+    expect(saidAll(s)).not.toContain('다시 생길')
+  })
+})
+
+describe('the cells a load could not read stay named until the plan is saved or replaced', () => {
+  function loadedWithAWrongCell() {
+    const s = screen()
+    const broken = { ...(planOf(100) as object), inflationPct: 'two' }
+    s.send({ type: 'check' })
+    s.send({ type: 'got', id: s.last().id, snapshot: { version: 5, plan: broken } })
+    return s
+  }
+
+  it('through a save that failed, a lost one, and a refused import', () => {
+    const s = loadedWithAWrongCell()
+    s.send({ type: 'save' })
+    s.fail(413, 'plan-too-large')
+    expect(s.state.unread).toEqual(['inflationPct'])
+    s.send({ type: 'save' })
+    s.fail(0, 'timeout')
+    s.send({ type: 'got', id: s.last().id, snapshot: { version: 5, plan: { ...(planOf(100) as object), inflationPct: 'two' } } })
+    expect(s.state.unread).toEqual(['inflationPct'])
+    s.send({ type: 'importRefused', reason: 'newer', paths: [] })
+    expect(s.state.unread).toEqual(['inflationPct'])
+  })
+
+  it('and not after the save arrived, answered or not', () => {
+    const answered = loadedWithAWrongCell()
+    answered.send({ type: 'save' })
+    answered.saved(6)
+    expect(answered.state.unread).toEqual([])
+
+    const lost = loadedWithAWrongCell()
+    lost.send({ type: 'save' })
+    const put = lost.last()
+    lost.fail(0, 'timeout')
+    lost.send({ type: 'got', id: lost.last().id, snapshot: { version: 6, plan: JSON.parse(put.type === 'put' ? put.body : 'null') } })
+    expect(lost.state.unread).toEqual([])
   })
 })

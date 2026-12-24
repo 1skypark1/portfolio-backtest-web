@@ -11,8 +11,8 @@ import type { Bounds, RebalanceRule } from '../../engine/types'
 import {
   DEFAULT_INCOME_NAMES,
   EMPTY_FORM,
+  idGiver,
   newAsset,
-  nextId,
   type AssetDraft,
   type BoundDraft,
   type FlowDraft,
@@ -23,13 +23,15 @@ import {
 
 export const SCHEMA_VERSION = 1
 
-/** Far above what the gateway takes (32 KiB); only keeps a wrong file from being parsed. */
-export const MAX_FILE_SIZE = 256 * 1024
+/** The largest plan the gateway takes (§8.12 W8); a larger file is not read. */
+export const MAX_PLAN_BYTES = 32 * 1024
+
+export const isTooLarge = (text: string): boolean => new TextEncoder().encode(text).length > MAX_PLAN_BYTES
 
 /** A portfolio's name is not part of the document, so a loaded one is called this. */
 export const LOADED_PORTFOLIO_NAME = '저장한 비중'
 
-export type Refusal = 'not-a-plan' | 'newer' | 'unsupported'
+export type Refusal = 'not-a-plan' | 'newer' | 'unsupported' | 'too-large'
 
 export type ReadOutcome = { kind: 'form'; form: ForecastForm; paths: string[] } | { kind: 'refused'; reason: Refusal; paths: string[] }
 
@@ -199,22 +201,27 @@ function bound(r: Reader, o: Obj, path: string, key: 'from' | 'to'): BoundDraft 
   return { mode: 'age', age: null }
 }
 
-function list<T extends { id: string }>(r: Reader, root: Obj, key: string, prefix: string, read: (value: unknown, path: string) => T | null): T[] {
+/** `named` are ids the document uses outside the list, which a given id must not take either. */
+function list<T extends { id: string }>(r: Reader, root: Obj, key: string, prefix: string, read: (value: unknown, path: string) => T | null, named: unknown[] = []): T[] {
   const value = root[key]
   if (!Array.isArray(value)) {
     r.wrong.push(key)
     return []
   }
+  const written = [...named, ...value.map((entry: unknown) => (isObj(entry) ? entry.id : undefined))]
+  const give = idGiver(prefix, new Set(written.filter((id): id is string => typeof id === 'string')))
+  const used = new Set<string>()
   const items: T[] = []
   value.forEach((entry, index) => {
     const path = `${key}[${index}]`
     const item = read(entry, path)
     if (!item) return
     // The form edits by id, so each item needs one of its own.
-    if (!ID.test(item.id) || items.some((other) => other.id === item.id)) {
+    if (!ID.test(item.id) || used.has(item.id)) {
       r.wrong.push(`${path}.id`)
-      item.id = nextId(prefix, items)
+      item.id = give()
     }
+    used.add(item.id)
     items.push(item)
   })
   return items
@@ -372,7 +379,7 @@ export function readDocument(value: unknown): ReadOutcome {
     form.cashKrw = maybeNumber(r, cash, 'cash', 'amountKrw')
     form.cashRatePct = number(r, cash, 'cash', 'annualRatePct', EMPTY_FORM.cashRatePct)
   }
-  form.assets = list(r, value, 'assets', 'a', (entry, path) => readAsset(r, entry, path))
+  form.assets = list(r, value, 'assets', 'a', (entry, path) => readAsset(r, entry, path), [value.surplusAssetId])
   if ('surplusAssetId' in value) {
     if (form.assets.some((a) => a.id === value.surplusAssetId && a.kind === 'investment')) form.surplusAssetId = value.surplusAssetId as string
     else r.wrong.push('surplusAssetId')
@@ -395,7 +402,7 @@ export function readDocument(value: unknown): ReadOutcome {
 /** A file the owner picked. A parse error is reported without its message, which would quote the content. */
 export function parseDocumentText(source: string): ReadOutcome {
   const notAPlan: ReadOutcome = { kind: 'refused', reason: 'not-a-plan', paths: [] }
-  if (source.length > MAX_FILE_SIZE) return notAPlan
+  if (isTooLarge(source)) return { kind: 'refused', reason: 'too-large', paths: [] }
   let value: unknown
   try {
     value = JSON.parse(source)

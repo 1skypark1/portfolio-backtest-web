@@ -195,6 +195,16 @@ test('two devices: a change elsewhere stops the save, and the owner loads or ove
   }, link.slice(link.indexOf('#')))
   expect(shared).toContain('portfolios')
   for (const secret of SECRETS) expect(shared).not.toContain(secret)
+
+  // a delete question does not carry over to a plan it was not asked about
+  await phone.page.getByTestId('tab-forecast').click()
+  await phone.page.getByTestId('fc-delete').click()
+  await type(mac.page, 'fc-asset-a1-amount', '666666666')
+  await save(mac.page)
+  await phone.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(amount(phone.page)).toHaveValue('666,666,666')
+  await expect(phone.page.getByTestId('forecast-delete-confirm')).toHaveCount(0)
+  expect(gateway.savedPlan()).toContain('666666666')
   await expectNothingKept(phone)
   await expectNothingKept(mac)
 })
@@ -255,6 +265,60 @@ test('a save with no answer, an edit during a save and an ended session lose not
   await expectNothingKept(one)
 })
 
+/** Everything the forecast screen shows or holds in its fields. */
+const onScreen = (page: Page) =>
+  page.getByTestId('forecast').evaluate((root) => [root.textContent ?? '', ...Array.from(root.querySelectorAll('input'), (input) => input.value)].join('\n'))
+
+async function logOut(page: Page): Promise<void> {
+  await page.getByTestId('tab-home').click()
+  await page.getByTestId('logout').click()
+  await expect(page.getByTestId('login')).toBeVisible()
+}
+
+async function exported(page: Page): Promise<string> {
+  const waiting = page.waitForEvent('download')
+  await page.getByTestId('fc-export').click()
+  const stream = await (await waiting).createReadStream()
+  let text = ''
+  for await (const chunk of stream) text += String(chunk)
+  return text
+}
+
+test('logging out takes a saved plan off the forecast screen, and leaves an unsaved change', async () => {
+  const one = await device()
+  await logIn(one.page)
+  await openForecast(one.page)
+  await fillPlan(one.page)
+  await successLine(one.page)
+  await save(one.page)
+
+  await logOut(one.page)
+  await openForecast(one.page)
+  await expect(status(one.page)).toContainText('화면에서 지웠습니다')
+  await expect(amount(one.page)).toHaveValue('')
+  // the figures computed from it go too
+  await expect(one.page.getByTestId('forecast-success')).toHaveCount(0)
+  await expect(one.page.getByTestId('forecast-table')).toHaveCount(0)
+  const left = `${await onScreen(one.page)}\n${await exported(one.page)}`
+  for (const secret of SECRETS) expect(left).not.toContain(secret)
+  expect(gateway.savedPlan()).toContain(ASSET)
+
+  await one.page.getByTestId('fc-login').click()
+  await one.page.getByTestId('login-button').click()
+  await expect(one.page.getByTestId('login')).toHaveCount(0)
+  await openForecast(one.page)
+  await expect(amount(one.page)).toHaveValue('123,456,789')
+  await expect(status(one.page)).toHaveText('저장됨')
+
+  await type(one.page, 'fc-asset-a1-amount', '222222222')
+  await logOut(one.page)
+  await openForecast(one.page)
+  await expect(status(one.page)).toContainText('저장되지 않습니다')
+  await expect(status(one.page)).toContainText('그대로')
+  await expect(amount(one.page)).toHaveValue('222,222,222')
+  await expectNothingKept(one)
+})
+
 test('deleting asks once and leaves nothing on the gateway', async () => {
   const one = await device()
   await logIn(one.page)
@@ -296,6 +360,7 @@ test('an exported file imports to the same result, and a wrong or newer file cha
     ['newer.json', '{"kind":"life-plan","schemaVersion":99}', '더 새로운 앱'],
     ['other.json', `{"cash":${ASSET}}`, '인생 계획이 아닙니다'],
     ['broken.json', `{"kind":"life-plan",${LIVING}`, '인생 계획이 아닙니다'],
+    ['large.json', `{"kind":"life-plan","schemaVersion":1}${' '.repeat(32 * 1024)}`, '32 KiB'],
   ] as const) {
     await other.page.getByTestId('fc-import').setInputFiles(file(name, text))
     await expect(other.page.getByTestId('forecast-save-note')).toContainText(reason)

@@ -1,11 +1,15 @@
 // Every order of clicks, answers, time-outs, session changes and another device's writes, within small bounds, against a
 // model of the gateway (life_plan.rs: a version per save, 0 for nothing saved, a write refused when its number is not the
 // current one). The plan is reduced to one number, the cash amount.
+//
+// The invariants are judged by what the model knows, not by the state's own memory: the version the screen last heard of
+// (`observed`) and the writes it was never answered for (`unanswered`).
 
 import { describe, expect, it } from 'vitest'
 import { documentText, isPristine } from './planDocument'
 import { EMPTY_FORM } from './planModel'
 import { canSave, deletable, initialState, isSaved, localText, isUnsure, step, type Request, type SyncEvent, type SyncState } from './planSync'
+import { noteText, saveStatus } from './saveText'
 
 const MONTH = '2026-12'
 /** 0 is the untouched form. */
@@ -17,8 +21,16 @@ type Answer = { status: number } | { version: number; text: string | null } | { 
 interface World {
   client: SyncState
   server: { version: number; text: string | null }
-  /** Who wrote each version, and what. */
-  history: Record<number, { by: 'client' | 'other'; text: string }>
+  /** Who wrote each version, and what; `id` is the client's request. */
+  history: Record<number, { by: 'client' | 'other'; text: string; id?: number }>
+  /** The version of the last answer that reached the screen; 0 for nothing saved. */
+  observed: number
+  /** A write was refused for its version and the gateway has not been read since: it no longer holds what the screen had. */
+  moved: boolean
+  /** The screen has heard that a saved plan was gone. */
+  sawGone: boolean
+  /** Writes sent and not answered for: neither known to have been taken nor refused. `text` null is a delete. */
+  unanswered: { id: number; base: number; text: string | null }[]
   counter: number
   session: boolean
   /** Requests on their way: not yet handled by the gateway (`answer` null), or handled and not yet delivered. */
@@ -34,17 +46,36 @@ interface Bounds {
 }
 
 const CHOICES = [0, 1, 2]
-/** Deeper bounds (two writes by the other device, or six requests) take minutes; they were run once by hand. */
-const BOUNDS: Bounds = { others: 1, requests: 4, inFlight: 2 }
+/** Deeper bounds take minutes: PBL_EXPLORE=others,requests runs every start with them (by hand). */
+const DEEPER = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.PBL_EXPLORE?.split(',').map(Number)
+const BOUNDS: Bounds = { others: DEEPER?.[0] ?? 1, requests: DEEPER?.[1] ?? 4, inFlight: 2 }
+const TIMEOUT_MS = DEEPER ? 3_600_000 : 120_000
 
-function handle(w: World, request: Request): [World, Answer] {
+type InFlight = World['net'][number]
+
+/** A request that has not been handled and that the gateway would still take. */
+const canArrive = (n: InFlight) => n.answer === null
+
+/**
+ * The gateway refuses a request that carries an ended session, however late it comes, so what is still on its way is
+ * answered when the session ends: 401, which may be delivered late or not at all.
+ */
+function endSession(w: World): World {
+  const net = w.net.flatMap((n) => (n.answer !== null ? [n] : w.client.op?.id === n.request.id ? [{ ...n, answer: { status: 401 } }] : []))
+  return { ...w, session: false, net }
+}
+
+/** Another device saving the very same content looks like a write of the screen's having arrived: not to be told apart. */
+const lookedArrived = (w: World, body: string) => Object.values(w.history).some((h) => h.by === 'other' && h.text === body)
+
+function handle(w: World, { request }: InFlight): [World, Answer] {
   if (!w.session) return [w, { status: 401 }]
   if (request.type === 'get') return [w, { version: w.server.version, text: w.server.text }]
   if (request.version !== w.server.version) return [w, { status: 409 }]
   if (request.type === 'delete') return [{ ...w, server: { version: 0, text: null } }, 'deleted']
   const version = w.counter + 1
   return [
-    { ...w, counter: version, server: { version, text: request.body }, history: { ...w.history, [version]: { by: 'client', text: request.body } } },
+    { ...w, counter: version, server: { version, text: request.body }, history: { ...w.history, [version]: { by: 'client', text: request.body, id: request.id } } },
     { saved: version },
   ]
 }
@@ -67,16 +98,56 @@ function apply(w: World, event: SyncEvent, trail: () => string): World {
     throw new Error(`${what}\n${trail()}`)
   }
 
-  // 1. What was typed is replaced only when there was nothing of its own in it, or the owner asked.
+  // What the answer told the screen, and which unanswered write it shows to have arrived.
+  let { observed, sawGone, unanswered, moved } = w
+  if (event.type === 'failed' && event.failure.status === 409) moved = true
+  if (before.op?.id === ('id' in event ? event.id : undefined) && (event.type === 'got' || event.type === 'saved' || event.type === 'deleted')) moved = false
+  if (event.type === 'saved' || event.type === 'deleted' || (event.type === 'failed' && event.failure.status === 409)) unanswered = unanswered.filter((u) => u.id !== event.id)
+  let explained = false
+  if (event.type === 'got' && before.op?.id === event.id) {
+    const version = event.snapshot.version
+    if (version !== observed && version !== 0) {
+      const stored = w.history[version]!
+      // a write explains new content only if the gateway could still have been where the screen last saw it; it arrives once
+      const found = unanswered.find((u) => (stored.by === 'client' ? u.id === stored.id : u.text === stored.text && u.base === observed))
+      explained = found !== undefined && found.base === observed
+      if (found) unanswered = unanswered.filter((u) => u !== found)
+    }
+    sawGone ||= version === 0 && observed > 0
+    observed = version
+  }
+  if (event.type === 'saved' && before.op?.id === event.id) observed = event.version
+  if (event.type === 'deleted' && before.op?.id === event.id) {
+    observed = 0
+    sawGone = true
+  }
+  // versions never come back, 0 apart: a write naming an older one can explain nothing any more
+  unanswered = unanswered.filter((u) => u.base === 0 || u.base >= observed)
+  if (request && request.type !== 'get') unanswered = [...unanswered, { id: request.id, base: request.version, text: request.type === 'put' ? request.body : null }]
+
+  // 1. What was typed is replaced only when there was nothing of its own in it, or the owner asked. Once the owner has been
+  // asked to choose, what is on screen may be the last copy.
   if (event.type !== 'edit' && event.type !== 'replace' && localText(after) !== localText(before)) {
     const asked = before.op?.kind === 'take' && before.op.text === localText(before)
     const untouched = isPristine(before.form) && (before.base === null || before.base.text === null)
-    const saved = before.base !== null && before.base.text === localText(before)
-    if (!asked && !untouched && !saved) fail('typed values replaced without a choice')
+    const saved = before.base !== null && before.other === null && w.history[before.base.version]?.text === localText(before)
+    const removed = event.type === 'failed' && event.failure.status === 401 && w.history[observed]?.text === localText(before)
+    if (!asked && !untouched && !saved && !removed) fail('typed values replaced without a choice')
   }
-  // 2. Another device's content never becomes what the screen is based on while the screen shows something else.
+  // 2. Another device's content never becomes what the screen is based on while the screen shows something else, unless an
+  // unanswered write of the screen's could have left that very content.
   if (after.base && after.base.text !== null && after.base.version !== before.base?.version && w.history[after.base.version]?.by === 'other') {
-    if (after.base.text !== localText(after) && !before.pending.some((p) => p.text === after.base!.text)) fail('another device’s plan taken as the base without showing it')
+    if (after.base.text !== localText(after) && !explained) fail('another device’s plan taken as the base without showing it')
+  }
+  // 5. When the session ends, a plan the gateway holds as it is on screen does not stay there; anything else does.
+  if (event.type === 'failed' && event.failure.status === 401 && before.op?.id === event.id) {
+    const held = w.server.text === localText(before) && observed === w.server.version && unanswered.length === 0
+    const gone = isPristine(after.form) && after.base === null && after.other === null && after.pending.length === 0 && after.firsts.length === 0
+    if (held && !isPristine(before.form) && !gone) fail('a saved plan stays after the session ended')
+    // the screen forgot the plan, so what it had heard is forgotten with it
+    if (gone) [observed, sawGone, unanswered, moved] = [0, false, [], false]
+    if (localText(after) !== localText(before) && moved) fail('typed values removed after the gateway said it had moved on')
+    if (localText(after) !== localText(before) && w.net.some((n) => canArrive(n) && n.request.type !== 'get' && n.request.version === before.base?.version)) fail('typed values removed while a write could still take them away')
   }
   // 3. A write names only a version the screen was in step with, or one the owner chose to overwrite.
   if (request && request.type !== 'get') {
@@ -88,7 +159,7 @@ function apply(w: World, event: SyncEvent, trail: () => string): World {
   // 4. Every operation that begins sends its request.
   if (after.op && after.op.id !== before.op?.id && request?.id !== after.op.id) fail('an operation with no request')
 
-  return { ...w, client: after, net: request ? [...w.net, { request, answer: null }] : w.net, sent: w.sent + (request ? 1 : 0) }
+  return { ...w, client: after, net: request ? [...w.net, { request, answer: null }] : w.net, sent: w.sent + (request ? 1 : 0), observed, sawGone, unanswered, moved }
 }
 
 /** Holds in every reachable world. */
@@ -109,14 +180,17 @@ function check(w: World, trail: () => string): void {
   }
   // shown as empty and sure of it: no write of this screen's can still create a file
   if (!s.op && !s.other && s.link === 'ready' && s.base?.version === 0 && !isUnsure(s)) {
-    // Not to be told apart from it: another device saving the very same content looks like that write having arrived.
-    const lookedArrived = (body: string) => Object.values(w.history).some((h) => h.by === 'other' && h.text === body)
-    if (w.net.some((n) => n.answer === null && n.request.type === 'put' && n.request.version === 0 && !lookedArrived(n.request.body))) fail('nothing saved, but an earlier first save can still arrive')
+    if (w.net.some((n) => canArrive(n) && n.request.type === 'put' && n.request.version === 0 && !lookedArrived(w, n.request.body))) fail('nothing saved, but an earlier first save can still arrive')
+  }
+  // after a delete, while a first save of this screen's is still out: not called deleted, and saving is not suggested
+  if (!s.op && s.link === 'ready' && w.sawGone && w.observed === 0 && w.net.some((n) => canArrive(n) && n.request.type === 'put' && n.request.version === 0 && !lookedArrived(w, n.request.body))) {
+    const said = `${saveStatus(s).text} ${noteText(s.note) ?? ''}`
+    if (/지웠습니다|지워졌습니다|저장을 눌러/.test(said)) fail(`"${said}" while a first save can still arrive`)
   }
   if (!isSaved(s)) return
   const stored = w.history[s.base!.version]
   if (stored?.text !== localText(s)) fail('"저장됨" for something the gateway did not take')
-  if (w.net.some((n) => n.answer === null && n.request.type !== 'get' && n.request.version === s.base!.version)) fail('"저장됨" while an earlier write can still arrive')
+  if (w.net.some((n) => canArrive(n) && n.request.type !== 'get' && n.request.version === s.base!.version)) fail('"저장됨" while an earlier write can still arrive')
 }
 
 function moves(w: World, bounds: Bounds): [string, (trail: () => string) => World][] {
@@ -148,10 +222,10 @@ function moves(w: World, bounds: Bounds): [string, (trail: () => string) => Worl
       out.push([
         `gateway handles ${n.request.type}#${n.request.id}`,
         () => {
-          const [next, answer] = handle(w, n.request)
+          const [next, answer] = handle(w, n)
           // an answer nobody waits for any more is dropped at once
           const waited = next.client.op?.id === n.request.id
-          return { ...next, net: waited ? next.net.map((m, j) => (j === i ? { request: n.request, answer } : m)) : rest }
+          return { ...next, net: waited ? next.net.map((m, j) => (j === i ? { ...n, answer } : m)) : rest }
         },
       ])
       if (n.request.type !== 'get') {
@@ -160,9 +234,9 @@ function moves(w: World, bounds: Bounds): [string, (trail: () => string) => Worl
           out.push([
             `gateway fails ${n.request.type}#${n.request.id}${applied ? ' after writing' : ''}`,
             () => {
-              const next = applied ? handle(w, n.request)[0] : w
+              const next = applied ? handle(w, n)[0] : w
               const waited = next.client.op?.id === n.request.id
-              return { ...next, net: waited ? next.net.map((m, j) => (j === i ? { request: n.request, answer: { status: 500 } } : m)) : rest }
+              return { ...next, net: waited ? next.net.map((m, j) => (j === i ? { ...n, answer: { status: 500 } } : m)) : rest }
             },
           ])
         }
@@ -182,7 +256,7 @@ function moves(w: World, bounds: Bounds): [string, (trail: () => string) => Worl
       },
     ])
   }
-  out.push([w.session ? 'session ends' : 'log in', () => ({ ...w, session: !w.session })])
+  out.push([w.session ? 'session ends' : 'log in', () => (w.session ? endSession(w) : { ...w, session: true })])
   if (w.others < bounds.others) {
     for (const cash of [1, 2]) {
       out.push([
@@ -200,16 +274,22 @@ function moves(w: World, bounds: Bounds): [string, (trail: () => string) => Worl
 
 /** Two worlds with the same key behave the same from here on. */
 function keyOf(w: World): string {
-  const { form: f, generation: _, seq: __, note: ___, op, ...client } = w.client
+  const { form: f, generation: _, seq: __, note: ___, wipes, op, ...client } = w.client
   const current = op?.id
   return JSON.stringify([
     documentText(f, MONTH),
     client,
+    wipes > 0,
     op && { ...op, id: 0 },
     w.server,
-    w.history,
+    // of a request's number only this counts: whether the screen still waits to see that write arrive
+    Object.values(w.history).map((h) => [h.by, h.text, w.unanswered.some((u) => u.id === h.id)]),
     w.counter,
     w.session,
+    w.observed,
+    w.moved,
+    w.sawGone,
+    w.unanswered.map((u) => [u.id === current, u.base, u.text]),
     w.net.map((n) => [n.request.type, n.request.id === current, 'version' in n.request ? n.request.version : 0, 'body' in n.request ? n.request.body : '', n.answer]),
     w.others,
     w.sent,
@@ -242,6 +322,10 @@ const world = (cash: number, saved: number | null): World => ({
   client: initialState(MONTH, form(cash)),
   server: saved === null ? { version: 0, text: null } : { version: 1, text: textOf(saved) },
   history: saved === null ? {} : { 1: { by: 'other', text: textOf(saved) } },
+  observed: 0,
+  moved: false,
+  sawGone: false,
+  unanswered: [],
   counter: saved === null ? 0 : 1,
   session: true,
   net: [],
@@ -255,7 +339,7 @@ const lockedWorld = (cash: number): World => ({ ...world(cash, 1), server: { ver
 describe('every order of events', () => {
   it('a saved document that is not opened', () => {
     expect(explore(lockedWorld(2), BOUNDS)).toBeGreaterThan(1000)
-  }, 120_000)
+  }, TIMEOUT_MS)
 
 
   it.each([
@@ -269,6 +353,6 @@ describe('every order of events', () => {
       const states = explore(world(cash, saved), BOUNDS)
       expect(states).toBeGreaterThan(1000)
     },
-    120_000,
+    TIMEOUT_MS,
   )
 })

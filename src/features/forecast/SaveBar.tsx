@@ -1,12 +1,13 @@
 // Where the life plan is kept: save to the gateway, delete there, and export to or import from a file. What to offer is
 // decided by the save state (planSync.ts); the two "are you sure" steps are the only state of this component.
+// The export is the very bytes a save sends, so that a plan the gateway takes can also be imported again.
 
 import { useRef, useState, type ChangeEvent } from 'react'
 import { StatusIcon } from '../../components/controls'
 import { downloadBlob } from '../../lib/export'
-import { exportFilename, MAX_FILE_SIZE, parseDocumentText, type ReadOutcome } from './planDocument'
-import { canSave, deletable, localText, replaceNeedsAsking, type SyncEvent, type SyncState } from './planSync'
-import { noteText, saveStatus, showsUnsavedLine, UNSAVED_TEXT } from './saveText'
+import { exportFilename, isTooLarge, MAX_PLAN_BYTES, parseDocumentText, type ReadOutcome } from './planDocument'
+import { canSave, deletable, localText, mayReappear, replaceNeedsAsking, type SyncEvent, type SyncState } from './planSync'
+import { noteText, saveStatus, showsUnsavedLine, TOO_LARGE_TEXT, UNSAVED_TEXT, unreadText } from './saveText'
 
 interface Props {
   state: SyncState
@@ -17,21 +18,22 @@ interface Props {
 type Imported = Extract<ReadOutcome, { kind: 'form' }>
 
 export function SaveBar({ state, send, onLogin }: Props) {
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  // the version the delete question was asked about; it is withdrawn when that version is not the one any more
+  const [confirmDelete, setConfirmDelete] = useState<number | null>(null)
   const [imported, setImported] = useState<Imported | null>(null)
   const current = saveStatus(state)
   const note = noteText(state.note)
+  const unread = unreadText(state.unread)
   const { link, op, other } = state
   const version = deletable(state)
+  const confirming = version !== null && confirmDelete === version
   // reading a file takes a moment; what is typed meanwhile counts
   const latest = useRef(state)
   latest.current = state
   const choosing = link === 'ready' && op === null && other !== null
 
-  const exportFile = () => {
-    const text = `${JSON.stringify(JSON.parse(localText(state)), null, 2)}\n`
-    downloadBlob(new Blob([text], { type: 'application/json' }), exportFilename(new Date()))
-  }
+  const text = localText(state)
+  const exportFile = () => downloadBlob(new Blob([text], { type: 'application/json' }), exportFilename(new Date()))
 
   const replace = (outcome: Imported) => {
     setImported(null)
@@ -44,7 +46,7 @@ export function SaveBar({ state, send, onLogin }: Props) {
     input.value = ''
     if (!file) return
     setImported(null)
-    const outcome: ReadOutcome = file.size > MAX_FILE_SIZE ? { kind: 'refused', reason: 'not-a-plan', paths: [] } : parseDocumentText(await file.text())
+    const outcome: ReadOutcome = file.size > MAX_PLAN_BYTES ? { kind: 'refused', reason: 'too-large', paths: [] } : parseDocumentText(await file.text())
     if (outcome.kind === 'refused') send({ type: 'importRefused', reason: outcome.reason, paths: outcome.paths })
     // what is on screen and not known to be kept elsewhere is replaced only after a yes
     else if (replaceNeedsAsking(latest.current)) setImported(outcome)
@@ -65,6 +67,16 @@ export function SaveBar({ state, send, onLogin }: Props) {
       {note ? (
         <p className="note" data-testid="forecast-save-note" role={state.note?.kind === 'importRefused' ? 'alert' : undefined}>
           {note}
+        </p>
+      ) : null}
+      {unread ? (
+        <p className="note" data-testid="forecast-save-unread">
+          {unread}
+        </p>
+      ) : null}
+      {isTooLarge(text) ? (
+        <p className="note" data-testid="forecast-save-too-large">
+          {TOO_LARGE_TEXT}
         </p>
       ) : null}
 
@@ -91,7 +103,7 @@ export function SaveBar({ state, send, onLogin }: Props) {
             로그인
           </button>
         ) : null}
-        {link === 'offline' || link === 'broken' ? (
+        {link === 'offline' || link === 'broken' || (link === 'ready' && op === null && mayReappear(state)) ? (
           <button type="button" className="btn" data-testid="fc-recheck" onClick={() => send({ type: 'check' })}>
             다시 확인
           </button>
@@ -99,8 +111,8 @@ export function SaveBar({ state, send, onLogin }: Props) {
         <button type="button" className="btn" data-testid="fc-save" disabled={!canSave(state)} onClick={() => send({ type: 'save' })}>
           저장
         </button>
-        {version !== null && !confirmDelete ? (
-          <button type="button" className="btn btn--quiet" data-testid="fc-delete" onClick={() => setConfirmDelete(true)}>
+        {version !== null && !confirming ? (
+          <button type="button" className="btn btn--quiet" data-testid="fc-delete" onClick={() => setConfirmDelete(version)}>
             저장본 지우기
           </button>
         ) : null}
@@ -113,7 +125,7 @@ export function SaveBar({ state, send, onLogin }: Props) {
         </label>
       </div>
 
-      {version !== null && confirmDelete ? (
+      {confirming ? (
         <div className="forecast-save__confirm" data-testid="forecast-delete-confirm">
           <p className="note">게이트웨이에 저장한 인생 계획을 지웁니다. 되돌릴 수 없습니다. 이 화면의 입력은 남습니다.</p>
           <div className="forecast-actions">
@@ -122,13 +134,13 @@ export function SaveBar({ state, send, onLogin }: Props) {
               className="btn"
               data-testid="fc-delete-yes"
               onClick={() => {
-                setConfirmDelete(false)
+                setConfirmDelete(null)
                 send({ type: 'delete' })
               }}
             >
               지우기
             </button>
-            <button type="button" className="btn btn--quiet" data-testid="fc-delete-no" onClick={() => setConfirmDelete(false)}>
+            <button type="button" className="btn btn--quiet" data-testid="fc-delete-no" onClick={() => setConfirmDelete(null)}>
               취소
             </button>
           </div>

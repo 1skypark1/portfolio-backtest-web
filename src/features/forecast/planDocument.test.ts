@@ -2,7 +2,7 @@
 // Every value here is made up.
 
 import { describe, expect, it } from 'vitest'
-import { documentText, exportFilename, isPristine, parseDocumentText, readDocument } from './planDocument'
+import { documentText, exportFilename, isPristine, MAX_PLAN_BYTES, parseDocumentText, readDocument } from './planDocument'
 import { buildPlan, EMPTY_FORM, type ForecastForm } from './planModel'
 import { FULL_FORM } from './planSample.testkit'
 
@@ -175,6 +175,48 @@ describe('the text of a file', () => {
   it('reads a document and refuses anything that is not JSON without repeating it', () => {
     expect(parseDocumentText(documentText(FULL_FORM, '2026-12')).kind).toBe('form')
     expect(parseDocumentText('{"kind":"life-plan", 999999')).toEqual({ kind: 'refused', reason: 'not-a-plan', paths: [] })
-    expect(parseDocumentText(' '.repeat(300_000))).toEqual({ kind: 'refused', reason: 'not-a-plan', paths: [] })
+  })
+
+  it('is opened up to the size the gateway takes (32 KiB, W8), counted in bytes, and no further', () => {
+    expect(MAX_PLAN_BYTES).toBe(32 * 1024)
+    const plan = documentText(FULL_FORM, '2026-12')
+    const bytes = new TextEncoder().encode(plan).length
+    const padded = (total: number) => plan + ' '.repeat(total - bytes)
+    expect(parseDocumentText(padded(32_768)).kind).toBe('form')
+    expect(parseDocumentText(padded(32_769))).toEqual({ kind: 'refused', reason: 'too-large', paths: [] })
+    // 11,000 characters of three bytes each
+    expect(parseDocumentText('가'.repeat(11_000))).toEqual({ kind: 'refused', reason: 'too-large', paths: [] })
+  })
+})
+
+describe('ids written by hand', () => {
+  const doc = () => JSON.parse(documentText(FULL_FORM, '2026-12')) as Record<string, any>
+  const form = (value: unknown) => {
+    const outcome = readDocument(value)
+    if (outcome.kind !== 'form') throw new Error(`refused: ${outcome.reason}`)
+    return outcome
+  }
+
+  it('a given id never takes one that another item or the surplus choice names', () => {
+    const value = doc()
+    const [first, second] = [value.assets[0], value.assets[2]]
+    value.assets = [{ ...first, id: '!' }, { ...second, id: 'a1' }]
+    value.surplusAssetId = 'a1'
+    const { form: read, paths } = form(value)
+    expect(read.assets.map((a) => a.id)).toEqual(['a2', 'a1'])
+    expect([read.surplusAssetId, paths]).toEqual(['a1', ['assets[0].id']])
+
+    value.assets = [{ ...first, id: '!' }]
+    const unnamed = form(value)
+    expect(unnamed.form.assets[0]!.id).not.toBe('a1')
+    expect(unnamed.paths).toEqual(['assets[0].id', 'surplusAssetId'])
+  })
+
+  // a quadratic pass over this list takes minutes
+  it('are given in one pass over a long list', () => {
+    const value = doc()
+    value.expenses = Array.from({ length: 40_000 }, () => ({ name: 'x' }))
+    const { form: read } = form(value)
+    expect(new Set(read.expenses.map((e) => e.id)).size).toBe(40_000)
   })
 })

@@ -96,7 +96,7 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
   const setTouched = (change: (keys: ReadonlySet<string>) => ReadonlySet<string>) => setEmptied({ generation, keys: change(touched) })
   const { displayTheme } = useTheme()
   const planState = useMemo(() => buildPlan(form, asOf), [form, asOf])
-  const view = useForecast(data.dataset, planState.status === 'ready' ? planState.plan : null)
+  const view = useForecast(data.dataset, planState.status === 'ready' ? planState.plan : null, saved.wipes)
   const result = view.last?.result ?? null
   const points = useMemo(() => (result ? chartPoints(result, unit) : []), [result, unit])
   // Log once the values differ by enough to flatten the early decades, unless the owner chose.
@@ -194,7 +194,8 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
 
       <div className="panels" hidden={!sideBySide && panel === 'result'}>
         <div className="panel-pane panel-pane--forecast" role="tabpanel" id="fc-panel-input" aria-labelledby="fc-key-input">
-          <SaveBar state={saved} send={send} onLogin={onLogin} />
+          {/* a confirm left open and a file picked before the session ended do not outlive it */}
+          <SaveBar key={`save-${saved.wipes}`} state={saved} send={send} onLogin={onLogin} />
           {form.asOf !== null && form.asOf !== month ? (
             <section className="plate panel" aria-label="기준 달" data-testid="forecast-asof">
               <p className="note">금액과 나이는 {form.asOf} 말 기준입니다.</p>
