@@ -324,3 +324,31 @@ describe('the scenarios of a document', () => {
     expect(isPristine({ ...EMPTY_FORM, scenarios: FULL_FORM.scenarios })).toBe(false)
   })
 })
+
+describe('a crash window that cannot be read', () => {
+  const written = () => {
+    const form = { ...FULL_FORM, expenses: [{ ...FULL_FORM.expenses[0]!, to: { mode: 'none' as const, age: null } }], scenarios: [{ ...FULL_FORM.scenarios[0]!, episode: 'covid' as const }] }
+    return JSON.parse(documentText(form, '2026-12')) as { scenarios: { changes: { crash: Record<string, unknown> } }[] }
+  }
+
+  it('is left unchosen and named, not filled in with the financial crisis', () => {
+    for (const bad of ['flood', 3, undefined]) {
+      const value = written()
+      if (bad === undefined) delete value.scenarios[0]!.changes.crash.episode
+      else value.scenarios[0]!.changes.crash.episode = bad
+      const outcome = readDocument(value)
+      if (outcome.kind !== 'form') throw new Error('not read')
+      expect(outcome.paths).toEqual(['scenarios[0].changes.crash.episode'])
+      expect(outcome.form.scenarios[0]!.episode).toBeNull()
+
+      const plan = buildPlan(outcome.form, '2026-12')
+      if (plan.status !== 'ready') throw new Error('not ready')
+      expect(plan.scenarios).toEqual([])
+      expect(plan.blank).toHaveProperty(['scenario:s1:episode'])
+      // saved again it is still unchosen
+      const again = read(outcome.form)
+      if (again.kind !== 'form') throw new Error('not read')
+      expect(again.form.scenarios[0]!.episode).toBeNull()
+    }
+  })
+})

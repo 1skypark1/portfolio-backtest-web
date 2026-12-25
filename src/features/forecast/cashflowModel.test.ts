@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { NextMonth, YearRow } from '../../engine/forecastTypes'
-import { coverageText, dividendTotal, dividendWindow, shownYears, unknownDividendNames } from './cashflowModel'
+import { coverageText, dividendTotal, dividendWindow, pensionDividends, shownYears, unknownDividendNames } from './cashflowModel'
 
 const month = (dividends: NextMonth['dividends']): NextMonth => ({ step: 1, month: '2027-01', incomeKrw: 0, spendingKrw: 0, loanKrw: 0, housingOneOffKrw: 0, dividends })
 const flows = { incomeKrw: 0, spendingKrw: 100, loanKrw: 0, housingOneOffKrw: 0, dividendKrw: 0, withdrawalKrw: 0, taxKrw: 0 }
@@ -39,5 +39,22 @@ describe('the cash flow as the screen reads it', () => {
     expect(coverageText({ ...year(2027), coverage: 0.254 })).toBe('지출의 25%')
     expect(coverageText({ ...year(2027), coverage: null, nominal: { ...flows, spendingKrw: 0 } })).toBe('지출 없음')
     expect(coverageText({ ...year(2027), coverage: null, nominal: { ...flows, dividendKrw: null } })).toBe('배당 모름')
+  })
+})
+
+describe('the distributions of a pension, which the cash flow does not count (10.14 item 2)', () => {
+  const mix = { kind: 'portfolio' as const, weights: { SPY: 100 }, rebalance: { kind: 'none' as const } }
+  const deposit = { kind: 'fixed' as const, annualRatePct: 3 }
+
+  it('says so when a pension holds ETFs, and says when there is nothing else to count', () => {
+    expect(pensionDividends([{ kind: 'pension', growth: mix }])).toBe('all')
+    expect(pensionDividends([{ kind: 'pension', growth: { kind: 'proxy', assetId: 'SPY' } }, { kind: 'investment', growth: mix }])).toBe('some')
+    expect(pensionDividends([{ kind: 'pension', growth: deposit }, { kind: 'investment', growth: mix }])).toBeNull()
+    expect(pensionDividends([])).toBeNull()
+  })
+
+  it('does not call an uncounted distribution 0 % of the spending', () => {
+    expect(coverageText(year(2027), 'all')).toBe('연금 배당 제외')
+    expect(coverageText(year(2027), 'some')).toBe('지출의 0%')
   })
 })

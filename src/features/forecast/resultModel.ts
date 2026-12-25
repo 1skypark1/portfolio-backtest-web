@@ -1,6 +1,7 @@
 // Reads the engine's result for the screen: today's money or nominal, ages for the axis, and the facts to state.
 
 import { logAxisBounds } from '../../components/charts/dataZones'
+import type { Dataset } from '../../engine/types'
 import type { Bands, ForecastResult, ForecastRow, ForecastRun, Growth, Housing, LifePlan, Probability, RetirementSearch } from '../../engine/forecastTypes'
 import { sharePct } from '../../lib/format'
 import { firstStepOf } from './planModel'
@@ -101,6 +102,24 @@ export const nothingToLower = (assets: readonly { growth: Growth }[]): boolean =
 
 export const materialText = ({ firstMonth, lastMonth, months }: ForecastResult['material']): string =>
   `재료 ${firstMonth}~${lastMonth}, ${months}개월(약 ${Math.round(months / 12)}년). 미국 자산 중심입니다.`
+
+/**
+ * The yearly return SPY made in dollars over the months the history is drawn from (CONTRACT 10.19), from the data on screen;
+ * `null` without SPY or with a day of those months missing. Only a figure to state: no result is computed from it.
+ */
+export function spyAnnualReturn({ dates, assets }: Dataset, { firstMonth, lastMonth, months }: ForecastResult['material']): number | null {
+  const returns = assets.SPY?.returns
+  if (!returns) return null
+  let product = 1
+  for (const [i, date] of dates.entries()) {
+    const month = date.slice(0, 7)
+    if (month < firstMonth || month > lastMonth) continue
+    const r = returns[i]
+    if (r === null || r === undefined) return null
+    product *= 1 + r
+  }
+  return product ** (12 / months) - 1
+}
 
 /** The answer to "when can I retire": the earliest age that reaches the threshold, as the screen states it. */
 export const earliestText = ({ earliestAge, thresholdPct }: RetirementSearch, currentAge: number): string =>

@@ -70,7 +70,8 @@ export interface ScenarioDraft {
   crashKind: 'historical' | 'custom'
   /** `retirement` moves with the retirement; `age` takes the number beside it. */
   at: { mode: 'retirement' | 'age'; age: number | null }
-  episode: CrashEpisode
+  /** `null` is one a document wrote and this screen cannot read: nothing is computed until one is chosen. */
+  episode: CrashEpisode | null
   fx: 'actual' | 'flat'
   dropPct: number | null
   months: number | null
@@ -99,12 +100,29 @@ export interface TaxDraft {
 /** The rates of a new plan, with their sources in CONTRACT 10.7 item 7. */
 export const DEFAULT_TAX: TaxDraft = { on: true, capitalGainsPct: 22, deductionKrw: 2_500_000, withholdingPct: 15, pensionPct: 5.5 }
 
+export const TAX_HELP = [
+  '기본공제, 지방소득세, 연금 원천징수 조문은 2026-12-24에 국가법령정보센터의 현행 조문(시행 2026-07-01)으로 확인했습니다. 양도 22%는 실험실이 쓰는 값이고, 분배금 원천징수 15%는 한미 조세조약의 일반 세율입니다. 모두 고칠 수 있습니다.',
+  '해외 주식·ETF 양도차익: 이동평균 원가, 한 해 안에서 통산(손실은 다음 해로 넘기지 않음), 기본공제 250만원(소득세법 제103조 제1항 제2호), 22%(지방소득세 2% 포함, 지방세법 제103조의3 제1항 제12호 나목). 실험실의 한국 세제 추정과 같은 식입니다.',
+  '연금계좌에서 연금으로 받을 때: 70세 미만 5%, 70~79세 4%, 80세 이상 3%(소득세법 제129조 제1항 제5호의2)에 지방소득세 10%(지방세법 제103조의13 제1항)를 더해 5.5%, 4.4%, 3.3%입니다. 세율은 하나만 쓰므로 가장 높은 5.5%가 기본입니다.',
+  '그 연금소득이 한 해 1,500만원 이하면 분리과세로 끝나고(소득세법 제14조 제3항 제9호 다목), 넘으면 종합과세나 15%(지방소득세를 더하면 16.5%)를 고릅니다(제64조의4). 퇴직금을 연금으로 받는 몫은 세율이 다릅니다(제129조 제1항 제5호의3).',
+  '분배금 원천징수(기본 15%)는 분배가 있는 달에 경로에서 뺍니다. 연금 안의 분배에도 같이 뺍니다. 고정 수익률 자산과 현금은 세후 금리를 적으므로 세금이 없습니다.',
+  '세금은 판 달에 내고(실제 신고·납부는 다음 해 5월), 첫 해의 공제는 전액 남아 있다고 봅니다.',
+]
+
 export const TAX_FIELDS = [
   ['capitalGainsPct', '양도세율'],
   ['deductionKrw', '양도세 기본공제'],
   ['withholdingPct', '분배금 원천징수율'],
   ['pensionPct', '연금 세율'],
 ] as const
+
+/** The ETF choices for a stand-in, and the names on screen. */
+export interface AssetChoice {
+  id: string
+  ticker: string
+}
+
+export const tickerIn = (choices: readonly AssetChoice[]) => (id: string) => choices.find((c) => c.id === id)?.ticker ?? id
 
 export interface ForecastForm {
   /** 'YYYY-MM' the amounts are the values of, as a saved or imported plan says; `null` is the current month. */
@@ -126,7 +144,7 @@ export interface ForecastForm {
   surplusAssetId: string | null
   /** `null` invests everything that is left. */
   monthlyInvestmentKrw: number | null
-  /** Not edited on this screen, like the two above. */
+  /** `null` rises with prices, like every other rate of increase. */
   monthlyInvestmentGrowthPct: number | null
   incomes: FlowDraft[]
   expenses: FlowDraft[]
@@ -403,6 +421,7 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
     }
     if (draft.crashOn) {
       if (draft.at.mode === 'age' && draft.at.age === null) blankHere('at')
+      if (draft.crashKind === 'historical' && draft.episode === null) blankHere('episode')
       if (draft.crashKind === 'custom') {
         if (draft.dropPct === null) blankHere('dropPct')
         if (draft.months === null) blankHere('months')
@@ -464,7 +483,7 @@ export const stayKey = (stay: Pick<StayDraft, 'id'>, field: string): string => `
 /** The crash of a draft whose fields are filled in. */
 function crashOf({ crashKind, at, episode, fx, dropPct, months }: ScenarioDraft): NonNullable<Scenario['changes']['crash']> {
   const when: AgeBound = at.mode === 'retirement' ? 'retirement' : at.age!
-  return crashKind === 'historical' ? { kind: 'historical', at: when, episode, fx } : { kind: 'custom', at: when, dropPct: dropPct!, months: months! }
+  return crashKind === 'historical' ? { kind: 'historical', at: when, episode: episode!, fx } : { kind: 'custom', at: when, dropPct: dropPct!, months: months! }
 }
 
 /** `{}` when tax is off or a rate is missing (the plan is not built then). */

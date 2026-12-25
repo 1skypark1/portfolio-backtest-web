@@ -34,7 +34,19 @@ export function shownYears(years: readonly YearRow[], all: boolean): readonly Ye
   return all ? years : years.filter((year, i) => i < FIRST_YEARS || i === years.length - 1 || year.marks.length > 0)
 }
 
-export function coverageText({ coverage, nominal }: YearRow): string {
+/**
+ * The cash flow counts the dividends of the investment items only (CONTRACT 10.14). `some`: a pension holds ETFs beside
+ * them; `all`: there is nothing else, so the zero counted is not a zero paid; `null`: no pension distribution is left out.
+ */
+export function pensionDividends(assets: readonly Pick<AssetItem, 'kind' | 'growth'>[]): 'some' | 'all' | null {
+  if (!assets.some((a) => a.kind === 'pension' && a.growth.kind !== 'fixed')) return null
+  return assets.some((a) => a.kind === 'investment') ? 'some' : 'all'
+}
+
+export const PENSION_LEFT_OUT = '연금 배당 제외'
+
+export function coverageText({ coverage, nominal }: YearRow, pension: ReturnType<typeof pensionDividends> = null): string {
+  if (pension === 'all') return PENSION_LEFT_OUT
   if (coverage !== null) return `지출의 ${Math.round(coverage * 100)}%`
   return nominal.spendingKrw > 0 ? '배당 모름' : '지출 없음'
 }

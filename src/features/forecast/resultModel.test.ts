@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ForecastResult, ForecastRow } from '../../engine/forecastTypes'
-import { arrivalText, hasIndependenceBasis, chartPoints, earliestText, intervalText, logAxis, materialText, nothingToLower, probabilityText, type ChartPoint } from './resultModel'
+import { arrivalText, hasIndependenceBasis, chartPoints, earliestText, intervalText, logAxis, materialText, nothingToLower, probabilityText, spyAnnualReturn, type ChartPoint } from './resultModel'
+import { makeDataset } from '../../test-support/fixtures'
 
 const bands = (v: number) => ({ p5: v, p25: v, p50: v, p75: v, p95: v })
 const row = (step: number, ageMonths: number, priceLevel: number, value: number): ForecastRow => ({
@@ -103,5 +104,24 @@ describe('hasIndependenceBasis', () => {
     expect(hasIndependenceBasis(at([item]))).toBe(true)
     expect(hasIndependenceBasis(at([{ ...item, from: 'retirement' }]))).toBe(true)
     expect(hasIndependenceBasis(at([{ ...item, from: 49 }]))).toBe(true)
+  })
+})
+
+describe('the return SPY made over the material', () => {
+  // two trading days in February 2020, one a month after it
+  const dates = ['2020-01-31', '2020-02-03', '2020-02-28', ...Array.from({ length: 11 }, (_, i) => `2020-${String(i + 3).padStart(2, '0')}-28`).slice(0, 10), '2021-01-29', '2021-02-26']
+  const spy = dates.map((_, i) => (i === 0 ? null : 0.01))
+  const material = { firstMonth: '2020-02', lastMonth: '2021-01', months: 12 }
+  const data = (returns: (number | null)[], id = 'SPY') => makeDataset({ dates, assets: { [id]: returns } })
+
+  it('is the yearly rate of the days of those months, in dollars', () => {
+    // thirteen days of 1 % in twelve months: February has two of them, the months around the material none
+    expect(spyAnnualReturn(data(spy), material)).toBeCloseTo(1.01 ** 13 - 1, 12)
+    expect(spyAnnualReturn(data(spy), { ...material, months: 24 })).toBeCloseTo(Math.sqrt(1.01 ** 13) - 1, 12)
+  })
+
+  it('is unknown without SPY or with a day missing inside the material', () => {
+    expect(spyAnnualReturn(data(spy, 'QQQ'), material)).toBeNull()
+    expect(spyAnnualReturn(data(spy.map((r, i) => (i === 4 ? null : r))), material)).toBeNull()
   })
 })

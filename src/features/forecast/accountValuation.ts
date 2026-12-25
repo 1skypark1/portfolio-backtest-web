@@ -3,7 +3,7 @@
 // values, in whole micro-dollars.
 
 import type { Account } from '../../api/gateway'
-import type { AssetChoice } from './ForecastInputs'
+import type { AssetChoice } from './planModel'
 import { newAsset, type ForecastForm } from './planModel'
 
 /** The largest amount the plan takes (§10.4). */

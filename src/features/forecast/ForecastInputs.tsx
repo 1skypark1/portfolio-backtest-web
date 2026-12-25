@@ -27,19 +27,12 @@ import { DEFAULT_TAX, TAX_FIELDS,
   type IncomeKind,
   type TaxDraft,
   stayKey,
+  tickerIn,
+  TAX_HELP,
+  type AssetChoice,
 } from './planModel'
 import { HOUSING_HELP, StayList } from './HousingFields'
 import { newStay, type StayDraft } from './housingModel'
-import { CUSTOM_CRASH_NOTE } from './scenarioModel'
-import { TAX_HELP } from './TaxPanel'
-
-/** The ETF choices for a stand-in, and the names on screen. */
-export interface AssetChoice {
-  id: string
-  ticker: string
-}
-
-export const tickerIn = (choices: readonly AssetChoice[]) => (id: string) => choices.find((c) => c.id === id)?.ticker ?? id
 
 export interface FieldErrors {
   /** The reason under a field, or `null`. */
@@ -62,7 +55,7 @@ interface Props {
   accountImport?: ReactNode
 }
 
-const FIXED_WARNING = '고정 수익률은 오르내림이 빠져 위험이 작게 보입니다.'
+const FIXED_WARNING = '고정 수익률의 한계는 결과의 「재료와 한계」에 있습니다.'
 const PROXY_WARNING = '대체 가정: 데이터가 없는 자산을 고른 ETF 하나로 대신해 계산합니다.'
 
 const INCOME_KINDS: readonly { id: IncomeKind; label: string }[] = [
@@ -231,11 +224,26 @@ export function Inputs({ form, onChange, errors, lab, choices, accountImport }: 
           help={{
             title: '월 투자액',
             paragraphs: [
-              '달마다 투자자산에 넣는 상한입니다. 오늘 금액이고 물가와 같이 오릅니다. 넘는 돈은 현금에 쌓입니다. 비우면 남는 돈을 모두 투자합니다.',
+              '달마다 투자자산에 넣는 상한입니다. 오늘 금액이고 인상률을 비우면 물가와 같이 오릅니다. 넘는 돈은 현금에 쌓입니다. 비우면 남는 돈을 모두 투자합니다.',
               '차트와 표에서 “투자 원금”은 넣은 돈이고, “투자자산”은 그것의 평가액입니다.',
             ],
           }}
         />
+        {form.monthlyInvestmentKrw !== null ? (
+          <NumberField
+            label="월 투자액 인상률"
+            suffix="%/년"
+            placeholder="물가와 같이"
+            min={-50}
+            max={50}
+            decimals={2}
+            value={form.monthlyInvestmentGrowthPct}
+            onCommit={(v) => onChange({ monthlyInvestmentGrowthPct: v })}
+            onClear={() => onChange({ monthlyInvestmentGrowthPct: null })}
+            error={errors.of('monthlyInvestment.growthPct')}
+            testId="fc-monthly-investment-growth"
+          />
+        ) : null}
         {investments.length === 0 ? (
           <p className="note forecast-warning" data-testid="fc-no-investment">
             <StatusIcon kind="warning" /> 투자자산이 없어 월 투자액은 쓰이지 않습니다. 남는 돈은 연금 납입이 있으면 그 뒤에 모두 현금에 쌓입니다.
@@ -263,7 +271,7 @@ export function Inputs({ form, onChange, errors, lab, choices, accountImport }: 
           시나리오
           <HelpTip title="시나리오" paragraphs={SCENARIO_HELP} />
         </h2>
-        <p className="note">폭락이나 다른 거주 방식을 붙여 기본 계획과 같은 경로에서 비교합니다. 폭락은 “그 시점에 반드시 온다면”이라는 조건이고, 기본 계획의 경로에도 폭락이 이미 들어 있습니다.</p>
+        <p className="note">폭락이나 다른 거주 방식을 붙여 기본 계획과 같은 경로에서 비교합니다. 폭락을 읽는 법은 결과의 「시나리오 비교」에 있습니다.</p>
         {form.scenarios.map((item) => (
           <ScenarioCard
             key={item.id}
@@ -391,7 +399,18 @@ function ScenarioCard({ item, baseStays, errors, onChange, onRemove }: ScenarioC
           ) : null}
           {item.crashKind === 'historical' ? (
             <>
-              <SelectField label="구간" value={item.episode} options={EPISODES} onChange={(episode) => onChange({ episode })} testId={`${testId}-episode`} />
+              <SelectField
+                label="구간"
+                value={item.episode ?? ''}
+                options={item.episode === null ? [{ id: '' as const, label: '구간 고르기' }, ...EPISODES] : EPISODES}
+                onChange={(episode) => onChange({ episode: episode || null })}
+                testId={`${testId}-episode`}
+              />
+              {errors.of(key('episode')) ? (
+                <p className="field__problem" role="alert">
+                  {errors.of(key('episode'))}
+                </p>
+              ) : null}
               <SelectField label="환율" value={item.fx} options={FX_CHOICES} onChange={(fx) => onChange({ fx })} testId={`${testId}-fx`} />
             </>
           ) : (
@@ -423,7 +442,6 @@ function ScenarioCard({ item, baseStays, errors, onChange, onRemove }: ScenarioC
                 />
               </div>
               <p className="note">초단기 국채(SGOV), 고정 수익률 자산, 현금에는 적용하지 않습니다.</p>
-              <p className="note">{CUSTOM_CRASH_NOTE}</p>
             </>
           )}
         </>

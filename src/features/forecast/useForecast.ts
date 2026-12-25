@@ -2,10 +2,11 @@
 // computes and while the inputs are incomplete or refused (the lab's rule, docs/design/screen-structure.md V1). A plan taken
 // out of memory takes its result with it.
 
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { getForecastClient } from '../../engine-client'
 import type { ForecastFailure, ForecastResult, LifePlan } from '../../engine/forecastTypes'
 import type { Dataset } from '../../engine/types'
+import { answers, useDroppedOnWipe, type Asked } from './computed'
 import { FORECAST_OPTIONS } from './planModel'
 
 export interface ForecastView {
@@ -23,27 +24,18 @@ export interface ForecastView {
   stale: boolean
 }
 
-/** What the last result answers: the plan (by content) on the dataset it was computed from. */
-interface Answered {
-  key: string
-  dataset: Dataset
-}
-
-type State = Omit<ForecastView, 'stale'> & { answered: Answered | null; wipes: number }
+type State = Omit<ForecastView, 'stale'> & { answered: Asked | null }
 
 /** The result on screen is not the answer to what is on screen now. */
 export function isStale(state: Pick<State, 'last' | 'answered' | 'computing'>, key: string | null, dataset: Dataset): boolean {
-  return state.last !== null && (state.computing || key === null || state.answered?.key !== key || state.answered.dataset !== dataset)
+  return state.last !== null && (state.computing || !answers(state.answered, key, dataset))
 }
 
-const NOTHING: State = { last: null, failure: null, error: null, computing: false, elapsedMs: null, answered: null, wipes: 0 }
+const NOTHING: State = { last: null, failure: null, error: null, computing: false, elapsedMs: null, answered: null }
 
 /** `wipes` moves when the plan is taken off the screen (planSync.ts): what was computed before is dropped with it. */
 export function useForecast(dataset: Dataset, plan: LifePlan | null, wipes = 0): ForecastView {
-  const [kept, setState] = useState<State>(NOTHING)
-  // dropped during this render, so that the old figures are never drawn beside the emptied form
-  const state = kept.wipes === wipes ? kept : { ...NOTHING, wipes }
-  if (state !== kept) setState(state)
+  const [state, setState] = useDroppedOnWipe(wipes, NOTHING)
   // Compared by content: a re-render that builds the same plan again must not compute it again.
   const key = plan === null ? null : JSON.stringify(plan)
   useEffect(() => {
@@ -74,6 +66,6 @@ export function useForecast(dataset: Dataset, plan: LifePlan | null, wipes = 0):
       current = false
     }
   }, [dataset, key])
-  const { answered: _, wipes: __, ...view } = state
+  const { answered: _, ...view } = state
   return { ...view, stale: isStale(state, key, dataset) }
 }

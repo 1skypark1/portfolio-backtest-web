@@ -259,7 +259,7 @@
   outline-offset: 2px;
 }
 
-/* The comparison keeps its figures on one line each; on a phone the table scrolls sideways in its own region. */
+/* The comparison keeps each figure on one line; its names break between words only. */
 .forecast .forecast-compare th,
 .forecast .forecast-compare td {
   vertical-align: top;
@@ -270,10 +270,53 @@
 .forecast .forecast-compare tbody th {
   white-space: normal;
   word-break: keep-all;
-  overflow-wrap: anywhere;
+  /* "anywhere" would let the column shrink until a name broke inside a word */
+  overflow-wrap: break-word;
+}
+
+.forecast-cell__figure {
+  white-space: nowrap;
 }
 
 .forecast-crash__title {
   margin: var(--space-3) 0 0;
   font-size: var(--text-sm);
+}
+
+/* On a phone a row's name takes its own line above the values, which then share the width: a name and three columns of
+   values do not fit side by side at 320px (#127). */
+@media (max-width: 479px) {
+  .forecast .forecast-compare,
+  .forecast .forecast-compare thead,
+  .forecast .forecast-compare tbody {
+    display: block;
+    width: 100%;
+  }
+  .forecast .forecast-compare tr {
+    display: grid;
+    grid-template-columns: repeat(var(--compare-columns), minmax(0, 1fr));
+  }
+  .forecast .forecast-compare th[scope='row'],
+  .forecast .forecast-compare thead th:first-child {
+    grid-column: 1 / -1;
+  }
+  .forecast .forecast-compare thead th:first-child {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .forecast .forecast-compare th[scope='row'] {
+    border-bottom: 0;
+    padding-bottom: 0;
+    text-align: left;
+  }
+  .forecast .forecast-compare td,
+  .forecast .forecast-compare thead th {
+    padding-right: var(--space-1);
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
 }

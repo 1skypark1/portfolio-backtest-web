@@ -2,14 +2,12 @@
 // while the base plan's retirement ages are still being searched; a second one, after that search, adds their retirement
 // ages. The second runs on the search's Worker, which kept the base plan's search (the engine does not repeat it).
 
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
+import { useEffect, type Dispatch, type SetStateAction } from 'react'
 import { getForecastClient, getSearchClient } from '../../engine-client'
 import type { ForecastResult, LifePlan, Scenario } from '../../engine/forecastTypes'
 import type { Dataset } from '../../engine/types'
+import { answers, DEBOUNCE_MS, useDroppedOnWipe, type Asked } from './computed'
 import { FORECAST_OPTIONS } from './planModel'
-
-/** As the retirement search's: one computation for a burst of keystrokes. */
-const DEBOUNCE_MS = 300
 
 export interface Compared {
   result: ForecastResult
@@ -30,16 +28,21 @@ export interface ScenarioView {
   none: boolean
 }
 
-interface State {
-  quick: { key: string; dataset: Dataset; compared: Compared } | null
-  full: { key: string; dataset: Dataset; compared: Compared } | null
+type Entry = (Asked & { compared: Compared }) | null
+
+export interface ComparisonState {
+  quick: Entry
+  full: Entry
   /** Whichever of the two arrived last: what stays on screen, dimmed, until the next one. */
   latest: Compared | null
   failed: { key: string; message: string } | null
-  wipes: number
 }
 
-const NOTHING: State = { quick: null, full: null, latest: null, failed: null, wipes: 0 }
+export const NOTHING_COMPARED: ComparisonState = { quick: null, full: null, latest: null, failed: null }
+
+/** The answer for what is on screen, the searched one first; until there is one, the answer that arrived last. */
+export const shownComparison = (state: ComparisonState, key: string | null, dataset: Dataset): Compared | null =>
+  answers(state.full, key, dataset) ? state.full!.compared : answers(state.quick, key, dataset) ? state.quick!.compared : state.latest
 
 /**
  * `answered` says that the forecast has answered this very base plan, and `searched` that its retirement search has too.
@@ -47,19 +50,10 @@ const NOTHING: State = { quick: null, full: null, latest: null, failed: null, wi
  * `wipes` moves when the plan is taken off the screen: what was computed before is dropped with it.
  */
 export function useScenarios(dataset: Dataset, plan: LifePlan | null, scenarios: readonly Scenario[] | null, answered: boolean, searched: boolean, wipes = 0): ScenarioView {
-  const [kept, setState] = useState<State>(NOTHING)
-  // dropped during this render, as in useForecast
-  const state = kept.wipes === wipes ? kept : { ...NOTHING, wipes }
-  if (state !== kept) setState(state)
+  const [state, setState] = useDroppedOnWipe(wipes, NOTHING_COMPARED)
   const key = plan === null || scenarios === null || scenarios.length === 0 ? null : JSON.stringify([plan, scenarios])
-  const current = (entry: State['quick']) => key !== null && entry?.key === key && entry.dataset === dataset
-  const quickCurrent = current(state.quick)
-  const fullCurrent = current(state.full)
-
-  // The search's Worker keeps the base plan's search, and the plan with it: it goes when the plan leaves the screen.
-  useEffect(() => {
-    if (wipes > 0) getSearchClient().forget()
-  }, [wipes])
+  const quickCurrent = answers(state.quick, key, dataset)
+  const fullCurrent = answers(state.full, key, dataset)
 
   useEffect(() => {
     if (key === null || !answered || quickCurrent) return
@@ -71,8 +65,7 @@ export function useScenarios(dataset: Dataset, plan: LifePlan | null, scenarios:
     return ask(getSearchClient(), dataset, key, true, undefined, setState)
   }, [dataset, key, searched, quickCurrent, fullCurrent])
 
-  // The answer for what is on screen, the searched one first; until there is one, the answer that arrived last.
-  const shown = fullCurrent ? state.full!.compared : quickCurrent ? state.quick!.compared : state.latest
+  const shown = shownComparison(state, key, dataset)
   const none = scenarios !== null && scenarios.length === 0
   return {
     last: none ? null : shown,
@@ -83,13 +76,13 @@ export function useScenarios(dataset: Dataset, plan: LifePlan | null, scenarios:
 }
 
 /** Sends one request and keeps its answer; returns what takes it back. */
-function ask(
+export function ask(
   client: ReturnType<typeof getForecastClient>,
   dataset: Dataset,
   key: string,
   search: boolean,
   channel: string | undefined,
-  setState: Dispatch<SetStateAction<State>>,
+  setState: Dispatch<SetStateAction<ComparisonState>>,
 ): () => void {
   let live = true
   let pending = false

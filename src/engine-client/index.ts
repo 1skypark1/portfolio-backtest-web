@@ -19,6 +19,12 @@ export function getEngineClient(): EngineClient {
   return shared
 }
 
+/** A forecast client: a Worker of its own where there is one, so that nothing it computes holds up anything else. */
+const ownClient = (timeoutMs: number): EngineClient =>
+  typeof Worker === 'undefined'
+    ? new EngineClient({ transport: inProcessTransport(), mode: 'in-process', timeoutMs })
+    : new EngineClient({ transport: workerTransport, fallback: inProcessTransport(), timeoutMs })
+
 let forecasting: EngineClient | null = null
 
 /** A full 5,000-path forecast of a long life can take a while on a slow phone. */
@@ -29,12 +35,7 @@ const FORECAST_TIMEOUT_MS = 120_000
  * comparisons. It is created when the forecast screen first needs it.
  */
 export function getForecastClient(): EngineClient {
-  if (!forecasting) {
-    forecasting =
-      typeof Worker === 'undefined'
-        ? new EngineClient({ transport: inProcessTransport(), mode: 'in-process', timeoutMs: FORECAST_TIMEOUT_MS })
-        : new EngineClient({ transport: workerTransport, fallback: inProcessTransport(), timeoutMs: FORECAST_TIMEOUT_MS })
-  }
+  forecasting ??= ownClient(FORECAST_TIMEOUT_MS)
   return forecasting
 }
 
@@ -48,10 +49,7 @@ const SEARCH_TIMEOUT_MS = 600_000
  * plan must not wait behind it. A search for a plan that is gone is cancelled.
  */
 export function getSearchClient(): EngineClient {
-  searching ??=
-    typeof Worker === 'undefined'
-      ? new EngineClient({ transport: inProcessTransport(), mode: 'in-process', timeoutMs: SEARCH_TIMEOUT_MS })
-      : new EngineClient({ transport: workerTransport, fallback: inProcessTransport(), timeoutMs: SEARCH_TIMEOUT_MS })
+  searching ??= ownClient(SEARCH_TIMEOUT_MS)
   return searching
 }
 

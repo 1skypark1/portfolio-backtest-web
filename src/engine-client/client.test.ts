@@ -272,3 +272,19 @@ describe('the in-process fallback', () => {
     await expect(b).resolves.toMatchObject({ status: 'ok' })
   })
 })
+
+describe('forget', () => {
+  it('ends a worker that is idle, so that nothing it was told stays in memory', async () => {
+    const host = fakeHost()
+    const client = new EngineClient({ transport: host.factory })
+    const first = client.run(dataset, [draft('p')], settings)
+    host.reply({ type: 'result', id: 1, run: run('1') })
+    await first
+    expect(host.transports[0]!.terminated).toBe(false)
+    client.forget()
+    expect(host.transports[0]!.terminated).toBe(true)
+    // the next request starts another one and hands the dataset over again
+    void client.run(dataset, [draft('p')], settings)
+    expect(host.transports[1]!.posted.map((m) => m.type)).toEqual(['load', 'run'])
+  })
+})

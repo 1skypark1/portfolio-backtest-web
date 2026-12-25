@@ -124,7 +124,7 @@ function scenarioOf(draft: ScenarioDraft): Obj {
   const at = draft.at.mode === 'retirement' ? 'retirement' : draft.at.age
   const crash =
     draft.crashKind === 'historical'
-      ? { kind: 'historical', at, episode: draft.episode, fx: draft.fx }
+      ? { kind: 'historical', at, episode: present(draft.episode), fx: draft.fx }
       : { kind: 'custom', at, dropPct: present(draft.dropPct), months: present(draft.months) }
   return { id: draft.id, name: draft.name, changes: { crash: draft.crashOn ? crash : undefined, housing: draft.stays === null ? undefined : housingOf(draft.stays) } }
 }
@@ -502,7 +502,9 @@ function readCrash(r: Reader, value: Obj, path: string, scenario: ScenarioDraft)
     scenario.dropPct = maybeNumber(r, c, path, 'dropPct')
     scenario.months = maybeNumber(r, c, path, 'months')
   } else {
-    scenario.episode = oneOf(r, c, path, 'episode', EPISODES.map((e) => e.id), scenario.episode)
+    // not filled in with the default: that would compute, and then save, a crisis the document never named
+    scenario.episode = EPISODES.find((e) => e.id === c.episode)?.id ?? null
+    if (scenario.episode === null) r.wrong.push(`${path}.episode`)
     scenario.fx = oneOf(r, c, path, 'fx', ['actual', 'flat'], scenario.fx)
   }
 }
