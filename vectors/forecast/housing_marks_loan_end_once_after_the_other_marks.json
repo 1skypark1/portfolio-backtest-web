@@ -1,0 +1,180 @@
+{
+  "id": "housing_marks_loan_end_once_after_the_other_marks",
+  "description": "loanEnd는 retirement, pensionStart 뒤에 한 번만 적는다. 판 걸음에 끝난 대출과 산 집의 대출이 같은 해에 끝난다.",
+  "tags": [
+    "ticket-135"
+  ],
+  "derivation": [
+    "t_R = step(41) = 13(2028). 연금 소득 from 41 → 13.",
+    "첫 대출(60개월)은 걸음 13에 팔아 끝나고, 둘째(6개월)는 13 + 6 = 19에 끝난다. 모두 2028."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2023-01-15",
+      "2023-02-15",
+      "2023-03-15"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "actualFrom": "2023-01-15",
+        "segments": [
+          {
+            "start": "2023-01-15",
+            "end": "2023-03-15",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ]
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 0,
+    "endAge": 44,
+    "retirementAge": 41,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 500000000,
+      "annualRatePct": 0
+    },
+    "assets": [],
+    "incomes": [
+      {
+        "id": "p",
+        "name": "p",
+        "kind": "pension",
+        "monthlyKrw": 1,
+        "from": 41
+      }
+    ],
+    "expenses": [],
+    "housing": {
+      "stays": [
+        {
+          "kind": "own",
+          "priceKrw": 100000000,
+          "priceGrowthPct": 0,
+          "acquisitionCostPct": 0,
+          "holdingCostPct": 0,
+          "loan": {
+            "amountKrw": 60000000,
+            "annualRatePct": 0,
+            "months": 60
+          }
+        },
+        {
+          "kind": "own",
+          "from": 41,
+          "priceKrw": 100000000,
+          "priceGrowthPct": 0,
+          "acquisitionCostPct": 0,
+          "holdingCostPct": 0,
+          "loan": {
+            "amountKrw": 6000000,
+            "annualRatePct": 0,
+            "months": 6
+          }
+        }
+      ]
+    }
+  },
+  "options": {
+    "paths": 1,
+    "seed": 7,
+    "cashflow": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 7,
+    "material": {
+      "firstMonth": "2023-02",
+      "lastMonth": "2023-02",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        }
+      ],
+      "main": {
+        "success": {
+          "successes": 1,
+          "paths": 1
+        },
+        "years": [
+          {
+            "year": 2027,
+            "marks": []
+          },
+          {
+            "year": 2028,
+            "marks": [
+              "retirement",
+              "pensionStart",
+              "loanEnd"
+            ]
+          },
+          {
+            "year": 2029,
+            "marks": []
+          },
+          {
+            "year": 2030,
+            "marks": []
+          }
+        ]
+      }
+    },
+    "scenarios": []
+  }
+}

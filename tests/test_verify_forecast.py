@@ -250,10 +250,11 @@ def test_the_result_has_no_key_a_later_ticket_opens() -> None:
     result = run_ok(synthetic_dataset(), life_plan())
     assert result["scenarios"] == []
     assert set(result["base"]) == {"status", "scenarioId", "main", "lowered", "warnings"}
-    assert set(result["base"]["main"]) == {"success", "rows", "fi"}
-    assert set(run_ok(synthetic_dataset(), life_plan(), retirementSearch=False)["base"]["main"]) == {"success", "rows", "fi"}
+    keys = {"success", "purchaseShortfallPaths", "rows", "fi"}
+    assert set(result["base"]["main"]) == keys and result["base"]["main"]["purchaseShortfallPaths"] == 0
+    assert set(run_ok(synthetic_dataset(), life_plan(), retirementSearch=False)["base"]["main"]) == keys
     searched = run_ok(synthetic_dataset(), life_plan(), retirementSearch=True)["base"]
-    assert set(searched["main"]) == set(searched["lowered"]) == {"success", "rows", "fi", "retirement"}
+    assert set(searched["main"]) == set(searched["lowered"]) == keys | {"retirement"}
 
 
 def test_lowered_is_two_points_below_the_entered_adjustment() -> None:
@@ -586,6 +587,60 @@ def test_a_scenario_has_its_keys_and_only_a_historical_one_has_a_crash() -> None
     assert past["next12"] == result["base"]["next12"]
 
 
+# ---------------------------------------------------------------- 10.9 housing
+
+
+def moving_plan(**changes) -> dict:
+    """Every kind of stay and every kind of move inside five years: a renewal, a purchase, a sale, a sale into a purchase."""
+    stays = [
+        {"kind": "jeonse", "depositKrw": 5_000_000, "monthlyRentKrw": 0, "growthPct": 9},
+        {"kind": "own", "from": 43, "priceKrw": 30_000_000, "acquisitionCostPct": 3, "holdingCostPct": 1.2,
+         "loan": {"amountKrw": 15_000_000, "annualRatePct": 4.5, "months": 30}},
+        {"kind": "own", "from": 44, "priceKrw": 40_000_000, "priceGrowthPct": -4, "acquisitionCostPct": 1, "holdingCostPct": 0.5},
+    ]
+    return taxed_plan(housing={"stays": stays}, **changes)
+
+
+def test_the_housing_walk_matches_the_path_by_path_walk() -> None:
+    plan = moving_plan()
+    dataset = with_distributions(synthetic_dataset())
+    ctx = build_context(plan, {"paths": 40, "seed": 11, "cashflow": True}, build_material(dataset, plan))
+    states = list(simulate(ctx, plan["returnAdjustPct"]))
+    for path in range(ctx.paths):
+        for together, alone in zip(states, simulate_path(ctx, path, plan["returnAdjustPct"]), strict=True):
+            assert together.cash[path] == pytest.approx(alone.cash, rel=1e-11, abs=1e-5)
+            for i in range(len(ctx.items)):
+                assert list(together.holdings[i][path]) == pytest.approx(alone.holdings[i], rel=1e-11, abs=1e-5)
+            assert together.failed_step[path] == alone.failed_step
+    assert ctx.housing.purchase_steps and any(state.failed_step.any() for state in states)
+
+
+def test_money_adds_up_through_the_moves() -> None:
+    """10.17 3 with stays: what is held changes by returns, I, O and tax; net worth adds what the home is worth."""
+    plan = moving_plan(cash={"amountKrw": 60_000_000, "annualRatePct": 0})
+    dataset = synthetic_dataset()
+    for name in dataset["assets"]:
+        dataset["assets"][name]["returns"] = [None] + [0] * (len(dataset["dates"]) - 1)
+    dataset["fx"]["usdkrw"] = [1200] * len(dataset["dates"])
+    del plan["tax"]
+    plan.update(returnAdjustPct=0, inflationPct=3)
+    for item in plan["assets"]:
+        if item["growth"]["kind"] == "fixed":
+            item["growth"]["annualRatePct"] = 0
+    result = run_ok(dataset, plan, paths=1, tracePaths=[0])
+    ctx = build_context(plan, {"paths": 1, "seed": 11}, build_material(dataset, plan))
+    steps = result["base"]["main"]["traces"][0]["steps"]
+    assert result["base"]["main"]["success"]["successes"] == 1
+    for before, after in zip(steps, steps[1:]):
+        held = lambda step: step["cashKrw"] + sum(step["assetsKrw"])
+        # nothing earns anything: a flat market, no adjustment, no interest and no fixed rate
+        employer = sum(item.contribution[after["step"]] for item in ctx.items if item.employer)
+        assert held(after) - held(before) == pytest.approx(after["inflowKrw"] - after["outflowKrw"] + employer, abs=1e-5)
+    for step in steps:
+        held = step["cashKrw"] + sum(step["assetsKrw"])
+        assert step["netWorthKrw"] - held == pytest.approx(ctx.housing.worth[step["step"]], abs=1e-5)
+
+
 # ---------------------------------------------------------------- 10.4 reasons, paths and order
 
 
@@ -671,8 +726,27 @@ PLAN_FAULTS = [
     ([change("tax", {"capitalGainsPct": 22, "deductionKrw": 0, "withholdingPct": 100})], "invalid_plan", "tax.withholdingPct"),
     ([change("tax", {"capitalGainsPct": 22, "deductionKrw": -1, "withholdingPct": 15, "pensionPct": 5})], "invalid_plan", "tax.deductionKrw"),
     ([change("tax", {"capitalGainsPct": 22, "deductionKrw": 0, "withholdingPct": 15, "pensionPct": 5, "x": 1})], "invalid_plan", "tax.x"),
-    # fields a later ticket opens, at their turn and whatever their value
-    ([change("housing", False), change("note", 1)], "unsupported_field", "housing"),
+    # housing (#135): the block, the list, each stay in the declared order of its kind
+    ([change("housing", False), change("note", 1)], "invalid_plan", "housing"),
+    ([change("housing", {})], "invalid_plan", "housing.stays"),
+    ([change("housing", {"stays": {}})], "invalid_plan", "housing.stays"),
+    ([change("housing", {"stays": []})], "invalid_plan", "housing.stays"),
+    ([change("housing", {"stays": [None] * 11})], "invalid_plan", "housing.stays"),
+    ([change("housing", {"stays": [{"kind": "monthlyRent"}]})], "invalid_plan", "housing.stays[0].depositKrw"),
+    ([change("housing", {"stays": [{"kind": "own"}]})], "invalid_plan", "housing.stays[0].priceKrw"),
+    ([change("housing", {"stays": [{"depositKrw": 0}]})], "invalid_plan", "housing.stays[0].kind"),
+    ([change("housing", {"stays": [{"kind": "monthlyRent", "from": 40}]})], "invalid_plan", "housing.stays[0].from"),
+    ([change("housing", {"stays": [{"kind": "monthlyRent", "depositKrw": 0, "monthlyRentKrw": 0}, {"kind": "own"}]})],
+     "invalid_plan", "housing.stays[1].from"),
+    ([change("housing", {"stays": [{"kind": "own", "priceKrw": 5, "acquisitionCostPct": 0, "holdingCostPct": 101}]})],
+     "invalid_plan", "housing.stays[0].holdingCostPct"),
+    ([change("housing", {"stays": [{"kind": "own", "priceKrw": 5, "acquisitionCostPct": 0, "holdingCostPct": 0,
+                                    "loan": {"amountKrw": 6, "annualRatePct": 99, "months": 0}}]})],
+     "invalid_plan", "housing.stays[0].loan.amountKrw"),
+    ([change("housing", {"stays": [{"kind": "own", "priceKrw": 5, "acquisitionCostPct": 0, "holdingCostPct": 0,
+                                    "loan": {"amountKrw": 5, "annualRatePct": 50, "months": 1.5}}]})],
+     "invalid_plan", "housing.stays[0].loan.months"),
+    # a later ticket used to open this: tax is declared before it
     ([change("tax", {}), change("incomes.0.monthlyKrw", -1)], "invalid_plan", "incomes[0].monthlyKrw"),
     ([change("tax", 1), change("housing", None)], "invalid_plan", "tax"),
     # the portfolio: weights, assets, rule, bounds, then unknown keys

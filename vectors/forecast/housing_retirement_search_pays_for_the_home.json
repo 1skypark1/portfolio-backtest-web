@@ -1,0 +1,186 @@
+{
+  "id": "housing_retirement_search_pays_for_the_home",
+  "description": "은퇴 가능 시점의 후보마다 주택 일정이 같고, 집 살 돈이 모자란 후보는 실패다.",
+  "tags": [
+    "ticket-135"
+  ],
+  "derivation": [
+    "걸음 37(43세)에 1억짜리 집. 후보 42세: 근로 24달 1.2억 − 생활비 3,700만 < 1억 → 실패. 43세: 1.8억이라 성공.",
+    "주택이 없으면 42세도 성공했을 것이다. earliestAge = 43."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2023-01-15",
+      "2023-02-15",
+      "2023-03-15"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "actualFrom": "2023-01-15",
+        "segments": [
+          {
+            "start": "2023-01-15",
+            "end": "2023-03-15",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ]
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 0,
+    "endAge": 44,
+    "retirementAge": 44,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [],
+    "incomes": [
+      {
+        "id": "w",
+        "name": "w",
+        "kind": "work",
+        "monthlyKrw": 5000000
+      }
+    ],
+    "expenses": [
+      {
+        "id": "l",
+        "name": "l",
+        "monthlyKrw": 1000000
+      }
+    ],
+    "housing": {
+      "stays": [
+        {
+          "kind": "monthlyRent",
+          "depositKrw": 0,
+          "monthlyRentKrw": 0
+        },
+        {
+          "kind": "own",
+          "from": 43,
+          "priceKrw": 100000000,
+          "priceGrowthPct": 0,
+          "acquisitionCostPct": 0,
+          "holdingCostPct": 0
+        }
+      ]
+    }
+  },
+  "options": {
+    "paths": 1,
+    "seed": 7,
+    "retirementSearch": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 7,
+    "material": {
+      "firstMonth": "2023-02",
+      "lastMonth": "2023-02",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        }
+      ],
+      "main": {
+        "success": {
+          "successes": 1,
+          "paths": 1
+        },
+        "purchaseShortfallPaths": 0,
+        "retirement": {
+          "thresholdPct": 90,
+          "earliestAge": 43,
+          "byAge": [
+            {
+              "age": 40,
+              "success": {
+                "successes": 0,
+                "paths": 1
+              }
+            },
+            {
+              "age": 41,
+              "success": {
+                "successes": 0,
+                "paths": 1
+              }
+            },
+            {
+              "age": 42,
+              "success": {
+                "successes": 0,
+                "paths": 1
+              }
+            },
+            {
+              "age": 43,
+              "success": {
+                "successes": 1,
+                "paths": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    "scenarios": []
+  }
+}

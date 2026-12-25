@@ -1,0 +1,266 @@
+{
+  "id": "housing_scenario_crash_in_the_step_of_the_purchase",
+  "description": "주택과 폭락을 함께 바꾼 시나리오: 사는 걸음의 폭락으로 팔 돈이 모자라 자금 부족이 된다.",
+  "tags": [
+    "ticket-135"
+  ],
+  "derivation": [
+    "buy: 걸음 13에 1억에서 9,000만을 판다. buycrash: 같은 걸음의 수익 뒤 잔액 1억 × 0.5^(1/6) < 9,000만 → 실패, 자금 부족 1."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2023-01-15",
+      "2023-02-15",
+      "2023-03-15"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "actualFrom": "2023-01-15",
+        "segments": [
+          {
+            "start": "2023-01-15",
+            "end": "2023-03-15",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ]
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 0,
+    "endAge": 42,
+    "retirementAge": 42,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "inv",
+        "name": "inv",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {
+          "kind": "portfolio",
+          "weights": {
+            "A": 100
+          },
+          "rebalance": {
+            "kind": "none"
+          }
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": [],
+    "housing": {
+      "stays": [
+        {
+          "kind": "monthlyRent",
+          "depositKrw": 0,
+          "monthlyRentKrw": 0
+        }
+      ]
+    },
+    "scenarios": [
+      {
+        "id": "buy",
+        "name": "buy",
+        "changes": {
+          "housing": {
+            "stays": [
+              {
+                "kind": "monthlyRent",
+                "depositKrw": 0,
+                "monthlyRentKrw": 0
+              },
+              {
+                "kind": "own",
+                "from": 41,
+                "priceKrw": 90000000,
+                "priceGrowthPct": 0,
+                "acquisitionCostPct": 0,
+                "holdingCostPct": 0
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "buycrash",
+        "name": "buycrash",
+        "changes": {
+          "housing": {
+            "stays": [
+              {
+                "kind": "monthlyRent",
+                "depositKrw": 0,
+                "monthlyRentKrw": 0
+              },
+              {
+                "kind": "own",
+                "from": 41,
+                "priceKrw": 90000000,
+                "priceGrowthPct": 0,
+                "acquisitionCostPct": 0,
+                "holdingCostPct": 0
+              }
+            ]
+          },
+          "crash": {
+            "kind": "custom",
+            "at": 41,
+            "dropPct": 50,
+            "months": 6
+          }
+        }
+      }
+    ]
+  },
+  "options": {
+    "paths": 1,
+    "seed": 7,
+    "scenarioIds": [
+      "buy",
+      "buycrash"
+    ]
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 7,
+    "material": {
+      "firstMonth": "2023-02",
+      "lastMonth": "2023-02",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        }
+      ],
+      "main": {
+        "success": {
+          "successes": 1,
+          "paths": 1
+        },
+        "purchaseShortfallPaths": 0
+      }
+    },
+    "scenarios": [
+      {
+        "status": "ok",
+        "scenarioId": "buy",
+        "main": {
+          "success": {
+            "successes": 1,
+            "paths": 1
+          },
+          "purchaseShortfallPaths": 0,
+          "rows": [
+            {
+              "step": 0,
+              "netWorthKrw": {
+                "p50": 100000000
+              }
+            },
+            {
+              "step": 12,
+              "netWorthKrw": {
+                "p50": 100000000
+              }
+            },
+            {
+              "step": 24,
+              "netWorthKrw": {
+                "p50": 100000000
+              }
+            }
+          ]
+        }
+      },
+      {
+        "status": "ok",
+        "scenarioId": "buycrash",
+        "main": {
+          "success": {
+            "successes": 0,
+            "paths": 1
+          },
+          "purchaseShortfallPaths": 1,
+          "rows": [
+            {
+              "step": 0,
+              "netWorthKrw": {
+                "p50": 100000000
+              }
+            },
+            {
+              "step": 12,
+              "netWorthKrw": {
+                "p50": 100000000
+              }
+            },
+            {
+              "step": 24,
+              "netWorthKrw": {
+                "p50": 0
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

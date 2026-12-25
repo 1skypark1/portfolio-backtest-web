@@ -1,0 +1,180 @@
+{
+  "id": "housing_absent_counts_no_purchase_shortfall",
+  "description": "주택이 없어도 purchaseShortfallPaths는 있고 0이다.",
+  "tags": [
+    "ticket-135"
+  ],
+  "derivation": [
+    "걸음 2에서 실패. 집을 사는 걸음이 없다."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2023-01-15",
+      "2023-02-15",
+      "2023-03-15"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "actualFrom": "2023-01-15",
+        "segments": [
+          {
+            "start": "2023-01-15",
+            "end": "2023-03-15",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ]
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 0,
+    "endAge": 41,
+    "retirementAge": 41,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 1500000,
+      "annualRatePct": 0
+    },
+    "assets": [],
+    "incomes": [],
+    "expenses": [
+      {
+        "id": "l",
+        "name": "l",
+        "monthlyKrw": 1000000
+      }
+    ]
+  },
+  "options": {
+    "paths": 1,
+    "seed": 7,
+    "tracePaths": [
+      0
+    ]
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 7,
+    "material": {
+      "firstMonth": "2023-02",
+      "lastMonth": "2023-02",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        }
+      ],
+      "main": {
+        "success": {
+          "successes": 0,
+          "paths": 1
+        },
+        "purchaseShortfallPaths": 0,
+        "rows": [
+          {
+            "step": 0,
+            "failedPaths": 0,
+            "spendableKrw": {
+              "p50": 1500000
+            },
+            "netWorthKrw": {
+              "p50": 1500000
+            }
+          },
+          {
+            "step": 12,
+            "failedPaths": 1,
+            "spendableKrw": {
+              "p50": 0
+            },
+            "netWorthKrw": {
+              "p50": 0
+            }
+          }
+        ],
+        "traces": [
+          {
+            "path": 0,
+            "failedStep": 2,
+            "steps": [
+              {
+                "step": 0,
+                "inflowKrw": 0,
+                "outflowKrw": 0,
+                "cashKrw": 1500000,
+                "netWorthKrw": 1500000
+              },
+              {
+                "step": 1,
+                "inflowKrw": 0,
+                "outflowKrw": 1000000,
+                "cashKrw": 500000,
+                "netWorthKrw": 500000
+              },
+              {
+                "step": 2,
+                "inflowKrw": 0,
+                "outflowKrw": 1000000,
+                "cashKrw": 0,
+                "netWorthKrw": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "scenarios": []
+  }
+}

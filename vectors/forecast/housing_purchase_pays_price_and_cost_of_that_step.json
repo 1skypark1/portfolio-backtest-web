@@ -1,0 +1,358 @@
+{
+  "id": "housing_purchase_pays_price_and_cost_of_that_step",
+  "description": "대출 없는 구매: 걸음 13에 H(13) × (1 + 3%)를 내고 순자산에는 H(t)가 든다.",
+  "tags": [
+    "ticket-135"
+  ],
+  "derivation": [
+    "s = 13. H(t) = 400,000,000 × 1.1^(t/12).",
+    "걸음 13: I = 100,000,000(보증금), O = 1,000,000(옛 월세) + H(13) × 1.03.",
+    "점 t ≥ 13의 순자산 = 현금 + H(t)."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2023-01-15",
+      "2023-02-15",
+      "2023-03-15"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "actualFrom": "2023-01-15",
+        "segments": [
+          {
+            "start": "2023-01-15",
+            "end": "2023-03-15",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ]
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 0,
+    "endAge": 42,
+    "retirementAge": 42,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 600000000,
+      "annualRatePct": 0
+    },
+    "assets": [],
+    "incomes": [],
+    "expenses": [],
+    "housing": {
+      "stays": [
+        {
+          "kind": "monthlyRent",
+          "depositKrw": 100000000,
+          "monthlyRentKrw": 1000000,
+          "growthPct": 0
+        },
+        {
+          "kind": "own",
+          "from": 41,
+          "priceKrw": 400000000,
+          "priceGrowthPct": 10,
+          "acquisitionCostPct": 3,
+          "holdingCostPct": 0
+        }
+      ]
+    }
+  },
+  "options": {
+    "paths": 1,
+    "seed": 7,
+    "tracePaths": [
+      0
+    ]
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 7,
+    "material": {
+      "firstMonth": "2023-02",
+      "lastMonth": "2023-02",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        }
+      ],
+      "main": {
+        "success": {
+          "successes": 1,
+          "paths": 1
+        },
+        "purchaseShortfallPaths": 0,
+        "rows": [
+          {
+            "step": 0,
+            "failedPaths": 0,
+            "spendableKrw": {
+              "p50": 600000000
+            },
+            "netWorthKrw": {
+              "p50": 700000000
+            }
+          },
+          {
+            "step": 12,
+            "failedPaths": 0,
+            "spendableKrw": {
+              "p50": 588000000
+            },
+            "netWorthKrw": {
+              "p50": 688000000
+            }
+          },
+          {
+            "step": 24,
+            "failedPaths": 0,
+            "spendableKrw": {
+              "p50": 230186119.55762082
+            },
+            "netWorthKrw": {
+              "p50": 714186119.5576209
+            }
+          }
+        ],
+        "traces": [
+          {
+            "path": 0,
+            "failedStep": null,
+            "steps": [
+              {
+                "step": 0,
+                "inflowKrw": 0,
+                "outflowKrw": 0,
+                "cashKrw": 600000000,
+                "netWorthKrw": 700000000
+              },
+              {
+                "step": 1,
+                "inflowKrw": 0,
+                "outflowKrw": 1000000,
+                "cashKrw": 599000000,
+                "netWorthKrw": 699000000
+              },
+              {
+                "step": 2,
+                "inflowKrw": 0,
+                "outflowKrw": 1000000,
+                "cashKrw": 598000000,
+                "netWorthKrw": 698000000
+              },
+              {
+                "step": 3,
+                "inflowKrw": 0,
+                "outflowKrw": 1000000,
+                "cashKrw": 597000000,
+                "netWorthKrw": 697000000
+              },
+              {
+                "step": 4,
+                "inflowKrw": 0,
+                "outflowKrw": 1000000,
+                "cashKrw": 596000000,
+                "netWorthKrw": 696000000
+              },
+              {
+                "step": 5,
+                "inflowKrw": 0,
+                "outflowKrw": 1000000,
+                "cashKrw": 595000000,
+                "netWorthKrw": 695000000
+              },
+              {
+                "step": 6,
+                "inflowKrw": 0,
+                "outflowKrw": 1000000,
+                "cashKrw": 594000000,
+                "netWorthKrw": 694000000
+              },
+              {
+                "step": 7,
+                "inflowKrw": 0,
+                "outflowKrw": 1000000,
+                "cashKrw": 593000000,
+                "netWorthKrw": 693000000
+              },
+              {
+                "step": 8,
+                "inflowKrw": 0,
+                "outflowKrw": 1000000,
+                "cashKrw": 592000000,
+                "netWorthKrw": 692000000
+              },
+              {
+                "step": 9,
+                "inflowKrw": 0,
+                "outflowKrw": 1000000,
+                "cashKrw": 591000000,
+                "netWorthKrw": 691000000
+              },
+              {
+                "step": 10,
+                "inflowKrw": 0,
+                "outflowKrw": 1000000,
+                "cashKrw": 590000000,
+                "netWorthKrw": 690000000
+              },
+              {
+                "step": 11,
+                "inflowKrw": 0,
+                "outflowKrw": 1000000,
+                "cashKrw": 589000000,
+                "netWorthKrw": 689000000
+              },
+              {
+                "step": 12,
+                "inflowKrw": 0,
+                "outflowKrw": 1000000,
+                "cashKrw": 588000000,
+                "netWorthKrw": 688000000
+              },
+              {
+                "step": 13,
+                "inflowKrw": 100000000,
+                "outflowKrw": 457813880.4423792,
+                "cashKrw": 230186119.55762082,
+                "netWorthKrw": 673694741.3463385
+              },
+              {
+                "step": 14,
+                "inflowKrw": 0,
+                "outflowKrw": 0,
+                "cashKrw": 230186119.55762082,
+                "netWorthKrw": 677231341.3779112
+              },
+              {
+                "step": 15,
+                "inflowKrw": 0,
+                "outflowKrw": 0,
+                "cashKrw": 230186119.55762082,
+                "netWorthKrw": 680796142.7547767
+              },
+              {
+                "step": 16,
+                "inflowKrw": 0,
+                "outflowKrw": 0,
+                "cashKrw": 230186119.55762082,
+                "netWorthKrw": 684389370.3584224
+              },
+              {
+                "step": 17,
+                "inflowKrw": 0,
+                "outflowKrw": 0,
+                "cashKrw": 230186119.55762082,
+                "netWorthKrw": 688011250.8635726
+              },
+              {
+                "step": 18,
+                "inflowKrw": 0,
+                "outflowKrw": 0,
+                "cashKrw": 230186119.55762082,
+                "netWorthKrw": 691662012.7524875
+              },
+              {
+                "step": 19,
+                "inflowKrw": 0,
+                "outflowKrw": 0,
+                "cashKrw": 230186119.55762082,
+                "netWorthKrw": 695341886.3293772
+              },
+              {
+                "step": 20,
+                "inflowKrw": 0,
+                "outflowKrw": 0,
+                "cashKrw": 230186119.55762082,
+                "netWorthKrw": 699051103.7349296
+              },
+              {
+                "step": 21,
+                "inflowKrw": 0,
+                "outflowKrw": 0,
+                "cashKrw": 230186119.55762082,
+                "netWorthKrw": 702789898.9609551
+              },
+              {
+                "step": 22,
+                "inflowKrw": 0,
+                "outflowKrw": 0,
+                "cashKrw": 230186119.55762082,
+                "netWorthKrw": 706558507.865148
+              },
+              {
+                "step": 23,
+                "inflowKrw": 0,
+                "outflowKrw": 0,
+                "cashKrw": 230186119.55762082,
+                "netWorthKrw": 710357168.1859645
+              },
+              {
+                "step": 24,
+                "inflowKrw": 0,
+                "outflowKrw": 0,
+                "cashKrw": 230186119.55762082,
+                "netWorthKrw": 714186119.5576209
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "scenarios": []
+  }
+}

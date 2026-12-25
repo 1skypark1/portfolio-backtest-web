@@ -1,11 +1,12 @@
 {
-  "id": "scenario_fail_housing_is_closed",
-  "description": "changes.housing은 #135 전이라 unsupported_field다(§10.18의 30).",
+  "id": "fail_housing_loan_rate_over_50",
+  "description": "대출 금리는 0~50이다.",
   "tags": [
-    "ticket-134"
+    "ticket-135",
+    "failure"
   ],
   "derivation": [
-    "changes.housing은 #135 전이라 unsupported_field다(§10.18의 30)."
+    "대출 금리는 0~50이다."
   ],
   "dataset": {
     "schemaVersion": 1,
@@ -26,6 +27,7 @@
           "i": [],
           "y": []
         },
+        "actualFrom": "2023-01-15",
         "segments": [
           {
             "start": "2023-01-15",
@@ -34,8 +36,7 @@
             "sourceId": "golden:A",
             "sourceLabel": "A"
           }
-        ],
-        "actualFrom": "2023-01-15"
+        ]
       }
     },
     "riskFree": {
@@ -71,9 +72,9 @@
     "schemaVersion": 1,
     "asOf": "2026-12",
     "currentAge": 40,
-    "currentAgeMonths": 10,
-    "endAge": 41,
-    "retirementAge": 41,
+    "currentAgeMonths": 0,
+    "endAge": 43,
+    "retirementAge": 43,
     "inflationPct": 0,
     "returnAdjustPct": 0,
     "successThresholdPct": 90,
@@ -82,63 +83,38 @@
       "amountKrw": 0,
       "annualRatePct": 0
     },
-    "assets": [
-      {
-        "id": "etf",
-        "name": "etf",
-        "kind": "investment",
-        "amountKrw": 100000000,
-        "growth": {
-          "kind": "portfolio",
-          "weights": {
-            "A": 100
-          },
-          "rebalance": {
-            "kind": "none"
-          }
-        }
-      }
-    ],
+    "assets": [],
     "incomes": [],
     "expenses": [],
-    "scenarios": [
-      {
-        "id": "s",
-        "name": "s",
-        "changes": {
-          "housing": {
-            "stays": []
+    "housing": {
+      "stays": [
+        {
+          "kind": "monthlyRent",
+          "depositKrw": 10000000,
+          "monthlyRentKrw": 500000
+        },
+        {
+          "kind": "own",
+          "from": 41,
+          "priceKrw": 100000000,
+          "acquisitionCostPct": 0,
+          "holdingCostPct": 0,
+          "loan": {
+            "amountKrw": 50000000,
+            "annualRatePct": 50.5,
+            "months": 120
           }
         }
-      }
-    ]
+      ]
+    }
   },
   "options": {
-    "paths": 1,
-    "seed": 7,
-    "scenarioIds": [
-      "s"
-    ]
+    "paths": 2,
+    "seed": 1
   },
   "expected": {
-    "status": "ok",
-    "paths": 1,
-    "seed": 7,
-    "material": {
-      "firstMonth": "2023-02",
-      "lastMonth": "2023-02",
-      "months": 1
-    },
-    "base": {
-      "status": "ok",
-      "scenarioId": null
-    },
-    "scenarios": [
-      {
-        "status": "failure",
-        "reason": "unsupported_field",
-        "path": "scenarios[0].changes.housing"
-      }
-    ]
+    "status": "failure",
+    "reason": "invalid_plan",
+    "path": "housing.stays[1].loan.annualRatePct"
   }
 }
