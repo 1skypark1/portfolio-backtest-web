@@ -92,7 +92,10 @@ export const shortfallText = (run: ForecastRun): string => sharePct(run.purchase
 export const probabilityText = (p: Probability): string => sharePct(p.value, 1)
 
 /** The error that comes from the number of paths, as a 95 % interval. */
-export const intervalText = (p: Probability): string => `95% 구간 ${sharePct(p.low95, 1)}~${sharePct(p.high95, 1)}`
+/** The interval in the pieces a narrow cell may break between; a figure can hold a space of its own ("99.9% 초과"). */
+export const intervalParts = (p: Probability): readonly [string, string, string] => ['95% 구간 ', `${sharePct(p.low95, 1)}~`, sharePct(p.high95, 1)]
+
+export const intervalText = (p: Probability): string => intervalParts(p).join('')
 
 /** True when nothing is lowered: every asset is exempt, so the lowered run is the main one (CONTRACT 10.19). */
 export const nothingToLower = (assets: readonly { growth: Growth }[]): boolean =>

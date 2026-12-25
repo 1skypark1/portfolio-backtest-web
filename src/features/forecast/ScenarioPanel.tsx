@@ -11,7 +11,7 @@ import { HelpTip } from '../../components/HelpTip'
 import type { ForecastRun, Probability, ScenarioRun } from '../../engine/forecastTypes'
 import { compactAmount, fullAmount, signedPct } from '../../lib/format'
 import type { ChartTheme } from '../../lib/theme'
-import { BAND_LABEL, buysHome, earliestText, inUnit, intervalText, probabilityText, shortfallText, type Unit } from './resultModel'
+import { BAND_LABEL, buysHome, earliestText, inUnit, intervalParts, probabilityText, shortfallText, type Unit } from './resultModel'
 import { stayText } from './housingModel'
 import { ageDifferenceText, amountDifferenceText, betterThanBaseNotice, crashText, CUSTOM_CRASH_NOTE, fxEffects, lastRow, pointsText, scenarioColumns } from './scenarioModel'
 import type { ScenarioView } from './useScenarios'
@@ -56,6 +56,11 @@ interface PanelProps {
 
 export function ScenarioPanel({ view, unit, theme, baseBlocked, searchFailed }: PanelProps) {
   const { last } = view
+  const blocked = (
+    <p className="note" role="status" data-testid="forecast-scenarios-blocked">
+      기본 계획을 먼저 고쳐야 시나리오를 비교합니다.
+    </p>
+  )
   return (
     <section className="plate panel forecast-scenarios" aria-label="시나리오 비교" data-testid="forecast-scenarios" data-stale={view.stale} data-searched={last?.searched ?? false}>
       <h2 className="panel__title">
@@ -77,11 +82,12 @@ export function ScenarioPanel({ view, unit, theme, baseBlocked, searchFailed }: 
           비교할 시나리오가 없습니다. 입력 화면에서 시나리오의 값을 마저 적거나 바꿀 것을 켜면 비교합니다.
         </p>
       ) : last ? (
-        <Comparison view={view} unit={unit} theme={theme} baseBlocked={baseBlocked} searchFailed={searchFailed} />
+        <>
+          {baseBlocked ? blocked : null}
+          <Comparison view={view} unit={unit} theme={theme} baseBlocked={baseBlocked} searchFailed={searchFailed} />
+        </>
       ) : view.error !== null ? null : baseBlocked ? (
-        <p className="note" role="status" data-testid="forecast-scenarios-blocked">
-          기본 계획을 먼저 고쳐야 시나리오를 비교합니다.
-        </p>
+        blocked
       ) : (
         <p className="note" role="status" data-testid="forecast-scenarios-computing">
           {view.stale ? '시나리오를 계산하는 중입니다.' : ''}
@@ -93,15 +99,13 @@ export function ScenarioPanel({ view, unit, theme, baseBlocked, searchFailed }: 
 
 /** The interval of `intervalText` with each figure kept whole: a narrow column breaks between them, never inside one. */
 function Interval({ of }: { of: Probability }) {
-  const text = intervalText(of)
-  const from = text.lastIndexOf(' ') + 1
-  const to = text.indexOf('~') + 1
+  const [label, low, high] = intervalParts(of)
   return (
     <>
-      {text.slice(0, from)}
-      <span className="forecast-cell__figure">{text.slice(from, to)}</span>
+      {label}
+      <span className="forecast-cell__figure">{low}</span>
       <wbr />
-      <span className="forecast-cell__figure">{text.slice(to)}</span>
+      <span className="forecast-cell__figure">{high}</span>
     </>
   )
 }
@@ -118,6 +122,7 @@ function Comparison({ view, unit, theme, baseBlocked, searchFailed }: PanelProps
   const money = (value: number) => compactAmount(value, 'KRW')
   const homesOf = [plan.housing, ...asked.map(({ scenario }) => scenario.changes.housing)]
   const homes = homesOf.some((h) => h !== undefined)
+  const failed = asked.filter(({ outcome }) => outcome.status === 'failure').map(({ scenario }) => scenario.name || '시나리오')
   const purchases = homesOf.some(buysHome)
 
   /** A row of the table; the base plan has no difference from itself. */
@@ -222,14 +227,13 @@ function Comparison({ view, unit, theme, baseBlocked, searchFailed }: PanelProps
       <p className="note">
         {plan.endAge}세 금액은 {homes ? '순자산 줄을 빼고 ' : ''}쓸 수 있는 자산({unit === 'real' ? '오늘 구매력' : '명목'} 원)입니다.
       </p>
+      {failed.length > 0 ? (
+        <p className="forecast-read__problem" role="alert" data-testid="forecast-scenario-failures">
+          <StatusIcon kind="critical" /> {failed.join(', ')}: 계산하지 못했습니다.{view.stale ? '' : ' 이유는 “입력”의 시나리오 카드에 있습니다.'}
+        </p>
+      ) : null}
       {asked.map(({ scenario, outcome }) => {
-        if (outcome.status === 'failure') {
-          return (
-            <p key={scenario.id} className="forecast-read__problem" role="alert" data-testid={`forecast-scenario-failure-${scenario.id}`}>
-              <StatusIcon kind="critical" /> {scenario.name}: 계산하지 못했습니다.{view.stale ? '' : ' 이유는 “입력”의 시나리오 카드에 있습니다.'}
-            </p>
-          )
-        }
+        if (outcome.status === 'failure') return null
         const better = betterThanBaseNotice(base, outcome, scenario)
         return better === null ? null : (
           <p key={scenario.id} className="note forecast-warning" data-testid={`forecast-scenario-better-${scenario.id}`}>

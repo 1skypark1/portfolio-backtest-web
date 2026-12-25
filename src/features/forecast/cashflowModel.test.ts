@@ -47,14 +47,17 @@ describe('the distributions of a pension, which the cash flow does not count (10
   const deposit = { kind: 'fixed' as const, annualRatePct: 3 }
 
   it('says so when a pension holds ETFs, and says when there is nothing else to count', () => {
-    expect(pensionDividends([{ kind: 'pension', growth: mix }])).toBe('all')
-    expect(pensionDividends([{ kind: 'pension', growth: { kind: 'proxy', assetId: 'SPY' } }, { kind: 'investment', growth: mix }])).toBe('some')
-    expect(pensionDividends([{ kind: 'pension', growth: deposit }, { kind: 'investment', growth: mix }])).toBeNull()
+    expect(pensionDividends([{ kind: 'pension', growth: mix, amountKrw: 1 }])).toBe('all')
+    expect(pensionDividends([{ kind: 'pension', growth: { kind: 'proxy', assetId: 'SPY' }, amountKrw: 1 }, { kind: 'investment', growth: mix, amountKrw: 1 }])).toBe('some')
+    expect(pensionDividends([{ kind: 'pension', growth: deposit, amountKrw: 1 }, { kind: 'investment', growth: mix, amountKrw: 1 }])).toBeNull()
     expect(pensionDividends([])).toBeNull()
+    // an investment with nothing in it is nothing to count beside the pension
+    expect(pensionDividends([{ kind: 'pension', growth: mix, amountKrw: 1 }, { kind: 'investment', growth: mix, amountKrw: 0 }])).toBe('all')
   })
 
   it('does not call an uncounted distribution 0 % of the spending', () => {
     expect(coverageText(year(2027), 'all')).toBe('연금 배당 제외')
-    expect(coverageText(year(2027), 'some')).toBe('지출의 0%')
+    expect(coverageText(year(2027), 'some')).toBe('연금 배당 제외')
+    expect(coverageText({ ...year(2027), coverage: 0.254, nominal: { ...flows, dividendKrw: 1_000 } }, 'some')).toBe('지출의 25%')
   })
 })

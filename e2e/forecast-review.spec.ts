@@ -122,7 +122,7 @@ test('puts the reason a scenario failed on its card and names it beside the figu
   await page.getByTestId('fc-scenario-s1-when').selectOption('age')
   await type(page, 'fc-scenario-s1-age', '20')
   const reason = await page.getByTestId('fc-scenario-s1-failure').innerText({ timeout: 60_000 })
-  await expect(panel(page).getByTestId('forecast-scenario-failure-s1')).toContainText('시나리오 카드에 있습니다')
+  await expect(panel(page).getByTestId('forecast-scenario-failures')).toContainText('시나리오 카드에 있습니다')
   expect(await times(page, reason)).toBe(1)
 })
 
@@ -200,6 +200,8 @@ for (const width of [320, 390, 507]) {
     await type(page, 'fc-asset-a1-amount', '999999999999')
     await page.getByTestId('fc-add-scenario').click()
     await page.getByTestId('fc-add-scenario').click()
+    // a column name of one long word wraps inside its column instead of widening the table
+    await page.getByTestId('fc-scenario-s1-name').fill('은퇴직후금융위기재현시나리오')
     await page.locator('#fc-key-result').click()
     await expect(panel(page)).toHaveAttribute('data-searched', 'true', { timeout: 120_000 })
     const table = panel(page).getByTestId('forecast-compare')

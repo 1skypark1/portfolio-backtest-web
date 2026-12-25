@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ForecastResult, ForecastRow } from '../../engine/forecastTypes'
-import { arrivalText, hasIndependenceBasis, chartPoints, earliestText, intervalText, logAxis, materialText, nothingToLower, probabilityText, spyAnnualReturn, type ChartPoint } from './resultModel'
+import { arrivalText, hasIndependenceBasis, chartPoints, earliestText, intervalParts, intervalText, logAxis, materialText, nothingToLower, probabilityText, spyAnnualReturn, type ChartPoint } from './resultModel'
 import { makeDataset } from '../../test-support/fixtures'
 
 const bands = (v: number) => ({ p5: v, p25: v, p50: v, p75: v, p95: v })
@@ -123,5 +123,18 @@ describe('the return SPY made over the material', () => {
   it('is unknown without SPY or with a day missing inside the material', () => {
     expect(spyAnnualReturn(data(spy, 'QQQ'), material)).toBeNull()
     expect(spyAnnualReturn(data(spy.map((r, i) => (i === 4 ? null : r))), material)).toBeNull()
+  })
+})
+
+describe('the interval of a probability in pieces', () => {
+  it('keeps each figure once when a figure holds a space of its own', () => {
+    for (const failures of [1, 2, 4, 5]) {
+      const value = (5000 - failures) / 5000
+      const p = { successes: 5000 - failures, paths: 5000, value, low95: value - 0.001, high95: 0.9999 }
+      const parts = intervalParts(p)
+      expect(parts.join('')).toBe(intervalText(p))
+      expect(parts[2]).toBe('99.9% 초과')
+      expect(parts[1]).not.toContain('초과')
+    }
   })
 })

@@ -1,5 +1,5 @@
 // What the forecast screen holds and how it becomes a `LifePlan` (docs/CONTRACT.md §10.2). Pure: no clock, no storage.
-// The form lives only in React state; nothing here writes it anywhere (the owner's money stays on the screen).
+// Nothing here writes the form anywhere; the plan store (useSavedPlan.ts) holds it and saves it when the owner says so.
 //
 // The draft stays close to the shape of the plan (lists of assets, incomes and expenses with ids): tax, housing, saving
 // and account import edit the same lists. A `null` is a field the owner has not filled in.

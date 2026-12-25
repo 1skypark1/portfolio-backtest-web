@@ -1263,7 +1263,7 @@ type ForecastFailureReason = 'invalid_dataset' | 'invalid_options' | 'unsupporte
 
 1~5의 실패는 전체의 실패다. 6과 7에서 시나리오 하나가 실패하면 그 시나리오의 자리에만 실패가 들어가고 나머지는 계산한다(§10.10). 기본 계획의 7은 전체의 실패다.
 
-§10의 필드와 값은 모두 받는다. `unsupported_field`는 구현 중에 아직 열지 않은 키를 거절하던 이유다. 타입에는 남아 있지만 엔진과 계산기는 내지 않는다(여는 순서는 이 절의 "구현 상태"). 결과의 `fi`, `purchaseShortfallPaths`, `scenarios`는 늘 있다(시나리오를 고르지 않으면 `scenarios`는 `[]`).
+§10의 필드와 값은 모두 받는다. `unsupported_field`는 구현 중에 아직 열지 않은 키를 거절하던 이유다. 타입에는 남아 있지만 엔진과 계산기는 내지 않는다(여는 순서는 §10 머리의 "구현 상태"). 결과의 `fi`, `purchaseShortfallPaths`, `scenarios`는 늘 있다(시나리오를 고르지 않으면 `scenarios`는 `[]`).
 
 값의 규칙(어긋나면 `invalid_plan`, 옵션이면 `invalid_options`):
 
@@ -1565,7 +1565,7 @@ interface YearFlows { incomeKrw: number; spendingKrw: number; loanKrw: number; h
 5. 세금이 없고 규칙이 `none`·`calendar`·`interval`이면, 시작 현금이나 `investment` 금액을 늘렸을 때 어느 경로도 어느 점에서도 쓸 수 있는 자산이 줄지 않고 실패가 빨라지지 않는다. 밴드 규칙과 세금에서는 판정 시점이 바뀔 수 있어 요구하지 않는다.
 6. `inflationPct`가 0이고 모든 인상률이 0이면 명목과 오늘 구매력이 같다.
 7. 세율과 `withholdingPct`가 모두 0인 `tax`는 `tax`가 없는 것과 금액이 같다.
-8. 물가와 모든 인상률이 0이고, 걸음 `s'`에 시작하거나(`step(from) = s'`) 끝나는(`step(to) = s'`) 지출 항목이 없고 마지막 상환이 걸음 `s' − 1`인 대출이 없으면 `U(s') = U(s' − 1)`이다(`s' − 1 > s`). 이사가 경제적 자유의 기준을 한 달만 낮추지 않는다(`crates/pbl-engine/tests/forecast_housing.rs`가 모든 이사 걸음의 기준을 맞댄다).
+8. 물가와 모든 인상률이 0이고, 걸음 `s'`에 시작하거나(`step(from) = s'`) 끝나는(`step(to) = s'`) 지출 항목이 없고 마지막 상환이 걸음 `s' − 1`인 대출이 없으면 `U(s') = U(s' − 1)`이다(`s' − 1 > s`). 이사가 경제적 자유의 기준을 한 달만 낮추지 않는다(`crates/pbl-engine/tests/forecast_housing.rs`가 모든 이사 나이에서 25%·절반·75%가 처음 닿는 점을 장부의 기준과 맞댄다).
 
 ### 10.18 해석 확정
 

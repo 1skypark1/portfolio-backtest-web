@@ -53,6 +53,8 @@ interface Props {
   choices: readonly AssetChoice[]
   /** 계좌에서 가져오기, at the top of the assets. */
   accountImport?: ReactNode
+  /** The results show the condition a crash is read under, so this side may point at it. */
+  crashRead?: boolean
 }
 
 const FIXED_WARNING = '고정 수익률의 한계는 결과의 「재료와 한계」에 있습니다.'
@@ -70,7 +72,7 @@ const GROWTH_KINDS: readonly { id: GrowthKind; label: string }[] = [
   { id: 'fixed', label: '고정 수익률(예금 등)' },
 ]
 
-export function Inputs({ form, onChange, errors, lab, choices, accountImport }: Props) {
+export function Inputs({ form, onChange, errors, lab, choices, accountImport, crashRead = false }: Props) {
   const tickerOf = tickerIn(choices)
   const investments = form.assets.filter((a) => a.kind === 'investment')
   const list =
@@ -271,11 +273,13 @@ export function Inputs({ form, onChange, errors, lab, choices, accountImport }: 
           시나리오
           <HelpTip title="시나리오" paragraphs={SCENARIO_HELP} />
         </h2>
-        <p className="note">폭락이나 다른 거주 방식을 붙여 기본 계획과 같은 경로에서 비교합니다. 폭락을 읽는 법은 결과의 「시나리오 비교」에 있습니다.</p>
+        <p className="note">폭락이나 다른 거주 방식을 붙여 기본 계획과 같은 경로에서 비교합니다.{crashRead ? ' 폭락을 읽는 법은 결과의 「시나리오 비교」에 있습니다.' : ''}</p>
         {form.scenarios.map((item) => (
           <ScenarioCard
             key={item.id}
             item={item}
+            // said once, however many crashes are typed in
+            exemptNote={item.id === form.scenarios.find((s) => s.crashOn && s.crashKind === 'custom')?.id}
             baseStays={form.stays}
             errors={errors}
             onChange={(patch) => onChange((f) => ({ scenarios: f.scenarios.map((s) => (s.id === item.id ? { ...s, ...patch } : s)) }))}
@@ -360,6 +364,7 @@ const FX_CHOICES: readonly { id: ScenarioDraft['fx']; label: string }[] = [
 
 interface ScenarioCardProps {
   item: ScenarioDraft
+  exemptNote: boolean
   /** What "other homes" starts from. */
   baseStays: readonly StayDraft[]
   errors: FieldErrors
@@ -367,7 +372,7 @@ interface ScenarioCardProps {
   onRemove(): void
 }
 
-function ScenarioCard({ item, baseStays, errors, onChange, onRemove }: ScenarioCardProps) {
+function ScenarioCard({ item, exemptNote, baseStays, errors, onChange, onRemove }: ScenarioCardProps) {
   const key = (field: string) => fieldKey('scenario', item.id, field)
   const testId = `fc-scenario-${item.id}`
   const failure = errors.scenario(item.id)
@@ -441,7 +446,7 @@ function ScenarioCard({ item, baseStays, errors, onChange, onRemove }: ScenarioC
                   testId={`${testId}-months`}
                 />
               </div>
-              <p className="note">초단기 국채(SGOV), 고정 수익률 자산, 현금에는 적용하지 않습니다.</p>
+              {exemptNote ? <p className="note">초단기 국채(SGOV), 고정 수익률 자산, 현금에는 적용하지 않습니다.</p> : null}
             </>
           )}
         </>

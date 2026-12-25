@@ -245,6 +245,7 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
             errors={errors}
             lab={lab}
             choices={choices}
+            crashRead={view.last !== null && compared.last?.scenarios.some((s) => s.changes.crash) === true}
             accountImport={
               <AccountImport link={saved.link} visible={visible} form={form} planMonth={asOf} saved={isSaved(saved)} choices={choices} onChange={changeForm} onLogin={onLogin} onSessionEnded={recheck} />
             }
