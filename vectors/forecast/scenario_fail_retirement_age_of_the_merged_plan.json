@@ -1,0 +1,142 @@
+{
+  "id": "scenario_fail_retirement_age_of_the_merged_plan",
+  "description": "바꾼 retirementAge는 currentAge~endAge여야 한다.",
+  "tags": [
+    "ticket-134"
+  ],
+  "derivation": [
+    "바꾼 retirementAge는 currentAge~endAge여야 한다."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2023-01-15",
+      "2023-02-15",
+      "2023-03-15"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "segments": [
+          {
+            "start": "2023-01-15",
+            "end": "2023-03-15",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2023-01-15"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 10,
+    "endAge": 41,
+    "retirementAge": 41,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "etf",
+        "name": "etf",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {
+          "kind": "portfolio",
+          "weights": {
+            "A": 100
+          },
+          "rebalance": {
+            "kind": "none"
+          }
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": [],
+    "scenarios": [
+      {
+        "id": "s",
+        "name": "s",
+        "changes": {
+          "retirementAge": 42
+        }
+      }
+    ]
+  },
+  "options": {
+    "paths": 1,
+    "seed": 7,
+    "scenarioIds": [
+      "s"
+    ]
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 7,
+    "material": {
+      "firstMonth": "2023-02",
+      "lastMonth": "2023-02",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null
+    },
+    "scenarios": [
+      {
+        "status": "failure",
+        "reason": "invalid_plan",
+        "path": "scenarios[0].changes.retirementAge"
+      }
+    ]
+  }
+}

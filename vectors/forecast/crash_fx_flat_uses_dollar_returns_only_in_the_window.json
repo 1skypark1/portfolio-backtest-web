@@ -1,0 +1,299 @@
+{
+  "id": "crash_fx_flat_uses_dollar_returns_only_in_the_window",
+  "description": "fx가 flat이면 끼워 넣은 걸음만 E = 1이다. 결과 crash는 그래도 실제 환율로 낸다.",
+  "tags": [
+    "ticket-134"
+  ],
+  "derivation": [
+    "covid 3달(2020-01~03)이 걸음 1~3(at = 40 = currentAge라 t_c = 1)이다. 그 걸음의 F = G, 나머지 걸음은 뽑힌 달의 G·E다(§10.8의 1).",
+    "결과 crash의 fxChange = Π E − 1, krwReturn = Π(G·E) − 1은 fx 선택과 상관없이 실제 환율이다(§10.8의 3)."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2019-11-15",
+      "2019-12-15",
+      "2020-01-15",
+      "2020-02-15",
+      "2020-03-15",
+      "2020-04-15",
+      "2020-05-15"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          -0.05,
+          0.0001,
+          0.0502,
+          -0.0097,
+          0.0404,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "segments": [
+          {
+            "start": "2019-11-15",
+            "end": "2020-05-15",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2019-11-15"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1031,
+        1062,
+        1023,
+        1054,
+        1015,
+        1046
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2019-11"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 10,
+    "endAge": 42,
+    "retirementAge": 42,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "etf",
+        "name": "etf",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {
+          "kind": "portfolio",
+          "weights": {
+            "A": 100
+          },
+          "rebalance": {
+            "kind": "none"
+          }
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": [],
+    "scenarios": [
+      {
+        "id": "s",
+        "name": "s",
+        "changes": {
+          "crash": {
+            "kind": "historical",
+            "at": 40,
+            "episode": "covid",
+            "fx": "flat"
+          }
+        }
+      }
+    ]
+  },
+  "options": {
+    "paths": 1,
+    "seed": 3,
+    "scenarioIds": [
+      "s"
+    ],
+    "tracePaths": [
+      0
+    ]
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 3,
+    "material": {
+      "firstMonth": "2019-12",
+      "lastMonth": "2020-04",
+      "months": 5
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null
+    },
+    "scenarios": [
+      {
+        "status": "ok",
+        "scenarioId": "s",
+        "crash": {
+          "fxChange": 0.02230843840931135,
+          "assets": [
+            {
+              "assetId": "A",
+              "usdReturn": 0.040117061306,
+              "krwReturn": 0.06332044870661882
+            }
+          ]
+        },
+        "main": {
+          "success": {
+            "successes": 1,
+            "paths": 1
+          },
+          "traces": [
+            {
+              "path": 0,
+              "blockStarts": [
+                0,
+                3
+              ],
+              "failedStep": null,
+              "steps": [
+                {
+                  "step": 0,
+                  "material": null,
+                  "assetsKrw": [
+                    100000000
+                  ]
+                },
+                {
+                  "step": 1,
+                  "material": "2020-01",
+                  "assetsKrw": [
+                    100010000
+                  ]
+                },
+                {
+                  "step": 2,
+                  "material": "2020-02",
+                  "assetsKrw": [
+                    105030502
+                  ]
+                },
+                {
+                  "step": 3,
+                  "material": "2020-03",
+                  "assetsKrw": [
+                    104011706.1306
+                  ]
+                },
+                {
+                  "step": 4,
+                  "material": "2020-03",
+                  "assetsKrw": [
+                    106124089.32601601
+                  ]
+                },
+                {
+                  "step": 5,
+                  "material": "2020-04",
+                  "assetsKrw": [
+                    106326067.43150745
+                  ]
+                },
+                {
+                  "step": 6,
+                  "material": "2019-12",
+                  "assetsKrw": [
+                    104141066.74578997
+                  ]
+                },
+                {
+                  "step": 7,
+                  "material": "2020-01",
+                  "assetsKrw": [
+                    107283096.66859104
+                  ]
+                },
+                {
+                  "step": 8,
+                  "material": "2020-02",
+                  "assetsKrw": [
+                    108531156.69316898
+                  ]
+                },
+                {
+                  "step": 9,
+                  "material": "2020-03",
+                  "assetsKrw": [
+                    110735325.82091933
+                  ]
+                },
+                {
+                  "step": 10,
+                  "material": "2020-04",
+                  "assetsKrw": [
+                    110946080.15070754
+                  ]
+                },
+                {
+                  "step": 11,
+                  "material": "2019-12",
+                  "assetsKrw": [
+                    108666138.2036105
+                  ]
+                },
+                {
+                  "step": 12,
+                  "material": "2020-01",
+                  "assetsKrw": [
+                    111944693.61407524
+                  ]
+                },
+                {
+                  "step": 13,
+                  "material": "2020-03",
+                  "assetsKrw": [
+                    114218188.57347383
+                  ]
+                },
+                {
+                  "step": 14,
+                  "material": "2020-04",
+                  "assetsKrw": [
+                    114435571.577533
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

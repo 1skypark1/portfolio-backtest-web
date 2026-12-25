@@ -1,0 +1,313 @@
+{
+  "id": "housing_cashflow_of_a_sale_and_a_purchase",
+  "description": "현금흐름의 지출은 월세·보유비용까지, 상환은 loanKrw, 일회성은 산 자기 돈 − 판 돈이다. 판 돈은 소득이 아니다.",
+  "tags": [
+    "ticket-135"
+  ],
+  "derivation": [
+    "M0 = 486, s' = step(41) = 7, T = 30.",
+    "걸음 1~7: 보유비용 200,000, 상환 1,000,000. 걸음 7: 판 돈 2억 − 53,000,000 = 147,000,000, 산 자기 돈 3.06억 − 1억 = 206,000,000 → 일회성 59,000,000.",
+    "걸음 8부터 보유비용 150,000, 상환 1,000,000. 첫 대출은 걸음 7에 팔아 끝나(2027 loanEnd), 둘째는 T 뒤."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2023-01-15",
+      "2023-02-15",
+      "2023-03-15"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "actualFrom": "2023-01-15",
+        "segments": [
+          {
+            "start": "2023-01-15",
+            "end": "2023-03-15",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ]
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 6,
+    "endAge": 43,
+    "retirementAge": 43,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 200000000,
+      "annualRatePct": 0
+    },
+    "assets": [],
+    "incomes": [
+      {
+        "id": "w",
+        "name": "w",
+        "kind": "other",
+        "monthlyKrw": 5000000
+      }
+    ],
+    "expenses": [
+      {
+        "id": "l",
+        "name": "l",
+        "monthlyKrw": 1000000
+      }
+    ],
+    "housing": {
+      "stays": [
+        {
+          "kind": "own",
+          "priceKrw": 200000000,
+          "priceGrowthPct": 0,
+          "acquisitionCostPct": 0,
+          "holdingCostPct": 1.2,
+          "loan": {
+            "amountKrw": 60000000,
+            "annualRatePct": 0,
+            "months": 60
+          }
+        },
+        {
+          "kind": "own",
+          "from": 41,
+          "priceKrw": 300000000,
+          "priceGrowthPct": 0,
+          "acquisitionCostPct": 2,
+          "holdingCostPct": 0.6,
+          "loan": {
+            "amountKrw": 100000000,
+            "annualRatePct": 0,
+            "months": 100
+          }
+        }
+      ]
+    }
+  },
+  "options": {
+    "paths": 1,
+    "seed": 7,
+    "cashflow": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 7,
+    "material": {
+      "firstMonth": "2023-02",
+      "lastMonth": "2023-02",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        }
+      ],
+      "main": {
+        "years": [
+          {
+            "year": 2027,
+            "months": 12,
+            "nominal": {
+              "incomeKrw": 60000000,
+              "spendingKrw": 14150000,
+              "loanKrw": 12000000,
+              "housingOneOffKrw": 59000000
+            },
+            "real": {
+              "incomeKrw": 60000000,
+              "spendingKrw": 14150000,
+              "loanKrw": 12000000,
+              "housingOneOffKrw": 59000000
+            },
+            "marks": [
+              "loanEnd"
+            ]
+          },
+          {
+            "year": 2028,
+            "months": 12,
+            "nominal": {
+              "incomeKrw": 60000000,
+              "spendingKrw": 13800000,
+              "loanKrw": 12000000,
+              "housingOneOffKrw": 0
+            },
+            "real": {
+              "incomeKrw": 60000000,
+              "spendingKrw": 13800000,
+              "loanKrw": 12000000,
+              "housingOneOffKrw": 0
+            },
+            "marks": []
+          },
+          {
+            "year": 2029,
+            "months": 6,
+            "nominal": {
+              "incomeKrw": 30000000,
+              "spendingKrw": 6900000,
+              "loanKrw": 6000000,
+              "housingOneOffKrw": 0
+            },
+            "real": {
+              "incomeKrw": 30000000,
+              "spendingKrw": 6900000,
+              "loanKrw": 6000000,
+              "housingOneOffKrw": 0
+            },
+            "marks": []
+          }
+        ]
+      },
+      "next12": [
+        {
+          "step": 1,
+          "incomeKrw": 5000000,
+          "spendingKrw": 1200000,
+          "loanKrw": 1000000,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        },
+        {
+          "step": 2,
+          "incomeKrw": 5000000,
+          "spendingKrw": 1200000,
+          "loanKrw": 1000000,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        },
+        {
+          "step": 3,
+          "incomeKrw": 5000000,
+          "spendingKrw": 1200000,
+          "loanKrw": 1000000,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        },
+        {
+          "step": 4,
+          "incomeKrw": 5000000,
+          "spendingKrw": 1200000,
+          "loanKrw": 1000000,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        },
+        {
+          "step": 5,
+          "incomeKrw": 5000000,
+          "spendingKrw": 1200000,
+          "loanKrw": 1000000,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        },
+        {
+          "step": 6,
+          "incomeKrw": 5000000,
+          "spendingKrw": 1200000,
+          "loanKrw": 1000000,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        },
+        {
+          "step": 7,
+          "incomeKrw": 5000000,
+          "spendingKrw": 1200000,
+          "loanKrw": 1000000,
+          "housingOneOffKrw": 59000000,
+          "dividends": []
+        },
+        {
+          "step": 8,
+          "incomeKrw": 5000000,
+          "spendingKrw": 1150000,
+          "loanKrw": 1000000,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        },
+        {
+          "step": 9,
+          "incomeKrw": 5000000,
+          "spendingKrw": 1150000,
+          "loanKrw": 1000000,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        },
+        {
+          "step": 10,
+          "incomeKrw": 5000000,
+          "spendingKrw": 1150000,
+          "loanKrw": 1000000,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        },
+        {
+          "step": 11,
+          "incomeKrw": 5000000,
+          "spendingKrw": 1150000,
+          "loanKrw": 1000000,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        },
+        {
+          "step": 12,
+          "incomeKrw": 5000000,
+          "spendingKrw": 1150000,
+          "loanKrw": 1000000,
+          "housingOneOffKrw": 0,
+          "dividends": []
+        }
+      ]
+    },
+    "scenarios": []
+  }
+}

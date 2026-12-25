@@ -130,6 +130,13 @@
   border-radius: var(--radius-control);
 }
 
+.forecast-item__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
 .forecast-item__kind {
   margin: 0;
   font-size: var(--text-xs);
@@ -177,7 +184,9 @@
 
 .forecast-answer[data-stale='true'] > strong,
 .forecast-answer[data-stale='true'] > .forecast-read__detail,
-.forecast-search[data-stale='true'] .chart-frame {
+.forecast-search[data-stale='true'] .chart-frame,
+.forecast-scenarios[data-stale='true'] .data-table,
+.forecast-scenarios[data-stale='true'] .chart-frame {
   opacity: 0.6;
 }
 
@@ -248,4 +257,23 @@
 .forecast-save__file:focus-within {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
+}
+
+/* The comparison keeps its figures on one line each; on a phone the table scrolls sideways in its own region. */
+.forecast .forecast-compare th,
+.forecast .forecast-compare td {
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.forecast .forecast-compare thead th,
+.forecast .forecast-compare tbody th {
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.forecast-crash__title {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
 }

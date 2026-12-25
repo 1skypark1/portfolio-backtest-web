@@ -308,38 +308,11 @@ fn one_drawn_month_moves_every_asset_and_the_exchange_rate_together() {
 }
 
 #[test]
-fn what_later_tickets_open_is_refused_in_its_place() {
+fn nothing_is_left_that_is_not_computed() {
     let data = bumpy();
-    let mut cases = vec![
-        (with(plan(), "/housing", json!(false)), options(), "housing"),
-        (
-            with(plan(), "/scenarios", json!([])),
-            options(),
-            "scenarios",
-        ),
-    ];
-    cases.push((
-        plan(),
-        with(options(), "/scenarioIds", json!(false)),
-        "scenarioIds",
-    ));
-    for (plan, options, path) in cases {
-        let result = run(&data, &plan, &options);
-        let path = if result["path"]
-            .as_str()
-            .is_some_and(|p| p.starts_with("options."))
-        {
-            format!("options.{path}")
-        } else {
-            path.to_string()
-        };
-        assert_eq!(
-            result["reason"],
-            json!("unsupported_field"),
-            "{path}: {result}"
-        );
-        assert_eq!(result["path"], json!(path), "{result}");
-    }
+    let result = run(&data, &with(plan(), "/housing", json!(false)), &options());
+    assert_eq!(result["reason"], json!("invalid_plan"), "{result}");
+    assert_eq!(result["path"], json!("housing"), "{result}");
 }
 
 /// A market that never moves, no inflation, and no income or expense: the plan below is only what a test adds.
@@ -854,7 +827,23 @@ fn search_plans() -> Vec<(&'static str, Value)> {
         "/assets",
         json!([empty]),
     ));
+    // Homes (#135): rent with renewals, a purchase whose loan outlives the candidates' retirements, then a sale.
+    let homes = |plan: Value, price: u64| {
+        let mut plan = plan;
+        plan["housing"] = json!({ "stays": [
+            { "kind": "monthlyRent", "depositKrw": 100_000_000, "monthlyRentKrw": 800_000, "growthPct": 5 },
+            { "kind": "own", "from": 53, "priceKrw": price, "acquisitionCostPct": 2, "holdingCostPct": 0.3,
+              "loan": { "amountKrw": price / 2, "annualRatePct": 4, "months": 90 } },
+            { "kind": "jeonse", "from": 58, "depositKrw": 200_000_000, "monthlyRentKrw": 0 },
+        ] });
+        plan
+    };
+    let taxed_homes = homes(taxed_pensions.clone(), 500_000_000);
+    // A price most paths cannot raise at 53: broke at the purchase for every candidate that retires later.
+    let dear_home = homes(base(json!({ "kind": "none" }), true), 900_000_000);
     vec![
+        ("homes", taxed_homes),
+        ("dear-home", dear_home),
         ("empty-then-bought", empty_then_bought),
         ("taxed-pensions", taxed_pensions),
         ("taxed-rebalanced", taxed_rebalanced),
@@ -875,50 +864,62 @@ fn search_plans() -> Vec<(&'static str, Value)> {
 fn the_search_is_every_candidate_run_on_its_own() {
     let data = bumpy_paying();
     // With the cash flow, which reads the state the search also walks (#136).
-    let options = json!({ "paths": 60, "seed": 11, "cashflow": true });
+    let options = json!({ "paths": 60, "seed": 11, "cashflow": true, "scenarioIds": ["s1"] });
     let mut searched = options.clone();
     searched["retirementSearch"] = json!(true);
     let mut mixed = 0;
-    for (name, plan) in search_plans() {
+    for (name, mut plan) in search_plans() {
+        // A crash at retirement moves with the candidate, and must still change nothing before it (#134).
+        plan["scenarios"] = json!([{ "id": "s1", "name": "crash", "changes": {
+            "crash": { "at": "retirement", "kind": "custom", "dropPct": 40, "months": 7 }
+        } }]);
         let result = run(&data, &plan, &searched);
         assert_eq!(result["status"], "ok", "{name}: {result}");
-        let current = plan["currentAge"].as_i64().expect("age");
-        let end = plan["endAge"].as_i64().expect("age");
-        for which in ["main", "lowered"] {
-            let by_age = result["base"][which]["retirement"]["byAge"]
-                .as_array()
-                .expect("byAge");
-            assert_eq!(by_age.len() as i64, end - current, "{name} {which}");
-        }
-        let mut earliest = [None, None];
-        for (i, age) in (current..end).enumerate() {
-            let own = run(
-                &data,
-                &with(plan.clone(), "/retirementAge", json!(age)),
-                &options,
-            );
-            for (w, which) in ["main", "lowered"].into_iter().enumerate() {
-                let found = &result["base"][which]["retirement"]["byAge"][i];
-                assert_eq!(found["age"], json!(age), "{name}");
-                assert_eq!(
-                    found["success"], own["base"][which]["success"],
-                    "{name} {which} {age}"
+        assert_eq!(result["scenarios"][0]["status"], "ok", "{name}: {result}");
+        for at in ["/base", "/scenarios/0"] {
+            let current = plan["currentAge"].as_i64().expect("age");
+            let end = plan["endAge"].as_i64().expect("age");
+            for which in ["main", "lowered"] {
+                let by_age = result.pointer(at).expect("run")[which]["retirement"]["byAge"]
+                    .as_array()
+                    .expect("byAge");
+                assert_eq!(by_age.len() as i64, end - current, "{name} {at} {which}");
+            }
+            let mut earliest = [None, None];
+            for (i, age) in (current..end).enumerate() {
+                let own = run(
+                    &data,
+                    &with(plan.clone(), "/retirementAge", json!(age)),
+                    &options,
                 );
-                let successes = own["base"][which]["success"]["successes"]
-                    .as_u64()
-                    .expect("count");
-                if successes > 0 && successes < 60 {
-                    mixed += 1;
-                }
-                if earliest[w].is_none() && successes * 100 >= 90 * 60 {
-                    earliest[w] = Some(age);
+                for (w, which) in ["main", "lowered"].into_iter().enumerate() {
+                    let found = &result.pointer(at).expect("run")[which]["retirement"]["byAge"][i];
+                    assert_eq!(found["age"], json!(age), "{name}");
+                    assert_eq!(
+                        found["success"],
+                        own.pointer(at).expect("run")[which]["success"],
+                        "{name} {at} {which} {age}"
+                    );
+                    let successes = own.pointer(at).expect("run")[which]["success"]["successes"]
+                        .as_u64()
+                        .expect("count");
+                    if successes > 0 && successes < 60 {
+                        mixed += 1;
+                    }
+                    if earliest[w].is_none() && successes * 100 >= 90 * 60 {
+                        earliest[w] = Some(age);
+                    }
                 }
             }
-        }
-        for (w, which) in ["main", "lowered"].into_iter().enumerate() {
-            let found = &result["base"][which]["retirement"];
-            assert_eq!(found["thresholdPct"], json!(90.0), "{name}");
-            assert_eq!(found["earliestAge"], json!(earliest[w]), "{name} {which}");
+            for (w, which) in ["main", "lowered"].into_iter().enumerate() {
+                let found = &result.pointer(at).expect("run")[which]["retirement"];
+                assert_eq!(found["thresholdPct"], json!(90.0), "{name}");
+                assert_eq!(
+                    found["earliestAge"],
+                    json!(earliest[w]),
+                    "{name} {at} {which}"
+                );
+            }
         }
         // The search changes nothing else.
         let alone = run(&data, &plan, &options);
@@ -1135,14 +1136,19 @@ fn the_years_of_one_path_add_up_its_steps() {
             assert!(close(nominal("taxKrw"), sum("taxKrw")), "{name} {number}");
             taxed += usize::from(nominal("taxKrw") != 0.0);
             if held.len() == months && year["failedPaths"] == json!(0) {
+                // What comes in as deposits and sales, and goes out on them, is the one-off of housing (#135).
+                let net = nominal("spendingKrw") + nominal("loanKrw") + nominal("housingOneOffKrw")
+                    - nominal("incomeKrw");
                 assert!(
-                    close(nominal("incomeKrw"), sum("inflowKrw")),
+                    close(net, sum("outflowKrw") - sum("inflowKrw")),
                     "{name} {number}"
                 );
-                assert!(
-                    close(nominal("spendingKrw"), sum("outflowKrw")),
-                    "{name} {number}"
-                );
+                if plan.get("housing").is_none() {
+                    assert!(
+                        close(nominal("incomeKrw"), sum("inflowKrw")),
+                        "{name} {number}"
+                    );
+                }
             }
             first += months;
         }

@@ -1,0 +1,180 @@
+{
+  "id": "housing_years_show_a_returned_difference_as_negative_one_off",
+  "description": "갱신에서 돌려받은 차액은 그 해의 일회성에 음수로 들고 소득에 들지 않는다(§10.18의 35). real은 걸음마다 나눠 더한다.",
+  "tags": [
+    "ticket-135"
+  ],
+  "derivation": [
+    "P(t) = 1.1^(t/12), 보증금·월세는 연 −10%. 걸음 24(2028-12)에 19,000,000을 돌려받는다.",
+    "real 지출은 Σ 월세/P(t), real 일회성은 −19,000,000/1.21."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2023-01-15",
+      "2023-02-15",
+      "2023-03-15"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "actualFrom": "2023-01-15",
+        "segments": [
+          {
+            "start": "2023-01-15",
+            "end": "2023-03-15",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ]
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 0,
+    "endAge": 43,
+    "retirementAge": 43,
+    "inflationPct": 10,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 100000000,
+      "annualRatePct": 0
+    },
+    "assets": [],
+    "incomes": [],
+    "expenses": [],
+    "housing": {
+      "stays": [
+        {
+          "kind": "monthlyRent",
+          "depositKrw": 100000000,
+          "monthlyRentKrw": 1000000,
+          "growthPct": -10
+        }
+      ]
+    }
+  },
+  "options": {
+    "paths": 1,
+    "seed": 7,
+    "cashflow": true
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 7,
+    "material": {
+      "firstMonth": "2023-02",
+      "lastMonth": "2023-02",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        }
+      ],
+      "main": {
+        "years": [
+          {
+            "year": 2027,
+            "months": 12,
+            "nominal": {
+              "incomeKrw": 0,
+              "spendingKrw": 12000000,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0
+            },
+            "real": {
+              "incomeKrw": 0,
+              "spendingKrw": 11400487.82933069,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0
+            },
+            "marks": []
+          },
+          {
+            "year": 2028,
+            "months": 12,
+            "nominal": {
+              "incomeKrw": 0,
+              "spendingKrw": 12000000,
+              "loanKrw": 0,
+              "housingOneOffKrw": -19000000
+            },
+            "real": {
+              "incomeKrw": 0,
+              "spendingKrw": 10364079.844846081,
+              "loanKrw": 0,
+              "housingOneOffKrw": -15702479.338842975
+            },
+            "marks": []
+          },
+          {
+            "year": 2029,
+            "months": 12,
+            "nominal": {
+              "incomeKrw": 0,
+              "spendingKrw": 9720000,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0
+            },
+            "real": {
+              "incomeKrw": 0,
+              "spendingKrw": 7631731.522113933,
+              "loanKrw": 0,
+              "housingOneOffKrw": 0
+            },
+            "marks": []
+          }
+        ]
+      }
+    },
+    "scenarios": []
+  }
+}

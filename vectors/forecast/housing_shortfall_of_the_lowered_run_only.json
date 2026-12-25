@@ -1,0 +1,190 @@
+{
+  "id": "housing_shortfall_of_the_lowered_run_only",
+  "description": "purchaseShortfallPaths는 실행마다 센다: 입력한 수익률로는 사고, 2%포인트 낮춘 실행은 모자란다.",
+  "tags": [
+    "ticket-135"
+  ],
+  "derivation": [
+    "수익률 0, 환율 고정. 입력 실행: 걸음 13의 잔액 100,000,000에서 99,000,000을 판다.",
+    "낮춘 실행: 100,000,000 × 0.98^(13/12) < 99,000,000이라 걸음 13에서 실패."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2023-01-15",
+      "2023-02-15",
+      "2023-03-15"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "actualFrom": "2023-01-15",
+        "segments": [
+          {
+            "start": "2023-01-15",
+            "end": "2023-03-15",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ]
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 0,
+    "endAge": 42,
+    "retirementAge": 42,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "inv",
+        "name": "inv",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {
+          "kind": "portfolio",
+          "weights": {
+            "A": 100
+          },
+          "rebalance": {
+            "kind": "none"
+          }
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": [],
+    "housing": {
+      "stays": [
+        {
+          "kind": "monthlyRent",
+          "depositKrw": 0,
+          "monthlyRentKrw": 0
+        },
+        {
+          "kind": "own",
+          "from": 41,
+          "priceKrw": 99000000,
+          "priceGrowthPct": 0,
+          "acquisitionCostPct": 0,
+          "holdingCostPct": 0
+        }
+      ]
+    }
+  },
+  "options": {
+    "paths": 1,
+    "seed": 7
+  },
+  "expected": {
+    "status": "ok",
+    "base": {
+      "status": "ok",
+      "main": {
+        "success": {
+          "successes": 1,
+          "paths": 1
+        },
+        "purchaseShortfallPaths": 0,
+        "rows": [
+          {
+            "step": 0,
+            "netWorthKrw": {
+              "p50": 100000000
+            }
+          },
+          {
+            "step": 12,
+            "netWorthKrw": {
+              "p50": 100000000
+            }
+          },
+          {
+            "step": 24,
+            "netWorthKrw": {
+              "p50": 100000000
+            },
+            "spendableKrw": {
+              "p50": 1000000
+            }
+          }
+        ]
+      },
+      "lowered": {
+        "success": {
+          "successes": 0,
+          "paths": 1
+        },
+        "purchaseShortfallPaths": 1,
+        "rows": [
+          {
+            "step": 0,
+            "netWorthKrw": {
+              "p50": 100000000
+            }
+          },
+          {
+            "step": 12,
+            "netWorthKrw": {
+              "p50": 98000000
+            }
+          },
+          {
+            "step": 24,
+            "netWorthKrw": {
+              "p50": 0
+            }
+          }
+        ]
+      }
+    }
+  }
+}

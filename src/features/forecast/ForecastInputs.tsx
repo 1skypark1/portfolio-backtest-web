@@ -14,7 +14,11 @@ import { DEFAULT_TAX, TAX_FIELDS,
   newAsset,
   newExpense,
   newIncome,
+  newScenario,
+  EPISODES,
+  MAX_SCENARIOS,
   portfolioSummary,
+  type ScenarioDraft,
   type AssetDraft,
   type BoundDraft,
   type FlowDraft,
@@ -22,7 +26,11 @@ import { DEFAULT_TAX, TAX_FIELDS,
   type GrowthKind,
   type IncomeKind,
   type TaxDraft,
+  stayKey,
 } from './planModel'
+import { HOUSING_HELP, StayList } from './HousingFields'
+import { newStay, type StayDraft } from './housingModel'
+import { CUSTOM_CRASH_NOTE } from './scenarioModel'
 import { TAX_HELP } from './TaxPanel'
 
 /** The ETF choices for a stand-in, and the names on screen. */
@@ -38,6 +46,8 @@ export interface FieldErrors {
   of(key: string): string | null
   /** A field the owner emptied, so that its blankness is reported even before the first result. */
   touch(key: string): void
+  /** Why the engine could not compute a scenario, by scenario id. */
+  scenario(id: string): string | null
   /** Drop what was remembered about an item that is deleted: the next one added may take its id. */
   forget(prefix: string): void
 }
@@ -85,9 +95,6 @@ export function Inputs({ form, onChange, errors, lab, choices, accountImport }: 
 
   return (
     <>
-      <p className="note" data-testid="forecast-not-yet">
-        시나리오, 주택은 아직 계산하지 않습니다.
-      </p>
       <section className="plate panel" aria-label="나이">
         <h2 className="panel__title">나이</h2>
         <div className="forecast-grid">
@@ -152,6 +159,18 @@ export function Inputs({ form, onChange, errors, lab, choices, accountImport }: 
         <button type="button" className="btn" data-testid="fc-add-expense" onClick={() => onChange((f) => ({ expenses: [...f.expenses, newExpense(f.expenses)] }))}>
           지출 추가
         </button>
+      </section>
+
+      <section className="plate panel" aria-label="주택" data-testid="fc-housing">
+        <h2 className="panel__title">
+          주택
+          <HelpTip title="주택" paragraphs={HOUSING_HELP} />
+        </h2>
+        <p className="note" data-testid="fc-housing-note">
+          월세, 대출 상환, 보유비용은 여기에 적고 지출 항목에는 넣지 않습니다.
+          {form.stays.length === 0 ? ' 사는 곳을 넣지 않으면 주거비는 지출에 적은 대로만 계산합니다.' : ''}
+        </p>
+        <StayList stays={form.stays} onChange={(stays) => onChange({ stays })} errors={errors} keyOf={(stay, field) => fieldKey('stay', stay.id, field)} testId="fc-stay" />
       </section>
 
       <section className="plate panel" aria-label="자산">
@@ -239,6 +258,34 @@ export function Inputs({ form, onChange, errors, lab, choices, accountImport }: 
 
       <TaxSection tax={form.tax} errors={errors} onChange={(patch) => onChange((f) => ({ tax: { ...f.tax, ...patch } }))} />
 
+      <section className="plate panel" aria-label="시나리오" data-testid="fc-scenarios">
+        <h2 className="panel__title">
+          시나리오
+          <HelpTip title="시나리오" paragraphs={SCENARIO_HELP} />
+        </h2>
+        <p className="note">폭락이나 다른 거주 방식을 붙여 기본 계획과 같은 경로에서 비교합니다. 폭락은 “그 시점에 반드시 온다면”이라는 조건이고, 기본 계획의 경로에도 폭락이 이미 들어 있습니다.</p>
+        {form.scenarios.map((item) => (
+          <ScenarioCard
+            key={item.id}
+            item={item}
+            baseStays={form.stays}
+            errors={errors}
+            onChange={(patch) => onChange((f) => ({ scenarios: f.scenarios.map((s) => (s.id === item.id ? { ...s, ...patch } : s)) }))}
+            onRemove={() => {
+              errors.forget(fieldKey('scenario', item.id, ''))
+              onChange((f) => ({ scenarios: f.scenarios.filter((s) => s.id !== item.id) }))
+            }}
+          />
+        ))}
+        {form.scenarios.length < MAX_SCENARIOS ? (
+          <button type="button" className="btn" data-testid="fc-add-scenario" onClick={() => onChange((f) => ({ scenarios: [...f.scenarios, newScenario(f.scenarios)] }))}>
+            시나리오 추가
+          </button>
+        ) : (
+          <p className="note">기본 계획과 함께 비교하는 시나리오는 {MAX_SCENARIOS}개까지입니다.</p>
+        )}
+      </section>
+
       <section className="plate panel" aria-label="가정">
         <h2 className="panel__title">가정</h2>
         <NumberField label="물가상승률" suffix="%/년" min={-50} max={50} decimals={2} value={form.inflationPct} onCommit={(v) => onChange({ inflationPct: v })} testId="fc-inflation" />
@@ -279,6 +326,128 @@ export function Inputs({ form, onChange, errors, lab, choices, accountImport }: 
         />
       </section>
     </>
+  )
+}
+
+const SCENARIO_HELP = [
+  '시나리오는 기본 계획에서 바꾼 것만 담습니다. 기본 계획을 고치면 시나리오에도 반영됩니다. 거주 방식을 바꾼 시나리오는 사는 곳 전체를 갈아 끼우므로, 기본 계획의 사는 곳을 고쳐도 따라오지 않습니다.',
+  '“은퇴할 때”는 은퇴 나이를 따라 움직입니다. 은퇴 가능 시점을 찾을 때도 후보 나이마다 그 나이에 폭락이 옵니다.',
+  '폭락은 정한 나이의 첫 달부터 그 기간의 달을 덮어씁니다. 지금 나이를 적으면 첫 달부터이고, 지금보다 어린 나이는 받지 않습니다.',
+]
+
+const CRASH_KINDS: readonly { id: ScenarioDraft['crashKind']; label: string }[] = [
+  { id: 'historical', label: '실제 위기를 끼워 넣기' },
+  { id: 'custom', label: '하락률 직접 정하기' },
+]
+
+const CRASH_TIMES: readonly { id: ScenarioDraft['at']['mode']; label: string }[] = [
+  { id: 'retirement', label: '은퇴할 때' },
+  { id: 'age', label: '나이 지정' },
+]
+
+const FX_CHOICES: readonly { id: ScenarioDraft['fx']; label: string }[] = [
+  { id: 'actual', label: '환율 실제대로' },
+  { id: 'flat', label: '환율 변화 없음' },
+]
+
+interface ScenarioCardProps {
+  item: ScenarioDraft
+  /** What "other homes" starts from. */
+  baseStays: readonly StayDraft[]
+  errors: FieldErrors
+  onChange(patch: Partial<ScenarioDraft>): void
+  onRemove(): void
+}
+
+function ScenarioCard({ item, baseStays, errors, onChange, onRemove }: ScenarioCardProps) {
+  const key = (field: string) => fieldKey('scenario', item.id, field)
+  const testId = `fc-scenario-${item.id}`
+  const failure = errors.scenario(item.id)
+  const clear = (field: string, patch: Partial<ScenarioDraft>) => () => {
+    errors.touch(key(field))
+    onChange(patch)
+  }
+  return (
+    <div className="forecast-item" role="group" aria-label={item.name || '시나리오'} data-testid={testId}>
+      <ItemHead name={item.name} onName={(name) => onChange({ name })} onRemove={onRemove} testId={testId} />
+      <Switch label="폭락 넣기" checked={item.crashOn} onChange={(crashOn) => onChange({ crashOn })} testId={`${testId}-crash-on`} />
+      {item.crashOn ? null : <p className="note">폭락을 끈 채 저장하면 폭락 설정은 남지 않습니다.</p>}
+      {item.crashOn ? (
+        <>
+          <SelectField label="폭락 방식" value={item.crashKind} options={CRASH_KINDS} onChange={(crashKind) => onChange({ crashKind })} testId={`${testId}-kind`} />
+          <SelectField label="시점" value={item.at.mode} options={CRASH_TIMES} onChange={(mode) => onChange({ at: { mode, age: item.at.age } })} testId={`${testId}-when`} />
+          {item.at.mode === 'age' ? (
+            <NumberField
+              label="폭락 나이"
+              suffix="세"
+              integer
+              max={120}
+              value={item.at.age}
+              onCommit={(age) => onChange({ at: { mode: 'age', age } })}
+              onClear={clear('at', { at: { mode: 'age', age: null } })}
+              error={errors.of(key('at'))}
+              testId={`${testId}-age`}
+            />
+          ) : null}
+          {item.crashKind === 'historical' ? (
+            <>
+              <SelectField label="구간" value={item.episode} options={EPISODES} onChange={(episode) => onChange({ episode })} testId={`${testId}-episode`} />
+              <SelectField label="환율" value={item.fx} options={FX_CHOICES} onChange={(fx) => onChange({ fx })} testId={`${testId}-fx`} />
+            </>
+          ) : (
+            <>
+              <div className="forecast-grid">
+                <NumberField
+                  label="하락률"
+                  suffix="%"
+                  min={0.1}
+                  max={99.9}
+                  decimals={1}
+                  value={item.dropPct}
+                  onCommit={(dropPct) => onChange({ dropPct })}
+                  onClear={clear('dropPct', { dropPct: null })}
+                  error={errors.of(key('dropPct'))}
+                  testId={`${testId}-drop`}
+                />
+                <NumberField
+                  label="걸리는 개월"
+                  suffix="개월"
+                  integer
+                  min={1}
+                  max={120}
+                  value={item.months}
+                  onCommit={(months) => onChange({ months })}
+                  onClear={clear('months', { months: null })}
+                  error={errors.of(key('months'))}
+                  testId={`${testId}-months`}
+                />
+              </div>
+              <p className="note">초단기 국채(SGOV), 고정 수익률 자산, 현금에는 적용하지 않습니다.</p>
+              <p className="note">{CUSTOM_CRASH_NOTE}</p>
+            </>
+          )}
+        </>
+      ) : null}
+      <Switch
+        label="거주 방식 바꾸기"
+        checked={item.stays !== null}
+        onChange={(on) => onChange({ stays: !on ? null : baseStays.length > 0 ? baseStays.map((stay) => ({ ...stay })) : [newStay([])] })}
+        testId={`${testId}-housing-on`}
+      />
+      {item.stays !== null ? (
+        <StayList stays={item.stays} onChange={(stays) => onChange({ stays: stays.length > 0 ? stays : null })} errors={errors} keyOf={(stay, field) => key(stayKey(stay, field))} testId={`${testId}-stay`} />
+      ) : null}
+      {!item.crashOn && item.stays === null ? (
+        <p className="note" data-testid={`${testId}-nothing`}>
+          바꾼 것이 없어 비교하지 않습니다.
+        </p>
+      ) : null}
+      {failure ? (
+        <p className="field__problem" role="alert" data-testid={`${testId}-failure`}>
+          {failure}
+        </p>
+      ) : null}
+    </div>
   )
 }
 

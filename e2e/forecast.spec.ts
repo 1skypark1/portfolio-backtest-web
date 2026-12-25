@@ -339,6 +339,111 @@ for (const viewport of VIEWPORTS) {
 
 const earliest = (page: Page) => page.getByTestId('forecast-earliest')
 
+for (const viewport of [{ width: 320, height: 700 }, { width: 390, height: 844 }]) {
+  test(`adds, compares and deletes scenarios on a ${viewport.width}px phone`, async ({ page }) => {
+    test.setTimeout(180_000)
+    await page.setViewportSize(viewport)
+    await openForecast(page)
+    await fillPlan(page)
+    await page.getByTestId('fc-add-scenario').click()
+    await page.getByTestId('fc-add-scenario').click()
+    await expect(page.getByTestId('fc-add-scenario')).toHaveCount(0)
+    await page.getByTestId('fc-scenario-s2-kind').selectOption('custom')
+    await page.getByTestId('fc-scenario-s2-when').selectOption('age')
+    // Incomplete, so left out: the base plan and the finished scenario are still compared.
+    await page.locator('#fc-key-result').click()
+    await expect(page.getByTestId('forecast-compare')).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByTestId('forecast-compare').locator('thead th')).toHaveCount(3)
+    await page.locator('#fc-key-input').click()
+
+    await type(page, 'fc-scenario-s2-age', '50')
+    await type(page, 'fc-scenario-s2-drop', '40')
+    await type(page, 'fc-scenario-s2-months', '12')
+    await expect(page.getByTestId('fc-scenario-s2')).toContainText('초단기 국채')
+    expect(await overflowOffenders(page), 'input panel').toEqual([])
+
+    await page.locator('#fc-key-result').click()
+    const panel = page.getByTestId('forecast-scenarios')
+    await expect(panel.getByTestId('forecast-compare').locator('thead th')).toHaveCount(4, { timeout: 60_000 })
+    await expect(panel).toHaveAttribute('data-stale', 'false', { timeout: 60_000 })
+    await expect(panel).toHaveAttribute('data-searched', 'true', { timeout: 120_000 })
+    await expect(panel.getByTestId('forecast-scenario-condition')).toContainText('반드시 온다면')
+    await expect(panel.getByTestId('forecast-scenario-condition')).toContainText('이미 들어')
+    await expect(panel.getByTestId('forecast-compare-success-main')).toContainText('%p')
+    await expect(panel.getByTestId('forecast-compare-age-main')).toContainText('세')
+    await expect(panel.getByTestId('forecast-compare-end-p50')).toContainText('원')
+    await expect(panel.getByTestId('forecast-crash-s1')).toContainText('환율 효과')
+    await expect(panel.getByTestId('forecast-compare-chart').locator('canvas').first()).toBeVisible()
+    expect(await overflowOffenders(page), 'comparison').toEqual([])
+
+    await page.locator('#fc-key-input').click()
+    await page.getByTestId('fc-scenario-s2-remove').click()
+    await page.locator('#fc-key-result').click()
+    await expect(panel.getByTestId('forecast-compare').locator('thead th')).toHaveCount(3, { timeout: 60_000 })
+    await page.locator('#fc-key-input').click()
+    await page.getByTestId('fc-scenario-s1-remove').click()
+    await expect(page.getByTestId('forecast-scenarios')).toHaveCount(0)
+    // A scenario with a value still to be typed is not "being computed".
+    await page.getByTestId('fc-add-scenario').click()
+    await page.getByTestId('fc-scenario-s1-kind').selectOption('custom')
+    await page.locator('#fc-key-result').click()
+    await expect(page.getByTestId('forecast-scenarios-incomplete')).toBeVisible()
+    await expect(page.getByTestId('forecast-compare')).toHaveCount(0)
+  })
+}
+
+for (const viewport of [{ width: 320, height: 700 }, { width: 390, height: 844 }]) {
+  test(`enters homes, says when a purchase cannot be paid for and compares other homes on a ${viewport.width}px phone`, async ({ page }) => {
+    test.setTimeout(180_000)
+    await page.setViewportSize(viewport)
+    await openForecast(page)
+    await expect(page.getByTestId('forecast')).not.toContainText('아직 계산하지 않습니다')
+    await expect(page.getByTestId('fc-housing-note')).toContainText('지출 항목에는 넣지 않습니다')
+    await fillPlan(page)
+
+    // today's home, then a purchase far beyond the money there is
+    await page.getByTestId('fc-stay-add').click()
+    await expect(page.getByTestId('fc-stay-h1')).toContainText('지금 사는 곳')
+    await expect(page.getByTestId('fc-stay-h1-from')).toHaveCount(0)
+    await page.getByTestId('fc-stay-h1-kind').selectOption('monthlyRent')
+    await type(page, 'fc-stay-h1-deposit', '10000000')
+    await type(page, 'fc-stay-h1-rent', '700000')
+    await page.getByTestId('fc-stay-add').click()
+    await type(page, 'fc-stay-h2-from', '36')
+    await page.getByTestId('fc-stay-h2-kind').selectOption('own')
+    await type(page, 'fc-stay-h2-price', '9000000000')
+    await type(page, 'fc-stay-h2-acquisition', '1.5')
+    await type(page, 'fc-stay-h2-holding', '0.3')
+    await page.getByTestId('fc-stay-h2').getByText('대출', { exact: true }).click()
+    await expect(page.getByTestId('fc-stay-h2-loan')).toBeChecked()
+    await type(page, 'fc-stay-h2-loan-amount', '100000000')
+    await type(page, 'fc-stay-h2-loan-rate', '4')
+    await type(page, 'fc-stay-h2-loan-months', '360')
+
+    // a scenario that keeps renting instead, with no crash
+    await page.getByTestId('fc-add-scenario').click()
+    await page.getByTestId('fc-scenario-s1').getByText('폭락 넣기').click()
+    await expect(page.getByTestId('fc-scenario-s1-nothing')).toBeVisible()
+    await page.getByTestId('fc-scenario-s1').getByText('거주 방식 바꾸기').click()
+    await page.getByTestId('fc-scenario-s1-stay-h2-remove').click()
+    expect(await overflowOffenders(page), 'input panel').toEqual([])
+
+    await page.locator('#fc-key-result').click()
+    await expect(page.getByTestId('forecast-shortfall')).toContainText('100.0%', { timeout: 60_000 })
+    await expect(page.getByTestId('forecast-housing')).toContainText('순자산')
+    await expect(page.getByTestId('forecast-limits')).toContainText('집값의 오르내림')
+    const panel = page.getByTestId('forecast-scenarios')
+    await expect(panel.getByTestId('forecast-compare')).toBeVisible({ timeout: 60_000 })
+    await expect(panel).toHaveAttribute('data-searched', 'true', { timeout: 120_000 })
+    await expect(panel.getByTestId('forecast-compare-networth')).toContainText('원')
+    await expect(panel.getByTestId('forecast-compare-shortfall')).toContainText('100.0%')
+    await expect(panel.getByTestId('forecast-scenario-what-s1')).toContainText('월세')
+    await expect(panel.getByTestId('forecast-scenario-condition')).toHaveCount(0)
+    await expect(page.getByTestId('forecast-years')).toContainText('집')
+    expect(await overflowOffenders(page), 'result panel').toEqual([])
+  })
+}
+
 test('says when retirement becomes possible, with the run 2 %p lower, and shows the success rate of every age', async ({ page }) => {
   await openForecast(page)
   await fillPlan(page)

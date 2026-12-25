@@ -60,6 +60,24 @@ test('@perf forecast: time of 5,000 paths and the lab while it runs', async ({ p
   console.log(`first result of a change made ${searchRunning ? 'during' : 'after'} a search: ${Date.now() - editStarted} ms`)
   await expect(answer).toHaveAttribute('data-stale', 'false', { timeout: 240_000 })
   console.log(`its search: ${Date.now() - editStarted} ms after the change`)
+  // The heaviest combination (#134): the base plan and two crash scenarios, with the retirement search on all three.
+  const added = Date.now()
+  await page.getByTestId('fc-add-scenario').click()
+  await page.getByTestId('fc-add-scenario').click()
+  const panel = page.getByTestId('forecast-scenarios')
+  await expect(panel.getByTestId('forecast-compare').locator('thead th')).toHaveCount(4, { timeout: 240_000 })
+  await expect(panel).toHaveAttribute('data-stale', 'false', { timeout: 240_000 })
+  console.log(`two scenarios compared ${Date.now() - added} ms after they were added`)
+  await expect(panel).toHaveAttribute('data-searched', 'true', { timeout: 240_000 })
+  console.log(`their retirement ages found ${Date.now() - added} ms after they were added`)
+  // With both scenarios there, a change still shows the base plan first.
+  const edited = Date.now()
+  await change('96')
+  await expect(forecast).toHaveAttribute('data-stale', 'false', { timeout: 240_000 })
+  console.log(`base first result of a change with two scenarios: ${Date.now() - edited} ms`)
+  await expect(panel).toHaveAttribute('data-stale', 'false', { timeout: 240_000 })
+  await expect(panel).toHaveAttribute('data-searched', 'true', { timeout: 240_000 })
+  console.log(`everything settled ${Date.now() - edited} ms after the change`)
   console.log(
     `[${REAL_DIR ? 'real data' : 'fixture'}] forecast round trip: ${await forecast.getAttribute('data-elapsed-ms')} ms; lab run during it: ${labMs} ms (forecast still running when it finished: ${labDuringForecast})`,
   )

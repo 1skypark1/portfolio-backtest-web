@@ -1,0 +1,255 @@
+{
+  "id": "housing_price_growth_is_nominal",
+  "description": "priceGrowthPct 0은 물가가 올라도 명목으로 고정된 집값이다.",
+  "tags": [
+    "ticket-135"
+  ],
+  "derivation": [
+    "H(t) = 120,000,000. O = 120,000."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2023-01-15",
+      "2023-02-15",
+      "2023-03-15"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "actualFrom": "2023-01-15",
+        "segments": [
+          {
+            "start": "2023-01-15",
+            "end": "2023-03-15",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ]
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 0,
+    "endAge": 41,
+    "retirementAge": 41,
+    "inflationPct": 10,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 20000000,
+      "annualRatePct": 0
+    },
+    "assets": [],
+    "incomes": [],
+    "expenses": [],
+    "housing": {
+      "stays": [
+        {
+          "kind": "own",
+          "priceKrw": 120000000,
+          "priceGrowthPct": 0,
+          "acquisitionCostPct": 0,
+          "holdingCostPct": 1.2
+        }
+      ]
+    }
+  },
+  "options": {
+    "paths": 1,
+    "seed": 7,
+    "tracePaths": [
+      0
+    ]
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 7,
+    "material": {
+      "firstMonth": "2023-02",
+      "lastMonth": "2023-02",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        }
+      ],
+      "main": {
+        "success": {
+          "successes": 1,
+          "paths": 1
+        },
+        "purchaseShortfallPaths": 0,
+        "rows": [
+          {
+            "step": 0,
+            "failedPaths": 0,
+            "spendableKrw": {
+              "p50": 20000000
+            },
+            "netWorthKrw": {
+              "p50": 140000000
+            }
+          },
+          {
+            "step": 12,
+            "failedPaths": 0,
+            "spendableKrw": {
+              "p50": 18560000
+            },
+            "netWorthKrw": {
+              "p50": 138560000
+            }
+          }
+        ],
+        "traces": [
+          {
+            "path": 0,
+            "failedStep": null,
+            "steps": [
+              {
+                "step": 0,
+                "inflowKrw": 0,
+                "outflowKrw": 0,
+                "cashKrw": 20000000,
+                "netWorthKrw": 140000000
+              },
+              {
+                "step": 1,
+                "inflowKrw": 0,
+                "outflowKrw": 120000,
+                "cashKrw": 19880000,
+                "netWorthKrw": 139880000
+              },
+              {
+                "step": 2,
+                "inflowKrw": 0,
+                "outflowKrw": 120000,
+                "cashKrw": 19760000,
+                "netWorthKrw": 139760000
+              },
+              {
+                "step": 3,
+                "inflowKrw": 0,
+                "outflowKrw": 120000,
+                "cashKrw": 19640000,
+                "netWorthKrw": 139640000
+              },
+              {
+                "step": 4,
+                "inflowKrw": 0,
+                "outflowKrw": 120000,
+                "cashKrw": 19520000,
+                "netWorthKrw": 139520000
+              },
+              {
+                "step": 5,
+                "inflowKrw": 0,
+                "outflowKrw": 120000,
+                "cashKrw": 19400000,
+                "netWorthKrw": 139400000
+              },
+              {
+                "step": 6,
+                "inflowKrw": 0,
+                "outflowKrw": 120000,
+                "cashKrw": 19280000,
+                "netWorthKrw": 139280000
+              },
+              {
+                "step": 7,
+                "inflowKrw": 0,
+                "outflowKrw": 120000,
+                "cashKrw": 19160000,
+                "netWorthKrw": 139160000
+              },
+              {
+                "step": 8,
+                "inflowKrw": 0,
+                "outflowKrw": 120000,
+                "cashKrw": 19040000,
+                "netWorthKrw": 139040000
+              },
+              {
+                "step": 9,
+                "inflowKrw": 0,
+                "outflowKrw": 120000,
+                "cashKrw": 18920000,
+                "netWorthKrw": 138920000
+              },
+              {
+                "step": 10,
+                "inflowKrw": 0,
+                "outflowKrw": 120000,
+                "cashKrw": 18800000,
+                "netWorthKrw": 138800000
+              },
+              {
+                "step": 11,
+                "inflowKrw": 0,
+                "outflowKrw": 120000,
+                "cashKrw": 18680000,
+                "netWorthKrw": 138680000
+              },
+              {
+                "step": 12,
+                "inflowKrw": 0,
+                "outflowKrw": 120000,
+                "cashKrw": 18560000,
+                "netWorthKrw": 138560000
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "scenarios": []
+  }
+}

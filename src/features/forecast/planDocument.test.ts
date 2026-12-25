@@ -102,7 +102,16 @@ describe('what is not opened (10.16 4 and 5)', () => {
 
   it.each([
     ['a tax setting the screen has no field for', (d: Record<string, any>) => (d.tax.extraPct = 1), ['tax']],
-    ['scenarios and housing', (d: Record<string, any>) => Object.assign(d, { scenarios: [], housing: {} }), ['housing', 'scenarios']],
+    ['a field of a home the form has no place for', (d: Record<string, any>) => (d.housing.stays[0].rooms = 3), ['housing.stays[0]']],
+    ['a field of the other kind of home', (d: Record<string, any>) => (d.housing.stays[0].priceKrw = 3), ['housing.stays[0]']],
+    ['more homes than the engine takes', (d: Record<string, any>) => (d.housing.stays = Array(11).fill(d.housing.stays[0])), ['housing.stays']],
+    ['a scenario that changes more than a crash', (d: Record<string, any>) => (d.scenarios[0].changes.retirementAge = 60), ['scenarios[0].changes']],
+    ['an unknown key in a scenario', (d: Record<string, any>) => (d.scenarios[0]['secret 9'] = 1), ['scenarios[0]']],
+    ['a field of the other kind of crash', (d: Record<string, any>) => (d.scenarios[0].changes.crash.months = 3), ['scenarios[0].changes.crash']],
+    ['changes that cannot be read', (d: Record<string, any>) => (d.scenarios[0].changes = null), ['scenarios[0].changes']],
+    ['a crash that cannot be read', (d: Record<string, any>) => (d.scenarios[0].changes.crash = null), ['scenarios[0].changes.crash']],
+    ['a crash of an unknown kind', (d: Record<string, any>) => (d.scenarios[1].changes.crash.kind = 'z'), ['scenarios[1].changes.crash']],
+    ['more scenarios than the screen compares', (d: Record<string, any>) => d.scenarios.push({ ...d.scenarios[0], id: 's3' }), ['scenarios']],
     ['a cost basis on a pension', (d: Record<string, any>) => (d.assets[1].costBasisKrw = 1), ['assets[1]']],
     ['an unknown key in an item (the key itself is content and is not repeated)', (d: Record<string, any>) => (d.incomes[1]['secret 12345'] = 1), ['incomes[1]']],
     ['an unknown key at the top', (d: Record<string, any>) => (d.extra = 1), ['문서']],
@@ -259,5 +268,59 @@ describe('ids written by hand', () => {
     value.expenses = Array.from({ length: 40_000 }, () => ({ name: 'x' }))
     const { form: read } = form(value)
     expect(new Set(read.expenses.map((e) => e.id)).size).toBe(40_000)
+  })
+})
+
+describe('the scenarios of a document', () => {
+  const doc = () => JSON.parse(documentText(FULL_FORM, '2026-12')) as Record<string, any>
+
+  it('writes only what a scenario changes, and only the fields of its kind of crash', () => {
+    expect(doc().scenarios).toEqual([
+      { id: 's1', name: 'made up crash', changes: { crash: { kind: 'historical', at: 'retirement', episode: 'covid', fx: 'flat' } } },
+      { id: 's2', name: 'typed crash', changes: { crash: { kind: 'custom', at: 60, dropPct: 33, months: 9 } } },
+    ])
+    expect(JSON.parse(documentText(EMPTY_FORM, '2026-12'))).not.toHaveProperty('scenarios')
+  })
+
+  it('reads a document without scenarios as a plan without them', () => {
+    const value = doc()
+    delete value.scenarios
+    const outcome = readDocument(value)
+    if (outcome.kind !== 'form') throw new Error('not read')
+    expect(outcome.form.scenarios).toEqual([])
+    expect(outcome.paths).toEqual([])
+  })
+
+  it('keeps a scenario that is not filled in, empty', () => {
+    const half = { ...FULL_FORM, scenarios: [{ ...FULL_FORM.scenarios[1]!, at: { mode: 'age' as const, age: null }, dropPct: null }] }
+    const outcome = read(half)
+    if (outcome.kind !== 'form') throw new Error('not read')
+    expect(outcome.paths).toEqual([])
+    expect(outcome.form.scenarios[0]).toMatchObject({ at: { mode: 'age', age: null }, dropPct: null, months: 9 })
+  })
+
+  it('opens a wrong value with the cell empty and its path named', () => {
+    const value = doc()
+    value.scenarios[0].changes.crash.episode = 'flood'
+    value.scenarios[0].changes.crash.at = 'soon'
+    value.scenarios[1].changes.crash.dropPct = '33'
+    value.scenarios[1].name = 7
+    const outcome = readDocument(value)
+    if (outcome.kind !== 'form') throw new Error(`refused: ${outcome.reason}`)
+    expect(outcome.paths).toEqual(['scenarios[0].changes.crash.at', 'scenarios[0].changes.crash.episode', 'scenarios[1].name', 'scenarios[1].changes.crash.dropPct'])
+    expect(outcome.form.scenarios[1]).toMatchObject({ dropPct: null, months: 9 })
+  })
+
+  it('gives a scenario without a usable id one of its own', () => {
+    const value = doc()
+    value.scenarios[1].id = 's1'
+    const outcome = readDocument(value)
+    if (outcome.kind !== 'form') throw new Error(`refused: ${outcome.reason}`)
+    expect(outcome.form.scenarios.map((s) => s.id)).toEqual(['s1', 's2'])
+    expect(outcome.paths).toEqual(['scenarios[1].id'])
+  })
+
+  it('counts a scenario as something typed', () => {
+    expect(isPristine({ ...EMPTY_FORM, scenarios: FULL_FORM.scenarios })).toBe(false)
   })
 })

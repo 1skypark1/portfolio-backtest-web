@@ -23,5 +23,5 @@ pub mod types;
 
 pub use dataset::{DatasetError, PreparedDataset};
 pub use engine::{compare_backtests, run_backtest};
-pub use forecast::{ForecastOutcome, run_forecast};
+pub use forecast::{ForecastOutcome, SearchCache, run_forecast, run_forecast_cached};
 pub use types::*;

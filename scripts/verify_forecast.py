@@ -2,9 +2,8 @@
 """Independent reference calculator for docs/CONTRACT.md section 10 (the forecast).
 
 Written from the contract text and the goldens in vectors/forecast, not from the engine, so that a disagreement
-points at an ambiguity or a bug. The sections below follow the order of section 10. Only what tickets #129, #131, #132,
-#133 and #136 open is computed (10.4 table); every other field is `unsupported_field`, and a later ticket opens its own entry
-of CLOSED. Housing is still closed, so the loan and the one-off housing money of 10.14 are zero and no loan ends.
+points at an ambiguity or a bug. The sections below follow the order of section 10. Tickets #129, #131, #132, #133, #134,
+#135 and #136 have opened the whole of the 10.4 table, so CLOSED is empty and nothing is `unsupported_field`.
 
     python scripts/verify_forecast.py --write-cases   regenerate vectors/forecast-crosscheck/cases.json from build_cases()
     python scripts/verify_forecast.py                 run the cases on public/data, write forecast_output_py.json
@@ -20,7 +19,10 @@ The month of section 10.6 is written twice: `simulate_path` walks one path in th
 reading to check against; `simulate` walks all paths at once with numpy and is what `run_forecast` uses. The two tax
 equations of 10.7 are solved differently on purpose: by bisection in the slow walk, from their straight pieces in the
 other.
+Housing (10.9) depends on no path, so it is laid out once as amounts by step (`build_housing`) that both walks read.
 The retirement search (10.12) is its plain definition: `simulate` once for every candidate age, with nothing shared.
+A scenario (10.10) is the whole calculation again on the base plan with the changed fields laid over it, and its crash
+(10.8) changes what the steps of its window take from the material, on the same draws.
 """
 
 from __future__ import annotations
@@ -49,12 +51,14 @@ CASES_PATH = ROOT / "vectors" / "forecast-crosscheck" / "cases.json"
 OUTPUT_PY_PATH = ROOT / "data" / "verification" / "forecast_output_py.json"
 OUTPUT_RUST_PATH = ROOT / "data" / "verification" / "forecast_output_rust.json"
 
-# Keys the contract declares and no ticket has opened yet (10.4 table), by path without indices.
-CLOSED = {
-    "options.scenarioIds": "#134",
-    "housing": "#135",
-    "scenarios": "#134",
-}
+# Keys the contract declares and no ticket has opened yet (10.4 table), by path without indices. None are left.
+CLOSED: dict[str, str] = {}
+# The fields of the plan that `changes` of a scenario may replace (10.2 Changes), besides `crash`.
+CHANGEABLE = ("retirementAge", "inflationPct", "returnAdjustPct", "successThresholdPct", "fiMultiple", "cash", "assets",
+              "surplusAssetId", "monthlyInvestment", "incomes", "expenses", "tax", "housing")
+# 10.8: the first and the last month of each historical episode.
+EPISODES = {"dotcom": ("2000-09", "2002-09"), "gfc": ("2007-11", "2009-02"), "covid": ("2020-01", "2020-03"),
+            "y2022": ("2022-01", "2022-09")}
 NOTIONAL_EPSILON = 1e-10  # 10.6, a rebalance that moves no more than this share of the item did not happen
 SHORTFALL_LIMIT_KRW = 0.01  # 10.6 step 6
 WILSON_Z = 1.959963984540054
@@ -168,7 +172,7 @@ def one_of(*allowed: str, open_now: tuple[str, ...] | None = None) -> Check:
 
 
 def unchecked(value: Any, path: str) -> None:
-    """For a field that is in CLOSED: it is refused before its value is looked at."""
+    """For a field whose value has been looked at already: a version or a kind."""
 
 
 def unique_id(seen: set[str]) -> Check:
@@ -203,10 +207,20 @@ def check_options(options: Any) -> None:
     def boolean(value: Any, path: str) -> None:
         require(isinstance(value, bool), path, "not true or false", reason)
 
+    def scenario_ids(value: Any, path: str) -> None:
+        """10.18 32: the number first, then each element. Whether the plan has the id is looked at after step 4."""
+        require(isinstance(value, list), path, "not an array", reason)
+        require(len(value) <= 2, path, "more than 2", reason)
+        seen: set[str] = set()
+        for i, name in enumerate(value):
+            require(isinstance(name, str), f"{path}[{i}]", "not a string", reason)
+            require(name not in seen, f"{path}[{i}]", "duplicate", reason)
+            seen.add(name)
+
     check_object(options, "options", [
         Field("paths", whole_in(1, 20000, reason)),
         Field("seed", whole_in(0, 2**53 - 1, reason)),
-        Field("scenarioIds", unchecked, optional=True),
+        Field("scenarioIds", scenario_ids, optional=True),
         Field("retirementSearch", boolean, optional=True),
         Field("cashflow", boolean, optional=True),
         Field("tracePaths", trace_paths, optional=True),
@@ -264,8 +278,96 @@ def check_growth(value: Any, path: str, dataset: dict) -> None:
         require(key in ("kind", "weights", "rebalance", "bounds"), f"{path}.{key}", "unknown key")
 
 
-def check_plan(plan: dict, dataset: dict) -> None:
-    """10.4 step 4, in the declared order of 10.2."""
+def check_crash(value: Any, path: str, plan: dict) -> None:
+    """10.2 Crash: each kind has its own fields, in their declared order; a field of the other kind is an unknown key."""
+    require(isinstance(value, dict), path, "not an object")
+    one_of("historical", "custom")(value.get("kind"), f"{path}.kind")
+
+    def at(age: Any, where: str) -> None:
+        if age == "retirement":
+            return
+        require(is_whole(age), where, "neither a whole number nor 'retirement'")
+        require(plan["currentAge"] <= age < plan["endAge"], where, "outside currentAge..endAge (endAge excluded)")
+
+    def drop(number: Any, where: str) -> None:
+        require(is_number(number), where, "not a finite number")
+        require(0 < number < 100, where, "outside 0..100 (both excluded)")
+
+    if value["kind"] == "historical":
+        own = [Field("episode", one_of(*EPISODES)), Field("fx", one_of("actual", "flat"))]
+    else:
+        own = [Field("dropPct", drop), Field("months", whole_in(1, 120))]
+    check_object(value, path, [Field("kind", unchecked), Field("at", at), *own])
+
+
+def check_housing(value: Any, path: str, plan: dict) -> None:
+    """10.2 Housing with the value rules of 10.4: each kind of stay has its own fields, in their declared order."""
+
+    def stays(entries: Any, where: str) -> None:
+        def stay(item: Any, at_stay: str, index: int) -> None:
+            require(isinstance(item, dict), at_stay, "not an object")
+            one_of("jeonse", "monthlyRent", "own")(item.get("kind"), f"{at_stay}.kind")
+
+            def start(age: Any, at: str) -> None:
+                require(index > 0, at, "the first stay is where one lives now")
+                require(is_whole(age), at, "not a whole number")
+                require(plan["currentAge"] <= age < plan["endAge"], at, "outside currentAge..endAge (endAge excluded)")
+                # 10.18 40: strictly after the stay before; stays[1] has nothing to compare with.
+                if index > 1:
+                    require(age > entries[index - 1]["from"], at, "not after the previous from")
+
+            def rent(amount: Any, at: str) -> None:
+                money(amount, at)
+                require(item["kind"] != "jeonse" or amount == 0, at, "a jeonse has no monthly rent")
+
+            def acquisition(percent: Any, at: str) -> None:
+                number_in(0, 100)(percent, at)
+                require(index > 0 or percent == 0, at, "the home lived in now was not bought in this plan")
+
+            def loan(terms: Any, at: str) -> None:
+                def amount(borrowed: Any, inner: str) -> None:
+                    money(borrowed, inner)
+                    require(borrowed <= item["priceKrw"], inner, "more than the price")
+
+                check_object(terms, at, [
+                    Field("amountKrw", amount),
+                    Field("annualRatePct", number_in(0, 50)),
+                    Field("months", whole_in(1, 600)),
+                ])
+
+            if item["kind"] == "own":
+                own = [
+                    Field("priceKrw", money),
+                    Field("priceGrowthPct", annual_rate, optional=True),
+                    Field("acquisitionCostPct", acquisition),
+                    Field("holdingCostPct", number_in(0, 100)),
+                    Field("loan", loan, optional=True),
+                ]
+            else:
+                own = [Field("depositKrw", money), Field("monthlyRentKrw", rent), Field("growthPct", annual_rate, optional=True)]
+            check_object(item, at_stay, [Field("kind", unchecked), Field("from", start, optional=index == 0), *own])
+
+        check_array(entries, where, 10, stay)
+        require(len(entries) >= 1, where, "no stay")
+
+    check_object(value, path, [Field("stays", stays)])
+
+
+def check_scenarios(value: Any, path: str) -> None:
+    """10.4 table and 10.18 31: of every scenario `id`, `name`, that `changes` is an object, and no other key."""
+    seen: set[str] = set()
+
+    def changes(inner: Any, where: str) -> None:
+        require(isinstance(inner, dict), where, "not an object")
+
+    def element(item: Any, where: str, index: int) -> None:
+        check_object(item, where, [Field("id", unique_id(seen)), Field("name", text), Field("changes", changes)])
+
+    check_array(value, path, 10, element)
+
+
+def check_plan(plan: dict, dataset: dict, in_scenario: bool = False) -> None:
+    """10.4 step 4, in the declared order of 10.2. A plan with `changes` laid over it has `crash` after its last field."""
 
     def as_of(value: Any, path: str) -> None:
         require(isinstance(value, str) and re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", value) is not None, path, "not YYYY-MM")
@@ -361,9 +463,37 @@ def check_plan(plan: dict, dataset: dict) -> None:
         Field("tax", lambda value, path: check_object(value, path, [
             Field("capitalGainsPct", tax_rate), Field("deductionKrw", money), Field("withholdingPct", tax_rate), Field("pensionPct", tax_rate),
         ]), optional=True),
-        Field("housing", unchecked, optional=True),
-        Field("scenarios", unchecked, optional=True),
+        Field("housing", lambda value, path: check_housing(value, path, plan), optional=True),
+        Field("scenarios", check_scenarios, optional=True),
+        *([Field("crash", lambda value, path: check_crash(value, path, plan), optional=True)] if in_scenario else []),
     ])
+
+
+def chosen_scenarios(plan: dict, options: dict) -> list[int]:
+    """The place in plan.scenarios of each id asked for (10.18 9, 32): the first one the plan lacks is refused."""
+    places = {scenario["id"]: i for i, scenario in enumerate(plan.get("scenarios", []))}
+    found = []
+    for i, name in enumerate(options.get("scenarioIds", [])):
+        if name not in places:
+            raise Failure("invalid_options", f"options.scenarioIds[{i}]", "not a scenario of the plan")
+        found.append(places[name])
+    return found
+
+
+def scenario_plan(plan: dict, index: int, dataset: dict) -> dict:
+    """10.10, 10.4 step 6: each key of `changes` replaces that field of the base plan whole. The merged plan is checked as
+    the base plan was, then the keys `changes` cannot have, in input order (10.18 10, 30). Every path is prefixed."""
+    changes = plan["scenarios"][index]["changes"]
+    merged = {key: value for key, value in plan.items() if key != "scenarios"}
+    merged.update({key: value for key, value in changes.items() if key in CHANGEABLE or key == "crash"})
+    try:
+        check_plan(merged, dataset, in_scenario=True)
+        for key in changes:
+            require(key in CHANGEABLE or key == "crash", key, "unknown key")
+    except Failure as failure:
+        failure.outcome["path"] = f"scenarios[{index}].changes.{failure.outcome['path']}"
+        raise
+    return merged
 
 
 # ---------------------------------------------------------------- 10.5 material and draws
@@ -390,6 +520,7 @@ class Material:
     months: list[str]
     growth: dict[str, np.ndarray]  # asset -> won-free total return factor of each material month
     fx: np.ndarray  # E of each material month; ones when the plan uses no asset
+    actual_fx: np.ndarray  # E as the data has it, for the crash block (10.8 3); NaN where a month end is empty (10.18 33)
     yields: dict[str, np.ndarray]  # asset -> Y of each material month: the distributions of its rows, compounded
     # 10.14 1: the calendar months (1..12) found in the last min(12, N) material months, and what a won held today
     # would have been paid in each of them by asset (None when a price ratio has a zero denominator, 10.18 27).
@@ -462,11 +593,16 @@ def build_material(dataset: dict, plan: dict) -> Material:
             shares.append(share - 1)
         growth[asset] = np.array(factors)
         yields[asset] = np.array(shares)
-    fx = np.array([usdkrw[rows[month][-1]] / usdkrw[rows[month - 1][-1]] if used else 1.0 for month in months], dtype=float)
+    def rate(month: int) -> float:
+        end, before = usdkrw[rows[month][-1]], usdkrw[rows[month - 1][-1]]
+        return math.nan if end is None or before is None or before == 0 else end / before
+
+    actual_fx = np.array([rate(month) for month in months], dtype=float)
+    fx = actual_fx if used else np.ones(len(months))
     recent = months[-12:]
     trailing = {asset: trailing_distributions(dataset["assets"][asset], [rows[month] for month in recent],
                                               [month % 12 + 1 for month in recent]) for asset in used}
-    return Material([month_name(month) for month in months], growth, fx, yields,
+    return Material([month_name(month) for month in months], growth, fx, actual_fx, yields,
                     frozenset(month % 12 + 1 for month in recent), trailing)
 
 
@@ -502,6 +638,112 @@ def draw(seed: int, path: int, block: int, months: int) -> int:
     z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & MASK
     z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & MASK
     return ((z ^ (z >> 31)) * months) >> 64
+
+
+# ---------------------------------------------------------------- 10.9 housing
+
+
+@dataclass
+class Housing:
+    """What the stays do, by step (lists of T+1; index 0 unused except `worth`). Nothing here depends on the path."""
+
+    received: list[float]  # deposits given back and what a sale leaves: part of I
+    paid: list[float]  # deposits paid, own money of a purchase, what a sale does not cover: part of O
+    living: list[float]  # rent and upkeep of the month: part of O and of spending
+    repayment: list[float]  # the loan payment of the month: part of O
+    worth: list[float]  # at each point: the deposit, or the home less the loan balance (10.6, 10.18 39)
+    purchase_steps: list[int]
+    loan_ends: list[int]  # the step each loan ends at, inside the horizon or not (10.18 36)
+
+
+def loan_rate(annual_pct: float) -> float:
+    """i of 10.9 4; a rate that f64 cannot tell from none is none (10.18 37)."""
+    i = annual_pct / 1200
+    return 0.0 if 1 + i == 1 else i
+
+
+def loan_payment(principal: float, i: float, n: int) -> float:
+    return principal / n if i == 0 else principal * i / (1 - (1 + i) ** (-n))
+
+
+def loan_balance(principal: float, i: float, n: int, j: int) -> float:
+    """What is owed after j of n payments."""
+    if j >= n:
+        return 0.0
+    if i == 0:
+        return principal - j * loan_payment(principal, i, n)
+    grown = (1 + i) ** j
+    return principal * grown - loan_payment(principal, i, n) * (grown - 1) / i
+
+
+def build_housing(plan: dict, m0: int, horizon: int, price: list[float]) -> Housing:
+    steps = horizon + 1
+    home = Housing([0.0] * steps, [0.0] * steps, [0.0] * steps, [0.0] * steps, [0.0] * steps, [], [])
+    stays = plan["housing"]["stays"] if "housing" in plan else []
+    starts = [0, *(max(1, 12 * int(stay["from"]) - m0 + 1) for stay in stays[1:])]
+
+    for k, stay in enumerate(stays):
+        s = starts[k]
+        moves = k + 1 < len(stays)
+        until = starts[k + 1] if moves else horizon  # s': monthly money is paid for s < t <= s'
+        last_point = until - 1 if moves else horizon  # the last point this is where one lives
+
+        def level(t: int, key: str) -> float:
+            return (1 + stay[key] / 100) ** (t / 12) if key in stay else price[t]
+
+        if stay["kind"] == "own":
+            def value(t: int) -> float:
+                return stay["priceKrw"] * level(t, "priceGrowthPct")
+
+            loan = stay.get("loan")
+            n = int(loan["months"]) if loan else 0
+            i = loan_rate(loan["annualRatePct"]) if loan else 0.0
+            # A home bought later borrows in proportion to its price then; the one lived in now owes what is entered.
+            principal = 0.0 if not loan else loan["amountKrw"] * level(s, "priceGrowthPct") if s >= 1 else float(loan["amountKrw"])
+
+            def owed(t: int) -> float:
+                return loan_balance(principal, i, n, min(n, t - s)) if loan else 0.0
+
+            if s >= 1:
+                home.paid[s] += value(s) * (1 + stay["acquisitionCostPct"] / 100) - principal
+                home.purchase_steps.append(s)
+            for t in range(s + 1, until + 1):
+                home.living[t] += value(t) * stay["holdingCostPct"] / 1200
+                if loan and t - s <= n:
+                    home.repayment[t] += loan_payment(principal, i, n)
+            for t in range(s, last_point + 1):
+                home.worth[t] = value(t) - owed(t)
+            if moves:  # sold in the step the next stay starts
+                left = value(until) - owed(until)
+                if left > 0:
+                    home.received[until] += left
+                else:
+                    home.paid[until] += -left
+            if loan:
+                home.loan_ends.append(min(s + n, until) if moves else s + n)
+        else:
+            def contract_start(months_since: int) -> int:
+                """The point the contract that is in force `months_since` points after s started at."""
+                return s + 24 * (months_since // 24)
+
+            def deposit(start: int) -> float:
+                return stay["depositKrw"] * level(start, "growthPct")
+
+            if s >= 1:
+                home.paid[s] += deposit(s)
+            for t in range(s + 1, until + 1):
+                home.living[t] += stay["monthlyRentKrw"] * level(contract_start(t - 1 - s), "growthPct")
+            for t in range(s + 24, last_point + 1, 24):  # renewals, never in or after the moving step
+                difference = deposit(t) - deposit(t - 24)
+                if difference > 0:
+                    home.paid[t] += difference
+                else:
+                    home.received[t] += -difference
+            for t in range(s, last_point + 1):
+                home.worth[t] = deposit(contract_start(t - s))
+            if moves:
+                home.received[until] += deposit(contract_start(until - 1 - s))
+    return home
 
 
 # ---------------------------------------------------------------- 10.3 time, ages, raises
@@ -540,6 +782,29 @@ class Tax:
 
 
 @dataclass
+class Shock:
+    """10.8: the crash of a scenario as the steps it takes over."""
+
+    historical: bool
+    start: int  # t_c
+    months: int  # K; steps past T are never walked
+    first: int = 0  # historical: material number of the episode's first month
+    flat: bool = False  # historical with fx 'flat': E = 1
+    factor: float = 1.0  # custom: F of every ETF but SGOV, in won
+
+    def covers(self, step: int) -> bool:
+        return self.start <= step < self.start + self.months
+
+
+def episode_months(episode: str, material: Material) -> tuple[int, int] | None:
+    """(material number of the first month, K), or nothing when a month of the episode is not in the material."""
+    first_month, last_month = EPISODES[episode]
+    months = month_index(last_month) - month_index(first_month) + 1
+    first = month_index(first_month) - month_index(material.months[0])
+    return (first, months) if first >= 0 and first + months <= len(material.months) else None
+
+
+@dataclass
 class Context:
     """Everything about a plan that does not depend on the path."""
 
@@ -555,6 +820,9 @@ class Context:
     cash_factor: float
     inflow: list[float]  # I of each step, index 0 unused
     outflow: list[float]  # O of each step
+    income: list[float]  # the income items of each step: I without deposits and sales
+    expenses: list[float]  # the expense items of each step: O without anything of the stays
+    housing: Housing
     fi_multiple: float
     spending_if_retired: list[float]  # U(t+1) of each point t from 0 to T-1: step t+1 had the retirement been at point t
     investment_cap: list[float]  # monthlyInvestment of each step, infinity without it
@@ -563,8 +831,16 @@ class Context:
     tax: Tax | None
     cashflow: bool  # options.cashflow: the yearly table and the next twelve months of 10.14
     marks: dict[int, list[str]]  # calendar year -> marks of 10.14, in the order of the interface
+    shock: Shock | None  # the crash of the scenario this is (10.8)
+
+    def shock_at(self, step: int) -> Shock | None:
+        return self.shock if self.shock is not None and self.shock.covers(step) else None
 
     def material_at(self, path: int, step: int) -> int:
+        """The material month a step of a path really uses: the drawn one, or the episode's in a historical window."""
+        shock = self.shock_at(step)
+        if shock is not None and shock.historical:
+            return shock.first + (step - shock.start)
         return (self.blocks[path][(step - 1) // 12] + (step - 1) % 12) % len(self.material.months)
 
     def calendar_month(self, step: int) -> int:
@@ -647,7 +923,10 @@ def build_context(plan: dict, options: dict, material: Material) -> Context:
         rates["capitalGainsPct"] / 100, float(rates["deductionKrw"]), rates["withholdingPct"] / 100, rates["pensionPct"] / 100)
     seed, paths = int(options["seed"]), int(options["paths"])
     n = len(material.months)
-    # 10.14 marks. A pension income without `from` starts in no year (10.18 4); #135 adds the end of a loan.
+    home = build_housing(plan, m0, horizon, price)
+    income = [0.0, *(total(plan["incomes"], t) for t in range(1, horizon + 1))]
+    expenses = [0.0, *(total(plan["expenses"], t) for t in range(1, horizon + 1))]
+    # 10.14 marks. A pension income without `from` starts in no year (10.18 4).
     year_of = lambda t: (month_index(plan["asOf"]) + t) // 12
     pension_steps = [step_of(income["from"]) for income in plan["incomes"] if income["kind"] == "pension" and "from" in income]
     pension_steps += [item.access_step for item in items if item.kind == "pension"]
@@ -656,7 +935,21 @@ def build_context(plan: dict, options: dict, material: Material) -> Context:
         marks[year_of(retirement_step)] = ["retirement"]
     for year in sorted({year_of(t) for t in pension_steps if 1 <= t <= horizon}):
         marks.setdefault(year, []).append("pensionStart")
+    for year in sorted({year_of(t) for t in home.loan_ends if 1 <= t <= horizon}):
+        marks.setdefault(year, []).append("loanEnd")
+    crash = plan.get("crash")
+    shock = None
+    if crash is not None:
+        # 10.8: 'retirement' is the retirement step of this very plan, so it moves with a candidate of the search.
+        start = max(1, step_of(crash["at"]))
+        if crash["kind"] == "historical":
+            first, months = episode_months(crash["episode"], material)
+            shock = Shock(True, start, months, first=first, flat=crash["fx"] == "flat")
+        else:
+            months = int(crash["months"])
+            shock = Shock(False, start, months, factor=(1 - crash["dropPct"] / 100) ** (1 / months))
     return Context(
+        shock=shock,
         material=material,
         seed=seed,
         paths=paths,
@@ -667,11 +960,16 @@ def build_context(plan: dict, options: dict, material: Material) -> Context:
         surplus=surplus,
         cash=float(plan["cash"]["amountKrw"]),
         cash_factor=monthly_factor(plan["cash"]["annualRatePct"]),
-        inflow=[0.0, *(total(plan["incomes"], t) for t in range(1, horizon + 1))],
-        outflow=[0.0, *(total(plan["expenses"], t) for t in range(1, horizon + 1))],
+        inflow=[income[t] + home.received[t] for t in range(horizon + 1)],
+        outflow=[expenses[t] + home.living[t] + home.repayment[t] + home.paid[t] for t in range(horizon + 1)],
+        income=income,
+        expenses=expenses,
+        housing=home,
         fi_multiple=plan["fiMultiple"],
-        # 10.13: 'retirement' is t+1 here, whatever the plan's own retirement age. #135 adds rent, upkeep and the loan.
-        spending_if_retired=[total(plan["expenses"], t + 1, t + 1) for t in range(horizon)],
+        # 10.13: 'retirement' is t+1 here, whatever the plan's own retirement age; the stays keep their own schedule, and
+        # their one-off money is left out.
+        spending_if_retired=[total(plan["expenses"], t + 1, t + 1) + home.living[t + 1] + home.repayment[t + 1]
+                             for t in range(horizon)],
         investment_cap=[0.0, *(math.inf if cap is None else raised(cap, "amountKrw", t) for t in range(1, horizon + 1))],
         price=price,
         blocks=[[draw(seed, k, b, n) for b in range(math.ceil(horizon / 12))] for k in range(paths)],
@@ -684,17 +982,22 @@ def build_context(plan: dict, options: dict, material: Material) -> Context:
 # ---------------------------------------------------------------- 10.6 one month
 
 
-def price_factor(ctx: Context, asset: str, month: int, adjust_pct: float) -> float:
-    """F of one ETF for one material month: G, the exchange rate, and the adjustment (never on SGOV)."""
+def price_factor(ctx: Context, asset: str, month: int, adjust_pct: float, shock: Shock | None = None) -> float:
+    """F of one ETF for one material month: G, the exchange rate, and the adjustment (never on SGOV). In a crash window
+    (10.8) a historical month takes no adjustment on anything, and a custom one replaces F of every ETF but SGOV."""
+    if shock is not None and shock.historical:
+        return ctx.material.growth[asset][month] * (1.0 if shock.flat else ctx.material.fx[month])
+    if shock is not None and asset != "SGOV":
+        return shock.factor
     factor = ctx.material.growth[asset][month] * ctx.material.fx[month]
     return factor if asset == "SGOV" else factor * monthly_factor(adjust_pct)
 
 
-def item_factors(ctx: Context, item: Item, month: int, adjust_pct: float) -> list[float]:
-    """Step 1 for one item: a fixed rate takes no exchange rate and no adjustment."""
+def item_factors(ctx: Context, item: Item, month: int, adjust_pct: float, shock: Shock | None = None) -> list[float]:
+    """Step 1 for one item: a fixed rate takes no exchange rate, no adjustment and no crash."""
     if item.fixed_factor is not None:
         return [item.fixed_factor]
-    return [float(price_factor(ctx, asset, month, adjust_pct)) for asset in item.assets]
+    return [float(price_factor(ctx, asset, month, adjust_pct, shock)) for asset in item.assets]
 
 
 def withdrawal_order(ctx: Context, step: int) -> list[int]:
@@ -808,8 +1111,9 @@ def simulate_path(ctx: Context, path: int, adjust_pct: float) -> Iterator[State]
         if ctx.calendar_month(t) == 1:
             realized = 0.0
         cash *= ctx.cash_factor
+        shock = ctx.shock_at(t)
         for i, item in enumerate(ctx.items):
-            holdings[i] = [h * f for h, f in zip(holdings[i], item_factors(ctx, item, month, adjust_pct))]
+            holdings[i] = [h * f for h, f in zip(holdings[i], item_factors(ctx, item, month, adjust_pct, shock))]
             if not item.etf or (tax is None and not ctx.cashflow):
                 continue
             # 10.7 1: withholding on the share of the grown value that is this month's distribution
@@ -1019,6 +1323,9 @@ def simulate(ctx: Context, adjust_pct: float) -> Iterator[State]:
     failed_step = np.zeros(paths, dtype=np.int64)
     months = range(len(ctx.material.months))
     factors = [np.array([item_factors(ctx, item, m, adjust_pct) for m in months]) for item in ctx.items]
+    # the same table for the steps of a crash window
+    crashed = [] if ctx.shock is None else [
+        np.array([item_factors(ctx, item, m, adjust_pct, ctx.shock) for m in months]) for item in ctx.items]
     yields = [np.array([item_yields(ctx, item, m) for m in months]) if item.etf and (tax is not None or ctx.cashflow) else None
               for item in ctx.items]
     starts = np.array(ctx.blocks, dtype=np.int64)
@@ -1033,12 +1340,15 @@ def simulate(ctx: Context, adjust_pct: float) -> Iterator[State]:
     yield State(0, cash, list(holdings), list(principal), failed_step, untaxed, np.zeros((2, paths)))
     for t in range(1, ctx.horizon + 1):
         month = (starts[:, (t - 1) // 12] + (t - 1) % 12) % len(ctx.material.months)
+        shock = ctx.shock_at(t)
+        if shock is not None and shock.historical:  # every path walks the same month of the episode
+            month = np.full(paths, shock.first + t - shock.start)
         paid = untaxed if tax is None else np.zeros((3, paths))  # withheld, capital gains, pension
         flows = np.zeros((2, paths))  # dividends of the investments after withholding, gross amount taken out of items
         if ctx.calendar_month(t) == 1:
             realized = np.zeros(paths)
         cash = cash * ctx.cash_factor
-        holdings = [h * factor[month] for h, factor in zip(holdings, factors)]
+        holdings = [h * factor[month] for h, factor in zip(holdings, factors if shock is None else crashed)]
         principal = list(principal)
         basis = list(basis)
         for i, item in enumerate(ctx.items):
@@ -1192,6 +1502,12 @@ def retirement_search(plan: dict, options: dict, material: Material, adjust_pct:
     return {"thresholdPct": threshold, "earliestAge": earliest, "byAge": by_age}
 
 
+def planned_amounts(ctx: Context, t: int) -> list[float]:
+    """10.14: what both tables show of a step's plan: income, spending, loan, one-off housing money (10.18 35)."""
+    home = ctx.housing
+    return [ctx.income[t], ctx.expenses[t] + home.living[t], home.repayment[t], home.paid[t] - home.received[t]]
+
+
 def tax_paid(sums: np.ndarray) -> dict[str, Any]:
     """TaxPaid from a 3 x paths array. The total is a percentile of each path's sum, not a sum of percentiles (10.18 24)."""
     return {
@@ -1218,7 +1534,7 @@ class Years:
 
     def start(self) -> None:
         self.months = 0
-        self.planned = np.zeros((2, 2))  # [nominal, real] x [income, spending]
+        self.planned = np.zeros((2, 4))  # [nominal, real] x planned_amounts
         self.summed = np.zeros((2, 3, self.ctx.paths))  # [nominal, real] x [dividend, withdrawal, tax] x path
 
     def add(self, state: State) -> None:
@@ -1226,7 +1542,7 @@ class Years:
         month = ctx.as_of + t
         level = ctx.price[t]
         flows = np.stack([state.flows[0], state.flows[1], state.paid[0] + state.paid[1] + state.paid[2]])
-        planned = np.array([ctx.inflow[t], ctx.outflow[t]])  # #135: rent and upkeep join spending, deposits and homes do not
+        planned = np.array(planned_amounts(ctx, t))
         self.months += 1
         self.planned[0] += planned
         self.planned[1] += planned / level
@@ -1240,8 +1556,8 @@ class Years:
             return {
                 "incomeKrw": float(self.planned[k][0]),
                 "spendingKrw": float(self.planned[k][1]),
-                "loanKrw": 0,  # #135
-                "housingOneOffKrw": 0,  # #135
+                "loanKrw": float(self.planned[k][2]),
+                "housingOneOffKrw": float(self.planned[k][3]),
                 "dividendKrw": None if self.unknown else bands(self.summed[k][0])["p50"],
                 "withdrawalKrw": bands(self.summed[k][1])["p50"],
                 "taxKrw": bands(self.summed[k][2])["p50"],
@@ -1284,13 +1600,14 @@ def next_twelve(ctx: Context) -> list[dict]:
                     gross += max(0.0, held * paid)
             net = None if gross is None else gross * (1 - (0.0 if ctx.tax is None else ctx.tax.withholding))
             dividends.append(None if gross is None else {"grossKrw": gross, "netKrw": net})
+        income, spending, loan, one_off = planned_amounts(ctx, t)
         rows.append({
             "step": t,
             "month": month_name(ctx.as_of + t),
-            "incomeKrw": ctx.inflow[t],
-            "spendingKrw": ctx.outflow[t],
-            "loanKrw": 0,  # #135
-            "housingOneOffKrw": 0,  # #135
+            "incomeKrw": income,
+            "spendingKrw": spending,
+            "loanKrw": loan,
+            "housingOneOffKrw": one_off,
             "dividends": dividends,
         })
     return rows
@@ -1338,12 +1655,14 @@ def run_once(ctx: Context, adjust_pct: float, trace_paths: list[int] | None) -> 
                 reached = reached | ((state.failed_step == 0) & (investment >= need))
             reached_by_point.append(int(np.count_nonzero(reached)))
         spendable = state.cash + investment
-        net_worth = state.cash  # #135 adds homes and deposits and takes off the loan
+        net_worth = state.cash
         for item, value in zip(ctx.items, values):
             net_worth = net_worth + value
             # A pension can be spent at point t once the age there has reached accessAge (10.6).
             if item.kind == "pension" and ctx.m0 + t >= 12 * item.access_age:
                 spendable = spendable + value
+        # Deposits and homes less the loan are worth something but cannot be spent; a failed path counts none of it.
+        net_worth = net_worth + np.where(state.failed_step == 0, ctx.housing.worth[t], 0.0)
         if t == 0 or (ctx.m0 + t) % 12 == 0:
             rows.append({
                 "step": t,
@@ -1375,6 +1694,8 @@ def run_once(ctx: Context, adjust_pct: float, trace_paths: list[int] | None) -> 
             })
     run: dict[str, Any] = {
         "success": probability(int(np.count_nonzero(state.failed_step == 0)), ctx.paths),
+        # 10.18 38: the paths whose failing step is one a home is bought in.
+        "purchaseShortfallPaths": int(np.count_nonzero(np.isin(state.failed_step, ctx.housing.purchase_steps))),
         "rows": rows,
         "fi": independence(ctx.fi_multiple, ctx.paths, reached_by_point),
     }
@@ -1420,6 +1741,65 @@ def all_finite(value: Any) -> bool:
     return not isinstance(value, float) or math.isfinite(value)
 
 
+def crash_numbers(plan: dict, material: Material, shock: Shock) -> dict[str, Any]:
+    """10.8 3: what the whole episode did, with the actual exchange rate whatever `fx` says and whether or not the window
+    was walked (10.18 2)."""
+    months = range(shock.first, shock.first + shock.months)
+    fx = 1.0
+    for m in months:
+        fx *= float(material.actual_fx[m])
+    assets = []
+    for asset in used_assets(plan):
+        dollars = won = 1.0
+        for m in months:
+            growth = float(material.growth[asset][m])
+            dollars *= growth
+            won *= growth * float(material.actual_fx[m])
+        assets.append({"assetId": asset, "usdReturn": dollars - 1, "krwReturn": won - 1})
+    return {"fxChange": fx - 1, "assets": assets}
+
+
+def run_plan(plan: dict, options: dict, material: Material, scenario_id: str | None) -> dict[str, Any]:
+    """One ScenarioRun of 10.10: the base plan, or a plan with a scenario's changes laid over it."""
+    ctx = build_context(plan, options, material)
+    trace_paths = [int(k) for k in options["tracePaths"]] if "tracePaths" in options else None
+
+    def run_at(adjust_pct: float) -> dict[str, Any]:
+        run = run_once(ctx, adjust_pct, trace_paths)
+        if options.get("retirementSearch", False):
+            run["retirement"] = retirement_search(plan, options, material, adjust_pct)
+        return run
+
+    run = {
+        "status": "ok",
+        "scenarioId": scenario_id,
+        "main": run_at(plan["returnAdjustPct"]),
+        "lowered": run_at(plan["returnAdjustPct"] - 2),
+        "warnings": warnings_for(ctx, plan),
+    }
+    if ctx.shock is not None and ctx.shock.historical:
+        run["crash"] = crash_numbers(plan, material, ctx.shock)
+    if ctx.cashflow:
+        run["next12"] = next_twelve(ctx)
+    return run
+
+
+def run_scenario(dataset: dict, plan: dict, index: int, options: dict) -> dict[str, Any]:
+    """10.4 steps 6 and 7 for one scenario. Its failure takes its own place and nothing else (10.4)."""
+    try:
+        merged = scenario_plan(plan, index, dataset)
+        material = build_material(dataset, merged)
+        crash = merged.get("crash")
+        if crash is not None and crash["kind"] == "historical" and episode_months(crash["episode"], material) is None:
+            raise Failure("crash_unavailable", f"scenarios[{index}].changes.crash.episode", "not in the material")
+        run = run_plan(merged, options, material, plan["scenarios"][index]["id"])
+        if not all_finite(run):
+            raise Failure("non_finite_result", None)
+        return run
+    except Failure as failure:
+        return failure.outcome
+
+
 def run_forecast(dataset: Any, plan: Any, options: Any) -> dict[str, Any]:
     """CONTRACT 10: the whole outcome, a result or the first failure in the order of 10.4."""
     try:
@@ -1429,35 +1809,20 @@ def run_forecast(dataset: Any, plan: Any, options: Any) -> dict[str, Any]:
         check_options(options)
         check_version(plan)
         check_plan(plan, dataset)
+        chosen = chosen_scenarios(plan, options)
         with np.errstate(over="ignore", invalid="ignore"):
             material = build_material(dataset, plan)
-            ctx = build_context(plan, options, material)
-            trace_paths = [int(k) for k in options["tracePaths"]] if "tracePaths" in options else None
-
-            def run_at(adjust_pct: float) -> dict[str, Any]:
-                run = run_once(ctx, adjust_pct, trace_paths)
-                if options.get("retirementSearch", False):
-                    run["retirement"] = retirement_search(plan, options, material, adjust_pct)
-                return run
-
             result = {
                 "status": "ok",
-                "paths": ctx.paths,
-                "seed": ctx.seed,
+                "paths": int(options["paths"]),
+                "seed": int(options["seed"]),
                 "material": {"firstMonth": material.months[0], "lastMonth": material.months[-1], "months": len(material.months)},
-                "base": {
-                    "status": "ok",
-                    "scenarioId": None,
-                    "main": run_at(plan["returnAdjustPct"]),
-                    "lowered": run_at(plan["returnAdjustPct"] - 2),
-                    "warnings": warnings_for(ctx, plan),
-                },
+                "base": run_plan(plan, options, material, None),
                 "scenarios": [],
             }
-            if ctx.cashflow:
-                result["base"]["next12"] = next_twelve(ctx)
-        if not all_finite(result):
-            raise Failure("non_finite_result", None)
+            if not all_finite(result):
+                raise Failure("non_finite_result", None)
+            result["scenarios"] = [run_scenario(dataset, plan, index, options) for index in chosen]
         return result
     except Failure as failure:
         return failure.outcome
@@ -1534,7 +1899,7 @@ def build_cases() -> list[dict]:
     """Plans with real asset ids and made-up money. No value of any series is in here.
 
     `expect` is "ok" or the failure reason: a case both sides refuse for another reason (a mistyped asset) must not
-    pass. A ticket that opens a field adds its cases here and moves its refusal case to another closed field.
+    pass.
     """
     cases: list[dict] = []
 
@@ -1753,8 +2118,6 @@ def build_cases() -> list[dict]:
     refused("no_paths", "invalid_options", options={"paths": 0, "seed": 1})
     refused("options_unknown_key", "invalid_options", options={"paths": 2, "seed": 1, "note": 1})
     refused("trace_path_twice", "invalid_options", options={"paths": 2, "seed": 1, "tracePaths": [1, 0, 1]})
-    refused("closed_option", "unsupported_field", options={"paths": 2, "seed": 1, "scenarioIds": []})
-    refused("closed_housing", "unsupported_field", plan(housing={"stays": []}))
     refused("newer_version", "unsupported_version", plan(schemaVersion=2))
     refused("first_unknown_key_in_input_order", "invalid_plan", plan(zeta=1, alpha=2))
     refused("declared_field_before_unknown_key", "invalid_plan", plan(note=1, expenses=[{"id": "a", "name": "a", "monthlyKrw": -1}]))
@@ -1951,8 +2314,6 @@ def build_cases() -> list[dict]:
             options={"note": 1, "paths": 2, "seed": 1, "retirementSearch": 0})
     refused("retirement_search_before_cashflow", "invalid_options",
             options={"cashflow": 1, "paths": 2, "seed": 1, "retirementSearch": 0})
-    refused("closed_scenarios_before_retirement_search", "unsupported_field",
-            options={"paths": 2, "seed": 1, "scenarioIds": [], "retirementSearch": 0})
     refused("retirement_search_before_plan", "invalid_options", plan(note=1),
             options={"paths": 2, "seed": 1, "retirementSearch": []})
 
@@ -2060,7 +2421,7 @@ def build_cases() -> list[dict]:
     refused("tax_rate_as_a_string", "invalid_plan", plan(tax=rates(withholdingPct="15")))
     refused("tax_deduction_over_the_money_limit", "invalid_plan", plan(tax=rates(deductionKrw=10_000_000_000_001)))
     refused("tax_unknown_key", "invalid_plan", plan(tax=rates(year=2027)))
-    refused("tax_before_closed_housing", "invalid_plan", plan(tax=[], housing={"stays": []}))
+    refused("tax_before_housing", "invalid_plan", plan(tax=[], housing={"stays": []}))
     refused("expenses_before_tax", "invalid_plan", plan(tax={}, expenses=spending(-1)))
 
     # Cash flow (#136). The next twelve months come from the last twelve material months, the years from the paths.
@@ -2179,6 +2540,352 @@ def build_cases() -> list[dict]:
     refused("cashflow_before_trace_paths", "invalid_options",
             options={"paths": 2, "seed": 1, "tracePaths": [5], "cashflow": "true"})
     refused("cashflow_before_unknown_key", "invalid_options", options={"note": 1, "paths": 2, "seed": 1, "cashflow": []})
+
+    # Scenarios and crashes (#134). At most two scenarios a request, so the four episodes take two cases.
+    def scenario(scenario_id: str, **changes: Any) -> dict:
+        return {"id": scenario_id, "name": scenario_id, "changes": changes}
+
+    def historical(episode: str, at: Any = "retirement", fx: str = "actual") -> dict:
+        return {"kind": "historical", "at": at, "episode": episode, "fx": fx}
+
+    def custom(drop: float, months: int, at: Any = "retirement") -> dict:
+        return {"kind": "custom", "at": at, "dropPct": drop, "months": months}
+
+    def compared(case_id: str, the_plan: dict, scenarios: list[dict], ids: list[str] | None = None, paths: int = 100,
+                 trace: list[int] | None = [0, 1, 57], mutations: list[dict] | None = None, **more: Any) -> None:
+        options: dict[str, Any] = {"paths": paths, "seed": DEFAULT_SEED, "scenarioIds": ids or [s["id"] for s in scenarios], **more}
+        if trace is not None:
+            options["tracePaths"] = [k for k in trace if k < paths]
+        add(case_id, {**the_plan, "scenarios": scenarios}, options=options, mutations=mutations)
+
+    # Each episode on every ETF of the registry: the crash block says what each did in it, in dollars and in won.
+    every = {"SPY": 20, "VOO": 10, "QQQ": 10, "QQQM": 10, "QLD": 5, "SCHD": 10, "SCHD_ALT_DVY": 5, "VDIGX": 5, "GLD": 10,
+             "GLDM": 5, "SGOV": 10}
+    compared("scenario_dotcom_and_gfc_on_every_etf", plan(portfolio(every, rules["annual"]), returnAdjustPct=1, endAge=58), [
+        scenario("dotcom", crash=historical("dotcom")), scenario("gfc", crash=historical("gfc", at=44, fx="flat"))])
+    compared("scenario_covid_and_y2022_on_every_etf", plan(portfolio(every, rules["quarterly"]), returnAdjustPct=-1), [
+        scenario("y2022", crash=historical("y2022", at=40, fx="flat")), scenario("covid", crash=historical("covid"))])
+    compared("scenario_episodes_flat_and_actual", plan(portfolio(MIXED_WEIGHTS, rules["composite_partial"]), endAge=60), [
+        scenario("flat", crash=historical("dotcom", at=45, fx="flat")), scenario("actual", crash=historical("gfc", at=50))])
+
+    def many(**changes: Any) -> dict:
+        base: dict[str, Any] = {"retirementAge": 43, "endAge": 56, "tax": rates(deductionKrw=300_000),
+                                "cash": {"amountKrw": 15_000_000, "annualRatePct": 2}, "surplusAssetId": "band",
+                                "expenses": spending(3_200_000), "assets": [
+            invest("calendar", 120_000_000, portfolio(MIXED_WEIGHTS, rules["monthly"]), costBasisKrw=60_000_000),
+            invest("band", 90_000_000, portfolio({"QLD": 50, "SPY": 30, "SGOV": 20}, rules["band_partial"]),
+                   costBasisKrw=140_000_000),
+            invest("deposit", 20_000_000, fixed(3)),
+            pension("irp", 60_000_000, 46, portfolio({"SPY": 60, "SGOV": 40}, rules["composite_full"]), pay=300_000),
+            pension("company", 50_000_000, 50, proxy("SCHD"), pay=400_000, source="employer", rise=3),
+            pension("sgov", 30_000_000, 41, proxy("SGOV"))]}
+        base.update(changes)
+        return plan(**base)
+
+    compared("scenario_custom_and_historical_with_tax_and_rules", many(), [
+        scenario("own", crash=custom(45, 14)), scenario("past", crash=historical("gfc", at=42), returnAdjustPct=3)],
+        paths=200)
+    compared("scenario_crash_with_tax_and_cashflow", many(asOf="2027-05", returnAdjustPct=1), [
+        scenario("dotcom", crash=historical("dotcom")), scenario("own", crash=custom(30, 7, at=41))], cashflow=True)
+    compared("scenario_crash_cashflow_untaxed", several(), [
+        scenario("covid", crash=historical("covid", at=41)), scenario("own", crash=custom(60, 1, at=40), returnAdjustPct=-4)],
+        cashflow=True, paths=60)
+    # The crash of 'retirement' moves with each candidate; one at an age stays where it is.
+    compared("scenario_retirement_search_crash_at_retirement", short(amount=200_000_000, growth=mixed), [
+        scenario("own", crash=custom(40, 6)), scenario("past", crash=historical("gfc"))],
+        paths=60, retirementSearch=True)
+    compared("scenario_retirement_search_crash_at_an_age", short(amount=190_000_000, tax=taxes), [
+        scenario("y2022", crash=historical("y2022", at=42), successThresholdPct=50),
+        scenario("own", crash=custom(20, 24, at=44), returnAdjustPct=4)], paths=60, retirementSearch=True, cashflow=True)
+
+    # Every field `changes` can replace, on a plan that has them all.
+    compared("scenario_changes_of_single_fields", many(monthlyInvestment={"amountKrw": 700_000, "growthPct": 4}), [
+        scenario("when", retirementAge=49, inflationPct=5, fiMultiple=8, successThresholdPct=50),
+        scenario("money", cash={"amountKrw": 90_000_000, "annualRatePct": 0}, monthlyInvestment={"amountKrw": 100_000},
+                 surplusAssetId="calendar", tax=rates(capitalGainsPct=30, pensionPct=16.5))])
+    compared("scenario_changes_of_whole_lists", many(), [
+        scenario("less", assets=[invest("band", 40_000_000, proxy("QQQ")), pension("irp", 10_000_000, 55, fixed(2))],
+                 crash=historical("dotcom", at=40)),
+        scenario("flows", incomes=[*salary(7_000_000), {"id": "p", "name": "p", "kind": "pension", "monthlyKrw": 800_000,
+                                                        "from": 50}],
+                 expenses=[{"id": "other", "name": "other", "monthlyKrw": 1_000_000, "from": 42}])])
+    compared("scenario_adds_tax_and_without_changes", plan(portfolio(MIXED_WEIGHTS, rules["band_full"]), returnAdjustPct=2), [
+        scenario("same"), scenario("taxed", tax=taxes, crash=custom(50, 3, at=41))])
+    compared("scenario_one_of_those_in_the_plan", plan(), [
+        scenario("a", returnAdjustPct=5), scenario("b", retirementAge=55), scenario("c", note=1)], ids=["b"])
+    # Windows at the edges: from step 1 although step(at) is before it, past T, and on a plan that never retires.
+    compared("scenario_crash_windows_at_the_edges", plan(portfolio({"SPY": 50, "QQQ": 40, "SGOV": 10}), currentAgeMonths=9,
+                                                         endAge=44, retirementAge=42), [
+        scenario("now", crash=historical("gfc", at=40)), scenario("late", crash=custom(55, 120, at=43))], paths=60)
+    compared("scenario_crash_at_retirement_never_retiring", plan(portfolio(MIXED_WEIGHTS), endAge=50, retirementAge=50), [
+        scenario("own", crash=custom(70, 5)), scenario("past", crash=historical("dotcom"))], paths=60)
+    compared("scenario_crash_without_any_asset", plan(assets=[]), [
+        scenario("past", crash=historical("gfc", at=41)), scenario("own", crash=custom(70, 5))], paths=3, trace=[0, 2],
+        cashflow=True)
+    compared("scenario_crash_runs_out", retired(
+        4_000_000, invest("a", 180_000_000, portfolio({"QLD": 70, "SGOV": 30}, rules["monthly"]), costBasisKrw=20_000_000),
+        pension("irp", 80_000_000, 40, proxy("SPY")), cash=money(10_000_000)), [
+        scenario("dotcom", crash=historical("dotcom", at=40)), scenario("own", crash=custom(65, 4, at=41))],
+        paths=200, trace=list(range(0, 200, 20)))
+    compared("default_size_scenarios", plan(portfolio(MIXED_WEIGHTS, rules["composite_partial"]), endAge=95, retirementAge=60), [
+        scenario("dotcom", crash=historical("dotcom")), scenario("own", crash=custom(40, 12), returnAdjustPct=-1)],
+        paths=DEFAULT_PATHS, trace=[0, 1, 2499, 4999])
+
+    # A scenario that cannot be computed takes its own place; the rest is computed (10.4 steps 6 and 7).
+    compared("scenario_fails_beside_one_that_does_not", plan(), [
+        scenario("bad", retirementAge=39), scenario("good", returnAdjustPct=2)], paths=20)
+    compared("scenario_null_gap_of_its_own_assets", plan(), [
+        scenario("gap", assets=[invest("a", 1, portfolio({"QQQ": 50, "GLD": 50}))]),
+        scenario("good", crash=custom(10, 2))], paths=20,
+        mutations=[*holes("assets", "GLD", "returns", rows=range(200, 202)), *holes("assets", "QQQ", "returns", rows=range(900, 901))])
+    # Its material, February to July 2000, has no month of any episode.
+    compared("scenario_crash_unavailable", holders(), [
+        scenario("past", crash=historical("covid")), scenario("own", crash=custom(25, 2, at=41))], paths=20,
+        mutations=made_up(paid))
+    compared("scenario_crash_unavailable_without_retiring", holders(retirementAge=44), [
+        scenario("past", crash=historical("dotcom")), scenario("gap", crash=historical("y2022", at=41),
+                                                               assets=[invest("a", 1, proxy("SPY"))])],
+        paths=20, mutations=made_up(paid))
+    # Months around the covid episode, with the month end of February 2020 empty. Nothing is held, so only the crash
+    # block meets it: not finite (10.18 33).
+    around = [f"{2019 + (month + 10) // 12:04d}-{(month + 10) % 12 + 1:02d}-{day:02d}" for month in range(7) for day in (3, 25)]
+    hollow = [
+        {"path": ["dates"], "value": around},
+        {"path": ["assets"], "value": {"SPY": {
+            "returns": [None] + [0.01] * (len(around) - 1), "distributions": {"i": [], "y": []}, "actualFrom": None,
+            "segments": [{"start": around[0], "end": around[-1], "level": "SYNTHETIC", "sourceId": "s", "sourceLabel": "s"}]}}},
+        {"path": ["riskFree", "returns"], "value": [None] + [0] * (len(around) - 1)},
+        {"path": ["fx", "usdkrw"], "value": [None if date == "2020-02-25" else 1000 + i for i, date in enumerate(around)]},
+    ]
+    compared("scenario_crash_of_an_empty_exchange_rate", plan(assets=[]), [
+        scenario("past", crash=historical("covid")), scenario("own", crash=custom(25, 2))], paths=3, trace=[0],
+        mutations=hollow)
+
+    # The order of scenarioIds is the order of the result, and the number in a path is that of plan.scenarios (10.18 9).
+    compared("scenario_ids_in_another_order", plan(), [
+        scenario("first", returnAdjustPct=2), scenario("second", retirementAge=55)], ids=["second", "first"], paths=20)
+    compared("scenario_ids_in_another_order_with_a_failure", plan(), [
+        scenario("fine", returnAdjustPct=2), scenario("bad", retirementAge=39)], ids=["bad", "fine"], paths=20)
+    # A material that ends one month short of the covid episode, February 2020.
+    compared("scenario_crash_last_month_missing", plan(assets=[]), [
+        scenario("past", crash=historical("covid")), scenario("own", crash=custom(25, 2))], paths=3, trace=[0],
+        mutations=[
+            {"path": ["dates"], "value": around[:10]},
+            {"path": ["assets"], "value": {"SPY": {
+                "returns": [None] + [0.01] * 9, "distributions": {"i": [], "y": []}, "actualFrom": None,
+                "segments": [{"start": around[0], "end": around[9], "level": "SYNTHETIC", "sourceId": "s", "sourceLabel": "s"}]}}},
+            {"path": ["riskFree", "returns"], "value": [None] + [0] * 9},
+            {"path": ["fx", "usdkrw"], "value": [1000 + i for i in range(10)]},
+        ])
+    # Both what stops a historical crash and an empty value: the gap is looked for first (10.4 step 6).
+    compared("scenario_null_gap_before_crash_unavailable", holders(assets=[invest("a", 1, proxy("SPY"))]), [
+        scenario("both", assets=[invest("a", 1, proxy("GLD"))], crash=historical("covid"))], paths=3, trace=[0],
+        mutations=[*made_up(paid), *holes("assets", "GLD", "returns", rows=range(5, 6))])
+
+    # What one scenario is refused for, in its own place (10.18 10, 11, 30).
+    def refused_scenario(case_id: str, changes: dict, base: dict | None = None) -> None:
+        add(f"scenario_refused_{case_id}", {**(base or plan()), "scenarios": [{"id": "s", "name": "s", "changes": changes}]},
+            paths=2, trace=None, options={"paths": 2, "seed": 1, "scenarioIds": ["s"]})
+
+    refused_scenario("end_age", {"endAge": 60})
+    refused_scenario("unknown_keys_in_input_order", {"zeta": 1, "scenarios": [], "currentAge": 1})
+    refused_scenario("crash_before_unknown_key", {"asOf": "2027-01", "crash": custom(10, 0)})
+    refused_scenario("field_before_crash", {"crash": None, "expenses": spending(-1)})
+    refused_scenario("housing_without_a_stay", {"housing": {"stays": []}})
+    refused_scenario("inherits_no_inner_field", {"cash": {"amountKrw": 1}})
+    refused_scenario("violation_of_the_base_plan", {"assets": []}, plan(surplusAssetId="invest"))
+    refused_scenario("null_field", {"monthlyInvestment": None})
+    refused_scenario("weights", {"assets": [invest("a", 1, portfolio({"SPY": 99}))]})
+    refused_scenario("asset", {"assets": [invest("a", 1, proxy("ZZZ"))]})
+    for name, crash in (
+        ("crash_not_an_object", 5), ("crash_without_kind", {"at": 41}), ("crash_at_end_age", custom(10, 1, at=55)),
+        ("crash_at_before_now", custom(10, 1, at=39)), ("crash_at_not_whole", custom(10, 1, at=41.5)),
+        ("crash_at_other_text", custom(10, 1, at="now")), ("crash_episode", historical("asia")),
+        ("crash_fx", historical("gfc", fx="won")), ("crash_drop_zero", custom(0, 1)), ("crash_drop_hundred", custom(100, 1)),
+        ("crash_months_over", custom(10, 121)), ("crash_months_not_whole", custom(10, 1.5)),
+        ("crash_custom_with_fx", {**custom(10, 1), "fx": "actual"}),
+        ("crash_historical_with_months", {**historical("gfc"), "months": 3}),
+    ):
+        refused_scenario(name, {"crash": crash})
+
+    # Refusals of the whole request.
+    named = [{"id": "s", "name": "s", "changes": {}}, {"id": "t", "name": "t", "changes": {}}]
+    for name, ids in (("null", None), ("three", ["s", "t", "u"]), ("twice", ["s", "s"]), ("not_a_string", [0]),
+                      ("unknown", ["t", "u"])):
+        refused(f"scenario_ids_{name}", "invalid_options", plan(scenarios=named),
+                options={"paths": 2, "seed": 1, "scenarioIds": ids})
+    refused("scenario_ids_without_scenarios", "invalid_options", options={"paths": 2, "seed": 1, "scenarioIds": ["s"]})
+    refused("scenario_ids_count_before_elements", "invalid_options", plan(scenarios=named),
+            options={"paths": 2, "seed": 1, "scenarioIds": [1, "s", "s"]})
+    refused("unknown_scenario_id_before_material", "invalid_options", plan(scenarios=named),
+            options={"paths": 2, "seed": 1, "scenarioIds": ["u"]}, mutations=holes("assets", "SPY", "returns", rows=range(100, 101)))
+    refused("scenario_ids_before_retirement_search", "invalid_options", plan(scenarios=named),
+            options={"paths": 2, "seed": 1, "scenarioIds": {}, "retirementSearch": 0})
+    refused("plan_before_unknown_scenario_id", "invalid_plan", plan(fiMultiple=0, scenarios=named),
+            options={"paths": 2, "seed": 1, "scenarioIds": ["u"]})
+    refused("scenarios_not_an_array", "invalid_plan", plan(scenarios=None))
+    refused("eleven_scenarios", "invalid_plan", plan(scenarios=[{} for _ in range(11)]))
+    refused("scenario_without_a_name", "invalid_plan", plan(scenarios=[{"id": "s", "changes": {}}]))
+    refused("scenario_id_twice", "invalid_plan", plan(scenarios=[named[0], named[0]]))
+    refused("scenario_changes_not_an_object", "invalid_plan", plan(scenarios=[{"id": "s", "name": "s", "changes": []}]))
+    refused("scenario_unknown_key", "invalid_plan", plan(scenarios=[{**named[0], "note": 1}]))
+
+    # Housing (#135). Made-up prices; the moves are by age, and someone 40 and 5 months old reaches 41 at step 8.
+    def rent(deposit: float, monthly: float, start: int | None = None, rise: float | None = None,
+             kind: str = "monthlyRent") -> dict:
+        return {"kind": kind, **({} if start is None else {"from": start}), "depositKrw": deposit, "monthlyRentKrw": monthly,
+                **({} if rise is None else {"growthPct": rise})}
+
+    def jeonse(deposit: float, start: int | None = None, rise: float | None = None) -> dict:
+        return rent(deposit, 0, start, rise, "jeonse")
+
+    def own(price: float, start: int | None = None, rise: float | None = None, acquisition: float | None = None,
+            holding: float = 0.3, loan: tuple[float, float, int] | None = None) -> dict:
+        stay: dict[str, Any] = {"kind": "own", **({} if start is None else {"from": start}), "priceKrw": price,
+                                **({} if rise is None else {"priceGrowthPct": rise}),
+                                "acquisitionCostPct": (0 if start is None else 3) if acquisition is None else acquisition,
+                                "holdingCostPct": holding}
+        if loan is not None:
+            stay["loan"] = {"amountKrw": loan[0], "annualRatePct": loan[1], "months": loan[2]}
+        return stay
+
+    def living(*stays: dict, **changes: Any) -> dict:
+        return plan(housing={"stays": list(stays)}, **changes)
+
+    moves = [0, 1, 2, 7, 8, 57, 99]
+    add("housing_jeonse_renewals", living(jeonse(300_000_000), endAge=60, retirementAge=55), trace=[0, 57])
+    add("housing_jeonse_deposit_falls_and_rises", living(
+        jeonse(400_000_000, rise=-6), rent(50_000_000, 1_500_000, 47, 7), jeonse(200_000_000, 53, 0), endAge=60,
+        retirementAge=55, cash=money(250_000_000)), trace=[0, 1, 57])
+    add("housing_jeonse_to_a_bought_home", living(
+        jeonse(300_000_000), own(700_000_000, 44, loan=(400_000_000, 4.2, 360)), growth=portfolio(MIXED_WEIGHTS, rules["annual"]),
+        amount=250_000_000, cash=money(80_000_000), expenses=spending(1_800_000), endAge=62, retirementAge=58),
+        paths=300, trace=moves)
+    # The price sits inside the spread of the balances at the purchase, so some paths can pay and some cannot.
+    add("housing_purchase_shortfall_on_some_paths", living(
+        rent(20_000_000, 900_000), own(450_000_000, 45, rise=3), growth=portfolio({"QLD": 80, "SGOV": 20}), amount=300_000_000,
+        endAge=52, retirementAge=52), paths=200, trace=list(range(0, 200, 10)))
+    add("housing_own_home_then_a_bigger_one_then_rent", living(
+        own(400_000_000, loan=(150_000_000, 3.8, 200)), own(650_000_000, 43, rise=1.5, acquisition=4, loan=(300_000_000, 5, 240)),
+        rent(100_000_000, 700_000, 50), growth=portfolio(MIXED_WEIGHTS, rules["composite_partial"]), amount=300_000_000,
+        endAge=62, retirementAge=55), trace=moves)
+    add("housing_sale_below_the_loan", living(
+        own(500_000_000, rise=-12, loan=(450_000_000, 6, 360)), rent(30_000_000, 1_200_000, 45), endAge=55,
+        cash=money(180_000_000)), trace=list(range(0, 200, 25)))
+    add("housing_loans_that_end_before_the_move", living(
+        own(300_000_000, holding=0, loan=(100_000_000, 0, 24)), own(350_000_000, 45, loan=(120_000_000, 1e-14, 36)),
+        own(380_000_000, 50, loan=(60_000_000, 12, 6)), endAge=58, retirementAge=55, cash=money(120_000_000)))
+    add("housing_moves_at_the_edges", living(
+        rent(10_000_000, 500_000), jeonse(150_000_000, 40), own(200_000_000, 41, loan=(50_000_000, 4, 12)),
+        rent(20_000_000, 600_000, 42), currentAgeMonths=11, endAge=45, retirementAge=45, cash=money(150_000_000)),
+        trace=[0, 1, 57])
+    add("housing_move_in_the_last_step", living(
+        rent(10_000_000, 500_000), own(100_000_000, 40, loan=(50_000_000, 4, 120)), currentAgeMonths=11, endAge=41,
+        retirementAge=41, cash=money(80_000_000)), paths=3, trace=[0, 2])
+    add("housing_renewal_step_is_the_moving_step", living(
+        jeonse(200_000_000, rise=8), jeonse(150_000_000, 42), currentAgeMonths=1, endAge=46, retirementAge=44), trace=[0])
+    add("housing_ten_stays", living(
+        rent(5_000_000, 400_000), *(
+            own(120_000_000 + 10_000_000 * n, 40 + n, rise=n % 3 - 1, loan=(60_000_000, 3 + n / 4, 18))
+            if n % 3 == 0 else jeonse(90_000_000 + 5_000_000 * n, 40 + n, 12 - n) if n % 3 == 1
+            else rent(30_000_000, 800_000, 40 + n) for n in range(1, 10)),
+        endAge=56, retirementAge=52, cash=money(200_000_000), inflationPct=4), trace=[0, 1, 57])
+    add("housing_no_prices_and_no_growth", living(
+        rent(100_000_000, 800_000), own(400_000_000, 42, rise=0, loan=(200_000_000, 4, 120)), inflationPct=0, endAge=56,
+        cash=money(400_000_000)))
+    add("housing_without_any_asset", living(
+        jeonse(100_000_000), own(300_000_000, 43, loan=(200_000_000, 3.5, 180)), assets=[], cash=money(100_000_000),
+        endAge=60, retirementAge=56), paths=3, trace=[0, 2])
+    # The contract's shape of 10.13: the target rises with the purchase and falls when the loan is paid.
+    add("housing_fi_target_moves_with_the_stays", living(
+        rent(50_000_000, 1_000_000), own(500_000_000, 43, loan=(300_000_000, 4, 120)), rent(10_000_000, 300_000, 60),
+        growth=portfolio({"SPY": 50, "QQQ": 30, "SGOV": 20}, rules["annual"]), amount=500_000_000, fiMultiple=11,
+        endAge=66, retirementAge=58, incomes=salary(8_000_000)), paths=200, trace=[0, 57])
+    add("housing_with_tax_pensions_and_cashflow", living(
+        jeonse(250_000_000, rise=4), own(600_000_000, 44, rise=2.5, loan=(250_000_000, 4.5, 84)),
+        rent(50_000_000, 900_000, 54), asOf="2027-05", retirementAge=50, endAge=62, tax=taxes, surplusAssetId="etf",
+        cash=money(30_000_000), assets=[
+            invest("etf", 400_000_000, portfolio(MIXED_WEIGHTS, rules["composite_partial"]), costBasisKrw=150_000_000),
+            invest("deposit", 50_000_000, fixed(3)),
+            pension("irp", 80_000_000, 55, portfolio({"SPY": 60, "SGOV": 40}, rules["annual"]), pay=300_000),
+            pension("company", 60_000_000, 55, proxy("SCHD"), pay=400_000, source="employer", rise=3)]),
+        options={"paths": 200, "seed": DEFAULT_SEED, "cashflow": True, "tracePaths": [0, 1, 57, 99]})
+    add("housing_cashflow_without_investments", living(
+        own(200_000_000, loan=(40_000_000, 3, 10)), jeonse(150_000_000, 41, -9), assets=[], cash=money(200_000_000),
+        endAge=46, retirementAge=43), options={"paths": 2, "seed": 1, "cashflow": True, "tracePaths": [0]})
+
+    searched("housing_retirement_search_with_a_purchase", short(
+        amount=200_000_000, growth=mixed, cash=money(20_000_000), housing={"stays": [
+            rent(20_000_000, 700_000), own(350_000_000, 45, loan=(100_000_000, 4, 120))]}), paths=60, trace=[0, 57])
+    searched("housing_retirement_search_with_renewals", short(
+        amount=150_000_000, tax=taxes, successThresholdPct=70, housing={"stays": [
+            jeonse(100_000_000, rise=15), rent(10_000_000, 900_000, 45, 5)]}), paths=60)
+
+    # Buying against renting, each as a scenario of one plan, on the same paths.
+    renting = [jeonse(300_000_000), rent(100_000_000, 1_200_000, 50)]
+    buying = [jeonse(300_000_000), own(650_000_000, 43, loan=(350_000_000, 4.3, 360))]
+    cheaper = [jeonse(300_000_000), own(450_000_000, 45, rise=1, loan=(100_000_000, 3.9, 180))]
+    household = plan(portfolio(MIXED_WEIGHTS, rules["composite_partial"]), amount=200_000_000, endAge=60, retirementAge=52,
+                     incomes=salary(6_000_000, growthPct=3), expenses=spending(2_800_000), tax=taxes,
+                     housing={"stays": renting})
+    compared("housing_scenarios_buy_or_rent", household, [
+        scenario("buy", housing={"stays": buying}), scenario("cheaper", housing={"stays": cheaper})], paths=100, cashflow=True)
+    compared("housing_scenario_with_a_crash", household, [
+        scenario("buy", housing={"stays": buying}, crash=historical("gfc", at=42)),
+        scenario("crash", crash=custom(45, 8, at=42))])
+    compared("housing_scenario_adds_and_keeps", living(own(300_000_000), endAge=58, retirementAge=50), [
+        scenario("same"), scenario("moved", housing={"stays": [rent(10_000_000, 1_000_000)]}, returnAdjustPct=1)], paths=100)
+    compared("housing_scenario_retirement_search", short(amount=250_000_000, growth=mixed), [
+        scenario("home", housing={"stays": [rent(0, 0), own(280_000_000, 43, loan=(120_000_000, 4, 60))]}),
+        scenario("rent", housing={"stays": [rent(10_000_000, 600_000)]})], paths=60, retirementSearch=True)
+    compared("housing_scenario_fails_beside_one_that_does_not", living(rent(0, 500_000)), [
+        scenario("bad", housing={"stays": [rent(0, 0), rent(0, 0, 41), rent(0, 0, 41)]}),
+        scenario("good", housing={"stays": [own(100_000_000)]})], paths=20)
+    # The screen's size, buying against renting.
+    compared("default_size_housing", plan(portfolio(MIXED_WEIGHTS, rules["composite_partial"]), amount=300_000_000, endAge=95,
+                                          retirementAge=60, housing={"stays": renting}),
+             [scenario("buy", housing={"stays": buying})], paths=DEFAULT_PATHS, trace=[0, 1, 2499, 4999])
+
+    # One year with every mark: the retirement, a pension, a loan closed by a sale and one of nothing that ends by itself.
+    add("housing_marks_in_one_year", living(
+        own(300_000_000, loan=(100_000_000, 4, 120)), own(320_000_000, 41, loan=(0, 3, 4)), rent(0, 0, 44),
+        retirementAge=41, endAge=46, cash=money(900_000_000),
+        incomes=[*salary(4_000_000), {"id": "p", "name": "p", "kind": "pension", "monthlyKrw": 500_000, "from": 41}]),
+        options={"paths": 2, "seed": 1, "cashflow": True})
+    # Loan ends in years of their own: one closed by a sale long before its last payment, one of nothing.
+    add("housing_marks_of_a_sale_and_of_an_empty_loan", living(
+        own(300_000_000, loan=(100_000_000, 4, 120)), own(320_000_000, 41, loan=(0, 3, 30)), rent(0, 0, 44),
+        retirementAge=42, endAge=46, cash=money(900_000_000)), options={"paths": 2, "seed": 1, "cashflow": True})
+    # Trading up: what the old home leaves and the savings reach the new price on some paths only.
+    add("housing_trading_up_shortfall_on_some_paths", living(
+        own(200_000_000, loan=(80_000_000, 4, 120)), own(700_000_000, 45, rise=2), growth=portfolio({"QLD": 80, "SGOV": 20}),
+        amount=300_000_000, endAge=52, retirementAge=52), paths=200, trace=list(range(0, 200, 10)))
+
+    # What housing is refused for.
+    home = own(100_000_000, 41, loan=(50_000_000, 4, 120))
+    here = rent(10_000_000, 500_000)
+    for name, housing in (
+        ("null", None), ("without_stays", {"note": 1}), ("unknown_key", {"note": 1, "stays": [here]}), ("no_stay", {"stays": []}),
+        ("eleven_stays", {"stays": [{} for _ in range(11)]}),
+        *((label, {"stays": stays}) for label, stays in (
+            ("stay_not_an_object", [here, 3]), ("unknown_kind", [{**here, "kind": "house"}]),
+            ("first_with_from", [{**here, "from": 41}]), ("later_without_from", [here, own(1)]),
+            ("from_not_whole", [here, {**home, "from": 41.5}]), ("from_before_now", [here, {**home, "from": 39}]),
+            ("from_at_end_age", [here, {**home, "from": 55}]), ("from_twice", [here, home, rent(0, 0, 41)]),
+            ("jeonse_with_rent", [{**here, "kind": "jeonse"}]), ("deposit_before_rent", [rent(-1, -1)]),
+            ("growth_out_of_range", [rent(0, 0, rise=51)]), ("key_of_the_other_kind", [{**here, "priceKrw": 1}]),
+            ("first_home_with_acquisition", [own(1, acquisition=1)]), ("acquisition_over_100", [here, {**home, "acquisitionCostPct": 101}]),
+            ("holding_negative", [own(1, holding=-1)]), ("price_growth_out_of_range", [own(1, rise=-51)]),
+            ("loan_null", [here, {**home, "loan": None}]), ("loan_over_price", [own(100, loan=(101, 4, 12))]),
+            ("loan_rate_over_50", [own(100, loan=(1, 50.5, 12))]), ("loan_months_over", [own(100, loan=(1, 4, 601))]),
+            ("loan_months_not_whole", [own(100, loan=(1, 4, 1.5))]),
+            ("loan_unknown_key", [own(100) | {"loan": {"amountKrw": 1, "annualRatePct": 1, "months": 1, "note": 1}}]),
+        )),
+    ):
+        refused(f"housing_{name}", "invalid_plan", plan(housing=housing))
+    refused("housing_before_scenarios", "invalid_plan", plan(housing={"stays": []}, scenarios=None, note=1))
+    refused_scenario("housing_from_order", {"housing": {"stays": [here, {**home, "from": 43}, rent(0, 0, 42)]}})
+    refused_scenario("housing_against_the_scenario_retirement", {"housing": {"stays": [here, {**home, "from": 55}]}})
     return cases
 
 
@@ -2223,7 +2930,8 @@ def compare_results(cases: list[dict], reference: dict, engine: dict, reference_
 
 def coverage(results: dict) -> str:
     """What the matrix actually walked on this dataset, so that an empty comparison is visible."""
-    runs = [result["base"][name] for result in results.values() if result["status"] == "ok" for name in ("main", "lowered")]
+    sides = [side for result in results.values() if result["status"] == "ok" for side in (result["base"], *result["scenarios"])]
+    runs = [side[name] for side in sides if side["status"] == "ok" for name in ("main", "lowered")]
     traces = [trace for run in runs for trace in run.get("traces", [])]
     mixed = sum(0 < run["success"]["successes"] < run["success"]["paths"] for run in runs)
     failed = sum(trace["failedStep"] is not None for trace in traces)

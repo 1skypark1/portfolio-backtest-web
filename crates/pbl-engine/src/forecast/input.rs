@@ -1,6 +1,6 @@
 //! Reads and checks the life plan and the options (CONTRACT 10.2, 10.4). Fields are read in the order 10.2 declares
 //! them, depth first, then keys that are not declared in input order, and the first violation is the only one returned.
-//! What a later ticket adds is refused as `unsupported_field` in its place.
+//! A scenario is the base plan with whole fields replaced (10.10), read the same way, with its crash read last.
 
 use serde_json::{Map, Value};
 
@@ -98,6 +98,39 @@ pub struct Tax {
     pub pension_rate: f64,
 }
 
+/// One home of `housing.stays`, lived in from `from` on; the first one has none and is lived in now.
+#[derive(Debug, Clone)]
+pub struct Stay {
+    pub from: Option<i64>,
+    pub home: Home,
+}
+
+/// Amounts are in today's money; `growth_pct` is nominal per year, and without it they follow inflation.
+#[derive(Debug, Clone)]
+pub enum Home {
+    /// `jeonse` (no monthly rent) or `monthlyRent`.
+    Rented {
+        deposit: f64,
+        rent: f64,
+        growth_pct: Option<f64>,
+    },
+    Owned {
+        price: f64,
+        growth_pct: Option<f64>,
+        acquisition_cost_pct: f64,
+        upkeep_pct: f64,
+        loan: Option<Loan>,
+    },
+}
+
+/// Repaid in equal monthly amounts.
+#[derive(Debug, Clone, Copy)]
+pub struct Loan {
+    pub amount: f64,
+    pub annual_rate_pct: f64,
+    pub months: usize,
+}
+
 #[derive(Debug, Clone)]
 pub struct Plan {
     /// `asOf` as `year * 12 + (month - 1)`.
@@ -122,14 +155,81 @@ pub struct Plan {
     pub expenses: Vec<Flow>,
     /// `None` computes no tax at all.
     pub tax: Option<Tax>,
+    /// The homes in the order they are lived in; empty without `housing`.
+    pub stays: Vec<Stay>,
     /// Every dataset asset with a positive weight, in the order the plan first names it.
     pub asset_ids: Vec<String>,
+    /// What the plan adds to the base plan; the base plan's own list. Only a selected one is read further.
+    pub scenarios: Vec<Scenario>,
+    /// Only a scenario has one.
+    pub crash: Option<Crash>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Scenario {
+    pub id: String,
+    pub changes: Map<String, Value>,
+}
+
+/// A crash overwrites the months from its step on (10.8).
+#[derive(Debug, Clone, Copy)]
+pub struct Crash {
+    pub at: AgeBound,
+    pub kind: CrashKind,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum CrashKind {
+    Historical {
+        episode: Episode,
+        flat_fx: bool,
+    },
+    /// The KRW total-return multiple falls by `drop` (a fraction) over `months`.
+    Custom {
+        drop: f64,
+        months: usize,
+    },
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Episode {
+    Dotcom,
+    Gfc,
+    Covid,
+    Y2022,
+}
+
+impl Episode {
+    /// The first and the last month the history replaces (10.8).
+    pub fn months(self) -> (&'static str, &'static str) {
+        match self {
+            Episode::Dotcom => ("2000-09", "2002-09"),
+            Episode::Gfc => ("2007-11", "2009-02"),
+            Episode::Covid => ("2020-01", "2020-03"),
+            Episode::Y2022 => ("2022-01", "2022-09"),
+        }
+    }
+}
+
+impl CrashKind {
+    /// `K`: the steps it overwrites.
+    pub fn steps(self) -> usize {
+        match self {
+            CrashKind::Historical { episode, .. } => {
+                let (first, last) = episode.months();
+                (month_index(last) - month_index(first) + 1) as usize
+            }
+            CrashKind::Custom { months, .. } => months,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
 pub struct Options {
     pub paths: usize,
     pub seed: u64,
+    /// The scenarios to compute beside the base plan.
+    pub scenario_ids: Vec<String>,
     /// Also run every candidate retirement age (10.12).
     pub retirement_search: bool,
     /// Also the dividends of the next twelve months and the yearly flows (10.14).
@@ -161,14 +261,6 @@ impl<'a, 'p> Object<'a, 'p> {
 
     fn refuse(self, key: &str, message: impl Into<String>) -> ForecastFailure {
         ForecastFailure::new(self.reason, Some(&self.at(key)), message)
-    }
-
-    fn closed(self, key: &str) -> ForecastFailure {
-        ForecastFailure::new(
-            Reason::UnsupportedField,
-            Some(&self.at(key)),
-            format!("아직 계산하지 않는 항목입니다: {}", self.at(key)),
-        )
     }
 
     fn required(self, key: &str) -> Checked<&'a Value> {
@@ -283,8 +375,16 @@ pub fn options(value: &Value) -> Checked<Options> {
     };
     let paths = o.integer_field("paths", 1.0, 20_000.0)? as usize;
     let seed = o.integer_field("seed", 0.0, MAX_SAFE_INTEGER)? as u64;
-    if map.contains_key("scenarioIds") {
-        return Err(o.closed("scenarioIds"));
+    let mut scenario_ids: Vec<String> = Vec::new();
+    if let Some(value) = map.get("scenarioIds") {
+        for (i, item) in o.array("scenarioIds", value, 2)?.iter().enumerate() {
+            let key = format!("scenarioIds[{i}]");
+            let id = item
+                .as_str()
+                .filter(|id| !scenario_ids.iter().any(|known| known == id))
+                .ok_or_else(|| o.refuse(&key, "시나리오 id는 겹치지 않는 문자열이어야 합니다."))?;
+            scenario_ids.push(id.to_string());
+        }
     }
     let flag = |key: &str| -> Checked<bool> {
         match map.get(key) {
@@ -326,6 +426,7 @@ pub fn options(value: &Value) -> Checked<Options> {
     Ok(Options {
         paths,
         seed,
+        scenario_ids,
         retirement_search,
         cashflow,
         trace_paths,
@@ -446,11 +547,16 @@ pub fn plan(value: &Value, dataset: &PreparedDataset) -> Checked<Plan> {
     let incomes = flows(o, "incomes", true)?;
     let expenses = flows(o, "expenses", false)?;
     let tax = map.get("tax").map(|value| read_tax(o, value)).transpose()?;
-    for key in ["housing", "scenarios"] {
-        if map.contains_key(key) {
-            return Err(o.closed(key));
-        }
-    }
+    let stays = map
+        .get("housing")
+        .map(|value| read_housing(o, value, current_age, end_age))
+        .transpose()?
+        .unwrap_or_default();
+    let scenarios = map
+        .get("scenarios")
+        .map(|value| read_scenarios(o, value))
+        .transpose()?
+        .unwrap_or_default();
     o.no_others(&[
         "kind",
         "schemaVersion",
@@ -490,8 +596,286 @@ pub fn plan(value: &Value, dataset: &PreparedDataset) -> Checked<Plan> {
         incomes,
         expenses,
         tax,
+        stays,
         asset_ids,
+        scenarios,
+        crash: None,
     })
+}
+
+/// `housing.stays`: one to ten homes in the order they are lived in (10.2, 10.4).
+fn read_housing<'a>(
+    plan: Object<'a, '_>,
+    value: &'a Value,
+    current_age: i64,
+    end_age: i64,
+) -> Checked<Vec<Stay>> {
+    let (map, path) = plan.child("housing", value)?;
+    let housing = Object {
+        map,
+        path: &path,
+        ..plan
+    };
+    let items = housing.array("stays", housing.required("stays")?, 10)?;
+    if items.is_empty() {
+        return Err(housing.refuse("stays", "사는 곳이 하나 이상 있어야 합니다."));
+    }
+    let mut stays: Vec<Stay> = Vec::with_capacity(items.len());
+    for (i, value) in items.iter().enumerate() {
+        let (map, path) = housing.child(&format!("stays[{i}]"), value)?;
+        let item = Object {
+            map,
+            path: &path,
+            ..plan
+        };
+        let previous = stays.last().and_then(|stay| stay.from);
+        stays.push(read_stay(item, i == 0, previous, current_age, end_age)?);
+    }
+    housing.no_others(&["stays"])?;
+    Ok(stays)
+}
+
+fn read_stay<'a>(
+    stay: Object<'a, '_>,
+    first: bool,
+    previous: Option<i64>,
+    current_age: i64,
+    end_age: i64,
+) -> Checked<Stay> {
+    let kind = stay.text("kind")?;
+    if !["jeonse", "monthlyRent", "own"].contains(&kind) {
+        return Err(stay.refuse(
+            "kind",
+            "kind는 jeonse, monthlyRent, own 중 하나여야 합니다.",
+        ));
+    }
+    let from = if first {
+        if stay.map.contains_key("from") {
+            return Err(stay.refuse("from", "지금 사는 곳에는 시작하는 나이를 적지 않습니다."));
+        }
+        None
+    } else {
+        let from = stay.integer_field("from", current_age as f64, (end_age - 1) as f64)?;
+        if previous.is_some_and(|previous| from <= previous) {
+            return Err(stay.refuse("from", "이사하는 나이는 앞의 것보다 커야 합니다."));
+        }
+        Some(from)
+    };
+    let home = if kind == "own" {
+        let price = stay.field("priceKrw", 0.0, MAX_AMOUNT)?;
+        let growth_pct = stay.optional("priceGrowthPct", -50.0, 50.0)?;
+        let acquisition_cost_pct = stay.field("acquisitionCostPct", 0.0, 100.0)?;
+        if first && acquisition_cost_pct != 0.0 {
+            return Err(stay.refuse(
+                "acquisitionCostPct",
+                "이미 사는 집은 취득 부대비용이 0이어야 합니다.",
+            ));
+        }
+        let upkeep_pct = stay.field("holdingCostPct", 0.0, 100.0)?;
+        let loan = stay
+            .map
+            .get("loan")
+            .map(|value| read_loan(stay, value, price))
+            .transpose()?;
+        stay.no_others(&[
+            "kind",
+            "from",
+            "priceKrw",
+            "priceGrowthPct",
+            "acquisitionCostPct",
+            "holdingCostPct",
+            "loan",
+        ])?;
+        Home::Owned {
+            price,
+            growth_pct,
+            acquisition_cost_pct,
+            upkeep_pct,
+            loan,
+        }
+    } else {
+        let deposit = stay.field("depositKrw", 0.0, MAX_AMOUNT)?;
+        let rent = stay.field("monthlyRentKrw", 0.0, MAX_AMOUNT)?;
+        if kind == "jeonse" && rent != 0.0 {
+            return Err(stay.refuse("monthlyRentKrw", "전세의 월세는 0이어야 합니다."));
+        }
+        let growth_pct = stay.optional("growthPct", -50.0, 50.0)?;
+        stay.no_others(&["kind", "from", "depositKrw", "monthlyRentKrw", "growthPct"])?;
+        Home::Rented {
+            deposit,
+            rent,
+            growth_pct,
+        }
+    };
+    Ok(Stay { from, home })
+}
+
+fn read_loan<'a>(stay: Object<'a, '_>, value: &'a Value, price: f64) -> Checked<Loan> {
+    let (map, path) = stay.child("loan", value)?;
+    let loan = Object {
+        map,
+        path: &path,
+        ..stay
+    };
+    let amount = loan.field("amountKrw", 0.0, MAX_AMOUNT)?;
+    if amount > price {
+        return Err(loan.refuse("amountKrw", "대출은 집값보다 클 수 없습니다."));
+    }
+    let annual_rate_pct = loan.field("annualRatePct", 0.0, 50.0)?;
+    let months = loan.integer_field("months", 1.0, 600.0)? as usize;
+    loan.no_others(&["amountKrw", "annualRatePct", "months"])?;
+    Ok(Loan {
+        amount,
+        annual_rate_pct,
+        months,
+    })
+}
+
+/// Only `id`, `name` and that `changes` is an object (10.4); what a selected one changes is read with the plan.
+fn read_scenarios<'a>(plan: Object<'a, '_>, value: &'a Value) -> Checked<Vec<Scenario>> {
+    let mut ids = Vec::new();
+    let mut out = Vec::new();
+    for (i, value) in plan.array("scenarios", value, 10)?.iter().enumerate() {
+        let (map, path) = plan.child(&format!("scenarios[{i}]"), value)?;
+        let item = Object {
+            map,
+            path: &path,
+            ..plan
+        };
+        item.id(&mut ids)?;
+        item.text("name")?;
+        let (changes, _) = item.child("changes", item.required("changes")?)?;
+        item.no_others(&["id", "name", "changes"])?;
+        out.push(Scenario {
+            id: ids[ids.len() - 1].to_string(),
+            changes: changes.clone(),
+        });
+    }
+    Ok(out)
+}
+
+/// The position in the plan of every chosen scenario (10.4 step 2, checked after the plan).
+pub fn chosen(plan: &Plan, options: &Options) -> Checked<Vec<usize>> {
+    options
+        .scenario_ids
+        .iter()
+        .enumerate()
+        .map(|(i, id)| {
+            plan.scenarios
+                .iter()
+                .position(|s| s.id == *id)
+                .ok_or_else(|| {
+                    ForecastFailure::new(
+                        Reason::InvalidOptions,
+                        Some(&format!("options.scenarioIds[{i}]")),
+                        "인생 계획에 없는 시나리오입니다.",
+                    )
+                })
+        })
+        .collect()
+}
+
+/// The fields of the plan a scenario may replace. The others (`asOf`, the current age, the end age) are not its to move.
+const CHANGEABLE: [&str; 13] = [
+    "retirementAge",
+    "inflationPct",
+    "returnAdjustPct",
+    "successThresholdPct",
+    "fiMultiple",
+    "cash",
+    "assets",
+    "surplusAssetId",
+    "monthlyInvestment",
+    "incomes",
+    "expenses",
+    "tax",
+    "housing",
+];
+
+/// The base plan with `changes` laid over it, field by whole field, then checked like the base plan and, last, its crash
+/// (10.4 step 6). `base` has already passed [`plan`]. Paths are those inside the merged plan.
+pub fn scenario(
+    base: &Value,
+    changes: &Map<String, Value>,
+    dataset: &PreparedDataset,
+) -> Checked<Plan> {
+    let mut merged = version(base)?.clone();
+    merged.remove("scenarios");
+    for key in CHANGEABLE {
+        if let Some(value) = changes.get(key) {
+            merged.insert(key.to_string(), value.clone());
+        }
+    }
+    let mut out = plan(&Value::Object(merged), dataset)?;
+    let o = Object {
+        map: changes,
+        path: "",
+        reason: Reason::InvalidPlan,
+    };
+    let current_age = out.age_months / 12;
+    out.crash = changes
+        .get("crash")
+        .map(|value| read_crash(o, value, current_age, out.end_age))
+        .transpose()?;
+    let declared: Vec<&str> = CHANGEABLE.iter().copied().chain(["crash"]).collect();
+    o.no_others(&declared)?;
+    Ok(out)
+}
+
+fn read_crash<'a>(
+    changes: Object<'a, '_>,
+    value: &'a Value,
+    current_age: i64,
+    end_age: i64,
+) -> Checked<Crash> {
+    let (map, path) = changes.child("crash", value)?;
+    let c = Object {
+        map,
+        path: &path,
+        ..changes
+    };
+    let historical = match c.text("kind")? {
+        "historical" => true,
+        "custom" => false,
+        _ => return Err(c.refuse("kind", "kind는 historical이나 custom이어야 합니다.")),
+    };
+    let at = match c.required("at")? {
+        Value::String(s) if s == "retirement" => AgeBound::Retirement,
+        value => AgeBound::Age(c.integer("at", value, current_age as f64, (end_age - 1) as f64)?),
+    };
+    let kind = if historical {
+        let episode = match c.text("episode")? {
+            "dotcom" => Episode::Dotcom,
+            "gfc" => Episode::Gfc,
+            "covid" => Episode::Covid,
+            "y2022" => Episode::Y2022,
+            _ => return Err(c.refuse("episode", "없는 위기 구간입니다.")),
+        };
+        let flat_fx = match c.text("fx")? {
+            "actual" => false,
+            "flat" => true,
+            _ => return Err(c.refuse("fx", "fx는 actual이나 flat이어야 합니다.")),
+        };
+        c.no_others(&["kind", "at", "episode", "fx"])?;
+        CrashKind::Historical { episode, flat_fx }
+    } else {
+        let drop = match c.field("dropPct", 0.0, 100.0)? {
+            pct if pct > 0.0 && pct < 100.0 => pct / 100.0,
+            _ => {
+                return Err(c.refuse(
+                    "dropPct",
+                    format!(
+                        "{}은(는) 0보다 크고 100보다 작아야 합니다.",
+                        c.at("dropPct")
+                    ),
+                ));
+            }
+        };
+        let months = c.integer_field("months", 1.0, 120.0)? as usize;
+        c.no_others(&["kind", "at", "dropPct", "months"])?;
+        CrashKind::Custom { drop, months }
+    };
+    Ok(Crash { at, kind })
 }
 
 fn read_tax<'a>(plan: Object<'a, '_>, value: &'a Value) -> Checked<Tax> {

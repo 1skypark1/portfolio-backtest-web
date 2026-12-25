@@ -1,0 +1,324 @@
+{
+  "id": "crash_at_retirement_starts_at_the_retirement_step",
+  "description": "at이 'retirement'이면 은퇴하는 걸음 t_R부터다.",
+  "tags": [
+    "ticket-134"
+  ],
+  "derivation": [
+    "M0 = 490, t_R = 12·42 − 490 + 1 = 15, K = 2, F = 0.25^(1/2) = 0.5: 걸음 15에서 5천만, 16에서 2,500만, 그 뒤 그대로(시장 수익률 0)."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2023-01-15",
+      "2023-02-15",
+      "2023-03-15"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "segments": [
+          {
+            "start": "2023-01-15",
+            "end": "2023-03-15",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2023-01-15"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 10,
+    "endAge": 43,
+    "retirementAge": 42,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "etf",
+        "name": "etf",
+        "kind": "investment",
+        "amountKrw": 100000000,
+        "growth": {
+          "kind": "portfolio",
+          "weights": {
+            "A": 100
+          },
+          "rebalance": {
+            "kind": "none"
+          }
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": [],
+    "scenarios": [
+      {
+        "id": "s",
+        "name": "s",
+        "changes": {
+          "crash": {
+            "kind": "custom",
+            "at": "retirement",
+            "dropPct": 75,
+            "months": 2
+          }
+        }
+      }
+    ]
+  },
+  "options": {
+    "paths": 1,
+    "seed": 7,
+    "scenarioIds": [
+      "s"
+    ],
+    "tracePaths": [
+      0
+    ]
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 7,
+    "material": {
+      "firstMonth": "2023-02",
+      "lastMonth": "2023-02",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null
+    },
+    "scenarios": [
+      {
+        "status": "ok",
+        "scenarioId": "s",
+        "main": {
+          "success": {
+            "successes": 1,
+            "paths": 1
+          },
+          "traces": [
+            {
+              "path": 0,
+              "steps": [
+                {
+                  "step": 0,
+                  "assetsKrw": [
+                    100000000
+                  ]
+                },
+                {
+                  "step": 1,
+                  "assetsKrw": [
+                    100000000
+                  ]
+                },
+                {
+                  "step": 2,
+                  "assetsKrw": [
+                    100000000
+                  ]
+                },
+                {
+                  "step": 3,
+                  "assetsKrw": [
+                    100000000
+                  ]
+                },
+                {
+                  "step": 4,
+                  "assetsKrw": [
+                    100000000
+                  ]
+                },
+                {
+                  "step": 5,
+                  "assetsKrw": [
+                    100000000
+                  ]
+                },
+                {
+                  "step": 6,
+                  "assetsKrw": [
+                    100000000
+                  ]
+                },
+                {
+                  "step": 7,
+                  "assetsKrw": [
+                    100000000
+                  ]
+                },
+                {
+                  "step": 8,
+                  "assetsKrw": [
+                    100000000
+                  ]
+                },
+                {
+                  "step": 9,
+                  "assetsKrw": [
+                    100000000
+                  ]
+                },
+                {
+                  "step": 10,
+                  "assetsKrw": [
+                    100000000
+                  ]
+                },
+                {
+                  "step": 11,
+                  "assetsKrw": [
+                    100000000
+                  ]
+                },
+                {
+                  "step": 12,
+                  "assetsKrw": [
+                    100000000
+                  ]
+                },
+                {
+                  "step": 13,
+                  "assetsKrw": [
+                    100000000
+                  ]
+                },
+                {
+                  "step": 14,
+                  "assetsKrw": [
+                    100000000
+                  ]
+                },
+                {
+                  "step": 15,
+                  "assetsKrw": [
+                    50000000
+                  ]
+                },
+                {
+                  "step": 16,
+                  "assetsKrw": [
+                    25000000
+                  ]
+                },
+                {
+                  "step": 17,
+                  "assetsKrw": [
+                    25000000
+                  ]
+                },
+                {
+                  "step": 18,
+                  "assetsKrw": [
+                    25000000
+                  ]
+                },
+                {
+                  "step": 19,
+                  "assetsKrw": [
+                    25000000
+                  ]
+                },
+                {
+                  "step": 20,
+                  "assetsKrw": [
+                    25000000
+                  ]
+                },
+                {
+                  "step": 21,
+                  "assetsKrw": [
+                    25000000
+                  ]
+                },
+                {
+                  "step": 22,
+                  "assetsKrw": [
+                    25000000
+                  ]
+                },
+                {
+                  "step": 23,
+                  "assetsKrw": [
+                    25000000
+                  ]
+                },
+                {
+                  "step": 24,
+                  "assetsKrw": [
+                    25000000
+                  ]
+                },
+                {
+                  "step": 25,
+                  "assetsKrw": [
+                    25000000
+                  ]
+                },
+                {
+                  "step": 26,
+                  "assetsKrw": [
+                    25000000
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

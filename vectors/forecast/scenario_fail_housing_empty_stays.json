@@ -1,0 +1,129 @@
+{
+  "id": "scenario_fail_housing_empty_stays",
+  "description": "changes.housing은 인생 계획의 housing과 같이 검사한다. 항목이 없으면 그 시나리오의 자리에 실패다.",
+  "tags": [
+    "ticket-135"
+  ],
+  "derivation": [
+    "changes.housing은 인생 계획의 housing과 같이 검사한다. 항목이 없으면 그 시나리오의 자리에 실패다."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2023-01-15",
+      "2023-02-15",
+      "2023-03-15"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "actualFrom": "2023-01-15",
+        "segments": [
+          {
+            "start": "2023-01-15",
+            "end": "2023-03-15",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ]
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 0,
+    "endAge": 42,
+    "retirementAge": 42,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [],
+    "incomes": [],
+    "expenses": [],
+    "housing": {
+      "stays": [
+        {
+          "kind": "monthlyRent",
+          "depositKrw": 0,
+          "monthlyRentKrw": 0
+        }
+      ]
+    },
+    "scenarios": [
+      {
+        "id": "s",
+        "name": "s",
+        "changes": {
+          "housing": {
+            "stays": []
+          }
+        }
+      }
+    ]
+  },
+  "options": {
+    "paths": 1,
+    "seed": 7,
+    "scenarioIds": [
+      "s"
+    ]
+  },
+  "expected": {
+    "status": "ok",
+    "base": {
+      "status": "ok"
+    },
+    "scenarios": [
+      {
+        "status": "failure",
+        "reason": "invalid_plan",
+        "path": "scenarios[0].changes.housing.stays"
+      }
+    ]
+  }
+}

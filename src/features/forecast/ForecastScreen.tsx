@@ -22,9 +22,11 @@ import type { LabPortfolios } from '../../state/types'
 import { CashflowPanels } from './CashflowPanels'
 import { ForecastChart, forecastTable } from './ForecastChart'
 import { Inputs, type FieldErrors } from './ForecastInputs'
-import { buildPlan, failureKey, monthOf, moveToMonth, type ForecastForm, type PlanState } from './planModel'
+import { HousingPanel } from './HousingPanel'
+import { buildPlan, failureKey, monthOf, moveToMonth, stayName, type ForecastForm, type PlanState } from './planModel'
 import { isSaved } from './planSync'
 import { SaveBar } from './SaveBar'
+import { ScenarioPanel } from './ScenarioPanel'
 import { chartPoints, chartSeries, intervalText, logAxis, materialText, nothingToLower, probabilityText, BAND_KEYS, type ChartPoint, type ChartView, type LogAxis, type Scale, type Unit } from './resultModel'
 import { compactAmount } from '../../lib/format'
 import { EarliestAge, IndependencePanel, RetirementPanel } from './RetirementPanel'
@@ -32,6 +34,7 @@ import { TaxPanel } from './TaxPanel'
 import { useForecast, type ForecastView } from './useForecast'
 import { useRetirementSearch, type SearchView } from './useRetirementSearch'
 import { useSavedPlan } from './useSavedPlan'
+import { useScenarios, type ScenarioView } from './useScenarios'
 
 interface Props {
   load: LoadResult | null
@@ -109,7 +112,11 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
   const plan = planState.status === 'ready' ? planState.plan : null
   const view = useForecast(data.dataset, plan, saved.wipes)
   // Searched once the forecast has answered this very plan, so the first result never waits for it.
-  const search = useRetirementSearch(data.dataset, plan, view.last !== null && !view.stale && !view.computing && view.failure === null, saved.wipes)
+  const answered = view.last !== null && !view.stale && !view.computing && view.failure === null
+  const search = useRetirementSearch(data.dataset, plan, answered, saved.wipes)
+  // The scenarios follow the base plan: their figures after its first result, their retirement ages after its search.
+  const scenarios = planState.status === 'ready' ? planState.scenarios : null
+  const compared = useScenarios(data.dataset, plan, scenarios, answered, answered && search.last !== null && !search.stale, saved.wipes)
   const result = view.last?.result ?? null
   const points = useMemo(() => (result ? chartPoints(result, unit) : []), [result, unit])
   // Log once the values differ by enough to flatten the early decades, unless the owner chose.
@@ -123,6 +130,14 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
       (view.last !== null || touched.has(key) ? planState.blank[key] : undefined) ??
       (key === failedAt ? view.failure!.message : null),
     touch: (key) => setTouched((previous) => (previous.has(key) ? previous : new Set(previous).add(key))),
+    scenario: (id) => {
+      const at = compared.last?.scenarios.findIndex((s) => s.id === id) ?? -1
+      const outcome = at < 0 || compared.stale ? undefined : compared.last!.result.scenarios[at]
+      if (outcome?.status !== 'failure') return null
+      // a scenario has up to ten homes: the message alone does not say which one
+      const home = /housing\.stays\[(\d+)\]/.exec(outcome.path ?? '')
+      return home ? `${stayName(Number(home[1]))}: ${outcome.message}` : outcome.message
+    },
     forget: (prefix) => setTouched((previous) => new Set([...previous].filter((key) => !key.startsWith(prefix)))),
   }
   // Why there is no drawing. A reason the readout already gives is not said twice.
@@ -215,6 +230,11 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
               <button type="button" className="btn" data-testid="fc-asof-move" onClick={() => send({ type: 'edit', update: (f) => moveToMonth(f, month) })}>
                 이번 달 기준으로 바꾸기(나이만 옮깁니다)
               </button>
+              {form.stays.length > 0 || form.scenarios.some((s) => s.stays !== null) ? (
+                <p className="note" data-testid="forecast-asof-homes">
+                  이사하는 나이와 대출의 남은 잔액·개월은 옮기지 않습니다. 이미 한 이사와 갚은 대출은 직접 고치세요.
+                </p>
+              ) : null}
             </section>
           ) : null}
           <Inputs
@@ -235,7 +255,7 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
       {sideBySide || panel === 'result' ? (
         <div className="lab-results" id="fc-panel-result" role={sideBySide ? undefined : 'tabpanel'} aria-labelledby={sideBySide ? undefined : 'fc-key-result'} data-testid="forecast-results">
           <div className="lab-results__in">
-            <Details last={view.last} points={points} unit={unit} search={search} searchStale={view.stale} theme={chartTheme} />
+            <Details last={view.last} points={points} unit={unit} search={search} searchStale={view.stale} theme={chartTheme} compared={form.scenarios.length > 0 ? compared : null} />
           </div>
         </div>
       ) : null}
@@ -313,6 +333,7 @@ const LIMITS = [
   '12개월씩 끊어 뽑으므로 1년 넘게 이어진 하락은 통째로 되풀이되지 않습니다.',
   '−2%p 결과는 ETF의 수익률만 낮춥니다. 초단기 국채(SGOV), 고정 수익률, 현금은 낮추지 않으므로 비중이 크면 덜 나빠 보입니다.',
   '고정 수익률 자산과 현금은 오르내림이 없어 위험이 작게 보입니다.',
+  '집값의 오르내림, 대출 규제, 집을 팔 때의 양도세와 중개비, 전세대출, 보증금을 돌려받지 못하는 경우는 계산하지 않습니다.',
   '거래비용, 호가 차이, 환전 비용은 계산하지 않습니다.',
   '경제적 자유의 25배는 미국의 30년 은퇴를 기준으로 한 어림값이라 이른 은퇴에는 낙관적입니다.',
 ]
@@ -322,7 +343,7 @@ const METHOD = [
   '데이터가 갱신되면 뽑는 달이 달라져 같은 입력의 결과도 조금 바뀝니다.',
 ]
 
-function Details({ last, points, unit, search, searchStale, theme }: { last: ForecastView['last']; points: readonly ChartPoint[]; unit: Unit; search: SearchView; searchStale: boolean; theme: ChartTheme }) {
+function Details({ last, points, unit, search, searchStale, theme, compared }: { last: ForecastView['last']; points: readonly ChartPoint[]; unit: Unit; search: SearchView; searchStale: boolean; theme: ChartTheme; compared: ScenarioView | null }) {
   const result = last?.result ?? null
   const table = result ? forecastTable(points) : null
   // The tax panel states the assumption about cost beside the tax it affects, so it is not repeated here.
@@ -331,6 +352,9 @@ function Details({ last, points, unit, search, searchStale, theme }: { last: For
     <>
       {last && result ? (
         <>
+          {/* first, so that a purchase the money does not reach is seen before anything else */}
+          <HousingPanel result={result} plan={last.plan} unit={unit} />
+          {compared ? <ScenarioPanel view={compared} unit={unit} theme={theme} /> : null}
           <RetirementPanel search={{ ...search, stale: search.stale || searchStale }} theme={theme} />
           <IndependencePanel fi={result.base.main.fi} lowered={result.base.lowered.fi} plan={last.plan} />
           <CashflowPanels result={result} plan={last.plan} unit={unit} />

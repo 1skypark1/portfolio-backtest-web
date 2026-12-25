@@ -1,0 +1,265 @@
+{
+  "id": "scenario_change_replaces_the_whole_list",
+  "description": "changes의 목록은 id로 합치지 않고 통째로 바꾼다.",
+  "tags": [
+    "ticket-134"
+  ],
+  "derivation": [
+    "시나리오의 assets는 b 하나(500만)이고 expenses는 a 하나(월 30만)뿐이다. 남은 a 자산도 b 지출도 없다.",
+    "현금 100만에서 월 30만씩 두 걸음: 70만, 40만. 자산은 시장 수익률 0이라 500만 그대로다."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2023-01-15",
+      "2023-02-15",
+      "2023-03-15"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "segments": [
+          {
+            "start": "2023-01-15",
+            "end": "2023-03-15",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ],
+        "actualFrom": "2023-01-15"
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 10,
+    "endAge": 41,
+    "retirementAge": 41,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 1000000,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "a",
+        "name": "a",
+        "kind": "investment",
+        "amountKrw": 10000000,
+        "growth": {
+          "kind": "portfolio",
+          "weights": {
+            "A": 100
+          },
+          "rebalance": {
+            "kind": "none"
+          }
+        }
+      },
+      {
+        "id": "b",
+        "name": "b",
+        "kind": "investment",
+        "amountKrw": 20000000,
+        "growth": {
+          "kind": "portfolio",
+          "weights": {
+            "A": 100
+          },
+          "rebalance": {
+            "kind": "none"
+          }
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": [
+      {
+        "id": "a",
+        "name": "a",
+        "monthlyKrw": 100000
+      },
+      {
+        "id": "b",
+        "name": "b",
+        "monthlyKrw": 200000
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "s",
+        "name": "s",
+        "changes": {
+          "assets": [
+            {
+              "id": "b",
+              "name": "b",
+              "kind": "investment",
+              "amountKrw": 5000000,
+              "growth": {
+                "kind": "portfolio",
+                "weights": {
+                  "A": 100
+                },
+                "rebalance": {
+                  "kind": "none"
+                }
+              }
+            }
+          ],
+          "expenses": [
+            {
+              "id": "a",
+              "name": "a",
+              "monthlyKrw": 300000
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "options": {
+    "paths": 1,
+    "seed": 7,
+    "scenarioIds": [
+      "s"
+    ],
+    "tracePaths": [
+      0
+    ]
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 7,
+    "material": {
+      "firstMonth": "2023-02",
+      "lastMonth": "2023-02",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "main": {
+        "success": {
+          "successes": 1,
+          "paths": 1
+        },
+        "traces": [
+          {
+            "path": 0,
+            "steps": [
+              {
+                "step": 0,
+                "cashKrw": 1000000,
+                "assetsKrw": [
+                  10000000,
+                  20000000
+                ]
+              },
+              {
+                "step": 1,
+                "cashKrw": 700000,
+                "assetsKrw": [
+                  10000000,
+                  20000000
+                ]
+              },
+              {
+                "step": 2,
+                "cashKrw": 400000,
+                "assetsKrw": [
+                  10000000,
+                  20000000
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "scenarios": [
+      {
+        "status": "ok",
+        "scenarioId": "s",
+        "main": {
+          "success": {
+            "successes": 1,
+            "paths": 1
+          },
+          "traces": [
+            {
+              "path": 0,
+              "steps": [
+                {
+                  "step": 0,
+                  "cashKrw": 1000000,
+                  "assetsKrw": [
+                    5000000
+                  ]
+                },
+                {
+                  "step": 1,
+                  "cashKrw": 700000,
+                  "assetsKrw": [
+                    5000000
+                  ]
+                },
+                {
+                  "step": 2,
+                  "cashKrw": 400000,
+                  "assetsKrw": [
+                    5000000
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,201 @@
+{
+  "id": "housing_returned_deposit_is_invested_up_to_the_cap",
+  "description": "돌려받은 보증금은 I라서 남는 돈의 순서를 따른다: 월 투자액 상한까지 투자하고 나머지는 현금이다.",
+  "tags": [
+    "ticket-135"
+  ],
+  "derivation": [
+    "걸음 13: I = 1억. 투자 3천만(상한), 현금 7천만. 원금은 3천만.",
+    "점 0~12의 순자산은 보증금 1억."
+  ],
+  "dataset": {
+    "schemaVersion": 1,
+    "generatedAt": "golden-vector",
+    "dates": [
+      "2023-01-15",
+      "2023-02-15",
+      "2023-03-15"
+    ],
+    "assets": {
+      "A": {
+        "returns": [
+          null,
+          0,
+          0
+        ],
+        "distributions": {
+          "i": [],
+          "y": []
+        },
+        "actualFrom": "2023-01-15",
+        "segments": [
+          {
+            "start": "2023-01-15",
+            "end": "2023-03-15",
+            "level": "ACTUAL_ETF",
+            "sourceId": "golden:A",
+            "sourceLabel": "A"
+          }
+        ]
+      }
+    },
+    "riskFree": {
+      "returns": [
+        null,
+        0,
+        0
+      ],
+      "sourceId": "golden:rf",
+      "sourceLabel": "rf"
+    },
+    "fx": {
+      "usdkrw": [
+        1000,
+        1000,
+        1000
+      ],
+      "sourceLabel": "fx"
+    },
+    "cpi": {
+      "months": [
+        "2023-01"
+      ],
+      "values": [
+        100
+      ],
+      "sourceLabel": "cpi",
+      "seasonallyAdjusted": true
+    }
+  },
+  "plan": {
+    "kind": "life-plan",
+    "schemaVersion": 1,
+    "asOf": "2026-12",
+    "currentAge": 40,
+    "currentAgeMonths": 0,
+    "endAge": 42,
+    "retirementAge": 42,
+    "inflationPct": 0,
+    "returnAdjustPct": 0,
+    "successThresholdPct": 90,
+    "fiMultiple": 25,
+    "cash": {
+      "amountKrw": 0,
+      "annualRatePct": 0
+    },
+    "assets": [
+      {
+        "id": "inv",
+        "name": "inv",
+        "kind": "investment",
+        "amountKrw": 0,
+        "growth": {
+          "kind": "fixed",
+          "annualRatePct": 0
+        }
+      }
+    ],
+    "incomes": [],
+    "expenses": [],
+    "housing": {
+      "stays": [
+        {
+          "kind": "jeonse",
+          "depositKrw": 100000000,
+          "monthlyRentKrw": 0,
+          "growthPct": 0
+        },
+        {
+          "kind": "monthlyRent",
+          "from": 41,
+          "depositKrw": 0,
+          "monthlyRentKrw": 0
+        }
+      ]
+    },
+    "monthlyInvestment": {
+      "amountKrw": 30000000
+    }
+  },
+  "options": {
+    "paths": 1,
+    "seed": 7
+  },
+  "expected": {
+    "status": "ok",
+    "paths": 1,
+    "seed": 7,
+    "material": {
+      "firstMonth": "2023-02",
+      "lastMonth": "2023-02",
+      "months": 1
+    },
+    "base": {
+      "status": "ok",
+      "scenarioId": null,
+      "warnings": [
+        {
+          "code": "short_history"
+        },
+        {
+          "code": "fixed_return"
+        }
+      ],
+      "main": {
+        "success": {
+          "successes": 1,
+          "paths": 1
+        },
+        "purchaseShortfallPaths": 0,
+        "rows": [
+          {
+            "step": 0,
+            "investmentKrw": {
+              "p50": 0
+            },
+            "principalKrw": {
+              "p50": 0
+            },
+            "spendableKrw": {
+              "p50": 0
+            },
+            "netWorthKrw": {
+              "p50": 100000000
+            }
+          },
+          {
+            "step": 12,
+            "investmentKrw": {
+              "p50": 0
+            },
+            "principalKrw": {
+              "p50": 0
+            },
+            "spendableKrw": {
+              "p50": 0
+            },
+            "netWorthKrw": {
+              "p50": 100000000
+            }
+          },
+          {
+            "step": 24,
+            "investmentKrw": {
+              "p50": 30000000
+            },
+            "principalKrw": {
+              "p50": 30000000
+            },
+            "spendableKrw": {
+              "p50": 100000000
+            },
+            "netWorthKrw": {
+              "p50": 100000000
+            }
+          }
+        ]
+      }
+    },
+    "scenarios": []
+  }
+}
