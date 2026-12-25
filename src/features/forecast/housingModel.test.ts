@@ -147,6 +147,7 @@ describe('homes in the saved document', () => {
 
   it.each([
     ['a home that is not one', [null, { kind: 'own', from: 41, priceKrw: 500, acquisitionCostPct: 3, holdingCostPct: 0 }], ['housing.stays[0]']],
+    ['a home of an unknown kind', [{ kind: 'x', depositKrw: 0, monthlyRentKrw: 500 }], ['housing.stays[0].kind']],
     ['a loan that is not one', [{ kind: 'own', priceKrw: 500, acquisitionCostPct: 0, holdingCostPct: 0, loan: null }], ['housing.stays[0].loan']],
   ])('keeps the place of %s, so that the plan waits for it', (_, stays, paths) => {
     const outcome = readDocument({ ...doc(base), housing: { stays } })

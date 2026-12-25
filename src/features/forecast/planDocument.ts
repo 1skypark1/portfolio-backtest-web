@@ -411,6 +411,8 @@ function readStay(r: Reader, value: unknown, path: string, id: string, first: bo
   if (!kind) r.wrong.push(`${path}.kind`)
   if (first && 'from' in o) r.wrong.push(`${path}.from`)
   else stay.from = maybeNumber(r, o, path, 'from')
+  // without its kind the other fields cannot be told apart; the home stays blank, so the plan waits for it
+  if (!kind) return stay
 
   if (stay.kind === 'own') {
     stay.priceKrw = maybeNumber(r, o, path, 'priceKrw')

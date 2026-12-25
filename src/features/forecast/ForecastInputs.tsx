@@ -371,6 +371,7 @@ function ScenarioCard({ item, baseStays, errors, onChange, onRemove }: ScenarioC
     <div className="forecast-item" role="group" aria-label={item.name || '시나리오'} data-testid={testId}>
       <ItemHead name={item.name} onName={(name) => onChange({ name })} onRemove={onRemove} testId={testId} />
       <Switch label="폭락 넣기" checked={item.crashOn} onChange={(crashOn) => onChange({ crashOn })} testId={`${testId}-crash-on`} />
+      {item.crashOn ? null : <p className="note">폭락을 끈 채 저장하면 폭락 설정은 남지 않습니다.</p>}
       {item.crashOn ? (
         <>
           <SelectField label="폭락 방식" value={item.crashKind} options={CRASH_KINDS} onChange={(crashKind) => onChange({ crashKind })} testId={`${testId}-kind`} />
