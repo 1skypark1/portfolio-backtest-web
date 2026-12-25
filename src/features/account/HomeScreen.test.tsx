@@ -272,6 +272,12 @@ describe('A halt says each thing once, and points only at cards that are on the 
     })
   }
 
+  it('writes who halted and each code the same way as before they were shared with the forecast (#139)', async () => {
+    const html = (await renderHome(await halted())).replace(/<!-- -->/g, '')
+    expect(note(html)).toContain('<p>정지한 쪽: 폰 · ')
+    expect(note(html)).toContain('<ul class="acct-codes"><li><code>OWNER_HALT</code> — 폰이나 Mac에서 정지함</li></ul>')
+  })
+
   it('keeps the note\'s sentence about the last read values as it was when the account is read (#46)', async () => {
     const html = await renderHome(await halted())
     expect(text(note(html))).toContain('“평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.')

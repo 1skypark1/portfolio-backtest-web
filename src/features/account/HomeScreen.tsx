@@ -6,8 +6,8 @@ import { HelpTip } from '../../components/HelpTip'
 import type { Account, Plan, Status, TargetState, TargetView } from '../../api/gateway'
 import { RESUME_ON_MAC } from './haltMessage'
 import { PushToggle } from './PushToggle'
-import { Curve, RangeBar } from './parts'
-import { HALTED_BY_LABEL, bandLabel, codeLabel } from './labels'
+import { Curve, HaltCodes, RangeBar } from './parts'
+import { bandLabel, haltedByText } from './labels'
 import { kst, kstLong, krw, pctText, usd } from './money'
 import { TargetDialog } from './TargetDialog'
 import { Card, Columns, ErrorBox, Loaded, errorText } from './ui'
@@ -143,15 +143,9 @@ export function HomeView({ status, account, plan, target, reload, ui, onOpenTab,
       {status.halted ? (
         <div className="acct-notice" data-testid="halted-note">
           <p>
-            정지한 쪽: {status.haltedBy ? (HALTED_BY_LABEL[status.haltedBy] ?? status.haltedBy) : '알 수 없음'} · {kst(status.haltedAt)} (한국 시간)
+            정지한 쪽: {haltedByText(status.haltedBy)} · {kst(status.haltedAt)} (한국 시간)
           </p>
-          <ul className="acct-codes">
-            {status.haltCodes.map((code) => (
-              <li key={code}>
-                <code>{code}</code> {codeLabel(code) === code ? '' : `— ${codeLabel(code)}`}
-              </li>
-            ))}
-          </ul>
+          <HaltCodes codes={status.haltCodes} className="acct-codes" />
           {/* That only the Mac resumes is said once, in the state line above. The three cards are drawn only when the account was read,
               so a note that names them is shown only then: while it is read or could not be, there is no value to call the last read one. */}
           {account.status === 'ready' ? <p>“평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.</p> : null}

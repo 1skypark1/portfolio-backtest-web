@@ -121,8 +121,10 @@ export const TIF_LABEL: Record<string, string> = {
   DAY: '당일 지정가(DAY)',
 }
 
-export const HALTED_BY_LABEL: Record<string, string> = {
+const HALTED_BY_LABEL: Record<string, string> = {
   'owner-phone': '폰',
   'owner-mac': 'Mac',
   system: '시스템',
 }
+
+export const haltedByText = (haltedBy: string | null): string => (haltedBy ? (HALTED_BY_LABEL[haltedBy] ?? haltedBy) : '알 수 없음')

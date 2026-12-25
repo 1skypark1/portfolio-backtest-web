@@ -1,9 +1,21 @@
 // Drawing pieces of the home screen. Positions and sizes here are layout only: every figure written in words comes from
-// the gateway's own numbers and strings.
+// the gateway's own numbers and strings. The halt codes are also listed by the account import of the forecast.
 
 import type { Account, Position } from '../../api/gateway'
-import { bandLabel } from './labels'
+import { bandLabel, codeLabel } from './labels'
 import { pctText, usd } from './money'
+
+export function HaltCodes({ codes, className }: { codes: readonly string[]; className: string }) {
+  return (
+    <ul className={className}>
+      {codes.map((code) => (
+        <li key={code}>
+          <code>{code}</code> {codeLabel(code) === code ? '' : `— ${codeLabel(code)}`}
+        </li>
+      ))}
+    </ul>
+  )
+}
 
 /** One weight against its band: the allowed range as a stripe, the target as a tick, the weight as a marker. */
 export function RangeBar({ position }: { position: Position }) {

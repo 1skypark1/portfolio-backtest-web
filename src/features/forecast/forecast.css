@@ -233,6 +233,17 @@
   gap: var(--space-2);
 }
 
+.forecast-import {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  min-width: 0;
+}
+
+.forecast-import > .forecast-item {
+  justify-self: stretch;
+}
+
 /* The file input is hidden; its label is the button, and shows the focus of the input. */
 .forecast-save__file:focus-within {
   outline: 2px solid var(--ink);
