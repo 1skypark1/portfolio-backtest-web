@@ -29,6 +29,7 @@ import {
   type TaxDraft,
 } from './planModel'
 import { HOME_KINDS, MAX_STAYS, newStay, type StayDraft } from './housingModel'
+import { assetItem, flowItem, housingItem, monthlyInvestmentItem, present, scenarioItem, taxItem } from './planItems'
 
 export const SCHEMA_VERSION = 1
 
@@ -50,91 +51,6 @@ type Obj = Record<string, unknown>
 
 const TAX_KEYS = TAX_FIELDS.map(([key]) => key)
 
-/** `undefined` fields are left out by `JSON.stringify`; a `null` here is written. */
-const present = <T>(value: T | null): T | undefined => (value === null ? undefined : value)
-
-function boundOf(bound: BoundDraft): unknown {
-  if (bound.mode === 'none') return undefined
-  if (bound.mode === 'retirement') return 'retirement'
-  // "an age, not typed yet" has no other way to be written; the engine never gets such a plan
-  return bound.age
-}
-
-function growthOf(asset: AssetDraft): Obj {
-  if (asset.growthKind === 'proxy') return { kind: 'proxy', assetId: present(asset.proxyId) }
-  if (asset.growthKind === 'fixed') return { kind: 'fixed', annualRatePct: present(asset.ratePct) }
-  const copy = asset.portfolio
-  return { kind: 'portfolio', weights: copy?.weights, rebalance: copy?.rebalance, bounds: copy?.bounds }
-}
-
-function assetOf(asset: AssetDraft): Obj {
-  const common = { id: asset.id, name: asset.name, kind: asset.kind, amountKrw: present(asset.amountKrw), growth: growthOf(asset) }
-  // written with tax off too: it is what was typed, and tax can be switched on again
-  if (asset.kind === 'investment') return { ...common, costBasisKrw: present(asset.costBasisKrw) }
-  return {
-    ...common,
-    accessAge: present(asset.accessAge),
-    contribution:
-      asset.contributionKrw === null
-        ? undefined
-        : { monthlyKrw: asset.contributionKrw, growthPct: present(asset.contributionGrowthPct), source: asset.contributionSource },
-  }
-}
-
-function flowOf(flow: FlowDraft, kind: IncomeKind | undefined): Obj {
-  return {
-    id: flow.id,
-    name: flow.name,
-    kind,
-    monthlyKrw: present(flow.monthlyKrw),
-    growthPct: present(flow.growthPct),
-    from: boundOf(flow.from),
-    to: boundOf(flow.to),
-  }
-}
-
-/** A home writes only the fields of its own kind. */
-function stayDocument(stay: StayDraft, first: boolean): Obj {
-  const from = first ? undefined : present(stay.from)
-  if (stay.kind === 'own') {
-    return {
-      kind: stay.kind,
-      from,
-      priceKrw: present(stay.priceKrw),
-      priceGrowthPct: present(stay.priceGrowthPct),
-      acquisitionCostPct: first ? 0 : present(stay.acquisitionCostPct),
-      holdingCostPct: present(stay.holdingCostPct),
-      loan: stay.hasLoan ? { amountKrw: present(stay.loanKrw), annualRatePct: present(stay.loanRatePct), months: present(stay.loanMonths) } : undefined,
-    }
-  }
-  return {
-    kind: stay.kind,
-    from,
-    depositKrw: present(stay.depositKrw),
-    monthlyRentKrw: stay.kind === 'jeonse' ? 0 : present(stay.monthlyRentKrw),
-    growthPct: present(stay.growthPct),
-  }
-}
-
-/** No home is no key, as in every document written before there were homes. */
-const housingOf = (stays: readonly StayDraft[]): Obj | undefined => (stays.length === 0 ? undefined : { stays: stays.map((stay, i) => stayDocument(stay, i === 0)) })
-
-/** A crash writes only the fields of its own kind; "an age, not typed yet" is written as `null`, as a bound is. */
-function scenarioOf(draft: ScenarioDraft): Obj {
-  const at = draft.at.mode === 'retirement' ? 'retirement' : draft.at.age
-  const crash =
-    draft.crashKind === 'historical'
-      ? { kind: 'historical', at, episode: present(draft.episode), fx: draft.fx }
-      : { kind: 'custom', at, dropPct: present(draft.dropPct), months: present(draft.months) }
-  return { id: draft.id, name: draft.name, changes: { crash: draft.crashOn ? crash : undefined, housing: draft.stays === null ? undefined : housingOf(draft.stays) } }
-}
-
-/** Tax off is a plan without `tax` (10.4); the rates behind a switch that is off are not part of the plan. */
-function taxBlock(tax: TaxDraft): Obj | undefined {
-  if (!tax.on) return undefined
-  return Object.fromEntries(TAX_KEYS.map((key) => [key, present(tax[key])]))
-}
-
 /** The text that is saved and compared: the same form always gives the same text. `month` is the month of a new plan. */
 export function documentText(form: ForecastForm, month: string): string {
   const surplus = form.assets.find((a) => a.id === form.surplusAssetId && a.kind === 'investment')
@@ -151,16 +67,16 @@ export function documentText(form: ForecastForm, month: string): string {
     successThresholdPct: form.successThresholdPct,
     fiMultiple: form.fiMultiple,
     cash: { amountKrw: present(form.cashKrw), annualRatePct: form.cashRatePct },
-    assets: form.assets.map(assetOf),
+    // the cost basis is written with tax off too: it is what was typed, and tax can be switched on again
+    assets: form.assets.map(assetItem),
     surplusAssetId: surplus?.id,
-    monthlyInvestment:
-      form.monthlyInvestmentKrw === null ? undefined : { amountKrw: form.monthlyInvestmentKrw, growthPct: present(form.monthlyInvestmentGrowthPct) },
-    incomes: form.incomes.map((i) => flowOf(i, i.kind)),
-    expenses: form.expenses.map((e) => flowOf(e, undefined)),
-    tax: taxBlock(form.tax),
-    housing: housingOf(form.stays),
+    monthlyInvestment: monthlyInvestmentItem(form),
+    incomes: form.incomes.map((i) => flowItem(i, i.kind)),
+    expenses: form.expenses.map((e) => flowItem(e, undefined)),
+    tax: taxItem(form.tax),
+    housing: housingItem(form.stays),
     // no scenario is no key, as in every document written before there were scenarios
-    scenarios: form.scenarios.length === 0 ? undefined : form.scenarios.map(scenarioOf),
+    scenarios: form.scenarios.length === 0 ? undefined : form.scenarios.map(scenarioItem),
   })
 }
 

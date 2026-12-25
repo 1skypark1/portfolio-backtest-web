@@ -162,11 +162,9 @@ def text(value: Any, path: str) -> None:
     require(isinstance(value, str), path, "not a string")
 
 
-def one_of(*allowed: str, open_now: tuple[str, ...] | None = None) -> Check:
+def one_of(*allowed: str) -> Check:
     def check(value: Any, path: str) -> None:
         require(isinstance(value, str) and value in allowed, path, f"not one of {allowed}")
-        if open_now is not None and value not in open_now:
-            raise Failure("unsupported_field", path, f"{value} is not implemented yet")
 
     return check
 

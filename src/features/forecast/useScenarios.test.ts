@@ -61,6 +61,8 @@ describe('the comparison', () => {
     await s.send()
     await s.answer(1, 'second')
     expect(s.shown('second')).toBe('second')
+    // a plan that is not answered yet keeps the one that arrived last, not the first
+    expect(s.shown('third')).toBe('second')
   })
 
   it('shows the answer with the retirement ages over the quick one of the same plan', async () => {
