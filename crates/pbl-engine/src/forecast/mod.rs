@@ -401,7 +401,7 @@ fn run_plan(
     };
     let next12 = options
         .cashflow
-        .then(|| cashflow::next12(plan, &timeline, &factors, simulate::month_label));
+        .then(|| cashflow::next12(plan, &timeline, &factors));
     if !cashflow::is_finite(next12.as_deref().unwrap_or(&[]), &[]) {
         return Err(simulate::non_finite());
     }

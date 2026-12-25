@@ -2,16 +2,16 @@
 // assets spread, each with its difference from the base plan (CONTRACT 10.8, 10.10). What changes how to read the numbers
 // stays on screen; the rest is behind "?".
 
-import { useMemo } from 'react'
+import { useMemo, type CSSProperties, type ReactNode } from 'react'
 import type { EChartsOption } from 'echarts'
 import { baseOption, crosshair, tooltipRows, valueAxisStyle, timeAxisStyle } from '../../components/charts/chartBase'
 import { ChartFrame, type ChartTable } from '../../components/charts/ChartFrame'
 import { StatusIcon } from '../../components/controls'
 import { HelpTip } from '../../components/HelpTip'
-import type { ForecastRun, ScenarioRun } from '../../engine/forecastTypes'
+import type { ForecastRun, Probability, ScenarioRun } from '../../engine/forecastTypes'
 import { compactAmount, fullAmount, signedPct } from '../../lib/format'
 import type { ChartTheme } from '../../lib/theme'
-import { BAND_LABEL, buysHome, earliestText, inUnit, intervalText, probabilityText, shortfallText, type Unit } from './resultModel'
+import { BAND_LABEL, buysHome, earliestText, inUnit, intervalParts, probabilityText, shortfallText, type Unit } from './resultModel'
 import { stayText } from './housingModel'
 import { ageDifferenceText, amountDifferenceText, betterThanBaseNotice, crashText, CUSTOM_CRASH_NOTE, fxEffects, lastRow, pointsText, scenarioColumns } from './scenarioModel'
 import type { ScenarioView } from './useScenarios'
@@ -44,8 +44,23 @@ const netWorthAt = (run: ForecastRun, unit: Unit): number => {
   return inUnit(row, row.netWorthKrw.p50, unit)
 }
 
-export function ScenarioPanel({ view, unit, theme }: { view: ScenarioView; unit: Unit; theme: ChartTheme }) {
+interface PanelProps {
+  view: ScenarioView
+  unit: Unit
+  theme: ChartTheme
+  /** The base plan on screen cannot be computed, so no comparison is on its way. */
+  baseBlocked: boolean
+  /** The base plan's retirement search failed: the comparison's ages are not asked for after that. */
+  searchFailed: boolean
+}
+
+export function ScenarioPanel({ view, unit, theme, baseBlocked, searchFailed }: PanelProps) {
   const { last } = view
+  const blocked = (
+    <p className="note" role="status" data-testid="forecast-scenarios-blocked">
+      기본 계획을 먼저 고쳐야 시나리오를 비교합니다.
+    </p>
+  )
   return (
     <section className="plate panel forecast-scenarios" aria-label="시나리오 비교" data-testid="forecast-scenarios" data-stale={view.stale} data-searched={last?.searched ?? false}>
       <h2 className="panel__title">
@@ -67,8 +82,13 @@ export function ScenarioPanel({ view, unit, theme }: { view: ScenarioView; unit:
           비교할 시나리오가 없습니다. 입력 화면에서 시나리오의 값을 마저 적거나 바꿀 것을 켜면 비교합니다.
         </p>
       ) : last ? (
-        <Comparison view={view} unit={unit} theme={theme} />
-      ) : view.error !== null ? null : (
+        <>
+          {baseBlocked ? blocked : null}
+          <Comparison view={view} unit={unit} theme={theme} baseBlocked={baseBlocked} searchFailed={searchFailed} />
+        </>
+      ) : view.error !== null ? null : baseBlocked ? (
+        blocked
+      ) : (
         <p className="note" role="status" data-testid="forecast-scenarios-computing">
           {view.stale ? '시나리오를 계산하는 중입니다.' : ''}
         </p>
@@ -77,7 +97,20 @@ export function ScenarioPanel({ view, unit, theme }: { view: ScenarioView; unit:
   )
 }
 
-function Comparison({ view, unit, theme }: { view: ScenarioView; unit: Unit; theme: ChartTheme }) {
+/** The interval of `intervalText` with each figure kept whole: a narrow column breaks between them, never inside one. */
+function Interval({ of }: { of: Probability }) {
+  const [label, low, high] = intervalParts(of)
+  return (
+    <>
+      {label}
+      <span className="forecast-cell__figure">{low}</span>
+      <wbr />
+      <span className="forecast-cell__figure">{high}</span>
+    </>
+  )
+}
+
+function Comparison({ view, unit, theme, baseBlocked, searchFailed }: PanelProps) {
   const last = view.last!
   const { result, plan, searched } = last
   const base = result.base
@@ -89,16 +122,25 @@ function Comparison({ view, unit, theme }: { view: ScenarioView; unit: Unit; the
   const money = (value: number) => compactAmount(value, 'KRW')
   const homesOf = [plan.housing, ...asked.map(({ scenario }) => scenario.changes.housing)]
   const homes = homesOf.some((h) => h !== undefined)
+  const failed = asked.filter(({ outcome }) => outcome.status === 'failure').map(({ scenario }) => scenario.name || '시나리오')
   const purchases = homesOf.some(buysHome)
 
   /** A row of the table; the base plan has no difference from itself. */
-  const row = (label: string, value: (run: ScenarioRun) => string, detail: (run: ScenarioRun) => string, testId: string) => (
-    <tr data-testid={testId}>
-      <th scope="row">{label}</th>
+  const row = (label: string, value: (run: ScenarioRun) => string, detail: (run: ScenarioRun) => readonly ReactNode[], testId: string) => (
+    <tr role="row" data-testid={testId}>
+      <th scope="row" role="rowheader">
+        {label}
+      </th>
       {columns.map((column) => (
-        <td key={column.key}>
+        <td key={column.key} role="cell">
           {column.run ? value(column.run) : '—'}
-          {column.run ? <span className="forecast-cell__sub">{detail(column.run)}</span> : null}
+          {column.run
+            ? detail(column.run).map((line, i) => (
+                <span key={i} className="forecast-cell__sub">
+                  {line}
+                </span>
+              ))
+            : null}
         </td>
       ))}
     </tr>
@@ -107,14 +149,15 @@ function Comparison({ view, unit, theme }: { view: ScenarioView; unit: Unit; the
     row(
       label,
       (run) => probabilityText(run[key].success),
-      (run) => (run === base ? intervalText(run[key].success) : `기본과 ${pointsText(run[key].success.value, base[key].success.value)}`),
+      // every probability with the error from the number of paths
+      (run) => [...(run === base ? [] : [`기본과 ${pointsText(run[key].success.value, base[key].success.value)}`]), <Interval key="interval" of={run[key].success} />],
       `forecast-compare-success-${key}`,
     )
   const ageRow = (key: 'main' | 'lowered', label: string) =>
     row(
       label,
-      (run) => (run[key].retirement ? earliestText(run[key].retirement!, plan.currentAge) : searched || view.error !== null ? '—' : '찾는 중'),
-      (run) => (run === base || !run[key].retirement || !base[key].retirement ? '\u00a0' : ageDifferenceText(run[key].retirement!.earliestAge, base[key].retirement!.earliestAge)),
+      (run) => (run[key].retirement ? earliestText(run[key].retirement!, plan.currentAge) : searched ? '—' : searchFailed || view.error !== null ? '계산 못함' : baseBlocked ? '—' : '찾는 중'),
+      (run) => [run === base || !run[key].retirement || !base[key].retirement ? '\u00a0' : ageDifferenceText(run[key].retirement!.earliestAge, base[key].retirement!.earliestAge)],
       `forecast-compare-age-${key}`,
     )
 
@@ -129,33 +172,37 @@ function Comparison({ view, unit, theme }: { view: ScenarioView; unit: Unit; the
           ]
             .filter(Boolean)
             .join(' · ')}
-          {scenario.changes.crash?.at === 'retirement' && plan.retirementAge >= plan.endAge ? '. 끝 나이까지 은퇴하지 않는 계획이라 이 폭락은 오지 않습니다.' : ''}
+          {scenario.changes.crash?.at === 'retirement' && plan.retirementAge >= plan.endAge
+            ? '. 끝 나이까지 은퇴하지 않는 인생 계획이라 성공 확률과 금액에는 이 폭락이 오지 않습니다. 은퇴 가능 시점은 은퇴 나이를 옮겨 찾으므로 폭락이 들어갑니다.'
+            : ''}
         </p>
       ))}
       <div className="scroll-x" tabIndex={0} role="region" aria-label="시나리오 비교 표">
-        <table className="data-table forecast-compare" data-testid="forecast-compare">
-          <thead>
-            <tr>
-              <th scope="col">항목</th>
+        <table className="data-table forecast-compare" role="table" data-testid="forecast-compare" style={{ '--compare-columns': columns.length } as CSSProperties}>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">
+                항목
+              </th>
               {columns.map((column) => (
-                <th key={column.key} scope="col">
+                <th key={column.key} scope="col" role="columnheader">
                   {column.name}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {probabilityRow('main', '성공 확률')}
             {probabilityRow('lowered', '성공 확률(−2%p)')}
             {ageRow('main', '은퇴 가능 시점')}
             {ageRow('lowered', '은퇴 가능 시점(−2%p)')}
             {END_BANDS.map((band) => (
-              <tr key={band} data-testid={`forecast-compare-end-${band}`}>
-                <th scope="row">
+              <tr key={band} role="row" data-testid={`forecast-compare-end-${band}`}>
+                <th scope="row" role="rowheader">
                   {plan.endAge}세 {BAND_LABEL[band]}
                 </th>
                 {columns.map((column) => (
-                  <td key={column.key}>
+                  <td key={column.key} role="cell">
                     {column.run ? money(amountAt(column.run.main, band, unit)) : '—'}
                     {column.run && column.run !== base ? <span className="forecast-cell__sub">{amountDifferenceText(amountAt(column.run.main, band, unit), amountAt(base.main, band, unit))}</span> : null}
                   </td>
@@ -163,31 +210,30 @@ function Comparison({ view, unit, theme }: { view: ScenarioView; unit: Unit; the
               </tr>
             ))}
             {homes ? (
-              <tr data-testid="forecast-compare-networth">
-                <th scope="row">{plan.endAge}세 순자산 가운데(집 포함)</th>
+              <tr role="row" data-testid="forecast-compare-networth">
+                <th scope="row" role="rowheader">{plan.endAge}세 순자산 가운데(집 포함)</th>
                 {columns.map((column) => (
-                  <td key={column.key}>
+                  <td key={column.key} role="cell">
                     {column.run ? money(netWorthAt(column.run.main, unit)) : '—'}
                     {column.run && column.run !== base ? <span className="forecast-cell__sub">{amountDifferenceText(netWorthAt(column.run.main, unit), netWorthAt(base.main, unit))}</span> : null}
                   </td>
                 ))}
               </tr>
             ) : null}
-            {purchases ? row('자금 부족', (run) => shortfallText(run.main), (run) => `−2%p ${shortfallText(run.lowered)}`, 'forecast-compare-shortfall') : null}
+            {purchases ? row('자금 부족', (run) => shortfallText(run.main), (run) => [`−2%p ${shortfallText(run.lowered)}`], 'forecast-compare-shortfall') : null}
           </tbody>
         </table>
       </div>
       <p className="note">
         {plan.endAge}세 금액은 {homes ? '순자산 줄을 빼고 ' : ''}쓸 수 있는 자산({unit === 'real' ? '오늘 구매력' : '명목'} 원)입니다.
       </p>
+      {failed.length > 0 ? (
+        <p className="forecast-read__problem" role="alert" data-testid="forecast-scenario-failures">
+          <StatusIcon kind="critical" /> {failed.join(', ')}: 계산하지 못했습니다.{view.stale ? '' : ' 이유는 “입력”의 시나리오 카드에 있습니다.'}
+        </p>
+      ) : null}
       {asked.map(({ scenario, outcome }) => {
-        if (outcome.status === 'failure') {
-          return (
-            <p key={scenario.id} className="forecast-read__problem" role="alert" data-testid={`forecast-scenario-failure-${scenario.id}`}>
-              <StatusIcon kind="critical" /> {scenario.name}: {outcome.message}
-            </p>
-          )
-        }
+        if (outcome.status === 'failure') return null
         const better = betterThanBaseNotice(base, outcome, scenario)
         return better === null ? null : (
           <p key={scenario.id} className="note forecast-warning" data-testid={`forecast-scenario-better-${scenario.id}`}>

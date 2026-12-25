@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { HelpTip } from '../../components/HelpTip'
 import type { ForecastResult, LifePlan, NextMonth, YearRow } from '../../engine/forecastTypes'
 import { compactAmount } from '../../lib/format'
-import { coverageText, dividendTotal, dividendWindow, MARK_LABEL, shownYears, unknownDividendNames } from './cashflowModel'
+import { coverageText, dividendTotal, dividendWindow, MARK_LABEL, PENSION_LEFT_OUT, pensionDividends, shownYears, unknownDividendNames } from './cashflowModel'
 import type { Unit } from './resultModel'
 
 const NEXT_HELP = [
@@ -33,14 +33,16 @@ function Extras({ loanKrw, housingOneOffKrw }: { loanKrw: number; housingOneOffK
   )
 }
 
-function NextRow({ month }: { month: NextMonth }) {
+type Pension = ReturnType<typeof pensionDividends>
+
+function NextRow({ month, pension }: { month: NextMonth; pension: Pension }) {
   const dividend = dividendTotal(month)
   return (
     <tr>
       <th scope="row">{month.month.slice(2)}</th>
       <td>
-        {dividend ? money(dividend.grossKrw) : '모름'}
-        <span className="forecast-cell__sub">{dividend ? `뒤 ${money(dividend.netKrw)}${dividend.partial ? ' · 일부 모름' : ''}` : '\u00a0'}</span>
+        {pension === 'all' ? '—' : dividend ? money(dividend.grossKrw) : '모름'}
+        <span className="forecast-cell__sub">{pension === 'all' ? PENSION_LEFT_OUT : dividend ? `뒤 ${money(dividend.netKrw)}${dividend.partial ? ' · 일부 모름' : ''}` : '\u00a0'}</span>
       </td>
       <td>{money(month.incomeKrw)}</td>
       <td>
@@ -51,7 +53,7 @@ function NextRow({ month }: { month: NextMonth }) {
   )
 }
 
-function YearLine({ row, unit }: { row: YearRow; unit: Unit }) {
+function YearLine({ row, unit, pension }: { row: YearRow; unit: Unit; pension: Pension }) {
   const flows = row[unit]
   return (
     <tr data-testid={`forecast-year-${row.year}`}>
@@ -71,8 +73,9 @@ function YearLine({ row, unit }: { row: YearRow; unit: Unit }) {
         <Extras {...flows} />
       </td>
       <td>
-        {flows.dividendKrw === null ? '모름' : money(flows.dividendKrw)}
-        <span className="forecast-cell__sub">{coverageText(row)}</span>
+        {/* an investment that starts at nothing can still grow into one that pays */}
+        {pension === 'all' && !flows.dividendKrw ? '—' : flows.dividendKrw === null ? '모름' : money(flows.dividendKrw)}
+        <span className="forecast-cell__sub">{coverageText(row, pension)}</span>
       </td>
       <td>
         {money(flows.withdrawalKrw)}
@@ -95,6 +98,7 @@ export function CashflowPanels({ result, plan, unit }: Props) {
   if (!next12 || !years) return null
   const unknown = unknownDividendNames(plan.assets, next12)
   const shown = shownYears(years, all)
+  const pension = pensionDividends(plan.assets)
   return (
     <>
       <section className="plate panel" aria-label="앞으로 12개월" data-testid="forecast-next12">
@@ -117,11 +121,16 @@ export function CashflowPanels({ result, plan, unit }: Props) {
             </thead>
             <tbody>
               {next12.map((month) => (
-                <NextRow key={month.step} month={month} />
+                <NextRow key={month.step} month={month} pension={pension} />
               ))}
             </tbody>
           </table>
         </div>
+        {pension !== null ? (
+          <p className="note" data-testid="forecast-pension-dividends">
+            배당은 투자자산의 것만 셉니다. 연금 안 ETF의 분배는 「앞으로 12개월」과 「해마다 현금흐름」에 넣지 않았습니다.
+          </p>
+        ) : null}
         {unknown.length > 0 ? (
           <p className="note" data-testid="forecast-next12-unknown">
             배당을 알 수 없는 자산: {unknown.join(', ')}. 합계에 넣지 않았습니다.
@@ -141,12 +150,12 @@ export function CashflowPanels({ result, plan, unit }: Props) {
                 <th scope="col">해</th>
                 <th scope="col">소득 / 지출</th>
                 <th scope="col">배당 / 덮음</th>
-                <th scope="col">꺼냄 / 세금</th>
+                <th scope="col">꺼냄 / 세금(추정)</th>
               </tr>
             </thead>
             <tbody>
               {shown.map((row) => (
-                <YearLine key={row.year} row={row} unit={unit} />
+                <YearLine key={row.year} row={row} unit={unit} pension={pension} />
               ))}
             </tbody>
           </table>

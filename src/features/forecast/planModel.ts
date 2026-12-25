@@ -1,15 +1,16 @@
 // What the forecast screen holds and how it becomes a `LifePlan` (docs/CONTRACT.md §10.2). Pure: no clock, no storage.
-// The form lives only in React state; nothing here writes it anywhere (the owner's money stays on the screen).
+// Nothing here writes the form anywhere; the plan store (useSavedPlan.ts) holds it and saves it when the owner says so.
 //
-// The draft stays close to the shape of the plan (lists of assets, incomes and expenses with ids), because later tickets
-// (tax, housing, saving, importing accounts) edit the same lists. A `null` is a field the owner has not filled in.
+// The draft stays close to the shape of the plan (lists of assets, incomes and expenses with ids): tax, housing, saving
+// and account import edit the same lists. A `null` is a field the owner has not filled in.
 
-import type { AgeBound, AssetItem, CrashEpisode, Growth, LifePlan, Scenario } from '../../engine/forecastTypes'
+import type { AssetItem, CrashEpisode, Growth, LifePlan, Scenario } from '../../engine/forecastTypes'
 import type { Bounds, RebalanceRule } from '../../engine/types'
 import { ruleLabel } from '../../lib/rules'
 import { weightText } from '../../lib/format'
 import type { PortfolioDraft } from '../../state/types'
-import { blankFields, FIELD_LABEL, stayOf, type StayDraft } from './housingModel'
+import { blankFields, FIELD_LABEL, type StayDraft } from './housingModel'
+import { assetItem, boundOf, flowItem, housingItem, monthlyInvestmentItem, scenarioItem, taxItem } from './planItems'
 
 /** A lab portfolio as it was when it was chosen: the lab can change afterwards without moving the forecast. */
 export interface PortfolioCopy {
@@ -70,7 +71,8 @@ export interface ScenarioDraft {
   crashKind: 'historical' | 'custom'
   /** `retirement` moves with the retirement; `age` takes the number beside it. */
   at: { mode: 'retirement' | 'age'; age: number | null }
-  episode: CrashEpisode
+  /** `null` is one a document wrote and this screen cannot read: nothing is computed until one is chosen. */
+  episode: CrashEpisode | null
   fx: 'actual' | 'flat'
   dropPct: number | null
   months: number | null
@@ -99,12 +101,29 @@ export interface TaxDraft {
 /** The rates of a new plan, with their sources in CONTRACT 10.7 item 7. */
 export const DEFAULT_TAX: TaxDraft = { on: true, capitalGainsPct: 22, deductionKrw: 2_500_000, withholdingPct: 15, pensionPct: 5.5 }
 
+export const TAX_HELP = [
+  '기본공제, 지방소득세, 연금 원천징수 조문은 2026-12-24에 국가법령정보센터의 현행 조문(시행 2026-07-01)으로 확인했습니다. 양도 22%는 실험실이 쓰는 값이고, 분배금 원천징수 15%는 한미 조세조약의 일반 세율입니다. 모두 고칠 수 있습니다.',
+  '해외 주식·ETF 양도차익: 이동평균 원가, 한 해 안에서 통산(손실은 다음 해로 넘기지 않음), 기본공제 250만원(소득세법 제103조 제1항 제2호), 22%(지방소득세 2% 포함, 지방세법 제103조의3 제1항 제12호 나목). 실험실의 한국 세제 추정과 같은 식입니다.',
+  '연금계좌에서 연금으로 받을 때: 70세 미만 5%, 70~79세 4%, 80세 이상 3%(소득세법 제129조 제1항 제5호의2)에 지방소득세 10%(지방세법 제103조의13 제1항)를 더해 5.5%, 4.4%, 3.3%입니다. 세율은 하나만 쓰므로 가장 높은 5.5%가 기본입니다.',
+  '그 연금소득이 한 해 1,500만원 이하면 분리과세로 끝나고(소득세법 제14조 제3항 제9호 다목), 넘으면 종합과세나 15%(지방소득세를 더하면 16.5%)를 고릅니다(제64조의4). 퇴직금을 연금으로 받는 몫은 세율이 다릅니다(제129조 제1항 제5호의3).',
+  '분배금 원천징수(기본 15%)는 분배가 있는 달에 경로에서 뺍니다. 연금 안의 분배에도 같이 뺍니다. 고정 수익률 자산과 현금은 세후 금리를 적으므로 세금이 없습니다.',
+  '세금은 판 달에 내고(실제 신고·납부는 다음 해 5월), 첫 해의 공제는 전액 남아 있다고 봅니다.',
+]
+
 export const TAX_FIELDS = [
   ['capitalGainsPct', '양도세율'],
   ['deductionKrw', '양도세 기본공제'],
   ['withholdingPct', '분배금 원천징수율'],
   ['pensionPct', '연금 세율'],
 ] as const
+
+/** The ETF choices for a stand-in, and the names on screen. */
+export interface AssetChoice {
+  id: string
+  ticker: string
+}
+
+export const tickerIn = (choices: readonly AssetChoice[]) => (id: string) => choices.find((c) => c.id === id)?.ticker ?? id
 
 export interface ForecastForm {
   /** 'YYYY-MM' the amounts are the values of, as a saved or imported plan says; `null` is the current month. */
@@ -126,7 +145,7 @@ export interface ForecastForm {
   surplusAssetId: string | null
   /** `null` invests everything that is left. */
   monthlyInvestmentKrw: number | null
-  /** Not edited on this screen, like the two above. */
+  /** `null` rises with prices, like every other rate of increase. */
   monthlyInvestmentGrowthPct: number | null
   incomes: FlowDraft[]
   expenses: FlowDraft[]
@@ -276,12 +295,6 @@ export type PlanState =
 
 const BLANK = '값을 적어야 계산합니다.'
 
-function boundOf(draft: BoundDraft): AgeBound | undefined {
-  if (draft.mode === 'retirement') return 'retirement'
-  if (draft.mode === 'age' && draft.age !== null) return draft.age
-  return undefined
-}
-
 /**
  * Moves a plan's month to `month`: the age moves by the months in between, the amounts stay as typed (the owner is told to
  * check them). The amounts of a saved plan are values of the month it was made in.
@@ -327,33 +340,21 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
     const name = draft.name
     const key = (field: string) => fieldKey('asset', draft.id, field)
     if (draft.amountKrw === null) need(key('amountKrw'), `${name} 금액`)
-    let growth: Growth | null = null
-    if (draft.growthKind === 'portfolio') {
-      if (draft.portfolio === null) need(key('portfolio'), `${name} 포트폴리오`)
-      else growth = { kind: 'portfolio', weights: draft.portfolio.weights, rebalance: draft.portfolio.rebalance, ...(draft.portfolio.bounds ? { bounds: draft.portfolio.bounds } : {}) }
-    } else if (draft.growthKind === 'proxy') {
-      if (draft.proxyId === null) need(key('proxy'), `${name} 대체 ETF`)
-      else growth = { kind: 'proxy', assetId: draft.proxyId }
-    } else if (draft.ratePct === null) need(key('ratePct'), `${name} 수익률`)
-    else growth = { kind: 'fixed', annualRatePct: draft.ratePct }
+    const growthBlank =
+      draft.growthKind === 'portfolio'
+        ? draft.portfolio === null && (['portfolio', `${name} 포트폴리오`] as const)
+        : draft.growthKind === 'proxy'
+          ? draft.proxyId === null && (['proxy', `${name} 대체 ETF`] as const)
+          : draft.ratePct === null && (['ratePct', `${name} 수익률`] as const)
+    if (growthBlank) need(key(growthBlank[0]), growthBlank[1])
     if (draft.kind === 'pension' && draft.accessAge === null) need(key('accessAge'), `${name} 꺼낼 수 있는 나이`)
-    if (draft.amountKrw === null || growth === null) continue
-    const common = { id: draft.id, name, amountKrw: draft.amountKrw, growth }
-    if (draft.kind === 'investment') {
-      // A fixed rate is after tax and pays none, so its cost basis would say nothing (CONTRACT 10.18 item 22).
-      const basis = form.tax.on && draft.growthKind !== 'fixed' ? draft.costBasisKrw : null
-      assets.push({ ...common, kind: 'investment', ...(basis === null ? {} : { costBasisKrw: basis }) })
-    }
-    else if (draft.accessAge !== null) {
-      assets.push({
-        ...common,
-        kind: 'pension',
-        accessAge: draft.accessAge,
-        ...(draft.contributionKrw
-          ? { contribution: { monthlyKrw: draft.contributionKrw, ...(draft.contributionGrowthPct === null ? {} : { growthPct: draft.contributionGrowthPct }), source: draft.contributionSource } }
-          : {}),
-      })
-    }
+    if (draft.amountKrw === null || growthBlank || (draft.kind === 'pension' && draft.accessAge === null)) continue
+    const item = assetItem(draft) as unknown as AssetItem
+    // A fixed rate is after tax and pays none, so its cost basis would say nothing (CONTRACT 10.18 item 22).
+    if (item.kind === 'investment' && !(form.tax.on && draft.growthKind !== 'fixed')) delete item.costBasisKrw
+    // nothing paid in is no contribution
+    if (item.kind === 'pension' && !draft.contributionKrw) delete item.contribution
+    assets.push(item)
   }
 
   const flows = (list: 'income' | 'expense', drafts: readonly FlowDraft[]) =>
@@ -369,21 +370,10 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
       if ((typeof from === 'number' && typeof to === 'number' && to <= from) || (from === 'retirement' && to === 'retirement')) {
         refuse(key('to'), `${name} 끝`, '끝은 시작보다 뒤여야 합니다.')
       }
-      if (draft.monthlyKrw === null) return []
-      return [
-        {
-          id: draft.id,
-          name,
-          monthlyKrw: draft.monthlyKrw,
-          ...(draft.growthPct === null ? {} : { growthPct: draft.growthPct }),
-          ...(from === undefined ? {} : { from }),
-          ...(to === undefined ? {} : { to }),
-          ...(list === 'income' ? { kind: draft.kind } : {}),
-        },
-      ]
+      return draft.monthlyKrw === null ? [] : [flowItem(draft, list === 'income' ? draft.kind : undefined)]
     })
-  const incomes = flows('income', form.incomes) as LifePlan['incomes']
-  const expenses = flows('expense', form.expenses) as LifePlan['expenses']
+  const incomes = flows('income', form.incomes) as unknown as LifePlan['incomes']
+  const expenses = flows('expense', form.expenses) as unknown as LifePlan['expenses']
 
   if (form.tax.on) {
     for (const [field, label] of TAX_FIELDS) if (form.tax[field] === null) need(`tax.${field}`, label)
@@ -394,7 +384,7 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
   }
 
   // A scenario with an empty field is left out; it does not hold the base plan back.
-  const scenarios: Scenario[] = form.scenarios.flatMap((draft) => {
+  const scenarios = form.scenarios.flatMap((draft) => {
     const key = (field: string) => fieldKey('scenario', draft.id, field)
     let complete = true
     const blankHere = (field: string) => {
@@ -403,6 +393,7 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
     }
     if (draft.crashOn) {
       if (draft.at.mode === 'age' && draft.at.age === null) blankHere('at')
+      if (draft.crashKind === 'historical' && draft.episode === null) blankHere('episode')
       if (draft.crashKind === 'custom') {
         if (draft.dropPct === null) blankHere('dropPct')
         if (draft.months === null) blankHere('months')
@@ -413,11 +404,7 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
     }
     // one that changes nothing is the base plan again
     if (!complete || (!draft.crashOn && draft.stays === null)) return []
-    const changes = {
-      ...(draft.crashOn ? { crash: crashOf(draft) } : {}),
-      ...(draft.stays === null ? {} : { housing: { stays: draft.stays.map((stay, i) => stayOf(stay, i === 0)) } }),
-    }
-    return [{ id: draft.id, name: draft.name, changes }]
+    return [scenarioItem(draft) as unknown as Scenario]
   })
 
   const problems = { invalid, blank }
@@ -425,34 +412,34 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
   if (missing.length > 0 || currentAge === null || retirementAge === null || form.cashKrw === null) return { status: 'incomplete', missing, ...problems }
 
   const surplus = form.assets.find((a) => a.id === form.surplusAssetId && a.kind === 'investment')
-  return {
-    status: 'ready',
-    ...problems,
-    scenarios,
-    plan: {
-      kind: 'life-plan',
-      schemaVersion: 1,
-      asOf,
-      currentAge,
-      currentAgeMonths: form.currentAgeMonths,
-      endAge,
-      retirementAge,
-      inflationPct: form.inflationPct,
-      returnAdjustPct: form.returnAdjustPct,
-      successThresholdPct: form.successThresholdPct,
-      fiMultiple: form.fiMultiple,
-      cash: { amountKrw: form.cashKrw, annualRatePct: form.cashRatePct },
-      assets,
-      ...(surplus ? { surplusAssetId: surplus.id } : {}),
-      ...(form.monthlyInvestmentKrw === null
-        ? {}
-        : { monthlyInvestment: { amountKrw: form.monthlyInvestmentKrw, ...(form.monthlyInvestmentGrowthPct === null ? {} : { growthPct: form.monthlyInvestmentGrowthPct }) } }),
-      incomes,
-      expenses,
-      ...taxOf(form.tax),
-      ...(form.stays.length === 0 ? {} : { housing: { stays: form.stays.map((stay, i) => stayOf(stay, i === 0)) } }),
-    },
-  }
+  // through JSON, so that what an item left empty is no key at all
+  const written = JSON.parse(
+    JSON.stringify({
+      plan: {
+        kind: 'life-plan',
+        schemaVersion: 1,
+        asOf,
+        currentAge,
+        currentAgeMonths: form.currentAgeMonths,
+        endAge,
+        retirementAge,
+        inflationPct: form.inflationPct,
+        returnAdjustPct: form.returnAdjustPct,
+        successThresholdPct: form.successThresholdPct,
+        fiMultiple: form.fiMultiple,
+        cash: { amountKrw: form.cashKrw, annualRatePct: form.cashRatePct },
+        assets,
+        surplusAssetId: surplus?.id,
+        monthlyInvestment: monthlyInvestmentItem(form),
+        incomes,
+        expenses,
+        tax: taxItem(form.tax),
+        housing: housingItem(form.stays),
+      },
+      scenarios,
+    }),
+  ) as { plan: LifePlan; scenarios: Scenario[] }
+  return { status: 'ready', ...problems, ...written }
 }
 
 /** The name of the home at a place in the list. */
@@ -460,18 +447,6 @@ export const stayName = (index: number): string => (index === 0 ? '지금 사는
 
 /** The field of a home inside a scenario's card. */
 export const stayKey = (stay: Pick<StayDraft, 'id'>, field: string): string => `stay.${stay.id}.${field}`
-
-/** The crash of a draft whose fields are filled in. */
-function crashOf({ crashKind, at, episode, fx, dropPct, months }: ScenarioDraft): NonNullable<Scenario['changes']['crash']> {
-  const when: AgeBound = at.mode === 'retirement' ? 'retirement' : at.age!
-  return crashKind === 'historical' ? { kind: 'historical', at: when, episode, fx } : { kind: 'custom', at: when, dropPct: dropPct!, months: months! }
-}
-
-/** `{}` when tax is off or a rate is missing (the plan is not built then). */
-function taxOf({ on, capitalGainsPct, deductionKrw, withholdingPct, pensionPct }: TaxDraft): { tax?: LifePlan['tax'] } {
-  if (!on || capitalGainsPct === null || deductionKrw === null || withholdingPct === null || pensionPct === null) return {}
-  return { tax: { capitalGainsPct, deductionKrw, withholdingPct, pensionPct } }
-}
 
 /** The first step that starts at `age`, for someone `months` old now (CONTRACT 10.5). */
 export const firstStepOf = (age: number, months: number): number => 12 * age - months + 1

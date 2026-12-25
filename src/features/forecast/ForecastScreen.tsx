@@ -27,8 +27,8 @@ import { buildPlan, failureKey, monthOf, moveToMonth, stayName, type ForecastFor
 import { isSaved } from './planSync'
 import { SaveBar } from './SaveBar'
 import { ScenarioPanel } from './ScenarioPanel'
-import { chartPoints, chartSeries, intervalText, logAxis, materialText, nothingToLower, probabilityText, BAND_KEYS, type ChartPoint, type ChartView, type LogAxis, type Scale, type Unit } from './resultModel'
-import { compactAmount } from '../../lib/format'
+import { chartPoints, chartSeries, intervalText, logAxis, materialText, nothingToLower, probabilityText, spyAnnualReturn, BAND_KEYS, type ChartPoint, type ChartView, type LogAxis, type Scale, type Unit } from './resultModel'
+import { compactAmount, sharePct } from '../../lib/format'
 import { EarliestAge, IndependencePanel, RetirementPanel } from './RetirementPanel'
 import { TaxPanel } from './TaxPanel'
 import { useForecast, type ForecastView } from './useForecast'
@@ -173,7 +173,7 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
           </button>
         </div>
         <div className="display__fixed" data-stale={view.stale}>
-          <Readout planState={planState} view={view} search={search} />
+          <Readout planState={planState} view={view} search={search} month={month} />
         </div>
         <div className="display__charts" data-stale={view.stale}>
           <div className="display__chartbar">
@@ -245,6 +245,7 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
             errors={errors}
             lab={lab}
             choices={choices}
+            crashRead={form.scenarios.length > 0 && view.last !== null && compared.last?.scenarios.some((s) => s.changes.crash) === true}
             accountImport={
               <AccountImport link={saved.link} visible={visible} form={form} planMonth={asOf} saved={isSaved(saved)} choices={choices} onChange={changeForm} onLogin={onLogin} onSessionEnded={recheck} />
             }
@@ -255,7 +256,18 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
       {sideBySide || panel === 'result' ? (
         <div className="lab-results" id="fc-panel-result" role={sideBySide ? undefined : 'tabpanel'} aria-labelledby={sideBySide ? undefined : 'fc-key-result'} data-testid="forecast-results">
           <div className="lab-results__in">
-            <Details last={view.last} points={points} unit={unit} search={search} searchStale={view.stale} theme={chartTheme} compared={form.scenarios.length > 0 ? compared : null} />
+            <Details
+              last={view.last}
+              points={points}
+              unit={unit}
+              search={search}
+              searchStale={view.stale}
+              theme={chartTheme}
+              compared={form.scenarios.length > 0 ? compared : null}
+              // the base plan itself has to be put right before anything is compared with it
+              baseBlocked={planState.status !== 'ready' || view.failure !== null || view.error !== null}
+              spyReturn={view.last ? spyAnnualReturn(data.dataset, view.last.result.material) : null}
+            />
           </div>
         </div>
       ) : null}
@@ -263,8 +275,10 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
   )
 }
 
-function Readout({ planState, view, search }: { planState: PlanState; view: ForecastView; search: SearchView }) {
+function Readout({ planState, view, search, month }: { planState: PlanState; view: ForecastView; search: SearchView; month: string }) {
   const last = view.last
+  // the figures and the chart's "지금" are of that month, which a phone on the results tab would not otherwise see
+  const since = last && last.plan.asOf !== month ? `${last.plan.asOf} 말 기준 · ` : ''
   const problem =
     view.error !== null ? (
       <p className="forecast-read__problem" role="alert" data-testid="forecast-error">
@@ -296,7 +310,12 @@ function Readout({ planState, view, search }: { planState: PlanState; view: Fore
             '“기대수익률 −2%p” 값은 기대수익률 조정에서 2를 더 빼고(초단기 국채 SGOV 제외) 같은 경로로 다시 계산한 것입니다.',
           ]}
         />
-        {view.computing && last ? <span className="read__period">계산하는 중</span> : last ? <span className="read__period">{last.plan.endAge}세까지</span> : null}
+        {last ? (
+          <span className="read__period" data-testid="forecast-period">
+            {since}
+            {view.computing ? '계산하는 중' : `${last.plan.endAge}세까지`}
+          </span>
+        ) : null}
       </div>
       {problem}
       {last ? (
@@ -330,6 +349,8 @@ const LIMITS = [
   '자료보다 나쁜 시장 환경은 만들지 못합니다. 30년이 넘는 경로에는 같은 달이 여러 번 나오고, 자료의 끝에서 처음으로 이어 뽑는 자리는 실제로 이어진 적이 없습니다.',
   '2000년대 초의 대체·합성 구간도 재료에 들어 있습니다. 2006년 이전 QLD는 합성이고 낙관적일 가능성이 높습니다.',
   '자료 기간의 평균 수익률과 원/달러의 평균 변화가 되풀이된다고 봅니다. 원화가 약해진 기간이면 그만큼 원화 수익률이 높게 나옵니다.',
+  // shown with tax off too: neither is a tax the switch leaves out
+  '금융소득종합과세와 건강보험료는 계산하지 않습니다. 지출 항목으로 직접 넣을 수 있습니다.',
   '12개월씩 끊어 뽑으므로 1년 넘게 이어진 하락은 통째로 되풀이되지 않습니다.',
   '−2%p 결과는 ETF의 수익률만 낮춥니다. 초단기 국채(SGOV), 고정 수익률, 현금은 낮추지 않으므로 비중이 크면 덜 나빠 보입니다.',
   '고정 수익률 자산과 현금은 오르내림이 없어 위험이 작게 보입니다.',
@@ -338,23 +359,42 @@ const LIMITS = [
   '경제적 자유의 25배는 미국의 30년 은퇴를 기준으로 한 어림값이라 이른 은퇴에는 낙관적입니다.',
 ]
 
+/** The assumption in one figure (CONTRACT 10.19). Without a result to take it from, it is stated with its period. */
+const spyText = (material: { firstMonth: string; lastMonth: string } | null, annual: number | null): string =>
+  material && annual !== null
+    ? `재료 기간(${material.firstMonth}~${material.lastMonth})의 SPY 성과(연 약 ${sharePct(annual, 1)}, 달러)가 되풀이된다고 가정하는 셈입니다.`
+    : 'SPY의 2000-02~2026-11 성과(연 약 8.1%, 달러)가 되풀이된다고 가정하는 셈입니다.'
+
 const METHOD = [
   '분배금은 받은 자산에 곧바로 재투자하고, 돈이 모자라면 팔아 씁니다. 리밸런싱은 월말에만 합니다.',
   '데이터가 갱신되면 뽑는 달이 달라져 같은 입력의 결과도 조금 바뀝니다.',
 ]
 
-function Details({ last, points, unit, search, searchStale, theme, compared }: { last: ForecastView['last']; points: readonly ChartPoint[]; unit: Unit; search: SearchView; searchStale: boolean; theme: ChartTheme; compared: ScenarioView | null }) {
+interface DetailsProps {
+  last: ForecastView['last']
+  points: readonly ChartPoint[]
+  unit: Unit
+  search: SearchView
+  searchStale: boolean
+  theme: ChartTheme
+  compared: ScenarioView | null
+  baseBlocked: boolean
+  spyReturn: number | null
+}
+
+function Details({ last, points, unit, search, searchStale, theme, compared, baseBlocked, spyReturn }: DetailsProps) {
   const result = last?.result ?? null
   const table = result ? forecastTable(points) : null
   // The tax panel states the assumption about cost beside the tax it affects, so it is not repeated here.
-  const warnings = result?.base.warnings.filter((w) => w.code !== 'cost_basis_assumed' || !result.base.main.tax) ?? []
+  // The list of limits already says what a fixed rate hides, so the engine's warning about it is not said twice.
+  const warnings = result?.base.warnings.filter((w) => w.code !== 'fixed_return' && (w.code !== 'cost_basis_assumed' || !result.base.main.tax)) ?? []
   return (
     <>
       {last && result ? (
         <>
           {/* first, so that a purchase the money does not reach is seen before anything else */}
           <HousingPanel result={result} plan={last.plan} unit={unit} />
-          {compared ? <ScenarioPanel view={compared} unit={unit} theme={theme} /> : null}
+          {compared ? <ScenarioPanel view={compared} unit={unit} theme={theme} baseBlocked={baseBlocked} searchFailed={search.error !== null} /> : null}
           <RetirementPanel search={{ ...search, stale: search.stale || searchStale }} theme={theme} />
           <IndependencePanel fi={result.base.main.fi} lowered={result.base.lowered.fi} plan={last.plan} />
           <CashflowPanels result={result} plan={last.plan} unit={unit} />
@@ -371,6 +411,7 @@ function Details({ last, points, unit, search, searchStale, theme, compared }: {
           {LIMITS.map((limit) => (
             <li key={limit}>{limit}</li>
           ))}
+          <li data-testid="forecast-spy">{spyText(result?.material ?? null, spyReturn)}</li>
         </ul>
         {last && !last.plan.tax ? <p className="note">세금 계산을 껐습니다. 결과는 세금을 내기 전 값입니다.</p> : null}
         {warnings.map((warning) => (

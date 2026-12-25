@@ -61,6 +61,29 @@ describe('the plan store', () => {
     expect(store.getState().form.currentAge).toBe(FULL_FORM.currentAge)
   })
 
+  it('has the engines forget the plan when a logout takes it off the screen, and not before', async () => {
+    const real = memory()
+    let loggedOut = false
+    const gateway: PlanGateway = {
+      getLifePlan: (signal) => (loggedOut ? Promise.reject(new GatewayError(401, 'SESSION_REQUIRED')) : real.getLifePlan(signal)),
+      putLifePlan: (base, plan, signal) => real.putLifePlan(base, plan, signal),
+      deleteLifePlan: (base, signal) => real.deleteLifePlan(base, signal),
+    }
+    const forget = vi.fn()
+    const store = createPlanStore(gateway, NOW, 1000, forget)
+    store.send({ type: 'check' })
+    await settle()
+    store.send({ type: 'replace', form: FULL_FORM, paths: [] })
+    store.send({ type: 'save' })
+    await settle()
+    expect(forget).not.toHaveBeenCalled()
+    loggedOut = true
+    store.send({ type: 'check' })
+    await settle()
+    expect(store.getState().wipes).toBe(1)
+    expect(forget).toHaveBeenCalledTimes(1)
+  })
+
   it('tells its subscribers, and only of changes', async () => {
     const store = createPlanStore(memory(), NOW)
     const listener = vi.fn()

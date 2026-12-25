@@ -2,14 +2,12 @@
 // Worker because it takes many times as long, and a search for a plan that is gone is cancelled. The last answer stays
 // up, marked stale, until the next one arrives.
 
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { getSearchClient } from '../../engine-client'
 import type { LifePlan, RetirementSearch } from '../../engine/forecastTypes'
 import type { Dataset } from '../../engine/types'
+import { answers, DEBOUNCE_MS, useDroppedOnWipe, type Asked } from './computed'
 import { FORECAST_OPTIONS } from './planModel'
-
-/** Long enough that a burst of keystrokes starts one search, short enough to go unnoticed beside the search itself. */
-const DEBOUNCE_MS = 300
 
 export interface Searched {
   main: RetirementSearch
@@ -28,13 +26,12 @@ export interface SearchView {
 
 interface State {
   last: Searched | null
-  answered: { key: string; dataset: Dataset } | null
+  answered: Asked | null
   /** The last failure, and the plan it was for: it says nothing about any other plan. */
   failed: { key: string; message: string } | null
-  wipes: number
 }
 
-const NOTHING: State = { last: null, answered: null, failed: null, wipes: 0 }
+const NOTHING: State = { last: null, answered: null, failed: null }
 
 /**
  * `plan` is the plan on screen, and `answered` says that the forecast has already answered it: a plan the engine refuses
@@ -42,12 +39,9 @@ const NOTHING: State = { last: null, answered: null, failed: null, wipes: 0 }
  * (planSync.ts): the ages found for it are dropped with it.
  */
 export function useRetirementSearch(dataset: Dataset, plan: LifePlan | null, answered: boolean, wipes = 0): SearchView {
-  const [kept, setState] = useState<State>(NOTHING)
-  // dropped during this render, as in useForecast
-  const state = kept.wipes === wipes ? kept : { ...NOTHING, wipes }
-  if (state !== kept) setState(state)
+  const [state, setState] = useDroppedOnWipe(wipes, NOTHING)
   const key = plan === null ? null : JSON.stringify(plan)
-  const current = key !== null && state.answered?.key === key && state.answered.dataset === dataset
+  const current = answers(state.answered, key, dataset)
   useEffect(() => {
     if (key === null || !answered || current) return
     let live = true

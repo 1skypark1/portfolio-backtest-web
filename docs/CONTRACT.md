@@ -1249,31 +1249,21 @@ type ForecastFailureReason = 'invalid_dataset' | 'invalid_options' | 'unsupporte
   | 'insufficient_history' | 'null_gap' | 'crash_unavailable' | 'non_finite_result';
 ```
 
-부분 결과는 없다. 첫 위반 하나만 돌려준다. `path`는 그 값의 위치이고(아직 열지 않은 `kind` 값처럼 닫힌 것이 값이면 객체가 아니라 그 값이 있는 필드다: `assets[0].kind`, `assets[0].growth.kind`), `assets[1].growth.weights`처럼 점과 `[i]`로 쓴다. 옵션의 위반은 `options.paths`처럼 `options.`로 시작한다. 데이터 쪽 이유(`invalid_dataset`, `insufficient_history`, `null_gap`, `non_finite_result`)는 `null`이다.
+부분 결과는 없다. 첫 위반 하나만 돌려준다. `path`는 그 값의 위치이고(`kind`처럼 값이 틀린 것이면 객체가 아니라 그 값이 있는 필드다: `assets[0].kind`, `assets[0].growth.kind`), `assets[1].growth.weights`처럼 점과 `[i]`로 쓴다. 옵션의 위반은 `options.paths`처럼 `options.`로 시작한다. 데이터 쪽 이유(`invalid_dataset`, `insufficient_history`, `null_gap`, `non_finite_result`)는 `null`이다.
 
 판정 순서:
 
 1. 데이터셋(`invalid_dataset`).
 2. 옵션(`invalid_options`). `scenarioIds`가 `plan.scenarios`에 있는지는 4 뒤에 보고, 없으면 `invalid_options`에 `options.scenarioIds[i]`다.
 3. 버전. 인생 계획이 객체가 아니거나 `kind`가 다르거나 `schemaVersion`이 없거나 정수가 아니면 `invalid_plan`, 1이 아닌 정수면 `unsupported_version`이다.
-4. 기본 계획. **§10.2에 적힌 필드 순서로 깊이 우선**이다. 객체 하나에서는 선언된 필드를 차례로(없음, 형식, 범위, 관계 순), 그다음 선언에 없는 키를 입력 순서로 본다. 구현하지 않은 필드와 값은 그 필드의 차례에 `unsupported_field`다(아래 표).
+4. 기본 계획. **§10.2에 적힌 필드 순서로 깊이 우선**이다. 객체 하나에서는 선언된 필드를 차례로(없음, 형식, 범위, 관계 순), 그다음 선언에 없는 키를 입력 순서로 본다.
 5. 재료(`insufficient_history`, §10.5), 기본 계획이 쓰는 자산과 환율의 null(`null_gap`).
 6. 고른 시나리오를 `scenarioIds` 순서로: `changes`를 얹은 인생 계획을 4와 같이 검사하고(마지막에 `crash`), `null_gap`, `crash_unavailable`(역사 구간의 달이 재료에 없음. `path`는 `….crash.episode`)을 본다. `path`는 `scenarios[i].changes.`에 필드 경로를 붙인다. 위반한 필드가 `changes`에 없고 기본 계획에서 온 것이어도 같다.
 7. 계산 뒤 유한성(`non_finite_result`). 결과의 숫자에 NaN이나 무한대가 있으면 실패다. **돌려주는 결과에 든 숫자만** 본다(`tracePaths`의 기록도 결과에 든다). 백분위에 가려져 결과에 나오지 않는 경로의 상태는 보지 않는다.
 
 1~5의 실패는 전체의 실패다. 6과 7에서 시나리오 하나가 실패하면 그 시나리오의 자리에만 실패가 들어가고 나머지는 계산한다(§10.10). 기본 계획의 7은 전체의 실패다.
 
-구현이 끝나기 전의 범위. 티켓이 늘 때마다 그 줄이 열리고, 닫힌 키가 입력에 있으면 **값과 상관없이**(`false`, 빈 배열, `null`이어도) `unsupported_field`다. 옵션도 같고 `path`는 `options.scenarioIds`처럼 쓴다. 다 끝나면 이 이유는 나오지 않는다. 결과의 `fi`와 `purchaseShortfallPaths`는 여는 티켓 전에는 키가 없다. 결과의 `scenarios`는 처음부터 `[]`로 있다.
-
-| 티켓 | 여는 것 |
-|---|---|
-| #129 | 필수 필드 전부, `monthlyInvestment`, 모든 `kind`의 `incomes`와 `expenses`(`from`, `to`, `growthPct` 포함), `portfolio`로 굴리는 `investment` 하나까지, `surplusAssetId`, `tracePaths`. `fiMultiple`과 `successThresholdPct`는 검사만 한다 |
-| #131 | 여러 `assets`(둘째 항목부터 `assets[1]`), `pension`, `proxy`, `fixed` |
-| #132 | `retirementSearch`, 결과의 `fi` |
-| #133 | `tax`, `costBasisKrw`, 결과의 `tax` |
-| #134 | `scenarios`, `scenarioIds` |
-| #135 | `housing`, 결과의 `purchaseShortfallPaths` |
-| #136 | `cashflow` |
+§10의 필드와 값은 모두 받는다. `unsupported_field`는 구현 중에 아직 열지 않은 키를 거절하던 이유다. 타입에는 남아 있지만 엔진과 계산기는 내지 않는다(여는 순서는 §10 머리의 "구현 상태"). 결과의 `fi`, `purchaseShortfallPaths`, `scenarios`는 늘 있다(시나리오를 고르지 않으면 `scenarios`는 `[]`).
 
 값의 규칙(어긋나면 `invalid_plan`, 옵션이면 `invalid_options`):
 
@@ -1575,7 +1565,7 @@ interface YearFlows { incomeKrw: number; spendingKrw: number; loanKrw: number; h
 5. 세금이 없고 규칙이 `none`·`calendar`·`interval`이면, 시작 현금이나 `investment` 금액을 늘렸을 때 어느 경로도 어느 점에서도 쓸 수 있는 자산이 줄지 않고 실패가 빨라지지 않는다. 밴드 규칙과 세금에서는 판정 시점이 바뀔 수 있어 요구하지 않는다.
 6. `inflationPct`가 0이고 모든 인상률이 0이면 명목과 오늘 구매력이 같다.
 7. 세율과 `withholdingPct`가 모두 0인 `tax`는 `tax`가 없는 것과 금액이 같다.
-8. 물가와 모든 인상률이 0이고, 걸음 `s'`에 시작하거나(`step(from) = s'`) 끝나는(`step(to) = s'`) 지출 항목이 없고 마지막 상환이 걸음 `s' − 1`인 대출이 없으면 `U(s') = U(s' − 1)`이다(`s' − 1 > s`). 이사가 경제적 자유의 기준을 한 달만 낮추지 않는다(#135가 시험으로 옮긴다).
+8. 물가와 모든 인상률이 0이고, 걸음 `s'`에 시작하거나(`step(from) = s'`) 끝나는(`step(to) = s'`) 지출 항목이 없고 마지막 상환이 걸음 `s' − 1`인 대출이 없으면 `U(s') = U(s' − 1)`이다(`s' − 1 > s`). 이사가 경제적 자유의 기준을 한 달만 낮추지 않는다(`crates/pbl-engine/tests/forecast_housing.rs`가 모든 이사 나이에서 경로 절반이 처음 닿는 점(`p50Step`)을 장부의 기준과 맞댄다).
 
 ### 10.18 해석 확정
 
@@ -1596,7 +1586,7 @@ interface YearFlows { incomeKrw: number; spendingKrw: number; loanKrw: number; h
 8. **`path`의 끝.** 없는 필드는 그 필드의 경로, 배열 원소의 위반(형식, 범위, 중복)은 `[i]`(중복은 뒤의 것), 개수의 위반은 배열의 경로다. 배열은 개수를 먼저, 그다음 원소를 앞에서부터 하나씩 형식·범위·중복 순으로 본다. `id`가 겹치면 뒤 항목의 `…[i].id`다. 인생 계획이 객체가 아니면 빈 문자열, 옵션이 객체가 아니면 `options`다.
 9. **시나리오의 번호.** `path`의 `scenarios[i]`에서 `i`는 `plan.scenarios`의 번호다. `scenarioIds`의 번호가 아니다.
 10. **`changes`의 모르는 키**는 인생 계획의 모든 필드와 `crash` 다음에 본다.
-11. **갈래가 있는 타입**(`AssetItem`, `Growth`, `Stay`, `Crash`)은 그 `kind`가 갖는 필드를 선언된 순서로 본다. 다른 갈래의 필드는 모르는 키로 보아 맨 뒤에 `invalid_plan`으로 거절한다. 그 필드를 여는 티켓이 아직이어도 같다(`investment`의 `accessAge`).
+11. **갈래가 있는 타입**(`AssetItem`, `Growth`, `Stay`, `Crash`)은 그 `kind`가 갖는 필드를 선언된 순서로 본다. 다른 갈래의 필드는 모르는 키로 보아 맨 뒤에 `invalid_plan`으로 거절한다. 예: `investment`의 `accessAge`.
 
 결과의 모양:
 
@@ -1607,7 +1597,7 @@ interface YearFlows { incomeKrw: number; spendingKrw: number; loanKrw: number; h
 
 14. **빈 `bounds`.** `bounds_unused`는 §4 해석 확정 12.2처럼 `minPct`나 `maxPct`가 하나라도 있을 때만 낸다. `bounds: {}`와 `{"SPY": {}}`는 경고가 없다.
 15. **유한성 검사의 범위.** 돌려주는 결과에 든 숫자(행의 `priceLevel`과 백분위, `steps`의 값)만 본다. 결과에 나오지 않는 경로 상태는 보지 않는다. 하나라도 유한하지 않으면 `non_finite_result`다.
-16. **아직 열지 않은 `kind` 값**의 `unsupported_field`는 `….kind`의 경로다. 그 항목의 뒤 필드는 보지 않는다. #129에서 `pension`, `proxy`, `fixed`와 둘째 `assets` 항목(`assets[1]`)에 쓴 규칙이고, #131이 열면서 지금은 해당하는 값이 없다.
+16. (지난 규칙) **아직 열지 않은 `kind` 값**의 `unsupported_field`는 `….kind`의 경로다. 그 항목의 뒤 필드는 보지 않는다. #129에서 `pension`, `proxy`, `fixed`와 둘째 `assets` 항목(`assets[1]`)에 쓴 규칙이고, #131이 열면서 지금은 해당하는 값이 없다.
 17. **기본 `surplusAssetId`.** 없고 `investment` 항목도 없으면 남는 돈은 모두 현금이다.
 
 18~19는 여러 항목(#131)에서 정했다.

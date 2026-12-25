@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use super::input::{AgeBound, Growth, Plan};
 use super::material::Factors;
-use super::simulate::{Timeline, bound_step};
+use super::simulate::{Timeline, bound_step, month_label};
 use super::stats;
 
 /// One of the next twelve months. The dividends are one entry per investment item, `None` where they are unknown.
@@ -74,12 +74,7 @@ fn spending(timeline: &Timeline, t: usize) -> f64 {
 }
 
 /// The next `min(12, T)` months: the planned amounts, and the latest year of distributions paid on point 0's holdings.
-pub fn next12(
-    plan: &Plan,
-    timeline: &Timeline,
-    factors: &Factors<'_>,
-    month_label: impl Fn(i64) -> String,
-) -> Vec<NextMonth> {
+pub fn next12(plan: &Plan, timeline: &Timeline, factors: &Factors<'_>) -> Vec<NextMonth> {
     (1..=timeline.steps.min(12))
         .map(|t| {
             let calendar = (plan.as_of + t as i64).rem_euclid(12);

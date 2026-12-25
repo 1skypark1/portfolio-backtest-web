@@ -85,30 +85,6 @@ export function blankFields(stay: StayDraft, first: boolean): StayField[] {
   return needed.filter((field) => stay[field] === null)
 }
 
-/** The home of a draft that has no blank field. */
-export function stayOf(stay: StayDraft, first: boolean): Stay {
-  const from = first ? {} : { from: stay.from! }
-  if (stay.kind === 'own') {
-    return {
-      kind: 'own',
-      ...from,
-      priceKrw: stay.priceKrw!,
-      ...(stay.priceGrowthPct === null ? {} : { priceGrowthPct: stay.priceGrowthPct }),
-      // a home already lived in was paid for before the plan
-      acquisitionCostPct: first ? 0 : stay.acquisitionCostPct!,
-      holdingCostPct: stay.holdingCostPct!,
-      ...(stay.hasLoan ? { loan: { amountKrw: stay.loanKrw!, annualRatePct: stay.loanRatePct!, months: stay.loanMonths! } } : {}),
-    }
-  }
-  return {
-    kind: stay.kind,
-    ...from,
-    depositKrw: stay.depositKrw!,
-    monthlyRentKrw: stay.kind === 'jeonse' ? 0 : stay.monthlyRentKrw!,
-    ...(stay.growthPct === null ? {} : { growthPct: stay.growthPct }),
-  }
-}
-
 /** One home in a few words, for the comparison of a scenario with the base plan. */
 export function stayText(stay: Stay): string {
   const when = stay.from === undefined ? '지금' : `${stay.from}세부터`

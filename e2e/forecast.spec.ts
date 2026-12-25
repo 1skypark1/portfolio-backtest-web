@@ -253,7 +253,7 @@ for (const viewport of [{ width: 320, height: 700 }, { width: 390, height: 844 }
     await addEverything(page)
     await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
     await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
-    await expect(page.getByTestId('fc-asset-a3-warning')).toContainText('위험이 작게')
+    await expect(page.getByTestId('fc-asset-a3-warning')).toContainText('「재료와 한계」')
     await expect(page.getByTestId('fc-asset-a4-warning')).toContainText('대체 가정')
     // The pinned display leaves the input pane room for at least a field.
     const room = await page.evaluate(() => document.querySelector('[data-testid="forecast"] .panels')!.clientHeight)
@@ -261,9 +261,9 @@ for (const viewport of [{ width: 320, height: 700 }, { width: 390, height: 844 }
     expect(await overflowOffenders(page), 'input panel').toEqual([])
 
     await page.locator('#fc-key-result').click()
-    await expect(page.getByTestId('forecast-limits')).toContainText('고정 수익률')
+    await expect(page.getByTestId('forecast-limits')).toContainText('위험이 작게')
     await expect(page.getByTestId('forecast-limits')).toContainText('대체 가정')
-    await expect(page.getByTestId('forecast-tax')).toContainText('건강보험료')
+    await expect(page.getByTestId('forecast-limits')).toContainText('건강보험료')
     expect(await overflowOffenders(page), 'result panel').toEqual([])
     await page.locator('#fc-key-input').click()
 
@@ -586,7 +586,7 @@ test('shows the tax paid as an estimate, says what it assumed, and drops it all 
   await expect(page.getByTestId('fc-tax-pension')).toHaveValue('5.5')
   const tax = page.getByTestId('forecast-tax')
   await expect(tax).toContainText('낸 세금(추정, 오늘 구매력)')
-  await expect(tax).toContainText('금융소득종합과세와 건강보험료')
+  await expect(page.getByTestId('forecast-limits')).toContainText('금융소득종합과세와 건강보험료')
   await expect(tax).toContainText('실험실')
   await expect(page.getByTestId('forecast-tax-basis')).toContainText('취득가를 적지 않은')
   const assumed = await page.getByTestId('forecast-success').textContent()

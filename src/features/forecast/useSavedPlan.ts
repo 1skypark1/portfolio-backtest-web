@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { GatewayError, httpGateway, type Gateway } from '../../api/gateway'
+import { forgetComputations } from './computed'
 import { monthOf } from './planModel'
 import { initialState, step, type Request, type SyncEvent, type SyncState } from './planSync'
 
@@ -17,14 +18,18 @@ export interface PlanStore {
   send(event: SyncEvent): void
 }
 
-export function createPlanStore(gateway: PlanGateway, now: () => Date = () => new Date(), timeoutMs = ANSWER_TIMEOUT_MS): PlanStore {
+/** `forget` ends what still holds the plan when it is taken off the screen: it goes with the store, not with one screen. */
+export function createPlanStore(gateway: PlanGateway, now: () => Date = () => new Date(), timeoutMs = ANSWER_TIMEOUT_MS, forget: () => void = forgetComputations): PlanStore {
   let state = initialState(monthOf(now()))
   const listeners = new Set<() => void>()
 
   const apply = (event: SyncEvent): void => {
     const [next, request] = step(state, event)
     if (next !== state) {
+      // before anyone is told, so that nothing asked for the old plan outlives this step
+      const wiped = next.wipes !== state.wipes
       state = next
+      if (wiped) forget()
       listeners.forEach((listener) => listener())
     }
     if (request) void run(request)
