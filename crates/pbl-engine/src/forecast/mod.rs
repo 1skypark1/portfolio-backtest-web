@@ -8,6 +8,7 @@ use serde::Serialize;
 use crate::dataset::PreparedDataset;
 
 mod cashflow;
+mod housing;
 mod input;
 mod material;
 mod simulate;
@@ -183,6 +184,9 @@ pub struct RunTax {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Run {
     pub success: Probability,
+    /// Paths that ran out of money in a step that buys a home (10.9).
+    #[serde(rename = "purchaseShortfallPaths")]
+    pub purchase_shortfall_paths: usize,
     pub rows: Vec<Row>,
     pub fi: FinancialIndependence,
     /// Only when the plan has `tax`.

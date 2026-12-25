@@ -10,6 +10,7 @@ use pbl_core::schedule::calendar_due;
 use pbl_core::target::{moves_nothing, post_trade_weights};
 
 use super::cashflow::{self, StepFlows, Years};
+use super::housing;
 use super::input::{AgeBound, CrashKind, Flow, Growth, Item, Options, Plan, Tax};
 use super::material::{Factors, block_start};
 use super::{
@@ -33,7 +34,13 @@ pub struct Timeline {
     /// `t_R`: the step that starts the retirement, `T + 1` without one.
     pub retirement: usize,
     pub price_level: Vec<f64>,
+    /// The income items of each step, and the expense items.
     pub income: Vec<f64>,
+    pub spending: Vec<f64>,
+    pub housing: housing::Schedule,
+    /// `I`: the income items, deposits returned and what a sale leaves.
+    pub inflow: Vec<f64>,
+    /// `O`: the expense items, what the home costs and what moving in or out takes.
     pub outflow: Vec<f64>,
     /// The most that goes into the investment item; infinite without `monthlyInvestment`.
     invest_cap: Vec<f64>,
@@ -48,7 +55,7 @@ pub struct Timeline {
 }
 
 /// Nominal multiple at point `t` of an amount typed in today's money.
-fn growth_at(annual_pct: f64, t: usize) -> f64 {
+pub fn growth_at(annual_pct: f64, t: usize) -> f64 {
     (1.0 + annual_pct / 100.0).powf(t as f64 / 12.0)
 }
 
@@ -82,11 +89,15 @@ fn flows_in(plan: &Plan, flows: &[Flow], t: usize, retirement: i64) -> f64 {
 }
 
 /// What the investments must be worth at each point `0 ..= T - 1` to count as independent: the multiple of a year of what
-/// the next step would cost if the retirement started there (10.13). `None` where that is nothing.
-fn independence_targets(plan: &Plan, steps: usize) -> Vec<Option<f64>> {
-    (0..steps)
+/// the next step would cost if the retirement started there (10.13): its expense items and what the home costs that month
+/// (nothing one-off). `None` where that is nothing.
+fn independence_targets(plan: &Plan, timeline: &Timeline) -> Vec<Option<f64>> {
+    (0..timeline.steps)
         .map(|t| {
-            let need = flows_in(plan, &plan.expenses, t + 1, t as i64 + 1);
+            let need = timeline.housing.monthly(t + 1).into_iter().fold(
+                flows_in(plan, &plan.expenses, t + 1, t as i64 + 1),
+                |sum, x| sum + x,
+            );
             (need > 0.0).then_some(plan.fi_multiple * 12.0 * need * (1.0 - 1e-12))
         })
         .collect()
@@ -102,14 +113,31 @@ impl Timeline {
                 .map(|t| if t == 0 { 0.0 } else { f(t) })
                 .collect()
         };
+        let income = moving(&|t| flows_in(plan, &plan.incomes, t, retirement));
+        let spending = moving(&|t| flows_in(plan, &plan.expenses, t, retirement));
+        let homes = housing::Schedule::new(plan, steps);
+        // In the order of 10.6 steps 2 and 3.
+        let inflow = moving(&|t| income[t] + homes.deposit_returned[t] + homes.sold[t].max(0.0));
+        let outflow = moving(&|t| {
+            spending[t]
+                + homes.rent[t]
+                + homes.upkeep[t]
+                + homes.repayment[t]
+                + homes.deposit_paid[t]
+                + homes.bought[t]
+                + (-homes.sold[t]).max(0.0)
+        });
         Timeline {
             steps,
             retirement: retirement as usize,
             price_level: (0..=steps)
                 .map(|t| growth_at(plan.inflation_pct, t))
                 .collect(),
-            income: moving(&|t| flows_in(plan, &plan.incomes, t, retirement)),
-            outflow: moving(&|t| flows_in(plan, &plan.expenses, t, retirement)),
+            income,
+            spending,
+            housing: homes,
+            inflow,
+            outflow,
             invest_cap: moving(&|t| {
                 plan.monthly_investment.as_ref().map_or(f64::INFINITY, |c| {
                     c.amount * growth_at(c.growth_pct.unwrap_or(plan.inflation_pct), t)
@@ -600,7 +628,7 @@ impl State {
         self.year_gain = source.year_gain;
     }
 
-    /// Point `t` can spend what the next step may take out.
+    /// Point `t` of a path that has not failed: it can spend what the next step may take out.
     fn point(&self, plan: &Plan, timeline: &Timeline, t: usize) -> Point {
         let mut now = Point {
             spendable: self.cash,
@@ -625,6 +653,8 @@ impl State {
                 now.principal += holding.principal;
             }
         }
+        // The home is in the net worth only (10.9 item 7).
+        now.net_worth += timeline.housing.equity[t];
         now
     }
 }
@@ -829,7 +859,7 @@ impl<'a> Market<'a> {
             }
         }
         // 2. Income, and the employer's pension money, which does not pass through it.
-        let (income, outflow) = (timeline.income[t], timeline.outflow[t]);
+        let (income, outflow) = (timeline.inflow[t], timeline.outflow[t]);
         for ((item, holding), amounts) in plan
             .assets
             .iter()
@@ -1005,7 +1035,8 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
     let wanted = options.trace_paths.as_deref().unwrap_or(&[]);
     let mut traces: Vec<Option<Trace>> = wanted.iter().map(|_| None).collect();
     let mut successes = 0;
-    let targets = independence_targets(plan, timeline.steps);
+    let targets = independence_targets(plan, timeline);
+    let mut shortfalls = 0;
     // How many paths first reach the target at each point.
     let mut reached = vec![0; targets.len()];
     // Every path's tax over all its steps: nominal, and in today's money (each step divided by its price level).
@@ -1027,8 +1058,14 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
                       row: Option<usize>,
                       flows: (f64, f64),
                       tax: f64,
-                      state: &State| {
-            let now = state.point(plan, timeline, t);
+                      state: &State,
+                      failed: bool| {
+            // A failed path holds nothing, the home included (10.6 step 6).
+            let now = if failed {
+                Point::default()
+            } else {
+                state.point(plan, timeline, t)
+            };
             steps.push(TraceStep {
                 step: t,
                 material: row.map(|r| factors.labels[market.source[r]].clone()),
@@ -1069,7 +1106,7 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
         };
         keep(&mut rows, 0, state.point(plan, timeline, 0), false);
         if trace_at.is_some() {
-            record(&mut steps, 0, None, (0.0, 0.0), 0.0, &state);
+            record(&mut steps, 0, None, (0.0, 0.0), 0.0, &state, false);
         }
 
         for t in 1..=timeline.steps {
@@ -1096,11 +1133,25 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
             }
             if failed {
                 failed_step = Some(t);
+                shortfalls += usize::from(timeline.housing.purchase[t]);
             }
-            keep(&mut rows, t, state.point(plan, timeline, t), failed);
+            let now = if failed {
+                Point::default()
+            } else {
+                state.point(plan, timeline, t)
+            };
+            keep(&mut rows, t, now, failed);
             if trace_at.is_some() {
-                let flows = (timeline.income[t], timeline.outflow[t]);
-                record(&mut steps, t, Some(row), flows, paid.total(), &state);
+                let flows = (timeline.inflow[t], timeline.outflow[t]);
+                record(
+                    &mut steps,
+                    t,
+                    Some(row),
+                    flows,
+                    paid.total(),
+                    &state,
+                    failed,
+                );
             }
         }
         successes += usize::from(failed_step.is_none());
@@ -1154,6 +1205,7 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
     let arrival = |pct| arrival_step(&reached, pct, options.paths);
     Ok(Run {
         success: stats::probability(successes, options.paths),
+        purchase_shortfall_paths: shortfalls,
         rows,
         tax,
         fi: FinancialIndependence {

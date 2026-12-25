@@ -308,10 +308,10 @@ fn one_drawn_month_moves_every_asset_and_the_exchange_rate_together() {
 }
 
 #[test]
-fn what_later_tickets_open_is_refused_in_its_place() {
+fn nothing_is_left_that_is_not_computed() {
     let data = bumpy();
     let result = run(&data, &with(plan(), "/housing", json!(false)), &options());
-    assert_eq!(result["reason"], json!("unsupported_field"), "{result}");
+    assert_eq!(result["reason"], json!("invalid_plan"), "{result}");
     assert_eq!(result["path"], json!("housing"), "{result}");
 }
 
@@ -827,7 +827,23 @@ fn search_plans() -> Vec<(&'static str, Value)> {
         "/assets",
         json!([empty]),
     ));
+    // Homes (#135): rent with renewals, a purchase whose loan outlives the candidates' retirements, then a sale.
+    let homes = |plan: Value, price: u64| {
+        let mut plan = plan;
+        plan["housing"] = json!({ "stays": [
+            { "kind": "monthlyRent", "depositKrw": 100_000_000, "monthlyRentKrw": 800_000, "growthPct": 5 },
+            { "kind": "own", "from": 53, "priceKrw": price, "acquisitionCostPct": 2, "holdingCostPct": 0.3,
+              "loan": { "amountKrw": price / 2, "annualRatePct": 4, "months": 90 } },
+            { "kind": "jeonse", "from": 58, "depositKrw": 200_000_000, "monthlyRentKrw": 0 },
+        ] });
+        plan
+    };
+    let taxed_homes = homes(taxed_pensions.clone(), 500_000_000);
+    // A price most paths cannot raise at 53: broke at the purchase for every candidate that retires later.
+    let dear_home = homes(base(json!({ "kind": "none" }), true), 900_000_000);
     vec![
+        ("homes", taxed_homes),
+        ("dear-home", dear_home),
         ("empty-then-bought", empty_then_bought),
         ("taxed-pensions", taxed_pensions),
         ("taxed-rebalanced", taxed_rebalanced),
@@ -1120,14 +1136,19 @@ fn the_years_of_one_path_add_up_its_steps() {
             assert!(close(nominal("taxKrw"), sum("taxKrw")), "{name} {number}");
             taxed += usize::from(nominal("taxKrw") != 0.0);
             if held.len() == months && year["failedPaths"] == json!(0) {
+                // What comes in as deposits and sales, and goes out on them, is the one-off of housing (#135).
+                let net = nominal("spendingKrw") + nominal("loanKrw") + nominal("housingOneOffKrw")
+                    - nominal("incomeKrw");
                 assert!(
-                    close(nominal("incomeKrw"), sum("inflowKrw")),
+                    close(net, sum("outflowKrw") - sum("inflowKrw")),
                     "{name} {number}"
                 );
-                assert!(
-                    close(nominal("spendingKrw"), sum("outflowKrw")),
-                    "{name} {number}"
-                );
+                if plan.get("housing").is_none() {
+                    assert!(
+                        close(nominal("incomeKrw"), sum("inflowKrw")),
+                        "{name} {number}"
+                    );
+                }
             }
             first += months;
         }

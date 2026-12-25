@@ -68,6 +68,11 @@ fn investments_hold_etfs(plan: &Plan) -> impl Iterator<Item = bool> {
         .map(|item| matches!(item.growth, Growth::Mix { .. }))
 }
 
+/// The planned spending of step `t`: the expense items, the rent and the upkeep; the loan is shown apart (10.14).
+fn spending(timeline: &Timeline, t: usize) -> f64 {
+    timeline.spending[t] + timeline.housing.rent[t] + timeline.housing.upkeep[t]
+}
+
 /// The next `min(12, T)` months: the planned amounts, and the latest year of distributions paid on point 0's holdings.
 pub fn next12(
     plan: &Plan,
@@ -108,9 +113,9 @@ pub fn next12(
                 step: t,
                 month: month_label(plan.as_of + t as i64),
                 income_krw: timeline.income[t],
-                spending_krw: timeline.outflow[t],
-                loan_krw: 0.0,
-                housing_one_off_krw: 0.0,
+                spending_krw: spending(timeline, t),
+                loan_krw: timeline.housing.repayment[t],
+                housing_one_off_krw: timeline.housing.one_off(t),
                 dividends,
             }
         })
@@ -141,6 +146,8 @@ struct Year {
     /// Nominal, then in today's money (each step divided by its price level).
     income: [f64; 2],
     spending: [f64; 2],
+    loan: [f64; 2],
+    one_off: [f64; 2],
     marks: Vec<&'static str>,
     failed: usize,
     /// `[nominal, real]` of the dividends, withdrawals and tax of every path.
@@ -156,8 +163,8 @@ pub struct Years {
     path: Vec<[StepFlows; 2]>,
 }
 
-/// The steps that start the retirement and a pension (10.14 item 2, `marks`).
-fn mark_steps(plan: &Plan, timeline: &Timeline) -> [(&'static str, Vec<usize>); 2] {
+/// The steps that start the retirement and a pension or end a loan (10.14 item 2, `marks`).
+fn mark_steps(plan: &Plan, timeline: &Timeline) -> [(&'static str, Vec<usize>); 3] {
     let inside = |step: i64| (step >= 1 && step <= timeline.steps as i64).then_some(step as usize);
     let retirement = timeline.retirement as i64;
     let pension_incomes = plan
@@ -181,6 +188,7 @@ fn mark_steps(plan: &Plan, timeline: &Timeline) -> [(&'static str, Vec<usize>); 
                 .filter_map(inside)
                 .collect(),
         ),
+        ("loanEnd", timeline.housing.loan_ends.clone()),
     ]
 }
 
@@ -197,6 +205,8 @@ impl Years {
                     last: t,
                     income: [0.0; 2],
                     spending: [0.0; 2],
+                    loan: [0.0; 2],
+                    one_off: [0.0; 2],
                     marks: Vec::new(),
                     failed: 0,
                     values: Default::default(),
@@ -208,7 +218,9 @@ impl Years {
             current.last = t;
             for (k, level) in [1.0, timeline.price_level[t]].into_iter().enumerate() {
                 current.income[k] += timeline.income[t] / level;
-                current.spending[k] += timeline.outflow[t] / level;
+                current.spending[k] += spending(timeline, t) / level;
+                current.loan[k] += timeline.housing.repayment[t] / level;
+                current.one_off[k] += timeline.housing.one_off(t) / level;
             }
         }
         for (mark, steps) in mark_steps(plan, timeline) {
@@ -262,8 +274,8 @@ impl Years {
                     YearFlows {
                         income_krw: year.income[k],
                         spending_krw: year.spending[k],
-                        loan_krw: 0.0,
-                        housing_one_off_krw: 0.0,
+                        loan_krw: year.loan[k],
+                        housing_one_off_krw: year.one_off[k],
                         dividend_krw: (!unknown).then(|| stats::median(dividend)),
                         withdrawal_krw: stats::median(withdrawal),
                         tax_krw: stats::median(tax),

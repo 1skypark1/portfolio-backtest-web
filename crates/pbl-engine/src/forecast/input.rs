@@ -1,7 +1,6 @@
 //! Reads and checks the life plan and the options (CONTRACT 10.2, 10.4). Fields are read in the order 10.2 declares
 //! them, depth first, then keys that are not declared in input order, and the first violation is the only one returned.
-//! What a later ticket adds is refused as `unsupported_field` in its place. A scenario is the base plan with whole
-//! fields replaced (10.10), read the same way, with its crash read last.
+//! A scenario is the base plan with whole fields replaced (10.10), read the same way, with its crash read last.
 
 use serde_json::{Map, Value};
 
@@ -99,6 +98,39 @@ pub struct Tax {
     pub pension_rate: f64,
 }
 
+/// One home of `housing.stays`, lived in from `from` on; the first one has none and is lived in now.
+#[derive(Debug, Clone)]
+pub struct Stay {
+    pub from: Option<i64>,
+    pub home: Home,
+}
+
+/// Amounts are in today's money; `growth_pct` is nominal per year, and without it they follow inflation.
+#[derive(Debug, Clone)]
+pub enum Home {
+    /// `jeonse` (no monthly rent) or `monthlyRent`.
+    Rented {
+        deposit: f64,
+        rent: f64,
+        growth_pct: Option<f64>,
+    },
+    Owned {
+        price: f64,
+        growth_pct: Option<f64>,
+        acquisition_cost_pct: f64,
+        upkeep_pct: f64,
+        loan: Option<Loan>,
+    },
+}
+
+/// Repaid in equal monthly amounts.
+#[derive(Debug, Clone, Copy)]
+pub struct Loan {
+    pub amount: f64,
+    pub annual_rate_pct: f64,
+    pub months: usize,
+}
+
 #[derive(Debug, Clone)]
 pub struct Plan {
     /// `asOf` as `year * 12 + (month - 1)`.
@@ -123,6 +155,8 @@ pub struct Plan {
     pub expenses: Vec<Flow>,
     /// `None` computes no tax at all.
     pub tax: Option<Tax>,
+    /// The homes in the order they are lived in; empty without `housing`.
+    pub stays: Vec<Stay>,
     /// Every dataset asset with a positive weight, in the order the plan first names it.
     pub asset_ids: Vec<String>,
     /// What the plan adds to the base plan; the base plan's own list. Only a selected one is read further.
@@ -227,14 +261,6 @@ impl<'a, 'p> Object<'a, 'p> {
 
     fn refuse(self, key: &str, message: impl Into<String>) -> ForecastFailure {
         ForecastFailure::new(self.reason, Some(&self.at(key)), message)
-    }
-
-    fn closed(self, key: &str) -> ForecastFailure {
-        ForecastFailure::new(
-            Reason::UnsupportedField,
-            Some(&self.at(key)),
-            format!("아직 계산하지 않는 항목입니다: {}", self.at(key)),
-        )
     }
 
     fn required(self, key: &str) -> Checked<&'a Value> {
@@ -521,9 +547,11 @@ pub fn plan(value: &Value, dataset: &PreparedDataset) -> Checked<Plan> {
     let incomes = flows(o, "incomes", true)?;
     let expenses = flows(o, "expenses", false)?;
     let tax = map.get("tax").map(|value| read_tax(o, value)).transpose()?;
-    if map.contains_key("housing") {
-        return Err(o.closed("housing"));
-    }
+    let stays = map
+        .get("housing")
+        .map(|value| read_housing(o, value, current_age, end_age))
+        .transpose()?
+        .unwrap_or_default();
     let scenarios = map
         .get("scenarios")
         .map(|value| read_scenarios(o, value))
@@ -568,9 +596,138 @@ pub fn plan(value: &Value, dataset: &PreparedDataset) -> Checked<Plan> {
         incomes,
         expenses,
         tax,
+        stays,
         asset_ids,
         scenarios,
         crash: None,
+    })
+}
+
+/// `housing.stays`: one to ten homes in the order they are lived in (10.2, 10.4).
+fn read_housing<'a>(
+    plan: Object<'a, '_>,
+    value: &'a Value,
+    current_age: i64,
+    end_age: i64,
+) -> Checked<Vec<Stay>> {
+    let (map, path) = plan.child("housing", value)?;
+    let housing = Object {
+        map,
+        path: &path,
+        ..plan
+    };
+    let items = housing.array("stays", housing.required("stays")?, 10)?;
+    if items.is_empty() {
+        return Err(housing.refuse("stays", "사는 곳이 하나 이상 있어야 합니다."));
+    }
+    let mut stays: Vec<Stay> = Vec::with_capacity(items.len());
+    for (i, value) in items.iter().enumerate() {
+        let (map, path) = housing.child(&format!("stays[{i}]"), value)?;
+        let item = Object {
+            map,
+            path: &path,
+            ..plan
+        };
+        let previous = stays.last().and_then(|stay| stay.from);
+        stays.push(read_stay(item, i == 0, previous, current_age, end_age)?);
+    }
+    housing.no_others(&["stays"])?;
+    Ok(stays)
+}
+
+fn read_stay<'a>(
+    stay: Object<'a, '_>,
+    first: bool,
+    previous: Option<i64>,
+    current_age: i64,
+    end_age: i64,
+) -> Checked<Stay> {
+    let kind = stay.text("kind")?;
+    if !["jeonse", "monthlyRent", "own"].contains(&kind) {
+        return Err(stay.refuse(
+            "kind",
+            "kind는 jeonse, monthlyRent, own 중 하나여야 합니다.",
+        ));
+    }
+    let from = if first {
+        if stay.map.contains_key("from") {
+            return Err(stay.refuse("from", "지금 사는 곳에는 시작하는 나이를 적지 않습니다."));
+        }
+        None
+    } else {
+        let from = stay.integer_field("from", current_age as f64, (end_age - 1) as f64)?;
+        if previous.is_some_and(|previous| from <= previous) {
+            return Err(stay.refuse("from", "이사하는 나이는 앞의 것보다 커야 합니다."));
+        }
+        Some(from)
+    };
+    let home = if kind == "own" {
+        let price = stay.field("priceKrw", 0.0, MAX_AMOUNT)?;
+        let growth_pct = stay.optional("priceGrowthPct", -50.0, 50.0)?;
+        let acquisition_cost_pct = stay.field("acquisitionCostPct", 0.0, 100.0)?;
+        if first && acquisition_cost_pct != 0.0 {
+            return Err(stay.refuse(
+                "acquisitionCostPct",
+                "이미 사는 집은 취득 부대비용이 0이어야 합니다.",
+            ));
+        }
+        let upkeep_pct = stay.field("holdingCostPct", 0.0, 100.0)?;
+        let loan = stay
+            .map
+            .get("loan")
+            .map(|value| read_loan(stay, value, price))
+            .transpose()?;
+        stay.no_others(&[
+            "kind",
+            "from",
+            "priceKrw",
+            "priceGrowthPct",
+            "acquisitionCostPct",
+            "holdingCostPct",
+            "loan",
+        ])?;
+        Home::Owned {
+            price,
+            growth_pct,
+            acquisition_cost_pct,
+            upkeep_pct,
+            loan,
+        }
+    } else {
+        let deposit = stay.field("depositKrw", 0.0, MAX_AMOUNT)?;
+        let rent = stay.field("monthlyRentKrw", 0.0, MAX_AMOUNT)?;
+        if kind == "jeonse" && rent != 0.0 {
+            return Err(stay.refuse("monthlyRentKrw", "전세의 월세는 0이어야 합니다."));
+        }
+        let growth_pct = stay.optional("growthPct", -50.0, 50.0)?;
+        stay.no_others(&["kind", "from", "depositKrw", "monthlyRentKrw", "growthPct"])?;
+        Home::Rented {
+            deposit,
+            rent,
+            growth_pct,
+        }
+    };
+    Ok(Stay { from, home })
+}
+
+fn read_loan<'a>(stay: Object<'a, '_>, value: &'a Value, price: f64) -> Checked<Loan> {
+    let (map, path) = stay.child("loan", value)?;
+    let loan = Object {
+        map,
+        path: &path,
+        ..stay
+    };
+    let amount = loan.field("amountKrw", 0.0, MAX_AMOUNT)?;
+    if amount > price {
+        return Err(loan.refuse("amountKrw", "대출은 집값보다 클 수 없습니다."));
+    }
+    let annual_rate_pct = loan.field("annualRatePct", 0.0, 50.0)?;
+    let months = loan.integer_field("months", 1.0, 600.0)? as usize;
+    loan.no_others(&["amountKrw", "annualRatePct", "months"])?;
+    Ok(Loan {
+        amount,
+        annual_rate_pct,
+        months,
     })
 }
 
