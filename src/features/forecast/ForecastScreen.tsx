@@ -23,7 +23,7 @@ import { CashflowPanels } from './CashflowPanels'
 import { ForecastChart, forecastTable } from './ForecastChart'
 import { Inputs, type FieldErrors } from './ForecastInputs'
 import { HousingPanel } from './HousingPanel'
-import { buildPlan, failureKey, monthOf, moveToMonth, type ForecastForm, type PlanState } from './planModel'
+import { buildPlan, failureKey, monthOf, moveToMonth, stayName, type ForecastForm, type PlanState } from './planModel'
 import { isSaved } from './planSync'
 import { SaveBar } from './SaveBar'
 import { ScenarioPanel } from './ScenarioPanel'
@@ -133,7 +133,10 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
     scenario: (id) => {
       const at = compared.last?.scenarios.findIndex((s) => s.id === id) ?? -1
       const outcome = at < 0 || compared.stale ? undefined : compared.last!.result.scenarios[at]
-      return outcome?.status === 'failure' ? outcome.message : null
+      if (outcome?.status !== 'failure') return null
+      // a scenario has up to ten homes: the message alone does not say which one
+      const home = /housing\.stays\[(\d+)\]/.exec(outcome.path ?? '')
+      return home ? `${stayName(Number(home[1]))}: ${outcome.message}` : outcome.message
     },
     forget: (prefix) => setTouched((previous) => new Set([...previous].filter((key) => !key.startsWith(prefix)))),
   }
@@ -227,6 +230,11 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
               <button type="button" className="btn" data-testid="fc-asof-move" onClick={() => send({ type: 'edit', update: (f) => moveToMonth(f, month) })}>
                 이번 달 기준으로 바꾸기(나이만 옮깁니다)
               </button>
+              {form.stays.length > 0 || form.scenarios.some((s) => s.stays !== null) ? (
+                <p className="note" data-testid="forecast-asof-homes">
+                  이사하는 나이와 대출의 남은 잔액·개월은 옮기지 않습니다. 이미 한 이사와 갚은 대출은 직접 고치세요.
+                </p>
+              ) : null}
             </section>
           ) : null}
           <Inputs

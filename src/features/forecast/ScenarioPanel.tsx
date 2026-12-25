@@ -17,10 +17,10 @@ import { ageDifferenceText, amountDifferenceText, betterThanBaseNotice, crashTex
 import type { ScenarioView } from './useScenarios'
 
 const HELP = [
-  '기본 계획과 모든 시나리오는 같은 미래 경로를 씁니다. 거주 방식을 바꾼 시나리오는 사는 곳만 다릅니다. 폭락은 정한 나이의 달부터 그 기간의 달을 덮어쓰고, 그 앞뒤는 기본 계획과 같습니다.',
+  '기본 계획과 모든 시나리오는 같은 미래 경로를 씁니다. 폭락은 정한 나이의 달부터 그 기간의 달을 덮어쓰고, 그 앞뒤는 기본 계획과 같습니다.',
   '역사 구간은 그 기간의 실제 월간 수익률과 분배를 모든 ETF(초단기 국채 SGOV 포함)에 씁니다. 기대수익률 조정은 그 달에 걸지 않습니다. 환율을 “변화 없음”으로 두면 그 달의 원/달러 변화를 뺍니다.',
   '직접 정한 하락률은 원화 총수익 기준이고 환율을 더하지 않습니다. 초단기 국채(SGOV), 고정 수익률 자산, 현금에는 적용하지 않습니다.',
-  '기본 계획에서 바꾼 것만 담으므로 기본 계획을 고치면 시나리오도 따라옵니다.',
+  '기본 계획에서 바꾼 것만 담으므로 기본 계획을 고치면 시나리오도 따라옵니다. 거주 방식을 바꾼 시나리오의 사는 곳은 따라오지 않습니다.',
 ]
 
 const CONDITION = '폭락 시나리오는 “그 시점에 반드시 온다면”이라는 조건입니다. 기본 계획의 미래 경로에도 폭락이 이미 들어 있습니다.'
@@ -64,7 +64,7 @@ export function ScenarioPanel({ view, unit, theme }: { view: ScenarioView; unit:
       ) : null}
       {view.none ? (
         <p className="note" role="status" data-testid="forecast-scenarios-incomplete">
-          값을 다 적은 시나리오가 없습니다. 입력 화면의 시나리오를 마저 적으면 비교합니다.
+          비교할 시나리오가 없습니다. 입력 화면에서 시나리오의 값을 마저 적거나 바꿀 것을 켜면 비교합니다.
         </p>
       ) : last ? (
         <Comparison view={view} unit={unit} theme={theme} />

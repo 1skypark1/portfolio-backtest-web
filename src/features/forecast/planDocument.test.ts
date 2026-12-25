@@ -106,7 +106,6 @@ describe('what is not opened (10.16 4 and 5)', () => {
     ['a field of the other kind of home', (d: Record<string, any>) => (d.housing.stays[0].priceKrw = 3), ['housing.stays[0]']],
     ['more homes than the engine takes', (d: Record<string, any>) => (d.housing.stays = Array(11).fill(d.housing.stays[0])), ['housing.stays']],
     ['a scenario that changes more than a crash', (d: Record<string, any>) => (d.scenarios[0].changes.retirementAge = 60), ['scenarios[0].changes']],
-    ['a scenario that changes nothing', (d: Record<string, any>) => (d.scenarios[1].changes = {}), ['scenarios[1].changes']],
     ['an unknown key in a scenario', (d: Record<string, any>) => (d.scenarios[0]['secret 9'] = 1), ['scenarios[0]']],
     ['a field of the other kind of crash', (d: Record<string, any>) => (d.scenarios[0].changes.crash.months = 3), ['scenarios[0].changes.crash']],
     ['changes that cannot be read', (d: Record<string, any>) => (d.scenarios[0].changes = null), ['scenarios[0].changes']],

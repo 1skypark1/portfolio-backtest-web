@@ -2,6 +2,7 @@
 // scenario is edited the way the plan is.
 
 import { NumberField, SelectField, Switch } from '../../components/controls'
+import type { FieldErrors } from './ForecastInputs'
 import { FIELD_LABEL, HOME_KINDS, MAX_STAYS, newStay, type StayDraft, type StayField } from './housingModel'
 import { stayName } from './planModel'
 
@@ -9,16 +10,13 @@ export const HOUSING_HELP = [
   '월세, 대출 상환, 보유비용은 여기에만 적습니다. 지출 항목에도 적으면 두 번 셉니다.',
   '전세와 월세의 보증금은 묶여 있다가 이사하는 달에 돌아옵니다. 계약은 2년마다 갱신하고, 인상률을 비우면 물가와 같이 오릅니다.',
   '집값은 오늘 금액으로 적고, 상승률을 비우면 물가와 같이 오릅니다. 대출은 원리금균등이고 갚는 금액은 오르지 않습니다.',
+  '집을 사는 달에는 집값과 부대비용에서 대출을 뺀 돈을 냅니다. 대출액은 그때까지 집값과 같은 비율로 커집니다.',
   '이사하는 달에는 옛 집의 월세·상환·보유비용을 내고, 새 집의 것은 다음 달부터 냅니다. 자가에서 이사하면 그 집을 팔아 남은 대출을 갚습니다.',
   '주거비가 없는 곳(부모 집처럼)은 보증금과 월세가 0원인 월세로 적습니다. 관리비가 있는 전세는 월세를 고르고 월세 칸에 관리비를 적습니다.',
   '집과 보증금은 쓸 수 있는 자산과 경제적 자유에 들지 않고, 순자산에는 듭니다.',
 ]
 
-interface Errors {
-  of(key: string): string | null
-  touch(key: string): void
-  forget(prefix: string): void
-}
+type Errors = Pick<FieldErrors, 'of' | 'touch' | 'forget'>
 
 interface ListProps {
   stays: StayDraft[]
@@ -45,6 +43,8 @@ export function StayList({ stays, onChange, errors, keyOf, testId }: ListProps) 
             onChange(stays.filter((s) => s.id !== stay.id))
           }}
           testId={`${testId}-${stay.id}`}
+          // without it the next home would become the one of today, which is already paid for
+          removable={index > 0 || stays.length === 1}
         />
       ))}
       {stays.length < MAX_STAYS ? (
@@ -66,11 +66,12 @@ interface CardProps {
   onChange(patch: Partial<StayDraft>): void
   onRemove(): void
   testId: string
+  removable: boolean
 }
 
 type NumberKey = Exclude<keyof StayDraft, 'id' | 'kind' | 'hasLoan'>
 
-function StayCard({ stay, index, errors, keyOf, onChange, onRemove, testId }: CardProps) {
+function StayCard({ stay, index, errors, keyOf, onChange, onRemove, testId, removable }: CardProps) {
   const first = index === 0
   const name = stayName(index)
   /** A field a home cannot be computed without reports its blankness once emptied. */
@@ -94,10 +95,11 @@ function StayCard({ stay, index, errors, keyOf, onChange, onRemove, testId }: Ca
     <div className="forecast-item" role="group" aria-label={name} data-testid={testId}>
       <div className="forecast-item__head">
         <h3 className="forecast-item__title">{name}</h3>
-        <button type="button" className="btn btn--quiet" aria-label={`${name} 삭제`} data-testid={`${testId}-remove`} onClick={onRemove}>
+        <button type="button" className="btn btn--quiet" aria-label={`${name} 삭제`} data-testid={`${testId}-remove`} disabled={!removable} onClick={onRemove}>
           삭제
         </button>
       </div>
+      {removable ? null : <p className="note">지금 사는 곳은 이사를 모두 지운 뒤에 지울 수 있습니다.</p>}
       {first ? null : <NumberField label={FIELD_LABEL.from} suffix="세" integer max={120} {...required('from')} testId={`${testId}-from`} />}
       <SelectField label="거주 방식" value={stay.kind} options={HOME_KINDS} onChange={(kind) => onChange({ kind })} testId={`${testId}-kind`} />
       {stay.kind === 'own' ? (
@@ -138,11 +140,7 @@ function StayCard({ stay, index, errors, keyOf, onChange, onRemove, testId }: Ca
               </div>
             </>
           ) : null}
-          <p className="note">
-            {first
-              ? '이미 산 집이라 들어가는 돈은 없고, 보유비용과 대출 상환만 냅니다.'
-              : '이사하는 달에 집값과 부대비용에서 대출을 뺀 돈을 냅니다. 대출액은 그때까지 집값과 같은 비율로 커집니다.'}
-          </p>
+          {first ? <p className="note">이미 산 집이라 들어가는 돈은 없고, 보유비용과 대출 상환만 냅니다.</p> : null}
         </>
       ) : (
         <>

@@ -87,7 +87,13 @@ describe('scenarios that change the homes', () => {
     const state = built(form)
     if (state.status !== 'ready') throw new Error(state.status)
     expect(state.scenarios.map((s) => Object.keys(s.changes))).toEqual([['housing'], ['crash', 'housing']])
-    expect(doc(form).scenarios.map((s: { id: string }) => s.id)).toEqual(['s1', 's2'])
+    // the one that changes nothing is still saved, so that it is not lost
+    const idle = { ...base, scenarios: [scenario({ crashOn: false })] }
+    expect(doc(idle).scenarios).toEqual([{ id: 's1', name: '시나리오 1', changes: {} }])
+    const outcome = readDocument(doc(idle))
+    if (outcome.kind !== 'form') throw new Error(outcome.reason)
+    expect(outcome.form.scenarios[0]).toMatchObject({ crashOn: false, stays: null })
+    expect(isPristine({ ...EMPTY_FORM, scenarios: [scenario({ crashOn: false })] })).toBe(false)
   })
 
   it('leaves out a scenario with a home not filled in, and says where', () => {
@@ -140,6 +146,17 @@ describe('homes in the saved document', () => {
   })
 
   it.each([
+    ['a home that is not one', [null, { kind: 'own', from: 41, priceKrw: 500, acquisitionCostPct: 3, holdingCostPct: 0 }], ['housing.stays[0]']],
+    ['a loan that is not one', [{ kind: 'own', priceKrw: 500, acquisitionCostPct: 0, holdingCostPct: 0, loan: null }], ['housing.stays[0].loan']],
+  ])('keeps the place of %s, so that the plan waits for it', (_, stays, paths) => {
+    const outcome = readDocument({ ...doc(base), housing: { stays } })
+    if (outcome.kind !== 'form') throw new Error(outcome.reason)
+    expect(outcome.paths).toEqual(paths)
+    expect(outcome.form.stays).toHaveLength(stays.length)
+    expect(built(outcome.form).status).toBe('incomplete')
+  })
+
+  it.each([
     ['an empty list', { stays: [] }, ['housing.stays']],
     ['no list', {}, ['housing.stays']],
     ['not an object', 7, ['housing']],
@@ -147,5 +164,6 @@ describe('homes in the saved document', () => {
     const outcome = readDocument({ ...doc(base), housing })
     if (outcome.kind !== 'form') throw new Error(outcome.reason)
     expect(outcome.paths).toEqual(paths)
+    expect(built(outcome.form).status).toBe('incomplete')
   })
 })

@@ -859,7 +859,7 @@ impl<'a> Market<'a> {
             }
         }
         // 2. Income, and the employer's pension money, which does not pass through it.
-        let (income, outflow) = (timeline.inflow[t], timeline.outflow[t]);
+        let (inflow, outflow) = (timeline.inflow[t], timeline.outflow[t]);
         for ((item, holding), amounts) in plan
             .assets
             .iter()
@@ -871,7 +871,7 @@ impl<'a> Market<'a> {
             }
         }
         // 3 to 5. Spending, then use what is left or take out what is missing.
-        let surplus = income - outflow;
+        let surplus = inflow - outflow;
         let mut failed = false;
         if surplus >= 0.0 {
             let mut left = surplus;
@@ -894,7 +894,7 @@ impl<'a> Market<'a> {
             }
             *cash += left;
         } else {
-            let mut need = outflow - income;
+            let mut need = outflow - inflow;
             if *cash >= need {
                 *cash -= need;
                 need = 0.0;
@@ -1059,13 +1059,7 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
                       flows: (f64, f64),
                       tax: f64,
                       state: &State,
-                      failed: bool| {
-            // A failed path holds nothing, the home included (10.6 step 6).
-            let now = if failed {
-                Point::default()
-            } else {
-                state.point(plan, timeline, t)
-            };
+                      now: Point| {
             steps.push(TraceStep {
                 step: t,
                 material: row.map(|r| factors.labels[market.source[r]].clone()),
@@ -1106,7 +1100,8 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
         };
         keep(&mut rows, 0, state.point(plan, timeline, 0), false);
         if trace_at.is_some() {
-            record(&mut steps, 0, None, (0.0, 0.0), 0.0, &state, false);
+            let now = state.point(plan, timeline, 0);
+            record(&mut steps, 0, None, (0.0, 0.0), 0.0, &state, now);
         }
 
         for t in 1..=timeline.steps {
@@ -1135,6 +1130,7 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
                 failed_step = Some(t);
                 shortfalls += usize::from(timeline.housing.purchase[t]);
             }
+            // A failed path holds nothing, the home included (10.6 step 6).
             let now = if failed {
                 Point::default()
             } else {
@@ -1143,15 +1139,7 @@ pub fn run(input: &Input<'_>) -> Result<Run, ForecastFailure> {
             keep(&mut rows, t, now, failed);
             if trace_at.is_some() {
                 let flows = (timeline.inflow[t], timeline.outflow[t]);
-                record(
-                    &mut steps,
-                    t,
-                    Some(row),
-                    flows,
-                    paid.total(),
-                    &state,
-                    failed,
-                );
+                record(&mut steps, t, Some(row), flows, paid.total(), &state, now);
             }
         }
         successes += usize::from(failed_step.is_none());

@@ -129,9 +129,6 @@ function scenarioOf(draft: ScenarioDraft): Obj {
   return { id: draft.id, name: draft.name, changes: { crash: draft.crashOn ? crash : undefined, housing: draft.stays === null ? undefined : housingOf(draft.stays) } }
 }
 
-/** A scenario that changes nothing says nothing: it is not part of the document. */
-const written = (form: ForecastForm): ScenarioDraft[] => form.scenarios.filter((s) => s.crashOn || (s.stays !== null && s.stays.length > 0))
-
 /** Tax off is a plan without `tax` (10.4); the rates behind a switch that is off are not part of the plan. */
 function taxBlock(tax: TaxDraft): Obj | undefined {
   if (!tax.on) return undefined
@@ -163,7 +160,7 @@ export function documentText(form: ForecastForm, month: string): string {
     tax: taxBlock(form.tax),
     housing: housingOf(form.stays),
     // no scenario is no key, as in every document written before there were scenarios
-    scenarios: written(form).length === 0 ? undefined : written(form).map(scenarioOf),
+    scenarios: form.scenarios.length === 0 ? undefined : form.scenarios.map(scenarioOf),
   })
 }
 
@@ -425,8 +422,9 @@ function readStay(r: Reader, value: unknown, path: string, id: string, first: bo
     if ('loan' in o) {
       const where = `${path}.loan`
       const loan = object(r, o.loan, where, ['amountKrw', 'annualRatePct', 'months'])
+      // an unreadable loan is still a loan, with its cells empty
+      stay.hasLoan = true
       if (loan) {
-        stay.hasLoan = true
         stay.loanKrw = maybeNumber(r, loan, where, 'amountKrw')
         stay.loanRatePct = maybeNumber(r, loan, where, 'annualRatePct')
         stay.loanMonths = maybeNumber(r, loan, where, 'months')
@@ -447,15 +445,17 @@ function readStay(r: Reader, value: unknown, path: string, id: string, first: bo
 
 function readHousing(r: Reader, value: unknown, path: string): StayDraft[] {
   const o = object(r, value, path, ['stays'])
-  if (!o) return []
+  // what cannot be read stays as an empty home: without it the plan would compute as one that pays for no home
+  if (!o) return [{ ...newStay([]), id: 'h1' }]
   const where = `${path}.stays`
   // an empty list would be written back as no homes at all
   if (!Array.isArray(o.stays) || o.stays.length === 0) {
     r.wrong.push(where)
-    return []
+    return [{ ...newStay([]), id: 'h1' }]
   }
   if (o.stays.length > MAX_STAYS) r.unheld.push(where)
-  return o.stays.flatMap((entry, i) => readStay(r, entry, `${where}[${i}]`, `h${i + 1}`, i === 0) ?? [])
+  // an unreadable one keeps its place too: the next would otherwise become the home of today, already paid for
+  return o.stays.map((entry, i) => readStay(r, entry, `${where}[${i}]`, `h${i + 1}`, i === 0) ?? { ...newStay([]), id: `h${i + 1}` })
 }
 
 function readScenario(r: Reader, value: unknown, path: string): ScenarioDraft | null {
@@ -468,7 +468,7 @@ function readScenario(r: Reader, value: unknown, path: string): ScenarioDraft | 
   // Anything but a crash of a known kind or homes is something the form cannot write back: filling it in with the form's
   // defaults would compute and save a scenario the owner never wrote.
   const { changes } = o
-  if (!isObj(changes) || Object.keys(changes).length === 0 || !only(changes, ['crash', 'housing'])) {
+  if (!isObj(changes) || !only(changes, ['crash', 'housing'])) {
     r.unheld.push(where)
     return scenario
   }
