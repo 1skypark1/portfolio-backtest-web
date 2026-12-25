@@ -191,7 +191,7 @@ describe('buildPlan with scenarios', () => {
   }
 
   it('defaults to a financial-crisis crash at retirement with the real exchange rate', () => {
-    expect(build(newScenario([])).scenarios).toEqual([{ id: 's1', name: '폭락 1', changes: { crash: { kind: 'historical', at: 'retirement', episode: 'gfc', fx: 'actual' } } }])
+    expect(build(newScenario([])).scenarios).toEqual([{ id: 's1', name: '시나리오 1', changes: { crash: { kind: 'historical', at: 'retirement', episode: 'gfc', fx: 'actual' } } }])
   })
 
   it('keeps the base plan apart from its scenarios', () => {

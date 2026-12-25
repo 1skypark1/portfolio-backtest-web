@@ -1,7 +1,7 @@
 // Reads the engine's result for the screen: today's money or nominal, ages for the axis, and the facts to state.
 
 import { logAxisBounds } from '../../components/charts/dataZones'
-import type { Bands, ForecastResult, ForecastRow, Growth, LifePlan, Probability, RetirementSearch } from '../../engine/forecastTypes'
+import type { Bands, ForecastResult, ForecastRow, ForecastRun, Growth, Housing, LifePlan, Probability, RetirementSearch } from '../../engine/forecastTypes'
 import { sharePct } from '../../lib/format'
 import { firstStepOf } from './planModel'
 
@@ -82,6 +82,12 @@ export function chartPoints(result: ForecastResult, unit: Unit): ChartPoint[] {
   })
 }
 
+/** Whether a plan's homes include a purchase: the first one is already lived in. */
+export const buysHome = (housing: Housing | undefined): boolean => housing?.stays.some((stay, i) => i > 0 && stay.kind === 'own') ?? false
+
+/** The share of the paths that could not pay in a month that buys a home. */
+export const shortfallText = (run: ForecastRun): string => sharePct(run.purchaseShortfallPaths / run.success.paths, 1)
+
 export const probabilityText = (p: Probability): string => sharePct(p.value, 1)
 
 /** The error that comes from the number of paths, as a 95 % interval. */
@@ -104,7 +110,12 @@ export const earliestText = ({ earliestAge, thresholdPct }: RetirementSearch, cu
  * Whether any month of any candidate retirement costs something. Without it there is no amount for the investments to be
  * a multiple of (CONTRACT 10.13), which is not the same as never reaching it.
  */
-export function hasIndependenceBasis({ currentAge, currentAgeMonths, endAge, expenses }: Pick<LifePlan, 'currentAge' | 'currentAgeMonths' | 'endAge' | 'expenses'>): boolean {
+export function hasIndependenceBasis({ currentAge, currentAgeMonths, endAge, expenses, housing }: Pick<LifePlan, 'currentAge' | 'currentAgeMonths' | 'endAge' | 'expenses' | 'housing'>): boolean {
+  // rent, upkeep and repayments are part of the yearly spending (CONTRACT 10.13)
+  const homeCosts = housing?.stays.some((stay) =>
+    stay.kind === 'own' ? stay.holdingCostPct * stay.priceKrw > 0 || (stay.loan?.amountKrw ?? 0) > 0 : stay.monthlyRentKrw > 0,
+  )
+  if (homeCosts) return true
   const months = 12 * currentAge + currentAgeMonths
   const steps = 12 * endAge - months
   const stepOf = (age: number) => firstStepOf(age, months)

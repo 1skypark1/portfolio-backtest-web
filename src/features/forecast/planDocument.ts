@@ -3,8 +3,8 @@
 //
 // Reading never loses a value silently:
 // - not a life plan, or a newer version: not opened (§10.16 4 and 5);
-// - a key the form cannot hold (housing, an unknown key, a scenario that changes something else than a crash, or more
-//   scenarios than the screen compares): not opened, because the next save would drop it;
+// - a key the form cannot hold (an unknown key, a scenario that changes something else than a crash or the homes, or
+//   more scenarios than the screen compares): not opened, because the next save would drop it;
 // - a wrong value in a known field: opened, the cell left empty (or at its default) and named by its path.
 // A path is made of the contract's field names and list numbers only, never of anything the document wrote.
 
@@ -28,6 +28,7 @@ import {
   type ScenarioDraft,
   type TaxDraft,
 } from './planModel'
+import { HOME_KINDS, MAX_STAYS, newStay, type StayDraft } from './housingModel'
 
 export const SCHEMA_VERSION = 1
 
@@ -92,6 +93,32 @@ function flowOf(flow: FlowDraft, kind: IncomeKind | undefined): Obj {
   }
 }
 
+/** A home writes only the fields of its own kind. */
+function stayDocument(stay: StayDraft, first: boolean): Obj {
+  const from = first ? undefined : present(stay.from)
+  if (stay.kind === 'own') {
+    return {
+      kind: stay.kind,
+      from,
+      priceKrw: present(stay.priceKrw),
+      priceGrowthPct: present(stay.priceGrowthPct),
+      acquisitionCostPct: first ? 0 : present(stay.acquisitionCostPct),
+      holdingCostPct: present(stay.holdingCostPct),
+      loan: stay.hasLoan ? { amountKrw: present(stay.loanKrw), annualRatePct: present(stay.loanRatePct), months: present(stay.loanMonths) } : undefined,
+    }
+  }
+  return {
+    kind: stay.kind,
+    from,
+    depositKrw: present(stay.depositKrw),
+    monthlyRentKrw: stay.kind === 'jeonse' ? 0 : present(stay.monthlyRentKrw),
+    growthPct: present(stay.growthPct),
+  }
+}
+
+/** No home is no key, as in every document written before there were homes. */
+const housingOf = (stays: readonly StayDraft[]): Obj | undefined => (stays.length === 0 ? undefined : { stays: stays.map((stay, i) => stayDocument(stay, i === 0)) })
+
 /** A crash writes only the fields of its own kind; "an age, not typed yet" is written as `null`, as a bound is. */
 function scenarioOf(draft: ScenarioDraft): Obj {
   const at = draft.at.mode === 'retirement' ? 'retirement' : draft.at.age
@@ -99,8 +126,11 @@ function scenarioOf(draft: ScenarioDraft): Obj {
     draft.crashKind === 'historical'
       ? { kind: 'historical', at, episode: draft.episode, fx: draft.fx }
       : { kind: 'custom', at, dropPct: present(draft.dropPct), months: present(draft.months) }
-  return { id: draft.id, name: draft.name, changes: { crash } }
+  return { id: draft.id, name: draft.name, changes: { crash: draft.crashOn ? crash : undefined, housing: draft.stays === null ? undefined : housingOf(draft.stays) } }
 }
+
+/** A scenario that changes nothing says nothing: it is not part of the document. */
+const written = (form: ForecastForm): ScenarioDraft[] => form.scenarios.filter((s) => s.crashOn || (s.stays !== null && s.stays.length > 0))
 
 /** Tax off is a plan without `tax` (10.4); the rates behind a switch that is off are not part of the plan. */
 function taxBlock(tax: TaxDraft): Obj | undefined {
@@ -131,8 +161,9 @@ export function documentText(form: ForecastForm, month: string): string {
     incomes: form.incomes.map((i) => flowOf(i, i.kind)),
     expenses: form.expenses.map((e) => flowOf(e, undefined)),
     tax: taxBlock(form.tax),
+    housing: housingOf(form.stays),
     // no scenario is no key, as in every document written before there were scenarios
-    scenarios: form.scenarios.length === 0 ? undefined : form.scenarios.map(scenarioOf),
+    scenarios: written(form).length === 0 ? undefined : written(form).map(scenarioOf),
   })
 }
 
@@ -153,10 +184,8 @@ const isObj = (value: unknown): value is Obj => typeof value === 'object' && val
 const ROOT_KEYS = [
   'kind', 'schemaVersion', 'asOf', 'currentAge', 'currentAgeMonths', 'endAge', 'retirementAge', 'inflationPct',
   'returnAdjustPct', 'successThresholdPct', 'fiMultiple', 'cash', 'assets', 'surplusAssetId', 'monthlyInvestment',
-  'incomes', 'expenses', 'tax', 'scenarios',
+  'incomes', 'expenses', 'tax', 'housing', 'scenarios',
 ]
-/** Fields of version 1 that this screen cannot hold yet; they are named when a document has them. */
-const LATER_ROOT = ['housing']
 const COMMON_ASSET_KEYS = ['id', 'name', 'kind', 'amountKrw', 'growth']
 const ASSET_KEYS = [...COMMON_ASSET_KEYS, 'costBasisKrw']
 const PENSION_KEYS = [...COMMON_ASSET_KEYS, 'accessAge', 'contribution']
@@ -180,13 +209,12 @@ interface Reader {
 const at = (path: string, key: string) => (path === '' ? key : `${path}.${key}`)
 
 /** The object at `path`, after noting every key the form has no place for. Anything else is a wrong value. */
-function object(r: Reader, value: unknown, path: string, keys: readonly string[], later: readonly string[] = []): Obj | null {
+function object(r: Reader, value: unknown, path: string, keys: readonly string[]): Obj | null {
   if (!isObj(value)) {
     r.wrong.push(path)
     return null
   }
-  for (const key of later) if (key in value) r.unheld.push(at(path, key))
-  if (Object.keys(value).some((key) => !keys.includes(key) && !later.includes(key))) r.unheld.push(path === '' ? '문서' : path)
+  if (Object.keys(value).some((key) => !keys.includes(key))) r.unheld.push(path === '' ? '문서' : path)
   return value
 }
 
@@ -373,6 +401,63 @@ function readFlow(r: Reader, value: unknown, path: string, income: boolean): Flo
   }
 }
 
+const RENT_KEYS = ['kind', 'from', 'depositKrw', 'monthlyRentKrw', 'growthPct']
+const OWN_KEYS = ['kind', 'from', 'priceKrw', 'priceGrowthPct', 'acquisitionCostPct', 'holdingCostPct', 'loan']
+
+function readStay(r: Reader, value: unknown, path: string, id: string, first: boolean): StayDraft | null {
+  const stay = { ...newStay([]), id }
+  const kind = HOME_KINDS.find((k) => isObj(value) && value.kind === k.id)?.id
+  if (kind) stay.kind = kind
+  // of a kind that cannot be read, any kind's keys are known ones: the kind is the wrong cell
+  const o = object(r, value, path, !kind ? [...RENT_KEYS, ...OWN_KEYS] : kind === 'own' ? OWN_KEYS : RENT_KEYS)
+  if (!o) return null
+  if (!kind) r.wrong.push(`${path}.kind`)
+  if (first && 'from' in o) r.wrong.push(`${path}.from`)
+  else stay.from = maybeNumber(r, o, path, 'from')
+
+  if (stay.kind === 'own') {
+    stay.priceKrw = maybeNumber(r, o, path, 'priceKrw')
+    stay.priceGrowthPct = maybeNumber(r, o, path, 'priceGrowthPct')
+    stay.acquisitionCostPct = maybeNumber(r, o, path, 'acquisitionCostPct')
+    // the screen has no cell for it on the home of today
+    if (first && stay.acquisitionCostPct !== null && stay.acquisitionCostPct !== 0) r.wrong.push(`${path}.acquisitionCostPct`)
+    stay.holdingCostPct = maybeNumber(r, o, path, 'holdingCostPct')
+    if ('loan' in o) {
+      const where = `${path}.loan`
+      const loan = object(r, o.loan, where, ['amountKrw', 'annualRatePct', 'months'])
+      if (loan) {
+        stay.hasLoan = true
+        stay.loanKrw = maybeNumber(r, loan, where, 'amountKrw')
+        stay.loanRatePct = maybeNumber(r, loan, where, 'annualRatePct')
+        stay.loanMonths = maybeNumber(r, loan, where, 'months')
+      }
+    }
+  } else {
+    stay.depositKrw = maybeNumber(r, o, path, 'depositKrw')
+    stay.monthlyRentKrw = maybeNumber(r, o, path, 'monthlyRentKrw')
+    // a jeonse has no rent on screen, so another amount would be dropped
+    if (stay.kind === 'jeonse') {
+      if (stay.monthlyRentKrw !== null && stay.monthlyRentKrw !== 0) r.wrong.push(`${path}.monthlyRentKrw`)
+      stay.monthlyRentKrw = null
+    }
+    stay.growthPct = maybeNumber(r, o, path, 'growthPct')
+  }
+  return stay
+}
+
+function readHousing(r: Reader, value: unknown, path: string): StayDraft[] {
+  const o = object(r, value, path, ['stays'])
+  if (!o) return []
+  const where = `${path}.stays`
+  // an empty list would be written back as no homes at all
+  if (!Array.isArray(o.stays) || o.stays.length === 0) {
+    r.wrong.push(where)
+    return []
+  }
+  if (o.stays.length > MAX_STAYS) r.unheld.push(where)
+  return o.stays.flatMap((entry, i) => readStay(r, entry, `${where}[${i}]`, `h${i + 1}`, i === 0) ?? [])
+}
+
 function readScenario(r: Reader, value: unknown, path: string): ScenarioDraft | null {
   const o = object(r, value, path, ['id', 'name', 'changes'])
   if (!o) return null
@@ -380,13 +465,17 @@ function readScenario(r: Reader, value: unknown, path: string): ScenarioDraft | 
   scenario.id = typeof o.id === 'string' ? o.id : ''
   scenario.name = text(r, o, path, 'name')
   const where = `${path}.changes`
-  // Anything but a crash of a known kind is something the form cannot write back: filling it in with the form's defaults
-  // would compute and save a crash the owner never wrote.
-  if (!isObj(o.changes) || !('crash' in o.changes) || !only(o.changes, ['crash'])) {
+  // Anything but a crash of a known kind or homes is something the form cannot write back: filling it in with the form's
+  // defaults would compute and save a scenario the owner never wrote.
+  const { changes } = o
+  if (!isObj(changes) || Object.keys(changes).length === 0 || !only(changes, ['crash', 'housing'])) {
     r.unheld.push(where)
     return scenario
   }
-  const crash = o.changes.crash
+  if ('housing' in changes) scenario.stays = readHousing(r, changes.housing, `${where}.housing`)
+  scenario.crashOn = 'crash' in changes
+  if (!scenario.crashOn) return scenario
+  const { crash } = changes
   if (!isObj(crash) || (crash.kind !== 'historical' && crash.kind !== 'custom')) {
     r.unheld.push(`${where}.crash`)
     return scenario
@@ -434,7 +523,7 @@ export function readDocument(value: unknown): ReadOutcome {
   if (version > SCHEMA_VERSION) return refused('newer')
 
   const r: Reader = { wrong: [], unheld: [] }
-  object(r, value, '', ROOT_KEYS, LATER_ROOT)
+  object(r, value, '', ROOT_KEYS)
 
   let asOf: string | null = null
   if (typeof value.asOf === 'string' && MONTH.test(value.asOf)) asOf = value.asOf
@@ -459,6 +548,7 @@ export function readDocument(value: unknown): ReadOutcome {
     incomes: [],
     expenses: [],
     tax: DEFAULT_TAX,
+    stays: [],
     scenarios: [],
   }
   const cash = object(r, value.cash, 'cash', ['amountKrw', 'annualRatePct'])
@@ -483,6 +573,7 @@ export function readDocument(value: unknown): ReadOutcome {
   form.expenses = list(r, value, 'expenses', 'e', (entry, path) => readFlow(r, entry, path, false))
 
   form.tax = readTax(r, value)
+  if ('housing' in value) form.stays = readHousing(r, value.housing, 'housing')
   if ('scenarios' in value) {
     form.scenarios = list(r, value, 'scenarios', 's', (entry, path) => readScenario(r, entry, path))
     if (form.scenarios.length > MAX_SCENARIOS) r.unheld.push('scenarios')

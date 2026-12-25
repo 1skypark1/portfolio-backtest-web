@@ -290,9 +290,12 @@ test('logging out takes a saved plan off the forecast screen, and leaves an unsa
   await openForecast(one.page)
   await fillPlan(one.page)
   await one.page.getByTestId('fc-add-scenario').click()
+  await one.page.getByTestId('fc-stay-add').click()
+  await type(one.page, 'fc-stay-h1-deposit', '345000000')
   await successLine(one.page)
   await expect(one.page.getByTestId('forecast-earliest')).not.toHaveText('찾는 중', { timeout: 20_000 })
   await expect(one.page.getByTestId('forecast-compare')).toBeVisible({ timeout: 60_000 })
+  await expect(one.page.getByTestId('forecast-housing')).toBeVisible()
   await save(one.page)
   for (const id of ['forecast-next12', 'forecast-years', 'forecast-tax']) await expect(one.page.getByTestId(id)).toHaveCount(1)
 
@@ -307,6 +310,8 @@ test('logging out takes a saved plan off the forecast screen, and leaves an unsa
   await expect(one.page.getByTestId('forecast-fi')).toHaveCount(0)
   await expect(one.page.getByTestId('forecast-scenarios')).toHaveCount(0)
   await expect(one.page.getByTestId('fc-scenario-s1')).toHaveCount(0)
+  await expect(one.page.getByTestId('forecast-housing')).toHaveCount(0)
+  await expect(one.page.getByTestId('fc-stay-h1')).toHaveCount(0)
   for (const id of ['forecast-next12', 'forecast-years', 'forecast-tax']) await expect(one.page.getByTestId(id)).toHaveCount(0)
   const left = `${await onScreen(one.page)}\n${await exported(one.page)}`
   for (const secret of SECRETS) expect(left).not.toContain(secret)
@@ -319,6 +324,7 @@ test('logging out takes a saved plan off the forecast screen, and leaves an unsa
   await expect(amount(one.page)).toHaveValue('123,456,789')
   await expect(status(one.page)).toHaveText('저장됨')
   await expect(one.page.getByTestId('fc-scenario-s1')).toHaveCount(1)
+  await expect(one.page.getByTestId('fc-stay-h1-deposit')).toHaveValue('345,000,000')
 
   await type(one.page, 'fc-asset-a1-amount', '222222222')
   await logOut(one.page)

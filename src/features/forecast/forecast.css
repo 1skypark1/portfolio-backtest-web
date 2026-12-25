@@ -130,6 +130,13 @@
   border-radius: var(--radius-control);
 }
 
+.forecast-item__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
 .forecast-item__kind {
   margin: 0;
   font-size: var(--text-xs);

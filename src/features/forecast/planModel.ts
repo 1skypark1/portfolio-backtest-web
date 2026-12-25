@@ -9,6 +9,7 @@ import type { Bounds, RebalanceRule } from '../../engine/types'
 import { ruleLabel } from '../../lib/rules'
 import { weightText } from '../../lib/format'
 import type { PortfolioDraft } from '../../state/types'
+import { blankFields, FIELD_LABEL, stayOf, type StayDraft } from './housingModel'
 
 /** A lab portfolio as it was when it was chosen: the lab can change afterwards without moving the forecast. */
 export interface PortfolioCopy {
@@ -56,10 +57,16 @@ export interface AssetDraft {
   contributionSource: 'household' | 'employer'
 }
 
-/** A scenario on screen: a crash at a time, taken from history or typed (CONTRACT 10.8). */
+/**
+ * A scenario on screen: what it changes of the base plan. A crash at a time, taken from history or typed (CONTRACT 10.8),
+ * other homes, or both.
+ */
 export interface ScenarioDraft {
   id: string
   name: string
+  crashOn: boolean
+  /** The homes instead of the base plan's; `null` follows the base plan. */
+  stays: StayDraft[] | null
   crashKind: 'historical' | 'custom'
   /** `retirement` moves with the retirement; `age` takes the number beside it. */
   at: { mode: 'retirement' | 'age'; age: number | null }
@@ -124,6 +131,8 @@ export interface ForecastForm {
   incomes: FlowDraft[]
   expenses: FlowDraft[]
   tax: TaxDraft
+  /** Where the household lives, in order; empty computes no home. */
+  stays: StayDraft[]
   scenarios: ScenarioDraft[]
 }
 
@@ -154,7 +163,7 @@ export const nextId = (prefix: string, items: readonly { id: string }[]): string
 /** A financial-crisis crash at retirement with the real exchange rate (the screen's defaults, CONTRACT 10.2). */
 export function newScenario(scenarios: readonly ScenarioDraft[]): ScenarioDraft {
   const id = nextId('s', scenarios)
-  return { id, name: `폭락 ${id.slice(1)}`, crashKind: 'historical', at: { mode: 'retirement', age: null }, episode: 'gfc', fx: 'actual', dropPct: null, months: null }
+  return { id, name: `시나리오 ${id.slice(1)}`, crashOn: true, stays: null, crashKind: 'historical', at: { mode: 'retirement', age: null }, episode: 'gfc', fx: 'actual', dropPct: null, months: null }
 }
 
 const START: BoundDraft = { mode: 'none', age: null }
@@ -208,6 +217,7 @@ export const EMPTY_FORM: ForecastForm = {
   incomes: [newIncome([], 'work')],
   expenses: [newExpense([])],
   tax: DEFAULT_TAX,
+  stays: [],
   scenarios: [],
 }
 
@@ -249,7 +259,7 @@ export function portfolioSummary(copy: PortfolioCopy, tickerOf: (id: string) => 
 }
 
 /** The key of one field on screen, so that a reason can be shown where it belongs. */
-export const fieldKey = (list: 'asset' | 'income' | 'expense' | 'scenario', id: string, field: string): string => `${list}:${id}:${field}`
+export const fieldKey = (list: 'asset' | 'income' | 'expense' | 'scenario' | 'stay', id: string, field: string): string => `${list}:${id}:${field}`
 
 export interface Problems {
   /** Reasons that the values on screen cannot be used, by field key. */
@@ -379,6 +389,10 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
     for (const [field, label] of TAX_FIELDS) if (form.tax[field] === null) need(`tax.${field}`, label)
   }
 
+  for (const [i, stay] of form.stays.entries()) {
+    for (const field of blankFields(stay, i === 0)) need(fieldKey('stay', stay.id, field), `${stayName(i)} ${FIELD_LABEL[field]}`)
+  }
+
   // A scenario with an empty field is left out; it does not hold the base plan back.
   const scenarios: Scenario[] = form.scenarios.flatMap((draft) => {
     const key = (field: string) => fieldKey('scenario', draft.id, field)
@@ -387,12 +401,23 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
       blank[key(field)] = BLANK
       complete = false
     }
-    if (draft.at.mode === 'age' && draft.at.age === null) blankHere('at')
-    if (draft.crashKind === 'custom') {
-      if (draft.dropPct === null) blankHere('dropPct')
-      if (draft.months === null) blankHere('months')
+    if (draft.crashOn) {
+      if (draft.at.mode === 'age' && draft.at.age === null) blankHere('at')
+      if (draft.crashKind === 'custom') {
+        if (draft.dropPct === null) blankHere('dropPct')
+        if (draft.months === null) blankHere('months')
+      }
     }
-    return complete ? [{ id: draft.id, name: draft.name, changes: { crash: crashOf(draft) } }] : []
+    for (const [i, stay] of (draft.stays ?? []).entries()) {
+      for (const field of blankFields(stay, i === 0)) blankHere(stayKey(stay, field))
+    }
+    // one that changes nothing is the base plan again
+    if (!complete || (!draft.crashOn && draft.stays === null)) return []
+    const changes = {
+      ...(draft.crashOn ? { crash: crashOf(draft) } : {}),
+      ...(draft.stays === null ? {} : { housing: { stays: draft.stays.map((stay, i) => stayOf(stay, i === 0)) } }),
+    }
+    return [{ id: draft.id, name: draft.name, changes }]
   })
 
   const problems = { invalid, blank }
@@ -425,9 +450,16 @@ export function buildPlan(form: ForecastForm, asOf: string): PlanState {
       incomes,
       expenses,
       ...taxOf(form.tax),
+      ...(form.stays.length === 0 ? {} : { housing: { stays: form.stays.map((stay, i) => stayOf(stay, i === 0)) } }),
     },
   }
 }
+
+/** The name of the home at a place in the list. */
+export const stayName = (index: number): string => (index === 0 ? '지금 사는 곳' : `${index}번째 이사`)
+
+/** The field of a home inside a scenario's card. */
+export const stayKey = (stay: Pick<StayDraft, 'id'>, field: string): string => `stay.${stay.id}.${field}`
 
 /** The crash of a draft whose fields are filled in. */
 function crashOf({ crashKind, at, episode, fx, dropPct, months }: ScenarioDraft): NonNullable<Scenario['changes']['crash']> {
@@ -479,6 +511,13 @@ export function appliesAtAnotherAge(item: FlowDraft, form: Pick<ForecastForm, 'c
 /** Where the engine's refusal (`assets[1].growth.weights`, `incomes[0].to`) belongs on screen. */
 export function failureKey(path: string | null, form: ForecastForm): string | null {
   if (path === null) return null
+  const home = /^housing\.stays\[(\d+)\](?:\.(.*))?$/.exec(path)
+  if (home) {
+    const stay = form.stays[Number(home[1])]
+    const rest = home[2] ?? ''
+    const field = rest === 'loan.amountKrw' ? 'loanKrw' : rest === 'loan.annualRatePct' ? 'loanRatePct' : rest === 'loan.months' ? 'loanMonths' : rest
+    return stay ? fieldKey('stay', stay.id, field) : null
+  }
   const item = /^(assets|incomes|expenses)\[(\d+)\](?:\.(.*))?$/.exec(path)
   if (!item) return path
   const [, list, index, rest = ''] = item

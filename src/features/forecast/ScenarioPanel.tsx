@@ -11,12 +11,13 @@ import { HelpTip } from '../../components/HelpTip'
 import type { ForecastRun, ScenarioRun } from '../../engine/forecastTypes'
 import { compactAmount, fullAmount, signedPct } from '../../lib/format'
 import type { ChartTheme } from '../../lib/theme'
-import { BAND_LABEL, earliestText, inUnit, intervalText, probabilityText, type Unit } from './resultModel'
+import { BAND_LABEL, buysHome, earliestText, inUnit, intervalText, probabilityText, shortfallText, type Unit } from './resultModel'
+import { stayText } from './housingModel'
 import { ageDifferenceText, amountDifferenceText, betterThanBaseNotice, crashText, CUSTOM_CRASH_NOTE, fxEffects, lastRow, pointsText, scenarioColumns } from './scenarioModel'
 import type { ScenarioView } from './useScenarios'
 
 const HELP = [
-  '기본 계획과 모든 시나리오는 같은 미래 경로를 씁니다. 폭락은 정한 나이의 달부터 그 기간의 달을 덮어쓰고, 그 앞뒤는 기본 계획과 같습니다.',
+  '기본 계획과 모든 시나리오는 같은 미래 경로를 씁니다. 거주 방식을 바꾼 시나리오는 사는 곳만 다릅니다. 폭락은 정한 나이의 달부터 그 기간의 달을 덮어쓰고, 그 앞뒤는 기본 계획과 같습니다.',
   '역사 구간은 그 기간의 실제 월간 수익률과 분배를 모든 ETF(초단기 국채 SGOV 포함)에 씁니다. 기대수익률 조정은 그 달에 걸지 않습니다. 환율을 “변화 없음”으로 두면 그 달의 원/달러 변화를 뺍니다.',
   '직접 정한 하락률은 원화 총수익 기준이고 환율을 더하지 않습니다. 초단기 국채(SGOV), 고정 수익률 자산, 현금에는 적용하지 않습니다.',
   '기본 계획에서 바꾼 것만 담으므로 기본 계획을 고치면 시나리오도 따라옵니다.',
@@ -38,6 +39,11 @@ const amountAt = (run: ForecastRun, key: 'p5' | 'p50' | 'p95', unit: Unit): numb
   return inUnit(row, row.spendableKrw[key], unit)
 }
 
+const netWorthAt = (run: ForecastRun, unit: Unit): number => {
+  const row = lastRow(run)
+  return inUnit(row, row.netWorthKrw.p50, unit)
+}
+
 export function ScenarioPanel({ view, unit, theme }: { view: ScenarioView; unit: Unit; theme: ChartTheme }) {
   const { last } = view
   return (
@@ -46,9 +52,11 @@ export function ScenarioPanel({ view, unit, theme }: { view: ScenarioView; unit:
         시나리오 비교
         <HelpTip title="시나리오" paragraphs={HELP} />
       </h2>
-      <p className="note" data-testid="forecast-scenario-condition">
-        {CONDITION}
-      </p>
+      {last?.scenarios.some((s) => s.changes.crash) ?? true ? (
+        <p className="note" data-testid="forecast-scenario-condition">
+          {CONDITION}
+        </p>
+      ) : null}
       {view.error !== null ? (
         <p className="field__problem" role="alert">
           {view.error}
@@ -79,6 +87,9 @@ function Comparison({ view, unit, theme }: { view: ScenarioView; unit: Unit; the
     ...asked.map(({ scenario, outcome }) => ({ key: scenario.id, name: scenario.name || '시나리오', run: outcome.status === 'ok' ? outcome : null })),
   ]
   const money = (value: number) => compactAmount(value, 'KRW')
+  const homesOf = [plan.housing, ...asked.map(({ scenario }) => scenario.changes.housing)]
+  const homes = homesOf.some((h) => h !== undefined)
+  const purchases = homesOf.some(buysHome)
 
   /** A row of the table; the base plan has no difference from itself. */
   const row = (label: string, value: (run: ScenarioRun) => string, detail: (run: ScenarioRun) => string, testId: string) => (
@@ -111,8 +122,14 @@ function Comparison({ view, unit, theme }: { view: ScenarioView; unit: Unit; the
     <>
       {asked.map(({ scenario }) => (
         <p key={scenario.id} className="note" data-testid={`forecast-scenario-what-${scenario.id}`}>
-          <b>{scenario.name || '시나리오'}</b> — {crashText(scenario.changes.crash!)}
-          {scenario.changes.crash!.at === 'retirement' && plan.retirementAge >= plan.endAge ? '. 끝 나이까지 은퇴하지 않는 계획이라 이 폭락은 오지 않습니다.' : ''}
+          <b>{scenario.name || '시나리오'}</b> —{' '}
+          {[
+            scenario.changes.crash ? crashText(scenario.changes.crash) : null,
+            scenario.changes.housing ? `사는 곳: ${scenario.changes.housing.stays.map(stayText).join(' → ')}` : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+          {scenario.changes.crash?.at === 'retirement' && plan.retirementAge >= plan.endAge ? '. 끝 나이까지 은퇴하지 않는 계획이라 이 폭락은 오지 않습니다.' : ''}
         </p>
       ))}
       <div className="scroll-x" tabIndex={0} role="region" aria-label="시나리오 비교 표">
@@ -145,11 +162,23 @@ function Comparison({ view, unit, theme }: { view: ScenarioView; unit: Unit; the
                 ))}
               </tr>
             ))}
+            {homes ? (
+              <tr data-testid="forecast-compare-networth">
+                <th scope="row">{plan.endAge}세 순자산 가운데(집 포함)</th>
+                {columns.map((column) => (
+                  <td key={column.key}>
+                    {column.run ? money(netWorthAt(column.run.main, unit)) : '—'}
+                    {column.run && column.run !== base ? <span className="forecast-cell__sub">{amountDifferenceText(netWorthAt(column.run.main, unit), netWorthAt(base.main, unit))}</span> : null}
+                  </td>
+                ))}
+              </tr>
+            ) : null}
+            {purchases ? row('자금 부족', (run) => shortfallText(run.main), (run) => `−2%p ${shortfallText(run.lowered)}`, 'forecast-compare-shortfall') : null}
           </tbody>
         </table>
       </div>
       <p className="note">
-        {plan.endAge}세 금액은 쓸 수 있는 자산({unit === 'real' ? '오늘 구매력' : '명목'} 원)입니다.
+        {plan.endAge}세 금액은 {homes ? '순자산 줄을 빼고 ' : ''}쓸 수 있는 자산({unit === 'real' ? '오늘 구매력' : '명목'} 원)입니다.
       </p>
       {asked.map(({ scenario, outcome }) => {
         if (outcome.status === 'failure') {

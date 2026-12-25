@@ -392,6 +392,58 @@ for (const viewport of [{ width: 320, height: 700 }, { width: 390, height: 844 }
   })
 }
 
+for (const viewport of [{ width: 320, height: 700 }, { width: 390, height: 844 }]) {
+  test(`enters homes, says when a purchase cannot be paid for and compares other homes on a ${viewport.width}px phone`, async ({ page }) => {
+    test.setTimeout(180_000)
+    await page.setViewportSize(viewport)
+    await openForecast(page)
+    await expect(page.getByTestId('forecast')).not.toContainText('아직 계산하지 않습니다')
+    await expect(page.getByTestId('fc-housing-note')).toContainText('지출 항목에는 넣지 않습니다')
+    await fillPlan(page)
+
+    // today's home, then a purchase far beyond the money there is
+    await page.getByTestId('fc-stay-add').click()
+    await expect(page.getByTestId('fc-stay-h1')).toContainText('지금 사는 곳')
+    await expect(page.getByTestId('fc-stay-h1-from')).toHaveCount(0)
+    await page.getByTestId('fc-stay-h1-kind').selectOption('monthlyRent')
+    await type(page, 'fc-stay-h1-deposit', '10000000')
+    await type(page, 'fc-stay-h1-rent', '700000')
+    await page.getByTestId('fc-stay-add').click()
+    await type(page, 'fc-stay-h2-from', '36')
+    await page.getByTestId('fc-stay-h2-kind').selectOption('own')
+    await type(page, 'fc-stay-h2-price', '9000000000')
+    await type(page, 'fc-stay-h2-acquisition', '1.5')
+    await type(page, 'fc-stay-h2-holding', '0.3')
+    await page.getByTestId('fc-stay-h2').getByText('대출', { exact: true }).click()
+    await expect(page.getByTestId('fc-stay-h2-loan')).toBeChecked()
+    await type(page, 'fc-stay-h2-loan-amount', '100000000')
+    await type(page, 'fc-stay-h2-loan-rate', '4')
+    await type(page, 'fc-stay-h2-loan-months', '360')
+
+    // a scenario that keeps renting instead, with no crash
+    await page.getByTestId('fc-add-scenario').click()
+    await page.getByTestId('fc-scenario-s1').getByText('폭락 넣기').click()
+    await expect(page.getByTestId('fc-scenario-s1-nothing')).toBeVisible()
+    await page.getByTestId('fc-scenario-s1').getByText('거주 방식 바꾸기').click()
+    await page.getByTestId('fc-scenario-s1-stay-h2-remove').click()
+    expect(await overflowOffenders(page), 'input panel').toEqual([])
+
+    await page.locator('#fc-key-result').click()
+    await expect(page.getByTestId('forecast-shortfall')).toContainText('100.0%', { timeout: 60_000 })
+    await expect(page.getByTestId('forecast-housing')).toContainText('순자산')
+    await expect(page.getByTestId('forecast-limits')).toContainText('집값의 오르내림')
+    const panel = page.getByTestId('forecast-scenarios')
+    await expect(panel.getByTestId('forecast-compare')).toBeVisible({ timeout: 60_000 })
+    await expect(panel).toHaveAttribute('data-searched', 'true', { timeout: 120_000 })
+    await expect(panel.getByTestId('forecast-compare-networth')).toContainText('원')
+    await expect(panel.getByTestId('forecast-compare-shortfall')).toContainText('100.0%')
+    await expect(panel.getByTestId('forecast-scenario-what-s1')).toContainText('월세')
+    await expect(panel.getByTestId('forecast-scenario-condition')).toHaveCount(0)
+    await expect(page.getByTestId('forecast-years')).toContainText('집')
+    expect(await overflowOffenders(page), 'result panel').toEqual([])
+  })
+}
+
 test('says when retirement becomes possible, with the run 2 %p lower, and shows the success rate of every age', async ({ page }) => {
   await openForecast(page)
   await fillPlan(page)

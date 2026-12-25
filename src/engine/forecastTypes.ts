@@ -1,5 +1,4 @@
-// The life plan the forecast takes and what it returns (docs/CONTRACT.md §10.2, §10.10), as far as the engine computes it
-// today. Fields and rules a later ticket opens are not declared yet: the engine refuses them as `unsupported_field`.
+// The life plan the forecast takes and what it returns (docs/CONTRACT.md §10.2, §10.10).
 
 import type { Bounds, RebalanceRule } from './types'
 
@@ -27,9 +26,29 @@ export interface LifePlan {
   expenses: ExpenseItem[]
   /** Without it no tax is computed (CONTRACT 10.7). */
   tax?: TaxSettings
+  /** Without it no home is computed (CONTRACT 10.9). */
+  housing?: Housing
   /** The branches of this plan (CONTRACT 10.10): each holds only what it changes. */
   scenarios?: Scenario[]
 }
+
+/** The homes in the order they are lived in; the first is the one of today and has no `from`. */
+export interface Housing {
+  stays: Stay[]
+}
+
+export type Stay =
+  | { kind: 'jeonse' | 'monthlyRent'; from?: number; depositKrw: number; monthlyRentKrw: number; growthPct?: number }
+  | {
+      kind: 'own'
+      from?: number
+      priceKrw: number
+      priceGrowthPct?: number
+      acquisitionCostPct: number
+      holdingCostPct: number
+      /** The amount in today's house prices; level payments of a nominal sum. */
+      loan?: { amountKrw: number; annualRatePct: number; months: number }
+    }
 
 export interface Scenario {
   id: string
@@ -217,6 +236,8 @@ export interface YearRow {
 
 export interface ForecastRun {
   success: Probability
+  /** The paths that ran out of money in a month that buys a home. */
+  purchaseShortfallPaths: number
   rows: ForecastRow[]
   fi: FinancialIndependence
   /** Only when the plan has `tax`. */
