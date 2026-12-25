@@ -36,7 +36,8 @@ export function shownYears(years: readonly YearRow[], all: boolean): readonly Ye
 
 /**
  * The cash flow counts the dividends of the investment items only (CONTRACT 10.14). `some`: a pension holds ETFs beside
- * them; `all`: there is nothing else, so the zero counted is not a zero paid; `null`: no pension distribution is left out.
+ * them; `all`: no investment holds anything yet, so a zero counted is not a zero paid (one that starts at nothing can still
+ * pay in a later year); `null`: no pension distribution is left out.
  */
 export function pensionDividends(assets: readonly Pick<AssetItem, 'kind' | 'growth' | 'amountKrw'>[]): 'some' | 'all' | null {
   if (!assets.some((a) => a.kind === 'pension' && a.growth.kind !== 'fixed')) return null
