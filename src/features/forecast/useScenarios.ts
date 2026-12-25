@@ -2,7 +2,7 @@
 // while the base plan's retirement ages are still being searched; a second one, after that search, adds their retirement
 // ages. The second runs on the search's Worker, which kept the base plan's search (the engine does not repeat it).
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
 import { getForecastClient, getSearchClient } from '../../engine-client'
 import type { ForecastResult, LifePlan, Scenario } from '../../engine/forecastTypes'
 import type { Dataset } from '../../engine/types'
@@ -26,27 +26,32 @@ export interface ScenarioView {
   error: string | null
   /** `last` is not the answer to what is on screen. */
   stale: boolean
+  /** No scenario on screen has all its values yet, so there is nothing to ask. */
+  none: boolean
 }
 
 interface State {
   quick: { key: string; dataset: Dataset; compared: Compared } | null
   full: { key: string; dataset: Dataset; compared: Compared } | null
+  /** Whichever of the two arrived last: what stays on screen, dimmed, until the next one. */
+  latest: Compared | null
   failed: { key: string; message: string } | null
   wipes: number
 }
 
-const NOTHING: State = { quick: null, full: null, failed: null, wipes: 0 }
+const NOTHING: State = { quick: null, full: null, latest: null, failed: null, wipes: 0 }
 
 /**
  * `answered` says that the forecast has answered this very base plan, and `searched` that its retirement search has too.
+ * `scenarios` is `null` while the base plan itself cannot be computed: the last comparison then stays, dimmed.
  * `wipes` moves when the plan is taken off the screen: what was computed before is dropped with it.
  */
-export function useScenarios(dataset: Dataset, plan: LifePlan | null, scenarios: readonly Scenario[], answered: boolean, searched: boolean, wipes = 0): ScenarioView {
+export function useScenarios(dataset: Dataset, plan: LifePlan | null, scenarios: readonly Scenario[] | null, answered: boolean, searched: boolean, wipes = 0): ScenarioView {
   const [kept, setState] = useState<State>(NOTHING)
   // dropped during this render, as in useForecast
   const state = kept.wipes === wipes ? kept : { ...NOTHING, wipes }
   if (state !== kept) setState(state)
-  const key = plan === null || scenarios.length === 0 ? null : JSON.stringify([plan, scenarios])
+  const key = plan === null || scenarios === null || scenarios.length === 0 ? null : JSON.stringify([plan, scenarios])
   const current = (entry: State['quick']) => key !== null && entry?.key === key && entry.dataset === dataset
   const quickCurrent = current(state.quick)
   const fullCurrent = current(state.full)
@@ -61,12 +66,14 @@ export function useScenarios(dataset: Dataset, plan: LifePlan | null, scenarios:
     return ask(getSearchClient(), dataset, key, true, undefined, setState)
   }, [dataset, key, searched, quickCurrent, fullCurrent])
 
-  // The searched answer replaces the quick one for the same plan; an older searched one is not shown over a newer quick one.
-  const newest = fullCurrent ? state.full : quickCurrent ? state.quick : (state.full ?? state.quick)
+  // The answer for what is on screen, the searched one first; until there is one, the answer that arrived last.
+  const shown = fullCurrent ? state.full!.compared : quickCurrent ? state.quick!.compared : state.latest
+  const none = scenarios !== null && scenarios.length === 0
   return {
-    last: key === null ? null : (newest?.compared ?? null),
+    last: none ? null : shown,
     error: state.failed?.key === key ? state.failed!.message : null,
-    stale: key !== null && !quickCurrent && !fullCurrent,
+    stale: !none && !quickCurrent && !fullCurrent,
+    none,
   }
 }
 
@@ -77,7 +84,7 @@ function ask(
   key: string,
   search: boolean,
   channel: string | undefined,
-  setState: React.Dispatch<React.SetStateAction<State>>,
+  setState: Dispatch<SetStateAction<State>>,
 ): () => void {
   let live = true
   let pending = false
@@ -94,7 +101,7 @@ function ask(
         const { outcome } = reply
         if (outcome.status !== 'ok') return failed(outcome.message)
         const entry = { key, dataset, compared: { result: outcome, scenarios, plan, searched: search } }
-        setState((previous) => (search ? { ...previous, full: entry } : { ...previous, quick: entry }))
+        setState((previous) => ({ ...previous, latest: entry.compared, ...(search ? { full: entry } : { quick: entry }) }))
       })
       .catch((error: unknown) => {
         pending = false

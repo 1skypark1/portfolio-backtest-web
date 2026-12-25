@@ -11,7 +11,7 @@ import { HelpTip } from '../../components/HelpTip'
 import type { ForecastRun, ScenarioRun } from '../../engine/forecastTypes'
 import { compactAmount, fullAmount, signedPct } from '../../lib/format'
 import type { ChartTheme } from '../../lib/theme'
-import { earliestText, intervalText, probabilityText, type Unit } from './resultModel'
+import { BAND_LABEL, earliestText, inUnit, intervalText, probabilityText, type Unit } from './resultModel'
 import { ageDifferenceText, amountDifferenceText, betterThanBaseNotice, crashText, CUSTOM_CRASH_NOTE, fxEffects, lastRow, pointsText, scenarioColumns } from './scenarioModel'
 import type { ScenarioView } from './useScenarios'
 
@@ -31,21 +31,17 @@ interface Column {
   run: ScenarioRun | null
 }
 
-const END_BANDS = [
-  ['p5', '하위 5%'],
-  ['p50', '가운데'],
-  ['p95', '상위 5%'],
-] as const
+const END_BANDS = ['p5', 'p50', 'p95'] as const
 
 const amountAt = (run: ForecastRun, key: 'p5' | 'p50' | 'p95', unit: Unit): number => {
   const row = lastRow(run)
-  return unit === 'real' ? row.spendableKrw[key] / row.priceLevel : row.spendableKrw[key]
+  return inUnit(row, row.spendableKrw[key], unit)
 }
 
 export function ScenarioPanel({ view, unit, theme }: { view: ScenarioView; unit: Unit; theme: ChartTheme }) {
   const { last } = view
   return (
-    <section className="plate panel" aria-label="시나리오 비교" data-testid="forecast-scenarios" data-stale={view.stale} data-searched={last?.searched ?? false}>
+    <section className="plate panel forecast-scenarios" aria-label="시나리오 비교" data-testid="forecast-scenarios" data-stale={view.stale} data-searched={last?.searched ?? false}>
       <h2 className="panel__title">
         시나리오 비교
         <HelpTip title="시나리오" paragraphs={HELP} />
@@ -58,9 +54,15 @@ export function ScenarioPanel({ view, unit, theme }: { view: ScenarioView; unit:
           {view.error}
         </p>
       ) : null}
-      {last ? <Comparison view={view} unit={unit} theme={theme} /> : view.error !== null ? null : (
+      {view.none ? (
+        <p className="note" role="status" data-testid="forecast-scenarios-incomplete">
+          값을 다 적은 시나리오가 없습니다. 입력 화면의 시나리오를 마저 적으면 비교합니다.
+        </p>
+      ) : last ? (
+        <Comparison view={view} unit={unit} theme={theme} />
+      ) : view.error !== null ? null : (
         <p className="note" role="status" data-testid="forecast-scenarios-computing">
-          시나리오를 계산하는 중입니다.
+          {view.stale ? '시나리오를 계산하는 중입니다.' : ''}
         </p>
       )}
     </section>
@@ -110,6 +112,7 @@ function Comparison({ view, unit, theme }: { view: ScenarioView; unit: Unit; the
       {asked.map(({ scenario }) => (
         <p key={scenario.id} className="note" data-testid={`forecast-scenario-what-${scenario.id}`}>
           <b>{scenario.name || '시나리오'}</b> — {crashText(scenario.changes.crash!)}
+          {scenario.changes.crash!.at === 'retirement' && plan.retirementAge >= plan.endAge ? '. 끝 나이까지 은퇴하지 않는 계획이라 이 폭락은 오지 않습니다.' : ''}
         </p>
       ))}
       <div className="scroll-x" tabIndex={0} role="region" aria-label="시나리오 비교 표">
@@ -129,10 +132,10 @@ function Comparison({ view, unit, theme }: { view: ScenarioView; unit: Unit; the
             {probabilityRow('lowered', '성공 확률(−2%p)')}
             {ageRow('main', '은퇴 가능 시점')}
             {ageRow('lowered', '은퇴 가능 시점(−2%p)')}
-            {END_BANDS.map(([band, label]) => (
+            {END_BANDS.map((band) => (
               <tr key={band} data-testid={`forecast-compare-end-${band}`}>
                 <th scope="row">
-                  {plan.endAge}세 {label}
+                  {plan.endAge}세 {BAND_LABEL[band]}
                 </th>
                 {columns.map((column) => (
                   <td key={column.key}>
@@ -220,7 +223,7 @@ function SpendableChart({ columns, unit, theme }: { columns: (Column & { run: Sc
       testId="forecast-compare-chart"
       option={option}
       height={240}
-      explanation="실선은 경로의 가운데 값, 점선은 하위 5% 값입니다. 색이 같으면 같은 계획입니다."
+      explanation="실선은 경로의 가운데 값, 점선은 하위 5% 값입니다. 색은 기본 계획과 시나리오를 구분합니다."
       shown={columns.map((c) => c.name).join(' · ')}
       table={table}
       exportName="전망-시나리오"
@@ -234,13 +237,13 @@ function comparisonChart(columns: (Column & { run: ScenarioRun })[], unit: Unit,
   const ages = rows.map((row) => (row.step === 0 ? '지금' : `${Math.floor(row.ageMonths / 12)}세`))
   const value = (run: ScenarioRun, i: number, band: 'p5' | 'p50' | 'p95') => {
     const row = run.main.rows[i]!
-    return unit === 'real' ? row.spendableKrw[band] / row.priceLevel : row.spendableKrw[band]
+    return inUnit(row, row.spendableKrw[band], unit)
   }
   const series = columns.flatMap((column, c) => {
     const color = theme.series[c]!
-    return END_BANDS.slice(0, 2).map(([band, label]) => ({
+    return END_BANDS.slice(0, 2).map((band) => ({
       id: `${column.key}-${band}`,
-      name: `${column.name} ${label}`,
+      name: `${column.name} ${BAND_LABEL[band]}`,
       type: 'line' as const,
       symbol: 'none',
       data: rows.map((_, i) => value(column.run, i, band)),
@@ -262,7 +265,7 @@ function comparisonChart(columns: (Column & { run: ScenarioRun })[], unit: Unit,
         return tooltipRows(
           ages[index],
           columns.flatMap((column, c) =>
-            END_BANDS.slice(0, 2).map(([band, label]) => ({ color: theme.series[c]!, name: `${column.name} ${label}`, value: fullAmount(value(column.run, index, band), 'KRW') })),
+            END_BANDS.slice(0, 2).map((band) => ({ color: theme.series[c]!, name: `${column.name} ${BAND_LABEL[band]}`, value: fullAmount(value(column.run, index, band), 'KRW') })),
           ),
           theme,
         )
@@ -273,8 +276,8 @@ function comparisonChart(columns: (Column & { run: ScenarioRun })[], unit: Unit,
     series,
   } as EChartsOption
   const table: ChartTable = {
-    columns: ['나이', ...columns.flatMap((c) => END_BANDS.map(([, label]) => `${c.name} ${label}`))],
-    rows: rows.map((_, i) => [ages[i]!, ...columns.flatMap((c) => END_BANDS.map(([band]) => compactAmount(value(c.run, i, band), 'KRW')))]),
+    columns: ['나이', ...columns.flatMap((c) => END_BANDS.map((band) => `${c.name} ${BAND_LABEL[band]}`))],
+    rows: rows.map((_, i) => [ages[i]!, ...columns.flatMap((c) => END_BANDS.map((band) => compactAmount(value(c.run, i, band), 'KRW')))]),
   }
   return { option, table }
 }

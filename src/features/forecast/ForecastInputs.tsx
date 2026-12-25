@@ -314,7 +314,7 @@ export function Inputs({ form, onChange, errors, lab, choices }: Props) {
 const SCENARIO_HELP = [
   '시나리오는 기본 계획에서 바꾼 것만 담습니다. 기본 계획을 고치면 시나리오에도 반영됩니다.',
   '“은퇴할 때”는 은퇴 나이를 따라 움직입니다. 은퇴 가능 시점을 찾을 때도 후보 나이마다 그 나이에 폭락이 옵니다.',
-  '폭락은 정한 나이의 첫 달부터 그 기간의 달을 덮어씁니다. 지난 나이를 적으면 첫 달부터입니다.',
+  '폭락은 정한 나이의 첫 달부터 그 기간의 달을 덮어씁니다. 지금 나이를 적으면 첫 달부터이고, 지금보다 어린 나이는 받지 않습니다.',
 ]
 
 const CRASH_KINDS: readonly { id: ScenarioDraft['crashKind']; label: string }[] = [

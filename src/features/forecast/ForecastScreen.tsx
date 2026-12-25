@@ -58,9 +58,6 @@ export function ForecastScreen({ load, onLoaded, ...rest }: Props) {
   return <Workbench data={load.data} {...rest} />
 }
 
-/** One value for "no scenario", so that the hook's inputs do not change on every render. */
-const NO_SCENARIOS: never[] = []
-
 const UNITS: readonly { id: Unit; label: string }[] = [
   { id: 'real', label: '오늘 구매력' },
   { id: 'nominal', label: '명목' },
@@ -111,7 +108,7 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
   const answered = view.last !== null && !view.stale && !view.computing && view.failure === null
   const search = useRetirementSearch(data.dataset, plan, answered, saved.wipes)
   // The scenarios follow the base plan: their figures after its first result, their retirement ages after its search.
-  const scenarios = planState.status === 'ready' ? planState.scenarios : NO_SCENARIOS
+  const scenarios = planState.status === 'ready' ? planState.scenarios : null
   const compared = useScenarios(data.dataset, plan, scenarios, answered, answered && search.last !== null && !search.stale, saved.wipes)
   const result = view.last?.result ?? null
   const points = useMemo(() => (result ? chartPoints(result, unit) : []), [result, unit])

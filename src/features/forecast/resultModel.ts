@@ -62,7 +62,7 @@ export function logAxis(points: readonly ChartPoint[], view: ChartView): LogAxis
 }
 
 /** Today's purchasing power is the nominal value over the price level of the same point (CONTRACT 10.10). */
-function inUnit(row: ForecastRow, value: number, unit: Unit): number {
+export function inUnit(row: ForecastRow, value: number, unit: Unit): number {
   return unit === 'real' ? value / row.priceLevel : value
 }
 

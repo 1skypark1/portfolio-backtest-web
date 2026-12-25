@@ -383,6 +383,12 @@ for (const viewport of [{ width: 320, height: 700 }, { width: 390, height: 844 }
     await page.locator('#fc-key-input').click()
     await page.getByTestId('fc-scenario-s1-remove').click()
     await expect(page.getByTestId('forecast-scenarios')).toHaveCount(0)
+    // A scenario with a value still to be typed is not "being computed".
+    await page.getByTestId('fc-add-scenario').click()
+    await page.getByTestId('fc-scenario-s1-kind').selectOption('custom')
+    await page.locator('#fc-key-result').click()
+    await expect(page.getByTestId('forecast-scenarios-incomplete')).toBeVisible()
+    await expect(page.getByTestId('forecast-compare')).toHaveCount(0)
   })
 }
 

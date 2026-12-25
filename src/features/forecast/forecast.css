@@ -177,7 +177,9 @@
 
 .forecast-answer[data-stale='true'] > strong,
 .forecast-answer[data-stale='true'] > .forecast-read__detail,
-.forecast-search[data-stale='true'] .chart-frame {
+.forecast-search[data-stale='true'] .chart-frame,
+.forecast-scenarios[data-stale='true'] .data-table,
+.forecast-scenarios[data-stale='true'] .chart-frame {
   opacity: 0.6;
 }
 
@@ -257,4 +259,3 @@
   margin: var(--space-3) 0 0;
   font-size: var(--text-sm);
 }
-
