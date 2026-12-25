@@ -4,8 +4,9 @@
 // memory until the page is closed, and leaves only when the owner saves it to the gateway or exports it to a file
 // (planSync.ts, SaveBar.tsx).
 
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import './forecast.css'
+import { AccountImport } from './AccountImport'
 import type { LoadedData, LoadResult } from '../../data/loadData'
 import { prefersLog } from '../../components/charts/dataZones'
 import { HelpTip } from '../../components/HelpTip'
@@ -21,7 +22,8 @@ import type { LabPortfolios } from '../../state/types'
 import { CashflowPanels } from './CashflowPanels'
 import { ForecastChart, forecastTable } from './ForecastChart'
 import { Inputs, type FieldErrors } from './ForecastInputs'
-import { buildPlan, failureKey, monthOf, moveToMonth, type PlanState } from './planModel'
+import { buildPlan, failureKey, monthOf, moveToMonth, type ForecastForm, type PlanState } from './planModel'
+import { isSaved } from './planSync'
 import { SaveBar } from './SaveBar'
 import { ScenarioPanel } from './ScenarioPanel'
 import { chartPoints, chartSeries, intervalText, logAxis, materialText, nothingToLower, probabilityText, BAND_KEYS, type ChartPoint, type ChartView, type LogAxis, type Scale, type Unit } from './resultModel'
@@ -101,6 +103,10 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
   const touched: ReadonlySet<string> = emptied.generation === generation ? emptied.keys : new Set()
   const setTouched = (change: (keys: ReadonlySet<string>) => ReadonlySet<string>) => setEmptied({ generation, keys: change(touched) })
   const { chartTheme, displayTheme } = useTheme()
+  const choices = useMemo(() => Object.keys(data.dataset.assets).map((id) => ({ id, ticker: data.manifest.assets[id]?.ticker ?? id })), [data])
+  const recheck = useCallback(() => send({ type: 'check' }), [send])
+  const changeForm = (patch: Partial<ForecastForm> | ((form: ForecastForm) => Partial<ForecastForm>)) =>
+    send({ type: 'edit', update: (previous) => ({ ...previous, ...(typeof patch === 'function' ? patch(previous) : patch) }) })
   const planState = useMemo(() => buildPlan(form, asOf), [form, asOf])
   const plan = planState.status === 'ready' ? planState.plan : null
   const view = useForecast(data.dataset, plan, saved.wipes)
@@ -226,10 +232,13 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
             // the fields keep the text being typed; a form replaced from outside starts them over
             key={generation}
             form={form}
-            onChange={(patch) => send({ type: 'edit', update: (previous) => ({ ...previous, ...(typeof patch === 'function' ? patch(previous) : patch) }) })}
+            onChange={changeForm}
             errors={errors}
             lab={lab}
-            choices={Object.keys(data.dataset.assets).map((id) => ({ id, ticker: data.manifest.assets[id]?.ticker ?? id }))}
+            choices={choices}
+            accountImport={
+              <AccountImport link={saved.link} visible={visible} form={form} planMonth={asOf} saved={isSaved(saved)} choices={choices} onChange={changeForm} onLogin={onLogin} onSessionEnded={recheck} />
+            }
           />
         </div>
       </div>
