@@ -116,6 +116,12 @@ export class EngineClient {
     for (const request of inflight ? [inflight, ...waiting] : waiting) request.resolve({ status: 'stale' })
   }
 
+  /** `cancel`, and the worker goes even when idle: nothing it was told stays in memory (a plan after a logout). */
+  forget(): void {
+    this.cancel()
+    this.discardTransport()
+  }
+
   dispose(): void {
     this.drop('계산 엔진을 종료했습니다.')
   }

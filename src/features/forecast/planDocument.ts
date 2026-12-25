@@ -380,25 +380,27 @@ function readScenario(r: Reader, value: unknown, path: string): ScenarioDraft | 
   scenario.id = typeof o.id === 'string' ? o.id : ''
   scenario.name = text(r, o, path, 'name')
   const where = `${path}.changes`
-  if (!isObj(o.changes)) {
-    r.wrong.push(where)
-    return scenario
-  }
-  // Anything but a crash (and no crash at all) is something the form cannot write back.
-  if (!('crash' in o.changes) || !only(o.changes, ['crash'])) {
+  // Anything but a crash of a known kind is something the form cannot write back: filling it in with the form's defaults
+  // would compute and save a crash the owner never wrote.
+  if (!isObj(o.changes) || !('crash' in o.changes) || !only(o.changes, ['crash'])) {
     r.unheld.push(where)
     return scenario
   }
-  readCrash(r, o.changes.crash, `${where}.crash`, scenario)
+  const crash = o.changes.crash
+  if (!isObj(crash) || (crash.kind !== 'historical' && crash.kind !== 'custom')) {
+    r.unheld.push(`${where}.crash`)
+    return scenario
+  }
+  readCrash(r, crash, `${where}.crash`, scenario)
   return scenario
 }
 
-function readCrash(r: Reader, value: unknown, path: string, scenario: ScenarioDraft): void {
-  const kind = isObj(value) && value.kind === 'custom' ? 'custom' : 'historical'
-  const keys = !isObj(value) || value.kind !== kind ? ['kind', 'at', 'episode', 'fx', 'dropPct', 'months'] : kind === 'custom' ? ['kind', 'at', 'dropPct', 'months'] : ['kind', 'at', 'episode', 'fx']
+function readCrash(r: Reader, value: Obj, path: string, scenario: ScenarioDraft): void {
+  const kind = value.kind === 'custom' ? 'custom' : 'historical'
+  const keys = kind === 'custom' ? ['kind', 'at', 'dropPct', 'months'] : ['kind', 'at', 'episode', 'fx']
   const c = object(r, value, path, keys)
   if (!c) return
-  scenario.crashKind = oneOf(r, c, path, 'kind', ['historical', 'custom'], 'historical')
+  scenario.crashKind = kind
   if (c.at === 'retirement') scenario.at = { mode: 'retirement', age: null }
   else {
     scenario.at = { mode: 'age', age: null }

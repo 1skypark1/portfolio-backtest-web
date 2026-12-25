@@ -10,7 +10,8 @@ export const lastRow = (run: ForecastRun) => run.rows.at(-1)!
 /** "+1.2%p", "−3.4%p" or "같음": how far a probability is from the base plan's. */
 export function pointsText(value: number, base: number): string {
   const points = (value - base) * 100
-  if (Math.abs(points) < 0.05) return '같음'
+  if (value === base) return '같음'
+  if (Math.abs(points) < 0.05) return '0.1%p 미만 차이'
   return `${points > 0 ? '+' : '−'}${Math.abs(points).toFixed(1)}%p`
 }
 

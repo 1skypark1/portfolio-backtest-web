@@ -14,7 +14,7 @@ const history: Scenario = { id: 's1', name: 'x', changes: { crash: { kind: 'hist
 
 describe('the differences from the base plan', () => {
   it('states probabilities in points, ages in years and amounts with a sign', () => {
-    expect([pointsText(0.9, 0.8), pointsText(0.5, 0.75), pointsText(0.8, 0.8)]).toEqual(['+10.0%p', '−25.0%p', '같음'])
+    expect([pointsText(0.9, 0.8), pointsText(0.5, 0.75), pointsText(0.8, 0.8), pointsText(0.9002, 0.9)]).toEqual(['+10.0%p', '−25.0%p', '같음', '0.1%p 미만 차이'])
     expect([ageDifferenceText(57, 55), ageDifferenceText(50, 55), ageDifferenceText(55, 55), ageDifferenceText(null, null), ageDifferenceText(null, 55)]).toEqual(['2년 늦음', '5년 빠름', '같음', '같음', '—'])
     expect([amountDifferenceText(3e8, 1e8), amountDifferenceText(1e8, 3e8), amountDifferenceText(1, 1)]).toEqual(['+2억원', '−2억원', '같음'])
   })

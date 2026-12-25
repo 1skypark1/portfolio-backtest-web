@@ -56,6 +56,11 @@ export function useScenarios(dataset: Dataset, plan: LifePlan | null, scenarios:
   const quickCurrent = current(state.quick)
   const fullCurrent = current(state.full)
 
+  // The search's Worker keeps the base plan's search, and the plan with it: it goes when the plan leaves the screen.
+  useEffect(() => {
+    if (wipes > 0) getSearchClient().forget()
+  }, [wipes])
+
   useEffect(() => {
     if (key === null || !answered || quickCurrent) return
     return ask(getForecastClient(), dataset, key, false, 'scenarios', setState)

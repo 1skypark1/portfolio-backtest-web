@@ -102,7 +102,7 @@ function Comparison({ view, unit, theme }: { view: ScenarioView; unit: Unit; the
   const ageRow = (key: 'main' | 'lowered', label: string) =>
     row(
       label,
-      (run) => (run[key].retirement ? earliestText(run[key].retirement!, plan.currentAge) : searched ? '—' : '찾는 중'),
+      (run) => (run[key].retirement ? earliestText(run[key].retirement!, plan.currentAge) : searched || view.error !== null ? '—' : '찾는 중'),
       (run) => (run === base || !run[key].retirement || !base[key].retirement ? '\u00a0' : ageDifferenceText(run[key].retirement!.earliestAge, base[key].retirement!.earliestAge)),
       `forecast-compare-age-${key}`,
     )
