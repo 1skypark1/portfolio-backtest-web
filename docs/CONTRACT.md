@@ -1565,7 +1565,7 @@ interface YearFlows { incomeKrw: number; spendingKrw: number; loanKrw: number; h
 5. 세금이 없고 규칙이 `none`·`calendar`·`interval`이면, 시작 현금이나 `investment` 금액을 늘렸을 때 어느 경로도 어느 점에서도 쓸 수 있는 자산이 줄지 않고 실패가 빨라지지 않는다. 밴드 규칙과 세금에서는 판정 시점이 바뀔 수 있어 요구하지 않는다.
 6. `inflationPct`가 0이고 모든 인상률이 0이면 명목과 오늘 구매력이 같다.
 7. 세율과 `withholdingPct`가 모두 0인 `tax`는 `tax`가 없는 것과 금액이 같다.
-8. 물가와 모든 인상률이 0이고, 걸음 `s'`에 시작하거나(`step(from) = s'`) 끝나는(`step(to) = s'`) 지출 항목이 없고 마지막 상환이 걸음 `s' − 1`인 대출이 없으면 `U(s') = U(s' − 1)`이다(`s' − 1 > s`). 이사가 경제적 자유의 기준을 한 달만 낮추지 않는다(`crates/pbl-engine/tests/forecast_housing.rs`가 모든 이사 나이에서 25%·절반·75%가 처음 닿는 점을 장부의 기준과 맞댄다).
+8. 물가와 모든 인상률이 0이고, 걸음 `s'`에 시작하거나(`step(from) = s'`) 끝나는(`step(to) = s'`) 지출 항목이 없고 마지막 상환이 걸음 `s' − 1`인 대출이 없으면 `U(s') = U(s' − 1)`이다(`s' − 1 > s`). 이사가 경제적 자유의 기준을 한 달만 낮추지 않는다(`crates/pbl-engine/tests/forecast_housing.rs`가 모든 이사 나이에서 경로 절반이 처음 닿는 점(`p50Step`)을 장부의 기준과 맞댄다).
 
 ### 10.18 해석 확정
 

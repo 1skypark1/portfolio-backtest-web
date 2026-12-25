@@ -159,6 +159,25 @@ test('does not show a pension’s uncounted distributions as none', async ({ pag
   await expect(page.getByTestId('forecast-next12').locator('tbody tr').first()).toContainText('연금 배당 제외')
 })
 
+test('shows the dividends an investment that starts at nothing grows into, beside a pension', async ({ page }) => {
+  await openForecast(page)
+  await importPlan(
+    page,
+    planFile({
+      assets: [
+        { id: 'a1', name: '연금자산', kind: 'pension', amountKrw: 123456789, growth: PORTFOLIO, accessAge: 55 },
+        { id: 'a2', name: '투자자산', kind: 'investment', amountKrw: 0, growth: PORTFOLIO },
+      ],
+    }),
+  )
+  await answered(page)
+  // nothing is held yet, so the next twelve months count nothing; the money left over buys what pays later
+  await expect(page.getByTestId('forecast-next12').locator('tbody tr').first()).toContainText('연금 배당 제외')
+  const later = page.getByTestId('forecast-year-2029').locator('td').nth(1)
+  await expect(later).toContainText('지출의')
+  await expect(later).not.toContainText('—')
+})
+
 test('says on the results of a phone which month an older plan is of', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 })
   await openForecast(page)

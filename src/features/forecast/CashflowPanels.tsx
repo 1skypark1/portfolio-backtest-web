@@ -73,7 +73,8 @@ function YearLine({ row, unit, pension }: { row: YearRow; unit: Unit; pension: P
         <Extras {...flows} />
       </td>
       <td>
-        {pension === 'all' ? '—' : flows.dividendKrw === null ? '모름' : money(flows.dividendKrw)}
+        {/* an investment that starts at nothing can still grow into one that pays */}
+        {pension === 'all' && !flows.dividendKrw ? '—' : flows.dividendKrw === null ? '모름' : money(flows.dividendKrw)}
         <span className="forecast-cell__sub">{coverageText(row, pension)}</span>
       </td>
       <td>
