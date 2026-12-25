@@ -1130,7 +1130,7 @@ interface MarketSeries {
 
 인생 계획 하나로 앞으로의 재무 상태를 계산한다. 용어는 [GLOSSARY "전망"](../GLOSSARY.md#전망)을 따른다. 이 절만 읽고 엔진을 보지 않아도 같은 숫자를 낼 수 있어야 한다. 필드나 규칙을 바꾸려면 이 절을 먼저 고친다.
 
-> **구현 상태:** #134(시나리오, 폭락)까지와 #136(현금흐름)이 있다(`crates/pbl-engine/src/forecast`, wasm `Engine.forecast`, 전망 탭). #129(포트폴리오 하나, 월 저축, 은퇴 후 생활비) → #130(독립 계산기 대조) → #131(여러 항목) → #132(은퇴 가능 시점) → #133(세금) → #134(시나리오, 폭락) → #135(주택), #136(현금흐름) 순서로 구현한다(#136은 #135보다 먼저 들어왔고 대출과 집의 칸은 0이다). 아직 계산하지 못하는 필드가 입력에 있으면 무시하지 않고 `unsupported_field`로 거절한다(§10.4).
+> **구현 상태:** §10의 계산이 모두 있다(`crates/pbl-engine/src/forecast`, wasm `Engine.forecast`, 전망 탭). #129(포트폴리오 하나, 월 저축, 은퇴 후 생활비) → #130(독립 계산기 대조) → #131(여러 항목) → #132(은퇴 가능 시점) → #133(세금) → #134(시나리오, 폭락) → #136(현금흐름) → #135(주택) 순서로 들어왔다. 지금은 `unsupported_field`로 거절하는 필드가 없다(§10.4).
 
 ### 10.1 범위와 단위
 
@@ -1636,11 +1636,20 @@ interface YearFlows { incomeKrw: number; spendingKrw: number; loanKrw: number; h
 
 30~34는 시나리오와 폭락(#134)에서 정했다.
 
-30. **`changes`에 있을 수 없는 키.** `kind`, `schemaVersion`, `asOf`, `currentAge`, `currentAgeMonths`, `endAge`, `scenarios`는 모르는 키와 같다. 고른 시나리오에서 10의 순서(인생 계획의 모든 필드와 `crash` 다음, 입력 순서)로 `invalid_plan`이고 `path`는 `scenarios[i].changes.<키>`다. 닫힌 `changes.housing`(#135)은 그 필드의 차례에 `unsupported_field`다.
+30. **`changes`에 있을 수 없는 키.** `kind`, `schemaVersion`, `asOf`, `currentAge`, `currentAgeMonths`, `endAge`, `scenarios`는 모르는 키와 같다. 고른 시나리오에서 10의 순서(인생 계획의 모든 필드와 `crash` 다음, 입력 순서)로 `invalid_plan`이고 `path`는 `scenarios[i].changes.<키>`다. `changes.housing`은 #135가 열었고 인생 계획의 `housing`과 같이 검사한다.
 31. **시나리오 객체의 모르는 키**(`id`, `name`, `changes` 밖)는 고르든 고르지 않든 §10.4의 4에서 `invalid_plan`이다(`path`는 `scenarios[i].<키>`). "`changes`가 객체인지만 본다"는 `changes`의 안을 보지 않는다는 뜻이다.
 32. **`scenarioIds`의 검사.** 2개를 넘으면 `options.scenarioIds`, 문자열이 아니거나 겹치면(뒤의 것) `options.scenarioIds[i]`다. `plan.scenarios`에 없는 id는 §10.4의 4 뒤, 5 앞에서 처음 것 하나를 `options.scenarioIds[i]`로 거절한다. `id`의 글자 규칙은 여기서 따로 보지 않는다.
 33. **자산을 쓰지 않는 역사 구간.** `null_gap`은 환율을 보지 않지만(§10.5) 결과의 `fxChange`에는 그 구간의 월말 환율이 든다. 비어 있으면 §10.4의 7에 따라 그 시나리오의 자리에 `non_finite_result`다.
 34. **폭락 걸음의 분배와 기록.** 역사 구간의 걸음은 분배 `Y`, 기록의 `material`, 그해 배당(§10.14의 2)이 모두 그 구간의 달이다. 직접 입력의 걸음은 가격 배수만 바꾸고 `Y`, `material`, `SGOV`는 뽑힌 달이다. `next12`는 폭락과 무관하다(§10.14의 1).
+
+35~40은 주택(#135)에서 정했다.
+
+35. **현금흐름의 보증금(§10.14).** 갱신하며 더 낸 보증금과 돌려받은 차액도 "낸 보증금"과 "돌려받은 보증금"에 든다(`housingOneOffKrw`). `incomeKrw`에는 들지 않는다.
+36. **`loanEnd`의 대출(§10.14의 2).** `loan`이 있는 `own`이면 `amountKrw`가 0이어도 표시한다(29와 같이 금액을 보지 않는다). 끝나는 걸음은 `s + months`와, 다음 항목이 있으면 `s'` 가운데 이른 쪽이다. `loan`이 없으면 없다.
+37. **아주 작은 이자율(§10.9의 4).** 배정밀도에서 `1 + i == 1`이면 `i = 0`의 식을 쓴다(분모가 0이 된다).
+38. **`purchaseShortfallPaths`(§10.9의 2).** 실패한 걸음이 구매하는 걸음(`s ≥ 1`인 `own`의 `s`)이면 센다. 집을 사지 않았어도 그 걸음에 실패했을지는 따지지 않는다. 자기 집을 팔고 새 집을 사는 걸음도 구매하는 걸음이다. 은퇴 탐색의 후보에는 내지 않는다. 주택이 없으면 0이다.
+39. **점 `t`의 순자산(§10.6).** 보증금, 집값, 잔액은 점 `t`에 사는 곳(`s ≤ t`인 마지막 항목, `stays[0]`은 `s = 0`)의 것이다. 전세·월세는 점 `t`에서 유효한 계약(갱신하는 점에서는 새 계약)의 보증금, 자기 집은 `H(t)`에서 `j = min(n, t − s)`번 낸 뒤의 잔액을 뺀 것이다. 실패한 걸음부터는 0이다.
+40. **`from`의 순서(§10.4).** "엄격히 커진다"는 앞 항목의 `from`과 견준다(`stays[1]`은 견줄 것이 없다). 위반은 뒤 항목의 `from`이다.
 
 ### 10.19 한계와 가정
 
