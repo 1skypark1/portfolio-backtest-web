@@ -57,7 +57,7 @@ export function AppShell() {
   const marketLoad = useMarketData(marketOpen)
 
   return (
-    <div className="app" ref={appRef} data-testid="app">
+    <div className="app" ref={appRef} data-testid="app" data-phone={phone}>
       <div className="shell">
         <Nav tab={tab} onSelect={select} onOpenSettings={() => setSettingsOpen(true)} phone={phone} />
         {/* The phone's home, which `#/rebalance` also opens, says the warnings itself. */}

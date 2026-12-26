@@ -76,7 +76,7 @@ describe('the phone home', () => {
 
   it('puts the orders on the card, with the deadline and that the app places none', () => {
     const html = card(home({ plan: ready(plan) }))
-    for (const text of ['주문 1건', '매수', 'AAA', '지정가 $10.00', '3주', '종가 지정가(CLS)', '이 앱은 주문을 내지 않습니다', '01/04 05:50']) expect(html).toContain(text)
+    for (const text of ['주문 1건', '매수', 'AAA', '지정가 </span>$10.00', '3주', '종가 지정가(CLS)', '이 앱은 주문을 내지 않습니다', '01/04 05:50']) expect(html).toContain(text)
     expect(html).not.toContain('지금 내지 않음')
     expect(html, 'nothing is ticked off by the screen').not.toContain('묶임')
   })

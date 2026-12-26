@@ -37,7 +37,7 @@ export function PhoneHomeCurve({ curve }: { curve: Account['curve'] }) {
 
   return (
     <figure className="phome__curve" data-testid="curve">
-      <p className="phome__reading" data-testid="curve-reading">
+      <p className="phome__reading" data-testid="curve-reading" data-picked={at !== null}>
         {shown.date} · {usd(shown.totalUsd)}
       </p>
       <div
@@ -62,6 +62,8 @@ export function PhoneHomeCurve({ curve }: { curve: Account['curve'] }) {
       </div>
       <figcaption className="curve__caption">
         <span>{curve[0]!.date}</span>
+        {/* Deposits and withdrawals are in these values: nothing here is a return. */}
+        <span>입출금 포함</span>
         <span>{curve[last]!.date}</span>
       </figcaption>
     </figure>

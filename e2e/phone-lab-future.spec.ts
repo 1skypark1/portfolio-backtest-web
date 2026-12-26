@@ -489,20 +489,20 @@ async function recordCanvasText(page: Page): Promise<void> {
   })
 }
 
-test('keeps the amounts of the value axis apart on a short 320px phone', async ({ page }) => {
+test('writes no amounts over the chart of a short 320px phone, only its ends and the retirement age', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 })
   await recordCanvasText(page)
   // Amounts that spread the log axis over several decades.
   await gateway(page, { ...PLAN, assets: [{ ...PLAN.assets[0]!, amountKrw: 10_000_000_000 }] })
   await open(page)
-  const axis = () =>
+  const written = () =>
     page.getByTestId('forecast-chart').locator('canvas').first().evaluate((canvas) => {
       const read = (window as unknown as { canvasText(c: HTMLCanvasElement): [string, number][] }).canvasText
-      const ys = read(canvas as HTMLCanvasElement).filter(([text]) => text.endsWith('원')).map(([, y]) => y).sort((a, b) => a - b)
-      return { count: ys.length, gap: Math.min(Infinity, ...ys.slice(1).map((y, i) => y - ys[i]!)) }
+      return read(canvas as HTMLCanvasElement).map(([text]) => text)
     })
-  await expect.poll(async () => (await axis()).count).toBeGreaterThanOrEqual(2)
-  await expect.poll(async () => (await axis()).gap).toBeGreaterThanOrEqual(12)
+  await expect.poll(written).toContain('지금')
+  expect(await written()).toEqual(expect.arrayContaining(['90세', '55세', '중앙값']))
+  expect((await written()).filter((text) => text.endsWith('원'))).toEqual([])
 })
 
 for (const [width, height] of [

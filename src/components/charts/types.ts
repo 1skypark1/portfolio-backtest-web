@@ -23,4 +23,6 @@ export interface ChartProps {
   theme: ChartTheme
   /** The pinned display draws a short chart: no in-chart legend (the page has one) and no zoom slider. */
   compact?: boolean
+  /** The phone's look: a bare line, dashed where it is not a real product return (phoneLines.ts). */
+  phone?: boolean
 }

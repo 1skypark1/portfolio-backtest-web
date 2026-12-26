@@ -22,6 +22,8 @@ interface Props {
   unit: Unit
   theme: ChartTheme
   emptyMessage: string | null
+  /** The phone's look: the middle and the lower edge, one grey band and the retirement age marked (phone-draft.html). */
+  phone?: { retirementAge: number }
 }
 
 export function forecastTable(points: readonly ChartPoint[]): ChartTable {
@@ -50,7 +52,7 @@ function band(points: readonly ChartPoint[], view: ChartView, floor: number, low
   ]
 }
 
-export const ForecastChart = memo(function ForecastChart({ points, view, axis, unit, theme, emptyMessage }: Props) {
+export const ForecastChart = memo(function ForecastChart({ points, view, axis, unit, theme, emptyMessage, phone }: Props) {
   const option = useMemo<EChartsOption | null>(() => {
     if (points.length === 0) return null
     const base = baseOption(theme)
@@ -59,9 +61,42 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
     const floor = axis?.min ?? 0
     // A line value under the bottom of a log axis is left out rather than drawn on the edge as if it were that amount.
     const line = (values: number[]) => values.map((v) => (axis && v < floor ? null : v))
+    // The phone names its two lines where they end.
+    const named = (text: string, lineColor: string) => ({ show: true, position: [-4, -16] as [number, number], align: 'right' as const, color: lineColor, fontSize: 13, formatter: text })
+    const lastAt = points.length - 1
+    const atEnd = (id: string, values: (number | null)[], text: string, lineColor: string) => {
+      // The last point drawn: a line under the bottom of a log axis ends before the plan does.
+      const end = values.reduce<number>((found, v, i) => (v === null ? found : i), -1)
+      return { id, type: 'scatter', silent: true, animation: false, symbolSize: 1, tooltip: { show: false }, itemStyle: { color: lineColor }, data: end < 0 ? [] : [{ value: [end, values[end]!], label: named(text, lineColor) }] }
+    }
+    const middle = line(points.map((p) => chartSeries(p, view).bands.p50))
+    const low = line(points.map((p) => chartSeries(p, view).bands.p5))
+    const retireAt = phone ? `${phone.retirementAge}세` : ''
+    // The phone's warning orange (tokens.css); the chart theme carries no status colours.
+    const retireColor = theme.mode === 'dark' ? '#ffb340' : '#b84300'
+    const phoneSeries = phone
+      ? [
+          ...band(points, view, floor, 'p25', 'p75', theme.textMuted, 0.25),
+          {
+            id: 'p50',
+            name: '가운데',
+            type: 'line',
+            symbol: 'none',
+            data: middle,
+            lineStyle: { color: theme.text, width: 2.6 },
+            itemStyle: { color: theme.text },
+            markLine: points.some((p) => p.label === retireAt)
+              ? { silent: true, symbol: 'none', animation: false, data: [{ xAxis: retireAt }], lineStyle: { color: retireColor, width: 1.8, type: 'solid' }, label: { formatter: retireAt, position: 'end', color: retireColor, fontSize: 13 } }
+              : undefined,
+          },
+          { id: 'p5', name: BAND_LABEL.p5, type: 'line', symbol: 'none', data: low, lineStyle: { color: theme.textMuted, width: 2, type: [2, 4] }, itemStyle: { color: theme.textMuted } },
+          atEnd('p50-name', middle, '중앙값', theme.text),
+          atEnd('p5-name', low, '하위 5%', theme.textMuted),
+        ]
+      : null
     return {
       ...base,
-      grid: { left: 8, right: 12, top: 10, bottom: 22, containLabel: true },
+      grid: phone ? { left: 4, right: 4, top: 22, bottom: 24, containLabel: false } : { left: 8, right: 12, top: 10, bottom: 22, containLabel: true },
       legend: { show: false },
       tooltip: {
         ...(base.tooltip as object),
@@ -79,7 +114,17 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
           return tooltipRows(point.label, rows, theme)
         },
       },
-      xAxis: { type: 'category', boundaryGap: false, data: points.map((p) => p.label), ...timeAxisStyle(theme) },
+      xAxis: phone
+        ? {
+            type: 'category',
+            boundaryGap: false,
+            data: points.map((p) => p.label),
+            axisLine: { show: false },
+            axisTick: { show: false },
+            // Only where the plan starts and where it ends.
+            axisLabel: { color: theme.axisText, fontSize: 13, interval: (i: number) => i === 0 || i === lastAt, showMinLabel: true, showMaxLabel: true, alignMinLabel: 'left', alignMaxLabel: 'right' },
+          }
+        : { type: 'category', boundaryGap: false, data: points.map((p) => p.label), ...timeAxisStyle(theme) },
       yAxis: {
         type: axis ? 'log' : 'value',
         ...(axis ? { logBase: 10, min: axis.min, max: axis.max, axisTick: { show: false, customValues: axis.ticks } } : {}),
@@ -87,15 +132,17 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
         // On a short phone the plot is a few dozen pixels high: amounts that would run into each other are left out. The
         // line height makes the box that is compared taller than the letters, so what is left has air between it.
         axisLabel: { ...valueAxisStyle(theme).axisLabel, hideOverlap: true, lineHeight: 14, formatter: (v: number) => compactAmount(v, 'KRW'), ...(axis ? { customValues: axis.ticks } : {}) },
+        // The amounts are in the table and in the reading of a point.
+        ...(phone ? { axisLabel: { show: false }, axisTick: { show: false }, splitLine: { show: false }, axisLine: { show: false } } : {}),
       },
-      series: [
+      series: phoneSeries ?? [
         ...band(points, view, floor, 'p5', 'p95', color, 0.18),
         ...band(points, view, floor, 'p25', 'p75', color, 0.3),
         { id: 'p50', name: '가운데', type: 'line', symbol: 'none', data: line(points.map((p) => chartSeries(p, view).bands.p50)), lineStyle: { color, width: 2 }, itemStyle: { color } },
         { id: 'dashed', name: DASHED_NAME[view], type: 'line', symbol: 'none', data: line(points.map((p) => chartSeries(p, view).dashed)), lineStyle: { color: dashedColor, width: 2, type: 'dashed' }, itemStyle: { color: dashedColor } },
       ],
     } as EChartsOption
-  }, [points, view, axis, theme])
+  }, [points, view, axis, theme, phone?.retirementAge])
 
   const dashedNote =
     view === 'spendable' ? '점선은 기대수익률을 2%p 낮춘 가운데 값입니다.' : '점선은 투자자산에 넣은 돈(투자 원금)의 가운데 값이고, 꺼내면 판 비율만큼 줄어듭니다.'
@@ -104,11 +151,11 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
     <ChartFrame
       compact
       title={CHART_TITLE[view]}
-      moreLabel="읽는 법 · 표 · 내보내기"
+      moreLabel={phone ? '그래프 자세히' : '읽는 법 · 표 · 내보내기'}
       testId="forecast-chart"
       option={option}
       emptyMessage={emptyMessage}
-      explanation={`굵은 선은 경로의 가운데 값, 진한 띠는 하위 25%~상위 25%, 옅은 띠는 하위 5%~상위 5%입니다. ${dashedNote} 돈이 떨어진 경로는 0으로 셉니다. 금액은 ${unit === 'real' ? '오늘 구매력' : '명목'} 원이고 세로 눈금은 ${axis ? '로그' : '선형'}입니다.`}
+      explanation={`${phone ? `검은 선은 경로의 가운데 값, 띠는 하위 25%~상위 25%, 점선은 하위 5%, 세로선은 은퇴 나이입니다. ${points.length > 0 ? '5~95% 범위와 −2%p 값은 표에 있습니다.' : ''}` : `굵은 선은 경로의 가운데 값, 진한 띠는 하위 25%~상위 25%, 옅은 띠는 하위 5%~상위 5%입니다. ${dashedNote}`} 돈이 떨어진 경로는 0으로 셉니다. 금액은 ${unit === 'real' ? '오늘 구매력' : '명목'} 원이고 세로 눈금은 ${axis ? '로그' : '선형'}입니다.`}
       table={option ? forecastTable(points) : undefined}
       exportName="전망-범위"
     />

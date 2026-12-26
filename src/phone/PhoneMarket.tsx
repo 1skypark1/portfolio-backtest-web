@@ -37,6 +37,9 @@ interface Line {
   quote?: StockQuote
 }
 
+/** The phone says the periods in words. */
+const PERIOD_WORDS: Record<MarketPeriod, string> = { '1D': '1일', '1W': '1주', '1M': '1개월', '3M': '3개월', YTD: '올해', '1Y': '1년' }
+
 const reviewReason = (row: MarketRow): string => `확인 필요: ${row.check.reasons.join(', ') || '시장 검사에 걸렸습니다.'}`
 /** The reason is in the sheet; a row without a close opens none, so it says the reason itself. */
 const reviewFlag = (row: MarketRow): string[] => (row.check.state !== 'needsReview' ? [] : [row.last === null ? reviewReason(row) : '확인 필요'])
@@ -75,11 +78,12 @@ function Lists({ file }: { file: MarketFile }) {
   const stocks = stockQuotes(file.assets, today, file.staleAfterTradingDays).map(stockLine)
   const opened = [...prices, ...rates, ...stocks].find((line) => line.id === openId) ?? null
 
-  const list = (testId: string, title: string, help: ReactNode, lines: readonly Line[]) => (
+  const list = (testId: string, title: string, help: ReactNode, lines: readonly Line[], quiet?: boolean) => (
     <section className="pmkt__group" data-testid={testId}>
-      <div className="pmkt__head">
+      {/* The first list needs no heading over it: the title and the period say what it is. */}
+      <div className={quiet ? 'visually-hidden' : 'pmkt__head'}>
         <h2 className="mkt__section-title">{title}</h2>
-        {help}
+        {quiet ? null : help}
       </div>
       <CardList label={title}>
         {lines.map((line) => (
@@ -87,6 +91,7 @@ function Lists({ file }: { file: MarketFile }) {
             key={line.id}
             testId={`phone-market-row-${line.id}`}
             title={line.name}
+            chevron={false}
             detail={line.flags.length > 0 ? <span className="pmkt__flags">{line.flags.join(' · ')}</span> : undefined}
             value={<Value line={line} period={period} />}
             onOpen={line.series && line.row?.last != null ? () => setOpenId(line.id) : undefined}
@@ -99,15 +104,18 @@ function Lists({ file }: { file: MarketFile }) {
   return (
     <>
       <div className="pmkt__bar">
-        <PeriodChips period={period} onPeriod={setPeriod} />
-        <AsOfLine mix={mix} />
+        <PeriodChips period={period} onPeriod={setPeriod} labels={PERIOD_WORDS} />
+        <div className="pmkt__asof">
+          <AsOfLine mix={mix} />
+          {prices.length > 0 ? <HelpTip title="가격 기준 변화" paragraphs={PRICE_HELP} /> : null}
+        </div>
       </div>
       {marketRows.length === 0 ? (
         <p className="acct-muted" data-testid="market-no-assets">
           표시할 시장 자산이 없습니다.
         </p>
       ) : null}
-      {prices.length > 0 ? list('phone-market-list', '등락', <HelpTip title="가격 기준 변화" paragraphs={PRICE_HELP} />, prices) : null}
+      {prices.length > 0 ? list('phone-market-list', '등락', null, prices, true) : null}
       {rates.length > 0 ? list('phone-market-rates', '금리', <HelpTip title="금리 변화" paragraphs={RATE_HELP} />, rates) : null}
       {list('phone-market-stocks', '빅테크 · 버크셔', <HelpTip title="빅테크 · 버크셔" paragraphs={STOCK_HELP} />, stocks)}
       <Sheet open={opened !== null} onClose={() => setOpenId(null)} title={opened?.name ?? ''} testId="phone-market-sheet">

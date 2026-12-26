@@ -37,7 +37,7 @@ test('holds everything, and closing gives the focus back to the button that open
 test('each sheet on the menu gives the focus back to its row', async ({ page }) => {
   await open(page, freshGateway())
   await openMenu(page)
-  for (const [id, sheet] of [['target', 'target-sheet'], ['contribution', 'contribution-sheet'], ['halt', 'halt-sheet'], ['settings', 'settings']] as const) {
+  for (const [id, sheet] of [['target', 'target-sheet'], ['contribution', 'contribution-sheet'], ['halt', 'halt-sheet'], ['settings', 'settings'], ['ledger', 'ledger-sheet']] as const) {
     await row(page, `phone-menu-${id}`).focus()
     await page.keyboard.press('Enter')
     await expect(page.getByTestId(sheet)).toBeVisible()
@@ -177,7 +177,7 @@ for (const width of [320, 390, 402]) {
     await openMenu(page)
     expect(await overflowOffenders(page), 'menu').toEqual([])
     expect(await small(), 'menu').toEqual([])
-    for (const [id, sheet] of [['target', 'target-sheet'], ['contribution', 'contribution-sheet'], ['halt', 'halt-sheet']] as const) {
+    for (const [id, sheet] of [['target', 'target-sheet'], ['contribution', 'contribution-sheet'], ['halt', 'halt-sheet'], ['ledger', 'ledger-sheet']] as const) {
       await row(page, `phone-menu-${id}`).click()
       await expect(page.getByTestId(sheet)).toBeVisible()
       expect(await overflowOffenders(page), id).toEqual([])

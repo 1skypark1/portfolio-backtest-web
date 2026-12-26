@@ -5,12 +5,13 @@
 import type { ReactNode } from 'react'
 import './parts.css'
 
-export function BigNumber({ label, value, note, testId }: { label?: string; value: ReactNode; note?: ReactNode; testId?: string }) {
+/** `hideLabel` and `hideNote` keep a line for a screen reader where the screen already says it another way. */
+export function BigNumber({ label, value, note, testId, hideLabel, hideNote }: { label?: string; value: ReactNode; note?: ReactNode; testId?: string; hideLabel?: boolean; hideNote?: boolean }) {
   return (
     <div className="pbig" data-testid={testId}>
-      {label ? <p className="pbig__label">{label}</p> : null}
+      {label ? <p className={hideLabel ? 'pbig__label visually-hidden' : 'pbig__label'}>{label}</p> : null}
       <p className="pbig__value">{value}</p>
-      {note ? <p className="pbig__note">{note}</p> : null}
+      {note ? <p className={hideNote ? 'pbig__note visually-hidden' : 'pbig__note'}>{note}</p> : null}
     </div>
   )
 }

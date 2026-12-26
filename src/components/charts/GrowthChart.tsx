@@ -3,11 +3,12 @@
 // zones that mark where any visible line stops being a real product return (see dataZones.ts).
 
 import { memo, useMemo, useState } from 'react'
-import type { EChartsOption } from 'echarts'
+import type { EChartsOption, SeriesOption } from 'echarts'
 import { compactAmount, fullAmount } from '../../lib/format'
 import { Segmented } from '../controls'
 import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle, zoomControls } from './chartBase'
 import { ChartFrame, type ChartTable } from './ChartFrame'
+import { PHONE_GRID, phoneLine, phoneTimeAxis, phoneValueAxis, splitByRecord } from './phoneLines'
 import { chartIndices, computeDataZones, logAxisBounds, prefersLog, rangeToIndices, seriesLegend, uniqueNames, yearEndIndices, zoneAt, ZONE_LABEL, zoneMarks, zonesForRuns } from './dataZones'
 import { FULL_RANGE, zoneScope } from './chartZoneText'
 import type { ChartProps } from './types'
@@ -35,7 +36,7 @@ interface TooltipPoint {
   color: string
 }
 
-export const GrowthChart = memo(function GrowthChart({ results, visibleResults, onSelectPortfolio, colorOf, money, dataset, manifest, theme, compact }: ChartProps) {
+export const GrowthChart = memo(function GrowthChart({ results, visibleResults, onSelectPortfolio, colorOf, money, dataset, manifest, theme, compact, phone }: ChartProps) {
   const narrow = useMediaQuery(NARROW_QUERY)
   const touch = useMediaQuery(COARSE_POINTER_QUERY)
   const [chosen, setChosen] = useState<Scale | null>(null)
@@ -71,14 +72,14 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
 
     return {
       ...base,
-      grid: { left: 8, right: endLabels ? 76 : 16, top: compact ? 10 : 36, bottom: compact ? 22 : 34, containLabel: true },
+      grid: phone ? PHONE_GRID : { left: 8, right: endLabels ? 76 : 16, top: compact ? 10 : 36, bottom: compact ? 22 : 34, containLabel: true },
       legend: compact ? { show: false } : seriesLegend(names, theme),
       tooltip: {
         ...(base.tooltip as object),
         trigger: 'axis',
         axisPointer: crosshair(theme),
         formatter: (params: unknown) => {
-          const points = (params as TooltipPoint[]).filter((p) => p.seriesType === 'line' && p.value)
+          const points = (params as TooltipPoint[]).filter((p, i, all) => p.seriesType === 'line' && p.value && p.value[1] != null && all.findIndex((q) => q.seriesName === p.seriesName && q.value?.[1] != null) === i)
           const head = points[0]
           if (!head) return ''
           const date = utcToDate(head.value[0])
@@ -92,7 +93,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
           return tooltipRows(date, rows, theme)
         },
       },
-      xAxis: {
+      xAxis: phone ? phoneTimeAxis(theme) : {
         type: 'time',
         ...timeAxisStyle(theme),
         axisLabel: { ...timeAxisStyle(theme).axisLabel, formatter: { year: '{yyyy}', month: '{yyyy}.{MM}', day: '{MM}.{dd}' } },
@@ -105,6 +106,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
         ...valueAxisStyle(theme),
         axisLabel: { ...valueAxisStyle(theme).axisLabel, formatter: (v: number) => compactAmount(v, money.currency), ...(log ? { customValues: log.ticks } : {}) },
         ...(log ? { axisTick: { show: false, customValues: log.ticks } } : {}),
+        ...(phone ? { ...phoneValueAxis, ...(log ? {} : { min: 'dataMin', max: 'dataMax' }) } : {}),
       },
       dataZoom: zoomControls(theme)
         .filter((z) => !compact || z.type === 'inside')
@@ -117,11 +119,19 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
           data: [],
           silent: true,
           tooltip: { show: false },
-          ...marks,
+          ...(phone ? {} : marks),
         },
-        ...visibleResults.map((r, k) => {
+        ...visibleResults.flatMap((r, k): SeriesOption[] => {
           const color = colorOf(r.portfolioId)
-          return {
+          if (phone) {
+            const points = indices.map((i, j) => [times[j]!, money.toDisplay(r.value[i]!)] as [number, number])
+            const { real, replaced } = splitByRecord(points, indices.map((i) => r.dates[i]!), zones)
+            return [
+              { ...phoneLine(theme.text, false), id: r.portfolioId, name: names[k]!, data: real },
+              { ...phoneLine(theme.textMuted, true), id: `${r.portfolioId}-replaced`, name: names[k]!, data: replaced },
+            ]
+          }
+          return [{
             id: r.portfolioId,
             name: names[k]!,
             type: 'line' as const,
@@ -141,13 +151,13 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
               : { show: false },
             labelLayout: { hideOverlap: true },
             data: indices.map((i, j) => [times[j]!, money.toDisplay(r.value[i]!)]),
-          }
+          }]
         }),
       ],
     }
     // `zoom.version` and `zoom.settled` are the signals to re-read the zoom position.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleResults, names, zones, zonesByName, scale, narrow, compact, colorOf, money, theme, zoom.version, zoom.settled])
+  }, [visibleResults, names, zones, zonesByName, scale, narrow, compact, phone, colorOf, money, theme, zoom.version, zoom.settled])
 
   const onEvents = useMemo(
     () => ({
@@ -179,6 +189,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
     <ChartFrame
       wide
       compact={compact}
+      moreLabel={phone ? '그래프 자세히' : undefined}
       title="누적 자산 성장"
       explanation={
         <>
@@ -207,7 +218,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
           <PeriodShortcuts zoom={zoom} />
         </>
       }
-      footer={visibleResults.length > 0 ? <ZoneNote zones={zones} scope={zoneScope(names)} nameOf={nameOfAsset} theme={theme} /> : undefined}
+      footer={visibleResults.length > 0 ? <ZoneNote zones={zones} scope={zoneScope(names)} nameOf={nameOfAsset} theme={theme} dashed={phone} /> : undefined}
       table={table}
       onEvents={onEvents}
       zoomReset={zoom}

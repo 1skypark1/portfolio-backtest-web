@@ -17,7 +17,7 @@ export function CardList({ label, children }: { label: string; children: ReactNo
   )
 }
 
-export function CardRow({ title, detail, value, onOpen, action, testId }: { title: ReactNode; detail?: ReactNode; value?: ReactNode; onOpen?: () => void; action?: ReactNode; testId?: string }) {
+export function CardRow({ title, detail, value, onOpen, action, testId, chevron = true }: { title: ReactNode; detail?: ReactNode; value?: ReactNode; onOpen?: () => void; action?: ReactNode; testId?: string; chevron?: boolean }) {
   const content = (
     <>
       <span className="plist__text">
@@ -30,7 +30,7 @@ export function CardRow({ title, detail, value, onOpen, action, testId }: { titl
   return (
     <li className="plist__item" data-testid={testId}>
       {onOpen ? (
-        <button type="button" className="plist__row" onClick={onOpen}>
+        <button type="button" className={chevron ? 'plist__row' : 'plist__row plist__row--plain'} onClick={onOpen}>
           {content}
         </button>
       ) : (

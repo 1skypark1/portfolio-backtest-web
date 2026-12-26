@@ -65,6 +65,19 @@ test('a plan: the orders are on the card, and the sheet has the sums, the dollar
   expect(await focused(page)).toBe('plan-open')
 })
 
+test('the sheet behind the total has the won amount, the rate, the cash and the time, and closes back to its button', async ({ page }) => {
+  await open(page, quiet())
+  const opener = page.getByTestId('home-total-open')
+  await opener.focus()
+  await page.keyboard.press('Enter')
+  const sheet = page.getByTestId('total-sheet')
+  for (const text of ['원화', '환율', '현금(달러)', '(한국 시간)']) await expect(sheet).toContainText(text)
+  expect(await overflowOffenders(page)).toEqual([])
+  await sheet.getByRole('button', { name: '닫기', exact: true }).click()
+  await expect(sheet).toBeHidden()
+  expect(await focused(page)).toBe('home-total-open')
+})
+
 test('short of dollars: every buy says so, and the sells-first way only when there is such a plan', async ({ page }) => {
   const gw = freshGateway()
   await open(page, gw)
@@ -139,7 +152,7 @@ test('a halt: inverted, not red, with who, when, the codes and when the values w
   await expect(card).toContainText('참고용')
   await expect(page.getByTestId('home-asof')).toContainText('마지막으로 읽은 값')
   const colors = await page.locator('.phome__head').evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(document.documentElement).getPropertyValue('--ink').trim()])
-  expect(colors[0]).toBe('rgb(18, 23, 27)')
+  expect(colors[0]).toBe('rgb(0, 0, 0)')
   await page.getByTestId('plan-open').click()
   await expect(page.getByTestId('skip-button')).toHaveCount(0)
 })

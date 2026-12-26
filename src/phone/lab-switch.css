@@ -1,12 +1,12 @@
-/* The row under the phone's top edge in the lab: past or future. */
+/* The row under the phone's top edge in the lab: past or future, a segmented capsule (phone-draft.html `.seg`). */
 
 .psub {
   grid-area: sub;
   display: flex;
-  gap: var(--space-1);
-  padding: 4px calc(var(--gutter) + var(--safe-r)) 4px calc(var(--gutter) + var(--safe-l));
-  border-bottom: 1px solid var(--rule);
-  background: var(--plate);
+  margin: 0 calc(var(--gutter) + var(--safe-r)) 6px calc(var(--gutter) + var(--safe-l));
+  padding: 3px;
+  border-radius: 25px;
+  background: var(--fill, var(--well));
 }
 
 .psub__btn {
@@ -15,25 +15,24 @@
   min-height: 44px;
   padding: 0 var(--space-1);
   border: 0;
-  border-radius: 9px;
+  border-radius: 22px;
   background: none;
-  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
 }
 
 .psub__btn[aria-pressed='true'] {
-  background: var(--control);
-  color: var(--ink);
-  font-weight: 650;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  background: var(--seg-on, var(--control));
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.15);
 }
 
 /* A short, narrow phone has no height to spare (the forecast's input pane): the row is just its buttons. */
 @media (max-height: 740px) {
   @container app (max-width: 359px) {
     .psub {
-      padding-block: 0;
+      margin-block: 0;
     }
   }
 }

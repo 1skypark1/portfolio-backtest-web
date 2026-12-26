@@ -4,17 +4,32 @@
   .phome {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-3);
+    gap: 14px;
   }
 
   /* The menu button sits over the top right corner. */
   .phome__total {
     min-height: 44px;
-    padding-right: 52px;
+    padding: 8px 52px 6px 4px;
   }
 
   .phome__line {
     display: block;
+    font-size: var(--text-sm);
+  }
+
+  .phome__krw {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    margin: -6px 0 -8px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink-2);
+    font-size: var(--text-md);
+    cursor: pointer;
   }
 
   .phome__old {
@@ -22,32 +37,48 @@
     color: var(--status-warning);
   }
 
+  .phome__chevron {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-top: 2px solid currentColor;
+    border-right: 2px solid currentColor;
+    transform: rotate(45deg);
+    opacity: 0.55;
+  }
+
   .phome__state {
-    border-radius: 14px;
+    padding: 2px 18px;
+    border-radius: var(--radius-plate);
     background: var(--panel);
     overflow: hidden;
   }
 
+  /* A halt is inverted ink (red means a rising price). */
+  .phome__state[data-state='halted'],
   .phome__state[data-state='halted'] .phome__head {
     background: var(--ink);
     color: var(--inverse-ink);
+    --ink-2: color-mix(in srgb, var(--inverse-ink) 70%, var(--ink));
   }
 
   .phome__state[data-state='short'],
   .phome__state[data-state='stale'] {
     background: var(--status-warning-wash);
+    --rule: color-mix(in srgb, var(--ink) 12%, transparent);
   }
 
   .phome__head {
     box-sizing: border-box;
     width: 100%;
-    min-height: 64px;
+    min-height: 76px;
     display: flex;
     align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
+    gap: 12px;
+    padding: 10px 0;
     border: 0;
     background: none;
+    color: inherit;
     text-align: left;
   }
 
@@ -59,11 +90,29 @@
     outline-offset: -3px;
   }
 
+  .phome__state[data-state='halted'] :focus-visible {
+    outline-color: var(--inverse-ink);
+  }
+
   .phome__glyph {
     flex: none;
-    width: 24px;
-    text-align: center;
-    font-size: var(--text-xl);
+    width: 40px;
+    height: 40px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--warn-fill);
+    color: #fff;
+  }
+
+  .phome__state[data-state='idle'] .phome__glyph {
+    background: var(--good-fill);
+  }
+
+  .phome__state[data-state='halted'] .phome__glyph,
+  .phome__state[data-state='unknown'] .phome__glyph,
+  .phome__state[data-state='executing'] .phome__glyph {
+    background: var(--quiet-fill);
   }
 
   .phome__head-text {
@@ -73,24 +122,36 @@
   }
 
   .phome__title {
-    font-size: var(--text-xl);
+    font-size: var(--text-lg);
     font-weight: 700;
+    letter-spacing: -0.015em;
   }
 
   .phome__detail {
     font-size: var(--text-sm);
-  }
-
-  .phome__chevron {
-    flex: none;
-    font-size: var(--text-xl);
+    color: var(--ink-2);
   }
 
   .phome__halt,
   .phome__orders,
   .phome__stale-note,
   .phome__unread {
-    padding: var(--space-2) var(--space-4) var(--space-3);
+    padding: 8px 0 12px;
+  }
+
+  .phome__halt {
+    border-top: 1px solid color-mix(in srgb, var(--inverse-ink) 20%, transparent);
+  }
+
+  .phome__halt ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .phome__halt code {
+    background: none;
+    padding: 0;
   }
 
   .phome__unread p {
@@ -100,7 +161,7 @@
   }
 
   .phome__skip-error {
-    margin: var(--space-2) var(--space-4) var(--space-3);
+    margin: var(--space-2) 0 var(--space-3);
   }
 
   .phome__ref {
@@ -120,11 +181,13 @@
   .phome__stale-note,
   .phome__nobot {
     font-size: var(--text-sm);
+    color: var(--ink-2);
   }
 
   .phome__orders {
     display: grid;
     gap: var(--space-2);
+    padding-top: 0;
   }
 
   .phome__legs {
@@ -134,35 +197,54 @@
   }
 
   .phome__leg {
-    padding: var(--space-2) 0;
+    display: grid;
+    align-content: center;
+    min-height: 52px;
+    padding: 6px 0;
     border-top: 1px solid var(--rule);
   }
 
+  /* One row: side, symbol, limit price, quantity. */
   .phome__leg-main {
     display: flex;
+    /* Larger text takes a second line instead of breaking a ticker apart. */
     flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--space-2);
+    column-gap: 8px;
     font-variant-numeric: tabular-nums;
   }
 
-  .phome__side,
-  .phome__symbol,
-  .phome__qty {
-    font-weight: 700;
+  .phome__side {
+    min-width: 40px;
+    font-weight: 600;
   }
 
-  .phome__symbol,
-  .phome__qty {
-    font-size: var(--text-lg);
+  .phome__symbol {
+    white-space: nowrap;
   }
 
-  .phome__qty {
+  .phome__price {
     margin-left: auto;
   }
 
+  .phome__symbol,
+  .phome__qty {
+    font-size: 1.1875rem;
+    font-weight: 700;
+  }
+
+  .phome__qty {
+    min-width: 48px;
+    text-align: right;
+  }
+
+  /* A buy that is not to be placed now is grey, and says so in words. */
+  .phome__leg[data-unfunded='true'] .phome__leg-main > * {
+    color: var(--ink-2);
+  }
+
   .phome__leg-note {
-    font-size: var(--text-sm);
+    font-size: var(--text-xs);
     color: var(--ink-2);
   }
 
@@ -181,44 +263,128 @@
   }
 
   .phome__leg-warn {
-    font-size: var(--text-sm);
+    font-size: var(--text-xs);
   }
 
   .phome__short {
     font-size: var(--text-sm);
-    line-height: 1.5;
   }
 
-  .phome__short-title {
-    font-weight: 700;
-    font-size: var(--text-md);
-  }
-
-  .phome__short ul {
+  .phome__short ul,
+  .phome__ways {
     margin: 0;
-    padding-left: 1.2em;
+    padding-left: 0;
+    list-style: none;
+  }
+
+  .phome__ways li + li {
+    margin-top: var(--space-2);
   }
 
   .phome__notice {
     box-sizing: border-box;
     width: 100%;
-    min-height: 48px;
-    padding: var(--space-2) var(--space-4);
+    min-height: 56px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-2) 18px;
     border: 0;
-    border-radius: 14px;
+    border-radius: var(--radius-plate);
     background: var(--status-warning-wash);
+    color: var(--status-warning);
+    font-size: var(--text-sm);
     font-weight: 600;
     text-align: left;
     cursor: pointer;
   }
 
-  .phome .plist__detail .rbar {
-    display: block;
-    margin: 6px 0 4px;
+  /* A position is one line: ticker, bar, weight. */
+  .phome .plist__row {
+    gap: 8px;
+  }
+
+  .phome .plist__row::after {
+    display: none;
   }
 
   .phome .plist__text {
     flex: 1 1 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .phome .plist__title {
+    flex: none;
+    min-width: 58px;
+  }
+
+  .phome .plist__detail {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: 8px;
+  }
+
+  .phome .plist__value {
+    flex: none;
+    min-width: 58px;
+    font-weight: 600;
+  }
+
+  .phome__pct {
+    display: grid;
+    justify-items: end;
+  }
+
+  .phome__pct[data-out='true'] {
+    color: var(--status-warning);
+  }
+
+  .phome__pct .phome__band {
+    font-size: var(--text-xs);
+  }
+
+  .rbar--phone {
+    display: block;
+    position: relative;
+    height: 8px;
+    margin: 4px 0;
+    border-radius: 4px;
+    background: var(--fill);
+    box-shadow: none;
+  }
+
+  .rbar--phone .rbar__zone {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 25%;
+    width: 50%;
+    border: 0;
+    border-radius: 2px;
+    background: var(--ink-2);
+    opacity: 0.45;
+  }
+
+  .rbar--phone .rbar__now {
+    position: absolute;
+    top: 50%;
+    width: 16px;
+    height: 16px;
+    margin: -8px 0 0 -8px;
+    border: 0;
+    outline: 0;
+    border-radius: 50%;
+    background: var(--ink);
+    box-shadow: 0 0 0 3px var(--panel);
+    transform: none;
+  }
+
+  .rbar--phone .rbar__now[data-band='above'],
+  .rbar--phone .rbar__now[data-band='below'] {
+    background: var(--status-warning);
   }
 
   .phome__subtitle {
@@ -231,10 +397,48 @@
     margin: 0;
   }
 
+  .phome__trend {
+    min-width: 0;
+    padding: 0 4px;
+  }
+
+  /* The day and the amount appear while the line is being read. */
   .phome__reading {
     margin: var(--space-1) 0;
+    font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
     font-weight: 600;
+    text-align: center;
+  }
+
+  .phome__reading[data-picked='false'] {
+    visibility: hidden;
+  }
+
+  .phome__trend .curve__svg {
+    display: block;
+    width: 100%;
+    height: 120px;
+    background: none;
+  }
+
+  .phome__trend .curve__line {
+    stroke: var(--ink-2);
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .phome__trend .curve__dot {
+    fill: var(--ink-2);
+  }
+
+  .phome__trend .curve__caption {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-2);
+    font-size: var(--text-xs);
+    color: var(--ink-2);
   }
 
   /* A finger reads sideways; an up or down swipe still scrolls the page. */
@@ -250,6 +454,7 @@
 
   .phome__plan,
   .phome__confirm {
+    grid-template-columns: minmax(0, 1fr);
     display: grid;
     gap: var(--space-3);
   }

@@ -144,13 +144,15 @@ interface ZoneNoteProps {
   scope: string
   nameOf(assetId: string): string
   theme: ChartTheme
+  /** The phone's charts mark these spans with a dashed line instead of shading them. */
+  dashed?: boolean
 }
 
 /**
  * The text twin of the shaded zones, under the chart. Says whose lines they cover, then one row per span with the level
  * and which assets are not a real product return there.
  */
-export function ZoneNote({ zones, scope, nameOf, theme }: ZoneNoteProps) {
+export function ZoneNote({ zones, scope, nameOf, theme, dashed }: ZoneNoteProps) {
   if (zones.length === 0) return null
   const rows = zoneRows(zones, nameOf)
   const plain = allActual(zones)
@@ -158,7 +160,7 @@ export function ZoneNote({ zones, scope, nameOf, theme }: ZoneNoteProps) {
     <div className="note" data-testid="zone-note">
       <p style={{ margin: 0 }}>
         <strong>데이터 구간</strong> · {scope} 기준
-        {plain ? '. 분석 구간 전체가 실제 상품 실적입니다.' : '. 음영은 실제 상품 실적이 아닌 자산이 하나라도 들어 있는 구간입니다.'}
+        {plain ? '. 분석 구간 전체가 실제 상품 실적입니다.' : `. ${dashed ? '점선은' : '음영은'} 실제 상품 실적이 아닌 자산이 하나라도 들어 있는 구간입니다.`}
       </p>
       {plain ? null : (
         <ul style={{ margin: 'var(--space-1) 0 0', padding: 0, listStyle: 'none', display: 'grid', gap: 2 }}>
@@ -166,6 +168,7 @@ export function ZoneNote({ zones, scope, nameOf, theme }: ZoneNoteProps) {
             <li key={row.start} style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
               <span
                 aria-hidden="true"
+                hidden={dashed}
                 style={{ position: 'relative', flex: 'none', width: 22, height: 8, marginTop: 6, alignSelf: 'flex-start', border: `1px solid ${theme.axisLine}`, overflow: 'hidden' }}
               >
                 <span style={{ position: 'absolute', inset: 0, background: theme.neutral, opacity: ZONE_OPACITY[row.level] }} />

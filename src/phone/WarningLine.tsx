@@ -31,7 +31,13 @@ export function WarningLine({ screen, onOpenHome }: { screen: string; onOpenHome
   if (warnings.length === 0) return null
   return (
     <button type="button" className="pwarn" data-halted={warnings.includes('halted')} data-testid="phone-warning" onClick={onOpenHome}>
-      <span aria-hidden="true">{warnings.includes('halted') ? '■' : '!'}</span>
+      {warnings.includes('halted') ? (
+        <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="currentColor">
+          <path d="M3 2h3.500v12H3zM9.500 2H13v12H9.500z" />
+        </svg>
+      ) : (
+        <span aria-hidden="true">!</span>
+      )}
       <span className="pwarn__text">{warnings.map((w) => WARNING_TEXT[w]).join(' · ')}</span>
       <span className="visually-hidden">, 홈으로 가기</span>
       <span aria-hidden="true">›</span>

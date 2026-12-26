@@ -25,7 +25,7 @@ async function withStatusBar(page: Page): Promise<void> {
 const topOf = (page: Page, selector: string) =>
   page.locator(selector).first().evaluate((el) => Math.round(el.getBoundingClientRect().top))
 
-test('the app root is fixed to the screen and the tab bar sits on the bottom edge', async ({ page }) => {
+test('the app root is fixed to the screen and the tab bar floats just above the bottom edge', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await ready(page)
   const frame = await page.evaluate(() => {
@@ -41,7 +41,7 @@ test('the app root is fixed to the screen and the tab bar sits on the bottom edg
   })
   expect(frame.position).toBe('fixed')
   expect(frame.rect).toEqual([0, 0, 390, 844])
-  expect(frame.navBottom).toBe(844)
+  expect(frame.navBottom).toBe(844 - 16)
   expect(frame.scrollable).toBe(false)
 })
 
@@ -111,7 +111,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 820, height: 1180 }, {
     } else {
       // The tab bar is not moved by it: the frame is the same height, the extra space comes out of the view.
       const navBottom = await page.locator('.nav').evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
-      expect(navBottom).toBe(size.height)
+      expect(navBottom).toBe(size.height - 16)
     }
   })
 }
@@ -135,7 +135,7 @@ for (const size of SIZES) {
       expect(await topOf(page, '.nav'), 'the rail starts below the status bar too').toBe(STATUS_BAR)
     } else {
       const navBottom = await page.locator('.nav').evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
-      expect(navBottom, 'the tab bar stays on the bottom edge').toBe(size.height)
+      expect(navBottom, 'the tab bar stays 16px above the bottom edge').toBe(size.height - 16)
     }
     for (const tab of ['market', 'home', 'rebalance', 'log']) {
       await goTab(page, tab as 'home')

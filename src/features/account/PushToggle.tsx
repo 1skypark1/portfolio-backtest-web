@@ -52,7 +52,7 @@ export function PushToggle() {
   const label = state === 'on' ? '켜짐' : state === 'blocked' ? '차단됨' : state === 'unsupported' ? '쓸 수 없음' : '꺼짐'
 
   return (
-    <div className="acct-row" data-testid="push" ref={row} tabIndex={-1}>
+    <div className="acct-row" data-testid="push" data-state={state ?? 'reading'} ref={row} tabIndex={-1}>
       <div className="acct-row__text">
         <p className="acct-label">
           알림

@@ -146,8 +146,17 @@ function PastScreen({ data, update }: LabScreenProps) {
             결과에 반영 중: {conditions.join(' · ')}
           </p>
         ) : null}
+        <div className="plab__mixcard" data-testid="phone-row-weights">
+          {draft ? (
+            <button type="button" className="plab__mixbutton" onClick={openWeights}>
+              <span className="visually-hidden">비중 고치기</span>
+              <Mix draft={draft} />
+            </button>
+          ) : (
+            <p>구성이 없습니다</p>
+          )}
+        </div>
         <CardList label="바꿔 보기">
-          <CardRow testId="phone-row-weights" title="비중" detail={draft ? <Mix draft={draft} /> : '구성이 없습니다'} onOpen={draft ? openWeights : undefined} />
           <CardRow testId="phone-row-conditions" title="조건" detail={`${period} · 리밸런싱 ${ruleLabel(rule)} · ${monthly}`} onOpen={() => setOpen('conditions')} />
           <CardRow testId="phone-row-picker" title="구성" detail={draft ? draft.name : '프리셋에서 고르기'} onOpen={() => setOpen('picker')} />
         </CardList>
@@ -251,7 +260,7 @@ function Result({ shown, draft, chart, editing, onEvidence, onWeights, onPicker,
       {error}
       <div className="plab__figure" data-stale={dim}>
         {chart === 'growth' ? (
-          <BigNumber testId="phone-final" label={result.portfolioName} value={money.compact(result.finalValue)} note={`${result.start} ~ ${result.end} · 처음 ${initial}${paid}`} />
+          <BigNumber hideLabel testId="phone-final" label={result.portfolioName} value={money.compact(result.finalValue)} note={`${result.start} ~ ${result.end} · 처음 ${initial}${paid}`} />
         ) : (
           <BigNumber
             testId="phone-drawdown"
@@ -277,10 +286,11 @@ function Result({ shown, draft, chart, editing, onEvidence, onWeights, onPicker,
           실제 ETF 기록 <b>{sharePct(actual, 0)}</b>
           {replaced > 0 ? `, 대체·합성 ${sharePct(replaced, 0)}` : ''}
         </span>
-        <span aria-hidden="true">›</span>
+        <span className="plab__chevron" aria-hidden="true" />
       </button>
       <div className="plab__chart" data-stale={dim} data-testid="display-charts">
-        <ResultChart result={result} money={money} kind={chart} />
+        <ResultChart result={result} money={money} kind={chart} phone />
+        {replaced > 0 ? <p className="plab__dashnote">점선: 대체·합성 구간</p> : null}
       </div>
     </>
   )
@@ -295,20 +305,24 @@ function Stat({ label, value, valueTone, pressed, onPress, testId }: { label: st
   )
 }
 
-/** The weights as a bar and words, inside a row (spans only: the row is a button). */
+/** The weights as one line each, inside a button (spans only). */
 function Mix({ draft }: { draft: PortfolioDraft }): ReactNode {
   const { data } = useRun()
   const held = draft.assets.filter((a) => a.weight > 0)
-  const total = Math.max(totalWeight(draft.assets), 100)
   const ticker = (id: string): string => data.manifest.assets[id]?.ticker ?? id
   return (
     <span className="plab__mix">
-      <span className="plab__bar" aria-hidden="true">
-        {held.map((a) => (
-          <span key={a.id} style={{ width: `${(a.weight / total) * 100}%`, background: assetColorVar(a.id) }} />
-        ))}
-      </span>
-      <span>{held.length === 0 ? '비중 없음' : held.map((a) => `${ticker(a.id)} ${weightText(a.weight)}%`).join(' · ')}</span>
+      {held.length === 0 ? (
+        <span className="plab__mixrow">비중 없음</span>
+      ) : (
+        held.map((a) => (
+          <span className="plab__mixrow" key={a.id}>
+            <span>{ticker(a.id)}</span>{' '}
+            <b>{weightText(a.weight)}%</b>
+            <span className="plab__chevron" aria-hidden="true" />
+          </span>
+        ))
+      )}
     </span>
   )
 }
@@ -326,11 +340,11 @@ function Weights({ draft, onClose }: { draft: PortfolioDraft; onClose(): void })
     <section ref={panel} tabIndex={-1} className="plab__editor" role="dialog" aria-labelledby="plab-weights" data-testid="phone-weights">
       <header className="plab__editor-head">
         <h2 id="plab-weights">비중</h2>
-        <p className={valid ? 'plab__total' : 'plab__total plab__total--bad'} role="status" data-testid="weight-total">
+        <p className={valid ? 'plab__total visually-hidden' : 'plab__total plab__total--bad'} role="status" data-testid="weight-total">
           합계 <b>{weightText(total)}%</b>
           {valid ? '' : total > 100 ? `, ${weightText(total - 100)}%p 초과` : `, ${weightText(100 - total)}%p 부족`}
         </p>
-        <button type="button" className="btn btn--strong" onClick={onClose}>
+        <button type="button" className="settings__close plab__close" onClick={onClose}>
           닫기
         </button>
         {valid || draft.assets.length === 0 ? null : (

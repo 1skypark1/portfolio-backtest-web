@@ -23,7 +23,7 @@ import './menu.css'
 /** `menu` is the menu itself; `sub` is what stacks on it (the home opens the target sheet on its own). */
 export interface MenuState {
   menu: boolean
-  sub: 'target' | 'contribution' | 'halt' | null
+  sub: 'target' | 'contribution' | 'halt' | 'ledger' | null
 }
 
 export const MENU_CLOSED: MenuState = { menu: false, sub: null }
@@ -130,13 +130,19 @@ function SignedInMenu({ state, onState, onOpenLog, onOpenSettings, onHalted, onC
           <CardRow title="목표 비중" onOpen={() => open('target')} testId="phone-menu-target" />
           <CardRow title="추가 자금 계산" onOpen={() => open('contribution')} testId="phone-menu-contribution" />
         </CardList>
-        <div className="phmenu__card">
+        <div className="phmenu__group">
           <PushToggle />
+          <CardList label="설정과 장부">
+            <CardRow title="설정" onOpen={onOpenSettings} testId="phone-menu-settings" />
+            <CardRow
+              title="장부"
+              detail={session.unread !== null ? '마지막으로 읽은 값' : undefined}
+              value={<span data-testid="menu-ledger">{ledgerOk ? '정상' : '확인 필요'}</span>}
+              onOpen={() => open('ledger')}
+              testId="phone-menu-ledger"
+            />
+          </CardList>
         </div>
-        <CardList label="설정">
-          <CardRow title="설정" onOpen={onOpenSettings} testId="phone-menu-settings" />
-        </CardList>
-        <LedgerFacts status={status} ok={ledgerOk} unread={session.unread !== null} />
         {status.halted ? (
           <div className="phmenu__card phmenu__halted" data-testid="menu-halted" tabIndex={-1}>
             <p className="phmenu__halted-title">주문 정지됨</p>
@@ -156,6 +162,10 @@ function SignedInMenu({ state, onState, onOpenLog, onOpenSettings, onHalted, onC
           {status.halted ? null : <CardRow title="주문 정지" onOpen={() => open('halt')} testId="phone-menu-halt" />}
           <CardRow title="로그아웃" onOpen={() => (busy ? undefined : void signOut())} testId="phone-menu-logout" />
         </CardList>
+      </Sheet>
+
+      <Sheet open={state.sub === 'ledger'} onClose={back('ledger')} title="장부" testId="ledger-sheet" closeClassName={QUIET_CLOSE}>
+        <LedgerFacts status={status} ok={ledgerOk} unread={session.unread !== null} />
       </Sheet>
 
       <Sheet open={state.sub === 'halt'} onClose={back('halt')} title="주문 정지" testId="halt-sheet" closeClassName={QUIET_CLOSE}>
@@ -187,7 +197,7 @@ function LedgerFacts({ status, ok, unread }: { status: Status; ok: boolean; unre
       <dl className="acct-facts">
         <div>
           <dt>장부</dt>
-          <dd data-testid="menu-ledger">
+          <dd>
             {ok ? '정상' : '확인 필요'} <span className="acct-muted">· #{status.ledger.headSeq}</span>
           </dd>
         </div>

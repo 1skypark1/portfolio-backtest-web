@@ -3,10 +3,11 @@
 // `metrics.mdd`. Period shortcuts only zoom; the reader reads the 2000-2002, 2008, 2020 and 2022 declines off the lines.
 
 import { memo, useMemo } from 'react'
-import type { EChartsOption } from 'echarts'
+import type { EChartsOption, SeriesOption } from 'echarts'
 import { pct } from '../../lib/format'
 import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle, zoomControls } from './chartBase'
 import { ChartFrame, type ChartTable } from './ChartFrame'
+import { PHONE_GRID, phoneLine, phoneTimeAxis, phoneValueAxis, splitByRecord } from './phoneLines'
 import { FULL_RANGE, zoneScope } from './chartZoneText'
 import { chartIndices, computeDataZones, drawdownFloor, indexOfDate, rangeToIndices, seriesLegend, uniqueNames, yearlyMinimum, zoneAt, ZONE_LABEL, zoneMarks, zonesForRuns } from './dataZones'
 import type { ChartProps } from './types'
@@ -19,7 +20,7 @@ interface TooltipPoint {
   color: string
 }
 
-export const DrawdownChart = memo(function DrawdownChart({ results, visibleResults, activeResult, onSelectPortfolio, colorOf, dataset, manifest, theme, compact }: ChartProps) {
+export const DrawdownChart = memo(function DrawdownChart({ results, visibleResults, activeResult, onSelectPortfolio, colorOf, dataset, manifest, theme, compact, phone }: ChartProps) {
   const narrow = useMediaQuery(NARROW_QUERY)
   const dates = results[0]?.dates ?? []
   const zoom = useChartZoom(dates)
@@ -47,14 +48,14 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
 
     return {
       ...base,
-      grid: { left: 8, right: 16, top: compact ? 10 : 36, bottom: compact ? 22 : 34, containLabel: true },
+      grid: phone ? { ...PHONE_GRID, top: 20 } : { left: 8, right: 16, top: compact ? 10 : 36, bottom: compact ? 22 : 34, containLabel: true },
       legend: compact ? { show: false } : seriesLegend(names, theme),
       tooltip: {
         ...(base.tooltip as object),
         trigger: 'axis',
         axisPointer: crosshair(theme),
         formatter: (params: unknown) => {
-          const points = (params as TooltipPoint[]).filter((p) => p.seriesType === 'line' && p.value)
+          const points = (params as TooltipPoint[]).filter((p, i, all) => p.seriesType === 'line' && p.value && p.value[1] != null && all.findIndex((q) => q.seriesName === p.seriesName && q.value?.[1] != null) === i)
           const head = points[0]
           if (!head) return ''
           const date = utcToDate(head.value[0])
@@ -68,7 +69,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
           return tooltipRows(date, rows, theme)
         },
       },
-      xAxis: {
+      xAxis: phone ? phoneTimeAxis(theme) : {
         type: 'time',
         ...timeAxisStyle(theme),
         axisLabel: { ...timeAxisStyle(theme).axisLabel, formatter: { year: '{yyyy}', month: '{yyyy}.{MM}', day: '{MM}.{dd}' } },
@@ -80,6 +81,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
         min: drawdownFloor(visibleResults.map((r) => r.drawdown.subarray(view.from, view.to + 1))),
         ...valueAxisStyle(theme),
         axisLabel: { ...valueAxisStyle(theme).axisLabel, formatter: (v: number) => pct(v, 0) },
+        ...(phone ? phoneValueAxis : {}),
       },
       dataZoom: zoomControls(theme)
         .filter((z) => !compact || z.type === 'inside')
@@ -92,12 +94,22 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
           data: [],
           silent: true,
           tooltip: { show: false },
-          ...marks,
+          ...(phone
+            ? { markLine: { silent: true, symbol: 'none', animation: false, data: [{ yAxis: 0 }], lineStyle: { color: theme.axisText, type: [2, 5] }, label: { formatter: '0%', position: 'insideEndTop', color: theme.axisText, fontSize: 13 } } }
+            : marks),
         },
-        ...visibleResults.map((r, k) => {
+        ...visibleResults.flatMap((r, k): SeriesOption[] => {
           const color = colorOf(r.portfolioId)
           const isActive = r.portfolioId === activeResult?.portfolioId
-          return {
+          if (phone) {
+            const points = indices.map((i, j) => [times[j]!, r.drawdown[i]!] as [number, number])
+            const { real, replaced } = splitByRecord(points, indices.map((i) => r.dates[i]!), zones)
+            return [
+              { ...phoneLine(theme.diverging.negative, false), id: r.portfolioId, name: names[k]!, data: real },
+              { ...phoneLine(theme.diverging.negative, true), id: `${r.portfolioId}-replaced`, name: names[k]!, data: replaced },
+            ]
+          }
+          return [{
             id: r.portfolioId,
             name: names[k]!,
             type: 'line' as const,
@@ -107,12 +119,13 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
             // A faint fill under the selected line shows the depth as an area without hiding the others.
             ...(isActive ? { areaStyle: { color, opacity: 0.1 } } : {}),
             data: indices.map((i, j) => [times[j]!, r.drawdown[i]!]),
-          }
+          }]
         }),
         // One ring per portfolio at its deepest point.
         ...visibleResults.flatMap((r, k) => {
           const at = troughs[k]!
-          if (at < 0) return []
+          // The phone says the deepest point in its large figure.
+          if (at < 0 || phone) return []
           const isActive = r.portfolioId === activeResult?.portfolioId
           const color = colorOf(r.portfolioId)
           return [
@@ -146,7 +159,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
     }
     // `zoom.version` and `zoom.settled` are the signals to re-read the zoom position.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleResults, activeResult, names, zones, zonesByName, narrow, compact, colorOf, theme, zoom.version, zoom.settled])
+  }, [visibleResults, activeResult, names, zones, zonesByName, narrow, compact, phone, colorOf, theme, zoom.version, zoom.settled])
 
   const onEvents = useMemo(
     () => ({
@@ -181,13 +194,14 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
     <ChartFrame
       wide
       compact={compact}
+      moreLabel={phone ? '그래프 자세히' : undefined}
       title="낙폭"
       explanation={`직전 고점 대비 얼마나 내려와 있는지입니다. 0%는 고점, 낮을수록 깊은 하락이고, 점은 각 포트폴리오의 가장 깊은 지점입니다. ${hasPeriodButtons(zoom) ? '차트의 기간 버튼은 확대만 하며, ' : ''}값은 그래프와 표의 계산 결과 그대로입니다.`}
       option={option}
       emptyMessage={emptyMessage}
       height={compact ? undefined : narrow ? 320 : 360}
       controls={<PeriodShortcuts zoom={zoom} />}
-      footer={visibleResults.length > 0 ? <ZoneNote zones={zones} scope={zoneScope(names)} nameOf={nameOfAsset} theme={theme} /> : undefined}
+      footer={visibleResults.length > 0 ? <ZoneNote zones={zones} scope={zoneScope(names)} nameOf={nameOfAsset} theme={theme} dashed={phone} /> : undefined}
       table={table}
       onEvents={onEvents}
       zoomReset={zoom}

@@ -10,18 +10,82 @@
     min-width: 0;
   }
 
+  .pmkt .acct-h1 {
+    margin-top: 12px;
+    padding-inline: 4px;
+  }
+
+  .pmkt__bar {
+    margin-block: 8px 2px;
+  }
+
+  /* The periods: a segmented capsule. */
+  .pmkt .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0;
+    padding: 3px;
+    border-radius: 25px;
+    background: var(--fill);
+  }
+
   .pmkt .chip {
+    flex: 1 0 auto;
+    min-width: 44px;
     min-height: 44px;
+    padding: 0 2px;
+    border: 0;
+    border-radius: 22px;
+    background: none;
+    color: var(--ink);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .pmkt .chip[aria-checked='true'] {
+    background: var(--seg-on);
+    box-shadow: 0 1px 5px rgba(0, 0, 0, 0.15);
+  }
+
+  .pmkt__asof {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 24px;
+    font-size: var(--text-xs);
+    color: var(--ink-2);
+  }
+
+  .pmkt__asof .sum__asof {
+    display: flex;
+    gap: 6px;
+    margin: 0;
+    font-size: inherit;
   }
 
   .pmkt__head {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
+    padding: 12px 6px 0;
+  }
+
+  .pmkt__head .mkt__section-title {
+    margin: 0;
+    font-size: var(--text-lg);
+    font-weight: 700;
+    letter-spacing: -0.02em;
   }
 
   .pmkt .plist__row {
     min-height: 56px;
+  }
+
+  .pmkt .plist__title {
+    white-space: nowrap;
+    font-weight: 600;
   }
 
   .pmkt__group .plist__value,
@@ -35,17 +99,24 @@
     gap: var(--space-3);
   }
 
+  /* The line gives way first when the names need the room. */
   .pmkt__spark {
-    width: 72px;
+    flex: 0 1 90px;
+    min-width: 32px;
+    color: var(--ink-2);
     height: 24px;
   }
 
   .pmkt__spark .mkt__spark {
+    width: 100%;
+    height: 100%;
     margin: 0;
   }
 
   .pmkt__change {
     min-width: 76px;
+    font-size: 1.125rem;
+    text-align: right;
     font-weight: 650;
     white-space: nowrap;
   }

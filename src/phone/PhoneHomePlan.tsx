@@ -13,34 +13,42 @@ import { Sheet } from './Sheet'
 
 export const sellsOnlyOf = (plan: Plan): Plan['alternatives'][number] | undefined => plan.alternatives.find((a) => a.variant === 'sellsOnly')
 
-export function LegRows({ plan }: { plan: Plan }) {
+/** The one time in force every leg has, said once under the list instead of on each row. */
+export const sharedTif = (plan: Plan): string | null => (plan.legs.every((leg) => leg.timeInForce === plan.legs[0]?.timeInForce) ? (plan.legs[0]?.timeInForce ?? null) : null)
+
+export function LegRows({ plan, tifBelow }: { plan: Plan; tifBelow?: boolean }) {
   return (
     <ul className="phome__legs" aria-label="주문 목록">
       {plan.legs.map((leg) => (
-        <LegRow key={leg.legNo} leg={leg} unfunded={!plan.funded && leg.side === 'BUY'} />
+        <LegRow key={leg.legNo} leg={leg} tif={tifBelow && sharedTif(plan) !== null ? null : leg.timeInForce} unfunded={!plan.funded && leg.side === 'BUY'} />
       ))}
     </ul>
   )
 }
 
-function LegRow({ leg, unfunded }: { leg: Leg; unfunded: boolean }) {
+function LegRow({ leg, tif, unfunded }: { leg: Leg; tif: string | null; unfunded: boolean }) {
   return (
-    <li className="phome__leg" data-testid="leg-row" data-match={leg.match}>
+    <li className="phome__leg" data-testid="leg-row" data-match={leg.match} data-unfunded={unfunded}>
       <p className="phome__leg-main">
         <span className={`phome__side tone-${sideTone(leg.side)}`}>{sideLabel(leg.side)}</span>
         <span className="phome__symbol">{leg.symbol}</span>
-        <span className="phome__price">지정가 {usd(leg.limitPriceUsd)}</span>
+        <span className="phome__price">
+          <span className="visually-hidden">지정가 </span>
+          {usd(leg.limitPriceUsd)}
+        </span>
         <span className="phome__qty">{leg.qty}주</span>
       </p>
-      <p className="phome__leg-note">
-        {TIF_LABEL[leg.timeInForce] ?? leg.timeInForce}
-        {leg.match === 'none' ? null : (
-          <span className="phome__match" data-match={leg.match}>
-            {' · '}
-            {MATCH_LABEL[leg.match] ?? leg.match}
-          </span>
-        )}
-      </p>
+      {tif === null && leg.match === 'none' ? null : (
+        <p className="phome__leg-note">
+          {tif === null ? '' : (TIF_LABEL[tif] ?? tif)}
+          {leg.match === 'none' ? null : (
+            <span className="phome__match" data-match={leg.match}>
+              {tif === null ? '' : ' · '}
+              {MATCH_LABEL[leg.match] ?? leg.match}
+            </span>
+          )}
+        </p>
+      )}
       {unfunded ? (
         <p className="phome__leg-warn" data-testid="leg-unfunded">
           달러 부족 · 지금 내지 않음
@@ -55,18 +63,37 @@ export function ShortNote({ plan, held }: { plan: Plan; held?: boolean }) {
   const sellsOnly = sellsOnlyOf(plan)
   return (
     <div className="phome__short" data-testid="plan-funding">
-      <p className="phome__short-title">부족한 달러 {usd(plan.dollars.shortUsd)}</p>
       <ul className={held ? 'phome__held' : undefined}>
         <li>
-          <strong>환전하기.</strong> 달러를 채우면 다음 점검에서 계획을 다시 계산합니다. 같은 날 처리되면 새 계획을 오늘 안에 낼 수 있습니다.
+          <strong>환전하기.</strong> 달러를 채우면 다시 계산합니다.
         </li>
         {sellsOnly ? (
           <li data-testid="way-sells-only">
-            <strong>매도만 먼저.</strong> 매도만 하는 계획이 따로 있습니다({sellsOnly.funded ? '충당됨' : '충당 안 됨'}). 매도 대금을 쓸 수 있게 된 뒤의 점검에서 매수 계획이 새로 나옵니다.
+            <strong>매도만 먼저.</strong> 따로 있는 계획({sellsOnly.funded ? '충당됨' : '충당 안 됨'})
           </li>
         ) : null}
       </ul>
     </div>
+  )
+}
+
+/** The two ways in full, in the plan's sheet. */
+function WaysOut({ plan }: { plan: Plan }) {
+  const sellsOnly = sellsOnlyOf(plan)
+  return (
+    <section data-testid="plan-ways">
+      <h3 className="phome__subtitle">부족한 달러 {usd(plan.dollars.shortUsd)}</h3>
+      <ul className="phome__ways">
+        <li>
+          <strong>환전하기.</strong> 달러를 채우면 다음 점검에서 계획을 다시 계산합니다. 같은 날 처리되면 새 계획을 오늘 안에 낼 수 있습니다.
+        </li>
+        {sellsOnly ? (
+          <li>
+            <strong>매도만 먼저.</strong> 매도만 하는 계획이 따로 있습니다({sellsOnly.funded ? '충당됨' : '충당 안 됨'}). 매도 대금을 쓸 수 있게 된 뒤의 점검에서 매수 계획이 새로 나옵니다.
+          </li>
+        ) : null}
+      </ul>
+    </section>
   )
 }
 
@@ -166,6 +193,8 @@ function PlanDetails({ open, plan, halted, doubt, held, skipping }: SheetProps &
         {kst(plan.createdAt)}에 만들었습니다. 컷오프는 {kst(plan.cutoffAt)}입니다 (한국 시간).
       </p>
       {onCard ? null : <LegRows plan={plan} />}
+      {!onCard || sharedTif(plan) === null ? null : <p className="acct-muted">주문 방식: {TIF_LABEL[sharedTif(plan)!] ?? sharedTif(plan)}</p>}
+      {plan.funded || !mayPlace ? null : <WaysOut plan={plan} />}
 
       <dl className="acct-facts">
         <Fact term="매도 합계" value={usd(plan.totals.sellUsd)} />

@@ -30,7 +30,7 @@ export function MarketSummary({ rows, period, onPeriod }: { rows: readonly Marke
   )
 }
 
-export function PeriodChips({ period, onPeriod }: { period: MarketPeriod; onPeriod(period: MarketPeriod): void }) {
+export function PeriodChips({ period, onPeriod, labels }: { period: MarketPeriod; onPeriod(period: MarketPeriod): void; labels?: Record<MarketPeriod, string> }) {
   const group = useRef<HTMLDivElement>(null)
   // A radio group: one stop for Tab, the arrow keys move the choice.
   const onKeyDown = (event: KeyboardEvent): void => {
@@ -46,7 +46,7 @@ export function PeriodChips({ period, onPeriod }: { period: MarketPeriod; onPeri
     <div ref={group} className="chips" role="radiogroup" aria-label="기간" onKeyDown={onKeyDown}>
       {MARKET_PERIODS.map((p) => (
         <button key={p.label} type="button" role="radio" className="chip" aria-checked={p.label === period} tabIndex={p.label === period ? 0 : -1} data-testid={`market-period-${p.label}`} onClick={() => onPeriod(p.label)}>
-          {p.label}
+          {labels?.[p.label] ?? p.label}
         </button>
       ))}
     </div>

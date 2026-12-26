@@ -83,3 +83,37 @@ export function GearIcon() {
     </Glyph>
   )
 }
+
+// The phone's floating tab bar draws filled glyphs.
+function Solid({ children }: { children: ReactNode }) {
+  return (
+    <svg className="glyph glyph--solid" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      {children}
+    </svg>
+  )
+}
+
+export function HomeSolidIcon() {
+  return (
+    <Solid>
+      <path d="M3.5 11 12 4l8.5 7v8a1.5 1.5 0 0 1-1.5 1.5h-4V15H9v5.5H5A1.5 1.5 0 0 1 3.5 19z" />
+    </Solid>
+  )
+}
+
+export function MarketSolidIcon() {
+  return (
+    <Solid>
+      <path d="M4 20v-7h3.6v7zM10.2 20V4h3.6v16zM16.4 20V9H20v11z" />
+    </Solid>
+  )
+}
+
+export function LabSolidIcon() {
+  return (
+    <Solid>
+      <path className="glyph__line" d="M9 3h6M10 3v6.5L4.6 18.6A1.6 1.6 0 0 0 6 21h12a1.6 1.6 0 0 0 1.4-2.4L14 9.500V3" />
+      <path d="M7.5 16h9l1.5 3.3H6z" />
+    </Solid>
+  )
+}

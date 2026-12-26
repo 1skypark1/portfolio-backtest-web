@@ -56,7 +56,9 @@ function FutureScreen({ data, saved, send, planState, view, search, month, onCha
   useEffect(() => {
     if (wipes.current === saved.wipes) return
     wipes.current = saved.wipes
-    if (!document.activeElement || document.activeElement === document.body) status.current?.focus()
+    const at = document.activeElement
+    // Right after a sheet closes, the browser can still name a control inside it.
+    if (!at || at === document.body || at.closest('dialog:not([open])')) status.current?.focus()
   }, [saved.wipes])
 
   const none = noPlan(saved)
@@ -167,19 +169,19 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
               <span>
                 {last.plan.retirementAge}세에 은퇴하면 {last.plan.endAge}세까지 돈이 남을 확률
               </span>
-              <HelpTip title="성공 확률" paragraphs={SUCCESS_HELP} />
+              <HelpTip title="성공 확률" paragraphs={[...SUCCESS_HELP, `이번 결과의 오차입니다. 기본 ${intervalText(last.result.base.main.success)}, 수익률 −2%p ${intervalText(last.result.base.lowered.success)}.`]} />
             </div>
             <dl className="pfut__two">
               <div>
                 <dt>기본</dt>
                 <dd>
-                  <BigNumber value={<span data-testid="forecast-success">{probabilityText(last.result.base.main.success)}</span>} note={intervalText(last.result.base.main.success)} />
+                  <BigNumber value={<span data-testid="forecast-success">{probabilityText(last.result.base.main.success)}</span>} note={intervalText(last.result.base.main.success)} hideNote />
                 </dd>
               </div>
               <div>
                 <dt>수익률 −2%p</dt>
                 <dd>
-                  <BigNumber value={<span data-testid="forecast-lowered">{probabilityText(last.result.base.lowered.success)}</span>} note={intervalText(last.result.base.lowered.success)} />
+                  <BigNumber value={<span data-testid="forecast-lowered">{probabilityText(last.result.base.lowered.success)}</span>} note={intervalText(last.result.base.lowered.success)} hideNote />
                 </dd>
               </div>
             </dl>
@@ -210,8 +212,7 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
 
       {result ? (
         <div className="pfut__chart" data-stale={view.stale}>
-          <p className="pfut__legend">선 가운데 · 띠 25~75%, 5~95% · 점선 −2%p · 오늘 구매력 원</p>
-          <ForecastChart points={points} view="spendable" axis={axis} unit="real" theme={chartTheme} emptyMessage={null} />
+          <ForecastChart points={points} view="spendable" axis={axis} unit="real" theme={chartTheme} emptyMessage={null} phone={{ retirementAge: last!.plan.retirementAge }} />
         </div>
       ) : null}
 
@@ -246,7 +247,7 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
       ) : null}
 
       <CardList label="인생 계획">
-        <CardRow title="가정" detail={assumptionsSummary(form)} onOpen={() => onOpen('assumptions')} testId="phone-row-assumptions" />
+        <CardRow title="가정" detail={<span className="visually-hidden">{assumptionsSummary(form)}</span>} onOpen={() => onOpen('assumptions')} testId="phone-row-assumptions" />
         <CardRow
           title="저장"
           detail={
@@ -259,7 +260,7 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
           onOpen={() => onOpen('save')}
           testId="phone-row-save"
         />
-        <CardRow title="근거와 한계" detail={result ? materialText(result.material) : '재료와 계산의 한계'} onOpen={() => onOpen('limits')} testId="phone-row-limits" />
+        <CardRow title="근거와 한계" detail={<span className="visually-hidden">{result ? materialText(result.material) : '재료와 계산의 한계'}</span>} onOpen={() => onOpen('limits')} testId="phone-row-limits" />
       </CardList>
 
       {warnings.length > 0 ? (

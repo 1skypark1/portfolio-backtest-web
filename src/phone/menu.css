@@ -16,7 +16,7 @@
 
   .phmenu__open {
     position: absolute;
-    top: 0;
+    top: 8px;
     right: 0;
     width: 44px;
     height: 44px;
@@ -25,8 +25,8 @@
     padding: 0;
     border: 0;
     border-radius: 50%;
-    background: var(--control);
-    color: var(--ink-2);
+    background: var(--fill);
+    color: var(--ink);
     cursor: pointer;
   }
 
@@ -49,9 +49,9 @@
 
   .phmenu__card {
     min-width: 0;
-    padding: var(--space-3) var(--space-4);
-    border-radius: 14px;
-    background: var(--well);
+    padding: var(--space-3) 18px;
+    border-radius: var(--radius-plate);
+    background: var(--panel);
   }
 
   .phmenu__card p {
@@ -59,7 +59,84 @@
   }
 
   .sheet-dialog .plist {
-    background: var(--well);
+    background: var(--panel);
+  }
+
+  .phmenu__halted-title + p,
+  .phmenu__halted p {
+    font-size: var(--text-sm);
+  }
+
+  /* The notification, the settings and the ledger share one card. */
+  .phmenu__group {
+    min-width: 0;
+    border-radius: var(--radius-plate);
+    background: var(--panel);
+  }
+
+  .phmenu__group .plist {
+    background: none;
+    border-radius: 0;
+  }
+
+  .phmenu__group .acct-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-3);
+    min-height: 56px;
+    margin: 0 18px;
+    padding: 0;
+    border: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .phmenu__group .acct-row__text {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .phmenu__group .acct-label {
+    color: var(--ink);
+    font-size: var(--text-md);
+  }
+
+  /* The switch says on and off; the word is read aloud, and shown when it says more than that. */
+  .phmenu__group .acct-row:is([data-state='on'], [data-state='off']) .acct-value {
+    width: 0;
+    margin: 0;
+    font-size: 0;
+  }
+
+  .phmenu__group .acct-value {
+    font-size: var(--text-sm);
+    color: var(--ink-2);
+  }
+
+  .app[data-phone='true'] .phmenu__group .acct-row [data-testid='push-toggle'],
+  .app[data-phone='true'] .phmenu__group .acct-row[data-state='on']::after {
+    content: '';
+    flex: none;
+    position: relative;
+    width: 64px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 22px;
+    background: radial-gradient(circle at 20px 50%, #fff 13px, transparent 13.5px), linear-gradient(var(--rule-strong), var(--rule-strong)) center / 64px 30px no-repeat;
+    font-size: 0;
+  }
+
+  .app[data-phone='true'] .phmenu__group .acct-row[data-state='on']::after {
+    background: radial-gradient(circle at 44px 50%, #fff 13px, transparent 13.5px), linear-gradient(var(--good-fill), var(--good-fill)) center / 64px 30px no-repeat;
+  }
+
+  .phmenu__group .acct-row__full {
+    flex-basis: 100%;
   }
 
   .sheet-dialog .acct-btn {
@@ -87,19 +164,13 @@
     display: none;
   }
 
-  /* What is left of that heading is its "?", which goes to the sheet title's line. */
-  .phmenu-contribution .settings__in {
-    position: relative;
-  }
-
   .phmenu-contribution .acct-card {
     box-shadow: none;
   }
 
+  /* What is left of that heading is its "?". */
   .phmenu-contribution .acct-card__head {
-    position: absolute;
-    top: 49px;
-    right: var(--space-5);
+    justify-content: flex-end;
     margin: 0;
     border: 0;
     padding: 0;

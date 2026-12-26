@@ -1,19 +1,21 @@
-/* The phone's warning line. A halt is inverted ink (red means a rising price); the others are the warning wash. */
+/* The phone's warning line: a pill. A halt is inverted ink (red means a rising price); the others are the warning wash. */
 
 .pwarn {
   grid-area: warn;
   box-sizing: border-box;
-  width: 100%;
   min-height: 44px;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: var(--space-2);
-  padding: 0 calc(var(--gutter) + var(--safe-r)) 0 calc(var(--gutter) + var(--safe-l));
+  margin: 4px calc(var(--gutter) + var(--safe-r)) 8px calc(var(--gutter) + var(--safe-l));
+  padding: 0 16px;
   border: 0;
-  border-bottom: 1px solid var(--rule);
+  border-radius: 22px;
   background: var(--status-warning-wash);
-  font-weight: 650;
-  text-align: left;
+  color: var(--status-warning);
+  font-size: var(--text-sm);
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -23,11 +25,11 @@
 }
 
 .pwarn:focus-visible {
-  outline-offset: -3px;
+  outline-offset: 2px;
 }
 
 .pwarn__text {
-  flex: 1 1 0;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;

@@ -1,13 +1,13 @@
 // The phone's home (#158): the total, what there is to do, the weights against their ranges, a small trend. A quiet day is
 // one short card; a plan, a short of dollars, a halt or old values take that same place and grow.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Account, Gateway, GatewayError, Plan, Position, Status } from '../api/gateway'
 import { HelpTip } from '../components/HelpTip'
 import { skipPlan } from '../features/account/accountActions'
 import { RESUME_ON_MAC } from '../features/account/haltMessage'
 import { homeState } from '../features/account/HomeScreen'
-import { bandLabel, codeLabel, haltedByText } from '../features/account/labels'
+import { TIF_LABEL, bandLabel, codeLabel, haltedByText } from '../features/account/labels'
 import { kst, kstLong, krw, pctText, usd } from '../features/account/money'
 import { HaltCodes, RangeBar } from '../features/account/parts'
 import { ErrorBox, Loaded } from '../features/account/ui'
@@ -16,7 +16,7 @@ import { BigNumber } from './BigNumber'
 import { CardList, CardRow } from './CardList'
 import { focusIfLost } from './focus'
 import { PhoneHomeCurve } from './PhoneHomeCurve'
-import { LegRows, PlanSheet, ShortNote } from './PhoneHomePlan'
+import { LegRows, PlanSheet, sharedTif, ShortNote } from './PhoneHomePlan'
 import { Sheet } from './Sheet'
 import './home.css'
 
@@ -54,6 +54,7 @@ export interface PhoneHomeViewProps {
 export function PhoneHomeView({ status, account, plan, gateway, reload, unread = {}, reading = {}, planReads = 0, onRetry, onOpenTarget, onOpenMenu }: PhoneHomeViewProps) {
   const [planOpen, setPlanOpen] = useState(false)
   const [symbol, setSymbol] = useState<string | null>(null)
+  const [totalOpen, setTotalOpen] = useState(false)
   const data = account.status === 'ready' ? account.data : null
   const current = plan.status === 'ready' ? plan.data : null
   const ledgerOk = status.ledger.chainOk && status.ledger.reconcileOk !== false
@@ -131,15 +132,18 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
         <div className="phome__total">
           <BigNumber
             label="평가액"
+            hideLabel
             value={usd(data.totalUsd)}
             testId="home-total"
             note={
               <>
-                {krw(data.totalKrw)} · 환율 {data.fxUsdKrw}
-                <span className="phome__line" data-testid="home-cash">
-                  현금(달러) {usd(data.cashUsd)} · {krw(data.cashKrw)}
-                </span>
-                <span className={old ? 'phome__line phome__old' : 'phome__line'} data-testid="home-asof">
+                <button type="button" className="phome__krw" data-testid="home-total-open" aria-haspopup="dialog" onClick={() => setTotalOpen(true)}>
+                  {krw(data.totalKrw)}
+                  <span className="visually-hidden">, 환율과 현금 보기</span>
+                  <span className="phome__chevron" aria-hidden="true" />
+                </button>
+                {/* On the screen only when the values are old or being read again; the sheet always says when. */}
+                <span className={old ? 'phome__line phome__old' : reading.status || reading.account || reading.plan ? 'phome__line' : 'visually-hidden'} data-testid="home-asof">
                   {old ? `마지막으로 읽은 값 · ${kst(data.asOf)} (한국 시간)` : `${kst(data.asOf)} 기준 (한국 시간)`}
                   {reading.status || reading.account || reading.plan ? ' · 다시 읽는 중' : ''}
                 </span>
@@ -180,20 +184,60 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
                   testId="position-row"
                   title={p.symbol}
                   detail={<PositionLine position={p} />}
-                  value={p.band === 'untracked' ? '' : pctText(p.weightPct)}
+                  value={
+                    p.band === 'untracked' ? (
+                      ''
+                    ) : (
+                      <span className="phome__pct" data-out={p.band !== 'inside'}>
+                        {pctText(p.weightPct)}
+                        {p.band === 'inside' ? null : (
+                          <span className="phome__band" data-band={p.band}>
+                            {bandLabel(p.band)}
+                          </span>
+                        )}
+                      </span>
+                    )
+                  }
                   onOpen={() => setSymbol(p.symbol)}
                 />
               ))}
             </CardList>
           )}
           <section className="phome__trend" aria-label="평가액 추이">
-            <h2 className="phome__subtitle">평가액 추이</h2>
-            <p className="acct-muted">입금과 출금이 섞인 값입니다.</p>
+            <h2 className="visually-hidden">평가액 추이</h2>
             <PhoneHomeCurve curve={data.curve} />
           </section>
         </>
       ) : null}
 
+      <Sheet open={totalOpen && data !== null} onClose={() => setTotalOpen(false)} title="평가액" testId="total-sheet">
+        {data ? (
+          <dl className="acct-facts">
+            <div>
+              <dt>평가액</dt>
+              <dd>{usd(data.totalUsd)}</dd>
+            </div>
+            <div>
+              <dt>원화</dt>
+              <dd>{krw(data.totalKrw)}</dd>
+            </div>
+            <div>
+              <dt>환율</dt>
+              <dd>{data.fxUsdKrw}</dd>
+            </div>
+            <div data-testid="home-cash">
+              <dt>현금(달러)</dt>
+              <dd>
+                {usd(data.cashUsd)} · {krw(data.cashKrw)}
+              </dd>
+            </div>
+            <div>
+              <dt>{old ? '마지막으로 읽은 값' : '기준'}</dt>
+              <dd>{kst(data.asOf)} (한국 시간)</dd>
+            </div>
+          </dl>
+        ) : null}
+      </Sheet>
       <PlanSheet open={planOpen} onClose={closePlan} plan={current} halted={status.halted} doubt={doubt} held={held} skipping={{ busy: skipBusy, error: skipError, run: skip }} />
       <Sheet open={symbol !== null} onClose={closePosition} title={symbol ?? ''} testId="position-sheet">
         {symbol === null ? null : position ? (
@@ -212,16 +256,9 @@ function PositionLine({ position }: { position: Position }) {
   if (position.band === 'untracked') return <span className="phome__band" data-band="untracked">{bandLabel(position.band)}</span>
   return (
     <>
-      <RangeBar position={position} />
-      <span className="phome__line">
-        {rangeText(position)}
-        {position.band === 'inside' ? null : (
-          <span className="phome__band" data-band={position.band}>
-            {' · '}
-            {bandLabel(position.band)}
-          </span>
-        )}
-      </span>
+      <RangeBar position={position} phone />
+      {/* The bar shows the range; a range of no width has nothing to show. */}
+      <span className={position.upperPct > position.lowerPct ? 'visually-hidden' : 'phome__line'}>{rangeText(position)}</span>
     </>
   )
 }
@@ -237,7 +274,7 @@ function PositionDetails({ position, readAt }: { position: Position; readAt?: st
       ) : (
         <>
           <BigNumber label="현재 비중" value={pctText(position.weightPct)} note={`${rangeText(position)} · ${bandLabel(position.band)}`} />
-          <RangeBar position={position} />
+          <RangeBar position={position} phone />
         </>
       )}
       <dl className="acct-facts">
@@ -266,7 +303,15 @@ function PositionDetails({ position, readAt }: { position: Position; readAt?: st
 
 type Tone = 'halted' | 'short' | 'plan' | 'executing' | 'idle' | 'stale' | 'unknown'
 
-const GLYPH: Record<Tone, string> = { halted: '■', short: '!', plan: '●', executing: '◐', idle: '✓', stale: '!', unknown: '…' }
+const GLYPH: Record<Tone, ReactNode> = {
+  halted: <path d="M8.5 6v12M15.5 6v12" strokeWidth="3.6" />,
+  short: <path d="M12 3.5v17M16.3 7.6C15.5 6.3 14 5.8 12 5.8c-2.3 0-4.2 1-4.2 3 0 4.2 8.7 2 8.7 6.3 0 2.1-2 3.1-4.5 3.1-2.2 0-3.900-.7-4.7-2.2" strokeWidth="2.2" />,
+  plan: <path d="M7 7h12m-4-4 4 4-4 4M17 17H5m4-4-4 4 4 4" strokeWidth="2.2" />,
+  executing: <path d="M20 12a8 8 0 1 1-8-8" strokeWidth="2.8" />,
+  idle: <path d="m5 12.5 4.5 4.5L19 7.5" strokeWidth="2.8" />,
+  stale: <path d="M12 5v9M12 18.5v.01" strokeWidth="3.4" />,
+  unknown: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3.6" />,
+}
 
 /** The one place that says what there is to do. A halt is inverted ink, never red (red means a rising price). */
 interface StateProps {
@@ -302,15 +347,15 @@ function StateCard({ status, account, plan, reload, unread, held, onRetry, skipE
   switch (tone) {
     case 'halted':
       title = '주문 정지됨'
-      detail = `새 계획을 내지 않습니다. ${RESUME_ON_MAC}`
+      detail = RESUME_ON_MAC
       break
     case 'short':
       title = '달러 부족'
-      detail = orders ? `${kst(orders.cutoffAt)}(한국 시간)까지` : ''
+      detail = orders ? `부족한 달러 ${usd(orders.dollars.shortUsd)}` : ''
       break
     case 'plan':
       title = orders ? `주문 ${orders.legs.length}건` : '계획 있음'
-      detail = orders ? `${kst(orders.cutoffAt)}(한국 시간)까지${held ? '' : ' 낼 수 있습니다'}` : ''
+      detail = orders ? `${kst(orders.cutoffAt)}(한국 시간)까지` : ''
       break
     case 'executing':
       title = '실행 중'
@@ -337,7 +382,9 @@ function StateCard({ status, account, plan, reload, unread, held, onRetry, skipE
   const head = (
     <>
       <span className="phome__glyph" aria-hidden="true">
-        {GLYPH[tone]}
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
+          {GLYPH[tone]}
+        </svg>
       </span>
       <span className="phome__head-text">
         <span className="phome__title">{title}</span>
@@ -353,11 +400,7 @@ function StateCard({ status, account, plan, reload, unread, held, onRetry, skipE
           ) : null}
         </span>
       </span>
-      {current ? (
-        <span className="phome__chevron" aria-hidden="true">
-          ›
-        </span>
-      ) : null}
+      {current ? <span className="phome__chevron" aria-hidden="true" /> : null}
     </>
   )
 
@@ -384,11 +427,11 @@ function StateCard({ status, account, plan, reload, unread, held, onRetry, skipE
       ) : null}
       {orders ? (
         <div className="phome__orders">
-          <LegRows plan={orders} />
+          <LegRows plan={orders} tifBelow={orders.state === 'PROPOSED'} />
           {orders.funded || !mayPlace ? null : <ShortNote plan={orders} held={held} />}
           {orders.state === 'PROPOSED' ? (
             <p className="phome__nobot" data-testid="home-no-orders-note">
-              이 앱은 주문을 내지 않습니다.{mayPlace ? <span className={held ? 'phome__held' : undefined}> 토스 앱에서 직접 냅니다.</span> : null} 마감(컷오프) {kst(orders.cutoffAt)} (한국 시간).
+              {sharedTif(orders) === null ? null : `${TIF_LABEL[sharedTif(orders)!] ?? sharedTif(orders)}. `}이 앱은 주문을 내지 않습니다.{mayPlace ? <span className={held ? 'phome__held' : undefined}> 토스 앱에서 직접 냅니다.</span> : null} 마감(컷오프) {kst(orders.cutoffAt)} (한국 시간).
             </p>
           ) : null}
         </div>

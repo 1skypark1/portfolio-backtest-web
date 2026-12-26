@@ -12,22 +12,23 @@
 }
 
 .pbig__value {
-  font-size: 34px;
-  line-height: 1.2;
+  font-size: var(--text-hero, 34px);
+  line-height: 1.05;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
 }
 
 .plist {
   margin: 0;
-  padding: 0;
+  padding: 2px 18px;
   list-style: none;
-  border-radius: 14px;
+  border-radius: var(--radius-plate);
   background: var(--panel);
   overflow: hidden;
 }
 
+/* Lines inset from the card's edges. */
 .plist__item + .plist__item {
   border-top: 1px solid var(--rule);
 }
@@ -53,12 +54,12 @@
   min-width: 0;
   box-sizing: border-box;
   width: 100%;
-  min-height: 48px;
+  min-height: 56px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-2) 0;
   border: 0;
   background: none;
   text-align: left;
@@ -79,6 +80,23 @@ button.plist__row:focus-visible {
 
 .plist__title {
   font-weight: 600;
+}
+
+/* A row that opens something ends in a chevron. */
+button.plist__row:not(.plist__row--plain)::after {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 2px;
+  border-top: 2px solid var(--ink-2);
+  border-right: 2px solid var(--ink-2);
+  transform: rotate(45deg);
+  opacity: 0.7;
+}
+
+.plist__value {
+  margin-left: auto;
 }
 
 .plist__detail {

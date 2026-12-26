@@ -1,0 +1,267 @@
+/*
+ * The phone's frame pieces (docs/design/phone-draft.html): text size, the floating tab bar, the sheets and their round
+ * close button, buttons and cards reused from the wider screens. Everything is under `.app[data-phone='true']`.
+ */
+
+.app[data-phone='true'] {
+  font-size: var(--text-md);
+  line-height: 1.4;
+}
+
+/* ------------------------------------------------------------------ floating tab bar */
+
+.app[data-phone='true'] .shell {
+  position: relative;
+}
+
+.app[data-phone='true'] .nav {
+  position: absolute;
+  grid-area: auto;
+  z-index: 5;
+  left: calc(16px + var(--safe-l));
+  right: calc(16px + var(--safe-r));
+  bottom: var(--dock-gap);
+  height: 66px;
+  padding: 5px;
+  border: 0;
+  border-radius: 33px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  backdrop-filter: blur(24px) saturate(1.6);
+  box-shadow:
+    var(--shade),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .app[data-phone='true'] .nav {
+    background: var(--glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+.app[data-phone='true'] .tab {
+  min-height: 56px;
+  gap: 1px;
+  border-radius: 28px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.app[data-phone='true'] .tab[aria-current='page'] {
+  background: rgba(120, 120, 128, 0.2);
+  color: var(--ink);
+}
+
+.app[data-phone='true'] .tab:focus-visible {
+  outline-offset: -3px;
+}
+
+.app[data-phone='true'] .glyph--solid {
+  width: 25px;
+  height: 25px;
+  fill: currentColor;
+  stroke: none;
+}
+
+.app[data-phone='true'] .glyph--solid .glyph__line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+/* What scrolls keeps its last line above the bar. */
+.app[data-phone='true'] :is(.acct, .plab__scroll, .plab__editor, .pfut__scroll, .locked) {
+  padding-bottom: var(--dock);
+  scroll-padding-bottom: var(--dock);
+}
+
+/* While the weights panel is open it is the panel that reaches under the bar, so the figures above need no room for it. */
+.app[data-phone='true'] .plab[data-editing='true'] .plab__scroll {
+  padding-bottom: 8px;
+}
+
+/* The failure screen is a scroller of its own that ends above the bar. */
+.app[data-phone='true'] .missing {
+  height: calc(100% - var(--dock));
+}
+
+/* ------------------------------------------------------------------ cards, buttons, fields */
+
+.app[data-phone='true'] :is(.plate, .acct-card) {
+  border: 0;
+  border-radius: var(--radius-plate);
+  box-shadow: none;
+}
+
+.app[data-phone='true'] :is(.plate) {
+  padding-inline: 18px;
+}
+
+.app[data-phone='true'] .btn {
+  min-height: 44px;
+  border: 0;
+  border-radius: 27px;
+  background: var(--fill);
+  font-weight: 600;
+}
+
+.app[data-phone='true'] .btn--strong {
+  min-height: 54px;
+  background: var(--ink);
+  color: var(--inverse-ink);
+  font-size: var(--text-md);
+}
+
+.app[data-phone='true'] .btn--quiet {
+  background: none;
+}
+
+.app[data-phone='true'] .acct-h1 {
+  font-size: 2.125rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+/* ------------------------------------------------------------------ sheets */
+
+.app[data-phone='true'] .settings {
+  border: 0;
+  border-radius: 38px;
+  background: var(--plate);
+}
+
+.app[data-phone='true'] .settings.sheet-dialog {
+  border-radius: 38px 38px 0 0;
+  max-height: 92dvh;
+  box-shadow: var(--shade);
+}
+
+/* Cards on a sheet: in the dark both sit a step up from the sheet. */
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme='light'])) .app[data-phone='true'] .settings {
+    --plate: #1c1c1e;
+    --panel: #2c2c2f;
+    --rule: #404045;
+    --well: #38383c;
+    --fill: #38383c;
+  }
+}
+
+:root[data-theme='dark'] .app[data-phone='true'] .settings {
+  --plate: #1c1c1e;
+  --panel: #2c2c2f;
+  --rule: #404045;
+  --well: #38383c;
+  --fill: #38383c;
+}
+
+/* The dialog stays put and its content scrolls, so that the close button stays where it is. */
+.app[data-phone='true'] .settings[open]:has(> .settings__in) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.app[data-phone='true'] .settings[open] > .settings__in {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: 72px;
+  padding: 0 16px calc(26px + var(--safe-b));
+}
+
+.app[data-phone='true'] .settings[open]:not(.sheet-dialog) > .settings__in {
+  padding-top: 0;
+}
+
+.app[data-phone='true'] .settings__in > .settings__title {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin-inline: -16px;
+  padding: 24px 60px 12px;
+  background: var(--plate);
+  font-size: 1.125rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.app[data-phone='true'] .sheet-grab {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: 20px;
+  margin-bottom: -20px;
+}
+
+.app[data-phone='true'] .sheet-grab::before {
+  width: 38px;
+  margin-top: 7px;
+  background: var(--ink-2);
+  opacity: 0.4;
+}
+
+/* The close button: a round X at the top right. Its name stays "닫기". */
+.app[data-phone='true'] :is(.settings__close, .tip__close) {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 4;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fill);
+  font-size: 0;
+}
+
+.app[data-phone='true'] :is(.settings__close, .tip__close)::before {
+  content: '';
+  position: absolute;
+  inset: 13px;
+  background: var(--ink);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 5l14 14M19 5 5 19' stroke='black' stroke-width='3.2' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 5l14 14M19 5 5 19' stroke='black' stroke-width='3.2' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+@media (forced-colors: active) {
+  .app[data-phone='true'] :is(.settings__close, .tip__close)::before {
+    background: CanvasText;
+  }
+}
+
+/* In a sheet the X is level with the title, which stands under the grabber. */
+.app[data-phone='true'] .settings .settings__close {
+  top: 26px;
+}
+
+/* The weights panel's close button sits in its own head. */
+.app[data-phone='true'] .plab__editor .plab__editor-head .settings__close {
+  position: relative;
+  top: 0;
+  right: 0;
+}
+
+/* The "?" sheet. */
+.app[data-phone='true'] .tip__pop {
+  border-radius: 38px 38px 0 0;
+  padding-top: 28px;
+}
+
+.app[data-phone='true'] .tip__title {
+  padding-inline: 44px;
+  text-align: center;
+  font-size: 1.125rem;
+}
+
+.app[data-phone='true'] .tip__close {
+  align-self: auto;
+}
