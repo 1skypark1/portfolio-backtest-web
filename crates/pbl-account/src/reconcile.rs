@@ -172,7 +172,8 @@ pub enum Classified {
         plan_id: String,
         leg_no: u32,
     },
-    /// P13: same symbol and side as a leg but a different quantity. Shown as "different"; the ledger records `EXTERNAL_ORDER`.
+    /// P13: same symbol and side as a leg but a different quantity. The ledger records `EXTERNAL_ORDER`; what the
+    /// screen shows as `different` is decided apart from this (P11).
     ManualDifferent {
         order_id: String,
         plan_id: String,
