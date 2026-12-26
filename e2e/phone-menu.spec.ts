@@ -2,7 +2,7 @@
 // signing out. Fake gateway (synthetic examples) only.
 
 import type { Locator, Page, Route } from '@playwright/test'
-import { callsTo, freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
+import { callsTo, freshGateway, useGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
 import { examples } from './fixtures/account/examples.mjs'
 import { expect, test } from './fixtures'
@@ -553,7 +553,7 @@ for (const width of [320, 390, 402]) {
     // Before the example plan's cutoff, so that its sheet is one that could still be placed.
     await page.clock.setFixedTime(new Date('2000-01-03T16:00:00.000Z'))
     await page.setViewportSize({ width, height: 844 })
-    const gw = freshGateway()
+    const gw = withSell()
     gw.plan.plan.funded = false
     await open(page, gw)
     await expect(page.getByTestId('leg-row').first()).toBeVisible()

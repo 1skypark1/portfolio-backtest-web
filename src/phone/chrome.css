@@ -124,7 +124,7 @@
 
 /* Cards on a sheet: in the dark both sit a step up from the sheet. */
 @media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme='light'])) .app[data-phone='true'] .settings {
+  :root:where(:not([data-theme='light'])) .app[data-phone='true'] :is(.settings, .plab__editor) {
     --plate: #1c1c1e;
     --panel: #2c2c2e;
     --rule: #404045;
@@ -133,7 +133,7 @@
   }
 }
 
-:root[data-theme='dark'] .app[data-phone='true'] .settings {
+:root[data-theme='dark'] .app[data-phone='true'] :is(.settings, .plab__editor) {
   --plate: #1c1c1e;
   --panel: #2c2c2e;
   --rule: #404045;
@@ -370,4 +370,121 @@
 
 .app[data-phone='true'] .settings .field__box:focus-within {
   border-color: var(--accent);
+}
+
+/* ------------------------------------------------------------------ a tab's own gates: reading, computing, no data, no engine */
+
+.app[data-phone='true'] .view__pane > .splash {
+  height: auto;
+  margin: var(--gap) var(--gutter);
+  padding: var(--section) var(--pad);
+  align-self: start;
+  border-radius: var(--r-card);
+  background: var(--panel);
+}
+
+.app[data-phone='true'] .view__pane > .missing {
+  place-items: start stretch;
+  padding: var(--gap) var(--gutter) var(--section);
+}
+
+.app[data-phone='true'] .view__pane > .missing .missing__plate {
+  width: auto;
+  min-width: 0;
+  padding: var(--pad);
+  overflow-wrap: anywhere;
+}
+
+.app[data-phone='true'] .view__pane > .missing .missing__title {
+  font-size: var(--t-head);
+}
+
+.app[data-phone='true'] .view__pane > .missing .btn {
+  width: 100%;
+}
+
+/* ------------------------------------------------------------------ old data and new data, on every tab */
+
+/* The kit's state card: a mark in a circle, the words, and the "?" or the button. */
+.app[data-phone='true'] .data-update {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--gap);
+  margin: 0;
+  padding: var(--pad);
+  border-radius: var(--r-card);
+  background: var(--panel);
+  font-size: var(--t-sub);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.app[data-phone='true'] [data-testid='stale-data-warning'] {
+  background: var(--warning-wash);
+}
+
+.app[data-phone='true'] .data-update > .status-icon {
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  padding: 9px;
+  border-radius: 50%;
+  background: var(--warning-fill);
+  color: #fff;
+}
+
+.app[data-phone='true'] [data-testid='new-data-notice']::before {
+  content: '↻';
+  content: '↻' / '';
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--accent-fill);
+  color: #fff;
+  font-size: var(--t-head);
+  line-height: 1;
+}
+
+.app[data-phone='true'] [data-testid='new-data-notice'] > .btn {
+  grid-column: 1 / -1;
+  width: 100%;
+  background: var(--accent-fill);
+  color: #fff;
+}
+
+/* What the last action or run has to say: the same card and mark, its buttons under the words. */
+.app[data-phone='true'] .run-status__row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2) var(--gap);
+}
+
+.app[data-phone='true'] .run-status__row > .status-icon {
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  padding: 9px;
+  border-radius: 50%;
+  background: var(--warning-fill);
+  color: #fff;
+}
+
+.app[data-phone='true'] .run-status__row > .status-icon--good {
+  background: var(--good-fill);
+}
+
+.app[data-phone='true'] .run-status__row > .status-icon--critical {
+  background: var(--danger-fill);
+}
+
+.app[data-phone='true'] .run-status__row > .run-status__actions {
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }

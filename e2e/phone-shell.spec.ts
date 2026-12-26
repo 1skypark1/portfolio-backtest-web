@@ -144,8 +144,8 @@ test('a phone width between 767 and 768 draws the phone screens with their style
   await page.addStyleTag({ content: '.app { width: 767.5px !important; max-width: 767.5px !important }' })
   await page.getByTestId('tab-home').click()
   await expect(page.getByTestId('app')).toHaveAttribute('data-phone', 'true')
-  await expect(page.locator('.phome__head')).toHaveCSS('min-height', '76px')
-  await expect(page.locator('.phome__state')).toHaveCSS('padding-left', '18px')
+  await expect(page.locator('.phome__glyph')).toHaveCSS('width', '40px')
+  await expect(page.locator('.phome__state')).toHaveCSS('padding-left', '16px')
   await (await menuRow(page, 'phone-menu-settings')).click()
   await expect(page.locator('.settings[open]').last()).toHaveCSS('margin-bottom', '0px')
   await expect(page.locator('.settings[open] .sheet-grab').last()).toBeVisible()
@@ -379,7 +379,8 @@ async function openAt(page: Page, width: number, gw = freshGateway()): Promise<v
   await page.route('**/api/v1/life-plan*', (route) => route.fulfill({ json: { version: 1, plan: JSON.parse(documentText(PLAN, '2000-01')) as object } }))
   if (!Number.isInteger(width)) await page.addStyleTag({ content: `.app { width: ${width}px !important; max-width: ${width}px !important }` })
   await page.getByTestId('tab-home').click()
-  await expect(page.getByTestId('leg-row').first()).toBeVisible()
+  // A halted home has the plan folded away.
+  await expect(page.getByTestId('leg-row').first().or(page.getByTestId('halt-plan-toggle'))).toBeVisible()
 }
 
 /** Home, the market, the lab's past and future, and a sheet of each: `check` runs on every one. */
@@ -390,6 +391,9 @@ async function everyScreen(page: Page, check: (where: string) => Promise<void>):
     await check(where)
     await page.keyboard.press('Escape')
   }
+  // A halt folds the plan from before it away (#184): read it unfolded.
+  const fold = page.getByTestId('halt-plan-toggle')
+  if (await fold.isVisible()) await fold.click()
   await check('home')
   await sheet('total', page.getByTestId('home-total-open'))
   await sheet('plan', page.getByTestId('plan-open'))

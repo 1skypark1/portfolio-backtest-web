@@ -5,8 +5,9 @@
 
 import './account.css'
 import type { ReactNode } from 'react'
-import type { Gateway } from '../../api/gateway'
+import type { Gateway, GatewayError } from '../../api/gateway'
 import { SESSION_ENDED_TEXT } from '../../api/gatewaySession'
+import { useFlight } from '../../phone/useFlight'
 import { useHeardFlight } from '../../phone/useHeardFlight'
 import type { AccountTabId } from '../../router/tabs'
 import { HomeScreen } from './HomeScreen'
@@ -28,7 +29,10 @@ export function AccountScreen({ tab, onOpenTab, gateway }: { tab: AccountTabId; 
     if (phase.kind === 'error') check()
     else void value?.refresh()
   })
-  return <AccountView tab={tab} onOpenTab={onOpenTab} phase={phase} check={check} value={value} header={value?.unread ? <StatusUnread onRetry={() => void value.refresh()} /> : null} />
+  // The home and the rebalance say a taken halt first, with the retry: this notice would stand above it.
+  const { halt } = useFlight()
+  const saysHalt = halt !== null && value?.status.halted === false && (tab === 'home' || tab === 'rebalance')
+  return <AccountView tab={tab} onOpenTab={onOpenTab} phase={phase} check={check} value={value} header={value?.unread && !saysHalt ? <StatusUnread onRetry={() => void value.refresh()} /> : null} />
 }
 
 interface ViewProps {
@@ -41,26 +45,36 @@ interface ViewProps {
   header?: ReactNode
   /** Drawn for a signed-in session in place of the tab's screen (the phone's screens). */
   content?: ReactNode
+  /** The phone's own screens for a phase with no session, and what its login screen says works without one. */
+  screens?: { checking(retry: () => void): ReactNode; error(error: GatewayError, retry: () => void): ReactNode; open: string }
 }
 
 /** What the tab shows for a session phase; the phase itself comes from `useAccountSession`. */
-export function AccountView({ tab, onOpenTab, phase, check, value, header, content }: ViewProps) {
+export function AccountView({ tab, onOpenTab, phase, check, value, header, content, screens }: ViewProps) {
   return (
     <div className="acct" data-testid="account" data-tab={tab}>
       <div className="acct__in">
         {header}
         {phase.kind === 'checking' ? (
-          <>
-            <Splash text="로그인 상태를 확인하는 중입니다." />
-            <SlowRetry onRetry={check} />
-          </>
+          screens ? (
+            screens.checking(check)
+          ) : (
+            <>
+              <Splash text="로그인 상태를 확인하는 중입니다." />
+              <SlowRetry onRetry={check} />
+            </>
+          )
         ) : null}
-        {phase.kind === 'anon' ? <LoginScreen onSignedIn={check} notice={phase.expired ? SESSION_ENDED_TEXT : ''} /> : null}
+        {phase.kind === 'anon' ? <LoginScreen onSignedIn={check} notice={phase.expired ? SESSION_ENDED_TEXT : ''} open={screens?.open} /> : null}
         {phase.kind === 'error' ? (
-          <>
-            <h1 className="acct-h1">계좌</h1>
-            <ErrorBox error={phase.error} onRetry={check} />
-          </>
+          screens ? (
+            screens.error(phase.error, check)
+          ) : (
+            <>
+              <h1 className="acct-h1">계좌</h1>
+              <ErrorBox error={phase.error} onRetry={check} />
+            </>
+          )
         ) : null}
         {value ? (
           <SessionContext.Provider value={value}>

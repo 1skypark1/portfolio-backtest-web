@@ -1,6 +1,7 @@
 //! The target (T1) and the integer band decision (P4).
 
 use crate::canon::{self, CanonError, Hash};
+use crate::snapshot::is_won_symbol;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,6 +96,8 @@ pub enum TargetError {
     WeightSum,
     BadBounds,
     BadSymbol,
+    /// A Korean symbol: a plan is for the US market, in dollars.
+    WonSymbol,
     BadRule,
 }
 
@@ -117,9 +120,24 @@ fn symbol_ok(s: &str) -> bool {
 }
 
 impl Target {
-    /// T1: weights sum to 10000 bp, every weight positive (a zero-weight asset is dropped, `pbl-core` requires positive
-    /// targets), limits ordered around the target.
+    /// T1, for a target that comes in: well formed, and US symbols only.
     pub fn validate(&self) -> Result<(), TargetError> {
+        self.check_form()?;
+        if self.has_won_symbol() {
+            return Err(TargetError::WonSymbol);
+        }
+        Ok(())
+    }
+
+    /// Whether a Korean symbol is in the target. Only a target recorded before T1 refused them has one; no plan is made for it
+    /// (P2).
+    pub fn has_won_symbol(&self) -> bool {
+        self.assets.iter().any(|a| is_won_symbol(&a.symbol))
+    }
+
+    /// The part of T1 that every recorded target meets: weights sum to 10000 bp, every weight positive (a zero-weight asset is
+    /// dropped, `pbl-core` requires positive targets), limits ordered around the target.
+    pub(crate) fn check_form(&self) -> Result<(), TargetError> {
         if self.assets.is_empty() {
             return Err(TargetError::Empty);
         }
@@ -259,6 +277,19 @@ mod tests {
         let mut t = target(&[("AAA", 5000), ("BBB", 5000)], Policy::Full, 500);
         t.assets[0].lower_bp = Some(6000);
         assert_eq!(t.validate(), Err(TargetError::BadBounds));
+    }
+
+    #[test]
+    fn a_korean_symbol_is_not_a_valid_target_but_is_well_formed() {
+        for symbol in ["005930", "0126Z0", "Q530036"] {
+            let t = target(&[(symbol, 2000), ("SPY", 8000)], Policy::Full, 500);
+            assert_eq!(t.validate(), Err(TargetError::WonSymbol), "{symbol}");
+            assert_eq!(t.check_form(), Ok(()));
+        }
+        assert_eq!(
+            target(&[("BRK.B", 2000), ("SPY", 8000)], Policy::Full, 500).validate(),
+            Ok(())
+        );
     }
 
     #[test]

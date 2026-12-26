@@ -1,6 +1,8 @@
 // Text for the values the gateway gives. Money arrives as canonical decimal strings (docs/CONTRACT.md §8.3) and is shown
 // as it came: only a thousands separator and a unit are added, nothing is parsed into a number, rounded or summed here.
 
+import { kstLong } from '../../lib/kst'
+
 const MISSING = '없음'
 const MINUS = '−'
 const DECIMAL = /^(-?)(\d+)(\.\d+)?$/
@@ -48,14 +50,4 @@ export function diffTone(value: number | null | undefined): 'up' | 'down' | 'fla
   return value > 0 ? 'up' : 'down'
 }
 
-const seoulLong = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-
-/** A server UTC time as `YYYY-MM-DD HH:mm` in Seoul time, for times that can be far from today. */
-export function kstLong(iso: string | null | undefined): string {
-  if (!iso) return MISSING
-  const at = new Date(iso)
-  if (Number.isNaN(at.getTime())) return MISSING
-  const parts = seoulLong.formatToParts(at)
-  const part = (type: string): string => parts.find((p) => p.type === type)?.value ?? ''
-  return `${part('year')}-${part('month')}-${part('day')} ${part('hour')}:${part('minute')}`
-}
+export { kstLong }

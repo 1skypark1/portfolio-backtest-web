@@ -474,7 +474,8 @@ for (const width of [402, 768, 1024, 1440]) {
       expect(datasetReads).toBe(5)
       if (phone) await page.getByTestId('phone-actual-share').click()
       else await page.getByRole('button', { name: '근거', exact: true }).click()
-      await expect(page.locator(`time[datetime="${MONDAY}"]`)).toHaveText(MONDAY)
+      // The phone’s evidence writes the day alone.
+      await expect(page.locator(`time[datetime="${MONDAY}"]`)).toHaveText(phone ? MONDAY.slice(0, 10) : MONDAY)
     })
 
     test('market and lab recover on return after the first load failed', async ({ page }) => {

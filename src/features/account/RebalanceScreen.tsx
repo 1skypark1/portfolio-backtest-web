@@ -5,11 +5,13 @@
 import { useState } from 'react'
 import type { Contribution, Gateway, Plan } from '../../api/gateway'
 import { HelpTip } from '../../components/HelpTip'
+import { useFlight } from '../../phone/useFlight'
 import { RESUME_ON_MAC } from './haltMessage'
 import { calculateContribution, skipPlan } from './accountActions'
+import { BLOCKED_TITLE, blockedText, checkCodeOf } from './blocked'
 import { MATCH_LABEL, TIF_LABEL, VARIANT_LABEL, codeLabel, sideLabel, sideTone } from './labels'
 import { kst, pctText, usd } from './money'
-import { WHOLE_PLAN_TEXT, placedText, placingOf, rowSentences, sellsFirst, sellsOnlyStart, whichRows, type Placing } from './placing'
+import { CHECK_FIRST_TEXT, WHOLE_PLAN_TEXT, placedText, placingOf, rowSentences, sellsFirst, sellsOnlyStart, toPlace, whichRows, type Placing, UNFUNDED_TEXT } from './placing'
 import { Card, Columns, Loaded, PlanUnread, SlowRetry, useFocusKept } from './ui'
 import { useNow } from './useNow'
 import { useReread } from './useReread'
@@ -22,10 +24,16 @@ export function RebalanceScreen() {
   const plan = useResource((signal, gw) => gw.getPlansCurrent(signal), [], { keep: true })
   // `AccountScreen` reads the status again at the same times.
   useReread(plan.reload)
+  // Why there is no plan is in the last check's log row (#190).
+  const check = useResource((signal, gw) => gw.getLog({ kind: 'CHECK' }, signal), [session.status.ledger.headSeq])
   const now = useNow()
+  // A halt the gateway took and the status on the screen does not have yet: nothing is to be placed from then on.
+  const { halt } = useFlight()
+  const taken = status.halted ? null : halt
+  const halted = status.halted || taken !== null
   const shown = plan.state.status === 'ready' ? plan.state.data : null
   const held = session.reading || plan.reading
-  const placing = shown ? placingOf(shown, { halted: status.halted, doubt: session.unread !== null || plan.unread !== null, held }, now) : null
+  const placing = shown ? placingOf(shown, { halted, doubt: session.unread !== null || plan.unread !== null, held }, now) : null
 
   // What a read takes away here hands the focus to the title, unless a part of the screen knows better (`ManualGuide`).
   const kept = useFocusKept('[data-testid="rebalance-title"]')
@@ -36,6 +44,7 @@ export function RebalanceScreen() {
         리밸런스
       </h1>
       {status.halted ? <HaltedNote planShown={shown !== null} /> : null}
+      {taken ? <HaltTakenNote unread={taken.unread} reading={session.reading} onRetry={() => void session.refresh()} /> : null}
       {plan.unread ? <PlanUnread error={plan.unread} onRetry={plan.reload} /> : null}
       {held && plan.state.status === 'ready' ? (
         <div data-testid="rebalance-reading">
@@ -59,23 +68,37 @@ export function RebalanceScreen() {
           ) : (
             <Loaded resource={plan.state} reload={plan.reload} what="계획">
               {() => (
-                <Card testId="no-plan">
-                  <p className="acct-value">
-                    지금 검토할 계획이 없습니다. <HelpTip title="계획이 나오는 때" paragraphs={['밴드를 벗어나거나 정해진 날이 오면, 장이 열려 있는 동안 계획이 나옵니다. 추가 자금은 미리 계산해 볼 수 있습니다.']} />
-                  </p>
-                </Card>
+                <NoPlanCard checkCode={check.state.status === 'ready' ? checkCodeOf(check.state.data) : null} />
               )}
             </Loaded>
           )
         }
         side={
           <>
-            {shown && placing ? <PlanSide gateway={gateway} plan={shown} placing={placing} halted={status.halted} unread={plan.unread !== null} onChanged={plan.reload} /> : null}
+            {shown && placing ? <PlanSide gateway={gateway} plan={shown} placing={placing} halted={halted} unread={plan.unread !== null} onChanged={plan.reload} /> : null}
             <ContributionForm gateway={gateway} />
           </>
         }
       />
     </div>
+  )
+}
+
+export function NoPlanCard({ checkCode }: { checkCode: string | null }) {
+  const blocked = blockedText(null, checkCode)
+  return (
+    <Card testId="no-plan">
+      {blocked ? (
+        <>
+          <p className="acct-value">{BLOCKED_TITLE}</p>
+          <p className="acct-muted">{blocked}</p>
+        </>
+      ) : (
+        <p className="acct-value">
+          지금 검토할 계획이 없습니다. <HelpTip title="계획이 나오는 때" paragraphs={['밴드를 벗어나거나 정해진 날이 오면, 장이 열려 있는 동안 계획이 나옵니다. 추가 자금은 미리 계산해 볼 수 있습니다.']} />
+        </p>
+      )}
+    </Card>
   )
 }
 
@@ -88,6 +111,25 @@ export function HaltedNote({ planShown }: { planShown: boolean }) {
   return (
     <div className="acct-notice" data-testid="rebalance-halted">
       정지 중입니다. {planShown ? '화면에 보이는 계획은 정지 전에 나온 것으로 참고용입니다. ' : ''}{RESUME_ON_MAC}
+    </div>
+  )
+}
+
+/**
+ * A halt taken and not read back, said first. It has the retry: the notice for a status that was not read again gives way
+ * to it (AccountScreen).
+ */
+function HaltTakenNote({ unread, reading, onRetry }: { unread: boolean; reading: boolean; onRetry(): void }) {
+  return (
+    <div className="acct-notice" data-testid="rebalance-halt-taken" data-says="halt" role="status" tabIndex={-1}>
+      <p>정지 요청은 받아들여졌습니다. {unread ? '상태를 다시 읽지 못했습니다.' : '상태를 읽는 중입니다.'}</p>
+      {unread && !reading ? (
+        <button type="button" className="btn" onClick={onRetry} data-testid="halt-reread">
+          다시 시도
+        </button>
+      ) : (
+        <SlowRetry onRetry={onRetry} />
+      )}
     </div>
   )
 }
@@ -207,12 +249,12 @@ export function PlanMain({ plan, placing }: { plan: Plan; placing: Placing }) {
         {!plan.funded && open ? (
           <div className="acct-funding" data-testid="plan-funding">
             <p className="acct-funding__title">달러 부족 — 이 계획의 매수는 지금 충당되지 않습니다</p>
-            {placing === 'may' || placing === 'placed' ? (
+            {placing === 'may' || placing === 'placed' || placing === 'unfunded' ? (
               <ol className="acct-steps">
                 <li>
                   <strong>환전하기.</strong> 달러를 채우면 다음 점검에서 계획을 다시 계산합니다. 같은 날 처리되면 다시 계산되어 새로 나온 계획을 오늘 안에 낼 수 있습니다.
                 </li>
-                {placing === 'placed' ? null : (
+                {placing === 'placed' || placing === 'unfunded' ? null : (
                   <li>
                     <strong>매도만 먼저.</strong>{' '}
                     {sellsOnly
@@ -242,6 +284,8 @@ export function PlanMain({ plan, placing }: { plan: Plan; placing: Placing }) {
   )
 }
 
+/** What becomes of the buys of a plan short of dollars. */
+
 /** Why the plan's orders are not to be placed now, where the steps to place them would be. */
 function notNowText(plan: Plan, placing: Exclude<Placing, 'may'>): string {
   switch (placing) {
@@ -249,6 +293,8 @@ function notNowText(plan: Plan, placing: Exclude<Placing, 'may'>): string {
       return '다시 읽기 전에는 내지 마세요.'
     case 'placed':
       return placedText(plan)
+    case 'unfunded':
+      return `${UNFUNDED_TEXT} 할 수 있는 일은 “달러” 카드에 있습니다.`
     case 'halted':
       return '주문 정지 중입니다. 이 계획의 주문을 내지 마세요.'
     case 'unread':
@@ -289,6 +335,7 @@ function ManualSteps({ plan }: { plan: Plan }) {
   return (
     <Card title="토스 앱에서 직접 내기" testId="manual-guide" help={plan.funded ? { title: '낸 뒤에 일어나는 일', paragraphs: AFTER_PLACING_HELP } : undefined}>
       <p className="acct-value">이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.</p>
+      {toPlace(plan) ? <p className="acct-value" data-testid="check-first">{CHECK_FIRST_TEXT}</p> : null}
       <ol className="acct-steps">
         {/* Cards are named by their visible titles, not placed: from 1440 these steps sit beside the list and the dollars card (#40, #44). What the
             short leaves the owner to do (exchange, or the sells first, and when the buys come back) is said once, in the
@@ -296,9 +343,7 @@ function ManualSteps({ plan }: { plan: Plan }) {
         {plan.funded ? (
           all ? <li>{WHOLE_PLAN_TEXT}</li> : null
         ) : (
-          <li data-testid="manual-unfunded">
-            이 계획의 매수 주문은 아직 내지 않습니다. 달러가 부족한 계획에는 아무 주문도 묶이지 않고, 이 계획은 컷오프 뒤 첫 점검에서 만료됩니다. 이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다. 할 수 있는 일은 “달러” 카드에 있습니다.
-          </li>
+          <li data-testid="manual-unfunded">{UNFUNDED_TEXT} 할 수 있는 일은 “달러” 카드에 있습니다.</li>
         )}
         {sellsOnly ? (
           <li data-testid="manual-sells-only">

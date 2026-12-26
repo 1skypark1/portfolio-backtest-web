@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { krw, kst, kstLong, pctText, signedPctText, usd } from './money'
+import { krw, kst, pctText, signedPctText, usd } from './money'
 
 describe('money text', () => {
   it('groups the integer part of the server string and touches nothing else', () => {
@@ -34,8 +34,5 @@ describe('money text', () => {
     expect(kst('2000-01-03T15:00:00.000Z')).toBe('01/04 00:00')
     expect(kst(null)).toBe('없음')
     expect(kst('not a time')).toBe('없음')
-    expect(kstLong('2000-01-10T00:00:00.000Z')).toBe('2000-01-10 09:00')
-    expect(kstLong('2000-12-31T15:00:00.000Z')).toBe('2001-01-01 00:00')
-    expect(kstLong(undefined)).toBe('없음')
   })
 })

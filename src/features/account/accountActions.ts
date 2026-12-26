@@ -51,7 +51,9 @@ export async function calculateContribution(gateway: Gateway, usd: string): Prom
   try {
     return { ok: true, value: await gateway.getContribution(usd) }
   } catch (error) {
-    return failed(error instanceof GatewayError && error.code === 'invalid_amount' ? '금액을 확인하세요.' : errorText(error))
+    const code = error instanceof GatewayError ? error.code : ''
+    if (code === 'invalid_target') return failed('목표에 국내 종목이 있어 계산하지 않습니다. 목표에서 빼세요.')
+    return failed(code === 'invalid_amount' ? '금액을 확인하세요.' : errorText(error))
   }
 }
 

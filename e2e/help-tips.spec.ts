@@ -3,7 +3,7 @@
 // Account screens run against the fake gateway (synthetic examples); the lab against the synthetic dataset.
 
 import type { Locator, Page } from '@playwright/test'
-import { callsTo, freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
+import { callsTo, freshGateway, useGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
 import { examples } from './fixtures/account/examples.mjs'
 import { expect, test, goTab } from './fixtures'
@@ -156,7 +156,7 @@ for (const { name, width, height } of WIDTHS) {
     })
 
     test('an unfunded plan keeps its warning, both ways out and the placing instructions on the screen', async ({ page }) => {
-      const gw = freshGateway()
+      const gw = withSell()
       await start(page, gw)
       await openTab(page, 'rebalance')
       await expect(page.getByTestId('leg-unfunded')).toContainText('지금 내지 않음')

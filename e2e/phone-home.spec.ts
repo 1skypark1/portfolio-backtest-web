@@ -2,7 +2,7 @@
 // Fake gateway (synthetic examples) only.
 
 import type { Page } from '@playwright/test'
-import { callsTo, freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
+import { callsTo, freshGateway, useGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
 import { examples } from './fixtures/account/examples.mjs'
 import { faintText } from './contrast'
@@ -26,6 +26,9 @@ async function open(page: Page, gw: FakeGateway, hash = ''): Promise<void> {
 /** The test id of the focused element, or of what holds it (a row, a card). */
 const focused = (page: Page) => page.evaluate(() => document.activeElement?.closest('[data-testid]:not(dialog):not([data-testid="app"])')?.getAttribute('data-testid') ?? document.activeElement?.tagName)
 
+/** A halt folds the plan from before it away (#184). */
+const unfold = (page: Page) => page.getByTestId('halt-plan-toggle').click()
+
 function quiet(): FakeGateway {
   const gw = freshGateway()
   gw.plan = JSON.parse(JSON.stringify(examples.plansNone))
@@ -46,6 +49,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme })
     await open(page, haltedWithBothSides())
     const card = page.getByTestId('home-status')
+    await unfold(page)
     await expect(card.getByTestId('leg-row')).toHaveCount(2)
     expect(await faintText(page, '[data-testid="home-status"]')).toEqual([])
 
@@ -121,7 +125,7 @@ test('the sheet behind the total has the won amount, the rate, the cash and the 
 })
 
 test('short of dollars: every buy says so, and the sells-first way only when there is such a plan', async ({ page }) => {
-  const gw = freshGateway()
+  const gw = withSell()
   await open(page, gw)
   await expect(page.getByTestId('home-status')).toContainText('달러 부족')
   await expect(page.getByTestId('leg-unfunded')).toContainText('지금 내지 않음')
@@ -192,7 +196,20 @@ test('a halt: a red card, with who, when, the codes and when the values were rea
   await expect(card).toContainText('정지한 쪽: 폰')
   await expect(card).toContainText('폰이나 Mac에서 정지함')
   await expect(card).not.toContainText('OWNER_HALT')
+  // The plan from before the halt is folded away, and says what it is once opened.
+  await expect(card.getByTestId('leg-row')).toHaveCount(0)
+  const toggle = page.getByTestId('halt-plan-toggle')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await toggle.focus()
+  await page.keyboard.press('Enter')
+  await expect(toggle).toBeFocused()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
   await expect(card).toContainText('참고용')
+  await expect(card.getByTestId('leg-row').first()).toBeVisible()
+  await expect(card).not.toContainText('냅니다')
+  await page.keyboard.press('Enter')
+  await expect(toggle).toBeFocused()
+  await expect(card.getByTestId('leg-row')).toHaveCount(0)
   await card.getByRole('button', { name: '정지 사유 코드 설명' }).click()
   await expect(page.locator('.tip__pop')).toContainText('OWNER_HALT')
   await page.keyboard.press('Escape')
@@ -201,8 +218,12 @@ test('a halt: a red card, with who, when, the codes and when the values were rea
   // The danger wash, the title in the danger red, and the words beside the colour.
   await expect(card).toHaveCSS('background-color', 'rgb(255, 236, 235)')
   await expect(card.locator('.phome__title')).toHaveCSS('color', 'rgb(201, 0, 20)')
+  await unfold(page)
   await page.getByTestId('plan-open').click()
   await expect(page.getByTestId('skip-button')).toHaveCount(0)
+  // Closing gives the focus back to what opened the sheet, inside the unfolded part.
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('plan-open')).toBeFocused()
 })
 
 for (const colorScheme of ['light', 'dark'] as const) {
@@ -211,6 +232,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const gw = freshGateway()
     setHalted(gw)
     await open(page, gw)
+    await unfold(page)
     await expect(page.getByTestId('leg-unfunded')).toBeVisible()
     for (const path of ['status', 'account', 'plans/current']) gw.force.set(`GET /api/v1/${path}`, { status: 500 })
     await comeBack(page)
@@ -257,7 +279,9 @@ test('while reading it does not say nothing to do, and a failed read can be trie
   await expect(page.getByTestId('home-status')).not.toContainText('할 일 없음')
   await expect(page.getByTestId('gateway-error')).toBeVisible()
   release()
-  await expect(page.getByTestId('home-status')).toContainText('할 일 없음')
+  // With no account read, nothing says that all is well.
+  await expect(page.getByTestId('home-status')).toContainText('지금 낼 계획 없음')
+  await expect(page.getByTestId('home-status')).not.toContainText('할 일 없음')
   gw.force.clear()
   await page.getByTestId('retry').click()
   await expect(page.getByTestId('home-total')).toBeVisible()
@@ -294,7 +318,7 @@ test('the trend reads a date and an amount under the finger and from the keys, a
   const amounts = page.getByTestId('curve').locator('.trend__values span')
   expect(await amounts.count()).toBeGreaterThanOrEqual(3)
   for (const amount of await amounts.allTextContents()) expect(amount).toMatch(/^\$\d+(\.\d+)?K?$/)
-  await expect(page.getByTestId('curve')).toContainText('입출금 포함')
+  await expect(page.getByTestId('home-trend').locator('xpath=preceding-sibling::div[1]')).toContainText('입출금 포함')
   await expect(page.getByTestId('curve-reading')).toHaveText('2000-01-03 · $100.00')
   await scrub.focus()
   await page.keyboard.press('ArrowRight')
@@ -339,6 +363,9 @@ for (const width of [320, 390, 402]) {
           .map((el) => el.textContent),
       )
     expect(await small()).toEqual([])
+    await unfold(page)
+    expect(await overflowOffenders(page), 'unfolded plan').toEqual([])
+    expect(await small(), 'unfolded plan').toEqual([])
     await page.getByTestId('plan-open').click()
     await expect(page.getByTestId('plan-sheet')).toBeVisible()
     expect(await overflowOffenders(page), 'plan sheet').toEqual([])
@@ -406,6 +433,7 @@ test('coming back to the front reads the status, the account and the plan again,
   release()
   await expect(page.getByTestId('home-total')).toContainText('$4,321')
   await expect(page.getByTestId('home-status')).toContainText('주문 정지됨')
+  await unfold(page)
   await expect(page.getByTestId('leg-row').first()).toBeVisible()
 })
 
@@ -470,7 +498,7 @@ test('a failed reread of an open plan stops saying to place it or to skip it, an
 })
 
 test('while the plan is read again, the sheet holds back the ways out as the card does', async ({ page }) => {
-  const gw = freshGateway()
+  const gw = withSell()
   await open(page, gw)
   await page.getByTestId('plan-open').click()
   const ways = page.getByTestId('plan-ways')
@@ -527,6 +555,7 @@ test('during a halt the sheet says first that it is for reference, and nothing s
   await expect(page.getByTestId('home-status')).not.toContainText('토스 앱에서 직접 냅니다')
   await expect(page.getByTestId('home-status')).toContainText('이 앱은 주문을 내지 않습니다')
   await expect(page.getByTestId('plan-funding')).toHaveCount(0)
+  await unfold(page)
   await page.getByTestId('plan-open').click()
   const sheet = page.getByTestId('plan-sheet')
   await expect(sheet.locator('.phome__plan > :first-child')).toContainText('참고용')
@@ -691,7 +720,7 @@ const PLACE = '토스 앱에서 직접 냅니다'
 for (const path of ['/api/v1/status', '/api/v1/plans/current']) {
   for (const funded of [true, false]) {
     test(`while ${path} of a ${funded ? 'funded' : 'short'} plan is read again, even for ever, nothing says to place it`, async ({ page }) => {
-      const gw = freshGateway()
+      const gw = withSell()
       gw.plan.plan.funded = funded
       await open(page, gw)
       const card = page.getByTestId('home-status')
@@ -704,7 +733,7 @@ for (const path of ['/api/v1/status', '/api/v1/plans/current']) {
       await expect(card.getByText(PLACE)).toBeHidden()
       await expect(card).not.toContainText('까지 낼 수 있습니다')
       await expect(card.getByText('환전하기')).toBeHidden()
-      if (!funded) await expect(card.getByText('부족한 달러')).toBeVisible()
+      if (!funded) await expect(card.locator('.phome__title'), 'what is short is a fact and stays').toHaveText(/^달러 \$[\d.,]+ 부족$/)
       await expect(card.getByTestId('leg-row')).toHaveCount(gw.plan.plan.legs.length)
       await expect(card).toContainText(DEADLINE)
       await expect(page.getByTestId('home-asof')).toContainText('기준')
@@ -811,7 +840,7 @@ test('a skip refused in an open sheet whose plan is gone is still said there', a
 })
 
 test('a read that never answers does not hold the words back once a newer one has', async ({ page }) => {
-  const gw = freshGateway()
+  const gw = withSell()
   await open(page, gw)
   const place = page.getByTestId('home-status').getByText(PLACE)
   await expect(place).toBeVisible()
@@ -853,9 +882,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.clock.install({ time: new Date('2000-01-03T16:00:00.000Z') })
     await open(page, haltedWithBothSides())
     const card = page.getByTestId('home-status')
+    await unfold(page)
     await expect(card.getByTestId('leg-row')).toHaveCount(2)
     await hold(page, '/api/v1/plans/current')
     await comeBack(page)
+    // The timer of the retry button starts with the read: the clock moves once the card says it is reading.
+    await expect(card).toContainText('다시 읽는 중')
     await page.clock.fastForward(10_000)
     await expect(card.getByTestId('slow-retry')).toBeVisible()
     expect(await faintText(page, '[data-testid="home-status"]')).toEqual([])

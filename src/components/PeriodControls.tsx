@@ -1,5 +1,6 @@
 // Period presets and custom dates.
 
+import { wholeFigures } from './Day'
 import { useEffect, useId, useState } from 'react'
 import { PERIOD_PRESETS, resolvePeriod } from '../state/period'
 import { useStore } from '../state/store'
@@ -82,7 +83,7 @@ export function PeriodControls() {
       <p className="period-readout" data-testid="period-readout">
         <span>{applied ? '적용 구간' : '요청 구간'}</span>
         <strong>
-          {applied ? view.start : requested.start} ~ {applied ? view.end : requested.end}
+          {wholeFigures(applied ? view.start : requested.start)} ~ {wholeFigures(applied ? view.end : requested.end)}
         </strong>
       </p>
     </section>
