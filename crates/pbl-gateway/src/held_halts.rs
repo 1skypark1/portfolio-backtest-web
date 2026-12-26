@@ -1,4 +1,4 @@
-//! The halts that the ledger does not surely have yet, in one small file beside it (docs/CONTRACT.md section 8.11 L3).
+//! The halts that the ledger does not surely have, in one small file beside it (docs/CONTRACT.md section 8.11 L3).
 //!
 //! H1 computes a halt from the ledger, so a halt that the ledger refused would be gone with the process. [`crate::core::Core`]
 //! hands every change of that set to [`HeldHalts::keep`], which makes the file say the same; no set, no file. This module alone
@@ -77,13 +77,14 @@ impl HeldHalts {
         (held, found)
     }
 
-    /// Makes the file say `codes`. A failure is logged with a fixed code and changes no halt; the next call tries again.
-    pub fn keep(&mut self, codes: &BTreeSet<Code>) {
+    /// Makes the file say `codes`. Returns whether the next start will find them all. A failure is logged with a fixed code and changes
+    /// no halt; the next call tries again.
+    pub fn keep(&mut self, codes: &BTreeSet<Code>) -> bool {
         let (done, failure) = match &self.stored {
-            Stored::Nothing if codes.is_empty() => return,
-            Stored::Codes(stored) if stored == codes => return,
+            Stored::Nothing if codes.is_empty() => return true,
+            Stored::Codes(stored) if stored == codes => return true,
             Stored::Damaged if codes.is_empty() => (self.put_aside(), "HALTS_FILE_REMOVE_FAILED"),
-            Stored::Damaged if codes.iter().all(|c| *c == DAMAGED_STANDS_FOR) => return,
+            Stored::Damaged if codes.iter().all(|c| *c == DAMAGED_STANDS_FOR) => return true,
             _ if codes.is_empty() => (self.remove(), "HALTS_FILE_REMOVE_FAILED"),
             _ => (self.write(codes), "HALTS_FILE_WRITE_FAILED"),
         };
@@ -94,7 +95,7 @@ impl HeldHalts {
             } else {
                 Stored::Codes(codes.clone())
             };
-            return;
+            return true;
         }
         if self.logged != Some(failure) {
             crate::logline(failure);
@@ -103,6 +104,7 @@ impl HeldHalts {
         if !matches!(self.stored, Stored::Damaged) {
             self.stored = Stored::Unknown;
         }
+        false
     }
 
     /// Like the anchor (L5): temporary file, full sync, rename over the target, sync the folder. A death at any point leaves the old
@@ -213,4 +215,13 @@ fn parse(text: &str) -> Option<BTreeSet<Code>> {
 /// A halt that codes alone describe. One that names orders is lifted order by order (L8, O10), so without them nothing could.
 pub fn can_be_held(code: Code) -> bool {
     code.kind() == Kind::Halt && !matches!(code, Code::ReconcileMismatch | Code::UnknownOrder)
+}
+
+/// What the file can say for a halt with this code. One that names orders is held as a failed write, which a resume lifts.
+pub fn held_as(code: Code) -> Code {
+    if can_be_held(code) {
+        code
+    } else {
+        Code::LedgerWriteFailed
+    }
 }

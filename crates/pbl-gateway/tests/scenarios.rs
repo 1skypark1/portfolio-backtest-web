@@ -322,6 +322,8 @@ async fn f10_an_unexplained_position_change_blocks_plans_until_the_owner_acks() 
 #[tokio::test(flavor = "multi_thread")]
 async fn f11_many_closed_orders_are_read_across_pages_without_a_mismatch() {
     let h = reconciled(fixed()).await;
+    // One order comes after the baseline and one in its very second, whose fill counts as newer too (#123): the two cancel.
+    h.advance(1_000);
     let ids = sc::f11_stage(&h.ctl, 130);
     h.advance(60_000);
     h.ctl.reset_counts();
