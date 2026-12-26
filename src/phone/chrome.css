@@ -350,3 +350,56 @@
 .app[data-phone='true'] .settings .field__box:focus-within {
   border-color: var(--accent);
 }
+
+/* ------------------------------------------------------------------ old data and new data, on every tab */
+
+/* The kit's state card: a mark in a circle, the words, and the "?" or the button. */
+.app[data-phone='true'] .data-update {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--gap);
+  margin: 0;
+  padding: var(--pad);
+  border-radius: var(--r-card);
+  background: var(--panel);
+  font-size: var(--t-sub);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.app[data-phone='true'] [data-testid='stale-data-warning'] {
+  background: var(--warning-wash);
+}
+
+.app[data-phone='true'] .data-update > .status-icon {
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  padding: 9px;
+  border-radius: 50%;
+  background: var(--warning-fill);
+  color: #fff;
+}
+
+.app[data-phone='true'] [data-testid='new-data-notice']::before {
+  content: '↻';
+  content: '↻' / '';
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--accent-fill);
+  color: #fff;
+  font-size: var(--t-head);
+  line-height: 1;
+}
+
+.app[data-phone='true'] [data-testid='new-data-notice'] > .btn {
+  grid-column: 1 / -1;
+  width: 100%;
+  background: var(--accent-fill);
+  color: #fff;
+}

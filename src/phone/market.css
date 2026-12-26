@@ -11,8 +11,7 @@
     min-width: 0;
   }
 
-  /* The two warnings of old data: one line each, in the warning colour, without a box. */
-  .pmkt .data-update,
+  /* The market's own warning of an old closing day: one line in the warning colour, without a box. */
   .pmkt .mkt__stale {
     display: flex;
     align-items: center;
@@ -25,11 +24,6 @@
     font-weight: 600;
     min-height: 28px;
     word-break: keep-all;
-  }
-
-  /* One block of two lines, not two blocks. */
-  .pmkt .data-update + .mkt__stale {
-    margin-top: -10px;
   }
 
   .pmkt__bar {
