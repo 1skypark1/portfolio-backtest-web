@@ -21,7 +21,7 @@ interface Props {
 }
 
 export function Sheet({ open, onClose, title, children, testId, className = 'settings', closeClassName = 'btn btn--strong settings__close' }: Props) {
-  const { node, props } = useSheetDialog(onClose)
+  const { node, props } = useSheetDialog(open, onClose)
   const titleId = useId()
 
   useEffect(() => {

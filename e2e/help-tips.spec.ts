@@ -244,6 +244,8 @@ test.describe('the shared "?" on the account screens', () => {
     await start(page, freshGateway())
     await openTab(page, 'home')
     await page.getByTestId('plan-open').click()
+    // The press goes to a place on the screen, so the sheet must have finished rising before the mark is measured.
+    await page.getByTestId('plan-sheet').evaluate((sheet) => Promise.all(sheet.getAnimations().map((rise) => rise.finished)))
     const tip = page.getByRole('button', { name: '변경 후 비중 설명', exact: true })
     await tip.scrollIntoViewIfNeeded()
     const box = (await tip.boundingBox())!

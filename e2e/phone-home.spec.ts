@@ -741,6 +741,17 @@ test('a late skip failure stays with its plan while that plan is open', async ({
   await expect(skipError(page)).toBeVisible()
 })
 
+test('a skip failure that arrives before the sheet reports its close is not dropped by that report', async ({ page }) => {
+  const gw = freshGateway()
+  await open(page, gw)
+  await failClosed(page, gw, { status: 500 })
+  await expect(skipError(page)).toBeVisible()
+  // The dialog reports its close in a later task: on a slow machine, after the answer.
+  await page.getByTestId('plan-sheet').evaluate((dialog) => void dialog.dispatchEvent(new Event('close')))
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await expect(skipError(page)).toBeVisible()
+})
+
 for (const [name, next] of [
   ['gone', () => JSON.parse(JSON.stringify(examples.plansNone))],
   ['replaced', () => ({ plan: { ...freshGateway().plan.plan, planId: NEXT_PLAN } })],

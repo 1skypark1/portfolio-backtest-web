@@ -5,7 +5,7 @@ import { useCallback, useRef, type MouseEvent, type SyntheticEvent } from 'react
 import { useSheetDrag } from './useSheetDrag'
 import './sheet.css'
 
-export function useSheetDialog(onClose: () => void) {
+export function useSheetDialog(open: boolean, onClose: () => void) {
   const node = useRef<HTMLDialogElement | null>(null)
   const drag = useSheetDrag(onClose)
   const ref = useCallback(
@@ -28,8 +28,9 @@ export function useSheetDialog(onClose: () => void) {
         onClose()
       },
       onClose: () => {
-        // The event comes in a later task: a dialog that is open again by then must not be closed by its last closing.
-        if (!node.current?.open) onClose()
+        // The event comes in a later task. It counts only when the browser closed the dialog on its own: one the state
+        // closed was told already, and one that is open again must not be closed by its last closing.
+        if (open && !node.current?.open) onClose()
       },
       onClick: (event: MouseEvent) => {
         // A click on the backdrop lands on the dialog element itself.

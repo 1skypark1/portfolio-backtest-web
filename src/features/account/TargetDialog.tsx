@@ -43,7 +43,7 @@ interface Props {
  */
 export function TargetDialog({ open, onClose, onProposed, cancelPlace = '홈' }: Props) {
   const { gateway } = useSession()
-  const { node, props } = useSheetDialog(onClose)
+  const { node, props } = useSheetDialog(open, onClose)
   const latest = useRef(createLatest())
   const [form, setForm] = useState<TargetForm>(emptyForm)
   const [busy, setBusy] = useState(false)
