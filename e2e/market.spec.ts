@@ -5,6 +5,9 @@ import { expect, test } from './fixtures'
 import { fifteenAssets } from './fixtures/fifteen-assets'
 import { overflowOffenders } from './overflow'
 
+/** Waits for the screen of the width: the table from 768, the short lists on a phone (e2e/phone-market.spec.ts). */
+const ready = (page: import('@playwright/test').Page) => expect(page.getByTestId(page.viewportSize()!.width < 768 ? 'phone-market-list' : 'market-table')).toBeVisible({ timeout: 20_000 })
+
 test('opens from #/market between 홈 and 리밸런스 and shows each asset on its own 기준일', async ({ page }) => {
   await page.goto('/#/market')
   await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
@@ -63,7 +66,7 @@ for (const width of [320, 390, 820, 1024, 1399, 1400, 1440, 1920]) {
   test(`has no sideways overflow at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
     await page.goto('/#/market')
-    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    await ready(page)
     expect(await overflowOffenders(page)).toEqual([])
   })
 }
@@ -72,7 +75,7 @@ for (const width of [320, 390]) {
   test(`the three phone tabs share one row at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
     await page.goto('/#/market')
-    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    await ready(page)
     const tops = await Promise.all(['home', 'market', 'lab'].map(async (id) => (await page.getByTestId(`tab-${id}`).boundingBox())!.y))
     expect(new Set(tops.map((y) => Math.round(y))).size).toBe(1)
   })
@@ -166,8 +169,8 @@ for (const width of [320, 390]) {
   test(`the detail chart opens without sideways overflow at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
     await page.goto('/#/market')
-    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
-    await page.getByTestId('market-row-KOSPI').click()
+    await ready(page)
+    await page.getByTestId('phone-market-row-KOSPI').getByRole('button').click()
     await expect(page.getByTestId('market-detail-chart').locator('canvas').first()).toBeVisible({ timeout: 20_000 })
     expect(await overflowOffenders(page)).toEqual([])
   })
@@ -287,7 +290,7 @@ test.describe('the 시장 요약', () => {
     expect(flat).not.toBe(await color(page.getByTestId('market-summary-value-UST10Y')))
   })
 
-  for (const width of [402, 1440]) test(`a value that is missing is drawn in the colour of its row: a price faded alike in the summary and the table, a 금리 자산 and a 확인 필요 row in their own ink (${width})`, async ({ page }) => {
+  for (const width of [768, 1440]) test(`a value that is missing is drawn in the colour of its row: a price faded alike in the summary and the table, a 금리 자산 and a 확인 필요 row in their own ink (${width})`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 })
     await page.clock.setFixedTime(new Date('2026-11-11T03:00:00Z'))
     const assets = fifteenAssets()
@@ -411,7 +414,7 @@ test.describe('the "?" on a phone', () => {
 
   test('opens as a sheet from the bottom edge with a 닫기 button, over the tab bar, and a press outside closes it', async ({ page }) => {
     await page.goto('/#/market')
-    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    await ready(page)
     await page.getByRole('button', { name: '가격 기준 변화 설명' }).click()
     const dialog = page.getByRole('dialog', { name: '가격 기준 변화' })
     await expect(dialog).toBeVisible()
@@ -430,7 +433,7 @@ test.describe('the "?" on a phone', () => {
 
   test('the mark is 16px and takes the press in a 44px area', async ({ page }) => {
     await page.goto('/#/market')
-    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    await ready(page)
     const tip = page.getByRole('button', { name: '가격 기준 변화 설명' })
     await tip.scrollIntoViewIfNeeded() // the 빅테크 · 버크셔 quotes stand above the summary
     const box = (await tip.boundingBox())!
@@ -443,29 +446,14 @@ test.describe('the "?" on a phone', () => {
 
 // ---------------------------------------------------------------------------------------------------------------- fifteen assets
 
-test.describe('fifteen assets on a phone', () => {
-  test.use({ viewport: { width: 402, height: 874 } })
-
-  test('the 빅테크 · 버크셔 quotes come first, and the whole 시장 요약 still fits in one screen above the tab bar', async ({ page }) => {
-    await page.clock.setFixedTime(new Date('2026-11-11T03:00:00Z')) // the file is one day old: no stale-data banner above the summary
-    await page.route('**/data/market.json', (route) => route.fulfill({ json: { schemaVersion: 1, generatedAt: '2026-11-10T23:00:00+00:00', staleAfterTradingDays: 3, assets: fifteenAssets() } }))
-    await page.goto('/#/market')
-    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
-    await expect(page.locator('[data-testid^="market-summary-row-"]')).toHaveCount(15)
-    const box = (await page.getByTestId('market-summary').boundingBox())!
-    const nav = (await page.getByTestId('nav').boundingBox())!
-    expect((await page.getByTestId('market-quotes').boundingBox())!.y).toBeLessThan(box.y)
-    expect(box.height).toBeLessThan(nav.y - 8)
-    expect(await overflowOffenders(page)).toEqual([])
-  })
-})
-
 for (const width of [320, 390, 768, 820, 1023, 1024, 1440, 1920]) {
   test(`every "?" opens inside the screen at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
     await page.goto('/#/market')
-    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
-    for (const name of ['가격 기준 변화 설명', '금리 변화 설명', '기준일 설명', '자산별 표 설명', '나스닥100 확인 필요 사유 설명']) {
+    await ready(page)
+    // A phone has no table; its stocks' "?" stands where the table's was.
+    const own = width < 768 ? ['빅테크 · 버크셔 설명'] : ['자산별 표 설명', '나스닥100 확인 필요 사유 설명']
+    for (const name of ['가격 기준 변화 설명', '금리 변화 설명', '기준일 설명', ...own]) {
       const tip = page.getByRole('button', { name })
       await tip.scrollIntoViewIfNeeded()
       await tip.click()
@@ -480,7 +468,7 @@ for (const width of [320, 390, 768, 820, 1023, 1024, 1440, 1920]) {
 test('the period chips are a thumb-size target on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 402, height: 874 })
   await page.goto('/#/market')
-  await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+  await ready(page)
   for (const label of ['1D', '1M', '1Y']) expect((await page.getByTestId(`market-period-${label}`).boundingBox())!.height).toBeGreaterThanOrEqual(44)
 })
 
@@ -495,15 +483,16 @@ test.describe('the 빅테크 · 버크셔 quotes', () => {
     const stocks = ['AAPL', 'MSFT', 'NVDA', 'GOOGL', 'AMZN', 'META', 'TSLA'].map((id) => ({ ...base, id, name: id, group: '미국 주식' }))
     await page.route('**/data/market.json', (route) => route.fulfill({ json: { schemaVersion: 1, generatedAt: '2026-11-10T23:00:00+00:00', staleAfterTradingDays: 3, assets: [...assets, ...stocks] } }))
     await page.goto('/#/market')
-    await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
+    await ready(page)
   }
 
   for (const width of [320, 390, 768, 1024, 1440]) {
     test(`lists eight with no sideways overflow at ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 })
       await withStocks(page)
-      await expect(page.locator('[data-testid^="market-quote-"][data-status]')).toHaveCount(8)
-      await expect(page.getByTestId('market-quote-BRKB')).toContainText('자료 없음')
+      const phone = width < 768
+      await expect(page.locator(phone ? '[data-testid="phone-market-stocks"] li' : '[data-testid^="market-quote-"][data-status]')).toHaveCount(8)
+      await expect(page.getByTestId(phone ? 'phone-market-row-BRKB' : 'market-quote-BRKB')).toContainText('자료 없음')
       expect(await overflowOffenders(page)).toEqual([])
     })
   }

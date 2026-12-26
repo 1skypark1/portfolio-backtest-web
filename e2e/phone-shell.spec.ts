@@ -42,7 +42,7 @@ test('opens on the login screen without a session, while the market and the lab 
   await open(page, gw)
   await expect(page.getByTestId('login')).toBeVisible()
   await page.getByTestId('tab-market').click()
-  await expect(page.getByTestId('market-table')).toBeVisible()
+  await expect(page.getByTestId('phone-market-list')).toBeVisible()
   await expect(page.getByTestId('phone-warning')).toHaveCount(0)
   await page.getByTestId('tab-lab').click()
   await expect(page.getByTestId('display')).toBeVisible()
@@ -91,7 +91,7 @@ test('takes no room when nothing is wrong', async ({ page }) => {
   const gw = freshGateway()
   gw.plan.plan.funded = true
   await open(page, gw, '#/market')
-  await expect(page.getByTestId('market-table')).toBeVisible()
+  await expect(page.getByTestId('phone-market-list')).toBeVisible()
   await expect.poll(() => gw.calls.filter((c) => c.path === '/api/v1/account').length).toBeGreaterThan(0)
   await expect(page.getByTestId('phone-warning')).toHaveCount(0)
   expect(await page.locator('.view').evaluate((el) => Math.round(el.getBoundingClientRect().top))).toBe(0)

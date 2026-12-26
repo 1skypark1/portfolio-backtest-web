@@ -1,1 +1,92 @@
 /* The phone's market screen (#160). Scope every rule below 768 with `@container app (max-width: 767px)`. */
+
+@container app (max-width: 767px) {
+  .pmkt__bar,
+  .pmkt__group,
+  .pmkt__detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .pmkt .chip {
+    min-height: 44px;
+  }
+
+  .pmkt__head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .pmkt .plist__row {
+    min-height: 56px;
+  }
+
+  .pmkt__group .plist__value,
+  .pmkt__value {
+    flex: none;
+  }
+
+  .pmkt__value {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .pmkt__spark {
+    width: 72px;
+    height: 24px;
+  }
+
+  .pmkt__spark .mkt__spark {
+    margin: 0;
+  }
+
+  .pmkt__change {
+    min-width: 76px;
+    font-weight: 650;
+    white-space: nowrap;
+  }
+
+  .pmkt__none {
+    color: var(--ink-2);
+  }
+
+  .pmkt__flags {
+    margin: 0;
+    color: var(--status-warning);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .pmkt__fact {
+    margin: 0;
+    color: var(--ink-2);
+    font-size: var(--text-sm);
+  }
+
+  /* The sheet is already a surface: the chart's own plate goes flat, and its controls are finger-sized. */
+  .pmkt__detail {
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+  }
+
+  .pmkt__detail .chart-frame {
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    background: none;
+  }
+
+  .pmkt__detail .chart-frame button:not(.tip__btn) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .pmkt__detail .mkt__range {
+    width: 120px;
+  }
+}
