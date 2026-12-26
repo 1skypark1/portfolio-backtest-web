@@ -18,6 +18,8 @@ export interface SessionValue {
   refresh(): Promise<void>
   /** Why `status` is not from the last read, or null when it is. */
   unread: GatewayError | null
+  /** The newest status read has not answered yet (`fetch` has no time limit, so it may never). */
+  reading: boolean
   /** A read came back 401: the session is over. */
   expire(): void
   signOut(): Promise<void>
@@ -47,9 +49,23 @@ export function useAccountSession(refreshOn: string, adapter: Gateway = httpGate
 
   const keepRef = useRef(keep)
   keepRef.current = keep
+  // Only the newest read counts: one before it that never answers is not still being read.
+  const [reading, setReading] = useState(false)
+  const newest = useRef(0)
+  const load = useCallback(
+    async (options?: { keep?: boolean }): Promise<void> => {
+      if (!session) return
+      const mine = (newest.current += 1)
+      setReading(true)
+      await session.load(options)
+      if (mine === newest.current) setReading(false)
+    },
+    [session],
+  )
+
   useEffect(() => {
-    if (session) void session.load({ keep: keepRef.current })
-  }, [session, refreshOn])
+    void load({ keep: keepRef.current })
+  }, [load, refreshOn])
 
   const value = useMemo<SessionValue | null>(
     () =>
@@ -57,17 +73,21 @@ export function useAccountSession(refreshOn: string, adapter: Gateway = httpGate
         ? {
             status: phase.status,
             unread: phase.unread ?? null,
+            reading,
             gateway: session.gateway,
-            reload: () => session.load(),
-            refresh: () => session.load({ keep: true }),
+            reload: () => load(),
+            refresh: () => load({ keep: true }),
             expire: session.expire,
             signOut: session.signOut,
           }
         : null,
-    [phase, session],
+    [phase, session, reading, load],
   )
 
   const check = useCallback(() => {
+    // The check is a read of its own: what was still on its way no longer counts.
+    newest.current += 1
+    setReading(false)
     if (session) void session.restart()
   }, [session])
 

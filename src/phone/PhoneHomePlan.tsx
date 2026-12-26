@@ -51,12 +51,12 @@ function LegRow({ leg, unfunded }: { leg: Leg; unfunded: boolean }) {
 }
 
 /** What is short and the ways out. The sells-first way is named only when the gateway has that plan. */
-export function ShortNote({ plan }: { plan: Plan }) {
+export function ShortNote({ plan, held }: { plan: Plan; held?: boolean }) {
   const sellsOnly = sellsOnlyOf(plan)
   return (
     <div className="phome__short" data-testid="plan-funding">
       <p className="phome__short-title">부족한 달러 {usd(plan.dollars.shortUsd)}</p>
-      <ul>
+      <ul className={held ? 'phome__held' : undefined}>
         <li>
           <strong>환전하기.</strong> 달러를 채우면 다음 점검에서 계획을 다시 계산합니다. 같은 날 처리되면 새 계획을 오늘 안에 낼 수 있습니다.
         </li>
@@ -76,6 +76,8 @@ interface SheetProps {
   halted: boolean
   /** The plan shown could not be read again. */
   doubt: boolean
+  /** The status or the plan is being read again. */
+  held: boolean
   skipping: Skipping
 }
 
@@ -90,12 +92,27 @@ export interface Skipping {
 export function PlanSheet({ onClose, ...props }: SheetProps & { onClose(): void }) {
   return (
     <Sheet open={props.open} onClose={onClose} title="주문 계획" testId="plan-sheet">
-      {props.plan ? <PlanDetails {...props} plan={props.plan} /> : <p className="acct-value">지금은 계획이 없습니다.</p>}
+      {props.plan ? (
+        <PlanDetails {...props} plan={props.plan} />
+      ) : (
+        <>
+          <p className="acct-value">지금은 계획이 없습니다.</p>
+          {props.open && props.skipping.error ? <SkipError message={props.skipping.error} /> : null}
+        </>
+      )}
     </Sheet>
   )
 }
 
-function PlanDetails({ open, plan, halted, doubt, skipping }: SheetProps & { plan: Plan }) {
+function SkipError({ message }: { message: string }) {
+  return (
+    <p className="acct-notice" role="alert" data-testid="skip-error">
+      {message}
+    </p>
+  )
+}
+
+function PlanDetails({ open, plan, halted, doubt, held, skipping }: SheetProps & { plan: Plan }) {
   // The confirmation belongs to the plan it was opened for (#151); closing the sheet drops it too.
   const [confirmFor, setConfirmFor] = useState<string | null>(null)
   const box = useRef<HTMLDivElement>(null)
@@ -104,7 +121,7 @@ function PlanDetails({ open, plan, halted, doubt, skipping }: SheetProps & { pla
   const skippable = plan.state === 'PROPOSED' && !halted
   // The steps to place it by hand are for a plan that is still open and known to be: a matched, ended or halted plan's
   // orders could be placed a second time or against the halt (docs/CONTRACT.md §8.10 H3).
-  const toPlace = plan.state === 'PROPOSED' && !halted && !doubt
+  const mayPlace = plan.state === 'PROPOSED' && !halted && !doubt
   const sellsOnly = sellsOnlyOf(plan)
   const onCard = plan.state === 'PROPOSED' || plan.state === 'EXECUTING'
   // The button that had the focus is replaced by the next step, which takes it.
@@ -128,6 +145,10 @@ function PlanDetails({ open, plan, halted, doubt, skipping }: SheetProps & { pla
       ) : doubt ? (
         <p className="phome__ref" data-testid="plan-reference">
           다시 읽지 못했습니다. 마지막으로 읽은 계획이니 다시 읽기 전에는 내지 마세요.
+        </p>
+      ) : held && mayPlace ? (
+        <p className="phome__ref" data-testid="plan-reference">
+          다시 읽는 중입니다. 읽기 전에는 내지 마세요.
         </p>
       ) : null}
       <div className="title-tip">
@@ -187,8 +208,8 @@ function PlanDetails({ open, plan, halted, doubt, skipping }: SheetProps & { pla
         </section>
       ) : null}
 
-      {toPlace ? (
-        <section data-testid="manual-guide">
+      {mayPlace ? (
+        <section className={held ? 'phome__held' : undefined} data-testid="manual-guide">
           <div className="title-tip">
             <h3 className="phome__subtitle">토스 앱에서 직접 내기</h3>
             {plan.funded ? <HelpTip title="낸 뒤에 일어나는 일" paragraphs={AFTER_PLACING_HELP} /> : null}
@@ -210,11 +231,7 @@ function PlanDetails({ open, plan, halted, doubt, skipping }: SheetProps & { pla
         </section>
       ) : null}
 
-      {open && skipping.error ? (
-        <p className="acct-notice" role="alert" data-testid="skip-error">
-          {skipping.error}
-        </p>
-      ) : null}
+      {open && skipping.error ? <SkipError message={skipping.error} /> : null}
       {skippable ? (
         <div className="title-tip">
           <h3 className="phome__subtitle">건너뛰기</h3>

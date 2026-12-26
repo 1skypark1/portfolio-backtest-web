@@ -500,3 +500,187 @@ test('a first open that cannot reach the gateway moves no focus', async ({ page 
   await expect(page.getByTestId('home-total')).toBeVisible()
   await expect.poll(() => focused(page)).toBe('phone-menu-open')
 })
+
+/** The word the service worker sends an open window when a notification is tapped. */
+const tapped = (page: Page) => page.evaluate(() => void navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { pbl: 'notification' } })))
+const statusReads = (gw: FakeGateway) => callsTo(gw, 'GET', '/api/v1/status').length
+
+for (const [name, wake] of [
+  ['coming back to the front', comeBack],
+  ['a tapped notification', tapped],
+] as const) {
+  test(`${name} reads again from the connection error screen`, async ({ page }) => {
+    const gw = quiet()
+    gw.force.set('GET /api/v1/status', { status: 500 })
+    await open(page, gw)
+    await expect(page.getByTestId('gateway-error')).toBeVisible()
+    gw.force.clear()
+    await wake(page)
+    await expect(page.getByTestId('home-total')).toBeVisible()
+    expect(await focused(page), 'nothing had the focus').toBe('BODY')
+  })
+}
+
+test('a return that still fails leaves the focus where it was on the error screen', async ({ page }) => {
+  const gw = quiet()
+  gw.force.set('GET /api/v1/status', { status: 500 })
+  await open(page, gw)
+  await expect(page.getByTestId('gateway-error')).toBeVisible()
+  let before = statusReads(gw)
+  await comeBack(page)
+  await expect.poll(() => statusReads(gw)).toBeGreaterThan(before)
+  await expect(page.getByTestId('gateway-error')).toBeVisible()
+  await page.waitForTimeout(100)
+  expect(await focused(page)).toBe('BODY')
+  await page.getByTestId('retry').focus()
+  before = statusReads(gw)
+  await comeBack(page)
+  await expect.poll(() => statusReads(gw)).toBeGreaterThan(before)
+  await expect.poll(() => focused(page)).toBe('retry')
+})
+
+test('the login screen is not asked again on a return', async ({ page }) => {
+  const gw = quiet()
+  gw.session = false
+  await open(page, gw)
+  await expect(page.getByTestId('login')).toBeVisible()
+  const before = statusReads(gw)
+  await comeBack(page)
+  await tapped(page)
+  await page.waitForTimeout(200)
+  expect(statusReads(gw)).toBe(before)
+})
+
+const PLACE = '토스 앱에서 직접 냅니다'
+
+for (const path of ['/api/v1/status', '/api/v1/plans/current']) {
+  for (const funded of [true, false]) {
+    test(`while ${path} of a ${funded ? 'funded' : 'short'} plan is read again, even for ever, nothing says to place it`, async ({ page }) => {
+      const gw = freshGateway()
+      gw.plan.plan.funded = funded
+      await open(page, gw)
+      const card = page.getByTestId('home-status')
+      await expect(card.getByTestId('leg-row').first()).toBeVisible()
+      const height = () => card.evaluate((el) => el.getBoundingClientRect().height)
+      const before = await height()
+      await hold(page, path)
+      await comeBack(page)
+      await expect(card).toContainText('다시 읽는 중')
+      await expect(card.getByText(PLACE)).toBeHidden()
+      await expect(card).not.toContainText('까지 낼 수 있습니다')
+      await expect(card.getByText('환전하기')).toBeHidden()
+      if (!funded) await expect(card.getByText('부족한 달러')).toBeVisible()
+      await expect(card.getByTestId('leg-row')).toHaveCount(gw.plan.plan.legs.length)
+      await expect(card).toContainText('마감(컷오프)')
+      await expect(page.getByTestId('home-asof')).toContainText('기준')
+      expect(Math.abs((await height()) - before), 'no big jump').toBeLessThan(30)
+      await page.getByTestId('plan-open').click()
+      const sheet = page.getByTestId('plan-sheet')
+      await expect(sheet).toContainText('읽기 전에는 내지 마세요')
+      await expect(sheet.locator('.acct-steps')).toBeHidden()
+      await expect(sheet.getByText(PLACE)).toBeHidden()
+    })
+  }
+}
+
+test('a reread that ends brings the words back, and a focused "?" among them keeps the focus', async ({ page }) => {
+  const gw = freshGateway()
+  gw.plan.plan.funded = true
+  await open(page, gw)
+  await page.getByTestId('plan-open').click()
+  const sheet = page.getByTestId('plan-sheet')
+  const mark = sheet.getByRole('button', { name: '컷오프 설명' })
+  await mark.focus()
+  const release = await hold(page, '/api/v1/plans/current')
+  await comeBack(page)
+  await expect(sheet.locator('.acct-steps')).toBeHidden()
+  release()
+  await expect(sheet.locator('.acct-steps')).toBeVisible()
+  await expect(page.getByTestId('home-status').getByText(PLACE)).toBeVisible()
+  await expect(mark).toBeFocused()
+})
+
+/** A skip whose failure arrives after its sheet was closed. */
+async function failClosed(page: Page, gw: FakeGateway, answer: { status: number; body?: unknown }, meanwhile: () => void = () => {}): Promise<void> {
+  const release = await hold(page, '/skip')
+  gw.force.set(`POST /api/v1/plans/${PLAN}/skip`, answer)
+  await page.getByTestId('plan-open').click()
+  await page.getByTestId('skip-button').click()
+  await page.getByTestId('skip-confirm').click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('plan-sheet')).toBeHidden()
+  meanwhile()
+  release()
+}
+
+const skipError = (page: Page) => page.getByTestId('home-status').getByTestId('skip-error')
+
+/** A return that has been answered. */
+async function reread(page: Page, gw: FakeGateway): Promise<void> {
+  const before = accountReads(gw)
+  await comeBack(page)
+  await expect.poll(() => accountReads(gw)).toBeGreaterThan(before)
+  await expect(page.getByTestId('home-asof')).not.toContainText('다시 읽는 중')
+}
+
+test('a late skip failure stays with its plan while that plan is open', async ({ page }) => {
+  const gw = freshGateway()
+  await open(page, gw)
+  await failClosed(page, gw, { status: 500 })
+  await expect(skipError(page)).toBeVisible()
+  await reread(page, gw)
+  await reread(page, gw)
+  await expect(skipError(page)).toBeVisible()
+})
+
+for (const [name, next] of [
+  ['gone', () => JSON.parse(JSON.stringify(examples.plansNone))],
+  ['replaced', () => ({ plan: { ...freshGateway().plan.plan, planId: NEXT_PLAN } })],
+] as const) {
+  test(`a late skip failure is said once when its plan is ${name}, and dropped by the next read`, async ({ page }) => {
+    const gw = freshGateway()
+    await open(page, gw)
+    await failClosed(page, gw, { status: 409, body: { error: 'plan-not-open' } }, () => void (gw.plan = next()))
+    await expect(skipError(page)).toContainText('열려 있지 않')
+    if (name === 'gone') await expect(page.getByTestId('plan-open')).toHaveCount(0)
+    await expect(page.getByTestId('home-asof')).not.toContainText('다시 읽는 중')
+    await expect(skipError(page)).toBeVisible()
+    await reread(page, gw)
+    await expect(skipError(page)).toHaveCount(0)
+  })
+}
+
+test('a skip refused in an open sheet whose plan is gone is still said there', async ({ page }) => {
+  const gw = freshGateway()
+  await open(page, gw)
+  await page.getByTestId('plan-open').click()
+  await page.getByTestId('skip-button').click()
+  gw.force.set(`POST /api/v1/plans/${PLAN}/skip`, { status: 409, body: { error: 'plan-not-open' } })
+  gw.plan = JSON.parse(JSON.stringify(examples.plansNone))
+  await page.getByTestId('skip-confirm').click()
+  const sheet = page.getByTestId('plan-sheet')
+  await expect(sheet).toContainText('지금은 계획이 없습니다')
+  await expect(sheet.getByTestId('skip-error')).toContainText('열려 있지 않')
+  await expect(sheet.getByRole('button', { name: '닫기', exact: true })).toBeFocused()
+})
+
+test('a read that never answers does not hold the words back once a newer one has', async ({ page }) => {
+  const gw = freshGateway()
+  await open(page, gw)
+  const place = page.getByTestId('home-status').getByText(PLACE)
+  await expect(place).toBeVisible()
+  let first = true
+  for (const path of ['status', 'plans/current']) {
+    let once = true
+    await page.route(`**/api/v1/${path}`, async (route) => {
+      if (!once) return route.fallback()
+      once = first = false
+    })
+  }
+  await comeBack(page)
+  await expect(place).toBeHidden()
+  expect(first).toBe(false)
+  await comeBack(page)
+  await expect(place).toBeVisible()
+  await expect(page.getByTestId('home-asof')).not.toContainText('다시 읽는 중')
+})

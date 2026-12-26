@@ -330,3 +330,130 @@ for (const width of [320, 390, 402]) {
     expect(await retrySize(), 'accepted halt').toEqual([true, true])
   })
 }
+
+const comeBack = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+const tapped = (page: Page) => page.evaluate(() => void navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { pbl: 'notification' } })))
+
+test('on the log a return reads the status for the menu, and leaves the log list as it was', async ({ page }) => {
+  const gw = freshGateway()
+  await open(page, gw, '#/log')
+  await expect(page.getByTestId('log')).toBeVisible()
+  await expect.poll(() => callsTo(gw, 'GET', '/api/v1/log').length).toBe(1)
+  setHalted(gw, { haltedBy: 'owner-mac' })
+  gw.status = { ...gw.status, ledger: { ...gw.status.ledger, reconcileOk: false } }
+  await comeBack(page)
+  await openMenu(page)
+  await expect(page.getByTestId('menu-halted')).toContainText('정지한 쪽: Mac')
+  await expect(page.getByTestId('menu-ledger')).toContainText('확인 필요')
+  expect(callsTo(gw, 'GET', '/api/v1/log')).toHaveLength(1)
+})
+
+test('on the log a return that fails says the status is old', async ({ page }) => {
+  const gw = freshGateway()
+  await open(page, gw, '#/log')
+  await expect(page.getByTestId('log')).toBeVisible()
+  gw.force.set('GET /api/v1/status', { status: 500 })
+  await comeBack(page)
+  await expect(page.getByTestId('status-unread')).toContainText('다시 읽지 못했습니다')
+  await expect(page.getByTestId('log')).toBeVisible()
+  gw.force.clear()
+  await comeBack(page)
+  await expect(page.getByTestId('status-unread')).toHaveCount(0)
+})
+
+test('a tapped notification closes a menu with nothing on it, and a return alone does not', async ({ page }) => {
+  const gw = freshGateway()
+  await open(page, gw)
+  await openMenu(page)
+  const before = callsTo(gw, 'GET', '/api/v1/account').length
+  await comeBack(page)
+  await expect.poll(() => callsTo(gw, 'GET', '/api/v1/account').length).toBeGreaterThan(before)
+  await expect(menu(page)).toBeVisible()
+  await tapped(page)
+  await expect(menu(page)).toBeHidden()
+  await expect.poll(() => focused(page)).toBe('phone-menu-open')
+})
+
+for (const [id, sheet] of [
+  ['target', 'target-sheet'],
+  ['contribution', 'contribution-sheet'],
+  ['halt', 'halt-sheet'],
+  ['settings', 'settings'],
+] as const) {
+  test(`a tapped notification leaves the ${id} sheet on the menu alone`, async ({ page }) => {
+    const gw = freshGateway()
+    await open(page, gw)
+    await openMenu(page)
+    await row(page, `phone-menu-${id}`).click()
+    await expect(page.getByTestId(sheet)).toBeVisible()
+    const before = callsTo(gw, 'GET', '/api/v1/account').length
+    await tapped(page)
+    await expect.poll(() => callsTo(gw, 'GET', '/api/v1/account').length).toBeGreaterThan(before)
+    await expect(page.getByTestId(sheet)).toBeVisible()
+    await expect(menu(page)).toBeVisible()
+  })
+}
+
+test('a cancel that was accepted while the status cannot be read says so', async ({ page }) => {
+  const gw = freshGateway()
+  await open(page, gw)
+  await openMenu(page)
+  await row(page, 'phone-menu-target').click()
+  await page.getByTestId('target-cancel').click()
+  await page.waitForTimeout(100)
+  gw.force.set('GET /api/v1/status', { status: 500 })
+  await page.getByTestId('target-cancel-confirm').click()
+  await expect(page.getByTestId('cancel-accepted')).toContainText('목표 변경 취소 요청은 받아들여졌습니다')
+  await expect(menu(page)).toBeHidden()
+  await expect(page.getByTestId('target-sheet')).toHaveCount(0)
+  await expect.poll(() => focused(page)).toBe('retry')
+  expect(callsTo(gw, 'DELETE', '/api/v1/target/pending')).toHaveLength(1)
+  gw.force.clear()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('home-total')).toBeVisible()
+  await expect(page.getByTestId('cancel-accepted')).toHaveCount(0)
+  await expect.poll(() => focused(page)).toBe('phone-menu-open')
+})
+
+for (const width of [320, 390, 402]) {
+  test(`what a reread and a failed one on the log add does not overflow sideways at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    const gw = freshGateway()
+    gw.plan.plan.funded = false
+    await open(page, gw)
+    await expect(page.getByTestId('leg-row').first()).toBeVisible()
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    await page.route('**/api/v1/plans/current', async (route) => {
+      await held
+      await route.fallback()
+    })
+    await comeBack(page)
+    await expect(page.getByTestId('home-status')).toContainText('다시 읽는 중')
+    expect(await overflowOffenders(page), 'card being read').toEqual([])
+    await page.getByTestId('plan-open').click()
+    await expect(page.getByTestId('plan-reference')).toContainText('다시 읽는 중')
+    expect(await overflowOffenders(page), 'sheet being read').toEqual([])
+    release()
+    await page.keyboard.press('Escape')
+    await openMenu(page)
+    await row(page, 'phone-menu-log').click()
+    await expect(page.getByTestId('log')).toBeVisible()
+    gw.force.set('GET /api/v1/status', { status: 500 })
+    await comeBack(page)
+    await expect(page.getByTestId('status-unread')).toBeVisible()
+    expect(await overflowOffenders(page), 'unread log').toEqual([])
+    gw.force.clear()
+    await comeBack(page)
+    await page.getByTestId('log-back').click()
+    await openMenu(page)
+    await row(page, 'phone-menu-target').click()
+    await page.getByTestId('target-cancel').click()
+    await page.waitForTimeout(100)
+    gw.force.set('GET /api/v1/status', { status: 500 })
+    await page.getByTestId('target-cancel-confirm').click()
+    await expect(page.getByTestId('cancel-accepted')).toBeVisible()
+    expect(await overflowOffenders(page), 'accepted cancel').toEqual([])
+    expect(await page.getByTestId('retry').evaluate((el) => el.getBoundingClientRect().height >= 43.5)).toBe(true)
+  })
+}

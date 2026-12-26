@@ -26,6 +26,12 @@ interface Unread {
   plan?: GatewayError | null
 }
 
+interface Reading {
+  status?: boolean
+  account?: boolean
+  plan?: boolean
+}
+
 export interface PhoneHomeViewProps {
   status: Status
   account: Resource<Account>
@@ -34,8 +40,10 @@ export interface PhoneHomeViewProps {
   reload: { account(): void; plan(): void }
   /** Set where the shown value is not from the last read, with why. */
   unread?: Unread
-  /** A read is on its way over what is shown. */
-  reading?: boolean
+  /** Set where a read is on its way over what is shown. */
+  reading?: Reading
+  /** How many reads of the plan have answered. */
+  planReads?: number
   /** Reads everything again. */
   onRetry?(): void
   /** The menu's target sheet, and the menu itself, for what the home only points at. */
@@ -43,7 +51,7 @@ export interface PhoneHomeViewProps {
   onOpenMenu(): void
 }
 
-export function PhoneHomeView({ status, account, plan, gateway, reload, unread = {}, reading = false, onRetry, onOpenTarget, onOpenMenu }: PhoneHomeViewProps) {
+export function PhoneHomeView({ status, account, plan, gateway, reload, unread = {}, reading = {}, planReads = 0, onRetry, onOpenTarget, onOpenMenu }: PhoneHomeViewProps) {
   const [planOpen, setPlanOpen] = useState(false)
   const [symbol, setSymbol] = useState<string | null>(null)
   const data = account.status === 'ready' ? account.data : null
@@ -52,6 +60,8 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
   const position = data?.positions.find((p) => p.symbol === symbol) ?? null
   const old = status.halted || data?.stale === true || Boolean(unread.status ?? unread.account)
   const doubt = Boolean(unread.status ?? unread.plan)
+  // A status or a plan being read again may have changed already: nothing says to place an order until it has answered.
+  const held = Boolean(reading.status || reading.plan)
 
   // After a skip the card says something else: the focus goes to it, once the sheet has closed (the sheet closes in an
   // effect of its own, which runs before this one).
@@ -66,18 +76,24 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
     setPlanOpen(false)
   }
   const [skipBusy, setSkipBusy] = useState(false)
-  // Kept while the sheet is closed, so a failure that comes back late is said on the card. Closing the sheet drops it.
-  const [skipError, setSkipError] = useState('')
+  // A skip's failure belongs to its plan. It is kept while the sheet is closed, so one that comes back late is said on the
+  // card; once a read no longer has that plan, it stays until the read after that one. Closing the sheet drops it.
+  const [failed, setFailed] = useState<{ planId: string; message: string; goneAt: number | null } | null>(null)
+  if (failed && plan.status === 'ready' && plan.data?.planId !== failed.planId) {
+    if (failed.goneAt === null) setFailed({ ...failed, goneAt: planReads })
+    else if (planReads > failed.goneAt) setFailed(null)
+  }
+  const skipError = failed?.message ?? ''
   const openNow = useRef(planOpen)
   openNow.current = planOpen
   const closePlan = (): void => {
     setPlanOpen(false)
-    setSkipError('')
+    setFailed(null)
     focusIfLost('[data-testid="home-status"]')
   }
   const skip = async (planId: string): Promise<boolean> => {
     setSkipBusy(true)
-    setSkipError('')
+    setFailed(null)
     const outcome = await skipPlan(gateway, planId)
     setSkipBusy(false)
     if (outcome.ok) {
@@ -85,7 +101,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
       if (openNow.current) closeSkipped()
       return true
     }
-    setSkipError(outcome.message)
+    setFailed({ planId, message: outcome.message, goneAt: null })
     if (outcome.refresh) reload.plan()
     return false
   }
@@ -125,7 +141,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
                 </span>
                 <span className={old ? 'phome__line phome__old' : 'phome__line'} data-testid="home-asof">
                   {old ? `마지막으로 읽은 값 · ${kst(data.asOf)} (한국 시간)` : `${kst(data.asOf)} 기준 (한국 시간)`}
-                  {reading ? ' · 다시 읽는 중' : ''}
+                  {reading.status || reading.account || reading.plan ? ' · 다시 읽는 중' : ''}
                 </span>
               </>
             }
@@ -139,7 +155,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
         </div>
       )}
 
-      <StateCard status={status} account={data} plan={plan} reload={reload.plan} unread={unread} onRetry={onRetry} skipError={planOpen ? '' : skipError} onOpenPlan={() => setPlanOpen(true)} />
+      <StateCard status={status} account={data} plan={plan} reload={reload.plan} unread={unread} held={held} onRetry={onRetry} skipError={planOpen ? '' : skipError} onOpenPlan={() => setPlanOpen(true)} />
 
       {status.targetPending ? (
         <button type="button" className="phome__notice" data-testid="home-target-pending" onClick={onOpenTarget}>
@@ -178,7 +194,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
         </>
       ) : null}
 
-      <PlanSheet open={planOpen} onClose={closePlan} plan={current} halted={status.halted} doubt={doubt} skipping={{ busy: skipBusy, error: skipError, run: skip }} />
+      <PlanSheet open={planOpen} onClose={closePlan} plan={current} halted={status.halted} doubt={doubt} held={held} skipping={{ busy: skipBusy, error: skipError, run: skip }} />
       <Sheet open={symbol !== null} onClose={closePosition} title={symbol ?? ''} testId="position-sheet">
         {symbol === null ? null : position ? (
           <PositionDetails position={position} readAt={old ? (data?.asOf ?? null) : undefined} />
@@ -259,13 +275,15 @@ interface StateProps {
   plan: Resource<Plan | null>
   reload(): void
   unread: Unread
+  /** The status or the plan is being read again. */
+  held: boolean
   onRetry?(): void
   /** A skip that failed after its sheet was closed. */
   skipError: string
   onOpenPlan(): void
 }
 
-function StateCard({ status, account, plan, reload, unread, onRetry, skipError, onOpenPlan }: StateProps) {
+function StateCard({ status, account, plan, reload, unread, held, onRetry, skipError, onOpenPlan }: StateProps) {
   const current = plan.status === 'ready' ? plan.data : null
   const state = homeState(status, plan.status === 'ready' ? plan.data : undefined)
   // A status or a plan that was not read again cannot say what there is to do. A halt that was read stays said.
@@ -273,7 +291,9 @@ function StateCard({ status, account, plan, reload, unread, onRetry, skipError, 
   const failure = unread.status ?? unread.plan ?? unread.account
   const tone: Tone = state === 'halted' ? state : doubt ? 'unknown' : state === 'idle' && account?.stale ? 'stale' : state
   const orders = current && (current.state === 'PROPOSED' || current.state === 'EXECUTING') ? current : null
-  const toPlace = orders !== null && orders.state === 'PROPOSED' && !status.halted && !doubt
+  // Words that say to place the plan's orders. While it is read again they are held back where they stand (`held`), so
+  // the card does not jump on every return.
+  const mayPlace = orders !== null && orders.state === 'PROPOSED' && !status.halted && !doubt
   const inside =
     account !== null && !unread.account && account.positions.some((p) => p.band !== 'untracked') && account.positions.every((p) => p.band === 'inside' || p.band === 'untracked')
 
@@ -290,7 +310,7 @@ function StateCard({ status, account, plan, reload, unread, onRetry, skipError, 
       break
     case 'plan':
       title = orders ? `주문 ${orders.legs.length}건` : '계획 있음'
-      detail = orders ? `${kst(orders.cutoffAt)}(한국 시간)까지 낼 수 있습니다` : ''
+      detail = orders ? `${kst(orders.cutoffAt)}(한국 시간)까지${held ? '' : ' 낼 수 있습니다'}` : ''
       break
     case 'executing':
       title = '실행 중'
@@ -323,6 +343,7 @@ function StateCard({ status, account, plan, reload, unread, onRetry, skipError, 
         <span className="phome__title">{title}</span>
         <span className="phome__detail">
           {detail}
+          {held ? ' · 다시 읽는 중' : ''}
           {/* Only where the head is not a button: a "?" cannot sit inside one. */}
           {tone === 'idle' && !current ? (
             <>
@@ -364,10 +385,10 @@ function StateCard({ status, account, plan, reload, unread, onRetry, skipError, 
       {orders ? (
         <div className="phome__orders">
           <LegRows plan={orders} />
-          {orders.funded || !toPlace ? null : <ShortNote plan={orders} />}
+          {orders.funded || !mayPlace ? null : <ShortNote plan={orders} held={held} />}
           {orders.state === 'PROPOSED' ? (
             <p className="phome__nobot" data-testid="home-no-orders-note">
-              이 앱은 주문을 내지 않습니다.{toPlace ? ' 토스 앱에서 직접 냅니다.' : ''} 마감(컷오프) {kst(orders.cutoffAt)} (한국 시간).
+              이 앱은 주문을 내지 않습니다.{mayPlace ? <span className={held ? 'phome__held' : undefined}> 토스 앱에서 직접 냅니다.</span> : null} 마감(컷오프) {kst(orders.cutoffAt)} (한국 시간).
             </p>
           ) : null}
         </div>
