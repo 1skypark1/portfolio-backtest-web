@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { GatewayError, httpGateway, type Gateway } from '../../api/gateway'
+import { onSessionEnd } from '../../api/sessionEnd'
 import { forgetComputations } from './computed'
 import { monthOf } from './planModel'
 import { initialState, step, type Request, type SyncEvent, type SyncState } from './planSync'
@@ -79,6 +80,9 @@ export function useSavedPlan(visible: boolean, gateway: PlanGateway = httpGatewa
   const [store] = useState(() => createPlanStore(gateway))
   const state = useSyncExternalStore(store.subscribe, store.getState)
   const send = useCallback((event: SyncEvent) => store.send(event), [store])
+
+  // Also while the screen is behind another tab: a log out there must not leave the plan here.
+  useEffect(() => onSessionEnd(() => store.send({ type: 'ended' })), [store])
 
   useEffect(() => {
     if (!visible) return

@@ -1,11 +1,12 @@
 // The session module against the in-memory gateway: what ends a session, what only fails one action, and which answer
 // is the late one. No React and no network; the screens only see the phases this reports.
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { examples } from '../test-support/gatewayExamples'
 import { GatewayError } from './gateway'
 import { SESSION_ENDED_TEXT, SIGNATURE_REJECTED, errorText, createGatewaySession, type Phase } from './gatewaySession'
 import { createMemoryGateway } from './memoryGateway'
+import { onSessionEnd } from './sessionEnd'
 
 function setup() {
   const memory = createMemoryGateway(examples)
@@ -170,6 +171,39 @@ describe('signing out', () => {
     memory.session = false
     await session.signOut()
     expect(last()).toEqual({ kind: 'anon', expired: false })
+  })
+})
+
+describe('word that a session is over', () => {
+  const listening = () => {
+    const heard = vi.fn()
+    return { heard, stop: onSessionEnd(heard) }
+  }
+
+  it('is given by a sign out that was taken, and not by one that failed', async () => {
+    const { memory, session } = setup()
+    await session.load()
+    const { heard, stop } = listening()
+    memory.failNext('logout', new GatewayError(500, 'broken'))
+    await expect(session.signOut()).rejects.toThrow()
+    expect(heard).not.toHaveBeenCalled()
+    await session.signOut()
+    expect(heard).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it('is given by a 401 on a call of the open session and on a status read', async () => {
+    const { memory, session } = setup()
+    await session.load()
+    const { heard, stop } = listening()
+    memory.session = false
+    await expect(session.gateway.getAccount()).rejects.toThrow()
+    expect(heard).toHaveBeenCalledTimes(1)
+    await session.load()
+    expect(heard).toHaveBeenCalledTimes(2)
+    stop()
+    await session.load()
+    expect(heard).toHaveBeenCalledTimes(2)
   })
 })
 

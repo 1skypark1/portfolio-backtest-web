@@ -65,7 +65,7 @@ export function AppShell() {
       <div className="shell">
         <Nav tab={tab} onSelect={select} onOpenSettings={() => setSettingsOpen(true)} phone={phone} />
         {/* The phone's home, which `#/rebalance` also opens, says the warnings itself. */}
-        {phone && tab !== 'home' && tab !== 'rebalance' ? <WarningLine screen={tab} onOpenHome={openHome} /> : null}
+        {phone && tab !== 'home' && tab !== 'rebalance' ? <WarningLine onOpenHome={openHome} /> : null}
         {phone ? <PhoneHead tab={tab} /> : null}
         {phone && !isAccountTab(tab) && !current.locked ? <TabMenu tab={tab} onOpenTab={select} onOpenSettings={() => setSettingsOpen(true)} /> : null}
         <main className="view" ref={view}>
