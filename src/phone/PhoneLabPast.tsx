@@ -3,14 +3,14 @@
 // panel that leaves the chart on screen; the conditions, the portfolios and the evidence are in sheets. It draws from the
 // same store and run as the lab of the wide screens (LabTab keeps both mounted), and from 768 that lab is drawn unchanged.
 
-import { useEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent as ReactMouseEvent, type ReactNode, useCallback, type RefObject, useId } from 'react'
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent as ReactMouseEvent, type ReactNode, useCallback, type CSSProperties, type RefObject, useId } from 'react'
 import { LabTab, type LabScreenProps } from '../components/LabTab'
 import { ResultChart } from '../components/Dashboard'
 import { PeriodControls } from '../components/PeriodControls'
 import { RuleEditor } from '../components/RebalanceControls'
 import { AssetEvidence } from '../components/ReliabilityPanel'
 import { useRun } from '../components/RunContext'
-import { NoticeBar, RunStatus } from '../components/RunStatus'
+import { NoticeBar, RunStatus, runErrorHint } from '../components/RunStatus'
 import { HelpTip } from '../components/HelpTip'
 import { NumberField } from '../components/controls'
 import { ENGINE_ERROR_LEAD, NO_RESULT_LEAD } from '../components/resultLine'
@@ -140,7 +140,8 @@ function PastScreen({ data, update }: LabScreenProps) {
           }}
           onDataMode={() => rowButton('conditions')}
         />
-        <RunStatus showNotice={false} />
+        {/* A failure is said once, in the card above the chart. */}
+        <RunStatus showNotice={false} showError={false} />
         {conditions.length > 0 ? (
           <p className="plab__conditions" data-testid="phone-hidden-conditions">
             결과에 반영 중: {conditions.join(' · ')}
@@ -176,7 +177,7 @@ function PastScreen({ data, update }: LabScreenProps) {
       </Sheet>
       <Sheet open={open === 'evidence'} onClose={() => setOpen(null)} title="실제 ETF 기록" testId="phone-evidence">
         {open === 'evidence' && shown.kind === 'result' ? (
-          <div className="pcard plab__evidence">
+          <div ref={thinYears} className="pcard plab__evidence">
             <AssetEvidence result={shown.result} conversion={shown.conversion} />
           </div>
         ) : null}
@@ -189,7 +190,7 @@ interface ResultProps {
   shown: Shown
   draft: PortfolioDraft | null
   chart: ChartKind
-  /** With the weights open the figure's note gives way to the two statistics, whose buttons are out of sight. */
+  /** With the weights open the two statistics stand under the figure, where their card is out of sight. */
   editing: boolean
   onChart(chart: ChartKind): void
   onEvidence(): void
@@ -208,9 +209,12 @@ function Result({ shown, draft, chart, editing, onChart, onEvidence, onWeights, 
   const money = useMemo(() => (conversion ? createMoney(conversion.displayCurrency, conversion.factor) : null), [conversion])
   const error = view.error ? (
     <StateCard tone="stop" role="alert" testId="phone-lab-error">
-      <b>{ENGINE_ERROR_LEAD}</b> <span>{view.error}</span>
+      <b>{ENGINE_ERROR_LEAD}</b> <span>{view.error}</span>{' '}
+      <span data-testid="run-error">{runErrorHint(view.runs > 0)}</span>
     </StateCard>
   ) : null
+  // Weights that do not add to 100 are why nothing new is worked out: said as what to do about it.
+  const short = draft && !isWeightValid(draft.assets) ? weightsNeeded(totalWeight(draft.assets)) : null
 
   if (shown.kind !== 'result' || !money) {
     return (
@@ -222,7 +226,7 @@ function Result({ shown, draft, chart, editing, onChart, onEvidence, onWeights, 
           </StateCard>
         ) : view.error ? null : (
           <StateCard tone="warn" role="status" testId="phone-no-result">
-            <b>{NO_RESULT_LEAD}</b> <span>{shown.kind === 'none' && shown.reason ? shown.reason : draft ? '비중과 기간을 확인하세요.' : '구성이 없습니다.'}</span>
+            <b>{NO_RESULT_LEAD}</b> <span>{short ?? (shown.kind === 'none' && shown.reason ? shown.reason : draft ? '비중과 기간을 확인하세요.' : '구성이 없습니다.')}</span>
             <span className="plab__actions">
               {draft ? (
                 <button type="button" className="pbtn pbtn--primary" onClick={onWeights}>
@@ -288,22 +292,25 @@ function Result({ shown, draft, chart, editing, onChart, onEvidence, onWeights, 
         )}
       </div>
       {editing ? (
-        <p className="plab__mini" data-stale={dim} data-testid="phone-mini-stats">
-          연평균 <b className={`tone-${tone(result.metrics.cagr)}`}>{signedPct(result.metrics.cagr)}</b> · 최대 낙폭 <b className={`tone-${tone(result.metrics.mdd)}`}>{pct(result.metrics.mdd)}</b>
-        </p>
-      ) : null}
-      {shown.held ? (
-        <StateCard tone="warn" role="status" testId="phone-held">
-          {/* With the panel open its sum says why. */}
-          <b>마지막 결과를 흐리게 표시 중.</b> {editing || !shown.reason ? null : <span>{shown.reason}</span>}
-        </StateCard>
+        // One place for both, with the room of the longer kept from the start: nothing moves under a finger.
+        <div className="plab__about">
+          <p className="plab__mini" data-stale={dim} data-unused={shown.held} data-testid="phone-mini-stats">
+            연평균 <b className={`tone-${tone(result.metrics.cagr)}`}>{signedPct(result.metrics.cagr)}</b> · 최대 낙폭 <b className={`tone-${tone(result.metrics.mdd)}`}>{pct(result.metrics.mdd)}</b>
+          </p>
+          {shown.held ? <Held words={short ?? shown.reason} /> : null}
+          <div className="plab__room" aria-hidden="true">
+            <Held words={weightsNeeded(99.99)} room />
+          </div>
+        </div>
+      ) : shown.held ? (
+        <Held words={short ?? shown.reason} />
       ) : null}
       <div className="pcard plab__chartcard">
         <div className="pseg" role="group" aria-label="그래프 고르기">
-          <button type="button" aria-pressed={chart === 'growth'} data-testid="phone-stat-cagr" onClick={() => onChart('growth')}>
+          <button type="button" aria-pressed={chart === 'growth'} data-testid="phone-chart-growth" onClick={() => onChart('growth')}>
             평가액
           </button>
-          <button type="button" aria-pressed={chart === 'drawdown'} data-testid="phone-stat-mdd" onClick={() => onChart('drawdown')}>
+          <button type="button" aria-pressed={chart === 'drawdown'} data-testid="phone-chart-drawdown" onClick={() => onChart('drawdown')}>
             낙폭
           </button>
         </div>
@@ -315,7 +322,7 @@ function Result({ shown, draft, chart, editing, onChart, onEvidence, onWeights, 
         <Stat label="연평균" value={signedPct(result.metrics.cagr)} valueTone={tone(result.metrics.cagr)} testId="phone-cagr" />
         <Stat label="최대 낙폭" value={pct(result.metrics.mdd)} valueTone={tone(result.metrics.mdd)} testId="phone-mdd" />
       </div>
-      <div className="pcard pcard--rows plab__sharecard">
+      <div className="pcard pcard--rows">
         <button type="button" className="prow plab__share" data-testid="phone-actual-share" aria-haspopup="dialog" onClick={onEvidence}>
           <span>실제 ETF 기록</span>{' '}
           <span className="plab__shareend">
@@ -331,9 +338,20 @@ function Result({ shown, draft, chart, editing, onChart, onEvidence, onWeights, 
   )
 }
 
+const weightsNeeded = (total: number): string => `비중 합계가 ${weightText(total)}%입니다. 100%가 되면 다시 계산합니다.`
+
+/** The last result is still up, dimmed, and why. `room` is the unseen copy that keeps its place. */
+function Held({ words, room }: { words: string | null; room?: boolean }) {
+  return (
+    <StateCard tone="warn" role={room ? undefined : 'status'} testId={room ? undefined : 'phone-held'}>
+      <b>마지막 결과를 흐리게 표시 중.</b> {words ? <span>{words}</span> : null}
+    </StateCard>
+  )
+}
+
 /** A final amount and its unit word, which the phone sets smaller. */
 function splitUnit(text: string): [string, string] {
-  const match = /^(.*?\d)(만원|억원|원)$/.exec(text)
+  const match = /^(.*?\d)(만원|억원|조원|원)$/.exec(text)
   return match ? [match[1]!, match[2]!] : [text, '']
 }
 
@@ -357,7 +375,7 @@ function Stat({ label, value, valueTone, testId }: { label: string; value: strin
 }
 
 /** The card of something to know or to do about the result: what it is, and what can be pressed about it. */
-function StateCard({ tone: look, role, testId, children }: { tone?: 'warn' | 'stop'; role: 'status' | 'alert'; testId: string; children: ReactNode }) {
+function StateCard({ tone: look, role, testId, children }: { tone?: 'warn' | 'stop'; role?: 'status' | 'alert'; testId?: string; children: ReactNode }) {
   return (
     <div className={look ? `pcard pcard--${look} pstate pstate--${look} plab__state` : 'pcard pstate plab__state'} role={role} data-testid={testId}>
       <span className="pstate__icon" aria-hidden="true">
@@ -409,6 +427,31 @@ function Mix({ draft }: { draft: PortfolioDraft }): ReactNode {
   )
 }
 
+/**
+ * The evidence's years at the width and text size in front of it: the first, the last, and every so-many-th between that
+ * touches neither its neighbour nor an end. The sheet has no width until it opens, so this follows the axis's size.
+ */
+function thinYears(root: HTMLElement | null): (() => void) | undefined {
+  const axis = root?.querySelector<HTMLElement>('.timeline__axis')
+  if (!axis || typeof ResizeObserver === 'undefined') return undefined
+  const thin = (): void => {
+    const ticks = [...axis.querySelectorAll<HTMLElement>('.timeline__tick')]
+    for (const tick of ticks) tick.hidden = false
+    const boxes = ticks.map((tick) => tick.getBoundingClientRect())
+    const last = ticks.length - 1
+    const clear = (left: DOMRect, right: DOMRect): boolean => left.right + 4 <= right.left
+    for (let step = 1; step <= last; step++) {
+      const shown = boxes.map((_, i) => i).filter((i) => i === 0 || i === last || (i % step === 0 && clear(boxes[i]!, boxes[last]!)))
+      if (step < last && !shown.every((i, at) => at === 0 || clear(boxes[shown[at - 1]!]!, boxes[i]!))) continue
+      for (const [i, tick] of ticks.entries()) tick.hidden = !shown.includes(i)
+      return
+    }
+  }
+  const observer = new ResizeObserver(thin)
+  observer.observe(axis)
+  return () => observer.disconnect()
+}
+
 /** What a press is meant for: a control does its own thing, the chart is read, and a sheet or a "?" is its own place. */
 const NOT_OUTSIDE = 'button, a, input, select, textarea, label, summary, dialog, .tip, .plab__chart'
 
@@ -454,6 +497,7 @@ function Weights({ draft, onClose }: { draft: PortfolioDraft; onClose(): void })
   const valid = isWeightValid(draft.assets)
   const total = totalWeight(draft.assets)
   const assets = data.manifest.assets
+  const [said, setSaid] = useState('')
   return (
     <section ref={attach} tabIndex={-1} className="plab__editor" role="dialog" aria-labelledby="plab-weights" data-testid="phone-weights" data-sheet="">
       <header className="plab__editor-head pshead" data-sheet-handle="">
@@ -471,10 +515,12 @@ function Weights({ draft, onClose }: { draft: PortfolioDraft; onClose(): void })
               // Safari leaves the focus in the field on a press: taken here, so that the field shows the new weight.
               event.currentTarget.focus({ preventScroll: true })
               const next = Math.min(100, Math.max(0, Math.round((asset.weight + by) * 100) / 100))
-              if (next !== asset.weight) set(next)
+              if (next === asset.weight) return
+              set(next)
+              setSaid(`${ticker} ${weightText(next)}%`)
             }
             return (
-              <li key={asset.id} className="prow" data-testid="asset-row" data-asset-id={asset.id}>
+              <li key={asset.id} className="prow" data-testid="asset-row" data-asset-id={asset.id} style={{ '--chars': String(asset.weight).length } as CSSProperties}>
                 <span className="plab__asset">
                   <span className="pdot" style={{ background: assetColorVar(asset.id) }} aria-hidden="true" />
                   <b>{ticker}</b>
@@ -494,7 +540,10 @@ function Weights({ draft, onClose }: { draft: PortfolioDraft; onClose(): void })
         </ul>
       )}
       <p className="note">{draft.assets.length === 0 ? '종목이 없습니다. ' : ''}종목을 더하고 빼는 일은 iPad와 Mac에서 합니다.</p>
-      {/* Stays at the foot of the panel while the rows scroll under it. */}
+      <p className="visually-hidden" aria-live="polite" data-testid="weight-said">
+        {said}
+      </p>
+      {/* Stays at the foot of the panel while the rows scroll under it; with large text only the sum does. */}
       <footer className="plab__sum">
         <p className={valid ? 'plab__total' : 'plab__total plab__total--bad'} role="status" data-testid="weight-total">
           <span>
@@ -503,13 +552,14 @@ function Weights({ draft, onClose }: { draft: PortfolioDraft; onClose(): void })
           <span className="visually-hidden">, </span>
           <span>{total > 100 && !valid ? `${weightText(total - 100)}%p 초과` : `남은 비중 ${valid ? 0 : weightText(100 - total)}%p`}</span>
         </p>
-        {valid || draft.assets.length === 0 ? null : (
+        {draft.assets.length === 0 ? null : (
           <button
             type="button"
             className="pbtn pbtn--primary"
             data-testid="fill-remainder"
+            disabled={valid}
             onClick={() => {
-              // The button leaves with the gap it filled; the focus stays in the panel, where Escape works.
+              // A disabled button gives up the focus: it stays in the panel, where Escape works.
               panel.current?.focus({ preventScroll: true })
               dispatch({ type: 'fillRemainder', id: draft.id })
             }}
@@ -610,35 +660,46 @@ function Picker({ activeId, open, onDone }: { activeId: string | null; open: boo
           <ul className="pcard pcard--rows plab__picks" aria-label="지금 구성">
             {portfolios.map((p, at) => (
               <li key={p.id} className="plab__pick" data-testid="phone-pick-portfolio">
-                <button
-                  type="button"
-                  className="prow"
-                  data-pick-main=""
-                  aria-current={p.id === activeId ? 'true' : undefined}
-                  onClick={() => {
-                    dispatch({ type: 'setActive', id: p.id })
-                    onDone()
-                  }}
-                >
-                  <span className="plab__navtext">
-                    <b>{p.name}</b>
-                    {p.id === activeId ? <span className="plab__current">✓ 보는 중</span> : null}
-                  </span>
-                </button>
                 {asking === p.id ? (
-                  <div className="plab__confirm">
-                    <span id={question}>지울까요?</span>
-                    <button type="button" className="pbtn pbtn--danger" aria-label={`${p.name} 지우기`} onClick={() => remove(p.id, at)}>
+                  <>
+                    {/* The row keeps its size under the question, so that the sheet does not move under a second press. */}
+                    <div className="plab__asked" aria-hidden="true">
+                      <div className="prow">
+                        <PickName name={p.name} current={p.id === activeId} />
+                      </div>
+                      <span className="plab__delete">지우기</span>
+                    </div>
+                    {/* Where 지우기 was there are only words: pressing there twice removes and picks nothing. */}
+                    <div className="plab__confirm">
+                      <button type="button" className="pbtn pbtn--danger" aria-label={`${p.name} 지우기`} onClick={() => remove(p.id, at)}>
+                        지우기
+                      </button>
+                      <button type="button" className="pbtn" data-testid="pick-keep" aria-describedby={question} onClick={() => keep(at)}>
+                        취소
+                      </button>
+                      <p id={question}>
+                        <span>{p.name}</span> 지울까요?
+                      </p>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="prow"
+                      data-pick-main=""
+                      aria-current={p.id === activeId ? 'true' : undefined}
+                      onClick={() => {
+                        dispatch({ type: 'setActive', id: p.id })
+                        onDone()
+                      }}
+                    >
+                      <PickName name={p.name} current={p.id === activeId} />
+                    </button>
+                    <button type="button" className="plab__delete" data-testid="pick-delete" data-at={at} aria-label={`${p.name} 지우기`} onClick={() => ask(p.id)}>
                       지우기
                     </button>
-                    <button type="button" className="pbtn" data-testid="pick-keep" aria-describedby={question} onClick={() => keep(at)}>
-                      취소
-                    </button>
-                  </div>
-                ) : (
-                  <button type="button" className="plab__delete" data-testid="pick-delete" data-at={at} aria-label={`${p.name} 삭제`} onClick={() => ask(p.id)}>
-                    삭제
-                  </button>
+                  </>
                 )}
               </li>
             ))}
@@ -666,5 +727,14 @@ function Picker({ activeId, open, onDone }: { activeId: string | null; open: boo
         ))}
       </ul>
     </div>
+  )
+}
+
+function PickName({ name, current }: { name: string; current: boolean }) {
+  return (
+    <span className="plab__navtext">
+      <b>{name}</b>
+      {current ? <span className="plab__current">✓ 보는 중</span> : null}
+    </span>
   )
 }

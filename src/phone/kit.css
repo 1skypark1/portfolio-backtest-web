@@ -206,8 +206,12 @@
   }
 
   .pstep > button {
+    display: grid;
+    place-items: center;
     width: 44px;
     height: 44px;
+    padding: 0;
+    line-height: 1;
     border: 0;
     border-radius: var(--r-ctl);
     background: var(--fill);

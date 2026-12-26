@@ -928,7 +928,7 @@ export function AssetEvidence({ result, conversion }: { result: BacktestResult; 
   return (
     <div className="rel" data-testid="asset-evidence">
       <p className="note">
-        분석 기간 {result.start} ~ {result.end}. 데이터는 {manifest.dataThrough}까지, 생성 시각 <time dateTime={manifest.generatedAt}>{manifest.generatedAt}</time>
+        분석 기간 {result.start} ~ {result.end}. 데이터는 {manifest.dataThrough}까지, 생성일 <time dateTime={manifest.generatedAt}>{manifest.generatedAt.slice(0, 10)}</time>
         {data.origin === 'local-file' ? ', 직접 불러온 파일' : ''}. 과거 성과는 미래 수익을 보장하지 않습니다.
       </p>
       {/* The won amounts on the screen say nothing of the rate they were turned into won at. */}

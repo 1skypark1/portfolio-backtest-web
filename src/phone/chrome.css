@@ -124,7 +124,7 @@
 
 /* Cards on a sheet: in the dark both sit a step up from the sheet. */
 @media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme='light'])) .app[data-phone='true'] .settings {
+  :root:where(:not([data-theme='light'])) .app[data-phone='true'] :is(.settings, .plab__editor) {
     --plate: #1c1c1e;
     --panel: #2c2c2e;
     --rule: #404045;
@@ -133,7 +133,7 @@
   }
 }
 
-:root[data-theme='dark'] .app[data-phone='true'] .settings {
+:root[data-theme='dark'] .app[data-phone='true'] :is(.settings, .plab__editor) {
   --plate: #1c1c1e;
   --panel: #2c2c2e;
   --rule: #404045;
@@ -346,4 +346,35 @@
 
 .app[data-phone='true'] .settings .field__box:focus-within {
   border-color: var(--accent);
+}
+
+/* ------------------------------------------------------------------ a tab's own gates: reading, computing, no data, no engine */
+
+.app[data-phone='true'] .view__pane > .splash {
+  height: auto;
+  margin: var(--gap) var(--gutter);
+  padding: var(--section) var(--pad);
+  align-self: start;
+  border-radius: var(--r-card);
+  background: var(--panel);
+}
+
+.app[data-phone='true'] .view__pane > .missing {
+  place-items: start stretch;
+  padding: var(--gap) var(--gutter) var(--section);
+}
+
+.app[data-phone='true'] .view__pane > .missing .missing__plate {
+  width: auto;
+  min-width: 0;
+  padding: var(--pad);
+  overflow-wrap: anywhere;
+}
+
+.app[data-phone='true'] .view__pane > .missing .missing__title {
+  font-size: var(--t-head);
+}
+
+.app[data-phone='true'] .view__pane > .missing .btn {
+  width: 100%;
 }

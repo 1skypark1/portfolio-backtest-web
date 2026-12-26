@@ -83,9 +83,9 @@ test('writes three years under the chart and amounts beside it, without a press'
   // The fixture's days run from 2000 to 2014.
   await expect.poll(async () => (await written()).filter((text) => /^\d{4}$/.test(text))).toEqual(['2000', '2007', '2014'])
   expect((await written()).filter((text) => /^(0|[\d,.]+[만억])$/.test(text)).length).toBeGreaterThanOrEqual(3)
-  await page.getByTestId('phone-stat-mdd').click()
+  await page.getByTestId('phone-chart-drawdown').click()
   await expect.poll(async () => (await written()).filter((text) => /^−?\d+%$/.test(text)).length).toBeGreaterThanOrEqual(3)
-  await page.getByTestId('phone-stat-cagr').click()
+  await page.getByTestId('phone-chart-growth').click()
   // The plot is reckoned from the card it is in: the dates do not touch.
   const box = (await canvas(page).boundingBox())!
   expect(box.width).toBeLessThan(PHONE.width - 32)
@@ -110,14 +110,14 @@ test('at 320 with doubled text the first and the last year stay under the chart 
 
 test('the choice over the chart switches the chart and the large figure', async ({ page }) => {
   await open(page)
-  await expect(page.getByTestId('phone-stat-cagr')).toHaveAttribute('aria-pressed', 'true')
-  await page.getByTestId('phone-stat-mdd').click()
-  await expect(page.getByTestId('phone-stat-mdd')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('phone-chart-growth')).toHaveAttribute('aria-pressed', 'true')
+  await page.getByTestId('phone-chart-drawdown').click()
+  await expect(page.getByTestId('phone-chart-drawdown')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByTestId('phone-final')).toHaveCount(0)
   await expect(page.getByTestId('phone-drawdown').locator('.pbig__value')).toHaveText(/^−.*%$/)
   await expect(page.getByTestId('chart-drawdown')).toBeVisible()
   await expect(page.getByTestId('chart-growth')).toHaveCount(0)
-  await page.getByTestId('phone-stat-cagr').click()
+  await page.getByTestId('phone-chart-growth').click()
   await expect(final(page)).toHaveText(/원$/)
   await expect(page.getByTestId('chart-growth')).toBeVisible()
 })
@@ -395,7 +395,9 @@ self.postMessage({ type: 'ready' })`,
   )
   await page.goto('/#/lab')
   await expect(page.getByTestId('phone-lab-error')).toContainText(`계산하지 못했습니다. ${message}`, { timeout: 20_000 })
-  await expect(page.getByTestId('run-error')).toContainText('아직 보여 줄 결과가 없습니다')
+  // One card says both.
+  await expect(page.getByTestId('phone-lab-error')).toContainText('아직 보여 줄 결과가 없습니다')
+  await expect(page.getByTestId('run-error')).toHaveCount(1)
   await expect(page.getByTestId('phone-final')).toHaveCount(0)
 })
 
@@ -415,15 +417,15 @@ test('says why a portfolio fails once, whether or not a last result stays', asyn
   await row(page, 'weights').click()
   await weights(page).getByTestId('weight-input').first().fill('40')
   await weights(page).getByRole('button', { name: '닫기' }).click()
-  await expect(page.getByTestId('phone-held')).toContainText('모자라')
+  await expect(page.getByTestId('phone-held')).toContainText('100%가 되면 다시 계산합니다')
   expect(await repeated(page)).toEqual([])
-  expect((await page.getByTestId('lab').innerText()).split('모자라').length - 1).toBe(1)
+  expect((await page.getByTestId('lab').innerText()).split('100%가 되면').length - 1).toBe(1)
 
   // Nothing to keep (the page opens with the failing weights): the reason, and the way to fix it.
   await page.reload()
   const none = page.getByTestId('phone-no-result')
   await expect(none).toContainText('결과가 없습니다.')
-  await expect(none).toContainText('모자라')
+  await expect(none).toContainText('비중 합계가 90%입니다')
   await expect(page.getByTestId('phone-final')).toHaveCount(0)
   expect(await repeated(page)).toEqual([])
   await none.getByRole('button', { name: '비중 고치기' }).click()
@@ -527,6 +529,193 @@ for (const [width, height] of [
   })
 }
 
+/** The same place on the glass, pressed twice, as a quick finger does: not a locator, which would follow what moved. */
+async function twice(page: Page, target: Locator): Promise<void> {
+  await target.scrollIntoViewIfNeeded()
+  const at = await middle(target)
+  await page.mouse.click(at.x, at.y)
+  await page.mouse.click(at.x, at.y)
+}
+
+for (const [width, height, large] of [
+  [402, 874, false],
+  [320, 700, false],
+  [402, 874, true],
+] as const)
+  test(`nothing under a finger moves while weights are edited, at ${width}${large ? ' with large text' : ''}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await open(page)
+    if (large) await page.addStyleTag({ content: 'html { font-size: 200% }' })
+    await row(page, 'weights').click()
+    const rows = weights(page).getByTestId('asset-row')
+    const second = rows.nth(1)
+    const down = second.getByRole('button', { name: /비중 1%p 내리기$/ })
+    await down.scrollIntoViewIfNeeded()
+    const places = async () => {
+      const panel = (await weights(page).boundingBox())!
+      return [panel.y, panel.height, (await down.boundingBox())!.y, (await page.getByTestId('weight-total').boundingBox())!.y]
+    }
+    const before = await places()
+    const sheetScroll = () => weights(page).evaluate((el) => [el, ...el.querySelectorAll('*')].map((n) => n.scrollTop))
+    const scrolled = await sheetScroll()
+    const values = () => rows.getByTestId('weight-input').evaluateAll((inputs) => inputs.map((i) => Number((i as HTMLInputElement).value)))
+    const [a, b, c, d] = await values()
+    // The sum leaves 100% at the first press: the second lands on the same button.
+    await twice(page, down)
+    await expect.poll(values).toEqual([a, b! - 2, c, d])
+    await expect(page.getByTestId('phone-held')).toBeVisible()
+    await expect.poll(places).toEqual(before)
+    const fill = weights(page).getByTestId('fill-remainder')
+    await fill.click()
+    await expect(page.getByTestId('weight-total')).toContainText('100%')
+    await expect(fill).toBeDisabled()
+    await expect(page.getByTestId('phone-held')).toHaveCount(0)
+    // With large text the button follows the rows, and reaching it scrolled the sheet: back to where the eye was.
+    await weights(page).evaluate((el, tops) => [el, ...el.querySelectorAll('*')].forEach((n, i) => void (n.scrollTop = tops[i]!)), scrolled)
+    await expect.poll(places).toEqual(before)
+  })
+
+for (const [width, large] of [
+  [402, false],
+  [320, false],
+  [320, true],
+] as const)
+  test(`a second press where 지우기 was removes and selects nothing, at ${width}${large ? ' with large text' : ''}`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 874 })
+  await open(page)
+  if (large) await page.addStyleTag({ content: 'html { font-size: 200% }' })
+  await row(page, 'picker').click()
+  const sheet = page.getByTestId('phone-picker')
+  await sheet.getByRole('button', { name: 'QQQ 100%', exact: true }).click()
+  await settled(page)
+  await row(page, 'picker').click()
+  const rows = sheet.getByTestId('phone-pick-portfolio')
+  await expect(rows).toHaveCount(2)
+  // The sheet rises as it opens: a place is read once it has arrived.
+  await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length)).toBe(0)
+  // The one that is not looked at, so that selecting it would show.
+  await twice(page, rows.first().getByRole('button', { name: /지우기$/ }))
+  await expect(sheet).toBeVisible()
+  await expect(rows).toHaveCount(2)
+  await expect(rows.nth(1).locator('[aria-current="true"]')).toContainText('QQQ 100%')
+  // Only the two answers of the row with the question can be pressed.
+  await expect(rows.first().getByRole('button')).toHaveText(['지우기', '취소'])
+  })
+
+test('says why the result is the last one when the weights do not add to 100', async ({ page }) => {
+  const why = '비중 합계가 90%입니다. 100%가 되면 다시 계산합니다.'
+  await open(page)
+  await row(page, 'weights').click()
+  await weights(page).getByTestId('weight-input').first().fill('40')
+  await expect(page.getByTestId('phone-held')).toContainText('마지막 결과를 흐리게 표시 중.')
+  await expect(page.getByTestId('phone-held')).toContainText(why)
+  await chartAbovePanel(page)
+  await weights(page).getByRole('button', { name: '닫기' }).click()
+  await expect(page.getByTestId('phone-held')).toContainText(why)
+})
+
+test('writes the years of the evidence without touching, at 320 and with large text', async ({ page }) => {
+  for (const [width, large] of [[402, false], [320, false], [402, true], [320, true]] as const) {
+    await page.setViewportSize({ width, height: 874 })
+    await open(page)
+    if (large) await page.addStyleTag({ content: 'html { font-size: 200% }' })
+    await page.getByTestId('phone-actual-share').click()
+    const sheet = page.getByTestId('phone-evidence')
+    const read = () =>
+      sheet.evaluate((root) => {
+        const axis = root.querySelector('.timeline__axis')!.getBoundingClientRect()
+        const ticks = [...root.querySelectorAll('.timeline__tick')].map((t) => t.getBoundingClientRect()).filter((b) => b.width > 0)
+        return {
+          touching: ticks.filter((b, i) => i > 0 && b.left < ticks[i - 1]!.right).length,
+          shown: ticks.length >= 2,
+          outside: ticks.filter((b) => b.left < axis.left - 1 || b.right > axis.right + 1).length,
+          under: ticks.filter((b) => b.bottom > axis.bottom + 1).length,
+          gap: (root.querySelector('.timeline')!.closest('.rel__block')!.nextElementSibling!.getBoundingClientRect().top - axis.bottom) >= 6,
+        }
+      })
+    await expect.poll(read, `${width}${large ? ' large' : ''}`).toEqual({ touching: 0, shown: true, outside: 0, under: 0, gap: true })
+    await expect(sheet).toContainText('생성일 2026-11-05')
+    await expect(sheet).not.toContainText('T00:00:00Z')
+    await page.keyboard.press('Escape')
+  }
+})
+
+test('stands the weight between its two buttons and gives the error the row’s width', async ({ page }) => {
+  await open(page)
+  await page.addStyleTag({ content: 'html { font-size: 200% }' })
+  await row(page, 'weights').click()
+  const first = weights(page).getByTestId('asset-row').first()
+  const offCentre = await first.evaluate((li) => {
+    const mid = (el: Element | Range) => {
+      const box = el.getBoundingClientRect()
+      return box.left + box.width / 2
+    }
+    const [down, up] = [...li.querySelectorAll('.plab__step > button')] as [Element, Element]
+    const signs = [down, up].map((button) => {
+      const range = document.createRange()
+      range.selectNodeContents(button)
+      return Math.abs(mid(range) - mid(button))
+    })
+    const value = li.querySelector('.field__input')!
+    const suffix = li.querySelector('.field__suffix')!.getBoundingClientRect()
+    const figure = (value.getBoundingClientRect().left + suffix.right) / 2
+    return [...signs, Math.abs(figure - (down.getBoundingClientRect().right + up.getBoundingClientRect().left) / 2)].map((n) => Math.round(n))
+  })
+  for (const off of offCentre) expect(off).toBeLessThanOrEqual(2)
+  await first.getByTestId('weight-input').fill('200')
+  const problem = first.locator('.field__problem')
+  await expect(problem).toBeVisible()
+  const width = (await problem.boundingBox())!.width
+  expect(width).toBeGreaterThanOrEqual((await first.boundingBox())!.width - 2)
+})
+
+test('keeps only the sum at the foot of the sheet with large text', async ({ page }) => {
+  await open(page)
+  await page.addStyleTag({ content: 'html { font-size: 200% }' })
+  await row(page, 'weights').click()
+  const panel = (await weights(page).boundingBox())!
+  const sum = (await page.getByTestId('weight-total').boundingBox())!
+  expect(sum.y + sum.height).toBeGreaterThanOrEqual(panel.y + panel.height - 40)
+  await expect(weights(page).getByTestId('fill-remainder')).not.toBeInViewport()
+})
+
+test('reads out the new weight after a step', async ({ page }) => {
+  await open(page)
+  await row(page, 'weights').click()
+  await weights(page).getByRole('button', { name: /^QQQM 비중 1%p 내리기$/ }).click()
+  await expect(weights(page).getByTestId('weight-said')).toHaveText('QQQM 49%')
+  await expect(weights(page).getByTestId('weight-said')).toHaveAttribute('aria-live', 'polite')
+})
+
+for (const size of [PHONE, { width: 1024, height: 768 }])
+  test(`the notice's buttons move the focus on at ${size.width}`, async ({ page }) => {
+    await page.setViewportSize(size)
+    await page.goto('/#/home')
+    await page.waitForSelector('[data-testid="home"], [data-testid="login"], [data-testid="gateway-error"]', { timeout: 20_000 })
+    const shared = link((c) => void (c.settings = { ...c.settings, feeBps: 10 }))
+    for (const name of ['이전 설정으로 되돌리기', '닫기'] as const) {
+      await page.evaluate((hash) => void (window.location.hash = hash), shared)
+      await page.evaluate(() => void (window.location.hash = '#/lab'))
+      const notice = page.getByTestId('notice').filter({ visible: true })
+      const button = notice.getByRole('button', { name })
+      await button.focus()
+      await page.keyboard.press('Enter')
+      await expect(button).toHaveCount(0)
+      await expect.poll(() => page.evaluate(() => document.activeElement !== document.body && document.activeElement !== null)).toBe(true)
+    }
+  })
+
+test('Escape closes the weights after the notice has been undone', async ({ page }) => {
+  await page.goto('/#/home')
+  await page.waitForSelector('[data-testid="home"], [data-testid="login"], [data-testid="gateway-error"]', { timeout: 20_000 })
+  await page.evaluate((hash) => void (window.location.hash = hash), link((c) => void (c.settings = { ...c.settings, feeBps: 10 })))
+  await expect(page.getByTestId('notice')).toBeVisible()
+  await row(page, 'weights').click()
+  await page.getByRole('button', { name: '이전 설정으로 되돌리기' }).click()
+  await page.keyboard.press('Escape')
+  await expect(weights(page)).toHaveCount(0)
+})
+
 test('keeps the two statistics side by side at 320', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 })
   await open(page)
@@ -546,16 +735,6 @@ test('offers the periods as buttons of one height, not a broken capsule', async 
     expect((await sheet.getByTestId('rule-select').boundingBox())!.height).toBe(50)
     await page.keyboard.press('Escape')
   }
-})
-
-test('writes no year over another in the evidence', async ({ page }) => {
-  await open(page)
-  await page.getByTestId('phone-actual-share').click()
-  const overlaps = await page.getByTestId('phone-evidence').locator('.timeline__tick:visible').evaluateAll((ticks) => {
-    const boxes = ticks.map((t) => t.getBoundingClientRect())
-    return boxes.filter((b, i) => i > 0 && b.left < boxes[i - 1]!.right - 0.5).length
-  })
-  expect(overlaps).toBe(0)
 })
 
 test('from 768 the lab is the wide one', async ({ page }) => {
@@ -602,7 +781,7 @@ test('deletes a portfolio from the picker and keeps the focus in it', async ({ p
   expect(await small(sheet)).toEqual([])
   await expect(sheet.locator('[data-testid="phone-pick-portfolio"] [aria-current="true"]')).toContainText('QQQ 100%')
   // There is no undo, so the row asks once more before it goes.
-  const remove = sheet.getByRole('button', { name: 'QQQ 100% 삭제' })
+  const remove = sheet.getByRole('button', { name: 'QQQ 100% 지우기' })
   const cancel = sheet.getByRole('button', { name: '취소' })
   await remove.focus()
   await page.keyboard.press('Enter')
@@ -624,7 +803,7 @@ test('deletes a portfolio from the picker and keeps the focus in it', async ({ p
   await cancel.click()
   // Another row's button moves the question, and closing the sheet drops it.
   await remove.click()
-  await sheet.getByRole('button', { name: `${mine} 삭제` }).click()
+  await sheet.getByRole('button', { name: `${mine} 지우기` }).click()
   await expect(sheet.getByTestId('phone-pick-portfolio').getByText('지울까요?')).toHaveCount(1)
   await expect(sheet.getByTestId('phone-pick-portfolio').first()).toContainText('지울까요?')
   await page.keyboard.press('Escape')
@@ -636,7 +815,7 @@ test('deletes a portfolio from the picker and keeps the focus in it', async ({ p
   await expect(sheet.getByTestId('phone-pick-portfolio').getByRole('button').first()).toBeFocused()
   await expect(page.getByTestId('phone-row-picker')).toContainText(mine)
   // The last one too, as on a wide screen: the focus goes to the presets that are left to press.
-  await sheet.getByTestId('phone-pick-portfolio').getByRole('button', { name: /삭제$/ }).click()
+  await sheet.getByTestId('phone-pick-portfolio').getByRole('button', { name: /지우기$/ }).click()
   await sheet.getByRole('button', { name: /지우기$/ }).click()
   await expect(sheet.getByTestId('phone-pick-portfolio')).toHaveCount(0)
   await expect(sheet.getByTestId('phone-pick-preset').first().getByRole('button')).toBeFocused()
