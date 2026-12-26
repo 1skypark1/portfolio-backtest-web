@@ -2,7 +2,7 @@
 
 use crate::canon::{self, CanonError, Hash};
 use crate::config::Config;
-use crate::money::{Decimal, Rate};
+use crate::money::{Decimal, Rate, SCALE, div_floor};
 use crate::time::{Millis, TradingDate};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -75,6 +75,8 @@ pub struct OpenOrder {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Quote {
     pub symbol: String,
+    /// The broker's last price in the symbol's own currency: dollars, or won for a Korean one ([`is_won_symbol`]). The name is
+    /// kept because the ledger and the snapshot hash hold it. [`Snapshot::value_usd`] is what gives dollars.
     pub price_usd: Decimal,
     /// Null when the broker gives no quote time (A13); P2 refuses a null.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -106,6 +108,11 @@ pub struct Snapshot {
     pub commission_rate: Option<Rate>,
     /// When each part (holdings, cash, orders, quotes, ...) was read.
     pub parts: BTreeMap<String, Millis>,
+}
+
+/// Whether a symbol trades in won. A KRX code has a digit in it (`005930`, `0126Z0`, `Q530036`); no US ticker has one.
+pub fn is_won_symbol(symbol: &str) -> bool {
+    symbol.bytes().any(|b| b.is_ascii_digit())
 }
 
 fn unique<'a>(items: impl Iterator<Item = &'a str>) -> bool {
@@ -162,6 +169,24 @@ impl Snapshot {
 
     pub fn quote(&self, symbol: &str) -> Option<&Quote> {
         self.quotes.iter().find(|q| q.symbol == symbol)
+    }
+
+    /// `qty` shares at the quote, in dollars. A won price is turned into dollars at this observation's own rate, after the
+    /// quantity, and rounded once to a micro-dollar (half up). `None` is a value that is not known: no quote, no rate above
+    /// zero for a won price, or an amount out of range.
+    pub fn value_usd(&self, symbol: &str, qty: u64) -> Option<Decimal> {
+        let value = i128::from(qty).checked_mul(self.quote(symbol)?.price_usd.micros())?;
+        let micros = if is_won_symbol(symbol) {
+            let fx = self.fx_usd_krw.micros();
+            if fx <= 0 {
+                return None;
+            }
+            // floor(x + 1/2)
+            div_floor(value.checked_mul(2 * SCALE)?.checked_add(fx)?, 2 * fx)
+        } else {
+            value
+        };
+        Decimal::from_micros(micros).ok()
     }
 
     pub fn prev_close_of(&self, symbol: &str) -> Option<&PrevClose> {
@@ -282,6 +307,58 @@ mod tests {
         assert_ne!(a.hash().unwrap(), b.hash().unwrap());
         b.holdings[1].qty = 6;
         assert_ne!(a.holdings_hash().unwrap(), b.holdings_hash().unwrap());
+    }
+
+    #[test]
+    fn a_korean_code_has_a_digit_and_a_us_ticker_none() {
+        for s in ["005930", "0126Z0", "Q530036"] {
+            assert!(is_won_symbol(s), "{s}");
+        }
+        for s in ["SPY", "BRK.B", "BF-B"] {
+            assert!(!is_won_symbol(s), "{s}");
+        }
+    }
+
+    #[test]
+    fn a_won_quote_is_valued_in_dollars_at_the_rate_of_the_same_observation() {
+        let mut a = snapshot(
+            &[
+                ("0126Z0", 7, "10000"),
+                ("005930", 3, "70000"),
+                ("SPY", 2, "500.25"),
+            ],
+            "0",
+        );
+        // 210,000 / 1380.5 = 152.1187975…, 70,000 / 1380.5 = 50.7062658…
+        assert_eq!(a.value_usd("005930", 3), Some(d("152.118798")));
+        assert_eq!(a.value_usd("0126Z0", 7), Some(d("50.706266")));
+        assert_eq!(a.value_usd("SPY", 2), Some(d("1000.5")));
+        assert_eq!(a.value_usd("NONE", 1), None);
+        // rounded once, after the quantity: three times the rounded price would be 0.999999
+        a.fx_usd_krw = d("3");
+        a.quotes[0].price_usd = d("1");
+        assert_eq!(a.value_usd("0126Z0", 1), Some(d("0.333333")));
+        assert_eq!(a.value_usd("0126Z0", 3), Some(d("1")));
+        assert_eq!(a.value_usd("0126Z0", 2), Some(d("0.666667")));
+        // exactly half a micro-dollar goes up
+        a.fx_usd_krw = d("2000000");
+        assert_eq!(a.value_usd("0126Z0", 1), Some(d("0.000001")));
+    }
+
+    #[test]
+    fn a_won_value_without_a_usable_rate_is_unknown_and_a_dollar_value_does_not_need_one() {
+        let mut a = snapshot(&[("005930", 3, "70000"), ("SPY", 2, "500")], "0");
+        for fx in ["0", "-1380.5"] {
+            a.fx_usd_krw = d(fx);
+            assert_eq!(a.value_usd("005930", 3), None, "{fx}");
+            assert_eq!(a.value_usd("SPY", 2), Some(d("1000")), "{fx}");
+        }
+        // out of the range of an amount, and out of the range of the arithmetic
+        a.fx_usd_krw = d("0.000001");
+        assert_eq!(a.value_usd("005930", 1_000), None);
+        a.quotes[0].price_usd = d("1000000000000");
+        assert_eq!(a.value_usd("005930", u64::MAX), None);
+        assert_eq!(a.value_usd("SPY", u64::MAX), None);
     }
 
     #[test]

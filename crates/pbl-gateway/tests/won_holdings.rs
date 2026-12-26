@@ -1,0 +1,137 @@
+//! Issue #150: a Korean holding is quoted in won. The observation keeps the quote as the broker gave it, and every reader values
+//! it in dollars at the rate of the same observation. Every symbol, price and quantity here is made up.
+
+mod common;
+
+use common::*;
+use pbl_account::canon;
+use pbl_account::code::Code;
+use pbl_account::event::{Event, SnapshotEvent};
+use pbl_account::money::Decimal;
+use pbl_account::snapshot::Snapshot;
+use pbl_account::time::{Millis, TradingDate};
+use pbl_gateway::api;
+use pbl_gateway::schedule::CheckKind;
+use pbl_toss_fake::{QuoteTime, Scenario};
+use serde_json::Value;
+
+fn micros(v: &Value) -> i128 {
+    Decimal::parse(v.as_str().unwrap()).unwrap().micros()
+}
+
+fn position<'a>(account: &'a Value, symbol: &str) -> &'a Value {
+    account["positions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["symbol"] == symbol)
+        .unwrap()
+}
+
+/// The baseline account ($9050 in three US ETFs, $1000 in cash, 1380.50 won to the dollar) and two Korean holdings.
+async fn mixed_account() -> Harness {
+    let h = start(Scenario::baseline_fixed(T0)).await;
+    h.ctl.set_holding("005930", 3, "60000");
+    h.ctl.set_quote("005930", "70000", QuoteTime::Now);
+    h.ctl.set_holding("0126Z0", 7, "9000");
+    h.ctl.set_quote("0126Z0", "10000", QuoteTime::Now);
+    h.gw.propose_target(target_3()).unwrap();
+    h.past_first_reconcile_grace();
+    h
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn korean_holdings_are_added_in_dollars_and_the_rows_add_up_to_the_total() {
+    let h = mixed_account().await;
+    let r = h.check(CheckKind::Regular).await;
+    assert!(
+        r.codes.iter().all(|c| *c != Code::UnclassifiedResponse),
+        "{r:?}"
+    );
+    let a = api::account(&h.gw);
+
+    // 210,000 and 70,000 won at 1380.5
+    assert_eq!(position(&a, "005930")["valueUsd"], "152.118798");
+    assert_eq!(position(&a, "005930")["priceUsd"], "50.706266");
+    assert_eq!(position(&a, "0126Z0")["valueUsd"], "50.706266");
+    assert_eq!(position(&a, "0126Z0")["priceUsd"], "7.243752");
+    assert_eq!(position(&a, "SPY")["valueUsd"], "5000.00");
+    assert_eq!(position(&a, "SPY")["priceUsd"], "500.00");
+    assert_eq!(a["totalUsd"], "10252.825064");
+    let rows: i128 = a["positions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| micros(&p["valueUsd"]))
+        .sum();
+    assert_eq!(rows + micros(&a["cashUsd"]), micros(&a["totalUsd"]));
+    // the won total is the dollar total at the same rate: 10,050 x 1380.5 + 280,000, within a won
+    assert!((micros(&a["totalKrw"]) - 14_154_025_000_000).abs() < 1_000_000);
+    assert_eq!(a["curve"][0]["totalUsd"], a["totalUsd"]);
+
+    // outside the target: no part of the weights
+    assert_eq!(position(&a, "005930")["band"], "untracked");
+    assert_eq!(position(&a, "SPY")["weightPct"], 55.24);
+
+    // the ledger keeps the quote as the broker gave it
+    let core = h.gw.core.lock().unwrap();
+    let (_, s, _) = core.view.last_snapshot.as_ref().unwrap();
+    assert_eq!(s.quote("005930").unwrap().price_usd.to_string(), "70000");
+    assert_eq!(s.holding("005930").unwrap().avg_price_usd, None);
+}
+
+/// An observation as a gateway before the fix wrote it: the won price under `priceUsd`.
+const OLD: &str = r#"{"cash":{"krwBuyingPower":"0","usdBuyingPower":"100"},"commissionRate":"0.001","fxUsdKrw":"1250","holdings":[{"qty":2,"sellableQty":2,"symbol":"0126Z0"},{"avgPriceUsd":"480","qty":1,"sellableQty":1,"symbol":"SPY"}],"openOrders":[],"parts":{"cash":"2026-11-03T16:00:00.000Z","holdings":"2026-11-03T16:00:00.000Z","orders":"2026-11-03T16:00:00.000Z","quotes":"2026-11-03T16:00:00.000Z"},"prevClose":[],"quotes":[{"priceUsd":"10000","quoteAt":"2026-11-03T06:30:00.000Z","symbol":"0126Z0"},{"priceUsd":"500","quoteAt":"2026-11-03T16:00:00.000Z","symbol":"SPY"}],"session":{"closeAt":"2026-11-03T21:00:00.000Z","cutoffAt":null,"state":"OPEN"},"takenAt":"2026-11-03T16:00:00.000Z","tradingDate":"2026-11-03"}"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reopened_ledger_draws_the_old_days_at_their_own_rate() {
+    let h = start(Scenario::baseline_fixed(T0)).await;
+    let old: Snapshot = serde_json::from_str(OLD).unwrap();
+    // the format did not change: what is read is written back byte for byte, so the hash is the old one too
+    assert_eq!(String::from_utf8(canon::jcs(&old).unwrap()).unwrap(), OLD);
+    let event = Event::Snapshot(Box::new(SnapshotEvent {
+        snapshot_hash: canon::hex(&old.hash().unwrap()),
+        snapshot: old,
+    }));
+    h.gw.core
+        .lock()
+        .unwrap()
+        .commit(Millis(T0), &event)
+        .unwrap();
+
+    let h = h.restart();
+    let day = TradingDate::parse("2026-11-03").unwrap();
+    // 20,000 won at 1250 is $16, not $20,000
+    let total = h.gw.core.lock().unwrap().view.curve[&day];
+    assert_eq!(total.to_string(), "616");
+    let a = api::account(&h.gw);
+    assert_eq!(a["curve"][0]["totalUsd"], "616.00");
+    assert_eq!(a["totalUsd"], "616.00");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quote_whose_currency_is_not_its_markets_is_not_used() {
+    for (symbol, currency) in [("005930", "USD"), ("SPY", "KRW"), ("SPY", "EUR")] {
+        let h = mixed_account().await;
+        h.ctl.set_quote_currency(symbol, currency);
+        let r = h.check(CheckKind::Regular).await;
+        {
+            let core = h.gw.core.lock().unwrap();
+            let (_, s, _) = core.view.last_snapshot.as_ref().unwrap();
+            assert!(s.quote(symbol).is_none(), "{symbol} {currency}");
+            assert!(s.quote("QQQ").is_some());
+            assert!(core.view.curve.is_empty(), "no total, no point");
+            // a target symbol without a quote blocks the plan; one outside the target does not matter to it
+            assert_eq!(core.view.proposed_plans().count() == 0, symbol == "SPY");
+        }
+        assert_eq!(
+            r.codes.contains(&Code::StaleQuote),
+            symbol == "SPY",
+            "{r:?}"
+        );
+        let a = api::account(&h.gw);
+        assert_eq!(a["totalUsd"], "0.00");
+        assert_eq!(position(&a, symbol)["priceUsd"], "0.00");
+        assert_eq!(position(&a, symbol)["valueUsd"], "0.00");
+    }
+}
