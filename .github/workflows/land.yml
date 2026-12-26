@@ -309,7 +309,8 @@ jobs:
       - name: E2E (Playwright, synthetic fixture)
         env:
           SHARD: ${{ matrix.shard }}
-        run: npm run test:e2e -- --shard="$SHARD/5"
+          SHARDS: ${{ strategy.job-total }}
+        run: npm run test:e2e -- --shard="$SHARD/$SHARDS"
       - name: The checks left no file behind
         run: bash "$RUNNER_TEMP/land-ci.sh" clean
 

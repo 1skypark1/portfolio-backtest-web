@@ -97,6 +97,7 @@ test('data, engine and workflow changes, a conflict and an empty branch are refu
   for (const [files, said] of [
     [{ 'pipeline/run.py': 'x\n' }, /data or engine path/], [{ 'crates/pbl-engine/src/lib.rs': 'x\n' }, /data or engine path/],
     [{ '.github/workflows/ci.yml': 'x\n' }, /is a workflow/],
+    [{ 'crates/pbl-gateway/src/main.rs': '#[cfg(target_os = "macos")]\nfn a() {}\n' }, /macOS-only code/],
   ]) {
     const r = repo()
     r.commit(r.work, files)
@@ -193,6 +194,8 @@ test('land.yml: one landing at a time with a queue, a write token in the last jo
   assert.deepEqual(last.match(/\w+: write/g), ['contents: write', 'actions: write'])
   assert.doesNotMatch(workflow, /secrets\.|pull_request/)
   for (const job of ['plan', ...Object.keys(JOBS)]) assert.match(workflow, new RegExp(`^ {2}${job}:$`, 'm'))
+  // The shards divide by their own number, so none can be left out.
+  assert.match(workflow, /SHARDS: \$\{\{ strategy\.job-total \}\}[\s\S]*--shard="\$SHARD\/\$SHARDS"/)
   assert.match(last, /needs: \[plan, secrets, web, tools, rust, e2e\]/)
   const order = ['land: every chosen check passed', 'GH_TOKEN', '"$LAND_PUSH" != on', 'land-ci.sh" push', 'gh workflow run', '--force-with-lease'].map((x) => last.indexOf(x))
   assert.ok(order.every((at, i) => at > (order[i - 1] ?? -1)), `out of order: ${order}`)

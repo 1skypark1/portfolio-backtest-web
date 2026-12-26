@@ -37,14 +37,14 @@
 - `ops/release-check.sh`: 릴리스 태그를 설치하기 전에 경로와 상관없이 모두.
 - 외부인의 PR: [손으로 돌린다](#외부인의-pr).
 
-**빠지는 것:** 경로 지도가 두 검사를 고르지 않은 병합이 그 검사를 깨면 `develop`에서는 드러나지 않고 다음에 그 검사가 도는 병합이나 릴리스 전 확인에서야 보인다. 그 병합의 변경 탓이 아닌 실패(날짜에 기대는 시험, F71)도 같다. 깨끗한 설치 위의 실행은 릴리스 전 확인에만 남고, 이 Mac보다 느린 기계에서만 드러나던 타이밍 결함(F57, F60, F66)은 드러날 곳이 없다. F66에서 쓴 macOS 러너의 반복 재현도 쓰지 않는다.
+**빠지는 것:** 경로 지도가 두 검사를 고르지 않은 병합이 그 검사를 깨면 `develop`에서는 드러나지 않고 다음에 그 검사가 도는 병합이나 릴리스 전 확인에서야 보인다. 그 병합의 변경 탓이 아닌 실패(날짜에 기대는 시험, F71)도 같다. 깨끗한 설치 위의 실행은 릴리스 전 확인에만 남고, 이 Mac보다 느린 기계에서만 드러나던 타이밍 결함(F57, F60, F66)은 GitHub에서 병합할 때만 드러날 수 있다. F66에서 쓴 macOS 러너의 반복 재현도 쓰지 않는다.
 
 ## GitHub에서 병합
 
 `git push origin HEAD:refs/heads/land/<이름>`으로 올리면 `land.yml`이 최신 `develop`을 합치고, 그 결과에서 바꾼 경로가 필요로 하는 검사를 돌리고, 모두 통과하면 `develop`에 올린다([ADR 0008](../adr/0008-land-from-github.md)). Mac을 쓰지 않으므로 클라우드 세션도 끝까지 병합한다. 검토와 기록은 `ops/land.sh`로 병합할 때와 같이 먼저 끝낸다.
 
 - **스위치:** 저장소 변수 `LAND_PUSH`가 `on`일 때만 `develop`에 올린다. 아니면 검사만 하고 그렇게 알린다. 켜려면 규칙 `develop: pull request`에 GitHub Actions 예외도 있어야 한다. 둘 다 소유자 승인 항목이다. 꺼져 있는 동안은 `ops/land.sh`로 병합한다.
-- **받지 않는 것:** 데이터·엔진 경로(`data_path`, `check:data`가 필요하다)와 `.github/workflows/`(GitHub의 토큰이 올릴 수 없다). 첫 job이 거부하고, `ops/land.sh`로 병합한다.
+- **받지 않는 것:** 데이터·엔진 경로(`data_path`, `check:data`가 필요하다), `.github/workflows/`(GitHub의 토큰이 올릴 수 없다), macOS 전용 코드가 든 Rust 파일(Linux에서는 컴파일되지 않는다). 첫 job이 거부하고, `ops/land.sh`로 병합한다.
 - **검사:** 지도는 `develop`의 `ops/paths.sh`다. `secrets`는 늘 돈다. Rust 시험과 e2e(다섯 조각)까지 모두 Linux에서 돌고, e2e는 한글 줄바꿈이 맞도록 Pretendard 글꼴을 깐다. macOS에서만 드러나는 실패는 보지 못한다. `ops/land-judge.mjs`는 골라진 검사가 성공이 아니면(실패, 취소, 러너를 받지 못함) 멈춘다.
 - **순서:** 한 번에 하나이고 나머지는 차례를 기다린다(`queue: max`). 도는 사이 `ops/land.sh`가 `develop`을 옮기면 올리지 않는다. 그 실행의 job을 모두 다시 돌린다(`gh run rerun <id>`).
 - **병합 뒤:** `land/` 브랜치를 지우고 `develop`의 CI를 시작시킨다. 원본 체크아웃은 다음 `ops/land.sh`나 `ops/original-checkout.sh pull`이 맞춘다.

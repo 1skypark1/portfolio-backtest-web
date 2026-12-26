@@ -45,6 +45,12 @@ plan() {
     [ -n "$f" ] || continue
     if data_path "$f"; then die "$f is a data or engine path, which needs check:data: land this branch on the owner's Mac with ops/land.sh"; fi
     case "$f" in .github/workflows/*) die "$f is a workflow, which GitHub's own token may not push: land this branch on the owner's Mac with ops/land.sh" ;; esac
+    # Linux compiles none of the code behind this condition, so nothing here would see it broken.
+    case "$f" in crates/*.rs)
+      if { git show "$base:$f" || true; git show "HEAD:$f" || true; } 2>/dev/null | grep -c 'target_os = "macos"' >/dev/null; then
+        die "$f holds macOS-only code, which these Linux checks do not compile: land this branch on the owner's Mac with ops/land.sh"
+      fi ;;
+    esac
     need="$need $(ci_checks "$f")"
   done <<< "$files"
   for name in $need; do
