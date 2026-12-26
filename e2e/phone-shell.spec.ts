@@ -222,6 +222,6 @@ test('keeps the settings button of the lab and forecast displays from 768', asyn
   await page.setViewportSize({ width: 1024, height: 900 })
   for (const at of ['lab', 'forecast']) {
     await page.goto(`/#/${at}`)
-    await expect(page.locator('[data-testid="open-settings-phone"]:visible')).toHaveCount(1)
+    await expect(page.getByRole('button', { name: '설정 열기' })).toBeVisible()
   }
 })

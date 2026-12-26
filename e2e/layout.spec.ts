@@ -193,6 +193,8 @@ test.describe('touch targets on a phone', () => {
     await open(page)
     // The lab's own press areas are in phone-lab-past.spec.ts; the settings window is part of the shell too.
     await page.getByTestId('tab-home').click()
+    // There is no gateway here, and the menu closes when the error screen arrives: open it after that.
+    await expect(page.getByTestId('retry')).toBeVisible()
     await page.getByTestId('phone-menu-open').click()
     await page.getByTestId('phone-menu-settings').getByRole('button').click()
     await expect(page.getByTestId('settings')).toBeVisible()
