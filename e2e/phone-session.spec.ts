@@ -174,19 +174,18 @@ test('the menu retries with its button, and a return to the app reads again', as
   await expect(row(page, 'phone-menu-halt')).toBeVisible()
 })
 
-test('when the status goes away under an open sheet, the focus goes to the menu button', async ({ page }) => {
+test('a status that cannot be read after an answer leaves the open sheet and the focus in it', async ({ page }) => {
   const gw = freshGateway()
   await open(page, gw, '#/market')
   await menuButton(page).click()
   await row(page, 'phone-menu-target').click()
   await page.getByTestId('target-cancel').click()
   await page.waitForTimeout(100)
-  // Another call of the open sheets reads the status again and it fails without keeping the session.
   gw.force.set('GET /api/v1/status', { status: 500 })
   await page.getByTestId('target-cancel-confirm').click()
   await expect(page.getByTestId('cancel-accepted')).toBeVisible()
-  await expect(page.getByTestId('phone-menu')).toBeHidden()
-  await expect(menuButton(page)).toBeFocused()
+  await expect(page.getByTestId('target-sheet')).toBeVisible()
+  await expect(page.getByTestId('target-open')).toBeFocused()
 })
 
 test('reads the status once for each tab change, for the menu and the warning line together', async ({ page }) => {

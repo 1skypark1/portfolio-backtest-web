@@ -77,6 +77,8 @@ test('says so when a halt from another tab was taken and the status cannot be re
   await page.getByTestId('phone-menu-halt').getByRole('button').click()
   gw.force.set('GET /api/v1/status', { status: 500 })
   await page.getByTestId('halt-confirm').click()
+  await expect(page.getByTestId('halt-sheet')).toContainText('정지 요청은 받아들여졌습니다. 상태를 다시 읽지 못했습니다')
+  await page.keyboard.press('Escape')
   await expect(page.getByTestId('halt-accepted')).toContainText('주문 정지 요청은 받아들여졌습니다')
 })
 
@@ -155,7 +157,7 @@ test('a rebalance notification shows the orders, and the log address still opens
   await expect(page.getByTestId('tab-home')).toHaveAttribute('aria-current', 'page')
   await (await menuRow(page, 'phone-menu-log')).click()
   await expect(page.getByTestId('log')).toBeVisible()
-  await expect.poll(() => focused(page)).toBe('log-back')
+  await expect(page.getByTestId('phone-head').getByRole('heading', { name: '기록' })).toBeFocused()
   await page.goto('/#/log')
   await page.reload()
   await expect(page.getByTestId('log')).toBeVisible()

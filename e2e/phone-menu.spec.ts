@@ -156,7 +156,7 @@ test('halting asks once more, says what stays and where it resumes, and then sho
   await expect(sheet).toBeHidden()
   const halted = page.getByTestId('menu-halted')
   await expect(halted).toContainText('정지한 쪽: 폰')
-  await expect(halted).toContainText('OWNER_HALT')
+  await expect(halted).toContainText('폰이나 Mac에서 정지함')
   await expect.poll(() => focused(page)).toBe('menu-halted')
   await expect(page.getByTestId('phone-menu-halt')).toHaveCount(0)
   expect(callsTo(gw, 'POST', '/api/v1/halt')).toHaveLength(1)
@@ -183,7 +183,9 @@ test('a halt that fails says so and stays in the question', async ({ page }) => 
   await openMenu(page)
   await row(page, 'phone-menu-halt').click()
   await page.getByTestId('halt-confirm').click()
-  await expect(page.getByTestId('halt-sheet').getByTestId('action-error')).toBeVisible()
+  await expect(menu(page).getByTestId('halt-failed')).toBeVisible()
+  await expect(page.getByTestId('halt-sheet')).toBeVisible()
+  await expect(page.getByTestId('halt-confirm')).toHaveText('지금 정지')
 })
 
 test('a waiting target change is on the home, and is cancelled or kept from its sheet', async ({ page }) => {
@@ -372,23 +374,24 @@ for (const [name, answer, says] of [
   })
 }
 
-test('a halt that was accepted while the status cannot be read closes the menu and says so', async ({ page }) => {
+test('a halt that was accepted while the status cannot be read is said after the menu is closed too', async ({ page }) => {
   const gw = freshGateway()
   await open(page, gw)
   await openMenu(page)
   await row(page, 'phone-menu-halt').click()
   gw.force.set('GET /api/v1/status', { status: 500 })
   await page.getByTestId('halt-confirm').click()
-  await expect(page.getByTestId('halt-accepted')).toContainText('정지 요청은 받아들여졌습니다')
-  await expect(menu(page)).toBeHidden()
-  await expect(page.getByTestId('halt-sheet')).toHaveCount(0)
-  await expect(page.getByTestId('gateway-error')).toBeVisible()
-  await expect.poll(() => focused(page)).toBe('retry')
-  gw.force.clear()
-  await page.keyboard.press('Enter')
-  await expect(page.getByTestId('home-status')).toContainText('주문 정지됨')
-  await expect(page.getByTestId('halt-accepted')).toHaveCount(0)
+  await expect(page.getByTestId('halt-sheet')).toContainText('정지 요청은 받아들여졌습니다. 상태를 다시 읽지 못했습니다')
+  await closeButton(page).click()
   await expect.poll(() => focused(page)).toBe('phone-menu-open')
+  const card = page.getByTestId('home-status')
+  await expect(card).toContainText('정지 요청은 받아들여졌습니다.')
+  await expect(card).not.toContainText('할 일 없음')
+  gw.force.clear()
+  await card.getByTestId('retry').focus()
+  await page.keyboard.press('Enter')
+  await expect(card).toContainText('주문 정지됨')
+  await expect(page.getByTestId('halt-accepted')).toHaveCount(0)
 })
 
 const warning = (page: Page) => page.getByTestId('phone-warning')
@@ -458,9 +461,10 @@ for (const width of [320, 390, 402]) {
     await row(page, 'phone-menu-halt').click()
     gw.force.set('GET /api/v1/status', { status: 500 })
     await page.getByTestId('halt-confirm').click()
-    await expect(page.getByTestId('halt-accepted')).toBeVisible()
+    await expect(page.getByTestId('accepted-retry')).toBeVisible()
     expect(await overflowOffenders(page), 'accepted halt').toEqual([])
-    expect(await retrySize(), 'accepted halt').toEqual([true, true])
+    const again = await page.getByTestId('accepted-retry').evaluate((el) => [el.getBoundingClientRect().height >= 43.5, el.getBoundingClientRect().width >= 43.5])
+    expect(again, 'accepted halt').toEqual([true, true])
   })
 }
 
@@ -522,7 +526,7 @@ for (const [id, screen] of SCREENS) {
   })
 }
 
-test('a cancel that was accepted while the status cannot be read says so', async ({ page }) => {
+test('a cancel that was accepted while the status cannot be read says so and keeps the sheet', async ({ page }) => {
   const gw = freshGateway()
   await open(page, gw)
   await openMenu(page)
@@ -531,16 +535,17 @@ test('a cancel that was accepted while the status cannot be read says so', async
   await page.waitForTimeout(100)
   gw.force.set('GET /api/v1/status', { status: 500 })
   await page.getByTestId('target-cancel-confirm').click()
-  await expect(page.getByTestId('cancel-accepted')).toContainText('목표 변경 취소 요청은 받아들여졌습니다')
-  await expect(menu(page)).toBeHidden()
-  await expect(page.getByTestId('target-sheet')).toHaveCount(0)
-  await expect.poll(() => focused(page)).toBe('retry')
+  await expect(menu(page).getByTestId('cancel-accepted')).toContainText('목표 변경 취소 요청은 받아들여졌습니다')
+  await expect(page.getByTestId('target-sheet')).toBeVisible()
+  await expect.poll(() => focused(page)).toBe('target-open')
   expect(callsTo(gw, 'DELETE', '/api/v1/target/pending')).toHaveLength(1)
-  gw.force.clear()
-  await page.keyboard.press('Enter')
-  await expect(page.getByTestId('home-total')).toBeVisible()
-  await expect(page.getByTestId('cancel-accepted')).toHaveCount(0)
+  await closeButton(page).click()
   await expect.poll(() => focused(page)).toBe('phone-menu-open')
+  await expect(page.getByTestId('cancel-accepted')).toBeInViewport()
+  gw.force.clear()
+  await comeBack(page)
+  await expect(page.getByTestId('cancel-accepted')).toHaveCount(0)
+  await expect(page.getByTestId('home-total')).toBeVisible()
 })
 
 for (const width of [320, 390, 402]) {
@@ -637,7 +642,7 @@ test('a changed target asks before it is thrown away, an unchanged one does not'
   await back(page).click()
   await page.getByTestId('discard-confirm').click()
   await expect.poll(() => focused(page)).toBe('target-open')
-  expect(callsTo(gw, 'PUT', '/api/v1/target')).toHaveLength(0)
+  expect(callsTo(gw, 'POST', '/api/v1/target')).toHaveLength(0)
 })
 
 test('a new answer of the target outweighs an older status that still says a change waits (#168)', async ({ page }) => {
@@ -650,12 +655,13 @@ test('a new answer of the target outweighs an older status that still says a cha
   await expect(page.getByTestId('target-pending')).toHaveCount(0)
 })
 
-test('the halted card says the reason in words, with the code beside them', async ({ page }) => {
+test('the halted card says the reason in words, without the code', async ({ page }) => {
   const gw = freshGateway()
   setHalted(gw)
   await open(page, gw)
   await openMenu(page)
-  await expect(page.getByTestId('menu-halted')).toContainText('폰이나 Mac에서 정지함 OWNER_HALT')
+  await expect(page.getByTestId('menu-halted')).toContainText('폰이나 Mac에서 정지함')
+  await expect(page.getByTestId('menu-halted')).not.toContainText('OWNER_HALT')
 })
 
 /** Holds the answers of one call until all are let go; from then on the call answers as usual. */
@@ -674,7 +680,7 @@ async function hold(page: Page, pattern: string, method: string) {
   return { count: () => waiting.length, all }
 }
 
-test('while a halt is being sent nothing closes the sheet', async ({ page }) => {
+test('while a halt is being sent the question takes no second press, and the sheet can be left', async ({ page }) => {
   const gw = freshGateway()
   await open(page, gw)
   const halts = await hold(page, '**/api/v1/halt', 'POST')
@@ -682,18 +688,16 @@ test('while a halt is being sent nothing closes the sheet', async ({ page }) => 
   await row(page, 'phone-menu-halt').click()
   await page.getByTestId('halt-confirm').click()
   await expect.poll(halts.count).toBe(1)
-  await expect(closeButton(page)).toHaveAttribute('aria-disabled', 'true')
-  await closeButton(page).click({ force: true })
-  await back(page).click({ force: true })
+  await expect(page.getByTestId('halt-confirm')).toHaveAttribute('aria-disabled', 'true')
+  await page.getByTestId('halt-confirm').click({ force: true })
+  await page.getByTestId('halt-confirm').click({ force: true })
+  expect(halts.count()).toBe(1)
   await page.keyboard.press('Escape')
-  await page.keyboard.press('Escape')
-  await page.mouse.click(10, 10)
-  await expect(page.getByTestId('halt-sheet')).toBeVisible()
-  await expect(page.getByTestId('halt-confirm')).toBeDisabled()
-  halts.all()
-  await expect(page.getByTestId('menu-halted')).toBeVisible()
-  await closeButton(page).click()
   await expect(menu(page)).toBeHidden()
+  await expect.poll(() => focused(page)).toBe('phone-menu-open')
+  halts.all()
+  await openMenu(page)
+  await expect(page.getByTestId('menu-halted')).toBeVisible()
 })
 
 test('a status that answers after the settings were opened changes neither the screen nor the focus', async ({ page }) => {
@@ -738,7 +742,8 @@ test('an accepted halt is still said on the home after the tab changes, until a 
   await row(page, 'phone-menu-halt').click()
   gw.force.set('GET /api/v1/status', { status: 500 })
   await page.getByTestId('halt-confirm').click()
-  await expect(page.getByTestId('halt-accepted')).toBeVisible()
+  await expect(page.getByTestId('halt-sheet')).toContainText('정지 요청은 받아들여졌습니다')
+  await closeButton(page).click()
   await warning(page).click()
   await expect(page.getByTestId('gateway-error')).toBeVisible()
   await expect(page.getByTestId('halt-accepted')).toContainText('정지 요청은 받아들여졌습니다')

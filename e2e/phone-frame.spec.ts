@@ -113,6 +113,8 @@ test('puts the accepted-halt line under the head and the warning line, below the
   await page.getByTestId('phone-menu-halt').getByRole('button').click()
   gw.force.set('GET /api/v1/status', { status: 500 })
   await page.getByTestId('halt-confirm').click()
+  await expect(page.getByTestId('halt-sheet')).toContainText('정지 요청은 받아들여졌습니다')
+  await page.keyboard.press('Escape')
   const box = async (id: string) => (await page.getByTestId(id).boundingBox())!
   await expect(page.getByTestId('halt-accepted')).toBeVisible()
   await expect(page.getByTestId('phone-warning')).toContainText('주문 정지됨')
