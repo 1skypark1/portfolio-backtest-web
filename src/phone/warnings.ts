@@ -17,12 +17,12 @@ export function warningsFrom(status: Status, plan: Plan | null, account: Account
   return out
 }
 
-// What is known, shared by everything that reads the account on a phone: the line's own reads, what the home read, a halt
-// made in 내 메뉴 and the end of a session. Outside React: the line is not drawn on home, and a read that fails after
-// coming back must not forget a halt it knew.
+// What is known, shared by everything that reads the account on a phone: the menu's status and what is read beside it,
+// what the home read, a halt made in 내 메뉴 and the end of a session. Outside React: the line is not drawn on home, and
+// a read that fails after coming back must not forget a halt it knew.
 const KINDS = ['halted', 'short', 'stale'] as const
 let known: readonly WarningKind[] = []
-/** Counts what was said by something other than the line's read, so an older read cannot take it back. */
+/** Counts what was said by something other than `applyRead`, so an older read cannot take it back. */
 let said = 0
 const saidAt: Partial<Record<WarningKind, number>> = {}
 const listeners = new Set<() => void>()
@@ -68,17 +68,19 @@ const attempt = <T>(read: Promise<T>): Promise<Read<T>> =>
     (error: unknown) => ({ ok: false, ended: noSession(error) }) as const,
   )
 
-/** The status is read first, so without a session nothing else is asked. `known` is what the last read said. */
+/**
+ * What the line says beside a status already read (the menu's, useMenuSession.ts), so it is not read twice. `known` is
+ * what the last read said.
+ */
 export async function readWarnings(
-  gateway: Pick<Gateway, 'getStatus' | 'getPlansCurrent' | 'getAccount'>,
+  gateway: Pick<Gateway, 'getPlansCurrent' | 'getAccount'>,
+  status: Status,
   signal?: AbortSignal,
   known: readonly WarningKind[] = [],
 ): Promise<readonly WarningKind[]> {
-  const status = await attempt(gateway.getStatus(signal))
-  if (!status.ok) return status.ended ? [] : known
   const [plan, account] = await Promise.all([attempt(gateway.getPlansCurrent(signal)), attempt(gateway.getAccount(signal))])
   if ((!plan.ok && plan.ended) || (!account.ok && account.ended)) return []
-  const now = warningsFrom(status.value, plan.ok ? plan.value : null, account.ok ? account.value : null)
+  const now = warningsFrom(status, plan.ok ? plan.value : null, account.ok ? account.value : null)
   const kept = known.filter((w) => (w === 'short' && !plan.ok) || (w === 'stale' && !account.ok))
   return KINDS.filter((w) => now.includes(w) || kept.includes(w))
 }

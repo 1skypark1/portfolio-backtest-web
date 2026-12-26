@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MarketSeries } from '../../lib/market'
-import { axisBounds, isRateSeries, levelText, tableRows } from './marketChartData'
+import { axisBounds, isRateSeries, levelText, tableRows, axisUnit } from './marketChartData'
 
 const series = (over: Partial<MarketSeries> = {}): MarketSeries => ({
   id: 'X', name: 'X', group: '지수', currency: 'USD', kind: 'price', annualizationDays: 252,
@@ -49,4 +49,20 @@ describe('tableRows', () => {
   })
   it('writes rates with a percent sign', () => expect(tableRows(['2024-01-02'], [4.5], true)).toEqual([['2024-01-02', '4.50%']]))
   it('is empty for no closes', () => expect(tableRows([], [], false)).toEqual([]))
+})
+
+describe('the unit of the phone detail axis', () => {
+  const asset = (group: string, currency: string, kind = 'price') => ({ group, currency, kind }) as Parameters<typeof axisUnit>[0]
+
+  it('writes dollars for what is priced in dollars', () => {
+    for (const group of ['원자재', '가상자산', 'ETF', '미국 주식']) expect(axisUnit(asset(group, 'USD'))).toBe('USD')
+  })
+
+  it('writes plain numbers for indexes, exchange rates and won, and percent for rates', () => {
+    expect(axisUnit(asset('지수', 'USD'))).toBe('number')
+    expect(axisUnit(asset('환율', 'USD'))).toBe('number')
+    expect(axisUnit(asset('환율', 'KRW'))).toBe('number')
+    expect(axisUnit(asset('지수', 'KRW'))).toBe('number')
+    expect(axisUnit(asset('금리', 'USD', 'rate'))).toBe('rate')
+  })
 })

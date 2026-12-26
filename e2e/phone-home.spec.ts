@@ -183,7 +183,7 @@ test('a skip refused because the plan changed does not leave the confirmation op
   await expect(page.getByTestId('skip-error')).toHaveCount(0)
 })
 
-test('a halt: inverted, not red, with who, when, the codes and when the values were read', async ({ page }) => {
+test('a halt: a red card, with who, when, the codes and when the values were read', async ({ page }) => {
   const gw = freshGateway()
   setHalted(gw)
   await open(page, gw)
@@ -198,8 +198,9 @@ test('a halt: inverted, not red, with who, when, the codes and when the values w
   await page.keyboard.press('Escape')
   await expect(card.getByRole('button', { name: '정지 사유 코드 설명' })).toBeFocused()
   await expect(page.getByTestId('home-asof')).toContainText('마지막으로 읽은 값')
-  const colors = await page.locator('.phome__head').evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(document.documentElement).getPropertyValue('--ink').trim()])
-  expect(colors[0]).toBe('rgb(0, 0, 0)')
+  // The danger wash, the title in the danger red, and the words beside the colour.
+  await expect(card).toHaveCSS('background-color', 'rgb(255, 236, 235)')
+  await expect(card.locator('.phome__title')).toHaveCSS('color', 'rgb(201, 0, 20)')
   await page.getByTestId('plan-open').click()
   await expect(page.getByTestId('skip-button')).toHaveCount(0)
 })
@@ -287,14 +288,39 @@ test('the trend reads a date and an amount under the finger and from the keys, a
   await scrub.scrollIntoViewIfNeeded()
   const box = (await scrub.boundingBox())!
   await page.mouse.click(box.x + 1, box.y + box.height / 2)
-  // The two ends of the trend are short Korean dates; a reading keeps the whole date.
-  await expect(page.getByTestId('curve').locator('figcaption span')).toHaveText(['1월 3일', '입출금 포함', '1월 5일'])
+  // Three short Korean dates stand under the trend and three or more amounts beside it, without a press; a reading keeps
+  // the whole date.
+  await expect(page.getByTestId('curve').locator('figcaption span')).toHaveText(['1월 3일', '1월 4일', '1월 5일'])
+  const amounts = page.getByTestId('curve').locator('.trend__values span')
+  expect(await amounts.count()).toBeGreaterThanOrEqual(3)
+  for (const amount of await amounts.allTextContents()) expect(amount).toMatch(/^\$\d+(\.\d+)?K?$/)
+  await expect(page.getByTestId('curve')).toContainText('입출금 포함')
   await expect(page.getByTestId('curve-reading')).toHaveText('2000-01-03 · $100.00')
   await scrub.focus()
   await page.keyboard.press('ArrowRight')
   await expect(page.getByTestId('curve-reading')).toHaveText('2000-01-04 · $150.00')
   await expect(page.getByTestId('home')).not.toContainText('수익')
 })
+
+for (const [size, shown] of [['100%', 3], ['200%', 2]] as const) {
+  test(`the dates under the trend are those there is room for at 320 with ${size} text`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 })
+    const gw = quiet()
+    gw.account.curve = [
+      { date: '1999-06-20', totalUsd: '12000.00' },
+      { date: '1999-09-28', totalUsd: '12500.00' },
+      { date: '2000-01-05', totalUsd: '13250.00' },
+    ]
+    await open(page, gw)
+    await page.addStyleTag({ content: `html { font-size: ${size} }` })
+    const words = page.getByTestId('curve').locator('figcaption span')
+    // Seen words, so that one hidden by mistake is not counted. The ends always stay.
+    await expect.poll(() => words.evaluateAll((all) => all.filter((el) => getComputedStyle(el).visibility === 'visible').map((el) => el.textContent))).toEqual(shown === 3 ? ['1999.06', '1999.09', '2000.01'] : ['1999.06', '2000.01'])
+    // None of them runs off the side.
+    for (const word of await words.filter({ visible: true }).all()) expect(await word.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(320)
+    await expect(page.getByTestId('curve').locator('.trend__values span').filter({ hasText: /^\$12\.5K$/ })).toHaveCount(1)
+  })
+}
 
 for (const width of [320, 390, 402]) {
   test(`the home does not overflow sideways and every press area is 44px at ${width}`, async ({ page }) => {

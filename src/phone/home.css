@@ -11,7 +11,7 @@
   /* The menu button sits over the top right corner. */
   .phome__total {
     min-height: 44px;
-    padding: 8px 52px 6px 4px;
+    padding: 0 52px 6px 4px;
   }
 
   .phome__line {
@@ -19,11 +19,12 @@
     font-size: var(--text-sm);
   }
 
-  /* Beside the won amount, on its line. */
+  /* Beside the won amount, on its line. With no room there it goes down as one piece, and wraps only when it is wider
+     than the screen: at a large text size, or while it says that it is being read again. */
   .phome__read {
-    margin-left: var(--space-2);
+    display: inline-block;
+    max-width: 100%;
     font-size: var(--text-sm);
-    white-space: nowrap;
   }
 
   .phome__krw {
@@ -31,7 +32,8 @@
     align-items: center;
     gap: 8px;
     min-height: 44px;
-    margin: -6px 0 -8px;
+    /* The gap to the read time is the button's: a time that goes down to its own line starts at the edge. */
+    margin: -6px var(--space-2) -8px 0;
     padding: 0;
     border: 0;
     background: none;
@@ -62,53 +64,13 @@
     overflow: hidden;
   }
 
-  /* The inks of the page, for what stands on the halted card with a surface of its own. */
-  .phome {
-    --box-ink-2: var(--ink-2);
-    --box-ink-3: var(--ink-3);
-    --box-warning: var(--status-warning);
-    --box-good: var(--status-good);
-    --box-up: var(--up);
-    --box-down: var(--down);
-    --box-rule: var(--rule);
-  }
-
-  /* A halt is inverted ink (red means a rising price). */
-  .phome__state[data-state='halted'],
-  .phome__state[data-state='halted'] .phome__head {
-    background: var(--ink);
-    color: var(--inverse-ink);
-    --ink-2: color-mix(in srgb, var(--inverse-ink) 70%, var(--ink));
-    --ink-3: var(--ink-2);
-  }
-
-  /* The status and price colours of the other theme read on the inverted card. */
   .phome__state[data-state='halted'] {
-    --status-warning: var(--inverse-warning);
-    --status-good: var(--inverse-good);
-    --up: var(--inverse-up);
-    --down: var(--inverse-down);
-    --rule: color-mix(in srgb, var(--inverse-ink) 20%, transparent);
+    background: var(--danger-wash);
+    --rule: color-mix(in srgb, var(--ink) 12%, transparent);
   }
 
-  /* A box on the card, the "?" explanation among them, keeps its own surface and inks, not the card's. */
-  .phome__state[data-state='halted'] :is(.acct-error, .acct-notice, .tip__pop) {
-    --ink-2: var(--box-ink-2);
-    --ink-3: var(--box-ink-3);
-    --status-warning: var(--box-warning);
-    --status-good: var(--box-good);
-    --up: var(--box-up);
-    --down: var(--box-down);
-    --rule: var(--box-rule);
-  }
-
-  .phome__state[data-state='halted'] :is(.acct-error, .acct-notice) {
-    background: var(--panel);
-    color: var(--ink);
-  }
-
-  .phome__state[data-state='halted'] :is(.acct-error, .acct-notice) .btn {
-    color: var(--ink);
+  .phome__state[data-state='halted'] .phome__title {
+    color: var(--danger);
   }
 
   .phome__state[data-state='short'],
@@ -139,10 +101,6 @@
     outline-offset: -3px;
   }
 
-  .phome__state[data-state='halted'] :focus-visible:not(:is(.acct-error, .acct-notice, .tip__pop) *) {
-    outline-color: var(--inverse-ink);
-  }
-
   .phome__glyph {
     flex: none;
     width: 40px;
@@ -158,7 +116,10 @@
     background: var(--good-fill);
   }
 
-  .phome__state[data-state='halted'] .phome__glyph,
+  .phome__state[data-state='halted'] .phome__glyph {
+    background: var(--danger-fill);
+  }
+
   .phome__state[data-state='unknown'] .phome__glyph,
   .phome__state[data-state='executing'] .phome__glyph {
     background: var(--quiet-fill);
@@ -267,7 +228,7 @@
 
   .phome__symbol,
   .phome__qty {
-    font-size: 1.1875rem;
+    font-size: var(--text-md);
     font-weight: 700;
   }
 
@@ -438,63 +399,9 @@
     font-weight: 700;
   }
 
-  .phome__curve {
-    margin: 0;
-  }
-
   .phome__trend {
     min-width: 0;
     padding: 0 4px;
-  }
-
-  /* The day and the amount appear while the line is being read. */
-  .phome__reading {
-    margin: var(--space-1) 0;
-    font-size: var(--text-sm);
-    font-variant-numeric: tabular-nums;
-    font-weight: 600;
-    text-align: center;
-  }
-
-  .phome__reading[data-picked='false'] {
-    visibility: hidden;
-  }
-
-  .phome__trend .curve__svg {
-    display: block;
-    width: 100%;
-    height: 120px;
-    background: none;
-  }
-
-  .phome__trend .curve__line {
-    stroke: var(--ink-2);
-    stroke-width: 2.4;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-
-  .phome__trend .curve__dot {
-    fill: var(--ink-2);
-  }
-
-  .phome__trend .curve__caption {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--space-2);
-    font-size: var(--text-xs);
-    color: var(--ink-2);
-  }
-
-  /* A finger reads sideways; an up or down swipe still scrolls the page. */
-  .phome__scrub {
-    touch-action: pan-y;
-    cursor: crosshair;
-  }
-
-  .phome__cursor {
-    stroke: var(--ink-3);
-    stroke-width: 1;
   }
 
   .phome__plan,

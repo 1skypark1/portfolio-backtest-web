@@ -26,7 +26,7 @@ export interface TooltipRow {
 }
 
 /** One readout: the value is the strong element, the series name is secondary, and the key is a short line. */
-export function tooltipRows(title: string, rows: readonly TooltipRow[], theme: ChartTheme): string {
+export function tooltipRows(title: string, rows: readonly TooltipRow[], theme: ChartTheme, fontSize = 12): string {
   const body = rows
     .map(
       (row) =>
@@ -37,7 +37,7 @@ export function tooltipRows(title: string, rows: readonly TooltipRow[], theme: C
         `</div>`,
     )
     .join('')
-  return `<div style="font-size:12px;line-height:1.4"><div style="color:${theme.textMuted};font-variant-numeric:tabular-nums">${escapeHtml(title)}</div>${body}</div>`
+  return `<div style="font-size:${fontSize}px;line-height:1.4"><div style="color:${theme.textMuted};font-variant-numeric:tabular-nums">${escapeHtml(title)}</div>${body}</div>`
 }
 
 export function baseOption(theme: ChartTheme): EChartsOption {

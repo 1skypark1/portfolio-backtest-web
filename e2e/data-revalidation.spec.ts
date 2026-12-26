@@ -180,9 +180,21 @@ for (const width of [402, 768, 1024, 1440]) {
 
       await (phone ? page.getByTestId('phone-market-row-KOSPI').getByRole('button') : page.getByTestId('market-open-KOSPI')).click()
       const chart = page.getByTestId('market-detail-chart')
-      // The year's chip as a finger presses it: in a phone's sheet the radio inside it is not a place to click.
-      await chart.locator('label', { hasText: '2022' }).click()
-      await expect(chart.getByTestId('zoom-reset')).toBeVisible()
+      // A phone's graph has no zoom: what it keeps is the day being read, here the first one.
+      const scrub = page.getByTestId('market-trend-scrub')
+      const reading = page.getByTestId('market-trend-reading')
+      let read = ''
+      let days = 0
+      if (phone) {
+        await scrub.focus()
+        await page.keyboard.press('Home')
+        read = (await reading.textContent())!
+        days = Number(await scrub.getAttribute('aria-valuemax'))
+      } else {
+        // The year's chip as a finger presses it: in a phone's sheet the radio inside it is not a place to click.
+        await chart.locator('label', { hasText: '2022' }).click()
+        await expect(chart.getByTestId('zoom-reset')).toBeVisible()
+      }
 
       // Changed bytes with the same generation must be ignored.
       sp500.levels[2] = 6000
@@ -203,8 +215,13 @@ for (const width of [402, 768, 1024, 1440]) {
       await shows('6,123.45', '+4.11%')
       await expect(phone ? page.getByTestId('market-summary-asof') : row).toContainText('2025-03-10')
       await expect(page.getByTestId('market-period-YTD')).toBeChecked()
-      await expect(chart.getByRole('radio', { name: '2022' })).toBeChecked()
-      await expect(chart.getByTestId('zoom-reset')).toBeVisible()
+      if (phone) {
+        await expect(reading).toHaveText(read)
+        await expect(scrub).toHaveAttribute('aria-valuemax', String(days + 1))
+      } else {
+        await expect(chart.getByRole('radio', { name: '2022' })).toBeChecked()
+        await expect(chart.getByTestId('zoom-reset')).toBeVisible()
+      }
       await expect(warning(page)).toHaveCount(1)
       await expect(warning(page)).toContainText('서버 데이터가 5일 전 것입니다')
       await expect(page.getByText('생성 시각이 3일을 넘게 지났습니다.', { exact: false })).toHaveCount(0)
@@ -239,8 +256,11 @@ for (const width of [402, 768, 1024, 1440]) {
       await nextCheck(page)
       await foreground(page)
       await shows('6,300', '+7.11%')
-      await expect(chart.getByRole('radio', { name: '2022' })).toBeChecked()
-      await expect(chart.getByTestId('zoom-reset')).toBeVisible()
+      if (phone) await expect(reading).toHaveText(read)
+      else {
+        await expect(chart.getByRole('radio', { name: '2022' })).toBeChecked()
+        await expect(chart.getByTestId('zoom-reset')).toBeVisible()
+      }
       await expect(warning(page)).toHaveCount(0)
       expect(reads).toBe(6)
       if (phone) await page.keyboard.press('Escape')
