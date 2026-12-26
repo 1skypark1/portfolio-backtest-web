@@ -11,6 +11,7 @@ import { RuleEditor } from '../components/RebalanceControls'
 import { AssetEvidence } from '../components/ReliabilityPanel'
 import { useRun } from '../components/RunContext'
 import { NoticeBar, RunStatus, runErrorHint } from '../components/RunStatus'
+import { wholeDates } from '../components/Day'
 import { HelpTip } from '../components/HelpTip'
 import { NumberField } from '../components/controls'
 import { ENGINE_ERROR_LEAD, NO_RESULT_LEAD } from '../components/resultLine'
@@ -209,7 +210,7 @@ function Result({ shown, draft, chart, editing, onChart, onEvidence, onWeights, 
   const money = useMemo(() => (conversion ? createMoney(conversion.displayCurrency, conversion.factor) : null), [conversion])
   const error = view.error ? (
     <StateCard tone="stop" role="alert" testId="phone-lab-error">
-      <b>{ENGINE_ERROR_LEAD}</b> <span>{view.error}</span>{' '}
+      <b>{ENGINE_ERROR_LEAD}</b> <span>{wholeDates(view.error)}</span>{' '}
       <span data-testid="run-error">{runErrorHint(view.runs > 0)}</span>
     </StateCard>
   ) : null
@@ -226,7 +227,7 @@ function Result({ shown, draft, chart, editing, onChart, onEvidence, onWeights, 
           </StateCard>
         ) : view.error ? null : (
           <StateCard tone="warn" role="status" testId="phone-no-result">
-            <b>{NO_RESULT_LEAD}</b> <span>{short ?? (shown.kind === 'none' && shown.reason ? shown.reason : draft ? '비중과 기간을 확인하세요.' : '구성이 없습니다.')}</span>
+            <b>{NO_RESULT_LEAD}</b> <span>{wholeDates(short ?? (shown.kind === 'none' && shown.reason ? shown.reason : draft ? '비중과 기간을 확인하세요.' : '구성이 없습니다.'))}</span>
             <span className="plab__actions">
               {draft ? (
                 <button type="button" className="pbtn pbtn--primary" onClick={onWeights}>
@@ -287,7 +288,7 @@ function Result({ shown, draft, chart, editing, onChart, onEvidence, onWeights, 
             testId="phone-drawdown"
             label={<>{name}{result.metrics.mdd === 0 ? '최대 낙폭' : '가장 크게 떨어졌을 때'}</>}
             value={<span className={`tone-${tone(result.metrics.mdd)}`}>{pct(result.metrics.mdd)}</span>}
-            note={result.metrics.mdd === 0 ? '떨어진 적이 없습니다' : `저점 ${result.metrics.mddTroughDate}`}
+            note={result.metrics.mdd === 0 ? '떨어진 적이 없습니다' : <>저점 {wholeDates(result.metrics.mddTroughDate)}</>}
           />
         )}
       </div>
@@ -344,7 +345,7 @@ const weightsNeeded = (total: number): string => `비중 합계가 ${weightText(
 function Held({ words, room }: { words: string | null; room?: boolean }) {
   return (
     <StateCard tone="warn" role={room ? undefined : 'status'} testId={room ? undefined : 'phone-held'}>
-      <b>마지막 결과를 흐리게 표시 중.</b> {words ? <span>{words}</span> : null}
+      <b>마지막 결과를 흐리게 표시 중.</b> {words ? <span>{wholeDates(words)}</span> : null}
     </StateCard>
   )
 }
@@ -377,7 +378,7 @@ function Stat({ label, value, valueTone, testId }: { label: string; value: strin
 /** The card of something to know or to do about the result: what it is, and what can be pressed about it. */
 function StateCard({ tone: look, role, testId, children }: { tone?: 'warn' | 'stop'; role?: 'status' | 'alert'; testId?: string; children: ReactNode }) {
   return (
-    <div className={look ? `pcard pcard--${look} pstate pstate--${look} plab__state` : 'pcard pstate plab__state'} role={role} data-testid={testId}>
+    <div className={look ? `pcard pcard--${look} pstate pstate--${look} plab__state` : 'pcard pstate plab__state'} role={role} data-testid={testId} data-passing="">
       <span className="pstate__icon" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
           <path d={look ? 'M12 5v9M12 18.5v.01' : 'M5 12h.01M12 12h.01M19 12h.01'} />
@@ -479,10 +480,57 @@ function useCloseOnOutsidePress(panel: RefObject<HTMLElement | null>, onClose: (
   }, [panel])
 }
 
+/** The field of the box that was pressed beside its figure: the digits alone are a few px wide. */
+function besideField(event: ReactMouseEvent<HTMLElement>): HTMLInputElement | null {
+  const input = (event.target as Element).closest('.field__box')?.querySelector('input') ?? null
+  return event.target === input ? null : input
+}
+
+/** One asset: its name, −, the weight to type and +, and under them why what is typed is not used. */
+function WeightRow({ draftId, asset, onSaid }: { draftId: string; asset: PortfolioDraft['assets'][number]; onSaid(words: string): void }) {
+  const { dispatch } = useStore()
+  const { data } = useRun()
+  const [below, setBelow] = useState<HTMLDivElement | null>(null)
+  const ticker = data.manifest.assets[asset.id]?.ticker ?? asset.id
+  const set = (weight: number): void => dispatch({ type: 'setWeight', id: draftId, assetId: asset.id, weight })
+  const nudge = (event: ReactMouseEvent<HTMLButtonElement>, by: number): void => {
+    // Safari leaves the focus in the field on a press: taken here, so that the field shows the new weight.
+    event.currentTarget.focus({ preventScroll: true })
+    const next = Math.min(100, Math.max(0, Math.round((asset.weight + by) * 100) / 100))
+    if (next === asset.weight) return
+    set(next)
+    onSaid(`${ticker} ${weightText(next)}%`)
+  }
+  return (
+    <li className="prow" data-testid="asset-row" data-asset-id={asset.id} style={{ '--chars': String(asset.weight).length } as CSSProperties}>
+      <span className="plab__asset">
+        <span className="pdot" style={{ background: assetColorVar(asset.id) }} aria-hidden="true" />
+        <b>{ticker}</b>
+      </span>
+      <div
+        className="pstep plab__step"
+        // The field keeps the focus it may already have, and takes it otherwise.
+        onMouseDown={(event) => {
+          if (besideField(event)) event.preventDefault()
+        }}
+        onClick={(event) => besideField(event)?.focus()}
+      >
+        <button type="button" aria-label={`${ticker} 비중 1%p 내리기`} aria-disabled={asset.weight <= 0} onClick={(e) => nudge(e, -1)}>
+          −
+        </button>
+        <NumberField label={`${ticker} 비중`} hideLabel value={asset.weight} max={100} decimals={2} suffix="%" testId="weight-input" problemTo={below} onCommit={set} />
+        <button type="button" aria-label={`${ticker} 비중 1%p 올리기`} aria-disabled={asset.weight >= 100} onClick={(e) => nudge(e, 1)}>
+          +
+        </button>
+      </div>
+      <div ref={setBelow} className="plab__problem" />
+    </li>
+  )
+}
+
 /** Not a modal: the number, the share of real record and the chart stay above it and follow each change. */
 function Weights({ draft, onClose }: { draft: PortfolioDraft; onClose(): void }) {
   const { dispatch } = useStore()
-  const { data } = useRun()
   const panel = useRef<HTMLElement | null>(null)
   const drag = useSheetDrag(onClose)
   const attach = useCallback(
@@ -496,7 +544,6 @@ function Weights({ draft, onClose }: { draft: PortfolioDraft; onClose(): void })
   useCloseOnOutsidePress(panel, onClose)
   const valid = isWeightValid(draft.assets)
   const total = totalWeight(draft.assets)
-  const assets = data.manifest.assets
   const [said, setSaid] = useState('')
   return (
     <section ref={attach} tabIndex={-1} className="plab__editor" role="dialog" aria-labelledby="plab-weights" data-testid="phone-weights" data-sheet="">
@@ -508,35 +555,9 @@ function Weights({ draft, onClose }: { draft: PortfolioDraft; onClose(): void })
       </header>
       {draft.assets.length === 0 ? null : (
         <ul className="pcard pcard--rows plab__weights">
-          {draft.assets.map((asset) => {
-            const ticker = assets[asset.id]?.ticker ?? asset.id
-            const set = (weight: number): void => dispatch({ type: 'setWeight', id: draft.id, assetId: asset.id, weight })
-            const nudge = (event: ReactMouseEvent<HTMLButtonElement>, by: number): void => {
-              // Safari leaves the focus in the field on a press: taken here, so that the field shows the new weight.
-              event.currentTarget.focus({ preventScroll: true })
-              const next = Math.min(100, Math.max(0, Math.round((asset.weight + by) * 100) / 100))
-              if (next === asset.weight) return
-              set(next)
-              setSaid(`${ticker} ${weightText(next)}%`)
-            }
-            return (
-              <li key={asset.id} className="prow" data-testid="asset-row" data-asset-id={asset.id} style={{ '--chars': String(asset.weight).length } as CSSProperties}>
-                <span className="plab__asset">
-                  <span className="pdot" style={{ background: assetColorVar(asset.id) }} aria-hidden="true" />
-                  <b>{ticker}</b>
-                </span>
-                <div className="pstep plab__step">
-                  <button type="button" aria-label={`${ticker} 비중 1%p 내리기`} aria-disabled={asset.weight <= 0} onClick={(e) => nudge(e, -1)}>
-                    −
-                  </button>
-                  <NumberField label={`${ticker} 비중`} hideLabel value={asset.weight} max={100} decimals={2} suffix="%" testId="weight-input" onCommit={set} />
-                  <button type="button" aria-label={`${ticker} 비중 1%p 올리기`} aria-disabled={asset.weight >= 100} onClick={(e) => nudge(e, 1)}>
-                    +
-                  </button>
-                </div>
-              </li>
-            )
-          })}
+          {draft.assets.map((asset) => (
+            <WeightRow key={asset.id} draftId={draft.id} asset={asset} onSaid={setSaid} />
+          ))}
         </ul>
       )}
       <p className="note">{draft.assets.length === 0 ? '종목이 없습니다. ' : ''}종목을 더하고 빼는 일은 iPad와 Mac에서 합니다.</p>
@@ -610,6 +631,17 @@ function Conditions({ draft }: { draft: PortfolioDraft | null }) {
   )
 }
 
+/** A removed portfolio's row, at the place it had in the list. */
+interface GoneRow {
+  id: string
+  name: string
+  current: boolean
+  place: number
+}
+
+/** A place in the list: a portfolio, `at` its turn among those left, or what was removed from there. */
+type PickerRow = { removed: GoneRow } | { removed?: undefined; portfolio: PortfolioDraft; at: number; place: number }
+
 /** A preset never replaces a portfolio: what was built on a wide screen stays, and the preset is added beside it. */
 function Picker({ activeId, open, onDone }: { activeId: string | null; open: boolean; onDone(): void }) {
   const { state, dispatch } = useStore()
@@ -620,6 +652,14 @@ function Picker({ activeId, open, onDone }: { activeId: string | null; open: boo
   // (A wide screen removes at once, as before.) Another row's button moves the question; closing the sheet drops it.
   const [asking, setAsking] = useState<string | null>(null)
   if (!open && asking !== null) setAsking(null)
+  // A removed row keeps its place while the sheet is open: nothing moves up under the finger that removed it.
+  const [gone, setGone] = useState<readonly GoneRow[]>([])
+  if (!open && gone.length > 0) setGone([])
+  const left = [...portfolios]
+  const places = Array.from({ length: portfolios.length + gone.length }, (_, place): PickerRow => {
+    const removed = gone.find((g) => g.place === place)
+    return removed ? { removed } : { portfolio: left.shift()!, at: portfolios.length - left.length - 1, place }
+  })
   const question = useId()
   const focusOn = (selector: string): void => void requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(selector)?.focus())
   const ask = (id: string): void => {
@@ -630,15 +670,16 @@ function Picker({ activeId, open, onDone }: { activeId: string | null; open: boo
     setAsking(null)
     focusOn(`[data-testid="pick-delete"][data-at="${at}"]`)
   }
-  // The pressed button leaves with its row: the focus goes to the portfolio that took its place, or the one before it, or
-  // to the presets when none is left.
-  const remove = (id: string, at: number): void => {
-    dispatch({ type: 'removePortfolio', id })
+  // The pressed button leaves with its row: the focus goes to the portfolio after it, or the one before it, or to the
+  // presets when none is left. A press by a finger or a mouse does not scroll the sheet to it.
+  const remove = (p: PortfolioDraft, at: number, place: number, pointer: boolean): void => {
+    dispatch({ type: 'removePortfolio', id: p.id })
     setAsking(null)
+    setGone((rows) => [...rows, { id: p.id, name: p.name, current: p.id === activeId, place }])
     requestAnimationFrame(() => {
       const rows = box.current?.querySelectorAll<HTMLButtonElement>('[data-testid="phone-pick-portfolio"] [data-pick-main]')
       const next = rows && rows.length > 0 ? rows[Math.min(at, rows.length - 1)] : box.current?.querySelector<HTMLButtonElement>('[data-testid="phone-pick-preset"] button')
-      next?.focus()
+      next?.focus({ preventScroll: pointer })
     })
   }
   const pick = (preset: PresetDefinition): void => {
@@ -652,57 +693,70 @@ function Picker({ activeId, open, onDone }: { activeId: string | null; open: boo
   ]
   return (
     <div ref={box} className="plab__picker">
-      {portfolios.length > 0 ? (
+      {places.length > 0 ? (
         <>
           <div className="psec">
             <h2>지금 구성</h2>
           </div>
           <ul className="pcard pcard--rows plab__picks" aria-label="지금 구성">
-            {portfolios.map((p, at) => (
-              <li key={p.id} className="plab__pick" data-testid="phone-pick-portfolio">
-                {asking === p.id ? (
-                  <>
-                    {/* The row keeps its size under the question, so that the sheet does not move under a second press. */}
-                    <div className="plab__asked" aria-hidden="true">
-                      <div className="prow">
-                        <PickName name={p.name} current={p.id === activeId} />
+            {places.map((row) => {
+              if (row.removed) {
+                const { id, name, current } = row.removed
+                return (
+                  <li key={id} className="plab__pick" data-testid="phone-pick-gone">
+                    <PickShape name={name} current={current} />
+                    <p className="plab__gone">
+                      <span>
+                        <span className="plab__gonename">{name}</span> 지웠습니다.
+                      </span>
+                    </p>
+                  </li>
+                )
+              }
+              const { portfolio: p, at, place } = row
+              return (
+                <li key={p.id} className="plab__pick" data-testid="phone-pick-portfolio">
+                  {asking === p.id ? (
+                    <>
+                      <PickShape name={p.name} current={p.id === activeId} />
+                      {/* 취소 is where 지우기 was, and the confirming 지우기 is over the name: a second press in either
+                          place picks nothing. */}
+                      <div className="plab__confirm">
+                        <div className="plab__sure">
+                          <p id={question}>
+                            <span>{p.name}</span> 지울까요?
+                          </p>
+                          <button type="button" className="pbtn pbtn--danger" aria-label={`${p.name} 지우기`} onClick={(event) => remove(p, at, place, event.detail > 0)}>
+                            지우기
+                          </button>
+                        </div>
+                        <button type="button" className="plab__delete" data-testid="pick-keep" aria-describedby={question} onClick={() => keep(at)}>
+                          취소
+                        </button>
                       </div>
-                      <span className="plab__delete">지우기</span>
-                    </div>
-                    {/* Where 지우기 was there are only words: pressing there twice removes and picks nothing. */}
-                    <div className="plab__confirm">
-                      <button type="button" className="pbtn pbtn--danger" aria-label={`${p.name} 지우기`} onClick={() => remove(p.id, at)}>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="prow"
+                        data-pick-main=""
+                        aria-current={p.id === activeId ? 'true' : undefined}
+                        onClick={() => {
+                          dispatch({ type: 'setActive', id: p.id })
+                          onDone()
+                        }}
+                      >
+                        <PickName name={p.name} current={p.id === activeId} />
+                      </button>
+                      <button type="button" className="plab__delete" data-testid="pick-delete" data-at={at} aria-label={`${p.name} 지우기`} onClick={() => ask(p.id)}>
                         지우기
                       </button>
-                      <button type="button" className="pbtn" data-testid="pick-keep" aria-describedby={question} onClick={() => keep(at)}>
-                        취소
-                      </button>
-                      <p id={question}>
-                        <span>{p.name}</span> 지울까요?
-                      </p>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className="prow"
-                      data-pick-main=""
-                      aria-current={p.id === activeId ? 'true' : undefined}
-                      onClick={() => {
-                        dispatch({ type: 'setActive', id: p.id })
-                        onDone()
-                      }}
-                    >
-                      <PickName name={p.name} current={p.id === activeId} />
-                    </button>
-                    <button type="button" className="plab__delete" data-testid="pick-delete" data-at={at} aria-label={`${p.name} 지우기`} onClick={() => ask(p.id)}>
-                      지우기
-                    </button>
-                  </>
-                )}
-              </li>
-            ))}
+                    </>
+                  )}
+                </li>
+              )
+            })}
           </ul>
         </>
       ) : null}
@@ -726,6 +780,18 @@ function Picker({ activeId, open, onDone }: { activeId: string | null; open: boo
           </li>
         ))}
       </ul>
+    </div>
+  )
+}
+
+/** An unseen row of the picker, which keeps its size under what stands over it. */
+function PickShape({ name, current }: { name: string; current: boolean }) {
+  return (
+    <div className="plab__asked" aria-hidden="true">
+      <div className="prow">
+        <PickName name={name} current={current} />
+      </div>
+      <span className="plab__delete">지우기</span>
     </div>
   )
 }

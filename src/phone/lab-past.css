@@ -94,7 +94,6 @@
   margin-top: var(--gap);
 }
 
-.plab__scroll .data-update,
 .plab__scroll .run-status__row {
   margin: 0;
   padding: 10px var(--pad);
@@ -103,7 +102,7 @@
   background: var(--panel);
 }
 
-.plab__scroll :is([data-testid='stale-data-warning'], .run-status__row--warning) {
+.plab__scroll .run-status__row--warning {
   background: var(--warning-wash);
 }
 
@@ -402,6 +401,20 @@
   padding-block: 4px;
 }
 
+/* Why what is typed is not used: a line of its own under the row, which pushes the rows below down. */
+.plab__problem {
+  flex-basis: 100%;
+}
+
+.plab__problem:empty {
+  display: none;
+}
+
+.plab__problem > .field__problem {
+  margin: 0;
+  padding-bottom: 4px;
+}
+
 .plab__asset {
   display: flex;
   align-items: center;
@@ -423,11 +436,8 @@
   width: 4.5rem;
 }
 
-.plab__weights .prow {
-  position: relative;
-}
-
 .plab__step .field__box {
+  cursor: text;
   justify-content: center;
   min-height: 44px;
   padding: 0 2px;
@@ -459,18 +469,6 @@
 .plab__step .field__suffix {
   font-size: inherit;
   color: inherit;
-}
-
-/* Over the row under it, at this row's width: nothing is pushed down while a figure is typed. */
-.plab__step .field__problem {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  left: 0;
-  z-index: 3;
-  padding: 4px 0;
-  background: var(--panel);
-  pointer-events: none;
 }
 
 .plab__sum {
@@ -595,6 +593,57 @@
   margin-bottom: 8px;
 }
 
+/* The words in the bars stay whole as they grow: the bars grow with them, and a level's name and share take two lines
+   where its part of the bar is too narrow for one. */
+.plab__evidence :is(.timeline__track, .level-bar) {
+  height: max(22px, 1.4em);
+  font-size: var(--text-xs);
+}
+
+.plab__evidence .level-bar {
+  height: auto;
+  min-height: max(20px, 1.4em);
+}
+
+.plab__evidence .level-bar__seg {
+  white-space: normal;
+  text-align: center;
+}
+
+.plab__evidence .lv__label {
+  line-height: 1.2;
+}
+
+.plab__evidence .rel__sources {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.plab__evidence .rel__source-note {
+  display: block;
+  color: var(--ink-2);
+}
+
+/* Large text: a notice's heading takes the width under its mark as well, so that a day fits on a line. */
+.plab__evidence {
+  container-type: inline-size;
+}
+
+@container (max-width: 13em) {
+  .plab__evidence .callout {
+    padding-inline: 10px;
+  }
+
+  .plab__evidence .callout__title {
+    display: block;
+  }
+}
+
 
 /* ------------------------------------------------------------------ the picker */
 
@@ -633,10 +682,12 @@
 
 /* The row and, apart from it at the right, what removes it. */
 .plab__pick {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   column-gap: var(--gap);
+  container-type: inline-size;
 }
 
 .plab__pick > .prow {
@@ -649,58 +700,78 @@
   color: var(--accent);
 }
 
+/* 지우기 and 취소 are one box, so that each stands exactly where the other was. */
 .plab__delete {
   flex: none;
+  box-sizing: border-box;
+  width: 4.2em;
   min-width: 56px;
   min-height: 44px;
-  padding: 0 8px;
+  padding: 0;
   border: 0;
   border-radius: var(--r-ctl);
   background: var(--danger-wash);
   color: var(--danger);
   font-size: var(--t-sub);
   font-weight: 600;
+  text-align: center;
 }
 
-/* The question takes its own line, so that a second press where 삭제 was does not remove anything. */
+.plab__confirm > .plab__delete {
+  background: var(--fill);
+  color: var(--ink);
+}
+
+/* An unseen row under the question, and under the words of a removed one: the row keeps its size, so that the sheet does
+   not move under a second press. */
 .plab__asked {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
+  column-gap: var(--gap);
   min-width: 0;
   visibility: hidden;
 }
 
 .plab__asked > .prow {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
 }
 
-.plab__confirm {
+.plab__confirm,
+.plab__gone {
   position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  column-gap: var(--gap);
 }
 
-.plab__confirm > .pbtn {
+.plab__sure {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.plab__sure > .pbtn {
   flex: none;
   width: auto;
   padding-inline: 14px;
 }
 
-.plab__confirm > p {
+.plab__sure > p {
   flex: 1 1 0;
   min-width: 0;
   margin: 0;
   font-size: var(--t-cap);
   line-height: 1.3;
-  text-align: right;
   color: var(--ink-2);
 }
 
-.plab__confirm > p > span {
+.plab__sure > p > span,
+.plab__gonename {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -708,38 +779,36 @@
   overflow-wrap: anywhere;
 }
 
-.plab__pick {
-  position: relative;
+.plab__gone {
+  margin: 0;
+  font-size: var(--t-cap);
+  color: var(--ink-2);
 }
 
-/* Large text: the two answers stand one over the other at the left, so that neither reaches where 지우기 was. The row is
-   tall enough for both before the question is asked. */
-.plab__pick {
-  container-type: inline-size;
+.plab__gone > span {
+  min-width: 0;
 }
 
-@container (max-width: 16em) {
+/* Large text (about 13 of the row's own letters across; 320px of normal text is 15): the question stands over its
+   button. The row is tall enough for both before it is asked. */
+@container (max-width: 13em) {
   .plab__pick > .prow,
   .plab__asked {
     min-height: calc(6rem + 16px);
   }
 
-  .plab__confirm {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-content: center;
+  .plab__sure {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
   }
 
-  .plab__confirm > .pbtn {
-    grid-column: 1;
+  .plab__sure > p {
+    flex: none;
   }
 
-  .plab__confirm > p {
-    grid-area: 1 / 2 / 3 / 3;
-    align-self: center;
-  }
-
-  .plab__confirm > p > span {
+  .plab__sure > p > span,
+  .plab__gonename {
     -webkit-line-clamp: 4;
   }
 }

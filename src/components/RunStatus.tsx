@@ -12,12 +12,15 @@ export function runErrorHint(hasPreviousResult: boolean): string {
 
 /**
  * A notice's button takes the notice with it: the focus goes to the next thing on the screen (or the one before), so that
- * it is not lost to the page, where Escape no longer reaches an open panel.
+ * it is not lost to the page, where Escape no longer reaches an open panel. An undo can also take away a card that stands
+ * only until there is a result (`data-passing`): what is in one is passed over then.
  */
-function moveFocusOn(from: HTMLElement): void {
+function moveFocusOn(from: HTMLElement, undoing = false): void {
   const notice = from.closest('[data-testid="notice"]')
   if (!notice) return
-  const others = [...document.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select, summary')].filter((el) => !notice.contains(el) && el.getClientRects().length > 0)
+  const others = [...document.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select, summary')].filter(
+    (el) => !notice.contains(el) && !(undoing && el.closest('[data-passing]')) && el.getClientRects().length > 0,
+  )
   const after = others.find((el) => notice.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
   ;(after ?? others[others.length - 1])?.focus({ preventScroll: true })
 }
@@ -33,7 +36,7 @@ function NoticeRow() {
       <div className="run-status__actions">
         {notice.canUndo ? (
           <button type="button" className="btn btn--quiet" onClick={(event) => {
-              moveFocusOn(event.currentTarget)
+              moveFocusOn(event.currentTarget, true)
               dispatch({ type: 'undoImport' })
             }}
           >
