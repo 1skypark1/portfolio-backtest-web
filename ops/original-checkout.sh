@@ -3,11 +3,12 @@
 # the real data, which only the original checkout has, and parallel sessions share it.
 #
 #   ops/original-checkout.sh check-data <commit> [--wait SECONDS]   run check:data on <commit> and post its status
+#   ops/original-checkout.sh run-at <commit> [--wait SECONDS] -- COMMAND...   run COMMAND there on <commit> (ops/upgrade.sh)
 #   ops/original-checkout.sh pull [--wait SECONDS]                  fast-forward develop to origin after a merge
 #   ops/original-checkout.sh status                                 print who holds the checkout, or "free"
 #   ops/original-checkout.sh release <holder>                       give back a lock that a killed run left
 #
-# It works on the original checkout wherever it is called from. check-data and pull take the lock, need develop checked
+# It works on the original checkout wherever it is called from. check-data, run-at and pull take the lock, need develop checked
 # out and clean, and give both back however they end: a failed check, a failed post, Ctrl-C and SIGTERM included. Only a
 # SIGKILL or a failed switch back to develop leaves the lock; `status` names the holder. --wait is how long to wait, in
 # all, for the lock and for a running data update (default 0: not at all). At its end the run fails with nothing done.
@@ -186,6 +187,19 @@ check_data() {
   fi
 }
 
+# For the owner's install: the build needs the real lab data, which only this checkout has.
+run_at() {
+  local sha="$1" code=0
+  take "run-at ${sha:0:12} pid $$" "$2"
+  shift 2
+  refuse_ignored "$sha"
+  hold_update_lock
+  detached=1
+  git switch -q --no-overwrite-ignore --detach "$sha"
+  "$@" || code=$?
+  exit "$code"
+}
+
 pull() {
   take "pull pid $$" "$1"
   git fetch -q origin develop
@@ -221,26 +235,33 @@ main() {
       give_back
       echo "original-checkout: released by $1"
       ;;
-    check-data|pull)
+    check-data|run-at|pull)
       local ref=""
-      if [ "$cmd" = check-data ]; then
+      if [ "$cmd" != pull ]; then
         [ "$#" -ge 1 ] || usage
         ref="$1"
         shift
       fi
-      if [ "$#" != 0 ]; then
-        if [ "$#" != 2 ] || [ "$1" != --wait ] || ! [[ "$2" =~ ^[0-9]+$ ]]; then usage; fi
+      if [ "${1:-}" = --wait ]; then
+        [[ "${2:-}" =~ ^[0-9]+$ ]] || usage
         wait="$2"
+        shift 2
+      fi
+      if [ "$cmd" = run-at ]; then
+        if [ "$#" -lt 2 ] || [ "$1" != -- ]; then usage; fi
+        shift
+      elif [ "$#" != 0 ]; then
+        usage
       fi
       if ! [[ "${PBL_UPDATE_POLL:-0}" =~ ^[0-9]+$ ]]; then
         echo "original-checkout: PBL_UPDATE_POLL must be whole seconds, not '$PBL_UPDATE_POLL'" >&2
         exit 2
       fi
-      if [ "$cmd" = check-data ]; then
+      if [ "$cmd" != pull ]; then
         # Read where the caller stands, so `HEAD` is the caller's HEAD.
         sha="$(git rev-parse -q --verify "$ref^{commit}")" || { echo "original-checkout: no commit $ref here; git fetch it first" >&2; exit 1; }
         cd "$original"
-        check_data "$sha" "$wait"
+        if [ "$cmd" = run-at ]; then run_at "$sha" "$wait" "$@"; else check_data "$sha" "$wait"; fi
       else
         cd "$original"
         pull "$wait"

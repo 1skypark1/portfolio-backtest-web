@@ -461,6 +461,22 @@ test('switching back never overwrites an ignored file: it fails loudly and keeps
   r.atRest()
 })
 
+test('run-at runs a command on a commit with both locks held, and hands on its exit code', () => {
+  const r = repo()
+  const [sha] = r.session('claude/a', { 'scripts/a.py': 'x\n' })
+  const develop = r.git(r.work, 'rev-parse', 'HEAD')
+  const look = 'echo "$1 $(git rev-parse HEAD) $(cat .git/m6-merge.lock/owner) / $(cat data/.update.lock)"; exit 7'
+  const out = r.co(['run-at', sha, '--wait', '0', '--', 'bash', '-c', look, 'x', 'two words'])
+  assert.equal(out.status, 7, out.stderr)
+  assert.match(out.stdout, new RegExp(`^two words ${sha} run-at ${sha.slice(0, 12)} pid (\\d+) / \\1$`, 'm'))
+  r.atRest(develop)
+  assert.equal(r.co(['run-at', sha]).status, 2, 'a command is required')
+  mkdirSync(r.lockDir)
+  const held = r.co(['run-at', sha, '--', 'touch', join(r.root, 'ran')])
+  assert.equal(held.status, 1)
+  assert.ok(!existsSync(join(r.root, 'ran')), 'a held checkout runs nothing')
+})
+
 test('pull fast-forwards develop from origin under the lock, and stops at a develop that has its own commits', () => {
   const r = repo()
   const origin = join(r.root, 'origin.git')
