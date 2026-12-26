@@ -74,7 +74,8 @@ export function MarketFrame({ state, today = utcToday(), className, phone, child
         ) : state.status === 'unreadable' ? (
           <section className="mkt__notice mkt__notice--bad" role="alert" data-testid="market-unreadable">
             <p className="mkt__notice-title">시장 시계열 파일을 읽지 못했습니다.</p>
-            <p className="acct-muted">{phone ? state.message.replaceAll('market.json', '시장 자료 파일') : state.message}</p>
+            {/* The phone says no more: the message names files, fields and codes. */}
+            {phone ? null : <p className="acct-muted">{state.message}</p>}
           </section>
         ) : (
           children(state.file)

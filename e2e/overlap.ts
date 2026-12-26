@@ -4,6 +4,9 @@
 import type { Page } from '@playwright/test'
 
 /**
+ * A row of choices meant to scroll (`.pseg--scroll`) hides what it has scrolled away: only what stands wholly inside it is
+ * looked at, and that it scrolls is not a cut.
+ *
  * Looks inside every visible element that matches `rows`: the line boxes of its text and the boxes of its drawings (svg, img,
  * canvas) must not intersect one another, stay inside the row and the window, and not be clipped or ellipsised by a box around them.
  */
@@ -23,7 +26,9 @@ export async function overlapOffenders(page: Page, rows: string): Promise<string
           const range = document.createRange()
           range.selectNodeContents(node)
           rects = [...range.getClientRects()]
-        } else if (node instanceof Element && node.matches('svg, img, canvas')) rects = [node.getBoundingClientRect()]
+        } else if (node instanceof Element && node.matches('svg, img, canvas, .settings__close')) rects = [node.getBoundingClientRect()]
+        const scroller = holder.closest('.pseg--scroll')?.getBoundingClientRect()
+        if (scroller) rects = rects.filter((r) => r.left >= scroller.left - 1 && r.right <= scroller.right + 1)
         const name = (node.textContent?.trim() || holder.tagName.toLowerCase()).slice(0, 30)
         for (const rect of rects) if (rect.width > 0 && rect.height > 0) boxes.push({ of: node, name, rect, holder })
       }
@@ -32,7 +37,7 @@ export async function overlapOffenders(page: Page, rows: string): Promise<string
         if (rect.left < Math.max(0, frame.left) - 1 || rect.right > Math.min(window.innerWidth, frame.right) + 1 || rect.top < frame.top - 1 || rect.bottom > frame.bottom + 1) out.push(`"${name}" leaves its row`)
         for (let box: Element | null = holder; box && box !== row.parentElement; box = box.parentElement) {
           const style = getComputedStyle(box)
-          if (style.overflowX === 'visible' && style.textOverflow !== 'ellipsis') continue
+          if (box.matches('.pseg--scroll') || (style.overflowX === 'visible' && style.textOverflow !== 'ellipsis')) continue
           if (box.scrollWidth > box.clientWidth + 1 || box.scrollHeight > box.clientHeight + 1) out.push(`"${name}" is cut`)
         }
       }

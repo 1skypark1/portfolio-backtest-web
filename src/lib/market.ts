@@ -151,7 +151,7 @@ export function summarizeMarketAsset(series: MarketSeries): MarketRow {
     let low = from
     for (let i = from + 1; i < n; i++) {
       if (levels[i]! >= levels[high]!) high = i
-      if (levels[i]! < levels[low]!) low = i
+      if (levels[i]! <= levels[low]!) low = i
     }
     row.high52 = levels[high]!
     row.high52Date = dates[high]!
