@@ -1,9 +1,9 @@
-// The closes behind a period's change, for a small graph that covers the same period as the number beside it. The start is
-// the close summarizeMarketAsset (src/lib/market.ts, CONTRACT 9.7) measures that period against.
+// The closes behind a period's change, for a graph that covers the same period as the number beside it. The start is the
+// close summarizeMarketAsset (src/lib/market.ts, CONTRACT 9.7) measures that period against.
 
 import { addDays, subtractMonths, upperBound } from '../../lib/dates'
-import type { MarketSeries } from '../../lib/market'
-import type { MarketPeriod } from './summaryModel'
+import { changeSince, type MarketRow, type MarketSeries } from '../../lib/market'
+import { periodKey, type MarketPeriod } from './summaryModel'
 
 /** The periods of the phone's detail chart. */
 export type ChartPeriod = '1M' | '3M' | 'YTD' | '1Y' | 'ALL'
@@ -27,4 +27,10 @@ export function periodCloses({ dates, levels }: MarketSeries, period: MarketPeri
 export function periodDays(series: MarketSeries, period: ChartPeriod): { dates: string[]; levels: number[] } {
   const count = period === 'ALL' ? 0 : periodCloses(series, period).length
   return { dates: series.dates.slice(-count), levels: series.levels.slice(-count) }
+}
+
+/** The change over the phone sheet's period (CONTRACT 9.7): the row's own number, and for 전체 the change from the first close held. */
+export function periodChange(series: MarketSeries, row: MarketRow, period: ChartPeriod): number | null {
+  if (period !== 'ALL') return row[periodKey(period)] as number | null
+  return series.levels.length < 2 || row.last === null ? null : changeSince(series.levels[0]!, row.last, row.kind)
 }
