@@ -34,7 +34,7 @@ import {
   type TimelineSegment,
 } from '../lib/reliability'
 import { ruleLabel, ruleTiming } from '../lib/rules'
-import { kstLong } from '../features/account/money'
+import { kstLong } from '../lib/kst'
 import { buildOptions } from '../state/currency'
 import { resolvePeriod } from '../state/period'
 import type { Conversion } from '../state/currency'
@@ -939,9 +939,12 @@ export function AssetEvidence({ result, conversion }: { result: BacktestResult; 
       {/* The won amounts on the screen say nothing of the rate they were turned into won at. */}
       <p className="note">{fxBasisText(conversion, conversion)}</p>
       <Timelines result={result} manifest={manifest} />
-      <DividendProxyNotice result={result} manifest={manifest} sensitivityShown={false} />
-      <SyntheticLeverageNotice result={result} manifest={manifest} />
-      <ProductNotice result={result} manifest={manifest} />
+      {/* No "?" inside: a phone measures this box, and before iOS 18 a measured box keeps fixed sheets inside it. */}
+      <div className="rel__notices">
+        <DividendProxyNotice result={result} manifest={manifest} sensitivityShown={false} />
+        <SyntheticLeverageNotice result={result} manifest={manifest} />
+        <ProductNotice result={result} manifest={manifest} />
+      </div>
       <SourceList result={result} />
       <LevelOverview result={result} />
     </div>

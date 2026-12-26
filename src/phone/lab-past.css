@@ -306,6 +306,52 @@
   display: none;
 }
 
+/* A notice takes one line while the weights are open, so that the chart and its years stay above the panel: the mark
+   without its circle, the words, the button small beside them. */
+.app[data-phone='true'] .plab[data-editing='true'] :is(.data-update, .run-status__row) {
+  padding-block: 4px;
+  gap: 4px var(--space-2);
+}
+
+.app[data-phone='true'] .plab[data-editing='true'] .data-update {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  min-height: 44px;
+}
+
+.app[data-phone='true'] .plab[data-editing='true'] .run-status__row {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.app[data-phone='true'] .plab[data-editing='true'] :is(.data-update, .run-status__row) > .status-icon {
+  width: 1.2em;
+  height: 1.2em;
+  padding: 0;
+  background: none;
+  color: var(--warning-fill);
+}
+
+.app[data-phone='true'] .plab[data-editing='true'] .run-status__row > .status-icon--good {
+  color: var(--good-fill);
+}
+
+.app[data-phone='true'] .plab[data-editing='true'] .run-status__row > .status-icon--critical {
+  color: var(--danger-fill);
+}
+
+.app[data-phone='true'] .plab[data-editing='true'] [data-testid='new-data-notice']::before {
+  width: 1.2em;
+  height: 1.2em;
+  background: none;
+  color: var(--accent);
+}
+
+.app[data-phone='true'] .plab[data-editing='true'] [data-testid='new-data-notice'] > .btn {
+  grid-column: auto;
+  width: auto;
+  min-height: 44px;
+  padding-inline: 12px;
+}
+
 /* The two statistics and the held words share one place, as tall as the longer of them. */
 .plab__about {
   display: grid;
@@ -629,8 +675,9 @@
   color: var(--ink-2);
 }
 
-/* Large text: a notice's heading takes the width under its mark as well, so that a day fits on a line. */
-.plab__evidence {
+/* Large text: a notice's heading takes the width under its mark as well, so that a day fits on a line. The notices
+   are measured, not the sheet: a measured box must hold no "?", whose sheet is fixed to the window. */
+.plab__evidence .rel__notices {
   container-type: inline-size;
 }
 

@@ -661,6 +661,7 @@ function Picker({ activeId, open, onDone }: { activeId: string | null; open: boo
     return removed ? { removed } : { portfolio: left.shift()!, at: portfolios.length - left.length - 1, place }
   })
   const question = useId()
+  const last = gone[gone.length - 1]
   const focusOn = (selector: string): void => void requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(selector)?.focus())
   const ask = (id: string): void => {
     setAsking(id)
@@ -693,6 +694,10 @@ function Picker({ activeId, open, onDone }: { activeId: string | null; open: boo
   ]
   return (
     <div ref={box} className="plab__picker">
+      {/* There before anything is removed, so that the words are announced. Keyed: two of one name are two events. */}
+      <p className="visually-hidden" role="status">
+        {last ? <span key={gone.length}>{last.name} 지웠습니다.</span> : null}
+      </p>
       {places.length > 0 ? (
         <>
           <div className="psec">

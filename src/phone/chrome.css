@@ -434,3 +434,36 @@
   background: var(--accent-fill);
   color: #fff;
 }
+
+/* What the last action or run has to say: the same card and mark, its buttons under the words. */
+.app[data-phone='true'] .run-status__row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2) var(--gap);
+}
+
+.app[data-phone='true'] .run-status__row > .status-icon {
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  padding: 9px;
+  border-radius: 50%;
+  background: var(--warning-fill);
+  color: #fff;
+}
+
+.app[data-phone='true'] .run-status__row > .status-icon--good {
+  background: var(--good-fill);
+}
+
+.app[data-phone='true'] .run-status__row > .status-icon--critical {
+  background: var(--danger-fill);
+}
+
+.app[data-phone='true'] .run-status__row > .run-status__actions {
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
