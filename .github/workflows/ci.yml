@@ -1,11 +1,12 @@
-# The checks of develop after a landing (ops/land.sh, ADR 0007) and of an outside pull request (ADR 0003, #78, #80, #85). It carries every check of `npm run check`, e2e,
-# cargo-deny, the public build and the secret scan, split over runners: the browser flow and the Rust tests run on macOS
-# (the install target; friction log F57: three e2e specs failed on Linux only), the rest on Linux. `npm run check:data`
-# needs the real data and stays on the owner's Mac: `data-gate.yml` only asks for its status.
+# The checks of develop after a landing (ops/land.sh, ADR 0007) and of an outside pull request (ADR 0003, #78, #80, #85). It carries the checks of `npm run check`
+# except the Rust tests, plus cargo-deny, the public build and the secret scan, all on Linux. No job runs on macOS (owner,
+# 2026-12-26). The Rust tests and e2e belong on the install target (friction log F57: three e2e specs failed on Linux
+# only), so they run on the owner's Mac: ops/land.sh by changed path, ops/release-check.sh in full. `npm run check:data`
+# needs the real data and stays on that Mac too: `data-gate.yml` only asks for its status.
 # docs/harness/ci.md lists the check names and the repository settings this file relies on.
 #
 # A pull request runs the checks its changed paths need (ops/ci-scope.sh, which asks `ci_checks` of the base branch's
-# ops/paths.sh); a develop push and a manual run run all of them, without asking the script. The narrowing is per step:
+# ops/paths.sh); a develop push and a manual run run all the checks here, without asking the script. The narrowing is per step:
 # every job always runs and reports. No job may have a job-level `if`, a `needs` or a path filter, since a skipped job counts as passed for a
 # required check (a job whose `needs` failed is skipped too). A step runs unless its output is exactly 'false'.
 #
@@ -111,7 +112,7 @@ jobs:
       # The browser engine builds for wasm32 here (typecheck, vitest and the public build run `npm run build:wasm`), and
       # pytest builds the native pbl-engine for the forecast cross-check; neither needs a system TLS library,
       # so the native-tls system libraries (libssl-dev) the old Linux CI installed for the Rust tests are not needed.
-      # The Rust tests run on macOS, which uses its own TLS.
+      # The Rust tests run on the owner's Mac, which uses its own TLS.
       - name: Install Rust (version from rust-toolchain.toml)
         if: steps.scope.outputs.linux != 'false'
         run: rustup toolchain install
@@ -153,51 +154,3 @@ jobs:
           npm run build:public
           # CONTRACT.md: the public build never ships the data.
           test ! -e dist/data
-
-  # The Rust tests and the browser flow, on the platform the app is installed on.
-  macos:
-    name: macos
-    runs-on: macos-15
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-      # Which checks this change needs. A pull request reads the diff of GitHub's merge commit against its first parent,
-      # hence two commits. A failure here fails the job.
-      - name: Choose the checks
-        id: scope
-        if: github.event_name == 'pull_request'
-        run: bash ops/ci-scope.sh "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: steps.scope.outputs.macos != 'false'
-        with:
-          node-version: 22
-          cache: npm
-      - name: Install Rust (version from rust-toolchain.toml)
-        if: steps.scope.outputs.macos != 'false'
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: steps.scope.outputs.macos != 'false'
-        with:
-          cache-bin: false
-      - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 # v2.90.0
-        if: steps.scope.outputs.macos != 'false'
-        with:
-          tool: wasm-bindgen-cli@0.2.130
-          fallback: none
-      - name: Install
-        if: steps.scope.outputs.macos != 'false'
-        run: npm ci
-      - name: Rust tests (fmt, clippy, test)
-        if: steps.scope.outputs.rust != 'false'
-        run: npm run test:rust
-      # The specs serve a generated fixture (e2e/fixtures): no real data, no secrets. The Playwright version comes from
-      # package-lock.json, so the browser build is pinned with it.
-      - name: Install Playwright browser (chromium only)
-        if: steps.scope.outputs.e2e != 'false'
-        run: npx playwright install chromium
-      - name: E2E (Playwright, synthetic fixture)
-        if: steps.scope.outputs.e2e != 'false'
-        run: npm run test:e2e
