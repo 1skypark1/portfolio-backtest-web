@@ -14,7 +14,6 @@ import { MissingDataScreen } from '../../components/MissingDataScreen'
 import { Segmented, StatusIcon } from '../../components/controls'
 import { DataFreshness } from '../../components/shell/DataFreshness'
 import { StaleDataWarning } from '../../components/shell/DataUpdateNotice'
-import { GearIcon } from '../../components/shell/icons'
 import { BREAKPOINTS } from '../../components/shell/useAppWidth'
 import { UnavailableScreen } from '../../components/UnavailableScreen'
 import { useTheme, type ChartTheme } from '../../lib/theme'
@@ -41,7 +40,6 @@ interface Props {
   onLoaded(data: LoadedData): void
   lab: LabPortfolios | null
   appWidth: number
-  onOpenSettings(): void
   /** Whether the tab is the one on screen: the saved plan is read again each time it is shown. */
   visible: boolean
   /** Opens the screen that logs in. */
@@ -104,7 +102,7 @@ const PANELS = [
 
 type PanelId = (typeof PANELS)[number]['id']
 
-function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin, screen: Screen }: Omit<Props, 'load' | 'onLoaded'> & { data: LoadedData }) {
+function Workbench({ data, lab, appWidth, visible, onLogin, screen: Screen }: Omit<Props, 'load' | 'onLoaded'> & { data: LoadedData }) {
   const { state: saved, send } = useSavedPlan(visible)
   const { form, generation } = saved
   // Read on every render: the tab stays mounted, and an app left open over a month end must not keep the old month.
@@ -186,9 +184,6 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin, scre
         {data.origin === 'served' ? <StaleDataWarning generatedAt={data.manifest.generatedAt} /> : null}
         <div className="display__bar">
           <DataFreshness data={data} />
-          <button type="button" className="display__gear" onClick={onOpenSettings} aria-label="설정 열기">
-            <GearIcon />
-          </button>
         </div>
         <div className="display__fixed" data-stale={view.stale}>
           <Readout planState={planState} view={view} search={search} month={month} />

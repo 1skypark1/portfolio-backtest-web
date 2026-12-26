@@ -1,5 +1,5 @@
 // When money comes in and goes out (CONTRACT 10.14): the next twelve months, and every calendar year after them. Both
-// tables keep to four columns, with two amounts to a cell, so that they fit a phone without scrolling sideways.
+// tables keep to four columns, with two amounts to a cell, so that they fit a narrow pane without scrolling sideways.
 
 import { useState } from 'react'
 import { HelpTip } from '../../components/HelpTip'

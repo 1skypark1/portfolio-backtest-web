@@ -1,4 +1,4 @@
-// The numbers on the pinned display: six readouts for the active portfolio. A phone shows the first three.
+// The numbers on the pinned display: six readouts for the active portfolio. A narrow display shows the first three.
 // Signs are always written and the colour follows Korean convention: up is red, down is blue.
 
 import { pct, ratio, signedPct, tone, type Tone } from '../../lib/format'
@@ -12,7 +12,7 @@ interface Readout {
   value: string
   detail: string
   tone: Tone
-  /** Hidden on a phone. */
+  /** Hidden where the display is narrow. */
   extra?: boolean
 }
 

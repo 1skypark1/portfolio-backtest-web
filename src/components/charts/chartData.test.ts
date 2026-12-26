@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BacktestResult, RollingSeries } from '../../engine/types'
-import { annualMatrix, hasPartialYear, initialWindowStart, partialYears, withAlpha } from './annualData'
+import { annualMatrix, hasPartialYear, partialYears, withAlpha } from './annualData'
 import { niceExtent, percentDigits, riskReturnPoints } from './riskReturnData'
 import { rollingAvailability, rollingPoints, summarizeRolling, windowYears } from './rollingData'
 
@@ -77,18 +77,6 @@ describe('annualMatrix', () => {
   })
   it('reports no partial years when every year is whole', () => {
     expect(hasPartialYear(annualMatrix([fake('c', { annualReturns: [{ period: '2010', return: 0.1, partial: false }] })]))).toBe(false)
-  })
-})
-
-describe('initialWindowStart', () => {
-  it('shows everything on wide screens', () => {
-    expect(initialWindowStart(27, 8, false)).toBe(0)
-  })
-  it('opens on the latest years on a phone, fewer years as portfolios grow', () => {
-    expect(initialWindowStart(27, 1, true)).toBe(0)
-    expect(initialWindowStart(27, 3, true)).toBe(18)
-    expect(initialWindowStart(27, 8, true)).toBe(23)
-    expect(initialWindowStart(2, 8, true)).toBe(0)
   })
 })
 

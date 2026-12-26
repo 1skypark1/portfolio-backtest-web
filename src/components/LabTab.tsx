@@ -22,7 +22,6 @@ export interface LabScreenProps extends LabViewProps {
 interface LabViewProps {
   update: DataUpdate | null
   appWidth: number
-  onOpenSettings(): void
 }
 
 interface Props extends LabViewProps {

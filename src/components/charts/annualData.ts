@@ -42,16 +42,6 @@ export function partialYears(matrix: AnnualMatrix): string[] {
   return [...out].sort()
 }
 
-/**
- * First visible year index. Wide screens show every year. A phone cannot fit years x portfolios bars, so it opens on the
- * most recent years and the reader slides back (the table view always has them all).
- */
-export function initialWindowStart(yearCount: number, seriesCount: number, narrow: boolean, barBudget = 28): number {
-  if (!narrow || yearCount === 0) return 0
-  const fit = Math.max(4, Math.floor(barBudget / Math.max(1, seriesCount)))
-  return Math.max(0, yearCount - fit)
-}
-
 /** `#rrggbb` or `#rgb` to `rgba(...)`. Anything else is returned unchanged. */
 export function withAlpha(color: string, alpha: number): string {
   const hex = color.trim()

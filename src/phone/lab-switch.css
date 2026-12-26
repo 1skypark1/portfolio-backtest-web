@@ -1,4 +1,4 @@
-/* The row under the phone's top edge: the lab's past and future switch, and the account screens' temporary links. */
+/* The row under the phone's top edge in the lab: past or future. */
 
 .psub {
   grid-area: sub;
@@ -22,8 +22,7 @@
   cursor: pointer;
 }
 
-.psub__btn[aria-pressed='true'],
-.psub__btn[aria-current='page'] {
+.psub__btn[aria-pressed='true'] {
   background: var(--control);
   color: var(--ink);
   font-weight: 650;

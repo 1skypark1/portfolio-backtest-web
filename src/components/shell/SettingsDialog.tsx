@@ -1,5 +1,5 @@
-// Settings are not a tab. They open from a small button: the rail's foot, or the display's top line and the account
-// screens' links on a phone, where the dialog is a bottom sheet.
+// Settings are not a tab. They open from a small button: the rail's foot, or a row of 내 메뉴 on a phone, where the dialog
+// is a bottom sheet.
 
 import type { LoadedData } from '../../data/loadData'
 import { useTheme, type ThemePreference } from '../../lib/theme'

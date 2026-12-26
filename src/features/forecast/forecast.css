@@ -38,7 +38,7 @@
   padding-right: var(--space-2);
 }
 
-/* Two amounts to a cell, so that four columns are enough on a phone. */
+/* Two amounts to a cell, so that four columns are enough in a narrow pane. */
 .forecast .forecast-flows th,
 .forecast .forecast-flows td {
   vertical-align: top;
@@ -243,40 +243,3 @@
   font-size: var(--text-sm);
 }
 
-/* On a phone a row's name takes its own line above the values, which then share the width: a name and three columns of
-   values do not fit side by side at 320px (#127). */
-@media (max-width: 479px) {
-  .forecast .forecast-compare,
-  .forecast .forecast-compare thead,
-  .forecast .forecast-compare tbody {
-    display: block;
-    width: 100%;
-  }
-  .forecast .forecast-compare tr {
-    display: grid;
-    grid-template-columns: repeat(var(--compare-columns), minmax(0, 1fr));
-  }
-  .forecast .forecast-compare th[scope='row'],
-  .forecast .forecast-compare thead th:first-child {
-    grid-column: 1 / -1;
-  }
-  .forecast .forecast-compare thead th:first-child {
-    position: absolute;
-    clip-path: inset(50%);
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-  }
-  .forecast .forecast-compare th[scope='row'] {
-    border-bottom: 0;
-    padding-bottom: 0;
-    text-align: left;
-  }
-  .forecast .forecast-compare td,
-  .forecast .forecast-compare thead th {
-    padding-right: var(--space-1);
-    word-break: keep-all;
-    overflow-wrap: break-word;
-    white-space: normal;
-  }
-}

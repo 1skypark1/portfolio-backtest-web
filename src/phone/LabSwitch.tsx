@@ -2,7 +2,7 @@
 // addresses stay `#/lab` and `#/forecast`. The shell keeps one of these mounted across both, so the focus stays on it.
 
 import type { TabId } from '../router/tabs'
-import './subbar.css'
+import './lab-switch.css'
 
 const MODES: readonly { id: 'lab' | 'forecast'; label: string }[] = [
   { id: 'lab', label: '과거' },

@@ -457,3 +457,22 @@ for (const width of [320, 390, 402]) {
     expect(await page.getByTestId('retry').evaluate((el) => el.getBoundingClientRect().height >= 43.5)).toBe(true)
   })
 }
+
+test('a sheet on the menu opened right after another closed is not closed by that one reporting late', async ({ page }) => {
+  await open(page, freshGateway())
+  await openMenu(page)
+  await row(page, 'phone-menu-halt').click()
+  await expect(page.getByTestId('halt-sheet')).toBeVisible()
+  // The dialog reports its close in a later task; the next row is pressed before that, as a quick second tap would.
+  const closedFirst = await page.evaluate(async () => {
+    const dialog = document.querySelector<HTMLDialogElement>('[data-testid="halt-sheet"]')!
+    dialog.querySelector<HTMLElement>('.settings__close')!.click()
+    for (let i = 0; i < 50 && dialog.open; i += 1) await Promise.resolve()
+    const closed = !dialog.open
+    document.querySelector<HTMLElement>('[data-testid="phone-menu-contribution"] button')!.click()
+    return closed
+  })
+  expect(closedFirst, 'the first sheet had closed before the second tap').toBe(true)
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 200)))
+  await expect(page.getByTestId('contribution-sheet')).toBeVisible()
+})

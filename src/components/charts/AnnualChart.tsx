@@ -2,49 +2,24 @@
 // A year the run only partly covers is drawn hollow with a dashed edge and starred on the axis, so a half-year result
 // is never read as a full year. On a phone the chart opens on the latest years and the reader slides back.
 
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useMemo } from 'react'
 import type { EChartsOption } from 'echarts'
 import { signedPct, pct } from '../../lib/format'
 import { useStore } from '../../state/store'
-import { annualMatrix, initialWindowStart, partialYears, withAlpha } from './annualData'
+import { annualMatrix, partialYears, withAlpha } from './annualData'
 import { baseOption, hasZoomSlider, tooltipRows, valueAxisStyle, zoomControls, ZOOM_SLIDER_NAME } from './chartBase'
 import { ChartFrame } from './ChartFrame'
 import type { ChartProps } from './types'
 import { ReplacedNote, useReplacedSummary } from './zoneControls'
 
-const NARROW_QUERY = '(max-width: 640px)'
 /** Marks a year whose return leans on anything but real product history. Survives into the PNG, unlike the note. */
 const REPLACED_MARK = '†'
 /** Years shown at once before a zoom slider is worth its space. */
 const ZOOM_FROM_YEARS = 12
 
-function useNarrow(): boolean {
-  const [narrow, setNarrow] = useState(() => {
-    try {
-      return window.matchMedia(NARROW_QUERY).matches
-    } catch {
-      return false
-    }
-  })
-  useEffect(() => {
-    let query: MediaQueryList
-    try {
-      query = window.matchMedia(NARROW_QUERY)
-    } catch {
-      return
-    }
-    const update = (): void => setNarrow(query.matches)
-    update()
-    query.addEventListener('change', update)
-    return () => query.removeEventListener('change', update)
-  }, [])
-  return narrow
-}
-
 export const AnnualChart = memo(function AnnualChart({ results, visibleResults, colorOf, dataset, manifest, theme }: ChartProps) {
   const { state } = useStore()
   const actualOnly = state.settings.dataMode === 'actualOnly'
-  const narrow = useNarrow()
 
   const matrix = useMemo(() => annualMatrix(visibleResults), [visibleResults])
   const partial = useMemo(() => partialYears(matrix), [matrix])
@@ -55,7 +30,6 @@ export const AnnualChart = memo(function AnnualChart({ results, visibleResults, 
     if (visibleResults.length === 0 || years.length === 0) return null
     const partialSet = new Set(partial)
     const zoomable = years.length > ZOOM_FROM_YEARS
-    const start = zoomable ? initialWindowStart(years.length, visibleResults.length, narrow) : 0
     const axis = valueAxisStyle(theme)
     return {
       ...baseOption(theme),
@@ -77,7 +51,7 @@ export const AnnualChart = memo(function AnnualChart({ results, visibleResults, 
           return tooltipRows(`${head.axisValue}년`, rows, theme)
         },
       },
-      ...(zoomable ? { dataZoom: zoomControls(theme).map((z) => ({ ...z, xAxisIndex: 0, startValue: start, endValue: years.length - 1 })) } : {}),
+      ...(zoomable ? { dataZoom: zoomControls(theme).map((z) => ({ ...z, xAxisIndex: 0, startValue: 0, endValue: years.length - 1 })) } : {}),
       xAxis: {
         type: 'category',
         data: years,
@@ -118,7 +92,7 @@ export const AnnualChart = memo(function AnnualChart({ results, visibleResults, 
         }
       }),
     }
-  }, [matrix, partial, replaced, visibleResults, colorOf, theme, narrow])
+  }, [matrix, partial, replaced, visibleResults, colorOf, theme])
 
   const table = useMemo(() => {
     const { years, byPortfolio } = matrix
