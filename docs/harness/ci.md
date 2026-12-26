@@ -36,7 +36,7 @@
 - `ops/release-check.sh`: 릴리스 태그를 설치하기 전에 경로와 상관없이 모두.
 - 외부인의 PR: [손으로 돌린다](#외부인의-pr).
 
-**빠지는 것:** 경로 지도가 두 검사를 고르지 않은 병합이 그 검사를 깨면 `develop`에서는 드러나지 않고 다음에 그 검사가 도는 병합이나 릴리스 전 확인에서야 보인다. 그 병합의 변경 탓이 아닌 실패(날짜에 기대는 시험, F71)도 같다. 깨끗한 설치 위의 실행은 릴리스 전 확인에만 남고, 이 Mac보다 느린 기계에서만 드러나던 타이밍 결함(F57, F60, F66)은 아무 데서도 돌지 않는다.
+**빠지는 것:** 경로 지도가 두 검사를 고르지 않은 병합이 그 검사를 깨면 `develop`에서는 드러나지 않고 다음에 그 검사가 도는 병합이나 릴리스 전 확인에서야 보인다. 그 병합의 변경 탓이 아닌 실패(날짜에 기대는 시험, F71)도 같다. 깨끗한 설치 위의 실행은 릴리스 전 확인에만 남고, 이 Mac보다 느린 기계에서만 드러나던 타이밍 결함(F57, F60, F66)은 드러날 곳이 없다. F66에서 쓴 macOS 러너의 반복 재현도 쓰지 않는다.
 
 ## 바꾼 경로별 검사
 
@@ -78,12 +78,12 @@ gh pr merge <N> --merge --match-head-commit <PR 머리 SHA> --author-email "$(gi
 
 둘째가 `true`일 때만 셋째를 돌린다. 첫 명령은 기다리기만 하고, 0으로 끝난 것은 통과의 증거가 아니다(#101). `--match-head-commit`은 본 커밋만 병합하게 한다. `--author-email`은 GitHub noreply 주소여야 한다. GitHub에서 만드는 병합 커밋은 유출 검사를 거치지 않는다.
 
-CI는 Rust 시험과 e2e를 돌리지 않는다. 문서만 바꾼 PR이 아니면 코드를 읽은 뒤, 병합하기 전에 이 Mac의 원본 체크아웃에서 새 클론으로 전부 돌린다. PR의 코드가 이 Mac에서 소유자 계정으로 도는 일이므로 읽기 전에는 돌리지 않는다.
+CI는 Rust 시험과 e2e를 돌리지 않는다. 문서만 바꾼 PR이 아니면 코드를 읽은 뒤, 병합하기 전에 이 Mac의 원본 체크아웃에서 병합 결과를 새 클론으로 전부 돌린다. PR의 코드가 이 Mac에서 소유자 계정으로 도는 일이므로, 둘째 명령은 받은 것이 **읽은 커밋**을 지금의 `develop`에 합친 것일 때만 돌린다. 아무 말 없이 끝나면 그렇지 않은 것이다: 새 커밋을 읽거나 PR을 최신 `develop`에 맞춘 뒤 처음부터 한다. 셋째는 둘째가 실패해도 돌린다(남은 ref는 다음 릴리스 전 확인의 이력 검사에 섞인다). 병합은 같은 SHA로 한다(`--match-head-commit`).
 
 ```bash
-git fetch origin pull/<N>/head:refs/pull/<N>/head
-ops/release-check.sh refs/pull/<N>/head
-git update-ref -d refs/pull/<N>/head
+git fetch origin develop +pull/<N>/merge:refs/pull/<N>/merge
+[ "$(git rev-parse 'refs/pull/<N>/merge^2')" = <읽은 SHA 전체> ] && [ "$(git rev-parse 'refs/pull/<N>/merge^1')" = "$(git rev-parse origin/develop)" ] && ops/release-check.sh refs/pull/<N>/merge
+git update-ref -d refs/pull/<N>/merge
 ```
 
 데이터·엔진 경로를 바꾼 PR이면 코드를 읽은 뒤 이 Mac에서 그 커밋을 받아(`git fetch origin pull/<N>/head`) [`check:data` 상태](#checkdata-상태)를 올려야 `data-gate`가 통과한다. 상태 게시는 소유자 계정으로 하는 일이고 `check:data`는 원본 체크아웃에서만 돈다. `data-gate`라는 이름의 job을 두면 상태 없이도 그 이름이 채워지므로(#84), `ops/ci-workflow.test.mjs`가 그런 job을 막는다.
