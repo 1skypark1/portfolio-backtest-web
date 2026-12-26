@@ -20,6 +20,14 @@
 # disable: never touched), no-session (the service user is not logged in) and unknown (launchd's answer was not
 # understood). In the last three nothing is started or stopped. fails also counts the restarts launchd makes itself.
 #
+# Alerts (CONTRACT section 8.13), after the start, with fixed words only:
+#   down  once when failing, or after NOSESSION_AFTER without a login: a macOS notification for whoever is at the screen,
+#         and when failing also a push to the phone, sent by "pbl-gateway --notify" as the service user.
+#   back  a push, once the service has stayed up STEADY seconds after more than BACK_AFTER down.
+# An outage lasts until STEADY seconds up, a deliberate stop or a hold; a start that dies again belongs to it. In state:
+# told_mac, told_phone and gone (seconds down in this outage, short times up left out). All are saved before an alert
+# goes out, so a run that is cut off does not repeat it every minute.
+#
 # Test only: --test-root DIR puts every path under DIR, takes commands from DIR/bin first and does not ask for root;
 # --now SECONDS sets the clock. Nothing is read from the environment.
 set -uo pipefail
@@ -36,6 +44,9 @@ HOLD_MAX=600      # seconds; an upgrade that was killed keeps the service down n
 RETRY_MAX=3600    # seconds; the longest wait between two starts
 STEADY=600        # seconds up after which earlier failures are forgotten
 FAILING=3         # starts without success before the state says failing
+NOSESSION_AFTER=180 # seconds without the service user's login before the alert
+BACK_AFTER=1800   # seconds; a longer outage is told to the phone when the service is back
+NOTIFY_MAX=60     # seconds for one alert; the gateway gives up by itself before that
 CALL_MAX=20       # seconds for one launchctl call
 LOAD_MAX=10       # seconds to keep trying to load a job that was just unloaded; a whole run stays under hold's wait
 LOG_MAX=65536     # bytes; a longer log keeps its last LOG_KEEP lines
@@ -175,7 +186,8 @@ recall_state() { sed -n 's/^state=\([a-z-]*\)$/\1/p' "$dir/state" 2>/dev/null | 
 
 save() {
   printf '%s\n' "state=$state" "since=$since" "exit=$exit_code" "pid=$pid" "up_since=$up_since" \
-    "down_since=$down_since" "fails=$fails" "next=$next" "recovered=$recovered" "outage=$outage" | put "$dir/state"
+    "down_since=$down_since" "fails=$fails" "next=$next" "recovered=$recovered" "outage=$outage" \
+    "told_mac=$told_mac" "told_phone=$told_phone" "gone=$gone" | put "$dir/state"
 }
 
 write_log() {
@@ -227,9 +239,36 @@ start_service() {
   fi
 } > /dev/null 2>&1
 
+# ---- alerts ---------------------------------------------------------------
+# Who is at the screen; fails at the login window, where the console is root's.
+screen_user() {
+  local who
+  who="$(stat -f %u /dev/console 2>/dev/null)" || return 1
+  case "$who" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$who" -ge 500 ] && echo "$who"
+}
+
+# Both run as a normal user inside that user's login session: root opens none of their files.
+as_user() {
+  local who="$1" CALL_MAX=$NOTIFY_MAX
+  shift
+  bounded launchctl asuser "$who" /usr/bin/sudo -n -H -u "#$who" "$@" < /dev/null > /dev/null 2>&1
+}
+notify_mac() { as_user "$1" /usr/bin/osascript -e "display notification \"$2\" with title \"Portfolio Backtest Lab\""; }
+# An older binary refuses the argument and does nothing.
+notify_phone() { as_user "$1" "$lib/pbl-gateway" --notify "$2"; }
+# The only trace of an alert that did not arrive. Not after an uninstall.
+alert_failed() {
+  if [ -d "$dir" ] && take_lock 5; then
+    write_log "$1-failed"
+    exec 9>&-
+  fi
+}
+
 run() {
   local uid t before before_pid action=none
   local state since exit_code pid up_since down_since fails next recovered outage look
+  local told_mac told_phone gone screen="" mac_text="" phone_kind=""
   uid="$(id -u "$1" 2>/dev/null)" || die "no such user"
   # The service is never root's or a system account's.
   case "$uid" in ''|*[!0-9]*) die "no such user" ;; esac
@@ -247,6 +286,7 @@ run() {
   before="$(recall_state)" before_pid="$(recall pid)"
   since="$(recall since)" up_since="$(recall up_since)" down_since="$(recall down_since)"
   fails="$(recall fails)" next="$(recall next)" recovered="$(recall recovered)" outage="$(recall outage)"
+  told_mac="$(recall told_mac)" told_phone="$(recall told_phone)" gone="$(recall gone)"
   look_at_service
   state="$look"
   case "$look" in
@@ -257,13 +297,17 @@ run() {
         case "$exit_code" in 0|-|signal-9|signal-15) ;; *) fails=$((fails + 1)) ;; esac
       fi
       if [ "$before_pid" != "$pid" ] || [ "$up_since" -eq 0 ] || [ "$up_since" -gt "$t" ]; then up_since="$t"; fi
-      if [ $((t - up_since)) -ge "$STEADY" ]; then fails=0 next=0; fi
       if [ "$down_since" -gt 0 ]; then
         recovered="$t" outage=$((t - down_since)) down_since=0
         if [ "$outage" -lt 0 ]; then outage=0; fi
+        gone=$((gone + outage))
+      fi
+      if [ $((t - up_since)) -ge "$STEADY" ]; then
+        if [ "$gone" -gt "$BACK_AFTER" ]; then phone_kind=service_back; fi
+        fails=0 next=0 told_mac=0 told_phone=0 gone=0
       fi
       ;;
-    stopped) fails=0 next=0 up_since=0 down_since=0 ;;
+    stopped) fails=0 next=0 up_since=0 down_since=0 told_mac=0 told_phone=0 gone=0 ;;
     no-session) fails=0 next=0 up_since=0; [ "$down_since" -gt 0 ] || down_since="$t" ;;
     absent|idle|starting)
       up_since=0
@@ -280,26 +324,55 @@ run() {
       fi
       ;;
   esac
+  # Without a login there is no Keychain, so the phone waits until there is one. Without anyone at the screen the Mac
+  # alert waits too.
+  if [ "$state" = failing ] || { [ "$state" = no-session ] && [ $((t - down_since)) -ge "$NOSESSION_AFTER" ]; }; then
+    if [ "$told_mac" -eq 0 ] && screen="$(screen_user)"; then
+      told_mac=1
+      if [ "$state" = no-session ]; then
+        mac_text="서비스가 꺼져 있습니다. 서비스 사용자로 로그인해 주세요"
+      else
+        mac_text="서비스가 꺼져 있습니다"
+      fi
+    fi
+    if [ "$told_phone" -eq 0 ] && [ "$state" = failing ]; then told_phone=1 phone_kind=service_down; fi
+  fi
   if [ "$state" != "$before" ]; then
     since="$t"
     write_log "$action"
   elif [ "$state" = up ] && [ "$before_pid" != "$pid" ]; then
     write_log new-process # launchd or the owner restarted it between two looks
   fi
-  save
+  if [ -n "$mac_text" ]; then write_log notify-mac; fi
+  if [ -n "$phone_kind" ]; then write_log "notify-$phone_kind"; fi
+  # Not saved means not remembered: better no alert than one every minute.
+  save || die "could not write the state"
+  # Nothing waits for an alert: not the next run and not an upgrade.
+  exec 9>&-
+  if [ -n "$mac_text" ]; then notify_mac "$screen" "$mac_text" || alert_failed notify-mac; fi
+  if [ -n "$phone_kind" ]; then notify_phone "$uid" "$phone_kind" || alert_failed "notify-$phone_kind"; fi
+  # An alert that did not arrive is not the keeper's failure.
+  return 0
+}
+
+# A hold ends the outage: what an upgrade keeps down is not counted or told. Called with the lock.
+forget() {
+  if [ -e "$dir/state" ]; then
+    sed -e 's/^down_since=.*/down_since=0/' -e 's/^told_mac=.*/told_mac=0/' -e 's/^told_phone=.*/told_phone=0/' \
+      -e 's/^gone=.*/gone=0/' "$@" "$dir/state" | put "$dir/state"
+  fi
 }
 
 hold() {
   take_lock 120 || die "another run did not end"
   echo $(($(now) + HOLD_MAX)) | put "$dir/hold" || die "could not write the hold"
+  forget
 }
 
 release() {
   take_lock 120 || die "another run did not end"
   rm -f "$dir/hold" || die "could not remove the hold"
-  if [ -e "$dir/state" ]; then
-    sed -e 's/^fails=.*/fails=0/' -e 's/^next=.*/next=0/' "$dir/state" | put "$dir/state"
-  fi
+  forget -e 's/^fails=.*/fails=0/' -e 's/^next=.*/next=0/'
 }
 
 # ---- the crontab ----------------------------------------------------------

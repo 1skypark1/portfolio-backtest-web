@@ -15,7 +15,7 @@
 
 ## 다음 할 일
 
-**스스로 살아나는 게이트웨이([명세 #177](https://github.com/1skypark1/portfolio-backtest-web/issues/177)):** [지킴이](m6/runbook.md#지킴이)가 꺼진 서비스를 1분마다 보고 다시 켠다(#179). 아직 설치하지 않았고, 실제 `cron`과 launchd에서는 보지 못했다. 다음 설치 뒤에 볼 것: `/var/db/pbl-keeper/log`에 `up`이 남는지, 시스템 로그에서 서비스가 터미널에 묶이지 않았는지. 꺼졌을 때의 알림은 #180이다.
+**스스로 살아나는 게이트웨이([명세 #177](https://github.com/1skypark1/portfolio-backtest-web/issues/177)):** [지킴이](m6/runbook.md#지킴이)가 꺼진 서비스를 1분마다 보고 다시 켠다(#179). 아직 설치하지 않았고, 실제 `cron`과 launchd에서는 보지 못했다. 다음 설치 뒤에 볼 것: `/var/db/pbl-keeper/log`에 `up`이 남는지, 시스템 로그에서 서비스가 터미널에 묶이지 않았는지. 살아나지 못하면 Mac과 폰에 알리고, 30분 넘게 꺼졌다가 살아나면 폰에 알린다(#180, CONTRACT §8.13 N7). 알림이 실제로 도착하는지는 보지 못했다(cron에서 서비스 사용자의 Keychain 읽기, `osascript` 알림 표시). 다음 설치 뒤 첫 꺼짐 때 지킴이 기록에 `notify-*-failed`가 없는지 본다.
 
 **폰 화면 재설계([명세 #156](https://github.com/1skypark1/portfolio-backtest-web/issues/156), [방향](design/phone.md)):** 구현 티켓 #157–#163과 시안 맞추기가 `develop`에 있다. 폭 768 미만은 홈, 시장, 실험실 세 탭이고, 기록·목표·설정·정지는 홈의 내 메뉴에, 자세한 내용은 시트에 있다. 768 이상은 전과 같다(일부러 바꾼 것은 [화면 구조](design/screen-structure.md)). 릴리스 `m6-install-11`(`ef5cd57`)을 소유자가 설치하고 확인했으며 `main`도 이 태그에 있다(2026-12-26). 다음 설치부터는 [`ops/upgrade.sh`](m6/runbook.md#6-1-업그레이드) 한 줄이다. 남은 것: 소유자가 iPhone에서 며칠 써 보는 것([#164](https://github.com/1skypark1/portfolio-backtest-web/issues/164)). 상단·하단 안전 영역, 알림을 눌러 여는 동작, 홈 화면 앱은 실제 iPhone에서 아직 보지 못했다. 작업 중 찾은 전부터 있던 결함은 [#168](https://github.com/1skypark1/portfolio-backtest-web/issues/168), [#169](https://github.com/1skypark1/portfolio-backtest-web/issues/169)(먼저 볼 것), [#170](https://github.com/1skypark1/portfolio-backtest-web/issues/170)이다.
 
