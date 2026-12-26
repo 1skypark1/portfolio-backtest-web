@@ -802,6 +802,34 @@ fn recover_needs_an_existing_ledger_and_refuses_name_clashes() {
     );
 }
 
+/// L8: the halts that the old ledger refused stay with it. A new ledger does not start under them, and they are not dropped.
+#[test]
+fn the_held_halts_of_an_old_ledger_block_init_and_are_archived_by_recover() {
+    for ledger_lost in [false, true] {
+        let t = Tmp::new();
+        drop(fresh(&t));
+        fs::write(t.path().join(HELD_HALTS_FILE), b"held").unwrap();
+        if ledger_lost {
+            fs::remove_file(Ledger::ledger_path(t.path())).unwrap();
+            fs::remove_file(t.path().join(ANCHOR_FILE)).unwrap();
+            assert!(matches!(
+                Ledger::init(t.path(), T0, 1, b"{}"),
+                Err(LedgerError::AlreadyExists(p)) if p.ends_with(HELD_HALTS_FILE)
+            ));
+            assert!(!Ledger::ledger_path(t.path()).exists());
+        }
+        drop(Ledger::init_recover(t.path(), T0 + 60_000, 1, b"{}").unwrap());
+        assert!(!t.path().join(HELD_HALTS_FILE).exists());
+        let kept: Vec<_> = fs::read_dir(t.path())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "halts"))
+            .collect();
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert_eq!(fs::read(&kept[0]).unwrap(), b"held");
+    }
+}
+
 #[test]
 fn recovered_ledger_state_is_empty_of_old_events() {
     // L8: the new ledger knows nothing of the old one; the gateway's first-reconciliation rule keys off `has_kind("RECONCILE")`.

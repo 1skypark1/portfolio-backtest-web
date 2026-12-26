@@ -229,3 +229,69 @@ test('the settings opened from the menu leave with it on Back', async ({ page })
   await expect(page.getByTestId('phone-menu')).toBeHidden()
   await expect(menuButton(page)).toBeFocused()
 })
+
+// A first status read that neither fails nor answers (Tailscale off: the fetch has no time limit). The menu can still ask
+// again, and the newest read is the one that counts.
+for (const [how, ask] of [
+  ['opening the menu again', async (page: Page) => {
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('phone-menu')).toBeHidden()
+    await menuButton(page).click()
+  }],
+  ['a return to the app', comeBack],
+  ['the button that comes with a slow read', async (page: Page) => {
+    await page.clock.fastForward(10_000)
+    await page.getByTestId('phone-menu').getByTestId('slow-retry').click()
+  }],
+] as const) {
+  test(`a first status read that hangs is read again by ${how}`, async ({ page }) => {
+    await page.clock.install()
+    const gw = freshGateway()
+    await useGateway(page, gw)
+    let hanging = true
+    let held = 0
+    // after the gateway's catch-all route: the last one registered answers
+    await page.route('**/api/v1/status', (route) => {
+      if (!hanging) return route.fallback()
+      held += 1
+    })
+    await page.goto('/#/market')
+    await expect.poll(() => held).toBe(1)
+    // Opening the menu asks again by itself: that read must hang too, or it would answer in place of the one under test.
+    await menuButton(page).click()
+    await expect(page.getByTestId('phone-menu')).toContainText('상태를 읽는 중입니다.')
+    await expect.poll(() => held).toBe(2)
+    hanging = false
+    await ask(page)
+    await expect(row(page, 'phone-menu-halt')).toBeVisible()
+    await expect(page.getByTestId('phone-menu')).not.toContainText('상태를 읽는 중입니다.')
+    await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[data-testid="phone-menu"]') !== null)).toBe(true)
+  })
+}
+
+test('a retry that hangs can be tried again once it is slow', async ({ page }) => {
+  await page.clock.install()
+  const gw = freshGateway()
+  gw.force.set('GET /api/v1/status', { status: 500 })
+  await useGateway(page, gw)
+  let hanging = false
+  let held = 0
+  await page.route('**/api/v1/status', (route) => {
+    if (!hanging) return route.fallback()
+    held += 1
+  })
+  await page.goto('/#/market')
+  await menuButton(page).click()
+  await expect(page.getByTestId('menu-unread')).toBeVisible()
+  // The read that opening the menu asked for has ended.
+  await expect(page.getByTestId('menu-retry')).toHaveText('다시 시도')
+  hanging = true
+  await page.getByTestId('menu-retry').click()
+  await expect.poll(() => held).toBeGreaterThan(0)
+  await expect(page.getByTestId('menu-retry')).toHaveText('다시 읽는 중')
+  hanging = false
+  gw.force.clear()
+  await page.clock.fastForward(10_000)
+  await page.getByTestId('phone-menu').getByTestId('slow-retry').click()
+  await expect(row(page, 'phone-menu-halt')).toBeVisible()
+})

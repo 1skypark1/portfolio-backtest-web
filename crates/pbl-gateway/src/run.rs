@@ -134,7 +134,7 @@ pub struct Running {
 
 impl Running {
     /// Stops the listeners and the beat at once and removes the admin socket. The ledger needs no flush: every event is durable
-    /// when it is committed (L3).
+    /// when it is committed, and a halt that it refused is in its own file (L3).
     pub fn stop(self) {
         for t in self.tasks {
             t.abort();
@@ -143,8 +143,9 @@ impl Running {
     }
 
     /// The orderly stop: no new connections or beats, a check in flight is given up to ten seconds to finish its writes, a halt
-    /// the ledger could not take earlier gets one more try, then the socket goes. Dropping the gateway afterwards releases the
-    /// ledger and the token lock.
+    /// the ledger could not take earlier gets one more try, then the socket goes. A halt that is refused again, or that a slower
+    /// check raises after this, is in the file the next start reads (L3). Dropping the gateway afterwards releases the ledger and
+    /// the token lock.
     pub async fn shutdown(self) {
         for t in &self.tasks {
             t.abort();
