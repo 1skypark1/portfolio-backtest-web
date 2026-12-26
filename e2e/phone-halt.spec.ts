@@ -55,6 +55,10 @@ async function held(page: Page, pattern: string, method: string) {
     take: (at: number) => waiting[at]!.fallback(),
     lose: (at: number) => waiting[at]!.abort('internetdisconnected'),
     fail: (at: number) => waiting[at]!.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"x"}' }),
+    /** Answers 401, as the gateway does a request whose session is gone. */
+    refuse: (at: number) => waiting[at]!.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"SESSION_REQUIRED"}' }),
+    /** Answers that it was taken, whatever the session is by now. */
+    accept: (at: number) => waiting[at]!.fulfill({ status: 204 }),
     /** Lets everything through from here on. */
     async open(): Promise<void> {
       holding = false
@@ -73,7 +77,7 @@ for (const [from, hash] of FROM) {
     const halts = await heldHalts(page)
     await pressHalt(page)
     await expect.poll(halts.count).toBe(1)
-    await expect(menu(page).getByTestId('halt-sending')).toContainText(SENDING)
+    await expect(page.getByTestId('halt-sheet')).toContainText(SENDING)
     await expect(page.getByTestId('halt-confirm')).toHaveAttribute('aria-disabled', 'true')
     await back(page).click()
     await expect(page.getByTestId('menu-list')).toBeVisible()
@@ -510,3 +514,421 @@ test('from 768 the target window is built once: the focus is in it and the targe
   expect(await page.evaluate(() => document.activeElement?.closest('[data-testid="target-dialog"]') !== null && document.activeElement?.tagName !== 'DIALOG')).toBe(true)
   expect(callsTo(gw, 'GET', '/api/v1/target')).toHaveLength(reads + 1)
 })
+
+const OLD_LOGIN = '앞선 로그인에서 보낸 정지는 되지 않았습니다'
+const UNTIL_LOGIN = '정지 요청은 받아들여졌습니다. 로그인하기 전에는 상태를 알 수 없습니다'
+
+const comeBack = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+
+/** Opens signed out, enrols a passkey and logs in, so that the test can log in again later. */
+async function signIn(page: Page, gw: FakeGateway, hash = ''): Promise<void> {
+  gw.session = false
+  await addVirtualAuthenticator(page)
+  await open(page, gw, hash)
+  await tab(page, 'home')
+  await page.getByTestId('enroll-code').fill('a1b2c3d4')
+  await page.getByTestId('enroll-button').click()
+  await page.getByTestId('login-button').click()
+  await expect(page.getByTestId('home')).toBeVisible()
+  if (hash) await page.evaluate((to) => void (window.location.hash = to), hash)
+}
+async function endSession(page: Page, gw: FakeGateway): Promise<void> {
+  gw.session = false
+  await tab(page, 'home')
+  await comeBack(page)
+  await expect(page.getByTestId('login')).toBeVisible()
+}
+async function logInAgain(page: Page): Promise<void> {
+  await page.getByTestId('login-button').click()
+  await expect(page.getByTestId('home')).toBeVisible()
+}
+
+// -------------------------------------------------------------------------------------------- A: the phone turned wide
+
+for (const [what, funded] of [
+  ['a plan to place', true],
+  ['nothing to do', null],
+] as const) {
+  for (const fails of [false, true]) {
+    test(`a halt sent before the screen turned wide, with ${what}, is read there${fails ? ' and said when the read fails' : ''}`, async ({ page }) => {
+      const gw = freshGateway()
+      if (funded === null) gw.plan = { ...gw.plan, plan: null }
+      else gw.plan.plan.funded = funded
+      // Before the synthetic plan's cutoff, so that its words are the ones that say to place.
+      await page.clock.install({ time: new Date('2000-01-03T16:00:00.000Z') })
+      await open(page, gw)
+      const halts = await heldHalts(page)
+      await pressHalt(page)
+      await page.setViewportSize({ width: 844, height: 390 })
+      // The wide home's own card: the phone's is still up for a moment after the turn.
+      const card = page.locator('.acct-state[data-testid="home-status"]')
+      await expect(card).toContainText(funded === null ? '할 일 없음' : '토스 앱에서 직접 냅니다')
+      const reads = await heldReads(page)
+      await halts.take(0)
+      await expect(card).toContainText('정지 요청은 받아들여졌습니다')
+      await expect(card).toContainText('상태를 읽는 중입니다')
+      await expect(card).not.toContainText('할 일 없음')
+      await expect(card).not.toContainText('토스')
+      await expect(page.getByTestId('halt-accepted')).toHaveCount(0)
+      if (fails) {
+        await expect.poll(reads.count).toBeGreaterThan(0)
+        for (let i = 0; i < reads.count(); i += 1) await reads.fail(i)
+        await expect(card).toContainText('상태를 다시 읽지 못했습니다')
+        await expect(card).not.toContainText('할 일 없음')
+        await expect(card).not.toContainText('토스')
+      } else {
+        await reads.open()
+        await expect(card).toContainText('정지 중')
+      }
+    })
+  }
+}
+
+// -------------------------------------------------------------------------------- B and C: across the end of a session
+
+for (const [from, hash] of FROM) {
+  test(`from ${from}: the refusal of an earlier login that arrives after a new one says so and can be sent again`, async ({ page }) => {
+    const gw = freshGateway()
+    await signIn(page, gw, hash)
+    const halts = await heldHalts(page)
+    await pressHalt(page)
+    await back(page).click()
+    await closeButton(page).click()
+    await endSession(page, gw)
+    await logInAgain(page)
+    await halts.refuse(0)
+    const failed = page.getByTestId('halt-failed')
+    await expect(failed).toContainText(OLD_LOGIN)
+    await expect(failed).not.toContainText('로그인이 끝났습니다')
+    await page.getByTestId('halt-resend').click()
+    await expect.poll(halts.count).toBe(2)
+    await halts.take(1)
+    await expect(page.getByTestId('home-status')).toContainText('주문 정지됨')
+    await expect(failed).toHaveCount(0)
+  })
+
+  test(`from ${from}: a refusal still shown after logging in again says it was the earlier login's`, async ({ page }) => {
+    const gw = freshGateway()
+    await signIn(page, gw, hash)
+    await openMenu(page)
+    await row(page, 'phone-menu-halt').click()
+    gw.session = false
+    await page.getByTestId('halt-confirm').click()
+    const failed = page.getByTestId('halt-failed')
+    await expect(failed).toContainText(REFUSED)
+    await expect(page.getByTestId('halt-resend')).toHaveCount(0)
+    await tab(page, 'home')
+    await logInAgain(page)
+    await expect(failed).toContainText(OLD_LOGIN)
+    await expect(failed).not.toContainText('로그인이 끝났습니다')
+    await page.getByTestId('halt-resend').click()
+    await expect(page.getByTestId('home-status')).toContainText('주문 정지됨')
+    await expect(failed).toHaveCount(0)
+  })
+
+  test(`from ${from}: a halt accepted after the session ended says the state waits for a login`, async ({ page }) => {
+    const gw = freshGateway()
+    await signIn(page, gw, hash)
+    const halts = await heldHalts(page)
+    await pressHalt(page)
+    await back(page).click()
+    await closeButton(page).click()
+    await endSession(page, gw)
+    await halts.accept(0)
+    setHalted(gw)
+    const line = page.getByTestId('halt-accepted')
+    for (const id of ['home', 'market']) {
+      await tab(page, id)
+      await expect(line, id).toContainText(UNTIL_LOGIN)
+      await expect(line, id).not.toContainText('읽는 중')
+    }
+    await tab(page, 'home')
+    await logInAgain(page)
+    await expect(page.getByTestId('home-status')).toContainText('주문 정지됨')
+    await expect(line).toHaveCount(0)
+  })
+}
+
+// ------------------------------------------------------------------------------------- D: the halt row stays in the menu
+
+test('the menu keeps the halt row when the halt and the read failed and the tab changed', async ({ page }) => {
+  const gw = freshGateway()
+  gw.force.set('POST /api/v1/halt', { status: 500 })
+  await open(page, gw)
+  await openMenu(page)
+  await row(page, 'phone-menu-halt').click()
+  gw.force.set('GET /api/v1/status', { status: 500 })
+  await page.getByTestId('halt-confirm').click()
+  await expect(page.getByTestId('halt-failed')).toBeVisible()
+  await back(page).click()
+  await closeButton(page).click()
+  await tab(page, 'market')
+  gw.force.delete('POST /api/v1/halt')
+  await openMenu(page)
+  await expect(page.getByTestId('menu-unread')).toBeVisible()
+  await row(page, 'phone-menu-halt').click()
+  await page.getByTestId('halt-confirm').click()
+  // The failed one and this one.
+  await expect.poll(() => callsTo(gw, 'POST', '/api/v1/halt').length).toBe(2)
+  await expect(page.getByTestId('halt-sheet')).toContainText('정지 요청은 받아들여졌습니다')
+})
+
+for (const [from, hash] of FROM) {
+  test(`from ${from}: the menu keeps the halt row when no status was ever read`, async ({ page }) => {
+    const gw = freshGateway()
+    gw.force.set('GET /api/v1/status', { status: 500 })
+    await open(page, gw, hash)
+    await openMenu(page)
+    await expect(page.getByTestId('menu-unread')).toBeVisible()
+    await expect(page.getByTestId('menu-unread')).not.toContainText('여기에서 정지할 수 없습니다')
+    await row(page, 'phone-menu-halt').click()
+    await page.getByTestId('halt-confirm').click()
+    await expect.poll(() => callsTo(gw, 'POST', '/api/v1/halt').length).toBe(1)
+    await expect(menu(page).getByText('정지 요청은 받아들여졌습니다. 상태를 다시 읽지 못했습니다')).toBeVisible()
+    await back(page).click()
+    await expect(page.getByTestId('phone-menu-halt')).toHaveCount(0)
+    // With no row to go back to, the focus goes to the sheet's title.
+    await expect(menu(page).getByRole('heading', { name: '내 메뉴' })).toBeFocused()
+  })
+
+  test(`from ${from}: the menu keeps the halt row when the last value says halted and the newest read failed`, async ({ page }) => {
+    const gw = freshGateway()
+    setHalted(gw)
+    await open(page, gw, hash)
+    await openMenu(page)
+    await expect(page.getByTestId('menu-halted')).toBeVisible()
+    await expect(page.getByTestId('phone-menu-halt')).toHaveCount(0)
+    await closeButton(page).click()
+    gw.force.set('GET /api/v1/status', { status: 500 })
+    await openMenu(page)
+    await expect(page.getByTestId('menu-halted')).toContainText('마지막으로 읽은 값')
+    await row(page, 'phone-menu-halt').click()
+    await expect(page.getByTestId('halt-sheet')).toContainText('주문을 정지할까요')
+    await page.waitForTimeout(300)
+    await page.getByTestId('halt-confirm').click()
+    await expect.poll(() => callsTo(gw, 'POST', '/api/v1/halt').length).toBe(1)
+  })
+}
+
+// ------------------------------------------------------------------- E: the outcome of a request whose sheet was left
+
+async function leaveASentCancel(page: Page, gw: FakeGateway, hash: string) {
+  await page.clock.install()
+  await open(page, gw, hash)
+  const cancels = await held(page, '**/api/v1/target/pending?*', 'DELETE')
+  await openMenu(page)
+  await row(page, 'phone-menu-target').click()
+  await page.getByTestId('target-cancel').click()
+  await page.getByTestId('target-cancel-confirm').click()
+  await expect.poll(cancels.count).toBe(1)
+  await page.clock.fastForward(8_000)
+  await closeButton(page).click()
+  await expect(menu(page)).toBeHidden()
+  return cancels
+}
+
+/** The line stays on every tab until it is put away, once. */
+async function saidOnce(page: Page, id: string, text: string): Promise<void> {
+  const line = page.getByTestId(id)
+  await expect(line).toContainText(text)
+  for (const name of ['market', 'lab', 'home']) {
+    await tab(page, name)
+    await expect(line, name).toContainText(text)
+    await expect(line, name).toBeInViewport()
+  }
+  await line.getByRole('button', { name: '확인' }).click()
+  await expect(line).toHaveCount(0)
+  await openMenu(page)
+  await row(page, 'phone-menu-target').click()
+  await expect(line).toHaveCount(0)
+}
+
+for (const [from, hash] of FROM) {
+  test(`from ${from}: a cancel that fails after its sheet was left is said once`, async ({ page }) => {
+    const cancels = await leaveASentCancel(page, freshGateway(), hash)
+    await cancels.fail(0)
+    await saidOnce(page, 'said-cancel', '목표 변경을 취소하지 못했습니다')
+  })
+
+  test(`from ${from}: a cancel that succeeds after its sheet was left is said once`, async ({ page }) => {
+    const cancels = await leaveASentCancel(page, freshGateway(), hash)
+    await cancels.take(0)
+    await saidOnce(page, 'said-cancel', '목표 변경을 취소했습니다')
+  })
+}
+
+test('a cancel refused after its sheet was left and the session ended is still said', async ({ page }) => {
+  const gw = freshGateway()
+  const cancels = await leaveASentCancel(page, gw, '')
+  await endSession(page, gw)
+  await cancels.refuse(0)
+  await expect(page.getByTestId('said-cancel')).toContainText('목표 변경을 취소하지 못했습니다')
+})
+
+async function fillProposal(page: Page): Promise<void> {
+  await openMenu(page)
+  await row(page, 'phone-menu-target').click()
+  await page.getByTestId('target-open').click()
+  await page.getByTestId('target-weight').first().fill('50')
+  await page.getByTestId('target-weight').nth(1).fill('50')
+}
+
+for (const [ending, text] of [
+  ['take', '제안했습니다'],
+  ['fail', '목표를 제안하지 못했습니다'],
+] as const) {
+  test(`a proposal whose sheet was left is said once when it ${ending === 'take' ? 'succeeds' : 'fails'}`, async ({ page }) => {
+    await page.clock.install()
+    const gw = freshGateway()
+    await signIn(page, gw)
+    const posts = await held(page, '**/api/v1/target', 'POST')
+    await fillProposal(page)
+    await page.getByTestId('target-submit').click()
+    await expect.poll(posts.count).toBe(1)
+    await page.clock.fastForward(8_000)
+    await closeButton(page).click()
+    await page.getByTestId('discard-confirm').click()
+    await expect(menu(page)).toBeHidden()
+    await posts[ending](0)
+    await saidOnce(page, 'said-proposal', text)
+  })
+
+  test(`a proposal that ${ending === 'take' ? 'succeeds' : 'fails'} with its form on screen is said there alone`, async ({ page }) => {
+    const gw = freshGateway()
+    await signIn(page, gw)
+    const posts = await held(page, '**/api/v1/target', 'POST')
+    await fillProposal(page)
+    await page.getByTestId('target-submit').click()
+    await expect.poll(posts.count).toBe(1)
+    await posts[ending](0)
+    await expect(page.getByTestId(ending === 'take' ? 'target-done' : 'target-error')).toBeVisible()
+    await page.waitForTimeout(200)
+    await expect(page.getByTestId('said-proposal')).toHaveCount(0)
+  })
+}
+
+test('from 768 a proposal that fails after its window was closed is said', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 })
+  const gw = freshGateway()
+  await signIn(page, gw)
+  const posts = await held(page, '**/api/v1/target', 'POST')
+  await page.getByTestId('target-open').click()
+  await page.getByTestId('target-weight').first().fill('50')
+  await page.getByTestId('target-weight').nth(1).fill('50')
+  await page.getByTestId('target-submit').click()
+  await expect.poll(posts.count).toBe(1)
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('target-dialog')).toBeHidden()
+  await posts.fail(0)
+  await expect(page.getByTestId('said-proposal')).toContainText('목표를 제안하지 못했습니다')
+})
+
+// --------------------------------------------------------------------------------------------- F: the passkey step
+
+test('the passkey step is no wait for an answer: the slow line counts from the request itself', async ({ page }) => {
+  await page.clock.install()
+  const gw = freshGateway()
+  await signIn(page, gw)
+  const options = await held(page, '**/api/v1/auth/options', 'POST')
+  const posts = await held(page, '**/api/v1/target', 'POST')
+  await fillProposal(page)
+  await page.getByTestId('target-submit').click()
+  await expect.poll(options.count).toBe(1)
+  await page.clock.fastForward(8_000)
+  await expect(page.getByTestId('ask-slow')).toHaveCount(0)
+  await options.take(0)
+  await expect.poll(posts.count).toBe(1)
+  await expect(closeButton(page)).toHaveAttribute('aria-disabled', 'true')
+  await page.clock.fastForward(7_000)
+  await expect(page.getByTestId('ask-slow')).toHaveCount(0)
+  await page.clock.fastForward(1_000)
+  await expect(menu(page).getByTestId('ask-slow')).toContainText('목표 제안 요청에 아직 답이 없습니다')
+  await posts.take(0)
+  await expect(page.getByTestId('target-done')).toBeVisible()
+})
+
+// ------------------------------------------------------------------------- G, H and I: where the words and lines stand
+
+for (const [width, height, scale] of [[390, 844, 100], [320, 700, 100], [390, 844, 200], [320, 700, 200]] as const) {
+  test(`the halt screen says it is sending in its card without moving the button, at ${width} and ${scale}%`, async ({ page }) => {
+    await page.clock.install()
+    await page.setViewportSize({ width, height })
+    await open(page, freshGateway())
+    await page.addStyleTag({ content: `:root { font-size: ${scale}% }` })
+    await heldHalts(page)
+    await openMenu(page)
+    await row(page, 'phone-menu-halt').click()
+    const button = page.getByTestId('halt-confirm')
+    await button.scrollIntoViewIfNeeded()
+    const at = () => button.evaluate((el) => [el.getBoundingClientRect().x, el.getBoundingClientRect().y, el.getBoundingClientRect().width].map(Math.round))
+    await page.waitForTimeout(300)
+    const before = await at()
+    await button.click()
+    const said = page.getByTestId('halt-state')
+    await expect(said).toHaveText(`${SENDING}.`)
+    await expect(said).toBeVisible()
+    await expect(page.getByTestId('halt-sheet').getByText('주문을 정지할까요?', { exact: false })).toBeHidden()
+    await expect(page.getByTestId('halt-sending')).toHaveCount(0)
+    expect(await at()).toEqual(before)
+    const card = (await said.locator('xpath=ancestor::div[contains(@class, "phmenu__card")][1]').boundingBox())!
+    expect((await button.boundingBox())!.y - (card.y + card.height)).toBeLessThan(20)
+    await page.clock.fastForward(8_000)
+    await expect(button).toHaveText('다시 보내기')
+    await expect(page.getByTestId('halt-sending')).toHaveCount(0)
+    expect(await at()).toEqual(before)
+  })
+}
+
+for (const width of [390, 320] as const) {
+  test(`the line at the top stands a card's gap below the status bar, at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    const gw = freshGateway()
+    await open(page, gw)
+    await page.addStyleTag({ content: ':root { --safe-t: 59px }' })
+    await heldHalts(page)
+    const button = page.getByTestId('phone-menu-open')
+    const was = (await button.boundingBox())!.y
+    await pressHalt(page)
+    await back(page).click()
+    await closeButton(page).click()
+    const line = (await page.getByTestId('halt-sending').boundingBox())!
+    expect(Math.round(line.y)).toBe(59 + 12)
+    expect((await button.boundingBox())!.y).toBe(was)
+    // On a tab with a title, the title and the button stay where they stand to each other.
+    await tab(page, 'market')
+    const title = (await page.getByTestId('phone-head').boundingBox())!
+    expect(title.y).toBe(59)
+    expect((await button.boundingBox())!.y).toBe(was)
+    expect((await page.getByTestId('halt-sending').boundingBox())!.y).toBeGreaterThanOrEqual(title.y + title.height)
+  })
+}
+
+/** Every bracketed part under `area` is one piece on one line, its brackets with it. */
+async function bracketsWhole(page: Page, area: string, text: string): Promise<void> {
+  const part = page.locator(`${area} .acct-when`, { hasText: text })
+  await expect(part.first()).toHaveText(text)
+  expect(await part.evaluateAll((nodes) => nodes.map((node) => node.getClientRects().length))).toEqual(await part.evaluateAll((nodes) => nodes.map(() => 1)))
+}
+
+for (const [width, scale] of [[320, 100], [390, 200], [320, 200]] as const) {
+  test(`what is in brackets stays with its brackets, at ${width} and ${scale}%`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    const gw = freshGateway()
+    setHalted(gw)
+    await open(page, gw)
+    await page.addStyleTag({ content: `:root { font-size: ${scale}% }` })
+    await openMenu(page)
+    await bracketsWhole(page, '[data-testid="menu-halted"]', '(한국 시간)')
+    await row(page, 'phone-menu-target').click()
+    await bracketsWhole(page, '[data-testid="target-pending"]', '(한국 시간)')
+    await closeButton(page).click()
+    gw.force.set('GET /api/v1/status', { status: 500 })
+    await tab(page, 'market')
+    await openMenu(page)
+    await bracketsWhole(page, '[data-testid="menu-unread"]', '(HTTP_500)')
+    gw.force.set('POST /api/v1/halt', { status: 500 })
+    await row(page, 'phone-menu-halt').click()
+    await page.getByTestId('halt-confirm').click()
+    await bracketsWhole(page, '[data-testid="halt-failed"]', '(HTTP_500)')
+  })
+}

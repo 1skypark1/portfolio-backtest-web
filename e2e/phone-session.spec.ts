@@ -131,7 +131,7 @@ for (const tab of ['market', 'lab', 'forecast']) {
     await open(page, gw, `#/${tab}`)
     await menuButton(page).click()
     const unread = page.getByTestId('menu-unread')
-    await expect(unread).toContainText('주문 정지 여부를 알 수 없고')
+    await expect(unread).toContainText('주문 정지 여부를 알 수 없습니다')
     await expect(page.getByTestId('phone-menu-settings')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(menuButton(page)).toBeFocused()
