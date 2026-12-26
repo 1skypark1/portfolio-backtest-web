@@ -232,7 +232,7 @@ tailscale serve status  # Funnel이 없는지
 pblx status --redacted 2>/dev/null | ops/verify-install.sh --serve-origin 'https://<기기>.<tailnet>.ts.net'
 ```
 
-스크립트는 바이너리 두 개의 SHA-256, 설치된 `dist/index.html`의 존재와 읽기 권한, 지킴이(스크립트, plist 사본, `/etc/crontab`의 한 줄, root만 고칠 수 있는지), CLI 상태의 `halted` 값, Serve의 `HEAD /` 응답(HTTP 200, HTML)을 확인한다. 다섯 항목 모두 `PASS`여야 한다. 지킴이가 없는 옛 태그(`m6-install-11`까지)를 지킴이가 없던 Mac에 설치했으면 `--without-keeper`를 붙인다. `service status`의 `PASS`는 상태를 읽었다는 뜻이다. `halted: true`여도 Serve가 앱을 제공할 수 있다. 첫 설치에서 키를 등록하기 전에도 이 상태가 나올 수 있다. `binaries`, `app`, `keeper`에서 실패하면 빌드·설치와 `Done.` 메시지를, `service status`에서 실패하면 별칭과 서비스 시작 상태를 확인한다. `service response`에서 연결 실패나 502가 나오면 Tailscale 연결과 Serve 전달 대상, 403이면 Serve 주소와 소유자 접속 상태, 404이면 앱 설치 경로를 확인한다. 서비스 시작 문제가 의심되면 [장애 절](#7-장애)을 본다.
+스크립트는 바이너리 두 개의 SHA-256, 설치된 `dist/index.html`의 존재와 읽기 권한, 지킴이(스크립트, plist 사본, `/etc/crontab`의 한 줄, root만 고칠 수 있는지), CLI 상태의 `halted` 값, Serve의 `HEAD /` 응답(HTTP 200, HTML)을 확인한다. 다섯 항목 모두 `PASS`여야 한다. 지킴이를 일부러 지운 Mac에서는 `--without-keeper`를 붙인다. `service status`의 `PASS`는 상태를 읽었다는 뜻이다. `halted: true`여도 Serve가 앱을 제공할 수 있다. 첫 설치에서 키를 등록하기 전에도 이 상태가 나올 수 있다. `binaries`, `app`, `keeper`에서 실패하면 빌드·설치와 `Done.` 메시지를, `service status`에서 실패하면 별칭과 서비스 시작 상태를 확인한다. `service response`에서 연결 실패나 502가 나오면 Tailscale 연결과 Serve 전달 대상, 403이면 Serve 주소와 소유자 접속 상태, 404이면 앱 설치 경로를 확인한다. 서비스 시작 문제가 의심되면 [장애 절](#7-장애)을 본다.
 
 업그레이드 확인에서 `halted: true`가 나오면 멈추고 [일상 점검](#5-일상-점검)의 가린 상태 조회로 정지 코드를 확인한다.
 
@@ -351,14 +351,14 @@ cd ~/Projects/portfolio-backtest-web && ops/upgrade.sh <태그>
 - **마지막 줄만 보면 된다.** ✅는 성공, ⚠️는 설치는 됐지만 볼 것이 있는 것(거래 정지, 장부, 터미널에 묶인 서비스, 일부러 정지해 둔 서비스), ❌는 끝내지 못한 것이다. 중간에 나온 도구의 메시지는 로그(`.runtime/upgrade/log.txt`)에만 남긴다. 서비스가 이미 꺼져 있던 것은 실패가 아니며 그렇게 적어 준다.
 - 스크립트는 서비스를 멈춘 뒤 [지킴이](#지킴이)가 켜기를 기다린다(보통 1분 안, 길면 2분). 그동안 포트가 비어 있으니 폰에서 앱을 열지 않는다. 지킴이가 켜지 못하면 직접 켜고 블록에 "터미널에 묶였음"을 적는다. 그때는 [Dock에서 터미널을 종료하지 않는다](#서비스가-꺼졌을-때).
 - 일부러 정지해 둔 서비스(`disable`)는 설치만 하고 켜지 않는다. 6절의 서비스 재개로 켠다.
-- 지킴이가 없던 옛 태그로 되돌려도 설치된 지킴이는 남아 그 태그의 서비스를 켠다.
+- 지킴이가 없던 옛 태그로 되돌려도 지킴이를 함께 설치하고, 지킴이가 그 태그의 서비스를 켠다.
 - 결과는 "여기부터 복사" 블록으로 나오고 클립보드에도 들어간다. 그대로 에이전트에게 붙여 넣는다. 계좌 값과 주소는 들어 있지 않다.
 - 설정 예시가 설치된 것과 다르면 아무것도 바꾸기 전에 멈춘다. 에이전트가 고칠 키를 알려 주면 아래 1번대로 설정을 맞춘 뒤 `--settings-checked`를 붙여 다시 실행한다.
 
 쓰던 포트는 그대로 둔다. `ops/upgrade.sh`를 쓸 수 없을 때(다른 출력 폴더를 쓰는 설치, 이 저장소가 `.runtime/`을 무시하지 않던 `m6-install-4`까지의 태그)는 손으로 한다.
 
-1. [3절](#3-빌드와-설치)대로 대상 태그를 빌드하고 설치한다. 설치 성공 메시지(`Done.`)를 확인한 뒤, 재시작 전에 기존 `settings.json`을 대상 태그의 설정 예시(`ops/settings.example.json`, 설치본 `/usr/local/lib/pbl/settings.example.json`)와 대조한다. [기존 설정 편집](#settingsjson) 절차로 지원하는 키와 필수 항목을 맞춘다. 기존 비공개 설정값은 지원되는 항목에 그대로 두고 Keychain의 키는 보존한다. `dataDir`을 모르는 이전 태그로 롤백할 때는 `dataDir` 항목을 제거한다. 해당 태그는 `appDir/data`를 사용하므로 설치한 앱에 필요한 데이터가 있는지 확인한다.
-2. [6절](#6-정지와-재개)의 서비스 정지 뒤 서비스 재개를 한다. 작업이 이미 내려가 있으면 서비스 재개부터 한다. 바이너리를 덮어쓰면 `kickstart`에서 `OS_REASON_CODESIGNING`이 날 수 있어 작업을 내렸다가 올려야 한다. 새 plist도 그때 읽는다. 지킴이가 없던 옛 태그를 손으로 설치했으면, 재개하기 전에 지킴이의 plist 사본을 맞춘다: `sudo -u <SVC> cat "/Users/<SVC>/Library/LaunchAgents/local.pbl.gateway.plist" | sudo tee /usr/local/lib/pbl/local.pbl.gateway.plist >/dev/null`
+1. [3절](#3-빌드와-설치)대로 대상 태그를 빌드하고 설치한다. 설치 성공 메시지(`Done.`)를 확인한 뒤, 재시작 전에 기존 `settings.json`을 대상 태그의 설정 예시(`ops/settings.example.json`, 설치본 `/usr/local/lib/pbl/settings.example.json`)와 대조한다. [기존 설정 편집](#settingsjson) 절차로 지원하는 키와 필수 항목을 맞춘다. **지킴이가 없던 옛 태그(`m6-install-11`까지)는 그 태그의 `ops/install.sh`로 설치하지 않는다.** 서비스 사용자의 홈에 있는 링크를 root로 따라가는 결함이 있다. 태그를 체크아웃하고 빌드한 폴더에서 `develop`의 스크립트로 설치한다: `d="$(mktemp -d)" && git show develop:ops/install.sh > "$d/install.sh" && git show develop:ops/pbl-keeper.sh > "$d/pbl-keeper.sh" && bash "$d/install.sh" --source "$PWD" --service-user <SVC>`. 기존 비공개 설정값은 지원되는 항목에 그대로 두고 Keychain의 키는 보존한다. `dataDir`을 모르는 이전 태그로 롤백할 때는 `dataDir` 항목을 제거한다. 해당 태그는 `appDir/data`를 사용하므로 설치한 앱에 필요한 데이터가 있는지 확인한다.
+2. [6절](#6-정지와-재개)의 서비스 정지 뒤 서비스 재개를 한다. 작업이 이미 내려가 있으면 서비스 재개부터 한다. 바이너리를 덮어쓰면 `kickstart`에서 `OS_REASON_CODESIGNING`이 날 수 있어 작업을 내렸다가 올려야 한다. 새 plist도 그때 읽는다. 끊긴 업그레이드 뒤라면 재개한 다음 `sudo /usr/local/lib/pbl/pbl-keeper.sh release`를 한다(하지 않으면 지킴이가 10분까지 쉰다).
 3. [설치·재시작 후 확인](#설치재시작-후-확인)으로 설치본, 상태, Serve 응답을 확인한다. 재개 뒤 게이트웨이가 시작을 거부하면 [시작 거부 중 설치본 확인](#시작-거부-중-설치본-확인)부터 따른다.
 
 **장부 형식과 롤백(#77):** #77 뒤의 게이트웨이는 주문 불일치(`RECONCILE_MISMATCH`)를 본 대사와, 장부를 만들기 전의 옛 주문이 목록에 있던 새 장부의 첫 대사에 새 형식(`v` 2, `unrecordedFills`)을 쓴다. 그런 행이 하나라도 있는 장부를 #77 전 태그의 바이너리로 열면 시작을 거부하고 로그에 `START LEDGER_CHAIN_BROKEN`이 나온다. **장부가 손상된 것이 아니다.** `pblx ledger init --recover`를 하지 않는다(멀쩡한 이력을 버리게 된다). `pblx ledger verify --offline`이 통과하면 이 경우이니 #77 뒤의 태그를 다시 설치한다. 장부는 그대로 이어진다. 그런 행이 없는 장부는 전처럼 롤백할 수 있다.
@@ -377,7 +377,7 @@ cd ~/Projects/portfolio-backtest-web && ops/upgrade.sh <태그>
 | 로그 `START LAUNCHD_SOCKET_MISMATCH` | plist 포트와 `settings.json`의 `bind`가 다르다 | 둘을 맞추고(`ops/install.sh --port`) 서비스 정지 뒤 재개 |
 | `LEDGER_MISSING` | 장부 없음(L8) | 4단계 1. 옛 장부를 잃었다면 새로 만들고 섀도 기간을 다시 센다 |
 | `TOKEN_LOCK_HELD` | 같은 기기에 게이트웨이가 하나 더 있음 | 다른 쪽을 끈다 |
-| `LEDGER_CHAIN_BROKEN`, `LEDGER_ANCHOR_MISMATCH` | 장부 손상. 이전 태그로 롤백한 직후의 `LEDGER_CHAIN_BROKEN`은 새 장부 형식 때문일 수 있다([6-1절](#6-1-업그레이드)) | 롤백 직후면 6-1절부터 본다. 아니면 조사 뒤 6절대로 서비스를 정지하고(`disable` 포함) `pblx ledger init --recover --trading-date YYYY-MM-DD`(옛 파일은 `ledger.broken-*`로 읽기 전용 보관되고 지워지지 않는다. 도중에 실패하면 폴더를 보고 다시 돌린다). 섀도 기간은 다시 센다 |
+| `LEDGER_CHAIN_BROKEN`, `LEDGER_ANCHOR_MISMATCH` | 장부 손상. 이전 태그로 롤백한 직후의 `LEDGER_CHAIN_BROKEN`은 새 장부 형식 때문일 수 있다([6-1절](#6-1-업그레이드)) | 롤백 직후면 6-1절부터 본다. 아니면 조사 뒤 6절대로 서비스를 정지하고(`disable` 포함) `pblx ledger init --recover --trading-date YYYY-MM-DD`(옛 파일은 `ledger.broken-*`로 읽기 전용 보관되고 지워지지 않는다. 도중에 실패하면 폴더를 보고 다시 돌린다). 끝나면 6절의 서비스 재개를 한다. 섀도 기간은 다시 센다 |
 | 로그 `START NO_KEYS` | 키 미등록 | 4절 4단계 |
 | 로그 `START KEYCHAIN_UNAVAILABLE` | `<SVC>` 세션이 없거나 Keychain이 잠김 | `<SVC>`로 로그인 상태를 확인하고 서비스 재개 |
 | 정전·재부팅 뒤 안 뜸 | FileVault 잠금 해제 전(D4), 또는 `<SVC>`가 로그인하지 않음(지킴이 기록 `no-session`) | 2절 3 |

@@ -37,6 +37,7 @@ RETRY_MAX=3600    # seconds; the longest wait between two starts
 STEADY=600        # seconds up after which earlier failures are forgotten
 FAILING=3         # starts without success before the state says failing
 CALL_MAX=20       # seconds for one launchctl call
+LOAD_MAX=10       # seconds to keep trying to load a job that was just unloaded; a whole run stays under hold's wait
 LOG_MAX=65536     # bytes; a longer log keeps its last LOG_KEEP lines
 LOG_KEEP=400
 
@@ -209,7 +210,16 @@ start_service() {
     # (OS_REASON_CODESIGNING), and a port that was taken when it was loaded stays missing. Loading it anew mends both.
     action=reload
     bounded launchctl bootout "gui/$uid/$LABEL"
-    bounded launchctl bootstrap "gui/$uid" "$plist"
+    # bootout may return before launchd is done, and a load before that fails.
+    local deadline=$((SECONDS + LOAD_MAX))
+    until bounded launchctl bootstrap "gui/$uid" "$plist"; do
+      if [ "$SECONDS" -ge "$deadline" ]; then
+        # No job means that launchd does not hold the port either: the next run tries again, whatever the interval is.
+        next=$((t + 60))
+        return
+      fi
+      sleep 1
+    done
   elif [ "$look" = idle ]; then
     action=kickstart
     bounded launchctl kickstart "gui/$uid/$LABEL"
@@ -223,6 +233,8 @@ run() {
   # The service is never root's or a system account's.
   case "$uid" in ''|*[!0-9]*) die "no such user" ;; esac
   [ "$uid" -ge 500 ] || die "not a normal user"
+  # After an uninstall nothing comes back, not even through a run that had already begun.
+  if [ ! -d "$dir" ] && ! grep -qsF "$LIB/pbl-keeper.sh" "$crontab"; then exit 0; fi
   # Taken: another run is at work and does what this one would.
   take_lock 0 || exit 0
   t="$(now)"
@@ -238,8 +250,11 @@ run() {
   state="$look"
   case "$look" in
     up)
-      # Another process than at the last look: it ended and launchd was faster than this script.
-      if [ "$before" = up ] && [ "$before_pid" != "$pid" ]; then fails=$((fails + 1)); fi
+      # Another process than at the last look: it crashed and launchd was faster than this script. A clean end, a kill from
+      # outside (kickstart -k) and a job loaded anew ("-") are no failures.
+      if [ "$before" = up ] && [ "$before_pid" != "$pid" ]; then
+        case "$exit_code" in 0|-|signal-9|signal-15) ;; *) fails=$((fails + 1)) ;; esac
+      fi
       if [ "$before_pid" != "$pid" ] || [ "$up_since" -eq 0 ] || [ "$up_since" -gt "$t" ]; then up_since="$t"; fi
       if [ $((t - up_since)) -ge "$STEADY" ]; then fails=0 next=0; fi
       if [ "$down_since" -gt 0 ]; then
@@ -321,9 +336,10 @@ install_line() {
 }
 
 uninstall_line() {
-  local others
+  local others="" ours=""
   check_crontab
-  if [ -e "$crontab" ] && [ -n "$(our_lines)" ]; then
+  if [ -e "$crontab" ]; then ours="$(our_lines)" || die "could not read $CRONTAB; nothing changed"; fi
+  if [ -n "$ours" ]; then
     read_others
     if [ -n "$others" ]; then
       printf '%s' "$others" | put "$crontab" "$(crontab_mode)" || die "could not write $CRONTAB"

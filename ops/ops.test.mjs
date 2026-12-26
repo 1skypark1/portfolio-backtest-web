@@ -273,9 +273,35 @@ test('install: a keeper that is already there is held while the files change, an
   assert.match(readFileSync(join(f.target, 'seen'), 'utf8'), /^\d+\n$/)
   assert.equal(existsSync(hold), false)
   // The hold of an upgrade goes on until the upgrade ends it.
+  const until = Math.floor(Date.now() / 1000) + 100
+  writeFileSync(hold, `${until}\n`)
+  assert.equal(sh(install, [...f.args, '--yes']).status, 0)
+  assert.ok(Number(readFileSync(hold, 'utf8')) > until, 'its time starts anew')
+  // One that is over belongs to nobody.
   writeFileSync(hold, '1\n')
   assert.equal(sh(install, [...f.args, '--yes']).status, 0)
-  assert.ok(Number(readFileSync(hold, 'utf8')) > 1)
+  assert.equal(existsSync(hold), false)
+})
+
+test('install: --source installs another checkout, with the keeper that is beside this script', () => {
+  const old = freshnessFixture()
+  // A tag from before the keeper: its own ops folder, without one.
+  const source = mkdtempSync(join(tmpdir(), 'pbl-ops-old-'))
+  spawnSync('git', ['init', '--quiet', source])
+  mkdirSync(join(source, 'ops'))
+  cpSync(old.bin, join(source, 'target/release'), { recursive: true })
+  cpSync(old.dist, join(source, 'dist'), { recursive: true })
+  writeFileSync(join(source, 'ops/settings.example.json'), '{"old":true}\n')
+  writeFileSync(join(source, 'ops/pbl-gateway.plist.tmpl'), '<!-- old --><string>__BIN__</string>\n')
+  const elsewhere = mkdtempSync(join(tmpdir(), 'pbl-ops-copy-'))
+  for (const n of ['install.sh', 'pbl-keeper.sh']) cpSync(join(opsDir, n), join(elsewhere, n))
+  const r = sh(join(elsewhere, 'install.sh'), ['--service-user', 'pblsvc', '--test-root', old.target, '--source', source, '--yes'])
+  assert.equal(r.status, 0, r.stderr)
+  const lib = join(old.target, 'usr/local/lib/pbl')
+  assert.equal(readFileSync(join(lib, 'settings.example.json'), 'utf8'), '{"old":true}\n')
+  for (const p of [lib, join(old.target, 'home/pblsvc/Library/LaunchAgents')]) assert.match(readFileSync(join(p, 'local.pbl.gateway.plist'), 'utf8'), /^<!-- old --><string>.*\/usr\/local\/lib\/pbl</)
+  assert.equal(readFileSync(join(lib, 'pbl-keeper.sh'), 'utf8'), readFileSync(join(opsDir, 'pbl-keeper.sh'), 'utf8'))
+  assert.equal(readFileSync(join(old.target, 'etc/crontab'), 'utf8'), keeperLine)
 })
 
 test('install: nothing in the service user\'s home is done as root', () => {

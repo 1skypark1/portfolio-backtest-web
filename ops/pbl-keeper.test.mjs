@@ -30,7 +30,8 @@ answer() { [ ! -e "${stub}/$1" ] || cat "${stub}/$1"; [ ! -e "${stub}/$1.code" ]
 case "$1" in
   print-disabled) case "$2" in gui/*) answer disabled ;; *) answer disabled-user ;; esac ;;
   print) answer job ;;
-  bootstrap|kickstart) [ -e '${stub}/starts' ] || exit 5; cp '${stub}/starts' '${stub}/job'; rm -f '${stub}/job.code' ;;
+  bootstrap|kickstart) [ ! -e '${stub}/refuses' ] || exit 5; [ ! -e '${stub}/refuses-once' ] || { rm '${stub}/refuses-once'; exit 5; }
+    [ -e '${stub}/starts' ] || exit 0; cp '${stub}/starts' '${stub}/job'; rm -f '${stub}/job.code' ;;
 esac`)
   if (process.platform !== 'darwin') put('lockf', `[ "$3" != 0 ] || exec flock -n "$4"\nexec flock -w "$3" "$4"`)
   const file = (name) => (existsSync(join(stub, name)) ? readFileSync(join(stub, name), 'utf8') : '')
@@ -148,11 +149,32 @@ test('keeper: a service that launchd itself restarts again and again counts as f
   // Seen alive each time, but never the same process.
   const alive = fixture()
   for (let m = 0; m < 4; m++) {
-    alive.set('job', printed('running', `\tpid = ${100 + m}`))
+    alive.set('job', printed('running', `\tpid = ${100 + m}\n\tlast terminating signal = Abort trap: 6`))
     assert.deepEqual(alive.run(T0 + m * 60), [])
   }
   assert.equal(alive.known().fails, '3')
   assert.equal(alive.log().length, 4)
+  // The owner's restarts and an upgrade are not crashes.
+  const owner = fixture()
+  for (const [m, last] of ['terminating signal = Killed: 9', 'terminating signal = Terminated: 15', 'exit code = 0', 'exit code = (never exited)'].entries()) {
+    owner.set('job', printed('running', `\tpid = ${100 + m}\n\tlast ${last}`))
+    owner.run(T0 + m * 60)
+  }
+  assert.equal(owner.known().fails, '0')
+})
+
+test('keeper: a fresh load that launchd refuses is tried again at once, and then every minute', () => {
+  const f = fixture()
+  f.set('job', printed('not running'))
+  f.run(T0)
+  f.touch('refuses-once')
+  assert.deepEqual(f.run(T0 + 60).map((c) => c.split(' ')[0]), ['bootout', 'bootstrap', 'bootstrap'])
+  f.run(T0 + 180)
+  f.touch('refuses')
+  assert.equal(f.run(T0 + 420).at(-1), f.bootstrap)
+  f.absent()
+  rmSync(join(f.stub, 'refuses'))
+  assert.deepEqual(f.run(T0 + 480), [f.bootstrap], 'not eight minutes later')
 })
 
 test('keeper: a run that is cut off in the middle of a start still counts it', () => {
@@ -166,10 +188,18 @@ test('keeper: a run that is cut off in the middle of a start still counts it', (
 test('keeper: a deleted record folder is made again', () => {
   for (const verb of [['run', 'pblsvc'], ['hold'], ['release']]) {
     const f = fixture()
+    writeFileSync(f.crontab, `${LINE}\n`)
     rmSync(f.state, { recursive: true })
     assert.equal(f.call(verb).status, 0)
     assert.equal(statSync(f.state).mode & 0o777, 0o755)
   }
+  // But a run that had begun before an uninstall leaves nothing behind and starts nothing.
+  const gone = fixture()
+  gone.absent()
+  gone.call(['install', 'pblsvc'])
+  gone.call(['uninstall'])
+  assert.deepEqual(gone.run(), [])
+  assert.equal(existsSync(gone.state), false)
 })
 
 test('keeper: a service the owner disabled is never touched, and starts at once when enabled', () => {
@@ -360,11 +390,11 @@ test('keeper: a crontab it should not write is refused, and one that only root r
 })
 
 test('keeper: a crontab it cannot read whole is left as it is', () => {
-  for (const verb of [['install', 'other'], ['uninstall']]) {
+  for (const [verb, fails] of [[['install', 'other'], '*"== 0"*'], [['uninstall'], '*"== 0"*'], [['uninstall'], '*']]) {
     const f = fixture()
     const text = `# mine\n${LINE}\n`
     writeFileSync(f.crontab, text)
-    writeFileSync(join(f.root, 'bin/awk'), '#!/bin/sh\ncase "$*" in *"== 0"*) exit 2 ;; esac\nexec /usr/bin/awk "$@"\n', { mode: 0o755 })
+    writeFileSync(join(f.root, 'bin/awk'), '#!/bin/sh\ncase "$*" in ' + fails + ') exit 2 ;; esac\nexec /usr/bin/awk "$@"\n', { mode: 0o755 })
     assert.equal(f.call(verb).status, 1)
     assert.equal(readFileSync(f.crontab, 'utf8'), text)
   }

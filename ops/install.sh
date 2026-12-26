@@ -1,12 +1,14 @@
 #!/bin/bash
 # Installs pbl-gateway and pbl for the service user. Run by the owner from an admin account; see docs/m6/runbook.md.
 #
-#   ops/install.sh --service-user NAME [--port N] [--bin-dir DIR] [--dist DIR] [--yes]
+#   ops/install.sh --service-user NAME [--port N] [--bin-dir DIR] [--dist DIR] [--source DIR] [--yes]
 #
 # Shows the plan first and asks for "yes". Safe to run again: every step converges to the same state. It does not touch
 # secrets, create accounts, run launchctl or tailscale, create the ledger, or write settings.json.
 # It also installs the keeper (ops/pbl-keeper.sh): from then on root's cron starts the service when it is not running,
 # unless the owner has disabled it with launchctl.
+# --source is the checkout to install when this script is not the one in it: ops/upgrade.sh installs a tag from before the
+# keeper with this script, since the older ones follow links in the service user's home as root.
 # --port (default 8787) is the loopback port launchd holds for the gateway; `bind` in settings.json must name the same.
 #
 # Test only: --test-root DIR puts every destination under DIR and skips the user lookup, sudo and chown.
@@ -19,10 +21,8 @@ REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 svc_user=""
 port="8787"
-default_bin_dir="$REPO_DIR/target/release"
-default_dist_dir="$REPO_DIR/dist"
-bin_dir="$default_bin_dir"
-dist_dir="$default_dist_dir"
+bin_dir=""
+dist_dir=""
 assume_yes=0
 test_root=""
 
@@ -34,12 +34,18 @@ while [ $# -gt 0 ]; do
     --port) [ $# -ge 2 ] || die "--port needs a value"; port="$2"; shift 2 ;;
     --bin-dir) [ $# -ge 2 ] || die "--bin-dir needs a value"; bin_dir="$2"; shift 2 ;;
     --dist) [ $# -ge 2 ] || die "--dist needs a value"; dist_dir="$2"; shift 2 ;;
+    --source) [ $# -ge 2 ] || die "--source needs a value"; REPO_DIR="$(cd "$2" && pwd)"; shift 2 ;;
     --test-root) [ $# -ge 2 ] || die "--test-root needs a value"; test_root="$2"; shift 2 ;;
     --yes) assume_yes=1; shift ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
 done
+
+default_bin_dir="$REPO_DIR/target/release"
+default_dist_dir="$REPO_DIR/dist"
+bin_dir="${bin_dir:-$default_bin_dir}"
+dist_dir="${dist_dir:-$default_dist_dir}"
 
 [ -n "$svc_user" ] || die "--service-user NAME is required"
 case "$svc_user" in
@@ -143,8 +149,8 @@ for f in pbl-gateway pbl; do
   fi
 done
 [ -f "$dist_dir/index.html" ] || die "$dist_dir/index.html not found (npm run build)"
-[ -f "$SCRIPT_DIR/pbl-gateway.plist.tmpl" ] || die "plist template missing"
-[ -f "$SCRIPT_DIR/settings.example.json" ] || die "settings example missing"
+[ -f "$REPO_DIR/ops/pbl-gateway.plist.tmpl" ] || die "plist template missing"
+[ -f "$REPO_DIR/ops/settings.example.json" ] || die "settings example missing"
 [ -f "$SCRIPT_DIR/pbl-keeper.sh" ] || die "keeper script missing"
 # The keeper refuses these too, but only after the files have changed.
 crontab="$test_root/etc/crontab"
@@ -198,8 +204,8 @@ at_end() {
 trap at_end EXIT
 # The keeper that is already here must not start the service on half of the old files and half of the new ones.
 if [ -x "$lib/pbl-keeper.sh" ] && run grep -qsF "$LIB/pbl-keeper.sh" "$crontab"; then
-  # ops/upgrade.sh holds it until the restart; that hold is not this script's to end.
-  if [ ! -e "$test_root/var/db/pbl-keeper/hold" ]; then held=1; fi
+  # ops/upgrade.sh holds it until the restart; that hold is not this script's to end. One that is over is nobody's.
+  if ! [ "$(cat "$test_root/var/db/pbl-keeper/hold" 2>/dev/null || echo 0)" -gt "$(date +%s)" ]; then held=1; fi
   keeper hold || die "the keeper did not stop; nothing changed"
 fi
 run mkdir -p "$lib"
@@ -207,7 +213,7 @@ run install -m 0755 "$bin_dir/pbl-gateway" "$lib/pbl-gateway"
 run install -m 0755 "$bin_dir/pbl" "$lib/pbl"
 run mkdir -p "$lib/dist"
 run rsync -a --no-o --no-g --delete "$dist_dir/" "$lib/dist/"
-run install -m 0644 "$SCRIPT_DIR/settings.example.json" "$lib/settings.example.json"
+run install -m 0644 "$REPO_DIR/ops/settings.example.json" "$lib/settings.example.json"
 run chmod 0755 "$lib"
 if [ -z "$test_root" ]; then
   # root-owned, not writable by the development account (section 8.2 "deployment")
@@ -220,7 +226,7 @@ as_svc chmod 0700 "$store"
 as_svc mkdir -p "$agents"
 rendered="$(mktemp)"
 sed -e "s|__LABEL__|$LABEL|g" -e "s|__BIN__|$lib|g" -e "s|__DIR__|$store|g" -e "s|__PORT__|$port|g" \
-  "$SCRIPT_DIR/pbl-gateway.plist.tmpl" > "$rendered"
+  "$REPO_DIR/ops/pbl-gateway.plist.tmpl" > "$rendered"
 if grep -q '__[A-Z]*__' "$rendered"; then die "unfilled placeholder in the rendered plist"; fi
 # shellcheck disable=SC2016 # for the inner shell
 as_svc /bin/sh -c 'rm -f "$1.new" && cat > "$1.new" && chmod 0644 "$1.new" && mv -f "$1.new" "$1"' sh "$plist" < "$rendered"

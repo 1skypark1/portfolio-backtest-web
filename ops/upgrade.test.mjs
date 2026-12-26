@@ -13,7 +13,7 @@ const MILLIS = Date.parse('2000-01-03T14:30:00.000Z')
 const STATUS = { halted: false, haltCodes: [], chainOk: true, headSeq: 1, headHashPrefix: 'deadbeef', lastReconcileAt: MILLIS, reconcileOk: true, lastSnapshotAt: MILLIS, pendingAcks: 0, liveOrders: 0 }
 const status = (over = {}) => JSON.stringify({ ...STATUS, ...over }, null, 2)
 
-function fixture({ keeper = true } = {}) {
+function fixture({ keeper = true, oldTag = false } = {}) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'pbl-upgrade-')))
   const [root, bin, lib, state] = ['repo', 'bin', 'lib', 'state'].map((d) => join(base, d))
   for (const d of [join(root, 'ops'), bin, lib, state]) mkdirSync(d, { recursive: true })
@@ -26,7 +26,7 @@ function fixture({ keeper = true } = {}) {
     copyFileSync(fileURLToPath(new URL(name, import.meta.url)), join(root, 'ops', name))
     chmodSync(join(root, 'ops', name), 0o755)
   }
-  put(join(root, 'ops/install.sh'), `#!/bin/bash\necho "install $* at=$(git describe --tags --exact-match)" >> '${state}/calls'\n[ ! -e '${state}/install-refuses' ] || exit 1\ntouch '${lib}/pbl-gateway'\n[ ! -e '${state}/install-fails' ]\n`)
+  put(join(root, 'ops/install.sh'), `#!/bin/bash\necho "install $* at=$(git describe --tags --exact-match)" >> '${state}/calls'\nls "$(dirname "$0")" > '${state}/installer'\n[ ! -e '${state}/install-refuses' ] || exit 1\ntouch '${lib}/pbl-gateway'\n[ ! -e '${state}/install-fails' ]\n`)
   put(join(root, 'ops/verify-install.sh'), `#!/bin/bash\necho 'PASS  binaries: x'\nif [ -e '${state}/verify-fails' ]; then echo 'FAIL  service response: x' >&2; exit 1; fi\n`)
   writeFileSync(join(root, 'ops/settings.example.json'), '{}\n')
   writeFileSync(join(root, '.gitignore'), '.runtime/\ndata/\n')
@@ -44,10 +44,7 @@ case "$1" in
   release) [ -e '${state}/keeper-dead' ] || [ -e '${state}/keeper-late' ] || [ -e '${state}/disabled' ] || [ -e '${state}/start-fails' ] || touch '${state}/loaded' ;;
 esac\n`)
     writeFileSync(join(state, 'crontab'), '* * * * * root /usr/local/lib/pbl/pbl-keeper.sh run pblsvc\n')
-    writeFileSync(join(lib, 'local.pbl.gateway.plist'), 'a later plist\n')
   }
-  mkdirSync(join(state, 'home/Library/LaunchAgents'), { recursive: true })
-  writeFileSync(join(state, 'home/Library/LaunchAgents/local.pbl.gateway.plist'), 'the plist of this tag\n')
   stub('launchctl', `case "$1" in
   print) [ ! -e '${state}/launchd-odd' ] || exit 1; [ ! -e '${state}/logged-out' ] || exit 112; [ -e '${state}/loaded' ] || exit 113; printf 'x = {\\n\\tstate = running\\n\\tpid = 5\\n}\\n' ;;
   print-disabled) printf 'disabled services = {\\n\\t"local.pbl.gateway" => %s\\n}\\n' "$([ -e '${state}/disabled' ] && echo disabled || echo enabled)" ;;
@@ -66,13 +63,16 @@ esac`)
     assert.equal(r.status, 0, r.stderr)
     return r.stdout.trim()
   }
+  if (!oldTag) writeFileSync(join(root, 'ops/pbl-keeper.sh'), '')
   git('init', '-q', '-b', 'develop')
   git('add', '.')
   git('commit', '-qm', 'release')
   git('tag', 'rel-1')
   // develop goes on: the script itself differs at the tag, and is replaced while it runs.
   writeFileSync(join(root, 'ops/upgrade.sh'), readFileSync(script, 'utf8').replace('set -uo pipefail', `${'# later\n'.repeat(200)}set -uo pipefail`))
-  git('commit', '-qam', 'later')
+  writeFileSync(join(root, 'ops/pbl-keeper.sh'), '# later\n')
+  git('add', '.')
+  git('commit', '-qm', 'later')
   const read = (name) => (existsSync(join(state, name)) ? readFileSync(join(state, name), 'utf8') : '')
   return {
     root, lib, bin, state, git, read, put,
@@ -83,7 +83,7 @@ esac`)
     set: (name, text = '') => writeFileSync(join(state, name), text),
     drop: (name) => spawnSync('rm', [join(state, name)]),
     run: (args = ['rel-1'], input = 'yes\n', started = () => {}) => new Promise((done) => {
-      const child = spawn('/bin/bash', ['ops/upgrade.sh', ...args], { cwd: root, detached: true, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, PBL_UPGRADE_LIB: lib, PBL_UPGRADE_TRIES: '2', PBL_UPGRADE_KEEPER_TRIES: '2', PBL_UPGRADE_CRONTAB: join(state, 'crontab'), PBL_UPGRADE_HOME: join(state, 'home'), PBL_UPGRADE_TAILSCALE_APP: join(bin, 'none') } })
+      const child = spawn('/bin/bash', ['ops/upgrade.sh', ...args], { cwd: root, detached: true, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, PBL_UPGRADE_LIB: lib, PBL_UPGRADE_TRIES: '2', PBL_UPGRADE_KEEPER_TRIES: '2', PBL_UPGRADE_CRONTAB: join(state, 'crontab'), PBL_UPGRADE_TAILSCALE_APP: join(bin, 'none') } })
       let [stdout, stderr] = ['', '']
       child.stdout.setEncoding('utf8').on('data', (d) => { stdout += d })
       child.stderr.setEncoding('utf8').on('data', (d) => { stderr += d })
@@ -162,19 +162,16 @@ test('upgrade: a service the keeper does not start is started here, and the bloc
   assert.doesNotMatch(late.calls(), /launchctl bootstrap/)
 })
 
-test('upgrade: a tag from before the keeper leaves it in place with the plist of that tag', async () => {
-  const f = fixture()
-  assert.equal((await f.run()).status, 0)
-  assert.equal(readFileSync(join(f.lib, 'local.pbl.gateway.plist'), 'utf8'), 'the plist of this tag\n')
-  assert.match(f.calls(), /keeper release/)
-  // A tag that brings the keeper has written that copy itself, as root.
+test('upgrade: a tag from before the keeper is installed with the script of develop', async () => {
+  const f = fixture({ oldTag: true })
+  const r = await f.run()
+  assert.equal(r.status, 0, r.stdout)
+  assert.match(f.calls(), new RegExp(`^install --source ${f.root} --service-user pblsvc --port 8787 --yes at=rel-1$`, 'm'))
+  assert.match(f.read('installer'), /pbl-keeper\.sh\n/, 'with the keeper beside it')
+  assert.doesNotMatch(ended(f, r, '✅'), /터미널에 묶/)
   const later = fixture()
-  writeFileSync(join(later.root, 'ops/pbl-keeper.sh'), '')
-  later.git('add', '.')
-  later.git('commit', '-qm', 'keeper')
-  later.git('tag', '-f', 'rel-1')
   assert.equal((await later.run()).status, 0)
-  assert.equal(readFileSync(join(later.lib, 'local.pbl.gateway.plist'), 'utf8'), 'a later plist\n')
+  assert.doesNotMatch(later.calls(), /--source/)
 })
 
 test('upgrade: cut off right after it started the service itself, it says whose the service is', async () => {

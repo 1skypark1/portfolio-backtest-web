@@ -35,7 +35,6 @@ log=/dev/null
 tmp=""
 uid=""
 plist=""
-home=""
 step="시작 전"
 installed="그대로입니다(바꾼 것 없음)"
 untouched="건드리지 않았습니다"
@@ -72,12 +71,11 @@ begin_at_tag() { note step "$1"; begin "$@"; }
 keeper_there() { [ -x "$LIB/pbl-keeper.sh" ] && quiet sudo grep -qF /usr/local/lib/pbl/pbl-keeper.sh "$CRONTAB"; }
 hold_keeper() { : > "$tmp/at-held"; quiet sudo "$LIB/pbl-keeper.sh" hold; }
 release_keeper() { quiet sudo -n "$LIB/pbl-keeper.sh" release && rm -f "$tmp/at-held"; }
-paths_of() { home="${PBL_UPGRADE_HOME:-/Users/$svc}"; plist="$home/Library/LaunchAgents/$LABEL.plist"; } # test only: the variable
 
 at_tag() {
-  local port
+  local port installer=(ops/install.sh)
   tag="$1" svc="$2" tmp="$3" log="$4"
-  paths_of
+  plist="/Users/$svc/Library/LaunchAgents/$LABEL.plist"
 
   begin_at_tag "2/6 빌드" "$tag 을(를) 빌드합니다. 이 단계가 가장 깁니다."
   # shellcheck source=/dev/null
@@ -99,17 +97,13 @@ at_tag() {
   if keeper_there; then hold_keeper || stop_at_tag "지킴이를 잠시 멈추지 못했습니다" "같은 명령을 다시 실행하세요. 설치된 앱은 그대로입니다. 또 나오면 복사된 내용을 에이전트에게 붙여 넣으세요."; fi
   touch "$tmp/before"
   note installed "일부만 바뀌었을 수 있습니다"
-  if ! quiet ops/install.sh --service-user "$svc" --port "$port" --yes; then
+  # A tag from before the keeper is installed by develop's script: its own follows links in the service user's home as
+  # root, and knows neither the keeper nor the keeper's plist.
+  if [ ! -e ops/pbl-keeper.sh ]; then installer=(bash "$tmp/install.sh" --source "$PWD"); fi
+  if ! quiet "${installer[@]}" --service-user "$svc" --port "$port" --yes; then
     # Its first change is this binary.
     [ -n "$(find "$LIB/pbl-gateway" -newer "$tmp/before" 2>/dev/null)" ] || rm -f "$tmp/at-installed"
     stop_at_tag "설치 스크립트가 실패했습니다"
-  fi
-  # A tag from before the keeper writes only the plist in the service user's home. The keeper loads its own copy, so that
-  # one is brought up to date. Read as the service user, who could point that path at a file only root may read.
-  if [ ! -e ops/pbl-keeper.sh ] && keeper_there; then
-    sudo -u "$svc" -H cat "$plist" > "$tmp/plist" 2>> "$log" || stop_at_tag "서비스 정의를 읽지 못했습니다"
-    cmp -s "$tmp/plist" "$LIB/$LABEL.plist" || quiet sudo install -m 0644 "$tmp/plist" "$LIB/$LABEL.plist" ||
-      stop_at_tag "지킴이의 서비스 정의를 맞추지 못했습니다"
   fi
   note installed "$tag"
   ok "파일을 설치했습니다."
@@ -242,9 +236,9 @@ main() {
   log="$out/log.txt"
   : > "$log"
   # Copies: the checkout replaces these files, and an older tag may not have them.
-  cp "$here/verify-install.sh" "$here/upgrade.sh" "$tmp/" || fail "필요한 스크립트가 없습니다"
+  cp "$here/verify-install.sh" "$here/upgrade.sh" "$here/install.sh" "$here/pbl-keeper.sh" "$tmp/" || fail "필요한 스크립트가 없습니다"
   uid="$(id -u "$svc" 2>/dev/null)" || fail "서비스 사용자 $svc 가 없습니다"
-  paths_of
+  plist="/Users/$svc/Library/LaunchAgents/$LABEL.plist"
   ! stuck || fail "지난번에 원본 폴더가 develop으로 돌아가지 못했습니다"
   [ "$("$here/original-checkout.sh" status)" = free ] || fail "$busy" "$later"
   [ "$(git branch --show-current)" = develop ] || fail "원본 폴더가 develop에 있지 않습니다"
