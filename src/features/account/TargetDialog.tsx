@@ -9,7 +9,7 @@ import { createLatest } from '../../api/gatewaySession'
 import { useSession } from './session'
 import { kstLong } from './money'
 import { buildTarget, emptyForm, formFromTarget, sumBp, type FormAsset, type FormRule, type TargetForm } from './targetForm'
-import { ErrorBox } from './ui'
+import { ErrorBox, SlowRetry } from './ui'
 import { useSheetDialog } from '../../components/useSheetDialog'
 import { passkeysSupported, signWithPasskey } from './webauthn'
 
@@ -131,9 +131,12 @@ export function TargetDialog({ open, onClose, onProposed, cancelPlace = '홈' }:
           <HelpTip title="목표 변경" paragraphs={[`제안한 뒤 대기 시간이 지나야 적용됩니다(첫 목표는 바로 적용). 대기 중에는 ${cancelPlace}에서 취소할 수 있습니다. 제안할 때마다 패스키 확인이 한 번 더 필요합니다.`]} />
         </div>
         {read === null && readFailed === null ? (
-          <p className="acct-muted" role="status" data-testid="target-reading">
-            지금 목표를 읽는 중입니다.
-          </p>
+          <>
+            <p className="acct-muted" role="status" data-testid="target-reading">
+              지금 목표를 읽는 중입니다.
+            </p>
+            {open ? <SlowRetry onRetry={() => setAttempt((n) => n + 1)} /> : null}
+          </>
         ) : null}
         {readFailed !== null ? <ErrorBox error={readFailed} onRetry={() => setAttempt((n) => n + 1)} /> : null}
         {read !== null && current ? (

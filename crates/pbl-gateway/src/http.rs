@@ -9,6 +9,7 @@ use crate::api;
 use crate::authn::{Authn, AuthnError};
 use crate::engine::Gateway;
 use crate::life_plan::{LifePlan, LifePlanError, MAX_PLAN};
+use crate::ops::ShownChange;
 use crate::push::WebPush;
 use crate::session::{AuthState, COOKIE_NAME};
 use axum::Router;
@@ -288,12 +289,22 @@ async fn post_target(
     }
 }
 
-async fn delete_pending(State(app): State<Arc<App>>, h: HeaderMap) -> Result<Response, ApiErr> {
+/// The request names the change its screen showed; without that nothing is cancelled (T2).
+async fn delete_pending(
+    State(app): State<Arc<App>>,
+    h: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Result<Response, ApiErr> {
     require_session(&app, &h)?;
-    match app.gw.cancel_pending_target() {
+    let shown = q
+        .get("targetHashPrefix")
+        .zip(q.get("effectiveAt"))
+        .and_then(|(hash, at)| ShownChange::parse(hash, at))
+        .ok_or_else(|| bad("invalid_pending"))?;
+    match app.gw.cancel_pending_target(&shown) {
         Ok(()) => Ok(no_content()),
-        Err(r) if r.reason == "nothing-pending" => {
-            Err(ApiErr(StatusCode::NOT_FOUND, "nothing-pending"))
+        Err(r) if matches!(r.reason, "nothing-pending" | "pending-changed") => {
+            Err(ApiErr(StatusCode::CONFLICT, r.reason))
         }
         Err(_) => Err(ApiErr(
             StatusCode::INTERNAL_SERVER_ERROR,

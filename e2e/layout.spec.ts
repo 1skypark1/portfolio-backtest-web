@@ -381,6 +381,8 @@ test.describe('wide desktop', () => {
 
   // A phone has its own home instead of this screen (e2e/phone-home.spec.ts).
   test('rebalance keeps its one-column order below 1440, on the iPad', async ({ page }) => {
+    // Before the example plan's cutoff, so that the steps to place it are shown.
+    await page.clock.setFixedTime(new Date('2000-01-03T16:00:00.000Z'))
     for (const width of [820, 1439]) {
       await useGateway(page, freshGateway())
       await page.route('**/api/v1/plans/current', async (route) => {

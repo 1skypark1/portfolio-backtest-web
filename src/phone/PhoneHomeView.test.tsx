@@ -49,7 +49,7 @@ const plan: Plan = {
 const ready = <T,>(data: T): Resource<T> => ({ status: 'ready', data })
 const failed: Resource<never> = { status: 'error', error: new GatewayError(500, 'HTTP_500') }
 
-function home(over: { status?: Partial<Status>; account?: Resource<Account>; plan?: Resource<Plan | null> } = {}): string {
+function home(over: { status?: Partial<Status>; account?: Resource<Account>; plan?: Resource<Plan | null>; unread?: { status?: GatewayError; plan?: GatewayError } } = {}): string {
   return renderToString(
     <PhoneHomeView
       status={{ ...status, ...over.status }}
@@ -57,6 +57,7 @@ function home(over: { status?: Partial<Status>; account?: Resource<Account>; pla
       plan={over.plan ?? ready(null)}
       gateway={httpGateway}
       reload={{ account: () => {}, plan: () => {} }}
+      unread={over.unread}
       onOpenTarget={() => {}}
       onOpenMenu={() => {}}
     />,
@@ -94,6 +95,53 @@ describe('the phone home', () => {
   it('shows what the gateway matched', () => {
     const matched = { ...plan, legs: [{ ...plan.legs[0]!, match: 'different' }] }
     expect(card(home({ plan: ready(matched) }))).toContain('토스 앱 주문과 수량이 다름')
+  })
+
+  it('says to place only the rows that have no order yet (#191)', () => {
+    const leg = (side: string, match: string, legNo: number) => ({ ...plan.legs[0]!, legNo, side, match })
+    const some = home({ plan: ready({ ...plan, legs: [leg('SELL', 'matched', 1), leg('SELL', 'matched', 2), leg('BUY', 'none', 3)] }) })
+    expect(card(some)).toContain('남은 주문 1건')
+    expect(card(some)).toContain('“아직 안 냄”인 줄은 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다. 묶인 줄은 다시 내지 않습니다.')
+    // The rows it names are marked with the same words.
+    expect(card(some)).toContain('data-match="none">아직 안 냄')
+    expect(some).not.toContain('이 계획의 종목, 방향, 수량, 지정가를 그대로')
+    const none = home({ plan: ready({ ...plan, legs: [leg('SELL', 'matched', 1), leg('BUY', 'later-word', 2)] }) })
+    expect(none).not.toContain('직접 냅니다')
+    expect(none).not.toContain('05:50까지')
+    expect(card(none)).toContain('묶인 줄은 다시 내지 않습니다. 이미 낸 것으로 보이는 줄은 다시 내지 않습니다.')
+  })
+
+  it('asks about a row with an order of another quantity, on the card and in the sheet, and does not call it placed (#191)', () => {
+    const ask = '토스 앱에서 그 주문을 먼저 봅니다. 이 계획의 주문이고 한 주라도 체결됐거나 아직 살아 있으면 다시 내지 않습니다.'
+    const leg = (side: string, match: string, legNo: number) => ({ ...plan.legs[0]!, legNo, side, match })
+    for (const legs of [[leg('SELL', 'matched', 1), leg('BUY', 'different', 2)], [leg('SELL', 'different', 1), leg('BUY', 'none', 2)]]) {
+      const html = home({ plan: ready({ ...plan, legs }) })
+      expect(card(html)).toContain(ask)
+      expect(card(html)).toContain('05:50까지')
+      const guide = html.slice(html.indexOf('data-testid="manual-guide"'))
+      for (const said of [ask, '전에 냅니다']) expect(guide).toContain(said)
+      expect(html).not.toContain('이미 낸 주문이 있습니다')
+      expect(html).not.toContain('남은 주문')
+    }
+    const short = { ...plan, funded: false, alternatives: [{ variant: 'sellsOnly', planId: '2', funded: true }], legs: [leg('SELL', 'different', 1), leg('BUY', 'none', 2)] }
+    for (const said of [ask, '매도만 먼저']) expect(card(home({ plan: ready(short) }))).toContain(said)
+  })
+
+  it('has no skip button on a plan kept after a failed read (#191)', () => {
+    expect(home({ plan: ready(plan) })).toContain('data-testid="skip-button"')
+    expect(home({ plan: ready(plan), unread: { plan: new GatewayError(500, 'x') } })).not.toContain('건너뛰기')
+    expect(home({ plan: ready(plan), unread: { status: new GatewayError(500, 'x') } })).toContain('data-testid="skip-button"')
+  })
+
+  it('leaves the sells-first way out once every sell has an order, and keeps the exchange (#191)', () => {
+    const leg = (side: string, match: string, legNo: number) => ({ ...plan.legs[0]!, legNo, side, match })
+    const short = { ...plan, funded: false, alternatives: [{ variant: 'sellsOnly', planId: '2', funded: true }] }
+    const some = home({ plan: ready({ ...short, legs: [leg('SELL', 'matched', 1), leg('SELL', 'none', 2), leg('BUY', 'none', 3)] }) })
+    expect(card(some)).toContain('매도만 먼저')
+    expect(card(some)).toContain('“아직 안 냄”인 매도 줄은')
+    const none = home({ plan: ready({ ...short, legs: [leg('SELL', 'matched', 1), leg('BUY', 'none', 2)] }) })
+    for (const gone of ['매도만 먼저', '“매도만” 계획', '직접 냅니다']) expect(none).not.toContain(gone)
+    expect(card(none)).toContain('환전하기')
   })
 
   it('marks every buy when short, and names the sells-first way only when there is such a plan', () => {

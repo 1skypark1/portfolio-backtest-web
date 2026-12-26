@@ -571,7 +571,7 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 ### 8.4 목표
 
 - **T1.** 유효한 목표는 하나다. 비중 합은 10000bp이고, 상하한은 §4의 종목별 규칙을 따른다.
-- **T2.** 목표를 바꾸면 `TARGET_PROPOSED`로 기록하고, 제안 시각에 대기 시간(기본 72시간)을 더한 때에 유효해진다. 대기는 Mac에서만 끌 수 있다. 첫 목표는 대기 없이 유효하다. 대기 중인 변경은 폰에서 취소할 수 있다(`TARGET_CANCELED`).
+- **T2.** 목표를 바꾸면 `TARGET_PROPOSED`로 기록하고, 제안 시각에 대기 시간(기본 72시간)을 더한 시각이 `effectiveAt`이다. 변경은 관측 시각이 그 시각 이후이고 브로커 읽기를 마친 첫 점검이 `TARGET_EFFECTIVE`를 기록할 때 유효해지고, 그 전에는 시각이 지났어도 취소할 수 있다. 대기는 Mac에서만 끌 수 있다. 첫 목표는 대기 없이 유효하다. 대기 중인 변경은 폰에서 취소할 수 있다(`TARGET_CANCELED`). 취소 요청은 화면이 보여 준 변경을 `targetHashPrefix`와 `effectiveAt`으로 가리키고, 게이트웨이는 지금 대기 중인 변경이 그것일 때만 취소한다. 해시는 내용의 해시라서 취소했다가 같은 내용으로 다시 제안한 변경과 구별되지 않으므로 시각을 함께 본다. 비교와 기록은 한 잠금 안에서 하므로 그 사이에 새 제안이 끼어들지 못한다. 다르면 409 `pending-changed`, 대기 중인 변경이 없으면 409 `nothing-pending`이고 장부에 아무것도 남기지 않는다. 화면은 이때 다시 읽고 확인을 닫은 뒤 바뀌었다고 알린다(#168).
 - **T3.** 목표 변경 요청은 로그인 세션만으로 받지 않는다. 그 요청을 위한 새 패스키 서명(UV=1)이 있어야 한다.
 - **T4.** 계획은 지금 유효한 목표만 쓴다. 대기 중인 목표로는 계획을 만들지 않는다.
 - **T5.** `cooldownHours`는 M6·M7에서 쓰지 않는 예약 필드다. 0 이상의 정수이고 `targetHash`에 든다. 목표 변경 대기는 이 값이 아니라 T2의 설정(`targetWaitHours`)이다. 화면은 이 값을 바꾸지 않고 지금 목표의 값을 그대로 보낸다(첫 목표는 72). 필드를 없애는 것은 해시 v2 변경이라 그때 함께 정한다.
@@ -853,7 +853,8 @@ M7 전에는 어떤 빌드에도 주문 생성 호출이 없다. 장부 형식(�
 | `GET /api/v1/tax/estimate`(선택, §4 세금 옵션 뒤) | 세션 | `year`, `fifoKrw`, `movingAvgKrw`, `estimate: true` |
 | `POST /api/v1/halt` | 세션 | 204 |
 | `GET /api/v1/target` | 세션 | `current`: null 또는 `{assets[{symbol, weightBp, lowerBp?, upperBp?}], rule, cooldownHours, targetHashPrefix, effectiveAt}`, `pending`: null 또는 `{assets, rule, cooldownHours, targetHashPrefix, proposedAt, effectiveAt}` |
-| `POST /api/v1/target`, `DELETE /api/v1/target/pending` | 세션 + UV / 세션 | `effectiveAt` / 204 |
+| `POST /api/v1/target` | 세션 + UV | `effectiveAt` |
+| `DELETE /api/v1/target/pending?targetHashPrefix=&effectiveAt=` | 세션 | 204. 두 값은 화면이 보여 준 `pending`의 값이다(T2). 하나라도 없거나 형식이 아니면 400 `invalid_pending`, 대기 중인 변경과 다르면 409 `pending-changed`, 대기 중인 변경이 없으면 409 `nothing-pending` |
 | `POST /api/v1/auth/options`, `/auth/verify`, `/auth/logout` | 없음 / 세션 | WebAuthn 표준 필드만 |
 | `POST /api/v1/enroll/options`, `/enroll/verify` | Mac에서 발급한 1회 코드(10분). `verify`가 성공하면 자격은 대기 상태(5분, 메모리)이고 코드는 없어진다. 소유자가 Mac의 `pbl passkey enroll`에서 지문을 보고 승인해야 활성화되고, 그때 `PASSKEY_ENROLLED`를 커밋한다. 거절, 지문 불일치, 만료, 새 코드 발급, 재시작이면 버린다 | WebAuthn 등록 필드만 |
 | `GET /api/v1/push/key` | 세션 | `publicKey`(VAPID 공개키, 압축하지 않은 P-256 점의 base64url, 패딩 없음) |
