@@ -6,8 +6,8 @@
 
 - 바꾼 경로별 검사 지도(`ops/paths.sh`), 데이터·엔진 변경의 `check:data`, push 전 유출 검사, 독립 검토.
 - `develop`·`main`의 삭제와 force push 금지, `main`은 설치를 마친 릴리스 태그로만 옮기는 규칙.
-- 소유자가 아닌 사람은 PR과 필수 검사 넷을 거쳐야만 `develop`에 올린다. GitHub 규칙에서 저장소 관리자만 예외로 둔다(2026-12-26 소유자 요청).
-- CI. 병합 뒤 `develop`에서 모든 검사를 돌고, 외부인의 PR에서도 돈다.
+- 소유자가 아닌 사람은 PR과 필수 검사를 거쳐야만 `develop`에 올린다. GitHub 규칙에서 저장소 관리자만 예외로 둔다(2026-12-26 소유자 요청).
+- CI. 병합 뒤 `develop`에서 모든 검사를 돌고, 외부인의 PR에서도 돈다. (같은 날 소유자가 macOS 러너를 멈추게 해 Rust 시험과 e2e는 CI에서 빠졌다. 이 Mac의 `ops/land.sh`와 릴리스 전 확인이 돌린다. [빠지는 것](../harness/ci.md#이-mac에서만-도는-검사))
 
 ## Consequences
 
