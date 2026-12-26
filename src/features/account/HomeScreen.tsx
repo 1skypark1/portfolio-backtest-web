@@ -1,9 +1,11 @@
 // Home: what to do now, and where the account stands. Read only; the two things the phone may do are stopping orders
 // (resuming is Mac-only, docs/CONTRACT.md §8.10 H4) and proposing or cancelling a target change.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { focusIfLost } from '../../components/focus'
 import { HelpTip } from '../../components/HelpTip'
-import type { Account, Plan, Status, TargetState, TargetView } from '../../api/gateway'
+import { sameChange, type Account, type Plan, type Status, type TargetState, type TargetView } from '../../api/gateway'
+import { cancelChange, changeMoved } from './accountActions'
 import { RESUME_ON_MAC } from './haltMessage'
 import { PushToggle } from './PushToggle'
 import { Curve, HaltCodes, RangeBar } from './parts'
@@ -43,10 +45,24 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
   // Read again whenever the ledger has moved (a change proposed, cancelled or made effective), so the card never shows a past one.
   const target = useResource((signal, gw) => gw.getTarget(signal), [status.ledger.headSeq, status.targetPending?.effectiveAt])
   const [confirmHalt, setConfirmHalt] = useState(false)
-  const [confirmCancel, setConfirmCancel] = useState(false)
+  // The confirmation belongs to the waiting change it was opened for, which the cancel then names.
+  const [cancelFor, setCancelFor] = useState<TargetView | null>(null)
   const [targetOpen, setTargetOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
+
+  /** What waits is not the change the confirmation was opened for: the confirmation closes and says so. */
+  const moved = (waiting: boolean): void => {
+    setCancelFor(null)
+    setProblem(changeMoved(waiting))
+    focusIfLost(waiting ? '[data-testid="target-cancel"]' : '[data-testid="target-open"]')
+  }
+  const read = target.state.status === 'ready' ? target.state.data : null
+  useEffect(() => {
+    if (busy || !read || cancelFor === null || (read.pending && sameChange(read.pending, cancelFor))) return
+    moved(read.pending !== null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [read])
 
   // An expired session ends in `session` (the login screen takes over), so a failure shown here is any other one.
   const act = async (run: () => Promise<void>): Promise<void> => {
@@ -68,23 +84,30 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
       plan={plan.state}
       target={target.state}
       reload={{ account: account.reload, plan: plan.reload, target: target.reload }}
-      ui={{ confirmHalt, confirmCancel, targetOpen, busy, problem }}
+      ui={{ confirmHalt, cancelFor, targetOpen, busy, problem }}
       onOpenTab={onOpenTab}
       on={{
         setConfirmHalt,
-        setConfirmCancel,
+        setCancelFor,
         setTargetOpen,
         halt: () =>
           act(async () => {
             await gateway.postHalt()
             setConfirmHalt(false)
           }),
-        cancelTarget: () =>
-          act(async () => {
-            await gateway.deletePendingTarget()
-            setConfirmCancel(false)
+        cancelTarget: async (shown) => {
+          setBusy(true)
+          setProblem('')
+          const out = await cancelChange(gateway, shown)
+          if (out.ok) setCancelFor(null)
+          else if (out.moved) moved(out.moved.waiting)
+          else setProblem(out.message)
+          if (out.ok || out.moved) {
+            await session.reload()
             target.reload()
-          }),
+          }
+          setBusy(false)
+        },
         signOut: () => act(session.signOut),
         proposed: () => {
           void session.reload()
@@ -101,14 +124,14 @@ export interface HomeViewProps {
   plan: Resource<Plan | null>
   target: Resource<TargetState>
   reload: { account(): void; plan(): void; target(): void }
-  ui: { confirmHalt: boolean; confirmCancel: boolean; targetOpen: boolean; busy: boolean; problem: string }
+  ui: { confirmHalt: boolean; /** The change whose cancel is being confirmed. */ cancelFor: TargetView | null; targetOpen: boolean; busy: boolean; problem: string }
   onOpenTab(tab: 'rebalance' | 'log'): void
   on: {
     setConfirmHalt(v: boolean): void
-    setConfirmCancel(v: boolean): void
+    setCancelFor(v: TargetView | null): void
     setTargetOpen(v: boolean): void
     halt(): Promise<void>
-    cancelTarget(): Promise<void>
+    cancelTarget(shown: TargetView): Promise<void>
     signOut(): Promise<void>
     proposed(): void
   }
@@ -251,23 +274,24 @@ export function HomeView({ status, account, plan, target, reload, ui, onOpenTab,
                     목표 변경이 대기 중입니다. {kstLong(pendingView?.effectiveAt ?? status.targetPending.effectiveAt)} (한국 시간)부터 적용됩니다.
                   </p>
                   {pendingView ? <TargetSummary view={pendingView} /> : null}
-                  {ui.confirmCancel ? (
+                  {/* A change that could not be read cannot be named, so it is not offered for a cancel. */}
+                  {pendingView === null ? null : ui.cancelFor && sameChange(ui.cancelFor, pendingView) ? (
                     <div className="acct-actions">
                       <button
                         type="button"
                         className="btn btn--strong acct-btn"
                         disabled={ui.busy}
-                        onClick={() => void on.cancelTarget()}
+                        onClick={() => void on.cancelTarget(pendingView)}
                         data-testid="target-cancel-confirm"
                       >
                         대기 중인 변경 취소
                       </button>
-                      <button type="button" className="btn acct-btn" onClick={() => on.setConfirmCancel(false)}>
+                      <button type="button" className="btn acct-btn" onClick={() => on.setCancelFor(null)}>
                         그대로 두기
                       </button>
                     </div>
                   ) : (
-                    <button type="button" className="btn acct-btn" onClick={() => on.setConfirmCancel(true)} data-testid="target-cancel">
+                    <button type="button" className="btn acct-btn" onClick={() => on.setCancelFor(pendingView)} data-testid="target-cancel">
                       변경 취소…
                     </button>
                   )}

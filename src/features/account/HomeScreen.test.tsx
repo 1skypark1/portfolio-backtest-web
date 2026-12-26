@@ -18,10 +18,10 @@ import { SessionContext, type SessionValue } from './session'
 vi.mock('../../components/HelpTip', async (importOriginal) => (await import('../../test-support/helpTipMock')).mockHelpTip(await importOriginal()))
 
 const noop = (): void => {}
-const idle = { confirmHalt: false, confirmCancel: false, targetOpen: false, busy: false, problem: '' }
+const idle = { confirmHalt: false, cancelFor: null, targetOpen: false, busy: false, problem: '' }
 const handlers: HomeViewProps['on'] = {
   setConfirmHalt: noop,
-  setConfirmCancel: noop,
+  setCancelFor: noop,
   setTargetOpen: noop,
   halt: async () => {},
   cancelTarget: async () => {},
@@ -159,8 +159,27 @@ describe('Home on the example answers', () => {
 
   it('drops the waiting target card after the gateway cancelled it', async () => {
     const gw = createMemoryGateway(examples)
-    await gw.deletePendingTarget()
+    await gw.deletePendingTarget((await gw.getTarget()).pending!)
     expect(await renderHome(gw)).not.toContain('data-testid="target-pending"')
+  })
+
+  it('asks to confirm a cancel only for the change it was opened for (#168)', async () => {
+    const gw = createMemoryGateway(examples)
+    const shown = (await gw.getTarget()).pending!
+    expect(await renderHome(gw, { ...idle, cancelFor: shown })).toContain('data-testid="target-cancel-confirm"')
+    // Cancelled and proposed again elsewhere with the same contents: another change.
+    gw.setTarget({ pending: { ...shown, effectiveAt: '2000-01-07T14:30:00.000Z' } })
+    const html = await renderHome(gw, { ...idle, cancelFor: shown })
+    expect(html).not.toContain('data-testid="target-cancel-confirm"')
+    expect(html).toContain('data-testid="target-cancel"')
+  })
+
+  it('says that a change waits but offers no cancel while what waits is not known (#168)', async () => {
+    const gw = createMemoryGateway(examples)
+    gw.setTarget({ pending: null })
+    const html = await renderHome(gw)
+    expect(html).toContain('data-testid="target-pending"')
+    expect(html).not.toContain('data-testid="target-cancel"')
   })
 
   it('shows the confirmation, and an action failure as one Korean line', async () => {
@@ -191,7 +210,7 @@ describe('Home after the session expired (X5)', () => {
 
   it.each([
     ['halting', (gw: Gateway) => gw.postHalt()],
-    ['cancelling the waiting target', (gw: Gateway) => gw.deletePendingTarget()],
+    ['cancelling the waiting target', (gw: Gateway) => gw.deletePendingTarget({ targetHashPrefix: '00000001', effectiveAt: '2000-01-06T14:30:00.000Z' })],
   ])('%s shows the login screen and its notice, not an error code', async (_name, act) => {
     const { phase, html } = await expireDuring(act)
     expect(phase).toEqual({ kind: 'anon', expired: true })

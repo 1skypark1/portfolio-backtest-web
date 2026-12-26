@@ -58,9 +58,20 @@ describe('the memory adapter', () => {
     const gw = createMemoryGateway(examples)
     await gw.postHalt()
     expect((await gw.getStatus()).halted).toBe(true)
-    await gw.deletePendingTarget()
+    await gw.deletePendingTarget((await gw.getTarget()).pending!)
     expect((await gw.getStatus()).targetPending).toBeNull()
     expect((await gw.getTarget()).pending).toBeNull()
+  })
+
+  it('cancels only the change it is told, as the real gateway does (#168)', async () => {
+    const gw = createMemoryGateway(examples)
+    const a = (await gw.getTarget()).pending!
+    const again = { ...a, effectiveAt: '2000-01-07T14:30:00.000Z' }
+    gw.setTarget({ pending: again })
+    await expect(gw.deletePendingTarget(a)).rejects.toMatchObject({ status: 409, code: 'pending-changed' })
+    expect((await gw.getTarget()).pending).toEqual(again)
+    await gw.deletePendingTarget(again)
+    await expect(gw.deletePendingTarget(again)).rejects.toMatchObject({ status: 409, code: 'nothing-pending' })
   })
 
   it('answers 401 SESSION_REQUIRED to everything but the open calls once the session is gone', async () => {

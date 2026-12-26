@@ -10,6 +10,7 @@ use crate::core::Core;
 use crate::engine::{CheckReport, Gateway};
 use crate::judgment::{ack_window, note_listed_fill};
 use crate::schedule::CheckKind;
+use crate::view::PendingTarget;
 use pbl_account::code::Code;
 use pbl_account::event::{
     Event, Halt, HaltBy, OrderAck, OrderObserved, PlanStateEvent, PositionAck, Resume,
@@ -27,6 +28,32 @@ use std::sync::atomic::Ordering;
 pub struct Refusal {
     pub code: Option<Code>,
     pub reason: &'static str,
+}
+
+/// Which waiting change a screen showed, in the values `GET /target` gives. The hash is of the contents, so a change that was
+/// cancelled and proposed again has the same one; the time it becomes valid tells the two apart.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShownChange {
+    hash_prefix: String,
+    effective_at: Millis,
+}
+
+impl ShownChange {
+    /// `None` when either value is not in the form `GET /target` gives it.
+    pub fn parse(hash_prefix: &str, effective_at: &str) -> Option<ShownChange> {
+        let hex = |b: u8| matches!(b, b'0'..=b'9' | b'a'..=b'f');
+        if hash_prefix.len() != 8 || !hash_prefix.bytes().all(hex) {
+            return None;
+        }
+        Some(ShownChange {
+            hash_prefix: hash_prefix.to_string(),
+            effective_at: Millis::parse(effective_at)?,
+        })
+    }
+
+    fn is(&self, waiting: &PendingTarget) -> bool {
+        waiting.hash.starts_with(&self.hash_prefix) && waiting.effective_at == self.effective_at
+    }
 }
 
 fn refuse<T>(code: Option<Code>, reason: &'static str) -> Result<T, Refusal> {
@@ -127,19 +154,22 @@ impl Gateway {
         Ok(effective_at)
     }
 
-    /// T2: a waiting change can be cancelled from the phone.
-    pub fn cancel_pending_target(&self) -> Result<(), Refusal> {
+    /// T2: a waiting change can be cancelled from the phone, but only the one the owner was shown: another device may have replaced
+    /// it since. What waits is compared and cancelled under one hold of the core lock, so no proposal can come in between.
+    pub fn cancel_pending_target(&self, shown: &ShownChange) -> Result<(), Refusal> {
         let mut core = self.core.lock().unwrap();
         let now = self.clock.now();
-        let Some(p) = core.view.pending.clone() else {
+        let Some(p) = &core.view.pending else {
             return refuse(None, "nothing-pending");
         };
+        if !shown.is(p) {
+            return refuse(None, "pending-changed");
+        }
+        let target_hash = p.hash.clone();
         commit_action(
             &mut core,
             now,
-            &[Event::TargetCanceled(TargetRef {
-                target_hash: p.hash,
-            })],
+            &[Event::TargetCanceled(TargetRef { target_hash })],
         )
     }
 

@@ -3,7 +3,8 @@
 // menu are its siblings, not its children, so each gives the focus back to the row that opened it.
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import type { Status, TargetView } from '../api/gateway'
+import { sameChange, type Status, type TargetView } from '../api/gateway'
+import { cancelChange, changeMoved } from '../features/account/accountActions'
 import { RESUME_ON_MAC } from '../features/account/haltMessage'
 import { TargetSummary } from '../features/account/HomeScreen'
 import { haltedByText, ledgerOk } from '../features/account/labels'
@@ -233,7 +234,7 @@ function TargetSheet({ open, onClose, onCancelled }: { open: boolean; onClose():
   const target = useResource((signal, gw) => gw.getTarget(signal), [status.ledger.headSeq, status.targetPending?.effectiveAt])
   const [dialog, setDialog] = useState(false)
   // The confirmation belongs to the waiting change it was opened for (the same case as #151).
-  const [confirmFor, setConfirmFor] = useState<string | null>(null)
+  const [confirmFor, setConfirmFor] = useState<TargetView | null>(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const box = useRef<HTMLDivElement>(null)
@@ -244,7 +245,7 @@ function TargetSheet({ open, onClose, onCancelled }: { open: boolean; onClose():
   const data = target.state.status === 'ready' ? target.state.data : null
   const pending: TargetView | null = data?.pending ?? null
   const effectiveAt = pending?.effectiveAt ?? status.targetPending?.effectiveAt
-  const confirm = pending !== null && confirmFor === pending.targetHashPrefix
+  const confirm = pending !== null && confirmFor !== null && sameChange(pending, confirmFor)
   const focusOn = (testId: string): void => void requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus())
 
   // A sheet opened on a screen read long ago reads both again.
@@ -256,39 +257,33 @@ function TargetSheet({ open, onClose, onCancelled }: { open: boolean; onClose():
     if (open) readAgain()
   }, [open])
 
-  /** What is waiting is not what the confirmation was opened for: the confirmation closes and says so. */
-  const moved = (next: TargetView | null): void => {
-    setConfirmFor(null)
-    setProblem(next ? '대기 중인 변경이 바뀌었습니다. 취소를 보내지 않았습니다. 새 변경을 확인하세요.' : '대기 중인 변경이 더 이상 없습니다. 취소를 보내지 않았습니다.')
-  }
+  // What is waiting is not what the confirmation was opened for: the confirmation closes and says so.
   useEffect(() => {
-    if (busy || !data || confirmFor === null || data.pending?.targetHashPrefix === confirmFor) return
-    moved(data.pending)
+    if (busy || !data || confirmFor === null || (data.pending && sameChange(data.pending, confirmFor))) return
+    setConfirmFor(null)
+    setProblem(changeMoved(data.pending !== null))
     focusIfLost(data.pending ? '[data-testid="target-cancel"]' : '[data-testid="target-open"]')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data])
 
-  const cancel = async (): Promise<void> => {
+  const cancel = async (shown: TargetView): Promise<void> => {
     setBusy(true)
     setProblem('')
-    try {
-      // The gateway cancels whatever is waiting, so what is waiting is read once more before asking it to.
-      const now = (await gateway.getTarget()).pending
-      if (now?.targetHashPrefix !== confirmFor) {
-        moved(now)
-        focusOn(now ? 'target-cancel' : 'target-open')
+    const out = await cancelChange(gateway, shown)
+    if (out.ok) {
+      onCancelled()
+      await session.reload()
+      target.reload()
+      setConfirmFor(null)
+      focusOn('target-open')
+    } else {
+      setProblem(out.message)
+      if (out.moved) {
+        setConfirmFor(null)
+        focusOn(out.moved.waiting ? 'target-cancel' : 'target-open')
         await session.refresh()
         target.reload()
-      } else {
-        await gateway.deletePendingTarget()
-        onCancelled()
-        await session.reload()
-        target.reload()
-        setConfirmFor(null)
-        focusOn('target-open')
       }
-    } catch (e) {
-      setProblem(errorText(e))
     }
     setBusy(false)
   }
@@ -324,7 +319,7 @@ function TargetSheet({ open, onClose, onCancelled }: { open: boolean; onClose():
               {pending ? <TargetSummary view={pending} /> : null}
               {pending === null ? null : confirm ? (
                 <>
-                  <button type="button" className="btn btn--strong acct-btn" disabled={busy} onClick={() => void cancel()} data-testid="target-cancel-confirm">
+                  <button type="button" className="btn btn--strong acct-btn" disabled={busy} onClick={() => void cancel(pending)} data-testid="target-cancel-confirm">
                     대기 중인 변경 취소
                   </button>
                   <button
@@ -345,7 +340,7 @@ function TargetSheet({ open, onClose, onCancelled }: { open: boolean; onClose():
                   className="btn acct-btn"
                   data-testid="target-cancel"
                   onClick={() => {
-                    setConfirmFor(pending.targetHashPrefix)
+                    setConfirmFor(pending)
                     focusOn('target-keep')
                   }}
                 >

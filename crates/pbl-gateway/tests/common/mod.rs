@@ -277,6 +277,14 @@ impl Harness {
             .count()
     }
 
+    /// The change that waits now, as a screen that just read it would name it.
+    pub fn shown_change(&self) -> pbl_gateway::ops::ShownChange {
+        let t = pbl_gateway::api::target(&self.gw);
+        let field = |k: &str| t["pending"][k].as_str().unwrap().to_string();
+        pbl_gateway::ops::ShownChange::parse(&field("targetHashPrefix"), &field("effectiveAt"))
+            .unwrap()
+    }
+
     /// Runs `request` on its own thread while this one holds the state lock, lets `wait_ms` pass and an event of that later time be
     /// written, and only then lets the request go on. Returns its answer.
     pub fn held_up<T: Send>(&self, wait_ms: i64, request: impl FnOnce() -> T + Send) -> T {
