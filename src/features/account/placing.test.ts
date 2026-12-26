@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { Leg, Plan } from '../../api/gateway'
-import { partlyPlaced, placingOf, rowSentences, sellsFirst, whichRows } from './placing'
+import { partlyPlaced, placingOf, rowSentences, sellsFirst, toPlace, whichRows } from './placing'
 
 const NOW = new Date('2000-01-03T16:00:00.000Z')
 const seen = { halted: false, doubt: false, held: false }
@@ -31,15 +31,19 @@ describe('What of a plan is still to be placed', () => {
     ['funded, nothing placed', true, [leg('SELL', 'none'), leg('BUY', 'none')], 'may', 'all', false],
     ['funded, some placed', true, [leg('SELL', 'matched'), leg('BUY', 'none')], 'may', 'left', false],
     ['funded, one of another quantity', true, [leg('SELL', 'different'), leg('BUY', 'none')], 'may', 'left', false],
-    ['funded, no row without any order but one of another quantity', true, [leg('SELL', 'matched'), leg('BUY', 'different')], 'may', 'check', false],
+    ['funded, a row of another quantity is not placed again', true, [leg('SELL', 'different')], 'placed', null, false],
+    ['funded, no row without any order but one of another quantity', true, [leg('SELL', 'matched'), leg('BUY', 'different')], 'placed', null, false],
     ['funded, every row matched', true, [leg('SELL', 'matched'), leg('BUY', 'matched')], 'placed', null, false],
     ['funded, a match this app does not know counts as placed', true, [leg('BUY', 'later-word')], 'placed', null, false],
     ['short, nothing placed', false, [leg('SELL', 'none'), leg('BUY', 'none')], 'may', 'all', true],
     ['short, one of two sells placed', false, [leg('SELL', 'matched'), leg('SELL', 'none'), leg('BUY', 'none')], 'may', 'left', true],
-    ['short, a sell of another quantity', false, [leg('SELL', 'matched'), leg('SELL', 'different'), leg('BUY', 'none')], 'may', 'check', true],
+    ['short, a sell of another quantity and no sell without an order', false, [leg('SELL', 'matched'), leg('SELL', 'different'), leg('BUY', 'none')], 'placed', null, false],
     ['short, every sell placed', false, [leg('SELL', 'matched'), leg('BUY', 'none')], 'placed', null, false],
-  ] as const)('%s', (_name, funded, legs, placing, rows, first) => {
-    const p = plan(funded, [...legs])
+    ['short with no sell: nothing of it to place', false, [leg('BUY', 'none')], 'unfunded', null, false],
+    ['short, no sells-only plan open: its sells are not rows to place', false, [leg('SELL', 'none'), leg('BUY', 'none')], 'unfunded', null, false, false],
+    ['short, no sells-only plan open: a sell with its order stays said', false, [leg('SELL', 'matched'), leg('SELL', 'none'), leg('BUY', 'none')], 'placed', null, false, false],
+  ] as const)('%s', (_name, funded, legs, placing, rows, first, sellsOnlyOpen: boolean = true) => {
+    const p = plan(funded, [...legs], sellsOnlyOpen ? {} : { alternatives: [] })
     expect(placingOf(p, seen, NOW)).toBe(placing)
     expect(whichRows(p)).toBe(rows)
     expect(sellsFirst(p) !== undefined).toBe(first)
@@ -53,6 +57,14 @@ describe('What of a plan is still to be placed', () => {
     // Nothing is placed for the buy of a plan short of dollars, whatever its match says.
     expect(kinds(plan(false, [leg('SELL', 'matched'), leg('BUY', 'different')]))).toEqual(['matched'])
     expect(kinds(plan(true, [leg('SELL', 'none'), leg('BUY', 'none')]))).toEqual([])
+  })
+
+  it('asks to look at the order list first only while some row that may be placed has no order', () => {
+    expect(toPlace(plan(true, [leg('SELL', 'none'), leg('BUY', 'matched')]))).toBe(true)
+    expect(toPlace(plan(true, [leg('SELL', 'different'), leg('BUY', 'matched')]))).toBe(false)
+    expect(toPlace(plan(false, [leg('SELL', 'matched'), leg('BUY', 'none')]))).toBe(false)
+    expect(toPlace(plan(false, [leg('BUY', 'none')]))).toBe(false)
+    expect(toPlace(plan(false, [leg('SELL', 'none'), leg('BUY', 'none')], { alternatives: [] }))).toBe(false)
   })
 
   it('names no sells-first way without a sells-only plan', () => {

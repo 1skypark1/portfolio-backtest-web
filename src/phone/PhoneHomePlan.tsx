@@ -7,7 +7,7 @@ import type { Leg, Plan } from '../api/gateway'
 import { HelpTip } from '../components/HelpTip'
 import { MATCH_LABEL, TIF_LABEL, VARIANT_LABEL, codeLabel, sideLabel, sideTone } from '../features/account/labels'
 import { kst, pctText, usd } from '../features/account/money'
-import { WHOLE_PLAN_TEXT, partlyPlaced, placedText, placingOf, rowSentences, sellsFirst, sellsOnlyStart, whichRows } from '../features/account/placing'
+import { CHECK_FIRST_TEXT, WHOLE_PLAN_TEXT, partlyPlaced, placedText, placingOf, rowSentences, sellsFirst, sellsOnlyStart, toPlace, whichRows, UNFUNDED_TEXT } from '../features/account/placing'
 import { AFTER_PLACING_HELP, AFTER_WEIGHTS_HELP } from '../features/account/RebalanceScreen'
 import { SlowRetry } from '../features/account/ui'
 import { focusIfLost } from '../components/focus'
@@ -83,7 +83,7 @@ export function ShortNote({ plan, held }: { plan: Plan; held?: boolean }) {
 function WaysOut({ plan, held }: { plan: Plan; held: boolean }) {
   const sellsOnly = sellsFirst(plan)
   return (
-    <section data-testid="plan-ways">
+    <section className="pcard phome__ways-card" data-testid="plan-ways">
       <h3 className="phome__subtitle">부족한 달러 {usd(plan.dollars.shortUsd)}</h3>
       <ul className={held ? 'phome__ways phome__held' : 'phome__ways'}>
         <li>
@@ -102,6 +102,8 @@ function WaysOut({ plan, held }: { plan: Plan; held: boolean }) {
 interface SheetProps {
   open: boolean
   plan: Plan | null
+  /** When the account's values were read, and whether they are old; null while there are none. */
+  read: { asOf: string; stale: boolean } | null
   halted: boolean
   /** The status or the plan could not be read again. */
   doubt: boolean
@@ -147,7 +149,7 @@ function SkipError({ message }: { message: string }) {
   )
 }
 
-function PlanDetails({ open, plan, halted, doubt, unread, held, onRetry, now, skipping }: SheetProps & { plan: Plan }) {
+function PlanDetails({ open, plan, read, halted, doubt, unread, held, onRetry, now, skipping }: SheetProps & { plan: Plan }) {
   // The confirmation belongs to the plan it was opened for (#151); closing the sheet drops it too.
   const [confirmFor, setConfirmFor] = useState<string | null>(null)
   const box = useRef<HTMLDivElement>(null)
@@ -209,14 +211,27 @@ function PlanDetails({ open, plan, halted, doubt, unread, held, onRetry, now, sk
         <p className="phome__ref" data-testid="plan-reference">
           {placedText(plan)}
         </p>
+      ) : placing === 'unfunded' ? (
+        <p className="phome__ref" data-testid="plan-reference">
+          {UNFUNDED_TEXT}
+        </p>
       ) : null}
       {plan.state === 'PROPOSED' ? null : state}
       <p className="acct-muted">
-        {kst(plan.createdAt)}에 만들었습니다. 컷오프는 {kst(plan.cutoffAt)}입니다 (한국 시간).
+        <span className="phome__nw">{kst(plan.createdAt)}에</span> 만들었습니다. 컷오프는 <span className="phome__nw">{kst(plan.cutoffAt)}입니다</span> <span className="phome__nw">(한국 시간).</span>
       </p>
-      {onCard ? null : <LegRows plan={plan} />}
+      {read ? (
+        <p className={read.stale ? 'phome__old' : 'acct-muted'} data-testid="plan-read-at">
+          {read.stale ? '오래된 데이터입니다. ' : ''}계좌 값은 <span className="phome__nw">{kst(read.asOf)}</span> <span className="phome__nw">(한국 시간)에</span> 읽었습니다.
+        </p>
+      ) : null}
+      {onCard ? null : (
+        <div className="pcard">
+          <LegRows plan={plan} />
+        </div>
+      )}
       {!onCard || sharedTif(plan) === null ? null : <p className="acct-muted">주문 방식: {TIF_LABEL[sharedTif(plan)!] ?? sharedTif(plan)}</p>}
-      {plan.funded || !(mayPlace || placing === 'placed') ? null : <WaysOut plan={plan} held={held} />}
+      {plan.funded || !(mayPlace || placing === 'placed' || placing === 'unfunded') ? null : <WaysOut plan={plan} held={held} />}
 
       <dl className="acct-facts">
         <Fact term="매도 합계" value={usd(plan.totals.sellUsd)} />
@@ -260,12 +275,17 @@ function PlanDetails({ open, plan, halted, doubt, unread, held, onRetry, now, sk
       ) : null}
 
       {mayPlace ? (
-        <section className={held ? 'phome__held' : undefined} data-testid="manual-guide">
+        <section className={held ? 'pcard phome__held' : 'pcard'} data-testid="manual-guide">
           <div className="title-tip">
             <h3 className="phome__subtitle">토스 앱에서 직접 내기</h3>
             {plan.funded ? <HelpTip title="낸 뒤에 일어나는 일" paragraphs={AFTER_PLACING_HELP} /> : null}
           </div>
           <p className="acct-value">이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.</p>
+          {toPlace(plan) ? (
+            <p className="acct-value phome__check" data-testid="check-first">
+              {CHECK_FIRST_TEXT}
+            </p>
+          ) : null}
           <ol className="acct-steps">
             {plan.funded ? (
               all ? <li>{WHOLE_PLAN_TEXT}</li> : null
@@ -279,7 +299,7 @@ function PlanDetails({ open, plan, halted, doubt, unread, held, onRetry, now, sk
               <li key={kind}>{text}</li>
             ))}
             <li>
-              컷오프 {kst(plan.cutoffAt)}(한국 시간) 전에 냅니다. 컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다. <HelpTip title="컷오프" paragraphs={['컷오프는 정규장 마감보다 이르고, 조기 마감일은 이 시각에 이미 반영되어 있습니다.']} />
+              컷오프 <span className="phome__nw">{kst(plan.cutoffAt)}</span><span className="phome__nw">(한국 시간)</span> 전에 냅니다. 컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다. <HelpTip title="컷오프" paragraphs={['컷오프는 정규장 마감보다 이르고, 조기 마감일은 이 시각에 이미 반영되어 있습니다.']} />
             </li>
           </ol>
         </section>

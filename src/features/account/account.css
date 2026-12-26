@@ -231,6 +231,11 @@
   padding-top: var(--space-4);
 }
 
+/* Only a phone draws this as a card (src/phone/home.css). */
+.acct-login__card {
+  display: contents;
+}
+
 .acct-enroll {
   margin-top: var(--space-2);
 }

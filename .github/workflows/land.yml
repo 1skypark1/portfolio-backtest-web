@@ -1,0 +1,363 @@
+# Lands a branch on develop from GitHub, so a session can finish its work from the cloud or from any machine: push the
+# branch to `land/<name>`. It merges the latest develop, runs the checks the changed paths need (`ci_checks` of develop's
+# ops/paths.sh) on that merge, and pushes it to develop when all of them pass. One landing at a time, in order.
+#
+# A data or engine change is refused here: check:data needs the real data, so it lands on the owner's Mac (ops/land.sh). So
+# is a change of .github/workflows/, which the token of a workflow may not push.
+# The push happens only while the repository variable LAND_PUSH is `on` (docs/harness/ci.md); otherwise the run stops after
+# the checks and says so. Only people who can write to the repository can push a `land/` branch, so no outside code runs here.
+# The scripts that plan, judge and push are develop's. This file is the pushed branch's own, so a branch that changes it is
+# refused by the plan, which stops mistakes and not a writer who means harm.
+name: land
+
+on:
+  push:
+    branches: ['land/**']
+
+permissions:
+  contents: read
+
+# The default shell has no pipefail, and a failed step must not pass behind its `| tee`.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: land
+  queue: max
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      base: ${{ steps.plan.outputs.base }}
+      head: ${{ steps.plan.outputs.head }}
+      tree: ${{ steps.plan.outputs.tree }}
+      typecheck: ${{ steps.plan.outputs.typecheck }}
+      vitest: ${{ steps.plan.outputs.vitest }}
+      build: ${{ steps.plan.outputs.build }}
+      pytest: ${{ steps.plan.outputs.pytest }}
+      tools: ${{ steps.plan.outputs.tools }}
+      deny: ${{ steps.plan.outputs.deny }}
+      rust: ${{ steps.plan.outputs.rust }}
+      e2e: ${{ steps.plan.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Merge develop and choose the checks
+        id: plan
+        env:
+          LAND_BRANCH: ${{ github.ref_name }}
+        run: |
+          git fetch -q origin develop
+          git show FETCH_HEAD:ops/land-ci.sh > "$RUNNER_TEMP/land-ci.sh"
+          bash "$RUNNER_TEMP/land-ci.sh" plan | tee -a "$GITHUB_OUTPUT"
+
+  secrets:
+    name: secrets
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      BASE: ${{ needs.plan.outputs.base }}
+      HEAD: ${{ needs.plan.outputs.head }}
+      TREE: ${{ needs.plan.outputs.tree }}
+      LAND_BRANCH: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Rebuild the planned merge
+        run: |
+          git show "$BASE:ops/land-ci.sh" > "$RUNNER_TEMP/land-ci.sh"
+          bash "$RUNNER_TEMP/land-ci.sh" candidate "$BASE" "$HEAD" "$TREE"
+      - name: Restore the gitleaks download
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pbl-tools
+          key: pbl-tool-cache-gitleaks-8.30.1
+      - name: Secret scan (gitleaks 8.30.1)
+        run: |
+          mkdir -p ~/.cache/pbl-tools
+          tarball=~/.cache/pbl-tools/gitleaks_8.30.1_linux_x64.tar.gz
+          if [ ! -f "$tarball" ]; then
+            curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$tarball" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          fi
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $tarball" | sha256sum -c -
+          tar -xzf "$tarball" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --verbose --no-banner .
+      - name: Commit messages (secrets, session links)
+        run: bash "$RUNNER_TEMP/land-ci.sh" messages "$BASE" "$HEAD" "$RUNNER_TEMP/gitleaks"
+
+  web:
+    name: web
+    needs: plan
+    if: needs.plan.outputs.typecheck == 'true' || needs.plan.outputs.vitest == 'true' || needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BASE: ${{ needs.plan.outputs.base }}
+      HEAD: ${{ needs.plan.outputs.head }}
+      TREE: ${{ needs.plan.outputs.tree }}
+      LAND_BRANCH: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Rebuild the planned merge
+        run: |
+          git show "$BASE:ops/land-ci.sh" > "$RUNNER_TEMP/land-ci.sh"
+          bash "$RUNNER_TEMP/land-ci.sh" candidate "$BASE" "$HEAD" "$TREE"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install Rust (version from rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: false
+      - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 # v2.90.0
+        with:
+          tool: wasm-bindgen-cli@0.2.130
+          fallback: none
+      - name: Install
+        run: npm ci
+      - name: Typecheck
+        if: needs.plan.outputs.typecheck == 'true'
+        run: npm run typecheck
+      - name: Unit tests (vitest)
+        if: needs.plan.outputs.vitest == 'true'
+        run: npm test
+      - name: Public build
+        if: needs.plan.outputs.build == 'true'
+        run: |
+          npm run build:public
+          test ! -e dist/data
+      - name: The checks left no file behind
+        run: bash "$RUNNER_TEMP/land-ci.sh" clean
+
+  tools:
+    name: tools
+    needs: plan
+    if: needs.plan.outputs.pytest == 'true' || needs.plan.outputs.tools == 'true' || needs.plan.outputs.deny == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BASE: ${{ needs.plan.outputs.base }}
+      HEAD: ${{ needs.plan.outputs.head }}
+      TREE: ${{ needs.plan.outputs.tree }}
+      LAND_BRANCH: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Rebuild the planned merge
+        run: |
+          git show "$BASE:ops/land-ci.sh" > "$RUNNER_TEMP/land-ci.sh"
+          bash "$RUNNER_TEMP/land-ci.sh" candidate "$BASE" "$HEAD" "$TREE"
+      - name: Restore the shellcheck download
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pbl-tools
+          key: pbl-tool-cache-shellcheck-0.11.0
+      - name: shellcheck 0.11.0
+        run: |
+          mkdir -p ~/.cache/pbl-tools
+          tarball=~/.cache/pbl-tools/shellcheck-v0.11.0.linux.x86_64.tar.xz
+          if [ ! -f "$tarball" ]; then
+            curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$tarball" https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz
+          fi
+          echo "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198  $tarball" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/shellcheck"
+          tar -xJf "$tarball" -C "$RUNNER_TEMP/shellcheck" --strip-components=1 shellcheck-v0.11.0/shellcheck
+          "$RUNNER_TEMP/shellcheck/shellcheck" --version | grep -qx 'version: 0.11.0'
+          echo "$RUNNER_TEMP/shellcheck" >> "$GITHUB_PATH"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install Rust (version from rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: false
+      - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 # v2.90.0
+        with:
+          tool: cargo-deny@0.20.2,wasm-bindgen-cli@0.2.130
+          fallback: none
+      - name: Install
+        run: |
+          npm ci
+          python -m venv .venv
+          .venv/bin/pip install -r requirements.txt
+      - name: Python tests
+        if: needs.plan.outputs.pytest == 'true'
+        run: npm run test:py
+      - name: Tool tests
+        if: needs.plan.outputs.tools == 'true'
+        run: npm run test:tools
+      - name: Dependency policy (cargo-deny)
+        if: needs.plan.outputs.deny == 'true'
+        run: cargo deny --locked check
+      - name: The checks left no file behind
+        run: bash "$RUNNER_TEMP/land-ci.sh" clean
+
+  rust:
+    name: rust
+    needs: plan
+    if: needs.plan.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      BASE: ${{ needs.plan.outputs.base }}
+      HEAD: ${{ needs.plan.outputs.head }}
+      TREE: ${{ needs.plan.outputs.tree }}
+      LAND_BRANCH: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Rebuild the planned merge
+        run: |
+          git show "$BASE:ops/land-ci.sh" > "$RUNNER_TEMP/land-ci.sh"
+          bash "$RUNNER_TEMP/land-ci.sh" candidate "$BASE" "$HEAD" "$TREE"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install Rust (version from rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: false
+      - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 # v2.90.0
+        with:
+          tool: wasm-bindgen-cli@0.2.130
+          fallback: none
+      - name: Install
+        run: npm ci
+      - name: Rust tests (fmt, clippy, test)
+        run: npm run test:rust
+      - name: The checks left no file behind
+        run: bash "$RUNNER_TEMP/land-ci.sh" clean
+
+  e2e:
+    name: e2e
+    needs: plan
+    if: needs.plan.outputs.e2e == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    env:
+      BASE: ${{ needs.plan.outputs.base }}
+      HEAD: ${{ needs.plan.outputs.head }}
+      TREE: ${{ needs.plan.outputs.tree }}
+      LAND_BRANCH: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Rebuild the planned merge
+        run: |
+          git show "$BASE:ops/land-ci.sh" > "$RUNNER_TEMP/land-ci.sh"
+          bash "$RUNNER_TEMP/land-ci.sh" candidate "$BASE" "$HEAD" "$TREE"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install Rust (version from rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: false
+      - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 # v2.90.0
+        with:
+          tool: wasm-bindgen-cli@0.2.130
+          fallback: none
+      - name: Install
+        run: npm ci
+      - name: Install Playwright browser (chromium only)
+        run: npx playwright install --with-deps chromium
+      # Linux has none of the Mac fonts the app names. Without this one of them (src/styles/tokens.css), Korean text wraps
+      # differently and the specs that measure it fail.
+      - name: Install the Pretendard font 1.3.9
+        run: |
+          tarball="$RUNNER_TEMP/pretendard.tgz"
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$tarball" https://registry.npmjs.org/pretendard/-/pretendard-1.3.9.tgz
+          echo "0ffc240cee83be02520fb4ac1b2a0a51052b9d13506ade0ba90c591dbbb3bd53  $tarball" | sha256sum -c -
+          mkdir -p ~/.fonts
+          tar -xzf "$tarball" -C ~/.fonts --strip-components=4 package/dist/public/variable/PretendardVariable.ttf
+          fc-cache -f
+          [ -n "$(fc-list "Pretendard Variable")" ]
+      - name: E2E (Playwright, synthetic fixture)
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: npm run test:e2e -- --shard="$SHARD/$SHARDS"
+      - name: The checks left no file behind
+        run: bash "$RUNNER_TEMP/land-ci.sh" clean
+
+  # Runs whatever became of the others and judges them itself: a job that was needed and did not succeed (failed,
+  # cancelled, never got a runner) stops the landing.
+  land:
+    name: land
+    needs: [plan, secrets, web, tools, rust, e2e]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    env:
+      BASE: ${{ needs.plan.outputs.base }}
+      HEAD: ${{ needs.plan.outputs.head }}
+      TREE: ${{ needs.plan.outputs.tree }}
+      LAND_BRANCH: ${{ github.ref_name }}
+      NEEDS: ${{ toJSON(needs) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Judge the checks
+        run: |
+          [ -n "$BASE" ] || { echo "land: the plan failed; develop is unchanged" >&2; exit 1; }
+          git show "$BASE:ops/land-ci.sh" > "$RUNNER_TEMP/land-ci.sh"
+          git show "$BASE:ops/land-judge.mjs" > "$RUNNER_TEMP/land-judge.mjs"
+          node "$RUNNER_TEMP/land-judge.mjs" | tee "$RUNNER_TEMP/verdict"
+          # Silence is no verdict.
+          grep -qx 'land: every chosen check passed' "$RUNNER_TEMP/verdict"
+      - name: Push to develop
+        env:
+          LAND_PUSH: ${{ vars.LAND_PUSH }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$LAND_PUSH" != on ]; then
+            echo "The checks passed. LAND_PUSH is not on, so develop is unchanged." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh auth setup-git
+          bash "$RUNNER_TEMP/land-ci.sh" push "$BASE" "$HEAD" "$TREE" | tee -a "$GITHUB_STEP_SUMMARY"
+          # A push with this token starts no workflow, so the full run on develop is asked for.
+          gh workflow run ci.yml -R "$REPO" --ref develop || echo "::warning::develop's CI did not start; run it by hand"
+          # Only the commit that landed is removed: a newer push to the branch stays.
+          git push -q --force-with-lease="refs/heads/$LAND_BRANCH:$HEAD" origin ":refs/heads/$LAND_BRANCH" ||
+            echo "::warning::$LAND_BRANCH was not deleted; it has moved or is gone"

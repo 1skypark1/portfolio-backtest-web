@@ -33,7 +33,8 @@ function enrollMessage(error: unknown): string {
   return errorText(error)
 }
 
-export function LoginScreen({ onSignedIn, notice = '' }: { onSignedIn(): void; notice?: string }) {
+/** `open` says what of the app works without signing in: a phone has other tabs than a wide screen. */
+export function LoginScreen({ onSignedIn, notice = '', open = '백테스트는 로그인 없이 쓸 수 있습니다.' }: { onSignedIn(): void; notice?: string; open?: string }) {
   const [busy, setBusy] = useState<'login' | 'enroll' | null>(null)
   const [error, setError] = useState('')
   const [enrolled, setEnrolled] = useState<string | null>(null)
@@ -80,15 +81,17 @@ export function LoginScreen({ onSignedIn, notice = '' }: { onSignedIn(): void; n
           {notice}
         </p>
       ) : null}
-      <p className="acct-muted">실계좌 화면은 패스키로 로그인한 뒤에 열립니다. 백테스트는 로그인 없이 쓸 수 있습니다.</p>
-      {!supported ? (
-        <p className="acct-notice" role="alert" data-testid="no-passkeys">
-          이 브라우저에서는 패스키를 쓸 수 없습니다. 홈 화면에 추가한 앱이나 최신 Safari·Chrome에서 여세요.
-        </p>
-      ) : null}
-      <button type="button" className="btn btn--strong acct-btn acct-btn--block" onClick={() => void login()} disabled={busy !== null || !supported} data-testid="login-button">
-        {busy === 'login' ? '확인하는 중…' : '패스키로 로그인'}
-      </button>
+      <div className="acct-login__card">
+        <p className="acct-muted">실계좌 화면은 패스키로 로그인한 뒤에 열립니다. {open}</p>
+        {!supported ? (
+          <p className="acct-notice" role="alert" data-testid="no-passkeys">
+            이 브라우저에서는 패스키를 쓸 수 없습니다. 홈 화면에 추가한 앱이나 최신 Safari·Chrome에서 여세요.
+          </p>
+        ) : null}
+        <button type="button" className="btn btn--strong acct-btn acct-btn--block" onClick={() => void login()} disabled={busy !== null || !supported} data-testid="login-button">
+          {busy === 'login' ? '확인하는 중…' : '패스키로 로그인'}
+        </button>
+      </div>
 
       <form
         className="acct-card acct-enroll"
@@ -101,7 +104,7 @@ export function LoginScreen({ onSignedIn, notice = '' }: { onSignedIn(): void; n
         <p className="acct-muted">처음이거나 기기를 바꿨다면, Mac에서 받은 1회 코드(10분 유효)를 넣어 패스키를 등록합니다.</p>
         <label className="field">
           <span className="field__label">등록 코드</span>
-          <span className="field__box acct-input">
+          <span className="field__box acct-input pfield">
             <input
               className="field__input acct-input__el"
               value={code}

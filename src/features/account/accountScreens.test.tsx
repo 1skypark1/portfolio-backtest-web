@@ -245,3 +245,12 @@ describe('The account files never call the HTTP functions', () => {
     for (const f of ['PushToggle.tsx', 'push.ts', 'RebalanceScreen.tsx', 'LogScreen.tsx', 'TargetDialog.tsx', 'HomeScreen.tsx', 'accountActions.ts', 'logFeed.ts', 'useResource.ts']) expect(files).toContain(f)
   })
 })
+
+// #190: the gateway makes no preview for a target that holds a Korean listing.
+describe('a contribution preview the target refuses (#190)', () => {
+  it('says to take the listing out of the target', async () => {
+    const { gateway, memory } = await open()
+    memory.failNext('getContribution', new GatewayError(409, 'invalid_target'))
+    expect(await calculateContribution(gateway, '100')).toMatchObject({ ok: false, message: '목표에 국내 종목이 있어 계산하지 않습니다. 목표에서 빼세요.' })
+  })
+})

@@ -3,7 +3,7 @@
 // Runs on the synthetic fixture of e2e/fixtures (served by e2e/fixtures.ts), so it needs no real data.
 
 import type { Page } from '@playwright/test'
-import { freshGateway, useGateway } from './fixtures/account/gateway'
+import { freshGateway, useGateway, withSell } from './fixtures/account/gateway'
 import { expect, test, goTab } from './fixtures'
 import { overflowOffenders } from './overflow'
 
@@ -384,7 +384,7 @@ test.describe('wide desktop', () => {
     // Before the example plan's cutoff, so that the steps to place it are shown.
     await page.clock.setFixedTime(new Date('2000-01-03T16:00:00.000Z'))
     for (const width of [820, 1439]) {
-      await useGateway(page, freshGateway())
+      await useGateway(page, withSell())
       await page.route('**/api/v1/plans/current', async (route) => {
         await new Promise((resolve) => setTimeout(resolve, 1000))
         await route.fallback()

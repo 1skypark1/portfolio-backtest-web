@@ -7,9 +7,10 @@ import type { Contribution, Gateway, Plan } from '../../api/gateway'
 import { HelpTip } from '../../components/HelpTip'
 import { RESUME_ON_MAC } from './haltMessage'
 import { calculateContribution, skipPlan } from './accountActions'
+import { BLOCKED_TITLE, blockedText, checkCodeOf } from './blocked'
 import { MATCH_LABEL, TIF_LABEL, VARIANT_LABEL, codeLabel, sideLabel, sideTone } from './labels'
 import { kst, pctText, usd } from './money'
-import { WHOLE_PLAN_TEXT, placedText, placingOf, rowSentences, sellsFirst, sellsOnlyStart, whichRows, type Placing } from './placing'
+import { CHECK_FIRST_TEXT, WHOLE_PLAN_TEXT, placedText, placingOf, rowSentences, sellsFirst, sellsOnlyStart, toPlace, whichRows, type Placing, UNFUNDED_TEXT } from './placing'
 import { Card, Columns, Loaded, PlanUnread, SlowRetry, useFocusKept } from './ui'
 import { useNow } from './useNow'
 import { useReread } from './useReread'
@@ -22,6 +23,8 @@ export function RebalanceScreen() {
   const plan = useResource((signal, gw) => gw.getPlansCurrent(signal), [], { keep: true })
   // `AccountScreen` reads the status again at the same times.
   useReread(plan.reload)
+  // Why there is no plan is in the last check's log row (#190).
+  const check = useResource((signal, gw) => gw.getLog({ kind: 'CHECK' }, signal), [session.status.ledger.headSeq])
   const now = useNow()
   const shown = plan.state.status === 'ready' ? plan.state.data : null
   const held = session.reading || plan.reading
@@ -59,11 +62,7 @@ export function RebalanceScreen() {
           ) : (
             <Loaded resource={plan.state} reload={plan.reload} what="계획">
               {() => (
-                <Card testId="no-plan">
-                  <p className="acct-value">
-                    지금 검토할 계획이 없습니다. <HelpTip title="계획이 나오는 때" paragraphs={['밴드를 벗어나거나 정해진 날이 오면, 장이 열려 있는 동안 계획이 나옵니다. 추가 자금은 미리 계산해 볼 수 있습니다.']} />
-                  </p>
-                </Card>
+                <NoPlanCard checkCode={check.state.status === 'ready' ? checkCodeOf(check.state.data) : null} />
               )}
             </Loaded>
           )
@@ -76,6 +75,24 @@ export function RebalanceScreen() {
         }
       />
     </div>
+  )
+}
+
+export function NoPlanCard({ checkCode }: { checkCode: string | null }) {
+  const blocked = blockedText(null, checkCode)
+  return (
+    <Card testId="no-plan">
+      {blocked ? (
+        <>
+          <p className="acct-value">{BLOCKED_TITLE}</p>
+          <p className="acct-muted">{blocked}</p>
+        </>
+      ) : (
+        <p className="acct-value">
+          지금 검토할 계획이 없습니다. <HelpTip title="계획이 나오는 때" paragraphs={['밴드를 벗어나거나 정해진 날이 오면, 장이 열려 있는 동안 계획이 나옵니다. 추가 자금은 미리 계산해 볼 수 있습니다.']} />
+        </p>
+      )}
+    </Card>
   )
 }
 
@@ -207,12 +224,12 @@ export function PlanMain({ plan, placing }: { plan: Plan; placing: Placing }) {
         {!plan.funded && open ? (
           <div className="acct-funding" data-testid="plan-funding">
             <p className="acct-funding__title">달러 부족 — 이 계획의 매수는 지금 충당되지 않습니다</p>
-            {placing === 'may' || placing === 'placed' ? (
+            {placing === 'may' || placing === 'placed' || placing === 'unfunded' ? (
               <ol className="acct-steps">
                 <li>
                   <strong>환전하기.</strong> 달러를 채우면 다음 점검에서 계획을 다시 계산합니다. 같은 날 처리되면 다시 계산되어 새로 나온 계획을 오늘 안에 낼 수 있습니다.
                 </li>
-                {placing === 'placed' ? null : (
+                {placing === 'placed' || placing === 'unfunded' ? null : (
                   <li>
                     <strong>매도만 먼저.</strong>{' '}
                     {sellsOnly
@@ -242,6 +259,8 @@ export function PlanMain({ plan, placing }: { plan: Plan; placing: Placing }) {
   )
 }
 
+/** What becomes of the buys of a plan short of dollars. */
+
 /** Why the plan's orders are not to be placed now, where the steps to place them would be. */
 function notNowText(plan: Plan, placing: Exclude<Placing, 'may'>): string {
   switch (placing) {
@@ -249,6 +268,8 @@ function notNowText(plan: Plan, placing: Exclude<Placing, 'may'>): string {
       return '다시 읽기 전에는 내지 마세요.'
     case 'placed':
       return placedText(plan)
+    case 'unfunded':
+      return `${UNFUNDED_TEXT} 할 수 있는 일은 “달러” 카드에 있습니다.`
     case 'halted':
       return '주문 정지 중입니다. 이 계획의 주문을 내지 마세요.'
     case 'unread':
@@ -289,6 +310,7 @@ function ManualSteps({ plan }: { plan: Plan }) {
   return (
     <Card title="토스 앱에서 직접 내기" testId="manual-guide" help={plan.funded ? { title: '낸 뒤에 일어나는 일', paragraphs: AFTER_PLACING_HELP } : undefined}>
       <p className="acct-value">이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.</p>
+      {toPlace(plan) ? <p className="acct-value" data-testid="check-first">{CHECK_FIRST_TEXT}</p> : null}
       <ol className="acct-steps">
         {/* Cards are named by their visible titles, not placed: from 1440 these steps sit beside the list and the dollars card (#40, #44). What the
             short leaves the owner to do (exchange, or the sells first, and when the buys come back) is said once, in the
@@ -296,9 +318,7 @@ function ManualSteps({ plan }: { plan: Plan }) {
         {plan.funded ? (
           all ? <li>{WHOLE_PLAN_TEXT}</li> : null
         ) : (
-          <li data-testid="manual-unfunded">
-            이 계획의 매수 주문은 아직 내지 않습니다. 달러가 부족한 계획에는 아무 주문도 묶이지 않고, 이 계획은 컷오프 뒤 첫 점검에서 만료됩니다. 이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다. 할 수 있는 일은 “달러” 카드에 있습니다.
-          </li>
+          <li data-testid="manual-unfunded">{UNFUNDED_TEXT} 할 수 있는 일은 “달러” 카드에 있습니다.</li>
         )}
         {sellsOnly ? (
           <li data-testid="manual-sells-only">

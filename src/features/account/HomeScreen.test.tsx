@@ -3,7 +3,7 @@
 
 import { renderToString } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import { GatewayError, type Gateway } from '../../api/gateway'
+import { GatewayError, type Account, type Gateway } from '../../api/gateway'
 import { createGatewaySession, type Phase } from '../../api/gatewaySession'
 import { createMemoryGateway } from '../../api/memoryGateway'
 import { examples, examplesNoPlan, rawExamples } from '../../test-support/gatewayExamples'
@@ -11,6 +11,7 @@ import { helpTips } from '../../test-support/helpTipMock'
 import { count, placeWordsIn, screenText as text } from '../../test-support/screenText'
 import { RESUME_ON_MAC } from './haltMessage'
 import { AccountView } from './AccountScreen'
+import { KOREAN_TARGET_TEXT, REFUSED_TEXT } from './blocked'
 import { HomeView, type HomeViewProps } from './HomeScreen'
 import { SessionContext, type SessionValue } from './session'
 
@@ -35,7 +36,7 @@ const handlers: HomeViewProps['on'] = {
 async function renderHome(
   gw: Gateway,
   ui: HomeViewProps['ui'] = idle,
-  { planError = false, helpOpen = false, account: accountState = 'ready', unsure, unread, targetNewer, targetStale, now = BEFORE }: { planError?: boolean; helpOpen?: boolean; account?: 'ready' | 'loading' | 'error'; unsure?: boolean; unread?: boolean; targetNewer?: boolean; targetStale?: boolean; now?: Date } = {},
+  { planError = false, helpOpen = false, account: accountState = 'ready', unsure, unread, targetNewer, targetStale, now = BEFORE, checkCode }: { checkCode?: string | null; planError?: boolean; helpOpen?: boolean; account?: 'ready' | 'loading' | 'error'; unsure?: boolean; unread?: boolean; targetNewer?: boolean; targetStale?: boolean; now?: Date } = {},
 ): Promise<string> {
   const [status, account, plan, target] = await Promise.all([gw.getStatus(), gw.getAccount(), gw.getPlansCurrent(), gw.getTarget()])
   const reload = { account: noop, plan: noop, target: noop }
@@ -53,6 +54,7 @@ async function renderHome(
           unread={unread}
           targetNewer={targetNewer}
           targetStale={targetStale}
+          checkCode={checkCode}
           now={now}
           target={{ status: 'ready', data: target }}
           reload={reload}
@@ -130,7 +132,7 @@ describe('Home on the example answers', () => {
     const haltedHtml = await renderHome(halted)
     expect(haltedHtml).toContain(RESUME_ON_MAC)
     expect(haltedHtml).toContain('“평가액”, “평가액 추이”, “비중과 밴드”의 값은 마지막으로 읽은 값입니다.')
-    expect(await renderHome(createMemoryGateway(examples))).toContain('리밸런스 탭에서 두 가지 길을 확인하세요.')
+    expect(await renderHome(createMemoryGateway(examples))).toContain('리밸런스 탭에서 환전하는 길을 확인하세요.')
   })
 
   it('opens the note on a holding outside the target from a "?" beside its label, not as a line under it (#42)', async () => {
@@ -169,9 +171,9 @@ describe('Home on the example answers', () => {
       return renderHome(createMemoryGateway({ ...examples, plan }))
     }
     expect(await home(true, [['SELL', 'matched'], ['BUY', 'none']])).toContain('“아직 안 냄”인 줄은')
-    const check = await home(true, [['SELL', 'matched'], ['BUY', 'different']])
-    expect(check).toContain('토스 앱에서 그 주문을 먼저 봅니다')
-    expect(check).not.toContain('이미 낸 주문이 있습니다')
+    const other = await home(true, [['SELL', 'matched'], ['BUY', 'different']])
+    expect(other).toContain('수량이 다른 주문이 이미 있으므로 다시 내지 않습니다')
+    expect(other).not.toContain('직접 냅니다')
     const none = await home(true, [['SELL', 'matched'], ['BUY', 'matched']])
     expect(none).toContain('묶인 줄은 다시 내지 않습니다')
     expect(none).not.toContain('직접 냅니다')
@@ -383,5 +385,94 @@ describe('The waiting change is drawn from the newer of the two answers (#189)',
   it('takes the status for what waits while the target is the older answer', async () => {
     const html = await renderHome(await disagreeing({ status: false, target: true }))
     expect(html).not.toContain('data-testid="target-pending"')
+  })
+})
+
+describe('Home with values the gateway does not know (§8.12)', () => {
+  const lost = async (): Promise<Gateway> => {
+    const gw = createMemoryGateway(examples)
+    const account = await gw.getAccount()
+    const first = account.positions[0]!
+    return {
+      ...gw,
+      getAccount: async () => ({ ...account, totalUsd: '0.00', totalKrw: '0.00', positions: [{ ...first, qty: 3, priceUsd: '0.00', valueUsd: '0.00', weightPct: 0, band: 'below' }] }),
+    }
+  }
+
+  it('says unknown, never $0.00, and no weight or 이탈 computed from it', async () => {
+    const shown = text(await renderHome(await lost()))
+    expect(shown).toContain('알 수 없음')
+    expect(shown).toContain('시세나 환율을 몰라')
+    for (const gone of ['$0.00', '₩0', '이탈']) expect(shown).not.toContain(gone)
+    expect(shown).not.toContain('현재 0.00%')
+  })
+})
+
+
+// #190: no plan is made for a target with a Korean listing, or for refused settings (§8.4 T1, §8.5 P2).
+describe('a plan that is not made (#190)', () => {
+  const noPlan = (): Gateway => createMemoryGateway(examplesNoPlan)
+  const banner = (html: string): string => text(html.slice(html.indexOf('data-testid="home-status"'), html.indexOf('data-testid="home-status"') + 600))
+
+  it('says the settings or the target were refused', async () => {
+    const html = await renderHome(noPlan(), idle, { checkCode: 'CONFIG_INVALID' })
+    expect(html).toContain('data-state="blocked"')
+    expect(banner(html)).toContain(REFUSED_TEXT)
+    expect(banner(html)).not.toMatch(/할 일 없음|CONFIG_INVALID/)
+  })
+
+  it('names a Korean listing the account shows in the target', async () => {
+    const gw = noPlan()
+    const read = gw.getAccount.bind(gw)
+    gw.getAccount = async () => {
+      const a = await read()
+      return { ...a, positions: a.positions.map((p, i) => (i === 0 ? { ...p, symbol: '005930' } : p)) }
+    }
+    const html = await renderHome(gw, idle, { checkCode: 'CONFIG_INVALID' })
+    expect(banner(html)).toContain(KOREAN_TARGET_TEXT)
+  })
+
+  it('is not green before the last check was read', async () => {
+    const html = await renderHome(noPlan(), idle, { checkCode: null })
+    expect(banner(html)).toContain('지금 낼 계획 없음')
+    expect(banner(html)).not.toContain('할 일 없음')
+  })
+})
+
+// #184: green only when every weight is known and inside, on the wide home as on the phone.
+describe('the wide home is green only for weights that are known and inside (#184)', () => {
+  const withAccount = (change: (a: Account) => Account): Gateway => {
+    const gw = createMemoryGateway(examplesNoPlan)
+    const read = gw.getAccount.bind(gw)
+    gw.getAccount = async () => change(await read())
+    return gw
+  }
+  const banner = (html: string): string => text(html.slice(html.indexOf('data-testid="home-status"'), html.indexOf('data-testid="home-status"') + 600))
+  const bands = (band: string) => (a: Account): Account => ({ ...a, stale: false, positions: a.positions.map((p) => ({ ...p, band })) })
+
+  it('is green with every weight inside', async () => {
+    const html = await renderHome(withAccount(bands('inside')))
+    expect(html).toContain('data-state="idle"')
+    expect(banner(html)).toContain('할 일 없음')
+  })
+
+  it.each([
+    ['holdings outside their range', bands('above'), '종목이 허용 범위 밖입니다.'],
+    ['an unknown weight', (a: Account): Account => ({ ...bands('inside')(a), positions: a.positions.map((p) => ({ ...p, band: 'inside', priceUsd: '0.00', valueUsd: '0.00' })) }), '비중을 알 수 없습니다.'],
+  ])('is neutral with %s', async (_name, change, said) => {
+    const html = await renderHome(withAccount(change))
+    expect(html).toContain('data-state="quiet"')
+    expect(banner(html)).toContain('지금 낼 계획 없음')
+    expect(banner(html)).toContain(said)
+    expect(banner(html)).not.toContain('할 일 없음')
+  })
+
+  it.each([
+    ['loading', '계좌를 읽는 중이라 비중은 아직 알 수 없습니다.'],
+    ['error', '비중을 알 수 없습니다.'],
+  ] as const)('is neutral while the account is %s', async (account, said) => {
+    const html = await renderHome(createMemoryGateway(examplesNoPlan), idle, { account })
+    expect(banner(html)).toContain(said)
+    expect(banner(html)).not.toContain('할 일 없음')
   })
 })
