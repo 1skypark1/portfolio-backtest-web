@@ -1,6 +1,6 @@
 // Tests for the GitHub workflows and ops/post-check-data-status.sh (#80, #85, ADR 0003). The workflows are never run
 // here. What can be checked locally is checked: the shape of each file (triggers, permissions, pins, that no check job can
-// be skipped), that every check is in CI behind its ops/ci-scope.sh output, that the pinned tool versions are the ones
+// be skipped), that every check is in CI behind its ops/ci-scope.sh output or runs on this Mac, that the pinned tool versions are the ones
 // ops/ names, and the shell of the `data-gate` job and of the status script, which run here against stubbed `gh` calls and
 // real git repositories. ops/ci-scope.test.mjs tests which paths select which check.
 import assert from 'node:assert/strict'
@@ -38,7 +38,7 @@ function block(source, header) {
 const uncommented = (source) => source.split('\n').filter((l) => !l.trimStart().startsWith('#')).join('\n')
 const keys = (lines, indent) => lines.filter((l) => new RegExp(`^ {${indent}}[^\\s#-]`).test(l)).map((l) => l.trim().replace(/:.*/, ''))
 const job = (source, name) => block(source, `  ${name}:`).join('\n')
-const jobNames = ['secrets', 'linux', 'macos']
+const jobNames = ['secrets', 'linux']
 const requiredChecks = [...jobNames, 'data-gate']
 
 /** Every `run: |` script of a workflow, dedented, with the step name that precedes it. */
@@ -120,7 +120,7 @@ test('every action is pinned to a full commit SHA, and no checkout keeps the tok
     for (const ref of withUses) assert.match(ref, /@[0-9a-f]{40}$/, `${file}: ${ref}`)
   }
   const checkouts = Object.values(workflows).flatMap((source) => source.split('\n').flatMap((l, i, all) => (l.includes('actions/checkout@') ? [all.slice(i, i + 8).join('\n')] : [])))
-  assert.equal(checkouts.length, 4)
+  assert.equal(checkouts.length, 3)
   for (const c of checkouts) assert.match(c, /persist-credentials: false/)
 })
 
@@ -148,13 +148,30 @@ function scopeOutputs() {
   return r.stdout.split('\n').filter(Boolean).map((l) => l.split('=')[0])
 }
 
-test('every check is in CI, on its runner, behind the output of ops/ci-scope.sh that selects it', () => {
+/** The checks no CI job runs (owner, 2026-12-26: no macOS job), by the name ops/paths.sh gives them. */
+const macOnly = { 'test:rust': 'rust', 'test:e2e': 'e2e' }
+
+test('no job runs on macOS, and ops/land.sh and ops/release-check.sh run what CI leaves to this Mac', () => {
+  for (const [file, source] of Object.entries(workflows)) {
+    assert.doesNotMatch(uncommented(source), /macos/i, `${file} asks for a macOS runner`)
+    for (const [, runner] of uncommented(source).matchAll(/runs-on:(.*)$/gm)) assert.match(runner, /^ ubuntu-\d+\.\d+$/, file)
+  }
+  const land = read('land.sh')
+  for (const [script, check] of Object.entries(macOnly)) {
+    assert.doesNotMatch(uncommented(ci), new RegExp(`npm run ${script}`), `ci.yml runs ${script}: take it out of macOnly`)
+    assert.match(land, new RegExp(`^ +${check}\\) npm run ${script} ;;$`, 'm'), `ops/land.sh does not run ${script}`)
+    assert.match(land, new RegExp(`^ +local checks="[^"]*\\b${check}\\b[^"]*"$`, 'm'), `ops/land.sh never picks ${check}`)
+  }
+  // Every check whatever changed, before a tag is installed: `check` holds the Rust tests, e2e is a line of its own.
+  assert.match(read('release-check.sh'), /^run npm run check\nrun npm run test:e2e$/m)
+})
+
+test('every other check is in CI, behind the output of ops/ci-scope.sh that selects it', () => {
   const pkg = JSON.parse(read('../package.json'))
   const inCheck = [...pkg.scripts.check.matchAll(/npm (?:run )?([\w:.-]+)/g)].map((m) => m[1])
   assert.deepEqual(inCheck, ['typecheck', 'test', 'test:rust', 'test:py', 'test:tools'], 'npm run check changed: change ci.yml with it')
   const expected = {
     linux: { 'npm run typecheck': 'typecheck', 'npm test': 'vitest', 'npm run test:py': 'pytest', 'npm run test:tools': 'tools', 'cargo deny --locked check': 'deny', 'npm run build:public': 'build' },
-    macos: { 'npm run test:rust': 'rust', 'npm run test:e2e': 'e2e', 'npx playwright install chromium': 'e2e' },
   }
   const gated = []
   for (const [name, checks] of Object.entries(expected)) {
@@ -175,7 +192,6 @@ test('every check is in CI, on its runner, behind the output of ops/ci-scope.sh 
       else assert.equal(cond[1], name, `${name}: a setup step runs when the job has something to run: ${step.split('\n')[0]}`)
     }
     assert.deepEqual(seen.sort(), Object.keys(checks).sort(), `${name} lacks a check`)
-    assert.match(job(ci, name), name === 'macos' ? /runs-on: macos-\d+/ : /runs-on: ubuntu-\d+\.\d+/)
   }
   assert.deepEqual([...new Set(gated)].sort(), scopeOutputs().sort(), 'every output of ci-scope.sh gates a step, and no other name')
   assert.match(job(ci, 'linux'), /^ +test ! -e dist\/data$/m, 'the public build must be checked for dist/data')
@@ -237,9 +253,8 @@ test('CI pins the tool versions that ops/ names', () => {
   // The PATH entry exists before the tool tests, which require this shellcheck.
   assert.ok(linux.indexOf('name: shellcheck ') < linux.indexOf('run: npm run test:tools'))
   assert.match(linux, new RegExp(`tool: cargo-deny@${escapeDots(cargoDeny)},wasm-bindgen-cli@${escapeDots(bindgen)}$`, 'm'))
-  assert.match(job(ci, 'macos'), new RegExp(`tool: wasm-bindgen-cli@${escapeDots(bindgen)}$`, 'm'))
   // A pinned tool that is missing fails the step instead of building from source.
-  for (const name of ['linux', 'macos']) assert.match(job(ci, name), /fallback: none/)
+  assert.match(linux, /fallback: none/)
 })
 
 // The data-gate workflow: its shell runs here with the real ops/paths.sh and a stub `gh`; its jq filters run on sample JSON.
@@ -578,7 +593,7 @@ test('docs/harness/ci.md lists the checks, the status and the repository setting
   }
 })
 
-test('the documented check of an outside pull request is true only when all four checks passed', () => {
+test('the documented check of an outside pull request is true only when every required check passed', () => {
   const filter = /gh pr checks <N> --json name,bucket --jq '([^']+)'/.exec(read('../docs/harness/ci.md'))[1]
   const verdict = (checks) => {
     const r = spawnSync('jq', ['-r', filter], { input: JSON.stringify(checks), encoding: 'utf8' })

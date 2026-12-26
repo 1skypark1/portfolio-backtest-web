@@ -3,7 +3,7 @@
 // (the login screen takes over) or, for the target signature, been turned into SIGNATURE_REJECTED by the session module:
 // nothing here decides what a 401 means.
 
-import { GatewayError, type Contribution, type Gateway, type Target } from '../../api/gateway'
+import { GatewayError, type Contribution, type Gateway, type ShownChange, type Target } from '../../api/gateway'
 import { errorText } from '../../api/gatewaySession'
 import { isCancelled } from './webauthn'
 
@@ -24,6 +24,26 @@ export async function skipPlan(gateway: Gateway, planId: string): Promise<Outcom
       return failed('이 계획은 더 이상 열려 있지 않습니다. 화면을 새로 읽습니다.', true)
     }
     return failed(errorText(error), answerLost(error))
+  }
+}
+
+/** What waits is not the change the screen showed: another one (`waiting`), or none any more. Nothing was cancelled by this request. */
+export const changeMoved = (waiting: boolean): string =>
+  waiting ? '대기 중인 변경이 바뀌었습니다. 새 변경은 취소하지 않았습니다. 내용을 확인하세요.' : '대기 중인 변경이 더 이상 없습니다. 이미 취소되었거나 적용되었습니다.'
+
+export type CancelOutcome = { ok: true } | { ok: false; message: string; /** What waits is not what was shown: whether another change does. Null for any other failure. */ moved: { waiting: boolean } | null }
+
+/** Cancels the waiting change the screen showed, and only that one. */
+export async function cancelChange(gateway: Gateway, shown: ShownChange): Promise<CancelOutcome> {
+  try {
+    await gateway.deletePendingTarget(shown)
+    return { ok: true }
+  } catch (error) {
+    if (error instanceof GatewayError && (error.code === 'pending-changed' || error.code === 'nothing-pending')) {
+      const waiting = error.code === 'pending-changed'
+      return { ok: false, message: changeMoved(waiting), moved: { waiting } }
+    }
+    return { ok: false, message: errorText(error), moved: null }
   }
 }
 

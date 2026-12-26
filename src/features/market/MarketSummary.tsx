@@ -6,7 +6,7 @@ import { useMemo, useRef, type KeyboardEvent } from 'react'
 import { HelpTip } from '../../components/HelpTip'
 import { plain } from '../../lib/format'
 import type { MarketRow } from '../../lib/market'
-import { asOfMix, lookClass, MARKET_PERIODS, summarizeByPeriod, type AsOfMix, type MarketPeriod, type SummaryBlock, type SummaryEntry } from './summaryModel'
+import { asOfMix, lookClass, MARKET_PERIODS, summarizeByPeriod, USDKRW_STALE_DAYS, type AsOfMix, type MarketPeriod, type SummaryBlock, type SummaryEntry } from './summaryModel'
 import './look.css'
 import './summary.css'
 
@@ -64,7 +64,7 @@ export function AsOfLine({ mix, price }: { mix: AsOfMix; price?: readonly string
           `${mix.others.map((o) => `${o.date}: ${o.count}개`).join(', ')}. 날짜가 다른 자산은 이름 옆에 그 날짜를 적었습니다.`,
         ]
       : []
-  const paragraphs = [...dated, ...(price ?? [])]
+  const paragraphs = [...dated, ...(mix.usdkrwBehind ? [USDKRW_HELP[mix.usdkrwBehind]] : []), ...(price ?? [])]
   return (
     <p className="sum__asof" data-testid="market-summary-asof">
       <span>
@@ -76,6 +76,11 @@ export function AsOfLine({ mix, price }: { mix: AsOfMix; price?: readonly string
   )
 }
 
+const USDKRW_SOURCE = '원/달러는 FRED의 뉴욕 정오 환율(DEXKOUS)입니다.'
+export const USDKRW_HELP: Record<NonNullable<AsOfMix['usdkrwBehind']>, string> = {
+  late: `${USDKRW_SOURCE} 한 주치를 모아 한 번에 발표해서 기준일이 며칠 늦는 것이 보통이고, 평일 ${USDKRW_STALE_DAYS}일을 넘게 밀리면 「확인 필요」로 표시합니다.`,
+  review: `${USDKRW_SOURCE} 한 주치를 모아 한 번에 발표하지만, 지금은 보통의 지연(평일 ${USDKRW_STALE_DAYS}일)을 넘었거나 다른 검사에 걸려 「확인 필요」로 표시했습니다.`,
+}
 export const PRICE_HELP = ['분배금을 더하지 않은 종가의 변화(가격 기준)입니다. 배당이 큰 자산(SCHD 등)은 총수익보다 낮게 보입니다.']
 export const RATE_HELP = ['금리 자산(미국 국채 금리, 금리차)은 수익률이 아니라 금리 수준의 변화를 bp(0.01%p)로 봅니다.', '금리가 오르내리는 것은 좋고 나쁨이 아니어서 빨강·파랑 대신 회색으로 그립니다.']
 

@@ -3,7 +3,8 @@
 
 import { describe, expect, it } from 'vitest'
 import { sortMarketRows, summarizeMarketAsset, type MarketRow, type MarketSeries } from '../../lib/market'
-import { asOfMix, bpText, changeLook, changeText, DEFAULT_PERIOD, lookClass, MARKET_PERIODS, periodKey, summarizeByPeriod, type ChangeLook } from './summaryModel'
+import { asOfMix, bpText, changeLook, changeText, DEFAULT_PERIOD, lookClass, MARKET_PERIODS, periodKey, summarizeByPeriod, USDKRW_STALE_DAYS, type ChangeLook } from './summaryModel'
+import registry from '../../../data/registry/market.json'
 
 function series(over: Partial<MarketSeries> & Pick<MarketSeries, 'id'>): MarketSeries {
   return {
@@ -162,7 +163,24 @@ describe('asOfMix', () => {
   })
 
   it('has no others when every asset is on one date, and no latest when none has a close', () => {
-    expect(asOfMix(rows([series({ id: 'A' }), series({ id: 'B' })]))).toEqual({ latest: '2025-01-03', others: [], otherCount: 0 })
-    expect(asOfMix(rows([series({ id: 'X', dates: [], levels: [] })]))).toEqual({ latest: null, others: [], otherCount: 0 })
+    expect(asOfMix(rows([series({ id: 'A' }), series({ id: 'B' })]))).toEqual({ latest: '2025-01-03', others: [], otherCount: 0, usdkrwBehind: null })
+    expect(asOfMix(rows([series({ id: 'X', dates: [], levels: [] })]))).toEqual({ latest: null, others: [], otherCount: 0, usdkrwBehind: null })
+  })
+
+  it('says whether 원/달러 is behind the latest 기준일, and whether it is also 확인 필요', () => {
+    const behind = { id: 'USDKRW', dates: ['2025-01-02'], levels: [1400] }
+    const review = { state: 'needsReview' as const, reasons: ['x'], ran: [] }
+    const of = (over: Partial<MarketSeries>) => asOfMix(rows([series({ id: 'A' }), series({ ...behind, ...over })])).usdkrwBehind
+    expect(of({})).toBe('late')
+    expect(of({ check: review })).toBe('review')
+    // On the latest date (failed for something else) or with no close, there is no lag to explain.
+    expect(of({ dates: ['2025-01-03'], check: review })).toBeNull()
+    expect(of({ dates: [], levels: [], check: review })).toBeNull()
+  })
+})
+
+describe('USDKRW_STALE_DAYS', () => {
+  it('is the 원/달러 limit of the registry, which the help text names', () => {
+    expect(registry.assets.find((a) => a.id === 'USDKRW')!.staleAfterTradingDays).toBe(USDKRW_STALE_DAYS)
   })
 })

@@ -1,11 +1,12 @@
-// Guard for the path classes of ops/paths.sh (friction log F31, #37, #85). A pull request runs only the checks
-// `ci_checks` gives its changed paths, so code that reads a file whose change would not run it lets that pull request
-// merge and break develop. This scans every tracked code file that is not itself docs-only (tests, their helpers, e2e
+// Guard for the path classes of ops/paths.sh (friction log F31, #37, #85). A landing runs only the checks
+// `ci_checks` gives its changed paths, so code that reads a file whose change would not run it lets that change land
+// and break develop. This scans every tracked code file that is not itself docs-only (tests, their helpers, e2e
 // support, scripts and crates the tests call) for string literals that name a tracked repo file, and fails when the map
 // does not give that file the check that runs the reader. It is static: a path built from a variable in the middle, read
-// from file contents, listed from a directory, or written unquoted in a shell script is not seen (the full run of develop
-// after every merge catches those). There is no exception list: a fixture a test writes into a temp directory uses a name
-// that is not a tracked file (ops/ci-scope.test.mjs uses docs/log.md, not docs/history.md).
+// from file contents, listed from a directory, or written unquoted in a shell script is not seen (the full run of
+// develop after every landing catches those, except for the Rust tests and e2e, which wait for ops/release-check.sh).
+// There is no exception list: a fixture a test writes into a temp directory uses a name that is not a tracked file
+// (ops/ci-scope.test.mjs uses docs/log.md, not docs/history.md).
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { execFileSync, spawnSync } from 'node:child_process'

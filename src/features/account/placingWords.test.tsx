@@ -67,9 +67,9 @@ const wideHome = (plan: Plan): string => {
         now={NOW}
         target={{ status: 'loading' }}
         reload={{ account: noop, plan: noop, target: noop }}
-        ui={{ confirmHalt: false, confirmCancel: false, targetOpen: false, busy: false, problem: '' }}
+        ui={{ confirmHalt: false, cancelFor: null, targetOpen: false, busy: false, problem: '' }}
         onOpenTab={noop}
-        on={{ setConfirmHalt: noop, setConfirmCancel: noop, setTargetOpen: noop, halt: nothing, cancelTarget: nothing, signOut: nothing, proposed: noop }}
+        on={{ setConfirmHalt: noop, setCancelFor: noop, setTargetOpen: noop, halt: nothing, cancelTarget: nothing, signOut: nothing, proposed: noop }}
       />
     </SessionContext.Provider>,
   )

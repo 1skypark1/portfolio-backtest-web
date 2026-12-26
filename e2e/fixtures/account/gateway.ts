@@ -117,10 +117,17 @@ export async function useGateway(page: Page, gw: FakeGateway): Promise<void> {
         if (!gw.stepUp) return fail(403, 'UV_REQUIRED')
         gw.stepUp = false
         return json(examples.targetPost)
-      case 'DELETE /api/v1/target/pending':
+      case 'DELETE /api/v1/target/pending': {
+        const hash = url.searchParams.get('targetHashPrefix')
+        const at = url.searchParams.get('effectiveAt')
+        if (!hash || !at) return fail(400, 'invalid_pending')
+        const waiting = gw.target.pending
+        if (!waiting) return fail(409, 'nothing-pending')
+        if (waiting.targetHashPrefix !== hash || waiting.effectiveAt !== at) return fail(409, 'pending-changed')
         gw.status = { ...gw.status, targetPending: null }
         gw.target = { ...gw.target, pending: null }
         return none()
+      }
       case 'GET /api/v1/push/key':
         return gw.pushKey ? json({ publicKey: gw.pushKey }) : fail(404, 'no-push-key')
       case 'POST /api/v1/push/subscribe':
