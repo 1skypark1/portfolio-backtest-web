@@ -52,16 +52,17 @@ test('the small graph covers the chosen period, and one day draws no line', asyn
   await expect(graph(page, 'SP500')).toHaveCount(0)
 })
 
-test('a row that failed a check, is on another date or has no data says why and takes no sign colour', async ({ page }) => {
+test('a row that failed a check, is on another date or has no data says why; only a failed check loses its sign colour', async ({ page }) => {
   const base = fifteenAssets().find((a) => a.id === 'SP500')!
-  await serve(page, [{ ...base, id: 'FLAG', name: '걸린 자산', check: { state: 'needsReview', reasons: ['하루 변동이 상한'], ran: ['source'] } }, { ...base, id: 'GONE', name: '빈 자산', dates: [], levels: [] }])
+  await serve(page, [{ ...base, id: 'FLAG', name: '걸린 자산', check: { state: 'needsReview', reasons: ['하루 변동이 상한'], ran: ['source'] } }, { ...base, id: 'GONE', name: '빈 자산', dates: [], levels: [], check: { state: 'needsReview', reasons: ['빈 응답'], ran: ['source'] } }])
   await open(page)
   const change = (id: string) => page.getByTestId(`phone-market-change-${id}`)
   await expect(row(page, 'FLAG')).toContainText('확인 필요')
   await expect(change('FLAG')).not.toHaveClass(/tone-/)
   await expect(row(page, 'KOSPI')).toContainText('다른 날짜 11-09')
-  await expect(change('KOSPI')).not.toHaveClass(/tone-/)
+  await expect(change('KOSPI')).toHaveClass(/tone-(up|down)/)
   await expect(row(page, 'GONE')).toContainText('자료 없음')
+  await expect(row(page, 'GONE'), 'a row that opens nothing says the reason itself').toContainText('확인 필요: 빈 응답')
   await expect(change('GONE')).toHaveCount(0)
   await expect(change('SP500')).toHaveClass(/tone-(up|down)/)
   await rowButton(page, 'FLAG').click()

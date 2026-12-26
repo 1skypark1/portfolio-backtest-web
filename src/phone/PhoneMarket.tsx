@@ -27,17 +27,19 @@ export function PhoneMarket({ state, phone }: ComponentProps<typeof MarketView> 
   )
 }
 
-/** One line of a list. `flags` are the facts said under the name; a flag that puts the number in doubt also takes its colour. */
+/** One line of a list. `flags` are the facts said under the name. */
 interface Line {
   id: string
   name: string
   series: MarketSeries | null
   row: MarketRow | null
   flags: string[]
-  uncoloured: boolean
   quote?: StockQuote
 }
 
+const reviewReason = (row: MarketRow): string => `확인 필요: ${row.check.reasons.join(', ') || '시장 검사에 걸렸습니다.'}`
+/** The reason is in the sheet; a row without a close opens none, so it says the reason itself. */
+const reviewFlag = (row: MarketRow): string[] => (row.check.state !== 'needsReview' ? [] : [row.last === null ? reviewReason(row) : '확인 필요'])
 const monthDay = (date: string): string => date.slice(5)
 const levelWithUnit = (row: MarketRow, value: number): string => (row.kind === 'rate' ? `${plain(value, 2)}%` : `${plain(value, 2)} ${row.currency}`)
 
@@ -51,15 +53,13 @@ function Lists({ file }: { file: MarketFile }) {
   const seriesOf = (id: string) => file.assets.find((s) => s.id === id) ?? null
 
   const marketLine = ({ row }: { row: MarketRow }): Line => {
-    const review = row.check.state === 'needsReview'
     const other = row.asOf !== null && row.asOf !== mix.latest
     return {
       id: row.id,
       name: row.name,
       series: seriesOf(row.id),
       row,
-      flags: [...(other ? [`다른 날짜 ${monthDay(row.asOf!)}`] : []), ...(review ? ['확인 필요'] : []), ...(DIVIDEND_NOTE_IDS.includes(row.id) ? ['배당 제외'] : [])],
-      uncoloured: review || other,
+      flags: [...(other ? [`다른 날짜 ${monthDay(row.asOf!)}`] : []), ...reviewFlag(row), ...(DIVIDEND_NOTE_IDS.includes(row.id) ? ['배당 제외'] : [])],
     }
   }
   const stockLine = (quote: StockQuote): Line => ({
@@ -67,8 +67,7 @@ function Lists({ file }: { file: MarketFile }) {
     name: quote.ticker,
     series: seriesOf(quote.id),
     row: quote.row,
-    flags: [...(quote.daysBehind === null ? [] : [`${quote.daysBehind}거래일 지남`]), ...(quote.older ? ['이전 날짜'] : []), ...(quote.review ? ['확인 필요'] : [])],
-    uncoloured: quote.review || quote.older,
+    flags: [...(quote.daysBehind === null ? [] : [`${quote.daysBehind}거래일 지남`]), ...(quote.older ? ['이전 날짜'] : []), ...(quote.row ? reviewFlag(quote.row) : [])],
     quote,
   })
   const prices = blocks.price.entries.map(marketLine)
@@ -118,9 +117,8 @@ function Lists({ file }: { file: MarketFile }) {
   )
 }
 
-/** The class of a change: the app's one colour rule, without a sign colour for a number in doubt. */
-const changeClass = (line: Line, row: MarketRow, period: MarketPeriod): string =>
-  lookClass(line.uncoloured && row.kind !== 'rate' ? 'review' : changeLook(row[periodKey(period)] as number | null, row))
+/** The class of a change, by the app's one colour rule: a price's sign, neutral for a rate, none for a failed check. */
+const changeClass = (row: MarketRow, period: MarketPeriod): string => lookClass(changeLook(row[periodKey(period)] as number | null, row))
 
 function Value({ line, period }: { line: Line; period: MarketPeriod }) {
   const { row, series } = line
@@ -129,7 +127,7 @@ function Value({ line, period }: { line: Line; period: MarketPeriod }) {
   return (
     <span className="pmkt__value">
       <span className="pmkt__spark">{closes.length > 1 ? <Sparkline values={closes} label={`${period} 종가 추이`} /> : null}</span>
-      <span className={`pmkt__change ${changeClass(line, row, period)}`} data-testid={`phone-market-change-${line.id}`}>
+      <span className={`pmkt__change ${changeClass(row, period)}`} data-testid={`phone-market-change-${line.id}`}>
         {changeText(row[periodKey(period)] as number | null, row.kind)}
       </span>
     </span>
@@ -147,19 +145,19 @@ function Detail({ line, series, row, period }: { line: Line; series: MarketSerie
         value={quote ? `$${plain(row.last!, 2)}` : levelWithUnit(row, row.last!)}
         note={
           <>
-            <span className={changeClass(line, row, period)}>{changeText(row[periodKey(period)] as number | null, row.kind)}</span>
+            <span className={changeClass(row, period)}>{changeText(row[periodKey(period)] as number | null, row.kind)}</span>
             {` ${period} · 기준일 ${row.asOf}`}
           </>
         }
       />
       {quote ? (
         <p className="pmkt__fact">
-          <span className={changeClass(line, row, '1D')}>{quote.change === null ? '—' : `${usdChange(quote.change)} (${changeText(row.change1d, row.kind)})`}</span>
+          <span className={changeClass(row, '1D')}>{quote.change === null ? '—' : `${usdChange(quote.change)} (${changeText(row.change1d, row.kind)})`}</span>
           {` · ${dayText(row.asOf!)} 종가${quote.previousDate === null ? '' : ` · ${dayText(quote.previousDate)} 대비`}`}
         </p>
       ) : null}
       {line.flags.length > 0 ? <p className="pmkt__flags">{line.flags.join(' · ')}</p> : null}
-      {row.check.state === 'needsReview' ? <p className="pmkt__flags">{`확인 필요: ${row.check.reasons.join(', ') || '시장 검사에 걸렸습니다.'}`}</p> : null}
+      {row.check.state === 'needsReview' ? <p className="pmkt__flags">{reviewReason(row)}</p> : null}
       <MarketChart series={series} />
       <CardList label="52주">
         <CardRow title="52주 위치" detail={row.low52 === null || row.high52 === null ? undefined : `최저 ${plain(row.low52, 2)}${unit} · 최고 ${plain(row.high52, 2)}${unit}`} value={<RangeBar row={row} />} />
