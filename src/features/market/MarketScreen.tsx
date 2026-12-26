@@ -231,7 +231,7 @@ function MarketTable({ rows, period, sort, onSort, openId, onOpen }: { rows: rea
             </th>
             {NUMBER_COLUMNS.map(header)}
             <th scope="col" className="mkt__th mkt__th-spark">
-              1년
+              1년 추이
             </th>
           </tr>
         </thead>
@@ -342,7 +342,7 @@ function MarketRowView({ row, chosenKey, selected, onOpen }: { row: MarketRow; c
       <td data-label="52주 범위"><RangeBar row={row} /></td>
       <td data-label="올해 최대 낙폭">{row.kind === 'rate' ? <NotForRate /> : row.ytdMaxDrawdown === null ? <span className="mkt__none">—</span> : <span>{signedPct(row.ytdMaxDrawdown)}</span>}</td>
       <td data-label="변동성 3개월">{row.kind === 'rate' ? <NotForRate /> : row.volatility === null ? <span className="mkt__none" title="3개월 수익률이 모자랍니다">—</span> : pct(row.volatility, 1)}</td>
-      <td data-label="1년"><Sparkline values={row.spark} /></td>
+      <td data-label="1년 추이"><Sparkline values={row.spark} /></td>
     </tr>
   )
 }

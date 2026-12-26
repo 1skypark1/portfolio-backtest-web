@@ -161,6 +161,13 @@ describe('MarketView states', () => {
     expect(html).toMatch(/data-label="올해 최대 낙폭"><span>/)
   })
 
+  it("gives each cell of a row its own name, the sparkline's too: a narrow screen writes the names beside the numbers", () => {
+    const html = renderToString(<MarketView state={ready([series({ id: 'SP500' })])} today={FRESH} />)
+    const names = [...html.matchAll(/data-label="([^"]*)"/g)].map((found) => found[1])
+    expect(names).toContain('1년 추이')
+    expect(new Set(names).size).toBe(names.length)
+  })
+
   it('has no buy or sell wording', () => {
     const html = renderToString(<MarketView state={ready([series({ id: 'SP500' })])} today={FRESH} />)
     for (const word of ['매수', '매도', '권고', '신호', '과열', '저평가']) expect(html).not.toContain(word)
