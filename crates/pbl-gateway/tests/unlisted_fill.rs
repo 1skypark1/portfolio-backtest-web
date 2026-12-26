@@ -225,7 +225,8 @@ async fn a_fill_that_a_waiting_check_saw_is_compared_after_the_order_left_the_li
 }
 
 /// An order that the baseline missed although it is older (#76) leaves the lists during its wait, and the service starts again. One
-/// look could not tell whether the baseline holdings had its fill, so it waits once more and then counts as in them.
+/// look could not tell whether the baseline holdings had its fill, so it waits once more. Nothing says any more when it was filled, so
+/// the share that the holdings lack is reported (#123).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_late_fill_waits_again_after_a_restart_when_the_order_left_the_lists() {
     let h = started().await;
@@ -239,7 +240,8 @@ async fn a_late_fill_waits_again_after_a_restart_when_the_order_left_the_lists()
     assert!(check_after(&h, 1_000).await.reconcile_deferred);
     assert!(check_after(&h, 119_000).await.reconcile_deferred);
     let r = check_after(&h, 1_000).await;
-    assert_eq!(r.reconcile_ok, Some(true), "{r:?}");
+    assert_eq!(r.reconcile_ok, Some(false), "{r:?}");
+    assert!(position_unexplained(&h));
 }
 
 /// The same before the first reconcile, which nothing stops: an order of the day before the ledger, filled just now.

@@ -229,8 +229,9 @@ if [ ! -e "$keeper" ]; then
   skip "the keeper is not installed"
 else
   bad=0
-  for path in /usr/local /usr/local/lib /usr/local/lib/pbl /usr/local/lib/pbl/pbl-keeper.sh /usr/local/lib/pbl/local.pbl.gateway.plist \
-    /private/etc /etc/crontab /private/var/db /var/db/pbl-keeper; do
+  # The same list as in ops/verify-install.sh; a test compares them.
+  for path in /usr /usr/local /usr/local/lib /usr/local/lib/pbl /usr/local/lib/pbl/pbl-keeper.sh /usr/local/lib/pbl/pbl-gateway /usr/local/lib/pbl/local.pbl.gateway.plist \
+    /private /private/etc /etc/crontab /private/var /private/var/db /var/db/pbl-keeper; do
     if [ -n "$top" ] && [ ! -e "$top$path" ]; then continue; fi
     if [ -z "$(find "$top$path" -maxdepth 0 ! -type l -user "$owner" ! -perm -020 ! -perm -002 2>/dev/null)" ]; then
       bad=$((bad + 1))
@@ -246,7 +247,7 @@ else
   if [ -n "$(find "$top/var/db/pbl-keeper/state" -mmin -4 2>/dev/null)" ]; then
     pass "the keeper has looked at the service in the last minutes"
   else
-    fail "the keeper has not looked at the service in the last minutes; root's cron does not run it"
+    fail "the keeper has not looked at the service in the last minutes: root's cron does not run it, or it cannot save its state (a full disk)"
   fi
 fi
 echo "NOTE  not covered here: tailnet-outside refusal (check on the phone with Tailscale off, runbook 4.7) and Keychain access from this account"

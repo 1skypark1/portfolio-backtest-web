@@ -77,7 +77,7 @@ VARIABLES
   seenFill, seenClosed,  \* the order's row of the lists that the running check or order ack read
   secondRowFill,   \* the fills of its second row; NotListed when there is none (always, except in "lists-not-merged")
   deferred,    \* CheckReport.reconcile_deferred
-  firstSeen,   \* Gateway.late_orders: the fills that the order first showed; NotListed unless the baseline missed it
+  firstSeen,   \* Gateway.late_orders: the fills of the order that count as the baseline's; NotListed unless the baseline missed it
   (* bookkeeping of the rules; not in the code *)
   unacked,     \* a RECONCILE with POSITION_UNEXPLAINED follows the last POSITION_ACK
   reported,    \* the holdings as the owner was last told of them, or as the lists explained them
@@ -243,38 +243,38 @@ LastRow == IF seenFill = NotListed /\ Variant # "unlisted-fill-not-compared" THE
 
 (* judgment::track_late_orders: an order that was placed before the baseline and that the baseline did not see counts in it with the
    fills that it first showed. After a restart the ledger still has them: the fill of the order event that first recorded the order,
-   and not the fill that the order events recorded last (#121). *)
+   and not the fill that the order events recorded last (#121). When the broker does not date the order's last fill before the baseline,
+   none of it counts there (#123). The model has no times, so either may happen at the first sight, which allows more than the code. *)
 Missed == base.orderFill = NotListed /\ base.snap.placed /\ LastRow # NotListed
-FirstSeen ==
-  IF ~Missed THEN NotListed
-  ELSE LET first == IF firstSeen # NotListed THEN firstSeen
-                    ELSE IF orderFill # NotListed THEN firstFill
-                    ELSE LastRow
-       IN IF LastRow < first /\ Variant # "late-fill-loss-explains" THEN LastRow ELSE first  \* a fill that the lists take back explains nothing
+FirstSeenChoices ==
+  IF ~Missed THEN {NotListed}
+  ELSE LET firsts == IF firstSeen # NotListed THEN {firstSeen}
+                     ELSE {0, IF orderFill # NotListed THEN firstFill ELSE LastRow}
+       IN {IF LastRow < first /\ Variant # "late-fill-loss-explains" THEN LastRow ELSE first : first \in firsts}  \* a fill that the lists take back explains nothing
 
 (* LedgerView::apply: the first order event of the order sets its first fill, and later ones keep it *)
 FirstFillAfter(fill) == IF firstFill = NotListed THEN Shares(fill) ELSE firstFill
 
 (* reconcile::fill_deltas against the baseline with the late orders: the sum over the rows *)
-RowDelta(fill) ==
+RowDelta(fill, first) ==
   IF fill = NotListed THEN 0
   ELSE fill - (IF base.orderFill # NotListed THEN base.orderFill
                ELSE IF ~base.snap.placed THEN 0
-               ELSE FirstSeen)
-Explained(s) == IF s = OrderSymbol THEN RowDelta(LastRow) + RowDelta(secondRowFill) ELSE 0
+               ELSE first)
+Explained(s, first) == IF s = OrderSymbol THEN RowDelta(LastRow, first) + RowDelta(secondRowFill, first) ELSE 0
 
 (* reconcile::explain_positions: the symbols whose change the fills do not explain *)
-Unexplained ==
+UnexplainedWith(first) ==
   IF Variant = "baseline-not-read" THEN {}
-  ELSE {s \in Symbols : Holding(obs, s) - Holding(base.snap, s) # Explained(s)}
+  ELSE {s \in Symbols : Holding(obs, s) - Holding(base.snap, s) # Explained(s, first)}
 
 (* The wait for a listed fill that the holdings may lack (Gateway.fill_waits: track_late_orders, track_fill_waits, ack_order). Wider
    than the code, which waits only for a fill that a missed order first showed, that runs ahead of the holdings, that the lists took
    back or that an order ack saw first. It goes on when the order drops off the lists or its fill gets into the baseline meanwhile. *)
 FillMayLead == placed
 (* Off the lists and not in the ledger (its event was not written), the entry stays while its wait runs and is dropped after it. *)
-NextFirstSeen ==
-  IF LastRow = NotListed /\ base.orderFill = NotListed THEN {firstSeen, NotListed} ELSE {FirstSeen}
+NextFirstSeen(first) ==
+  IF LastRow = NotListed /\ base.orderFill = NotListed THEN {firstSeen, NotListed} ELSE {first}
 
 (* The order's fills as the lists show them. An order that is off the lists keeps the fills that they last showed (R5). *)
 Listed(fill) == IF fill = NotListed THEN lastShown ELSE fill
@@ -299,7 +299,8 @@ Update(known, verdict) ==
 
 CheckReconciles ==  \* judge_reconcile with defer_unexplained, committed as one list in reconcile_phase
   /\ pc = "reconcile"
-  /\ \E finding \in FindingChoices, c \in Commits :
+  /\ \E finding \in FindingChoices, c \in Commits, first \in FirstSeenChoices :
+     LET Unexplained == UnexplainedWith(first) IN
      (* R7: the wait of each symbol can end at any check, because listGraceSec and the time between checks are left open *)
      \E waiting \in IF (Unexplained # {} \/ FillMayLead) /\ ~finding THEN BOOLEAN ELSE {FALSE} :
        LET written == ~waiting \/ Variant = "wait-writes-reconcile"
@@ -316,7 +317,7 @@ CheckReconciles ==  \* judge_reconcile with defer_unexplained, committed as one 
                         ELSE IF written /\ Variant = "unlisted-order-loses-fill" THEN newFill
                         ELSE listedFill
        IN /\ deferred' = waiting
-          /\ firstSeen' \in NextFirstSeen
+          /\ firstSeen' \in NextFirstSeen(first)
           /\ memHalt' \in MemHaltAfter(c)
           /\ IF ~InForce(c)
              THEN UNCHANGED <<ledger, ghosts>>
@@ -407,6 +408,8 @@ OwnerAckOrderCommits ==  \* the O10 rebase and the ORDER_ACKs, one transaction
   /\ UNCHANGED <<firstSeen, broker, lastSnap, lastOk, halted, unacked, reported, accepted, baseShown>>
 
 OwnerResumes ==  \* Gateway::resume. Allowed more often than the code allows it: only the per-order acks are asked for here.
+                 \* A RESUME whose write fails (#118) is AnotherWriteFails, after this step when it is in the ledger all the same.
+                 \* So is a halt that a start takes from the file although its RESUME was written.
   /\ CoreFree /\ halted /\ ~ackDue
   /\ halted' = FALSE
   /\ UNCHANGED <<firstSeen, broker, order, base, lastSnap, lastOk, blocked, ackDue, memHalt, check, ghosts>>

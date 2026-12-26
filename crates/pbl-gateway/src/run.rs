@@ -288,7 +288,7 @@ pub async fn start_with_reason(mut opts: Options) -> Result<Running, StartRefusa
         settings
             .vapid_subject
             .as_deref()
-            .unwrap_or("mailto:owner@example.invalid"),
+            .unwrap_or(crate::push::DEFAULT_SUBJECT),
     ) {
         push.set_sender(sender.0);
         push.set_public_key(sender.1);
