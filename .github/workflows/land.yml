@@ -218,7 +218,7 @@ jobs:
     name: rust
     needs: plan
     if: needs.plan.outputs.rust == 'true'
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       BASE: ${{ needs.plan.outputs.base }}
@@ -258,12 +258,12 @@ jobs:
     name: e2e
     needs: plan
     if: needs.plan.outputs.e2e == 'true'
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5]
     env:
       BASE: ${{ needs.plan.outputs.base }}
       HEAD: ${{ needs.plan.outputs.head }}
@@ -294,11 +294,22 @@ jobs:
       - name: Install
         run: npm ci
       - name: Install Playwright browser (chromium only)
-        run: npx playwright install chromium
+        run: npx playwright install --with-deps chromium
+      # Linux has none of the Mac fonts the app names. Without this one of them (src/styles/tokens.css), Korean text wraps
+      # differently and the specs that measure it fail.
+      - name: Install the Pretendard font 1.3.9
+        run: |
+          tarball="$RUNNER_TEMP/pretendard.tgz"
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$tarball" https://registry.npmjs.org/pretendard/-/pretendard-1.3.9.tgz
+          echo "0ffc240cee83be02520fb4ac1b2a0a51052b9d13506ade0ba90c591dbbb3bd53  $tarball" | sha256sum -c -
+          mkdir -p ~/.fonts
+          tar -xzf "$tarball" -C ~/.fonts --strip-components=4 package/dist/public/variable/PretendardVariable.ttf
+          fc-cache -f
+          [ -n "$(fc-list "Pretendard Variable")" ]
       - name: E2E (Playwright, synthetic fixture)
         env:
           SHARD: ${{ matrix.shard }}
-        run: npm run test:e2e -- --shard="$SHARD/3"
+        run: npm run test:e2e -- --shard="$SHARD/5"
       - name: The checks left no file behind
         run: bash "$RUNNER_TEMP/land-ci.sh" clean
 

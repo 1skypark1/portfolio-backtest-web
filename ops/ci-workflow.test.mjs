@@ -152,9 +152,8 @@ function scopeOutputs() {
 /** The checks no CI job runs (owner, 2026-12-26: no macOS job), by the name ops/paths.sh gives them. */
 const macOnly = { 'test:rust': 'rust', 'test:e2e': 'e2e' }
 
-test('only land.yml runs on macOS, and ops/land.sh and ops/release-check.sh run what ci.yml leaves out', () => {
+test('no job runs on macOS, and ops/land.sh and ops/release-check.sh run what CI leaves to this Mac', () => {
   for (const [file, source] of Object.entries(workflows)) {
-    if (file === 'land.yml') continue
     assert.doesNotMatch(uncommented(source), /macos/i, `${file} asks for a macOS runner`)
     for (const [, runner] of uncommented(source).matchAll(/runs-on:(.*)$/gm)) assert.match(runner, /^ ubuntu-\d+\.\d+$/, file)
   }

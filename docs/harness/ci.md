@@ -1,6 +1,6 @@
 # CI: 검사, check:data 상태, 작업 이슈 잠금
 
-에이전트의 브랜치는 PR 없이 [`ops/land.sh`](process.md#구현-세션의-병합)로 병합한다([ADR 0007](../adr/0007-land-with-a-local-gate.md)). CI는 두 곳에서 쓴다. `develop` push마다 아래 job을 모두 돌아 병합 뒤의 상태를 판정하고, PR(외부인의 것)에서는 병합 전에 돈다. `ci.yml`은 macOS 러너를 쓰지 않는다([이 Mac에서만 도는 검사](#이-mac에서만-도는-검사)). 데이터·엔진 변경이 아니면 [GitHub에서 병합](#github에서-병합)할 수도 있다. 첫 실행에서 본 것은 [아래](#84에서-본-것-2026-12-17)에 있다.
+에이전트의 브랜치는 PR 없이 [`ops/land.sh`](process.md#구현-세션의-병합)로 병합한다([ADR 0007](../adr/0007-land-with-a-local-gate.md)). CI는 두 곳에서 쓴다. `develop` push마다 아래 job을 모두 돌아 병합 뒤의 상태를 판정하고, PR(외부인의 것)에서는 병합 전에 돈다. macOS 러너는 쓰지 않는다([이 Mac에서만 도는 검사](#이-mac에서만-도는-검사)). 데이터·엔진 변경이 아니면 [GitHub에서 병합](#github에서-병합)할 수도 있다. 첫 실행에서 본 것은 [아래](#84에서-본-것-2026-12-17)에 있다.
 
 ## 파일
 
@@ -31,7 +31,7 @@
 
 ## 이 Mac에서만 도는 검사
 
-2026-12-26 소유자 지시로 `ci.yml`에서 macOS 러너를 뺐다(같은 날 뒤에 [GitHub에서 병합](#github에서-병합)하는 길에만 다시 쓰기로 했다). 그 job이 돌리던 `test:rust`(fmt, clippy, test)와 e2e는 이 Mac에서 돈다.
+2026-12-26 소유자 지시로 macOS 러너를 쓰지 않는다([GitHub에서 병합](#github에서-병합)하는 길은 두 검사를 Linux에서 돌린다). 그 job이 돌리던 `test:rust`(fmt, clippy, test)와 e2e는 이 Mac에서 돈다.
 
 - `ops/land.sh`: 병합 전에 [바꾼 경로](#바꾼-경로별-검사)가 필요로 할 때.
 - `ops/release-check.sh`: 릴리스 태그를 설치하기 전에 경로와 상관없이 모두.
@@ -45,7 +45,7 @@
 
 - **스위치:** 저장소 변수 `LAND_PUSH`가 `on`일 때만 `develop`에 올린다. 아니면 검사만 하고 그렇게 알린다. 켜려면 규칙 `develop: pull request`에 GitHub Actions 예외도 있어야 한다. 둘 다 소유자 승인 항목이다. 꺼져 있는 동안은 `ops/land.sh`로 병합한다.
 - **받지 않는 것:** 데이터·엔진 경로(`data_path`, `check:data`가 필요하다)와 `.github/workflows/`(GitHub의 토큰이 올릴 수 없다). 첫 job이 거부하고, `ops/land.sh`로 병합한다.
-- **검사:** 지도는 `develop`의 `ops/paths.sh`다. `secrets`는 늘 돌고, 타입 검사·vitest·공개 빌드와 pytest·도구 시험·cargo-deny는 Linux, Rust 시험과 e2e(세 조각)는 macOS 러너에서 돈다. `ops/land-judge.mjs`는 골라진 검사가 성공이 아니면(실패, 취소, 러너를 받지 못함) 멈춘다.
+- **검사:** 지도는 `develop`의 `ops/paths.sh`다. `secrets`는 늘 돈다. Rust 시험과 e2e(다섯 조각)까지 모두 Linux에서 돌고, e2e는 한글 줄바꿈이 맞도록 Pretendard 글꼴을 깐다. macOS에서만 드러나는 실패는 보지 못한다. `ops/land-judge.mjs`는 골라진 검사가 성공이 아니면(실패, 취소, 러너를 받지 못함) 멈춘다.
 - **순서:** 한 번에 하나이고 나머지는 차례를 기다린다(`queue: max`). 도는 사이 `ops/land.sh`가 `develop`을 옮기면 올리지 않는다. 그 실행의 job을 모두 다시 돌린다(`gh run rerun <id>`).
 - **병합 뒤:** `land/` 브랜치를 지우고 `develop`의 CI를 시작시킨다. 원본 체크아웃은 다음 `ops/land.sh`나 `ops/original-checkout.sh pull`이 맞춘다.
 - **물리기:** 올린 뒤 브랜치를 바꾸거나 지워도 기다리던 실행은 처음 올린 커밋을 병합한다. 그만두려면 그 실행을 취소한다(`gh run cancel <id>`).
