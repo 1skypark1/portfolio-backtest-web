@@ -796,7 +796,8 @@ pub fn judge_plan(
         open_orders_reread: Some(reread.to_vec()),
     };
     let needs_facts = !matches!(target.rule, Rule::Band { .. } | Rule::None {});
-    if needs_facts && facts.is_none() {
+    // a target that no plan is made for needs no facts: the gate says why (P2)
+    if needs_facts && facts.is_none() && !target.has_won_symbol() {
         j.codes.push(Code::UnclassifiedResponse);
         return j;
     }
