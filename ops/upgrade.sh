@@ -2,7 +2,7 @@
 # Installs a release over the running one, in one command. Run by the owner in a separate Terminal.app window, from the
 # original checkout on develop (docs/m6/runbook.md section 6-1). A first installation still follows section 3.
 #
-#   ops/upgrade.sh <tag> [--service-user NAME] [--settings-checked]
+#   ops/upgrade.sh <tag> [--service-user NAME] [--settings-checked] [--test-alerts]
 #
 # It builds and installs the tag with the original checkout locked (ops/original-checkout.sh run-at), stops the service,
 # waits until the keeper (ops/pbl-keeper.sh) has started it again, and checks the result. A job that this Terminal loads
@@ -12,6 +12,8 @@
 # The block has no account data and no address; everything the tools print goes to the log beside it.
 # Exit status: 0 = installed and healthy, 1 = not finished, 2 = wrong usage, 3 = installed, but something needs a look:
 # trading is halted, the ledger, the service belongs to this Terminal, or the owner had disabled it (it stays off then).
+# --test-alerts: when everything is installed, one test alert to this Mac and one to the phone, sent by the keeper's next
+# run as a real one would be. One that was not sent ends with 3 too, unless the installed keeper is too old to know the test.
 # It never resumes a halt, touches the ledger or writes settings.json.
 # The log and the temp files are this account's own (SC2024); helpers run through wait_until and traps (SC2329, SC2317);
 # the node program is meant literally (SC2016); both processes only append to the log (SC2094).
@@ -42,6 +44,8 @@ service="$untouched"
 finished=0
 facts=""
 bound="" # why this script started the service itself
+tested=""  # set when both test alerts were sent
+testing="" # set while the installation is over and only the test alerts are open
 tied="Dock에서 터미널을 종료하지 마세요(그러면 서비스도 꺼집니다)."
 
 now() { date '+%Y-%m-%d %H:%M:%S'; }
@@ -162,7 +166,14 @@ $facts"
   exit "$code"
 }
 fail() { finish 1 "설치를 끝내지 못했습니다: $1" "${2:-$stop_here}"; }
-cut_off() { fail "중간에 끊겼습니다"; }
+cut_off() {
+  if [ -n "$testing" ]; then
+    facts="${facts:+$facts
+}시험 알림: 결과를 보지 못함"
+    finish 3 "설치는 성공했습니다. 다만 시험 알림의 결과를 보기 전에 끊겼습니다." "$stop_here"
+  fi
+  fail "중간에 끊겼습니다"
+}
 at_exit() { [ "$finished" -eq 1 ] || fail "예상하지 못한 곳에서 끝났습니다"; }
 bad_usage() { printf '❌ 시작하지 않았습니다: %s\n사용법: ops/upgrade.sh <태그>\n' "$1" >&2; exit 2; }
 
@@ -208,14 +219,49 @@ status_facts() {
   ' "$tmp/status" 2>> "$log"
 }
 
+# Asks the installed keeper for the test alerts. Sent from here they would prove nothing: it is cron's processes that may be
+# refused the service user's Keychain or the screen. Adds one line to the block; fails when one was not sent.
+test_alerts() {
+  local told code=0 mac phone result
+  testing=1
+  printf '      시험 알림을 보냅니다. 지킴이가 1~2분 안에 이 Mac에 「시험 알림입니다」, 폰에 「서비스가 꺼졌다가 다시 켜졌습니다」를 한 번씩 보냅니다.\n      (시험이라 지금 서비스의 상태와는 상관이 없습니다. 폰의 앱이 옛 버전이면 「확인할 일이 있습니다」로 보입니다.)\n' >&3
+  # Held when this script had to start the service itself.
+  if ! keeper_there; then
+    result="보내지 못함(지킴이가 설치되어 있지 않음)"
+  elif [ -e "$tmp/at-held" ] && ! release_keeper; then
+    result="보내지 못함(지킴이를 다시 켜지 못함)"
+  else
+    told="$(sudo "$LIB/pbl-keeper.sh" test-alerts 2>> "$log" < /dev/null)" || code=$?
+    mac="${told%% *}" phone="${told##* }"
+    case "$code $mac" in
+      '0 mac=sent') mac="보냄" ;;
+      '0 mac=nobody') mac="보내지 못함(화면에 로그인한 사용자가 없음)" ;;
+      *) mac="보내지 못함" ;;
+    esac
+    case "$phone" in phone=sent) phone="보냄" ;; *) phone="보내지 못함" ;; esac
+    case "$code" in
+      0) result="Mac $mac · 폰 $phone" ;;
+      2) result="보내지 않음(설치한 지킴이가 시험 알림을 모르는 옛 버전)" ;;
+      *) result="보내지 못함(지킴이가 시간 안에 답하지 않음)" ;;
+    esac
+  fi
+  testing=""
+  facts="${facts:+$facts
+}시험 알림: $result"
+  ok "시험 알림: $result"
+  if [ "$result" = "Mac 보냄 · 폰 보냄" ]; then tested=1; fi
+  [ -n "$tested" ] || [ "$code" -eq 2 ]
+}
+
 main() {
-  local here answer origin lines verdict was_down="" settings_checked=0 code verify_args=() alone="" off="멈춰 있습니다"
+  local try_alerts="" untold="" here answer origin lines verdict was_down="" settings_checked=0 code verify_args=() alone="" off="멈춰 있습니다"
   exec 3>&1
   while [ $# -gt 0 ]; do
     case "$1" in
       --service-user) [ $# -ge 2 ] || bad_usage "--service-user 뒤에 이름이 없습니다."; svc="$2"; shift 2 ;;
       --settings-checked) settings_checked=1; shift ;;
-      -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+      --test-alerts) try_alerts=1; shift ;;
+      -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
       -*) bad_usage "모르는 옵션입니다($1)." ;;
       *) [ -z "$tag" ] || bad_usage "태그는 하나만 적습니다."; tag="$1"; shift ;;
     esac
@@ -292,6 +338,7 @@ main() {
   esac
   if disabled; then
     service="꺼져 있습니다(launchctl disable로 정지해 둔 서비스라 켜지 않음)"
+    if [ -n "$try_alerts" ]; then test_alerts; fi
     finish 3 "설치는 성공했습니다. 서비스는 일부러 정지해 둔 것이라 켜지 않았습니다." "켜려면 런북 6절의 서비스 재개를 하고, 복사된 내용을 에이전트에게 붙여 넣으세요."
   fi
   if [ -z "$alone" ]; then
@@ -335,13 +382,17 @@ $facts"
   ok "모든 항목이 PASS입니다."
 
   begin "6/6 마무리" "결과를 정리합니다."
+  if [ -n "$try_alerts" ] && ! test_alerts; then untold=1; fi
   if [ "$verdict" != good ]; then
     finish 3 "설치는 성공했습니다. 다만 거래 정지나 장부를 확인해야 합니다." "직접 재개하지 말고 복사된 내용을 에이전트에게 붙여 넣으세요."
   fi
   if [ -n "$bound" ]; then
     finish 3 "설치는 성공했습니다. 다만 서비스가 이 터미널에 묶여 있습니다." "$tied 복사된 내용을 에이전트에게 붙여 넣으세요."
   fi
-  finish 0 "설치에 성공했습니다." "복사된 내용을 에이전트에게 붙여 넣고, 폰의 앱을 완전히 닫았다가 다시 여세요."
+  if [ -n "$untold" ]; then
+    finish 3 "설치는 성공했습니다. 다만 시험 알림을 보내지 못했습니다." "복사된 내용을 에이전트에게 붙여 넣으세요."
+  fi
+  finish 0 "설치에 성공했습니다." "복사된 내용을 에이전트에게 붙여 넣고, 폰의 앱을 완전히 닫았다가 다시 여세요.${tested:+ 시험 알림이 화면에 떴는지도 함께 알려 주세요.}"
 }
 
 if [ "${1:-}" = --at-tag ]; then shift; at_tag "$@"; exit; fi

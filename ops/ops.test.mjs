@@ -578,6 +578,12 @@ test('canary: API without a session passes only on 401; 200 and 500 fail; 403 is
   assert.match(none.out, /SKIP {2}no HTTP answer/)
 })
 
+test('canary and verify-install check the owner of the same paths, with everything the keeper runs', () => {
+  const lists = [canary, verifyInstall].map((script) => readFileSync(script, 'utf8').match(/for path in (\/usr [^;]*);/)[1].split(/[\s\\]+/))
+  assert.deepEqual(lists[0], lists[1])
+  for (const path of ['/usr/local/lib/pbl/pbl-keeper.sh', '/usr/local/lib/pbl/pbl-gateway', '/usr/local/lib/pbl/local.pbl.gateway.plist', '/etc/crontab', '/var/db/pbl-keeper']) assert.ok(lists[0].includes(path), path)
+})
+
 test('canary: a keeper that others can change, or that does not run, fails', async () => {
   const f = fixture()
   assert.equal(sh(install, [...f.args, '--yes']).status, 0)
