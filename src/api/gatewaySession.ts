@@ -5,6 +5,7 @@
 // Not React: `session.tsx` hands this to the screens through context, and the tests drive it with the memory adapter.
 
 import { GatewayError, httpGateway, type Gateway, type Status } from './gateway'
+import { sessionOver } from './sessionEnd'
 
 export type Phase =
   | { kind: 'checking' }
@@ -69,6 +70,7 @@ export function createGatewaySession(adapter: Gateway, onPhase: (phase: Phase) =
   const expire = (): void => {
     epoch += 1
     readSeq += 1
+    sessionOver()
     emit({ kind: 'anon', expired: true })
   }
 
@@ -113,6 +115,8 @@ export function createGatewaySession(adapter: Gateway, onPhase: (phase: Phase) =
         // Seen while signed in, the session ended since the last read: the owner is told. With none open, it is a plain login.
         const wasOpen = kind === 'authed'
         if (wasOpen) epoch += 1
+        // Said with no session open here too: what another screen read while one was open is over with it.
+        sessionOver()
         emit({ kind: 'anon', expired: wasOpen })
       }
       else {
@@ -141,6 +145,7 @@ export function createGatewaySession(adapter: Gateway, onPhase: (phase: Phase) =
       }
       epoch += 1
       readSeq += 1
+      sessionOver()
       emit({ kind: 'anon', expired: false })
     },
     dispose() {
