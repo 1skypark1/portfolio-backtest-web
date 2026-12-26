@@ -9,8 +9,8 @@ import { RESUME_ON_MAC } from './haltMessage'
 import { calculateContribution, skipPlan } from './accountActions'
 import { MATCH_LABEL, TIF_LABEL, VARIANT_LABEL, codeLabel, sideLabel, sideTone } from './labels'
 import { kst, pctText, usd } from './money'
-import { partlyPlaced, placedText, placingOf, sellsFirst, whichRows, type Placing } from './placing'
-import { Card, Columns, Loaded, SlowRetry, useFocusKept } from './ui'
+import { differentText, placeStepText, placedText, placingOf, sellsFirst, sellsLeftText, type Placing } from './placing'
+import { Card, Columns, Loaded, PlanUnread, SlowRetry, useFocusKept } from './ui'
 import { useNow } from './useNow'
 import { useReread } from './useReread'
 import { useResource } from './useResource'
@@ -19,13 +19,13 @@ import { useSession } from './session'
 export function RebalanceScreen() {
   const session = useSession()
   const { status, gateway } = session
-  const plan = useResource((signal, gw) => gw.getPlansCurrent(signal), [])
+  const plan = useResource((signal, gw) => gw.getPlansCurrent(signal), [], { keep: true })
   // `AccountScreen` reads the status again at the same times.
   useReread(plan.reload)
   const now = useNow()
   const shown = plan.state.status === 'ready' ? plan.state.data : null
   const held = session.reading || plan.reading
-  const placing = shown ? placingOf(shown, { halted: status.halted, doubt: session.unread !== null, held }, now) : null
+  const placing = shown ? placingOf(shown, { halted: status.halted, doubt: session.unread !== null || plan.unread !== null, held }, now) : null
 
   // What a read takes away here hands the focus to the title, unless a part of the screen knows better (`ManualGuide`).
   const kept = useFocusKept('[data-testid="rebalance-title"]')
@@ -36,6 +36,7 @@ export function RebalanceScreen() {
         리밸런스
       </h1>
       {status.halted ? <HaltedNote planShown={shown !== null} /> : null}
+      {plan.unread ? <PlanUnread error={plan.unread} onRetry={plan.reload} /> : null}
       {held && plan.state.status === 'ready' ? (
         <div data-testid="rebalance-reading">
           <p className="acct-muted" role="status">
@@ -251,7 +252,7 @@ function notNowText(plan: Plan, placing: Exclude<Placing, 'may'>): string {
     case 'halted':
       return '주문 정지 중입니다. 이 계획의 주문을 내지 마세요.'
     case 'unread':
-      return '상태를 읽지 못해 지금 내도 되는지 알 수 없습니다. 이 계획의 주문을 내지 마세요.'
+      return '상태나 계획을 다시 읽지 못해 지금 내도 되는지 알 수 없습니다. 이 계획의 주문을 내지 마세요.'
     case 'passed':
       return `컷오프(${kst(plan.cutoffAt)}, 한국 시간)가 지났습니다. 지금 내지 마세요.`
     case 'closed':
@@ -260,15 +261,6 @@ function notNowText(plan: Plan, placing: Exclude<Placing, 'may'>): string {
         : `이 계획은 “${codeLabel(plan.state)}” 상태입니다. 이 계획의 주문을 내지 마세요.`
   }
 }
-
-/** What to place, on every width: the plan as it is, or only its rows that have no order yet (#191). */
-export const placeStepText = (plan: Plan): string =>
-  whichRows(plan) === 'left'
-    ? '“아직 안 냄”인 줄만 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다. 묶인 줄과 수량이 다른 줄은 다시 내지 않습니다.'
-    : '이 계획의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.'
-
-/** Which sells the sells-first way is for, when some have an order already. */
-export const SELLS_LEFT_TEXT = '“아직 안 냄”인 매도 줄만 냅니다.'
 
 /** The steps to place a plan by hand, or why not to. Orders already placed, or of an ended or halted plan, could be placed twice or against the halt (#169, #191). */
 function ManualGuide({ plan, placing }: { plan: Plan; placing: Placing }) {
@@ -293,6 +285,8 @@ function ManualGuide({ plan, placing }: { plan: Plan; placing: Placing }) {
 
 function ManualSteps({ plan }: { plan: Plan }) {
   const sellsOnly = sellsFirst(plan)
+  const step = placeStepText(plan)
+  const different = differentText(plan)
   return (
     <Card title="토스 앱에서 직접 내기" testId="manual-guide" help={plan.funded ? { title: '낸 뒤에 일어나는 일', paragraphs: AFTER_PLACING_HELP } : undefined}>
       <p className="acct-value">이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.</p>
@@ -301,7 +295,7 @@ function ManualSteps({ plan }: { plan: Plan }) {
             short leaves the owner to do (exchange, or the sells first, and when the buys come back) is said once, in the
             dollars card; these steps say what to place and what not to. */}
         {plan.funded ? (
-          <li>{placeStepText(plan)}</li>
+          step ? <li>{step}</li> : null
         ) : (
           <li data-testid="manual-unfunded">
             이 계획의 매수 주문은 아직 내지 않습니다. 달러가 부족한 계획에는 아무 주문도 묶이지 않고, 이 계획은 컷오프 뒤 첫 점검에서 만료됩니다. 이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다. 할 수 있는 일은 “달러” 카드에 있습니다.
@@ -309,9 +303,10 @@ function ManualSteps({ plan }: { plan: Plan }) {
         )}
         {sellsOnly ? (
           <li data-testid="manual-sells-only">
-            매도는 따로 있는 “매도만” 계획으로 토스 앱에서 낼 수 있습니다. {partlyPlaced(plan) ? `${SELLS_LEFT_TEXT} ` : ''}매도는 그 계획에 묶이고(여기 보이는 계획의 매도 줄에도 “묶임”으로 보입니다), 다 묶이면 그 계획이 실행 중이 되었다가 체결되고 대사가 이상 없으면 완료됩니다. 실행 중에는 새 계획이 나오지 않습니다.
+            매도는 따로 있는 “매도만” 계획으로 토스 앱에서 낼 수 있습니다. {sellsLeftText(plan)} 매도는 그 계획에 묶이고(여기 보이는 계획의 매도 줄에도 “묶임”으로 보입니다), 다 묶이면 그 계획이 실행 중이 되었다가 체결되고 대사가 이상 없으면 완료됩니다. 실행 중에는 새 계획이 나오지 않습니다.
           </li>
         ) : null}
+        {different ? <li data-testid="manual-different">{different}</li> : null}
         <li>
           컷오프 {kst(plan.cutoffAt)}(한국 시간) 전에 냅니다. 컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다. <HelpTip title="컷오프" paragraphs={['컷오프는 정규장 마감보다 이르고, 조기 마감일은 이 시각에 이미 반영되어 있습니다.']} />
         </li>

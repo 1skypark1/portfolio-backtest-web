@@ -11,7 +11,7 @@ import { homeState } from '../features/account/HomeScreen'
 import { bandLabel, codeLabel, haltedByText, ledgerOk } from '../features/account/labels'
 import { kst, kstLong, krw, pctText, usd } from '../features/account/money'
 import { RangeBar } from '../features/account/parts'
-import { cutoffPassed, placingOf, whichRows } from '../features/account/placing'
+import { cutoffPassed, differentText, placeLine, placingOf, whichRows } from '../features/account/placing'
 import { ErrorBox, Loaded, SlowRetry } from '../features/account/ui'
 import { useNow } from '../features/account/useNow'
 import type { Resource } from '../features/account/useResource'
@@ -358,7 +358,8 @@ function StateCard({ status, account, plan, reload, unread, held, reading, onRet
   // the card does not jump on every return.
   const placing = orders === null ? 'closed' : placingOf(orders, { halted: status.halted, doubt, held: false }, now)
   const mayPlace = placing === 'may'
-  const left = orders !== null && whichRows(orders) === 'left' ? orders.legs.filter((leg) => leg.match === 'none').length : null
+  // How many are left is known only when no row has an order of another quantity.
+  const left = orders !== null && whichRows(orders) === 'left' && !differentText(orders) ? orders.legs.filter((leg) => leg.match === 'none').length : null
   let due = ''
   if (orders?.state === 'PROPOSED') {
     const at = deadlineText(orders.cutoffAt, now)
@@ -464,7 +465,7 @@ function StateCard({ status, account, plan, reload, unread, held, reading, onRet
           {orders.funded || !(mayPlace || placing === 'placed') ? null : <ShortNote plan={orders} held={held} />}
           {orders.state === 'PROPOSED' ? (
             <p className="phome__nobot" data-testid="home-no-orders-note">
-              이 앱은 주문을 내지 않습니다.{mayPlace ? <span className={held ? 'phome__held' : undefined}> {left === null ? '' : orders.funded ? '“아직 안 냄”인 줄만 ' : '“아직 안 냄”인 매도 줄만 '}토스 앱에서 직접 냅니다.</span> : null}
+              이 앱은 주문을 내지 않습니다.{mayPlace ? <span className={held ? 'phome__held' : undefined}> {placeLine(orders)}</span> : null}
             </p>
           ) : null}
         </div>

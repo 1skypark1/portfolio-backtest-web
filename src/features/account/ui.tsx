@@ -65,6 +65,18 @@ export function StatusUnread({ onRetry }: { onRetry(): void }) {
   )
 }
 
+/** The plan could not be read again: the one on the screen is the last one read. */
+export function PlanUnread({ error, onRetry }: { error: unknown; onRetry(): void }) {
+  return (
+    <div className="acct-error" role="alert" data-testid="plan-unread">
+      <p className="acct-error__text">계획을 다시 읽지 못했습니다. 화면의 계획은 마지막으로 읽은 것입니다. {errorText(error)}</p>
+      <button type="button" className="btn" onClick={onRetry} data-testid="plan-retry">
+        다시 시도
+      </button>
+    </div>
+  )
+}
+
 /** How long a read may take before the words that say it is running have a way to ask again beside them. */
 const SLOW_READ_MS = 8_000
 

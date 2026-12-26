@@ -166,7 +166,10 @@ describe('Home on the example answers', () => {
       return renderHome(createMemoryGateway({ ...examples, plan }))
     }
     expect(await home(true, [['SELL', 'matched'], ['BUY', 'none']])).toContain('“아직 안 냄”인 줄만')
-    const none = await home(true, [['SELL', 'matched'], ['BUY', 'different']])
+    const check = await home(true, [['SELL', 'matched'], ['BUY', 'different']])
+    expect(check).toContain('취소했거나 다른 때의 주문이면 이 줄을 적힌 수량대로 냅니다')
+    expect(check).not.toContain('이미 낸 주문이 있습니다')
+    const none = await home(true, [['SELL', 'matched'], ['BUY', 'matched']])
     expect(none).toContain('다시 내지 마세요')
     expect(none).not.toContain('직접 냅니다')
     expect(await home(false, [['SELL', 'none'], ['BUY', 'none']])).toContain('두 가지 길')

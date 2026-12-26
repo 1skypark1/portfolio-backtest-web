@@ -207,23 +207,50 @@ describe('Says to place only the rows that have no order yet (#191)', () => {
   const bound = (l: RawLeg, match: string): RawLeg => ({ ...l, match })
   const text = async (change: PlanChange): Promise<string> => screenText(await renderPlan(change, { helpOpen: true })).replace(/\n/g, '')
 
+  // The whole of what is asked about a row the gateway answers `different` for: that order may be cancelled, or of an earlier plan.
+  const ASK = '토스 앱에 같은 종목의 수량이 다른 주문이 있습니다. 이 계획의 주문이면 다시 내지 말고, 취소했거나 다른 때의 주문이면 이 줄을 적힌 수량대로 냅니다.'
+
   for (const match of ['matched', 'different']) {
     it(`a funded plan with a ${match} row: only the rows not placed yet, never the plan as it is`, async () => {
       const shown = await text((p) => {
         p.funded = true
         p.legs = [bound(leg(1, 'AAA', 'SELL', 1), match), leg(2, 'BBB', 'BUY', 2)]
       })
-      expect(shown).toContain('“아직 안 냄”인 줄만')
-      expect(shown).toContain('다시 내지 않습니다')
+      // "Only" those rows would take the instruction away from the row to check.
+      expect(shown).toContain(match === 'matched' ? '“아직 안 냄”인 줄만' : '“아직 안 냄”인 줄은')
+      expect(shown.includes('줄만')).toBe(match === 'matched')
+      expect(shown.includes('묶인 줄은 다시 내지 않습니다')).toBe(match === 'matched')
+      expect(shown.includes(ASK)).toBe(match === 'different')
       expect(shown).not.toContain('이 계획의 종목, 방향, 수량, 지정가를 그대로')
       expect(shown).not.toContain('매도만 먼저')
     })
   }
 
+  it('a row of another quantity and none without an order: what to check, the price and the cutoff, and not that it is placed', async () => {
+    const change: PlanChange = (p) => {
+      p.funded = true
+      p.legs = [bound(leg(1, 'AAA', 'SELL', 1), 'matched'), bound(leg(2, 'BBB', 'BUY', 2), 'different')]
+    }
+    const html = await renderPlan(change)
+    const shown = await text(change)
+    expect(html).toContain('data-testid="manual-guide"')
+    for (const said of [ASK, '지정가 $10.00', '(한국 시간) 전에 냅니다', '까지 낼 수 있습니다', '묶인 줄은 다시 내지 않습니다']) expect(shown).toContain(said)
+    for (const absent of ['이미 낸 주문이 있습니다', '“아직 안 냄”인 줄만', '이 계획의 종목, 방향, 수량, 지정가를 그대로']) expect(shown).not.toContain(absent)
+    expect(repeated(sentences(html))).toEqual([])
+  })
+
+  it('short of dollars with a sell of another quantity: the sells-first way stays, with what to check', async () => {
+    const shown = await text((p) => {
+      p.legs = [bound(leg(1, 'AAA', 'SELL', 1), 'matched'), bound(leg(2, 'BBB', 'SELL', 2), 'different'), leg(3, 'CCC', 'BUY', 3)]
+    })
+    for (const said of ['매도만 먼저', ASK]) expect(shown).toContain(said)
+    expect(shown).not.toContain('이미 낸 주문이 있습니다')
+  })
+
   it('a funded plan with no row left says not to place it again, and shows no steps', async () => {
     const html = await renderPlan((p) => {
       p.funded = true
-      p.legs = [bound(leg(1, 'AAA', 'SELL', 1), 'matched'), bound(leg(2, 'BBB', 'BUY', 2), 'different')]
+      p.legs = [bound(leg(1, 'AAA', 'SELL', 1), 'matched'), bound(leg(2, 'BBB', 'BUY', 2), 'later-word')]
     })
     expect(html).toContain('data-why="placed"')
     for (const absent of ['data-testid="manual-guide"', '토스 앱에서 냅니다', '낼 수 있습니다']) expect(html).not.toContain(absent)
@@ -239,7 +266,7 @@ describe('Says to place only the rows that have no order yet (#191)', () => {
 
   it('short of dollars with every sell placed: no sells-first way and no steps, but the exchange', async () => {
     const html = await renderPlan((p) => {
-      p.legs = [bound(leg(1, 'AAA', 'SELL', 1), 'matched'), bound(leg(2, 'BBB', 'SELL', 2), 'different'), leg(3, 'CCC', 'BUY', 3)]
+      p.legs = [bound(leg(1, 'AAA', 'SELL', 1), 'matched'), leg(3, 'CCC', 'BUY', 3)]
     })
     for (const absent of ['매도만 먼저', '“매도만” 계획', '매도만 하는 계획', 'data-testid="manual-guide"', '까지 낼 수 있습니다']) expect(html).not.toContain(absent)
     expect(html).toContain('환전하기.')

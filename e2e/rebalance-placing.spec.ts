@@ -127,15 +127,38 @@ test.describe('a notification tapped over the open screen (#170)', () => {
     }
   }
 
-  test('a plan that could not be read again is not shown as current', async ({ page }) => {
+  test('a plan that could not be read again stays as the last one read, with nothing about placing it', async ({ page }) => {
     const gw = funded()
     await open(page, gw)
     await expect(guide(page)).toBeVisible()
     gw.force.set(`GET ${PLAN}`, { status: 500 })
-    await tapped(page)
+    for (const again of [tapped, comeBack]) {
+      await again(page)
+      await expect(page.getByTestId('plan-unread')).toContainText('계획을 다시 읽지 못했습니다')
+      await expect(page.getByTestId('leg-row')).toBeVisible()
+      await expect(notNow(page)).toHaveAttribute('data-why', 'unread')
+      await expect(screen(page)).not.toContainText(PLACE)
+      await expect(page.getByTestId('rebalance-reading')).toHaveCount(0)
+    }
+    gw.force.clear()
+    await page.getByTestId('plan-retry').focus()
+    await page.keyboard.press('Enter')
+    await expect(guide(page)).toBeVisible()
+    await expect(page.getByTestId('plan-unread')).toHaveCount(0)
+    await expect.poll(() => page.evaluate(() => document.activeElement !== document.body), 'the focus is not lost').toBe(true)
+  })
+
+  test('no plan, and a read that failed since: the error, not that there is none', async ({ page }) => {
+    const gw = funded()
+    const { plan } = gw.plan
+    gw.plan.plan = null
+    await open(page, gw)
+    await expect(page.getByTestId('no-plan')).toBeVisible()
+    gw.force.set(`GET ${PLAN}`, { status: 500 })
+    await comeBack(page)
     await expect(page.getByTestId('gateway-error')).toBeVisible()
-    await expect(page.getByTestId('plan')).toHaveCount(0)
-    await expect(screen(page)).not.toContainText(PLACE)
+    await expect(page.getByTestId('no-plan')).toHaveCount(0)
+    gw.plan.plan = plan
     gw.force.clear()
     await page.getByTestId('retry').click()
     await expect(guide(page)).toBeVisible()
@@ -186,8 +209,17 @@ test.describe('a plan placed in part (#191)', () => {
 
   test('some rows matched or of another quantity: only the others are to be placed', async ({ page }) => {
     await open(page, withLegs(funded(), ['SELL', 'matched'], ['SELL', 'different'], ['BUY', 'none']))
-    await expect(guide(page)).toContainText('“아직 안 냄”인 줄만')
+    await expect(guide(page)).toContainText('“아직 안 냄”인 줄은')
+    await expect(guide(page)).toContainText('수량이 다른 주문이 있습니다')
     await expect(guide(page)).not.toContainText('이 계획의 종목, 방향, 수량, 지정가를 그대로')
+  })
+
+  test('a row whose order of another quantity was cancelled can still be placed: the price and the cutoff are there', async ({ page }) => {
+    await open(page, withLegs(funded(), ['SELL', 'different']))
+    await expect(guide(page)).toContainText('취소했거나 다른 때의 주문이면 이 줄을 적힌 수량대로 냅니다')
+    await expect(guide(page)).toContainText('전에 냅니다')
+    await expect(page.getByTestId('leg-row')).toContainText('지정가 $10.00')
+    await expect(screen(page)).not.toContainText('이미 낸 주문이 있습니다')
   })
 
   test('every sell done and the buys left short of dollars: no sells-first way, on the plan or on the home', async ({ page }) => {

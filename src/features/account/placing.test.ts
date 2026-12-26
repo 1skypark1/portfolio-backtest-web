@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { Leg, Plan } from '../../api/gateway'
-import { partlyPlaced, placingOf, sellsFirst, whichRows } from './placing'
+import { DIFFERENT_TEXT, differentText, partlyPlaced, placeStepText, placingOf, sellsFirst, whichRows } from './placing'
 
 const NOW = new Date('2000-01-03T16:00:00.000Z')
 const seen = { halted: false, doubt: false, held: false }
@@ -31,11 +31,13 @@ describe('What of a plan is still to be placed', () => {
     ['funded, nothing placed', true, [leg('SELL', 'none'), leg('BUY', 'none')], 'may', 'all', false],
     ['funded, some placed', true, [leg('SELL', 'matched'), leg('BUY', 'none')], 'may', 'left', false],
     ['funded, one of another quantity', true, [leg('SELL', 'different'), leg('BUY', 'none')], 'may', 'left', false],
-    ['funded, every row matched or different', true, [leg('SELL', 'matched'), leg('BUY', 'different')], 'placed', null, false],
+    ['funded, no row without any order but one of another quantity', true, [leg('SELL', 'matched'), leg('BUY', 'different')], 'may', 'check', false],
+    ['funded, every row matched', true, [leg('SELL', 'matched'), leg('BUY', 'matched')], 'placed', null, false],
     ['funded, a match this app does not know counts as placed', true, [leg('BUY', 'later-word')], 'placed', null, false],
     ['short, nothing placed', false, [leg('SELL', 'none'), leg('BUY', 'none')], 'may', 'all', true],
     ['short, one of two sells placed', false, [leg('SELL', 'matched'), leg('SELL', 'none'), leg('BUY', 'none')], 'may', 'left', true],
-    ['short, every sell placed', false, [leg('SELL', 'matched'), leg('SELL', 'different'), leg('BUY', 'none')], 'placed', null, false],
+    ['short, a sell of another quantity', false, [leg('SELL', 'matched'), leg('SELL', 'different'), leg('BUY', 'none')], 'may', 'check', true],
+    ['short, every sell placed', false, [leg('SELL', 'matched'), leg('BUY', 'none')], 'placed', null, false],
   ] as const)('%s', (_name, funded, legs, placing, rows, first) => {
     const p = plan(funded, [...legs])
     expect(placingOf(p, seen, NOW)).toBe(placing)
@@ -44,12 +46,27 @@ describe('What of a plan is still to be placed', () => {
     expect(partlyPlaced(p)).toBe(legs.some((l) => l.match !== 'none'))
   })
 
+  it('asks about an order of another quantity only for a row that may have to be placed', () => {
+    expect(differentText(plan(true, [leg('SELL', 'different'), leg('BUY', 'none')]))).toBe(DIFFERENT_TEXT)
+    expect(differentText(plan(false, [leg('SELL', 'different'), leg('BUY', 'none')]))).toBe(DIFFERENT_TEXT)
+    for (const match of ['none', 'matched', 'later-word']) expect(differentText(plan(true, [leg('SELL', match)])), match).toBeNull()
+    // Nothing is placed for the buy of a plan short of dollars, whatever its match says.
+    expect(differentText(plan(false, [leg('SELL', 'none'), leg('BUY', 'different')]))).toBeNull()
+  })
+
+  it('says not to place a matched row again, and never says so of one of another quantity', () => {
+    expect(placeStepText(plan(true, [leg('SELL', 'matched'), leg('BUY', 'none')]))).toContain('묶인 줄은 다시 내지 않습니다')
+    expect(placeStepText(plan(true, [leg('SELL', 'different'), leg('BUY', 'none')]))).not.toContain('다시 내지')
+    expect(placeStepText(plan(true, [leg('SELL', 'matched'), leg('BUY', 'different')]))).toBe('묶인 줄은 다시 내지 않습니다.')
+    expect(placeStepText(plan(true, [leg('SELL', 'different')]))).toBeNull()
+  })
+
   it('names no sells-first way without a sells-only plan', () => {
     expect(sellsFirst(plan(false, [leg('SELL', 'none'), leg('BUY', 'none')], { alternatives: [] }))).toBeUndefined()
   })
 
   it('says why before it says what is left: ended, halted, unread, late, being read', () => {
-    const done = [leg('BUY', 'different')]
+    const done = [leg('BUY', 'matched')]
     expect(placingOf(plan(true, done, { state: 'DONE' }), seen, NOW)).toBe('closed')
     expect(placingOf(plan(true, done), { ...seen, halted: true }, NOW)).toBe('halted')
     expect(placingOf(plan(true, done), { ...seen, doubt: true }, NOW)).toBe('unread')

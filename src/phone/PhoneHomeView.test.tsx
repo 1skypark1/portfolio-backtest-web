@@ -98,16 +98,33 @@ describe('the phone home', () => {
 
   it('says to place only the rows that have no order yet (#191)', () => {
     const leg = (side: string, match: string, legNo: number) => ({ ...plan.legs[0]!, legNo, side, match })
-    const some = home({ plan: ready({ ...plan, legs: [leg('SELL', 'matched', 1), leg('SELL', 'different', 2), leg('BUY', 'none', 3)] }) })
+    const some = home({ plan: ready({ ...plan, legs: [leg('SELL', 'matched', 1), leg('SELL', 'matched', 2), leg('BUY', 'none', 3)] }) })
     expect(card(some)).toContain('남은 주문 1건')
     expect(card(some)).toContain('“아직 안 냄”인 줄만 토스 앱에서 직접 냅니다.')
     // The rows it names are marked with the same words.
     expect(card(some)).toContain('data-match="none">아직 안 냄')
     expect(some).not.toContain('이 계획의 종목, 방향, 수량, 지정가를 그대로')
-    const none = home({ plan: ready({ ...plan, legs: [leg('SELL', 'matched', 1), leg('BUY', 'different', 2)] }) })
+    const none = home({ plan: ready({ ...plan, legs: [leg('SELL', 'matched', 1), leg('BUY', 'later-word', 2)] }) })
     expect(none).not.toContain('직접 냅니다')
     expect(none).not.toContain('05:50까지')
     expect(none).toContain('다시 내지 마세요')
+  })
+
+  it('asks about a row with an order of another quantity, on the card and in the sheet, and does not call it placed (#191)', () => {
+    const ask = '토스 앱에 같은 종목의 수량이 다른 주문이 있습니다. 이 계획의 주문이면 다시 내지 말고, 취소했거나 다른 때의 주문이면 이 줄을 적힌 수량대로 냅니다.'
+    const leg = (side: string, match: string, legNo: number) => ({ ...plan.legs[0]!, legNo, side, match })
+    for (const legs of [[leg('SELL', 'matched', 1), leg('BUY', 'different', 2)], [leg('SELL', 'different', 1), leg('BUY', 'none', 2)]]) {
+      const html = home({ plan: ready({ ...plan, legs }) })
+      expect(card(html)).toContain(ask)
+      expect(card(html)).toContain('05:50까지')
+      const guide = html.slice(html.indexOf('data-testid="manual-guide"'))
+      for (const said of [ask, '전에 냅니다']) expect(guide).toContain(said)
+      expect(html).not.toContain('이미 낸 주문이 있습니다')
+      expect(html).not.toContain('남은 주문')
+      expect(html, '"only" the others would contradict it').not.toContain('줄만')
+    }
+    const short = { ...plan, funded: false, alternatives: [{ variant: 'sellsOnly', planId: '2', funded: true }], legs: [leg('SELL', 'different', 1), leg('BUY', 'none', 2)] }
+    for (const said of [ask, '매도만 먼저']) expect(card(home({ plan: ready(short) }))).toContain(said)
   })
 
   it('leaves the sells-first way out once every sell has an order, and keeps the exchange (#191)', () => {

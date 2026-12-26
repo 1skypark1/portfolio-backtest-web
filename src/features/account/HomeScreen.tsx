@@ -9,7 +9,7 @@ import { PushToggle } from './PushToggle'
 import { Curve, HaltCodes, RangeBar } from './parts'
 import { bandLabel, haltedByText, ledgerOk } from './labels'
 import { kst, kstLong, krw, pctText, usd } from './money'
-import { placingOf, whichRows } from './placing'
+import { differentText, placingOf, whichRows } from './placing'
 import { TargetDialog } from './TargetDialog'
 import { Card, Columns, ErrorBox, Loaded, SlowRetry, errorText, useFocusKept } from './ui'
 import { useResource, type Resource } from './useResource'
@@ -44,6 +44,8 @@ function planDetail(plan: Plan, now: Date): string | null {
   if (placing === 'passed') return '계획의 컷오프가 지났습니다. 지금 내지 마세요.'
   if (!plan.funded) return placing === 'may' ? null : '계획은 있지만 매수에 쓸 달러가 모자랍니다. 매도 줄에는 이미 낸 주문이 있습니다. 다시 내지 마세요.'
   if (placing === 'placed') return '계획의 줄마다 이미 낸 주문이 있습니다. 다시 내지 마세요.'
+  const different = differentText(plan)
+  if (different) return `검토할 계획이 있습니다. 리밸런스 탭에서 줄마다 확인하세요. ${different}`
   return whichRows(plan) === 'left' ? '이미 낸 주문이 있는 계획입니다. 리밸런스 탭에서 확인하고 “아직 안 냄”인 줄만 토스 앱에서 직접 냅니다.' : null
 }
 
