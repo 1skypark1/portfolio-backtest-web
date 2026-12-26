@@ -9,14 +9,15 @@ import { HelpTip } from '../components/HelpTip'
 /** No answer at all, or the answer of a proxy with nothing behind it: the service on the Mac is not up. */
 export const outage = (error: unknown): boolean => error instanceof GatewayError && (error.code === 'network' || error.status === 502)
 
-export const OUTAGE_TITLE = '거래 점검이 멈췄습니다'
+export const OUTAGE_TITLE = 'Mac에 연결하지 못했습니다'
 export const OPEN_TABS_TEXT = '시장, 백테스트, 전망은 연결 없이도 볼 수 있습니다.'
 
 /** Which request failed. Only the status read being out says that the service is down. */
 export type Failed = 'status' | 'account' | 'plan'
 
-export const OUTAGE_SOON = '보통 1~2분 안에 저절로 다시 켜집니다.'
+export const OUTAGE_SOON = '보통 1~2분 안에 저절로 다시 연결됩니다.'
 const OUTAGE_HELP = [
+  '주문 정지와는 다릅니다.',
   'Mac의 서비스가 응답하지 않습니다. 계속 이러면 Mac이 켜져 있고 서비스 사용자가 로그인되어 있는지 보세요.',
   '폰이 tailnet에 붙지 않아도 이렇게 보이니 Tailscale 연결도 확인하세요.',
 ]

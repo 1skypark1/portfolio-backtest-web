@@ -198,8 +198,8 @@ describe('the phone home', () => {
 
   it('says that the service on the Mac does not answer when the status read itself is out', () => {
     const html = home({ plan: ready(plan), unread: { status: new GatewayError(0, 'network'), account: new GatewayError(502, 'HTTP_502') } })
-    expect(card(html)).toContain('거래 점검이 멈췄습니다')
-    expect(card(html)).toContain('보통 1~2분 안에 저절로 다시 켜집니다')
+    expect(card(html)).toContain('Mac에 연결하지 못했습니다')
+    expect(card(html)).toContain('보통 1~2분 안에 저절로 다시 연결됩니다')
     expect(card(html)).toContain('마지막으로 읽은 계획 보기')
     expect(card(html)).not.toContain('data-testid="leg-row"')
     expect(words(html)).toContain('마지막으로 읽은 값')
@@ -213,15 +213,15 @@ describe('the phone home', () => {
   ])('names the one request that failed, not the service: %s', (_name, unread, said) => {
     const html = home({ plan: ready(plan), unread })
     expect(card(html)).toContain(said)
-    expect(html).not.toContain('거래 점검이 멈췄습니다')
-    expect(html).not.toContain('저절로 다시 켜집니다')
+    expect(html).not.toContain('Mac에 연결하지 못했습니다')
+    expect(html).not.toContain('저절로 다시 연결됩니다')
   })
 
   it('names the first read that failed too', () => {
     const out: Resource<never> = { status: 'error', error: new GatewayError(502, 'HTTP_502') }
     expect(home({ account: out })).toContain('계좌를 다시 읽지 못했습니다')
     expect(home({ plan: out })).toContain('계획을 다시 읽지 못했습니다')
-    expect(home({ account: out }) + home({ plan: out })).not.toContain('거래 점검이 멈췄습니다')
+    expect(home({ account: out }) + home({ plan: out })).not.toContain('Mac에 연결하지 못했습니다')
   })
 
   it('is green only when every weight is known and inside', () => {
