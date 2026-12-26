@@ -1,0 +1,128 @@
+// The phone's home in each of its states, rendered from answers given by hand (the gateway's examples shapes).
+
+import { renderToString } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+import { GatewayError, httpGateway, type Account, type Plan, type Status } from '../api/gateway'
+import type { Resource } from '../features/account/useResource'
+import { PhoneHomeView } from './PhoneHomeView'
+
+const status: Status = {
+  mode: 'read-only',
+  liveOrders: 0,
+  halted: false,
+  haltCodes: [],
+  haltedAt: null,
+  haltedBy: null,
+  lastSnapshotAt: '2000-01-03T14:30:00.000Z',
+  quoteAgeSec: 1,
+  nextCheckAt: '2000-01-04T14:30:00.000Z',
+  ledger: { chainOk: true, headSeq: 3, headHashPrefix: 'abc', lastReconcileAt: null, reconcileOk: true },
+  targetPending: null,
+}
+const account: Account = {
+  asOf: '2000-01-03T14:30:00.000Z',
+  stale: false,
+  totalUsd: '1234.00',
+  totalKrw: '1700000.00',
+  fxUsdKrw: '1400.00',
+  cashUsd: '10.00',
+  cashKrw: '14000.00',
+  positions: [{ symbol: 'AAA', qty: 2, priceUsd: '10.00', valueUsd: '20.00', weightPct: 10, targetPct: 10, lowerPct: 5, upperPct: 15, band: 'inside' }],
+  curve: [{ date: '2000-01-03', totalUsd: '1234.00' }],
+}
+const plan: Plan = {
+  planId: '1',
+  planHashPrefix: '12345678',
+  state: 'PROPOSED',
+  variant: 'full',
+  funded: true,
+  reason: 'band',
+  createdAt: '2000-01-03T14:30:00.000Z',
+  cutoffAt: '2000-01-03T20:50:00.000Z',
+  legs: [{ legNo: 1, symbol: 'AAA', side: 'BUY', qty: 3, orderType: 'LIMIT', timeInForce: 'CLS', limitPriceUsd: '10.00', estNotionalUsd: '30.00', match: 'none' }],
+  totals: { sellUsd: '0.00', buyUsd: '30.00', feeUsd: '0.00', slippageUsd: '0.00' },
+  dollars: { haveUsd: '50.00', needUsd: '30.00', shortUsd: '0.00' },
+  after: [],
+  alternatives: [],
+}
+
+const ready = <T,>(data: T): Resource<T> => ({ status: 'ready', data })
+const failed: Resource<never> = { status: 'error', error: new GatewayError(500, 'HTTP_500') }
+
+function home(over: { status?: Partial<Status>; account?: Resource<Account>; plan?: Resource<Plan | null> } = {}): string {
+  return renderToString(
+    <PhoneHomeView
+      status={{ ...status, ...over.status }}
+      account={over.account ?? ready(account)}
+      plan={over.plan ?? ready(null)}
+      gateway={httpGateway}
+      reload={{ account: () => {}, plan: () => {} }}
+      onOpenTarget={() => {}}
+      onOpenMenu={() => {}}
+    />,
+  ).replaceAll('<!-- -->', '')
+}
+/** The state card only: the sheets, closed, are in the page too and are not what is on the screen. */
+const card = (html: string): string => html.slice(html.indexOf('data-testid="home-status"'), html.indexOf('</section>'))
+
+describe('the phone home', () => {
+  it('is quiet on a day with nothing to do', () => {
+    const html = home()
+    expect(card(html)).toContain('할 일 없음')
+    expect(card(html)).toContain('비중이 모두 범위 안입니다')
+    expect(html).toContain('$1,234.00')
+    expect(html).not.toContain('phone-warning')
+  })
+
+  it('puts the orders on the card, with the deadline and that the app places none', () => {
+    const html = card(home({ plan: ready(plan) }))
+    for (const text of ['주문 1건', '매수', 'AAA', '지정가 $10.00', '3주', '종가 지정가(CLS)', '이 앱은 주문을 내지 않습니다', '01/04 05:50']) expect(html).toContain(text)
+    expect(html).not.toContain('지금 내지 않음')
+    expect(html, 'nothing is ticked off by the screen').not.toContain('묶임')
+  })
+
+  it('shows what the gateway matched', () => {
+    const matched = { ...plan, legs: [{ ...plan.legs[0]!, match: 'different' }] }
+    expect(card(home({ plan: ready(matched) }))).toContain('토스 앱 주문과 수량이 다름')
+  })
+
+  it('marks every buy when short, and names the sells-first way only when there is such a plan', () => {
+    const short = { ...plan, funded: false, dollars: { haveUsd: '5.00', needUsd: '30.00', shortUsd: '25.00' } }
+    const alone = card(home({ plan: ready(short) }))
+    for (const text of ['달러 부족', '달러 부족 · 지금 내지 않음', '$25.00', '환전하기']) expect(alone).toContain(text)
+    expect(alone).not.toContain('매도만')
+    const both = card(home({ plan: ready({ ...short, alternatives: [{ variant: 'sellsOnly', planId: '2', funded: true }] }) }))
+    for (const text of ['환전하기', '매도만 먼저', '충당됨']) expect(both).toContain(text)
+  })
+
+  it('says a halt, who and when, and when the values were read', () => {
+    const html = home({ status: { halted: true, haltedBy: 'owner-phone', haltedAt: '2000-01-03T15:00:00.000Z', haltCodes: ['OWNER_HALT'] } })
+    for (const text of ['data-state="halted"', '주문 정지됨', '정지한 쪽: 폰', 'OWNER_HALT', 'Mac에서만', '마지막으로 읽은 값 · 01/03 23:30']) expect(html).toContain(text)
+  })
+
+  it('says old values and when they were read', () => {
+    const html = home({ account: ready({ ...account, stale: true }) })
+    expect(card(html)).toContain('데이터가 오래됨')
+    expect(html).toContain('마지막으로 읽은 값 · 01/03 23:30')
+    expect(card(home({ account: ready({ ...account, stale: true }), plan: ready(plan) }))).toContain('오래된 데이터입니다')
+  })
+
+  it('never says nothing to do while the plan is read or could not be', () => {
+    const reading = home({ account: { status: 'loading' }, plan: { status: 'loading' } })
+    expect(reading).toContain('계좌을(를) 읽는 중입니다.')
+    expect(card(reading)).toContain('확인하는 중')
+    const broken = home({ account: failed, plan: failed })
+    expect(card(broken)).toContain('계획을 읽지 못함')
+    expect(broken).toContain('다시 시도')
+    expect(reading + broken).not.toContain('할 일 없음')
+  })
+
+  it('points at a waiting target change, a ledger that needs a look and a holding outside the target', () => {
+    const outside = { ...account.positions[0]!, symbol: 'ZZZ', band: 'untracked' }
+    const html = home({
+      status: { targetPending: { effectiveAt: '2000-01-10T00:00:00.000Z' }, ledger: { ...status.ledger, reconcileOk: false } },
+      account: ready({ ...account, positions: [outside] }),
+    })
+    for (const text of ['목표 변경 대기 중', '장부 확인 필요', '목표 밖 보유']) expect(html).toContain(text)
+  })
+})

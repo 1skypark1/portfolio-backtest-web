@@ -5,9 +5,13 @@ import { httpGateway } from '../api/gateway'
 import { WARNING_TEXT, readWarnings, type WarningKind } from './warnings'
 import './warning.css'
 
+// What the last read said. Outside the component: the line is not drawn on home, and a read that fails after coming back
+// must not forget a halt it knew. A read that says there is no session empties it.
+let known: readonly WarningKind[] = []
+
 /** `screen` names the tab showing: the account is read again when it changes and when the app comes back to the front. */
 export function WarningLine({ screen, onOpenHome }: { screen: string; onOpenHome(): void }) {
-  const [warnings, setWarnings] = useState<readonly WarningKind[]>([])
+  const [warnings, setWarnings] = useState<readonly WarningKind[]>(known)
 
   useEffect(() => {
     let latest: AbortController | null = null
@@ -15,8 +19,8 @@ export function WarningLine({ screen, onOpenHome }: { screen: string; onOpenHome
       if (document.visibilityState === 'hidden') return
       latest?.abort()
       const mine = (latest = new AbortController())
-      void readWarnings(httpGateway, mine.signal).then((next) => {
-        if (!mine.signal.aborted) setWarnings(next)
+      void readWarnings(httpGateway, mine.signal, known).then((next) => {
+        if (!mine.signal.aborted) setWarnings((known = next))
       })
     }
     read()

@@ -66,13 +66,13 @@ export function HaltedNote({ planShown }: { planShown: boolean }) {
 }
 
 // The note under the weights after a plan, opened from the "?" on the card (#42).
-const AFTER_PLACING_HELP = [
+export const AFTER_PLACING_HELP = [
   '낸 뒤 다음 점검에서 주문이 이 계획과 맞으면 “묶임”으로 바뀝니다. 수량이 다르면 “수량이 다름”으로 보입니다.',
   '모든 다리가 묶이면 계획은 “실행 중”이 되고, 컷오프가 지나도 만료되지 않습니다. 묶인 주문이 모두 체결되고 대사가 이상 없으면 완료됩니다. 종가에 체결되면 마감 뒤 점검에서 완료됩니다.',
   '묶인 주문이 체결되지 않거나 일부만 체결된 채 끝나면, 또는 컷오프까지 일부 다리만 묶이면 계획은 만료됩니다. 실행 중에는 새 계획이 나오지 않습니다.',
 ] as const
 
-const AFTER_WEIGHTS_HELP = '계획을 만든 시세에서, 목표 종목 평가액에 계획에 쓰는 현금을 더한 값을 100%로 잰 비중입니다. 홈의 현재 비중(현금 제외)과는 분모가 달라 그대로 비교할 수 없습니다.'
+export const AFTER_WEIGHTS_HELP = '계획을 만든 시세에서, 목표 종목 평가액에 계획에 쓰는 현금을 더한 값을 100%로 잰 비중입니다. 홈의 현재 비중(현금 제외)과는 분모가 달라 그대로 비교할 수 없습니다.'
 
 /**
  * One plan as the gateway shows it: proposed, executing (every leg bound, §8.5 P11, P13), or done or skipped today. The main
@@ -212,7 +212,9 @@ export function PlanMain({ plan }: { plan: Plan }) {
 
 /** The side column of a plan: how to place it by hand, and skipping. */
 export function PlanSide({ gateway, plan, halted, onChanged }: { gateway: Gateway; plan: Plan; halted: boolean; onChanged(): void }) {
-  const [confirm, setConfirm] = useState(false)
+  // The confirmation belongs to the plan it was opened for: a plan read again after a refused skip does not inherit it (#151).
+  const [confirmFor, setConfirmFor] = useState<string | null>(null)
+  const confirm = confirmFor === plan.planId
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const open = plan.state === 'PROPOSED'
@@ -223,7 +225,7 @@ export function PlanSide({ gateway, plan, halted, onChanged }: { gateway: Gatewa
     setError('')
     const outcome = await skipPlan(gateway, plan.planId)
     if (outcome.ok) {
-      setConfirm(false)
+      setConfirmFor(null)
       onChanged()
     } else {
       setError(outcome.message)
@@ -270,12 +272,12 @@ export function PlanSide({ gateway, plan, halted, onChanged }: { gateway: Gatewa
               <button type="button" className="btn btn--strong acct-btn" disabled={busy} onClick={() => void skip()} data-testid="skip-confirm">
                 이번 계획 건너뛰기
               </button>
-              <button type="button" className="btn acct-btn" onClick={() => setConfirm(false)}>
+              <button type="button" className="btn acct-btn" onClick={() => setConfirmFor(null)}>
                 취소
               </button>
             </div>
           ) : (
-            <button type="button" className="btn acct-btn acct-btn--block" onClick={() => setConfirm(true)} data-testid="skip-button">
+            <button type="button" className="btn acct-btn acct-btn--block" onClick={() => setConfirmFor(plan.planId)} data-testid="skip-button">
               건너뛰기…
             </button>
           )}
@@ -287,7 +289,7 @@ export function PlanSide({ gateway, plan, halted, onChanged }: { gateway: Gatewa
 
 const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/
 
-function ContributionForm({ gateway }: { gateway: Gateway }) {
+export function ContributionForm({ gateway }: { gateway: Gateway }) {
   const [text, setText] = useState('')
   const [result, setResult] = useState<Contribution | null>(null)
   const [error, setError] = useState('')
