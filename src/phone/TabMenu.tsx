@@ -8,12 +8,11 @@ import { ACCEPTED, useMenuSession } from './useMenuSession'
 interface Props {
   tab: TabId
   onOpenTab(tab: 'log'): void
-  onOpenSettings(): void
 }
 
-export function TabMenu({ tab, onOpenTab, onOpenSettings }: Props) {
+export function TabMenu({ tab, onOpenTab }: Props) {
   // These screens have no retry of their own: the menu button leads to the one in the menu.
-  const { value, menu, setMenu, notice, onHalted, onCancelled, unavailable } = useMenuSession(tab, { keep: true, retry: MENU_BUTTON })
+  const { value, menu, setMenu, notice, onCancelled, unavailable } = useMenuSession(tab, { keep: true, retry: MENU_BUTTON })
 
   return (
     <>
@@ -27,8 +26,6 @@ export function TabMenu({ tab, onOpenTab, onOpenSettings }: Props) {
           onOpenTab('log')
           requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="tab-home"]')?.focus())
         }}
-        onOpenSettings={onOpenSettings}
-        onHalted={onHalted}
         onCancelled={onCancelled}
       />
       {notice ? (

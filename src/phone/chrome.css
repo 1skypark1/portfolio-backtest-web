@@ -222,6 +222,27 @@
   }
 }
 
+/* A screen inside a sheet: back at the top left, level with the X. */
+.app[data-phone='true'] .settings .settings__back {
+  position: absolute;
+  top: 16px;
+  left: 14px;
+  z-index: 4;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: var(--t-title);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.app[data-phone='true'] .settings :is(.settings__back, .settings__close)[aria-disabled='true'] {
+  opacity: 0.35;
+}
+
 /* In a sheet the X is level with the title, which stands under the grabber. */
 .app[data-phone='true'] .settings .settings__close {
   top: 16px;

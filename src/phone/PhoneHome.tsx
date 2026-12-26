@@ -17,7 +17,6 @@ import './home.css'
 interface Props {
   tab: AccountTabId
   onOpenTab(tab: AccountTabId): void
-  onOpenSettings(): void
   phone: boolean
 }
 
@@ -26,12 +25,12 @@ export function PhoneHome({ phone, ...props }: Props) {
   return <PhoneAccount {...props} />
 }
 
-function PhoneAccount({ tab, onOpenTab, onOpenSettings }: Omit<Props, 'phone'>) {
+function PhoneAccount({ tab, onOpenTab }: Omit<Props, 'phone'>) {
   const log = tab === 'log'
   // Counts the reads nothing was pressed for: the home reads again when it moves.
   const [round, setRound] = useState(0)
   // The home keeps its session through a failed read; the log screen shows the error, as it does from 768.
-  const { phase, check, value, menu, setMenu, notice, onHalted, onCancelled, unavailable } = useMenuSession(tab, {
+  const { phase, check, value, menu, setMenu, notice, onCancelled, unavailable } = useMenuSession(tab, {
     keep: !log,
     retry: '[data-testid="retry"]',
     onReturn: () => setRound((n) => n + 1),
@@ -63,8 +62,6 @@ function PhoneAccount({ tab, onOpenTab, onOpenSettings }: Omit<Props, 'phone'>) 
             setMenu(MENU_CLOSED)
             onOpenTab('log')
           }}
-          onOpenSettings={onOpenSettings}
-          onHalted={onHalted}
           onCancelled={onCancelled}
         />
       </div>

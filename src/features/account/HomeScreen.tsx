@@ -408,9 +408,9 @@ export function TargetSummary({ view }: { view: TargetView }) {
   )
 }
 
-const bpText = (bp: number): string => `${(bp / 100).toFixed(2)}%`
+export const bpText = (bp: number): string => `${(bp / 100).toFixed(2)}%`
 
-function ruleText(view: TargetView): string {
+export function ruleText(view: TargetView): string {
   const r = view.rule
   switch (r.kind) {
     case 'none':

@@ -54,9 +54,27 @@
     padding-right: 52px;
   }
 
-  .phmenu__card {
+  /* The sheet's screen: the list, or what took its place. */
+  .phmenu__screen,
+  .phmenu__body,
+  .phmenu__target,
+  .phmenu-contribution,
+  .phmenu__change {
+    display: grid;
+    align-content: start;
+    gap: var(--gap);
     min-width: 0;
-    padding: var(--space-3) 18px;
+  }
+
+  .phmenu__body[hidden] {
+    display: none;
+  }
+
+  .phmenu__card {
+    display: grid;
+    gap: var(--gap);
+    min-width: 0;
+    padding: var(--pad);
     border-radius: var(--radius-plate);
     background: var(--panel);
   }
@@ -70,6 +88,10 @@
     font-weight: 400;
   }
 
+  .phmenu .plist__row {
+    min-height: 52px;
+  }
+
   .phmenu [data-testid='phone-menu-halt'] .plist__title {
     color: var(--danger);
   }
@@ -79,17 +101,28 @@
   }
 
   .phmenu__card.phmenu__halted {
+    gap: 4px;
     background: var(--danger-wash);
   }
 
   .phmenu__halted-title {
     color: var(--danger);
+    font-weight: 700;
   }
 
+  .phmenu__reasons {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* The code beside its words, for a person who reports it. */
   .phmenu__halted code {
     background: none;
     padding: 0;
-    color: inherit;
+    color: var(--ink-2);
+    font-size: var(--t-cap);
+    overflow-wrap: anywhere;
   }
 
   .phmenu__halted:focus-visible {
@@ -97,8 +130,8 @@
     outline-offset: 2px;
   }
 
-  .phmenu__halted-title + p,
-  .phmenu__halted p {
+  .phmenu__halted p,
+  .phmenu__reasons {
     font-size: var(--text-sm);
   }
 
@@ -119,8 +152,8 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0 var(--space-3);
-    min-height: 56px;
-    margin: 0 18px;
+    min-height: 52px;
+    margin: 0 var(--pad);
     padding: 0;
     border: 0;
     border-bottom: 0.5px solid var(--rule);
@@ -159,38 +192,188 @@
     min-height: 44px;
   }
 
-  .phmenu__halted-title {
-    font-weight: 700;
+  .phmenu__when {
+    white-space: nowrap;
   }
 
-  .phmenu__target {
+  .phmenu__slot {
+    visibility: hidden;
+  }
+
+  .phmenu__label {
+    font-size: var(--t-sub);
+    color: var(--ink-2);
+  }
+
+  /* The target in force and the one waiting read as tables of the same columns. */
+  .phmenu__table table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+    table-layout: auto;
+  }
+
+  .phmenu__table th,
+  .phmenu__table td {
+    padding: 6px 0;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+
+  .phmenu__table tr > :first-child {
+    text-align: left;
+  }
+
+  .phmenu__table tr > * + * {
+    padding-left: var(--space-2);
+  }
+
+  .phmenu__table thead th {
+    font-size: var(--t-cap);
+    font-weight: 400;
+    color: var(--ink-2);
+  }
+
+  .phmenu__table tbody th {
+    font-weight: 600;
+  }
+
+  .phmenu__table tbody tr {
+    border-top: 0.5px solid var(--rule);
+  }
+
+  .phmenu__table p {
+    margin-top: 6px;
+  }
+
+  .phmenu__help {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    margin: 0;
+    font-size: var(--t-cap);
+    color: var(--ink-2);
+  }
+
+  /* The proposal: the sheet's own scroller and padding serve, each symbol is a card. */
+  .phmenu__change .acct-dialog__in {
     display: grid;
-    gap: var(--space-3);
-    min-width: 0;
+    gap: var(--gap);
+    padding: 0;
+    overflow: visible;
   }
 
-  /* The sheet already carries the title; the form's own card frame and heading would repeat it. */
-  .phmenu-contribution .acct-card {
-    padding: 0;
+  .phmenu__change .acct-dialog__in > * {
+    margin: 0;
+  }
+
+  .phmenu__change .acct-target-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px;
+    padding: var(--pad);
     border: 0;
-    background: none;
+    border-radius: var(--r-card);
+    background: var(--panel);
+  }
+
+  .phmenu__change .acct-target-row .acct-input__el--left {
+    text-align: left;
+  }
+
+  .phmenu__change .acct-actions--end > .btn {
+    flex: 1 1 auto;
+  }
+
+  .phmenu__discard {
+    text-align: center;
+  }
+
+  /* The sheet already carries the title; the form's own heading would repeat it. */
+  .phmenu-contribution .acct-card {
+    position: relative;
+    display: grid;
+    gap: var(--gap);
+    padding: var(--pad);
+    border: 0;
+    border-radius: var(--radius-plate);
+    background: var(--panel);
+    box-shadow: none;
+  }
+
+  .phmenu-contribution .acct-card > * {
+    margin: 0;
   }
 
   .phmenu-contribution .acct-card__title {
     display: none;
   }
 
-  .phmenu-contribution .acct-card {
-    box-shadow: none;
-  }
-
-  /* What is left of that heading is its "?". */
+  /* What is left of that heading is its "?", beside the first line. */
   .phmenu-contribution .acct-card__head {
-    justify-content: flex-end;
+    position: absolute;
+    top: var(--pad);
+    right: var(--pad);
     margin: 0;
     border: 0;
     padding: 0;
   }
+
+  /* A choice of the settings takes the width of its card. */
+  .phmenu__screen .segmented {
+    width: 100%;
+  }
+
+  /* ---------------------------------------------------------------- the log */
+
+  /* Each event: what kind of it, when, then what happened. */
+  .acct-log__row {
+    gap: 4px;
+  }
+
+  .acct-log__kind {
+    padding: 2px 8px;
+    border-radius: 8px;
+    background: var(--fill);
+    font-size: var(--t-cap);
+  }
+
+  .acct-log__head .acct-muted {
+    font-size: var(--t-cap);
+  }
+
+  .acct-log__row p.acct-value {
+    font-weight: 600;
+  }
+
+  [data-testid='log-entries'] select {
+    -webkit-appearance: none;
+    appearance: none;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: var(--h-ctl);
+    padding: 0 36px 0 14px;
+    border: 1px solid transparent;
+    border-radius: var(--r-ctl);
+    background-color: var(--fill);
+    background-image: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%), linear-gradient(135deg, var(--ink-2) 50%, transparent 50%);
+    background-position: right 19px top 50%, right 14px top 50%;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+    color: var(--ink);
+    font-size: var(--t-body);
+  }
+}
+
+/* The back button starts on the screen's left line, like the title under it. */
+.app[data-phone='true'] .phhead__back {
+  min-width: 0;
+  padding: 0 8px 0 0;
+  color: var(--accent);
+}
+
+/* On the log the warning line takes the row of the menu button: level with it. */
+.app[data-phone='true'] .shell:has(.phhead[data-log='true']) > .pwarn {
+  margin-top: 4px;
 }
 
 /* Off, the button that turns it on is drawn as a switch. On, there is nothing to press: the app has no way to turn it off. */
