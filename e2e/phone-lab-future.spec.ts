@@ -584,8 +584,24 @@ test('says in words that the figures are of earlier conditions, in a place it al
   await page.getByTestId('phone-expense-amount').blur()
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('phone-stale')).toContainText('이전 조건')
+  // The figures are dimmed, the line that says why is not.
+  expect(await line.evaluate((el) => {
+    let product = 1
+    for (let node: Element | null = el; node; node = node.parentElement) product *= Number(getComputedStyle(node).opacity)
+    return product
+  })).toBe(1)
   // The line holds its place empty, so filling it moves nothing.
   expect((await line.boundingBox())!.height).toBeCloseTo(before, 0)
+})
+
+test("says the threshold of the earliest age, and today's money in the reading of the chart", async ({ page }) => {
+  await gateway(page)
+  await open(page)
+  await expect(page.getByTestId('forecast-earliest')).toHaveText(/(세부터|바로 가능|없음) · 90% 기준$/)
+  const chart = page.getByTestId('forecast-chart')
+  await chart.locator('canvas').first().scrollIntoViewIfNeeded()
+  await chart.locator('canvas').first().tap()
+  await expect(chart).toContainText('오늘 구매력')
 })
 
 test('lists the assumptions that move the result', async ({ page }) => {

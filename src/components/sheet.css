@@ -1,11 +1,11 @@
-/* Bottom sheets below 768 (the app container's width): the Sheet component, the target dialog and, for the drag only, the
+/* Bottom sheets on a phone (`.app[data-phone='true']`, the width AppShell measured): the Sheet component, the target dialog and, for the drag only, the
    "?" sheet (helpTip.css). `--sheet: 1` is how useSheetDrag knows the element is a sheet now. */
 
 .sheet-grab {
   display: none;
 }
 
-@container app (max-width: 767px) {
+:where(.app[data-phone='true']) {
   .settings.sheet-dialog {
     --sheet: 1;
     width: 100%;
@@ -50,7 +50,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  @container app (max-width: 767px) {
+  :where(.app[data-phone='true']) {
     .settings.sheet-dialog {
       transition: transform 0.12s ease-out;
     }

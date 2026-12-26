@@ -1,6 +1,7 @@
-/* The phone's market screen (#160). Scope every rule below 768 with `@container app (max-width: 767px)`. */
+/* The phone's market screen (#160). Every rule is for the phone, under `.app[data-phone='true']` (the
+   width AppShell measured); `:where` adds no weight to a selector. */
 
-@container app (max-width: 767px) {
+:where(.app[data-phone='true']) {
   .pmkt__bar,
   .pmkt__group,
   .pmkt__detail {

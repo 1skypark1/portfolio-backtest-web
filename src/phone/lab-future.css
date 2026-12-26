@@ -31,19 +31,26 @@
   gap: var(--space-2);
 }
 
-.pfut__figures[data-stale="true"],
+/* What is dimmed is the old figures, not the line that says they are old. */
+.pfut__figures[data-stale="true"] > :not(.pfut__old),
 .pfut__chart[data-stale="true"] {
   opacity: 0.55;
 }
 
-/* One line: the name, its "?", the age; the lowered answer under it in small letters. */
-.pfut__figures .forecast-answer > .forecast-read__detail {
-  /* A width of its own, so that the answer arriving does not wrap the line and move what is below. */
-  flex: 1 0 9em;
-  text-align: right;
+/* The name, its "?" and the age with its threshold; the lowered answer has the line under them, held while it is found. */
+.pfut__figures .forecast-answer__value {
+  white-space: nowrap;
 }
 
-/* The threshold is in the line's "?". */
+.pfut__figures .forecast-answer__basis {
+  /* Smaller letters on the age's baseline must not make its line taller when they arrive. */
+  line-height: 1;
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+/* The threshold stands beside the age. */
 .pfut__figures .forecast-answer__bar {
   display: none;
 }

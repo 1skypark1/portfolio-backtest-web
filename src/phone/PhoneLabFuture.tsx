@@ -158,7 +158,7 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
       <div className="pfut__figures" data-stale={view.stale} data-testid="forecast-readout" aria-live="polite">
         {last ? (
           <>
-            <EarliestAge search={search} stale={view.stale} />
+            <EarliestAge search={search} stale={view.stale} basis />
             {search.error ? (
               <p className="field__problem" role="alert">
                 {search.error}

@@ -1,6 +1,7 @@
-/* The phone's my menu screen (#159). Scope every rule below 768 with `@container app (max-width: 767px)`. */
+/* The phone's my menu screen (#159). Every rule is for the phone, under `.app[data-phone='true']` (the
+   width AppShell measured); `:where` adds no weight to a selector. */
 
-@container app (max-width: 767px) {
+:where(.app[data-phone='true']) {
   .phhead {
     position: relative;
     height: 0;
@@ -139,33 +140,6 @@
     color: var(--ink-2);
   }
 
-  .app[data-phone='true'] .phmenu__group .acct-row [data-testid='push-toggle'],
-  .app[data-phone='true'] .phmenu__group .acct-row[data-state='on']::after {
-    content: '';
-    flex: none;
-    position: relative;
-    width: 64px;
-    height: 44px;
-    min-height: 44px;
-    padding: 0;
-    border: 0;
-    border-radius: 22px;
-    /* A 64×30 track (two round ends and the run between them) with the knob on it; the button stays 44px tall. */
-    --track: var(--rule-strong);
-    --knob: 20px;
-    background:
-      radial-gradient(circle at var(--knob) 50%, #fff 13px, transparent 13.5px),
-      radial-gradient(circle at 15px 50%, var(--track) 15px, transparent 15.5px),
-      radial-gradient(circle at 49px 50%, var(--track) 15px, transparent 15.5px),
-      linear-gradient(var(--track), var(--track)) center / 34px 30px no-repeat;
-    font-size: 0;
-  }
-
-  .app[data-phone='true'] .phmenu__group .acct-row[data-state='on']::after {
-    --track: var(--good-fill);
-    --knob: 44px;
-  }
-
   .phmenu__group .acct-row__full {
     flex-basis: 100%;
   }
@@ -206,4 +180,31 @@
     border: 0;
     padding: 0;
   }
+}
+
+.app[data-phone='true'] .phmenu__group .acct-row [data-testid='push-toggle'],
+.app[data-phone='true'] .phmenu__group .acct-row[data-state='on']::after {
+  content: '';
+  flex: none;
+  position: relative;
+  width: 64px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  /* A 64×30 track (two round ends and the run between them) with the knob on it; the button stays 44px tall. */
+  --track: var(--rule-strong);
+  --knob: 20px;
+  background:
+    radial-gradient(circle at var(--knob) 50%, #fff 13px, transparent 13.5px),
+    radial-gradient(circle at 15px 50%, var(--track) 15px, transparent 15.5px),
+    radial-gradient(circle at 49px 50%, var(--track) 15px, transparent 15.5px),
+    linear-gradient(var(--track), var(--track)) center / 34px 30px no-repeat;
+  font-size: 0;
+}
+
+.app[data-phone='true'] .phmenu__group .acct-row[data-state='on']::after {
+  --track: var(--good-fill);
+  --knob: 44px;
 }

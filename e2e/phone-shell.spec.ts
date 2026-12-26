@@ -69,6 +69,19 @@ for (const [name, width, size] of [['at 320', 320, '100%'], ['at the doubled tex
   })
 }
 
+test('a phone width between 767 and 768 draws the phone screens with their styles', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 900 })
+  await open(page, freshGateway())
+  await page.addStyleTag({ content: '.app { width: 767.5px !important; max-width: 767.5px !important }' })
+  await page.getByTestId('tab-home').click()
+  await expect(page.getByTestId('app')).toHaveAttribute('data-phone', 'true')
+  await expect(page.locator('.phome__head')).toHaveCSS('min-height', '76px')
+  await expect(page.locator('.phome__state')).toHaveCSS('padding-left', '18px')
+  await (await menuRow(page, 'phone-menu-settings')).click()
+  await expect(page.locator('.settings[open]').last()).toHaveCSS('margin-bottom', '0px')
+  await expect(page.locator('.settings[open] .sheet-grab').last()).toBeVisible()
+})
+
 test('a rebalance notification shows the orders, and the log address still opens', async ({ page }) => {
   await open(page, freshGateway(), '#/rebalance')
   await expect(page.getByTestId('leg-row').first()).toBeVisible()

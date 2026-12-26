@@ -1,6 +1,7 @@
-/* The phone's home screen (#158). Scope every rule below 768 with `@container app (max-width: 767px)`. */
+/* The phone's home screen (#158). Every rule is for the phone, under `.app[data-phone='true']` (the
+   width AppShell measured); `:where` adds no weight to a selector. */
 
-@container app (max-width: 767px) {
+:where(.app[data-phone='true']) {
   .phome {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

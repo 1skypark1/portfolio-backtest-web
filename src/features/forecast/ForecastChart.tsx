@@ -72,8 +72,6 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
     const middle = line(points.map((p) => chartSeries(p, view).bands.p50))
     const low = line(points.map((p) => chartSeries(p, view).bands.p5))
     const retireAt = phone ? `${phone.retirementAge}세` : ''
-    // The phone's warning orange (tokens.css); the chart theme carries no status colours.
-    const retireColor = theme.mode === 'dark' ? '#ffb340' : '#b84300'
     const phoneSeries = phone
       ? [
           ...band(points, view, floor, 'p25', 'p75', theme.textMuted, 0.25),
@@ -86,7 +84,7 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
             lineStyle: { color: theme.text, width: 2.6 },
             itemStyle: { color: theme.text },
             markLine: points.some((p) => p.label === retireAt)
-              ? { silent: true, symbol: 'none', animation: false, data: [{ xAxis: retireAt }], lineStyle: { color: retireColor, width: 1.8, type: 'solid' }, label: { formatter: retireAt, position: 'end', color: retireColor, fontSize: 13 } }
+              ? { silent: true, symbol: 'none', animation: false, data: [{ xAxis: retireAt }], lineStyle: { color: theme.warning, width: 1.8, type: 'solid' }, label: { formatter: retireAt, position: 'end', color: theme.warning, fontSize: 13 } }
               : undefined,
           },
           { id: 'p5', name: BAND_LABEL.p5, type: 'line', symbol: 'none', data: low, lineStyle: { color: theme.textMuted, width: 2, type: [2, 4] }, itemStyle: { color: theme.textMuted } },
@@ -111,7 +109,8 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
             ...[...BAND_KEYS].reverse().map((k) => ({ color, name: BAND_LABEL[k], value: fullAmount(bands[k], 'KRW') })),
             { color: dashedColor, name: DASHED_NAME[view], value: fullAmount(dashed, 'KRW') },
           ]
-          return tooltipRows(point.label, rows, theme)
+          // A phone has no line under the chart that says what the amounts are worth.
+          return tooltipRows(phone ? `${point.label} · 오늘 구매력` : point.label, rows, theme)
         },
       },
       xAxis: phone

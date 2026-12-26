@@ -159,7 +159,7 @@ export function IndependencePanel({ fi, lowered, plan }: { fi: FinancialIndepend
 }
 
 /** The first line of the answer: the earliest retirement age that reaches the threshold, and with 2 %p less. */
-export function EarliestAge({ search, stale }: { search: SearchView; stale: boolean }) {
+export function EarliestAge({ search, stale, basis }: { search: SearchView; stale: boolean; /** Says the threshold beside the age, where its "?" is the only other place. */ basis?: boolean }) {
   const { last } = search
   return (
     <div className="forecast-answer" data-testid="forecast-answer" data-stale={stale || search.stale}>
@@ -167,6 +167,7 @@ export function EarliestAge({ search, stale }: { search: SearchView; stale: bool
       <HelpTip title="은퇴 가능 시점" paragraphs={[...(last ? [`성공 확률이 ${last.main.thresholdPct}% 이상인 가장 이른 은퇴 나이입니다.`] : []), ...SEARCH_HELP]} />
       <strong className="forecast-answer__value" data-testid="forecast-earliest">
         {search.error ? '계산하지 못했습니다' : last ? earliestText(last.main, last.plan.currentAge) : '찾는 중'}
+        {basis && last && !search.error ? <span className="forecast-answer__basis"> · {last.main.thresholdPct}% 기준</span> : null}
       </strong>
       {/* The line holds its place while the answer is being found, so that the chart below does not move. */}
       <span className="forecast-read__detail" data-testid="forecast-earliest-lowered">
