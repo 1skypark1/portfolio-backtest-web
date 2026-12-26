@@ -63,9 +63,15 @@ describe('reading the valuation of the account', () => {
     expect(readValuation(account(patch), CHOICES)).toEqual({ kind: 'unknown', reason: 'no-value' })
   })
 
-  it.each([['005930'], ['0126Z0'], ['Q530036']])('refuses the amount with a Korean holding (%s), whose won price the gateway adds as dollars', (symbol) => {
-    const v = readValuation(account({ positions: [position('SPY', 4, '500.00', '2000.00'), position(symbol, 1, '5000.00', '5000.00')] }), CHOICES)
-    expect(v).toEqual({ kind: 'unknown', reason: 'won-holding', symbols: [symbol] })
+  it.each([['005930'], ['0126Z0'], ['Q530036']])('takes the amount with a Korean holding (%s), which the gateway values in dollars, and no weights', (symbol) => {
+    const v = ready(account({ positions: [position('SPY', 4, '500.00', '2000.00'), position(symbol, 20, '50.00', '1000.00')] }))
+    expect(v.amountKrw).toBe(5520000)
+    expect(v.weights).toEqual({ kind: 'blocked', symbols: [symbol] })
+  })
+
+  it('a Korean holding the gateway could not value is unknown', () => {
+    const v = readValuation(account({ totalUsd: '0.00', totalKrw: '0.00', positions: [position('005930', 1, '0.00', '0.00')] }), CHOICES)
+    expect(v).toEqual({ kind: 'unknown', reason: 'no-value' })
   })
 
   it('keeps a US ticker with a dot, and ignores a Korean target that is not held', () => {
