@@ -178,8 +178,8 @@ test('shows the dividends an investment that starts at nothing grows into, besid
   await expect(later).not.toContainText('—')
 })
 
-test('says on the results of a phone which month an older plan is of', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 700 })
+test('says on the results panel which month an older plan is of', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 })
   await openForecast(page)
   await importPlan(page, planFile())
   await page.locator('#fc-key-result').click()
@@ -210,7 +210,7 @@ test('shows the rate the monthly investment of a file grows by, and lets it be c
 })
 
 // Measured on the real data at 320px: the first column was about 30px wide and names broke inside a word.
-for (const width of [320, 390, 507]) {
+for (const width of [768]) {
   test(`keeps the names and the amounts of two scenarios whole at ${width}px`, async ({ page }) => {
     test.setTimeout(180_000)
     await page.setViewportSize({ width, height: 844 })

@@ -1,10 +1,439 @@
-// The lab's future: the forecast. On a phone this file is where the new screen goes (#162); for now it draws the forecast
-// as it is. It stays mounted once opened, so what was typed is still there on the way back.
+// The lab's future: the forecast. Below 768 it is one answer at a time (#162): the earliest retirement age, the chance the
+// money lasts, the range of assets by age and the retirement age to try. Living costs and income are changed in a sheet,
+// saving has its own, and the limits of the material are one press away. From 768 it is the wide forecast. The forecast
+// keeps the plan and the computations for both, so turning the phone loses nothing. It stays mounted once opened.
 
-import type { ComponentProps } from 'react'
-import { ForecastScreen } from '../features/forecast/ForecastScreen'
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent } from 'react'
+import { prefersLog } from '../components/charts/dataZones'
+import { HelpTip } from '../components/HelpTip'
+import { NumberField, StatusIcon } from '../components/controls'
+import { DataFreshness } from '../components/shell/DataFreshness'
+import { StaleDataWarning } from '../components/shell/DataUpdateNotice'
+import { ForecastChart } from '../features/forecast/ForecastChart'
+import { forecastProblem, ForecastScreen, LIMITS, METHOD, spyText, SUCCESS_HELP, type PlanViewProps } from '../features/forecast/ForecastScreen'
+import { fieldKey, failureKey, type FlowDraft, type ForecastForm } from '../features/forecast/planModel'
+import { SaveBar } from '../features/forecast/SaveBar'
+import { saveStatus, noteText, showsUnsavedLine, UNSAVED_TEXT } from '../features/forecast/saveText'
+import { BAND_KEYS, buysHome, chartPoints, chartSeries, intervalText, logAxis, materialText, nothingToLower, probabilityText, shortfallText, spyAnnualReturn } from '../features/forecast/resultModel'
+import { EarliestAge } from '../features/forecast/RetirementPanel'
+import { compactAmount } from '../lib/format'
+import { useTheme } from '../lib/theme'
+import { BigNumber } from './BigNumber'
+import { CardList, CardRow } from './CardList'
+import { hiddenConditions, noPlan, periodText, phoneIncomes, steppedAge, unusedFlows, type NoPlan } from './PhoneLabFuture.model'
+import { Sheet } from './Sheet'
 import './lab-future.css'
 
-export function PhoneLabFuture({ phone, ...props }: ComponentProps<typeof ForecastScreen> & { phone: boolean }) {
-  return <ForecastScreen {...props} />
+export function PhoneLabFuture({ phone, onLogin, ...props }: ComponentProps<typeof ForecastScreen> & { phone: boolean }) {
+  // The button that was pressed goes away with the screen, so the focus goes to the tab it lands on.
+  const login = (): void => {
+    onLogin()
+    if (phone) requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="tab-home"]')?.focus())
+  }
+  return <ForecastScreen {...props} onLogin={login} screen={phone ? FutureScreen : undefined} />
+}
+
+type SheetId = 'assumptions' | 'save' | 'limits'
+
+function FutureScreen({ data, saved, send, planState, view, search, month, onChange, onLogin }: PlanViewProps) {
+  // A sheet belongs to the plan it was opened over: one taken off the screen (`wipes`) closes it in the same draw, so
+  // that the modal is out of the way when the focus is moved.
+  const [sheet, setSheet] = useState<{ id: SheetId; wipes: number } | null>(null)
+  const open = sheet?.wipes === saved.wipes ? sheet.id : null
+  const status = useRef<HTMLParagraphElement>(null)
+  const { form } = saved
+  const close = (): void => setSheet(null)
+  const show = (id: SheetId): void => setSheet({ id, wipes: saved.wipes })
+
+  // A screen that is left takes its sheet with it.
+  useEffect(() => {
+    window.addEventListener('hashchange', close)
+    return () => window.removeEventListener('hashchange', close)
+  }, [])
+  // The plan was taken off the screen. A focus that went with the figures or the sheet lands on the line that says so;
+  // one elsewhere stays. The sheet's own effect has closed it by now, as a child's runs first.
+  const wipes = useRef(saved.wipes)
+  useEffect(() => {
+    if (wipes.current === saved.wipes) return
+    wipes.current = saved.wipes
+    if (!document.activeElement || document.activeElement === document.body) status.current?.focus()
+  }, [saved.wipes])
+
+  const none = noPlan(saved)
+
+  return (
+    <div
+      className="pfut"
+      data-stale={view.stale}
+      data-computing={view.computing}
+      data-elapsed-ms={view.elapsedMs === null ? undefined : Math.round(view.elapsedMs)}
+      data-testid="forecast"
+    >
+      <h1 className="visually-hidden">전망</h1>
+      <div className="pfut__scroll">
+        {data.origin === 'served' ? <StaleDataWarning generatedAt={data.manifest.generatedAt} /> : null}
+        {none ? (
+          <NoPlanYet none={none} status={status} onLogin={onLogin} onRecheck={() => send({ type: 'check' })} />
+        ) : (
+          <Result data={data} saved={saved} planState={planState} view={view} search={search} month={month} onChange={onChange} onOpen={show} />
+        )}
+        <DataFreshness data={data} />
+      </div>
+
+      <Sheet open={open === 'assumptions'} onClose={close} title="가정" testId="phone-assumptions">
+        {open === 'assumptions' ? <Assumptions key={saved.generation} form={form} planState={planState} view={view} month={month} onChange={onChange} /> : null}
+      </Sheet>
+      <Sheet open={open === 'save'} onClose={close} title="저장" testId="phone-save">
+        {open === 'save' ? (
+          <Saving
+            state={saved}
+            send={send}
+            // The sheet goes first: a modal left open keeps the tab bar out of the focus's reach.
+            onLogin={() => {
+              close()
+              onLogin()
+            }}
+          />
+        ) : null}
+      </Sheet>
+      <Sheet open={open === 'limits'} onClose={close} title="근거와 한계" testId="phone-limits">
+        {open === 'limits' ? <Limits data={data} view={view} /> : null}
+      </Sheet>
+    </div>
+  )
+}
+
+function NoPlanYet({ none, status, onLogin, onRecheck }: { none: NoPlan; status: React.RefObject<HTMLParagraphElement | null>; onLogin(): void; onRecheck(): void }) {
+  return (
+    <div className="pfut__none" data-testid="phone-no-plan">
+      <p className="pfut__status" role="status" tabIndex={-1} ref={status}>
+        {none.text}
+      </p>
+      <p className="note">인생 계획은 iPad나 Mac의 전망 탭에서 만들어 저장합니다. 저장하면 여기에서 봅니다.</p>
+      {none.action === 'login' ? (
+        <button type="button" className="btn btn--strong" onClick={onLogin}>
+          로그인
+        </button>
+      ) : none.action === 'recheck' ? (
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            // The button leaves when the answer arrives; the line above stays to say what it was.
+            status.current?.focus()
+            onRecheck()
+          }}
+        >
+          다시 확인
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+type ResultProps = Pick<PlanViewProps, 'data' | 'saved' | 'planState' | 'view' | 'search' | 'month' | 'onChange'> & { onOpen(sheet: SheetId): void }
+
+function Result({ saved, planState, view, search, month, onChange, onOpen }: ResultProps) {
+  const { form } = saved
+  const { last } = view
+  const { chartTheme } = useTheme()
+  const result = last?.result ?? null
+  // A phone draws one thing: the assets that can be spent, in today's money.
+  const points = useMemo(() => (result ? chartPoints(result, 'real') : []), [result])
+  const axis = useMemo(() => (prefersLog(points.map((p) => BAND_KEYS.map((k) => chartSeries(p, 'spendable').bands[k]))) ? logAxis(points, 'spendable') : null), [points])
+  const problem = forecastProblem(planState, view)
+  const hidden = hiddenConditions(form)
+  const unused = unusedFlows(form)
+  // The list of limits already says what a fixed rate hides.
+  const warnings = result?.base.warnings.filter((w) => w.code !== 'fixed_return') ?? []
+  const save = saveStatus(saved)
+  const note = saved.note?.kind === 'loaded' || saved.note?.kind === 'updated' ? noteText(saved.note) : null
+
+  return (
+    <>
+      <div className="pfut__figures" data-stale={view.stale} data-testid="forecast-readout" aria-live="polite">
+        {last ? (
+          <>
+            <EarliestAge search={search} stale={view.stale} />
+            {search.error ? (
+              <p className="field__problem" role="alert">
+                {search.error}
+              </p>
+            ) : null}
+            <div className="pfut__question">
+              <span>
+                {last.plan.retirementAge}세에 은퇴하면 {last.plan.endAge}세까지 돈이 남을 확률
+              </span>
+              <HelpTip title="성공 확률" paragraphs={SUCCESS_HELP} />
+            </div>
+            <dl className="pfut__two">
+              <div>
+                <dt>기본</dt>
+                <dd>
+                  <BigNumber value={<span data-testid="forecast-success">{probabilityText(last.result.base.main.success)}</span>} note={intervalText(last.result.base.main.success)} />
+                </dd>
+              </div>
+              <div>
+                <dt>수익률 −2%p</dt>
+                <dd>
+                  <BigNumber value={<span data-testid="forecast-lowered">{probabilityText(last.result.base.lowered.success)}</span>} note={intervalText(last.result.base.lowered.success)} />
+                </dd>
+              </div>
+            </dl>
+            {nothingToLower(last.plan.assets) ? <p className="note">낮출 자산이 없습니다. −2%p 결과가 기본과 같습니다.</p> : null}
+            {last.plan.housing && buysHome(last.plan.housing) ? (
+              <p className="note" data-testid="forecast-shortfall">
+                자금 부족(집을 사는 달에 돈이 모자람): 경로의 <b>{shortfallText(last.result.base.main)}</b>. 기대수익률 −2%p에서는 {shortfallText(last.result.base.lowered)}.
+              </p>
+            ) : null}
+          </>
+        ) : problem ? null : (
+          <p className="read__none" role="status" data-testid="forecast-computing">
+            계산하는 중입니다.
+          </p>
+        )}
+      </div>
+      {problem}
+      {form.asOf !== null && form.asOf !== month ? <p className="note">금액과 나이는 {form.asOf} 말 기준입니다.</p> : null}
+
+      {result ? (
+        <div className="pfut__chart" data-stale={view.stale}>
+          <p className="pfut__legend">선 가운데 · 띠 25~75%, 5~95% · 점선 −2%p · 오늘 구매력 원</p>
+          <ForecastChart points={points} view="spendable" axis={axis} unit="real" theme={chartTheme} emptyMessage={null} />
+        </div>
+      ) : null}
+
+      <RetirementAge form={form} computing={view.computing} onChange={onChange} />
+      {/* Under the age, not the chart: a line that comes and goes with the age would move the buttons under a finger. */}
+      {axis?.clippedFrom ? (
+        <p className="note" data-testid="forecast-clipped">
+          그래프는 {axis.clippedFrom}부터 {compactAmount(axis.min, 'KRW')} 아래(0원 포함)를 그리지 않습니다.
+        </p>
+      ) : null}
+      {unused.length > 0 ? (
+        <ul className="pfut__unused" data-testid="phone-unused">
+          {unused.map((flow) => (
+            <li key={flow.id} className="note">
+              <StatusIcon kind="warning" /> 「{flow.name}」:{' '}
+              {flow.atAnotherAge
+                ? '정한 은퇴 나이로는 해당하는 달이 없어 그 확률에 들어가지 않습니다. 은퇴 가능 시점에는 들어갈 수 있습니다.'
+                : '지금 나이, 은퇴 나이, 끝 나이로는 해당하는 달이 없어 계산에 들어가지 않습니다.'}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {hidden.length > 0 ? (
+        <p className="note" data-testid="phone-hidden-conditions">
+          결과에 반영 중: {hidden.join(' · ')}
+        </p>
+      ) : null}
+
+      <CardList label="인생 계획">
+        <CardRow title="가정" detail={assumptionsSummary(form)} onOpen={() => onOpen('assumptions')} testId="phone-row-assumptions" />
+        <CardRow
+          title="저장"
+          detail={
+            <>
+              {save.tone === 'warning' || save.tone === 'critical' ? <StatusIcon kind={save.tone} /> : null} {save.text}
+              {note ? ` ${note}` : ''}
+              {showsUnsavedLine(saved) ? ` ${UNSAVED_TEXT}` : ''}
+            </>
+          }
+          onOpen={() => onOpen('save')}
+          testId="phone-row-save"
+        />
+        <CardRow title="근거와 한계" detail={result ? materialText(result.material) : '재료와 계산의 한계'} onOpen={() => onOpen('limits')} testId="phone-row-limits" />
+      </CardList>
+
+      {warnings.length > 0 ? (
+        <div data-testid="phone-warnings">
+          {warnings.map((warning) => (
+            <p key={warning.code} className="note">
+              <StatusIcon kind="warning" /> {warning.message}
+            </p>
+          ))}
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+/** The retirement age with a step each way. A step past the plan's range does nothing; the button stays for the focus. */
+function RetirementAge({ form, computing, onChange }: { form: ForecastForm; computing: boolean; onChange: PlanViewProps['onChange'] }) {
+  const step = (delta: -1 | 1) => () => {
+    // At the end of the range a press is no edit: the note of the last save stays.
+    if (steppedAge(form, delta) === null) return
+    onChange((previous) => ({ retirementAge: steppedAge(previous, delta) ?? previous.retirementAge }))
+  }
+  return (
+    <div className="pfut__ages" role="group" aria-label="은퇴 나이">
+      <button type="button" className="pfut__step" aria-label="은퇴 한 살 일찍" data-testid="phone-age-down" aria-disabled={steppedAge(form, -1) === null} onClick={step(-1)}>
+        −
+      </button>
+      <p className="pfut__age" aria-live="polite" data-testid="phone-age">
+        <b>{form.retirementAge === null ? '—' : `${form.retirementAge}세`}</b>
+        {/* Said in this line, so that nothing moves while the result is on its way. */}
+        <span>{computing ? '은퇴 · 계산하는 중' : '은퇴'}</span>
+      </p>
+      <button type="button" className="pfut__step" aria-label="은퇴 한 살 늦게" data-testid="phone-age-up" aria-disabled={steppedAge(form, 1) === null} onClick={step(1)}>
+        +
+      </button>
+    </div>
+  )
+}
+
+const monthly = (flow: FlowDraft): string => (flow.monthlyKrw === null ? '비어 있음' : `월 ${compactAmount(flow.monthlyKrw, 'KRW')}`)
+
+/** Living costs and income at a glance, for the row that opens them. */
+function assumptionsSummary(form: ForecastForm): string {
+  const one = (label: string, flows: readonly FlowDraft[]) =>
+    flows.length === 1 ? `${label} ${monthly(flows[0]!)}` : flows.length === 0 ? `${label} 없음` : `${label} ${flows.length}개`
+  return `${one('생활비', form.expenses)} · ${one('소득', phoneIncomes(form))}`
+}
+
+type AssumptionsProps = Pick<PlanViewProps, 'planState' | 'view' | 'month' | 'onChange'> & { form: ForecastForm }
+
+function Assumptions({ form, planState, view, month, onChange }: AssumptionsProps) {
+  const failedAt = view.failure ? failureKey(view.failure.path, form) : null
+  const errorOf = (key: string): string | null => planState.invalid[key] ?? planState.blank[key] ?? (key === failedAt ? view.failure!.message : null)
+
+  /** One item is changed here; several are only read, and are changed where each can be told apart. */
+  const flows = (list: 'expense' | 'income', label: string, items: readonly FlowDraft[]) => {
+    const only = items.length === 1 ? items[0]! : null
+    const set = (patch: Partial<FlowDraft>) =>
+      onChange((previous) => {
+        const change = (item: FlowDraft) => (item.id === only!.id ? { ...item, ...patch } : item)
+        return list === 'income' ? { incomes: previous.incomes.map(change) } : { expenses: previous.expenses.map(change) }
+      })
+    return (
+      <section className="pfut__section" aria-label={label}>
+        <h3 className="panel__title">{label}</h3>
+        {only ? (
+          <>
+            <NumberField
+              label={`${only.name || label}(월${list === 'income' ? ', 세후' : ''})`}
+              suffix="원"
+              grouped
+              integer
+              max={1e13}
+              value={only.monthlyKrw}
+              onCommit={(v) => set({ monthlyKrw: v })}
+              onClear={() => set({ monthlyKrw: null })}
+              error={errorOf(fieldKey(list, only.id, 'monthlyKrw'))}
+              testId={`phone-${list}-amount`}
+            />
+            {periodText(only) ? <p className="note">{periodText(only)}</p> : null}
+          </>
+        ) : items.length === 0 ? (
+          <p className="note">{list === 'income' ? '소득' : '지출'} 항목이 없습니다.</p>
+        ) : (
+          <>
+            <Facts rows={items.map((item) => [item.name || label, [monthly(item), periodText(item)].filter(Boolean).join(' · ')])} />
+            <p className="note">{list === 'income' ? '소득' : '지출'} 항목이 여러 개라 폰에서는 읽기만 합니다.</p>
+          </>
+        )}
+      </section>
+    )
+  }
+
+  const total = (kind: 'investment' | 'pension'): number => form.assets.filter((a) => a.kind === kind).reduce((sum, a) => sum + (a.amountKrw ?? 0), 0)
+  const pensions = form.incomes.filter((income) => income.kind === 'pension')
+
+  return (
+    <>
+      {flows('expense', '생활비', form.expenses)}
+      {flows('income', '소득', phoneIncomes(form))}
+      <section className="pfut__section" aria-label="나머지 가정">
+        <h3 className="panel__title">나머지 가정</h3>
+        <Facts
+          rows={[
+            ['금액 기준', `${form.asOf ?? month} 말`],
+            ['지금 나이', form.currentAge === null ? '비어 있음' : `${form.currentAge}세 ${form.currentAgeMonths}개월`],
+            ['끝 나이', `${form.endAge}세`],
+            ['투자자산', compactAmount(total('investment'), 'KRW')],
+            ['현금', compactAmount(form.cashKrw ?? 0, 'KRW')],
+            ['연금 자산', compactAmount(total('pension'), 'KRW')],
+            ...pensions.map((p): [string, string] => [p.name || '연금', [monthly(p), periodText(p)].filter(Boolean).join(' · ')]),
+            ['집', form.stays.length === 0 ? '계산하지 않음' : `${form.stays.length}곳`],
+            ['세금', form.tax.on ? '계산함(추정)' : '계산하지 않음'],
+            ['물가상승률', `연 ${form.inflationPct}%`],
+            ['기대수익률 조정', `${form.returnAdjustPct}%p`],
+            ['은퇴 가능 기준', `${form.successThresholdPct}%`],
+            ...(form.scenarios.length > 0 ? [['시나리오', `${form.scenarios.length}개(비교는 iPad와 Mac)`] as [string, string]] : []),
+          ]}
+        />
+        <p className="note">자산, 연금, 집, 세금은 iPad와 Mac에서 고칩니다.</p>
+      </section>
+    </>
+  )
+}
+
+function Facts({ rows }: { rows: readonly (readonly [string, string])[] }) {
+  return (
+    <dl className="pfut__facts">
+      {rows.map(([name, value], i) => (
+        <div key={i}>
+          <dt>{name}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+/**
+ * The save area inside its sheet. Its buttons come and go with the answers, so a button that was pressed and is gone, or
+ * can no longer be pressed, hands the focus on: to the question it asked, back from it, or to the line that says what
+ * happened.
+ */
+function Saving({ state, send, onLogin }: { state: PlanViewProps['saved']; send: PlanViewProps['send']; onLogin(): void }) {
+  const box = useRef<HTMLDivElement>(null)
+  const pressed = useRef<string | null>(null)
+  const [, setPresses] = useState(0)
+  useEffect(() => {
+    const id = pressed.current
+    if (id === null) return
+    // Only a focus that was lost is moved: one the reader has put elsewhere, such as on 닫기, stays.
+    const active = document.activeElement as HTMLButtonElement | null
+    if (active && active !== document.body && !active.disabled) return
+    const next = id === 'fc-delete' ? 'fc-delete-no' : id === 'fc-delete-no' ? 'fc-delete' : 'forecast-save-status'
+    const target = box.current?.querySelector<HTMLElement>(`[data-testid="${next}"]`)
+    if (!target) return
+    target.tabIndex = next === 'forecast-save-status' ? -1 : 0
+    target.focus()
+  })
+  // After the button's own handler (bubbling), so that what it changes is drawn when the focus is looked at.
+  const note = (event: MouseEvent<HTMLDivElement>): void => {
+    const button = (event.target as HTMLElement).closest('button')
+    if (!button) return
+    pressed.current = button.dataset.testid ?? null
+    // Some presses change nothing outside the save area, which would leave the focus unchecked.
+    setPresses((n) => n + 1)
+  }
+  return (
+    <div className="pfut__save" ref={box} onClick={note}>
+      <SaveBar key={state.wipes} state={state} send={send} onLogin={onLogin} bare />
+    </div>
+  )
+}
+
+function Limits({ data, view }: Pick<PlanViewProps, 'data' | 'view'>) {
+  const last = view.last
+  const material = last?.result.material ?? null
+  const spy = material ? spyAnnualReturn(data.dataset, material) : null
+  return (
+    <div data-testid="forecast-limits">
+      <div className="pfut__question">
+        <span>{material ? materialText(material) : '미국 자산 중심의 약 27년 자료(2000년부터)를 다시 뽑아 계산합니다.'}</span>
+        <HelpTip title="계산 방법" paragraphs={METHOD} />
+      </div>
+      <ul className="note forecast-limits">
+        {LIMITS.map((limit) => (
+          <li key={limit}>{limit}</li>
+        ))}
+        <li data-testid="forecast-spy">{spyText(material, spy)}</li>
+      </ul>
+      {last && !last.plan.tax ? <p className="note">세금 계산을 껐습니다. 결과는 세금을 내기 전 값입니다.</p> : null}
+    </div>
+  )
 }

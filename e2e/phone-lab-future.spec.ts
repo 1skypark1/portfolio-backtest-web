@@ -1,0 +1,558 @@
+// The phone's lab future screen (#162) below 768: the earliest retirement age, two probabilities, the range chart and the
+// retirement age, with the assumptions, the save area and the limits in sheets. Runs on the synthetic fixture with a
+// stand-in for the gateway's life plan; every amount here is made up.
+
+import type { Page } from '@playwright/test'
+import { newStay } from '../src/features/forecast/housingModel'
+import { documentText } from '../src/features/forecast/planDocument'
+import { EMPTY_FORM, type ForecastForm } from '../src/features/forecast/planModel'
+import { expect, test } from './fixtures'
+import { overflowOffenders } from './overflow'
+
+test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+
+const ASSET = 123_456_789
+const INCOME = 7_654_321
+const LIVING = 3_333_333
+
+const PLAN: ForecastForm = {
+  ...EMPTY_FORM,
+  currentAge: 35,
+  retirementAge: 55,
+  endAge: 90,
+  assets: [{ ...EMPTY_FORM.assets[0]!, amountKrw: ASSET, growthKind: 'proxy', proxyId: 'SPY' }],
+  incomes: [{ ...EMPTY_FORM.incomes[0]!, monthlyKrw: INCOME }],
+  expenses: [{ ...EMPTY_FORM.expenses[0]!, monthlyKrw: LIVING }],
+}
+
+interface Server {
+  version: number
+  plan: object | null
+  /** Answers every request with this instead. */
+  status: number | null
+  /** A write waits for this before it is answered. */
+  held: Promise<void> | null
+  writes: { method: string; body: string }[]
+}
+
+const stored = (form: ForecastForm): object => JSON.parse(documentText(form, '2026-12')) as object
+
+/** The gateway's life plan: versions as §8.12 W8 has them, and nothing else. */
+async function gateway(page: Page, form: ForecastForm | null = PLAN): Promise<Server> {
+  const server: Server = { version: form ? 1 : 0, plan: form ? stored(form) : null, status: null, held: null, writes: [] }
+  await page.route('**/api/v1/life-plan*', async (route) => {
+    const request = route.request()
+    const method = request.method()
+    if (server.status !== null) return route.fulfill({ status: server.status, json: { code: 'unauthorized' } })
+    if (method === 'GET') return route.fulfill({ json: { version: server.version, plan: server.plan } })
+    const base = Number(new URL(request.url()).searchParams.get('version'))
+    server.writes.push({ method, body: request.postData() ?? '' })
+    await server.held
+    if (base !== server.version) return route.fulfill({ status: 409, json: { code: 'conflict' } })
+    if (method === 'DELETE') {
+      server.version = 0
+      server.plan = null
+      return route.fulfill({ status: 204, body: '' })
+    }
+    server.version += 1
+    server.plan = request.postDataJSON() as object
+    return route.fulfill({ json: { version: server.version } })
+  })
+  return server
+}
+
+const success = (page: Page) => page.getByTestId('forecast-success')
+const age = (page: Page) => page.getByTestId('phone-age')
+const row = (page: Page, id: 'assumptions' | 'save' | 'limits') => page.getByTestId(`phone-row-${id}`).getByRole('button')
+
+/** The result of the plan on screen is up, and the retirement ages have been searched. */
+async function settled(page: Page): Promise<void> {
+  await expect(success(page)).toContainText('%', { timeout: 30_000 })
+  await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
+  await expect(page.getByTestId('forecast-answer')).toHaveAttribute('data-stale', 'false', { timeout: 60_000 })
+  await expect(page.getByTestId('forecast-earliest')).not.toHaveText('찾는 중', { timeout: 60_000 })
+}
+
+async function open(page: Page): Promise<void> {
+  await page.goto('/#/forecast')
+  await settled(page)
+}
+
+test('leads with the earliest retirement age, two probabilities of one size, the chart and the age', async ({ page }) => {
+  await gateway(page)
+  await open(page)
+  await expect(page.getByTestId('forecast-earliest')).toContainText(/세부터|바로 가능|없음/)
+  await expect(page.getByTestId('forecast-readout')).toContainText('55세에 은퇴하면 90세까지 돈이 남을 확률')
+  await expect(page.getByTestId('forecast-readout').locator('dt')).toHaveText(['기본', '수익률 −2%p'])
+  await expect(page.getByTestId('forecast-readout')).toContainText('95% 구간')
+  const main = success(page)
+  const lowered = page.getByTestId('forecast-lowered')
+  const size = (el: Element) => getComputedStyle(el).fontSize
+  expect(await main.evaluate(size)).toBe(await lowered.evaluate(size))
+  const [first, second] = [(await main.boundingBox())!, (await lowered.boundingBox())!]
+  expect(Math.abs(first.y - second.y)).toBeLessThan(1)
+  const answer = (await page.getByTestId('forecast-answer').boundingBox())!
+  expect(answer.y + answer.height).toBeLessThanOrEqual(first.y)
+  await expect(page.getByTestId('forecast-chart').locator('canvas').first()).toBeVisible()
+  await expect(age(page)).toContainText('55세')
+  await expect(page.getByTestId('lab-switch')).toBeVisible()
+  await expect(page.getByTestId('data-freshness').filter({ visible: true })).toContainText('기준')
+  // The wide screen's inputs and panels are not on a phone.
+  await expect(page.getByTestId('forecast-panelbar')).toHaveCount(0)
+  await expect(page.getByTestId('fc-current-age')).toHaveCount(0)
+  await page.getByRole('button', { name: '성공 확률 설명', exact: true }).click()
+  await expect(page.locator('.tip__pop')).toContainText('5,000개')
+})
+
+test('keeps the result of the age chosen last after several presses in a row', async ({ page }) => {
+  // The second page computes the same plan from the start.
+  test.setTimeout(120_000)
+  const server = await gateway(page, { ...PLAN, retirementAge: 45 })
+  await open(page)
+  const early = await success(page).textContent()
+  const up = page.getByTestId('phone-age-up')
+  for (let i = 0; i < 12; i++) await up.click()
+  await expect(age(page)).toContainText('57세')
+  await expect(up).toBeFocused()
+  await settled(page)
+  await expect(page.getByTestId('forecast-readout')).toContainText('57세에 은퇴하면')
+  const chosen = await success(page).textContent()
+  expect(chosen).not.toBe(early)
+
+  // The same figure as the plan saved with that age, computed from a fresh start.
+  server.plan = stored({ ...PLAN, retirementAge: 57 })
+  await page.reload()
+  await settled(page)
+  await expect(success(page)).toHaveText(chosen!)
+})
+
+test('stops the retirement age at the current age and keeps the focus there', async ({ page }) => {
+  await gateway(page, { ...PLAN, retirementAge: 36 })
+  await open(page)
+  const down = page.getByTestId('phone-age-down')
+  await down.click()
+  await expect(age(page)).toContainText('35세')
+  await expect(down).toHaveAttribute('aria-disabled', 'true')
+  await down.click({ force: true })
+  await expect(age(page)).toContainText('35세')
+  await expect(down).toBeFocused()
+})
+
+test('saves what was changed on the phone only when asked, and keeps it nowhere else', async ({ page }) => {
+  const server = await gateway(page)
+  await open(page)
+  const before = await success(page).textContent()
+
+  await row(page, 'assumptions').click()
+  const sheet = page.getByTestId('phone-assumptions')
+  await sheet.getByTestId('phone-expense-amount').fill('5000000')
+  await sheet.getByTestId('phone-income-amount').fill('9000000')
+  await sheet.getByRole('button', { name: '닫기' }).click()
+  await expect(row(page, 'assumptions')).toBeFocused()
+  await settled(page)
+  expect(await success(page).textContent()).not.toBe(before)
+  await expect(page.getByTestId('phone-row-save')).toContainText('저장하지 않은 변경이 있습니다.')
+  expect(server.writes).toEqual([])
+  const kept = await page.evaluate(() => [location.href, ...Object.values(localStorage), ...Object.values(sessionStorage)].join('\n'))
+  for (const amount of ['5000000', '9000000', '5,000,000', '9,000,000']) expect(kept).not.toContain(amount)
+
+  await row(page, 'save').click()
+  const save = page.getByTestId('phone-save')
+  await expect(save.getByTestId('fc-export')).toHaveCount(0)
+  await expect(save.getByTestId('fc-import')).toHaveCount(0)
+  await save.getByTestId('fc-save').click()
+  await expect(save.getByTestId('forecast-save-status')).toHaveText('저장됨')
+  await expect(save.getByTestId('forecast-save-status')).toBeFocused()
+  expect(server.writes.map((w) => w.method)).toEqual(['PUT'])
+  expect(server.writes[0]!.body).toContain('5000000')
+  await page.keyboard.press('Escape')
+  await expect(save).toBeHidden()
+  await expect(row(page, 'save')).toBeFocused()
+  await expect(page.getByTestId('phone-row-save')).toContainText('저장됨')
+})
+
+test('asks what to keep when another device has saved since', async ({ page }) => {
+  const server = await gateway(page)
+  await open(page)
+  await page.getByTestId('phone-age-up').click()
+  server.version = 2
+  server.plan = stored({ ...PLAN, retirementAge: 62 })
+
+  await row(page, 'save').click()
+  const save = page.getByTestId('phone-save')
+  await save.getByTestId('fc-save').click()
+  await expect(save.getByTestId('forecast-save-status')).toContainText('다른 기기에서 바뀌었습니다.')
+  await expect(save.getByTestId('forecast-save-status')).toBeFocused()
+  expect(server.plan).toEqual(stored({ ...PLAN, retirementAge: 62 }))
+  await save.getByTestId('fc-take').click()
+  await expect(save.getByTestId('forecast-save-status')).toHaveText('저장됨')
+  await expect(save.getByTestId('forecast-save-status')).toBeFocused()
+  await save.getByRole('button', { name: '닫기' }).click()
+  await expect(age(page)).toContainText('62세')
+  await settled(page)
+  await expect(page.getByTestId('forecast-readout')).toContainText('62세에 은퇴하면')
+})
+
+test('deletes the saved plan only after a second press, and the focus follows the question', async ({ page }) => {
+  const server = await gateway(page)
+  await open(page)
+  await row(page, 'save').click()
+  const save = page.getByTestId('phone-save')
+  await save.getByTestId('fc-delete').click()
+  await expect(save.getByTestId('fc-delete-no')).toBeFocused()
+  await save.getByTestId('fc-delete-no').click()
+  await expect(save.getByTestId('fc-delete')).toBeFocused()
+  expect(server.writes).toEqual([])
+  await save.getByTestId('fc-delete').click()
+  await save.getByTestId('fc-delete-yes').click()
+  await expect(save.getByTestId('forecast-save-note')).toContainText('지웠습니다')
+  await expect(save.getByTestId('forecast-save-status')).toBeFocused()
+  expect(server.writes.map((w) => w.method)).toEqual(['DELETE'])
+
+  // A question left open does not outlive the sheet.
+  await save.getByTestId('fc-save').click()
+  await expect(save.getByTestId('forecast-save-status')).toHaveText('저장됨')
+  await save.getByTestId('fc-delete').click()
+  await page.keyboard.press('Escape')
+  await row(page, 'save').click()
+  await expect(save.getByTestId('forecast-delete-confirm')).toHaveCount(0)
+})
+
+test('does not call a change made while the save was on its way saved', async ({ page }) => {
+  const server = await gateway(page)
+  await open(page)
+  await page.getByTestId('phone-age-up').click()
+  let answer = () => {}
+  server.held = new Promise<void>((done) => (answer = done))
+  await row(page, 'save').click()
+  const save = page.getByTestId('phone-save')
+  await save.getByTestId('fc-save').click()
+  await expect(save.getByTestId('forecast-save-status')).toHaveText('저장하는 중입니다.')
+  await expect(save.getByTestId('forecast-save-status')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(row(page, 'save')).toBeFocused()
+
+  const up = page.getByTestId('phone-age-up')
+  await up.click()
+  answer()
+  await expect(page.getByTestId('phone-row-save')).toContainText('저장하지 않은 변경이 있습니다.')
+  await expect(up).toBeFocused()
+  expect((server.plan as { retirementAge: number }).retirementAge).toBe(56)
+  await expect(age(page)).toContainText('57세')
+  expect(server.writes).toHaveLength(1)
+})
+
+test('keeps an unsaved change through the end of a session, and leads to the login from the sheet', async ({ page }) => {
+  const server = await gateway(page)
+  await open(page)
+  await page.getByTestId('phone-age-up').click()
+  server.status = 401
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(page.getByTestId('phone-row-save')).toContainText('로그인이 끝났습니다.')
+  await row(page, 'save').click()
+  const save = page.getByTestId('phone-save')
+  await expect(save.getByTestId('fc-save')).toBeDisabled()
+  await save.getByTestId('fc-login').click()
+  await expect(page).toHaveURL(/#\/home/)
+  await expect(save).toBeHidden()
+  await expect(page.getByTestId('tab-home')).toBeFocused()
+  await page.getByTestId('tab-lab').click()
+  await page.getByTestId('lab-switch-forecast').click()
+  await expect(age(page)).toContainText('56세')
+  expect(server.writes).toEqual([])
+})
+
+test('takes a saved plan off the screen when the session ends', async ({ page }) => {
+  const server = await gateway(page)
+  await open(page)
+  await row(page, 'assumptions').click()
+  await expect(page.getByTestId('phone-expense-amount')).toHaveValue('3,333,333')
+  server.status = 401
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(page.getByTestId('phone-no-plan')).toContainText('화면에서 지웠습니다.')
+  await expect(page.getByTestId('phone-assumptions')).toBeHidden()
+  await expect(success(page)).toHaveCount(0)
+  await expect(page.getByTestId('phone-no-plan').getByRole('status')).toBeFocused()
+  const left = await page.evaluate(() => [document.body.innerText, ...[...document.querySelectorAll('input')].map((i) => i.value)].join('\n'))
+  for (const amount of ['3,333,333', '7,654,321', '1.2억', '1.23억']) expect(left).not.toContain(amount)
+})
+
+test('says where a plan is made when there is none', async ({ page }) => {
+  await gateway(page, null)
+  await page.goto('/#/forecast')
+  const none = page.getByTestId('phone-no-plan')
+  await expect(none).toContainText('저장한 인생 계획이 없습니다.')
+  await expect(none).toContainText('iPad나 Mac의 전망 탭에서 만들어')
+  await expect(page.getByTestId('phone-age')).toHaveCount(0)
+  await expect(page.getByTestId('data-freshness').filter({ visible: true })).toContainText('기준')
+})
+
+test('offers a login without a session, and lands on the home tab', async ({ page }) => {
+  const server = await gateway(page)
+  server.status = 401
+  await page.goto('/#/forecast')
+  const none = page.getByTestId('phone-no-plan')
+  await expect(none).toContainText('로그인하면 저장한 인생 계획을 불러옵니다.')
+  await none.getByRole('button', { name: '로그인' }).click()
+  await expect(page).toHaveURL(/#\/home/)
+  await expect(page.getByTestId('tab-home')).toBeFocused()
+})
+
+test('tries again without a gateway', async ({ page }) => {
+  const server = await gateway(page)
+  server.status = 503
+  await page.goto('/#/forecast')
+  const none = page.getByTestId('phone-no-plan')
+  await expect(none).toContainText('게이트웨이에 연결하지 못해')
+  server.status = null
+  let answer = () => {}
+  await page.route('**/api/v1/life-plan*', async (route) => {
+    await new Promise<void>((done) => (answer = done))
+    await route.fallback()
+  })
+  await none.getByRole('button', { name: '다시 확인' }).click()
+  await expect(none.getByRole('status')).toBeFocused()
+  await expect(none).toContainText('확인하는 중입니다.')
+  answer()
+  await settled(page)
+  await expect(page.getByTestId('phone-no-plan')).toHaveCount(0)
+})
+
+test('reads what it cannot change, and says so for several items', async ({ page }) => {
+  await gateway(page, {
+    ...PLAN,
+    incomes: [...PLAN.incomes, { ...EMPTY_FORM.incomes[0]!, id: 'i2', name: '국민연금', kind: 'pension', monthlyKrw: 1_200_000, from: { mode: 'age', age: 65 } }],
+    expenses: [...PLAN.expenses, { ...EMPTY_FORM.expenses[0]!, id: 'e2', name: '여행', monthlyKrw: 500_000, from: { mode: 'retirement', age: null } }],
+    returnAdjustPct: -1,
+    tax: { ...PLAN.tax, on: false },
+  })
+  await open(page)
+  await expect(page.getByTestId('phone-hidden-conditions')).toContainText('기대수익률 −1%p 조정 · 세금 계산 끔')
+  await row(page, 'assumptions').click()
+  const sheet = page.getByTestId('phone-assumptions')
+  await expect(sheet).toContainText('지출 항목이 여러 개라 폰에서는 읽기만 합니다.')
+  await expect(sheet.getByTestId('phone-expense-amount')).toHaveCount(0)
+  await expect(sheet).toContainText('여행')
+  await expect(sheet).toContainText('은퇴부터')
+  // One income besides the pension, which stays on iPad and Mac.
+  await expect(sheet.getByTestId('phone-income-amount')).toHaveValue('7,654,321')
+  await expect(sheet).toContainText('65세부터')
+  await expect(sheet).toContainText('iPad와 Mac에서 고칩니다.')
+})
+
+test('says when the retirement age leaves an amount out', async ({ page }) => {
+  await gateway(page, {
+    ...PLAN,
+    retirementAge: 41,
+    expenses: [...PLAN.expenses, { ...EMPTY_FORM.expenses[0]!, id: 'e2', name: '학비', monthlyKrw: 500_000, from: { mode: 'age', age: 40 }, to: { mode: 'retirement', age: null } }],
+  })
+  await open(page)
+  await expect(page.getByTestId('phone-unused')).toHaveCount(0)
+  await page.getByTestId('phone-age-down').click()
+  await expect(page.getByTestId('phone-unused')).toContainText('학비')
+})
+
+test('keeps the limits of the material one press away', async ({ page }) => {
+  await gateway(page)
+  await open(page)
+  await expect(page.getByTestId('phone-row-limits')).toContainText('재료')
+  await row(page, 'limits').click()
+  const sheet = page.getByTestId('phone-limits')
+  await expect(sheet).toContainText('자료보다 나쁜 시장 환경은 만들지 못합니다.')
+  await expect(sheet).toContainText('건강보험료')
+  await expect(sheet).toContainText('SPY')
+  await sheet.getByRole('button', { name: '계산 방법 설명' }).click()
+  await expect(page.locator('.tip__pop')).toContainText('리밸런싱은 월말에만')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
+  await expect(row(page, 'limits')).toBeFocused()
+  // The engine's own warnings are on the screen itself.
+  await expect(page.getByTestId('phone-warnings')).toContainText('세금은 추정입니다.')
+})
+
+test('closes a sheet when another screen is shown', async ({ page }) => {
+  await gateway(page)
+  await open(page)
+  await row(page, 'assumptions').click()
+  await page.evaluate(() => (location.hash = '#/lab'))
+  await expect(page.getByTestId('phone-assumptions')).toBeHidden()
+  await page.evaluate(() => (location.hash = '#/forecast'))
+  await expect(page.getByTestId('phone-assumptions')).toBeHidden()
+})
+
+test('says why when the calculation cannot run', async ({ page }) => {
+  await gateway(page)
+  await page.goto('/#/lab')
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
+  await page.route('**/*.wasm', (route) => route.abort())
+  await page.getByTestId('lab-switch-forecast').click()
+  await expect(page.getByTestId('forecast-error')).toContainText(/\S/, { timeout: 30_000 })
+})
+
+test('keeps the plan when the phone is turned', async ({ page }) => {
+  await gateway(page)
+  await open(page)
+  await page.getByTestId('phone-age-up').click()
+  await page.setViewportSize({ width: 844, height: 390 })
+  await expect(page.getByTestId('fc-retirement-age')).toHaveValue('56')
+  await expect(page.getByTestId('forecast-panelbar')).toBeAttached()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(age(page)).toContainText('56세')
+})
+
+test('does not move the chart when the retirement answer arrives', async ({ page }) => {
+  await gateway(page)
+  await page.goto('/#/lab')
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let asked = 0
+  await page.route('**/*.wasm', async (route) => {
+    asked += 1
+    if (asked > 1) await held
+    await route.fallback()
+  })
+  await page.getByTestId('lab-switch-forecast').click()
+  await expect(success(page)).toContainText('%', { timeout: 30_000 })
+  await expect(page.getByTestId('forecast-earliest')).toHaveText('찾는 중')
+  const chart = page.getByTestId('forecast-chart')
+  const before = (await chart.boundingBox())!
+  release()
+  await expect(page.getByTestId('forecast-earliest')).toContainText('세', { timeout: 60_000 })
+  expect((await chart.boundingBox())!.y).toBe(before.y)
+})
+
+test('keeps the age buttons where they are while the next result computes', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 })
+  await gateway(page)
+  await open(page)
+  const up = page.getByTestId('phone-age-up')
+  const at = async (): Promise<number> => Math.round((await up.boundingBox())!.y)
+  const before = await at()
+  // Seen while it computes, however short that is: every place the button is drawn at until the result is up.
+  await page.evaluate(() => {
+    const seen = new Set<string>()
+    const button = document.querySelector('[data-testid="phone-age-up"]')!
+    const age = document.querySelector('[data-testid="phone-age"]')!
+    const look = () => {
+      seen.add(`${Math.round(button.getBoundingClientRect().y)}`)
+      if (age.textContent!.includes('계산하는 중')) (window as { said?: boolean }).said = true
+      requestAnimationFrame(look)
+    }
+    new MutationObserver(() => {
+      if (age.textContent!.includes('계산하는 중')) (window as { said?: boolean }).said = true
+    }).observe(age, { subtree: true, childList: true, characterData: true })
+    look()
+    Object.assign(window, { seen })
+  })
+  for (let i = 0; i < 4; i++) await up.click()
+  await settled(page)
+  await expect(age(page)).not.toContainText('계산하는 중')
+  expect(await page.evaluate(() => (window as { said?: boolean }).said)).toBe(true)
+  expect(await page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen])).toEqual([String(before)])
+})
+
+test('says when a purchase cannot be paid for, and which month an older plan is of', async ({ page }) => {
+  const server = await gateway(page)
+  // Today's rented home, then a purchase far beyond the money there is.
+  const stays = [
+    { ...newStay([]), kind: 'monthlyRent' as const, depositKrw: 10_000_000, monthlyRentKrw: 700_000 },
+    { ...newStay([{ id: 'h1' }]), from: 36, kind: 'own' as const, priceKrw: 9_000_000_000, acquisitionCostPct: 1.5, holdingCostPct: 0.3 },
+  ]
+  server.plan = JSON.parse(documentText({ ...PLAN, stays }, '2026-01')) as object
+  await page.setViewportSize({ width: 320, height: 700 })
+  await open(page)
+  await expect(page.getByTestId('forecast-shortfall')).toContainText('100.0%')
+  await expect(page.getByTestId('phone-hidden-conditions')).toContainText('집 2곳')
+  await expect(page.getByTestId('forecast')).toContainText('금액과 나이는 2026-01 말 기준입니다.')
+  expect(await overflowOffenders(page)).toEqual([])
+})
+
+/** Where every amount of the last drawing of each canvas was put. */
+async function recordCanvasText(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const drawn = new WeakMap<HTMLCanvasElement, Map<string, number>>()
+    const of = (canvas: HTMLCanvasElement) => drawn.get(canvas) ?? drawn.set(canvas, new Map()).get(canvas)!
+    const proto = CanvasRenderingContext2D.prototype
+    const { fillText, clearRect } = proto
+    proto.fillText = function (text, x, y, maxWidth) {
+      const t = this.getTransform()
+      of(this.canvas).set(String(text), (t.d * y + t.f) / devicePixelRatio)
+      return maxWidth === undefined ? fillText.call(this, text, x, y) : fillText.call(this, text, x, y, maxWidth)
+    }
+    proto.clearRect = function (x, y, w, h) {
+      if (w >= this.canvas.width / devicePixelRatio && h >= this.canvas.height / devicePixelRatio) drawn.get(this.canvas)?.clear()
+      return clearRect.call(this, x, y, w, h)
+    }
+    Object.assign(window, { canvasText: (canvas: HTMLCanvasElement) => [...(drawn.get(canvas) ?? [])] })
+  })
+}
+
+test('keeps the amounts of the value axis apart on a short 320px phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 })
+  await recordCanvasText(page)
+  // Amounts that spread the log axis over several decades.
+  await gateway(page, { ...PLAN, assets: [{ ...PLAN.assets[0]!, amountKrw: 10_000_000_000 }] })
+  await open(page)
+  const axis = () =>
+    page.getByTestId('forecast-chart').locator('canvas').first().evaluate((canvas) => {
+      const read = (window as unknown as { canvasText(c: HTMLCanvasElement): [string, number][] }).canvasText
+      const ys = read(canvas as HTMLCanvasElement).filter(([text]) => text.endsWith('원')).map(([, y]) => y).sort((a, b) => a - b)
+      return { count: ys.length, gap: Math.min(Infinity, ...ys.slice(1).map((y, i) => y - ys[i]!)) }
+    })
+  await expect.poll(async () => (await axis()).count).toBeGreaterThanOrEqual(2)
+  await expect.poll(async () => (await axis()).gap).toBeGreaterThanOrEqual(12)
+})
+
+for (const [width, height] of [
+  [320, 700],
+  [390, 844],
+  [402, 874],
+] as const) {
+  test(`fits ${width} with 44px presses`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await gateway(page)
+    await open(page)
+    // The earliest retirement age, the two chances and the age being tried are on the first screen.
+    await expect(page.getByTestId('forecast-earliest')).toBeInViewport({ ratio: 1 })
+    await expect(success(page)).toBeInViewport({ ratio: 1 })
+    await expect(page.getByTestId('forecast-chart').locator('canvas').first()).toBeInViewport()
+    await expect(page.getByTestId('phone-age-up')).toBeInViewport({ ratio: 1 })
+    const small = async (scope: string): Promise<string[]> =>
+      page.evaluate((selector) => {
+        const out: string[] = []
+        for (const el of document.querySelectorAll(`${selector} :is(button, select, summary, .field__box, .segmented__item span)`)) {
+          if (el.matches('.tip__btn, .tip__close')) continue
+          const box = el.getBoundingClientRect()
+          if (box.width === 0 || box.height === 0) continue
+          if (box.height < 43.5 || box.width < 43.5) out.push(`${el.tagName.toLowerCase()} ${el.textContent?.slice(0, 20)} ${Math.round(box.width)}x${Math.round(box.height)}`)
+        }
+        return out
+      }, scope)
+    expect(await small('[data-testid="forecast"]')).toEqual([])
+    expect(await overflowOffenders(page)).toEqual([])
+    for (const id of ['assumptions', 'save', 'limits'] as const) {
+      await row(page, id).click()
+      const testId = `phone-${id}`
+      await expect(page.getByTestId(testId)).toBeVisible()
+      expect(await small(`[data-testid="${testId}"]`), id).toEqual([])
+      expect(await overflowOffenders(page), id).toEqual([])
+      await page.getByTestId(testId).getByRole('button', { name: '닫기' }).click()
+      await expect(page.getByTestId(testId)).toBeHidden()
+    }
+  })
+}
+
+test.describe('from 768', () => {
+  test.use({ viewport: { width: 768, height: 1024 } })
+
+  test('the forecast is as it was', async ({ page }) => {
+    await gateway(page)
+    await page.goto('/#/forecast')
+    await expect(success(page)).toContainText('%', { timeout: 30_000 })
+    await expect(page.getByTestId('forecast-panelbar')).toBeVisible()
+    await expect(page.getByTestId('fc-current-age')).toBeVisible()
+    await expect(page.getByTestId('phone-age')).toHaveCount(0)
+  })
+})

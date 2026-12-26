@@ -4,7 +4,7 @@
 // memory until the page is closed, and leaves only when the owner saves it to the gateway or exports it to a file
 // (planSync.ts, SaveBar.tsx).
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState, type ComponentType } from 'react'
 import './forecast.css'
 import { AccountImport } from './AccountImport'
 import type { LoadedData, LoadResult } from '../../data/loadData'
@@ -24,7 +24,7 @@ import { ForecastChart, forecastTable } from './ForecastChart'
 import { Inputs, type FieldErrors } from './ForecastInputs'
 import { HousingPanel } from './HousingPanel'
 import { buildPlan, failureKey, monthOf, moveToMonth, stayName, type ForecastForm, type PlanState } from './planModel'
-import { isSaved } from './planSync'
+import { isSaved, type SyncEvent, type SyncState } from './planSync'
 import { SaveBar } from './SaveBar'
 import { ScenarioPanel } from './ScenarioPanel'
 import { chartPoints, chartSeries, intervalText, logAxis, materialText, nothingToLower, probabilityText, spyAnnualReturn, BAND_KEYS, type ChartPoint, type ChartView, type LogAxis, type Scale, type Unit } from './resultModel'
@@ -45,6 +45,22 @@ interface Props {
   /** Whether the tab is the one on screen: the saved plan is read again each time it is shown. */
   visible: boolean
   /** Opens the screen that logs in. */
+  onLogin(): void
+  /** Draws the plan and its result in place of the wide screen (the phone's, #162). */
+  screen?: ComponentType<PlanViewProps>
+}
+
+/** What a screen of the forecast draws from: the plan and its save state, and what was computed for it. */
+export interface PlanViewProps {
+  data: LoadedData
+  saved: SyncState
+  send(event: SyncEvent): void
+  planState: PlanState
+  view: ForecastView
+  search: SearchView
+  /** The current month, 'YYYY-MM'. */
+  month: string
+  onChange(update: (form: ForecastForm) => Partial<ForecastForm>): void
   onLogin(): void
 }
 
@@ -88,7 +104,7 @@ const PANELS = [
 
 type PanelId = (typeof PANELS)[number]['id']
 
-function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Omit<Props, 'load' | 'onLoaded'> & { data: LoadedData }) {
+function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin, screen: Screen }: Omit<Props, 'load' | 'onLoaded'> & { data: LoadedData }) {
   const { state: saved, send } = useSavedPlan(visible)
   const { form, generation } = saved
   // Read on every render: the tab stays mounted, and an app left open over a month end must not keep the old month.
@@ -153,6 +169,8 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
     setPanel(next)
     document.getElementById(`fc-key-${next}`)?.focus()
   }
+
+  if (Screen) return <Screen data={data} saved={saved} send={send} planState={planState} view={view} search={search} month={month} onChange={changeForm} onLogin={onLogin} />
 
   return (
     <div
@@ -275,41 +293,44 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin }: Om
   )
 }
 
+/** Why the plan on screen has no result of its own, or `null`. */
+export function forecastProblem(planState: PlanState, view: ForecastView) {
+  return view.error !== null ? (
+    <p className="forecast-read__problem" role="alert" data-testid="forecast-error">
+      <StatusIcon kind="critical" /> {view.error}
+    </p>
+  ) : view.failure ? (
+    <p className="forecast-read__problem" role="alert" data-testid="forecast-failure">
+      <StatusIcon kind="critical" /> {view.failure.message}
+    </p>
+  ) : planState.status === 'invalid' ? (
+    <p className="forecast-read__problem" role="alert" data-testid="forecast-invalid">
+      <StatusIcon kind="warning" /> {planState.message}
+    </p>
+  ) : planState.status === 'incomplete' ? (
+    <p className="read__none" data-testid="forecast-missing">
+      {`${planState.missing.join(', ')}을(를) 채우면 계산합니다.`}
+    </p>
+  ) : null
+}
+
+export const SUCCESS_HELP = [
+  '끝 나이가 되는 생일까지 매달 나갈 돈을 쓸 수 있는 자산과 소득으로 감당한 경로의 비율입니다.',
+  '95% 구간은 경로 수(5,000개)에서 오는 오차만 담습니다. 자료가 짧거나 가정이 틀려서 생기는 오차는 들어 있지 않습니다.',
+  '“기대수익률 −2%p” 값은 기대수익률 조정에서 2를 더 빼고(초단기 국채 SGOV 제외) 같은 경로로 다시 계산한 것입니다.',
+]
+
 function Readout({ planState, view, search, month }: { planState: PlanState; view: ForecastView; search: SearchView; month: string }) {
   const last = view.last
   // the figures and the chart's "지금" are of that month, which a phone on the results tab would not otherwise see
   const since = last && last.plan.asOf !== month ? `${last.plan.asOf} 말 기준 · ` : ''
-  const problem =
-    view.error !== null ? (
-      <p className="forecast-read__problem" role="alert" data-testid="forecast-error">
-        <StatusIcon kind="critical" /> {view.error}
-      </p>
-    ) : view.failure ? (
-      <p className="forecast-read__problem" role="alert" data-testid="forecast-failure">
-        <StatusIcon kind="critical" /> {view.failure.message}
-      </p>
-    ) : planState.status === 'invalid' ? (
-      <p className="forecast-read__problem" role="alert" data-testid="forecast-invalid">
-        <StatusIcon kind="warning" /> {planState.message}
-      </p>
-    ) : planState.status === 'incomplete' ? (
-      <p className="read__none" data-testid="forecast-missing">
-        {`${planState.missing.join(', ')}을(를) 채우면 계산합니다.`}
-      </p>
-    ) : null
+  const problem = forecastProblem(planState, view)
   return (
     <div className="read forecast-read" data-testid="forecast-readout" aria-live="polite">
       {last ? <EarliestAge search={search} stale={view.stale} /> : null}
       <div className="read__who">
         <span className="read__name">{last ? `${last.plan.retirementAge}세 은퇴 때 ` : ''}돈이 떨어지지 않을 확률</span>
-        <HelpTip
-          title="성공 확률"
-          paragraphs={[
-            '끝 나이가 되는 생일까지 매달 나갈 돈을 쓸 수 있는 자산과 소득으로 감당한 경로의 비율입니다.',
-            '95% 구간은 경로 수(5,000개)에서 오는 오차만 담습니다. 자료가 짧거나 가정이 틀려서 생기는 오차는 들어 있지 않습니다.',
-            '“기대수익률 −2%p” 값은 기대수익률 조정에서 2를 더 빼고(초단기 국채 SGOV 제외) 같은 경로로 다시 계산한 것입니다.',
-          ]}
-        />
+        <HelpTip title="성공 확률" paragraphs={SUCCESS_HELP} />
         {last ? (
           <span className="read__period" data-testid="forecast-period">
             {since}
@@ -345,7 +366,7 @@ function Readout({ planState, view, search, month }: { planState: PlanState; vie
 }
 
 /** What the screen has to say about reading the numbers (CONTRACT 10.19); these stay visible. */
-const LIMITS = [
+export const LIMITS = [
   '자료보다 나쁜 시장 환경은 만들지 못합니다. 30년이 넘는 경로에는 같은 달이 여러 번 나오고, 자료의 끝에서 처음으로 이어 뽑는 자리는 실제로 이어진 적이 없습니다.',
   '2000년대 초의 대체·합성 구간도 재료에 들어 있습니다. 2006년 이전 QLD는 합성이고 낙관적일 가능성이 높습니다.',
   '자료 기간의 평균 수익률과 원/달러의 평균 변화가 되풀이된다고 봅니다. 원화가 약해진 기간이면 그만큼 원화 수익률이 높게 나옵니다.',
@@ -360,12 +381,12 @@ const LIMITS = [
 ]
 
 /** The assumption in one figure (CONTRACT 10.19). Without a result to take it from, it is stated with its period. */
-const spyText = (material: { firstMonth: string; lastMonth: string } | null, annual: number | null): string =>
+export const spyText = (material: { firstMonth: string; lastMonth: string } | null, annual: number | null): string =>
   material && annual !== null
     ? `재료 기간(${material.firstMonth}~${material.lastMonth})의 SPY 성과(연 약 ${sharePct(annual, 1)}, 달러)가 되풀이된다고 가정하는 셈입니다.`
     : 'SPY의 2000-02~2026-11 성과(연 약 8.1%, 달러)가 되풀이된다고 가정하는 셈입니다.'
 
-const METHOD = [
+export const METHOD = [
   '분배금은 받은 자산에 곧바로 재투자하고, 돈이 모자라면 팔아 씁니다. 리밸런싱은 월말에만 합니다.',
   '데이터가 갱신되면 뽑는 달이 달라져 같은 입력의 결과도 조금 바뀝니다.',
 ]

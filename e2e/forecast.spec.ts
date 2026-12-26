@@ -5,11 +5,9 @@ import { expect, test, goTab } from './fixtures'
 import type { Page } from '@playwright/test'
 import { overflowOffenders } from './overflow'
 
+// Below 768 the forecast is the phone's (#162), which phone-lab-future.spec.ts checks; these are the wide screen's.
 const VIEWPORTS = [
-  { width: 320, height: 700 },
-  { width: 390, height: 844 },
-  { width: 507, height: 900 },
-  { width: 694, height: 900 },
+  { width: 768, height: 1024 },
   { width: 820, height: 1180 },
   { width: 1180, height: 820 },
   { width: 1440, height: 900 },
@@ -245,8 +243,8 @@ async function addEverything(page: Page): Promise<void> {
   await page.getByTestId('fc-expense-e2-to-mode').selectOption('retirement')
 }
 
-for (const viewport of [{ width: 320, height: 700 }, { width: 390, height: 844 }]) {
-  test(`adds, edits and deletes items on a ${viewport.width}px phone without overflow`, async ({ page }) => {
+for (const viewport of [{ width: 768, height: 1024 }]) {
+  test(`adds, edits and deletes items at ${viewport.width}px without overflow`, async ({ page }) => {
     await page.setViewportSize(viewport)
     await openForecast(page)
     await fillPlan(page)
@@ -308,8 +306,7 @@ for (const viewport of VIEWPORTS) {
     await fillPlan(page)
     await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
     const nav = page.getByTestId('nav')
-    // A phone has the three tabs of its bar (#157).
-    await expect(nav.locator('ul .tab__label')).toHaveCount(viewport.width < 768 ? 3 : 6)
+    await expect(nav.locator('ul .tab__label')).toHaveCount(6)
     const clipped = await nav.locator('ul .tab__label').evaluateAll((labels) =>
       labels.filter((el) => {
         const box = el.getBoundingClientRect()
@@ -340,8 +337,8 @@ for (const viewport of VIEWPORTS) {
 
 const earliest = (page: Page) => page.getByTestId('forecast-earliest')
 
-for (const viewport of [{ width: 320, height: 700 }, { width: 390, height: 844 }]) {
-  test(`adds, compares and deletes scenarios on a ${viewport.width}px phone`, async ({ page }) => {
+for (const viewport of [{ width: 768, height: 1024 }]) {
+  test(`adds, compares and deletes scenarios at ${viewport.width}px`, async ({ page }) => {
     test.setTimeout(180_000)
     await page.setViewportSize(viewport)
     await openForecast(page)
@@ -393,8 +390,8 @@ for (const viewport of [{ width: 320, height: 700 }, { width: 390, height: 844 }
   })
 }
 
-for (const viewport of [{ width: 320, height: 700 }, { width: 390, height: 844 }]) {
-  test(`enters homes, says when a purchase cannot be paid for and compares other homes on a ${viewport.width}px phone`, async ({ page }) => {
+for (const viewport of [{ width: 768, height: 1024 }]) {
+  test(`enters homes, says when a purchase cannot be paid for and compares other homes at ${viewport.width}px`, async ({ page }) => {
     test.setTimeout(180_000)
     await page.setViewportSize(viewport)
     await openForecast(page)
@@ -671,8 +668,8 @@ const amountAxis = (page: Page) =>
     return { count: ys.length, gap: Math.min(Infinity, ...ys.slice(1).map((y, i) => y - ys[i]!)) }
   })
 
-test('keeps the amounts of the value axis apart on a short 320px phone, and leaves room for the inputs', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 700 })
+test('keeps the amounts of the value axis apart on a short 768px screen, and leaves room for the inputs', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 700 })
   await recordCanvasText(page)
   await openForecast(page)
   await fillPlan(page)
@@ -695,7 +692,7 @@ test('keeps the amounts of the value axis apart on a short 320px phone, and leav
 const pastItsBox = (page: Page, panel: string) =>
   page.getByTestId(panel).locator('.scroll-x').evaluate((box) => box.scrollWidth - box.clientWidth)
 
-for (const viewport of [VIEWPORTS[0], VIEWPORTS[1], VIEWPORTS[6]]) {
+for (const viewport of [VIEWPORTS[0], VIEWPORTS[3]]) {
   test(`shows the next twelve months and the years without scrolling sideways at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport)
     await openForecast(page)
@@ -721,7 +718,7 @@ for (const viewport of [VIEWPORTS[0], VIEWPORTS[1], VIEWPORTS[6]]) {
     expect(await years.locator('tbody tr').count()).toBeGreaterThan(55)
     for (const panel of ['forecast-next12', 'forecast-years']) expect(await pastItsBox(page, panel), panel).toBeLessThanOrEqual(1)
     expect(await overflowOffenders(page), 'cash flow').toEqual([])
-    // On a phone the unit switch is on the display, which the result panel folds away.
+    // Where the panels are tabs the unit switch is on the display, which the result panel folds away.
     const input = page.locator('#fc-key-input')
     if (await input.isVisible()) await input.click()
     await page.getByTestId('forecast-unit').getByRole('radio', { name: '명목' }).check({ force: true })

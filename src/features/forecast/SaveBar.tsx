@@ -13,11 +13,13 @@ interface Props {
   state: SyncState
   send(event: SyncEvent): void
   onLogin(): void
+  /** Without its own heading and the file buttons: the phone's sheet (#162) has a title, and plan files are for iPad and Mac. */
+  bare?: boolean
 }
 
 type Imported = Extract<ReadOutcome, { kind: 'form' }>
 
-export function SaveBar({ state, send, onLogin }: Props) {
+export function SaveBar({ state, send, onLogin, bare = false }: Props) {
   // the version the delete question was asked about; it is withdrawn when that version is not the one any more
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null)
   const [imported, setImported] = useState<Imported | null>(null)
@@ -55,7 +57,7 @@ export function SaveBar({ state, send, onLogin }: Props) {
 
   return (
     <section className="plate panel forecast-save" aria-label="저장" data-testid="forecast-save" data-state={current.key}>
-      <h2 className="panel__title">저장</h2>
+      {bare ? null : <h2 className="panel__title">저장</h2>}
       <p className="forecast-save__status" role="status" data-testid="forecast-save-status">
         {current.tone === 'warning' || current.tone === 'critical' ? <StatusIcon kind={current.tone} /> : null} {current.text}
       </p>
@@ -116,13 +118,17 @@ export function SaveBar({ state, send, onLogin }: Props) {
             저장본 지우기
           </button>
         ) : null}
-        <button type="button" className="btn btn--quiet" data-testid="fc-export" onClick={exportFile}>
-          파일로 내보내기
-        </button>
-        <label className="btn btn--quiet forecast-save__file">
-          파일에서 가져오기
-          <input type="file" accept="application/json,.json" className="visually-hidden" data-testid="fc-import" onChange={(e) => void importFile(e)} />
-        </label>
+        {bare ? null : (
+          <>
+            <button type="button" className="btn btn--quiet" data-testid="fc-export" onClick={exportFile}>
+              파일로 내보내기
+            </button>
+            <label className="btn btn--quiet forecast-save__file">
+              파일에서 가져오기
+              <input type="file" accept="application/json,.json" className="visually-hidden" data-testid="fc-import" onChange={(e) => void importFile(e)} />
+            </label>
+          </>
+        )}
       </div>
 
       {confirming ? (
