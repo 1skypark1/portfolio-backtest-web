@@ -8,16 +8,44 @@ import { ChartFrame, type ChartTable } from '../../components/charts/ChartFrame'
 import { FULL_RANGE } from '../../components/charts/chartZoneText'
 import { chartIndices, rangeToIndices } from '../../components/charts/dataZones'
 import { NARROW_QUERY, PeriodShortcuts, hasPeriodButtons, useChartZoom, useMediaQuery } from '../../components/charts/zoneControls'
+import { TrendChart } from '../../components/charts/TrendChart'
 import { useTheme } from '../../lib/theme'
 import type { MarketSeries } from '../../lib/market'
-import { axisBounds, isRateSeries, levelText, tableRows } from './marketChartData'
+import { periodDays, type ChartPeriod } from './periodCloses'
+import { axisBounds, axisUnit, isRateSeries, levelText, tableRows } from './marketChartData'
 
 interface TooltipPoint {
   value: [number, number]
   color: string
 }
 
-export function MarketChart({ series, phone }: { series: MarketSeries; /** The phone's line is ink, as its other charts draw theirs. */ phone?: boolean }) {
+interface MarketChartProps {
+  series: MarketSeries
+  phone?: boolean
+  /** The phone's chart takes its period from its caller, and has no zoom, image or table of its own. */
+  period?: ChartPeriod
+}
+
+export function MarketChart({ series, phone, period = 'ALL' }: MarketChartProps) {
+  return phone ? <PhoneMarketChart series={series} period={period} /> : <WideMarketChart series={series} />
+}
+
+function PhoneMarketChart({ series, period }: { series: MarketSeries; period: ChartPeriod }) {
+  const rate = isRateSeries(series)
+  const { dates, levels } = useMemo(() => periodDays(series, period), [series, period])
+  const read = (i: number): string => levelText(levels[i]!, rate)
+  return (
+    <div data-testid="market-detail-chart">
+      {dates.length < 2 ? (
+        <p className="acct-muted">그릴 종가가 모자랍니다(2개 미만).</p>
+      ) : (
+        <TrendChart testId="market-trend" label={`${series.name} 종가 그래프에서 날짜 고르기`} unit={axisUnit(series)} dates={dates} values={levels} value={read} />
+      )}
+    </div>
+  )
+}
+
+function WideMarketChart({ series }: { series: MarketSeries }) {
   const { chartTheme: theme } = useTheme()
   const narrow = useMediaQuery(NARROW_QUERY)
   const rate = isRateSeries(series)
@@ -32,7 +60,7 @@ export function MarketChart({ series, phone }: { series: MarketSeries; /** The p
     const indices = chartIndices(dates.length, [levels], view)
     const range = zoom.read()
     const { min, max } = axisBounds([levels.subarray(view.from, view.to + 1)])
-    const color = phone ? theme.text : theme.series[0]!
+    const color = theme.series[0]!
     return {
       ...base,
       grid: { left: 8, right: 16, top: 16, bottom: 34, containLabel: true },
@@ -73,7 +101,7 @@ export function MarketChart({ series, phone }: { series: MarketSeries; /** The p
     }
     // `zoom.version` and `zoom.settled` are the signals to re-read the zoom position.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [series, dates, levels, rate, theme, phone, zoom.version, zoom.settled])
+  }, [series, dates, levels, rate, theme, zoom.version, zoom.settled])
 
   const table = useMemo<ChartTable>(() => ({ columns: ['날짜', rate ? '금리(%)' : `종가(${series.currency})`], rows: tableRows(dates, series.levels, rate) }), [dates, series.levels, series.currency, rate])
 

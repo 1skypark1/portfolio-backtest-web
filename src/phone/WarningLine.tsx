@@ -1,32 +1,12 @@
 // One line over every tab but home when something needs a look; pressing it goes home. It takes no room otherwise.
 
-import { useEffect, useSyncExternalStore } from 'react'
-import { httpGateway } from '../api/gateway'
-import { WARNING_TEXT, applyRead, knownWarnings, readWarnings, subscribeWarnings, warningsMark } from './warnings'
+import { useSyncExternalStore } from 'react'
+import { WARNING_TEXT, knownWarnings, subscribeWarnings } from './warnings'
 import './warning.css'
 
-/** `screen` names the tab showing: the account is read again when it changes and when the app comes back to the front. */
-export function WarningLine({ screen, onOpenHome }: { screen: string; onOpenHome(): void }) {
+/** It reads nothing itself: the session behind 내 메뉴 does (useMenuSession.ts), and the home and a halt say what they saw. */
+export function WarningLine({ onOpenHome }: { onOpenHome(): void }) {
   const warnings = useSyncExternalStore(subscribeWarnings, knownWarnings, knownWarnings)
-
-  useEffect(() => {
-    let latest: AbortController | null = null
-    const read = (): void => {
-      if (document.visibilityState === 'hidden') return
-      latest?.abort()
-      const mine = (latest = new AbortController())
-      const mark = warningsMark()
-      void readWarnings(httpGateway, mine.signal, knownWarnings()).then((next) => {
-        if (!mine.signal.aborted) applyRead(mark, next)
-      })
-    }
-    read()
-    document.addEventListener('visibilitychange', read)
-    return () => {
-      latest?.abort()
-      document.removeEventListener('visibilitychange', read)
-    }
-  }, [screen])
 
   if (warnings.length === 0) return null
   return (

@@ -7,7 +7,7 @@
 // Keep it mounted and switch `open`: a sheet removed while open cannot give the focus back.
 
 import { useEffect, useId, type ReactNode } from 'react'
-import { useSheetDialog } from './useSheetDialog'
+import { showSheet, useSheetDialog } from './useSheetDialog'
 
 interface Props {
   open: boolean
@@ -27,7 +27,7 @@ export function Sheet({ open, onClose, title, children, testId, className = 'set
   useEffect(() => {
     const dialog = node.current
     if (!dialog) return
-    if (open && !dialog.open) dialog.showModal()
+    if (open && !dialog.open) showSheet(dialog)
     if (!open && dialog.open) dialog.close()
   }, [open, node])
 

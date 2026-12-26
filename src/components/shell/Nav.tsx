@@ -1,8 +1,8 @@
 // The tabs come from src/router/tabs.ts (one list for the router and this navigation); this file adds their icons.
 
 import type { ReactNode } from 'react'
-import { TAB_DEFS, phoneTabOf, type TabId } from '../../router/tabs'
-import { ForecastIcon, GearIcon, HomeIcon, LabIcon, LogIcon, MarketIcon, RebalanceIcon, HomeSolidIcon, LabSolidIcon, MarketSolidIcon } from './icons'
+import { TAB_DEFS, phoneLabelOf, phoneTabOf, type TabId } from '../../router/tabs'
+import { ForecastIcon, GearIcon, HomeIcon, LabIcon, LogIcon, MarketIcon, RebalanceIcon, HomeSolidIcon, BacktestSolidIcon, ForecastSolidIcon, MarketSolidIcon } from './icons'
 
 export type { TabId }
 
@@ -16,7 +16,7 @@ export interface TabInfo {
 
 const ICONS: Record<TabId, ReactNode> = { home: <HomeIcon />, market: <MarketIcon />, rebalance: <RebalanceIcon />, lab: <LabIcon />, forecast: <ForecastIcon />, log: <LogIcon /> }
 
-const PHONE_ICONS: Partial<Record<TabId, ReactNode>> = { home: <HomeSolidIcon />, market: <MarketSolidIcon />, lab: <LabSolidIcon /> }
+const PHONE_ICONS: Partial<Record<TabId, ReactNode>> = { home: <HomeSolidIcon />, market: <MarketSolidIcon />, lab: <BacktestSolidIcon />, forecast: <ForecastSolidIcon /> }
 
 export const TABS: readonly TabInfo[] = TAB_DEFS.map((t) => ({ ...t, icon: ICONS[t.id] }))
 
@@ -47,7 +47,7 @@ export function Nav({ tab, onSelect, onOpenSettings, phone }: NavProps) {
               onClick={() => onSelect(t.id)}
             >
               {(phone ? PHONE_ICONS[t.id] : undefined) ?? t.icon}
-              <span className="tab__label">{t.label}</span>
+              <span className="tab__label">{phone ? phoneLabelOf(t.id) : t.label}</span>
             </button>
           </li>
         ))}

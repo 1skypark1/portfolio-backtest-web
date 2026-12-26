@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from pipeline.fetch import merge_etf_tail
-from pipeline.io_utils import read_raw
+from pipeline.io_utils import read_raw, write_raw
 from pipeline.normalize import align_etf, apply_supplement, with_total_returns
 from pipeline.nyse_calendar import is_session, last_complete_session, nyse_holidays, sessions
 from pipeline.run import run_update
@@ -148,6 +148,28 @@ def test_merge_detects_split_dividend_and_return_changes():
     restated = bars(days, [100, 101, 103, 104])
     assert merge_etf_tail(cached, restated)[1]
     assert merge_etf_tail(cached, bars(["2024-01-11"], [103]))[1]  # last stored day is missing from the window
+
+
+def test_merge_notices_a_stored_hole_that_the_source_filled_even_on_a_flat_day():
+    # SGOV 2026-12-22: Yahoo served the day late and the close had not moved, so the return of 12-23 stayed the same (#173).
+    days = ["2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24"]
+    full = bars(days, [100.29, 100.30, 100.30, 100.33, 100.37])
+    holed = bars([days[0], days[1], days[3]], [100.29, 100.30, 100.33])
+    _, reasons = merge_etf_tail(holed, full)
+    assert len(reasons) == 1 and "2026-12-22" in reasons[0]
+    # A hole the source still has is no change, or every run would refetch the series.
+    still = full[full["date"] != days[2]].reset_index(drop=True)
+    merged, reasons = merge_etf_tail(holed, still)
+    assert reasons == [] and merged["date"].tolist() == [days[0], days[1], days[3], days[4]]
+
+
+def test_an_incremental_run_heals_a_hole_the_source_filled(project):
+    raw, meta = read_raw(project.raw_dir, "yahoo", "SGOV")
+    day = raw["date"].iloc[-4]
+    write_raw(project.raw_dir, "yahoo", "SGOV", raw[raw["date"] != day].reset_index(drop=True), meta)
+    later = dt.datetime(2021, 2, 2, 22, 0, tzinfo=UTC)
+    assert run_update("incremental", root=project.root, adapters=fake_adapters(FakeMarket(last_bar="2021-02-02")), now=later, log=quiet) == 0
+    assert day in set(read_raw(project.raw_dir, "yahoo", "SGOV")[0]["date"])
 
 
 def test_supplement_adds_only_what_yahoo_lacks():
