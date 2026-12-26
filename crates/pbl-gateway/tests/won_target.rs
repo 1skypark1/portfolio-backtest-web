@@ -24,6 +24,13 @@ fn won_target() -> Target {
     t
 }
 
+/// These tests move the clock by days; the broker client's own clock does not move, so the token must outlive that.
+fn long_token() -> Scenario {
+    let mut s = Scenario::baseline_fixed(T0);
+    s.token_ttl_sec = 100_000_000;
+    s
+}
+
 fn korean_holding(h: &Harness) {
     h.ctl.set_holding("005930", 3, "60000");
     h.ctl.set_quote("005930", "70000", QuoteTime::Now);
@@ -87,7 +94,7 @@ fn record_target(h: &Harness, target: Target) {
 }
 
 async fn old_ledger(target: Target) -> Harness {
-    let h = start(Scenario::baseline_fixed(T0)).await;
+    let h = start(long_token()).await;
     korean_holding(&h);
     record_target(&h, target);
     let h = h.restart();
@@ -97,7 +104,7 @@ async fn old_ledger(target: Target) -> Harness {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_target_with_a_korean_symbol_is_refused_and_nothing_is_written() {
-    let h = start(Scenario::baseline_fixed(T0)).await;
+    let h = start(long_token()).await;
     let before = h.events().len();
     let refusal = h.gw.propose_target(won_target()).unwrap_err();
     assert_eq!(refusal.code, Some(Code::ConfigInvalid));
@@ -202,6 +209,9 @@ async fn a_valid_target_replaces_a_recorded_korean_one_and_the_holding_does_not_
     h.check(CheckKind::Regular).await;
     let at = h.gw.propose_target(target_3()).unwrap();
     to_the_monday_after(&h, at);
+    // this check read the closes of the old target's symbols, and QQQ is not one of them
+    let r = h.check(CheckKind::Regular).await;
+    assert_eq!(r.codes, [Code::SnapshotInconsistent], "{r:?}");
     let r = h.check(CheckKind::Regular).await;
     assert!(!r.codes.contains(&Code::ConfigInvalid), "{r:?}");
     assert!(h.count("PLAN_PROPOSED") > 0, "{r:?}");
@@ -211,7 +221,7 @@ async fn a_valid_target_replaces_a_recorded_korean_one_and_the_holding_does_not_
 #[tokio::test(flavor = "multi_thread")]
 async fn a_recorded_korean_change_that_waits_becomes_valid_and_blocks_or_can_be_cancelled() {
     for cancel in [false, true] {
-        let h = start(Scenario::baseline_fixed(T0)).await;
+        let h = start(long_token()).await;
         korean_holding(&h);
         h.gw.propose_target(target_3()).unwrap();
         let effective_at = record_pending(&h, won_target());
