@@ -6,7 +6,7 @@
 //! and the ledger takes an earlier time for a clock that ran back (L6).
 
 use crate::broker::ReadFail;
-use crate::core::Core;
+use crate::core::{CommitError, Core};
 use crate::engine::{CheckReport, Gateway};
 use crate::judgment::{ack_window, note_listed_fill};
 use crate::schedule::CheckKind;
@@ -63,12 +63,19 @@ fn refuse<T>(code: Option<Code>, reason: &'static str) -> Result<T, Refusal> {
 /// Commits one owner action's events, in order, in one ledger transaction (section 8.11 L3): all of them are recorded or none.
 /// A failed write is refused with `LEDGER_WRITE_FAILED`, the memory halt [`Core::commit_all`] raised; when only the anchor
 /// write failed the whole list is committed and folded anyway, and the refusal still tells the owner the write failed.
+/// A resume whose halts could not be kept for the next start is refused without a write and without a halt of its own.
 fn commit_action(core: &mut Core, now: Millis, events: &[Event]) -> Result<(), Refusal> {
     core.commit_all(now, events)
         .map(|_| ())
-        .map_err(|_| Refusal {
-            code: Some(Code::LedgerWriteFailed),
-            reason: "ledger-write-failed",
+        .map_err(|e| match e {
+            CommitError::HaltsNotKept => Refusal {
+                code: None,
+                reason: "halts-file-write-failed",
+            },
+            CommitError::Failed(_) | CommitError::Encode => Refusal {
+                code: Some(Code::LedgerWriteFailed),
+                reason: "ledger-write-failed",
+            },
         })
 }
 

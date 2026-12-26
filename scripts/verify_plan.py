@@ -150,6 +150,9 @@ def gates(case: dict) -> set[str]:
     snap, cfg, st = case["snapshot"], case["config"], case["state"]
     now = ts(cfg["now"])
     out: set[str] = set()
+    if any(ch.isdigit() for a in case["target"]["assets"] for ch in a["symbol"]):
+        # T1, P2: a KRX code has a digit in it, a US ticker has none; no other block code is judged
+        return {"CONFIG_INVALID"} | ({"OWNER_HALT"} if st.get("halted") else set())
     slip = cfg["slipBp"]
     reserve = cfg.get("feeReserveUsd", "0")
     if not isinstance(slip, int) or isinstance(slip, bool) or not 0 <= slip <= 1000 \
@@ -886,6 +889,19 @@ def build_cases() -> list[dict]:
     gate("block_slip_out_of_range", lambda g: g["config"].update(slipBp=1001), ["CONFIG_INVALID"], "P8: slipBp must be 0..1000.")
     gate("block_fee_reserve_negative", lambda g: g["config"].update(feeReserveUsd="-1"), ["CONFIG_INVALID"],
          "P8: feeReserveUsd must be a decimal >= 0.")
+
+    def korean_symbol(g):
+        g["target"]["assets"][0]["symbol"] = "005930"
+        for key in ("holdings", "quotes", "prevClose"):
+            g["snapshot"][key][0]["symbol"] = "005930"
+    gate("block_korean_symbol_in_target", korean_symbol, ["CONFIG_INVALID"],
+         "T1, P2: 005930 is a KRX code, so the target gives no plan. Everything else about the case is fresh.")
+
+    def korean_symbol_stale(g):
+        korean_symbol(g)
+        g["snapshot"]["quotes"][0]["quoteAt"] = "2026-03-10T06:30:00.000Z"
+    gate("block_korean_symbol_stale_quote", korean_symbol_stale, ["CONFIG_INVALID"],
+         "P2: the Korean quote is from the Korean close; STALE_QUOTE is not judged beside CONFIG_INVALID.")
 
     # P10 check cases: unfunded base data (T0 = 10000, P6 = 500) -------------------------------------------------
     def chk(name, legs, funded, expected, why, mutate=None):

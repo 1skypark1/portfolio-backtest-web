@@ -402,7 +402,8 @@ pub fn plans_current(gw: &Gateway) -> Value {
     }})
 }
 
-/// `GET /contribution?usd=`: what P4's contribution sizing would buy with that amount, from the last observation.
+/// `GET /contribution?usd=`: what P4's contribution sizing would buy with that amount, from the last observation. `invalid_target`
+/// when the target in effect is one that no plan is made for (T1).
 pub fn contribution(gw: &Gateway, usd: &str) -> Result<Value, &'static str> {
     let amount = Decimal::parse(usd).map_err(|_| "invalid_amount")?;
     if amount.micros() <= 0 || amount.micros() > 1_000_000_000 * 1_000_000 {
@@ -418,6 +419,9 @@ pub fn contribution(gw: &Gateway, usd: &str) -> Result<Value, &'static str> {
     };
     if core.is_halted() {
         return Ok(contribution_empty(usd, Some(snap.taken_at), amount));
+    }
+    if target.has_won_symbol() {
+        return Err("invalid_target");
     }
     let observed_at = snap.taken_at;
     let mut snap = snap;
