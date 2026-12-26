@@ -189,8 +189,8 @@ test.describe('the 시장 요약', () => {
     await expect(summary).toBeVisible()
     expect((await summary.boundingBox())!.y).toBeLessThan((await page.getByTestId('market-table').boundingBox())!.y)
     await expect(page.getByTestId('market-period-1M')).toHaveAttribute('aria-checked', 'true')
-    await expect(page.getByTestId('market-summary-block-price')).toContainText('가격 · 1M 높은 순')
-    await expect(page.getByTestId('market-summary-block-rate')).toContainText('금리 · 1M 높은 순')
+    await expect(page.getByTestId('market-summary-block-price')).toContainText('가격 · 1개월 높은 순')
+    await expect(page.getByTestId('market-summary-block-rate')).toContainText('금리 · 1개월 높은 순')
     expect(await page.getByTestId('market-summary-block-rate').locator('[data-testid^="market-summary-row-"]').count()).toBe(1)
     await expect(page.getByTestId('market-summary-row-UST10Y')).toContainText('bp')
   })
@@ -198,8 +198,8 @@ test.describe('the 시장 요약', () => {
   test('writes each asset\'s number as the table does, for every period', async ({ page }) => {
     await page.goto('/#/market')
     await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
-    for (const label of ['1일', '1주', '1개월', '3개월', '올해', '1년']) {
-      await page.getByTestId(`market-period-${label}`).click()
+    for (const [period, label] of [['1D', '1일'], ['1W', '1주'], ['1M', '1개월'], ['3M', '3개월'], ['YTD', '올해'], ['1Y', '1년']]) {
+      await page.getByTestId(`market-period-${period}`).click()
       for (const id of await tableRows(page)) {
         const inSummary = (await page.getByTestId(`market-summary-value-${id}`).textContent())!.trim()
         const inTable = (await page.getByTestId(`market-row-${id}`).locator(`td[data-label="${label}"]`).textContent())!.trim()
@@ -221,7 +221,7 @@ test.describe('the 시장 요약', () => {
     expect((await tableRows(page)).filter((id) => id !== 'UST10Y')).toEqual(priceRows)
     // A header press changes the table only: the chip stays where it was.
     await page.getByTestId('market-sort-change3m').click()
-    await expect(page.getByTestId('market-table-order')).toHaveText('3M 높은 순')
+    await expect(page.getByTestId('market-table-order')).toHaveText('3개월 높은 순')
     await expect(page.getByTestId('market-period-YTD')).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByTestId('market-summary-block-price')).toContainText('가격 · 올해 높은 순')
     // The arrow keys move the chip.
@@ -326,10 +326,10 @@ test.describe('the 시장 요약', () => {
     expect(await color(page.getByTestId('market-summary-value-DASHP'))).not.toBe(await token('--flat'))
     // The numbers of a 금리 자산 (UST10Y) and a failed check (REVV) keep their ink, with a value to show.
     expect(await color(page.getByTestId('market-summary-value-UST10Y'))).toBe(await token('--ink'))
-    expect(await color(cell('UST10Y', '1M'))).toBe(await token('--ink'))
+    expect(await color(cell('UST10Y', '1개월'))).toBe(await token('--ink'))
     expect(await color(page.getByTestId('market-summary-value-REVV'))).toBe(await token('--ink-2'))
-    expect(await color(cell('REVV', '1M'))).toBe(await token('--ink-2'))
-    await expect(cell('REVV', '1M')).not.toHaveText('—')
+    expect(await color(cell('REVV', '1개월'))).toBe(await token('--ink-2'))
+    await expect(cell('REVV', '1개월')).not.toHaveText('—')
   })
 
   test('names the 기준일 and how many assets are on another date; the count by date is behind the "?"', async ({ page }) => {
@@ -403,7 +403,7 @@ test.describe('the "?" explanations', () => {
   test('the table\'s "?" holds the caption, and the heading says the order', async ({ page }) => {
     await page.goto('/#/market')
     await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
-    await expect(page.getByTestId('market-table-order')).toHaveText('1M 높은 순')
+    await expect(page.getByTestId('market-table-order')).toHaveText('1개월 높은 순')
     await page.getByRole('button', { name: '자산별 표 설명' }).click()
     await expect(page.getByRole('dialog', { name: '자산별 표' })).toContainText('열 머리를 누르면')
   })
