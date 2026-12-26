@@ -15,7 +15,8 @@ PAIR_ANY_AMOUNT_DAYS = 3
 PAIR_WINDOW_DAYS = 10
 PAIR_AMOUNT_TOLERANCE = 0.25
 CORRECTION_MATCH_DAYS = 5
-CORRECTION_AMOUNT_TOLERANCE = 0.05
+CORRECTION_AMOUNT_TOLERANCE = 0.02  # below the smallest part of a correction (VDIGX 2026: income is 3.6%), so a partial record is a conflict
+CORRECTION_PENDING_DAYS = 10  # how far past the source's last row an add may wait; further off is a mistyped date
 
 
 def date_array(dates) -> np.ndarray:
@@ -98,6 +99,8 @@ def apply_corrections(raw: pd.DataFrame, corrections: list[dict] | None, shares_
 
     Each result carries a status: applied, or one that says the correction no longer fits the source.
     superseded: Yahoo now records the event, so nothing is added. stale or conflict: validation fails until reviewed.
+    pending: an add for a day up to CORRECTION_PENDING_DAYS after the source's last row, so nothing is added yet; the run
+    that brings the day applies it.
     An amount is per share as of sharesAsOf (the entry's own, else shares_as_of), so a later split converts it (CONTRACT 3).
     """
     df = raw.reset_index(drop=True).copy()
@@ -112,7 +115,11 @@ def apply_corrections(raw: pd.DataFrame, corrections: list[dict] | None, shares_
         amount = float(fix["amount"]) / splits_after(df, fix.get("sharesAsOf", shares_as_of))
         i = positions.get(day)
         result = {**fix, "status": "applied"}
-        if i is None or i == 0:
+        ahead = (pd.Timestamp(day) - days.iloc[-1]).days if len(df) else 0
+        if action == "add" and 0 < ahead <= CORRECTION_PENDING_DAYS:
+            result["status"] = "pending"
+            result["statusDetail"] = f"원본이 {df['date'].iloc[-1]}까지라 아직 더하지 않음"
+        elif i is None or i == 0:
             result["status"] = "stale"
             result["statusDetail"] = "해당 거래일 행 없음"
         elif action == "remove":

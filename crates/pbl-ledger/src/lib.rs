@@ -18,6 +18,9 @@ use std::path::{Path, PathBuf};
 
 pub const LEDGER_FILE: &str = "ledger.db";
 pub const ANCHOR_FILE: &str = "ledger.anchor";
+/// The gateway's halts that this ledger refused (L3). The gateway reads and writes it; here it only belongs to the ledger it lies
+/// beside: `init` does not start a new ledger under it and `init_recover` archives it with the old one (L8).
+pub const HELD_HALTS_FILE: &str = "ledger.halts";
 const ANCHOR_TMP: &str = "ledger.anchor.tmp";
 const HASH_DOMAIN: &[u8] = b"pbl/ledger/v1";
 const ANCHOR_MAGIC: &str = "pbl-ledger-anchor v1";
@@ -604,7 +607,7 @@ impl Ledger {
     }
 
     /// Create a brand-new ledger holding only `GENESIS` (L8: the owner's `pbl ledger init`, never implicit).
-    /// Refuses if the ledger file or an anchor already exists. `genesis_payload` is the caller's JCS bytes.
+    /// Refuses if the ledger file, an anchor or held halts already exist. `genesis_payload` is the caller's JCS bytes.
     pub fn init(
         dir: &Path,
         now_ms: i64,
@@ -620,6 +623,8 @@ impl Ledger {
             dir.join(ANCHOR_FILE),
             dir.join(format!("{LEDGER_FILE}-wal")),
             dir.join(format!("{LEDGER_FILE}-shm")),
+            // the old ledger's halts must not halt the new one, nor be dropped without a word
+            dir.join(HELD_HALTS_FILE),
         ] {
             if fs::symlink_metadata(&p).is_ok() {
                 return Err(LedgerError::AlreadyExists(p));
@@ -668,8 +673,8 @@ impl Ledger {
         })
     }
 
-    /// `pbl ledger init --recover`: keep the old ledger (and its anchor and WAL files) under a `.broken-<ts>` name, read-only,
-    /// never deleted, then create a new ledger. The gateway must be stopped. The caller sets `recovered=true` in the payload.
+    /// `pbl ledger init --recover`: keep the old ledger (and its anchor, WAL and held-halts files) under a `.broken-<ts>` name,
+    /// read-only, never deleted, then create a new ledger. The gateway must be stopped. The caller sets `recovered=true` in the payload.
     pub fn init_recover(
         dir: &Path,
         now_ms: i64,
@@ -695,12 +700,16 @@ impl Ledger {
                 ANCHOR_FILE.to_string(),
                 format!("ledger.broken-{stamp}.anchor"),
             ),
+            (
+                HELD_HALTS_FILE.to_string(),
+                format!("ledger.broken-{stamp}.halts"),
+            ),
         ]
         .into_iter()
         .map(|(a, b)| (dir.join(a), dir.join(b)))
         .filter(|(a, _)| fs::symlink_metadata(a).is_ok())
         .collect();
-        // Whatever subset of {db, wal, shm, anchor} survived is archived; an orphan anchor (ledger lost) is a valid case.
+        // Whatever subset of {db, wal, shm, anchor, halts} survived is archived; an orphan anchor (ledger lost) is a valid case.
         if moves.is_empty() {
             return Err(LedgerError::Missing);
         }
