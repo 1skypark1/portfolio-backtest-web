@@ -5,7 +5,7 @@
 
 import { useEffect, useRef } from 'react'
 import { HASH_KEY } from '../state/config'
-import { DEFAULT_TAB, TAB_IDS, type TabId } from './tabs'
+import { DEFAULT_TAB, PHONE_DEFAULT_TAB, TAB_IDS, type TabId } from './tabs'
 
 export interface Route {
   /** The tab the path names, or null when it names none. */
@@ -72,13 +72,15 @@ export function startRouter(handlers: RouterHandlers): () => void {
   const read = (): void => {
     const route = routeFromHash(location.hash)
     const bare = handlers.defaultTab?.() ?? DEFAULT_TAB
+    // A link with no tab path leaves the screen where it is, so the address keeps naming that screen. A phone, where the
+    // bare address is home and a configuration is not to be seen there, goes to the lab for it (#161).
+    const forLab = route.share !== null && route.tab === null && bare === PHONE_DEFAULT_TAB
     if (route.share !== null) {
       handlers.onShare(route.share)
-      // A link with no tab path leaves the screen where it is, so the address keeps naming that screen.
-      const keep = route.tab ?? (current === bare ? null : current)
+      const keep = route.tab ?? (forLab ? DEFAULT_TAB : current === bare ? null : current)
       replaceAddress(keep)
     }
-    const tab = route.tab ?? (route.empty ? bare : null)
+    const tab = route.tab ?? (route.empty ? bare : forLab ? DEFAULT_TAB : null)
     if (tab !== null) {
       current = tab
       handlers.onTab(tab)

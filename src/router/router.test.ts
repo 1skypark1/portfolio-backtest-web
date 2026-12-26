@@ -173,4 +173,27 @@ describe('the phone (#157)', () => {
     listeners.forEach((f) => f())
     expect(loc.hash).toBe('#/lab')
   })
+
+  it('opens the lab for a share link with no tab path, from whichever screen is showing (#161)', () => {
+    const listeners: Array<() => void> = []
+    const loc = { hash: '', pathname: '/', search: '' }
+    vi.stubGlobal('location', loc)
+    vi.stubGlobal('history', { replaceState: (_s: unknown, _t: string, url: string) => (loc.hash = url.includes('#') ? url.slice(url.indexOf('#')) : '') })
+    vi.stubGlobal('window', { addEventListener: (_: string, fn: () => void) => listeners.push(fn), removeEventListener: () => {} })
+    const tabs: string[] = []
+    startRouter({ onTab: (t) => tabs.push(t), onShare: () => {}, defaultTab: () => PHONE_DEFAULT_TAB })
+    for (const from of ['', '#/market', '#/forecast']) {
+      loc.hash = from
+      listeners.forEach((f) => f())
+      loc.hash = share
+      listeners.forEach((f) => f())
+      expect(tabs.at(-1), `from ${from || 'home'}`).toBe('lab')
+      expect(loc.hash, `from ${from || 'home'}`).toBe('#/lab')
+    }
+    // A link that names a tab stays on the tab it names, on a phone as elsewhere.
+    loc.hash = `#/market?config=${body}`
+    listeners.forEach((f) => f())
+    expect(tabs.at(-1)).toBe('market')
+    expect(loc.hash).toBe('#/market')
+  })
 })
