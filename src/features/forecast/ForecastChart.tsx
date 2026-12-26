@@ -3,7 +3,7 @@
 // The vertical axis is log or linear like the lab's growth chart. A log axis has no zero, so where values sit under it the
 // shades are cut at its bottom, lines are left out, and the screen says so.
 
-import { memo, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import type { EChartsOption } from 'echarts'
 import { baseOption, crosshair, tooltipRows, valueAxisStyle, timeAxisStyle } from '../../components/charts/chartBase'
 import { valueScale } from '../../components/charts/axisTicks'
@@ -26,8 +26,10 @@ interface Props {
   unit: Unit
   theme: ChartTheme
   emptyMessage: string | null
-  /** The phone's look: the middle and the lower edge, one band and the retirement age marked (phone-v2.html). */
-  /** `notice` is said in the place of the reading, over the plot. */
+  /**
+   * The phone's look: the middle and the lower edge, one band and the retirement age marked (phone-v2.html). `notice` is
+   * said over the plot, in the place of the legend and the reading.
+   */
   phone?: { retirementAge: number; notice: string }
 }
 
@@ -137,19 +139,89 @@ export function phoneSeries(points: readonly ChartPoint[], view: ChartView, floo
   return { column, ages, series }
 }
 
+interface Reading {
+  age: string
+  middle: string
+  band: string
+  low: string
+}
+
+function reading(point: ChartPoint, view: ChartView): Reading {
+  const { bands } = chartSeries(point, view)
+  return {
+    age: `${point.label} · 오늘 구매력`,
+    middle: compactAmount(bands.p50, 'KRW'),
+    band: `${compactAmount(bands.p25, 'KRW')}~${compactAmount(bands.p75, 'KRW')}`,
+    low: compactAmount(bands.p5, 'KRW'),
+  }
+}
+
+function longestReading(points: readonly ChartPoint[], view: ChartView): Reading {
+  const longer = (a: string, b: string) => (b.length > a.length ? b : a)
+  return points
+    .map((p) => reading(p, view))
+    .reduce((a, b) => ({ age: longer(a.age, b.age), middle: longer(a.middle, b.middle), band: longer(a.band, b.band), low: longer(a.low, b.low) }))
+}
+
+/** The values of one age, a row each with its name. */
+function Rows({ age, middle, band, low, shown, hidden, testId }: Reading & { shown: boolean; hidden?: boolean; testId?: string }) {
+  return (
+    <dl className="pfut__rows" data-shown={shown} data-testid={testId} aria-hidden={hidden}>
+      <b>{age}</b>
+      {[
+        ['중앙값', middle],
+        ['25–75%', band],
+        ['하위 5%', low],
+      ].map(([name, value]) => (
+        <div key={name}>
+          <dt>{name}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 export const ForecastChart = memo(function ForecastChart({ points, view, axis, unit, theme, emptyMessage, phone }: Props) {
   const viewport = useViewportWidth(phone !== undefined)
-  // The age a finger is on. A phone says its values over the plot, where nothing hides the lines; it keeps the last one.
-  const [picked, setPicked] = useState<number | null>(null)
+  // The age a finger is on. A phone says its values over the plot, where nothing hides the lines; it keeps the age
+  // until it is pressed again or something outside the chart is.
+  const [picked, setPicked] = useState<string | null>(null)
+  const under = useRef<string | null>(null)
+  const pressed = useRef<string | null>(null)
+  const area = useRef<HTMLDivElement>(null)
+  const ages = useRef(points)
+  ages.current = points
   const events = useMemo<EChartEvents>(
     () => ({
       updateAxisPointer: (event) => {
-        const value = (event as { axesInfo?: { value: number }[] }).axesInfo?.[0]?.value
-        if (value !== undefined) setPicked(value)
+        const index = (event as { axesInfo?: { value: number }[] }).axesInfo?.[0]?.value
+        const age = index === undefined ? undefined : ages.current[index]?.label
+        if (age === undefined) return
+        under.current = age
+        setPicked(age)
       },
     }),
     [],
   )
+  const clear = (): void => {
+    pressed.current = null
+    setPicked(null)
+  }
+  const press = (event: React.MouseEvent): void => {
+    if (!(event.target instanceof HTMLCanvasElement) || under.current === null) return
+    if (pressed.current === under.current) return clear()
+    pressed.current = under.current
+    setPicked(under.current)
+  }
+  useEffect(() => {
+    if (picked === null) return
+    const outside = (event: PointerEvent): void => {
+      if (!area.current?.contains(event.target as Node)) clear()
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [picked])
   const option = useMemo<EChartsOption | null>(() => {
     if (points.length === 0) return null
     const base = baseOption(theme)
@@ -202,10 +274,7 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
   const dashedNote =
     view === 'spendable' ? '점선은 기대수익률을 2%p 낮춘 가운데 값입니다.' : '점선은 투자자산에 넣은 돈(투자 원금)의 가운데 값이고, 꺼내면 판 비율만큼 줄어듭니다.'
 
-  // The last age until one is picked, unseen, so that the reading has its height before it is wanted.
-  const at = picked !== null && picked < points.length ? picked : null
-  const read = phone ? points[at ?? points.length - 1] : undefined
-  const bands = read ? chartSeries(read, view).bands : null
+  const at = picked === null ? undefined : points.find((p) => p.label === picked)
 
   const frame = (
     <ChartFrame
@@ -224,23 +293,26 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
   if (!phone) return frame
   return (
     <>
-      {/* One place over the plot: what the lines are, the values of a picked age, or that the figures are old. */}
+      {/* One place over the plot: what the lines are, the values of a pressed age, or that the figures are old. */}
       <div className="pfut__over">
-        <p className="pfut__key" data-shown={at === null && !phone.notice}>
+        <p className="pfut__key" data-shown={!at && !phone.notice}>
           진한 선 중앙값 · 띠 25–75% · 점선 하위 5%
         </p>
         <p className="pfut__old" data-testid="phone-stale" aria-live="polite">
           {phone.notice}
         </p>
-        {read && bands ? (
-          <p className="pfut__reading" data-testid="forecast-reading" data-shown={at !== null && !phone.notice}>
-            <b>{read.label} · 오늘 구매력</b>
-            <span>중앙값 {compactAmount(bands.p50, 'KRW')}</span> · <span>25–75% {compactAmount(bands.p25, 'KRW')}~{compactAmount(bands.p75, 'KRW')}</span> ·{' '}
-            <span>하위 5% {compactAmount(bands.p5, 'KRW')}</span>
-          </p>
+        {points.length > 0 ? (
+          <div className="pfut__reading">
+            {/* The longest words of any age, unseen: the plot stays where it is whichever age is pressed. */}
+            <Rows {...longestReading(points, view)} shown={false} hidden />
+            {at ? <Rows {...reading(at, view)} shown={!phone.notice} testId="forecast-reading" /> : null}
+          </div>
         ) : null}
       </div>
-      <div className="pfut__chart">{frame}</div>
+      {/* A press is read from the chart under it; the keys have the table behind 그래프 자세히. */}
+      <div className="pfut__chart" ref={area} onClick={press}>
+        {frame}
+      </div>
     </>
   )
 })

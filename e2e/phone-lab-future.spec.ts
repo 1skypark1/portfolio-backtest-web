@@ -502,7 +502,7 @@ test('writes amounts beside the chart of a short 320px phone, its ends and the r
     })
   await expect.poll(written).toContain('지금')
   expect(await written()).toEqual(expect.arrayContaining(['90세', '55세', '은퇴']))
-  // The lines are named under the chart, not on it, where the names would meet.
+  // The lines are named over the plot, not on it, where the names would meet.
   expect(await written()).not.toContain('중앙값')
   await expect(page.getByTestId('forecast')).toContainText('진한 선 중앙값 · 띠 25–75% · 점선 하위 5%')
   // Short units in a column of their own, three or four of them.
@@ -641,7 +641,9 @@ test('says the save state once, and asks again in red before deleting', async ({
   await row(page, 'save').click()
   const save = page.getByTestId('phone-save')
   const fill = (el: Element) => getComputedStyle(el).backgroundColor
-  expect(await save.getByTestId('fc-delete').evaluate(fill)).toBe('rgb(215, 0, 21)')
+  // Before the question it is quiet: red words on a wash. The full red is the answer that deletes.
+  expect(await save.getByTestId('fc-delete').evaluate(fill)).not.toBe('rgb(215, 0, 21)')
+  expect(await save.getByTestId('fc-delete').evaluate((el) => getComputedStyle(el).color)).toBe('rgb(201, 0, 20)')
   await save.getByTestId('fc-delete').click()
   expect(await save.getByTestId('fc-delete-yes').evaluate(fill)).toBe('rgb(215, 0, 21)')
 })
@@ -745,10 +747,17 @@ for (const [colorScheme, accent] of [['light', [0x4b, 0x4d, 0xed]], ['dark', [0x
 /** The lines of text under the figures that the old-result line would lie over. */
 const covered = (page: Page) =>
   page.getByTestId('phone-stale').evaluate((old) => {
+    // What is written for a screen reader only covers nothing, though its box of one pixel holds tall text.
     const words = (el: Element): DOMRect[] => {
-      const range = document.createRange()
-      range.selectNodeContents(el)
-      return [...range.getClientRects()]
+      const nodes = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      const rects: DOMRect[] = []
+      for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+        if (node.parentElement!.closest('.visually-hidden')) continue
+        const range = document.createRange()
+        range.selectNodeContents(node)
+        rects.push(...range.getClientRects())
+      }
+      return rects
     }
     const mine = words(old)
     return [...document.querySelectorAll('.pfut__scroll :is(p, li, dt, dd, button, b)')]
@@ -806,3 +815,140 @@ for (const width of [320, 390]) {
     expect(await overflowOffenders(page)).toEqual([])
   })
 }
+
+/** The first calculation answers; the retirement ages are searched by a second worker, held here until released. */
+async function heldSearch(page: Page, outcome: 'answer' | 'fail'): Promise<() => void> {
+  await page.goto('/#/lab')
+  await page.waitForSelector('[data-testid="display"]', { timeout: 20_000 })
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let asked = 0
+  await page.route('**/*.wasm', async (route) => {
+    asked += 1
+    if (asked === 1) return route.fallback()
+    await held
+    return outcome === 'fail' ? route.abort() : route.fallback()
+  })
+  await page.getByTestId('tab-forecast').click()
+  await expect(success(page)).toContainText('%', { timeout: 30_000 })
+  return release
+}
+
+const center = async (page: Page, id: string): Promise<{ x: number; y: number }> => {
+  const box = (await page.getByTestId(id).boundingBox())!
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+}
+
+const ANSWERS: [name: string, plan: ForecastForm, outcome: 'answer' | 'fail', said: RegExp | string][] = [
+  ['no age reaches the threshold', { ...PLAN, expenses: [{ ...PLAN.expenses[0]!, monthlyKrw: 90_000_000 }] }, 'answer', /이상인 나이 없음/],
+  ['it can be left now', { ...PLAN, assets: [{ ...PLAN.assets[0]!, amountKrw: 90_000_000_000 }] }, 'answer', '지금 바로 가능'],
+  ['the search fails', PLAN, 'fail', '계산하지 못했습니다'],
+]
+
+for (const [name, plan, outcome, said] of ANSWERS) {
+  for (const [width, size] of [[320, '100%'], [390, '100%'], [390, '200%']] as const) {
+    test(`moves nothing under a finger when ${name}, at ${width} and text ${size}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await gateway(page, plan)
+      const release = await heldSearch(page, outcome)
+      await page.addStyleTag({ content: `html { font-size: ${size} }` })
+      await page.getByTestId('phone-age-up').scrollIntoViewIfNeeded()
+      const [up, down] = [await center(page, 'phone-age-up'), await center(page, 'phone-age-down')]
+      release()
+      await expect(page.getByTestId('forecast-earliest')).toHaveText(said, { timeout: 60_000 })
+      expect(await center(page, 'phone-age-up')).toEqual(up)
+      expect(await center(page, 'phone-age-down')).toEqual(down)
+      await page.mouse.click(up.x, up.y)
+      await expect(age(page)).toContainText('56세')
+    })
+  }
+}
+
+test('keeps the legend and the pressed values while the ages are searched and after the search fails', async ({ page }) => {
+  await gateway(page)
+  const release = await heldSearch(page, 'fail')
+  const [key, reading] = [page.locator('.pfut__key'), page.getByTestId('forecast-reading')]
+  const plot = page.getByTestId('forecast-chart').locator('canvas').first()
+  await expect(key).toBeVisible()
+  await plot.click({ position: { x: 120, y: 60 } })
+  await expect(reading).toBeVisible()
+  release()
+  await expect(page.getByTestId('forecast-earliest')).toHaveText('계산하지 못했습니다', { timeout: 60_000 })
+  await expect(reading).toBeVisible()
+  // A search that failed is not also called the answer of earlier conditions.
+  await expect(page.getByTestId('forecast-searching')).toBeHidden()
+  await expect(page.getByTestId('phone-stale')).toHaveText('')
+})
+
+test('says above the plot only that the chances are of earlier conditions, and about the search in the first card', async ({ page }) => {
+  await gateway(page)
+  await page.addInitScript(() => {
+    // The search can be kept waiting: it is asked from a worker of its own after the chances are up.
+    const post = Worker.prototype.postMessage as (this: Worker, ...args: unknown[]) => void
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+      const message = args[0] as { options?: { retirementSearch?: boolean } }
+      if ((window as { holdSearch?: boolean }).holdSearch && message.options?.retirementSearch) return
+      post.apply(this, args)
+    } as typeof Worker.prototype.postMessage
+  })
+  await open(page)
+  await page.evaluate(() => void ((window as { holdSearch?: boolean }).holdSearch = true))
+  const before = await center(page, 'phone-age-up')
+  await page.mouse.click(before.x, before.y)
+  await expect(page.getByTestId('forecast-searching')).toBeVisible()
+  await expect(page.getByTestId('forecast')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
+  await expect(page.getByTestId('phone-stale')).toHaveText('')
+  await expect(page.locator('.pfut__key')).toBeVisible()
+  expect(await center(page, 'phone-age-up')).toEqual(before)
+})
+
+test('says beside the odds, on the first screen, that a cell was not read and that a fixed rate has no swings', async ({ page }) => {
+  const server = await gateway(page, { ...PLAN, assets: [{ ...PLAN.assets[0]!, growthKind: 'fixed', ratePct: 3, proxyId: null }] })
+  server.plan = { ...server.plan!, inflationPct: 'x' }
+  for (const [width, height] of [[390, 844], [320, 700]] as const) {
+    await page.setViewportSize({ width, height })
+    await open(page)
+    const bar = (await page.getByTestId('tab-forecast').boundingBox())!
+    for (const words of ['못 읽은 칸이 있어 기본값으로 계산했습니다', '고정 수익률 자산이 있어']) {
+      const box = (await page.getByTestId('forecast-readout').getByText(words).boundingBox())!
+      expect(box.y + box.height, words).toBeLessThanOrEqual(bar.y)
+    }
+    await expect(page.getByTestId('phone-unread')).toContainText('inflationPct')
+    await expect(page.getByTestId('phone-fixed')).toContainText('오르내림이 없어')
+  }
+})
+
+test('reads a pressed age as three named rows, and a second press or a press outside brings the legend back', async ({ page }) => {
+  await gateway(page)
+  await open(page)
+  const [key, reading] = [page.locator('.pfut__key'), page.getByTestId('forecast-reading')]
+  const plot = page.getByTestId('forecast-chart').locator('canvas').first()
+  await plot.scrollIntoViewIfNeeded()
+  const box = (await plot.boundingBox())!
+  const press = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await press()
+  await expect(reading.locator('dt')).toHaveText(['중앙값', '25–75%', '하위 5%'])
+  await expect(key).toBeHidden()
+  expect(await plot.boundingBox()).toEqual(box)
+  await press()
+  await expect(key).toBeVisible()
+  await expect(reading).toHaveCount(0)
+  await press()
+  await expect(reading).toBeVisible()
+  await page.getByTestId('forecast-answer').locator('dt').first().click()
+  await expect(key).toBeVisible()
+})
+
+test('makes the check the strong button after a save that had no answer', async ({ page }) => {
+  await gateway(page)
+  await open(page)
+  await page.unroute('**/api/v1/life-plan*')
+  await page.getByTestId('phone-age-up').click()
+  await page.route('**/api/v1/life-plan*', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { version: 1, plan: stored(PLAN) } }) : route.abort()))
+  await row(page, 'save').click()
+  const save = page.getByTestId('phone-save')
+  await save.getByTestId('fc-save').click()
+  await expect(save.getByTestId('forecast-save-status')).toContainText('다시 확인', { timeout: 20_000 })
+  await expect(save.getByTestId('fc-recheck')).toHaveClass(/pbtn--primary/)
+  await expect(save.getByTestId('fc-save')).not.toHaveClass(/pbtn--primary/)
+})

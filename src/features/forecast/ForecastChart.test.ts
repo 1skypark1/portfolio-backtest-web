@@ -54,7 +54,7 @@ describe('the retirement age of the phone forecast', () => {
 })
 
 describe('the names of the two lines', () => {
-  // They are said under the chart, where they cannot meet on a short phone.
+  // They are said over the plot, where they cannot meet on a short phone.
   it('are not written on the chart', () => {
     expect(look({ low: until(30) }).ids).not.toContain('p50-name')
     expect(look({ low: until(30) }).ids).not.toContain('p5-name')

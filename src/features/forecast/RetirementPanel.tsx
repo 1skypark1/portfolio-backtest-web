@@ -9,7 +9,7 @@ import { HelpTip } from '../../components/HelpTip'
 import type { FinancialIndependence, LifePlan, Probability } from '../../engine/forecastTypes'
 import { sharePct } from '../../lib/format'
 import type { ChartTheme } from '../../lib/theme'
-import { arrivalText, earliestText, hasIndependenceBasis } from './resultModel'
+import { arrivalText, earliestText, hasIndependenceBasis, searchedText } from './resultModel'
 import type { SearchView } from './useRetirementSearch'
 
 const FI_HELP = [
@@ -166,7 +166,7 @@ export function EarliestAge({ search, stale }: { search: SearchView; stale: bool
       <span className="read__name">은퇴 가능 시점</span>
       <HelpTip title="은퇴 가능 시점" paragraphs={[...(last ? [`성공 확률이 ${last.main.thresholdPct}% 이상인 가장 이른 은퇴 나이입니다.`] : []), ...SEARCH_HELP]} />
       <strong className="forecast-answer__value" data-testid="forecast-earliest">
-        {search.error ? '계산하지 못했습니다' : last ? earliestText(last.main, last.plan.currentAge) : '찾는 중'}
+        {searchedText(search, 'main')}
       </strong>
       {/* The line holds its place while the answer is being found, so that the chart below does not move. */}
       <span className="forecast-read__detail" data-testid="forecast-earliest-lowered">

@@ -1,4 +1,4 @@
-/* The lab's future on a phone (#162, #187). Only PhoneLabFuture draws these classes, and only below 768. Colours from tokens.css, cards and rows from kit.css. */
+/* The lab's future on a phone (#162, #187). Drawn by PhoneLabFuture and by the phone look of ForecastChart, only below 768. Colours from tokens.css, cards and rows from kit.css. */
 
 .pfut {
   height: 100%;
@@ -19,10 +19,6 @@
   align-content: start;
   gap: var(--gap);
   padding: var(--space-3) calc(var(--gutter) + var(--safe-r)) var(--space-6) calc(var(--gutter) + var(--lead));
-}
-
-.pfut__scroll p {
-  margin: 0;
 }
 
 .pfut__scroll .pfut__unused {
@@ -80,7 +76,7 @@
   color: var(--ink-2);
 }
 
-/* Side by side while both figures fit; with larger text on a narrow phone, one under the other. */
+/* Side by side where both figures fit, else one under the other (large text). */
 .pfut__two {
   display: flex;
   flex-wrap: wrap;
@@ -103,6 +99,23 @@
 }
 
 /* The answers of a pair are one size: neither is the answer on its own. */
+.pfut__earliest {
+  container-type: inline-size;
+}
+
+/* A narrow card for its text (320px, or large text) writes the ages smaller, so that the longest still takes two lines. */
+@container (max-width: 17em) {
+  .pfut__earliest .pfut__two dd {
+    font-size: var(--t-head);
+  }
+}
+
+/* The first card keeps two lines for an answer: "90% 이상인 나이 없음" moves nothing when it arrives. */
+.pfut__earliest .pfut__two dd {
+  min-height: 2lh;
+  align-content: end;
+}
+
 .pfut__two dd,
 .pfut__two .pbig__value {
   margin: 0;
@@ -123,22 +136,13 @@
 }
 
 .pfut__agerow p {
-  display: grid;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 .pfut__agerow p b {
   font-weight: 600;
-}
-
-/* The held line has its like above, so that the name stands level with the buttons. */
-.pfut__agerow p::before {
-  content: '\00a0';
-  font-size: var(--t-cap);
-}
-
-.pfut__agerow p span {
-  font-size: var(--t-cap);
-  color: var(--ink-2);
 }
 
 .pfut__agerow .pstep > button {
@@ -153,13 +157,15 @@
   gap: var(--space-2);
 }
 
-/* The line about old figures and the reading of an age share one place over the plot. */
-.pfut__over {
+/* What the lines are, the line about old figures and the reading of an age share one place over the plot. */
+.pfut__over,
+.pfut__reading {
   display: grid;
   font-size: var(--t-cap);
 }
 
-.pfut__over > p {
+.pfut__over > *,
+.pfut__reading > * {
   grid-area: 1 / 1;
   /* What is shorter than the reading stands by the plot. */
   align-self: end;
@@ -171,15 +177,33 @@
   color: var(--ink-2);
 }
 
-.pfut__reading b {
+/* One row each: the name, its value at the end. */
+.pfut__rows {
+  margin: 0;
+}
+
+.pfut__rows b {
   display: block;
 }
 
-.pfut__reading span {
-  white-space: nowrap;
+.pfut__rows div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: var(--space-2);
 }
 
-.pfut__over > [data-shown="false"] {
+.pfut__rows dt {
+  color: var(--ink-2);
+}
+
+.pfut__rows dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.pfut__over [data-shown="false"],
+.pfut__scroll [data-testid="forecast-searching"][data-shown="false"] {
   visibility: hidden;
 }
 
@@ -237,6 +261,39 @@
   stroke: currentColor;
   stroke-width: 3;
   stroke-linecap: round;
+}
+
+/* A quiet mark that something is being computed. */
+.pfut__spinner {
+  display: inline-block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  border: 2px solid var(--rule);
+  border-top-color: var(--ink-2);
+  border-radius: 50%;
+  animation: pfut-spin 0.9s linear infinite;
+}
+
+.pfut__spinner[data-shown="false"] {
+  visibility: hidden;
+}
+
+.pstate__icon > .pfut__spinner {
+  width: 22px;
+  height: 22px;
+}
+
+@keyframes pfut-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pfut__spinner {
+    animation: none;
+  }
 }
 
 .pfut__value {

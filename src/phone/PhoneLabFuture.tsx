@@ -15,7 +15,7 @@ import { forecastProblem, ForecastScreen, LIMITS, METHOD, spyText, SUCCESS_HELP,
 import { fieldKey, failureKey, portfolioSummary, type AssetDraft, type FlowDraft, type ForecastForm } from '../features/forecast/planModel'
 import { SaveBar } from '../features/forecast/SaveBar'
 import { saveStatus, noteText, showsUnsavedLine, unreadText, UNSAVED_TEXT } from '../features/forecast/saveText'
-import { BAND_KEYS, buysHome, chartPoints, chartSeries, intervalText, logAxis, earliestText, materialText, nothingToLower, probabilityText, shortfallText, spyAnnualReturn } from '../features/forecast/resultModel'
+import { BAND_KEYS, buysHome, chartPoints, chartSeries, intervalText, logAxis, materialText, nothingToLower, plainError, probabilityText, searchedText, shortfallText, spyAnnualReturn } from '../features/forecast/resultModel'
 import { SEARCH_HELP } from '../features/forecast/RetirementPanel'
 import { compactAmount } from '../lib/format'
 import { useTheme } from '../lib/theme'
@@ -74,7 +74,7 @@ function FutureScreen({ data, saved, send, planState, view, search, month, onCha
       <div className="pfut__scroll">
         {data.origin === 'served' ? <StaleDataWarning generatedAt={data.manifest.generatedAt} /> : null}
         {none ? (
-          <NoPlanYet none={none} status={status} onLogin={onLogin} onRecheck={() => send({ type: 'check' })} />
+          <NoPlanYet none={none} tone={TONE_OF[saveStatus(saved).tone]} status={status} onLogin={onLogin} onRecheck={() => send({ type: 'check' })} />
         ) : (
           <Result data={data} saved={saved} planState={planState} view={view} search={search} month={month} onChange={onChange} onOpen={show} />
         )}
@@ -105,14 +105,18 @@ function FutureScreen({ data, saved, send, planState, view, search, month, onCha
 }
 
 /** A card that says what there is to do, or why there is nothing to show. */
-function StateCard({ tone, testId, children, action }: { tone: 'plain' | 'warn' | 'stop'; testId?: string; children: React.ReactNode; action?: React.ReactNode }) {
+function StateCard({ tone, busy, testId, children, action }: { tone: 'plain' | 'warn' | 'stop'; busy?: boolean; testId?: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
     <div className={tone === 'plain' ? 'pcard pfut__state' : `pcard pcard--${tone} pfut__state`} data-testid={testId}>
       <div className={tone === 'plain' ? 'pstate' : `pstate pstate--${tone}`}>
         <span className="pstate__icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24">
-            <path d="M12 5v9M12 18.5v.01" />
-          </svg>
+          {busy ? (
+            <span className="pfut__spinner" />
+          ) : (
+            <svg viewBox="0 0 24 24">
+              <path d="M12 5v9M12 18.5v.01" />
+            </svg>
+          )}
         </span>
         <div>{children}</div>
       </div>
@@ -121,10 +125,13 @@ function StateCard({ tone, testId, children, action }: { tone: 'plain' | 'warn' 
   )
 }
 
-function NoPlanYet({ none, status, onLogin, onRecheck }: { none: NoPlan; status: React.RefObject<HTMLParagraphElement | null>; onLogin(): void; onRecheck(): void }) {
+/** A state has one colour, on the tab and in the save sheet. */
+const TONE_OF = { critical: 'stop', warning: 'warn', ok: 'plain', muted: 'plain' } as const
+
+function NoPlanYet({ none, tone, status, onLogin, onRecheck }: { none: NoPlan; tone: 'plain' | 'warn' | 'stop'; status: React.RefObject<HTMLParagraphElement | null>; onLogin(): void; onRecheck(): void }) {
   return (
     <StateCard
-      tone={none.action ? 'warn' : 'plain'}
+      tone={tone}
       testId="phone-no-plan"
       action={
         none.action === 'login' ? (
@@ -167,17 +174,18 @@ function WithHelp({ text, title, paragraphs }: { text: string; title: string; pa
   )
 }
 
-/** The two answers to "when": the earliest retirement age as entered and with 2%p less return. */
-function Earliest({ search, stale, threshold }: { search: PlanViewProps['search']; stale: boolean; threshold: number }) {
+/**
+ * The two answers to "when": the earliest retirement age as entered and with 2%p less return. It stands above the age's
+ * buttons from the start and keeps the room of its longest answer, so that nothing under a finger moves.
+ */
+function Earliest({ search, stale, none, threshold }: { search: PlanViewProps['search']; stale: boolean; none: boolean; threshold: number }) {
   const { last } = search
-  const age = (which: 'main' | 'lowered'): string => (search.error ? (which === 'main' ? '계산하지 못했습니다' : '—') : last ? earliestText(last[which], last.plan.currentAge) : '찾는 중')
+  // A plan that cannot be computed is not being searched.
+  const age = (which: 'main' | 'lowered'): string => (none ? '—' : search.error && which === 'lowered' ? '—' : searchedText(search, which))
+  const percent = last?.main.thresholdPct ?? threshold
   return (
     <section className="pcard pfut__earliest" data-testid="forecast-answer" data-stale={stale || search.stale} aria-label="은퇴 가능 시점" aria-live="polite">
-      <WithHelp
-        text={`은퇴 가능 시점 · 성공 확률 ${last?.main.thresholdPct ?? threshold}% 기준`}
-        title="은퇴 가능 시점"
-        paragraphs={[`성공 확률이 ${last?.main.thresholdPct ?? threshold}% 이상인 가장 이른 은퇴 나이입니다.`, ...SEARCH_HELP]}
-      />
+      <WithHelp text={`은퇴 가능 시점 · 성공 확률 ${percent}% 기준`} title="은퇴 가능 시점" paragraphs={[`성공 확률이 ${percent}% 이상인 가장 이른 은퇴 나이입니다.`, ...SEARCH_HELP]} />
       <dl className="pfut__two">
         <div>
           <dt>기본 가정</dt>
@@ -188,11 +196,9 @@ function Earliest({ search, stale, threshold }: { search: PlanViewProps['search'
           <dd data-testid="forecast-earliest-lowered">{age('lowered')}</dd>
         </div>
       </dl>
-      {search.error ? (
-        <p className="field__problem" role="alert">
-          {search.error}
-        </p>
-      ) : null}
+      <p className="pfut__cap" data-testid="forecast-searching" data-shown={!none && search.stale && !search.error}>
+        은퇴 시점은 이전 조건의 답입니다.
+      </p>
     </section>
   )
 }
@@ -207,7 +213,8 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
   // A phone draws one thing: the assets that can be spent, in today's money.
   const points = useMemo(() => (result ? chartPoints(result, 'real') : []), [result])
   const axis = useMemo(() => (prefersLog(points.map((p) => BAND_KEYS.map((k) => chartSeries(p, 'spendable').bands[k]))) ? logAxis(points, 'spendable') : null), [points])
-  const problem = forecastProblem(planState, view)
+  const problem = forecastProblem(planState, view, false)
+  const searchError = search.error ? plainError(search.error) : null
   const hidden = hiddenConditions(form)
   const unused = unusedFlows(form)
   // The list of limits already says what a fixed rate hides.
@@ -217,21 +224,12 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
   // That the plan was loaded is what "저장됨" already says.
   const note = saved.note?.kind === 'updated' || saved.note?.kind === 'reappeared' ? noteText(saved.note) : null
   const unread = unreadText(saved.unread)
-  // Figures that are still up for conditions that have changed say so; the search finishes after the chances do.
-  const old = view.stale ? '이전 조건의 결과입니다.' : search.stale ? '은퇴 시점은 이전 조건의 답입니다.' : ''
+  // Figures that are still up for conditions that have changed say so. The search for the ages has a line of its own.
+  const old = view.stale ? '이전 조건의 결과입니다.' : ''
 
   return (
     <>
-      {last ? <Earliest search={search} stale={view.stale} threshold={form.successThresholdPct} /> : null}
-      {problem ? (
-        <div className={view.error !== null || view.failure ? 'pcard pcard--stop pfut__notes' : planState.status === 'invalid' ? 'pcard pcard--warn pfut__notes' : 'pcard pfut__notes'}>{problem}</div>
-      ) : !last ? (
-        <StateCard tone="plain">
-          <p className="pfut__said" role="status" data-testid="forecast-computing">
-            계산하는 중입니다.
-          </p>
-        </StateCard>
-      ) : null}
+      <Earliest search={search} stale={view.stale} none={!last && problem !== null} threshold={form.successThresholdPct} />
 
       <section className="pcard pfut__mine" aria-label="내 은퇴 나이">
         <RetirementAge form={form} computing={view.computing} onChange={onChange} />
@@ -256,6 +254,9 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
                 </dd>
               </div>
             </dl>
+            {/* What changes the meaning of the odds is said beside them; the whole of it is in the warnings below. */}
+            {unread ? <Warning testId="phone-unread-short">못 읽은 칸이 있어 기본값으로 계산했습니다.</Warning> : null}
+            {fixed ? <Warning testId="phone-fixed-short">고정 수익률 자산이 있어 위험이 작게 보입니다.</Warning> : null}
             {nothingToLower(last.plan.assets) ? <p className="pfut__cap">낮출 자산이 없습니다. −2%p 결과가 기본과 같습니다.</p> : null}
             {last.plan.housing && buysHome(last.plan.housing) ? (
               <p className="pfut__cap" data-testid="forecast-shortfall">
@@ -272,7 +273,8 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
         ) : null}
         {result ? (
           <div className="pfut__plot" data-stale={view.stale}>
-            <ForecastChart points={points} view="spendable" axis={axis} unit="real" theme={chartTheme} emptyMessage={null} phone={{ retirementAge: last!.plan.retirementAge, notice: old }} />
+            {/* Another plan loaded drops the age that was pressed. */}
+            <ForecastChart key={saved.generation} points={points} view="spendable" axis={axis} unit="real" theme={chartTheme} emptyMessage={null} phone={{ retirementAge: last!.plan.retirementAge, notice: old }} />
           </div>
         ) : null}
         {axis?.clippedFrom ? (
@@ -282,9 +284,24 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
         ) : null}
       </section>
 
-      {/* Under the age: a line that comes and goes with the age would move its buttons under a finger. */}
-      {unread || unused.length > 0 || fixed || warnings.length > 0 ? (
+      {/* Under the age, all of it: a card that comes and goes above the buttons would move them under a finger. */}
+      {problem ? (
+        <StateCard tone={view.error !== null || view.failure ? 'stop' : planState.status === 'invalid' ? 'warn' : 'plain'}>{problem}</StateCard>
+      ) : !last ? (
+        <StateCard tone="plain" busy>
+          <p className="pfut__said" role="status" data-testid="forecast-computing">
+            계산하는 중입니다.
+          </p>
+        </StateCard>
+      ) : null}
+      {searchError || unread || unused.length > 0 || fixed || warnings.length > 0 ? (
         <section className="pcard pcard--warn pfut__notes" aria-label="경고">
+          {searchError ? (
+            <p className="pfut__warn" role="alert" data-testid="forecast-search-error">
+              <StatusIcon kind="critical" />
+              <span>은퇴 가능 시점: {searchError}</span>
+            </p>
+          ) : null}
           {unread ? <Warning testId="phone-unread">{unread}</Warning> : null}
           {unused.length > 0 ? (
             <ul className="pfut__unused" data-testid="phone-unused">
@@ -358,8 +375,10 @@ function RetirementAge({ form, computing, onChange }: { form: ForecastForm; comp
     <div className="pfut__agerow" role="group" aria-label="은퇴 나이" data-testid="phone-age">
       <p>
         <b>내 은퇴 나이</b>
-        {/* The line is held, so that nothing moves while the result is on its way. */}
-        <span>{computing ? '계산하는 중' : '\u00a0'}</span>
+        {/* Its room is always held, so that nothing moves while the result is on its way. */}
+        <span className="pfut__spinner" data-shown={computing}>
+          <span className="visually-hidden">{computing ? '계산하는 중' : ''}</span>
+        </span>
       </p>
       <div className="pstep">
         <button type="button" aria-label="은퇴 한 살 일찍" data-testid="phone-age-down" aria-disabled={steppedAge(form, -1) === null} onClick={step(-1)}>
@@ -546,14 +565,14 @@ function Limits({ data, view }: Pick<PlanViewProps, 'data' | 'view'>) {
   return (
     <div data-testid="forecast-limits">
       <div className="pcard pfut__limits">
-      <WithHelp text={material ? materialText(material) : '미국 자산 중심의 약 27년 자료(2000년부터)를 다시 뽑아 계산합니다.'} title="계산 방법" paragraphs={METHOD} />
-      <ul className="note forecast-limits">
-        {LIMITS.map((limit) => (
-          <li key={limit}>{limit}</li>
-        ))}
-        <li data-testid="forecast-spy">{spyText(material, spy)}</li>
-      </ul>
-      {last && !last.plan.tax ? <p className="note">세금 계산을 껐습니다. 결과는 세금을 내기 전 값입니다.</p> : null}
+        <WithHelp text={material ? materialText(material) : '미국 자산 중심의 약 27년 자료(2000년부터)를 다시 뽑아 계산합니다.'} title="계산 방법" paragraphs={METHOD} />
+        <ul className="note forecast-limits">
+          {LIMITS.map((limit) => (
+            <li key={limit}>{limit}</li>
+          ))}
+          <li data-testid="forecast-spy">{spyText(material, spy)}</li>
+        </ul>
+        {last && !last.plan.tax ? <p className="note">세금 계산을 껐습니다. 결과는 세금을 내기 전 값입니다.</p> : null}
       </div>
     </div>
   )
