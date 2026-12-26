@@ -163,7 +163,7 @@ function PastScreen({ data, update }: LabScreenProps) {
         <Picker activeId={draft?.id ?? null} onDone={() => setOpen(null)} />
       </Sheet>
       <Sheet open={open === 'evidence'} onClose={() => setOpen(null)} title="실제 ETF 기록" testId="phone-evidence">
-        {open === 'evidence' && shown.kind === 'result' ? <AssetEvidence result={shown.result} /> : null}
+        {open === 'evidence' && shown.kind === 'result' ? <AssetEvidence result={shown.result} conversion={shown.conversion} /> : null}
       </Sheet>
     </div>
   )
@@ -242,8 +242,10 @@ function Result({ shown, draft, chart, editing, onEvidence, onWeights, onPicker,
   const dim = shown.held || shown.stale
   const actual = actualShare(result)
   const replaced = replacedShare(result)
-  const initial = compactAmount(settings.initialAmount, settings.inputCurrency)
-  const paid = settings.monthlyAmount > 0 ? `, 매달 ${compactAmount(settings.monthlyAmount, settings.inputCurrency)} · 넣은 돈 ${money.compact(result.invested)}` : ''
+  // What this result was worked out from, which the settings may have left behind.
+  const { inputCurrency, initialAmount, monthlyAmount } = shown.conversion
+  const initial = compactAmount(initialAmount, inputCurrency)
+  const paid = monthlyAmount > 0 ? `, 매달 ${compactAmount(monthlyAmount, inputCurrency)} · 넣은 돈 ${money.compact(result.invested)}` : ''
   return (
     <>
       {error}
@@ -410,6 +412,17 @@ function Picker({ activeId, onDone }: { activeId: string | null; onDone(): void 
   const { state, dispatch } = useStore()
   const { portfolios, customPresets } = state
   const full = portfolios.length >= MAX_PORTFOLIOS
+  const box = useRef<HTMLDivElement>(null)
+  // As on a wide screen it goes at once. The pressed button leaves with its row: the focus goes to the portfolio that
+  // took its place, or the one before it, or to the presets when none is left.
+  const remove = (id: string, at: number): void => {
+    dispatch({ type: 'removePortfolio', id })
+    requestAnimationFrame(() => {
+      const rows = box.current?.querySelectorAll<HTMLButtonElement>('[data-testid="phone-pick-portfolio"] .plist__row')
+      const next = rows && rows.length > 0 ? rows[Math.min(at, rows.length - 1)] : box.current?.querySelector<HTMLButtonElement>('[data-testid="phone-pick-preset"] button')
+      next?.focus()
+    })
+  }
   const pick = (preset: PresetDefinition): void => {
     const same = matchingPortfolio(portfolios, preset)
     dispatch(same ? { type: 'setActive', id: same.id } : { type: 'addPortfolio', id: newId('p'), preset })
@@ -420,12 +433,12 @@ function Picker({ activeId, onDone }: { activeId: string | null; onDone(): void 
     ...customPresets.map((preset) => ({ key: preset.id, preset })),
   ]
   return (
-    <>
+    <div ref={box} className="plab__picker">
       {portfolios.length > 0 ? (
         <>
           <h3 className="subsection-title">지금 구성</h3>
           <CardList label="지금 구성">
-            {portfolios.map((p) => (
+            {portfolios.map((p, at) => (
               <CardRow
                 key={p.id}
                 testId="phone-pick-portfolio"
@@ -435,6 +448,11 @@ function Picker({ activeId, onDone }: { activeId: string | null; onDone(): void 
                   dispatch({ type: 'setActive', id: p.id })
                   onDone()
                 }}
+                action={
+                  <button type="button" className="plist__action" aria-label={`${p.name} 삭제`} onClick={() => remove(p.id, at)}>
+                    삭제
+                  </button>
+                }
               />
             ))}
           </CardList>
@@ -442,13 +460,13 @@ function Picker({ activeId, onDone }: { activeId: string | null; onDone(): void 
       ) : null}
       <h3 className="subsection-title">프리셋</h3>
       <p className="note">
-        {full ? `구성이 ${MAX_PORTFOLIOS}개라 더 담을 수 없습니다. iPad와 Mac에서 지우세요.` : '프리셋을 고르면 구성이 하나 더해지고, 지금 구성은 그대로 남습니다.'}
+        {full ? `구성이 ${MAX_PORTFOLIOS}개라 더 담을 수 없습니다. 지금 구성에서 지우면 담을 수 있습니다.` : '프리셋을 고르면 구성이 하나 더해지고, 지금 구성은 그대로 남습니다.'}
       </p>
       <CardList label="프리셋">
         {presets.map(({ key, preset }) => (
           <CardRow key={key} testId="phone-pick-preset" title={preset.name} onOpen={full && !matchingPortfolio(portfolios, preset) ? undefined : () => pick(preset)} />
         ))}
       </CardList>
-    </>
+    </div>
   )
 }

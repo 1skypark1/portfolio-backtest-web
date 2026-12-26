@@ -36,6 +36,7 @@ import {
 import { ruleLabel, ruleTiming } from '../lib/rules'
 import { buildOptions } from '../state/currency'
 import { resolvePeriod } from '../state/period'
+import type { Conversion } from '../state/currency'
 import { useStore } from '../state/store'
 import { HelpTip } from './HelpTip'
 import { useComparisonRun } from '../state/useComparisonRun'
@@ -921,7 +922,7 @@ function SourceList({ result }: { result: BacktestResult }) {
 }
 
 /** Why one result can be trusted as far as it can, asset by asset, without the checks and exports of the full panel (#161). */
-export function AssetEvidence({ result }: { result: BacktestResult }) {
+export function AssetEvidence({ result, conversion }: { result: BacktestResult; conversion: Conversion }) {
   const { data } = useRun()
   const { manifest } = data
   return (
@@ -930,6 +931,8 @@ export function AssetEvidence({ result }: { result: BacktestResult }) {
         분석 기간 {result.start} ~ {result.end}. 데이터는 {manifest.dataThrough}까지, 생성 시각 <time dateTime={manifest.generatedAt}>{manifest.generatedAt}</time>
         {data.origin === 'local-file' ? ', 직접 불러온 파일' : ''}. 과거 성과는 미래 수익을 보장하지 않습니다.
       </p>
+      {/* The won amounts on the screen say nothing of the rate they were turned into won at. */}
+      <p className="note">{fxBasisText(conversion, conversion)}</p>
       <Timelines result={result} manifest={manifest} />
       <DividendProxyNotice result={result} manifest={manifest} sensitivityShown={false} />
       <SyntheticLeverageNotice result={result} manifest={manifest} />

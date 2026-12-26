@@ -269,3 +269,10 @@
 .plab .timeline__tick {
   white-space: nowrap;
 }
+
+/* The picker's parts keep the sheet's own spacing. */
+.plab__picker {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}

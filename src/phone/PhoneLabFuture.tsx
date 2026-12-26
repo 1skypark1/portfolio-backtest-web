@@ -11,9 +11,9 @@ import { DataFreshness } from '../components/shell/DataFreshness'
 import { StaleDataWarning } from '../components/shell/DataUpdateNotice'
 import { ForecastChart } from '../features/forecast/ForecastChart'
 import { forecastProblem, ForecastScreen, LIMITS, METHOD, spyText, SUCCESS_HELP, type PlanViewProps } from '../features/forecast/ForecastScreen'
-import { fieldKey, failureKey, type FlowDraft, type ForecastForm } from '../features/forecast/planModel'
+import { fieldKey, failureKey, portfolioSummary, type AssetDraft, type FlowDraft, type ForecastForm } from '../features/forecast/planModel'
 import { SaveBar } from '../features/forecast/SaveBar'
-import { saveStatus, noteText, showsUnsavedLine, UNSAVED_TEXT } from '../features/forecast/saveText'
+import { saveStatus, noteText, showsUnsavedLine, unreadText, UNSAVED_TEXT } from '../features/forecast/saveText'
 import { BAND_KEYS, buysHome, chartPoints, chartSeries, intervalText, logAxis, materialText, nothingToLower, probabilityText, shortfallText, spyAnnualReturn } from '../features/forecast/resultModel'
 import { EarliestAge } from '../features/forecast/RetirementPanel'
 import { compactAmount } from '../lib/format'
@@ -81,7 +81,7 @@ function FutureScreen({ data, saved, send, planState, view, search, month, onCha
       </div>
 
       <Sheet open={open === 'assumptions'} onClose={close} title="가정" testId="phone-assumptions">
-        {open === 'assumptions' ? <Assumptions key={saved.generation} form={form} planState={planState} view={view} month={month} onChange={onChange} /> : null}
+        {open === 'assumptions' ? <Assumptions key={saved.generation} data={data} form={form} planState={planState} view={view} month={month} onChange={onChange} /> : null}
       </Sheet>
       <Sheet open={open === 'save'} onClose={close} title="저장" testId="phone-save">
         {open === 'save' ? (
@@ -147,7 +147,10 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
   // The list of limits already says what a fixed rate hides.
   const warnings = result?.base.warnings.filter((w) => w.code !== 'fixed_return') ?? []
   const save = saveStatus(saved)
-  const note = saved.note?.kind === 'loaded' || saved.note?.kind === 'updated' ? noteText(saved.note) : null
+  const note = saved.note?.kind === 'loaded' || saved.note?.kind === 'updated' || saved.note?.kind === 'reappeared' ? noteText(saved.note) : null
+  const unread = unreadText(saved.unread)
+  // Figures that are still up for conditions that have changed say so; the search finishes after the chances do.
+  const old = view.stale ? '이전 조건의 결과입니다.' : search.stale ? '은퇴 시점은 이전 조건의 답입니다.' : ''
 
   return (
     <>
@@ -180,6 +183,10 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
                 </dd>
               </div>
             </dl>
+            {/* Always here, empty or not, so that nothing under it moves. */}
+            <p className="note pfut__old" data-testid="phone-stale">
+              {old}
+            </p>
             {nothingToLower(last.plan.assets) ? <p className="note">낮출 자산이 없습니다. −2%p 결과가 기본과 같습니다.</p> : null}
             {last.plan.housing && buysHome(last.plan.housing) ? (
               <p className="note" data-testid="forecast-shortfall">
@@ -194,6 +201,11 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
         )}
       </div>
       {problem}
+      {unread ? (
+        <p className="note" data-testid="phone-unread">
+          <StatusIcon kind="warning" /> {unread}
+        </p>
+      ) : null}
       {form.asOf !== null && form.asOf !== month ? <p className="note">금액과 나이는 {form.asOf} 말 기준입니다.</p> : null}
 
       {result ? (
@@ -221,6 +233,11 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
             </li>
           ))}
         </ul>
+      ) : null}
+      {form.assets.some((a) => a.growthKind === 'fixed') ? (
+        <p className="note" data-testid="phone-fixed">
+          <StatusIcon kind="warning" /> 고정 수익률 자산은 오르내림이 없어 위험이 작게 보입니다.
+        </p>
       ) : null}
       {hidden.length > 0 ? (
         <p className="note" data-testid="phone-hidden-conditions">
@@ -284,6 +301,29 @@ function RetirementAge({ form, computing, onChange }: { form: ForecastForm; comp
 
 const monthly = (flow: FlowDraft): string => (flow.monthlyKrw === null ? '비어 있음' : `월 ${compactAmount(flow.monthlyKrw, 'KRW')}`)
 
+const growthText = (pct: number | null): string => (pct === null ? '물가만큼 인상' : `연 ${pct}% 인상`)
+
+/** What an asset is, how it grows and, for a pension, when it opens and what goes in. */
+function assetText(asset: AssetDraft, tickerOf: (id: string) => string): string {
+  const amount = asset.amountKrw === null ? '비어 있음' : compactAmount(asset.amountKrw, 'KRW')
+  const grows =
+    asset.growthKind === 'portfolio'
+      ? asset.portfolio
+        ? portfolioSummary(asset.portfolio, tickerOf)
+        : '포트폴리오 비어 있음'
+      : asset.growthKind === 'proxy'
+        ? asset.proxyId
+          ? `대신 ${tickerOf(asset.proxyId)}`
+          : '대신할 ETF 비어 있음'
+        : asset.ratePct === null
+          ? '고정 수익률 비어 있음'
+          : `고정 연 ${asset.ratePct}%`
+  if (asset.kind !== 'pension') return `${amount} · ${grows}`
+  const opens = asset.accessAge === null ? '받는 나이 비어 있음' : `${asset.accessAge}세부터`
+  const paid = asset.contributionKrw ? `월 ${compactAmount(asset.contributionKrw, 'KRW')} 납입(${asset.contributionSource === 'employer' ? '회사' : '본인'}, ${growthText(asset.contributionGrowthPct)})` : '납입 없음'
+  return `${amount} · ${grows} · ${opens} · ${paid}`
+}
+
 /** Living costs and income at a glance, for the row that opens them. */
 function assumptionsSummary(form: ForecastForm): string {
   const one = (label: string, flows: readonly FlowDraft[]) =>
@@ -291,9 +331,9 @@ function assumptionsSummary(form: ForecastForm): string {
   return `${one('생활비', form.expenses)} · ${one('소득', phoneIncomes(form))}`
 }
 
-type AssumptionsProps = Pick<PlanViewProps, 'planState' | 'view' | 'month' | 'onChange'> & { form: ForecastForm }
+type AssumptionsProps = Pick<PlanViewProps, 'data' | 'planState' | 'view' | 'month' | 'onChange'> & { form: ForecastForm }
 
-function Assumptions({ form, planState, view, month, onChange }: AssumptionsProps) {
+function Assumptions({ data, form, planState, view, month, onChange }: AssumptionsProps) {
   const failedAt = view.failure ? failureKey(view.failure.path, form) : null
   const errorOf = (key: string): string | null => planState.invalid[key] ?? planState.blank[key] ?? (key === failedAt ? view.failure!.message : null)
 
@@ -322,13 +362,13 @@ function Assumptions({ form, planState, view, month, onChange }: AssumptionsProp
               error={errorOf(fieldKey(list, only.id, 'monthlyKrw'))}
               testId={`phone-${list}-amount`}
             />
-            {periodText(only) ? <p className="note">{periodText(only)}</p> : null}
+            <p className="note">{[periodText(only), growthText(only.growthPct)].filter(Boolean).join(' · ')}</p>
           </>
         ) : items.length === 0 ? (
           <p className="note">{list === 'income' ? '소득' : '지출'} 항목이 없습니다.</p>
         ) : (
           <>
-            <Facts rows={items.map((item) => [item.name || label, [monthly(item), periodText(item)].filter(Boolean).join(' · ')])} />
+            <Facts rows={items.map((item) => [item.name || label, [monthly(item), periodText(item), growthText(item.growthPct)].filter(Boolean).join(' · ')])} />
             <p className="note">{list === 'income' ? '소득' : '지출'} 항목이 여러 개라 폰에서는 읽기만 합니다.</p>
           </>
         )}
@@ -336,7 +376,14 @@ function Assumptions({ form, planState, view, month, onChange }: AssumptionsProp
     )
   }
 
-  const total = (kind: 'investment' | 'pension'): number => form.assets.filter((a) => a.kind === kind).reduce((sum, a) => sum + (a.amountKrw ?? 0), 0)
+  // A blank amount is said as blank: a sum of the ones filled in would pass for the whole.
+  const total = (kind: AssetDraft['kind']): string => {
+    const items = form.assets.filter((a) => a.kind === kind)
+    return items.some((a) => a.amountKrw === null) ? '비어 있음' : compactAmount(items.reduce((sum, a) => sum + a.amountKrw!, 0), 'KRW')
+  }
+  const tickerOf = (id: string): string => data.manifest.assets[id]?.ticker ?? id
+  const investments = form.assets.filter((a) => a.kind === 'investment')
+  const surplus = investments.find((a) => a.id === form.surplusAssetId) ?? investments[0]
   const pensions = form.incomes.filter((income) => income.kind === 'pension')
 
   return (
@@ -350,10 +397,14 @@ function Assumptions({ form, planState, view, month, onChange }: AssumptionsProp
             ['금액 기준', `${form.asOf ?? month} 말`],
             ['지금 나이', form.currentAge === null ? '비어 있음' : `${form.currentAge}세 ${form.currentAgeMonths}개월`],
             ['끝 나이', `${form.endAge}세`],
-            ['투자자산', compactAmount(total('investment'), 'KRW')],
-            ['현금', compactAmount(form.cashKrw ?? 0, 'KRW')],
-            ['연금 자산', compactAmount(total('pension'), 'KRW')],
-            ...pensions.map((p): [string, string] => [p.name || '연금', [monthly(p), periodText(p)].filter(Boolean).join(' · ')]),
+            ['투자자산 합계', total('investment')],
+            ['현금', form.cashKrw === null ? '비어 있음' : compactAmount(form.cashKrw, 'KRW')],
+            ['현금 금리', `연 ${form.cashRatePct}%(세후)`],
+            ['연금 자산 합계', total('pension')],
+            ...form.assets.map((a, i): [string, string] => [a.name || `자산 ${i + 1}`, assetText(a, tickerOf)]),
+            ['월 투자액', form.monthlyInvestmentKrw === null ? '남는 돈 전부' : `${compactAmount(form.monthlyInvestmentKrw, 'KRW')} 한도 · ${growthText(form.monthlyInvestmentGrowthPct)}`],
+            ...(investments.length > 1 && surplus ? [['남는 돈을 넣는 곳', surplus.name] as [string, string]] : []),
+            ...pensions.map((p): [string, string] => [p.name || '연금', [monthly(p), periodText(p), growthText(p.growthPct)].filter(Boolean).join(' · ')]),
             ['집', form.stays.length === 0 ? '계산하지 않음' : `${form.stays.length}곳`],
             ['세금', form.tax.on ? '계산함(추정)' : '계산하지 않음'],
             ['물가상승률', `연 ${form.inflationPct}%`],

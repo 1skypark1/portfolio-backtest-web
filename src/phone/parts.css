@@ -32,7 +32,25 @@
   border-top: 1px solid var(--rule);
 }
 
+.plist__item {
+  display: flex;
+  align-items: stretch;
+}
+
+.plist__action {
+  flex: none;
+  min-width: 56px;
+  min-height: 48px;
+  border: 0;
+  border-left: 1px solid var(--rule);
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
 .plist__row {
+  flex: 1;
+  min-width: 0;
   box-sizing: border-box;
   width: 100%;
   min-height: 48px;

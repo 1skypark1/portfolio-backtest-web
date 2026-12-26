@@ -176,7 +176,7 @@ test('picks a preset as one more portfolio and leaves the saved ones as they wer
   await sheet.getByTestId('phone-pick-preset').getByRole('button', { name: 'QQQ 100%', exact: true }).click()
   await row(page, 'picker').click()
   await expect(sheet.getByTestId('phone-pick-portfolio')).toHaveCount(2)
-  await sheet.getByTestId('phone-pick-portfolio').getByRole('button', { name: new RegExp(mine!.slice(0, 7)) }).click()
+  await sheet.getByTestId('phone-pick-portfolio').getByRole('button', { name: new RegExp(mine!.slice(0, 7)) }).first().click()
   await expect(page.getByTestId('phone-row-picker')).toContainText(mine!)
 })
 
@@ -394,4 +394,49 @@ test('from 768 the lab is the wide one', async ({ page }) => {
   await open(page)
   await expect(page.getByTestId('panelbar')).toBeVisible()
   await expect(page.getByTestId('phone-row-weights')).toHaveCount(0)
+})
+
+test('keeps the amounts of the result on screen beside it while the next one computes', async ({ page }) => {
+  // The engine's replies can be held back, so that the last result is still up after a condition has changed.
+  await page.addInitScript(() => {
+    const send = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+      if ((window as unknown as { holdEngine?: boolean }).holdEngine) return
+      return (send as (...a: unknown[]) => void).apply(this, args)
+    } as typeof send
+  })
+  await open(page)
+  await page.evaluate(() => void ((window as unknown as { holdEngine: boolean }).holdEngine = true))
+  await row(page, 'conditions').click()
+  await page.getByTestId('monthly-amount').fill('500000')
+  await page.getByTestId('monthly-amount').blur()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'true')
+  await expect(page.getByTestId('phone-final')).not.toContainText('매달')
+})
+
+test('says how won amounts were converted, with the evidence', async ({ page }) => {
+  await open(page)
+  await page.getByTestId('phone-actual-share').click()
+  await expect(page.getByTestId('phone-evidence')).toContainText('환율 변동은 반영하지 않아')
+})
+
+test('deletes a portfolio from the picker and keeps the focus in it', async ({ page }) => {
+  await open(page)
+  const mine = (await page.getByTestId('phone-row-picker').locator('.plist__detail').textContent())!
+  await row(page, 'picker').click()
+  const sheet = page.getByTestId('phone-picker')
+  await sheet.getByRole('button', { name: 'QQQ 100%', exact: true }).click()
+  await settled(page)
+  await row(page, 'picker').click()
+  await expect(sheet.getByTestId('phone-pick-portfolio')).toHaveCount(2)
+  expect(await small(sheet)).toEqual([])
+  await sheet.getByRole('button', { name: 'QQQ 100% 삭제' }).click()
+  await expect(sheet.getByTestId('phone-pick-portfolio')).toHaveCount(1)
+  await expect(sheet.getByTestId('phone-pick-portfolio').getByRole('button').first()).toBeFocused()
+  await expect(page.getByTestId('phone-row-picker')).toContainText(mine)
+  // The last one too, as on a wide screen: the focus goes to the presets that are left to press.
+  await sheet.getByTestId('phone-pick-portfolio').getByRole('button', { name: /삭제$/ }).click()
+  await expect(sheet.getByTestId('phone-pick-portfolio')).toHaveCount(0)
+  await expect(sheet.getByTestId('phone-pick-preset').first().getByRole('button')).toBeFocused()
 })

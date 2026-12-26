@@ -556,3 +556,65 @@ test.describe('from 768', () => {
     await expect(page.getByTestId('phone-age')).toHaveCount(0)
   })
 })
+
+const fact = (page: Page, name: string) =>
+  page.getByTestId('phone-assumptions').locator('.pfut__facts > div').filter({ has: page.locator('dt', { hasText: new RegExp(`^${name}$`) }) }).locator('dd')
+
+test('says an amount is blank instead of showing 0 or a part of the sum', async ({ page }) => {
+  const asset = PLAN.assets[0]!
+  await gateway(page, { ...PLAN, cashKrw: null, assets: [asset, { ...asset, id: 'a2', amountKrw: null }] })
+  await page.goto('/#/forecast')
+  await row(page, 'assumptions').click()
+  await expect(fact(page, '투자자산 합계')).toHaveText('비어 있음')
+  await expect(fact(page, '현금')).toHaveText('비어 있음')
+})
+
+test('says beside the result which cells the saved plan could not be read into', async ({ page }) => {
+  const server = await gateway(page)
+  server.plan = { ...server.plan!, inflationPct: 'x' }
+  await open(page)
+  await expect(page.getByTestId('phone-unread')).toContainText('읽지 못해 비우거나 기본값으로 둔 칸: inflationPct.')
+})
+
+test('says in words that the figures are of earlier conditions, in a place it always holds', async ({ page }) => {
+  await gateway(page)
+  await open(page)
+  const line = page.getByTestId('phone-stale')
+  await expect(line).toHaveText('')
+  const before = (await line.boundingBox())!.height
+  await row(page, 'assumptions').click()
+  await page.getByTestId('phone-expense-amount').fill('')
+  await page.getByTestId('phone-expense-amount').blur()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('phone-stale')).toContainText('이전 조건')
+  // The line holds its place empty, so filling it moves nothing.
+  expect((await line.boundingBox())!.height).toBeCloseTo(before, 0)
+})
+
+test('lists the assumptions that move the result', async ({ page }) => {
+  const asset = PLAN.assets[0]!
+  await gateway(page, {
+    ...PLAN,
+    cashRatePct: 1.5,
+    monthlyInvestmentKrw: 2_000_000,
+    monthlyInvestmentGrowthPct: 4,
+    assets: [asset, { ...asset, id: 'a2', name: '퇴직연금', kind: 'pension', accessAge: 60, contributionKrw: 500_000, contributionGrowthPct: null }],
+    incomes: [{ ...PLAN.incomes[0]!, growthPct: 3 }],
+  })
+  await page.goto('/#/forecast')
+  await row(page, 'assumptions').click()
+  const sheet = page.getByTestId('phone-assumptions')
+  await expect(sheet).toContainText('SPY')
+  await expect(fact(page, '월 투자액')).toContainText('200만원')
+  await expect(fact(page, '월 투자액')).toContainText('연 4%')
+  await expect(fact(page, '현금 금리')).toContainText('1.5%')
+  await expect(fact(page, '퇴직연금')).toContainText('60세부터')
+  await expect(fact(page, '퇴직연금')).toContainText('50만원')
+  await expect(sheet).toContainText('연 3%')
+})
+
+test('warns on the first screen that a fixed rate has no ups and downs', async ({ page }) => {
+  await gateway(page, { ...PLAN, assets: [{ ...PLAN.assets[0]!, growthKind: 'fixed', ratePct: 3, proxyId: null }] })
+  await open(page)
+  await expect(page.getByTestId('phone-fixed')).toContainText('오르내림이 없어')
+})

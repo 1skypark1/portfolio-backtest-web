@@ -1,5 +1,5 @@
 // A short list in one rounded card. A row with `onOpen` is a button (44px at least) that opens a sheet or a screen; a row
-// without it only says something.
+// without it only says something. `action` is a second button beside the row.
 //
 //   <CardList label="가정">
 //     <CardRow title="생활비" value="월 250만원" onOpen={() => setOpen(true)} />
@@ -17,7 +17,7 @@ export function CardList({ label, children }: { label: string; children: ReactNo
   )
 }
 
-export function CardRow({ title, detail, value, onOpen, testId }: { title: ReactNode; detail?: ReactNode; value?: ReactNode; onOpen?: () => void; testId?: string }) {
+export function CardRow({ title, detail, value, onOpen, action, testId }: { title: ReactNode; detail?: ReactNode; value?: ReactNode; onOpen?: () => void; action?: ReactNode; testId?: string }) {
   const content = (
     <>
       <span className="plist__text">
@@ -36,6 +36,7 @@ export function CardRow({ title, detail, value, onOpen, testId }: { title: React
       ) : (
         <div className="plist__row">{content}</div>
       )}
+      {action}
     </li>
   )
 }
