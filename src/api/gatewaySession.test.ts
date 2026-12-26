@@ -37,6 +37,29 @@ describe('opening', () => {
   })
 })
 
+describe('a read that keeps the open session', () => {
+  it('keeps the last status and says it was not read, then drops that once it is', async () => {
+    const { memory, session, last } = setup()
+    await session.load()
+    memory.failNext('getStatus', new GatewayError(0, 'network'))
+    await session.load({ keep: true })
+    expect(last()).toMatchObject({ kind: 'authed', status: { halted: false }, unread: { code: 'network' } })
+    await session.load({ keep: true })
+    expect(last()).toEqual({ kind: 'authed', status: expect.anything() })
+  })
+
+  it('keeps nothing where there is nothing: with no status yet it is an error, and a 401 still ends the session', async () => {
+    const { memory, session, last } = setup()
+    memory.failNext('getStatus', new GatewayError(500, 'INTERNAL'))
+    await session.load({ keep: true })
+    expect(last()).toMatchObject({ kind: 'error' })
+    await session.load()
+    memory.session = false
+    await session.load({ keep: true })
+    expect(last()).toEqual({ kind: 'anon', expired: true })
+  })
+})
+
 describe('an expired session (X5)', () => {
   it.each([
     ['halt', (s: ReturnType<typeof setup>['session']) => s.gateway.postHalt()],

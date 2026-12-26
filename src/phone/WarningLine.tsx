@@ -1,17 +1,13 @@
 // One line over every tab but home when something needs a look; pressing it goes home. It takes no room otherwise.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { httpGateway } from '../api/gateway'
-import { WARNING_TEXT, readWarnings, type WarningKind } from './warnings'
+import { WARNING_TEXT, applyRead, knownWarnings, readWarnings, subscribeWarnings, warningsMark } from './warnings'
 import './warning.css'
-
-// What the last read said. Outside the component: the line is not drawn on home, and a read that fails after coming back
-// must not forget a halt it knew. A read that says there is no session empties it.
-let known: readonly WarningKind[] = []
 
 /** `screen` names the tab showing: the account is read again when it changes and when the app comes back to the front. */
 export function WarningLine({ screen, onOpenHome }: { screen: string; onOpenHome(): void }) {
-  const [warnings, setWarnings] = useState<readonly WarningKind[]>(known)
+  const warnings = useSyncExternalStore(subscribeWarnings, knownWarnings, knownWarnings)
 
   useEffect(() => {
     let latest: AbortController | null = null
@@ -19,8 +15,9 @@ export function WarningLine({ screen, onOpenHome }: { screen: string; onOpenHome
       if (document.visibilityState === 'hidden') return
       latest?.abort()
       const mine = (latest = new AbortController())
-      void readWarnings(httpGateway, mine.signal, known).then((next) => {
-        if (!mine.signal.aborted) setWarnings((known = next))
+      const mark = warningsMark()
+      void readWarnings(httpGateway, mine.signal, knownWarnings()).then((next) => {
+        if (!mine.signal.aborted) applyRead(mark, next)
       })
     }
     read()

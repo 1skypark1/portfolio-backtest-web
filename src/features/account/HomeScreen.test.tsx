@@ -38,7 +38,7 @@ async function renderHome(
   const [status, account, plan, target] = await Promise.all([gw.getStatus(), gw.getAccount(), gw.getPlansCurrent(), gw.getTarget()])
   const reload = { account: noop, plan: noop, target: noop }
   // The target dialog on the page reads through the session.
-  const value: SessionValue = { status, gateway: gw, reload: async () => {}, expire: noop, signOut: async () => {} }
+  const value: SessionValue = { status, gateway: gw, reload: async () => {}, refresh: async () => {}, unread: null, expire: noop, signOut: async () => {} }
   helpTips.open = helpOpen
   try {
     return renderToString(
@@ -92,7 +92,7 @@ describe('Home on the example answers', () => {
   it('keeps the loading line in the main column while the account is read, so the side column is not left next to a blank (#40)', async () => {
     const gw = createMemoryGateway(examples)
     const status = await gw.getStatus()
-    const value: SessionValue = { status, gateway: gw, reload: async () => {}, expire: noop, signOut: async () => {} }
+    const value: SessionValue = { status, gateway: gw, reload: async () => {}, refresh: async () => {}, unread: null, expire: noop, signOut: async () => {} }
     const html = renderToString(
       <SessionContext.Provider value={value}>
         <HomeView status={status} account={{ status: 'loading' }} plan={{ status: 'loading' }} target={{ status: 'loading' }} reload={{ account: noop, plan: noop, target: noop }} ui={idle} onOpenTab={noop} on={handlers} />
@@ -180,7 +180,7 @@ describe('Home after the session expired (X5)', () => {
     memory.session = false
     await act(session.gateway).catch((e: unknown) => expect(e).toBeInstanceOf(GatewayError))
     const phase = seen.phase
-    const value: SessionValue | null = phase.kind === 'authed' ? { status: phase.status, gateway: session.gateway, reload: session.load, expire: session.expire, signOut: session.signOut } : null
+    const value: SessionValue | null = phase.kind === 'authed' ? { status: phase.status, gateway: session.gateway, reload: session.load, refresh: session.load, unread: null, expire: session.expire, signOut: session.signOut } : null
     const html = renderToString(
       <SessionContext.Provider value={value}>
         <AccountView tab="home" onOpenTab={noop} phase={phase} check={noop} value={value} />

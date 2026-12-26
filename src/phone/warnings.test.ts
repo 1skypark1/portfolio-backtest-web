@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { GatewayError, type Account, type Plan, type Status } from '../api/gateway'
-import { readWarnings, warningsFrom } from './warnings'
+import { applyRead, forgetWarnings, knownWarnings, noteWarnings, readWarnings, subscribeWarnings, warningsFrom, warningsMark } from './warnings'
 
 const status = (halted: boolean) => ({ halted }) as Status
 const plan = (state: string, funded: boolean) => ({ state, funded }) as Plan
@@ -56,5 +56,36 @@ describe('readWarnings', () => {
     expect(await readWarnings({ ...ok, getAccount: down }, undefined, known)).toEqual(['stale'])
     expect(await readWarnings(ok, undefined, known)).toEqual([])
     expect(await readWarnings({ ...ok, getPlansCurrent: () => Promise.resolve(null) }, undefined, ['short'])).toEqual([])
+  })
+})
+
+describe('what the line knows', () => {
+  beforeEach(() => forgetWarnings())
+
+  it('takes what the home, a halt or a release say, one kind at a time', () => {
+    const changed = vi.fn()
+    const off = subscribeWarnings(changed)
+    noteWarnings({ halted: true, stale: true })
+    noteWarnings({ short: true })
+    expect(knownWarnings()).toEqual(['halted', 'short', 'stale'])
+    noteWarnings({ halted: false })
+    expect(knownWarnings()).toEqual(['short', 'stale'])
+    expect(changed).toHaveBeenCalledTimes(3)
+    off()
+  })
+
+  it('is emptied when the session ends', () => {
+    noteWarnings({ halted: true, short: true, stale: true })
+    forgetWarnings()
+    expect(knownWarnings()).toEqual([])
+  })
+
+  it('does not let a read that started earlier take back what was said since', () => {
+    const mark = warningsMark()
+    noteWarnings({ halted: true })
+    applyRead(mark, ['stale'])
+    expect(knownWarnings()).toEqual(['halted', 'stale'])
+    applyRead(warningsMark(), [])
+    expect(knownWarnings()).toEqual([])
   })
 })
