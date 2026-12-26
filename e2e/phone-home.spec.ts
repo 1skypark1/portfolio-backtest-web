@@ -425,7 +425,7 @@ test('a failed reread does not pass old values off as new, and trying again give
   await expect.poll(() => focused(page)).toBe('home-status')
 })
 
-test('a failed reread of an open plan stops saying to place it, and the sheet and the focus stay', async ({ page }) => {
+test('a failed reread of an open plan stops saying to place it or to skip it, and the sheet and the focus stay', async ({ page }) => {
   const gw = freshGateway()
   gw.plan.plan.funded = true
   await open(page, gw)
@@ -437,7 +437,8 @@ test('a failed reread of an open plan stops saying to place it, and the sheet an
   await comeBack(page)
   await expect(sheet).toContainText('다시 읽지 못했습니다')
   await expect(sheet.getByTestId('manual-guide')).toHaveCount(0)
-  await expect(page.getByTestId('skip-button')).toBeFocused()
+  await expect(page.getByTestId('skip-button')).toHaveCount(0)
+  await expect(sheet.getByRole('button', { name: '닫기', exact: true })).toBeFocused()
   await expect(page.getByTestId('home-status')).not.toContainText('토스 앱에서 직접 냅니다')
   await expect(page.getByTestId('home-status')).not.toContainText('낼 수 있습니다')
 })

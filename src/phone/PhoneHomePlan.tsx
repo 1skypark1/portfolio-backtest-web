@@ -7,7 +7,7 @@ import type { Leg, Plan } from '../api/gateway'
 import { HelpTip } from '../components/HelpTip'
 import { MATCH_LABEL, TIF_LABEL, VARIANT_LABEL, codeLabel, sideLabel, sideTone } from '../features/account/labels'
 import { kst, pctText, usd } from '../features/account/money'
-import { differentText, partlyPlaced, placeStepText, placedText, placingOf, sellsFirst, sellsLeftText } from '../features/account/placing'
+import { WHOLE_PLAN_TEXT, partlyPlaced, placedText, placingOf, rowSentences, sellsFirst, sellsOnlyStart, whichRows } from '../features/account/placing'
 import { AFTER_PLACING_HELP, AFTER_WEIGHTS_HELP } from '../features/account/RebalanceScreen'
 import { SlowRetry } from '../features/account/ui'
 import { focusIfLost } from '../components/focus'
@@ -71,7 +71,7 @@ export function ShortNote({ plan, held }: { plan: Plan; held?: boolean }) {
         </li>
         {sellsOnly ? (
           <li data-testid="way-sells-only">
-            <strong>매도만 먼저.</strong> 따로 있는 계획({sellsOnly.funded ? '충당됨' : '충당 안 됨'}){sellsLeftText(plan) ? `. ${sellsLeftText(plan)}` : ''}
+            <strong>매도만 먼저.</strong> 따로 있는 계획({sellsOnly.funded ? '충당됨' : '충당 안 됨'})
           </li>
         ) : null}
       </ul>
@@ -103,8 +103,10 @@ interface SheetProps {
   open: boolean
   plan: Plan | null
   halted: boolean
-  /** The plan shown could not be read again. */
+  /** The status or the plan could not be read again. */
   doubt: boolean
+  /** The plan is an earlier one that could not be read again: it is not to be skipped. */
+  unread: boolean
   /** The status or the plan is being read again. */
   held: boolean
   /** Reads everything again. */
@@ -145,13 +147,14 @@ function SkipError({ message }: { message: string }) {
   )
 }
 
-function PlanDetails({ open, plan, halted, doubt, held, onRetry, now, skipping }: SheetProps & { plan: Plan }) {
+function PlanDetails({ open, plan, halted, doubt, unread, held, onRetry, now, skipping }: SheetProps & { plan: Plan }) {
   // The confirmation belongs to the plan it was opened for (#151); closing the sheet drops it too.
   const [confirmFor, setConfirmFor] = useState<string | null>(null)
   const box = useRef<HTMLDivElement>(null)
-  if (!open && confirmFor !== null) setConfirmFor(null)
+  if ((!open || unread) && confirmFor !== null) setConfirmFor(null)
   const confirm = confirmFor === plan.planId
-  const skippable = plan.state === 'PROPOSED' && !halted
+  const skippable = plan.state === 'PROPOSED' && !halted && !unread
+  const all = whichRows(plan) === 'all'
   // The steps to place it by hand are for the rows of an open plan that have no order yet: any other could be placed a
   // second time or against the halt (docs/CONTRACT.md §8.10 H3). A read over them hides them where they stand (`held`).
   const placing = placingOf(plan, { halted, doubt, held: false }, now)
@@ -265,14 +268,16 @@ function PlanDetails({ open, plan, halted, doubt, held, onRetry, now, skipping }
           <p className="acct-value">이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.</p>
           <ol className="acct-steps">
             {plan.funded ? (
-              placeStepText(plan) ? <li>{placeStepText(plan)}</li> : null
+              all ? <li>{WHOLE_PLAN_TEXT}</li> : null
             ) : (
               <li data-testid="manual-unfunded">이 계획의 매수 주문은 아직 내지 않습니다. 달러가 부족한 계획에는 아무 주문도 묶이지 않고, 이 계획은 컷오프 뒤 첫 점검에서 만료됩니다. 이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다.</li>
             )}
             {sellsOnly ? (
-              <li data-testid="manual-sells-only">매도는 따로 있는 “매도만” 계획으로 토스 앱에서 낼 수 있습니다. {sellsLeftText(plan)} 매도는 그 계획에 묶이고, 다 묶이면 그 계획이 실행 중이 되었다가 체결되고 대사가 이상 없으면 완료됩니다. 실행 중에는 새 계획이 나오지 않습니다.</li>
+              <li data-testid="manual-sells-only">{sellsOnlyStart(all)}, 다 묶이면 그 계획이 실행 중이 되었다가 체결되고 대사가 이상 없으면 완료됩니다. 실행 중에는 새 계획이 나오지 않습니다.</li>
             ) : null}
-            {differentText(plan) ? <li>{differentText(plan)}</li> : null}
+            {rowSentences(plan).map(({ kind, text }) => (
+              <li key={kind}>{text}</li>
+            ))}
             <li>
               컷오프 {kst(plan.cutoffAt)}(한국 시간) 전에 냅니다. 컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다. <HelpTip title="컷오프" paragraphs={['컷오프는 정규장 마감보다 이르고, 조기 마감일은 이 시각에 이미 반영되어 있습니다.']} />
             </li>

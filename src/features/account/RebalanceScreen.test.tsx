@@ -65,11 +65,12 @@ interface Seen {
   halted?: boolean
   doubt?: boolean
   held?: boolean
+  unread?: boolean
   now?: Date
 }
 
 /** The plan card for the example plan changed by `change`, read through the adapter; an hour before its cutoff unless `now` is given. */
-async function renderPlan(change: PlanChange, { helpOpen = false, halted = false, doubt = false, held = false, now = new Date(CUTOFF - 3_600_000) }: Seen = {}): Promise<string> {
+async function renderPlan(change: PlanChange, { helpOpen = false, halted = false, doubt = false, held = false, unread = false, now = new Date(CUTOFF - 3_600_000) }: Seen = {}): Promise<string> {
   const raw = structuredClone(rawExamples.plan)
   change(raw.plan)
   const gateway = createMemoryGateway({ ...examples, plan: raw })
@@ -79,7 +80,7 @@ async function renderPlan(change: PlanChange, { helpOpen = false, halted = false
   helpTips.open = helpOpen
   try {
     return renderToString(
-      <Columns main={<PlanMain plan={plan} placing={placing} />} side={<PlanSide gateway={gateway} plan={plan} placing={placing} halted={halted} onChanged={() => {}} />} />,
+      <Columns main={<PlanMain plan={plan} placing={placing} />} side={<PlanSide gateway={gateway} plan={plan} placing={placing} halted={halted} unread={unread} onChanged={() => {}} />} />,
     )
   } finally {
     helpTips.open = false
@@ -203,28 +204,10 @@ describe('Says to place the orders only while they may be placed (#169)', () => 
   }
 })
 
-describe('Says to place only the rows that have no order yet (#191)', () => {
+// The sentence for each kind of row, over every mix of rows: placingWords.test.tsx.
+describe('A plan with some rows placed (#191)', () => {
   const bound = (l: RawLeg, match: string): RawLeg => ({ ...l, match })
   const text = async (change: PlanChange): Promise<string> => screenText(await renderPlan(change, { helpOpen: true })).replace(/\n/g, '')
-
-  // The whole of what is asked about a row the gateway answers `different` for: that order may be cancelled, or of an earlier plan.
-  const ASK = '토스 앱에 같은 종목의 수량이 다른 주문이 있습니다. 이 계획의 주문이면 다시 내지 말고, 취소했거나 다른 때의 주문이면 이 줄을 적힌 수량대로 냅니다.'
-
-  for (const match of ['matched', 'different']) {
-    it(`a funded plan with a ${match} row: only the rows not placed yet, never the plan as it is`, async () => {
-      const shown = await text((p) => {
-        p.funded = true
-        p.legs = [bound(leg(1, 'AAA', 'SELL', 1), match), leg(2, 'BBB', 'BUY', 2)]
-      })
-      // "Only" those rows would take the instruction away from the row to check.
-      expect(shown).toContain(match === 'matched' ? '“아직 안 냄”인 줄만' : '“아직 안 냄”인 줄은')
-      expect(shown.includes('줄만')).toBe(match === 'matched')
-      expect(shown.includes('묶인 줄은 다시 내지 않습니다')).toBe(match === 'matched')
-      expect(shown.includes(ASK)).toBe(match === 'different')
-      expect(shown).not.toContain('이 계획의 종목, 방향, 수량, 지정가를 그대로')
-      expect(shown).not.toContain('매도만 먼저')
-    })
-  }
 
   it('a row of another quantity and none without an order: what to check, the price and the cutoff, and not that it is placed', async () => {
     const change: PlanChange = (p) => {
@@ -234,8 +217,8 @@ describe('Says to place only the rows that have no order yet (#191)', () => {
     const html = await renderPlan(change)
     const shown = await text(change)
     expect(html).toContain('data-testid="manual-guide"')
-    for (const said of [ASK, '지정가 $10.00', '(한국 시간) 전에 냅니다', '까지 낼 수 있습니다', '묶인 줄은 다시 내지 않습니다']) expect(shown).toContain(said)
-    for (const absent of ['이미 낸 주문이 있습니다', '“아직 안 냄”인 줄만', '이 계획의 종목, 방향, 수량, 지정가를 그대로']) expect(shown).not.toContain(absent)
+    for (const said of ['토스 앱에서 그 주문을 먼저 봅니다', '지정가 $10.00', '(한국 시간) 전에 냅니다', '묶인 줄은 다시 내지 않습니다']) expect(shown).toContain(said)
+    for (const absent of ['이미 낸 주문이 있습니다', '“아직 안 냄”인', '이 계획의 종목, 방향, 수량, 지정가를 그대로']) expect(shown).not.toContain(absent)
     expect(repeated(sentences(html))).toEqual([])
   })
 
@@ -243,8 +226,16 @@ describe('Says to place only the rows that have no order yet (#191)', () => {
     const shown = await text((p) => {
       p.legs = [bound(leg(1, 'AAA', 'SELL', 1), 'matched'), bound(leg(2, 'BBB', 'SELL', 2), 'different'), leg(3, 'CCC', 'BUY', 3)]
     })
-    for (const said of ['매도만 먼저', ASK]) expect(shown).toContain(said)
+    for (const said of ['매도만 먼저', '토스 앱에서 그 주문을 먼저 봅니다']) expect(shown).toContain(said)
     expect(shown).not.toContain('이미 낸 주문이 있습니다')
+  })
+
+  it('a plan kept after a failed read has no skip button', async () => {
+    const kept = await renderPlan(inState('PROPOSED'), { doubt: true, unread: true })
+    expect(kept).not.toContain('data-testid="skip-button"')
+    expect(kept).not.toContain('건너뛰기')
+    // The status alone could not be read again: the plan is the current one.
+    expect(await renderPlan(inState('PROPOSED'), { doubt: true })).toContain('data-testid="skip-button"')
   })
 
   it('a funded plan with no row left says not to place it again, and shows no steps', async () => {
@@ -261,7 +252,7 @@ describe('Says to place only the rows that have no order yet (#191)', () => {
       p.legs = [bound(leg(1, 'AAA', 'SELL', 1), 'matched'), leg(2, 'BBB', 'SELL', 2), leg(3, 'CCC', 'BUY', 3)]
     })
     expect(shown).toContain('매도만 먼저')
-    expect(shown).toContain('“아직 안 냄”인 매도 줄만')
+    expect(shown).toContain('“아직 안 냄”인 매도 줄은')
   })
 
   it('short of dollars with every sell placed: no sells-first way and no steps, but the exchange', async () => {

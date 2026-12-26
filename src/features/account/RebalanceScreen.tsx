@@ -9,7 +9,7 @@ import { RESUME_ON_MAC } from './haltMessage'
 import { calculateContribution, skipPlan } from './accountActions'
 import { MATCH_LABEL, TIF_LABEL, VARIANT_LABEL, codeLabel, sideLabel, sideTone } from './labels'
 import { kst, pctText, usd } from './money'
-import { differentText, placeStepText, placedText, placingOf, sellsFirst, sellsLeftText, type Placing } from './placing'
+import { WHOLE_PLAN_TEXT, placedText, placingOf, rowSentences, sellsFirst, sellsOnlyStart, whichRows, type Placing } from './placing'
 import { Card, Columns, Loaded, PlanUnread, SlowRetry, useFocusKept } from './ui'
 import { useNow } from './useNow'
 import { useReread } from './useReread'
@@ -70,7 +70,7 @@ export function RebalanceScreen() {
         }
         side={
           <>
-            {shown && placing ? <PlanSide gateway={gateway} plan={shown} placing={placing} halted={status.halted} onChanged={plan.reload} /> : null}
+            {shown && placing ? <PlanSide gateway={gateway} plan={shown} placing={placing} halted={status.halted} unread={plan.unread !== null} onChanged={plan.reload} /> : null}
             <ContributionForm gateway={gateway} />
           </>
         }
@@ -128,7 +128,7 @@ export function PlanMain({ plan, placing }: { plan: Plan; placing: Placing }) {
             <p className="acct-muted" data-testid="plan-executing">
               모든 다리가 묶였습니다.
             </p>
-          ) : placing === 'may' ? (
+          ) : placing === 'may' && whichRows(plan) === 'all' ? (
             <p className="acct-muted">
               {kst(plan.createdAt)}에 만들었고, 컷오프 <strong>{kst(plan.cutoffAt)}</strong>까지 낼 수 있습니다 (한국 시간).
             </p>
@@ -285,8 +285,7 @@ function ManualGuide({ plan, placing }: { plan: Plan; placing: Placing }) {
 
 function ManualSteps({ plan }: { plan: Plan }) {
   const sellsOnly = sellsFirst(plan)
-  const step = placeStepText(plan)
-  const different = differentText(plan)
+  const all = whichRows(plan) === 'all'
   return (
     <Card title="토스 앱에서 직접 내기" testId="manual-guide" help={plan.funded ? { title: '낸 뒤에 일어나는 일', paragraphs: AFTER_PLACING_HELP } : undefined}>
       <p className="acct-value">이 앱은 주문을 내지 않습니다. 토스 앱에서 직접 냅니다.</p>
@@ -295,7 +294,7 @@ function ManualSteps({ plan }: { plan: Plan }) {
             short leaves the owner to do (exchange, or the sells first, and when the buys come back) is said once, in the
             dollars card; these steps say what to place and what not to. */}
         {plan.funded ? (
-          step ? <li>{step}</li> : null
+          all ? <li>{WHOLE_PLAN_TEXT}</li> : null
         ) : (
           <li data-testid="manual-unfunded">
             이 계획의 매수 주문은 아직 내지 않습니다. 달러가 부족한 계획에는 아무 주문도 묶이지 않고, 이 계획은 컷오프 뒤 첫 점검에서 만료됩니다. 이 계획의 매수를 오늘 내도 어느 계획에도 묶이지 않습니다. 할 수 있는 일은 “달러” 카드에 있습니다.
@@ -303,10 +302,14 @@ function ManualSteps({ plan }: { plan: Plan }) {
         )}
         {sellsOnly ? (
           <li data-testid="manual-sells-only">
-            매도는 따로 있는 “매도만” 계획으로 토스 앱에서 낼 수 있습니다. {sellsLeftText(plan)} 매도는 그 계획에 묶이고(여기 보이는 계획의 매도 줄에도 “묶임”으로 보입니다), 다 묶이면 그 계획이 실행 중이 되었다가 체결되고 대사가 이상 없으면 완료됩니다. 실행 중에는 새 계획이 나오지 않습니다.
+            {sellsOnlyStart(all)}(여기 보이는 계획의 매도 줄에도 “묶임”으로 보입니다), 다 묶이면 그 계획이 실행 중이 되었다가 체결되고 대사가 이상 없으면 완료됩니다. 실행 중에는 새 계획이 나오지 않습니다.
           </li>
         ) : null}
-        {different ? <li data-testid="manual-different">{different}</li> : null}
+        {rowSentences(plan).map(({ kind, text }) => (
+          <li key={kind} data-rows={kind}>
+            {text}
+          </li>
+        ))}
         <li>
           컷오프 {kst(plan.cutoffAt)}(한국 시간) 전에 냅니다. 컷오프 뒤에 낸 주문은 어느 계획에도 묶이지 않습니다. <HelpTip title="컷오프" paragraphs={['컷오프는 정규장 마감보다 이르고, 조기 마감일은 이 시각에 이미 반영되어 있습니다.']} />
         </li>
@@ -315,10 +318,11 @@ function ManualSteps({ plan }: { plan: Plan }) {
   )
 }
 
-/** The side column of a plan: how to place it by hand, and skipping. */
-export function PlanSide({ gateway, plan, placing, halted, onChanged }: { gateway: Gateway; plan: Plan; placing: Placing; halted: boolean; onChanged(): void }) {
+/** The side column of a plan: how to place it by hand, and skipping. `unread`: the plan is an earlier one that could not be read again, so it is not to be skipped. */
+export function PlanSide({ gateway, plan, placing, halted, unread, onChanged }: { gateway: Gateway; plan: Plan; placing: Placing; halted: boolean; unread: boolean; onChanged(): void }) {
   // The confirmation belongs to the plan it was opened for: a plan read again after a refused skip does not inherit it (#151).
   const [confirmFor, setConfirmFor] = useState<string | null>(null)
+  if (unread && confirmFor !== null) setConfirmFor(null)
   const confirm = confirmFor === plan.planId
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -342,14 +346,15 @@ export function PlanSide({ gateway, plan, placing, halted, onChanged }: { gatewa
     <>
       <ManualGuide plan={plan} placing={placing} />
 
-      {open && !halted ? (
+      {/* What went wrong with a skip stays, also when the read after it failed. */}
+      {open && !halted && (!unread || error) ? (
         <Card title="건너뛰기" help={{ title: '건너뛰기', paragraphs: ['이번 계획을 내지 않기로 하면 건너뜁니다. 같은 이유와 같은 이탈 종목이면 다시 알리지 않고, 이탈 종목이 바뀌거나 정기 리밸런싱일이 오면 다시 알립니다.'] }}>
           {error ? (
             <p className="acct-notice" role="alert" data-testid="skip-error">
               {error}
             </p>
           ) : null}
-          {confirm ? (
+          {unread ? null : confirm ? (
             <div className="acct-actions">
               <button type="button" className="btn btn--strong acct-btn" disabled={busy} onClick={() => void skip()} data-testid="skip-confirm">
                 이번 계획 건너뛰기

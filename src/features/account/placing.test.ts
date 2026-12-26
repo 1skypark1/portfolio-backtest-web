@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { Leg, Plan } from '../../api/gateway'
-import { DIFFERENT_TEXT, differentText, partlyPlaced, placeStepText, placingOf, sellsFirst, whichRows } from './placing'
+import { partlyPlaced, placingOf, rowSentences, sellsFirst, whichRows } from './placing'
 
 const NOW = new Date('2000-01-03T16:00:00.000Z')
 const seen = { halted: false, doubt: false, held: false }
@@ -46,19 +46,13 @@ describe('What of a plan is still to be placed', () => {
     expect(partlyPlaced(p)).toBe(legs.some((l) => l.match !== 'none'))
   })
 
-  it('asks about an order of another quantity only for a row that may have to be placed', () => {
-    expect(differentText(plan(true, [leg('SELL', 'different'), leg('BUY', 'none')]))).toBe(DIFFERENT_TEXT)
-    expect(differentText(plan(false, [leg('SELL', 'different'), leg('BUY', 'none')]))).toBe(DIFFERENT_TEXT)
-    for (const match of ['none', 'matched', 'later-word']) expect(differentText(plan(true, [leg('SELL', match)])), match).toBeNull()
+  // What each place shows of these is in placingWords.test.tsx.
+  it('has a sentence for a row only while such a row may be placed', () => {
+    const kinds = (p: Plan): string[] => rowSentences(p).map(({ kind }) => kind)
+    expect(kinds(plan(true, [leg('SELL', 'later-word'), leg('BUY', 'matched'), leg('BUY', 'different'), leg('BUY', 'none')]))).toEqual(['none', 'different', 'matched', 'unknown'])
     // Nothing is placed for the buy of a plan short of dollars, whatever its match says.
-    expect(differentText(plan(false, [leg('SELL', 'none'), leg('BUY', 'different')]))).toBeNull()
-  })
-
-  it('says not to place a matched row again, and never says so of one of another quantity', () => {
-    expect(placeStepText(plan(true, [leg('SELL', 'matched'), leg('BUY', 'none')]))).toContain('묶인 줄은 다시 내지 않습니다')
-    expect(placeStepText(plan(true, [leg('SELL', 'different'), leg('BUY', 'none')]))).not.toContain('다시 내지')
-    expect(placeStepText(plan(true, [leg('SELL', 'matched'), leg('BUY', 'different')]))).toBe('묶인 줄은 다시 내지 않습니다.')
-    expect(placeStepText(plan(true, [leg('SELL', 'different')]))).toBeNull()
+    expect(kinds(plan(false, [leg('SELL', 'matched'), leg('BUY', 'different')]))).toEqual(['matched'])
+    expect(kinds(plan(true, [leg('SELL', 'none'), leg('BUY', 'none')]))).toEqual([])
   })
 
   it('names no sells-first way without a sells-only plan', () => {

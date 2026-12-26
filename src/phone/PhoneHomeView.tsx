@@ -11,7 +11,7 @@ import { homeState } from '../features/account/HomeScreen'
 import { bandLabel, codeLabel, haltedByText, ledgerOk } from '../features/account/labels'
 import { kst, kstLong, krw, pctText, usd } from '../features/account/money'
 import { RangeBar } from '../features/account/parts'
-import { cutoffPassed, differentText, placeLine, placingOf, whichRows } from '../features/account/placing'
+import { cutoffPassed, placingOf, rowText, whichRows } from '../features/account/placing'
 import { ErrorBox, Loaded, SlowRetry } from '../features/account/ui'
 import { useNow } from '../features/account/useNow'
 import type { Resource } from '../features/account/useResource'
@@ -251,7 +251,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
           </dl>
         ) : null}
       </Sheet>
-      <PlanSheet open={planOpen} onClose={closePlan} plan={current} halted={status.halted} doubt={doubt} held={held} onRetry={onRetry} now={now} skipping={{ busy: skipBusy, error: skipError, run: skip }} />
+      <PlanSheet open={planOpen} onClose={closePlan} plan={current} halted={status.halted} doubt={doubt} unread={Boolean(unread.plan)} held={held} onRetry={onRetry} now={now} skipping={{ busy: skipBusy, error: skipError, run: skip }} />
       <Sheet open={symbol !== null} onClose={closePosition} title={symbol ?? ''} testId="position-sheet">
         {symbol === null ? null : position ? (
           <PositionDetails position={position} readAt={old ? (data?.asOf ?? null) : undefined} />
@@ -359,11 +359,11 @@ function StateCard({ status, account, plan, reload, unread, held, reading, onRet
   const placing = orders === null ? 'closed' : placingOf(orders, { halted: status.halted, doubt, held: false }, now)
   const mayPlace = placing === 'may'
   // How many are left is known only when no row has an order of another quantity.
-  const left = orders !== null && whichRows(orders) === 'left' && !differentText(orders) ? orders.legs.filter((leg) => leg.match === 'none').length : null
+  const left = orders !== null && whichRows(orders) === 'left' && !orders.legs.some((leg) => leg.match === 'different') ? orders.legs.filter((leg) => leg.match === 'none').length : null
   let due = ''
   if (orders?.state === 'PROPOSED') {
     const at = deadlineText(orders.cutoffAt, now)
-    if (placing === 'placed') due = orders.funded ? '이미 모두 낸 주문입니다. 다시 내지 마세요.' : ''
+    if (placing === 'placed') due = orders.funded ? '지금 낼 줄이 없습니다' : ''
     else if (!cutoffPassed(orders, now)) due = `${at}까지`
     else due = Number.isNaN(Date.parse(orders.cutoffAt)) ? '컷오프 지남' : `컷오프 지남 · ${at}`
   }
@@ -465,7 +465,7 @@ function StateCard({ status, account, plan, reload, unread, held, reading, onRet
           {orders.funded || !(mayPlace || placing === 'placed') ? null : <ShortNote plan={orders} held={held} />}
           {orders.state === 'PROPOSED' ? (
             <p className="phome__nobot" data-testid="home-no-orders-note">
-              이 앱은 주문을 내지 않습니다.{mayPlace ? <span className={held ? 'phome__held' : undefined}> {placeLine(orders)}</span> : null}
+              이 앱은 주문을 내지 않습니다.{mayPlace || placing === 'placed' ? <span className={held ? 'phome__held' : undefined}> {rowText(orders) || '토스 앱에서 직접 냅니다.'}</span> : null}
             </p>
           ) : null}
         </div>

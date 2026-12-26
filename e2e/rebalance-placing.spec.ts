@@ -131,6 +131,8 @@ test.describe('a notification tapped over the open screen (#170)', () => {
     const gw = funded()
     await open(page, gw)
     await expect(guide(page)).toBeVisible()
+    await page.getByTestId('skip-button').click()
+    await page.getByTestId('skip-confirm').focus()
     gw.force.set(`GET ${PLAN}`, { status: 500 })
     for (const again of [tapped, comeBack]) {
       await again(page)
@@ -138,6 +140,8 @@ test.describe('a notification tapped over the open screen (#170)', () => {
       await expect(page.getByTestId('leg-row')).toBeVisible()
       await expect(notNow(page)).toHaveAttribute('data-why', 'unread')
       await expect(screen(page)).not.toContainText(PLACE)
+      await expect(page.getByTestId('skip-button').or(page.getByTestId('skip-confirm')), 'an old plan is not skipped').toHaveCount(0)
+      await expect.poll(() => page.evaluate(() => document.activeElement !== document.body), 'the focus is not lost').toBe(true)
       await expect(page.getByTestId('rebalance-reading')).toHaveCount(0)
     }
     gw.force.clear()
@@ -145,6 +149,7 @@ test.describe('a notification tapped over the open screen (#170)', () => {
     await page.keyboard.press('Enter')
     await expect(guide(page)).toBeVisible()
     await expect(page.getByTestId('plan-unread')).toHaveCount(0)
+    await expect(page.getByTestId('skip-button'), 'the confirmation is not left open').toBeVisible()
     await expect.poll(() => page.evaluate(() => document.activeElement !== document.body), 'the focus is not lost').toBe(true)
   })
 
@@ -207,16 +212,17 @@ test.describe('a notification tapped over the open screen (#170)', () => {
 test.describe('a plan placed in part (#191)', () => {
   test.beforeEach(({ page }) => page.clock.setFixedTime(CUTOFF - 3_600_000))
 
-  test('some rows matched or of another quantity: only the others are to be placed', async ({ page }) => {
+  test('some rows matched or of another quantity: each kind of row has its sentence', async ({ page }) => {
     await open(page, withLegs(funded(), ['SELL', 'matched'], ['SELL', 'different'], ['BUY', 'none']))
     await expect(guide(page)).toContainText('“아직 안 냄”인 줄은')
-    await expect(guide(page)).toContainText('수량이 다른 주문이 있습니다')
+    await expect(guide(page)).toContainText('토스 앱에서 그 주문을 먼저 봅니다')
+    await expect(guide(page)).toContainText('묶인 줄은 다시 내지 않습니다')
     await expect(guide(page)).not.toContainText('이 계획의 종목, 방향, 수량, 지정가를 그대로')
   })
 
   test('a row whose order of another quantity was cancelled can still be placed: the price and the cutoff are there', async ({ page }) => {
     await open(page, withLegs(funded(), ['SELL', 'different']))
-    await expect(guide(page)).toContainText('취소했거나 다른 때의 주문이면 이 줄을 적힌 수량대로 냅니다')
+    await expect(guide(page)).toContainText('체결 없이 취소했거나 다른 계획의 주문이면 이 줄을 적힌 수량대로 냅니다')
     await expect(guide(page)).toContainText('전에 냅니다')
     await expect(page.getByTestId('leg-row')).toContainText('지정가 $10.00')
     await expect(screen(page)).not.toContainText('이미 낸 주문이 있습니다')
@@ -244,6 +250,20 @@ test.describe('a plan placed in part (#191)', () => {
     await page.getByTestId('skip-confirm').click()
     await expect(notNow(page)).toContainText('“건너뜀”')
     await expect(screen(page)).not.toContainText(PLACE)
+  })
+
+  test('a skip whose answer was lost, and a plan that cannot be read after it: what went wrong stays, with no button', async ({ page }) => {
+    const gw = funded()
+    await open(page, gw)
+    await page.route('**/skip', (route) => {
+      gw.force.set(`GET ${PLAN}`, { status: 500 })
+      return route.abort()
+    })
+    await page.getByTestId('skip-button').click()
+    await page.getByTestId('skip-confirm').click()
+    await expect(page.getByTestId('plan-unread')).toBeVisible()
+    await expect(page.getByTestId('skip-error')).toBeVisible()
+    await expect(page.getByTestId('skip-button').or(page.getByTestId('skip-confirm'))).toHaveCount(0)
   })
 })
 
