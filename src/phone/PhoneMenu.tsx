@@ -3,7 +3,7 @@
 // menu are its siblings, not its children, so each gives the focus back to the row that opened it.
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { sameChange, type Status, type TargetView } from '../api/gateway'
+import { sameChange, type GatewayError, type Status, type TargetView } from '../api/gateway'
 import { cancelChange, changeMoved } from '../features/account/accountActions'
 import { RESUME_ON_MAC } from '../features/account/haltMessage'
 import { TargetSummary } from '../features/account/HomeScreen'
@@ -29,11 +29,16 @@ export interface MenuState {
 
 export const MENU_CLOSED: MenuState = { menu: false, sub: null }
 
+/** The button that opens the menu, where the focus goes back to when what had it is gone. */
+export const MENU_BUTTON = '[data-testid="phone-menu-open"]'
+
 interface Props {
   state: MenuState
   onState(next: MenuState | ((now: MenuState) => MenuState)): void
   /** Null without a session: then only the settings are offered. */
   value: SessionValue | null
+  /** Why there is no status though there may be a session: a failed read to retry (`error`), or the first one on its way. */
+  unavailable?: { error: GatewayError | null; reading: boolean; onRetry(): void }
   onOpenLog(): void
   onOpenSettings(): void
   /** The gateway accepted a halt made here, whether or not the status can be read after it. */
@@ -44,8 +49,12 @@ interface Props {
 
 const QUIET_CLOSE = 'btn acct-btn settings__close'
 
-export function PhoneMenu({ state, onState, value, onOpenLog, onOpenSettings, onHalted, onCancelled }: Props) {
-  const close = (): void => onState(MENU_CLOSED)
+export function PhoneMenu({ state, onState, value, unavailable, onOpenLog, onOpenSettings, onHalted, onCancelled }: Props) {
+  // A menu that took the place of another (the status came back, or went) has nothing to return the focus to by itself.
+  const close = (): void => {
+    onState(MENU_CLOSED)
+    focusIfLost(MENU_BUTTON)
+  }
   return (
     <>
       <button type="button" className="phmenu__open" data-testid="phone-menu-open" aria-label="내 메뉴" aria-haspopup="dialog" onClick={() => onState({ menu: true, sub: null })}>
@@ -60,6 +69,7 @@ export function PhoneMenu({ state, onState, value, onOpenLog, onOpenSettings, on
         </SessionContext.Provider>
       ) : (
         <Sheet open={state.menu} onClose={close} title="내 메뉴" testId="phone-menu" className="settings phmenu" closeClassName={QUIET_CLOSE}>
+          {unavailable ? <Unavailable {...unavailable} /> : null}
           <CardList label="설정">
             <CardRow title="설정" onOpen={onOpenSettings} testId="phone-menu-settings" />
           </CardList>
@@ -69,7 +79,26 @@ export function PhoneMenu({ state, onState, value, onOpenLog, onOpenSettings, on
   )
 }
 
-function SignedInMenu({ state, onState, onOpenLog, onOpenSettings, onHalted, onCancelled }: Omit<Props, 'value'>) {
+/** Without the status there is no knowing whether orders are halted, and nothing to halt them with. */
+function Unavailable({ error, reading, onRetry }: NonNullable<Props['unavailable']>) {
+  if (!error)
+    return (
+      <p className="acct-muted" role="status">
+        상태를 읽는 중입니다.
+      </p>
+    )
+  return (
+    <div className="acct-error" role="alert" data-testid="menu-unread">
+      <p className="acct-error__text">{errorText(error)} 상태를 읽기 전에는 주문 정지 여부를 알 수 없고, 여기에서 정지할 수 없습니다.</p>
+      {/* Kept focusable while it reads, so that the focus does not drop out of the sheet. */}
+      <button type="button" className="btn" aria-disabled={reading} onClick={() => (reading ? undefined : onRetry())} data-testid="menu-retry">
+        {reading ? '다시 읽는 중' : '다시 시도'}
+      </button>
+    </div>
+  )
+}
+
+function SignedInMenu({ state, onState, onOpenLog, onOpenSettings, onHalted, onCancelled }: Omit<Props, 'value' | 'unavailable'>) {
   const session = useSession()
   const { status, gateway } = session
   const [busy, setBusy] = useState(false)
@@ -124,7 +153,13 @@ function SignedInMenu({ state, onState, onOpenLog, onOpenSettings, onHalted, onC
 
   return (
     <>
-      <Sheet open={state.menu} onClose={() => onState(MENU_CLOSED)} title="내 메뉴" testId="phone-menu" className="settings phmenu" closeClassName={QUIET_CLOSE}>
+      <Sheet
+        open={state.menu}
+        onClose={() => {
+          onState(MENU_CLOSED)
+          focusIfLost(MENU_BUTTON)
+        }}
+        title="내 메뉴" testId="phone-menu" className="settings phmenu" closeClassName={QUIET_CLOSE}>
         <CardList label="계좌">
           <CardRow title="기록" onOpen={onOpenLog} testId="phone-menu-log" />
           <CardRow title="목표 비중" onOpen={() => open('target')} testId="phone-menu-target" />
@@ -238,9 +273,11 @@ function TargetSheet({ open, onClose, onCancelled }: { open: boolean; onClose():
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const box = useRef<HTMLDivElement>(null)
-  if (!open && (confirmFor !== null || problem !== '')) {
+  // Put away with the sheet, however it closed: the window that proposes a change does not outlive it.
+  if (!open && (confirmFor !== null || problem !== '' || dialog)) {
     setConfirmFor(null)
     setProblem('')
+    setDialog(false)
   }
   const data = target.state.status === 'ready' ? target.state.data : null
   const pending: TargetView | null = data?.pending ?? null

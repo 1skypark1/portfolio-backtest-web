@@ -4,16 +4,14 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { AccountScreen, AccountView } from '../features/account/AccountScreen'
-import type { GatewayError } from '../api/gateway'
 import { LogScreen } from '../features/account/LogScreen'
-import { useAccountSession, useSession } from '../features/account/session'
-import { useReread } from '../features/account/useReread'
+import { useSession } from '../features/account/session'
 import type { AccountTabId } from '../router/tabs'
-import { focusIfLost } from '../components/focus'
 import { PhoneHomeView } from './PhoneHomeView'
-import { MENU_CLOSED, PhoneMenu, type MenuState } from './PhoneMenu'
+import { MENU_CLOSED, PhoneMenu } from './PhoneMenu'
 import { useKept } from './useKept'
-import { forgetWarnings, noteWarnings } from './warnings'
+import { ACCEPTED, useMenuSession } from './useMenuSession'
+import { noteWarnings } from './warnings'
 import './home.css'
 
 interface Props {
@@ -23,8 +21,6 @@ interface Props {
   phone: boolean
 }
 
-const ACCEPTED = { halt: '주문 정지', cancel: '목표 변경 취소' } as const
-
 export function PhoneHome({ phone, ...props }: Props) {
   if (!phone) return <AccountScreen tab={props.tab} onOpenTab={props.onOpenTab} />
   return <PhoneAccount {...props} />
@@ -32,38 +28,13 @@ export function PhoneHome({ phone, ...props }: Props) {
 
 function PhoneAccount({ tab, onOpenTab, onOpenSettings }: Omit<Props, 'phone'>) {
   const log = tab === 'log'
-  // The home keeps its session through a failed read; the log screen shows the error, as it does from 768.
-  const { phase, check, value } = useAccountSession(tab, undefined, !log)
-  const [menu, setMenu] = useState<MenuState>(MENU_CLOSED)
   // Counts the reads nothing was pressed for: the home reads again when it moves.
   const [round, setRound] = useState(0)
-  // What the gateway accepted here, with the failed read there already was when it did (none as a rule).
-  const [accepted, setAccepted] = useState<{ what: keyof typeof ACCEPTED; before: GatewayError | null } | null>(null)
-  const accept = (what: keyof typeof ACCEPTED): void => setAccepted({ what, before: value?.unread ?? null })
-  // The retry takes the focus where the screens it replaces had it. On a first open that fails nothing had it.
-  const cameDown = useRef(false)
-  const signedIn = useRef(false)
-  if (value) signedIn.current = true
-
-  // The app came back to the front, or a notification was tapped.
-  const again = (): void => {
-    if (phase.kind === 'error') {
-      // Nothing on the error screen is read on its own: the whole check runs. With nothing focused, neither its failure
-      // nor its success moves the focus.
-      if (document.activeElement === document.body) cameDown.current = signedIn.current = false
-      check()
-      return
-    }
-    // Without a session (the login screen, a check on its way) there is nothing to ask again.
-    if (!value) return
-    void value.refresh()
-    setRound((n) => n + 1)
-  }
-  useReread(again, () => {
-    // A notification is about the plan: a menu with nothing stacked on it gets out of the way.
-    const open = document.querySelectorAll('dialog[open], .tip__pop')
-    if (open.length === 1 && open[0]?.getAttribute('data-testid') === 'phone-menu') setMenu(MENU_CLOSED)
-    again()
+  // The home keeps its session through a failed read; the log screen shows the error, as it does from 768.
+  const { phase, check, value, menu, setMenu, notice, onHalted, onCancelled, unavailable } = useMenuSession(tab, {
+    keep: !log,
+    retry: '[data-testid="retry"]',
+    onReturn: () => setRound((n) => n + 1),
   })
 
   // Moving between the home and the log takes the focused control away: it goes to the way back.
@@ -73,41 +44,7 @@ function PhoneAccount({ tab, onOpenTab, onOpenSettings }: Omit<Props, 'phone'>) 
     wasLog.current = log
     setMenu(MENU_CLOSED)
     requestAnimationFrame(() => document.querySelector<HTMLElement>(log ? '[data-testid="log-back"]' : '[data-testid="phone-menu-open"]')?.focus())
-  }, [log])
-
-  // A session that ends takes the open sheets and the known warnings with it.
-  useEffect(() => {
-    if (phase.kind !== 'anon') return
-    setMenu(MENU_CLOSED)
-    forgetWarnings()
-    // Only a session that ended: on a first open nothing had the focus, and the button would be ringed for no reason.
-    if (signedIn.current) focusIfLost('[data-testid="phone-menu-open"]')
-  }, [phase.kind])
-
-  // Down: the screens gave way to the error, or an accepted halt or cancel cannot be confirmed. The menu must not cover the retry.
-  const unconfirmed = accepted !== null && Boolean(value?.unread) && value?.unread !== accepted.before
-  const down = phase.kind === 'error' || unconfirmed
-  const [shownDown, setShownDown] = useState(down)
-  if (down !== shownDown) {
-    setShownDown(down)
-    if (down) setMenu(MENU_CLOSED)
-  }
-  useEffect(() => {
-    if (!down) return
-    if (signedIn.current || cameDown.current) focusIfLost('[data-testid="retry"]')
-    cameDown.current = true
-  }, [down])
-
-  // A status that was read says whether orders are halted.
-  const read = value && !value.unread ? value.status : null
-  useEffect(() => {
-    if (!read) return
-    noteWarnings({ halted: read.halted })
-    setAccepted(null)
-    if (!cameDown.current) return
-    cameDown.current = false
-    focusIfLost('[data-testid="phone-menu-open"]')
-  }, [read])
+  }, [log, setMenu])
 
   const header = (
     <>
@@ -121,21 +58,19 @@ function PhoneAccount({ tab, onOpenTab, onOpenSettings }: Omit<Props, 'phone'>) 
           state={menu}
           onState={setMenu}
           value={value}
+          unavailable={unavailable}
           onOpenLog={() => {
             setMenu(MENU_CLOSED)
             onOpenTab('log')
           }}
           onOpenSettings={onOpenSettings}
-          onHalted={() => {
-            accept('halt')
-            noteWarnings({ halted: true })
-          }}
-          onCancelled={() => accept('cancel')}
+          onHalted={onHalted}
+          onCancelled={onCancelled}
         />
       </div>
-      {accepted && (phase.kind !== 'authed' || unconfirmed) ? (
-        <p className="acct-notice phhead__notice" role="status" data-testid={`${accepted.what}-accepted`}>
-          {ACCEPTED[accepted.what]} 요청은 받아들여졌습니다. 상태를 다시 읽지 못했습니다.
+      {notice ? (
+        <p className="acct-notice phhead__notice" role="status" data-testid={`${notice}-accepted`}>
+          {ACCEPTED[notice]} 요청은 받아들여졌습니다. 상태를 다시 읽지 못했습니다.
         </p>
       ) : null}
       {/* The home says this on its card; the log's ledger card and the menu would pass for current without it. */}
