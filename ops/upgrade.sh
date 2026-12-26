@@ -34,6 +34,8 @@ finished=0
 facts=""
 
 now() { date '+%Y-%m-%d %H:%M:%S'; }
+busy="다른 작업이나 데이터 업데이트가 원본 폴더를 쓰고 있는 것 같습니다"
+later="10분쯤 뒤 같은 명령을 다시 실행하세요. 바뀐 것은 없습니다. 또 나오면 복사된 내용을 에이전트에게 붙여 넣으세요."
 stop_here="여기서 멈추고 복사된 내용을 에이전트에게 붙여 넣으세요."
 
 # Shown on fd 3, the owner's screen: the part that runs at the tag has its stdout in the log.
@@ -87,6 +89,10 @@ at_tag() {
   ok "파일을 설치했습니다."
 }
 
+# Whether run-at could not go back to develop: it then leaves the update lock at pid 1. The branch says nothing, because
+# another session's check may already have the checkout on its own commit.
+stuck() { [ -n "$root" ] && [ "$(cat "$root/data/.update.lock" 2>/dev/null)" = 1 ]; }
+
 # ---- the ending ---------------------------------------------------------------
 # finish CODE HEADLINE NEXT: the only way out.
 finish() {
@@ -105,7 +111,7 @@ finish() {
 서비스: $service"
   [ -z "$facts" ] || block="$block
 $facts"
-  if [ -n "$root" ] && [ "$(git -C "$root" branch --show-current)" != develop ]; then
+  if stuck; then
     block="$block
 원본 폴더: develop이 아닙니다. 되돌려야 합니다."
   fi
@@ -204,6 +210,8 @@ main() {
   cp "$here/verify-install.sh" "$here/upgrade.sh" "$tmp/" || fail "필요한 스크립트가 없습니다"
   uid="$(id -u "$svc" 2>/dev/null)" || fail "서비스 사용자 $svc 가 없습니다"
   plist="/Users/$svc/Library/LaunchAgents/$LABEL.plist"
+  ! stuck || fail "지난번에 원본 폴더가 develop으로 돌아가지 못했습니다"
+  [ "$("$here/original-checkout.sh" status)" = free ] || fail "$busy" "$later"
   [ "$(git branch --show-current)" = develop ] || fail "원본 폴더가 develop에 있지 않습니다"
   [ -z "$(git status --porcelain)" ] || fail "원본 폴더에 커밋하지 않은 변경이 있습니다"
   if ! git rev-parse -q --verify "refs/tags/$tag^{commit}" >/dev/null; then quiet git fetch origin --tags; fi
@@ -219,9 +227,9 @@ main() {
 
   code=0
   "$here/original-checkout.sh" run-at "refs/tags/$tag" --wait 0 -- bash "$tmp/upgrade.sh" --at-tag "$tag" "$svc" "$tmp" "$log" >> "$log" 2>&1 || code=$?
-  [ -s "$tmp/at-step" ] || fail "다른 작업이나 데이터 업데이트가 원본 폴더를 쓰고 있습니다" "10분쯤 뒤 같은 명령을 다시 실행하세요. 바뀐 것은 없습니다. 또 나오면 복사된 내용을 에이전트에게 붙여 넣으세요."
+  [ -s "$tmp/at-step" ] || fail "$busy" "$later"
   [ ! -s "$tmp/at-why" ] || fail "$(cat "$tmp/at-why")" "$(cat "$tmp/at-next")"
-  [ "$(git branch --show-current)" = develop ] || fail "원본 폴더를 develop으로 되돌리지 못했습니다"
+  ! stuck || fail "원본 폴더를 develop으로 되돌리지 못했습니다"
   [ "$code" -eq 0 ] || fail "빌드나 설치가 중간에 끊겼습니다"
   rm -f "$tmp/at-step"
 
@@ -239,6 +247,10 @@ main() {
       was_down="(설치 전에는 꺼져 있었음)"
       service="멈춰 있습니다$was_down"
       ok "서비스가 이미 꺼져 있어 멈출 것이 없습니다(오류가 아닙니다)."
+      ;;
+    112) # launchctl: no such domain
+      service="멈춰 있습니다(서비스 사용자의 로그인 세션이 없음)"
+      fail "서비스 사용자 $svc 가 로그인되어 있지 않습니다" "빠른 사용자 전환으로 $svc 에 로그인했다가 돌아온 뒤 같은 명령을 다시 실행하세요."
       ;;
     *) fail "서비스가 떠 있는지 알 수 없습니다" ;;
   esac

@@ -37,15 +37,15 @@ function fixture() {
   writeFileSync(join(state, 'loaded'), '')
   stub('sudo', `case "$1" in -k|-v) exit 0 ;; -u) shift 3 ;; esac\nexec "$@"`)
   stub('launchctl', `case "$1" in
-  print) [ ! -e '${state}/launchd-odd' ] || exit 1; [ -e '${state}/loaded' ] || exit 113 ;;
+  print) [ ! -e '${state}/launchd-odd' ] || exit 1; [ ! -e '${state}/logged-out' ] || exit 112; [ -e '${state}/loaded' ] || exit 113 ;;
   bootout) rm '${state}/loaded' ;;
-  bootstrap) [ ! -e '${state}/start-fails' ] && touch '${state}/loaded' ;;
+  bootstrap) if [ -e '${state}/next-check' ]; then mkdir .git/m6-merge.lock; git checkout -q --detach rel-1; fi; [ ! -e '${state}/start-fails' ] && touch '${state}/loaded' ;;
 esac`)
   stub('id', 'echo 502')
   stub('plutil', `cat '${state}/port' 2>/dev/null || echo 8787`)
   stub('cargo', `[ ! -e '${state}/cargo-slow' ] || { touch '${state}/building'; sleep 2; }
 [ ! -e '${state}/cargo-fails' ]`)
-  stub('npm', 'echo "1 critical severity vulnerability"')
+  stub('npm', `echo "1 critical severity vulnerability"; if [ -e '${state}/no-way-back' ]; then touch .git/index.lock; fi`)
   stub('tailscale', `[ ! -e '${state}/no-serve' ] || exit 1; echo 'https://device.tailnet.ts.net (tailnet only)'`)
   stub('pbcopy', `[ ! -e '${state}/no-clipboard' ] && cat > '${state}/clipboard'`)
   const git = (...args) => {
@@ -166,6 +166,7 @@ test('upgrade: a failure names its step and what state it left', async () => {
     ['cargo-fails', /멈춘 단계: 2\/6 빌드\n설치된 앱: 그대로[^\n]*\n서비스: 건드리지 않았습니다/],
     ['install-refuses', /멈춘 단계: 3\/6 설치\n설치된 앱: 그대로[^\n]*\n서비스: 건드리지 않았습니다/],
     ['launchd-odd', /멈춘 단계: 4\/6 서비스 재시작\n설치된 앱: rel-1\n서비스: 옛 버전으로 떠 있을 수/],
+    ['logged-out', /pblsvc 가 로그인되어 있지 않습니다\n[^]*멈춘 단계: 4\/6[^]*서비스: 멈춰 있습니다/],
     ['no-serve', /멈춘 단계: 5\/6 확인\n설치된 앱: rel-1\n서비스: 새 버전으로 실행 중/],
     ['install-fails', /멈춘 단계: 3\/6 설치\n설치된 앱: 일부만[^\n]*\n서비스: 건드리지 않았습니다/],
     ['start-fails', /멈춘 단계: 4\/6 서비스 재시작\n설치된 앱: rel-1\n서비스: 멈춰 있습니다/],
@@ -208,6 +209,33 @@ test('upgrade: wrong usage says it did not start', async () => {
     assert.match(r.stderr, /^❌ 시작하지 않았습니다/u)
     assert.equal(f.calls(), '')
   }
+})
+
+test('upgrade: another session on the checkout is no broken checkout', async () => {
+  // Its check starts as soon as the build gives the lock back.
+  const after = fixture()
+  after.set('next-check')
+  const r = await after.run()
+  assert.equal(r.status, 0, r.stdout)
+  assert.equal(after.git('branch', '--show-current'), '')
+  assert.doesNotMatch(after.read('clipboard'), /develop이 아닙니다/)
+  // It was there first.
+  const before = fixture()
+  mkdirSync(join(before.root, '.git/m6-merge.lock'))
+  before.git('checkout', '-q', '--detach', 'rel-1')
+  const busy = await before.run()
+  assert.equal(busy.status, 1)
+  assert.match(before.read('clipboard'), /다른 작업/)
+  assert.doesNotMatch(before.read('clipboard'), /develop이 아닙니다/)
+})
+
+test('upgrade: a checkout that did not come back to develop is said, and the service is left alone', async () => {
+  const f = fixture()
+  f.set('no-way-back')
+  const r = await f.run()
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(f.read('clipboard'), /되돌리지 못했습니다\n[^]*설치된 앱: rel-1\n서비스: 건드리지 않았습니다\n[^]*develop이 아닙니다/)
+  assert.doesNotMatch(f.calls(), /bootout|bootstrap/)
 })
 
 test('upgrade: says so when the clipboard did not take the block', async () => {
