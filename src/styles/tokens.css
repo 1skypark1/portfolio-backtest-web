@@ -45,6 +45,11 @@
   --danger-wash: #ffeceb;
   --phone-warning: #a63c00;
 
+  /* The line of a caption and of the weight bar's marks. A phone keeps them in pixels; from 768 they grow with the
+     reader's text (src/styles/shell.css). */
+  --lh-cap: 16px;
+  --lh-mark: 13px;
+
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -113,10 +118,10 @@
   --diverging-positive: #b3261e;
 
   --status-good: #0b7a0b;
-  --status-warning: #8f6200;
+  --status-warning: var(--phone-warning);
   --status-critical: var(--danger);
   --status-good-wash: rgba(12, 163, 12, 0.1);
-  --status-warning-wash: rgba(250, 178, 25, 0.16);
+  --status-warning-wash: #fff1dc;
   --status-critical-wash: var(--danger-wash);
 
   --grid-line: #e2e5e8;
@@ -183,10 +188,10 @@
     --diverging-positive: #ff8a7c;
 
     --status-good: #34c134;
-    --status-warning: #f0b43a;
+    --status-warning: var(--phone-warning);
     --status-critical: var(--danger);
     --status-good-wash: rgba(12, 163, 12, 0.16);
-    --status-warning-wash: rgba(250, 178, 25, 0.13);
+    --status-warning-wash: #33240c;
     --status-critical-wash: var(--danger-wash);
 
     --grid-line: #2a3035;
@@ -253,10 +258,10 @@
   --diverging-positive: #ff8a7c;
 
   --status-good: #34c134;
-  --status-warning: #f0b43a;
+  --status-warning: var(--phone-warning);
   --status-critical: var(--danger);
   --status-good-wash: rgba(12, 163, 12, 0.16);
-  --status-warning-wash: rgba(250, 178, 25, 0.13);
+  --status-warning-wash: #33240c;
   --status-critical-wash: var(--danger-wash);
 
   --grid-line: #2a3035;

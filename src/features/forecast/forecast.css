@@ -16,7 +16,7 @@
 .forecast-read__detail {
   margin: 0;
   font-size: var(--text-xs);
-  line-height: 1rem;
+  line-height: var(--lh-cap);
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
 }
@@ -54,7 +54,7 @@
 .forecast-cell__mark {
   display: block;
   font-size: var(--text-xs);
-  line-height: 1rem;
+  line-height: var(--lh-cap);
   color: var(--ink-2);
 }
 
@@ -95,7 +95,7 @@
   margin: 0;
   text-align: right;
   font-size: var(--text-xs);
-  line-height: 1rem;
+  line-height: var(--lh-cap);
   color: var(--ink-2);
 }
 
@@ -158,7 +158,7 @@
   margin: 0;
   padding: 0 var(--space-4) var(--space-2);
   font-size: var(--text-xs);
-  line-height: 1rem;
+  line-height: var(--lh-cap);
   color: var(--ink-2);
 }
 

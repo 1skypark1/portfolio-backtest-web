@@ -160,10 +160,8 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin, scre
   const emptyMessage = planState.status === 'incomplete' ? '입력을 모두 채우면 범위 차트가 나옵니다.' : null
 
   const sideBySide = appWidth >= BREAKPOINTS.wide
-  const shown: PanelId = sideBySide ? 'input' : panel
-
   const onPanelKey = (event: React.KeyboardEvent<HTMLDivElement>): void => {
-    if (sideBySide || !['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return
+    if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return
     event.preventDefault()
     const next: PanelId = event.key === 'Home' ? 'input' : event.key === 'End' ? 'result' : panel === 'input' ? 'result' : 'input'
     setPanel(next)
@@ -219,27 +217,36 @@ function Workbench({ data, lab, appWidth, onOpenSettings, visible, onLogin, scre
         </div>
       </section>
 
-      <div className="panelbar" role="tablist" aria-label="전망 패널" data-testid="forecast-panelbar" onKeyDown={onPanelKey}>
-        {PANELS.map((key) => (
-          <button
-            key={key.id}
-            type="button"
-            role="tab"
-            id={`fc-key-${key.id}`}
-            aria-selected={shown === key.id}
-            tabIndex={shown === key.id ? 0 : -1}
-            aria-controls={`fc-panel-${key.id}`}
-            className="key"
-            data-p={key.id === 'result' ? 'res' : key.id}
-            onClick={() => setPanel(key.id)}
-          >
-            {key.label}
-          </button>
-        ))}
-      </div>
+      {/* Side by side the inputs are the one panel beside the display: it has a heading, and tabs only where there are two. */}
+      {sideBySide ? (
+        <div className="panelbar" data-testid="forecast-panelbar">
+          <h2 className="panelbar__title" id="fc-title-input">
+            입력
+          </h2>
+        </div>
+      ) : (
+        <div className="panelbar" role="tablist" aria-label="전망 패널" data-testid="forecast-panelbar" onKeyDown={onPanelKey}>
+          {PANELS.map((key) => (
+            <button
+              key={key.id}
+              type="button"
+              role="tab"
+              id={`fc-key-${key.id}`}
+              aria-selected={panel === key.id}
+              tabIndex={panel === key.id ? 0 : -1}
+              aria-controls={`fc-panel-${key.id}`}
+              className="key"
+              data-p={key.id === 'result' ? 'res' : key.id}
+              onClick={() => setPanel(key.id)}
+            >
+              {key.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="panels" hidden={!sideBySide && panel === 'result'}>
-        <div className="panel-pane panel-pane--forecast" role="tabpanel" id="fc-panel-input" aria-labelledby="fc-key-input">
+        <div className="panel-pane panel-pane--forecast" role={sideBySide ? 'region' : 'tabpanel'} id="fc-panel-input" aria-labelledby={sideBySide ? 'fc-title-input' : 'fc-key-input'}>
           {/* a confirm left open and a file picked before the session ended do not outlive it */}
           <SaveBar key={`save-${saved.wipes}`} state={saved} send={send} onLogin={onLogin} />
           {form.asOf !== null && form.asOf !== month ? (

@@ -43,7 +43,7 @@ interface PickerProps {
 export function PortfolioPicker({ results, activeId, onSelect, label = '표시할 포트폴리오' }: PickerProps) {
   if (results.length < 2) return null
   return (
-    <select className="select" style={{ width: 'auto', maxWidth: 200, minHeight: 28 }} aria-label={label} value={activeId ?? ''} onChange={(event) => onSelect(event.target.value)}>
+    <select className="select" style={{ width: 'auto', maxWidth: 200 }} aria-label={label} value={activeId ?? ''} onChange={(event) => onSelect(event.target.value)}>
       {results.map((r) => (
         <option key={r.portfolioId} value={r.portfolioId}>
           {r.portfolioName}

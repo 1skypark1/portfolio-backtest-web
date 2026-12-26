@@ -5,7 +5,7 @@
 import { memo, useMemo } from 'react'
 import type { EChartsOption, SeriesOption } from 'echarts'
 import { pct } from '../../lib/format'
-import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle, zoomControls } from './chartBase'
+import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle, zoomControls, dateLabels } from './chartBase'
 import { ChartFrame, type ChartTable } from './ChartFrame'
 import { valueScale } from './axisTicks'
 import { lastDot, phoneFontSize, phoneLine, phoneTimeAxis, phoneValueAxis, plotWidth, spanEdges, splitByRecord, useViewportWidth } from './phoneLines'
@@ -81,7 +81,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
       xAxis: phone ? phoneTimeAxis(theme, first.dates, zoom.settled, plotWidth(viewport, column!.grid, padding)) : {
         type: 'time',
         ...timeAxisStyle(theme),
-        axisLabel: { ...timeAxisStyle(theme).axisLabel, ...(compact && largeText() ? { alignMaxLabel: 'right' as const } : {}), formatter: { year: '{yyyy}', month: '{yyyy}.{MM}', day: '{MM}.{dd}' } },
+        axisLabel: { ...timeAxisStyle(theme).axisLabel, ...(compact && largeText() ? { alignMaxLabel: 'right' as const } : {}), ...dateLabels(first.dates, view, compact ? 4 : 6) },
       },
       yAxis: column ? column.yAxis : {
         type: 'value',
@@ -147,7 +147,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
               label: isActive && !(compact && largeText())
                 ? {
                     show: true,
-                    position: at / n > 0.6 ? ('left' as const) : ('right' as const),
+                    position: at / n > 0.5 ? ('left' as const) : ('right' as const), // the side with more room
                     distance: 10,
                     color: theme.text,
                     fontSize: textPx('cap'),
@@ -156,7 +156,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
                     padding: [2, 5],
                     borderRadius: 3,
                     // In the display the day is read above the chart, and the longer words run out of a narrow plot.
-                    formatter: compact ? `최대 낙폭 ${pct(r.metrics.mdd, 1)}` : `최대 낙폭 ${pct(r.metrics.mdd, 1)} · ${r.metrics.mddTroughDate}`,
+                    formatter: compact ? `최대 낙폭 ${pct(r.metrics.mdd, 1)}` : `최대 낙폭 ${pct(r.metrics.mdd, 1)}\n${r.metrics.mddTroughDate}`,
                   }
                 : { show: false },
               data: [[dateToUtc(r.dates[at]!), r.drawdown[at]!]],

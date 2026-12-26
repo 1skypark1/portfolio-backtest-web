@@ -34,11 +34,15 @@ select {
 }
 
 code {
-  font-size: var(--t-cap);
+  font-size: 0.92em;
   padding: 1px 4px;
   border-radius: 3px;
   background: var(--well);
   overflow-wrap: anywhere;
+}
+
+.app:not([data-phone='true']) code {
+  font-size: var(--t-cap);
 }
 
 .visually-hidden {
@@ -269,26 +273,30 @@ code {
   color: var(--ink-2);
 }
 
-.btn--strong {
+.btn--strong,
+.btn--strong:hover:not(:disabled) {
   background: var(--accent-fill);
   border-color: var(--accent-fill);
   color: #fff;
 }
 
-.btn--strong:hover:not(:disabled) {
-  background: var(--accent-fill);
-  filter: brightness(1.1);
-}
-
-/* Halting and deleting. */
+/* Halting and deleting. Red in every state: under the pointer too the rule outranks the strong button's. */
 .btn.btn--danger {
   color: var(--danger);
 }
 
-.btn--strong.btn--danger {
+.btn--strong.btn--danger,
+.btn--strong.btn--danger:hover:not(:disabled) {
   background: var(--danger-fill);
   border-color: var(--danger-fill);
   color: #fff;
+}
+
+/* A mouse lifts a filled button's own colour. A phone's buttons stay as they are. */
+@media (hover: hover) {
+  .app:not([data-phone='true']) .btn--strong:hover:not(:disabled) {
+    filter: brightness(1.1);
+  }
 }
 
 .btn--block {
@@ -512,7 +520,7 @@ code {
   position: absolute;
   top: 7px;
   font-size: var(--t-cap);
-  line-height: 1;
+  line-height: var(--lh-mark);
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }

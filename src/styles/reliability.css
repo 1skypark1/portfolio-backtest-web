@@ -98,7 +98,7 @@
   padding: 0 6px;
   border-radius: 2px;
   background: var(--lv-fill);
-  line-height: 1rem;
+  line-height: var(--lh-cap);
 }
 
 .lv-swatch {
@@ -426,7 +426,7 @@
   top: 0;
   padding-left: 3px;
   border-left: 1px solid var(--axis-line);
-  line-height: 1rem;
+  line-height: var(--lh-cap);
 }
 
 .timeline__tick:first-child {

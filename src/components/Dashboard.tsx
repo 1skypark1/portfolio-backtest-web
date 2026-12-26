@@ -15,14 +15,18 @@ import { RiskReturnChart } from './charts/RiskReturnChart'
 import { RollingChart } from './charts/RollingChart'
 import type { ChartProps } from './charts/types'
 import { WeightsChart } from './charts/WeightsChart'
+import { TEXT_REM, textPx } from './charts/textSize'
 import { useRun } from './RunContext'
 import { NOTHING_TO_DRAW } from './resultLine'
 import { seriesColorVar } from '../lib/palette'
 import type { BacktestResult } from '../engine/types'
 import type { Money } from '../lib/format'
 
-/** The display container is 640 wide when this box, which has the page gutters inside it, is about 592. */
-const SIDE_BY_SIDE_PX = 592
+/**
+ * The display container is 40rem (640 at the usual text) wide when this box, which has the page gutters inside it, is
+ * about 48px narrower. In the reader's text size, so that large words get one chart at the full width.
+ */
+const sideBySidePx = (): number => (40 * textPx('body')) / TEXT_REM.body - 48
 
 /** The one legend of the page: it hides and shows portfolios. Two or more portfolios only. */
 export function SeriesLegend() {
@@ -72,7 +76,7 @@ export function DisplayCharts({ kind }: { kind: 'growth' | 'drawdown' }) {
   const props = useChartProps(displayTheme, true)
   // Both charts side by side from a 640px display (shell.css); below that only the chosen one is mounted.
   const [width, host] = useAppWidth<HTMLDivElement>()
-  const both = width >= SIDE_BY_SIDE_PX
+  const both = width >= sideBySidePx()
   return (
     <div className="display-charts" data-kind={kind} data-testid="display-charts" ref={host}>
       {both || kind === 'growth' ? (

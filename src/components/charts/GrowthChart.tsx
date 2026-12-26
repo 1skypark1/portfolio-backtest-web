@@ -6,7 +6,7 @@ import { memo, useMemo, useState } from 'react'
 import type { EChartsOption, SeriesOption } from 'echarts'
 import { compactAmount, fullAmount } from '../../lib/format'
 import { Segmented } from '../controls'
-import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle, zoomControls } from './chartBase'
+import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle, zoomControls, dateLabels } from './chartBase'
 import { ChartFrame, type ChartTable } from './ChartFrame'
 import { valueScale } from './axisTicks'
 import { lastDot, phoneFontSize, phoneLine, phoneTimeAxis, phoneValueAxis, plotWidth, spanEdges, splitByRecord, useViewportWidth } from './phoneLines'
@@ -107,7 +107,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
       xAxis: phone ? phoneTimeAxis(theme, first.dates, zoom.settled, plotWidth(viewport, column!.grid, padding)) : {
         type: 'time',
         ...timeAxisStyle(theme),
-        axisLabel: { ...timeAxisStyle(theme).axisLabel, ...(compact && largeText() ? { alignMaxLabel: 'right' as const } : {}), formatter: { year: '{yyyy}', month: '{yyyy}.{MM}', day: '{MM}.{dd}' } },
+        axisLabel: { ...timeAxisStyle(theme).axisLabel, ...(compact && largeText() ? { alignMaxLabel: 'right' as const } : {}), ...dateLabels(first.dates, view, compact ? 4 : 6) },
       },
       yAxis: column ? column.yAxis : {
         type: log ? 'log' : 'value',

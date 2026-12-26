@@ -23,12 +23,16 @@ const scriptSizes = (code: string): string[] => [
 // `size` is the chart's own name for `phoneFontSize()` (13), `fontSize` the parameter that carries one.
 const scriptAllowed = (value: string): boolean => /^(textPx\('(hero|title|head|body|sub|cap)'\)|phoneFontSize\(\)|size|'var\(--text-[\w-]+\)'|\$\{(textPx\('cap'\)|fontSize)\}px|number|phone \? phoneFontSize\(\) : undefined)$/.test(value)
 
+// A phone's reason codes keep the 0.92 of their line that they had before the seven: below 768 nothing changed (#189).
+// From 768 `code` is one of the seven (src/styles/app.css).
+const KEPT: Record<string, readonly string[]> = { 'styles/app.css': ['0.92em'] }
+
 const sheets = files(/\.css$/)
 const scripts = files(/(?<!\.test)\.tsx?$/).filter((file) => !file.startsWith('test-support'))
 
 describe('the text sizes of the app (#182, #189)', () => {
   it.each(sheets.filter((file) => !file.endsWith('tokens.css')))('%s uses only the seven', (file) => {
-    expect(sizesIn(read(file)).filter((value) => !allowed(value))).toEqual([])
+    expect(sizesIn(read(file)).filter((value) => !allowed(value))).toEqual(KEPT[file] ?? [])
   })
 
   it('uses only the seven in what scripts draw', () => {

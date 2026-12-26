@@ -78,6 +78,24 @@ export function timeAxisStyle(theme: ChartTheme) {
   }
 }
 
+const YEAR_MS = 365 * 24 * 60 * 60 * 1000
+
+/**
+ * The words under a time axis from 768. Over more than three years it names years only, at most `most` of them, so that
+ * two dates never nearly touch (#189); closer in, the chart places its own dates.
+ */
+export function dateLabels(dates: readonly string[], view: { from: number; to: number }, most: number) {
+  // `null`, not absent: the option is merged into the chart's last one.
+  const own = { customValues: null as unknown as number[], formatter: { year: '{yyyy}', month: '{yyyy}.{MM}', day: '{MM}.{dd}' } as string | Record<string, string> }
+  const first = dates[view.from]
+  const last = dates[view.to]
+  if (!first || !last || dateToUtc(last) - dateToUtc(first) <= 3 * YEAR_MS) return own
+  const from = Number(first.slice(0, 4)) + (first.slice(5) === '01-01' ? 0 : 1) // the first 1 January on the axis
+  const count = Number(last.slice(0, 4)) - from + 1
+  const step = Math.ceil(count / most)
+  return { customValues: Array.from({ length: Math.ceil(count / step) }, (_, i) => Date.UTC(from + i * step, 0, 1)), formatter: '{yyyy}' }
+}
+
 /** A crosshair that finds the x position. For line and area charts. */
 export function crosshair(theme: ChartTheme) {
   return { type: 'line' as const, lineStyle: { color: theme.axisLine, width: 1, type: 'solid' as const }, label: { show: false } }
