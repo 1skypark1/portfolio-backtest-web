@@ -690,7 +690,7 @@ fn a_fill_recorded_by_this_judgment_is_read_by_its_own_close_updates() {
     run.lists.fills.insert(
         "X1".into(),
         FillInfo {
-            filled_day: Some(day("2000-01-04")),
+            filled_at: Some(t("2000-01-04T15:00:00.000Z")),
             ..fill_info("101")
         },
     );
@@ -1043,6 +1043,9 @@ fn r7_an_order_the_other_way_does_not_start_the_wait_of_a_transfer_over() {
     }
 }
 
+/// After `X1` is placed and before the baseline reads the holdings.
+const IN_THE_BASELINE: &str = "2000-01-03T14:29:30.000Z";
+
 /// The order `X1`, placed before the baseline that did not see it, now listed with `filled` of 5 shares.
 fn late_order(filled: u64) -> BrokerOrder {
     broker_order(
@@ -1056,6 +1059,15 @@ fn late_order(filled: u64) -> BrokerOrder {
 }
 
 impl Run {
+    /// The broker's time of the last fill of [`late_order`].
+    fn late_order_filled_at(&mut self, at: Option<&str>) {
+        let info = FillInfo {
+            filled_at: at.map(t),
+            ..FillInfo::default()
+        };
+        self.lists.fills.insert("X1".into(), info);
+    }
+
     /// The next judgment at `now`: the events and waits of the last one are in force.
     fn next(&mut self, j: ReconcileJudgment, now: &str, held: &[(&str, u64)]) {
         for ev in &j.events {
@@ -1079,6 +1091,7 @@ fn r7_a_late_fill_waits_to_the_end_of_the_grace_and_no_longer() {
     let view = reconciled(&[("AAA", 5)], vec![]);
     let mut run = Run::new(view, &[("AAA", 5)], "2000-01-03T15:00:00.000Z");
     run.lists.orders = vec![late_order(5)];
+    run.late_order_filled_at(Some(IN_THE_BASELINE));
     let j = run.judge();
     assert!(j.deferred);
     assert_eq!(j.reconcile_ok, None);
@@ -1174,6 +1187,7 @@ fn r5_more_of_a_late_fill_is_a_change_since_the_baseline() {
         let view = reconciled(&[("AAA", 5)], vec![]);
         let mut run = Run::new(view, &[("AAA", 5)], "2000-01-03T15:00:00.000Z");
         run.lists.orders = vec![late_order(2)];
+        run.late_order_filled_at(Some(IN_THE_BASELINE));
         let j = run.judge();
         assert!(j.deferred);
 
@@ -1193,6 +1207,7 @@ fn r7_more_of_a_late_fill_does_not_end_the_wait_for_the_first_of_it() {
     let view = reconciled(&[("AAA", 5)], vec![]);
     let mut run = Run::new(view, &[("AAA", 5)], "2000-01-03T15:00:00.000Z");
     run.lists.orders = vec![late_order(2)];
+    run.late_order_filled_at(Some(IN_THE_BASELINE));
     let j = run.judge();
     assert!(j.deferred);
     run.next(j, "2000-01-03T15:00:10.000Z", &[("AAA", 5)]);
@@ -1356,6 +1371,40 @@ fn r5_a_restart_keeps_the_fill_the_ledger_recorded_of_a_late_order() {
     assert_eq!(run.judge().reconcile_ok, Some(true), "the 3 are explained");
 }
 
+/// #123: a check sees the order unfilled, its events do not reach the ledger, and the gateway starts again. The share that the lists
+/// show then counts as the baseline's only when the broker's time, which can be cut to the second, is from before the baseline.
+#[test]
+fn r5_a_late_fill_is_in_the_baseline_only_when_the_broker_dates_it_before() {
+    for (filled_at, in_baseline) in [
+        (Some("2000-01-03T14:29:59.001Z"), true),
+        (Some("2000-01-03T14:29:59.002Z"), false),
+        (Some("2000-01-03T15:00:00.000Z"), false),
+        (None, false),
+    ] {
+        for held in [5, 6] {
+            let view = reconciled(&[("AAA", 5)], vec![]);
+            let mut run = Run::new(view, &[("AAA", 5)], "2000-01-03T14:59:00.000Z");
+            run.lists.orders = vec![late_order(0)];
+            assert_eq!(run.judge().reconcile_ok, Some(true)); // lost
+
+            run.lists.orders = vec![late_order(1)];
+            run.late_order_filled_at(filled_at);
+            run.now = t("2000-01-03T15:01:00.000Z");
+            let j = run.judge();
+            assert!(j.deferred, "{filled_at:?} {held}");
+
+            run.next(j, "2000-01-03T15:03:00.000Z", &[("AAA", held)]);
+            let j = run.judge();
+            let shown = (held == 5) == in_baseline;
+            if held == 5 || shown {
+                assert_eq!(j.reconcile_ok, Some(shown), "{filled_at:?} {held}");
+            } else {
+                assert!(j.deferred, "a change of its own: {filled_at:?}");
+            }
+        }
+    }
+}
+
 #[test]
 fn r5_an_order_first_seen_without_a_fill_is_not_a_late_fill() {
     // another symbol holds the reconcile back, so the baseline does not get the order although it was seen unfilled
@@ -1393,7 +1442,7 @@ fn l8_an_order_the_first_reconcile_listed_is_not_late_afterwards() {
     run.lists.fills.insert(
         "X0".into(),
         FillInfo {
-            filled_day: Some(day("2000-01-02")),
+            filled_at: Some(t("2000-01-02T15:00:00.000Z")),
             ..fill_info("101")
         },
     );
@@ -1417,8 +1466,8 @@ fn l8_an_order_the_first_reconcile_listed_is_not_late_afterwards() {
     assert_eq!(j.reconcile_ok, Some(true), "the owner can resume (H4)");
 }
 
-/// A new ledger and one order from the day before, filled, on the CLOSED list. The broker says `filled_day` of the fill.
-fn first_reconcile_with_an_older_fill(filled_day: Option<&str>) -> Run {
+/// A new ledger and one order from the day before, filled, on the CLOSED list. The broker says `filled_at` of the fill.
+fn first_reconcile_with_an_older_fill(filled_at: Option<&str>) -> Run {
     let mut run = Run::new(
         fold(&[genesis()]),
         &[("AAA", 5)],
@@ -1428,7 +1477,7 @@ fn first_reconcile_with_an_older_fill(filled_day: Option<&str>) -> Run {
     older.ordered_at = t("2000-01-02T15:00:00.000Z");
     older.trading_date = day("2000-01-02");
     let info = FillInfo {
-        filled_day: filled_day.map(day),
+        filled_at: filled_at.map(t),
         ..fill_info("101")
     };
     run.lists.fills.insert(older.order_id.clone(), info);
@@ -1438,17 +1487,17 @@ fn first_reconcile_with_an_older_fill(filled_day: Option<&str>) -> Run {
 
 #[test]
 fn l8_an_older_fill_waits_unless_the_broker_says_it_is_from_before_the_ledger() {
-    for (filled_day, waits) in [
+    for (filled_at, waits) in [
         (None, true),
-        (Some("2000-01-03"), true),
-        (Some("2000-01-02"), false),
+        (Some("2000-01-03T14:01:00.000Z"), true),
+        (Some("2000-01-02T15:00:00.000Z"), false),
     ] {
-        let j = first_reconcile_with_an_older_fill(filled_day).judge();
-        assert_eq!(j.deferred, waits, "{filled_day:?}");
+        let j = first_reconcile_with_an_older_fill(filled_at).judge();
+        assert_eq!(j.deferred, waits, "{filled_at:?}");
         assert_eq!(
             kinds(&j).contains(&"RECONCILE".into()),
             !waits,
-            "{filled_day:?}"
+            "{filled_at:?}"
         );
     }
 }
@@ -1493,6 +1542,7 @@ fn r7_a_late_fill_waits_once_even_when_another_wait_holds_the_reconcile() {
     let view = reconciled(&[("AAA", 5), ("BBB", 5)], vec![]);
     let mut run = Run::new(view, &[("AAA", 5), ("BBB", 5)], "2000-01-03T15:00:00.000Z");
     run.lists.orders = vec![late_order(5)];
+    run.late_order_filled_at(Some(IN_THE_BASELINE));
     let j = run.judge();
     assert!(j.deferred);
 

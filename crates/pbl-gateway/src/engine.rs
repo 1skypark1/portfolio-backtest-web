@@ -87,7 +87,8 @@ pub struct Gateway {
     /// The position changes that the lists do not explain, per symbol (R5 with R7). In memory: a restart starts the wait over, which
     /// only delays the verdict.
     unexplained_waits: Mutex<BTreeMap<String, ChangeWait>>,
-    /// The orders that the baseline did not see although they are older, with the fill each first showed (R5). In memory.
+    /// The orders that the baseline did not see although they are older, with the fill of each that its holdings count as theirs (R5). In
+    /// memory.
     late_orders: Mutex<BTreeMap<String, u64>>,
     /// The listed fills that the holdings may lack (R7). In memory. A restart starts the wait of a fill that the
     /// baseline does not have over. The wait of a fill that is in the baseline already is lost (the limits of R7), except for the

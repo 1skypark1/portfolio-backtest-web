@@ -182,8 +182,13 @@ async fn an_old_order_that_the_baseline_missed_stays_in_the_window_too() {
     let h = started().await;
     assert_eq!(h.check(CheckKind::Probe).await.reconcile_ok, Some(true));
     let id = order_of(&h, 10, 2);
+    let before_the_baseline = h.clock_ms() - 60_000;
     for filled in [1, 2] {
         fill_on_the_lists_only(&h, &id, filled);
+        if filled == 1 {
+            h.ctl
+                .edit_order(&id, |o| o.filled_at_ms = Some(before_the_baseline));
+        }
         assert!(check_after(&h, 10_000).await.reconcile_deferred);
     }
 
