@@ -193,6 +193,9 @@ for (const [width, zoom] of [[820, false], [1180, false], [1280, false], [1440, 
       await expect.poll(async () => (await shown())[0]!.words.filter(([text]) => value.test(text)).length, `${chart} values`).toBeGreaterThanOrEqual(2)
       await expect.poll(async () => (await shown())[0]!.words.filter(([text]) => DATE.test(text)).length, `${chart} dates`).toBeGreaterThanOrEqual(2)
       await expect.poll(() => chartWords(page, `[data-testid="display-charts"] [data-testid="${chart}"]`)).toEqual([])
+      // Each chart says where the record begins, and the drawdown its deepest point, with large text too.
+      const drawn = (await shown())[0]!.words.map(([text]) => text).join(' | ')
+      for (const word of ['대체 자산 포함', '실측', ...(chart === 'chart-drawdown' ? ['최대 낙폭'] : [])]) expect(drawn, `${chart} at ${width}`).toContain(word)
     }
   })
 }
@@ -237,4 +240,21 @@ test('with 200% text a card names its figures on one line and the state mark hol
   const mark = page.getByTestId('home-status').locator('.acct-state__glyph')
   await expect(mark).toBeVisible()
   expect(await mark.evaluate((el) => el.scrollHeight <= el.clientHeight && el.clientHeight >= parseFloat(getComputedStyle(el).fontSize))).toBe(true)
+})
+
+test("the market table's head words stand on one line at 1440", async ({ page }) => {
+  await open(page, 1440, 'market')
+  const bottoms = () =>
+    page.locator('[data-testid="market-table"] thead th').evaluateAll((heads) =>
+      heads.map((head) => {
+        const words = document.createTreeWalker(head, NodeFilter.SHOW_TEXT)
+        let word = words.nextNode()
+        while (word && word.textContent!.trim() === '') word = words.nextNode()
+        const range = document.createRange()
+        range.selectNodeContents(word!)
+        const lines = [...range.getClientRects()]
+        return `${word!.textContent!.trim()} ${Math.round(lines[lines.length - 1]!.bottom)}`
+      }),
+    )
+  await expect.poll(async () => new Set((await bottoms()).map((head) => head.split(' ').pop())).size, 'one line').toBe(1)
 })

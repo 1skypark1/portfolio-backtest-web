@@ -5,12 +5,12 @@
 import { memo, useMemo } from 'react'
 import type { EChartsOption, SeriesOption } from 'echarts'
 import { pct } from '../../lib/format'
-import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle, zoomControls, dateLabels } from './chartBase'
+import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle, zoomControls, yearAxisLabel } from './chartBase'
 import { ChartFrame, type ChartTable } from './ChartFrame'
 import { valueScale } from './axisTicks'
 import { lastDot, phoneFontSize, phoneLine, phoneTimeAxis, phoneValueAxis, plotWidth, spanEdges, splitByRecord, useViewportWidth } from './phoneLines'
 import { FULL_RANGE, zoneScope } from './chartZoneText'
-import { chartIndices, computeDataZones, drawdownFloor, indexOfDate, rangeToIndices, seriesLegend, uniqueNames, yearlyMinimum, zoneAt, ZONE_LABEL, zoneMarks, zonesForRuns } from './dataZones'
+import { chartIndices, computeDataZones, drawdownFloor, drawdownStep, indexOfDate, rangeToIndices, seriesLegend, uniqueNames, yearlyMinimum, zoneAt, ZONE_LABEL, zoneMarks, zonesForRuns } from './dataZones'
 import type { ChartProps } from './types'
 import { NARROW_QUERY, PeriodShortcuts, hasPeriodButtons, useChartZoom, useMediaQuery, ZoneNote } from './zoneControls'
 import { largeText, textPx } from './textSize'
@@ -46,8 +46,10 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
     const view = rangeToIndices(first.dates, zoom.settled)
     const indices = chartIndices(n, visibleResults.map((r) => r.drawdown), view, [...troughs.filter((i) => i >= 0), ...(phone ? spanEdges(zones) : [])])
     const times = indices.map((i) => dateToUtc(first.dates[i]!))
-    const marks = zoneMarks(zones, n, theme, { labels: !narrow && !(compact && largeText()), labelPosition: 'insideBottom' })
+    const marks = zoneMarks(zones, n, theme, { labels: !narrow, labelPosition: 'insideBottom' })
     const range = zoom.read()
+    // Fit to what the zoom shows, so a shallow year is not squeezed against the top of a deep range.
+    const floor = drawdownFloor(visibleResults.map((r) => r.drawdown.subarray(view.from, view.to + 1)))
     let column: ReturnType<typeof phoneValueAxis> | null = null
     if (phone) {
       // From 0% down to the deepest value shown, and at least a point so that a line at 0% has a scale.
@@ -81,13 +83,14 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
       xAxis: phone ? phoneTimeAxis(theme, first.dates, zoom.settled, plotWidth(viewport, column!.grid, padding)) : {
         type: 'time',
         ...timeAxisStyle(theme),
-        axisLabel: { ...timeAxisStyle(theme).axisLabel, ...(compact && largeText() ? { alignMaxLabel: 'right' as const } : {}), ...dateLabels(first.dates, view, compact ? 4 : 6) },
+        axisLabel: { ...timeAxisStyle(theme).axisLabel, ...(compact && largeText() ? { alignMaxLabel: 'right' as const } : {}), ...yearAxisLabel(first.dates, view, compact ? 4 : 6) },
       },
       yAxis: column ? column.yAxis : {
         type: 'value',
         max: 0,
-        // Fit to what the zoom shows, so a shallow year is not squeezed against the top of a deep range.
-        min: drawdownFloor(visibleResults.map((r) => r.drawdown.subarray(view.from, view.to + 1))),
+        min: floor,
+        // The floor stands on this step, so the axis ends on one of its own words.
+        interval: drawdownStep(floor),
         ...valueAxisStyle(theme),
         axisLabel: { ...valueAxisStyle(theme).axisLabel, formatter: (v: number) => pct(v, 0) },
       },
@@ -144,7 +147,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
               z: 6,
               itemStyle: { color, borderColor: theme.surface, borderWidth: 2 },
               tooltip: { show: false },
-              label: isActive && !(compact && largeText())
+              label: isActive
                 ? {
                     show: true,
                     position: at / n > 0.5 ? ('left' as const) : ('right' as const), // the side with more room

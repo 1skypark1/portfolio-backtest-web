@@ -198,6 +198,12 @@
     font-size: var(--text-xs);
   }
 
+  /* A sort button is 44px high; its words stand at the bottom, on the line of the other heads (#189). */
+  .data-table.mkt__table thead .mkt__sort {
+    align-items: flex-end;
+    vertical-align: bottom;
+  }
+
   .data-table.mkt__table tbody .mkt__row:hover > * {
     background: var(--hover);
   }

@@ -5,6 +5,7 @@ import {
   chartIndices,
   computeDataZones,
   drawdownFloor,
+  drawdownStep,
   indexOfDate,
   isZoomed,
   logAxisBounds,
@@ -188,6 +189,13 @@ describe('axis choices', () => {
 
   it('puts the drawdown floor past the deepest value on a 5-point step', () => {
     expect(drawdownFloor([[0, -0.5, -0.2]])).toBeCloseTo(-0.6)
+    // Past −40% the axis labels every ten points, so it ends on ten: not at −45%, a label's height under −40% (#189).
+    expect(drawdownFloor([[0, -0.3605], [0, -0.3206]])).toBeCloseTo(-0.5)
+    for (const low of [-0.01, -0.13, -0.2, -0.29, -0.36, -0.52, -0.6, -0.77]) {
+      const floor = drawdownFloor([[0, low]])
+      expect(floor / drawdownStep(floor), `${low}`).toBeCloseTo(Math.round(floor / drawdownStep(floor)))
+      expect(floor, `${low}`).toBeLessThanOrEqual(low * 1.12)
+    }
     expect(drawdownFloor([[0, -0.01]])).toBeCloseTo(-0.05)
     expect(drawdownFloor([[0, 0]])).toBeCloseTo(-0.05)
     expect(drawdownFloor([[0, -0.2], [0, -0.77]])).toBeLessThan(-0.77)

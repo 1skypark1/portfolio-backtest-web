@@ -396,17 +396,21 @@ export function logAxisBounds(series: readonly ArrayLike<number>[], factor = 1):
   return { min, max, ticks }
 }
 
+/** The step between the drawdown axis's words: five points on a shallow axis, ten, then twenty. */
+export const drawdownStep = (floor: number): number => (floor >= -0.25 ? 0.05 : floor >= -0.6 ? 0.1 : 0.2)
+
 /**
- * Lower bound of the drawdown axis: a little past the deepest value, on a 5-point step, so the line never touches the
- * bottom edge and the zone labels have room. Never above -5 points.
+ * Lower bound of the drawdown axis: a little past the deepest value, so the line never touches the bottom edge and the
+ * zone labels have room, on a step so that the last two words never stand close together (#189). Never above -5 points.
  */
 export function drawdownFloor(series: readonly ArrayLike<number>[]): number {
   let low = 0
   for (const values of series) {
     for (let i = 0; i < values.length; i++) if (values[i]! < low) low = values[i]!
   }
-  const floor = Math.floor((low * 1.12) / 0.05) * 0.05
-  return Math.min(-0.05, Math.round(floor * 100) / 100)
+  const past = Math.min(-0.05, low * 1.12)
+  const step = drawdownStep(past)
+  return Math.round(Math.floor(past / step + 1e-9) * step * 100) / 100
 }
 
 /* ------------------------------------------------------------------ period shortcuts */

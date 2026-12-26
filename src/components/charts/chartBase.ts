@@ -84,7 +84,7 @@ const YEAR_MS = 365 * 24 * 60 * 60 * 1000
  * The words under a time axis from 768. Over more than three years it names years only, at most `most` of them, so that
  * two dates never nearly touch (#189); closer in, the chart places its own dates.
  */
-export function dateLabels(dates: readonly string[], view: { from: number; to: number }, most: number) {
+export function yearAxisLabel(dates: readonly string[], view: { from: number; to: number }, most: number) {
   // `null`, not absent: the option is merged into the chart's last one.
   const own = { customValues: null as unknown as number[], formatter: { year: '{yyyy}', month: '{yyyy}.{MM}', day: '{MM}.{dd}' } as string | Record<string, string> }
   const first = dates[view.from]

@@ -6,7 +6,7 @@ import { memo, useMemo, useState } from 'react'
 import type { EChartsOption, SeriesOption } from 'echarts'
 import { compactAmount, fullAmount } from '../../lib/format'
 import { Segmented } from '../controls'
-import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle, zoomControls, dateLabels } from './chartBase'
+import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle, zoomControls, yearAxisLabel } from './chartBase'
 import { ChartFrame, type ChartTable } from './ChartFrame'
 import { valueScale } from './axisTicks'
 import { lastDot, phoneFontSize, phoneLine, phoneTimeAxis, phoneValueAxis, plotWidth, spanEdges, splitByRecord, useViewportWidth } from './phoneLines'
@@ -69,7 +69,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
     const times = indices.map((i) => dateToUtc(first.dates[i]!))
     // Not in the display: there the final value is read above the chart, and the label would take a third of a narrow plot (#189).
     const endLabels = !narrow && !compact && visibleResults.length <= END_LABEL_MAX_SERIES
-    const marks = zoneMarks(zones, first.dates.length, theme, { labels: !narrow && !(compact && largeText()), labelPosition: 'insideTop' })
+    const marks = zoneMarks(zones, first.dates.length, theme, { labels: !narrow, labelPosition: 'insideTop' })
     const range = zoom.read()
     // The axis does not refit a log scale to the zoom, and a fixed fit leaves a zoomed line flat.
     const log = scale === 'log' ? logAxisBounds(visibleResults.map((r) => r.value.subarray(view.from, view.to + 1)), money.factor) : null
@@ -107,7 +107,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
       xAxis: phone ? phoneTimeAxis(theme, first.dates, zoom.settled, plotWidth(viewport, column!.grid, padding)) : {
         type: 'time',
         ...timeAxisStyle(theme),
-        axisLabel: { ...timeAxisStyle(theme).axisLabel, ...(compact && largeText() ? { alignMaxLabel: 'right' as const } : {}), ...dateLabels(first.dates, view, compact ? 4 : 6) },
+        axisLabel: { ...timeAxisStyle(theme).axisLabel, ...(compact && largeText() ? { alignMaxLabel: 'right' as const } : {}), ...yearAxisLabel(first.dates, view, compact ? 4 : 6) },
       },
       yAxis: column ? column.yAxis : {
         type: log ? 'log' : 'value',
