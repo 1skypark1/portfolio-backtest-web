@@ -32,7 +32,30 @@
   font-weight: 600;
 }
 
-/* On the home and the log the row lies over the screen's own first lines, and is there only once they have gone up. */
+/* The way back of the log, on the screen's left line. */
+.phead__back {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  margin-right: 8px;
+  padding: 0 4px 0 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+h1.phead__title {
+  margin: 0;
+}
+
+/* The log's title takes the focus when the screen opens; it is no control. */
+h1.phead__title:focus {
+  outline: none;
+}
+
+/* On the home the row lies over the screen's own first lines, and is there only once they have gone up. */
 .phead[data-own='true'] {
   grid-area: view;
   align-self: start;
@@ -43,16 +66,4 @@
 
 .phead[data-own='true'][data-collapsed='false'] {
   visibility: hidden;
-}
-
-/* A halt or a cancel the gateway took but could not be read back, on the tab it was asked from: a row of its own, under
-   the head and the warning line, so that it covers neither. */
-.phead__notice {
-  grid-area: note;
-  margin: 0 calc(var(--gutter) + var(--safe-r)) 8px calc(var(--gutter) + var(--safe-l));
-}
-
-/* The log's warning line is in the head's place: it leaves the menu button its corner. */
-.phead[data-own='true'] ~ .pwarn {
-  margin-right: calc(var(--gutter) + var(--safe-r) + 52px);
 }

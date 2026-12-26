@@ -33,35 +33,32 @@ interface Props {
   onClose(): void
   /** The change was accepted: the screen reads the status and the target again. */
   onProposed(): void
-  /** Where a waiting change can be cancelled, as the "?" names it. */
-  cancelPlace?: string
 }
 
-/** The window from 768 and on the phone's home: the proposal in a dialog of its own. */
-export function TargetDialog({ open, onClose, onProposed, cancelPlace = '홈' }: Props) {
+/** The window from 768: the proposal in a dialog of its own. A phone proposes inside 내 메뉴. */
+export function TargetDialog({ open, onClose, onProposed }: Props) {
   const { node, props } = useSheetDialog(open, onClose)
-  // Counts the openings, so each one starts anew.
-  const [opening, setOpening] = useState(0)
+  // Counts the openings, so each one starts anew. Counted while drawing: the form is built before the dialog is shown, and
+  // the focus that showing it gives is not lost to a second build.
+  const [opening, setOpening] = useState({ open: false, count: 0 })
+  if (opening.open !== open) setOpening({ open, count: opening.count + (open ? 1 : 0) })
 
   useEffect(() => {
     const dialog = node.current
     if (!dialog) return
-    if (open && !dialog.open) {
-      setOpening((n) => n + 1)
-      showSheet(dialog)
-    }
+    if (open && !dialog.open) showSheet(dialog)
     if (!open && dialog.open) dialog.close()
   }, [open, node])
 
   return (
     <dialog {...props} className="settings acct-dialog sheet-dialog" aria-labelledby="target-title" data-testid="target-dialog">
-      <TargetProposal key={opening} open={open} onProposed={onProposed} onClose={onClose}>
+      <TargetProposal key={opening.count} open={open} onProposed={onProposed} onClose={onClose}>
         <span className="sheet-grab" data-sheet-handle="" aria-hidden="true" />
         <div className="title-tip" data-sheet-handle="">
           <h2 className="settings__title" id="target-title">
             목표 변경
           </h2>
-          <HelpTip title="목표 변경" paragraphs={[proposalHelp(cancelPlace)]} />
+          <HelpTip title="목표 변경" paragraphs={[proposalHelp('홈')]} />
         </div>
       </TargetProposal>
     </dialog>
@@ -76,12 +73,14 @@ interface ProposalProps {
   onProposed(): void
   /** Draws a 닫기 button beside the submit, for a frame that has none of its own. */
   onClose?(): void
-  /** The request with its passkey step is running. */
-  onBusy?(busy: boolean): void
+  /** The request, with its passkey step, was sent; the returned function says that it answered, on screen or not. */
+  onAsk?(): () => void
   /** The form differs from what it was filled with and nothing was proposed yet. */
   onDirty?(dirty: boolean): void
-  /** The limits say what they are on their closed line. */
-  limitsSaid?: boolean
+  /** The phone's form: the limits say what they are on their closed line, and the notices are the kit's cards. */
+  phone?: boolean
+  /** Goes at the end of the first words, which it explains. */
+  help?: ReactNode
   children?: ReactNode
 }
 
@@ -89,7 +88,7 @@ interface ProposalProps {
  * The window reads the target again each time it opens and starts from what it read, so a screen left open for days
  * never fills it from a target that has since been replaced. What it read stays fixed while the window is open.
  */
-export function TargetProposal({ open = true, onProposed, onClose, onBusy, onDirty, limitsSaid, children }: ProposalProps) {
+export function TargetProposal({ open = true, onProposed, onClose, onAsk, onDirty, phone, help, children }: ProposalProps) {
   const { gateway } = useSession()
   const latest = useRef(createLatest())
   const [form, setForm] = useState<TargetForm>(emptyForm)
@@ -129,9 +128,6 @@ export function TargetProposal({ open = true, onProposed, onClose, onBusy, onDir
   useEffect(() => {
     onDirty?.(dirty)
   }, [dirty, onDirty])
-  useEffect(() => {
-    onBusy?.(busy)
-  }, [busy, onBusy])
   const total = sumBp(form)
   // Any change to the form takes the confirmation back: it was given for the values as they were.
   const change = (update: (f: TargetForm) => TargetForm): void => {
@@ -145,7 +141,9 @@ export function TargetProposal({ open = true, onProposed, onClose, onBusy, onDir
     if (!built.ok) return
     setBusy(true)
     setError('')
+    const answered = onAsk?.()
     const outcome = await proposeTarget(gateway, built.target, signWithPasskey)
+    answered?.()
     if (outcome.ok) {
       setDone(outcome.value.effectiveAt)
       onProposed()
@@ -173,17 +171,17 @@ export function TargetProposal({ open = true, onProposed, onClose, onBusy, onDir
         {readFailed !== null ? <ErrorBox error={readFailed} onRetry={() => setAttempt((n) => n + 1)} /> : null}
         {read !== null && current ? (
           <p className="acct-muted" data-testid="target-from-current">
-            지금 적용 중인 목표로 채웠습니다. 바꾸고 싶은 값만 고치세요. 상하한을 비우면 밴드 폭을 씁니다.
+            지금 적용 중인 목표로 채웠습니다. 바꾸고 싶은 값만 고치세요. 상하한을 비우면 밴드 폭을 씁니다. {help}
           </p>
         ) : read !== null ? (
-          <p className="acct-notice" data-testid="target-warning">
-            아직 목표가 없습니다. 규칙을 직접 고르고, 비중과 상하한을 확인해야 보낼 수 있습니다. 예를 들어 “리밸런싱 없음”을 고르면 계획이 나오지 않습니다.
-          </p>
+          <Warning phone={phone} testId="target-warning">
+            아직 목표가 없습니다. 규칙을 직접 고르고, 비중과 상하한을 확인해야 보낼 수 있습니다. 예를 들어 “리밸런싱 없음”을 고르면 계획이 나오지 않습니다. {help}
+          </Warning>
         ) : null}
         {pending && done === null ? (
-          <p className="acct-notice" data-testid="target-replaces">
+          <Warning phone={phone} testId="target-replaces">
             이미 대기 중인 변경이 있습니다({kstLong(pending.effectiveAt)} 적용 예정). 새로 제안하면 그것을 대체합니다.
-          </p>
+          </Warning>
         ) : null}
 
         <div className="acct-target-rows">
@@ -222,7 +220,7 @@ export function TargetProposal({ open = true, onProposed, onClose, onBusy, onDir
                 ×
               </button>
               <details className="acct-target-limits">
-                <summary>{limitsSaid ? limitsLine(asset) : '상하한'}</summary>
+                <summary>{phone ? limitsLine(asset) : '상하한'}</summary>
                 <div className="field-pair">
                   <label className="field">
                     <span className="field__label">하한</span>
@@ -345,6 +343,24 @@ export function TargetProposal({ open = true, onProposed, onClose, onBusy, onDir
           </button>
         </div>
     </form>
+  )
+}
+
+/** A notice of the form: the phone's is the kit's card with its mark, from 768 the boxed line. */
+function Warning({ phone, testId, children }: { phone: boolean | undefined; testId: string; children: ReactNode }) {
+  if (!phone)
+    return (
+      <p className="acct-notice" data-testid={testId}>
+        {children}
+      </p>
+    )
+  return (
+    <div className="pcard pcard--warn pstate pstate--warn" data-testid={testId}>
+      <span className="pstate__icon" aria-hidden="true">
+        !
+      </span>
+      <p>{children}</p>
+    </div>
   )
 }
 

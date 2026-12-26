@@ -20,64 +20,72 @@ const FILLS_HELP = {
   },
 } as const
 
-export function LogScreen() {
+/** On a phone the frame has the title (PhoneHead), and the events come first. */
+export function LogScreen({ phone = false }: { phone?: boolean }) {
   const session = useSession()
   const { status } = session
   const fills = useResource((signal, gw) => gw.getFillsSummary(signal), [])
   const healthy = ledgerOk(status)
 
+  const summaries = (
+    <>
+    <Card title="체결과 시뮬레이션 가정" testId="fills-summary" help={fills.state.status === 'ready' ? FILLS_HELP[fills.state.data.count === 0 ? 'empty' : 'filled'] : undefined}>
+      <Loaded resource={fills.state} reload={fills.reload} what="체결 요약">
+        {(f) =>
+          f.count === 0 ? (
+            <p className="acct-muted">체결 기록이 아직 없습니다.</p>
+          ) : (
+            <>
+              <dl className="acct-facts">
+                <div>
+                  <dt>체결</dt>
+                  <dd>{f.count}건 <span className="acct-muted">· {f.since}부터</span></dd>
+                </div>
+                <div>
+                  <dt>계획 가격 대비 평균 차이</dt>
+                  <dd className={`tone-${diffTone(f.meanDiffPct)}`}>{signedPctText(f.meanDiffPct)}</dd>
+                </div>
+                {f.meanCloseDiffPct !== undefined ? (
+                  <div>
+                    <dt>종가 대비 평균 차이</dt>
+                    <dd className={`tone-${diffTone(f.meanCloseDiffPct)}`}>{signedPctText(f.meanCloseDiffPct)}</dd>
+                  </div>
+                ) : null}
+                <div>
+                  <dt>계획이 가정한 슬리피지</dt>
+                  <dd>{pctText(f.assumedSlipPct)}</dd>
+                </div>
+              </dl>
+            </>
+          )
+        }
+      </Loaded>
+    </Card>
+
+    <Card title="장부" testId="ledger-state">
+      <p className="acct-value">
+        {healthy ? '정상' : '확인 필요'} <span className="acct-muted">· #{status.ledger.headSeq} · 해시 {status.ledger.headHashPrefix}</span>
+      </p>
+      <p className="acct-muted">
+        마지막 대사 <span className="acct-when">{kst(status.ledger.lastReconcileAt)}</span> · {status.ledger.reconcileOk === null ? '아직 없음' : status.ledger.reconcileOk ? '이상 없음' : '이상 있음'} (한국 시간)
+      </p>
+    </Card>
+    </>
+  )
+
   return (
     <div className="acct-stack" data-testid="log">
-      <h1 className="acct-h1">기록</h1>
-
-      <Columns
-        main={
-          <>
-            <Card title="체결과 시뮬레이션 가정" testId="fills-summary" help={fills.state.status === 'ready' ? FILLS_HELP[fills.state.data.count === 0 ? 'empty' : 'filled'] : undefined}>
-              <Loaded resource={fills.state} reload={fills.reload} what="체결 요약">
-                {(f) =>
-                  f.count === 0 ? (
-                    <p className="acct-muted">체결 기록이 아직 없습니다.</p>
-                  ) : (
-                    <>
-                      <dl className="acct-facts">
-                        <div>
-                          <dt>체결</dt>
-                          <dd>{f.count}건 <span className="acct-muted">· {f.since}부터</span></dd>
-                        </div>
-                        <div>
-                          <dt>계획 가격 대비 평균 차이</dt>
-                          <dd className={`tone-${diffTone(f.meanDiffPct)}`}>{signedPctText(f.meanDiffPct)}</dd>
-                        </div>
-                        {f.meanCloseDiffPct !== undefined ? (
-                          <div>
-                            <dt>종가 대비 평균 차이</dt>
-                            <dd className={`tone-${diffTone(f.meanCloseDiffPct)}`}>{signedPctText(f.meanCloseDiffPct)}</dd>
-                          </div>
-                        ) : null}
-                        <div>
-                          <dt>계획이 가정한 슬리피지</dt>
-                          <dd>{pctText(f.assumedSlipPct)}</dd>
-                        </div>
-                      </dl>
-                    </>
-                  )
-                }
-              </Loaded>
-            </Card>
-
-            <Card title="장부" testId="ledger-state">
-              <p className="acct-value">
-                {healthy ? '정상' : '확인 필요'} <span className="acct-muted">· #{status.ledger.headSeq} · 해시 {status.ledger.headHashPrefix}</span>
-              </p>
-              <p className="acct-muted">
-                마지막 대사 <span className="acct-when">{kst(status.ledger.lastReconcileAt)}</span> · {status.ledger.reconcileOk === null ? '아직 없음' : status.ledger.reconcileOk ? '이상 없음' : '이상 있음'} (한국 시간)
-              </p>
-            </Card>
-          </>
-        }
-        side={<Entries />}
-      />
+      {phone ? (
+        <>
+          <Entries />
+          {summaries}
+        </>
+      ) : (
+        <>
+          <h1 className="acct-h1">기록</h1>
+          <Columns main={summaries} side={<Entries />} />
+        </>
+      )}
     </div>
   )
 }
@@ -106,14 +114,16 @@ function Entries() {
     <Card title="사건" testId="log-entries">
       <label className="field">
         <span className="field__label">종류</span>
-        <select className="select acct-select" value={kind} onChange={(event) => setKind(event.target.value)} data-testid="log-kind">
-          <option value="">전체</option>
-          {LOG_KINDS.map((k) => (
-            <option key={k} value={k}>
-              {kindLabel(k)}
-            </option>
-          ))}
-        </select>
+        <span className="pfield">
+          <select className="select acct-select" value={kind} onChange={(event) => setKind(event.target.value)} data-testid="log-kind">
+            <option value="">전체</option>
+            {LOG_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {kindLabel(k)}
+              </option>
+            ))}
+          </select>
+        </span>
       </label>
       {state === 'loading' ? (
         <>

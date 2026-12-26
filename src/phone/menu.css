@@ -6,9 +6,9 @@
     height: 0;
   }
 
-  /* Without a session, and on the log, the row takes its own height so nothing is drawn under the buttons. */
-  .phhead[data-signed='false'],
-  .phhead[data-log='true'] {
+  /* Without a session the row takes its own height, so that nothing is drawn under the button. The log has the frame's
+     head over it. */
+  .phhead[data-signed='false']:not([data-log='true']) {
     height: 44px;
     margin-bottom: var(--space-2);
   }
@@ -37,21 +37,8 @@
     }
   }
 
-  .phhead__back {
-    min-height: 44px;
-    min-width: 64px;
-    padding: 0 var(--space-3);
-    border: 0;
-    border-radius: 9px;
-    background: none;
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  /* The menu button sits over the top right corner when the row above has no height of its own. */
   .phhead__notice {
     margin: 0 0 var(--space-2);
-    padding-right: 52px;
   }
 
   /* The sheet's screen: the list, or what took its place. */
@@ -193,10 +180,6 @@
     min-height: 44px;
   }
 
-  .phmenu__when {
-    white-space: nowrap;
-  }
-
   .phmenu__card p {
     word-break: keep-all;
     overflow-wrap: anywhere;
@@ -211,8 +194,27 @@
     margin-left: auto;
   }
 
-  .phmenu__slot {
-    visibility: hidden;
+  /* A button that waits for an answer keeps the focus and says so by its look. */
+  .phmenu .pbtn[aria-disabled='true'] {
+    opacity: 0.45;
+  }
+
+  /* No box in the menu has an outline: a card is its wash. */
+  .phmenu :is(.acct-notice, .acct-error) {
+    border: 0;
+    border-radius: var(--radius-plate);
+  }
+
+  .phmenu__state,
+  .phmenu__accepted {
+    display: grid;
+    gap: var(--gap);
+  }
+
+  .phmenu .pstate p {
+    margin: 0;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
   }
 
   .phmenu__label {
@@ -279,16 +281,6 @@
     }
   }
 
-  .phmenu__help {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-2);
-    margin: 0;
-    font-size: var(--t-cap);
-    color: var(--ink-2);
-  }
-
   /* The proposal: the sheet's own scroller and padding serve, each symbol is a card. */
   .phmenu__change .acct-dialog__in {
     display: grid;
@@ -311,6 +303,57 @@
 
   .phmenu__change .acct-target-row .acct-input__el--left {
     text-align: left;
+  }
+
+  /* A round button of its own, not a mark beside the field. */
+  .phmenu__change .acct-target-row .btn.acct-btn--icon {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    margin-bottom: 3px;
+    border-radius: 50%;
+    background: var(--fill);
+    color: var(--ink);
+  }
+
+  /* The range is a row of the card that plainly opens its two fields, and it is the card's last line: no room under it. */
+  .phmenu__change .acct-target-row {
+    padding-bottom: 4px;
+  }
+
+  .phmenu__change .acct-target-limits {
+    border-top: 0.5px solid var(--rule);
+  }
+
+  .phmenu__change .acct-target-limits summary {
+    list-style: none;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-height: 48px;
+    color: var(--ink);
+  }
+
+  .phmenu__change .acct-target-limits summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .phmenu__change .acct-target-limits summary::after {
+    content: '';
+    flex: none;
+    width: 8px;
+    height: 8px;
+    margin-right: 4px;
+    border-right: 2px solid var(--ink-2);
+    border-bottom: 2px solid var(--ink-2);
+    transform: rotate(45deg);
+  }
+
+  .phmenu__change .acct-target-limits[open] summary::after {
+    transform: rotate(-135deg);
+  }
+
+  .phmenu__change .acct-target-limits[open] {
+    padding-bottom: var(--space-2);
   }
 
   .phmenu__change .acct-actions--end > .btn {
@@ -378,35 +421,6 @@
     font-weight: 600;
   }
 
-  [data-testid='log-entries'] select {
-    -webkit-appearance: none;
-    appearance: none;
-    box-sizing: border-box;
-    width: 100%;
-    min-height: var(--h-ctl);
-    padding: 0 36px 0 14px;
-    border: 1px solid transparent;
-    border-radius: var(--r-ctl);
-    background-color: var(--fill);
-    background-image: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%), linear-gradient(135deg, var(--ink-2) 50%, transparent 50%);
-    background-position: right 19px top 50%, right 14px top 50%;
-    background-size: 5px 5px;
-    background-repeat: no-repeat;
-    color: var(--ink);
-    font-size: var(--t-body);
-  }
-}
-
-/* The back button starts on the screen's left line, like the title under it. */
-.app[data-phone='true'] .phhead__back {
-  min-width: 0;
-  padding: 0 8px 0 0;
-  color: var(--accent);
-}
-
-/* On the log the warning line takes the row of the menu button: level with it. */
-.app[data-phone='true'] .shell:has(.phhead[data-log='true']) > .pwarn {
-  margin-top: 4px;
 }
 
 /* Off, the button that turns it on is drawn as a switch. On, there is nothing to press: the app has no way to turn it off. */

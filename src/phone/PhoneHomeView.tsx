@@ -19,6 +19,7 @@ import { BigNumber } from './BigNumber'
 import { CardList, CardRow } from './CardList'
 import { focusIfLost } from '../components/focus'
 import { deadlineText, readText, roundWhole } from './homeText'
+import { useFlight } from './useFlight'
 import { PhoneHomeCurve } from './PhoneHomeCurve'
 import { LegRows, PlanSheet, ShortNote } from './PhoneHomePlan'
 import { Sheet } from '../components/Sheet'
@@ -62,6 +63,9 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
   // The card says 「오늘」 and 「내일」 and stops saying to place orders at the cutoff, and the read time leaves today's date
   // out: a screen left open has to say all of it again.
   const now = useNow()
+  // A halt the gateway took and the status on the screen does not have yet: nothing says what there is to do until it has.
+  const { halt } = useFlight()
+  const taken = status.halted ? null : halt
   const data = account.status === 'ready' ? account.data : null
   const current = plan.status === 'ready' ? plan.data : null
   const healthy = ledgerOk(status)
@@ -169,7 +173,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
         </div>
       )}
 
-      <StateCard now={now} status={status} account={data} plan={plan} reload={reload.plan} unread={unread} held={held} reading={held || Boolean(reading.account)} onRetry={onRetry} skipError={planOpen ? '' : skipError} onOpenPlan={() => setPlanOpen(true)} />
+      <StateCard taken={taken} now={now} status={status} account={data} plan={plan} reload={reload.plan} unread={unread} held={held} reading={held || Boolean(reading.account)} onRetry={onRetry} skipError={planOpen ? '' : skipError} onOpenPlan={() => setPlanOpen(true)} />
 
       {status.targetPending ? (
         <button type="button" className="phome__notice" data-testid="home-target-pending" onClick={onOpenTarget}>
@@ -251,7 +255,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
           </dl>
         ) : null}
       </Sheet>
-      <PlanSheet open={planOpen} onClose={closePlan} plan={current} halted={status.halted} doubt={doubt} unread={Boolean(unread.plan)} held={held} onRetry={onRetry} now={now} skipping={{ busy: skipBusy, error: skipError, run: skip }} />
+      <PlanSheet open={planOpen} onClose={closePlan} plan={current} halted={status.halted || taken !== null} doubt={doubt} unread={Boolean(unread.plan)} held={held} onRetry={onRetry} now={now} skipping={{ busy: skipBusy, error: skipError, run: skip }} />
       <Sheet open={symbol !== null} onClose={closePosition} title={symbol ?? ''} testId="position-sheet">
         {symbol === null ? null : position ? (
           <PositionDetails position={position} readAt={old ? (data?.asOf ?? null) : undefined} />
@@ -343,10 +347,36 @@ interface StateProps {
   skipError: string
   now: Date
   onOpenPlan(): void
+  /** A halt taken and not read back, or null. */
+  taken: { unread: boolean } | null
 }
 
 /** The card that says what there is to do. A halt is in the danger colours, with its own word and icon. */
-function StateCard({ status, account, plan, reload, unread, held, reading, onRetry, skipError, now, onOpenPlan }: StateProps) {
+function StateCard({ status, account, plan, reload, unread, held, reading, onRetry, skipError, now, onOpenPlan, taken }: StateProps) {
+  if (taken)
+    return (
+      <section className="phome__state" data-state="unknown" data-testid="home-status" data-says="halt" tabIndex={-1} aria-label="할 일">
+        <div className="phome__head" role="status">
+          <span className="phome__glyph" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
+              {GLYPH.unknown}
+            </svg>
+          </span>
+          <span className="phome__head-text">
+            <span className="phome__title">정지 요청은 받아들여졌습니다.</span>{' '}
+            <span className="phome__detail">{taken.unread ? '상태를 다시 읽지 못했습니다.' : '상태를 읽는 중입니다.'}</span>
+          </span>
+        </div>
+        {unread.status ? (
+          <div className="phome__unread" data-testid="home-unread">
+            <ErrorBox error={unread.status} onRetry={onRetry} />
+          </div>
+        ) : onRetry ? (
+          <SlowRetry onRetry={onRetry} />
+        ) : null}
+      </section>
+    )
+
   const current = plan.status === 'ready' ? plan.data : null
   const state = homeState(status, plan.status === 'ready' ? plan.data : undefined)
   // A status or a plan that was not read again cannot say what there is to do. A halt that was read stays said.

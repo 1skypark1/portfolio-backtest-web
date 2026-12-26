@@ -1,28 +1,46 @@
-// What a halt or a cancel made on the phone left behind, held once for every tab: each screen reads the status with a
-// session of its own, so what one was told must not be forgotten when another takes its place. It lasts until a status
-// read sent after it answers, or the session ends.
+// What was asked of the gateway from the phone and cannot be taken back, held once for every tab: each screen reads the
+// status with a session of its own, so what one was told must not be forgotten when another takes its place.
+//
+// A halt is the one that must never be lost or stuck. It may never answer, so it can be sent again once it is slow; every
+// request has a number, a success of any of them counts, and a failure counts only for the newest one that nothing later
+// has made moot. What it left stays through the end of a session: none of it is account data. What it took is said until a
+// status read sent after the answer is in.
 
-import type { Gateway } from '../api/gateway'
-import { errorText } from '../api/gatewaySession'
+import { GatewayError, type Gateway, type ShownChange } from '../api/gateway'
+import { SLOW_MS, errorText } from '../api/gatewaySession'
+import { nextOrdinal, onStatusRead } from '../api/reads'
 import { onSessionEnd } from '../api/sessionEnd'
 import { noteWarnings } from './warnings'
 
-export type Accepted = 'halt' | 'cancel'
+/** The other requests the menu's sheet waits for. */
+export type Ask = 'logout' | 'cancel' | 'proposal'
 
 export interface Flight {
-  /** The halt request has not answered yet. */
-  halting: boolean
-  /** What the gateway took and no later status read has confirmed; `id` tells one acceptance from the next. */
-  accepted: { what: Accepted; id: number } | null
-  /** Why the last halt request failed, until it is put away. */
-  failed: { message: string; id: number } | null
+  /** The newest halt request while it has not answered. `slow`: it can be sent again. */
+  sending: { id: number; slow: boolean } | null
+  /** A halt the gateway took that no later status read has confirmed; `unread`: such a read failed. */
+  halt: { id: number; unread: boolean } | null
+  /** The same for the cancel of a waiting target change, with the change it cancelled. */
+  cancel: { id: number; unread: boolean; change: ShownChange } | null
+  /** Why the halt did not go through, until it is put away. `ended`: it was refused for want of a session. */
+  failed: { id: number; message: string; ended: boolean } | null
+  asks: readonly { id: number; what: Ask; slow: boolean }[]
+  signOutFailed: string | null
 }
 
-const NOTHING: Flight = { halting: false, accepted: null, failed: null }
+export const HALT_REFUSED = '정지하지 못했습니다. 로그인이 끝났습니다. 다시 로그인한 뒤 정지하세요.'
+
+const NOTHING: Flight = { sending: null, halt: null, cancel: null, failed: null, asks: [], signOutFailed: null }
 let flight: Flight = NOTHING
-let count = 0
-/** Moves when the session ends: what was asked in an ended session is nothing to report to the next one. */
+/** The halt requests that have not answered. `moot`: something sent later has said what there is to say. */
+const open = new Map<number, { moot: boolean }>()
+let newest = 0
+/** Moves when a session ends: what a request of an ended one took does not go to the warning line of the next. */
 let epoch = 0
+/** What the live session sends a halt through (useMenuSession), and what the last one was sent through. */
+let sender: Pick<Gateway, 'postHalt'> | null = null
+let used: Pick<Gateway, 'postHalt'> | null = null
+const timers = new Set<ReturnType<typeof setTimeout>>()
 const listeners = new Set<() => void>()
 
 export const readFlight = (): Flight => flight
@@ -39,40 +57,123 @@ function set(next: Partial<Flight>): void {
   listeners.forEach((listener) => listener())
 }
 
-export function recordAccepted(what: Accepted): void {
-  if (what === 'halt') noteWarnings({ halted: true })
-  set({ accepted: { what, id: (count += 1) }, failed: null })
-}
-
-/** Sends one halt. A second call while the first runs sends nothing. The answer is kept here whoever asked has gone. */
-export async function requestHalt(gateway: Pick<Gateway, 'postHalt'>): Promise<void> {
-  if (flight.halting) return
-  const mine = epoch
-  set({ halting: true, failed: null })
-  try {
-    await gateway.postHalt()
-    if (mine !== epoch) return
-    set({ halting: false })
-    recordAccepted('halt')
-  } catch (error) {
-    if (mine !== epoch) return
-    set({ halting: false, failed: { message: errorText(error), id: (count += 1) } })
+function later(then: () => void): () => void {
+  const timer = setTimeout(() => {
+    timers.delete(timer)
+    then()
+  }, SLOW_MS)
+  timers.add(timer)
+  return () => {
+    clearTimeout(timer)
+    timers.delete(timer)
   }
 }
 
-/** A status read sent after the acceptance answered: it says what there is to say. */
-export function settleAccepted(): void {
-  if (flight.accepted) set({ accepted: null })
+/** Sends one halt. While the one before it is only just sent, nothing is sent. The answer is kept here whoever asked has gone. */
+export async function requestHalt(gateway: Pick<Gateway, 'postHalt'>): Promise<void> {
+  if (flight.sending && !flight.sending.slow) return
+  const id = nextOrdinal()
+  const mine = epoch
+  const request = { moot: false }
+  open.set(id, request)
+  newest = id
+  used = gateway
+  set({ sending: { id, slow: false }, failed: null })
+  const stop = later(() => {
+    if (flight.sending?.id === id) set({ sending: { id, slow: true } })
+  })
+  try {
+    await gateway.postHalt()
+    if (!open.delete(id)) return
+    // Halts add up: one taken answers for every one still on its way.
+    for (const other of open.values()) other.moot = true
+    if (mine === epoch) noteWarnings({ halted: true })
+    set({ sending: null, failed: null, halt: { id: nextOrdinal(), unread: false } })
+  } catch (error) {
+    if (!open.delete(id) || id !== newest) return
+    if (request.moot || flight.halt) {
+      set({ sending: null })
+      return
+    }
+    const ended = error instanceof GatewayError && error.status === 401
+    set({ sending: null, failed: { id: nextOrdinal(), message: ended ? HALT_REFUSED : errorText(error), ended } })
+  } finally {
+    stop()
+  }
 }
+
+/** The halt again, from wherever the owner is. */
+export function resendHalt(): void {
+  const gateway = sender ?? used
+  if (gateway) void requestHalt(gateway)
+}
+
+export function offerHaltSender(gateway: Pick<Gateway, 'postHalt'>): () => void {
+  sender = gateway
+  return () => {
+    if (sender === gateway) sender = null
+  }
+}
+
+export function recordCancelled(change: ShownChange): void {
+  set({ cancel: { id: nextOrdinal(), unread: false, change: { targetHashPrefix: change.targetHashPrefix, effectiveAt: change.effectiveAt } } })
+}
+
+/** One of the other requests was sent; the returned function says that it answered. */
+export function beginAsk(what: Ask): () => void {
+  const id = nextOrdinal()
+  set({ asks: [...flight.asks, { id, what, slow: false }], ...(what === 'logout' ? { signOutFailed: null } : {}) })
+  const stop = later(() => set({ asks: flight.asks.map((a) => (a.id === id ? { ...a, slow: true } : a)) }))
+  return () => {
+    stop()
+    set({ asks: flight.asks.filter((a) => a.id !== id) })
+  }
+}
+
+export const noteSignOutFailed = (message: string): void => set({ signOutFailed: message })
 
 export function dismissFailed(): void {
   if (flight.failed) set({ failed: null })
 }
 
+export function dismissSignOutFailed(): void {
+  if (flight.signOutFailed !== null) set({ signOutFailed: null })
+}
+
+/** Starts from nothing (tests). */
 export function forgetFlight(): void {
   epoch += 1
+  open.clear()
+  newest = 0
+  sender = used = null
+  timers.forEach(clearTimeout)
+  timers.clear()
   set(NOTHING)
 }
 
-// Whichever screen's session heard that it ended, what was asked in it goes with it.
-onSessionEnd(forgetFlight)
+onStatusRead((sent, status) => {
+  const { halt, cancel, failed, sending } = flight
+  const next: Partial<Flight> = {}
+  if (halt && sent > halt.id) {
+    if (status) next.halt = null
+    else if (!halt.unread) next.halt = { ...halt, unread: true }
+  }
+  if (cancel && sent > cancel.id) {
+    if (status) next.cancel = null
+    else if (!cancel.unread) next.cancel = { ...cancel, unread: true }
+  }
+  if (status?.halted) {
+    if (failed && sent > failed.id) next.failed = null
+    for (const [id, request] of open) if (sent > id) request.moot = true
+    if (sending && sent > sending.id) next.sending = null
+  }
+  if (Object.keys(next).length > 0) set(next)
+})
+
+// Whichever screen's session heard that it ended. The cancel and a failed log out belong to that session; a halt does not
+// stop mattering with it.
+onSessionEnd(() => {
+  epoch += 1
+  const { halt, cancel, signOutFailed } = flight
+  if (cancel || signOutFailed !== null || (halt && !halt.unread)) set({ cancel: null, signOutFailed: null, halt: halt && { ...halt, unread: true } })
+})

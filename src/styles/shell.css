@@ -160,7 +160,8 @@
 @container app (min-width: 768px) {
   .shell {
     --lead: 0px;
-    grid-template: "nav view" minmax(0, 1fr) / 76px minmax(0, 1fr);
+    /* "warn": what is said about a request that is still open (src/phone/RequestLines), empty as a rule. */
+    grid-template: "nav warn" auto "nav view" minmax(0, 1fr) / 76px minmax(0, 1fr);
   }
 
   .nav {

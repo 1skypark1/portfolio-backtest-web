@@ -138,7 +138,8 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
         },
         signOut: () => act(session.signOut),
         proposed: () => {
-          void session.reload()
+          // A read that fails keeps the screen: the window stays with what it says about the proposal.
+          void session.refresh()
           target.reload()
         },
       }}

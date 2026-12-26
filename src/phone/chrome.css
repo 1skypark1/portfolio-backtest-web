@@ -11,7 +11,7 @@
 /* The head, the warning line, the screen, the bar. What scrolls ends above the bar: nothing is under it. */
 .app[data-phone='true'] .shell {
   position: relative;
-  grid-template: 'head' auto 'warn' auto 'note' auto 'view' minmax(0, 1fr) 'nav' auto / minmax(0, 1fr);
+  grid-template: 'head' auto 'warn' auto 'view' minmax(0, 1fr) 'nav' auto / minmax(0, 1fr);
 }
 
 /* ------------------------------------------------------------------ tab bar */

@@ -1,78 +1,227 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { GatewayError } from '../api/gateway'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { GatewayError, type Status } from '../api/gateway'
+import { SLOW_MS } from '../api/gatewaySession'
+import { nextOrdinal, statusRead } from '../api/reads'
 import { sessionOver } from '../api/sessionEnd'
-import { dismissFailed, forgetFlight, readFlight, recordAccepted, requestHalt, settleAccepted } from './flight'
+import { beginAsk, dismissFailed, forgetFlight, readFlight, recordCancelled, requestHalt } from './flight'
 
+/** A gateway whose halts answer when, and in the order, the test says. */
 const held = () => {
-  let answer = () => {}
-  let refuse = (_: unknown) => {}
-  let sent = 0
+  const sent: { take(): void; refuse(error: unknown): void }[] = []
   const gateway = {
-    postHalt: () => {
-      sent += 1
-      return new Promise<never>((resolve, reject) => {
-        answer = () => resolve(undefined as never)
-        refuse = reject
-      })
-    },
+    postHalt: () =>
+      new Promise<void>((resolve, reject) => {
+        sent.push({ take: () => resolve(), refuse: reject })
+      }),
   }
-  return { gateway, answer: () => answer(), refuse: (e: unknown) => refuse(e), sent: () => sent }
+  return { gateway, sent }
 }
 
-describe('a halt made on the phone', () => {
-  beforeEach(() => forgetFlight())
+const read = (halted: boolean): Status => ({ halted }) as Status
+const lost = () => new GatewayError(0, 'network')
+const CHANGE = { targetHashPrefix: 'abcd', effectiveAt: '2000-01-06T14:30:00.000Z' }
+const settled = () => new Promise<void>((resolve) => queueMicrotask(resolve))
 
-  it('is kept as accepted until a later status read answers', async () => {
+describe('a halt made on the phone', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    forgetFlight()
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('is kept as accepted until a status read sent after the answer says otherwise', async () => {
     const gw = held()
     const done = requestHalt(gw.gateway)
-    expect(readFlight().halting).toBe(true)
-    gw.answer()
+    expect(readFlight().sending).toMatchObject({ slow: false })
+    const before = nextOrdinal()
+    gw.sent[0]!.take()
     await done
-    expect(readFlight()).toMatchObject({ halting: false, accepted: { what: 'halt' } })
-    settleAccepted()
-    expect(readFlight().accepted).toBeNull()
+    expect(readFlight()).toMatchObject({ sending: null, halt: { unread: false }, failed: null })
+    // A read sent before the answer says nothing about it, whenever it arrives.
+    statusRead(before, read(false))
+    expect(readFlight().halt).not.toBeNull()
+    statusRead(nextOrdinal(), read(true))
+    expect(readFlight().halt).toBeNull()
   })
 
-  it('is sent once while the first one has not answered', async () => {
+  it('says a later read that failed, and only one sent after the answer', async () => {
+    const gw = held()
+    const done = requestHalt(gw.gateway)
+    const before = nextOrdinal()
+    gw.sent[0]!.take()
+    await done
+    statusRead(before, null)
+    expect(readFlight().halt).toMatchObject({ unread: false })
+    statusRead(nextOrdinal(), null)
+    expect(readFlight().halt).toMatchObject({ unread: true })
+  })
+
+  it('is not sent twice while the answer is only just awaited, and again once it is slow', async () => {
+    const gw = held()
+    void requestHalt(gw.gateway)
+    void requestHalt(gw.gateway)
+    expect(gw.sent).toHaveLength(1)
+    vi.advanceTimersByTime(SLOW_MS - 1)
+    expect(readFlight().sending?.slow).toBe(false)
+    vi.advanceTimersByTime(1)
+    expect(readFlight().sending?.slow).toBe(true)
+    void requestHalt(gw.gateway)
+    expect(gw.sent).toHaveLength(2)
+    // The second one is waited for from its own start.
+    expect(readFlight().sending?.slow).toBe(false)
+  })
+
+  /** Two halts on their way: the first went slow and was sent again. */
+  const two = () => {
     const gw = held()
     const first = requestHalt(gw.gateway)
-    await requestHalt(gw.gateway)
-    expect(gw.sent()).toBe(1)
-    gw.answer()
+    vi.advanceTimersByTime(SLOW_MS)
+    const second = requestHalt(gw.gateway)
+    return { first, second, sent: gw.sent }
+  }
+
+  it('keeps a success over a failure of an earlier request that arrives late', async () => {
+    const { first, second, sent } = two()
+    sent[1]!.take()
+    await second
+    sent[0]!.refuse(lost())
     await first
+    expect(readFlight()).toMatchObject({ sending: null, halt: {}, failed: null })
+  })
+
+  it('keeps a success over a failure of a later request', async () => {
+    const { first, second, sent } = two()
+    sent[0]!.take()
+    await first
+    expect(readFlight()).toMatchObject({ sending: null, halt: {} })
+    statusRead(nextOrdinal(), read(true))
+    sent[1]!.refuse(lost())
+    await second
+    expect(readFlight().failed).toBeNull()
+  })
+
+  it('does not stay sending when a request sent after an acceptance fails', async () => {
+    const gw = held()
+    const first = requestHalt(gw.gateway)
+    gw.sent[0]!.take()
+    await first
+    const again = requestHalt(gw.gateway)
+    gw.sent[1]!.refuse(lost())
+    await again
+    expect(readFlight()).toMatchObject({ sending: null, halt: {}, failed: null })
+  })
+
+  it('says nothing about an earlier request that failed while a later one is still on its way', async () => {
+    const { first, sent } = two()
+    sent[0]!.refuse(lost())
+    await first
+    expect(readFlight()).toMatchObject({ sending: {}, failed: null })
+  })
+
+  it('counts a success that arrives after the newest request failed', async () => {
+    const { first, second, sent } = two()
+    sent[1]!.refuse(lost())
+    await second
+    expect(readFlight()).toMatchObject({ sending: null, failed: { ended: false } })
+    sent[0]!.take()
+    await first
+    expect(readFlight()).toMatchObject({ halt: {}, failed: null })
   })
 
   it('keeps why it failed until that is put away', async () => {
     const gw = held()
     const done = requestHalt(gw.gateway)
-    gw.refuse(new GatewayError(0, 'network'))
+    gw.sent[0]!.refuse(lost())
     await done
     expect(readFlight().failed?.message).toContain('게이트웨이에 연결하지 못했습니다')
-    expect(readFlight().accepted).toBeNull()
+    expect(readFlight().halt).toBeNull()
     dismissFailed()
     expect(readFlight().failed).toBeNull()
   })
 
-  it('says nothing to the next session about a request of an ended one', async () => {
+  it('forgets a failure once a later status says orders are halted', async () => {
     const gw = held()
     const done = requestHalt(gw.gateway)
-    forgetFlight()
-    gw.answer()
+    const before = nextOrdinal()
+    gw.sent[0]!.refuse(lost())
     await done
-    expect(readFlight()).toEqual({ halting: false, accepted: null, failed: null })
-  })
-
-  it('is forgotten when any session ends', async () => {
-    const gw = held()
-    const done = requestHalt(gw.gateway)
-    gw.refuse(new GatewayError(0, 'network'))
-    await done
-    sessionOver()
+    statusRead(before, read(true))
+    statusRead(nextOrdinal(), read(false))
+    expect(readFlight().failed).not.toBeNull()
+    statusRead(nextOrdinal(), read(true))
     expect(readFlight().failed).toBeNull()
   })
 
-  it('also keeps an accepted cancel', () => {
-    recordAccepted('cancel')
-    expect(readFlight().accepted?.what).toBe('cancel')
+  it('drops the failure of a request a later read already found in force', async () => {
+    const gw = held()
+    const done = requestHalt(gw.gateway)
+    statusRead(nextOrdinal(), read(true))
+    expect(readFlight().sending).toBeNull()
+    gw.sent[0]!.refuse(lost())
+    await done
+    expect(readFlight().failed).toBeNull()
+  })
+
+  it('says a halt refused because the session ended, though the session was forgotten first', async () => {
+    const gw = held()
+    const done = requestHalt(gw.gateway)
+    // What the guarded gateway does with a 401 before the caller hears of it.
+    sessionOver()
+    await settled()
+    gw.sent[0]!.refuse(new GatewayError(401, 'SESSION_REQUIRED'))
+    await done
+    expect(readFlight().failed).toMatchObject({ ended: true, message: '정지하지 못했습니다. 로그인이 끝났습니다. 다시 로그인한 뒤 정지하세요.' })
+    sessionOver()
+    expect(readFlight().failed?.ended).toBe(true)
+  })
+
+  it('keeps a halt on its way, and one that was taken, when the session ends', async () => {
+    const gw = held()
+    const done = requestHalt(gw.gateway)
+    sessionOver()
+    expect(readFlight().sending).not.toBeNull()
+    gw.sent[0]!.take()
+    await done
+    expect(readFlight().halt).not.toBeNull()
+    sessionOver()
+    // No status can be read without a session: what was taken is still said.
+    expect(readFlight().halt).toMatchObject({ unread: true })
+  })
+
+  it('keeps an accepted halt and an accepted cancel apart', async () => {
+    const gw = held()
+    const done = requestHalt(gw.gateway)
+    gw.sent[0]!.take()
+    await done
+    recordCancelled(CHANGE)
+    expect(readFlight().halt).not.toBeNull()
+    expect(readFlight().cancel?.change).toEqual(CHANGE)
+    // A cancel is about the account that was open: it goes with the session. The halt stays.
+    sessionOver()
+    expect(readFlight().cancel).toBeNull()
+    expect(readFlight().halt).not.toBeNull()
+  })
+})
+
+describe('the other requests the menu waits for', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    forgetFlight()
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('are counted one by one, each slow from its own start', () => {
+    const logout = beginAsk('logout')
+    vi.advanceTimersByTime(SLOW_MS / 2)
+    const cancel = beginAsk('cancel')
+    vi.advanceTimersByTime(SLOW_MS / 2)
+    expect(readFlight().asks.map((a) => [a.what, a.slow])).toEqual([
+      ['logout', true],
+      ['cancel', false],
+    ])
+    logout()
+    expect(readFlight().asks.map((a) => a.what)).toEqual(['cancel'])
+    cancel()
+    expect(readFlight().asks).toEqual([])
   })
 })

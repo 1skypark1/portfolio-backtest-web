@@ -20,6 +20,8 @@ import { PhoneLabFuture } from '../phone/PhoneLabFuture'
 import { PhoneLabPast } from '../phone/PhoneLabPast'
 import { PhoneMarket } from '../phone/PhoneMarket'
 import { WarningLine } from '../phone/WarningLine'
+import { RequestLines } from '../phone/RequestLines'
+import { focusQuietly } from './focus'
 import type { LabPortfolios } from '../state/types'
 import { initialTab, openTab, useRouter } from '../router/router'
 import { defaultTab, isAccountTab } from '../router/tabs'
@@ -57,7 +59,7 @@ export function AppShell() {
   const openHome = (): void => {
     select('home')
     // The warning line that was pressed is not on the home screen.
-    requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="tab-home"]')?.focus())
+    requestAnimationFrame(() => focusQuietly(document.querySelector<HTMLElement>('[data-testid="tab-home"]')))
   }
   // If iOS scrolls the document for the keyboard, put it back once the keyboard is gone (see scrollReset.ts).
   useEffect(() => watchKeyboardClose(window), [])
@@ -72,9 +74,13 @@ export function AppShell() {
       <SettingsData.Provider value={load?.status === 'ready' ? load.data : null}>
       <div className="shell">
         <Nav tab={tab} onSelect={select} onOpenSettings={() => setSettingsOpen(true)} phone={phone} />
-        {/* The phone's home, which `#/rebalance` also opens, says the warnings itself. */}
-        {phone && tab !== 'home' && tab !== 'rebalance' ? <WarningLine onOpenHome={openHome} /> : null}
-        {phone ? <PhoneHead tab={tab} /> : null}
+        <div className="shell__warn">
+          {/* The phone's home, which `#/rebalance` also opens, says the warnings itself. */}
+          {phone && tab !== 'home' && tab !== 'rebalance' ? <WarningLine onOpenHome={openHome} /> : null}
+          {/* A halt that hangs or failed is said on every tab, at every width. */}
+          <RequestLines />
+        </div>
+        {phone ? <PhoneHead tab={tab} onBack={() => select('home')} /> : null}
         {phone && !isAccountTab(tab) && !current.locked ? <TabMenu tab={tab} onOpenTab={select} /> : null}
         <main className="view" ref={view}>
           {/* The lab stays mounted behind another tab, so coming back finds the panel, chart and zoom as they were. */}

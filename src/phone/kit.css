@@ -26,7 +26,7 @@
   }
 
   .pcard--warn {
-    background: var(--warning-wash);
+    background: var(--status-warning-wash);
   }
 
   .pcard--stop {
@@ -168,6 +168,29 @@
     padding: 0 14px;
     border-radius: var(--r-ctl);
     background: var(--fill);
+  }
+
+  /* A select fills its field and keeps the field's look. */
+  .pfield:has(> select) {
+    padding: 0;
+  }
+
+  .pfield > select {
+    -webkit-appearance: none;
+    appearance: none;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: var(--h-ctl);
+    padding: 0 36px 0 14px;
+    border: 0;
+    border-radius: var(--r-ctl);
+    background-color: transparent;
+    background-image: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%), linear-gradient(135deg, var(--ink-2) 50%, transparent 50%);
+    background-position: right 19px top 50%, right 14px top 50%;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+    color: var(--ink);
+    font-size: var(--t-body);
   }
 
   .pstate {
