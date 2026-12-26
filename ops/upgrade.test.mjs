@@ -13,7 +13,7 @@ const MILLIS = Date.parse('2000-01-03T14:30:00.000Z')
 const STATUS = { halted: false, haltCodes: [], chainOk: true, headSeq: 1, headHashPrefix: 'deadbeef', lastReconcileAt: MILLIS, reconcileOk: true, lastSnapshotAt: MILLIS, pendingAcks: 0, liveOrders: 0 }
 const status = (over = {}) => JSON.stringify({ ...STATUS, ...over }, null, 2)
 
-function fixture() {
+function fixture({ keeper = true } = {}) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'pbl-upgrade-')))
   const [root, bin, lib, state] = ['repo', 'bin', 'lib', 'state'].map((d) => join(base, d))
   for (const d of [join(root, 'ops'), bin, lib, state]) mkdirSync(d, { recursive: true })
@@ -35,11 +35,24 @@ function fixture() {
   writeFileSync(join(lib, 'pbl-gateway'), 'old')
   writeFileSync(join(state, 'status'), status())
   writeFileSync(join(state, 'loaded'), '')
-  stub('sudo', `case "$1" in -k|-v) exit 0 ;; -u) shift 3 ;; esac\nexec "$@"`)
+  stub('sudo', `case "$1" in -k|-v) exit 0 ;; -n) shift ;; -u) shift 3 ;; esac\nexec "$@"`)
+  // The keeper as it looks from here: after a release, cron's next run loads the service.
+  if (keeper) {
+    put(join(lib, 'pbl-keeper.sh'), `#!/bin/bash\necho "keeper $*" >> '${state}/calls'
+case "$1" in
+  hold) [ ! -e '${state}/keeper-late' ] || ! grep -q 'keeper release' '${state}/calls' || touch '${state}/loaded'; [ ! -e '${state}/hold-fails' ] ;;
+  release) [ -e '${state}/keeper-dead' ] || [ -e '${state}/keeper-late' ] || [ -e '${state}/disabled' ] || [ -e '${state}/start-fails' ] || touch '${state}/loaded' ;;
+esac\n`)
+    writeFileSync(join(state, 'crontab'), '* * * * * root /usr/local/lib/pbl/pbl-keeper.sh run pblsvc\n')
+    writeFileSync(join(lib, 'local.pbl.gateway.plist'), 'a later plist\n')
+  }
+  mkdirSync(join(state, 'home/Library/LaunchAgents'), { recursive: true })
+  writeFileSync(join(state, 'home/Library/LaunchAgents/local.pbl.gateway.plist'), 'the plist of this tag\n')
   stub('launchctl', `case "$1" in
-  print) [ ! -e '${state}/launchd-odd' ] || exit 1; [ ! -e '${state}/logged-out' ] || exit 112; [ -e '${state}/loaded' ] || exit 113 ;;
-  bootout) rm '${state}/loaded' ;;
-  bootstrap) if [ -e '${state}/next-check' ]; then mkdir .git/m6-merge.lock; git checkout -q --detach rel-1; fi; [ ! -e '${state}/start-fails' ] && touch '${state}/loaded' ;;
+  print) [ ! -e '${state}/launchd-odd' ] || exit 1; [ ! -e '${state}/logged-out' ] || exit 112; [ -e '${state}/loaded' ] || exit 113; printf 'x = {\\n\\tstate = running\\n\\tpid = 5\\n}\\n' ;;
+  print-disabled) printf 'disabled services = {\\n\\t"local.pbl.gateway" => %s\\n}\\n' "$([ -e '${state}/disabled' ] && echo disabled || echo enabled)" ;;
+  bootout) rm '${state}/loaded'; if [ -e '${state}/next-check' ]; then mkdir .git/m6-merge.lock; git checkout -q --detach rel-1; fi ;;
+  bootstrap) [ ! -e '${state}/start-fails' ] && touch '${state}/loaded' ;;
 esac`)
   stub('id', 'echo 502')
   stub('plutil', `cat '${state}/port' 2>/dev/null || echo 8787`)
@@ -62,7 +75,7 @@ esac`)
   git('commit', '-qam', 'later')
   const read = (name) => (existsSync(join(state, name)) ? readFileSync(join(state, name), 'utf8') : '')
   return {
-    root, lib, git, read,
+    root, lib, bin, state, git, read, put,
     // A running data update: a live pid in its lock.
     holdUpdate: () => { mkdirSync(join(root, 'data')); writeFileSync(join(root, 'data/.update.lock'), `${process.pid}\n`) },
     freeUpdate: () => { assert.equal(readFileSync(join(root, 'data/.update.lock'), 'utf8'), `${process.pid}\n`); spawnSync('rm', [join(root, 'data/.update.lock')]) },
@@ -70,7 +83,7 @@ esac`)
     set: (name, text = '') => writeFileSync(join(state, name), text),
     drop: (name) => spawnSync('rm', [join(state, name)]),
     run: (args = ['rel-1'], input = 'yes\n', started = () => {}) => new Promise((done) => {
-      const child = spawn('/bin/bash', ['ops/upgrade.sh', ...args], { cwd: root, detached: true, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, PBL_UPGRADE_LIB: lib, PBL_UPGRADE_TRIES: '2', PBL_UPGRADE_TAILSCALE_APP: join(bin, 'none') } })
+      const child = spawn('/bin/bash', ['ops/upgrade.sh', ...args], { cwd: root, detached: true, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, PBL_UPGRADE_LIB: lib, PBL_UPGRADE_TRIES: '2', PBL_UPGRADE_KEEPER_TRIES: '2', PBL_UPGRADE_CRONTAB: join(state, 'crontab'), PBL_UPGRADE_HOME: join(state, 'home'), PBL_UPGRADE_TAILSCALE_APP: join(bin, 'none') } })
       let [stdout, stderr] = ['', '']
       child.stdout.setEncoding('utf8').on('data', (d) => { stdout += d })
       child.stderr.setEncoding('utf8').on('data', (d) => { stderr += d })
@@ -92,6 +105,8 @@ function ended(f, r, mark) {
   assert.ok(r.stdout.includes(block))
   assert.equal(readFileSync(join(f.root, '.runtime/upgrade/result.txt'), 'utf8'), block)
   assert.match(f.calls(), /^sudo -k$/m)
+  const held = f.calls().split('\n').filter((c) => /^keeper (hold|release)$/.test(c))
+  if (held.length) assert.equal(held.at(-1), 'keeper release', 'the service does not stay off')
   assert.doesNotMatch(r.stdout, /critical severity|deadbeef|ts\.net/)
   return block
 }
@@ -108,8 +123,10 @@ test('upgrade: builds, installs, restarts, checks and says it worked', async () 
   assert.equal(r.status, 0, r.stdout + r.stderr)
   const block = ended(f, r, '✅')
   assert.match(block, /거래 정지: 아님\n장부: 정상 · 대사: 이상 없음\n마지막 점검: 2000-01-03 23:30:00 \(한국 시간\)/)
-  const order = ['cargo build', 'npm run build', 'sudo -v', 'install --service-user pblsvc --port 8787 --yes at=rel-1', 'launchctl bootout', 'launchctl bootstrap'].map((c) => f.calls().indexOf(c))
+  const order = ['cargo build', 'npm run build', 'sudo -v', 'keeper hold', 'install --service-user pblsvc --port 8787 --yes at=rel-1', 'launchctl bootout', 'keeper release'].map((c) => f.calls().indexOf(c))
   assert.ok(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1])), f.calls())
+  assert.doesNotMatch(f.calls(), /launchctl bootstrap/, 'what this Terminal loads would go away with it')
+  assert.doesNotMatch(r.stdout, /터미널에 묶/)
 })
 
 test('upgrade: a service that was already down is said to be no error, and is started', async () => {
@@ -120,6 +137,82 @@ test('upgrade: a service that was already down is said to be no error, and is st
   assert.match(ended(f, r, '✅'), /설치 전에는 꺼져 있었음/)
   assert.match(r.stdout, /이미 꺼져 있어[^\n]*오류가 아닙니다/)
   assert.doesNotMatch(f.calls(), /bootout/)
+})
+
+test('upgrade: a service the keeper does not start is started here, and the block says what that means', async () => {
+  const dead = fixture()
+  dead.set('keeper-dead')
+  const none = fixture({ keeper: false })
+  for (const [f, why] of [[dead, /지킴이가 시간 안에 켜지 못함/], [none, /지킴이가 설치되어 있지 않음/]]) {
+    const r = await f.run()
+    assert.equal(r.status, 3, r.stdout)
+    const block = ended(f, r, '⚠️')
+    assert.match(block, /^서비스: 새 버전으로 실행 중입니다$/m)
+    assert.match(block, /^터미널에 묶였음: .*Dock에서 터미널을 종료하지 마세요/m)
+    assert.match(block, why)
+    assert.equal([...f.calls().matchAll(/^launchctl bootstrap/gm)].length, 1)
+  }
+  assert.match(dead.calls(), /keeper hold\n(?!.*keeper release)[^]*?launchctl bootstrap/, 'the keeper is held while this one starts it')
+  // It came at the last moment: nothing to start and nothing to warn about.
+  const late = fixture()
+  late.set('keeper-late')
+  const r = await late.run()
+  assert.equal(r.status, 0, r.stdout)
+  assert.doesNotMatch(ended(late, r, '✅'), /터미널에 묶/)
+  assert.doesNotMatch(late.calls(), /launchctl bootstrap/)
+})
+
+test('upgrade: a tag from before the keeper leaves it in place with the plist of that tag', async () => {
+  const f = fixture()
+  assert.equal((await f.run()).status, 0)
+  assert.equal(readFileSync(join(f.lib, 'local.pbl.gateway.plist'), 'utf8'), 'the plist of this tag\n')
+  assert.match(f.calls(), /keeper release/)
+})
+
+test('upgrade: a service the owner stopped on purpose is upgraded and stays off', async () => {
+  for (const loaded of [false, true]) {
+    const f = fixture()
+    f.set('disabled')
+    if (!loaded) f.drop('loaded')
+    const r = await f.run()
+    assert.equal(r.status, 3, r.stdout)
+    assert.match(ended(f, r, '⚠️'), /설치된 앱: rel-1\n서비스: 꺼져 있습니다/)
+    assert.doesNotMatch(f.calls(), /launchctl (bootstrap|enable|kickstart)/)
+    assert.equal(f.has('loaded'), false)
+  }
+})
+
+test('upgrade: a keeper that cannot be held stops it before anything changes', async () => {
+  const f = fixture()
+  f.set('hold-fails')
+  const r = await f.run()
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(ended(f, r, '❌'), /멈춘 단계: 3\/6 설치\n설치된 앱: 그대로/)
+  assert.doesNotMatch(f.calls(), /^install|bootout/m)
+})
+
+test('upgrade: with the real keeper at work all the time, the service is stopped once and started once, on the new files', async () => {
+  for (const dies of [false, true]) {
+    const f = fixture()
+    const top = join(f.state, 'mac')
+    for (const d of ['bin', 'usr/local/lib/pbl', 'var/db/pbl-keeper']) mkdirSync(join(top, d), { recursive: true })
+    for (const name of ['launchctl', 'id']) copyFileSync(join(f.bin, name), join(top, 'bin', name))
+    if (process.platform !== 'darwin') f.put(join(top, 'bin/lockf'), '#!/bin/sh\nexec flock -w "$3" "$4"\n')
+    const real = fileURLToPath(new URL('pbl-keeper.sh', import.meta.url))
+    f.put(join(f.lib, 'pbl-keeper.sh'), `#!/bin/bash\necho "keeper $*" >> '${f.state}/calls'\nexec '${real}' --test-root '${top}' "$@"\n`)
+    // The old service may die while the files change.
+    const install = join(f.root, 'ops/install.sh')
+    f.put(install, `${readFileSync(install, 'utf8').replace('\n', `\n${dies ? `rm '${f.state}/loaded'` : ':'}\nsleep 1\n`)}`)
+    f.git('commit', '-qam', 'slow install')
+    f.git('tag', '-f', 'rel-1')
+    const cron = spawn('/bin/bash', ['-c', `while :; do '${real}' --test-root '${top}' run pblsvc; sleep 0.1; done`])
+    let r
+    try { r = await f.run() } finally { cron.kill('SIGKILL') }
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.doesNotMatch(ended(f, r, '✅'), /터미널에 묶/)
+    const did = f.calls().split('\n').map((c) => c.match(/^(install|launchctl (?:bootout|bootstrap|kickstart))/)?.[1]).filter(Boolean)
+    assert.deepEqual(did, dies ? ['install', 'launchctl bootstrap'] : ['install', 'launchctl bootout', 'launchctl bootstrap'])
+  }
 })
 
 test('upgrade: a halt is told apart from a failed installation and is not resumed', async () => {

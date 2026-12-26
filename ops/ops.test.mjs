@@ -13,6 +13,7 @@ const opsDir = fileURLToPath(new URL('.', import.meta.url))
 const install = join(opsDir, 'install.sh')
 const verifyInstall = join(opsDir, 'verify-install.sh')
 const canary = join(opsDir, 'canary.sh')
+const keeperLine = '* * * * * root /usr/bin/env -i /bin/bash -p /usr/local/lib/pbl/pbl-keeper.sh run pblsvc >/dev/null 2>&1\n'
 const sh = (script, args, opts = {}) => spawnSync('bash', [script, ...args], { encoding: 'utf8', ...opts })
 // The one shellcheck version every gate uses: another version flags other lines (friction log F15).
 const shellcheckVersion = '0.11.0'
@@ -55,6 +56,10 @@ function fixture(root = mkdtempSync(join(tmpdir(), 'pbl-ops-')), binDir = 'bin')
   }
   writeFileSync(join(dist, 'index.html'), '<html></html>')
   const target = join(root, 'target')
+  if (process.platform !== 'darwin') { // the keeper's lock is taken with macOS's lockf; commands in target/bin come first
+    mkdirSync(join(target, 'bin'), { recursive: true })
+    writeFileSync(join(target, 'bin/lockf'), '#!/bin/sh\nexec flock -w "$3" "$4"\n', { mode: 0o755 })
+  }
   return { bin, dist, target, args: ['--service-user', 'pblsvc', '--bin-dir', bin, '--dist', dist, '--test-root', target] }
 }
 
@@ -85,7 +90,7 @@ exit ${exit}
 `, { mode: 0o755 })
   }
   response(200)
-  return { check, checkWithStatus, lib, response }
+  return { check, checkWithStatus, lib, crontab: join(f.target, 'etc/crontab'), response }
 }
 
 const prettyStatus = (halted) => JSON.stringify({ halted, haltCodes: ['FAKE_PRIVATE_CODE'], headHashPrefix: 'deadbeef' }, null, 2) + '\n'
@@ -149,6 +154,29 @@ test('verify-install: identifies a missing installed app', () => {
   assert.match(r.stdout, /^PASS +binaries/m)
   assert.match(r.stderr, /^FAIL +app:/)
   assert.doesNotMatch(r.stdout, /service response/)
+})
+
+test('verify-install: a missing keeper, a missing crontab line and files others can change fail', () => {
+  const cases = [
+    [(f) => renameSync(join(f.lib, 'pbl-keeper.sh'), join(f.lib, 'gone')), /keeper: not installed/],
+    [(f) => writeFileSync(f.crontab, '# nothing\n'), /does not show its one line/],
+    [(f) => writeFileSync(f.crontab, `#${keeperLine}`), /does not show its one line/],
+    [(f) => writeFileSync(f.crontab, keeperLine + keeperLine), /does not show its one line/],
+    [(f) => chmodSync(join(f.lib, 'pbl-keeper.sh'), 0o775), /pbl-keeper\.sh is not root's alone/],
+    [(f) => chmodSync(f.crontab, 0o666), /crontab is not root's alone/],
+    [(f) => chmodSync(join(f.lib, '..'), 0o777), /lib is not root's alone/],
+  ]
+  for (const [arrange, message] of cases) {
+    const f = verifyFixture()
+    assert.match(f.check().stdout, /^PASS +keeper/m)
+    arrange(f)
+    const r = f.check()
+    assert.equal(r.status, 1, r.stdout)
+    assert.match(r.stderr, message)
+    const without = f.check('--without-keeper')
+    assert.equal(without.status, 0, without.stderr)
+    assert.doesNotMatch(without.stdout, /keeper/)
+  }
 })
 
 for (const [label, status, type, exit, message] of [
@@ -215,6 +243,45 @@ test('install: --yes installs, is idempotent, and leaves the storage folder 0700
   assert.equal(r2.status, 0, r2.stderr)
   assert.equal(readFileSync(join(store, 'settings.json'), 'utf8'), '{"keep":true}')
   assert.equal(readFileSync(plist, 'utf8'), text)
+})
+
+test('install: the keeper gets its script, its own plist and one crontab line, and other lines stay', () => {
+  const f = fixture()
+  const others = '# mine\n5 0 * * * root /usr/bin/true\n'
+  mkdirSync(join(f.target, 'etc'), { recursive: true })
+  writeFileSync(join(f.target, 'etc/crontab'), others)
+  const lib = join(f.target, 'usr/local/lib/pbl')
+  for (let i = 0; i < 2; i++) {
+    const r = sh(install, [...f.args, '--yes'])
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(readFileSync(join(f.target, 'etc/crontab'), 'utf8'), others + keeperLine)
+    assert.equal(readFileSync(join(lib, 'pbl-keeper.sh'), 'utf8'), readFileSync(join(opsDir, 'pbl-keeper.sh'), 'utf8'))
+    assert.equal(statSync(join(lib, 'pbl-keeper.sh')).mode & 0o777, 0o755)
+    assert.equal(readFileSync(join(lib, 'local.pbl.gateway.plist'), 'utf8'), readFileSync(join(f.target, 'home/pblsvc/Library/LaunchAgents/local.pbl.gateway.plist'), 'utf8'))
+    assert.equal(existsSync(join(f.target, 'var/db/pbl-keeper/hold')), false)
+    assert.deepEqual(readdirSync(lib).filter((n) => n.endsWith('.new')), [])
+  }
+})
+
+test('install: a keeper that is already there is held while the files change, and let go when the installation fails', () => {
+  const f = fixture()
+  assert.equal(sh(install, [...f.args, '--yes']).status, 0)
+  const hold = join(f.target, 'var/db/pbl-keeper/hold')
+  writeFileSync(join(f.bin, 'rsync'), `#!/bin/sh\ncp '${hold}' '${f.target}/seen'\nexit 1\n`, { mode: 0o755 })
+  const r = sh(install, [...f.args, '--yes'], { env: { ...process.env, PATH: `${f.bin}:${process.env.PATH}` } })
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(readFileSync(join(f.target, 'seen'), 'utf8'), /^\d+\n$/)
+  assert.equal(existsSync(hold), false)
+})
+
+test('install: a crontab that is a link is refused before anything changes', () => {
+  const f = fixture()
+  mkdirSync(join(f.target, 'etc'), { recursive: true })
+  symlinkSync(join(f.target, 'elsewhere'), join(f.target, 'etc/crontab'))
+  const r = sh(install, [...f.args, '--yes'])
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /crontab is not a plain file/)
+  assert.equal(existsSync(join(f.target, 'usr')), false)
 })
 
 test('install: --port sets the port launchd holds; a bad port is refused', () => {
@@ -413,7 +480,7 @@ test('canary: lsof seeing a listener of this account fails even when netstat has
 
 function runCanary(args, env = {}) {
   return new Promise((resolve) => {
-    const p = cp.spawn('bash', [canary, ...args], { env: { ...process.env, ...env } })
+    const p = cp.spawn('bash', [canary, ...args], { env: { ...process.env, PBL_CANARY_ROOT: '/nonexistent-pbl-root', ...env } })
     let out = ''
     p.stdout.on('data', (d) => (out += d))
     p.on('close', (code) => resolve({ code, out }))
@@ -473,6 +540,23 @@ test('canary: API without a session passes only on 401; 200 and 500 fail; 403 is
   assert.match(none.out, /SKIP {2}no HTTP answer/)
 })
 
+test('canary: a keeper that others can change, or that does not run, fails', async () => {
+  const f = fixture()
+  assert.equal(sh(install, [...f.args, '--yes']).status, 0)
+  const args = ['--service-user', 'pblsvc', '--dir', '/nonexistent-pbl-dir', '--port', '1']
+  const env = { PBL_CANARY_TAILSCALE: '', PBL_CANARY_ROOT: f.target }
+  const idle = await runCanary(args, env)
+  assert.match(idle.out, /^PASS {2}only root can change the keeper/m)
+  assert.match(idle.out, /^FAIL {2}the keeper has not looked/m)
+  writeFileSync(join(f.target, 'var/db/pbl-keeper/state'), 'state=up\n')
+  assert.match((await runCanary(args, env)).out, /^PASS {2}the keeper has looked/m)
+  chmodSync(join(f.target, 'usr/local/lib/pbl/local.pbl.gateway.plist'), 0o666)
+  const open = await runCanary(args, env)
+  assert.equal(open.code, 1)
+  assert.match(open.out, /^FAIL {2}1 of the keeper's files/m)
+  assert.match((await runCanary(args, { PBL_CANARY_TAILSCALE: '' })).out, /^SKIP {2}the keeper is not installed/m)
+})
+
 test('install: the dist sync does not copy the development owner', () => {
   assert.match(readFileSync(install, 'utf8'), /rsync -a --no-o --no-g --delete/)
   assert.match(readFileSync(install, 'utf8'), /chown -R root:wheel/)
@@ -480,7 +564,7 @@ test('install: the dist sync does not copy the development owner', () => {
 })
 
 test('ops files carry no secret-looking values or real names', () => {
-  for (const n of ['install.sh', 'verify-install.sh', 'canary.sh', 'pbl-gateway.plist.tmpl', 'settings.example.json']) {
+  for (const n of ['install.sh', 'verify-install.sh', 'canary.sh', 'pbl-keeper.sh', 'pbl-gateway.plist.tmpl', 'settings.example.json']) {
     const t = readFileSync(join(opsDir, n), 'utf8')
     assert.doesNotMatch(t, /\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b(?<!127\.0\.0\.1)/, `${n}: an IPv4 address`)
     assert.doesNotMatch(t, /[A-Za-z0-9]{30,}/, `${n}: a long token-like string`)
