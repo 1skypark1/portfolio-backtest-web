@@ -21,6 +21,9 @@ test('refuses a commit or push that runs whatever the check said', () => {
     'npx vitest run; git -C dir commit -m x', 'cd x && npm run typecheck; git add -A && git commit -m x', '(npm test; ls) && git commit -m x',
     'set -e; npm test | tail && git commit -m x', 'set -e; npm test && ls; git commit -m x', 'set -e; set +e; npm test; git commit -m x',
     'set -o pipefail; npm test | tail; git commit -m x',
+    'npm test>log 2>&1; git commit -m x', 'npm test&>log; git commit -m x', 'npm --prefix x test; git commit -m x',
+    'cargo --manifest-path x/Cargo.toml test | tail; git commit -m x', 'set -e\nif npm test; then ls; fi\ngit commit -m x', 'set -e; ! npm test; git commit -m x',
+    '(set -e; npm test); git commit -m x', 'out=$(npm test | tail) && git commit -m x', 'npm test || echo failed; git commit -m x', '(npm test || exit 1); git push',
   ]) assert.equal(check(command), MESSAGE, command);
 });
 
@@ -30,6 +33,9 @@ test('allows a commit that a failing check stops', () => {
     'npm test >| log && git commit -m x', 'npm test &&\n  git commit -m x', 'npm test \\\n  && git commit -m x', '(npm test) && git commit -m x',
     'npm test && git log | head -1 && git commit -m x', 'set -o pipefail; npm test | tail && git commit -m x',
     'set -euo pipefail\nnpm test | tail\ngit commit -m x', 'set -e; npm test; git commit -m x', 'setopt pipefail; npm test | tail && git commit -m x',
+    'npm test && git add $(git diff --name-only) && git commit -m x', 'npm test && git add `git diff --name-only` . && git commit -m x',
+    'npm test && (git add -A; git commit -m x)', 'npm test && { git add -A && git commit -m x; }', 'npm test || exit 1\ngit commit -m x',
+    '(npm test || exit 1) && git commit -m x', '(set -e; npm test; ls) && git commit -m x', 'cd "$(git rev-parse --show-toplevel)" && npm test && git push', 'npm test>log 2>&1 && git push',
     'npm test && git commit -q -F - <<\'EOF\'\nRun npm test; then push\nEOF', 'npm test && git commit -m "$(cat <<\'EOF\'\nnpm test; git push\nEOF\n)"',
   ]) assert.equal(check(command), null, command);
 });
@@ -57,13 +63,14 @@ test('isCheck and isCommit', () => {
 });
 
 test('the pkill hook still sees a call after a redirection', () => {
-  for (const command of ['x 2>&1; pkill y', 'x &> log && pkill y', 'x 2>&1 | pkill y', 'x >| log; pkill y', 'echo a\\>& pkill y', 'x & pkill y']) assert.ok(patternKill(bash(command)), command);
+  for (const command of ['x 2>&1; pkill y', 'x &> log && pkill y', 'x 2>&1 | pkill y', 'x >| log; pkill y', 'echo a\\>& pkill y', 'x & pkill y',
+    'echo node | xargs killall&>/dev/null', 'pkill&>/dev/null -f vite', 'pkill>log -f x', 'killall 2>/dev/null node']) assert.ok(patternKill(bash(command)), command);
 });
 
 test('never refuses another tool or a command it cannot parse, and long commands stay fast', () => {
   assert.equal(decide({ tool_name: 'Edit', tool_input: { command: 'npm test; git commit' } }), null);
   for (const input of [null, {}, { tool_name: 'Bash' }, bash(42), bash(''), bash("npm test; git commit -m 'x")]) assert.equal(decide(input), null);
-  for (const unit of ['npm test;', 'npm test&&', 'npm test|', 'git commit;', '(', '>&']) {
+  for (const unit of ['npm test;', 'npm test&&', 'npm test|', 'git commit;', '(', ')', '`', '>&', 'npx ', '$(npm test;', 'npm test)&&']) {
     const command = `${unit.repeat(Math.ceil(150000 / unit.length))} git commit`;
     const start = performance.now();
     check(command);

@@ -75,6 +75,8 @@ function simpleCommands(source) {
     const redirects = /(^|[^\\])[<>]$/.test(text.slice(Math.max(0, i - 2), i)) || (c === '&' && text[i + 1] === '>');
     if (';&|()`'.includes(c) && !('&|'.includes(c) && redirects)) { endCommand(c); i += 1; continue; }
     if (c === ' ' || c === '\t') { endWord(); i += 1; continue; }
+    // A redirection starts a word of its own (`npm test>log`), with the number or & in front of it (`2>`, `&>`).
+    if ((c === '<' || c === '>' || c === '&') && word !== null && !/^(\d+|&)?[<>]*$/.test(word)) endWord();
     word = (word ?? '') + c; i += 1;
   }
   endCommand();
@@ -130,10 +132,11 @@ export function commandCalls(command, matches, { shellStrings = false } = {}) {
 }
 
 /** The simple commands of a shell command line in order: the program as written, its arguments, and the operators between it
- * and the command before (`&&`, `;`, `|`, a newline, parentheses). Null for a command line that cannot be parsed. */
+ * and the command before (`&&`, `;`, `|`, a newline, parentheses, backticks), and the words in front of the program (`if`, `!`,
+ * `sudo`, assignments). Null for a command line that cannot be parsed. */
 export function commandSteps(command) {
   return simpleCommands(command)?.map((words) => {
     const k = commandStart(words);
-    return { name: words[k] ?? '', args: words.slice(k + 1), before: words.before };
+    return { name: words[k] ?? '', args: words.slice(k + 1), before: words.before, prefixes: words.slice(0, k) };
   }) ?? null;
 }
