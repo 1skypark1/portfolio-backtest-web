@@ -3,10 +3,12 @@
 // the sheets for the conditions, the portfolios and the evidence, and what stays true from 768. Synthetic data only.
 
 import type { Locator, Page } from '@playwright/test'
+import type { Dataset } from '../src/engine/types'
 import { encodeShareHash } from '../src/state/config'
 import { defaultState } from '../src/state/defaults'
 import { recordCanvasText } from './canvas-text'
 import { expect, test } from './fixtures'
+import { buildFixture } from './fixtures/make-fixture'
 import { overflowOffenders } from './overflow'
 
 const PHONE = { width: 402, height: 874 }
@@ -575,32 +577,131 @@ for (const [width, height, large] of [
     await expect.poll(places).toEqual(before)
   })
 
-for (const [width, large] of [
-  [402, false],
+const PICKER_SIZES = [
+  [390, false],
   [320, false],
+  [390, true],
   [320, true],
-] as const)
-  test(`a second press where 지우기 was removes and selects nothing, at ${width}${large ? ' with large text' : ''}`, async ({ page }) => {
-  await page.setViewportSize({ width, height: 874 })
+] as const
+
+/** The sheet rises as it opens: a place is read once it has arrived. */
+const arrived = (page: Page) => expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length)).toBe(0)
+
+/** Three portfolios with the last one looked at, and the picker open on them. */
+async function threePortfolios(page: Page, width: number, large: boolean): Promise<Locator> {
+  await page.setViewportSize({ width, height: 844 })
   await open(page)
   if (large) await page.addStyleTag({ content: 'html { font-size: 200% }' })
-  await row(page, 'picker').click()
   const sheet = page.getByTestId('phone-picker')
-  await sheet.getByRole('button', { name: 'QQQ 100%', exact: true }).click()
-  await settled(page)
+  for (const name of ['S&P 500 100% (SPY)', 'QQQ 100%']) {
+    await row(page, 'picker').click()
+    await sheet.getByRole('button', { name, exact: true }).click()
+    await settled(page)
+  }
   await row(page, 'picker').click()
-  const rows = sheet.getByTestId('phone-pick-portfolio')
-  await expect(rows).toHaveCount(2)
-  // The sheet rises as it opens: a place is read once it has arrived.
-  await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length)).toBe(0)
-  // The one that is not looked at, so that selecting it would show.
-  await twice(page, rows.first().getByRole('button', { name: /지우기$/ }))
-  await expect(sheet).toBeVisible()
-  await expect(rows).toHaveCount(2)
-  await expect(rows.nth(1).locator('[aria-current="true"]')).toContainText('QQQ 100%')
-  // Only the two answers of the row with the question can be pressed.
-  await expect(rows.first().getByRole('button')).toHaveText(['지우기', '취소'])
+  await expect(sheet.getByTestId('phone-pick-portfolio')).toHaveCount(3)
+  await arrived(page)
+  return sheet
+}
+
+/** Where a finger lands: the place is kept, so that what comes under it afterwards is what gets the next press. */
+async function place(target: Locator): Promise<{ x: number; y: number }> {
+  await target.scrollIntoViewIfNeeded()
+  return middle(target)
+}
+const press = (page: Page, at: { x: number; y: number }) => page.mouse.click(at.x, at.y)
+const looked = (sheet: Locator) => sheet.locator('[data-testid="phone-pick-portfolio"] [aria-current="true"]')
+
+for (const [width, large] of PICKER_SIZES)
+  test(`a second press where 지우기 or 취소 was never picks a portfolio, at ${width}${large ? ' with large text' : ''}`, async ({ page }) => {
+    const sheet = await threePortfolios(page, width, large)
+    const rows = sheet.getByTestId('phone-pick-portfolio')
+    for (const i of [0, 1, 2]) {
+      const item = rows.nth(i)
+      const remove = item.getByRole('button', { name: /지우기$/ })
+      const at = await place(remove)
+      const before = (await remove.boundingBox())!
+      // 지우기 twice: the question, and then 취소 under the same finger.
+      await press(page, at)
+      await press(page, at)
+      await expect(sheet).toBeVisible()
+      await expect(item.getByTestId('pick-keep')).toHaveCount(0)
+      await expect(rows).toHaveCount(3)
+      await expect(looked(sheet)).toContainText('QQQ 100%')
+      // 취소 is where 지우기 was, so that 취소 twice only asks again.
+      await press(page, at)
+      const cancel = item.getByRole('button', { name: '취소' })
+      const after = (await cancel.boundingBox())!
+      for (const side of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(after[side] - before[side]), `row ${i} ${side}`).toBeLessThanOrEqual(1)
+      const back = await place(cancel)
+      await press(page, back)
+      await press(page, back)
+      await expect(sheet).toBeVisible()
+      await expect(rows).toHaveCount(3)
+      await expect(item.getByRole('button')).toHaveText(['지우기', '취소'])
+      await item.getByRole('button', { name: '취소' }).click()
+      await expect(looked(sheet)).toContainText('QQQ 100%')
+    }
   })
+
+for (const [width, large] of PICKER_SIZES)
+  for (const i of [0, 1, 2])
+    test(`a second press on the confirming 지우기 of row ${i + 1} picks nothing, at ${width}${large ? ' with large text' : ''}`, async ({ page }) => {
+      const sheet = await threePortfolios(page, width, large)
+      const rows = sheet.getByTestId('phone-pick-portfolio')
+      const names = await rows.locator('[data-pick-main] b').allTextContents()
+      await rows.nth(i).getByRole('button', { name: /지우기$/ }).click()
+      const at = await place(sheet.getByRole('button', { name: `${names[i]} 지우기` }))
+      await press(page, at)
+      await press(page, at)
+      await expect(sheet).toBeVisible()
+      await expect(rows).toHaveCount(2)
+      expect(await rows.locator('[data-pick-main] b').allTextContents()).toEqual(names.filter((_, n) => n !== i))
+      // The portfolio being looked at changes only when it was the one removed.
+      await expect(looked(sheet)).toContainText(i === 2 ? names[0]! : names[2]!)
+      await expect(sheet.getByTestId('phone-pick-gone')).toContainText(`${names[i]} 지웠습니다`)
+      // Nothing to press has come under the finger.
+      expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.textContent ?? null, at)).toBeNull()
+      // Gone rows are not kept past the sheet.
+      await sheet.getByRole('button', { name: '닫기' }).click()
+      await row(page, 'picker').click()
+      await expect(sheet.getByTestId('phone-pick-gone')).toHaveCount(0)
+    })
+
+test('keeps the keyboard focus in the picker while rows are asked about, kept and removed', async ({ page }) => {
+  const sheet = await threePortfolios(page, 390, false)
+  const rows = sheet.getByTestId('phone-pick-portfolio')
+  const [first, middleName, last] = await rows.locator('[data-pick-main] b').allTextContents()
+  const enter = async (target: Locator) => {
+    await target.focus()
+    await page.keyboard.press('Enter')
+  }
+  const remove = (name: string) => sheet.getByRole('button', { name: `${name} 지우기` })
+  const pickRow = (name: string) => rows.filter({ hasText: name }).locator('[data-pick-main]')
+  // Asked, then kept: from 취소 back to the row's 지우기.
+  await enter(remove(middleName!))
+  await expect(sheet.getByTestId('pick-keep')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(remove(middleName!)).toBeFocused()
+  // Removed from the middle: the row after it. Then the last one: the one before it.
+  await enter(remove(middleName!))
+  await enter(remove(middleName!))
+  await expect(pickRow(last!)).toBeFocused()
+  await enter(remove(last!))
+  await enter(remove(last!))
+  await expect(pickRow(first!)).toBeFocused()
+  // Closing gives the focus back to what opened the sheet.
+  await page.keyboard.press('Escape')
+  await expect(row(page, 'picker')).toBeFocused()
+})
+
+test('keeps a row of the picker at its own height at 320 with normal text', async ({ page }) => {
+  const sheet = await threePortfolios(page, 320, false)
+  const heights = await sheet.getByTestId('phone-pick-portfolio').evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().height))
+  // Two lines of name and the mark at the most.
+  for (const height of heights) expect(height).toBeLessThanOrEqual(90)
+  expect(heights.at(-1)).toBeLessThanOrEqual(62)
+})
 
 test('says why the result is the last one when the weights do not add to 100', async ({ page }) => {
   const why = '비중 합계가 90%입니다. 100%가 되면 다시 계산합니다.'
@@ -828,4 +929,224 @@ test('keeps the evidence inside the sheet at the doubled text size', async ({ pa
   await page.getByTestId('phone-actual-share').click()
   await expect(page.getByTestId('phone-evidence')).toBeVisible()
   expect(await overflowOffenders(page)).toEqual([])
+})
+
+for (const width of [320, 390]) {
+  test(`types a weight from anywhere in its box, at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await open(page)
+    await row(page, 'weights').click()
+    const first = weights(page).getByTestId('asset-row').first()
+    const field = first.getByTestId('weight-input')
+    await field.fill('5')
+    await field.blur()
+    await arrived(page)
+    const box = (await first.locator('.field__box').boundingBox())!
+    expect(box.height).toBeGreaterThanOrEqual(43.5)
+    expect(box.width).toBeGreaterThanOrEqual(43.5)
+    const suffix = await middle(first.locator('.field__suffix'))
+    const points = {
+      '%': suffix,
+      left: { x: box.x + 3, y: box.y + box.height / 2 },
+      right: { x: box.x + box.width - 3, y: box.y + box.height / 2 },
+      top: { x: box.x + box.width / 2, y: box.y + 3 },
+      bottom: { x: box.x + box.width / 2, y: box.y + box.height - 3 },
+    }
+    for (const [name, at] of Object.entries(points)) {
+      await field.blur()
+      await press(page, at)
+      await expect(field, name).toBeFocused()
+      // A press beside the figure keeps the whole figure selected: typing replaces it.
+      await page.keyboard.type('7')
+      await expect(field, name).toHaveValue('7')
+      await field.fill('5')
+    }
+    // Pressing the % while typing does not take the focus away.
+    await press(page, suffix)
+    await expect(field).toBeFocused()
+  })
+}
+
+test('gives the evidence its list of sources, line by line', async ({ page }) => {
+  // The synthetic data's segments carry no note: one is given here.
+  const { dataset } = buildFixture()
+  const data = dataset as unknown as Dataset
+  data.assets.QQQM!.segments[0]!.note = '합성 픽스처의 구간 주석'
+  await page.route('**/data/dataset.json', (route) => route.fulfill({ json: data }))
+  await open(page)
+  await page.getByTestId('phone-actual-share').click()
+  const list = page.getByTestId('source-list')
+  await expect(list).toHaveCSS('display', 'grid')
+  await expect(list).toHaveCSS('row-gap', '8px')
+  await expect(list).toHaveCSS('list-style-type', 'none')
+  await expect(list).toHaveCSS('font-size', '15px')
+  await expect(list.locator('.rel__source-note').first()).toHaveCSS('display', 'block')
+})
+
+for (const width of [320, 390]) {
+  test(`gives the message of a refused weight its own room with large text, at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await open(page)
+    await page.addStyleTag({ content: 'html { font-size: 200% }' })
+    await row(page, 'weights').click()
+    const rows = weights(page).getByTestId('asset-row')
+    await rows.first().getByTestId('weight-input').fill('200')
+    const problem = rows.first().locator('.field__problem')
+    await expect(problem).toBeVisible()
+    const message = (await problem.boundingBox())!
+    const next = (await rows.nth(1).locator('.plab__asset').boundingBox())!
+    expect(next.y, `${width}`).toBeGreaterThanOrEqual(message.y + message.height - 0.5)
+    expect(message.width).toBeGreaterThanOrEqual((await rows.first().boundingBox())!.width - 2)
+  })
+}
+
+/** Every date on screen under `scope` that takes more than one line, or runs out of it. */
+const brokenDates = (scope: Locator) =>
+  scope.evaluate((root) => {
+    const out: string[] = []
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    const edge = root.getBoundingClientRect()
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+      // What is folded away, or only a screen reader is told, has no lines to keep.
+      if (node.parentElement!.closest('.visually-hidden') || !node.parentElement!.checkVisibility()) continue
+      // The date may be all of its node or part of a sentence.
+      for (const match of (node.textContent ?? '').matchAll(/\d{4}-\d{2}-\d{2}/g)) {
+        const range = document.createRange()
+        range.setStart(node, match.index)
+        range.setEnd(node, match.index + match[0].length)
+        const boxes = [...range.getClientRects()].filter((b) => b.width > 0)
+        if (boxes.length === 0) continue
+        const lines = new Set(boxes.map((b) => Math.round(b.top)))
+        if (lines.size > 1 || boxes.some((b) => b.right > edge.right + 1)) out.push(`${match[0]} in "${(node.textContent ?? '').slice(0, 40)}"`)
+      }
+    }
+    return out
+  })
+
+for (const width of [320, 390]) {
+  test(`keeps the dates whole with large text, at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await open(page)
+    await page.addStyleTag({ content: 'html { font-size: 200% }' })
+    // What the chart keeps folded, and the conditions, write dates too.
+    await page.getByTestId('display-charts').locator('summary').click()
+    expect(await brokenDates(page.getByTestId('lab'))).toEqual([])
+    await row(page, 'conditions').click()
+    await arrived(page)
+    expect(await brokenDates(page.getByTestId('phone-conditions'))).toEqual([])
+    await page.keyboard.press('Escape')
+    await page.getByTestId('phone-actual-share').click()
+    const sheet = page.getByTestId('phone-evidence')
+    await expect(sheet.getByTestId('asset-evidence')).toBeVisible()
+    await arrived(page)
+    expect(await brokenDates(sheet)).toEqual([])
+    expect(await overflowOffenders(page)).toEqual([])
+  })
+}
+
+for (const width of [320, 390]) {
+  test(`does not cut the words in the bars of the evidence with large text, at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await open(page)
+    await page.addStyleTag({ content: 'html { font-size: 200% }' })
+    await page.getByTestId('phone-actual-share').click()
+    const sheet = page.getByTestId('phone-evidence')
+    await expect(sheet.getByTestId('asset-evidence')).toBeVisible()
+    await arrived(page)
+    const cut = await sheet.evaluate((root) =>
+      [...root.querySelectorAll('.timeline__seg .lv__label, .level-bar__seg .lv__label')]
+        .map((label) => {
+          const bar = label.closest('.timeline__seg, .level-bar__seg')!.getBoundingClientRect()
+          // The letters, not the label's box: its line is set in px and stays short while they grow.
+          const range = document.createRange()
+          range.selectNodeContents(label)
+          const box = range.getBoundingClientRect()
+          return box.top < bar.top - 0.5 || box.bottom > bar.bottom + 0.5 ? `${label.textContent} ${Math.round(box.height)} in ${Math.round(bar.height)}` : null
+        })
+        .filter(Boolean),
+    )
+    expect(cut).toEqual([])
+  })
+}
+
+test('moves the focus to something that stays when undo takes the card of no result away', async ({ page }) => {
+  await page.goto('/#/home')
+  await page.waitForSelector('[data-testid="home"], [data-testid="login"], [data-testid="gateway-error"]', { timeout: 20_000 })
+  // A shared configuration whose weights do not add to 100: no result, and a notice that can be undone.
+  await page.evaluate((hash) => void (window.location.hash = hash), link((c) => void (c.portfolios[0]!.assets[0]!.weight = 40)))
+  await page.evaluate(() => void (window.location.hash = '#/lab'))
+  await expect(page.getByTestId('phone-no-result')).toBeVisible()
+  const undo = page.getByTestId('notice').filter({ visible: true }).getByRole('button', { name: '이전 설정으로 되돌리기' })
+  await undo.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('phone-final')).toBeVisible()
+  await expect(page.getByTestId('phone-no-result')).toHaveCount(0)
+  // The weights card stays, with or without a result.
+  await expect(row(page, 'weights')).toBeFocused()
+})
+
+test('writes the day the data was made as it was in Korea', async ({ page }) => {
+  // 08:00 of the next day in Seoul. The app reads the two files as one generation.
+  const generatedAt = '2026-11-04T23:00:00+00:00'
+  const fixture = buildFixture()
+  await page.route('**/data/manifest.json', (route) => route.fulfill({ json: { ...fixture.manifest, generatedAt } }))
+  await page.route('**/data/dataset.json', (route) => route.fulfill({ json: { ...(fixture.dataset as object), generatedAt } }))
+  await open(page)
+  await page.getByTestId('phone-actual-share').click()
+  await expect(page.getByTestId('phone-evidence')).toContainText('생성일 2026-11-05')
+})
+
+test('shows the warning of old data as the same card on every tab', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-11-20T03:00:00Z'))
+  const looks: string[][] = []
+  for (const [hash, id] of [
+    ['#/lab', 'lab'],
+    ['#/market', 'phone-market-list'],
+    ['#/forecast', 'forecast'],
+  ] as const) {
+    await page.goto(`/${hash}`)
+    await expect(page.getByTestId(id)).toBeVisible({ timeout: 20_000 })
+    const warning = page.getByTestId('stale-data-warning').filter({ visible: true })
+    await expect(warning).toContainText('일 전 것입니다')
+    looks.push(
+      await warning.evaluate((el) => {
+        const style = getComputedStyle(el)
+        const icon = el.querySelector('.status-icon')!.getBoundingClientRect()
+        return [style.backgroundColor, style.borderTopLeftRadius, style.paddingTop, style.paddingLeft, `${icon.width}x${icon.height}`, getComputedStyle(el.querySelector('.status-icon')!).borderTopLeftRadius]
+      }),
+    )
+  }
+  expect(looks[0]!.slice(1)).toEqual(['20px', '16px', '16px', '40x40', '50%'])
+  expect(looks[0]![0]).not.toBe('rgba(0, 0, 0, 0)')
+  for (const look of looks) expect(look).toEqual(looks[0])
+})
+
+test('offers the reload of new data as a button of the kit, in a card with its mark', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-11-06T12:00:00Z') })
+  let reads = 0
+  await page.route('**/data/manifest.json', async (route) => {
+    const { readFileSync } = (globalThis as any).process.getBuiltinModule('node:fs')
+    const manifest = JSON.parse(readFileSync(`${(globalThis as any).process.env.PBL_E2E_FIXTURE_DIR}/manifest.json`, 'utf8'))
+    reads += 1
+    await route.fulfill({ json: reads === 1 ? manifest : { ...manifest, generatedAt: new Date(Date.parse(manifest.generatedAt) + 86_400_000).toISOString() } })
+  })
+  await open(page)
+  await page.clock.fastForward(60_000)
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  const notice = page.getByTestId('new-data-notice')
+  await expect(notice).toBeVisible()
+  const button = notice.getByRole('button', { name: '다시 불러오기' })
+  const box = (await button.boundingBox())!
+  const card = (await notice.boundingBox())!
+  expect(box.height).toBeGreaterThanOrEqual(50)
+  expect(box.width).toBeGreaterThanOrEqual(card.width - 34)
+  await expect(notice).toHaveCSS('border-top-left-radius', '20px')
+  const mark = await notice.evaluate((el) => {
+    const style = getComputedStyle(el, '::before')
+    return [style.width, style.height, style.borderTopLeftRadius]
+  })
+  expect(mark).toEqual(['40px', '40px', '50%'])
 })
