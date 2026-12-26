@@ -58,8 +58,10 @@ export function SaveBar({ state, send, onLogin, bare = false }: Props) {
   // The phone's sheet has its own buttons and washes a state to be acted on (docs/design/phone.md).
   const button = (kind: 'primary' | 'danger' | 'wash' | 'plain', quiet = false) => (bare ? `pbtn${kind === 'plain' ? '' : ` pbtn--${kind}`}` : quiet ? 'btn btn--quiet' : 'btn')
   const rechecks = link === 'offline' || link === 'broken' || (link === 'ready' && op === null && (mayReappear(state) || isUnsure(state)))
-  // Where the words ask for a check first, the check is the strong button; where they say to save again, 저장 is.
-  const checkFirst = rechecks && current.key !== 'unsure'
+  // Where the words ask for a check first, the check is the strong button; where they say to save again, 저장 is. While
+  // there is a plan to take or to write over, that choice is what there is to do, and neither of them is.
+  const taking = choosing && other.text !== null
+  const checkFirst = rechecks && current.key !== 'unsure' && !taking
   const wash = !bare ? '' : current.tone === 'critical' ? ' pcard pcard--stop' : current.tone === 'warning' ? ' pcard pcard--warn' : ' pcard'
 
   return (
@@ -117,7 +119,7 @@ export function SaveBar({ state, send, onLogin, bare = false }: Props) {
             다시 확인
           </button>
         ) : null}
-        <button type="button" className={button(checkFirst ? 'plain' : 'primary')} data-testid="fc-save" disabled={!canSave(state)} onClick={() => send({ type: 'save' })}>
+        <button type="button" className={button(checkFirst || taking ? 'plain' : 'primary')} data-testid="fc-save" disabled={!canSave(state)} onClick={() => send({ type: 'save' })}>
           저장
         </button>
         {version !== null && !confirming ? (
