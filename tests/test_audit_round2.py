@@ -22,6 +22,7 @@ from pipeline.sources import default_adapters
 from pipeline.sources.base import FetchResult, SourceAdapter, SourceError
 from pipeline.sources.yahoo import YahooChartAdapter, parse_chart
 from pipeline.validation import (
+    _check_corrections,
     check_distribution_cadence,
     check_duplicate_amounts,
     check_filed_distributions,
@@ -879,7 +880,7 @@ def test_m9_a_new_split_needs_no_edit_to_the_registry_or_filed_file(series_id):
     moved = split_two_for_one(raw, split_day)
     cfg = REAL_REGISTRY["series"][series_id]
     fixed, results = apply_corrections(moved, cfg.get("distributionCorrections"), as_of)
-    assert all(r["status"] == "applied" for r in results), results
+    assert _check_corrections(results)[0], results
     frame = with_total_returns(fixed)
     if series_id in FILED:
         assert check_filed_distributions(frame, {"sharesAsOf": as_of, **FILED[series_id]})[0]
