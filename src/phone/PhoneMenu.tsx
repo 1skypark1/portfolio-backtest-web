@@ -160,12 +160,19 @@ export function PhoneMenu({ state, onState, value, unavailable, onOpenLog }: Pro
   // Halted somewhere else while the question was open: there is nothing to ask any more. The row that opened it is gone
   // with it, so the focus goes to what took its place. A status that was not read again cannot say that: the question stays.
   const halted = value ? value.status.halted && value.unread === null : false
+  const toHalted = useRef(false)
   useEffect(() => {
     if (!halted || sub !== 'halt') return
+    toHalted.current = true
     onState((now) => (now.sub === 'halt' ? { ...now, sub: null } : now))
-    focusOn('[data-testid="menu-halted"]')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [halted, sub])
+  // Only once the list is drawn: a frame asked for with the change can come before it, and the card is not there yet.
+  useEffect(() => {
+    if (sub === 'halt') return
+    if (sub === null && toHalted.current) focusOn('[data-testid="menu-halted"]')
+    toHalted.current = false
+  }, [sub])
 
   const kept = useFocusHeld(screen)
 
