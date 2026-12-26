@@ -241,6 +241,23 @@ pub fn gate(
     now: Millis,
 ) -> Vec<Code> {
     let mut codes = Vec::new();
+    // first, so that the record of the check shows it: a new target lifts it, not the next check
+    if target.has_won_symbol() {
+        codes.push(Code::ConfigInvalid);
+    }
+    codes.extend(gate_observation(snapshot, target, cfg, ctx, now));
+    codes
+}
+
+/// The part of [`gate`] that does not look at what the target holds.
+fn gate_observation(
+    snapshot: &Snapshot,
+    target: &Target,
+    cfg: &Config,
+    ctx: &GateContext,
+    now: Millis,
+) -> Vec<Code> {
+    let mut codes = Vec::new();
     let cutoff = snapshot.session.cutoff(cfg);
     if snapshot.session.state != crate::snapshot::SessionState::Open || cutoff.is_none() {
         codes.push(Code::MarketClosed);
@@ -517,13 +534,33 @@ fn trim_to_budget(calcs: &[AssetCalc], dest: &[i128], sz: &mut Sized, budget: i1
 // ---------------------------------------------------------------------------------------------------------------
 // Plan building
 
+/// The plans of a check, or why there are none (P2-P10).
 pub fn make_plan(
     input: &PlanInput<'_>,
     new_plan_id: &mut dyn FnMut() -> String,
 ) -> Result<Outcome, PlanError> {
+    build_plans(input, gate, new_plan_id)
+}
+
+/// What [`make_plan`] gave before P2 refused a target with a Korean symbol. Only for deriving the plan hashes that an older gateway
+/// recorded (P1): such a plan reads won as dollars and is never shown or proposed.
+pub fn replay_plan(
+    input: &PlanInput<'_>,
+    new_plan_id: &mut dyn FnMut() -> String,
+) -> Result<Outcome, PlanError> {
+    build_plans(input, gate_observation, new_plan_id)
+}
+
+type Gate = fn(&Snapshot, &Target, &Config, &GateContext, Millis) -> Vec<Code>;
+
+fn build_plans(
+    input: &PlanInput<'_>,
+    gate: Gate,
+    new_plan_id: &mut dyn FnMut() -> String,
+) -> Result<Outcome, PlanError> {
     let (target, snap, cfg) = (input.target, input.snapshot, input.config);
     target
-        .validate()
+        .check_form()
         .map_err(|_| PlanError::InvalidInput("target"))?;
     if !cfg.is_valid() {
         return Err(PlanError::InvalidInput("config"));

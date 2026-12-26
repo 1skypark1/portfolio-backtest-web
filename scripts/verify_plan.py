@@ -155,6 +155,8 @@ def gates(case: dict) -> set[str]:
     if not isinstance(slip, int) or isinstance(slip, bool) or not 0 <= slip <= 1000 \
             or not DECIMAL_RE.match(str(reserve)):
         out.add("CONFIG_INVALID")
+    if any(ch.isdigit() for a in case["target"]["assets"] for ch in a["symbol"]):
+        out.add("CONFIG_INVALID")  # T1, P2: a KRX code has a digit in it, a US ticker has none
     if fee_rate_ppm(snap) is None:
         out.add("UNCLASSIFIED_RESPONSE")
     if F(snap["cash"]["usdBuyingPower"]) < 0:
@@ -886,6 +888,13 @@ def build_cases() -> list[dict]:
     gate("block_slip_out_of_range", lambda g: g["config"].update(slipBp=1001), ["CONFIG_INVALID"], "P8: slipBp must be 0..1000.")
     gate("block_fee_reserve_negative", lambda g: g["config"].update(feeReserveUsd="-1"), ["CONFIG_INVALID"],
          "P8: feeReserveUsd must be a decimal >= 0.")
+
+    def korean_symbol(g):
+        g["target"]["assets"][0]["symbol"] = "005930"
+        for key in ("holdings", "quotes", "prevClose"):
+            g["snapshot"][key][0]["symbol"] = "005930"
+    gate("block_korean_symbol_in_target", korean_symbol, ["CONFIG_INVALID"],
+         "T1, P2: 005930 is a KRX code, so the target gives no plan. Everything else about the case is fresh.")
 
     # P10 check cases: unfunded base data (T0 = 10000, P6 = 500) -------------------------------------------------
     def chk(name, legs, funded, expected, why, mutate=None):
