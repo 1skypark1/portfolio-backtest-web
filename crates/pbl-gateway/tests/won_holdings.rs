@@ -135,3 +135,17 @@ async fn a_quote_whose_currency_is_not_its_markets_is_not_used() {
         assert_eq!(position(&a, symbol)["valueUsd"], "0.00");
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_rate_a_korean_holding_and_the_total_are_unknown() {
+    let h = mixed_account().await;
+    h.ctl.set_fx_mid("0");
+    h.check(CheckKind::Regular).await;
+    let a = api::account(&h.gw);
+    assert_eq!(a["totalUsd"], "0.00");
+    assert_eq!(a["totalKrw"], "0.00");
+    assert_eq!(position(&a, "005930")["valueUsd"], "0.00");
+    assert_eq!(position(&a, "005930")["priceUsd"], "0.00");
+    assert_eq!(position(&a, "SPY")["valueUsd"], "5000.00");
+    assert_eq!(a["curve"], serde_json::json!([]));
+}

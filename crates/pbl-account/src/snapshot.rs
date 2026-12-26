@@ -172,10 +172,14 @@ impl Snapshot {
     }
 
     /// `qty` shares at the quote, in dollars. A won price is turned into dollars at this observation's own rate, after the
-    /// quantity, and rounded once to a micro-dollar (half up). `None` is a value that is not known: no quote, no rate above
-    /// zero for a won price, or an amount out of range.
+    /// quantity, and rounded once to a micro-dollar (half up). `None` is a value that is not known: no quote, a price that
+    /// is not above zero, no rate above zero for a won price, or an amount out of range.
     pub fn value_usd(&self, symbol: &str, qty: u64) -> Option<Decimal> {
-        let value = i128::from(qty).checked_mul(self.quote(symbol)?.price_usd.micros())?;
+        let price = self.quote(symbol)?.price_usd;
+        if !price.is_positive() {
+            return None;
+        }
+        let value = i128::from(qty).checked_mul(price.micros())?;
         let micros = if is_won_symbol(symbol) {
             let fx = self.fx_usd_krw.micros();
             if fx <= 0 {
@@ -353,6 +357,10 @@ mod tests {
             assert_eq!(a.value_usd("005930", 3), None, "{fx}");
             assert_eq!(a.value_usd("SPY", 2), Some(d("1000")), "{fx}");
         }
+        // a price of zero is no price
+        a.quotes[1].price_usd = Decimal::ZERO;
+        assert_eq!(a.value_usd("SPY", 2), None);
+        a.quotes[1].price_usd = d("500");
         // out of the range of an amount, and out of the range of the arithmetic
         a.fx_usd_krw = d("0.000001");
         assert_eq!(a.value_usd("005930", 1_000), None);

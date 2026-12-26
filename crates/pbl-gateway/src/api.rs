@@ -114,9 +114,11 @@ pub fn account(gw: &Gateway) -> Value {
     });
     let mut positions = Vec::new();
     for h in &snap.holdings {
-        let value = value_of(&h.symbol, h.qty);
+        let known = snap.value_usd(&h.symbol, h.qty);
+        let value = known.unwrap_or(Decimal::ZERO);
         let val = value.micros();
-        let price = value_of(&h.symbol, 1);
+        // a holding of unknown value shows no price either
+        let price = known.map_or(Decimal::ZERO, |_| value_of(&h.symbol, 1));
         let asset = target.and_then(|t| t.index_of(&h.symbol).map(|i| (t, i)));
         let (weight, tpct, lo, up, band) = match asset {
             Some((t, i)) => {
