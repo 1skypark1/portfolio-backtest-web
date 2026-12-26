@@ -807,8 +807,9 @@
     flex: none;
   }
 
+  /* The row is as tall as the whole name beside 지우기: the question, in smaller letters, has room for all of it. */
   .plab__sure > p > span,
   .plab__gonename {
-    -webkit-line-clamp: 4;
+    -webkit-line-clamp: none;
   }
 }
