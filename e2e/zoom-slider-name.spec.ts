@@ -32,8 +32,9 @@ async function openAnnual(page: Page): Promise<Locator> {
 
 async function openMarket(page: Page): Promise<Locator> {
   await page.goto('/#/market')
-  await expect(page.getByTestId('market-table')).toBeVisible({ timeout: 20_000 })
-  await page.getByTestId('market-row-KOSPI').click()
+  const phone = page.viewportSize()!.width < 768
+  await expect(page.getByTestId(phone ? 'phone-market-list' : 'market-table')).toBeVisible({ timeout: 20_000 })
+  await (phone ? page.getByTestId('phone-market-row-KOSPI').getByRole('button') : page.getByTestId('market-row-KOSPI')).click()
   const chart = page.getByTestId('market-detail-chart')
   await expect(chart.locator('canvas').first()).toBeVisible({ timeout: 20_000 })
   await chart.scrollIntoViewIfNeeded()

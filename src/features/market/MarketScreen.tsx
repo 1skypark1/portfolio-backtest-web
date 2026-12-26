@@ -2,7 +2,7 @@
 // 고점 대비, the 52주 range, this year's 최대 낙폭, 3-month volatility and a 1-year sparkline. The numbers come from the pure summary in
 // src/lib/market.ts; this file only draws them. Plain facts: no signals, no advice. Explanations open from a "?" (HelpTip).
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import '../account/account.css'
 import './look.css'
 import './market.css'
@@ -16,7 +16,7 @@ import { Sparkline } from './Sparkline'
 import { StockQuotes } from './StockQuotes'
 import { STOCK_GROUP, stockQuotes } from './stockModel'
 import { changeLook, changeText, DEFAULT_PERIOD, lookClass, MARKET_PERIODS, periodKey, type MarketPeriod } from './summaryModel'
-import { marketStaleness, sortMarketRows, summarizeMarketAsset, type MarketRow, type MarketSeries, type MarketSortKey, type SortDirection } from '../../lib/market'
+import { marketStaleness, sortMarketRows, summarizeMarketAsset, type MarketFile, type MarketRow, type MarketSeries, type MarketSortKey, type SortDirection } from '../../lib/market'
 
 /**
  * The period chips of the 시장 요약 by the letters on them (“1D”·“1W”·…). The same letters head the table's columns, so the table's "?" names the
@@ -31,9 +31,18 @@ const utcToday = () => new Date().toISOString().slice(0, 10)
 
 export function MarketView({ state, today = utcToday() }: { state: MarketLoad | null; today?: string }) {
   const rows = useMemo(() => (state?.status === 'ready' ? state.file.assets.map(summarizeMarketAsset) : []), [state])
+  return (
+    <MarketFrame state={state} today={today}>
+      {(file) => <MarketBody rows={rows} series={file.assets} today={today} staleAfter={file.staleAfterTradingDays} />}
+    </MarketFrame>
+  )
+}
+
+/** The title, the warnings and the reading/absent/unreadable states around the screen's body, the same at every width. */
+export function MarketFrame({ state, today = utcToday(), className, children }: { state: MarketLoad | null; today?: string; className?: string; children(file: MarketFile): ReactNode }) {
   const stale = state?.status === 'ready' ? marketStaleness(state.file, today) : null
   return (
-    <div className="acct mkt" data-testid="market">
+    <div className={className ? `acct mkt ${className}` : 'acct mkt'} data-testid="market">
       <div className="acct__in">
         <h1 className="acct-h1">시장</h1>
         {state?.status === 'ready' ? <StaleDataWarning generatedAt={state.file.generatedAt} /> : null}
@@ -59,7 +68,7 @@ export function MarketView({ state, today = utcToday() }: { state: MarketLoad | 
             <p className="acct-muted">{state.message}</p>
           </section>
         ) : (
-          <MarketBody rows={rows} series={state.file.assets} today={today} staleAfter={state.file.staleAfterTradingDays} />
+          children(state.file)
         )}
       </div>
     </div>
@@ -138,7 +147,7 @@ function Detail({ series, onClose }: { series: MarketSeries; onClose(): void }) 
 }
 
 /** Rows that carry a dividend note under the name: their price return leaves the dividends out and looks lower than the total return. */
-const DIVIDEND_NOTE_IDS: readonly string[] = ['SCHD']
+export const DIVIDEND_NOTE_IDS: readonly string[] = ['SCHD']
 
 interface Column {
   key: MarketSortKey
@@ -253,7 +262,7 @@ function FromHigh({ value, date }: { value: number | null; date: string | null }
 }
 
 /** The close's place between the 52-week low and high. A mark on a rule: no colour says good or bad. */
-function RangeBar({ row }: { row: MarketRow }) {
+export function RangeBar({ row }: { row: MarketRow }) {
   const unit = row.kind === 'rate' ? '%' : ''
   if (row.rangePosition === null || row.low52 === null || row.high52 === null) return <span className="mkt__none" title="52주 범위를 만들 종가가 모자랍니다">—</span>
   return (
