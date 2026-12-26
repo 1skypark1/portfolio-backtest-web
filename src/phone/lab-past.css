@@ -1,1 +1,271 @@
-/* The phone's lab past screen (#161). Scope every rule below 768 with `@container app (max-width: 767px)`. */
+/* The lab's past on a phone (#161). Only PhoneLabPast draws these classes, and only below 768. Colours from tokens.css. */
+
+.plab {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.plab__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  align-content: start;
+  gap: var(--space-3);
+  padding: var(--space-3) calc(var(--gutter) + var(--safe-r)) var(--space-6) calc(var(--gutter) + var(--lead));
+}
+
+.plab .segmented__item span {
+  justify-content: center;
+  min-width: var(--touch);
+  min-height: var(--touch);
+}
+
+.plab__figure[data-stale="true"],
+.plab__mini[data-stale="true"],
+.plab__chart[data-stale="true"],
+.plab__stats[data-stale="true"] {
+  opacity: 0.55;
+}
+
+.plab__mini {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.plab__status {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.plab__status p {
+  margin: 0;
+}
+
+.plab__status--bad {
+  padding: var(--space-3) var(--space-4);
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+.plab__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.plab__share {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: var(--space-1) var(--space-4);
+  border: 0;
+  border-radius: 14px;
+  background: var(--panel);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+/* The chart takes what a phone can spare: less while the weights are open below it. */
+.plab__chart {
+  --plot-h: clamp(150px, 28svh, 240px);
+  min-width: 0;
+}
+
+.plab[data-editing="true"] .plab__chart {
+  --plot-h: clamp(128px, 19svh, 170px);
+}
+
+/* The name and the period stay one press away; the number is what follows the weights. */
+.plab[data-editing="true"] .pbig__label,
+.plab[data-editing="true"] .pbig__note {
+  display: none;
+}
+
+.plab[data-editing="true"] .plab__chart .chart-frame__more {
+  display: none;
+}
+
+.plab__stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.plab__stat {
+  display: grid;
+  justify-items: start;
+  min-height: 56px;
+  padding: var(--space-2) var(--space-4);
+  border: 2px solid transparent;
+  border-radius: 14px;
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.plab__stat span {
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.plab__stat b {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.plab__stat[aria-pressed="true"] {
+  border-color: var(--ink);
+}
+
+.plab__conditions {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.plab__mix {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
+.plab__bar {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--rule);
+}
+
+/* ------------------------------------------------------------------ the weights panel */
+
+/* While it is up, the screen above keeps only the figure, the share of real record and the chart, and takes no more
+   room than they need. */
+.plab[data-editing="true"] .plab__scroll {
+  flex: 0 1 auto;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+}
+
+.plab[data-editing="true"] :is(.plab__stats, .plab__conditions, .plist, .freshness) {
+  display: none;
+}
+
+.plab[data-editing="true"] .plab__editor .plist {
+  display: block;
+}
+
+.plab__editor {
+  flex: 1 1 0;
+  min-height: min(200px, 45%);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  align-content: start;
+  gap: var(--space-2);
+  padding: 0 calc(var(--gutter) + var(--safe-r)) var(--space-4) calc(var(--gutter) + var(--lead));
+  border-top: 1px solid var(--rule-strong);
+  border-radius: 18px 18px 0 0;
+  background: var(--panel);
+}
+
+.plab__editor-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding-block: var(--space-2);
+  background: var(--panel);
+}
+
+.plab__editor-head .btn {
+  flex: none;
+}
+
+.plab__editor-head h2 {
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.plab__total {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.plab__total--bad {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.plab__weights {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plab__weights li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6.5em;
+  align-items: center;
+  gap: 0 var(--space-3);
+  padding-block: var(--space-2);
+}
+
+.plab__weights li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.plab__asset {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.plab__asset > span:last-child {
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ the evidence sheet */
+
+.rel__sources {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.rel__source-note {
+  display: block;
+  color: var(--ink-2);
+}
+
+.plab .timeline__tick {
+  white-space: nowrap;
+}

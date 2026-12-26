@@ -89,13 +89,14 @@ for (const [width, height] of [[1440, 900], [1920, 1080], [1439, 900], [1024, 76
 test.describe('402 phone', () => {
   test.use({ viewport: { width: 402, height: 874 } })
 
-  test('the weights "?" keeps its sheet along the bottom edge', async ({ page }) => {
-    await openResults(page)
-    const tip = page.getByRole('button', { name: '비중 변동 설명', exact: true })
+  test('a "?" of the phone\'s evidence sheet keeps its own sheet along the bottom edge', async ({ page }) => {
+    await page.goto('/#/lab')
+    await page.getByTestId('phone-actual-share').click()
+    const tip = page.getByRole('button', { name: '종목별 데이터 수준 타임라인 설명', exact: true })
     await tip.scrollIntoViewIfNeeded()
     await tip.click()
     const pop = page.locator('.tip__pop')
-    await expect(pop).toContainText('횟수가 많아')
+    await expect(pop).toContainText('삼각형 표시는 출처가 주의를 적어 둔 구간')
     await expect(pop).toHaveCSS('position', 'fixed')
     const box = (await pop.boundingBox())!
     expect(box.x).toBe(0)

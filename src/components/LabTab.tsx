@@ -2,7 +2,7 @@
 // failure at any of these shows here and nowhere else, so the account and market tabs open without the lab
 // (docs/CONTRACT.md §8.13 N2; the notification links must work on a phone whose engine cannot start).
 
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, type ComponentType } from 'react'
 import type { LoadedData, LoadResult } from '../data/loadData'
 import type { LabPortfolios } from '../state/types'
 import { createMoney } from '../lib/format'
@@ -13,6 +13,11 @@ import { RunContext } from './RunContext'
 import { UnavailableScreen } from './UnavailableScreen'
 import type { DataUpdate } from './shell/DataUpdateNotice'
 import { LabScreen } from './shell/LabScreen'
+
+/** What a screen under the run is given. The phone draws its own (src/phone/PhoneLabPast). */
+export interface LabScreenProps extends LabViewProps {
+  data: LoadedData
+}
 
 interface LabViewProps {
   update: DataUpdate | null
@@ -26,9 +31,11 @@ interface Props extends LabViewProps {
   share: ShareRequest | null
   /** The forecast copies a portfolio from here. */
   onPortfolios(lab: LabPortfolios): void
+  /** Only what is drawn: the store and the run stay mounted when it changes, as a rotated phone does. */
+  screen?: ComponentType<LabScreenProps>
 }
 
-export function LabTab({ load, onLoaded, share, onPortfolios, ...viewProps }: Props) {
+export function LabTab({ load, onLoaded, share, onPortfolios, screen = LabScreen, ...viewProps }: Props) {
   if (!load) {
     return (
       <div className="splash" role="status">
@@ -38,10 +45,10 @@ export function LabTab({ load, onLoaded, share, onPortfolios, ...viewProps }: Pr
   }
   if (load.status === 'unavailable') return <UnavailableScreen kind={load.kind} message={load.message} />
   if (load.status === 'missing') return <MissingDataScreen baseUrl={load.baseUrl} problems={load.problems} invalid={load.invalid} onLoaded={onLoaded} />
-  return <LabWorkbench data={load.data} share={share} onPortfolios={onPortfolios} {...viewProps} />
+  return <LabWorkbench data={load.data} share={share} onPortfolios={onPortfolios} screen={screen} {...viewProps} />
 }
 
-function LabWorkbench({ data, share, onPortfolios, ...viewProps }: LabViewProps & { data: LoadedData; share: ShareRequest | null; onPortfolios(lab: LabPortfolios): void }) {
+function LabWorkbench({ data, share, onPortfolios, ...viewProps }: LabViewProps & { data: LoadedData; share: ShareRequest | null; onPortfolios(lab: LabPortfolios): void; screen: ComponentType<LabScreenProps> }) {
   const knownAssets = useMemo(() => new Set(Object.keys(data.dataset.assets)), [data.dataset])
   return (
     <StoreProvider knownAssets={knownAssets} share={share}>
@@ -62,7 +69,7 @@ function PortfolioHandoff({ onPortfolios }: { onPortfolios(lab: LabPortfolios): 
 }
 
 // One run feeds everything under it, so the display, the panels and the detail charts always agree.
-function LabRun({ data, ...viewProps }: LabViewProps & { data: LoadedData }) {
+function LabRun({ data, screen: Screen, ...viewProps }: LabViewProps & { data: LoadedData; screen: ComponentType<LabScreenProps> }) {
   const { state } = useStore()
   const view = useBacktest(data.dataset, state.portfolios, state.settings)
   const money = useMemo(() => createMoney(view.conversion.displayCurrency, view.conversion.factor), [view.conversion.displayCurrency, view.conversion.factor])
@@ -77,7 +84,7 @@ function LabRun({ data, ...viewProps }: LabViewProps & { data: LoadedData }) {
   }
   return (
     <RunContext.Provider value={run}>
-      <LabScreen data={data} {...viewProps} />
+      <Screen data={data} {...viewProps} />
     </RunContext.Provider>
   )
 }

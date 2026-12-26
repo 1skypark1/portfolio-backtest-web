@@ -454,7 +454,7 @@ function VerbatimQuote({ text, cite }: { text: string; cite: string }) {
 }
 
 /** SCHD and its DVY twin: where the real fund is replaced, by what, and the manifest's own warning, word for word. */
-function DividendProxyNotice({ result, manifest, only }: { result: BacktestResult; manifest: Manifest; only?: readonly string[] }) {
+function DividendProxyNotice({ result, manifest, only, sensitivityShown = true }: { result: BacktestResult; manifest: Manifest; only?: readonly string[]; sensitivityShown?: boolean }) {
   const held = result.assetIds.filter((id) => (DIVIDEND_PROXY_IDS as readonly string[]).includes(id) && (only === undefined || only.includes(id)))
   const timelines = useMemo(() => buildTimelines(result), [result])
   if (held.length === 0) return null
@@ -486,7 +486,10 @@ function DividendProxyNotice({ result, manifest, only }: { result: BacktestResul
                 {id}의 {first.usedStart} ~ {last.usedEnd} 구간은 실제 {id} 성과도, 공식 지수 성과도 아닙니다
               </span>
             </h4>
-            <p>이 구간은 {sourceLabels.join(', ')}의 수익률로 대신 채웠습니다. “{SENSITIVITY_TITLE}”에서 다른 대체지표로 바꿨을 때 결과가 얼마나 달라지는지 볼 수 있습니다.</p>
+            <p>
+              이 구간은 {sourceLabels.join(', ')}의 수익률로 대신 채웠습니다.{' '}
+              {sensitivityShown ? `“${SENSITIVITY_TITLE}”에서 다른 대체지표로 바꿨을 때 결과가 얼마나 달라지는지 볼 수 있습니다.` : '다른 대체지표로 바꾼 결과는 iPad와 Mac에서 볼 수 있습니다.'}
+            </p>
             {note ? <VerbatimQuote text={note} cite={`데이터 주석 (${id})`} /> : null}
             {cautions.length > 0 ? (
               <ul>
@@ -891,6 +894,48 @@ function Policy({ result }: { result: BacktestResult }) {
           </details>
         ) : null}
       </details>
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ the phone's sheet */
+
+/** The same segments as the source table, one below the other: what the timeline's "?" names is here too. */
+function SourceList({ result }: { result: BacktestResult }) {
+  const timelines = useMemo(() => buildTimelines(result), [result])
+  return (
+    <div className="rel__block">
+      <h3 className="subsection-title">{SOURCES_TITLE}</h3>
+      <ul className="rel__sources" data-testid="source-list">
+        {timelines.flatMap((line) =>
+          line.segments.map((segment) => (
+            <li key={`${line.assetId}|${segment.sourceId}|${segment.usedStart}`}>
+              <b>{line.assetId}</b> {segment.usedStart} ~ {segment.usedEnd} · {levelLabel(segment.level)} · {segment.sourceLabel}
+              {segment.note ? <span className="rel__source-note">{segment.note}</span> : null}
+            </li>
+          )),
+        )}
+      </ul>
+    </div>
+  )
+}
+
+/** Why one result can be trusted as far as it can, asset by asset, without the checks and exports of the full panel (#161). */
+export function AssetEvidence({ result }: { result: BacktestResult }) {
+  const { data } = useRun()
+  const { manifest } = data
+  return (
+    <div className="rel" data-testid="asset-evidence">
+      <p className="note">
+        분석 기간 {result.start} ~ {result.end}. 데이터는 {manifest.dataThrough}까지, 생성 시각 <time dateTime={manifest.generatedAt}>{manifest.generatedAt}</time>
+        {data.origin === 'local-file' ? ', 직접 불러온 파일' : ''}. 과거 성과는 미래 수익을 보장하지 않습니다.
+      </p>
+      <Timelines result={result} manifest={manifest} />
+      <DividendProxyNotice result={result} manifest={manifest} sensitivityShown={false} />
+      <SyntheticLeverageNotice result={result} manifest={manifest} />
+      <ProductNotice result={result} manifest={manifest} />
+      <SourceList result={result} />
+      <LevelOverview result={result} />
     </div>
   )
 }

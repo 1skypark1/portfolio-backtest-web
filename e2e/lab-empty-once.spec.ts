@@ -85,8 +85,9 @@ function repeated(sentences: readonly string[]): string[] {
   return [...seen].filter(([, n]) => n > 1).map(([s, n]) => `${n}× ${s}`)
 }
 
+// Below 768 the lab is the phone's (#161): its own say-it-once checks are in phone-lab-past.spec.ts.
 const WIDTHS = [
-  { name: 'phone 402', width: 402, height: 874, wide: false },
+  { name: 'tablet 768', width: 768, height: 1024, wide: false },
   { name: 'desktop 1439', width: 1439, height: 900, wide: true },
   { name: 'desktop 1440', width: 1440, height: 900, wide: true },
 ]

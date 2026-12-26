@@ -91,15 +91,23 @@ async function touchDrag(page: Page, from: { x: number; y: number }, dx: number)
   await cdp.detach()
 }
 
+/** Shows one of the pinned charts: the phone's two statistics (#161), or the wide lab's switch. */
+async function showChart(page: Page, kind: 'growth' | 'drawdown', phone: boolean): Promise<void> {
+  if (phone) await page.getByTestId(kind === 'growth' ? 'phone-stat-cagr' : 'phone-stat-mdd').tap()
+  else await page.getByTestId('chart-switch').getByRole('radio', { name: kind === 'growth' ? '성장' : '낙폭' }).click({ force: true })
+}
+
 /** A tap on a touch screen, a click with a mouse. The radio input is visually hidden under its label, hence `force`. */
 async function press(target: Locator, touch: boolean): Promise<void> {
   if (touch) await target.tap({ force: true })
   else await target.click({ force: true })
 }
 
+// A phone has the pinned charts but not the annual one (#161), which a touch screen still meets on an iPad.
 const SCREENS = [
-  { name: 'phone 402, touch', use: { viewport: { width: 402, height: 874 }, hasTouch: true, isMobile: true }, touch: true },
-  { name: 'desktop 1440, mouse', use: { viewport: { width: 1440, height: 900 } }, touch: false },
+  { name: 'phone 402, touch', use: { viewport: { width: 402, height: 874 }, hasTouch: true, isMobile: true }, touch: true, phone: true, annual: false, pinned: true },
+  { name: 'iPad 820, touch', use: { viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true }, touch: true, phone: false, annual: true, pinned: false },
+  { name: 'desktop 1440, mouse', use: { viewport: { width: 1440, height: 900 } }, touch: false, phone: false, annual: true, pinned: true },
 ] as const
 
 for (const screen of SCREENS) {
@@ -107,50 +115,52 @@ for (const screen of SCREENS) {
     test.use(screen.use)
     const drag = screen.touch ? touchDrag : mouseDrag
 
-    test('the annual chart names its slider, and its explanation calls the slider by that name', async ({ page }) => {
-      await openLab(page)
-      const chart = await openAnnual(page)
-      await nameBesideSlider(chart)
-      await explanationNamesSlider(page, '연도별 수익률 설명', `“${ZOOM_SLIDER_NAME}”의 양 끝을 끌어 보이는 연도를 고릅니다.`)
-      // Dragging an end changes the years drawn, seen in the axis labels and the slider at the foot of the canvas. Each picture is
-      // scrolled to the same place first and clipped from the page: a picture of the element scrolls by itself, which leaves a
-      // point found earlier beside the slider and puts a different part of the chart under the pinned display (friction log F60).
-      // The pointer is off the canvas and the chart at rest, so neither a hover nor its fading out is what differs.
-      const canvas = chart.locator('canvas').first()
-      const foot = async () => {
-        await canvas.evaluate((el) => el.scrollIntoView({ block: 'end' }))
-        const box = (await canvas.boundingBox())!
-        return page.screenshot({ clip: { x: box.x, y: box.y + box.height - 120, width: box.width, height: 120 } })
-      }
-      const atRest = async () => {
-        if (!screen.touch) await page.mouse.move(0, 0)
-        await page.waitForTimeout(400)
-        let last = await foot()
-        await expect
-          .poll(async () => {
-            const previous = last
-            last = await foot()
-            return previous.equals(last)
-          })
-          .toBe(true)
-        return last
-      }
-      const before = await atRest()
-      await drag(page, await handle(chart, 'end'), -80)
-      expect(before.equals(await atRest())).toBe(false)
-    })
+    if (screen.annual) {
+      test('the annual chart names its slider, and its explanation calls the slider by that name', async ({ page }) => {
+        await openLab(page)
+        const chart = await openAnnual(page)
+        await nameBesideSlider(chart)
+        await explanationNamesSlider(page, '연도별 수익률 설명', `“${ZOOM_SLIDER_NAME}”의 양 끝을 끌어 보이는 연도를 고릅니다.`)
+        // Dragging an end changes the years drawn, seen in the axis labels and the slider at the foot of the canvas. Each picture is
+        // scrolled to the same place first and clipped from the page: a picture of the element scrolls by itself, which leaves a
+        // point found earlier beside the slider and puts a different part of the chart under the pinned display (friction log F60).
+        // The pointer is off the canvas and the chart at rest, so neither a hover nor its fading out is what differs.
+        const canvas = chart.locator('canvas').first()
+        const foot = async () => {
+          await canvas.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+          const box = (await canvas.boundingBox())!
+          return page.screenshot({ clip: { x: box.x, y: box.y + box.height - 120, width: box.width, height: 120 } })
+        }
+        const atRest = async () => {
+          if (!screen.touch) await page.mouse.move(0, 0)
+          await page.waitForTimeout(400)
+          let last = await foot()
+          await expect
+            .poll(async () => {
+              const previous = last
+              last = await foot()
+              return previous.equals(last)
+            })
+            .toBe(true)
+          return last
+        }
+        const before = await atRest()
+        await drag(page, await handle(chart, 'end'), -80)
+        expect(before.equals(await atRest())).toBe(false)
+      })
 
-    test('the annual chart with twelve years or fewer has no slider, no name and no sentence about it', async ({ page }) => {
-      await openLab(page)
-      await openPanel(page, 'cond')
-      await page.getByTestId('period-presets').getByRole('radio', { name: '2008년부터' }).check({ force: true })
-      await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false')
-      const chart = await openAnnual(page)
-      await expect(chart.getByTestId('zoom-slider-name')).toHaveCount(0)
-      await page.getByRole('button', { name: '연도별 수익률 설명', exact: true }).click()
-      await expect(pop(page)).toContainText('달력연도별 수익률입니다.')
-      await expect(pop(page)).not.toContainText(ZOOM_SLIDER_NAME)
-    })
+      test('the annual chart with twelve years or fewer has no slider, no name and no sentence about it', async ({ page }) => {
+        await openLab(page)
+        await openPanel(page, 'cond')
+        await page.getByTestId('period-presets').getByRole('radio', { name: '2008년부터' }).check({ force: true })
+        await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false')
+        const chart = await openAnnual(page)
+        await expect(chart.getByTestId('zoom-slider-name')).toHaveCount(0)
+        await page.getByRole('button', { name: '연도별 수익률 설명', exact: true }).click()
+        await expect(pop(page)).toContainText('달력연도별 수익률입니다.')
+        await expect(pop(page)).not.toContainText(ZOOM_SLIDER_NAME)
+      })
+    }
 
     test('the market detail chart names its slider, and dragging an end of it zooms', async ({ page }) => {
       const chart = await openMarket(page)
@@ -161,100 +171,105 @@ for (const screen of SCREENS) {
       await expect(chart.getByTestId('zoom-reset')).toBeVisible()
     })
 
-    test('the pinned charts draw no slider and name none', async ({ page }) => {
-      await openLab(page)
-      for (const kind of ['growth', 'drawdown'] as const) {
-        if (screen.touch) await page.getByTestId('chart-switch').getByRole('radio', { name: kind === 'growth' ? '성장' : '낙폭' }).click({ force: true })
-        const chart = page.getByTestId(`chart-${kind}`)
-        await expect(chart.locator('canvas').first()).toBeVisible()
-        await expect(chart.getByTestId('zoom-slider-name')).toHaveCount(0)
-        await chart.locator('details.chart-frame__more summary').click()
-        const text = await chart.locator('details.chart-frame__more').innerText()
-        expect(text).not.toContain(ZOOM_SLIDER_NAME)
-        expect(text).not.toContain('막대')
-      }
-    })
+    if (screen.pinned) {
+      test('the pinned charts draw no slider and name none', async ({ page }) => {
+        await openLab(page)
+        for (const kind of ['growth', 'drawdown'] as const) {
+          if (screen.touch) await showChart(page, kind, screen.phone)
+          const chart = page.getByTestId(`chart-${kind}`)
+          await expect(chart.locator('canvas').first()).toBeVisible()
+          await expect(chart.getByTestId('zoom-slider-name')).toHaveCount(0)
+          await chart.locator('details.chart-frame__more summary').click()
+          const text = await chart.locator('details.chart-frame__more').innerText()
+          expect(text).not.toContain(ZOOM_SLIDER_NAME)
+          expect(text).not.toContain('막대')
+        }
+      })
 
-    test('the pinned growth chart says only what this screen does, and each of it works', async ({ page }) => {
-      await openLab(page)
-      const chart = page.getByTestId('chart-growth')
-      await chart.locator('details.chart-frame__more summary').click()
-      const more = chart.locator('details.chart-frame__more')
-      await expect(more).toContainText(
-        screen.touch ? '그래프를 끌면 구간을 옮기고, 차트의 기간 버튼으로 확대합니다.' : '그래프를 끌면 구간을 옮기고, Ctrl을 누른 채 휠을 돌리거나 차트의 기간 버튼으로 확대합니다.',
-      )
-      const canvas = chart.locator('canvas').first()
-      if (!screen.touch) {
-        // Ctrl and the wheel zoom.
+      test('the pinned growth chart says only what this screen does, and each of it works', async ({ page }) => {
+        await openLab(page)
+        const chart = page.getByTestId('chart-growth')
+        await chart.locator('details.chart-frame__more summary').click()
+        const more = chart.locator('details.chart-frame__more')
+        await expect(more).toContainText(
+          screen.touch ? '그래프를 끌면 구간을 옮기고, 차트의 기간 버튼으로 확대합니다.' : '그래프를 끌면 구간을 옮기고, Ctrl을 누른 채 휠을 돌리거나 차트의 기간 버튼으로 확대합니다.',
+        )
+        const canvas = chart.locator('canvas').first()
+        if (!screen.touch) {
+          // Ctrl and the wheel zoom.
+          const box = (await canvas.boundingBox())!
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+          await page.keyboard.down('Control')
+          await page.mouse.wheel(0, -400)
+          await page.keyboard.up('Control')
+          await expect(chart.getByTestId('zoom-reset')).toBeVisible()
+          await chart.getByTestId('zoom-reset').click()
+          await expect(chart.getByTestId('zoom-reset')).toHaveCount(0)
+        }
+        // The chart's period buttons zoom.
+        const period = chart.getByRole('radio', { name: '2000–2002' })
+        await press(period, screen.touch)
+        await expect(chart.getByTestId('zoom-reset')).toBeVisible()
+        await expect(period).toBeChecked()
+        // Dragging the graph moves the range: the period no longer matches the button.
+        await canvas.scrollIntoViewIfNeeded()
         const box = (await canvas.boundingBox())!
-        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+        await drag(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, -120)
+        await expect(period).not.toBeChecked()
+        await expect(chart.getByTestId('zoom-reset')).toBeVisible()
+      })
+
+      test('the pinned growth chart without period buttons says only what still works there', async ({ page }) => {
+        // 최근 3년 of the fixture (2012–2014) covers none of the history windows, so the chart has no period buttons.
+        await openLab(page)
+        await openPanel(page, 'cond')
+        if (screen.phone) await page.getByTestId('phone-row-conditions').getByRole('button').click()
+        // Not forced on a phone: the sheet is still sliding up, and the press waits for it.
+        await page.getByTestId('period-presets').getByRole('radio', { name: '최근 3년' }).check({ force: !screen.phone })
+        if (screen.phone) await page.getByTestId('phone-conditions').getByRole('button', { name: '닫기' }).click()
+        await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false')
+        const chart = page.getByTestId('chart-growth')
+        await chart.locator('details.chart-frame__more summary').click()
+        const more = chart.locator('details.chart-frame__more')
+        await expect(more).toContainText('같은 시작일·같은 초기금으로 시작했을 때 날짜별 평가액입니다.')
+        await expect(chart.getByRole('group', { name: '기간 확대' })).toHaveCount(0)
+        if (screen.touch) {
+          // No zoom it can name, and dragging the full range moves nothing: no sentence about either.
+          await expect(more).not.toContainText('끌면')
+          await expect(more).not.toContainText('확대')
+          return
+        }
+        await expect(more).toContainText('그래프를 끌면 구간을 옮기고, Ctrl을 누른 채 휠을 돌려 확대합니다.')
+        const canvas = chart.locator('canvas').first()
+        await canvas.scrollIntoViewIfNeeded()
+        const box = (await canvas.boundingBox())!
+        const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+        await page.mouse.move(centre.x, centre.y)
         await page.keyboard.down('Control')
         await page.mouse.wheel(0, -400)
         await page.keyboard.up('Control')
         await expect(chart.getByTestId('zoom-reset')).toBeVisible()
-        await chart.getByTestId('zoom-reset').click()
-        await expect(chart.getByTestId('zoom-reset')).toHaveCount(0)
-      }
-      // The chart's period buttons zoom.
-      const period = chart.getByRole('radio', { name: '2000–2002' })
-      await press(period, screen.touch)
-      await expect(chart.getByTestId('zoom-reset')).toBeVisible()
-      await expect(period).toBeChecked()
-      // Dragging the graph moves the range: the period no longer matches the button.
-      await canvas.scrollIntoViewIfNeeded()
-      const box = (await canvas.boundingBox())!
-      await drag(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, -120)
-      await expect(period).not.toBeChecked()
-      await expect(chart.getByTestId('zoom-reset')).toBeVisible()
-    })
+        // Pictures with the pointer off the canvas, so a tooltip or crosshair is not what differs.
+        const away = async (): Promise<void> => page.mouse.move(box.x + box.width / 2, box.y - 40)
+        await away()
+        await page.waitForTimeout(400)
+        const zoomed = await canvas.screenshot()
+        await expect.poll(async () => zoomed.equals(await canvas.screenshot())).toBe(true)
+        await mouseDrag(page, centre, -120)
+        await away()
+        await expect.poll(async () => zoomed.equals(await canvas.screenshot())).toBe(false)
+        await expect(chart.getByTestId('zoom-reset')).toBeVisible()
+      })
 
-    test('the pinned growth chart without period buttons says only what still works there', async ({ page }) => {
-      // 최근 3년 of the fixture (2012–2014) covers none of the history windows, so the chart has no period buttons.
-      await openLab(page)
-      await openPanel(page, 'cond')
-      await page.getByTestId('period-presets').getByRole('radio', { name: '최근 3년' }).check({ force: true })
-      await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false')
-      const chart = page.getByTestId('chart-growth')
-      await chart.locator('details.chart-frame__more summary').click()
-      const more = chart.locator('details.chart-frame__more')
-      await expect(more).toContainText('같은 시작일·같은 초기금으로 시작했을 때 날짜별 평가액입니다.')
-      await expect(chart.getByRole('group', { name: '기간 확대' })).toHaveCount(0)
-      if (screen.touch) {
-        // No zoom it can name, and dragging the full range moves nothing: no sentence about either.
-        await expect(more).not.toContainText('끌면')
-        await expect(more).not.toContainText('확대')
-        return
-      }
-      await expect(more).toContainText('그래프를 끌면 구간을 옮기고, Ctrl을 누른 채 휠을 돌려 확대합니다.')
-      const canvas = chart.locator('canvas').first()
-      await canvas.scrollIntoViewIfNeeded()
-      const box = (await canvas.boundingBox())!
-      const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
-      await page.mouse.move(centre.x, centre.y)
-      await page.keyboard.down('Control')
-      await page.mouse.wheel(0, -400)
-      await page.keyboard.up('Control')
-      await expect(chart.getByTestId('zoom-reset')).toBeVisible()
-      // Pictures with the pointer off the canvas, so a tooltip or crosshair is not what differs.
-      const away = async (): Promise<void> => page.mouse.move(box.x + box.width / 2, box.y - 40)
-      await away()
-      await page.waitForTimeout(400)
-      const zoomed = await canvas.screenshot()
-      await expect.poll(async () => zoomed.equals(await canvas.screenshot())).toBe(true)
-      await mouseDrag(page, centre, -120)
-      await away()
-      await expect.poll(async () => zoomed.equals(await canvas.screenshot())).toBe(false)
-      await expect(chart.getByTestId('zoom-reset')).toBeVisible()
-    })
-
-    test('the pinned drawdown chart\'s period buttons zoom, as its explanation says', async ({ page }) => {
-      await openLab(page)
-      if (screen.touch) await page.getByTestId('chart-switch').getByRole('radio', { name: '낙폭' }).click({ force: true })
-      const chart = page.getByTestId('chart-drawdown')
-      await chart.locator('details.chart-frame__more summary').click()
-      await expect(chart.locator('details.chart-frame__more')).toContainText('차트의 기간 버튼은 확대만 하며')
-      await press(chart.getByRole('radio', { name: '2000–2002' }), screen.touch)
-      await expect(chart.getByTestId('zoom-reset')).toBeVisible()
-    })
+      test('the pinned drawdown chart\'s period buttons zoom, as its explanation says', async ({ page }) => {
+        await openLab(page)
+        if (screen.touch) await showChart(page, 'drawdown', screen.phone)
+        const chart = page.getByTestId('chart-drawdown')
+        await chart.locator('details.chart-frame__more summary').click()
+        await expect(chart.locator('details.chart-frame__more')).toContainText('차트의 기간 버튼은 확대만 하며')
+        await press(chart.getByRole('radio', { name: '2000–2002' }), screen.touch)
+        await expect(chart.getByTestId('zoom-reset')).toBeVisible()
+      })
+    }
   })
 }

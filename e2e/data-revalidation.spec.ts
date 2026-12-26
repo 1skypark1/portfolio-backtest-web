@@ -37,7 +37,8 @@ function nextCheck(page: Page) {
 const warning = (page: Page) => page.getByTestId('stale-data-warning').filter({ visible: true })
 const notice = (page: Page) => page.getByTestId('new-data-notice')
 const freshness = (page: Page) => page.getByTestId('display').getByTestId('data-freshness')
-const finalValue = (page: Page) => page.getByTestId('kpi-final').locator('.read__value')
+// The wide lab's readout, or the large figure of the phone's (#161).
+const finalValue = (page: Page) => page.locator('[data-testid="kpi-final"] .read__value, [data-testid="phone-final"] .pbig__value')
 
 for (const width of [402, 768, 1024, 1440]) {
   test.describe(`foreground data at ${width}px`, () => {
@@ -337,13 +338,18 @@ for (const width of [402, 768, 1024, 1440]) {
       })
       await page.goto('/#/lab')
       await expect(finalValue(page)).toBeVisible()
+      // A phone has no name field: the edit it can lose is a condition, changed in its sheet.
+      const phone = width < 768
       const name = page.getByTestId('portfolio-name').first()
-      await name.fill('편집 중인 포트폴리오')
-      await name.press('Tab')
-      await expect(page.getByTestId('kpi-headline')).toContainText('편집 중인 포트폴리오')
-      await page.locator('.panelbar [data-p="cond"]').click()
+      if (!phone) {
+        await name.fill('편집 중인 포트폴리오')
+        await name.press('Tab')
+        await expect(page.getByTestId('kpi-headline')).toContainText('편집 중인 포트폴리오')
+        await page.locator('.panelbar [data-p="cond"]').click()
+      } else await page.getByTestId('phone-row-conditions').getByRole('button').click()
       const rebalance = page.getByTestId('rebalance-controls').getByTestId('rule-select')
-      await rebalance.selectOption('semiannual')
+      await rebalance.selectOption(phone ? 'annual' : 'semiannual')
+      if (phone) await page.getByTestId('phone-conditions').getByRole('button', { name: '닫기' }).click()
       await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false')
       const before = await finalValue(page).innerText()
       await expect(freshness(page)).toContainText(FIXTURE_LAST_DATE)
@@ -408,9 +414,11 @@ for (const width of [402, 768, 1024, 1440]) {
       await expect(finalValue(page)).not.toHaveText(before)
       const updated = await finalValue(page).innerText()
       await expect(freshness(page)).toContainText(NEW_LAB_CLOSE)
-      await expect(rebalance).toHaveValue('semiannual')
-      await page.locator('.panelbar [data-p="comp"]').click()
-      await expect(name).toHaveValue('편집 중인 포트폴리오')
+      await expect(rebalance).toHaveValue(phone ? 'annual' : 'semiannual')
+      if (!phone) {
+        await page.locator('.panelbar [data-p="comp"]').click()
+        await expect(name).toHaveValue('편집 중인 포트폴리오')
+      }
       await expect(warning(page)).toHaveCount(1)
       await expect(warning(page)).toContainText('서버 데이터가 4일 전 것입니다')
 
@@ -425,7 +433,8 @@ for (const width of [402, 768, 1024, 1440]) {
       await expect(warning(page)).toHaveCount(0)
       await expect(finalValue(page)).toHaveText(updated)
       expect(datasetReads).toBe(5)
-      await page.getByRole('button', { name: '근거', exact: true }).click()
+      if (phone) await page.getByTestId('phone-actual-share').click()
+      else await page.getByRole('button', { name: '근거', exact: true }).click()
       await expect(page.locator(`time[datetime="${MONDAY}"]`)).toHaveText(MONDAY)
     })
 

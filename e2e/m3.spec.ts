@@ -6,14 +6,12 @@ import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { overflowOffenders } from './overflow'
 
+// Costs, tax and limits have no control below 768 (#161); phone-lab-past.spec.ts checks that a phone says they are on.
 const VIEWPORTS = [
-  { name: 'phone 390', width: 390, height: 844 },
+  { name: 'iPad mini portrait 768', width: 768, height: 1024 },
   { name: 'iPad portrait 820', width: 820, height: 1180 },
   { name: 'iPad landscape 1180', width: 1180, height: 820 },
   { name: 'desktop 1440', width: 1440, height: 900 },
-  { name: 'Split View 320', width: 320, height: 700 },
-  { name: 'Split View 507', width: 507, height: 900 },
-  { name: 'Split View 694', width: 694, height: 900 },
 ] as const
 
 async function open(page: Page): Promise<void> {
@@ -237,8 +235,8 @@ test.describe('per-asset limits', () => {
   })
 })
 
-test.describe('touch targets of the M3 controls on a phone', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+test.describe('touch targets of the M3 controls on a touch screen', () => {
+  test.use({ viewport: { width: 768, height: 1024 }, hasTouch: true })
 
   test('the new selects, the limits editor and its inputs are 44px', async ({ page }) => {
     await open(page)

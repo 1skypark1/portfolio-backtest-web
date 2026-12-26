@@ -18,6 +18,8 @@ import { WeightsChart } from './charts/WeightsChart'
 import { useRun } from './RunContext'
 import { NOTHING_TO_DRAW } from './resultLine'
 import { seriesColorVar } from '../lib/palette'
+import type { BacktestResult } from '../engine/types'
+import type { Money } from '../lib/format'
 
 /** The display container is 640 wide when this box, which has the page gutters inside it, is about 592. */
 const SIDE_BY_SIDE_PX = 592
@@ -85,6 +87,17 @@ export function DisplayCharts({ kind }: { kind: 'growth' | 'drawdown' }) {
       ) : null}
     </div>
   )
+}
+
+/** One result's pinned chart on the page's own surface: the phone looks at one portfolio (#161). */
+export function ResultChart({ result, money, kind }: { result: BacktestResult; money: Money; kind: 'growth' | 'drawdown' }) {
+  const { chartTheme } = useTheme()
+  const base = useChartProps(chartTheme, true)
+  const props = useMemo<ChartProps>(() => {
+    const only = [result]
+    return { ...base, results: only, visibleResults: only, activeResult: result, money }
+  }, [base, result, money])
+  return kind === 'growth' ? <GrowthChart {...props} /> : <DrawdownChart {...props} />
 }
 
 /** The charts under "more detail": a two-column wall that does not leave holes (V2). With no calculated portfolio the frames keep

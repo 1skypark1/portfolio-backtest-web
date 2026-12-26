@@ -166,8 +166,9 @@ test.describe('402 phone', () => {
 
   test('the sheet is as wide as the screen, not 480px, and sits on the bottom edge', async ({ page }) => {
     await start(page)
-    await monthlyResults(page)
-    const tip = page.getByRole('button', { name: '월간 수익률 설명', exact: true })
+    // The phone's lab keeps the evidence in a sheet (#161), and its "?" opens over that.
+    await page.getByTestId('phone-actual-share').tap()
+    const tip = page.getByRole('button', { name: '종목별 데이터 수준 타임라인 설명', exact: true })
     const box = await open(page, tip, true)
     await expect(pop(page)).toHaveCSS('position', 'fixed')
     expect(box.x).toBe(0)
@@ -180,13 +181,13 @@ test.describe('402 phone', () => {
 test.describe('1440 then a phone width, with a box open', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
 
-  test('a box that slid into a lab panel is the whole-width sheet once the app narrows', async ({ page }) => {
+  // The settings window is the shell's, so it and its open box stay while the app narrows; a screen under it is drawn anew.
+  test('a box that slid into a window is the whole-width sheet once the app narrows', async ({ page }) => {
     await start(page)
-    const cond = page.locator('.panelbar [data-p="cond"]')
-    if (await cond.isVisible()) await cond.click()
-    const box = await open(page, page.getByRole('button', { name: '리밸런싱 설명', exact: true }).first(), false)
-    // In the 400px panel the 480px box is the panel's width less its margins, and it slid to stay inside it.
-    expect(box.width).toBeLessThan(480)
+    await page.getByTestId('open-settings').click()
+    const box = await open(page, page.getByRole('button', { name: '화면 테마 설명', exact: true }), false)
+    // The box is no wider than the window it opened in.
+    expect(box.width).toBeLessThanOrEqual(480)
     await page.setViewportSize({ width: 402, height: 874 })
     await expect(pop(page)).toHaveCSS('position', 'fixed')
     const sheet = (await pop(page).boundingBox())!

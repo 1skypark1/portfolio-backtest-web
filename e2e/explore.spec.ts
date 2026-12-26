@@ -72,7 +72,8 @@ test('stopping an exploration leaves no result and the screen usable', async ({ 
   await expect(page.getByTestId('walk-result')).toHaveCount(0)
 })
 
-for (const width of [390, 768, 1024, 1440]) {
+// A phone has no exploration (#161): from 768 up.
+for (const width of [768, 1024, 1440]) {
   test(`no horizontal overflow at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await openExplore(page)

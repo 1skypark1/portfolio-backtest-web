@@ -31,14 +31,14 @@ test('the overflow check itself sees a wide element and a clipped panel', async 
   await page.evaluate(() => {
     const wide = document.createElement('div')
     wide.style.cssText = 'width:900px;height:10px'
-    document.querySelector('.panels')!.appendChild(wide)
+    document.querySelector('.plab__scroll')!.appendChild(wide)
   })
   expect((await overflowOffenders(page)).length).toBeGreaterThan(0)
   // Drawn off the left edge.
   await page.evaluate(() => {
     const left = document.createElement('div')
     left.style.cssText = 'position:relative;left:-60px;width:50px;height:10px'
-    document.querySelector('.panels')!.appendChild(left)
+    document.querySelector('.plab__scroll')!.appendChild(left)
   })
   expect((await overflowOffenders(page)).some((line) => line.includes('from -'))).toBe(true)
 })
@@ -51,7 +51,7 @@ test('the overflow check sees a box that clips its contents sideways', async ({ 
     box.className = 'probe'
     box.style.cssText = 'overflow:hidden;width:100px;height:10px'
     box.innerHTML = '<div style="width:300px;height:5px"></div>'
-    document.querySelector('.panels')!.appendChild(box)
+    document.querySelector('.plab__scroll')!.appendChild(box)
   })
   expect((await overflowOffenders(page)).some((line) => line.includes('scrolls sideways'))).toBe(true)
 })
@@ -60,14 +60,24 @@ for (const width of [390, 820]) {
   test(`has no overflow with two portfolios, the settings window and an account tab at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 1180 })
     await open(page)
-    await page.getByTestId('add-portfolio').selectOption({ index: 2 })
-    await page.waitForTimeout(400)
-    for (const key of ['comp', 'cond', 'res']) {
-      await page.locator(`.panelbar [data-p="${key}"]`).click()
-      await page.waitForTimeout(200)
-      expect(await overflowOffenders(page), `panel ${key}`).toEqual([])
+    if (width === 390) {
+      // The phone's lab (#161): a second portfolio comes from a preset.
+      await page.getByTestId('phone-row-picker').getByRole('button').click()
+      await page.getByTestId('phone-picker').getByRole('button', { name: 'QQQ 100%', exact: true }).click()
+      await page.waitForTimeout(400)
+      expect(await overflowOffenders(page), 'lab').toEqual([])
+      await page.getByTestId('tab-home').click()
+      await page.getByTestId('phone-menu-settings').click()
+    } else {
+      await page.getByTestId('add-portfolio').selectOption({ index: 2 })
+      await page.waitForTimeout(400)
+      for (const key of ['comp', 'cond', 'res']) {
+        await page.locator(`.panelbar [data-p="${key}"]`).click()
+        await page.waitForTimeout(200)
+        expect(await overflowOffenders(page), `panel ${key}`).toEqual([])
+      }
+      await page.getByTestId('open-settings').click()
     }
-    await page.getByTestId(width === 390 ? 'open-settings-phone' : 'open-settings').click()
     await expect(page.getByTestId('settings')).toBeVisible()
     expect(await overflowOffenders(page), 'settings').toEqual([])
     await page.keyboard.press('Escape')
@@ -155,8 +165,9 @@ test.describe('width changes after the page has loaded', () => {
     await expect(results).toBeVisible()
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(results).toHaveCount(0)
-    // The key for the results is shown again once they are not side by side.
-    await expect(page.locator('.panelbar [data-p="res"]')).toBeVisible()
+    // Below 768 the lab is the phone's, which has no keys (#161).
+    await expect(page.getByTestId('panelbar')).toHaveCount(0)
+    await expect(page.getByTestId('phone-row-weights')).toBeVisible()
   })
 
   test('a panel that was always shown goes behind its key when the window narrows after load', async ({ page }) => {
@@ -173,10 +184,9 @@ test.describe('touch targets on a phone', () => {
 
   test('every pressable thing in the shell is 44px', async ({ page }) => {
     await open(page)
-    // The results panel and the settings window are part of the shell too.
-    await page.locator('.panelbar [data-p="res"]').click()
-    await page.waitForTimeout(300)
-    await page.getByTestId('open-settings-phone').click()
+    // The lab's own press areas are in phone-lab-past.spec.ts; the settings window is part of the shell too.
+    await page.getByTestId('tab-home').click()
+    await page.getByTestId('phone-menu-settings').click()
     await expect(page.getByTestId('settings')).toBeVisible()
     // The mark of a "?" is 16px by design; it takes the press in a 44px area (help-tips.spec.ts), so it is left out here.
     const small = await page.evaluate(() => {

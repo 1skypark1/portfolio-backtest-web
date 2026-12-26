@@ -12,8 +12,8 @@ const ENGINE_MESSAGE = '엔진이 이 조합을 계산하지 못했습니다.'
 const FAILING_WORKER = `self.onmessage = (e) => { const m = e.data; if (m.type === 'run' || m.type === 'compare') self.postMessage({ type: 'error', id: m.id, message: ${JSON.stringify(ENGINE_MESSAGE)} }) }
 self.postMessage({ type: 'ready' })`
 
+// Below 768 the lab is the phone's (#161): its own say-it-once checks are in phone-lab-past.spec.ts.
 const WIDTHS = [
-  { width: 402, height: 874, wide: false },
   { width: 768, height: 1024, wide: false },
   { width: 1024, height: 800, wide: true },
   { width: 1440, height: 900, wide: true },

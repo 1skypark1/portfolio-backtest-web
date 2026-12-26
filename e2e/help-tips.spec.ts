@@ -339,7 +339,8 @@ test('the stale-data help mark takes the press in its 44px area on a phone', asy
   }
 })
 
-for (const { name, width, height } of WIDTHS) {
+// Below 768 the lab is the phone's (#161): its "?" are checked in phone-lab-past.spec.ts.
+for (const { name, width, height } of WIDTHS.filter((w) => w.width >= 768)) {
   test.describe(`lab, ${name}`, () => {
     test.use({ viewport: { width, height } })
 
@@ -459,7 +460,11 @@ test.describe('settings', () => {
     test(`the theme note opens from a "?", and Esc closes only the "?" first, ${name}`, async ({ page }) => {
       await page.setViewportSize({ width, height })
       await openLab(page)
-      await page.getByTestId(width < 768 ? 'open-settings-phone' : 'open-settings').click()
+      // A phone opens the settings from the account screens' links.
+      if (width < 768) {
+        await openTab(page, 'home')
+        await page.getByTestId('phone-menu-settings').click()
+      } else await page.getByTestId('open-settings').click()
       const settings = page.getByTestId('settings')
       await expect(settings).toBeVisible()
       // The data line is a fact and stays.

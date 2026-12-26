@@ -130,7 +130,7 @@ for (const size of SIZES) {
     await withStatusBar(page)
     // Wide layouts have the rail in the first column; the content (.view) is what must clear the status bar.
     expect(await contentTop(page), 'lab').toBe(STATUS_BAR)
-    expect(await topOf(page, '.display'), 'lab display is not padded a second time').toBe(await topOf(page, '.view'))
+    expect(await topOf(page, '[data-testid="display"]'), 'lab display is not padded a second time').toBe(await topOf(page, '.view'))
     if (size.width >= 768) {
       expect(await topOf(page, '.nav'), 'the rail starts below the status bar too').toBe(STATUS_BAR)
     } else {
