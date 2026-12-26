@@ -2,6 +2,7 @@
 
 import type { LoadedData } from '../../data/loadData'
 import { StatusIcon } from '../controls'
+import { Day } from '../Day'
 
 const DAY_MS = 86_400_000
 
@@ -23,7 +24,11 @@ export function DataFreshness({ data, dateOnly }: { data: LoadedData; dateOnly?:
     <div className="freshness" data-testid="data-freshness">
       <StatusIcon kind={manifest.validation.passed ? (ok ? 'good' : 'warning') : 'critical'} />
       <p>
-        <span className="freshness__date">{dateOnly ? `가격 기준일 ${manifest.dataThrough}` : `${manifest.dataThrough}까지`}</span>
+        <span className="freshness__date">
+          {dateOnly ? '가격 기준일 ' : ''}
+          <Day day={manifest.dataThrough} />
+          {dateOnly ? '' : '까지'}
+        </span>
         <span className="freshness__detail">
           {dateOnly ? '' : `${age === 0 ? '오늘' : `${age}일 전`} 기준, `}{manifest.validation.passed ? `검증 ${checks}건 통과` : `검증 ${failed}건 실패`}
           {staleSources.length > 0 ? `, 갱신 못 한 출처 ${staleSources.length}개` : ''}

@@ -34,10 +34,12 @@ import {
   type TimelineSegment,
 } from '../lib/reliability'
 import { ruleLabel, ruleTiming } from '../lib/rules'
+import { kstLong } from '../lib/kst'
 import { buildOptions } from '../state/currency'
 import { resolvePeriod } from '../state/period'
 import type { Conversion } from '../state/currency'
 import { useStore } from '../state/store'
+import { Day, wholeFigures } from './Day'
 import { HelpTip } from './HelpTip'
 import { useComparisonRun } from '../state/useComparisonRun'
 import { StatusIcon } from './controls'
@@ -369,7 +371,7 @@ function TimelineRow({ line, manifest, ticks, showAxis }: { line: AssetTimeline;
         ))}
       </div>
       <p className="timeline__split">
-        {assetName(manifest, line.assetId)} · {shareSentence(line.levelShares)}
+        {assetName(manifest, line.assetId)} · {wholeFigures(shareSentence(line.levelShares))}
       </p>
       {showAxis ? (
         <div className="timeline__axis" aria-hidden="true">
@@ -448,7 +450,7 @@ function SourceTable({ result, manifest }: { result: BacktestResult; manifest: M
 function VerbatimQuote({ text, cite }: { text: string; cite: string }) {
   return (
     <blockquote className="callout__quote">
-      {text}
+      {wholeFigures(text)}
       <cite>{cite}</cite>
     </blockquote>
   )
@@ -484,7 +486,7 @@ function DividendProxyNotice({ result, manifest, only, sensitivityShown = true }
             <h4 className="callout__title">
               <StatusIcon kind="warning" />
               <span>
-                {id}의 {first.usedStart} ~ {last.usedEnd} 구간은 실제 {id} 성과도, 공식 지수 성과도 아닙니다
+                {id}의 <Day day={first.usedStart} /> ~ <Day day={last.usedEnd} /> 구간은 실제 {id} 성과도, 공식 지수 성과도 아닙니다
               </span>
             </h4>
             <p>
@@ -497,9 +499,9 @@ function DividendProxyNotice({ result, manifest, only, sensitivityShown = true }
                 {cautions.map((s) => (
                   <li key={`${s.sourceId}|${s.usedStart}`}>
                     <strong>
-                      {s.usedStart} ~ {s.usedEnd}
+                      <Day day={s.usedStart} /> ~ <Day day={s.usedEnd} />
                     </strong>
-                    : {s.note}
+                    : {wholeFigures(s.note ?? '')}
                   </li>
                 ))}
               </ul>
@@ -530,7 +532,7 @@ function SyntheticLeverageNotice({ result, manifest }: { result: BacktestResult;
       <h4 className="callout__title">
         <StatusIcon kind="warning" />
         <span>
-          {ids.join(', ')}의 {first.usedStart} ~ {last.usedEnd} 구간은 계산해 만든 합성 수익률입니다
+          {ids.join(', ')}의 <Day day={first.usedStart} /> ~ <Day day={last.usedEnd} /> 구간은 계산해 만든 합성 수익률입니다
           {optimistic === true ? '. 같은 식을 실제 구간에 적용했을 때 실제보다 높게 나와 낙관적일 가능성이 큽니다' : ''}
         </span>
       </h4>
@@ -540,7 +542,7 @@ function SyntheticLeverageNotice({ result, manifest }: { result: BacktestResult;
       {assumption.note ? <VerbatimQuote text={assumption.note} cite="데이터 주석 (합성 식)" /> : null}
       {report ? (
         <p>
-          실제 상품이 있는 중첩 구간 {report.start} ~ {report.end}에서 실제와 합성의 연환산 수익률 차(실제 − 합성)는 {signedPct(report.annualizedReturnGapPct / 100)}p, 추적오차는 연 {pct(report.annualizedTrackingErrorPct / 100)}입니다. 식의 모수를 이 구간에 맞춰 고치지 않았습니다.
+          실제 상품이 있는 중첩 구간 <Day day={report.start} /> ~ <Day day={report.end} />에서 실제와 합성의 연환산 수익률 차(실제 − 합성)는 {signedPct(report.annualizedReturnGapPct / 100)}p, 추적오차는 연 {pct(report.annualizedTrackingErrorPct / 100)}입니다. 식의 모수를 이 구간에 맞춰 고치지 않았습니다.
         </p>
       ) : null}
     </div>
@@ -569,9 +571,9 @@ function ProductNotice({ result, manifest, only }: { result: BacktestResult; man
                 {segments.map((s) => (
                   <li key={`${s.sourceId}|${s.usedStart}`}>
                     <strong>
-                      {s.usedStart} ~ {s.usedEnd}
+                      <Day day={s.usedStart} /> ~ <Day day={s.usedEnd} />
                     </strong>
-                    : {s.note}
+                    : {wholeFigures(s.note ?? '')}
                   </li>
                 ))}
               </ul>
@@ -911,8 +913,8 @@ function SourceList({ result }: { result: BacktestResult }) {
         {timelines.flatMap((line) =>
           line.segments.map((segment) => (
             <li key={`${line.assetId}|${segment.sourceId}|${segment.usedStart}`}>
-              <b>{line.assetId}</b> {segment.usedStart} ~ {segment.usedEnd} · {levelLabel(segment.level)} · {segment.sourceLabel}
-              {segment.note ? <span className="rel__source-note">{segment.note}</span> : null}
+              <b>{line.assetId}</b> <Day day={segment.usedStart} /> ~ <Day day={segment.usedEnd} /> · {levelLabel(segment.level)} · {segment.sourceLabel}
+              {segment.note ? <span className="rel__source-note">{wholeFigures(segment.note)}</span> : null}
             </li>
           )),
         )}
@@ -928,15 +930,21 @@ export function AssetEvidence({ result, conversion }: { result: BacktestResult; 
   return (
     <div className="rel" data-testid="asset-evidence">
       <p className="note">
-        분석 기간 {result.start} ~ {result.end}. 데이터는 {manifest.dataThrough}까지, 생성 시각 <time dateTime={manifest.generatedAt}>{manifest.generatedAt}</time>
+        분석 기간 <Day day={result.start} /> ~ <Day day={result.end} />. 데이터는 <Day day={manifest.dataThrough} />까지, 생성일{' '}
+        <time className="day" dateTime={manifest.generatedAt}>
+          {kstLong(manifest.generatedAt).slice(0, 10)}
+        </time>
         {data.origin === 'local-file' ? ', 직접 불러온 파일' : ''}. 과거 성과는 미래 수익을 보장하지 않습니다.
       </p>
       {/* The won amounts on the screen say nothing of the rate they were turned into won at. */}
       <p className="note">{fxBasisText(conversion, conversion)}</p>
       <Timelines result={result} manifest={manifest} />
-      <DividendProxyNotice result={result} manifest={manifest} sensitivityShown={false} />
-      <SyntheticLeverageNotice result={result} manifest={manifest} />
-      <ProductNotice result={result} manifest={manifest} />
+      {/* No "?" inside: a phone measures this box, and before iOS 18 a measured box keeps fixed sheets inside it. */}
+      <div className="rel__notices">
+        <DividendProxyNotice result={result} manifest={manifest} sensitivityShown={false} />
+        <SyntheticLeverageNotice result={result} manifest={manifest} />
+        <ProductNotice result={result} manifest={manifest} />
+      </div>
       <SourceList result={result} />
       <LevelOverview result={result} />
     </div>

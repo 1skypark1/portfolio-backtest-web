@@ -1080,6 +1080,11 @@ code {
   font-variant-numeric: tabular-nums;
 }
 
+/* A `YYYY-MM-DD` day (components/Day.tsx) is not broken at its hyphens. */
+.day {
+  white-space: nowrap;
+}
+
 /* ------------------------------------------------------------------ status strip */
 
 .run-status {

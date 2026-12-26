@@ -21,7 +21,7 @@ interface TooltipPoint {
   color: string
 }
 
-export const DrawdownChart = memo(function DrawdownChart({ results, visibleResults, activeResult, onSelectPortfolio, colorOf, dataset, manifest, theme, compact, phone, aside }: ChartProps) {
+export const DrawdownChart = memo(function DrawdownChart({ results, visibleResults, activeResult, onSelectPortfolio, colorOf, dataset, manifest, theme, compact, phone, padding, aside }: ChartProps) {
   const narrow = useMediaQuery(NARROW_QUERY)
   const viewport = useViewportWidth(Boolean(phone))
   const dates = results[0]?.dates ?? []
@@ -77,7 +77,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
           return tooltipRows(date, rows, theme, phone ? phoneFontSize() : undefined)
         },
       },
-      xAxis: phone ? phoneTimeAxis(theme, first.dates, zoom.settled, plotWidth(viewport, column!.grid)) : {
+      xAxis: phone ? phoneTimeAxis(theme, first.dates, zoom.settled, plotWidth(viewport, column!.grid, padding)) : {
         type: 'time',
         ...timeAxisStyle(theme),
         axisLabel: { ...timeAxisStyle(theme).axisLabel, formatter: { year: '{yyyy}', month: '{yyyy}.{MM}', day: '{MM}.{dd}' } },
@@ -165,7 +165,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
     }
     // `zoom.version` and `zoom.settled` are the signals to re-read the zoom position.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleResults, activeResult, names, zones, zonesByName, narrow, compact, phone, colorOf, theme, viewport, zoom.version, zoom.settled])
+  }, [visibleResults, activeResult, names, zones, zonesByName, narrow, compact, phone, colorOf, theme, viewport, padding, zoom.version, zoom.settled])
 
   const onEvents = useMemo(
     () => ({
