@@ -315,8 +315,10 @@ async fn read_shapes_match_the_spec_key_sets() {
             "regularMarket"
         ]
     );
+    // A named weekday: without `date` the answer is for today in Korea, which has no session on a weekend.
+    let weekday = get(a, &tok, "/api/v1/market-calendar/US?date=2026-11-06").await;
     assert_eq!(
-        cal.keys("/result/today/regularMarket"),
+        weekday.keys("/result/today/regularMarket"),
         ["endTime", "startTime"]
     );
 
