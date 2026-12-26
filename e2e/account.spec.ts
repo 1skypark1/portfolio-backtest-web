@@ -846,18 +846,19 @@ test.describe('notifications', () => {
 test.describe('phone width', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
+  // The phone's screens are the home (which the rebalance address opens too) and the log, with 내 메뉴 over them.
   async function checkScreens(page: Page, gw: FakeGateway, label: string): Promise<void> {
     await start(page, gw)
     for (const id of ['home', 'rebalance', 'log'] as const) {
       await openTab(page, id)
-      await expect(page.getByTestId(id === 'home' ? 'home' : id === 'rebalance' ? 'rebalance' : 'log')).toBeVisible()
+      await expect(page.getByTestId(id === 'log' ? 'log' : 'home')).toBeVisible()
       await page.waitForTimeout(150)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${label} ${id} page`).toBe(true)
       expect(await overflowOffenders(page), `${label} ${id}`).toEqual([])
     }
   }
 
-  test('has no sideways scroll on the three screens', async ({ page }) => {
+  test('has no sideways scroll on the screens', async ({ page }) => {
     await checkScreens(page, freshGateway(), 'light')
   })
 
@@ -881,6 +882,8 @@ test.describe('phone width', () => {
     gw.session = true
     await page.getByTestId('tab-lab').click()
     await openTab(page, 'home')
+    await page.getByTestId('phone-menu-open').click()
+    await page.getByTestId('phone-menu-target').getByRole('button').click()
     await page.getByTestId('target-open').click()
     await expect(page.getByTestId('target-dialog')).toBeVisible()
     await page.getByTestId('target-add').click()
@@ -896,7 +899,7 @@ test.describe('phone width', () => {
 
   test('everything pressed is at least 44px tall', async ({ page }) => {
     await start(page, freshGateway())
-    for (const id of ['home', 'rebalance', 'log'] as const) {
+    for (const id of ['home', 'log'] as const) {
       await openTab(page, id)
       await page.waitForTimeout(150)
       const pressed = await page.evaluate(() =>

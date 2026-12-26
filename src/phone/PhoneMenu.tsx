@@ -1,32 +1,330 @@
-// 내 메뉴 on a phone (#159). Until it exists: the log screen as it is, and a row of links on the account screens to the
-// screens that have no tab any more (리밸런스, 기록) and to the settings. 로그아웃 stays on the home screen.
+// 내 메뉴 on a phone (#159): the log, the target, the extra-funds calculator, the notification, the settings, the ledger,
+// halting orders and signing out. It opens from the button at the top right of the home screen. The sheets that stack on the
+// menu are its siblings, not its children, so each gives the focus back to the row that opened it.
 
-import { AccountScreen } from '../features/account/AccountScreen'
-import type { AccountTabId } from '../router/tabs'
+import { useEffect, useRef, useState } from 'react'
+import type { Status, TargetView } from '../api/gateway'
+import { RESUME_ON_MAC } from '../features/account/haltMessage'
+import { TargetSummary } from '../features/account/HomeScreen'
+import { haltedByText } from '../features/account/labels'
+import { kst, kstLong } from '../features/account/money'
+import { HaltCodes } from '../features/account/parts'
+import { PushToggle } from '../features/account/PushToggle'
+import { ContributionForm } from '../features/account/RebalanceScreen'
+import { SessionContext, useSession, type SessionValue } from '../features/account/session'
+import { TargetDialog } from '../features/account/TargetDialog'
+import { ErrorBox, errorText } from '../features/account/ui'
+import { useResource } from '../features/account/useResource'
+import { CardList, CardRow } from './CardList'
+import { focusIfLost } from './focus'
+import { Sheet } from './Sheet'
 import './menu.css'
-import './subbar.css'
 
-export function PhoneMenu({ onOpenTab }: { onOpenTab(tab: AccountTabId): void }) {
-  return <AccountScreen tab="log" onOpenTab={onOpenTab} />
+/** `menu` is the menu itself; `sub` is what stacks on it (the home opens the target sheet on its own). */
+export interface MenuState {
+  menu: boolean
+  sub: 'target' | 'contribution' | 'halt' | null
 }
 
-const LINKS: readonly { id: AccountTabId; label: string }[] = [
-  { id: 'home', label: '홈' },
-  { id: 'rebalance', label: '리밸런스' },
-  { id: 'log', label: '기록' },
-]
+export const MENU_CLOSED: MenuState = { menu: false, sub: null }
 
-export function PhoneMenuBar({ tab, onOpenTab, onOpenSettings }: { tab: AccountTabId; onOpenTab(tab: AccountTabId): void; onOpenSettings(): void }) {
+interface Props {
+  state: MenuState
+  onState(next: MenuState | ((now: MenuState) => MenuState)): void
+  /** Null without a session: then only the settings are offered. */
+  value: SessionValue | null
+  onOpenLog(): void
+  onOpenSettings(): void
+}
+
+const QUIET_CLOSE = 'btn acct-btn settings__close'
+
+export function PhoneMenu({ state, onState, value, onOpenLog, onOpenSettings }: Props) {
+  const close = (): void => onState(MENU_CLOSED)
   return (
-    <div className="psub" role="group" aria-label="계좌 메뉴" data-testid="phone-menu-bar">
-      {LINKS.map((l) => (
-        <button key={l.id} type="button" className="psub__btn" aria-current={tab === l.id ? 'page' : undefined} data-testid={`phone-menu-${l.id}`} onClick={() => onOpenTab(l.id)}>
-          {l.label}
-        </button>
-      ))}
-      <button type="button" className="psub__btn" data-testid="phone-menu-settings" onClick={onOpenSettings}>
-        설정
+    <>
+      <button type="button" className="phmenu__open" data-testid="phone-menu-open" aria-label="내 메뉴" aria-haspopup="dialog" onClick={() => onState({ menu: true, sub: null })}>
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+          <circle cx="12" cy="8.5" r="4" fill="currentColor" />
+          <path d="M4.5 20a7.5 6.5 0 0 1 15 0z" fill="currentColor" />
+        </svg>
       </button>
-    </div>
+      {value ? (
+        <SessionContext.Provider value={value}>
+          <SignedInMenu state={state} onState={onState} onOpenLog={onOpenLog} onOpenSettings={onOpenSettings} />
+        </SessionContext.Provider>
+      ) : (
+        <Sheet open={state.menu} onClose={close} title="내 메뉴" testId="phone-menu" className="settings phmenu" closeClassName={QUIET_CLOSE}>
+          <CardList label="설정">
+            <CardRow title="설정" onOpen={onOpenSettings} testId="phone-menu-settings" />
+          </CardList>
+        </Sheet>
+      )}
+    </>
+  )
+}
+
+function SignedInMenu({ state, onState, onOpenLog, onOpenSettings }: Omit<Props, 'value'>) {
+  const session = useSession()
+  const { status, gateway } = session
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  // Set by a halt made here, until the menu has drawn what took the row's place.
+  const justHalted = useRef(false)
+  // A dialog reports its close a moment after it happened, by when another sheet may be open: only its own is put away.
+  const back = (sub: MenuState['sub']) => (): void => onState((now) => (now.sub === sub ? { ...now, sub: null } : now))
+  const open = (sub: MenuState['sub']): void => {
+    setProblem('')
+    onState({ menu: state.menu, sub })
+  }
+
+  // Halted somewhere else while the question was open: there is nothing to ask any more.
+  useEffect(() => {
+    if (status.halted && state.sub === 'halt') back('halt')()
+    // The row that opened the question is gone; the focus goes to what took its place, once the question has closed.
+    else if (status.halted && justHalted.current) {
+      justHalted.current = false
+      document.querySelector<HTMLElement>('[data-testid="menu-halted"]')?.focus()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status.halted, state.sub])
+
+  const halt = async (): Promise<void> => {
+    setBusy(true)
+    setProblem('')
+    try {
+      await gateway.postHalt()
+      justHalted.current = true
+      await session.reload()
+    } catch (e) {
+      setProblem(errorText(e))
+    }
+    setBusy(false)
+  }
+
+  const signOut = async (): Promise<void> => {
+    setBusy(true)
+    setProblem('')
+    try {
+      await session.signOut()
+      onState(MENU_CLOSED)
+    } catch (e) {
+      setProblem(errorText(e))
+    }
+    setBusy(false)
+  }
+
+  const ledgerOk = status.ledger.chainOk && status.ledger.reconcileOk !== false
+
+  return (
+    <>
+      <Sheet open={state.menu} onClose={() => onState(MENU_CLOSED)} title="내 메뉴" testId="phone-menu" className="settings phmenu" closeClassName={QUIET_CLOSE}>
+        <CardList label="계좌">
+          <CardRow title="기록" onOpen={onOpenLog} testId="phone-menu-log" />
+          <CardRow title="목표 비중" onOpen={() => open('target')} testId="phone-menu-target" />
+          <CardRow title="추가 자금 계산" onOpen={() => open('contribution')} testId="phone-menu-contribution" />
+        </CardList>
+        <div className="phmenu__card">
+          <PushToggle />
+        </div>
+        <CardList label="설정">
+          <CardRow title="설정" onOpen={onOpenSettings} testId="phone-menu-settings" />
+        </CardList>
+        <LedgerFacts status={status} ok={ledgerOk} />
+        {status.halted ? (
+          <div className="phmenu__card phmenu__halted" data-testid="menu-halted" tabIndex={-1}>
+            <p className="phmenu__halted-title">주문 정지됨</p>
+            <p>
+              정지한 쪽: {haltedByText(status.haltedBy)} · {kst(status.haltedAt)} (한국 시간)
+            </p>
+            <HaltCodes codes={status.haltCodes} className="acct-codes" />
+            <p>{RESUME_ON_MAC}</p>
+          </div>
+        ) : null}
+        {problem && state.sub !== 'halt' ? (
+          <p className="acct-notice" role="alert" data-testid="action-error">
+            {problem}
+          </p>
+        ) : null}
+        <CardList label="주문과 로그인">
+          {status.halted ? null : <CardRow title="주문 정지" onOpen={() => open('halt')} testId="phone-menu-halt" />}
+          <CardRow title="로그아웃" onOpen={() => (busy ? undefined : void signOut())} testId="phone-menu-logout" />
+        </CardList>
+      </Sheet>
+
+      <Sheet open={state.sub === 'halt'} onClose={back('halt')} title="주문 정지" testId="halt-sheet" closeClassName={QUIET_CLOSE}>
+        <p className="acct-value">주문을 정지할까요? 새 계획을 내지 않습니다.</p>
+        <p className="acct-value">이미 낸 주문은 토스에 그대로 남습니다. {RESUME_ON_MAC}</p>
+        {problem ? (
+          <p className="acct-notice" role="alert" data-testid="action-error">
+            {problem}
+          </p>
+        ) : null}
+        <button type="button" className="btn btn--strong acct-btn" disabled={busy} onClick={() => void halt()} data-testid="halt-confirm">
+          지금 정지
+        </button>
+      </Sheet>
+
+      <Sheet open={state.sub === 'contribution'} onClose={back('contribution')} title="추가 자금 계산" testId="contribution-sheet" className="settings phmenu phmenu-contribution" closeClassName={QUIET_CLOSE}>
+        <ContributionForm gateway={gateway} />
+      </Sheet>
+
+      <TargetSheet open={state.sub === 'target'} onClose={back('target')} />
+    </>
+  )
+}
+
+function LedgerFacts({ status, ok }: { status: Status; ok: boolean }) {
+  return (
+    <section className="phmenu__card" aria-label="장부 상태">
+      <dl className="acct-facts">
+        <div>
+          <dt>장부</dt>
+          <dd data-testid="menu-ledger">
+            {ok ? '정상' : '확인 필요'} <span className="acct-muted">· #{status.ledger.headSeq}</span>
+          </dd>
+        </div>
+        <div>
+          <dt>마지막 대사</dt>
+          <dd>{kst(status.ledger.lastReconcileAt)}</dd>
+        </div>
+        <div>
+          <dt>마지막 관측</dt>
+          <dd>{kst(status.lastSnapshotAt)}</dd>
+        </div>
+        <div>
+          <dt>시세 경과</dt>
+          <dd>{status.quoteAgeSec === null ? '없음' : `${status.quoteAgeSec}초`}</dd>
+        </div>
+        <div>
+          <dt>다음 점검</dt>
+          <dd>{status.halted ? '정지 중' : kst(status.nextCheckAt)}</dd>
+        </div>
+        <div>
+          <dt>미체결 주문</dt>
+          <dd>{status.liveOrders}건</dd>
+        </div>
+      </dl>
+    </section>
+  )
+}
+
+/** The target in force, a waiting change with its cancel, and the window that proposes a new one. */
+function TargetSheet({ open, onClose }: { open: boolean; onClose(): void }) {
+  const session = useSession()
+  const { status, gateway } = session
+  // Read again whenever the ledger has moved, so the sheet never shows a past change.
+  const target = useResource((signal, gw) => gw.getTarget(signal), [status.ledger.headSeq, status.targetPending?.effectiveAt])
+  const [dialog, setDialog] = useState(false)
+  // The confirmation belongs to the waiting change it was opened for (the same case as #151).
+  const [confirmFor, setConfirmFor] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  const box = useRef<HTMLDivElement>(null)
+  if (!open && (confirmFor !== null || problem !== '')) {
+    setConfirmFor(null)
+    setProblem('')
+  }
+  const data = target.state.status === 'ready' ? target.state.data : null
+  const pending: TargetView | null = status.targetPending ? (data?.pending ?? null) : null
+  const confirm = pending !== null && confirmFor === pending.targetHashPrefix
+  const focusOn = (testId: string): void => void requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus())
+
+  const cancel = async (): Promise<void> => {
+    setBusy(true)
+    setProblem('')
+    try {
+      await gateway.deletePendingTarget()
+      await session.reload()
+      target.reload()
+      setConfirmFor(null)
+      focusOn('target-open')
+    } catch (e) {
+      setProblem(errorText(e))
+    }
+    setBusy(false)
+  }
+
+  return (
+    <>
+      <Sheet
+        open={open}
+        onClose={() => {
+          onClose()
+          focusIfLost('[data-testid="home-status"]')
+        }}
+        title="목표 비중"
+        testId="target-sheet"
+        closeClassName={QUIET_CLOSE}
+      >
+        <div className="phmenu__target" ref={box}>
+          {target.state.status === 'loading' ? <p className="acct-muted" role="status">목표를 읽는 중입니다.</p> : null}
+          {target.state.status === 'error' ? <ErrorBox error={target.state.error} onRetry={target.reload} /> : null}
+          {data ? (
+            data.current ? (
+              <section aria-label="적용 중인 목표">
+                <p className="acct-label">적용 중</p>
+                <TargetSummary view={data.current} />
+              </section>
+            ) : (
+              <p className="acct-muted">아직 목표가 없습니다.</p>
+            )
+          ) : null}
+          {status.targetPending ? (
+            <div className="acct-pending" data-testid="target-pending">
+              <p>목표 변경이 대기 중입니다. {kstLong(pending?.effectiveAt ?? status.targetPending.effectiveAt)} (한국 시간)부터 적용됩니다.</p>
+              {pending ? <TargetSummary view={pending} /> : null}
+              {pending === null ? null : confirm ? (
+                <>
+                  <button type="button" className="btn btn--strong acct-btn" disabled={busy} onClick={() => void cancel()} data-testid="target-cancel-confirm">
+                    대기 중인 변경 취소
+                  </button>
+                  <button
+                    type="button"
+                    className="btn acct-btn"
+                    data-testid="target-keep"
+                    onClick={() => {
+                      setConfirmFor(null)
+                      focusOn('target-cancel')
+                    }}
+                  >
+                    그대로 두기
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="btn acct-btn"
+                  data-testid="target-cancel"
+                  onClick={() => {
+                    setConfirmFor(pending.targetHashPrefix)
+                    focusOn('target-keep')
+                  }}
+                >
+                  변경 취소…
+                </button>
+              )}
+            </div>
+          ) : null}
+          {problem ? (
+            <p className="acct-notice" role="alert" data-testid="action-error">
+              {problem}
+            </p>
+          ) : null}
+          <button type="button" className="btn acct-btn acct-btn--block" onClick={() => setDialog(true)} data-testid="target-open">
+            목표 변경…
+          </button>
+        </div>
+      </Sheet>
+      <TargetDialog
+        open={dialog}
+        onClose={() => setDialog(false)}
+        cancelPlace="내 메뉴 › 목표 비중"
+        onProposed={() => {
+          void session.reload()
+          target.reload()
+        }}
+      />
+    </>
   )
 }

@@ -331,7 +331,7 @@ export function HomeView({ status, account, plan, target, reload, ui, onOpenTab,
 }
 
 /** The contents of a target in a few lines: weights, limits and the rule in words. */
-function TargetSummary({ view }: { view: TargetView }) {
+export function TargetSummary({ view }: { view: TargetView }) {
   return (
     <ul className="acct-codes" data-testid="target-summary">
       {view.assets.map((a) => (

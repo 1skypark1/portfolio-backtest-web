@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { HelpTip } from '../../components/HelpTip'
 import { useSession } from './session'
 import { errorText } from './ui'
@@ -16,6 +16,15 @@ export function PushToggle() {
   const [state, setState] = useState<PushState | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const row = useRef<HTMLDivElement>(null)
+  // Turning the notification on takes the button away: the focus stays on the row instead of falling to the page.
+  const [pressed, setPressed] = useState(false)
+  useEffect(() => {
+    if (!pressed || busy) return
+    setPressed(false)
+    const at = document.activeElement
+    if (!at || at === document.body || at.tagName === 'DIALOG') row.current?.focus()
+  }, [pressed, busy])
 
   useEffect(() => {
     let current = true
@@ -29,6 +38,7 @@ export function PushToggle() {
 
   const turnOn = async (): Promise<void> => {
     setBusy(true)
+    setPressed(true)
     setError('')
     try {
       await enablePush(gateway)
@@ -42,7 +52,7 @@ export function PushToggle() {
   const label = state === 'on' ? '켜짐' : state === 'blocked' ? '차단됨' : state === 'unsupported' ? '쓸 수 없음' : '꺼짐'
 
   return (
-    <div className="acct-row" data-testid="push">
+    <div className="acct-row" data-testid="push" ref={row} tabIndex={-1}>
       <div className="acct-row__text">
         <p className="acct-label">
           알림
