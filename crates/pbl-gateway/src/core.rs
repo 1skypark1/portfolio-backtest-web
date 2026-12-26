@@ -3,7 +3,7 @@
 //! in-memory view, so the view never gets ahead of the chain. The one exception is [`Core::flush_system_halts`], which
 //! writes the pending memory halts itself because a refusal there must not raise a new one.
 
-use crate::held_halts::{DAMAGED_STANDS_FOR, Found, HeldHalts, can_be_held, held_as};
+use crate::held_halts::{Found, HeldHalts, STAND_IN, can_be_held, held_as};
 use crate::nytime;
 use crate::view::LedgerView;
 use pbl_account::code::Code;
@@ -57,9 +57,10 @@ pub struct Core {
     dir: PathBuf,
     ledger: Ledger,
     pub view: LedgerView,
-    /// Halt codes raised while the ledger could not take the event (write failure, clock skew), and the halt of a failed read that
-    /// it refused ([`Core::hold_back_halts`]). They count as a halt in every gate until [`Core::flush_system_halts`] manages to
-    /// commit them (H1 needs the ledger to remember). Until then `held` remembers them for the next start.
+    /// Halt codes raised while the ledger could not take the event (write failure, clock skew), and the halt of a failed read or of the
+    /// plan phase that it refused ([`Core::hold_back_halts`]). They count as a halt in every gate until
+    /// [`Core::flush_system_halts`] manages to commit them (H1 needs the ledger to remember). Until then `held` remembers them for the
+    /// next start.
     memory_halts: BTreeSet<Code>,
     /// Halt codes in force in the ledger whose write reported a failure, or that a restart found in the file as well, or that a
     /// `RESUME` was to lift whose write is under way or was refused. The next start may not find them in the ledger (L3), so they
@@ -171,25 +172,23 @@ impl Core {
         let unsettled_before = self.unsettled.clone();
         let lifted = self.lifted_by(evs);
         self.unsettled.extend(&lifted);
-        if !(lifted.is_empty() || self.keep_held_halts()) {
-            self.unsettled = unsettled_before;
-            self.keep_held_halts();
-            return Err(CommitError::HaltsNotKept);
-        }
-        let (stored, result) = match self.append_and_fold(now, evs) {
-            Ok(answer) => answer,
-            Err(e) => {
-                self.unsettled = unsettled_before;
-                self.keep_held_halts();
-                return Err(e);
-            }
+        let answer = if lifted.is_empty() || self.keep_held_halts() {
+            self.append_and_fold(now, evs)
+        } else {
+            Err(CommitError::HaltsNotKept)
         };
-        let result = result.map_err(|e| {
+        // The RESUME was not tried, or it is committed and only its anchor failed: the file need not hold what it lifts.
+        if matches!(answer, Err(_) | Ok((_, Err(LedgerError::AnchorFailed(_))))) {
+            self.unsettled = unsettled_before;
+        }
+        let result = answer.and_then(|(stored, result)| {
+            let e = match result {
+                Ok(seqs) => return Ok(seqs),
+                Err(e) => e,
+            };
             let code = ledger_error_code(&e);
-            if matches!(e, LedgerError::AnchorFailed(_)) {
-                self.unsettled = unsettled_before; // the RESUME is committed
-            } else if stored {
-                self.memory_halts.extend(lifted); // the view has folded it
+            if stored && !matches!(e, LedgerError::AnchorFailed(_)) {
+                self.memory_halts.extend(lifted); // the view has folded the RESUME
             }
             if stored {
                 let halts = evs.iter().filter_map(|ev| match ev {
@@ -200,7 +199,7 @@ impl Core {
                     .extend(halts.flatten().filter(|c| can_be_held(**c)));
             }
             self.raise_write_failure(code, stored);
-            CommitError::Failed(code)
+            Err(CommitError::Failed(code))
         });
         self.keep_held_halts();
         result
@@ -362,19 +361,19 @@ impl Core {
 
 /// The halts a start takes from the file: those that the ledger has in force already, and those that it does not have.
 ///
-/// A ledger that failed its verification in the last process is a failed write now: this start has just verified the chain and the
-/// anchor (L5), and a halt that only `ledger init --recover` lifts would make the owner archive a ledger that is whole.
+/// A ledger that failed its verification in the last process halts with [`STAND_IN`] now: this start has just verified the chain and
+/// the anchor (L5), and a halt that only `ledger init --recover` lifts would make the owner archive a ledger that is whole.
 fn halts_at_start(found: Found, in_force: &[Code]) -> (BTreeSet<Code>, BTreeSet<Code>) {
     let codes = match found {
         Found::Nothing => BTreeSet::new(),
-        Found::Damaged => BTreeSet::from([DAMAGED_STANDS_FOR]),
+        Found::Damaged => BTreeSet::from([STAND_IN]),
         Found::Codes(codes) => codes,
     };
     codes
         .into_iter()
         .map(|c| match c {
             Code::LedgerChainBroken | Code::LedgerAnchorMismatch if !in_force.contains(&c) => {
-                Code::LedgerWriteFailed
+                STAND_IN
             }
             c => c,
         })
