@@ -25,8 +25,9 @@
 
 1. progress·history를 같은 브랜치에 커밋한다. 이슈를 닫을 브랜치면 `Closes #N` 커밋이 있는지 본다. 커밋 메시지에 세션 링크를 넣지 않는다(유출 검사가 거부한다).
 2. 워크트리에서 `ops/land.sh`를 돌린다(오래 걸리면 백그라운드로). 락을 잡고 `origin/develop`을 merge한 뒤 바꾼 경로에 필요한 검사([경로별 검사](ci.md#바꾼-경로별-검사))를 돌리고, 데이터·엔진 경로면 원본 체크아웃에서 `check:data`를 돌리고, `develop`에 push하고, 원본 체크아웃을 맞춘다. 문서만 바꿨으면 검사 없이 바로 올린다. 실패하면 `develop`은 그대로다. 원인을 고치고 다시 돌린다.
-3. 병합 커밋의 `develop` CI(모든 검사)를 지켜본다: `gh run list --branch develop --commit <SHA>`, `gh run watch <id> --exit-status`. 실패하면 지휘 세션에 알린다([소유자 부재 중 진행](#소유자-부재-중-진행)).
+3. 병합 커밋의 `develop` CI(모든 검사)를 지켜본다: `gh run list --branch develop --commit <SHA>`, `gh run watch <id> --exit-status`. [러너를 받지 못한 실패](ci.md#러너를-받지-못한-실패)는 다시 돌리고, 그 밖의 실패는 지휘 세션에 알린다([소유자 부재 중 진행](#소유자-부재-중-진행)).
 
+- **남은 락:** 강제로 끝난 병합은 락(`.git/pbl-land.lock`)을 남긴다. 다음 실행이 주인 pid가 없다고 알리고 멈추면, 그 pid가 정말 없는지 보고 알려 준 명령으로 지운다. 도는 병합의 락은 지우지 않는다.
 - **`check:data`가 `calendar.fresh`로 실패하면** 데이터가 5거래일 넘게 밀린 것이고 코드 탓이 아니다. 원본 체크아웃에서 `scripts/update_data.py --incremental`을 돌리고 다시 병합한다.
 - **훅:** 원본 체크아웃에서 절대 경로로 한 번 켜 둔다(`git config core.hooksPath "$PWD/.githooks"`). 상대 경로로 켜면 옛 커밋에서 자른 워크트리가 옛 훅을 쓴다. `pre-commit`은 `develop`·`main`의 커밋을, `pre-push`는 `ops/land.sh`의 통과 표시가 없는 `develop` push를 거부한다.
 - **push 전 유출 검사**([ADR 0003](../adr/0003-publish-from-a-rewritten-repository.md), #79): pre-push 훅이 `develop`·`main` 규칙을 지난 모든 ref(새 브랜치, 기존 브랜치, 태그)의 새 커밋을 `.githooks/push-leak-check.sh`로 검사한다. 새 커밋은 `git ls-remote`가 알려 주는 원격 ref에서 닿지 않는 커밋이다(오래된 로컬 원격 추적 ref는 믿지 않는다. 원격보다 뒤처진 클론은 더 많이 검사해 거부할 수 있으니 `git fetch` 뒤에 다시 올린다). 하나라도 걸리면 push를 거부한다. ① gitleaks(커밋 변경과 커밋 메시지): 없거나 실패하거나 찾으면 거부한다. ② 저장소 밖 단어 목록(`~/Documents/pbl-private/push-blocklist.txt`, `PBL_PUSH_BLOCKLIST`로 바꾼다. 한 줄에 확장 정규식 하나, `#` 주석, 대소문자 구분): 추가된 줄, 파일 경로, 커밋 메시지, 작성자·커미터, 주석 태그 메시지, ref 이름을 본다. 목록이 없으면 경고하고 gitleaks만 돌린다(외부 참여자의 클론). 목록을 읽을 수 없거나 패턴이 깨졌으면 거부한다. 거부 문구는 커밋과 위치(파일:줄, 메시지, 작성자 등)만 알리고 값은 출력하지 않는다. 경로나 ref 이름 자체가 목록에 걸리면 번호로만 알린다. `git push --no-verify`는 훅 전체를 건너뛰므로 이 검사는 실수를 막는 장치이고 경계가 아니다. 커밋 훅 검사는 두지 않는다. 시험: [`ops/push-guard.test.mjs`](../../ops/push-guard.test.mjs).

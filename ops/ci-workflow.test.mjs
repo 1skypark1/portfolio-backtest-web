@@ -573,7 +573,7 @@ test('docs/harness/ci.md lists the checks, the status and the repository setting
     assert.ok(doc.includes(word), `ci.md does not mention ${word}`)
   }
   // The settings the workflows rely on, one line each.
-  for (const setting of [/Require approval for all outside collaborators/i, /Read repository contents and packages permissions/i, /Allow auto-merge/i, /Block force pushes/i]) {
+  for (const setting of [/Require approval for all outside collaborators/i, /Read repository contents and packages permissions/i, /Allow auto-merge/i, /Block force pushes/i, /Require status checks to pass/i]) {
     assert.match(doc, setting)
   }
 })

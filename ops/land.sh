@@ -22,22 +22,49 @@ common="$(git rev-parse --path-format=absolute --git-common-dir)"
 # The first worktree git lists is the original checkout.
 original="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
 lock="$common/pbl-land.lock"
+me=""
+# Nothing from the calling session may narrow a check (PBL_PERF=1 runs only the timing specs) or point it elsewhere.
+for name in $(compgen -e | grep -E '^(PBL_|GITLEAKS_)' || true); do
+  case "$name" in PBL_LAND_POLL|PBL_PUSH_BLOCKLIST|PBL_E2E_PORT) ;; *) unset "$name" ;; esac
+done
+
+# The holder's line is "<branch> pid <pid>". Only the run that made the lock removes it (friction log F18).
+# shellcheck disable=SC2329 # called by the trap in take_lock
+give_back() {
+  [ "$(cat "$lock/owner" 2>/dev/null)" = "$me" ] || return 0
+  rm -f "$lock/owner"
+  rmdir "$lock"
+}
 
 take_lock() {
-  local deadline
+  local deadline holder pid said=""
   deadline=$(( $(date +%s) + $1 ))
-  while ! mkdir "$lock" 2>/dev/null; do
-    if [ "$(date +%s)" -ge "$deadline" ]; then
-      die "another landing holds $lock ($(cat "$lock/owner" 2>/dev/null || echo 'no owner file')); nothing done. Remove it by hand only when its pid no longer runs"
-    fi
-    sleep "${PBL_LAND_POLL:-10}"
-  done
-  # Only the run that made the lock removes it (friction log F18).
-  trap 'rm -f "$lock/owner"; rmdir "$lock"' EXIT
+  me="$2 pid $$"
+  trap give_back EXIT
   trap 'exit 129' HUP
   trap 'exit 130' INT
   trap 'exit 143' TERM
-  echo "$2 pid $$" > "$lock/owner"
+  while ! mkdir "$lock" 2>/dev/null; do
+    holder="$(cat "$lock/owner" 2>/dev/null || true)"
+    pid="${holder##* }"
+    # A killed landing leaves its lock. It is reported at once and never taken over.
+    if [[ "$pid" =~ ^[0-9]+$ ]] && ! ps -p "$pid" >/dev/null 2>&1; then
+      die "the landing that holds the lock ($holder) no longer runs; nothing done. Give the lock back with: rm -r '$lock'"
+    fi
+    if [ "$(date +%s)" -ge "$deadline" ]; then die "another landing holds $lock (${holder:-no owner file}); nothing done"; fi
+    if [ -z "$said" ]; then echo "land: waiting for another landing (${holder:-no owner file})"; said=1; fi
+    sleep "${PBL_LAND_POLL:-10}"
+  done
+  echo "$me" > "$lock/owner"
+}
+
+# git skips a missing hook in silence, and the leak check is one.
+need_hooks() {
+  local hooks f
+  hooks="$(git rev-parse --git-path hooks)"
+  for f in pre-push push-leak-check.sh; do
+    [ -x "$hooks/$f" ] || die "$hooks/$f is not there, so a push would skip the leak check; turn the hooks on (docs/harness/process.md \"구현 세션의 병합\")"
+  done
 }
 
 need_clean() { [ -z "$(git status --porcelain)" ] || { git status --short >&2; die "$1"; }; }
@@ -67,6 +94,7 @@ main() {
   cd "$(git rev-parse --show-toplevel)"
   branch="$(git branch --show-current)"
   case "$branch" in ''|develop|main) die "run this on a work branch, not on '${branch:-a detached HEAD}'" ;; esac
+  need_hooks
   need_clean "commit or remove these first"
   take_lock "$wait" "$branch"
 
@@ -77,14 +105,15 @@ main() {
   fi
   sha="$(git rev-parse HEAD)"
   tree="$(git rev-parse 'HEAD^{tree}')"
-  # Old and new names (--no-renames), so moving a file out of a path counts.
-  files="$(git -c core.quotePath=false diff --no-renames --name-only origin/develop HEAD)"
-  if [ -z "$files" ]; then echo "land: nothing to land"; return 0; fi
+  if [ "$(git rev-list --count origin/develop..HEAD)" = 0 ]; then echo "land: nothing to land"; return 0; fi
+  # Old and new names (--no-renames), so moving a file out of a path counts; -z, so that git quotes no name.
+  files="$(git diff --no-renames --name-only -z origin/develop HEAD | tr '\0' '\n')"
 
   map="$(git show origin/develop:ops/paths.sh)"
   # shellcheck source=ops/paths.sh
   . /dev/stdin <<< "$map"
   while IFS= read -r f; do
+    [ -n "$f" ] || continue # commits that change no file
     need="$need $(ci_checks "$f")"
     if data_path "$f"; then data=1; fi
   done <<< "$files"

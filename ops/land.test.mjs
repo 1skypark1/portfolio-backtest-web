@@ -18,7 +18,7 @@ function repo() {
   const script = (path, body) => { writeFileSync(path, `#!/usr/bin/env bash\n${body}\n`); chmodSync(path, 0o755) }
   mkdirSync(bin)
   writeFileSync(log, '')
-  script(join(bin, 'gitleaks'), 'exit 0')
+  script(join(bin, 'gitleaks'), 'exit "${LEAK:-0}"')
   script(join(bin, 'npm'), 'echo "npm $*" >> "$LOG"; if [ "$2" = "${DURING:-}" ]; then eval "$DO"; fi; [ "$2" != "${FAIL:-none}" ]')
   script(join(bin, 'cargo'), 'echo "cargo $*" >> "$LOG"')
   const env = {
@@ -155,11 +155,49 @@ test('it refuses develop, uncommitted files, bad arguments and a lock another la
   r.commit(r.work, {})
   const lock = join(r.common, 'pbl-land.lock')
   mkdirSync(lock)
-  writeFileSync(join(lock, 'owner'), 'claude/y pid 1\n')
+  writeFileSync(join(lock, 'owner'), `claude/y pid ${process.pid}\n`)
   const held = r.land({}, ['--wait', '0'])
   assert.equal(held.status, 1)
-  assert.match(held.out, /claude\/y pid 1/)
+  assert.ok(held.out.includes(`claude/y pid ${process.pid}`), held.out)
   assert.ok(existsSync(join(lock, 'owner')), 'another landing\'s lock is left alone')
+  const waited = r.land({}, ['--wait', '1'])
+  assert.match(waited.out, /waiting for another landing \(claude\/y/)
+  // A killed landing: reported at once, whatever --wait says, and not taken over.
+  writeFileSync(join(lock, 'owner'), `claude/y pid ${spawnSync('true').pid}\n`)
+  const start = Date.now()
+  const dead = r.land()
+  assert.match(dead.out, /no longer runs; nothing done.*rm -r/)
+  assert.ok(Date.now() - start < 30000)
+  assert.ok(existsSync(join(lock, 'owner')))
+})
+
+test('a leak refuses the landing, and so do hooks that are not turned on', () => {
+  const r = repo()
+  r.commit(r.work, { 'docs/b.md': 'b\n' })
+  const before = r.develop()
+  const leak = r.land({ LEAK: '1' })
+  assert.equal(leak.status, 1)
+  assert.match(leak.out, /the push was refused/)
+  assert.equal(r.develop(), before)
+  for (const args of [['core.hooksPath', join(r.original, 'gone')], ['--unset', 'core.hooksPath']]) {
+    r.git(r.original, 'config', ...args)
+    assert.match(r.land().out, /would skip the leak check/)
+    assert.equal(r.develop(), before)
+  }
+})
+
+test('a file name git would quote still counts, a commit without files lands, and the caller cannot narrow a check', () => {
+  const r = repo()
+  r.commit(r.work, { 'pipeline/a"b.py': 'a\n' })
+  assert.equal(r.land({ FAIL: 'check-data' }).status, 1)
+  const empty = repo()
+  empty.git(empty.work, 'commit', '-q', '--allow-empty', '-m', 'Closes #1')
+  assert.equal(empty.land().status, 0)
+  assert.equal(empty.develop(), empty.head())
+  const perf = repo()
+  perf.commit(perf.work, { 'e2e/a.spec.ts': 'a\n' })
+  assert.equal(perf.land({ PBL_PERF: '1', DURING: 'typecheck', DO: 'echo "perf=${PBL_PERF:-}" >> "$LOG"' }).status, 0)
+  assert.ok(perf.calls().includes('perf='))
 })
 
 test('the pre-push hook takes develop only as a fast-forward to a commit with the landing stamp', () => {
