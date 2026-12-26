@@ -130,6 +130,13 @@ export function TargetDialog({ open, onClose, onProposed, cancelPlace = '홈' }:
       data-sheet=""
       aria-labelledby="target-title"
       data-testid="target-dialog"
+      onCancel={(event) => {
+        // Escape closes through the state like every other way out; left to the browser, the state would still say open
+        // until the late close event, and opening again in between would do nothing.
+        if (event.target !== ref.current) return
+        event.preventDefault()
+        onClose()
+      }}
       onClose={() => {
         // The event comes in a later task: a dialog that is open again by then must not be closed by its last closing.
         if (!ref.current?.open) onClose()
