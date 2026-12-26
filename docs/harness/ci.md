@@ -1,12 +1,12 @@
 # CI: 검사, check:data 상태, 작업 이슈 잠금
 
-에이전트의 브랜치는 PR 없이 [`ops/land.sh`](process.md#구현-세션의-병합)로 병합한다([ADR 0007](../adr/0007-land-with-a-local-gate.md)). CI는 두 곳에서 쓴다. `develop` push마다 모든 검사를 돌아 병합 뒤의 상태를 판정하고, PR(외부인의 것)에서는 병합 전에 돈다. 첫 실행에서 본 것은 [아래](#84에서-본-것-2026-12-17)에 있다.
+에이전트의 브랜치는 PR 없이 [`ops/land.sh`](process.md#구현-세션의-병합)로 병합한다([ADR 0007](../adr/0007-land-with-a-local-gate.md)). CI는 두 곳에서 쓴다. `develop` push마다 아래 job을 모두 돌아 병합 뒤의 상태를 판정하고, PR(외부인의 것)에서는 병합 전에 돈다. macOS 러너는 쓰지 않는다([이 Mac에서만 도는 검사](#이-mac에서만-도는-검사)). 첫 실행에서 본 것은 [아래](#84에서-본-것-2026-12-17)에 있다.
 
 ## 파일
 
 | 파일 | 하는 일 |
 | --- | --- |
-| `.github/workflows/ci.yml` | `pull_request`, `develop` push, 수동 실행에서 검사를 돌린다(`secrets`, `linux`, `macos`). |
+| `.github/workflows/ci.yml` | `pull_request`, `develop` push, 수동 실행에서 검사를 돌린다(`secrets`, `linux`). |
 | `ops/ci-scope.sh`, `ops/paths.sh` | 바꾼 경로에 따라 돌 검사를 고른다. `ops/land.sh`도 같은 지도를 쓴다([아래](#바꾼-경로별-검사)). |
 | `.github/workflows/data-gate.yml` | `pull_request_target`(과 PR 번호를 받는 `workflow_dispatch`)에서 돌며, PR 머리 커밋에 `data-gate` **커밋 상태**를 올린다. |
 | `.github/workflows/lock-owner-issues.yml` | 소유자가 연 이슈를 잠근다. |
@@ -14,26 +14,35 @@
 | `ops/post-check-data-status.sh` | 이 Mac에서 `check:data`가 통과한 트리에 `check-data` 커밋 상태를 올리고, `data-gate`에 다시 판정하라고 요청한다. |
 | `ops/ci-workflow.test.mjs`, `ops/ci-scope.test.mjs`, `ops/docs-only-guard.test.mjs` | 워크플로의 구조, 고정 버전, `data-gate`와 상태 스크립트의 셸, 경로별 검사 지도를 로컬에서 시험한다(`npm run test:tools`). |
 
-옛 CI(`git log --diff-filter=D -- .github/workflows/ci.yml`로 지운 커밋을 찾고, 그 부모의 `.github/workflows/ci.yml`)에서 도구 버전 고정, 해시 확인, 캐시, `Swatinem/rust-cache`와 `taiki-e/install-action` 사용을 가져왔다. 지운 이유는 [F19](friction-log.md)(Actions 분)와 [F57](friction-log.md)(e2e 3건이 Linux에서만 실패)이다. 공개 저장소는 분을 무료로 쓰므로 F19는 사라지고, F57 때문에 화면 시험(e2e)은 설치처와 같은 macOS에서 돌린다.
+옛 CI(`git log --diff-filter=D -- .github/workflows/ci.yml`로 지운 커밋을 찾고, 그 부모의 `.github/workflows/ci.yml`)에서 도구 버전 고정, 해시 확인, 캐시, `Swatinem/rust-cache`와 `taiki-e/install-action` 사용을 가져왔다. 지운 이유는 [F19](friction-log.md)(Actions 분)와 [F57](friction-log.md)(e2e 3건이 Linux에서만 실패)이다. 공개 저장소는 분을 무료로 쓰므로 F19는 사라지고, F57 때문에 화면 시험(e2e)은 설치처와 같은 macOS, 곧 이 Mac에서만 돌린다.
 
 ## 검사 이름
 
-`secrets`, `linux`, `macos`는 job 이름이 곧 검사 이름이고, `data-gate`는 job이 아니라 `data-gate.yml`이 올리는 커밋 상태의 이름이다(그 job의 이름은 `data-gate-run`으로 일부러 다르게 둔다).
+`secrets`, `linux`는 job 이름이 곧 검사 이름이고, `data-gate`는 job이 아니라 `data-gate.yml`이 올리는 커밋 상태의 이름이다(그 job의 이름은 `data-gate-run`으로 일부러 다르게 둔다).
 
 | 검사 | 러너 | 들어 있는 것 |
 | --- | --- | --- |
 | `secrets` | Linux | gitleaks 8.30.1, 병합 결과의 전체 이력 |
 | `linux` | Linux | 타입 검사, vitest, pytest(합성 데이터의 전망 대조 포함: 네이티브 `pbl-engine` release 빌드와 wasm), 도구 테스트(shellcheck 0.11.0), cargo-deny, 공개 빌드(`dist/data`가 없는지까지) |
-| `macos` | macOS | `test:rust`(fmt, clippy, test), e2e(Playwright, 합성 픽스처) |
 | `data-gate` (커밋 상태) | `data-gate.yml`, PR만 | 데이터·엔진 경로를 바꾼 PR이면 `check-data` 상태를 요구한다. 시작할 때 `pending`, 끝에 `success`/`failure`, 판정 중 오류면 `error`를 올린다 |
 
-`npm run check`의 다섯 단계, e2e, cargo-deny, 공개 빌드, gitleaks가 모두 위에 있고, `ops/ci-workflow.test.mjs`가 `npm run check`와 CI가 어긋나면 실패한다. CI에 없는 것: `check:data`와 실제 데이터 시험(실제 데이터가 필요하다, 아래), `perf:e2e`(공유 러너의 시간은 증거가 못 된다), 주문 기능 빌드(어떤 단계도 `--features`를 넘기지 않는다), pre-push 훅의 저장소 밖 단어 목록 검사(#79, `.githooks/push-leak-check.sh`: 목록이 소유자 기기에만 있다. CI는 gitleaks만 돌린다).
+`npm run check`에서 `test:rust`를 뺀 네 단계, cargo-deny, 공개 빌드, gitleaks가 위에 있고, `ops/ci-workflow.test.mjs`가 `npm run check`와 CI가 어긋나면 실패한다. CI에 없는 것: `test:rust`와 e2e([아래](#이-mac에서만-도는-검사)), `check:data`와 실제 데이터 시험(실제 데이터가 필요하다, 아래), `perf:e2e`(공유 러너의 시간은 증거가 못 된다), 주문 기능 빌드(어떤 단계도 `--features`를 넘기지 않는다), pre-push 훅의 저장소 밖 단어 목록 검사(#79, `.githooks/push-leak-check.sh`: 목록이 소유자 기기에만 있다. CI는 gitleaks만 돌린다).
+
+## 이 Mac에서만 도는 검사
+
+2026-12-26 소유자 지시로 macOS 러너를 쓰지 않는다. 그 job이 돌리던 `test:rust`(fmt, clippy, test)와 e2e는 이 Mac에서 돈다.
+
+- `ops/land.sh`: 병합 전에 [바꾼 경로](#바꾼-경로별-검사)가 필요로 할 때.
+- `ops/release-check.sh`: 릴리스 태그를 설치하기 전에 경로와 상관없이 모두.
+- 외부인의 PR: [손으로 돌린다](#외부인의-pr).
+
+**빠지는 것:** 경로 지도가 두 검사를 고르지 않은 병합이 그 검사를 깨면 `develop`에서는 드러나지 않고 다음에 그 검사가 도는 병합이나 릴리스 전 확인에서야 보인다. 그 병합의 변경 탓이 아닌 실패(날짜에 기대는 시험, F71)도 같다. 깨끗한 설치 위의 실행은 릴리스 전 확인에만 남고, 이 Mac보다 느린 기계에서만 드러나던 타이밍 결함(F57, F60, F66)은 드러날 곳이 없다. F66에서 쓴 macOS 러너의 반복 재현도 쓰지 않는다.
 
 ## 바꾼 경로별 검사
 
-`ops/land.sh`와 PR 실행만 검사를 줄인다(2026-12-17 소유자 결정). `develop` push(병합 뒤)와 수동 실행은 고르는 step 자체를 돌리지 않아 경로와 상관없이 모두 돈다. 고르는 쪽이 잘못돼 검사가 빠져도 병합 뒤의 실행이 잡는다. 경로별 지도는 `ops/paths.sh`의 `ci_checks` 한 곳이고, 요지는 이렇다.
+`ops/land.sh`와 PR 실행만 검사를 줄인다(2026-12-17 소유자 결정). `develop` push(병합 뒤)와 수동 실행은 고르는 step 자체를 돌리지 않아 경로와 상관없이 CI의 검사가 모두 돈다. 고르는 쪽이 잘못돼 검사가 빠져도 병합 뒤의 실행이 잡는다(`test:rust`와 e2e는 릴리스 전 확인이 잡는다). 경로별 지도는 `ops/paths.sh`의 `ci_checks` 한 곳이고, 요지는 이렇다.
 
-| 바꾼 것 | 도는 검사(`secrets`는 늘) |
+| 바꾼 것 | 도는 검사(`secrets`는 늘. PR의 CI는 여기서 `test:rust`와 e2e를 뺀 것만 돈다) |
 | --- | --- |
 | 문서만(`docs/`, `*.md`, `.claude/`) | 없음. 시험이 읽는 문서(`docs/CONTRACT.md`, `docs/harness/ci.md`, `README.md`)는 그 시험 |
 | 데이터·엔진 경로(`data_path`), 의존성과 도구 버전, CI 설정(`.github/`, `ops/paths.sh`, `ops/ci-scope.sh`), 지도가 모르는 경로 | 전부 |
@@ -42,9 +51,9 @@
 | 엔진이 아닌 크레이트 | `test:rust`, 도구 테스트(`crates/pbl-gateway/api/`는 웹이 읽으므로 타입 검사, vitest, e2e도) |
 | `ops/`, `.githooks/`, `.codex/`, `.agents/`, `.paradev/`, `.claude/hooks/`, `.claude/settings.json`, `orca.yaml` | 도구 테스트 |
 
-- **job은 건너뛰지 않는다.** 건너뛴 job은 필수 검사로 **통과** 처리되고, `needs`가 실패·취소된 job도 건너뛰어진다. 워크플로의 경로 필터는 반대로 검사를 대기 상태에 묶는다. 그래서 `secrets`·`linux`·`macos`에는 job `if`, `needs`, 경로 필터를 두지 않고, `linux`·`macos`는 늘 돌면서 `ops/ci-scope.sh`가 고른 step만 돌린다. step은 출력이 정확히 `false`일 때만 빠진다. 고르는 step이 실패하면 job이 실패한다.
+- **job은 건너뛰지 않는다.** 건너뛴 job은 필수 검사로 **통과** 처리되고, `needs`가 실패·취소된 job도 건너뛰어진다. 워크플로의 경로 필터는 반대로 검사를 대기 상태에 묶는다. 그래서 `secrets`·`linux`에는 job `if`, `needs`, 경로 필터를 두지 않고, `linux`는 늘 돌면서 `ops/ci-scope.sh`가 고른 step만 돌린다. step은 출력이 정확히 `false`일 때만 빠진다. 고르는 step이 실패하면 job이 실패한다.
 - `ci-scope.sh`는 GitHub 병합 커밋의 첫 부모(기준 브랜치)와의 차이를 보고, 지도는 **기준 브랜치의 `ops/paths.sh`**에서 읽는다. 병합 커밋이 아니거나, 기준에 지도가 없거나, 바뀐 경로가 없으면 전부 돌린다.
-- `ops/docs-only-guard.test.mjs`는 어떤 검사가 돌리는 코드가 저장소 파일을 문자열로 가리키는데 그 파일의 지도에 그 검사가 없으면 실패한다. 정적 검사라 변수가 낀 경로나 디렉터리 나열은 보지 못한다. 그 틈은 병합 뒤 `develop`의 전체 실행이 잡는다.
+- `ops/docs-only-guard.test.mjs`는 어떤 검사가 돌리는 코드가 저장소 파일을 문자열로 가리키는데 그 파일의 지도에 그 검사가 없으면 실패한다. 정적 검사라 변수가 낀 경로나 디렉터리 나열은 보지 못한다. 그 틈은 병합 뒤 `develop`의 전체 실행이, `test:rust`와 e2e는 릴리스 전 확인이 잡는다.
 
 ## check:data 상태
 
@@ -59,21 +68,29 @@
 
 ## 외부인의 PR
 
-소유자가 diff를 읽고 직접 병합한다. 소유자는 GitHub 규칙의 예외라 검사가 실패한 PR도 병합되므로, 병합하기 전에 네 검사를 본다.
+소유자가 diff를 읽고 직접 병합한다. 소유자는 GitHub 규칙의 예외라 검사가 실패한 PR도 병합되므로, 병합하기 전에 세 검사를 본다.
 
 ```bash
 gh pr checks <N> --watch
-gh pr checks <N> --json name,bucket --jq '[.[] | select(.name | IN("data-gate","linux","macos","secrets"))] | (map(.name) | unique) == ["data-gate","linux","macos","secrets"] and all(.[]; .bucket == "pass")'
+gh pr checks <N> --json name,bucket --jq '[.[] | select(.name | IN("data-gate","linux","secrets"))] | (map(.name) | unique) == ["data-gate","linux","secrets"] and all(.[]; .bucket == "pass")'
 gh pr merge <N> --merge --match-head-commit <PR 머리 SHA> --author-email "$(git config user.email)"
 ```
 
 둘째가 `true`일 때만 셋째를 돌린다. 첫 명령은 기다리기만 하고, 0으로 끝난 것은 통과의 증거가 아니다(#101). `--match-head-commit`은 본 커밋만 병합하게 한다. `--author-email`은 GitHub noreply 주소여야 한다. GitHub에서 만드는 병합 커밋은 유출 검사를 거치지 않는다.
 
+CI는 Rust 시험과 e2e를 돌리지 않는다. 문서만 바꾼 PR이 아니면 코드를 읽은 뒤, 병합하기 전에 이 Mac의 원본 체크아웃에서 병합 결과를 새 클론으로 전부 돌린다. PR의 코드가 이 Mac에서 소유자 계정으로 도는 일이므로, 둘째 명령은 받은 것이 **읽은 커밋**을 지금의 `develop`에 합친 것일 때만 돌린다. 아무 말 없이 끝나면 그렇지 않은 것이다: 새 커밋을 읽거나 PR을 최신 `develop`에 맞춘 뒤 처음부터 한다. 셋째는 둘째가 실패해도 돌린다(남은 ref는 다음 릴리스 전 확인의 이력 검사에 섞인다). 병합은 같은 SHA로 한다(`--match-head-commit`).
+
+```bash
+git fetch origin develop +pull/<N>/merge:refs/pull/<N>/merge
+[ "$(git rev-parse 'refs/pull/<N>/merge^2')" = <읽은 SHA 전체> ] && [ "$(git rev-parse 'refs/pull/<N>/merge^1')" = "$(git rev-parse origin/develop)" ] && ops/release-check.sh refs/pull/<N>/merge
+git update-ref -d refs/pull/<N>/merge
+```
+
 데이터·엔진 경로를 바꾼 PR이면 코드를 읽은 뒤 이 Mac에서 그 커밋을 받아(`git fetch origin pull/<N>/head`) [`check:data` 상태](#checkdata-상태)를 올려야 `data-gate`가 통과한다. 상태 게시는 소유자 계정으로 하는 일이고 `check:data`는 원본 체크아웃에서만 돈다. `data-gate`라는 이름의 job을 두면 상태 없이도 그 이름이 채워지므로(#84), `ops/ci-workflow.test.mjs`가 그런 job을 막는다.
 
 ### 러너를 받지 못한 실패
 
-GitHub에 빈 러너가 없으면 job이 돌지 못한 채 15분 뒤 취소되고 로그가 없다(#101의 `macos`). 이때만 코드를 바꾸지 않고 다시 돌린다. 먼저 job의 주석을 읽는다. job id는 `develop` push면 `gh run view <run id> --json jobs`에, PR이면 검사 링크의 `/job/` 뒤에 있다.
+GitHub에 빈 러너가 없으면 job이 돌지 못한 채 15분 뒤 취소되고 로그가 없다(#101의 옛 `macos` job). 이때만 코드를 바꾸지 않고 다시 돌린다. 먼저 job의 주석을 읽는다. job id는 `develop` push면 `gh run view <run id> --json jobs`에, PR이면 검사 링크의 `/job/` 뒤에 있다.
 
 ```bash
 gh run view <run id> --json jobs --jq '.jobs[] | {name, conclusion, databaseId}'   # develop push
@@ -83,7 +100,7 @@ gh api "repos/{owner}/{repo}/check-runs/<job id>/annotations" --jq '.[].message'
 
 `The job was not acquired by Runner of type hosted even after multiple attempts`가 있어야 한다. 이 주석이 없으면 실제로 돌고 실패했거나 다른 이유로 취소된 것이므로, 원인을 알기 전에는 다시 돌리지 않는다.
 
-- `secrets`, `linux`, `macos`: 실행이 끝난 뒤 주석을 읽은 그 job만 다시 돌린다: `gh run rerun --job <job id>`. `--failed`는 쓰지 않는다. 실제로 돌고 실패한 다른 job까지 다시 돌린다. 다시 돌면 job id가 바뀌므로 다음 확인 때는 링크에서 새로 읽는다.
+- `secrets`, `linux`: 실행이 끝난 뒤 주석을 읽은 그 job만 다시 돌린다: `gh run rerun --job <job id>`. `--failed`는 쓰지 않는다. 실제로 돌고 실패한 다른 job까지 다시 돌린다. 다시 돌면 job id가 바뀌므로 다음 확인 때는 링크에서 새로 읽는다.
 - `data-gate`: 상태가 없거나 바뀌지 않는다. `data-gate-run` job의 주석을 같은 방법으로 보고(`gh run list --workflow data-gate.yml`, `gh run view <run id> --json jobs`로 job id를 찾는다) `gh workflow run data-gate.yml -f pr=<N>`으로 다시 판정하게 한다.
 - 빈 커밋을 올려 다시 돌리지 않는다. 머리가 바뀌어 `check-data` 상태가 따라오지 않는다.
 - 같은 머리에서 검사마다 두 번까지 다시 돌린다. 매번 주석을 다시 확인한다. 그래도 러너를 받지 못하면 보고한다(PR이면 병합하지 않는다).
@@ -115,7 +132,7 @@ gh api "repos/{owner}/{repo}/check-runs/<job id>/annotations" --jq '.[].message'
 - **Settings → General → Pull Requests**: **Allow auto-merge**는 켜져 있지만 쓰지 않는다([외부인의 PR](#외부인의-pr)).
 - **Settings → Rules → Rulesets**([ADR 0007](../adr/0007-land-with-a-local-gate.md))
   - `develop`, `main`: **Block force pushes**, **Restrict deletions**. 예외가 없어 소유자에게도 걸린다. `main`의 fast-forward 규칙은 `pre-push` 훅에 있다([브랜치](process.md#브랜치)).
-  - `develop: pull request`: **Require a pull request before merging**과 **Require status checks to pass**(`secrets`, `linux`, `macos`, `data-gate`, 최신 기준 요구). 저장소 관리자(소유자와, 소유자 계정으로 도는 에이전트)만 예외("Always")라서 `ops/land.sh`의 push가 통과한다. 나중에 초대한 협업자는 PR로만 올린다. 관리자의 병합은 검사가 실패해도 막히지 않는다.
+  - `develop: pull request`: **Require a pull request before merging**과 **Require status checks to pass**(`secrets`, `linux`, `data-gate`, 최신 기준 요구. `macos`는 2026-12-26에 job과 함께 뺐다). 저장소 관리자(소유자와, 소유자 계정으로 도는 에이전트)만 예외("Always")라서 `ops/land.sh`의 push가 통과한다. 나중에 초대한 협업자는 PR로만 올린다. 관리자의 병합은 검사가 실패해도 막히지 않는다.
 
 ## 한계와 아직 모르는 것
 
@@ -124,13 +141,14 @@ gh api "repos/{owner}/{repo}/check-runs/<job id>/annotations" --jq '.[].message'
 - `check:data`가 무엇을 뜻하는지는 검사받는 커밋의 `package.json`과 `ops/gate-stamp.sh`가 정한다. 이 둘이나 검사 스크립트를 약하게 바꾼 변경은 통과 표시만으로는 드러나지 않고, 독립 검토가 잡는다. 승인 단계를 더하지 않는다.
 - `check-data`와 `pull`은 파일을 바꾸는 동안 업데이트 잠금(`data/.update.lock`)을 잡는다. 그 도중에 SIGKILL이나 전원 차단으로 스크립트가 죽으면 죽은 pid의 잠금이 남아 다음 업데이트가 넘겨받으므로, 원본이 `develop`이 아니면 업데이트가 그 커밋의 코드로 돈다. 남은 병합 락(`status`)이 보이면 먼저 `develop`으로 되돌린다.
 - 작업 이슈 잠금을 뺀 두 워크플로에는 비공개 저장소에서 건너뛰는 조건이 없다(건너뛰면 통과로 세기 때문이다). 저장소를 비공개로 되돌리면 Actions 분을 쓴다.
-- GitHub의 macOS 러너는 이 Mac보다 느려 e2e의 타이밍 결함이 드러난다. 첫 두 실행에서 한 건씩 나왔고 둘 다 시험의 결함이었다(F57, F60).
 - `taiki-e/install-action`이 `cargo-deny`와 `wasm-bindgen-cli`를 실행마다 받는다. 옛 CI의 도구 캐시는 gitleaks와 shellcheck 압축 파일에만 남겼으므로, GitHub 릴리스 내려받기 장애(F35)가 나면 CI가 멈춘다.
 - `data-gate`는 상태를 올린 계정이 소유자의 로그인인지만 본다. 소유자 계정의 토큰이 있는 곳에서는 누구나 올릴 수 있다. 그 토큰은 이 Mac의 `gh`에만 둔다.
 - 저장소를 조직으로 옮기면 `github.repository_owner`가 조직 이름이 되어 `data-gate`와 `lock-owner-issues`의 비교가 맞지 않는다. 그때 바꾼다.
 
 
 ## #84에서 본 것 (2026-12-17)
+
+그때는 `macos` job이 있었다.
 
 | 항목 | 결과 |
 | --- | --- |
