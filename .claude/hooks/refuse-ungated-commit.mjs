@@ -29,7 +29,7 @@ const VALUE_FLAGS = {
 /** The arguments from the first that is not an option (or cargo's +toolchain). */
 function fromSubcommand(program, args) {
   let k = 0;
-  while (k < args.length && /^[-+]/.test(args[k])) k += VALUE_FLAGS[program]?.includes(args[k]) ? 2 : 1;
+  while (k < args.length && /^[-+]/.test(args[k])) k += (Object.hasOwn(VALUE_FLAGS, program) && VALUE_FLAGS[program].includes(args[k])) ? 2 : 1;
   return args.slice(k);
 }
 
@@ -98,7 +98,7 @@ export function decide(input) {
   for (const { name, args, before, prefixes } of commandSteps(command) ?? []) {
     let last = '';
     // The `;` or newline in front of a `}` only ends the group's last command.
-    const operators = (name === '}' ? before.replace(/[;\s]+$/, '') : before).match(/&&|\|\||\|&|[;&|()`\n]/g) ?? [];
+    const operators = before.slice(0, name === '}' ? before.search(/(?<![;\s])[;\s]*$/) : undefined).match(/&&|\|\||\|&|[;&|()`\n]/g) ?? [];
     for (const operator of operators) {
       if (operator === '\n' && ['&&', '||', '|', '|&', '('].includes(last)) continue;
       last = operator;

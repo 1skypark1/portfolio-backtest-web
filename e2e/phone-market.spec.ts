@@ -173,6 +173,28 @@ for (const width of [320, 390, 402]) {
   })
 }
 
+test('a sheet closed because its asset left the data does not open by itself when the asset is back', async ({ page }) => {
+  let reads = 0
+  await page.clock.setFixedTime(new Date('2026-11-11T03:00:00Z'))
+  await page.route('**/data/market.json', (route) => {
+    reads += 1
+    const assets = fifteenAssets().filter((asset) => reads !== 2 || asset.id !== 'KOSPI')
+    return route.fulfill({ json: { schemaVersion: 1, generatedAt: `2026-11-10T23:0${reads}:00+00:00`, staleAfterTradingDays: 3, assets } })
+  })
+  const comeBack = () => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+  await open(page)
+  await rowButton(page, 'KOSPI').click()
+  await expect(sheet(page)).toBeVisible()
+  await comeBack()
+  await expect(row(page, 'KOSPI')).toHaveCount(0)
+  await expect(sheet(page)).toBeHidden()
+  await page.clock.setFixedTime(new Date('2026-11-11T03:02:00Z')) // a return within a minute of the last read reads nothing
+  await comeBack()
+  await expect(row(page, 'KOSPI')).toBeVisible()
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 200)))
+  await expect(sheet(page)).toBeHidden()
+})
+
 test('a sheet opened again right after it closed stays open', async ({ page }) => {
   await serve(page)
   await open(page)

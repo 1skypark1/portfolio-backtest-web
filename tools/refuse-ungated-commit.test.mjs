@@ -74,7 +74,7 @@ test('the pkill hook still sees a call after a redirection', () => {
 test('never refuses another tool or a command it cannot parse, and long commands stay fast', () => {
   assert.equal(decide({ tool_name: 'Edit', tool_input: { command: 'npm test; git commit' } }), null);
   for (const input of [null, {}, { tool_name: 'Bash' }, bash(42), bash(''), bash("npm test; git commit -m 'x")]) assert.equal(decide(input), null);
-  for (const unit of ['npm test;', 'npm test&&', 'npm test|', 'git commit;', '(', ')', '`', '>&', 'npx ', '$(npm test;', 'npm test)&&']) {
+  for (const unit of ['npm test;', 'npm test&&', 'npm test|', 'git commit;', '(', ')', '`', '>&', 'npx ', '$(npm test;', 'npm test)&&', 'constructor -x;']) {
     const command = `${unit.repeat(Math.ceil(150000 / unit.length))} git commit`;
     const start = performance.now();
     check(command);

@@ -80,6 +80,8 @@ function Lists({ file }: { file: MarketFile }) {
   const rates = blocks.rate.entries.map(marketLine)
   const stocks = stockQuotes(file.assets, today, file.staleAfterTradingDays).map(stockLine)
   const opened = [...prices, ...rates, ...stocks].find((line) => line.id === openId) ?? null
+  // Its asset left the data: the sheet is closed for good, not until the asset is back.
+  if (openId !== null && opened === null) setOpenId(null)
 
   const list = (testId: string, title: string, help: ReactNode, lines: readonly Line[], quiet?: boolean) => (
     <section className="pmkt__group" data-testid={testId}>

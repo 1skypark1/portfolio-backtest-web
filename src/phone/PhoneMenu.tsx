@@ -75,8 +75,7 @@ function SignedInMenu({ state, onState, onOpenLog, onOpenSettings, onHalted, onC
   const [problem, setProblem] = useState('')
   // Set by a halt made here, until the menu has drawn what took the row's place.
   const justHalted = useRef(false)
-  // A dialog reports its close a moment after it happened, by when a quick second press may have opened another sheet of the
-  // menu. Sheet ignores its own late report only, so only the sheet that is still the open one is put away here.
+  // A sheet puts away only itself: by the time it reports a close, a quick second press may have opened another one.
   const back = (sub: MenuState['sub']) => (): void => onState((now) => (now.sub === sub ? { ...now, sub: null } : now))
   const open = (sub: MenuState['sub']): void => {
     setProblem('')
