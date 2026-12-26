@@ -1150,3 +1150,186 @@ test('offers the reload of new data as a button of the kit, in a card with its m
   })
   expect(mark).toEqual(['40px', '40px', '50%'])
 })
+
+/** The weights sheet at a place where `target` is clear of the sum at its foot. */
+async function clear(target: Locator): Promise<{ x: number; y: number }> {
+  await target.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  return middle(target)
+}
+
+for (const width of [390, 320]) {
+  for (const [typed, why] of [
+    ['200', '100 이하여야 합니다.'],
+    ['', '숫자를 입력하세요.'],
+  ] as const)
+    test(`keeps the room of the refused weight "${typed}" through two presses on the next row, at ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await open(page)
+      await row(page, 'weights').click()
+      await arrived(page)
+      const rows = weights(page).getByTestId('asset-row')
+      const values = () => rows.getByTestId('weight-input').evaluateAll((inputs) => inputs.map((i) => (i as HTMLInputElement).value))
+      const field = rows.nth(1).getByTestId('weight-input')
+      await field.fill(typed)
+      const message = rows.nth(1).locator('.field__problem')
+      await expect(message).toContainText(why)
+      const up = rows.nth(2).getByRole('button', { name: 'SGOV 비중 1%p 올리기' })
+      const at = await clear(up)
+      await press(page, at)
+      await press(page, at)
+      await expect.poll(values).toEqual(['50', '25', '17', '10'])
+      expect(await middle(up)).toEqual(at)
+      // The field shows the last good value again, and the words that say why stay.
+      await expect(message).toContainText(`${why} 지금은 직전 값 25으로 계산합니다.`)
+      await expect(field).toHaveAttribute('aria-invalid', 'false')
+    })
+
+  test(`does not move the row under a mouse that is down, with a refused weight above, at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await open(page)
+    await row(page, 'weights').click()
+    await arrived(page)
+    const rows = weights(page).getByTestId('asset-row')
+    const field = rows.nth(1).getByTestId('weight-input')
+    await field.fill('200')
+    await expect(rows.nth(1).locator('.field__problem')).toBeVisible()
+    const up = rows.nth(2).getByRole('button', { name: 'SGOV 비중 1%p 올리기' })
+    const at = await clear(up)
+    await page.mouse.move(at.x, at.y)
+    await page.mouse.down()
+    await page.waitForTimeout(300)
+    expect(await middle(up)).toEqual(at)
+    await page.mouse.up()
+    await expect(rows.nth(2).getByTestId('weight-input')).toHaveValue('16')
+    expect(await middle(up)).toEqual(at)
+  })
+}
+
+test('drops the words about a refused weight when that field is typed right, or the sheet closes', async ({ page }) => {
+  await open(page)
+  await row(page, 'weights').click()
+  const rows = weights(page).getByTestId('asset-row')
+  const field = rows.nth(1).getByTestId('weight-input')
+  const message = rows.nth(1).locator('.field__problem')
+  await field.fill('200')
+  // Elsewhere: another field, the button that shares out the rest. The words stay.
+  await rows.nth(0).getByTestId('weight-input').fill('40')
+  await weights(page).getByTestId('fill-remainder').click()
+  await expect(message).toContainText('100 이하여야 합니다.')
+  // Back in the field and away without typing.
+  await field.focus()
+  await field.blur()
+  await expect(message).toContainText('100 이하여야 합니다.')
+  await field.fill('30')
+  await expect(message).toHaveCount(0)
+  await field.fill('200')
+  await field.blur()
+  await weights(page).getByRole('button', { name: '닫기' }).click()
+  await row(page, 'weights').click()
+  await expect(weights(page).locator('.field__problem')).toHaveCount(0)
+})
+
+for (const width of [390, 320])
+  test(`lays the "?" sheets of the evidence over the foot of the window, also where a container holds them in, at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await open(page)
+    await page.getByTestId('phone-actual-share').click()
+    const evidence = page.getByTestId('phone-evidence')
+    await expect(evidence).toBeVisible()
+    await arrived(page)
+    const marks = evidence.locator('.tip__btn')
+    const count = await marks.count()
+    expect(count).toBeGreaterThanOrEqual(2)
+    for (let i = 0; i < count; i++) {
+      await marks.nth(i).click()
+      const sheet = evidence.locator('.tip__pop')
+      await expect(sheet).toBeVisible()
+      // Before iOS 18 a size container also contained layout, and a fixed box stayed inside it: the same is asked for here.
+      await sheet.evaluate((el) => {
+        for (let up = el.parentElement; up; up = up.parentElement) if (getComputedStyle(up).containerType !== 'normal') up.style.contain = 'layout'
+      })
+      await arrived(page)
+      const box = (await sheet.boundingBox())!
+      expect([Math.round(box.x), Math.round(box.width), Math.round(box.y + box.height)], `"?" ${i + 1}`).toEqual([0, width, 844])
+      await page.keyboard.press('Escape')
+      await expect(sheet).toHaveCount(0)
+    }
+  })
+
+test('keeps the chart and its years above the weights with both notices of the data, at 390', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await recordCanvasText(page)
+  await page.clock.install({ time: new Date('2026-11-20T03:00:00Z') })
+  let reads = 0
+  await page.route('**/data/manifest.json', async (route) => {
+    const { readFileSync } = (globalThis as any).process.getBuiltinModule('node:fs')
+    const manifest = JSON.parse(readFileSync(`${(globalThis as any).process.env.PBL_E2E_FIXTURE_DIR}/manifest.json`, 'utf8'))
+    reads += 1
+    await route.fulfill({ json: reads === 1 ? manifest : { ...manifest, generatedAt: new Date(Date.parse(manifest.generatedAt) + 86_400_000).toISOString() } })
+  })
+  await open(page)
+  await page.clock.fastForward(60_000)
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  const stale = page.getByTestId('stale-data-warning')
+  const fresh = page.getByTestId('new-data-notice')
+  await expect(stale).toBeVisible()
+  await expect(fresh).toBeVisible()
+  await row(page, 'weights').click()
+  await arrived(page)
+  for (const card of [stale, fresh]) expect((await card.boundingBox())!.height).toBeLessThanOrEqual(56)
+  await expect(stale.locator('.status-icon')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  const button = (await fresh.getByRole('button', { name: '다시 불러오기' }).boundingBox())!
+  const words = (await fresh.getByRole('status').boundingBox())!
+  // Beside the words, not under them, and still a finger's height.
+  expect(button.x).toBeGreaterThanOrEqual(words.x + words.width)
+  expect(button.height).toBeGreaterThanOrEqual(43.5)
+  const years = () =>
+    canvas(page).evaluate((el) => {
+      const top = el.getBoundingClientRect().top
+      const drawn = (window as unknown as { canvasText(c: HTMLCanvasElement): [string, number][] }).canvasText(el as HTMLCanvasElement)
+      return drawn.filter(([text]) => /^\d{4}$/.test(text)).map(([, y]) => top + y)
+    })
+  await expect.poll(async () => (await years()).length).toBeGreaterThanOrEqual(2)
+  await expect
+    .poll(async () => {
+      const panel = (await weights(page).boundingBox())!.y
+      // The words are centred on their line: half of one is under it.
+      return Math.max(...(await years())) + 8 - panel
+    })
+    .toBeLessThanOrEqual(0)
+})
+
+for (const width of [390, 320])
+  test(`gives the run notice the round mark of the other notices, at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto('/#/home')
+    await page.waitForSelector('[data-testid="home"], [data-testid="login"], [data-testid="gateway-error"]', { timeout: 20_000 })
+    await page.evaluate((hash) => void (window.location.hash = hash), link((c) => void (c.settings = { ...c.settings, feeBps: 10 })))
+    const notice = page.getByTestId('notice').filter({ visible: true })
+    await expect(notice).toBeVisible()
+    const icon = notice.locator('.status-icon')
+    expect(await icon.evaluate((el) => [el.getBoundingClientRect().width, el.getBoundingClientRect().height])).toEqual([40, 40])
+    await expect(icon).toHaveCSS('border-top-left-radius', '50%')
+    await expect(icon).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    expect(await overflowOffenders(page)).toEqual([])
+    // While the weights are open it is one line without the circle, like the others.
+    await row(page, 'weights').click()
+    await expect.poll(() => icon.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThan(24)
+    expect(await overflowOffenders(page)).toEqual([])
+  })
+
+test('says that a portfolio was removed, in a place that was there before', async ({ page }) => {
+  const sheet = await threePortfolios(page, 390, false)
+  const said = sheet.getByRole('status')
+  await expect(said).toHaveCount(1)
+  await expect(said).toHaveText('')
+  const names = await sheet.getByTestId('phone-pick-portfolio').locator('[data-pick-main] b').allTextContents()
+  for (const name of names.slice(0, 2)) {
+    await sheet.getByRole('button', { name: `${name} 지우기` }).click()
+    await sheet.getByRole('button', { name: `${name} 지우기` }).click()
+    await expect(said).toHaveText(`${name} 지웠습니다.`)
+  }
+})
