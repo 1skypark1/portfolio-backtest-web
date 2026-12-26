@@ -15,7 +15,7 @@
 
 ## 다음 할 일
 
-**스스로 살아나는 게이트웨이([명세 #177](https://github.com/1skypark1/portfolio-backtest-web/issues/177)):** [지킴이](m6/runbook.md#지킴이)가 꺼진 서비스를 1분마다 보고 다시 켠다(#179). 아직 설치하지 않았고, 실제 `cron`과 launchd에서는 보지 못했다. 다음 설치 뒤에 볼 것: `/var/db/pbl-keeper/log`에 `up`이 남는지, 시스템 로그에서 서비스가 터미널에 묶이지 않았는지. 꺼졌을 때의 알림은 #180이다.
+**스스로 살아나는 게이트웨이([명세 #177](https://github.com/1skypark1/portfolio-backtest-web/issues/177)):** [지킴이](m6/runbook.md#지킴이)가 꺼진 서비스를 1분마다 보고 다시 켠다(#179). 아직 설치하지 않았고, 실제 `cron`과 launchd에서는 보지 못했다. 다음 설치 뒤에 볼 것: `/var/db/pbl-keeper/log`에 `up`이 남는지, 시스템 로그에서 서비스가 터미널에 묶이지 않았는지. 살아나지 못하면 Mac과 폰에 알리고, 30분 넘게 꺼졌다가 살아나면 폰에 알린다(#180, CONTRACT §8.13 N7). 알림이 실제로 도착하는지는 보지 못했다(cron에서 서비스 사용자의 Keychain 읽기, `osascript` 알림 표시). 다음 설치 뒤 첫 꺼짐 때 지킴이 기록에 `notify-*-failed`가 없는지 본다.
 
 **폰 화면 두 번째 방향([명세 #176](https://github.com/1skypark1/portfolio-backtest-web/issues/176), [방향](design/phone.md)):** 새 틀(네 탭, 바닥 막대, 모든 탭의 내 메뉴, 글자 일곱 크기)과 축 값이 보이는 그래프가 `develop`에 있다(#182, #183). 탭 안의 새 모양은 #184(홈), #185(시장), #186(백테스트), #187(전망), #188(내 메뉴와 기록), 768 이상은 #189이다. 아직 설치하지 않았고 실제 iPhone에서 보지 못했다.
 

@@ -103,6 +103,15 @@ describe('the service worker', () => {
     for (const s of sw.shown) expect(s.options.body).toBeUndefined()
   })
 
+  it('shows the two service kinds the gateway sends without a ledger, on the home screen', async () => {
+    const sw = load()
+    await sw.push('{"k":"service_down","t":"ignored","u":"/#/home"}')
+    await sw.push('{"k":"service_back","t":"ignored","u":"/#/home"}')
+    expect(sw.shown.map((s) => s.title)).toEqual(['서비스가 꺼져 있습니다', '서비스가 꺼졌다가 다시 켜졌습니다'])
+    expect(sw.shown.map((s) => s.options.tag)).toEqual(['service_down', 'service_back'])
+    expect(sw.shown.map((s) => s.options.data?.path)).toEqual(['/#/home', '/#/home'])
+  })
+
   it('still shows something for a payload it cannot read (a push with no notification would end the subscription)', async () => {
     const sw = load()
     await sw.push(null)
