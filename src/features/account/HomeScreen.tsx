@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { focusIfLost } from '../../components/focus'
 import { TrendChart } from '../../components/charts/TrendChart'
 import { HelpTip } from '../../components/HelpTip'
+import { useFlight } from '../../phone/useFlight'
 import { sameChange, type Account, type Plan, type Status, type TargetState, type TargetView } from '../../api/gateway'
 import { askedAfter } from '../../api/reads'
 import { cancelChange, changeMoved } from './accountActions'
@@ -65,6 +66,8 @@ function planDetail(plan: Plan, now: Date): string | null {
 export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'): void }) {
   const session = useSession()
   const { status, gateway } = session
+  // A halt the gateway took and the status on the screen does not have yet.
+  const { halt } = useFlight()
   const account = useResource((signal, gw) => gw.getAccount(signal), [])
   const plan = useResource((signal, gw) => gw.getPlansCurrent(signal), [])
   // Why there is no plan is in the last check's log row (#190).
@@ -116,6 +119,7 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
   return (
     <HomeView
       status={status}
+      taken={status.halted ? null : halt}
       account={account.state}
       plan={plan.state}
       checkCode={check.state.status === 'ready' ? checkCodeOf(check.state.data) : null}
@@ -158,7 +162,8 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
         },
         signOut: () => act(session.signOut),
         proposed: () => {
-          void session.reload()
+          // A read that fails keeps the screen: the window stays with what it says about the proposal.
+          void session.refresh()
           target.reload()
         },
       }}
@@ -168,6 +173,8 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
 
 export interface HomeViewProps {
   status: Status
+  /** A halt taken and not read back: nothing says what there is to do until it is. */
+  taken?: { unread: boolean } | null
   account: Resource<Account>
   plan: Resource<Plan | null>
   /** The status or the plan is being read again, or the status could not be: what there is to do is not known. */
@@ -200,8 +207,9 @@ export interface HomeViewProps {
 }
 
 /** What Home shows for the data it was given. No gateway in here, so a test renders it from any answers it likes. */
-export function HomeView({ status, account, plan, checkCode = 'OK', unsure = false, reading = false, unread = false, targetNewer = false, targetStale = false, onRetry, now, target, reload, ui, onOpenTab, on }: HomeViewProps) {
-  const current = plan.status === 'ready' && !unsure ? plan.data : undefined
+export function HomeView({ status, taken = null, account, plan, checkCode = 'OK', unsure = false, reading = false, unread = false, targetNewer = false, targetStale = false, onRetry, now, target, reload, ui, onOpenTab, on }: HomeViewProps) {
+  // A taken halt leaves the plan unused, so no word to place, no refusal and no "nothing to do" comes before it.
+  const current = plan.status === 'ready' && !unsure && !taken ? plan.data : undefined
   const state = homeState(status, current)
   const detail = current && (state === 'plan' || state === 'short') ? planDetail(current, now) : null
   const blocked = state === 'idle' ? blockedText(account.status === 'ready' ? account.data.positions : null, checkCode) : null
@@ -209,7 +217,9 @@ export function HomeView({ status, account, plan, checkCode = 'OK', unsure = fal
   const weights = weightVerdict(account.status === 'ready' ? account.data : null, values)
   // Green only when the last check was read and every weight is known and inside its range.
   const neutral = state === 'idle' && !blocked && (checkCode === null || !weights.inside)
-  const text = blocked
+  const text = taken
+    ? { glyph: STATE_TEXT.unknown.glyph, title: '정지 요청은 받아들여졌습니다.', detail: taken.unread ? '상태를 다시 읽지 못했습니다.' : '상태를 읽는 중입니다.', help: undefined }
+    : blocked
     ? { glyph: '!', title: BLOCKED_TITLE, detail: blocked }
     : neutral
       ? { glyph: '–', title: '지금 낼 계획 없음', detail: neutralDetail(account.status, weights) }
@@ -229,7 +239,7 @@ export function HomeView({ status, account, plan, checkCode = 'OK', unsure = fal
     <div className="acct-stack" data-testid="home" {...kept}>
       <h1 className="acct-h1">홈</h1>
 
-      <div className="acct-state" data-state={blocked ? 'blocked' : neutral ? 'quiet' : state} data-testid="home-status" role="status" tabIndex={-1}>
+      <div className="acct-state" data-state={blocked ? 'blocked' : neutral ? 'quiet' : state} data-testid="home-status" data-says={taken ? 'halt' : undefined} role="status" tabIndex={-1}>
         <span className="acct-state__glyph" aria-hidden="true">
           {text.glyph}
         </span>
@@ -239,7 +249,13 @@ export function HomeView({ status, account, plan, checkCode = 'OK', unsure = fal
             {text.detail}
             {text.help ? <> <HelpTip title={text.title} paragraphs={text.help} /></> : null}
           </p>
-          {state === 'unknown' && reading && onRetry ? <SlowRetry onRetry={onRetry} /> : null}
+          {state === 'unknown' && (reading || (taken !== null && !taken.unread)) && onRetry ? <SlowRetry onRetry={onRetry} /> : null}
+          {/* The notice above the screen gives way to this card (AccountScreen), so the retry is here. */}
+          {taken?.unread && !reading && onRetry ? (
+            <button type="button" className="btn" onClick={onRetry} data-testid="halt-reread">
+              다시 시도
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -475,9 +491,9 @@ export function TargetSummary({ view }: { view: TargetView }) {
   )
 }
 
-const bpText = (bp: number): string => `${(bp / 100).toFixed(2)}%`
+export const bpText = (bp: number): string => `${(bp / 100).toFixed(2)}%`
 
-function ruleText(view: TargetView): string {
+export function ruleText(view: TargetView): string {
   const r = view.rule
   switch (r.kind) {
     case 'none':

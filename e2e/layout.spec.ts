@@ -79,15 +79,12 @@ for (const width of [390, 820]) {
       }
       await page.getByTestId('open-settings').click()
     }
-    await expect(page.getByTestId('settings')).toBeVisible()
+    // A phone's settings are a screen of 내 메뉴; from 768 a window of their own.
+    const settings = page.getByTestId(width === 390 ? 'menu-settings-screen' : 'settings')
+    await expect(settings).toBeVisible()
     expect(await overflowOffenders(page), 'settings').toEqual([])
     await page.keyboard.press('Escape')
-    // A phone's settings opened over 내 메뉴, which is still there.
-    if (width === 390) {
-      await expect(page.getByTestId('settings')).toBeHidden()
-      await page.keyboard.press('Escape')
-      await expect(page.getByTestId('phone-menu')).toBeHidden()
-    }
+    await expect(settings).toBeHidden()
     // No gateway here: the tab shows its own "cannot reach the gateway" box, which must fit as well.
     await page.getByTestId('tab-home').click()
     await expect(page.getByTestId('gateway-error')).toBeVisible()
@@ -198,7 +195,7 @@ test.describe('touch targets on a phone', () => {
     await expect(page.getByTestId('retry')).toBeVisible()
     await page.getByTestId('phone-menu-open').click()
     await page.getByTestId('phone-menu-settings').getByRole('button').click()
-    await expect(page.getByTestId('settings')).toBeVisible()
+    await expect(page.getByTestId('menu-settings-screen')).toBeVisible()
     // The mark of a "?" is 16px by design; it takes the press in a 44px area (help-tips.spec.ts), so it is left out here.
     const small = await page.evaluate(() => {
       const out: string[] = []

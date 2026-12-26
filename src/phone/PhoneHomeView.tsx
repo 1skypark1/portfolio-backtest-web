@@ -2,7 +2,7 @@
 // one short card; a plan, a short of dollars, a halt or old values take that same place and grow. A value the gateway does
 // not know is never written as 0 (homeValues.ts).
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Account, Gateway, GatewayError, Plan, Position, Status } from '../api/gateway'
 import { StatusIcon } from '../components/controls'
 import { HelpTip } from '../components/HelpTip'
@@ -21,6 +21,7 @@ import { BigNumber } from './BigNumber'
 import { CardList, CardRow } from './CardList'
 import { focusIfLost } from '../components/focus'
 import { deadlineText, readText, roundWhole } from './homeText'
+import { useFlight } from './useFlight'
 import { PhoneHomeCurve } from './PhoneHomeCurve'
 import { OPEN_TABS_TEXT, OUTAGE_SOON, OUTAGE_TITLE, OutageHelp, ReadFailure, outage } from './PhoneHomeError'
 import { UNKNOWN, homeValues, weightVerdict, priceKnown, weightKnown, type HomeValues } from '../features/account/homeValues'
@@ -69,6 +70,9 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
   // The card says 「오늘」 and 「내일」 and stops saying to place orders at the cutoff, and the read time leaves today's date
   // out: a screen left open has to say all of it again.
   const now = useNow()
+  // A halt the gateway took and the status on the screen does not have yet: nothing says what there is to do until it has.
+  const { halt } = useFlight()
+  const taken = status.halted ? null : halt
   const data = account.status === 'ready' ? account.data : null
   const current = plan.status === 'ready' ? plan.data : null
   const healthy = ledgerOk(status)
@@ -77,6 +81,8 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
   const position = data?.positions.find((p) => p.symbol === symbol) ?? null
   const old = status.halted || data?.stale === true || Boolean(unread.status ?? unread.account)
   const doubt = Boolean(unread.status ?? unread.plan)
+  // With an account or a plan read again, the Mac was reached: only the status is out.
+  const answered = (data !== null && !unread.account) || (plan.status === 'ready' && !unread.plan)
   // A status or a plan being read again may have changed already: nothing says to place an order until it has answered.
   const held = Boolean(reading.status || reading.plan)
 
@@ -141,6 +147,64 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
   const title = <h1 className={data ? 'visually-hidden' : 'phome__h1'}>홈</h1>
   const again = reading.status || reading.account || reading.plan ? ' · 다시 읽는 중' : ''
 
+  const total =
+    data && values ? (
+    <div className="phome__total">
+      <BigNumber
+        label="총 평가액"
+        value={values.usd ? usd(roundWhole(data.totalUsd)) : UNKNOWN}
+        testId="home-total"
+        note={
+          <>
+            <button type="button" className="phome__krw" data-testid="home-total-open" aria-haspopup="dialog" onClick={() => setTotalOpen(true)}>
+              {values.krw ? krw(roundWhole(data.totalKrw)) : `원화 ${UNKNOWN}`}
+              <span className="visually-hidden">, 환율과 현금 보기</span>
+              <span className="phome__chevron" aria-hidden="true" />
+            </button>
+            {/* Short beside the won; values that are not current say it in full on a line of their own. */}
+            {neverRead ? null : (
+              <span className={old ? 'phome__line phome__old' : 'phome__read'} data-testid="home-asof">
+                {old ? (
+                  <>
+                    마지막으로 읽은 값 · <span className="phome__nw">{kst(data.asOf)}</span> <span className="phome__nw">(한국 시간)</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="phome__nw">{readText(data.asOf ?? '')} 기준</span>
+                    <span className="visually-hidden"> (한국 시간)</span>
+                  </>
+                )}
+                {again}
+              </span>
+            )}
+            {values.why ? (
+              <span className="phome__line phome__why" data-testid="home-unknown">
+                {values.why}
+              </span>
+            ) : null}
+          </>
+        }
+      />
+    </div>
+      ) : account.status === 'error' ? (
+    <div className="pcard pcard--warn">
+      <ReadFailure error={account.error} failed="account" first onRetry={reload.account} glyph />
+    </div>
+      ) : (
+    <div className="pcard">
+      <p className="acct-muted" role="status">
+        계좌를 읽는 중입니다.
+      </p>
+      <SlowRetry onRetry={reload.account} />
+    </div>
+    )
+  const todo = taken ? (
+    <HaltTaken unread={taken.unread} failure={unread.status} answered={answered} onRetry={onRetry} />
+  ) : (
+    <StateCard answered={answered} accountLoading={account.status === 'loading'} accountFailed={account.status === 'error'} checkCode={checkCode} now={now} status={status} account={data} values={values} plan={plan} reload={reload.plan} unread={unread} held={held} reading={held || Boolean(reading.account)} onRetry={onRetry} skipError={planOpen ? '' : skipError} onOpenPlan={() => setPlanOpen(true)} />
+  )
+  const slots = [<Fragment key="total">{total}</Fragment>, <Fragment key="todo">{todo}</Fragment>]
+
   return (
     <div
       className="phome"
@@ -149,58 +213,8 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
     >
       {title}
 
-      {data && values ? (
-        <div className="phome__total">
-          <BigNumber
-            label="총 평가액"
-            value={values.usd ? usd(roundWhole(data.totalUsd)) : UNKNOWN}
-            testId="home-total"
-            note={
-              <>
-                <button type="button" className="phome__krw" data-testid="home-total-open" aria-haspopup="dialog" onClick={() => setTotalOpen(true)}>
-                  {values.krw ? krw(roundWhole(data.totalKrw)) : `원화 ${UNKNOWN}`}
-                  <span className="visually-hidden">, 환율과 현금 보기</span>
-                  <span className="phome__chevron" aria-hidden="true" />
-                </button>
-                {/* Short beside the won; values that are not current say it in full on a line of their own. */}
-                {neverRead ? null : (
-                  <span className={old ? 'phome__line phome__old' : 'phome__read'} data-testid="home-asof">
-                    {old ? (
-                      <>
-                        마지막으로 읽은 값 · <span className="phome__nw">{kst(data.asOf)}</span> <span className="phome__nw">(한국 시간)</span>
-                      </>
-                    ) : (
-                      <>
-                        <span className="phome__nw">{readText(data.asOf ?? '')} 기준</span>
-                        <span className="visually-hidden"> (한국 시간)</span>
-                      </>
-                    )}
-                    {again}
-                  </span>
-                )}
-                {values.why ? (
-                  <span className="phome__line phome__why" data-testid="home-unknown">
-                    {values.why}
-                  </span>
-                ) : null}
-              </>
-            }
-          />
-        </div>
-      ) : account.status === 'error' ? (
-        <div className="pcard pcard--warn">
-          <ReadFailure error={account.error} failed="account" first onRetry={reload.account} glyph />
-        </div>
-      ) : (
-        <div className="pcard">
-          <p className="acct-muted" role="status">
-            계좌를 읽는 중입니다.
-          </p>
-          <SlowRetry onRetry={reload.account} />
-        </div>
-      )}
-
-      <StateCard accountLoading={account.status === 'loading'} accountFailed={account.status === 'error'} checkCode={checkCode} now={now} status={status} account={data} values={values} plan={plan} reload={reload.plan} unread={unread} held={held} reading={held || Boolean(reading.account)} onRetry={onRetry} skipError={planOpen ? '' : skipError} onOpenPlan={() => setPlanOpen(true)} />
+      {/* A taken halt stands before every card. The total is a number, so it stays on top; the account's cards do not. */}
+      {taken && !(data && values) ? slots.reverse() : slots}
 
       {status.targetPending ? (
         <button type="button" className="phome__notice" data-testid="home-target-pending" onClick={onOpenTarget}>
@@ -294,7 +308,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
         ) : null}
         {values?.why ? <p className="acct-muted">{values.why}</p> : null}
       </Sheet>
-      <PlanSheet open={planOpen} onClose={closePlan} plan={current} read={data && data.asOf !== null ? { asOf: data.asOf, stale: data.stale } : null} halted={status.halted} doubt={doubt} unread={Boolean(unread.plan)} held={held} onRetry={onRetry} now={now} skipping={{ busy: skipBusy, error: skipError, run: skip }} />
+      <PlanSheet open={planOpen} onClose={closePlan} plan={current} read={data && data.asOf !== null ? { asOf: data.asOf, stale: data.stale } : null} halted={status.halted || taken !== null} doubt={doubt} unread={Boolean(unread.plan)} held={held} onRetry={onRetry} now={now} skipping={{ busy: skipBusy, error: skipError, run: skip }} />
       <Sheet open={symbol !== null} onClose={closePosition} title={symbol ?? ''} testId="position-sheet">
         {symbol === null ? null : position ? (
           <PositionDetails position={position} values={values!} readAt={old ? (data?.asOf ?? null) : undefined} />
@@ -423,18 +437,47 @@ interface StateProps {
   checkCode: string | null
   accountLoading: boolean
   accountFailed: boolean
+  /** The account or the plan answered, so the Mac was reached. */
+  answered: boolean
+}
+
+/**
+ * The card after a halt was taken and before a status says so. It stands in place of everything the state card would say:
+ * no plan, no refusal, no outage and no "nothing to do" comes before it.
+ */
+function HaltTaken({ unread, failure, answered, onRetry }: { unread: boolean; failure?: GatewayError | null; answered: boolean; onRetry?(): void }) {
+  return (
+    <section className="phome__state pcard" data-state="unknown" data-testid="home-status" data-says="halt" tabIndex={-1} aria-label="할 일">
+      <div className="phome__head" role="status">
+        <span className="phome__glyph" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
+            {GLYPH.unknown}
+          </svg>
+        </span>
+        <div className="phome__head-text">
+          <span className="phome__title">정지 요청은 받아들여졌습니다.</span>{' '}
+          <span className="phome__detail">{unread ? '상태를 다시 읽지 못했습니다.' : '상태를 읽는 중입니다.'}</span>
+        </div>
+      </div>
+      {failure ? (
+        <div className="phome__unread" data-testid="home-unread">
+          <ReadFailure error={failure} failed="status" answered={answered} onRetry={onRetry} titled={false} />
+        </div>
+      ) : onRetry ? (
+        <SlowRetry onRetry={onRetry} />
+      ) : null}
+    </section>
+  )
 }
 
 /** The card that says what there is to do. A halt is in the danger colours, with its own word and icon. */
-function StateCard({ status, account, values, plan, reload, unread, held, reading, onRetry, skipError, now, onOpenPlan, checkCode, accountLoading, accountFailed }: StateProps) {
+function StateCard({ answered, status, account, values, plan, reload, unread, held, reading, onRetry, skipError, now, onOpenPlan, checkCode, accountLoading, accountFailed }: StateProps) {
   const current = plan.status === 'ready' ? plan.data : null
   const state = homeState(status, plan.status === 'ready' ? plan.data : undefined)
   // A status or a plan that was not read again cannot say what there is to do. A halt that was read stays said.
   const doubt = Boolean(unread.status ?? unread.plan)
   const failure = unread.status ?? unread.plan ?? unread.account
   const failedRead = unread.status ? 'status' : unread.plan ? 'plan' : 'account'
-  // With an account or a plan read again, the Mac was reached: only the status is out.
-  const answered = (account !== null && !unread.account) || (plan.status === 'ready' && !unread.plan)
   // The service on the Mac is down only when the status read itself is out, and nothing else answered.
   const down = outage(unread.status) && !answered && !status.halted
   // Weights that are not known cannot say that all is well.

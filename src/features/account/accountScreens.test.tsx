@@ -217,7 +217,8 @@ describe('Error codes read the same on every screen', () => {
   it.each(['network', 'bad_response', 'RATE_LIMITED', 'ORIGIN_MISMATCH', SIGNATURE_REJECTED, 'INTERNAL'])('%s', (code) => {
     const error = new GatewayError(500, code)
     const html = renderToString(<ErrorBox error={error} />)
-    expect(html).toContain(errorText(error).replace(/'/g, '&#x27;'))
+    // The words, whatever marks them up (what is in brackets stays on one line).
+    expect(html.replace(/<[^>]+>/g, '')).toContain(errorText(error).replace(/'/g, '&#x27;'))
   })
 })
 

@@ -6,7 +6,7 @@
 //
 // Keep it mounted and switch `open`: a sheet removed while open cannot give the focus back.
 
-import { useEffect, useId, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { showSheet, useSheetDialog } from './useSheetDialog'
 
 interface Props {
@@ -18,10 +18,24 @@ interface Props {
   /** Class names for a dialog that keeps its own look from 768. */
   className?: string
   closeClassName?: string
+  /** A screen inside the sheet: a back button at the top left. */
+  onBack?(): void
+  /** A request that cannot be taken back is running: the back and close buttons say they wait. `onClose` must refuse. */
+  locked?: boolean
 }
 
-export function Sheet({ open, onClose, title, children, testId, className = 'settings', closeClassName = 'btn btn--strong settings__close' }: Props) {
-  const { node, props } = useSheetDialog(open, onClose)
+export function Sheet({ open, onClose, title, children, testId, className = 'settings', closeClassName = 'btn btn--strong settings__close', onBack, locked }: Props) {
+  const wanted = useRef(open)
+  wanted.current = open
+  // A second Escape closes a dialog whatever its owner answered: one that should still be open is shown again.
+  const { node, props } = useSheetDialog(open, () => {
+    onClose()
+    const dialog = node.current
+    if (dialog && !dialog.open)
+      window.setTimeout(() => {
+        if (wanted.current && dialog.isConnected && !dialog.open) showSheet(dialog)
+      })
+  })
   const titleId = useId()
 
   useEffect(() => {
@@ -38,8 +52,14 @@ export function Sheet({ open, onClose, title, children, testId, className = 'set
         <h2 className="settings__title" id={titleId} data-sheet-handle="">
           {title}
         </h2>
+        {onBack ? (
+          <button type="button" className="settings__back" onClick={onBack} aria-disabled={locked || undefined}>
+            <span aria-hidden="true">‹</span>
+            <span className="visually-hidden">뒤로</span>
+          </button>
+        ) : null}
         {children}
-        <button type="button" className={closeClassName} onClick={onClose}>
+        <button type="button" className={closeClassName} onClick={onClose} aria-disabled={locked || undefined}>
           닫기
         </button>
       </div>

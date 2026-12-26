@@ -5,8 +5,11 @@
 // Not React: `session.tsx` hands this to the screens through context, and the tests drive it with the memory adapter.
 
 import { GatewayError, httpGateway, type Gateway, type Status } from './gateway'
-import { markAsked, nextOrdinal } from './reads'
+import { markAsked, nextOrdinal, statusRead } from './reads'
 import { sessionOver } from './sessionEnd'
+
+/** How long an answer may take before the screen offers a way on: a fetch has no time limit and may never answer. */
+export const SLOW_MS = 8_000
 
 export type Phase =
   | { kind: 'checking' }
@@ -111,6 +114,7 @@ export function createGatewaySession(adapter: Gateway, onPhase: (phase: Phase) =
       if (kind !== 'authed') epoch += 1
       lastStatus = markAsked(status, sent)
       emit({ kind: 'authed', status })
+      statusRead(sent, status)
     } catch (error) {
       if (mine !== readSeq) return
       if (error instanceof GatewayError && error.status === 401) {
@@ -127,6 +131,7 @@ export function createGatewaySession(adapter: Gateway, onPhase: (phase: Phase) =
         if (options?.keep && kind === 'authed' && lastStatus) emit({ kind: 'authed', status: lastStatus, unread: failure })
         else emit({ kind: 'error', error: failure })
       }
+      statusRead(sent, null)
     }
   }
 

@@ -5,6 +5,7 @@
 import { useState } from 'react'
 import type { Contribution, Gateway, Plan } from '../../api/gateway'
 import { HelpTip } from '../../components/HelpTip'
+import { useFlight } from '../../phone/useFlight'
 import { RESUME_ON_MAC } from './haltMessage'
 import { calculateContribution, skipPlan } from './accountActions'
 import { BLOCKED_TITLE, blockedText, checkCodeOf } from './blocked'
@@ -26,9 +27,13 @@ export function RebalanceScreen() {
   // Why there is no plan is in the last check's log row (#190).
   const check = useResource((signal, gw) => gw.getLog({ kind: 'CHECK' }, signal), [session.status.ledger.headSeq])
   const now = useNow()
+  // A halt the gateway took and the status on the screen does not have yet: nothing is to be placed from then on.
+  const { halt } = useFlight()
+  const taken = status.halted ? null : halt
+  const halted = status.halted || taken !== null
   const shown = plan.state.status === 'ready' ? plan.state.data : null
   const held = session.reading || plan.reading
-  const placing = shown ? placingOf(shown, { halted: status.halted, doubt: session.unread !== null || plan.unread !== null, held }, now) : null
+  const placing = shown ? placingOf(shown, { halted, doubt: session.unread !== null || plan.unread !== null, held }, now) : null
 
   // What a read takes away here hands the focus to the title, unless a part of the screen knows better (`ManualGuide`).
   const kept = useFocusKept('[data-testid="rebalance-title"]')
@@ -39,6 +44,7 @@ export function RebalanceScreen() {
         리밸런스
       </h1>
       {status.halted ? <HaltedNote planShown={shown !== null} /> : null}
+      {taken ? <HaltTakenNote unread={taken.unread} reading={session.reading} onRetry={() => void session.refresh()} /> : null}
       {plan.unread ? <PlanUnread error={plan.unread} onRetry={plan.reload} /> : null}
       {held && plan.state.status === 'ready' ? (
         <div data-testid="rebalance-reading">
@@ -69,7 +75,7 @@ export function RebalanceScreen() {
         }
         side={
           <>
-            {shown && placing ? <PlanSide gateway={gateway} plan={shown} placing={placing} halted={status.halted} unread={plan.unread !== null} onChanged={plan.reload} /> : null}
+            {shown && placing ? <PlanSide gateway={gateway} plan={shown} placing={placing} halted={halted} unread={plan.unread !== null} onChanged={plan.reload} /> : null}
             <ContributionForm gateway={gateway} />
           </>
         }
@@ -105,6 +111,25 @@ export function HaltedNote({ planShown }: { planShown: boolean }) {
   return (
     <div className="acct-notice acct-notice--stop" data-testid="rebalance-halted">
       정지 중입니다. {planShown ? '화면에 보이는 계획은 정지 전에 나온 것으로 참고용입니다. ' : ''}{RESUME_ON_MAC}
+    </div>
+  )
+}
+
+/**
+ * A halt taken and not read back, said first. It has the retry: the notice for a status that was not read again gives way
+ * to it (AccountScreen).
+ */
+function HaltTakenNote({ unread, reading, onRetry }: { unread: boolean; reading: boolean; onRetry(): void }) {
+  return (
+    <div className="acct-notice" data-testid="rebalance-halt-taken" data-says="halt" role="status" tabIndex={-1}>
+      <p>정지 요청은 받아들여졌습니다. {unread ? '상태를 다시 읽지 못했습니다.' : '상태를 읽는 중입니다.'}</p>
+      {unread && !reading ? (
+        <button type="button" className="btn" onClick={onRetry} data-testid="halt-reread">
+          다시 시도
+        </button>
+      ) : (
+        <SlowRetry onRetry={onRetry} />
+      )}
     </div>
   )
 }

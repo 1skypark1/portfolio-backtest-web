@@ -160,8 +160,9 @@
 @container app (min-width: 768px) {
   .shell {
     --lead: 0px;
-    /* 76, and as wide as the longest tab name when the reader's text is larger. */
-    grid-template: "nav view" minmax(0, 1fr) / minmax(76px, max-content) minmax(0, 1fr);
+    /* 76, and as wide as the longest tab name when the reader's text is larger.
+       "warn": what is said about a request that is still open (src/phone/RequestLines), empty as a rule. */
+    grid-template: "nav warn" auto "nav view" minmax(0, 1fr) / minmax(76px, max-content) minmax(0, 1fr);
   }
 
   .nav {

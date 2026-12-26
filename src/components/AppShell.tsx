@@ -9,6 +9,7 @@ import type { ShareRequest } from '../state/store'
 import { LockedScreen, Nav, TABS, type TabId } from './shell/Nav'
 import { watchKeyboardClose } from './shell/scrollReset'
 import { SettingsDialog } from './shell/SettingsDialog'
+import { SettingsData } from '../phone/settingsData'
 import { BREAKPOINTS, useAppWidth } from './shell/useAppWidth'
 import '../phone/kit.css'
 import { PhoneHead } from '../phone/PhoneHead'
@@ -19,6 +20,7 @@ import { PhoneLabFuture } from '../phone/PhoneLabFuture'
 import { PhoneLabPast } from '../phone/PhoneLabPast'
 import { PhoneMarket } from '../phone/PhoneMarket'
 import { WarningLine } from '../phone/WarningLine'
+import { RequestLines } from '../phone/RequestLines'
 import type { LabPortfolios } from '../state/types'
 import { initialTab, openTab, useRouter } from '../router/router'
 import { defaultTab, isAccountTab } from '../router/tabs'
@@ -67,12 +69,18 @@ export function AppShell() {
 
   return (
     <div className="app" ref={appRef} data-testid="app" data-phone={phone}>
+      {/* The phone's 내 메뉴 shows the settings in its own sheet. */}
+      <SettingsData.Provider value={load?.status === 'ready' ? load.data : null}>
       <div className="shell">
         <Nav tab={tab} onSelect={select} onOpenSettings={() => setSettingsOpen(true)} phone={phone} />
-        {/* The phone's home, which `#/rebalance` also opens, says the warnings itself. */}
-        {phone && tab !== 'home' && tab !== 'rebalance' ? <WarningLine onOpenHome={openHome} /> : null}
-        {phone ? <PhoneHead tab={tab} /> : null}
-        {phone && !isAccountTab(tab) && !current.locked ? <TabMenu tab={tab} onOpenTab={select} onOpenSettings={() => setSettingsOpen(true)} /> : null}
+        <div className="shell__warn">
+          {/* The phone's home, which `#/rebalance` also opens, says the warnings itself. */}
+          {phone && tab !== 'home' && tab !== 'rebalance' ? <WarningLine onOpenHome={openHome} /> : null}
+          {/* A halt that hangs or failed is said on every tab, at every width. */}
+          <RequestLines />
+        </div>
+        {phone ? <PhoneHead tab={tab} onBack={() => select('home')} /> : null}
+        {phone && !isAccountTab(tab) && !current.locked ? <TabMenu tab={tab} onOpenTab={select} /> : null}
         <main className="view" ref={view}>
           {/* The lab stays mounted behind another tab, so coming back finds the panel, chart and zoom as they were. */}
           <div className="view__pane" hidden={tab !== 'lab'}>
@@ -84,13 +92,14 @@ export function AppShell() {
             </div>
           ) : null}
           {marketOpen ? <PhoneMarket phone={phone} state={marketLoad} /> : null}
-          {isAccountTab(tab) && !current.locked ? <PhoneHome phone={phone} tab={tab} onOpenTab={select} onOpenSettings={() => setSettingsOpen(true)} /> : null}
+          {isAccountTab(tab) && !current.locked ? <PhoneHome phone={phone} tab={tab} onOpenTab={select} /> : null}
           {current.locked ? <LockedScreen tab={current} /> : null}
         </main>
         <p className="visually-hidden" role="status">
           {announcement}
         </p>
       </div>
+      </SettingsData.Provider>
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} data={load?.status === 'ready' ? load.data : null} />
     </div>
   )

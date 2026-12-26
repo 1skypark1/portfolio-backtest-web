@@ -6,9 +6,9 @@
     height: 0;
   }
 
-  /* Without a session, and on the log, the row takes its own height so nothing is drawn under the buttons. */
-  .phhead[data-signed='false'],
-  .phhead[data-log='true'] {
+  /* Without a session the row takes its own height, so that nothing is drawn under the button. The log has the frame's
+     head over it. */
+  .phhead[data-signed='false']:not([data-log='true']) {
     height: 44px;
     margin-bottom: var(--space-2);
   }
@@ -37,31 +37,47 @@
     }
   }
 
-  .phhead__back {
-    min-height: 44px;
-    min-width: 64px;
-    padding: 0 var(--space-3);
-    border: 0;
-    border-radius: 9px;
-    background: none;
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  /* The menu button sits over the top right corner when the row above has no height of its own. */
   .phhead__notice {
     margin: 0 0 var(--space-2);
-    padding-right: 52px;
   }
 
-  .phmenu__unavailable {
+  /* The halt question and what is known of a halt on its way share one place; the room of both is kept, so that the
+     button under them does not move. */
+  .phmenu__swap {
     display: grid;
+  }
+
+  .phmenu__swap > p {
+    grid-area: 1 / 1;
+    margin: 0;
+  }
+
+  .phmenu__swap > [aria-hidden='true'] {
+    visibility: hidden;
+  }
+
+  /* The sheet's screen: the list, or what took its place. */
+  .phmenu__unavailable,
+  .phmenu__screen,
+  .phmenu__body,
+  .phmenu__target,
+  .phmenu-contribution,
+  .phmenu__change {
+    display: grid;
+    align-content: start;
     gap: var(--gap);
+    min-width: 0;
+  }
+
+  .phmenu__body[hidden] {
+    display: none;
   }
 
   .phmenu__card {
+    display: grid;
+    gap: var(--gap);
     min-width: 0;
-    padding: var(--space-3) 18px;
+    padding: var(--pad);
     border-radius: var(--radius-plate);
     background: var(--panel);
   }
@@ -75,6 +91,10 @@
     font-weight: 400;
   }
 
+  .phmenu .plist__row {
+    min-height: 52px;
+  }
+
   .phmenu [data-testid='phone-menu-halt'] .plist__title {
     color: var(--danger);
   }
@@ -84,17 +104,28 @@
   }
 
   .phmenu__card.phmenu__halted {
+    gap: 4px;
     background: var(--danger-wash);
   }
 
   .phmenu__halted-title {
     color: var(--danger);
+    font-weight: 700;
   }
 
+  .phmenu__reasons {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* The code beside its words, for a person who reports it. */
   .phmenu__halted code {
     background: none;
     padding: 0;
-    color: inherit;
+    color: var(--ink-2);
+    font-size: var(--t-cap);
+    overflow-wrap: anywhere;
   }
 
   .phmenu__halted:focus-visible {
@@ -102,8 +133,8 @@
     outline-offset: 2px;
   }
 
-  .phmenu__halted-title + p,
-  .phmenu__halted p {
+  .phmenu__halted p,
+  .phmenu__reasons {
     font-size: var(--text-sm);
   }
 
@@ -124,8 +155,8 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0 var(--space-3);
-    min-height: 56px;
-    margin: 0 18px;
+    min-height: 52px;
+    margin: 0 var(--pad);
     padding: 0;
     border: 0;
     border-bottom: 0.5px solid var(--rule);
@@ -164,38 +195,247 @@
     min-height: 44px;
   }
 
-  .phmenu__halted-title {
-    font-weight: 700;
+  .phmenu__card p {
+    word-break: keep-all;
+    overflow-wrap: anywhere;
   }
 
-  .phmenu__target {
-    display: grid;
-    gap: var(--space-3);
-    min-width: 0;
+  /* A label and its value that do not fit one line in large text take two. */
+  .phmenu__card .acct-facts > div {
+    flex-wrap: wrap;
   }
 
-  /* The sheet already carries the title; the form's own card frame and heading would repeat it. */
-  .phmenu-contribution .acct-card {
-    padding: 0;
+  .phmenu__card .acct-facts dd {
+    margin-left: auto;
+  }
+
+  /* A button that waits for an answer keeps the focus and says so by its look. */
+  .phmenu .pbtn[aria-disabled='true'] {
+    opacity: 0.45;
+  }
+
+  /* No box in the menu has an outline: a card is its wash. */
+  .phmenu :is(.acct-notice, .acct-error) {
     border: 0;
-    background: none;
+    border-radius: var(--radius-plate);
+  }
+
+  .phmenu__state,
+  .phmenu__accepted {
+    display: grid;
+    gap: var(--gap);
+  }
+
+  .phmenu .pstate p {
+    margin: 0;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+
+  .phmenu__label {
+    font-size: var(--t-sub);
+    color: var(--ink-2);
+  }
+
+  /* The target in force and the one waiting read as tables of the same columns. */
+  .phmenu__table {
+    container-type: inline-size;
+  }
+
+  .phmenu__table table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+    table-layout: auto;
+  }
+
+  .phmenu__table th,
+  .phmenu__table td {
+    padding: 6px 0;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .phmenu__table tr > :first-child {
+    text-align: left;
+  }
+
+  .phmenu__table tr > * + * {
+    padding-left: var(--space-2);
+  }
+
+  .phmenu__table thead th {
+    font-size: var(--t-cap);
+    font-weight: 400;
+    color: var(--ink-2);
+  }
+
+  .phmenu__table tbody th {
+    font-weight: 600;
+  }
+
+  .phmenu__table tbody tr {
+    border-top: 0.5px solid var(--rule);
+  }
+
+  .phmenu__table p {
+    margin-top: 6px;
+  }
+
+  /* Text too large for three columns: the range takes its own line under the symbol and the weight. */
+  @container (max-width: 15em) {
+    .phmenu__table tr {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      column-gap: var(--space-2);
+    }
+
+    .phmenu__table tr > :last-child {
+      grid-column: 1 / -1;
+      padding: 0 0 6px;
+    }
+  }
+
+  /* The proposal: the sheet's own scroller and padding serve, each symbol is a card. */
+  .phmenu__change .acct-dialog__in {
+    display: grid;
+    gap: var(--gap);
+    padding: 0;
+    overflow: visible;
+  }
+
+  .phmenu__change .acct-dialog__in > * {
+    margin: 0;
+  }
+
+  .phmenu__change .acct-target-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px;
+    padding: var(--pad);
+    border: 0;
+    border-radius: var(--r-card);
+    background: var(--panel);
+  }
+
+  .phmenu__change .acct-target-row .acct-input__el--left {
+    text-align: left;
+  }
+
+  /* A round button of its own, not a mark beside the field. */
+  .phmenu__change .acct-target-row .btn.acct-btn--icon {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    margin-bottom: 3px;
+    border-radius: 50%;
+    background: var(--fill);
+    color: var(--ink);
+  }
+
+  /* The range is a row of the card that plainly opens its two fields, and it is the card's last line: no room under it. */
+  .phmenu__change .acct-target-row {
+    padding-bottom: 4px;
+  }
+
+  .phmenu__change .acct-target-limits {
+    border-top: 0.5px solid var(--rule);
+  }
+
+  .phmenu__change .acct-target-limits summary {
+    list-style: none;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-height: 48px;
+    color: var(--ink);
+  }
+
+  .phmenu__change .acct-target-limits summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .phmenu__change .acct-target-limits summary::after {
+    content: '';
+    flex: none;
+    width: 8px;
+    height: 8px;
+    margin-right: 4px;
+    border-right: 2px solid var(--ink-2);
+    border-bottom: 2px solid var(--ink-2);
+    transform: rotate(45deg);
+  }
+
+  .phmenu__change .acct-target-limits[open] summary::after {
+    transform: rotate(-135deg);
+  }
+
+  .phmenu__change .acct-target-limits[open] {
+    padding-bottom: var(--space-2);
+  }
+
+  .phmenu__change .acct-actions--end > .btn {
+    flex: 1 1 auto;
+  }
+
+  .phmenu__discard {
+    text-align: center;
+  }
+
+  /* The sheet already carries the title; the form's own heading would repeat it. */
+  .phmenu-contribution .acct-card {
+    position: relative;
+    display: grid;
+    gap: var(--gap);
+    padding: var(--pad);
+    border: 0;
+    border-radius: var(--radius-plate);
+    background: var(--panel);
+    box-shadow: none;
+  }
+
+  .phmenu-contribution .acct-card > * {
+    margin: 0;
   }
 
   .phmenu-contribution .acct-card__title {
     display: none;
   }
 
-  .phmenu-contribution .acct-card {
-    box-shadow: none;
-  }
-
-  /* What is left of that heading is its "?". */
+  /* What is left of that heading is its "?", beside the first line. */
   .phmenu-contribution .acct-card__head {
-    justify-content: flex-end;
+    position: absolute;
+    top: var(--pad);
+    right: var(--pad);
     margin: 0;
     border: 0;
     padding: 0;
   }
+
+  /* A choice of the settings takes the width of its card. */
+  .phmenu__screen .segmented {
+    width: 100%;
+  }
+
+  /* ---------------------------------------------------------------- the log */
+
+  /* Each event: what kind of it, when, then what happened. */
+  .acct-log__row {
+    gap: 4px;
+  }
+
+  .acct-log__kind {
+    padding: 2px 8px;
+    border-radius: 8px;
+    background: var(--fill);
+    font-size: var(--t-cap);
+  }
+
+  .acct-log__head .acct-muted {
+    font-size: var(--t-cap);
+  }
+
+  .acct-log__row p.acct-value {
+    font-weight: 600;
+  }
+
 }
 
 /* Off, the button that turns it on is drawn as a switch. On, there is nothing to press: the app has no way to turn it off. */

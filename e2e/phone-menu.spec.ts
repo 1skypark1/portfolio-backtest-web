@@ -1,7 +1,7 @@
 // 내 메뉴 on a phone (#159): the log, the target, the extra funds, the notification, the settings, the ledger, halting and
 // signing out. Fake gateway (synthetic examples) only.
 
-import type { Page, Route } from '@playwright/test'
+import type { Locator, Page, Route } from '@playwright/test'
 import { callsTo, freshGateway, useGateway, type FakeGateway, withSell } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
 import { examples } from './fixtures/account/examples.mjs'
@@ -35,19 +35,53 @@ test('holds everything, and closing gives the focus back to the button that open
   expect(await focused(page)).toBe('phone-menu-open')
 })
 
-test('each sheet on the menu gives the focus back to its row', async ({ page }) => {
+const SCREENS = [['target', 'target-sheet', '목표 비중'], ['contribution', 'contribution-sheet', '추가 자금 계산'], ['halt', 'halt-sheet', '주문 정지'], ['settings', 'menu-settings-screen', '설정'], ['ledger', 'ledger-sheet', '장부']] as const
+const back = (page: Page) => menu(page).getByRole('button', { name: '뒤로', exact: true })
+const closeButton = (page: Page) => menu(page).getByRole('button', { name: '닫기', exact: true })
+const title = (page: Page) => menu(page).locator('.settings__title')
+
+test('a screen takes the place of the list in the same sheet, and back returns to the row that was pressed', async ({ page }) => {
   await open(page, freshGateway())
   await openMenu(page)
-  for (const [id, sheet] of [['target', 'target-sheet'], ['contribution', 'contribution-sheet'], ['halt', 'halt-sheet'], ['settings', 'settings'], ['ledger', 'ledger-sheet']] as const) {
+  await expect(back(page)).toHaveCount(0)
+  for (const [id, screen, name] of SCREENS) {
     await row(page, `phone-menu-${id}`).focus()
     await page.keyboard.press('Enter')
-    await expect(page.getByTestId(sheet)).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(page.getByTestId(sheet)).toBeHidden()
-    expect(await focused(page), id).toBe(`phone-menu-${id}`)
-    await expect(menu(page)).toBeVisible()
+    await expect(page.getByTestId(screen)).toBeVisible()
+    await expect(title(page)).toHaveText(name)
+    await expect(title(page)).toBeFocused()
+    await expect(closeButton(page)).toBeVisible()
+    await expect(page.locator('dialog[open]')).toHaveCount(1)
+    await expect(page.getByTestId('phone-menu-logout')).toHaveCount(0)
+    await back(page).click()
+    await expect(page.getByTestId(screen)).toHaveCount(0)
+    await expect.poll(() => focused(page), { message: id }).toBe(`phone-menu-${id}`)
+    await expect(title(page)).toHaveText('내 메뉴')
   }
 })
+
+for (const [name, leave] of [
+  ['Escape', (page: Page) => page.keyboard.press('Escape')],
+  ['닫기', (page: Page) => closeButton(page).click()],
+  ['pulling down', async (page: Page) => {
+    const box = (await title(page).boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 120, { steps: 4 })
+    await page.mouse.up()
+  }],
+] as const) {
+  test(`${name} closes the whole sheet from a screen, and the focus goes to the menu button`, async ({ page }) => {
+    await open(page, freshGateway())
+    await openMenu(page)
+    await row(page, 'phone-menu-ledger').click()
+    await leave(page)
+    await expect(menu(page)).toBeHidden()
+    await expect.poll(() => focused(page)).toBe('phone-menu-open')
+    await openMenu(page)
+    await expect(title(page)).toHaveText('내 메뉴')
+  })
+}
 
 test('the notification is a switch only while it is off; once on it says so, with how to turn it off behind "?"', async ({ page }) => {
   await page.addInitScript(() => {
@@ -114,15 +148,15 @@ test('halting asks once more, says what stays and where it resumes, and then sho
   const sheet = page.getByTestId('halt-sheet')
   await expect(sheet).toContainText('이미 낸 주문은 토스에 그대로 남습니다')
   await expect(sheet).toContainText('재개는 Mac에서만')
-  await sheet.getByRole('button', { name: '닫기', exact: true }).click()
+  await back(page).click()
   expect(callsTo(gw, 'POST', '/api/v1/halt')).toHaveLength(0)
-  expect(await focused(page)).toBe('phone-menu-halt')
+  await expect.poll(() => focused(page)).toBe('phone-menu-halt')
   await row(page, 'phone-menu-halt').click()
   await page.getByTestId('halt-confirm').click()
   await expect(sheet).toBeHidden()
   const halted = page.getByTestId('menu-halted')
   await expect(halted).toContainText('정지한 쪽: 폰')
-  await expect(halted).toContainText('OWNER_HALT')
+  await expect(halted).toContainText('폰이나 Mac에서 정지함')
   await expect.poll(() => focused(page)).toBe('menu-halted')
   await expect(page.getByTestId('phone-menu-halt')).toHaveCount(0)
   expect(callsTo(gw, 'POST', '/api/v1/halt')).toHaveLength(1)
@@ -149,7 +183,9 @@ test('a halt that fails says so and stays in the question', async ({ page }) => 
   await openMenu(page)
   await row(page, 'phone-menu-halt').click()
   await page.getByTestId('halt-confirm').click()
-  await expect(page.getByTestId('halt-sheet').getByTestId('action-error')).toBeVisible()
+  await expect(menu(page).getByTestId('halt-failed')).toBeVisible()
+  await expect(page.getByTestId('halt-sheet')).toBeVisible()
+  await expect(page.getByTestId('halt-confirm')).toHaveText('지금 정지')
 })
 
 test('a waiting target change is on the home, and is cancelled or kept from its sheet', async ({ page }) => {
@@ -173,7 +209,7 @@ test('a waiting target change is on the home, and is cancelled or kept from its 
   expect(callsTo(gw, 'DELETE', '/api/v1/target/pending')).toHaveLength(1)
 })
 
-test('the target window opens from the sheet and closes back to its button, and names where to cancel', async ({ page }) => {
+test('the target change is a screen with back and close, goes back to its button, and names where to cancel', async ({ page }) => {
   await open(page, freshGateway())
   await openMenu(page)
   await row(page, 'phone-menu-target').click()
@@ -182,9 +218,13 @@ test('the target window opens from the sheet and closes back to its button, and 
   await dialog.getByRole('button', { name: '목표 변경 설명' }).click()
   await expect(page.locator('.tip__pop')).toContainText('내 메뉴 › 목표 비중에서 취소')
   await page.keyboard.press('Escape')
-  await dialog.getByRole('button', { name: '닫기', exact: true }).click()
-  await expect(dialog).toBeHidden()
-  expect(await focused(page)).toBe('target-open')
+  await expect(title(page)).toHaveText('목표 변경')
+  await expect(closeButton(page)).toBeVisible()
+  await expect(dialog.getByRole('button', { name: '닫기', exact: true })).toHaveCount(0)
+  await back(page).click()
+  await expect(dialog).toHaveCount(0)
+  await expect.poll(() => focused(page)).toBe('target-open')
+  await expect(title(page)).toHaveText('목표 비중')
 })
 
 test('signing out leaves the login screen, the menu with the settings, and the focus on its button', async ({ page }) => {
@@ -224,12 +264,20 @@ for (const width of [320, 390, 402]) {
     await openMenu(page)
     expect(await overflowOffenders(page), 'menu').toEqual([])
     expect(await small(), 'menu').toEqual([])
-    for (const [id, sheet] of [['target', 'target-sheet'], ['contribution', 'contribution-sheet'], ['halt', 'halt-sheet'], ['ledger', 'ledger-sheet']] as const) {
+    for (const [id, screen] of SCREENS) {
       await row(page, `phone-menu-${id}`).click()
-      await expect(page.getByTestId(sheet)).toBeVisible()
+      await expect(page.getByTestId(screen)).toBeVisible()
+      if (id === 'target') await expect(page.getByTestId('target-pending')).toBeVisible()
       expect(await overflowOffenders(page), id).toEqual([])
       expect(await small(), id).toEqual([])
-      await page.keyboard.press('Escape')
+      if (id === 'target') {
+        await page.getByTestId('target-open').click()
+        await expect(page.getByTestId('target-symbol').first()).toBeVisible()
+        expect(await overflowOffenders(page), 'change').toEqual([])
+        expect(await small(), 'change').toEqual([])
+        await back(page).click()
+      }
+      await back(page).click()
     }
   })
 }
@@ -326,23 +374,24 @@ for (const [name, answer, says] of [
   })
 }
 
-test('a halt that was accepted while the status cannot be read closes the menu and says so', async ({ page }) => {
+test('a halt that was accepted while the status cannot be read is said after the menu is closed too', async ({ page }) => {
   const gw = freshGateway()
   await open(page, gw)
   await openMenu(page)
   await row(page, 'phone-menu-halt').click()
   gw.force.set('GET /api/v1/status', { status: 500 })
   await page.getByTestId('halt-confirm').click()
-  await expect(page.getByTestId('halt-accepted')).toContainText('정지 요청은 받아들여졌습니다')
-  await expect(menu(page)).toBeHidden()
-  await expect(page.getByTestId('halt-sheet')).toHaveCount(0)
-  await expect(page.getByTestId('gateway-error')).toBeVisible()
-  await expect.poll(() => focused(page)).toBe('retry')
-  gw.force.clear()
-  await page.keyboard.press('Enter')
-  await expect(page.getByTestId('home-status')).toContainText('주문 정지됨')
-  await expect(page.getByTestId('halt-accepted')).toHaveCount(0)
+  await expect(page.getByTestId('halt-sheet')).toContainText('정지 요청은 받아들여졌습니다. 상태를 다시 읽지 못했습니다')
+  await closeButton(page).click()
   await expect.poll(() => focused(page)).toBe('phone-menu-open')
+  const card = page.getByTestId('home-status')
+  await expect(card).toContainText('정지 요청은 받아들여졌습니다.')
+  await expect(card).not.toContainText('할 일 없음')
+  gw.force.clear()
+  await card.getByTestId('retry').focus()
+  await page.keyboard.press('Enter')
+  await expect(card).toContainText('주문 정지됨')
+  await expect(page.getByTestId('halt-accepted')).toHaveCount(0)
 })
 
 const warning = (page: Page) => page.getByTestId('phone-warning')
@@ -412,9 +461,10 @@ for (const width of [320, 390, 402]) {
     await row(page, 'phone-menu-halt').click()
     gw.force.set('GET /api/v1/status', { status: 500 })
     await page.getByTestId('halt-confirm').click()
-    await expect(page.getByTestId('halt-accepted')).toBeVisible()
+    await expect(page.getByTestId('accepted-retry')).toBeVisible()
     expect(await overflowOffenders(page), 'accepted halt').toEqual([])
-    expect(await retrySize(), 'accepted halt').toEqual([true, true])
+    const again = await page.getByTestId('accepted-retry').evaluate((el) => [el.getBoundingClientRect().height >= 43.5, el.getBoundingClientRect().width >= 43.5])
+    expect(again, 'accepted halt').toEqual([true, true])
   })
 }
 
@@ -461,27 +511,22 @@ test('a tapped notification closes a menu with nothing on it, and a return alone
   await expect.poll(() => focused(page)).toBe('phone-menu-open')
 })
 
-for (const [id, sheet] of [
-  ['target', 'target-sheet'],
-  ['contribution', 'contribution-sheet'],
-  ['halt', 'halt-sheet'],
-  ['settings', 'settings'],
-] as const) {
-  test(`a tapped notification leaves the ${id} sheet on the menu alone`, async ({ page }) => {
+for (const [id, screen] of SCREENS) {
+  test(`a tapped notification leaves the ${id} screen of the menu alone`, async ({ page }) => {
     const gw = freshGateway()
     await open(page, gw)
     await openMenu(page)
     await row(page, `phone-menu-${id}`).click()
-    await expect(page.getByTestId(sheet)).toBeVisible()
+    await expect(page.getByTestId(screen)).toBeVisible()
     const before = callsTo(gw, 'GET', '/api/v1/account').length
     await tapped(page)
     await expect.poll(() => callsTo(gw, 'GET', '/api/v1/account').length).toBeGreaterThan(before)
-    await expect(page.getByTestId(sheet)).toBeVisible()
+    await expect(page.getByTestId(screen)).toBeVisible()
     await expect(menu(page)).toBeVisible()
   })
 }
 
-test('a cancel that was accepted while the status cannot be read says so', async ({ page }) => {
+test('a cancel that was accepted while the status cannot be read says so and keeps the sheet', async ({ page }) => {
   const gw = freshGateway()
   await open(page, gw)
   await openMenu(page)
@@ -490,16 +535,17 @@ test('a cancel that was accepted while the status cannot be read says so', async
   await page.waitForTimeout(100)
   gw.force.set('GET /api/v1/status', { status: 500 })
   await page.getByTestId('target-cancel-confirm').click()
-  await expect(page.getByTestId('cancel-accepted')).toContainText('목표 변경 취소 요청은 받아들여졌습니다')
-  await expect(menu(page)).toBeHidden()
-  await expect(page.getByTestId('target-sheet')).toHaveCount(0)
-  await expect.poll(() => focused(page)).toBe('retry')
+  await expect(menu(page).getByTestId('cancel-accepted')).toContainText('목표 변경 취소 요청은 받아들여졌습니다')
+  await expect(page.getByTestId('target-sheet')).toBeVisible()
+  await expect.poll(() => focused(page)).toBe('target-open')
   expect(callsTo(gw, 'DELETE', '/api/v1/target/pending')).toHaveLength(1)
-  gw.force.clear()
-  await page.keyboard.press('Enter')
-  await expect(page.getByTestId('home-total')).toBeVisible()
-  await expect(page.getByTestId('cancel-accepted')).toHaveCount(0)
+  await closeButton(page).click()
   await expect.poll(() => focused(page)).toBe('phone-menu-open')
+  await expect(page.getByTestId('cancel-accepted')).toBeInViewport()
+  gw.force.clear()
+  await comeBack(page)
+  await expect(page.getByTestId('cancel-accepted')).toHaveCount(0)
+  await expect(page.getByTestId('home-total')).toBeVisible()
 })
 
 for (const width of [320, 390, 402]) {
@@ -547,21 +593,248 @@ for (const width of [320, 390, 402]) {
   })
 }
 
-test('a sheet on the menu opened right after another closed is not closed by that one reporting late', async ({ page }) => {
+test('a form with unsaved input asks before it is thrown away', async ({ page }) => {
   await open(page, freshGateway())
   await openMenu(page)
-  await row(page, 'phone-menu-halt').click()
-  await expect(page.getByTestId('halt-sheet')).toBeVisible()
-  // The dialog reports its close in a later task; the next row is pressed before that, as a quick second tap would.
-  const closedFirst = await page.evaluate(async () => {
-    const dialog = document.querySelector<HTMLDialogElement>('[data-testid="halt-sheet"]')!
-    dialog.querySelector<HTMLElement>('.settings__close')!.click()
-    for (let i = 0; i < 50 && dialog.open; i += 1) await Promise.resolve()
-    const closed = !dialog.open
-    document.querySelector<HTMLElement>('[data-testid="phone-menu-contribution"] button')!.click()
-    return closed
-  })
-  expect(closedFirst, 'the first sheet had closed before the second tap').toBe(true)
-  await page.evaluate(() => new Promise((done) => setTimeout(done, 200)))
-  await expect(page.getByTestId('contribution-sheet')).toBeVisible()
+  await row(page, 'phone-menu-contribution').click()
+  await page.getByTestId('contribution-usd').fill('12')
+  for (const leave of [() => back(page).click(), () => closeButton(page).click(), () => page.keyboard.press('Escape')]) {
+    await leave()
+    await expect(page.getByTestId('discard')).toContainText('버릴까요')
+    await expect(page.getByTestId('discard-keep')).toBeFocused()
+    await page.getByTestId('discard-keep').click()
+    await expect(page.getByTestId('contribution-usd')).toHaveValue('12')
+  }
+  // Escape again while asking answers nothing: only the two buttons do.
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('discard')).toBeVisible()
+  await page.getByTestId('discard-keep').click()
+  await expect(page.getByTestId('contribution-usd')).toHaveValue('12')
+  await back(page).click()
+  await page.getByTestId('discard-confirm').click()
+  await expect.poll(() => focused(page)).toBe('phone-menu-contribution')
+  await row(page, 'phone-menu-contribution').click()
+  await expect(page.getByTestId('contribution-usd')).toHaveValue('')
+  // Nothing typed, or an answer on the screen: nothing to ask.
+  await page.getByTestId('contribution-usd').fill('12')
+  await page.getByTestId('contribution-submit').click()
+  await expect(page.getByTestId('contribution-result')).toBeVisible()
+  await closeButton(page).click()
+  await expect(menu(page)).toBeHidden()
 })
+
+test('a changed target asks before it is thrown away, an unchanged one does not', async ({ page }) => {
+  const gw = freshGateway()
+  await open(page, gw)
+  await openMenu(page)
+  await row(page, 'phone-menu-target').click()
+  await page.getByTestId('target-open').click()
+  await expect(page.getByTestId('target-symbol').first()).toHaveValue(/./)
+  await back(page).click()
+  await expect(page.getByTestId('discard')).toHaveCount(0)
+  await page.getByTestId('target-open').click()
+  await page.getByTestId('target-weight').first().fill('55')
+  await closeButton(page).click()
+  await expect(page.getByTestId('discard')).toBeVisible()
+  await page.getByTestId('discard-keep').click()
+  await expect(page.getByTestId('target-weight').first()).toHaveValue('55')
+  await back(page).click()
+  await page.getByTestId('discard-confirm').click()
+  await expect.poll(() => focused(page)).toBe('target-open')
+  expect(callsTo(gw, 'POST', '/api/v1/target')).toHaveLength(0)
+})
+
+test('a new answer of the target outweighs an older status that still says a change waits (#168)', async ({ page }) => {
+  const gw = freshGateway()
+  await open(page, gw)
+  await openMenu(page)
+  gw.target = { ...gw.target, pending: null }
+  await row(page, 'phone-menu-target').click()
+  await expect(page.getByTestId('target-summary')).toHaveCount(1)
+  await expect(page.getByTestId('target-pending')).toHaveCount(0)
+})
+
+test('the halted card says the reason in words, without the code', async ({ page }) => {
+  const gw = freshGateway()
+  setHalted(gw)
+  await open(page, gw)
+  await openMenu(page)
+  await expect(page.getByTestId('menu-halted')).toContainText('폰이나 Mac에서 정지함')
+  await expect(page.getByTestId('menu-halted')).not.toContainText('OWNER_HALT')
+})
+
+/** Holds the answers of one call until all are let go; from then on the call answers as usual. */
+async function hold(page: Page, pattern: string, method: string) {
+  const waiting: (() => void)[] = []
+  let held = true
+  await page.route(pattern, async (route) => {
+    if (route.request().method() !== method) return route.fallback()
+    if (held) await new Promise<void>((resolve) => waiting.push(resolve))
+    await route.fallback()
+  })
+  const all = (): void => {
+    held = false
+    waiting.forEach((release) => release())
+  }
+  return { count: () => waiting.length, all }
+}
+
+test('while a halt is being sent the question takes no second press, and the sheet can be left', async ({ page }) => {
+  const gw = freshGateway()
+  await open(page, gw)
+  const halts = await hold(page, '**/api/v1/halt', 'POST')
+  await openMenu(page)
+  await row(page, 'phone-menu-halt').click()
+  await page.getByTestId('halt-confirm').click()
+  await expect.poll(halts.count).toBe(1)
+  await expect(page.getByTestId('halt-confirm')).toHaveAttribute('aria-disabled', 'true')
+  await page.getByTestId('halt-confirm').click({ force: true })
+  await page.getByTestId('halt-confirm').click({ force: true })
+  expect(halts.count()).toBe(1)
+  await page.keyboard.press('Escape')
+  await expect(menu(page)).toBeHidden()
+  await expect.poll(() => focused(page)).toBe('phone-menu-open')
+  halts.all()
+  await openMenu(page)
+  await expect(page.getByTestId('menu-halted')).toBeVisible()
+})
+
+test('a status that answers after the settings were opened changes neither the screen nor the focus', async ({ page }) => {
+  const gw = freshGateway()
+  await useGateway(page, gw)
+  const reads = await hold(page, '**/api/v1/status', 'GET')
+  await page.goto('/#/market')
+  await openMenu(page)
+  await expect(menu(page)).toContainText('상태를 읽는 중')
+  await row(page, 'phone-menu-settings').click()
+  const theme = menu(page).getByRole('radio', { name: '다크' })
+  await theme.check()
+  await theme.focus()
+  await expect.poll(reads.count).toBeGreaterThan(0)
+  reads.all()
+  await page.waitForTimeout(300)
+  await expect(title(page)).toHaveText('설정')
+  await expect(theme).toBeFocused()
+  await expect(theme).toBeChecked()
+  await back(page).click()
+  await expect(row(page, 'phone-menu-halt')).toBeVisible()
+  await expect.poll(() => focused(page)).toBe('phone-menu-settings')
+})
+
+test('the focus on a row of the unread menu stays on that row when the status arrives', async ({ page }) => {
+  const gw = freshGateway()
+  await useGateway(page, gw)
+  const reads = await hold(page, '**/api/v1/status', 'GET')
+  await page.goto('/#/market')
+  await openMenu(page)
+  await row(page, 'phone-menu-settings').focus()
+  await expect.poll(reads.count).toBeGreaterThan(0)
+  reads.all()
+  await expect(row(page, 'phone-menu-halt')).toBeVisible()
+  await expect.poll(() => focused(page)).toBe('phone-menu-settings')
+})
+
+test('an accepted halt is still said on the home after the tab changes, until a status read answers', async ({ page }) => {
+  const gw = freshGateway()
+  await open(page, gw, '#/market')
+  await openMenu(page)
+  await row(page, 'phone-menu-halt').click()
+  gw.force.set('GET /api/v1/status', { status: 500 })
+  await page.getByTestId('halt-confirm').click()
+  await expect(page.getByTestId('halt-sheet')).toContainText('정지 요청은 받아들여졌습니다')
+  await closeButton(page).click()
+  await warning(page).click()
+  await expect(page.getByTestId('gateway-error')).toBeVisible()
+  await expect(page.getByTestId('halt-accepted')).toContainText('정지 요청은 받아들여졌습니다')
+  gw.force.clear()
+  await page.getByTestId('retry').click()
+  await expect(page.getByTestId('home-status')).toContainText('주문 정지됨')
+  await expect(page.getByTestId('halt-accepted')).toHaveCount(0)
+})
+
+test('a status read sent before an accepted halt never replaces it', async ({ page }) => {
+  const gw = freshGateway()
+  await useGateway(page, gw)
+  await page.goto('/#/market')
+  const halts = await hold(page, '**/api/v1/halt', 'POST')
+  await openMenu(page)
+  await row(page, 'phone-menu-halt').click()
+  await page.getByTestId('halt-confirm').click()
+  await expect.poll(halts.count).toBe(1)
+  // Home by the address while the halt runs; its first read is held with the answer from before the halt.
+  const before = structuredClone(gw.status)
+  let releaseOld = () => {}
+  const old = new Promise<void>((resolve) => (releaseOld = resolve))
+  let reads = 0
+  await page.route('**/api/v1/status', async (route) => {
+    reads += 1
+    if (reads > 1) return route.fallback()
+    await old
+    await route.fulfill({ json: before })
+  })
+  await page.evaluate(() => void (window.location.hash = '#/rebalance'))
+  await page.evaluate(() => void (window.location.hash = '#/'))
+  await expect.poll(() => reads).toBeGreaterThan(0)
+  halts.all()
+  await expect(page.getByTestId('home-status')).toContainText('주문 정지됨')
+  releaseOld()
+  await page.waitForTimeout(300)
+  await expect(page.getByTestId('home-status')).toContainText('주문 정지됨')
+})
+
+test('a halt that fails after the screen was left is said where the owner is', async ({ page }) => {
+  const gw = freshGateway()
+  await open(page, gw, '#/market')
+  const halts = await hold(page, '**/api/v1/halt', 'POST')
+  gw.force.set('POST /api/v1/halt', { status: 500 })
+  await openMenu(page)
+  await row(page, 'phone-menu-halt').click()
+  await page.getByTestId('halt-confirm').click()
+  await expect.poll(halts.count).toBe(1)
+  await page.evaluate(() => void (window.location.hash = '#/'))
+  await expect(menu(page)).toBeHidden()
+  halts.all()
+  await expect(page.getByTestId('halt-failed')).toContainText('주문 정지 요청이 실패했습니다')
+  await page.getByTestId('halt-failed').getByRole('button', { name: '확인' }).click()
+  await expect(page.getByTestId('halt-failed')).toHaveCount(0)
+})
+
+// What a second press in the same place hits after a change of screen is never halt, log out or delete.
+const DANGEROUS = '[data-testid="phone-menu-halt"], [data-testid="phone-menu-logout"], [data-testid="halt-confirm"], [data-testid="target-cancel-confirm"], [aria-label$=" 빼기"]'
+
+async function pressTwiceSafe(page: Page, press: Locator, then: Locator, label: string) {
+  await press.scrollIntoViewIfNeeded()
+  const box = (await press.boundingBox())!
+  // The whole width of what was pressed: a finger does not land on the same pixel.
+  const points = [0.05, 0.5, 0.95].map((at) => ({ x: box.x + box.width * at, y: box.y + box.height / 2 }))
+  await press.click()
+  await expect(then).toBeVisible()
+  await page.waitForTimeout(400)
+  const hit = await page.evaluate(([list, selector]) => (list as { x: number; y: number }[]).map(({ x, y }) => document.elementFromPoint(x, y)?.closest(selector as string)?.outerHTML.slice(0, 80) ?? null), [points, DANGEROUS] as const)
+  expect(hit, label).toEqual([null, null, null])
+}
+
+for (const [width, scale] of [[390, 100], [320, 100], [390, 200]] as const) {
+  test(`a second press in the same place is never a dangerous button, at ${width} and ${scale}% text`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    const gw = freshGateway()
+    await open(page, gw)
+    await page.addStyleTag({ content: `:root { font-size: ${scale}% }` })
+    await openMenu(page)
+    for (const [id, screen] of SCREENS) {
+      await pressTwiceSafe(page, row(page, `phone-menu-${id}`), page.getByTestId(screen), `list to ${id}`)
+      await pressTwiceSafe(page, back(page), page.getByTestId('menu-list'), `${id} back`)
+    }
+    await row(page, 'phone-menu-target').click()
+    await pressTwiceSafe(page, page.getByTestId('target-cancel'), page.getByTestId('target-keep'), 'cancel asked')
+    await pressTwiceSafe(page, page.getByTestId('target-keep'), page.getByTestId('target-cancel'), 'kept')
+    await pressTwiceSafe(page, page.getByTestId('target-open'), page.getByTestId('target-symbol').first(), 'to change')
+    await pressTwiceSafe(page, back(page), page.getByTestId('target-open'), 'change back')
+    await page.getByTestId('target-cancel').click()
+    await pressTwiceSafe(page, page.getByTestId('target-cancel-confirm'), page.getByTestId('target-open'), 'cancelled')
+    await back(page).click()
+    await row(page, 'phone-menu-halt').click()
+    await pressTwiceSafe(page, page.getByTestId('halt-confirm'), page.getByTestId('menu-halted'), 'halted')
+  })
+}

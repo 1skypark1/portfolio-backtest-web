@@ -11,16 +11,17 @@ import type { AccountTabId } from '../router/tabs'
 import { checkCodeOf } from '../features/account/blocked'
 import { PhoneHomeView } from './PhoneHomeView'
 import { OPEN_TABS_TEXT, PlainScreen, ReadFailure } from './PhoneHomeError'
-import { MENU_CLOSED, PhoneMenu } from './PhoneMenu'
+import { MENU_BUTTON, MENU_CLOSED, PhoneMenu } from './PhoneMenu'
+import { KnownHaltCard } from './KnownHalt'
+import { useFlight } from './useFlight'
 import { useKept } from './useKept'
-import { ACCEPTED, useMenuSession } from './useMenuSession'
+import { useMenuSession } from './useMenuSession'
 import { noteWarnings } from './warnings'
 import './home.css'
 
 interface Props {
   tab: AccountTabId
   onOpenTab(tab: AccountTabId): void
-  onOpenSettings(): void
   phone: boolean
 }
 
@@ -29,34 +30,30 @@ export function PhoneHome({ phone, ...props }: Props) {
   return <PhoneAccount {...props} />
 }
 
-function PhoneAccount({ tab, onOpenTab, onOpenSettings }: Omit<Props, 'phone'>) {
+function PhoneAccount({ tab, onOpenTab }: Omit<Props, 'phone'>) {
   const log = tab === 'log'
   // Counts the reads nothing was pressed for: the home reads again when it moves.
   const [round, setRound] = useState(0)
   // The home keeps its session through a failed read; the log screen shows the error, as it does from 768.
-  const { phase, check, value, menu, setMenu, notice, onHalted, onCancelled, unavailable } = useMenuSession(tab, {
+  const { phase, check, value, menu, setMenu, unavailable } = useMenuSession(tab, {
     keep: !log,
     retry: '[data-testid="retry"]',
     onReturn: () => setRound((n) => n + 1),
   })
 
-  // Moving between the home and the log takes the focused control away: it goes to the way back.
+  // Moving between the home and the log takes the focused control away: it goes to the log's title, or back to the menu
+  // button.
   const wasLog = useRef(log)
   useEffect(() => {
     if (wasLog.current === log) return
     wasLog.current = log
     setMenu(MENU_CLOSED)
-    requestAnimationFrame(() => document.querySelector<HTMLElement>(log ? '[data-testid="log-back"]' : '[data-testid="phone-menu-open"]')?.focus())
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(log ? '.phead h1' : MENU_BUTTON)?.focus())
   }, [log, setMenu])
 
   const header = (
     <>
       <div className="phhead" data-signed={value !== null} data-log={log}>
-        {log && value ? (
-          <button type="button" className="phhead__back" data-testid="log-back" onClick={() => onOpenTab('home')}>
-            <span aria-hidden="true">‹</span> 홈
-          </button>
-        ) : null}
         <PhoneMenu
           state={menu}
           onState={setMenu}
@@ -66,16 +63,8 @@ function PhoneAccount({ tab, onOpenTab, onOpenSettings }: Omit<Props, 'phone'>) 
             setMenu(MENU_CLOSED)
             onOpenTab('log')
           }}
-          onOpenSettings={onOpenSettings}
-          onHalted={onHalted}
-          onCancelled={onCancelled}
         />
       </div>
-      {notice ? (
-        <p className="acct-notice phhead__notice" role="status" data-testid={`${notice}-accepted`}>
-          {ACCEPTED[notice]} 요청은 받아들여졌습니다. 상태를 다시 읽지 못했습니다.
-        </p>
-      ) : null}
       {/* The home says this on its card; the log's ledger card and the menu would pass for current without it. */}
       {log && value?.unread ? (
         <p className="acct-notice phhead__notice" role="status" data-testid="status-unread">
@@ -96,6 +85,8 @@ function PhoneAccount({ tab, onOpenTab, onOpenSettings }: Omit<Props, 'phone'>) 
       screens={{
         checking: (retry) => (
           <PlainScreen title={log ? '기록' : '홈'}>
+            {/* The log has the warning line above it, which says it. */}
+            {log ? null : <KnownHaltCard />}
             <div className="pcard">
               <p className="acct-muted" role="status">
                 로그인 상태를 확인하는 중입니다.
@@ -106,6 +97,7 @@ function PhoneAccount({ tab, onOpenTab, onOpenSettings }: Omit<Props, 'phone'>) 
         ),
         error: (error, retry) => (
           <PlainScreen title={log ? '기록' : '홈'}>
+            {log ? null : <KnownHaltCard />}
             <div className="pcard pcard--warn">
               <ReadFailure error={error} failed="status" onRetry={retry} glyph />
             </div>
@@ -115,7 +107,7 @@ function PhoneAccount({ tab, onOpenTab, onOpenSettings }: Omit<Props, 'phone'>) 
         open: '시장, 백테스트, 전망은 로그인 없이도 볼 수 있습니다.',
       }}
       content={
-        log ? <LogScreen /> : <Home round={`${tab}:${round}`} onOpenTarget={() => setMenu({ menu: false, sub: 'target' })} onOpenMenu={() => setMenu({ menu: true, sub: null })} />
+        log ? <LogScreen phone /> : <Home round={`${tab}:${round}`} onOpenTarget={() => setMenu({ menu: false, sub: 'target' })} onOpenMenu={() => setMenu({ menu: true, sub: null })} />
       }
     />
   )
@@ -123,6 +115,9 @@ function PhoneAccount({ tab, onOpenTab, onOpenSettings }: Omit<Props, 'phone'>) 
 
 function Home({ round, onOpenTarget, onOpenMenu }: { round: string; onOpenTarget(): void; onOpenMenu(): void }) {
   const { status, unread, reading, gateway, refresh } = useSession()
+  // Until a status read sent after an accepted cancel is in, the waiting change on the screen is from before it.
+  const { cancel } = useFlight()
+  const waiting = cancel ? null : status.targetPending
   const account = useKept(
     (signal, gw) => gw.getAccount(signal),
     round,
@@ -137,7 +132,7 @@ function Home({ round, onOpenTarget, onOpenMenu }: { round: string; onOpenTarget
   const check = useKept((signal, gw) => gw.getLog({ kind: 'CHECK' }, signal), round)
   return (
     <PhoneHomeView
-      status={status}
+      status={{ ...status, targetPending: waiting }}
       account={account.state}
       plan={plan.state}
       checkCode={check.state.status === 'ready' && !check.unread ? checkCodeOf(check.state.data) : null}

@@ -696,3 +696,8 @@
   font-weight: 600;
   color: var(--status-warning);
 }
+
+/* A time that does not fit breaks away from its label, never at its colon. */
+.acct-when {
+  white-space: nowrap;
+}
