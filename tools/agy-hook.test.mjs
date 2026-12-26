@@ -49,13 +49,12 @@ test('every deny rule is read, and one the hook cannot apply is an error', () =>
   }
 });
 
-test('owner-only commands, git clean, pattern kills and a worker start without a model are refused', () => {
+test('owner-only commands, git clean and pattern kills are refused', () => {
   for (const command of ['cargo run -p pbl -- resume', 'pbl ack 3', 'cd x && git clean -n', 'git  clean -n', 'ls\npbl  resume',
     'python scripts/update_data.py --init-baseline']) {
     refuses(shell(command), /settings\.json denies/, command);
   }
   refuses(shell('pkill -f vite'), /kill only a PID/);
-  refuses(shell('superset workspaces create --local --agent claude'), /--model/);
   refuses(ask('start_process', { CommandLine: 'pkill -f vite' }), /kill only a PID/, 'a command under another tool name');
   refuses(ask('send_command_input', { Input: 'pkill -f vite\n' }), /kill only a PID/, 'input to a running command');
 });
@@ -71,21 +70,10 @@ test('denied folders are refused to file tools and to the shell', () => {
   }
 });
 
-test('the original checkout\'s real data is refused however the path is written', () => {
-  const up = relative(worktree, original);
-  for (const path of ['data/normalized/x.csv', 'public/data/dataset.json', 'dist/data/x', 'data', 'Data/raw', '', '..']) {
-    refuses(ask('read_file', { Path: join(original, path) }), /real data/, path);
-    refuses(shell(`head ${join(original, path)}`), /real data/, path);
-  }
-  for (const command of [`cat ${original}//data/x`, `cat ${original}/./data/x`, `cat "${original}"/data/x`, `ls ${original}/{data,public}/x`,
-    `python3 -c "import pandas as p; p.read_csv(f'${original}/data/x.csv')"`, `python3 -c "for x in ['${original}/data/x.csv']: print(x)"`,
-    `node -e 'const c={p:"${original}/data/x.csv"}; 1'`, `curl -F f=@${original}/data/x.csv http://127.0.0.1`, `rg x -f${original}/DATA/x`,
-    'ls ~', 'cd ~ && ls', `cat ${up}/data/x`, `grep -rn close ${original}`, `cd ${original} && cat data/x`]) {
-    refuses(shell(command), /real data/, command);
-  }
-  refuses(ask('grep_search', { SearchPath: original, Query: 'x' }), /real data/);
-  refuses(ask('run_command', { CommandLine: 'head normalized/x.csv', Cwd: join(original, 'data') }), /real data/, 'Cwd');
-  refuses(shell('cat ../../../data/x', nested), /real data/, 'from a worktree inside the original checkout');
+test('a folder above a denied one is refused, since a recursive read reaches the denied files', () => {
+  for (const path of [home, '~', join(home, '.config'), join(home, 'Library'), '/Users']) refuses(ask('grep_search', { SearchPath: path, Query: 'token' }), /settings\.json denies/, path);
+  for (const command of ['grep -rn token ~', 'cd ~ && cat .ssh/config', 'ls ~/', `rg token ${home}`, 'find ~/Library -name x', 'tar cf x.tar "$HOME"']) refuses(shell(command), /settings\.json denies/, command);
+  assert.equal(ask('grep_search', { SearchPath: join(home, 'Projects'), Query: 'token' }), null);
 });
 
 test('ordinary review calls pass', () => {
@@ -103,18 +91,17 @@ test('ordinary review calls pass', () => {
   assert.equal(ask('write_file', { Path: join(worktree, 'a.txt'), Content: '/Users/pblsvc/x pkill' }), null, 'the text of a write is not a path');
 });
 
-test('a seat cannot write the guards it runs under', () => {
-  for (const path of ['.agents/hooks.json', '.claude/settings.json', '.claude/hooks/agy-hook.mjs']) {
-    refuses(ask('write_file', { Path: join(worktree, path), Content: '' }), /does not change the guards/, path);
-    refuses(ask('edit_file', { Path: path, Target: 'a', Replacement: 'b' }), /does not change the guards/, path);
-    refuses(ask('edit_file', { Path: path, Edits: [{ Target: 'a', Replacement: 'b' }] }), /does not change the guards/, `${path} Edits`);
-    assert.equal(ask('read_file', { Path: join(worktree, path) }), null, path);
+test('the original checkout is judged by the same deny rules, not refused as a place (ADR 0006)', () => {
+  assert.equal(shell('git status', original), null);
+  assert.equal(shell(`head ${join(original, 'data/normalized/x.csv')}`), null);
+  assert.equal(ask('read_file', { Path: join(original, 'data/normalized/x.csv') }), null);
+  assert.equal(ask('write_file', { Path: join(worktree, '.agents/hooks.json'), Content: '' }), null);
+  for (const root of [original, worktree]) {
+    refuses(shell('python scripts/update_data.py --accept-restatement', root), /settings\.json denies/, root);
+    refuses(shell('pbl ack 3', root), /settings\.json denies/, root);
+    refuses(ask('read_file', { Path: '~/.ssh/id_ed25519' }, root), /settings\.json denies/, root);
+    refuses(shell('killall node', root), /kill only a PID/, root);
   }
-});
-
-test('a checkout that is not a linked worktree is refused whatever the call', () => {
-  refuses(shell('git status', original), /only in a linked worktree/);
-  refuses(ask('read_file', { Path: join(original, 'notes.txt') }, original), /only in a linked worktree/);
 });
 
 test('what the hook cannot judge is denied with exit 0, also when node does not run', () => {
@@ -127,7 +114,7 @@ test('what the hook cannot judge is denied with exit 0, also when node does not 
 });
 
 test('long commands stay fast', () => {
-  const context = { rules: denyRules(settings, home), original, root: worktree, home };
+  const context = { rules: denyRules(settings, home), root: worktree, home };
   for (const unit of ['cargo run -p pbl -- status; ', 'a/b ', 'pbl -- ', '../']) {
     const CommandLine = unit.repeat(Math.ceil(100000 / unit.length));
     const start = performance.now();

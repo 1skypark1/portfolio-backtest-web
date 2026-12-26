@@ -566,45 +566,35 @@ test('post-check-data-status: shellcheck is clean', () => {
   assert.equal(sc.status, 0, sc.stdout + sc.stderr)
 })
 
-test('docs/harness/ci.md lists the required checks, the status and the repository settings', () => {
+test('docs/harness/ci.md lists the checks, the status and the repository settings', () => {
   const doc = read('../docs/harness/ci.md')
-  for (const name of requiredChecks) assert.ok(doc.includes(`\`${name}\``), `ci.md does not name the required check ${name}`)
+  for (const name of requiredChecks) assert.ok(doc.includes(`\`${name}\``), `ci.md does not name the check ${name}`)
   for (const word of ['check-data', 'ops/post-check-data-status.sh', 'check:data', 'lock-owner-issues', 'Require actions to be pinned']) {
     assert.ok(doc.includes(word), `ci.md does not mention ${word}`)
   }
   // The settings the workflows rely on, one line each.
-  for (const setting of [/Require approval for all outside collaborators/i, /Read repository contents and packages permissions/i, /Allow auto-merge/i, /Require status checks to pass/i]) {
+  for (const setting of [/Require approval for all outside collaborators/i, /Read repository contents and packages permissions/i, /Allow auto-merge/i, /Block force pushes/i, /Require status checks to pass/i]) {
     assert.match(doc, setting)
   }
 })
 
-test('the merge procedure waits, reads every required check and the data-gate status, and merges the pinned head, without auto-merge', () => {
-  // GitHub refuses auto-merge on this repository's account (#102).
-  for (const path of ['../docs/harness/ci.md', '../docs/harness/worker-brief.md']) {
-    const doc = read(path)
-    assert.doesNotMatch(doc, /--auto\b|--disable-auto/, path)
-    const results = /gh pr checks (?:<N> )?--required --json name,bucket --jq '([^']+)'/
-    const steps = [/gh pr checks (?:<N> )?--required --watch/, results, /gh api "repos\/\{owner\}\/\{repo\}\/commits\/[^"]+\/statuses" --jq '[^']*"data-gate"/, /gh pr merge (?:<N> )?--merge --match-head-commit /]
-    const at = steps.map((step) => doc.search(step))
-    assert.ok(at.every((i) => i >= 0), `${path}: a step is missing (${at})`)
-    assert.deepEqual(at, [...at].sort((a, b) => a - b), `${path}: the steps are out of order`)
-
-    // The watch exited 0 on #101 with macos not passed, so the documented filter decides: true only when all four passed.
-    const verdict = (checks) => {
-      const r = spawnSync('jq', ['-r', results.exec(doc)[1]], { input: JSON.stringify(checks), encoding: 'utf8' })
-      assert.equal(r.status, 0, r.stderr)
-      return r.stdout.trim()
-    }
-    const passed = requiredChecks.map((name) => ({ name, bucket: 'pass' }))
-    assert.equal(verdict(passed), 'true', path)
-    assert.equal(verdict([...passed].reverse()), 'true', `${path}: in any order`)
-    for (const name of requiredChecks) {
-      assert.equal(verdict(passed.filter((c) => c.name !== name)), 'false', `${path}: ${name} is missing`)
-      for (const bucket of ['fail', 'cancel', 'pending', 'skipping']) {
-        assert.equal(verdict(passed.map((c) => (c.name === name ? { name, bucket } : c))), 'false', `${path}: ${name} is ${bucket}`)
-        assert.equal(verdict([...passed, { name, bucket }]), 'false', `${path}: a second ${name} is ${bucket}`)
-      }
-    }
-    assert.equal(verdict([]), 'false', path)
+test('the documented check of an outside pull request is true only when all four checks passed', () => {
+  const filter = /gh pr checks <N> --json name,bucket --jq '([^']+)'/.exec(read('../docs/harness/ci.md'))[1]
+  const verdict = (checks) => {
+    const r = spawnSync('jq', ['-r', filter], { input: JSON.stringify(checks), encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stderr)
+    return r.stdout.trim()
   }
+  const passed = requiredChecks.map((name) => ({ name, bucket: 'pass' }))
+  assert.equal(verdict([...passed].reverse()), 'true')
+  // The job that posts the status can have an old failure from before check-data was posted (#101).
+  assert.equal(verdict([...passed, { name: 'data-gate-run', bucket: 'fail' }]), 'true')
+  for (const name of requiredChecks) {
+    assert.equal(verdict(passed.filter((c) => c.name !== name)), 'false', `${name} is missing`)
+    for (const bucket of ['fail', 'cancel', 'pending', 'skipping']) {
+      assert.equal(verdict(passed.map((c) => (c.name === name ? { name, bucket } : c))), 'false', `${name} is ${bucket}`)
+      assert.equal(verdict([...passed, { name, bucket }]), 'false', `a second ${name} is ${bucket}`)
+    }
+  }
+  assert.equal(verdict([]), 'false')
 })

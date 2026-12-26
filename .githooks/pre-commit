@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Refuses a commit on develop or main (friction log F34). Work is committed on its own branch; develop moves only by a
-# pull request on GitHub (the original checkout just fast-forwards to it), and main only by fast-forward to a release
+# Refuses a commit on develop or main (friction log F34). Work is committed on its own branch; develop moves only by
+# ops/land.sh (the original checkout just fast-forwards to it), and main only by fast-forward to a release
 # (docs/harness/process.md "브랜치"). Enabled together with the pre-push hook (docs/harness/process.md "구현 세션의 병합").
 set -euo pipefail
 
 current="$(git branch --show-current)"
 if [ "$current" = develop ] || [ "$current" = main ]; then
-  echo "pre-commit: commit on your own branch; develop changes only through a pull request (docs/harness/process.md)" >&2
+  echo "pre-commit: commit on your own branch and land it with ops/land.sh (docs/harness/process.md)" >&2
   exit 1
 fi

@@ -2,7 +2,8 @@
 # (ADR 0003, #78, #80; docs/harness/ci.md).
 #
 # This workflow posts a commit status named `data-gate` on the pull request's head commit, and THAT status is the
-# required check, not a check run. A pull request runs its own copy of ci.yml and can add a job named `data-gate` there,
+# one to read before merging (docs/harness/ci.md), not a check run. A pull request runs its own copy of ci.yml and can
+# add a job named `data-gate` there,
 # but GitHub requires every check run and every commit status of a required name to pass ("If a check and a commit
 # status have the same name, both must pass when that name is required": docs.github.com, Troubleshooting required
 # status checks), so a fake check run cannot stand in for the status this workflow posts. The job's own name differs from

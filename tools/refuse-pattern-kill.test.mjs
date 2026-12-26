@@ -89,8 +89,6 @@ test('the hook process prints a PreToolUse deny on every platform, nothing to al
 test('settings.json registers it for Bash, and the harness command runs it', () => {
   const settings = JSON.parse(readFileSync(new URL('../.claude/settings.json', import.meta.url), 'utf8'));
   const bashEntry = settings.hooks.PreToolUse.find((entry) => entry.matcher === 'Bash');
-  const commands = bashEntry.hooks.map((h) => h.command);
-  assert.ok(commands.some((c) => c.includes('require-model-effort.mjs')), 'the model/effort hook is in the same entry');
   const kill = bashEntry.hooks.find((h) => h.command.includes('refuse-pattern-kill.mjs'));
   assert.ok(kill, 'the kill hook is registered for Bash');
   const r = spawnSync(kill.command, { shell: true, input: JSON.stringify(bash('killall node')), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: root } });
