@@ -819,7 +819,8 @@ type Mode = 'run' | 'hold' | 'fail'
 
 /**
  * Puts the two workers under the test's hand, before the page is opened: what is asked of the forecast or of the search of
- * the ages is answered, kept back until released, or fails as a worker that stopped does.
+ * the ages is answered, kept back until released, or fails as a worker that stopped does. It stops only once it is up:
+ * a worker that never started is no failure, the client then computes in the page (src/engine-client/client.ts).
  */
 async function workers(page: Page, start: { forecast?: Mode; search?: Mode } = {}): Promise<(change: { forecast?: Mode; search?: Mode }) => Promise<void>> {
   await page.addInitScript((from) => {
@@ -827,9 +828,10 @@ async function workers(page: Page, start: { forecast?: Mode; search?: Mode } = {
     const post = Worker.prototype.postMessage as (this: Worker, ...args: unknown[]) => void
     const modes: Record<Kind, string> = { forecast: 'run', search: 'run', ...from }
     const held: { kind: Kind; worker: Worker; args: unknown[] }[] = []
+    const up = new WeakMap<Worker, Promise<void>>()
     const send = (kind: Kind, worker: Worker, args: unknown[]) => {
       if (modes[kind] === 'hold') held.push({ kind, worker, args })
-      else if (modes[kind] === 'fail') setTimeout(() => worker.dispatchEvent(new ErrorEvent('error', { message: 'stopped', cancelable: true })), 0)
+      else if (modes[kind] === 'fail') void up.get(worker)!.then(() => setTimeout(() => worker.dispatchEvent(new ErrorEvent('error', { message: 'stopped', cancelable: true })), 0))
       else post.apply(worker, args)
     }
     Object.assign(window, {
@@ -839,6 +841,8 @@ async function workers(page: Page, start: { forecast?: Mode; search?: Mode } = {
       },
     })
     Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+      // The first message goes out as the worker is made, before it can have said that it is ready.
+      if (!up.has(this)) up.set(this, new Promise((resolve) => this.addEventListener('message', () => resolve(), { once: true })))
       const message = args[0] as { type?: string; options?: { retirementSearch?: boolean } }
       if (message.type !== 'forecast') return post.apply(this, args)
       send(message.options?.retirementSearch ? 'search' : 'forecast', this, args)
@@ -958,9 +962,8 @@ for (const [stopped, stop] of [
 ] as const) {
   test(`says it could not compute, not that it is still looking, when ${stopped} before the search answered`, async ({ page }) => {
     await gateway(page)
-    const set = await workers(page)
+    const set = await workers(page, { search: 'hold' })
     await page.goto('/#/forecast')
-    await set({ search: 'hold' })
     await expect(success(page)).toContainText('%', { timeout: 30_000 })
     await expect(page.getByTestId('forecast-earliest')).toHaveText('찾는 중')
     await stop(page, set)
