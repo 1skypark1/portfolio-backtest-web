@@ -314,6 +314,8 @@ function moves(w: World, bounds: Bounds): [string, (trail: () => string) => Worl
  * Two worlds with the same key behave the same from here on. A version counts only by which others it equals and which
  * are newer (0 is "nothing saved"; a new one is newer than all), so the key numbers the versions something still names, in
  * their order, and keeps of the history only those. A version that nothing names can never be named again.
+ * This holds while planSync.ts asks of a version only whether it is 0, equal to another or newer than it. Code that
+ * reckons with the numbers themselves (base + 1) needs them back in the key.
  */
 function keyOf(w: World): string {
   const { form: f, generation: _, seq: __, note, wipes, op, base, other, locked, pending, ...client } = w.client

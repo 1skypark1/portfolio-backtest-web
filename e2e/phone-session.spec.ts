@@ -256,9 +256,11 @@ for (const [how, ask] of [
       held += 1
     })
     await page.goto('/#/market')
+    await expect.poll(() => held).toBe(1)
+    // Opening the menu asks again by itself: that read must hang too, or it would answer in place of the one under test.
     await menuButton(page).click()
     await expect(page.getByTestId('phone-menu')).toContainText('상태를 읽는 중입니다.')
-    await expect.poll(() => held).toBeGreaterThan(0)
+    await expect.poll(() => held).toBe(2)
     hanging = false
     await ask(page)
     await expect(row(page, 'phone-menu-halt')).toBeVisible()
