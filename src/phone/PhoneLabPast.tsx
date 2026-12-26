@@ -2,7 +2,7 @@
 // panel that leaves the chart on screen; the conditions, the portfolios and the evidence are in sheets. It draws from the
 // same store and run as the lab of the wide screens (LabTab keeps both mounted), and from 768 that lab is drawn unchanged.
 
-import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, useCallback, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, useCallback, type RefObject, useId } from 'react'
 import { LabTab, type LabScreenProps } from '../components/LabTab'
 import { ResultChart } from '../components/Dashboard'
 import { PeriodControls } from '../components/PeriodControls'
@@ -172,7 +172,7 @@ function PastScreen({ data, update }: LabScreenProps) {
         <Conditions draft={draft} />
       </Sheet>
       <Sheet open={open === 'picker'} onClose={() => setOpen(null)} title="구성 고르기" testId="phone-picker">
-        <Picker activeId={draft?.id ?? null} onDone={() => setOpen(null)} />
+        <Picker activeId={draft?.id ?? null} open={open === 'picker'} onDone={() => setOpen(null)} />
       </Sheet>
       <Sheet open={open === 'evidence'} onClose={() => setOpen(null)} title="실제 ETF 기록" testId="phone-evidence">
         {open === 'evidence' && shown.kind === 'result' ? <AssetEvidence result={shown.result} conversion={shown.conversion} /> : null}
@@ -459,15 +459,30 @@ function Conditions({ draft }: { draft: PortfolioDraft | null }) {
 }
 
 /** A preset never replaces a portfolio: what was built on a wide screen stays, and the preset is added beside it. */
-function Picker({ activeId, onDone }: { activeId: string | null; onDone(): void }) {
+function Picker({ activeId, open, onDone }: { activeId: string | null; open: boolean; onDone(): void }) {
   const { state, dispatch } = useStore()
   const { portfolios, customPresets } = state
   const full = portfolios.length >= MAX_PORTFOLIOS
   const box = useRef<HTMLDivElement>(null)
-  // As on a wide screen it goes at once. The pressed button leaves with its row: the focus goes to the portfolio that
-  // took its place, or the one before it, or to the presets when none is left.
+  // A removed portfolio cannot be brought back, and here one press is easy to make by mistake: the row asks once more.
+  // (A wide screen removes at once, as before.) Another row's button moves the question; closing the sheet drops it.
+  const [asking, setAsking] = useState<string | null>(null)
+  if (!open && asking !== null) setAsking(null)
+  const question = useId()
+  const focusOn = (selector: string): void => void requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(selector)?.focus())
+  const ask = (id: string): void => {
+    setAsking(id)
+    focusOn('[data-testid="pick-keep"]')
+  }
+  const keep = (at: number): void => {
+    setAsking(null)
+    focusOn(`[data-testid="pick-delete"][data-at="${at}"]`)
+  }
+  // The pressed button leaves with its row: the focus goes to the portfolio that took its place, or the one before it, or
+  // to the presets when none is left.
   const remove = (id: string, at: number): void => {
     dispatch({ type: 'removePortfolio', id })
+    setAsking(null)
     requestAnimationFrame(() => {
       const rows = box.current?.querySelectorAll<HTMLButtonElement>('[data-testid="phone-pick-portfolio"] .plist__row')
       const next = rows && rows.length > 0 ? rows[Math.min(at, rows.length - 1)] : box.current?.querySelector<HTMLButtonElement>('[data-testid="phone-pick-preset"] button')
@@ -499,10 +514,22 @@ function Picker({ activeId, onDone }: { activeId: string | null; onDone(): void 
                   dispatch({ type: 'setActive', id: p.id })
                   onDone()
                 }}
+                detail={asking === p.id ? <span id={question}>지울까요?</span> : undefined}
                 action={
-                  <button type="button" className="plist__action" aria-label={`${p.name} 삭제`} onClick={() => remove(p.id, at)}>
-                    삭제
-                  </button>
+                  asking === p.id ? (
+                    <span className="plab__confirm">
+                      <button type="button" className="plist__action plab__confirm-yes" aria-label={`${p.name} 지우기`} onClick={() => remove(p.id, at)}>
+                        지우기
+                      </button>
+                      <button type="button" className="plist__action" data-testid="pick-keep" aria-describedby={question} onClick={() => keep(at)}>
+                        취소
+                      </button>
+                    </span>
+                  ) : (
+                    <button type="button" className="plist__action" data-testid="pick-delete" data-at={at} aria-label={`${p.name} 삭제`} onClick={() => ask(p.id)}>
+                      삭제
+                    </button>
+                  )
                 }
               />
             ))}

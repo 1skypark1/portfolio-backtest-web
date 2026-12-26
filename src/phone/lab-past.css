@@ -474,3 +474,14 @@
 .plab__picker .plist__value {
   white-space: nowrap;
 }
+
+/* The question before a portfolio is removed: its two answers where the one button was. */
+.plab__confirm {
+  flex: none;
+  display: flex;
+}
+
+.plab__confirm-yes {
+  font-weight: 600;
+  color: var(--status-warning);
+}

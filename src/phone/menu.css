@@ -128,8 +128,8 @@
     font-size: var(--text-md);
   }
 
-  /* The switch says on and off; the word is read aloud, and shown when it says more than that. */
-  .phmenu__group .acct-row:is([data-state='on'], [data-state='off']) .acct-value {
+  /* The switch says off; the word is read aloud, and shown when it says anything else. */
+  .phmenu__group .acct-row[data-state='off'] .acct-value {
     width: 0;
     margin: 0;
     font-size: 0;
@@ -182,9 +182,8 @@
   }
 }
 
-.app[data-phone='true'] .phmenu__group .acct-row [data-testid='push-toggle'],
-.app[data-phone='true'] .phmenu__group .acct-row[data-state='on']::after {
-  content: '';
+/* Off, the button that turns it on is drawn as a switch. On, there is nothing to press: the app has no way to turn it off. */
+.app[data-phone='true'] .phmenu__group .acct-row [data-testid='push-toggle'] {
   flex: none;
   position: relative;
   width: 64px;
@@ -202,9 +201,4 @@
     radial-gradient(circle at 49px 50%, var(--track) 15px, transparent 15.5px),
     linear-gradient(var(--track), var(--track)) center / 34px 30px no-repeat;
   font-size: 0;
-}
-
-.app[data-phone='true'] .phmenu__group .acct-row[data-state='on']::after {
-  --track: var(--good-fill);
-  --knob: 44px;
 }

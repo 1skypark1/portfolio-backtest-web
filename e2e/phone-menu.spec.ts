@@ -49,6 +49,38 @@ test('each sheet on the menu gives the focus back to its row', async ({ page }) 
   }
 })
 
+test('the notification is a switch only while it is off; once on it says so, with how to turn it off behind "?"', async ({ page }) => {
+  await page.addInitScript(() => {
+    let permission = 'default'
+    Object.defineProperty(Notification, 'permission', { get: () => permission })
+    Notification.requestPermission = async () => (permission = 'granted') as NotificationPermission
+    let current: PushSubscription | null = null
+    PushManager.prototype.getSubscription = async () => current
+    PushManager.prototype.subscribe = async () => {
+      const json = { endpoint: 'https://push.test/endpoint', expirationTime: null, keys: { p256dh: 'P', auth: 'A' } }
+      current = { endpoint: json.endpoint, toJSON: () => json } as unknown as PushSubscription
+      return current
+    }
+  })
+  const gw = freshGateway()
+  // An uncompressed P-256 point in base64url: 0x04 and 64 more bytes.
+  gw.pushKey = btoa(String.fromCharCode(4, ...Array.from({ length: 64 }, (_, i) => i + 1))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  await open(page, gw)
+  await openMenu(page)
+  const row = menu(page).getByTestId('push')
+  const drawn = () => row.evaluate((el) => getComputedStyle(el, '::after').content)
+  await expect(menu(page).getByTestId('push-toggle')).toBeVisible()
+  await menu(page).getByTestId('push-toggle').click()
+  await expect(row).toHaveAttribute('data-state', 'on')
+  await expect(menu(page).getByTestId('push-toggle')).toHaveCount(0)
+  expect(await drawn(), 'no picture of a switch that cannot be pressed').toBe('none')
+  const said = menu(page).getByTestId('push-state')
+  await expect(said).toHaveText('켜짐')
+  expect((await said.boundingBox())!.width).toBeGreaterThan(20)
+  await expect(row.getByRole('button', { name: '알림 끄기 설명' })).toBeVisible()
+  await expect.poll(() => focused(page)).toBe('push')
+})
+
 test('extra funds: typing survives the plan arriving late (F66)', async ({ page }) => {
   const gw = freshGateway()
   let release = () => {}
