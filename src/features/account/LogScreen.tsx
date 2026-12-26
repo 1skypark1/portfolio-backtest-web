@@ -71,7 +71,7 @@ export function LogScreen() {
                 {healthy ? '정상' : '확인 필요'} <span className="acct-muted">· #{status.ledger.headSeq} · 해시 {status.ledger.headHashPrefix}</span>
               </p>
               <p className="acct-muted">
-                마지막 대사 {kst(status.ledger.lastReconcileAt)} · {status.ledger.reconcileOk === null ? '아직 없음' : status.ledger.reconcileOk ? '이상 없음' : '이상 있음'} (한국 시간)
+                마지막 대사 <span className="acct-when">{kst(status.ledger.lastReconcileAt)}</span> · {status.ledger.reconcileOk === null ? '아직 없음' : status.ledger.reconcileOk ? '이상 없음' : '이상 있음'} (한국 시간)
               </p>
             </Card>
           </>

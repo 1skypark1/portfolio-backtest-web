@@ -197,6 +197,20 @@
     white-space: nowrap;
   }
 
+  .phmenu__card p {
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+
+  /* A label and its value that do not fit one line in large text take two. */
+  .phmenu__card .acct-facts > div {
+    flex-wrap: wrap;
+  }
+
+  .phmenu__card .acct-facts dd {
+    margin-left: auto;
+  }
+
   .phmenu__slot {
     visibility: hidden;
   }
@@ -207,6 +221,10 @@
   }
 
   /* The target in force and the one waiting read as tables of the same columns. */
+  .phmenu__table {
+    container-type: inline-size;
+  }
+
   .phmenu__table table {
     width: 100%;
     border-collapse: collapse;
@@ -218,7 +236,7 @@
   .phmenu__table td {
     padding: 6px 0;
     text-align: right;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
   }
 
   .phmenu__table tr > :first-child {
@@ -245,6 +263,20 @@
 
   .phmenu__table p {
     margin-top: 6px;
+  }
+
+  /* Text too large for three columns: the range takes its own line under the symbol and the weight. */
+  @container (max-width: 15em) {
+    .phmenu__table tr {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      column-gap: var(--space-2);
+    }
+
+    .phmenu__table tr > :last-child {
+      grid-column: 1 / -1;
+      padding: 0 0 6px;
+    }
   }
 
   .phmenu__help {

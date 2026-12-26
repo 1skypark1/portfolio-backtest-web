@@ -4,6 +4,7 @@
 
 import type { Gateway } from '../api/gateway'
 import { errorText } from '../api/gatewaySession'
+import { onSessionEnd } from '../api/sessionEnd'
 import { noteWarnings } from './warnings'
 
 export type Accepted = 'halt' | 'cancel'
@@ -72,3 +73,6 @@ export function forgetFlight(): void {
   epoch += 1
   set(NOTHING)
 }
+
+// Whichever screen's session heard that it ended, what was asked in it goes with it.
+onSessionEnd(forgetFlight)

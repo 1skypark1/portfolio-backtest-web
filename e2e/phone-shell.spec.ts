@@ -206,19 +206,19 @@ async function pull(page: Page, selector: string, distance: number): Promise<voi
   await page.mouse.up()
 }
 
-test('the settings are a sheet that closes four ways and gives the focus back', async ({ page }) => {
+test('the settings are a screen of the menu sheet: four ways close it, back returns to the row', async ({ page }) => {
   await open(page, freshGateway())
-  const sheet = page.getByTestId('settings')
+  const sheet = page.getByTestId('phone-menu')
+  const settings = page.getByTestId('menu-settings-screen')
   const openIt = async () => {
     await (await menuRow(page, 'phone-menu-settings')).click()
-    await expect(sheet).toBeVisible()
+    await expect(settings).toBeVisible()
     // Wait out the slide up.
     await expect.poll(() => sheet.evaluate((el) => Math.round(window.innerHeight - el.getBoundingClientRect().bottom))).toBe(0)
   }
   const closed = async () => {
     await expect(sheet).toBeHidden()
-    expect(await focused(page)).toBe('phone-menu-settings')
-    await expect(page.getByTestId('phone-menu'), 'the menu under it stays').toBeVisible()
+    await expect.poll(() => focused(page)).toBe('phone-menu-open')
   }
   await openIt()
   const box = (await sheet.boundingBox())!
@@ -232,10 +232,13 @@ test('the settings are a sheet that closes four ways and gives the focus back', 
   await page.mouse.click(PHONE.width / 2, 20)
   await closed()
   await openIt()
-  await pull(page, '[data-testid="settings"] .sheet-grab', 30)
-  await expect(sheet, 'a short pull snaps back').toBeVisible()
-  await pull(page, '[data-testid="settings"] .sheet-grab', 140)
+  await pull(page, '[data-testid="phone-menu"] .sheet-grab', 30)
+  await expect(settings, 'a short pull snaps back').toBeVisible()
+  await pull(page, '[data-testid="phone-menu"] .sheet-grab', 140)
   await closed()
+  await openIt()
+  await sheet.getByRole('button', { name: '뒤로', exact: true }).click()
+  await expect.poll(() => focused(page)).toBe('phone-menu-settings')
 })
 
 test('a sheet opened by a press has the focus on its title, with no ring, and Tab moves on with one', async ({ page }) => {
@@ -273,14 +276,16 @@ test('the target dialog and the "?" sheet close by a pull as well', async ({ pag
   await page.keyboard.press('Enter')
   const dialog = page.getByTestId('target-dialog')
   await expect(dialog).toBeVisible()
-  await dialog.getByRole('button', { name: '닫기', exact: true }).click()
-  await expect(dialog).toBeHidden()
-  expect(await focused(page)).toBe('target-open')
+  const sheet = page.getByTestId('phone-menu')
+  await sheet.getByRole('button', { name: '뒤로', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect.poll(() => focused(page)).toBe('target-open')
   await page.getByTestId('target-open').click()
-  await expect.poll(() => dialog.evaluate((el) => Math.round(window.innerHeight - el.getBoundingClientRect().bottom))).toBe(0)
-  await pull(page, '[data-testid="target-dialog"] .sheet-grab', 140)
-  await expect(dialog).toBeHidden()
-  expect(await focused(page)).toBe('target-open')
+  // The sheet grows when the target arrives, and its grabber goes up with it.
+  await expect(page.getByTestId('target-symbol').first()).toHaveValue(/./)
+  await pull(page, '[data-testid="phone-menu"] .sheet-grab', 140)
+  await expect(sheet).toBeHidden()
+  await expect.poll(() => focused(page)).toBe('phone-menu-open')
 
   await page.goto('/#/log')
   await page.reload()
@@ -297,7 +302,7 @@ test('a sheet does not slide when motion is reduced', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await open(page, freshGateway())
   await (await menuRow(page, 'phone-menu-settings')).click()
-  expect(await page.getByTestId('settings').evaluate((el) => getComputedStyle(el).animationName)).toBe('none')
+  expect(await page.getByTestId('phone-menu').evaluate((el) => getComputedStyle(el).animationName)).toBe('none')
 })
 
 test('keeps the six tabs from 768, with no warning line', async ({ page }) => {

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { GatewayError } from '../api/gateway'
+import { sessionOver } from '../api/sessionEnd'
 import { dismissFailed, forgetFlight, readFlight, recordAccepted, requestHalt, settleAccepted } from './flight'
 
 const held = () => {
@@ -59,6 +60,15 @@ describe('a halt made on the phone', () => {
     gw.answer()
     await done
     expect(readFlight()).toEqual({ halting: false, accepted: null, failed: null })
+  })
+
+  it('is forgotten when any session ends', async () => {
+    const gw = held()
+    const done = requestHalt(gw.gateway)
+    gw.refuse(new GatewayError(0, 'network'))
+    await done
+    sessionOver()
+    expect(readFlight().failed).toBeNull()
   })
 
   it('also keeps an accepted cancel', () => {

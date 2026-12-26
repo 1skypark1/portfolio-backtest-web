@@ -358,7 +358,7 @@ function MenuList({ onEnter, onOpenLog, onState, onBusy, busy }: ListProps) {
         <div className="phmenu__card phmenu__halted" data-testid="menu-halted" tabIndex={-1}>
           <p className="phmenu__halted-title">주문 정지됨</p>
           <p>
-            정지한 쪽: {haltedByText(status.haltedBy)} · {kst(status.haltedAt)} (한국 시간)
+            정지한 쪽: {haltedByText(status.haltedBy)} · <span className="phmenu__when">{kst(status.haltedAt)}</span> (한국 시간)
           </p>
           <ul className="phmenu__reasons">
             {status.haltCodes.map((code) => (
@@ -428,11 +428,11 @@ function LedgerFacts({ status, ok, unread }: { status: Status; ok: boolean; unre
         </div>
         <div>
           <dt>마지막 대사</dt>
-          <dd>{kst(status.ledger.lastReconcileAt)}</dd>
+          <dd><span className="phmenu__when">{kst(status.ledger.lastReconcileAt)}</span></dd>
         </div>
         <div>
           <dt>마지막 관측</dt>
-          <dd>{kst(status.lastSnapshotAt)}</dd>
+          <dd><span className="phmenu__when">{kst(status.lastSnapshotAt)}</span></dd>
         </div>
         <div>
           <dt>시세 경과</dt>
@@ -440,7 +440,7 @@ function LedgerFacts({ status, ok, unread }: { status: Status; ok: boolean; unre
         </div>
         <div>
           <dt>다음 점검</dt>
-          <dd>{status.halted ? '정지 중' : kst(status.nextCheckAt)}</dd>
+          <dd><span className="phmenu__when">{status.halted ? '정지 중' : kst(status.nextCheckAt)}</span></dd>
         </div>
         <div>
           <dt>미체결 주문</dt>
@@ -469,7 +469,18 @@ function TargetTable({ view }: { view: TargetView }) {
             <tr key={a.symbol}>
               <th scope="row">{a.symbol}</th>
               <td>{bpText(a.weightBp)}</td>
-              <td>{a.lowerBp === undefined && a.upperBp === undefined ? '—' : `${bound(a.lowerBp)}–${bound(a.upperBp)}`}</td>
+              <td>
+                {a.lowerBp === undefined && a.upperBp === undefined ? (
+                  '—'
+                ) : (
+                  // In large text the range breaks between its two ends, never inside a number.
+                  <>
+                    <span className="phmenu__when">{bound(a.lowerBp)}–</span>
+                    <wbr />
+                    <span className="phmenu__when">{bound(a.upperBp)}</span>
+                  </>
+                )}
+              </td>
             </tr>
           ))}
         </tbody>

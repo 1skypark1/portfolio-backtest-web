@@ -472,7 +472,7 @@ test.describe('settings', () => {
         await page.getByTestId('phone-menu-open').click()
         await page.getByTestId('phone-menu-settings').getByRole('button').click()
       } else await page.getByTestId('open-settings').click()
-      const settings = page.getByTestId('settings')
+      const settings = page.getByTestId(width < 768 ? 'menu-settings-screen' : 'settings')
       await expect(settings).toBeVisible()
       // The data line is a fact and stays.
       await expect(settings.getByTestId('data-freshness')).toBeVisible()
