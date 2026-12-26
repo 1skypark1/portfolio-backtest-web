@@ -12,8 +12,9 @@ const scopeScript = fileURLToPath(new URL('ci-scope.sh', import.meta.url))
 const pathsSource = readFileSync(new URL('paths.sh', import.meta.url), 'utf8')
 
 export const CHECKS = ['typecheck', 'vitest', 'build', 'e2e', 'rust', 'pytest', 'tools', 'deny']
-const LINUX = ['typecheck', 'vitest', 'build', 'pytest', 'tools', 'deny']
-const MACOS = ['e2e', 'rust']
+/** The names of the map that no CI job runs: ops/land.sh and ops/release-check.sh run them on this Mac. */
+const MAC_ONLY = ['e2e', 'rust']
+const CI = CHECKS.filter((c) => !MAC_ONLY.includes(c))
 
 const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' }
 
@@ -48,13 +49,13 @@ function pullRequest(files, { base = pathsSource, prepare } = {}) {
   return { repo, git }
 }
 
-/** Runs ci-scope.sh in `repo` and returns the outputs as an object, plus the names of the checks that run. */
+/** Runs ci-scope.sh in `repo` and returns the outputs as an object, plus the names of the CI checks that run. */
 function scope(repo, event = 'pull_request') {
   const r = spawnSync('bash', [scopeScript, event], { cwd: repo, encoding: 'utf8', env })
   const lines = r.stdout.split('\n').filter(Boolean)
   for (const l of lines) assert.match(l, /^[a-z0-9]+=(true|false)$/, `only key=value lines go to $GITHUB_OUTPUT: ${l}`)
   const out = Object.fromEntries(lines.map((l) => l.split('=')))
-  return { status: r.status, err: r.stderr, out, run: CHECKS.filter((c) => out[c] === 'true').sort() }
+  return { status: r.status, err: r.stderr, out, run: CI.filter((c) => out[c] === 'true').sort() }
 }
 const checksFor = (files, options) => {
   const r = scope(pullRequest(files, options).repo)
@@ -62,19 +63,15 @@ const checksFor = (files, options) => {
   return r.run
 }
 const only = (...names) => names.sort()
-const ALL = only(...CHECKS)
+const ALL = only(...CI)
 
-test('every output is written, and the two job outputs sum up their checks', () => {
+test('every output is written, `linux` sums up the checks, and the checks of this Mac are no output', () => {
   const r = scope(pullRequest(['docs/log.md']).repo)
-  assert.deepEqual(Object.keys(r.out).sort(), [...CHECKS, 'linux', 'macos'].sort())
+  assert.deepEqual(Object.keys(r.out).sort(), [...CI, 'linux'].sort())
   assert.equal(r.out.linux, 'false')
-  assert.equal(r.out.macos, 'false')
-  for (const [file, linux, macos] of [['docs/CONTRACT.md', 'true', 'false'], ['crates/pbl-ledger/src/lib.rs', 'true', 'true'], ['e2e/a.spec.ts', 'true', 'true']]) {
+  for (const file of ['docs/CONTRACT.md', 'crates/pbl-ledger/src/lib.rs', 'e2e/a.spec.ts']) {
     const { out } = scope(pullRequest([file]).repo)
-    assert.equal(out.linux, String(LINUX.some((c) => out[c] === 'true')), file)
-    assert.equal(out.linux, linux, file)
-    assert.equal(out.macos, String(MACOS.some((c) => out[c] === 'true')), file)
-    assert.equal(out.macos, macos, file)
+    assert.equal(out.linux, 'true', file)
   }
 })
 
@@ -109,20 +106,20 @@ test('a path no rule knows runs every check', () => {
 })
 
 test('a code path runs the checks that read it, and the tool tests, which scan all code', () => {
-  assert.deepEqual(checksFor(['src/App.tsx']), only('typecheck', 'vitest', 'build', 'e2e', 'tools'))
-  assert.deepEqual(checksFor(['e2e/a.spec.ts']), only('typecheck', 'e2e', 'tools'))
+  assert.deepEqual(checksFor(['src/App.tsx']), only('typecheck', 'vitest', 'build', 'tools'))
+  assert.deepEqual(checksFor(['e2e/a.spec.ts']), only('typecheck', 'tools'))
   for (const crate of ['pbl', 'pbl-account', 'pbl-gateway', 'pbl-ledger', 'pbl-notify', 'pbl-toss', 'pbl-toss-fake']) {
-    assert.deepEqual(checksFor([`crates/${crate}/src/lib.rs`]), only('rust', 'tools'), crate)
+    assert.deepEqual(checksFor([`crates/${crate}/src/lib.rs`]), only('tools'), crate)
   }
   // The web client and its browser tests read the gateway's example answers.
-  assert.deepEqual(checksFor(['crates/pbl-gateway/api/examples/status.json']), only('typecheck', 'vitest', 'e2e', 'rust', 'tools'))
+  assert.deepEqual(checksFor(['crates/pbl-gateway/api/examples/status.json']), only('typecheck', 'vitest', 'tools'))
   for (const f of ['ops/install.sh', 'ops/a.test.mjs', '.githooks/pre-push', '.claude/settings.json', '.claude/hooks/x.mjs', '.codex/config.toml', '.agents/hooks.json', '.paradev/config.toml', 'orca.yaml']) {
     assert.deepEqual(checksFor([f]), only('tools'), f)
   }
 })
 
 test('the checks of several paths add up', () => {
-  assert.deepEqual(checksFor(['docs/log.md', 'docs/CONTRACT.md', 'crates/pbl-ledger/src/lib.rs']), only('pytest', 'rust', 'tools'))
+  assert.deepEqual(checksFor(['docs/log.md', 'docs/CONTRACT.md', 'crates/pbl-ledger/src/lib.rs']), only('pytest', 'tools'))
   assert.deepEqual(checksFor(['docs/log.md', 'e2e/a.spec.ts', 'vite.config.ts']), ALL)
 })
 
@@ -133,7 +130,7 @@ test('a moved or deleted file counts through its old name', () => {
 
 test('a path with spaces or non-ASCII letters is classified by what it is', () => {
   assert.deepEqual(checksFor(['docs/한글 기록.md']), [])
-  assert.deepEqual(checksFor(['src/한글 이름.ts']), only('typecheck', 'vitest', 'build', 'e2e', 'tools'))
+  assert.deepEqual(checksFor(['src/한글 이름.ts']), only('typecheck', 'vitest', 'build', 'tools'))
 })
 
 test('develop pushes and manual runs run every check, whatever changed', () => {
@@ -153,6 +150,17 @@ test('every doubt runs every check: no map on the base, no merge commit, or an e
   const { repo, git } = pullRequest(['docs/log.md'])
   git('checkout', '-q', 'change')
   assert.deepEqual(scope(repo).run, ALL, 'HEAD is not a merge commit')
+})
+
+test('the map still names the checks of this Mac, for ops/land.sh, and a name nobody knows runs every check', () => {
+  const need = (file) => spawnSync('bash', ['-c', `${pathsSource}\nci_checks "$1"`, 'bash', file], { encoding: 'utf8' }).stdout.trim().split(' ').sort()
+  assert.deepEqual(need('crates/pbl-ledger/src/lib.rs'), only('rust', 'tools'))
+  assert.deepEqual(need('src/App.tsx'), only('typecheck', 'vitest', 'build', 'e2e', 'tools'))
+  assert.deepEqual(need('e2e/a.spec.ts'), only('typecheck', 'e2e', 'tools'))
+  assert.deepEqual(need('crates/pbl-gateway/api/examples/status.json'), only('typecheck', 'vitest', 'e2e', 'rust', 'tools'))
+  for (const file of ['crates/pbl-engine/src/lib.rs', 'vite.config.ts', 'Cargo.lock']) assert.deepEqual(need(file), only(...CHECKS), file)
+  assert.deepEqual(checksFor(['docs/log.md'], { base: 'ci_checks() { echo rusty; }\n' }), ALL)
+  assert.deepEqual(checksFor(['docs/log.md'], { base: 'ci_checks() { echo rust; }\n' }), [])
 })
 
 test('a git failure fails the step instead of choosing nothing', () => {
