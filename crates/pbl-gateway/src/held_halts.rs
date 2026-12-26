@@ -106,7 +106,8 @@ impl HeldHalts {
     }
 
     /// Like the anchor (L5): temporary file, full sync, rename over the target, sync the folder. A death at any point leaves the old
-    /// file or the new one. A damaged file is put aside once the new one is whole, so only a death between the two renames leaves none.
+    /// file or the new one. A damaged file is put aside once the new one is whole, so only a death between the two renames, which
+    /// follow each other at once, leaves none.
     fn write(&mut self, codes: &BTreeSet<Code>) -> io::Result<()> {
         let tmp = self.dir.join(TMP);
         gone(fs::remove_file(&tmp))?;
@@ -118,10 +119,19 @@ impl HeldHalts {
         f.write_all(text(codes).as_bytes())?;
         f.sync_all()?;
         drop(f);
+        let file = self.dir.join(FILE);
         if matches!(self.stored, Stored::Damaged) {
-            self.put_aside()?;
+            let aside = self.free_name()?;
+            gone(fs::rename(&file, &aside))?;
+            if let Err(e) = fs::rename(&tmp, &file) {
+                let _ = fs::rename(&aside, &file); // it halts the next start, which nothing else does now
+                return Err(e);
+            }
+            self.stored = Stored::Unknown;
+            crate::logline("HALTS_FILE_PUT_ASIDE");
+        } else {
+            fs::rename(&tmp, &file)?;
         }
-        fs::rename(&tmp, self.dir.join(FILE))?;
         self.sync_dir()
     }
 

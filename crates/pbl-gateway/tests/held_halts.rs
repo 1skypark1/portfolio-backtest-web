@@ -457,6 +457,23 @@ async fn a_halt_raised_beside_a_damaged_file_is_kept_too() {
     assert_eq!(h.gw.reads_stopped(), Some(Code::AuthInvalid));
 }
 
+/// The folder cannot be synced while the damaged file is replaced, and the process is killed before the next try.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_damaged_file_is_replaced_before_the_folder_is_synced() {
+    let h = idle().await;
+    std::fs::write(h.dir.join(FILE), "damaged").unwrap();
+    let h = h.restart();
+    let mode = |m| std::fs::set_permissions(&h.dir, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o300); // names can be changed, the folder itself cannot be opened
+    h.gw.core
+        .lock()
+        .unwrap()
+        .hold_back_halts(&[Code::AuthInvalid]);
+    mode(0o700);
+    let both = vec![Code::AuthInvalid, Code::LedgerWriteFailed];
+    assert_eq!(sorted(h.restart().halt_codes()), both);
+}
+
 /// Looking for a free name fails (the folder cannot be searched): the attempt ends, since it runs under the state lock.
 #[test]
 fn putting_a_damaged_file_aside_gives_up_when_the_folder_fails() {
