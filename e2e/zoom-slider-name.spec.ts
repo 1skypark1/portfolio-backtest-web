@@ -94,7 +94,7 @@ async function touchDrag(page: Page, from: { x: number; y: number }, dx: number)
 
 /** Shows one of the pinned charts: the phone's two statistics (#161), or the wide lab's switch. */
 async function showChart(page: Page, kind: 'growth' | 'drawdown', phone: boolean): Promise<void> {
-  if (phone) await page.getByTestId(kind === 'growth' ? 'phone-stat-cagr' : 'phone-stat-mdd').tap()
+  if (phone) await page.getByTestId(kind === 'growth' ? 'phone-chart-growth' : 'phone-chart-drawdown').tap()
   else await page.getByTestId('chart-switch').getByRole('radio', { name: kind === 'growth' ? '성장' : '낙폭' }).click({ force: true })
 }
 
