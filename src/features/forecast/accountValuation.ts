@@ -9,8 +9,6 @@ import { newAsset, type AssetChoice, type ForecastForm } from './planModel'
 const MAX_KRW = 10_000_000_000_000n
 /** Weights have two decimals, as the lab shows them. */
 const STEPS = 10_000n
-/** A KRX code is six or seven characters with digits in it (005930, 0126Z0, Q530036); no US ticker has a digit. */
-const KOREAN_SYMBOL = /\d/
 
 export const IMPORTED_PORTFOLIO_NAME = '계좌 보유 비중'
 
@@ -34,8 +32,6 @@ export type Valuation =
   /** `rounded` says that something below one won was rounded away. */
   | { kind: 'ready'; amountKrw: number; rounded: boolean; weights: AccountWeights }
   | { kind: 'unknown'; reason: 'never-read' | 'no-value' | 'too-large' }
-  /** Korean holdings: the gateway takes every quote as dollars, so its totals are wrong with one of them. */
-  | { kind: 'unknown'; reason: 'won-holding'; symbols: string[] }
 
 /** A non-negative money string (§8.3) in millionths; null for anything else. */
 function micros(text: string): bigint | null {
@@ -49,8 +45,6 @@ export function readValuation(account: Account, choices: readonly AssetChoice[])
   if (account.asOf === null) return unknown('never-read')
 
   const held = account.positions.filter((p) => p.qty > 0)
-  const korean = held.filter((p) => KOREAN_SYMBOL.test(p.symbol)).map((p) => p.symbol)
-  if (korean.length > 0) return { kind: 'unknown', reason: 'won-holding', symbols: korean }
   const krw = micros(account.totalKrw)
   const fx = micros(account.fxUsdKrw)
   const usd = micros(account.totalUsd)

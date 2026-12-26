@@ -19,11 +19,13 @@
     font-size: var(--text-sm);
   }
 
-  /* Beside the won amount, on its line. */
+  /* Beside the won amount, on its line. With no room there it goes down as one piece, and wraps only when it is wider
+     than the screen: at a large text size, or while it says that it is being read again. */
   .phome__read {
+    display: inline-block;
+    max-width: calc(100% - var(--space-2));
     margin-left: var(--space-2);
     font-size: var(--text-sm);
-    white-space: nowrap;
   }
 
   .phome__krw {

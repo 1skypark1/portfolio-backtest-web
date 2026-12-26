@@ -1,5 +1,5 @@
 // 내 메뉴 on a phone (#159): the log, the target, the extra-funds calculator, the notification, the settings, the ledger,
-// halting orders and signing out. It opens from the button at the top right of the home screen. The sheets that stack on the
+// halting orders and signing out. It opens from the button at the top right of every tab (#182). The sheets that stack on the
 // menu are its siblings, not its children, so each gives the focus back to the row that opened it.
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
