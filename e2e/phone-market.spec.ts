@@ -96,8 +96,6 @@ test('a row opens a sheet with the price, the graph and the 52주 위치, and ev
     await leave()
     await expect(sheet(page)).toBeHidden()
     await expect(button).toBeFocused()
-    // A dialog's `close` event is queued: let the last one arrive before this automated finger opens it again.
-    await page.waitForTimeout(150)
   }
 })
 
@@ -163,3 +161,23 @@ for (const width of [320, 390, 402]) {
     expect(await small()).toEqual([])
   })
 }
+
+test('a sheet opened again right after it closed stays open', async ({ page }) => {
+  await serve(page)
+  await open(page)
+  await rowButton(page, 'SP500').click()
+  await expect(sheet(page)).toBeVisible()
+  // The dialog reports its close in a later task; the second sheet opens before that, as a quick second tap would.
+  const closedFirst = await page.evaluate(async () => {
+    const dialog = document.querySelector<HTMLDialogElement>('[data-testid="phone-market-sheet"]')!
+    dialog.querySelector<HTMLElement>('.settings__close')!.click()
+    for (let i = 0; i < 50 && dialog.open; i += 1) await Promise.resolve()
+    const closed = !dialog.open
+    document.querySelector<HTMLElement>('[data-testid="phone-market-row-KOSPI"] button')!.click()
+    return closed
+  })
+  expect(closedFirst, 'the first sheet had closed before the second tap').toBe(true)
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 200)))
+  await expect(sheet(page)).toBeVisible()
+  await expect(sheet(page)).toContainText('코스피')
+})

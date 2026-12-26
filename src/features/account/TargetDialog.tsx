@@ -130,7 +130,10 @@ export function TargetDialog({ open, onClose, onProposed, cancelPlace = '홈' }:
       data-sheet=""
       aria-labelledby="target-title"
       data-testid="target-dialog"
-      onClose={onClose}
+      onClose={() => {
+        // The event comes in a later task: a dialog that is open again by then must not be closed by its last closing.
+        if (!ref.current?.open) onClose()
+      }}
       onClick={(event) => {
         if (event.target === ref.current) onClose()
       }}

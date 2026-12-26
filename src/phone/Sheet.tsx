@@ -49,7 +49,10 @@ export function Sheet({ open, onClose, title, children, testId, className = 'set
       data-sheet=""
       aria-labelledby={titleId}
       data-testid={testId}
-      onClose={onClose}
+      onClose={() => {
+        // The event comes in a later task: a dialog that is open again by then must not be closed by its last closing.
+        if (!ref.current?.open) onClose()
+      }}
       onClick={(event) => {
         // A click on the backdrop lands on the dialog element itself.
         if (event.target === ref.current) onClose()
