@@ -1,3 +1,5 @@
 * text=auto eol=lf
 *.parquet binary
 *.png binary
+# Every landing adds an entry at the top, so two of them always touch the same lines. Keep both (docs/harness/ci.md "GitHub에서 병합").
+docs/history.md merge=union
