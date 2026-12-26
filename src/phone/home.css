@@ -124,6 +124,8 @@
     border-radius: 50%;
     background: var(--warning-fill);
     color: #fff;
+    font-size: var(--t-body);
+    font-weight: 700;
   }
 
   .phome__state[data-state='idle'] .phome__glyph {

@@ -186,7 +186,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
         </div>
       ) : account.status === 'error' ? (
         <div className="pcard pcard--warn">
-          <ReadFailure error={account.error} onRetry={reload.account} />
+          <ReadFailure error={account.error} onRetry={reload.account} glyph />
         </div>
       ) : (
         <div className="pcard">
@@ -541,14 +541,11 @@ function StateCard({ status, account, values, plan, reload, unread, held, readin
           <span className="phome__detail">
             {detail}
             {held ? ' · 다시 읽는 중' : ''}
-            {tone === 'idle' && !current ? (
-              <>
-                {' '}
-                <HelpTip title="계획이 나오는 때" paragraphs={['밴드를 벗어나거나 정해진 날이 오면, 장이 열려 있는 동안 계획이 나옵니다. 추가 자금은 내 메뉴에서 미리 계산해 볼 수 있습니다.']} />
-              </>
-            ) : null}
           </span>
         </div>
+        {tone === 'idle' && !current ? (
+          <HelpTip title="계획이 나오는 때" paragraphs={['밴드를 벗어나거나 정해진 날이 오면, 장이 열려 있는 동안 계획이 나옵니다. 추가 자금은 내 메뉴에서 미리 계산해 볼 수 있습니다.']} />
+        ) : null}
       </div>
       {status.halted ? (
         <div className="phome__halt" data-testid="halted-note">

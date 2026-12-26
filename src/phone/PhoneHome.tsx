@@ -106,7 +106,7 @@ function PhoneAccount({ tab, onOpenTab, onOpenSettings }: Omit<Props, 'phone'>) 
         error: (error, retry) => (
           <PlainScreen title={log ? '기록' : '홈'}>
             <div className="pcard pcard--warn">
-              <ReadFailure error={error} onRetry={retry} />
+              <ReadFailure error={error} onRetry={retry} glyph />
             </div>
             <p className="phome__open">{OPEN_TABS_TEXT}</p>
           </PlainScreen>
