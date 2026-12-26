@@ -16,7 +16,7 @@ import { SessionContext } from './session'
 const KINDS = ['none', 'different', 'matched', 'later-word'] as const
 type Kind = (typeof KINDS)[number]
 
-const CHECK = '내기 전에 토스 앱의 주문 목록에 같은 종목의 주문이 없는지 보세요. 오늘 낸 같은 종목의 주문이 살아 있거나 체결됐으면 그 줄은 내지 않습니다.'
+const CHECK = '내기 전에 토스 앱의 주문 목록에 같은 종목의 주문이 없는지 보세요. 같은 종목의 주문이 살아 있거나 이번 미국 장에서 체결됐으면 그 줄은 내지 않습니다.'
 const WHOLE = '이 계획의 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.'
 const sentences = (funded: boolean): Record<Kind, string> => ({
   none: `“아직 안 냄”인 ${funded ? '' : '매도 '}줄은 종목, 방향, 수량, 지정가를 그대로 토스 앱에서 냅니다.`,
