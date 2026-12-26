@@ -120,8 +120,6 @@ function unknownText(valuation: Extract<Valuation, { kind: 'unknown' }>): string
       return '평가액을 알 수 없습니다(시세나 환율이 빠졌거나 게이트웨이가 값을 내지 못했습니다). 잠시 뒤에 다시 시도하세요.'
     case 'too-large':
       return '평가액이 인생 계획이 담을 수 있는 금액(10조 원)을 넘습니다.'
-    case 'won-holding':
-      return `국내 종목(${valuation.symbols.join(', ')})이 있어 게이트웨이의 평가액을 쓸 수 없습니다(원화 시세를 달러로 더합니다). 「지금 금액」을 직접 넣으세요.`
   }
 }
 

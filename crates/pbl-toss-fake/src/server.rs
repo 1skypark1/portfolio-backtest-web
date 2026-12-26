@@ -91,6 +91,7 @@ fn initial_state(sc: Scenario) -> State {
             .iter()
             .map(|q| (q.symbol.clone(), q.clone()))
             .collect(),
+        quote_currency: BTreeMap::new(),
         usd_cash: sc.usd_buying_power,
         pending_settlement: crate::dec::Dec::ZERO,
         sellable_override: BTreeMap::new(),
