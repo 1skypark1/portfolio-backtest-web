@@ -225,7 +225,7 @@ test('a failed halt is said over an open sheet and from 768, and goes once the s
   await page.setViewportSize({ width: 1180, height: 820 })
   await expect(page.getByTestId('halt-failed')).toBeInViewport()
   // The wide home has read the status of now: a return during its first read is answered by that read.
-  await expect(page.getByTestId('home-status')).toBeVisible()
+  await expect(page.locator('.acct-state[data-testid="home-status"]')).toBeVisible()
   setHalted(gw, { haltedBy: 'owner-mac' })
   await page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
   await expect(page.getByTestId('halt-failed')).toHaveCount(0)
