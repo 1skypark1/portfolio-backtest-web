@@ -5,6 +5,7 @@
 import {
   GatewayError,
   readers,
+  sameChange,
   type Account,
   type Contribution,
   type FillsSummary,
@@ -13,6 +14,7 @@ import {
   type LogPage,
   type Plan,
   type PushSubscriptionJson,
+  type ShownChange,
   type Status,
   type Target,
   type TargetState,
@@ -42,6 +44,8 @@ export interface MemoryGateway extends Gateway {
   holdNext(name: keyof Gateway): { release(): void }
   /** Replaces the status the gateway reports (a halt made elsewhere, a ledger that moved). */
   setStatus(patch: Partial<Status>): void
+  /** Replaces the target the gateway reports (a change cancelled or proposed on another device). */
+  setTarget(patch: Partial<TargetState>): void
 }
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
@@ -86,6 +90,9 @@ export function createMemoryGateway(examples: GatewayExamples): MemoryGateway {
     setStatus(patch) {
       status = { ...status, ...patch }
     },
+    setTarget(patch) {
+      target = { ...target, ...patch }
+    },
 
     async getStatus(): Promise<Status> {
       await enter('getStatus')
@@ -122,8 +129,10 @@ export function createMemoryGateway(examples: GatewayExamples): MemoryGateway {
     async postSkip(planId: string): Promise<void> {
       await enter('postSkip', planId)
     },
-    async deletePendingTarget(): Promise<void> {
+    async deletePendingTarget(shown: ShownChange): Promise<void> {
       await enter('deletePendingTarget')
+      if (!target.pending) throw new GatewayError(409, 'nothing-pending')
+      if (!sameChange(target.pending, shown)) throw new GatewayError(409, 'pending-changed')
       status = { ...status, targetPending: null }
       target = { ...target, pending: null }
     },

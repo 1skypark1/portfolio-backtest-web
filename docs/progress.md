@@ -31,7 +31,7 @@
 
 **게이트웨이 데이터 폴더([#64](https://github.com/1skypark1/portfolio-backtest-web/issues/64)):** `dataDir`을 설정하면 `/data/` 요청에 원본 체크아웃의 갱신 데이터를 제공한다. 경로 설정과 소유자가 수용한 경합은 [M6 런북](m6/runbook.md#settingsjson)에 있다. 설치와 실제 설정 반영은 [#66](https://github.com/1skypark1/portfolio-backtest-web/issues/66)에서 소유자가 진행한다.
 
-**설치·업그레이드 신뢰성([#67](https://github.com/1skypark1/portfolio-backtest-web/issues/67)):** 빌드·설치 절차와 지침은 #68, 원/달러 조사 결과는 #71. 설치 확인은 #69, 시작 거부 로그는 #70, 최종 검토 대응은 #73에서 마쳤다. 소유자 검증은 #66에 남아 있다.
+**설치·업그레이드 신뢰성([#67](https://github.com/1skypark1/portfolio-backtest-web/issues/67)):** 빌드·설치 절차와 지침은 #68, 원/달러 조사 결과는 #71. 원/달러가 늦을 때의 「기준일」 도움말은 #72, 설치 확인은 #69, 시작 거부 로그는 #70, 최종 검토 대응은 #73에서 마쳤다. 소유자 검증은 #66에 남아 있다.
 
 **방법은 에이전트가 정한다(2026-12-26 소유자 결정, [ADR 0006](adr/0006-agents-choose-the-method.md)):** 모델·effort 표, 분류 기록, 플랫폼별 금지를 없앴다. 저장소에는 경계와 코드만 보고는 알 수 없는 사실만 남는다. 예전 분류 기록은 [routing-state](harness/routing-state.md)에 있다. 앱 복귀 시 데이터 재확인과 굳은 데이터 경고는 [#65](https://github.com/1skypark1/portfolio-backtest-web/issues/65)에서 끝냈다(2026-11-19): 시장은 `market.json`의 생성 시각이 바뀌면 조용히 바꾸고, 실험실은 `manifest.json`이 더 늦은 생성 시각을 알릴 때만 "새 데이터가 있습니다. 다시 불러오기" 줄을 띄운다. 생성 시각이 3일(달력일)을 넘게 지나면 "서버 데이터가 N일 전 것입니다" 경고가 뜬다([화면 규칙](SPEC_UI.md#시장실험실-데이터-재확인), [이력](history.md)).
 
@@ -120,7 +120,7 @@ M6 설계 결정 D1~D12, M4a 팔레트·슬라이더·점선·기본 테마, 세
 - **데이터는 git이 지켜 주지 않는다.** 사람이 검토한 이력 기준선(`data/normalized/history_baseline*.parquet`)과 원본 캐시는 GitHub에 올라가지 않아 이 Mac이 유일한 사본이다. 소유자 결정으로 외장 디스크 백업은 하지 않는다. 잃으면 업데이트가 멈출 뿐 값을 되살리지는 못한다.
 - **소량 수치의 권리는 확인하지 않았다.** 공개 저장소에도 그대로 두는 것은 소유자 결정(#78)이고, 법적 판단은 아니다.
 - **새 클론은 실제 데이터를 검사하지 못한다.** `ops/release-check.sh`의 클론은 합성 데이터 테스트까지만 증명하고 실제 데이터 테스트를 건너뛴다. 실제 데이터 검증은 로컬 `npm run check:data`의 몫이다.
-- **E2E는 `npm run check`에 없다.** 합성 픽스처의 Playwright 34건(완료 흐름 1, 레이아웃·창 크기)은 `npm run test:e2e`가 돌린다. 병합 전에는 `ops/land.sh`가(화면 코드를 바꿨을 때), `develop` push마다 CI의 `macos`가, 릴리스 태그 설치 전에는 `release-check.sh`가 돌린다. 입력 지연 실측(`perf:e2e`)은 게이트에 넣지 않았다. WebKit(iPad)은 아직 보지 못했다.
+- **E2E는 `npm run check`에 없다.** 합성 픽스처의 Playwright 34건(완료 흐름 1, 레이아웃·창 크기)은 `npm run test:e2e`가 돌린다. 병합 전에는 `ops/land.sh`가(화면 코드를 바꿨을 때), 릴리스 태그 설치 전에는 `release-check.sh`가 돌린다. 입력 지연 실측(`perf:e2e`)은 게이트에 넣지 않았다. WebKit(iPad)은 아직 보지 못했다.
 - **deny는 문자열 패턴이다.** `.claude/settings.json`의 소유자 전용 명령 패턴은 커밋 메시지와 `grep`의 같은 문구, `cargo test -p pbl ack` 같은 시험 필터도 막는다. 시험 이름과 커밋 문구에서 이 문자열을 피하거나 메시지를 파일로 넘긴다. 실행 중인 세션에는 다시 시작할 때까지 적용되지 않는다.
 - **병합 판정은 이 Mac의 `ops/land.sh`다.** 바꾼 경로에 필요한 검사와, 데이터·엔진 변경이면 원본 체크아웃의 `check:data`를 통과해야 push한다. 실제 데이터 시험(vitest·pytest·엔진 하니스)은 그 `check:data`에서만 돈다. Linux나 깨끗한 설치에서만 드러나는 실패는 병합 뒤 `develop` CI에서 보인다. GitHub은 소유자 계정의 검사하지 않은 push를 막지 않고 `pre-push` 훅만 막는다. 다른 사람은 PR과 필수 검사를 거쳐야 한다. 전체 이력 비밀 검사는 CI의 `secrets`가, 새 클론 설치는 릴리스 전 확인이 맡는다.
 - **자동 업데이트는 원본 체크아웃의 브랜치를 보지 않는다.** 그래서 `ops/original-checkout.sh`의 `check-data`와 `pull`은 파일을 바꾸는 동안 업데이트 잠금(`data/.update.lock`)을 잡는다(#85). 도는 업데이트는 `--wait` 마감까지만 기다리고 그 잠금은 건드리지 않는다(#102). 남는 틈: 그 도중에 스크립트가 SIGKILL이나 전원 차단으로 죽으면 다음 업데이트가 죽은 잠금을 넘겨받아 남아 있는 커밋의 코드로 돈다. 이 스크립트를 거치지 않고 원본을 옮기는 경우(설치 때의 태그 체크아웃 포함)에도 잠금이 없다.

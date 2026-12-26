@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Release check: run on a new release tag before the owner installs it (docs/harness/process.md "릴리스 전 확인과 업데이트
-# 잠금"). It does what the CI of a pull request and of develop does not (friction log F19, F57):
+# 잠금"). It does what no CI job and no landing does (friction log F19, F57):
 #   the secret scan over the whole history of this repository, every local and fetched ref, with the gitleaks config and
 #   ignore file committed at <ref>
 #   a fresh clone at <ref> on the owner's Mac: new venv, `npm ci`, `npm run check`, e2e, cargo-deny and the public build,

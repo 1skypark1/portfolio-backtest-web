@@ -18,10 +18,12 @@ import { SessionContext, type SessionValue } from './session'
 vi.mock('../../components/HelpTip', async (importOriginal) => (await import('../../test-support/helpTipMock')).mockHelpTip(await importOriginal()))
 
 const noop = (): void => {}
-const idle = { confirmHalt: false, confirmCancel: false, targetOpen: false, busy: false, problem: '' }
+/** Before the example plan's cutoff (2000-01-03T20:50Z). */
+const BEFORE = new Date('2000-01-03T16:00:00.000Z')
+const idle = { confirmHalt: false, cancelFor: null, targetOpen: false, busy: false, problem: '' }
 const handlers: HomeViewProps['on'] = {
   setConfirmHalt: noop,
-  setConfirmCancel: noop,
+  setCancelFor: noop,
   setTargetOpen: noop,
   halt: async () => {},
   cancelTarget: async () => {},
@@ -33,7 +35,7 @@ const handlers: HomeViewProps['on'] = {
 async function renderHome(
   gw: Gateway,
   ui: HomeViewProps['ui'] = idle,
-  { planError = false, helpOpen = false, account: accountState = 'ready' }: { planError?: boolean; helpOpen?: boolean; account?: 'ready' | 'loading' | 'error' } = {},
+  { planError = false, helpOpen = false, account: accountState = 'ready', unsure, now = BEFORE }: { planError?: boolean; helpOpen?: boolean; account?: 'ready' | 'loading' | 'error'; unsure?: boolean; now?: Date } = {},
 ): Promise<string> {
   const [status, account, plan, target] = await Promise.all([gw.getStatus(), gw.getAccount(), gw.getPlansCurrent(), gw.getTarget()])
   const reload = { account: noop, plan: noop, target: noop }
@@ -47,6 +49,8 @@ async function renderHome(
           status={status}
           account={accountState === 'ready' ? { status: 'ready', data: account } : accountState === 'loading' ? { status: 'loading' } : { status: 'error', error: new GatewayError(502, 'HTTP_502') }}
           plan={planError ? { status: 'error', error: new GatewayError(502, 'HTTP_502') } : { status: 'ready', data: plan }}
+          unsure={unsure}
+          now={now}
           target={{ status: 'ready', data: target }}
           reload={reload}
           ui={ui}
@@ -95,7 +99,7 @@ describe('Home on the example answers', () => {
     const value: SessionValue = { status, gateway: gw, reload: async () => {}, refresh: async () => {}, unread: null, reading: false, expire: noop, signOut: async () => {} }
     const html = renderToString(
       <SessionContext.Provider value={value}>
-        <HomeView status={status} account={{ status: 'loading' }} plan={{ status: 'loading' }} target={{ status: 'loading' }} reload={{ account: noop, plan: noop, target: noop }} ui={idle} onOpenTab={noop} on={handlers} />
+        <HomeView status={status} account={{ status: 'loading' }} plan={{ status: 'loading' }} now={BEFORE} target={{ status: 'loading' }} reload={{ account: noop, plan: noop, target: noop }} ui={idle} onOpenTab={noop} on={handlers} />
       </SessionContext.Provider>,
     )
     const main = html.indexOf('acct-col--main')
@@ -141,6 +145,37 @@ describe('Home on the example answers', () => {
     expect(html).not.toContain('패스키 확인이 한 번 더 필요합니다')
   })
 
+  it('says to place a plan only while its cutoff is ahead and it is not being read again (#169, #170)', async () => {
+    const plan = structuredClone(rawExamples.plan)
+    plan.plan.funded = true
+    const gw = createMemoryGateway({ ...examples, plan })
+    expect(await renderHome(gw)).toContain('토스 앱에서 직접 냅니다')
+    const passed = await renderHome(gw, idle, { now: new Date('2000-01-03T20:50:00.000Z') })
+    expect(passed).toContain('지금 내지 마세요')
+    expect(passed).not.toContain('토스 앱에서 직접 냅니다')
+    const unsure = await renderHome(gw, idle, { unsure: true })
+    expect(unsure).toContain('data-state="unknown"')
+    expect(unsure).not.toContain('토스 앱에서 직접 냅니다')
+  })
+
+  it('names only the rows not placed yet, and none when there are none (#191)', async () => {
+    const home = async (funded: boolean, legs: [string, string][]): Promise<string> => {
+      const plan = structuredClone(rawExamples.plan)
+      plan.plan.funded = funded
+      plan.plan.legs = legs.map(([side, match], i) => ({ ...rawExamples.plan.plan.legs[0]!, legNo: i + 1, side, match }))
+      return renderHome(createMemoryGateway({ ...examples, plan }))
+    }
+    expect(await home(true, [['SELL', 'matched'], ['BUY', 'none']])).toContain('“아직 안 냄”인 줄은')
+    const check = await home(true, [['SELL', 'matched'], ['BUY', 'different']])
+    expect(check).toContain('토스 앱에서 그 주문을 먼저 봅니다')
+    expect(check).not.toContain('이미 낸 주문이 있습니다')
+    const none = await home(true, [['SELL', 'matched'], ['BUY', 'matched']])
+    expect(none).toContain('묶인 줄은 다시 내지 않습니다')
+    expect(none).not.toContain('직접 냅니다')
+    expect(await home(false, [['SELL', 'none'], ['BUY', 'none']])).toContain('두 가지 길')
+    expect(await home(false, [['SELL', 'matched'], ['BUY', 'none']])).not.toContain('두 가지 길')
+  })
+
   it('says there is nothing to do when the gateway has no plan', async () => {
     const html = await renderHome(createMemoryGateway(examplesNoPlan))
     expect(html).toContain('data-state="idle"')
@@ -159,8 +194,27 @@ describe('Home on the example answers', () => {
 
   it('drops the waiting target card after the gateway cancelled it', async () => {
     const gw = createMemoryGateway(examples)
-    await gw.deletePendingTarget()
+    await gw.deletePendingTarget((await gw.getTarget()).pending!)
     expect(await renderHome(gw)).not.toContain('data-testid="target-pending"')
+  })
+
+  it('asks to confirm a cancel only for the change it was opened for (#168)', async () => {
+    const gw = createMemoryGateway(examples)
+    const shown = (await gw.getTarget()).pending!
+    expect(await renderHome(gw, { ...idle, cancelFor: shown })).toContain('data-testid="target-cancel-confirm"')
+    // Cancelled and proposed again elsewhere with the same contents: another change.
+    gw.setTarget({ pending: { ...shown, effectiveAt: '2000-01-07T14:30:00.000Z' } })
+    const html = await renderHome(gw, { ...idle, cancelFor: shown })
+    expect(html).not.toContain('data-testid="target-cancel-confirm"')
+    expect(html).toContain('data-testid="target-cancel"')
+  })
+
+  it('says that a change waits but offers no cancel while what waits is not known (#168)', async () => {
+    const gw = createMemoryGateway(examples)
+    gw.setTarget({ pending: null })
+    const html = await renderHome(gw)
+    expect(html).toContain('data-testid="target-pending"')
+    expect(html).not.toContain('data-testid="target-cancel"')
   })
 
   it('shows the confirmation, and an action failure as one Korean line', async () => {
@@ -191,7 +245,7 @@ describe('Home after the session expired (X5)', () => {
 
   it.each([
     ['halting', (gw: Gateway) => gw.postHalt()],
-    ['cancelling the waiting target', (gw: Gateway) => gw.deletePendingTarget()],
+    ['cancelling the waiting target', (gw: Gateway) => gw.deletePendingTarget({ targetHashPrefix: '00000001', effectiveAt: '2000-01-06T14:30:00.000Z' })],
   ])('%s shows the login screen and its notice, not an error code', async (_name, act) => {
     const { phase, html } = await expireDuring(act)
     expect(phase).toEqual({ kind: 'anon', expired: true })

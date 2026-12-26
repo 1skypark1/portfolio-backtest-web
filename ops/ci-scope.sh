@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Chooses the checks of one CI run (.github/workflows/ci.yml, #85) and prints them as `name=true|false` lines for
-# $GITHUB_OUTPUT: each check below, and `linux` and `macos` for "this job has something to run".
+# $GITHUB_OUTPUT: each check CI has, and `linux` for "this job has something to run". The map also names the checks that
+# only this Mac runs (ops/land.sh, ops/release-check.sh); those select nothing here.
 #
 #   ops/ci-scope.sh <event name>     run in the checkout of the run
 #
@@ -12,9 +13,8 @@ set -euo pipefail
 
 if [ "$#" != 1 ]; then echo "usage: ops/ci-scope.sh <event name>" >&2; exit 2; fi
 
-linux_checks='typecheck vitest build pytest tools deny'
-macos_checks='e2e rust'
-checks="$linux_checks $macos_checks"
+checks='typecheck vitest build pytest tools deny'
+mac_checks='e2e rust'
 chosen="$checks"
 
 git rev-parse --git-dir >/dev/null
@@ -35,7 +35,7 @@ if [ "$1" = pull_request ] && git rev-parse -q --verify 'HEAD^2' >/dev/null; the
         chosen="$chosen $need"
       done <<< "$files"
       for name in $chosen; do
-        case " $checks " in *" $name "*) ;; *) echo "ci-scope: unknown check $name, running every check" >&2; chosen="$checks"; break ;; esac
+        case " $checks $mac_checks " in *" $name "*) ;; *) echo "ci-scope: unknown check $name, running every check" >&2; chosen="$checks"; break ;; esac
       done
     fi
   fi
@@ -50,5 +50,4 @@ needs_any() {
   echo false
 }
 for name in $checks; do echo "$name=$(needs_any "$name")"; done
-echo "linux=$(needs_any "$linux_checks")"
-echo "macos=$(needs_any "$macos_checks")"
+echo "linux=$(needs_any "$checks")"
