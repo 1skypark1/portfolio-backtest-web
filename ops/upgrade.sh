@@ -4,21 +4,29 @@
 #
 #   ops/upgrade.sh <tag> [--service-user NAME] [--settings-checked]
 #
-# It builds and installs the tag with the original checkout locked (ops/original-checkout.sh run-at), restarts the
-# service and checks the result. A service that was already down is not an error. It always ends with one line that says
+# It builds and installs the tag with the original checkout locked (ops/original-checkout.sh run-at), stops the service,
+# waits until the keeper (ops/pbl-keeper.sh) has started it again, and checks the result. A job that this Terminal loads
+# goes away with Terminal, so the script starts the service itself only when the keeper does not, and says so. The keeper
+# is held while the files change. A service that was already down is not an error. It always ends with one line that says
 # whether it worked and one block to hand to the agent, which is also on the clipboard and in .runtime/upgrade/result.txt.
 # The block has no account data and no address; everything the tools print goes to the log beside it.
-# Exit status: 0 = installed and healthy, 1 = not finished, 2 = wrong usage, 3 = installed, but trading is halted or the
-# ledger needs a look. It never resumes a halt, touches the ledger or writes settings.json.
+# Exit status: 0 = installed and healthy, 1 = not finished, 2 = wrong usage, 3 = installed, but something needs a look:
+# trading is halted, the ledger, the service belongs to this Terminal, or the owner had disabled it (it stays off then).
+# It never resumes a halt, touches the ledger or writes settings.json.
 # The log and the temp files are this account's own (SC2024); helpers run through wait_until and traps (SC2329, SC2317);
 # the node program is meant literally (SC2016); both processes only append to the log (SC2094).
 # shellcheck disable=SC2024,SC2329,SC2317,SC2016,SC2094
 set -uo pipefail
 
 LABEL="local.pbl.gateway"
+# The owner runs this at a terminal, and there no variable of the session picks what sudo runs. The tests have none.
+# shellcheck disable=SC2046
+if [ -t 0 ]; then unset $(compgen -v PBL_UPGRADE_); fi
 LIB="${PBL_UPGRADE_LIB:-/usr/local/lib/pbl}" # test only
 TAILSCALE_APP="${PBL_UPGRADE_TAILSCALE_APP:-/Applications/Tailscale.app/Contents/MacOS/Tailscale}" # test only
+CRONTAB="${PBL_UPGRADE_CRONTAB:-/etc/crontab}" # test only
 TRIES="${PBL_UPGRADE_TRIES:-30}"             # test only: seconds to wait for the service
+KEEPER_TRIES="${PBL_UPGRADE_KEEPER_TRIES:-130}" # test only: seconds for the keeper, which looks once a minute
 tag=""
 svc="pblsvc"
 root=""
@@ -29,9 +37,12 @@ uid=""
 plist=""
 step="시작 전"
 installed="그대로입니다(바꾼 것 없음)"
-service="건드리지 않았습니다"
+untouched="건드리지 않았습니다"
+service="$untouched"
 finished=0
 facts=""
+bound="" # why this script started the service itself
+tied="Dock에서 터미널을 종료하지 마세요(그러면 서비스도 꺼집니다)."
 
 now() { date '+%Y-%m-%d %H:%M:%S'; }
 busy="다른 작업이나 데이터 업데이트가 원본 폴더를 쓰고 있는 것 같습니다"
@@ -56,9 +67,13 @@ stop_at_tag() {
   exit 1
 }
 begin_at_tag() { note step "$1"; begin "$@"; }
+# Both parts use the keeper: the one that is installed, whichever version it is.
+keeper_there() { [ -x "$LIB/pbl-keeper.sh" ] && quiet sudo grep -qF /usr/local/lib/pbl/pbl-keeper.sh "$CRONTAB"; }
+hold_keeper() { : > "$tmp/at-held"; quiet sudo "$LIB/pbl-keeper.sh" hold; }
+release_keeper() { quiet sudo -n "$LIB/pbl-keeper.sh" release && rm -f "$tmp/at-held"; }
 
 at_tag() {
-  local port
+  local port installer=(ops/install.sh)
   tag="$1" svc="$2" tmp="$3" log="$4"
   plist="/Users/$svc/Library/LaunchAgents/$LABEL.plist"
 
@@ -78,9 +93,14 @@ at_tag() {
   # The port stays the one in use: install.sh would set 8787 again.
   port="$(sudo plutil -extract Sockets.Listeners.SockServiceName raw -o - "$plist")"
   case "$port" in ''|*[!0-9]*) stop_at_tag "이미 설치된 서비스를 찾지 못했습니다" "첫 설치라면 런북 3절을 따릅니다. 바뀐 것은 없습니다. 아니면 복사된 내용을 에이전트에게 붙여 넣으세요." ;; esac
+  # From here to the restart the keeper starts nothing, so no service runs on a mix of old and new files.
+  if keeper_there; then hold_keeper || stop_at_tag "지킴이를 잠시 멈추지 못했습니다" "같은 명령을 다시 실행하세요. 설치된 앱은 그대로입니다. 또 나오면 복사된 내용을 에이전트에게 붙여 넣으세요."; fi
   touch "$tmp/before"
   note installed "일부만 바뀌었을 수 있습니다"
-  if ! quiet ops/install.sh --service-user "$svc" --port "$port" --yes; then
+  # A tag from before the keeper is installed by develop's script: its own follows links in the service user's home as
+  # root, and knows neither the keeper nor the keeper's plist.
+  if [ ! -e ops/pbl-keeper.sh ]; then installer=(bash "$tmp/install.sh" --source "$PWD"); fi
+  if ! quiet "${installer[@]}" --service-user "$svc" --port "$port" --yes; then
     # Its first change is this binary.
     [ -n "$(find "$LIB/pbl-gateway" -newer "$tmp/before" 2>/dev/null)" ] || rm -f "$tmp/at-installed"
     stop_at_tag "설치 스크립트가 실패했습니다"
@@ -96,12 +116,15 @@ stuck() { [ -n "$root" ] && [ "$(cat "$root/data/.update.lock" 2>/dev/null)" = 1
 # ---- the ending ---------------------------------------------------------------
 # finish CODE HEADLINE NEXT: the only way out.
 finish() {
-  local code="$1" headline="$2" next="$3" block copied="" stopped="없음"
+  local code="$1" headline="$2" next="$3" block copied="" stopped="없음" let_go=""
   finished=1
   trap '' INT TERM HUP
+  # However this ends, the service does not stay off. If this fails, the hold ends by itself.
+  if [ -n "$tmp" ] && [ -e "$tmp/at-held" ]; then let_go=1; release_keeper; fi
   sudo -k 2>/dev/null
   if [ -s "$tmp/at-step" ]; then step="$(cat "$tmp/at-step")"; fi
   if [ -s "$tmp/at-installed" ]; then installed="$(cat "$tmp/at-installed")"; fi
+  if [ -n "$let_go" ] && [ "$service" = "$untouched" ]; then service="$untouched(꺼져 있었으면 지킴이가 켭니다)"; fi
   [ "$code" -ne 1 ] || stopped="$step"
   block="===== 여기부터 복사 =====
 결과: $headline
@@ -109,6 +132,8 @@ finish() {
 멈춘 단계: $stopped
 설치된 앱: $installed
 서비스: $service"
+  [ -z "$bound" ] || block="$block
+터미널에 묶였음: $bound. $tied"
   [ -z "$facts" ] || block="$block
 $facts"
   if stuck; then
@@ -155,6 +180,10 @@ wait_until() { # wait_until SECONDS COMMAND...
 job() { quiet sudo launchctl print "gui/$uid/$LABEL"; }
 gone() { job; [ $? -eq 113 ]; }
 start_service() { quiet sudo launchctl bootstrap "gui/$uid" "$plist" || job; }
+# The list says "=> disabled" (older macOS: "=> true"). Any other answer is not that.
+disabled() {
+  sudo launchctl print-disabled "gui/$uid" 2>> "$log" < /dev/null | grep -qE "^[[:space:]]*\"$LABEL\" => (disabled|true)\$"
+}
 read_status() {
   sudo -u "$svc" -H "$LIB/pbl" status --redacted > "$tmp/status" 2>> "$log" && [ -s "$tmp/status" ]
 }
@@ -180,13 +209,13 @@ status_facts() {
 }
 
 main() {
-  local here answer origin lines verdict was_down="" settings_checked=0 code
+  local here answer origin lines verdict was_down="" settings_checked=0 code verify_args=() alone="" off="멈춰 있습니다"
   exec 3>&1
   while [ $# -gt 0 ]; do
     case "$1" in
       --service-user) [ $# -ge 2 ] || bad_usage "--service-user 뒤에 이름이 없습니다."; svc="$2"; shift 2 ;;
       --settings-checked) settings_checked=1; shift ;;
-      -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+      -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
       -*) bad_usage "모르는 옵션입니다($1)." ;;
       *) [ -z "$tag" ] || bad_usage "태그는 하나만 적습니다."; tag="$1"; shift ;;
     esac
@@ -207,7 +236,7 @@ main() {
   log="$out/log.txt"
   : > "$log"
   # Copies: the checkout replaces these files, and an older tag may not have them.
-  cp "$here/verify-install.sh" "$here/upgrade.sh" "$tmp/" || fail "필요한 스크립트가 없습니다"
+  cp "$here/verify-install.sh" "$here/upgrade.sh" "$here/install.sh" "$here/pbl-keeper.sh" "$tmp/" || fail "필요한 스크립트가 없습니다"
   uid="$(id -u "$svc" 2>/dev/null)" || fail "서비스 사용자 $svc 가 없습니다"
   plist="/Users/$svc/Library/LaunchAgents/$LABEL.plist"
   ! stuck || fail "지난번에 원본 폴더가 develop으로 돌아가지 못했습니다"
@@ -235,17 +264,24 @@ main() {
 
   begin "4/6 서비스 재시작" "새 파일로 다시 시작합니다."
   service="옛 버전으로 떠 있을 수 있습니다"
+  # Again, since this tag's install.sh may have just brought the keeper, and so that the time starts anew.
+  if keeper_there; then
+    hold_keeper || fail "지킴이를 잠시 멈추지 못했습니다"
+    off="멈춰 있습니다. 지킴이가 1~2분 안에 켭니다"
+  else
+    alone="지킴이가 설치되어 있지 않음"
+  fi
   job
   case $? in
     0)
       quiet sudo launchctl bootout "gui/$uid/$LABEL"
       wait_until "$TRIES" gone || fail "서비스를 멈추지 못했습니다"
-      service="멈춰 있습니다"
+      service="$off"
       ok "돌던 서비스를 멈췄습니다."
       ;;
     113)
       was_down="(설치 전에는 꺼져 있었음)"
-      service="멈춰 있습니다$was_down"
+      service="$off$was_down"
       ok "서비스가 이미 꺼져 있어 멈출 것이 없습니다(오류가 아닙니다)."
       ;;
     112) # launchctl: no such domain
@@ -254,7 +290,30 @@ main() {
       ;;
     *) fail "서비스가 떠 있는지 알 수 없습니다" ;;
   esac
-  wait_until 5 start_service || fail "서비스를 시작하지 못했습니다" "여기서 멈추세요. 폰에서 앱을 열지 말고, 복사된 내용을 에이전트에게 붙여 넣으세요."
+  if disabled; then
+    service="꺼져 있습니다(launchctl disable로 정지해 둔 서비스라 켜지 않음)"
+    finish 3 "설치는 성공했습니다. 서비스는 일부러 정지해 둔 것이라 켜지 않았습니다." "켜려면 런북 6절의 서비스 재개를 하고, 복사된 내용을 에이전트에게 붙여 넣으세요."
+  fi
+  if [ -z "$alone" ]; then
+    printf '      지킴이가 서비스를 켜기를 기다립니다(보통 1분 안, 길면 2분). 그동안 폰에서 앱을 열지 마세요.\n' >&3
+    if ! release_keeper; then
+      alone="지킴이를 다시 켜지 못함"
+    elif ! wait_until "$KEEPER_TRIES" job; then
+      # Held again, so that only one of the two starts the service. It may have done so in this very moment.
+      hold_keeper
+      job || alone="지킴이가 시간 안에 켜지 못함"
+    fi
+  fi
+  if [ -n "$alone" ]; then
+    # Said before it happens, so that it is true also when this is cut off right after.
+    bound="$alone"
+    service="시작하는 중이었습니다(확인하지 못함)$was_down"
+    if ! wait_until 5 start_service; then
+      bound=""
+      service="멈춰 있습니다(직접 켜는 것도 실패함)$was_down"
+      fail "서비스를 시작하지 못했습니다" "여기서 멈추세요. 폰에서 앱을 열지 말고, 복사된 내용을 에이전트에게 붙여 넣으세요."
+    fi
+  fi
   service="시작했지만 응답을 확인하지 못했습니다$was_down"
   ok "서비스를 시작했습니다."
 
@@ -267,16 +326,20 @@ main() {
   origin="$(serve_origin)"
   [ -n "$origin" ] || fail "Tailscale Serve 주소를 찾지 못했습니다"
   code=0
-  bash "$tmp/verify-install.sh" --serve-origin "$origin" --bin-dir "$root/target/release" < "$tmp/status" > "$tmp/verify" 2>&1 || code=$?
+  if [ -n "$bound" ]; then verify_args=(--without-keeper); fi
+  bash "$tmp/verify-install.sh" --serve-origin "$origin" --bin-dir "$root/target/release" ${verify_args[@]+"${verify_args[@]}"} < "$tmp/status" > "$tmp/verify" 2>&1 || code=$?
   cat "$tmp/verify" >> "$log"
   facts="$(grep -E '^(PASS|FAIL) ' "$tmp/verify")
 $facts"
   [ "$code" -eq 0 ] || fail "설치 확인에서 통과하지 못한 항목이 있습니다"
-  ok "네 항목이 모두 PASS입니다."
+  ok "모든 항목이 PASS입니다."
 
   begin "6/6 마무리" "결과를 정리합니다."
   if [ "$verdict" != good ]; then
     finish 3 "설치는 성공했습니다. 다만 거래 정지나 장부를 확인해야 합니다." "직접 재개하지 말고 복사된 내용을 에이전트에게 붙여 넣으세요."
+  fi
+  if [ -n "$bound" ]; then
+    finish 3 "설치는 성공했습니다. 다만 서비스가 이 터미널에 묶여 있습니다." "$tied 복사된 내용을 에이전트에게 붙여 넣으세요."
   fi
   finish 0 "설치에 성공했습니다." "복사된 내용을 에이전트에게 붙여 넣고, 폰의 앱을 완전히 닫았다가 다시 여세요."
 }

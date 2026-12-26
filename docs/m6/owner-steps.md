@@ -1,6 +1,6 @@
 # M6 소유자 설치 순서
 
-설명과 근거는 [런북](runbook.md)에 있다. 이 문서는 하는 일만 순서대로 적는다. 서비스 사용자 이름은 `pblsvc`, 릴리스 태그는 `m6-install-1`이다.
+설명과 근거는 [런북](runbook.md)에 있다. 이 문서는 하는 일만 순서대로 적는다. 서비스 사용자 이름은 `pblsvc`, 릴리스 태그는 `m6-install-1`이다. 지킴이가 있는 태그(`m6-install-11` 다음)를 처음 설치할 때는 설치 전의 `disable`과 16단계를 [런북 3절](runbook.md#3-빌드와-설치)과 [4절](runbook.md#4-소유자-명령-순서) 2단계대로 한다. 서비스를 터미널에서 직접 켜지 않는다.
 
 **멈춤 규칙:** "멈춤"이 나오면 재시도하지 말고, 나온 코드나 문구만 채팅으로 알리고 멈춘다.
 
@@ -68,7 +68,7 @@
     ```
 
     - `ledger created`, `ok: 1 events`가 나와야 한다. 아니면 멈춤.
-16. 서비스를 올린다.
+16. 서비스를 올린다. (지킴이가 있는 태그면 이 명령 대신 [런북 4절](runbook.md#4-소유자-명령-순서) 2단계)
 
     ```bash
     sudo launchctl bootstrap gui/$(id -u pblsvc) "/Users/pblsvc/Library/LaunchAgents/local.pbl.gateway.plist"
