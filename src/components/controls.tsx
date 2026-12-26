@@ -1,6 +1,7 @@
 // Small form controls shared across panels. Native inputs underneath, so keyboard and screen readers work for free.
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { groupWhileTyping, withCommas } from '../lib/numberInput'
 import { HelpTip, type HelpTipProps } from './HelpTip'
 
@@ -38,18 +39,23 @@ interface NumberFieldProps {
   help?: HelpTipProps
   /** Why the caller cannot use the committed value (or the empty field), shown under the field. */
   error?: string | null
+  /** Where the message is drawn, for a field with no room for it beside it. It then stays after the field is left, until
+   * something typed there is right: taking it away would move what is under it, under a finger. */
+  problemTo?: HTMLElement | null
 }
 
 /**
  * Keeps what is typed as text and commits each valid value at once, so results follow the keystrokes. Text that does
  * not parse or is out of range stays on screen with a message, and the last valid value keeps running until blur.
  */
-export function NumberField({ value, onCommit, onClear, placeholder, label, hideLabel, min = 0, max, decimals, suffix, grouped, integer, testId, className, help, error }: NumberFieldProps) {
+export function NumberField({ value, onCommit, onClear, placeholder, label, hideLabel, min = 0, max, decimals, suffix, grouped, integer, testId, className, help, error, problemTo }: NumberFieldProps) {
   const id = useId()
   const display = (v: number | null): string => (v === null ? '' : grouped ? groupedText(v) : String(v))
   const [text, setText] = useState(display(value))
   const [focused, setFocused] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  // The field was left with the message up: it shows the last good value again, and the message stays as words.
+  const [left, setLeft] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   // The mouse button coming up moves the caret after focus has selected the text. That would leave the next keystroke
   // inside the old amount, so select again after it.
@@ -68,7 +74,7 @@ export function NumberField({ value, onCommit, onClear, placeholder, label, hide
     caret.current = null
   }, [focused, text])
 
-  const bad = problem !== null || !!error
+  const bad = (problem !== null && !left) || !!error
   const check = (parsed: number | null): string | null => {
     if (parsed === null) return '숫자를 입력하세요.'
     if (parsed < min) return `${min} 이상이어야 합니다.`
@@ -79,6 +85,7 @@ export function NumberField({ value, onCommit, onClear, placeholder, label, hide
 
   const change = (next: string): void => {
     setText(next)
+    setLeft(false)
     const parsed = parseNumber(next)
     if (parsed === null && onClear && next.trim() === '') {
       setProblem(null)
@@ -89,6 +96,13 @@ export function NumberField({ value, onCommit, onClear, placeholder, label, hide
     setProblem(error)
     if (!error && parsed !== null) onCommit(decimals === undefined ? parsed : Number(parsed.toFixed(decimals)))
   }
+
+  const message = problem ? `${problem} 계산에 쓰는 값: ${value === null ? '없음' : display(value)}.` : error
+  const said = message ? (
+    <p className="field__problem" role={problem && left ? undefined : 'alert'} id={`${id}-problem`}>
+      {message}
+    </p>
+  ) : null
 
   return (
     <div className={className ? `field ${className}` : 'field'}>
@@ -116,7 +130,7 @@ export function NumberField({ value, onCommit, onClear, placeholder, label, hide
           placeholder={placeholder}
           data-testid={testId}
           aria-invalid={bad}
-          aria-describedby={bad ? `${id}-problem` : undefined}
+          aria-describedby={message ? `${id}-problem` : undefined}
           onFocus={() => {
             selectAll.current = true
             setFocused(true)
@@ -131,7 +145,8 @@ export function NumberField({ value, onCommit, onClear, placeholder, label, hide
             selectAll.current = false
             caret.current = null
             setFocused(false)
-            setProblem(null)
+            if (problemTo === undefined) setProblem(null)
+            else setLeft(true)
           }}
           onChange={(e) => {
             selectAll.current = false
@@ -146,15 +161,7 @@ export function NumberField({ value, onCommit, onClear, placeholder, label, hide
         />
         {suffix ? <span className="field__suffix">{suffix}</span> : null}
       </div>
-      {problem ? (
-        <p className="field__problem" role="alert" id={`${id}-problem`}>
-          {problem} 지금은 {value === null ? '값 없이' : `직전 값 ${display(value)}으로`} 계산합니다.
-        </p>
-      ) : error ? (
-        <p className="field__problem" role="alert" id={`${id}-problem`}>
-          {error}
-        </p>
-      ) : null}
+      {problemTo === undefined ? said : problemTo && createPortal(said, problemTo)}
     </div>
   )
 }

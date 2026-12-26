@@ -90,13 +90,13 @@ export function DisplayCharts({ kind }: { kind: 'growth' | 'drawdown' }) {
 }
 
 /** One result's pinned chart on the page's own surface: the phone looks at one portfolio (#161). */
-export function ResultChart({ result, money, kind, phone, aside }: { result: BacktestResult; money: Money; kind: 'growth' | 'drawdown'; phone?: boolean; aside?: ReactNode }) {
+export function ResultChart({ result, money, kind, phone, padding, aside }: { result: BacktestResult; money: Money; kind: 'growth' | 'drawdown'; phone?: boolean; padding?: number; aside?: ReactNode }) {
   const { chartTheme } = useTheme()
   const base = useChartProps(chartTheme, true)
   const props = useMemo<ChartProps>(() => {
     const only = [result]
-    return { ...base, results: only, visibleResults: only, activeResult: result, money, phone, aside }
-  }, [base, result, money, phone, aside])
+    return { ...base, results: only, visibleResults: only, activeResult: result, money, phone, padding, aside }
+  }, [base, result, money, phone, padding, aside])
   return kind === 'growth' ? <GrowthChart {...props} /> : <DrawdownChart {...props} />
 }
 
