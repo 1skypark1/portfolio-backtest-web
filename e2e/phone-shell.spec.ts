@@ -53,6 +53,22 @@ test('opens on the login screen without a session, while the market and the lab 
   await expect(page.getByTestId('display')).toBeVisible()
 })
 
+for (const [name, width, size] of [['at 320', 320, '100%'], ['at the doubled text size', 390, '200%']] as const) {
+  test(`the warning line wraps what it says instead of cutting it, ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    const gw = freshGateway()
+    setHalted(gw)
+    gw.account = { ...gw.account, stale: true }
+    await open(page, gw, '#/market')
+    await page.addStyleTag({ content: `html { font-size: ${size} }` })
+    const line = page.getByTestId('phone-warning')
+    await expect(line).toContainText('주문 정지됨 · 달러 부족 · 오래된 데이터')
+    const cut = await line.locator('.pwarn__text').evaluate((el) => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight])
+    expect(cut.every((over) => over <= 1), `cut by ${cut}`).toBe(true)
+    expect(await overflowOffenders(page)).toEqual([])
+  })
+}
+
 test('a rebalance notification shows the orders, and the log address still opens', async ({ page }) => {
   await open(page, freshGateway(), '#/rebalance')
   await expect(page.getByTestId('leg-row').first()).toBeVisible()

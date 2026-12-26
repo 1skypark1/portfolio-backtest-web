@@ -7,12 +7,27 @@ import { zoneAt, type DataZone } from './dataZones'
 
 type Point = [number, number | null]
 
-/** The same points twice: `real` has the spans of real product returns, `replaced` the rest, meeting at each change. */
+/**
+ * The points as two lines: `real` has the steps of real product returns, `replaced` the rest. The step between two days
+ * is the later day's return, so it goes to that day's line, and each step is drawn once.
+ */
 export function splitByRecord(points: readonly [number, number][], dates: readonly string[], zones: readonly DataZone[]): { real: Point[]; replaced: Point[] } {
   const actual = dates.map((date) => (zoneAt(zones, date)?.level ?? 'ACTUAL_ETF') === 'ACTUAL_ETF')
-  const real: Point[] = points.map(([time, value], i) => [time, actual[i] || actual[i - 1] ? value : null])
-  const replaced: Point[] = points.map(([time, value], i) => [time, !actual[i] || actual[i + 1] === false ? value : null])
-  return { real, replaced }
+  const line = (want: boolean): Point[] => {
+    const out: Point[] = []
+    points.forEach(([time, value], i) => {
+      const into = i > 0 && actual[i] === want
+      if (!into && actual[i + 1] !== want) {
+        out.push([time, null])
+        return
+      }
+      // Both days are on this line but the step between them is the other's: a break keeps it from being drawn twice.
+      if (!into && out.length > 0 && out[out.length - 1]![1] !== null) out.push([time, null])
+      out.push([time, value])
+    })
+    return out
+  }
+  return { real: line(true), replaced: line(false) }
 }
 
 /** The plot reaches the edges; only the years are written under it. */

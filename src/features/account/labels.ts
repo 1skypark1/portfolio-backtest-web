@@ -1,3 +1,5 @@
+import type { Status } from '../../api/gateway'
+
 // Words for the codes and enumerations the gateway sends. A code this table does not know is shown as the code itself,
 // so a new one is never hidden.
 
@@ -128,3 +130,6 @@ const HALTED_BY_LABEL: Record<string, string> = {
 }
 
 export const haltedByText = (haltedBy: string | null): string => (haltedBy ? (HALTED_BY_LABEL[haltedBy] ?? haltedBy) : '알 수 없음')
+
+/** The ledger is in order: its chain holds and the last reconciliation found nothing (one not made yet is no fault). */
+export const ledgerOk = (status: Status): boolean => status.ledger.chainOk && status.ledger.reconcileOk !== false

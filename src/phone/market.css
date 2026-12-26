@@ -146,6 +146,15 @@
     color: var(--ink-2);
   }
 
+  .pmkt__marks {
+    margin: 0;
+  }
+
+  .pmkt__note {
+    font-size: var(--text-sm);
+    color: var(--ink-2);
+  }
+
   .pmkt__flags {
     margin: 0;
     color: var(--status-warning);

@@ -3,6 +3,7 @@
 // saving has its own, and the limits of the material are one press away. From 768 it is the wide forecast. The forecast
 // keeps the plan and the computations for both, so turning the phone loses nothing. It stays mounted once opened.
 
+import { focusLost } from '../components/focus'
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent } from 'react'
 import { prefersLog } from '../components/charts/dataZones'
 import { HelpTip } from '../components/HelpTip'
@@ -21,7 +22,7 @@ import { useTheme } from '../lib/theme'
 import { BigNumber } from './BigNumber'
 import { CardList, CardRow } from './CardList'
 import { hiddenConditions, noPlan, periodText, phoneIncomes, steppedAge, unusedFlows, type NoPlan } from './PhoneLabFuture.model'
-import { Sheet } from './Sheet'
+import { Sheet } from '../components/Sheet'
 import './lab-future.css'
 
 export function PhoneLabFuture({ phone, onLogin, ...props }: ComponentProps<typeof ForecastScreen> & { phone: boolean }) {
@@ -56,9 +57,7 @@ function FutureScreen({ data, saved, send, planState, view, search, month, onCha
   useEffect(() => {
     if (wipes.current === saved.wipes) return
     wipes.current = saved.wipes
-    const at = document.activeElement
-    // Right after a sheet closes, the browser can still name a control inside it.
-    if (!at || at === document.body || at.closest('dialog:not([open])')) status.current?.focus()
+    if (focusLost()) status.current?.focus()
   }, [saved.wipes])
 
   const none = noPlan(saved)
@@ -446,8 +445,7 @@ function Saving({ state, send, onLogin }: { state: PlanViewProps['saved']; send:
     const id = pressed.current
     if (id === null) return
     // Only a focus that was lost is moved: one the reader has put elsewhere, such as on 닫기, stays.
-    const active = document.activeElement as HTMLButtonElement | null
-    if (active && active !== document.body && !active.disabled) return
+    if (!focusLost() && !(document.activeElement as HTMLButtonElement).disabled) return
     const next = id === 'fc-delete' ? 'fc-delete-no' : id === 'fc-delete-no' ? 'fc-delete' : 'forecast-save-status'
     const target = box.current?.querySelector<HTMLElement>(`[data-testid="${next}"]`)
     if (!target) return

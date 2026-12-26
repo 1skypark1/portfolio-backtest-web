@@ -169,6 +169,46 @@ test.describe('on a 390x844 phone', () => {
   })
 })
 
+/** A finger or the mouse pulled from one point by (dx, dy). */
+async function pull(page: Page, from: { x: number; y: number }, dx: number, dy: number): Promise<void> {
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(from.x + dx, from.y + dy, { steps: 8 })
+  await page.mouse.up()
+}
+
+const middle = async (target: Locator) => {
+  const box = (await target.boundingBox())!
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+}
+
+test('the weights panel closes by pulling its grabber down and by a press outside, not by reading the chart', async ({ page }) => {
+  await open(page)
+  const title = weights(page).getByRole('heading', { name: '비중' })
+
+  await row(page, 'weights').click()
+  await pull(page, await middle(title), 0, 30)
+  await expect(weights(page), 'a short pull springs back').toBeVisible()
+  await pull(page, await middle(title), 0, 120)
+  await expect(weights(page)).toHaveCount(0)
+  await expect(row(page, 'weights')).toBeFocused()
+
+  await page.keyboard.press('Enter')
+  await chartAbovePanel(page)
+  await pull(page, await middle(canvas(page)), 90, 0)
+  await expect(weights(page), 'a drag over the chart reads values').toBeVisible()
+  await pull(page, await middle(canvas(page)), 0, 120)
+  await expect(weights(page)).toBeVisible()
+  await canvas(page).click()
+  await expect(weights(page), 'so does a press on it').toBeVisible()
+  await weights(page).locator('.plab__asset').first().click()
+  await expect(weights(page)).toBeVisible()
+
+  await final(page).click()
+  await expect(weights(page)).toHaveCount(0)
+  await expect(row(page, 'weights')).toBeFocused()
+})
+
 test('keeps the last result when only the portfolio being looked at fails and another still computes', async ({ page }) => {
   await open(page, link((c) => void c.portfolios.push({ ...c.portfolios[0]!, id: 'p2', name: '둘째', nameIsAuto: false, colorSlot: 1 })))
   await expect(page.getByTestId('phone-hidden-conditions')).toContainText('비교 구성 1개')

@@ -67,6 +67,24 @@
     background: var(--panel);
   }
 
+  /* A halt is inverted ink here as on the home (red means a rising price). */
+  .phmenu__card.phmenu__halted {
+    background: var(--ink);
+    color: var(--inverse-ink);
+    --ink-2: color-mix(in srgb, var(--inverse-ink) 70%, var(--ink));
+  }
+
+  .phmenu__halted code {
+    background: none;
+    padding: 0;
+    color: inherit;
+  }
+
+  .phmenu__halted:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+
   .phmenu__halted-title + p,
   .phmenu__halted p {
     font-size: var(--text-sm);

@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { createLogFeed, type LogFeed, type LogFeedState } from './logFeed'
-import { LOG_KINDS, codeLabel, kindLabel, sideLabel, sideTone } from './labels'
+import { LOG_KINDS, codeLabel, kindLabel, sideLabel, sideTone, ledgerOk } from './labels'
 import { diffTone, kst, pctText, signedPctText, usd } from './money'
 import { useSession } from './session'
 import { Card, Columns, ErrorBox, Loaded } from './ui'
@@ -24,7 +24,7 @@ export function LogScreen() {
   const session = useSession()
   const { status } = session
   const fills = useResource((signal, gw) => gw.getFillsSummary(signal), [])
-  const ledgerOk = status.ledger.chainOk && status.ledger.reconcileOk !== false
+  const healthy = ledgerOk(status)
 
   return (
     <div className="acct-stack" data-testid="log">
@@ -68,7 +68,7 @@ export function LogScreen() {
 
             <Card title="장부" testId="ledger-state">
               <p className="acct-value">
-                {ledgerOk ? '정상' : '확인 필요'} <span className="acct-muted">· #{status.ledger.headSeq} · 해시 {status.ledger.headHashPrefix}</span>
+                {healthy ? '정상' : '확인 필요'} <span className="acct-muted">· #{status.ledger.headSeq} · 해시 {status.ledger.headHashPrefix}</span>
               </p>
               <p className="acct-muted">
                 마지막 대사 {kst(status.ledger.lastReconcileAt)} · {status.ledger.reconcileOk === null ? '아직 없음' : status.ledger.reconcileOk ? '이상 없음' : '이상 있음'} (한국 시간)

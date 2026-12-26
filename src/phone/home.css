@@ -18,6 +18,13 @@
     font-size: var(--text-sm);
   }
 
+  /* Beside the won amount, on its line. */
+  .phome__read {
+    margin-left: var(--space-2);
+    font-size: var(--text-sm);
+    white-space: nowrap;
+  }
+
   .phome__krw {
     display: inline-flex;
     align-items: center;
@@ -60,6 +67,22 @@
     background: var(--ink);
     color: var(--inverse-ink);
     --ink-2: color-mix(in srgb, var(--inverse-ink) 70%, var(--ink));
+    --ink-3: var(--ink-2);
+  }
+
+  /* The warning colour of the other theme reads on the inverted card. */
+  .phome__state[data-state='halted'] {
+    --status-warning: var(--inverse-warning);
+  }
+
+  /* A box on the card keeps its own surface and ink, not the card's. */
+  .phome__state[data-state='halted'] :is(.acct-error, .acct-notice) {
+    background: var(--panel);
+    color: var(--ink);
+  }
+
+  .phome__state[data-state='halted'] :is(.acct-error, .acct-notice) .btn {
+    color: var(--ink);
   }
 
   .phome__state[data-state='short'],
@@ -287,7 +310,6 @@
     min-height: 56px;
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: var(--space-3);
     padding: var(--space-2) 18px;
     border: 0;
@@ -298,6 +320,14 @@
     font-weight: 600;
     text-align: left;
     cursor: pointer;
+  }
+
+  .phome__notice > span:last-child {
+    margin-left: auto;
+  }
+
+  .phome__notice > svg {
+    flex: none;
   }
 
   /* A position is one line: ticker, bar, weight. */

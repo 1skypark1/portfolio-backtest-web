@@ -5,6 +5,7 @@ import type { Page } from '@playwright/test'
 import { callsTo, freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
 import { examples } from './fixtures/account/examples.mjs'
+import { faintText } from './contrast'
 import { expect, test } from './fixtures'
 import { overflowOffenders } from './overflow'
 
@@ -166,6 +167,35 @@ test('a halt: inverted, not red, with who, when, the codes and when the values w
   expect(colors[0]).toBe('rgb(0, 0, 0)')
   await page.getByTestId('plan-open').click()
   await expect(page.getByTestId('skip-button')).toHaveCount(0)
+})
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`a halted card stays readable with a short of dollars and a failed read, in ${colorScheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme })
+    const gw = freshGateway()
+    setHalted(gw)
+    await open(page, gw)
+    await expect(page.getByTestId('leg-unfunded')).toBeVisible()
+    for (const path of ['status', 'account', 'plans/current']) gw.force.set(`GET /api/v1/${path}`, { status: 500 })
+    await comeBack(page)
+    await expect(page.getByTestId('gateway-error')).toBeVisible()
+    expect(await faintText(page, '[data-testid="home-status"]')).toEqual([])
+  })
+}
+
+test('the total says when it was read, short, beside the won', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2000-01-03T16:00:00.000Z')) // 01-04 01:00 in Korea
+  const gw = quiet()
+  gw.account = { ...gw.account, asOf: '2000-01-03T15:30:00.000Z' }
+  await open(page, gw)
+  const asOf = page.getByTestId('home-asof')
+  await expect(asOf).toBeVisible()
+  await expect(asOf).toHaveText('00:30 기준 (한국 시간)')
+  const [won, when] = [(await page.getByTestId('home-total-open').boundingBox())!, (await asOf.boundingBox())!]
+  expect(Math.abs(won.y + won.height / 2 - (when.y + when.height / 2)), 'on the won amount line').toBeLessThan(8)
+  await page.clock.setFixedTime(new Date('2000-01-04T16:00:00.000Z'))
+  await page.reload()
+  await expect(asOf).toHaveText('1월 4일 00:30 기준 (한국 시간)')
 })
 
 test('old values say when they were read', async ({ page }) => {
@@ -375,6 +405,23 @@ test('a failed reread of an open plan stops saying to place it, and the sheet an
   await expect(page.getByTestId('skip-button')).toBeFocused()
   await expect(page.getByTestId('home-status')).not.toContainText('토스 앱에서 직접 냅니다')
   await expect(page.getByTestId('home-status')).not.toContainText('낼 수 있습니다')
+})
+
+test('while the plan is read again, the sheet holds back the ways out as the card does', async ({ page }) => {
+  const gw = freshGateway()
+  await open(page, gw)
+  await page.getByTestId('plan-open').click()
+  const ways = page.getByTestId('plan-ways')
+  await expect(ways.getByText('환전하기.')).toBeVisible()
+  const release = await hold(page, '/api/v1/plans/current')
+  await comeBack(page)
+  await expect(page.getByTestId('plan-reference')).toContainText('다시 읽는 중')
+  await expect(ways.getByText('환전하기.')).toBeHidden()
+  await expect(ways.getByText('매도만 먼저.')).toBeHidden()
+  await expect(ways, 'what is short is a fact and stays').toContainText('부족한 달러')
+  await expect(ways.getByText(/부족한 달러/)).toBeVisible()
+  release()
+  await expect(ways.getByText('환전하기.')).toBeVisible()
 })
 
 test('a reread leaves the open sheet and what was being typed alone (F66)', async ({ page }) => {

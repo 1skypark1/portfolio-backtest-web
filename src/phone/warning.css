@@ -9,7 +9,7 @@
   justify-content: center;
   gap: var(--space-2);
   margin: 20px calc(var(--gutter) + var(--safe-r)) 8px calc(var(--gutter) + var(--safe-l));
-  padding: 0 16px;
+  padding: 8px 16px;
   border: 0;
   border-radius: 22px;
   background: var(--status-warning-wash);
@@ -31,7 +31,6 @@
 .pwarn__text {
   flex: 0 1 auto;
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }

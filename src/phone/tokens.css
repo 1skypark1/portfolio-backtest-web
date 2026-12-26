@@ -16,6 +16,7 @@
   --rule-strong: #c7c7cc;
   --control: #ffffff;
   --inverse-ink: #ffffff;
+  --inverse-warning: #ffb340;
   --hover: rgba(0, 0, 0, 0.04);
   --up: #d70015;
   --down: #0058d0;
@@ -68,6 +69,7 @@
     --rule-strong: #4a4a4f;
     --control: #2c2c2e;
     --inverse-ink: #000000;
+    --inverse-warning: #b84300;
     --hover: rgba(255, 255, 255, 0.08);
     --up: #ff6b64;
     --down: #5ca8ff;
@@ -101,6 +103,7 @@
   --rule-strong: #4a4a4f;
   --control: #2c2c2e;
   --inverse-ink: #000000;
+  --inverse-warning: #b84300;
   --hover: rgba(255, 255, 255, 0.08);
   --up: #ff6b64;
   --down: #5ca8ff;

@@ -69,6 +69,17 @@ test('a row that failed a check, is on another date or has no data says why; onl
   await expect(sheet(page)).toContainText('확인 필요: 하루 변동이 상한')
 })
 
+test('says the period in words, and a price without dividends is a note, not a warning', async ({ page }) => {
+  await serve(page)
+  await open(page)
+  await expect(row(page, 'SCHD').locator('.pmkt__note')).toHaveText('배당 제외')
+  await expect(row(page, 'SCHD').locator('.pmkt__flags')).toHaveCount(0)
+  await rowButton(page, 'SCHD').click()
+  await expect(sheet(page)).toContainText('1개월 · 기준일')
+  await expect(sheet(page)).not.toContainText('1M')
+  await expect(sheet(page).locator('.pmkt__note')).toHaveText('배당 제외')
+})
+
 test('금리 is in bp with no sign colour', async ({ page }) => {
   await serve(page)
   await open(page)

@@ -3,22 +3,23 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Account, Gateway, GatewayError, Plan, Position, Status } from '../api/gateway'
+import { StatusIcon } from '../components/controls'
 import { HelpTip } from '../components/HelpTip'
 import { skipPlan } from '../features/account/accountActions'
 import { RESUME_ON_MAC } from '../features/account/haltMessage'
 import { homeState } from '../features/account/HomeScreen'
-import { bandLabel, codeLabel, haltedByText } from '../features/account/labels'
+import { bandLabel, codeLabel, haltedByText, ledgerOk } from '../features/account/labels'
 import { kst, kstLong, krw, pctText, usd } from '../features/account/money'
 import { RangeBar } from '../features/account/parts'
 import { ErrorBox, Loaded } from '../features/account/ui'
 import type { Resource } from '../features/account/useResource'
 import { BigNumber } from './BigNumber'
 import { CardList, CardRow } from './CardList'
-import { focusIfLost } from './focus'
-import { deadlineText, roundWhole } from './homeText'
+import { focusIfLost } from '../components/focus'
+import { deadlineText, readText, roundWhole } from './homeText'
 import { PhoneHomeCurve } from './PhoneHomeCurve'
-import { LegRows, PlanSheet, ShortNote } from './PhoneHomePlan'
-import { Sheet } from './Sheet'
+import { LegRows, PlanSheet, ShortNote, mayPlaceOrders } from './PhoneHomePlan'
+import { Sheet } from '../components/Sheet'
 import './home.css'
 
 interface Unread {
@@ -64,7 +65,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
   }, [])
   const data = account.status === 'ready' ? account.data : null
   const current = plan.status === 'ready' ? plan.data : null
-  const ledgerOk = status.ledger.chainOk && status.ledger.reconcileOk !== false
+  const healthy = ledgerOk(status)
   const position = data?.positions.find((p) => p.symbol === symbol) ?? null
   const old = status.halted || data?.stale === true || Boolean(unread.status ?? unread.account)
   const doubt = Boolean(unread.status ?? unread.plan)
@@ -149,9 +150,10 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
                   <span className="visually-hidden">, 환율과 현금 보기</span>
                   <span className="phome__chevron" aria-hidden="true" />
                 </button>
-                {/* On the screen only when the values are old or being read again; the sheet always says when. */}
-                <span className={old ? 'phome__line phome__old' : reading.status || reading.account || reading.plan ? 'phome__line' : 'visually-hidden'} data-testid="home-asof">
-                  {old ? `마지막으로 읽은 값 · ${kst(data.asOf)} (한국 시간)` : `${kst(data.asOf)} 기준 (한국 시간)`}
+                {/* Short beside the won; values that are not current say it in full on a line of their own. */}
+                <span className={old ? 'phome__line phome__old' : 'phome__read'} data-testid="home-asof">
+                  {old ? `마지막으로 읽은 값 · ${kst(data.asOf)}` : `${readText(data.asOf ?? '')} 기준`}
+                  <span className={old ? undefined : 'visually-hidden'}> (한국 시간)</span>
                   {reading.status || reading.account || reading.plan ? ' · 다시 읽는 중' : ''}
                 </span>
               </>
@@ -170,11 +172,13 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
 
       {status.targetPending ? (
         <button type="button" className="phome__notice" data-testid="home-target-pending" onClick={onOpenTarget}>
+          <StatusIcon kind="warning" />
           목표 변경 대기 중 · {kstLong(status.targetPending.effectiveAt)} (한국 시간)부터 적용 <span aria-hidden="true">›</span>
         </button>
       ) : null}
-      {ledgerOk ? null : (
+      {healthy ? null : (
         <button type="button" className="phome__notice" data-testid="home-ledger" onClick={onOpenMenu}>
+          <StatusIcon kind="warning" />
           장부 확인 필요 <span aria-hidden="true">›</span>
         </button>
       )}
@@ -348,7 +352,7 @@ function StateCard({ status, account, plan, reload, unread, held, onRetry, skipE
   const orders = current && (current.state === 'PROPOSED' || current.state === 'EXECUTING') ? current : null
   // Words that say to place the plan's orders. While it is read again they are held back where they stand (`held`), so
   // the card does not jump on every return.
-  const mayPlace = orders !== null && orders.state === 'PROPOSED' && !status.halted && !doubt
+  const mayPlace = orders !== null && mayPlaceOrders(orders, status.halted, doubt)
   const due = orders?.state === 'PROPOSED' ? `${deadlineText(orders.cutoffAt)}까지` : ''
   const inside =
     account !== null && !unread.account && account.positions.some((p) => p.band !== 'untracked') && account.positions.every((p) => p.band === 'inside' || p.band === 'untracked')

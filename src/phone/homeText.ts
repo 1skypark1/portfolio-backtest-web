@@ -35,3 +35,12 @@ export function deadlineText(iso: string, now: Date = new Date()): string {
   const day = due.day === today ? '오늘' : due.day === tomorrow ? '내일' : dayText(due.day, due.day.slice(0, 4) !== today.slice(0, 4))
   return `${day} ${due.time}`
 }
+
+/** When a value was read: the time today, with the date on any other day in Korea. */
+export function readText(iso: string, now: Date = new Date()): string {
+  const at = new Date(iso)
+  if (Number.isNaN(at.getTime())) return '없음'
+  const read = inSeoul(at)
+  const today = inSeoul(now).day
+  return read.day === today ? read.time : `${dayText(read.day, read.day.slice(0, 4) !== today.slice(0, 4))} ${read.time}`
+}

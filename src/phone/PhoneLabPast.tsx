@@ -2,7 +2,7 @@
 // panel that leaves the chart on screen; the conditions, the portfolios and the evidence are in sheets. It draws from the
 // same store and run as the lab of the wide screens (LabTab keeps both mounted), and from 768 that lab is drawn unchanged.
 
-import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, useCallback, type RefObject } from 'react'
 import { LabTab, type LabScreenProps } from '../components/LabTab'
 import { ResultChart } from '../components/Dashboard'
 import { PeriodControls } from '../components/PeriodControls'
@@ -28,7 +28,8 @@ import { isWeightValid, totalWeight } from '../state/weights'
 import { BigNumber } from './BigNumber'
 import { CardList, CardRow } from './CardList'
 import { hiddenConditions, matchingPortfolio, shownResult, type Held, type Shown } from './PhoneLabPast.model'
-import { Sheet } from './Sheet'
+import { Sheet } from '../components/Sheet'
+import { useSheetDrag } from '../components/useSheetDrag'
 import './lab-past.css'
 
 export function PhoneLabPast({ phone, ...props }: ComponentProps<typeof LabTab> & { phone: boolean }) {
@@ -328,18 +329,53 @@ function Mix({ draft }: { draft: PortfolioDraft }): ReactNode {
   )
 }
 
+/** What a press is meant for: a control does its own thing, the chart is read, and a sheet or a "?" is its own place. */
+const NOT_OUTSIDE = 'button, a, input, select, textarea, label, summary, dialog, .tip, .plab__chart'
+
+/** A press on the screen around a panel that is not a modal closes it. A drag, even one that ends outside, does not. */
+function useCloseOnOutsidePress(panel: RefObject<HTMLElement | null>, onClose: () => void): void {
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => {
+    const outside = (target: EventTarget | null): boolean => target instanceof Element && target.isConnected && !panel.current?.contains(target) && !target.closest(NOT_OUTSIDE)
+    // Only a press that started here counts, so the one that opened the panel and a drag from the chart do not.
+    let pressed = false
+    const down = (event: PointerEvent): void => void (pressed = outside(event.target))
+    const click = (event: MouseEvent): void => {
+      const was = pressed
+      pressed = false
+      if (was && outside(event.target)) close.current()
+    }
+    document.addEventListener('pointerdown', down)
+    document.addEventListener('click', click)
+    return () => {
+      document.removeEventListener('pointerdown', down)
+      document.removeEventListener('click', click)
+    }
+  }, [panel])
+}
+
 /** Not a modal: the number, the share of real record and the chart stay above it and follow each change. */
 function Weights({ draft, onClose }: { draft: PortfolioDraft; onClose(): void }) {
   const { dispatch } = useStore()
   const { data } = useRun()
-  const panel = useRef<HTMLElement>(null)
+  const panel = useRef<HTMLElement | null>(null)
+  const drag = useSheetDrag(onClose)
+  const attach = useCallback(
+    (node: HTMLElement | null) => {
+      panel.current = node
+      return drag(node)
+    },
+    [drag],
+  )
   useEffect(() => panel.current?.focus({ preventScroll: true }), [])
+  useCloseOnOutsidePress(panel, onClose)
   const valid = isWeightValid(draft.assets)
   const total = totalWeight(draft.assets)
   const assets = data.manifest.assets
   return (
-    <section ref={panel} tabIndex={-1} className="plab__editor" role="dialog" aria-labelledby="plab-weights" data-testid="phone-weights">
-      <header className="plab__editor-head">
+    <section ref={attach} tabIndex={-1} className="plab__editor" role="dialog" aria-labelledby="plab-weights" data-testid="phone-weights" data-sheet="">
+      <header className="plab__editor-head" data-sheet-handle="">
         <h2 id="plab-weights">비중</h2>
         <p className={valid ? 'plab__total visually-hidden' : 'plab__total plab__total--bad'} role="status" data-testid="weight-total">
           합계 <b>{weightText(total)}%</b>

@@ -15,7 +15,7 @@ import { plain, signedPct } from '../lib/format'
 import { summarizeMarketAsset, type MarketFile, type MarketRow, type MarketSeries } from '../lib/market'
 import { BigNumber } from './BigNumber'
 import { CardList, CardRow } from './CardList'
-import { Sheet } from './Sheet'
+import { Sheet } from '../components/Sheet'
 import './market.css'
 
 export function PhoneMarket({ state, phone }: ComponentProps<typeof MarketView> & { phone: boolean }) {
@@ -34,6 +34,8 @@ interface Line {
   series: MarketSeries | null
   row: MarketRow | null
   flags: string[]
+  /** A fact of the same line that warns of nothing. */
+  note?: string
   quote?: StockQuote
 }
 
@@ -62,7 +64,8 @@ function Lists({ file }: { file: MarketFile }) {
       name: row.name,
       series: seriesOf(row.id),
       row,
-      flags: [...(other ? [`다른 날짜 ${monthDay(row.asOf!)}`] : []), ...reviewFlag(row), ...(DIVIDEND_NOTE_IDS.includes(row.id) ? ['배당 제외'] : [])],
+      flags: [...(other ? [`다른 날짜 ${monthDay(row.asOf!)}`] : []), ...reviewFlag(row)],
+      note: DIVIDEND_NOTE_IDS.includes(row.id) ? '배당 제외' : undefined,
     }
   }
   const stockLine = (quote: StockQuote): Line => ({
@@ -92,7 +95,7 @@ function Lists({ file }: { file: MarketFile }) {
             testId={`phone-market-row-${line.id}`}
             title={line.name}
             chevron={false}
-            detail={line.flags.length > 0 ? <span className="pmkt__flags">{line.flags.join(' · ')}</span> : undefined}
+            detail={line.flags.length > 0 || line.note ? <Marks line={line} /> : undefined}
             value={<Value line={line} period={period} />}
             onOpen={line.series && line.row?.last != null ? () => setOpenId(line.id) : undefined}
           />
@@ -127,13 +130,24 @@ function Lists({ file }: { file: MarketFile }) {
 /** The class of a change, by the app's one colour rule: a price's sign, neutral for a rate, none for a failed check. */
 const changeClass = (row: MarketRow, period: MarketPeriod): string => lookClass(changeLook(row[periodKey(period)] as number | null, row))
 
+/** What is said under a name: the warnings in their colour, then what only describes the line. */
+function Marks({ line }: { line: Line }) {
+  return (
+    <span>
+      {line.flags.length > 0 ? <span className="pmkt__flags">{line.flags.join(' · ')}</span> : null}
+      {line.flags.length > 0 && line.note ? ' · ' : null}
+      {line.note ? <span className="pmkt__note">{line.note}</span> : null}
+    </span>
+  )
+}
+
 function Value({ line, period }: { line: Line; period: MarketPeriod }) {
   const { row, series } = line
   if (row === null || series === null || row.last === null) return <span className="pmkt__none">자료 없음</span>
   const closes = periodCloses(series, period)
   return (
     <span className="pmkt__value">
-      <span className="pmkt__spark">{closes.length > 1 ? <Sparkline values={closes} label={`${period} 종가 추이`} /> : null}</span>
+      <span className="pmkt__spark">{closes.length > 1 ? <Sparkline values={closes} label={`${PERIOD_WORDS[period]} 종가 추이`} /> : null}</span>
       <span className={`pmkt__change ${changeClass(row, period)}`} data-testid={`phone-market-change-${line.id}`}>
         {changeText(row[periodKey(period)] as number | null, row.kind)}
       </span>
@@ -153,7 +167,7 @@ function Detail({ line, series, row, period }: { line: Line; series: MarketSerie
         note={
           <>
             <span className={changeClass(row, period)}>{changeText(row[periodKey(period)] as number | null, row.kind)}</span>
-            {` ${period} · 기준일 ${row.asOf}`}
+            {` ${PERIOD_WORDS[period]} · 기준일 ${row.asOf}`}
           </>
         }
       />
@@ -163,7 +177,7 @@ function Detail({ line, series, row, period }: { line: Line; series: MarketSerie
           {` · ${dayText(row.asOf!)} 종가${quote.previousDate === null ? '' : ` · ${dayText(quote.previousDate)} 대비`}`}
         </p>
       ) : null}
-      {line.flags.length > 0 ? <p className="pmkt__flags">{line.flags.join(' · ')}</p> : null}
+      {line.flags.length > 0 || line.note ? <p className="pmkt__marks"><Marks line={line} /></p> : null}
       {row.check.state === 'needsReview' ? <p className="pmkt__flags">{reviewReason(row)}</p> : null}
       <MarketChart phone series={series} />
       <CardList label="52주">

@@ -263,6 +263,8 @@
 
 /* The weights panel reads as a sheet: a grabber, the title in the middle and a round X. */
 .plab__editor {
+  /* A sheet to useSheetDrag: pulled down by its header, it closes. */
+  --sheet: 1;
   flex: 1 1 0;
   min-height: min(200px, 45%);
   overflow-y: auto;
@@ -279,6 +281,7 @@
 }
 
 .plab__editor-head {
+  touch-action: none;
   position: sticky;
   top: 0;
   z-index: 1;

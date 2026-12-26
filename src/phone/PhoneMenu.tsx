@@ -6,7 +6,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { Status, TargetView } from '../api/gateway'
 import { RESUME_ON_MAC } from '../features/account/haltMessage'
 import { TargetSummary } from '../features/account/HomeScreen'
-import { haltedByText } from '../features/account/labels'
+import { haltedByText, ledgerOk } from '../features/account/labels'
 import { kst, kstLong } from '../features/account/money'
 import { HaltCodes } from '../features/account/parts'
 import { PushToggle } from '../features/account/PushToggle'
@@ -16,8 +16,8 @@ import { TargetDialog } from '../features/account/TargetDialog'
 import { ErrorBox, errorText } from '../features/account/ui'
 import { useResource } from '../features/account/useResource'
 import { CardList, CardRow } from './CardList'
-import { focusIfLost } from './focus'
-import { Sheet } from './Sheet'
+import { focusIfLost } from '../components/focus'
+import { Sheet } from '../components/Sheet'
 import './menu.css'
 
 /** `menu` is the menu itself; `sub` is what stacks on it (the home opens the target sheet on its own). */
@@ -120,7 +120,7 @@ function SignedInMenu({ state, onState, onOpenLog, onOpenSettings, onHalted, onC
     setBusy(false)
   }
 
-  const ledgerOk = status.ledger.chainOk && status.ledger.reconcileOk !== false
+  const healthy = ledgerOk(status)
 
   return (
     <>
@@ -137,7 +137,7 @@ function SignedInMenu({ state, onState, onOpenLog, onOpenSettings, onHalted, onC
             <CardRow
               title="장부"
               detail={session.unread !== null ? '마지막으로 읽은 값' : undefined}
-              value={<span data-testid="menu-ledger">{ledgerOk ? '정상' : '확인 필요'}</span>}
+              value={<span data-testid="menu-ledger">{healthy ? '정상' : '확인 필요'}</span>}
               onOpen={() => open('ledger')}
               testId="phone-menu-ledger"
             />
@@ -165,7 +165,7 @@ function SignedInMenu({ state, onState, onOpenLog, onOpenSettings, onHalted, onC
       </Sheet>
 
       <Sheet open={state.sub === 'ledger'} onClose={back('ledger')} title="장부" testId="ledger-sheet" closeClassName={QUIET_CLOSE}>
-        <LedgerFacts status={status} ok={ledgerOk} unread={session.unread !== null} />
+        <LedgerFacts status={status} ok={healthy} unread={session.unread !== null} />
       </Sheet>
 
       <Sheet open={state.sub === 'halt'} onClose={back('halt')} title="주문 정지" testId="halt-sheet" closeClassName={QUIET_CLOSE}>

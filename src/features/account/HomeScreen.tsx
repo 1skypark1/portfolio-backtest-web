@@ -7,7 +7,7 @@ import type { Account, Plan, Status, TargetState, TargetView } from '../../api/g
 import { RESUME_ON_MAC } from './haltMessage'
 import { PushToggle } from './PushToggle'
 import { Curve, HaltCodes, RangeBar } from './parts'
-import { bandLabel, haltedByText } from './labels'
+import { bandLabel, haltedByText, ledgerOk } from './labels'
 import { kst, kstLong, krw, pctText, usd } from './money'
 import { TargetDialog } from './TargetDialog'
 import { Card, Columns, ErrorBox, Loaded, errorText } from './ui'
@@ -121,7 +121,7 @@ export function HomeView({ status, account, plan, target, reload, ui, onOpenTab,
   const targetState = target.status === 'ready' ? target.data : null
   // The status says that a change waits; the target view says what it is. Either shows the card.
   const pendingView = status.targetPending ? (targetState?.pending ?? null) : null
-  const ledgerOk = status.ledger.chainOk && status.ledger.reconcileOk !== false
+  const healthy = ledgerOk(status)
 
   return (
     <div className="acct-stack" data-testid="home">
@@ -238,7 +238,7 @@ export function HomeView({ status, account, plan, target, reload, ui, onOpenTab,
                 <div>
                   <dt>장부</dt>
                   <dd data-testid="home-ledger">
-                    {ledgerOk ? '정상' : '확인 필요'} <span className="acct-muted">· #{status.ledger.headSeq}</span>
+                    {healthy ? '정상' : '확인 필요'} <span className="acct-muted">· #{status.ledger.headSeq}</span>
                   </dd>
                 </div>
               </dl>

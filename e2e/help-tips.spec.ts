@@ -76,7 +76,7 @@ for (const { name, width, height } of WIDTHS) {
 
       // Facts: the state, the figures and when they were read, the ledger, the waiting target change.
       await expect(page.getByTestId('home-status')).toContainText('할 일 없음')
-      await expect(page.getByTestId('home-total')).toContainText('기준 (한국 시간)')
+      await expect(page.getByTestId('home-total')).toContainText(/기준\s*\(한국 시간\)/)
       await expect(page.getByTestId('home-ledger')).toBeVisible()
       await expect(page.getByTestId('target-pending')).toContainText('목표 변경이 대기 중입니다')
       await expect(page.getByTestId('position-row').nth(1)).toContainText('목표 밖 보유')

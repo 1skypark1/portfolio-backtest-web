@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { focusLost } from '../../components/focus'
 import { HelpTip } from '../../components/HelpTip'
 import { useSession } from './session'
 import { errorText } from './ui'
@@ -22,8 +23,7 @@ export function PushToggle() {
   useEffect(() => {
     if (!pressed || busy) return
     setPressed(false)
-    const at = document.activeElement
-    if (!at || at === document.body || at.tagName === 'DIALOG') row.current?.focus()
+    if (focusLost()) row.current?.focus()
   }, [pressed, busy])
 
   useEffect(() => {

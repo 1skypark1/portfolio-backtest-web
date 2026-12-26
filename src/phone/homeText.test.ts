@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dayText, deadlineText, roundWhole } from './homeText'
+import { dayText, deadlineText, readText, roundWhole } from './homeText'
 
 describe('roundWhole', () => {
   it('rounds a decimal string half away from zero, without going through a float', () => {
@@ -35,6 +35,17 @@ describe('deadlineText', () => {
 
   it('says 없음 for a time it cannot read', () => {
     expect(deadlineText('later', now)).toBe('없음')
+  })
+})
+
+describe('readText', () => {
+  const now = new Date('2026-12-26T14:30:00Z')
+
+  it('writes the time alone today and the date on any other day in Korea', () => {
+    expect(readText('2026-12-26T00:00:00Z', now)).toBe('09:00')
+    expect(readText('2026-12-25T00:00:00Z', now)).toBe('12월 25일 09:00')
+    expect(readText('2025-12-26T00:00:00Z', now)).toBe('2025년 12월 26일 09:00')
+    expect(readText('', now)).toBe('없음')
   })
 })
 

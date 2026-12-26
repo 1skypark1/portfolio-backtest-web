@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { fitInView, placeAcross, visibleAcross, type Across } from './helpTipPlacement'
-import { useSheetDrag } from '../phone/useSheetDrag'
+import { useSheetDrag } from './useSheetDrag'
 import './helpTip.css'
 
 // Which "?" is open. Module-level so opening one closes another without the callers knowing about each other.

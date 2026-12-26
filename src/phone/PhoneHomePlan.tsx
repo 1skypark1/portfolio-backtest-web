@@ -8,13 +8,20 @@ import { HelpTip } from '../components/HelpTip'
 import { MATCH_LABEL, TIF_LABEL, VARIANT_LABEL, codeLabel, sideLabel, sideTone } from '../features/account/labels'
 import { kst, pctText, usd } from '../features/account/money'
 import { AFTER_PLACING_HELP, AFTER_WEIGHTS_HELP } from '../features/account/RebalanceScreen'
-import { focusIfLost } from './focus'
-import { Sheet } from './Sheet'
+import { focusIfLost } from '../components/focus'
+import { Sheet } from '../components/Sheet'
 
 export const sellsOnlyOf = (plan: Plan): Plan['alternatives'][number] | undefined => plan.alternatives.find((a) => a.variant === 'sellsOnly')
 
 /** The one time in force every leg has, said once under the list instead of on each row. */
 export const sharedTif = (plan: Plan): string | null => (plan.legs.every((leg) => leg.timeInForce === plan.legs[0]?.timeInForce) ? (plan.legs[0]?.timeInForce ?? null) : null)
+
+/**
+ * Whether the words that say to place this plan's orders may be shown: the plan is still open, nothing is halted and what
+ * is shown was read. The card and the sheet ask this one place; while a read is running both keep the words held back
+ * (`held`) instead, so that nothing jumps on every return.
+ */
+export const mayPlaceOrders = (plan: Plan, halted: boolean, doubt: boolean): boolean => plan.state === 'PROPOSED' && !halted && !doubt
 
 export function LegRows({ plan, tifInSheet }: { plan: Plan; tifInSheet?: boolean }) {
   return (
@@ -78,12 +85,12 @@ export function ShortNote({ plan, held }: { plan: Plan; held?: boolean }) {
 }
 
 /** The two ways in full, in the plan's sheet. */
-function WaysOut({ plan }: { plan: Plan }) {
+function WaysOut({ plan, held }: { plan: Plan; held: boolean }) {
   const sellsOnly = sellsOnlyOf(plan)
   return (
     <section data-testid="plan-ways">
       <h3 className="phome__subtitle">부족한 달러 {usd(plan.dollars.shortUsd)}</h3>
-      <ul className="phome__ways">
+      <ul className={held ? 'phome__ways phome__held' : 'phome__ways'}>
         <li>
           <strong>환전하기.</strong> 달러를 채우면 다음 점검에서 계획을 다시 계산합니다. 같은 날 처리되면 새 계획을 오늘 안에 낼 수 있습니다.
         </li>
@@ -148,7 +155,7 @@ function PlanDetails({ open, plan, halted, doubt, held, skipping }: SheetProps &
   const skippable = plan.state === 'PROPOSED' && !halted
   // The steps to place it by hand are for a plan that is still open and known to be: a matched, ended or halted plan's
   // orders could be placed a second time or against the halt (docs/CONTRACT.md §8.10 H3).
-  const mayPlace = plan.state === 'PROPOSED' && !halted && !doubt
+  const mayPlace = mayPlaceOrders(plan, halted, doubt)
   const sellsOnly = sellsOnlyOf(plan)
   const onCard = plan.state === 'PROPOSED' || plan.state === 'EXECUTING'
   // 「검토 대기」 only names a step inside the app, so it goes last. Any other state says what became of the plan.
@@ -195,7 +202,7 @@ function PlanDetails({ open, plan, halted, doubt, held, skipping }: SheetProps &
       </p>
       {onCard ? null : <LegRows plan={plan} />}
       {!onCard || sharedTif(plan) === null ? null : <p className="acct-muted">주문 방식: {TIF_LABEL[sharedTif(plan)!] ?? sharedTif(plan)}</p>}
-      {plan.funded || !mayPlace ? null : <WaysOut plan={plan} />}
+      {plan.funded || !mayPlace ? null : <WaysOut plan={plan} held={held} />}
 
       <dl className="acct-facts">
         <Fact term="매도 합계" value={usd(plan.totals.sellUsd)} />

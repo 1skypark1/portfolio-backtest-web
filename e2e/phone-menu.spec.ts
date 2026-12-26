@@ -6,6 +6,7 @@ import { callsTo, freshGateway, useGateway, type FakeGateway } from './fixtures/
 import { setHalted } from './fixtures/account/halted'
 import { examples } from './fixtures/account/examples.mjs'
 import { expect, test } from './fixtures'
+import { faintText } from './contrast'
 import { overflowOffenders } from './overflow'
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
@@ -94,6 +95,20 @@ test('halting asks once more, says what stays and where it resumes, and then sho
   await expect(page.getByTestId('phone-menu-halt')).toHaveCount(0)
   expect(callsTo(gw, 'POST', '/api/v1/halt')).toHaveLength(1)
 })
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`the halted card of the menu is inverted ink and readable, in ${colorScheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme })
+    const gw = freshGateway()
+    setHalted(gw)
+    await open(page, gw)
+    await openMenu(page)
+    const card = page.getByTestId('menu-halted')
+    await expect(card).toContainText('주문 정지됨')
+    expect(await card.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(colorScheme === 'light' ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)')
+    expect(await faintText(page, '[data-testid="menu-halted"]')).toEqual([])
+  })
+}
 
 test('a halt that fails says so and stays in the question', async ({ page }) => {
   const gw = freshGateway()

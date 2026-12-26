@@ -1,7 +1,7 @@
 // Changing the target (docs/CONTRACT.md §8.4 T2, T3). The session alone is not enough: a fresh passkey signature
 // (UV=1) for this purpose comes first, then the change itself within two minutes. The gateway applies the waiting time.
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { TargetState } from '../../api/gateway'
 import { HelpTip } from '../../components/HelpTip'
 import { proposeTarget } from './accountActions'
@@ -10,8 +10,7 @@ import { useSession } from './session'
 import { kstLong } from './money'
 import { buildTarget, emptyForm, formFromTarget, sumBp, type FormAsset, type FormRule, type TargetForm } from './targetForm'
 import { ErrorBox } from './ui'
-import { useSheetDrag } from '../../phone/useSheetDrag'
-import '../../phone/sheet.css'
+import { useSheetDialog } from '../../components/useSheetDialog'
 import { passkeysSupported, signWithPasskey } from './webauthn'
 
 const PERIODS: readonly { id: FormRule['period']; label: string }[] = [
@@ -44,15 +43,7 @@ interface Props {
  */
 export function TargetDialog({ open, onClose, onProposed, cancelPlace = '홈' }: Props) {
   const { gateway } = useSession()
-  const ref = useRef<HTMLDialogElement | null>(null)
-  const drag = useSheetDrag(onClose)
-  const attach = useCallback(
-    (node: HTMLDialogElement | null) => {
-      ref.current = node
-      return drag(node)
-    },
-    [drag],
-  )
+  const { node, props } = useSheetDialog(onClose)
   const latest = useRef(createLatest())
   const [form, setForm] = useState<TargetForm>(emptyForm)
   const [busy, setBusy] = useState(false)
@@ -64,7 +55,7 @@ export function TargetDialog({ open, onClose, onProposed, cancelPlace = '홈' }:
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
-    const dialog = ref.current
+    const dialog = node.current
     if (!dialog) return
     if (open && !dialog.open) {
       setError('')
@@ -76,7 +67,7 @@ export function TargetDialog({ open, onClose, onProposed, cancelPlace = '홈' }:
       dialog.showModal()
     }
     if (!open && dialog.open) dialog.close()
-  }, [open])
+  }, [open, node])
 
   useEffect(() => {
     if (!open) return
@@ -124,27 +115,7 @@ export function TargetDialog({ open, onClose, onProposed, cancelPlace = '홈' }:
   }
 
   return (
-    <dialog
-      ref={attach}
-      className="settings acct-dialog sheet-dialog"
-      data-sheet=""
-      aria-labelledby="target-title"
-      data-testid="target-dialog"
-      onCancel={(event) => {
-        // Escape closes through the state like every other way out; left to the browser, the state would still say open
-        // until the late close event, and opening again in between would do nothing.
-        if (event.target !== ref.current) return
-        event.preventDefault()
-        onClose()
-      }}
-      onClose={() => {
-        // The event comes in a later task: a dialog that is open again by then must not be closed by its last closing.
-        if (!ref.current?.open) onClose()
-      }}
-      onClick={(event) => {
-        if (event.target === ref.current) onClose()
-      }}
-    >
+    <dialog {...props} className="settings acct-dialog sheet-dialog" aria-labelledby="target-title" data-testid="target-dialog">
       <form
         className="settings__in acct-dialog__in"
         onSubmit={(event) => {

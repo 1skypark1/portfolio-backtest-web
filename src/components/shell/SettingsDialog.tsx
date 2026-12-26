@@ -3,7 +3,7 @@
 
 import type { LoadedData } from '../../data/loadData'
 import { useTheme, type ThemePreference } from '../../lib/theme'
-import { Sheet } from '../../phone/Sheet'
+import { Sheet } from '../Sheet'
 import { Segmented } from '../controls'
 import { DataFreshness } from './DataFreshness'
 
