@@ -4,7 +4,9 @@
 use crate::keys::KeyStore;
 use pbl_notify::{Kind, NotifyError, Sender, Subscription, VapidKey};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
 
 /// Where a notification goes. Tests record the kinds; production posts to the stored subscriptions.
 pub trait PushOut: Send + Sync {
@@ -185,6 +187,31 @@ pub fn send_once(
     push.deliver(&mut |sub| post(&sender, sub)).0 > 0
 }
 
+/// [`send_once`], given up after `limit`, since a Keychain or a push service may not answer. The caller ends the process
+/// then. A subscription that hangs does not undo one that took it: a failure makes the keeper send to all of them again.
+pub fn send_within<K, P>(limit: Duration, dir: PathBuf, keys: K, mut post: P) -> bool
+where
+    K: KeyStore + Send + 'static,
+    P: FnMut(&Sender, &Subscription) -> Result<(), NotifyError> + Send + 'static,
+{
+    let took = Arc::new(AtomicBool::new(false));
+    let seen = took.clone();
+    let (done, ended) = mpsc::channel();
+    std::thread::spawn(move || {
+        let sent = send_once(&dir, &keys, &mut |sender, sub| {
+            let answer = post(sender, sub);
+            if answer.is_ok() {
+                took.store(true, Ordering::SeqCst);
+            }
+            answer
+        });
+        let _ = done.send(sent);
+    });
+    ended
+        .recv_timeout(limit)
+        .unwrap_or_else(|_| seen.load(Ordering::SeqCst))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,6 +307,32 @@ mod tests {
         let no_key = ReadOnly(MemoryKeyStore::default());
         assert!(!send_once(&dir, &no_key, &mut { never }));
         assert_eq!(names(&dir), ["push.json"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn at_the_limit_a_push_that_was_taken_counts_and_one_that_hangs_does_not() {
+        let dir = folder("limit");
+        subscribed(&dir);
+        let run = |hangs: &'static str| {
+            send_within(
+                Duration::from_millis(500),
+                dir.clone(),
+                keys_with_vapid(),
+                move |_, sub| {
+                    if sub.endpoint.contains(hangs) {
+                        std::thread::sleep(Duration::from_secs(3600));
+                    }
+                    Ok(())
+                },
+            )
+        };
+        // the first one ("gone") takes it, the second hangs
+        assert!(run("here"));
+        // the first one hangs, so nobody took it
+        assert!(!run("gone"));
+        // nothing hangs
+        assert!(run("nobody"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

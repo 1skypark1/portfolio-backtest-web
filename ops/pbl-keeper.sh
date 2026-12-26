@@ -35,8 +35,8 @@
 #   back   a push, once the service has stayed up STEADY seconds after more than BACK_AFTER down.
 # Each goes out once in an outage. An outage lasts until STEADY seconds up, a deliberate stop or a hold; a start that dies
 # again belongs to it, and down_total adds up its times down. told_NAME is how often the alert was tried. It is saved before
-# the alert goes out, so a run that is cut off does not repeat it. Only a failure that was seen sets again_NAME, the time of
-# the next try.
+# the alert goes out, so a run that is cut off does not repeat it. A command that failed or gave no answer in NOTIFY_MAX
+# seconds sets again_NAME, the time of the next try; if only the answer was lost, the same alert arrives twice.
 #
 # When the state cannot be saved, see by_the_clock.
 #
@@ -195,7 +195,8 @@ look_at_service() {
   local found code=0
   ask_launchd
   [ "$look" = unknown ] || return 0
-  # The oldest, since an alert on its way is a short pbl-gateway too.
+  # The oldest, since an alert on its way is a short pbl-gateway too. Seen alone, it only starts the ten minutes anew: the
+  # alert it carries has been counted.
   found="$(bounded pgrep -o -x -U "$uid" pbl-gateway 2>/dev/null)" || code=$?
   case "$code $found" in
     '0 '|'0 '*[!0-9]*) ;;
@@ -358,7 +359,8 @@ take_test_request() {
   case "$asked" in ''|*[!0-9]*) return 0 ;; esac
   if [ "${#asked}" -le 12 ] && [ "$asked" -le $((t + 60)) ] && [ "$asked" -gt $((t - TEST_WAIT)) ]; then echo "$asked"; fi
 }
-# The same way as the real alerts, but not counted. The push is the one that is true after an upgrade.
+# The same way as the real alerts, but not counted. The push is the one that is true after an upgrade
+# (not for a service that is stopped; ops/upgrade.sh says that it is a test).
 send_test_alerts() {
   local mac=nobody phone=failed screen
   if screen="$(screen_user)"; then

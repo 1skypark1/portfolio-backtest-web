@@ -688,6 +688,10 @@ test('keeper: an alert that hangs is given up, and the next one is still sent', 
   f.touch('alert-hangs')
   f.run(T0 + 4 * 60)
   assert.equal(f.alerts().length, 2)
+  // No answer counts as a failure.
+  rmSync(join(f.stub, 'alert-hangs'))
+  minutes(f, 5, 20)
+  assert.equal(f.alerts().length, 4)
 })
 
 test('keeper: a run cut off during an alert does not send it again', () => {
@@ -726,7 +730,8 @@ const asking = async (f, runs, env) => {
   const closed = new Promise((done) => { child.on('close', done) })
   while (!existsSync(join(f.state, 'test-asked'))) await new Promise((r) => setTimeout(r, 20))
   assert.deepEqual(f.alerts(), [], 'it sends nothing itself')
-  runs()
+  // A run that comes while the verb still has the lock leaves the request to the next one.
+  while (existsSync(join(f.state, 'test-asked'))) runs()
   return [await closed, out.join('')]
 }
 

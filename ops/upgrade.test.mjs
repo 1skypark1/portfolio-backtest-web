@@ -264,6 +264,7 @@ test('upgrade: test alerts are asked of the keeper when everything is installed,
     assert.match(r.stdout.trimEnd().split('\n').at(-1), /설치(에|는) 성공했습니다/)
     assert.ok(ended(f, r, mark).split('\n').includes(`시험 알림: ${line}`), r.stdout)
     assert.equal([...f.calls().matchAll(/^keeper test-alerts$/gm)].length, 1)
+    assert.equal(/시험 알림이 화면에 떴는지/.test(r.stdout), told.includes('mac=sent phone=sent'), 'asked only about what was sent')
     assert.match(f.calls(), /keeper release\n[^]*keeper test-alerts/)
   }))
   const plain = fixture()

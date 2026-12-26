@@ -18,7 +18,6 @@ use pbl_notify::Kind;
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Asks launchd for the job's listening sockets (`launch_activate_socket`, <launch.h>, in libSystem). The only unsafe code of
 /// the service; the library crate forbids unsafe code.
@@ -107,24 +106,16 @@ fn alert_kind(name: Option<&str>) -> Option<Kind> {
 }
 
 fn notify(dir: &std::path::Path, kind: Kind) -> ! {
-    // A subscription that hangs does not undo one that took it: a failure makes the keeper send to all of them again.
-    let took = Arc::new(AtomicBool::new(false));
-    let seen = took.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(NOTIFY_LIMIT);
-        std::process::exit(if seen.load(Ordering::SeqCst) { 0 } else { 1 });
-    });
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let sent = push::send_once(dir, &MacKeychain::new("pbl-gateway"), &mut |sender, sub| {
-        let answer = sender.send(sub, kind, now);
-        if answer.is_ok() {
-            took.store(true, Ordering::SeqCst);
-        }
-        answer
-    });
+    let sent = push::send_within(
+        NOTIFY_LIMIT,
+        dir.to_path_buf(),
+        MacKeychain::new("pbl-gateway"),
+        move |sender, sub| sender.send(sub, kind, now),
+    );
     std::process::exit(if sent { 0 } else { 1 });
 }
 

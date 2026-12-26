@@ -44,6 +44,7 @@ service="$untouched"
 finished=0
 facts=""
 bound="" # why this script started the service itself
+tested=""  # set when both test alerts were sent
 testing="" # set while the installation is over and only the test alerts are open
 tied="Dock에서 터미널을 종료하지 마세요(그러면 서비스도 꺼집니다)."
 
@@ -223,7 +224,7 @@ status_facts() {
 test_alerts() {
   local told code=0 mac phone result
   testing=1
-  printf '      시험 알림을 보냅니다. 지킴이가 1~2분 안에 이 Mac에 「시험 알림입니다」, 폰에 「서비스가 꺼졌다가 다시 켜졌습니다」를 한 번씩 보냅니다.\n      (폰의 앱이 옛 버전이면 「확인할 일이 있습니다」로 보입니다.)\n' >&3
+  printf '      시험 알림을 보냅니다. 지킴이가 1~2분 안에 이 Mac에 「시험 알림입니다」, 폰에 「서비스가 꺼졌다가 다시 켜졌습니다」를 한 번씩 보냅니다.\n      (시험이라 지금 서비스의 상태와는 상관이 없습니다. 폰의 앱이 옛 버전이면 「확인할 일이 있습니다」로 보입니다.)\n' >&3
   # Held when this script had to start the service itself.
   if ! keeper_there; then
     result="보내지 못함(지킴이가 설치되어 있지 않음)"
@@ -248,7 +249,8 @@ test_alerts() {
   facts="${facts:+$facts
 }시험 알림: $result"
   ok "시험 알림: $result"
-  [ "$code" -eq 2 ] || [ "$result" = "Mac 보냄 · 폰 보냄" ]
+  if [ "$result" = "Mac 보냄 · 폰 보냄" ]; then tested=1; fi
+  [ -n "$tested" ] || [ "$code" -eq 2 ]
 }
 
 main() {
@@ -390,7 +392,7 @@ $facts"
   if [ -n "$untold" ]; then
     finish 3 "설치는 성공했습니다. 다만 시험 알림을 보내지 못했습니다." "복사된 내용을 에이전트에게 붙여 넣으세요."
   fi
-  finish 0 "설치에 성공했습니다." "복사된 내용을 에이전트에게 붙여 넣고, 폰의 앱을 완전히 닫았다가 다시 여세요.${try_alerts:+ 시험 알림이 화면에 떴는지도 함께 알려 주세요.}"
+  finish 0 "설치에 성공했습니다." "복사된 내용을 에이전트에게 붙여 넣고, 폰의 앱을 완전히 닫았다가 다시 여세요.${tested:+ 시험 알림이 화면에 떴는지도 함께 알려 주세요.}"
 }
 
 if [ "${1:-}" = --at-tag ]; then shift; at_tag "$@"; exit; fi

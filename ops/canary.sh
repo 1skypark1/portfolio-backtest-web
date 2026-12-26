@@ -247,7 +247,7 @@ else
   if [ -n "$(find "$top/var/db/pbl-keeper/state" -mmin -4 2>/dev/null)" ]; then
     pass "the keeper has looked at the service in the last minutes"
   else
-    fail "the keeper has not looked at the service in the last minutes; root's cron does not run it"
+    fail "the keeper has not looked at the service in the last minutes: root's cron does not run it, or it cannot save its state (a full disk)"
   fi
 fi
 echo "NOTE  not covered here: tailnet-outside refusal (check on the phone with Tailscale off, runbook 4.7) and Keychain access from this account"
