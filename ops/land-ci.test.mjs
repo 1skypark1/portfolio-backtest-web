@@ -24,13 +24,13 @@ function repo() {
     assert.equal(r.status, 0, r.stderr)
     return r.stdout.trim()
   }
-  const commit = (cwd, files) => {
+  const commit = (cwd, files, message = 'change') => {
     for (const [path, text] of Object.entries(files)) {
       mkdirSync(dirname(join(cwd, path)), { recursive: true })
       writeFileSync(join(cwd, path), text)
     }
     git(cwd, 'add', '-A')
-    git(cwd, 'commit', '-q', '-m', 'change')
+    git(cwd, 'commit', '-q', '-m', message)
   }
   const clone = (name) => { git(root, 'clone', '-q', origin, name); return join(root, name) }
   git(root, 'init', '-q', '--bare', '-b', 'develop', origin)
@@ -38,12 +38,12 @@ function repo() {
   git(work, 'checkout', '-q', '-B', 'develop')
   mkdirSync(join(work, 'ops'))
   copyFileSync(here('paths.sh'), join(work, 'ops/paths.sh'))
-  commit(work, { 'src/ui/a.ts': 'a\n' })
+  commit(work, { 'src/ui/a.ts': 'a\n', 'docs/both.md': 'top\n\n1\n2\n3\n4\n5\n\nend\n' })
   git(work, 'push', '-q', 'origin', 'develop')
   git(work, 'checkout', '-q', '-b', 'land/x')
   const run = (cwd, ...args) => {
     const r = spawnSync('bash', [here('land-ci.sh'), ...args], { cwd, encoding: 'utf8', env })
-    return { status: r.status, out: r.stdout + r.stderr, values: Object.fromEntries(r.stdout.split('\n').filter((l) => l.includes('=')).map((l) => l.split('='))) }
+    return { status: r.status, stdout: r.stdout, out: r.stdout + r.stderr, values: Object.fromEntries(r.stdout.split('\n').filter((l) => l.includes('=')).map((l) => l.split('='))) }
   }
   return {
     work, git, commit, run,
@@ -66,10 +66,12 @@ test('shell syntax is valid and shellcheck is clean', () => {
 
 test('a screen change picks its checks, and the planned merge with a newer develop is what lands', () => {
   const r = repo()
-  r.commit(r.work, { 'src/ui/b.ts': 'b\n' })
-  r.moveDevelop({ 'src/ui/c.ts': 'c\n' })
+  // Both sides change docs/both.md, which git reports on stdout even with -q.
+  r.commit(r.work, { 'src/ui/b.ts': 'b\n', 'docs/both.md': 'TOP\n\n1\n2\n3\n4\n5\n\nend\n' })
+  r.moveDevelop({ 'src/ui/c.ts': 'c\n', 'docs/both.md': 'top\n\n1\n2\n3\n4\n5\n\nEND\n' })
   const p = r.run(r.job(), 'plan')
   assert.equal(p.status, 0, p.out)
+  for (const line of p.stdout.trimEnd().split('\n')) assert.match(line, /^[a-z0-9]+=[a-z0-9]+$/, 'GITHUB_OUTPUT takes only name=value')
   const { typecheck, vitest, build, e2e, tools, rust, pytest, deny } = p.values
   assert.deepEqual([typecheck, vitest, build, e2e, tools], Array(5).fill('true'))
   assert.deepEqual([rust, pytest, deny], Array(3).fill('false'))
@@ -131,6 +133,20 @@ test('nothing is pushed when develop moved after the plan or the tree is another
   assert.equal(r.develop(), moved)
 })
 
+test('a session link or a leak in a new commit message, and a file a check left, are refused', () => {
+  const r = repo()
+  const base = r.develop()
+  r.commit(r.work, { 'docs/x.md': 'x\n' }, 'fine')
+  const messages = (leaks) => r.run(r.work, 'messages', base, 'HEAD', leaks)
+  assert.equal(messages('/usr/bin/true').status, 0)
+  assert.match(messages('/usr/bin/false').out, /gitleaks refused/)
+  assert.equal(r.run(r.work, 'clean').status, 0)
+  writeFileSync(join(r.work, 'left.txt'), 'x')
+  assert.match(r.run(r.work, 'clean').out, /left\.txt[\s\S]*left these files/)
+  r.commit(r.work, {}, ['See https://claude', 'ai/code/session_1'].join('.'))
+  assert.match(messages('/usr/bin/true').out, /session link/)
+})
+
 test('the judge stops a landing on anything but the planned result', () => {
   const chosen = (on) => Object.fromEntries(Object.values(JOBS).flatMap((c) => c ?? []).map((c) => [c, String(on.includes(c))]))
   const needs = (on, results = {}) => ({
@@ -157,8 +173,10 @@ test('land.yml: one landing at a time with a queue, a write token in the last jo
   assert.doesNotMatch(workflow, /secrets\.|pull_request/)
   for (const job of ['plan', ...Object.keys(JOBS)]) assert.match(workflow, new RegExp(`^ {2}${job}:$`, 'm'))
   assert.match(last, /needs: \[plan, secrets, web, tools, rust, e2e\]/)
-  assert.ok(last.indexOf('node ops/land-judge.mjs') < last.indexOf('"$LAND_PUSH" != on'))
-  assert.ok(last.indexOf('"$LAND_PUSH" != on') < last.indexOf('ops/land-ci.sh push'))
+  const order = ['land-judge.mjs"\n      - name: Push', 'GH_TOKEN', '"$LAND_PUSH" != on', 'land-ci.sh" push', 'gh workflow run', '--force-with-lease'].map((x) => last.indexOf(x))
+  assert.ok(order.every((at, i) => at > (order[i - 1] ?? -1)), `out of order: ${order}`)
+  // Every script that decides is develop's copy, never the branch's.
+  assert.doesNotMatch(workflow, /(bash|node) ops\/land/)
   // Each job runs when one of its checks is chosen, and only then.
   for (const [job, checks] of Object.entries(JOBS)) {
     const text = workflow.split(`\n  ${job}:\n`)[1].split(/\n {2}\w+:\n/)[0]

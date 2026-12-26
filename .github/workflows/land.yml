@@ -4,9 +4,10 @@
 #
 # A data or engine change is refused here: check:data needs the real data, so it lands on the owner's Mac (ops/land.sh). So
 # is a change of .github/workflows/, which the token of a workflow may not push.
-# The push happens only while the repository variable LAND_PUSH is `on` (docs/harness/ci.md); otherwise the run stops after the
-# checks and says so. Only people who can write to the repository can push a `land/` branch, so no outside code runs here.
-# This workflow and its script come from the pushed branch: a change of .github/ or ops/ is reviewed before it is pushed.
+# The push happens only while the repository variable LAND_PUSH is `on` (docs/harness/ci.md); otherwise the run stops after
+# the checks and says so. Only people who can write to the repository can push a `land/` branch, so no outside code runs here.
+# The scripts that plan, judge and push are develop's. This file is the pushed branch's own, so a branch that changes it is
+# refused by the plan, which stops mistakes and not a writer who means harm.
 name: land
 
 on:
@@ -51,7 +52,10 @@ jobs:
         id: plan
         env:
           LAND_BRANCH: ${{ github.ref_name }}
-        run: bash ops/land-ci.sh plan | tee -a "$GITHUB_OUTPUT"
+        run: |
+          git fetch -q origin develop
+          git show FETCH_HEAD:ops/land-ci.sh > "$RUNNER_TEMP/land-ci.sh"
+          bash "$RUNNER_TEMP/land-ci.sh" plan | tee -a "$GITHUB_OUTPUT"
 
   secrets:
     name: secrets
@@ -69,7 +73,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Rebuild the planned merge
-        run: bash ops/land-ci.sh candidate "$BASE" "$HEAD" "$TREE"
+        run: |
+          git show "$BASE:ops/land-ci.sh" > "$RUNNER_TEMP/land-ci.sh"
+          bash "$RUNNER_TEMP/land-ci.sh" candidate "$BASE" "$HEAD" "$TREE"
       - name: Restore the gitleaks download
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -85,6 +91,8 @@ jobs:
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $tarball" | sha256sum -c -
           tar -xzf "$tarball" -C "$RUNNER_TEMP" gitleaks
           "$RUNNER_TEMP/gitleaks" git --redact --verbose --no-banner .
+      - name: Commit messages (secrets, session links)
+        run: bash "$RUNNER_TEMP/land-ci.sh" messages "$BASE" "$HEAD" "$RUNNER_TEMP/gitleaks"
 
   web:
     name: web
@@ -103,7 +111,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Rebuild the planned merge
-        run: bash ops/land-ci.sh candidate "$BASE" "$HEAD" "$TREE"
+        run: |
+          git show "$BASE:ops/land-ci.sh" > "$RUNNER_TEMP/land-ci.sh"
+          bash "$RUNNER_TEMP/land-ci.sh" candidate "$BASE" "$HEAD" "$TREE"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
@@ -130,6 +140,8 @@ jobs:
         run: |
           npm run build:public
           test ! -e dist/data
+      - name: The checks left no file behind
+        run: bash "$RUNNER_TEMP/land-ci.sh" clean
 
   tools:
     name: tools
@@ -148,7 +160,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Rebuild the planned merge
-        run: bash ops/land-ci.sh candidate "$BASE" "$HEAD" "$TREE"
+        run: |
+          git show "$BASE:ops/land-ci.sh" > "$RUNNER_TEMP/land-ci.sh"
+          bash "$RUNNER_TEMP/land-ci.sh" candidate "$BASE" "$HEAD" "$TREE"
       - name: Restore the shellcheck download
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -197,6 +211,8 @@ jobs:
       - name: Dependency policy (cargo-deny)
         if: needs.plan.outputs.deny == 'true'
         run: cargo deny --locked check
+      - name: The checks left no file behind
+        run: bash "$RUNNER_TEMP/land-ci.sh" clean
 
   rust:
     name: rust
@@ -215,7 +231,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Rebuild the planned merge
-        run: bash ops/land-ci.sh candidate "$BASE" "$HEAD" "$TREE"
+        run: |
+          git show "$BASE:ops/land-ci.sh" > "$RUNNER_TEMP/land-ci.sh"
+          bash "$RUNNER_TEMP/land-ci.sh" candidate "$BASE" "$HEAD" "$TREE"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
@@ -233,6 +251,8 @@ jobs:
         run: npm ci
       - name: Rust tests (fmt, clippy, test)
         run: npm run test:rust
+      - name: The checks left no file behind
+        run: bash "$RUNNER_TEMP/land-ci.sh" clean
 
   e2e:
     name: e2e
@@ -255,7 +275,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Rebuild the planned merge
-        run: bash ops/land-ci.sh candidate "$BASE" "$HEAD" "$TREE"
+        run: |
+          git show "$BASE:ops/land-ci.sh" > "$RUNNER_TEMP/land-ci.sh"
+          bash "$RUNNER_TEMP/land-ci.sh" candidate "$BASE" "$HEAD" "$TREE"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
@@ -277,6 +299,8 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: npm run test:e2e -- --shard="$SHARD/3"
+      - name: The checks left no file behind
+        run: bash "$RUNNER_TEMP/land-ci.sh" clean
 
   # Runs whatever became of the others and judges them itself: a job that was needed and did not succeed (failed,
   # cancelled, never got a runner) stops the landing.
@@ -295,24 +319,31 @@ jobs:
       TREE: ${{ needs.plan.outputs.tree }}
       LAND_BRANCH: ${{ github.ref_name }}
       NEEDS: ${{ toJSON(needs) }}
-      LAND_PUSH: ${{ vars.LAND_PUSH }}
-      GH_TOKEN: ${{ github.token }}
-      REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
       - name: Judge the checks
-        run: node ops/land-judge.mjs
+        run: |
+          [ -n "$BASE" ] || { echo "land: the plan failed; develop is unchanged" >&2; exit 1; }
+          git show "$BASE:ops/land-ci.sh" > "$RUNNER_TEMP/land-ci.sh"
+          git show "$BASE:ops/land-judge.mjs" > "$RUNNER_TEMP/land-judge.mjs"
+          node "$RUNNER_TEMP/land-judge.mjs"
       - name: Push to develop
+        env:
+          LAND_PUSH: ${{ vars.LAND_PUSH }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
           if [ "$LAND_PUSH" != on ]; then
             echo "The checks passed. LAND_PUSH is not on, so develop is unchanged." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           gh auth setup-git
-          bash ops/land-ci.sh push "$BASE" "$HEAD" "$TREE" | tee -a "$GITHUB_STEP_SUMMARY"
-          git push -q origin --delete "$LAND_BRANCH"
+          bash "$RUNNER_TEMP/land-ci.sh" push "$BASE" "$HEAD" "$TREE" | tee -a "$GITHUB_STEP_SUMMARY"
           # A push with this token starts no workflow, so the full run on develop is asked for.
-          gh workflow run ci.yml -R "$REPO" --ref develop
+          gh workflow run ci.yml -R "$REPO" --ref develop || echo "::warning::develop's CI did not start; run it by hand"
+          # Only the commit that landed is removed: a newer push to the branch stays.
+          git push -q --force-with-lease="refs/heads/$LAND_BRANCH:$HEAD" origin ":refs/heads/$LAND_BRANCH" ||
+            echo "::warning::$LAND_BRANCH was not deleted; it has moved or is gone"

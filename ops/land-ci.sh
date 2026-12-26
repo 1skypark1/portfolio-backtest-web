@@ -5,8 +5,12 @@
 #   ops/land-ci.sh plan                      merge develop into HEAD, choose the checks; prints `name=value` lines for
 #                                            $GITHUB_OUTPUT: base, head, tree, and <check>=true|false for each check
 #   ops/land-ci.sh candidate BASE HEAD TREE  rebuild the planned merge in this checkout; any other tree is an error
+#   ops/land-ci.sh messages BASE HEAD GITLEAKS  refuse a new commit message with a secret or a session link
+#   ops/land-ci.sh clean                     refuse files the checks changed or left
 #   ops/land-ci.sh push BASE HEAD TREE       rebuild it and push it to develop, if develop is still at BASE
 #
+# The workflow runs develop's copy of this file and of ops/land-judge.mjs, not the branch's, so a branch cut before a fix
+# lands by today's rules. stdout of `plan` holds nothing but those lines; what git says goes to stderr.
 # Every job rebuilds the merge from the same two commits, so no job but the last needs a token that can write.
 set -euo pipefail
 
@@ -18,7 +22,7 @@ merge_candidate() {
   git checkout -q --detach "$2"
   git merge-base --is-ancestor "$1" "$2" && return 0
   git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-    merge -q --no-edit -m "Merge develop into ${LAND_BRANCH:-the landing branch}" "$1" ||
+    merge -q --no-edit -m "Merge develop into ${LAND_BRANCH:-the landing branch}" "$1" >&2 ||
     die "develop does not merge cleanly; merge it into the branch by hand and push again"
 }
 
@@ -57,6 +61,18 @@ candidate() {
   [ "$(git rev-parse 'HEAD^{tree}')" = "$3" ] || die "the merge differs from the one that was planned"
 }
 
+# Once a message is on develop it stays: history is never rewritten.
+messages() {
+  local text
+  text="$(git log --format=%B "$1..$2")"
+  if grep -qE 'claude\.ai/(code|chat)/' <<< "$text"; then die "a commit message holds a session link; reword it and push again"; fi
+  "$3" stdin --redact --no-banner <<< "$text" || die "gitleaks refused a commit message; reword it and push again"
+}
+
+clean() {
+  [ -z "$(git status --porcelain)" ] || { git status --short >&2; die "the checks changed or left these files"; }
+}
+
 push_develop() {
   candidate "$@"
   git fetch -q origin develop
@@ -69,6 +85,8 @@ push_develop() {
 case "${1:-}:$#" in
   plan:1) plan ;;
   candidate:4) shift; candidate "$@" ;;
+  messages:4) shift; messages "$@" ;;
+  clean:1) clean ;;
   push:4) shift; push_develop "$@" ;;
-  *) echo "usage: ops/land-ci.sh plan | candidate BASE HEAD TREE | push BASE HEAD TREE" >&2; exit 2 ;;
+  *) echo "usage: ops/land-ci.sh plan | candidate BASE HEAD TREE | messages BASE HEAD GITLEAKS | clean | push BASE HEAD TREE" >&2; exit 2 ;;
 esac
