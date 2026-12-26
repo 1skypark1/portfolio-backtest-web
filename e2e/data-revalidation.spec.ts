@@ -251,6 +251,15 @@ for (const width of [402, 768, 1024, 1440]) {
       await shows('6,300', '+7.11%')
       await foreground(page)
       expect(reads).toBe(6)
+
+      // The warning's "?" on a phone, once no open sheet covers it.
+      if (phone) {
+        file.generatedAt = STALE
+        await nextCheck(page)
+        await foreground(page)
+        await warning(page).getByRole('button', { name: '굳은 데이터 설명' }).click()
+        await expect(page.getByRole('dialog', { name: '굳은 데이터' })).toContainText('생성 시각이 3일을 넘게 지났습니다.')
+      }
     })
 
     test('lab offers a reload for a newer generation found by a check that a manual reload overtook', async ({ page }) => {

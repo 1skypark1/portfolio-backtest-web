@@ -28,6 +28,14 @@
   box-shadow: 0 1px 5px rgba(0, 0, 0, 0.15);
 }
 
+/* The home-screen app already starts below the status bar by the blur's clearance (shell.css): the row adds what is left
+   of the same 20px. */
+@media (display-mode: standalone) {
+  .psub {
+    margin-top: calc(20px - min(16px, var(--safe-t)));
+  }
+}
+
 /* Under the warning line the row already stands clear of the top. */
 .pwarn + .psub {
   margin-top: 0;

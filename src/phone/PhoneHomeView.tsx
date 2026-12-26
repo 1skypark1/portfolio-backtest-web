@@ -57,7 +57,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
   const [planOpen, setPlanOpen] = useState(false)
   const [symbol, setSymbol] = useState<string | null>(null)
   const [totalOpen, setTotalOpen] = useState(false)
-  // The card says 「오늘」 and 「내일」, which a screen left open past midnight has to say again.
+  // The card says 「오늘」 and 「내일」, and the read time leaves today's date out: a screen left open past midnight has to say both again.
   const [, setMinute] = useState(0)
   useEffect(() => {
     const clock = window.setInterval(() => setMinute((m) => m + 1), 60_000)
@@ -327,7 +327,6 @@ const GLYPH: Record<Tone, ReactNode> = {
   unknown: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3.6" />,
 }
 
-/** The one place that says what there is to do. A halt is inverted ink, never red (red means a rising price). */
 interface StateProps {
   status: Status
   account: Account | null
@@ -342,6 +341,7 @@ interface StateProps {
   onOpenPlan(): void
 }
 
+/** The card that says what there is to do. A halt is inverted ink, never red (red means a rising price). */
 function StateCard({ status, account, plan, reload, unread, held, onRetry, skipError, onOpenPlan }: StateProps) {
   const current = plan.status === 'ready' ? plan.data : null
   const state = homeState(status, plan.status === 'ready' ? plan.data : undefined)

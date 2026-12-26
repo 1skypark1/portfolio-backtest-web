@@ -250,15 +250,10 @@
 .plab[data-editing="true"] .plab__scroll {
   flex: 0 1 auto;
   gap: var(--space-2);
-  padding-bottom: var(--space-2);
 }
 
 .plab[data-editing="true"] :is(.plab__stats, .plab__conditions, .plist, .plab__mixcard, .freshness) {
   display: none;
-}
-
-.plab[data-editing="true"] .plab__editor .plist {
-  display: block;
 }
 
 /* The weights panel reads as a sheet: a grabber, the title in the middle and a round X. */
@@ -362,11 +357,6 @@
   gap: var(--space-2);
   min-width: 0;
   font-weight: 600;
-}
-
-.plab__asset > .asset-swatch,
-.plab__asset > span:last-child {
-  display: none;
 }
 
 /* The figure is large and still a field to type in. */

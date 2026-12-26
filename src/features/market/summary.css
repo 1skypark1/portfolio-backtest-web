@@ -55,19 +55,6 @@
   outline-offset: 1px;
 }
 
-@container app (max-width: 767px) {
-  .chips {
-    display: flex;
-    width: 100%;
-  }
-
-  .chip {
-    flex: 1 1 0;
-    min-width: 0;
-    padding: 0;
-  }
-}
-
 .sum__asof {
   display: flex;
   align-items: center;

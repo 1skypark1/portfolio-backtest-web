@@ -1,6 +1,6 @@
 // Chart 4 (docs/SPEC_UI.md §대시보드 4): calendar-year returns, one bar per portfolio per year.
 // A year the run only partly covers is drawn hollow with a dashed edge and starred on the axis, so a half-year result
-// is never read as a full year. On a phone the chart opens on the latest years and the reader slides back.
+// is never read as a full year.
 
 import { memo, useMemo } from 'react'
 import type { EChartsOption } from 'echarts'

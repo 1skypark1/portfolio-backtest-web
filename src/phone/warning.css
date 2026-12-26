@@ -19,6 +19,12 @@
   cursor: pointer;
 }
 
+@media (display-mode: standalone) {
+  .pwarn {
+    margin-top: calc(20px - min(16px, var(--safe-t)));
+  }
+}
+
 .pwarn[data-halted='true'] {
   background: var(--ink);
   color: var(--inverse-ink);

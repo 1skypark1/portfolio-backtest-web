@@ -233,9 +233,3 @@
   background: var(--panel);
   color: var(--ink);
 }
-
-@media (max-width: 720px) {
-  :root {
-    --gutter: 16px;
-  }
-}

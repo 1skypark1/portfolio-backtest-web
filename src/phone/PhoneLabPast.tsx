@@ -17,7 +17,6 @@ import { ENGINE_ERROR_LEAD, NO_RESULT_LEAD } from '../components/resultLine'
 import { DataFreshness } from '../components/shell/DataFreshness'
 import { NewDataNotice, StaleDataWarning } from '../components/shell/DataUpdateNotice'
 import { compactAmount, createMoney, pct, sharePct, signedPct, tone, weightText } from '../lib/format'
-import { assetColorVar } from '../lib/palette'
 import { actualShare, replacedShare } from '../lib/reliability'
 import { ruleLabel, ruleTiming } from '../lib/rules'
 import { BUILTIN_PRESETS, newId } from '../state/defaults'
@@ -406,8 +405,7 @@ function Weights({ draft, onClose }: { draft: PortfolioDraft; onClose(): void })
           return (
             <li key={asset.id} data-testid="asset-row" data-asset-id={asset.id}>
               <span className="plab__asset">
-                <span className="asset-swatch" style={{ background: assetColorVar(asset.id) }} aria-hidden="true" />
-                <b>{ticker}</b> <span>{assets[asset.id]?.nameKo ?? ''}</span>
+                <b>{ticker}</b>
               </span>
               <ScaleSlider value={asset.weight} assetId={asset.id} label={`${ticker} 비중 슬라이더`} testId="weight-slider" onChange={set} />
               <NumberField label={`${ticker} 비중`} hideLabel value={asset.weight} max={100} decimals={2} suffix="%" testId="weight-input" onCommit={set} />

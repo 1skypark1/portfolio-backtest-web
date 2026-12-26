@@ -1,7 +1,9 @@
 // What the phone's future screen (#162) decides from the plan and the save state. Pure: the screen draws it.
 
 import { isPristine } from '../features/forecast/planDocument'
-import { appliesAtAnotherAge, neverApplies, type BoundDraft, type FlowDraft, type ForecastForm } from '../features/forecast/planModel'
+import { FIELD_LABEL, HOME_KINDS, type StayDraft } from '../features/forecast/housingModel'
+import { compactAmount } from '../lib/format'
+import { TAX_FIELDS, appliesAtAnotherAge, neverApplies, type BoundDraft, type FlowDraft, type ForecastForm, type TaxDraft } from '../features/forecast/planModel'
 import type { SyncState } from '../features/forecast/planSync'
 import { saveStatus } from '../features/forecast/saveText'
 
@@ -64,4 +66,28 @@ export function noPlan(state: SyncState): NoPlan | null {
   if (link === 'offline' || link === 'broken') return say('recheck')
   if (link === 'unchecked' || locked) return say(null)
   return base?.text ? null : say(null, '저장한 인생 계획이 없습니다.')
+}
+
+const won = (value: number | null): string => (value === null ? '비어 있음' : compactAmount(value, 'KRW'))
+const pct = (value: number | null): string => (value === null ? '비어 있음' : `${value}%`)
+const yearly = (value: number | null): string => (value === null ? '물가만큼' : `연 ${value}%`)
+
+/** Everything a home counts with, in words: the phone only reads them. */
+export function stayWords(stay: StayDraft, first: boolean): string {
+  const kind = HOME_KINDS.find((k) => k.id === stay.kind)!.label
+  const when = first ? '지금' : stay.from === null ? '이사하는 나이 비어 있음' : `${stay.from}세부터`
+  if (stay.kind !== 'own') {
+    const rent = stay.kind === 'monthlyRent' ? [`${FIELD_LABEL.monthlyRentKrw} ${won(stay.monthlyRentKrw)}`] : []
+    return [when, kind, `${FIELD_LABEL.depositKrw} ${won(stay.depositKrw)}`, ...rent, `인상 ${yearly(stay.growthPct)}`].join(' · ')
+  }
+  const loan = stay.hasLoan ? `대출 ${won(stay.loanKrw)}(연 ${pct(stay.loanRatePct)}, ${stay.loanMonths === null ? '개월 비어 있음' : `${stay.loanMonths}개월`})` : '대출 없음'
+  // The home of today is already owned, so it has no cost of being bought.
+  const acquisition = first ? [] : [`${FIELD_LABEL.acquisitionCostPct} ${pct(stay.acquisitionCostPct)}`]
+  return [when, kind, `${FIELD_LABEL.priceKrw} ${won(stay.priceKrw)}`, `상승률 ${yearly(stay.priceGrowthPct)}`, ...acquisition, `${FIELD_LABEL.holdingCostPct} ${pct(stay.holdingCostPct)}`, loan].join(' · ')
+}
+
+/** The rates the tax is counted with. */
+export function taxWords(tax: TaxDraft): string {
+  if (!tax.on) return '계산하지 않음'
+  return ['계산함(추정)', ...TAX_FIELDS.map(([key, label]) => `${label} ${key === 'deductionKrw' ? won(tax[key]) : pct(tax[key])}`)].join(' · ')
 }

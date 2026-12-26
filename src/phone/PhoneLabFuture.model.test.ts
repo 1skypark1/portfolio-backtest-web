@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { EMPTY_FORM, type FlowDraft, type ForecastForm } from '../features/forecast/planModel'
+import { newStay } from '../features/forecast/housingModel'
+import { DEFAULT_TAX, EMPTY_FORM, type FlowDraft, type ForecastForm } from '../features/forecast/planModel'
 import { initialState, step, type SyncEvent, type SyncState } from '../features/forecast/planSync'
 import { documentText } from '../features/forecast/planDocument'
-import { hiddenConditions, noPlan, periodText, phoneIncomes, steppedAge, unusedFlows } from './PhoneLabFuture.model'
+import { hiddenConditions, noPlan, periodText, phoneIncomes, steppedAge, stayWords, taxWords, unusedFlows } from './PhoneLabFuture.model'
 
 const work = EMPTY_FORM.incomes[0]!
 const living = EMPTY_FORM.expenses[0]!
@@ -99,5 +100,29 @@ describe('noPlan', () => {
   it('says why a saved document is not opened', () => {
     const state = after(check, { type: 'got', id: 1, snapshot: { version: 2, plan: { kind: 'note' } } })
     expect(noPlan(state)).toEqual({ text: '게이트웨이에 저장된 것은 인생 계획이 아닙니다. 덮어쓰지 않습니다.', action: null })
+  })
+})
+
+describe('stayWords', () => {
+  const home = newStay([])
+
+  it('reads the deposit and the rent of a home that is rented', () => {
+    expect(stayWords({ ...home, depositKrw: 300_000_000 }, true)).toBe('지금 · 전세 · 보증금 3억원 · 인상 물가만큼')
+    expect(stayWords({ ...home, from: 40, kind: 'monthlyRent', depositKrw: 10_000_000, monthlyRentKrw: null, growthPct: 2 }, false)).toBe('40세부터 · 월세 · 보증금 1,000만원 · 월세 비어 있음 · 인상 연 2%')
+  })
+
+  it('reads the price, the costs and the loan of a home that is owned', () => {
+    const owned = { ...home, from: 45, kind: 'own' as const, priceKrw: 900_000_000, priceGrowthPct: 1, acquisitionCostPct: 1.5, holdingCostPct: 0.3 }
+    expect(stayWords(owned, false)).toBe('45세부터 · 자가 · 집값 9억원 · 상승률 연 1% · 취득 부대비용 1.5% · 보유비용 0.3% · 대출 없음')
+    // The first home is already owned: nothing is paid to acquire it.
+    expect(stayWords({ ...owned, from: null, priceGrowthPct: null, hasLoan: true, loanKrw: 200_000_000, loanRatePct: 4.2, loanMonths: 240 }, true)).toBe('지금 · 자가 · 집값 9억원 · 상승률 물가만큼 · 보유비용 0.3% · 대출 2억원(연 4.2%, 240개월)')
+  })
+})
+
+describe('taxWords', () => {
+  it('reads every rate, and says when tax is not counted', () => {
+    expect(taxWords(DEFAULT_TAX)).toBe('계산함(추정) · 양도세율 22% · 양도세 기본공제 250만원 · 분배금 원천징수율 15% · 연금 세율 5.5%')
+    expect(taxWords({ ...DEFAULT_TAX, pensionPct: null })).toContain('연금 세율 비어 있음')
+    expect(taxWords({ ...DEFAULT_TAX, on: false })).toBe('계산하지 않음')
   })
 })

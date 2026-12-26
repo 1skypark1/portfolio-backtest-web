@@ -21,7 +21,7 @@ import { compactAmount } from '../lib/format'
 import { useTheme } from '../lib/theme'
 import { BigNumber } from './BigNumber'
 import { CardList, CardRow } from './CardList'
-import { hiddenConditions, noPlan, periodText, phoneIncomes, steppedAge, unusedFlows, type NoPlan } from './PhoneLabFuture.model'
+import { hiddenConditions, noPlan, periodText, phoneIncomes, stayWords, steppedAge, taxWords, type NoPlan, unusedFlows } from './PhoneLabFuture.model'
 import { Sheet } from '../components/Sheet'
 import './lab-future.css'
 
@@ -107,7 +107,7 @@ function FutureScreen({ data, saved, send, planState, view, search, month, onCha
 function NoPlanYet({ none, status, onLogin, onRecheck }: { none: NoPlan; status: React.RefObject<HTMLParagraphElement | null>; onLogin(): void; onRecheck(): void }) {
   return (
     <div className="pfut__none" data-testid="phone-no-plan">
-      <p className="pfut__status" role="status" tabIndex={-1} ref={status}>
+      <p role="status" tabIndex={-1} ref={status}>
         {none.text}
       </p>
       <p className="note">인생 계획은 iPad나 Mac의 전망 탭에서 만들어 저장합니다. 저장하면 여기에서 봅니다.</p>
@@ -304,7 +304,7 @@ const monthly = (flow: FlowDraft): string => (flow.monthlyKrw === null ? '비어
 const growthText = (pct: number | null): string => (pct === null ? '물가만큼 인상' : `연 ${pct}% 인상`)
 
 /** What an asset is, how it grows and, for a pension, when it opens and what goes in. */
-function assetText(asset: AssetDraft, tickerOf: (id: string) => string): string {
+function assetText(asset: AssetDraft, tickerOf: (id: string) => string, taxed: boolean): string {
   const amount = asset.amountKrw === null ? '비어 있음' : compactAmount(asset.amountKrw, 'KRW')
   const grows =
     asset.growthKind === 'portfolio'
@@ -318,7 +318,9 @@ function assetText(asset: AssetDraft, tickerOf: (id: string) => string): string 
         : asset.ratePct === null
           ? '고정 수익률 비어 있음'
           : `고정 연 ${asset.ratePct}%`
-  if (asset.kind !== 'pension') return `${amount} · ${grows}`
+  // With tax counted, what was paid for an investment decides what a sale owes.
+  const paidFor = taxed ? ` · 취득원가 ${asset.costBasisKrw === null ? '지금 금액과 같음' : compactAmount(asset.costBasisKrw, 'KRW')}` : ''
+  if (asset.kind !== 'pension') return `${amount} · ${grows}${paidFor}`
   const opens = asset.accessAge === null ? '받는 나이 비어 있음' : `${asset.accessAge}세부터`
   const paid = asset.contributionKrw ? `월 ${compactAmount(asset.contributionKrw, 'KRW')} 납입(${asset.contributionSource === 'employer' ? '회사' : '본인'}, ${growthText(asset.contributionGrowthPct)})` : '납입 없음'
   return `${amount} · ${grows} · ${opens} · ${paid}`
@@ -401,16 +403,16 @@ function Assumptions({ data, form, planState, view, month, onChange }: Assumptio
             ['현금', form.cashKrw === null ? '비어 있음' : compactAmount(form.cashKrw, 'KRW')],
             ['현금 금리', `연 ${form.cashRatePct}%(세후)`],
             ['연금 자산 합계', total('pension')],
-            ...form.assets.map((a, i): [string, string] => [a.name || `자산 ${i + 1}`, assetText(a, tickerOf)]),
+            ...form.assets.map((a, i): [string, string] => [a.name || `자산 ${i + 1}`, assetText(a, tickerOf, form.tax.on)]),
             ['월 투자액', form.monthlyInvestmentKrw === null ? '남는 돈 전부' : `${compactAmount(form.monthlyInvestmentKrw, 'KRW')} 한도 · ${growthText(form.monthlyInvestmentGrowthPct)}`],
             ...(investments.length > 1 && surplus ? [['남는 돈을 넣는 곳', surplus.name] as [string, string]] : []),
             ...pensions.map((p): [string, string] => [p.name || '연금', [monthly(p), periodText(p), growthText(p.growthPct)].filter(Boolean).join(' · ')]),
-            ['집', form.stays.length === 0 ? '계산하지 않음' : `${form.stays.length}곳`],
-            ['세금', form.tax.on ? '계산함(추정)' : '계산하지 않음'],
+            ...(form.stays.length === 0 ? [['집', '계산하지 않음'] as [string, string]] : form.stays.map((stay, i): [string, string] => [i === 0 ? '집' : `이사 ${i}`, stayWords(stay, i === 0)])),
+            ['세금', taxWords(form.tax)],
             ['물가상승률', `연 ${form.inflationPct}%`],
             ['기대수익률 조정', `${form.returnAdjustPct}%p`],
             ['은퇴 가능 기준', `${form.successThresholdPct}%`],
-            ...(form.scenarios.length > 0 ? [['시나리오', `${form.scenarios.length}개(비교는 iPad와 Mac)`] as [string, string]] : []),
+            ...(form.scenarios.length > 0 ? [['시나리오', `${form.scenarios.map((s) => s.name).join(', ')}(비교는 iPad와 Mac)`] as [string, string]] : []),
           ]}
         />
         <p className="note">자산, 연금, 집, 세금은 iPad와 Mac에서 고칩니다.</p>

@@ -17,12 +17,10 @@ interface Props {
   testId?: string
   /** Class names for a dialog that keeps its own look from 768. */
   className?: string
-  innerClassName?: string
-  titleClassName?: string
   closeClassName?: string
 }
 
-export function Sheet({ open, onClose, title, children, testId, className = 'settings', innerClassName = 'settings__in', titleClassName = 'settings__title', closeClassName = 'btn btn--strong settings__close' }: Props) {
+export function Sheet({ open, onClose, title, children, testId, className = 'settings', closeClassName = 'btn btn--strong settings__close' }: Props) {
   const { node, props } = useSheetDialog(onClose)
   const titleId = useId()
 
@@ -35,9 +33,9 @@ export function Sheet({ open, onClose, title, children, testId, className = 'set
 
   return (
     <dialog {...props} className={`${className} sheet-dialog`} aria-labelledby={titleId} data-testid={testId}>
-      <div className={innerClassName}>
+      <div className="settings__in">
         <span className="sheet-grab" data-sheet-handle="" aria-hidden="true" />
-        <h2 className={titleClassName} id={titleId} data-sheet-handle="">
+        <h2 className="settings__title" id={titleId} data-sheet-handle="">
           {title}
         </h2>
         {children}

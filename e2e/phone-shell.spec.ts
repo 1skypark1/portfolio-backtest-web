@@ -1,10 +1,11 @@
 // The phone frame (#157): three tabs, the lab's past and future, the warning line on every tab but home, and the sheets.
 // A phone is an app container narrower than 768; from 768 the six tabs stay.
 
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
 import { expect, test } from './fixtures'
+import { faintText } from './contrast'
 import { overflowOffenders } from './overflow'
 
 const PHONE = { width: 390, height: 844 }
@@ -253,4 +254,65 @@ test('keeps the settings button of the lab and forecast displays from 768', asyn
     await page.goto(`/#/${at}`)
     await expect(page.getByRole('button', { name: '설정 열기' })).toBeVisible()
   }
+})
+
+/** The app at a width: a fraction of a pixel cannot be a viewport, so the app element is narrowed after it is up. */
+async function openAt(page: Page, width: number): Promise<void> {
+  await page.setViewportSize({ width: Math.ceil(width), height: 900 })
+  await open(page, freshGateway())
+  if (!Number.isInteger(width)) await page.addStyleTag({ content: `.app { width: ${width}px !important; max-width: ${width}px !important }` })
+  await page.getByTestId('tab-home').click()
+  await expect(page.getByTestId('leg-row').first()).toBeVisible()
+}
+
+/** Home, the market, the lab's past and future, and a sheet of each: `check` runs on every one. */
+async function everyScreen(page: Page, check: (where: string) => Promise<void>): Promise<void> {
+  const sheet = async (where: string, opener: Locator): Promise<void> => {
+    await opener.click()
+    await expect(page.locator('dialog[open]').last()).toBeVisible()
+    await check(where)
+    await page.keyboard.press('Escape')
+  }
+  await check('home')
+  await sheet('total', page.getByTestId('home-total-open'))
+  await sheet('plan', page.getByTestId('plan-open'))
+  await sheet('position', page.getByTestId('position-row').first().getByRole('button'))
+  await sheet('menu', page.getByTestId('phone-menu-open'))
+  await page.getByTestId('tab-market').click()
+  await expect(page.getByTestId('phone-market-list')).toBeVisible()
+  await check('market')
+  await sheet('asset', page.locator('[data-testid^="phone-market-row-"]').first().getByRole('button'))
+  await page.getByTestId('tab-lab').click()
+  await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
+  await check('lab')
+  await sheet('conditions', page.getByTestId('phone-row-conditions').getByRole('button'))
+  await sheet('picker', page.getByTestId('phone-row-picker').getByRole('button'))
+  await sheet('evidence', page.getByTestId('phone-actual-share'))
+  await page.getByTestId('phone-row-weights').getByRole('button').click()
+  await expect(page.getByTestId('phone-weights')).toBeVisible()
+  await check('weights')
+  await page.keyboard.press('Escape')
+  await page.getByTestId('lab-switch-forecast').click()
+  await expect(page.getByTestId('forecast')).toBeVisible()
+  await check('forecast')
+}
+
+for (const width of [507, 694, 767.5]) {
+  test(`the phone screens and their sheets do not overflow sideways at ${width}`, async ({ page }) => {
+    await openAt(page, width)
+    await expect(page.getByTestId('app')).toHaveAttribute('data-phone', 'true')
+    await everyScreen(page, async (where) => expect(await overflowOffenders(page), where).toEqual([]))
+  })
+}
+
+test('the phone screens stay readable in the dark', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await openAt(page, 390)
+  await everyScreen(page, async (where) => expect(await faintText(page, '[data-testid="app"]'), where).toEqual([]))
+})
+
+test('the phone screens do not overflow sideways at the doubled text size', async ({ page }) => {
+  await openAt(page, 390)
+  await page.addStyleTag({ content: 'html { font-size: 200% }' })
+  await everyScreen(page, async (where) => expect(await overflowOffenders(page), where).toEqual([]))
 })

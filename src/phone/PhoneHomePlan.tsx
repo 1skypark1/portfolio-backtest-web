@@ -229,7 +229,7 @@ function PlanDetails({ open, plan, halted, doubt, held, skipping }: SheetProps &
       </section>
 
       {plan.after.length > 0 ? (
-        <section className="phome__after" data-testid="plan-after">
+        <section data-testid="plan-after">
           <div className="title-tip">
             <h3 className="phome__subtitle">변경 후 비중</h3>
             <HelpTip title="변경 후 비중" paragraphs={[AFTER_WEIGHTS_HELP]} />
