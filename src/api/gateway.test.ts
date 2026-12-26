@@ -63,14 +63,14 @@ describe('requests', () => {
     const calls = stub(() => new Response(null, { status: 204 }))
     await postHalt()
     await postSkip('01ABC')
-    await deletePendingTarget()
+    await deletePendingTarget({ targetHashPrefix: '0000000a', effectiveAt: '2000-01-06T14:30:00.000Z' })
     await postSubscribe({ endpoint: 'https://push.test/x', keys: { p256dh: 'a', auth: 'b' } })
     await authVerify({ id: 'x' }, 'login')
     await enrollVerify('abc', { id: 'x' })
     expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual([
       'POST /api/v1/halt',
       'POST /api/v1/plans/01ABC/skip',
-      'DELETE /api/v1/target/pending',
+      'DELETE /api/v1/target/pending?targetHashPrefix=0000000a&effectiveAt=2000-01-06T14%3A30%3A00.000Z',
       'POST /api/v1/push/subscribe',
       'POST /api/v1/auth/verify',
       'POST /api/v1/enroll/verify',

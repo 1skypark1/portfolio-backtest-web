@@ -6,7 +6,7 @@ import { createLogFeed, type LogFeed, type LogFeedState } from './logFeed'
 import { LOG_KINDS, codeLabel, kindLabel, sideLabel, sideTone, ledgerOk } from './labels'
 import { diffTone, kst, pctText, signedPctText, usd } from './money'
 import { useSession } from './session'
-import { Card, Columns, ErrorBox, Loaded } from './ui'
+import { Card, Columns, ErrorBox, Loaded, SlowRetry } from './ui'
 import { useResource } from './useResource'
 
 /** What the fills card explains, behind the "?" on its title (#42): how to read the averages, or when the first fills appear. */
@@ -115,7 +115,12 @@ function Entries() {
           ))}
         </select>
       </label>
-      {state === 'loading' ? <p className="acct-muted" role="status">기록을 읽는 중입니다.</p> : null}
+      {state === 'loading' ? (
+        <>
+          <p className="acct-muted" role="status">기록을 읽는 중입니다.</p>
+          <SlowRetry onRetry={() => setTick((t) => t + 1)} />
+        </>
+      ) : null}
       {state === 'error' ? <ErrorBox error={error} onRetry={() => setTick((t) => t + 1)} /> : null}
       {state !== 'loading' && state !== 'error' && items.length === 0 ? (
         <p className="acct-muted" data-testid="log-empty">

@@ -1,17 +1,22 @@
 // Home: what to do now, and where the account stands. Read only; the two things the phone may do are stopping orders
 // (resuming is Mac-only, docs/CONTRACT.md §8.10 H4) and proposing or cancelling a target change.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { focusIfLost } from '../../components/focus'
 import { HelpTip } from '../../components/HelpTip'
-import type { Account, Plan, Status, TargetState, TargetView } from '../../api/gateway'
+import { sameChange, type Account, type Plan, type Status, type TargetState, type TargetView } from '../../api/gateway'
+import { cancelChange, changeMoved } from './accountActions'
 import { RESUME_ON_MAC } from './haltMessage'
 import { PushToggle } from './PushToggle'
 import { Curve, HaltCodes, RangeBar } from './parts'
 import { bandLabel, haltedByText, ledgerOk } from './labels'
 import { kst, kstLong, krw, pctText, usd } from './money'
+import { placingOf, rowText, whichRows } from './placing'
 import { TargetDialog } from './TargetDialog'
-import { Card, Columns, ErrorBox, Loaded, errorText } from './ui'
+import { Card, Columns, ErrorBox, Loaded, SlowRetry, errorText, useFocusKept } from './ui'
 import { useResource, type Resource } from './useResource'
+import { useNow } from './useNow'
+import { useReread } from './useReread'
 import { useSession } from './session'
 
 type HomeState = 'halted' | 'short' | 'plan' | 'executing' | 'idle' | 'unknown'
@@ -35,6 +40,15 @@ const STATE_TEXT: Record<HomeState, { glyph: string; title: string; detail: stri
   unknown: { glyph: '…', title: '확인하는 중', detail: '계획을 읽는 중이거나 읽지 못했습니다. 읽지 못했다면 오류 메시지의 “다시 시도” 버튼을 누르세요.' },
 }
 
+/** What an open plan asks for now, where the line of its state would say more than may be done; null when that line holds. */
+function planDetail(plan: Plan, now: Date): string | null {
+  const placing = placingOf(plan, { halted: false, doubt: false, held: false }, now)
+  if (placing === 'passed') return '계획의 컷오프가 지났습니다. 지금 내지 마세요.'
+  if (whichRows(plan) === 'all') return null
+  const what = plan.funded ? '검토할 계획이 있습니다.' : '계획은 있지만 매수에 쓸 달러가 모자랍니다.'
+  return `${what} 리밸런스 탭에서 줄마다 확인하세요. ${rowText(plan)}`
+}
+
 export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'): void }) {
   const session = useSession()
   const { status, gateway } = session
@@ -42,11 +56,33 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
   const plan = useResource((signal, gw) => gw.getPlansCurrent(signal), [])
   // Read again whenever the ledger has moved (a change proposed, cancelled or made effective), so the card never shows a past one.
   const target = useResource((signal, gw) => gw.getTarget(signal), [status.ledger.headSeq, status.targetPending?.effectiveAt])
+  const readAgain = (): void => {
+    account.reload()
+    plan.reload()
+    target.reload()
+  }
+  // `AccountScreen` reads the status again at the same times.
+  useReread(readAgain)
+  const now = useNow()
   const [confirmHalt, setConfirmHalt] = useState(false)
-  const [confirmCancel, setConfirmCancel] = useState(false)
+  // The confirmation belongs to the waiting change it was opened for, which the cancel then names.
+  const [cancelFor, setCancelFor] = useState<TargetView | null>(null)
   const [targetOpen, setTargetOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
+
+  /** What waits is not the change the confirmation was opened for: the confirmation closes and says so. */
+  const moved = (waiting: boolean): void => {
+    setCancelFor(null)
+    setProblem(changeMoved(waiting))
+    focusIfLost(waiting ? '[data-testid="target-cancel"]' : '[data-testid="target-open"]')
+  }
+  const read = target.state.status === 'ready' ? target.state.data : null
+  useEffect(() => {
+    if (busy || !read || cancelFor === null || (read.pending && sameChange(read.pending, cancelFor))) return
+    moved(read.pending !== null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [read])
 
   // An expired session ends in `session` (the login screen takes over), so a failure shown here is any other one.
   const act = async (run: () => Promise<void>): Promise<void> => {
@@ -66,25 +102,40 @@ export function HomeScreen({ onOpenTab }: { onOpenTab(tab: 'rebalance' | 'log'):
       status={status}
       account={account.state}
       plan={plan.state}
+      unsure={session.reading || plan.reading || session.unread !== null}
+      reading={session.reading || plan.reading}
+      onRetry={() => {
+        void session.refresh()
+        readAgain()
+      }}
+      now={now}
       target={target.state}
       reload={{ account: account.reload, plan: plan.reload, target: target.reload }}
-      ui={{ confirmHalt, confirmCancel, targetOpen, busy, problem }}
+      ui={{ confirmHalt, cancelFor, targetOpen, busy, problem }}
       onOpenTab={onOpenTab}
       on={{
         setConfirmHalt,
-        setConfirmCancel,
+        setCancelFor,
         setTargetOpen,
         halt: () =>
           act(async () => {
             await gateway.postHalt()
             setConfirmHalt(false)
           }),
-        cancelTarget: () =>
-          act(async () => {
-            await gateway.deletePendingTarget()
-            setConfirmCancel(false)
+        cancelTarget: async (shown) => {
+          setBusy(true)
+          setProblem('')
+          const out = await cancelChange(gateway, shown)
+          if (out.ok) setCancelFor(null)
+          else if (out.moved) moved(out.moved.waiting)
+          else setProblem(out.message)
+          if (out.ok || out.moved) {
+            // A failed read after a refusal keeps the screen, and with it the notice.
+            await (out.ok ? session.reload() : session.refresh())
             target.reload()
-          }),
+          }
+          setBusy(false)
+        },
         signOut: () => act(session.signOut),
         proposed: () => {
           void session.reload()
@@ -99,35 +150,45 @@ export interface HomeViewProps {
   status: Status
   account: Resource<Account>
   plan: Resource<Plan | null>
+  /** The status or the plan is being read again, or the status could not be: what there is to do is not known. */
+  unsure?: boolean
+  /** One of the two is being read; `onRetry` asks again for everything. */
+  reading?: boolean
+  onRetry?(): void
+  now: Date
   target: Resource<TargetState>
   reload: { account(): void; plan(): void; target(): void }
-  ui: { confirmHalt: boolean; confirmCancel: boolean; targetOpen: boolean; busy: boolean; problem: string }
+  ui: { confirmHalt: boolean; /** The change whose cancel is being confirmed. */ cancelFor: TargetView | null; targetOpen: boolean; busy: boolean; problem: string }
   onOpenTab(tab: 'rebalance' | 'log'): void
   on: {
     setConfirmHalt(v: boolean): void
-    setConfirmCancel(v: boolean): void
+    setCancelFor(v: TargetView | null): void
     setTargetOpen(v: boolean): void
     halt(): Promise<void>
-    cancelTarget(): Promise<void>
+    cancelTarget(shown: TargetView): Promise<void>
     signOut(): Promise<void>
     proposed(): void
   }
 }
 
 /** What Home shows for the data it was given. No gateway in here, so a test renders it from any answers it likes. */
-export function HomeView({ status, account, plan, target, reload, ui, onOpenTab, on }: HomeViewProps) {
-  const state = homeState(status, plan.status === 'ready' ? plan.data : undefined)
-  const text = STATE_TEXT[state]
+export function HomeView({ status, account, plan, unsure = false, reading = false, onRetry, now, target, reload, ui, onOpenTab, on }: HomeViewProps) {
+  const current = plan.status === 'ready' && !unsure ? plan.data : undefined
+  const state = homeState(status, current)
+  const detail = current && (state === 'plan' || state === 'short') ? planDetail(current, now) : null
+  const text = detail === null ? STATE_TEXT[state] : { ...STATE_TEXT[state], detail }
+  // What a read takes away here hands the focus to the line that says what there is to do.
+  const kept = useFocusKept('[data-testid="home-status"]')
   const targetState = target.status === 'ready' ? target.data : null
   // The status says that a change waits; the target view says what it is. Either shows the card.
   const pendingView = status.targetPending ? (targetState?.pending ?? null) : null
   const healthy = ledgerOk(status)
 
   return (
-    <div className="acct-stack" data-testid="home">
+    <div className="acct-stack" data-testid="home" {...kept}>
       <h1 className="acct-h1">홈</h1>
 
-      <div className="acct-state" data-state={state} data-testid="home-status" role="status">
+      <div className="acct-state" data-state={state} data-testid="home-status" role="status" tabIndex={-1}>
         <span className="acct-state__glyph" aria-hidden="true">
           {text.glyph}
         </span>
@@ -137,6 +198,7 @@ export function HomeView({ status, account, plan, target, reload, ui, onOpenTab,
             {text.detail}
             {text.help ? <> <HelpTip title={text.title} paragraphs={text.help} /></> : null}
           </p>
+          {state === 'unknown' && reading && onRetry ? <SlowRetry onRetry={onRetry} /> : null}
         </div>
       </div>
 
@@ -251,23 +313,24 @@ export function HomeView({ status, account, plan, target, reload, ui, onOpenTab,
                     목표 변경이 대기 중입니다. {kstLong(pendingView?.effectiveAt ?? status.targetPending.effectiveAt)} (한국 시간)부터 적용됩니다.
                   </p>
                   {pendingView ? <TargetSummary view={pendingView} /> : null}
-                  {ui.confirmCancel ? (
+                  {/* A change that could not be read cannot be named, so it is not offered for a cancel. */}
+                  {pendingView === null ? null : ui.cancelFor && sameChange(ui.cancelFor, pendingView) ? (
                     <div className="acct-actions">
                       <button
                         type="button"
                         className="btn btn--strong acct-btn"
                         disabled={ui.busy}
-                        onClick={() => void on.cancelTarget()}
+                        onClick={() => void on.cancelTarget(pendingView)}
                         data-testid="target-cancel-confirm"
                       >
                         대기 중인 변경 취소
                       </button>
-                      <button type="button" className="btn acct-btn" onClick={() => on.setConfirmCancel(false)}>
+                      <button type="button" className="btn acct-btn" onClick={() => on.setCancelFor(null)}>
                         그대로 두기
                       </button>
                     </div>
                   ) : (
-                    <button type="button" className="btn acct-btn" onClick={() => on.setConfirmCancel(true)} data-testid="target-cancel">
+                    <button type="button" className="btn acct-btn" onClick={() => on.setCancelFor(pendingView)} data-testid="target-cancel">
                       변경 취소…
                     </button>
                   )}

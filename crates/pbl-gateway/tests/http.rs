@@ -711,18 +711,20 @@ async fn a_target_change_needs_a_fresh_signature_each_time() {
         .await
         .json();
     assert!(st["targetPending"]["effectiveAt"].is_string());
-    // and can be cancelled from the phone without a signature
-    assert_eq!(
-        w.req("DELETE", "/api/v1/target/pending", Some(&cookie), None)
-            .await
-            .status,
-        204
+    // and can be cancelled from the phone without a signature (tests/cancel_target.rs has the refusals)
+    let p = w
+        .req("GET", "/api/v1/target", Some(&cookie), None)
+        .await
+        .json()["pending"]
+        .clone();
+    let cancel = format!(
+        "/api/v1/target/pending?targetHashPrefix={}&effectiveAt={}",
+        p["targetHashPrefix"].as_str().unwrap(),
+        p["effectiveAt"].as_str().unwrap()
     );
     assert_eq!(
-        w.req("DELETE", "/api/v1/target/pending", Some(&cookie), None)
-            .await
-            .status,
-        404
+        w.req("DELETE", &cancel, Some(&cookie), None).await.status,
+        204
     );
 }
 
