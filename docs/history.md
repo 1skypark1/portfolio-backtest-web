@@ -8,6 +8,12 @@
 - 검사(워크트리, 합성 데이터): 타입 검사 통과, `src/features/market`·`src/phone` vitest 142 통과(건너뜀 0), Playwright `e2e/market`·`e2e/phone-market`·`e2e/help-tip` 169개 중 168 통과. 실패한 1건(설정의 "?", phone 402, 30초 시간 초과)은 단독 재실행에서 통과했다. 390px와 1280px에서 연 "?"를 눈으로 봤고 문단이 잘리지 않았다. 병합 검사는 `ops/land.sh`가 한다.
 - 독립 검토: 데이터·계산 경로가 아니어서 받지 않았다. 보지 못한 것: 실제 데이터, 실제 아이폰.
 
+## 2026-12-26 · CI에서 macOS 러너를 뺐다 (계산·데이터 지휘 세션, Claude Opus 5.6)
+
+- 소유자 지시로 `ci.yml`의 `macos` job을 지웠다. 그 job만 돌리던 Rust 시험과 e2e는 이 Mac의 `ops/land.sh`(바꾼 경로에 따라)와 `ops/release-check.sh`(전부)가 돌린다. 경로 지도에는 두 검사가 그대로 있고 `ops/ci-scope.sh`만 넘기지 않는다. 무엇이 빠지는지는 [CI](harness/ci.md#이-mac에서만-도는-검사)에 적었다.
+- 외부인의 PR은 CI가 두 검사를 돌리지 않으므로, 코드를 읽은 뒤 이 Mac에서 `ops/release-check.sh`로 돌리는 절차를 더했다. 필수 검사에서 `macos`를 뺀다.
+- 검토(새 컨텍스트 `reviewer`): 차단 1(외부 PR 절차가 읽은 커밋과 돌리는 커밋이 같은지 보지 않음), 수정 권장 2. 모두 고쳤다.
+
 ## 2026-12-26 · 회고에서 고른 네 가지 (지휘 세션, Claude Opus 5.6)
 
 - 폰 재설계 세션의 회고에서 소유자가 넷을 골랐다. 검사가 실패해도 이어지는 커밋을 거부하는 훅([F69](harness/friction-log.md)), 폰 스타일이 `data-phone` 대신 767px 컨테이너 조건을 쓰면 실패하는 시험(`tools/phone-width.test.mjs`), 브리프 틀의 Playwright 필터 안내, [현재 상태](progress.md) 정리다.

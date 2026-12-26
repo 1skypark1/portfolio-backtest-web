@@ -12,7 +12,8 @@
 #   4. stamps the commit and pushes it to develop. .githooks/pre-push takes a develop push only with that stamp, and
 #      scans it for leaks
 #   5. fast-forwards the original checkout
-# Any failure before the push leaves develop where it was, here and on GitHub. The CI then runs every check on develop.
+# Any failure before the push leaves develop where it was, here and on GitHub. The CI then runs every check but the
+# Rust tests and e2e on develop; those two run only here and in ops/release-check.sh.
 set -euo pipefail
 
 usage() { echo "usage: ops/land.sh [--wait SECONDS]" >&2; exit 2; }
