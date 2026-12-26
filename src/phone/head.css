@@ -1,0 +1,58 @@
+/* The phone's head (PhoneHead). The 내 메뉴 button is drawn by the screen and stands over this row's right end. */
+
+.phead {
+  grid-area: head;
+  box-sizing: border-box;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  padding: 4px calc(var(--gutter) + var(--safe-r) + 52px) 4px calc(var(--gutter) + var(--safe-l));
+  border-bottom: 0.5px solid transparent;
+}
+
+.phead__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-title);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  /* One height in both states, at any text size: folding must not move what is under the head. */
+  line-height: 2.1rem;
+}
+
+.phead[data-collapsed='true'] {
+  background: var(--bar);
+  border-bottom-color: var(--rule);
+}
+
+.phead[data-collapsed='true'] .phead__title {
+  font-size: var(--t-body);
+  font-weight: 600;
+}
+
+/* On the home and the log the row lies over the screen's own first lines, and is there only once they have gone up. */
+.phead[data-own='true'] {
+  grid-area: view;
+  align-self: start;
+  position: relative;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.phead[data-own='true'][data-collapsed='false'] {
+  visibility: hidden;
+}
+
+/* A halt or a cancel the gateway took but could not be read back, on the tab it was asked from: a row of its own, under
+   the head and the warning line, so that it covers neither. */
+.phead__notice {
+  grid-area: note;
+  margin: 0 calc(var(--gutter) + var(--safe-r)) 8px calc(var(--gutter) + var(--safe-l));
+}
+
+/* The log's warning line is in the head's place: it leaves the menu button its corner. */
+.phead[data-own='true'] ~ .pwarn {
+  margin-right: calc(var(--gutter) + var(--safe-r) + 52px);
+}

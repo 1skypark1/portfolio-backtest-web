@@ -18,44 +18,31 @@ describe('warningsFrom', () => {
   })
 })
 
+// The status is handed in, read by the menu's session (useMenuSession.ts): when that read fails or finds no session,
+// nothing here is asked (e2e/phone-menu.spec.ts).
 describe('readWarnings', () => {
-  it('asks for nothing else when the status cannot be read (no session, no gateway)', async () => {
-    const gateway = { getStatus: () => Promise.reject(new GatewayError(401, 'SESSION_REQUIRED')), getPlansCurrent: vi.fn(), getAccount: vi.fn() }
-    expect(await readWarnings(gateway)).toEqual([])
-    expect(gateway.getPlansCurrent).not.toHaveBeenCalled()
-    expect(gateway.getAccount).not.toHaveBeenCalled()
-  })
-
-  it('keeps the halt when the plan and the account cannot be read', async () => {
-    const down = () => Promise.reject(new GatewayError(500, 'HTTP_500'))
-    expect(await readWarnings({ getStatus: () => Promise.resolve(status(true)), getPlansCurrent: down, getAccount: down })).toEqual(['halted'])
-  })
-
   const down = () => Promise.reject(new GatewayError(500, 'HTTP_500'))
-  const offline = () => Promise.reject(new GatewayError(0, 'network'))
   const ok = {
-    getStatus: () => Promise.resolve(status(false)),
     getPlansCurrent: () => Promise.resolve(plan('PROPOSED', true)),
     getAccount: () => Promise.resolve(account(false)),
   }
   const known = ['halted', 'short', 'stale'] as const
 
-  it('keeps what it knew when the status read fails for any reason but no session', async () => {
-    for (const failing of [down, offline]) expect(await readWarnings({ ...ok, getStatus: failing }, undefined, known)).toEqual(known)
+  it('keeps the halt when the plan and the account cannot be read', async () => {
+    expect(await readWarnings({ getPlansCurrent: down, getAccount: down }, status(true))).toEqual(['halted'])
   })
 
   it('forgets it all when there is no session, whichever read says so', async () => {
     const out = () => Promise.reject(new GatewayError(401, 'SESSION_REQUIRED'))
-    expect(await readWarnings({ ...ok, getStatus: out }, undefined, known)).toEqual([])
-    expect(await readWarnings({ ...ok, getPlansCurrent: out }, undefined, known)).toEqual([])
-    expect(await readWarnings({ ...ok, getAccount: out }, undefined, known)).toEqual([])
+    expect(await readWarnings({ ...ok, getPlansCurrent: out }, status(true), undefined, known)).toEqual([])
+    expect(await readWarnings({ ...ok, getAccount: out }, status(true), undefined, known)).toEqual([])
   })
 
   it('keeps only the warning whose own read failed, and drops what the answers clear', async () => {
-    expect(await readWarnings({ ...ok, getPlansCurrent: down }, undefined, known)).toEqual(['short'])
-    expect(await readWarnings({ ...ok, getAccount: down }, undefined, known)).toEqual(['stale'])
-    expect(await readWarnings(ok, undefined, known)).toEqual([])
-    expect(await readWarnings({ ...ok, getPlansCurrent: () => Promise.resolve(null) }, undefined, ['short'])).toEqual([])
+    expect(await readWarnings({ ...ok, getPlansCurrent: down }, status(false), undefined, known)).toEqual(['short'])
+    expect(await readWarnings({ ...ok, getAccount: down }, status(false), undefined, known)).toEqual(['stale'])
+    expect(await readWarnings(ok, status(false), undefined, known)).toEqual([])
+    expect(await readWarnings({ ...ok, getPlansCurrent: () => Promise.resolve(null) }, status(false), undefined, ['short'])).toEqual([])
   })
 })
 

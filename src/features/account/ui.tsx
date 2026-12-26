@@ -92,7 +92,7 @@ export function SlowRetry({ onRetry }: { onRetry(): void }) {
   }, [])
   if (!slow) return null
   return (
-    // Its own ink: on the phone's halted card the text around it is inverted, and the button's ground is not.
+    // Ink whatever stands around it: it is drawn inside the phone's tinted status cards too.
     <button type="button" className="btn acct-btn" style={{ color: 'var(--ink)' }} onClick={onRetry} data-testid="slow-retry">
       다시 시도
     </button>

@@ -1,57 +1,39 @@
 /*
- * The phone's frame pieces (docs/design/phone-draft.html): text size, the floating tab bar, the sheets and their round
- * close button, buttons and cards reused from the wider screens. Everything is under `.app[data-phone='true']`.
+ * The phone's frame pieces (docs/design/phone-v2.html): text size, the docked tab bar, the sheets and their round close
+ * button, buttons and cards reused from the wider screens. Everything is under `.app[data-phone='true']`.
  */
 
 .app[data-phone='true'] {
   font-size: var(--text-md);
-  line-height: 1.4;
+  line-height: 1.35;
 }
 
-/* ------------------------------------------------------------------ floating tab bar */
-
+/* The head, the warning line, the screen, the bar. What scrolls ends above the bar: nothing is under it. */
 .app[data-phone='true'] .shell {
   position: relative;
+  grid-template: 'head' auto 'warn' auto 'note' auto 'view' minmax(0, 1fr) 'nav' auto / minmax(0, 1fr);
 }
+
+/* ------------------------------------------------------------------ tab bar */
 
 .app[data-phone='true'] .nav {
-  position: absolute;
-  grid-area: auto;
-  z-index: 5;
-  left: calc(16px + var(--safe-l));
-  right: calc(16px + var(--safe-r));
-  bottom: var(--dock-gap);
-  height: 66px;
-  padding: 5px;
-  border: 0;
-  border-radius: 33px;
-  background: var(--glass);
-  -webkit-backdrop-filter: blur(24px) saturate(1.6);
-  backdrop-filter: blur(24px) saturate(1.6);
-  box-shadow:
-    var(--shade),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.18);
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .app[data-phone='true'] .nav {
-    background: var(--glass-solid);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
+  padding: 0 calc(8px + var(--safe-r)) var(--safe-b) calc(8px + var(--safe-l));
+  background: var(--bar);
+  border-top: 0.5px solid var(--rule);
 }
 
 .app[data-phone='true'] .tab {
-  min-height: 56px;
-  gap: 1px;
-  border-radius: 28px;
-  font-size: var(--text-xs);
+  min-width: 0;
+  min-height: 49px;
+  gap: 2px;
+  font-size: var(--t-tab);
   font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 .app[data-phone='true'] .tab[aria-current='page'] {
-  background: rgba(120, 120, 128, 0.2);
-  color: var(--ink);
+  color: var(--accent);
 }
 
 .app[data-phone='true'] .tab:focus-visible {
@@ -59,32 +41,19 @@
 }
 
 .app[data-phone='true'] .glyph--solid {
-  width: 25px;
-  height: 25px;
+  width: 24px;
+  height: 24px;
   fill: currentColor;
   stroke: none;
 }
 
-.app[data-phone='true'] .glyph--solid .glyph__line {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-}
-
-/* What scrolls keeps its last line above the bar. */
 .app[data-phone='true'] :is(.acct, .plab__scroll, .pfut__scroll, .locked) {
-  padding-bottom: var(--dock);
-  scroll-padding-bottom: var(--dock);
+  padding-bottom: var(--section);
 }
 
-/* The weights panel stands over the bar's place, so the figures above need no room for it. */
-.app[data-phone='true'] .plab[data-editing='true'] .plab__scroll {
-  padding-bottom: 8px;
-}
-
-/* The failure screen is a scroller of its own that ends above the bar. */
-.app[data-phone='true'] .missing {
-  height: calc(100% - var(--dock));
+/* The head already stands over these screens' first lines. */
+.app[data-phone='true'] :is(.plab__scroll, .pfut__scroll) {
+  padding-top: 0;
 }
 
 /* ------------------------------------------------------------------ cards, buttons, fields */
@@ -110,28 +79,32 @@
 }
 
 .app[data-phone='true'] .btn {
-  min-height: 44px;
+  min-height: var(--h-ctl);
   border: 0;
-  border-radius: 27px;
+  border-radius: var(--r-ctl);
   background: var(--fill);
   font-weight: 600;
 }
 
 .app[data-phone='true'] .btn--strong {
-  min-height: 54px;
-  background: var(--ink);
-  color: var(--inverse-ink);
-  font-size: var(--text-md);
+  background: var(--accent-fill);
+  color: #fff;
+}
+
+.app[data-phone='true'] .btn--danger {
+  background: var(--danger-fill);
+  color: #fff;
 }
 
 .app[data-phone='true'] .btn--quiet {
   background: none;
+  color: var(--accent);
 }
 
 .app[data-phone='true'] .acct-h1 {
-  font-size: 2.125rem;
+  font-size: var(--t-title);
   font-weight: 700;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.02em;
   line-height: 1.15;
 }
 
@@ -139,12 +112,12 @@
 
 .app[data-phone='true'] .settings {
   border: 0;
-  border-radius: 38px;
+  border-radius: var(--r-card);
   background: var(--plate);
 }
 
 .app[data-phone='true'] .settings.sheet-dialog {
-  border-radius: 38px 38px 0 0;
+  border-radius: var(--r-card) var(--r-card) 0 0;
   max-height: 92dvh;
   box-shadow: var(--shade);
 }
@@ -153,7 +126,7 @@
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme='light'])) .app[data-phone='true'] .settings {
     --plate: #1c1c1e;
-    --panel: #2c2c2f;
+    --panel: #2c2c2e;
     --rule: #404045;
     --well: #38383c;
     --fill: #38383c;
@@ -162,7 +135,7 @@
 
 :root[data-theme='dark'] .app[data-phone='true'] .settings {
   --plate: #1c1c1e;
-  --panel: #2c2c2f;
+  --panel: #2c2c2e;
   --rule: #404045;
   --well: #38383c;
   --fill: #38383c;
@@ -179,7 +152,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scroll-padding-top: 72px;
+  scroll-padding-top: 64px;
   padding: 0 16px calc(26px + var(--safe-b));
 }
 
@@ -193,9 +166,9 @@
   z-index: 2;
   margin-inline: -16px;
   /* As low as the round X beside it, so that nothing scrolls between them. */
-  padding: 24px 60px 20px;
+  padding: 20px 60px 16px;
   background: var(--plate);
-  font-size: 1.125rem;
+  font-size: var(--t-body);
   font-weight: 600;
   text-align: center;
 }
@@ -209,10 +182,10 @@
 }
 
 .app[data-phone='true'] .sheet-grab::before {
-  width: 38px;
-  margin-top: 7px;
+  width: 36px;
+  margin-top: 6px;
   background: var(--ink-2);
-  opacity: 0.4;
+  opacity: 0.35;
 }
 
 /* The close button: a round X at the top right. Its name stays "닫기". */
@@ -230,14 +203,14 @@
   overflow: hidden;
   border: 0;
   border-radius: 50%;
-  background: var(--fill);
+  background: radial-gradient(circle closest-side, var(--fill) 17.5px, transparent 18.5px);
   font-size: 0;
 }
 
 .app[data-phone='true'] :is(.settings__close, .tip__close)::before {
   content: '';
   position: absolute;
-  inset: 13px;
+  inset: 15px;
   background: var(--ink);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 5l14 14M19 5 5 19' stroke='black' stroke-width='3.2' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 5l14 14M19 5 5 19' stroke='black' stroke-width='3.2' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
@@ -251,7 +224,7 @@
 
 /* In a sheet the X is level with the title, which stands under the grabber. */
 .app[data-phone='true'] .settings .settings__close {
-  top: 26px;
+  top: 16px;
 }
 
 /* The weights panel's close button sits in its own head. */
@@ -263,14 +236,28 @@
 
 /* The "?" sheet. */
 .app[data-phone='true'] .tip__pop {
-  border-radius: 38px 38px 0 0;
+  border-radius: var(--r-card) var(--r-card) 0 0;
   padding-top: 28px;
 }
 
 .app[data-phone='true'] .tip__title {
   padding-inline: 44px;
   text-align: center;
-  font-size: 1.125rem;
+  font-size: var(--t-body);
+}
+
+/* A sheet's title takes the focus on opening, so that no control is boxed and no keyboard comes up; it has no ring. A ring
+   still shows on whatever the Tab key moves to. */
+.app[data-phone='true'] :is(.settings__title, .tip__title):focus {
+  outline: none;
+}
+
+/* The "?" mark at a size of the scale. */
+.app[data-phone='true'] .tip__btn {
+  /* In rem with the mark in it, so that the circle still holds it at a larger text size. */
+  width: 1rem;
+  height: 1rem;
+  font-size: var(--t-tab);
 }
 
 .app[data-phone='true'] .tip__close {
@@ -283,7 +270,7 @@
 .app[data-phone='true'] .settings :is(.acct-facts, .pfut__facts, .phome__plan .acct-list) {
   display: grid;
   gap: 0;
-  padding: 2px 18px;
+  padding: 0 var(--pad);
   border-radius: var(--radius-plate);
   background: var(--panel);
 }
@@ -297,7 +284,7 @@
 
 .app[data-phone='true'] .settings :is(.acct-facts, .pfut__facts) > div + div,
 .app[data-phone='true'] .settings .phome__plan .acct-list > li + li {
-  border-top: 1px solid var(--rule);
+  border-top: 0.5px solid var(--rule);
 }
 
 /* A card that is already there takes the rows as they are. */
@@ -311,7 +298,7 @@
   gap: 0;
   padding: 3px;
   border: 0;
-  border-radius: 25px;
+  border-radius: var(--r-ctl);
   background: var(--fill);
   box-shadow: none;
 }
@@ -324,13 +311,42 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 22px;
-  color: var(--ink);
+  border-radius: 9px;
+  color: var(--ink-2);
+  font-size: var(--t-sub);
   font-weight: 600;
 }
 
 .app[data-phone='true'] .settings .segmented__item input:checked + span {
   background: var(--seg-on);
   color: var(--ink);
-  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+}
+
+/* ------------------------------------------------------------------ fields */
+
+/* A field is a filled box of one height; its ring shows where the keyboard or a finger is typing. */
+.app[data-phone='true'] .settings :is(.field__box, select, .acct-input) {
+  min-height: var(--h-ctl);
+  border: 1px solid transparent;
+  border-radius: var(--r-ctl);
+  background-color: var(--fill);
+  box-shadow: none;
+  font-size: var(--t-body);
+}
+
+.app[data-phone='true'] .settings select {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  padding: 0 36px 0 14px;
+  color: var(--ink);
+  background-image: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%), linear-gradient(135deg, var(--ink-2) 50%, transparent 50%);
+  background-position: right 19px top 50%, right 14px top 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+
+.app[data-phone='true'] .settings .field__box:focus-within {
+  border-color: var(--accent);
 }

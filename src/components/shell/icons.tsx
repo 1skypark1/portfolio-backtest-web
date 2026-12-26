@@ -84,7 +84,7 @@ export function GearIcon() {
   )
 }
 
-// The phone's floating tab bar draws filled glyphs.
+// The phone's tab bar draws filled glyphs (docs/design/phone-v2.html).
 function Solid({ children }: { children: ReactNode }) {
   return (
     <svg className="glyph glyph--solid" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -96,7 +96,7 @@ function Solid({ children }: { children: ReactNode }) {
 export function HomeSolidIcon() {
   return (
     <Solid>
-      <path d="M3.5 11 12 4l8.5 7v8a1.5 1.5 0 0 1-1.5 1.5h-4V15H9v5.5H5A1.5 1.5 0 0 1 3.5 19z" />
+      <path d="M12 3 3 10.5V21h6.5v-6h5v6H21V10.5z" />
     </Solid>
   )
 }
@@ -104,16 +104,23 @@ export function HomeSolidIcon() {
 export function MarketSolidIcon() {
   return (
     <Solid>
-      <path d="M4 20v-7h3.6v7zM10.2 20V4h3.6v16zM16.4 20V9H20v11z" />
+      <path d="M4 13h4v8H4zM10 4h4v17h-4zM16 9h4v12h-4z" />
     </Solid>
   )
 }
 
-export function LabSolidIcon() {
+export function BacktestSolidIcon() {
   return (
     <Solid>
-      <path className="glyph__line" d="M9 3h6M10 3v6.5L4.6 18.6A1.6 1.6 0 0 0 6 21h12a1.6 1.6 0 0 0 1.4-2.4L14 9.500V3" />
-      <path d="M7.5 16h9l1.5 3.3H6z" />
+      <path d="M12 4a8 8 0 1 1-7.7 5.8l2 .6A6 6 0 1 0 12 6v3L7 5l5-4zm-1 4h2v4.5l3 1.8-1 1.7-4-2.4z" />
+    </Solid>
+  )
+}
+
+export function ForecastSolidIcon() {
+  return (
+    <Solid>
+      <path d="M3 19h18v2H3zM4 15l5-6 4 3 5-7h-3V3h6v6h-2V6.5L13.5 15 9.4 12 5.5 16.5z" />
     </Solid>
   )
 }

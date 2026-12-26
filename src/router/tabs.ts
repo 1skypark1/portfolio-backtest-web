@@ -11,8 +11,8 @@ export const TAB_DEFS = [
   { id: 'home', label: '홈', locked: false, kind: 'account', phone: 'home' },
   { id: 'market', label: '시장', locked: false, kind: 'market', phone: 'market' },
   { id: 'rebalance', label: '리밸런스', locked: false, kind: 'account', phone: 'home' },
-  { id: 'lab', label: '실험실', locked: false, kind: 'lab', phone: 'lab' },
-  { id: 'forecast', label: '전망', locked: false, kind: 'forecast', phone: 'lab' },
+  { id: 'lab', label: '실험실', locked: false, kind: 'lab', phone: 'lab', phoneLabel: '백테스트' },
+  { id: 'forecast', label: '전망', locked: false, kind: 'forecast', phone: 'forecast' },
   { id: 'log', label: '기록', locked: false, kind: 'account', phone: 'home' },
 ] as const
 
@@ -25,6 +25,11 @@ export const DEFAULT_TAB: TabId = 'lab'
 export const PHONE_DEFAULT_TAB: TabId = 'home'
 export const defaultTab = (phone: boolean): TabId => (phone ? PHONE_DEFAULT_TAB : DEFAULT_TAB)
 export const phoneTabOf = (tab: TabId): TabId => TAB_DEFS.find((t) => t.id === tab)!.phone
+/** A phone names the backtest by what it does; from 768 the tab keeps its own name. */
+export const phoneLabelOf = (tab: TabId): string => {
+  const def = TAB_DEFS.find((t) => t.id === tab)!
+  return 'phoneLabel' in def ? def.phoneLabel : def.label
+}
 export const TAB_IDS: readonly TabId[] = TAB_DEFS.map((t) => t.id)
 export const ACCOUNT_TAB_IDS: readonly AccountTabId[] = TAB_DEFS.filter((t): t is DefOf<'account'> => t.kind === 'account').map((t) => t.id)
 export const isAccountTab = (tab: TabId): tab is AccountTabId => (ACCOUNT_TAB_IDS as readonly TabId[]).includes(tab)

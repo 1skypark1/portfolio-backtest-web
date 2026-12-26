@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>폰 화면 시안 v2</title>
+<!-- The approved look of the phone (spec: docs/design/phone.md). Every value is made up. The tokens and class rules here are
+     what src/phone implements; where a word differs, the app's own word wins. ?dark=1 shows the dark theme. -->
+<style>
+:root{
+  --plate:#f2f2f7;--panel:#fff;--fill:#e9e9ee;--ink:#000;--ink-2:#636368;--rule:#e2e2e7;
+  --accent:#4b4ded;--accent-fill:#4b4ded;--accent-wash:rgba(75,77,237,.1);
+  --up:#c90014;--up-wash:rgba(215,0,21,.09);--down:#0052c4;--down-wash:rgba(0,88,208,.09);--flat:#636368;
+  --danger:#c90014;--danger-fill:#d70015;--danger-wash:#ffeceb;
+  --warning:#a63c00;--warning-fill:#ff9500;--warning-wash:#fff1dc;
+  --good:#1f7a35;--good-fill:#34c759;
+  --bar:rgba(249,249,251,.97);--grid:#e2e2e7;--axis:#636368;
+  --a1:#6250d6;--a2:#008300;--a3:#e87ba4;--a4:#eda100;
+  --t-hero:2.5rem;--t-title:1.75rem;--t-head:1.25rem;--t-body:1.0625rem;--t-sub:.9375rem;--t-cap:.8125rem;--t-tab:.6875rem;
+  --r-card:20px;--r-ctl:12px;--h-ctl:50px;--gutter:16px;--pad:16px;--gap:12px;--section:24px;
+}
+.dark{
+  --plate:#000;--panel:#1c1c1e;--fill:#2c2c2e;--ink:#fff;--ink-2:#a1a1a8;--rule:#323236;
+  --accent:#9d9bff;--accent-fill:#5b59f0;--accent-wash:rgba(133,131,255,.18);
+  --up:#ff7a73;--up-wash:rgba(255,107,100,.16);--down:#6cb0ff;--down-wash:rgba(92,168,255,.16);--flat:#a1a1a8;
+  --danger:#ff7a73;--danger-fill:#d70015;--danger-wash:#3a1416;
+  --warning:#ffb340;--warning-fill:#ff9f0a;--warning-wash:#33240c;--good:#3ddc64;--good-fill:#30d158;
+  --bar:rgba(22,22,24,.97);--grid:#323236;--axis:#a1a1a8;--a1:#9085e9;--a2:#2a9a4a;--a3:#d55181;--a4:#c98500;
+}
+/* On a sheet the dark plate and cards sit one step up. */
+.dark .sheet{--plate:#1c1c1e;--panel:#2c2c2e;--fill:#3a3a3d;--rule:#404045}
+*{box-sizing:border-box;margin:0;word-break:keep-all}
+body{background:#777;font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;display:flex;flex-wrap:wrap;gap:24px;padding:16px}
+button{font:inherit;color:inherit;border:0;background:none;text-align:inherit;padding:0}
+.frame>b{display:block;color:#fff;font-size:13px;margin-bottom:6px}
+.phone{position:relative;width:390px;height:844px;background:var(--plate);color:var(--ink);overflow:hidden;font-size:var(--t-body);line-height:1.35;font-variant-numeric:tabular-nums}
+.scroll{position:absolute;inset:0 0 71px;overflow:hidden;padding:8px var(--gutter) 24px;display:flex;flex-direction:column;gap:var(--gap)}
+.scroll>*{flex:none}
+/* header: 44px, a 28px title and the account button; scrolled, a 17px title on the bar colour with a hairline */
+.head{display:flex;align-items:center;justify-content:space-between;min-height:44px}
+.head h1{font-size:var(--t-title);font-weight:700;letter-spacing:-.02em}
+.me{width:44px;height:44px;border-radius:50%;background:var(--fill);display:grid;place-items:center}
+.tabs{position:absolute;inset:auto 0 0;height:71px;padding:0 8px 22px;display:grid;grid-template-columns:repeat(4,1fr);background:var(--bar);border-top:.5px solid var(--rule)}
+.tabs span{display:grid;justify-items:center;align-content:center;gap:2px;font-size:var(--t-tab);font-weight:600;color:var(--ink-2)}
+.tabs .on{color:var(--accent)}
+.tabs svg,.me svg{width:24px;height:24px;fill:currentColor}
+.card{background:var(--panel);border-radius:var(--r-card);padding:var(--pad)}
+.sec{display:flex;align-items:baseline;justify-content:space-between;margin-top:calc(var(--section) - var(--gap));font-size:var(--t-cap);color:var(--ink-2);padding:0 4px}
+.sec h2{font-size:var(--t-head);font-weight:700;color:var(--ink)}
+.lbl{font-size:var(--t-sub);color:var(--ink-2)}
+.hero{font-size:var(--t-hero);font-weight:700;letter-spacing:-.03em;line-height:1.1}
+.hero small{font-size:var(--t-head);letter-spacing:0;margin-left:3px}
+.two{font-size:var(--t-title);font-weight:700;letter-spacing:-.02em;line-height:1.15}
+.sub{font-size:var(--t-sub);color:var(--ink-2)}
+.cap{font-size:var(--t-cap);color:var(--ink-2)}
+.rows{padding-block:0}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:60px;padding:10px 0;width:100%}
+.row+.row{border-top:.5px solid var(--rule)}
+.row>div:first-child{min-width:0}
+.row .r{text-align:right;flex:none}
+.row b,.name{font-weight:600}
+.pill{display:inline-block;min-width:76px;padding:3px 8px;border-radius:8px;font-size:var(--t-sub);font-weight:600;text-align:center}
+.u{color:var(--up);background:var(--up-wash)}.d{color:var(--down);background:var(--down-wash)}.f{color:var(--flat);background:var(--fill)}
+.up{color:var(--up)}.down{color:var(--down)}
+.seg{display:flex;background:var(--fill);border-radius:var(--r-ctl);padding:3px}
+.seg span{flex:1;min-height:44px;display:grid;place-items:center;border-radius:9px;font-size:var(--t-sub);font-weight:600;color:var(--ink-2)}
+.seg .on{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.14)}
+.dark .seg .on{background:#5a5a60}
+.btn{display:grid;place-items:center;min-height:var(--h-ctl);border-radius:var(--r-ctl);background:var(--fill);font-weight:600;text-align:center;width:100%}
+.btn.p{background:var(--accent-fill);color:#fff}.btn.x{background:var(--danger-fill);color:#fff}.btn.t{background:none;color:var(--accent)}
+.link{color:var(--accent);font-size:var(--t-sub);font-weight:600}
+.field{display:flex;align-items:center;justify-content:flex-end;min-height:var(--h-ctl);border-radius:var(--r-ctl);background:var(--fill);padding:0 14px;gap:4px}
+.state{display:grid;grid-template-columns:40px 1fr auto;gap:0 12px;align-items:center}
+.ico{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:#fff}
+.ico svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.state b{font-size:var(--t-body);font-weight:700}
+.warn{background:var(--warning-wash)}.stop{background:var(--danger-wash)}
+.hr{border-top:.5px solid var(--rule);margin:12px 0}
+.leg{display:grid;grid-template-columns:44px 1fr auto auto;gap:12px;align-items:baseline;min-height:32px}
+.rng{position:relative;width:112px;height:8px;border-radius:4px;background:var(--fill)}
+.rng i{position:absolute;inset:0 auto 0 auto;border-radius:4px;opacity:.35}
+.rng u{position:absolute;top:-4px;width:16px;height:16px;margin-left:-8px;border-radius:50%;border:3px solid var(--panel)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px}
+.chart{display:block;width:100%;height:auto;font-size:13px}
+.chart text{fill:var(--axis);font-size:13px}
+.chart .g{stroke:var(--grid);stroke-width:1}
+.sheet{position:absolute;inset:60px 0 0;background:var(--plate);border-radius:var(--r-card) var(--r-card) 0 0;padding:0 var(--gutter);display:grid;gap:var(--gap);align-content:start}
+.veil{position:absolute;inset:0;background:rgba(0,0,0,.4)}
+.shead{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;min-height:60px;position:relative;text-align:center}
+.shead::before{content:"";position:absolute;top:6px;left:calc(50% - 18px);width:36px;height:5px;border-radius:3px;background:var(--ink-2);opacity:.35}
+.shead b{font-size:var(--t-body);font-weight:600;grid-column:2}
+.close{width:36px;height:36px;border-radius:50%;background:var(--fill);display:grid;place-items:center;font-weight:700}
+.sw{width:51px;height:31px;border-radius:16px;background:var(--good-fill);position:relative}.sw::after{content:"";position:absolute;right:2px;top:2px;width:27px;height:27px;border-radius:50%;background:#fff}
+.stack{display:flex;gap:2px;height:14px;border-radius:7px;overflow:hidden}
+.step{display:flex;align-items:center;gap:4px}.step span{width:44px;height:44px;border-radius:var(--r-ctl);background:var(--fill);display:grid;place-items:center;font-size:var(--t-head)}
+.step b{min-width:56px;text-align:center}
+table{width:100%;border-collapse:collapse}td,th{font-weight:400;text-align:left;padding:2px 0}
+</style>
+<body>
+<script>
+const dark=new URLSearchParams(location.search).get('dark');if(dark)document.body.classList.add('dark')
+const I={home:'<path d="M12 3 3 10.5V21h6.5v-6h5v6H21V10.5z"/>',market:'<path d="M4 13h4v8H4zM10 4h4v17h-4zM16 9h4v12h-4z"/>',back:'<path d="M12 4a8 8 0 1 1-7.7 5.8l2 .6A6 6 0 1 0 12 6v3L7 5l5-4zm-1 4h2v4.5l3 1.8-1 1.7-4-2.4z"/>',fore:'<path d="M3 19h18v2H3zM4 15l5-6 4 3 5-7h-3V3h6v6h-2V6.5L13.5 15 9.4 12 5.5 16.5z"/>'}
+const ME='<span class="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20a7.5 6.5 0 0 1 15 0z"/></svg></span>'
+const tabs=on=>`<nav class="tabs">${[['home','홈'],['market','시장'],['back','백테스트'],['fore','전망']].map(([k,l])=>`<span class="${k===on?'on':''}"><svg viewBox="0 0 24 24">${I[k]}</svg>${l}</span>`).join('')}</nav>`
+const head=t=>`<header class="head"><h1>${t}</h1>${ME}</header>`
+// The house chart: grid lines with their values on the right in a column of their own, dates below, the last value marked.
+function chart({h=190,ys,xs,line,dash=[],band,mark,color='var(--accent)',low}){
+  const W=326,R=54,B=24,T=10,pw=W-R,ph=h-B-T,lo=ys[0][0],hi=ys.at(-1)[0],X=f=>f*pw,Y=v=>T+ph-(v-lo)/(hi-lo)*ph
+  const pts=a=>a.map(([x,v])=>`${X(x).toFixed(1)},${Y(v).toFixed(1)}`).join(' ')
+  return `<svg class="chart" viewBox="0 0 ${W} ${h}">${ys.map(([v,l])=>`<line class="g" x1="0" x2="${pw}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${W}" y="${Y(v)+4.5}" text-anchor="end">${l}</text>`).join('')}
+  ${xs.map(([f,l],i)=>`<text x="${X(f)}" y="${h-4}" text-anchor="${i===0?'start':i===xs.length-1?'end':'middle'}">${l}</text>`).join('')}
+  ${band?`<polygon points="${pts(band[0])} ${pts([...band[1]].reverse())}" fill="var(--accent)" opacity=".14"/>`:''}
+  ${mark?`<line x1="${X(mark[0])}" x2="${X(mark[0])}" y1="${T}" y2="${T+ph}" stroke="var(--ink-2)" stroke-dasharray="3 3"/><text x="${X(mark[0])+5}" y="${T+12}">${mark[1]}</text>`:''}
+  ${low?`<polyline points="${pts(low)}" fill="none" stroke="var(--ink-2)" stroke-width="1.5" stroke-dasharray="2 4"/>`:''}
+  ${dash.length?`<polyline points="${pts(dash)}" fill="none" stroke="${color}" stroke-width="2" stroke-dasharray="4 3" opacity=".7"/>`:''}
+  <polyline points="${pts(line)}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linejoin="round"/><circle cx="${X(line.at(-1)[0])}" cy="${Y(line.at(-1)[1])}" r="4.5" fill="${color}" stroke="var(--panel)" stroke-width="2"/></svg>`}
+const wave=(a,b,n,s,k,from=0,to=1)=>Array.from({length:n},(_,i)=>{const t=i/(n-1);return[from+(to-from)*t,a+(b-a)*t+s*Math.sin(t*k)+s*.35*Math.sin(t*k*3.1)]})
+const S={bang:'<path d="M12 5v9M12 18.5v.01"/>',ok:'<path d="m5 12.5 4.5 4.5L19 7.5"/>',usd:'<path d="M12 4v16M16 8c-1-1.5-2.5-2-4-2-2.5 0-4 1.2-4 3 0 4 8 2 8 6 0 2-1.8 3-4 3s-3.5-.8-4.5-2" stroke-width="2.2"/>',stop:'<path d="M9 7v10M15 7v10"/>'}
+const state=(c,i,bg,t,d,more='')=>`<section class="card ${c}"><div class="state"><span class="ico" style="background:var(--${bg})"><svg viewBox="0 0 24 24">${S[i]}</svg></span><div><b>${t}</b><div class="sub">${d}</div></div><span class="sub">${more?'':'?'}</span></div>${more}</section>`
+const W=[['QQQM','a1',51.2,45,55,50],['SCHD','a2',24.6,20,30,25],['SGOV','a3',14.1,12,18,15],['GLDM','a4',10.1,8,12,10]]
+const weights=`<div class="sec"><h2>비중</h2><span>현재 · 허용 범위</span></div><section class="card"><div class="stack">${W.map(w=>`<i style="flex:${w[2]};background:var(--${w[1]})"></i>`).join('')}</div><div style="height:6px"></div>${W.map(([n,c,v,l,u])=>`<button class="row"><div><span class="name"><i class="dot" style="background:var(--${c})"></i>${n}</span><div class="cap" style="padding-left:18px">허용 ${l}–${u}%</div></div><div class="r" style="display:flex;align-items:center;gap:14px"><span class="rng"><i style="left:25%;right:25%;background:var(--${c})"></i><u style="left:${25+50*(v-l)/(u-l)}%;background:var(--${c})"></u></span><b style="min-width:58px">${v}%</b></div></button>`).join('')}</section>`
+const total=`<header class="head" style="align-items:flex-start"><div><div class="lbl">총 평가액</div><div class="hero">$24,180</div><div class="sub">₩33,360,000 › · 오늘 23:30 기준</div></div>${ME}</header>`
+const trend=`<div class="sec"><h2>평가액 추이</h2><span>입출금 포함</span></div><section class="card">${chart({ys:[[18,'$18K'],[20,'$20K'],[22,'$22K'],[24,'$24K']],xs:[[0,'6월'],[.33,'8월'],[.67,'10월'],[1,'12월']],line:wave(18.6,24.1,90,.5,11)})}</section>`
+const mk=[['코스닥','12월 21일','759.19','+17.58%','u'],['코스피','12월 21일','3,420.11','+8.63%','u'],['나스닥100','','25,410.20','+4.18%','u'],['S&P500','','7,378.44','+1.95%','u'],['원/달러','12월 18일','1,379.60','+0.66%','u'],['SCHD','배당 제외','31.20','+0.35%','u'],['금','','3,911.00','−0.27%','d'],['비트코인','12월 22일','88,140','−21.55%','d']]
+const market=mk.map(([n,s,p,c,k])=>`<button class="row"><div><div class="name">${n}</div>${s?`<div class="cap">${s}</div>`:''}</div><div class="r" style="display:flex;align-items:center;gap:12px"><span class="sub" style="color:var(--ink)">${p}</span><span class="pill ${k}">${c}</span></div></button>`).join('')
+const seg=(a,on)=>`<div class="seg">${a.map(x=>`<span class="${x===on?'on':''}">${x}</span>`).join('')}</div>`
+const shead=(t,back)=>`<div class="shead">${back?'<span class="link" style="grid-column:1">‹</span>':''}<b>${t}</b><span class="close" style="grid-column:3">✕</span></div>`
+const facts=a=>`<section class="card rows">${a.map(([k,v])=>`<div class="row" style="min-height:48px"><span class="sub">${k}</span><span>${v}</span></div>`).join('')}</section>`
+const P=(n,b)=>document.body.insertAdjacentHTML('beforeend',`<div class="frame"><b>${n}</b><div class="phone" id="${n}">${b}</div></div>`)
+P('home',`<div class="scroll">${total}${state('','ok','good-fill','할 일 없음','비중이 모두 범위 안입니다.')}${weights}${trend}</div>${tabs('home')}`)
+P('home-short',`<div class="scroll">${total}${state('warn','usd','warning-fill','달러 $1,240 부족','오늘 05:50까지',`<div class="hr"></div><div class="leg"><span class="up name">매수</span><b>SCHD</b><span class="sub">$31.20</span><b>40주</b></div><div class="cap" style="color:var(--warning)">달러 부족 · 지금 내지 않음</div><div class="hr"></div><div class="sub">환전하면 다음 점검에서 다시 계산합니다. 주문은 토스 앱에서 직접 냅니다.</div><div style="height:12px"></div><button class="btn p">주문 계획 보기</button>`)}${weights}</div>${tabs('home')}`)
+P('home-halted',`<div class="scroll">${total}${state('stop','stop','danger-fill','<span style="color:var(--danger)">주문 정지됨</span>','재개는 Mac에서만 할 수 있습니다.',`<div class="hr"></div><div class="sub">폰에서 정지 · 오늘 00:00<br>값은 마지막으로 읽은 것입니다.</div><div class="hr"></div><button class="link">정지 전 계획 보기 ›</button>`)}${weights}${trend}</div>${tabs('home')}`)
+P('market',`<div class="scroll">${head('시장')}${seg(['1일','1주','1개월','3개월','올해','1년'],'1개월')}<div class="cap" style="padding:0 4px">12월 23일 종가 기준 · 날짜가 다르면 이름 아래에 적습니다</div><section class="card rows">${market}</section></div>${tabs('market')}`)
+P('market-sheet',`<div class="veil"></div><div class="sheet">${shead('S&P500')}<div><div class="hero">7,378.44</div><div class="sub"><span class="up name">+1.95%</span> 1개월 · 12월 23일 종가</div></div>${seg(['1개월','3개월','올해','1년','전체'],'1년')}<section class="card">${chart({h:220,ys:[[6000,'6,000'],[6500,'6,500'],[7000,'7,000'],[7500,'7,500']],xs:[[0,'1월'],[.33,'5월'],[.67,'9월'],[1,'12월']],line:wave(6350,7378,120,150,14)})}</section>${facts([['52주 최고','7,512.03 · 11월 28일'],['52주 최저','5,980.10 · 4월 7일'],['고점 대비','−1.78%']])}</div>`)
+P('backtest',`<div class="scroll">${head('백테스트')}<div><div class="lbl">1,000만원을 넣었다면</div><div class="hero">8,769<small>만원</small></div><div class="sub">2000년 1월 ~ 2026년 12월</div></div><section class="card" style="display:grid;gap:12px">${seg(['평가액','낙폭'],'평가액')}${chart({ys:[[0,'0'],[3000,'3,000만'],[6000,'6,000만'],[9000,'9,000만']],xs:[[0,'2000'],[.33,'2009'],[.67,'2018'],[1,'2026']],dash:wave(900,3600,60,220,14,0,.76),line:wave(3600,8769,40,240,9,.76,1)})}<div class="cap">점선은 실제 ETF가 없던 때의 대체·합성 구간입니다.</div></section><section class="card" style="display:grid;grid-template-columns:1fr 1fr"><div><div class="sub">연평균</div><div class="two up">+8.38%</div></div><div><div class="sub">최대 낙폭</div><div class="two down">−59.80%</div></div></section><section class="card rows"><button class="row"><span>실제 ETF 기록</span><span class="sub">32% ›</span></button></section></div>${tabs('back')}`)
+P('weights',`<div class="veil"></div><div class="sheet" style="inset:330px 0 0">${shead('비중')}<section class="card rows">${W.map(([n,c,,,,t])=>`<div class="row"><span class="name"><i class="dot" style="background:var(--${c})"></i>${n}</span><div class="step"><span>−</span><b>${t}%</b><span>+</span></div></div>`).join('')}</section><div class="row" style="min-height:0;padding:0 4px"><span class="sub">합계</span><b style="color:var(--good)">100%</b></div></div>`)
+P('forecast',`<div class="scroll">${head('전망')}<section class="card"><div class="lbl">은퇴 가능 나이 · 성공 확률 90% 기준</div><div style="display:grid;grid-template-columns:1fr 1fr;margin-top:6px"><div><div class="two">48세</div><div class="cap">기본 가정</div></div><div><div class="two">53세</div><div class="cap">수익률 −2%p</div></div></div></section><section class="card" style="display:grid;gap:12px"><div class="row" style="min-height:44px;padding:0"><span class="name">내 은퇴 나이</span><div class="step"><span>−</span><b>55세</b><span>+</span></div></div><div style="display:grid;grid-template-columns:1fr 1fr"><div><div class="two">99.5%</div><div class="cap">성공 확률</div></div><div><div class="two">95.5%</div><div class="cap">수익률 −2%p</div></div></div>${chart({ys:[[0,'0'],[10,'10억'],[20,'20억'],[30,'30억']],xs:[[0,'35세'],[.36,'55세'],[.7,'75세'],[1,'90세']],mark:[.36,'은퇴'],band:[wave(1,29,20,0,1),wave(1,15,20,0,1)],low:wave(1,8,20,.4,4),line:wave(1,22,30,.6,3)})}<div class="cap">진한 선 중앙값 · 띠 25–75% · 점선 하위 5%</div></section><section class="card rows"><button class="row"><span>가정</span><span class="sub">생활비 333만원 ›</span></button></section></div>${tabs('fore')}`)
+P('menu',`<div class="veil"></div><div class="sheet" style="inset:150px 0 0">${shead('내 메뉴')}<section class="card rows">${['기록','목표 비중','추가 자금 계산'].map(x=>`<button class="row" style="min-height:52px"><span>${x}</span><span class="sub">›</span></button>`).join('')}</section><section class="card rows"><div class="row" style="min-height:52px"><span>알림</span><span class="sw"></span></div><button class="row" style="min-height:52px"><span>설정</span><span class="sub">›</span></button><button class="row" style="min-height:52px"><span>장부</span><span class="sub">정상 ›</span></button></section><section class="card rows"><button class="row" style="min-height:52px;color:var(--danger)"><span>주문 정지</span><span class="sub">›</span></button><button class="row" style="min-height:52px"><span>로그아웃</span></button></section></div>`)
+P('form',`<div class="veil"></div><div class="sheet" style="inset:300px 0 0">${shead('목표 변경',1)}<section class="card" style="display:grid;gap:12px"><div class="sub">리밸런싱 규칙</div><div class="field" style="justify-content:space-between"><span>밴드: 매 거래일 판정</span><span class="sub">⌄</span></div><div class="sub">밴드 폭</div><div class="field">5 <span class="sub">%p</span></div></section><button class="btn p">패스키로 확인하고 제안</button><button class="btn x">지금 정지</button></div>`)
+P('error',`<div class="scroll">${head('홈')}${state('warn','bang','warning-fill','Mac에 연결하지 못했습니다','Tailscale과 Mac이 켜져 있는지 확인하세요.',`<div style="height:12px"></div><button class="btn p">다시 시도</button>`)}<div class="cap" style="padding:0 4px">시장, 백테스트, 전망은 연결 없이도 볼 수 있습니다.</div></div>${tabs('home')}`)
+</script>
+</body>
+</html>
