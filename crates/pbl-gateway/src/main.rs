@@ -1,8 +1,11 @@
 //! `pbl-gateway`: the service. `--dir <folder>` is the service user's storage folder (default
 //! `~/Library/Application Support/pbl`). Everything else is in `settings.json` there.
-//! `--notify service_down|service_back` is not the service: it sends that one fixed push and exits (0 when a push service
-//! took it). The keeper runs it (section 8.13); it takes no socket, opens no ledger and writes nothing. The exit status is 0 only for a clean stop;
-//! a start refusal prints its section 8.14 code and exits 2 (launchd does not restart it on its own; see the plist template).
+//! The exit status is 0 only for a clean stop; a start refusal prints its section 8.14 code and exits 2 (launchd does not
+//! restart it on its own, the keeper does; see the plist template).
+//!
+//! `--notify service_down|service_back` is not the service: it sends that one fixed push to every stored subscription and
+//! exits, with 0 when at least one push service took it and with 1 when none did. The keeper runs it (section 8.13, N7). It
+//! takes no socket, opens no ledger and writes no file.
 //!
 //! The HTTP listener is the socket launchd holds for the job (plist `Sockets`, section 8.2). The binary has no option, variable
 //! or fallback that binds a port: started any other way it refuses with `CONFIG_INVALID` (`START LAUNCHD_SOCKET_MISSING`).
@@ -15,6 +18,7 @@ use pbl_notify::Kind;
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Asks launchd for the job's listening sockets (`launch_activate_socket`, <launch.h>, in libSystem). The only unsafe code of
 /// the service; the library crate forbids unsafe code.
@@ -103,16 +107,23 @@ fn alert_kind(name: Option<&str>) -> Option<Kind> {
 }
 
 fn notify(dir: &std::path::Path, kind: Kind) -> ! {
-    std::thread::spawn(|| {
+    // A subscription that hangs does not undo one that took it: a failure makes the keeper send to all of them again.
+    let took = Arc::new(AtomicBool::new(false));
+    let seen = took.clone();
+    std::thread::spawn(move || {
         std::thread::sleep(NOTIFY_LIMIT);
-        std::process::exit(1);
+        std::process::exit(if seen.load(Ordering::SeqCst) { 0 } else { 1 });
     });
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let sent = push::send_once(dir, &MacKeychain::new("pbl-gateway"), &mut |sender, sub| {
-        sender.send(sub, kind, now)
+        let answer = sender.send(sub, kind, now);
+        if answer.is_ok() {
+            took.store(true, Ordering::SeqCst);
+        }
+        answer
     });
     std::process::exit(if sent { 0 } else { 1 });
 }

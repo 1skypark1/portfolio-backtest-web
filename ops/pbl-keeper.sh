@@ -4,29 +4,41 @@
 #
 #   pbl-keeper.sh run USER        one look, and at most one start (cron only: from a Terminal the job would belong to it)
 #   pbl-keeper.sh hold            leave the service alone while its files change, for HOLD_MAX seconds at most
-#   pbl-keeper.sh release         end the hold and forget earlier failures; the next run acts
+#   pbl-keeper.sh release         end the hold; the next run acts
+#   pbl-keeper.sh test-alerts     have cron's next run send one alert each way, wait for it and print what became of them
 #   pbl-keeper.sh install USER    put the line for USER in /etc/crontab (ops/install.sh)
 #   pbl-keeper.sh uninstall       take the line out again and remove STATE
 #
-# hold and release are what ops/upgrade.sh of any later version calls on the installed keeper, so they keep their meaning.
+# hold, release and test-alerts are what ops/upgrade.sh of any later version calls on the installed keeper, so they keep
+# their meaning. A keeper that does not know a verb exits with 2.
 #
-# It uses only root-owned files: this script, its own copy of the plist beside it, and STATE. Anyone may read these there:
-#   log     one line per change of state: time, state, last exit code, what was done. No account data, path or setting.
-#   state   the last look, as name=number lines and one state word; written every run, so its time shows the keeper lives
-#   hold    when the hold ends
+# What it runs and reads is root's alone: this script, its copy of the plist and pbl-gateway beside it, and STATE. Anyone
+# may read these there:
+#   log          one line per change of state, new process, alert and failed alert: time, state, last exit code, what was
+#                done. No account data, path or setting.
+#   state        the last look, as name=number lines, one state word and the exit code; written every run, so its time shows
+#                the keeper lives. since and exit are for the reader; no decision uses exit.
+#   hold         when the hold ends
+#   test-asked   when test alerts were asked for; test-result: that time and what became of them
 # and only root the file lock, since whoever can open it could hold it. So STATE is not in the installation folder, which
 # every ops/install.sh makes readable.
 # States: up, starting (launchd will start it itself), down, failing (FAILING starts did not help), stopped (launchctl
 # disable: never touched), no-session (the service user is not logged in) and unknown (launchd's answer was not
-# understood). In the last three nothing is started or stopped. fails also counts the restarts launchd makes itself.
+# understood). In the last three nothing is started or stopped. fails counts the starts of this outage and the crashes
+# after which launchd was faster than this script.
 #
-# Alerts (CONTRACT section 8.13), after the start, with fixed words only:
-#   down  once when failing, or after NOSESSION_AFTER without a login: a macOS notification for whoever is at the screen,
-#         and when failing also a push to the phone, sent by "pbl-gateway --notify" as the service user.
-#   back  a push, once the service has stayed up STEADY seconds after more than BACK_AFTER down.
-# An outage lasts until STEADY seconds up, a deliberate stop or a hold; a start that dies again belongs to it. In state:
-# told_mac, told_phone and gone (seconds down in this outage, short times up left out). All are saved before an alert
-# goes out, so a run that is cut off does not repeat it every minute.
+# Alerts (CONTRACT section 8.13), after the start, with fixed words only. NAME in told_NAME and again_NAME:
+#   mac    the service does not run properly, as a macOS notification for whoever is at the screen, and
+#   phone  the same as a push, sent by "pbl-gateway --notify" as the service user. Both when failing, when it crashed again
+#          and fails is at FAILING, or when launchd's answer is unknown and there is no process, both for UNKNOWN_AFTER.
+#   login  a macOS notification after NOSESSION_AFTER without a login.
+#   back   a push, once the service has stayed up STEADY seconds after more than BACK_AFTER down.
+# Each goes out once in an outage. An outage lasts until STEADY seconds up, a deliberate stop or a hold; a start that dies
+# again belongs to it, and down_total adds up its times down. told_NAME is how often the alert was tried. It is saved before
+# the alert goes out, so a run that is cut off does not repeat it. Only a failure that was seen sets again_NAME, the time of
+# the next try.
+#
+# When the state cannot be saved, see by_the_clock.
 #
 # Test only: --test-root DIR puts every path under DIR, takes commands from DIR/bin first and does not ask for root;
 # --now SECONDS sets the clock. Nothing is read from the environment.
@@ -45,8 +57,12 @@ RETRY_MAX=3600    # seconds; the longest wait between two starts
 STEADY=600        # seconds up after which earlier failures are forgotten
 FAILING=3         # starts without success before the state says failing
 NOSESSION_AFTER=180 # seconds without the service user's login before the alert
+UNKNOWN_AFTER=600 # seconds without an answer from launchd and without a process before the alert
 BACK_AFTER=1800   # seconds; a longer outage is told to the phone when the service is back
 NOTIFY_MAX=60     # seconds for one alert; the gateway gives up by itself before that
+AGAIN_AFTER=(120 600 3600) # seconds from a failed alert to the next try; after the last one it is given up
+AGAIN_MAX=3600    # the longest of these
+TEST_WAIT=300     # seconds to wait for the test alerts: cron's next minute, and four alerts that hang
 CALL_MAX=20       # seconds for one launchctl call
 LOAD_MAX=10       # seconds to keep trying to load a job that was just unloaded; a whole run stays under hold's wait
 LOG_MAX=65536     # bytes; a longer log keeps its last LOG_KEEP lines
@@ -77,12 +93,13 @@ now() { if [ -n "$fixed_now" ]; then echo "$fixed_now"; else date +%s; fi; }
 put() { rm -f "$1.new" && (umask 077; cat > "$1.new") && chmod "${2:-0644}" "$1.new" && mv -f "$1.new" "$1"; }
 
 # Takes the one lock, waiting $1 seconds. The kernel gives it back however this process ends.
+# 1: another run has it. 2: there is no lock to take, since STATE cannot be written.
 take_lock() {
-  mkdir -p "$dir" || die "could not make $STATE"
+  mkdir -p "$dir" || return 2
   umask 077
-  exec 9> "$dir/lock" || die "could not open the lock"
+  if ! exec 9> "$dir/lock"; then umask 022; return 2; fi
   umask 022
-  lockf -s -t "$1" 9
+  lockf -s -t "$1" 9 || return 1
 }
 
 # Runs a command for CALL_MAX seconds at most; one that hangs is killed and counts as "no answer" (124).
@@ -126,7 +143,7 @@ disabled_in() {
 # Sets look (up, starting, idle, absent, stopped, no-session, unknown), pid and exit_code. idle: launchd has the job but
 # no process. Only answers that are known for certain become idle or absent; every other one starts nothing. The words
 # are the ones in macOS 27's launchd.
-look_at_service() {
+ask_launchd() {
   local out code=0 off words
   look=unknown pid=0 exit_code="-"
   off="$(disabled_in "gui/$uid")"
@@ -135,7 +152,7 @@ look_at_service() {
     case "$(disabled_in "user/$uid")" in
       yes) look=stopped ;;
       no) look=no-session ;;
-      # No answer before the login: a service that was stopped on purpose still is.
+      # No answer: a service that was stopped on purpose still is.
       *) if [ "$before" = stopped ]; then look=stopped; else look=no-session; fi ;;
     esac
     return
@@ -143,7 +160,7 @@ look_at_service() {
   case "$off" in
     yes) look=stopped; return ;;
     no) ;;
-    *) return ;;
+    *) if [ "$before" = stopped ]; then look=stopped; fi; return ;;
   esac
   out="$(bounded launchctl print "gui/$uid/$LABEL" 2>/dev/null)" || code=$?
   case "$code" in
@@ -173,22 +190,60 @@ look_at_service() {
   pid="${words#* }" pid="${pid%% *}"
 }
 
-# ---- what the last run knew -----------------------------------------------
-# A line that does not have the expected shape counts as absent.
-recall() {
-  local value
-  value="$(sed -n "s/^$1=//p" "$dir/state" 2>/dev/null | head -n 1)"
-  case "$value" in ''|*[!0-9]*) value=0 ;; esac
-  if [ "${#value}" -gt 12 ]; then value=0; fi
-  echo "$((10#$value))"
+# The same, but where launchd's answer is unknown the process table says more: unknown-alive (with its pid) or unknown-gone.
+look_at_service() {
+  local found code=0
+  ask_launchd
+  [ "$look" = unknown ] || return 0
+  # The oldest, since an alert on its way is a short pbl-gateway too.
+  found="$(bounded pgrep -o -x -U "$uid" pbl-gateway 2>/dev/null)" || code=$?
+  case "$code $found" in
+    '0 '|'0 '*[!0-9]*) ;;
+    '0 '*) look=unknown-alive pid="$found" ;;
+    '1 ') look=unknown-gone ;;
+  esac
 }
-recall_state() { sed -n 's/^state=\([a-z-]*\)$/\1/p' "$dir/state" 2>/dev/null | head -n 1; }
 
-save() {
-  printf '%s\n' "state=$state" "since=$since" "exit=$exit_code" "pid=$pid" "up_since=$up_since" \
-    "down_since=$down_since" "fails=$fails" "next=$next" "recovered=$recovered" "outage=$outage" \
-    "told_mac=$told_mac" "told_phone=$told_phone" "gone=$gone" | put "$dir/state"
+# ---- what the last run knew -----------------------------------------------
+# Everything in the file state, as variables of the same names. Only these names are set, a line that does not have the
+# expected shape counts as absent, and a file of an older keeper has fewer of them.
+remember() {
+  local name value
+  state="" exit_code="-" pid=0 since=0 up_since=0
+  start_afresh
+  [ -f "$dir/state" ] || return 0
+  while IFS='=' read -r name value; do
+    if [ "$name" = gone ]; then name=down_total; fi # its name before #195
+    case "$name" in
+      state|exit)
+        case "$value" in ''|*[!A-Za-z0-9_-]*) continue ;; esac
+        if [ "$name" = state ]; then state="$value"; else exit_code="$value"; fi
+        ;;
+      since|pid|up_since|down_since|fails|next|down_total|told_mac|told_login|told_phone|told_back|\
+      again_mac|again_login|again_phone|again_back)
+        case "$value" in ''|*[!0-9]*) continue ;; esac
+        if [ "${#value}" -le 12 ]; then printf -v "$name" %s $((10#$value)); fi
+        ;;
+    esac
+  done < "$dir/state"
 }
+
+# Fails unless the file then says exactly this.
+save() {
+  local text
+  text="$(printf '%s\n' "state=$state" "since=$since" "exit=$exit_code" "pid=$pid" "up_since=$up_since" \
+    "down_since=$down_since" "fails=$fails" "next=$next" "down_total=$down_total" \
+    "told_mac=$told_mac" "told_login=$told_login" "told_phone=$told_phone" "told_back=$told_back" \
+    "again_mac=$again_mac" "again_login=$again_login" "again_phone=$again_phone" "again_back=$again_back")"
+  printf '%s\n' "$text" | put "$dir/state" && [ "$(< "$dir/state")" = "$text" ]
+}
+
+end_outage() {
+  fails=0 next=0 down_since=0 down_total=0
+  told_mac=0 told_login=0 told_phone=0 again_mac=0 again_login=0 again_phone=0
+}
+# After a deliberate stop or a hold there is also nothing left to say about the outage before it.
+start_afresh() { end_outage; told_back=0 again_back=0; }
 
 write_log() {
   printf '%s state=%s exit=%s action=%s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$state" "$exit_code" "$1" >> "$dir/log"
@@ -248,67 +303,155 @@ screen_user() {
   [ "$who" -ge 500 ] && echo "$who"
 }
 
-# Both run as a normal user inside that user's login session: root opens none of their files.
+# These run as a normal user inside that user's login session: root opens none of their files.
 as_user() {
   local who="$1" CALL_MAX=$NOTIFY_MAX
   shift
   bounded launchctl asuser "$who" /usr/bin/sudo -n -H -u "#$who" "$@" < /dev/null > /dev/null 2>&1
 }
-notify_mac() { as_user "$1" /usr/bin/osascript -e "display notification \"$2\" with title \"Portfolio Backtest Lab\""; }
+notify_mac() {
+  local text="서비스가 제대로 돌지 않습니다"
+  case "$2" in
+    login) text="서비스가 꺼져 있습니다. 서비스 사용자로 로그인해 주세요" ;;
+    test) text="시험 알림입니다" ;;
+  esac
+  as_user "$1" /usr/bin/osascript -e "display notification \"$text\" with title \"Portfolio Backtest Lab\""
+}
 # An older binary refuses the argument and does nothing.
-notify_phone() { as_user "$1" "$lib/pbl-gateway" --notify "$2"; }
-# The only trace of an alert that did not arrive. Not after an uninstall.
+notify_phone() { as_user "$uid" "$lib/pbl-gateway" --notify "$1"; }
+
+# Whether alert $1 may go out: it has not in this outage, or it failed and the time for the next try has come. The slack
+# and the limit are those of next.
+due() {
+  local told="told_$1" again="again_$1"
+  if [ "${!told}" -eq 0 ]; then return 0; fi
+  [ "${!again}" -gt 0 ] && { [ "${!again}" -le $((t + 10)) ] || [ "${!again}" -gt $((t + AGAIN_MAX)) ]; }
+}
+# Sets try, the number of this one.
+count_try() {
+  local told="told_$1"
+  try=$((${!told} + 1))
+  printf -v "told_$1" %s "$try"
+  printf -v "again_$1" %s 0
+}
+# Try $2 of alert $1 did not arrive. The state is read anew, since other runs were free to change it meanwhile: a try that it
+# no longer has belongs to an outage that is over. Not after an uninstall.
 alert_failed() {
-  if [ -d "$dir" ] && take_lock 5; then
-    write_log "$1-failed"
-    exec 9>&-
+  local name="$1" try="$2" told="told_$1" wait
+  [ -d "$dir" ] || return 0
+  take_lock 120 || return 0
+  remember
+  write_log "$3-failed"
+  wait="${AGAIN_AFTER[$((try - 1))]:-}"
+  if [ "${!told}" -eq "$try" ] && [ -n "$wait" ]; then
+    printf -v "again_$name" %s $(($(now) + wait))
+    save
   fi
+  exec 9>&-
 }
 
+# The time of a request for test alerts, once. An old one is of a test that was cut off.
+take_test_request() {
+  local asked
+  asked="$(cat "$dir/test-asked" 2>/dev/null)" || return 0
+  rm -f "$dir/test-asked" || return 0
+  case "$asked" in ''|*[!0-9]*) return 0 ;; esac
+  if [ "${#asked}" -le 12 ] && [ "$asked" -le $((t + 60)) ] && [ "$asked" -gt $((t - TEST_WAIT)) ]; then echo "$asked"; fi
+}
+# The same way as the real alerts, but not counted. The push is the one that is true after an upgrade.
+send_test_alerts() {
+  local mac=nobody phone=failed screen
+  if screen="$(screen_user)"; then
+    mac=failed
+    if notify_mac "$screen" test; then mac=sent; fi
+  fi
+  if notify_phone service_back; then phone=sent; fi
+  if [ ! -d "$dir" ]; then return 0; fi
+  echo "$1 mac=$mac phone=$phone" | put "$dir/test-result"
+  take_lock 120 || return 0
+  write_log "test-mac-$mac"
+  write_log "test-phone-$phone"
+  exec 9>&-
+}
+
+# Without a state that can be saved (a full disk), a start or an alert would come back every minute. Then only the clock
+# counts: in the first minute of an hour one start, whatever came of the earlier ones, and one alert.
+by_the_clock() {
+  local screen mac="" phone=""
+  [ $((t / 60 % 60)) -eq 0 ] || return 0
+  look_at_service
+  case "$look" in
+    # The hours take the place of the count, so every second start is a fresh load.
+    absent|idle|starting) fails=$((t / 3600)); start_service; mac=mac phone=service_down ;;
+    unknown-gone) mac=mac phone=service_down ;;
+    no-session) mac=login ;;
+  esac
+  exec 9>&-
+  if [ -n "$mac" ] && screen="$(screen_user)"; then notify_mac "$screen" "$mac"; fi
+  if [ -n "$phone" ]; then notify_phone "$phone"; fi
+}
+
+# What is in state, and what a look finds out. Not local to run, since most functions above read or set them.
+state="" exit_code="-" look="" uid="" t=0 action=none try=0
+since=0 pid=0 up_since=0 down_since=0 fails=0 next=0 down_total=0
+told_mac=0 told_login=0 told_phone=0 told_back=0 again_mac=0 again_login=0 again_phone=0 again_back=0
+
+# Whether the state has been the same, and the service down, for $1 seconds. A hold starts the second one anew.
+lasted() { [ "$down_since" -gt 0 ] && [ $((t - since)) -ge "$1" ] && [ $((t - down_since)) -ge "$1" ]; }
+
 run() {
-  local uid t before before_pid action=none
-  local state since exit_code pid up_since down_since fails next recovered outage look
-  local told_mac told_phone gone screen="" mac_text="" phone_kind=""
+  local before before_pid locked=0 crashed="" outage trouble=""
+  local screen="" mac="" phone="" kind="" mac_try=0 phone_try=0 test_asked=""
   uid="$(id -u "$1" 2>/dev/null)" || die "no such user"
   # The service is never root's or a system account's.
   case "$uid" in ''|*[!0-9]*) die "no such user" ;; esac
   [ "$uid" -ge 500 ] || die "not a normal user"
   # After an uninstall nothing comes back, not even through a run that had already begun.
   if [ ! -d "$dir" ] && ! grep -qsF "$LIB/pbl-keeper.sh" "$crontab"; then exit 0; fi
+  take_lock 0 || locked=$?
   # Taken: another run is at work and does what this one would.
-  take_lock 0 || exit 0
+  if [ "$locked" -eq 1 ]; then exit 0; fi
   t="$(now)"
   if held; then
     if [ -e "$dir/state" ]; then touch "$dir/state"; fi
     exit 0
   fi
 
-  before="$(recall_state)" before_pid="$(recall pid)"
-  since="$(recall since)" up_since="$(recall up_since)" down_since="$(recall down_since)"
-  fails="$(recall fails)" next="$(recall next)" recovered="$(recall recovered)" outage="$(recall outage)"
-  told_mac="$(recall told_mac)" told_phone="$(recall told_phone)" gone="$(recall gone)"
+  remember
+  before="$state" before_pid="$pid"
+  # Saved as it was, to know before anything is done whether it can be.
+  if [ "$locked" -ne 0 ] || ! save; then
+    by_the_clock
+    die "could not write the state"
+  fi
+  # Only a clock that was set back since explains these.
+  if [ "$since" -gt "$t" ]; then since="$t"; fi
+  if [ "$down_since" -gt "$t" ]; then down_since="$t"; fi
+
   look_at_service
   state="$look"
   case "$look" in
-    up)
+    up|unknown-alive)
       # Another process than at the last look: it crashed and launchd was faster than this script. A clean end, a kill from
-      # outside (kickstart -k) and a job loaded anew ("-") are no failures.
-      if [ "$before" = up ] && [ "$before_pid" != "$pid" ]; then
-        case "$exit_code" in 0|-|signal-9|signal-15) ;; *) fails=$((fails + 1)) ;; esac
+      # outside (kickstart -k), a job loaded anew and an exit code that is not known ("-") are no failures.
+      if [ "$before_pid" -gt 0 ] && [ "$before_pid" != "$pid" ]; then
+        case "$exit_code" in 0|-|signal-9|signal-15) ;; *) fails=$((fails + 1)) crashed=1 ;; esac
       fi
       if [ "$before_pid" != "$pid" ] || [ "$up_since" -eq 0 ] || [ "$up_since" -gt "$t" ]; then up_since="$t"; fi
       if [ "$down_since" -gt 0 ]; then
-        recovered="$t" outage=$((t - down_since)) down_since=0
-        if [ "$outage" -lt 0 ]; then outage=0; fi
-        gone=$((gone + outage))
+        outage=$((t - down_since)) down_since=0
+        down_total=$((down_total + outage))
       fi
       if [ $((t - up_since)) -ge "$STEADY" ]; then
-        if [ "$gone" -gt "$BACK_AFTER" ]; then phone_kind=service_back; fi
-        fails=0 next=0 told_mac=0 told_phone=0 gone=0
+        if [ "$down_total" -gt "$BACK_AFTER" ]; then told_back=0 again_back=0 kind=service_back; fi
+        end_outage
+        # The outage is over, but the word of it did not arrive.
+        if [ "$told_back" -gt 0 ] && due back; then kind=service_back; fi
       fi
       ;;
-    stopped) fails=0 next=0 up_since=0 down_since=0 told_mac=0 told_phone=0 gone=0 ;;
-    no-session) fails=0 next=0 up_since=0; [ "$down_since" -gt 0 ] || down_since="$t" ;;
+    stopped) up_since=0; start_afresh ;;
+    no-session) up_since=0 fails=0 next=0; [ "$down_since" -gt 0 ] || down_since="$t" ;;
+    unknown-gone) up_since=0; [ "$down_since" -gt 0 ] || down_since="$t" ;;
     absent|idle|starting)
       up_since=0
       [ "$down_since" -gt 0 ] || down_since="$t"
@@ -319,60 +462,90 @@ run() {
         fails=$((fails + 1))
         next=$((t + $(wait_after "$fails")))
         # Before the start: a run that is cut off in the middle still counts, so it cannot repeat every minute.
-        save
+        save || die "could not write the state"
         start_service
       fi
       ;;
   esac
-  # Without a login there is no Keychain, so the phone waits until there is one. Without anyone at the screen the Mac
-  # alert waits too.
-  if [ "$state" = failing ] || { [ "$state" = no-session ] && [ $((t - down_since)) -ge "$NOSESSION_AFTER" ]; }; then
-    if [ "$told_mac" -eq 0 ] && screen="$(screen_user)"; then
-      told_mac=1
-      if [ "$state" = no-session ]; then
-        mac_text="서비스가 꺼져 있습니다. 서비스 사용자로 로그인해 주세요"
-      else
-        mac_text="서비스가 꺼져 있습니다"
-      fi
-    fi
-    if [ "$told_phone" -eq 0 ] && [ "$state" = failing ]; then told_phone=1 phone_kind=service_down; fi
+  case "$look" in unknown-*) state=unknown ;; esac
+  if [ "$state" != "$before" ]; then since="$t"; fi
+
+  if [ "$state" = failing ]; then trouble=mac; fi
+  if [ -n "$crashed" ] && [ "$fails" -ge "$FAILING" ]; then trouble=mac; fi
+  if [ "$look" = unknown-gone ] && lasted "$UNKNOWN_AFTER"; then trouble=mac; fi
+  if [ "$state" = no-session ] && lasted "$NOSESSION_AFTER"; then trouble=login; fi
+  # Without anyone at the screen the Mac alert waits. Without a login there is no Keychain, so the phone waits until then.
+  if [ -n "$trouble" ] && due "$trouble" && screen="$(screen_user)"; then
+    mac="$trouble"
+    count_try "$mac"
+    mac_try="$try"
   fi
+  if [ "$trouble" = mac ] && due phone; then
+    phone=phone kind=service_down
+  elif [ -n "$kind" ]; then
+    phone=back
+  fi
+  if [ -n "$phone" ]; then
+    count_try "$phone"
+    phone_try="$try"
+  fi
+
   if [ "$state" != "$before" ]; then
-    since="$t"
     write_log "$action"
   elif [ "$state" = up ] && [ "$before_pid" != "$pid" ]; then
     write_log new-process # launchd or the owner restarted it between two looks
   fi
-  if [ -n "$mac_text" ]; then write_log notify-mac; fi
-  if [ -n "$phone_kind" ]; then write_log "notify-$phone_kind"; fi
+  if [ -n "$mac" ]; then write_log "notify-$mac"; fi
+  if [ -n "$phone" ]; then write_log "notify-$kind"; fi
   # Not saved means not remembered: better no alert than one every minute.
   save || die "could not write the state"
+  test_asked="$(take_test_request)"
   # Nothing waits for an alert: not the next run and not an upgrade.
   exec 9>&-
-  if [ -n "$mac_text" ]; then notify_mac "$screen" "$mac_text" || alert_failed notify-mac; fi
-  if [ -n "$phone_kind" ]; then notify_phone "$uid" "$phone_kind" || alert_failed "notify-$phone_kind"; fi
+  if [ -n "$mac" ]; then notify_mac "$screen" "$mac" || alert_failed "$mac" "$mac_try" "notify-$mac"; fi
+  if [ -n "$phone" ]; then notify_phone "$kind" || alert_failed "$phone" "$phone_try" "notify-$kind"; fi
+  if [ -n "$test_asked" ]; then send_test_alerts "$test_asked"; fi
   # An alert that did not arrive is not the keeper's failure.
   return 0
 }
 
-# A hold ends the outage: what an upgrade keeps down is not counted or told. Called with the lock.
+# What an upgrade keeps down is not counted or told. Called with the lock.
 forget() {
-  if [ -e "$dir/state" ]; then
-    sed -e 's/^down_since=.*/down_since=0/' -e 's/^told_mac=.*/told_mac=0/' -e 's/^told_phone=.*/told_phone=0/' \
-      -e 's/^gone=.*/gone=0/' "$@" "$dir/state" | put "$dir/state"
-  fi
+  if [ -e "$dir/state" ]; then remember; start_afresh; save; fi
 }
 
 hold() {
-  take_lock 120 || die "another run did not end"
+  take_lock 120 || die "another run did not end, or there is no lock"
   echo $(($(now) + HOLD_MAX)) | put "$dir/hold" || die "could not write the hold"
   forget
 }
 
 release() {
-  take_lock 120 || die "another run did not end"
+  take_lock 120 || die "another run did not end, or there is no lock"
   rm -f "$dir/hold" || die "could not remove the hold"
-  forget -e 's/^fails=.*/fails=0/' -e 's/^next=.*/next=0/'
+  forget
+}
+
+# Sends nothing itself: from a Terminal, neither the Keychain nor the screen would be asked as cron asks them.
+test_alerts() {
+  local asked waited=0 told=""
+  take_lock 120 || die "another run did not end, or there is no lock"
+  asked="$(now)"
+  trap 'rm -f "$dir/test-asked"; exit 1' INT TERM HUP
+  rm -f "$dir/test-result"
+  echo "$asked" | put "$dir/test-asked" || die "could not write the request"
+  exec 9>&-
+  while [ "$waited" -lt "$TEST_WAIT" ]; do
+    told="$(cat "$dir/test-result" 2>/dev/null)"
+    if [ "${told%% *}" = "$asked" ]; then
+      echo "${told#* }"
+      return 0
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  rm -f "$dir/test-asked"
+  die "no answer from the run that cron starts"
 }
 
 # ---- the crontab ----------------------------------------------------------
@@ -422,7 +595,7 @@ uninstall_line() {
     fi
   fi
   if [ -d "$dir" ]; then
-    take_lock 120 || die "another run did not end; $STATE is still there"
+    take_lock 120 || die "another run did not end, or there is no lock; $STATE is still there"
     rm -rf "$dir"
   fi
 }
@@ -432,9 +605,10 @@ main() {
     'run 2') run "$2" ;;
     'hold 1') hold ;;
     'release 1') release ;;
+    'test-alerts 1') test_alerts ;;
     'install 2') install_line "$2" ;;
     'uninstall 1') uninstall_line ;;
-    *) sed -n '5,9s/^# *//p' "${BASH_SOURCE[0]}" >&2; exit 2 ;;
+    *) sed -n '5,10s/^# *//p' "${BASH_SOURCE[0]}" >&2; exit 2 ;;
   esac
 }
 # On one line: an installation replaces this file while it may be running.

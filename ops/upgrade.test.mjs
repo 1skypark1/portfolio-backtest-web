@@ -42,6 +42,7 @@ function fixture({ keeper = true, oldTag = false } = {}) {
 case "$1" in
   hold) [ ! -e '${state}/keeper-late' ] || ! grep -q 'keeper release' '${state}/calls' || touch '${state}/loaded'; [ ! -e '${state}/hold-fails' ] ;;
   release) [ -e '${state}/keeper-dead' ] || [ -e '${state}/keeper-late' ] || [ -e '${state}/disabled' ] || [ -e '${state}/start-fails' ] || touch '${state}/loaded' ;;
+  test-alerts) [ ! -e '${state}/test-slow' ] || { touch '${state}/testing'; sleep 2; }; cat '${state}/test-told' 2>/dev/null; exit "$(cat '${state}/test-code' 2>/dev/null || echo 0)" ;;
 esac\n`)
     writeFileSync(join(state, 'crontab'), '* * * * * root /usr/local/lib/pbl/pbl-keeper.sh run pblsvc\n')
   }
@@ -216,6 +217,7 @@ test('upgrade: with the real keeper at work all the time, the service is stopped
     const top = join(f.state, 'mac')
     for (const d of ['bin', 'usr/local/lib/pbl', 'var/db/pbl-keeper']) mkdirSync(join(top, d), { recursive: true })
     for (const name of ['launchctl', 'id']) copyFileSync(join(f.bin, name), join(top, 'bin', name))
+    f.put(join(top, 'bin/stat'), '#!/bin/sh\necho 501\n')
     if (process.platform !== 'darwin') f.put(join(top, 'bin/lockf'), '#!/bin/sh\nexec flock -w "$3" "$4"\n')
     const real = fileURLToPath(new URL('pbl-keeper.sh', import.meta.url))
     f.put(join(f.lib, 'pbl-keeper.sh'), `#!/bin/bash\necho "keeper $*" >> '${f.state}/calls'\nexec '${real}' --test-root '${top}' "$@"\n`)
@@ -229,15 +231,73 @@ test('upgrade: with the real keeper at work all the time, the service is stopped
     f.git('tag', '-f', 'rel-1')
     const cron = spawn('/bin/bash', ['-c', `while :; do [ ! -e '${f.state}/crontab' ] || '${real}' --test-root '${top}' run pblsvc; sleep 0.1; done`])
     let r
-    try { r = await f.run() } finally { cron.kill('SIGKILL') }
+    try { r = await f.run(['rel-1', '--test-alerts']) } finally { cron.kill('SIGKILL') }
     assert.equal(r.status, 0, r.stdout + r.stderr)
-    assert.doesNotMatch(ended(f, r, '✅'), /터미널에 묶/)
+    const block = ended(f, r, '✅')
+    assert.doesNotMatch(block, /터미널에 묶/)
+    assert.match(block, /^시험 알림: Mac 보냄 · 폰 보냄$/m)
+    const alerts = f.calls().split('\n').filter((c) => c.startsWith('launchctl asuser'))
+    assert.deepEqual(alerts.map((c) => c.split(' ')[2]), ['501', '502'], 'one each, and none about the service')
     // Whatever the timing was: the keeper is held when the service is stopped.
     if (!dies) assert.equal(f.calls().split('launchctl bootout')[0].match(/^keeper (hold|release)$/gm)?.at(-1), 'keeper hold')
     if (arrives) assert.equal(f.calls().split('\ninstall ')[0].includes('keeper hold'), false)
     const did = f.calls().split('\n').map((c) => c.match(/^(install|launchctl (?:bootout|bootstrap|kickstart))/)?.[1]).filter(Boolean)
     assert.deepEqual(did, dies ? ['install', 'launchctl bootstrap'] : ['install', 'launchctl bootout', 'launchctl bootstrap'])
   }
+})
+
+test('upgrade: test alerts are asked of the keeper when everything is installed, and only with the option', async () => {
+  const cases = [
+    ['mac=sent phone=sent\n', 0, 0, '✅', 'Mac 보냄 · 폰 보냄'],
+    ['mac=sent phone=failed\n', 0, 3, '⚠️', 'Mac 보냄 · 폰 보내지 못함'],
+    ['mac=nobody phone=sent\n', 0, 3, '⚠️', 'Mac 보내지 못함(화면에 로그인한 사용자가 없음) · 폰 보냄'],
+    ['', 1, 3, '⚠️', '보내지 못함(지킴이가 시간 안에 답하지 않음)'],
+    // A keeper from before the test: the installation is as good as without the option.
+    ['', 2, 0, '✅', '보내지 않음(설치한 지킴이가 시험 알림을 모르는 옛 버전)'],
+  ]
+  await Promise.all(cases.map(async ([told, answer, code, mark, line]) => {
+    const f = fixture()
+    f.set('test-told', told)
+    f.set('test-code', String(answer))
+    const r = await f.run(['rel-1', '--test-alerts'])
+    assert.equal(r.status, code, r.stdout)
+    assert.match(r.stdout.trimEnd().split('\n').at(-1), /설치(에|는) 성공했습니다/)
+    assert.ok(ended(f, r, mark).split('\n').includes(`시험 알림: ${line}`), r.stdout)
+    assert.equal([...f.calls().matchAll(/^keeper test-alerts$/gm)].length, 1)
+    assert.match(f.calls(), /keeper release\n[^]*keeper test-alerts/)
+  }))
+  const plain = fixture()
+  assert.doesNotMatch(ended(plain, await plain.run(), '✅'), /시험 알림/)
+  assert.doesNotMatch(plain.calls(), /test-alerts/)
+})
+
+test('upgrade: test alerts when the service is stopped, when this script started it, and when the wait is cut off', async () => {
+  const sent = (f) => { f.set('test-told', 'mac=sent phone=sent\n'); return f }
+  const stopped = sent(fixture())
+  stopped.set('disabled')
+  const off = await stopped.run(['rel-1', '--test-alerts'])
+  assert.equal(off.status, 3)
+  assert.match(ended(stopped, off, '⚠️'), /서비스: 꺼져 있습니다[^]*시험 알림: Mac 보냄 · 폰 보냄/)
+  assert.equal(stopped.has('loaded'), false)
+  // The keeper is held then, and has to run to send anything.
+  const bound = sent(fixture())
+  bound.set('keeper-dead')
+  const r = await bound.run(['rel-1', '--test-alerts'])
+  assert.match(ended(bound, r, '⚠️'), /터미널에 묶였음[^]*시험 알림: Mac 보냄 · 폰 보냄/)
+  assert.match(bound.calls(), /launchctl bootstrap[^]*\nkeeper release\n(sudo [^\n]*\n)*keeper test-alerts\n/)
+  const none = fixture({ keeper: false })
+  assert.match(ended(none, await none.run(['rel-1', '--test-alerts']), '⚠️'), /시험 알림: 보내지 못함\(지킴이가 설치되어 있지 않음\)/)
+  const cut = sent(fixture())
+  cut.set('test-slow')
+  const half = await cut.run(['rel-1', '--test-alerts'], 'yes\n', (child) => {
+    const wait = setInterval(() => {
+      if (!cut.has('testing')) return
+      clearInterval(wait)
+      process.kill(-child.pid, 'SIGTERM')
+    }, 20)
+  })
+  assert.equal(half.status, 3, half.stdout)
+  assert.match(ended(cut, half, '⚠️'), /설치는 성공했습니다[^\n]*끊겼습니다\.\n[^]*설치된 앱: rel-1\n서비스: 새 버전으로 실행 중[^]*시험 알림: 결과를 보지 못함/)
 })
 
 test('upgrade: a halt is told apart from a failed installation and is not resumed', async () => {

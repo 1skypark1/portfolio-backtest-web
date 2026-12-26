@@ -29,8 +29,8 @@ impl RecordingPush {
 
 const MAX_SUBSCRIPTIONS: usize = 8;
 
-/// The VAPID contact when `settings.json` names none; the same as the running service's.
-const DEFAULT_SUBJECT: &str = "mailto:owner@example.invalid";
+/// The VAPID contact when `settings.json` names none.
+pub const DEFAULT_SUBJECT: &str = "mailto:owner@example.invalid";
 
 /// One request to one subscription.
 type Post<'a> = dyn FnMut(&Subscription) -> Result<(), NotifyError> + 'a;

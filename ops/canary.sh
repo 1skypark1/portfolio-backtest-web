@@ -229,8 +229,9 @@ if [ ! -e "$keeper" ]; then
   skip "the keeper is not installed"
 else
   bad=0
-  for path in /usr/local /usr/local/lib /usr/local/lib/pbl /usr/local/lib/pbl/pbl-keeper.sh /usr/local/lib/pbl/local.pbl.gateway.plist \
-    /private/etc /etc/crontab /private/var/db /var/db/pbl-keeper; do
+  # The same list as in ops/verify-install.sh; a test compares them.
+  for path in /usr /usr/local /usr/local/lib /usr/local/lib/pbl /usr/local/lib/pbl/pbl-keeper.sh /usr/local/lib/pbl/pbl-gateway /usr/local/lib/pbl/local.pbl.gateway.plist \
+    /private /private/etc /etc/crontab /private/var /private/var/db /var/db/pbl-keeper; do
     if [ -n "$top" ] && [ ! -e "$top$path" ]; then continue; fi
     if [ -z "$(find "$top$path" -maxdepth 0 ! -type l -user "$owner" ! -perm -020 ! -perm -002 2>/dev/null)" ]; then
       bad=$((bad + 1))

@@ -31,20 +31,25 @@ function fixture({ from = script } = {}) {
 answer() { [ ! -e "${stub}/$1" ] || cat "${stub}/$1"; [ ! -e "${stub}/$1.code" ] || exit "$(cat "${stub}/$1.code")"; exit 0; }
 case "$1" in
   asuser) echo "$*" >> '${stub}/alerts'
-    [ ! -e '${stub}/alert-fails' ] || exit 2
+    [ ! -e '${stub}/during' ] || . '${stub}/during'
     while [ -e '${stub}/alert-waits' ]; do sleep 0.05; done
+    [ ! -e '${stub}/alert-fails' ] || exit 2
     [ ! -e '${stub}/alert-hangs' ] || exec sleep 30 ;;
   print-disabled) case "$2" in gui/*) answer disabled ;; *) answer disabled-user ;; esac ;;
   print) answer job ;;
   bootstrap|kickstart) [ ! -e '${stub}/refuses' ] || exit 5; [ ! -e '${stub}/refuses-once' ] || { rm '${stub}/refuses-once'; exit 5; }
     [ -e '${stub}/starts' ] || exit 0; cp '${stub}/starts' '${stub}/job'; rm -f '${stub}/job.code' ;;
 esac`)
+  // The service user's gateway in the process table: its pid in the file `process`, no such process without it.
+  put('pgrep', `echo "$*" >> '${stub}/asked'
+[ ! -e '${stub}/process.code' ] || [ "$(cat '${stub}/process.code')" = 0 ] || exit "$(cat '${stub}/process.code')"
+cat '${stub}/process' 2>/dev/null`)
   if (process.platform !== 'darwin') put('lockf', `[ "$3" != 0 ] || exec flock -n "$4"\nexec flock -w "$3" "$4"`)
   const file = (name) => (existsSync(join(stub, name)) ? readFileSync(join(stub, name), 'utf8') : '')
   const set = (name, text, code = 0) => { writeFileSync(join(stub, name), text); writeFileSync(join(stub, `${name}.code`), String(code)) }
   const args = (now, verb) => [from, '--test-root', root, '--now', String(now), ...verb]
   const f = {
-    root, state, stub, crontab: join(etc, 'crontab'), set,
+    root, state, stub, script: from, crontab: join(etc, 'crontab'), set,
     works: () => writeFileSync(join(stub, 'starts'), RUNNING),
     touch: (name) => writeFileSync(join(stub, name), ''),
     absent: () => set('job', 'Could not find service\n', 113),
@@ -60,6 +65,15 @@ esac`)
     },
     did: () => file('calls').split('\n').filter((c) => /^(bootstrap|bootout|kickstart|enable|disable)/.test(c)),
     alerts: () => file('alerts').split('\n').filter(Boolean),
+    /** One run that cannot save the state: it does what it can and says so. */
+    blind: (now) => {
+      rmSync(join(stub, 'calls'), { force: true })
+      const before = f.alerts().length
+      const r = f.call(['run', 'pblsvc'], now)
+      assert.equal(r.status, 1)
+      assert.match(r.stderr, /could not write the state/)
+      return [...f.did().map((c) => c.split(' ')[0]), ...f.alerts().slice(before)]
+    },
     notes: () => f.log().map((l) => l.split(' action=')[1]).filter((a) => a.startsWith('notify-')),
     log: () => (existsSync(join(state, 'log')) ? readFileSync(join(state, 'log'), 'utf8').trimEnd().split('\n') : []),
     known: () => Object.fromEntries(readFileSync(join(state, 'state'), 'utf8').trimEnd().split('\n').map((l) => l.split('='))),
@@ -89,7 +103,7 @@ test('keeper: a job that is gone is loaded from the root-owned plist, once, and 
   const line = (state, action) => new RegExp(`^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d[+-]\\d{4} state=${state} exit=- action=${action}$`)
   assert.equal(f.log().length, 3, f.log().join('\n'))
   for (const [i, re] of [line('up', 'none'), line('down', 'bootstrap'), line('up', 'none')].entries()) assert.match(f.log()[i], re)
-  assert.deepEqual([f.known().state, f.known().recovered, f.known().outage, f.known().down_since], ['up', String(T0 + 180), '60', '0'])
+  assert.deepEqual([f.known().state, f.known().since, f.known().down_total, f.known().down_since], ['up', String(T0 + 180), '60', '0'])
   for (const name of ['log', 'state']) assert.equal(statSync(join(f.state, name)).mode & 0o777, 0o644, 'read without sudo, written by root alone')
   assert.equal(statSync(join(f.state, 'lock')).mode & 0o777, 0o600, 'whoever could open it could hold it')
 })
@@ -161,7 +175,7 @@ test('keeper: a service that launchd itself restarts again and again counts as f
     assert.deepEqual(alive.run(T0 + m * 60), [])
   }
   assert.equal(alive.known().fails, '3')
-  assert.equal(alive.log().length, 4)
+  assert.deepEqual(alive.log().map((l) => l.split('action=')[1]), ['none', 'new-process', 'new-process', 'new-process', 'notify-mac', 'notify-service_down'])
   // The owner's restarts and an upgrade are not crashes.
   const owner = fixture()
   for (const [m, last] of ['terminating signal = Killed: 9', 'terminating signal = Terminated: 15', 'exit code = 0', 'exit code = (never exited)'].entries()) {
@@ -365,7 +379,7 @@ test('keeper: only a normal user of this Mac, and root to run it', () => {
 })
 
 const MAC = (text) => `asuser 501 /usr/bin/sudo -n -H -u #501 /usr/bin/osascript -e display notification "${text}" with title "Portfolio Backtest Lab"`
-const DOWN = MAC('서비스가 꺼져 있습니다')
+const DOWN = MAC('서비스가 제대로 돌지 않습니다')
 const LOGIN = MAC('서비스가 꺼져 있습니다. 서비스 사용자로 로그인해 주세요')
 const phone = (f, kind) => `asuser 502 /usr/bin/sudo -n -H -u #502 ${join(f.root, 'usr/local/lib/pbl/pbl-gateway')} --notify ${kind}`
 const broken = () => { const f = fixture(); f.set('job', printed('not running', '\tlast exit code = 2')); return f }
@@ -390,7 +404,7 @@ test('keeper: an outage of over half an hour is told to the phone once, when the
   minutes(f, 51, 60)
   assert.deepEqual(f.alerts().slice(2), [phone(f, 'service_back')])
   // Ten steady minutes ended the outage: the next one is told anew.
-  assert.deepEqual([f.known().told_mac, f.known().told_phone, f.known().gone], ['0', '0', '0'])
+  assert.deepEqual([f.known().told_mac, f.known().told_phone, f.known().down_total], ['0', '0', '0'])
 })
 
 test('keeper: a start that dies again is the same outage, and its times down add up', () => {
@@ -424,7 +438,7 @@ test('keeper: without a login the Mac is asked to log in, and the phone hears wh
   // At the login window nobody would see it, so it waits.
   f.set('console', '0')
   minutes(f, 0, 10)
-  assert.deepEqual([f.alerts(), f.known().told_mac], [[], '0'])
+  assert.deepEqual([f.alerts(), f.known().told_login], [[], '0'])
   f.set('console', '501', 0)
   minutes(f, 11, 40)
   assert.deepEqual(f.alerts(), [LOGIN])
@@ -456,7 +470,7 @@ test('keeper: a deliberate stop and an upgrade are not told', () => {
     const f = broken()
     minutes(f, 0, 20)
     f.call(['hold'], T0 + 21 * 60)
-    assert.deepEqual([f.known().down_since, f.known().told_phone, f.known().gone], ['0', '0', '0'])
+    assert.deepEqual([f.known().down_since, f.known().told_phone, f.known().down_total], ['0', '0', '0'])
     if (end === 'release') f.call(['release'], T0 + 29 * 60)
     f.set('job', RUNNING)
     minutes(f, 36, 40)
@@ -480,12 +494,188 @@ test('keeper: an alert that is still on its way holds no lock, and one that fail
   assert.ok(f.run(T0 + 5 * 60).length > 0, 'it still starts')
 })
 
-test('keeper: an alert that did not arrive leaves a line in the log', () => {
+test('keeper: an alert that did not arrive is sent again after 2, 10 and 60 minutes, and one that did is not', () => {
+  const at = (f, from, to) => {
+    const sent = []
+    for (let m = from; m <= to; m++) {
+      const before = f.alerts().length
+      f.run(T0 + m * 60 + (m % 3)) // cron does not start a run at the same second each minute
+      for (const a of f.alerts().slice(before)) sent.push([m, a === DOWN ? 'mac' : 'phone'])
+    }
+    return sent
+  }
   const f = broken()
   f.touch('alert-fails')
-  minutes(f, 0, 5)
-  assert.deepEqual(f.notes(), ['notify-mac', 'notify-service_down', 'notify-mac-failed', 'notify-service_down-failed'])
-  assert.equal(f.alerts().length, 2, 'and is not sent again')
+  const both = (m) => [[m, 'mac'], [m, 'phone']]
+  assert.deepEqual(at(f, 0, 95), [4, 6, 16, 76].flatMap(both), 'the first time and three more')
+  assert.deepEqual([f.known().told_mac, f.known().told_phone, f.known().again_mac, f.known().again_phone], ['4', '4', '0', '0'])
+  assert.equal(f.notes().length, 16, 'each try and each failure is a line')
+  assert.equal(f.notes().filter((n) => n === 'notify-service_down-failed').length, 4)
+  // It arrives the second time.
+  const g = broken()
+  g.touch('alert-fails')
+  assert.deepEqual(at(g, 0, 5), both(4))
+  rmSync(join(g.stub, 'alert-fails'))
+  assert.deepEqual(at(g, 6, 95), both(6))
+  assert.deepEqual(g.notes().filter((n) => n.endsWith('-failed')), ['notify-mac-failed', 'notify-service_down-failed'])
+})
+
+test('keeper: a try counts before it goes out, and its failure only for the outage it belongs to', () => {
+  const f = broken()
+  minutes(f, 0, 3)
+  // An upgrade ends the outage while the first alert is on its way, which then fails.
+  f.touch('alert-fails')
+  writeFileSync(join(f.stub, 'during'), `rm '${f.stub}/during'\ncp '${f.state}/state' '${f.stub}/seen'\n/bin/bash -p '${f.script}' --test-root '${f.root}' --now ${T0 + 241} hold\n`)
+  f.run(T0 + 240)
+  assert.match(readFileSync(join(f.stub, 'seen'), 'utf8'), /^told_mac=1\ntold_login=0\ntold_phone=1\ntold_back=0\nagain_mac=0\nagain_login=0\nagain_phone=0\n/m)
+  assert.deepEqual([f.known().told_mac, f.known().again_mac, f.known().told_phone, f.known().again_phone], ['0', '0', '0', '0'])
+  assert.equal(f.notes().filter((n) => n.endsWith('-failed')).length, 2)
+})
+
+test('keeper: the word that the service is back is sent again too, but not while it is down again', () => {
+  const f = broken()
+  minutes(f, 0, 40)
+  f.set('job', RUNNING)
+  minutes(f, 41, 50)
+  f.touch('alert-fails')
+  f.run(T0 + 51 * 60)
+  rmSync(join(f.stub, 'alert-fails'))
+  f.set('job', printed('not running', '\tlast exit code = 2'))
+  minutes(f, 52, 54)
+  assert.equal(f.alerts().length, 3)
+  f.set('job', RUNNING)
+  minutes(f, 55, 64)
+  assert.equal(f.alerts().length, 3, 'not steady yet')
+  minutes(f, 65, 90)
+  assert.deepEqual(f.alerts().slice(2), [phone(f, 'service_back'), phone(f, 'service_back')])
+  // A deliberate stop leaves nothing to say.
+  const g = broken()
+  minutes(g, 0, 40)
+  g.set('job', RUNNING)
+  minutes(g, 41, 50)
+  g.touch('alert-fails')
+  g.run(T0 + 51 * 60)
+  g.set('disabled', disabledList('disabled'))
+  g.run(T0 + 52 * 60)
+  g.set('disabled', disabledList())
+  minutes(g, 53, 75)
+  assert.equal(g.alerts().length, 3)
+})
+
+test('keeper: an unknown answer of launchd is told after ten minutes without a process, and still starts nothing', () => {
+  const f = fixture()
+  f.set('job', printed('contemplating'))
+  minutes(f, 0, 9)
+  assert.deepEqual(f.alerts(), [])
+  const did = []
+  for (let m = 10; m <= 90; m++) did.push(...f.run(T0 + m * 60))
+  assert.deepEqual(did, [], 'nothing is started or stopped')
+  assert.deepEqual(f.alerts(), [DOWN, phone(f, 'service_down')])
+  assert.equal(f.known().state, 'unknown')
+  assert.match(readFileSync(join(f.stub, 'asked'), 'utf8'), /^-o -x -U 502 pbl-gateway\n/, "the service user's process, not another account's")
+  // The end is told as after any outage.
+  f.set('job', RUNNING)
+  minutes(f, 91, 102)
+  assert.deepEqual(f.alerts().slice(2), [phone(f, 'service_back')])
+})
+
+test('keeper: an unknown answer tells nobody while a process is there, for a moment, after a stop, or in an upgrade', () => {
+  const unknown = () => { const f = fixture(); f.set('job', printed('contemplating')); return f }
+  const alive = unknown()
+  alive.set('process', '4242\n')
+  minutes(alive, 0, 30)
+  assert.deepEqual([alive.alerts(), alive.known().state, alive.known().pid], [[], 'unknown', '4242'])
+  // The process table does not answer either.
+  const nothing = unknown()
+  nothing.set('process', '', 3)
+  minutes(nothing, 0, 30)
+  assert.deepEqual(nothing.alerts(), [])
+  const moment = unknown()
+  minutes(moment, 0, 9)
+  moment.set('job', RUNNING)
+  moment.run(T0 + 600)
+  moment.set('job', printed('contemplating'))
+  minutes(moment, 11, 20)
+  assert.deepEqual(moment.alerts(), [])
+  // Stopped on purpose, and then the list of disabled services cannot be read.
+  const stopped = fixture()
+  stopped.absent()
+  stopped.set('disabled', disabledList('disabled'))
+  stopped.run(T0)
+  stopped.set('disabled', '', 1)
+  minutes(stopped, 1, 30)
+  assert.deepEqual([stopped.alerts(), stopped.known().state], [[], 'stopped'])
+  // The minutes before an upgrade do not count.
+  const upgrade = unknown()
+  minutes(upgrade, 0, 8)
+  upgrade.call(['hold'], T0 + 9 * 60)
+  upgrade.call(['release'], T0 + 12 * 60)
+  minutes(upgrade, 12, 21)
+  assert.deepEqual(upgrade.alerts(), [])
+  minutes(upgrade, 22, 23)
+  assert.equal(upgrade.alerts().length, 2)
+})
+
+test('keeper: the two words for the Mac are counted apart', () => {
+  const logout = (f) => { f.set('disabled', '', 112); f.set('disabled-user', disabledList()) }
+  const f = broken()
+  minutes(f, 0, 10)
+  assert.deepEqual(f.alerts(), [DOWN, phone(f, 'service_down')])
+  logout(f) // a reboot
+  minutes(f, 11, 13)
+  assert.equal(f.alerts().length, 2, 'a login that is missing for less than three minutes')
+  minutes(f, 14, 30)
+  assert.deepEqual(f.alerts().slice(2), [LOGIN])
+  // And the other way round.
+  const g = broken()
+  logout(g)
+  minutes(g, 0, 10)
+  assert.deepEqual(g.alerts(), [LOGIN])
+  g.set('disabled', disabledList())
+  minutes(g, 11, 30)
+  assert.deepEqual(g.alerts().slice(1), [DOWN, phone(g, 'service_down')])
+})
+
+test('keeper: a service that launchd restarts again and again is told, though it is up at every look', () => {
+  const crash = (f, m) => { f.set('job', printed('running', `\tpid = ${100 + m}\n\tlast exit code = 101`)); return f.run(T0 + m * 60) }
+  const f = fixture()
+  for (let m = 0; m < 3; m++) crash(f, m)
+  assert.deepEqual(f.alerts(), [], 'two crashes')
+  for (let m = 3; m < 40; m++) assert.deepEqual(crash(f, m), [])
+  assert.deepEqual(f.alerts(), [DOWN, phone(f, 'service_down')])
+  // A service that came up at its third start has not crashed again.
+  const g = broken()
+  minutes(g, 0, 3)
+  g.set('job', RUNNING)
+  minutes(g, 4, 20)
+  assert.deepEqual(g.alerts(), [])
+})
+
+test('keeper: when the state cannot be saved, the service is started and told once an hour, not every minute', () => {
+  const hour = Math.ceil(T0 / 3600) * 3600
+  const ways = [
+    (f) => chmodSync(f.state, 0o555),
+    (f) => { rmSync(join(f.state, 'lock'), { force: true }); chmodSync(f.state, 0o555) },
+    (f) => { rmSync(join(f.state, 'state'), { force: true }); mkdirSync(join(f.state, 'state')) },
+    (f) => { writeFileSync(f.crontab, `${LINE}\n`); rmSync(f.state, { recursive: true }); chmodSync(join(f.state, '..'), 0o555) },
+  ]
+  // root writes everywhere
+  for (const [i, spoil] of (process.getuid() === 0 ? ways.slice(2, 3) : ways).entries()) {
+    const f = broken()
+    f.run(hour - 600)
+    spoil(f)
+    const did = []
+    for (const m of [-2, -1, 0, 1, 2, 30, 59, 60, 61]) did.push(...f.blind(hour + m * 60 + 2).map((what) => [m, what]))
+    const loads = [['kickstart'], ['bootout', 'bootstrap']]
+    const first = (hour / 3600) % 2 === 1 ? loads : loads.toReversed()
+    const told = [DOWN, phone(f, 'service_down')]
+    assert.deepEqual(did, [...[...first[0], ...told].map((w) => [0, w]), ...[...first[1], ...told].map((w) => [60, w])], `case ${i}`)
+    f.set('job', RUNNING)
+    assert.deepEqual(f.blind(hour + 7200), [])
+    f.set('disabled', disabledList('disabled'))
+    f.absent()
+    assert.deepEqual(f.blind(hour + 10800), [], 'stopped on purpose')
+  }
 })
 
 test('keeper: an alert that hangs is given up, and the next one is still sent', () => {
@@ -514,12 +704,71 @@ test('keeper: a run cut off during an alert does not send it again', () => {
 test('keeper: a state file of the keeper before the alerts is read as it is', () => {
   const f = fixture()
   f.set('job', printed('not running', '\tlast exit code = 2'))
-  writeFileSync(join(f.state, 'state'), `state=failing\nsince=${T0}\nexit=2\npid=0\nup_since=0\ndown_since=${T0 - 7200}\nfails=8\nnext=0\nrecovered=0\noutage=0\n`)
+  const old = `since=${T0}\nexit=2\npid=0\nup_since=0\ndown_since=${T0 - 7200}\nfails=8\nnext=0\nrecovered=0\noutage=0\n`
+  writeFileSync(join(f.state, 'state'), `state=failing\n${old}`)
   assert.equal(f.run(T0).length, 1)
   assert.deepEqual(f.alerts(), [DOWN, phone(f, 'service_down')])
   // The start comes first.
   const calls = readFileSync(join(f.stub, 'calls'), 'utf8')
   assert.ok(calls.indexOf('kickstart ') < calls.indexOf('asuser '), calls)
+  // The first one with alerts: what it told is not told again, and the time down it had added up still counts.
+  const g = broken()
+  writeFileSync(join(g.state, 'state'), `state=failing\n${old}told_mac=1\ntold_phone=1\ngone=1700\n`)
+  g.run(T0)
+  assert.deepEqual([g.alerts(), g.known().down_total, g.known().gone], [[], '1700', undefined])
+})
+
+/** The verb waits for cron, which these tests play. */
+const asking = async (f, runs, env) => {
+  const out = []
+  const child = spawn('/bin/bash', ['-p', f.script, '--test-root', f.root, '--now', String(T0), 'test-alerts'], { env })
+  child.stdout.setEncoding('utf8').on('data', (d) => out.push(d))
+  const closed = new Promise((done) => { child.on('close', done) })
+  while (!existsSync(join(f.state, 'test-asked'))) await new Promise((r) => setTimeout(r, 20))
+  assert.deepEqual(f.alerts(), [], 'it sends nothing itself')
+  runs()
+  return [await closed, out.join('')]
+}
+
+test('keeper: test alerts go out once, from the run that cron starts, and count for nothing', async () => {
+  const f = fixture()
+  f.run(T0 - 60)
+  const before = f.known()
+  assert.deepEqual(await asking(f, () => { f.run(T0); f.run(T0 + 60) }), [0, 'mac=sent phone=sent\n'])
+  assert.deepEqual(f.alerts(), [MAC('시험 알림입니다'), phone(f, 'service_back')])
+  assert.deepEqual(f.known(), before)
+  assert.deepEqual(f.log().slice(1).map((l) => l.split('action=')[1]), ['test-mac-sent', 'test-phone-sent'])
+  assert.equal(existsSync(join(f.state, 'test-asked')), false)
+  // In an outage the real alerts still go out, and once.
+  const g = broken()
+  minutes(g, -4, -1)
+  await asking(g, () => { g.run(T0); g.run(T0 + 60) })
+  assert.deepEqual(g.alerts(), [DOWN, phone(g, 'service_down'), MAC('시험 알림입니다'), phone(g, 'service_back')])
+})
+
+test('keeper: a test alert that fails is said and not repeated; an old request and one without cron send nothing', async () => {
+  const f = fixture()
+  f.touch('alert-fails')
+  assert.deepEqual(await asking(f, () => f.run(T0)), [0, 'mac=failed phone=failed\n'])
+  minutes(f, 1, 10)
+  assert.equal(f.alerts().length, 2)
+  const login = fixture()
+  login.set('console', '0')
+  assert.deepEqual(await asking(login, () => login.run(T0)), [0, 'mac=nobody phone=sent\n'])
+  for (const asked of [`${T0 - 301}\n`, `${T0 + 999}\n`, '', 'x\n', '9'.repeat(30)]) {
+    const old = fixture()
+    writeFileSync(join(old.state, 'test-asked'), asked)
+    old.run(T0)
+    assert.deepEqual([old.alerts(), existsSync(join(old.state, 'test-asked'))], [[], false], asked)
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'pbl-keeper-short-'))
+  const short = join(dir, 'pbl-keeper.sh')
+  writeFileSync(short, readFileSync(script, 'utf8').replace(/^TEST_WAIT=300 /m, 'TEST_WAIT=1 '))
+  const none = fixture({ from: short })
+  const r = none.call(['test-alerts'])
+  assert.equal(r.status, 1, 'not 2, which says that a keeper does not know the verb')
+  assert.match(r.stderr, /no answer/)
+  assert.equal(existsSync(join(none.state, 'test-asked')), false, 'no alert comes later')
 })
 
 test('keeper: the crontab keeps every other line, gets one line, and loses only that', () => {
