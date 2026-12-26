@@ -49,8 +49,8 @@ export interface ChartTheme {
   diverging: { negative: string; mid: string; positive: string }
   /** The grey for uninvested cash and anything without an identity colour. */
   neutral: string
-  /** The warning colour, for a mark on a chart. */
-  warning: string
+  /** The phone's warning colour, for its mark on a chart. */
+  phoneWarning: string
 }
 
 function readChartTheme(mode: ResolvedTheme, surface?: Element): ChartTheme {
@@ -70,7 +70,7 @@ function readChartTheme(mode: ResolvedTheme, surface?: Element): ChartTheme {
     assetColor: (assetId) => token(assetToken(assetId)),
     diverging: { negative: token('--diverging-negative'), mid: token('--diverging-mid'), positive: token('--diverging-positive') },
     neutral: token('--asset-other'),
-    warning: token('--status-warning'),
+    phoneWarning: token('--phone-warning'),
   }
 }
 

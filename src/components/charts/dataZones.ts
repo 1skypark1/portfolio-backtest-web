@@ -464,6 +464,15 @@ function zoomBounds(range: ZoomRange, first: number, last: number): [number, num
   return [first + ((last - first) * range.start) / 100, first + ((last - first) * range.end) / 100]
 }
 
+/** The first and last moment a zoom shows, in the order of time and within the dates there are. */
+export function shownTimes(dates: readonly string[], range: ZoomRange | null): [number, number] {
+  const t0 = dateToUtc(dates[0]!)
+  const t1 = dateToUtc(dates[dates.length - 1]!)
+  if (!range) return [t0, t1]
+  const [a, b] = zoomBounds(range, t0, t1)
+  return [Math.min(Math.max(Math.min(a, b), t0), t1), Math.min(Math.max(Math.max(a, b), t0), t1)]
+}
+
 /** A slider uses percentages of the old axis, so convert to dates before clipping to the new axis. */
 export function retainZoomRange(previousDates: readonly string[], dates: readonly string[], range: ZoomRange | null): ZoomRange | null {
   if (!range || previousDates.length < 2 || dates.length < 2 || !isZoomed(previousDates, range)) return null
@@ -490,11 +499,7 @@ export function isZoomed(dates: readonly string[], range: ZoomRange | null): boo
 export function rangeToIndices(dates: readonly string[], range: ZoomRange | null): { from: number; to: number } {
   const last = dates.length - 1
   if (!range || last < 0) return { from: 0, to: Math.max(0, last) }
-  const t0 = dateToUtc(dates[0]!)
-  const t1 = dateToUtc(dates[last]!)
-  const [a, b] = zoomBounds(range, t0, t1)
-  const lowMs = Math.min(Math.max(Math.min(a, b), t0), t1)
-  const highMs = Math.min(Math.max(Math.max(a, b), t0), t1)
+  const [lowMs, highMs] = shownTimes(dates, range)
   const from = Math.min(last, lowerBound(dates, utcToDate(lowMs)))
   const to = Math.max(from, upperBound(dates, utcToDate(highMs)) - 1)
   return { from, to }

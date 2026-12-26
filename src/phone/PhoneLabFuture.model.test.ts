@@ -3,7 +3,7 @@ import { newStay } from '../features/forecast/housingModel'
 import { DEFAULT_TAX, EMPTY_FORM, type FlowDraft, type ForecastForm } from '../features/forecast/planModel'
 import { initialState, step, type SyncEvent, type SyncState } from '../features/forecast/planSync'
 import { documentText } from '../features/forecast/planDocument'
-import { hiddenConditions, noPlan, periodText, phoneIncomes, steppedAge, stayWords, taxWords, unusedFlows } from './PhoneLabFuture.model'
+import { hiddenConditions, noPlan, paidForText, periodText, phoneIncomes, steppedAge, stayWords, taxWords, unusedFlows } from './PhoneLabFuture.model'
 
 const work = EMPTY_FORM.incomes[0]!
 const living = EMPTY_FORM.expenses[0]!
@@ -124,5 +124,19 @@ describe('taxWords', () => {
     expect(taxWords(DEFAULT_TAX)).toBe('계산함(추정) · 양도세율 22% · 양도세 기본공제 250만원 · 분배금 원천징수율 15% · 연금 세율 5.5%')
     expect(taxWords({ ...DEFAULT_TAX, pensionPct: null })).toContain('연금 세율 비어 있음')
     expect(taxWords({ ...DEFAULT_TAX, on: false })).toBe('계산하지 않음')
+  })
+})
+
+describe('paidForText', () => {
+  const held = { ...EMPTY_FORM.assets[0]!, growthKind: 'proxy' as const, amountKrw: 100_000_000, costBasisKrw: 60_000_000 }
+
+  it('says what was paid for an investment whose sale is taxed', () => {
+    expect(paidForText(held, true)).toBe('취득가 합 6,000만원')
+    expect(paidForText({ ...held, costBasisKrw: null }, true)).toBe('취득가 합 지금 금액과 같음')
+  })
+
+  it('says nothing for a fixed rate, which pays no tax, or with tax off', () => {
+    expect(paidForText({ ...held, growthKind: 'fixed' }, true)).toBe('')
+    expect(paidForText(held, false)).toBe('')
   })
 })

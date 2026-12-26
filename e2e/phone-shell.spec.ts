@@ -2,6 +2,8 @@
 // A phone is an app container narrower than 768; from 768 the six tabs stay.
 
 import type { Locator, Page } from '@playwright/test'
+import { documentText } from '../src/features/forecast/planDocument'
+import { EMPTY_FORM, type ForecastForm } from '../src/features/forecast/planModel'
 import { freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
 import { expect, test } from './fixtures'
@@ -256,10 +258,27 @@ test('keeps the settings button of the lab and forecast displays from 768', asyn
   }
 })
 
-/** The app at a width: a fraction of a pixel cannot be a viewport, so the app element is narrowed after it is up. */
-async function openAt(page: Page, width: number): Promise<void> {
+/** A synthetic life plan, so that the future screen has a result and its sheets. */
+const PLAN: ForecastForm = {
+  ...EMPTY_FORM,
+  currentAge: 35,
+  retirementAge: 55,
+  endAge: 90,
+  assets: [{ ...EMPTY_FORM.assets[0]!, amountKrw: 123_456_789, growthKind: 'proxy', proxyId: 'SPY' }],
+  incomes: [{ ...EMPTY_FORM.incomes[0]!, monthlyKrw: 7_654_321 }],
+  expenses: [{ ...EMPTY_FORM.expenses[0]!, monthlyKrw: 3_333_333 }],
+}
+
+/**
+ * The app at a width: a fraction of a pixel cannot be a viewport, so the app element is narrowed after it is up. The
+ * clock stands before the example plan's cutoff, so that the steps to place it are on the screen too.
+ */
+async function openAt(page: Page, width: number, gw = freshGateway()): Promise<void> {
+  await page.clock.setFixedTime(new Date('2000-01-03T16:00:00.000Z'))
   await page.setViewportSize({ width: Math.ceil(width), height: 900 })
-  await open(page, freshGateway())
+  await open(page, gw)
+  // After the fake gateway's routes, so that this one answers for the life plan.
+  await page.route('**/api/v1/life-plan*', (route) => route.fulfill({ json: { version: 1, plan: JSON.parse(documentText(PLAN, '2000-01')) as object } }))
   if (!Number.isInteger(width)) await page.addStyleTag({ content: `.app { width: ${width}px !important; max-width: ${width}px !important }` })
   await page.getByTestId('tab-home').click()
   await expect(page.getByTestId('leg-row').first()).toBeVisible()
@@ -293,25 +312,69 @@ async function everyScreen(page: Page, check: (where: string) => Promise<void>):
   await check('weights')
   await page.keyboard.press('Escape')
   await page.getByTestId('lab-switch-forecast').click()
-  await expect(page.getByTestId('forecast')).toBeVisible()
+  await expect(page.getByTestId('forecast-success')).toContainText('%', { timeout: 30_000 })
+  await expect(page.getByTestId('forecast-earliest')).not.toHaveText('찾는 중', { timeout: 60_000 })
   await check('forecast')
+  for (const id of ['assumptions', 'save', 'limits']) await sheet(id, page.getByTestId(`phone-row-${id}`).getByRole('button').first())
 }
+
+test('at 767.5 a "?" opens as the phone sheet it is', async ({ page }) => {
+  await openAt(page, 767.5)
+  await page.getByTestId('tab-lab').click()
+  await expect(page.getByTestId('lab')).toHaveAttribute('data-stale', 'false', { timeout: 30_000 })
+  await page.getByTestId('phone-actual-share').click()
+  await page.getByRole('button', { name: '종목별 데이터 수준 타임라인 설명' }).click()
+  const box = page.locator('.tip__pop')
+  await expect(box).toHaveCSS('position', 'fixed')
+  await expect(page.locator('.tip__scrim')).toBeVisible()
+  await expect(box.locator('.tip__title')).toHaveCSS('touch-action', 'none')
+})
 
 for (const width of [507, 694, 767.5]) {
   test(`the phone screens and their sheets do not overflow sideways at ${width}`, async ({ page }) => {
+    test.setTimeout(120_000)
     await openAt(page, width)
     await expect(page.getByTestId('app')).toHaveAttribute('data-phone', 'true')
     await everyScreen(page, async (where) => expect(await overflowOffenders(page), where).toEqual([]))
   })
 }
 
-test('the phone screens stay readable in the dark', async ({ page }) => {
-  await page.emulateMedia({ colorScheme: 'dark' })
-  await openAt(page, 390)
-  await everyScreen(page, async (where) => expect(await faintText(page, '[data-testid="app"]'), where).toEqual([]))
-})
+/** Every text of the screen, and of the first "?" on it once that is open. */
+async function faintWithHelp(page: Page, where: string): Promise<void> {
+  expect(await faintText(page, '[data-testid="app"]', 4.5, 3), where).toEqual([])
+  const top = page.locator('dialog[open]')
+  const scope = (await top.count()) > 0 ? top.last() : page.getByTestId('app')
+  const help = scope.getByRole('button', { name: / 설명$/ }).filter({ visible: true })
+  if ((await help.count()) === 0) return
+  await help.first().click()
+  await expect(page.locator('.tip__pop')).toBeVisible()
+  expect(await faintText(page, '.tip__pop'), `${where}, "?" open`).toEqual([])
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.tip__pop')).toHaveCount(0)
+}
+
+/** A halt over a sell and a funded buy, so that the inverted card carries both price colours. */
+function halted(): FakeGateway {
+  const gw = freshGateway()
+  setHalted(gw)
+  gw.plan.plan.funded = true
+  gw.plan.plan.legs = [{ ...gw.plan.plan.legs[0], legNo: 1, symbol: 'BBB', side: 'SELL' }, { ...gw.plan.plan.legs[0], legNo: 2 }]
+  return gw
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  for (const [state, gw] of [['with a plan', freshGateway], ['halted', halted]] as const) {
+    test(`the phone screens stay readable ${state}, in ${colorScheme}`, async ({ page }) => {
+      test.setTimeout(120_000)
+      await page.emulateMedia({ colorScheme })
+      await openAt(page, 390, gw())
+      await everyScreen(page, (where) => faintWithHelp(page, where))
+    })
+  }
+}
 
 test('the phone screens do not overflow sideways at the doubled text size', async ({ page }) => {
+  test.setTimeout(120_000)
   await openAt(page, 390)
   await page.addStyleTag({ content: 'html { font-size: 200% }' })
   await everyScreen(page, async (where) => expect(await overflowOffenders(page), where).toEqual([]))

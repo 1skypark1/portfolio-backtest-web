@@ -186,11 +186,9 @@ test.describe('1440 then a phone width, with a box open', () => {
     await start(page)
     await page.getByTestId('open-settings').click()
     const box = await open(page, page.getByRole('button', { name: '화면 테마 설명', exact: true }), false)
-    // The window is narrower than the 480px a box may take: the box gave up width and slid to stay inside it.
-    const frame = (await page.getByTestId('settings').boundingBox())!
-    expect(box.width).toBeLessThan(480)
-    expect(box.x).toBeGreaterThanOrEqual(frame.x - 0.5)
-    expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width + 0.5)
+    // It was slid sideways to fit where it opened; the sheet must not keep that.
+    await expect(pop(page)).toHaveAttribute('style', /--tip-shift: -\d/)
+    expect(box.width).toBeCloseTo(480, 0)
     await page.setViewportSize({ width: 402, height: 874 })
     await expect(pop(page)).toHaveCSS('position', 'fixed')
     const sheet = (await pop(page).boundingBox())!

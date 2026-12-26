@@ -2,8 +2,8 @@
 // zones. A span that is not a real product return is drawn dashed instead, so it still reads apart.
 
 import type { ChartTheme } from '../../lib/theme'
-import { dateToUtc, utcToDate } from './chartBase'
-import { zoneAt, type DataZone } from './dataZones'
+import { utcToDate } from './chartBase'
+import { shownTimes, zoneAt, type DataZone, type ZoomRange } from './dataZones'
 
 type Point = [number, number | null]
 
@@ -30,24 +30,30 @@ export function splitByRecord(points: readonly [number, number][], dates: readon
   return { real: line(true), replaced: line(false) }
 }
 
-/** The plot reaches the edges; only the years are written under it. */
+/** The plot reaches the edges; only dates are written under it. */
 export const PHONE_GRID = { left: 4, right: 4, top: 8, bottom: 24, containLabel: false } as const
 
-/** The three times written under a phone chart: the first and last day drawn and the one half-way between. */
-export function phoneTimeAxis(theme: ChartTheme, first: string, last: string) {
-  const from = dateToUtc(first)
-  const to = dateToUtc(last)
-  const sameYear = first.slice(0, 4) === last.slice(0, 4)
-  const label = (value: number): string => {
-    const date = utcToDate(value)
-    return sameYear ? date.slice(0, 7).replace('-', '.') : date.slice(0, 4)
-  }
+/**
+ * The days a phone chart may not thin away: the first day of each span and the day before it. The dashes are all that says
+ * a span is replaced, so a span of a few days must not fall between two plotted points.
+ */
+export function spanEdges(zones: readonly DataZone[]): number[] {
+  return zones.flatMap((zone) => (zone.startIndex > 0 ? [zone.startIndex - 1, zone.startIndex] : []))
+}
+
+/** The three times written under a phone chart: both ends of what the zoom shows and the one half-way between. */
+export function phoneTimeAxis(theme: ChartTheme, dates: readonly string[], range: ZoomRange | null) {
+  const [from, to] = shownTimes(dates, range)
+  const marks = [from, Math.round((from + to) / 2), to]
+  // The coarsest words that tell the three apart: years, then months, then days.
+  const length = [4, 7].find((n) => new Set(marks.map((time) => utcToDate(time).slice(0, n))).size === marks.length) ?? 10
+  const label = (value: number): string => utcToDate(value).slice(0, length).replaceAll('-', '.')
   return {
     type: 'time' as const,
     axisLine: { show: false },
     axisTick: { show: false },
     splitLine: { show: false },
-    axisLabel: { color: theme.axisText, fontSize: 13, customValues: [from, Math.round((from + to) / 2), to], formatter: label, alignMinLabel: 'left' as const, alignMaxLabel: 'right' as const },
+    axisLabel: { color: theme.axisText, fontSize: 13, customValues: marks, formatter: label, alignMinLabel: 'left' as const, alignMaxLabel: 'right' as const },
   }
 }
 

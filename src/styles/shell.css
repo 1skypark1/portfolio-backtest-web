@@ -955,8 +955,6 @@ b {
   padding-inline: calc(var(--gutter) + var(--lead)) calc(var(--gutter) + var(--safe-r));
 }
 
-@container app (max-width: 767px) {
-  .data-update {
-    min-height: 44px;
-  }
+:where(.app[data-phone='true']) .data-update {
+  min-height: 44px;
 }

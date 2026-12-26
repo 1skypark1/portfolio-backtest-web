@@ -21,7 +21,7 @@ import { compactAmount } from '../lib/format'
 import { useTheme } from '../lib/theme'
 import { BigNumber } from './BigNumber'
 import { CardList, CardRow } from './CardList'
-import { hiddenConditions, noPlan, periodText, phoneIncomes, stayWords, steppedAge, taxWords, type NoPlan, unusedFlows } from './PhoneLabFuture.model'
+import { type NoPlan, hiddenConditions, noPlan, paidForText, periodText, phoneIncomes, stayWords, steppedAge, taxWords, unusedFlows } from './PhoneLabFuture.model'
 import { Sheet } from '../components/Sheet'
 import './lab-future.css'
 
@@ -184,10 +184,6 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
                 </dd>
               </div>
             </dl>
-            {/* Always here, empty or not, so that nothing under it moves. */}
-            <p className="note pfut__old" data-testid="phone-stale">
-              {old}
-            </p>
             {nothingToLower(last.plan.assets) ? <p className="note">낮출 자산이 없습니다. −2%p 결과가 기본과 같습니다.</p> : null}
             {last.plan.housing && buysHome(last.plan.housing) ? (
               <p className="note" data-testid="forecast-shortfall">
@@ -210,8 +206,15 @@ function Result({ saved, planState, view, search, month, onChange, onOpen }: Res
       {form.asOf !== null && form.asOf !== month ? <p className="note">금액과 나이는 {form.asOf} 말 기준입니다.</p> : null}
 
       {result ? (
-        <div className="pfut__chart" data-stale={view.stale}>
-          <ForecastChart points={points} view="spendable" axis={axis} unit="real" theme={chartTheme} emptyMessage={null} phone={{ retirementAge: last!.plan.retirementAge }} />
+        <div className="pfut__plot">
+          {/* Always here with the chart, empty or not: it stands over the chart's top corner, so filling it moves nothing
+              and covers none of the lines above. */}
+          <p className="note pfut__old" data-testid="phone-stale" aria-live="polite">
+            {old}
+          </p>
+          <div className="pfut__chart" data-stale={view.stale}>
+            <ForecastChart points={points} view="spendable" axis={axis} unit="real" theme={chartTheme} emptyMessage={null} phone={{ retirementAge: last!.plan.retirementAge }} />
+          </div>
         </div>
       ) : null}
 
@@ -318,9 +321,7 @@ function assetText(asset: AssetDraft, tickerOf: (id: string) => string, taxed: b
         : asset.ratePct === null
           ? '고정 수익률 비어 있음'
           : `고정 연 ${asset.ratePct}%`
-  // With tax counted, what was paid for an investment decides what a sale owes.
-  const paidFor = taxed ? ` · 취득원가 ${asset.costBasisKrw === null ? '지금 금액과 같음' : compactAmount(asset.costBasisKrw, 'KRW')}` : ''
-  if (asset.kind !== 'pension') return `${amount} · ${grows}${paidFor}`
+  if (asset.kind !== 'pension') return [amount, grows, paidForText(asset, taxed)].filter(Boolean).join(' · ')
   const opens = asset.accessAge === null ? '받는 나이 비어 있음' : `${asset.accessAge}세부터`
   const paid = asset.contributionKrw ? `월 ${compactAmount(asset.contributionKrw, 'KRW')} 납입(${asset.contributionSource === 'employer' ? '회사' : '본인'}, ${growthText(asset.contributionGrowthPct)})` : '납입 없음'
   return `${amount} · ${grows} · ${opens} · ${paid}`

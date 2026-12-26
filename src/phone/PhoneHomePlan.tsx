@@ -16,12 +16,15 @@ export const sellsOnlyOf = (plan: Plan): Plan['alternatives'][number] | undefine
 /** The one time in force every leg has, said once under the list instead of on each row. */
 export const sharedTif = (plan: Plan): string | null => (plan.legs.every((leg) => leg.timeInForce === plan.legs[0]?.timeInForce) ? (plan.legs[0]?.timeInForce ?? null) : null)
 
+/** After the cutoff an order is bound to no plan (docs/CONTRACT.md §8.10). The cutoff itself, and a time that cannot be read, count as passed. */
+export const cutoffPassed = (plan: Plan, now: Date): boolean => !(now.getTime() < Date.parse(plan.cutoffAt))
+
 /**
- * Whether the words that say to place this plan's orders may be shown: the plan is still open, nothing is halted and what
- * is shown was read. The card and the sheet ask this one place; while a read is running both keep the words held back
- * (`held`) instead, so that nothing jumps on every return.
+ * Whether the words that say to place this plan's orders may be shown: the plan is still open and its cutoff ahead,
+ * nothing is halted and what is shown was read. The card and the sheet ask this one place; while a read is running both
+ * keep the words held back (`held`) instead, so that nothing jumps on every return.
  */
-export const mayPlaceOrders = (plan: Plan, halted: boolean, doubt: boolean): boolean => plan.state === 'PROPOSED' && !halted && !doubt
+export const mayPlaceOrders = (plan: Plan, halted: boolean, doubt: boolean, now: Date): boolean => plan.state === 'PROPOSED' && !halted && !doubt && !cutoffPassed(plan, now)
 
 export function LegRows({ plan, tifInSheet }: { plan: Plan; tifInSheet?: boolean }) {
   return (
@@ -112,6 +115,8 @@ interface SheetProps {
   doubt: boolean
   /** The status or the plan is being read again. */
   held: boolean
+  /** The time the home was drawn at, which the card goes by too. */
+  now: Date
   skipping: Skipping
 }
 
@@ -146,7 +151,7 @@ function SkipError({ message }: { message: string }) {
   )
 }
 
-function PlanDetails({ open, plan, halted, doubt, held, skipping }: SheetProps & { plan: Plan }) {
+function PlanDetails({ open, plan, halted, doubt, held, now, skipping }: SheetProps & { plan: Plan }) {
   // The confirmation belongs to the plan it was opened for (#151); closing the sheet drops it too.
   const [confirmFor, setConfirmFor] = useState<string | null>(null)
   const box = useRef<HTMLDivElement>(null)
@@ -155,7 +160,7 @@ function PlanDetails({ open, plan, halted, doubt, held, skipping }: SheetProps &
   const skippable = plan.state === 'PROPOSED' && !halted
   // The steps to place it by hand are for a plan that is still open and known to be: a matched, ended or halted plan's
   // orders could be placed a second time or against the halt (docs/CONTRACT.md §8.10 H3).
-  const mayPlace = mayPlaceOrders(plan, halted, doubt)
+  const mayPlace = mayPlaceOrders(plan, halted, doubt, now)
   const sellsOnly = sellsOnlyOf(plan)
   const onCard = plan.state === 'PROPOSED' || plan.state === 'EXECUTING'
   // 「검토 대기」 only names a step inside the app, so it goes last. Any other state says what became of the plan.
@@ -190,6 +195,10 @@ function PlanDetails({ open, plan, halted, doubt, held, skipping }: SheetProps &
       ) : doubt ? (
         <p className="phome__ref" data-testid="plan-reference">
           다시 읽지 못했습니다. 마지막으로 읽은 계획이니 다시 읽기 전에는 내지 마세요.
+        </p>
+      ) : plan.state === 'PROPOSED' && cutoffPassed(plan, now) ? (
+        <p className="phome__ref" data-testid="plan-reference">
+          컷오프가 지났습니다. 지금 내지 마세요.
         </p>
       ) : held && mayPlace ? (
         <p className="phome__ref" data-testid="plan-reference">

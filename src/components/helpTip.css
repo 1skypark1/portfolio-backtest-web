@@ -130,7 +130,7 @@
   align-self: flex-end;
 }
 
-@container app (max-width: 767px) {
+:where(.app[data-phone='true']) {
   .tip {
     position: static;
   }

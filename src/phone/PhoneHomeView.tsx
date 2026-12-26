@@ -18,7 +18,7 @@ import { CardList, CardRow } from './CardList'
 import { focusIfLost } from '../components/focus'
 import { deadlineText, readText, roundWhole } from './homeText'
 import { PhoneHomeCurve } from './PhoneHomeCurve'
-import { LegRows, PlanSheet, ShortNote, mayPlaceOrders } from './PhoneHomePlan'
+import { LegRows, PlanSheet, ShortNote, cutoffPassed, mayPlaceOrders } from './PhoneHomePlan'
 import { Sheet } from '../components/Sheet'
 import './home.css'
 
@@ -57,12 +57,21 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
   const [planOpen, setPlanOpen] = useState(false)
   const [symbol, setSymbol] = useState<string | null>(null)
   const [totalOpen, setTotalOpen] = useState(false)
-  // The card says 「오늘」 and 「내일」, and the read time leaves today's date out: a screen left open past midnight has to say both again.
+  // The card says 「오늘」 and 「내일」 and stops saying to place orders at the cutoff, and the read time leaves today's date
+  // out: a screen left open has to say all of it again. On the whole minute, so that a cutoff is not said up to a minute late.
   const [, setMinute] = useState(0)
   useEffect(() => {
-    const clock = window.setInterval(() => setMinute((m) => m + 1), 60_000)
-    return () => window.clearInterval(clock)
+    let clock = 0
+    const wait = (): void => {
+      clock = window.setTimeout(() => {
+        setMinute((m) => m + 1)
+        wait()
+      }, 60_000 - (Date.now() % 60_000))
+    }
+    wait()
+    return () => window.clearTimeout(clock)
   }, [])
+  const now = new Date()
   const data = account.status === 'ready' ? account.data : null
   const current = plan.status === 'ready' ? plan.data : null
   const healthy = ledgerOk(status)
@@ -168,7 +177,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
         </div>
       )}
 
-      <StateCard status={status} account={data} plan={plan} reload={reload.plan} unread={unread} held={held} onRetry={onRetry} skipError={planOpen ? '' : skipError} onOpenPlan={() => setPlanOpen(true)} />
+      <StateCard now={now} status={status} account={data} plan={plan} reload={reload.plan} unread={unread} held={held} onRetry={onRetry} skipError={planOpen ? '' : skipError} onOpenPlan={() => setPlanOpen(true)} />
 
       {status.targetPending ? (
         <button type="button" className="phome__notice" data-testid="home-target-pending" onClick={onOpenTarget}>
@@ -250,7 +259,7 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
           </dl>
         ) : null}
       </Sheet>
-      <PlanSheet open={planOpen} onClose={closePlan} plan={current} halted={status.halted} doubt={doubt} held={held} skipping={{ busy: skipBusy, error: skipError, run: skip }} />
+      <PlanSheet open={planOpen} onClose={closePlan} plan={current} halted={status.halted} doubt={doubt} held={held} now={now} skipping={{ busy: skipBusy, error: skipError, run: skip }} />
       <Sheet open={symbol !== null} onClose={closePosition} title={symbol ?? ''} testId="position-sheet">
         {symbol === null ? null : position ? (
           <PositionDetails position={position} readAt={old ? (data?.asOf ?? null) : undefined} />
@@ -338,11 +347,12 @@ interface StateProps {
   onRetry?(): void
   /** A skip that failed after its sheet was closed. */
   skipError: string
+  now: Date
   onOpenPlan(): void
 }
 
 /** The card that says what there is to do. A halt is inverted ink, never red (red means a rising price). */
-function StateCard({ status, account, plan, reload, unread, held, onRetry, skipError, onOpenPlan }: StateProps) {
+function StateCard({ status, account, plan, reload, unread, held, onRetry, skipError, now, onOpenPlan }: StateProps) {
   const current = plan.status === 'ready' ? plan.data : null
   const state = homeState(status, plan.status === 'ready' ? plan.data : undefined)
   // A status or a plan that was not read again cannot say what there is to do. A halt that was read stays said.
@@ -352,8 +362,13 @@ function StateCard({ status, account, plan, reload, unread, held, onRetry, skipE
   const orders = current && (current.state === 'PROPOSED' || current.state === 'EXECUTING') ? current : null
   // Words that say to place the plan's orders. While it is read again they are held back where they stand (`held`), so
   // the card does not jump on every return.
-  const mayPlace = orders !== null && mayPlaceOrders(orders, status.halted, doubt)
-  const due = orders?.state === 'PROPOSED' ? `${deadlineText(orders.cutoffAt)}까지` : ''
+  const mayPlace = orders !== null && mayPlaceOrders(orders, status.halted, doubt, now)
+  let due = ''
+  if (orders?.state === 'PROPOSED') {
+    const at = deadlineText(orders.cutoffAt, now)
+    if (!cutoffPassed(orders, now)) due = `${at}까지`
+    else due = Number.isNaN(Date.parse(orders.cutoffAt)) ? '컷오프 지남' : `컷오프 지남 · ${at}`
+  }
   const inside =
     account !== null && !unread.account && account.positions.some((p) => p.band !== 'untracked') && account.positions.every((p) => p.band === 'inside' || p.band === 'untracked')
 

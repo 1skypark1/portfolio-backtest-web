@@ -631,3 +631,67 @@ test('warns on the first screen that a fixed rate has no ups and downs', async (
   await open(page)
   await expect(page.getByTestId('phone-fixed')).toContainText('오르내림이 없어')
 })
+
+/** How many pixels of the chart are exactly this colour. */
+const inked = (page: Page, rgb: readonly number[]) =>
+  page
+    .getByTestId('forecast')
+    .locator('.pfut__chart canvas')
+    .evaluateAll((canvases, [r, g, b]) => {
+      let found = 0
+      for (const canvas of canvases as HTMLCanvasElement[]) {
+        const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
+        for (let i = 0; i < data.length; i += 4) if (data[i + 3]! > 200 && Math.abs(data[i]! - r!) < 4 && Math.abs(data[i + 1]! - g!) < 4 && Math.abs(data[i + 2]! - b!) < 4) found++
+      }
+      return found
+    }, rgb)
+
+for (const [colorScheme, phone, wide] of [['light', [0xb8, 0x43, 0x00], [0x8f, 0x62, 0x00]], ['dark', [0xff, 0xb3, 0x40], [0xf0, 0xb4, 0x3a]]] as const) {
+  test(`draws the retirement line in the phone's own colour from the first paint, and after widening and back, in ${colorScheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme })
+    await gateway(page)
+    await open(page)
+    await expect.poll(() => inked(page, phone)).toBeGreaterThan(20)
+    expect(await inked(page, wide)).toBe(0)
+    await page.setViewportSize({ width: 1024, height: 844 })
+    await expect(page.locator('.pfut__chart')).toHaveCount(0)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await settled(page)
+    await expect.poll(() => inked(page, phone)).toBeGreaterThan(20)
+    expect(await inked(page, wide)).toBe(0)
+  })
+}
+
+/** The lines of text under the figures that the old-result line would lie over. */
+const covered = (page: Page) =>
+  page.getByTestId('phone-stale').evaluate((old) => {
+    const words = (el: Element): DOMRect[] => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return [...range.getClientRects()]
+    }
+    const mine = words(old)
+    return [...document.querySelectorAll('.pfut__scroll :is(p, li, dt, dd, button, b)')]
+      .filter((el) => el !== old && !old.contains(el) && !el.contains(old))
+      .filter((el) => words(el).some((a) => mine.some((b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1)))
+      .map((el) => el.textContent!.trim().slice(0, 30))
+  })
+
+for (const [name, width, size] of [['at 320', 320, '100%'], ['with doubled text', 390, '200%']] as const) {
+  test(`says that the figures are old without covering anything or moving the age buttons, ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    // A month other than this one, so that the line about it stands right under the figures.
+    await gateway(page, { ...PLAN, asOf: '2000-01' })
+    await page.goto('/#/forecast')
+    await page.addStyleTag({ content: `html { font-size: ${size} }` })
+    await settled(page)
+    const up = page.getByTestId('phone-age-up')
+    await up.scrollIntoViewIfNeeded()
+    const before = (await up.boundingBox())!
+    await up.click()
+    await expect(page.getByTestId('phone-stale')).not.toHaveText('', { timeout: 10_000 })
+    expect(await covered(page)).toEqual([])
+    const during = (await up.boundingBox())!
+    expect(during.y).toBeCloseTo(before.y, 0)
+  })
+}

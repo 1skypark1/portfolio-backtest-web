@@ -1,7 +1,7 @@
 // The phone's home in each of its states, rendered from answers given by hand (the gateway's examples shapes).
 
 import { renderToString } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GatewayError, httpGateway, type Account, type Plan, type Status } from '../api/gateway'
 import type { Resource } from '../features/account/useResource'
 import { PhoneHomeView } from './PhoneHomeView'
@@ -66,6 +66,10 @@ function home(over: { status?: Partial<Status>; account?: Resource<Account>; pla
 const card = (html: string): string => html.slice(html.indexOf('data-testid="home-status"'), html.indexOf('</section>'))
 
 describe('the phone home', () => {
+  // Before the example plan's cutoff; what a passed one says is e2e/phone-cutoff.spec.ts's.
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'], now: new Date('2000-01-03T16:00:00.000Z') }))
+  afterEach(() => void vi.useRealTimers())
+
   it('is quiet on a day with nothing to do', () => {
     const html = home()
     expect(card(html)).toContain('할 일 없음')
@@ -79,7 +83,7 @@ describe('the phone home', () => {
   it('puts the orders on the card, with the deadline and that the app places none', () => {
     const page = home({ plan: ready(plan) })
     const html = card(page)
-    for (const text of ['주문 1건', '매수', 'AAA', '지정가 </span>$10.00', '3주', '이 앱은 주문을 내지 않습니다. ', '2000년 1월 4일 05:50까지']) expect(html.replaceAll('<span>', '')).toContain(text)
+    for (const text of ['주문 1건', '매수', 'AAA', '지정가 </span>$10.00', '3주', '이 앱은 주문을 내지 않습니다. ', '오늘 05:50까지']) expect(html.replaceAll('<span>', '')).toContain(text)
     // The order type and the exact deadline in Korea are the sheet's.
     expect(html).not.toContain('CLS')
     for (const text of ['주문 방식: 종가 지정가(CLS)', '01/04 05:50', '(한국 시간)']) expect(page).toContain(text)

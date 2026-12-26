@@ -1,10 +1,11 @@
 // The WCAG contrast of every piece of text under `selector` against the background it is drawn on. Opaque colours only:
-// a translucent background is mixed over what is behind it.
+// a translucent background is mixed over what is behind it. `large` is the floor for large text (24px, or 18.66px bold),
+// which WCAG sets at 3; it is the same as `min` unless a caller asks for it.
 
 import type { Page } from '@playwright/test'
 
-export async function faintText(page: Page, selector: string, min = 4.5): Promise<string[]> {
-  return page.locator(selector).evaluate((root, min) => {
+export async function faintText(page: Page, selector: string, min = 4.5, large = min): Promise<string[]> {
+  return page.locator(selector).evaluate((root, [min, large]) => {
     const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
     const rgba = (css: string): number[] => {
       canvas.clearRect(0, 0, 1, 1)
@@ -27,12 +28,15 @@ export async function faintText(page: Page, selector: string, min = 4.5): Promis
     for (const el of [root, ...root.querySelectorAll('*')]) {
       const text = [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent!.trim()).join('')
       const style = getComputedStyle(el)
-      if (!text || style.visibility === 'hidden' || el.closest('.visually-hidden, svg')) continue
+      // Text that is not drawn has no contrast: a closed sheet, a hidden tab, or a name kept only for a screen reader.
+      if (!text || style.visibility === 'hidden' || style.fontSize === '0px' || el.getClientRects().length === 0 || el.closest('.visually-hidden, svg')) continue
       const bg = behind(el)
       const [a, b] = [luminance(over(rgba(style.color), bg)), luminance(bg)]
       const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
-      if (ratio < min) found.push(`${text.slice(0, 30)} ${ratio.toFixed(2)}`)
+      const size = parseFloat(style.fontSize)
+      const floor = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700) ? large! : min!
+      if (ratio < floor) found.push(`${text.slice(0, 30)} ${ratio.toFixed(2)}`)
     }
     return found
-  }, min)
+  }, [min, large])
 }

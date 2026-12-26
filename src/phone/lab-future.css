@@ -32,7 +32,7 @@
 }
 
 /* What is dimmed is the old figures, not the line that says they are old. */
-.pfut__figures[data-stale="true"] > :not(.pfut__old),
+.pfut__figures[data-stale="true"] > *,
 .pfut__chart[data-stale="true"] {
   opacity: 0.55;
 }
@@ -112,11 +112,15 @@
   min-width: 0;
 }
 
-/* Its place is always there and takes none of the column: it stands over the empty top corner of the chart, so
-   filling it moves nothing. */
+.pfut__plot {
+  position: relative;
+  min-width: 0;
+}
+
+/* It takes none of the column: it stands over the empty top corner of the chart. */
 .pfut__scroll .pfut__old {
   position: absolute;
-  top: 100%;
+  top: 0;
   right: 4px;
   z-index: 1;
   min-height: 1lh;

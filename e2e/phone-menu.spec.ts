@@ -464,6 +464,8 @@ test('a cancel that was accepted while the status cannot be read says so', async
 
 for (const width of [320, 390, 402]) {
   test(`what a reread and a failed one on the log add does not overflow sideways at ${width}`, async ({ page }) => {
+    // Before the example plan's cutoff, so that its sheet is one that could still be placed.
+    await page.clock.setFixedTime(new Date('2000-01-03T16:00:00.000Z'))
     await page.setViewportSize({ width, height: 844 })
     const gw = freshGateway()
     gw.plan.plan.funded = false

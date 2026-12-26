@@ -3,7 +3,7 @@
 import { isPristine } from '../features/forecast/planDocument'
 import { FIELD_LABEL, HOME_KINDS, type StayDraft } from '../features/forecast/housingModel'
 import { compactAmount } from '../lib/format'
-import { TAX_FIELDS, appliesAtAnotherAge, neverApplies, type BoundDraft, type FlowDraft, type ForecastForm, type TaxDraft } from '../features/forecast/planModel'
+import { TAX_FIELDS, appliesAtAnotherAge, neverApplies, type AssetDraft, type BoundDraft, type FlowDraft, type ForecastForm, type TaxDraft } from '../features/forecast/planModel'
 import type { SyncState } from '../features/forecast/planSync'
 import { saveStatus } from '../features/forecast/saveText'
 
@@ -90,4 +90,10 @@ export function stayWords(stay: StayDraft, first: boolean): string {
 export function taxWords(tax: TaxDraft): string {
   if (!tax.on) return '계산하지 않음'
   return ['계산함(추정)', ...TAX_FIELDS.map(([key, label]) => `${label} ${key === 'deductionKrw' ? won(tax[key]) : pct(tax[key])}`)].join(' · ')
+}
+
+/** What was paid for an investment, said only where it is counted: a fixed rate is after tax and pays none. */
+export function paidForText(asset: AssetDraft, taxed: boolean): string {
+  if (!taxed || asset.growthKind === 'fixed') return ''
+  return `취득가 합 ${asset.costBasisKrw === null ? '지금 금액과 같음' : compactAmount(asset.costBasisKrw, 'KRW')}`
 }

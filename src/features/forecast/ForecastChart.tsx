@@ -84,7 +84,7 @@ export const ForecastChart = memo(function ForecastChart({ points, view, axis, u
             lineStyle: { color: theme.text, width: 2.6 },
             itemStyle: { color: theme.text },
             markLine: points.some((p) => p.label === retireAt)
-              ? { silent: true, symbol: 'none', animation: false, data: [{ xAxis: retireAt }], lineStyle: { color: theme.warning, width: 1.8, type: 'solid' }, label: { formatter: retireAt, position: 'end', color: theme.warning, fontSize: 13 } }
+              ? { silent: true, symbol: 'none', animation: false, data: [{ xAxis: retireAt }], lineStyle: { color: theme.phoneWarning, width: 1.8, type: 'solid' }, label: { formatter: retireAt, position: 'end', color: theme.phoneWarning, fontSize: 13 } }
               : undefined,
           },
           { id: 'p5', name: BAND_LABEL.p5, type: 'line', symbol: 'none', data: low, lineStyle: { color: theme.textMuted, width: 2, type: [2, 4] }, itemStyle: { color: theme.textMuted } },

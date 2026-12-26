@@ -62,6 +62,15 @@
     overflow: hidden;
   }
 
+  /* The inks of the page, for what stands on the halted card with a surface of its own. */
+  .phome {
+    --box-ink-2: var(--ink-2);
+    --box-ink-3: var(--ink-3);
+    --box-warning: var(--status-warning);
+    --box-up: var(--up);
+    --box-down: var(--down);
+  }
+
   /* A halt is inverted ink (red means a rising price). */
   .phome__state[data-state='halted'],
   .phome__state[data-state='halted'] .phome__head {
@@ -71,12 +80,22 @@
     --ink-3: var(--ink-2);
   }
 
-  /* The warning colour of the other theme reads on the inverted card. */
+  /* The warning and price colours of the other theme read on the inverted card. */
   .phome__state[data-state='halted'] {
     --status-warning: var(--inverse-warning);
+    --up: var(--inverse-up);
+    --down: var(--inverse-down);
   }
 
-  /* A box on the card keeps its own surface and ink, not the card's. */
+  /* A box on the card, the "?" explanation among them, keeps its own surface and inks, not the card's. */
+  .phome__state[data-state='halted'] :is(.acct-error, .acct-notice, .tip__pop) {
+    --ink-2: var(--box-ink-2);
+    --ink-3: var(--box-ink-3);
+    --status-warning: var(--box-warning);
+    --up: var(--box-up);
+    --down: var(--box-down);
+  }
+
   .phome__state[data-state='halted'] :is(.acct-error, .acct-notice) {
     background: var(--panel);
     color: var(--ink);
@@ -114,7 +133,7 @@
     outline-offset: -3px;
   }
 
-  .phome__state[data-state='halted'] :focus-visible {
+  .phome__state[data-state='halted'] :focus-visible:not(:is(.acct-error, .acct-notice, .tip__pop) *) {
     outline-color: var(--inverse-ink);
   }
 
@@ -165,17 +184,6 @@
 
   .phome__halt {
     border-top: 1px solid color-mix(in srgb, var(--inverse-ink) 20%, transparent);
-  }
-
-  .phome__halt ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .phome__halt code {
-    background: none;
-    padding: 0;
   }
 
   .phome__unread p {

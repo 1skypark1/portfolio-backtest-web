@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { DataZone } from './dataZones'
-import { splitByRecord } from './phoneLines'
+import type { ChartTheme } from '../../lib/theme'
+import { dateToUtc } from './chartBase'
+import { chartIndices, type DataZone, type ZoomRange } from './dataZones'
+import { phoneTimeAxis, spanEdges, splitByRecord } from './phoneLines'
 
 const zone = (start: string, level: DataZone['level']): DataZone => ({ level, start, end: start, startIndex: 0, endIndex: 0, assets: [] })
 const dates = ['2000-01-01', '2000-01-02', '2000-01-03', '2000-01-04']
@@ -30,5 +32,50 @@ describe('splitByRecord', () => {
 
   it('keeps one real day between two replaced spans', () => {
     expect(steps([zone('2000-01-01', 'PROXY_ASSET'), zone('2000-01-02', 'ACTUAL_ETF'), zone('2000-01-03', 'PROXY_ASSET')])).toEqual(['solid', 'dashed', 'dashed'])
+  })
+})
+
+const day = (i: number): string => new Date(Date.UTC(2000, 0, 1) + i * 86_400_000).toISOString().slice(0, 10)
+
+describe('spanEdges', () => {
+  it('keeps a replaced span of a few days through the thinning', () => {
+    const dates = Array.from({ length: 6000 }, (_, i) => day(i))
+    const span = (startIndex: number, level: DataZone['level']): DataZone => ({ ...zone(day(startIndex), level), startIndex })
+    const zones = [span(0, 'ACTUAL_ETF'), span(3001, 'PROXY_ASSET'), span(3004, 'ACTUAL_ETF')]
+    const indices = chartIndices(dates.length, [new Float64Array(dates.length).fill(1)], { from: 0, to: dates.length - 1 }, spanEdges(zones))
+    expect(indices).toEqual(expect.arrayContaining([3000, 3001, 3003, 3004]))
+  })
+})
+
+describe('phoneTimeAxis', () => {
+  const theme = { axisText: '#000' } as ChartTheme
+  const days = (first: string, last: string): string[] => {
+    const out: string[] = []
+    for (let t = dateToUtc(first); t <= dateToUtc(last); t += 86_400_000) out.push(new Date(t).toISOString().slice(0, 10))
+    return out
+  }
+  const written = (first: string, last: string, range: ZoomRange | null = null): string[] => {
+    const { customValues, formatter } = phoneTimeAxis(theme, days(first, last), range).axisLabel
+    return customValues.map(formatter)
+  }
+
+  it('writes years when the three differ', () => {
+    expect(written('2000-01-01', '2020-01-01')).toEqual(['2000', '2009', '2020'])
+  })
+
+  it('writes months rather than the same year twice', () => {
+    expect(written('2019-03-01', '2020-03-01')).toEqual(['2019.03', '2019.08', '2020.03'])
+  })
+
+  it('writes days when the months would repeat', () => {
+    expect(written('2019-03-04', '2019-03-20')).toEqual(['2019.03.04', '2019.03.12', '2019.03.20'])
+  })
+
+  it('puts the first and last words where the zoom starts and ends, not on a day before it', () => {
+    const dates = days('2000-01-01', '2000-12-31')
+    const [t0, t1] = [dateToUtc(dates[0]!), dateToUtc(dates.at(-1)!)]
+    const { customValues } = phoneTimeAxis(theme, dates, { start: 10.3, end: 60.7 }).axisLabel
+    expect(customValues[0]).toBeGreaterThanOrEqual(t0 + (t1 - t0) * 0.103 - 1)
+    expect(customValues[2]).toBeLessThanOrEqual(t0 + (t1 - t0) * 0.607 + 1)
   })
 })

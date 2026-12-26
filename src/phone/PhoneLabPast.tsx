@@ -331,7 +331,8 @@ function Mix({ draft }: { draft: PortfolioDraft }): ReactNode {
 /** What a press is meant for: a control does its own thing, the chart is read, and a sheet or a "?" is its own place. */
 const NOT_OUTSIDE = 'button, a, input, select, textarea, label, summary, dialog, .tip, .plab__chart'
 
-/** A press on the screen around a panel that is not a modal closes it. A drag, even one that ends outside, does not. */
+/** A press on the screen around a panel that is not a modal closes it, a mouse drag from there to there included. A drag from
+ *  the panel or the chart does not. */
 function useCloseOnOutsidePress(panel: RefObject<HTMLElement | null>, onClose: () => void): void {
   const close = useRef(onClose)
   close.current = onClose

@@ -5,6 +5,22 @@
  * Text is in rem, so a reader's larger text still scales it.
  */
 
+/* A chart reads its colours on its first paint, before the app has said it is a phone, so the colour of a phone's mark is
+   defined at every width; only the phone's own rules and marks use it. */
+:root {
+  --phone-warning: #b84300;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme='light'])) {
+    --phone-warning: #ffb340;
+  }
+}
+
+:root[data-theme='dark'] {
+  --phone-warning: #ffb340;
+}
+
 :root:has(.app[data-phone='true']) {
   --plate: #f2f2f7;
   --panel: #ffffff;
@@ -17,13 +33,17 @@
   --control: #ffffff;
   --inverse-ink: #ffffff;
   --inverse-warning: #ffb340;
+  --inverse-up: #ff6b64;
+  --inverse-down: #5ca8ff;
   --hover: rgba(0, 0, 0, 0.04);
   --up: #d70015;
   --down: #0058d0;
   --flat: #636368;
   --diverging-negative: #0058d0;
   --diverging-positive: #d70015;
-  --status-warning: #b84300;
+  --status-warning: var(--phone-warning);
+  /* The words on two of the data-level bars of the evidence sheet: the page's softer ink reads under 4.5 there. */
+  --level-backtested-ink: #000000;
   --status-warning-wash: #fff1dc;
   --status-good: #1f7a35;
   --good-fill: #34c759;
@@ -69,13 +89,15 @@
     --control: #2c2c2e;
     --inverse-ink: #000000;
     --inverse-warning: #b84300;
+    --inverse-up: #d70015;
+    --inverse-down: #0058d0;
+    --level-proxy-ink: #000000;
     --hover: rgba(255, 255, 255, 0.08);
     --up: #ff6b64;
     --down: #5ca8ff;
     --flat: #a1a1a8;
     --diverging-negative: #5ca8ff;
     --diverging-positive: #ff6b64;
-    --status-warning: #ffb340;
     --status-warning-wash: #33240c;
     --status-good: #3ddc64;
     --good-fill: #30d158;
@@ -103,13 +125,15 @@
   --control: #2c2c2e;
   --inverse-ink: #000000;
   --inverse-warning: #b84300;
+  --inverse-up: #d70015;
+  --inverse-down: #0058d0;
+  --level-proxy-ink: #000000;
   --hover: rgba(255, 255, 255, 0.08);
   --up: #ff6b64;
   --down: #5ca8ff;
   --flat: #a1a1a8;
   --diverging-negative: #5ca8ff;
   --diverging-positive: #ff6b64;
-  --status-warning: #ffb340;
   --status-warning-wash: #33240c;
   --status-good: #3ddc64;
   --good-fill: #30d158;

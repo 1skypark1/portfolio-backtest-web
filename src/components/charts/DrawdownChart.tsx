@@ -7,7 +7,7 @@ import type { EChartsOption, SeriesOption } from 'echarts'
 import { pct } from '../../lib/format'
 import { baseOption, crosshair, dateToUtc, timeAxisStyle, tooltipRows, utcToDate, valueAxisStyle, zoomControls } from './chartBase'
 import { ChartFrame, type ChartTable } from './ChartFrame'
-import { PHONE_GRID, phoneLine, phoneTimeAxis, phoneValueAxis, splitByRecord } from './phoneLines'
+import { PHONE_GRID, phoneLine, phoneTimeAxis, phoneValueAxis, spanEdges, splitByRecord } from './phoneLines'
 import { FULL_RANGE, zoneScope } from './chartZoneText'
 import { chartIndices, computeDataZones, drawdownFloor, indexOfDate, rangeToIndices, seriesLegend, uniqueNames, yearlyMinimum, zoneAt, ZONE_LABEL, zoneMarks, zonesForRuns } from './dataZones'
 import type { ChartProps } from './types'
@@ -41,7 +41,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
     const n = first.dates.length
     const troughs = visibleResults.map((r) => (r.metrics.mdd < 0 ? indexOfDate(r.dates, r.metrics.mddTroughDate) : -1))
     const view = rangeToIndices(first.dates, zoom.settled)
-    const indices = chartIndices(n, visibleResults.map((r) => r.drawdown), view, troughs.filter((i) => i >= 0))
+    const indices = chartIndices(n, visibleResults.map((r) => r.drawdown), view, [...troughs.filter((i) => i >= 0), ...(phone ? spanEdges(zones) : [])])
     const times = indices.map((i) => dateToUtc(first.dates[i]!))
     const marks = zoneMarks(zones, n, theme, { labels: !narrow, labelPosition: 'insideBottom' })
     const range = zoom.read()
@@ -69,7 +69,7 @@ export const DrawdownChart = memo(function DrawdownChart({ results, visibleResul
           return tooltipRows(date, rows, theme)
         },
       },
-      xAxis: phone ? phoneTimeAxis(theme, first.dates[view.from]!, first.dates[view.to]!) : {
+      xAxis: phone ? phoneTimeAxis(theme, first.dates, zoom.settled) : {
         type: 'time',
         ...timeAxisStyle(theme),
         axisLabel: { ...timeAxisStyle(theme).axisLabel, formatter: { year: '{yyyy}', month: '{yyyy}.{MM}', day: '{MM}.{dd}' } },

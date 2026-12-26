@@ -11,6 +11,10 @@ import { overflowOffenders } from './overflow'
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
 
+// The example plan's cutoff is 05:50 on 4 January 2000 in Korea: these days stand before it (e2e/phone-cutoff.spec.ts is
+// about what happens after). A test that is about another time sets its own.
+test.beforeEach(({ page }) => page.clock.setFixedTime(new Date('2000-01-03T16:00:00.000Z')))
+
 const PLAN = examples.plansCurrent.plan.planId as string
 const NEXT_PLAN = '00000000000000000000000009'
 
@@ -28,6 +32,37 @@ function quiet(): FakeGateway {
   gw.status = { ...gw.status, targetPending: null }
   return gw
 }
+/** The halted day with a sell beside a funded buy, so that both side colours are on the card. */
+function haltedWithBothSides(): FakeGateway {
+  const gw = freshGateway()
+  setHalted(gw)
+  gw.plan.plan.funded = true
+  gw.plan.plan.legs = [{ ...gw.plan.plan.legs[0], legNo: 1, symbol: 'BBB', side: 'SELL' }, { ...gw.plan.plan.legs[0], legNo: 2 }]
+  return gw
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`the halted card and its "?" can be read, in ${colorScheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme })
+    await open(page, haltedWithBothSides())
+    const card = page.getByTestId('home-status')
+    await expect(card.getByTestId('leg-row')).toHaveCount(2)
+    expect(await faintText(page, '[data-testid="home-status"]')).toEqual([])
+
+    await card.getByRole('button', { name: '정지 사유 코드 설명' }).click()
+    const box = card.getByRole('dialog', { name: '정지 사유 코드' })
+    expect(await faintText(page, '.tip__pop')).toEqual([])
+    // The ring round 닫기 is seen against the box it stands on.
+    const close = box.getByRole('button', { name: '닫기' })
+    await close.focus()
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Tab')
+    await expect(close).toBeFocused()
+    const [ring, ground] = await close.evaluate((el) => [getComputedStyle(el).outlineColor, getComputedStyle(el.closest('.tip__pop')!).backgroundColor])
+    expect(ring).not.toBe(ground)
+  })
+}
+
 /** The deadline as the card writes it: today, tomorrow or a date in Korea. */
 const DEADLINE = /(오늘|내일|\d+월 \d+일) \d\d:\d\d까지/
 
