@@ -135,7 +135,12 @@ export interface AsOfMix {
   /** The other dates and how many assets stand on each, newest first. */
   others: { date: string; count: number }[]
   otherCount: number
+  /** 원/달러 behind the latest 기준일: `review` when it also carries 확인 필요, `late` otherwise; null when it is not behind. */
+  usdkrwBehind: 'late' | 'review' | null
 }
+
+/** The 원/달러 limit the help text names: `staleAfterTradingDays` of USDKRW in data/registry/market.json (a test holds the two together). */
+export const USDKRW_STALE_DAYS = 7
 
 /** 기준일 differs by asset (trading hours, holidays, weekly sources): the latest one and who is behind it. */
 export function asOfMix(rows: readonly MarketRow[]): AsOfMix {
@@ -144,5 +149,7 @@ export function asOfMix(rows: readonly MarketRow[]): AsOfMix {
   const counts = new Map<string, number>()
   for (const row of rows) if (row.asOf !== null && row.asOf !== latest) counts.set(row.asOf, (counts.get(row.asOf) ?? 0) + 1)
   const others = [...counts].map(([date, count]) => ({ date, count })).sort((a, b) => (a.date < b.date ? 1 : -1))
-  return { latest, others, otherCount: others.reduce((sum, o) => sum + o.count, 0) }
+  const krw = rows.find((row) => row.id === 'USDKRW')
+  const usdkrwBehind = !krw || krw.asOf === null || krw.asOf === latest ? null : krw.check.state === 'needsReview' ? 'review' : 'late'
+  return { latest, others, otherCount: others.reduce((sum, o) => sum + o.count, 0), usdkrwBehind }
 }
