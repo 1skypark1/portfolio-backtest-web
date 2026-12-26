@@ -296,6 +296,9 @@ async fn a_refused_resume_lifts_nothing_after_a_kill() {
     for (case, fault) in FAULTS {
         let h = halted().await;
         write_failed(resume_with(&h, &LIFTED, Some(fault)).await);
+        // only a start finds the frame that SQLite rolled back
+        let landed = usize::from(case != "frame left");
+        assert_eq!(h.count("RESUME"), landed, "{case}");
         assert_halted(&h, case);
 
         let h = h.kill();
