@@ -26,6 +26,8 @@ export interface ChartProps {
   compact?: boolean
   /** The phone's look: a bare line, dashed where it is not a real product return (phoneLines.ts). */
   phone?: boolean
+  /** The padding (both sides together) of a card around a phone chart. */
+  padding?: number
   /** The phone's line beside 「그래프 자세히」. */
   aside?: ReactNode
 }

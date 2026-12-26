@@ -35,16 +35,27 @@ const MAX_PLAINTEXT: usize = RECORD_SIZE as usize - 16 - 1;
 pub enum Kind {
     PlanReady,
     Attention,
+    /// The keeper could not start the service (sent by `pbl-gateway --notify`, outside the ledger).
+    ServiceDown,
+    /// The service is up again after a long outage (the same way).
+    ServiceBack,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 2] = [Kind::PlanReady, Kind::Attention];
+    pub const ALL: [Kind; 4] = [
+        Kind::PlanReady,
+        Kind::Attention,
+        Kind::ServiceDown,
+        Kind::ServiceBack,
+    ];
 
     /// The `k` value, also the key of `NOTIFY_SENT{k}`.
     pub fn key(self) -> &'static str {
         match self {
             Kind::PlanReady => "plan_ready",
             Kind::Attention => "attention",
+            Kind::ServiceDown => "service_down",
+            Kind::ServiceBack => "service_back",
         }
     }
 }
@@ -58,6 +69,13 @@ pub fn payload(kind: Kind) -> &'static [u8] {
         }
         Kind::Attention => {
             r#"{"k":"attention","t":"확인할 일이 있습니다","u":"/#/home"}"#.as_bytes()
+        }
+        Kind::ServiceDown => {
+            r#"{"k":"service_down","t":"서비스가 꺼져 있습니다","u":"/#/home"}"#.as_bytes()
+        }
+        Kind::ServiceBack => {
+            r#"{"k":"service_back","t":"서비스가 꺼졌다가 다시 켜졌습니다","u":"/#/home"}"#
+                .as_bytes()
         }
     }
 }
@@ -474,6 +492,17 @@ mod tests {
             payload(Kind::Attention),
             "{\"k\":\"attention\",\"t\":\"확인할 일이 있습니다\",\"u\":\"/#/home\"}".as_bytes()
         );
+        assert_eq!(
+            payload(Kind::ServiceDown),
+            "{\"k\":\"service_down\",\"t\":\"서비스가 꺼져 있습니다\",\"u\":\"/#/home\"}"
+                .as_bytes()
+        );
+        assert_eq!(
+            payload(Kind::ServiceBack),
+            "{\"k\":\"service_back\",\"t\":\"서비스가 꺼졌다가 다시 켜졌습니다\",\"u\":\"/#/home\"}"
+                .as_bytes()
+        );
+        assert_eq!(Kind::ALL.len(), 4);
     }
 
     #[test]

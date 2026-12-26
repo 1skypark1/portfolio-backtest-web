@@ -1,6 +1,7 @@
 // Shared UI pieces for the growth and drawdown charts: zoom state with period shortcuts, the zone list under the chart,
 // and a narrow-screen flag. The pure logic lives in dataZones.ts.
 
+import { Day } from '../Day'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { dateToUtc } from './chartBase'
 import { allActual, isZoomed, PERIOD_SHORTCUTS, parseZoomEvent, replacedSummary, resolveShortcut, retainZoomRange, ZONE_OPACITY, zoneRows, zonesForRuns, type DataZone, type ReplacedSummary, type ZoomRange } from './dataZones'
@@ -174,7 +175,7 @@ export function ZoneNote({ zones, scope, nameOf, theme, dashed }: ZoneNoteProps)
                 <span style={{ position: 'absolute', inset: 0, background: theme.neutral, opacity: ZONE_OPACITY[row.level] }} />
               </span>
               <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-                {row.start} ~ {row.end}
+                <Day day={row.start} /> ~ <Day day={row.end} />
                 <strong style={{ marginLeft: 6 }}>{row.label}</strong>
                 {row.details.length > 0 ? <span style={{ color: 'var(--ink-3)' }}> · {row.details.join(', ')}</span> : null}
               </span>
