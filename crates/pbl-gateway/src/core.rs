@@ -3,6 +3,7 @@
 //! in-memory view, so the view never gets ahead of the chain. The one exception is [`Core::flush_system_halts`], which
 //! writes the pending memory halts itself because a refusal there must not raise a new one.
 
+use crate::held_halts::{Found, HeldHalts};
 use crate::nytime;
 use crate::view::LedgerView;
 use pbl_account::code::Code;
@@ -54,8 +55,12 @@ pub struct Core {
     pub view: LedgerView,
     /// Halt codes raised while the ledger could not take the event (write failure, clock skew), and the halt of a failed read that
     /// it refused ([`Core::hold_back_halts`]). They count as a halt in every gate until [`Core::flush_system_halts`] manages to
-    /// commit them (H1 needs the ledger to remember).
+    /// commit them (H1 needs the ledger to remember). Until then `held` remembers them for the next start.
     memory_halts: BTreeSet<Code>,
+    /// Halt codes in force in the ledger whose write reported a failure, or that a restart found in the file as well. The ledger
+    /// may still lose that event (L3), so they stay in the file until a later write succeeds. They are no halt of their own.
+    unsettled: BTreeSet<Code>,
+    held: HeldHalts,
     anchor_lag: u64,
     /// The events after the anchor all carry one `ts`, the shape of one batch, so a lag above one is taken as the crash between
     /// a batch's commit and its anchor write (DA7). A heuristic: several commits of one check share their `now`, so a tail of
@@ -64,7 +69,8 @@ pub struct Core {
 }
 
 impl Core {
-    /// Opens an existing ledger (L8: never creates), verifies chain and anchor (L5) and folds every event.
+    /// Opens an existing ledger (L8: never creates), verifies chain and anchor (L5) and folds every event. Halts that the last
+    /// process could not write are in force again (L3), in memory until [`Core::flush_system_halts`] writes them.
     pub fn open(dir: &Path) -> Result<Core, StartError> {
         let (ledger, report) = Ledger::open(dir)
             .map_err(|e| StartError::Ledger(ledger_error_code(&e), e.code().to_string()))?;
@@ -98,11 +104,17 @@ impl Core {
                     tail.len() as u64 == report.anchor_lag
                         && tail.iter().all(|e| e.ts == tail[0].ts)
                 });
+        let (held, found) = HeldHalts::open(dir);
+        let (unsettled, memory_halts) = halts_at_start(found)
+            .into_iter()
+            .partition(|c| view.halt_codes().contains(c));
         Ok(Core {
             dir: dir.to_path_buf(),
             ledger,
             view,
-            memory_halts: BTreeSet::new(),
+            memory_halts,
+            unsettled,
+            held,
             anchor_lag: report.anchor_lag,
             anchor_tail_is_one_commit,
         })
@@ -149,11 +161,13 @@ impl Core {
     /// halt.
     pub fn commit_all(&mut self, now: Millis, evs: &[Event]) -> Result<Vec<u64>, CommitError> {
         let (stored, result) = self.append_and_fold(now, evs)?;
-        result.map_err(|e| {
+        let result = result.map_err(|e| {
             let code = ledger_error_code(&e);
             self.raise_write_failure(code, stored);
             CommitError::Failed(code)
-        })
+        });
+        self.keep_held_halts();
+        result
     }
 
     /// Appends the list in one transaction and folds it if it is in the ledger. Returns whether it is, beside the ledger's answer:
@@ -181,6 +195,9 @@ impl Core {
         let result = self.ledger.append_all(now.0, &new);
         // One transaction: the ledger tip moved by the whole list or not at all.
         let stored = self.ledger.tip().0 == before + evs.len() as u64;
+        if result.is_ok() && !evs.is_empty() {
+            self.unsettled.clear(); // a write that succeeded covers those before it
+        }
         if stored {
             let at = Millis(self.ledger.tip_time_ms());
             for (i, ev) in evs.iter().enumerate() {
@@ -204,6 +221,14 @@ impl Core {
     /// lifted (L8, O10).
     pub fn hold_back_halts(&mut self, codes: &[Code]) {
         self.memory_halts.extend(codes);
+        self.keep_held_halts();
+    }
+
+    /// Makes the file say what the ledger does not surely have. Called after every change of that, and by each flush, so that a
+    /// file that could not be written or removed is tried again on every beat.
+    fn keep_held_halts(&mut self) {
+        let codes = self.memory_halts.union(&self.unsettled).copied().collect();
+        self.held.keep(&codes);
     }
 
     pub fn memory_halt_codes(&self) -> Vec<Code> {
@@ -229,7 +254,14 @@ impl Core {
     /// also when only the anchor of that write failed: they are not written again, and the failed anchor is a halt of its own
     /// unless the ledger has that one in force. Halts that the ledger refuses stay in memory for the next try.
     /// An anchor that is still behind is tried again first, also when no halt is held back: then no other write may come for long.
+    /// The file of the held halts follows last, so a death in between halts once more and never less.
     pub fn flush_system_halts(&mut self, now: Millis) -> bool {
+        let written = self.write_memory_halts(now);
+        self.keep_held_halts();
+        written
+    }
+
+    fn write_memory_halts(&mut self, now: Millis) -> bool {
         // a failure adds nothing: the write that left the anchor behind has raised its halt
         let _ = self.ledger.retry_anchor();
         let pending: Vec<Code> = self.memory_halts.iter().copied().collect();
@@ -244,10 +276,9 @@ impl Core {
         let Ok((true, result)) = self.append_and_fold(now, std::slice::from_ref(&ev)) else {
             return false;
         };
-        for c in pending {
-            self.memory_halts.remove(&c);
-        }
+        self.memory_halts.clear();
         if let Err(e) = result {
+            self.unsettled.extend(pending);
             self.raise_write_failure(ledger_error_code(&e), true);
         }
         true
@@ -282,6 +313,24 @@ impl Core {
 
     pub fn ny_today(&self, now: Millis) -> pbl_account::time::TradingDate {
         nytime::ny_date(now)
+    }
+}
+
+/// The halts a start takes from the file. A damaged file may have held any halt, and the one it stands for has to be one that a
+/// resume lifts: a write that failed (`LEDGER_WRITE_FAILED`) is what is known. The same goes for a ledger that failed its
+/// verification in the last process: this start has just verified the chain and the anchor (L5), and a halt that only
+/// `ledger init --recover` lifts would make the owner archive a ledger that is whole.
+fn halts_at_start(found: Found) -> BTreeSet<Code> {
+    match found {
+        Found::Nothing => BTreeSet::new(),
+        Found::Damaged => BTreeSet::from([Code::LedgerWriteFailed]),
+        Found::Codes(codes) => codes
+            .into_iter()
+            .map(|c| match c {
+                Code::LedgerChainBroken | Code::LedgerAnchorMismatch => Code::LedgerWriteFailed,
+                c => c,
+            })
+            .collect(),
     }
 }
 
