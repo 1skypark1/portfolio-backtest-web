@@ -330,7 +330,7 @@ test('tries again without a gateway', async ({ page }) => {
     await new Promise<void>((done) => (answer = done))
     await route.fallback()
   })
-  await none.getByRole('button', { name: '다시 확인' }).click()
+  await none.getByRole('button', { name: '다시 시도' }).click()
   await expect(none.getByRole('status')).toBeFocused()
   await expect(none).toContainText('확인하는 중입니다.')
   answer()

@@ -397,6 +397,7 @@
   border-radius: var(--r-card);
   background: var(--status-warning-wash);
   box-shadow: none;
+  font-size: var(--text-sm);
 }
 
 .app[data-phone='true'] .view__pane > .missing .missing__plate--unreached .missing__title {

@@ -2,7 +2,7 @@
 // synthetic data only.
 
 import type { Page, Route } from '@playwright/test'
-import { callsTo, freshGateway, useGateway, type FakeGateway } from './fixtures/account/gateway'
+import { callsTo, freshGateway, useGateway, withSell, type FakeGateway } from './fixtures/account/gateway'
 import { setHalted } from './fixtures/account/halted'
 import { expect, test } from './fixtures'
 
@@ -183,6 +183,50 @@ test.describe('on a phone', () => {
       expect(await page.evaluate(() => (window as unknown as { titles: string[] }).titles)).toEqual([down, quiet])
     })
   }
+
+  for (const lost of ['status', 'plans/current']) {
+    test(`only the account was out, and then the ${lost} is: nothing says to place an order while the account is still read`, async ({ page }) => {
+      const gw = withSell()
+      gw.plan.plan.funded = true
+      // Before the fixture plan's cutoff, so that its orders can be placed.
+      await page.clock.install({ time: new Date('2000-01-03T16:00:00.000Z') })
+      const comeBack = () => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+      await open(page, gw)
+      const card = page.getByTestId('home-status')
+      const placing = card.getByText(/토스 앱/)
+      await expect(placing.first()).toBeVisible()
+      gw.force.set('GET /api/v1/account', { status: 502 })
+      await comeBack()
+      await expect(page.getByTestId('home-asof')).toContainText('마지막으로 읽은 값')
+      await expect(placing.first()).toBeVisible()
+
+      const account = await held(page, '**/api/v1/account')
+      gw.force.set(`GET /api/v1/${lost}`, { status: 502 })
+      await comeBack()
+      await expect.poll(account.count).toBeGreaterThan(0)
+      await expect(card.locator('.phome__title')).toHaveText(lost === 'status' ? '상태를 다시 읽지 못했습니다' : '계획을 다시 읽지 못했습니다')
+      await expect(placing).toHaveCount(0)
+      await account.open()
+    })
+  }
+
+  test('with the status alone out, reading again does not call the Mac out of reach', async ({ page }) => {
+    const gw = freshGateway()
+    await open(page, gw)
+    await expect(page.getByTestId('home-total')).toBeVisible()
+    const title = page.getByTestId('home-status').locator('.phome__title')
+    gw.force.set('GET /api/v1/status', { status: 502 })
+    await page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+    await expect(title).toHaveText('상태를 다시 읽지 못했습니다')
+    const reads = await Promise.all(['status', 'account', 'plans/current'].map((path) => held(page, `**/api/v1/${path}`)))
+    await page.getByTestId('retry').click()
+    for (const read of reads) {
+      await expect.poll(read.count).toBeGreaterThan(0)
+      await expect(title).toHaveText('상태를 다시 읽지 못했습니다')
+      await read.open()
+    }
+    await expect(title).toHaveText('상태를 다시 읽지 못했습니다')
+  })
 })
 
 test.describe('from 768: the halt goes the phone’s way', () => {

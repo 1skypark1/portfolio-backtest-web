@@ -62,10 +62,22 @@
   border: 0;
   border-radius: var(--r-card);
   background: var(--status-warning-wash);
+  font-size: var(--text-sm);
+}
+
+.app[data-phone='true'] .mkt__notice--unreached .mkt__notice-title {
+  font-size: var(--t-body);
+  font-weight: 700;
 }
 
 .app[data-phone='true'] .mkt__notice--unreached :is(.mkt__notice-title, .btn) {
   margin: 0;
+}
+
+/* Not an error of the data: the amber of the home's failure at this width. */
+.app:not([data-phone='true']) .mkt__notice--unreached {
+  border-color: var(--status-warning);
+  background: var(--status-warning-wash);
 }
 
 /* StateHead's mark is the phone's. */

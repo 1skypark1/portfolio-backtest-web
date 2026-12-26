@@ -95,13 +95,26 @@ describe('noPlan', () => {
 
   it('offers a login without a session, and another try without a gateway', () => {
     expect(noPlan(after(check, failed(401)))).toEqual({ text: '로그인하면 저장한 인생 계획을 불러옵니다.', action: 'login' })
-    expect(noPlan(after(check, failed(0)))).toEqual({ text: 'Mac에 연결하지 못해 저장한 인생 계획을 읽지 못했습니다.', action: 'recheck' })
+    expect(noPlan(after(check, failed(0)))).toEqual({ text: 'Mac에 연결하지 못해 저장한 인생 계획을 읽지 못했습니다.', action: 'retry' })
   })
 
   it('does not say that input and calculation work when the saved plan was never read', () => {
     expect(saveStatus(after(check, failed(0))).text).toBe('Mac에 연결하지 못해 저장한 인생 계획을 읽지 못했습니다. 저장되지 않습니다.')
     const readOnce = after(check, nothingSaved, check, { type: 'failed', id: 2, failure: { status: 0, code: 'network' } })
     expect(saveStatus(readOnce).text).toBe('Mac에 연결하지 못해 저장되지 않습니다. 입력과 계산은 그대로 됩니다.')
+  })
+
+  it('does not say that a saved plan was not read when one was, but cannot be opened or waits for a choice', () => {
+    const lost: SyncEvent = { type: 'failed', id: 2, failure: { status: 0, code: 'network' } }
+    const locked = after(check, { type: 'got', id: 1, snapshot: { version: 2, plan: { kind: 'note' } } }, check, lost)
+    expect(locked).toMatchObject({ link: 'offline', base: null })
+    expect(noPlan(locked)).toEqual({ text: 'Mac에 연결하지 못했습니다.', action: 'retry' })
+    expect(saveStatus(locked).text).not.toContain('읽지 못했습니다')
+    const saved = JSON.parse(documentText({ ...typed, currentAge: 40 }, '2026-12')) as unknown
+    const choosing = after({ type: 'edit', update: () => typed }, check, { type: 'got', id: 1, snapshot: { version: 3, plan: saved } }, check, lost)
+    expect(choosing).toMatchObject({ link: 'offline', base: null })
+    expect(choosing.other).not.toBeNull()
+    expect(saveStatus(choosing).text).not.toContain('읽지 못했습니다')
   })
 
   it('speaks of no input on the phone when a session ended with nothing on the screen', () => {

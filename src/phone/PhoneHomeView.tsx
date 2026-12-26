@@ -28,20 +28,9 @@ import { OUTAGE_SOON, OUTAGE_TITLE, OutageHelp, ReadFailure, outage } from './Ph
 import { UNKNOWN, homeValues, weightVerdict, priceKnown, weightKnown, type HomeValues } from '../features/account/homeValues'
 import { BLOCKED_TITLE, blockedText } from '../features/account/blocked'
 import { LegRows, PlanSheet, ShortNote } from './PhoneHomePlan'
+import { sameSaid, saidNow, saidWhile, type Reading, type Unread } from './homeSaid'
 import { Sheet } from '../components/Sheet'
 import './home.css'
-
-interface Unread {
-  status?: GatewayError | null
-  account?: GatewayError | null
-  plan?: GatewayError | null
-}
-
-interface Reading {
-  status?: boolean
-  account?: boolean
-  plan?: boolean
-}
 
 export interface PhoneHomeViewProps {
   status: Status
@@ -83,15 +72,12 @@ export function PhoneHomeView({ status, account, plan, gateway, reload, unread =
   const neverRead = data !== null && data.asOf === null
   const position = data?.positions.find((p) => p.symbol === symbol) ?? null
   const old = status.halted || data?.stale === true || Boolean(unread.status ?? unread.account)
-  // The answers of one round come in any order, and the card's title must not name one failure after another on the way.
-  // What it says of failed reads is kept until the status has answered, and a failure already said until all three have.
-  const [settled, setSettled] = useState(unread)
-  const pending = Boolean(reading.status || reading.account || reading.plan)
-  if (!pending && (settled.status !== unread.status || settled.account !== unread.account || settled.plan !== unread.plan)) setSettled(unread)
-  const said = reading.status || (pending && (settled.status ?? settled.account ?? settled.plan)) ? settled : unread
+  // While they are read again, what is said of failed reads does not change with every answer (homeSaid.ts).
+  const known = saidNow(unread, reading, { account: data !== null, plan: plan.status === 'ready' })
+  const [settled, setSettled] = useState(known)
+  if (!reading.status && !reading.account && !reading.plan && !sameSaid(settled, known)) setSettled(known)
+  const { unread: said, answered } = saidWhile(settled, known, reading)
   const doubt = Boolean(said.status ?? said.plan)
-  // With an account or a plan read again, the Mac was reached: only the status is out. A read on its way says nothing yet.
-  const answered = (data !== null && !said.account && !reading.account) || (plan.status === 'ready' && !said.plan && !reading.plan)
   // A status or a plan being read again may have changed already: nothing says to place an order until it has answered.
   const held = Boolean(reading.status || reading.plan)
 

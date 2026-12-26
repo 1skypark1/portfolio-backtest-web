@@ -23,6 +23,7 @@ import { BigNumber } from './BigNumber'
 import { CardList, CardRow } from './CardList'
 import { type NoPlan, answerWords, hiddenConditions, noPlan, paidForText, periodText, phoneIncomes, stayWords, steppedAge, taxWords, unusedFlows } from './PhoneLabFuture.model'
 import { setForecastHeld } from './openTabs'
+import { OUTAGE_SOON } from './PhoneHomeError'
 import { Sheet } from '../components/Sheet'
 import { StateHead } from './StateHead'
 import './lab-future.css'
@@ -135,7 +136,7 @@ function NoPlanYet({ none, tone, status, onLogin, onRecheck }: { none: NoPlan; t
           <button type="button" className="pbtn pbtn--primary" onClick={onLogin}>
             로그인
           </button>
-        ) : none.action === 'recheck' ? (
+        ) : none.action === 'recheck' || none.action === 'retry' ? (
           <button
             type="button"
             className="pbtn pbtn--primary"
@@ -145,7 +146,7 @@ function NoPlanYet({ none, tone, status, onLogin, onRecheck }: { none: NoPlan; t
               onRecheck()
             }}
           >
-            다시 확인
+            {none.action === 'retry' ? '다시 시도' : '다시 확인'}
           </button>
         ) : null
       }
@@ -153,7 +154,7 @@ function NoPlanYet({ none, tone, status, onLogin, onRecheck }: { none: NoPlan; t
       <p role="status" tabIndex={-1} ref={status} className="pfut__said">
         {none.text}
       </p>
-      <p className="pfut__sub">인생 계획은 iPad나 Mac의 전망 탭에서 만들어 저장합니다. 저장하면 여기에서 봅니다.</p>
+      <p className="pfut__sub">{none.action === 'retry' ? OUTAGE_SOON : '인생 계획은 iPad나 Mac의 전망 탭에서 만들어 저장합니다. 저장하면 여기에서 봅니다.'}</p>
     </StateCard>
   )
 }

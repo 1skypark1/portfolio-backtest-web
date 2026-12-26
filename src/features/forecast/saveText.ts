@@ -30,6 +30,9 @@ const SAVE_UNCONFIRMED = '저장됐는지 확인하지 못했습니다. 아직 �
 const DELETE_UNCONFIRMED = '지워졌는지 확인하지 못했습니다. 저장본이 아직 남아 있지만 요청이 늦게 도착하면 지워질 수 있습니다. 잠시 뒤 다시 확인하세요.'
 
 /** The saved plan was never read, so nothing is said of what still works with it. */
+/** Nothing of what the Mac holds was ever read: not taken over, not waiting for a choice, not one that cannot be opened. */
+export const planNeverRead = ({ base, other, locked }: SyncState): boolean => base === null && other === null && locked === null
+
 export const PLAN_UNREAD_TEXT = 'Mac에 연결하지 못해 저장한 인생 계획을 읽지 못했습니다.'
 
 const status = (key: string, tone: Tone, text: string): SaveStatus => ({ key, tone, text })
@@ -47,7 +50,7 @@ export function saveStatus(state: SyncState): SaveStatus {
     return status('expired', 'warning', `로그인이 끝났습니다. 저장되지 않습니다. 입력은 이 화면에 그대로 있습니다.${unsure}`)
   }
   if (link === 'offline') {
-    const text = base === null ? `${PLAN_UNREAD_TEXT} 저장되지 않습니다.` : 'Mac에 연결하지 못해 저장되지 않습니다. 입력과 계산은 그대로 됩니다.'
+    const text = planNeverRead(state) ? `${PLAN_UNREAD_TEXT} 저장되지 않습니다.` : 'Mac에 연결하지 못해 저장되지 않습니다. 입력과 계산은 그대로 됩니다.'
     return status('offline', 'warning', `${text}${unsure}`)
   }
   if (link === 'broken') return status('broken', 'critical', 'Mac의 저장 파일을 읽을 수 없어 저장하지 않습니다. Mac에서 파일을 확인하세요.')
