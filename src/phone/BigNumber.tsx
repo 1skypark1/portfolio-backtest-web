@@ -6,7 +6,7 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import './parts.css'
 
 /** `hideLabel` and `hideNote` keep a line for a screen reader where the screen already says it another way. */
-export function BigNumber({ label, value, note, testId, hideLabel, hideNote }: { label?: string; value: ReactNode; note?: ReactNode; testId?: string; hideLabel?: boolean; hideNote?: boolean }) {
+export function BigNumber({ label, value, note, testId, hideLabel, hideNote }: { label?: ReactNode; value: ReactNode; note?: ReactNode; testId?: string; hideLabel?: boolean; hideNote?: boolean }) {
   // A figure too wide for its line at 40px is set at 28px instead (docs/design/phone.md). Measured after each draw and
   // when the line changes its width.
   const figure = useRef<HTMLParagraphElement>(null)

@@ -37,7 +37,7 @@ interface TooltipPoint {
   color: string
 }
 
-export const GrowthChart = memo(function GrowthChart({ results, visibleResults, onSelectPortfolio, colorOf, money, dataset, manifest, theme, compact, phone, aside }: ChartProps) {
+export const GrowthChart = memo(function GrowthChart({ results, visibleResults, onSelectPortfolio, colorOf, money, dataset, manifest, theme, compact, phone, padding, aside }: ChartProps) {
   const narrow = useMediaQuery(NARROW_QUERY)
   const viewport = useViewportWidth(Boolean(phone))
   const touch = useMediaQuery(COARSE_POINTER_QUERY)
@@ -102,7 +102,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
           return tooltipRows(date, rows, theme, phone ? phoneFontSize() : undefined)
         },
       },
-      xAxis: phone ? phoneTimeAxis(theme, first.dates, zoom.settled, plotWidth(viewport, column!.grid)) : {
+      xAxis: phone ? phoneTimeAxis(theme, first.dates, zoom.settled, plotWidth(viewport, column!.grid, padding)) : {
         type: 'time',
         ...timeAxisStyle(theme),
         axisLabel: { ...timeAxisStyle(theme).axisLabel, formatter: { year: '{yyyy}', month: '{yyyy}.{MM}', day: '{MM}.{dd}' } },
@@ -166,7 +166,7 @@ export const GrowthChart = memo(function GrowthChart({ results, visibleResults, 
     }
     // `zoom.version` and `zoom.settled` are the signals to re-read the zoom position.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleResults, names, zones, zonesByName, scale, narrow, compact, phone, colorOf, money, theme, viewport, zoom.version, zoom.settled])
+  }, [visibleResults, names, zones, zonesByName, scale, narrow, compact, phone, colorOf, money, theme, viewport, padding, zoom.version, zoom.settled])
 
   const onEvents = useMemo(
     () => ({

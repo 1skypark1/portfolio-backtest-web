@@ -309,6 +309,7 @@ sudo launchctl bootstrap gui/$(id -u <SVC>) "/Users/<SVC>/Library/LaunchAgents/l
 
 - 작업이 launchd에 없으면 다시 올리고, 작업은 있는데 프로세스가 없으면 다시 띄운다. 이어서 실패하면 1분, 2분, 4분으로 간격을 늘리고 가장 길 때 1시간이다. 두 번에 한 번은 작업을 내렸다가 다시 올린다(바이너리가 바뀌었거나 포트를 놓친 작업은 다시 올려야만 뜰 수 있다).
 - `launchctl disable`한 서비스, `<SVC>`의 로그인 세션이 없을 때, launchd의 답을 알 수 없을 때는 아무것도 하지 않는다.
+- 살아나지 못하면 알린다([CONTRACT](../CONTRACT.md) §8.13 N7). 세 번 켜도 뜨지 않으면 화면에 로그인한 사용자의 Mac 알림과 폰 알림 「서비스가 꺼져 있습니다」가 한 번씩 간다. `<SVC>`의 로그인이 3분 넘게 없으면 Mac 알림이 로그인하라고 말한다(폰에는 가지 않는다). 30분 넘게 꺼졌다가 켜져 10분 넘게 떠 있으면 폰에 「서비스가 꺼졌다가 다시 켜졌습니다」가 한 번 간다. 일부러 멈춘 때와 업그레이드는 알리지 않는다. Mac 알림은 `스크립트 편집기` 이름으로 올 수 있고, 그 알림이 꺼져 있으면 보이지 않는다(시스템 설정 > 알림). Mac이 꺼져 있거나 잠들어 지킴이가 돌지 않으면 아무것도 가지 않는다.
 - 업그레이드와 설치가 파일을 바꾸는 동안은 쉰다. 업그레이드가 강제로 끊겨도 10분 뒤에는 다시 일한다.
 - 기록은 `sudo` 없이 읽는다. 상태가 바뀔 때만 한 줄이 늘고 64KB를 넘으면 옛 줄을 지운다. 계좌 데이터와 설정 값은 없다:
 
@@ -327,6 +328,8 @@ cat /var/db/pbl-keeper/state         # 마지막으로 본 상태. 파일 시각
 | `no-session` | `<SVC>`가 로그인되어 있지 않다. 로그인하면 켜진다 |
 | `unknown` | launchd의 답을 알 수 없다. 아무것도 하지 않는다 |
 
+`action=notify-mac`, `notify-service_down`, `notify-service_back`은 그 알림을 시켰다는 뜻이고 도착했다는 뜻이 아니다. 끝에 `-failed`가 붙은 줄이 이어지면 보내지 못한 것이다(폰은 구독이나 VAPID 키가 없거나, `<SVC>`의 Keychain을 읽지 못했거나, 푸시 서비스가 받지 않은 경우다). 다시 보내지 않는다.
+
 고장을 고친 뒤 늘어난 간격을 기다리지 않으려면 `sudo /usr/local/lib/pbl/pbl-keeper.sh release`를 한다. 다음 1분 안에 다시 켠다. `run`은 터미널에서 부르지 않는다(켜진 서비스가 터미널에 묶인다).
 
 **지킴이만 지우기:** 아래 명령이 `/etc/crontab`에서 그 한 줄을 지우고(남는 줄이 없으면 파일도 지운다) 기록을 지운다. 서비스는 그대로 둔다. 그 뒤로는 꺼져도 저절로 켜지지 않는다. 다음 설치가 지킴이를 다시 넣는다.
@@ -338,6 +341,12 @@ sudo /usr/local/lib/pbl/pbl-keeper.sh uninstall
 **같은 바이너리와 plist로 재시작:** 두 파일을 교체하지 않았고 작업이 이미 launchd에 등록된 상태라면, 설정만 바꾼 경우처럼 `sudo launchctl kickstart -k gui/$(id -u <SVC>)/local.pbl.gateway`로 다시 띄울 수 있다. 업그레이드에는 [6-1절](#6-1-업그레이드)의 순서를 적용한다.
 
 **정지 상태(HALT) 해제:** 서비스가 떠 있고 `status`가 정지 코드를 보일 때다. 원인을 본 뒤 `pblx resume --codes <CODE>`(코드별 조치는 CONTRACT §8.14). 조사 없이 resume하지 않는다. `OWNER_HALT`는 소유자가 건 정지이고 섀도 오류가 아니다. `refused: OWNER_HALT halted-meanwhile`은 재개가 도는 동안 폰이나 Mac에서 정지를 다시 눌렀다는 뜻이다. 정지는 그대로 있다. 풀려면 `status`를 다시 보고 `resume`을 다시 한다.
+
+**재개를 기록하지 못했을 때(#118):** 둘 다 저장 공간과 폴더 권한을 먼저 본다. 15초 넘게 기다렸다가(그 사이 메모리의 정지가 장부에 써진다) `status`를 다시 보고 그 코드로 `resume`을 다시 한다. 바로 하면 `codes-mismatch`나 `not-halted`로 거부될 수 있다. 기다린 뒤에도 그 거부가 되풀이되면 서비스를 재시작하고 `status`부터 다시 한다(`status`에 `LEDGER_CHAIN_BROKEN`이 보이지 않아도 같다).
+
+- `refused: - halts-file-write-failed`: 풀려는 정지를 `ledger.halts`에 적지 못해 재개를 시작하지 않았다. 장부에 `RESUME`이 없고 정지는 그대로다.
+- `refused: LEDGER_WRITE_FAILED ledger-write-failed`: `RESUME`의 쓰기가 오류로 답했다. 정지는 그대로이고 재시작해도 남는다. `status`에 `LEDGER_WRITE_FAILED`가 더해지고, 주문을 ack하고 풀던 코드(`UNKNOWN_ORDER`, `RECONCILE_MISMATCH`)는 `LEDGER_WRITE_FAILED`로 바뀔 수 있다. `LEDGER_WRITE_FAILED` 하나만 남았으면 앵커 쓰기만 실패해 앞의 정지는 풀린 것일 수도 있다. 이 거부 바로 뒤 `status`에 `LEDGER_CHAIN_BROKEN`이 나오면 `--recover`를 하기 전에 서비스를 재시작한다. 장부가 멀쩡하면 `LEDGER_WRITE_FAILED`로 바뀌어 열린다.
+- `resume`이 `ok`로 끝난 순간 서비스가 죽었으면 재시작한 뒤 같은 정지가 한 번 더 걸려 있을 수 있다. 똑같이 푼다.
 
 **재시작한 뒤에도 정지가 남아 있을 때(#116):** 장부가 받지 못한 정지는 저장 폴더의 `ledger.halts`에 남고, 다시 시작하면 그 코드로 정지한 채 열린다(로그 `HALTS_RESTORED`). 로그에 `LEDGER_CHAIN_BROKEN`이나 `LEDGER_ANCHOR_MISMATCH`가 있어도 서비스가 떴으면 장부 검증은 통과한 것이라, `status`에는 `LEDGER_WRITE_FAILED`로 나온다. `--recover`를 하지 않고 `status`의 코드로 푼다. `status`에도 그 코드가 그대로 나오면 장부에 이미 기록된 정지이니 CONTRACT §8.14를 따른다. 푸는 방법은 위의 `resume` 하나다. 파일은 정지가 장부에 써지면 저절로 없어지므로 손대지 않는다. 파일이 깨졌으면(로그 `HALTS_FILE_DAMAGED`) `LEDGER_WRITE_FAILED`로 정지한다. 폰 앱에서 마지막 점검과 보유를 본 뒤 똑같이 `pblx resume --codes LEDGER_WRITE_FAILED`를 한다. 깨진 파일은 `ledger.halts.broken-<n>`으로 이름만 바뀌어 남고 다음 시작을 막지 않는다. 로그에 `HALTS_FILE_WRITE_FAILED`나 `HALTS_FILE_REMOVE_FAILED`가 나오면 저장 공간과 폴더 권한을 본다.
 
